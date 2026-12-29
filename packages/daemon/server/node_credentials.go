@@ -125,7 +125,7 @@ func (d *Daemon) credentialsChanged() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		for _, id := range []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID} {
+		for _, id := range []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID, protocol.EveryAPIOpenCodeProviderID} {
 			if _, err := d.providers().Refresh(ctx, id); err != nil {
 				d.logger().Debug("look at a provider after its credentials changed", "provider", id, "err", err)
 			}

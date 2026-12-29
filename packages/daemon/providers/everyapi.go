@@ -34,7 +34,7 @@ const (
 const EveryAPIShimCommand = "_everyapi-shim"
 
 // everyAPIPrograms maps the tools of `everyapi use` that Kaji runs to the programs EveryAPI starts for them.
-var everyAPIPrograms = map[string]string{"claude": "claude", "codex": "codex", "antigravity": "agy", "pi": "pi"}
+var everyAPIPrograms = map[string]string{"claude": "claude", "codex": "codex", "antigravity": "agy", "pi": "pi", "opencode": "opencode"}
 
 var (
 	errEveryAPICLINotFound = errors.New("everyapi CLI not found on PATH")
@@ -44,6 +44,7 @@ var (
 		"codex":       errors.New("codex CLI not found on PATH; EveryAPI starts the installed one"),
 		"antigravity": errors.New("agy CLI not found on PATH; EveryAPI starts the installed one"),
 		"pi":          errors.New("pi CLI not found on PATH; EveryAPI starts the installed one"),
+		"opencode":    errors.New("opencode CLI not found on PATH; EveryAPI starts the installed one"),
 	}
 )
 
@@ -61,6 +62,7 @@ var everyAPIProfiles = []everyAPIProfile{
 	{id: protocol.EveryAPICodexProviderID, extends: "codex", tool: "codex", label: "Codex (EveryAPI)"},
 	{id: protocol.EveryAPIAntigravityProviderID, extends: "antigravity", tool: "antigravity", args: []string{"acp"}, label: "Antigravity (EveryAPI)"},
 	{id: protocol.EveryAPIPiProviderID, extends: "pi", tool: "pi", label: "Pi (EveryAPI)"},
+	{id: protocol.EveryAPIOpenCodeProviderID, extends: "opencode", tool: "opencode", label: "OpenCode (EveryAPI)"},
 }
 
 func (r *Registry) newEveryAPIProfile(e everyAPIProfile, conf protocol.ProviderUserConf) *profileProvider {

@@ -911,9 +911,9 @@ func (s *AppState) StartNewSessionDraft() {
 	if s.draftWithItsAgent() {
 		return
 	}
-	if p := s.Chat.Preferences.GetUntracked(); p.Provider != "" {
-		s.ComposerProvider.Set(p.Provider)
-		s.Chat.applyProviderPreference(p.Provider)
+	if id := cmp.Or(s.Chat.Preferences.GetUntracked().Provider, s.DefaultNewSessionProvider()); id != "" {
+		s.ComposerProvider.Set(id)
+		s.Chat.applyProviderPreference(id)
 	}
 }
 

@@ -91,6 +91,31 @@ func runFakeOpenCode2() {
 				{"sessionId": "ses_2", "cwd": "/w", "title": "Repo tour", "updatedAt": "2026-12-22T07:04:53.605Z"},
 			}})
 		case "session/prompt":
+			if os.Getenv("FAKE_ASK_PERMISSION") != "" {
+				_ = enc.Encode(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      "perm-bash-1",
+					"method":  "session/request_permission",
+					"params": map[string]any{
+						"sessionId": "ses_2",
+						"toolCall":  map[string]any{"toolCallId": "tc-bash-1", "name": "bash", "title": "echo hi", "kind": "execute", "rawInput": map[string]any{"command": "echo hi"}},
+						"options":   []map[string]string{{"optionId": "allow_once", "kind": "allow_once"}, {"optionId": "reject_once", "kind": "reject_once"}},
+					},
+				})
+				var ans struct {
+					Result struct {
+						Outcome struct {
+							OptionID string `json:"optionId"`
+						} `json:"outcome"`
+					} `json:"result"`
+				}
+				for sc.Scan() {
+					if json.Unmarshal(sc.Bytes(), &ans) == nil && ans.Result.Outcome.OptionID != "" {
+						break
+					}
+				}
+				say("perm=" + ans.Result.Outcome.OptionID + "|")
+			}
 			say(params.Prompt[len(params.Prompt)-1].Text + "|" + servers)
 			reply(msg.ID, map[string]any{"stopReason": "end_turn"})
 		default:
