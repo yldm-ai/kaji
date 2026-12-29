@@ -1046,11 +1046,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		}, func(a, b wsSessionSummaryRef) bool { return a.rev == b.rev })
 	}
 	{
-		var (
-			slots [2]protocol.Workspace
-			cur   *protocol.Workspace
-			slot  int
-		)
+		// Each change is a copy of its own: callers keep the pointer, also for a request that runs in the background while the user goes on to another workspace.
+		var cur *protocol.Workspace
 		s.selectedWorkspace = core.NewMemoFunc(cx, func() *protocol.Workspace {
 			ws := s.selectedWorkspaceRef()
 			if ws == nil {
@@ -1060,18 +1057,13 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 			if cur != nil && EqualWorkspace(*cur, *ws) {
 				return cur
 			}
-			slot ^= 1
-			slots[slot] = *ws
-			cur = &slots[slot]
+			cp := *ws
+			cur = &cp
 			return cur
 		}, EqualWorkspacePtr)
 	}
 	{
-		var (
-			slots [2]protocol.SessionSnapshot
-			cur   *protocol.SessionSnapshot
-			slot  int
-		)
+		var cur *protocol.SessionSnapshot
 		s.selectedSession = core.NewMemoFunc(cx, func() *protocol.SessionSnapshot {
 			id := s.SelectedSessionID.Get()
 			if id == "" {
@@ -1087,9 +1079,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 			if cur != nil && EqualSessionSnapshot(*cur, list[idx]) {
 				return cur
 			}
-			slot ^= 1
-			slots[slot] = list[idx]
-			cur = &slots[slot]
+			cp := list[idx]
+			cur = &cp
 			return cur
 		}, EqualSessionSnapshotPtr)
 	}
@@ -2126,7 +2117,7 @@ func (s *AppState) selectedWorkspaceRef() *protocol.Workspace {
 	return nil
 }
 
-// SelectedWorkspace returns the currently selected workspace (tracked).
+// SelectedWorkspace returns the currently selected workspace (tracked). It stays as it is when the selection or the workspace changes; callers share it and must not write to it.
 func (s *AppState) SelectedWorkspace() *protocol.Workspace {
 	if s.selectedWorkspace != nil {
 		return s.selectedWorkspace.Get()
@@ -2138,7 +2129,7 @@ func (s *AppState) SelectedWorkspace() *protocol.Workspace {
 	return nil
 }
 
-// SelectedSession returns the currently selected session (tracked).
+// SelectedSession returns the currently selected session (tracked). It stays as it is when the selection or the session changes; callers share it and must not write to it.
 func (s *AppState) SelectedSession() *protocol.SessionSnapshot {
 	if s.selectedSession != nil {
 		return s.selectedSession.Get()
