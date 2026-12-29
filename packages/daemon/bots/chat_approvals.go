@@ -168,9 +168,14 @@ func (s *Service) sayItWaits(run *chatRun, conn protocol.BotConnector, ref strin
 	}
 }
 
+// withoutSecrets masks the saved secrets in what a session sends to a chat.
 func (s *Service) withoutSecrets(a protocol.SessionSnapshot, text string) string {
 	if s.deps.RedactOutput == nil {
 		return text
+	}
+	// The project may have no workspace, or none that can be read.
+	if project := a.Labels[chatProjectLabel]; a.WorkspaceID == "" && project != "" && s.deps.RedactProject != nil {
+		text = s.deps.RedactProject(project, text)
 	}
 	return s.deps.RedactOutput(s.secretsOf(a), text)
 }

@@ -51,6 +51,7 @@ func (d *Daemon) newBotsService() *bots.Service {
 		},
 		WorkspaceEnv:   func(id, cwd string) map[string]string { return d.workspaceProcessEnv(id, cwd) },
 		RedactOutput:   func(id, text string) string { return d.secretRedactor(id).Redact(text) },
+		RedactProject:  func(id, text string) string { return d.secrets.ProjectRedactor(id).Redact(text) },
 		CreateSchedule: ops.CreateSchedule,
 		Transcribe: func(ctx context.Context, audio []byte, mimeType string) (string, error) {
 			return d.speech.TranscribeMessage(ctx, audio, mimeType)
@@ -65,8 +66,8 @@ func (d *Daemon) newBotsService() *bots.Service {
 		},
 		StartAgent:          func() (provider, model string) { return d.startAgent(d.providers().Snapshots(context.Background())) },
 		ProviderDefaultMode: d.providerDefaultMode,
-		PluginChats: d.plugins.Chats,
-		Admit:       func(key string) bool { return d.webhookAdmission == nil || d.webhookAdmission.Allow(key) },
+		PluginChats:         d.plugins.Chats,
+		Admit:               func(key string) bool { return d.webhookAdmission == nil || d.webhookAdmission.Allow(key) },
 		OnBotChanged: func(ev protocol.BotChangedEvent) {
 			d.broadcastSessionEvent(protocol.MsgBotChangedEvent, ev)
 		},

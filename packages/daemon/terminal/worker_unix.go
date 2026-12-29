@@ -533,6 +533,11 @@ func (m *Manager) RestoreDetached() int {
 			continue
 		}
 		proc, err := dialWorkerProcess(meta.SocketPath, metaPath, meta.Info.Shell)
+		if err != nil && !errors.Is(err, syscall.ECONNREFUSED) && !errors.Is(err, os.ErrNotExist) {
+			// The worker may be alive, and without its files nobody would find it again.
+			m.log.Warn("a detached terminal was not taken up again", "terminal", meta.Info.ID, "error", err)
+			continue
+		}
 		if err != nil {
 			// Worker no longer alive: clean up stale metadata and socket.
 			_ = os.Remove(metaPath)

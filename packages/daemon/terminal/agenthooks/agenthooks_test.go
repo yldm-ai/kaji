@@ -284,6 +284,29 @@ func TestInstallWritesThroughALinkedConfig(t *testing.T) {
 	}
 }
 
+// What follows the settings, as after a merge that went wrong, is not deleted.
+func TestInstallLeavesSettingsWithSomethingAfterThem(t *testing.T) {
+	for _, settings := range []string{`{"model":"opus"} {"env":{"A":"1"}}`, "{}\n}", "{\"model\":\"opus\"}\n// \"env\": {}\n"} {
+		o := testOptions(t)
+		path := claudeProvider.ConfigPath(o)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(settings), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if changed, err := claudeProvider.Install(o); err == nil || changed {
+			t.Errorf("Install into %q = %v, %v", settings, changed, err)
+		}
+		if changed, err := claudeProvider.Uninstall(o); err == nil || changed {
+			t.Errorf("Uninstall from %q = %v, %v", settings, changed, err)
+		}
+		if b, err := os.ReadFile(path); err != nil || string(b) != settings {
+			t.Errorf("%q became %q, %v", settings, b, err)
+		}
+	}
+}
+
 // A settings file whose hooks are no object is one without Kaji's hooks.
 func TestInstalledWithHooksThatAreNoObject(t *testing.T) {
 	for _, settings := range []string{`{"hooks": null}`, `{"hooks": []}`, `{"hooks": "x"}`} {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -514,6 +515,10 @@ func parseObject(raw []byte) (*object, error) {
 	}
 	if _, err := pd.dec.ReadToken(); err != nil {
 		return nil, err
+	}
+	// Writing the object back would delete what comes after it.
+	if _, err := pd.dec.ReadToken(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("something follows the JSON object")
 	}
 	return o, nil
 }
