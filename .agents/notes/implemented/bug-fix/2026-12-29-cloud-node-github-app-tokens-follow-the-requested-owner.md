@@ -42,7 +42,7 @@ The first fix chose the installation, but work for `librefang/librefang` still g
 - `TestGitHubAppToken` covers preferring a writable installation over an earlier read-only installation and the permissions sent to GitHub.
 - `go test ./packages/daemon/cloud ./packages/daemon/store` passes.
 - `TestTokenFollowsTheOwnerOfTheWork` moves the token to another owner and back, and `TestAppOwners` covers the list of accounts. `TestWorkForACloudNodeOpensTheRepositoriesItNames` names a repository of an owner without a project.
-- `TestACloudNodeGetsAccessOnlyForWorkThatItTakes` places work on a full node, which opens nothing until it has room. `TestGitHubAppToken` renames a repository. How GitHub redirects comes from its documentation and was not tried with a renamed repository of ours.
+- `TestACloudNodeGetsAccessOnlyForWorkThatItTakes` places work on a full node, which opens nothing until it has room. `TestGitHubAppToken` renames a repository. Its server redirects the old name and refuses it in the request for a token. That GitHub does so was not tried with a renamed repository.
 - Live on the node of the failed work: `gh api installation/repositories` listed `yldm-ai/kaji` alone, and `librefang/librefang` once the daemon that owns the node knew the owner through a project. This is not a run of the new code, which needs that daemon to have it.
 - The `permissions` of `GET /repos/{owner}/{repo}` do not tell what an app token may do: they were all false for a repository that the token opened.
 - Live GitHub API inspection confirmed app `kaji-ade` has installations `198774752` for `librefang` and `198813396` for `nsgo-dev`, both with Contents: write and Pull requests: write. A live write probe is recorded with the task verification.
