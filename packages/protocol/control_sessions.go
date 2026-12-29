@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"mvdan.cc/sh/v3/syntax"
 )
 
 // Reasons a session counts as stuck.
@@ -169,10 +171,28 @@ func BriefNeeds(needs []ControlNeed) []ControlNeed {
 	return out
 }
 
+// CommandArgument writes the ID of a session or a request as one argument of a command line that a person or a script runs. Other computers choose their IDs. ok is false for one that cannot be such an argument, or that would be read as an option.
+func CommandArgument(id string) (arg string, ok bool) {
+	if id == "" || id[0] == '-' {
+		return "", false
+	}
+	arg, err := syntax.Quote(id, syntax.LangPOSIX)
+	return arg, err == nil
+}
+
 // WithCommands returns needs of a session with the commands that answer them. on is the --on argument for its host with a leading space, empty for the computer itself.
 func WithCommands(needs []ControlNeed, sessionID, on string) []ControlNeed {
 	out := slices.Clone(needs)
+	sessionID, ok := CommandArgument(sessionID)
+	if !ok {
+		return out
+	}
 	for i, n := range out {
+		if n.RequestID != "" {
+			if n.RequestID, ok = CommandArgument(n.RequestID); !ok {
+				continue
+			}
+		}
 		r := n.Request
 		switch {
 		case n.RequestID == "":

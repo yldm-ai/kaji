@@ -87,7 +87,7 @@ func NewHeartbeatCmd() *cobra.Command {
 	cmdutil.SessionFlag(createCmd, &sessionFlag, "Target session ID (default: $KAJI_SESSION_ID)")
 	createCmd.Flags().StringVar(&name, "name", "", "Heartbeat name")
 	createCmd.Flags().IntVar(&maxRuns, "max-runs", 0, "Complete the heartbeat after this many runs")
-	createCmd.Flags().StringVar(&expiresIn, "expires-in", "", "Complete the heartbeat after this duration (e.g. 2h)")
+	cmdutil.NamedVar(createCmd.Flags(), &expiresIn, "expires-in", "Complete the heartbeat after this duration (e.g. 2h)")
 
 	var updCadence scheduleCadenceFlags
 	var updSession string

@@ -29,3 +29,18 @@ func TestUsageLimitCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestWaitingCommandsTakeIDsAsOneArgument(t *testing.T) {
+	for _, tt := range []struct{ session, request, want string }{
+		{"se-1", "p-1", "kaji permit allow se-1 p-1"},
+		{"se-1", "call_1|fc_2", "kaji permit allow se-1 'call_1|fc_2'"},
+		{"se-1", "--all", ""},
+		{"--all", "p-1", ""},
+	} {
+		a := protocol.SessionSnapshot{ID: tt.session, WorkspaceID: "ws-1", PendingPermissions: []protocol.SessionPermissionRequest{{ID: tt.request}}}
+		waits := sessionWaits([]protocol.Workspace{{ID: "ws-1"}}, []protocol.SessionSnapshot{a}, time.Now())
+		if len(waits) != 1 || waits[0].Command != tt.want {
+			t.Errorf("session %q, request %q: %+v, want %q", tt.session, tt.request, waits, tt.want)
+		}
+	}
+}
