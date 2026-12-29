@@ -113,6 +113,8 @@ type Options struct {
 	// GCBuildCaches and GCDiskFree replace the build caches of the computer and the free space of its disks for garbage collection (tests).
 	GCBuildCaches []string
 	GCDiskFree    func(dir string) uint64
+	// GCBuilding replaces the question whether a build runs on the computer (tests).
+	GCBuilding func(ctx context.Context) bool
 	// SleepAssertion replaces the OS lock that keeps the computer awake (tests).
 	SleepAssertion power.AcquireFunc
 	// Cloud replaces the clouds and machines of cloud nodes (tests).

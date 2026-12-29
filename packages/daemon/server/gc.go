@@ -30,6 +30,9 @@ const (
 	gcUpkeepInterval = 30 * time.Minute
 	// gcLowDiskUpkeep replaces it while a disk is low: builds that run fill the space that a collection freed within half an hour.
 	gcLowDiskUpkeep = 10 * time.Minute
+	// gcCapTick is how often a pause between builds is looked for in which a cache can be cut down to its limit, and gcCapInterval spaces the times that this is done, as it reads the whole cache.
+	gcCapTick     = 5 * time.Second
+	gcCapInterval = time.Minute
 )
 
 var errGCRunning = errors.New("a garbage collection is already in progress")
@@ -108,12 +111,32 @@ func (d *Daemon) gcStatus() protocol.GCStatus {
 	return st
 }
 
-// StartGC collects by itself until ctx or the daemon ends: every gc.interval_hours, and at once when a disk has less than gc.low_disk_gb left. In between, and after a new version took over, it only looks at daemon builds and caches. The process that serves a home calls it; a daemon that is only started, as in tests, leaves the caches of the computer alone.
+// StartGC collects by itself until ctx or the daemon ends: every gc.interval_hours, and at once when a disk has less than gc.low_disk_gb left. In between, after a new version took over and when builds have ended that filled a cache, it only looks at daemon builds and caches. The process that serves a home calls it; a daemon that is only started, as in tests, leaves the caches of the computer alone.
 func (d *Daemon) StartGC(ctx context.Context) {
 	started := time.Now()
 	d.gc.mu.Lock()
 	d.gc.started = started
 	d.gc.mu.Unlock()
+	go func() {
+		var w cacheWatch
+		tick := time.NewTicker(gcCapTick)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-d.gc.stopped.Done():
+				return
+			case now := <-tick.C:
+				if now.Sub(started) < gcStartupDelay {
+					continue
+				}
+				if err := d.capCaches(ctx, &w, now); err != nil && ctx.Err() == nil && !errors.Is(err, errGCRunning) {
+					d.logger().Warn("cut down build caches", "err", err)
+				}
+			}
+		}
+	}()
 	go func() {
 		var lastLow, lastMerged, last time.Time
 		tick := time.NewTicker(gcTick)
@@ -317,7 +340,7 @@ func (d *Daemon) collectGarbage(ctx context.Context, trigger string, dryRun bool
 					short -= rep.FreedBytes
 				}
 			}
-			add(collectCache(ctx, dir, cacheLimit(cfg.BuildCacheMaxGB, d.gcDiskTotal(dir)), short, dryRun))
+			add(collectCache(ctx, dir, cacheLimit(cfg.BuildCacheMaxGB, d.gcDiskTotal(dir)), short, func() bool { return d.gcBuilding(ctx) }, dryRun))
 		}
 	}
 	rep.DiskFree, _ = d.gcDiskFree(home)

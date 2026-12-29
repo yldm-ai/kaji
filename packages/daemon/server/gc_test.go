@@ -6,13 +6,16 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/gc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -547,4 +550,124 @@ func TestCacheLimitFitsTheDisk(t *testing.T) {
 			t.Errorf("%v GB on a disk of %d: %d", c.maxGB, c.total, got>>30)
 		}
 	}
+}
+
+// capBench is a daemon whose build cache may hold limit bytes, with an answer of the test to whether a build runs.
+func capBench(t *testing.T, limit int64) (*gcBench, *atomic.Bool) {
+	b, building := newGCBench(t), new(atomic.Bool)
+	b.d.opts.GCBuilding = func(context.Context) bool { return building.Load() }
+	b.configure(t, func(c *protocol.GCConfig) { c.BuildCacheMaxGB = float64(limit) / (1 << 30) })
+	return b, building
+}
+
+func cacheBytes(t *testing.T, dir string) int64 {
+	t.Helper()
+	res, err := gc.PruneCache(t.Context(), dir, 1<<60, 0, time.Now(), nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.Total
+}
+
+// What builds added a moment ago goes as soon as none runs, also when the build came and went unseen.
+func TestCachesAreCappedBetweenBuilds(t *testing.T) {
+	const block = 4096
+	b, building := capBench(t, 4*block)
+	now, w := time.Now(), cacheWatch{}
+	step := func(want int64, what string) {
+		t.Helper()
+		// As if the last time was long ago.
+		w.tried = time.Time{}
+		if err := b.d.capCaches(b.ctx, &w, now); err != nil {
+			t.Fatal(err)
+		}
+		if got := cacheBytes(t, b.cache); got != want*block {
+			t.Fatalf("%s: %d entries, want %d", what, got/block, want)
+		}
+	}
+	fill := func(from, to int) {
+		for i := from; i < to; i++ {
+			path := b.cacheEntry(t, i, block, 0)
+			// cacheEntry gives the directory the time of the entry, which is before that of the last collection here.
+			at := time.Now().Add(time.Second)
+			if err := os.Chtimes(filepath.Dir(path), at, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	building.Store(true)
+	fill(0, 10)
+	step(10, "a build runs")
+	building.Store(false)
+	step(4, "the build ended")
+	if w.settled.IsZero() {
+		t.Fatal("a cache at its limit is not settled")
+	}
+	fill(10, 13)
+	w.settled = time.Now()
+	step(4, "a build that nobody saw")
+
+	fill(20, 30)
+	w.tried = time.Now()
+	if err := b.d.capCaches(b.ctx, &w, time.Now()); err != nil || cacheBytes(t, b.cache) == 4*block {
+		t.Fatalf("read the whole cache again at once: %v", err)
+	}
+	b.configure(t, func(c *protocol.GCConfig) { c.Auto = false })
+	before := cacheBytes(t, b.cache)
+	step(before/block, "switched off")
+}
+
+// Sources that differ each time, as those of many branches do, fill a cache with entries that nothing uses again.
+func TestRealBuildsStayBelowTheLimit(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip(err)
+	}
+	const limit, packages, size = 24 << 20, 16, 1 << 20
+	b, building := capBench(t, limit)
+	src := t.TempDir()
+	writeFile(t, src, "go.mod", "module example.com/capped\n\ngo 1.24\n")
+	build := func(round int) {
+		t.Helper()
+		for i := range packages {
+			dir := filepath.Join(src, fmt.Sprintf("p%d", i))
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			text := strings.Repeat(fmt.Sprintf("%04d%04d", round, i), size/8)
+			writeFile(t, dir, "p.go", fmt.Sprintf("package p%d\n\nvar Text = %q\n", i, text))
+		}
+		cmd := exec.CommandContext(b.ctx, "go", "build", "./...")
+		cmd.Dir = src
+		cmd.Env = append(os.Environ(), "GOCACHE="+b.cache, "GOWORK=off", "GOFLAGS=", "GOTOOLCHAIN=local")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	var w cacheWatch
+	var added, last int64
+	for round := range 8 {
+		building.Store(true)
+		build(round)
+		w.tried = time.Time{}
+		if err := b.d.capCaches(b.ctx, &w, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		full := cacheBytes(t, b.cache)
+		added += full - last
+		building.Store(false)
+		if err := b.d.capCaches(b.ctx, &w, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		last = cacheBytes(t, b.cache)
+		t.Logf("build %d: %.1f MB, then %.1f MB", round+1, float64(full)/(1<<20), float64(last)/(1<<20))
+		if last > limit {
+			t.Fatalf("build %d left %d bytes, more than %d", round+1, last, limit)
+		}
+	}
+	// Without the cap all of it would still be there, and a cap that empties the cache would be none.
+	if added < 3*limit || last < limit*3/4 {
+		t.Fatalf("the builds added %d bytes and %d stayed, with a limit of %d", added, last, limit)
+	}
+	// What is gone is built again.
+	build(0)
 }
