@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
 )
@@ -364,7 +365,7 @@ func LoadRepo(dir string) ([]protocol.SavedPrompt, error) {
 
 // readConfigPrompts reads the top-level `prompts` list of kaji.yaml, or of paseo.json when kaji.yaml does not declare one, as worktree.Load reads the `worktree` section.
 func readConfigPrompts(dir string) ([]promptMeta, string, error) {
-	if b, err := os.ReadFile(filepath.Join(dir, "kaji.yaml")); err == nil {
+	if b, err := realpath.ReadInRepository(dir, "kaji.yaml"); err == nil {
 		var doc struct {
 			Prompts []promptMeta `yaml:"prompts"`
 		}
@@ -374,8 +375,10 @@ func readConfigPrompts(dir string) ([]promptMeta, string, error) {
 		if doc.Prompts != nil {
 			return doc.Prompts, "kaji.yaml", nil
 		}
+	} else if _, out := errors.AsType[*realpath.LinkError](err); out {
+		return nil, "kaji.yaml", err
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "paseo.json"))
+	b, err := realpath.ReadInRepository(dir, "paseo.json")
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, "", nil
 	}

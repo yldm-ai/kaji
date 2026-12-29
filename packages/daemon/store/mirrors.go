@@ -52,22 +52,23 @@ func (s *Store) DeleteMirror(id string) error {
 	return err
 }
 
-// ListMirrors returns every mirror, oldest first.
+// ListMirrors returns every mirror, oldest first. One whose record does not parse is left out, so that the others go on.
 func (s *Store) ListMirrors() ([]MirrorRecord, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM mirrors ORDER BY rowid`)
+	rows, err := s.roDB().Query(`SELECT id, data FROM mirrors ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []MirrorRecord
 	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
+		var id, raw string
+		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
 		var rec MirrorRecord
 		if err := json.Unmarshal([]byte(raw), &rec); err != nil {
-			return nil, err
+			s.tellUnreadable("mirrors", id, err)
+			continue
 		}
 		out = append(out, rec)
 	}

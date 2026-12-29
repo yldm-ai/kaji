@@ -16,4 +16,5 @@ func TestEqualityLooksAtEveryField(t *testing.T) {
 	fieldcheck.EveryField(t, equalSchedulePRTriggerPtr)
 	fieldcheck.EveryField(t, equalScheduleTroublePtr)
 	fieldcheck.EveryField(t, equalCommitGraphCommit)
+	fieldcheck.EveryField(t, equalShipActionView)
 }

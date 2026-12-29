@@ -327,6 +327,9 @@ func (m *Manager) SyncDirectoryWithContext(ctx context.Context, req protocol.Dir
 		return protocol.DirectorySyncResult{}, fmt.Errorf("sync direction must be push or pull, not %q", req.Direction)
 	case req.Direction == "pull" && !remote:
 		return protocol.DirectorySyncResult{}, errors.New("a pull needs the connected host to pull from")
+	case len(req.Include) > 0:
+		// Ignoring it would copy, and with DeleteExtra delete, more than was asked for.
+		return protocol.DirectorySyncResult{}, errors.New("a sync cannot be limited with include; name a smaller directory or use exclude")
 	}
 	if remote {
 		return m.syncRemoteDirectory(ctx, req)
@@ -1333,7 +1336,8 @@ func (m *Manager) ApplySyncBatch(req protocol.DirSyncApplyRequest) (protocol.Dir
 	}
 	for i, f := range req.Files {
 		if !req.DryRun {
-			mode := os.FileMode(f.Mode)
+			// Only the permissions, as the manifest has them: os.FileMode has more bits, which make a file run as its owner.
+			mode := os.FileMode(f.Mode).Perm()
 			if mode == 0 {
 				mode = 0o644
 			}

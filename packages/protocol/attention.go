@@ -601,34 +601,84 @@ const (
 	mdFlagLineRule
 )
 
+var mdByteFlags = func() [256]uint16 {
+	var t [256]uint16
+	t['\r'] = mdFlagCR
+	t['`'] = mdFlagTick
+	t['~'] = mdFlagTilde
+	t['!'] = mdFlagBang
+	t['['] = mdFlagBracket
+	t['#'] = mdFlagHash
+	t['>'] = mdFlagGT
+	t['*'] = mdFlagStar
+	t['_'] = mdFlagUnder
+	t['<'] = mdFlagLT
+	return t
+}()
+
+func trimASCIISpaceString(s string) string {
+	start := 0
+	for start < len(s) && isASCIISpace(s[start]) {
+		start++
+	}
+	end := len(s)
+	for end > start && isASCIISpace(s[end-1]) {
+		end--
+	}
+	return s[start:end]
+}
+
 // scanMarkdownFlags detects in a single pass which markdown constructs may be present in s,
-// along with whether s is pure ASCII and whether whitespace collapsing is needed.
-func scanMarkdownFlags(s string) (flags uint16, ascii bool, needsCollapse bool) {
+// along with whether s is pure ASCII and whether internal whitespace collapsing or only outer trimming is needed.
+func scanMarkdownFlags(s string) (flags uint16, ascii bool, needsCollapse bool, needsTrim bool) {
 	ascii = true
-	prevSpace := true
+	seenNonSpace := false
+	prevSpace := false
+	pendingBadSpace := false
 	atLineStart := true
 	leadSpaces := 0
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if c >= utf8.RuneSelf {
 			ascii = false
-			atLineStart = false
+			seenNonSpace = true
 			prevSpace = false
+			pendingBadSpace = false
+			atLineStart = false
 			continue
 		}
-		if isASCIISpace(c) {
-			if prevSpace || c != ' ' {
-				needsCollapse = true
-			}
-			prevSpace = true
-		} else {
-			prevSpace = false
-		}
-		if atLineStart {
-			if c == ' ' && leadSpaces < 3 {
-				leadSpaces++
+		if c <= ' ' {
+			if c == ' ' || (c >= '\t' && c <= '\r') {
+				if c == '\r' {
+					flags |= mdFlagCR
+				}
+				if !seenNonSpace {
+					needsTrim = true
+				} else {
+					if prevSpace || c != ' ' {
+						pendingBadSpace = true
+					}
+					prevSpace = true
+				}
+				if c == '\n' {
+					atLineStart = true
+					leadSpaces = 0
+				} else if atLineStart && c == ' ' && leadSpaces < 3 {
+					leadSpaces++
+				} else {
+					atLineStart = false
+				}
 				continue
 			}
+		}
+		if seenNonSpace && pendingBadSpace {
+			needsCollapse = true
+		}
+		seenNonSpace = true
+		prevSpace = false
+		pendingBadSpace = false
+		flags |= mdByteFlags[c]
+		if atLineStart {
 			atLineStart = false
 			switch {
 			case c == '-' || c == '*':
@@ -647,36 +697,11 @@ func scanMarkdownFlags(s string) (flags uint16, ascii bool, needsCollapse bool) 
 				}
 			}
 		}
-		switch c {
-		case '\n':
-			atLineStart = true
-			leadSpaces = 0
-		case '\r':
-			flags |= mdFlagCR
-		case '`':
-			flags |= mdFlagTick
-		case '~':
-			flags |= mdFlagTilde
-		case '!':
-			flags |= mdFlagBang
-		case '[':
-			flags |= mdFlagBracket
-		case '#':
-			flags |= mdFlagHash
-		case '>':
-			flags |= mdFlagGT
-		case '*':
-			flags |= mdFlagStar
-		case '_':
-			flags |= mdFlagUnder
-		case '<':
-			flags |= mdFlagLT
-		}
 	}
 	if prevSpace {
-		needsCollapse = true
+		needsTrim = true
 	}
-	return flags, ascii, needsCollapse
+	return flags, ascii, needsCollapse, needsTrim
 }
 
 func isRegexSpace(c byte) bool {
@@ -1310,10 +1335,13 @@ func PlainMarkdown(text string) string {
 	if text == "" {
 		return ""
 	}
-	flags, ascii, needsCollapse := scanMarkdownFlags(text)
+	flags, ascii, needsCollapse, needsTrim := scanMarkdownFlags(text)
 	if flags == 0 {
 		if ascii {
 			if !needsCollapse {
+				if needsTrim {
+					return trimASCIISpaceString(text)
+				}
 				return text
 			}
 			sc := plainMDPool.Get().(*plainMDScratch)

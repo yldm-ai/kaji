@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 )
 
 // maxManifestBytes bounds how much of a package.json is read for its package manager.
@@ -91,9 +93,8 @@ func packageManagerFromFiles(dir string, files map[string]bool) string {
 	var manifest struct {
 		PackageManager string `json:"packageManager"`
 	}
-	name := filepath.Join(dir, "package.json")
-	if info, err := os.Stat(name); err == nil && info.Mode().IsRegular() && info.Size() <= maxManifestBytes {
-		if b, err := os.ReadFile(name); err == nil {
+	if info, err := realpath.StatInRepository(dir, "package.json"); err == nil && info.Mode().IsRegular() && info.Size() <= maxManifestBytes {
+		if b, err := realpath.ReadInRepository(dir, "package.json"); err == nil {
 			_ = json.Unmarshal(b, &manifest)
 		}
 	}
@@ -107,16 +108,15 @@ func packageManagerFromFiles(dir string, files map[string]bool) string {
 // PackageManager is the one that the package.json in dir is used with, one of bun, pnpm, yarn and npm: that of its lockfile, or the one it names, or npm.
 func PackageManager(dir string) string {
 	for _, lock := range NodeLockfiles {
-		if info, err := os.Stat(filepath.Join(dir, lock.File)); err == nil && !info.IsDir() {
+		if info, err := realpath.StatInRepository(dir, lock.File); err == nil && !info.IsDir() {
 			return lock.Manager
 		}
 	}
 	var manifest struct {
 		PackageManager string `json:"packageManager"`
 	}
-	name := filepath.Join(dir, "package.json")
-	if info, err := os.Stat(name); err == nil && info.Mode().IsRegular() && info.Size() <= maxManifestBytes {
-		if b, err := os.ReadFile(name); err == nil {
+	if info, err := realpath.StatInRepository(dir, "package.json"); err == nil && info.Mode().IsRegular() && info.Size() <= maxManifestBytes {
+		if b, err := realpath.ReadInRepository(dir, "package.json"); err == nil {
 			_ = json.Unmarshal(b, &manifest)
 		}
 	}

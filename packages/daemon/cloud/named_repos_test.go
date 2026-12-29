@@ -101,8 +101,10 @@ func TestTokenFollowsTheOwnerOfTheWork(t *testing.T) {
 		check("back by its name", m.OpenRepos(t.Context(), n.HostID, []string{"acme/app"}))
 		want = append(want, "other/tool")
 		check("the first name counts", m.OpenRepos(t.Context(), n.HostID, []string{"other/tool", "acme/app"}))
+		// The node may still refuse the work.
+		check("before placement", m.Prepare(t.Context(), n.HostID, testRepo, func(string) {}))
 		want = append(want, "acme/app")
-		check("back by placement", m.Prepare(t.Context(), n.HostID, testRepo, func(string) {}))
+		check("back by placement", m.OpenProject(t.Context(), n.HostID, testRepo, func(string) {}))
 	})
 }
 

@@ -15,6 +15,7 @@ import (
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/usage"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -239,6 +240,75 @@ func releaseEntryEncoder(pe *pooledEntryEncoder) {
 	}
 }
 
+var (
+	entryEncodeOpts = jsonv2.JoinOptions(
+		jsontext.AllowDuplicateNames(true),
+		jsontext.EscapeForHTML(true),
+		jsontext.EscapeForJS(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
+	entryMarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsontext.AllowDuplicateNames(true),
+	)
+	entryHotDecodeOpts = jsonv2.JoinOptions(
+		jsonv2.RejectUnknownMembers(true),
+		jsonv2.MatchCaseInsensitiveNames(true),
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
+	entryFullDecodeOpts = jsonv1.DefaultOptionsV1()
+
+	hotBatchPool = sync.Pool{
+		New: func() any {
+			s := make([]entryHotWire, 0, 64)
+			return &s
+		},
+	}
+	fullBatchPool = sync.Pool{
+		New: func() any {
+			s := make([]entryFullWire, 0, 64)
+			return &s
+		},
+	}
+)
+
+func entryFromFullWire(w *entryFullWire) entry {
+	e := entry{
+		Seq:    w.Seq,
+		Kind:   parseEntryKind(w.Kind),
+		TurnID: w.TurnID,
+		Text:   w.Text,
+	}
+	if w.AskID != "" || w.Severity != "" || w.CallID != "" || w.Tool != "" || w.Status != "" || w.Detail != nil ||
+		len(w.Todos) > 0 || w.Usage != nil || w.Observed != nil || w.Info != nil ||
+		len(w.Commands) > 0 || w.Compaction != nil || w.Result != nil || w.Err != nil || w.Permission != nil ||
+		w.Question != nil || len(w.Background) > 0 || w.Subagent != nil || len(w.Harness) > 0 {
+		e.extra = &entryExtra{
+			AskID:      w.AskID,
+			Severity:   w.Severity,
+			CallID:     w.CallID,
+			Tool:       w.Tool,
+			Status:     w.Status,
+			Detail:     w.Detail,
+			Todos:      w.Todos,
+			Usage:      w.Usage,
+			Observed:   w.Observed,
+			Info:       w.Info,
+			Commands:   w.Commands,
+			Compaction: w.Compaction,
+			Result:     w.Result,
+			Err:        w.Err,
+			Permission: w.Permission,
+			Question:   w.Question,
+			Background: w.Background,
+			Subagent:   w.Subagent,
+			Harness:    w.Harness,
+		}
+	}
+	return e
+}
+
 func encodeEntryTo(enc *jsontext.Encoder, e *entry) error {
 	if e.extra == nil {
 		if err := enc.WriteToken(jsontext.BeginObject); err != nil {
@@ -275,7 +345,7 @@ func encodeEntryTo(enc *jsontext.Encoder, e *entry) error {
 		return enc.WriteToken(jsontext.EndObject)
 	}
 	x := e.extra
-	raw, err := json.Marshal(entryFullWire{
+	return jsonv2.MarshalEncode(enc, entryFullWire{
 		Seq:        e.Seq,
 		Kind:       e.Kind.wireString(),
 		TurnID:     e.TurnID,
@@ -299,11 +369,7 @@ func encodeEntryTo(enc *jsontext.Encoder, e *entry) error {
 		Background: x.Background,
 		Subagent:   x.Subagent,
 		Harness:    x.Harness,
-	})
-	if err != nil {
-		return err
-	}
-	return enc.WriteValue(jsontext.Value(raw))
+	}, entryMarshalOpts)
 }
 
 // awaited reports whether a daemon has to receive the entry before the worker may end. The others only matter while there is a worker: its harness processes, which end with it, and the end of the replay.
@@ -313,12 +379,7 @@ func (e entry) MarshalJSON() ([]byte, error) {
 	pe := entryEncoderPool.Get().(*pooledEntryEncoder)
 	defer releaseEntryEncoder(pe)
 	pe.buf.Reset()
-	pe.enc.Reset(&pe.buf,
-		jsontext.AllowDuplicateNames(true),
-		jsontext.EscapeForHTML(true),
-		jsontext.EscapeForJS(true),
-		jsontext.AllowInvalidUTF8(true),
-	)
+	pe.enc.Reset(&pe.buf, entryEncodeOpts)
 	if err := encodeEntryTo(&pe.enc, &e); err != nil {
 		return nil, err
 	}
@@ -331,12 +392,7 @@ func (e entry) MarshalJSON() ([]byte, error) {
 
 func (e *entry) UnmarshalJSON(data []byte) error {
 	var hot entryHotWire
-	if err := jsonv2.Unmarshal(data, &hot,
-		jsonv2.RejectUnknownMembers(true),
-		jsonv2.MatchCaseInsensitiveNames(true),
-		jsontext.AllowDuplicateNames(true),
-		jsontext.AllowInvalidUTF8(true),
-	); err == nil {
+	if err := jsonv2.Unmarshal(data, &hot, entryHotDecodeOpts); err == nil {
 		*e = entry{
 			Seq:    hot.Seq,
 			Kind:   parseEntryKind(hot.Kind),
@@ -346,41 +402,10 @@ func (e *entry) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 	var w entryFullWire
-	if err := json.Unmarshal(data, &w); err != nil {
+	if err := jsonv2.Unmarshal(data, &w, entryFullDecodeOpts); err != nil {
 		return err
 	}
-	e.Seq = w.Seq
-	e.Kind = parseEntryKind(w.Kind)
-	e.TurnID = w.TurnID
-	e.Text = w.Text
-	if w.AskID != "" || w.Severity != "" || w.CallID != "" || w.Tool != "" || w.Status != "" || w.Detail != nil ||
-		len(w.Todos) > 0 || w.Usage != nil || w.Observed != nil || w.Info != nil ||
-		len(w.Commands) > 0 || w.Compaction != nil || w.Result != nil || w.Err != nil || w.Permission != nil ||
-		w.Question != nil || len(w.Background) > 0 || w.Subagent != nil || len(w.Harness) > 0 {
-		e.extra = &entryExtra{
-			AskID:      w.AskID,
-			Severity:   w.Severity,
-			CallID:     w.CallID,
-			Tool:       w.Tool,
-			Status:     w.Status,
-			Detail:     w.Detail,
-			Todos:      w.Todos,
-			Usage:      w.Usage,
-			Observed:   w.Observed,
-			Info:       w.Info,
-			Commands:   w.Commands,
-			Compaction: w.Compaction,
-			Result:     w.Result,
-			Err:        w.Err,
-			Permission: w.Permission,
-			Question:   w.Question,
-			Background: w.Background,
-			Subagent:   w.Subagent,
-			Harness:    w.Harness,
-		}
-	} else {
-		e.extra = nil
-	}
+	*e = entryFromFullWire(&w)
 	return nil
 }
 
@@ -398,12 +423,7 @@ func (b entryBatch) MarshalJSON() ([]byte, error) {
 	pe := entryEncoderPool.Get().(*pooledEntryEncoder)
 	defer releaseEntryEncoder(pe)
 	pe.buf.Reset()
-	pe.enc.Reset(&pe.buf,
-		jsontext.AllowDuplicateNames(true),
-		jsontext.EscapeForHTML(true),
-		jsontext.EscapeForJS(true),
-		jsontext.AllowInvalidUTF8(true),
-	)
+	pe.enc.Reset(&pe.buf, entryEncodeOpts)
 	if err := pe.enc.WriteToken(jsontext.BeginArray); err != nil {
 		return nil, err
 	}
@@ -423,17 +443,14 @@ func (b entryBatch) MarshalJSON() ([]byte, error) {
 }
 
 func (b *entryBatch) UnmarshalJSON(data []byte) error {
-	var hot []entryHotWire
-	if err := jsonv2.Unmarshal(data, &hot,
-		jsonv2.RejectUnknownMembers(true),
-		jsonv2.MatchCaseInsensitiveNames(true),
-		jsontext.AllowDuplicateNames(true),
-		jsontext.AllowInvalidUTF8(true),
-	); err == nil {
-		if hot == nil {
-			*b = nil
-			return nil
-		}
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 4 && string(trimmed) == "null" {
+		*b = nil
+		return nil
+	}
+	hp := hotBatchPool.Get().(*[]entryHotWire)
+	hot := (*hp)[:0]
+	if err := jsonv2.Unmarshal(trimmed, &hot, entryHotDecodeOpts); err == nil {
 		out := make([]entry, len(hot))
 		for i := range hot {
 			out[i] = entry{
@@ -443,12 +460,37 @@ func (b *entryBatch) UnmarshalJSON(data []byte) error {
 				Text:   hot[i].Text,
 			}
 		}
+		clear(hot)
+		if cap(hot) <= 1024 {
+			*hp = hot[:0]
+			hotBatchPool.Put(hp)
+		}
 		*b = out
 		return nil
 	}
-	var out []entry
-	if err := json.Unmarshal(data, &out); err != nil {
+	clear(hot)
+	if cap(hot) <= 1024 {
+		*hp = hot[:0]
+		hotBatchPool.Put(hp)
+	}
+	fp := fullBatchPool.Get().(*[]entryFullWire)
+	full := (*fp)[:0]
+	if err := jsonv2.Unmarshal(trimmed, &full, entryFullDecodeOpts); err != nil {
+		clear(full)
+		if cap(full) <= 1024 {
+			*fp = full[:0]
+			fullBatchPool.Put(fp)
+		}
 		return err
+	}
+	out := make([]entry, len(full))
+	for i := range full {
+		out[i] = entryFromFullWire(&full[i])
+	}
+	clear(full)
+	if cap(full) <= 1024 {
+		*fp = full[:0]
+		fullBatchPool.Put(fp)
 	}
 	*b = out
 	return nil
@@ -756,6 +798,6 @@ func (w *wireError) error() error {
 
 func decode[T any](raw json.RawMessage) (T, error) {
 	var v T
-	err := json.Unmarshal(raw, &v)
+	err := jsonv2.Unmarshal(raw, &v, entryFullDecodeOpts)
 	return v, err
 }

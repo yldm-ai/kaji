@@ -66,6 +66,39 @@ func TestPinSnapshotCapturesUntrackedAndLeavesIndexAlone(t *testing.T) {
 	}
 }
 
+// Kaji names the branch of a new workspace while its first turn starts, and git leaves HEAD without a commit for a moment when it renames a branch. The turn had no checkpoint then.
+func TestPinCheckpointWhileTheBranchIsRenamed(t *testing.T) {
+	r := newTestRepo(t)
+	branch := r.git("branch", "--show-current")
+	tree := r.git("rev-parse", "HEAD^{tree}")
+	stop, stopped := make(chan struct{}), make(chan error, 1)
+	go func() {
+		names := []string{branch, "renamed"}
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				stopped <- nil
+				return
+			default:
+			}
+			if _, err := runGit(r.ctx, r.dir, "branch", "-m", names[i%2], names[(i+1)%2]); err != nil {
+				stopped <- err
+				return
+			}
+		}
+	}()
+	for range 100 {
+		if _, err := PinTree(r.ctx, r.dir, "refs/kaji/checkpoints/a1/t1/start", tree); err != nil {
+			t.Error(err)
+			break
+		}
+	}
+	close(stop)
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestTurnDiffShowsOnlyTheTurnsChanges(t *testing.T) {
 	r := newTestRepo(t)
 	// Uncommitted work from before the turn stays out of the turn's diff.

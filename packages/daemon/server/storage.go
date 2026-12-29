@@ -55,6 +55,7 @@ var storageKinds = map[string]protocol.StorageKind{
 	"studio-releases": protocol.StorageBots,
 	"models":          protocol.StorageModels,
 	"agent-workers":   protocol.StorageLogs,
+	"device-logs":     protocol.StorageLogs,
 }
 
 func storageKind(name string) protocol.StorageKind {

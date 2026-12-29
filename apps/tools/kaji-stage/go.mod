@@ -3,7 +3,7 @@ module github.com/yldm-ai/kaji/apps/tools/kaji-stage
 go 1.27.5
 
 require (
-	github.com/nsgo-dev/nsgo v0.8.1-nightly.20261229.0.20261229141604-767482c07a16
+	github.com/nsgo-dev/nsgo v0.8.1-nightly.20261229.0.20261229185219-cd4dc6b3a1e8
 	github.com/nsgo-dev/nsgo-stage/audio v0.0.0
 	github.com/nsgo-dev/nsgo-stage/motion v0.0.0
 	github.com/nsgo-dev/nsgo-stage/stage3d v0.0.0-20261229105913-cdaa556a4a4b
@@ -25,8 +25,8 @@ require (
 	github.com/mewkiz/pkg v0.0.0-20250417130911-3f050ff8c56d // indirect
 	github.com/mewpkg/term v0.0.0-20241026122259-37a80af23985 // indirect
 	github.com/nsgo-dev/headless-kiln/apps/kiln v0.1.1-0.20261229162213-f9c9a6cfb871 // indirect
-	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261229161124-dc8e8df6536f // indirect
-	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261229124452-23e0c37ec2f1 // indirect
+	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261229183236-a3bf8de972ac // indirect
+	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261229185725-7e8d1b59cac0 // indirect
 	github.com/stretchr/objx v0.5.3 // indirect
 	github.com/thesyncim/gopus v0.2.11 // indirect
 	github.com/udhos/gwob v1.1.0 // indirect

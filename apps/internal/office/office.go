@@ -5,11 +5,24 @@ package office
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
 	"strings"
+	"sync"
+
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
+)
+
+var (
+	editsMarshalOpts   = jsonv2.JoinOptions(jsonv1.DefaultOptionsV1(), jsonv2.Deterministic(true))
+	editsUnmarshalOpts = jsonv2.JoinOptions(jsonv1.DefaultOptionsV1(), jsonv1.ReportErrorsWithLegacySemantics(false))
+	editsBufPool       = sync.Pool{
+		New: func() any {
+			return &bytes.Buffer{}
+		},
+	}
 )
 
 // Kinds of documents.
@@ -49,7 +62,7 @@ func ParseEdits(s string) (Edits, error) {
 		return nil, nil
 	}
 	var e Edits
-	return e, json.Unmarshal([]byte(s), &e)
+	return e, jsonv2.UnmarshalRead(strings.NewReader(s), &e, editsUnmarshalOpts)
 }
 
 // String writes e so that equal edits give equal strings, and none the empty one.
@@ -57,8 +70,18 @@ func (e Edits) String() string {
 	if len(e) == 0 {
 		return ""
 	}
-	b, _ := json.Marshal(map[string]string(e))
-	return string(b)
+	buf := editsBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	defer func() {
+		if buf.Cap() <= 1<<20 {
+			buf.Reset()
+			editsBufPool.Put(buf)
+		}
+	}()
+	if err := jsonv2.MarshalWrite(buf, map[string]string(e), editsMarshalOpts); err != nil {
+		return ""
+	}
+	return buf.String()
 }
 
 // With returns e with the text of key set to text, or without that edit when text is original, which is what the file holds.

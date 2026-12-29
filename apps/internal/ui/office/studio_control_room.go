@@ -2,6 +2,7 @@ package office
 
 import (
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -91,49 +92,131 @@ func controlStatusSeat(st companydata.ControlStatus) string {
 }
 
 // enrichFloorStatuses populates Crew.SeatStatuses and Crew.Working for every occupied seat across all 12 rooms.
+var (
+	enrichItemPool = sync.Pool{
+		New: func() any {
+			return make(map[string]*protocol.BotItem, 16)
+		},
+	}
+	enrichSessPool = sync.Pool{
+		New: func() any {
+			return make(map[string]*protocol.SessionSnapshot, 64)
+		},
+	}
+)
+
 func enrichFloorStatuses(floor *[12]officefloor.Crew, items []protocol.BotItem, sessions []protocol.SessionSnapshot, now time.Time) {
 	if floor == nil {
 		return
 	}
-	var sessionByID map[string]*protocol.SessionSnapshot
-	if len(sessions) > 0 {
-		sessionByID = make(map[string]*protocol.SessionSnapshot, len(sessions))
-		for i := range sessions {
-			sessionByID[sessions[i].ID] = &sessions[i]
-		}
-	}
-	var itemByID map[string]*protocol.BotItem
-	if len(items) > 0 {
-		itemByID = make(map[string]*protocol.BotItem, len(items))
-		for i := range items {
-			itemByID[items[i].ID] = &items[i]
-		}
-	}
+	var roomItems [12]*protocol.BotItem
+	needJobs := false
+	hasOccupied := false
 	for i := range floor {
 		c := &floor[i]
-		var it *protocol.BotItem
-		if c.Job != "" && itemByID != nil {
-			it = itemByID[c.Job]
+		if c.Job != "" {
+			needJobs = true
 		}
 		for n := range 4 {
-			if c.Names[n] == "" {
+			if c.Names[n] != "" {
+				hasOccupied = true
+			} else {
 				c.SeatStatuses[n] = ""
 				c.Working[n] = false
+			}
+		}
+	}
+	if !hasOccupied {
+		return
+	}
+	if needJobs && len(items) > 0 {
+		wantItems := enrichItemPool.Get().(map[string]*protocol.BotItem)
+		defer func() {
+			clear(wantItems)
+			enrichItemPool.Put(wantItems)
+		}()
+		for i := range floor {
+			if job := floor[i].Job; job != "" {
+				wantItems[job] = nil
+			}
+		}
+		for ii := range items {
+			id := items[ii].ID
+			if _, ok := wantItems[id]; ok {
+				wantItems[id] = &items[ii]
+			}
+		}
+		for i := range floor {
+			if job := floor[i].Job; job != "" {
+				roomItems[i] = wantItems[job]
+			}
+		}
+	}
+
+	var wantSess map[string]*protocol.SessionSnapshot
+	if len(sessions) > 0 {
+		wantSess = enrichSessPool.Get().(map[string]*protocol.SessionSnapshot)
+		defer func() {
+			clear(wantSess)
+			enrichSessPool.Put(wantSess)
+		}()
+		for i := range floor {
+			c := &floor[i]
+			it := roomItems[i]
+			for n := range 4 {
+				if c.Names[n] == "" {
+					continue
+				}
+				if key := c.Keys[n]; key != "" {
+					wantSess[key] = nil
+				}
+				if it != nil {
+					if n == 0 && it.SessionID != "" {
+						wantSess[it.SessionID] = nil
+					}
+					if it.Studio != nil && c.Employees[n] != "" {
+						emp := c.Employees[n]
+						for ti := range it.Studio.Tasks {
+							task := &it.Studio.Tasks[ti]
+							if task.EmployeeID == emp && task.SessionID != "" {
+								wantSess[task.SessionID] = nil
+							}
+						}
+					}
+				}
+			}
+		}
+		if len(wantSess) > 0 {
+			for si := range sessions {
+				id := sessions[si].ID
+				if _, ok := wantSess[id]; ok {
+					wantSess[id] = &sessions[si]
+				}
+			}
+		}
+	}
+
+	for i := range floor {
+		c := &floor[i]
+		it := roomItems[i]
+		for n := range 4 {
+			if c.Names[n] == "" {
 				continue
 			}
 			var ag *protocol.SessionSnapshot
-			if sessionByID != nil {
+			if len(wantSess) > 0 {
 				if key := c.Keys[n]; key != "" {
-					ag = sessionByID[key]
+					ag = wantSess[key]
 				}
 				if ag == nil && it != nil && n == 0 && it.SessionID != "" {
-					ag = sessionByID[it.SessionID]
+					ag = wantSess[it.SessionID]
 				}
 				if ag == nil && it != nil && it.Studio != nil && c.Employees[n] != "" {
+					emp := c.Employees[n]
 					for ti := range it.Studio.Tasks {
 						task := &it.Studio.Tasks[ti]
-						if task.EmployeeID == c.Employees[n] && task.SessionID != "" {
-							if found := sessionByID[task.SessionID]; found != nil {
+						if task.EmployeeID == emp && task.SessionID != "" {
+							if found := wantSess[task.SessionID]; found != nil {
 								ag = found
 								break
 							}

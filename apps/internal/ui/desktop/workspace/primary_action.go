@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -23,6 +24,10 @@ type shipActionView struct {
 	menu    []state.ShipStep
 }
 
+func equalShipActionView(a, b shipActionView) bool {
+	return a.primary == b.primary && slices.Equal(a.menu, b.menu)
+}
+
 // PrimaryAction is the Ship primary action: a button whose text is the next delivery step state.ShipAction derives from the checkout, a ▾ menu of the other steps, a confirmation layer anchored on the button for the steps that ask first, and the run's progress, result or readable failure in place.
 func PrimaryAction(cx *core.Scope, app *state.AppState) core.Node {
 	return shipControls(cx, app, shipPanel)
@@ -40,7 +45,7 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 	view := core.NewMemoFunc(cx, func() shipActionView {
 		p, m := app.Ship.Action()
 		return shipActionView{primary: p, menu: m}
-	}, nil)
+	}, equalShipActionView)
 	confirming := core.NewSignal[*state.ShipStep](cx, nil)
 	var asked workspace.ShipTarget // what the confirmation asks about
 	// A clean branch needs only its menu in the toolbar. Keep progress, errors, the result link and any open confirmation visible.

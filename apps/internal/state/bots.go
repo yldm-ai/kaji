@@ -714,8 +714,9 @@ func (b *BotsState) Refresh() {
 	if cl == nil {
 		return
 	}
-	host := b.app.ActiveHostID.GetUntracked()
-	ensure := core.Untracked(b.app.Scope, b.BotSessions) && b.teamHost != "host:"+host
+	// Another daemon can answer for the same computer, as after its data folder was changed, and has bots of its own.
+	team := b.app.ActiveHostID.GetUntracked() + "/" + b.app.ServerInfo.GetUntracked().ServerID
+	ensure := core.Untracked(b.app.Scope, b.BotSessions) && b.teamHost != team
 	// A device that may only read leaves making the primary bot to one that may write, or to itself once it may.
 	create := ensure && b.app.ServerInfo.GetUntracked().Access.Allows(protocol.PermWorkspaceWrite)
 	seq, since := b.refreshSeq.Add(1), b.writes.Load()
@@ -742,7 +743,7 @@ func (b *BotsState) Refresh() {
 				}
 				if bErr == nil {
 					if ensure && slices.ContainsFunc(botsList, primary) {
-						b.teamHost = "host:" + host
+						b.teamHost = team
 					}
 					botsList = b.botsAfter(botsList, since)
 					if b.orderAt > since {

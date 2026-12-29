@@ -4,6 +4,8 @@ package session
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"log/slog"
 	"maps"
 	"slices"
@@ -36,15 +38,43 @@ func (d automationDay) spent() float64 {
 	return sum
 }
 
+// plus is d with what later adds to it.
+func (d automationDay) plus(later automationDay) automationDay {
+	if d.By == nil {
+		d.By = map[string]float64{}
+	}
+	for automation, usd := range later.By {
+		d.By[automation] += usd
+	}
+	d.Turns += later.Turns
+	for _, u := range later.Unpriced {
+		d.addUnpriced(u)
+	}
+	if later.Told != 0 {
+		d.Told = later.Told
+	}
+	return d
+}
+
+func (d *automationDay) addUnpriced(u protocol.UnpricedTurns) {
+	if i := slices.IndexFunc(d.Unpriced, func(have protocol.UnpricedTurns) bool { return have.Provider == u.Provider && have.Model == u.Model }); i >= 0 {
+		d.Unpriced[i].Turns += u.Turns
+		return
+	}
+	d.Unpriced = append(d.Unpriced, u)
+}
+
 // dayBudget keeps the sum of the current day. The zero value is ready to use. Its lock may be taken while a session is locked, and never the other way round.
 type dayBudget struct {
 	mu sync.Mutex
 	// now is the time where the host is; tests replace it.
-	now     func() time.Time
-	day     string
-	sum     automationDay
-	saved   time.Time
-	dirty   bool
+	now   func() time.Time
+	day   string
+	sum   automationDay
+	saved time.Time
+	dirty bool
+	// unread is set while what is stored of the day could not be read. sum is then what came since, and is not written over it.
+	unread  bool
 	changed func(reached bool)
 	// telling is set while a change waits to be told, so that the many small costs of running turns are told together.
 	telling bool
@@ -129,11 +159,9 @@ func (m *Manager) spendLocked(limit float64) protocol.AutomationSpend {
 	now := b.time()
 	if day := now.Format(time.DateOnly); day != b.day {
 		m.saveDayLocked()
-		b.day, b.sum = day, automationDay{}
-		if err := m.store.AutomationDay(day, &b.sum); err != nil {
-			slog.Warn("reading what automations spent today failed", "err", err)
-		}
+		b.day, b.sum, b.unread = day, automationDay{}, true
 	}
+	m.readDayLocked()
 	s := protocol.AutomationSpend{Day: b.day, LimitUSD: limit, SpentUSD: b.sum.spent(), By: maps.Clone(b.sum.By), Turns: b.sum.Turns, Unpriced: slices.Clone(b.sum.Unpriced)}
 	if limit > 0 && s.SpentUSD >= limit {
 		s.StoppedUntil = new(protocol.DayEnd(now).UTC())
@@ -141,9 +169,29 @@ func (m *Manager) spendLocked(limit float64) protocol.AutomationSpend {
 	return s
 }
 
+// readDayLocked adds what is stored of the day to the sum, unless that is done, and reports whether the sum is all of it.
+func (m *Manager) readDayLocked() bool {
+	b := &m.day
+	if !b.unread {
+		return true
+	}
+	var stored automationDay
+	if err := m.store.AutomationDay(b.day, &stored); err != nil {
+		slog.Warn("reading what automations spent today failed", "err", err)
+		var syntax *json.SyntaxError
+		var field *json.UnmarshalTypeError
+		if !errors.As(err, &syntax) && !errors.As(err, &field) {
+			return false
+		}
+		// A record that does not parse stays like that. What could be read of it counts.
+	}
+	b.sum, b.unread = stored.plus(b.sum), false
+	return true
+}
+
 func (m *Manager) saveDayLocked() {
 	b := &m.day
-	if !b.dirty {
+	if !b.dirty || !m.readDayLocked() {
 		return
 	}
 	if err := m.store.SaveAutomationDay(b.day, b.sum); err != nil {
@@ -193,14 +241,9 @@ func (m *Manager) endAutomationTurn(automation, provider, model string, unknown 
 	}
 	m.changeDay(func(d *automationDay) {
 		d.Turns++
-		if !unknown {
-			return
+		if unknown {
+			d.addUnpriced(protocol.UnpricedTurns{Provider: provider, Model: model, Turns: 1})
 		}
-		if i := slices.IndexFunc(d.Unpriced, func(u protocol.UnpricedTurns) bool { return u.Provider == provider && u.Model == model }); i >= 0 {
-			d.Unpriced[i].Turns++
-			return
-		}
-		d.Unpriced = append(d.Unpriced, protocol.UnpricedTurns{Provider: provider, Model: model, Turns: 1})
 	}, true)
 }
 

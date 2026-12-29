@@ -90,7 +90,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 
 	// Only a change in dock visibility should reflow the window, not every pane or session switch.
 	dockVisible := core.NewMemo(cx, app.DockVisible)
-	motion.Reflow(cx, func() {
+	ref := new(core.Ref)
+	motion.Reflow(cx, ref, func() {
 		app.ExplorerOpen.Get()
 		app.SplitPane.Get()
 		dockVisible.Get()
@@ -135,6 +136,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		When: func() bool { return app.SelectedWorkspace() != nil },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
+				Ref:    ref,
 				TestID: "workspace-surface",
 				Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				Children: []core.Node{

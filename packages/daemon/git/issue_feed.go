@@ -19,7 +19,7 @@ import (
 const (
 	// maxFeedOpen bounds how many open issues the first reading of a repository takes, the newest first.
 	maxFeedOpen = 200
-	// maxFeedChanged bounds how many changes one later reading takes. The next one goes on from there.
+	// maxFeedChanged bounds how many changes one later reading takes where the oldest come first. The next one goes on from there.
 	maxFeedChanged = 500
 )
 
@@ -53,6 +53,8 @@ type issuePage struct {
 	Read   int
 	Newest time.Time
 	Last   bool
+	// NewestFirst means that the forge cannot send the oldest change first.
+	NewestFirst bool
 }
 
 func (p *issuePage) saw(updated time.Time) {
@@ -89,7 +91,7 @@ func (s *Service) ReadIssueFeed(ctx context.Context, cwd, label string, since ti
 			out.Complete = true
 			break
 		}
-		if read >= limit {
+		if read >= limit && (since.IsZero() || !p.NewestFirst) {
 			break
 		}
 	}
@@ -379,7 +381,7 @@ func (g giteaForge) IssuePage(ctx context.Context, cwd string, q issueQuery) (is
 		return issuePage{}, err
 	}
 	// A server may be set to send fewer than asked for, so only an empty page is surely the last.
-	p := issuePage{Last: len(list) == 0}
+	p := issuePage{Last: len(list) == 0, NewestFirst: true}
 	for _, is := range list {
 		issue := g.toFeed(is)
 		p.saw(issue.UpdatedAt)

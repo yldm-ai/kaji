@@ -32,7 +32,7 @@ func refusedCertificate(err error) *BrowserCertificate {
 	return &BrowserCertificate{Host: u.Hostname(), Fingerprint: strings.ReplaceAll(fmt.Sprintf("% X", sum[:]), " ", ":"), der: e.Certificate}
 }
 
-// TrustCertificate loads the page that failed once more and takes the certificate the user saw from its host. The tab keeps that until it is closed, and nothing of it is saved.
+// TrustCertificate loads the page that failed once more and takes the certificate the user saw from its host. The web engine takes it in every tab of the profile until Kaji quits, and nothing of it is saved.
 func (b *BrowserState) TrustCertificate(id string) {
 	t, ok := b.Tab(id)
 	ref := b.refs[id]

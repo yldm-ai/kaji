@@ -201,7 +201,9 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 			return true
 		}
 		return slices.EqualFunc(a, b, func(x, y SlotCard) bool {
-			return x.Origin == y.Origin && x.Session.ID == y.Session.ID && x.Session.Epoch == y.Session.Epoch && x.Key == y.Key && x.Session.Title == y.Session.Title
+			// A request that comes again under its ID is another one, which an answer to the card before does not fit (matchesDecision).
+			return x.Origin == y.Origin && x.Session.ID == y.Session.ID && x.Session.Epoch == y.Session.Epoch && x.Key == y.Key && x.Session.Title == y.Session.Title &&
+				x.Permission.CreatedAt.Equal(y.Permission.CreatedAt) && x.Question.CreatedAt.Equal(y.Question.CreatedAt)
 		})
 	})
 	cx.Effect(func() {

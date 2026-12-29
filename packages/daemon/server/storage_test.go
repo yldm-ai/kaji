@@ -20,6 +20,7 @@ func TestStorageUsageAndTidy(t *testing.T) {
 		"backups/kaji-old-manual.db":      1 << 20,
 		"backups/before-import/config":    1 << 10,
 		"models/local-speech/small/model": 1 << 19,
+		"device-logs/tinydroid.log":       1 << 17,
 		"something-new":                   1 << 18,
 	} {
 		path = filepath.Join(home, filepath.FromSlash(path))
@@ -59,6 +60,7 @@ func TestStorageUsageAndTidy(t *testing.T) {
 			protocol.StorageVersions: 2 << 20,
 			protocol.StorageCopies:   1<<20 + 1<<10,
 			protocol.StorageModels:   1 << 19,
+			protocol.StorageLogs:     1 << 17,
 			protocol.StorageOther:    1 << 18,
 			protocol.StorageDatabase: 1,
 		} {

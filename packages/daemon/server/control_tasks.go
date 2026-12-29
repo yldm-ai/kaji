@@ -367,6 +367,17 @@ func (c *controlCenter) register(ctx context.Context, client *wsClient, req prot
 	}
 	defer unlock()
 	t, known := c.task(key)
+	if !known && !req.Override {
+		// One that could not be read when the daemon started may have a session.
+		if t, known, err = c.d.store.ControlTask(key); err != nil {
+			return res, fmt.Errorf("%w; it may have a session already, and overriding the task starts another one", err)
+		}
+		if known {
+			c.mu.Lock()
+			c.setTaskLocked(t)
+			c.mu.Unlock()
+		}
+	}
 	if known && !req.Override {
 		if t.Pending != nil {
 			if req.SessionID != "" {

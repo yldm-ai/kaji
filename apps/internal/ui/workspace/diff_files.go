@@ -781,7 +781,8 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		return curMetaState
 	}, func(a, b diffTreeMetaState) bool { return a.rev == b.rev })
 	closedDirs := core.NewSignalFunc(cx, map[string]bool{}, nil)
-	motion.Reflow(cx, func() { closedDirs.Get() })
+	ref := new(core.Ref)
+	motion.Reflow(cx, ref, func() { closedDirs.Get() })
 	selection := ui.NewSelection(cx, false)
 	// A note picked in the notes list opens its file.
 	if notes.Reveal != nil {
@@ -1072,6 +1073,7 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 	}
 
 	return core.View{
+		Ref:      ref,
 		Style:    core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		OnLayout: func(b core.Bounds) { paneWidth.Set(b.Size.Width) },
 		Children: []core.Node{
@@ -1103,7 +1105,12 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 		collapsed = core.NewMemo(cx, func() bool { return hooks.commit.closed.Get()[file().Path] }).Get
 		toggle = func() { hooks.commit.setClosed(file().Path, !collapsed()) }
 	} else {
-		collapsed = core.NewMemo(cx, func() bool { return app.DiffReview.Collapsed(checkout(), file()) }).Get
+		collapsed = core.NewMemo(cx, func() bool {
+			if !app.DiffReview.HasCollapsed() && !app.DiffReview.HasViewed() {
+				return false
+			}
+			return app.DiffReview.Collapsed(checkout(), file())
+		}).Get
 		toggle = func() { app.DiffReview.SetCollapsed(checkout(), file().Path, !collapsed()) }
 	}
 	// In non-recycled stack mode, sections are keyed per file so static per-path button TestIDs stay put.
@@ -1198,7 +1205,9 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 							},
 							diffCounts(cx, func() int { return file().Additions }, func() int { return file().Deletions }),
 							core.Show{
-								When: func() bool { return !readOnly && app.DiffReview.ViewedChanged(checkout(), file()) },
+								When: func() bool {
+									return !readOnly && app.DiffReview.HasViewed() && app.DiffReview.ViewedChanged(checkout(), file())
+								},
 								Then: func(cx *core.Scope) core.Node {
 									return motion.Badge{TextFunc: func() string { return locales.DiffFileChanged(cx) }, Variant: ui.BadgeWarn}
 								},
@@ -1261,7 +1270,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 										motion.Checkbox{
 											TestID:     id("viewed"),
 											TestIDFunc: idFunc("viewed"),
-											Checked:    func() bool { return app.DiffReview.Viewed(checkout(), file()) },
+											Checked:    func() bool { return app.DiffReview.HasViewed() && app.DiffReview.Viewed(checkout(), file()) },
 											OnChange:   func(v bool) { app.DiffReview.SetViewed(checkout(), file(), v) },
 											TextFunc:   func() string { return locales.DiffViewed(cx) },
 										},
@@ -1276,8 +1285,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 				When: func() bool { return !collapsed() },
 				Then: func(cx *core.Scope) core.Node {
 					if withheldOnly {
-						fileFn := func() *protocol.CheckoutDiffFile { f := file(); return &f }
-						return diffFileNotice(cx, fileFn, hooks, recycled)
+						return diffFileNotice(cx, file, hooks, recycled)
 					}
 					return diffFileBody(cx, app, file, slot, notes, hooks, recycled)
 				},
@@ -1398,7 +1406,7 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 	}
 	return core.View{
 		Children: []core.Node{
-			diffFileNotice(cx, fileFn, hooks, recycled),
+			diffFileNotice(cx, file, hooks, recycled),
 			core.Show{When: showsImages, Then: func(cx *core.Scope) core.Node { return DiffImages(cx, app, file, false) }},
 			core.Show{
 				When: func() bool { return !withheld() },

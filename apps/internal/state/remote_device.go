@@ -145,6 +145,8 @@ func (r *RemoteDesktopState) RefreshLogcat() {
 	pkg := strings.TrimSpace(r.LogcatPackage.GetUntracked())
 	r.LogcatLoading.Set(true)
 	r.LogcatError.Set("")
+	r.logcatAsked++
+	asked := r.logcatAsked
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), deviceTimeout)
 		defer cancel()
@@ -154,6 +156,10 @@ func (r *RemoteDesktopState) RefreshLogcat() {
 			Lines:     200,
 		})
 		r.app.Scope.Post(func() {
+			// The dialog can show another device by now.
+			if r.logcatAsked != asked {
+				return
+			}
 			r.LogcatLoading.Set(false)
 			if err != nil {
 				r.LogcatError.Set(err.Error())

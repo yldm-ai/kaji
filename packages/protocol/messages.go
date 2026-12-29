@@ -32,6 +32,8 @@ const (
 	MsgProjectSuggestReq  = "project.suggestions.request"
 	MsgProjectSuggestResp = "project.suggestions.response"
 	MsgProjectUpdateEvent = "project_update"
+	// MsgProjectRemovedEvent carries a ProjectRemovedEvent to every client, as the other events of the directory.
+	MsgProjectRemovedEvent = "project_removed"
 
 	// Workspaces & Labels
 	MsgFetchWorkspacesReq      = "fetch_workspaces_request"
@@ -541,6 +543,12 @@ type DirectorySuggestion struct {
 	Name  string `json:"name"`
 	IsDir bool   `json:"isDir"`
 	IsGit bool   `json:"isGit,omitempty"`
+}
+
+// ProjectRemovedEvent says that a project is no longer in Kaji. HostID is the connected host that it was on, empty for the daemon that sends the event.
+type ProjectRemovedEvent struct {
+	ProjectID string `json:"projectId"`
+	HostID    string `json:"hostId,omitempty"`
 }
 
 // MarshalSessionPayload serializes v into json.RawMessage.

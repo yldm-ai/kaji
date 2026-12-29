@@ -3,9 +3,11 @@
 package cloud
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -39,6 +41,8 @@ type GitHubAccess struct {
 	Login        string   // the account that GitHub shows for what is done with it
 	Repos        []string // in lower case, as owner/repo
 	Permissions  *github.InstallationPermissions
+	// Renamed holds the ID at GitHub of each of Repos that has another name there by now, nil for none.
+	Renamed map[string]int64
 }
 
 // pushes reports whether Git can push to repo with a token for this access.
@@ -139,6 +143,7 @@ func (g GitHubApp) FindAccess(ctx context.Context, app protocol.CloudGitHubApp, 
 	type candidate struct {
 		installation *github.Installation
 		repos        []string
+		renamed      map[string]int64
 	}
 	var candidates []*candidate
 	byID := map[int64]*candidate{}
@@ -158,6 +163,12 @@ func (g GitHubApp) FindAccess(ctx context.Context, app protocol.CloudGitHubApp, 
 			candidates = append(candidates, c)
 		}
 		c.repos = append(c.repos, full)
+		if id := redirectedTo(resp); id != 0 {
+			if c.renamed == nil {
+				c.renamed = map[string]int64{}
+			}
+			c.renamed[full] = id
+		}
 	}
 	if len(candidates) == 0 {
 		return GitHubAccess{}, appRefusal(fmt.Sprintf("the GitHub App %d is not installed on %s", app.ID, strings.Join(repos, ", ")))
@@ -180,8 +191,45 @@ func (g GitHubApp) FindAccess(ctx context.Context, app protocol.CloudGitHubApp, 
 		Contents: has.Contents, PullRequests: has.PullRequests, Workflows: has.Workflows, Issues: has.Issues,
 		Checks: has.Checks, Actions: has.Actions, Statuses: has.Statuses,
 	}
-	out.Repos = best.repos
+	out.Repos, out.Renamed = best.repos, best.renamed
 	return out, nil
+}
+
+// redirectedTo returns the ID of the repository that GitHub passed a request with an old name on to, 0 when the name is the current one.
+func redirectedTo(resp *github.Response) int64 {
+	if resp == nil || resp.Request == nil {
+		return 0
+	}
+	_, rest, _ := strings.Cut(resp.Request.URL.Path, "/repositories/")
+	id, _, _ := strings.Cut(rest, "/")
+	n, _ := strconv.ParseInt(id, 10, 64)
+	return n
+}
+
+// tokenNames returns the names that GitHub takes for access.Repos in a request for a token. It follows an old name everywhere but there, where one would keep the node without a token for all of them. The new name comes with a token for the ID, which ends at once.
+func (g GitHubApp) tokenNames(ctx context.Context, client *github.Client, access GitHubAccess) ([]string, error) {
+	current := map[int64]string{}
+	if len(access.Renamed) > 0 {
+		token, _, err := client.Apps.CreateInstallationToken(ctx, access.Installation, github.CreateInstallationTokenRequest{
+			RepositoryIDs: slices.Compact(slices.Sorted(maps.Values(access.Renamed))),
+			Permissions:   &github.InstallationPermissions{Metadata: new("read")},
+		})
+		if err != nil {
+			return nil, err
+		}
+		_ = g.RevokeToken(context.WithoutCancel(ctx), token.GetToken())
+		for _, repo := range token.Repositories {
+			current[repo.GetID()] = repo.GetFullName()
+		}
+	}
+	var names []string
+	for _, full := range access.Repos {
+		_, name, _ := strings.Cut(cmp.Or(current[access.Renamed[full]], full), "/")
+		if !slices.ContainsFunc(names, func(have string) bool { return strings.EqualFold(have, name) }) {
+			names = append(names, name)
+		}
+	}
+	return names, nil
 }
 
 func betterInstallation(a, b *github.Installation) bool {
@@ -200,10 +248,9 @@ func (g GitHubApp) IssueToken(ctx context.Context, app protocol.CloudGitHubApp, 
 	if err != nil {
 		return GitHubToken{}, err
 	}
-	var names []string
-	for _, full := range access.Repos {
-		_, name, _ := strings.Cut(full, "/")
-		names = append(names, name)
+	names, err := g.tokenNames(ctx, client, access)
+	if err != nil {
+		return GitHubToken{}, err
 	}
 	token, _, err := client.Apps.CreateInstallationToken(ctx, access.Installation, github.CreateInstallationTokenRequest{Repositories: names, Permissions: access.Permissions})
 	if err != nil {

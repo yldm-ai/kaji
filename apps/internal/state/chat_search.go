@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -126,6 +127,32 @@ func (s *AppState) SearchChats(query string) {
 	}
 	// The timer must outlive the handler that typed.
 	s.Scope.Run(func() { s.Scope.AfterFunc(chatSearchPause, ask) })
+}
+
+// watchChatSearch drops the matches when another computer becomes the active one, for which they would name the wrong computers, and searches again once that is connected.
+func (s *AppState) watchChatSearch(cx *core.Scope) {
+	searched, left := s.ActiveHostID.GetUntracked(), ""
+	cx.Effect(func() {
+		id, connected := s.ActiveHostID.Get(), s.ConnStatus.Get() == "connected"
+		cx.Untrack(func() {
+			if id == searched {
+				return
+			}
+			query := s.ChatSearchQuery.Get()
+			if connected && s.HostClient(id) != nil {
+				searched, left = id, ""
+				if strings.TrimSpace(query) != "" {
+					s.SearchChats(query)
+				}
+				return
+			}
+			if left != id {
+				left = id
+				s.SearchChats("")
+				s.ChatSearchQuery.Set(query)
+			}
+		})
+	})
 }
 
 // SearchArchivedChats opens the conversation search on the archived conversations.

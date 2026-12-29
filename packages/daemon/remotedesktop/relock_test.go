@@ -14,10 +14,20 @@ type fakeLock struct {
 	mu     sync.Mutex
 	locked bool
 	locks  int
+	// looked runs once, before the lock screen is looked at after the time at.
+	looked func()
+	at     time.Time
 }
 
 func (f *fakeLock) Locked() bool {
 	f.mu.Lock()
+	looked := f.looked
+	if looked != nil && time.Now().After(f.at) {
+		f.looked = nil
+		f.mu.Unlock()
+		looked()
+		f.mu.Lock()
+	}
 	defer f.mu.Unlock()
 	return f.locked
 }
@@ -129,6 +139,29 @@ func TestLocksAgainWhatAViewerUnlocked(t *testing.T) {
 			time.Sleep(defaultRelockGrace / 2)
 			// The app connects as a new client and is asked nothing.
 			leave = view(r, "phone again")
+			time.Sleep(time.Hour)
+			if r.screen.count() != 0 {
+				r.t.Error("locked under a viewer who came back")
+			}
+			leave()
+			time.Sleep(long)
+		}},
+		"not under a viewer who comes back at the last moment, then after them": {locks: 1, run: func(r *rig) {
+			leave := view(r, "phone")
+			unlock(r, "phone")
+			// Between two looks, so that it is certain which of them is the last one.
+			time.Sleep(lockPoll / 2)
+			leave()
+			back := make(chan func())
+			r.screen.mu.Lock()
+			// The look that comes with the end of the wait is the first one after this.
+			r.screen.at = time.Now().Add(defaultRelockGrace - lockPoll)
+			r.screen.looked = func() {
+				go func() { back <- view(r, "phone again") }()
+				synctest.Wait()
+			}
+			r.screen.mu.Unlock()
+			leave = <-back
 			time.Sleep(time.Hour)
 			if r.screen.count() != 0 {
 				r.t.Error("locked under a viewer who came back")

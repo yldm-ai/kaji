@@ -138,6 +138,33 @@ func RedactConfigValue(v any) any {
 // retiredKeys are settings Kaji no longer has but that existing config.yaml files still hold. Reads hide them and edits drop them, because an edited file must decode with only known keys.
 var retiredKeys = []string{"relay_enabled", "relay_url", "relay_use_tls"}
 
+// withoutEffect are settings that config.yaml still holds and that change nothing, with what applies instead. Both are on by default, so only a file that switches one off expects something of it.
+var withoutEffect = map[string]string{
+	"require_protected_security": "a client that is not on this computer always needs the password, a paired device or an invitation",
+	"serve_web_ui":               "web_ui.enabled decides whether the daemon serves the web app",
+}
+
+// SettingWithoutEffect says that the setting at a dotted path changes nothing and what applies instead, or "" for every other setting.
+func SettingWithoutEffect(path string) string {
+	path = strings.TrimSpace(path)
+	if why := withoutEffect[path]; why != "" {
+		return path + " has no effect: " + why
+	}
+	return ""
+}
+
+// SettingsWithoutEffect says the same of the settings that cfg switches off in vain.
+func SettingsWithoutEffect(cfg protocol.DaemonConfig) []string {
+	var out []string
+	if !cfg.RequireProtected {
+		out = append(out, SettingWithoutEffect("require_protected_security"))
+	}
+	if !cfg.ServeWebUI {
+		out = append(out, SettingWithoutEffect("serve_web_ui"))
+	}
+	return out
+}
+
 func dropRetiredKeys(tree map[string]any) {
 	for _, k := range retiredKeys {
 		delete(tree, k)

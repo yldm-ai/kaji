@@ -539,7 +539,7 @@ func (r *Redactor) ValueStart(s string, i int) int {
 	}
 }
 
-// CutTail is the length of the longest beginning of s that could be the end of a value whose first part was dropped.
+// CutTail is the length of the longest beginning of s that could be the end of a value whose first part was dropped. It never ends inside of a whole value, whose other part would no longer be recognized.
 func (r *Redactor) CutTail(s string) int {
 	if r == nil || len(s) == 0 {
 		return 0
@@ -566,7 +566,7 @@ func (r *Redactor) CutTail(s string) int {
 				break
 			}
 			if strings.HasSuffix(p, head) {
-				return n
+				return r.ValueStart(s, n)
 			}
 		}
 	}

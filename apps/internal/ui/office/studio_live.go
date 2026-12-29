@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"runtime/metrics"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -442,11 +443,54 @@ type wallHit struct {
 	node                string // The accessible element's ID.
 }
 
+var (
+	studioLiveFloorIDs = [protocol.StudioFloors]string{"studio-live-floor-1", "studio-live-floor-2", "studio-live-floor-3", "studio-live-floor-4", "studio-live-floor-5"}
+	floorShortLabels   = [protocol.StudioFloors]string{"1F", "2F", "3F", "4F", "5F"}
+)
+
+func collapseSpaces(s string) string {
+	n := len(s)
+	if n == 0 {
+		return ""
+	}
+	if s[0] != ' ' && s[n-1] != ' ' {
+		clean := true
+		prevSpace := false
+		for i := range n {
+			b := s[i]
+			if b < ' ' || b >= 0x80 {
+				clean = false
+				break
+			}
+			if b == ' ' {
+				if prevSpace {
+					clean = false
+					break
+				}
+				prevSpace = true
+			} else {
+				prevSpace = false
+			}
+		}
+		if clean {
+			return s
+		}
+	}
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func formatRatio(a, b int) string {
+	var buf [32]byte
+	p := strconv.AppendInt(buf[:0], int64(a), 10)
+	p = append(p, " / "...)
+	p = strconv.AppendInt(p, int64(b), 10)
+	return string(p)
+}
+
 // name gives a drawn row an accessible element at its place on the canvas. A row that opens nothing reads as text.
 func (hit *wallHit) name(d *core.Drawing, node, label, detail string, role core.Role, selected bool) {
 	hit.node = node
-	flat := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	d.Node(core.CanvasNode{ID: node, Role: role, Label: flat(label), ValueText: flat(detail), Selected: selected,
+	d.Node(core.CanvasNode{ID: node, Role: role, Label: collapseSpaces(label), ValueText: collapseSpaces(detail), Selected: selected,
 		Bounds: core.Bounds{Origin: core.Point{X: core.Points(hit.left), Y: core.Points(hit.y)}, Size: core.Size{Width: core.Points(hit.right - hit.left), Height: core.Points(hit.end - hit.y)}}})
 }
 
@@ -509,9 +553,11 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, plans *floorPlans
 	}
 	panel(margin, 0, side, topH, locales.StudioOperations(cx))
 	if active {
-		for i, n := range []int{s.running, s.decisions, s.blocked, s.today} {
-			p := []int{4, 3, 2, 0}[i]
-			tile(margin+19+float32(i%2)*side*.49, 57+float32(i/2)*(topH-36)/2, side*.45, names[p], fmt.Sprint(n), colors[p])
+		counts := [4]int{s.running, s.decisions, s.blocked, s.today}
+		prios := [4]int{4, 3, 2, 0}
+		for i, n := range counts {
+			p := prios[i]
+			tile(margin+19+float32(i%2)*side*.49, 57+float32(i/2)*(topH-36)/2, side*.45, names[p], strconv.Itoa(n), colors[p])
 		}
 	} else {
 		x, y := margin+side*.265, (topH+36)/2
@@ -553,11 +599,12 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, plans *floorPlans
 			}
 		}
 		d.SetStrokeColor(core.RGB(wallCyan)).SetLineWidth(1).BeginPath().Arc(x, y, radius-9, 0, 2*math.Pi, false).Stroke()
-		label := fmt.Sprintf("%.0f%%", fraction*100)
+		var pctBuf [16]byte
+		label := string(append(strconv.AppendFloat(pctBuf[:0], float64(fraction*100), 'f', 0, 64), '%'))
 		font := core.Font{Size: 22, Weight: core.FontWeightSemibold}
 		d.SetFillColor(core.RGB(wallIce)).FillText(label, x-d.TextMetrics(label, font).Width/2, y, font)
-		tile(margin+side*.53, topH*.34, side*.45, locales.StudioDeskCapacity(cx), fmt.Sprint(count), wallCyan)
-		tile(margin+side*.53, topH*.34+(topH-36)/2, side*.45, locales.StudioAssignedDesks(cx), fmt.Sprint(used), wallMint)
+		tile(margin+side*.53, topH*.34, side*.45, locales.StudioDeskCapacity(cx), strconv.Itoa(count), wallCyan)
+		tile(margin+side*.53, topH*.34+(topH-36)/2, side*.45, locales.StudioAssignedDesks(cx), strconv.Itoa(used), wallMint)
 	}
 	title := locales.StudioFloorOverview(cx)
 	if active {
@@ -606,8 +653,10 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, plans *floorPlans
 				box(x+float32(j)*span/float32(peak), y+12, max(0, span/float32(peak)-2), 5, 0, c)
 			}
 		}
-		text(fmt.Sprint(n), margin+side-45, y, 15, 44, tint)
-		hits[len(hits)-1].name(d, fmt.Sprintf("studio-live-floor-%d", i+1), studioFloorLabel(cx, s.kind, i), fmt.Sprint(n), core.RoleButton, i == selected)
+		nText := strconv.Itoa(n)
+		text(nText, margin+side-45, y, 15, 44, tint)
+		floorID := studioLiveFloorIDs[i]
+		hits[len(hits)-1].name(d, floorID, studioFloorLabel(cx, s.kind, i), nText, core.RoleButton, i == selected)
 	}
 	center := w / 2
 	space := w - 2*(side+margin)
@@ -619,16 +668,20 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, plans *floorPlans
 		b.end *= k
 		hits = append(hits, b)
 	}
-	location := fmt.Sprintf("%02dF   /   %s", s.level+1, s.room)
+	var location string
 	if selected >= 0 {
 		location = studioFloorLabel(cx, s.kind, focus)
+	} else if s.level >= 0 && s.level < len(towerFloorLabels) {
+		location = towerFloorLabels[s.level] + "   /   " + s.room
+	} else {
+		location = fmt.Sprintf("%02dF   /   %s", s.level+1, s.room)
 	}
 	font := core.Font{Size: 19, Weight: core.FontWeightSemibold}
 	d.SetFillColor(core.RGB(wallMint)).FillText(location, center-d.TextMetrics(location, font).Width/2, 23, font)
 	if selected >= 0 {
 		panel(rx, 0, side, topH, locales.StudioFloorOverview(cx))
 		row, f := s.floor[focus], s.desks[focus]
-		tile(rx+17, 62, side-32, locales.StudioAssignedDesks(cx), fmt.Sprintf("%d / %d", f.occupied, f.capacity), wallCyan)
+		tile(rx+17, 62, side-32, locales.StudioAssignedDesks(cx), formatRatio(f.occupied, f.capacity), wallCyan)
 		text(fmt.Sprintf("%s  %d     /     %s  %d", locales.StudioRunning(cx), row[4], locales.StudioApprovals(cx), row[3]), rx+17, topH-32, 14, side-32, wallGold)
 	} else {
 		panel(rx, 0, side, topH, locales.StudioWallProjects(cx))
@@ -639,12 +692,12 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, plans *floorPlans
 			for _, f := range s.floor {
 				queued += f[1]
 			}
-			status = fmt.Sprintf("%s  %d", locales.StudioQueuedTask(cx), queued)
+			status = locales.StudioQueuedTask(cx) + "  " + strconv.Itoa(queued)
 		}
 		text(status, rx+17, 94, 14, side-30, wallGold)
 		box(rx+16, topH-65, side-32, 1, 0, rail)
 		text(locales.StudioStaff(cx), rx+17, topH-32, 15, side*.55, muted)
-		text(fmt.Sprint(s.staff), rx+side-80, topH-33, 27, 74, wallCyan)
+		text(strconv.Itoa(s.staff), rx+side-80, topH-33, 27, 74, wallCyan)
 	}
 	chart := locales.StudioFrameRate(cx)
 	if active {
@@ -668,14 +721,14 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, plans *floorPlans
 				tint = wallMint
 			}
 			box(x-step*.24, base-bar, step*.48, bar, 1, tint)
-			text(fmt.Sprint(n), x-5, base-bar-12, 13, step, white)
+			text(strconv.Itoa(n), x-5, base-bar-12, 13, step, white)
 			text(now.AddDate(0, 0, i-6).Format("01/02"), x-15, base+15, 11, step, muted)
 		}
 	} else {
 		high := float32(max(60, slices.Max(rates[:])))
 		fps := "—"
 		if n := rates[len(rates)-1]; n > 0 {
-			fps = fmt.Sprint(n)
+			fps = strconv.Itoa(n)
 		}
 		text(fps+" FPS", rx+15, mid+60, 19, side-30, wallCyan)
 		step := (side - 34) / 29
@@ -727,11 +780,12 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, plans *floorPlans
 	if len(s.recent) == 0 {
 		text(locales.StudioNoWork(cx), margin+18, y+16, 14, inner-36, muted)
 	}
-	for index, it := range s.recent {
+	for index := range s.recent {
+		it := &s.recent[index]
 		if y+37 > h-margin {
 			break
 		}
-		p := companydata.OfficePriority(it)
+		p := companydata.OfficePriorityPtr(it)
 		state := names[p]
 		if p == 0 {
 			state = locales.StudioClosedItem(cx)
@@ -742,12 +796,19 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, plans *floorPlans
 		box(margin+16, y, inner-32, 1, 0, rail)
 		text(state, margin+18, y+19, 13, 93, colors[p])
 		end := w - margin - 97
+		rmName := roomName(it.Studio.Room, s.levels[index])
 		if !compact {
 			end -= 184
-			level := fmt.Sprintf("%dF", s.levels[index]+1)
-			text(level+"   "+roomName(it.Studio.Room, s.levels[index]), end+12, y+19, 13, 164, muted)
+			lvl := s.levels[index]
+			level := ""
+			if lvl >= 0 && lvl < len(floorShortLabels) {
+				level = floorShortLabels[lvl]
+			} else {
+				level = strconv.Itoa(lvl+1) + "F"
+			}
+			text(level+"   "+rmName, end+12, y+19, 13, 164, muted)
 		}
-		title := strings.Join(strings.Fields(it.Title), " ")
+		title := collapseSpaces(it.Title)
 		if it.Studio.NativeSwarm {
 			title = locales.StudioNative(cx) + "  ·  " + title
 		}
@@ -766,7 +827,7 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, plans *floorPlans
 		text(stamp, w-margin-82, y+19, 12, 51, muted)
 		text("›", w-margin-28, y+19, 18, 18, colors[4])
 		hit := wallHit{y: y * k, end: (y + 37) * k, left: (margin + 16) * k, right: (w - margin - 16) * k, id: it.ID}
-		hit.name(d, "studio-live-task-"+it.ID, title+" · "+state, roomName(it.Studio.Room, s.levels[index]), core.RoleButton, false)
+		hit.name(d, "studio-live-task-"+it.ID, title+" · "+state, rmName, core.RoleButton, false)
 		hits = append(hits, hit)
 		y += 37
 	}
@@ -818,9 +879,9 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 	if mode == 0 {
 		return nil
 	}
-	var account map[string]studioAccounts
+	var accountSummary map[string]string
 	if mode == 1 {
-		account = make(map[string]studioAccounts, 8)
+		account := make(map[string]studioAccounts, 8)
 		for i := range items {
 			it := &items[i]
 			if it.Studio == nil {
@@ -831,34 +892,72 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 			a.recordPtr(it)
 			account[id] = a
 		}
+		accountSummary = make(map[string]string, len(account))
+		for id, a := range account {
+			accountSummary[id] = a.summary(cx)
+		}
 	}
+	var runningLabel, queuedLabel, blockedLabel, turnsLabel, latencyLabel, failuresLabel string
+	if mode == 2 {
+		runningLabel = locales.StudioRunning(cx)
+		queuedLabel = locales.StudioQueuedTask(cx)
+		blockedLabel = locales.StudioBlockedTask(cx)
+	} else if mode == 3 {
+		turnsLabel = locales.StudioWallTurns(cx)
+		queuedLabel = locales.StudioQueuedTask(cx)
+		latencyLabel = locales.StudioWallLatency(cx)
+		failuresLabel = locales.StudioWallFailures(cx)
+	}
+	type taskGroup struct {
+		name                                  string
+		total, done, running, blocked, queued int
+	}
+	type modelUsage struct {
+		name                    string
+		count, tokens, failures int
+		ms                      int64
+		cost                    float64
+	}
+	var sb strings.Builder
+	var numBuf [32]byte
 	rows := make([]wallRow, 0, len(items))
 	for i := range items {
-		it := items[i]
+		it := &items[i]
 		m := it.Studio
 		if m == nil {
 			continue
 		}
-		phaseLabel := companydata.StudioPhase(cx, it)
+		phaseLabel := companydata.StudioPhase(cx, *it)
 		title := project(m.ProjectID) + "  /  " + it.Title
 		row := wallRow{id: it.ID, title: title, state: phaseLabel, blocked: m.Phase == "stopped" || m.Evidence != nil && m.Evidence.Failure != ""}
-		type counts struct{ total, done, running, blocked, queued int }
-		var groups map[string]*counts
-		var names []string
+		var groupBuf [8]taskGroup
+		groups := groupBuf[:0]
 		done, waiting := 0, 0
 		if len(m.Tasks) > 0 {
-			groups = make(map[string]*counts, 4)
-			for ti, t := range m.Tasks {
-				name := room(m.Room, m.Level)
+			defaultRoom := ""
+			for ti := range m.Tasks {
+				t := &m.Tasks[ti]
+				var name string
 				if ti < len(m.Hires) && m.Hires[ti].Group != "" {
 					name = m.Hires[ti].Group
+				} else {
+					if defaultRoom == "" {
+						defaultRoom = room(m.Room, m.Level)
+					}
+					name = defaultRoom
 				}
-				c := groups[name]
-				if c == nil {
-					c = &counts{}
-					groups[name] = c
-					names = append(names, name)
+				idx := -1
+				for gi := range groups {
+					if groups[gi].name == name {
+						idx = gi
+						break
+					}
 				}
+				if idx < 0 {
+					idx = len(groups)
+					groups = append(groups, taskGroup{name: name})
+				}
+				c := &groups[idx]
 				c.total++
 				switch t.Status {
 				case "integrated":
@@ -877,78 +976,133 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 		}
 		switch mode {
 		case 1:
-			row.second = account[m.ProjectID].summary(cx)
-			row.detail = fmt.Sprintf("#%d   ·   %s   ·   %s   ·   %s", it.Number, m.Lead, phaseLabel, it.UpdatedAt.Local().Format("01/02 15:04"))
+			row.second = accountSummary[m.ProjectID]
+			sb.Reset()
+			sb.Grow(len(m.Lead) + len(phaseLabel) + 48)
+			sb.WriteByte('#')
+			sb.Write(strconv.AppendInt(numBuf[:0], int64(it.Number), 10))
+			sb.WriteString("   ·   ")
+			sb.WriteString(m.Lead)
+			sb.WriteString("   ·   ")
+			sb.WriteString(phaseLabel)
+			sb.WriteString("   ·   ")
+			sb.Write(it.UpdatedAt.Local().AppendFormat(numBuf[:0], "01/02 15:04"))
 			if m.Evidence != nil {
-				row.detail += fmt.Sprintf("   ·   +%d  −%d", m.Evidence.Diff.Additions, m.Evidence.Diff.Deletions)
+				sb.WriteString("   ·   +")
+				sb.Write(strconv.AppendInt(numBuf[:0], int64(m.Evidence.Diff.Additions), 10))
+				sb.WriteString("  −")
+				sb.Write(strconv.AppendInt(numBuf[:0], int64(m.Evidence.Diff.Deletions), 10))
 			}
+			row.detail = sb.String()
 			if len(m.Tasks) > 0 {
 				row.progress = float32(done) / float32(len(m.Tasks))
-				row.value = fmt.Sprintf("%d / %d", done, len(m.Tasks))
+				row.value = formatRatio(done, len(m.Tasks))
 			} else {
 				row.value = room(m.Room, m.Level)
 			}
 			rows = append(rows, row)
 		case 2:
-			if len(names) == 0 {
+			if len(groups) == 0 {
 				row.title = room(m.Room, m.Level) + "  ·  " + title
 				row.detail = m.Lead + "   ·   " + phaseLabel
 				row.value = it.UpdatedAt.Local().Format("01/02 15:04")
 				rows = append(rows, row)
 			}
-			for _, name := range names {
-				c := groups[name]
+			for gi := range groups {
+				c := &groups[gi]
 				v := row
-				v.title = name + "  ·  " + title
+				v.title = c.name + "  ·  " + title
 				v.blocked = c.blocked > 0
-				v.detail = fmt.Sprintf("%s %d    ·    %s %d    ·    %s %d", locales.StudioRunning(cx), c.running, locales.StudioQueuedTask(cx), c.queued, locales.StudioBlockedTask(cx), c.blocked)
-				v.value = fmt.Sprintf("%d / %d", c.done, c.total)
+				sb.Reset()
+				sb.Grow(len(runningLabel) + len(queuedLabel) + len(blockedLabel) + 32)
+				sb.WriteString(runningLabel)
+				sb.WriteByte(' ')
+				sb.Write(strconv.AppendInt(numBuf[:0], int64(c.running), 10))
+				sb.WriteString("    ·    ")
+				sb.WriteString(queuedLabel)
+				sb.WriteByte(' ')
+				sb.Write(strconv.AppendInt(numBuf[:0], int64(c.queued), 10))
+				sb.WriteString("    ·    ")
+				sb.WriteString(blockedLabel)
+				sb.WriteByte(' ')
+				sb.Write(strconv.AppendInt(numBuf[:0], int64(c.blocked), 10))
+				v.detail = sb.String()
+				v.value = formatRatio(c.done, c.total)
 				v.progress = float32(c.done) / float32(c.total)
 				rows = append(rows, v)
 			}
 		case 3:
-			type usage struct {
-				count, tokens, failures int
-				ms                      int64
-				cost                    float64
-			}
-			byModel := map[string]*usage{}
-			var models []string
-			for _, c := range m.Charges {
-				name := strings.TrimSpace(c.Provider + " " + c.Model)
-				if byModel[name] == nil {
-					models = append(models, name)
-					byModel[name] = &usage{}
+			var usageBuf [8]modelUsage
+			models := usageBuf[:0]
+			for ci := range m.Charges {
+				ch := &m.Charges[ci]
+				var name string
+				if ch.Provider == "" {
+					name = strings.TrimSpace(ch.Model)
+				} else if ch.Model == "" {
+					name = strings.TrimSpace(ch.Provider)
+				} else {
+					name = strings.TrimSpace(ch.Provider + " " + ch.Model)
 				}
-				u := byModel[name]
+				idx := -1
+				for mi := range models {
+					if models[mi].name == name {
+						idx = mi
+						break
+					}
+				}
+				if idx < 0 {
+					idx = len(models)
+					models = append(models, modelUsage{name: name})
+				}
+				u := &models[idx]
 				u.count++
-				u.tokens += c.Tokens
-				u.ms += c.ElapsedMS
-				u.cost += c.USD
-				if c.Failed {
+				u.tokens += ch.Tokens
+				u.ms += ch.ElapsedMS
+				u.cost += ch.USD
+				if ch.Failed {
 					u.failures++
 				}
 			}
 			if len(models) == 0 {
-				models = []string{m.Provider + " " + m.Model}
-				byModel[models[0]] = &usage{}
+				models = append(models, modelUsage{name: m.Provider + " " + m.Model})
 			}
-			for _, name := range models {
-				u := byModel[name]
+			for mi := range models {
+				u := &models[mi]
 				v := row
-				v.title = name + "   ·   " + it.Title
+				v.title = u.name + "   ·   " + it.Title
 				v.value = "—"
 				if u.cost > 0 {
-					v.value = fmt.Sprintf("$%.4f", u.cost)
+					numBuf[0] = '$'
+					v.value = string(strconv.AppendFloat(numBuf[:1], u.cost, 'f', 4, 64))
 				}
-				v.detail = fmt.Sprintf("%s %d   ·   %s %d", locales.StudioWallTurns(cx), u.count, locales.StudioQueuedTask(cx), waiting)
-				tokens := "—"
-				if u.tokens > 0 {
-					tokens = fmt.Sprint(u.tokens)
-				}
+				sb.Reset()
+				sb.Grow(len(turnsLabel) + len(queuedLabel) + len(latencyLabel) + len(failuresLabel) + 64)
+				sb.WriteString(turnsLabel)
+				sb.WriteByte(' ')
+				sb.Write(strconv.AppendInt(numBuf[:0], int64(u.count), 10))
+				sb.WriteString("   ·   ")
+				sb.WriteString(queuedLabel)
+				sb.WriteByte(' ')
+				sb.Write(strconv.AppendInt(numBuf[:0], int64(waiting), 10))
 				if u.count > 0 {
-					v.detail += fmt.Sprintf("   ·   %s %.1fs   ·   %s %.1f%%   ·   %s tokens", locales.StudioWallLatency(cx), float64(u.ms)/float64(u.count)/1000, locales.StudioWallFailures(cx), 100*float64(u.failures)/float64(u.count), tokens)
+					sb.WriteString("   ·   ")
+					sb.WriteString(latencyLabel)
+					sb.WriteByte(' ')
+					sb.Write(strconv.AppendFloat(numBuf[:0], float64(u.ms)/float64(u.count)/1000, 'f', 1, 64))
+					sb.WriteString("s   ·   ")
+					sb.WriteString(failuresLabel)
+					sb.WriteByte(' ')
+					sb.Write(strconv.AppendFloat(numBuf[:0], 100*float64(u.failures)/float64(u.count), 'f', 1, 64))
+					sb.WriteString("%   ·   ")
+					if u.tokens > 0 {
+						sb.Write(strconv.AppendInt(numBuf[:0], int64(u.tokens), 10))
+					} else {
+						sb.WriteString("—")
+					}
+					sb.WriteString(" tokens")
 				}
+				v.detail = sb.String()
 				v.blocked = v.blocked || u.failures > 0
 				rows = append(rows, v)
 			}
@@ -1051,38 +1205,55 @@ func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) 
 		original protocol.BotItem
 		ledger   studioAccounts
 	}
-	stages := map[stageKey]stageHistory{}
-	byID := map[string]string{}
+	list := companydata.OfficeItems(items, "")
+	if len(list) == 0 {
+		return nil
+	}
+	financeLabel := locales.StudioFinance(cx)
+	unknownCostLabel := locales.StudioUnknownCost(cx)
+	turnsLabel := locales.StudioWallTurns(cx)
+	awaitingLabel := locales.StudioAwaiting(cx)
 	label := func(m *protocol.StudioMission) string {
 		if m.Cycle != "" && m.Stage == len(protocol.StudioCycle)-1 {
-			return locales.StudioFinance(cx)
+			return financeLabel
 		}
 		return room(m.Room, m.Level)
 	}
-	list := companydata.OfficeItems(items, "")
-	for _, it := range list {
+	var stages map[stageKey]stageHistory
+	byID := make(map[string]string, len(list))
+	estRows := len(list)
+	for i := range list {
+		it := &list[i]
 		m := it.Studio
+		estRows += len(m.Tasks)
 		byID[it.ID] = label(m)
 		if m.Cycle == "" {
 			continue
 		}
+		if stages == nil {
+			stages = make(map[stageKey]stageHistory, 16)
+		}
 		key := stageKey{m.Cycle, m.Stage}
 		h := stages[key]
 		if h.original.ID == "" || it.CreatedAt.Before(h.original.CreatedAt) {
-			h.original = it
+			h.original = *it
 		}
-		h.ledger.record(it)
+		h.ledger.recordPtr(it)
 		stages[key] = h
 	}
 	// Only the view's copy receives the original timestamp. Keep the live item's ID and revision history intact.
-	for i, it := range list {
-		if m := it.Studio; m.Cycle != "" {
-			list[i].CreatedAt = stages[stageKey{m.Cycle, m.Stage}].original.CreatedAt
+	if stages != nil {
+		for i := range list {
+			if m := list[i].Studio; m.Cycle != "" {
+				list[i].CreatedAt = stages[stageKey{m.Cycle, m.Stage}].original.CreatedAt
+			}
 		}
 	}
 	slices.SortStableFunc(list, func(a, b protocol.BotItem) int { return a.CreatedAt.Compare(b.CreatedAt) })
-	var rows []wallRow
-	for _, it := range list {
+	rows := make([]wallRow, 0, estRows)
+	var numBuf [32]byte
+	for i := range list {
+		it := &list[i]
 		m := it.Studio
 		if m.Phase == "returned" || m.Phase == "cancelled" {
 			continue
@@ -1093,7 +1264,7 @@ func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) 
 			h := stages[stageKey{m.Cycle, m.Stage}]
 			previous, ledger = h.original.Studio.Previous, h.ledger
 		} else {
-			ledger.record(it)
+			ledger.recordPtr(it)
 		}
 		from := byID[previous]
 		if from == "" {
@@ -1101,21 +1272,39 @@ func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) 
 		}
 		target := label(m)
 		if m.Cycle != "" {
-			target = fmt.Sprintf("%02d   %s", m.Stage+1, target)
+			var tbuf [16]byte
+			p := tbuf[:0]
+			if m.Stage+1 < 10 {
+				p = append(p, '0')
+			}
+			p = strconv.AppendInt(p, int64(m.Stage+1), 10)
+			target = string(p) + "   " + target
 		}
-		cost := fmt.Sprintf("$%.3f", ledger.usd)
-		if ledger.unpriced > 0 {
-			cost += fmt.Sprintf("   %s %d", locales.StudioUnknownCost(cx), ledger.unpriced)
+		cost := "—"
+		if ledger.turns > 0 {
+			numBuf[0] = '$'
+			costBytes := strconv.AppendFloat(numBuf[:1], ledger.usd, 'f', 3, 64)
+			if ledger.unpriced > 0 {
+				cost = string(costBytes) + "   " + unknownCostLabel + " " + strconv.Itoa(ledger.unpriced)
+			} else {
+				cost = string(costBytes)
+			}
 		}
-		if ledger.turns == 0 {
-			cost = "—"
+		row := wallRow{
+			id:      it.ID,
+			title:   it.Title,
+			network: [4]string{from, target, m.Lead, companydata.StudioPhase(cx, *it)},
+			detail:  cost,
+			second:  turnsLabel + "  " + strconv.Itoa(ledger.turns),
+			blocked: companydata.OfficePriorityPtr(it) == 2,
+			running: it.Status == protocol.BotItemInProgress,
 		}
-		row := wallRow{id: it.ID, title: it.Title, network: [4]string{from, target, m.Lead, companydata.StudioPhase(cx, it)}, detail: cost, second: fmt.Sprintf("%s  %d", locales.StudioWallTurns(cx), ledger.turns), blocked: companydata.OfficePriority(it) == 2, running: it.Status == protocol.BotItemInProgress}
 		if it.Status == protocol.BotItemNeedsYou && m.Phase == "review" {
-			row.network[3] = locales.StudioAwaiting(cx)
+			row.network[3] = awaitingLabel
 		}
 		rows = append(rows, row)
-		for j, t := range m.Tasks {
+		for j := range m.Tasks {
+			t := &m.Tasks[j]
 			who := t.EmployeeID
 			if j < len(m.Hires) {
 				who = m.Hires[j].Name
@@ -1132,7 +1321,15 @@ func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) 
 			if t.Reviewer > 0 && t.Reviewer <= len(m.Hires) {
 				peer = "↔  " + m.Hires[t.Reviewer-1].Name
 			}
-			rows = append(rows, wallRow{id: it.ID, title: t.Title, network: [4]string{depends, parent, fmt.Sprintf("#%d   %s", j+1, who), t.Status}, state: taskState(cx, t.Status), second: peer, running: t.Status == "running", blocked: t.Status == "blocked"})
+			rows = append(rows, wallRow{
+				id:      it.ID,
+				title:   t.Title,
+				network: [4]string{depends, parent, "#" + strconv.Itoa(j+1) + "   " + who, t.Status},
+				state:   taskState(cx, t.Status),
+				second:  peer,
+				running: t.Status == "running",
+				blocked: t.Status == "blocked",
+			})
 		}
 	}
 	return rows

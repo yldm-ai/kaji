@@ -3,6 +3,10 @@
 package remotedesktop
 
 import (
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,17 +45,18 @@ func TestControlsLoad(t *testing.T) {
 	})
 }
 
-// It only reads, and only where the system already lets this program use the Accessibility API.
-func TestControlsOfTheAppInFront(t *testing.T) {
+// It only reads, and only where the system already lets this program use the Accessibility API. The Finder runs on every desktop and always has menus, whatever is in front.
+func TestControlsOfTheFinder(t *testing.T) {
 	b := &macBackend{}
 	if _, input := b.Permissions(); input != protocol.RemoteDesktopPermGranted {
 		t.Skip("this program may not read other apps here")
 	}
-	apps := b.Apps()
-	if len(apps) == 0 {
-		t.Skip("no app has a window")
+	out, err := exec.CommandContext(t.Context(), "/usr/bin/pgrep", "-x", "-u", strconv.Itoa(os.Getuid()), "Finder").Output()
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || pid == 0 {
+		t.Skip("no Finder runs here")
 	}
-	found, _, err := b.Controls(apps[0], true, func(*Control) bool { return true }, 50, time.Now().Add(controlsReadTime))
+	found, _, err := b.Controls(App{PID: pid, Name: "Finder"}, true, func(*Control) bool { return true }, 50, time.Now().Add(controlsReadTime))
 	if err != nil {
 		t.Fatal(err)
 	}

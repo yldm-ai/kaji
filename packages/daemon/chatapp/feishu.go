@@ -5,7 +5,6 @@ package chatapp
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,14 +16,19 @@ import (
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	lark "github.com/larksuite/oapi-sdk-go/v3"
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 	larkevent "github.com/larksuite/oapi-sdk-go/v3/event"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
+	"github.com/tidwall/gjson"
 	"github.com/yuin/goldmark/ast"
 )
+
+var chatappJSONOpts = jsonv1.DefaultOptionsV1()
 
 const (
 	// feishuLimit keeps a message readable. Feishu itself takes 150 KB.
@@ -145,7 +149,7 @@ func (f *feishu) account(ctx context.Context) (feishuAccount, error) {
 		larkcore.CodeError
 		Bot feishuAccount `json:"bot"`
 	}
-	if err := json.Unmarshal(resp.RawBody, &out); err != nil {
+	if err := jsonv2.Unmarshal(resp.RawBody, &out, chatappJSONOpts); err != nil {
 		return feishuAccount{}, fmt.Errorf("the service answered with status %d", resp.StatusCode)
 	}
 	if out.Code != 0 {
@@ -206,10 +210,13 @@ func feishuMessage(e *larkim.P2MessageReceiveV1, me string) (Message, bool) {
 func feishuText(kind, content string) string {
 	switch kind {
 	case "text":
+		if res := gjson.Get(content, "text"); res.Type == gjson.String {
+			return res.Str
+		}
 		var body struct {
 			Text string `json:"text"`
 		}
-		_ = json.Unmarshal([]byte(content), &body)
+		_ = jsonv2.Unmarshal([]byte(content), &body, chatappJSONOpts)
 		return body.Text
 	case "post":
 		var body struct {
@@ -221,23 +228,27 @@ func feishuText(kind, content string) string {
 				UserID string `json:"user_id"`
 			} `json:"content"`
 		}
-		_ = json.Unmarshal([]byte(content), &body)
-		lines := []string{body.Title}
+		_ = jsonv2.Unmarshal([]byte(content), &body, chatappJSONOpts)
+		var out strings.Builder
+		out.Grow(len(content))
+		out.WriteString(body.Title)
 		for _, parts := range body.Content {
-			var line strings.Builder
+			out.WriteByte('\n')
 			for _, p := range parts {
 				switch p.Tag {
 				case "at":
-					line.WriteString(p.UserID)
+					out.WriteString(p.UserID)
 				case "a":
-					fmt.Fprintf(&line, "%s (%s)", p.Text, p.Href)
+					out.WriteString(p.Text)
+					out.WriteString(" (")
+					out.WriteString(p.Href)
+					out.WriteByte(')')
 				default:
-					line.WriteString(p.Text)
+					out.WriteString(p.Text)
 				}
 			}
-			lines = append(lines, line.String())
 		}
-		return strings.Join(lines, "\n")
+		return out.String()
 	}
 	return ""
 }
@@ -265,7 +276,7 @@ func (f *feishu) files(message, kind, content string) []File {
 			FileKey  string `json:"file_key"`
 		} `json:"content"`
 	}
-	_ = json.Unmarshal([]byte(content), &body)
+	_ = jsonv2.Unmarshal([]byte(content), &body, chatappJSONOpts)
 	var out []File
 	switch {
 	case kind == "image" && body.ImageKey != "":
@@ -339,8 +350,15 @@ func feishuFileType(name string) string {
 // feishuTag is how a text calls a person or everybody, which an answer must not do.
 var feishuTag = regexp.MustCompile(`(?i)<(/?at\b)`)
 
+func escapeFeishuTags(text string) string {
+	if strings.IndexByte(text, '<') < 0 {
+		return text
+	}
+	return feishuTag.ReplaceAllString(text, "<\u200b$1")
+}
+
 func (f *feishu) Send(ctx context.Context, to Address, text string) error {
-	return sendParts(split(feishuTag.ReplaceAllString(text, "<\u200b$1"), feishuLimit), func(i int, part string) error {
+	return sendParts(split(escapeFeishuTags(text), feishuLimit), func(i int, part string) error {
 		return f.sendText(ctx, to, part, i == 0)
 	})
 }
@@ -352,7 +370,7 @@ func (f *feishu) sendText(ctx context.Context, to Address, text string, first bo
 
 // SendAnswer sends text with its Markdown, which Feishu shows in a message of the kind "post". A part without any, or with something Feishu does not show, goes as plain text.
 func (f *feishu) SendAnswer(ctx context.Context, to Address, text string) error {
-	return sendParts(splitMarkdown(feishuTag.ReplaceAllString(text, "<\u200b$1"), feishuLimit), func(i int, part string) error {
+	return sendParts(splitMarkdown(escapeFeishuTags(text), feishuLimit), func(i int, part string) error {
 		if md, ok := asMarkdown(part, func(ast.Node, []byte) bool { return true }); ok {
 			body := map[string]any{"zh_cn": map[string]any{"content": [][]map[string]string{{{"tag": "md", "text": md}}}}}
 			err := f.sendContent(ctx, to, larkim.MsgTypePost, body, i == 0 || to.Thread != "")
@@ -370,7 +388,7 @@ func (f *feishu) SendAnswer(ctx context.Context, to Address, text string) error 
 // sendContent sends one message, as an answer to the one in to when asReply is set and that one still exists.
 func (f *feishu) sendContent(ctx context.Context, to Address, kind string, body any, asReply bool) error {
 	asReply = asReply && to.Message != ""
-	content, err := json.Marshal(body)
+	content, err := jsonv2.Marshal(body, chatappJSONOpts)
 	if err != nil {
 		return err
 	}

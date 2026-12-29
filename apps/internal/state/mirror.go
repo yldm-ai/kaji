@@ -314,12 +314,22 @@ func (m *MirrorState) Start() {
 	if cl == nil || !ok || !m.CanStart() {
 		return
 	}
+	src := m.Source.GetUntracked()
 	m.Starting.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		snap, err := cl.StartMirror(ctx, req)
 		m.app.Scope.Post(func() {
+			if m.Source.GetUntracked() != src {
+				// The sheet was closed, and can show another workspace by now.
+				if err != nil {
+					m.app.NotifyError(err.Error())
+					return
+				}
+				m.apply(snap)
+				return
+			}
 			m.Starting.Set(false)
 			if err != nil {
 				m.Err.Set(err.Error())

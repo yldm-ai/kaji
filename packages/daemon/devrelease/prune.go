@@ -40,7 +40,7 @@ func CLILink() (string, error) {
 	return filepath.Join(home, ".local", "bin", "kaji"), err
 }
 
-// PruneVersions removes the installed backend versions of home that nothing needs any more and returns them; with dryRun it only returns them. It keeps the selected version and the one before it, or the newest two when none is selected, the one that the user's kaji command is a link to, version (the running daemon's, whose downloads serve SSH host setup), whatever a process still runs from, such as a worker that finishes a turn or hosts a terminal, the newest version for a day, which may be the next one, and everything installed within the last hour, or within ten minutes when it is older than the selected version.
+// PruneVersions removes the installed backend versions of home that nothing needs any more and returns them; with dryRun it only returns them. It keeps the selected version and the one before it, or the newest two when none is selected, the one that the user's kaji command is a link to, version (the running daemon's, whose downloads serve SSH host setup), whatever a process still runs from, such as a worker that finishes a turn or hosts a terminal, the newest version for a day, which may be the next one, everything installed within the last hour, or within ten minutes when it is older than the selected version, and for an hour the empty directory of a version that is on its way.
 func PruneVersions(ctx context.Context, home, version string, dryRun bool) ([]PrunedVersion, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -143,6 +143,11 @@ func (a pruneAge) recent(info os.FileInfo) bool {
 		grace = supersededGrace
 	}
 	return a.now.Sub(at) < grace
+}
+
+// arriving tells whether an empty version directory may still wait for its program, which another computer sends. Over a slow network that takes longer than supersededGrace, and a version selected meanwhile is no sign that this one is older.
+func (a pruneAge) arriving(dir os.FileInfo) bool {
+	return a.now.Sub(dir.ModTime()) < pruneGrace
 }
 
 // newestVersions returns the programs of the n versions of the store that were installed last. Without a selection they stand for the current one and the one before it.
@@ -280,7 +285,7 @@ func inspectPruneCandidate(dir string, age pruneAge) (pruneCandidate, bool) {
 		return pruneCandidate{}, false
 	}
 	dirEntries, err := os.ReadDir(dir)
-	if err != nil {
+	if err != nil || len(dirEntries) == 0 && age.arriving(info) {
 		return pruneCandidate{}, false
 	}
 	entries := make([]pruneEntry, 0, len(dirEntries))
@@ -332,7 +337,7 @@ func removeVersion(dir string, inUse []os.FileInfo, age pruneAge, dryRun bool) (
 		return false, err
 	}
 	entries, err := os.ReadDir(dir)
-	if err != nil {
+	if err != nil || len(entries) == 0 && age.arriving(info) {
 		return false, err
 	}
 	for _, e := range entries {

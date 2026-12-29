@@ -4,6 +4,8 @@ package store
 
 import (
 	"database/sql"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -83,6 +85,7 @@ func (s *Store) DeleteControlTask(key string) error {
 	return err
 }
 
+// ListControlTasks leaves out the tasks whose record does not parse. ControlTask tells one of them from a task that does not exist.
 func (s *Store) ListControlTasks() ([]ControlTask, error) {
 	var cacheGen uint64
 	if s.cache != nil {
@@ -112,7 +115,7 @@ func (s *Store) ListControlTasks() ([]ControlTask, error) {
 	if s.stmts != nil && s.stmts.listControlTasks != nil {
 		rows, err = s.stmts.listControlTasks.Query()
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM control_tasks`)
+		rows, err = s.roDB().Query(`SELECT key, data FROM control_tasks`)
 	}
 	if err != nil {
 		return nil, err
@@ -121,13 +124,14 @@ func (s *Store) ListControlTasks() ([]ControlTask, error) {
 	var out []ControlTask
 	var cached []cachedControlTask
 	for rows.Next() {
-		var data string
-		if err := rows.Scan(&data); err != nil {
+		var key, data string
+		if err := rows.Scan(&key, &data); err != nil {
 			return nil, err
 		}
 		var t ControlTask
 		if err := unmarshalStoreJSONString(data, &t); err != nil {
-			return nil, err
+			s.tellUnreadable("control_tasks", key, err)
+			continue
 		}
 		out = append(out, t)
 		if s.cache != nil {
@@ -145,4 +149,21 @@ func (s *Store) ListControlTasks() ([]ControlTask, error) {
 		s.cache.setControlTasks(cacheGen, cached)
 	}
 	return out, nil
+}
+
+// ControlTask reads one task. A record that does not parse is an error, so that nobody takes the task for one that does not exist.
+func (s *Store) ControlTask(key string) (ControlTask, bool, error) {
+	var data string
+	err := s.roDB().QueryRow(`SELECT data FROM control_tasks WHERE key = ?`, key).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ControlTask{}, false, nil
+	}
+	var t ControlTask
+	if err == nil {
+		err = unmarshalStoreJSONString(data, &t)
+	}
+	if err != nil {
+		return ControlTask{}, false, fmt.Errorf("the record of task %s cannot be read: %w", key, err)
+	}
+	return t, true, nil
 }

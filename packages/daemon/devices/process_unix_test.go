@@ -30,7 +30,7 @@ func TestKillTinydroidWithItsPrograms(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nsleep 60 &\necho $! > \"$1.new\" && mv \"$1.new\" \"$1\"\nwait\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	_, ended, kill, err := launchTinydroid(bin, []string{started})
+	_, ended, kill, err := logsIn(dir).launchTinydroid(bin, []string{started})
 	if err != nil {
 		t.Fatal(err)
 	}

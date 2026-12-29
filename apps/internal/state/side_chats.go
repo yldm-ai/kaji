@@ -118,6 +118,26 @@ func (s *AppState) StartSideChat(parentID, prompt string, attachments []protocol
 	s.startSideChat(parentID, prompt, attachments, "")
 }
 
+// sideChatRequest asks for a side chat beside parentID, under the ID of the same question when its answer got lost.
+func (s *AppState) sideChatRequest(parentID, prompt string, attachments []protocol.SessionAttachment) protocol.SideChatCreateRequest {
+	if last, ok := s.unansweredSideChats[parentID]; ok && last.Prompt == prompt && slices.Equal(last.Attachments, attachments) {
+		return last
+	}
+	return protocol.SideChatCreateRequest{ParentSessionID: parentID, Prompt: prompt, Attachments: attachments, ClientMessageID: newClientMessageID()}
+}
+
+// noteSideChatAnswer remembers req when err leaves open whether its side chat exists, and forgets it once that is known.
+func (s *AppState) noteSideChatAnswer(req protocol.SideChatCreateRequest, err error) {
+	if outboxRetryable(err) {
+		if s.unansweredSideChats == nil {
+			s.unansweredSideChats = map[string]protocol.SideChatCreateRequest{}
+		}
+		s.unansweredSideChats[req.ParentSessionID] = req
+	} else if s.unansweredSideChats[req.ParentSessionID].ClientMessageID == req.ClientMessageID {
+		delete(s.unansweredSideChats, req.ParentSessionID)
+	}
+}
+
 // startSideChat is StartSideChat with opening in the field of the side chat.
 func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol.SessionAttachment, opening string) {
 	prompt = strings.TrimSpace(prompt)
@@ -132,11 +152,15 @@ func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol
 		restore(errors.New("Not connected to a daemon"))
 		return
 	}
+	req := s.sideChatRequest(parentID, prompt, attachments)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), sideChatRequestTimeout)
 		defer cancel()
-		side, err := cl.CreateSideChat(ctx, protocol.SideChatCreateRequest{ParentSessionID: parentID, Prompt: prompt, Attachments: attachments})
+		side, err := cl.CreateSideChat(ctx, req)
 		s.Scope.Post(func() {
+			if prompt != "" {
+				s.noteSideChatAnswer(req, err)
+			}
 			if err != nil {
 				restore(err)
 				return

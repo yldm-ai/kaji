@@ -568,7 +568,7 @@ type DirectorySyncRequest struct {
 	TargetDir    string   `json:"targetDir"`
 	TargetHostID string   `json:"targetHostId,omitempty"` // optional ConnectedHost ID for remote WS sync
 	Direction    string   `json:"direction,omitempty"`    // "push" (default) | "pull"
-	Include      []string `json:"include,omitempty"`
+	Include      []string `json:"include,omitempty"`      // has never narrowed a sync, so the daemon refuses a request that has it
 	Exclude      []string `json:"exclude,omitempty"`
 	DeleteExtra  bool     `json:"deleteExtra,omitempty"`
 	DryRun       bool     `json:"dryRun,omitempty"`

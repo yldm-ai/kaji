@@ -168,8 +168,10 @@ func (s *AppState) GitWorkspace() *protocol.Workspace {
 		return nil
 	}
 	if repository := s.chosenRepositoryOf(ws.ID); repository != "" {
-		ws.Cwd = repositoryDir(ws.Cwd, repository)
-		ws.ProjectID, ws.Branch, ws.BaseBranch, ws.OriginalWorkDir = "", "", "", ""
+		cp := *ws
+		cp.Cwd = repositoryDir(cp.Cwd, repository)
+		cp.ProjectID, cp.Branch, cp.BaseBranch, cp.OriginalWorkDir = "", "", "", ""
+		return &cp
 	}
 	return ws
 }

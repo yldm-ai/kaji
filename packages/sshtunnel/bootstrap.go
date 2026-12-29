@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 
 	"mvdan.cc/sh/v3/syntax"
 )
@@ -560,11 +561,13 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 		return ProbeResult{Uname: r.Uname}, err
 	}
 	r.Platform = p
+	bp := probeJSONBufPool.Get().(*[]byte)
+	jsonBuf := *bp
 	if v := sectionString(verSingle, &verBuf); v != "" {
 		var info struct {
 			Version string `json:"version"`
 		}
-		if json.Unmarshal([]byte(v), &info) == nil && info.Version != "" {
+		if unmarshalSectionJSON(&jsonBuf, v, &info) == nil && info.Version != "" {
 			r.Installed, r.Version = true, info.Version
 		}
 	}
@@ -573,7 +576,7 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 	}
 	r.Command = command
 	if hasSHA {
-		r.SHA256 = strings.ToLower(strings.TrimSpace(shaLine))
+		r.SHA256 = lowerASCIITrimmed(shaLine)
 	}
 	if st := sectionString(statSingle, &statBuf); st != "" {
 		var status struct {
@@ -589,7 +592,7 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 				Terminals       int    `json:"terminals"`
 			} `json:"rpc"`
 		}
-		if json.Unmarshal([]byte(st), &status) == nil {
+		if unmarshalSectionJSON(&jsonBuf, st, &status) == nil {
 			r.DaemonRunning = status.Process.Running
 			r.DaemonHealthy = status.Process.Healthy
 			r.ServiceManaged = status.Process.ServiceManaged
@@ -601,11 +604,38 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 	}
 	if b := sectionString(busySingle, &busyBuf); b != "" {
 		var busy BusyReport
-		if json.Unmarshal([]byte(b), &busy) == nil {
+		if unmarshalSectionJSON(&jsonBuf, b, &busy) == nil {
 			r.Busy = &busy
 		}
 	}
+	if cap(jsonBuf) <= 16*1024 {
+		*bp = jsonBuf[:0]
+		probeJSONBufPool.Put(bp)
+	}
 	return r, nil
+}
+
+var probeJSONBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 512)
+		return &b
+	},
+}
+
+func lowerASCIITrimmed(s string) string {
+	s = strings.TrimSpace(s)
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' || c >= 0x80 {
+			return strings.ToLower(s)
+		}
+	}
+	return s
+}
+
+func unmarshalSectionJSON(buf *[]byte, s string, dst any) error {
+	*buf = append((*buf)[:0], s...)
+	return json.Unmarshal(*buf, dst)
 }
 
 // BootstrapEvent is one line of installer output: a progress step, "installing" once setup starts to change the host, the final READY, a typed ERROR, or a relayed log line.

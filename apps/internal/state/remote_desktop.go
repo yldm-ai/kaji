@@ -81,6 +81,8 @@ type RemoteDesktopState struct {
 	LogcatOutput  *core.Signal[string]
 	LogcatError   *core.Signal[string]
 	LogcatPackage *core.Signal[string]
+	// logcatAsked numbers the requests for a log, of which only the last one shows.
+	logcatAsked int
 	// Windows are the ones open on the active host.
 	Windows *RemoteWindowsState
 	// Computers are those whose screens the view can show.

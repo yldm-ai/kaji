@@ -667,7 +667,7 @@ func (s *AppState) AnswerQuestion(req protocol.QuestionAnswerRequest) {
 		}, req.SessionID, s.takeQuestionDraft(req.QuestionID))
 		return
 	}
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}

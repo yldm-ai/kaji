@@ -243,7 +243,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 
 	rows := core.NewMemoFunc(cx, func() []treeRow {
 		all, why := listings.Get(), failed.Get()
-		if !connected.Get() && len(why) > 0 {
+		if len(why) > 0 && !connected.Get() {
 			// The window already says that the host is away, so only a folder with nothing to show says it could not be read.
 			why = maps.Clone(why)
 			maps.DeleteFunc(why, func(dir, _ string) bool { return all[dir] != nil })
@@ -255,11 +255,23 @@ func (v View) Render(cx *core.Scope) core.Node {
 		open := expanded.Get()
 		var dirs []string
 		for _, r := range rows.Get() {
-			if r.Entry != nil && r.Entry.IsDir && !rowOpen(*r.Entry, open) {
+			if r.Entry != nil && r.Entry.IsDir && !rowOpenPtr(r.Entry, open) {
 				dirs = append(dirs, rowDirs(*r.Entry)...)
 			}
 		}
 		return dirs[:max(min(len(dirs), openFolders-len(open)), 0)]
+	}
+	hasClosed := func() bool {
+		open := expanded.Get()
+		if len(open) >= openFolders {
+			return false
+		}
+		for _, r := range rows.Get() {
+			if r.Entry != nil && r.Entry.IsDir && !rowOpenPtr(r.Entry, open) {
+				return true
+			}
+		}
+		return false
 	}
 
 	// Workspace-wide filter backed by the daemon's ranked search, debounced while typing.
@@ -584,7 +596,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 	}
 
 	rootStyle.Animated = motion.Swap(cx, func() { app.ExplorerTab.Get() })
-	motion.Reflow(cx, func() { renamingPath.Get(); creatingKind.Get(); addingFolder.Get() })
+	ref := new(core.Ref)
+	motion.Reflow(cx, ref, func() { renamingPath.Get(); creatingKind.Get(); addingFolder.Get() })
 	dragEnter, dragLeave, dropFiles := drop.into("")
 	// A mouse drags a row, where a finger scrolls.
 	desktop := cx.Env().Idiom() == core.IdiomDesktop
@@ -620,6 +633,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		onPoint: pointAt,
 	}
 	panel := core.View{
+		Ref:             ref,
 		TestID:          "right-explorer",
 		Style:           rootStyle,
 		OnFileDragEnter: dragEnter,
@@ -695,7 +709,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 								TestID:    "btn-explorer-expand",
 								Icon:      lucide.ListChevronsUpDown,
 								Size:      24,
-								Disabled:  func() bool { return app.ExplorerTab.Get() != "files" || len(closed()) == 0 },
+								Disabled:  func() bool { return app.ExplorerTab.Get() != "files" || !hasClosed() },
 								LabelFunc: func() string { return locales.ExplorerExpandFolders(cx) },
 								OnPress:   func() { setExpanded(true, core.Untracked(cx, closed)...) },
 							},

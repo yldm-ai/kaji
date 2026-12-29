@@ -7,12 +7,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,14 +58,15 @@ type tinydroid struct {
 	servePort int
 }
 
-func newTinydroid(a *adb) *tinydroid {
+// newTinydroid manages the Tinydroid of a daemon whose data is in home.
+func newTinydroid(a *adb, home string) *tinydroid {
 	return &tinydroid{
 		adb:           a,
 		goos:          runtime.GOOS,
 		goarch:        runtime.GOARCH,
 		binPath:       findTinydroid,
 		sysDir:        findTinydroidSys,
-		dataDir:       tinydroidDataDir,
+		dataDir:       func() string { return tinydroidDataDir(home) },
 		checkHostLock: checkDevFullDevtmpfs,
 		pickServePort: pickTinydroidServePort,
 		tcpListening:  tcpAddrListening,
@@ -71,7 +74,7 @@ func newTinydroid(a *adb) *tinydroid {
 		alive:         processAlive,
 		terminate:     terminateProcess,
 		kill:          killProcess,
-		launch:        launchTinydroid,
+		launch:        logsIn(home).launchTinydroid,
 		poll:          500 * time.Millisecond,
 	}
 }
@@ -410,15 +413,15 @@ func normalizeTinydroidSysDir(dir string) string {
 	return ""
 }
 
-func tinydroidDataDir() string {
+// tinydroidDataDir is where the device keeps what its apps store: below the data of the daemon that starts it.
+func tinydroidDataDir(home string) string {
 	if p := strings.TrimSpace(os.Getenv("KAJI_TINYDROID_DATA")); p != "" {
 		return p
 	}
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
+	if home == "" {
 		return ""
 	}
-	return filepath.Join(home, ".kaji", "tinydroid", "data")
+	return filepath.Join(home, "tinydroid", "data")
 }
 
 // checkDevFullDevtmpfs verifies the host satisfies Tinydroid's one-device-per-computer /dev/full devtmpfs requirement.
@@ -523,30 +526,56 @@ func tcpAddrListening(addr string) bool {
 	return true
 }
 
-// findTinydroidProcess looks in /proc for a running Tinydroid host process and returns its PID and --serve port if present.
-func findTinydroidProcess() (int, int) {
-	entries, err := os.ReadDir("/proc")
+// findTinydroidProcess looks for a running Tinydroid and returns its PID and --serve port if present.
+func findTinydroidProcess() (int, int) { return findTinydroidIn("/proc") }
+
+// findTinydroidIn finds Tinydroid among the processes below proc. It runs some of itself as further processes, which carry its name and may carry its arguments too: the one that none of the others started is the device, and only its end is the end of the device.
+func findTinydroidIn(proc string) (pid, servePort int) {
+	entries, err := os.ReadDir(proc)
 	if err != nil {
 		return 0, 0
 	}
+	ports, parents := map[int]int{}, map[int]int{}
 	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
 		pid, err := strconv.Atoi(entry.Name())
 		if err != nil || pid <= 0 {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "cmdline"))
+		dir := filepath.Join(proc, entry.Name())
+		raw, err := os.ReadFile(filepath.Join(dir, "cmdline"))
 		if err != nil || len(raw) == 0 {
 			continue
 		}
-		exe, _ := os.Readlink(filepath.Join("/proc", entry.Name(), "exe"))
+		exe, _ := os.Readlink(filepath.Join(dir, "exe"))
 		if ok, port := parseTinydroidProcess(exe, raw); ok {
-			return pid, port
+			ports[pid], parents[pid] = port, parentOf(dir)
 		}
 	}
-	return 0, 0
+	for _, p := range slices.Sorted(maps.Keys(ports)) {
+		if _, helper := ports[parents[p]]; helper {
+			continue
+		}
+		// A helper whose parent is gone has no address of the web interface.
+		if pid == 0 || servePort == 0 && ports[p] > 0 {
+			pid, servePort = p, ports[p]
+		}
+	}
+	return pid, servePort
+}
+
+// parentOf reads the parent of a process from its folder in /proc, 0 when it is gone.
+func parentOf(dir string) int {
+	stat, err := os.ReadFile(filepath.Join(dir, "stat"))
+	if err != nil {
+		return 0
+	}
+	// "4242 (the name) S 1 ...", where the name may hold anything.
+	fields := bytes.Fields(stat[bytes.LastIndexByte(stat, ')')+1:])
+	if len(fields) < 2 {
+		return 0
+	}
+	parent, _ := strconv.Atoi(string(fields[1]))
+	return parent
 }
 
 func parseTinydroidCmdline(raw []byte) (isTinydroid bool, servePort int) {
@@ -581,8 +610,8 @@ func parseTinydroidProcess(exe string, raw []byte) (isTinydroid bool, servePort 
 	return true, servePort
 }
 
-func launchTinydroid(bin string, args []string) (int, <-chan error, func(), error) {
-	logFile, err := os.CreateTemp("", "kaji-tinydroid-*.log")
+func (l logs) launchTinydroid(bin string, args []string) (int, <-chan error, func(), error) {
+	logFile, err := l.open("tinydroid")
 	if err != nil {
 		return 0, nil, nil, err
 	}
@@ -592,13 +621,14 @@ func launchTinydroid(bin string, args []string) (int, <-chan error, func(), erro
 	err = cmd.Start()
 	logFile.Close()
 	if err != nil {
-		_ = os.Remove(logFile.Name())
 		return 0, nil, nil, err
 	}
 	pid := cmd.Process.Pid
-	ended := make(chan error, 1)
+	ended, over := make(chan error, 1), make(chan struct{})
+	go l.trimUntil(over)
 	go func() {
 		err := cmd.Wait()
+		close(over)
 		if err != nil {
 			var exitErr *exec.ExitError
 			if errors.As(err, &exitErr) && exitErr.ExitCode() == tinydroidTakenExit {
@@ -607,7 +637,6 @@ func launchTinydroid(bin string, args []string) (int, <-chan error, func(), erro
 				err = fmt.Errorf("tinydroid: %s", msg)
 			}
 		}
-		_ = os.Remove(logFile.Name())
 		ended <- err
 	}()
 	return pid, ended, func() { _ = killProcess(pid) }, nil

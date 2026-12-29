@@ -279,8 +279,56 @@ func nodeRepos(spec protocol.CloudNodeSpec, pool protocol.CloudPool) []string {
 	return out
 }
 
-// Prepare gives a ready node what work for another repository needs: the tools of its language and access to it. Hosts that are no cloud nodes, and nodes that have everything, need nothing.
+// Prepare gives a ready node the tools that work for another repository needs. The access to it is for OpenProject. Hosts that are no cloud nodes, and nodes that have everything, need nothing.
 func (m *Manager) Prepare(ctx context.Context, host, repo string, say func(string)) error {
+	return m.withReady(ctx, host, func(ctx context.Context, n *node, rec store.CloudNodeRecord) error {
+		layer, err := m.missingLayer(rec, repo)
+		if err != nil || layer == "" {
+			return err
+		}
+		target, err := nodeTarget(m.dir(rec.Node.ID), rec.Node.Address)
+		if err != nil {
+			return err
+		}
+		say("Installing the tools of the image " + layer)
+		if err := m.install(ctx, target, layer); err != nil {
+			return fmt.Errorf("the tools of the image %s could not be installed: %w", layer, err)
+		}
+		return m.change(n, func(rec *store.CloudNodeRecord) { rec.AddedLayers = strings.TrimSpace(rec.AddedLayers + " " + layer) })
+	})
+}
+
+// OpenProject gives a ready node access to the repository of its next work, and has its token follow that work. The token may leave the owner that other work on the node needs, so only a node that takes the work gets this, or one that has to read the repository before it can answer.
+func (m *Manager) OpenProject(ctx context.Context, host, repo string, say func(string)) error {
+	name := gitHubRepo(repo)
+	if name == "" {
+		return nil
+	}
+	return m.withReady(ctx, host, func(ctx context.Context, n *node, rec store.CloudNodeRecord) error {
+		if !m.lacksRepo(n, name) {
+			return m.tokenFor(ctx, n, name)
+		}
+		target, err := nodeTarget(m.dir(rec.Node.ID), rec.Node.Address)
+		if err != nil {
+			return err
+		}
+		say("Getting access to " + name)
+		return m.giveRepo(ctx, n, target, repo)
+	})
+}
+
+// ReadsAfterOpening reports whether Git on a node can read repo only after OpenProject: the node has no access yet, or uses its token there while that is for another owner.
+func (m *Manager) ReadsAfterOpening(host, repo string) bool {
+	n, name := m.byHost(host), gitHubRepo(repo)
+	if n == nil || name == "" {
+		return false
+	}
+	rec := m.record(n)
+	return m.lacksRepo(n, name) || hasRepo(rec.TokenPush, name) && !sameGitHubOwner(tokenRepos(rec)[0], name)
+}
+
+// withReady calls do for a cloud node that is ready, one call at a time. Another host needs nothing. The context of do ends with the node's step too.
+func (m *Manager) withReady(ctx context.Context, host string, do func(context.Context, *node, store.CloudNodeRecord) error) error {
 	n := m.byHost(host)
 	if n == nil {
 		return nil
@@ -294,38 +342,7 @@ func (m *Manager) Prepare(ctx context.Context, host, repo string, say func(strin
 	if rec.Node.Phase != protocol.CloudNodeReady {
 		return errors.New("the node is not ready")
 	}
-	layer, err := m.missingLayer(rec, repo)
-	if err != nil {
-		return err
-	}
-	name := gitHubRepo(repo)
-	open := name != "" && m.lacksRepo(n, name)
-	if name != "" && !open {
-		if err := m.tokenFor(ctx, n, name); err != nil {
-			return err
-		}
-	}
-	if layer == "" && !open {
-		return nil
-	}
-	target, err := nodeTarget(m.dir(rec.Node.ID), rec.Node.Address)
-	if err != nil {
-		return err
-	}
-	if layer != "" {
-		say("Installing the tools of the image " + layer)
-		if err := m.install(ctx, target, layer); err != nil {
-			return fmt.Errorf("the tools of the image %s could not be installed: %w", layer, err)
-		}
-		if err := m.change(n, func(rec *store.CloudNodeRecord) { rec.AddedLayers = strings.TrimSpace(rec.AddedLayers + " " + layer) }); err != nil {
-			return err
-		}
-	}
-	if open {
-		say("Getting access to " + name)
-		return m.giveRepo(ctx, n, target, repo)
-	}
-	return nil
+	return do(ctx, n, rec)
 }
 
 // lacksRepo reports whether a ready node has no access to repo, named owner/repo, and may get it.

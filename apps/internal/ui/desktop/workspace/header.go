@@ -261,12 +261,81 @@ func headerStatusGlyph(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return state.AttentionIdle
 	}).Get
+	var (
+		prevWSSess []protocol.SessionSnapshot
+		hasPrevWS  bool
+	)
+	wsSessions := core.NewMemoFunc(cx, func() []protocol.SessionSnapshot {
+		ws := app.SelectedWorkspace()
+		if ws == nil {
+			prevWSSess = nil
+			hasPrevWS = true
+			return nil
+		}
+		idx := 0
+		changed := !hasPrevWS
+		var out []protocol.SessionSnapshot
+		materialize := func() {
+			if !changed {
+				changed = true
+				if idx > 0 {
+					out = make([]protocol.SessionSnapshot, idx, max(idx+1, len(prevWSSess)))
+					copy(out, prevWSSess[:idx])
+				}
+			}
+		}
+		app.ForEachWorkspaceSession(ws.ID, func(a *protocol.SessionSnapshot) {
+			if !changed {
+				if idx < len(prevWSSess) && state.EqualSessionSnapshot(prevWSSess[idx], *a) {
+					idx++
+					return
+				}
+				materialize()
+			}
+			out = append(out, *a)
+		})
+		if !changed {
+			if idx == len(prevWSSess) {
+				return prevWSSess
+			}
+			materialize()
+		}
+		prevWSSess = out
+		hasPrevWS = true
+		return out
+	}, func(a, b []protocol.SessionSnapshot) bool {
+		if len(a) != len(b) {
+			return false
+		}
+		if len(a) == 0 || &a[0] == &b[0] {
+			return true
+		}
+		for i := range a {
+			if !state.EqualSessionSnapshot(a[i], b[i]) {
+				return false
+			}
+		}
+		return true
+	}).Get
 	label := core.NewMemo(cx, func() string {
 		k := kind()
 		if ws := app.SelectedWorkspace(); ws != nil && k == state.AttentionWorking {
-			sessions := app.Sessions.Get()
-			_, top, _ := state.WorkspaceAttention(*ws, sessions, cx.Now())
-			if doing := theme.WorkingLabel(cx, sessions, ws.ID, top); doing != "" {
+			sessions := wsSessions()
+			hasWaitingOn := false
+			for i := range sessions {
+				if sessions[i].WaitingOn != nil {
+					hasWaitingOn = true
+					break
+				}
+			}
+			var doing string
+			if hasWaitingOn {
+				_, top, _ := state.WorkspaceAttention(*ws, sessions, cx.Now())
+				doing = theme.WorkingLabel(cx, sessions, ws.ID, top)
+			} else {
+				doing = theme.ActivityLabel(cx, state.WorkspaceActivity(sessions, ws.ID))
+			}
+			if doing != "" {
 				return doing
 			}
 		}

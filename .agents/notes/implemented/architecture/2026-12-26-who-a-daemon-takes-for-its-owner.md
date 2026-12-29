@@ -15,11 +15,13 @@ A daemon answers on several paths: the socket, `/mcp/sessions`, the pages, `/hoo
 - **Sign-ins to connected hosts need `daemon.manage`.** `hostsFor` leaves the token and what the address holds of a password or a query out of every answer and event for a session without it. When such a session changes the address of a host, the saved token does not go along. Opening a routed session, the other way to act with these credentials, asks for the same permission.
 - **A link between daemons can be paired.** `kaji host add` takes the invitation of a pairing link, and the link saves the credential it gets in return, because an invitation works once.
 - **A network tunnel ends with the grant it was opened with**, when its device is revoked or loses `tunnel.manage`.
+- **`require_protected_security` stays without an effect, and the daemon says so.** The setting is on by default and nothing ever read it, as the rule above always holds. A file that switches it off gets a warning in the log, and so does `kaji daemon config set`; the same goes for `serve_web_ui`, whose place `web_ui.enabled` took.
 
 ## Alternatives considered
 
 - **Refuse to listen on a network without a password**: one check at the start. It breaks computers whose devices are all paired, and says nothing about a proxy in front of a loopback address.
 - **A setting that keeps a network open**: no one has to pair again. Every path would have to know it, and a paired device is one scan of a QR code.
+- **Remove `require_protected_security`**: one setting less. Whoever switched it off would never learn that their daemon asks for a credential all the same, and older clients send it with the whole configuration.
 - **Trust private address ranges**: nothing changes at home. A LAN also has guests and devices that run foreign code.
 - **Never send host sign-ins to clients**: the narrowest rule. The app connects to a host the user picks from the daemon's list with them, which would have to go through routed sessions first.
 

@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/joho/godotenv"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/ports"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -55,7 +56,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 			d.sendSessionReply(client, protocol.MsgWorkspaceEnvGetResp, sm.RequestID, nil, err)
 			return true
 		}
-		merged, dotEnv, dotEnvPath, dotEnvErr := mergeWorkspaceEnvWith(&ws, ws.Cwd)
+		merged, dotEnv, dotEnvPath, dotEnvErr := mergeWorkspaceEnvWith(&ws, ws.Cwd, d.readableTo(ctx, client))
 		dotEnvError := ""
 		if dotEnvErr != nil {
 			dotEnvError = dotEnvErr.Error()
@@ -209,7 +210,7 @@ func (d *Daemon) setWorkspaceEnv(req protocol.WorkspaceEnvRequest) (protocol.Wor
 	if err != nil {
 		return protocol.WorkspaceEnvResponse{}, err
 	}
-	current, inFile, dotEnvPath, readErr := mergeWorkspaceEnvWith(&ws, ws.Cwd)
+	current, inFile, dotEnvPath, readErr := mergeWorkspaceEnvWith(&ws, ws.Cwd, realpath.Plain)
 	wanted := req.Env
 	if len(req.Names) > 0 {
 		wanted = make(map[string]string, len(current)+len(req.Names))
@@ -286,14 +287,14 @@ func (d *Daemon) setWorkspaceEnv(req protocol.WorkspaceEnvRequest) (protocol.Wor
 	return protocol.WorkspaceEnvResponse{WorkspaceID: saved.ID, Env: finalEnv, DotEnvPath: dotEnvPath, Unused: unused}, nil
 }
 
-// mergeWorkspaceEnvWith merges a workspace's .env file and saved Env overrides in a single disk read and without re-fetching ws from the store.
-func mergeWorkspaceEnvWith(ws *protocol.Workspace, cwd string) (merged, dotEnv map[string]string, dotEnvPath string, dotEnvErr error) {
+// mergeWorkspaceEnvWith merges a workspace's .env file, as far as place finds it, and saved Env overrides in a single disk read and without re-fetching ws from the store.
+func mergeWorkspaceEnvWith(ws *protocol.Workspace, cwd string, place realpath.Place) (merged, dotEnv map[string]string, dotEnvPath string, dotEnvErr error) {
 	if cwd == "" && ws != nil {
 		cwd = ws.Cwd
 	}
 	if cwd != "" {
 		dotEnvPath = filepath.Join(cwd, ".env")
-		dotEnv, dotEnvErr = readDotEnvFile(dotEnvPath)
+		dotEnv, dotEnvErr = readDotEnvFile(dotEnvPath, place)
 	}
 	var wsEnv map[string]string
 	if ws != nil {
@@ -328,7 +329,7 @@ func (d *Daemon) mergedWorkspaceEnv(workspaceID, cwd string) map[string]string {
 			ws = &found
 		}
 	}
-	merged, _, _, _ := mergeWorkspaceEnvWith(ws, cwd)
+	merged, _, _, _ := mergeWorkspaceEnvWith(ws, cwd, realpath.Plain)
 	return merged
 }
 
@@ -336,13 +337,18 @@ var envNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // parseDotEnvFile reads a workspace .env file with dotenv rules: `export` prefixes, inline `# comments`, single and double quotes, `\n` escapes and multi-line values in double quotes. A missing or malformed file contributes no variables.
 func parseDotEnvFile(path string) map[string]string {
-	env, _ := readDotEnvFile(path)
+	env, _ := readDotEnvFile(path, realpath.Plain)
 	return env
 }
 
 // readDotEnvFile is parseDotEnvFile for callers that must know whether the file was understood. A missing file is no error.
-func readDotEnvFile(path string) (map[string]string, error) {
-	b, err := os.ReadFile(path)
+func readDotEnvFile(path string, place realpath.Place) (map[string]string, error) {
+	file, err := place(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	b, err := file.ReadFile()
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

@@ -2,7 +2,6 @@ package protocol
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -292,7 +291,11 @@ func NoAnswer(since, now time.Time, after time.Duration) *ControlStuck {
 	if after == 0 || now.Sub(since) < after {
 		return nil
 	}
-	return &ControlStuck{Reason: StuckNoAnswer, Since: since, Text: fmt.Sprintf("Nobody has answered for %s.", PlainAge(now.Sub(since)))}
+	var buf [64]byte
+	b := append(buf[:0], "Nobody has answered for "...)
+	b = appendPlainAge(b, int(now.Sub(since)/time.Minute))
+	b = append(b, '.')
+	return &ControlStuck{Reason: StuckNoAnswer, Since: since, Text: string(b)}
 }
 
 // NoProgress says that a session has shown no progress since at, if it should have: nil when it has, when it is finished, failed or waits for somebody, when at is not known and when after is 0. phase is the one the session named, or empty.
@@ -300,13 +303,23 @@ func NoProgress(state, phase string, waits bool, at *time.Time, now time.Time, a
 	if after == 0 || waits || at == nil || now.Sub(*at) < after {
 		return nil
 	}
-	age := PlainAge(now.Sub(*at))
+	mins := int(now.Sub(*at) / time.Minute)
 	switch state {
 	case HookStateRunning, HookStateWaiting:
-		return &ControlStuck{Reason: StuckNoProgress, Since: *at, Text: fmt.Sprintf("No progress update for %s.", age)}
+		var buf [64]byte
+		b := append(buf[:0], "No progress update for "...)
+		b = appendPlainAge(b, mins)
+		b = append(b, '.')
+		return &ControlStuck{Reason: StuckNoProgress, Since: *at, Text: string(b)}
 	case HookStateDone, HookStateWaitingInput:
 		if phase != "" && phase != PhaseDone {
-			return &ControlStuck{Reason: StuckStopped, Since: *at, Text: fmt.Sprintf("Stopped %s ago while %s, without saying that it is done.", age, phase)}
+			var buf [128]byte
+			b := append(buf[:0], "Stopped "...)
+			b = appendPlainAge(b, mins)
+			b = append(b, " ago while "...)
+			b = append(b, phase...)
+			b = append(b, ", without saying that it is done."...)
+			return &ControlStuck{Reason: StuckStopped, Since: *at, Text: string(b)}
 		}
 	}
 	return nil
@@ -365,83 +378,83 @@ var plainStates = map[string]string{
 }
 
 func (r *ControlSessionReport) summarize(now time.Time) string {
-	var b strings.Builder
-	b.Grow(96)
-	var numBuf [32]byte
+	var stack [256]byte
+	b := stack[:0]
 	switch {
 	case r.State == HookStateDone && r.reportedPhase() == PhaseDone:
-		b.WriteString("Done")
+		b = append(b, "Done"...)
 	default:
-		b.WriteString(cmp.Or(plainStates[r.State], r.State))
+		b = append(b, cmp.Or(plainStates[r.State], r.State)...)
 		switch {
 		case r.State == HookStateWaiting && r.WaitingFor != "":
-			b.WriteString(" for ")
-			b.WriteString(r.WaitingFor)
+			b = append(b, " for "...)
+			b = append(b, r.WaitingFor...)
 		case r.State == HookStateFailed && r.Error != "":
-			b.WriteString(": ")
-			b.WriteString(oneLine(r.Error, maxEventError))
+			b = append(b, ": "...)
+			b = append(b, oneLine(r.Error, maxEventError)...)
 		}
 	}
 	if p := r.reportedPhase(); p != "" && p != PhaseDone {
-		b.WriteString(", ")
-		b.WriteString(p)
+		b = append(b, ", "...)
+		b = append(b, p...)
 	}
 	if r.Steps > 0 || r.Percent != nil {
-		b.WriteString(", ")
-		r.writeProgressText(&b, numBuf[:0])
+		b = append(b, ", "...)
+		b = r.appendProgressText(b)
 	}
 	if r.Activity != "" && r.State != HookStateFailed {
-		b.WriteString(": ")
-		b.WriteString(strings.TrimRight(r.Activity, "."))
+		b = append(b, ": "...)
+		b = append(b, strings.TrimRight(r.Activity, ".")...)
 	}
 	// Trim trailing '.' from head and terminate with '.'.
-	if s := b.String(); strings.HasSuffix(s, ".") {
-		trimmed := strings.TrimRight(s, ".")
-		b.Reset()
-		b.WriteString(trimmed)
+	for len(b) > 0 && b[len(b)-1] == '.' {
+		b = b[:len(b)-1]
 	}
-	b.WriteByte('.')
+	b = append(b, '.')
 	for _, n := range r.Needs {
-		b.WriteString(" Needs ")
-		b.WriteString(needWords(n.Kind))
-		b.WriteString(" for ")
-		b.Write(appendPlainAge(numBuf[:0], int(now.Sub(n.Since)/time.Minute)))
-		b.WriteString(": ")
-		b.WriteString(strings.TrimRight(n.Text, "."))
-		b.WriteByte('.')
+		b = append(b, " Needs "...)
+		b = append(b, needWords(n.Kind)...)
+		b = append(b, " for "...)
+		b = appendPlainAge(b, int(now.Sub(n.Since)/time.Minute))
+		b = append(b, ": "...)
+		b = append(b, strings.TrimRight(n.Text, ".")...)
+		b = append(b, '.')
 	}
 	for _, p := range r.PullRequests {
-		b.WriteString(" PR #")
-		b.Write(strconv.AppendInt(numBuf[:0], int64(p.Number), 10))
+		b = append(b, " PR #"...)
+		b = strconv.AppendInt(b, int64(p.Number), 10)
 		if p.State != "" {
-			b.WriteString(" is ")
-			b.WriteString(p.State)
+			b = append(b, " is "...)
+			b = append(b, p.State...)
 		}
 		if p.State == "open" && p.Checks != "" && p.Checks != ChecksNone {
-			b.WriteString(", checks ")
-			b.WriteString(p.Checks)
+			b = append(b, ", checks "...)
+			b = append(b, p.Checks...)
 		}
 		if p.State == "open" && p.Conflict {
-			b.WriteString(", conflicts with its base branch")
+			b = append(b, ", conflicts with its base branch"...)
 		}
 		if p.State == "open" && p.BehindBase {
-			b.WriteString(", is behind its base branch")
+			b = append(b, ", is behind its base branch"...)
 		}
-		b.WriteByte('.')
+		b = append(b, '.')
 	}
 	if t := r.Tests; t != nil {
-		b.WriteString(" Tests: ")
-		b.WriteString(strings.TrimRight(t.Plain(), "."))
-		b.WriteByte('.')
+		b = append(b, " Tests: "...)
+		b = t.appendPlain(b)
+		for len(b) > 0 && b[len(b)-1] == '.' {
+			b = b[:len(b)-1]
+		}
+		b = append(b, '.')
 	}
 	if r.Stuck != nil && r.Stuck.Reason != StuckNoAnswer {
-		b.WriteByte(' ')
-		b.WriteString(r.Stuck.Text)
+		b = append(b, ' ')
+		b = append(b, r.Stuck.Text...)
 	}
 	if r.HostOffline {
-		b.WriteString(" Its host is offline, so this is the last known state.")
+		b = append(b, " Its host is offline, so this is the last known state."...)
 	}
-	return b.String()
+	return string(b)
 }
 
 // needWords names a kind of need with its article.
@@ -455,22 +468,23 @@ func needWords(kind string) string {
 	return kind
 }
 
-func (r *ControlSessionReport) writeProgressText(b *strings.Builder, numBuf []byte) {
+func (r *ControlSessionReport) appendProgressText(dst []byte) []byte {
 	wrote := false
 	if r.Steps > 0 {
-		b.WriteString("step ")
-		b.Write(strconv.AppendInt(numBuf[:0], int64(r.Step), 10))
-		b.WriteString(" of ")
-		b.Write(strconv.AppendInt(numBuf[:0], int64(r.Steps), 10))
+		dst = append(dst, "step "...)
+		dst = strconv.AppendInt(dst, int64(r.Step), 10)
+		dst = append(dst, " of "...)
+		dst = strconv.AppendInt(dst, int64(r.Steps), 10)
 		wrote = true
 	}
 	if r.Percent != nil {
 		if wrote {
-			b.WriteString(", ")
+			dst = append(dst, ", "...)
 		}
-		b.Write(strconv.AppendInt(numBuf[:0], int64(*r.Percent), 10))
-		b.WriteByte('%')
+		dst = strconv.AppendInt(dst, int64(*r.Percent), 10)
+		dst = append(dst, '%')
 	}
+	return dst
 }
 
 // ProgressText is how far the session is, as in "step 3 of 8" or "40%"; empty when that is not known.
@@ -478,10 +492,36 @@ func (r *ControlSessionReport) ProgressText() string {
 	if r.Steps <= 0 && r.Percent == nil {
 		return ""
 	}
-	var b strings.Builder
-	var numBuf [24]byte
-	r.writeProgressText(&b, numBuf[:0])
-	return b.String()
+	var buf [48]byte
+	return string(r.appendProgressText(buf[:0]))
+}
+
+func (t SessionTestResults) appendPlain(dst []byte) []byte {
+	if t.Passed <= 0 && t.Failed <= 0 && t.Skipped <= 0 {
+		return append(dst, cmp.Or(t.Summary, "no counts given")...)
+	}
+	wrote := false
+	add := func(n int, what string) {
+		if n <= 0 {
+			return
+		}
+		if wrote {
+			dst = append(dst, ", "...)
+		}
+		dst = strconv.AppendInt(dst, int64(n), 10)
+		dst = append(dst, ' ')
+		dst = append(dst, what...)
+		wrote = true
+	}
+	add(t.Passed, "passed")
+	add(t.Failed, "failed")
+	add(t.Skipped, "skipped")
+	if t.Summary != "" {
+		dst = append(dst, " ("...)
+		dst = append(dst, t.Summary...)
+		dst = append(dst, ')')
+	}
+	return dst
 }
 
 // Plain is t in words, as in "120 passed, 2 failed (go test ./...)".
@@ -489,30 +529,8 @@ func (t SessionTestResults) Plain() string {
 	if t.Passed <= 0 && t.Failed <= 0 && t.Skipped <= 0 {
 		return cmp.Or(t.Summary, "no counts given")
 	}
-	var b strings.Builder
-	var numBuf [24]byte
-	wrote := false
-	add := func(n int, what string) {
-		if n <= 0 {
-			return
-		}
-		if wrote {
-			b.WriteString(", ")
-		}
-		b.Write(strconv.AppendInt(numBuf[:0], int64(n), 10))
-		b.WriteByte(' ')
-		b.WriteString(what)
-		wrote = true
-	}
-	add(t.Passed, "passed")
-	add(t.Failed, "failed")
-	add(t.Skipped, "skipped")
-	if t.Summary != "" {
-		b.WriteString(" (")
-		b.WriteString(t.Summary)
-		b.WriteByte(')')
-	}
-	return b.String()
+	var buf [96]byte
+	return string(t.appendPlain(buf[:0]))
 }
 
 // What the checks of a change request say.

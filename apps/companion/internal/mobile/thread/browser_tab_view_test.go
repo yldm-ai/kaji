@@ -163,7 +163,10 @@ func TestAPageWithACertificateNobodyTrustsAsks(t *testing.T) {
 		t.Fatal("a page that failed for another reason asks about a certificate")
 	}
 	fails([]byte("abc"))
-	s.Find("id:browser-certificate >> text:/^SHA-256 BA:78:16/")
+	fingerprint, notice := s.Find("id:browser-certificate >> text:/^SHA-256 BA:78:16/").Frame, s.Find("id:browser-failure").Frame
+	if fingerprint.Origin.X < notice.Origin.X || fingerprint.Origin.X+fingerprint.Size.Width > notice.Origin.X+notice.Size.Width {
+		t.Fatalf("the fingerprint at %v is cut off by the notice at %v", fingerprint, notice)
+	}
 	s.Press("id:browser-certificate-trust")
 	s.Settle()
 	if len(s.QueryMounted("id:browser-failure")) != 0 {

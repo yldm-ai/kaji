@@ -3,6 +3,7 @@ package office
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"math"
 	"path"
 	"slices"
@@ -118,6 +119,7 @@ type workbook struct {
 	styleHasCustom []bool
 	sheetsByName   map[string]*Sheet
 	stringsPart    string
+	sstErr         error // why the shared strings are not all there
 	grid           int   // cells of the rows read, up to the last one of each
 	fileErr        error // why excelize cannot have the workbook
 }
@@ -132,10 +134,13 @@ func (b *workbook) ensureExcelize() (*excelize.File, error) {
 	return b.file, b.fileErr
 }
 
-// openExcelize opens the workbook in data with excelize, after what excelize does not do itself: it takes every cell up to the last one of a row into memory, knows one place for the shared strings, and leaves the names of a table's columns alone. The edits it returns are the ones to type into the cells.
+// openExcelize opens the workbook in data with excelize, after what excelize does not do itself: it passes over damaged parts, takes every cell up to the last one of a row into memory, knows one place for the shared strings, and leaves the names of a table's columns alone. The edits it returns are the ones to type into the cells.
 func openExcelize(data []byte, edits Edits) (*excelize.File, Edits, error) {
 	pkg, err := openArchive(data)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := pkg.verify(); err != nil {
 		return nil, nil, err
 	}
 	if err := pkg.checkGrid(); err != nil {
@@ -292,7 +297,7 @@ func (d *Document) loadWorkbook(data []byte, edits Edits) error {
 		b.sheetsByName[name] = s
 		d.Sheets = append(d.Sheets, s)
 	}
-	return nil
+	return b.sstErr
 }
 
 type wbSheetRef struct {
@@ -331,6 +336,8 @@ func (d *Document) loadWorkbookFast(data []byte) (bool, error) {
 		if sData, sBP, err := pkg.readPooled(stylesPart); err == nil {
 			b.parseStylesFast(sData)
 			releaseZipBuf(sBP)
+		} else if pkg.files[stylesPart] != nil {
+			return false, fmt.Errorf("%s: %w", stylesPart, err)
 		}
 	}
 	d.book = b
@@ -353,6 +360,9 @@ func (d *Document) loadWorkbookFast(data []byte) (bool, error) {
 		}
 		b.sheetsByName[sh.name] = s
 		d.Sheets = append(d.Sheets, s)
+	}
+	if b.sstErr != nil {
+		return false, b.sstErr
 	}
 	return true, nil
 }
@@ -819,6 +829,9 @@ func (b *workbook) loadSharedStrings() {
 		}
 		data, bp, err = b.pkg.readPooled(b.stringsPart)
 		if err != nil {
+			if b.pkg.files[b.stringsPart] != nil {
+				b.sstErr = fmt.Errorf("%s: %w", b.stringsPart, err)
+			}
 			return
 		}
 		defer releaseZipBuf(bp)
@@ -858,6 +871,9 @@ func (b *workbook) loadSharedStrings() {
 			arena = scanSharedStringItemInto(&sc, arena)
 			spans = append(spans, [2]int{start, len(arena)})
 		}
+	}
+	if sc.err != nil {
+		b.sstErr = fmt.Errorf("the texts of the workbook: %w", sc.err)
 	}
 	if len(spans) == 0 {
 		return
@@ -1578,7 +1594,8 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 		}
 	}
 	if sc.err != nil {
-		return nil
+		// excelize would show the rows before the damage as if they were all.
+		return &Sheet{Name: name, Err: sc.err, book: b, prefix: name + "!"}
 	}
 	if maxRowUsed < len(s.Rows) {
 		s.Rows = s.Rows[:maxRowUsed]

@@ -113,6 +113,13 @@ func newRuleLsCmd() *cobra.Command {
 					return err
 				}
 				if project != "" {
+					projects, err := cl.ListProjects(ctx)
+					if err != nil {
+						return err
+					}
+					if !slices.ContainsFunc(projects, func(p protocol.Project) bool { return p.ID == project }) {
+						return fmt.Errorf("project not found: %s (see kaji project ls)", project)
+					}
 					list = slices.DeleteFunc(list, func(r protocol.StoredRule) bool {
 						return r.Scope == protocol.RuleScopeProject && r.ProjectID != project
 					})

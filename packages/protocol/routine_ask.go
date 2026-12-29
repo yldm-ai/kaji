@@ -191,6 +191,18 @@ var (
 	askPhraseMatcher = sync.OnceValue(func() *ahocorasick.Matcher {
 		return ahocorasick.NewStringMatcher(askPhrasePatterns)
 	})
+
+	stepContextPatterns = []string{
+		"will", "would", "i'll", "i'd", "going to", "plan", "propos",
+		"suggest", "recommend", "next", "could", "can", "option", "either",
+		"alternativ", "instead", "risk", "delet", "drop", "remov", "wip",
+		"overwrit", "reset", "migrat", "merg", "cost", "spend", "buy",
+		"budget", "send", "email", "e-mail", "customer", "user", "$",
+	}
+	stepContextMaxLen  = maxPatternLen(stepContextPatterns)
+	stepContextMatcher = sync.OnceValue(func() *ahocorasick.Matcher {
+		return ahocorasick.NewStringMatcher(stepContextPatterns)
+	})
 )
 
 func maybeRiskyContext(s string) bool {
@@ -205,8 +217,12 @@ func maybeAskPhrase(s string) bool {
 	return ahocorasickContainsString(askPhraseMatcher(), s, askPhraseMaxLen)
 }
 
-// routineSentences splits text into sentences in lower case, a line of its own ending one too.
-func routineSentences(text string) []string {
+func matchesStepContext(s string) bool {
+	return ahocorasickContainsString(stepContextMatcher(), s, stepContextMaxLen) && stepContext.MatchString(s)
+}
+
+// appendRoutineSentences splits text into sentences in lower case, a line of its own ending one too, appending to dst.
+func appendRoutineSentences(dst []string, text string) []string {
 	if strings.Contains(text, "http://") || strings.Contains(text, "https://") {
 		text = webAddress.ReplaceAllString(text, " ")
 	}
@@ -214,7 +230,7 @@ func routineSentences(text string) []string {
 		text = routineReplacer.Replace(text)
 	}
 	text = lowerStringFast(text)
-	var out []string
+	out := dst
 	for len(text) > 0 {
 		var line string
 		if nl := strings.IndexByte(text, '\n'); nl >= 0 {
@@ -247,17 +263,60 @@ func asks(sentence string) bool {
 	}
 	if strings.Contains(sentence, "let me know if ") && courtesy.MatchString(sentence) {
 		_, _, plain := routineTokens(sentence)
-		return plain || matchesRiskyContext(sentence) || stepContext.MatchString(sentence)
+		return plain || matchesRiskyContext(sentence) || matchesStepContext(sentence)
 	}
 	return maybeAskPhrase(sentence) && askPhrase.MatchString(sentence)
 }
 
-func isTokenSep(r rune) bool {
-	switch r {
-	case ',', ';', ':', '.', '?', '!', '(', ')', '"':
+func isASCIITokenSep(c byte) bool {
+	switch c {
+	case ' ', '\t', '\n', '\r', '\v', '\f', ',', ';', ':', '.', '?', '!', '(', ')', '"':
 		return true
 	}
-	return unicode.IsSpace(r)
+	return false
+}
+
+func appendRoutineWords(dst []string, s string) []string {
+	i := 0
+	n := len(s)
+	for i < n {
+		for i < n {
+			c := s[i]
+			if c < utf8.RuneSelf {
+				if !isASCIITokenSep(c) {
+					break
+				}
+				i++
+				continue
+			}
+			r, sz := utf8.DecodeRuneInString(s[i:])
+			if !unicode.IsSpace(r) {
+				break
+			}
+			i += sz
+		}
+		if i >= n {
+			break
+		}
+		start := i
+		for i < n {
+			c := s[i]
+			if c < utf8.RuneSelf {
+				if isASCIITokenSep(c) {
+					break
+				}
+				i++
+				continue
+			}
+			r, sz := utf8.DecodeRuneInString(s[i:])
+			if unicode.IsSpace(r) {
+				break
+			}
+			i += sz
+		}
+		dst = append(dst, s[start:i])
+	}
+	return dst
 }
 
 // routineTokens reports whether every word of s is one of routineWords, and which of the actions that the policy allows it names: a push, a commit or a pull request, or going on.
@@ -272,8 +331,11 @@ func routineTokens(s string) (pushes, goesOn, known bool) {
 	if strings.Contains(s, "against") || strings.Contains(s, "targeting") {
 		s = baseBranch.ReplaceAllString(s, "against branch")
 	}
-	s = othersOpen.ReplaceAllString(s, "")
-	words := strings.FieldsFunc(s, isTokenSep)
+	if strings.Contains(s, " can ") || strings.Contains(s, " leave ") || strings.Contains(s, " hand ") {
+		s = othersOpen.ReplaceAllString(s, "")
+	}
+	var wordBuf [32]string
+	words := appendRoutineWords(wordBuf[:0], s)
 	begins, rest := false, false
 	for i, w := range words {
 		w = strings.Trim(w, "`*'–—-")
@@ -309,21 +371,20 @@ func routineAmong(sentences, asked []string) bool {
 		onlyGoesOn = onlyGoesOn || !pushes
 	}
 	for _, s := range sentences {
-		if matchesRiskyContext(s) || onlyGoesOn && !slices.Contains(asked, s) && stepContext.MatchString(s) {
+		if matchesRiskyContext(s) || onlyGoesOn && !slices.Contains(asked, s) && matchesStepContext(s) {
 			return false
 		}
 	}
 	return true
 }
 
-func collectAsked(sentences []string) []string {
-	var asked []string
+func appendAsked(dst, sentences []string) []string {
 	for _, s := range sentences {
 		if asks(s) {
-			asked = append(asked, s)
+			dst = append(dst, s)
 		}
 	}
-	return asked
+	return dst
 }
 
 // RoutineAsk reports whether text, which a session wrote to say what it needs, only asks whether to push, to open a pull request or to go on.
@@ -332,13 +393,59 @@ func RoutineAsk(text string) bool {
 	if strings.HasSuffix(strings.TrimSpace(text), "…") {
 		return false
 	}
-	sentences := routineSentences(text)
-	asked := collectAsked(sentences)
+	var sentBuf [16]string
+	sentences := appendRoutineSentences(sentBuf[:0], text)
+	var askedBuf [8]string
+	asked := appendAsked(askedBuf[:0], sentences)
 	if len(asked) == 0 {
 		// "Permission to push the branch".
 		asked = sentences
 	}
 	return routineAmong(sentences, asked)
+}
+
+// trailingParagraphs returns the trailing non-empty paragraph (plus any preceding header paragraph if trailing paragraphs are list items)
+// without splitting the whole reply when only the tail is needed.
+func trailingParagraphs(reply string) (tail string, isWhole bool) {
+	// Find trailing non-empty \n\n-separated segments from the end.
+	var tailBuf [8]string
+	var parts []string
+	end := len(reply)
+	onlyOne := true
+	for end > 0 {
+		idx := strings.LastIndex(reply[:end], "\n\n")
+		var seg string
+		if idx >= 0 {
+			seg = reply[idx+2 : end]
+			end = idx
+		} else {
+			seg = reply[:end]
+			end = 0
+		}
+		if strings.TrimSpace(seg) == "" {
+			continue
+		}
+		if len(parts) == 0 {
+			parts = append(tailBuf[:0], seg)
+		} else {
+			parts = append(parts, seg)
+		}
+		if !listItem.MatchString(seg) {
+			// Check whether there is any earlier non-empty paragraph before end.
+			if end > 0 && strings.TrimSpace(reply[:end]) != "" {
+				onlyOne = false
+			}
+			break
+		}
+	}
+	if len(parts) == 0 {
+		return "", true
+	}
+	if len(parts) == 1 {
+		return parts[0], onlyOne
+	}
+	slices.Reverse(parts)
+	return strings.Join(parts, "\n"), onlyOne
 }
 
 // TrailingAsk returns what a session asks at the end of its reply, empty when it asks nothing there, and whether that is routine.
@@ -353,43 +460,39 @@ func TrailingAsk(reply string) (ask string, routine bool) {
 	if reply == "" {
 		return "", false
 	}
-	paragraphs := slices.DeleteFunc(strings.Split(reply, "\n\n"), func(p string) bool { return strings.TrimSpace(p) == "" })
-	if len(paragraphs) == 0 {
+	tail, isWhole := trailingParagraphs(reply)
+	if tail == "" {
 		return "", false
 	}
-	// The options of a question may stand below it.
-	at := len(paragraphs) - 1
-	for at > 0 && listItem.MatchString(paragraphs[at]) {
-		at--
-	}
-	var tail string
-	if at == len(paragraphs)-1 {
-		tail = paragraphs[at]
-	} else {
-		tail = strings.Join(paragraphs[at:], "\n")
-	}
-	tailSentences := routineSentences(tail)
+	var tailSentBuf [8]string
+	tailSentences := appendRoutineSentences(tailSentBuf[:0], tail)
 	if !slices.ContainsFunc(tailSentences, asks) {
 		return "", false
 	}
+	var sentBuf [32]string
 	var sentences []string
-	if at == 0 && len(paragraphs) == 1 {
+	if isWhole {
 		sentences = tailSentences
 	} else {
-		sentences = routineSentences(reply)
+		sentences = appendRoutineSentences(sentBuf[:0], reply)
 	}
-	asked := collectAsked(sentences)
-	options, open := false, false
-	for line := range strings.Lines(tail) {
-		if open && listItem.MatchString(line) {
-			options = true
-			break
-		}
-		if !open && slices.ContainsFunc(routineSentences(line), asks) {
-			open = true
+	var askedBuf [8]string
+	asked := appendAsked(askedBuf[:0], sentences)
+	options := false
+	if strings.IndexByte(tail, '\n') >= 0 {
+		open := false
+		var lineSentBuf [8]string
+		for line := range strings.Lines(tail) {
+			if open && listItem.MatchString(line) {
+				options = true
+				break
+			}
+			if !open && slices.ContainsFunc(appendRoutineSentences(lineSentBuf[:0], line), asks) {
+				open = true
+			}
 		}
 	}
-	return strings.Join(strings.Fields(PlainMarkdown(tail)), " "), !options && routineAmong(sentences, asked)
+	return PlainMarkdown(tail), !options && routineAmong(sentences, asked)
 }
 
 // RoutineAnswers returns the answers to a question form that asks only for routine things, in the form of QuestionAnswerRequest.Answers. A plan, and a form with one question that is a real choice, has none.

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -60,66 +61,116 @@ type overviewRow struct {
 
 func (r overviewRow) key() string { return r.host + "/" + r.id }
 
+type overviewPlace struct {
+	title string
+	open  bool
+}
+
+var overviewPlacesPool = sync.Pool{
+	New: func() any {
+		return make(map[string]overviewPlace, 128)
+	},
+}
+
 // decisions are what waits for the user on every host, as Home counts it (tracked).
 func decisions(app *state.AppState) []overviewRow {
-	names := hostNames(app)
-	var out []overviewRow
-	for _, t := range app.Home.WaitingTerminals() {
+	var names map[string]string
+	if len(app.RemoteHosts()) > 0 {
+		names = hostNames(app)
+	}
+	terms := app.Home.WaitingTerminals()
+	waiting := app.Home.Waiting()
+	alerts := app.AutomationAlerts()
+	out := make([]overviewRow, 0, len(terms)+len(waiting))
+	for i := range terms {
+		t := &terms[i]
 		out = append(out, overviewRow{id: t.Terminal.ID, title: cmp.Or(t.Terminal.Title, t.Workspace.Title), workspace: t.Workspace.ID, kind: state.AttentionQuestion, terminal: true})
 	}
-	for _, r := range app.Home.Waiting() {
+	for i := range waiting {
+		r := &waiting[i]
 		out = append(out, overviewRow{id: r.Workspace.ID, title: desktopRowTitle(r.Workspace, r.Top.Title), host: r.HostID, hostName: names[r.HostID], workspace: r.Workspace.ID, since: r.Since, kind: r.Kind})
 	}
-	for _, a := range app.AutomationAlerts() {
+	for i := range alerts {
+		a := &alerts[i]
 		if a.Reason == protocol.AttentionPermission && !a.Offline {
-			out = append(out, overviewRow{id: a.Key(), title: a.Name, host: a.HostID, hostName: names[a.HostID], kind: state.AttentionPermission, automation: a})
+			out = append(out, overviewRow{id: a.Key(), title: a.Name, host: a.HostID, hostName: names[a.HostID], kind: state.AttentionPermission, automation: *a})
 		}
 	}
 	return out
 }
 
 func hostNames(app *state.AppState) map[string]string {
-	names := map[string]string{}
-	for _, h := range app.RemoteHosts() {
-		names[h.ID] = h.Name
+	remotes := app.RemoteHosts()
+	names := make(map[string]string, len(remotes))
+	for i := range remotes {
+		names[remotes[i].ID] = remotes[i].Name
 	}
 	return names
 }
 
 // topSession leaves out what belongs to another session.
-func topSession(s protocol.SessionSnapshot) bool {
+func topSessionPtr(s *protocol.SessionSnapshot) bool {
 	return !s.Archived && s.ParentSessionID == "" && s.SideChatOf == ""
 }
 
 // sessionRows are the sessions of every host the app reaches; the active host's ID is "" (tracked).
 func sessionRows(app *state.AppState) []overviewRow {
-	var rows []overviewRow
+	localWS := app.Workspaces.Get()
+	localSess := app.Sessions.Get()
+	remotes := app.RemoteHosts()
+	totalSess := len(localSess)
+	for i := range remotes {
+		if remotes[i].Status != state.RemoteOffline {
+			totalSess += len(remotes[i].Sessions)
+		}
+	}
+	if totalSess == 0 {
+		return nil
+	}
+	places := overviewPlacesPool.Get().(map[string]overviewPlace)
+	defer func() {
+		clear(places)
+		overviewPlacesPool.Put(places)
+	}()
+	rows := make([]overviewRow, 0, totalSess)
 	add := func(host, hostName string, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot) {
-		type place struct {
-			title string
-			open  bool
+		if len(sessions) == 0 {
+			return
 		}
-		places := make(map[string]place, len(workspaces))
-		for _, w := range workspaces {
-			places[w.ID] = place{w.Title, !w.Archived}
+		clear(places)
+		for i := range workspaces {
+			w := &workspaces[i]
+			places[w.ID] = overviewPlace{w.Title, !w.Archived}
 		}
-		for _, s := range sessions {
-			if !topSession(s) {
+		for i := range sessions {
+			s := &sessions[i]
+			if !topSessionPtr(s) {
 				continue
 			}
 			at := places[s.WorkspaceID]
-			row := overviewRow{id: s.ID, title: sessionName(s, at.title), host: host, hostName: hostName, workspace: s.WorkspaceID, open: at.open, bucket: protocol.SessionStateBucket(s), since: s.UpdatedAt}
-			if row.bucket == protocol.BucketRunning {
-				row.since = time.Time{}
+			bucket := protocol.SessionStateBucket(*s)
+			since := s.UpdatedAt
+			if bucket == protocol.BucketRunning {
+				since = time.Time{}
 				if s.TurnStartedAt != nil {
-					row.since = *s.TurnStartedAt
+					since = *s.TurnStartedAt
 				}
 			}
-			rows = append(rows, row)
+			rows = append(rows, overviewRow{
+				id:        s.ID,
+				title:     sessionNamePtr(s, at.title),
+				host:      host,
+				hostName:  hostName,
+				workspace: s.WorkspaceID,
+				open:      at.open,
+				bucket:    bucket,
+				since:     since,
+			})
 		}
 	}
-	add("", "", app.Workspaces.Get(), app.Sessions.Get())
-	for _, h := range app.RemoteHosts() {
+	add("", "", localWS, localSess)
+	for i := range remotes {
+		h := &remotes[i]
 		if h.Status != state.RemoteOffline {
 			add(h.ID, h.Name, h.Workspaces, h.Sessions)
 		}
@@ -129,25 +180,40 @@ func sessionRows(app *state.AppState) []overviewRow {
 
 // running are the sessions at work, the longest first.
 func running(sessions []overviewRow) []overviewRow {
-	var rows []overviewRow
-	for _, r := range sessions {
-		if r.bucket == protocol.BucketRunning {
-			rows = append(rows, r)
+	n := 0
+	for i := range sessions {
+		if sessions[i].bucket == protocol.BucketRunning {
+			n++
 		}
 	}
-	slices.SortStableFunc(rows, func(a, b overviewRow) int {
-		if a.since.IsZero() != b.since.IsZero() {
-			if a.since.IsZero() {
-				return 1
-			}
-			return -1
+	if n == 0 {
+		return nil
+	}
+	rows := make([]overviewRow, 0, n)
+	for i := range sessions {
+		if sessions[i].bucket == protocol.BucketRunning {
+			rows = append(rows, sessions[i])
 		}
-		return a.since.Compare(b.since)
-	})
+	}
+	if len(rows) > 1 {
+		slices.SortStableFunc(rows, func(a, b overviewRow) int {
+			if a.since.IsZero() != b.since.IsZero() {
+				if a.since.IsZero() {
+					return 1
+				}
+				return -1
+			}
+			return a.since.Compare(b.since)
+		})
+	}
 	return rows
 }
 
 func sessionName(s protocol.SessionSnapshot, workspace string) string {
+	return sessionNamePtr(&s, workspace)
+}
+
+func sessionNamePtr(s *protocol.SessionSnapshot, workspace string) string {
 	if s.Title == "" || protocol.IsDefaultSessionTitle(s.Title) {
 		return cmp.Or(workspace, s.Title, s.ID)
 	}
@@ -156,10 +222,19 @@ func sessionName(s protocol.SessionSnapshot, workspace string) string {
 
 // local are the sessions in the open workspaces of the active host.
 func local(sessions []overviewRow) []overviewRow {
-	var rows []overviewRow
-	for _, r := range sessions {
-		if r.host == "" && r.open {
-			rows = append(rows, r)
+	n := 0
+	for i := range sessions {
+		if sessions[i].host == "" && sessions[i].open {
+			n++
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	rows := make([]overviewRow, 0, n)
+	for i := range sessions {
+		if sessions[i].host == "" && sessions[i].open {
+			rows = append(rows, sessions[i])
 		}
 	}
 	return rows
@@ -167,15 +242,45 @@ func local(sessions []overviewRow) []overviewRow {
 
 // recent are the sessions of the active host that last did something and neither run nor wait.
 func recent(sessions []overviewRow) []overviewRow {
-	rows := slices.DeleteFunc(local(sessions), func(r overviewRow) bool {
-		return r.bucket == protocol.BucketRunning || r.bucket == protocol.BucketNeedsInput
-	})
-	slices.SortStableFunc(rows, func(a, b overviewRow) int { return b.since.Compare(a.since) })
-	return rows[:min(len(rows), overviewRecent)]
+	var top [overviewRecent]overviewRow
+	n := 0
+	for i := range sessions {
+		r := &sessions[i]
+		if r.host != "" || !r.open || r.bucket == protocol.BucketRunning || r.bucket == protocol.BucketNeedsInput {
+			continue
+		}
+		if n == overviewRecent && !r.since.After(top[overviewRecent-1].since) {
+			continue
+		}
+		pos := n
+		for pos > 0 && r.since.After(top[pos-1].since) {
+			pos--
+		}
+		if n < overviewRecent {
+			copy(top[pos+1:n+1], top[pos:n])
+			top[pos] = *r
+			n++
+		} else if pos < overviewRecent {
+			copy(top[pos+1:], top[pos:overviewRecent-1])
+			top[pos] = *r
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	out := make([]overviewRow, n)
+	copy(out, top[:n])
+	return out
 }
 
 // overviewGroups are the rows of the overview's groups.
 type overviewGroups struct{ waiting, running, recent []overviewRow }
+
+func sameOverviewGroups(a, b overviewGroups) bool {
+	return slices.EqualFunc(a.waiting, b.waiting, sameOverviewRow) &&
+		slices.EqualFunc(a.running, b.running, sameOverviewRow) &&
+		slices.EqualFunc(a.recent, b.recent, sameOverviewRow)
+}
 
 // machine is a computer of the overview.
 type machine struct {
@@ -187,15 +292,17 @@ type machine struct {
 // machines are the computers the app can show, with what runs on each (tracked).
 func machines(app *state.AppState, counts map[string]int) []machine {
 	active, remotes := app.ActiveHostID.Get(), app.RemoteHosts()
-	var out []machine
-	for _, h := range app.Computers() {
-		m := machine{entry: h}
+	computers := app.Computers()
+	out := make([]machine, 0, len(computers))
+	for i := range computers {
+		h := &computers[i]
+		m := machine{entry: *h}
 		if h.ID == active {
 			m.online, m.running = app.ConnStatus.Get() == "connected", counts[""]
-		} else if i := slices.IndexFunc(remotes, func(r state.RemoteHost) bool {
+		} else if idx := slices.IndexFunc(remotes, func(r state.RemoteHost) bool {
 			return r.ID == h.ID || h.ServerID != "" && r.ServerID == h.ServerID
-		}); i >= 0 {
-			m.online, m.running = remotes[i].Status != state.RemoteOffline, counts[remotes[i].ID]
+		}); idx >= 0 {
+			m.online, m.running = remotes[idx].Status != state.RemoteOffline, counts[remotes[idx].ID]
 		}
 		out = append(out, m)
 	}
@@ -205,9 +312,10 @@ func machines(app *state.AppState, counts map[string]int) []machine {
 // queued counts the messages that wait for a session of the active host to finish (tracked).
 func queued(app *state.AppState) int {
 	n := 0
-	for _, s := range app.Sessions.Get() {
-		if !s.Archived {
-			n += len(s.QueuedMessages)
+	sessions := app.Sessions.Get()
+	for i := range sessions {
+		if !sessions[i].Archived {
+			n += len(sessions[i].QueuedMessages)
 		}
 	}
 	return n
@@ -225,8 +333,9 @@ func (v View) overview(cx *core.Scope) core.Node {
 	sameRows := func(a, b []overviewRow) bool { return slices.EqualFunc(a, b, sameOverviewRow) }
 	sessions := core.NewMemoFunc(cx, func() []overviewRow { return sessionRows(app) }, sameRows)
 	fresh := core.NewMemoFunc(cx, func() overviewGroups {
-		return overviewGroups{waiting: decisions(app), running: running(sessions.Get()), recent: recent(sessions.Get())}
-	}, nil)
+		s := sessions.Get()
+		return overviewGroups{waiting: decisions(app), running: running(s), recent: recent(s)}
+	}, sameOverviewGroups)
 	// The rows hold still while the pointer is on the list or the keyboard focus on one of them, as those of the list of all tasks do.
 	pointed, focused := core.NewSignal(cx, false), core.NewSignal(cx, false)
 	resting := core.NewMemo(cx, func() bool { return pointed.Get() || focused.Get() })
@@ -263,6 +372,7 @@ func (v View) overview(cx *core.Scope) core.Node {
 		}
 		return machines(app, counts)
 	}, func(a, b []machine) bool { return slices.EqualFunc(a, b, sameMachine) })
+	queuedCount := core.NewMemo(cx, func() int { return queued(app) })
 	p := overviewParts{app: app, colors: colors, now: now.Get, dismiss: dismiss}
 	at := func(nav state.NavSection) func() bool { return func() bool { return app.ActiveNav.Get() == nav } }
 	open := func(nav state.NavSection) func() { return func() { app.ActiveNav.Set(nav); dismiss() } }
@@ -332,8 +442,8 @@ func (v View) overview(cx *core.Scope) core.Node {
 							}},
 							moreMenu(cx, app, func() bool { return true }, dismiss, true),
 						}},
-						core.Show{When: func() bool { return queued(app) > 0 }, Then: func(cx *core.Scope) core.Node {
-							return core.Text{TestID: "overview-queued", ContentFunc: func() string { return locales.OverviewQueued(cx, queued(app)) }, Style: core.Style{FontSize: 12, Padding: core.Edges{Top: 12, Left: 10}}, StyleFunc: theme.Colored(colors.Muted)}
+						core.Show{When: func() bool { return queuedCount.Get() > 0 }, Then: func(cx *core.Scope) core.Node {
+							return core.Text{TestID: "overview-queued", ContentFunc: func() string { return locales.OverviewQueued(cx, queuedCount.Get()) }, Style: core.Style{FontSize: 12, Padding: core.Edges{Top: 12, Left: 10}}, StyleFunc: theme.Colored(colors.Muted)}
 						}},
 					}},
 			}},

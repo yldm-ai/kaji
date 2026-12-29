@@ -95,6 +95,7 @@ func remoteSimulatorItem(cx *core.Scope, rd *state.RemoteDesktopState, sim func(
 	}
 	busy := is(protocol.RemoteSimulatorStarting, protocol.RemoteSimulatorStopping)
 	unsupported := is(protocol.RemoteSimulatorUnsupported)
+	reason := func() string { return rd.Simulators.UnsupportedReason(cx, sim()) }
 	endpointDetail := func() string {
 		s := sim()
 		var parts []string
@@ -138,13 +139,13 @@ func remoteSimulatorItem(cx *core.Scope, rd *state.RemoteDesktopState, sim func(
 			}},
 		},
 		core.Show{
-			When: func() bool { return unsupported() && sim().Reason != "" },
+			When: func() bool { return reason() != "" },
 			Then: func(cx *core.Scope) core.Node {
 				return core.View{
 					TestID: id + "-reason",
 					Style:  core.Style{Padding: core.Edges{Left: 12, Right: 12, Bottom: 6}},
 					Children: []core.Node{
-						core.Text{ContentFunc: func() string { return sim().Reason }, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(muted)},
+						core.Text{ContentFunc: reason, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(muted)},
 					},
 				}
 			},

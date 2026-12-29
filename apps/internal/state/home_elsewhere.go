@@ -3,6 +3,7 @@ package state
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"runtime"
 	"slices"
 	"strings"
@@ -39,6 +40,33 @@ func (s *AppState) upsertRemoteProject(id string, p protocol.Project) {
 		}
 		h.Projects = list
 	})
+}
+
+// removeRemoteProject takes a project off the list of remote host id.
+func (s *AppState) removeRemoteProject(id, project string) {
+	s.updateRemoteHost(id, func(h *RemoteHost) {
+		h.Projects = slices.DeleteFunc(slices.Clone(h.Projects), func(p protocol.Project) bool { return p.ID == project })
+	})
+}
+
+// projectRemoved applies what the daemon of host said about a project that is no longer in Kaji: host is "" for the active one, else a saved host with a background session.
+func (s *AppState) projectRemoved(host string, data []byte) {
+	var ev protocol.ProjectRemovedEvent
+	if json.Unmarshal(data, &ev) != nil || ev.ProjectID == "" {
+		return
+	}
+	switch {
+	case ev.HostID != "":
+		// The IDs of connected hosts are those of the daemon that is linked to them.
+		if h, ok := s.RemoteSessions.GetUntracked()[ev.HostID]; ok && h.Hub && h.Through == host {
+			s.removeRemoteProject(ev.HostID, ev.ProjectID)
+		}
+	case host != "":
+		s.removeRemoteProject(host, ev.ProjectID)
+	default:
+		s.projectWrites.mark(ev.ProjectID)
+		s.Projects.Set(slices.DeleteFunc(slices.Clone(s.Projects.GetUntracked()), func(p protocol.Project) bool { return p.ID == ev.ProjectID }))
+	}
 }
 
 // elsewhere finds the remote host and the project that key names, which RemoteHostKey made of both IDs (tracked).

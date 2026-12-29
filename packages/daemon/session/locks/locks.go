@@ -72,8 +72,10 @@ type Table struct {
 	notices  []notice
 	draining bool
 	closed   bool
-	stop     chan struct{}
-	wg       sync.WaitGroup
+	// unread is set while the saved locks could not be read. No lock changes hands until then.
+	unread bool
+	stop   chan struct{}
+	wg     sync.WaitGroup
 }
 
 // New creates the table; call Start to restore saved locks.
@@ -90,14 +92,44 @@ func New(deps Deps) *Table {
 	return &Table{deps: deps, locks: make(map[string]*lock), stop: make(chan struct{})}
 }
 
-// Start restores the saved locks, dropping the claims of sessions that are gone, and starts checking for idle holders.
+// Start restores the saved locks, dropping the claims of sessions that are gone, and starts checking for idle holders. Locks that cannot be read are read again with each check and before a lock changes hands.
 func (t *Table) Start() error {
-	saved, err := t.deps.Load()
-	if err != nil {
-		return err
-	}
+	t.mu.Lock()
+	t.unread = true
+	t.mu.Unlock()
+	err := t.restore()
+	t.wg.Go(func() {
+		tick := time.NewTicker(t.deps.SweepInterval)
+		defer tick.Stop()
+		for {
+			select {
+			case <-t.stop:
+				return
+			case <-tick.C:
+				if err := t.restore(); err != nil {
+					t.deps.Logf("locks: %v", err)
+				}
+				t.sweep(time.Now())
+			}
+		}
+	})
+	return err
+}
+
+// restore takes over the saved locks, unless that is done.
+func (t *Table) restore() error {
 	sessions := make(map[string]bool)
 	t.mu.Lock()
+	if !t.unread || t.closed {
+		t.mu.Unlock()
+		return nil
+	}
+	saved, err := t.deps.Load()
+	if err != nil {
+		t.mu.Unlock()
+		return fmt.Errorf("the saved locks cannot be read, so nobody knows who holds one: %w", err)
+	}
+	t.unread = false
 	for key, data := range saved {
 		var l lock
 		if err := json.Unmarshal(data, &l); err != nil {
@@ -118,18 +150,6 @@ func (t *Table) Start() error {
 			t.Drop(id)
 		}
 	}
-	t.wg.Go(func() {
-		tick := time.NewTicker(t.deps.SweepInterval)
-		defer tick.Stop()
-		for {
-			select {
-			case <-t.stop:
-				return
-			case <-tick.C:
-				t.sweep(time.Now())
-			}
-		}
-	})
 	return nil
 }
 
@@ -178,6 +198,9 @@ func (t *Table) Acquire(ctx context.Context, req protocol.SessionLockRequest) (p
 	}
 	key, fresh, err := t.target(ctx, req)
 	if err != nil {
+		return protocol.SessionLockAcquireResult{}, err
+	}
+	if err := t.restore(); err != nil {
 		return protocol.SessionLockAcquireResult{}, err
 	}
 	res, held, err := t.acquire(key, fresh, req)
@@ -257,6 +280,9 @@ func (t *Table) acquire(key string, fresh lock, req protocol.SessionLockRequest)
 func (t *Table) Release(ctx context.Context, req protocol.SessionLockRequest) (protocol.SessionLockReleaseResult, error) {
 	key, named, err := t.target(ctx, req)
 	if err != nil {
+		return protocol.SessionLockReleaseResult{}, err
+	}
+	if err := t.restore(); err != nil {
 		return protocol.SessionLockReleaseResult{}, err
 	}
 	res := protocol.SessionLockReleaseResult{Name: named.Name}

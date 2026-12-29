@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -209,8 +210,11 @@ func chatFileName(name string, data []byte) (string, string) {
 	return stem + ext, mimeType
 }
 
-// chatLink is a link or a picture in Markdown.
-var chatLink = regexp.MustCompile(`(!?)\[([^\]\n]*)\]\(<?([^)>\n]+)>?\)`)
+// chatLink is a link or a picture in Markdown, and chatLinkTitle the title that its address may end with.
+var (
+	chatLink      = regexp.MustCompile(`(!?)\[([^\]\n]*)\]\(<?([^)>\n]+)>?((?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?)\)`)
+	chatLinkTitle = regexp.MustCompile(`[ \t]+(?:"[^"\n]*"|'[^'\n]*')$`)
+)
 
 // chatUploads takes the links to files in the outbox in folder, a part of dir, out of an answer, and returns the names of these files in the outbox.
 func chatUploads(dir, folder, text string) (string, []string) {
@@ -228,7 +232,7 @@ func chatUploads(dir, folder, text string) (string, []string) {
 	last := 0
 	for _, m := range matches {
 		b.WriteString(text[last:m[0]])
-		target := filepath.FromSlash(text[m[6]:m[7]])
+		target := filepath.FromSlash(chatLinkTitle.ReplaceAllString(text[m[6]:m[7]], ""))
 		if !filepath.IsAbs(target) {
 			target = filepath.Join(dir, target)
 		}
@@ -263,6 +267,11 @@ func (s *Service) readUpload(a protocol.SessionSnapshot, name string) (chatapp.U
 	}
 	defer root.Close()
 	info, err := root.Stat(name)
+	if plain, bad := url.PathUnescape(name); errors.Is(err, fs.ErrNotExist) && bad == nil && plain != name {
+		// Markdown writes a space as %20.
+		name = plain
+		info, err = root.Stat(name)
+	}
 	if err != nil {
 		return chatapp.Upload{}, err
 	}

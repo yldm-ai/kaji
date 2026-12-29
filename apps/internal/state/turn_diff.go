@@ -427,6 +427,16 @@ func collapsedKey(wsID, scope string) string { return wsID + "\x00" + scope }
 
 func viewedKey(wsID, path string) string { return wsID + "\x00" + path }
 
+// HasCollapsed reports whether any diff file is currently marked collapsed (tracked).
+func (d *DiffReviewState) HasCollapsed() bool {
+	return len(d.collapsed.Get()) > 0
+}
+
+// HasViewed reports whether any diff file is currently marked viewed (tracked).
+func (d *DiffReviewState) HasViewed() bool {
+	return len(d.viewed.Get()) > 0
+}
+
 // Collapsed reports whether a file is collapsed in the workspace's current diff scope. A file marked viewed whose content changed since shows again.
 func (d *DiffReviewState) Collapsed(wsID string, f protocol.CheckoutDiffFile) bool {
 	if d.ViewedChanged(wsID, f) {

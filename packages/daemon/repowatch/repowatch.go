@@ -6,7 +6,6 @@ package repowatch
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
@@ -16,12 +15,16 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/google/go-github/v94/github"
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+var repowatchJSONOpts = jsonv1.DefaultOptionsV1()
 
 const (
 	stateOpen   = "open"
@@ -215,7 +218,7 @@ func New(deps Deps) *Watcher {
 		return w
 	}
 	var s saved
-	if err := json.Unmarshal(b, &s); err != nil {
+	if err := jsonv2.Unmarshal(b, &s, repowatchJSONOpts); err != nil {
 		deps.Logf("pull request events: %s cannot be read, so the watch starts over: %v", deps.File, err)
 		return w
 	}
@@ -372,12 +375,22 @@ type Known struct {
 func (w *Watcher) Pulls() []Known {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	var out []Known
+	total := 0
+	for _, r := range w.repos {
+		total += len(r.Pulls)
+	}
+	out := make([]Known, 0, total)
 	for _, r := range w.repos {
 		for _, p := range r.Pulls {
 			k := Known{HookPullRequest: p.HookPullRequest, Owner: p.Owner, ChecksKnown: p.RunsETag != "", Settled: p.Settled, Mergeable: p.Mergeable, Behind: p.Behind != nil && *p.Behind, ReadAt: r.ReadAt}
-			for _, c := range slices.Concat(p.FailedRuns, p.FailedStatuses) {
-				k.Failed = append(k.Failed, c.Name)
+			if n := len(p.FailedRuns) + len(p.FailedStatuses); n > 0 {
+				k.Failed = make([]string, 0, n)
+				for i := range p.FailedRuns {
+					k.Failed = append(k.Failed, p.FailedRuns[i].Name)
+				}
+				for i := range p.FailedStatuses {
+					k.Failed = append(k.Failed, p.FailedStatuses[i].Name)
+				}
 			}
 			out = append(out, k)
 		}
@@ -429,7 +442,7 @@ func (w *Watcher) Merged(ref protocol.ChangeRequestRef, owner Owner) {
 
 func (w *Watcher) saveLocked() {
 	w.savedAt = time.Now()
-	b, err := json.Marshal(saved{Repos: w.repos, Recent: w.recent})
+	b, err := jsonv2.Marshal(saved{Repos: w.repos, Recent: w.recent}, repowatchJSONOpts)
 	if err == nil {
 		err = config.WriteFileAtomic(w.deps.File, b, 0o600)
 	}

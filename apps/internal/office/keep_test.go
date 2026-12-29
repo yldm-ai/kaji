@@ -108,6 +108,38 @@ func TestDamagedPartsDoNotOpen(t *testing.T) {
 	}
 }
 
+// A workbook has readers of its own, and excelize takes what it gets of a damaged part.
+func TestDamagedWorkbooksDoNotOpen(t *testing.T) {
+	good := workbookFile(t)
+	for _, part := range []string{"xl/workbook.xml", "xl/worksheets/sheet1.xml", "xl/sharedStrings.xml", "xl/styles.xml", "docProps/core.xml"} {
+		entry := bytes.LastIndex(good, []byte(part)) - 46
+		wrongSum := bytes.Clone(good)
+		wrongSum[entry+16] ^= 0xff
+		cut := repack(t, good, func(name, content string) (string, string) {
+			if name == part {
+				content = content[:len(content)*2/3]
+			}
+			return name, content
+		})
+		for damage, data := range map[string][]byte{"with a wrong checksum": wrongSum, "that ends early": cut} {
+			d, err := Load("a.xlsx", data, nil)
+			switch {
+			case err != nil || part == "docProps/core.xml":
+				// Nothing shows the properties.
+			case damage == "that ends early" && part == "xl/styles.xml":
+				// The texts are all there.
+			case damage == "that ends early" && d.Sheets[0].Err != nil && len(d.Sheets[0].Rows) == 0:
+				// The other sheets open.
+			default:
+				t.Errorf("%s %s opened", part, damage)
+			}
+			if _, err := Load("a.xlsx", data, Edits{"Sheet1!Z9": "changed"}); err == nil && (part != "docProps/core.xml" || damage != "that ends early") {
+				t.Errorf("%s %s could be edited", part, damage)
+			}
+		}
+	}
+}
+
 // The depth of nested elements has a limit, in every reader.
 func TestDeeplyNestedElements(t *testing.T) {
 	defer debug.SetMaxStack(debug.SetMaxStack(64 << 20))

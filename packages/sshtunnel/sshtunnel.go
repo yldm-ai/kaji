@@ -228,7 +228,10 @@ func (t Target) forwardArgs(connectSeconds int) ([]string, error) {
 	}
 	forwardDest := "127.0.0.1:6767"
 	if t.DaemonPort != DefaultDaemonPort {
-		forwardDest = "127.0.0.1:" + strconv.Itoa(t.DaemonPort)
+		var dst [32]byte
+		b := append(dst[:0], "127.0.0.1:"...)
+		b = strconv.AppendInt(b, int64(t.DaemonPort), 10)
+		forwardDest = string(b)
 	}
 	return append(args, "-W", forwardDest, t.Host), nil
 }

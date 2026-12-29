@@ -1,9 +1,10 @@
 package browserauto
 
 import (
-	"encoding/json"
 	"fmt"
+	"strings"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -124,14 +125,30 @@ const EndCommandScript = `(() => { const rt = window.` + consoleGlobal + `; retu
 
 // AnswerDialogScript decides how the page's next confirm or prompt is answered. It returns false in a page without the runtime.
 func AnswerDialogScript(accept bool, text string) string {
-	quoted, _ := json.Marshal(text)
-	return fmt.Sprintf(`(() => { const rt = window.%s; return rt ? rt.answer(%t, %s) : false; })()`, consoleGlobal, accept, quoted)
+	qb := jsonQuotePool.Get().(*jsonQuoteBuf)
+	defer func() {
+		qb.buf.Reset()
+		jsonQuotePool.Put(qb)
+	}()
+	var b strings.Builder
+	b.Grow(len(consoleGlobal) + len(text) + 72)
+	b.WriteString(`(() => { const rt = window.`)
+	b.WriteString(consoleGlobal)
+	b.WriteString(`; return rt ? rt.answer(`)
+	if accept {
+		b.WriteString("true, ")
+	} else {
+		b.WriteString("false, ")
+	}
+	writeJSONString(&b, qb, text)
+	b.WriteString(`) : false; })()`)
+	return b.String()
 }
 
 // ParseDialogs reads EndCommandScript's result.
 func ParseDialogs(resultJSON string) []protocol.BrowserDialogEvent {
 	var out []protocol.BrowserDialogEvent
-	if json.Unmarshal([]byte(resultJSON), &out) != nil {
+	if jsonv2.UnmarshalRead(strings.NewReader(resultJSON), &out, snapshotJSONUnmarshalOpts) != nil {
 		return nil
 	}
 	return out
@@ -410,7 +427,7 @@ func UploadScript(resolveExpr string, files []protocol.BrowserUploadFile) string
 	for _, f := range files {
 		list = append(list, jsFile{Name: f.Name, Type: f.MimeType, Data: f.DataBase64})
 	}
-	payload, _ := json.Marshal(list)
+	payload, _ := jsonv2.Marshal(list, snapshotJSONMarshalOpts)
 	return refScript(resolveExpr, `  if (!(element instanceof HTMLInputElement) || element.type !== 'file') return { ok: false, reason: 'unsupported', detail: 'element is not a file input' };
   const files = `+string(payload)+`;
   if (files.length > 1 && !element.multiple) return { ok: false, reason: 'unsupported', detail: 'the file input accepts one file' };
@@ -512,5 +529,5 @@ type PageMetrics struct {
 
 // StaleRefMessage is the error sessions see for a stale or unknown ref.
 func StaleRefMessage(ref string) string {
-	return fmt.Sprintf("Browser element ref %s is stale or not from the latest snapshot of this tab. Call browser_snapshot and use a ref from it.", ref)
+	return "Browser element ref " + ref + " is stale or not from the latest snapshot of this tab. Call browser_snapshot and use a ref from it."
 }

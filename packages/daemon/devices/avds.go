@@ -29,8 +29,8 @@ type avds struct {
 	poll   time.Duration
 }
 
-func newAVDs(a *adb) *avds {
-	return &avds{adb: a, path: func() string { return findInSDK("emulator", "emulator") }, home: avdHome, launch: launchEmulator, poll: time.Second}
+func newAVDs(a *adb, home string) *avds {
+	return &avds{adb: a, path: func() string { return findInSDK("emulator", "emulator") }, home: avdHome, launch: logsIn(home).launchEmulator, poll: time.Second}
 }
 
 // avdHome is where the emulator looks for virtual devices.
@@ -170,9 +170,9 @@ func (m *avds) stop(ctx context.Context, name string) error {
 	}
 }
 
-// launchEmulator runs the emulator without a window or sound of its own. It outlives the daemon, so its output goes to a file rather than a pipe.
-func launchEmulator(emulator, name string) (<-chan error, func(), error) {
-	log, err := os.CreateTemp("", "kaji-emulator-*.log")
+// launchEmulator runs the emulator without a window or sound of its own. It outlives the daemon.
+func (l logs) launchEmulator(emulator, name string) (<-chan error, func(), error) {
+	log, err := l.open("emulator-" + name)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -182,16 +182,16 @@ func launchEmulator(emulator, name string) (<-chan error, func(), error) {
 	err = cmd.Start()
 	log.Close()
 	if err != nil {
-		_ = os.Remove(log.Name())
 		return nil, nil, err
 	}
-	ended := make(chan error, 1)
+	ended, over := make(chan error, 1), make(chan struct{})
+	go l.trimUntil(over)
 	go func() {
 		err := cmd.Wait()
+		close(over)
 		if said := lastError(log.Name()); err != nil && said != "" {
 			err = fmt.Errorf("emulator: %s", said)
 		}
-		_ = os.Remove(log.Name())
 		ended <- err
 	}()
 	return ended, func() { _ = cmd.Process.Kill() }, nil

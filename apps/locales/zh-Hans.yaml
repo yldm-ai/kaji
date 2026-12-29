@@ -5710,7 +5710,7 @@ browserDownloadFailed:
 browserDownloadPageClosed:
   message: "网页已关闭"
 browserTrustCertificate:
-  message: "在此标签页中信任 {host}"
+  message: "信任 {host}，直到退出 Kaji"
 browserLoadFailed:
   message: "无法打开此网页"
 browserRecentPages:

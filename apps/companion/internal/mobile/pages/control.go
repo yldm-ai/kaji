@@ -604,11 +604,12 @@ func (c *controlPage) render(cx *core.Scope) core.Node {
 		}
 		return keys
 	}, slices.Equal[[]string]).Get
+	surface := new(core.Ref)
 	mounted := false
 	cx.Effect(func() {
 		order()
 		if mounted && !ui.ReduceMotion(cx) {
-			cx.AnimateLayout(core.LayoutAnimation{Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 320 * time.Millisecond, DampingRatio: .9}})
+			surface.AnimateLayout(core.LayoutAnimation{Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 320 * time.Millisecond, DampingRatio: .9}})
 		}
 		mounted = true
 	})
@@ -624,7 +625,7 @@ func (c *controlPage) render(cx *core.Scope) core.Node {
 		}
 		first = false
 	})
-	return core.View{TestID: "control-room-surface", Style: phone.Fill, OnTouchCapture: c.hand.OnTouch, Children: []core.Node{
+	return core.View{Ref: surface, TestID: "control-room-surface", Style: phone.Fill, OnTouchCapture: c.hand.OnTouch, Children: []core.Node{
 		c.header(cx),
 		core.Show{When: c.searching.Get, Then: func(cx *core.Scope) core.Node {
 			return phone.FilterField(cx, "control-search-field", c.query.Get, c.query.Set, func() string { return locales.SidebarSearch(cx) }, func() { c.search(false) })

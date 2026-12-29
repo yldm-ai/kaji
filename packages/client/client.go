@@ -198,6 +198,63 @@ type readLoopDecoder struct {
 	decodedStream    bool
 	rpcID            uint64
 	hasRPCID         bool
+	rawRequestID     []byte
+}
+
+func unquoteJSONString(dec *jsontext.Decoder, raw jsontext.Value) (string, error) {
+	if len(raw) <= 2 {
+		return "", nil
+	}
+	var stack [128]byte
+	var dst []byte
+	if len(raw) <= len(stack) {
+		dst = stack[:0]
+	} else {
+		dst = make([]byte, 0, len(raw))
+	}
+	out, err := jsontext.AppendUnquote(dst, raw)
+	if err != nil {
+		if allow, _ := jsonv2.GetOption(dec.Options(), jsontext.AllowInvalidUTF8); allow {
+			return string(out), nil
+		}
+		return "", err
+	}
+	return string(out), nil
+}
+
+func unquoteKeyBytes(dec *jsontext.Decoder, dst []byte, raw jsontext.Value) ([]byte, error) {
+	out, err := jsontext.AppendUnquote(dst[:0], raw)
+	if err != nil {
+		if allow, _ := jsonv2.GetOption(dec.Options(), jsontext.AllowInvalidUTF8); allow {
+			return out, nil
+		}
+		return nil, err
+	}
+	return out, nil
+}
+
+func parseRPCRequestIDBytes(s []byte) (uint64, bool) {
+	if len(s) < 5 || s[0] != 'r' || s[1] != 'p' || s[2] != 'c' || s[3] != '-' {
+		return 0, false
+	}
+	var v uint64
+	for i := 4; i < len(s); i++ {
+		c := s[i]
+		var d uint64
+		switch {
+		case c >= '0' && c <= '9':
+			d = uint64(c - '0')
+		case c >= 'a' && c <= 'z':
+			d = uint64(c-'a') + 10
+		default:
+			return 0, false
+		}
+		if v > (^uint64(0)-d)/36 {
+			return 0, false
+		}
+		v = v*36 + d
+	}
+	return v, true
 }
 
 func readJSONOptionalString(dec *jsontext.Decoder) (string, error) {
@@ -225,6 +282,7 @@ func (d *readLoopDecoder) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	d.sm = protocol.SessionMessage{}
 	d.rpcID = 0
 	d.hasRPCID = false
+	d.rawRequestID = nil
 
 	if dec.PeekKind() == 'n' {
 		_, err := dec.ReadToken()
@@ -237,40 +295,63 @@ func (d *readLoopDecoder) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if tok.Kind() != '{' {
 		return errors.New("expected JSON object")
 	}
+	var keyBuf [64]byte
 	for dec.PeekKind() != '}' {
-		kTok, err := dec.ReadToken()
+		rawKey, err := dec.ReadValue()
 		if err != nil {
 			return err
 		}
-		key := kTok.String()
-		switch {
-		case key == "type" || strings.EqualFold(key, "type"):
-			if dec.PeekKind() == 'n' {
-				if _, err := dec.ReadToken(); err != nil {
-					return err
-				}
-				continue
-			}
-			vTok, err := dec.ReadToken()
+		var field uint8
+		switch string(rawKey) {
+		case `"type"`:
+			field = 1
+		case `"payload"`:
+			field = 2
+		case `"timestamp"`:
+			field = 3
+		default:
+			kb, err := unquoteKeyBytes(dec, keyBuf[:0], rawKey)
 			if err != nil {
 				return err
 			}
-			if vTok.Kind() != '"' {
+			switch {
+			case strings.EqualFold(string(kb), "type"):
+				field = 1
+			case strings.EqualFold(string(kb), "payload"):
+				field = 2
+			case strings.EqualFold(string(kb), "timestamp"):
+				field = 3
+			}
+		}
+		switch field {
+		case 1:
+			rawVal, err := dec.ReadValue()
+			if err != nil {
+				return err
+			}
+			if rawVal.Kind() == 'n' {
+				continue
+			}
+			if rawVal.Kind() != '"' {
 				return errors.New("expected string for envelope type")
 			}
-			switch vTok.String() {
-			case string(protocol.EnvelopeSession):
+			switch string(rawVal) {
+			case `"` + string(protocol.EnvelopeSession) + `"`:
 				d.envType = protocol.EnvelopeSession
-			case string(protocol.EnvelopePong):
+			case `"` + string(protocol.EnvelopePong) + `"`:
 				d.envType = protocol.EnvelopePong
 			default:
-				d.envType = protocol.EnvelopeType(vTok.String())
+				s, err := unquoteJSONString(dec, rawVal)
+				if err != nil {
+					return err
+				}
+				d.envType = protocol.EnvelopeType(s)
 			}
-		case key == "payload" || strings.EqualFold(key, "payload"):
+		case 2:
 			if err := d.decodePayload(dec); err != nil {
 				return err
 			}
-		case key == "timestamp" || strings.EqualFold(key, "timestamp"):
+		case 3:
 			if err := jsonv2.UnmarshalDecode(dec, &d.timestamp); err != nil {
 				return err
 			}
@@ -296,50 +377,128 @@ func (d *readLoopDecoder) decodePayload(dec *jsontext.Decoder) error {
 	if tok.Kind() != '{' {
 		return errors.New("expected JSON object for payload")
 	}
+	var keyBuf [64]byte
 	for dec.PeekKind() != '}' {
-		kTok, err := dec.ReadToken()
+		rawKey, err := dec.ReadValue()
 		if err != nil {
 			return err
 		}
-		key := kTok.String()
-		switch {
-		case key == "type" || strings.EqualFold(key, "type"):
-			if dec.PeekKind() == 'n' {
-				if _, err := dec.ReadToken(); err != nil {
-					return err
-				}
-				continue
-			}
-			vTok, err := dec.ReadToken()
+		var field uint8
+		switch string(rawKey) {
+		case `"type"`:
+			field = 1
+		case `"requestId"`:
+			field = 2
+		case `"subscriptionId"`:
+			field = 3
+		case `"subscribe"`:
+			field = 4
+		case `"error"`:
+			field = 5
+		case `"code"`:
+			field = 6
+		case `"data"`:
+			field = 7
+		default:
+			kb, err := unquoteKeyBytes(dec, keyBuf[:0], rawKey)
 			if err != nil {
 				return err
 			}
-			if vTok.Kind() != '"' {
+			switch {
+			case strings.EqualFold(string(kb), "type"):
+				field = 1
+			case strings.EqualFold(string(kb), "requestId"):
+				field = 2
+			case strings.EqualFold(string(kb), "subscriptionId"):
+				field = 3
+			case strings.EqualFold(string(kb), "subscribe"):
+				field = 4
+			case strings.EqualFold(string(kb), "error"):
+				field = 5
+			case strings.EqualFold(string(kb), "code"):
+				field = 6
+			case strings.EqualFold(string(kb), "data"):
+				field = 7
+			}
+		}
+		switch field {
+		case 1:
+			rawVal, err := dec.ReadValue()
+			if err != nil {
+				return err
+			}
+			if rawVal.Kind() == 'n' {
+				continue
+			}
+			if rawVal.Kind() != '"' {
 				return errors.New("expected string for payload type")
 			}
-			if vTok.String() == protocol.MsgSessionStreamEvent {
+			switch string(rawVal) {
+			case `"` + protocol.MsgSessionStreamEvent + `"`:
 				d.sm.Type = protocol.MsgSessionStreamEvent
-			} else {
-				d.sm.Type = vTok.String()
+			case `"` + protocol.MsgFetchTimelineResp + `"`:
+				d.sm.Type = protocol.MsgFetchTimelineResp
+			case `"` + protocol.MsgRPCError + `"`:
+				d.sm.Type = protocol.MsgRPCError
+			case `"` + protocol.MsgHubRouteFrame + `"`:
+				d.sm.Type = protocol.MsgHubRouteFrame
+			case `"` + protocol.MsgSessionUpdateEvent + `"`:
+				d.sm.Type = protocol.MsgSessionUpdateEvent
+			case `"` + protocol.MsgWorkspaceUpdateEvent + `"`:
+				d.sm.Type = protocol.MsgWorkspaceUpdateEvent
+			case `"` + protocol.MsgCheckoutStatusEvent + `"`:
+				d.sm.Type = protocol.MsgCheckoutStatusEvent
+			case `"` + protocol.MsgTerminalUpdateEvent + `"`:
+				d.sm.Type = protocol.MsgTerminalUpdateEvent
+			case `"` + protocol.MsgFileUpdateEvent + `"`:
+				d.sm.Type = protocol.MsgFileUpdateEvent
+			case `"` + protocol.MsgSessionDeletedEvent + `"`:
+				d.sm.Type = protocol.MsgSessionDeletedEvent
+			default:
+				s, err := unquoteJSONString(dec, rawVal)
+				if err != nil {
+					return err
+				}
+				d.sm.Type = s
 			}
-		case key == "requestId" || strings.EqualFold(key, "requestId"):
-			s, err := readJSONOptionalString(dec)
+		case 2:
+			rawVal, err := dec.ReadValue()
+			if err != nil {
+				return err
+			}
+			if rawVal.Kind() == 'n' {
+				continue
+			}
+			if rawVal.Kind() != '"' {
+				return errors.New("expected JSON string")
+			}
+			if len(rawVal) >= 7 && bytes.IndexByte(rawVal, '\\') < 0 {
+				inner := rawVal[1 : len(rawVal)-1]
+				if id, parsed := parseRPCRequestIDBytes(inner); parsed {
+					d.rpcID, d.hasRPCID = id, true
+					d.rawRequestID = inner
+					d.sm.RequestID = ""
+					continue
+				}
+			}
+			s, err := unquoteJSONString(dec, rawVal)
 			if err != nil {
 				return err
 			}
 			d.sm.RequestID = s
+			d.rawRequestID = nil
 			if id, parsed := parseRPCRequestID(s); parsed {
 				d.rpcID, d.hasRPCID = id, true
 			} else {
 				d.rpcID, d.hasRPCID = 0, false
 			}
-		case key == "subscriptionId" || strings.EqualFold(key, "subscriptionId"):
+		case 3:
 			s, err := readJSONOptionalString(dec)
 			if err != nil {
 				return err
 			}
 			d.sm.SubscriptionID = s
-		case key == "subscribe" || strings.EqualFold(key, "subscribe"):
+		case 4:
 			if dec.PeekKind() == 'n' {
 				if _, err := dec.ReadToken(); err != nil {
 					return err
@@ -355,19 +514,19 @@ func (d *readLoopDecoder) decodePayload(dec *jsontext.Decoder) error {
 				return errors.New("expected bool for subscribe")
 			}
 			d.sm.Subscribe = vTok.Bool()
-		case key == "error" || strings.EqualFold(key, "error"):
+		case 5:
 			s, err := readJSONOptionalString(dec)
 			if err != nil {
 				return err
 			}
 			d.sm.Error = s
-		case key == "code" || strings.EqualFold(key, "code"):
+		case 6:
 			s, err := readJSONOptionalString(dec)
 			if err != nil {
 				return err
 			}
 			d.sm.Code = s
-		case key == "data" || strings.EqualFold(key, "data"):
+		case 7:
 			if d.sm.Type == protocol.MsgSessionStreamEvent && !d.hasRPCID && d.sm.RequestID == "" {
 				if d.hasStreamHandler {
 					if d.decodedStream {
@@ -975,6 +1134,9 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 				if found {
 					p.deliver(dec.sm)
 					continue
+				}
+				if dec.sm.RequestID == "" && len(dec.rawRequestID) > 0 {
+					dec.sm.RequestID = string(dec.rawRequestID)
 				}
 			}
 			if dec.sm.Type == protocol.MsgSessionStreamEvent {
@@ -1682,6 +1844,9 @@ func (c *Client) WaitForQueuedMessage(ctx context.Context, sessionID, messageID 
 
 func (c *Client) FetchTimeline(ctx context.Context, req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {
 	var out protocol.FetchTimelineResponse
+	if req.Limit > 0 {
+		out.Rows = make([]protocol.TimelineRow, 0, min(req.Limit, 256))
+	}
 	return out, c.Call(ctx, protocol.MsgFetchTimelineReq, &req, &out)
 }
 

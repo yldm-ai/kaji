@@ -2,12 +2,20 @@
 package delimited
 
 import (
+	"bufio"
 	"encoding/csv"
 	"errors"
 	"io"
 	"sort"
 	"strings"
+	"sync"
 )
+
+var bufioPool = sync.Pool{
+	New: func() any {
+		return bufio.NewReaderSize(nil, 4096)
+	},
+}
 
 // Table is the content of a CSV or TSV file. Its records can differ in length.
 type Table struct {
@@ -59,8 +67,16 @@ func Parse(text string, tabs bool) *Table {
 	t.starts = make([]int, 0, estRows+1)
 	t.startLines = make([]int, 0, estRows+1)
 
-	r := reader(clean, rune(comma))
-	r.ReuseRecord = true
+	br := bufioPool.Get().(*bufio.Reader)
+	defer func() {
+		br.Reset(nil)
+		bufioPool.Put(br)
+	}()
+	var sr strings.Reader
+	sr.Reset(clean)
+	br.Reset(&sr)
+	r := csv.NewReader(br)
+	r.Comma, r.FieldsPerRecord, r.LazyQuotes, r.ReuseRecord = rune(comma), -1, true, true
 
 	var (
 		cells   []string
@@ -139,8 +155,16 @@ func (t *Table) Find(line, column int) (row, col int, ok bool) {
 		record = max(sort.SearchInts(t.starts, at+1)-1, 0)
 	}
 	start := t.starts[record]
-	r := reader(t.text[start:], rune(t.comma))
-	r.ReuseRecord = true
+	br := bufioPool.Get().(*bufio.Reader)
+	defer func() {
+		br.Reset(nil)
+		bufioPool.Put(br)
+	}()
+	var sr strings.Reader
+	sr.Reset(t.text[start:])
+	br.Reset(&sr)
+	r := csv.NewReader(br)
+	r.Comma, r.FieldsPerRecord, r.LazyQuotes, r.ReuseRecord = rune(t.comma), -1, true, true
 	fields, err := r.Read()
 	if err != nil {
 		return 0, 0, false
@@ -172,10 +196,16 @@ var candidateSeparators = [4]byte{',', ';', '\t', '|'}
 func separator(text string) byte {
 	sample := text[:min(len(text), sampleBytes)]
 	best, most := byte(','), 0
+	br := bufioPool.Get().(*bufio.Reader)
+	defer func() {
+		br.Reset(nil)
+		bufioPool.Put(br)
+	}()
 	var sr strings.Reader
 	for _, comma := range candidateSeparators {
 		sr.Reset(sample)
-		r := csv.NewReader(&sr)
+		br.Reset(&sr)
+		r := csv.NewReader(br)
 		r.Comma, r.FieldsPerRecord, r.LazyQuotes, r.ReuseRecord = rune(comma), -1, true, true
 		var counts [64]int
 		var overflow map[int]int

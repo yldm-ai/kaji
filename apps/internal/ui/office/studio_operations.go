@@ -100,9 +100,13 @@ func companyOperations(cx *core.Scope, game *state.StudioState, roomName func(st
 		}
 		box.Children = append(box.Children, core.Dynamic(func(cx *core.Scope) core.Node {
 			var lines []core.Node
+			q := ""
+			if current == 2 {
+				q = strings.ToLower(strings.TrimSpace(query.Get()))
+			}
 			for i, f := range entries {
 				room := roomName(f.Room, 0)
-				if current == 2 && !strings.Contains(strings.ToLower(f.Title+" "+f.Detail+" "+room+" "+f.Lead), strings.ToLower(strings.TrimSpace(query.Get()))) {
+				if q != "" && !strings.Contains(strings.ToLower(f.Title+" "+f.Detail+" "+room+" "+f.Lead), q) {
 					continue
 				}
 				id := strconv.Itoa(i)

@@ -678,6 +678,7 @@ var inboundPermissions = map[string]permissionRequirement{
 
 var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgProjectUpdateEvent:            reqReadOrHub,
+	protocol.MsgProjectRemovedEvent:           reqReadOrHub,
 	protocol.MsgWorkspaceUpdateEvent:          reqReadOrHub,
 	protocol.MsgLabelUpdateEvent:              reqWorkspaceRead,
 	protocol.MsgSessionUpdateEvent:            reqReadOrHub,

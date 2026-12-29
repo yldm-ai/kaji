@@ -32,8 +32,9 @@ func Pane(cx *core.Scope, app *state.AppState) core.Node {
 		g := observe(cx, app, d, dir)
 		style := fill
 		style.Animated = motion.Swap(cx, func() { d.Source.Get() })
-		motion.Reflow(cx, func() { d.Pending.Get(); d.Element.Get() })
-		return core.View{TestID: "design-pane", Style: style, Children: []core.Node{
+		ref := new(core.Ref)
+		motion.Reflow(cx, ref, func() { d.Pending.Get(); d.Element.Get() })
+		return core.View{Ref: ref, TestID: "design-pane", Style: style, Children: []core.Node{
 			core.Show{When: func() bool { return g.problem.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "design-problem", Style: core.Style{Padding: core.Symmetric(6, 12), FlexShrink: core.NoShrink}, Children: []core.Node{theme.Textf(g.problem.Get, 12, ui.Medium, ui.ColorsOf(cx).Muted)}}
 			}},
