@@ -24,6 +24,8 @@ func AIMetadataVisual(t *testing.T) {
 	// 1. Ship's Commit… dialog: a blank message is allowed (the daemon drafts it) and a sparkle button drafts one on demand.
 	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:pane-git", 3*time.Second)
+	// The header holds the menu back until the state of the checkout is read.
+	app.WaitFor("id:ship-menu", 5*time.Second)
 	app.Press("id:ship-menu")
 	app.WaitFor("id:ship-menu-commit", 3*time.Second)
 	app.WaitUntil(5*time.Second, func() bool { return !app.Find("id:ship-menu-commit").Props.Disabled })
@@ -49,6 +51,7 @@ func AIMetadataVisual(t *testing.T) {
 	fixture.ShowDocument(app, "diff")
 	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:pane-git", 3*time.Second)
+	app.WaitFor("id:ship-menu", 5*time.Second)
 	app.Press("id:ship-menu")
 	app.WaitFor("id:ship-menu-create-pr", 3*time.Second)
 	app.WaitUntil(5*time.Second, func() bool { return !app.Find("id:ship-menu-create-pr").Props.Disabled })

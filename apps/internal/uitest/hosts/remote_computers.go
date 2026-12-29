@@ -160,6 +160,8 @@ func RemoteDesktopPicksComputer(t *testing.T) {
 	live("Laptop", laptop, bench)
 
 	// The name has room between the button that closes the view and the menus.
+	// It opens the menu once the computer the app went back to has listed the others.
+	ui.WaitFor("id:remote-desktop-computers", 5*time.Second)
 	ui.Settle()
 	name, first := ui.Find("id:remote-desktop-computers").WindowFrame(), ui.Find("id:remote-desktop-close").WindowFrame()
 	if name.Origin.X < first.Origin.X+first.Size.Width || name.Size.Width < 100 || name.Origin.X+name.Size.Width > 390 {
