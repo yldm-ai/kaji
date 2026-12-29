@@ -19,9 +19,7 @@ import (
 // and native omitzero support) while running on the go-json-experiment/json v2 engine.
 var wireJSONOpts = jsonv1.DefaultOptionsV1()
 
-// wireJSONUnmarshalOpts preserves encoding/json v1 decode semantics
-// (case-insensitive field match, duplicate names, invalid UTF-8 replacement,
-// legacy merge/null rules) while skipping the v1 two-pass syntax pre-scan.
+// wireJSONUnmarshalOpts decodes as encoding/json v1 does (case-insensitive field match, duplicate names, invalid UTF-8 replacement, legacy merge/null rules) without its syntax pre-scan. It differs in one way: it ends at the first value of the wrong type, which v1 passes over. unmarshalWireJSON makes up for that.
 var wireJSONUnmarshalOpts = jsonv2.JoinOptions(
 	jsonv1.DefaultOptionsV1(),
 	jsonv1.ReportErrorsWithLegacySemantics(false),
@@ -121,8 +119,12 @@ func marshalWireJSON(v any) ([]byte, error) {
 	return jsonv2.Marshal(v, wireJSONOpts)
 }
 
+// unmarshalWireJSON decodes data into dst as encoding/json v1 does. After a value of the wrong type it reads data once more with the rules of v1, which goes on behind that value and still returns the error: many handlers use what a request holds beside it, and checkReadPaths, which does not know that value, must see the same folder as they do.
 func unmarshalWireJSON(data []byte, dst any) error {
-	return jsonv2.Unmarshal(data, dst, wireJSONUnmarshalOpts)
+	if jsonv2.Unmarshal(data, dst, wireJSONUnmarshalOpts) == nil {
+		return nil
+	}
+	return jsonv2.Unmarshal(data, dst, wireJSONOpts)
 }
 
 // encodeWireData encodes an arbitrary payload value directly into pb.enc without
