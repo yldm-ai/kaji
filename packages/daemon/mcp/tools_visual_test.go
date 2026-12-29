@@ -17,6 +17,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	xhtml "golang.org/x/net/html"
 )
 
 // pngHeader is enough of a PNG for content sniffing.
@@ -85,6 +86,48 @@ func TestBuildVisualPageInjectsCSPAndStripsNavigation(t *testing.T) {
 	}
 }
 
+// policyFirst reports whether the policy is in the head of a parsed page and nothing but the root and the head stands before it.
+func policyFirst(t *testing.T, page []byte) bool {
+	t.Helper()
+	doc, err := xhtml.Parse(bytes.NewReader(page))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n := range doc.Descendants() {
+		if n.Type != xhtml.ElementNode || n.Data == "html" || n.Data == "head" {
+			continue
+		}
+		return n.Data == "meta" && n.Parent.Data == "head" && slices.Contains(n.Attr, xhtml.Attribute{Key: "http-equiv", Val: "Content-Security-Policy"})
+	}
+	return false
+}
+
+func TestPolicyIsTheFirstOfThePage(t *testing.T) {
+	root := t.TempDir()
+	starts := []string{"", "<!doctype html>", "<!doctype html><html lang=en>", "\n<html>\t", "<html><!-- c -->"}
+	middles := []string{
+		"", " \t\r\n\f", "\u00a0", "\u0085", "\v", "\u2028", "&nbsp;", "x", "\x00",
+		"<!-- a -- b -->", "<!-->", "<!--->", "<!--a--!>", "<!--<!-->", "<!x>", "<?x>", "</ x>", "<![CDATA[ > ]]>",
+		"</p>", "</head>", "<p>", "<title>t</title>", "<style>p{}</style>", "<svg>\"</svg>", "<body>",
+	}
+	heads := []string{
+		"<head>", "<HEAD lang=en>", "<head/>", "<head =\">", "<head a/=\">", "<head a=\">\">", "<head a='>'>", "<head a=>", "<head a=b\">", "<head \"\">", "<header>", "<head\x01>", "",
+	}
+	for _, start := range starts {
+		for _, middle := range middles {
+			for _, head := range heads {
+				src := start + middle + head + `<script>a</script>--><script>b</script>"><p>x</p>`
+				page, err := buildVisualPage(src, root, root)
+				if err != nil {
+					t.Errorf("%q: %v", src, err)
+				} else if !policyFirst(t, page.HTML) {
+					t.Errorf("the policy is not the first of %q", page.HTML)
+				}
+			}
+		}
+	}
+}
+
 func TestBuildVisualPageInlinesWorkspaceImages(t *testing.T) {
 	root := t.TempDir()
 	cwd := filepath.Join(root, "sub")
@@ -134,6 +177,8 @@ func TestVisualTakesInWhatItShows(t *testing.T) {
 		`<video poster="chart.png" src="clip.webm"></video>`:                                    `<video poster="` + png + `" src="` + uri("video/webm", "sub/clip.webm") + `"></video>`,
 		`<audio><source src="bell.mp3"></audio>`:                                                `<audio><source src="` + uri("audio/mpeg", "sub/bell.mp3") + `"></audio>`,
 		`<svg><image href="chart.png"/><rect fill="url(#g)" style="fill:url(#g)"/></svg>`:       `<svg><image href="` + png + `"/><rect fill="url(#g)" style="fill:url(#g)"/></svg>`,
+		`<svg><text>5" wide</text><image href="chart.png"/></svg><p>x</p>`:                      `<svg><text>5" wide</text><image href="` + png + `"/></svg><p>x</p>`,
+		`<img/src=chart.png><meta/http-equiv=refresh content=0><base/href=x>`:                   `<img src="` + png + `">`,
 		`<style>p{background:url(`:                                                              `<style>p{background:url(`,
 		`<script>x="url(gone.png)"</script><a href="gone.html">y</a><link rel=icon href=i.png>`: `<script>x="url(gone.png)"</script><a href="gone.html">y</a><link rel=icon href=i.png>`,
 	} {

@@ -34,6 +34,8 @@ export class Refused extends Error {
   }
 }
 
+export const unauthorized = () => new Refused(401, "unauthorized", "the key is not valid on this server");
+
 const unavailable = () => new Refused(404, "not_found", "there is no such page");
 
 const contentKey = (id: string): string => `pages/${id}`;
@@ -68,11 +70,13 @@ async function refuseBlocked(env: Env, hash: string): Promise<void> {
 
 const usedBytes = "(SELECT coalesce(sum(bytes), 0) FROM pages WHERE uploader = ?1 AND id != ?2 AND expires_at > ?3)";
 const usedPages = "(SELECT count(*) FROM pages WHERE uploader = ?1 AND state IN ('new', 'live') AND expires_at > ?3)";
+const known = "EXISTS (SELECT 1 FROM uploaders WHERE id = ?1)";
 
 async function refuseFull(env: Env, uploader: string): Promise<never> {
-  const row = await env.DB.prepare(`SELECT ${usedPages} AS pages, ?2 AS id`).bind(uploader, "", now()).first<{
-    pages: number;
-  }>();
+  const row = await env.DB.prepare(`SELECT ${usedPages} AS pages, ?2 AS id, ${known} AS known`)
+    .bind(uploader, "", now())
+    .first<{ pages: number; known: number }>();
+  if (row?.known === 0) throw unauthorized();
   if (row !== null && row.pages >= env.MAX_PAGES) {
     throw new Refused(409, "too_many_pages", `this key has ${env.MAX_PAGES} pages, the most it may have at a time`);
   }
@@ -95,10 +99,10 @@ export async function createPage(
   const salt = passcode === null ? null : randomName();
   const passHash = passcode === null ? null : await hashPasscode(env.HASH_KEY!, passcode, salt!);
   const at = now();
-  // One statement checks the limits and takes the place, or two uploads at once would both find room.
+  // One statement checks the limits and takes the place, or two uploads at once would both find room. It looks for the key again, which may have been withdrawn while the page was on its way.
   const added = await env.DB.prepare(
     `INSERT INTO pages (uploader, id, created_at, updated_at, state, stored, bytes, sha256, pass_salt, pass_hash, expires_at)
-     SELECT ?1, ?2, ?3, ?3, 'new', 1, ?4, ?5, ?6, ?7, ?8 WHERE ${usedPages} < ?9 AND ${usedBytes} + ?4 <= ?10`,
+     SELECT ?1, ?2, ?3, ?3, 'new', 1, ?4, ?5, ?6, ?7, ?8 WHERE ${known} AND ${usedPages} < ?9 AND ${usedBytes} + ?4 <= ?10`,
   )
     .bind(uploader, id, at, bytesOf(content), hash, salt, passHash, at + days * DAY, env.MAX_PAGES, env.MAX_BYTES)
     .run();
@@ -214,14 +218,16 @@ export async function takeDown(env: Env, id: string, block: boolean): Promise<bo
   return eraseNow(env, [id]);
 }
 
-/** eraseAllOf deletes every page of an uploader. */
-export async function eraseAllOf(env: Env, uploader: string): Promise<boolean> {
-  const { results } = await env.DB.prepare("UPDATE pages SET state = 'gone' WHERE uploader = ? RETURNING id")
-    .bind(uploader)
-    .all<{ id: string }>();
+/** withdraw takes a key back and deletes every page shared with it. The database does both or neither: without the key nobody could list or stop a page that is left. */
+export async function withdraw(env: Env, uploader: string): Promise<boolean> {
+  const [key, pages] = await env.DB.batch<{ id: string }>([
+    env.DB.prepare("DELETE FROM uploaders WHERE id = ?").bind(uploader),
+    env.DB.prepare("UPDATE pages SET state = 'gone' WHERE uploader = ? RETURNING id").bind(uploader),
+  ]);
+  if (key!.meta.changes === 0) throw new Refused(404, "not_found", "there is no such key");
   return eraseNow(
     env,
-    results.map((r) => r.id),
+    pages!.results.map((r) => r.id),
   );
 }
 

@@ -3,6 +3,8 @@
 package schedule
 
 import (
+	"bytes"
+	"encoding/json"
 	"mime"
 	"net/http"
 	"net/url"
@@ -11,10 +13,7 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-	"unsafe"
 
-	"github.com/go-json-experiment/json/jsontext"
-	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -43,14 +42,10 @@ func WebhookBody(h http.Header, body []byte) []byte {
 		}
 	}
 	form, err := url.ParseQuery(string(body))
-	if err != nil || len(form) != 1 {
+	if err != nil || len(form) != 1 || !json.Valid([]byte(form.Get("payload"))) {
 		return body
 	}
-	payload := form.Get("payload")
-	if !gjson.Valid(payload) {
-		return body
-	}
-	return []byte(payload)
+	return []byte(form.Get("payload"))
 }
 
 // webhookBodyValues reads from a request body what the placeholders of a prompt ask for. A prompt without one keeps nothing of the body.
@@ -62,10 +57,15 @@ func webhookBodyValues(prompt string, body []byte) map[string]string {
 	if len(asked) == 0 {
 		return nil
 	}
-	isJSON := gjson.ValidBytes(body)
-	var root gjson.Result
-	if isJSON {
-		root = gjson.Parse(unsafe.String(unsafe.SliceData(body), len(body)))
+	// Strings have to be decoded before cleanBodyText sees them: it does not know a credential in which a character is escaped.
+	doc := any(string(body))
+	if json.Valid(body) {
+		dec := json.NewDecoder(bytes.NewReader(body))
+		dec.UseNumber()
+		doc = nil
+		if dec.Decode(&doc) != nil {
+			doc = string(body)
+		}
 	}
 	values := make(map[string]string, min(len(asked), webhookBodyFields))
 	for _, loc := range asked {
@@ -77,17 +77,7 @@ func webhookBodyValues(prompt string, body []byte) map[string]string {
 		if path == "" {
 			limit = webhookBodyLimit
 		}
-		var text string
-		if !isJSON {
-			if path == "" {
-				text = string(body)
-			}
-		} else if path == "" {
-			text = gjsonBodyText(root)
-		} else {
-			text = gjsonBodyText(root.Get(path))
-		}
-		values[path] = cleanBodyText(text, limit)
+		values[path] = cleanBodyText(bodyText(bodyField(doc, path)), limit)
 	}
 	return values
 }
@@ -116,26 +106,53 @@ func bodyPath(path string) string {
 	return b.String()
 }
 
-func gjsonBodyText(r gjson.Result) string {
-	switch r.Type {
-	case gjson.Null:
-		return ""
-	case gjson.String:
-		return strings.Clone(r.Str)
-	case gjson.Number:
-		return strings.Clone(r.Raw)
-	case gjson.True:
-		return "true"
-	case gjson.False:
-		return "false"
-	case gjson.JSON:
-		v := jsontext.Value(append([]byte(nil), r.Raw...))
-		if v.Indent(jsontext.WithIndent("  ")) != nil {
-			return ""
-		}
-		return string(v)
+func bodyField(doc any, path string) any {
+	if path == "" {
+		return doc
 	}
-	return ""
+	for rest := path; ; {
+		key, next, more := strings.Cut(rest, ".")
+		switch v := doc.(type) {
+		case map[string]any:
+			doc = v[key]
+		case []any:
+			i, err := strconv.Atoi(key)
+			if err != nil || i < 0 || i >= len(v) {
+				return nil
+			}
+			doc = v[i]
+		default:
+			return nil
+		}
+		if !more {
+			return doc
+		}
+		rest = next
+	}
+}
+
+func bodyText(v any) string {
+	switch v := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	case json.Number:
+		return string(v)
+	case bool:
+		if v {
+			return "true"
+		}
+		return "false"
+	}
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if enc.Encode(v) != nil {
+		return ""
+	}
+	return b.String()
 }
 
 // cleanBodyText makes text of a request body safe to put into a prompt: no control characters apart from line breaks and tabs, credentials redacted, at most limit bytes.
