@@ -65,7 +65,7 @@ func gitHubAddress(repository string) string { return "https://github.com/" + re
 // HMAC-SHA256 signatures (GitHub X-Hub-Signature-256, Slack v0 timestamped signing,
 // Linear Linear-Signature, or Kaji's X-Kaji-Signature-256).
 func (s *Service) VerifyConnectorDelivery(botID, connectorID string, headers http.Header, body []byte) (protocol.BotConnector, error) {
-	conn, secret, ok, err := s.deps.Store.GetBotConnector(connectorID)
+	conn, secret, ok, err := s.connector(connectorID)
 	if err != nil || !ok || conn.BotID != botID {
 		return protocol.BotConnector{}, ErrConnectorNotFound
 	}

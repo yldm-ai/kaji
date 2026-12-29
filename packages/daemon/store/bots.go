@@ -1089,6 +1089,64 @@ func (s *Store) SaveBotConnector(conn protocol.BotConnector, webhookSecret strin
 	return conn, err
 }
 
+// ChangeBotConnectorSecrets saves for each connector with a secret what change returns for it, and leaves nothing of the replaced ones in the database file.
+func (s *Store) ChangeBotConnectorSecrets(change func(id, secret string) (string, error)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(`SELECT id, webhook_secret FROM bot_connectors WHERE webhook_secret <> ''`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	changed := map[string]string{}
+	for rows.Next() {
+		var id, old string
+		if err := rows.Scan(&id, &old); err != nil {
+			return err
+		}
+		secret, err := change(id, old)
+		if err != nil {
+			return err
+		}
+		if secret != old {
+			changed[id] = secret
+		}
+	}
+	if err := rows.Err(); err != nil || len(changed) == 0 {
+		return err
+	}
+	// Without it, SQLite only marks the place of an old value as free. The database has one connection for writing.
+	var before int
+	if err := s.db.QueryRow(`PRAGMA secure_delete`).Scan(&before); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`PRAGMA secure_delete = ON`); err != nil {
+		return err
+	}
+	defer s.db.Exec(fmt.Sprintf(`PRAGMA secure_delete = %d`, before))
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for id, secret := range changed {
+		if _, err := tx.Exec(`UPDATE bot_connectors SET webhook_secret = ? WHERE id = ?`, secret, id); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if s.cache != nil {
+		for id := range changed {
+			s.cache.invalidateBotConnectors(id, "")
+		}
+	}
+	// The write-ahead log holds the old pages until it starts again.
+	_, err = s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	return err
+}
+
 // UpdateBotConnector changes a connector as it is saved now and keeps its secret, so that settings saved meanwhile stay. A connector that is gone stays gone. change returns false to leave it as it is.
 func (s *Store) UpdateBotConnector(id string, change func(*protocol.BotConnector) bool) (bool, error) {
 	s.mu.Lock()
