@@ -71123,7 +71123,7 @@ func (msgs Messages) SessionArchivedMerged(number string) string {
 		case "ja":
 			return "この会話はアーカイブ済みです：プルリクエスト #" + number + " はマージされました"
 		case "zh-Hans":
-			return "此对话已归档：拉取请求 #" + number + " 已合并"
+			return "此对话已归档：Pull Request #" + number + " 已合并"
 		}
 	}
 }
