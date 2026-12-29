@@ -275,15 +275,19 @@ func TestAPreparedBuildOutlivesTheWatch(t *testing.T) {
 			}
 			first := runner()
 			ctx, cancel := context.WithCancel(t.Context())
+			// It ends between the rollout of c1 and the next step, which is when a watch renews itself.
+			first.Log = func(format string, args ...any) {
+				t.Logf(format, args...)
+				if format == "the rollout of %s is done" {
+					cancel()
+				}
+			}
 			done := make(chan error, 1)
 			go func() { done <- first.Watch(ctx) }()
 			pause(time.Second)
 			f.head = "c1"
 			pause(2*time.Minute + 30*time.Second)
 			f.head = "c2"
-			// c2 is built, and the rollout of c1 ends a moment later.
-			pause(4*time.Minute + 40*time.Second)
-			cancel()
 			if err := <-done; err != nil {
 				t.Fatal(err)
 			}

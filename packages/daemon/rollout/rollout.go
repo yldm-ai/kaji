@@ -247,6 +247,10 @@ func (r *Runner) Watch(ctx context.Context) error {
 			r.Log("%v", err)
 		}
 		r.renew(ctx)
+		if ctx.Err() != nil {
+			// The next look can be due as well.
+			return nil
+		}
 		select {
 		case <-ctx.Done():
 			return nil
