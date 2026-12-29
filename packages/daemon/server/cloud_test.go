@@ -331,6 +331,70 @@ func TestPoolMakesANodeForWaitingWork(t *testing.T) {
 	}
 }
 
+// TestQueuedWorkerWorkGrowsAConfiguredGCPNode: work asked for by a worker may
+// outlive the worker's current host list, so a full fleet still grows a pool
+// node and accepts that node when it becomes reachable through the control
+// computer.
+func TestQueuedWorkerWorkGrowsAConfiguredGCPNode(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	grow := placementGrowAfter
+	placementGrowAfter = 100 * time.Millisecond
+	t.Cleanup(func() { placementGrowAfter = grow })
+	here, there, _ := newPlacedHosts(t, ctx, 4)
+	here.cpu.Store(100)
+	home := t.TempDir()
+	config := "cloud:\n  gcp:\n    daily_budget_usd: 500\ncloud_pool:\n  enabled: true\n  types: {e2-standard-2: 0.1}\n  providers: []\n  github: \"off\"\n"
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	provider := &fakeCloudProvider{}
+	d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0", MachineLoad: here.load, Cloud: &CloudOptions{
+		Open:        func(string, map[string]string) (cloud.Provider, error) { return provider, nil },
+		Installable: func(string) error { return nil },
+		Install:     func(context.Context, sshtunnel.Target, func(string)) error { return nil },
+		Run:         func(context.Context, sshtunnel.Target, string) (string, error) { return "", nil },
+		HostURL:     func(string) string { return there.WSURL() },
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	owner := &placedHost{Daemon: d, repo: here.repo}
+	owner.cl = dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	if owner.project, err = owner.cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: here.repo}); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.cl.CloudLogin(ctx, protocol.CloudLoginRequest{Provider: "gcp", Credentials: map[string]string{"serviceAccount": "fake-gcp-key"}}); err != nil {
+		t.Fatal(err)
+	}
+	req := owner.request(waitsForever)
+	want := protocol.HostReserveRequest{Provider: "demo"}
+	if !d.describeMove(ctx, &req, &want) {
+		t.Fatal("the workspace cannot move")
+	}
+	job := &placeJob{
+		want:    want,
+		movable: true,
+		askedBy: []string{"worker-that-cannot-reach-the-new-node"},
+		pushed:  func() bool { return true },
+		say:     func(string, ...any) {},
+		work:    d.hostEvents.place(req, want.Provider),
+	}
+	defer job.work.done(protocol.CreateWorkspaceResponse{}, nil, false)
+	h, _, _, err := d.chooseHost(ctx, job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.ID == "" || !d.cloud.OwnsHost(h.ID) {
+		t.Fatalf("placed on %+v, want a cloud node", h)
+	}
+	st, err := owner.cl.CloudStatus(ctx)
+	if err != nil || len(st.Nodes) != 1 || st.Nodes[0].Spec.Provider != "gcp" {
+		t.Fatalf("cloud nodes = %+v, %v; want one GCP node", st.Nodes, err)
+	}
+}
+
 // TestQueuedWorkStartsOnANewNodeWithoutItsClient rebuilds 2026-12-27: the client gave up while the node was still being set up, and the work was gone when the node was ready.
 func TestQueuedWorkStartsOnANewNodeWithoutItsClient(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)

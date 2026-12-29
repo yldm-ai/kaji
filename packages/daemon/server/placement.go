@@ -479,7 +479,11 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 			if h.ID != "" && !movable || lasting(refused[h.ID]) {
 				continue
 			}
-			if job.askedBy != nil && !slices.Contains(job.askedBy, h.ServerID) {
+			// A worker may ask the control computer to place work, but the
+			// control computer can create and reach a pool node itself. Keep
+			// ordinary hosts within the asking daemon's reach while allowing
+			// those cloud nodes to satisfy the queued work.
+			if job.askedBy != nil && !slices.Contains(job.askedBy, h.ServerID) && !d.cloud.OwnsHost(h.ID) {
 				refused[h.ID] = protocol.PlacementNotKnown
 				continue
 			}
@@ -582,7 +586,7 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 		}
 		coming, noNode := false, ""
 		// Only this daemon can reach a new cloud node.
-		if movable && job.askedBy == nil && (!waits || time.Since(start) > placementGrowAfter) {
+		if movable && (!waits || time.Since(start) > placementGrowAfter) {
 			coming, noNode = d.growCloud(waitKey, want, st, refused)
 		}
 		if coming {
