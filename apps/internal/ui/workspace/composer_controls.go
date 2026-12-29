@@ -55,6 +55,14 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 		}
 	}
 
+	description := func(text func() string) core.Text {
+		detail := core.Text{ContentFunc: text, MaxLines: 1, Style: core.Style{FontSize: 11.5, Margin: core.Edges{Left: 16}}, StyleFunc: theme.Colored(colors.Muted)}
+		if !app.Workbench() {
+			detail.Style.MaxWidth = core.Pct(55)
+			detail.MaxLines = 2
+		}
+		return detail
+	}
 	provider := func() *protocol.ProviderSnapshotEntry { return app.ComposerProviderEntry() }
 	model := func() *protocol.AgentModelDefinition { return app.ComposerModelEntry() }
 
@@ -349,7 +357,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 								return motion.MenuItem{
 									TestID:   "composer-mode-" + item().ID,
 									TextFunc: func() string { return item().Label },
-									Trailing: core.Text{ContentFunc: func() string { return modeDescription(cx, item()) }, MaxLines: 1, Style: core.Style{FontSize: 11.5, Margin: core.Edges{Left: 16}}, StyleFunc: theme.Colored(colors.Muted)},
+									Trailing: description(func() string { return modeDescription(cx, item()) }),
 									Checked:  func() bool { return app.ComposerMode.Get() == item().ID },
 									OnSelect: choose(func() { app.SelectComposerMode(item().ID) }),
 								}
@@ -388,7 +396,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 						TestID:          "composer-option-" + item().Key,
 						Icon:            controlIcon(item().Icon),
 						TextFunc:        func() string { return item().Label },
-						Trailing:        core.Text{ContentFunc: func() string { return item().Description }, MaxLines: 1, Style: core.Style{FontSize: 11.5, Margin: core.Edges{Left: 16}}, StyleFunc: theme.Colored(colors.Muted)},
+						Trailing:        description(func() string { return item().Description }),
 						Checked:         on,
 						NoCloseOnSelect: true,
 						OnSelect: func() {

@@ -39,6 +39,7 @@ A long reply that arrived while the phone was in the pocket had to be searched f
 
 - `TestPhoneKeepsOneAttachmentPerWorkspacePath` adds a selection to a draft that already has one of the files. `TestWorkspaceFilesShareAnIdentityAcrossTheListAndPreview` adds the same file by relative and absolute path and tries undo after reattaching it.
 - `TestPhoneComposerSettingsStayOutOfAttachments` opens both menus, changes the thinking level in a new conversation and checks that the draft stays put.
+- `TestPhoneComposerSettingsWithoutTextOrFocus` opens the model picker with an empty draft and the keyboard dismissed. The composer should collapse only after the menu closes.
 - `TestPhoneConversationShowsWhatIsNew`, `TestPhoneSharesSeveralFiles`, `TestPhoneTakesVideosAndDroppedFiles`, `TestPhoneSendsAHeldMessage` and `TestPhoneHeldMessageOutlivesTheTouch` run the pages headless, the files against a host that hands them out. `TestHeldMessage` and those beside it run the engines' ends.
 - `TestPhoneDictationSurvivesOpeningTheComposer` checks that a partial result can grow into a full sentence. `TestPhoneStopsDictationFromTheExpandedComposer` stops it from the second button and checks the draft.
 - `TestAFirstPhotoStaysInTheDraftUntilSend` checks that uploading a photo and removing it without pressing Send never starts a conversation.

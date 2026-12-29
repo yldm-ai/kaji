@@ -366,3 +366,13 @@ func TestPhoneComposerSettingsStayOutOfAttachments(t *testing.T) {
 		t.Fatal("changing the thinking level should keep the draft")
 	}
 }
+
+func TestPhoneComposerSettingsWithoutTextOrFocus(t *testing.T) {
+	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 700}, loginTurn(), PhoneView)
+	s.Post(func() { s.state.Chat.ConfigOpen.Set(true) })
+	s.WaitFor("id:composer-model", 3*time.Second)
+	s.Press("id:composer-model")
+	s.WaitFor("id:composer-model-browser", 3*time.Second)
+	s.Post(func() { s.state.Chat.ConfigOpen.Set(false) })
+	s.WaitForGone("id:composer-config", 3*time.Second)
+}
