@@ -10821,6 +10821,8 @@ callPanel:
   message: "与 {name} 的通话"
 callConnecting:
   message: "正在接通…"
+callPreparing:
+  message: "正在生成语音…"
 callHangUp:
   message: "挂断"
 callSpeakerOff:

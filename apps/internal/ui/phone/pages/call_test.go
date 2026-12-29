@@ -14,7 +14,7 @@ import (
 // TestCallPageKeepsItsKeysInReach shows a call upright, on its side and with a request, where the keys stay on the screen, and as a bar, which leaves the page under it in use.
 func TestCallPageKeepsItsKeysInReach(t *testing.T) {
 	r := startBotPhone(t, func(cx *core.Scope, s *state.AppState) core.Node {
-		return core.Group{lunaPage(cx, s), PhoneCall(cx, s)}
+		return PhoneCall(cx, s, lunaPage(cx, s))
 	})
 	ag := protocol.SessionSnapshot{ID: "home", Title: "Luna (@luna)", Provider: "codex", Status: protocol.SessionStatusRunning}
 	r.Post(func() {
@@ -56,6 +56,16 @@ func TestCallPageKeepsItsKeysInReach(t *testing.T) {
 	r.WaitForGone("id:call-page", 5*time.Second)
 	r.Settle()
 	r.Screenshot("call/bar")
+	r.Resize(320, 568)
+	r.Settle()
+	back := r.Find("id:call-return").WindowFrame()
+	mic := r.Find("id:call-bar-mic").WindowFrame()
+	end := r.Find("id:call-bar-hang-up").WindowFrame()
+	if back.Origin.X < 0 || back.Size.Width < 44 || back.Origin.X+back.Size.Width > mic.Origin.X || mic.Origin.X+mic.Size.Width > end.Origin.X || end.Origin.X+end.Size.Width > 320 || mic.Size.Width < 44 || mic.Size.Height < 44 || end.Size.Width < 44 || end.Size.Height < 44 {
+		t.Errorf("narrow call bar: return %+v, mic %+v, hang up %+v", back, mic, end)
+	}
+	r.Resize(390, 844)
+	r.Settle()
 	r.Type("id:bot-chat-input", "Under the bar")
 	r.Press("id:call-return")
 	r.WaitFor("id:call-page", 5*time.Second)

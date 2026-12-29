@@ -10906,6 +10906,8 @@ callPanel:
   message: "{name} との通話"
 callConnecting:
   message: "接続中…"
+callPreparing:
+  message: "音声を準備中…"
 callHangUp:
   message: "通話を終了"
 callSpeakerOff:

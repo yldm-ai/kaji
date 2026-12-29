@@ -88,3 +88,24 @@ func TestSharedOverlaysOfThePhoneAreGlass(t *testing.T) {
 		}
 	}
 }
+
+// On iOS 18 the header is part of the page, so its position includes the page's safe area.
+func TestCallBarConsumesTopInsetOnce(t *testing.T) {
+	const top = 44
+	app, s := startRoot(t, nsgotest.Size(414, 896), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, OSVersion: core.OSVersion{Major: 18}, SafeArea: core.Edges{Top: top, Bottom: 34}}))
+	headerTop := func() core.Points { return app.WaitFor("id:open-settings", 3*time.Second).WindowFrame().Origin.Y }
+	before := headerTop()
+	app.Post(func() { s.Call.Shrunk.Set(true); s.Call.SessionID.Set("home") })
+	app.WaitFor("id:call-bar", 3*time.Second)
+	app.Settle()
+	bar := app.Find("id:call-bar").WindowFrame()
+	if got, want := headerTop(), before+bar.Size.Height-top; got != want {
+		t.Errorf("header at %v, want %v with the top safe area counted once", got, want)
+	}
+	app.Post(func() { s.Call.SessionID.Set("") })
+	app.WaitForGone("id:call-bar", 3*time.Second)
+	app.Settle()
+	if got := headerTop(); got != before {
+		t.Errorf("header stayed at %v after hanging up, want %v", got, before)
+	}
+}
