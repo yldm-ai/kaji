@@ -65,6 +65,8 @@ func in(pkg, parent string) bool {
 
 // left lists what a client must not link although Go lets it, with everything below.
 var left = map[string][]string{
+	// The office is in Kaji Studio and on the phone.
+	"kaji": {shared + "ui/office"},
 	// The phone has no console and no editor.
 	"mobile": {shared + "ui/desktop"},
 }
@@ -114,6 +116,12 @@ func TestClientsLinkOnlyTheirOwn(t *testing.T) {
 	}
 }
 
+// choosesLayout reports whether pkg is the main package or the shell of a client.
+func choosesLayout(pkg string) bool {
+	name, rest, _ := strings.Cut(strings.TrimPrefix(pkg, module+"/"), "/")
+	return rest == "" && name != "internal" || rest == "internal/shell"
+}
+
 // TestImportBoundaries checks what Go's own rule for internal packages leaves open. That one keeps the packages of a client from all others and from the shared code. This parses the files of every platform.
 func TestImportBoundaries(t *testing.T) {
 	seen := map[string]bool{}
@@ -146,9 +154,9 @@ func TestImportBoundaries(t *testing.T) {
 			// They are modules of their own, and Go would let them in because they lie below apps.
 			case (in(pkg, module+"/cli") || in(pkg, module+"/tools")) && in(imported, module+"/internal"):
 				t.Errorf("%s imports %s, but the shared code of the clients needs private modules", path, imported)
-			// The console is a whole layout. A client chooses it, and nothing that is shared may bring it along.
-			case !test && in(imported, shared+"ui/desktop") && in(pkg, module+"/internal") && !in(pkg, shared+"ui/desktop"):
-				t.Errorf("%s imports the console %s, which only a client may choose", path, imported)
+			// The console is a whole layout. A client chooses it in its main package or its shell, and nothing else may bring it along.
+			case !test && in(imported, shared+"ui/desktop") && !in(pkg, shared+"ui/desktop") && !choosesLayout(pkg):
+				t.Errorf("%s imports the console %s, which only the main package or the shell of a client may choose", path, imported)
 			// The root mounts the dialogs and the views of a remote machine that the desktop has too. The shell under it routes to pages of the phone only.
 			case !test && pkg == module+"/mobile/internal/mobile" && filepath.Base(path) != "root.go" && slices.Contains([]string{"screens", "sidebar", "workspace", "modals"}, strings.TrimPrefix(imported, shared+"ui/")):
 				t.Errorf("%s must route to a page of the phone, got %s", path, imported)

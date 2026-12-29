@@ -4,6 +4,8 @@ package navigation_test
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
 	"slices"
 	"testing"
 	"time"
@@ -13,15 +15,25 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/mobile/internal/phone/navigation"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/daemontest"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+func TestMain(m *testing.M) {
+	remove, err := daemontest.StandInAgents()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "stand-ins for the agents:", err)
+		os.Exit(1)
+	}
+	code := m.Run()
+	remove()
+	os.Exit(code)
+}
+
 // startHost starts a computer and returns its address and its owner's connection.
 func startHost(t *testing.T) (url string, owner *client.Client) {
 	t.Helper()
-	t.Setenv("KAJI_METADATA_GENERATION", "manual")
-	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
