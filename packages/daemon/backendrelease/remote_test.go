@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -26,6 +27,9 @@ func (f roundTrip) RoundTrip(req *http.Request) (*http.Response, error) { return
 
 func TestPublicKeyMatchesProject(t *testing.T) {
 	project, err := os.ReadFile("../../../apps/ade/nsgo.yaml")
+	if errors.Is(err, fs.ErrNotExist) {
+		project, err = os.ReadFile("../../../apps/kaji/nsgo.yaml")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
