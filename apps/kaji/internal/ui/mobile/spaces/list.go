@@ -90,9 +90,9 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 	phone.InPage(cx, func() bool { return view.Get() != spacesAll }, func() { show(spacesAll) })
 	phone.InPage(cx, filtering, endSearch)
 	phone.InPage(cx, choosing, endSelection)
-	// Read board counts when the tools sheet opens.
+	// The project can arrive after the user has opened the board and the sheet has closed.
 	cx.Effect(func() {
-		if arranging.Get() && phone.Online(app) && app.Boards.CurrentProjectID() != "" {
+		if phone.Online(app) && app.Boards.CurrentProjectID() != "" {
 			cx.Untrack(app.Boards.Refresh)
 		}
 	})
