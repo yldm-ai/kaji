@@ -37,19 +37,24 @@ func newControlFollowCmd() *cobra.Command {
 	var file, cursor string
 	cmd := &cobra.Command{
 		Use:   "follow",
-		Short: "Print each event that kaji control receive keeps, once and over restarts",
-		Long:  "Print the events from the file of kaji control receive as they arrive, one line each: how long it took from the event to this line, its severity, its type and its summary, or with --json the whole event. A cursor file remembers the last printed event, so that a restart goes on after it and repeats nothing; the first start begins with what arrives from then on. The most severe event comes first, also before older ones that are still to print: critical, error, warning, info, debug. Warnings and worse that are over 30 minutes old come after the newer ones and take turns with new events below warning, so that a reader with a lot to catch up on still hears at once of what happens now. In a pipe on Linux, the next event is chosen when the reader took the last. When the daemon updated itself, the command goes on in the new build. Events that are over 30 minutes old when their turn comes are counted in one line of the type events.backlog, except warnings and worse, which are always printed. At the end the latency of the printed events goes to stderr.",
-		Example: "  kaji control follow --file ~/events.jsonl\n" +
+		Short: "Print each event of the control center as it happens, once and over restarts",
+		Long:  "Print the events of the control center as they happen, one line each. Without --file they come from the control computer of the fleet through the daemon of this computer: no webhook or receiver is needed, and when another computer takes the control over, the command goes on there. What happened while the command was away is printed when it is back, for up to three days. With --file they come from the file of kaji control receive, which gets nothing more once another computer has the control. A line has how long it took from the event to this line, its severity, its type and its summary, or with --json the whole event. A cursor file remembers the last printed event, so that a restart goes on after it and repeats nothing; the first start begins with what arrives from then on. The most severe event comes first, also before older ones that are still to print: critical, error, warning, info, debug. Warnings and worse that are over 30 minutes old come after the newer ones and take turns with new events below warning, so that a reader with a lot to catch up on still hears at once of what happens now. In a pipe on Linux, the next event is chosen when the reader took the last. When the daemon updated itself, the command goes on in the new build. Events that are over 30 minutes old when their turn comes are counted in one line of the type events.backlog, except warnings and worse, which are always printed. At the end the latency of the printed events goes to stderr.",
+		Example: "  kaji control follow\n" +
+			"  kaji control follow --cursor ~/manager.cursor --json\n" +
+			"  kaji control follow --file ~/events.jsonl\n" +
 			"  kaji control follow --file ~/events.jsonl --cursor ~/manager.cursor --json",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := cmdutil.ValidateStreamFormat("kaji control follow"); err != nil {
 				return err
 			}
-			if file == "" {
-				return errors.New("--file names the file of kaji control receive")
+			path, err := "", error(nil)
+			if file != "" {
+				path, err = filepath.Abs(file)
+				cursor = cmp.Or(cursor, path+".cursor")
+			} else if cursor == "" {
+				cursor, err = feedCursor()
 			}
-			path, err := filepath.Abs(file)
 			if err != nil {
 				return err
 			}
@@ -57,7 +62,7 @@ func newControlFollowCmd() *cobra.Command {
 			defer stop()
 			newer := func() string { return daemoncmd.NewerDaemonBuild(os.Args[1:]) }
 			for {
-				binary, err := followEvents(ctx, path, cmp.Or(cursor, path+".cursor"), cmdutil.StructuredOutput(), os.Stdout, os.Stderr, newer)
+				binary, err := followEvents(ctx, path, cursor, cmdutil.StructuredOutput(), os.Stdout, os.Stderr, newer)
 				if binary == "" || err != nil {
 					return err
 				}
@@ -68,21 +73,30 @@ func newControlFollowCmd() *cobra.Command {
 			}
 		},
 	}
-	cmd.Flags().StringVar(&file, "file", "", "File that kaji control receive appends to")
-	cmd.Flags().StringVar(&cursor, "cursor", "", "File that remembers the last printed event; each reader needs its own (default: the name of --file with .cursor)")
+	cmd.Flags().StringVar(&file, "file", "", "File of kaji control receive to read instead of asking the control computer")
+	cmd.Flags().StringVar(&cursor, "cursor", "", "File that remembers the last printed event; each reader needs its own (default: control-follow.cursor in the Kaji home, or the name of --file with .cursor)")
 	return cmd
 }
 
 // errNewerBuild ends a follower that goes on in another build.
 var errNewerBuild = errors.New("the daemon updated itself")
 
-// followEvents prints events until ctx ends or newer, unless it is nil, names a build to go on in, which it returns.
+// followEvents prints the events in the file at path, or those of the control computer without one, until ctx ends or newer, unless it is nil, names a build to go on in, which it returns.
 func followEvents(ctx context.Context, path, cursor string, asJSON bool, out, log io.Writer, newer func() string) (string, error) {
-	f, err := eventhooks.OpenFollower(path, cursor)
-	if err != nil {
-		return "", err
+	var f *eventhooks.Follower
+	var err error
+	if path == "" {
+		var end func()
+		if f, end, err = openFeed(ctx, cursor, log); err != nil {
+			return "", err
+		}
+		defer end()
+	} else {
+		if f, err = eventhooks.OpenFollower(path, cursor); err != nil {
+			return "", err
+		}
+		defer f.Close()
 	}
-	defer f.Close()
 	looked, binary := time.Now(), ""
 	pipe, _ := out.(*os.File)
 	// Poll returns only when nothing waits, which can take days behind a slow output, so the new build is looked for between two events.
