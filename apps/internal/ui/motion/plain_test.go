@@ -2,6 +2,7 @@ package motion
 
 import (
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
@@ -59,5 +60,29 @@ func TestStateIsPlainWords(t *testing.T) {
 	}
 	if !app.Exists("id:state >> text:Connected") {
 		t.Error("the state does not say Connected")
+	}
+}
+
+// The rows under a disclosure are rows of the section like the others: a line between each two and none beneath the last.
+func TestRevealedRowsKeepTheLinesOfTheirSection(t *testing.T) {
+	open := (*core.Signal[bool])(nil)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		Flat.Provide(cx, func() bool { return true })
+		open = core.NewSignal(cx, false)
+		row := func(id string) core.Node { return core.View{TestID: id, Style: core.Style{Height: core.Pt(40)}} }
+		return core.View{Style: core.Style{Width: core.Pt(720)}, Children: []core.Node{FormSection{TestID: "section", Children: []core.Node{
+			row("one"),
+			Reveal{When: open.Get, Then: func(*core.Scope) core.Node { return core.Group{row("two"), row("three")} }},
+		}}}}
+	}, nsgotest.Size(1000, 800), nsgotest.Idiom(core.IdiomDesktop))
+	height := func() core.Points { return app.Find("id:section").Bounds().Size.Height }
+	if h := height(); h != 40 {
+		t.Errorf("a single row of 40 points takes %v", h)
+	}
+	app.Post(func() { open.Set(true) })
+	app.WaitFor("id:three", time.Second)
+	app.Settle()
+	if h := height(); h != 122 {
+		t.Errorf("three rows and two lines take %v of 122 points", h)
 	}
 }

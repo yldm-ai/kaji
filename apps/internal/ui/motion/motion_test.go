@@ -61,6 +61,32 @@ func TestSwapAndReflow(t *testing.T) {
 	assertSettled(t, app, 40)
 }
 
+// TestRevealInItsParent opens and closes a disclosure that shares its parent with a view beneath it.
+func TestRevealInItsParent(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		open := core.NewSignal(cx, false)
+		page := new(core.Ref)
+		half := core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)}
+		return core.View{Ref: page, Style: core.Style{Height: core.Pt(400), Gap: 20}, Children: []core.Node{
+			Button{TestID: "toggle", Style: core.Style{Height: core.Pt(40)}, OnPress: func(core.PressEvent) { open.Set(!open.GetUntracked()) }},
+			Reveal{In: page, When: open.Get, Then: func(*core.Scope) core.Node { return core.View{TestID: "panel", Style: half} }},
+			core.View{TestID: "below", Style: half},
+		}}
+	}, nsgotest.ManualFrames())
+	height := func(id string) core.Points { return app.Find(id).Bounds().Size.Height }
+	if h := height("id:below"); h != 340 {
+		t.Fatalf("a closed disclosure leaves %v of 340 points", h)
+	}
+	app.Press("id:toggle")
+	if app.LayoutAnimation == nil {
+		t.Fatal("missing layout transition")
+	}
+	app.Advance(300 * time.Millisecond)
+	if panel, below := height("id:panel"), height("id:below"); panel != 160 || below != 160 {
+		t.Fatalf("the parts have %v and %v of 160 points", panel, below)
+	}
+}
+
 func TestReduceMotion(t *testing.T) {
 	app := testSurface(t, true)
 	app.Press("id:toggle")

@@ -3,17 +3,65 @@
 package phone
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// quietHost is the address of a host that leaves an answer to a question on its way, so what was picked can still be read, and refuses everything else, so the app keeps the sessions of the test.
+func quietHost(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		for {
+			var env protocol.Envelope
+			if wsjson.Read(r.Context(), conn, &env) != nil {
+				return
+			}
+			var out protocol.Envelope
+			switch env.Type {
+			case protocol.EnvelopeHello:
+				out.Type = protocol.EnvelopeStatus
+				out.Payload, _ = json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "host"})
+			case protocol.EnvelopePing:
+				out.Type, out.Timestamp = protocol.EnvelopePong, env.Timestamp
+			case protocol.EnvelopeSession:
+				var asked protocol.SessionMessage
+				if json.Unmarshal(env.Payload, &asked) != nil || asked.RequestID == "" {
+					continue
+				}
+				if asked.Type == protocol.MsgSessionQuestionAnswerReq {
+					continue
+				}
+				out.Type = protocol.EnvelopeSession
+				out.Payload, _ = json.Marshal(protocol.SessionMessage{Type: protocol.MsgRPCError, RequestID: asked.RequestID, Error: "refused"})
+			default:
+				continue
+			}
+			if wsjson.Write(r.Context(), conn, out) != nil {
+				return
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return "ws" + strings.TrimPrefix(srv.URL, "http")
+}
 
 // startCard mounts one card in place, with the host marked as answering.
 func startCard(t *testing.T, place RequestPlace, req state.ControlRequest) (*nsgotest.App, *int) {
@@ -175,15 +223,12 @@ func startQuestion(t *testing.T, items ...protocol.SessionQuestionItem) (*nsgote
 	req := state.ControlRequest{Key: "question:q1", Kind: state.ControlQuestion, Card: state.SlotCard{Kind: state.SlotQuestion, Session: session, Question: q}}
 	var s *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: quietHost(t), SkipFirstRun: true})
 		s.Sessions.Set([]protocol.SessionSnapshot{session})
-		cx.Effect(func() {
-			if s.ConnStatus.Get() != "connected" {
-				cx.Untrack(func() { s.ConnStatus.Set("connected") })
-			}
-		})
 		return core.View{Style: core.Style{Width: core.Pt(360)}, Children: []core.Node{RequestCard{App: s, Request: req, Place: InThread}}}
 	}, nsgotest.Size(390, 844))
+	// No answer goes out without a connection.
+	app.WaitUntil(10*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "connected" && s.Client() != nil })
 	app.Settle()
 	app.Advance(state.CardGuard)
 	return app, func() state.QuestionAnswer {

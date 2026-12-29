@@ -202,7 +202,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		},
 		Children: []core.Node{
 			core.Show{When: slotShown, Then: func(cx *core.Scope) core.Node { return AttentionSlot(cx, app) }},
-			composerTray(cx, app, timeline.Get),
+			composerTray(cx, app, dock, timeline.Get),
 			composerDropTarget(cx, app, core.View{
 				StyleFunc: func() core.Style {
 					if !writing() || app.ActivePane.Get() == state.PaneDesign {

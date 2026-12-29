@@ -48,8 +48,10 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: bar.Go}
 	}
 
+	pane := new(core.Ref)
 	return core.View{
 		TestID: "pane-browser",
+		Ref:    pane,
 		Style:  core.Style{Animated: motion.Swap(cx, func() { tab.Get() }), FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			core.Show{When: func() bool { return !landing() }, Then: func(cx *core.Scope) core.Node {
@@ -453,6 +455,7 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 
 			// Built-in DevTools Console & DOM Inspector drawer
 			motion.Reveal{
+				In:   pane,
 				When: devToolsOpen.Get,
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
