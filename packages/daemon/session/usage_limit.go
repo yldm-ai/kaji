@@ -334,7 +334,7 @@ func (m *Manager) resumeAfterUsageLimit(sessionID, runID string, now bool) error
 	la.mu.Unlock()
 
 	_, err := m.sendMessage(req, &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindUsageResume, SessionID: sessionID})
-	if err != nil && !now && m.keepUsageResume(la, *lim, waiters) {
+	if err != nil && m.keepUsageResume(la, *lim, waiters) {
 		return err
 	}
 	for _, ch := range waiters {
@@ -343,7 +343,7 @@ func (m *Manager) resumeAfterUsageLimit(sessionID, runID string, now bool) error
 	return err
 }
 
-// keepUsageResume tries a continuation again later that could not be sent at the reset, because the session is being copied to another host for example, so that the work of a night does not end there without a word. It reports false when the session has something else to do by now.
+// keepUsageResume puts the limit back after a continuation that could not be sent, because the session is being copied to another host for example, so that the work of a night does not end there without a word. One that was armed is tried again, at the reset when "Resume now" came before it. It reports false when the session has something else to do by now.
 func (m *Manager) keepUsageResume(la *liveSession, lim protocol.SessionUsageLimit, waiters []chan bool) bool {
 	la.mu.Lock()
 	defer la.mu.Unlock()
@@ -355,7 +355,9 @@ func (m *Manager) keepUsageResume(la *liveSession, lim protocol.SessionUsageLimi
 	}
 	la.snap.UsageLimit = &lim
 	la.usage.waiters = append(waiters, la.usage.waiters...)
-	m.lookAtUsageLimitLocked(la, laterLook)
+	if lim.WaitingForReset() {
+		m.lookAtUsageLimitLocked(la, laterLook)
+	}
 	return true
 }
 

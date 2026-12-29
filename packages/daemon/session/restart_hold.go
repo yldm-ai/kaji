@@ -107,6 +107,23 @@ func (m *Manager) ResumeHeldTurns() {
 	}
 }
 
+// resumeUnarchived starts what waited in a session for the end of a restart hold or for the budget of the day, when that came while the session was archived.
+func (m *Manager) resumeUnarchived(sessionID string) {
+	defer m.beginStart()()
+	if !m.TurnsHeld() {
+		held, err := m.store.TakeRestartHeldSession(sessionID)
+		if err != nil {
+			log.Printf("session %s: read prompts held for restart: %v", sessionID, err)
+		}
+		if held {
+			m.resumeHeld(sessionID)
+		}
+	}
+	if la, ok := m.lookup(sessionID); ok && m.AutomationsStoppedUntil().IsZero() {
+		m.resumeAutomation(la)
+	}
+}
+
 func (m *Manager) resumeHeld(sessionID string) {
 	la, ok := m.lookup(sessionID)
 	if !ok {
@@ -117,6 +134,12 @@ func (m *Manager) resumeHeld(sessionID string) {
 	if la.reattaching {
 		// The end of the reattachment starts the prompts instead.
 		m.noteHeldLocked(la)
+		la.mu.Unlock()
+		return
+	}
+	if la.snap.Archived {
+		// Nothing starts in an archived session, whose worktree may be gone. The record stays for when it comes back (resumeUnarchived).
+		m.noteHeld(sessionID)
 		la.mu.Unlock()
 		return
 	}
