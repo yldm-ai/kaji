@@ -27,7 +27,7 @@ type TaskFamily struct {
 func (f TaskFamily) HasSubtasks() bool { return len(f.Working)+len(f.Completed) > 0 }
 
 func taskEntry(a *protocol.SessionSnapshot) TaskEntry {
-	entry := TaskEntry{SessionID: a.ID, Title: cmp.Or(strings.TrimSpace(a.Title), a.Model, a.Provider), Updated: a.UpdatedAt, Kind: SessionAttention(*a)}
+	entry := TaskEntry{SessionID: a.ID, Title: cmp.Or(strings.TrimSpace(a.Title), a.Model, a.Provider), Updated: a.UpdatedAt, Kind: sessionAttentionPtr(a)}
 	switch {
 	case entry.Kind == AttentionPermission || entry.Kind == AttentionQuestion || entry.Kind == AttentionUsageLimited:
 		return entry

@@ -301,6 +301,8 @@ type sessionUpsertDelta struct {
 	newParentID      string
 	prevSideChatOf   string
 	newSideChatOf    string
+	prevArchived     bool
+	newArchived      bool
 	prevBadge        bool
 	newBadge         bool
 	prevRetireKind   string

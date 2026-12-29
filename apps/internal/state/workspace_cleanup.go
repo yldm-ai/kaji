@@ -86,16 +86,24 @@ func newWorkspaceCleanupState(cx *core.Scope, app *AppState) *WorkspaceCleanupSt
 	}
 }
 
-// CleanupSize returns a candidate's size, preferring a measurement newer than the preview's; ok is false when it was never measured.
-func (c *WorkspaceCleanupState) CleanupSize(cand protocol.WorkspaceCleanupCandidate) (total, reclaimable int64, ok bool) {
-	if u, found := c.Space.Get()[cand.WorkspaceID]; found && u.Error == "" {
+func cleanupSizeWithSpace(space map[string]protocol.WorkspaceSpaceUsage, cand *protocol.WorkspaceCleanupCandidate) (total, reclaimable int64, ok bool) {
+	if u, found := space[cand.WorkspaceID]; found && u.Error == "" {
 		return u.TotalBytes, u.ReclaimableBytes, true
 	}
 	return cand.SizeBytes, cand.ReclaimableBytes, cand.SizeKnown
 }
 
+// CleanupSize returns a candidate's size, preferring a measurement newer than the preview's; ok is false when it was never measured.
+func (c *WorkspaceCleanupState) CleanupSize(cand protocol.WorkspaceCleanupCandidate) (total, reclaimable int64, ok bool) {
+	return cleanupSizeWithSpace(c.Space.Get(), &cand)
+}
+
 // CleanupMatchesFacet reports whether a candidate belongs to a facet chip.
 func CleanupMatchesFacet(cand protocol.WorkspaceCleanupCandidate, facet string, size int64, now time.Time) bool {
+	return cleanupMatchesFacetPtr(&cand, facet, size, now)
+}
+
+func cleanupMatchesFacetPtr(cand *protocol.WorkspaceCleanupCandidate, facet string, size int64, now time.Time) bool {
 	switch facet {
 	case CleanupFacetMerged:
 		return cand.Git.PRState == "merged"
@@ -115,11 +123,13 @@ func (c *WorkspaceCleanupState) FacetCount(facet string) int {
 	if p == nil {
 		return 0
 	}
+	space := c.Space.Get()
 	now := time.Now()
 	n := 0
-	for _, cand := range p.Candidates {
-		size, _, _ := c.CleanupSize(cand)
-		if CleanupMatchesFacet(cand, facet, size, now) {
+	for i := range p.Candidates {
+		cand := &p.Candidates[i]
+		size, _, _ := cleanupSizeWithSpace(space, cand)
+		if cleanupMatchesFacetPtr(cand, facet, size, now) {
 			n++
 		}
 	}
@@ -133,35 +143,104 @@ func (c *WorkspaceCleanupState) Rows() []protocol.WorkspaceCleanupCandidate {
 		return nil
 	}
 	facets := c.Facets.Get()
+	space := c.Space.Get()
 	now := time.Now()
-	sizeOf := func(cand protocol.WorkspaceCleanupCandidate) int64 {
-		size, _, _ := c.CleanupSize(cand)
-		return size
-	}
 	out := make([]protocol.WorkspaceCleanupCandidate, 0, len(p.Candidates))
-	for _, cand := range p.Candidates {
-		if len(facets) == 0 || slices.ContainsFunc(facets, func(f string) bool { return CleanupMatchesFacet(cand, f, sizeOf(cand), now) }) {
-			out = append(out, cand)
+	if len(facets) == 0 {
+		out = append(out, p.Candidates...)
+	} else {
+		for i := range p.Candidates {
+			cand := &p.Candidates[i]
+			size, _, _ := cleanupSizeWithSpace(space, cand)
+			for _, f := range facets {
+				if cleanupMatchesFacetPtr(cand, f, size, now) {
+					out = append(out, *cand)
+					break
+				}
+			}
 		}
+	}
+	if len(out) <= 1 {
+		return out
 	}
 	switch c.Sort.Get() {
 	case CleanupSortSize:
-		slices.SortStableFunc(out, func(a, b protocol.WorkspaceCleanupCandidate) int {
-			sa, sb := sizeOf(a), sizeOf(b)
+		type sizeKey struct {
+			idx  int
+			size int64
+		}
+		var keyBuf [64]sizeKey
+		var keys []sizeKey
+		if len(out) <= len(keyBuf) {
+			keys = keyBuf[:len(out)]
+		} else {
+			keys = make([]sizeKey, len(out))
+		}
+		for i := range out {
+			sz, _, _ := cleanupSizeWithSpace(space, &out[i])
+			keys[i] = sizeKey{idx: i, size: sz}
+		}
+		slices.SortStableFunc(keys, func(a, b sizeKey) int {
 			switch {
-			case sa > sb:
+			case a.size > b.size:
 				return -1
-			case sa < sb:
+			case a.size < b.size:
 				return 1
 			}
 			return 0
 		})
+		for i := range keys {
+			if keys[i].idx < 0 || keys[i].idx == i {
+				keys[i].idx = -1
+				continue
+			}
+			tmp := out[i]
+			dst := i
+			for {
+				src := keys[dst].idx
+				keys[dst].idx = -1
+				if src == i {
+					out[dst] = tmp
+					break
+				}
+				out[dst] = out[src]
+				dst = src
+			}
+		}
 	case CleanupSortActivity:
 		slices.SortStableFunc(out, func(a, b protocol.WorkspaceCleanupCandidate) int { return a.LastActivityAt.Compare(b.LastActivityAt) })
 	case CleanupSortName:
-		slices.SortStableFunc(out, func(a, b protocol.WorkspaceCleanupCandidate) int {
-			return strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title))
+		var idxBuf [64]int
+		var order []int
+		if len(out) <= len(idxBuf) {
+			order = idxBuf[:len(out)]
+		} else {
+			order = make([]int, len(out))
+		}
+		for i := range order {
+			order[i] = i
+		}
+		slices.SortStableFunc(order, func(a, b int) int {
+			return compareFoldASCII(out[a].Title, out[b].Title)
 		})
+		for i := range order {
+			if order[i] < 0 || order[i] == i {
+				order[i] = -1
+				continue
+			}
+			tmp := out[i]
+			dst := i
+			for {
+				src := order[dst]
+				order[dst] = -1
+				if src == i {
+					out[dst] = tmp
+					break
+				}
+				out[dst] = out[src]
+				dst = src
+			}
+		}
 	}
 	return out
 }

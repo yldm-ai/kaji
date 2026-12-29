@@ -331,14 +331,92 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 	if next, ok := migrateShortcutOverrides(sh.ShortcutOverrides.GetUntracked()); ok {
 		_ = sh.ShortcutOverrides.Set(next)
 	}
-	sh.TaskFamily = core.NewMemoFunc(cx, func() TaskFamily {
-		if app.ActiveNav.Get() != NavWorkspace || app.SinglePane.Get() || !app.SidebarOpen.Get() || sh.SelectionActive() {
-			return TaskFamily{}
+	{
+		var (
+			hasPrev       bool
+			prevSelected  string
+			prevSessPtr   *protocol.SessionSnapshot
+			prevSessLen   int
+			prevUpsertSeq uint64
+			prevFamily    TaskFamily
+			prevMembers   map[string]struct{}
+		)
+		taskFamilyHasMember := func(f TaskFamily, id string) bool {
+			if id == "" {
+				return false
+			}
+			if prevMembers != nil {
+				_, ok := prevMembers[id]
+				return ok
+			}
+			if f.Main.SessionID == id {
+				return true
+			}
+			for i := range f.Working {
+				if f.Working[i].SessionID == id {
+					return true
+				}
+			}
+			for i := range f.Completed {
+				if f.Completed[i].SessionID == id {
+					return true
+				}
+			}
+			return false
 		}
-		return BuildTaskFamily(app.Sessions.Get(), app.SelectedSessionID.Get())
-	}, nil)
+		sh.TaskFamily = core.NewMemoFunc(cx, func() TaskFamily {
+			if app.ActiveNav.Get() != NavWorkspace || app.SinglePane.Get() || !app.SidebarOpen.Get() || sh.SelectionActive() {
+				hasPrev = false
+				prevMembers = nil
+				return TaskFamily{}
+			}
+			selected := app.SelectedSessionID.Get()
+			sessions := app.Sessions.Get()
+			sPtr := sliceHead(sessions)
+			delta := &app.lastSessionUpsert
+			if hasPrev &&
+				selected == prevSelected &&
+				delta.seq == prevUpsertSeq+1 &&
+				sPtr == prevSessPtr && len(sessions) == prevSessLen &&
+				sPtr == delta.listPtr && len(sessions) == delta.listLen &&
+				delta.prevParentID == delta.newParentID &&
+				delta.prevSideChatOf == delta.newSideChatOf &&
+				delta.prevArchived == delta.newArchived &&
+				delta.id != selected &&
+				!taskFamilyHasMember(prevFamily, delta.id) {
+				prevUpsertSeq = delta.seq
+				return prevFamily
+			}
+			family := BuildTaskFamily(sessions, selected)
+			hasPrev = true
+			prevSelected = selected
+			prevSessPtr = sPtr
+			prevSessLen = len(sessions)
+			prevUpsertSeq = delta.seq
+			prevFamily = family
+			if total := 1 + len(family.Working) + len(family.Completed); total > 16 {
+				if prevMembers == nil {
+					prevMembers = make(map[string]struct{}, total)
+				} else {
+					clear(prevMembers)
+				}
+				if family.Main.SessionID != "" {
+					prevMembers[family.Main.SessionID] = struct{}{}
+				}
+				for i := range family.Working {
+					prevMembers[family.Working[i].SessionID] = struct{}{}
+				}
+				for i := range family.Completed {
+					prevMembers[family.Completed[i].SessionID] = struct{}{}
+				}
+			} else {
+				prevMembers = nil
+			}
+			return family
+		}, EqualTaskFamily)
+	}
 	sh.anyUnread = core.NewMemo(cx, func() bool { return len(sh.Unread()) > 0 })
-	sh.completedSet = core.NewMemoFunc(cx, sh.computeCompletedSet, nil)
+	sh.completedSet = core.NewMemoFunc(cx, sh.computeCompletedSet, maps.Equal[map[string]bool])
 	sh.projectSections = core.NewMemoFunc(cx, sh.sidebarSectionsProject, nil)
 	sh.inboxSections = core.NewMemoFunc(cx, sh.computeInboxSections, nil)
 	sh.migrateSidebarModes(cx)

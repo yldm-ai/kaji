@@ -24,4 +24,6 @@ func TestEqualityLooksAtEveryField(t *testing.T) {
 	fieldcheck.EveryField(t, EqualSlotCard)
 	fieldcheck.EveryField(t, EqualHomeRow)
 	fieldcheck.EveryField(t, EqualHomeSectionView)
+	fieldcheck.EveryField(t, EqualTaskEntry)
+	fieldcheck.EveryField(t, EqualTaskFamily)
 }

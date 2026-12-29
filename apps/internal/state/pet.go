@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // PetMood is what the desktop pet acts out, one reading of every session the app knows.
@@ -98,24 +97,89 @@ func petStatus(hosts []RemoteHost, now time.Time) PetStatus {
 
 // freshUnread is the error or finish of the last petFresh to show, and since when it is unread: errors first, and the longest unread of a kind. It looks at the sessions, as the ranking has one kind for a workspace and an old error there would hide what another of its sessions just finished.
 func freshUnread(hosts []RemoteHost, now time.Time) (fresh PetSession, since time.Time, ok bool) {
-	for _, h := range hosts {
-		for _, w := range h.Workspaces {
-			if w.Archived || w.IsSnoozed(now) {
+	bestHost, bestWS := -1, -1
+	for hi := range hosts {
+		h := &hosts[hi]
+		if len(h.Workspaces) == 0 || len(h.Sessions) == 0 {
+			continue
+		}
+		// Quick pointer scan to avoid map allocations when no session has a fresh finish or error.
+		hasCandidate := false
+		needLive := false
+		for i := range h.Sessions {
+			a := &h.Sessions[i]
+			if a.Archived {
 				continue
 			}
-			live := liveSessions(h.Sessions, w.ID)
-			for _, a := range h.Sessions {
-				if _, here := live[a.ID]; !here {
-					continue
+			k := sessionAttentionPtr(a)
+			if mood := petMood(k); mood != PetFailed && mood != PetDone {
+				continue
+			}
+			if !now.Before(waitingSincePtr(a).Add(petFresh)) {
+				continue
+			}
+			hasCandidate = true
+			if a.ParentSessionID != "" {
+				needLive = true
+			}
+		}
+		if !hasCandidate {
+			continue
+		}
+		wsByID := make(map[string]int, len(h.Workspaces))
+		for wi := range h.Workspaces {
+			w := &h.Workspaces[wi]
+			if !w.Archived && !w.IsSnoozed(now) {
+				if _, dup := wsByID[w.ID]; !dup {
+					wsByID[w.ID] = wi
 				}
-				k, at := SessionAttention(a), waitingSince(a)
-				if mood := petMood(k); mood != PetFailed && mood != PetDone || !now.Before(at.Add(petFresh)) {
-					continue
+			}
+		}
+		if len(wsByID) == 0 {
+			continue
+		}
+		var liveIdx map[string]int
+		if needLive {
+			liveIdx = make(map[string]int, len(h.Sessions))
+			for i := range h.Sessions {
+				if !h.Sessions[i].Archived {
+					liveIdx[h.Sessions[i].ID] = i
 				}
-				if !ok || k < fresh.Kind || k == fresh.Kind && at.Before(since) {
-					top := topSession(live, a)
-					fresh, since, ok = PetSession{HostID: h.ID, WorkspaceID: w.ID, SessionID: top.ID, Title: cmp.Or(top.Title, w.Title), Kind: k}, at, true
+			}
+		}
+		for i := range h.Sessions {
+			a := &h.Sessions[i]
+			if a.Archived {
+				continue
+			}
+			wi, open := wsByID[a.WorkspaceID]
+			if !open {
+				continue
+			}
+			k := sessionAttentionPtr(a)
+			if mood := petMood(k); mood != PetFailed && mood != PetDone {
+				continue
+			}
+			at := waitingSincePtr(a)
+			if !now.Before(at.Add(petFresh)) {
+				continue
+			}
+			better := !ok || k < fresh.Kind
+			if !better && k == fresh.Kind {
+				if at.Before(since) {
+					better = true
+				} else if at.Equal(since) && hi == bestHost && wi < bestWS {
+					better = true
 				}
+			}
+			if better {
+				top := a
+				if a.ParentSessionID != "" {
+					top = &h.Sessions[topSessionIndex(h.Sessions, liveIdx, a.WorkspaceID, i)]
+				}
+				w := &h.Workspaces[wi]
+				fresh = PetSession{HostID: h.ID, WorkspaceID: w.ID, SessionID: top.ID, Title: cmp.Or(top.Title, w.Title), Kind: k}
+				since, ok, bestHost, bestWS = at, true, hi, wi
 			}
 		}
 	}
@@ -148,43 +212,115 @@ func (s *AppState) PetSessions(now time.Time) []PetSession {
 }
 
 func petSessions(hosts []RemoteHost, now time.Time) []PetSession {
+	type busyTop struct {
+		wsIdx   int
+		topIdx  int
+		kind    AttentionKind
+		updated time.Time
+	}
+	type busyKey struct {
+		wsIdx int
+		topID string
+	}
 	var out []PetSession
-	for _, h := range hosts {
-		for _, w := range h.Workspaces {
-			if !w.Archived && !w.IsSnoozed(now) {
-				out = append(out, busySessions(h.ID, w, h.Sessions)...)
+	var busyIdxBuf [32]int
+	var busyKindBuf [32]AttentionKind
+	for hi := range hosts {
+		h := &hosts[hi]
+		if len(h.Workspaces) == 0 || len(h.Sessions) == 0 {
+			continue
+		}
+		busyIdx := busyIdxBuf[:0]
+		busyKinds := busyKindBuf[:0]
+		needLive := false
+		for i := range h.Sessions {
+			a := &h.Sessions[i]
+			if a.Archived {
+				continue
+			}
+			k := sessionAttentionPtr(a)
+			if k > AttentionQuestion && k != AttentionWorking {
+				continue
+			}
+			busyIdx = append(busyIdx, i)
+			busyKinds = append(busyKinds, k)
+			if a.ParentSessionID != "" {
+				needLive = true
 			}
 		}
+		if len(busyIdx) == 0 {
+			continue
+		}
+		wsByID := make(map[string]int, len(h.Workspaces))
+		for wi := range h.Workspaces {
+			w := &h.Workspaces[wi]
+			if !w.Archived && !w.IsSnoozed(now) {
+				if _, dup := wsByID[w.ID]; !dup {
+					wsByID[w.ID] = wi
+				}
+			}
+		}
+		if len(wsByID) == 0 {
+			continue
+		}
+		var liveIdx map[string]int
+		if needLive {
+			liveIdx = make(map[string]int, len(h.Sessions))
+			for i := range h.Sessions {
+				if !h.Sessions[i].Archived {
+					liveIdx[h.Sessions[i].ID] = i
+				}
+			}
+		}
+		tops := make([]busyTop, 0, len(busyIdx))
+		seen := make(map[busyKey]int, len(busyIdx))
+		for bi, si := range busyIdx {
+			a := &h.Sessions[si]
+			wi, open := wsByID[a.WorkspaceID]
+			if !open {
+				continue
+			}
+			topI := si
+			if a.ParentSessionID != "" {
+				topI = topSessionIndex(h.Sessions, liveIdx, a.WorkspaceID, si)
+			}
+			top := &h.Sessions[topI]
+			bk := busyKey{wsIdx: wi, topID: top.ID}
+			if pos, dup := seen[bk]; dup {
+				if busyKinds[bi] < tops[pos].kind {
+					tops[pos].kind = busyKinds[bi]
+				}
+				continue
+			}
+			seen[bk] = len(tops)
+			tops = append(tops, busyTop{wsIdx: wi, topIdx: topI, kind: busyKinds[bi], updated: top.UpdatedAt})
+		}
+		if len(tops) == 0 {
+			continue
+		}
+		if len(tops) > 1 {
+			slices.SortStableFunc(tops, func(a, b busyTop) int {
+				if a.wsIdx != b.wsIdx {
+					return cmp.Compare(a.wsIdx, b.wsIdx)
+				}
+				return b.updated.Compare(a.updated)
+			})
+		}
+		for i := range tops {
+			t := &tops[i]
+			w := &h.Workspaces[t.wsIdx]
+			a := &h.Sessions[t.topIdx]
+			out = append(out, PetSession{
+				HostID:      h.ID,
+				WorkspaceID: w.ID,
+				SessionID:   a.ID,
+				Title:       cmp.Or(a.Title, w.Title),
+				Kind:        t.kind,
+			})
+		}
 	}
-	slices.SortStableFunc(out, func(a, b PetSession) int { return cmp.Compare(a.Kind, b.Kind) })
-	return out
-}
-
-// busySessions are workspace w's top-level sessions that run or wait for an answer in their turn, themselves or through a child session, the most recently active first.
-func busySessions(hostID string, w protocol.Workspace, sessions []protocol.SessionSnapshot) []PetSession {
-	live := liveSessions(sessions, w.ID)
-	kinds := map[string]AttentionKind{}
-	var tops []protocol.SessionSnapshot
-	for _, a := range sessions {
-		if _, ok := live[a.ID]; !ok {
-			continue
-		}
-		k := SessionAttention(a)
-		if k > AttentionQuestion && k != AttentionWorking {
-			continue
-		}
-		top := topSession(live, a)
-		if was, ok := kinds[top.ID]; ok {
-			kinds[top.ID] = min(was, k)
-			continue
-		}
-		kinds[top.ID] = k
-		tops = append(tops, top)
-	}
-	slices.SortStableFunc(tops, func(a, b protocol.SessionSnapshot) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-	out := make([]PetSession, len(tops))
-	for i, a := range tops {
-		out[i] = PetSession{HostID: hostID, WorkspaceID: w.ID, SessionID: a.ID, Title: cmp.Or(a.Title, w.Title), Kind: kinds[a.ID]}
+	if len(out) > 1 {
+		slices.SortStableFunc(out, func(a, b PetSession) int { return cmp.Compare(a.Kind, b.Kind) })
 	}
 	return out
 }

@@ -22,7 +22,23 @@ func headerAutomations(cx *core.Scope, app *state.AppState) core.Node {
 		if len(all) == 0 {
 			return nil
 		}
-		return state.WorkspaceSchedules(all, app.Sessions.Get(), app.SelectedWorkspaceID.Get())
+		wsID := app.SelectedWorkspaceID.Get()
+		if wsID == "" {
+			return nil
+		}
+		needSessions := false
+		for i := range all {
+			sc := &all[i]
+			if !sc.Completed && sc.WorkspaceID != wsID && sc.TargetSessionID != "" {
+				needSessions = true
+				break
+			}
+		}
+		var sessions []protocol.SessionSnapshot
+		if needSessions {
+			sessions = app.Sessions.Get()
+		}
+		return state.WorkspaceSchedules(all, sessions, wsID)
 	}, equalSchedules)
 	count := func() string { return strconv.Itoa(len(schedules.Get())) }
 	return core.Show{

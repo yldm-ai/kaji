@@ -85,6 +85,8 @@ type followCursor struct {
 	Hosts []cursorHost `json:"hosts,omitempty"`
 	// Ahead are later events that were handed on already.
 	Ahead []string `json:"ahead,omitempty"`
+	// Backlogs are content identities, because a rebuilt summary has a new ID.
+	Backlogs []string `json:"backlogs,omitempty"`
 	// Feed is the position in the events of the control computer, for a reader of those.
 	Feed *protocol.ControlEventsRequest `json:"feed,omitempty"`
 }
@@ -141,6 +143,9 @@ func (f *Follower) resume() error {
 	f.last, f.ahead = c.ID, map[string]bool{}
 	for _, id := range c.Ahead {
 		f.ahead[id] = true
+	}
+	for _, key := range c.Backlogs {
+		f.seen.backlogs.Add(key, struct{}{})
 	}
 	if f.feed != nil {
 		if c.Feed != nil {
@@ -422,6 +427,7 @@ func (f *Follower) position() followCursor {
 	for key, last := range f.seen.hosts {
 		c.Hosts = append(c.Hosts, cursorHost{key.stream, key.serverID, last.sequence, last.at})
 	}
+	c.Backlogs = f.seen.backlogs.Keys()
 	return c
 }
 

@@ -44,23 +44,31 @@ type Receiver struct {
 	seen seenEvents
 }
 
-// seenEvents tells repeated events by their ID and their number.
+// seenEvents tells repeated events by their ID, summary content, and number.
 type seenEvents struct {
 	ids *lru.Cache[string, struct{}]
+	// backlogs remembers the content of summaries separately from their delivery IDs.
+	// A sender intentionally gives a rebuilt summary a new ID after a crash.
+	backlogs *lru.Cache[string, struct{}]
 	// hosts has the last event of each daemon in each stream of numbers.
 	hosts map[hostStream]lastEvent
 }
 
 func newSeenEvents() (seenEvents, error) {
 	ids, err := lru.New[string, struct{}](rememberedEvents)
-	return seenEvents{ids: ids, hosts: map[hostStream]lastEvent{}}, err
+	backlogs, backlogErr := lru.New[string, struct{}](rememberedEvents)
+	if err == nil {
+		err = backlogErr
+	}
+	return seenEvents{ids: ids, backlogs: backlogs, hosts: map[hostStream]lastEvent{}}, err
 }
 
 // has reports whether ev came before, and returns the last event of its host.
 func (s seenEvents) has(ev eventHead) (last lastEvent, known, repeated bool) {
 	last, known = s.hosts[hostStream{ev.Stream, ev.ServerID}]
 	// The time tells a replay from a sender that got older numbers back from a backup.
-	return last, known, s.ids.Contains(ev.ID) || known && ev.HostSequence <= last.sequence && !ev.Time.After(last.at)
+	replayedBacklog := ev.Backlog != nil && s.backlogs.Contains(backlogKeyParts(ev.ServerID, ev.Backlog))
+	return last, known, replayedBacklog || s.ids.Contains(ev.ID) || known && ev.HostSequence <= last.sequence && !ev.Time.After(last.at)
 }
 
 type hostStream struct{ stream, serverID string }
@@ -145,12 +153,13 @@ func (r *Receiver) resume() error {
 
 // eventHead is what a receiver needs of an event.
 type eventHead struct {
-	ID           string    `json:"id"`
-	Type         string    `json:"type"`
-	Time         time.Time `json:"time"`
-	ServerID     string    `json:"serverId"`
-	Stream       string    `json:"stream"`
-	HostSequence int64     `json:"hostSequence"`
+	ID           string                `json:"id"`
+	Type         string                `json:"type"`
+	Time         time.Time             `json:"time"`
+	ServerID     string                `json:"serverId"`
+	Stream       string                `json:"stream"`
+	HostSequence int64                 `json:"hostSequence"`
+	Backlog      *protocol.HookBacklog `json:"backlog,omitempty"`
 }
 
 func parseLine(line []byte) (eventHead, bool) {
@@ -236,6 +245,9 @@ func (r *Receiver) take(ev eventHead, body []byte) error {
 
 func (s seenEvents) note(ev eventHead) {
 	s.ids.Add(ev.ID, struct{}{})
+	if ev.Backlog != nil {
+		s.backlogs.Add(backlogKeyParts(ev.ServerID, ev.Backlog), struct{}{})
+	}
 	if ev.Stream == "" || ev.HostSequence == 0 {
 		return
 	}
