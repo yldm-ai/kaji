@@ -282,7 +282,12 @@ func goBack(ctx context.Context, home string, before control.Instance, o ApplyOp
 		}
 	}
 	if err == nil && !before.ServiceManaged {
-		_, err = control.Start(control.StartOptions{Home: home, Binary: before.Executable, Args: []string{"--listen", before.ListenAddr}, Timeout: returnTimeout})
+		web, werr := before.WebUIArgs()
+		if werr != nil {
+			// The result goes to other computers, so it does not name the folder.
+			cause = fmt.Errorf("%w; the web app is off, because its folder holds no web build any more", cause)
+		}
+		_, err = control.Start(control.StartOptions{Home: home, Binary: before.Executable, Args: append([]string{"--listen", before.ListenAddr}, web...), Timeout: returnTimeout})
 	}
 	for end := time.Now().Add(returnTimeout); err == nil; {
 		if now, ok, ferr := control.Find(home); ferr == nil && ok && now.Healthy && now.Version != o.Version {
