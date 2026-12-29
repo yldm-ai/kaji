@@ -716,16 +716,16 @@ func (b *BotsState) Refresh() {
 	}
 	host := b.app.ActiveHostID.GetUntracked()
 	ensure := core.Untracked(b.app.Scope, b.BotSessions) && b.teamHost != "host:"+host
-	if ensure {
-		b.ChooseRecipient("", "")
-	}
+	// A device that may only read leaves making the primary bot to one that may write, or to itself once it may.
+	create := ensure && b.app.ServerInfo.GetUntracked().Access.Allows(protocol.PermWorkspaceWrite)
 	seq, since := b.refreshSeq.Add(1), b.writes.Load()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		botsList, bErr := cl.ListBots(ctx)
+		primary := func(bot protocol.Bot) bool { return bot.IsPrimary }
 		var initErr error
-		if ensure && bErr == nil && !slices.ContainsFunc(botsList, func(bot protocol.Bot) bool { return bot.IsPrimary }) {
+		if create && bErr == nil && !slices.ContainsFunc(botsList, primary) {
 			if _, initErr = cl.CreateBot(ctx, protocol.BotCreateRequest{EnsurePrimary: true}); initErr == nil {
 				botsList, bErr = cl.ListBots(ctx)
 			}
@@ -741,12 +741,12 @@ func (b *BotsState) Refresh() {
 					b.app.NotifyError(initErr.Error())
 				}
 				if bErr == nil {
+					if ensure && slices.ContainsFunc(botsList, primary) {
+						b.teamHost = "host:" + host
+					}
 					botsList = b.botsAfter(botsList, since)
 					if b.orderAt > since {
 						placeBots(botsList, b.order)
-					}
-					if ensure && initErr == nil {
-						b.teamHost = "host:" + host
 					}
 					b.Bots.Set(botsList)
 				}

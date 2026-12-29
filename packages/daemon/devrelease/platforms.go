@@ -55,7 +55,11 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 		return "", nil, err
 	}
 	defer os.RemoveAll(src)
-	if err := extractGitArchive(ctx, repo, rev, src, daemonArchiveExcludes...); err != nil {
+	excludes, err := daemonArchiveExcludes(ctx, repo, rev)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := extractGitArchive(ctx, repo, rev, src, excludes...); err != nil {
 		return "", nil, err
 	}
 	if data, err := os.ReadFile(filepath.Join(src, "apps", "cli", "go.mod")); err != nil || !strings.HasPrefix(string(data), "module github.com/yldm-ai/kaji/apps/cli\n") {
@@ -75,8 +79,7 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 		return "", nil, err
 	}
 	env := append(os.Environ(), "GOWORK="+filepath.Join(src, "go.work"), "CGO_ENABLED=0", "TMPDIR="+temp, "GOTMPDIR="+temp)
-	// The daemon must not need the private or desktop-only dependencies of the desktop app.
-	if _, err := runIn(ctx, src, env, "go", "work", "edit", "-dropuse=./apps/kaji", "-dropuse=./apps/kaji/tools/kaji-stage"); err != nil {
+	if err := DropModules(src, notBuilt); err != nil {
 		return "", nil, err
 	}
 	ld := "-s -w -X github.com/yldm-ai/kaji/packages/daemon/server.Version=" + version + " -X github.com/yldm-ai/kaji/packages/daemon/server.Commit=" + rev

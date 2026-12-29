@@ -310,6 +310,11 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 	if err != nil || !fresh {
 		return
 	}
+	all, err := s.reachesAll(conn, who)
+	if err != nil {
+		slog.Warn("bots: read how far a bot goes for somebody", "connector", connID, "error", err)
+		return
+	}
 	s.rememberChat(conn, m, who)
 	conversation := chatConversation(connID, m.Address)
 	limit := "bot:" + connID
@@ -399,7 +404,7 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 			Source:         string(conn.Kind) + ":" + outsideName(m.Chat),
 			AskedBy:        name,
 			UntrustedInput: true,
-		}, &outsideMessage{conversation: conversation, chat: home, topic: cmp.Or(chatTopic(m.Text), "(only files)"), ref: ref, service: service, files: files, group: m.Place != ""}, nil)
+		}, &outsideMessage{conversation: conversation, chat: home, topic: cmp.Or(chatTopic(m.Text), "(only files)"), ref: ref, service: service, files: files, held: m.Place != "" || !all}, nil)
 		if err != nil {
 			slog.Warn("bots: a chat message could not be given to the bot", "connector", connID, "error", err)
 			done()
@@ -451,14 +456,20 @@ func (s *Service) chatCallerAllowed(conn protocol.BotConnector, from chatapp.Per
 		if r.Source != conn.Kind {
 			return false
 		}
-		who := strings.TrimSpace(r.Principal)
-		if who == "*" && conn.ChannelOrRepo != "" && conn.Kind != protocol.BotConnectorPlugin || who == from.ID {
-			return true
-		}
-		// A number alone is an ID. Discord lets people take the number of somebody else as their name.
-		name, named := strings.CutPrefix(who, "@")
-		return from.Username != "" && strings.EqualFold(name, from.Username) && (named || strings.Trim(name, "0123456789") != "")
+		everybody := strings.TrimSpace(r.Principal) == "*" && conn.ChannelOrRepo != "" && conn.Kind != protocol.BotConnectorPlugin
+		return everybody || ruleNames(r, from)
 	}), nil
+}
+
+// ruleNames reports whether a rule names the person by ID or user name.
+func ruleNames(r protocol.BotAccessRule, from chatapp.Person) bool {
+	who := strings.TrimSpace(r.Principal)
+	if from.ID != "" && (who == from.ID || r.Source == protocol.BotConnectorSlack && strings.EqualFold(who, from.ID)) {
+		return true
+	}
+	// A number alone is an ID. Discord lets people take the number of somebody else as their name.
+	name, named := strings.CutPrefix(who, "@")
+	return from.Username != "" && strings.EqualFold(name, from.Username) && (named || strings.Trim(name, "0123456789") != "")
 }
 
 func (s *Service) noteRefused(connID string, from chatapp.Person) {
@@ -515,8 +526,8 @@ func (s *Service) forgetRefused(rule protocol.BotAccessRule) {
 type outsideMessage struct {
 	conversation, chat, topic, ref, service string
 	files                                   []protocol.SessionAttachment
-	// group is set when others than the person who wrote are in the chat.
-	group bool
+	// held is set when the bot may not go further than the project of the chat: others can read it, or the owner did not let the person who wrote reach everything.
+	held bool
 }
 
 // chatPart keeps an ID with a colon in one piece where IDs are joined with colons.
@@ -562,8 +573,8 @@ func (s *Service) chatSession(conversation string, fits func(protocol.SessionSna
 }
 
 func (s *Service) askSession(id, prompt string, outside *outsideMessage) (protocol.SessionSnapshot, error) {
-	labels := map[string]string{chatDueLabel: outside.ref}
-	if outside.group {
+	labels := map[string]string{chatDueLabel: outside.ref, groupChatLabel: ""}
+	if outside.held {
 		labels[groupChatLabel] = outside.chat
 	}
 	// Before the message, because its turn may end at once.

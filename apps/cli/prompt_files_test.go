@@ -51,6 +51,22 @@ func TestPromptFilesCLI(t *testing.T) {
 		t.Fatalf("prompt = %q", turn.Prompt)
 	}
 
+	history := func() []protocol.PromptUse {
+		t.Helper()
+		var uses []protocol.PromptUse
+		if err := json.Unmarshal([]byte(runCLICapture(t, c.addr, "prompt", "history", "compare")), &uses); err != nil {
+			t.Fatal(err)
+		}
+		return uses
+	}
+	if uses := history(); len(uses) != 1 || uses[0].Fields["note"] != "side by side" || len(protocol.PromptFieldPaths(uses[0].Fields["shots"])) != 2 {
+		t.Fatalf("history = %+v", uses)
+	}
+	runCLICapture(t, c.addr, "prompt", "history", "compare", "--clear")
+	if uses := history(); len(uses) != 0 {
+		t.Fatalf("history after it was cleared = %+v", uses)
+	}
+
 	dir := filepath.Join(t.TempDir(), "prompts")
 	var paths []string
 	if err := json.Unmarshal([]byte(runCLICapture(t, c.addr, "prompt", "export", "--dir", dir)), &paths); err != nil || len(paths) != 1 || filepath.Base(paths[0]) != "compare.md" {

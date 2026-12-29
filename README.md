@@ -437,7 +437,16 @@ journalctl --user -u kaji-control-receiver                                      
 
 It answers only once the event is on disk. After a restart it goes on with what the file has: a repeated event is left out by its `id`, and an old one by its `hostSequence`. Events that happened while it was away arrive when it is back, the most severe first, and the older ones below `warning` as one summary. The file has them in the order in which they arrived; `kaji-cli control follow` sorts. `--secret-file` names a file with `control_center.secret`, which an address that other computers reach needs. A service of a user runs before the login only after `loginctl enable-linger`.
 
-To act on the events, read the file with `kaji-cli control follow` rather than `tail -f`, which prints old lines again when it starts:
+To act on the events, run `kaji-cli control follow` on any computer of the fleet. It needs neither a webhook nor a receiver:
+
+```bash
+kaji-cli control follow                                                           # the events of the control computer, as they happen
+kaji-cli control follow --cursor ~/manager.cursor --json                          # the whole event; each reader has its own cursor
+```
+
+The daemon of this computer asks whichever computer has the control now, which answers as soon as something happens. When the control moves, the command goes on with the new control computer, which also tells of the sessions that wait for an answer already. What happened while the command was away it gets when it is back, for up to three days. stderr says which computer the events are from, and why there are none when it cannot be reached.
+
+With `--file` it reads the file of a receiver on this computer instead. That file gets nothing more of the fleet once another computer has the control: its last event is `control.moved`. Use the command without `--file` then. For a file, prefer it to `tail -f`, which prints old lines again when it starts:
 
 ```bash
 kaji-cli control follow --file ~/events.jsonl                                     # a line for each event, with its severity and how long it took to get here
@@ -463,7 +472,7 @@ The webhook works as the [event webhook](#event-webhook) does, which stays separ
 | `session.question` | a session waits for an answer (`state` is `needs_input`), or for a permission if the event above is not sent, [reports](#progress-of-sessions) that it needs something, asks for something more while it waits, or came to a stop, for example at a limit (`waiting_input`; in the first 15 seconds after its daemon started only once those are over). `needs` has each thing it waits for with its `ageSeconds`, the form or plan in `request`, and how to answer in `commands` |
 | `session.resolved` | a session no longer waits for what `session.question`, `session.permission_requested` or `session.stuck` told, because it was answered, went on by itself or was archived. `needs` has what it asked during the wait, `needsInputSince` when the wait began and `state` what the session does now. Sent once each time, whatever `control_center.events` lists |
 | `session.stuck` | a session gets nowhere; `stuck.reason` is `no_answer` (it has waited for the same answer, or since it came to a stop, for `needs_input_after`), `no_progress` (it works, but no progress was seen for `no_progress_after`) or `stopped` (it ended its turn that long ago in the middle of a phase it had reported). Sent once each time, whatever `control_center.events` lists |
-| `control.moved` | [another computer](#the-control-computer) became the control computer, whose name is in `control.name`. It comes from the one before, to its own webhook, and is the last event of the fleet there: read on where the webhook of the new one sends them. Sent whatever `control_center.events` lists |
+| `control.moved` | [another computer](#the-control-computer) became the control computer, whose name is in `control.name`. It comes from the one before, to its own webhook, and is the last event of the fleet there: read on with `kaji-cli control follow` without `--file`, or where the webhook of the new one sends them. Sent whatever `control_center.events` lists |
 | `host.offline`, `host.online` | a host has been away for `offline_after`, or is back |
 | `host.pressure` | a host is severely short of CPU or memory, and later when that has been over for 5 minutes. With `pressure_after` it has to last that long first, and with `pressure_level: warning` a lesser shortage is sent once it has lasted 5 minutes. A disk that runs low (under 5 GB free, `warning`) is sent at once, and again when it gets `severe` (under 1 GB); `host.diskUse` then has the build caches, workspaces and the Kaji home that take the most space on it, the largest first |
 | `host.gc` | [garbage collection](#disk-space) freed disk space on a host |

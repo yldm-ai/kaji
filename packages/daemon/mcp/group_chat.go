@@ -10,7 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
 )
 
-// groupChatTools are the tools of a session that works for a group of a chat service, besides those of the browser. They act on its own conversation, its own bot or its own folder. Every other tool is refused, also one that is added later, because people in the group may not reach the other projects, sessions and automations of the owner.
+// groupChatTools are the tools of a session that works for a group of a chat service, or for a person whom the owner keeps to the chat, besides those of the browser. They act on its own conversation, its own bot or its own folder. Every other tool is refused, also one that is added later, because these people may not reach the other projects, sessions and automations of the owner.
 //
 // Note: why each kind is in or out, see .agents/notes/implemented/feature/2026-12-28-a-group-stays-in-its-project.md.
 var groupChatTools = map[string]bool{
@@ -28,8 +28,8 @@ var groupChatTools = map[string]bool{
 }
 
 var (
-	errGroupTool   = errors.New("this work was asked for in a group or came through a connector, which may not use this tool: it reaches beyond the project set there")
-	errGroupTarget = errors.New("this work was asked for in a group or came through a connector, so this tool works only with the bot itself, its own workspace and its own folder")
+	errGroupTool   = errors.New("this work was asked for in a group, through a connector or by somebody whom the owner keeps to the chat, which may not use this tool: it reaches beyond the project set there")
+	errGroupTarget = errors.New("this work was asked for in a group, through a connector or by somebody whom the owner keeps to the chat, so this tool works only with the bot itself, its own workspace and its own folder")
 )
 
 // keepInGroup refuses a call with which a session that works for a group would reach beyond what the owner set for the chat.

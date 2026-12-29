@@ -86,8 +86,8 @@ func BoardSettings(t *testing.T) {
 
 	phone := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
 	fixture.PressMobileTab(phone, "tab-spaces")
-	phone.WaitFor("id:spaces-view-board", 5*time.Second)
-	phone.Press("id:spaces-view-board")
+	phone.WaitFor("id:sidebar-options", 5*time.Second)
+	fixture.SidebarOption(phone, "spaces-view-board")
 	phone.WaitFor("id:board-settings", 10*time.Second)
 
 	app.Press("id:board-settings")

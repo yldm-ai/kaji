@@ -82,6 +82,15 @@ func TestPagesCommands(t *testing.T) {
 			t.Errorf("the server got %q", private)
 		}
 	}
+	// A page that shows a visual anew keeps the time it has, unless the person names another.
+	runCLICapture(t, addr, "pages", "share", res.Session.ID, "--yes", "--update", "page-1")
+	if last := sent[len(sent)-1]; !strings.HasPrefix(last, "PATCH ") || strings.Contains(last, `"days"`) {
+		t.Errorf("sent %.300s", last)
+	}
+	runCLICapture(t, addr, "pages", "share", res.Session.ID, "--yes", "--update", "page-1", "--days", "1")
+	if last := sent[len(sent)-1]; !strings.HasPrefix(last, "PATCH ") || !strings.Contains(last, `"days":1`) {
+		t.Errorf("sent %.300s", last)
+	}
 	if list := cliJSON[protocol.SharedPageList](t, addr, "pages", "ls"); len(list.Pages) != 1 || list.Pages[0].Views != 3 || list.Pages[0].SessionID != res.Session.ID {
 		t.Errorf("list = %+v", list)
 	}

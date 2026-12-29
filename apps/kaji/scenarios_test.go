@@ -354,6 +354,7 @@ func TestKajiHomeTriage(t *testing.T)                   { navigation.HomeTriage(
 func TestKajiHomeLanding(t *testing.T)                  { navigation.HomeLanding(t) }
 func TestKajiHomeRecovery(t *testing.T)                 { navigation.HomeRecovery(t) }
 func TestKajiQuickTask(t *testing.T)                    { navigation.QuickTask(t) }
+func TestKajiPromptKey(t *testing.T)                    { navigation.PromptKey(t) }
 func TestKajiWindowPicture(t *testing.T)                { navigation.WindowPicture(t) }
 func TestKajiWithoutWindow(t *testing.T)                { navigation.WithoutWindow(t) }
 func TestKajiMacMenus(t *testing.T)                     { navigation.MacMenus(t) }

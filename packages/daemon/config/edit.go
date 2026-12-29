@@ -4,11 +4,13 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
 	"strings"
 
+	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
 )
@@ -278,6 +280,10 @@ func (m *Manager) editConfigTree(path string, apply func(parent map[string]any, 
 		return m.config, fmt.Errorf("invalid value for %s: %w", path, err)
 	}
 	if err := validateConfig(cfg); err != nil {
+		return m.config, fmt.Errorf("invalid value for %s: %w", path, err)
+	}
+	// Not part of validateConfig: a name that was saved before this check must not keep the daemon from starting.
+	if err := git.CheckBranchDefaults(context.Background(), &cfg.Worktrees, m.config.Worktrees); err != nil {
 		return m.config, fmt.Errorf("invalid value for %s: %w", path, err)
 	}
 	m.agentRef = ref

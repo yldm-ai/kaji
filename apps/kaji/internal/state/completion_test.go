@@ -200,3 +200,39 @@ func TestDecisionCannotFollowDuplicateSessionAcrossHosts(t *testing.T) {
 		t.Fatal("missing remote silently fell back to local")
 	}
 }
+
+// A host that runs an older Kaji keeps no marks. They stay with this device, and reach the host once it is updated.
+func TestDoneMarksWaitForAnOlderHost(t *testing.T) {
+	s, d, q := newDoneTest(t, protocol.PermWorkspaceWrite)
+	toasts := countToasts(s)
+	refuse := func(left int) {
+		t.Helper()
+		sm := d.next(t, new(protocol.WorkspaceDoneRequest))
+		d.answer(sm, protocol.SessionSnapshot{}, `unsupported RPC "`+sm.Type+`"`)
+		q.drainUntil(t, "the refusal", func() bool { return len(s.Shell.doneWrites) == left })
+	}
+	s.Shell.DoneWorkspaces([]string{"a", "b"})
+	before := toasts()
+	refuse(1)
+	refuse(0)
+	if !s.Shell.IsCompleted("a") || !s.Shell.IsCompleted("b") {
+		t.Fatal("the marks are gone, though no computer keeps them")
+	}
+	s.Shell.ReopenTask("b")
+	refuse(0)
+	if s.Shell.IsCompleted("b") || !s.Shell.IsCompleted("a") {
+		t.Fatal("only the mark of b was taken back")
+	}
+	if n := toasts() - before; n != 0 {
+		t.Errorf("%d errors about a request that the host does not know", n)
+	}
+
+	s.Shell.carryDoneMarks()
+	if req := d.takeDone(t, 2); req.WorkspaceID != "a" || req.Stamp == "" {
+		t.Fatalf("carried %+v", req)
+	}
+	q.drainUntil(t, "the end", func() bool { return len(s.Shell.doneWrites) == 0 })
+	if !s.Shell.IsCompleted("a") || len(s.Shell.completions.GetUntracked()) != 0 {
+		t.Fatalf("done: %v, this device holds %v", s.Shell.IsCompleted("a"), s.Shell.completions.GetUntracked())
+	}
+}

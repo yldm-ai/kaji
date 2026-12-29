@@ -564,6 +564,10 @@ func (s *AppState) swapHostLists(id string) {
 	s.Terminals.Set(nil)
 	s.forgetWaitingTerminals()
 	s.Bots.StudioItems.Set(nil)
+	// A new session must not go to a bot of the host the app leaves, which the next one does not know.
+	s.Bots.Bots.Set(nil)
+	s.Bots.Groups.Set(nil)
+	s.Bots.ChooseRecipient("", "")
 	// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
 	s.HubHosts.Set(nil)
 	s.entryLinks.Set(nil)
@@ -717,7 +721,7 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 					if sm.Type == protocol.MsgHubHostsChanged {
 						var hosts []protocol.ConnectedHost
 						if json.Unmarshal(sm.Data, &hosts) == nil {
-							post(func() { s.setEntryLinks(host.ID, hosts) })
+							post(func() { s.pushEntryLinks(host.ID, hosts) })
 						}
 					}
 					// Mirrors live on the local daemon, which is a background host while another one is active.

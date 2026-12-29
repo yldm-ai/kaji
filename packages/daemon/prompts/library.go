@@ -286,7 +286,10 @@ func (l *Library) Delete(name string) error {
 	if !ok {
 		return fmt.Errorf("the daemon has no saved prompt named %q", name)
 	}
-	return nil
+	if isBuiltinName(name) {
+		return nil
+	}
+	return l.store.ForgetPromptUses(name, "")
 }
 
 // Workspace loads a workspace by ID; an empty ID gives nil.

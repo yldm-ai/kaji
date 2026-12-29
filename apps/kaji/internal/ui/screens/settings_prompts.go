@@ -9,6 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/handorder"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -95,6 +96,12 @@ func settingsPrompts(cx *core.Scope, app *state.AppState) core.Node {
 										return theme.Icon(lucide.Lock, 14, colors.Faint)
 									},
 								},
+								core.Show{When: func() bool { return app.Shell.ShortcutCombo(state.PromptKeyID(name)) != "" }, Then: func(cx *core.Scope) core.Node {
+									return core.Text{
+										ContentFunc: func() string { return shortcuts.Display(cx, app.Shell.ShortcutCombo(state.PromptKeyID(name))) },
+										MaxLines:    1, Style: core.Style{FontSize: 12, FontFamily: ui.Mono, Margin: core.Edges{Right: 6}}, StyleFunc: theme.Colored(colors.Muted),
+									}
+								}},
 								motion.IconButton{
 									TestID:    "settings-prompt-export-" + name,
 									Icon:      lucide.Download,

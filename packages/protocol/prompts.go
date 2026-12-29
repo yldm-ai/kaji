@@ -338,6 +338,9 @@ type PromptRenderRequest struct {
 	WorkspaceID string            `json:"workspaceId,omitempty"`
 	Fields      map[string]string `json:"fields,omitempty"`
 	Selection   string            `json:"selection,omitempty"`
+	// Keep adds what the prompt is filled in with to its history, for a text that goes into a message. SessionID is the session of that message, "" when it does not exist yet.
+	Keep      bool   `json:"keep,omitempty"`
+	SessionID string `json:"sessionId,omitempty"`
 }
 
 // PromptRenderResponse is a rendered prompt and the agent settings it carries.
