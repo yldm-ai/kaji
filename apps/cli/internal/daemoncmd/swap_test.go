@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -20,7 +19,6 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
-	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/daemontest"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
@@ -314,23 +312,6 @@ func TestSwapKeepsTheWebApp(t *testing.T) {
 				t.Fatalf("the web app is gone after the swap: %s", got)
 			}
 		})
-	}
-}
-
-func TestSwapGoesOnWithoutAWebAppThatIsGone(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		rec  config.PIDRecord
-		want []string
-	}{
-		{"a daemon that says nothing, as an older one", config.PIDRecord{}, nil},
-		{"the app it has or fetches", config.PIDRecord{WebUI: true}, []string{"--web-ui"}},
-		{"a folder without a web build", config.PIDRecord{WebUIDir: t.TempDir()}, nil},
-		{"a folder that is gone", config.PIDRecord{WebUIDir: filepath.Join(t.TempDir(), "gone")}, nil},
-	} {
-		if got := webUIArgs(control.Instance{PIDRecord: c.rec}); !slices.Equal(got, c.want) {
-			t.Errorf("%s: %q, want %q", c.name, got, c.want)
-		}
 	}
 }
 

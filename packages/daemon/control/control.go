@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/webui"
 )
 
 // DefaultStartTimeout bounds how long Start waits for a spawned daemon to answer /health.
@@ -174,6 +175,20 @@ func look(mgr *config.Manager) (Instance, bool, error) {
 // Answers asks the daemon of inst once more, with more time than Find has: on a busy computer a healthy daemon can need longer. One that is gone, or another one at its address, is still told at once.
 func (inst Instance) Answers(timeout time.Duration) bool {
 	return probeHealth(inst.ListenAddr, inst.ServerID, timeout)
+}
+
+// WebUIArgs are the flags of `kaji daemon run` by which inst serves the web app, for another process that starts the next daemon in its place. A folder that is gone, or holds no web build any more, would keep every daemon from starting, so it gives no flags and an error that says so.
+func (inst Instance) WebUIArgs() ([]string, error) {
+	switch {
+	case inst.WebUIDir != "":
+		if _, err := webui.Dir(inst.WebUIDir); err != nil {
+			return nil, fmt.Errorf("the daemon goes on without the web app from %s: %w", inst.WebUIDir, err)
+		}
+		return []string{"--web-ui-dir", inst.WebUIDir}, nil
+	case inst.WebUI:
+		return []string{"--web-ui"}, nil
+	}
+	return nil, nil
 }
 
 // Start launches `kaji daemon run` detached from the caller (its own session or process group, output appended to daemon.log) unless a healthy daemon already serves home, and waits until it answers /health.
