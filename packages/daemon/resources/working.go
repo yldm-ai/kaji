@@ -71,6 +71,10 @@ func WorkingIn(ctx context.Context, dir string, owners []Owner) (string, error) 
 		own[o.PID] = true
 	}
 	for _, f := range here {
+		// It ended meanwhile, as the short git and gh commands of this process do all the time, and nothing tells any more who started it.
+		if _, running := parents[f.pid]; !running {
+			continue
+		}
 		pid := f.pid
 		// The bound ends a loop that PIDs reused meanwhile could make.
 		for range 64 {
