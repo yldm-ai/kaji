@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -18,6 +19,12 @@ type scriptedReply func(req json.RawMessage) (any, error)
 
 // noReply ends the connection without an answer, as a daemon that crashed while it worked on the request does.
 type noReply struct{}
+
+// eventsFirst sends events before the answer. The connection ends a while after it, so that a command that still waits for an event fails.
+type eventsFirst struct {
+	events []protocol.SessionMessage
+	reply  any
+}
 
 // startScriptedDaemon answers each request type with a fixed reply or a scriptedReply, as often as it is asked, and drops the connection right after it answered the request named last, as a daemon that crashed does.
 func startScriptedDaemon(t *testing.T, last string, replies map[string]any) string {
@@ -67,6 +74,13 @@ func startScriptedDaemon(t *testing.T, last string, replies map[string]any) stri
 				}
 				if _, gone := reply.(noReply); gone {
 					return
+				}
+				if first, isFirst := reply.(eventsFirst); isFirst {
+					for _, ev := range first.events {
+						send(protocol.EnvelopeSession, ev)
+					}
+					reply = first.reply
+					time.AfterFunc(5*time.Second, func() { _ = conn.CloseNow() })
 				}
 				if err != nil {
 					res.Type, res.Error = protocol.MsgRPCError, err.Error()

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -37,7 +36,7 @@ import (
 var daemonExecutable = os.Executable
 
 // RunDaemon runs a standalone daemon, which replaces itself by other versions, until SIGINT/SIGTERM or a shutdown RPC.
-func RunDaemon(listen string, serviceManaged bool, webHandler http.Handler, fetchWebApp bool) error {
+func RunDaemon(listen string, serviceManaged bool, web WebUI) error {
 	inherited, replaced, err := selfupdate.Inherit()
 	if err != nil {
 		slog.Warn("take over from the previous daemon", "err", err)
@@ -68,7 +67,7 @@ func RunDaemon(listen string, serviceManaged bool, webHandler http.Handler, fetc
 			return err
 		}
 	}
-	r := &standalone{home: home, exe: exe, serviceManaged: serviceManaged, webHandler: webHandler, fetchWebApp: fetchWebApp, inherited: inherited,
+	r := &standalone{home: home, exe: exe, serviceManaged: serviceManaged, web: web, inherited: inherited,
 		intents: make(chan server.LifecycleIntent, 1), closed: make(chan error, 1), ready: make(chan struct{})}
 	started := func() {}
 	if replaced {
@@ -164,8 +163,7 @@ func listenOn(addr, configured string) (h selfupdate.Handover, err error) {
 type standalone struct {
 	home, exe      string
 	serviceManaged bool
-	webHandler     http.Handler
-	fetchWebApp    bool
+	web            WebUI
 	inherited      selfupdate.Handover
 	intents        chan server.LifecycleIntent
 	// closed delivers why the process ends after its daemon closed for a replacement that did not come.
@@ -187,8 +185,9 @@ func (r *standalone) start() (*server.Daemon, error) {
 		HomeDir:        r.home,
 		ServiceManaged: r.serviceManaged,
 		WorkerBinary:   r.exe,
-		WebUIHandler:   r.webHandler,
-		WebUI:          r.fetchWebApp,
+		WebUIHandler:   r.web.Handler,
+		WebUIDir:       r.web.Dir,
+		WebUI:          r.web.Fetch,
 		Listener:       ln,
 		Scripts:        r.inherited.Scripts,
 		Versions:       r.versions,
@@ -238,7 +237,7 @@ func (r *standalone) run(d *server.Daemon) error {
 	}
 	close(r.ready)
 	fmt.Printf("Kaji daemon v%s listening on %s (serverId=%s)\n", server.Version, d.WSURL(), d.ServerID())
-	if r.webHandler != nil {
+	if r.web.Handler != nil {
 		fmt.Printf("Web UI: http://%s/\n", d.Addr())
 	}
 	followDaemon(r.home, r.exe, r.serviceManaged)

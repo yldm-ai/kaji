@@ -33,14 +33,14 @@ func newDaemonCmd() *cobra.Command {
 			if listen == "" {
 				listen = os.Getenv("KAJI_LISTEN")
 			}
-			webHandler, fetchWebApp, err := resolveWebUI(webUI, webUIDir)
+			web, err := resolveWebUI(webUI, webUIDir)
 			if err != nil {
 				return err
 			}
 			if !desktopManaged && !practice && selfupdate.Supported {
-				return daemoncmd.RunDaemon(listen, serviceManaged, webHandler, fetchWebApp)
+				return daemoncmd.RunDaemon(listen, serviceManaged, web)
 			}
-			return daemoncmd.RunDaemonForeground(listen, desktopManaged, serviceManaged, webHandler, fetchWebApp, practice)
+			return daemoncmd.RunDaemonForeground(listen, desktopManaged, serviceManaged, web, practice)
 		},
 	}
 	runCmd.Flags().StringVar(&listen, "listen", "", "Listen address (default 127.0.0.1:6767)")
@@ -94,11 +94,17 @@ func newDaemonCmd() *cobra.Command {
 
 	pairCmd.Flags().StringVar(&anyTLSLink, "anytls", "", "Lead the paired device through an AnyTLS server: anytls://password@server:port/?daemon=<this computer's LAN address>, or - to read the link from standard input. The pairing link then holds the AnyTLS password")
 
+	var removePassword bool
 	setPassCmd := &cobra.Command{
 		Use:   "set-password [password]",
 		Short: "Configure daemon password authentication",
-		Long:  "Set the password clients of this computer's daemon have to give. Without an argument it is read from standard input or a prompt that does not echo, so it stays out of the process list and the shell history. An empty argument (\"\") removes the password.",
-		Args:  cobra.MaximumNArgs(1),
+		Long:  "Set the password clients of this computer's daemon have to give. Without an argument it is read from standard input or a prompt that does not echo, so it stays out of the process list and the shell history. An empty password is refused; --remove removes the one that is set.",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if removePassword && len(args) > 0 {
+				return errors.New("supply either a password or --remove")
+			}
+			return cobra.MaximumNArgs(1)(cmd, args)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mgr, err := daemoncmd.OpenLocalConfig("daemon set-password")
 			if err != nil {
@@ -107,13 +113,14 @@ func newDaemonCmd() *cobra.Command {
 			var password string
 			if len(args) == 1 {
 				password = args[0]
-			} else {
+			} else if !removePassword {
 				if password, err = toolcmd.ReadSecretValue(os.Stdin, os.Stderr, "the daemon password"); err != nil {
 					return err
 				}
-				if password == "" {
-					return errors.New("no password was given")
-				}
+			}
+			// A script whose variable is not set must not take the password away.
+			if password == "" && !removePassword {
+				return errors.New("no password was given; --remove removes the one that is set")
 			}
 			// A running daemon may have saved its settings while the prompt waited.
 			if _, err := mgr.Reload(); err != nil {
@@ -133,7 +140,7 @@ func newDaemonCmd() *cobra.Command {
 				return errors.New("the password was not kept, because the daemon saved its settings at the same moment; run the command again")
 			}
 			action, done, later := "password_updated", "Daemon password updated.", "Daemon password saved; no running daemon answers, so it applies when the daemon starts."
-			if password == "" {
+			if removePassword {
 				action, done, later = "password_removed", "Daemon password removed.", "Daemon password removed; no running daemon answers, so it applies when the daemon starts."
 			}
 			cmdutil.PrintOutput(map[string]any{"action": action, "applied": applied}, func() {
@@ -146,6 +153,8 @@ func newDaemonCmd() *cobra.Command {
 			return nil
 		},
 	}
+
+	setPassCmd.Flags().BoolVar(&removePassword, "remove", false, "Remove the password instead of setting one")
 
 	cmd.AddCommand(runCmd, daemoncmd.NewDaemonStatusCmd(), pairCmd, setPassCmd, daemoncmd.NewDaemonDisconnectCmd())
 	cmd.AddCommand(daemoncmd.NewDaemonAccessCmds()...)
