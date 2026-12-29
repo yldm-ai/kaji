@@ -68,9 +68,19 @@ func hostOrder(nodes []state.Node, current string) []state.Node {
 	return slices.Concat(nodes[i:i+1], nodes[:i], nodes[i+1:])
 }
 
-// hostOnline reports whether the computer of n answers.
+// hostOnline reports whether the computer of n is currently online.
 func hostOnline(n state.Node) bool {
-	return n.Phase == state.NodeActive || n.Phase == state.NodeDraining || n.Status != nil
+	switch n.Phase {
+	case state.NodeActive, state.NodeDraining:
+		return true
+	case state.NodeChecking:
+		// A linked daemon's live link is authoritative while its detail RPC is pending.
+		return n.Reachable
+	case state.NodeFailed:
+		return n.Status != nil
+	default:
+		return false
+	}
 }
 
 // savedHost is the paired computer with id, false for one that only the current host links to (tracked).
