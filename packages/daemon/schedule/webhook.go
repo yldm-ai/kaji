@@ -163,6 +163,7 @@ var (
 type hmacScratch struct {
 	mac    hash.Hash
 	tsBuf  [32]byte
+	strBuf [128]byte
 	sum    [sha256.Size]byte
 	gotBuf [sha256.Size * 2]byte
 	want   [sha256.Size]byte

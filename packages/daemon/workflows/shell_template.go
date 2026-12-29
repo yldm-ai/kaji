@@ -154,14 +154,20 @@ func getCompiledShellTemplate(command string) (*compiledShellTemplate, error) {
 	return st, nil
 }
 
-func evalShellSlotValue(p *templatePart, c *evalContext, buf *strings.Builder) string {
-	buf.Reset()
-	p.write(buf, c)
-	v := buf.String()
-	if strings.IndexByte(v, 0) >= 0 {
-		v = strings.ReplaceAll(v, "\x00", "")
+func appendShellEnvSlot(arena *strings.Builder, prefix string, p *templatePart, c *evalContext) (start, valStart, end int) {
+	start = arena.Len()
+	arena.WriteString(prefix)
+	valStart = arena.Len()
+	p.write(arena, c)
+	end = arena.Len()
+	return start, valStart, end
+}
+
+func stripNULs(s string) string {
+	if strings.IndexByte(s, 0) < 0 {
+		return s
 	}
-	return v
+	return strings.ReplaceAll(s, "\x00", "")
 }
 
 // renderShell makes the command of a shell step. The value of a template may come from outside, so it never becomes text of the command: the command names an environment variable in its place and env sets it. Quotes around a template keep their meaning, and a value without quotes is still split into words, except for one of a webhook, which stays one argument.
@@ -177,45 +183,87 @@ func renderShell(command string, c *evalContext) (rendered string, env []string,
 		return command, nil, nil
 	}
 
-	var valBuf strings.Builder
+	var spanBuf [16][3]int
+	var spans [][3]int
+	if st.envCount > 0 {
+		if st.envCount <= len(spanBuf) {
+			spans = spanBuf[:0]
+		} else {
+			spans = make([][3]int, 0, st.envCount)
+		}
+	}
+
+	var arena strings.Builder
+	if st.envCount > 0 {
+		arena.Grow(st.envCount * 32)
+	}
+
 	if !st.hasDynamicCheck {
 		if st.envCount > 0 {
-			env = make([]string, st.envCount)
 			for i := range st.slots {
 				s := &st.slots[i]
-				val := evalShellSlotValue(s.part, c, &valBuf)
-				env[i] = s.envPrefix + val
+				stOff, vOff, endOff := appendShellEnvSlot(&arena, s.envPrefix, s.part, c)
+				spans = append(spans, [3]int{stOff, vOff, endOff})
+			}
+			packed := arena.String()
+			env = make([]string, len(spans))
+			for i, sp := range spans {
+				entry := packed[sp[0]:sp[2]]
+				if strings.IndexByte(entry, 0) >= 0 {
+					entry = stripNULs(entry)
+				}
+				env[i] = entry
 			}
 		}
 		return st.staticRendered, env, nil
 	}
 
-	if st.envCount > 0 {
-		env = make([]string, 0, st.envCount)
-	}
 	if !st.hasQuotedHeredoc {
+		var arithIdxBuf [8]int
+		arithIdx := arithIdxBuf[:0]
 		for i := range st.slots {
 			s := &st.slots[i]
 			switch s.place {
 			case placeName:
 				return "", nil, fmt.Errorf("{{%s}} stands where the shell needs a name; use it as a word of the command", s.part.rawKey)
 			case placeArithmetic:
-				val := evalShellSlotValue(s.part, c, &valBuf)
-				// The shell evaluates what a variable holds here once more.
+				stOff, vOff, endOff := appendShellEnvSlot(&arena, s.envPrefix, s.part, c)
+				arithIdx = append(arithIdx, len(spans))
+				spans = append(spans, [3]int{stOff, vOff, endOff})
+			default:
+				stOff, vOff, endOff := appendShellEnvSlot(&arena, s.envPrefix, s.part, c)
+				spans = append(spans, [3]int{stOff, vOff, endOff})
+			}
+		}
+		if len(spans) > 0 {
+			packed := arena.String()
+			for _, idx := range arithIdx {
+				sp := spans[idx]
+				val := stripNULs(packed[sp[1]:sp[2]])
 				if n := strings.TrimSpace(val); n != "" {
 					if _, err := strconv.ParseInt(n, 10, 64); err != nil {
-						return "", nil, fmt.Errorf("{{%s}} stands in a calculation but is not a whole number", s.part.rawKey)
+						return "", nil, fmt.Errorf("{{%s}} stands in a calculation but is not a whole number", st.slots[idx].part.rawKey)
 					}
 				}
-				env = append(env, s.envPrefix+val)
-			default:
-				val := evalShellSlotValue(s.part, c, &valBuf)
-				env = append(env, s.envPrefix+val)
+			}
+			env = make([]string, len(spans))
+			for i, sp := range spans {
+				entry := packed[sp[0]:sp[2]]
+				if strings.IndexByte(entry, 0) >= 0 {
+					entry = stripNULs(entry)
+				}
+				env[i] = entry
 			}
 		}
 		return st.staticRendered, env, nil
 	}
 
+	type arithCheck struct {
+		spanIdx int
+		slotIdx int
+	}
+	var arithBuf [8]arithCheck
+	arithChecks := arithBuf[:0]
 	var texts []heredocText
 	var out strings.Builder
 	out.Grow(len(command) + len(st.slots)*16)
@@ -226,28 +274,60 @@ func renderShell(command string, c *evalContext) (rendered string, env []string,
 		case placeName:
 			return "", nil, fmt.Errorf("{{%s}} stands where the shell needs a name; use it as a word of the command", s.part.rawKey)
 		case placeArithmetic:
-			val := evalShellSlotValue(s.part, c, &valBuf)
-			if n := strings.TrimSpace(val); n != "" {
-				if _, err := strconv.ParseInt(n, 10, 64); err != nil {
-					return "", nil, fmt.Errorf("{{%s}} stands in a calculation but is not a whole number", s.part.rawKey)
-				}
-			}
+			stOff, vOff, endOff := appendShellEnvSlot(&arena, s.envPrefix, s.part, c)
+			arithChecks = append(arithChecks, arithCheck{spanIdx: len(spans), slotIdx: i})
+			spans = append(spans, [3]int{stOff, vOff, endOff})
 			out.WriteString(s.renderRef)
-			env = append(env, s.envPrefix+val)
 		case placeQuotedHeredoc:
-			val := evalShellSlotValue(s.part, c, &valBuf)
 			// Nothing is expanded here, so the value itself has to stand here.
 			from := out.Len()
-			out.WriteString(val)
+			s.part.write(&out, c)
 			texts = append(texts, heredocText{slot: s, from: from, to: out.Len()})
 		default:
-			val := evalShellSlotValue(s.part, c, &valBuf)
+			stOff, vOff, endOff := appendShellEnvSlot(&arena, s.envPrefix, s.part, c)
+			spans = append(spans, [3]int{stOff, vOff, endOff})
 			out.WriteString(s.renderRef)
-			env = append(env, s.envPrefix+val)
 		}
 	}
 	out.WriteString(st.tail)
 	rendered = out.String()
+	if strings.IndexByte(rendered, 0) >= 0 {
+		// Rare case: a quoted heredoc value contained NUL bytes.
+		var clean strings.Builder
+		clean.Grow(len(rendered))
+		last := 0
+		for i := range texts {
+			t := &texts[i]
+			origTo := t.to
+			clean.WriteString(rendered[last:t.from])
+			newFrom := clean.Len()
+			clean.WriteString(stripNULs(rendered[t.from:origTo]))
+			t.from, t.to = newFrom, clean.Len()
+			last = origTo
+		}
+		clean.WriteString(rendered[last:])
+		rendered = clean.String()
+	}
+	if len(spans) > 0 {
+		packed := arena.String()
+		for _, ac := range arithChecks {
+			sp := spans[ac.spanIdx]
+			val := stripNULs(packed[sp[1]:sp[2]])
+			if n := strings.TrimSpace(val); n != "" {
+				if _, err := strconv.ParseInt(n, 10, 64); err != nil {
+					return "", nil, fmt.Errorf("{{%s}} stands in a calculation but is not a whole number", st.slots[ac.slotIdx].part.rawKey)
+				}
+			}
+		}
+		env = make([]string, len(spans))
+		for i, sp := range spans {
+			entry := packed[sp[0]:sp[2]]
+			if strings.IndexByte(entry, 0) >= 0 {
+				entry = stripNULs(entry)
+			}
+			env[i] = entry
+		}
+	}
 	for _, t := range texts {
 		if t.endsText(rendered) {
 			return "", nil, fmt.Errorf("the value of {{%s}} makes the line %q, which ends the text it stands in", t.slot.part.rawKey, t.slot.delimiter)

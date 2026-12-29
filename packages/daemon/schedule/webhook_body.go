@@ -5,15 +5,21 @@ package schedule
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -24,10 +30,190 @@ const (
 	webhookBodyFieldLimit = 2000
 	// webhookBodyFields is how many different placeholders of one prompt are filled.
 	webhookBodyFields = 32
+
+	maxWebhookPromptCache = 1024
 )
 
 // webhookPlaceholder matches {{payload}} and {{payload.some.field}} in a schedule's prompt; items of a list are named by their index, as in commits.0.message or commits[0].message.
 var webhookPlaceholder = regexp.MustCompile(`\{\{\s*payload((?:\.[\pL\pN_-]+|\[\d+\])*)\s*\}\}`)
+
+type compiledWebhookPrompt struct {
+	literals  []string
+	paths     []string
+	unique    []string
+	needWhole bool
+	topKeys   map[string]struct{}
+}
+
+type webhookBodyDecodeScratch struct {
+	br  bytes.Reader
+	dec jsontext.Decoder
+}
+
+type webhookBodyEncodeScratch struct {
+	buf bytes.Buffer
+	enc jsontext.Encoder
+}
+
+var (
+	webhookPromptCacheMu sync.RWMutex
+	webhookPromptCache   = make(map[string]*compiledWebhookPrompt, 32)
+
+	webhookBodyDecOpts = jsonv2.JoinOptions(
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
+	webhookBodyEncOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsontext.EscapeForHTML(false),
+		jsontext.WithIndent("  "),
+	)
+	webhookBodyDecPool = sync.Pool{
+		New: func() any {
+			return &webhookBodyDecodeScratch{}
+		},
+	}
+	webhookBodyEncPool = sync.Pool{
+		New: func() any {
+			pe := &webhookBodyEncodeScratch{}
+			pe.buf.Grow(512)
+			return pe
+		},
+	}
+)
+
+func getCompiledWebhookPrompt(prompt string) *compiledWebhookPrompt {
+	if !strings.Contains(prompt, "{{") {
+		return nil
+	}
+	webhookPromptCacheMu.RLock()
+	cp, ok := webhookPromptCache[prompt]
+	webhookPromptCacheMu.RUnlock()
+	if ok {
+		return cp
+	}
+	locs := webhookPlaceholder.FindAllStringSubmatchIndex(prompt, -1)
+	if len(locs) == 0 {
+		cp = nil
+	} else {
+		cp = &compiledWebhookPrompt{
+			literals: make([]string, 0, len(locs)+1),
+			paths:    make([]string, 0, len(locs)),
+			unique:   make([]string, 0, min(len(locs), webhookBodyFields)),
+		}
+		seen := make(map[string]struct{}, min(len(locs), webhookBodyFields))
+		last := 0
+		for _, loc := range locs {
+			cp.literals = append(cp.literals, prompt[last:loc[0]])
+			p := bodyPath(prompt[loc[2]:loc[3]])
+			cp.paths = append(cp.paths, p)
+			if _, dup := seen[p]; !dup && len(cp.unique) < webhookBodyFields {
+				seen[p] = struct{}{}
+				cp.unique = append(cp.unique, p)
+				if p == "" {
+					cp.needWhole = true
+				} else {
+					top, _, _ := strings.Cut(p, ".")
+					if cp.topKeys == nil {
+						cp.topKeys = make(map[string]struct{}, 8)
+					}
+					cp.topKeys[top] = struct{}{}
+				}
+			}
+			last = loc[1]
+		}
+		cp.literals = append(cp.literals, prompt[last:])
+	}
+	webhookPromptCacheMu.Lock()
+	if len(webhookPromptCache) >= maxWebhookPromptCache {
+		clear(webhookPromptCache)
+	}
+	webhookPromptCache[prompt] = cp
+	webhookPromptCacheMu.Unlock()
+	return cp
+}
+
+func decodeWebhookJSON(dec *jsontext.Decoder, topFilter map[string]struct{}, depth int) (any, error) {
+	if depth > 256 {
+		return nil, errors.New("json nesting too deep")
+	}
+	switch dec.PeekKind() {
+	case '{':
+		if _, err := dec.ReadToken(); err != nil {
+			return nil, err
+		}
+		m := make(map[string]any)
+		for dec.PeekKind() != '}' {
+			kTok, err := dec.ReadToken()
+			if err != nil {
+				return nil, err
+			}
+			key := kTok.String()
+			if topFilter != nil {
+				if _, want := topFilter[key]; !want {
+					if err := dec.SkipValue(); err != nil {
+						return nil, err
+					}
+					continue
+				}
+			}
+			v, err := decodeWebhookJSON(dec, nil, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			m[key] = v
+		}
+		if _, err := dec.ReadToken(); err != nil {
+			return nil, err
+		}
+		return m, nil
+	case '[':
+		if _, err := dec.ReadToken(); err != nil {
+			return nil, err
+		}
+		arr := make([]any, 0)
+		for dec.PeekKind() != ']' {
+			v, err := decodeWebhookJSON(dec, nil, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			arr = append(arr, v)
+		}
+		if _, err := dec.ReadToken(); err != nil {
+			return nil, err
+		}
+		return arr, nil
+	case '"':
+		tok, err := dec.ReadToken()
+		if err != nil {
+			return nil, err
+		}
+		return tok.String(), nil
+	case '0':
+		raw, err := dec.ReadValue()
+		if err != nil {
+			return nil, err
+		}
+		return json.Number(raw), nil
+	case 't', 'f':
+		tok, err := dec.ReadToken()
+		if err != nil {
+			return nil, err
+		}
+		return tok.Bool(), nil
+	case 'n':
+		if _, err := dec.ReadToken(); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	default:
+		_, err := dec.ReadToken()
+		if err != nil {
+			return nil, err
+		}
+		return nil, errors.New("unexpected json token")
+	}
+}
 
 // WebhookBody is the request body a sender means: GitHub sends its JSON as the only field of a form unless the hook is set to JSON.
 func WebhookBody(h http.Header, body []byte) []byte {
@@ -50,29 +236,33 @@ func WebhookBody(h http.Header, body []byte) []byte {
 
 // webhookBodyValues reads from a request body what the placeholders of a prompt ask for. A prompt without one keeps nothing of the body.
 func webhookBodyValues(prompt string, body []byte) map[string]string {
-	if !strings.Contains(prompt, "{{") {
-		return nil
-	}
-	asked := webhookPlaceholder.FindAllStringSubmatchIndex(prompt, -1)
-	if len(asked) == 0 {
+	cp := getCompiledWebhookPrompt(prompt)
+	if cp == nil {
 		return nil
 	}
 	// Strings have to be decoded before cleanBodyText sees them: it does not know a credential in which a character is escaped.
-	doc := any(string(body))
-	if json.Valid(body) {
-		dec := json.NewDecoder(bytes.NewReader(body))
-		dec.UseNumber()
-		doc = nil
-		if dec.Decode(&doc) != nil {
-			doc = string(body)
+	var doc any
+	sc := webhookBodyDecPool.Get().(*webhookBodyDecodeScratch)
+	sc.br.Reset(body)
+	sc.dec.Reset(&sc.br, webhookBodyDecOpts)
+	var topFilter map[string]struct{}
+	if !cp.needWhole {
+		topFilter = cp.topKeys
+	}
+	parsed, err := decodeWebhookJSON(&sc.dec, topFilter, 0)
+	if err == nil {
+		if _, eofErr := sc.dec.ReadToken(); !errors.Is(eofErr, io.EOF) {
+			err = errors.New("trailing json tokens")
 		}
 	}
-	values := make(map[string]string, min(len(asked), webhookBodyFields))
-	for _, loc := range asked {
-		path := bodyPath(prompt[loc[2]:loc[3]])
-		if _, done := values[path]; done || len(values) == webhookBodyFields {
-			continue
-		}
+	webhookBodyDecPool.Put(sc)
+	if err != nil {
+		doc = string(body)
+	} else {
+		doc = parsed
+	}
+	values := make(map[string]string, len(cp.unique))
+	for _, path := range cp.unique {
 		limit := webhookBodyFieldLimit
 		if path == "" {
 			limit = webhookBodyLimit
@@ -145,14 +335,18 @@ func bodyText(v any) string {
 		}
 		return "false"
 	}
-	var b strings.Builder
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if enc.Encode(v) != nil {
-		return ""
+	pe := webhookBodyEncPool.Get().(*webhookBodyEncodeScratch)
+	pe.buf.Reset()
+	pe.enc.Reset(&pe.buf, webhookBodyEncOpts)
+	err := jsonv2.MarshalEncode(&pe.enc, v)
+	var out string
+	if err == nil {
+		out = pe.buf.String()
 	}
-	return b.String()
+	if pe.buf.Cap() <= 64<<10 {
+		webhookBodyEncPool.Put(pe)
+	}
+	return out
 }
 
 // cleanBodyText makes text of a request body safe to put into a prompt: no control characters apart from line breaks and tabs, credentials redacted, at most limit bytes.
@@ -215,22 +409,17 @@ func cleanBodyText(s string, limit int) string {
 
 // fillPayload puts the values of a run's event where the prompt asks for them, each inside the event's tag. A run without a webhook event, by hand or by the clock, says that there is none.
 func fillPayload(prompt string, trigger *protocol.ScheduleRunTrigger, tag string) string {
-	if !strings.Contains(prompt, "{{") {
-		return prompt
-	}
-	locs := webhookPlaceholder.FindAllStringSubmatchIndex(prompt, -1)
-	if len(locs) == 0 {
+	cp := getCompiledWebhookPrompt(prompt)
+	if cp == nil {
 		return prompt
 	}
 	var b strings.Builder
-	b.Grow(len(prompt) + len(locs)*(len(tag)*2+16))
-	last := 0
-	for _, loc := range locs {
-		b.WriteString(prompt[last:loc[0]])
+	b.Grow(len(prompt) + len(cp.paths)*(len(tag)*2+16))
+	for i, path := range cp.paths {
+		b.WriteString(cp.literals[i])
 		if trigger == nil || trigger.Source != protocol.ScheduleTriggerWebhook {
 			b.WriteString("(no payload: a webhook did not start this run)")
 		} else {
-			path := bodyPath(prompt[loc[2]:loc[3]])
 			value := trigger.Payload[path]
 			if value == "" {
 				b.WriteString("(not in the payload)")
@@ -250,8 +439,7 @@ func fillPayload(prompt string, trigger *protocol.ScheduleRunTrigger, tag string
 				b.WriteByte('>')
 			}
 		}
-		last = loc[1]
 	}
-	b.WriteString(prompt[last:])
+	b.WriteString(cp.literals[len(cp.paths)])
 	return b.String()
 }

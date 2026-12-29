@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
@@ -247,7 +248,68 @@ var (
 		jsontext.AllowInvalidUTF8(true),
 	)
 	hookIndentOpts = jsonv2.JoinOptions(hookKeepOpts, jsontext.WithIndent("  "))
+
+	hookDecPool = sync.Pool{
+		New: func() any {
+			return &pooledHookDecoder{}
+		},
+	}
+	hookEncPool = sync.Pool{
+		New: func() any {
+			pe := &pooledHookEncoder{}
+			pe.buf.Grow(2048)
+			return pe
+		},
+	}
+	hookGroupCache sync.Map // hookGroupKey -> json.RawMessage
+	hookMarkerMap  sync.Map // providerID -> "hooks " + shellToken(id)
 )
+
+type pooledHookDecoder struct {
+	br  bytes.Reader
+	dec jsontext.Decoder
+}
+
+type pooledHookEncoder struct {
+	buf bytes.Buffer
+	enc jsontext.Encoder
+}
+
+type hookGroupKey struct {
+	providerID     string
+	event          string
+	windowsCommand bool
+}
+
+func (p *Provider) ownHookMarker() string {
+	if v, ok := hookMarkerMap.Load(p.ID); ok {
+		return v.(string)
+	}
+	marker := "hooks " + shellToken(p.ID)
+	hookMarkerMap.Store(p.ID, marker)
+	return marker
+}
+
+func (p *Provider) installHookGroupJSON(event string) json.RawMessage {
+	key := hookGroupKey{providerID: p.ID, event: event, windowsCommand: p.windowsCommand}
+	if v, ok := hookGroupCache.Load(key); ok {
+		return v.(json.RawMessage)
+	}
+	entry := hookCommandEntry{
+		Type:    "command",
+		Command: p.ShellCommand(event),
+		Timeout: 10,
+	}
+	if p.windowsCommand {
+		entry.CommandWindows = p.WindowsCommand(event)
+	}
+	raw := mustMarshal(hookGroupEntry{
+		Matcher: "",
+		Hooks:   []hookCommandEntry{entry},
+	})
+	hookGroupCache.Store(key, raw)
+	return raw
+}
 
 type hookCommandEntry struct {
 	Type           string `json:"type"`
@@ -268,7 +330,7 @@ func (p *Provider) isOwnHookResult(h gjson.Result) bool {
 	if !strings.Contains(h.Raw, "KAJI_HOOK_CLI") && !strings.Contains(h.Raw, `\u`) {
 		return false
 	}
-	marker := "hooks " + shellToken(p.ID)
+	marker := p.ownHookMarker()
 	for _, key := range [...]string{"command", "commandWindows", "command_windows"} {
 		val := h.Get(key)
 		if val.Type == gjson.String && strings.Contains(val.Str, "KAJI_HOOK_CLI") && strings.Contains(val.Str, marker) {
@@ -330,18 +392,7 @@ func (p *Provider) updateConfig(path string, install bool) (bool, error) {
 			}
 		}
 		if install {
-			entry := hookCommandEntry{
-				Type:    "command",
-				Command: p.ShellCommand(event),
-				Timeout: 10,
-			}
-			if p.windowsCommand {
-				entry.CommandWindows = p.WindowsCommand(event)
-			}
-			kept = append(kept, mustMarshal(hookGroupEntry{
-				Matcher: "",
-				Hooks:   []hookCommandEntry{entry},
-			}))
+			kept = append(kept, p.installHookGroupJSON(event))
 		}
 		if len(kept) > 0 {
 			hooks.set(event, marshalArray(kept))
@@ -354,18 +405,35 @@ func (p *Provider) updateConfig(path string, install bool) (bool, error) {
 	} else {
 		root.remove("hooks")
 	}
-	var out bytes.Buffer
-	out.Grow(len(raw) + 256)
-	if err := root.encodeIndented(&out); err != nil {
+	pe := hookEncPool.Get().(*pooledHookEncoder)
+	pe.buf.Reset()
+	if pe.buf.Cap() < len(raw)+256 {
+		pe.buf.Grow(len(raw) + 256)
+	}
+	err = root.encodeIndentedWith(pe)
+	if err != nil {
+		if pe.buf.Cap() <= 256<<10 {
+			hookEncPool.Put(pe)
+		}
 		return false, err
 	}
 	if raw == nil && !install {
+		if pe.buf.Cap() <= 256<<10 {
+			hookEncPool.Put(pe)
+		}
 		return false, nil
 	}
-	if raw != nil && bytes.Equal(raw, out.Bytes()) {
+	if raw != nil && bytes.Equal(raw, pe.buf.Bytes()) {
+		if pe.buf.Cap() <= 256<<10 {
+			hookEncPool.Put(pe)
+		}
 		return false, nil
 	}
-	return writeIfChanged(path, out.Bytes())
+	outBytes := bytes.Clone(pe.buf.Bytes())
+	if pe.buf.Cap() <= 256<<10 {
+		hookEncPool.Put(pe)
+	}
+	return writeIfChanged(path, outBytes)
 }
 
 // writeIfChanged writes data to path through a private temporary file unless the file holds it already.
@@ -417,8 +485,11 @@ func parseObject(raw []byte) (*object, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return &object{}, nil
 	}
-	dec := jsontext.NewDecoder(bytes.NewReader(raw), hookDecodeOpts)
-	tok, err := dec.ReadToken()
+	pd := hookDecPool.Get().(*pooledHookDecoder)
+	defer hookDecPool.Put(pd)
+	pd.br.Reset(raw)
+	pd.dec.Reset(&pd.br, hookDecodeOpts)
+	tok, err := pd.dec.ReadToken()
 	if err != nil {
 		return nil, err
 	}
@@ -426,19 +497,22 @@ func parseObject(raw []byte) (*object, error) {
 		return nil, errors.New("not a JSON object")
 	}
 	o := &object{}
-	for dec.PeekKind() != '}' {
-		keyTok, err := dec.ReadToken()
+	slab := make([]byte, 0, len(raw))
+	for pd.dec.PeekKind() != '}' {
+		keyTok, err := pd.dec.ReadToken()
 		if err != nil {
 			return nil, err
 		}
 		key := keyTok.String()
-		val, err := dec.ReadValue()
+		val, err := pd.dec.ReadValue()
 		if err != nil {
 			return nil, err
 		}
-		o.set(key, json.RawMessage(bytes.Clone(val)))
+		off := len(slab)
+		slab = append(slab, val...)
+		o.set(key, json.RawMessage(slab[off:len(slab):len(slab)]))
 	}
-	if _, err := dec.ReadToken(); err != nil {
+	if _, err := pd.dec.ReadToken(); err != nil {
 		return nil, err
 	}
 	return o, nil
@@ -448,8 +522,26 @@ func parseArray(raw json.RawMessage) []json.RawMessage {
 	if len(raw) == 0 {
 		return nil
 	}
+	pd := hookDecPool.Get().(*pooledHookDecoder)
+	defer hookDecPool.Put(pd)
+	pd.br.Reset(raw)
+	pd.dec.Reset(&pd.br, hookDecodeOpts)
+	tok, err := pd.dec.ReadToken()
+	if err != nil || tok.Kind() != '[' {
+		return nil
+	}
 	var out []json.RawMessage
-	if jsonv2.Unmarshal(raw, &out, hookDecodeOpts) != nil {
+	slab := make([]byte, 0, len(raw))
+	for pd.dec.PeekKind() != ']' {
+		val, err := pd.dec.ReadValue()
+		if err != nil {
+			return nil
+		}
+		off := len(slab)
+		slab = append(slab, val...)
+		out = append(out, json.RawMessage(slab[off:len(slab):len(slab)]))
+	}
+	if _, err := pd.dec.ReadToken(); err != nil {
 		return nil
 	}
 	return out
@@ -541,27 +633,58 @@ func (o *object) encodeIndented(buf *bytes.Buffer) error {
 	return o.writeTo(enc)
 }
 
+func (o *object) encodeIndentedWith(pe *pooledHookEncoder) error {
+	pe.enc.Reset(&pe.buf, hookIndentOpts)
+	return o.writeTo(&pe.enc)
+}
+
 func (o *object) marshal() json.RawMessage {
-	est := 2
-	for _, m := range o.members {
-		est += len(m.key) + len(m.value) + 4
-	}
-	var buf bytes.Buffer
-	buf.Grow(est)
-	enc := jsontext.NewEncoder(&buf, hookKeepOpts)
-	if err := o.writeTo(enc); err != nil {
+	pe := hookEncPool.Get().(*pooledHookEncoder)
+	pe.buf.Reset()
+	pe.enc.Reset(&pe.buf, hookKeepOpts)
+	if err := o.writeTo(&pe.enc); err != nil {
+		if pe.buf.Cap() <= 256<<10 {
+			hookEncPool.Put(pe)
+		}
 		panic(err)
 	}
-	return bytes.TrimSuffix(buf.Bytes(), []byte{'\n'})
+	res := bytes.Clone(bytes.TrimSuffix(pe.buf.Bytes(), []byte{'\n'}))
+	if pe.buf.Cap() <= 256<<10 {
+		hookEncPool.Put(pe)
+	}
+	return res
 }
 
 // marshalArray is the counterpart of parseArray.
 func marshalArray(values []json.RawMessage) json.RawMessage {
-	b, err := jsonv2.Marshal(values, hookKeepOpts)
-	if err != nil {
+	pe := hookEncPool.Get().(*pooledHookEncoder)
+	pe.buf.Reset()
+	pe.enc.Reset(&pe.buf, hookKeepOpts)
+	if err := pe.enc.WriteToken(jsontext.BeginArray); err != nil {
+		if pe.buf.Cap() <= 256<<10 {
+			hookEncPool.Put(pe)
+		}
 		panic(err)
 	}
-	return b
+	for _, v := range values {
+		if err := pe.enc.WriteValue(jsontext.Value(v)); err != nil {
+			if pe.buf.Cap() <= 256<<10 {
+				hookEncPool.Put(pe)
+			}
+			panic(err)
+		}
+	}
+	if err := pe.enc.WriteToken(jsontext.EndArray); err != nil {
+		if pe.buf.Cap() <= 256<<10 {
+			hookEncPool.Put(pe)
+		}
+		panic(err)
+	}
+	res := bytes.Clone(bytes.TrimSuffix(pe.buf.Bytes(), []byte{'\n'}))
+	if pe.buf.Cap() <= 256<<10 {
+		hookEncPool.Put(pe)
+	}
+	return res
 }
 
 func mustMarshal(v any) json.RawMessage {

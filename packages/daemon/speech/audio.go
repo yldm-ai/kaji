@@ -388,7 +388,16 @@ func decodePCM16LEInto(dst []int16, raw []byte) ([]int16, error) {
 	}
 	if n > 0 {
 		_ = raw[n*2-1]
-		for i := range dst {
+		_ = dst[n-1]
+		i := 0
+		for ; i+3 < n; i += 4 {
+			v := binary.LittleEndian.Uint64(raw[i*2:])
+			dst[i] = int16(v)
+			dst[i+1] = int16(v >> 16)
+			dst[i+2] = int16(v >> 32)
+			dst[i+3] = int16(v >> 48)
+		}
+		for ; i < n; i++ {
 			dst[i] = int16(binary.LittleEndian.Uint16(raw[i*2:]))
 		}
 	}
@@ -461,8 +470,17 @@ func EncodeWAV16(samples []int16, sampleRate int) []byte {
 	if len(samples) > 0 {
 		pcm := out[44:]
 		_ = pcm[dataSize-1]
-		for i, v := range samples {
-			binary.LittleEndian.PutUint16(pcm[i*2:], uint16(v))
+		n := len(samples)
+		i := 0
+		for ; i+3 < n; i += 4 {
+			v := uint64(uint16(samples[i])) |
+				uint64(uint16(samples[i+1]))<<16 |
+				uint64(uint16(samples[i+2]))<<32 |
+				uint64(uint16(samples[i+3]))<<48
+			binary.LittleEndian.PutUint64(pcm[i*2:], v)
+		}
+		for ; i < n; i++ {
+			binary.LittleEndian.PutUint16(pcm[i*2:], uint16(samples[i]))
 		}
 	}
 	return out
@@ -509,7 +527,16 @@ func DecodeWAVPCM16(data []byte) ([]int16, int, error) {
 	switch ch {
 	case 1:
 		_ = pcm[frames*2-1]
-		for i := range out {
+		_ = out[frames-1]
+		i := 0
+		for ; i+3 < frames; i += 4 {
+			v := binary.LittleEndian.Uint64(pcm[i*2:])
+			out[i] = int16(v)
+			out[i+1] = int16(v >> 16)
+			out[i+2] = int16(v >> 32)
+			out[i+3] = int16(v >> 48)
+		}
+		for ; i < frames; i++ {
 			out[i] = int16(binary.LittleEndian.Uint16(pcm[i*2:]))
 		}
 	case 2:

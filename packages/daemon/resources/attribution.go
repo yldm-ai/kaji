@@ -57,11 +57,15 @@ type attribution struct {
 	gone []Owner
 }
 
+type pidEntry struct {
+	key int32
+	val int32
+}
+
 // pidMap is a reusable open-addressed hash table for positive int32 PIDs (0 marks empty).
 type pidMap struct {
-	keys []int32
-	vals []int32
-	mask uint32
+	entries []pidEntry
+	mask    uint32
 }
 
 func (m *pidMap) reset(n int) {
@@ -69,25 +73,23 @@ func (m *pidMap) reset(n int) {
 	for need < n*2 {
 		need <<= 1
 	}
-	if cap(m.keys) < need {
-		m.keys = make([]int32, need)
-		m.vals = make([]int32, need)
+	if cap(m.entries) < need {
+		m.entries = make([]pidEntry, need)
 	} else {
-		m.keys = m.keys[:need]
-		m.vals = m.vals[:need]
-		clear(m.keys)
+		m.entries = m.entries[:need]
+		clear(m.entries)
 	}
 	m.mask = uint32(need - 1)
 }
 
 func (m *pidMap) set(pid int32, idx int32) {
+	entries := m.entries
 	mask := m.mask
 	slot := (uint32(pid) * 2654435761) & mask
 	for {
-		k := m.keys[slot]
+		k := entries[slot].key
 		if k == 0 || k == pid {
-			m.keys[slot] = pid
-			m.vals[slot] = idx
+			entries[slot] = pidEntry{key: pid, val: idx}
 			return
 		}
 		slot = (slot + 1) & mask
@@ -95,14 +97,15 @@ func (m *pidMap) set(pid int32, idx int32) {
 }
 
 func (m *pidMap) get(pid int32) (int32, bool) {
+	entries := m.entries
 	mask := m.mask
 	slot := (uint32(pid) * 2654435761) & mask
 	for {
-		k := m.keys[slot]
-		if k == pid {
-			return m.vals[slot], true
+		e := entries[slot]
+		if e.key == pid {
+			return e.val, true
 		}
-		if k == 0 {
+		if e.key == 0 {
 			return 0, false
 		}
 		slot = (slot + 1) & mask

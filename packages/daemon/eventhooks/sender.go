@@ -26,6 +26,7 @@ import (
 
 	"github.com/cenkalti/backoff/v5"
 	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/schedule"
@@ -135,7 +136,38 @@ var (
 	hdrContentTypeJSON     = []string{"application/json"}
 	hdrUserAgentKaji       = []string{"Kaji"}
 	genericTimestampHeader = schedule.WebhookTimestampHeader(protocol.WebhookPresetGenericHMAC)
+	eventEncPool           = sync.Pool{
+		New: func() any {
+			pe := &pooledEventEncoder{}
+			pe.buf.Grow(1024)
+			return pe
+		},
+	}
 )
+
+type pooledEventEncoder struct {
+	buf bytes.Buffer
+	enc jsontext.Encoder
+}
+
+func marshalEventJSON(ev *protocol.HookEvent) ([]byte, error) {
+	pe := eventEncPool.Get().(*pooledEventEncoder)
+	pe.buf.Reset()
+	pe.enc.Reset(&pe.buf, eventJSONMarshalOpts)
+	err := jsonv2.MarshalEncode(&pe.enc, ev)
+	var out []byte
+	if err == nil {
+		raw := pe.buf.Bytes()
+		if len(raw) > 0 && raw[len(raw)-1] == '\n' {
+			raw = raw[:len(raw)-1]
+		}
+		out = bytes.Clone(raw)
+	}
+	if pe.buf.Cap() <= 128<<10 {
+		eventEncPool.Put(pe)
+	}
+	return out, err
+}
 
 // postRequest is one request with its body and headers. It is made anew for each: the transport may still read an earlier one after Do returned an error.
 type postRequest struct {
@@ -390,7 +422,7 @@ func (s *Sender) Test(ctx context.Context, ev protocol.HookEvent) (protocol.Hook
 		ev.ServerID = s.serverID
 	}
 	ev.Severity, ev.Summary = ev.Level(), ev.Describe()
-	body, err := jsonv2.Marshal(ev, eventJSONMarshalOpts)
+	body, err := marshalEventJSON(&ev)
 	if err != nil {
 		return ev, 0, err
 	}
@@ -605,7 +637,7 @@ func (s *Sender) run() {
 			return
 		}
 		important := ev.Important()
-		body, err := jsonv2.Marshal(ev, eventJSONMarshalOpts)
+		body, err := marshalEventJSON(&ev)
 		if err == nil {
 			err = s.deliver(delivery{id: ev.ID, eventType: ev.Type, severity: ev.Severity, body: body, important: important, at: ev.Time, outdated: func() bool { return s.outdated(ev) }})
 		}

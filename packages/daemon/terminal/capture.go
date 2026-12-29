@@ -31,7 +31,7 @@ func stripANSI(s string) string {
 		return s
 	}
 	bp, buf := getCaptureScratch(len(s))
-	out := stripANSIVT([]byte(s), buf)
+	out := stripANSIVTString(s, buf)
 	res := string(out)
 	putCaptureScratch(bp, buf)
 	return res
@@ -61,6 +61,34 @@ func eraseCells(b []byte, cells int) int {
 	return w
 }
 
+// groundCopyByte and oscStayByte are derived directly from charmbracelet/x/ansi/parser.Table
+// at init time so GroundState plain runs and ASCII OSC payloads can be skipped cleanly without
+// re-implementing VT transition rules.
+var (
+	groundCopyByte [256]bool
+	oscStayByte    [256]bool
+	groundDropCR   bool
+)
+
+func init() {
+	for b := range 256 {
+		st, act := parser.Table.Transition(parser.GroundState, byte(b))
+		if st == parser.GroundState && (act == parser.PrintAction || act == parser.ExecuteAction) {
+			if b == '\r' {
+				groundDropCR = true
+			} else if b != '\b' {
+				groundCopyByte[b] = true
+			}
+		}
+		if b < utf8.RuneSelf {
+			ost, oact := parser.Table.Transition(parser.OscStringState, byte(b))
+			if ost == parser.OscStringState && oact != parser.CollectAction && oact != parser.PrintAction && oact != parser.ExecuteAction {
+				oscStayByte[b] = true
+			}
+		}
+	}
+}
+
 func stripANSIVT(s, dst []byte) []byte {
 	if cap(dst) >= len(s) {
 		dst = dst[:len(s)]
@@ -77,6 +105,30 @@ func stripANSIVT(s, dst []byte) []byte {
 
 	n := len(s)
 	for i := 0; i < n; {
+		if pstate == parser.GroundState {
+			start := i
+			for i < n && groundCopyByte[s[i]] {
+				i++
+			}
+			if i > start {
+				w += copy(dst[w:], s[start:i])
+			}
+			if i >= n {
+				break
+			}
+			if groundDropCR && s[i] == '\r' {
+				i++
+				continue
+			}
+		} else if pstate == parser.OscStringState {
+			for i < n && oscStayByte[s[i]] {
+				i++
+			}
+			if i >= n {
+				break
+			}
+		}
+
 		b := s[i]
 		i++
 
@@ -133,9 +185,107 @@ func stripANSIVT(s, dst []byte) []byte {
 	return dst[:w]
 }
 
+func stripANSIVTString(s string, dst []byte) []byte {
+	if cap(dst) >= len(s) {
+		dst = dst[:len(s)]
+	} else {
+		dst = make([]byte, len(s))
+	}
+
+	var (
+		w      int
+		ri     int
+		rw     int
+		pstate = parser.GroundState
+	)
+
+	n := len(s)
+	for i := 0; i < n; {
+		if pstate == parser.GroundState {
+			start := i
+			for i < n && groundCopyByte[s[i]] {
+				i++
+			}
+			if i > start {
+				w += copy(dst[w:], s[start:i])
+			}
+			if i >= n {
+				break
+			}
+			if groundDropCR && s[i] == '\r' {
+				i++
+				continue
+			}
+		} else if pstate == parser.OscStringState {
+			for i < n && oscStayByte[s[i]] {
+				i++
+			}
+			if i >= n {
+				break
+			}
+		}
+
+		b := s[i]
+		i++
+
+		if pstate == parser.Utf8State {
+			dst[w] = b
+			w++
+			ri++
+			if ri < rw {
+				continue
+			}
+			pstate = parser.GroundState
+			ri = 0
+			rw = 0
+			continue
+		}
+
+		// A character's later bytes are no controls, though they may look like 8-bit ones (e.g. 本 holds 0x9c, which ends an OSC/DCS string).
+		if (pstate == parser.OscStringState || pstate == parser.DcsStringState || pstate == parser.SosStringState || pstate == parser.PmStringState || pstate == parser.ApcStringState) && b >= 0xc2 && b <= 0xf4 {
+			if r, sz := utf8.DecodeRuneInString(s[i-1:]); r != utf8.RuneError && sz > 1 {
+				i += sz - 1
+				continue
+			}
+		}
+
+		state, action := parser.Table.Transition(pstate, b)
+		switch action {
+		case parser.CollectAction:
+			if state == parser.Utf8State {
+				rw = utf8LeadLen(b)
+				dst[w] = b
+				w++
+				ri++
+			}
+		case parser.PrintAction, parser.ExecuteAction:
+			switch b {
+			case '\r':
+			case '\b':
+				run := 1
+				for i < n && s[i] == '\b' {
+					run++
+					i++
+				}
+				w = eraseCells(dst[:w], run)
+			default:
+				dst[w] = b
+				w++
+			}
+		}
+		if pstate != parser.Utf8State {
+			pstate = state
+		}
+	}
+
+	return dst[:w]
+}
+
+const maxCaptureScratchBytes = 512 * 1024
+
 var captureScratchPool = sync.Pool{
 	New: func() any {
-		b := make([]byte, 0, maxScrollbackBytes)
+		b := make([]byte, 0, maxScrollbackBytes+4096)
 		return &b
 	},
 }
@@ -152,10 +302,10 @@ func getCaptureScratch(need int) (*[]byte, []byte) {
 }
 
 func putCaptureScratch(bp *[]byte, buf []byte) {
-	if cap(buf) <= maxScrollbackBytes {
+	if cap(buf) <= maxCaptureScratchBytes {
 		*bp = buf[:0]
 		captureScratchPool.Put(bp)
-	} else if cap(*bp) <= maxScrollbackBytes {
+	} else if cap(*bp) <= maxCaptureScratchBytes {
 		*bp = (*bp)[:0]
 		captureScratchPool.Put(bp)
 	}

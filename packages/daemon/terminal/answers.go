@@ -53,33 +53,40 @@ func (b *answerBook) scan(output []byte, subs map[string]*Subscriber) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.subs = subs
+	p := b.output
 	n := len(output)
-	for i := 0; i < n; i++ {
-		if b.output == nil || b.output.State() == parser.GroundState {
+	for i := 0; i < n; {
+		if p == nil || p.State() == parser.GroundState {
 			esc := bytes.IndexByte(output[i:], ansi.ESC)
 			if esc < 0 {
 				break
 			}
 			i += esc
+			if p == nil {
+				p = newAnswerParser()
+				p.SetHandler(ansi.Handler{
+					HandleCsi: func(cmd ansi.Cmd, params ansi.Params) {
+						if kind := csiQuestion(cmd, params); kind != "" {
+							b.askOne(kind)
+						}
+					},
+					HandleEsc: func(cmd ansi.Cmd) {
+						if cmd == 'Z' {
+							b.askOne("device")
+						}
+					},
+					HandleDcs: func(cmd ansi.Cmd, _ ansi.Params, data []byte) { b.ask(dcsQuestions(cmd, data)...) },
+					HandleOsc: func(cmd int, data []byte) { b.ask(oscKinds(cmd, data, true)...) },
+				})
+				b.output = p
+			}
 		}
-		if b.output == nil {
-			b.output = newAnswerParser()
-			b.output.SetHandler(ansi.Handler{
-				HandleCsi: func(cmd ansi.Cmd, params ansi.Params) {
-					if kind := csiQuestion(cmd, params); kind != "" {
-						b.askOne(kind)
-					}
-				},
-				HandleEsc: func(cmd ansi.Cmd) {
-					if cmd == 'Z' {
-						b.askOne("device")
-					}
-				},
-				HandleDcs: func(cmd ansi.Cmd, _ ansi.Params, data []byte) { b.ask(dcsQuestions(cmd, data)...) },
-				HandleOsc: func(cmd int, data []byte) { b.ask(oscKinds(cmd, data, true)...) },
-			})
+		p.Advance(output[i])
+		i++
+		for i < n && p.State() != parser.GroundState {
+			p.Advance(output[i])
+			i++
 		}
-		b.output.Advance(output[i])
 	}
 	b.subs = nil
 }
@@ -255,9 +262,11 @@ func (b *answerBook) answers(input []byte) (list []answer, ok bool) {
 	return list, true
 }
 
-// newAnswerParser returns a parser for the short sequences that questions and answers are.
+// newAnswerParser returns a parser for the short sequences that questions and answers are,
+// sizing its data buffer directly to 1 KiB instead of allocating and discarding the 64 KiB default.
 func newAnswerParser() *ansi.Parser {
-	p := ansi.NewParser()
+	p := new(ansi.Parser)
+	p.SetParamsSize(parser.MaxParamsSize)
 	p.SetDataSize(1024)
 	return p
 }
