@@ -488,7 +488,7 @@ func TestFreshQuestionBeatsReplayedBacklogAndResolves(t *testing.T) {
 	question := recv.wait("the fresh question", func(ev protocol.HookEvent) bool {
 		return ev.Type == protocol.HookSessionQuestion && ev.Session != nil && ev.Session.ID == id
 	})
-	if question.HostName == "" || question.Session.ID != id || question.NeedsInputSince == nil || len(question.Needs) == 0 || question.Needs[0].AgeSeconds < 0 {
+	if question.HostName == "" || question.Session.ID != id || question.NeedsInputSince == nil || len(question.Needs) == 0 || question.Needs[0].AgeSeconds < 0 || question.Needs[0].AgeSeconds > 2 {
 		t.Fatalf("question metadata = %+v", question)
 	}
 
