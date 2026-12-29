@@ -5,7 +5,7 @@ Kaji is a native reimplementation of [Paseo](https://github.com/getpaseo/paseo) 
 The Go workspace contains runnable apps (`apps/`) and shared libraries (`packages/`).
 
 - **`apps/internal/`** — What all clients share: the state of the app, screens and controls. Each client is a directory beside it with its own `main.go`, `nsgo.yaml` and private `internal/`, and all of them are one Go module
-- **`apps/companion/`** — The app for iPhone and iPad with a shell of its own. It is for looking at sessions, answering and approving, starting work and notifications. Phones and tablets keep the control room and its tabs in both orientations. Terminals, scripts and editing files are on the desktop
+- **`apps/companion/`** — The app for iPhone and iPad. Its shell, controls and pages are in `apps/internal/ui/phone`, for every client on phones to choose from. It is for looking at sessions, answering and approving, starting work and notifications. Phones and tablets keep the control room and its tabs in both orientations. Terminals, scripts and editing files are on the desktop
 - **`apps/studio/`** — Kaji Studio, the 3D world of [Skyport](skyport.md) with the desktop's console inside and its own releases
 - **`apps/ade/`** — Native NSGo app for macOS, Linux and the browser (`main.go`, `nsgo.yaml`, `resources/`):
   - Left sidebar with multi-host switcher, workspace labels, git diff stats, status dots, context menus, and Command Center (`⌘K`)

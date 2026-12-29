@@ -22,4 +22,4 @@ Status: implemented
 
 ## Verification
 
-- `TestComposerSaysWhatReturnDoes` in `internal/ui/desktop/workspace` and `TestPhoneThreadSheetsStayWithTheirConversation` in `apps/companion/internal/mobile/thread`.
+- `TestComposerSaysWhatReturnDoes` in `internal/ui/desktop/workspace` and `TestPhoneThreadSheetsStayWithTheirConversation` in `apps/internal/ui/phone/thread`.

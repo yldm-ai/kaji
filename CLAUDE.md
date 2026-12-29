@@ -7,8 +7,8 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
 - `apps`: One Go module for all clients. Each client is a directory with an `nsgo.yaml` and a `main` package, and keeps what only it has in an `internal/` of its own, which Go closes to the others:
   - `apps/ade`: The desktop app for macOS, Linux and the browser (the ADE). It opens the console, `apps/internal/ui/desktop`.
   - `apps/studio`: Kaji Studio, the 3D world with the same console inside, with its own bundle ID, `studio-v` tags and update feed. Only it has the shell of the world and the 3D scenes.
-  - `apps/companion`: The app for iPhone and iPad with its own shell and controls. Terminals, scripts and file editing stay out of it.
-- `apps/internal`: What the clients share: `state`, the screens and controls in `ui`, `uitest` with the scenarios of the tests. It knows no client. `apps/locales` and `apps/assets` hold their texts and icons.
+  - `apps/companion`: The app for iPhone and iPad for following and answering sessions away from the computer. It says which tabs and pages it shows and takes them from `apps/internal/ui/phone`. Terminals, scripts and file editing stay out of it.
+- `apps/internal`: What the clients share: `state`, the screens and controls in `ui`, `uitest` with the scenarios of the tests. Two layouts stand on them: `ui/desktop` for computers, and `ui/phone` for phones and tablets with its controls, pages and `shell`. It knows no client. `apps/locales` and `apps/assets` hold their texts and icons.
 - `apps/tools/kaji-stage`: A module of its own without private dependencies: the program that renders the preview of a 3D model.
 - `apps/cli`: Standalone `kaji` CLI and daemon runner (also bundled into desktop builds as `kaji-cli` via `apps/ade/nsgo.yaml`).
 - `apps/site`: Official Kaji website built with TanStack Start/Router/Query, Tailwind CSS v4, and Vite+ (`vp`).
@@ -24,7 +24,7 @@ Imports go one way: `protocol` and `sshtunnel` import nothing else of Kaji, `rel
 
 - Name a client after what it is for (`ade`, `companion`), never after a platform or the brand: there will be several for phones, and all are Kaji.
 - Make `apps/<name>` with `main.go`, `nsgo.yaml` (`i18n.dir: ../locales`, `resources: [../resources]`, icons from `../assets`), and its shell in `apps/<name>/internal`. It needs no `go.mod`. The build, `make check`, the backend's rollout and `apps/clients_test.go` find it by themselves.
-- Code that a second client needs moves from `apps/<name>/internal` to `apps/internal`. Shared code never asks which client it runs in: the client passes what differs, as an option or a value that its root provides. For a client on computers that is a `desktop.Client`, as `apps/studio/internal/shell` has one.
+- Code that a second client needs moves from `apps/<name>/internal` to `apps/internal`. Shared code never asks which client it runs in: the client passes what differs, as an option or a value that its root provides. For a client on computers that is a `desktop.Client`, as `apps/studio/internal/shell` has one. For a client on phones it is a `shell.Client` of `apps/internal/ui/phone/shell`, as `apps/companion/main.go` has one: its tabs, its theme, and the pages that it adds or replaces.
 - A client's tests give `fixture` its root in their `TestMain`, and run the shared scenarios that this client shows.
 
 ## Dependencies
