@@ -117,8 +117,12 @@ func (g GitHubApp) FindAccess(ctx context.Context, app protocol.CloudGitHubApp, 
 	if err != nil {
 		return GitHubAccess{}, err
 	}
-	var at *github.Installation
-	var out GitHubAccess
+	type candidate struct {
+		installation *github.Installation
+		repos        []string
+	}
+	var candidates []*candidate
+	byID := map[int64]*candidate{}
 	for _, full := range repos {
 		owner, name, _ := strings.Cut(full, "/")
 		found, resp, err := client.Apps.GetRepositoryInstallation(ctx, owner, name)
@@ -128,27 +132,52 @@ func (g GitHubApp) FindAccess(ctx context.Context, app protocol.CloudGitHubApp, 
 		if err != nil {
 			return GitHubAccess{}, err
 		}
-		if at == nil {
-			at = found
+		c := byID[found.GetID()]
+		if c == nil {
+			c = &candidate{installation: found}
+			byID[found.GetID()] = c
+			candidates = append(candidates, c)
 		}
-		if found.GetID() == at.GetID() {
-			out.Repos = append(out.Repos, full)
-		}
+		c.repos = append(c.repos, full)
 	}
-	if at == nil {
+	if len(candidates) == 0 {
 		return GitHubAccess{}, appRefusal(fmt.Sprintf("the GitHub App %d is not installed on %s", app.ID, strings.Join(repos, ", ")))
 	}
+	// Prefer an installation that can write, then one covering more requested
+	// repositories. The order remains the tie-breaker when both are equivalent.
+	best := candidates[0]
+	for _, c := range candidates[1:] {
+		if betterInstallation(c.installation, len(c.repos), best.installation, len(best.repos)) {
+			best = c
+		}
+	}
+	at := best.installation
 	has := at.GetPermissions()
 	if has.GetPullRequests() != "write" || has.GetContents() == "" {
 		return GitHubAccess{}, appRefusal("the GitHub App needs the permissions Pull requests: write and Contents: read")
 	}
 	// As much as the user granted the app, but only of what work on code needs: a node never administers a repository or reads its secrets.
-	out.Installation, out.Login = at.GetID(), at.GetAppSlug()+"[bot]"
+	out := GitHubAccess{Installation: at.GetID(), Login: at.GetAppSlug() + "[bot]"}
 	out.Permissions = &github.InstallationPermissions{
 		Contents: has.Contents, PullRequests: has.PullRequests, Workflows: has.Workflows, Issues: has.Issues,
 		Checks: has.Checks, Actions: has.Actions, Statuses: has.Statuses,
 	}
+	out.Repos = best.repos
 	return out, nil
+}
+
+func betterInstallation(a *github.Installation, aRepos int, b *github.Installation, bRepos int) bool {
+	aValid := a.GetPermissions().GetPullRequests() == "write" && a.GetPermissions().GetContents() != ""
+	bValid := b.GetPermissions().GetPullRequests() == "write" && b.GetPermissions().GetContents() != ""
+	if aValid != bValid {
+		return aValid
+	}
+	aWrite := a.GetPermissions().GetContents() == "write"
+	bWrite := b.GetPermissions().GetContents() == "write"
+	if aWrite != bWrite {
+		return aWrite
+	}
+	return aRepos > bRepos
 }
 
 func (g GitHubApp) IssueToken(ctx context.Context, app protocol.CloudGitHubApp, access GitHubAccess) (GitHubToken, error) {
@@ -306,13 +335,27 @@ func (m *Manager) identify(ctx context.Context, n *node, target sshtunnel.Target
 	return nil
 }
 
-// tokenRepos lists the repositories that a node's token is for. The one the node was made for comes first, since it decides on the installation.
+// tokenRepos lists the repositories that a node's token is for. A repository
+// from another owner that most recently needed access comes first, since its
+// installation decides the token; repositories of the node's own owner retain
+// the original order.
 func tokenRepos(rec store.CloudNodeRecord) []string {
 	repos := strings.Fields(rec.DeployRepos)
-	if own := gitHubRepo(rec.Node.Spec.Repo); own != "" {
-		repos = append([]string{own}, slices.DeleteFunc(repos, func(repo string) bool { return repo == own })...)
+	preferred := rec.TokenRepository
+	own := gitHubRepo(rec.Node.Spec.Repo)
+	if preferred == "" || own != "" && sameGitHubOwner(preferred, own) {
+		preferred = own
+	}
+	if preferred != "" {
+		repos = append([]string{preferred}, slices.DeleteFunc(repos, func(repo string) bool { return strings.EqualFold(repo, preferred) })...)
 	}
 	return repos
+}
+
+func sameGitHubOwner(a, b string) bool {
+	aOwner, _, aOK := strings.Cut(a, "/")
+	bOwner, _, bOK := strings.Cut(b, "/")
+	return aOK && bOK && strings.EqualFold(aOwner, bOwner)
 }
 
 // renewGitHub gives a node its next token when the last one is about to end, when the node has other repositories, and when the app may do something else than before.
