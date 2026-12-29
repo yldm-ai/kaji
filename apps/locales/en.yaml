@@ -7588,6 +7588,8 @@ browserForwardDenied:
   message: "This device may not open pages that run on {host}. To allow it, pair it again there with {role} access."
 browserForwardFailed:
   message: "Port {port} of {host} did not open: {error}"
+browserProxyFailed:
+  message: "Pages cannot load through {host}: {error}"
 voiceSTTEndpoint:
   message: Speech to text address
 voiceTTSEndpoint:

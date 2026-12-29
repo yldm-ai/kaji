@@ -7371,6 +7371,8 @@ browserForwardDenied:
   message: "このデバイスには {host} で動くページを開く権限がありません。許可するには、{host} で{role}の権限を選んでペアリングし直してください。"
 browserForwardFailed:
   message: "{host} のポート {port} を開けませんでした: {error}"
+browserProxyFailed:
+  message: "{host} 経由でページを読み込めません: {error}"
 voiceSTTEndpoint:
   message: 文字起こしの接続先
 voiceTTSEndpoint:

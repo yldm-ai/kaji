@@ -46,6 +46,36 @@ func TestBrowserTabOfAnotherComputerHasNoWebView(t *testing.T) {
 	}
 }
 
+// TestBrowserTabTakesANewWebView makes the web view of a tab again when its proxy has moved, which a web view takes only when it is made.
+func TestBrowserTabTakesANewWebView(t *testing.T) {
+	var id string
+	s, _ := startLive(t, nil, func(cx *core.Scope, app *state.AppState) core.Node {
+		id = app.Browser.OpenTab("w1", "https://example.com/", true, false).ID
+		return workspace.BrowserTabLayer(cx, app, id, workspace.BrowserTabLayerHooks{Visible: func() bool { return true }, OnMessage: func(string) {}, OnLoad: func() {}})
+	})
+	webView := "id:browser-webview-" + id
+	s.WaitUntil(3*time.Second, func() bool { return len(s.QueryMounted(webView)) == 1 })
+	before := s.FindMounted(webView).ID
+	change := func(fn func(*state.BrowserTab)) {
+		s.Post(func() {
+			s.state.Browser.Tabs.Update(func(list []state.BrowserTab) []state.BrowserTab {
+				tab := list[0]
+				fn(&tab)
+				return []state.BrowserTab{tab}
+			})
+		})
+		s.Settle()
+	}
+	change(func(tab *state.BrowserTab) { tab.Title = "Example" })
+	if s.FindMounted(webView).ID != before {
+		t.Fatal("a new title makes the web view again")
+	}
+	change(func(tab *state.BrowserTab) { tab.Renewed++ })
+	if s.FindMounted(webView).ID == before {
+		t.Fatal("the tab keeps its web view")
+	}
+}
+
 // TestSideButtonsOfAMouseTurnThePagesOfASite clicks them on the page, which is in a view that would take them for the app's own way back.
 func TestSideButtonsOfAMouseTurnThePagesOfASite(t *testing.T) {
 	if runtime.GOOS == "windows" {

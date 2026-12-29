@@ -19,6 +19,12 @@ const (
 	PageCanvasDark core.Color = 0x1e1e1eff
 )
 
+// webViewKey tells the web views of a tab apart: one takes its profile and its proxy only when it is made.
+type webViewKey struct {
+	profile string
+	renewed int
+}
+
 type BrowserTabLayerHooks struct {
 	Visible   func() bool
 	OnMessage func(string)
@@ -111,8 +117,7 @@ func BrowserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks Brows
 			core.Show{When: func() bool { return br.Awake(id) }, Then: func(cx *core.Scope) core.Node {
 				cx.Cleanup(br.AttachWebView(id, ref))
 				return core.Show{When: func() bool { return !tab().Away }, Then: func(*core.Scope) core.Node {
-					// A web view takes its profile only when it is made.
-					return core.Each(func() []string { return []string{tab().Profile} }, func(profile string) string { return profile }, func(*core.Scope, func() string, func() int) core.Node {
+					return core.Each(func() []webViewKey { return []webViewKey{{tab().Profile, tab().Renewed}} }, func(k webViewKey) webViewKey { return k }, func(*core.Scope, func() webViewKey, func() int) core.Node {
 						return core.Show{
 							When: app.BrowserMobileMode.Get,
 							Then: func(cx *core.Scope) core.Node { return webView(cx, true) },

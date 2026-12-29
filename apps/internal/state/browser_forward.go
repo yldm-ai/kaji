@@ -280,8 +280,11 @@ func (b *BrowserState) watch(cx *core.Scope) {
 
 // relisten opens every forward's listener again. The tabs of one whose port was taken meanwhile load through another port.
 func (b *BrowserState) relisten() {
-	for _, f := range b.proxies {
-		f.relisten()
+	var taken []string
+	for host, f := range b.proxies {
+		if !f.relisten() {
+			taken = append(taken, host)
+		}
 	}
 	b.endReturns(func(r *signInReturn) bool {
 		if r.relisten() {
@@ -309,6 +312,9 @@ func (b *BrowserState) relisten() {
 		if t, ok := b.Tab(id); ok {
 			b.load(id, t.URL)
 		}
+	}
+	for _, host := range taken {
+		b.renewProxy(host)
 	}
 }
 

@@ -45,12 +45,12 @@ func (b *BrowserState) throughName(host string) string {
 	return locales.BrowserProfileThrough(b.app.Scope, host)
 }
 
-// proxy listens on this device's loopback address for the web views of a computer's profile, and has the computer make their connections. It stays open while the app runs, as a web view takes its address only once.
+// proxy listens on this device's loopback address for the web views of a computer's profile, and has the computer make their connections. It stays open while the app runs, as a web view takes its address only once (renewProxy).
 func (b *BrowserState) proxy(host string) (*browserForward, error) {
 	if f := b.proxies[host]; f != nil {
 		return f, nil
 	}
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	ln, err := b.listen()
 	if err != nil {
 		return nil, err
 	}
@@ -64,6 +64,32 @@ func (b *BrowserState) proxy(host string) (*browserForward, error) {
 	b.proxies[host] = f
 	go f.serve(ln)
 	return f, nil
+}
+
+// renewProxy drops the proxy of a computer whose port another program has taken. The pages that run through it get new web views on a new one, also when that cannot listen: the old ones would go on talking to the other program.
+func (b *BrowserState) renewProxy(host string) {
+	b.proxies[host].close()
+	delete(b.proxies, host)
+	var running []BrowserTab
+	awake := b.awake.GetUntracked()
+	for _, t := range b.Tabs.GetUntracked() {
+		if through, ok := throughHost(t.Profile); ok && through == host && !t.Away && awake[t.ID] {
+			running = append(running, t)
+		}
+	}
+	if len(running) == 0 {
+		return
+	}
+	if _, err := b.proxy(host); err != nil {
+		b.app.NotifyError(locales.BrowserProxyFailed(b.app.Scope, b.app.dialed.GetUntracked().Name, err.Error()))
+	}
+	for _, t := range running {
+		b.refStore.Clear(t.ID)
+		b.updateTab(t.ID, func(t *BrowserTab) { t.Renewed, t.CanGoBack, t.CanGoForward = t.Renewed+1, false, false })
+		if t.SourceURL != "" {
+			b.load(t.ID, t.URL)
+		}
+	}
 }
 
 func (f *browserForward) dialProxied(ctx context.Context, _, addr string) (net.Conn, error) {
