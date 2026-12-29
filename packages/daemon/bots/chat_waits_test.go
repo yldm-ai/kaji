@@ -5,6 +5,7 @@ package bots
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -141,5 +142,68 @@ func TestLarkApprovesOnlyWithTheCode(t *testing.T) {
 	fs.silent(t)
 	if session, _ := waitingSession(t, f, ""); session == "" || len(decisions(t, f)) != 0 {
 		t.Error("the request was decided")
+	}
+}
+
+// Words that follow a question which never reached the chat do not answer it. The chat is asked then.
+func TestLarkAsksAgainWhatDidNotArrive(t *testing.T) {
+	questions := []protocol.SessionQuestionItem{{Question: "Which colour?"}, {Question: "Any wish?"}}
+	for name, lost := range map[string]int{"the first question": 0, "the next question": 1} {
+		t.Run(name, func(t *testing.T) {
+			fs := newFakeFeishu(t)
+			larkBot(t, fs, true, func(ctx context.Context, ask providers.TurnRequest) string {
+				if strings.Contains(ask.Prompt, "are you there") {
+					return "here"
+				}
+				r, err := ask.AskQuestion(ctx, protocol.SessionQuestionRequest{Kind: "question", Open: true, Questions: questions})
+				if err != nil {
+					return err.Error()
+				}
+				return r.Answers["Which colour?"] + "/" + r.Answers["Any wish?"]
+			})
+			say := func(text string) {
+				fs.write(feishuWrite{from: "ou_7", chat: "oc_1", content: feishuPlain(text)})
+			}
+			asked := func(i int, text string) {
+				t.Helper()
+				if !strings.Contains(text, questions[i].Question) || codeInChat.FindString(text) == "" {
+					t.Fatalf("the chat got %q, want the question %q", text, questions[i].Question)
+				}
+			}
+			answers := []string{"blue", "soon, please"}
+			before := "buy a bicycle"
+			for i := range lost {
+				say(before)
+				asked(i, fs.answer(t).Text)
+				before = answers[i]
+			}
+			fs.deaf.Store(true)
+			say(before)
+			select {
+			case text := <-fs.refused:
+				asked(lost, text)
+			case <-time.After(20 * time.Second):
+				t.Fatal("no question")
+			}
+			// Time for the failure to be noted.
+			fs.silent(t)
+			fs.deaf.Store(false)
+			say("are you there")
+			asked(lost, fs.answer(t).Text)
+			for i := lost; i < len(answers); i++ {
+				say(answers[i])
+				if i+1 < len(answers) {
+					asked(i+1, fs.answer(t).Text)
+				}
+			}
+			var texts []string
+			for range 3 {
+				texts = append(texts, fs.answer(t).Text)
+			}
+			slices.Sort(texts)
+			if want := []string{"Answered.", "blue/soon, please", "here"}; !slices.Equal(texts, want) {
+				t.Errorf("answers = %q, want %q", texts, want)
+			}
+		})
 	}
 }

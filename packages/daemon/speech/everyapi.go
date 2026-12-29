@@ -4,10 +4,8 @@ package speech
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +16,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
+	"github.com/klauspost/compress/gzip"
 )
 
 // The models of a voice call. Both run at EveryAPI, which a call uses for all of its speech whatever the other speech settings say.
@@ -119,13 +120,18 @@ var (
 	asrGzipPool    sync.Pool
 	asrGunzipBuf   = sync.Pool{New: func() any { b := bytes.NewBuffer(make([]byte, 0, 1024)); return b }}
 	asrConfigFrame = func() []byte {
-		config, _ := json.Marshal(map[string]any{
+		config, _ := jsonv2.Marshal(map[string]any{
 			"user":    map[string]any{"uid": "kaji"},
 			"audio":   map[string]any{"format": "pcm", "codec": "raw", "rate": dictationSampleRate, "bits": 16, "channel": 1},
 			"request": map[string]any{"model_name": "bigmodel", "enable_itn": true, "enable_punc": true},
-		})
+		}, jsonv1.DefaultOptionsV1())
 		return asrFrame(asrConfig, 0, asrJSON, config)
 	}()
+)
+
+var speechJSONUnmarshalOpts = jsonv2.JoinOptions(
+	jsonv1.DefaultOptionsV1(),
+	jsonv1.ReportErrorsWithLegacySemantics(false),
 )
 
 // parseASRResult returns the text so far in a frame of the recognizer, and whether it is the final one.
@@ -202,7 +208,7 @@ func parseASRResult(frame []byte) (text string, last bool, err error) {
 			Text string `json:"text"`
 		} `json:"result"`
 	}
-	if json.Unmarshal(payload, &body) != nil {
+	if jsonv2.Unmarshal(payload, &body, speechJSONUnmarshalOpts) != nil {
 		return "", false, errASRFrame
 	}
 	return body.Result.Text, last, nil

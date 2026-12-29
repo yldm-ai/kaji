@@ -89,7 +89,7 @@ const ProjectsElsewhereKey = "elsewhere"
 // ProjectsElsewhere are the projects that query leaves of the other computers that answer and that this one has no clone of (tracked). A repository that several of them have is there once, from the computer that worked on it last. SetProject takes their IDs too.
 func (h *HomeState) ProjectsElsewhere(query string) []HomeProject {
 	host, b, here := h.app.ActiveHostID.Get(), h.dispatches.Get(), h.app.Projects.Get()
-	terms := strings.Fields(strings.ToLower(query))
+	matcher := NewSearchMatcher(query)
 	var all []HomeProject
 	for _, r := range h.app.RemoteHosts() {
 		if r.Status != RemoteOffline {
@@ -103,12 +103,11 @@ func (h *HomeState) ProjectsElsewhere(query string) []HomeProject {
 		if slices.ContainsFunc(here, func(x protocol.Project) bool { return sameRepo(x, p) }) || slices.ContainsFunc(out, func(x HomeProject) bool { return sameRepo(x.Project, p) }) {
 			continue
 		}
+		if !matcher.Matches4(p.Name, p.Path, p.RemoteURL, entry.Host) {
+			continue
+		}
 		out = append(out, entry)
 	}
-	out = slices.DeleteFunc(out, func(e HomeProject) bool {
-		haystack := strings.ToLower(e.Project.Name + " " + e.Project.Path + " " + e.Project.RemoteURL + " " + e.Host)
-		return slices.ContainsFunc(terms, func(term string) bool { return !strings.Contains(haystack, term) })
-	})
 	for i := range out {
 		key := homeKey(host, &out[i].Project)
 		out[i].Draft = b.Drafts[key] != "" || len(b.Attachments[key]) > 0

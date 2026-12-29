@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -25,6 +24,7 @@ import (
 	"time"
 
 	"github.com/cenkalti/backoff/v5"
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/schedule"
@@ -189,7 +189,7 @@ func (s *Sender) load() {
 		return
 	}
 	if err == nil {
-		err = json.Unmarshal(b, &s.queue)
+		err = jsonv2.Unmarshal(b, &s.queue, eventJSONUnmarshalOpts)
 	}
 	if err != nil {
 		s.log.Warn("event webhook: read the waiting events", "error", err)
@@ -230,7 +230,7 @@ func (s *Sender) saveLocked() {
 		}
 	} else {
 		var b []byte
-		if b, err = json.Marshal(s.queue); err == nil {
+		if b, err = jsonv2.Marshal(s.queue, eventJSONMarshalOpts); err == nil {
 			err = config.WriteFileAtomic(s.file, b, 0o600)
 		}
 	}
@@ -340,7 +340,7 @@ func (s *Sender) Test(ctx context.Context, ev protocol.HookEvent) (protocol.Hook
 		ev.ServerID = s.serverID
 	}
 	ev.Severity, ev.Summary = ev.Level(), ev.Describe()
-	body, err := json.Marshal(ev)
+	body, err := jsonv2.Marshal(ev, eventJSONMarshalOpts)
 	if err != nil {
 		return ev, 0, err
 	}
@@ -547,7 +547,7 @@ func (s *Sender) run() {
 			return
 		}
 		important := ev.Important()
-		body, err := json.Marshal(ev)
+		body, err := jsonv2.Marshal(ev, eventJSONMarshalOpts)
 		if err == nil {
 			err = s.deliver(delivery{id: ev.ID, eventType: ev.Type, severity: ev.Severity, body: body, important: important, at: ev.Time, outdated: func() bool { return s.outdated(ev) }})
 		}

@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unsafe"
 
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/core"
@@ -85,7 +84,7 @@ func newReviewNotesState(cx *core.Scope, s *AppState) *ReviewNotesState {
 		newContent string
 	}
 	var (
-		prevSelPtr   sliceID
+		prevSelPtr   *protocol.ReviewNote
 		prevSelLen   int
 		prevFiles    []anchoredFileStamp
 		prevFileIdx  map[string]int
@@ -100,7 +99,7 @@ func newReviewNotesState(cx *core.Scope, s *AppState) *ReviewNotesState {
 			return nil
 		}
 		files := r.app.DiffFiles.Get()
-		selPtr := sliceDataPtr(sel)
+		selPtr := sliceHead(sel)
 		if hasPrev && selPtr == prevSelPtr && len(sel) == prevSelLen {
 			// Verify only the files referenced by notes (last-wins matching AnchorReviewNotes).
 			// Track which stamped files we saw and whether each matches the last entry in files.
@@ -240,7 +239,7 @@ func newReviewNotesState(cx *core.Scope, s *AppState) *ReviewNotesState {
 		if len(a) != len(b) {
 			return false
 		}
-		if len(a) == 0 || unsafe.SliceData(a) == unsafe.SliceData(b) {
+		if len(a) == 0 || &a[0] == &b[0] {
 			return true
 		}
 		return slices.Equal(a, b)

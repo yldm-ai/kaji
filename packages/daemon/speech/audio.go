@@ -5,13 +5,7 @@ import (
 	"errors"
 	"math"
 	"strings"
-	"unsafe"
 )
-
-var hostLittleEndian = func() bool {
-	var v uint16 = 1
-	return *(*byte)(unsafe.Pointer(&v)) == 1
-}()
 
 // pcm16Resampler converts a 16-bit mono PCM stream between sample rates with linear interpolation, carrying the last input sample across chunk boundaries (port of Paseo's Pcm16MonoResampler).
 type pcm16Resampler struct {
@@ -393,14 +387,9 @@ func decodePCM16LEInto(dst []int16, raw []byte) ([]int16, error) {
 		dst = dst[:n]
 	}
 	if n > 0 {
-		if hostLittleEndian {
-			dstBytes := unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(dst))), n*2)
-			copy(dstBytes, raw)
-		} else {
-			_ = raw[n*2-1]
-			for i := range dst {
-				dst[i] = int16(binary.LittleEndian.Uint16(raw[i*2:]))
-			}
+		_ = raw[n*2-1]
+		for i := range dst {
+			dst[i] = int16(binary.LittleEndian.Uint16(raw[i*2:]))
 		}
 	}
 	return dst, nil
@@ -471,14 +460,9 @@ func EncodeWAV16(samples []int16, sampleRate int) []byte {
 	binary.LittleEndian.PutUint32(out[40:44], uint32(dataSize))
 	if len(samples) > 0 {
 		pcm := out[44:]
-		if hostLittleEndian {
-			srcBytes := unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(samples))), dataSize)
-			copy(pcm, srcBytes)
-		} else {
-			_ = pcm[dataSize-1]
-			for i, v := range samples {
-				binary.LittleEndian.PutUint16(pcm[i*2:], uint16(v))
-			}
+		_ = pcm[dataSize-1]
+		for i, v := range samples {
+			binary.LittleEndian.PutUint16(pcm[i*2:], uint16(v))
 		}
 	}
 	return out
@@ -524,29 +508,17 @@ func DecodeWAVPCM16(data []byte) ([]int16, int, error) {
 	}
 	switch ch {
 	case 1:
-		if hostLittleEndian {
-			dstBytes := unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(out))), frames*2)
-			copy(dstBytes, pcm[:frames*2])
-		} else {
-			_ = pcm[frames*2-1]
-			for i := range out {
-				out[i] = int16(binary.LittleEndian.Uint16(pcm[i*2:]))
-			}
+		_ = pcm[frames*2-1]
+		for i := range out {
+			out[i] = int16(binary.LittleEndian.Uint16(pcm[i*2:]))
 		}
 	case 2:
-		if hostLittleEndian && uintptr(unsafe.Pointer(unsafe.SliceData(pcm)))%2 == 0 {
-			src := unsafe.Slice((*int16)(unsafe.Pointer(unsafe.SliceData(pcm))), frames*2)
-			for i := range out {
-				out[i] = int16((int(src[i*2]) + int(src[i*2+1])) / 2)
-			}
-		} else {
-			_ = pcm[frames*4-1]
-			for i := range out {
-				o := i * 4
-				l := int(int16(binary.LittleEndian.Uint16(pcm[o:])))
-				r := int(int16(binary.LittleEndian.Uint16(pcm[o+2:])))
-				out[i] = int16((l + r) / 2)
-			}
+		_ = pcm[frames*4-1]
+		for i := range out {
+			o := i * 4
+			l := int(int16(binary.LittleEndian.Uint16(pcm[o:])))
+			r := int(int16(binary.LittleEndian.Uint16(pcm[o+2:])))
+			out[i] = int16((l + r) / 2)
 		}
 	default:
 		for i := 0; i < frames; i++ {

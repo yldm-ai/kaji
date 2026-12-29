@@ -218,11 +218,11 @@ func TestExtractFileLinkTokensEquivalence(t *testing.T) {
 			}
 		}
 	}
-	if got := diffLanguageForPath("pkg/mod_00/file_001.go"); got != "go" {
-		t.Errorf("diffLanguageForPath(.go) = %q, want go", got)
+	if got := DiffLanguageForPath("pkg/mod_00/file_001.go"); got != "go" {
+		t.Errorf("DiffLanguageForPath(.go) = %q, want go", got)
 	}
-	if got := diffLanguageForPath("Makefile"); got != "Makefile" {
-		t.Errorf("diffLanguageForPath(Makefile) = %q, want Makefile", got)
+	if got := DiffLanguageForPath("Makefile"); got != "Makefile" {
+		t.Errorf("DiffLanguageForPath(Makefile) = %q, want Makefile", got)
 	}
 }
 

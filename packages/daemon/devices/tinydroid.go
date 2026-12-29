@@ -129,7 +129,7 @@ func (m *tinydroid) suitability() (bin, sys, reason string) {
 	}
 	sys = m.sysDir(bin)
 	if sys == "" {
-		return "", "", "Tinydroid Android system image (image/system) was not found. Place image/system next to the tinydroid binary or set KAJI_TINYDROID_SYS."
+		return "", "", "Tinydroid Android system image (image/system) was not found. Place the image directory next to the tinydroid binary or set KAJI_TINYDROID_SYS."
 	}
 	if m.adb.path() == "" {
 		return "", "", "adb was not found; install Android SDK Platform-Tools so Kaji can connect to Tinydroid on port 5555."
@@ -264,9 +264,10 @@ func (m *tinydroid) stop(ctx context.Context, id string) error {
 	if id != tinydroidID {
 		return fmt.Errorf("unknown Tinydroid device %q", id)
 	}
-	serial := m.adbTinydroidSerial()
-	if serial == tinydroidADBAddr && m.adb.path() != "" {
-		_, _ = m.adb.run(ctx, m.adb.path(), "disconnect", tinydroidADBAddr)
+	if m.adb.path() != "" {
+		for _, serial := range m.adb.tinydroidTCPSerials(ctx) {
+			_, _ = m.adb.run(ctx, m.adb.path(), "disconnect", serial)
+		}
 	}
 	m.mu.Lock()
 	pid := m.pid
@@ -336,9 +337,12 @@ func findTinydroid() string {
 	return ""
 }
 
-// findTinydroidSys finds Tinydroid's image/system directory.
+// findTinydroidSys finds Tinydroid's image directory (the parent containing system/) for --sys.
 func findTinydroidSys(bin string) string {
 	if p := strings.TrimSpace(os.Getenv("KAJI_TINYDROID_SYS")); p != "" {
+		if dir := normalizeTinydroidSysDir(p); dir != "" {
+			return dir
+		}
 		if info, err := os.Stat(p); err == nil && info.IsDir() {
 			return p
 		}
@@ -348,25 +352,46 @@ func findTinydroidSys(bin string) string {
 	if bin != "" {
 		dir := filepath.Dir(bin)
 		dirs = append(dirs,
-			filepath.Join(dir, "image", "system"),
-			filepath.Join(dir, "..", "image", "system"),
-			filepath.Join(dir, "..", "..", "image", "system"),
+			filepath.Join(dir, "image"),
+			filepath.Join(dir, "..", "image"),
+			filepath.Join(dir, "..", "..", "image"),
 		)
 		if resolved, err := filepath.EvalSymlinks(bin); err == nil && resolved != bin {
 			rdir := filepath.Dir(resolved)
 			dirs = append(dirs,
-				filepath.Join(rdir, "image", "system"),
-				filepath.Join(rdir, "..", "image", "system"),
-				filepath.Join(rdir, "..", "..", "image", "system"),
+				filepath.Join(rdir, "image"),
+				filepath.Join(rdir, "..", "image"),
+				filepath.Join(rdir, "..", "..", "image"),
 			)
 		}
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		dirs = append(dirs, filepath.Join(home, ".kaji", "tinydroid", "image", "system"))
+		dirs = append(dirs, filepath.Join(home, ".kaji", "tinydroid", "image"))
 	}
 	for _, d := range dirs {
-		if info, err := os.Stat(d); err == nil && info.IsDir() {
-			return d
+		if dir := normalizeTinydroidSysDir(d); dir != "" {
+			return dir
+		}
+	}
+	return ""
+}
+
+// normalizeTinydroidSysDir returns the Tinydroid image directory (containing system/) that --sys expects.
+// If dir points directly at image/system, it normalizes to its parent image directory.
+func normalizeTinydroidSysDir(dir string) string {
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return ""
+	}
+	if sysInfo, err := os.Stat(filepath.Join(dir, "system")); err == nil && sysInfo.IsDir() {
+		return dir
+	}
+	if filepath.Base(filepath.Clean(dir)) == "system" {
+		if _, err := os.Stat(filepath.Join(dir, "etc")); err == nil {
+			return filepath.Dir(filepath.Clean(dir))
+		}
+		if _, err := os.Stat(filepath.Join(dir, "build.prop")); err == nil {
+			return filepath.Dir(filepath.Clean(dir))
 		}
 	}
 	return ""
@@ -503,7 +528,8 @@ func findTinydroidProcess() (int, int) {
 		if err != nil || len(raw) == 0 {
 			continue
 		}
-		if ok, port := parseTinydroidCmdline(raw); ok {
+		exe, _ := os.Readlink(filepath.Join("/proc", entry.Name(), "exe"))
+		if ok, port := parseTinydroidProcess(exe, raw); ok {
 			return pid, port
 		}
 	}
@@ -511,11 +537,17 @@ func findTinydroidProcess() (int, int) {
 }
 
 func parseTinydroidCmdline(raw []byte) (isTinydroid bool, servePort int) {
+	return parseTinydroidProcess("", raw)
+}
+
+func parseTinydroidProcess(exe string, raw []byte) (isTinydroid bool, servePort int) {
 	parts := bytes.Split(bytes.TrimRight(raw, "\x00"), []byte{0})
 	if len(parts) == 0 || len(parts[0]) == 0 {
 		return false, 0
 	}
-	if filepath.Base(string(parts[0])) != "tinydroid" {
+	argv0Base := filepath.Base(string(parts[0]))
+	exeBase := filepath.Base(strings.TrimSuffix(exe, " (deleted)"))
+	if argv0Base != "tinydroid" && exeBase != "tinydroid" {
 		return false, 0
 	}
 	for i := 1; i < len(parts); i++ {

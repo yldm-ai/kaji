@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -446,6 +447,27 @@ type statusChange struct {
 	failure bool
 }
 
+// maxPassedNames is how many passed checks a message names.
+const maxPassedNames = 10
+
+// passedLine tells which checks passed. A forge reports success as soon as those it knows of are through, which can be a label check alone while the tests have yet to start.
+func passedLine(next protocol.ChangeRequestSnapshot) string {
+	var names []string
+	for _, c := range next.Checks {
+		if c.State == "passed" {
+			names = append(names, strconv.Quote(c.Name))
+		}
+	}
+	if len(names) == 0 {
+		return fmt.Sprintf("Checks passed on %s.", next.HeadSha)
+	}
+	more := ""
+	if n := len(names) - maxPassedNames; n > 0 {
+		names, more = names[:maxPassedNames], fmt.Sprintf(" and %d more", n)
+	}
+	return fmt.Sprintf("Checks passed on %s: %s%s. Others may not have started.", next.HeadSha, strings.Join(names, ", "), more)
+}
+
 // diffStatus is the status diff shared by session watches and schedule PR triggers: it compares the previous status and seen activity with next and returns the changes plus the updated seen activity.
 func diffStatus(prev protocol.ChangeRequestStatus, seenActivity []string, next protocol.ChangeRequestSnapshot) ([]statusChange, []string) {
 	return diffStatusWithSet(prev, seenActivity, nil, next)
@@ -483,7 +505,7 @@ func diffStatusWithSet(prev protocol.ChangeRequestStatus, seenActivity []string,
 		changes = append(changes, statusChange{kind: protocol.PRChangeCI, text: line, failure: true})
 	}
 	if next.ChecksState == "passed" && (prev.ChecksState != "passed" || prev.HeadSha != next.HeadSha) {
-		add(protocol.PRChangeCI, fmt.Sprintf("Checks passed on %s.", next.HeadSha))
+		add(protocol.PRChangeCI, passedLine(next))
 	}
 	if next.State == "open" {
 		switch {

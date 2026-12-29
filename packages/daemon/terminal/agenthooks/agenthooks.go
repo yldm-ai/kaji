@@ -240,19 +240,13 @@ var (
 		jsonv1.DefaultOptionsV1(),
 		jsontext.EscapeForHTML(false),
 	)
-	hookIndentOpts = jsonv2.JoinOptions(
-		jsontext.WithIndent("  "),
-		jsontext.EscapeForHTML(false),
-		jsontext.EscapeForJS(true),
+	// hookKeepOpts writes the values of a settings file with their strings spelled as the user has them. Without PreserveRawStrings, \u65e5 would turn into the character it stands for, and half a surrogate pair into U+FFFD.
+	hookKeepOpts = jsonv2.JoinOptions(
+		jsontext.PreserveRawStrings(true),
 		jsontext.AllowDuplicateNames(true),
 		jsontext.AllowInvalidUTF8(true),
 	)
-	hookCompactOpts = jsonv2.JoinOptions(
-		jsontext.EscapeForHTML(false),
-		jsontext.EscapeForJS(true),
-		jsontext.AllowDuplicateNames(true),
-		jsontext.AllowInvalidUTF8(true),
-	)
+	hookIndentOpts = jsonv2.JoinOptions(hookKeepOpts, jsontext.WithIndent("  "))
 )
 
 type hookCommandEntry struct {
@@ -331,7 +325,7 @@ func (p *Provider) updateConfig(path string, install bool) (bool, error) {
 			case len(own) == 0:
 				kept = append(kept, group)
 			case len(others) > 0:
-				g.set("hooks", mustMarshal(others))
+				g.set("hooks", marshalArray(others))
 				kept = append(kept, g.marshal())
 			}
 		}
@@ -350,7 +344,7 @@ func (p *Provider) updateConfig(path string, install bool) (bool, error) {
 			}))
 		}
 		if len(kept) > 0 {
-			hooks.set(event, mustMarshal(kept))
+			hooks.set(event, marshalArray(kept))
 		} else {
 			hooks.remove(event)
 		}
@@ -554,11 +548,20 @@ func (o *object) marshal() json.RawMessage {
 	}
 	var buf bytes.Buffer
 	buf.Grow(est)
-	enc := jsontext.NewEncoder(&buf, hookCompactOpts)
+	enc := jsontext.NewEncoder(&buf, hookKeepOpts)
 	if err := o.writeTo(enc); err != nil {
 		panic(err)
 	}
 	return bytes.TrimSuffix(buf.Bytes(), []byte{'\n'})
+}
+
+// marshalArray is the counterpart of parseArray.
+func marshalArray(values []json.RawMessage) json.RawMessage {
+	b, err := jsonv2.Marshal(values, hookKeepOpts)
+	if err != nil {
+		panic(err)
+	}
+	return b
 }
 
 func mustMarshal(v any) json.RawMessage {

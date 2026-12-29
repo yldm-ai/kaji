@@ -46,7 +46,7 @@ func (h *HomeState) ProjectChoices(query string) []HomeProject {
 		}
 	}
 	var list []HomeProject
-	terms := strings.Fields(strings.ToLower(query))
+	matcher := NewSearchMatcher(query)
 	for _, p := range h.app.Projects.Get() {
 		key := homeKey(host, &p)
 		w := bases[filepath.Clean(p.Path)]
@@ -54,8 +54,7 @@ func (h *HomeState) ProjectChoices(query string) []HomeProject {
 			Branch: cmp.Or(b.Branches[key], p.DefaultBranch), Latest: latest[p.ID], Checkout: w.CheckoutStatus}
 		repo, _ := ParseRepoRef(p.RemoteURL)
 		entry.Owner, _, _ = strings.Cut(repo, "/")
-		haystack := strings.ToLower(p.Name + " " + p.Path + " " + entry.Branch + " " + repo)
-		if !slices.ContainsFunc(terms, func(term string) bool { return !strings.Contains(haystack, term) }) {
+		if matcher.Matches4(p.Name, p.Path, entry.Branch, repo) {
 			list = append(list, entry)
 		}
 	}

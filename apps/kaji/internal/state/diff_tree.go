@@ -1,8 +1,9 @@
 package state
 
 import (
+	"cmp"
 	"path"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -91,19 +92,26 @@ func BuildDiffTree(files []protocol.CheckoutDiffFile) []*DiffTreeNode {
 			}
 			n.Generated = n.Generated && c.Generated
 		}
-		sort.SliceStable(n.Children, func(i, j int) bool {
-			a, b := n.Children[i], n.Children[j]
-			if a.Generated != b.Generated {
-				return b.Generated
-			}
-			if a.Dir != b.Dir {
-				return a.Dir
-			}
-			if cmp := compareFoldASCII(a.Name, b.Name); cmp != 0 {
-				return cmp < 0
-			}
-			return a.Name < b.Name
-		})
+		if len(n.Children) > 1 {
+			slices.SortStableFunc(n.Children, func(a, b *DiffTreeNode) int {
+				if a.Generated != b.Generated {
+					if b.Generated {
+						return -1
+					}
+					return 1
+				}
+				if a.Dir != b.Dir {
+					if a.Dir {
+						return -1
+					}
+					return 1
+				}
+				if c := compareFoldASCII(a.Name, b.Name); c != 0 {
+					return c
+				}
+				return cmp.Compare(a.Name, b.Name)
+			})
+		}
 	}
 	finish(root)
 	return root.Children
@@ -151,7 +159,22 @@ func compareFoldASCII(a, b string) int {
 
 // DiffTreeFiles lists the tree's files in the order the tree shows them, which is the order the pane stacks their diffs in.
 func DiffTreeFiles(nodes []*DiffTreeNode) []string {
-	var out []string
+	var count int
+	var countWalk func(ns []*DiffTreeNode)
+	countWalk = func(ns []*DiffTreeNode) {
+		for _, n := range ns {
+			if n.Dir {
+				countWalk(n.Children)
+			} else {
+				count++
+			}
+		}
+	}
+	countWalk(nodes)
+	if count == 0 {
+		return nil
+	}
+	out := make([]string, 0, count)
 	var walk func(ns []*DiffTreeNode)
 	walk = func(ns []*DiffTreeNode) {
 		for _, n := range ns {

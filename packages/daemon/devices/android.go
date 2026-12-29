@@ -142,6 +142,61 @@ func isTinydroidDevice(at attachedDevice) bool {
 		strings.EqualFold(at.device, "tinydroid")
 }
 
+// tinydroidTCPSerials lists every TCP serial (e.g. 127.0.0.1:5555 or localhost:5555) attached to Tinydroid in adb,
+// including offline transports left behind when a user connected explicitly alongside emulator-5554.
+func (a *adb) tinydroidTCPSerials(ctx context.Context) []string {
+	path := a.path()
+	if path == "" {
+		return nil
+	}
+	out, err := a.run(ctx, path, "devices", "-l")
+	if err != nil {
+		return nil
+	}
+	return parseTinydroidTCPSerials(string(out))
+}
+
+func parseTinydroidTCPSerials(out string) []string {
+	var serials []string
+	for len(out) > 0 {
+		var line string
+		if nl := strings.IndexByte(out, '\n'); nl >= 0 {
+			line = out[:nl]
+			out = out[nl+1:]
+		} else {
+			line = out
+			out = ""
+		}
+		serial, rest, ok := nextField(line)
+		if !ok || !strings.ContainsRune(serial, ':') {
+			continue
+		}
+		state, rest, ok := nextField(rest)
+		if !ok || (state != "device" && state != "offline") {
+			continue
+		}
+		at := attachedDevice{serial: serial}
+		for {
+			var kv string
+			kv, rest, ok = nextField(rest)
+			if !ok {
+				break
+			}
+			if m, found := strings.CutPrefix(kv, "model:"); found && m != "" {
+				at.model = strings.ReplaceAll(m, "_", " ")
+			} else if p, found := strings.CutPrefix(kv, "product:"); found && p != "" {
+				at.product = p
+			} else if dv, found := strings.CutPrefix(kv, "device:"); found && dv != "" {
+				at.device = dv
+			}
+		}
+		if isTinydroidDevice(at) && !slices.Contains(serials, serial) {
+			serials = append(serials, serial)
+		}
+	}
+	return serials
+}
+
 // nextField returns the next ASCII whitespace-delimited token in s and the remainder.
 func nextField(s string) (field, rest string, ok bool) {
 	i := 0
@@ -201,6 +256,25 @@ func parseDevices(out string) []attachedDevice {
 			list = make([]attachedDevice, 0, 4)
 		}
 		list = append(list, at)
+	}
+	// Tinydroid allows one device per computer, yet adb can expose port 5555 simultaneously
+	// as auto-discovered emulator-5554 and an explicit localhost:5555 / 127.0.0.1:5555 transport.
+	// Keep one Tinydroid entry (preferring the auto-discovered non-TCP serial when present).
+	tinydroidIdx := -1
+	for i := 0; i < len(list); {
+		if !isTinydroidDevice(list[i]) {
+			i++
+			continue
+		}
+		if tinydroidIdx < 0 {
+			tinydroidIdx = i
+			i++
+			continue
+		}
+		if strings.ContainsRune(list[tinydroidIdx].serial, ':') && !strings.ContainsRune(list[i].serial, ':') {
+			list[tinydroidIdx] = list[i]
+		}
+		list = slices.Delete(list, i, i+1)
 	}
 	// Two of one model are told apart by their serial numbers.
 	if len(list) <= 1 {

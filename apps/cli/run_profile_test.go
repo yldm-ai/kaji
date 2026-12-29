@@ -15,7 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// A run without --mode leaves the mode to the provider, whose default the user can set.
+// A run without --mode, or with the one named default, leaves the mode to the provider, whose default the user can set. Who wants to be asked names supervised.
 func TestCLIRunLeavesTheModeToTheProvider(t *testing.T) {
 	t.Setenv("KAJI_HOST", "")
 	t.Setenv("KAJI_HOME", "")
@@ -29,7 +29,16 @@ func TestCLIRunLeavesTheModeToTheProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(d.Close)
-	for want, args := range map[string][]string{protocol.SessionModeFullAccess: nil, protocol.SessionModeDefault: {"--mode", "default"}} {
+	for _, c := range []struct {
+		want string
+		args []string
+	}{
+		{protocol.SessionModeFullAccess, nil},
+		{protocol.SessionModeFullAccess, []string{"--mode", "default"}},
+		{protocol.SessionModeDefault, []string{"--mode", "supervised"}},
+		{protocol.SessionModePlan, []string{"--mode", "plan"}},
+	} {
+		want, args := c.want, c.args
 		out, err := runCLI(t, append([]string{"--host", d.WSURL(), "-o", "json", "run", "--provider", "demo", "--cwd", t.TempDir(), "--wait-timeout", "30s", "hello"}, args...)...)
 		var res sessioncmd.RunResult
 		if err != nil || json.Unmarshal([]byte(out), &res) != nil || res.SessionID == "" {

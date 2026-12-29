@@ -63,7 +63,7 @@ func NewEveryAPI() EveryAPI {
 
 func runEveryAPI(ctx context.Context, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "everyapi", args...)
-	// The list of tokens is text for people, in the language of the account.
+	// Only a CLI without a language in its settings follows this, so what it prints for people is never read by its words.
 	cmd.Env = append(os.Environ(), "EVERYAPI_LANG=en")
 	cmd.WaitDelay = time.Second
 	var out, problem bytes.Buffer
