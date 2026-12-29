@@ -359,3 +359,19 @@ func TestMaskedInputHasAnEye(t *testing.T) {
 		t.Fatal("the next secret is shown by the eye pressed for the last one")
 	}
 }
+
+// The words of a button's tooltip stand on a bubble of their own, readable above whatever lies under them.
+func TestTooltipOfAButtonHasABubble(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		app := nsgotest.Start(t, func(*core.Scope) core.Node {
+			return core.View{Style: core.Style{Padding: core.All(60)}, Children: []core.Node{
+				Button{TestID: "row", Label: "Row", Tooltip: core.Text{Content: "The whole title"}, Style: core.Style{Width: core.Pt(80), Height: core.Pt(30)}},
+			}}
+		}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Dark: dark}))
+		app.Hover("id:row")
+		words := app.WaitFor("text:The whole title", 5*time.Second)
+		if plate := words.Parent; plate.Style.Background&0xff != 0xff || plate.Style.Background == words.TextStyle.Color {
+			t.Errorf("dark %v: the tooltip is %#x on %#x", dark, words.TextStyle.Color, plate.Style.Background)
+		}
+	}
+}

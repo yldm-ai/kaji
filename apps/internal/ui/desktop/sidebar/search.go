@@ -551,7 +551,8 @@ func shortcutRow(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]ses
 				dismiss()
 			}
 		},
-		Style: core.Style{Height: core.Pt(30), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Direction: core.Row, Gap: 7, AlignItems: core.AlignCenter, Padding: core.Edges{Left: 8}},
+		// The whole line lights up under the pointer, with its own corners.
+		Style: core.Style{Height: core.Pt(30), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Direction: core.Row, Gap: 7, AlignItems: core.AlignCenter, Padding: core.Edges{Left: 8}, Hover: &core.Style{}},
 		Children: []core.Node{
 			core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 				return core.Style{Background: theme.StateBucketDot(item().bucket, cx.Dark(), colors.Faint())}
