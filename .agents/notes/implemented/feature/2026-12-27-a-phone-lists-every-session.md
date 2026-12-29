@@ -35,4 +35,4 @@ The "All sessions" page, opened from the header of Activity, has one row for eac
 
 ## Verification
 
-`session_list_test.go` in `internal/state` covers the categories, their sum and the merge. `sessions_test.go` in `apps/mobile/internal/mobile/pages` covers the filters, the copied ID, the order while the list is read and the layout at 320 points in three languages with large text. `TestKajiMobileSessions` runs a phone on a computer that links to a center, which alone reaches a third one. `TestControlSessions` covers the new fields across two daemons.
+`session_list_test.go` in `internal/state` covers the categories, their sum and the merge. `sessions_test.go` in `apps/companion/internal/mobile/pages` covers the filters, the copied ID, the order while the list is read and the layout at 320 points in three languages with large text. `TestKajiMobileSessions` runs a phone on a computer that links to a center, which alone reaches a third one. `TestControlSessions` covers the new fields across two daemons.

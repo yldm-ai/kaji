@@ -25,7 +25,7 @@ type Client struct {
 
 // Phone and Studio are the app for phones and tablets, and Kaji Studio. Nothing shared may import a client, so each is set by TestMain of its own tests, which run every scenario that shows it.
 var (
-	Phone  = notLinked("the phone's app", "apps/mobile")
+	Phone  = notLinked("the phone's app", "apps/companion")
 	Studio = notLinked("Kaji Studio", "apps/studio")
 )
 

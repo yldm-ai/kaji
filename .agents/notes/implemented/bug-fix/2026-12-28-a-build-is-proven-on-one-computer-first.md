@@ -23,7 +23,7 @@ One fault held good commits back: the cache of test programs was trimmed before 
 
 ## Rule for tests that read other packages
 
-A package is skipped when nothing in its key changed. The key covers the packages that it imports, also those that only its tests import, with every file in their folders and in those below them that hold no package, and all files that belong to no package, such as `.github/scripts` and `apps/kaji/nsgo.yaml`. A test that reads or compiles files of a package that it does not import has to name its own package in `wholeTreeTestPkgs` (`packages/daemon/rollout/check.go`), as `devrelease` does. On 2026-12-28 no other test needs it.
+A package is skipped when nothing in its key changed. The key covers the packages that it imports, also those that only its tests import, with every file in their folders and in those below them that hold no package, and all files that belong to no package, such as `.github/scripts` and `apps/ade/nsgo.yaml`. A test that reads or compiles files of a package that it does not import has to name its own package in `wholeTreeTestPkgs` (`packages/daemon/rollout/check.go`), as `devrelease` does. On 2026-12-28 no other test needs it.
 
 ## Alternatives considered
 

@@ -40,5 +40,5 @@ Whether an agent is ready is read from the ordinary status of the provider. Noth
 - `packages/daemon/bots/bots_test.go`: an agent chosen while the bot is made.
 - `apps/internal/state/bots_items_after_test.go`: a refresh that listed the bots before a change.
 - `packages/daemon/server/start_agent_test.go`: a host without Claude Code, an agent installed later, the guide, one session on another agent, a bot with an agent of its own, and settings saved from before the bot was made.
-- `apps/internal/state/home_dispatch_test.go`, `apps/mobile/internal/mobile/pages/host_test.go`: the project's agent on Home and the picked agent on the phone.
+- `apps/internal/state/home_dispatch_test.go`, `apps/companion/internal/mobile/pages/host_test.go`: the project's agent on Home and the picked agent on the phone.
 - Scenarios `TestKajiHomeSetsUpAnAgent`, `TestKajiFirstRun*`, `TestKajiProjectAgent`, `TestKajiNewSessionUnify` and `TestKajiMobileNewTask`.

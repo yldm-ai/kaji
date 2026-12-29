@@ -756,7 +756,7 @@ Versions that still have `kaji cluster update` run a load balancer in front of t
 A server that has only the command can also serve the app itself, for the browser. The releases have no build of it for that, so make one, which needs the app's private modules, and give the daemon its folder:
 
 ```sh
-go tool nsgo build -target web -installers=false -output /tmp/web apps/kaji
+go tool nsgo build -target web -installers=false -output /tmp/web apps/ade
 kaji daemon run --web-ui-dir /tmp/web/Kaji-<version>-web
 ```
 
@@ -889,9 +889,9 @@ Kaji is a native reimplementation of [Paseo](https://github.com/getpaseo/paseo) 
 The Go workspace contains runnable apps (`apps/`) and shared libraries (`packages/`).
 
 - **`apps/internal/`** — What all clients share: the state of the app, screens and controls. Each client is a directory beside it with its own `main.go`, `nsgo.yaml` and private `internal/`, and all of them are one Go module
-- **`apps/mobile/`** — The app for iPhone and iPad with a shell of its own. It is for looking at sessions, answering and approving, starting work and notifications. Phones and tablets keep the control room and its tabs in both orientations. Terminals, scripts and editing files are on the desktop
+- **`apps/companion/`** — The app for iPhone and iPad with a shell of its own. It is for looking at sessions, answering and approving, starting work and notifications. Phones and tablets keep the control room and its tabs in both orientations. Terminals, scripts and editing files are on the desktop
 - **`apps/studio/`** — Kaji Studio, the 3D world of [Skyport](#skyport) with the desktop's console inside and its own releases
-- **`apps/kaji/`** — Native NSGo app for macOS, Linux and the browser (`main.go`, `nsgo.yaml`, `resources/`):
+- **`apps/ade/`** — Native NSGo app for macOS, Linux and the browser (`main.go`, `nsgo.yaml`, `resources/`):
   - Left sidebar with multi-host switcher, workspace labels, git diff stats, status dots, context menus, and Command Center (`⌘K`)
   - Desktop task navigator with the main chat pinned above collapsible Working and Completed lists. Select a subtask to switch chats, open it in split view, or inspect a provider transcript. Hiding the sidebar restores individual chat tabs.
   - Orca-style Agent Bots home with Needs You and Working Now queues, Fleet/Kanban supervision, parallel worktree Arena comparison, and one-click lane adoption
@@ -945,7 +945,7 @@ KAJI_CLI_PATH="$PWD/bin/kaji" make test
 KAJI_CLI_PATH="$PWD/bin/kaji" make test-app
 
 # Run tests in a real native macOS window
-go tool nsgo test -target macos -timeout 60m apps/kaji
+go tool nsgo test -target macos -timeout 60m apps/ade
 
 # Check all configured targets
 make check
@@ -992,4 +992,4 @@ It is all of them or none, because the signed list of a release names the packag
 
 When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
 
-A change that raises `MinProtocolVersion` shuts out the apps, tools and daemons of earlier releases, so it also needs a new MAJOR.MINOR.PATCH in `apps/kaji/nsgo.yaml` and `apps/mobile/nsgo.yaml`; the release is refused otherwise. Standalone daemons do not install such a release by themselves. Install it on all your devices together.
+A change that raises `MinProtocolVersion` shuts out the apps, tools and daemons of earlier releases, so it also needs a new MAJOR.MINOR.PATCH in `apps/ade/nsgo.yaml` and `apps/companion/nsgo.yaml`; the release is refused otherwise. Standalone daemons do not install such a release by themselves. Install it on all your devices together.

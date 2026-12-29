@@ -1,0 +1,29 @@
+package thread
+
+import (
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/yldm-ai/kaji/apps/companion/internal/phone"
+	"github.com/yldm-ai/kaji/apps/locales"
+)
+
+// keptAt is when the phone kept what the page shows of a computer that has not sent it since the app started: the conversation, or the list its title comes from (tracked).
+func (t *phoneThread) keptAt() time.Time {
+	if at := t.App.PhoneCopy.ChatAt(t.SessionID()); !at.IsZero() {
+		return at
+	}
+	return t.App.PhoneCopy.ListAt()
+}
+
+// notKept says that the phone holds nothing of a conversation whose computer does not answer, where bare says that none of it shows.
+func (t *phoneThread) notKept(cx *core.Scope, bare func() bool) core.Node {
+	away := func() bool {
+		status := t.App.ConnStatus.Get()
+		return status != "" && status != "connected" && status != "connecting"
+	}
+	return core.Show{When: func() bool { return bare() && t.Unread() && away() }, Then: func(cx *core.Scope) core.Node {
+		return core.View{TestID: "thread-not-kept", Children: []core.Node{phone.EmptyList(cx, lucide.WifiOff, func() string { return locales.ThreadNotKept(cx) })}}
+	}}
+}

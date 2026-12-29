@@ -28,5 +28,5 @@ Status: implemented
 ## Verification
 
 - `TestAConversationIsExportedBeforeItIsLoaded` and `TestARewindStepsThroughTheMessages` in `internal/state`.
-- `TestPhoneSessionNotes` in `apps/mobile/internal/mobile/thread` has one retry that waits and one that is over.
+- `TestPhoneSessionNotes` in `apps/companion/internal/mobile/thread` has one retry that waits and one that is over.
 - `TestKajiDeepParityVisualAcceptance` opens the rewind dialog.

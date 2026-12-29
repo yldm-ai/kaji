@@ -356,7 +356,7 @@ func TestGitRequestsUseGitWorkspace(t *testing.T) {
 	parse(".", check)
 	parse("../ui", check)
 	// The phone and Studio have views of their own.
-	parse("../../mobile/internal", check)
+	parse("../../companion/internal", check)
 	parse("../../studio/internal", check)
 	for name := range allowed {
 		if !used[name] {

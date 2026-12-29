@@ -99,7 +99,7 @@ jobs:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           set -euo pipefail
-          : "${NSGO_UPDATES_KEY:?Set the secret matching apps/kaji/nsgo.yaml updates.key}"
+          : "${NSGO_UPDATES_KEY:?Set the secret matching apps/ade/nsgo.yaml updates.key}"
           version=${GITHUB_REF_NAME#v}
           ldflags=$KAJI_LDFLAGS
           # Only the app of a release reports: the commands below are built without it.
@@ -107,8 +107,8 @@ jobs:
             ldflags+=" -X github.com/yldm-ai/kaji/apps/internal/errtrack.DSN=$SENTRY_DSN"
           fi
           "$RUNNER_TEMP/nsgo" build -channel direct -version "$version" -sign "$IDENTITY" -target "$DESKTOP_TARGETS" \
-            -ldflags "$ldflags" apps/kaji
-          .github/scripts/finish-desktop.sh apps/kaji/dist/releases
+            -ldflags "$ldflags" apps/ade
+          .github/scripts/finish-desktop.sh apps/ade/dist/releases
       - name: Check the macOS signature and notarization
         if: contains(env.DESKTOP_TARGETS, 'macos_arm64')
         env:
@@ -116,7 +116,7 @@ jobs:
         run: |
           set -euo pipefail
           version=${GITHUB_REF_NAME#v}
-          cd apps/kaji/dist
+          cd apps/ade/dist
           app="Kaji-$version-macos_arm64/Kaji.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           for file in "$app" "$app/Contents/MacOS/kaji-cli"; do
@@ -135,7 +135,7 @@ jobs:
           NOTARY_ISSUER: ${{ secrets.APPSTORE_API_ISSUER_ID }}
         run: |
           set -euo pipefail
-          releases=apps/kaji/dist/releases
+          releases=apps/ade/dist/releases
           mkdir -p "$releases"
           platforms=(darwin/arm64 darwin/amd64 linux/amd64 linux/arm64)
           for platform in "${platforms[@]}"; do
@@ -159,26 +159,26 @@ jobs:
       - name: Sign standalone commands with NSGo
         env:
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
-        working-directory: apps/kaji/dist/releases
+        working-directory: apps/ade/dist/releases
         run: |
           set -euo pipefail
           commands=(macos_arm64:binary=kaji-cli-darwin-arm64 macos_x64:binary=kaji-cli-darwin-amd64 linux_x64:binary=kaji-cli-linux-amd64 linux_arm64:binary=kaji-cli-linux-arm64)
           "$RUNNER_TEMP/nsgo" sign updates -o kaji-backend.yaml -app "dev.yldm.kaji.cli.p$KAJI_PROTOCOL" -version "${GITHUB_REF_NAME#v}" "${commands[@]}"
       - name: Check the signed update manifest
         if: env.DESKTOP_TARGETS != ''
-        run: '"$RUNNER_TEMP/nsgo" publish preflight updates -target "$DESKTOP_TARGETS" -channel direct -version "${GITHUB_REF_NAME#v}" apps/kaji'
+        run: '"$RUNNER_TEMP/nsgo" publish preflight updates -target "$DESKTOP_TARGETS" -channel direct -version "${GITHUB_REF_NAME#v}" apps/ade'
       - name: Publish the commands and installers together
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          carried=$(.github/scripts/carry-desktop.sh "$DESKTOP_TARGETS" apps/kaji/dist/releases)
+          carried=$(.github/scripts/carry-desktop.sh "$DESKTOP_TARGETS" apps/ade/dist/releases)
           notes=()
           if [[ -n "$carried" ]]; then
             notes=(--notes "These desktop installers are of an earlier version, as this release did not build them: ${carried//$'\n'/, }.")
           fi
           assets=()
-          for file in apps/kaji/dist/releases/*; do
+          for file in apps/ade/dist/releases/*; do
             case "${file##*/}" in
               *windows* | *.exe* | *.ps1*) echo "::error::${file##*/} is for Windows, which Kaji does not support."; exit 1 ;;
             esac

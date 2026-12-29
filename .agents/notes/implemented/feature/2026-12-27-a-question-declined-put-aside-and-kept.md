@@ -34,5 +34,5 @@ A form with the questions of an agent could only be answered; the other way out 
 - `TestAnAnswerStaysInTheTranscript`, `TestAStoppedTurnLeavesItsQuestionUnanswered` and `TestAQuestionAskedAgainKeepsItsRow` in `packages/daemon/session`.
 - `TestARefusedFormReachesTheAgentAsOne` in `packages/daemon/providers`, against the test versions of Codex and Claude Code. No real agent was asked.
 - `TestQuestionsWithTheSameHeaderAreAnsweredApart` in `packages/daemon/providers`.
-- `TestAQuestionPutAsideTakesNoAnswerUnseen` and `TestDecliningAFormSendsNoAnswer` in `internal/state`, `TestAChoiceTakesAnAnswerInOnesOwnWords` in `apps/mobile/internal/phone`.
+- `TestAQuestionPutAsideTakesNoAnswerUnseen` and `TestDecliningAFormSendsNoAnswer` in `internal/state`, `TestAChoiceTakesAnAnswerInOnesOwnWords` in `apps/companion/internal/phone`.
 - `TestKajiDeepParityVisualAcceptance` puts a form aside, answers it and declines another.

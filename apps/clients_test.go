@@ -66,16 +66,16 @@ func in(pkg, parent string) bool {
 // left lists what a client must not link although Go lets it, with everything below.
 var left = map[string][]string{
 	// The office is in Kaji Studio and on the phone.
-	"kaji": {shared + "ui/office"},
+	"ade": {shared + "ui/office"},
 	// The phone has no console and no editor.
-	"mobile": {shared + "ui/desktop"},
+	"companion": {shared + "ui/desktop"},
 }
 
 // TestClientsLinkOnlyTheirOwn looks at everything that goes into each program. The app works with the root package of nsgo-deployer and its panel, while the SDKs of the platforms belong to the daemon: one import of its project package would put them all into every phone and browser. The models of the 3D world are 140 MB.
 func TestClientsLinkOnlyTheirOwn(t *testing.T) {
 	for _, c := range clients(t) {
 		targets := c.targets
-		if c.dir == "kaji" {
+		if c.dir == "ade" {
 			// It has no release for Windows, but it still builds there.
 			targets = append(slices.Clone(targets), "windows_x64")
 		}
@@ -144,7 +144,7 @@ func TestImportBoundaries(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		test := strings.HasSuffix(path, "_test.go") || in(pkg, shared+"uitest") || in(pkg, module+"/mobile/internal/uitest") || in(pkg, module+"/studio/internal/uitest")
+		test := strings.HasSuffix(path, "_test.go") || in(pkg, shared+"uitest") || in(pkg, module+"/companion/internal/uitest") || in(pkg, module+"/studio/internal/uitest")
 		for _, spec := range file.Imports {
 			imported, err := strconv.Unquote(spec.Path.Value)
 			if err != nil {
@@ -158,7 +158,7 @@ func TestImportBoundaries(t *testing.T) {
 			case !test && in(imported, shared+"ui/desktop") && !in(pkg, shared+"ui/desktop") && !choosesLayout(pkg):
 				t.Errorf("%s imports the console %s, which only the main package or the shell of a client may choose", path, imported)
 			// The root mounts the dialogs and the views of a remote machine that the desktop has too. The shell under it routes to pages of the phone only.
-			case !test && pkg == module+"/mobile/internal/mobile" && filepath.Base(path) != "root.go" && slices.Contains([]string{"screens", "sidebar", "workspace", "modals"}, strings.TrimPrefix(imported, shared+"ui/")):
+			case !test && pkg == module+"/companion/internal/mobile" && filepath.Base(path) != "root.go" && slices.Contains([]string{"screens", "sidebar", "workspace", "modals"}, strings.TrimPrefix(imported, shared+"ui/")):
 				t.Errorf("%s must route to a page of the phone, got %s", path, imported)
 			}
 			for name, layouts := range map[string][]string{
@@ -175,7 +175,7 @@ func TestImportBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, pkg := range []string{"cli", "tools/kaji-stage", "internal/ui/approot", "internal/ui/hostview", "internal/ui/desktop/workspace", "mobile/internal/mobile"} {
+	for _, pkg := range []string{"cli", "tools/kaji-stage", "internal/ui/approot", "internal/ui/hostview", "internal/ui/desktop/workspace", "companion/internal/mobile"} {
 		if !seen[module+"/"+pkg] {
 			t.Errorf("found no files of %s, so its rule checks nothing", pkg)
 		}

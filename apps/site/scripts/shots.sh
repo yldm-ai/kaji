@@ -22,7 +22,7 @@ convert "$root"/docs/skyport/guild-*.png guild 1600
 convert "$root"/docs/skyport/atlas-*.png atlas 1600
 [ "${1:-}" != --skyport ] || exit 0
 
-cd "$root/apps/kaji"
+cd "$root/apps/ade"
 KAJI_CLI_PATH="$root/bin/kaji" go tool nsgo test -target macos -timeout 12m -env KAJI_SITE_SHOTS=1 -run '^TestKajiSiteShots$' .
 shots=.nsgo/test/screenshots/macos/site
 convert $shots/hero.png hero 2400

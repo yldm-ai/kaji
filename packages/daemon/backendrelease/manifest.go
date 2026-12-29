@@ -16,7 +16,7 @@ const (
 	MaxSize    = 256 << 20
 )
 
-// PublicKey is updates.key of apps/kaji/nsgo.yaml, for the standalone CLI, which does not embed that file.
+// PublicKey is updates.key of apps/ade/nsgo.yaml, for the standalone CLI, which does not embed that file.
 const PublicKey = "SUvqPpqpvhbNxiAKmYWZdGJYH9K/3a7UjOMj7kJYuSw="
 
 // Key reads the same trust root used by the desktop updater.

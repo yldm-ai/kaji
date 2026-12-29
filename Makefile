@@ -20,14 +20,14 @@ CLIENTS := $(patsubst %/nsgo.yaml,%,$(wildcard apps/*/nsgo.yaml))
 SERVER := github.com/yldm-ai/kaji/packages/daemon/server
 
 dev: cli
-	KAJI_CLI_PATH="$${KAJI_CLI_PATH:-$(CURDIR)/bin/kaji}" go tool nsgo dev -version "$(DEV_VERSION)" apps/kaji
+	KAJI_CLI_PATH="$${KAJI_CLI_PATH:-$(CURDIR)/bin/kaji}" go tool nsgo dev -version "$(DEV_VERSION)" apps/ade
 
 dev-web:
-	go tool nsgo dev -target web apps/kaji
+	go tool nsgo dev -target web apps/ade
 
 # The phone's app on an iOS simulator or device, which needs Xcode.
 dev-phone:
-	go tool nsgo dev -target ios apps/mobile
+	go tool nsgo dev -target ios apps/companion
 
 test:
 	go test ./packages/protocol/...
@@ -47,16 +47,16 @@ check:
 
 # "-sign -" signs a Mac build ad hoc: without it NSGo leaves the app unsigned and only writes its entitlements beside it.
 build:
-	go tool nsgo build -target $(TARGET) -sign - -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION) -X $(SERVER).Commit=$$(git rev-parse HEAD)" apps/kaji
+	go tool nsgo build -target $(TARGET) -sign - -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION) -X $(SERVER).Commit=$$(git rev-parse HEAD)" apps/ade
 
 build-phone:
-	go tool nsgo build -target ios -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" apps/mobile
+	go tool nsgo build -target ios -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" apps/companion
 
 # The package for the App Store and TestFlight, for `nsgo publish ios`. It has a version of its own, so it is told which release of the desktop it goes with.
 build-phone-store: PHONE = $(shell .github/scripts/phone-version.sh)
 build-phone-store:
 	$(if $(PHONE),,$(error .github/scripts/phone-version.sh gave no version))
-	go tool nsgo build -channel store -target ios -version "$(word 1,$(PHONE))" -build-number "$(word 2,$(PHONE))" -ldflags "-X github.com/yldm-ai/kaji/apps/internal/localdaemon.backendVersion=$(word 3,$(PHONE)) -X $(SERVER).Version=$(word 3,$(PHONE))" apps/mobile
+	go tool nsgo build -channel store -target ios -version "$(word 1,$(PHONE))" -build-number "$(word 2,$(PHONE))" -ldflags "-X github.com/yldm-ai/kaji/apps/internal/localdaemon.backendVersion=$(word 3,$(PHONE)) -X $(SERVER).Version=$(word 3,$(PHONE))" apps/companion
 
 cli:
 	go build -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" -o bin/kaji ./apps/cli

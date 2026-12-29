@@ -16,7 +16,7 @@ A new device's scene is loaded by its first frame rather than as soon as the dev
 
 Without the wait the call came too early. The copies were still queued for the GPU and nothing was returned.
 
-In the desktop Web entry point, `apps/kaji/main.go` caps the Go soft memory limit at 2800 MiB before startup. A lower limit supplied by the host stays in force. This gives the collector time to reclaim temporary allocations during loading and leaves room for the program, its embedded assets and the rest of the runtime. The phone has a separate entry point.
+In the desktop Web entry point, `apps/ade/main.go` caps the Go soft memory limit at 2800 MiB before startup. A lower limit supplied by the host stays in force. This gives the collector time to reclaim temporary allocations during loading and leaves room for the program, its embedded assets and the rest of the runtime. The phone has a separate entry point.
 
 ## Alternatives considered
 
@@ -33,4 +33,4 @@ In the desktop Web entry point, `apps/kaji/main.go` caps the Go soft memory limi
 
 Measured in a macOS window on Apple silicon with `footprint` and `runtime.MemStats`, 40 seconds after the start: 10 GB before, 6.1 GB after; Go memory 5978 MB before, 2043 MB after. With the smaller furniture textures the footprint is 5.3 GB, and each piece rendered alone at 720 pixels looks the same. There is no automatic test, because the headless tests have no GPU.
 
-Build the desktop app with `go tool nsgo build -target web apps/kaji` and serve its output in Chrome. At 1280 × 800 the original build ran out of memory in about 27 seconds. With the limit in place the plaza rendered, kept the desktop controls at 420 pixels wide and opened the map after the window returned to 1280 pixels. A separate run with GC tracing and the same budget showed 1258 MiB of live heap after the first frame.
+Build the desktop app with `go tool nsgo build -target web apps/ade` and serve its output in Chrome. At 1280 × 800 the original build ran out of memory in about 27 seconds. With the limit in place the plaza rendered, kept the desktop controls at 420 pixels wide and opened the map after the window returned to 1280 pixels. A separate run with GC tracing and the same budget showed 1258 MiB of live heap after the first frame.

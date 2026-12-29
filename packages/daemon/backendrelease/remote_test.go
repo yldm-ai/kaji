@@ -25,7 +25,7 @@ type roundTrip func(*http.Request) (*http.Response, error)
 func (f roundTrip) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 func TestPublicKeyMatchesProject(t *testing.T) {
-	project, err := os.ReadFile("../../../apps/kaji/nsgo.yaml")
+	project, err := os.ReadFile("../../../apps/ade/nsgo.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,12 +9,12 @@ git config user.name test
 git config user.email test@example.invalid
 git config commit.gpgsign false
 git config tag.gpgsign false
-mkdir -p apps/kaji packages/protocol
+mkdir -p apps/ade packages/protocol
 
 # commit commits the version $1 with the title $2 and the text $3, on the day $day.
 day=1
 commit() {
-  printf 'name: Kaji\nversion: %s\n' "$1" > apps/kaji/nsgo.yaml
+  printf 'name: Kaji\nversion: %s\n' "$1" > apps/ade/nsgo.yaml
   git add -A
   GIT_COMMITTER_DATE="$((1700000000 + day * 86400)) +0000" git commit -q --allow-empty -m "${2:-fix: $1}" -m "${3:-}"
 }

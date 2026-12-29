@@ -1142,7 +1142,7 @@ func BotGroupChatVisual(t *testing.T) {
 }
 
 // BotGroupChatLiveCodex verifies real Codex multi-bot group chat including autonomous Bot-to-Bot @mention handoff.
-// Run with: KAJI_LIVE_CODEX_GUI=1 NSGO_TEST_TARGET=macos go test -tags nsgotest -v -run TestKajiBotGroupChatLiveCodex ./apps/kaji
+// Run with: KAJI_LIVE_CODEX_GUI=1 NSGO_TEST_TARGET=macos go test -tags nsgotest -v -run TestKajiBotGroupChatLiveCodex ./apps/ade
 func BotGroupChatLiveCodex(t *testing.T) {
 	if os.Getenv("KAJI_LIVE_CODEX_GUI") != "1" {
 		t.Skip("set KAJI_LIVE_CODEX_GUI=1 to run live Codex multi-bot group chat test")
@@ -1318,7 +1318,7 @@ func PrimaryBotVisual(t *testing.T) {
 
 // PrimaryBotLiveCodexCreatesGroup verifies with real Codex that a single Primary Bot
 // can autonomously create specialist bots, create a multi-bot group chat, and kick off live discussion.
-// Run with: KAJI_LIVE_CODEX_GUI=1 NSGO_TEST_TARGET=macos go test -tags nsgotest -v -run TestKajiPrimaryBotLiveCodexCreatesGroup ./apps/kaji
+// Run with: KAJI_LIVE_CODEX_GUI=1 NSGO_TEST_TARGET=macos go test -tags nsgotest -v -run TestKajiPrimaryBotLiveCodexCreatesGroup ./apps/ade
 func PrimaryBotLiveCodexCreatesGroup(t *testing.T) {
 	if os.Getenv("KAJI_LIVE_CODEX_GUI") != "1" {
 		t.Skip("set KAJI_LIVE_CODEX_GUI=1 to run live Codex primary bot orchestration test")
@@ -1331,7 +1331,7 @@ func PrimaryBotLiveCodexCreatesGroup(t *testing.T) {
 
 // PrimaryBotLiveClaudeCreatesGroup verifies with real Claude Code that a single Primary Bot
 // can autonomously create specialist bots, create a multi-bot group chat, and kick off live discussion.
-// Run with: KAJI_LIVE_CLAUDE_GUI=1 NSGO_TEST_TARGET=macos go test -tags nsgotest -v -run TestKajiPrimaryBotLiveClaudeCreatesGroup ./apps/kaji
+// Run with: KAJI_LIVE_CLAUDE_GUI=1 NSGO_TEST_TARGET=macos go test -tags nsgotest -v -run TestKajiPrimaryBotLiveClaudeCreatesGroup ./apps/ade
 func PrimaryBotLiveClaudeCreatesGroup(t *testing.T) {
 	if os.Getenv("KAJI_LIVE_CLAUDE_GUI") != "1" {
 		t.Skip("set KAJI_LIVE_CLAUDE_GUI=1 to run live Claude primary bot orchestration test")
