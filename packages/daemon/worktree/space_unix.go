@@ -221,6 +221,10 @@ func measureSpaceWalk(ctx context.Context, cancel context.CancelFunc, dir string
 		// so open file descriptors stay bounded by the worker count regardless of tree depth.
 		_ = unix.Close(fd)
 		spaceDirentBufPool.Put(bp)
+		// What this folder claimed and did not need goes back, or many small folders would use up the budget.
+		if maxEntries > 0 && quota > 0 {
+			entriesCount.Add(-quota)
+		}
 
 		if localBytes > 0 {
 			tc.bytes.Add(localBytes)

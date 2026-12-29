@@ -199,3 +199,20 @@ func TestReadConfigHostsAsksAgainAfterAFailure(t *testing.T) {
 		writeFile(t, ready, "")
 	}
 }
+
+// An ssh can be removed or moved while the daemon runs, for example by a package manager, and another one is still there.
+func TestLookPathSSHFindsAnotherOneAfterARemoval(t *testing.T) {
+	first, second := t.TempDir(), t.TempDir()
+	mine := writeProgram(t, first, "ssh", "exit 0\n")
+	other := writeProgram(t, second, "ssh", "exit 0\n")
+	t.Setenv("PATH", first+string(os.PathListSeparator)+second)
+	if got, err := lookPathSSH(); err != nil || got != mine {
+		t.Fatalf("ssh is %q, %v; want %q", got, err, mine)
+	}
+	if err := os.Remove(mine); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := lookPathSSH(); err != nil || got != other {
+		t.Fatalf("ssh is %q, %v after the first was removed; want %q", got, err, other)
+	}
+}
