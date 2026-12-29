@@ -108,6 +108,31 @@ func TestRedactorOfAProjectWithoutAWorkspace(t *testing.T) {
 	}
 }
 
+// The folder of a project can hold what was saved for one of its workspaces, also for an archived one or one whose record does not parse.
+func TestRedactorOfAProjectKnowsItsWorkspaces(t *testing.T) {
+	const own, damaged, foreign = "own-value-0123456789", "damaged-value-0123456789", "foreign-value-0123456789"
+	home, db := secretsInProject(t)
+	svc := reopen(t, home)
+	for id, value := range map[string]string{"ws2": own, "ws3": damaged, "ws4": foreign} {
+		project := "p1"
+		if id == "ws4" {
+			project = "p2"
+		}
+		if _, err := svc.st.SaveWorkspace(protocol.Workspace{ID: id, ProjectID: project, Cwd: "/" + id, Archived: id == "ws2"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Set(protocol.SecretSetRequest{Scope: protocol.SecretScopeWorkspace, ScopeID: id, Name: "KEY", Value: value}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(t, db, `UPDATE workspaces SET data = '{' WHERE id = 'ws3'`)
+	svc = reopen(t, home)
+	got := svc.ProjectRedactor("p1").Redact(strings.Join([]string{own, damaged, foreign, projectValue}, " "))
+	if strings.Contains(got, own) || strings.Contains(got, damaged) || strings.Contains(got, projectValue) || !strings.Contains(got, foreign) {
+		t.Errorf("the output is %q", got)
+	}
+}
+
 // While the secrets cannot be read, what was hidden before stays hidden, and the gap does not outlast the failure.
 func TestARedactorOfAFailedReadIsNotKept(t *testing.T) {
 	home, db := secretsInProject(t)

@@ -120,7 +120,9 @@ func TestTelegramSendsFiles(t *testing.T) {
 	tg := newFakeTelegram(t)
 	answers := make(chan string, 8)
 	f, b, _ := telegramBot(t, tg, func(string) string { return <-answers }, protocol.BotConnector{})
-	f.svc.deps.RedactOutput = func(_, out string) string { return strings.ReplaceAll(out, "s3cret", "[filtered]") }
+	f.svc.deps.RedactSession = func(_ protocol.SessionSnapshot, out string) string {
+		return strings.ReplaceAll(out, "s3cret", "[filtered]")
+	}
 	allowTelegram(t, f, b, "7")
 	outbox(t, b, map[string]string{"chart.png": pngData, "report v2.txt": "token=ghp_" + strings.Repeat("a1B2", 9) + "\n", "keys.txt": "s3cret"})
 	if err := os.Symlink(filepath.Join(b.Dir, "SOUL.md"), filepath.Join(b.Dir, chatOutbox, "link.md")); err != nil {

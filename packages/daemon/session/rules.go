@@ -85,7 +85,7 @@ func (m *Manager) Brief(sessionID string) (protocol.SessionBrief, error) {
 		text = strings.Replace(text, ruleBlock(r), "", 1)
 	}
 	return protocol.SessionBrief{
-		Instructions: m.redactorFor(snap.WorkspaceID).Redact(strings.TrimSpace(text)),
+		Instructions: m.redactorFor(snap).Redact(strings.TrimSpace(text)),
 		McpServers:   slices.Sorted(maps.Keys(m.turnMcpServers(snap))),
 	}, nil
 }
@@ -99,7 +99,7 @@ func (m *Manager) ProposeRule(sessionID, text, reason string) (protocol.RuleProp
 	la.mu.Lock()
 	snap := la.snap
 	la.mu.Unlock()
-	red := m.redactorFor(snap.WorkspaceID)
+	red := m.redactorFor(snap)
 	p := protocol.RuleProposal{ID: "rule-" + uuid.NewString()[:8], Text: red.Redact(strings.TrimSpace(text)), Reason: red.Redact(strings.TrimSpace(reason)), CreatedAt: time.Now().UTC()}
 	switch {
 	case p.Text == "" || p.Reason == "":

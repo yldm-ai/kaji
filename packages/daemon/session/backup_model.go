@@ -275,14 +275,14 @@ func (m *Manager) handOverLocked(la *liveSession, plan *backupPlan, in usageLimi
 		if !found {
 			return "", false
 		}
-		*b = backupState{prompt: prompt, attachments: attachments, ownThinking: la.snap.ThinkingOption, ownLimit: in.classifyLocked(la, turnID, cause, time.Now()), ownError: m.redactorFor(la.snap.WorkspaceID).Redact(cause.Error()), ownRow: plan.row}
+		*b = backupState{prompt: prompt, attachments: attachments, ownThinking: la.snap.ThinkingOption, ownLimit: in.classifyLocked(la, turnID, cause, time.Now()), ownError: m.redactorFor(la.snap).Redact(cause.Error()), ownRow: plan.row}
 	}
 	origin := currentModel(&la.snap)
 	if len(b.tried) > 0 {
 		origin = b.tried[0]
 	}
 	b.output = b.output || la.usage.output
-	errText := clip(m.redactorFor(la.snap.WorkspaceID).Redact(strings.TrimSpace(cause.Error())), turnRetryErrorLimit)
+	errText := clip(m.redactorFor(la.snap).Redact(strings.TrimSpace(cause.Error())), turnRetryErrorLimit)
 	source := &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindModelBackup, SessionID: la.snap.ID, TurnID: turnID, Handover: &protocol.ModelHandover{
 		FromModel: la.snap.Model,
 		ToModel:   plan.to.Model,

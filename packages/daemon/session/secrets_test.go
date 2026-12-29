@@ -45,7 +45,7 @@ const shownSecret = "tok-9b1e57c3d2"
 func newSecretProbe(t *testing.T) *streamProbe {
 	p := newStreamProbe(t)
 	p.mgr.SetSecretSource(briefSecrets{"API_TOKEN": shownSecret})
-	p.sink.red = p.mgr.redactorFor("")
+	p.sink.red = p.mgr.redactorFor(protocol.SessionSnapshot{})
 	return p
 }
 

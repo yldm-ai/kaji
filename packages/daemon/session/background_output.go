@@ -46,7 +46,7 @@ func (m *Manager) BackgroundWorkOutput(req protocol.BackgroundWorkOutputRequest)
 		}
 		return out, err
 	}
-	red := m.redactorFor(snap.WorkspaceID)
+	red := m.redactorFor(snap)
 	if cut {
 		// What is read may begin in the middle of a secret and of a line.
 		raw = raw[red.CutTail(raw):]

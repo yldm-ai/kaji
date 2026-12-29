@@ -637,7 +637,7 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 					log.Printf("session %s: read history of %s session %s: %v", saved.ID, providerID, req.ResumeFrom.ProviderSessionID, herr)
 				}
 				if herr == nil && len(histItems) > 0 {
-					histItems = maskHistory(m.redactorFor(req.WorkspaceID), histItems)
+					histItems = maskHistory(m.redactorFor(saved), histItems)
 					if rows, err := m.store.AppendTimelineRows(saved.ID, saved.Epoch, histItems); err == nil && len(rows) > 0 {
 						saved.LastSequence = rows[len(rows)-1].Sequence
 					} else if err != nil {
@@ -1325,7 +1325,7 @@ func (m *Manager) newSink(la *liveSession, snap protocol.SessionSnapshot, turnID
 		epoch:     snap.Epoch,
 		turnID:    turnID,
 		tools:     make(map[string]*protocol.TimelineRow),
-		red:       m.redactorFor(snap.WorkspaceID),
+		red:       m.redactorFor(snap),
 		repeat:    repeatGuard{max: calls},
 		thinking:  thinkingGuard{off: calls <= 0},
 		calls:     new(atomic.Int64),
@@ -1868,7 +1868,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		la.dispatchAfterCancel = false
 	case turnErr != nil:
 		la.snap.Status = protocol.SessionStatusError
-		la.snap.LastError = m.redactorFor(la.snap.WorkspaceID).Redact(turnErr.Error())
+		la.snap.LastError = m.redactorFor(la.snap).Redact(turnErr.Error())
 		la.dispatchAfterCancel = false
 		if backup != nil && backup.back {
 			backupFrom = m.goBackLocked(la, backup)
@@ -1980,7 +1980,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 
 	m.broadcastRetired(la, retired)
 	if turnErr != nil && !errors.Is(turnErr, context.Canceled) {
-		red := m.redactorFor(saved.WorkspaceID)
+		red := m.redactorFor(saved)
 		var errItem protocol.TimelineItem
 		if backup != nil && backup.back {
 			// The session is back on its own model, so the failure of that one is what somebody can do something about.

@@ -306,17 +306,31 @@ func (s *Service) Redactor(workspaceID string, except ...string) *Redactor {
 	if len(except) > 0 {
 		known += "\x00" + strings.Join(except, "\x00")
 	}
-	return s.redactor(projectID+"/"+known, known, layersForProject(workspaceID, projectID), complete, except)
+	return s.redactor(projectID+"/"+known, known, complete, func() ([]layer, error) { return layersForProject(workspaceID, projectID), nil }, except)
 }
 
-// ProjectRedactor is the redactor for the secrets that a project has in all of its workspaces, for output that comes from its folder and from none of them.
+// ProjectRedactor is the redactor for the secrets of a project and of every workspace in it, for a session in the folder of the project that belongs to none of them.
 func (s *Service) ProjectRedactor(projectID string) *Redactor {
 	key := "project\x00" + projectID
-	return s.redactor(key, key, []layer{{scope: protocol.SecretScopeDaemon}, {scope: protocol.SecretScopeProject, id: projectID}}, true, nil)
+	return s.redactor(key, key, true, func() ([]layer, error) {
+		out := []layer{{scope: protocol.SecretScopeDaemon}, {scope: protocol.SecretScopeProject, id: projectID}}
+		list, unreadable, err := s.st.ScanWorkspaces(true)
+		for _, ws := range list {
+			if ws.ProjectID == projectID {
+				out = append(out, layer{scope: protocol.SecretScopeWorkspace, id: ws.ID})
+			}
+		}
+		for _, row := range unreadable {
+			if row.ParentID == projectID {
+				out = append(out, layer{scope: protocol.SecretScopeWorkspace, id: row.ID})
+			}
+		}
+		return out, err
+	}, nil)
 }
 
-// redactor is the redactor for the secrets of layers, kept under key. known names its last complete values, and complete is false when layers may lack some.
-func (s *Service) redactor(key, known string, layers []layer, complete bool, except []string) *Redactor {
+// redactor is the redactor for the secrets of what layersOf returns, kept under key. known names its last complete values, and complete is false when the caller knows that some may be missing.
+func (s *Service) redactor(key, known string, complete bool, layersOf func() ([]layer, error), except []string) *Redactor {
 	s.mu.RLock()
 	r, ok := s.redactors[key]
 	gen := s.gen
@@ -324,6 +338,8 @@ func (s *Service) redactor(key, known string, layers []layer, complete bool, exc
 	if ok && complete {
 		return r
 	}
+	layers, err := layersOf()
+	complete = complete && err == nil
 	var values []namedValue
 	sl, err := s.getSealer()
 	if err != nil {

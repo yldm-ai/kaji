@@ -80,7 +80,7 @@ func (s *Store) ListProfiles() ([]protocol.SessionProfile, error) {
 	if s.stmts != nil && s.stmts.listProfiles != nil {
 		rows, err = s.stmts.listProfiles.Query()
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM session_profiles ORDER BY updated_at DESC`)
+		rows, err = s.roDB().Query(`SELECT id, data FROM session_profiles ORDER BY updated_at DESC`)
 	}
 	if err != nil {
 		return nil, err
@@ -91,22 +91,24 @@ func (s *Store) ListProfiles() ([]protocol.SessionProfile, error) {
 	var (
 		out     []protocol.SessionProfile
 		entries []cachedProfile
-		raw     string
+		id, raw string
 	)
-	scanArgs := []any{&raw}
+	scanArgs := []any{&id, &raw}
 	for rows.Next() {
 		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var p protocol.SessionProfile
-		if unmarshalStoreJSONStringWith(bp, raw, &p) == nil {
-			out = append(out, p)
-			if s.cache != nil {
-				if len(p.ProviderOptions) > 0 {
-					entries = append(entries, cachedProfile{raw: []byte(raw), hasRaw: true})
-				} else {
-					entries = append(entries, cachedProfile{p: cloneSessionProfile(p)})
-				}
+		if err := unmarshalStoreJSONStringWith(bp, raw, &p); err != nil {
+			s.tellUnreadable("session_profiles", id, err)
+			continue
+		}
+		out = append(out, p)
+		if s.cache != nil {
+			if len(p.ProviderOptions) > 0 {
+				entries = append(entries, cachedProfile{raw: []byte(raw), hasRaw: true})
+			} else {
+				entries = append(entries, cachedProfile{p: cloneSessionProfile(p)})
 			}
 		}
 	}
@@ -318,12 +320,14 @@ func (s *Store) ListWorkflows() ([]protocol.WorkflowSpec, error) {
 			return nil, err
 		}
 		var wf protocol.WorkflowSpec
-		if unmarshalStoreJSONStringWith(bp, raw, &wf) == nil {
-			out = append(out, wf)
-			if s.cache != nil {
-				ids = append(ids, id)
-				entries = append(entries, makeCachedWorkflowString(wf, raw))
-			}
+		if err := unmarshalStoreJSONStringWith(bp, raw, &wf); err != nil {
+			s.tellUnreadable("workflows", id, err)
+			continue
+		}
+		out = append(out, wf)
+		if s.cache != nil {
+			ids = append(ids, id)
+			entries = append(entries, makeCachedWorkflowString(wf, raw))
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -400,32 +404,32 @@ func (s *Store) ListWorkflowRuns(workflowID string, limit int) ([]protocol.Workf
 		err  error
 	)
 	if workflowID != "" {
-		rows, err = s.roDB().Query(`SELECT data FROM workflow_runs WHERE workflow_id = ? ORDER BY started_at DESC LIMIT ?`, workflowID, limit)
+		rows, err = s.roDB().Query(`SELECT id, data FROM workflow_runs WHERE workflow_id = ? ORDER BY started_at DESC LIMIT ?`, workflowID, limit)
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM workflow_runs ORDER BY started_at DESC LIMIT ?`, limit)
+		rows, err = s.roDB().Query(`SELECT id, data FROM workflow_runs ORDER BY started_at DESC LIMIT ?`, limit)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return scanWorkflowRuns(rows)
+	return scanJSONRows[protocol.WorkflowRun](s, "workflow_runs", rows)
 }
 
 // ListUnfinishedWorkflowRuns returns the runs of workflowID, or of every workflow when it is "", that are queued, running or waiting, newest first. Such a run may be older than any number of finished ones.
 func (s *Store) ListUnfinishedWorkflowRuns(workflowID string) ([]protocol.WorkflowRun, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM workflow_runs WHERE (? = '' OR workflow_id = ?) AND CASE WHEN json_valid(data) THEN json_extract(data, '$.status') IN ('queued', 'running', 'waiting_gate') END ORDER BY started_at DESC`, workflowID, workflowID)
+	rows, err := s.roDB().Query(`SELECT id, data FROM workflow_runs WHERE (? = '' OR workflow_id = ?) AND CASE WHEN json_valid(data) THEN json_extract(data, '$.status') IN ('queued', 'running', 'waiting_gate') END ORDER BY started_at DESC`, workflowID, workflowID)
 	if err != nil {
 		return nil, err
 	}
-	return scanWorkflowRuns(rows)
+	return scanJSONRows[protocol.WorkflowRun](s, "workflow_runs", rows)
 }
 
 // ListUnseenWorkflowRuns returns the failed runs of workflowID, or of every workflow when it is "", that the user has not seen, newest first.
 func (s *Store) ListUnseenWorkflowRuns(workflowID string) ([]protocol.WorkflowRun, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM workflow_runs WHERE (? = '' OR workflow_id = ?) AND json_extract(data, '$.unseen') = 1 ORDER BY started_at DESC`, workflowID, workflowID)
+	rows, err := s.roDB().Query(`SELECT id, data FROM workflow_runs WHERE (? = '' OR workflow_id = ?) AND json_extract(data, '$.unseen') = 1 ORDER BY started_at DESC`, workflowID, workflowID)
 	if err != nil {
 		return nil, err
 	}
-	return scanWorkflowRuns(rows)
+	return scanJSONRows[protocol.WorkflowRun](s, "workflow_runs", rows)
 }
 
 func (s *Store) GetWorkflowRun(id string) (protocol.WorkflowRun, bool, error) {
@@ -442,25 +446,6 @@ func (s *Store) GetWorkflowRun(id string) (protocol.WorkflowRun, bool, error) {
 		return run, false, err
 	}
 	return run, true, nil
-}
-
-func scanWorkflowRuns(rows *sql.Rows) ([]protocol.WorkflowRun, error) {
-	defer rows.Close()
-	bp := getStoreJSONDecScratch()
-	defer putStoreJSONDecScratch(bp)
-	var out []protocol.WorkflowRun
-	var raw string
-	scanArgs := []any{&raw}
-	for rows.Next() {
-		if err := rows.Scan(scanArgs...); err != nil {
-			return nil, err
-		}
-		var r protocol.WorkflowRun
-		if unmarshalStoreJSONStringWith(bp, raw, &r) == nil {
-			out = append(out, r)
-		}
-	}
-	return out, rows.Err()
 }
 
 // --- Connected Hosts (Hub) ---
@@ -541,27 +526,13 @@ func (s *Store) ListConnectedHosts() ([]protocol.ConnectedHost, error) {
 	if s.stmts != nil && s.stmts.listConnectedHosts != nil {
 		rows, err = s.stmts.listConnectedHosts.Query()
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM connected_hosts ORDER BY updated_at DESC`)
+		rows, err = s.roDB().Query(`SELECT id, data FROM connected_hosts ORDER BY updated_at DESC`)
 	}
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	bp := getStoreJSONDecScratch()
-	defer putStoreJSONDecScratch(bp)
-	var out []protocol.ConnectedHost
-	var raw string
-	scanArgs := []any{&raw}
-	for rows.Next() {
-		if err := rows.Scan(scanArgs...); err != nil {
-			return nil, err
-		}
-		var h protocol.ConnectedHost
-		if unmarshalStoreJSONStringWith(bp, raw, &h) == nil {
-			out = append(out, h)
-		}
-	}
-	if err := rows.Err(); err != nil {
+	out, err := scanJSONRows[protocol.ConnectedHost](s, "connected_hosts", rows)
+	if err != nil {
 		return nil, err
 	}
 	if s.cache != nil {
@@ -615,26 +586,12 @@ func (s *Store) SavePushDevice(d protocol.PushDevice) (protocol.PushDevice, erro
 }
 
 func (s *Store) ListPushDevices() ([]protocol.PushDevice, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM push_devices ORDER BY registered_at DESC`)
+	rows, err := s.roDB().Query(`SELECT rowid, data FROM push_devices ORDER BY registered_at DESC`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	bp := getStoreJSONDecScratch()
-	defer putStoreJSONDecScratch(bp)
-	var out []protocol.PushDevice
-	var raw string
-	scanArgs := []any{&raw}
-	for rows.Next() {
-		if err := rows.Scan(scanArgs...); err != nil {
-			return nil, err
-		}
-		var d protocol.PushDevice
-		if unmarshalStoreJSONStringWith(bp, raw, &d) == nil {
-			out = append(out, d)
-		}
-	}
-	return out, rows.Err()
+	// The key of a row is the token of the device, which does not belong in a log.
+	return scanJSONRows[protocol.PushDevice](s, "push_devices", rows)
 }
 
 func (s *Store) DeletePushDevice(token string) error {

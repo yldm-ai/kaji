@@ -1,0 +1,102 @@
+//go:build !js
+
+package store
+
+import (
+	"bytes"
+	"log"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// A list says in the log which row it leaves out, once, and still returns the others.
+func TestListsNameTheRowsTheyLeaveOut(t *testing.T) {
+	st, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	insert := func(query, id, data string) {
+		t.Helper()
+		if _, err := st.db.Exec(query, id, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		table, insert string
+		list          func() (int, error)
+	}{
+		{"finish_subscriptions", `INSERT INTO finish_subscriptions(id, caller_session_id, child_session_id, data, updated_at) VALUES (?1, '', '', ?2, 1)`, func() (int, error) { l, err := st.ListFinishSubscriptions(); return len(l), err }},
+		{"remote_subagents", `INSERT INTO remote_subagents(ref, data) VALUES (?1, ?2)`, func() (int, error) { l, err := st.ListRemoteSubagents(); return len(l), err }},
+		{"swarms", `INSERT INTO swarms(id, data) VALUES (?1, ?2)`, func() (int, error) { l, err := st.ListSwarms(); return len(l), err }},
+		{"parent_questions", `INSERT INTO parent_questions(id, asker_session_id, parent_session_id, data, updated_at) VALUES (?1, '', '', ?2, 1)`, func() (int, error) { l, err := st.ListParentQuestions(); return len(l), err }},
+		{"swarm_events", `INSERT INTO swarm_events(id, swarm_id, caller_session_id, data) VALUES (?1, 'sw', '', ?2)`, func() (int, error) {
+			l, err := st.ListSwarmEvents(protocol.SwarmEventsRequest{})
+			return len(l), err
+		}},
+		{"bots", `INSERT INTO bots(id, handle, data, updated_at) VALUES (?1, ?1, ?2, 1)`, func() (int, error) { l, err := st.ListBots(); return len(l), err }},
+		{"bot_items", `INSERT INTO bot_items(id, bot_id, status, data, updated_at) VALUES (?1, 'b', 'planned', ?2, 1)`, func() (int, error) {
+			l, err := st.ListBotItems(protocol.BotItemListRequest{BotID: "b"})
+			return len(l), err
+		}},
+		{"bot_suggestions", `INSERT INTO bot_suggestions(id, bot_id, status, data, updated_at) VALUES (?1, 'b', 'open', ?2, 1)`, func() (int, error) { l, err := st.ListBotSuggestions("b", false); return len(l), err }},
+		{"bot_groups", `INSERT INTO bot_groups(id, name, data, updated_at) VALUES (?1, '', ?2, 1)`, func() (int, error) { l, err := st.ListBotGroups(); return len(l), err }},
+		{"bot_group_messages", `INSERT INTO bot_group_messages(id, group_id, data, created_at) VALUES (?1, 'g', ?2, 1)`, func() (int, error) { l, err := st.ListBotGroupMessages("g", 0); return len(l), err }},
+		{"bot_access_rules", `INSERT INTO bot_access_rules(id, bot_id, source, principal, data, added_at) VALUES (?1, 'b', '', ?1, ?2, 1)`, func() (int, error) { l, err := st.ListBotAccessRules("b"); return len(l), err }},
+		{"bot_connectors", `INSERT INTO bot_connectors(id, bot_id, kind, data, updated_at) VALUES (?1, 'b', '', ?2, 1)`, func() (int, error) { l, err := st.ListBotConnectors("b"); return len(l), err }},
+		{"session_profiles", `INSERT INTO session_profiles(id, data, updated_at) VALUES (?1, ?2, 1)`, func() (int, error) { l, err := st.ListProfiles(); return len(l), err }},
+		{"workflows", `INSERT INTO workflows(id, data, updated_at) VALUES (?1, ?2, 1)`, func() (int, error) { l, err := st.ListWorkflows(); return len(l), err }},
+		{"workflow_runs", `INSERT INTO workflow_runs(id, workflow_id, data, started_at) VALUES (?1, 'w', ?2, 1)`, func() (int, error) { l, err := st.ListUnfinishedWorkflowRuns(""); return len(l), err }},
+		{"connected_hosts", `INSERT INTO connected_hosts(id, data, updated_at) VALUES (?1, ?2, 1)`, func() (int, error) { l, err := st.ListConnectedHosts(); return len(l), err }},
+		{"push_devices", `INSERT INTO push_devices(token, data, registered_at) VALUES (?1, ?2, 1)`, func() (int, error) { l, err := st.ListPushDevices(); return len(l), err }},
+	} {
+		// The status is what ListUnfinishedWorkflowRuns looks for, and none of the records has a number for its ID.
+		insert(c.insert, "4711", `{"status":"running"}`)
+		insert(c.insert, "4712", `{"id":7,"status":"running","sessionId":7,"swarmId":7,"token":7}`)
+		var logged bytes.Buffer
+		log.SetOutput(&logged)
+		for range 2 {
+			if n, err := c.list(); err != nil || n != 1 {
+				t.Errorf("%s: %d rows, %v; want the one that parses", c.table, n, err)
+			}
+		}
+		log.SetOutput(os.Stderr)
+		out, name := logged.String(), "4712"
+		if c.table == "push_devices" {
+			// Its key is a token.
+			name = "2"
+		}
+		if strings.Count(out, "\n") != 1 || !strings.Contains(out, "left out "+c.table+" "+name+",") {
+			t.Errorf("%s: the log says %q", c.table, out)
+		}
+	}
+}
+
+// A subagent on another host that is still to be stopped is not forgotten with its record.
+func TestAStopOutlivesADamagedRecord(t *testing.T) {
+	st, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for ref, data := range map[string]string{
+		"far/stop":    `{"serverId":7,"sessionId":"stop","leadSessionId":"lead","title":7,"lastPrompt":"count","stopWantedAt":"2026-12-30T10:00:00Z","stopAskedIn":"lead"}`,
+		"far/runs":    `{"serverId":"far","sessionId":"runs","leadSessionId":"lead","title":7}`,
+		"far/no-lead": `{"serverId":"far","sessionId":"no-lead","leadSessionId":7,"stopWantedAt":"2026-12-30T10:00:00Z"}`,
+		"far/cut-off": `{"serverId":"far","sessionId":"cut-off","leadSessionId":"lead","stopWantedAt":"2026-12-`,
+	} {
+		if _, err := st.db.Exec(`INSERT INTO remote_subagents(ref, data) VALUES (?, ?)`, ref, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := st.ListRemoteSubagents()
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list = %+v, %v; want the one to stop", list, err)
+	}
+	if got := list[0]; got.Ref() != "far/stop" || got.LeadSessionID != "lead" || got.StopAskedIn != "lead" || got.LastPrompt != "count" || got.StopWantedAt == nil {
+		t.Errorf("the stop is %+v", got)
+	}
+}

@@ -306,19 +306,20 @@ func (s *Store) SaveFinishSubscription(sub FinishSubscription) error {
 
 // ListFinishSubscriptions returns every persisted finish subscription.
 func (s *Store) ListFinishSubscriptions() ([]FinishSubscription, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM finish_subscriptions ORDER BY updated_at ASC`)
+	rows, err := s.roDB().Query(`SELECT id, data FROM finish_subscriptions ORDER BY updated_at ASC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []FinishSubscription
 	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
+		var id, raw string
+		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
 		var sub FinishSubscription
 		if err := json.Unmarshal([]byte(raw), &sub); err != nil {
+			s.tellUnreadable("finish_subscriptions", id, err)
 			continue
 		}
 		out = append(out, sub)
@@ -346,22 +347,27 @@ func (s *Store) SaveRemoteSubagent(r RemoteSubagent) error {
 	return err
 }
 
-// ListRemoteSubagents returns every subagent on another host.
+// ListRemoteSubagents returns every subagent on another host. Of a record that does not parse it returns what can be read when that is enough for a stop that its host has not confirmed, since nobody else would ever stop the subagent.
 func (s *Store) ListRemoteSubagents() ([]RemoteSubagent, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM remote_subagents ORDER BY rowid`)
+	rows, err := s.roDB().Query(`SELECT ref, data FROM remote_subagents ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []RemoteSubagent
 	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
+		var ref, raw string
+		if err := rows.Scan(&ref, &raw); err != nil {
 			return nil, err
 		}
 		var r RemoteSubagent
 		if err := json.Unmarshal([]byte(raw), &r); err != nil {
-			continue
+			s.tellUnreadable("remote_subagents", ref, err)
+			var ok bool
+			// The host stops it only for the session that started it.
+			if r.ServerID, r.SessionID, ok = protocol.ParseSessionRef(ref); !ok || r.StopWantedAt == nil || r.LeadSessionID == "" {
+				continue
+			}
 		}
 		out = append(out, r)
 	}
@@ -390,19 +396,20 @@ func (s *Store) SaveSwarm(sw Swarm) error {
 
 // ListSwarms returns every swarm whose results are not out yet.
 func (s *Store) ListSwarms() ([]Swarm, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM swarms ORDER BY rowid`)
+	rows, err := s.roDB().Query(`SELECT id, data FROM swarms ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []Swarm
 	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
+		var id, raw string
+		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
 		var sw Swarm
 		if err := json.Unmarshal([]byte(raw), &sw); err != nil {
+			s.tellUnreadable("swarms", id, err)
 			continue
 		}
 		out = append(out, sw)
@@ -461,19 +468,20 @@ func (s *Store) SaveParentQuestion(q ParentQuestion) error {
 
 // ListParentQuestions returns every open ask_parent question, oldest first.
 func (s *Store) ListParentQuestions() ([]ParentQuestion, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM parent_questions ORDER BY updated_at ASC`)
+	rows, err := s.roDB().Query(`SELECT id, data FROM parent_questions ORDER BY updated_at ASC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []ParentQuestion
 	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
+		var id, raw string
+		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
 		var q ParentQuestion
 		if err := json.Unmarshal([]byte(raw), &q); err != nil {
+			s.tellUnreadable("parent_questions", id, err)
 			continue
 		}
 		out = append(out, q)

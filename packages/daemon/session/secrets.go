@@ -9,10 +9,10 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// SecretSource supplies a workspace's secrets: the values a provider process gets in its environment and the redactor that masks them in everything the session's turn records (Amp's secret redaction).
+// SecretSource supplies the values a provider process gets in its environment, which are a workspace's secrets, and the redactor that masks what a session can come across in everything its turn records (Amp's secret redaction).
 type SecretSource interface {
 	SecretEnv(workspaceID string) map[string]string
-	SecretRedactor(workspaceID string) *secrets.Redactor
+	SecretRedactor(snap protocol.SessionSnapshot) *secrets.Redactor
 }
 
 // SetSecretSource installs the secrets sessions get and have masked; without one sessions get none.
@@ -25,10 +25,10 @@ func (m *Manager) secretSource() SecretSource {
 	return nil
 }
 
-// redactorFor is the redactor of a workspace's secrets, nil when there are none.
-func (m *Manager) redactorFor(workspaceID string) *secrets.Redactor {
+// redactorFor is the redactor of the secrets that a session can come across, nil when there are none.
+func (m *Manager) redactorFor(snap protocol.SessionSnapshot) *secrets.Redactor {
 	if src := m.secretSource(); src != nil {
-		return src.SecretRedactor(workspaceID)
+		return src.SecretRedactor(snap)
 	}
 	return nil
 }

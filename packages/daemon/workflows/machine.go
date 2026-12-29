@@ -1284,6 +1284,7 @@ func (e *Engine) RecoverMachineRuns() {
 	}
 	runs, err := e.store.ListUnfinishedWorkflowRuns("")
 	if err != nil {
+		e.tellUnreadRuns(err)
 		return
 	}
 	cache := map[string]*protocol.WorkflowSpec{}

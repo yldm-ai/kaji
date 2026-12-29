@@ -95,5 +95,5 @@ func (d *Daemon) visualToShare(sessionID, visualID string) (sharedpages.Visual, 
 	if err != nil {
 		return sharedpages.Visual{}, err
 	}
-	return sharedpages.Visual{SessionID: sessionID, ID: visualID, Title: row.Item.Title, Page: string(page), Redact: d.secretRedactor(snap.WorkspaceID).Redact}, nil
+	return sharedpages.Visual{SessionID: sessionID, ID: visualID, Title: row.Item.Title, Page: string(page), Redact: d.sessionRedactor(snap).Redact}, nil
 }

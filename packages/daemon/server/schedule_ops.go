@@ -87,5 +87,5 @@ func (o *scheduleWorkspaceOps) ProcessEnv(workspaceID, cwd string) map[string]st
 
 // RedactOutput masks the workspace's secrets in a pre-run gate's output.
 func (o *scheduleWorkspaceOps) RedactOutput(workspaceID, text string, cut bool) string {
-	return o.d.maskOutput(workspaceID)(text, cut)
+	return maskOutput(o.d.secretRedactor(workspaceID))(text, cut)
 }

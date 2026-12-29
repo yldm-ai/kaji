@@ -23,7 +23,7 @@ type asked struct {
 }
 
 func (d *Daemon) asked(snap protocol.SessionSnapshot) *asked {
-	red := d.secretRedactor(snap.WorkspaceID)
+	red := d.sessionRedactor(snap)
 	return &asked{redact: func(s string) string { return redactDiagnostic(red.Redact(s)) }}
 }
 
