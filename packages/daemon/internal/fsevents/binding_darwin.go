@@ -3,6 +3,7 @@ package fsevents
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -39,7 +40,7 @@ type streamContext struct {
 
 var system struct {
 	create        func(alloc, callback uintptr, ctx *streamContext, paths uintptr, since uint64, latency float64, flags uint32) uintptr
-	setQueue      func(stream, queue uintptr)
+	schedule      func(stream, loop, mode uintptr)
 	start         func(stream uintptr) bool
 	stop          func(stream uintptr)
 	invalidate    func(stream uintptr)
@@ -47,8 +48,10 @@ var system struct {
 	newString     func(alloc uintptr, s string, encoding uint32) uintptr
 	newArray      func(alloc uintptr, values *uintptr, n int, callbacks uintptr) uintptr
 	release       func(ref uintptr)
+	wakeUp        func(loop uintptr)
 	arrayRetains  uintptr
-	queue         uintptr
+	loop          uintptr // a run loop on a thread of its own, on which every stream reports
+	mode          uintptr
 	callback      uintptr
 
 	mu       sync.Mutex
@@ -66,18 +69,14 @@ var load = sync.OnceValue(func() error {
 	if err != nil {
 		return err
 	}
-	libSystem, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
-	if err != nil {
-		return err
-	}
-	var newQueue func(label string, attr uintptr) uintptr
+	var loops runLoops
 	for _, f := range []struct {
 		lib  uintptr
 		name string
 		fn   any
 	}{
 		{services, "FSEventStreamCreate", &system.create},
-		{services, "FSEventStreamSetDispatchQueue", &system.setQueue},
+		{services, "FSEventStreamScheduleWithRunLoop", &system.schedule},
 		{services, "FSEventStreamStart", &system.start},
 		{services, "FSEventStreamStop", &system.stop},
 		{services, "FSEventStreamInvalidate", &system.invalidate},
@@ -85,7 +84,11 @@ var load = sync.OnceValue(func() error {
 		{foundation, "CFStringCreateWithCString", &system.newString},
 		{foundation, "CFArrayCreate", &system.newArray},
 		{foundation, "CFRelease", &system.release},
-		{libSystem, "dispatch_queue_create", &newQueue},
+		{foundation, "CFRunLoopGetCurrent", &loops.current},
+		{foundation, "CFRunLoopSourceCreate", &loops.newSource},
+		{foundation, "CFRunLoopAddSource", &loops.addSource},
+		{foundation, "CFRunLoopRun", &loops.run},
+		{foundation, "CFRunLoopWakeUp", &system.wakeUp},
 	} {
 		sym, err := purego.Dlsym(f.lib, f.name)
 		if err != nil {
@@ -96,8 +99,13 @@ var load = sync.OnceValue(func() error {
 	if system.arrayRetains, err = purego.Dlsym(foundation, "kCFTypeArrayCallBacks"); err != nil {
 		return err
 	}
-	if system.queue = newQueue("dev.yldm.kaji.fsevents", 0); system.queue == 0 {
-		return errors.New("no dispatch queue")
+	mode, err := purego.Dlsym(foundation, "kCFRunLoopDefaultMode")
+	if err != nil {
+		return err
+	}
+	system.mode = **(**uintptr)(unsafe.Pointer(&mode))
+	if system.loop = loops.start(system.mode); system.loop == 0 {
+		return errors.New("no run loop")
 	}
 	// One callback serves every stream: purego never frees one.
 	system.callback = purego.NewCallback(received)
@@ -105,7 +113,41 @@ var load = sync.OnceValue(func() error {
 	return nil
 })
 
-// received runs on a thread of the dispatch queue.
+type runLoops struct {
+	current   func() uintptr
+	newSource func(alloc uintptr, order int, ctx *sourceContext) uintptr
+	addSource func(loop, source, mode uintptr)
+	run       func()
+}
+
+// sourceContext is a CFRunLoopSourceContext.
+type sourceContext struct {
+	version                                                                   int
+	info, retain, release, describe, equal, hash, schedule, cancel, performed uintptr
+}
+
+// start runs a loop on a thread of its own for as long as the process lives, and returns it.
+//
+// The streams must not report on a dispatch queue. Its threads take no signals, and Go counts every signal that it sent to preempt a thread running Go code. Before the daemon replaces its program (selfupdate.Become), syscall.Exec waits until all of them have arrived, which then never happens.
+func (l runLoops) start(mode uintptr) uintptr {
+	started := make(chan uintptr)
+	go func() {
+		runtime.LockOSThread()
+		// A loop without a source ends at once. This one is never signaled.
+		source := l.newSource(0, 0, &sourceContext{})
+		if source == 0 {
+			started <- 0
+			return
+		}
+		loop := l.current()
+		l.addSource(loop, source, mode)
+		started <- loop
+		l.run()
+	}()
+	return <-started
+}
+
+// received runs on the thread of the run loop.
 func received(_, id uintptr, n uintptr, paths, flags, _ unsafe.Pointer) {
 	system.mu.Lock()
 	w := system.watchers[id]
@@ -132,12 +174,13 @@ func startStream(id uintptr, folder string) (uintptr, error) {
 	if stream == 0 {
 		return 0, errors.New("fsevents: no stream")
 	}
-	system.setQueue(stream, system.queue)
+	system.schedule(stream, system.loop, system.mode)
 	if !system.start(stream) {
 		system.invalidate(stream)
 		system.releaseStream(stream)
 		return 0, errors.New("fsevents: the stream did not start")
 	}
+	system.wakeUp(system.loop)
 	return stream, nil
 }
 

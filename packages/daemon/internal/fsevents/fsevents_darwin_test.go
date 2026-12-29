@@ -1,12 +1,16 @@
 package fsevents
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -284,5 +288,48 @@ func TestOneStreamForATree(t *testing.T) {
 	}
 	if err := w.Remove(in); !errors.Is(err, fsnotify.ErrNonExistentWatch) {
 		t.Fatalf("removed twice: %v", err)
+	}
+}
+
+// The daemon replaces its program while it watches folders. syscall.Exec waits for the signals that preempt a thread, so a callback on a thread that takes none kept it from ever getting there.
+func TestTheProgramCanBeReplacedWhileFoldersAreWatched(t *testing.T) {
+	const env = "KAJI_FSEVENTS_TEST_EXEC"
+	switch os.Getenv(env) {
+	case "watch":
+		w, err := New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			for range w.Events {
+			}
+		}()
+		var dirs []string
+		for range 40 {
+			dirs = append(dirs, t.TempDir())
+			if err := w.Add(dirs[len(dirs)-1]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); {
+			for _, dir := range dirs {
+				_ = os.WriteFile(filepath.Join(dir, "file"), []byte("x"), 0o600)
+			}
+		}
+		_ = os.Setenv(env, "replaced")
+		t.Fatal(syscall.Exec(os.Args[0], os.Args, os.Environ()))
+	case "replaced":
+		fmt.Println("the new program runs")
+		return
+	}
+	for range 5 {
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+t.Name()+"$")
+		cmd.Env = append(os.Environ(), env+"=watch")
+		out, err := cmd.CombinedOutput()
+		cancel()
+		if err != nil || !strings.Contains(string(out), "the new program runs") {
+			t.Fatalf("the program was not replaced: %v\n%s", err, out)
+		}
 	}
 }
