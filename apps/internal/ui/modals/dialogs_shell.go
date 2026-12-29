@@ -1128,7 +1128,7 @@ func onboardingSummary(cx *core.Scope, app *state.AppState, busy func() bool, fa
 					motion.Action{TestID: "onboarding-pair", TextFunc: func() string { return locales.HostPair(cx) }, Icon: lucide.QrCode, Variant: ui.ButtonOutline, OnPress: func() { app.PairDialogOpen.Set(true) }},
 				}}
 			}, Else: func(cx *core.Scope) core.Node {
-				return motion.Action{TestID: "onboarding-retry-pair", TextFunc: func() string { return locales.ShellOnboardPairUnavailable(cx) + " · " + locales.StudioRetry(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonGhost, OnPress: app.RefreshAll}
+				return motion.Action{TestID: "onboarding-retry-pair", TextFunc: func() string { return locales.ShellOnboardPairUnavailable(cx) + " · " + locales.MediaRetry(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonGhost, OnPress: app.RefreshAll}
 			}}
 		}},
 	}}

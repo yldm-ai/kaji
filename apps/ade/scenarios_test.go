@@ -182,6 +182,7 @@ func TestKajiCommitFiles(t *testing.T)                    { gitops.CommitFiles(t
 func TestKajiFurtherRepositories(t *testing.T)            { gitops.FurtherRepositories(t) }
 func TestKajiFolderWorktrees(t *testing.T)                { gitops.FolderWorktrees(t) }
 
+func TestTailnetPanelThatFails(t *testing.T)            { hosts.TailnetPanelThatFails(t) }
 func TestSessionComputerUseSettingsSwitch(t *testing.T) { hosts.SessionComputerUseSettingsSwitch(t) }
 func TestSessionComputerUseShowsInTheDot(t *testing.T)  { hosts.SessionComputerUseShowsInTheDot(t) }
 func TestKajiSessionHostMigrationVisualAcceptance(t *testing.T) {
