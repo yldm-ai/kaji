@@ -144,7 +144,8 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 														}},
 														core.Text{ContentFunc: func() string { return "@" + item().Handle }, MaxLines: 1, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)},
 														core.Show{When: func() bool { return item().IsPrimary }, Then: func(cx *core.Scope) core.Node {
-															return motion.Badge{TestID: "bots-hub-primary-badge", TextFunc: func() string { return locales.BotsPrimaryBadge(cx) }, Variant: ui.BadgeAccent}
+															// A badge keeps to the start of its column by itself.
+															return core.View{Children: []core.Node{motion.Badge{TestID: "bots-hub-primary-badge", TextFunc: func() string { return locales.BotsPrimaryBadge(cx) }, Variant: ui.BadgeAccent}}}
 														}},
 														core.Show{When: func() bool { return strings.TrimSpace(item().Purpose) != "" }, Then: func(cx *core.Scope) core.Node {
 															return core.Text{ContentFunc: func() string { return item().Purpose }, MaxLines: 2, Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(colors.Text)}
