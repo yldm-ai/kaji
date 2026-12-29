@@ -265,8 +265,25 @@ func headerStatusGlyph(cx *core.Scope, app *state.AppState) core.Node {
 		k := kind()
 		if ws := app.SelectedWorkspace(); ws != nil && k == state.AttentionWorking {
 			sessions := app.Sessions.Get()
-			_, top, _ := state.WorkspaceAttention(*ws, sessions, cx.Now())
-			if doing := theme.WorkingLabel(cx, sessions, ws.ID, top); doing != "" {
+			var wsBuf [8]protocol.SessionSnapshot
+			wsSessions := wsBuf[:0]
+			hasWaitingOn := false
+			for i := range sessions {
+				if sessions[i].WorkspaceID == ws.ID {
+					wsSessions = append(wsSessions, sessions[i])
+					if sessions[i].WaitingOn != nil {
+						hasWaitingOn = true
+					}
+				}
+			}
+			var doing string
+			if hasWaitingOn {
+				_, top, _ := state.WorkspaceAttention(*ws, wsSessions, cx.Now())
+				doing = theme.WorkingLabel(cx, wsSessions, ws.ID, top)
+			} else {
+				doing = theme.ActivityLabel(cx, state.WorkspaceActivity(wsSessions, ws.ID))
+			}
+			if doing != "" {
 				return doing
 			}
 		}

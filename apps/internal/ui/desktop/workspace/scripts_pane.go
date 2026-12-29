@@ -63,7 +63,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 	revealEnv := core.NewSignal(cx, false)
 	syncDotEnv := core.NewSignal(cx, true)
 
-	sortedEnv := core.NewMemoFunc(cx, func() []workspace.EnvEntry { return workspace.EnvEntries(app.WorkspaceEnv.Get()) }, nil)
+	sortedEnv := core.NewMemoFunc(cx, func() []workspace.EnvEntry { return workspace.EnvEntries(app.WorkspaceEnv.Get()) }, slices.Equal)
 
 	addEnvVar := func() {
 		name, value := core.Untracked(cx, newEnvKey), core.Untracked(cx, newEnvVal)

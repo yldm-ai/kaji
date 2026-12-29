@@ -245,6 +245,29 @@ func BenchmarkMarkdownPart(b *testing.B) {
 	}
 }
 
+func BenchmarkParseDialogs(b *testing.B) {
+	raw := `[{"type":"alert","message":"Saved successfully","action":"accepted","timestamp":1767000000000},{"type":"confirm","message":"Delete item 42?","action":"dismissed","timestamp":1767000001000},{"type":"prompt","message":"Enter new name","action":"accepted","defaultValue":"untitled","timestamp":1767000002000}]`
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		got := ParseDialogs(raw)
+		if len(got) != 3 {
+			b.Fatalf("got %d dialogs, want 3", len(got))
+		}
+	}
+}
+
+func BenchmarkAnswerDialogScript(b *testing.B) {
+	b.ReportAllocs()
+	var sink string
+	for range b.N {
+		sink = AnswerDialogScript(true, `confirm "hello world" value`)
+	}
+	if sink == "" {
+		b.Fatal("empty")
+	}
+}
+
 func TestSnapshotParseStringEdgeCases(t *testing.T) {
 	// Verify JSON string edge cases (escapes, UTF-8, invalid control chars) through ParseSnapshot.
 	for _, raw := range []string{

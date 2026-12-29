@@ -286,7 +286,7 @@ func botGroupChatTab(
 ) core.Node {
 	colors := ui.ColorsOf(cx)
 
-	mentionSuggestions := core.NewMemoFunc(cx, func() []screens.GroupMentionChoice { return screens.GroupMentions(cx, draft.Get(), members.Get()) }, nil)
+	mentionSuggestions := core.NewMemoFunc(cx, func() []screens.GroupMentionChoice { return screens.GroupMentions(cx, draft.Get(), members.Get()) }, slices.Equal)
 
 	applyMentionChoice := func(handle string) {
 		prefix, _, ok := screens.ExtractTrailingMentionQuery(draft.GetUntracked())

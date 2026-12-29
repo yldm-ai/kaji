@@ -131,3 +131,201 @@ func TestPass15OfficeParity(t *testing.T) {
 		t.Fatalf("drawOfficeTower bands=%d ops=%d", len(bands), len(d.Ops))
 	}
 }
+
+func seedStudioItems(n int, now time.Time) ([]protocol.BotItem, []protocol.Bot, []protocol.SessionSnapshot) {
+	bots := make([]protocol.Bot, 16)
+	for i := range bots {
+		bots[i] = protocol.Bot{ID: fmt.Sprintf("bot-%02d", i), Name: fmt.Sprintf("Lead %02d", i)}
+	}
+	sessions := make([]protocol.SessionSnapshot, 500)
+	for i := range sessions {
+		st := protocol.SessionStatusIdle
+		if i%5 == 0 {
+			st = protocol.SessionStatusRunning
+		}
+		sessions[i] = protocol.SessionSnapshot{
+			ID:        fmt.Sprintf("se-%04d", i),
+			Status:    st,
+			UpdatedAt: now.Add(-time.Duration(i) * time.Second),
+		}
+	}
+	items := make([]protocol.BotItem, n)
+	for i := range items {
+		st := protocol.BotItemInProgress
+		phase := "building"
+		if i%3 == 0 {
+			st = protocol.BotItemClosed
+			phase = "review"
+		}
+		bot := bots[i%len(bots)]
+		roomID := companydata.Rooms[i%len(companydata.Rooms)].ID
+		items[i] = protocol.BotItem{
+			ID:        fmt.Sprintf("item-%04d", i),
+			BotID:     bot.ID,
+			Number:    i + 1,
+			Title:     fmt.Sprintf("Implement subsystem %04d", i),
+			Status:    st,
+			SessionID: sessions[i%len(sessions)].ID,
+			CreatedAt: now.Add(-time.Duration(i%14) * 24 * time.Hour),
+			UpdatedAt: now.Add(-time.Duration(i%10) * 24 * time.Hour),
+			Studio: &protocol.StudioMission{
+				ProjectID: fmt.Sprintf("proj-%02d", i%8),
+				Room:      roomID,
+				Phase:     phase,
+				Lead:      bot.Name,
+				Provider:  "claude",
+				Model:     "claude-sonnet-4-6",
+				Hires: []protocol.StudioHire{
+					{EmployeeID: fmt.Sprintf("emp-%04d-1", i), Name: "Dev A", Role: "Engineer", SessionID: sessions[(i+1)%len(sessions)].ID, Group: "core"},
+					{EmployeeID: fmt.Sprintf("emp-%04d-2", i), Name: "Dev B", Role: "QA", SessionID: sessions[(i+2)%len(sessions)].ID, Group: "qa"},
+				},
+				Tasks: []protocol.StudioTask{
+					{Title: "Build feature", EmployeeID: fmt.Sprintf("emp-%04d-1", i), SessionID: sessions[(i+1)%len(sessions)].ID, Status: "running"},
+					{Title: "Run tests", EmployeeID: fmt.Sprintf("emp-%04d-2", i), SessionID: sessions[(i+2)%len(sessions)].ID, Status: "integrated"},
+				},
+				Charges: []protocol.StudioCharge{
+					{Provider: "claude", Model: "claude-sonnet-4-6", USD: 0.05, Tokens: 12000, ElapsedMS: 3400, At: now},
+					{Provider: "codex", Model: "gpt-5.3", USD: 0.03, Tokens: 8000, ElapsedMS: 2100, At: now},
+				},
+			},
+		}
+	}
+	return items, bots, sessions
+}
+
+func TestPass17CollapseSpacesAndEnrichFloorParity(t *testing.T) {
+	cases := [][2]string{
+		{"", ""},
+		{"plain", "plain"},
+		{"hello world", "hello world"},
+		{"  hello   world  ", "hello world"},
+		{"a\tb\nc", "a b c"},
+		{"  \t\n  ", ""},
+		{"single  double", "single double"},
+		{"café  latte", "café latte"},
+	}
+	for _, tc := range cases {
+		if got := collapseSpaces(tc[0]); got != tc[1] {
+			t.Errorf("collapseSpaces(%q) = %q, want %q", tc[0], got, tc[1])
+		}
+	}
+
+	now := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	items, _, sessions := seedStudioItems(20, now)
+	// Make items[0] have no running task for emp0, and append a later duplicate ID with a running session to verify last-wins parity.
+	items[0].Studio.Tasks = nil
+	sessions[10].Status = protocol.SessionStatusRunning
+	dup := items[0]
+	dup.Studio = &protocol.StudioMission{
+		Room:  items[0].Studio.Room,
+		Phase: "building",
+		Tasks: []protocol.StudioTask{
+			{Title: "Later override task", EmployeeID: items[0].Studio.Hires[0].EmployeeID, SessionID: sessions[10].ID, Status: "running"},
+		},
+	}
+	items = append(items, dup)
+
+	var floor [12]officefloor.Crew
+	floor[0] = officefloor.Crew{
+		Room:      items[0].Studio.Room,
+		Job:       items[0].ID,
+		Phase:     "building",
+		Names:     [4]string{items[0].Studio.Lead, "Engineer", "", ""},
+		Keys:      [4]string{items[0].SessionID, "", "", ""},
+		Employees: [4]string{items[0].BotID, items[0].Studio.Hires[0].EmployeeID, "", ""},
+	}
+	enrichFloorStatuses(&floor, items, sessions, now)
+	if floor[0].SeatStatuses[0] == "" {
+		t.Fatal("expected seat 0 status to be populated")
+	}
+	if !floor[0].Working[1] || floor[0].SeatStatuses[1] == "" {
+		t.Fatalf("expected seat 1 working from duplicate item's running session, got Working=%v Status=%q", floor[0].Working[1], floor[0].SeatStatuses[1])
+	}
+}
+
+func BenchmarkEnrichFloorStatuses(b *testing.B) {
+	now := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	items, _, sessions := seedStudioItems(1000, now)
+	var base [12]officefloor.Crew
+	for i := range base {
+		it := items[i]
+		base[i] = officefloor.Crew{
+			Room:      companydata.Rooms[i%len(companydata.Rooms)].ID,
+			Job:       it.ID,
+			Phase:     "building",
+			Names:     [4]string{it.Studio.Lead, "Engineer", "QA", ""},
+			Keys:      [4]string{it.SessionID, it.Studio.Hires[0].SessionID, it.Studio.Hires[1].SessionID, ""},
+			Employees: [4]string{it.BotID, it.Studio.Hires[0].EmployeeID, it.Studio.Hires[1].EmployeeID, ""},
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		floor := base
+		enrichFloorStatuses(&floor, items, sessions, now)
+		if floor[0].SeatStatuses[0] == "" {
+			b.Fatal("empty seat status")
+		}
+	}
+}
+
+func BenchmarkWallRows500(b *testing.B) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	b.Cleanup(cx.Dispose)
+	now := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	items, _, _ := seedStudioItems(500, now)
+	projName := func(id string) string { return id }
+	roomName := func(id string, _ int) string { return id }
+	for _, mode := range []int{1, 2, 3, 5} {
+		b.Run(fmt.Sprintf("mode=%d", mode), func(b *testing.B) {
+			b.ReportAllocs()
+			b.ResetTimer()
+			var sink []wallRow
+			for range b.N {
+				sink = wallRows(cx, items, mode, projName, roomName)
+			}
+			if len(sink) == 0 {
+				b.Fatal("empty wallRows")
+			}
+		})
+	}
+}
+
+func BenchmarkOfficeRoster1000(b *testing.B) {
+	now := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	items, bots, _ := seedStudioItems(1000, now)
+	b.ReportAllocs()
+	b.ResetTimer()
+	var sink []officeEmployee
+	for range b.N {
+		sink = officeRoster(items, bots)
+	}
+	if len(sink) == 0 {
+		b.Fatal("empty roster")
+	}
+}
+
+func BenchmarkDrawWall(b *testing.B) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	b.Cleanup(cx.Dispose)
+	now := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	items, bots, _ := seedStudioItems(200, now)
+	prof := protocol.StudioProfile{Floors: protocol.StudioFloors}
+	ws := wallSnapshot(items, companydata.OfficeFloors{}, prof, summarizeOffice(items, bots, now), now)
+	var plans floorPlans
+	for i := range plans {
+		plans[i] = [][4]float32{{0.1, 0.1, 0.4, 0.4}, {0.5, 0.2, 0.9, 0.8}}
+	}
+	roomName := func(id string, _ int) string { return id }
+	size := core.Size{Width: 1400, Height: 840}
+	m := towerMotion{seconds: 1.5}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		var d core.Drawing
+		hits := drawWall(cx, &d, size, &plans, ws, roomName, now, false, [30]int{}, -1, m)
+		if len(hits) == 0 {
+			b.Fatal("empty hits")
+		}
+	}
+}
