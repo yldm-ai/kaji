@@ -20,7 +20,14 @@ func picturesSection(cx *core.Scope, app *state.AppState, off func() bool) core.
 		})
 		save := func() {
 			if v, changed := text.Edit(); changed {
-				app.UpdateDaemonConfig(func(c *protocol.DaemonConfig) { *of(&c.Pictures) = v }, func(protocol.DaemonConfig) { text.Saved(v) })
+				app.UpdateDaemonConfig(func(c *protocol.DaemonConfig) {
+					server := c.Pictures.Server()
+					*of(&c.Pictures) = v
+					// A key that the host has not confirmed yet is for the server it was entered for: another one must not get it, and the host refuses one without a server.
+					if c.Pictures.Server() != server {
+						c.Pictures.Key = ""
+					}
+				}, func(protocol.DaemonConfig) { text.Saved(v) })
 			}
 		}
 		return motion.Input{

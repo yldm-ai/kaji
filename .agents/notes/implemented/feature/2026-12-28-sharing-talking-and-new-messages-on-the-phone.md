@@ -28,6 +28,7 @@ A long reply that arrived while the phone was in the pocket had to be searched f
 ## Consequences
 
 - A tap starts dictation in the message box. The box owns the recording because the first words replace the microphone button with the one beside Send.
+- The recognizer can return words and then report no speech. The message box and task editor keep those words and ask the user to check the text. Only the transcript from this recording counts, since the field may already have contained a draft.
 - An engine that stops by itself, as the system's does after a minute, starts again behind the words it heard while the microphone is still held.
 - If the recognition breaks off, what was heard goes into the message box and is not sent.
 - A video may be 16 MB large, the limit of every attachment.
@@ -37,5 +38,6 @@ A long reply that arrived while the phone was in the pocket had to be searched f
 - `TestPhoneConversationShowsWhatIsNew`, `TestPhoneSharesSeveralFiles`, `TestPhoneTakesVideosAndDroppedFiles`, `TestPhoneSendsAHeldMessage` and `TestPhoneHeldMessageOutlivesTheTouch` run the pages headless, the files against a host that hands them out. `TestHeldMessage` and those beside it run the engines' ends.
 - `TestPhoneDictationSurvivesOpeningTheComposer` checks that a partial result can grow into a full sentence. `TestPhoneStopsDictationFromTheExpandedComposer` stops it from the second button and checks the draft.
 - `TestAFirstPhotoStaysInTheDraftUntilSend` checks that uploading a photo and removing it without pressing Send never starts a conversation.
-- On an iPhone XR, dictation stopped at the first character before the fix. The microphone started and stopped after the fix, but the retry had no audible input. A full spoken sentence still needs a device check.
+- On an iPhone XR, dictation stopped at the first character before the fix. In a later microphone test, the draft kept growing after the box opened and retained the words on stop. A separate speaker test reproduced a no-speech error after the first two characters appeared.
+- `TestDictationDistinguishesPartialSpeechFromSilence` ends both recordings with the same error and checks the text and notice with a pre-existing draft.
 - The camera opened from the attachment menu on the XR. The permission dialog now mentions both pairing and attaching a photo. The photo library, the share sheet and a drag between two apps remain unverified on the device.

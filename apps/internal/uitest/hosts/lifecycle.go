@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -34,6 +37,26 @@ func DaemonSecurityVisual(t *testing.T) {
 	app.WaitFor("id:access-invite-link", 3*time.Second)
 	app.WaitFor("id:access-pending", 3*time.Second)
 	app.Screenshot("daemon-security/after-settings-access")
+}
+
+// TailnetPanelThatFails says that Tailscale is offline instead of going on to connect, and offers to ask again.
+func TailnetPanelThatFails(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", StudioPractice: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
+	fixture.OpenSettingsSection(app, "hosts")
+	const panel = "id:settings-tailnet-host"
+	app.WaitFor(panel+"-retry >> text:Try again", 5*time.Second)
+	app.WaitFor(panel+" >> text:Tailscale is offline", time.Second)
+	if app.Exists(panel + " >> text:Connecting") {
+		t.Error("a panel that failed goes on to connect")
+	}
+	app.Screenshot("tailnet-panel-fails")
 }
 
 func DaemonLifecycleVisualAcceptance(t *testing.T) {

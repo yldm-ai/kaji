@@ -130,6 +130,8 @@ func (r *RemoteDesktopState) InstallDeviceAPK(file core.File) {
 func (r *RemoteDesktopState) OpenLogcat() {
 	r.LogcatOpen.Set(true)
 	r.LogcatError.Set("")
+	// What is left there can be of another device.
+	r.LogcatOutput.Set("")
 	r.RefreshLogcat()
 }
 

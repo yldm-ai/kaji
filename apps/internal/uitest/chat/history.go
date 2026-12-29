@@ -16,6 +16,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -419,21 +420,28 @@ func ComposerSubmenuSurvivesProviderRefresh(t *testing.T) {
 		app.Post(func() { st.Providers.Set(slices.Clone(st.Providers.GetUntracked())) })
 		app.Settle()
 	}
-	for _, sub := range []struct{ trigger, item string }{
-		{"id:composer-model", "id:composer-model-kaji-fast"},
-		{"id:composer-mode", "id:composer-mode-plan"},
-		{"id:composer-thinking", "id:composer-thinking-high"},
-	} {
-		app.Press("id:composer-config")
-		app.Press(sub.trigger)
-		app.WaitFor(sub.item, 3*time.Second)
-		resetProviders()
-		if !app.Exists(sub.item) {
-			t.Fatalf("%s closed when the provider snapshot was refreshed", sub.trigger)
+	survives := func(item string, triggers ...string) {
+		t.Helper()
+		for _, trigger := range triggers {
+			app.Press(trigger)
 		}
-		app.Press(sub.item)
-		app.WaitForGone(sub.item, 2*time.Second)
+		app.WaitFor(item, 3*time.Second)
+		resetProviders()
+		if !app.Exists(item) {
+			t.Fatalf("%s closed when the provider snapshot was refreshed", triggers[len(triggers)-1])
+		}
+		app.Press(item)
+		app.WaitForGone(item, 2*time.Second)
 	}
+	survives("id:composer-model-kaji-fast", "id:composer-config", "id:composer-model")
+	survives("id:composer-mode-plan", "id:composer-config", "id:composer-mode")
+	// The thinking effort has a menu of its own in a wide composer and is a submenu in a narrow one.
+	survives("id:composer-effort-high", "id:composer-effort")
+	app.Resize(desktop.ADE.Limits.MinWidth, 700)
+	app.Press("id:workbench-review")
+	app.WaitFor("id:pane-diff", 5*time.Second)
+	app.WaitForGone("id:composer-effort", 3*time.Second)
+	survives("id:composer-thinking-high", "id:composer-config", "id:composer-thinking")
 }
 
 func ChatUXVisualAcceptance(t *testing.T) {

@@ -1708,6 +1708,8 @@ speechRefused:
   message: "Kaji 没有麦克风或语音识别的权限。"
 speechNotHeard:
   message: "没有听到声音。"
+speechIncomplete:
+  message: "听写可能有遗漏，请核对文字。"
 speechFailed:
   message: "语音识别中断了，请再试一次。"
 voiceDictationFallback:
