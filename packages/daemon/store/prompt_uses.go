@@ -16,13 +16,34 @@ CREATE TABLE IF NOT EXISTS prompt_uses (
 	prompt TEXT NOT NULL,
 	session_id TEXT NOT NULL,
 	at INTEGER NOT NULL,
-	data TEXT NOT NULL
+	data TEXT NOT NULL,
+	scope TEXT NOT NULL DEFAULT '',
+	repository TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS prompt_uses_prompt ON prompt_uses(prompt, at DESC);
 CREATE INDEX IF NOT EXISTS prompt_uses_session ON prompt_uses(session_id);
 `
 
-// KeepPromptUse adds u to the history of its prompt, which holds the newest protocol.PromptUsesKept.
+// migratePromptUses adds the columns that tell prompts of one name apart. The uses kept before have neither.
+func (s *Store) migratePromptUses() error {
+	if _, err := s.db.Exec(promptUsesSchema); err != nil {
+		return err
+	}
+	for _, col := range []string{"scope", "repository"} {
+		var has bool
+		if err := s.db.QueryRow(`SELECT count(*) > 0 FROM pragma_table_info('prompt_uses') WHERE name = ?`, col).Scan(&has); err != nil {
+			return err
+		}
+		if !has {
+			if _, err := s.db.Exec(`ALTER TABLE prompt_uses ADD COLUMN ` + col + ` TEXT NOT NULL DEFAULT ''`); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// KeepPromptUse adds u to the history of its prompt, that of u.Scope and u.Repository, which holds the newest protocol.PromptUsesKept.
 func (s *Store) KeepPromptUse(u protocol.PromptUse) error {
 	u.ID, u.At, u.SessionTitle = uuid.NewString(), time.Now().UTC(), ""
 	raw, err := json.Marshal(u)
@@ -36,18 +57,18 @@ func (s *Store) KeepPromptUse(u protocol.PromptUse) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(`INSERT INTO prompt_uses(id, prompt, session_id, at, data) VALUES (?, ?, ?, ?, ?)`, u.ID, u.Prompt, u.SessionID, u.At.UnixNano(), string(raw)); err != nil {
+	if _, err := tx.Exec(`INSERT INTO prompt_uses(id, prompt, session_id, at, data, scope, repository) VALUES (?, ?, ?, ?, ?, ?, ?)`, u.ID, u.Prompt, u.SessionID, u.At.UnixNano(), string(raw), string(u.Scope), u.Repository); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM prompt_uses WHERE id IN (SELECT id FROM prompt_uses WHERE prompt = ? ORDER BY at DESC, rowid DESC LIMIT -1 OFFSET ?)`, u.Prompt, protocol.PromptUsesKept); err != nil {
+	if _, err := tx.Exec(`DELETE FROM prompt_uses WHERE id IN (SELECT id FROM prompt_uses WHERE prompt = ? AND scope = ? AND repository = ? ORDER BY at DESC, rowid DESC LIMIT -1 OFFSET ?)`, u.Prompt, string(u.Scope), u.Repository, protocol.PromptUsesKept); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-// PromptUses returns the kept uses of the prompt name, the newest first.
-func (s *Store) PromptUses(name string) ([]protocol.PromptUse, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM prompt_uses WHERE prompt = ? ORDER BY at DESC, rowid DESC`, name)
+// PromptUses returns the kept uses of the prompt name of scope and repository, the newest first, and with them those that were kept without a scope. An empty scope returns the uses of every prompt of that name.
+func (s *Store) PromptUses(name string, scope protocol.PromptScope, repository string) ([]protocol.PromptUse, error) {
+	rows, err := s.roDB().Query(`SELECT data FROM prompt_uses WHERE prompt = ?1 AND (?2 = '' OR scope = '' OR (scope = ?2 AND repository = ?3)) ORDER BY at DESC, rowid DESC`, name, string(scope), repository)
 	if err != nil {
 		return nil, err
 	}
@@ -67,10 +88,18 @@ func (s *Store) PromptUses(name string) ([]protocol.PromptUse, error) {
 	return out, rows.Err()
 }
 
-// ForgetPromptUses removes the use id of the prompt name, or all of its uses when id is empty.
+// ForgetPromptUses removes the use id of the prompt name, or when id is empty all uses of every prompt of that name.
 func (s *Store) ForgetPromptUses(name, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`DELETE FROM prompt_uses WHERE prompt = ? AND (? = '' OR id = ?)`, name, id, id)
+	return err
+}
+
+// ForgetDaemonPromptUses removes the uses of the daemon's prompt name, and those that were kept without a scope. The history of a repository's prompt of that name stays.
+func (s *Store) ForgetDaemonPromptUses(name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM prompt_uses WHERE prompt = ? AND scope != ?`, name, string(protocol.PromptScopeRepo))
 	return err
 }

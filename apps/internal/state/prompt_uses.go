@@ -10,16 +10,17 @@ import (
 
 // The history of saved prompts: a form can be filled in as it was before, and leads to the session that got the prompt.
 
-// Uses asks the host for the earlier uses of the prompt name, the newest first. got runs on the graph goroutine, unless they did not come, which the user is told.
-func (p *PromptsState) Uses(name string, got func([]protocol.PromptUse)) {
+// Uses asks the host for the earlier uses of sp in the workspace workspaceID, the newest first. Those of a repository's prompt are its repository's. got runs on the graph goroutine, unless they did not come, which the user is told.
+func (p *PromptsState) Uses(sp protocol.SavedPrompt, workspaceID string, got func([]protocol.PromptUse)) {
 	cl := p.app.Client()
 	if cl == nil {
 		return
 	}
+	req := p.usesRequest(sp, workspaceID)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		uses, err := cl.PromptUses(ctx, name)
+		uses, err := cl.PromptUses(ctx, req)
 		p.app.Scope.Post(func() {
 			if err != nil {
 				p.app.NotifyError(err.Error())
@@ -28,6 +29,15 @@ func (p *PromptsState) Uses(name string, got func([]protocol.PromptUse)) {
 			got(uses)
 		})
 	}()
+}
+
+// usesRequest asks for the uses of sp in the workspace workspaceID.
+func (p *PromptsState) usesRequest(sp protocol.SavedPrompt, workspaceID string) protocol.PromptUsesRequest {
+	req := protocol.PromptUsesRequest{Name: sp.Name, Scope: sp.Scope}
+	if ws := p.app.workspaceByID(workspaceID); ws != nil && sp.Scope == protocol.PromptScopeRepo {
+		req.Repository = ws.PromptRepository()
+	}
+	return req
 }
 
 // ForgetUse removes the use id of the prompt name from its history. The session stays.

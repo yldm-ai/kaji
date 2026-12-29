@@ -331,7 +331,7 @@ type BotTemplateSchedule struct {
 	Prompt string `json:"prompt"`
 }
 
-// BotTemplateEvent describes an event-driven trigger shipped paused with a bot template.
+// BotTemplateEvent describes an event that a bot of the template is meant for. No trigger is made of it: events reach a bot through its connectors, all of them and without this prompt.
 type BotTemplateEvent struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
@@ -1262,7 +1262,7 @@ func FormatBotHowToAsk(kind BotConnectorKind, handle, target string) string {
 	case BotConnectorLinear:
 		return fmt.Sprintf("Mention @Kaji %s on an issue or add label bot:%s", h, h)
 	case BotConnectorGoogle:
-		return "Triggers automations on new Gmail messages and upcoming Calendar events"
+		return "Nothing from Google reaches the bot by itself"
 	case BotConnectorWebhook:
 		return "POST JSON to the webhook URL with X-Kaji-Signature-256"
 	case BotConnectorMCP:

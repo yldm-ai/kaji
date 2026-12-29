@@ -288,7 +288,7 @@ func (l *Library) Delete(name string) error {
 	if isBuiltinName(name) {
 		return nil
 	}
-	return l.store.ForgetPromptUses(name, "")
+	return l.store.ForgetDaemonPromptUses(name)
 }
 
 // Workspace loads a workspace by ID; an empty ID gives nil.
@@ -475,7 +475,7 @@ func (l *Library) runOnSession(ctx context.Context, req protocol.PromptRunReques
 	if err != nil {
 		return protocol.PromptRunResponse{}, err
 	}
-	return protocol.PromptRunResponse{Session: receipt.Session, Text: rendered.Text}, nil
+	return protocol.PromptRunResponse{Session: receipt.Session, Text: rendered.Text, Scope: rendered.Scope}, nil
 }
 
 func (l *Library) runNewSession(ctx context.Context, req protocol.PromptRunRequest, opts RunOptions) (protocol.PromptRunResponse, error) {
@@ -543,7 +543,7 @@ func (l *Library) runNewSession(ctx context.Context, req protocol.PromptRunReque
 			return protocol.PromptRunResponse{}, err
 		}
 	}
-	return protocol.PromptRunResponse{Session: ag, Text: text, Created: true}, nil
+	return protocol.PromptRunResponse{Session: ag, Text: text, Created: true, Scope: rendered.Scope}, nil
 }
 
 // newSessionSettings picks a new session's settings: the prompt's when it names a provider; otherwise each empty one falls back to defaults, and the provider and model last to the daemon's defaults. Settings belong to a provider, so a prompt that names one takes none from the caller.

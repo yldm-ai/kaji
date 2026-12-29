@@ -22,7 +22,7 @@ func TestKeepUse(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	uses, err := st.PromptUses("greet")
+	uses, err := st.PromptUses("greet", "", "")
 	if err != nil || len(uses) != 1 || uses[0].Fields["who"] != "Ada" {
 		t.Fatalf("kept %+v, %v", uses, err)
 	}

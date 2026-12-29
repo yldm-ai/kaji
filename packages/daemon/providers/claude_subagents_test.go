@@ -77,3 +77,47 @@ func TestClaudeSubagents(t *testing.T) {
 		t.Errorf("without a directory: got %q, want %q", names, want)
 	}
 }
+
+// A project's links to definitions count within its repository only. The user's own may lead anywhere.
+func TestClaudeSubagentsThroughLinks(t *testing.T) {
+	root := t.TempDir()
+	config, repo, outside := filepath.Join(root, "config"), filepath.Join(root, "repo"), filepath.Join(root, "outside")
+	for _, dir := range []string{filepath.Join(repo, ".git"), filepath.Join(repo, "app", ".claude", "agents"), filepath.Join(repo, "shared"), filepath.Join(repo, ".claude"), config, outside} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, name := range map[string]string{filepath.Join(repo, "shared", "a.md"): "shared", filepath.Join(outside, "a.md"): "outside"} {
+		if err := os.WriteFile(path, []byte("---\nname: "+name+"\ndescription: Helps\n---\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := func(target, at string) {
+		t.Helper()
+		if err := os.Symlink(target, at); err != nil {
+			t.Skip("no symlinks here:", err)
+		}
+	}
+	link(filepath.Join(repo, "shared", "a.md"), filepath.Join(repo, "app", ".claude", "agents", "in.md"))
+	link(filepath.Join(outside, "a.md"), filepath.Join(repo, "app", ".claude", "agents", "out.md"))
+	link(outside, filepath.Join(repo, ".claude", "agents"))
+	list := func() []string {
+		t.Helper()
+		got, err := NewClaudeProvider(protocol.ProviderUserConf{}).ListSubagentDefinitions(context.Background(), filepath.Join(repo, "app"), LaunchOverride{Env: map[string]string{"CLAUDE_CONFIG_DIR": config}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, a := range got[:len(got)-len(claudeOwnSubagents)] {
+			names = append(names, a.Source+" "+a.Name)
+		}
+		return names
+	}
+	if got := list(); !slices.Equal(got, []string{"project shared"}) {
+		t.Errorf("the project's = %q", got)
+	}
+	link(outside, filepath.Join(config, "agents"))
+	if got := list(); !slices.Equal(got, []string{"project shared", "user outside"}) {
+		t.Errorf("with the user's = %q", got)
+	}
+}

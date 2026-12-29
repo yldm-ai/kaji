@@ -37,14 +37,14 @@ func (c *Client) RenderPrompt(ctx context.Context, req protocol.PromptRenderRequ
 	return out, err
 }
 
-// PromptUses returns the kept uses of the prompt name, the newest first.
-func (c *Client) PromptUses(ctx context.Context, name string) ([]protocol.PromptUse, error) {
+// PromptUses returns the kept uses of the prompt that req means, the newest first.
+func (c *Client) PromptUses(ctx context.Context, req protocol.PromptUsesRequest) ([]protocol.PromptUse, error) {
 	var out protocol.PromptUsesResponse
-	err := c.Call(ctx, protocol.MsgPromptUsesReq, protocol.PromptUsesRequest{Name: name}, &out)
+	err := c.Call(ctx, protocol.MsgPromptUsesReq, req, &out)
 	return out.Uses, err
 }
 
-// ForgetPromptUses removes the use id of the prompt name from its history, or all of them when id is empty.
+// ForgetPromptUses removes the use id of the prompt name from its history, or when id is empty all uses of every prompt of that name.
 func (c *Client) ForgetPromptUses(ctx context.Context, name, id string) error {
 	return c.Call(ctx, protocol.MsgPromptUsesForgetReq, protocol.PromptUsesForgetRequest{Name: name, ID: id}, nil)
 }

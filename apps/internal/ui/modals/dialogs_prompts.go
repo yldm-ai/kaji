@@ -33,18 +33,24 @@ func promptFormOf(cx *core.Scope, app *state.AppState, form func() *state.Prompt
 	cx.Effect(func() {
 		f := form()
 		cx.Untrack(func() {
+			if f != nil {
+				values.Set(maps.Clone(f.Values))
+			}
+		})
+	})
+	// The quick task panel changes the workspace of an open form, and with it the repository whose history counts.
+	cx.Effect(func() {
+		f, wsID := form(), workspaceID()
+		cx.Untrack(func() {
 			app.Scope.Batch(func() {
 				used.Set(nil)
 				listing.Set(false)
-				if f != nil {
-					values.Set(maps.Clone(f.Values))
-				}
 			})
 			if f == nil || len(f.Prompt.Fields) == 0 {
 				return
 			}
-			app.Prompts.Uses(f.Prompt.Name, func(uses []protocol.PromptUse) {
-				if core.Untracked(cx, form) == f {
+			app.Prompts.Uses(f.Prompt, wsID, func(uses []protocol.PromptUse) {
+				if core.Untracked(cx, form) == f && core.Untracked(cx, workspaceID) == wsID {
 					used.Set(uses)
 				}
 			})
