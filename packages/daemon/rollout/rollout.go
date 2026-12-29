@@ -713,8 +713,8 @@ func (r *Runner) buildNext(ctx, watch context.Context, current string, next *Pen
 			}
 			if next.due(now, r.Quiet, r.Limit) && r.room(watch, head) == nil {
 				if err := r.Fetch(watch); err == nil {
-					build, err := r.Build(watch, head)
-					if watch.Err() != nil {
+					build, err := r.Build(ctx, head)
+					if ctx.Err() != nil {
 						return preparedNext{}
 					}
 					if !noRoom(err) {
