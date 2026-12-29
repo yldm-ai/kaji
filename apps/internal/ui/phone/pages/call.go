@@ -12,7 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// PhoneCall is the voice call: a page over the whole app, or a bar over whatever page shows once the user made it small.
+// PhoneCall is the voice call: a page over the whole app, or a bar above the current page when minimized.
 func PhoneCall(cx *core.Scope, app *state.AppState) core.Node {
 	call := app.Call
 	return core.Show{When: func() bool { return call.SessionID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
@@ -77,13 +77,14 @@ func callPage(cx *core.Scope, app *state.AppState) core.Node {
 		}}
 }
 
-// callBar stands under the header of the page that shows, and opens the call again.
+// Keep the call bar in the layout so the page header and tabs stay reachable.
 func callBar(cx *core.Scope, app *state.AppState) core.Node {
 	call, colors := app.Call, phone.ColorsOf(cx)
 	name, lasted := func() string { return workspace.CallName(app) }, workspace.CallLasted(cx, app)
-	insets := core.Insets(cx)
-	return core.View{TestID: "call-bar", PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), ZIndex: 40, AlignItems: core.AlignCenter}, StyleFunc: func() core.Style {
-		return core.Style{Top: core.Pt(insets.Top + 62)}
+	insets := core.InsetsFunc(cx)
+	return core.View{TestID: "call-bar", PointerEvents: core.PointerEventsBoxNone, Style: core.Style{FlexShrink: core.NoShrink, AlignItems: core.AlignCenter}, StyleFunc: func() core.Style {
+		safe := insets()
+		return core.Style{Padding: core.Edges{Top: safe.Top + 4, Bottom: 4, Left: safe.Left, Right: safe.Right}}
 	}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MaxWidth: core.Pct(90), Padding: core.Edges{Top: 4, Right: 6, Bottom: 4, Left: 8}, CornerRadius: 26}, StyleFunc: func() core.Style { return phone.GlassStyle(cx, colors) }, Children: []core.Node{
 			base.Button{TestID: "call-return", LabelFunc: func() string { return locales.CallReturn(cx, name()) }, OnPress: func(core.PressEvent) { call.Shrunk.Set(false) },
@@ -92,7 +93,8 @@ func callBar(cx *core.Scope, app *state.AppState) core.Node {
 					phone.Label(name, phone.TypeKind.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Text, 1),
 					phone.Label(lasted, phone.TypeMeta, colors.Muted, 1),
 				}},
-			workspace.CallHangUp(cx, app, "call-bar-hang-up", 40),
+			workspace.CallMic(cx, app, "call-bar-mic", 44),
+			workspace.CallHangUp(cx, app, "call-bar-hang-up", 44),
 		}},
 	}}
 }

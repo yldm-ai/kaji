@@ -6478,6 +6478,7 @@ const (
 	textModelFavoriteRemove
 	textCallStart
 	textCallConnecting
+	textCallPreparing
 	textCallHangUp
 	textCallSpeakerOff
 	textCallSpeakerOn
@@ -11133,6 +11134,7 @@ var keyOfText = [numTexts]string{
 	"modelFavoriteRemove",
 	"callStart",
 	"callConnecting",
+	"callPreparing",
 	"callHangUp",
 	"callSpeakerOff",
 	"callSpeakerOn",
@@ -15786,6 +15788,7 @@ Add to favorites
 Remove from favorites
 Call
 Connecting…
+Preparing audio…
 Hang up
 Turn speaker off
 Turn speaker on
@@ -20439,6 +20442,7 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 お気に入りから削除
 通話
 接続中…
+音声を準備中…
 通話を終了
 スピーカーをオフ
 スピーカーをオン
@@ -25092,6 +25096,7 @@ CPU 上限
 从收藏中移除
 语音通话
 正在接通…
+正在生成语音…
 挂断
 关闭扬声器
 打开扬声器
@@ -105328,6 +105333,13 @@ func CallConnecting(cx *core.Scope) string { return textFor(cx, textCallConnecti
 
 // CallConnecting is the package's CallConnecting in the language of msgs.
 func (msgs Messages) CallConnecting() string { return msgs.text(textCallConnecting) }
+
+// CallPreparing says "Preparing audio…"
+// in the language the app shows under cx.
+func CallPreparing(cx *core.Scope) string { return textFor(cx, textCallPreparing) }
+
+// CallPreparing is the package's CallPreparing in the language of msgs.
+func (msgs Messages) CallPreparing() string { return msgs.text(textCallPreparing) }
 
 // CallHangUp says "Hang up"
 // in the language the app shows under cx.

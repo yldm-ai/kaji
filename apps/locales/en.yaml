@@ -11075,6 +11075,8 @@ callPanel:
   description: "Accessible name of the panel of a voice call; name is the session or the bot."
 callConnecting:
   message: "Connecting…"
+callPreparing:
+  message: "Preparing audio…"
 callHangUp:
   message: "Hang up"
 callSpeakerOff:
