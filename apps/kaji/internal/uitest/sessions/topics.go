@@ -99,8 +99,7 @@ func inTopic(topic string, id int) string {
 func Topics(t *testing.T) {
 	d, cl, asked := topicsDaemon(t)
 	app := startTopics(t, d, core.Size{Width: 1280, Height: 820}, core.IdiomDesktop)
-	app.Press("id:sidebar-options")
-	app.Press("id:sidebar-group-topic")
+	fixture.SidebarOption(app, "sidebar-group-topic")
 	app.WaitFor("id:sidebar-topic-offer >> text:/^Standard can sort this list/", 3*time.Second)
 	app.WaitFor(inTopic("", 0), 3*time.Second)
 	app.Settle()
@@ -188,8 +187,7 @@ func Topics(t *testing.T) {
 func TopicsByHand(t *testing.T) {
 	d, cl, asked := topicsDaemon(t)
 	app := startTopics(t, d, core.Size{Width: 1280, Height: 820}, core.IdiomDesktop)
-	app.Press("id:sidebar-options")
-	app.Press("id:sidebar-group-topic")
+	fixture.SidebarOption(app, "sidebar-group-topic")
 	app.WaitFor("id:sidebar-topic-offer", 3*time.Second)
 	app.Press("id:sidebar-topic-by-hand")
 	app.WaitForGone("id:sidebar-topic-offer", 3*time.Second)
