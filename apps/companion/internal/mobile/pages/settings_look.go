@@ -366,7 +366,7 @@ func settingsFormSwitch(cx *core.Scope, s motion.Switch) core.Node {
 }
 
 func settingsFormIcon(cx *core.Scope, b motion.IconButton) core.Node {
-	return phone.IconButton{TestID: b.TestID, Icon: b.Icon, Size: 20, Label: settingsBound(b.Label, b.LabelFunc), Tint: b.Tint, Disabled: b.Disabled, OnPress: func() {
+	return phone.IconButton{TestID: b.TestID, TestIDFunc: b.TestIDFunc, Icon: b.Icon, Size: 20, Label: settingsBound(b.Label, b.LabelFunc), Tint: b.Tint, Disabled: b.Disabled, OnPress: func() {
 		if b.OnPress != nil {
 			b.OnPress()
 		}

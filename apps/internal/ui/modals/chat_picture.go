@@ -2,6 +2,7 @@ package modals
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -73,7 +74,7 @@ func chatPictureBody(cx *core.Scope, app *state.AppState) core.Node {
 			StyleFunc: func() core.Style { return core.Style{Height: core.Pt(height())} },
 			Children: []core.Node{
 				core.View{Style: core.Style{Width: core.Pt(250), FlexShrink: core.NoShrink, Gap: 6}, Children: []core.Node{
-					chatPictureRow(cx, "chat-picture-all", func() string { return locales.ChatPictureAll(cx) }, nil, p.HasAll, p.ChooseAll),
+					chatPictureRow(cx, "chat-picture-all", nil, func() string { return locales.ChatPictureAll(cx) }, nil, p.HasAll, p.ChooseAll),
 					core.List{
 						TestID: "chat-picture-messages",
 						Style:  core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0)},
@@ -96,7 +97,7 @@ func chatPictureBody(cx *core.Scope, app *state.AppState) core.Node {
 								return state.ChatPictureMessage{}
 							}).Get
 							line := core.NewMemo(cx, func() string { return chatPictureLine(msg().Text) }).Get
-							return chatPictureRow(cx, "", line, icon,
+							return chatPictureRow(cx, "", func() string { return "chat-picture-" + strconv.Itoa(row.Index()) }, line, icon,
 								func() bool { return p.Has(msg().Row) },
 								func(on bool) { p.Choose(core.Untracked(cx, msg).Row, on) })
 						},
@@ -123,9 +124,9 @@ func chatPictureBody(cx *core.Scope, app *state.AppState) core.Node {
 	}}
 }
 
-func chatPictureRow(cx *core.Scope, id string, text func() string, icon func() *core.SVG, on func() bool, set func(bool)) core.Node {
+func chatPictureRow(cx *core.Scope, id string, idFunc func() string, text func() string, icon func() *core.SVG, on func() bool, set func(bool)) core.Node {
 	colors := ui.ColorsOf(cx)
-	children := []core.Node{motion.Checkbox{TestID: id, Checked: on, OnChange: set, LabelFunc: text}}
+	children := []core.Node{motion.Checkbox{TestID: id, TestIDFunc: idFunc, Checked: on, OnChange: set, LabelFunc: text}}
 	if icon != nil {
 		children = append(children, theme.Icon(icon, 13, colors.Muted))
 	}

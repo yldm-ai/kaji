@@ -263,20 +263,33 @@ func (p *sessionsPage) body(cx *core.Scope) core.Node {
 			Viewport: core.ListViewportParent, MaxCells: 12, EstimatedSize: 90,
 			Count: func() int { return len(p.rows.Get()) },
 			Key:   func(i int) any { return key(p.rows.Get()[i]) },
+			RowType: func(i int) any {
+				rows := p.rows.Get()
+				return i >= 0 && i < len(rows) && rows[i].First
+			},
 			Row: func(cx *core.Scope, r core.ListRow) core.Node {
-				return core.Each(func() []sessionRow {
-					if rows, i := p.rows.Get(), r.Index(); i < len(rows) {
-						return rows[i : i+1]
+				item := core.NewMemo(cx, func() sessionRow {
+					if rows, i := p.rows.Get(), r.Index(); i >= 0 && i < len(rows) {
+						return rows[i]
 					}
-					return nil
-				}, key, func(cx *core.Scope, item func() sessionRow, _ func() int) core.Node {
+					return sessionRow{}
+				}).Get
+				row := p.row(cx, func() state.SessionEntry { return item().SessionEntry })
+				if isFirst, _ := r.Type().(bool); isFirst {
 					return core.Group{
-						core.Show{When: func() bool { return item().First }, Then: func(cx *core.Scope) core.Node {
-							return core.View{TestID: "sessions-group-" + string(core.Untracked(cx, item).Group), Children: []core.Node{phone.SheetTitle(cx, func() string { return sessionCategoryNames[item().Group](cx) })}}
-						}},
-						p.row(cx, func() state.SessionEntry { return item().SessionEntry }),
+						core.View{
+							TestIDFunc: func() string { return "sessions-group-" + string(item().Group) },
+							Children: []core.Node{phone.SheetTitle(cx, func() string {
+								if fn := sessionCategoryNames[item().Group]; fn != nil {
+									return fn(cx)
+								}
+								return ""
+							})},
+						},
+						row,
 					}
-				})
+				}
+				return row
 			},
 		},
 	)
@@ -298,9 +311,12 @@ func (p *sessionsPage) body(cx *core.Scope) core.Node {
 }
 
 func (p *sessionsPage) row(cx *core.Scope, item func() state.SessionEntry) core.Node {
-	built := core.Untracked(cx, item)
-	id, colors := built.ID, p.colors
-	title := func() string { return cmp.Or(item().Title, id) }
+	colors := p.colors
+	id := func() string { return item().ID }
+	title := func() string {
+		e := item()
+		return cmp.Or(e.Title, e.ID)
+	}
 	when := func() string { return controlWhen(cx, item().Updated, p.clock.Get()) }
 	says := func() string {
 		e := item()
@@ -315,12 +331,12 @@ func (p *sessionsPage) row(cx *core.Scope, item func() state.SessionEntry) core.
 	}
 	provider := func() string { return item().Provider }
 	row := phone.Row{
-		TestID:    "sessions-row-" + id,
-		LabelFunc: func() string { return phone.Spoken(title(), says(), when()) },
-		Avatar:    phone.TileAvatar{Project: func() string { return item().ServerID }, Provider: provider, Extends: func() string { return p.app.ProviderExtends(provider()) }},
-		Title:     title,
-		Place:     when,
-		Detail:    says,
+		TestIDFunc: func() string { return "sessions-row-" + id() },
+		LabelFunc:  func() string { return phone.Spoken(title(), says(), when()) },
+		Avatar:     phone.TileAvatar{Project: func() string { return item().ServerID }, Provider: provider, Extends: func() string { return p.app.ProviderExtends(provider()) }},
+		Title:      title,
+		Place:      when,
+		Detail:     says,
 		DetailTint: func() core.Color {
 			e := item()
 			switch c := state.CategoryOf(e.State); {
@@ -337,11 +353,12 @@ func (p *sessionsPage) row(cx *core.Scope, item func() state.SessionEntry) core.
 			return colors.Muted()
 		},
 		Below: core.View{Style: core.Style{Direction: core.Row, Padding: core.Edges{Bottom: 9}}, Children: []core.Node{
-			phone.Mark(cx, "sessions-copy-"+id, func() string { return locales.PhSessionsCopy(cx, id) }, nil, func() {
-				cx.SetClipboard(id)
+			phone.MarkFunc(cx, func() string { return "sessions-copy-" + id() }, func() string { return locales.PhSessionsCopy(cx, id()) }, nil, func() {
+				cur := core.Untracked(cx, id)
+				cx.SetClipboard(cur)
 				cx.PlayHaptic(core.HapticLight)
 				p.app.NotifyInfo(locales.PhSessionsCopied(cx))
-			}, phone.Label(func() string { return id }, phone.TypeMonoName.Merge(core.Style{FlexShrink: core.Shrink(1)}), colors.Muted, 1), theme.Icon(lucide.Copy, 14, colors.Muted)),
+			}, phone.Label(id, phone.TypeMonoName.Merge(core.Style{FlexShrink: core.Shrink(1)}), colors.Muted, 1), theme.Icon(lucide.Copy, 14, colors.Muted)),
 		}},
 		OnPress: func() {
 			if !p.list.Open(core.Untracked(cx, item)) {

@@ -3,8 +3,11 @@
 package pages
 
 import (
+	"bytes"
 	"fmt"
+	"log"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -290,5 +293,33 @@ func TestWorkspaceHistoryKeepsTheWayBackFromAnEmptyFilter(t *testing.T) {
 	app.Find("id:sessions-row-session-a")
 	if app.Exists("id:sessions-chips") {
 		t.Fatal("obsolete filters stayed after returning to all")
+	}
+}
+
+// TestSessionsPageRecyclesRowsWithoutChurn verifies that scrolling a large sessions list updates reactive TestIDFunc values in place with zero core.List reuse-churn warnings.
+func TestSessionsPageRecyclesRowsWithoutChurn(t *testing.T) {
+	var logBuf bytes.Buffer
+	oldOut := log.Writer()
+	log.SetOutput(&logBuf)
+	defer log.SetOutput(oldOut)
+
+	own := make([]protocol.SessionSnapshot, 200)
+	for i := range own {
+		own[i] = controlTalk(fmt.Sprintf("%03d", i), 10+i, controlWorks)
+	}
+	app, _ := startSessions(t, own, nil)
+	app.Find("id:sessions-row-session-000")
+	app.Press("id:sessions-copy-session-000")
+	app.Settle()
+	if app.Clipboard != "session-000" {
+		t.Fatalf("copied %q, want session-000", app.Clipboard)
+	}
+
+	for _, y := range []core.Points{600, 1800, 3600, 6000} {
+		app.ScrollTo("id:sessions-list", core.Point{Y: y})
+		app.Settle()
+	}
+	if out := logBuf.String(); strings.Contains(out, "while reusing") {
+		t.Fatalf("unexpected reuse-churn warning in sessions-list: %q", out)
 	}
 }

@@ -1107,12 +1107,17 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 		toggle = func() { app.DiffReview.SetCollapsed(checkout(), file().Path, !collapsed()) }
 	}
 	// In non-recycled stack mode, sections are keyed per file so static per-path button TestIDs stay put.
-	// In recycled list mode, the root view updates its TestID dynamically via TestIDFunc.
+	// In recycled list mode, the root view and row action controls update their TestIDs dynamically via TestIDFunc.
 	var staticTestID string
 	var testIDFunc func() string
 	id := func(part string) string { return "" }
+	idFunc := func(part string) func() string { return nil }
 	if recycled {
 		testIDFunc = func() string { return "diff-file-" + file().Path }
+		idFunc = func(part string) func() string {
+			prefix := "diff-file-" + part + "-"
+			return func() string { return prefix + file().Path }
+		}
 	} else {
 		path := core.Untracked(cx, file).Path
 		staticTestID = "diff-file-" + path
@@ -1120,10 +1125,11 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 	}
 	gitButton := func(part string, icon func() *core.SVG, label func() string, op func(cl *client.Client, ctx context.Context, cwd string, paths []string) error) core.Node {
 		return motion.IconButton{
-			TestID:    id(part),
-			Icon:      icon,
-			Size:      24,
-			LabelFunc: label,
+			TestID:     id(part),
+			TestIDFunc: idFunc(part),
+			Icon:       icon,
+			Size:       24,
+			LabelFunc:  label,
 			OnPress: func() {
 				cl := app.Client()
 				if cl == nil {
@@ -1148,7 +1154,8 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 				},
 				Children: []core.Node{
 					motion.Button{
-						TestID: id("toggle"),
+						TestID:     id("toggle"),
+						TestIDFunc: idFunc("toggle"),
 						LabelFunc: func() string {
 							if collapsed() {
 								return locales.DiffExpandFile(cx)
@@ -1202,22 +1209,24 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink},
 						Children: []core.Node{
 							motion.IconButton{
-								TestID:    id("copy"),
-								Icon:      lucide.Copy,
-								Size:      24,
-								LabelFunc: func() string { return locales.DiffCopyPath(cx) },
-								OnPress:   func() { cx.SetClipboard(file().Path) },
+								TestID:     id("copy"),
+								TestIDFunc: idFunc("copy"),
+								Icon:       lucide.Copy,
+								Size:       24,
+								LabelFunc:  func() string { return locales.DiffCopyPath(cx) },
+								OnPress:    func() { cx.SetClipboard(file().Path) },
 							},
 							core.Show{
 								When: func() bool { return readOnly || app.DiffMode.Get() == protocol.DiffModeTurn },
 								Then: func(cx *core.Scope) core.Node {
 									return motion.IconButton{
-										TestID:    id("version"),
-										Icon:      lucide.FileClock,
-										Size:      24,
-										LabelFunc: func() string { return locales.DiffViewVersion(cx) },
-										Disabled:  func() bool { return !hasVersion(file()) },
-										OnPress:   func() { hooks.version(file()) },
+										TestID:     id("version"),
+										TestIDFunc: idFunc("version"),
+										Icon:       lucide.FileClock,
+										Size:       24,
+										LabelFunc:  func() string { return locales.DiffViewVersion(cx) },
+										Disabled:   func() bool { return !hasVersion(file()) },
+										OnPress:    func() { hooks.version(file()) },
 									}
 								},
 							},
@@ -1226,12 +1235,13 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 								Then: func(cx *core.Scope) core.Node {
 									return core.Group{
 										motion.IconButton{
-											TestID:    id("open"),
-											Icon:      lucide.SquarePen,
-											Size:      24,
-											LabelFunc: func() string { return locales.DiffOpenInEditor(cx) },
-											Disabled:  func() bool { return file().Status == "deleted" },
-											OnPress:   func() { app.OpenFile(app.WorkspacePath(file().Path)) },
+											TestID:     id("open"),
+											TestIDFunc: idFunc("open"),
+											Icon:       lucide.SquarePen,
+											Size:       24,
+											LabelFunc:  func() string { return locales.DiffOpenInEditor(cx) },
+											Disabled:   func() bool { return file().Status == "deleted" },
+											OnPress:    func() { app.OpenFile(app.WorkspacePath(file().Path)) },
 										},
 										core.Show{
 											When: func() bool { return file().Staged },
@@ -1249,10 +1259,11 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 											},
 										},
 										motion.Checkbox{
-											TestID:   id("viewed"),
-											Checked:  func() bool { return app.DiffReview.Viewed(checkout(), file()) },
-											OnChange: func(v bool) { app.DiffReview.SetViewed(checkout(), file(), v) },
-											TextFunc: func() string { return locales.DiffViewed(cx) },
+											TestID:     id("viewed"),
+											TestIDFunc: idFunc("viewed"),
+											Checked:    func() bool { return app.DiffReview.Viewed(checkout(), file()) },
+											OnChange:   func(v bool) { app.DiffReview.SetViewed(checkout(), file(), v) },
+											TextFunc:   func() string { return locales.DiffViewed(cx) },
 										},
 									}
 								},

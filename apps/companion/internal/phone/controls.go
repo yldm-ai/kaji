@@ -23,12 +23,13 @@ const (
 
 // Button is 46 points high. Grow shares a row's width with its neighbours.
 type Button struct {
-	TestID    string
-	Text      func() string
-	LabelFunc func() string
-	Icon      Icon
-	Kind      Kind
-	Grow      bool
+	TestID     string
+	TestIDFunc func() string
+	Text       func() string
+	LabelFunc  func() string
+	Icon       Icon
+	Kind       Kind
+	Grow       bool
 	// Floats says that a Secondary one lies over a page's content, on glass.
 	Floats   bool
 	Disabled func() bool
@@ -61,7 +62,7 @@ func (b Button) Render(cx *core.Scope) core.Node {
 	if label == nil {
 		label = b.Text
 	}
-	return base.Button{TestID: b.TestID, LabelFunc: label, Busy: b.Busy, Disabled: func() bool { return off() || busy() }, OnPress: func(core.PressEvent) { b.OnPress() },
+	return base.Button{TestID: b.TestID, TestIDFunc: b.TestIDFunc, LabelFunc: label, Busy: b.Busy, Disabled: func() bool { return off() || busy() }, OnPress: func(core.PressEvent) { b.OnPress() },
 		Style: style,
 		StyleFunc: func() core.Style {
 			s := core.Style{FocusVisible: focusRing2, Active: activeOpacity70}
@@ -111,13 +112,14 @@ func TextAction(cx *core.Scope, id string, text func() string, press func()) cor
 
 // IconButton is an icon in a finger's target.
 type IconButton struct {
-	TestID   string
-	Icon     Icon
-	Size     core.Points
-	Label    func() string
-	Tint     func() core.Color
-	Disabled func() bool
-	OnPress  func()
+	TestID     string
+	TestIDFunc func() string
+	Icon       Icon
+	Size       core.Points
+	Label      func() string
+	Tint       func() core.Color
+	Disabled   func() bool
+	OnPress    func()
 }
 
 func (b IconButton) Render(cx *core.Scope) core.Node {
@@ -129,7 +131,7 @@ func (b IconButton) Render(cx *core.Scope) core.Node {
 	if tint == nil {
 		tint = colors.Muted
 	}
-	return base.Button{TestID: b.TestID, LabelFunc: b.Label, Disabled: b.Disabled, OnPress: func(core.PressEvent) { b.OnPress() },
+	return base.Button{TestID: b.TestID, TestIDFunc: b.TestIDFunc, LabelFunc: b.Label, Disabled: b.Disabled, OnPress: func(core.PressEvent) { b.OnPress() },
 		Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}.Merge(Rounded(radius)), StyleFunc: Pressed(cx),
 		Children: []core.Node{theme.IconOf(b.Icon, size, func() core.Color {
 			if b.Disabled != nil && b.Disabled() {

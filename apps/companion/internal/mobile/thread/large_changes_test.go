@@ -64,6 +64,12 @@ func TestLargeChangeOnThePhoneBuildsOnlyTheFilesOnScreen(t *testing.T) {
 	if got := built("diff-list-"); got == 0 || got > 100 {
 		t.Fatalf("%d of %d rows of the list are built", got, n)
 	}
+	if !app.Exists("id:diff-list-" + files[0].Path) {
+		t.Fatal("first file row TestID missing in diff-file-list")
+	}
+	if out := logBuf.String(); strings.Contains(out, "while reusing") {
+		t.Fatalf("unexpected reuse-churn warning in diff-file-list: %q", out)
+	}
 }
 
 // BenchmarkPhoneChangesStripJump3000 measures jumping across 3000 files in the mobile diff-file-strip list.

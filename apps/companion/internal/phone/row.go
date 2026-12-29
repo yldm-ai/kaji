@@ -41,11 +41,12 @@ func (a Avatar) Render(cx *core.Scope) core.Node {
 
 // Row is a line of any list: an avatar, a title with its place at the right, and what is going on under it. Below takes the row's width under its text, for an answer in place.
 type Row struct {
-	TestID    string
-	LabelFunc func() string
-	Avatar    core.Node
-	Title     func() string
-	Place     func() string
+	TestID     string
+	TestIDFunc func() string
+	LabelFunc  func() string
+	Avatar     core.Node
+	Title      func() string
+	Place      func() string
 	// PlaceTint is the place's color, faint when nil.
 	PlaceTint func() core.Color
 	Detail    func() string
@@ -69,11 +70,12 @@ type Row struct {
 
 // RowAction is a row's one text action.
 type RowAction struct {
-	TestID   string
-	Text     func() string
-	Shown    func() bool
-	Disabled func() bool
-	OnPress  func()
+	TestID     string
+	TestIDFunc func() string
+	Text       func() string
+	Shown      func() bool
+	Disabled   func() bool
+	OnPress    func()
 }
 
 func (r Row) Render(cx *core.Scope) core.Node {
@@ -129,7 +131,7 @@ func (r Row) Render(cx *core.Scope) core.Node {
 	if label == nil {
 		label = r.Title
 	}
-	main := base.Button{TestID: r.TestID, LabelFunc: label, OnPress: func(core.PressEvent) {
+	main := base.Button{TestID: r.TestID, TestIDFunc: r.TestIDFunc, LabelFunc: label, OnPress: func(core.PressEvent) {
 		if r.OnPress != nil {
 			r.OnPress()
 		}
@@ -147,7 +149,7 @@ func (r Row) Render(cx *core.Scope) core.Node {
 		a := r.Action
 		kids = append(kids, core.Show{When: action, Then: func(cx *core.Scope) core.Node {
 			off := func() bool { return a.Disabled != nil && a.Disabled() }
-			return base.Button{TestID: a.TestID, LabelFunc: func() string { return a.Text() + ", " + r.Title() }, Disabled: a.Disabled, OnPress: func(core.PressEvent) { a.OnPress() },
+			return base.Button{TestID: a.TestID, TestIDFunc: a.TestIDFunc, LabelFunc: func() string { return a.Text() + ", " + r.Title() }, Disabled: a.Disabled, OnPress: func(core.PressEvent) { a.OnPress() },
 				Style:     core.Style{Position: core.Absolute, Right: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0), MinWidth: core.Pt(96), Padding: core.Edges{Right: Inset, Bottom: 11}, AlignItems: core.AlignEnd, JustifyContent: core.JustifyEnd},
 				StyleFunc: Pressed(cx),
 				Children: []core.Node{Label(a.Text, TypeButton, func() core.Color {
@@ -225,8 +227,9 @@ type Icon = func() *core.SVG
 
 // ActionRow is a line that does or opens one thing: on an employee's page, in a sheet and in Settings.
 type ActionRow struct {
-	TestID string
-	Icon   Icon
+	TestID     string
+	TestIDFunc func() string
+	Icon       Icon
 	// Leading replaces the icon.
 	Leading core.Node
 	Text    func() string
@@ -347,7 +350,7 @@ func (r ActionRow) Render(cx *core.Scope) core.Node {
 		}
 		return r.Text()
 	}
-	return base.Button{TestID: r.TestID, LabelFunc: label, Selected: r.Checked, Disabled: r.Disabled, OnPress: func(core.PressEvent) { r.OnPress() },
+	return base.Button{TestID: r.TestID, TestIDFunc: r.TestIDFunc, LabelFunc: label, Selected: r.Checked, Disabled: r.Disabled, OnPress: func(core.PressEvent) { r.OnPress() },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(6, Inset)},
 		StyleFunc: func() core.Style {
 			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: focusRingNeg2}
