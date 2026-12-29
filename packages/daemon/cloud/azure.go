@@ -13,17 +13,22 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v8"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 const (
 	azureDeployment = "kaji"
-	azurePrices     = "https://prices.azure.com/api/retail/prices"
+	// azureMachine is the name of the machine in azure_template.json.
+	azureMachine = "kaji"
+	azurePrices  = "https://prices.azure.com/api/retail/prices"
 )
 
 // azureTemplate describes the machine with the network it needs; ARM creates and repeats it as one unit.
@@ -36,6 +41,7 @@ type azureCloud struct {
 	hc          *http.Client
 	groups      *armresources.ResourceGroupsClient
 	deployments *armresources.DeploymentsClient
+	machines    *armcompute.VirtualMachinesClient
 }
 
 func newAzure(c map[string]string, hc *http.Client) (Provider, error) {
@@ -48,7 +54,11 @@ func newAzure(c map[string]string, hc *http.Client) (Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	return azureCloud{hc, clients.NewResourceGroupsClient(), clients.NewDeploymentsClient()}, nil
+	machines, err := armcompute.NewVirtualMachinesClient(c["subscriptionId"], credential, &arm.ClientOptions{ClientOptions: options})
+	if err != nil {
+		return nil, err
+	}
+	return azureCloud{hc, clients.NewResourceGroupsClient(), clients.NewDeploymentsClient(), machines}, nil
 }
 
 // parseAzureSizeFeatures matches ^Standard_[A-Z]+[0-9]+(?:-[0-9]+)?([a-z]*)(?:_|$)
@@ -104,6 +114,8 @@ func (a azureCloud) Offer(ctx context.Context, s protocol.CloudNodeSpec) (Offer,
 	if _, err := a.groups.CheckExistence(ctx, "kaji-nodes", nil); err != nil {
 		return Offer{}, err
 	}
+	// The size that is paid for anyway.
+	s.DiskGB = protocol.CloudBilledDiskGB("azure", s.DiskGB)
 	o := Offer{Spec: s, Arch: amd64, Image: "server", Price: a.price(ctx, s)}
 	if strings.IndexByte(features, 'p') >= 0 {
 		o.Arch, o.Image = arm64, "server-arm64"
@@ -135,7 +147,7 @@ func (a azureCloud) price(ctx context.Context, s protocol.CloudNodeSpec) protoco
 		return unknownPrice("the Azure price list could not be read", err)
 	}
 	for _, i := range list.Items {
-		if i.UnitOfMeasure == "1 Hour" && i.RetailPrice > 0 && !strings.Contains(i.ProductName, "Windows") && !strings.Contains(i.SkuName, "Spot") && !strings.Contains(i.SkuName, "Low Priority") {
+		if i.UnitOfMeasure == "1 Hour" && i.RetailPrice > 0 && !strings.Contains(i.ProductName, "Windows") && !strings.Contains(i.ProductName, "Cloud Services") && !strings.Contains(i.SkuName, "Spot") && !strings.Contains(i.SkuName, "Low Priority") {
 			return protocol.CloudPrice{Known: true, Hourly: i.RetailPrice, Currency: i.CurrencyCode, Note: "pay-as-you-go machine; disk, public address and traffic cost extra"}
 		}
 	}
@@ -219,6 +231,16 @@ func (a azureCloud) Find(ctx context.Context, r Request) (*Machine, error) {
 	case armresources.ProvisioningStateFailed, armresources.ProvisioningStateCanceled:
 		m.Failure = "the Azure deployment failed" + azureReason(d.Properties.Error)
 	case armresources.ProvisioningStateSucceeded:
+		power, err := a.power(ctx, r)
+		if azureNotFound(err) {
+			return nil, nil // it was deleted outside Kaji, and Destroy removes the rest of the group
+		}
+		if err != nil {
+			return nil, err
+		}
+		if m.Stopped = power == "deallocating" || power == "deallocated"; m.Stopped {
+			return m, nil
+		}
 		if outputs, ok := d.Properties.Outputs.(map[string]any); ok {
 			if address, ok := outputs["address"].(map[string]any); ok {
 				m.Address, _ = address["value"].(string)
@@ -248,5 +270,46 @@ func (a azureCloud) Destroy(ctx context.Context, r Request) error {
 	if azureNotFound(err) {
 		return nil
 	}
+	return err
+}
+
+// power returns the state of the machine, such as running or deallocated. One that was only shut down is "stopped" and costs as much as a running one.
+func (a azureCloud) power(ctx context.Context, r Request) (string, error) {
+	view, err := a.machines.InstanceView(ctx, r.resourceName(), azureMachine, nil)
+	if err != nil {
+		return "", err
+	}
+	for _, s := range view.Statuses {
+		if s == nil {
+			continue
+		}
+		if state, ok := strings.CutPrefix(value(s.Code), "PowerState/"); ok {
+			return state, nil
+		}
+	}
+	return "", nil
+}
+
+// Stop gives the machine back, which is what ends its price, and does not wait for it. Its disk and address stay.
+func (a azureCloud) Stop(ctx context.Context, r Request) error {
+	m, err := a.Find(ctx, r)
+	if err != nil || m == nil || m.Stopped {
+		return err
+	}
+	_, err = a.machines.BeginDeallocate(ctx, r.resourceName(), azureMachine, nil)
+	return err
+}
+
+// Start waits for the end, since only that tells whether Azure has a machine.
+func (a azureCloud) Start(ctx context.Context, r Request) error {
+	m, err := a.Find(ctx, r)
+	if err != nil || m == nil || !m.Stopped {
+		return err
+	}
+	start, err := a.machines.BeginStart(ctx, r.resourceName(), azureMachine, nil)
+	if err != nil {
+		return err
+	}
+	_, err = start.PollUntilDone(ctx, &runtime.PollUntilDoneOptions{Frequency: 5 * time.Second})
 	return err
 }

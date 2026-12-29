@@ -3,6 +3,7 @@
 package cloud
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -13,8 +14,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,6 +36,7 @@ type fakeCloud struct {
 	calls   []string
 	created bool // the node's machine exists
 	deleted string
+	header  http.Header // of the responses, beside the content type
 	handle  func(action string, r *http.Request, body string) (status int, response string)
 }
 
@@ -64,8 +68,10 @@ func (f *fakeCloud) RoundTrip(r *http.Request) (*http.Response, error) {
 	if strings.HasPrefix(response, "<") {
 		contentType = "text/xml"
 	}
+	header := http.Header{"Content-Type": {contentType}}
+	maps.Copy(header, f.header)
 	return &http.Response{StatusCode: status, Status: fmt.Sprint(status, " ", http.StatusText(status)), Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
-		Header: http.Header{"Content-Type": {contentType}}, Body: io.NopCloser(strings.NewReader(response)), ContentLength: int64(len(response)), Request: r}, nil
+		Header: header, Body: io.NopCloser(strings.NewReader(response)), ContentLength: int64(len(response)), Request: r}, nil
 }
 
 func (f *fakeCloud) unexpected(action, body string) (int, string) {
@@ -98,6 +104,7 @@ type cloudCase struct {
 	zone        string
 	zones       string              // the others of the region
 	price       protocol.CloudPrice // without the note
+	disk        int                 // 0 for the default
 	deleted     string
 }
 
@@ -215,7 +222,7 @@ func cloudCases(t *testing.T) []cloudCase {
 		},
 		{
 			provider: "azure", credentials: map[string]string{"tenantId": "11111111-1111-1111-1111-111111111111", "clientId": "c", "clientSecret": "s", "subscriptionId": "sub"},
-			arch: amd64, image: "server", price: protocol.CloudPrice{Known: true, Hourly: 0.096, Currency: "USD"}, deleted: "kaji-node-" + testNode,
+			arch: amd64, image: "server", price: protocol.CloudPrice{Known: true, Hourly: 0.096, Currency: "USD"}, disk: 128, deleted: "kaji-node-" + testNode,
 			fake: func(f *fakeCloud) func(string, *http.Request, string) (int, string) {
 				group := "/subscriptions/sub/resourcegroups/kaji-node-" + testNode
 				deployment := group + "/providers/Microsoft.Resources/deployments/kaji"
@@ -234,7 +241,7 @@ func cloudCases(t *testing.T) []cloudCase {
 						item := func(product, sku string, price float64) obj {
 							return obj{"currencyCode": "USD", "unitOfMeasure": "1 Hour", "productName": product, "skuName": sku, "retailPrice": price}
 						}
-						return 200, jsonOf(obj{"Items": []obj{item("Dsv5 Series Windows", "D2s v5", 0.188), item("Dsv5 Series", "D2s v5 Spot", 0.02), item("Dsv5 Series", "D2s v5", 0.096)}})
+						return 200, jsonOf(obj{"Items": []obj{item("Dsv5 Series Windows", "D2s v5", 0.188), item("Dsv5 Series Cloud Services", "D2s v5", 0.188), item("Dsv5 Series", "D2s v5 Spot", 0.02), item("Dsv5 Series", "D2s v5", 0.096)}})
 					case method == "HEAD":
 						return 404, ""
 					case method == "PUT" && path == group:
@@ -242,7 +249,7 @@ func cloudCases(t *testing.T) []cloudCase {
 						f.created = true
 						return 201, "{}"
 					case method == "PUT" && path == deployment:
-						f.has(body, encodedUserData, "ssh-ed25519 TEST", "Standard_D2s_v5", `"diskGB":{"value":100}`)
+						f.has(body, encodedUserData, "ssh-ed25519 TEST", "Standard_D2s_v5", `"diskGB":{"value":128}`)
 						return 201, `{"properties":{"provisioningState":"Succeeded"}}`
 					case !f.created:
 						return 404, `{"error":{"code":"ResourceGroupNotFound","message":"none"}}`
@@ -250,6 +257,8 @@ func cloudCases(t *testing.T) []cloudCase {
 						return 200, jsonOf(obj{"tags": obj{"kaji-node": testNode}, "properties": obj{"provisioningState": "Succeeded"}})
 					case method == "GET" && path == deployment:
 						return 200, jsonOf(obj{"properties": obj{"provisioningState": "Succeeded", "outputs": obj{"address": obj{"type": "String", "value": testAddress}}}})
+					case method == "GET" && path == group+"/providers/Microsoft.Compute/virtualMachines/kaji/instanceView":
+						return 200, `{"statuses":[{"code":"ProvisioningState/succeeded"},{"code":"PowerState/running"}]}`
 					case method == "DELETE" && path == group:
 						f.created, f.deleted = false, "kaji-node-"+testNode
 						return 200, ""
@@ -412,7 +421,7 @@ func TestClouds(t *testing.T) {
 				t.Error("the price does not say what it leaves out")
 			}
 			offer.Price.Note = ""
-			spec.Zone = c.zone
+			spec.Zone, spec.DiskGB = c.zone, cmp.Or(c.disk, spec.DiskGB)
 			if want := (Offer{Spec: spec, Arch: c.arch, Image: c.image, Price: c.price, Zones: c.zones}); offer != want {
 				t.Fatalf("offer = %+v, want %+v", offer, want)
 			}
@@ -620,6 +629,68 @@ func TestGCPTellsAFullZoneFromOtherFailures(t *testing.T) {
 		if err == nil || err.Error() != "refused" || errors.As(err, new(noCapacityError)) != full {
 			t.Errorf("%s: %T %v", code, err, err)
 		}
+	}
+}
+
+// TestAzureStopsAndStarts: stopping gives the machine back, a start without capacity fails only with its operation, and a machine that somebody deleted is not listed although its group is left.
+func TestAzureStopsAndStarts(t *testing.T) {
+	const group = "/subscriptions/sub/resourceGroups/kaji-node-" + testNode
+	const machine = group + "/providers/Microsoft.Compute/virtualMachines/kaji"
+	c := cloudCases(t)[slices.IndexFunc(cloudCases(t), func(c cloudCase) bool { return c.provider == "azure" })]
+	fake := &fakeCloud{t: t}
+	power, full := "running", false
+	answer := c.fake(fake)
+	fake.handle = func(action string, r *http.Request, body string) (int, string) {
+		fake.header = nil
+		switch {
+		case r.URL.Host == "login.microsoftonline.com":
+			return answer(action, r, body)
+		case strings.EqualFold(action, "GET "+group):
+			return 200, jsonOf(obj{"tags": obj{"kaji-node": testNode}, "properties": obj{"provisioningState": "Succeeded"}})
+		case strings.HasSuffix(action, "/deployments/kaji"):
+			return 200, jsonOf(obj{"properties": obj{"provisioningState": "Succeeded", "outputs": obj{"address": obj{"type": "String", "value": testAddress}}}})
+		case strings.EqualFold(action, "GET "+machine+"/instanceView"):
+			if power == "" {
+				return 404, `{"error":{"code":"ResourceNotFound","message":"none"}}`
+			}
+			return 200, jsonOf(obj{"statuses": []obj{{"code": "ProvisioningState/succeeded"}, {"code": "PowerState/" + power}}})
+		case strings.EqualFold(action, "POST "+machine+"/deallocate"):
+			power = "deallocating"
+			fake.header = http.Header{"Azure-Asyncoperation": {"https://management.azure.com/op"}}
+			return 202, ""
+		case strings.EqualFold(action, "POST "+machine+"/start"):
+			fake.header = http.Header{"Azure-Asyncoperation": {"https://management.azure.com/op"}}
+			return 202, ""
+		case action == "GET /op":
+			if full {
+				return 200, `{"status":"Failed","error":{"code":"AllocationFailed","message":"no capacity"}}`
+			}
+			power = "running"
+			return 200, `{"status":"Succeeded"}`
+		}
+		return fake.unexpected(action, body)
+	}
+	p, err := newAzure(c.credentials, &http.Client{Transport: fake})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := protocol.CloudNodeSpec{Region: "eastus"}
+	stopAndStart(t, p, spec)
+	r := Request{NodeID: testNode, Spec: spec}
+	power = "stopped" // shut down from within, which goes on costing money
+	if m, err := p.Find(t.Context(), r); err != nil || m == nil || m.Stopped {
+		t.Fatalf("a machine that shut down = %+v %v", m, err)
+	}
+	if err := p.(Pauser).Stop(t.Context(), r); err != nil || power != "deallocating" {
+		t.Fatalf("it is %s after a stop: %v", power, err)
+	}
+	power, full = "deallocated", true
+	if err := p.(Pauser).Start(t.Context(), r); err == nil || !strings.Contains(err.Error(), "no capacity") {
+		t.Fatalf("a start without capacity: %v", err)
+	}
+	power = ""
+	if m, err := p.Find(t.Context(), r); err != nil || m != nil {
+		t.Fatalf("a deleted machine = %+v %v", m, err)
 	}
 }
 
