@@ -5689,6 +5689,8 @@ browserDownloadFailed:
   message: "{name} をダウンロードできませんでした: {error}"
 browserDownloadPageClosed:
   message: "ページが閉じられました"
+browserTrustCertificate:
+  message: "このタブで {host} を信頼"
 browserLoadFailed:
   message: "このページを読み込めませんでした"
 browserRecentPages:
