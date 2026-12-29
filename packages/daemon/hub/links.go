@@ -27,6 +27,7 @@ const (
 	LinkConnecting = "connecting"
 	LinkOnline     = "online"
 	LinkOffline    = "offline"
+	LinkBusy       = "busy" // the computer is on, but its daemon has not answered in time
 	LinkError      = "error"
 	LinkDisabled   = "disabled"
 )
@@ -116,6 +117,8 @@ type hostLink struct {
 	version  string
 	lastSeen *time.Time
 	latency  int64
+	// busySince is when the host began to be busy, and zero again once it answers.
+	busySince time.Time
 	// duplicateOf is the ID of the host this one was refused as a duplicate of.
 	duplicateOf string
 	// onDemand marks a link that ends when nobody uses it. used is when that last happened.
@@ -399,25 +402,35 @@ func (l *hostLink) set(status, errMsg string) {
 }
 
 func (m *LinkManager) run(ctx context.Context, l *hostLink) {
-	attempt := 0
+	// away counts the attempts in a row that found nobody, which those that found a busy host are not.
+	attempt, away := 0, 0
 	for ctx.Err() == nil {
-		l.set(LinkConnecting, "")
-		m.notify()
+		limit := linkConnectTimeout
+		// A busy host stays one until an attempt says otherwise.
+		if l.busy() {
+			limit = busyConnectTimeout
+		} else {
+			l.set(LinkConnecting, "")
+			m.notify()
+		}
 		disconnected := make(chan struct{})
+		var reason error
 		var once sync.Once
 		start := time.Now()
-		cctx, cancel := context.WithTimeout(ctx, linkConnectTimeout)
-		cli, err := m.connect(cctx, l.config(), func() { once.Do(func() { close(disconnected) }) })
+		cctx, cancel := context.WithTimeout(ctx, limit)
+		cli, err := m.connect(cctx, l.config(), func(err error) { once.Do(func() { reason = err; close(disconnected) }) })
 		cancel()
 		if err != nil {
 			attempt++
-			l.set(LinkOffline, err.Error())
+			if !l.lost(ctx, err) {
+				away++
+			}
 			if l.temporary() {
 				m.drop(l)
 				return
 			}
 			m.notify()
-			if attempt == linkLost {
+			if away == linkLost {
 				m.lost(l.config().ServerID)
 			}
 			if !l.waitBackoff(ctx, attempt) {
@@ -436,13 +449,14 @@ func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 			<-ctx.Done()
 			return
 		}
-		attempt = 0
+		attempt, away = 0, 0
 		now := time.Now().UTC()
 		info := cli.ServerInfo()
 		l.mu.Lock()
 		l.cli = cli
 		l.status = LinkOnline
 		l.err = ""
+		l.busySince = time.Time{}
 		l.version = info.Version
 		l.lastSeen = &now
 		l.latency = time.Since(start).Milliseconds()
@@ -459,7 +473,7 @@ func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 		l.mu.Unlock()
 		_ = cli.Close()
 		attempt++
-		l.set(LinkOffline, "connection lost")
+		l.lost(ctx, fmt.Errorf("connection lost: %w", reason))
 		if l.temporary() {
 			m.drop(l)
 			return
@@ -515,7 +529,7 @@ func (l *hostLink) waitBackoff(ctx context.Context, attempt int) bool {
 	}
 }
 
-func (m *LinkManager) connect(ctx context.Context, h protocol.ConnectedHost, onDisconnect func()) (*client.Client, error) {
+func (m *LinkManager) connect(ctx context.Context, h protocol.ConnectedHost, onDisconnect func(error)) (*client.Client, error) {
 	url := strings.TrimSpace(h.URL)
 	if url == "" {
 		return nil, fmt.Errorf("host %q has no url", h.Name)
@@ -526,7 +540,7 @@ func (m *LinkManager) connect(ctx context.Context, h protocol.ConnectedHost, onD
 		ClientName: "Kaji host link",
 		AuthToken:  h.AuthToken,
 	}, client.EventHandlers{
-		OnDisconnect: func(error) { onDisconnect() },
+		OnDisconnect: onDisconnect,
 		OnEvent:      func(sm protocol.SessionMessage) { m.dispatchEvent(h.ID, sm) },
 		// The client keeps what has a handler of its own from OnEvent.
 		OnPlacementUpdate: func(up protocol.PlacementUpdate) {

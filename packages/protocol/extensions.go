@@ -522,7 +522,7 @@ type ConnectedHost struct {
 	Name          string     `json:"name"`
 	URL           string     `json:"url"`
 	AuthToken     string     `json:"authToken,omitempty"`
-	Status        string     `json:"status"` // "online" | "offline" | "unknown"
+	Status        string     `json:"status"` // "online" | "offline" | "unknown" | "connecting" | "error" | "disabled" | "busy", which is on but does not answer in time
 	ServerID      string     `json:"serverId,omitempty"`
 	Version       string     `json:"version,omitempty"`
 	SessionsCount int        `json:"sessionsCount,omitempty"`

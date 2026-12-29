@@ -22,6 +22,8 @@ const (
 	cpuSmoothing = 20 * time.Second
 	// cpuMaxGap is how old the previous CPU reading may be to still count.
 	cpuMaxGap = time.Minute
+	// stolenFades is the time constant in which the share of the CPU that the machine did not get is forgotten. An idle cloud machine out of CPU credits looks free at once, but a build would use up what it earned back within minutes.
+	stolenFades = 30 * time.Minute
 	// reopenPercent is how far CPU or memory must fall below its cap before a machine that reached it accepts work again.
 	reopenPercent = 10
 	// reopenShare takes the place of reopenPercent for a cap so low that nothing is that far below it.
@@ -40,6 +42,7 @@ const (
 type Reading struct {
 	Cores         int
 	CPUPercent    *float64
+	CPUStolen     *float64
 	Load1         *float64
 	MemoryTotal   uint64
 	MemoryPercent *float64
@@ -67,6 +70,9 @@ type Gauge struct {
 	cpuAt        time.Time
 	lastCPUGap   time.Duration
 	lastCPUAlpha float64
+	// stolenNow is the smoothed share of the CPU that the machine does not get, and stolen its highest value, which fades.
+	stolenNow, stolen float64
+	stolenAt          time.Time
 	// closed* tracks which caps were reached and are not clear yet.
 	closedCPU    bool
 	closedMemory bool
@@ -271,6 +277,12 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 		l.CPUPercent = &v
 	}
 
+	if r.CPUStolen != nil {
+		if v := g.holdStolen(*r.CPUStolen, now); v >= 1 {
+			l.CPUStolenPercent = &v
+		}
+	}
+
 	// Queued work counts for the order of hosts, as it runs here next, but not as a session that runs.
 	l.Score = float64(l.Running+l.Reserved+l.Queued) / float64(caps.MaxSessions)
 
@@ -355,7 +367,11 @@ func freeSlots(l *protocol.HostLoad, memoryTotal uint64) int {
 	reserved := float64(l.Reserved)
 	free := float64(l.Caps.MaxSessions - l.Running - l.Reserved)
 	if l.CPUPercent != nil && l.Cores > 0 {
-		cores := float64(l.Cores) * (float64(l.Caps.MaxCPUPercent) - *l.CPUPercent) / 100
+		limit := float64(l.Caps.MaxCPUPercent)
+		if l.CPUStolenPercent != nil {
+			limit *= 1 - *l.CPUStolenPercent/100
+		}
+		cores := float64(l.Cores) * (limit - *l.CPUPercent) / 100
 		free = min(free, cores/l.Caps.SessionCores-reserved)
 	}
 	if l.MemoryPercent != nil && memoryTotal > 0 {
@@ -384,6 +400,20 @@ func updateClosed(closed *bool, reached, clear bool) bool {
 		*closed = false
 	}
 	return *closed
+}
+
+// holdStolen smooths the share v of the CPU that the machine did not get, as smoothCPU does, and returns its highest value, less what has faded since.
+func (g *Gauge) holdStolen(v float64, now time.Time) float64 {
+	gap := now.Sub(g.stolenAt)
+	switch {
+	case g.stolenAt.IsZero() || gap > cpuMaxGap:
+		g.stolenNow = v
+	case gap > 0:
+		g.stolenNow += (v - g.stolenNow) * (1 - math.Exp(-float64(gap)/float64(cpuSmoothing)))
+	}
+	g.stolen = max(g.stolenNow, g.stolen*math.Exp(-float64(max(gap, 0))/float64(stolenFades)))
+	g.stolenAt = now
+	return g.stolen
 }
 
 func (g *Gauge) smoothCPU(v float64, now time.Time) float64 {

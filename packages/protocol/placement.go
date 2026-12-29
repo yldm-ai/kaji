@@ -294,6 +294,8 @@ type HostLoad struct {
 	Cores int `json:"cores"`
 	// CPUPercent is the busy share of all cores, smoothed over some seconds. Only where that is unknown is it the one-minute load average per core, which may be above 100.
 	CPUPercent *float64 `json:"cpuPercent"`
+	// CPUStolenPercent is the share of its cores that the machine lately did not get from the computer or cloud it runs on. It fades within about half an hour, as CPU credits take that long to come back.
+	CPUStolenPercent *float64 `json:"cpuStolenPercent,omitempty"`
 	// Load1 is the one-minute load average, nil where the system keeps none or the daemon does not tell.
 	Load1         *float64 `json:"load1,omitempty"`
 	MemoryPercent *float64 `json:"memoryPercent"`
@@ -518,6 +520,11 @@ func appendSlotShortage(prefix string, l *HostLoad) string {
 		b = append(b, "% of "...)
 		b = strconv.AppendInt(b, int64(l.Caps.MaxCPUPercent), 10)
 		b = append(b, '%')
+		if l.CPUStolenPercent != nil && *l.CPUStolenPercent >= 1 {
+			b = append(b, " while its cloud or host held back "...)
+			b = strconv.AppendFloat(b, *l.CPUStolenPercent, 'f', 0, 64)
+			b = append(b, "% of the CPU lately"...)
+		}
 		first = false
 	}
 	if l.MemoryPercent != nil {
