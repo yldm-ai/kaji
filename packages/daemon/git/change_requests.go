@@ -25,6 +25,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"golang.org/x/sync/semaphore"
 )
 
 // PullRequestCheckoutTarget is what the forge reports about a pull request head, enough to fetch it and to tell a fork's change request from a same-repository one.
@@ -508,6 +509,16 @@ func (s *Service) markUntrusted(ctx context.Context, repoRoot, dir string, src *
 	return nil
 }
 
+// lockPullCheckout lets one pull request at a time be checked out in a repository. Tasks on the same one that start together would all find its branch name free, and only the first could fetch into it.
+func (s *Service) lockPullCheckout(ctx context.Context, repoRoot string) (unlock func(), err error) {
+	v, _ := s.pullCheckouts.LoadOrStore(filepath.Clean(repoRoot), semaphore.NewWeighted(1))
+	sem := v.(*semaphore.Weighted)
+	if err := sem.Acquire(ctx, 1); err != nil {
+		return nil, err
+	}
+	return func() { sem.Release(1) }, nil
+}
+
 // checkoutPullRequestWorktree checks out a change request. One whose source names no forge may also be a merge request, or a pull request that gh cannot look up.
 func (s *Service) checkoutPullRequestWorktree(ctx context.Context, req protocol.WorktreeCreateRequest, number int) (protocol.WorktreeCreateResult, error) {
 	anyForge := req.CheckoutSource.Forge == ""
@@ -532,6 +543,11 @@ func (s *Service) checkoutPullRequestWorktree(ctx context.Context, req protocol.
 
 // checkoutUnresolvedChangeRequest checks out the head of a change request nothing is known about beyond its number. It may come from a fork, so the checkout is untrusted.
 func (s *Service) checkoutUnresolvedChangeRequest(ctx context.Context, req protocol.WorktreeCreateRequest, number int) (protocol.WorktreeCreateResult, error) {
+	unlock, err := s.lockPullCheckout(ctx, req.RepoRoot)
+	if err != nil {
+		return protocol.WorktreeCreateResult{}, err
+	}
+	defer unlock()
 	local, forge, err := s.FetchPullRequestHead(ctx, req.RepoRoot, number, req.Branch)
 	if err != nil {
 		return protocol.WorktreeCreateResult{}, err
@@ -569,6 +585,11 @@ func (s *Service) checkoutPullRequestTarget(ctx context.Context, req protocol.Wo
 	if err := validateBranchName(ctx, req.RepoRoot, candidate); err != nil {
 		return protocol.WorktreeCreateResult{}, err
 	}
+	unlock, err := s.lockPullCheckout(ctx, req.RepoRoot)
+	if err != nil {
+		return protocol.WorktreeCreateResult{}, err
+	}
+	defer unlock()
 	local, err := resolveUniqueLocalBranchName(ctx, req.RepoRoot, candidate)
 	if err != nil {
 		return protocol.WorktreeCreateResult{}, err

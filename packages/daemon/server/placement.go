@@ -700,6 +700,10 @@ func (d *Daemon) describeHead(ctx context.Context, req *protocol.CreateWorkspace
 		d.logger().Info("a pull request goes to its host without its branch", "number", number, "err", err)
 		return
 	}
+	if !slices.Contains(t.RemoteNames, "origin") {
+		// The other host finds the project by its origin, where the number belongs to another pull request.
+		return
+	}
 	req.ChangeRequestHead = t.Head()
 }
 
