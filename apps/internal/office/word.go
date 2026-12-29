@@ -2,6 +2,7 @@ package office
 
 import (
 	"bytes"
+	"cmp"
 	"path"
 	"strconv"
 	"strings"
@@ -482,7 +483,7 @@ func (w *word) scanDocument(part string) error {
 			for {
 				ck, cname, _, _ := sc.next()
 				if ck == xmlEOF {
-					return errMalformedXML
+					return cmp.Or(sc.err, errMalformedXML)
 				}
 				if ck == xmlEnd {
 					break

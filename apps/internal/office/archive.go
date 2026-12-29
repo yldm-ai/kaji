@@ -53,20 +53,8 @@ type archive struct {
 	parsed  map[string]*etree.Document
 	rels    map[string]map[string]link
 	changed map[string]bool
-}
-
-func checkZipSize(data []byte) error {
-	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return err
-	}
-	var total uint64
-	for _, f := range zr.File {
-		if total += f.UncompressedSize64; f.UncompressedSize64 > maxUnpacked || total > maxUnpacked {
-			return ErrTooLarge
-		}
-	}
-	return nil
+	// moved are the new names of parts that bytes writes under another one.
+	moved map[string]string
 }
 
 func openArchive(data []byte) (*archive, error) {
@@ -98,23 +86,26 @@ func (a *archive) read(name string) ([]byte, error) {
 	if f == nil {
 		return nil, fmt.Errorf("the document has no part %s", name)
 	}
+	return readFile(f)
+}
+
+// readFile unpacks f to its end, where the reader checks the length and the checksum: saving what a damaged entry still holds would make the damage look sound.
+func readFile(f *zip.File) ([]byte, error) {
 	r, err := f.Open()
 	if err != nil {
 		return nil, err
 	}
 	defer r.Close()
-	if sz := f.UncompressedSize64; sz > 0 && sz <= maxUnpacked {
-		buf := make([]byte, int(sz))
-		n, err := io.ReadFull(io.LimitReader(r, maxUnpacked), buf)
-		if err == nil {
-			return buf, nil
-		}
-		if err == io.ErrUnexpectedEOF || err == io.EOF {
-			return buf[:n], nil
-		}
+	var out bytes.Buffer
+	// The buffer asks for bytes.MinRead free ones to find the end.
+	out.Grow(int(min(f.UncompressedSize64, maxUnpacked)) + bytes.MinRead)
+	if _, err := out.ReadFrom(io.LimitReader(r, maxUnpacked+1)); err != nil {
 		return nil, err
 	}
-	return io.ReadAll(io.LimitReader(r, maxUnpacked))
+	if out.Len() > maxUnpacked {
+		return nil, ErrTooLarge
+	}
+	return out.Bytes(), nil
 }
 
 // readPooled reads a zip part into a pooled buffer for transient streaming scans.
@@ -130,7 +121,7 @@ func (a *archive) readPooled(name string) (data []byte, bp *[]byte, err error) {
 func (a *archive) readFilePooled(f *zip.File) (data []byte, bp *[]byte, err error) {
 	sz := f.UncompressedSize64
 	if sz == 0 || sz > maxPooledZipBuf {
-		b, err := a.read(f.Name)
+		b, err := readFile(f)
 		return b, nil, err
 	}
 	if len(a.rawData) > 0 {
@@ -185,27 +176,8 @@ func (a *archive) readFilePooled(f *zip.File) (data []byte, bp *[]byte, err erro
 			}
 		}
 	}
-	r, err := f.Open()
-	if err != nil {
-		return nil, nil, err
-	}
-	defer r.Close()
-	bp = zipBufPool.Get().(*[]byte)
-	buf := *bp
-	want := int(sz)
-	if cap(buf) < want {
-		buf = make([]byte, want)
-	} else {
-		buf = buf[:want]
-	}
-	n, err := io.ReadFull(io.LimitReader(r, maxUnpacked), buf)
-	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
-		*bp = buf[:0]
-		zipBufPool.Put(bp)
-		return nil, nil, err
-	}
-	*bp = buf[:n]
-	return buf[:n], bp, nil
+	b, err := readFile(f)
+	return b, nil, err
 }
 
 // xml returns the root element of a part.
@@ -216,8 +188,13 @@ func (a *archive) xml(name string) (*etree.Element, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err := checkDepth(data); err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
 		doc = etree.NewDocument()
 		doc.ReadSettings.PreserveCData = true
+		// A line break in an attribute, as in the description of a picture, is one only as a character reference: written as it is, it reads as a space.
+		doc.WriteSettings.CanonicalAttrVal = true
 		if err := doc.ReadFromBytes(data); err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
@@ -233,6 +210,12 @@ func (a *archive) bytes() ([]byte, error) {
 	var out bytes.Buffer
 	zw := zip.NewWriter(&out)
 	for _, f := range a.zip.File {
+		if to := a.moved[f.Name]; to != "" {
+			if err := copyAs(zw, f, to); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if !a.changed[f.Name] {
 			if err := zw.Copy(f); err != nil {
 				return nil, err
@@ -251,6 +234,22 @@ func (a *archive) bytes() ([]byte, error) {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+// copyAs writes f into zw as it is, under another name.
+func copyAs(zw *zip.Writer, f *zip.File, name string) error {
+	r, err := f.OpenRaw()
+	if err != nil {
+		return err
+	}
+	head := f.FileHeader
+	head.Name = name
+	w, err := zw.CreateRaw(&head)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(w, r)
+	return err
 }
 
 // link is a relationship of one part to another.

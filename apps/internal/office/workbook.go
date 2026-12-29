@@ -117,18 +117,126 @@ type workbook struct {
 	styleNumFmt    []int
 	styleHasCustom []bool
 	sheetsByName   map[string]*Sheet
+	stringsPart    string
+	grid           int   // cells of the rows read, up to the last one of each
+	fileErr        error // why excelize cannot have the workbook
 }
 
+// maxGrid bounds the cells of a workbook, counted up to the last one of each row: excelize keeps them all, and so does what is shown. A file that writes its cells out unpacks to more than maxUnpacked before it has as many, so only one with cells far to the right in many rows reaches this.
+const maxGrid = 1 << 24
+
 func (b *workbook) ensureExcelize() (*excelize.File, error) {
-	if b.file != nil {
-		return b.file, nil
+	if b.file == nil && b.fileErr == nil {
+		b.file, _, b.fileErr = openExcelize(b.rawData, nil)
 	}
-	f, err := excelize.OpenReader(bytes.NewReader(b.rawData), excelize.Options{UnzipSizeLimit: maxUnpacked, UnzipXMLSizeLimit: maxUnpacked})
+	return b.file, b.fileErr
+}
+
+// openExcelize opens the workbook in data with excelize, after what excelize does not do itself: it takes every cell up to the last one of a row into memory, knows one place for the shared strings, and leaves the names of a table's columns alone. The edits it returns are the ones to type into the cells.
+func openExcelize(data []byte, edits Edits) (*excelize.File, Edits, error) {
+	pkg, err := openArchive(data)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	b.file = f
-	return f, nil
+	if err := pkg.checkGrid(); err != nil {
+		return nil, nil, err
+	}
+	if err := pkg.moveStrings(); err != nil {
+		return nil, nil, err
+	}
+	if edits, err = pkg.nameColumns(edits); err != nil {
+		return nil, nil, err
+	}
+	if len(pkg.changed) > 0 {
+		if data, err = pkg.bytes(); err != nil {
+			return nil, nil, err
+		}
+	}
+	// Equal limits keep excelize from unpacking large sheets into temporary files, which a browser does not have.
+	f, err := excelize.OpenReader(bytes.NewReader(data), excelize.Options{UnzipSizeLimit: maxUnpacked, UnzipXMLSizeLimit: maxUnpacked})
+	return f, edits, err
+}
+
+// checkGrid reports a workbook whose rows have more cells than maxGrid.
+func (a *archive) checkGrid() error {
+	part, err := a.main()
+	if err != nil {
+		return nil // excelize says what is wrong
+	}
+	grid := 0
+	for _, l := range a.links(part) {
+		if l.kind != "worksheet" {
+			continue
+		}
+		data, bp, err := a.readPooled(l.target)
+		if err != nil {
+			continue
+		}
+		sc := newXMLScanner(data)
+		col, last := 0, 0
+		for {
+			kind, name, attrs, _ := sc.next()
+			if kind == xmlEOF {
+				break
+			}
+			if kind != xmlStart {
+				continue
+			}
+			switch string(name) {
+			case "row":
+				grid, col, last = grid+last, 0, 0
+			case "c":
+				col++
+				if ref, _, _ := scanCellAttrs(attrs); len(ref) > 0 {
+					if c, _, ok := parseCellRefBytes(ref); ok {
+						col = c
+					}
+				}
+				last = max(last, col)
+			}
+		}
+		releaseZipBuf(bp)
+		if grid += last; grid > maxGrid {
+			return ErrTooLarge
+		}
+	}
+	return nil
+}
+
+const usualStrings = "xl/sharedStrings.xml"
+
+// moveStrings puts the shared strings where excelize looks for them. A workbook may name any part, and excelize would take one with another name for a workbook without texts, and save it so.
+func (a *archive) moveStrings() error {
+	part, err := a.main()
+	if err != nil {
+		return nil
+	}
+	old := a.linked(part, "sharedStrings")
+	if a.files[old] == nil || strings.EqualFold(old, usualStrings) || a.files[usualStrings] != nil {
+		return nil
+	}
+	rels := a.relsFile(part).Name
+	root, err := a.xml(rels)
+	if err != nil {
+		return err
+	}
+	for _, r := range root.ChildElements() {
+		if path.Base(attr(r, "Type")) == "sharedStrings" {
+			r.CreateAttr("Target", "/"+usualStrings)
+		}
+	}
+	const types = "[Content_Types].xml"
+	if root, err = a.xml(types); err != nil {
+		return err
+	}
+	for _, o := range root.ChildElements() {
+		if strings.EqualFold(attr(o, "PartName"), "/"+old) {
+			o.CreateAttr("PartName", "/"+usualStrings)
+		}
+	}
+	a.changed[rels], a.changed[types] = true, true
+	a.moved = map[string]string{old: usualStrings}
+	return nil
 }
 
 // excelizeFile returns the underlying excelize.File, lazily opening it when needed.
@@ -143,11 +251,7 @@ func (d *Document) loadWorkbook(data []byte, edits Edits) error {
 			return err
 		}
 	}
-	if err := checkZipSize(data); err != nil {
-		return err
-	}
-	// Equal limits keep excelize from unpacking large sheets into temporary files, which a browser does not have.
-	f, err := excelize.OpenReader(bytes.NewReader(data), excelize.Options{UnzipSizeLimit: maxUnpacked, UnzipXMLSizeLimit: maxUnpacked})
+	f, edits, err := openExcelize(data, edits)
 	if err != nil {
 		return err
 	}
@@ -221,6 +325,7 @@ func (d *Document) loadWorkbookFast(data []byte) (bool, error) {
 		date1904Known: true,
 		isDate1904:    isDate1904,
 		sheetsByName:  make(map[string]*Sheet, len(sheets)),
+		stringsPart:   findLinkKind(links, "sharedStrings"),
 	}
 	if stylesPart := findLinkKind(links, "styles"); stylesPart != "" {
 		if sData, sBP, err := pkg.readPooled(stylesPart); err == nil {
@@ -709,13 +814,16 @@ func (b *workbook) loadSharedStrings() {
 	var bp *[]byte
 	if b.pkg != nil {
 		var err error
-		data, bp, err = b.pkg.readPooled("xl/sharedStrings.xml")
+		if b.pkg.files[b.stringsPart] == nil {
+			b.stringsPart = usualStrings
+		}
+		data, bp, err = b.pkg.readPooled(b.stringsPart)
 		if err != nil {
 			return
 		}
 		defer releaseZipBuf(bp)
 	} else if b.file != nil {
-		raw, ok := b.file.Pkg.Load("xl/sharedStrings.xml")
+		raw, ok := b.file.Pkg.Load(usualStrings)
 		if !ok {
 			return
 		}
@@ -1389,6 +1497,9 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 					for _, lp := range rowCellLocal {
 						cellPatches = append(cellPatches, cellStrPatch{r0: int32(r0), cellIdx: lp.idx, start: lp.start, end: lp.end})
 					}
+				}
+				if b.grid += len(rowStrBuf); b.grid > maxGrid {
+					return &Sheet{Name: name, Err: ErrTooLarge, book: b, prefix: name + "!"}
 				}
 				if len(rowStrBuf) > 0 {
 					n := len(rowStrBuf)
