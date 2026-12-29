@@ -31,7 +31,8 @@ main() {
 		fi
 		have=$(sha256 "$tmp")
 		[ "$have" = "$want" ] || fail checksum_mismatch "got $have, want $want"
-		chmod 700 "$tmp" && mv -f "$tmp" "$bin" || fail install_failed "cannot move $tmp"
+		# A daemon that cleans up during a long transfer may have removed the empty directory.
+		mkdir -p "$dir" && chmod 700 "$tmp" && mv -f "$tmp" "$bin" || fail install_failed "cannot move $tmp"
 	elif [ ! -x "$bin" ] || [ "$(sha256 "$bin")" != "$want" ]; then
 		echo MISSING
 		return 0

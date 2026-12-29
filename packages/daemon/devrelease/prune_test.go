@@ -220,6 +220,20 @@ func TestPruneVersionsOlderThanTheSelectedOne(t *testing.T) {
 		return bin
 	}
 	unused := []string{filepath.Dir(install("a", 55*time.Minute)), filepath.Dir(install("b", 40*time.Minute))}
+	// The programs of these two did not arrive, or not yet.
+	empty := func(id string, age time.Duration) string {
+		bin := install(id, age)
+		if err := os.Remove(bin); err != nil {
+			t.Fatal(err)
+		}
+		dir, at := filepath.Dir(bin), time.Now().Add(-age)
+		if err := os.Chtimes(dir, at, at); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	unused = append(unused, empty("h", 70*time.Minute))
+	arriving := empty("i", 15*time.Minute)
 	previous, swapping, current := install("c", 25*time.Minute), install("d", 9*time.Minute), install("e", 8*time.Minute)
 	coming, newest := install("f", 7*time.Minute), install("g", 6*time.Minute)
 	if err := SaveDaemonSelection(home, DaemonSelection{Current: DaemonTarget{Binary: current}, Previous: DaemonTarget{Binary: previous}}); err != nil {
@@ -231,7 +245,7 @@ func TestPruneVersionsOlderThanTheSelectedOne(t *testing.T) {
 			t.Fatalf("dry run %v: removed %v, %v; want %v", dryRun, removed, err, unused)
 		}
 	}
-	for _, path := range []string{previous, swapping, current, coming, newest} {
+	for _, path := range []string{previous, swapping, current, coming, newest, arriving} {
 		if _, err := os.Stat(path); err != nil {
 			t.Errorf("a version that may be needed is gone: %v", err)
 		}
