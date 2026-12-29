@@ -3,6 +3,7 @@
 package store
 
 import (
+	"slices"
 	"strconv"
 	"testing"
 
@@ -24,7 +25,7 @@ func TestPromptUses(t *testing.T) {
 	}
 	uses := func(prompt string) []protocol.PromptUse {
 		t.Helper()
-		out, err := st.PromptUses(prompt)
+		out, err := st.PromptUses(prompt, "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -64,4 +65,63 @@ func TestPromptUses(t *testing.T) {
 	if left := uses("greet"); len(left) != 0 {
 		t.Fatalf("%d uses left after all were removed", len(left))
 	}
+}
+
+// The uses of a host that kept them by the name alone stay after the update, and those of prompts of one name are told apart from then on.
+func TestPromptUsesFromBeforeScopes(t *testing.T) {
+	home := t.TempDir()
+	st, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`DROP TABLE prompt_uses;
+CREATE TABLE prompt_uses (id TEXT PRIMARY KEY, prompt TEXT NOT NULL, session_id TEXT NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL);
+INSERT INTO prompt_uses(id, prompt, session_id, at, data) VALUES ('old', 'greet', 's1', 1, '{"id":"old","prompt":"greet","at":"2026-12-01T00:00:00Z","fields":{"n":"old"}}');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if st, err = Open(home); err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	keep := func(scope protocol.PromptScope, repository, n string) {
+		t.Helper()
+		if err := st.KeepPromptUse(protocol.PromptUse{Prompt: "greet", Scope: scope, Repository: repository, Fields: map[string]string{"n": n}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(scope protocol.PromptScope, repository string, want ...string) {
+		t.Helper()
+		uses, err := st.PromptUses("greet", scope, repository)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, u := range uses {
+			got = append(got, u.Fields["n"])
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("uses of %q in %q = %v, want %v", scope, repository, got, want)
+		}
+	}
+	keep(protocol.PromptScopeRepo, "a", "in a")
+	keep(protocol.PromptScopeRepo, "b", "in b")
+	keep(protocol.PromptScopeDaemon, "", "host")
+	check("", "", "host", "in b", "in a", "old")
+	check(protocol.PromptScopeRepo, "a", "in a", "old")
+	check(protocol.PromptScopeRepo, "b", "in b", "old")
+	check(protocol.PromptScopeDaemon, "", "host", "old")
+	// A full history of one repository takes nothing of the others.
+	for range protocol.PromptUsesKept + 1 {
+		keep(protocol.PromptScopeRepo, "b", "in b")
+	}
+	check(protocol.PromptScopeRepo, "a", "in a", "old")
+	check(protocol.PromptScopeDaemon, "", "host", "old")
+	if err := st.ForgetDaemonPromptUses("greet"); err != nil {
+		t.Fatal(err)
+	}
+	check(protocol.PromptScopeDaemon, "")
+	check(protocol.PromptScopeRepo, "a", "in a")
 }

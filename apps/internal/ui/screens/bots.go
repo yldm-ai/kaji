@@ -60,7 +60,7 @@ func LocalizedConnectorHint(cx *core.Scope, c protocol.BotConnector, handle stri
 			}
 			return fmt.Sprintf("在议题中提及 @Kaji %s 或打标签 bot:%s", strings.TrimPrefix(h, "@"), strings.TrimPrefix(h, "@"))
 		case protocol.BotConnectorGoogle:
-			return "已连接 Google（默认仅起草，经你确认后再外发）"
+			return "Google 的内容不会自动传给机器人"
 		case protocol.BotConnectorWebhook:
 			return "使用 X-Kaji-Signature-256 签名向 Webhook URL 发送 JSON"
 		case protocol.BotConnectorMCP:
@@ -87,7 +87,7 @@ func LocalizedConnectorHint(cx *core.Scope, c protocol.BotConnector, handle stri
 			}
 			return fmt.Sprintf("Issue で @Kaji %s をメンション、またはラベル bot:%s", strings.TrimPrefix(h, "@"), strings.TrimPrefix(h, "@"))
 		case protocol.BotConnectorGoogle:
-			return "Google 連携済み（下書き作成のみ・送信前に確認）"
+			return "Google の内容がボットに自動で届くことはありません"
 		case protocol.BotConnectorWebhook:
 			return "X-Kaji-Signature-256 署名付きで Webhook URL に JSON を POST"
 		case protocol.BotConnectorMCP:

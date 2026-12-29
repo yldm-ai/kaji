@@ -215,7 +215,7 @@ func newPromptHistoryCmd() *cobra.Command {
 					cmdutil.PrintOutput(map[string]string{"cleared": args[0]}, func() { fmt.Printf("Forgot the history of %s\n", args[0]) })
 					return nil
 				}
-				uses, err := cl.PromptUses(ctx, args[0])
+				uses, err := cl.PromptUses(ctx, protocol.PromptUsesRequest{Name: args[0]})
 				if err != nil {
 					return err
 				}

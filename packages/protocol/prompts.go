@@ -396,6 +396,8 @@ type PromptRunResponse struct {
 	Text    string          `json:"text"`
 	// Created is set when the run started a new session.
 	Created bool `json:"created,omitempty"`
+	// Scope is where the prompt came from.
+	Scope PromptScope `json:"scope,omitempty"`
 }
 
 // MissingPromptFieldsError lists the required fields a render did not get.

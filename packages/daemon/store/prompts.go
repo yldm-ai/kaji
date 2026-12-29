@@ -22,8 +22,10 @@ CREATE TABLE IF NOT EXISTS saved_prompts (
 `
 
 func (s *Store) migrateSavedPrompts() error {
-	_, err := s.db.Exec(savedPromptsSchema + promptUsesSchema)
-	return err
+	if _, err := s.db.Exec(savedPromptsSchema); err != nil {
+		return err
+	}
+	return s.migratePromptUses()
 }
 
 // SaveSavedPrompt stores a daemon-scope prompt, replacing the one with the same name and keeping its ID; a new prompt gets an ID, and every save sets UpdatedAt.

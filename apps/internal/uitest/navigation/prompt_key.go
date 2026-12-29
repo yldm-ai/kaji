@@ -88,7 +88,7 @@ func PromptKey(t *testing.T) {
 		panel.Settle()
 		panel.Screenshot("prompt-key/04-answer")
 		app.WaitFor("id:settings-shortcuts", 3*time.Second)
-		uses, err := cl.PromptUses(ctx, "define")
+		uses, err := cl.PromptUses(ctx, protocol.PromptUsesRequest{Name: "define"})
 		if err != nil || len(uses) != 1 || uses[0].Fields["term"] != "a mutex" || uses[0].WorkspaceID != res.Workspace.ID {
 			t.Fatalf("history = %+v, %v", uses, err)
 		}
@@ -119,7 +119,7 @@ func PromptKey(t *testing.T) {
 		panel.WaitFor("id:prompt-form-use-forget", 3*time.Second)
 		panel.Press("id:prompt-form-use-forget")
 		panel.WaitFor("id:prompt-form-field-term", 5*time.Second)
-		if uses, err := cl.PromptUses(ctx, "define"); err != nil || len(uses) != 0 {
+		if uses, err := cl.PromptUses(ctx, protocol.PromptUsesRequest{Name: "define"}); err != nil || len(uses) != 0 {
 			t.Fatalf("history after it was removed = %+v, %v", uses, err)
 		}
 		panel.Press("id:quick-prompt-close")

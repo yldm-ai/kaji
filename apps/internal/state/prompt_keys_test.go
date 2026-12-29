@@ -66,3 +66,23 @@ func TestPromptUseValues(t *testing.T) {
 		t.Errorf("a file of another workspace = %q", got)
 	}
 }
+
+func TestPromptUsesRequest(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	app := &AppState{Scope: cx, Workspaces: core.NewSignalFunc(cx, []protocol.Workspace{{ID: "w1", ProjectID: "p1"}, {ID: "w2", ProjectID: "p1"}, {ID: "w3"}}, nil)}
+	p := &PromptsState{app: app}
+	for _, c := range []struct {
+		scope      protocol.PromptScope
+		ws, wanted string
+	}{
+		{protocol.PromptScopeRepo, "w1", "p1"},
+		{protocol.PromptScopeRepo, "w2", "p1"},
+		{protocol.PromptScopeRepo, "w3", "w3"},
+		{protocol.PromptScopeDaemon, "w1", ""},
+	} {
+		want := protocol.PromptUsesRequest{Name: "greet", Scope: c.scope, Repository: c.wanted}
+		if got := p.usesRequest(protocol.SavedPrompt{Name: "greet", Scope: c.scope}, c.ws); got != want {
+			t.Errorf("a %s prompt in %s = %+v, want %+v", c.scope, c.ws, got, want)
+		}
+	}
+}
