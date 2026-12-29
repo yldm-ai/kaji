@@ -137,6 +137,23 @@ func TestAMessageThatWaitsForItsFilesComesBack(t *testing.T) {
 	})
 }
 
+func TestAFirstPhotoStaysInTheDraftUntilSend(t *testing.T) {
+	s, d, q := newPromptTestState(t)
+	s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Cwd: "/work"}})
+	s.SelectedWorkspaceID.Set("ws-1")
+	s.SelectedSessionID.Set("")
+	s.AttachBytes("photo.jpg", "image/jpeg", []byte("photo"))
+	d.upload(t, "")
+	q.drainUntil(t, "the photo in the draft", func() bool { return len(s.PendingAttachments.GetUntracked()) == 1 })
+	d.sentNothing(t)
+	s.RemovePendingAttachment(s.PendingAttachments.GetUntracked()[0])
+	q.drain()
+	if len(s.PendingAttachments.GetUntracked()) != 0 || len(s.Chat.Uploads()) != 0 {
+		t.Fatal("the photo is still in the draft after removal")
+	}
+	d.sentNothing(t)
+}
+
 // A new conversation starts as the composer was set up when its message was written, once its file is there.
 func TestAFirstMessageWaitsForItsFile(t *testing.T) {
 	s, d, q := newPromptTestState(t)

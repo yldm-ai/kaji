@@ -1,5 +1,5 @@
 NSCameraUsageDescription:
-  message: 扫描电脑上显示的二维码来配对。
+  message: 用于扫码配对电脑，或拍照添加到消息中。
 NSMicrophoneUsageDescription:
   message: 用于语音输入消息，以及在会话中对话。
 NSSpeechRecognitionUsageDescription:
