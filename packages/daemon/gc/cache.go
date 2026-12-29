@@ -101,6 +101,15 @@ type CacheResult struct {
 
 // PruneCache removes the entries of the Go build cache in dir that were not used for the longest time, until it holds at most limit bytes and at least free bytes went. While a build runs, entries used within CacheGrace stay, even if the cache then remains larger or the disk low. When building says that none runs, the limit holds whatever the age of the entries, and for free only those used within QuietGrace stay, until a build starts; a nil building counts as one that runs. No more goes than is asked for, so the newest entries are there for the next build. It only touches files that are named like cache entries, so a directory that is no cache loses nothing. An entry that is missing is built again.
 func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Time, building func() bool, dryRun bool) (CacheResult, error) {
+	return pruneCache(ctx, dir, limit, free, now, building, false, dryRun)
+}
+
+// PruneCacheForce removes the least recently used cache entries without recency protection. It is for a disk under its reserve, where the cache must be cut to its limit even while a build runs.
+func PruneCacheForce(ctx context.Context, dir string, limit, free int64, now time.Time, building func() bool, dryRun bool) (CacheResult, error) {
+	return pruneCache(ctx, dir, limit, free, now, building, true, dryRun)
+}
+
+func pruneCache(ctx context.Context, dir string, limit, free int64, now time.Time, building func() bool, force, dryRun bool) (CacheResult, error) {
 	var res CacheResult
 	// Bytes by age in steps. A cache can have millions of entries, so they are not kept.
 	ages := map[int]int64{}
@@ -117,7 +126,7 @@ func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 	if goal <= 0 {
 		return res, nil
 	}
-	quiet := building != nil && !building()
+	quiet := force || building != nil && !building()
 	asked := time.Now()
 	// Everything older than cutoff goes, and of that age as much as rest says.
 	cutoff, found, rest := -1, int64(0), int64(0)
@@ -147,7 +156,7 @@ func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 			return nil
 		}
 		if age < int(CacheGrace/ageStep) {
-			if quiet && !dryRun && time.Since(asked) > buildingRecheck {
+			if quiet && !force && !dryRun && time.Since(asked) > buildingRecheck {
 				quiet = !building()
 				asked = time.Now()
 			}

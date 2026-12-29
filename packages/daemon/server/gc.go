@@ -333,14 +333,16 @@ func (d *Daemon) collectGarbage(ctx context.Context, trigger string, dryRun bool
 				break
 			}
 			var short int64
+			lowDisk := false
 			if free, ok := d.gcDiskFree(dir); ok && cfg.LowDiskGB > 0 && free < uint64(cfg.LowDiskGB)<<30 {
+				lowDisk = true
 				// Half as much again, so that the disk is not low again at once.
 				short = int64(cfg.LowDiskGB)<<30*3/2 - int64(free)
 				if dryRun {
 					short -= rep.FreedBytes
 				}
 			}
-			add(collectCache(ctx, dir, cacheLimit(cfg.BuildCacheMaxGB, d.gcDiskTotal(dir)), short, func() bool { return d.gcBuilding(ctx) }, dryRun))
+			add(collectCache(ctx, dir, cacheLimit(cfg.BuildCacheMaxGB, d.gcDiskTotal(dir)), short, func() bool { return d.gcBuilding(ctx) }, lowDisk, dryRun))
 		}
 	}
 	rep.DiskFree, _ = d.gcDiskFree(home)
