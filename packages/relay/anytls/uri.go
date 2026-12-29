@@ -73,19 +73,47 @@ func ParseURI(raw string) (Target, error) {
 	return t.Normalize()
 }
 
+func needsPasswordEscape(c byte) bool {
+	switch c {
+	case ' ', '"', '<', '>', '[', '\\', ']', '^', '`', '{', '|', '}':
+		return true
+	}
+	return c >= 0x80
+}
+
 // escapePassword escapes what the password of a link has as it is although a URL does not allow it there, such as ^ and {.
 func escapePassword(link string) string {
 	from := len(Scheme)
-	end := from + strings.IndexAny(link[from:]+"/", "/?#")
-	at := strings.LastIndexByte(link[from:end], '@')
+	rest := link[from:]
+	endRel := strings.IndexAny(rest, "/?#")
+	if endRel < 0 {
+		endRel = len(rest)
+	}
+	at := strings.LastIndexByte(rest[:endRel], '@')
 	if at < 0 {
 		return link
 	}
+	pw := rest[:at]
+	firstEsc := -1
+	for i := 0; i < len(pw); i++ {
+		if needsPasswordEscape(pw[i]) {
+			firstEsc = i
+			break
+		}
+	}
+	if firstEsc < 0 {
+		return link
+	}
+	const hexDigits = "0123456789ABCDEF"
 	var b strings.Builder
-	b.WriteString(link[:from])
-	for i := from; i < from+at; i++ {
-		if c := link[i]; c == ' ' || c >= 0x80 || strings.IndexByte("\"<>[\\]^`{|}", c) >= 0 {
-			fmt.Fprintf(&b, "%%%02X", c)
+	b.Grow(len(link) + 12)
+	b.WriteString(link[:from+firstEsc])
+	for i := firstEsc; i < len(pw); i++ {
+		c := pw[i]
+		if needsPasswordEscape(c) {
+			b.WriteByte('%')
+			b.WriteByte(hexDigits[c>>4])
+			b.WriteByte(hexDigits[c&0x0f])
 		} else {
 			b.WriteByte(c)
 		}
@@ -172,6 +200,9 @@ func (t Target) Check() error {
 
 // DaemonAddress returns the host:port of a daemon's ws:// URL when other computers on its network can use it, or "": a daemon that listens on the loopback interface or on every address does not name one.
 func DaemonAddress(wsURL string) string {
+	if len(wsURL) < 5 || !strings.EqualFold(wsURL[:5], "ws://") {
+		return ""
+	}
 	u, err := url.Parse(wsURL)
 	if err != nil || u.Scheme != "ws" {
 		return ""

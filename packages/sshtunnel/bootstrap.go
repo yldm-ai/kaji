@@ -578,15 +578,14 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 		return ProbeResult{Uname: r.Uname}, err
 	}
 	r.Platform = p
-	bp := probeJSONBufPool.Get().(*[]byte)
-	jsonBuf := *bp
+	sc := probeScratchPool.Get().(*probeScratch)
+	jsonBuf := sc.buf
 	if v := sectionString(verSingle, &verBuf); v != "" {
-		var info struct {
-			Version string `json:"version"`
+		sc.verInfo.Version = ""
+		if unmarshalSectionJSON(&jsonBuf, v, &sc.verInfo) == nil && sc.verInfo.Version != "" {
+			r.Installed, r.Version = true, sc.verInfo.Version
 		}
-		if unmarshalSectionJSON(&jsonBuf, v, &info) == nil && info.Version != "" {
-			r.Installed, r.Version = true, info.Version
-		}
+		sc.verInfo.Version = ""
 	}
 	if hasHome {
 		r.Home = homeLine
@@ -596,30 +595,18 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 		r.SHA256 = lowerASCIITrimmed(shaLine)
 	}
 	if st := sectionString(statSingle, &statBuf); st != "" {
-		var status struct {
-			Process struct {
-				Running        bool `json:"running"`
-				Healthy        bool `json:"healthy"`
-				ServiceManaged bool `json:"serviceManaged"`
-				DesktopManaged bool `json:"desktopManaged"`
-			} `json:"process"`
-			RPC struct {
-				Version         string `json:"version"`
-				ListenAddr      string `json:"listenAddr"`
-				RunningSessions int    `json:"runningSessions"`
-				Terminals       int    `json:"terminals"`
-			} `json:"rpc"`
+		sc.status = probeStatusJSON{}
+		if unmarshalSectionJSON(&jsonBuf, st, &sc.status) == nil {
+			r.DaemonRunning = sc.status.Process.Running
+			r.DaemonHealthy = sc.status.Process.Healthy
+			r.ServiceManaged = sc.status.Process.ServiceManaged
+			r.DesktopManaged = sc.status.Process.DesktopManaged
+			r.DaemonVersion = sc.status.RPC.Version
+			r.ListenAddr = sc.status.RPC.ListenAddr
+			r.RunningSessions = sc.status.RPC.RunningSessions
+			r.Terminals = sc.status.RPC.Terminals
 		}
-		if unmarshalSectionJSON(&jsonBuf, st, &status) == nil {
-			r.DaemonRunning = status.Process.Running
-			r.DaemonHealthy = status.Process.Healthy
-			r.ServiceManaged = status.Process.ServiceManaged
-			r.DesktopManaged = status.Process.DesktopManaged
-			r.DaemonVersion = status.RPC.Version
-			r.ListenAddr = status.RPC.ListenAddr
-			r.RunningSessions = status.RPC.RunningSessions
-			r.Terminals = status.RPC.Terminals
-		}
+		sc.status = probeStatusJSON{}
 	}
 	if b := sectionString(busySingle, &busyBuf); b != "" {
 		var busy BusyReport
@@ -637,16 +624,40 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 		}
 	}
 	if cap(jsonBuf) <= 16*1024 {
-		*bp = jsonBuf[:0]
-		probeJSONBufPool.Put(bp)
+		sc.buf = jsonBuf[:0]
+	} else {
+		sc.buf = nil
 	}
+	probeScratchPool.Put(sc)
 	return r, nil
 }
 
-var probeJSONBufPool = sync.Pool{
+type probeStatusJSON struct {
+	Process struct {
+		Running        bool `json:"running"`
+		Healthy        bool `json:"healthy"`
+		ServiceManaged bool `json:"serviceManaged"`
+		DesktopManaged bool `json:"desktopManaged"`
+	} `json:"process"`
+	RPC struct {
+		Version         string `json:"version"`
+		ListenAddr      string `json:"listenAddr"`
+		RunningSessions int    `json:"runningSessions"`
+		Terminals       int    `json:"terminals"`
+	} `json:"rpc"`
+}
+
+type probeScratch struct {
+	buf     []byte
+	verInfo struct {
+		Version string `json:"version"`
+	}
+	status probeStatusJSON
+}
+
+var probeScratchPool = sync.Pool{
 	New: func() any {
-		b := make([]byte, 0, 512)
-		return &b
+		return &probeScratch{buf: make([]byte, 0, 512)}
 	},
 }
 

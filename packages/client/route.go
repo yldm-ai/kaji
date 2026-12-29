@@ -249,43 +249,53 @@ func (rt *RouteTransport) Read(ctx context.Context) (websocket.MessageType, []by
 	}
 }
 
-type outgoingRouteFrame struct {
-	RouteID string         `json:"routeId"`
-	Text    routeTextBytes `json:"text,omitempty"`
-	Binary  []byte         `json:"binary,omitempty"`
-	IsBin   bool           `json:"isBinary,omitempty"`
-}
-
-type outgoingRoutePayload struct {
-	Type string             `json:"type"`
-	Data outgoingRouteFrame `json:"data"`
-}
-
-type outgoingRouteEnvelope struct {
-	Type    protocol.EnvelopeType `json:"type"`
-	Payload outgoingRoutePayload  `json:"payload"`
-}
-
 func encodeRouteFramePooled(routeID string, typ websocket.MessageType, data []byte) (*pooledJSONBuf, []byte, error) {
 	pb := getPooledJSONBuf()
-	pb.routeEnv.Type = protocol.EnvelopeSession
-	pb.routeEnv.Payload.Type = protocol.MsgHubRouteFrame
+	pb.buf.Reset()
+	pb.enc.Reset(&pb.buf, jsonMarshalOpts)
+	enc := pb.enc
+	_ = enc.WriteToken(jsontext.BeginObject)
+	_ = enc.WriteToken(jsontext.String("type"))
+	_ = enc.WriteToken(jsontext.String(string(protocol.EnvelopeSession)))
+	_ = enc.WriteToken(jsontext.String("payload"))
+	_ = enc.WriteToken(jsontext.BeginObject)
+	_ = enc.WriteToken(jsontext.String("type"))
+	_ = enc.WriteToken(jsontext.String(protocol.MsgHubRouteFrame))
+	_ = enc.WriteToken(jsontext.String("data"))
+	_ = enc.WriteToken(jsontext.BeginObject)
+	_ = enc.WriteToken(jsontext.String("routeId"))
+	_ = enc.WriteToken(jsontext.String(routeID))
+	var err error
 	if typ == websocket.MessageBinary {
-		pb.routeEnv.Payload.Data = outgoingRouteFrame{
-			RouteID: routeID,
-			Binary:  data,
-			IsBin:   true,
+		if len(data) > 0 {
+			_ = enc.WriteToken(jsontext.String("binary"))
+			pb.routeBin = data
+			err = jsonv2.MarshalEncode(enc, &pb.routeBin)
+			pb.routeBin = nil
 		}
-	} else {
-		pb.routeEnv.Payload.Data = outgoingRouteFrame{
-			RouteID: routeID,
-			Text:    routeTextBytes(data),
+		if err == nil {
+			_ = enc.WriteToken(jsontext.String("isBinary"))
+			_ = enc.WriteToken(jsontext.Bool(true))
 		}
+	} else if len(data) > 0 {
+		_ = enc.WriteToken(jsontext.String("text"))
+		pb.routeText = routeTextBytes(data)
+		err = jsonv2.MarshalEncode(enc, &pb.routeText)
+		pb.routeText = nil
 	}
-	raw, err := pb.encode(&pb.routeEnv)
 	if err != nil {
 		putPooledJSONBuf(pb)
 		return nil, nil, err
+	}
+	_ = enc.WriteToken(jsontext.EndObject)
+	_ = enc.WriteToken(jsontext.EndObject)
+	if err := enc.WriteToken(jsontext.EndObject); err != nil {
+		putPooledJSONBuf(pb)
+		return nil, nil, err
+	}
+	raw := pb.buf.Bytes()
+	if len(raw) > 0 && raw[len(raw)-1] == '\n' {
+		raw = raw[:len(raw)-1]
 	}
 	return pb, raw, nil
 }
