@@ -52,6 +52,8 @@ type cachedTpl struct {
 var (
 	tplCacheMu sync.RWMutex
 	tplCache   = make(map[string]*cachedTpl, 32)
+	// tplFaults are the texts that are no template, with what is wrong with each.
+	tplFaults = make(map[string]error)
 )
 
 func isBuiltinHelperName(name string) bool {
@@ -160,6 +162,26 @@ func compileFastTemplate(prog *ast.Program) *fastTemplate {
 	return ft
 }
 
+// parseTemplate is parser.Parse, which leaves a goroutine behind for each text that it gives up on: its lexer waits forever for somebody to take the next token. A text that is no template is therefore parsed only once.
+func parseTemplate(body string) (*ast.Program, error) {
+	tplCacheMu.RLock()
+	fault := tplFaults[body]
+	tplCacheMu.RUnlock()
+	if fault != nil {
+		return nil, fault
+	}
+	prog, err := parser.Parse(body)
+	if err != nil {
+		tplCacheMu.Lock()
+		if len(tplFaults) >= maxCachedTemplates {
+			clear(tplFaults)
+		}
+		tplFaults[body] = err
+		tplCacheMu.Unlock()
+	}
+	return prog, err
+}
+
 func cachedTemplate(body string) (ct *cachedTpl, err error) {
 	defer asTemplateError(&err)
 	tplCacheMu.RLock()
@@ -168,7 +190,7 @@ func cachedTemplate(body string) (ct *cachedTpl, err error) {
 	if ok {
 		return ct, nil
 	}
-	prog, err := parser.Parse(body)
+	prog, err := parseTemplate(body)
 	if err != nil {
 		return nil, err
 	}

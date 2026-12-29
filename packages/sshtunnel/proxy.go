@@ -202,13 +202,15 @@ func (p *Proxy) serve(conn net.Conn) {
 		_, _ = copyProxyStream(stdin, conn)
 		_ = stdin.Close()
 	}()
-	_, _ = copyProxyStream(conn, stdout)
+	_, left := copyProxyStream(conn, stdout)
+	// Without a reader, an ssh that still has output for a client that left would wait for room forever.
+	_ = stdout.Close()
 	werr := cmd.Wait()
 	p.mu.Lock()
 	delete(p.procs, cmd)
 	closed := p.closed
 	p.mu.Unlock()
-	if werr != nil && !closed {
+	if werr != nil && left == nil && !closed {
 		detail := withoutKnownHostsNotices(stderr.String())
 		if detail == "" {
 			detail = "ssh exited: " + werr.Error()
