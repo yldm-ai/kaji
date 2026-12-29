@@ -10,7 +10,7 @@ export function Footer() {
     <footer className="bg-night text-white">
       <div className="wrap grid gap-10 py-14 sm:grid-cols-[1fr_auto_auto] sm:gap-20">
         <p className="flex items-center gap-2 self-start text-xl font-semibold tracking-tight">
-          <KajiMark className="h-7 w-7" />
+          <KajiMark className="h-7 w-7" on="dark" />
           Kaji
         </p>
         <nav aria-label={t.footer.product}>
