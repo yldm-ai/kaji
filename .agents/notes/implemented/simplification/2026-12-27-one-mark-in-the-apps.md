@@ -24,6 +24,7 @@ Kaji had two marks. macOS, iOS, Android and the web app wore the wing, while the
 - Whoever chose "Classic" sees the ice icon after the update.
 - On macOS a running dev build shows the chosen Dock icon, as before; the warm icon shows while it is not running.
 - The website in `apps/site` first kept the helm. Since 2026-12-30 it wears the wing too: the mark for light surfaces in the header, the one for dark surfaces in the footer, and `ice.svg` as favicon and Home Screen icon.
+- The status page of the daemon shows `ice.svg` since the same day. Its style sheet carries the picture itself, because the page loads no other images.
 
 ## Verification
 
