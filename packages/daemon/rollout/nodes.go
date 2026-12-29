@@ -168,6 +168,9 @@ var rolloutJSONUnmarshalOpts = jsonv2.JoinOptions(
 	jsonv1.ReportErrorsWithLegacySemantics(false),
 )
 
+// resultJSONMarshalOpts lets the detail quote what a program printed, whatever its encoding.
+var resultJSONMarshalOpts = jsontext.AllowInvalidUTF8(true)
+
 type resultEncBuf struct {
 	buf bytes.Buffer
 	enc *jsontext.Encoder
@@ -178,7 +181,7 @@ var resultEncPool = sync.Pool{
 	New: func() any {
 		p := &resultEncBuf{}
 		p.buf.Grow(256)
-		p.enc = jsontext.NewEncoder(&p.buf)
+		p.enc = jsontext.NewEncoder(&p.buf, resultJSONMarshalOpts)
 		return p
 	},
 }
@@ -189,7 +192,7 @@ func FormatResult(r Result) string {
 	pb.buf.Reset()
 	pb.buf.WriteString(resultPrefix)
 	pb.res = r
-	pb.enc.Reset(&pb.buf)
+	pb.enc.Reset(&pb.buf, resultJSONMarshalOpts)
 	_ = jsonv2.MarshalEncode(pb.enc, &pb.res)
 	pb.res = Result{}
 	b := pb.buf.Bytes()
