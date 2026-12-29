@@ -106,16 +106,123 @@ func TestSendSaysHowToSendAgain(t *testing.T) {
 
 	replies = map[string]any{protocol.MsgFetchSessionReq: session, protocol.MsgSendSessionMsgReq: noReply{}}
 	err := runCLIError(startScriptedDaemon(t, "", replies), "send", "se-1", "a long question")
-	if err == nil {
-		t.Fatal("a message without an answer counts as sent")
-	}
-	_, id, ok := strings.Cut(err.Error(), "--message-id ")
-	id, _, _ = strings.Cut(id, " ")
-	if !ok || id == "" {
-		t.Fatalf("the error names no message ID: %v", err)
-	}
+	id := messageIDIn(t, err)
 	runCLICapture(t, addr, "send", "se-1", "a long question", "--no-wait", "--message-id", id)
 	if len(got) != 1 || got[0] != id {
 		t.Errorf("IDs of the messages = %v, want %s", got, id)
 	}
+}
+
+// messageIDIn is the ID that an error suggests for sending a message again.
+func messageIDIn(t *testing.T, err error) string {
+	t.Helper()
+	if err == nil {
+		t.Fatal("a message without an answer counts as sent")
+	}
+	_, id, _ := strings.Cut(err.Error(), "--message-id ")
+	id, _, _ = strings.Cut(id, " ")
+	if id == "" {
+		t.Fatalf("the error names no message ID: %v", err)
+	}
+	return id
+}
+
+func TestSideChatSaysHowToAskAgain(t *testing.T) {
+	session := protocol.SessionSnapshot{ID: "se-1", Status: protocol.SessionStatusIdle}
+	side := protocol.SessionSnapshot{ID: "se-side", SideChatOf: "se-1", Status: protocol.SessionStatusRunning}
+	var got []string
+	create := scriptedReply(func(data json.RawMessage) (any, error) {
+		var req protocol.SideChatCreateRequest
+		err := json.Unmarshal(data, &req)
+		got = append(got, req.ClientMessageID)
+		return protocol.SideChatCreateResponse{Session: side}, err
+	})
+	lost := startScriptedDaemon(t, "", map[string]any{protocol.MsgFetchSessionReq: session, protocol.MsgSessionSideChatCreateReq: noReply{}})
+	id := messageIDIn(t, runCLIError(lost, "session", "side-chat", "se-1", "Is it done?"))
+
+	addr := startScriptedDaemon(t, "", map[string]any{protocol.MsgFetchSessionReq: session, protocol.MsgSessionSideChatCreateReq: create, protocol.MsgWaitForFinishReq: noReply{}})
+	runCLICapture(t, addr, "session", "side-chat", "se-1", "Is it done?", "--no-wait", "--message-id", id)
+	if len(got) != 1 || got[0] != id {
+		t.Errorf("IDs of the questions = %v, want %s", got, id)
+	}
+	// The side chat has the question by then.
+	cliFails(t, addr, "kaji wait se-side", "session", "side-chat", "se-1", "Is it done?")
+}
+
+func TestReviewNotesSaysHowToSendAgain(t *testing.T) {
+	ws := protocol.Workspace{ID: "ws-1", Cwd: t.TempDir()}
+	session := protocol.SessionSnapshot{ID: "se-1", WorkspaceID: "ws-1", Status: protocol.SessionStatusIdle}
+	var got []string
+	replies := func(send, mark any) map[string]any {
+		return map[string]any{
+			protocol.MsgFetchWorkspacesReq:    []protocol.Workspace{ws},
+			protocol.MsgFetchSessionReq:       session,
+			protocol.MsgReviewNoteListReq:     protocol.ReviewNotesUpdate{Notes: []protocol.ReviewNote{{ID: "rn-1", File: "a.go", Side: protocol.ReviewNoteSideNew, Body: "Rename this", Outdated: true}}},
+			protocol.MsgCheckoutStatusReq:     protocol.CheckoutStatus{},
+			protocol.MsgSendSessionMsgReq:     send,
+			protocol.MsgReviewNoteMarkSentReq: mark,
+		}
+	}
+	take := scriptedReply(func(data json.RawMessage) (any, error) {
+		var req protocol.SendSessionMessageRequest
+		err := json.Unmarshal(data, &req)
+		got = append(got, req.ClientMessageID)
+		return session, err
+	})
+	send := []string{"review", "notes", "send", "--workspace", "ws-1", "--session", "se-1"}
+	id := messageIDIn(t, runCLIError(startScriptedDaemon(t, "", replies(noReply{}, noReply{})), send...))
+	// The notes arrived, but stay open.
+	if marked := messageIDIn(t, runCLIError(startScriptedDaemon(t, "", replies(take, noReply{})), append(send, "--message-id", id)...)); marked != id {
+		t.Errorf("the ID to mark the notes with = %s, want %s", marked, id)
+	}
+	runCLICapture(t, startScriptedDaemon(t, "", replies(take, protocol.ReviewNotesUpdate{})), append(send, "--message-id", id)...)
+	if len(got) != 2 || got[0] != id || got[1] != id {
+		t.Errorf("IDs of the messages = %v, want %s twice", got, id)
+	}
+}
+
+// A run that asks again for an answer of the right form goes on when the daemon was replaced meanwhile, and its question keeps its ID.
+func TestRunWithASchemaGoesOnAfterALostAnswer(t *testing.T) {
+	ws := protocol.Workspace{ID: "ws-1", Cwd: t.TempDir()}
+	session := protocol.SessionSnapshot{ID: "se-1", Cwd: ws.Cwd, WorkspaceID: ws.ID, Status: protocol.SessionStatusIdle}
+	var sent []string
+	answer := "no JSON"
+	replies := map[string]any{
+		protocol.MsgFetchWorkspacesReq: []protocol.Workspace{ws},
+		protocol.MsgFetchSessionReq:    session,
+		protocol.MsgCreateSessionReq:   session,
+		protocol.MsgProvidersListReq:   []protocol.ProviderSnapshotEntry{{Provider: "demo", Status: "ready", Enabled: true}},
+		protocol.MsgSendSessionMsgReq: scriptedReply(func(data json.RawMessage) (any, error) {
+			var req protocol.SendSessionMessageRequest
+			if err := json.Unmarshal(data, &req); err != nil {
+				return nil, err
+			}
+			if sent = append(sent, req.ClientMessageID); len(sent) == 1 {
+				return noReply{}, nil
+			}
+			answer = `{"verdict":"good"}`
+			return session, nil
+		}),
+		protocol.MsgWaitForFinishReq: scriptedReply(func(json.RawMessage) (any, error) {
+			return protocol.WaitForFinishResponse{Session: session, LastMessage: answer}, nil
+		}),
+	}
+	run := []string{"run", "--provider", "demo", "--workspace", "ws-1", "--output-schema", `{"type":"object","required":["verdict"]}`, "--idempotency-key", "key-1", "review"}
+	if out := runCLICapture(t, startScriptedDaemon(t, "", replies), run...); !strings.Contains(out, "good") {
+		t.Errorf("output = %q", out)
+	}
+	if len(sent) != 2 || sent[0] == "" || sent[0] != sent[1] {
+		t.Errorf("IDs of the second question = %v, want the same twice", sent)
+	}
+
+	replies[protocol.MsgWaitForFinishReq] = noReply{}
+	err := runCLIError(startScriptedDaemon(t, "", replies), run...)
+	if err == nil || !strings.Contains(err.Error(), "--idempotency-key key-1") {
+		t.Errorf("the error of a wait that broke off: %v", err)
+	}
+}
+
+func TestBotWriteSaysThatTheMessageMayHaveArrived(t *testing.T) {
+	addr := startScriptedDaemon(t, "", map[string]any{protocol.MsgBotChatSendReq: noReply{}})
+	cliFails(t, addr, "The chat may have got the message", "bot", "write", "conn-1:7", "hello")
 }

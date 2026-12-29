@@ -34,8 +34,10 @@ type fakeTelegram struct {
 	taken   bool
 	// plain refuses messages with formatting.
 	plain bool
-	next  int
-	flood atomic.Bool
+	// refuse, when set, refuses a message by its method.
+	refuse func(method string) bool
+	next   int
+	flood  atomic.Bool
 	// files are the files that people sent, by ID.
 	files map[string]string
 }
@@ -60,6 +62,13 @@ func newFakeTelegram(t *testing.T) *fakeTelegram {
 			return
 		}
 		_ = r.ParseMultipartForm(1 << 20)
+		f.mu.Lock()
+		refused := f.refuse != nil && f.refuse(method)
+		f.mu.Unlock()
+		if refused {
+			fail(http.StatusBadRequest)
+			return
+		}
 		switch method {
 		case "getMe":
 			fmt.Fprintf(w, `{"ok":true,"result":{"id":%s,"is_bot":true,"first_name":"Helper","username":"helper_bot"}}`, id)

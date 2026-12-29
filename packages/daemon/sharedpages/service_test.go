@@ -37,6 +37,8 @@ type fakeServer struct {
 	// others are the pages of otherKey, and withdrawn says that the server takes key no longer.
 	others    []map[string]any
 	withdrawn bool
+	// most is how many bytes a request may have, 0 for any number.
+	most int64
 }
 
 func newFakeServer(t *testing.T) *fakeServer {
@@ -56,6 +58,10 @@ func newFakeServer(t *testing.T) *fakeServer {
 		}
 		if f.fail != "" {
 			refuse(409, f.fail)
+			return
+		}
+		if f.most > 0 && r.ContentLength > f.most {
+			refuse(413, "too_large")
 			return
 		}
 		var body map[string]any
@@ -207,6 +213,25 @@ func TestAPersonSeesWhatTheyShare(t *testing.T) {
 	}
 	if len(srv.bodies) != sent {
 		t.Error("the refused page was sent")
+	}
+}
+
+// A server that is not updated yet takes requests of twice the largest page, and a page is mostly tags.
+func TestAPageOfTheFullSizeFitsIntoItsRequest(t *testing.T) {
+	const largest = 4 << 20
+	s, srv := connected(t)
+	srv.most = 2*largest + 16<<10
+	empty := s.Prepare(visual("")).Bytes
+	v := visual(strings.Repeat(`<i class="a">x</i>`, (largest-empty)/18))
+	if n := s.Prepare(v).Bytes; n > largest || n < largest-100 {
+		t.Fatalf("the page has %d bytes", n)
+	}
+	if _, err := s.Share(t.Context(), v, share(v)); err != nil {
+		t.Fatal(err)
+	}
+	var sent struct{ HTML string }
+	if err := json.Unmarshal([]byte(srv.bodies[len(srv.bodies)-1]), &sent); err != nil || !strings.Contains(sent.HTML, v.Page) {
+		t.Errorf("the page changed on its way: %v", err)
 	}
 }
 

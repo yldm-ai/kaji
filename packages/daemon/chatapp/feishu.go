@@ -340,12 +340,9 @@ func feishuFileType(name string) string {
 var feishuTag = regexp.MustCompile(`(?i)<(/?at\b)`)
 
 func (f *feishu) Send(ctx context.Context, to Address, text string) error {
-	for i, part := range split(feishuTag.ReplaceAllString(text, "<\u200b$1"), feishuLimit) {
-		if err := f.sendText(ctx, to, part, i == 0); err != nil {
-			return err
-		}
-	}
-	return nil
+	return sendParts(split(feishuTag.ReplaceAllString(text, "<\u200b$1"), feishuLimit), func(i int, part string) error {
+		return f.sendText(ctx, to, part, i == 0)
+	})
 }
 
 // sendText sends one plain message. Only a reply stays in a topic. Elsewhere the first part says what it answers.
@@ -355,22 +352,19 @@ func (f *feishu) sendText(ctx context.Context, to Address, text string, first bo
 
 // SendAnswer sends text with its Markdown, which Feishu shows in a message of the kind "post". A part without any, or with something Feishu does not show, goes as plain text.
 func (f *feishu) SendAnswer(ctx context.Context, to Address, text string) error {
-	for i, part := range splitMarkdown(feishuTag.ReplaceAllString(text, "<\u200b$1"), feishuLimit) {
+	return sendParts(splitMarkdown(feishuTag.ReplaceAllString(text, "<\u200b$1"), feishuLimit), func(i int, part string) error {
 		if md, ok := asMarkdown(part, func(ast.Node, []byte) bool { return true }); ok {
 			body := map[string]any{"zh_cn": map[string]any{"content": [][]map[string]string{{{"tag": "md", "text": md}}}}}
 			err := f.sendContent(ctx, to, larkim.MsgTypePost, body, i == 0 || to.Thread != "")
 			if err == nil {
-				continue
+				return nil
 			}
 			if later, _ := feishuAgain(err); later {
 				return err
 			}
 		}
-		if err := f.sendText(ctx, to, part, i == 0); err != nil {
-			return err
-		}
-	}
-	return nil
+		return f.sendText(ctx, to, part, i == 0)
+	})
 }
 
 // sendContent sends one message, as an answer to the one in to when asReply is set and that one still exists.

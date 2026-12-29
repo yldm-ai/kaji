@@ -372,11 +372,21 @@ func NewRunCmd() *cobra.Command {
 							return "", err
 						}
 						queuedID = queuedMessageID(sessionSnap, "", p)
-					} else if _, queuedID, err = sendMessage(cctx, cl.Client, protocol.SendSessionMessageRequest{SessionID: sessionSnap.ID, Text: p}); err != nil {
-						return "", err
+					} else {
+						req := protocol.SendSessionMessageRequest{SessionID: sessionSnap.ID, Text: p, ClientMessageID: uuid.NewString()}
+						if err := cl.resend(cctx, func() (err error) {
+							sessionSnap, err = cl.SendMessage(cctx, req)
+							return err
+						}); err != nil {
+							return "", err
+						}
+						queuedID = queuedMessageID(sessionSnap, req.ClientMessageID, p)
 					}
 					out, err := waitForSentMessage(cctx, cl.Client, cl.watch, sessionSnap.ID, queuedID, waitTimeout, nil)
 					if err != nil {
+						if waitBroke(cl.Client, err) {
+							err = fmt.Errorf("%w\nThe session has the message. Run the same command with --idempotency-key %s to go on from there instead of starting another run", err, key)
+						}
 						return "", err
 					}
 					if out.Status != "completed" {
@@ -923,18 +933,20 @@ func sendMessage(ctx context.Context, cl *client.Client, req protocol.SendSessio
 		req.ClientMessageID = uuid.NewString()
 	}
 	sent, err := cl.SendMessage(ctx, req)
-	if errors.Is(err, client.ErrConnectionLost) || errors.Is(err, context.DeadlineExceeded) {
-		err = fmt.Errorf("%w\nThe session may have got the message. To send it again so that it arrives only once, add --message-id %s to the same command", err, req.ClientMessageID)
-	}
-	return sent, queuedMessageID(sent, req.ClientMessageID, req.Text), err
+	return sent, queuedMessageID(sent, req.ClientMessageID, req.Text), cmdutil.SendAgain(err, req.ClientMessageID)
 }
 
 // waitFailed is the error of a wait that failed after the session had got its message. When the connection broke, sending the message again would have the session do the work twice.
 func waitFailed(cl *client.Client, err error, sessionID string) error {
-	if errors.Is(err, context.Canceled) || cl.Connected() && !errors.Is(err, client.ErrConnectionLost) {
+	if !waitBroke(cl, err) {
 		return err
 	}
 	return fmt.Errorf("%w\nThe session has the message. Wait for it with kaji wait%s %s instead of sending it again", err, cmdutil.OnArg(), sessionID)
+}
+
+// waitBroke reports whether a wait failed because the connection to the daemon ended.
+func waitBroke(cl *client.Client, err error) bool {
+	return !errors.Is(err, context.Canceled) && (!cl.Connected() || errors.Is(err, client.ErrConnectionLost))
 }
 
 // queuedMessageID finds a message in the session's queue by its client message ID, or by its text where that ID is not known: the caller has none for the first prompt of a new session, to which the daemon gives one of its own when the run has an idempotency key, and an older daemon drops that of a steered or interrupting message.

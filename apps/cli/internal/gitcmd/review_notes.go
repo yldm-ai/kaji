@@ -3,6 +3,7 @@
 package gitcmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -306,7 +307,7 @@ func newReviewNoteCmd() *cobra.Command {
 	rmCmd.Flags().BoolVar(&rmAll, "all", false, "Delete every note of the workspace")
 	rmCmd.Flags().BoolVarP(&yes, "yes", "y", false, "Delete without asking for confirmation")
 
-	var sessionID string
+	var sessionID, messageID string
 	sendCmd := &cobra.Command{
 		Use:   "send [note-id...]",
 		Short: "Send notes to a session as one message, every open note when none is named, without waiting for its reply",
@@ -356,11 +357,12 @@ func newReviewNoteCmd() *cobra.Command {
 					}
 				}
 				prompt := protocol.ReviewCommentsPrompt("Please address these inline code review comments:", found, contents)
-				if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: prompt, SourceSessionID: cmdutil.ResolveCallerSessionID(ctx, cl)}); err != nil {
-					return err
+				id := cmp.Or(strings.TrimSpace(messageID), uuid.NewString())
+				if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: prompt, ClientMessageID: id, SourceSessionID: cmdutil.ResolveCallerSessionID(ctx, cl)}); err != nil {
+					return cmdutil.SendAgain(err, id)
 				}
 				if _, err := cl.MarkReviewNotesSent(ctx, ws.ID, noteIDs(found)); err != nil {
-					return fmt.Errorf("sent to %s, but the notes could not be marked as sent: %w", ag.ID, err)
+					return fmt.Errorf("sent to %s, but the notes could not be marked as sent: %w\nTo mark them without sending them again, add --message-id %s to the same command", ag.ID, err, id)
 				}
 				cmdutil.PrintOutput(map[string]any{"action": "sent", "sessionId": ag.ID, "notes": noteIDs(found)}, func() { fmt.Printf("Sent %d notes to %s\n", len(found), ag.ID) })
 				return nil
@@ -368,6 +370,7 @@ func newReviewNoteCmd() *cobra.Command {
 		},
 	}
 	sendCmd.Flags().StringVar(&sessionID, "session", "", "Session of the workspace that gets the notes")
+	sendCmd.Flags().StringVar(&messageID, "message-id", "", "Client message ID; sending the same notes again with the same ID delivers them only once")
 
 	cmd.AddCommand(lsCmd, addCmd, editCmd,
 		resolve("resolve", "Mark notes as resolved", "resolved", true),

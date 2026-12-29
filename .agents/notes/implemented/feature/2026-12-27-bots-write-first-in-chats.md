@@ -13,6 +13,7 @@ A bot in Telegram, Discord, Feishu, Lark, DingTalk or the chat of a plugin only 
 - **Schedules** have `deliverTo`. The answer of a finished run goes there as text, with the files it links in `outbox/`, the way answers do already. The run is told that people outside read it. A failed run is not sent, since its owner hears of it in Kaji, and a silent run writes only when it had something to tell. What did not arrive stands at the run.
 - **Commands**: `kaji bot chats` lists the chats, `kaji bot write` sends text and files, `kaji schedule create --deliver-to` sets the chat. The skill for sessions names them.
 - Saved secrets are masked in text, and a text file that holds one stays here. A chat gets at most as many messages a minute as it may send.
+- **A long text goes in parts.** A part that fails for a passing reason is sent again by itself. When one fails for good, the rest is not sent and the error says how many parts of how many arrived, because whoever sends the text again repeats those. The same goes for a file that fails after its text.
 - An app or command line that does not know `deliverTo` keeps it when it edits a schedule. The word `none` removes it.
 
 ## Alternatives considered
@@ -20,6 +21,7 @@ A bot in Telegram, Discord, Feishu, Lark, DingTalk or the chat of a plugin only 
 - **A tool for the sessions of bots**: people outside write to these sessions, and what they write could make a bot send something to somebody else. A command goes through the approvals of the session, and a schedule is set up by its owner.
 - **Any chat ID**: a typing mistake would send a report to strangers.
 - **Finding the chat from the rules alone**: a rule holds a person, and in most services a chat has another ID, which is known only once they wrote.
+- **Going on from the failed part when the command is run again**: the daemon would have to keep what it sent to whom, and a person may have shortened the text because of the refusal.
 
 ## Consequences
 
@@ -31,6 +33,7 @@ A bot in Telegram, Discord, Feishu, Lark, DingTalk or the chat of a plugin only 
 ## Verification required
 
 - `TestBotWritesFirstOnlyWhereItMay`, `TestBotWritesFirstInAGroup` and `TestBotWritesFirstInAPluginChat` in `packages/daemon/bots`, against a local server that answers like Telegram.
+- `TestAMessageThatArrivedInPartSaysSo` in `packages/daemon/bots`, and `TestAFailedPartSaysHowManyArrived` and `TestABusyServiceGetsOnlyTheFailedPartAgain` in `packages/daemon/chatapp`, against local servers for Telegram, Feishu, DingTalk and Discord.
 - `TestScheduleDeliversItsAnswer` in `packages/daemon/schedule`, `TestBotPluginConnector` in `apps/cli`.
 - `TestKajiPluginChats` picks the chat in the form of a schedule and runs it.
 - No real chat service was used. Sending first in Discord, Feishu, Lark and DingTalk is only covered as far as an answer uses the same calls.

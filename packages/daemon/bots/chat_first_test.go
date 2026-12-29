@@ -156,3 +156,65 @@ func TestBotWritesFirstInAPluginChat(t *testing.T) {
 	}
 	p.silent(t)
 }
+
+// Whoever repeats a message that did not arrive whole must know that a part of it is in the chat.
+func TestAMessageThatArrivedInPartSaysSo(t *testing.T) {
+	tg := newFakeTelegram(t)
+	long := strings.Repeat("a word ", 1500)
+	f, b, _ := telegramBot(t, tg, func(prompt string) string {
+		if strings.Contains(prompt, "long") {
+			return long
+		}
+		return "answer"
+	}, protocol.BotConnector{})
+	allowTelegram(t, f, b, "7")
+	tg.write(7, 7, "hello")
+	tg.answer(t)
+	c := oneChat(t, f, b)
+	refuse := func(method string, from int) {
+		tg.mu.Lock()
+		defer tg.mu.Unlock()
+		n := 0
+		tg.refuse = func(m string) bool {
+			if m == method {
+				n++
+			}
+			return m == method && n >= from
+		}
+	}
+	file := protocol.BotChatFile{Name: "report.pdf", Data: []byte("%PDF-1.7")}
+
+	refuse("sendMessage", 2)
+	err := f.svc.WriteChat(t.Context(), protocol.BotChatSendRequest{Address: c.Address, Text: long, Files: []protocol.BotChatFile{file}})
+	if err == nil || !strings.Contains(err.Error(), "only 1 of the 3 parts of the text arrived") {
+		t.Errorf("a message in parts: %v", err)
+	}
+	tg.answer(t)
+	tg.silent(t)
+
+	refuse("sendMessage", 2)
+	if err := f.svc.DeliverRun(t.Context(), c.Address, protocol.SessionSnapshot{Cwd: t.TempDir()}, long); err == nil || !strings.Contains(err.Error(), "only 1 of the 3 parts of the text arrived") {
+		t.Errorf("the answer of a scheduled run: %v", err)
+	}
+	tg.answer(t)
+	tg.silent(t)
+
+	// The answer of a bot is sent once, whatever arrived of it.
+	refuse("sendMessage", 2)
+	tg.write(7, 7, "a long one")
+	if m := tg.answer(t); !strings.HasPrefix(m["text"], "a word") {
+		t.Errorf("answer = %v", m)
+	}
+	tg.silent(t)
+
+	refuse("sendDocument", 1)
+	err = f.svc.WriteChat(t.Context(), protocol.BotChatSendRequest{Address: c.Address, Text: "The build is done.", Files: []protocol.BotChatFile{file}})
+	if err == nil || !strings.Contains(err.Error(), "the rest of the message arrived") || !strings.Contains(err.Error(), "report.pdf") {
+		t.Errorf("a file that was refused after its text: %v", err)
+	}
+	tg.answer(t)
+	if err := f.svc.WriteChat(t.Context(), protocol.BotChatSendRequest{Address: c.Address, Files: []protocol.BotChatFile{file}}); err == nil || strings.Contains(err.Error(), "arrived") {
+		t.Errorf("a file alone that was refused: %v", err)
+	}
+	tg.silent(t)
+}

@@ -80,11 +80,14 @@ func serverAddress(text string) (string, error) {
 func (s server) call(ctx context.Context, method, path string, in, out any) error {
 	var body io.Reader
 	if in != nil {
-		b, err := json.Marshal(in)
-		if err != nil {
+		// A page is full of tags. Escaped for HTML each of their brackets takes six bytes, which made a large page more than the server takes.
+		var b bytes.Buffer
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(in); err != nil {
 			return err
 		}
-		body = bytes.NewReader(b)
+		body = bytes.NewReader(bytes.TrimSuffix(b.Bytes(), []byte("\n")))
 	}
 	req, err := http.NewRequestWithContext(ctx, method, s.Address+path, body)
 	if err != nil {

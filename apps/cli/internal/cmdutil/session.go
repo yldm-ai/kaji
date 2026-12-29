@@ -14,6 +14,19 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// AnswerLost reports whether err leaves open if the daemon did what it was asked for.
+func AnswerLost(err error) bool {
+	return errors.Is(err, client.ErrConnectionLost) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// SendAgain adds to the error of a message whose answer was lost how to send it again so that it arrives only once.
+func SendAgain(err error, messageID string) error {
+	if !AnswerLost(err) {
+		return err
+	}
+	return fmt.Errorf("%w\nThe session may have got the message. To send it again so that it arrives only once, add --message-id %s to the same command", err, messageID)
+}
+
 // ResolveSession accepts a full ID, an ID prefix (with or without the "se-" prefix) or an exact title, like Paseo's session lookup. What names one session by its title and another by its ID is ambiguous, since IDs are made of letters and digits that a short title can have too.
 func ResolveSession(ctx context.Context, cl *client.Client, ref string) (protocol.SessionSnapshot, error) {
 	ref = strings.TrimSpace(ref)

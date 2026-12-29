@@ -3,6 +3,7 @@
 package sessioncmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -265,7 +267,7 @@ func newSessionForkCmd() *cobra.Command {
 
 func newSessionSideChatCmd() *cobra.Command {
 	var noWait, allowChanges bool
-	var timeoutFlag string
+	var timeoutFlag, messageID string
 	var attach cmdutil.AttachFlags
 	cmd := &cobra.Command{
 		Use:   "side-chat <session-id> <question>",
@@ -299,12 +301,20 @@ func newSessionSideChatCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			once := cl.ServerInfo().Features.SideChatMessageID
+			if messageID != "" && !once {
+				return errors.New("--message-id needs a newer daemon for side chats; update it first")
+			}
 			attachments, err := cmdutil.Upload(dctx, cl, a.Cwd, files)
 			if err != nil {
 				return err
 			}
-			side, err := cl.CreateSideChat(dctx, protocol.SideChatCreateRequest{ParentSessionID: a.ID, Prompt: question, Attachments: attachments, AllowChanges: allowChanges})
+			messageID = cmp.Or(strings.TrimSpace(messageID), uuid.NewString())
+			side, err := cl.CreateSideChat(dctx, protocol.SideChatCreateRequest{ParentSessionID: a.ID, Prompt: question, Attachments: attachments, AllowChanges: allowChanges, ClientMessageID: messageID})
 			if err != nil {
+				if once {
+					err = cmdutil.SendAgain(err, messageID)
+				}
 				return err
 			}
 			if noWait {
@@ -313,13 +323,14 @@ func newSessionSideChatCmd() *cobra.Command {
 			}
 			out, err := waitForSentMessage(ctx, cl, watch, side.ID, queuedMessageID(side, "", question), timeout, nil)
 			if err != nil {
-				return err
+				return waitFailed(cl, err, side.ID)
 			}
 			return finishWait(describeWait(out, side.ID, timeout))
 		},
 	}
 	cmd.Flags().BoolVar(&allowChanges, "allow-changes", false, "Let the side chat change files and run commands as its session's mode allows")
 	cmd.Flags().BoolVar(&noWait, "no-wait", false, "Return the side chat's ID immediately without waiting for the answer")
+	cmd.Flags().StringVar(&messageID, "message-id", "", "Client message ID; asking again with the same ID starts no second side chat")
 	cmd.Flags().StringVar(&timeoutFlag, "timeout", "10m", "Maximum time to wait (e.g. 30s, 5m)")
 	attach.Bind(cmd.Flags())
 	return cmd

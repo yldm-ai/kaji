@@ -6,6 +6,7 @@ package chatapp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -81,6 +82,27 @@ func SendAnswer(ctx context.Context, app App, to Address, text string) error {
 		return a.SendAnswer(ctx, to, text)
 	}
 	return app.Send(ctx, to, text)
+}
+
+// parts counts the messages that one text became.
+type parts struct{ sent, of int }
+
+// failed is the error of the part after those that were sent. Whoever sends the text again must know that its start is in the chat already.
+func (p parts) failed(err error) error {
+	if p.sent == 0 {
+		return err
+	}
+	return fmt.Errorf("only %d of the %d parts of the text arrived, so sending it again repeats them: %w", p.sent, p.of, err)
+}
+
+// sendParts sends one part after the other and stops at the first that fails.
+func sendParts(texts []string, send func(i int, part string) error) error {
+	for i, part := range texts {
+		if err := send(i, part); err != nil {
+			return parts{sent: i, of: len(texts)}.failed(err)
+		}
+	}
+	return nil
 }
 
 // withRetry does a call again while again says that it can work later, after the wait again names or a growing one.
