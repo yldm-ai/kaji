@@ -1,15 +1,19 @@
 package sheets
 
 import (
+	"encoding/base64"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -31,11 +35,15 @@ func PromptFormSheet(cx *core.Scope, app *state.AppState, f formdata.PromptForm)
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			var rows core.Group
 			for _, field := range prompt().Fields {
+				if field.TakesFiles() {
+					rows = append(rows, promptFilesRows(cx, app, field, func() string { return f.Values()[field.Name] }, f))
+					continue
+				}
 				rows = append(rows, promptFieldRow(cx, field, func() string { return f.Values()[field.Name] }, func(v string) { f.Set(field.Name, v) }))
 			}
 			return rows
 		}),
-		sheetEnd(phone.Button{TestID: "prompt-form-submit", Kind: phone.Primary, Text: whileOpen(cx, open, f.SubmitLabel), Disabled: func() bool { return len(f.Missing()) > 0 }, OnPress: f.Submit}),
+		sheetEnd(phone.Button{TestID: "prompt-form-submit", Kind: phone.Primary, Text: whileOpen(cx, open, f.SubmitLabel), Disabled: func() bool { return !f.Ready() }, OnPress: f.Submit}),
 	}}
 }
 
@@ -53,7 +61,111 @@ func promptFieldRow(cx *core.Scope, f protocol.PromptField, value func() string,
 	case protocol.PromptFieldSelect:
 		return core.Group{sheetPick{TestID: id, Text: text, Options: func() []ui.Option[string] { return formdata.PromptFieldChoices(f) }, Value: value, OnChange: set}, phone.Hairline(cx, phone.Inset)}
 	}
+	if f.Type == protocol.PromptFieldDate {
+		return promptDateRow(cx, id, text, value, set, !f.Required)
+	}
 	return sheetPart(phone.OrderField{TestID: id, Label: text, Value: value, OnChange: set, Multiline: f.EffectiveType() == protocol.PromptFieldMultiline, Number: f.EffectiveType() == protocol.PromptFieldNumber})
+}
+
+// promptDateRow is a row with the chosen day, which opens a month to choose another.
+func promptDateRow(cx *core.Scope, id string, text, value func() string, set func(string), clears bool) core.Node {
+	open := core.NewSignal(cx, false)
+	closeSheet := func() { open.Set(false) }
+	return core.Group{
+		phone.ActionRow{TestID: id, Text: text, Value: value, ValueWhole: true, Push: true, OnPress: func() { open.Set(true) }},
+		phone.Hairline(cx, phone.Inset),
+		phone.Sheet{TestID: id + "-sheet", Open: open.Get, OnClose: closeSheet, Title: text, Children: []core.Node{
+			phone.Pad(10, phoneCalendar(cx, id+"-calendar", func() base.DateValue { return formdata.PromptDate(value()) }, func(day base.DateValue) {
+				set(formdata.PromptDay(day))
+				closeSheet()
+			}, 10, nil)),
+			core.Show{When: func() bool { return clears && value() != "" }, Then: func(cx *core.Scope) core.Node {
+				return sheetEnd(phone.Button{TestID: id + "-clear", Text: func() string { return locales.TerminalClear(cx) }, OnPress: func() {
+					set("")
+					closeSheet()
+				}})
+			}},
+		}},
+	}
+}
+
+// promptFilesRows is promptFilesControl on a phone: a row for each file that goes along, and those that add one.
+func promptFilesRows(cx *core.Scope, app *state.AppState, field protocol.PromptField, value func() string, f formdata.PromptForm) core.Node {
+	colors := phone.ColorsOf(cx)
+	id := "prompt-form-field-" + field.Name
+	label := field.DisplayLabel()
+	if field.Required {
+		label += " *"
+	}
+	photos := func(files ...core.PickedFile) {
+		var picked []state.CardFile
+		for _, p := range files {
+			picked = append(picked, state.CardFile{Name: p.Name, MIME: p.MIME, Data: p.Data})
+		}
+		f.Attach(field, picked)
+	}
+	var adds []core.Node
+	if field.Type == protocol.PromptFieldImage {
+		adds = append(adds, phone.ActionRow{TestID: id, Icon: lucide.Image, Text: func() string { return locales.SavedPromptAddPictures(cx) }, OnPress: func() {
+			cx.PickImages(core.PickOptions{Multiple: true, MaxDimension: 2048}, func(files []core.PickedFile) { photos(files...) })
+		}})
+		if cx.Env().CanTakePhoto() {
+			adds = append(adds, phone.ActionRow{TestID: id + "-camera", Icon: lucide.Camera, Text: func() string { return locales.PhThreadCamera(cx) }, OnPress: func() {
+				cx.TakePhoto(core.PhotoOptions{MaxDimension: 2048}, func(photo *core.PickedFile, err error) {
+					if err != nil {
+						app.NotifyError(err.Error())
+					} else if photo != nil {
+						photos(*photo)
+					}
+				})
+			}})
+		}
+	} else {
+		adds = append(adds, phone.ActionRow{TestID: id, Icon: lucide.Paperclip, Text: func() string { return locales.SavedPromptAddFiles(cx) }, OnPress: func() {
+			cx.PickFiles(core.PickFilesOptions{Multiple: true, Title: locales.SavedPromptAddFiles(cx)}, func(files []core.File, err error) {
+				if err != nil {
+					app.NotifyError(err.Error())
+					return
+				}
+				var picked []state.CardFile
+				for _, file := range files {
+					picked = append(picked, state.CardFile{Path: file.Path})
+				}
+				f.Attach(field, picked)
+			})
+		}})
+	}
+	line := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: phone.Inset, Right: 4}}
+	return core.Group{
+		phone.SectionHeader(cx, func() string { return label }, nil),
+		core.Each(func() []string { return protocol.PromptFieldPaths(value()) }, func(path string) string { return path }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
+			path := core.Untracked(cx, item)
+			file := app.Prompts.FieldFile(path)
+			var mark core.Node = theme.Icon(lucide.Paperclip, 18, colors.Muted)
+			if data, err := base64.StdEncoding.DecodeString(file.Data); err == nil && len(data) > 0 {
+				mark = core.Image{Source: core.ImageSource{Data: data}, ResizeMode: core.Cover, Still: true, ElementsHidden: true, Style: core.Style{Width: core.Pt(32), Height: core.Pt(32), CornerRadius: 6, Overflow: core.Hidden, FlexShrink: core.NoShrink}}
+			}
+			return core.View{Style: line, Children: []core.Node{
+				mark,
+				phone.Label(func() string { return file.Name }, phone.TypeBody.Merge(phone.Grow), colors.Text, 1),
+				phone.IconButton{TestID: id + "-remove", Icon: lucide.X, Size: 18, Label: func() string { return locales.ComposerRemoveAttachment(cx) + ", " + file.Name }, OnPress: func() { f.Detach(field, path) }},
+			}}
+		}),
+		core.Show{When: func() bool { return slices.Contains(app.Prompts.Sending.Get(), field.Name) }, Then: func(cx *core.Scope) core.Node {
+			return core.View{Style: line, Children: []core.Node{ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted}}}
+		}},
+		phone.Actions(cx, adds...),
+	}
+}
+
+// PromptImportSheet is promptImportDialog on a phone.
+func PromptImportSheet(cx *core.Scope, app *state.AppState, title, description func() string) core.Node {
+	pending := app.Prompts.Replacing
+	open := func() bool { return pending.Get() != nil }
+	return phone.Sheet{TestID: "prompt-import-dialog", Open: open, OnClose: func() { pending.Set(nil) }, Title: whileOpen(cx, open, title), Children: []core.Node{phone.Pad(12,
+		confirmText(cx, whileOpen(cx, open, description)),
+		phone.DangerAction(cx, "prompt-import-confirm", func() string { return locales.SavedPromptReplace(cx) }, func() bool { return !phone.Online(app) }, app.Prompts.ConfirmReplace),
+	)}}
 }
 
 // PromptEditorSheet is promptEditorDialog on a phone. The fields of the prompt are rows, each of which opens to be changed.
@@ -138,6 +250,8 @@ func promptFieldSheet(cx *core.Scope, f formdata.PromptEditorForm, key *core.Sig
 		}
 	})
 	edit := func(change func(*protocol.PromptField)) { f.UpdateRow(key.GetUntracked(), change) }
+	defaultLabel := func() string { return locales.SavedPromptFieldDefault(cx) }
+	setDefault := func(v string) { edit(func(p *protocol.PromptField) { p.Default = v }) }
 	types := func() []ui.Option[string] {
 		var out []ui.Option[string]
 		for _, o := range f.FieldTypes() {
@@ -149,9 +263,16 @@ func promptFieldSheet(cx *core.Scope, f formdata.PromptEditorForm, key *core.Sig
 		sheetPart(
 			phone.OrderField{TestID: "prompt-editor-field-name", Mono: true, Label: func() string { return locales.SavedPromptName(cx) }, Value: func() string { return field().Name }, OnChange: func(v string) { edit(func(p *protocol.PromptField) { p.Name = v }) }},
 			phone.OrderField{TestID: "prompt-editor-field-label", Label: func() string { return locales.SavedPromptFieldLabel(cx) }, Value: func() string { return field().Label }, OnChange: func(v string) { edit(func(p *protocol.PromptField) { p.Label = v }) }},
-			phone.OrderField{TestID: "prompt-editor-field-default", Label: func() string { return locales.SavedPromptFieldDefault(cx) }, Value: func() string { return field().Default }, OnChange: func(v string) { edit(func(p *protocol.PromptField) { p.Default = v }) }},
+			core.Show{When: func() bool { p := field(); return !p.TakesFiles() && p.Type != protocol.PromptFieldDate }, Then: func(cx *core.Scope) core.Node {
+				return phone.OrderField{TestID: "prompt-editor-field-default", Label: defaultLabel, Value: func() string { return field().Default }, OnChange: setDefault}
+			}},
 		),
-		sheetPick{TestID: "prompt-editor-field-type", Text: func() string { return locales.SavedPromptFieldType(cx) }, Options: types, Value: func() string { p := field(); return string(p.EffectiveType()) }, OnChange: func(v string) { edit(func(p *protocol.PromptField) { p.Type = protocol.PromptFieldType(v) }) }},
+		sheetPick{TestID: "prompt-editor-field-type", Text: func() string { return locales.SavedPromptFieldType(cx) }, Options: types, Value: func() string { p := field(); return string(p.EffectiveType()) }, OnChange: func(v string) {
+			edit(func(p *protocol.PromptField) { formdata.SetPromptFieldType(p, protocol.PromptFieldType(v)) })
+		}},
+		core.Show{When: func() bool { return field().Type == protocol.PromptFieldDate }, Then: func(cx *core.Scope) core.Node {
+			return core.Group{phone.Hairline(cx, phone.Inset), sheetPick{TestID: "prompt-editor-field-default", Text: defaultLabel, Options: func() []ui.Option[string] { return formdata.PromptDateDefaults(cx, field()) }, Value: func() string { return field().Default }, OnChange: setDefault}}
+		}},
 		core.Show{When: func() bool { p := field(); return p.EffectiveType() == protocol.PromptFieldSelect }, Then: func(cx *core.Scope) core.Node {
 			return sheetPart(phone.OrderField{TestID: "prompt-editor-field-options", Label: func() string { return locales.SavedPromptFieldOptions(cx) }, Value: choices.Get, OnChange: func(v string) {
 				choices.Set(v)

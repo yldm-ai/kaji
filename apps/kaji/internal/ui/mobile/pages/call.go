@@ -4,7 +4,6 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -86,9 +85,7 @@ func callBar(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{TestID: "call-bar", PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), ZIndex: 40, AlignItems: core.AlignCenter}, StyleFunc: func() core.Style {
 		return core.Style{Top: core.Pt(insets.Top + 62)}
 	}, Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MaxWidth: core.Pct(90), Padding: core.Edges{Top: 4, Right: 6, Bottom: 4, Left: 8}, CornerRadius: 26, BorderWidth: 1, Shadows: []core.BoxShadow{ui.Shadow(0, 6, 20, 0, core.RGBA(0, .28))}}, StyleFunc: func() core.Style {
-			return core.Style{Background: colors.BarFill(), BorderColor: colors.Line()}
-		}, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MaxWidth: core.Pct(90), Padding: core.Edges{Top: 4, Right: 6, Bottom: 4, Left: 8}, CornerRadius: 26}, StyleFunc: func() core.Style { return phone.GlassStyle(cx, colors) }, Children: []core.Node{
 			base.Button{TestID: "call-return", LabelFunc: func() string { return locales.CallReturn(cx, name()) }, OnPress: func(core.PressEvent) { call.Shrunk.Set(false) },
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Right: 8}, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
 					workspace.SessionFace(cx, app, call.Bot, 32),

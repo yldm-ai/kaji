@@ -95,7 +95,9 @@ func TestValidate(t *testing.T) {
 		{Name: "ship", Body: "x", Fields: []protocol.PromptField{{Name: "a-b"}}},
 		{Name: "ship", Body: "x", Fields: []protocol.PromptField{{Name: "a"}, {Name: "a"}}},
 		{Name: "ship", Body: "x", Fields: []protocol.PromptField{{Name: "a", Type: protocol.PromptFieldSelect}}},
-		{Name: "ship", Body: "x", Fields: []protocol.PromptField{{Name: "a", Type: "date"}}},
+		{Name: "ship", Body: "x", Fields: []protocol.PromptField{{Name: "a", Type: "color"}}},
+		{Name: "ship", Body: "x", Fields: []protocol.PromptField{{Name: "a", Type: protocol.PromptFieldDate, Default: "tomorrow"}}},
+		{Name: "ship", Body: "x", Fields: []protocol.PromptField{{Name: "a", Type: protocol.PromptFieldFile, Default: "a.txt"}}},
 	} {
 		if err := p.Validate(); err == nil {
 			t.Errorf("%+v validated", p)

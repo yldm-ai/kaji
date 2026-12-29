@@ -726,7 +726,7 @@ func WaitingText(msg protocol.QueuedMessage) []string {
 }
 
 // composerAttachmentChip is one attachment waiting in a composer, with the button that removes it.
-// ComposerAttachmentChip displays a removable reference in any prompt editor. A picture, which is read in the directory cwd, shows small, and pressing it calls onMarkUp, which opens it to draw on. Where nothing can be drawn, it opens whole.
+// ComposerAttachmentChip displays a removable reference in any prompt editor. A picture, which is read in the directory cwd, shows small, and pressing it calls onMarkUp, which opens it to draw on. Where nothing can be drawn, or without onMarkUp, it opens whole.
 func ComposerAttachmentChip(cx *core.Scope, app *state.AppState, cwd string, att protocol.SessionAttachment, onMarkUp, onRemove func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	icon, label, testID := lucide.Paperclip, att.Name, ""
@@ -742,7 +742,7 @@ func ComposerAttachmentChip(cx *core.Scope, app *state.AppState, cwd string, att
 	}
 	if state.IsPicture(att) {
 		name := core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }}
-		if cx.Env().CanRenderDrawings() {
+		if onMarkUp != nil && cx.Env().CanRenderDrawings() {
 			face := motion.Button{
 				TestID:    "composer-picture",
 				LabelFunc: func() string { return locales.MarkupTitle(cx) + ": " + label },

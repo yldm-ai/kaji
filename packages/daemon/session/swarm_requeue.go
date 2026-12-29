@@ -244,7 +244,7 @@ func retryable(child protocol.SessionSnapshot, err error) bool {
 	if child.UsageLimit != nil || (child.Limits != nil && child.Limits.Stop.Holds()) || isBillingDepletionText(text) || isContextWindowExceeded(err) {
 		return false
 	}
-	if _, limited := classifyUsageLimit(err, nil, time.Now()); limited || providers.IsRefusedError(text) {
+	if _, limited := classifyUsageLimit(err, nil, time.Now()); limited || providers.IsRefusedError(text) || providers.IsSignInError(err) {
 		return false
 	}
 	return !slices.ContainsFunc(lastingErrors, func(s string) bool { return strings.HasPrefix(text, s) })
