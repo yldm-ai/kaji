@@ -1,3 +1,3 @@
 ### Remote desktop
 
-- The address of Tinydroid's own page shows only on the computer where it opens.
+- The addresses of Tinydroid's own page and of its adb show only on the computer where they work.

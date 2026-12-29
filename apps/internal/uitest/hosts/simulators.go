@@ -217,11 +217,12 @@ func RemoteDesktopStartsSimulators(t *testing.T) {
 	ui.WaitUntil(5*time.Second, func() bool { return slices.Contains(sims.told(), "stop ios:T") })
 }
 
-// TinydroidPageOpensWhereItRuns shows the address of Tinydroid's own page, which is local to the daemon's computer, only when that is this one.
+// TinydroidPageOpensWhereItRuns shows the addresses of Tinydroid's own page and of its adb, which are local to the daemon's computer, only when that is this one. An adb address that other computers reach shows on all of them.
 func TinydroidPageOpensWhereItRuns(t *testing.T) {
 	const page = "http://127.0.0.1:8099/"
 	sims := &fakeSimulatorHost{list: []protocol.RemoteSimulator{
 		{ID: "tinydroid:default", Name: "Tinydroid", System: "Android 11 (API 30)", State: protocol.RemoteSimulatorOn, DisplayID: protocol.FirstDeviceDisplayID, WebURL: page, ADBAddr: "127.0.0.1:5555"},
+		{ID: "avd:Pixel_9", Name: "Pixel 9", System: "Android API 36", State: protocol.RemoteSimulatorOn, DisplayID: protocol.FirstDeviceDisplayID + 1, ADBAddr: "192.0.2.7:5555"},
 	}}
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: &fakeHostScreen{}, RemoteDesktopDevices: sims, RemoteSimulators: sims})
 	if err != nil {
@@ -270,10 +271,13 @@ func TinydroidPageOpensWhereItRuns(t *testing.T) {
 			ui.WaitFor("id:remote-desktop-frame", 10*time.Second)
 			ui.WaitFor("id:remote-desktop-simulators", 5*time.Second)
 			ui.Press("id:remote-desktop-simulators")
+			ui.WaitFor("id:remote-simulator-avd-Pixel_9-detail >> text:ADB 192.0.2.7:5555", 5*time.Second)
 			const detail = "id:remote-simulator-tinydroid-default-detail"
-			ui.WaitFor(detail+" >> text:ADB 127.0.0.1:5555", 5*time.Second)
-			if ui.Exists(detail+" >> text:"+page) != c.here {
+			if ui.Exists(detail+" >> text:"+page) != c.here || ui.Exists(detail+" >> text:ADB 127.0.0.1:5555") != c.here {
 				t.Error("the list of simulators has the wrong address")
+			}
+			if ui.Exists(detail) != c.here {
+				t.Error("the line of the addresses is there without one, or missing")
 			}
 			ui.Press("id:remote-simulator-tinydroid-default")
 			ui.WaitFor("id:remote-desktop-device", 10*time.Second)
