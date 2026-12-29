@@ -1,6 +1,7 @@
 package modals
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strconv"
@@ -10,10 +11,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -23,16 +26,31 @@ import (
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 )
 
-// promptFormDialog collects a saved prompt's field values, then inserts the rendered prompt into the composer or runs it.
-func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
-	form := app.Prompts.Form
+// promptFormOf is the state of a form that collects a saved prompt's field values. form is the open one and workspaceID the workspace it is for. submit gets the values.
+func promptFormOf(cx *core.Scope, app *state.AppState, form func() *state.PromptForm, workspaceID func() string, submit func(map[string]string)) formdata.PromptForm {
 	values := core.NewSignalFunc(cx, map[string]string(nil), nil)
+	used, listing := core.NewSignalFunc(cx, []protocol.PromptUse(nil), nil), core.NewSignal(cx, false)
 	cx.Effect(func() {
-		if f := form.Get(); f != nil {
-			values.Set(maps.Clone(f.Values))
-		}
+		f := form()
+		cx.Untrack(func() {
+			app.Scope.Batch(func() {
+				used.Set(nil)
+				listing.Set(false)
+				if f != nil {
+					values.Set(maps.Clone(f.Values))
+				}
+			})
+			if f == nil || len(f.Prompt.Fields) == 0 {
+				return
+			}
+			app.Prompts.Uses(f.Prompt.Name, func(uses []protocol.PromptUse) {
+				if core.Untracked(cx, form) == f {
+					used.Set(uses)
+				}
+			})
+		})
 	})
-	setValue := func(name, v string) {
+	set := func(name, v string) {
 		next := maps.Clone(values.GetUntracked())
 		if next == nil {
 			next = map[string]string{}
@@ -41,35 +59,147 @@ func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
 		values.Set(next)
 	}
 	missing := func() []string {
-		f := form.Get()
+		f := form()
 		if f == nil {
 			return nil
 		}
 		return f.MissingFields(values.Get())
 	}
-	attach := func(field protocol.PromptField, files []state.CardFile) {
-		app.Prompts.AttachFiles(field, files, func(path string) {
-			setValue(field.Name, strings.Join(append(protocol.PromptFieldPaths(values.GetUntracked()[field.Name]), path), "\n"))
-		})
+	ready := func() bool { return len(missing()) == 0 && len(app.Prompts.Sending.Get()) == 0 && !listing.Get() }
+	return formdata.PromptForm{
+		Values: values.Get, Set: set, Missing: missing, Ready: ready,
+		Attach: func(field protocol.PromptField, files []state.CardFile) {
+			app.Prompts.AttachFiles(form, core.Untracked(cx, workspaceID), field, files, func(path string) {
+				set(field.Name, strings.Join(append(protocol.PromptFieldPaths(values.GetUntracked()[field.Name]), path), "\n"))
+			})
+		},
+		Detach: func(field protocol.PromptField, path string) {
+			set(field.Name, strings.Join(slices.DeleteFunc(protocol.PromptFieldPaths(values.GetUntracked()[field.Name]), func(p string) bool { return p == path }), "\n"))
+		},
+		Submit: func() {
+			if core.Untracked(cx, ready) {
+				submit(values.GetUntracked())
+			}
+		},
+		SubmitLabel: func() string {
+			if f := form(); f != nil && f.Action == state.PromptRun {
+				return locales.SavedPromptRun(cx)
+			}
+			return locales.SavedPromptInsert(cx)
+		},
+		Used: used.Get, Listing: listing, First: &core.Ref{},
+		Use: func(u protocol.PromptUse) {
+			f := core.Untracked(cx, form)
+			if f == nil {
+				return
+			}
+			app.Scope.Batch(func() {
+				values.Set(f.UseValues(u, core.Untracked(cx, workspaceID)))
+				listing.Set(false)
+			})
+		},
+		Forget: func(u protocol.PromptUse) {
+			app.Prompts.ForgetUse(u.Prompt, u.ID, func() {
+				left := slices.DeleteFunc(slices.Clone(used.GetUntracked()), func(o protocol.PromptUse) bool { return o.ID == u.ID })
+				app.Scope.Batch(func() {
+					used.Set(left)
+					if len(left) == 0 {
+						listing.Set(false)
+					}
+				})
+			})
+		},
 	}
-	detach := func(field protocol.PromptField, path string) {
-		setValue(field.Name, strings.Join(slices.DeleteFunc(protocol.PromptFieldPaths(values.GetUntracked()[field.Name]), func(p string) bool { return p == path }), "\n"))
-	}
-	ready := func() bool { return len(missing()) == 0 && len(app.Prompts.Sending.Get()) == 0 }
-	submit := func() {
-		if !core.Untracked(cx, ready) {
-			return
+}
+
+// promptFormBody has the fields of the form, or its earlier uses.
+func promptFormBody(cx *core.Scope, app *state.AppState, form func() *state.PromptForm, workspaceID func() string, f formdata.PromptForm, open func(sessionID string)) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		current := form()
+		if current == nil {
+			return nil
 		}
-		app.Prompts.Submit(values.GetUntracked())
-	}
-	submitLabel := func() string {
-		if f := form.Get(); f != nil && f.Action == state.PromptRun {
-			return locales.SavedPromptRun(cx)
+		return core.Show{When: f.Listing.Get, Then: func(cx *core.Scope) core.Node {
+			return promptUses(cx, app, current.Prompt, f, open)
+		}, Else: func(cx *core.Scope) core.Node {
+			rows, first := make([]core.Node, 0, len(current.Prompt.Fields)), f.First
+			for _, field := range current.Prompt.Fields {
+				value := func() string { return f.Values()[field.Name] }
+				if field.TakesFiles() {
+					rows = append(rows, promptFilesControl(cx, app, workspaceID, field, value, f.Attach, f.Detach))
+					continue
+				}
+				ref := (*core.Ref)(nil)
+				switch field.EffectiveType() {
+				case protocol.PromptFieldText, protocol.PromptFieldMultiline, protocol.PromptFieldNumber:
+					ref, first = first, nil
+				}
+				rows = append(rows, promptFieldControl(cx, field, ref, value, func(v string) { f.Set(field.Name, v) }, func(ev core.PasteEvent) {
+					files := state.PastedCardFiles(ev)
+					if to, ok := current.PasteField(core.Untracked(cx, f.Values), files); ok && len(files) > 0 {
+						f.Attach(to, files)
+					}
+				}))
+			}
+			return core.View{Style: core.Style{Gap: 12}, Children: rows}
+		}}
+	})
+}
+
+// promptUses lists what sp was filled in with before. A press fills it in again, and open shows the session that got it.
+func promptUses(cx *core.Scope, app *state.AppState, sp protocol.SavedPrompt, f formdata.PromptForm, open func(sessionID string)) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{TestID: "prompt-form-uses", Style: core.Style{Gap: 2}, Children: []core.Node{
+		core.Each(f.Used, func(u protocol.PromptUse) string { return u.ID }, func(cx *core.Scope, item func() protocol.PromptUse, _ func() int) core.Node {
+			use := core.Untracked(cx, item)
+			summary := cmp.Or(use.Summary(sp), "—")
+			detail := func() string {
+				if use.SessionTitle == "" {
+					return formdata.SearchDate(cx, use.At)
+				}
+				return formdata.SearchDate(cx, use.At) + " · " + use.SessionTitle
+			}
+			var trailing []core.Node
+			if use.SessionTitle != "" {
+				trailing = append(trailing, motion.IconButton{TestID: "prompt-form-use-open", Icon: lucide.ArrowUpRight, Size: 26, LabelFunc: func() string { return locales.SavedPromptUsedOpen(cx) }, OnPress: func() { open(use.SessionID) }})
+			}
+			trailing = append(trailing, motion.IconButton{TestID: "prompt-form-use-forget", Icon: lucide.Trash, Size: 26, LabelFunc: func() string { return locales.SavedPromptUsedForget(cx) }, OnPress: func() { f.Forget(use) }})
+			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: append([]core.Node{
+				base.Button{
+					TestID: "prompt-form-use", LabelFunc: func() string { return summary + ", " + detail() }, OnPress: func(core.PressEvent) { f.Use(use) },
+					Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 2, Padding: core.Symmetric(6, 8), CornerRadius: 6, Hover: &core.Style{Background: core.RGBA(0x808080, .12)}, FocusVisible: ui.FocusRing(-2)},
+					Children: []core.Node{
+						core.Text{Content: summary, MaxLines: 1, Style: core.Style{FontSize: 13}, StyleFunc: theme.Colored(colors.Text)},
+						core.Text{ContentFunc: detail, MaxLines: 1, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)},
+					},
+				},
+			}, trailing...)}
+		}),
+	}}
+}
+
+// promptUsesButton shows the earlier uses of the form's prompt, and the fields again. A prompt without any has none.
+func promptUsesButton(cx *core.Scope, f formdata.PromptForm) core.Node {
+	return core.Show{When: func() bool { return len(f.Used()) > 0 }, Then: func(cx *core.Scope) core.Node {
+		return motion.Action{
+			TestID: "prompt-form-used",
+			TextFunc: func() string {
+				if f.Listing.Get() {
+					return locales.SavedPromptUsedBack(cx)
+				}
+				return locales.SavedPromptUsed(cx)
+			},
+			Icon: lucide.RotateCcwClock, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { f.Listing.Set(!f.Listing.GetUntracked()) },
 		}
-		return locales.SavedPromptInsert(cx)
-	}
+	}}
+}
+
+// promptFormDialog collects a saved prompt's field values, then inserts the rendered prompt into the composer or runs it.
+func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
+	form := app.Prompts.Form
+	f := promptFormOf(cx, app, form.Get, app.SelectedWorkspaceID.Get, app.Prompts.Submit)
 	if s := sheetViews.Use(cx); s != nil {
-		return s.PromptForm(cx, app, formdata.PromptForm{Values: values.Get, Set: setValue, Attach: attach, Detach: detach, Missing: missing, Ready: ready, Submit: submit, SubmitLabel: submitLabel})
+		return s.PromptForm(cx, app, f)
 	}
 	return motion.Dialog{
 		TestID:    "prompt-form-dialog",
@@ -92,31 +222,14 @@ func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
 				form.Set(nil)
 			}
 		},
-		OnConfirm: submit,
-		Children: []core.Node{
-			core.Dynamic(func(cx *core.Scope) core.Node {
-				f := form.Get()
-				if f == nil {
-					return nil
-				}
-				rows := make([]core.Node, 0, len(f.Prompt.Fields))
-				for _, field := range f.Prompt.Fields {
-					value := func() string { return values.Get()[field.Name] }
-					if field.TakesFiles() {
-						rows = append(rows, promptFilesControl(cx, app, field, value, attach, detach))
-						continue
-					}
-					rows = append(rows, promptFieldControl(cx, field, value, func(v string) { setValue(field.Name, v) }, func(ev core.PasteEvent) {
-						files := state.PastedCardFiles(ev)
-						if to, ok := f.PasteField(values.GetUntracked(), files); ok && len(files) > 0 {
-							attach(to, files)
-						}
-					}))
-				}
-				return core.View{Style: core.Style{Gap: 12}, Children: rows}
-			}),
-		},
+		OnConfirm: f.Submit,
+		Children: []core.Node{promptFormBody(cx, app, form.Get, app.SelectedWorkspaceID.Get, f, func(id string) {
+			form.Set(nil)
+			app.OpenSession(id)
+		})},
 		Footer: []core.Node{
+			promptUsesButton(cx, f),
+			core.View{Style: core.Style{FlexGrow: 1}},
 			motion.Action{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Variant:  ui.ButtonGhost,
@@ -125,18 +238,18 @@ func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 			motion.Action{
 				TestID:   "prompt-form-submit",
-				TextFunc: submitLabel,
+				TextFunc: f.SubmitLabel,
 				Variant:  ui.ButtonPrimary,
 				Size:     ui.SizeSmall,
-				Disabled: func() bool { return !ready() },
-				OnPress:  submit,
+				Disabled: func() bool { return !f.Ready() },
+				OnPress:  f.Submit,
 			},
 		},
 	}
 }
 
 // promptFilesControl is the input for a field that takes files or pictures, which are picked, dropped on it or, for a picture, pasted.
-func promptFilesControl(cx *core.Scope, app *state.AppState, f protocol.PromptField, value func() string, attach func(protocol.PromptField, []state.CardFile), detach func(protocol.PromptField, string)) core.Node {
+func promptFilesControl(cx *core.Scope, app *state.AppState, workspaceID func() string, f protocol.PromptField, value func() string, attach func(protocol.PromptField, []state.CardFile), detach func(protocol.PromptField, string)) core.Node {
 	colors := ui.ColorsOf(cx)
 	testID := "prompt-form-field-" + f.Name
 	picture := f.Type == protocol.PromptFieldImage
@@ -149,10 +262,7 @@ func promptFilesControl(cx *core.Scope, app *state.AppState, f protocol.PromptFi
 		label += " *"
 	}
 	dropping := core.NewSignal(cx, false)
-	cwd := ""
-	if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil {
-		cwd = ws.Cwd
-	}
+	cwd := app.Prompts.WorkspaceDir(core.Untracked(cx, workspaceID))
 	return formdata.ModalField(cx, func() string { return label }, "", core.View{
 		TestID:          testID + "-files",
 		OnFileDragEnter: func() { dropping.Set(true) },
@@ -221,8 +331,8 @@ func promptFilesControl(cx *core.Scope, app *state.AppState, f protocol.PromptFi
 	})
 }
 
-// promptFieldControl is the input for one prompt field, by its type. Files pasted into a text go to paste.
-func promptFieldControl(cx *core.Scope, f protocol.PromptField, value func() string, set func(string), paste func(core.PasteEvent)) core.Node {
+// promptFieldControl is the input for one prompt field, by its type. ref is that of an input that is typed in, or nil. Files pasted into a text go to paste.
+func promptFieldControl(cx *core.Scope, f protocol.PromptField, ref *core.Ref, value func() string, set func(string), paste func(core.PasteEvent)) core.Node {
 	label := f.DisplayLabel()
 	if f.Required {
 		label += " *"
@@ -242,9 +352,9 @@ func promptFieldControl(cx *core.Scope, f protocol.PromptField, value func() str
 	case protocol.PromptFieldSelect:
 		control = motion.Select[string]{TestID: testID, Value: value, OnChange: set, Options: formdata.PromptFieldChoices(f), Label: f.DisplayLabel()}
 	case protocol.PromptFieldMultiline:
-		control = motion.Input{TestID: testID, Value: value, OnChange: set, OnPaste: paste, Multiline: true, Label: f.DisplayLabel(), Style: core.Style{MinHeight: core.Pt(84)}}
+		control = motion.Input{TestID: testID, Ref: ref, Value: value, OnChange: set, OnPaste: paste, Multiline: true, Label: f.DisplayLabel(), Style: core.Style{MinHeight: core.Pt(84)}}
 	case protocol.PromptFieldNumber:
-		control = motion.Input{TestID: testID, Value: value, OnChange: set, KeyboardType: core.KeyboardDecimal, Label: f.DisplayLabel(), Invalid: func() bool {
+		control = motion.Input{TestID: testID, Ref: ref, Value: value, OnChange: set, KeyboardType: core.KeyboardDecimal, Label: f.DisplayLabel(), Invalid: func() bool {
 			v := strings.TrimSpace(value())
 			_, err := strconv.ParseFloat(v, 64)
 			return v != "" && err != nil
@@ -260,7 +370,7 @@ func promptFieldControl(cx *core.Scope, f protocol.PromptField, value func() str
 			Style:     core.Style{Width: core.Pct(100)},
 		}
 	default:
-		control = motion.Input{TestID: testID, Value: value, OnChange: set, OnPaste: paste, Label: f.DisplayLabel()}
+		control = motion.Input{TestID: testID, Ref: ref, Value: value, OnChange: set, OnPaste: paste, Label: f.DisplayLabel()}
 	}
 	return formdata.ModalField(cx, func() string { return label }, "", control)
 }
@@ -667,6 +777,15 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 										}
 									},
 								},
+							},
+						},
+						core.Show{
+							When: func() bool { return desktop.IsAvailable(cx) && !app.Prompts.EditorNew.Get() && editor.Get() != nil },
+							Then: func(cx *core.Scope) core.Node {
+								return motion.FormSection{
+									FooterFunc: func() string { return locales.SavedPromptKeyDetail(cx) },
+									Children:   []core.Node{screens.PromptKeyRow(cx, app, state.PromptKeyID(core.Untracked(cx, editor.Get).Name), func() string { return locales.SavedPromptKey(cx) })},
+								}
 							},
 						},
 						core.Show{

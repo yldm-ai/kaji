@@ -375,3 +375,34 @@ func TestOnboardingTourOnPhone(t *testing.T) {
 		t.Error("the tour did not end")
 	}
 }
+
+// TestPromptHistoryOnPhone fills a prompt in as it was before, and removes that from its history.
+func TestPromptHistoryOnPhone(t *testing.T) {
+	app, st, cl := startPhone(t, core.Size{Width: 390, Height: 844}, 1)
+	ctx := t.Context()
+	prompt := protocol.SavedPrompt{Name: "greet", Title: "Greet", Body: "Greet {{who}}.", Fields: []protocol.PromptField{{Name: "who", Label: "Who"}}}
+	if _, err := cl.UpsertPrompt(ctx, prompt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.RenderPrompt(ctx, protocol.PromptRenderRequest{Name: "greet", Fields: map[string]string{"who": "Ada"}, Keep: true}); err != nil {
+		t.Fatal(err)
+	}
+	app.Post(func() { st.Prompts.Form.Set(&state.PromptForm{Prompt: prompt}) })
+	app.WaitFor("id:prompt-form-used", 5*time.Second)
+	app.Press("id:prompt-form-used")
+	app.WaitFor("id:prompt-form-uses >> text:Ada", 3*time.Second)
+	app.Press("id:prompt-form-use")
+	app.WaitForGone("id:prompt-form-use", 3*time.Second)
+	if got := app.Find("id:prompt-form-field-who").Text; got != "Ada" {
+		t.Fatalf("who = %q, want what it was before", got)
+	}
+	app.Press("id:prompt-form-used")
+	app.WaitFor("id:prompt-form-use-forget", 3*time.Second)
+	app.Press("id:prompt-form-use-forget")
+	app.WaitForGone("id:prompt-form-used", 5*time.Second)
+	if uses, err := cl.PromptUses(ctx, "greet"); err != nil || len(uses) != 0 {
+		t.Fatalf("history = %+v, %v", uses, err)
+	}
+	app.Press("id:prompt-form-submit")
+	app.WaitForGone("id:prompt-form-submit", 3*time.Second)
+}

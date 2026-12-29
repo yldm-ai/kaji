@@ -1731,6 +1731,8 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	s.clientHostID = host.ID
 	s.mu.Unlock()
 	s.Browser.registerBrowserHost(cl)
+	// Do not wait for the periodic presence loop: the daemon should know this device is back on the first connection.
+	s.writeHeartbeat()
 
 	// Before the connected status lets a waiting daemon update go ahead, find out whether it still applies to the daemon that answers now.
 	var ld *localdaemon.Handle
