@@ -162,6 +162,7 @@ type dictationStream struct {
 	resampler           *pcm16Resampler
 	received            map[int][]int16
 	scratchPCM          []int16
+	scratchPCMPtr       *[]int16
 	scratchResampled    []int16
 	scratchResampledPtr *[]int16
 	nextSeq             int
@@ -262,19 +263,22 @@ func (m *DictationManager) Start(owner string, req protocol.DictationStartReques
 
 	ctx, cancel := context.WithCancel(context.Background())
 	pending, pendingPtr := getPendingPCM()
+	scratchPCM, scratchPCMPtr := getScratchPCM()
 	st := &dictationStream{
-		id:         id,
-		owner:      owner,
-		format:     format,
-		site:       normalizeSite(req.Site),
-		language:   strings.TrimSpace(req.Language),
-		emit:       emit,
-		ctx:        ctx,
-		cancel:     cancel,
-		pending:    pending,
-		pendingPtr: pendingPtr,
-		ackSeq:     -1,
-		finalSeq:   -1,
+		id:            id,
+		owner:         owner,
+		format:        format,
+		site:          normalizeSite(req.Site),
+		language:      strings.TrimSpace(req.Language),
+		emit:          emit,
+		ctx:           ctx,
+		cancel:        cancel,
+		scratchPCM:    scratchPCM,
+		scratchPCMPtr: scratchPCMPtr,
+		pending:       pending,
+		pendingPtr:    pendingPtr,
+		ackSeq:        -1,
+		finalSeq:      -1,
 	}
 	if inputRate != dictationSampleRate {
 		st.resampler = newPCM16Resampler(inputRate, dictationSampleRate)
@@ -283,6 +287,7 @@ func (m *DictationManager) Start(owner string, req protocol.DictationStartReques
 		if m.recognize == nil {
 			cancel()
 			putPendingPCM(pendingPtr, pending)
+			putScratchPCM(scratchPCMPtr, scratchPCM)
 			return protocol.DictationStartResponse{}, errNoEveryAPI
 		}
 		st.live = make(chan []int16, liveBacklog)
@@ -702,6 +707,11 @@ func (m *DictationManager) cleanupLocked(st *dictationStream) {
 		putPendingPCM(st.pendingPtr, st.pending)
 		st.pending = nil
 		st.pendingPtr = nil
+	}
+	if st.scratchPCMPtr != nil {
+		putScratchPCM(st.scratchPCMPtr, st.scratchPCM)
+		st.scratchPCM = nil
+		st.scratchPCMPtr = nil
 	}
 	if st.scratchResampledPtr != nil {
 		putScratchPCM(st.scratchResampledPtr, st.scratchResampled)

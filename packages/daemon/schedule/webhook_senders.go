@@ -113,14 +113,10 @@ func standardHMACPoolFor(secret string) (*sync.Pool, error) {
 	return np, nil
 }
 
-func writeStringNoAlloc(w io.Writer, s string) {
-	if len(s) == 0 {
-		return
-	}
-	var buf [128]byte
+func writeStringToHMAC(sc *hmacScratch, s string) {
 	for len(s) > 0 {
-		n := copy(buf[:], s)
-		_, _ = w.Write(buf[:n])
+		n := copy(sc.strBuf[:], s)
+		_, _ = sc.mac.Write(sc.strBuf[:n])
 		s = s[n:]
 	}
 }
@@ -181,7 +177,7 @@ func verifyStripe(secret string, h http.Header, payload []byte, now time.Time) e
 	pool := hmacPoolFor(secret)
 	sc := pool.Get().(*hmacScratch)
 	sc.mac.Reset()
-	writeStringNoAlloc(sc.mac, ts)
+	writeStringToHMAC(sc, ts)
 	sc.tsBuf[0] = '.'
 	_, _ = sc.mac.Write(sc.tsBuf[:1])
 	_, _ = sc.mac.Write(payload)
@@ -204,7 +200,7 @@ func signStripe(secret, _ string, payload []byte, ts string) http.Header {
 	pool := hmacPoolFor(secret)
 	sc := pool.Get().(*hmacScratch)
 	sc.mac.Reset()
-	writeStringNoAlloc(sc.mac, ts)
+	writeStringToHMAC(sc, ts)
 	sc.tsBuf[0] = '.'
 	_, _ = sc.mac.Write(sc.tsBuf[:1])
 	_, _ = sc.mac.Write(payload)
@@ -229,7 +225,7 @@ func verifySlack(secret string, h http.Header, payload []byte, now time.Time) er
 	sc.mac.Reset()
 	sc.tsBuf[0], sc.tsBuf[1], sc.tsBuf[2] = 'v', '0', ':'
 	_, _ = sc.mac.Write(sc.tsBuf[:3])
-	writeStringNoAlloc(sc.mac, ts)
+	writeStringToHMAC(sc, ts)
 	sc.tsBuf[0] = ':'
 	_, _ = sc.mac.Write(sc.tsBuf[:1])
 	_, _ = sc.mac.Write(payload)
@@ -249,7 +245,7 @@ func signSlack(secret, _ string, payload []byte, ts string) http.Header {
 	sc.mac.Reset()
 	sc.tsBuf[0], sc.tsBuf[1], sc.tsBuf[2] = 'v', '0', ':'
 	_, _ = sc.mac.Write(sc.tsBuf[:3])
-	writeStringNoAlloc(sc.mac, ts)
+	writeStringToHMAC(sc, ts)
 	sc.tsBuf[0] = ':'
 	_, _ = sc.mac.Write(sc.tsBuf[:1])
 	_, _ = sc.mac.Write(payload)
@@ -284,10 +280,10 @@ func verifyStandard(secret string, h http.Header, payload []byte, now time.Time)
 	}
 	sc := pool.Get().(*hmacScratch)
 	sc.mac.Reset()
-	writeStringNoAlloc(sc.mac, id)
+	writeStringToHMAC(sc, id)
 	sc.tsBuf[0] = '.'
 	_, _ = sc.mac.Write(sc.tsBuf[:1])
-	writeStringNoAlloc(sc.mac, ts)
+	writeStringToHMAC(sc, ts)
 	_, _ = sc.mac.Write(sc.tsBuf[:1])
 	_, _ = sc.mac.Write(payload)
 	want := sc.mac.Sum(sc.sum[:0])
@@ -330,10 +326,10 @@ func signStandard(secret, id string, payload []byte, ts string) http.Header {
 	if err == nil {
 		sc := pool.Get().(*hmacScratch)
 		sc.mac.Reset()
-		writeStringNoAlloc(sc.mac, id)
+		writeStringToHMAC(sc, id)
 		sc.tsBuf[0] = '.'
 		_, _ = sc.mac.Write(sc.tsBuf[:1])
-		writeStringNoAlloc(sc.mac, ts)
+		writeStringToHMAC(sc, ts)
 		_, _ = sc.mac.Write(sc.tsBuf[:1])
 		_, _ = sc.mac.Write(payload)
 		copy(sum[:], sc.mac.Sum(sc.sum[:0]))
@@ -341,9 +337,9 @@ func signStandard(secret, id string, payload []byte, ts string) http.Header {
 		digest = sum[:]
 	} else {
 		mac := hmac.New(sha256.New, nil)
-		writeStringNoAlloc(mac, id)
+		_, _ = io.WriteString(mac, id)
 		mac.Write([]byte{'.'})
-		writeStringNoAlloc(mac, ts)
+		_, _ = io.WriteString(mac, ts)
 		mac.Write([]byte{'.'})
 		mac.Write(payload)
 		digest = mac.Sum(sum[:0])

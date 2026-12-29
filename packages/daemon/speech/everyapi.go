@@ -115,10 +115,22 @@ func asrFrame(kind, flags, encoding byte, payload []byte) []byte {
 	return append(b, payload...)
 }
 
+type asrDecodeScratch struct {
+	br     bytes.Reader
+	lr     io.LimitedReader
+	gunzip bytes.Buffer
+	zr     *gzip.Reader
+}
+
 var (
-	errASRFrame    = errors.New("speech recognition sent a message that Kaji cannot read")
-	asrGzipPool    sync.Pool
-	asrGunzipBuf   = sync.Pool{New: func() any { b := bytes.NewBuffer(make([]byte, 0, 1024)); return b }}
+	errASRFrame        = errors.New("speech recognition sent a message that Kaji cannot read")
+	asrDecodeScratchPl = sync.Pool{
+		New: func() any {
+			sc := &asrDecodeScratch{}
+			sc.gunzip.Grow(1024)
+			return sc
+		},
+	}
 	asrConfigFrame = func() []byte {
 		config, _ := jsonv2.Marshal(map[string]any{
 			"user":    map[string]any{"uid": "kaji"},
@@ -169,39 +181,40 @@ func parseASRResult(frame []byte) (text string, last bool, err error) {
 		return "", false, errASRFrame
 	}
 	payload := rest[:size]
-	var gunzipBuf *bytes.Buffer
-	if encoding&0xf == asrGzip && len(payload) > 0 {
-		br := bytes.NewReader(payload)
-		zr, _ := asrGzipPool.Get().(*gzip.Reader)
-		if zr == nil {
-			zr, err = gzip.NewReader(br)
+	last = flags&asrLast != 0
+	if len(payload) == 0 {
+		return "", last, nil
+	}
+	if encoding&0xf == asrGzip {
+		sc := asrDecodeScratchPl.Get().(*asrDecodeScratch)
+		defer func() {
+			if sc.gunzip.Cap() > 64<<10 {
+				sc.gunzip = bytes.Buffer{}
+			}
+			asrDecodeScratchPl.Put(sc)
+		}()
+		sc.br.Reset(payload)
+		if sc.zr == nil {
+			sc.zr, err = gzip.NewReader(&sc.br)
 		} else {
-			err = zr.Reset(br)
+			err = sc.zr.Reset(&sc.br)
 		}
 		if err != nil {
 			return "", false, errASRFrame
 		}
-		gunzipBuf = asrGunzipBuf.Get().(*bytes.Buffer)
-		gunzipBuf.Reset()
-		_, err = io.Copy(gunzipBuf, io.LimitReader(zr, asrMessageLimit))
-		cerr := zr.Close()
-		asrGzipPool.Put(zr)
-		if err != nil || (cerr != nil && gunzipBuf.Len() < asrMessageLimit) {
-			if gunzipBuf.Cap() <= 64<<10 {
-				asrGunzipBuf.Put(gunzipBuf)
-			}
+		sc.gunzip.Reset()
+		sc.lr.R = sc.zr
+		sc.lr.N = asrMessageLimit
+		_, err = sc.gunzip.ReadFrom(&sc.lr)
+		cerr := sc.zr.Close()
+		sc.lr.R = nil
+		if err != nil || (cerr != nil && sc.gunzip.Len() < asrMessageLimit) {
 			return "", false, errASRFrame
 		}
-		payload = gunzipBuf.Bytes()
-		defer func() {
-			if gunzipBuf.Cap() <= 64<<10 {
-				asrGunzipBuf.Put(gunzipBuf)
-			}
-		}()
-	}
-	last = flags&asrLast != 0
-	if len(payload) == 0 {
-		return "", last, nil
+		payload = sc.gunzip.Bytes()
+		if len(payload) == 0 {
+			return "", last, nil
+		}
 	}
 	var body struct {
 		Result struct {
@@ -294,8 +307,20 @@ func encodeASRAudioFrame(dst []byte, pending []int16, flags byte) []byte {
 	dst[0], dst[1], dst[2], dst[3] = asrVersion, asrAudio<<4|flags, 0, 0
 	binary.BigEndian.PutUint32(dst[4:8], uint32(payloadLen))
 	out := dst[8:]
-	for i, v := range pending {
-		binary.LittleEndian.PutUint16(out[2*i:], uint16(v))
+	n := len(pending)
+	if n > 0 {
+		_ = out[payloadLen-1]
+		i := 0
+		for ; i+3 < n; i += 4 {
+			v := uint64(uint16(pending[i])) |
+				uint64(uint16(pending[i+1]))<<16 |
+				uint64(uint16(pending[i+2]))<<32 |
+				uint64(uint16(pending[i+3]))<<48
+			binary.LittleEndian.PutUint64(out[2*i:], v)
+		}
+		for ; i < n; i++ {
+			binary.LittleEndian.PutUint16(out[2*i:], uint16(pending[i]))
+		}
 	}
 	return dst
 }

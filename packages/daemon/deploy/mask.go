@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
 	"github.com/nsgo-dev/nsgo-deployer"
 	"github.com/nsgo-dev/nsgo-deployer/platform/dockerhost"
@@ -180,12 +181,27 @@ type maskJSONKV struct {
 	end   int
 }
 
+var (
+	maskJSONDecodeOpts = jsonv2.JoinOptions(
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
+	maskJSONEncodeOpts = jsonv2.JoinOptions(
+		jsontext.AllowDuplicateNames(true),
+		jsontext.EscapeForHTML(true),
+		jsontext.EscapeForJS(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
+)
+
 type maskJSONState struct {
-	dec     jsontext.Decoder
-	enc     jsontext.Encoder
-	outBuf  bytes.Buffer
-	valBufs []bytes.Buffer
-	kvPool  []maskJSONKV
+	inReader bytes.Reader
+	dec      jsontext.Decoder
+	enc      jsontext.Encoder
+	outBuf   bytes.Buffer
+	valBufs  []bytes.Buffer
+	subEncs  []jsontext.Encoder
+	kvPool   []maskJSONKV
 }
 
 var maskJSONPool = sync.Pool{
@@ -244,14 +260,17 @@ func (st *maskJSONState) maskValueTo(enc *jsontext.Encoder, ws, added *secrets.R
 		for len(st.valBufs) <= depth {
 			st.valBufs = append(st.valBufs, bytes.Buffer{})
 		}
+		for len(st.subEncs) <= depth {
+			st.subEncs = append(st.subEncs, jsontext.Encoder{})
+		}
 		vbuf := &st.valBufs[depth]
 		vbuf.Reset()
+		subEnc := &st.subEncs[depth]
 		kvBase := len(st.kvPool)
 		defer func() {
 			clear(st.kvPool[kvBase:])
 			st.kvPool = st.kvPool[:kvBase]
 		}()
-		var subEnc jsontext.Encoder
 		for st.dec.PeekKind() != '}' {
 			ktok, err := st.dec.ReadToken()
 			if err != nil {
@@ -259,13 +278,8 @@ func (st *maskJSONState) maskValueTo(enc *jsontext.Encoder, ws, added *secrets.R
 			}
 			kMasked := redactAndPrint(ws, added, ktok.String(), "\t")
 			vStart := vbuf.Len()
-			subEnc.Reset(vbuf,
-				jsontext.AllowDuplicateNames(true),
-				jsontext.EscapeForHTML(true),
-				jsontext.EscapeForJS(true),
-				jsontext.AllowInvalidUTF8(true),
-			)
-			if err := st.maskValueTo(&subEnc, ws, added, depth+1); err != nil {
+			subEnc.Reset(vbuf, maskJSONEncodeOpts)
+			if err := st.maskValueTo(subEnc, ws, added, depth+1); err != nil {
 				return err
 			}
 			vb := vbuf.Bytes()
@@ -341,16 +355,9 @@ func maskJSON(ws, added *secrets.Redactor, raw json.RawMessage) json.RawMessage 
 			maskJSONPool.Put(st)
 		}
 	}()
-	st.dec.Reset(bytes.NewBuffer(raw),
-		jsontext.AllowDuplicateNames(true),
-		jsontext.AllowInvalidUTF8(true),
-	)
-	st.enc.Reset(&st.outBuf,
-		jsontext.AllowDuplicateNames(true),
-		jsontext.EscapeForHTML(true),
-		jsontext.EscapeForJS(true),
-		jsontext.AllowInvalidUTF8(true),
-	)
+	st.inReader.Reset(raw)
+	st.dec.Reset(&st.inReader, maskJSONDecodeOpts)
+	st.enc.Reset(&st.outBuf, maskJSONEncodeOpts)
 	if err := st.maskValueTo(&st.enc, ws, added, 0); err != nil {
 		return nil
 	}

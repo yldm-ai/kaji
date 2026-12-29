@@ -2,6 +2,7 @@ package remotedesktop
 
 import (
 	"bytes"
+	"encoding/binary"
 	"image"
 	"image/jpeg"
 	"math"
@@ -133,23 +134,48 @@ func scaleBox2xRGBA(dst, src *image.RGBA) {
 	sPix, dPix := src.Pix, dst.Pix
 
 	runRowStripes(dstH, dstW*dstH, func(yStart, yEnd int) {
+		rowSrcBytes := dstW * 8
+		rowDstBytes := dstW * 4
 		for y := yStart; y < yEnd; y++ {
 			s0 := srcBase + (y*2)*srcStride
 			s1 := s0 + srcStride
 			d := dstBase + y*dstStride
-			row0 := sPix[s0 : s0+dstW*8]
-			row1 := sPix[s1 : s1+dstW*8]
-			dRow := dPix[d : d+dstW*4]
-			for x := 0; x < dstW; x++ {
-				sx := x * 8
-				dx := x * 4
-				r0 := row0[sx : sx+8 : sx+8]
-				r1 := row1[sx : sx+8 : sx+8]
-				out := dRow[dx : dx+4 : dx+4]
-				out[0] = byte((uint32(r0[0]) + uint32(r0[4]) + uint32(r1[0]) + uint32(r1[4]) + 2) >> 2)
-				out[1] = byte((uint32(r0[1]) + uint32(r0[5]) + uint32(r1[1]) + uint32(r1[5]) + 2) >> 2)
-				out[2] = byte((uint32(r0[2]) + uint32(r0[6]) + uint32(r1[2]) + uint32(r1[6]) + 2) >> 2)
-				out[3] = byte((uint32(r0[3]) + uint32(r0[7]) + uint32(r1[3]) + uint32(r1[7]) + 2) >> 2)
+			row0 := sPix[s0 : s0+rowSrcBytes]
+			row1 := sPix[s1 : s1+rowSrcBytes]
+			dRow := dPix[d : d+rowDstBytes]
+			x := 0
+			sx := 0
+			dx := 0
+			for ; x+1 < dstW; x += 2 {
+				p0a := binary.LittleEndian.Uint64(row0[sx:])
+				p1a := binary.LittleEndian.Uint64(row1[sx:])
+				p0b := binary.LittleEndian.Uint64(row0[sx+8:])
+				p1b := binary.LittleEndian.Uint64(row1[sx+8:])
+
+				ra := ((p0a & 0xff) + ((p0a >> 32) & 0xff) + (p1a & 0xff) + ((p1a >> 32) & 0xff) + 2) >> 2
+				ga := (((p0a >> 8) & 0xff) + ((p0a >> 40) & 0xff) + ((p1a >> 8) & 0xff) + ((p1a >> 40) & 0xff) + 2) >> 2
+				ba := (((p0a >> 16) & 0xff) + ((p0a >> 48) & 0xff) + ((p1a >> 16) & 0xff) + ((p1a >> 48) & 0xff) + 2) >> 2
+				aa := (((p0a >> 24) & 0xff) + (p0a >> 56) + ((p1a >> 24) & 0xff) + (p1a >> 56) + 2) >> 2
+				outA := uint32(ra) | uint32(ga)<<8 | uint32(ba)<<16 | uint32(aa)<<24
+
+				rb := ((p0b & 0xff) + ((p0b >> 32) & 0xff) + (p1b & 0xff) + ((p1b >> 32) & 0xff) + 2) >> 2
+				gb := (((p0b >> 8) & 0xff) + ((p0b >> 40) & 0xff) + ((p1b >> 8) & 0xff) + ((p1b >> 40) & 0xff) + 2) >> 2
+				bb := (((p0b >> 16) & 0xff) + ((p0b >> 48) & 0xff) + ((p1b >> 16) & 0xff) + ((p1b >> 48) & 0xff) + 2) >> 2
+				ab := (((p0b >> 24) & 0xff) + (p0b >> 56) + ((p1b >> 24) & 0xff) + (p1b >> 56) + 2) >> 2
+				outB := uint32(rb) | uint32(gb)<<8 | uint32(bb)<<16 | uint32(ab)<<24
+
+				binary.LittleEndian.PutUint64(dRow[dx:], uint64(outA)|uint64(outB)<<32)
+				sx += 16
+				dx += 8
+			}
+			if x < dstW {
+				p0 := binary.LittleEndian.Uint64(row0[sx:])
+				p1 := binary.LittleEndian.Uint64(row1[sx:])
+				r := ((p0 & 0xff) + ((p0 >> 32) & 0xff) + (p1 & 0xff) + ((p1 >> 32) & 0xff) + 2) >> 2
+				g := (((p0 >> 8) & 0xff) + ((p0 >> 40) & 0xff) + ((p1 >> 8) & 0xff) + ((p1 >> 40) & 0xff) + 2) >> 2
+				b := (((p0 >> 16) & 0xff) + ((p0 >> 48) & 0xff) + ((p1 >> 16) & 0xff) + ((p1 >> 48) & 0xff) + 2) >> 2
+				a := (((p0 >> 24) & 0xff) + (p0 >> 56) + ((p1 >> 24) & 0xff) + (p1 >> 56) + 2) >> 2
+				binary.LittleEndian.PutUint32(dRow[dx:], uint32(r)|uint32(g)<<8|uint32(b)<<16|uint32(a)<<24)
 			}
 		}
 	})

@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"sync"
 	"time"
 
 	jsonv2 "github.com/go-json-experiment/json"
@@ -18,12 +19,21 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+type followerReadScratch struct {
+	lineBuf []byte
+}
+
 var (
 	eventJSONMarshalOpts   = jsonv1.DefaultOptionsV1()
 	eventJSONUnmarshalOpts = jsonv2.JoinOptions(
 		jsonv1.DefaultOptionsV1(),
 		jsonv1.ReportErrorsWithLegacySemantics(false),
 	)
+	followerReadPool = sync.Pool{
+		New: func() any {
+			return &followerReadScratch{}
+		},
+	}
 )
 
 // Follower reads the file of a Receiver, or the events of a Feed, and hands each event on once, also over restarts: a second file, the cursor, has the last event that was handed on. Events older than protocol.StaleEventAge come as one summary, unless they are important, and the most severe come first (mostUrgent).
@@ -218,8 +228,24 @@ func (f *Follower) readOn() (out []followedLine, err error) {
 	} else {
 		f.reader.Reset(f.file)
 	}
+	sc := followerReadPool.Get().(*followerReadScratch)
+	defer func() {
+		if cap(sc.lineBuf) > 256<<10 {
+			sc.lineBuf = nil
+		}
+		followerReadPool.Put(sc)
+	}()
 	for {
-		line, err := f.reader.ReadBytes('\n')
+		line, err := f.reader.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			sc.lineBuf = append(sc.lineBuf[:0], line...)
+			for errors.Is(err, bufio.ErrBufferFull) {
+				var frag []byte
+				frag, err = f.reader.ReadSlice('\n')
+				sc.lineBuf = append(sc.lineBuf, frag...)
+			}
+			line = sc.lineBuf
+		}
 		if errors.Is(err, io.EOF) {
 			// A line without an end is still being written.
 			return out, nil
@@ -232,6 +258,9 @@ func (f *Follower) readOn() (out []followedLine, err error) {
 		if jsonv2.Unmarshal(line, &l, eventJSONUnmarshalOpts) == nil {
 			body := []byte(l.Body)
 			if jsonv2.Unmarshal(body, &head, eventJSONUnmarshalOpts) == nil && head.ID != "" {
+				if out == nil {
+					out = make([]followedLine, 0, 16)
+				}
 				out = append(out, followedLine{head: head, body: body, offset: f.offset})
 			}
 		}

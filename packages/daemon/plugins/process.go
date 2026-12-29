@@ -21,6 +21,7 @@ import (
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
 	jsonv1 "github.com/go-json-experiment/json/v1"
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -325,14 +326,28 @@ type pooledPluginEncoder struct {
 	enc *jsontext.Encoder
 }
 
-var pluginSendEncPool = sync.Pool{
-	New: func() any {
-		pe := &pooledPluginEncoder{}
-		pe.buf.Grow(512)
-		pe.enc = jsontext.NewEncoder(&pe.buf, pluginJSONMarshalOpts)
-		return pe
-	},
-}
+var (
+	pluginSendEncPool = sync.Pool{
+		New: func() any {
+			pe := &pooledPluginEncoder{}
+			pe.buf.Grow(512)
+			pe.enc = jsontext.NewEncoder(&pe.buf, pluginJSONMarshalOpts)
+			return pe
+		},
+	}
+	pluginWriteDonePool = sync.Pool{
+		New: func() any {
+			return make(chan error, 1)
+		},
+	}
+	pluginSendTimerPool = sync.Pool{
+		New: func() any {
+			t := time.NewTimer(pluginRequestTimeout)
+			t.Stop()
+			return t
+		},
+	}
+)
 
 func (pe *pooledPluginEncoder) release() {
 	if pe.buf.Cap() <= 64*1024 {
@@ -343,9 +358,62 @@ func (pe *pooledPluginEncoder) release() {
 
 // send writes a message that no caller waits on.
 func (p *pluginProcess) send(msg map[string]any) error {
-	ctx, cancel := context.WithTimeout(context.Background(), pluginRequestTimeout)
-	defer cancel()
-	return p.sendContext(ctx, msg)
+	pe := pluginSendEncPool.Get().(*pooledPluginEncoder)
+	handedOver := false
+	defer func() {
+		if !handedOver {
+			pe.release()
+		}
+	}()
+	pe.buf.Reset()
+	pe.enc.Reset(&pe.buf, pluginJSONMarshalOpts)
+	if err := jsonv2.MarshalEncode(pe.enc, msg); err != nil {
+		return err
+	}
+	payload := pe.buf.Bytes()
+	var timer *time.Timer
+	select {
+	case p.writeSlot <- struct{}{}:
+	default:
+		timer = pluginSendTimerPool.Get().(*time.Timer)
+		timer.Reset(pluginRequestTimeout)
+		select {
+		case p.writeSlot <- struct{}{}:
+		case <-timer.C:
+			pluginSendTimerPool.Put(timer)
+			return fmt.Errorf("plugin %s does not read its input: %w", p.pluginID, context.DeadlineExceeded)
+		}
+	}
+	if !p.alive() {
+		<-p.writeSlot
+		if timer != nil {
+			timer.Stop()
+			pluginSendTimerPool.Put(timer)
+		}
+		return fmt.Errorf("plugin %s is not running", p.pluginID)
+	}
+	handedOver = true
+	written := pluginWriteDonePool.Get().(chan error)
+	go func() {
+		_, err := p.stdin.Write(payload)
+		pe.release()
+		<-p.writeSlot
+		written <- err
+	}()
+	if timer == nil {
+		timer = pluginSendTimerPool.Get().(*time.Timer)
+		timer.Reset(pluginRequestTimeout)
+	}
+	select {
+	case err := <-written:
+		timer.Stop()
+		pluginSendTimerPool.Put(timer)
+		pluginWriteDonePool.Put(written)
+		return err
+	case <-timer.C:
+		pluginSendTimerPool.Put(timer)
+		return fmt.Errorf("plugin %s does not read its input: %w", p.pluginID, context.DeadlineExceeded)
+	}
 }
 
 // sendContext writes a message to the plugin, and gives up when ctx ends: a plugin that does not read its input blocks the write once the pipe is full. A write that has begun goes on, because half a message would spoil the next one.
@@ -373,7 +441,7 @@ func (p *pluginProcess) sendContext(ctx context.Context, msg map[string]any) err
 		return fmt.Errorf("plugin %s is not running", p.pluginID)
 	}
 	handedOver = true
-	written := make(chan error, 1)
+	written := pluginWriteDonePool.Get().(chan error)
 	go func() {
 		_, err := p.stdin.Write(payload)
 		pe.release()
@@ -382,6 +450,7 @@ func (p *pluginProcess) sendContext(ctx context.Context, msg map[string]any) err
 	}()
 	select {
 	case err := <-written:
+		pluginWriteDonePool.Put(written)
 		return err
 	case <-ctx.Done():
 		return fmt.Errorf("plugin %s does not read its input: %w", p.pluginID, ctx.Err())
@@ -422,11 +491,152 @@ func (p *pluginProcess) call(ctx context.Context, msg map[string]any) (json.RawM
 	}
 }
 
+// tryDispatchFastJSON decodes and dispatches high-frequency plugin messages using gjson
+// without allocating a full processMessage via reflection. Returns handled=false to fall back
+// to jsonv2.Unmarshal for control messages or unexpected shapes.
+func (p *pluginProcess) tryDispatchFastJSON(trimmed []byte) (handled bool) {
+	if !gjson.ValidBytes(trimmed) {
+		return false
+	}
+	root := gjson.ParseBytes(trimmed)
+	if !root.IsObject() {
+		return false
+	}
+	var typ, level, message, reqID, errMsg, subID, expID string
+	var outputRaw, eventRaw string
+	var hasType, complexMsg bool
+	root.ForEach(func(k, v gjson.Result) bool {
+		switch k.Str {
+		case "type":
+			if v.Type != gjson.String {
+				complexMsg = true
+				return false
+			}
+			typ = v.Str
+			hasType = true
+		case "level":
+			if v.Type != gjson.String && v.Type != gjson.Null {
+				complexMsg = true
+				return false
+			}
+			level = v.Str
+		case "message":
+			if v.Type != gjson.String && v.Type != gjson.Null {
+				complexMsg = true
+				return false
+			}
+			message = v.Str
+		case "requestId":
+			if v.Type != gjson.String && v.Type != gjson.Null {
+				complexMsg = true
+				return false
+			}
+			reqID = v.Str
+		case "error":
+			if v.Type != gjson.String && v.Type != gjson.Null {
+				complexMsg = true
+				return false
+			}
+			errMsg = v.Str
+		case "output":
+			outputRaw = v.Raw
+		case "subscriptionId":
+			if v.Type != gjson.String && v.Type != gjson.Null {
+				complexMsg = true
+				return false
+			}
+			subID = v.Str
+		case "event":
+			eventRaw = v.Raw
+		case "exposureId":
+			if v.Type != gjson.String && v.Type != gjson.Null {
+				complexMsg = true
+				return false
+			}
+			expID = v.Str
+		default:
+			if strings.EqualFold(k.Str, "type") || strings.EqualFold(k.Str, "level") ||
+				strings.EqualFold(k.Str, "message") || strings.EqualFold(k.Str, "requestId") ||
+				strings.EqualFold(k.Str, "error") || strings.EqualFold(k.Str, "output") ||
+				strings.EqualFold(k.Str, "subscriptionId") || strings.EqualFold(k.Str, "event") ||
+				strings.EqualFold(k.Str, "exposureId") {
+				complexMsg = true
+				return false
+			}
+		}
+		return true
+	})
+	if complexMsg || !hasType || typ == "" {
+		return false
+	}
+	switch typ {
+	case "log":
+		var text string
+		if level != "" {
+			text = "[" + level + "] " + message
+		} else {
+			text = strings.Clone(message)
+		}
+		p.logs.add("stdout", text)
+		return true
+	case "result", "error":
+		p.mu.Lock()
+		ch := p.pending[reqID]
+		p.mu.Unlock()
+		if ch == nil {
+			return true
+		}
+		var reply processReply
+		if typ == "error" {
+			reply = processReply{err: errors.New(strings.Clone(errMsg))}
+		} else if outputRaw != "" {
+			reply = processReply{output: json.RawMessage(bytes.Clone([]byte(outputRaw)))}
+		}
+		select {
+		case ch <- reply:
+		default:
+			p.logs.add("kaji", "ignored duplicate reply for "+strings.Clone(reqID))
+		}
+		return true
+	case "subscription.event":
+		var ev json.RawMessage
+		if eventRaw != "" {
+			ev = json.RawMessage(bytes.Clone([]byte(eventRaw)))
+		}
+		p.mgr.subscriptionEvent(p.pluginID, strings.Clone(subID), ev)
+		return true
+	case "subscription.closed":
+		p.mgr.subscriptionClosed(strings.Clone(subID), strings.Clone(errMsg))
+		return true
+	case "fatal":
+		ownedErr := strings.Clone(errMsg)
+		p.mu.Lock()
+		p.lastErr = ownedErr
+		p.mu.Unlock()
+		p.logs.add("stderr", "fatal: "+ownedErr)
+		return true
+	case "tunnel.closed":
+		ownedErr := strings.Clone(errMsg)
+		if ownedErr == "" {
+			ownedErr = "tunnel closed"
+		}
+		ownedExp := strings.Clone(expID)
+		p.deliverTunnel(ownedExp, tunnelEvent{err: errors.New(ownedErr)})
+		p.mgr.tunnelClosed(ownedExp)
+		return true
+	default:
+		return false
+	}
+}
+
 func (p *pluginProcess) readLoop(r io.Reader) {
 	lines := stdiorpc.NewLineReader(r)
 	for line := range lines.Lines() {
 		trimmed := bytes.TrimSpace(line)
 		if len(trimmed) == 0 {
+			continue
+		}
+		if trimmed[0] == '{' && p.tryDispatchFastJSON(trimmed) {
 			continue
 		}
 		var msg processMessage

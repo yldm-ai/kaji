@@ -19,28 +19,41 @@ func parsePmsetOnBattery(out string) (bool, bool) {
 
 // parseIoregIdleSeconds reads HIDIdleTime (nanoseconds since the last keyboard or mouse input) from `ioreg -c IOHIDSystem`.
 func parseIoregIdleSeconds(out string) (int64, bool) {
-	const prefix = `"HIDIdleTime" = `
-	i := strings.Index(out, prefix)
-	if i < 0 {
-		return 0, false
+	// Anchor on "IdleTime\" = " rather than leading `"` so SIMD strings.Index skips
+	// hundreds of unrelated quoted properties in ioreg output.
+	const (
+		lead   = `"HID`
+		anchor = `IdleTime" = `
+	)
+	search := 0
+	for search < len(out) {
+		rel := strings.Index(out[search:], anchor)
+		if rel < 0 {
+			return 0, false
+		}
+		pos := search + rel
+		if pos >= len(lead) && out[pos-len(lead):pos] == lead {
+			s := out[pos+len(anchor):]
+			start := 0
+			for start < len(s) && (s[start] == ' ' || s[start] == '\t' || s[start] == '\r' || s[start] == '\n') {
+				start++
+			}
+			end := start
+			for end < len(s) && s[end] != ' ' && s[end] != '\t' && s[end] != '\r' && s[end] != '\n' {
+				end++
+			}
+			if start == end {
+				return 0, false
+			}
+			ns, err := strconv.ParseInt(s[start:end], 10, 64)
+			if err != nil || ns < 0 {
+				return 0, false
+			}
+			return ns / int64(time.Second), true
+		}
+		search = pos + 1
 	}
-	s := out[i+len(prefix):]
-	start := 0
-	for start < len(s) && (s[start] == ' ' || s[start] == '\t' || s[start] == '\r' || s[start] == '\n') {
-		start++
-	}
-	end := start
-	for end < len(s) && s[end] != ' ' && s[end] != '\t' && s[end] != '\r' && s[end] != '\n' {
-		end++
-	}
-	if start == end {
-		return 0, false
-	}
-	ns, err := strconv.ParseInt(s[start:end], 10, 64)
-	if err != nil || ns < 0 {
-		return 0, false
-	}
-	return ns / int64(time.Second), true
+	return 0, false
 }
 
 // powerSupply is one entry of Linux /sys/class/power_supply.

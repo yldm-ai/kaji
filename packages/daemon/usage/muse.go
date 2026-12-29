@@ -3,7 +3,6 @@
 package usage
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"math"
@@ -14,8 +13,7 @@ import (
 	"sync"
 	"time"
 
-	jsonv2 "github.com/go-json-experiment/json"
-	"github.com/go-json-experiment/json/jsontext"
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/msp"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -101,65 +99,30 @@ func (s *Service) probeMuse(ctx context.Context, agg localAgg) reading {
 	return snap
 }
 
-// optFloat64 decodes a nullable JSON number without a per-field heap allocation.
+// optFloat64 holds a nullable JSON number without a per-field heap allocation.
 type optFloat64 struct {
 	val float64
 	set bool
 }
 
-func (o *optFloat64) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	tok, err := dec.ReadToken()
-	if err != nil {
-		return err
-	}
-	switch tok.Kind() {
-	case 'n':
-		o.val, o.set = 0, false
-		return nil
-	case '0':
-		v, err := tok.Float()
-		if err != nil {
-			return err
-		}
-		o.val, o.set = v, true
-		return nil
-	default:
-		return errors.New("expected number or null")
-	}
-}
-
 type antigravityBucket struct {
-	ID                string     `json:"id"`
-	Name              string     `json:"name"`
-	Window            string     `json:"window"`
-	RemainingFraction optFloat64 `json:"remaining_fraction"`
-	ResetTime         string     `json:"reset_time"`
-	Disabled          bool       `json:"disabled"`
+	ID                string
+	Name              string
+	Window            string
+	RemainingFraction optFloat64
+	ResetTime         string
+	Disabled          bool
 }
 
 type antigravityGroup struct {
-	Name    string              `json:"name"`
-	Buckets []antigravityBucket `json:"buckets"`
+	Name    string
+	Buckets []antigravityBucket
 }
 
-type antigravityCommand struct {
-	Name string `json:"name"`
-	Data struct {
-		Groups []antigravityGroup `json:"groups"`
-	} `json:"data"`
-}
-
-// antigravityUsage is the JSON `agy -p /usage --output-format json` prints.
-type antigravityUsage struct {
-	Status   string              `json:"status"`
-	Error    string              `json:"error"`
-	Response string              `json:"response"`
-	Command  *antigravityCommand `json:"command"`
-}
-
-var antigravityUsagePool = sync.Pool{
+var antigravityGroupsPool = sync.Pool{
 	New: func() any {
-		return &antigravityUsage{Command: &antigravityCommand{}}
+		g := make([]antigravityGroup, 0, 8)
+		return &g
 	},
 }
 
@@ -201,58 +164,176 @@ func trimRemainingSuffix(s string) string {
 // errAntigravityAPIKey marks an agy signed in with an API key, which has no subscription quota.
 var errAntigravityAPIKey = errors.New("Antigravity reports quota only for Google sign-in. API key billing has no subscription quota.")
 
+var errAntigravityUnreadable = errors.New("agy returned unreadable usage output")
+
 // parseAntigravityUsage maps agy's usage buckets to windows, as Paseo plugins/antigravity-provider/server/usage.ts does.
 func parseAntigravityUsage(out []byte) ([]protocol.UsageMetric, error) {
-	data := antigravityUsagePool.Get().(*antigravityUsage)
-	cmd := data.Command
-	data.Status = ""
-	data.Error = ""
-	data.Response = ""
-	if cmd == nil {
-		cmd = &antigravityCommand{}
+	if !gjson.ValidBytes(out) {
+		return nil, errAntigravityUnreadable
 	}
-	cmd.Name = ""
-	for i := range cmd.Data.Groups {
-		cmd.Data.Groups[i].Name = ""
-		clear(cmd.Data.Groups[i].Buckets)
-		cmd.Data.Groups[i].Buckets = cmd.Data.Groups[i].Buckets[:0]
+	root := gjson.ParseBytes(out)
+	if !root.IsObject() {
+		return nil, errAntigravityUnreadable
 	}
-	cmd.Data.Groups = cmd.Data.Groups[:0]
-	data.Command = nil
-	defer func() {
-		if data.Command != nil {
-			cmd = data.Command
+	statusRes := root.Get("status")
+	if statusRes.Exists() && statusRes.Type != gjson.Null && statusRes.Type != gjson.String {
+		return nil, errAntigravityUnreadable
+	}
+	status := statusRes.Str
+	if status != "SUCCESS" {
+		errRes := root.Get("error")
+		if errRes.Exists() && errRes.Type != gjson.Null && errRes.Type != gjson.String {
+			return nil, errAntigravityUnreadable
 		}
-		if cap(cmd.Data.Groups) <= 64 {
-			data.Command = cmd
-			antigravityUsagePool.Put(data)
+		respRes := root.Get("response")
+		if respRes.Exists() && respRes.Type != gjson.Null && respRes.Type != gjson.String {
+			return nil, errAntigravityUnreadable
 		}
-	}()
-
-	// Pre-attach pooled cmd only when "command" appears; otherwise nil preserves exact missing-command error.
-	if bytes.Contains(out, []byte(`"command"`)) {
-		data.Command = cmd
-	}
-	if err := jsonv2.Unmarshal(out, data); err != nil {
-		return nil, errors.New("agy returned unreadable usage output")
-	}
-	if data.Status != "SUCCESS" {
-		msg := data.Error
+		msg := errRes.Str
 		if msg == "" {
-			msg = data.Response
+			msg = respRes.Str
 		}
 		if msg == "" {
-			msg = "agy usage returned " + data.Status
+			msg = "agy usage returned " + status
 		}
 		if apiKeySignIn.MatchString(msg) {
 			return nil, errAntigravityAPIKey
 		}
 		return nil, errors.New(msg)
 	}
-	if data.Command == nil {
+	cmdRes := root.Get("command")
+	if !cmdRes.Exists() || cmdRes.Type == gjson.Null {
 		return nil, errors.New("agy did not return usage data")
 	}
-	return buildAntigravityMetrics(data.Command.Data.Groups, false)
+	if !cmdRes.IsObject() {
+		return nil, errAntigravityUnreadable
+	}
+	dataRes := cmdRes.Get("data")
+	if dataRes.Exists() && dataRes.Type != gjson.Null && !dataRes.IsObject() {
+		return nil, errAntigravityUnreadable
+	}
+	groupsRes := dataRes.Get("groups")
+	if groupsRes.Exists() && groupsRes.Type != gjson.Null && !groupsRes.IsArray() {
+		return nil, errAntigravityUnreadable
+	}
+
+	gp := antigravityGroupsPool.Get().(*[]antigravityGroup)
+	groups := (*gp)[:0]
+	defer func() {
+		for i := range groups {
+			groups[i].Name = ""
+			clear(groups[i].Buckets)
+			groups[i].Buckets = groups[i].Buckets[:0]
+		}
+		if cap(groups) <= 64 {
+			*gp = groups[:0]
+			antigravityGroupsPool.Put(gp)
+		}
+	}()
+
+	var parseErr error
+	groupsRes.ForEach(func(_, gRes gjson.Result) bool {
+		if !gRes.IsObject() {
+			parseErr = errAntigravityUnreadable
+			return false
+		}
+		idx := len(groups)
+		if idx < cap(groups) {
+			groups = groups[:idx+1]
+		} else {
+			groups = append(groups, antigravityGroup{})
+		}
+		g := &groups[idx]
+		g.Name = ""
+		g.Buckets = g.Buckets[:0]
+		gRes.ForEach(func(gk, gv gjson.Result) bool {
+			switch gk.Str {
+			case "name":
+				if gv.Type != gjson.Null && gv.Type != gjson.String {
+					parseErr = errAntigravityUnreadable
+					return false
+				}
+				g.Name = gv.Str
+			case "buckets":
+				if gv.Type == gjson.Null {
+					return true
+				}
+				if !gv.IsArray() {
+					parseErr = errAntigravityUnreadable
+					return false
+				}
+				gv.ForEach(func(_, bRes gjson.Result) bool {
+					if !bRes.IsObject() {
+						parseErr = errAntigravityUnreadable
+						return false
+					}
+					var bk antigravityBucket
+					bRes.ForEach(func(fk, fv gjson.Result) bool {
+						switch fk.Str {
+						case "id":
+							if fv.Type != gjson.Null && fv.Type != gjson.String {
+								parseErr = errAntigravityUnreadable
+								return false
+							}
+							bk.ID = fv.Str
+						case "name":
+							if fv.Type != gjson.Null && fv.Type != gjson.String {
+								parseErr = errAntigravityUnreadable
+								return false
+							}
+							bk.Name = fv.Str
+						case "window":
+							if fv.Type != gjson.Null && fv.Type != gjson.String {
+								parseErr = errAntigravityUnreadable
+								return false
+							}
+							bk.Window = fv.Str
+						case "reset_time":
+							if fv.Type != gjson.Null && fv.Type != gjson.String {
+								parseErr = errAntigravityUnreadable
+								return false
+							}
+							bk.ResetTime = fv.Str
+						case "remaining_fraction":
+							switch fv.Type {
+							case gjson.Null:
+								bk.RemainingFraction = optFloat64{}
+							case gjson.Number:
+								bk.RemainingFraction = optFloat64{val: fv.Num, set: true}
+							default:
+								parseErr = errAntigravityUnreadable
+								return false
+							}
+						case "disabled":
+							switch fv.Type {
+							case gjson.Null:
+								bk.Disabled = false
+							case gjson.True:
+								bk.Disabled = true
+							case gjson.False:
+								bk.Disabled = false
+							default:
+								parseErr = errAntigravityUnreadable
+								return false
+							}
+						}
+						return true
+					})
+					if parseErr != nil {
+						return false
+					}
+					g.Buckets = append(g.Buckets, bk)
+					return true
+				})
+			}
+			return parseErr == nil
+		})
+		return parseErr == nil
+	})
+	if parseErr != nil {
+		return nil, parseErr
+	}
+	return buildAntigravityMetrics(groups, true)
 }
 
 func buildAntigravityMetrics(groups []antigravityGroup, copySlices bool) ([]protocol.UsageMetric, error) {

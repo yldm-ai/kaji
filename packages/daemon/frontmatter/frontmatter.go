@@ -5,16 +5,42 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 )
 
-// clipRunes caps a one-line description.
-const clipRunes = 120
+const (
+	// clipRunes caps a one-line description.
+	clipRunes = 120
 
-var utf8BOM = []byte("\uFEFF")
+	frontCacheSlots     = 256
+	maxCachedFrontBytes = 16 << 10
+)
+
+type frontCacheEntry struct {
+	hash    uint64
+	raw     []byte
+	entries []Field
+	err     error
+}
+
+var (
+	utf8BOM       = []byte("\uFEFF")
+	frontHashSeed = maphash.MakeSeed()
+	frontCache    [frontCacheSlots]atomic.Pointer[frontCacheEntry]
+	quoteBufPool  = sync.Pool{
+		New: func() any {
+			b := new(bytes.Buffer)
+			b.Grow(512)
+			return b
+		},
+	}
+)
 
 func isOpenDelim(line []byte) bool {
 	s, e := 0, len(line)
@@ -77,50 +103,93 @@ func Fields(content []byte) (map[string]string, []byte, error) {
 	if !ok {
 		return map[string]string{}, body, nil
 	}
+	if len(front) <= maxCachedFrontBytes {
+		h := maphash.Bytes(frontHashSeed, front)
+		slot := h & (frontCacheSlots - 1)
+		if cached := frontCache[slot].Load(); cached != nil && cached.hash == h && bytes.Equal(cached.raw, front) {
+			if cached.err != nil {
+				return map[string]string{}, body, cached.err
+			}
+			out := make(map[string]string, len(cached.entries))
+			for _, f := range cached.entries {
+				out[f.Name] = f.Value
+			}
+			return out, body, nil
+		}
+		entries, err := parseFieldsYAML(front)
+		frontCache[slot].Store(&frontCacheEntry{
+			hash:    h,
+			raw:     bytes.Clone(front),
+			entries: entries,
+			err:     err,
+		})
+		if err != nil {
+			return map[string]string{}, body, err
+		}
+		out := make(map[string]string, len(entries))
+		for _, f := range entries {
+			out[f.Name] = f.Value
+		}
+		return out, body, nil
+	}
+	entries, err := parseFieldsYAML(front)
+	if err != nil {
+		return map[string]string{}, body, err
+	}
+	out := make(map[string]string, len(entries))
+	for _, f := range entries {
+		out[f.Name] = f.Value
+	}
+	return out, body, nil
+}
+
+func parseFieldsYAML(front []byte) ([]Field, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(front, &doc); err != nil {
 		// Claude Code command files commonly carry unquoted values that are not valid YAML, such as `argument-hint: [pr-number] [priority]`; quote such values and parse once more before giving up.
 		doc = yaml.Node{}
 		if retryErr := yaml.Unmarshal(quoteInvalidValues(front), &doc); retryErr != nil {
-			return map[string]string{}, body, err
+			return nil, err
 		}
 	}
 	if len(doc.Content) == 0 {
-		return map[string]string{}, body, nil
+		return nil, nil
 	}
 	root := doc.Content[0]
 	if root.Kind == yaml.ScalarNode && root.Tag == "!!null" {
-		return map[string]string{}, body, nil
+		return nil, nil
 	}
 	if root.Kind != yaml.MappingNode {
-		return map[string]string{}, body, errors.New("front matter must be a YAML mapping")
+		return nil, errors.New("front matter must be a YAML mapping")
 	}
 	pairs := root.Content
-	out := make(map[string]string, len(pairs)/2)
+	entries := make([]Field, 0, len(pairs)/2)
+	seen := make(map[string]struct{}, len(pairs)/2)
 	for i := 0; i+1 < len(pairs); i += 2 {
 		if pairs[i].Tag == "!!merge" {
 			var nodes map[string]yaml.Node
 			if err := yaml.Unmarshal(front, &nodes); err != nil {
 				if retryErr := yaml.Unmarshal(quoteInvalidValues(front), &nodes); retryErr != nil {
-					return map[string]string{}, body, err
+					return nil, err
 				}
 			}
-			out = make(map[string]string, len(nodes))
+			merged := make([]Field, 0, len(nodes))
 			for key, node := range nodes {
-				out[key] = nodeText(&node)
+				merged = append(merged, Field{Name: key, Value: nodeText(&node)})
 			}
-			return out, body, nil
+			return merged, nil
 		}
 		key := pairs[i].Value
 		if pairs[i].Kind != yaml.ScalarNode {
 			key = nodeText(pairs[i])
 		}
-		if _, dup := out[key]; dup {
-			return map[string]string{}, body, fmt.Errorf("front matter: duplicate key %q", key)
+		if _, dup := seen[key]; dup {
+			return nil, fmt.Errorf("front matter: duplicate key %q", key)
 		}
-		out[key] = nodeText(pairs[i+1])
+		seen[key] = struct{}{}
+		entries = append(entries, Field{Name: key, Value: nodeText(pairs[i+1])})
 	}
-	return out, body, nil
+	return entries, nil
 }
 
 // Field is one top-level key of front matter with its text.
@@ -296,9 +365,13 @@ func mayBeInvalidYAMLValue(v []byte) bool {
 
 // quoteInvalidValues single-quotes the value of every top-level `key: value` line that is not valid YAML on its own, leaving indented lines (nested keys, block scalar content) untouched.
 func quoteInvalidValues(front []byte) []byte {
-	var b bytes.Buffer
-	b.Grow(len(front) + 32)
+	b := quoteBufPool.Get().(*bytes.Buffer)
+	b.Reset()
+	if b.Cap() < len(front)+32 {
+		b.Grow(len(front) + 32)
+	}
 	rest := front
+	var probe yaml.Node
 	for len(rest) > 0 {
 		var line []byte
 		if nl := bytes.IndexByte(rest, '\n'); nl >= 0 {
@@ -314,7 +387,7 @@ func quoteInvalidValues(front []byte) []byte {
 		key, rawVal, ok := bytes.Cut(line, []byte{':'})
 		value := bytes.TrimSpace(rawVal)
 		if ok && len(key) > 0 && len(bytes.TrimSpace(key)) == len(key) && key[0] != '#' && len(value) > 0 && mayBeInvalidYAMLValue(value) {
-			var probe map[string]any
+			probe = yaml.Node{}
 			if yaml.Unmarshal(line, &probe) != nil {
 				b.Write(key)
 				b.WriteString(": '")
@@ -332,5 +405,9 @@ func quoteInvalidValues(front []byte) []byte {
 		b.Write(line)
 		b.WriteByte('\n')
 	}
-	return b.Bytes()
+	out := bytes.Clone(b.Bytes())
+	if b.Cap() <= 64<<10 {
+		quoteBufPool.Put(b)
+	}
+	return out
 }
