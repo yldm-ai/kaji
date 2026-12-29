@@ -23,56 +23,16 @@ var copyFileBufPool = sync.Pool{
 	},
 }
 
-func parseCopyTime(s string) (time.Time, bool) {
-	// Format: "20060102-150405.000" (19 bytes)
-	if len(s) != 19 || s[8] != '-' || s[15] != '.' {
-		return time.Time{}, false
-	}
-	year, ok := parse4Digits(s, 0)
-	if !ok {
-		return time.Time{}, false
-	}
-	month, ok := parse2Digits(s, 4)
-	if !ok || month < 1 || month > 12 {
-		return time.Time{}, false
-	}
-	day, ok := parse2Digits(s, 6)
-	if !ok || day < 1 || day > 31 {
-		return time.Time{}, false
-	}
-	hour, ok := parse2Digits(s, 9)
-	if !ok || hour > 23 {
-		return time.Time{}, false
-	}
-	min, ok := parse2Digits(s, 11)
-	if !ok || min > 59 {
-		return time.Time{}, false
-	}
-	sec, ok := parse2Digits(s, 13)
-	if !ok || sec > 59 {
-		return time.Time{}, false
-	}
-	d0, d1, d2 := s[16]-'0', s[17]-'0', s[18]-'0'
-	if d0 > 9 || d1 > 9 || d2 > 9 {
-		return time.Time{}, false
-	}
-	ms := int(d0)*100 + int(d1)*10 + int(d2)
-	t := time.Date(year, time.Month(month), day, hour, min, sec, ms*1_000_000, time.UTC)
-	if t.Month() != time.Month(month) || t.Day() != day {
-		return time.Time{}, false
-	}
-	return t, true
-}
-
 func parseCopyName(name string) (at time.Time, reason string, ok bool) {
 	if len(name) < len("kaji-")+len(copyTime)+len(copySuffix) || !strings.HasPrefix(name, "kaji-") || !strings.HasSuffix(name, copySuffix) {
 		return time.Time{}, "", false
 	}
 	rest := name[len("kaji-"):]
-	at, ok = parseCopyTime(rest[:len(copyTime)])
-	if !ok {
+	parsed, err := time.Parse(copyTime, rest[:len(copyTime)])
+	if err != nil {
 		return time.Time{}, "", false
 	}
+	at = parsed
 	rawReason := rest[len(copyTime) : len(rest)-len(copySuffix)]
 	for len(rawReason) > 0 && rawReason[0] == '-' {
 		rawReason = rawReason[1:]

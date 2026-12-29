@@ -301,7 +301,7 @@ func promptFilesControl(cx *core.Scope, app *state.AppState, workspaceID func() 
 						}
 						var picked []state.CardFile
 						for _, file := range files {
-							picked = append(picked, state.CardFile{Path: file.Path})
+							picked = append(picked, state.CardFileOf(file))
 						}
 						attach(f, picked)
 					})

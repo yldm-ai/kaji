@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/chatapp"
 	"github.com/yldm-ai/kaji/packages/daemon/schedule"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -197,6 +198,11 @@ func (s *Service) handleSlackDelivery(ctx context.Context, conn protocol.BotConn
 		return ConnectorDeliveryResult{Ignored: true, Reason: fmt.Sprintf("slack user %q is not in Who Can Ask allowlist", caller)}, nil
 	}
 
+	all, err := s.reachesAll(conn, chatapp.Person{ID: caller})
+	if err != nil {
+		return ConnectorDeliveryResult{}, err
+	}
+
 	// Slack reports a mention in a channel that the app reads as an app_mention and as a message, and repeats either when the answer takes more than three seconds.
 	delivery := ""
 	if env.Event.TS != "" {
@@ -219,7 +225,7 @@ func (s *Service) handleSlackDelivery(ctx context.Context, conn protocol.BotConn
 		strings.TrimSpace(env.Event.Text),
 	)
 	from := eventOf(conn, "", "")
-	if env.Event.ChannelType == "im" {
+	if env.Event.ChannelType == "im" && all {
 		from = nil
 	}
 	res, err := s.chat(ctx, protocol.BotChatRequest{

@@ -65,29 +65,29 @@ func TestPass8StoreSessionCodecAndCacheParity(t *testing.T) {
 	now := time.Date(2026, 12, 26, 12, 0, 0, 123456000, time.UTC)
 	snap := sampleSessionWithProgressAndLimits(now)
 
-	// 1. Fast JSON encode must be byte-for-byte identical to encoding/json.Marshal.
+	// 1. Store JSON encode must be byte-for-byte identical to encoding/json.Marshal.
 	wantJSON, err := json.Marshal(&snap)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gotJSON, ok := appendSessionSnapshotJSONFast(nil, &snap)
-	if !ok {
-		t.Fatal("appendSessionSnapshotJSONFast returned ok=false for session with Progress, Limits, and Finish.Kept")
+	gotJSON, err := marshalStoreJSONBuf(nil, &snap)
+	if err != nil {
+		t.Fatalf("marshalStoreJSONBuf: %v", err)
 	}
 	if !bytes.Equal(gotJSON, wantJSON) {
-		t.Fatalf("fast session JSON mismatch:\n got: %s\nwant: %s", gotJSON, wantJSON)
+		t.Fatalf("session JSON mismatch:\n got: %s\nwant: %s", gotJSON, wantJSON)
 	}
 
-	// 2. Fast JSON decode must match encoding/json.Unmarshal.
+	// 2. Store JSON decode must match encoding/json.Unmarshal.
 	var gotDecoded, wantDecoded protocol.SessionSnapshot
-	if !parseSessionSnapshotFast(string(gotJSON), &gotDecoded) {
-		t.Fatal("parseSessionSnapshotFast returned ok=false")
+	if err := unmarshalStoreJSONString(string(gotJSON), &gotDecoded); err != nil {
+		t.Fatalf("unmarshalStoreJSONString: %v", err)
 	}
 	if err := json.Unmarshal(wantJSON, &wantDecoded); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(gotDecoded, wantDecoded) {
-		t.Fatalf("fast decode mismatch:\n got: %+v\nwant: %+v", gotDecoded, wantDecoded)
+		t.Fatalf("decode mismatch:\n got: %+v\nwant: %+v", gotDecoded, wantDecoded)
 	}
 
 	// 3. Store cache must cache sessions with Progress/Limits and isolate mutations.

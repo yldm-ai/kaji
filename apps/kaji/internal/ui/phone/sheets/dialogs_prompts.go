@@ -144,7 +144,7 @@ func promptFilesRows(cx *core.Scope, app *state.AppState, field protocol.PromptF
 				}
 				var picked []state.CardFile
 				for _, file := range files {
-					picked = append(picked, state.CardFile{Path: file.Path})
+					picked = append(picked, state.CardFileOf(file))
 				}
 				f.Attach(field, picked)
 			})

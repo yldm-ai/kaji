@@ -370,7 +370,7 @@ func KajiAgentKeyStaysWithItsService(t *testing.T) {
 	app.Clear("id:kaji-agent-url")
 	app.Type("id:kaji-agent-url", second.URL+"/v1")
 	app.Press("id:kaji-agent-save")
-	app.WaitFor("id:provider-detail-dialog >> text:401", 10*time.Second)
+	app.WaitFor("id:provider-detail-dialog >> text:"+locales.In("en").TurnSignIn("Kaji"), 10*time.Second)
 	if leaked.Load() {
 		t.Fatal("the second service got the key of the first")
 	}

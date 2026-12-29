@@ -3,14 +3,27 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// fullAccessProvider is the demo provider with full access as its default mode, as those that run through EveryAPI have.
+type fullAccessProvider struct{ *providers.MockProvider }
+
+func (fullAccessProvider) ID() string { return "free" }
+
+func (p fullAccessProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
+	snap := p.MockProvider.Snapshot(ctx)
+	snap.Provider, snap.DefaultModeID = p.ID(), protocol.SessionModeFullAccess
+	return snap
+}
 
 func TestWorkspaceFromIssueCLI(t *testing.T) {
 	installReviewGH(t)
@@ -23,7 +36,7 @@ func TestWorkspaceFromIssueCLI(t *testing.T) {
 	t.Setenv("JIRA_USER", "ann@example.com")
 	t.Setenv("JIRA_API_TOKEN", "token")
 	repo, _ := newShipRepo(t)
-	c, cl := startAreaDaemon(t, "")
+	c, cl := startAreaDaemon(t, "", fullAccessProvider{providers.NewMockProvider()})
 	ctx := t.Context()
 
 	create := func(args ...string) []string {
@@ -72,8 +85,8 @@ func TestWorkspaceFromIssueCLI(t *testing.T) {
 	if ws.Kind != protocol.WorkspaceKindWorktree || ws.Branch != "issue-3" || ws.Title != "#3 Leak" {
 		t.Fatalf("workspace = %+v", ws)
 	}
-	if a, prompt := started(ws); a.Provider != "demo" || prompt != "Resolve github issue #3: Leak\n\nFuel" {
-		t.Fatalf("session of %s got %q", a.Provider, prompt)
+	if a, prompt := started(ws); a.Provider != "demo" || a.Mode != protocol.SessionModeDefault || prompt != "Resolve github issue #3: Leak\n\nFuel" {
+		t.Fatalf("session of %s in %s got %q", a.Provider, a.Mode, prompt)
 	}
 
 	// With --project alone the issue is looked up in the project's directory, and a title or branch of one's own stays.
@@ -87,5 +100,10 @@ func TestWorkspaceFromIssueCLI(t *testing.T) {
 	c.run(&list, "workspace", "create", "--project", ws.ProjectID, "--base", "main", "--issue", "3", "--new-branch", "leak-again", "--provider", "demo")
 	if list[0].Branch != "leak-again" || list[0].Title != "#3 Leak" {
 		t.Fatalf("workspace = %+v", list[0])
+	}
+	// The session starts in the default mode of its provider.
+	c.run(&list, "workspace", "create", "--project", ws.ProjectID, "--base", "main", "--issue", "3", "--new-branch", "leak-freely", "--provider", "free")
+	if a, _ := started(list[0]); a.Mode != protocol.SessionModeFullAccess {
+		t.Fatalf("session of %s starts in %q", a.Provider, a.Mode)
 	}
 }

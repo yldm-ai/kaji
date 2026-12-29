@@ -5689,6 +5689,8 @@ browserDownloadFailed:
   message: "无法下载 {name}：{error}"
 browserDownloadPageClosed:
   message: "网页已关闭"
+browserTrustCertificate:
+  message: "在此标签页中信任 {host}"
 browserLoadFailed:
   message: "无法打开此网页"
 browserRecentPages:
@@ -7026,6 +7028,8 @@ botsConnectorOwnFolder:
   message: "机器人自己的文件夹"
 botsConnectorNoProject:
   message: "未选择项目"
+botsReachesAll:
+  message: 所有项目和对话
 botsMayDecide:
   message: 可在聊天中批准
 botsMayDecideForwarded:

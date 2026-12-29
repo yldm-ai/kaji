@@ -900,7 +900,7 @@ func BoardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 								}
 								var picked []state.CardFile
 								for _, f := range files {
-									picked = append(picked, state.CardFile{Path: f.Path})
+									picked = append(picked, state.CardFileOf(f))
 								}
 								attach(picked)
 							})

@@ -76,6 +76,14 @@ func (s *AppState) setEntryLinks(id string, hosts []protocol.ConnectedHost) {
 	}
 }
 
+// pushEntryLinks is setEntryLinks for a list that host id sent by itself, which is newer than one that is being read.
+func (s *AppState) pushEntryLinks(id string, hosts []protocol.ConnectedHost) {
+	if id != "" && id == s.activeVia() {
+		s.entryLinkPushes++
+		s.setEntryLinks(id, hosts)
+	}
+}
+
 // knownHosts is the list of a daemon that answered, which is not nil when it is linked to none.
 func knownHosts(hosts []protocol.ConnectedHost) []protocol.ConnectedHost {
 	if hosts == nil {

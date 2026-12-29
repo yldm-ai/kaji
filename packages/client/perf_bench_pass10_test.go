@@ -239,15 +239,15 @@ func TestPass10ClientFastDecodersExactParity(t *testing.T) {
 	}
 
 	rawCS, _ := json.Marshal(csEv)
-	if !likeJSON(t, rawCS, parseFastCheckoutStatusEvent) {
-		t.Fatal("expected parseFastCheckoutStatusEvent to take realistic payload")
+	if !likeJSON[protocol.CheckoutStatusEvent](t, rawCS) {
+		t.Fatal("expected jsonUnmarshal to decode realistic CheckoutStatusEvent payload")
 	}
 	rawWS, _ := json.Marshal(ws)
-	if !likeJSON(t, rawWS, parseFastWorkspace) {
-		t.Fatal("expected parseFastWorkspace to take realistic payload")
+	if !likeJSON[protocol.Workspace](t, rawWS) {
+		t.Fatal("expected jsonUnmarshal to decode realistic Workspace payload")
 	}
 	rawSnap, _ := json.Marshal(snap)
-	if !likeJSON(t, rawSnap, parseFastSessionSnapshot) {
-		t.Fatal("expected parseFastSessionSnapshot to take realistic payload")
+	if !likeJSON[protocol.SessionSnapshot](t, rawSnap) {
+		t.Fatal("expected jsonUnmarshal to decode realistic SessionSnapshot payload")
 	}
 }

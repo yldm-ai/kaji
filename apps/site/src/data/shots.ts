@@ -29,9 +29,9 @@ const shot = (large: string, small: string, width: number, height: number): Shot
 export const SHOTS = {
   hero: shot(hero, heroSmall, 2400, 1500),
   crew: shot(crew, crewSmall, 2400, 1500),
-  review: shot(review, reviewSmall, 1712, 684),
-  control: shot(control, controlSmall, 1712, 1070),
-  board: shot(board, boardSmall, 2272, 1048),
+  review: shot(review, reviewSmall, 1652, 1080),
+  control: shot(control, controlSmall, 1652, 640),
+  board: shot(board, boardSmall, 2200, 850),
   gate: shot(gate, gateSmall, 2400, 1600),
   waterfront: shot(waterfront, waterfrontSmall, 2000, 1333),
   guild: shot(guild, guildSmall, 1600, 1067),

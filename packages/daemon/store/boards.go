@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -88,7 +87,7 @@ func (s *Store) GetBoard(id string) (protocol.Board, bool, error) {
 		return protocol.Board{}, false, err
 	}
 	var b protocol.Board
-	if err := json.Unmarshal(raw, &b); err != nil {
+	if err := unmarshalStoreJSON(raw, &b); err != nil {
 		return b, true, err
 	}
 	if s.cache != nil {
@@ -214,7 +213,7 @@ func (s *Store) GetBoardCard(id string) (protocol.BoardCard, bool, error) {
 		return protocol.BoardCard{}, false, err
 	}
 	var c protocol.BoardCard
-	if err := json.Unmarshal(raw, &c); err != nil {
+	if err := unmarshalStoreJSON(raw, &c); err != nil {
 		return c, true, err
 	}
 	if s.cache != nil {
@@ -306,7 +305,7 @@ func scanJSONRows[T any](s *Store, table string, rows *sql.Rows) ([]T, error) {
 			return nil, err
 		}
 		var v T
-		if err := json.Unmarshal(raw, &v); err != nil {
+		if err := unmarshalStoreJSON(raw, &v); err != nil {
 			s.tellUnreadable(table, id, err)
 			continue
 		}

@@ -22,11 +22,12 @@ func otherHostWorkspaces(cx *core.Scope, app *state.AppState, onDismiss func()) 
 	return core.Show{
 		When: func() bool { return len(app.OtherHosts(app.SidebarFilter.Get())) > 0 && !archived() },
 		Then: func(cx *core.Scope) core.Node {
+			hosts := sidebar.HoldHosts(cx, app, app.OtherHosts)
 			return core.View{
 				TestID: "sidebar-other-hosts",
 				Style:  core.Style{Gap: 2, Margin: core.Edges{Top: 12}},
 				Children: []core.Node{
-					core.EachFunc(func() []state.HostGroup { return app.OtherHosts(app.SidebarFilter.Get()) }, func(h state.HostGroup) string { return h.ID }, sidebar.EqualHostGroup,
+					core.EachFunc(hosts, func(h state.HostGroup) string { return h.ID }, sidebar.EqualHostGroup,
 						func(cx *core.Scope, item func() state.HostGroup, _ func() int) core.Node {
 							return otherHost(cx, app, item, onDismiss)
 						}),

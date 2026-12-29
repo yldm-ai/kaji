@@ -9,7 +9,7 @@ git config user.name test
 git config user.email test@example.invalid
 git config commit.gpgsign false
 git config tag.gpgsign false
-mkdir -p apps/kaji packages/protocol
+mkdir -p apps/kaji apps/ade packages/protocol
 
 # commit commits the version $1 with the title $2 and the text $3, on the day $day.
 day=1
@@ -116,6 +116,12 @@ commit 1.0.0.0
 [[ $("$script" HEAD studio) == 0.1.0.101 ]]
 git tag studio-v0.1.0.101
 expect 'a Studio release does not consume a desktop release' 1.0.0.102
+git tag v1.0.0.102
+git mv apps/kaji/nsgo.yaml apps/ade/nsgo.yaml
+git commit -qm 'refactor: move the desktop app'
+expect 'the desktop app at its new place' 1.0.0.103
+git mv apps/ade/nsgo.yaml apps/kaji/nsgo.yaml
+git commit -qm 'refactor: move it back'
 day=9
 commit 1.0.0.0 'feat(studio): add a room'
 [[ $("$script" HEAD studio) == 0.1.1.100 ]]

@@ -360,19 +360,19 @@ func BenchmarkRecordJSONCodec_NewFields(b *testing.B) {
 
 	b.Run("MarshalSession_NewFields", func(b *testing.B) {
 		b.ReportAllocs()
-		var buf []byte
 		for range b.N {
-			buf, err = marshalSessionSnapshotBuf(buf[:0], &snap)
-			if err != nil {
+			pb, buf, err := encodePooledJSON(&snap)
+			if err != nil || len(buf) == 0 {
 				b.Fatal(err)
 			}
+			putPooledJSON(pb)
 		}
 	})
 	b.Run("UnmarshalSession_NewFields", func(b *testing.B) {
 		b.ReportAllocs()
 		for range b.N {
 			var dst protocol.SessionSnapshot
-			if err := unmarshalSessionSnapshotFast(rawStr, &dst); err != nil {
+			if err := unmarshalStoreJSONString(rawStr, &dst); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -404,20 +404,19 @@ func BenchmarkTimelineJSONCodec_NewFields(b *testing.B) {
 
 	b.Run("MarshalTimeline_NewFields", func(b *testing.B) {
 		b.ReportAllocs()
-		var buf []byte
 		for range b.N {
-			buf, err = marshalTimelineItemBuf(buf[:0], &item)
-			if err != nil {
+			pb, buf, err := encodePooledJSON(&item)
+			if err != nil || len(buf) == 0 {
 				b.Fatal(err)
 			}
+			putPooledJSON(pb)
 		}
 	})
 	b.Run("UnmarshalTimeline_NewFields", func(b *testing.B) {
 		b.ReportAllocs()
 		for range b.N {
 			var dst protocol.TimelineItem
-			var slab detailSlab
-			if err := unmarshalTimelineItemFast(rawStr, &dst, &slab); err != nil {
+			if err := unmarshalStoreJSONString(rawStr, &dst); err != nil {
 				b.Fatal(err)
 			}
 		}
