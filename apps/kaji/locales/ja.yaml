@@ -3513,6 +3513,8 @@ timelineNoPrompts:
   message: プロンプトはまだありません
 workspaceMarkRead:
   message: 既読にする
+workspaceMarkAllRead:
+  message: すべて既読にする
 workspaceMarkUnread:
   message: 未読にする
 inboxNeedsYou:
