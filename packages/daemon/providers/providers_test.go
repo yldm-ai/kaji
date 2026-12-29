@@ -141,6 +141,8 @@ func TestHelperProcess(t *testing.T) {
 		runFakeCodexAppServer(true)
 	case "codex-app-server-instructions":
 		runFakeCodexInstructionsServer()
+	case "codex-app-server-models":
+		runFakeCodexModelsServer()
 	case "opencode-v2":
 		runFakeOpenCode2()
 	case "muse":
