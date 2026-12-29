@@ -51,11 +51,12 @@ type copiedChat struct {
 	Rows    []protocol.TimelineRow `json:"rows"`
 }
 
-// shownChat is a kept conversation on screen: the computer it is of, when it was kept, and the messages that came from the copy.
+// shownChat is a kept conversation on screen: the computer it is of, when it was kept, whether it has older messages that were not, and the messages that came from the copy.
 type shownChat struct {
-	host string
-	at   time.Time
-	seqs map[int64]bool
+	host  string
+	at    time.Time
+	older bool
+	seqs  map[int64]bool
 }
 
 // chatMark tells whether a conversation changed since it was written.
@@ -155,6 +156,11 @@ func (k *PhoneCopyState) ChatAt(sessionID string) time.Time {
 		return time.Time{}
 	}
 	return k.chats.Get()[sessionID].at
+}
+
+// OlderAway reports whether conversation sessionID shows a copy that begins after its first messages (tracked).
+func (k *PhoneCopyState) OlderAway(sessionID string) bool {
+	return k != nil && k.chats.Get()[sessionID].older
 }
 
 // start shows what the app kept, once the computers are known, and keeps what they send from then on.
@@ -270,7 +276,7 @@ func (k *PhoneCopyState) showChat(sessionID string) {
 			if !k.enabled() || k.epoch(host) != epoch || s.ActiveHostID.GetUntracked() != host || read || len(sig.GetUntracked()) > 0 {
 				return
 			}
-			shown := shownChat{host: host, at: c.At, seqs: make(map[int64]bool, len(c.Rows))}
+			shown := shownChat{host: host, at: c.At, older: c.Older, seqs: make(map[int64]bool, len(c.Rows))}
 			for _, r := range c.Rows {
 				shown.seqs[r.Sequence] = true
 			}

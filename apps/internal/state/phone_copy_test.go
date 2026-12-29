@@ -100,6 +100,9 @@ func TestPhoneShowsWhatItKept(t *testing.T) {
 		t.Fatal("the copy does not say from when it is")
 	}
 	// Leaving the screen without having heard from the computer keeps the copy as it is.
+	if core.Untracked(s.Scope, func() bool { return s.PhoneCopy.OlderAway(ag) }) {
+		t.Fatal("a whole conversation counts as one without its first messages")
+	}
 	before := keptFiles(t, dir)
 	app.Post(s.PhoneCopy.write)
 	app.Settle()
@@ -120,6 +123,38 @@ func TestPhoneShowsWhatItKept(t *testing.T) {
 		}
 		seen[r.Sequence] = true
 	}
+}
+
+// A copy that begins after the first messages of its conversation says so, until the computer sends them.
+func TestACopyWithoutTheFirstMessagesSaysSo(t *testing.T) {
+	d, owner := startPairingDaemon(t)
+	_, ag := startTalk(t, owner)
+	// The two do not fit a copy together.
+	long := strings.Repeat("Rename it. ", copiedChatBytes*2/3/len("Rename it. "))
+	told(t, owner, ag, long)
+	told(t, owner, ag, long)
+	told(t, owner, ag, "Rename the parser")
+	address := strings.TrimSuffix(strings.TrimPrefix(d.WSURL(), "ws://"), "/ws")
+	far := startSwitchedHost(t)
+	far.target.Store(&address)
+	host, dir := HostEntry{ID: "far", Name: "Studio", URL: "ws://" + far.addr + "/ws"}, t.TempDir()
+	olderAway := func(s *AppState) bool {
+		return core.Untracked(s.Scope, func() bool { return s.PhoneCopy.OlderAway(ag) })
+	}
+	if first, _ := readOnce(t, dir, host, ag, "Rename the parser"); olderAway(first) {
+		t.Fatal("what the computer sent counts as a copy")
+	}
+
+	far.target.Store(nil)
+	s, app := startKeepingPhone(t, dir, "far", host)
+	app.Post(func() { s.OpenSession(ag) })
+	app.WaitUntil(20*time.Second, func() bool { return shows(s, ag, "Rename the parser") })
+	if !olderAway(s) {
+		t.Fatal("nothing says that older messages are missing")
+	}
+	far.target.Store(&address)
+	go s.ConnectHost(host)
+	app.WaitUntil(20*time.Second, func() bool { return !olderAway(s) })
 }
 
 // What was kept goes at once when the user turns it off, removes the computer or the computer takes the pairing back, also from the screen.

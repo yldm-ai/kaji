@@ -107,6 +107,7 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 				},
 				Children: []core.Node{core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), Gap: threadGap}, Children: []core.Node{
 					t.older(cx),
+					t.olderAway(cx),
 					t.earlierWork(cx),
 					t.rules(cx),
 					core.EachFunc(t.entries.Get, func(e chatview.PhoneEntry) workspace.ChatEntryKey {
@@ -219,6 +220,13 @@ func (t *phoneThread) older(cx *core.Scope) core.Node {
 	loading := func() bool { v := t.View.Get(); return v != nil && v.LoadingOlder.Get() }
 	return core.Show{When: loading, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "thread-older", Style: core.Style{Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{ui.Spinner{Size: 20, LineWidth: 2, Tint: t.colors.Faint}}}
+	}}
+}
+
+// olderAway says above a copy that the conversation began before it.
+func (t *phoneThread) olderAway(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool { return t.App.PhoneCopy.OlderAway(t.SessionID()) }, Then: func(cx *core.Scope) core.Node {
+		return core.View{TestID: "thread-older-away", Style: core.Style{AlignItems: core.AlignCenter}, Children: []core.Node{phone.Label(func() string { return locales.ThreadOlderAway(cx) }, phone.TypeMeta, t.colors.Faint, 0)}}
 	}}
 }
 
