@@ -44,7 +44,7 @@ type swarmInput struct {
 	MaxWorkers       int          `json:"maxWorkers,omitempty" jsonschema:"Fewer workers to run at once than the limit in the tool's description. Omit it to let Kaji add and remove workers with the load of the computers"`
 	Provider         string       `json:"provider,omitempty" jsonschema:"Provider ID or provider/model of the workers; omitted: your own provider and model, or the ones the user chose for subagents"`
 	Model            string       `json:"model,omitempty" jsonschema:"Optional model ID"`
-	ModeID           string       `json:"modeId,omitempty" jsonschema:"Session mode of the workers, at most your own; omitted: your own"`
+	ModeID           string       `json:"modeId,omitempty" jsonschema:"Session mode of the workers, at most your own; omitted or default: your own; supervised waits for a person to approve commands"`
 	ThinkingOptionID string       `json:"thinkingOptionId,omitempty" jsonschema:"Thinking option ID from list_models"`
 	Canvas           *canvasInput `json:"canvas,omitempty" jsonschema:"Set it only to let the workers paint one picture together instead of changing code, or to choose the size of your shared canvas for that. Workers have their pointers on the canvas without it"`
 	Retries          *int         `json:"retries,omitempty" jsonschema:"How often a worker that fails goes on by itself, in the same session after a growing pause, before you hear of the error: 0 to 5, 2 when omitted"`
@@ -279,7 +279,7 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 	}
 	sw.BaseSHA, sw.RemoteURL, sw.Pushed = base.HeadSHA, base.RemoteURL, base.Pushed
 	provider, model := splitProviderModel(in.Provider, in.Model)
-	sw.Config, err = s.sessions.ChildConfig(caller.ID, protocol.SessionConfig{Provider: provider, Model: model, Mode: in.ModeID, ThinkingOption: in.ThinkingOptionID})
+	sw.Config, err = s.sessions.ChildConfig(caller.ID, protocol.SessionConfig{Provider: provider, Model: model, Mode: protocol.StartModeNamed(in.ModeID, ""), ThinkingOption: in.ThinkingOptionID})
 	if err != nil {
 		return swarmResult{}, err
 	}

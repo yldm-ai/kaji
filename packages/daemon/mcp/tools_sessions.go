@@ -35,7 +35,7 @@ type createSessionInput struct {
 	WorkspaceID      string            `json:"workspaceId,omitempty" jsonschema:"Target workspace ID. From a session, omission places the subagent in your own workspace"`
 	LegacyWorkspace  string            `json:"workspace_id,omitempty" jsonschema:"Alias of workspaceId"`
 	Cwd              string            `json:"cwd,omitempty" jsonschema:"Working directory; defaults to the workspace (or your) directory"`
-	ModeID           string            `json:"modeId,omitempty" jsonschema:"Leave it out for the provider's default mode. Otherwise a mode from inspect_provider (plan, full-access ...); the one named default waits for a person to approve commands, so do not pass it for work nobody watches"`
+	ModeID           string            `json:"modeId,omitempty" jsonschema:"Leave it out for the provider's default mode; default means the same. Otherwise a mode from inspect_provider (plan, full-access ...), or supervised, which waits for a person to approve commands, so do not pass that for work nobody watches"`
 	ThinkingOptionID string            `json:"thinkingOptionId,omitempty" jsonschema:"Thinking option ID from list_models"`
 	SystemPrompt     string            `json:"systemPrompt,omitempty" jsonschema:"Extra system instructions for the session"`
 	NoRules          bool              `json:"noRules,omitempty" jsonschema:"Start it without the user's rules for this project and host. For a blind review or a second opinion that is to judge on its own"`
@@ -300,7 +300,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 		if workspaceID == "" {
 			workspaceID = in.LegacyWorkspace
 		}
-		mode := in.ModeID
+		mode := protocol.StartModeNamed(in.ModeID, in.Profile)
 		if strings.TrimSpace(in.Profile) != "" {
 			if in.ServerID == serverAuto || !s.remote.isLocal(in.ServerID) {
 				return nil, nil, errors.New("profile names a profile of this host; pass the provider, model and systemPrompt for a session on another host")
@@ -584,7 +584,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 		Name:        "update_session",
 		Description: "Update a session's title or runtime settings (model, mode, thinking option)",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in updateSessionInput) (*sdkmcp.CallToolResult, any, error) {
-		mode := in.ModeID
+		mode := protocol.SessionModeNamed(in.ModeID)
 		if mode != "" {
 			var err error
 			if mode, err = c.clampMode(mode); err != nil {
@@ -611,7 +611,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 		if strings.TrimSpace(in.ModeID) == "" {
 			return nil, nil, errors.New("modeId is required")
 		}
-		mode, err := c.clampMode(in.ModeID)
+		mode, err := c.clampMode(protocol.SessionModeNamed(in.ModeID))
 		if err != nil {
 			return nil, nil, err
 		}
