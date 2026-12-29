@@ -158,8 +158,8 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 											app.NotifyError(err.Error())
 											return
 										}
-										if len(files) == 1 && files[0].Path != "" {
-											update(func(p *protocol.NotificationPreferences) { p.Sound = files[0].Path })
+										if len(files) == 1 {
+											app.UseNotificationSoundFile(files[0])
 										}
 									})
 								},

@@ -6,12 +6,13 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
-	"mvdan.cc/sh/v3/shell"
+	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -35,13 +36,13 @@ func McpDraftOf(c protocol.McpServerConfig) McpDraft {
 	}
 	var lines []string
 	for _, k := range slices.Sorted(maps.Keys(values)) {
-		lines = append(lines, k+sep+values[k])
+		lines = append(lines, k+sep+mcpValue(values[k]))
 	}
 	return McpDraft{Target: McpTarget(c), Values: strings.Join(lines, "\n")}
 }
 
 // plainMcpWord matches a word that the shell rules leave as it is. "${NAME}" names a secret, "{NAME}" an input of a server of the directory, and both stay readable.
-var plainMcpWord = regexp.MustCompile(`^([A-Za-z0-9_./:=@,+%-]|\$?\{[A-Za-z0-9_-]+\})+$`)
+var plainMcpWord = regexp.MustCompile(`^([A-Za-z0-9_./:=@,+%~-]|\$?\{[A-Za-z0-9_-]+\})+$`)
 
 // McpTarget is the command line or URL of a server.
 func McpTarget(c protocol.McpServerConfig) string {
@@ -78,6 +79,46 @@ func (d McpDraft) Config(prev protocol.McpServerConfig) (protocol.McpServerConfi
 	return protocol.NormalizeMcpServer(c)
 }
 
+// mcpWords are the words of a command line by the shell's rules. A variable stays as "${NAME}", which names a secret, and a leading "~" stays as it was typed: the home folder is that of the host, not of this device.
+func mcpWords(line string) ([]string, error) {
+	var words []*syntax.Word
+	for w, err := range syntax.NewParser().WordsSeq(strings.NewReader(line)) {
+		if err != nil {
+			return nil, err
+		}
+		if lit, ok := w.Parts[0].(*syntax.Lit); ok && strings.HasPrefix(lit.Value, "~") {
+			lit.Value = `\` + lit.Value
+		}
+		words = append(words, w)
+	}
+	return expand.Fields(&expand.Config{Env: expand.FuncEnviron(func(name string) string {
+		if name == "IFS" {
+			// Unset, so words split on the default blanks.
+			return ""
+		}
+		return "${" + name + "}"
+	})}, words...)
+}
+
+// mcpValue is value as one line of a draft: in quotes when it has several lines, as a key in a file has, or when it would read as such a value.
+func mcpValue(value string) string {
+	if _, quoted := unquoteMcpValue(value); quoted || strings.ContainsAny(value, "\r\n") {
+		return strconv.Quote(value)
+	}
+	return value
+}
+
+// unquoteMcpValue reads what mcpValue has put in quotes. Any other text in quotes keeps them.
+func unquoteMcpValue(value string) (string, bool) {
+	if !strings.HasPrefix(value, `"`) {
+		return value, false
+	}
+	if text, err := strconv.Unquote(value); err == nil && (strings.ContainsAny(text, "\r\n") || strings.HasPrefix(text, `"`)) {
+		return text, true
+	}
+	return value, false
+}
+
 func (d McpDraft) parse(prev protocol.McpServerConfig) (protocol.McpServerConfig, error) {
 	out := protocol.McpServerConfig{AlwaysLoad: prev.AlwaysLoad}
 	sep := "="
@@ -88,13 +129,7 @@ func (d McpDraft) parse(prev protocol.McpServerConfig) (protocol.McpServerConfig
 			out.Type = prev.Type
 		}
 	} else {
-		words, err := shell.Fields(d.Target, func(name string) string {
-			if name == "IFS" {
-				// Unset, so words split on the default blanks.
-				return ""
-			}
-			return "${" + name + "}"
-		})
+		words, err := mcpWords(d.Target)
 		if err != nil {
 			return out, err
 		}
@@ -111,7 +146,7 @@ func (d McpDraft) parse(prev protocol.McpServerConfig) (protocol.McpServerConfig
 		if name = strings.TrimSpace(name); !ok || name == "" {
 			return out, ErrMcpValues
 		}
-		values[name] = strings.TrimSpace(value)
+		values[name], _ = unquoteMcpValue(strings.TrimSpace(value))
 	}
 	if len(values) > 0 {
 		if out.URL != "" {
