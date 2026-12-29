@@ -720,6 +720,8 @@ type AppState struct {
 	shownDial      uint64         // the dial the connection's status is about (UI goroutine)
 	regainStop     func() bool    // ends the timer of regaining (UI goroutine)
 	connStopped    bool           // the last dial failed and is not tried again by itself (UI goroutine)
+	// unansweredSideChats holds, by parent session, the last question whose answer got lost, since its side chat may exist. The question is back in the composer then, and goes out under the same ID when it is sent again unchanged (UI goroutine).
+	unansweredSideChats map[string]protocol.SideChatCreateRequest
 	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.
 	localNetworkOK bool
 	// scheduleRunsFor is the schedule whose history ScheduleRuns shows, and scheduleRunsSeq the newest load of it, so an older reply never replaces a newer one.
@@ -1223,6 +1225,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	}
 	s.initAttention(cx)
 	s.watchLost(cx)
+	s.watchChatSearch(cx)
 	s.logConnection(cx)
 	s.retryStopped(cx)
 	s.checkAfterWake(cx)
@@ -3076,7 +3079,7 @@ func (s *AppState) resolvePermission(sessionID, permID string, dec protocol.Perm
 
 func (s *AppState) resolveLocalPermission(req protocol.PermissionResponseRequest) {
 	sessionID, permID, message := req.SessionID, req.PermissionID, req.Message
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}

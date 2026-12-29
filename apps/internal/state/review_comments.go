@@ -281,6 +281,11 @@ func (r *ReviewNotesState) watchPR(cx *core.Scope) {
 		if s.ActiveNav.Get() != NavWorkspace || !shown(PaneDiff) && !shown(PaneGit) {
 			return
 		}
+		if s.ConnStatus.Get() != "connected" {
+			// Nothing answers now, and what was on its way may have been lost with the connection.
+			loaded = ""
+			return
+		}
 		pr := r.PR()
 		if pr == nil {
 			loaded = ""

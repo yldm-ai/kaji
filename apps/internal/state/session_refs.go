@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -40,8 +41,9 @@ type SessionRefCandidate struct {
 	Remote   bool
 }
 
-// remoteSessionRefs caches the session lists of the connected hosts, by host ID.
+// remoteSessionRefs caches the session lists of the connected hosts, by host ID, as client, the connection to the active host, gave them.
 type remoteSessionRefs struct {
+	client  *client.Client
 	hosts   map[string]remoteSessionList
 	fetched time.Time
 	loading bool
@@ -138,6 +140,10 @@ func (s *AppState) SessionRefCandidates(query string) []SessionRefCandidate {
 func (s *AppState) refreshRemoteSessionRefs() {
 	r := &s.Chat.remoteRefs
 	cl := s.Client()
+	if cl != nil && r.client != cl {
+		// Another computer has other hosts, and what is under way for the one before does not count for it.
+		r.client, r.loading, r.fetched = cl, false, time.Time{}
+	}
 	if cl == nil || r.loading || time.Since(r.fetched) < remoteSessionRefsTTL {
 		return
 	}
@@ -164,6 +170,9 @@ func (s *AppState) refreshRemoteSessionRefs() {
 			}
 		}
 		s.Scope.Post(func() {
+			if r.client != cl {
+				return
+			}
 			r.loading = false
 			r.fetched = time.Now()
 			r.hosts = lists

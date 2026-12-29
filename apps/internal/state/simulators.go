@@ -5,9 +5,13 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// tinydroidID is the ID every daemon gives its Tinydroid.
+const tinydroidID = "tinydroid:default"
 
 // simulatorCheck is how often a simulator that starts or shuts down is looked at.
 const simulatorCheck = 2 * time.Second
@@ -36,11 +40,22 @@ func (s *SimulatorsState) Load() {
 	}, func(error) {})
 }
 
+// UnsupportedReason says why sim cannot run on the active host, "" when it can or nobody knows (tracked). The daemon gives its reasons in English, so the app words those itself that follow from the host's system.
+func (s *SimulatorsState) UnsupportedReason(cx *core.Scope, sim protocol.RemoteSimulator) string {
+	if sim.State != protocol.RemoteSimulatorUnsupported {
+		return ""
+	}
+	if st := s.rd.Status.Get(); st != nil && st.OS == "darwin" && sim.ID == tinydroidID {
+		return locales.SettingsTinydroidMacOSUnsupported(cx)
+	}
+	return sim.Reason
+}
+
 // Open shows a simulator, starting it first if it does not run.
 func (s *SimulatorsState) Open(sim protocol.RemoteSimulator) {
 	if sim.State == protocol.RemoteSimulatorUnsupported {
-		if sim.Reason != "" {
-			s.rd.app.NotifyError(sim.Reason)
+		if why := core.Untracked(s.rd.app.Scope, func() string { return s.UnsupportedReason(s.rd.app.Scope, sim) }); why != "" {
+			s.rd.app.NotifyError(why)
 		}
 		return
 	}
@@ -68,7 +83,7 @@ func (s *SimulatorsState) ForDisplay(displayID int) (protocol.RemoteSimulator, b
 // Tinydroid returns the Tinydroid simulator entry reported by the active host, if any.
 func (s *SimulatorsState) Tinydroid() (protocol.RemoteSimulator, bool) {
 	for _, sim := range s.List.Get() {
-		if sim.ID == "tinydroid:default" {
+		if sim.ID == tinydroidID {
 			return sim, true
 		}
 	}
