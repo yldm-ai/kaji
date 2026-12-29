@@ -112,7 +112,7 @@ func RemoteDesktopShowsWindows(t *testing.T) {
 	ui.Settle()
 	shotBothThemes(t, ui, app, ui, "remote-desktop-displays-phone")
 	ui.Press("id:remote-display-0")
-	fixture.WaitState(t, ui, 5*time.Second, func() bool { return display() == 0 })
+	ui.WaitUntil(5*time.Second, func() bool { return display() == 0 })
 
 	open()
 	screen.close("4")
