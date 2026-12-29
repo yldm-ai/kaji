@@ -1165,8 +1165,13 @@ func (s *AppState) checkUploadSize(absPath string) bool {
 		s.NotifyError(err.Error())
 		return false
 	}
-	if st.Size() > FileUploadMaxBytes {
-		s.NotifyError(locales.ComposerAttachmentTooLarge(s.Scope, filepath.Base(absPath), formatMegabytes(FileUploadMaxBytes)))
+	return s.uploadFits(filepath.Base(absPath), st.Size())
+}
+
+// uploadFits reports whether a file of size bytes is one that the app uploads, and says so when it is not.
+func (s *AppState) uploadFits(name string, size int64) bool {
+	if size > FileUploadMaxBytes {
+		s.NotifyError(locales.ComposerAttachmentTooLarge(s.Scope, name, formatMegabytes(FileUploadMaxBytes)))
 		return false
 	}
 	return true

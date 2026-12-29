@@ -173,11 +173,25 @@ func (v View) list(cx *core.Scope) core.Node {
 		lv.recent = recent.Get
 		lv.threads = threads.Get
 	}
+	found := func() []sessionHit {
+		return matchingSessions(app.SidebarFilter.Get(), sections.Get(), app.Sessions.Get())
+	}
+	// heldHits are the conversations found when the sidebar was frozen, or since then for another query.
+	heldHits := core.NewMemoFunc(cx, func() []sessionHit {
+		if !searching() || app.Shell.SidebarFrozen.Get() == nil {
+			return nil
+		}
+		app.SidebarFilter.Get()
+		return core.Untracked(cx, found)
+	}, slices.Equal)
 	hits := core.NewMemoFunc(cx, func() []sessionHit {
 		if !searching() {
 			return nil
 		}
-		return matchingSessions(app.SidebarFilter.Get(), sections.Get(), app.Sessions.Get())
+		if app.Shell.SidebarFrozen.Get() == nil {
+			return found()
+		}
+		return holdRows(found(), heldHits.Get(), func(h sessionHit) string { return h.id }, func(now, _ sessionHit) sessionHit { return now })
 	}, slices.Equal)
 	drop := newDropTarget(cx, app)
 	list := core.View{
