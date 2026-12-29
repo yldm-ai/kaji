@@ -3599,6 +3599,8 @@ timelineNoPrompts:
   message: No prompts yet
 workspaceMarkRead:
   message: Mark as read
+workspaceMarkAllRead:
+  message: Mark all as read
 workspaceMarkUnread:
   message: Mark as unread
 inboxNeedsYou:

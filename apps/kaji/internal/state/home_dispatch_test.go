@@ -32,6 +32,29 @@ func TestProjectTeamTasks(t *testing.T) {
 	}
 }
 
+func TestProjectTeamTaskTitles(t *testing.T) {
+	s := dispatchHome(t, mapBackend{}).app
+	s.Boards = newBoardsState(s.Scope, s)
+	id := "atlas"
+	group := protocol.BotGroup{ID: "team", ProjectID: &id}
+	labels := map[string]string{"kaji.project_team": group.ID}
+	s.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "first", Title: "Release checklist", Labels: labels}, {ID: "b", WorkspaceID: "second", Title: "Review rollback", Labels: labels}})
+	first := protocol.Workspace{ID: "first", ProjectID: id, Cwd: "/src/atlas", Title: "atlas"}
+	second := protocol.Workspace{ID: "second", ProjectID: id, Cwd: "/src/atlas", Title: "main", Branch: "main"}
+	s.Workspaces.Set([]protocol.Workspace{first, second})
+	tasks := s.ProjectTeamTasks(group)
+	if len(tasks) != 2 || tasks[0].Title != "Release checklist" || tasks[1].Title != "Review rollback" {
+		t.Fatalf("the directory or branch hid the task: %+v", tasks)
+	}
+	first.TitleSource = protocol.TitleSourceUser
+	second.Title = "Release approval"
+	s.Workspaces.Set([]protocol.Workspace{first, second})
+	tasks = s.ProjectTeamTasks(group)
+	if len(tasks) != 2 || tasks[0].Title != first.Title || tasks[1].Title != second.Title {
+		t.Fatalf("a session replaced a named workspace: %+v", tasks)
+	}
+}
+
 func TestProjectTeamDispatch(t *testing.T) {
 	h := dispatchHome(t, mapBackend{})
 	s := h.app

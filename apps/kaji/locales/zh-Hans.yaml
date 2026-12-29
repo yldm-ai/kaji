@@ -3513,6 +3513,8 @@ timelineNoPrompts:
   message: 还没有提示词
 workspaceMarkRead:
   message: 标记为已读
+workspaceMarkAllRead:
+  message: 全部标记为已读
 workspaceMarkUnread:
   message: 标记为未读
 inboxNeedsYou:
