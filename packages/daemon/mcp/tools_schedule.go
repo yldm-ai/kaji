@@ -36,7 +36,7 @@ type createScheduleInput struct {
 	Prompt          string `json:"prompt" jsonschema:"Prompt for the session each run starts"`
 	Provider        string `json:"provider,omitempty" jsonschema:"Provider ID or provider/model; defaults to your own provider"`
 	Model           string `json:"model,omitempty" jsonschema:"Optional model ID"`
-	ModeID          string `json:"modeId,omitempty" jsonschema:"Optional session mode"`
+	ModeID          string `json:"modeId,omitempty" jsonschema:"Session mode; leave it out for the provider's default mode. The one named default waits for a person to approve commands"`
 	Thinking        string `json:"thinking,omitempty" jsonschema:"Optional thinking option ID"`
 	Profile         string `json:"profile,omitempty" jsonschema:"Session profile, by name or ID, each run's session starts from: its instructions and MCP servers, and its provider, model and mode where you leave them out"`
 	WorkspaceID     string `json:"workspaceId,omitempty" jsonschema:"Workspace ID; defaults to your own workspace"`
