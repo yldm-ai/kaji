@@ -130,8 +130,8 @@ func (w *world) ensurePickables() *officeScene {
 	total := 0
 	for _, d := range w.built.Drawables {
 		id, ok := officeRoom(d.Object)
-		// Upholstery buttons and trim sit on the interactive mesh. Let the ray reach the underlying chair, panel or equipment.
-		if !ok || d.Node.Name == "fittings" {
+		// Upholstery buttons and trim sit on the interactive mesh. Distant skyline blocks sit outside the floor and are never interactive.
+		if !ok || d.Node.Name == "fittings" || strings.HasPrefix(d.Node.Name, "merged_skyline_") {
 			continue
 		}
 		station := strings.HasPrefix(d.Node.Name, "detail_")

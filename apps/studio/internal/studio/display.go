@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	movieTileWidth  = 224
-	movieTileHeight = 126
+	movieTileWidth  = 192
+	movieTileHeight = 108
 )
 
 var (
@@ -45,6 +45,13 @@ var (
 		var t [movieTileHeight]int
 		for dy := range t {
 			t[dy] = int((2*uint64(dy) + 1) * 432 / (2 * movieTileHeight))
+		}
+		return t
+	}()
+	degLabels = func() [movieFrames]string {
+		var t [movieFrames]string
+		for i := range t {
+			t[i] = fmt.Sprintf("%03d DEG", i*360/movieFrames)
 		}
 		return t
 	}()
@@ -481,7 +488,7 @@ func displayFrameIntoWith(img *image.RGBA, company, kind string, art map[string]
 			rect(0, 54+i*36, 564, 1, slate)
 		}
 		label(604, 98, 2, cyan, "PREVIEW")
-		label(606, 177, 2, white, fmt.Sprintf("%03d DEG", frame*360/movieFrames))
+		label(606, 177, 2, white, degLabel(frame))
 		drawGem(img, frame)
 	case "design", "gallery", "launch", "meeting":
 		label(160, 6, 2, white, "STARPORT    /    CHARACTER ART")
@@ -640,12 +647,19 @@ func displayFrameIntoWith(img *image.RGBA, company, kind string, art map[string]
 	return img
 }
 
-// movieFrames at the movieRate frames a second of setDisplayFrameKind make a film of two seconds, matching restRate.
+// movieFrames at the movieRate frames a second of setDisplayFrameKind make a film of two seconds.
 const (
-	movieFrames  = 60
-	movieColumns = 10
-	movieRate    = 30
+	movieFrames  = 30
+	movieColumns = 6
+	movieRate    = 15
 )
+
+func degLabel(frame int) string {
+	if frame >= 0 && frame < len(degLabels) {
+		return degLabels[frame]
+	}
+	return fmt.Sprintf("%03d DEG", frame*360/movieFrames)
+}
 
 func reel(kind string) bool {
 	switch kind {
@@ -670,7 +684,7 @@ func flightFilmWith(kind string, art map[string]image.Image, sc *displayScratch)
 	if kind == "lobby" {
 		crop.Max.Y = 216
 		height = movieTileHeight / 2
-		left = 97
+		left = 326 * width / 768
 	}
 	bg := sc.getTile(width, height)
 	xdraw.ApproxBiLinear.Scale(bg, bg.Bounds(), base, crop, draw.Src, nil)
@@ -886,7 +900,7 @@ func buildMarketingSheetWith(sc *displayScratch) *image.RGBA {
 			restoreRGBARect(buf, gemSave, gemRect)
 			restoreRGBARect(buf, degSave, degRect)
 		}
-		drawBasicLabel(buf, 606, 177, 2, white, fmt.Sprintf("%03d DEG", i*360/movieFrames))
+		drawBasicLabel(buf, 606, 177, 2, white, degLabel(i))
 		drawGemWith(buf, i, raster)
 		x, y := i%movieColumns*width, i/movieColumns*height
 		copyMovieTile(sheet, x, y, baseTile)

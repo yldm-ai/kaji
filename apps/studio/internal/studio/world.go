@@ -450,6 +450,7 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 	}
 	shadeCast(built, (&world{office: office}).look())
 	if office {
+		dedupeOfficeHeroTextures(built)
 		dedupeRigidPropMeshes(built)
 		sources := furnitureSources(built)
 		if err := fitStorey(built, plan, company); err != nil {
@@ -461,6 +462,7 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 	} else if err := fitPromenade(built); err != nil {
 		return nil, err
 	}
+	compactSceneDrawables(built, office)
 	return built, nil
 }
 
