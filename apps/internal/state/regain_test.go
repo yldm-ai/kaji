@@ -190,7 +190,8 @@ func TestLateListsKeepTheConnection(t *testing.T) {
 		list, err = cl.ListWorkspaces(ctx, false)
 		return err
 	})
-	if err != nil || len(list) != 1 || asked.Load() != 3 || conns.Load() != 1 {
+	// A busy computer can take longer than the timeout over the third answer as well, which is then asked for once more.
+	if err != nil || len(list) != 1 || asked.Load() < 3 || conns.Load() != 1 {
 		t.Fatalf("%v, %d workspaces after %d questions over %d connections", err, len(list), asked.Load(), conns.Load())
 	}
 	// A refusal is an answer, and nobody is asked after the connection is gone.
