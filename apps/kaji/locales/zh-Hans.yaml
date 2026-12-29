@@ -5876,7 +5876,7 @@ skillsRepoProblemTooLarge:
 sessionIsArchived:
   message: 此对话已归档
 sessionArchivedMerged:
-  message: "此对话已归档：拉取请求 #{number} 已合并"
+  message: "此对话已归档：Pull Request #{number} 已合并"
 sessionArchivedFinished:
   message: "此对话已归档：工作已完成"
 sessionNeedsYou:
