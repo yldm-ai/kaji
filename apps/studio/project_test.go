@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -63,20 +62,6 @@ func TestStudioProject(t *testing.T) {
 			if err := entry.Decode(&message); !ok || err != nil || !strings.Contains(message.Message, "{name}") || strings.Contains(message.Message, "Kaji") {
 				t.Errorf("%s: %s is %q, want the running app's name in it (%v)", path, key, message.Message, err)
 			}
-		}
-	}
-	sounds, err := filepath.Glob("../ade/resources/sounds/*.wav")
-	if err != nil || len(sounds) == 0 {
-		t.Fatalf("no sounds: %v", err)
-	}
-	for _, path := range sounds {
-		want, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := os.ReadFile(filepath.Join("resources", "sounds", filepath.Base(path)))
-		if err != nil || !bytes.Equal(got, want) {
-			t.Errorf("the Studio's %s is not the desktop's: %v", filepath.Base(path), err)
 		}
 	}
 }

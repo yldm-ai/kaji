@@ -1,15 +1,16 @@
 package localdaemon
 
 import (
+	"strings"
+
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Studio and the phone's app have release numbers of their own, apart from the daemon's. Desktop releases still number them together.
+// backendVersion is the daemon's release that a client with release numbers of its own is built with. Only Kaji Desktop is numbered together with the daemon.
 var backendVersion string
 
-// phoneAppID is the ID of the app for iPhone and iPad.
-const phoneAppID = "ai.yldm.kaji"
+// desktopAppID is the ID of Kaji Desktop. Its development copies have it as a prefix.
+const desktopAppID = "dev.yldm.kaji"
 
 // BundledVersion is the release of the daemon that this app goes with, "" when the build does not say.
 func BundledVersion() string {
@@ -20,8 +21,8 @@ func BundledVersion() string {
 }
 
 func bundledVersion(app core.AppInfo) string {
-	if app.ID == protocol.StudioAppID || app.ID == phoneAppID {
-		return ""
+	if app.ID == desktopAppID || strings.HasPrefix(app.ID, desktopAppID+".") {
+		return app.Version
 	}
-	return app.Version
+	return ""
 }

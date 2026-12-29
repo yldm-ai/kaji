@@ -5,21 +5,30 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/studio/internal/studio"
 )
 
+// Client is Kaji Studio: the world, with the console of Kaji Desktop inside.
+var Client = ade.Client{
+	Client:       state.Client{Name: "studio", OwnReleases: true},
+	Title:        "Kaji Studio",
+	Limits:       core.WindowConstraints{MinWidth: 600},
+	Theme:        theme.CampusTheme,
+	Layout:       world,
+	CompanySetup: true,
+}
+
 // RootWithOptions starts Studio with its world and the embedded ADE console.
 func RootWithOptions(cx *core.Scope, opts state.BootOptions) core.Node {
-	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
-	return Root{App: state.NewAppState(cx, opts)}
+	return ade.RootWithOptions(cx, Client, opts)
 }
 
 type Root struct{ App *state.AppState }
 
 func (r Root) Render(cx *core.Scope) core.Node {
-	return ade.Root{App: r.App, Studio: world}
+	return ade.Root{Client: Client, App: r.App}
 }
 
 func world(cx *core.Scope, app *state.AppState) ade.Surface {

@@ -11,7 +11,6 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/yldm-ai/kaji/apps/internal/applog"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	ade "github.com/yldm-ai/kaji/apps/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/internal/uiserver"
 	_ "github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/apps/studio/internal/shell"
@@ -23,7 +22,6 @@ func Root(cx *core.Scope) core.Node {
 		AutoStartLocal: true,
 		DaemonURL:      os.Getenv("KAJI_DAEMON_URL"),
 		LaunchStudio:   os.Getenv("KAJI_LAUNCH_STUDIO") == "1",
-		StudioApp:      true,
 	})
 }
 
@@ -37,7 +35,7 @@ func main() {
 		debug.SetMemoryLimit(limit)
 	}
 	importFromKaji()
-	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.WindowTitleBar(core.TitleBarHidden, 0), nsgo.WindowConstraints(ade.StudioWindowLimits))
+	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.WindowTitleBar(core.TitleBarHidden, shell.Client.TitleBarHeight), nsgo.WindowConstraints(shell.Client.Limits))
 }
 
 // The saved regular frame is the restore target of the maximized main window.

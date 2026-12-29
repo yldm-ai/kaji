@@ -329,7 +329,7 @@ func designNavigation(t *testing.T) {
 	fixture.ShowFiles(app)
 	app.Press("id:workbench-files")
 	app.WaitForGone("id:desktop-explorer-panel", 3*time.Second)
-	for _, width := range []core.Points{920, desktop.WindowLimits.MinWidth} {
+	for _, width := range []core.Points{920, desktop.ADE.Limits.MinWidth} {
 		app.Resize(width, 780)
 		app.Settle()
 		checkPaneBounds(t, app)

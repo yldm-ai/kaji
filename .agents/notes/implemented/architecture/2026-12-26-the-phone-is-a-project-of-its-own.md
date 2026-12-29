@@ -12,7 +12,7 @@ The Go module `apps` builds three NSGo projects, [side by side over shared code]
 
 - **The dependency goes from Studio to Desktop.** Only Studio mounts `apps/studio/internal/shell`, which embeds `ui/desktop.Console` at the desk. Desktop opens `kaji-studio://open` from the sidebar and keeps its current workspace. Station icons and dispatch data live in `ui/screens/company` so the console does not link the world. Only Mobile mounts `apps/companion/internal/mobile`. The roots share preferences and notifications through `ui/approot`.
 - **Studio and Desktop share a host, with independent releases.** Studio has its own bundle ID, `studio-v` tags and signed update feed. The bundled CLI follows the backend version. Both clients can start the local service, and only the last managed client to quit may shut it down. A practice launcher keeps its explicit home and daemon URL.
-- **A narrow desktop window is still the desktop.** Its shell has no phone layout at any width, and Studio's windows stay at 600 points or more (`desktop.StudioWindowLimits`), the width from which the desktop layout has always been used. Kaji Desktop needs more (`desktop.WindowLimits`).
+- **A narrow desktop window is still the desktop.** Its shell has no phone layout at any width, and Studio's windows stay at 600 points or more (`shell.Client`), the width from which the desktop layout has always been used. Kaji Desktop needs more (`desktop.ADE`).
 - **The phone links no scene.** Its Control and Team tabs read the company through `office.StudioGame`, which also is the 3D office. The office gets the scene from the app that shows it (`office.Scene`, filled in by `apps/studio/internal/shell`), and what both share, such as who sits where and what a press means, is in `ui/officefloor`, which has no assets. When `ui/office` imported `apps/studio/internal/studio` itself, the phone carried 140 MB of models that it never shows and read the plans of five floors at every start.
 - **The phone has no IDE tools.** Terminal, scripts, environment and secrets, design, browser profiles and developer tools, and every way to change a file by hand are on the desktop only. `phonePanes` in `apps/companion/internal/phone/navigation/stack.go` lists the tools a phone has, and `HasPane` is the only question to ask. Whatever opens another tool on a phone shows the conversation of its workspace.
 - **Files are read-only on a phone.** It can read, search, attach and save them. Changes to files come from a session.
@@ -34,7 +34,7 @@ The Go module `apps` builds three NSGo projects, [side by side over shared code]
 - Text selected in a terminal can no longer be quoted on a phone, because the phone has no terminal.
 - A browser can be narrower than 600 points, and the page is cramped there. That is every phone's browser.
 - The desktop can build without `apps/companion/internal/phone` or `apps/companion/internal/mobile`. A new shared screen that needs a control from the phone has to accept it from the caller. Tests that mount such a page directly must supply the same controls as its root.
-- `mobile/resources/sounds` and `studio/resources/sounds` hold copies of the sounds of the desktop app, because NSGo refuses resources from outside a project (https://github.com/nsgo-dev/nsgo/issues/6432). A test compares them.
+- The sounds of the notifications are in `apps/resources`, which each `nsgo.yaml` lists.
 - The phone's app can be built and looked at only on a Mac with Xcode. CI does not build it: it runs its tests and scenarios on the desktop's platform.
 
 ## Verification

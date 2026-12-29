@@ -96,10 +96,10 @@ func TestBuiltinNotificationSounds(t *testing.T) {
 	}
 }
 
-// TestBuiltinNotificationSoundFiles checks that the WAVs under apps/ade/resources/ the notification plays are the sounds the app plays itself, to within a step of rounding, as the platforms' math may round a sample apart.
+// TestBuiltinNotificationSoundFiles checks that the WAVs under apps/resources the notification plays are the sounds the app plays itself, to within a step of rounding, as the platforms' math may round a sample apart.
 func TestBuiltinNotificationSoundFiles(t *testing.T) {
 	for _, id := range []string{protocol.NotificationSoundChime, protocol.NotificationSoundBell, protocol.NotificationSoundPop} {
-		data, err := os.ReadFile(filepath.Join("..", "..", "ade", "resources", filepath.FromSlash(notificationSoundFile(id))))
+		data, err := os.ReadFile(filepath.Join("..", "..", "resources", filepath.FromSlash(notificationSoundFile(id))))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -175,11 +175,13 @@ func unspaced(r rune) bool {
 	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Bopomofo) || r >= 0x3000 && r <= 0x30ff || r >= 0xff00 && r <= 0xffef
 }
 
-// NotifySpeechError tells why the system's speech recognition ended without its text. A refused microphone or recognizer is only given back in the system's settings, which the message opens.
-func (s *AppState) NotifySpeechError(err error) {
+// NotifySpeechError uses the transcript of this recording, not any text already in the field. The recognizer can report no speech after returning partial results.
+func (s *AppState) NotifySpeechError(err error, transcript string) {
 	switch {
 	case errors.Is(err, core.SpeechNotAllowed):
 		s.Toasts.Show(ui.ToastContent{Title: locales.SpeechRefused(s.Scope), Type: ui.ToastError, Action: locales.PhNotifyOpenSettings(s.Scope), OnAction: func() { s.Scope.OpenPermissionSettings(core.PermissionMicrophone, nil) }})
+	case errors.Is(err, core.SpeechNoSpeech) && strings.TrimSpace(transcript) != "":
+		s.NotifyInfo(locales.SpeechIncomplete(s.Scope))
 	case errors.Is(err, core.SpeechNoSpeech):
 		s.NotifyInfo(locales.SpeechNotHeard(s.Scope))
 	default:

@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"sync"
 	"testing"
 	"time"
@@ -82,5 +83,33 @@ func TestARemovedHostIsNotFound(t *testing.T) {
 		if _, ok := m.Resolve(h.ID); ok {
 			t.Fatalf("round %d: the removed host is still found", i)
 		}
+	}
+}
+
+// A host that kept its link and no longer does, as when another computer takes over, loses it once nobody uses it.
+func TestAStandingLinkThatBecomesTemporaryEnds(t *testing.T) {
+	_, m, h := savedHost(t)
+	before := linkIdle
+	linkIdle = 100 * time.Millisecond
+	t.Cleanup(func() { linkIdle = before })
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	l := &hostLink{cfg: h, cancel: cancel, status: LinkConnecting, used: time.Now(), settled: make(chan struct{})}
+	m.mu.Lock()
+	m.links[h.ID] = l
+	m.mu.Unlock()
+	ended := make(chan bool, 1)
+	go func() { ended <- m.serve(ctx, l, make(chan struct{})) }()
+	// The link is in use for a while before it is no longer a standing one.
+	time.Sleep(50 * time.Millisecond)
+	m.SetStanding(func(protocol.ConnectedHost) bool { return false })
+	m.Sync()
+	select {
+	case done := <-ended:
+		if !done {
+			t.Fatal("the link counts as lost, so it would be opened again")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the link stays open although nobody uses it")
 	}
 }

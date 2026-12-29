@@ -568,32 +568,12 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored
 		}
 		return ignored[composed(rel)]
 	}
-	const visitBatch = 32
-	claimEntry := func(quota *int64) bool {
-		if *quota > 0 {
-			*quota--
-			return true
-		}
-		cur := visited.Load()
-		if cur >= searchMaxVisited {
+	// Every entry is counted by itself: a share set aside for each folder would use up the limit in a project of many small ones.
+	visit := func() bool {
+		if visited.Add(1) > searchMaxVisited {
 			capped.Store(true)
 			return false
 		}
-		take := min(int64(visitBatch), searchMaxVisited-cur)
-		if take <= 0 {
-			take = 1
-		}
-		end := visited.Add(take)
-		if end > searchMaxVisited {
-			avail := take - (end - searchMaxVisited)
-			if avail <= 0 {
-				capped.Store(true)
-				return false
-			}
-			*quota = avail - 1
-			return true
-		}
-		*quota = take - 1
 		return true
 	}
 
@@ -614,7 +594,6 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored
 		if rerr != nil {
 			return
 		}
-		var quota int64
 		// At depth 1 (e.g. packages/* in a monorepo), fan out subdirectories in parallel while
 		// keeping deterministic lexicographical order via per-entry child buckets.
 		if depth == 1 && len(entries) > 1 {
@@ -627,7 +606,7 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored
 					recordCtxErr(ctx.Err())
 					break
 				}
-				if !claimEntry(&quota) {
+				if !visit() {
 					break
 				}
 				name := d.Name()
@@ -681,7 +660,7 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored
 				recordCtxErr(ctx.Err())
 				return
 			}
-			if !claimEntry(&quota) {
+			if !visit() {
 				return
 			}
 			name := d.Name()
@@ -712,13 +691,12 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored
 		}
 	}
 
-	var topQuota int64
 	for i, d := range topEntries {
 		if err := ctx.Err(); err != nil {
 			recordCtxErr(err)
 			break
 		}
-		if !claimEntry(&topQuota) {
+		if !visit() {
 			break
 		}
 		name := d.Name()

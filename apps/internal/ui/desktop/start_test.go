@@ -21,7 +21,7 @@ func startBeforeTheHost(t *testing.T, stored map[string]string) *nsgotest.App {
 	}
 	t.Cleanup(func() { _ = l.Close() })
 	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return RootWithOptions(cx, state.BootOptions{DaemonURL: "ws://" + l.Addr().String() + "/ws"})
+		return RootWithOptions(cx, ADE, state.BootOptions{DaemonURL: "ws://" + l.Addr().String() + "/ws"})
 	}, nsgotest.Size(1280, 800), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(stored))
 }
 

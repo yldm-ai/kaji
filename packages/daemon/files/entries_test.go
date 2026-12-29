@@ -3,9 +3,11 @@
 package files
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -123,5 +125,35 @@ func TestSuggestDirectoriesLimit(t *testing.T) {
 		if got := len(NewService().SuggestDirectories(root, "d", limit)); got != want {
 			t.Errorf("limit %d gave %d folders, want %d", limit, got, want)
 		}
+	}
+}
+
+// The limit of a walk counts entries, not folders: a project of many small folders is far below it.
+func TestSearchReadsAProjectOfManySmallFolders(t *testing.T) {
+	root := t.TempDir()
+	const folders = searchMaxVisited / 25
+	for i := range folders {
+		dir := filepath.Join(root, "src", "group"+strconv.Itoa(i%40), "part"+strconv.Itoa(i))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "index.ts"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	buckets, _, _, capped, err := collectWorkspaceEntriesStamped(context.Background(), root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, entries := range buckets {
+		for _, e := range entries {
+			if e.name == "index.ts" {
+				found++
+			}
+		}
+	}
+	if capped || found != folders {
+		t.Fatalf("the walk found %d of %d files, stopped early: %v", found, folders, capped)
 	}
 }

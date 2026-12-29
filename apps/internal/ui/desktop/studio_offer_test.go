@@ -20,7 +20,7 @@ func TestStudioIsOfferedOnMacOSOnly(t *testing.T) {
 			var a *state.AppState
 			view := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 				a = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
-				return Root{App: a}
+				return Root{Client: ADE, App: a}
 			}, nsgotest.Size(1280, 800), nsgotest.Environment(core.Environment{OS: system, Idiom: core.IdiomDesktop}),
 				nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 			view.OpenURL = func(string) bool { return true }

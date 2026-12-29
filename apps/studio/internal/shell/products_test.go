@@ -40,11 +40,11 @@ func TestProductViews(t *testing.T) {
 	for _, name := range []string{"studio", "desktop"} {
 		t.Run(name, func(t *testing.T) {
 			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-				opts := state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true, StudioApp: name == "studio"}
-				if opts.StudioApp {
+				opts := state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true}
+				if name == "studio" {
 					return RootWithOptions(cx, opts)
 				}
-				return ade.RootWithOptions(cx, opts)
+				return ade.RootWithOptions(cx, ade.ADE, opts)
 			}, nsgotest.Size(1280, 800), nsgotest.Idiom(core.IdiomDesktop))
 			app.Settle()
 			app.Screenshot(name)

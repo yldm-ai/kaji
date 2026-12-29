@@ -71,7 +71,7 @@ func ChatBesideTools(t *testing.T) {
 		insideTheChat(t, app, id)
 	}
 
-	app.Resize(desktop.WindowLimits.MinWidth, 700)
+	app.Resize(desktop.ADE.Limits.MinWidth, 700)
 	app.Settle()
 	app.Screenshot("chat-beside-tools/03-smallest-window")
 	for _, id := range []string{"permission-card", "session-composer", "composer-tray", "session-conversation"} {

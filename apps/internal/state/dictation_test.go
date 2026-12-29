@@ -177,6 +177,39 @@ func TestAfterHeard(t *testing.T) {
 	}
 }
 
+func startDictationWithToasts(t *testing.T) (*nsgotest.App, *AppState) {
+	t.Helper()
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{SkipFirstRun: true})
+		return ui.Toasts{Toaster: s.Toasts}
+	}, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{Idiom: core.IdiomPhone, Speech: true, Locale: "en"}), nsgotest.Storage(map[string]string{}), nsgotest.Secrets(map[string]string{}))
+	app.Settle()
+	return app, s
+}
+
+func TestDictationDistinguishesPartialSpeechFromSilence(t *testing.T) {
+	for _, tt := range []struct{ heard, notice string }{
+		{"", "Nothing was heard."},
+		{"check the logs", "Some words may be missing. Check the text."},
+	} {
+		t.Run(tt.notice, func(t *testing.T) {
+			app, s := startDictationWithToasts(t)
+			s.ComposerDraft.Set("Draft")
+			s.ToggleVoiceDictation(s.Scope)
+			app.Settle()
+			if tt.heard != "" {
+				app.HearSpeech(tt.heard, false)
+			}
+			app.EndSpeech(string(core.SpeechNoSpeech))
+			if got := s.ComposerDraft.GetUntracked(); got != joinDictated("Draft", tt.heard) || s.VoiceRecording.GetUntracked() {
+				t.Fatalf("unexpected draft %q or microphone still running", got)
+			}
+			app.Find("text:" + tt.notice)
+		})
+	}
+}
+
 // A refused microphone says so in words, and leads to where it is given back.
 func TestRefusedDictation(t *testing.T) {
 	for _, tt := range []struct {
@@ -188,13 +221,8 @@ func TestRefusedDictation(t *testing.T) {
 		{core.SpeechFailed, []string{"text:Speech recognition stopped working. Try again."}},
 	} {
 		t.Run(string(tt.err), func(t *testing.T) {
-			var s *AppState
-			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-				s = NewAppState(cx, BootOptions{SkipFirstRun: true})
-				return ui.Toasts{Toaster: s.Toasts}
-			}, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{Idiom: core.IdiomPhone, Speech: true, Locale: "en"}), nsgotest.Storage(map[string]string{}), nsgotest.Secrets(map[string]string{}))
-			app.Settle()
-			s.NotifySpeechError(tt.err)
+			app, s := startDictationWithToasts(t)
+			s.NotifySpeechError(tt.err, "")
 			app.Settle()
 			for _, want := range tt.shows {
 				app.Find(want)

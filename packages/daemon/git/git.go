@@ -252,11 +252,7 @@ func (s *Service) DirInRepo(ctx context.Context, cwd string) string {
 
 // RemoteURL returns the origin remote URL if configured.
 func (s *Service) RemoteURL(ctx context.Context, cwd string) string {
-	if layout, ok := s.repoLayout(ctx, cwd); ok {
-		if u, ok := readDirectRemoteOriginURL(layout); ok {
-			return u
-		}
-	}
+	// Only git knows all the settings that rewrite an address (url.<base>.insteadOf), such as the user's own and those of the computer.
 	out, err := runGit(ctx, cwd, "remote", "get-url", "origin")
 	if err != nil {
 		return ""

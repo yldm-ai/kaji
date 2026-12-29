@@ -109,3 +109,31 @@ func TestPass13TailLogLinesParity(t *testing.T) {
 		t.Fatalf("tailLogLines(10) = (%q, %v)", out2, trunc2)
 	}
 }
+
+// The user's own settings can rewrite addresses (url.<base>.insteadOf), and git connects to the address that comes out.
+func TestRemoteURLFollowsTheSettingsOfTheUser(t *testing.T) {
+	repo, home := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	for _, name := range []string{"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"} {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{
+		{"init", "-b", "main"},
+		{"remote", "add", "origin", "gh:org/repo"},
+		{"config", "--global", "url.https://github.com/.insteadOf", "gh:"},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	if got := NewService().RemoteURL(context.Background(), repo); got != "https://github.com/org/repo" {
+		t.Fatalf("RemoteURL = %q, want the address git uses", got)
+	}
+}

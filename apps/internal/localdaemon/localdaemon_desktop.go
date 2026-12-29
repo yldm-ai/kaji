@@ -38,7 +38,8 @@ const defaultListen = "127.0.0.1:6767"
 
 // LaunchOptions configures Launch.
 type LaunchOptions struct {
-	Studio bool
+	// Client names the app among those that share this computer's daemon, "" for Kaji Desktop. The last of them that quits decides whether the daemon stops.
+	Client string
 	Home   string
 	Listen string // empty: adopt this home's daemon, else 127.0.0.1:6767 with an ephemeral-port fallback
 	// OwnHome keeps an app whose environment names a home on the daemon of that home. Otherwise Launch prefers this computer's daemon (service.HostHome) whenever one runs. Home always keeps the app.
@@ -87,7 +88,7 @@ func Launch(opts LaunchOptions) (*Handle, error) {
 	if home, err = config.ResolveHomeDir(opts.Home); err != nil {
 		return nil, err
 	}
-	h.clients = joinClients(home, opts.Studio)
+	h.clients = joinClients(home, opts.Client)
 	if h.clients.otherActive() {
 		// Do not replace a running peer's backend just because the two products bundle different builds.
 		h.pending = nil
@@ -202,16 +203,15 @@ func userPicked(home, active, running string) bool {
 	return sel.Current.ID != "" || sel.Previous.ID != "" && sameExecutable(running, devrelease.Binary(builds.Release(sel.Previous.ID), "kaji-cli"))
 }
 
-// LateDaemon returns what ends the daemon that err, of a Launch or a replacement, says is still starting, or nil when it names none. That daemon has no Handle, so an app that quits before it took it over has no other way to stop it. The other product may have taken it over, which then keeps it.
-func LateDaemon(err error, home string, studio bool) (end func()) {
+// LateDaemon returns what ends the daemon that err, of a Launch or a replacement, says is still starting, or nil when it names none. That daemon has no Handle, so an app that quits before it took it over has no other way to stop it. Another client may have taken it over, which then keeps it.
+func LateDaemon(err error, home, client string) (end func()) {
 	var late *control.LateError
 	if !errors.As(err, &late) {
 		return nil
 	}
 	return func() {
-		_, other := clientLocks(studio)
 		dir, err := config.ResolveHomeDir(home)
-		if err != nil || (&clients{other: filepath.Join(dir, other)}).otherActive() {
+		if err != nil || (&clients{home: dir, name: lockName(client)}).otherActive() {
 			return
 		}
 		late.End()

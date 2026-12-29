@@ -220,6 +220,8 @@ func StudioProject(t *testing.T) {
 		t.Fatal("a demo lead can submit real project work")
 	}
 	app.Press("id:studio-lead")
+	// The app lists the bots once the host has made its primary one, for which it looks for the installed agents first.
+	app.WaitFor("id:studio-bot-"+b.ID, 10*time.Second)
 	app.Press("id:studio-bot-" + b.ID)
 	app.Press("id:studio-project")
 	app.Press("id:studio-project-" + p.ID)

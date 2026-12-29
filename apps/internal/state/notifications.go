@@ -298,7 +298,7 @@ func (s *AppState) PlayNotificationSound(p protocol.NotificationPreferences, don
 	})
 }
 
-// builtinNotificationSound synthesizes a built-in sound as 16-bit mono WAV: a two-note chime, a bell with its overtones, or a short falling pop. resources/sounds holds the same WAVs for the notification to play (notificationSoundFile).
+// builtinNotificationSound synthesizes a built-in sound as 16-bit mono WAV: a two-note chime, a bell with its overtones, or a short falling pop. apps/resources/sounds holds the same WAVs for the notification to play (notificationSoundFile).
 func builtinNotificationSound(id string) []byte {
 	type tone struct{ start, dur, freq, gain, sweep float64 }
 	var tones []tone
