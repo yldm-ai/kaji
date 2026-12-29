@@ -17,6 +17,7 @@ require (
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261228065553-128a4f04b9a4
+	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261228155728-978f97bdb15f
 	github.com/nsgo-dev/nsgo-remote v0.0.0-20261228004450-99eaf5199e05
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
@@ -28,6 +29,7 @@ require (
 	github.com/yldm-ai/kaji/packages/relay v0.0.0
 	github.com/yldm-ai/kaji/packages/sshtunnel v0.0.0
 	go.yaml.in/yaml/v3 v3.0.6
+	golang.org/x/image v0.49.0
 	golang.org/x/term v0.49.0
 	mvdan.cc/sh/v3 v3.15.0
 )
@@ -202,7 +204,6 @@ require (
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261228151906-7347c7940e37 // indirect
 	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227205923-c62fe247f2ba // indirect
-	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261228155728-978f97bdb15f // indirect
 	github.com/ollama/ollama v0.40.26 // indirect
 	github.com/open-dingtalk/dingtalk-stream-sdk-go v0.9.2-beta.1 // indirect
 	github.com/openai/openai-go/v3 v3.91.0 // indirect
@@ -283,7 +284,6 @@ require (
 	go4.org/netipx v0.0.0-20260823151212-3075585bcbeb // indirect
 	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4 // indirect
-	golang.org/x/image v0.49.0 // indirect
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
