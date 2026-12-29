@@ -90,24 +90,36 @@ func PhoneSessions(cx *core.Scope, app *state.AppState, workspace string) core.N
 	})
 }
 
-// build is what the filter leaves (tracked), by category and there the one that changed last first, or in the order it had while the list is held.
+// build is what the filter leaves (tracked), by category and there the one that changed last first, or in the order it had while the list is held. Under a finger no row leaves: one that the filter no longer has stays until the finger is up.
 func (p *sessionsPage) build() []sessionRow {
 	p.sort.Get()
 	filter := p.filter.Get()
+	at := map[string]int{}
+	if filter == p.lastFilter && (p.touched || p.scrolled) {
+		for i, e := range p.last {
+			at[e.Key()] = i
+		}
+	}
 	var next []sessionRow
+	there := map[string]bool{}
 	for _, e := range p.list.Entries.Get() {
-		if e.In(filter) {
+		_, shown := at[e.Key()]
+		if e.In(filter) || shown && p.touched {
 			next = append(next, sessionRow{SessionEntry: e, Group: state.CategoryOf(e.State)})
+			there[e.Key()] = true
+		}
+	}
+	if len(at) > 0 && p.touched {
+		for _, was := range p.last {
+			if !there[was.Key()] {
+				next = append(next, was)
+			}
 		}
 	}
 	slices.SortStableFunc(next, func(a, b sessionRow) int {
 		return cmp.Compare(slices.Index(state.SessionGroups, a.Group), slices.Index(state.SessionGroups, b.Group))
 	})
-	if filter == p.lastFilter && (p.touched || p.scrolled) {
-		at := make(map[string]int, len(p.last))
-		for i, e := range p.last {
-			at[e.Key()] = i
-		}
+	if len(at) > 0 {
 		rank := func(r sessionRow) int {
 			if i, ok := at[r.Key()]; ok {
 				return i
@@ -157,7 +169,10 @@ func (p *sessionsPage) body(cx *core.Scope) core.Node {
 	}
 	hand := phone.NewListHold(cx, func(held bool) {
 		p.touched = held
-		release()
+		if !held {
+			// Also further down the list, where the order stays: what left meanwhile goes now.
+			p.sort.Update(func(n int) int { return n + 1 })
+		}
 	})
 	first := true
 	cx.Effect(func() {
