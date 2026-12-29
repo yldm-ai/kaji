@@ -46,59 +46,6 @@ func newPass7TestDaemon(t *testing.T) *Daemon {
 	}
 }
 
-func TestPass7AppendJSONTimeParity(t *testing.T) {
-	jst := time.FixedZone("JST", 9*3600)
-	negHalf := time.FixedZone("NEG", -(5*3600 + 30*60))
-	zeroZone := time.FixedZone("Z0", 0)
-	times := []time.Time{
-		time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC),
-		time.Date(2026, 12, 26, 10, 30, 45, 1, time.UTC),
-		time.Date(2026, 12, 26, 10, 30, 45, 123456000, time.UTC),
-		time.Date(2026, 12, 26, 10, 30, 45, 500000000, time.UTC),
-		time.Date(2026, 12, 26, 10, 30, 45, 999999999, jst),
-		time.Date(2026, 1, 2, 3, 4, 5, 70000, negHalf),
-		time.Date(2026, 6, 15, 12, 0, 0, 0, zeroZone),
-		time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC),
-		time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC),
-	}
-	for _, ts := range times {
-		want, err := json.Marshal(ts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, ok := appendJSONTime(nil, ts)
-		if !ok {
-			t.Fatalf("appendJSONTime(%v) returned ok=false", ts)
-		}
-		if !bytes.Equal(got, want) {
-			t.Fatalf("time %v: got %s, want %s", ts, got, want)
-		}
-	}
-	if _, ok := appendJSONTime(nil, time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)); ok {
-		t.Fatal("expected year 10000 to return ok=false")
-	}
-}
-
-func TestPass7PermissionsAppendJSONParity(t *testing.T) {
-	cases := [][]protocol.DaemonPermission{
-		nil,
-		{protocol.PermDaemonRead},
-		{protocol.PermWorkspaceRead, protocol.PermWorkspaceWrite, protocol.PermHubExecute},
-		protocol.AllDaemonPermissions,
-	}
-	for i, perms := range cases {
-		sp := newSessionPermissions(perms)
-		want, err := json.Marshal(sp.list())
-		if err != nil {
-			t.Fatal(err)
-		}
-		got := sp.appendJSON(nil)
-		if !bytes.Equal(got, want) {
-			t.Fatalf("case %d: got %s, want %s", i, got, want)
-		}
-	}
-}
-
 func TestPass7FlushClientsChangedWireParity(t *testing.T) {
 	d := newPass7TestDaemon(t)
 	base := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
@@ -173,37 +120,6 @@ func TestPass7FlushClientsChangedWireParity(t *testing.T) {
 				t.Fatalf("no frame delivered to %s", ob.name)
 			}
 		})
-	}
-}
-
-func TestPass7ScanJSONValueBoundsParity(t *testing.T) {
-	inputs := []string{
-		`{"clientId":"cli-1","activeWorkspaceId":"ws-1","focused":true}`,
-		`{"a":1,"b":-2.5,"c":1e-3,"d":[null,false,true,0,"hello"],"e":{}}`,
-		`{"escaped":"line1\nline2\"quoted\"","utf8":"日本語"}`,
-		`"plain"`,
-		`12345`,
-		`true`,
-		`false`,
-		`null`,
-		`{"bad":01}`,
-		`{"bad":1.}`,
-		`{"bad":1e}`,
-		`{"unterminated": [1, 2}`,
-		`{"trailing": 1,}`,
-		`{"ctrl":"bad` + "\x01" + `"}`,
-	}
-	for _, in := range inputs {
-		b := []byte(in)
-		wantValid := json.Valid(b)
-		start, end, ok := scanJSONValueBounds(b, 0)
-		if ok != wantValid {
-			t.Errorf("%q: ok=%v, want json.Valid=%v", in, ok, wantValid)
-			continue
-		}
-		if ok && (start != 0 || end != len(b)) {
-			t.Errorf("%q: bounds=[%d:%d], want [0:%d]", in, start, end, len(b))
-		}
 	}
 }
 

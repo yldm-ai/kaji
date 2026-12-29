@@ -12,15 +12,11 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestPass5FastSessionEncodersWireParity(t *testing.T) {
-	if !timelineItemFastEncode || !timelineRowFastEncode || !streamEventFastEncode || !fetchTimelineFastEncode || !sessionSnapshotFastEncode || !connectedClientFastEncode {
-		t.Fatalf("fast encoder guard tripped: item=%v row=%v stream=%v fetch=%v snap=%v client=%v",
-			timelineItemFastEncode, timelineRowFastEncode, streamEventFastEncode,
-			fetchTimelineFastEncode, sessionSnapshotFastEncode, connectedClientFastEncode)
-	}
 	now := time.Date(2026, 12, 25, 15, 30, 45, 123456000, time.UTC)
 	exit0 := 0
 
@@ -84,19 +80,19 @@ func TestPass5FastSessionEncodersWireParity(t *testing.T) {
 	t.Run("SessionSnapshot", func(t *testing.T) {
 		snaps := []protocol.SessionSnapshot{
 			{
-				ID:          "se-1",
-				WorkspaceID: "ws-1",
-				Title:       `Fix "bug" <fast> & clean`,
-				Provider:    "claude",
-				Model:       "claude-opus-4-6",
-				Status:      protocol.SessionStatusRunning,
-				Labels:      map[string]string{"b": "2", "a": "1"},
-				Epoch:       1,
+				ID:           "se-1",
+				WorkspaceID:  "ws-1",
+				Title:        `Fix "bug" <fast> & clean`,
+				Provider:     "claude",
+				Model:        "claude-opus-4-6",
+				Status:       protocol.SessionStatusRunning,
+				Labels:       map[string]string{"b": "2", "a": "1"},
+				Epoch:        1,
 				LastSequence: 12,
-				CreatedAt:   now,
-				UpdatedAt:   now,
-				Muted:       true,
-				MutedUntil:  &now,
+				CreatedAt:    now,
+				UpdatedAt:    now,
+				Muted:        true,
+				MutedUntil:   &now,
 			},
 			{
 				ID:          "se-fb",
@@ -208,9 +204,9 @@ func TestPass5FastSessionEncodersWireParity(t *testing.T) {
 			},
 		}
 		for i, cc := range cases {
-			buf, bOff, ok := appendConnectedClientSplitJSON(nil, &cc)
-			if !ok {
-				t.Fatalf("case %d: fast path returned false", i)
+			buf, err := jsonv2.Marshal(&cc, wireJSONOpts)
+			if err != nil {
+				t.Fatalf("case %d: %v", i, err)
 			}
 			wantNormal, _ := json.Marshal(cc)
 			if string(buf) != string(wantNormal) {
@@ -219,7 +215,10 @@ func TestPass5FastSessionEncodersWireParity(t *testing.T) {
 			ccCur := cc
 			ccCur.IsCurrentSession = true
 			wantCur, _ := json.Marshal(ccCur)
-			gotCur := append(append(append([]byte(nil), buf[:bOff]...), "true"...), buf[bOff+len("false"):]...)
+			gotCur, err := jsonv2.Marshal(&ccCur, wireJSONOpts)
+			if err != nil {
+				t.Fatalf("case %d cur: %v", i, err)
+			}
 			if string(gotCur) != string(wantCur) {
 				t.Fatalf("case %d current mismatch:\n got: %s\nwant: %s", i, gotCur, wantCur)
 			}
@@ -241,30 +240,13 @@ func TestDecodeClientHeartbeatFastParity(t *testing.T) {
 			t.Fatalf("case %d stdlib err: %v", i, err)
 		}
 		var got protocol.ClientHeartbeat
-		if !decodeClientHeartbeatFast([]byte(raw), &got) {
-			if err := json.Unmarshal([]byte(raw), &got); err != nil {
-				t.Fatalf("case %d fallback err: %v", i, err)
-			}
-		} else {
-			// Match handleAttentionSessionRPC trimming on want.
-			want.FocusedSessionID = trimSpace(want.FocusedSessionID)
-			want.SplitSessionID = trimSpace(want.SplitSessionID)
-			want.FocusedTerminalID = trimSpace(want.FocusedTerminalID)
+		if err := jsonv2.Unmarshal([]byte(raw), &got, wireJSONOpts); err != nil {
+			t.Fatalf("case %d wireJSONOpts err: %v", i, err)
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("case %d mismatch:\n got: %+v\nwant: %+v", i, got, want)
 		}
 	}
-}
-
-func trimSpace(s string) string {
-	for len(s) > 0 && (s[0] == ' ' || s[0] == '\t') {
-		s = s[1:]
-	}
-	for len(s) > 0 && (s[len(s)-1] == ' ' || s[len(s)-1] == '\t') {
-		s = s[:len(s)-1]
-	}
-	return s
 }
 
 func TestWriteWatchdogLifecycle(t *testing.T) {

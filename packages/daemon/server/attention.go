@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -236,30 +237,17 @@ func (r *attentionRouter) clearTerminalAttention(terminalID string) bool {
 
 // --- Session RPCs ---
 
-// unmarshalClientHeartbeatFallback keeps json.Unmarshal off handleAttentionSessionRPC's
-// stack frame so the fast-path ClientHeartbeat never escapes to the heap.
-func unmarshalClientHeartbeatFallback(data []byte) (protocol.ClientHeartbeat, error) {
-	var hb protocol.ClientHeartbeat
-	if err := json.Unmarshal(data, &hb); err != nil {
-		return hb, err
-	}
-	hb.FocusedSessionID = strings.TrimSpace(hb.FocusedSessionID)
-	hb.SplitSessionID = strings.TrimSpace(hb.SplitSessionID)
-	hb.FocusedTerminalID = strings.TrimSpace(hb.FocusedTerminalID)
-	return hb, nil
-}
-
 // handleAttentionSessionRPC handles client heartbeats and the attention/unread/snooze RPCs. It returns false for other message types.
 func (d *Daemon) handleAttentionSessionRPC(client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgClientHeartbeat:
 		var hb protocol.ClientHeartbeat
-		if !decodeClientHeartbeatFast(sm.Data, &hb) {
-			var err error
-			if hb, err = unmarshalClientHeartbeatFallback(sm.Data); err != nil {
-				return true
-			}
+		if err := jsonv2.Unmarshal(sm.Data, &hb, wireJSONOpts); err != nil {
+			return true
 		}
+		hb.FocusedSessionID = strings.TrimSpace(hb.FocusedSessionID)
+		hb.SplitSessionID = strings.TrimSpace(hb.SplitSessionID)
+		hb.FocusedTerminalID = strings.TrimSpace(hb.FocusedTerminalID)
 		var prevBuf protocol.ClientHeartbeat
 		var prev *protocol.ClientHeartbeat
 		client.mu.Lock()
@@ -647,133 +635,51 @@ func (d *Daemon) dispatchSessionAttention(sig session.AttentionSignal) {
 	}
 }
 
-// marshalSessionAttentionFrames encodes SessionAttentionEvent session frames directly into a pooled buffer,
-// producing both the notify (shouldNotify:true) and silent (shouldNotify:false) wire frames in a single pass
-// without reflection or double marshaling.
+type sessionAttentionWire struct {
+	Type    protocol.EnvelopeType   `json:"type"`
+	Payload sessionAttentionPayload `json:"payload"`
+}
+
+type sessionAttentionPayload struct {
+	Type string                          `json:"type"`
+	Data *protocol.SessionAttentionEvent `json:"data"`
+}
+
+// marshalSessionAttentionFrames encodes the notify (shouldNotify:true) and silent (shouldNotify:false)
+// SessionAttentionEvent wire frames once per broadcast using go-json-experiment/json.
 func marshalSessionAttentionFrames(base *protocol.SessionAttentionEvent, needNotify, needSilent bool) (frameNotify, frameSilent []byte, err error) {
 	if !needNotify && !needSilent {
 		return nil, nil, nil
 	}
-	pe := getSessionEncoder()
-	defer putSessionEncoder(pe)
-
-	pe.buf.WriteString(`{"type":"session","payload":{"type":"`)
-	pe.buf.WriteString(protocol.MsgSessionAttentionEvent)
-	pe.buf.WriteString(`","data":{"sessionId":`)
-	if err = pe.writeString(base.SessionID); err != nil {
-		return nil, nil, err
-	}
-	if base.WorkspaceID != "" {
-		pe.buf.WriteString(`,"workspaceId":`)
-		if err = pe.writeString(base.WorkspaceID); err != nil {
-			return nil, nil, err
-		}
-	}
-	pe.buf.WriteString(`,"reason":`)
-	if err = pe.writeString(base.Reason); err != nil {
-		return nil, nil, err
-	}
-	pe.buf.WriteString(`,"timestamp":`)
-	if y := base.Timestamp.Year(); y >= 0 && y <= 9999 {
-		var tsBuf [64]byte
-		ts := append(tsBuf[:0], '"')
-		ts = base.Timestamp.AppendFormat(ts, time.RFC3339Nano)
-		ts = append(ts, '"')
-		pe.buf.Write(ts)
-	} else {
-		if err = pe.writeValue(base.Timestamp); err != nil {
-			return nil, nil, err
-		}
-	}
-	pe.buf.WriteString(`,"shouldNotify":`)
-	splitPos := pe.buf.Len()
-
-	pe.buf.WriteString(`,"notification":{"title":`)
-	if err = pe.writeString(base.Notification.Title); err != nil {
-		return nil, nil, err
-	}
-	pe.buf.WriteString(`,"body":`)
-	if err = pe.writeString(base.Notification.Body); err != nil {
-		return nil, nil, err
-	}
-	if len(base.Notification.Data) > 0 {
-		pe.buf.WriteString(`,"data":`)
-		if !writeSimpleStringAnyMap(pe, base.Notification.Data) {
-			if err = pe.writeValue(base.Notification.Data); err != nil {
-				return nil, nil, err
-			}
-		}
-	}
-	if base.Notification.Action != nil {
-		pe.buf.WriteString(`,"action":`)
-		if err = pe.writeValue(base.Notification.Action); err != nil {
-			return nil, nil, err
-		}
-	}
-	pe.buf.WriteByte('}')
-	if base.Muted {
-		pe.buf.WriteString(`,"muted":true`)
-	}
-	pe.buf.WriteString(`}}}`)
-
-	raw := pe.buf.Bytes()
-	prefix := raw[:splitPos]
-	suffix := raw[splitPos:]
 	if needNotify {
-		frameNotify = make([]byte, len(prefix)+4+len(suffix))
-		n := copy(frameNotify, prefix)
-		n += copy(frameNotify[n:], "true")
-		copy(frameNotify[n:], suffix)
+		ev := *base
+		ev.ShouldNotify = true
+		wire := sessionAttentionWire{
+			Type: protocol.EnvelopeSession,
+			Payload: sessionAttentionPayload{
+				Type: protocol.MsgSessionAttentionEvent,
+				Data: &ev,
+			},
+		}
+		if frameNotify, err = jsonv2.Marshal(&wire, wireJSONOpts); err != nil {
+			return nil, nil, err
+		}
 	}
 	if needSilent {
-		frameSilent = make([]byte, len(prefix)+5+len(suffix))
-		n := copy(frameSilent, prefix)
-		n += copy(frameSilent[n:], "false")
-		copy(frameSilent[n:], suffix)
+		ev := *base
+		ev.ShouldNotify = false
+		wire := sessionAttentionWire{
+			Type: protocol.EnvelopeSession,
+			Payload: sessionAttentionPayload{
+				Type: protocol.MsgSessionAttentionEvent,
+				Data: &ev,
+			},
+		}
+		if frameSilent, err = jsonv2.Marshal(&wire, wireJSONOpts); err != nil {
+			return nil, nil, err
+		}
 	}
 	return frameNotify, frameSilent, nil
-}
-
-// writeSimpleStringAnyMap encodes a small map[string]any whose values are all strings in sorted key order
-// using a stack array, avoiding reflect.New and map-key slice allocations. Returns false if fallback is needed.
-func writeSimpleStringAnyMap(pe *pooledSessionEncoder, m map[string]any) bool {
-	if len(m) > 8 {
-		return false
-	}
-	var keys [8]string
-	n := 0
-	for k, v := range m {
-		if _, ok := v.(string); !ok {
-			return false
-		}
-		keys[n] = k
-		n++
-	}
-	// Insertion sort for <= 8 keys.
-	for i := 1; i < n; i++ {
-		cur := keys[i]
-		j := i - 1
-		for j >= 0 && keys[j] > cur {
-			keys[j+1] = keys[j]
-			j--
-		}
-		keys[j+1] = cur
-	}
-	pe.buf.WriteByte('{')
-	for i := 0; i < n; i++ {
-		if i > 0 {
-			pe.buf.WriteByte(',')
-		}
-		if err := pe.writeString(keys[i]); err != nil {
-			return false
-		}
-		pe.buf.WriteByte(':')
-		if err := pe.writeString(m[keys[i]].(string)); err != nil {
-			return false
-		}
-	}
-	pe.buf.WriteByte('}')
-	return true
 }
 
 // handleTerminalHookActivity turns an agent CLI's hook report into terminal attention when its activity changes to needs-input or finished.
