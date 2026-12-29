@@ -121,6 +121,8 @@ func RemoteDesktopStartsSimulators(t *testing.T) {
 		t.Helper()
 		var ok atomic.Bool
 		ui.WaitUntil(10*time.Second, func() bool {
+			// The app looks at a starting simulator again after two seconds, and in a window the clock only moves when the test moves it.
+			ui.Advance(100 * time.Millisecond)
 			ui.Post(func() { ok.Store(cond()) })
 			return ok.Load()
 		})

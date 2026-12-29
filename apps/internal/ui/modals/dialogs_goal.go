@@ -49,7 +49,7 @@ func goalDialog(cx *core.Scope, app *state.AppState) core.Node {
 				core.Show{When: func() bool { return form.Current() != nil }, Then: func(cx *core.Scope) core.Node {
 					return core.Text{TestID: "goal-so-far", ContentFunc: func() string {
 						if g := form.Current(); g != nil {
-							return workspace.GoalProgress(cx, *g, time.Now())
+							return workspace.GoalProgress(cx, *g, app.HostTime(time.Now()))
 						}
 						return ""
 					}, Style: core.Style{FontSize: 12}, StyleFunc: func() core.Style { return core.Style{Color: ui.ColorsOf(cx).Muted()} }}

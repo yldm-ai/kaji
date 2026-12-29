@@ -9,25 +9,6 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func (s *AppState) ListGitHubTokens(done func([]protocol.GitHubTokenInfo)) {
-	cl := s.Client()
-	if cl == nil {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		list, err := cl.GitHubTokens(ctx)
-		s.Scope.Post(func() {
-			if err != nil {
-				s.NotifyError(err.Error())
-				return
-			}
-			done(list)
-		})
-	}()
-}
-
 func (s *AppState) AddGitHubToken(label, value string, done func()) {
 	cl := s.askedClient()
 	if cl == nil {

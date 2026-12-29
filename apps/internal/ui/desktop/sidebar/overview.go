@@ -310,10 +310,10 @@ func (v View) overview(cx *core.Scope) core.Node {
 						// The focus holds the rows only while it is on one of them, not on the links below.
 						core.View{Style: core.Style{Gap: 1}, OnFocusIn: func() { rest(focused, true) }, OnFocusOut: func() { rest(focused, false) }, Children: []core.Node{
 							p.group(cx, "decisions", locales.OverviewDecisions, waiting.Get, true, func(cx *core.Scope, item func() overviewRow) core.Node {
-								return p.line(cx, "overview-decision-", item, func() core.Color { return theme.AttentionColor(item().kind, cx.Dark(), colors.Faint()) }, func() { p.decide(core.Untracked(cx, item)) })
+								return p.line(cx, "overview-decision-", item, p.waitsFor(cx, item), func() core.Color { return theme.AttentionColor(item().kind, cx.Dark(), colors.Faint()) }, func() { p.decide(core.Untracked(cx, item)) })
 							}),
 							p.group(cx, "running", locales.OverviewRunning, runs.Get, false, func(cx *core.Scope, item func() overviewRow) core.Node {
-								return p.line(cx, "overview-running-", item, p.sessionDot(cx, item), func() { p.openSession(core.Untracked(cx, item)) })
+								return p.line(cx, "overview-running-", item, nil, p.sessionDot(cx, item), func() { p.openSession(core.Untracked(cx, item)) })
 							}),
 							p.recent(cx, last.Get),
 							p.machines(cx, computers.Get),
@@ -455,14 +455,34 @@ func (p overviewParts) group(cx *core.Scope, id string, title func(*core.Scope) 
 	}}
 }
 
-// line is a row with a dot: what it is, on which other host, and for how long.
-func (p overviewParts) line(cx *core.Scope, prefix string, item func() overviewRow, dot func() core.Color, run func()) core.Node {
+// waitsFor says what a row waits for, which is otherwise only in the color of its dot.
+func (p overviewParts) waitsFor(cx *core.Scope, item func() overviewRow) func() string {
+	return func() string {
+		if r := item(); !r.terminal {
+			return theme.AttentionLabel(cx, r.kind)
+		}
+		return locales.TerminalAttentionNeedsInput(cx)
+	}
+}
+
+// line is a row with a dot: what it is, on which other host, and for how long. says is what the dot means, for assistive technology, and nil where the group's heading tells.
+func (p overviewParts) line(cx *core.Scope, prefix string, item func() overviewRow, says func() string, dot func() core.Color, run func()) core.Node {
 	id := core.Untracked(cx, item).id
 	selected := func() bool {
 		r := item()
 		return r.host == "" && r.workspace != "" && p.app.ActiveNav.Get() == state.NavWorkspace && p.app.SelectedWorkspaceID.Get() == r.workspace
 	}
-	return motion.Button{TestID: prefix + id, LabelFunc: func() string { return item().title }, HintFunc: func() string { return item().hostName }, Selected: selected, OnPress: func(core.PressEvent) { run() },
+	hint := func() string {
+		host := item().hostName
+		if says == nil {
+			return host
+		}
+		if host == "" {
+			return says()
+		}
+		return says() + ", " + host
+	}
+	return motion.Button{TestID: prefix + id, LabelFunc: func() string { return item().title }, HintFunc: hint, Selected: selected, OnPress: func(core.PressEvent) { run() },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Height: core.Pt(30), Padding: core.Symmetric(0, 10), CornerRadius: 8, MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style {
 			if selected() {
@@ -475,8 +495,12 @@ func (p overviewParts) line(cx *core.Scope, prefix string, item func() overviewR
 			core.Text{ContentFunc: func() string {
 				r, age := item(), ""
 				if !r.since.IsZero() {
+					now := p.now()
+					if r.host == "" {
+						now = p.app.HostTime(now)
+					}
 					// The clock behind it moves by minutes.
-					age = shellkit.ShortDuration(max(p.now().Sub(r.since), time.Minute))
+					age = shellkit.ShortDuration(max(now.Sub(r.since), time.Minute))
 				}
 				if r.hostName != "" && age != "" {
 					return r.hostName + " · " + age
@@ -502,7 +526,7 @@ func (p overviewParts) recent(cx *core.Scope, rows func() []overviewRow) core.No
 			}},
 			core.Show{When: open, Then: func(cx *core.Scope) core.Node {
 				return core.EachFunc(rows, overviewRow.key, sameOverviewRow, func(cx *core.Scope, item func() overviewRow, _ func() int) core.Node {
-					return p.line(cx, "overview-recent-", item, p.sessionDot(cx, item), func() { p.openSession(core.Untracked(cx, item)) })
+					return p.line(cx, "overview-recent-", item, nil, p.sessionDot(cx, item), func() { p.openSession(core.Untracked(cx, item)) })
 				})
 			}},
 		}}

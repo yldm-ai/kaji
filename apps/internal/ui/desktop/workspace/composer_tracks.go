@@ -33,10 +33,10 @@ const (
 	trackSideChats  = "side_chats"
 )
 
-// latestTodos returns the most recent todo list the session reported.
+// latestTodos returns the most recent todo list the session reported, none once the agent has dropped all its tasks.
 func latestTodos(rows []protocol.TimelineRow) []protocol.TodoItem {
 	for i := len(rows) - 1; i >= 0; i-- {
-		if rows[i].Item.Type == protocol.TimelineTodo && len(rows[i].Item.Todos) > 0 {
+		if rows[i].Item.Type == protocol.TimelineTodo {
 			return rows[i].Item.Todos
 		}
 	}
@@ -463,7 +463,7 @@ func backgroundWorkPanel(cx *core.Scope, app *state.AppState, items func() []pro
 														},
 													},
 													theme.Textf(func() string {
-														return workspace.BackgroundKindLabel(cx, item().Kind) + " · " + workspace.FormatElapsed(now.Get().Sub(item().StartedAt))
+														return workspace.BackgroundKindLabel(cx, item().Kind) + " · " + workspace.FormatElapsed(app.HostTime(now.Get()).Sub(item().StartedAt))
 													}, 11, ui.Regular, colors.Muted),
 												},
 											},

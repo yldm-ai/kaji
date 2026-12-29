@@ -36,7 +36,7 @@ func GoalActionLabel(cx *core.Scope, a *protocol.SessionSnapshot) string {
 	return locales.GoalSet(cx)
 }
 
-// GoalProgress is the chip's turns and tokens, each against its limit when the goal has one, and the time since the start while the session works on it. A goal that stopped has no time: only its start is known, so the time would go on as if it still ran.
+// GoalProgress is the chip's turns and tokens, each against its limit when the goal has one, and the time since the start while the session works on it. now is the time on the host's clock (HostTime). A goal that stopped has no time: only its start is known, so the time would go on as if it still ran.
 func GoalProgress(cx *core.Scope, g protocol.SessionGoal, now time.Time) string {
 	turns := locales.GoalTurns(cx, strconv.Itoa(g.Turns))
 	if g.MaxTurns > 0 {
