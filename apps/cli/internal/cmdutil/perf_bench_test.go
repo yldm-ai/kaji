@@ -4,6 +4,7 @@ package cmdutil
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -133,14 +134,80 @@ func TestOneLineParity(t *testing.T) {
 }
 
 func TestQuietIDsFastMatchesJSON(t *testing.T) {
+	refQuietIDs := func(v any) []string {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var generic any
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.UseNumber()
+		if err := dec.Decode(&generic); err != nil {
+			t.Fatal(err)
+		}
+		pick := func(m map[string]any, keys []string) string {
+			for _, key := range keys {
+				switch id := m[key].(type) {
+				case string:
+					if id != "" {
+						return id
+					}
+				case json.Number:
+					return id.String()
+				}
+			}
+			return ""
+		}
+		pickNested := func(m map[string]any) string {
+			if id := pick(m, quietKeys); id != "" {
+				return id
+			}
+			for _, nested := range []string{"session", "workspace", "project"} {
+				if inner, ok := m[nested].(map[string]any); ok {
+					if id := pick(inner, []string{"id"}); id != "" {
+						return id
+					}
+				}
+			}
+			return ""
+		}
+		switch gt := generic.(type) {
+		case []any:
+			var out []string
+			for _, el := range gt {
+				switch el := el.(type) {
+				case string:
+					out = append(out, el)
+				case map[string]any:
+					if id := FirstNonEmpty(pickNested(el), pick(el, quietListKeys)); id != "" {
+						out = append(out, id)
+					}
+				}
+			}
+			return out
+		case map[string]any:
+			if _, ok := gt["lines"]; ok {
+				return nil
+			}
+			if id := pickNested(gt); id != "" {
+				return []string{id}
+			}
+			for _, key := range []string{"deleted", "removed"} {
+				if id, ok := gt[key].(string); ok && id != "" {
+					return []string{id}
+				}
+			}
+		}
+		return nil
+	}
 	sessions := makeBenchmarkSessions(5)
 	got := quietIDs(sessions)
-	want := quietIDsViaJSON(sessions)
+	want := refQuietIDs(sessions)
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("struct slice mismatch: got %v want %v", got, want)
 	}
 	single := protocol.SessionReloadResponse{Session: sessions[0]}
-	if g, w := quietIDs(single), quietIDsViaJSON(single); strings.Join(g, ",") != strings.Join(w, ",") {
+	if g, w := quietIDs(single), refQuietIDs(single); strings.Join(g, ",") != strings.Join(w, ",") {
 		t.Fatalf("single struct mismatch: got %v want %v", g, w)
 	}
 }

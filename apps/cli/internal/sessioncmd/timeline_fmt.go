@@ -5,15 +5,15 @@ package sessioncmd
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
-	"unsafe"
+
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -204,348 +204,7 @@ func appendToolCall(dst []byte, item *protocol.TimelineItem) []byte {
 	return dst
 }
 
-const hexDigits = "0123456789abcdef"
-
-const (
-	jsonSwarOnes  = 0x0101010101010101
-	jsonSwarHigh  = 0x8080808080808080
-	jsonSwarSpace = 0x2020202020202020
-	jsonSwarQuote = 0x2222222222222222
-	jsonSwarSlash = 0x5c5c5c5c5c5c5c5c
-	jsonSwarLT    = 0x3c3c3c3c3c3c3c3c
-	jsonSwarGT    = 0x3e3e3e3e3e3e3e3e
-	jsonSwarAmp   = 0x2626262626262626
-)
-
-var jsonSafeByte = func() [256]bool {
-	var t [256]bool
-	for c := 0x20; c < utf8.RuneSelf; c++ {
-		t[c] = true
-	}
-	t['"'] = false
-	t['\\'] = false
-	t['<'] = false
-	t['>'] = false
-	t['&'] = false
-	return t
-}()
-
-// scanJSONSafeASCII advances i past ASCII bytes that require no JSON or HTML escaping using 8-byte SWAR checks.
-func scanJSONSafeASCII(s string, i int) int {
-	n := len(s)
-	if n-i >= 8 {
-		b := unsafe.Slice(unsafe.StringData(s), n)
-		for i+8 <= n {
-			w := binary.LittleEndian.Uint64(b[i : i+8])
-			if (w|(w-jsonSwarSpace))&jsonSwarHigh != 0 {
-				break
-			}
-			xq := w ^ jsonSwarQuote
-			xs := w ^ jsonSwarSlash
-			xl := w ^ jsonSwarLT
-			xg := w ^ jsonSwarGT
-			xa := w ^ jsonSwarAmp
-			m := ((xq - jsonSwarOnes) &^ xq) |
-				((xs - jsonSwarOnes) &^ xs) |
-				((xl - jsonSwarOnes) &^ xl) |
-				((xg - jsonSwarOnes) &^ xg) |
-				((xa - jsonSwarOnes) &^ xa)
-			if m&jsonSwarHigh != 0 {
-				break
-			}
-			i += 8
-		}
-	}
-	for i < n && jsonSafeByte[s[i]] {
-		i++
-	}
-	return i
-}
-
-// appendJSONString appends s as an encoding/json-compatible JSON string (including HTML escaping).
-func appendJSONString(dst []byte, s string) []byte {
-	dst = append(dst, '"')
-	i := scanJSONSafeASCII(s, 0)
-	if i == len(s) {
-		dst = append(dst, s...)
-		return append(dst, '"')
-	}
-	start := 0
-	for i < len(s) {
-		b := s[i]
-		if b < utf8.RuneSelf {
-			if jsonSafeByte[b] {
-				i = scanJSONSafeASCII(s, i)
-				continue
-			}
-			if start < i {
-				dst = append(dst, s[start:i]...)
-			}
-			switch b {
-			case '\\', '"':
-				dst = append(dst, '\\', b)
-			case '\n':
-				dst = append(dst, '\\', 'n')
-			case '\r':
-				dst = append(dst, '\\', 'r')
-			case '\t':
-				dst = append(dst, '\\', 't')
-			default:
-				dst = append(dst, '\\', 'u', '0', '0', hexDigits[b>>4], hexDigits[b&0x0f])
-			}
-			i++
-			start = i
-			continue
-		}
-		r, size := utf8.DecodeRuneInString(s[i:])
-		if r == utf8.RuneError && size == 1 {
-			if start < i {
-				dst = append(dst, s[start:i]...)
-			}
-			dst = append(dst, `\ufffd`...)
-			i += size
-			start = i
-			continue
-		}
-		if r == '\u2028' || r == '\u2029' {
-			if start < i {
-				dst = append(dst, s[start:i]...)
-			}
-			dst = append(dst, '\\', 'u', '2', '0', '2', hexDigits[r&0x0f])
-			i += size
-			start = i
-			continue
-		}
-		i += size
-	}
-	if start < len(s) {
-		dst = append(dst, s[start:]...)
-	}
-	return append(dst, '"')
-}
-
-func appendJSONStrField(dst []byte, key, val string) []byte {
-	if val == "" {
-		return dst
-	}
-	dst = append(dst, ',')
-	dst = append(dst, key...)
-	return appendJSONString(dst, val)
-}
-
-func appendToolCallDetailJSON(dst []byte, d *protocol.ToolCallDetail) []byte {
-	dst = append(dst, `{"type":`...)
-	dst = appendJSONString(dst, string(d.Type))
-	dst = appendJSONStrField(dst, `"command":`, d.Command)
-	dst = appendJSONStrField(dst, `"cwd":`, d.Cwd)
-	if d.ExitCode != nil {
-		dst = append(dst, `,"exitCode":`...)
-		dst = strconv.AppendInt(dst, int64(*d.ExitCode), 10)
-	}
-	dst = appendJSONStrField(dst, `"output":`, d.Output)
-	dst = appendJSONStrField(dst, `"filePath":`, d.FilePath)
-	dst = appendJSONStrField(dst, `"oldString":`, d.OldString)
-	dst = appendJSONStrField(dst, `"newString":`, d.NewString)
-	dst = appendJSONStrField(dst, `"content":`, d.Content)
-	dst = appendJSONStrField(dst, `"query":`, d.Query)
-	dst = appendJSONStrField(dst, `"url":`, d.URL)
-	dst = appendJSONStrField(dst, `"subAgentId":`, d.SubAgentID)
-	dst = appendJSONStrField(dst, `"description":`, d.Description)
-	return append(dst, '}')
-}
-
-func appendJSONFloat64(dst []byte, f float64) ([]byte, bool) {
-	if math.IsInf(f, 0) || math.IsNaN(f) {
-		return dst, false
-	}
-	abs := math.Abs(f)
-	fmtByte := byte('f')
-	if abs != 0 && (abs < 1e-6 || abs >= 1e21) {
-		fmtByte = 'e'
-	}
-	start := len(dst)
-	dst = strconv.AppendFloat(dst, f, fmtByte, -1, 64)
-	if fmtByte == 'e' {
-		// Match encoding/json's exponent trimming: e-07 -> e-7.
-		n := len(dst)
-		if n-start >= 4 && dst[n-4] == 'e' && (dst[n-3] == '+' || dst[n-3] == '-') && dst[n-2] == '0' {
-			dst[n-2] = dst[n-1]
-			dst = dst[:n-1]
-		}
-	}
-	return dst, true
-}
-
-func appendTurnRepeatJSON(dst []byte, r *protocol.TurnRepeat) []byte {
-	dst = append(dst, `{"tool":`...)
-	dst = appendJSONString(dst, r.Tool)
-	dst = append(dst, `,"calls":`...)
-	dst = strconv.AppendInt(dst, int64(r.Calls), 10)
-	return append(dst, '}')
-}
-
-func appendTurnRetryJSON(dst []byte, r *protocol.TurnRetry) []byte {
-	dst = append(dst, `{"attempt":`...)
-	dst = strconv.AppendInt(dst, int64(r.Attempt), 10)
-	dst = append(dst, `,"max":`...)
-	dst = strconv.AppendInt(dst, int64(r.Max), 10)
-	dst = append(dst, `,"waitSeconds":`...)
-	dst = strconv.AppendInt(dst, int64(r.WaitSeconds), 10)
-	dst = appendJSONStrField(dst, `"error":`, r.Error)
-	return append(dst, '}')
-}
-
-func appendModelHandoverJSON(dst []byte, h *protocol.ModelHandover) []byte {
-	dst = append(dst, '{')
-	first := true
-	addStr := func(key, val string) {
-		if val == "" {
-			return
-		}
-		if !first {
-			dst = append(dst, ',')
-		}
-		first = false
-		dst = append(dst, key...)
-		dst = appendJSONString(dst, val)
-	}
-	addStr(`"fromModel":`, h.FromModel)
-	addStr(`"toModel":`, h.ToModel)
-	addStr(`"error":`, h.Error)
-	return append(dst, '}')
-}
-
-func appendTurnDiffJSON(dst []byte, d *protocol.TurnDiffStat) []byte {
-	dst = append(dst, `{"additions":`...)
-	dst = strconv.AppendInt(dst, int64(d.Additions), 10)
-	dst = append(dst, `,"deletions":`...)
-	dst = strconv.AppendInt(dst, int64(d.Deletions), 10)
-	dst = append(dst, `,"files":`...)
-	dst = strconv.AppendInt(dst, int64(d.Files), 10)
-	if d.SharedWorktree {
-		dst = append(dst, `,"sharedWorktree":true`...)
-	}
-	return append(dst, '}')
-}
-
-func appendSessionUsageJSON(dst []byte, u *protocol.SessionUsage) ([]byte, bool) {
-	dst = append(dst, '{')
-	first := true
-	addInt := func(key string, v int) {
-		if v == 0 {
-			return
-		}
-		if !first {
-			dst = append(dst, ',')
-		}
-		first = false
-		dst = append(dst, key...)
-		dst = strconv.AppendInt(dst, int64(v), 10)
-	}
-	addInt(`"inputTokens":`, u.InputTokens)
-	addInt(`"cachedInputTokens":`, u.CachedInputTokens)
-	addInt(`"outputTokens":`, u.OutputTokens)
-	if u.TotalCostUSD != 0 {
-		if !first {
-			dst = append(dst, ',')
-		}
-		first = false
-		dst = append(dst, `"totalCostUsd":`...)
-		var ok bool
-		dst, ok = appendJSONFloat64(dst, u.TotalCostUSD)
-		if !ok {
-			return dst, false
-		}
-	}
-	if u.CostUnknown {
-		if !first {
-			dst = append(dst, ',')
-		}
-		first = false
-		dst = append(dst, `"costUnknown":true`...)
-	}
-	addInt(`"contextWindowMaxTokens":`, u.ContextWindowMaxTokens)
-	addInt(`"contextWindowUsedTokens":`, u.ContextWindowUsed)
-	return append(dst, '}'), true
-}
-
-// appendTimelineItemJSON encodes common TimelineItem values directly into dst matching json.Marshal byte-for-byte.
-// Returns (dst, false) when exotic nested fields are present so the caller falls back to encoding/json.
-func appendTimelineItemJSON(dst []byte, item *protocol.TimelineItem, stripCheckpoints bool) ([]byte, bool) {
-	return appendTimelineItemJSONWithText(dst, item, stripCheckpoints, item.Text)
-}
-
-func appendTimelineItemJSONWithText(dst []byte, item *protocol.TimelineItem, stripCheckpoints bool, textVal string) ([]byte, bool) {
-	if len(item.Attachments) > 0 || len(item.Todos) > 0 || item.Stall != nil || item.Limit != nil || item.SubagentStop() != nil || item.ChatAnswer != nil ||
-		len(item.PluginData) > 0 ||
-		item.Goal != nil || item.AutoReview != nil || item.Compaction != nil || item.Cancel != nil || item.Restack != nil || item.Asked != nil ||
-		(item.Detail != nil && (len(item.Detail.RawInput) > 0 || len(item.Detail.Pictures) > 0 || item.Detail.Writing != nil)) {
-		return dst, false
-	}
-	startLen := len(dst)
-	dst = append(dst, `{"type":`...)
-	dst = appendJSONString(dst, string(item.Type))
-	dst = appendJSONStrField(dst, `"id":`, item.ID)
-	dst = appendJSONStrField(dst, `"turnId":`, item.TurnID)
-	dst = appendJSONStrField(dst, `"providerMessageId":`, item.ProviderMessageID)
-	dst = appendJSONStrField(dst, `"text":`, textVal)
-	dst = appendJSONStrField(dst, `"callId":`, item.CallID)
-	dst = appendJSONStrField(dst, `"toolName":`, item.ToolName)
-	dst = appendJSONStrField(dst, `"toolStatus":`, string(item.ToolStatus))
-	if item.Detail != nil {
-		dst = append(dst, `,"detail":`...)
-		dst = appendToolCallDetailJSON(dst, item.Detail)
-	}
-	dst = appendJSONStrField(dst, `"errorCode":`, item.ErrorCode)
-	if item.Repeat != nil {
-		dst = append(dst, `,"repeat":`...)
-		dst = appendTurnRepeatJSON(dst, item.Repeat)
-	}
-	if item.Retry != nil {
-		dst = append(dst, `,"retry":`...)
-		dst = appendTurnRetryJSON(dst, item.Retry)
-	}
-	dst = appendJSONStrField(dst, `"severity":`, item.Severity)
-	if item.Handover != nil {
-		dst = append(dst, `,"handover":`...)
-		dst = appendModelHandoverJSON(dst, item.Handover)
-	}
-	dst = appendJSONStrField(dst, `"fromProvider":`, item.FromProvider)
-	dst = appendJSONStrField(dst, `"toProvider":`, item.ToProvider)
-	if !stripCheckpoints {
-		dst = appendJSONStrField(dst, `"checkpointRef":`, item.CheckpointRef)
-		dst = appendJSONStrField(dst, `"endCheckpointRef":`, item.EndCheckpointRef)
-		if item.TurnDiff != nil {
-			dst = append(dst, `,"turnDiff":`...)
-			dst = appendTurnDiffJSON(dst, item.TurnDiff)
-		}
-	}
-	if item.TurnDurationMs != 0 {
-		dst = append(dst, `,"turnDurationMs":`...)
-		dst = strconv.AppendInt(dst, item.TurnDurationMs, 10)
-	}
-	dst = appendJSONStrField(dst, `"turnModel":`, item.TurnModel)
-	if item.TurnUsage != nil {
-		dst = append(dst, `,"turnUsage":`...)
-		var ok bool
-		dst, ok = appendSessionUsageJSON(dst, item.TurnUsage)
-		if !ok {
-			return dst[:startLen], false
-		}
-	}
-	if item.Streaming {
-		dst = append(dst, `,"streaming":true`...)
-	}
-	dst = appendJSONStrField(dst, `"pluginId":`, item.PluginID)
-	dst = appendJSONStrField(dst, `"title":`, item.Title)
-	dst = appendJSONStrField(dst, `"visualId":`, item.VisualID)
-	if item.VisualHeight != 0 {
-		dst = append(dst, `,"visualHeight":`...)
-		dst = strconv.AppendInt(dst, int64(item.VisualHeight), 10)
-	}
-	dst = appendJSONStrField(dst, `"interrupted":`, item.Interrupted)
-	return append(dst, '}'), true
-}
+var timelineJSONOpts = jsonv1.DefaultOptionsV1()
 
 type renderedDigest struct {
 	h1 uint64
@@ -621,7 +280,8 @@ type timelineWriter struct {
 
 	buf     []byte
 	jsonBuf bytes.Buffer
-	jsonEnc *json.Encoder
+	jsonEnc *jsontext.Encoder
+	scratch protocol.TimelineItem
 }
 
 func newTimelineWriter(w io.Writer, filter string, jsonLines, includeEvents bool) *timelineWriter {
@@ -793,28 +453,30 @@ func (t *timelineWriter) closeChain() {
 	}
 }
 
-func (t *timelineWriter) marshalJSONIntoBufWithText(item *protocol.TimelineItem, stripCheckpoints bool, textVal string, overrideText bool) []byte {
-	if out, ok := appendTimelineItemJSONWithText(t.buf[:0], item, stripCheckpoints, textVal); ok {
-		t.buf = out
-		return out
-	}
-	if t.jsonEnc == nil {
-		t.jsonEnc = json.NewEncoder(&t.jsonBuf)
-	}
+func (t *timelineWriter) marshalJSONLineWithText(item *protocol.TimelineItem, stripCheckpoints bool, textVal string, overrideText bool) []byte {
 	t.jsonBuf.Reset()
+	if t.jsonEnc == nil {
+		t.jsonEnc = jsontext.NewEncoder(&t.jsonBuf, timelineJSONOpts)
+	} else {
+		t.jsonEnc.Reset(&t.jsonBuf, timelineJSONOpts)
+	}
+	target := item
 	if stripCheckpoints || overrideText {
-		cp := *item
+		t.scratch = *item
 		if overrideText {
-			cp.Text = textVal
+			t.scratch.Text = textVal
 		}
 		if stripCheckpoints {
-			cp.CheckpointRef, cp.EndCheckpointRef, cp.TurnDiff = "", "", nil
+			t.scratch.CheckpointRef, t.scratch.EndCheckpointRef, t.scratch.TurnDiff = "", "", nil
 		}
-		_ = t.jsonEnc.Encode(&cp)
-	} else {
-		_ = t.jsonEnc.Encode(item)
+		target = &t.scratch
 	}
-	b := t.jsonBuf.Bytes()
+	_ = jsonv2.MarshalEncode(t.jsonEnc, target, timelineJSONOpts)
+	return t.jsonBuf.Bytes()
+}
+
+func (t *timelineWriter) marshalJSONIntoBufWithText(item *protocol.TimelineItem, stripCheckpoints bool, textVal string, overrideText bool) []byte {
+	b := t.marshalJSONLineWithText(item, stripCheckpoints, textVal, overrideText)
 	if len(b) > 0 && b[len(b)-1] == '\n' {
 		b = b[:len(b)-1]
 	}
@@ -852,8 +514,9 @@ func (t *timelineWriter) writeLineBytes(b []byte) {
 
 func (t *timelineWriter) emitItem(item *protocol.TimelineItem) {
 	if t.jsonLines {
-		b := t.marshalJSONIntoBuf(item, false)
-		t.writeLineBytes(b)
+		if b := t.marshalJSONLineWithText(item, false, item.Text, false); len(b) > 0 {
+			_, _ = t.w.Write(b)
+		}
 		return
 	}
 	t.buf = appendTimelineItem(t.buf[:0], item)
@@ -861,8 +524,9 @@ func (t *timelineWriter) emitItem(item *protocol.TimelineItem) {
 }
 
 func (t *timelineWriter) emitItemJSONText(item *protocol.TimelineItem, textVal string) {
-	b := t.marshalJSONIntoBufWithText(item, false, textVal, true)
-	t.writeLineBytes(b)
+	if b := t.marshalJSONLineWithText(item, false, textVal, true); len(b) > 0 {
+		_, _ = t.w.Write(b)
+	}
 }
 
 func (t *timelineWriter) emitRendered(item *protocol.TimelineItem, rendered []byte) {
