@@ -668,6 +668,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgGitHubConnectCancelReq: reqDaemonManage,
 	protocol.MsgGitHubDisconnectReq:    reqDaemonManage,
 	protocol.MsgGitHubRepoListReq:      reqWorkspaceRead,
+	protocol.MsgGitHubTokenListReq:     reqDaemonManage,
+	protocol.MsgGitHubTokenAddReq:      reqDaemonManage,
+	protocol.MsgGitHubTokenRemoveReq:   reqDaemonManage,
 	protocol.MsgProjectImportReq:       reqWorkspaceManage,
 	protocol.MsgProjectSyncReq:         reqWorkspaceManage,
 }

@@ -169,7 +169,9 @@ func (d *Daemon) workspaceProcessEnv(workspaceID, cwd string) map[string]string 
 		delete(merged, name)
 	}
 	if len(runtimeEnv) == 0 {
-		return d.withWorkspaceSecrets(workspaceID, merged)
+		env := d.withWorkspaceSecrets(workspaceID, merged)
+		d.addGitHubTokenEnv(env)
+		return env
 	}
 	env := make(map[string]string, len(runtimeEnv)+len(merged))
 	for k, v := range runtimeEnv {
@@ -178,7 +180,20 @@ func (d *Daemon) workspaceProcessEnv(workspaceID, cwd string) map[string]string 
 	for k, v := range merged {
 		env[k] = v
 	}
-	return d.withWorkspaceSecrets(workspaceID, env)
+	env = d.withWorkspaceSecrets(workspaceID, env)
+	d.addGitHubTokenEnv(env)
+	return env
+}
+
+func (d *Daemon) addGitHubTokenEnv(env map[string]string) {
+	if d.githubTokens == nil {
+		return
+	}
+	for _, item := range d.githubTokens.Env(context.Background()) {
+		if k, v, ok := strings.Cut(item, "="); ok {
+			env[k] = v
+		}
+	}
 }
 
 // worktreeSourceCheckout is the repository root a worktree workspace was created from.

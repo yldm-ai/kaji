@@ -41,6 +41,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/files"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/githost"
+	"github.com/yldm-ai/kaji/packages/daemon/githubtokens"
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/daemon/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/mcp"
@@ -211,6 +212,7 @@ type Daemon struct {
 
 	// secrets keeps the write-only secrets injected into workspace processes and masked in their output (see handlers_secrets.go).
 	secrets           *secrets.Service
+	githubTokens      *githubtokens.Pool
 	sharedPages       *sharedpages.Service
 	preferencesMu     sync.Mutex
 	preferencesCached protocol.SessionPreferences
@@ -482,6 +484,7 @@ func Start(opts Options) (*Daemon, error) {
 		startedAt:        time.Now().UTC(),
 		instanceLock:     lock,
 	}
+	d.githubTokens = githubtokens.New(internalSecretStore{svc: d.secrets})
 	d.registry.Store(opts.providerRegistry(cfgMgr.Config(), cfgMgr.HomeDir(), workers))
 	d.gitHost = githost.New(githost.Options{
 		Workspace: d.gitHostWorkspace,
