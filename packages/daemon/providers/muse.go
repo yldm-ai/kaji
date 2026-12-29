@@ -602,6 +602,7 @@ func (t *museTurn) wait(turnID string) error {
 }
 
 type museStreamState struct {
+	id      string
 	kind    string // "agentMessage" or "reasoning"
 	text    strings.Builder
 	summary []*strings.Builder
@@ -661,7 +662,7 @@ func (t *museTurn) ensureStreamLocked(itemID string, prev msp.Item) *museStreamS
 	if st := t.streams[itemID]; st != nil {
 		return st
 	}
-	st := &museStreamState{kind: prev.Kind}
+	st := &museStreamState{id: itemID, kind: prev.Kind}
 	if prev.Kind == "agentMessage" {
 		if prev.Text != "" {
 			writeBuilderString2x(&st.text, prev.Text)
@@ -713,7 +714,7 @@ func (t *museTurn) handleNotification(n msp.Notification) {
 			if sid != "" && sid != t.nativeID {
 				return
 			}
-			t.applyDelta(itemID, field, strings.Clone(delta))
+			t.applyDelta(itemID, field, detachSmallString(delta, len(p.Raw)))
 			return
 		}
 	}
@@ -725,11 +726,57 @@ func (t *museTurn) handleNotification(n msp.Notification) {
 	t.notify(n)
 }
 
+func parseMuseSummaryIndex(field string) (int, bool) {
+	suffix := field[len("summary."):]
+	if len(suffix) == 1 {
+		c := suffix[0]
+		if c >= '0' && c <= '9' {
+			return int(c - '0'), true
+		}
+		return 0, false
+	}
+	idxU, err := strconv.ParseUint(suffix, 10, 16)
+	if err != nil || idxU > 9999 {
+		return 0, false
+	}
+	return int(idxU), true
+}
+
 func (t *museTurn) applyDelta(itemID, field, delta string) {
 	if field == "" {
 		field = "text"
 	}
 	t.mu.Lock()
+	if st := t.streams[itemID]; st != nil && st.synced {
+		switch {
+		case st.kind == "agentMessage" && field == "text":
+			if delta != "" {
+				writeBuilderString2x(&st.text, delta)
+			}
+			t.lastTextID = st.id
+			t.mu.Unlock()
+			if delta != "" {
+				t.sink.OnAssistantDelta(delta)
+			}
+			return
+		case st.kind == "reasoning" && strings.HasPrefix(field, "summary."):
+			idx, ok := parseMuseSummaryIndex(field)
+			if !ok {
+				t.mu.Unlock()
+				return
+			}
+			if idx == len(st.summary)-1 {
+				if delta != "" {
+					writeBuilderString2x(st.summary[idx], delta)
+				}
+				t.mu.Unlock()
+				if delta != "" {
+					t.sink.OnReasoningDelta(delta)
+				}
+				return
+			}
+		}
+	}
 	prev, ok := t.items[itemID]
 	if !ok || prev.Status != "inProgress" {
 		t.mu.Unlock()
@@ -757,12 +804,11 @@ func (t *museTurn) applyDelta(itemID, field, delta string) {
 		}
 		return
 	case prev.Kind == "reasoning" && strings.HasPrefix(field, "summary."):
-		idxU, err := strconv.ParseUint(field[len("summary."):], 10, 16)
-		if err != nil || idxU > 9999 {
+		idx, ok := parseMuseSummaryIndex(field)
+		if !ok {
 			t.mu.Unlock()
 			return
 		}
-		idx := int(idxU)
 		st := t.ensureStreamLocked(ownedID, prev)
 		prevLen := len(st.summary)
 		if idx == prevLen-1 && st.synced {
@@ -950,6 +996,12 @@ func (t *museTurn) fold(it msp.Item) {
 		return
 	}
 	t.items[it.ItemID] = it
+	if it.Status != "inProgress" && t.streams != nil {
+		if st := t.streams[it.ItemID]; st != nil && st.synced {
+			t.emitted[it.ItemID] = st.materialize()
+		}
+		delete(t.streams, it.ItemID)
+	}
 	t.mu.Unlock()
 	patch := ""
 	if it.PatchRef != nil && it.Status == "completed" {

@@ -914,63 +914,67 @@ const (
 	piFrameResponse
 )
 
+var (
+	piMsgUpdatePrefix  = []byte(`{"type":"message_update",`)
+	piResponsePrefix   = []byte(`{"type":"response",`)
+	piMsgUpdateBytes   = []byte(`"message_update"`)
+	piResponseBytes    = []byte(`"response"`)
+	piAssistantEvBytes = []byte(`"assistantMessageEvent"`)
+)
+
 // parsePiRPCFrame parses high-frequency Pi/OMP JSONL-RPC `message_update` deltas
-// and identifies `response` frames via gjson without allocating intermediate map[string]any trees.
+// and identifies `response` frames via gjson.GetBytes without copying the full frame
+// (which carries growing accumulated `message` and `partial` objects) or allocating map trees.
 func parsePiRPCFrame(raw []byte) (kind uint8, delta string, ok bool) {
-	p := gjson.ParseBytes(raw)
-	if !p.IsObject() || len(p.Raw) < 2 || p.Raw[len(p.Raw)-1] != '}' {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) < 2 || trimmed[0] != '{' || trimmed[len(trimmed)-1] != '}' {
 		return piFrameUnknown, "", false
 	}
-	var (
-		isMessageUpdate bool
-		evKind          uint8
-	)
-	p.ForEach(func(k, v gjson.Result) bool {
-		switch k.Str {
-		case "type":
-			switch v.Str {
-			case "response":
-				evKind = piFrameResponse
-				return false
-			case "message_update":
-				isMessageUpdate = true
-			default:
-				return false
-			}
-		case "assistantMessageEvent":
-			if v.IsObject() {
-				evKind = piFrameOtherMessageUpdate
-				v.ForEach(func(ek, ev gjson.Result) bool {
-					switch ek.Str {
-					case "type":
-						switch ev.Str {
-						case "text_delta":
-							evKind = piFrameTextDelta
-						case "thinking_delta":
-							evKind = piFrameThinkingDelta
-						}
-					case "delta":
-						if ev.Type == gjson.String {
-							delta = ev.Str
-						}
-					}
-					return true
-				})
-			}
-		}
-		return true
-	})
-	if evKind == piFrameResponse {
+	isMsgUpdate := false
+	switch {
+	case bytes.HasPrefix(trimmed, piMsgUpdatePrefix):
+		isMsgUpdate = true
+	case bytes.HasPrefix(trimmed, piResponsePrefix):
 		return piFrameResponse, "", true
+	default:
+		if !bytes.Contains(trimmed, piMsgUpdateBytes) && !bytes.Contains(trimmed, piResponseBytes) && !bytes.Contains(trimmed, unicodeEscapeBytes) {
+			return piFrameUnknown, "", false
+		}
+		typ := gjson.GetBytes(trimmed, "type")
+		if typ.Type != gjson.String {
+			return piFrameUnknown, "", false
+		}
+		switch typ.Str {
+		case "response":
+			return piFrameResponse, "", true
+		case "message_update":
+			isMsgUpdate = true
+		default:
+			return piFrameUnknown, "", false
+		}
 	}
-	if !isMessageUpdate {
+	if !isMsgUpdate {
 		return piFrameUnknown, "", false
 	}
-	if evKind == piFrameUnknown {
+	if !bytes.Contains(trimmed, piAssistantEvBytes) && !bytes.Contains(trimmed, unicodeEscapeBytes) {
 		return piFrameOtherMessageUpdate, "", true
 	}
-	if delta != "" {
-		delta = strings.Clone(delta)
+	evType := gjson.GetBytes(trimmed, "assistantMessageEvent.type")
+	if evType.Type != gjson.String {
+		return piFrameOtherMessageUpdate, "", true
 	}
-	return evKind, delta, true
+	switch evType.Str {
+	case "text_delta":
+		if d := gjson.GetBytes(trimmed, "assistantMessageEvent.delta"); d.Type == gjson.String {
+			return piFrameTextDelta, d.Str, true
+		}
+		return piFrameTextDelta, "", true
+	case "thinking_delta":
+		if d := gjson.GetBytes(trimmed, "assistantMessageEvent.delta"); d.Type == gjson.String {
+			return piFrameThinkingDelta, d.Str, true
+		}
+		return piFrameThinkingDelta, "", true
+	default:
+		return piFrameOtherMessageUpdate, "", true
+	}
 }

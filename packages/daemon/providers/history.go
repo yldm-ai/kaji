@@ -42,10 +42,73 @@ func (c *ClaudeProvider) ReadSessionHistory(ctx context.Context, providerSession
 }
 
 var (
-	claudeMessageKeyBytes = []byte(`"message"`)
-	claudeCompactBytes    = []byte(`"compact_boundary"`)
-	unicodeEscapeBytes    = []byte(`\u`)
+	claudeMessageKeyBytes   = []byte(`"message"`)
+	claudeCompactBytes      = []byte(`"compact_boundary"`)
+	claudeSidechainKeyBytes = []byte(`"isSidechain"`)
+	claudeIsMetaKeyBytes    = []byte(`"isMeta"`)
+	unicodeEscapeBytes      = []byte(`\u`)
 )
+
+// estimateJSONLItems estimates initial slice capacity from an underlying file's byte size
+// to avoid repeated TimelineItem slice doublings while keeping small files cheap.
+func estimateJSONLItems(r any, bytesPerItem int64) int {
+	st, ok := r.(interface{ Stat() (os.FileInfo, error) })
+	if !ok {
+		return 16
+	}
+	info, err := st.Stat()
+	if err != nil || info.Size() <= 0 {
+		return 16
+	}
+	est := int(info.Size() / bytesPerItem)
+	if est < 16 {
+		return 16
+	}
+	if est > 16384 {
+		return 16384
+	}
+	return est
+}
+
+// gjsonObjectToMap converts a flat JSON object parsed by gjson into a map[string]any
+// without allocating a []byte copy or running reflection. Nested objects/arrays fall back
+// to jsonv2.Unmarshal so complex values match encoding/json semantics identically.
+func gjsonObjectToMap(obj gjson.Result) map[string]any {
+	if !obj.IsObject() {
+		return nil
+	}
+	var m map[string]any
+	nested := false
+	obj.ForEach(func(k, v gjson.Result) bool {
+		if v.Type == gjson.JSON {
+			nested = true
+			return false
+		}
+		if m == nil {
+			m = make(map[string]any, 4)
+		}
+		key := strings.Clone(k.Str)
+		switch v.Type {
+		case gjson.String:
+			m[key] = strings.Clone(v.Str)
+		case gjson.Number:
+			m[key] = v.Num
+		case gjson.True:
+			m[key] = true
+		case gjson.False:
+			m[key] = false
+		default:
+			m[key] = nil
+		}
+		return true
+	})
+	if nested {
+		var fallback map[string]any
+		_ = jsonv2.Unmarshal([]byte(obj.Raw), &fallback, jsonv2Compat)
+		return fallback
+	}
+	return m
+}
 
 type claudeHistoryMessage struct {
 	Role    string          `json:"role"`
@@ -162,11 +225,10 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 	}
 	defer f.Close()
 
-	var (
-		items     []protocol.TimelineItem
-		textParts []string
-	)
-	toolIndex := make(map[string]int)
+	est := estimateJSONLItems(f, 145)
+	items := make([]protocol.TimelineItem, 0, est)
+	textParts := make([]string, 0, 4)
+	toolIndex := make(map[string]int, max(est/4, 8))
 
 	lines := stdiorpc.NewLineReader(f)
 	for raw := range lines.Lines() {
@@ -174,7 +236,14 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		if len(line) == 0 {
 			continue
 		}
-		if !bytes.Contains(line, claudeMessageKeyBytes) && !bytes.Contains(line, claudeCompactBytes) && !bytes.Contains(line, unicodeEscapeBytes) {
+		hasCompact := bytes.Contains(line, claudeCompactBytes)
+		if !bytes.Contains(line, claudeMessageKeyBytes) && !hasCompact && !bytes.Contains(line, unicodeEscapeBytes) {
+			continue
+		}
+		if bytes.Contains(line, claudeSidechainKeyBytes) && gjson.GetBytes(line, "isSidechain").Type == gjson.True {
+			continue
+		}
+		if !hasCompact && bytes.Contains(line, claudeIsMetaKeyBytes) && gjson.GetBytes(line, "isMeta").Type == gjson.True {
 			continue
 		}
 		p := gjson.ParseBytes(line)
@@ -391,10 +460,7 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 							})
 						}
 					case "tool_use":
-						var inputMap map[string]any
-						if bInput.IsObject() {
-							_ = jsonv2.Unmarshal([]byte(bInput.Raw), &inputMap, jsonv2Compat)
-						}
+						inputMap := gjsonObjectToMap(bInput)
 						id := strings.Clone(bID)
 						name := strings.Clone(bName)
 						detail := normalizeToolDetail(name, inputMap)
@@ -472,22 +538,41 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 	}
 	defer f.Close()
 
-	var items []protocol.TimelineItem
-	var fromModel []bool
-	hasEvents := make(map[protocol.TimelineItemType]bool)
-	callEvents := make(map[string]bool)
-	toolIndex := make(map[string]int)
+	est := estimateJSONLItems(f, 140)
+	items := make([]protocol.TimelineItem, 0, est)
+	fromModel := make([]bool, 0, est)
+	var (
+		hasUserEvent          bool
+		hasAssistantEvent     bool
+		hasReasoningEvent     bool
+		lastWasModelAssistant bool
+		callEvents            map[string]bool
+	)
+	toolIndex := make(map[string]int, max(est/4, 8))
 	add := func(model bool, it protocol.TimelineItem) {
 		if it.Type != protocol.TimelineToolCall && it.Text == "" {
 			return
 		}
-		if !model && it.Type != protocol.TimelineToolCall {
-			hasEvents[it.Type] = true
-		} else if !model && it.CallID != "" { // messages have no id either
-			callEvents[it.CallID] = true
+		if !model {
+			switch it.Type {
+			case protocol.TimelineUserMessage:
+				hasUserEvent = true
+			case protocol.TimelineAssistantMessage:
+				hasAssistantEvent = true
+			case protocol.TimelineReasoning:
+				hasReasoningEvent = true
+			case protocol.TimelineToolCall:
+				if it.CallID != "" {
+					if callEvents == nil {
+						callEvents = make(map[string]bool, 8)
+					}
+					callEvents[it.CallID] = true
+				}
+			}
 		}
 		items = append(items, it)
 		fromModel = append(fromModel, model)
+		lastWasModelAssistant = model && it.Type == protocol.TimelineAssistantMessage
 	}
 	addToolRaw := func(rawItem string) {
 		var item map[string]any
@@ -542,11 +627,12 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 			}
 			kept := strings.Clone(codexKept(payload.Get("message").Str))
 			// The model wrote the summary as a reply, which the file has right before this row.
-			if n := len(items); kept != "" && n > 0 && fromModel[n-1] && items[n-1].Type == protocol.TimelineAssistantMessage && items[n-1].Text == kept {
+			if n := len(items); kept != "" && n > 0 && lastWasModelAssistant && items[n-1].Text == kept {
 				items, fromModel = items[:n-1], fromModel[:n-1]
 			}
 			items = append(items, protocol.TimelineItem{Type: protocol.TimelineCompaction, Compaction: &protocol.CompactionDetail{Trigger: protocol.CompactionAuto, Kept: kept}})
 			fromModel = append(fromModel, false)
+			lastWasModelAssistant = false
 		case "response_item":
 			if !payload.IsObject() {
 				continue
@@ -592,14 +678,22 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 			})
 			switch pType {
 			case "message":
-				txt := extractTextBlocksResult(pContent, true)
 				switch pRole {
 				case "user":
-					add(true, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: txt})
+					if hasUserEvent && !lastWasModelAssistant {
+						continue
+					}
+					add(true, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: extractTextBlocksResult(pContent, true)})
 				case "assistant":
-					add(true, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: txt})
+					if hasAssistantEvent {
+						continue
+					}
+					add(true, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: extractTextBlocksResult(pContent, true)})
 				}
 			case "reasoning":
+				if hasReasoningEvent && !lastWasModelAssistant {
+					continue
+				}
 				add(true, protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: extractTextBlocksResult(pSummary, true)})
 			case "function_call":
 				callID := pCallID
@@ -610,7 +704,7 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 				name := strings.Clone(pName)
 				var argsMap map[string]any
 				if pArgs != "" {
-					_ = jsonv2.Unmarshal([]byte(pArgs), &argsMap, jsonv2Compat)
+					argsMap = gjsonObjectToMap(gjson.Parse(pArgs))
 				}
 				detail := normalizeToolDetail(name, argsMap)
 				if detail.Type == protocol.ToolDetailShell && detail.Command == "" {
@@ -725,7 +819,20 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 	}
 	shown := items[:0]
 	for i, it := range items {
-		if !fromModel[i] || !hasEvents[it.Type] && !callEvents[it.CallID] {
+		if !fromModel[i] {
+			shown = append(shown, it)
+			continue
+		}
+		var suppressed bool
+		switch it.Type {
+		case protocol.TimelineUserMessage:
+			suppressed = hasUserEvent
+		case protocol.TimelineAssistantMessage:
+			suppressed = hasAssistantEvent
+		case protocol.TimelineReasoning:
+			suppressed = hasReasoningEvent
+		}
+		if !suppressed && (callEvents == nil || !callEvents[it.CallID]) {
 			shown = append(shown, it)
 		}
 	}
@@ -763,7 +870,7 @@ func parsePiJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		return nil, err
 	}
 	defer f.Close()
-	var items []protocol.TimelineItem
+	items := make([]protocol.TimelineItem, 0, estimateJSONLItems(f, 140))
 	lines := stdiorpc.NewLineReader(f)
 	for raw := range lines.Lines() {
 		line := bytes.TrimSpace(raw)

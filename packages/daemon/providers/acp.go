@@ -565,6 +565,9 @@ func (p *ACPProvider) handleACPSessionNotification(
 			sessionUpdate = v.Str
 		case "content":
 			contentRes = v
+			if sessionUpdate == "agent_message_chunk" || sessionUpdate == "agent_thought_chunk" {
+				return false
+			}
 		case "used":
 			if v.Type == gjson.Number {
 				usedVal = v.Num
@@ -583,7 +586,7 @@ func (p *ACPProvider) handleACPSessionNotification(
 			return
 		}
 		if t := contentRes.Get("text"); t.Type == gjson.String && t.Str != "" {
-			txt := strings.Clone(t.Str)
+			txt := detachSmallString(t.Str, len(upd.Raw))
 			sink.OnAssistantDelta(txt)
 			writeBuilderString2x(lastText, txt)
 		}
@@ -593,7 +596,7 @@ func (p *ACPProvider) handleACPSessionNotification(
 			return
 		}
 		if t := contentRes.Get("text"); t.Type == gjson.String && t.Str != "" {
-			sink.OnReasoningDelta(strings.Clone(t.Str))
+			sink.OnReasoningDelta(detachSmallString(t.Str, len(upd.Raw)))
 		}
 		return
 	case "usage_update":
