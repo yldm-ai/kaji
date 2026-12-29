@@ -319,7 +319,7 @@ func (m *Manager) Status() (protocol.CloudStatus, error) {
 		p.Image = c.Image
 		if p.Image == "" {
 			p.Image = protocol.CloudStockImage
-			if e.images {
+			if e.tools {
 				p.Image = autoImage
 			}
 		}

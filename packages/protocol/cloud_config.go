@@ -41,6 +41,9 @@ const (
 	DefaultAWSInstanceType = "c7i.2xlarge"
 	DefaultGCPRegion       = "asia-northeast1"
 	DefaultGCPInstanceType = "e2-standard-2"
+
+	DefaultAzureRegion       = "eastus"
+	DefaultAzureInstanceType = "Standard_D2s_v5"
 )
 
 // CloudProviderIDs are the providers that DaemonConfig.Cloud can hold.

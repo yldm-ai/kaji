@@ -113,7 +113,7 @@ func poolBlocked(pool protocol.CloudPool, all budgets, signedIn map[string]bool,
 	})
 }
 
-// candidates lists the accounts of the pool in the order in which they are tried: the one with the most of today's budget left first, so that new nodes spread over the accounts, and among equals the order of cloud_pool.accounts.
+// candidates lists the accounts of the pool in the order in which they are tried: by cloud_pool.prefer, then the one with the most of today's budget left first, so that new nodes spread over the accounts of a provider, and among equals the order of cloud_pool.accounts.
 func (m *Manager) candidates(pool protocol.CloudPool) []protocol.CloudPoolAccount {
 	out := slices.Clone(pool.Accounts)
 	m.mu.RLock()
@@ -123,7 +123,15 @@ func (m *Manager) candidates(pool protocol.CloudPool) []protocol.CloudPoolAccoun
 		return out // each of them will be refused with this error
 	}
 	left := func(a protocol.CloudPoolAccount) float64 { return a.DailyCapUSD - all.of(a.Ref()).ahead(budgetAhead) }
-	slices.SortStableFunc(out, func(a, b protocol.CloudPoolAccount) int { return cmp.Compare(left(b), left(a)) })
+	rank := func(a protocol.CloudPoolAccount) int {
+		if i := slices.Index(pool.Prefer, a.Provider); i >= 0 {
+			return i
+		}
+		return len(pool.Prefer)
+	}
+	slices.SortStableFunc(out, func(a, b protocol.CloudPoolAccount) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(left(b), left(a)))
+	})
 	return out
 }
 

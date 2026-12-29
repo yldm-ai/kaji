@@ -13,15 +13,20 @@ import (
 )
 
 // CloudPoolProviders are the providers that the pool works with. It has to be able to stop their machines and to know what their disks and addresses cost.
-var CloudPoolProviders = []string{"aws", "gcp"}
+var CloudPoolProviders = []string{"aws", "gcp", "azure"}
+
+// defaultCloudPrefer is the order in which the pool uses the providers unless cloud_pool.prefer names another.
+var defaultCloudPrefer = []string{"gcp", "azure", "aws"}
 
 // CloudPoolConfig lets the daemon create and destroy cloud nodes by itself, within a list of machine types and the budgets of some accounts, which the user approves once. The region, the usual machine type and the daily budget are those of each account in DaemonConfig.Cloud. A setting that is left out takes its default, so config.yaml holds only what differs. All amounts are US dollars.
 type CloudPoolConfig struct {
 	// Enabled is the approval of the types and the budget. Without it every node needs an approval of its own.
 	Enabled bool `yaml:"enabled,omitempty"`
-	// Accounts are the accounts that nodes are created in, such as aws and gcp/work (see CloudAccountRef). Each new node goes to the one with the most budget left. Without a list it is the default account of Provider, or of AWS.
+	// Accounts are the accounts that nodes are created in, such as aws and gcp/work (see CloudAccountRef). Prefer decides which of them gets a new node. Without a list they are the default account of Provider, or else of each configured provider, or of AWS.
 	Accounts []string `yaml:"accounts,omitempty"`
 	Provider string   `yaml:"provider,omitempty"`
+	// Prefer lists providers in the order in which new nodes use them: the accounts of a later one get a node only when those of an earlier one cannot have it. Among the accounts of one provider, and among the providers that are not listed and come last, the one with the most budget left goes first. An empty list goes by the budget alone.
+	Prefer *[]string `yaml:"prefer,omitempty"`
 	// Types are the machine types that may be created, with the highest price per hour that is accepted. A list here replaces the default one, for all providers.
 	Types  map[string]float64 `yaml:"types,omitempty"`
 	DiskGB *int               `yaml:"disk_gb,omitempty"`
@@ -76,8 +81,10 @@ type CloudPool struct {
 	Enabled bool
 	// Accounts has at least one entry.
 	Accounts []CloudPoolAccount
-	Types    map[string]float64
-	DiskGB   int
+	// Prefer lists providers; see CloudPoolConfig.
+	Prefer []string
+	Types  map[string]float64
+	DiskGB int
 	// DiskGBMonthUSD and AddressHourUSD are by provider, for those of CloudPoolProviders.
 	DiskGBMonthUSD  map[string]float64
 	AddressHourUSD  map[string]float64
@@ -105,7 +112,7 @@ type CloudPoolSetting struct {
 	Source string `json:"source"`
 }
 
-// cloudPoolDefaults are what the pool knows about a provider: its default region in Tokyo, with the on-demand prices for Linux there of December 2026.
+// cloudPoolDefaults are what the pool knows about a provider: its default region, with the on-demand prices for Linux there of December 2026.
 var cloudPoolDefaults = map[string]struct {
 	region, machineType string
 	types               map[string]float64
@@ -119,10 +126,18 @@ var cloudPoolDefaults = map[string]struct {
 		"e2-small": 0.0215, "e2-medium": 0.043, "e2-standard-2": 0.086, "e2-standard-4": 0.172,
 		"n2-standard-2": 0.1246, "n2-standard-4": 0.2492,
 	}, 0.13, 0.005},
+	// The disk is a Standard SSD, whose price per GB is that of its whole size; see CloudBilledDiskGB.
+	"azure": {DefaultAzureRegion, DefaultAzureInstanceType, map[string]float64{
+		"Standard_B2s": 0.0416, "Standard_B2ms": 0.0832, "Standard_B4ms": 0.166,
+		"Standard_D2as_v5": 0.086, "Standard_D4as_v5": 0.172, "Standard_D2s_v5": 0.096, "Standard_D4s_v5": 0.192, "Standard_D8s_v5": 0.384,
+	}, 0.075, 0.005},
 }
 
-// CloudTypeProvider tells which provider of the pool a machine type belongs to: all types of AWS have a dot in their name, such as t3.large, and those of Google Cloud dashes only, such as e2-medium.
+// CloudTypeProvider tells which provider of the pool a machine type belongs to: all types of AWS have a dot in their name, such as t3.large, those of Azure start with Standard_, and those of Google Cloud have dashes only, such as e2-medium.
 func CloudTypeProvider(machineType string) string {
+	if strings.HasPrefix(machineType, "Standard_") {
+		return "azure"
+	}
 	if strings.Contains(machineType, "-") && !strings.Contains(machineType, ".") {
 		return "gcp"
 	}
@@ -149,15 +164,37 @@ func defaultCloudPool() CloudPool {
 		IdleDestroy: 30 * time.Minute, SessionsPerNode: 2,
 		Providers: []string{EveryAPIClaudeProviderID, EveryAPICodexProviderID, EveryAPIAntigravityProviderID, EveryAPIPiProviderID},
 		GitHub:    CloudGitHubDeployKey,
+		Prefer:    defaultCloudPrefer,
 	}
 }
 
 // hoursPerMonth is what providers divide a monthly price by.
 const hoursPerMonth = 730
 
+// CloudBilledDiskGB is the size of the disk that a provider makes and bills for one of at least gb. Azure has fixed sizes, each twice the one before, and bills a disk of 100 GB as one of 128.
+func CloudBilledDiskGB(provider string, gb int) int {
+	if provider != "azure" || gb <= 0 {
+		return gb
+	}
+	size := 32 // the smallest that holds Ubuntu
+	for size < gb {
+		size *= 2
+	}
+	return size
+}
+
 // DiskHourly is what a disk costs per hour, whether its machine runs or not. It is 0 at a provider whose price is not known.
 func (p CloudPool) DiskHourly(provider string, gb int) float64 {
-	return float64(gb) * p.DiskGBMonthUSD[provider] / hoursPerMonth
+	return float64(CloudBilledDiskGB(provider, gb)) * p.DiskGBMonthUSD[provider] / hoursPerMonth
+}
+
+// StoppedHourly is what a node goes on costing per hour while its machine is stopped: its disk, and at Azure its address too, which it keeps there.
+func (p CloudPool) StoppedHourly(provider string, diskGB int) float64 {
+	hourly := p.DiskHourly(provider, diskGB)
+	if provider == "azure" {
+		hourly += p.AddressHourUSD[provider]
+	}
+	return hourly
 }
 
 // Account returns the account of the pool that a spec names.
@@ -197,13 +234,31 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 		*into = cmp.Or(set, *into)
 		add(key, set != "", *into)
 	}
+	if c.Prefer != nil {
+		p.Prefer = *c.Prefer
+	}
+	for i, provider := range p.Prefer {
+		switch {
+		case !slices.Contains(CloudPoolProviders, provider):
+			err = errors.Join(err, fmt.Errorf("cloud_pool.prefer: %q is not one of %s", provider, strings.Join(CloudPoolProviders, ", ")))
+		case slices.Contains(p.Prefer[:i], provider):
+			err = errors.Join(err, fmt.Errorf("cloud_pool.prefer: %q is listed twice", provider))
+		}
+	}
 	refs, refsKey := c.Accounts, "cloud_pool.accounts"
 	if len(refs) == 0 {
 		provider := c.Provider
 		if provider == "" {
-			// Implicit pool accounts come from the configured clouds. Keep GCP first so a configuration with both providers prefers it. A provider without a machine in cloud_pool.types is left out instead of refused, because nobody named it for the pool. When none remains, retain the historical AWS default.
-			for _, candidate := range []string{"gcp", "aws"} {
+			// Implicit pool accounts come from the configured clouds. Their order is that of cloud_pool.prefer, which also says who gets a node first. A provider without a machine in cloud_pool.types is left out instead of refused, because nobody named it for the pool. When none remains, retain the historical AWS default.
+			candidates := slices.Clone(p.Prefer)
+			for _, candidate := range defaultCloudPrefer {
+				if !slices.Contains(candidates, candidate) {
+					candidates = append(candidates, candidate)
+				}
+			}
+			for _, candidate := range candidates {
 				_, usable := clouds[candidate]
+				usable = usable && slices.Contains(CloudPoolProviders, candidate)
 				if usable && len(c.Types) > 0 {
 					usable = slices.ContainsFunc(slices.Collect(maps.Keys(c.Types)), func(name string) bool { return CloudTypeProvider(name) == candidate })
 				}
@@ -220,13 +275,14 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 		refsKey = "cloud_pool.provider"
 	}
 	add("accounts", len(c.Accounts) > 0 || c.Provider != "", strings.Join(refs, ", "))
+	add("prefer", c.Prefer != nil, cmp.Or(strings.Join(p.Prefer, ", "), "none"))
 	seen := map[string]bool{}
 	for _, ref := range refs {
 		provider, account, refErr := SplitCloudAccount(ref)
 		_, known := CloudAccountConfig(clouds, provider, account)
 		switch {
 		case !slices.Contains(CloudPoolProviders, provider):
-			refErr = fmt.Errorf("the pool works with %s only, not with %q; create nodes elsewhere with `kaji cloud create`", strings.Join(CloudPoolProviders, " and "), ref)
+			refErr = fmt.Errorf("the pool works with %s only, not with %q; create nodes elsewhere with `kaji cloud create`", strings.Join(CloudPoolProviders, ", "), ref)
 		case refErr == nil && !known:
 			refErr = UnknownCloudAccount(provider, account)
 		case refErr == nil && seen[ref]:
