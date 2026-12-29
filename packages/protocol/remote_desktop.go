@@ -106,6 +106,8 @@ type RemoteDesktopStatus struct {
 	// Supported is false where the daemon cannot capture a screen: a build or platform without a backend, or a Linux host with no X11 display.
 	Supported bool   `json:"supported"`
 	Reason    string `json:"reason,omitempty"`
+	// OS is the machine's GOOS, "" from daemons older than the field.
+	OS string `json:"os,omitempty"`
 	// Enabled is the host's own switch, DaemonConfig.RemoteDesktop.
 	Enabled bool `json:"enabled"`
 	// ScreenPermission and InputPermission are the OS grants for seeing the screen and posting input (macOS Screen Recording and Accessibility).
