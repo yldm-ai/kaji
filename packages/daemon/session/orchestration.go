@@ -312,8 +312,9 @@ func (m *Manager) turnMcpServers(snap protocol.SessionSnapshot) map[string]proto
 	if shared := m.sharedMcp.Load(); shared != nil && m.providerTakesMcp(snap.Provider) {
 		maps.Copy(out, (*shared)(snap.WorkspaceID, snap.ID))
 	}
-	for name, cfg := range launch.McpServers {
-		out[name] = cfg
+	maps.Copy(out, launch.McpServers)
+	for name, cfg := range out {
+		out[name] = providers.McpServerFromHome(cfg)
 	}
 	if _, taken := out[KajiMCPServerName]; !taken && tools.MCPURL != "" && m.providerTakesMcp(snap.Provider) {
 		if tools.Enabled == nil || tools.Enabled(snap.Provider, launch.InjectKajiTools) {

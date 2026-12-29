@@ -7,7 +7,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // LaunchOverride replaces how a provider process is started for one provider profile (`command`, `env`, `disallowed_tools` under providers.<id> in config.yaml).
@@ -93,6 +96,18 @@ func expandHome(p string) string {
 		}
 	}
 	return p
+}
+
+// McpServerFromHome is cfg with a leading ~ or ~/ of its command and of each argument as the home folder of this computer. The app keeps them as they were typed, as it may run on another computer, and an agent starts a server without a shell. Values of the environment stay as they are.
+func McpServerFromHome(cfg protocol.McpServerConfig) protocol.McpServerConfig {
+	cfg.Command = expandHome(cfg.Command)
+	if slices.ContainsFunc(cfg.Args, func(arg string) bool { return strings.HasPrefix(arg, "~") }) {
+		cfg.Args = slices.Clone(cfg.Args)
+		for i, arg := range cfg.Args {
+			cfg.Args[i] = expandHome(arg)
+		}
+	}
+	return cfg
 }
 
 var providerIDPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
