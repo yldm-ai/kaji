@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -118,6 +119,33 @@ func (s *AppState) StartSideChat(parentID, prompt string, attachments []protocol
 	s.startSideChat(parentID, prompt, attachments, "")
 }
 
+// unansweredSideChats holds, by parent session, the last question whose answer got lost, since its side chat may exist. The question is back in the composer then, and goes out under the same ID when it is sent again unchanged.
+var unansweredSideChats = struct {
+	sync.Mutex
+	of map[string]protocol.SideChatCreateRequest
+}{of: map[string]protocol.SideChatCreateRequest{}}
+
+// sideChatRequest asks for a side chat beside parentID, under the ID of the same question when its answer got lost.
+func sideChatRequest(parentID, prompt string, attachments []protocol.SessionAttachment) protocol.SideChatCreateRequest {
+	unansweredSideChats.Lock()
+	defer unansweredSideChats.Unlock()
+	if last, ok := unansweredSideChats.of[parentID]; ok && last.Prompt == prompt && slices.Equal(last.Attachments, attachments) {
+		return last
+	}
+	return protocol.SideChatCreateRequest{ParentSessionID: parentID, Prompt: prompt, Attachments: attachments, ClientMessageID: newClientMessageID()}
+}
+
+// noteSideChatAnswer remembers req when err leaves open whether its side chat exists, and forgets it once that is known.
+func noteSideChatAnswer(req protocol.SideChatCreateRequest, err error) {
+	unansweredSideChats.Lock()
+	defer unansweredSideChats.Unlock()
+	if outboxRetryable(err) {
+		unansweredSideChats.of[req.ParentSessionID] = req
+	} else if unansweredSideChats.of[req.ParentSessionID].ClientMessageID == req.ClientMessageID {
+		delete(unansweredSideChats.of, req.ParentSessionID)
+	}
+}
+
 // startSideChat is StartSideChat with opening in the field of the side chat.
 func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol.SessionAttachment, opening string) {
 	prompt = strings.TrimSpace(prompt)
@@ -132,10 +160,14 @@ func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol
 		restore(errors.New("Not connected to a daemon"))
 		return
 	}
+	req := sideChatRequest(parentID, prompt, attachments)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), sideChatRequestTimeout)
 		defer cancel()
-		side, err := cl.CreateSideChat(ctx, protocol.SideChatCreateRequest{ParentSessionID: parentID, Prompt: prompt, Attachments: attachments})
+		side, err := cl.CreateSideChat(ctx, req)
+		if prompt != "" {
+			noteSideChatAnswer(req, err)
+		}
 		s.Scope.Post(func() {
 			if err != nil {
 				restore(err)
