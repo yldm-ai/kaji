@@ -410,6 +410,30 @@ func TestEndOfStreamReleasesWhatItHolds(t *testing.T) {
 			waitCalls(t, fb, c.want)
 		})
 	}
+	t.Run("a stream that ends by itself", func(t *testing.T) {
+		fb := newFake(256, 128)
+		s, _ := newService(fb, on())
+		var gone atomic.Bool
+		out := newSink()
+		if _, err := s.Start(Owner{ClientID: "c", Send: func(b []byte) bool { return !gone.Load() && out.send(b) }}, protocol.RemoteDesktopStartRequest{StreamID: 1, DisplayID: 1}); err != nil {
+			t.Fatal(err)
+		}
+		st := s.get(streamKey{client: "c", id: 1})
+		if err := s.Input("c", protocol.RemoteDesktopInput{StreamID: 1, Kind: protocol.RemoteInputKey, Key: "a", Down: true}); err != nil {
+			t.Fatal(err)
+		}
+		waitCalls(t, fb, "key a")
+		gone.Store(true)
+		fb.mu.Lock()
+		fb.screen.Pix[0] = 0xff // a new picture, which cannot be sent
+		fb.mu.Unlock()
+		select {
+		case <-st.done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the stream goes on without its client")
+		}
+		waitCalls(t, fb, "key a up")
+	})
 	t.Run("nothing held", func(t *testing.T) {
 		fb := newFake(256, 128)
 		s, _ := newService(fb, on())

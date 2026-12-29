@@ -97,7 +97,7 @@ func applyOpenLaunch(req *providers.TurnRequest, launch OpenLaunch) {
 			merged[k] = v
 		}
 		for k, v := range launch.McpServers {
-			merged[k] = v
+			merged[k] = providers.McpServerFromHome(v)
 		}
 		req.McpServers = merged
 	}

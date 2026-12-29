@@ -19,7 +19,7 @@ func (d *Daemon) startRemoteDesktop(workerBin string) {
 	if backend == nil {
 		backend = remotedesktop.NewBackend()
 		if attached == nil {
-			all := devices.New(workerBin)
+			all := devices.New(workerBin, d.cfgMgr.HomeDir())
 			attached = all
 			if d.simulators == nil {
 				d.simulators = all.Simulators

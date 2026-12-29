@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/frontmatter"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -406,6 +407,19 @@ func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
 	var updatedFiles map[string]cachedSkillFile
 
 	scanDir := func(root, source string, readers []string) {
+		read := os.ReadFile
+		if source == "workspace" {
+			// The skills of a project are shown to everybody who may look at it.
+			inside := func(path string) string {
+				rel, _ := filepath.Rel(workspaceCwd, path) // path is always below it
+				return rel
+			}
+			if _, err := realpath.StatInRepository(workspaceCwd, inside(root)); err != nil {
+				checks = append(checks, statPath(root))
+				return
+			}
+			read = func(path string) ([]byte, error) { return realpath.ReadInRepository(workspaceCwd, inside(path)) }
+		}
 		if root == "" {
 			return
 		}
@@ -451,7 +465,7 @@ func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
 			if ok && cached.size == sfp.size && cached.modTime == sfp.modTime {
 				name, desc, content = cached.name, cached.desc, cached.content
 			} else {
-				b, err := os.ReadFile(skillFile)
+				b, err := read(skillFile)
 				if err != nil {
 					checks = append(checks, statPath(subDir))
 					continue

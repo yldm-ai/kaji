@@ -1611,6 +1611,10 @@ func (s *Service) ChosenBase(ctx context.Context, repo string) string {
 
 // CheckBranchName refuses a name git does not take for a branch. It is about no repository, and check-ref-format --branch reads the one around the folder the daemon was started in and fails for every name when that one is damaged or gone. What only --branch refuses is refused here.
 func (s *Service) CheckBranchName(ctx context.Context, name string) error {
+	return checkBranchName(ctx, name)
+}
+
+func checkBranchName(ctx context.Context, name string) error {
 	if name == "HEAD" || strings.HasPrefix(name, "-") {
 		return fmt.Errorf("invalid branch name %q", name)
 	}
@@ -1627,12 +1631,12 @@ func CheckBranchDefaults(ctx context.Context, next *protocol.WorktreesConfig, cu
 		if len(prefix) > protocol.MaxBranchPrefix {
 			return fmt.Errorf("the prefix of new branches can have %d characters: %s", protocol.MaxBranchPrefix, prefix)
 		}
-		if validateBranchName(ctx, "", prefix+"a") != nil {
+		if checkBranchName(ctx, prefix+"a") != nil {
 			return fmt.Errorf("a branch cannot begin with %q", prefix)
 		}
 	}
 	if next.Base != "" && next.Base != strings.TrimSpace(current.Base) {
-		return validateBranchName(ctx, "", next.Base)
+		return checkBranchName(ctx, next.Base)
 	}
 	return nil
 }

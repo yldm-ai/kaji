@@ -569,6 +569,7 @@ func connectMCPServer(ctx context.Context, cwd string, cfg protocol.McpServerCon
 	var transport mcp.Transport
 	switch {
 	case cfg.Type == "stdio" || (cfg.Type == "" && cfg.Command != ""):
+		cfg = McpServerFromHome(cfg)
 		cmd := exec.Command(cfg.Command, cfg.Args...)
 		cmd.Dir = cwd
 		cmd.Env = os.Environ()

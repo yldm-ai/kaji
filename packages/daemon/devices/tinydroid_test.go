@@ -66,7 +66,7 @@ func newTestTinydroid(f *fakeTinydroidHost, goos, goarch string) (*tinydroid, *S
 	a := newADB()
 	a.path = func() string { return "adb" }
 	a.run = f.runADB
-	td := newTinydroid(a)
+	td := newTinydroid(a, "")
 	td.goos = goos
 	td.goarch = goarch
 	td.binPath = func() string { return "/opt/tinydroid/tinydroid" }
@@ -405,7 +405,7 @@ func TestAVDsSkipsTinydroidEmulatorSerial(t *testing.T) {
 			return nil, errors.New("should not call emu on tinydroid")
 		}
 	}
-	m := newAVDs(a)
+	m := newAVDs(a, "")
 	if got := m.running(t.Context()); len(got) != 0 || len(emuCalls) != 0 {
 		t.Fatalf("running = %v, emuCalls = %v", got, emuCalls)
 	}

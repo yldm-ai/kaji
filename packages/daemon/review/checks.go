@@ -17,6 +17,7 @@ import (
 
 	"github.com/bmatcuk/doublestar/v4"
 	"github.com/yldm-ai/kaji/packages/daemon/frontmatter"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
 )
@@ -208,7 +209,7 @@ func LoadRepoConfig(dir string) (RepoConfig, error) {
 }
 
 func loadRepoConfigSlow(dir, p string, meta fastFileMeta) (RepoConfig, error) {
-	b, err := os.ReadFile(p)
+	b, err := realpath.ReadInRepository(dir, "kaji.yaml")
 	if errors.Is(err, os.ErrNotExist) {
 		return RepoConfig{}, nil
 	}
@@ -409,6 +410,9 @@ func readCheckDir(dir, sub string) ([]protocol.ReviewCheck, error, *cachedCheckD
 		return nil, nil, neg
 	}
 
+	if _, err := realpath.StatInRepository(dir, sub); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err, nil
+	}
 	entries, err := os.ReadDir(dirPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, nil

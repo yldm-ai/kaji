@@ -2,6 +2,7 @@ package githubtokens
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -84,5 +85,43 @@ func TestOnlyALimitRotates(t *testing.T) {
 	}
 	if last := list[len(list)-1]; last.Remaining == nil || *last.Remaining != 7 || last.ResetAt == nil || last.ResetAt.Unix() != 4102444800 {
 		t.Fatalf("the used-up token has %+v", last)
+	}
+}
+
+// failingStore cannot be read for a while, as a store whose key is not unlocked yet.
+type failingStore struct {
+	memoryStore
+	fails error
+}
+
+func (f *failingStore) Get(k string) (string, bool, error) {
+	if f.fails != nil {
+		return "", false, f.fails
+	}
+	return f.memoryStore.Get(k)
+}
+
+// A pool that could not be read is not an empty one: a token added after that would take the place of all saved ones.
+func TestAFailedReadLosesNoTokens(t *testing.T) {
+	values := map[string]string{}
+	if _, err := New(&memoryStore{values: values}).Add("first", "ghp_dummy_first_secret"); err != nil {
+		t.Fatal(err)
+	}
+	s := &failingStore{memoryStore: memoryStore{values: values}, fails: errors.New("locked")}
+	p := New(s)
+	for range 2 {
+		if _, err := p.List(); err == nil {
+			t.Fatal("a pool that cannot be read was listed")
+		}
+	}
+	if _, err := p.Add("second", "ghp_dummy_second_secret"); err == nil {
+		t.Fatal("a token was added to a pool that cannot be read")
+	}
+	s.fails = nil
+	if _, err := p.Add("second", "ghp_dummy_second_secret"); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := New(&memoryStore{values: values}).List(); err != nil || len(list) != 2 {
+		t.Fatalf("saved tokens = %v, %v; want both", list, err)
 	}
 }

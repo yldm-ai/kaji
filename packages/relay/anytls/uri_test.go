@@ -74,3 +74,18 @@ func TestInvalidURIsDoNotLeakThePassword(t *testing.T) {
 		t.Errorf("Redact = %q", got)
 	}
 }
+
+// Links are made by hand and by other apps, which leave characters as they are that a URL has to escape.
+func TestParseURIWithAPasswordAsItIs(t *testing.T) {
+	for _, password := range []string{`p^w{1}|x`, "a`b\"c<d>", `back\slash`, "two words", "[x]", "p@ss", "100%25", "密码"} {
+		want := strings.ReplaceAll(password, "%25", "%")
+		got, err := ParseURI("anytls://" + password + "@home.example.com:8443/?daemon=10.0.0.2")
+		if err != nil || got.Password != want || got.Server != "home.example.com:8443" {
+			t.Errorf("password %q: %+v, %v", password, got, err)
+			continue
+		}
+		if again, err := ParseURI(got.URI()); err != nil || again != got {
+			t.Errorf("%q does not survive a round trip: %+v, %v", got.URI(), again, err)
+		}
+	}
+}

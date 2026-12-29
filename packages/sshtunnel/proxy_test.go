@@ -78,3 +78,38 @@ exit 255
 		t.Fatalf("failure = %q, want ssh to give up after 8s", got)
 	}
 }
+
+// A client that leaves in the middle of a long answer takes its ssh along. Nobody read its output any more, so it waited for room to write until the proxy was closed.
+func TestProxyEndsSSHOfAClientThatLeft(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\nexec yes 'a long answer of the daemon'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	p, err := Start(Target{Host: "box"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	conn, err := net.Dial("tcp", p.ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(conn, make([]byte, 1<<16)); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+	running := func() int {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return len(p.procs)
+	}
+	for deadline := time.Now().Add(5 * time.Second); running() > 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("ssh still runs after its client left")
+		}
+	}
+	if got := p.FailureDetail(); got != "" {
+		t.Fatalf("failure = %q for a client that left", got)
+	}
+}

@@ -49,7 +49,7 @@ func ParseURI(raw string) (Target, error) {
 	if len(trimmed) < len(Scheme) || !strings.EqualFold(trimmed[:len(Scheme)], Scheme) {
 		return Target{}, errNotAnyTLS
 	}
-	u, err := url.Parse(trimmed)
+	u, err := url.Parse(escapePassword(trimmed))
 	if err != nil || (u.Path != "" && u.Path != "/") {
 		return Target{}, errInvalidAnyTLS
 	}
@@ -71,6 +71,27 @@ func ParseURI(raw string) (Target, error) {
 		}
 	}
 	return t.Normalize()
+}
+
+// escapePassword escapes what the password of a link has as it is although a URL does not allow it there, such as ^ and {.
+func escapePassword(link string) string {
+	from := len(Scheme)
+	end := from + strings.IndexAny(link[from:]+"/", "/?#")
+	at := strings.LastIndexByte(link[from:end], '@')
+	if at < 0 {
+		return link
+	}
+	var b strings.Builder
+	b.WriteString(link[:from])
+	for i := from; i < from+at; i++ {
+		if c := link[i]; c == ' ' || c >= 0x80 || strings.IndexByte("\"<>[\\]^`{|}", c) >= 0 {
+			fmt.Fprintf(&b, "%%%02X", c)
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	b.WriteString(link[from+at:])
+	return b.String()
 }
 
 func normalizePinSHA256(raw string) (string, error) {

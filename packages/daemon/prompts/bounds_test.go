@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -174,5 +175,30 @@ func TestLibraryRefusesATemplateThatNeverEnds(t *testing.T) {
 	}
 	if _, err := lib.Render(context.Background(), protocol.PromptRenderRequest{WorkspaceID: ws.ID, Name: "review", Selection: "x"}); err == nil || !strings.Contains(err.Error(), "needs a block of its own") {
 		t.Fatalf("rendered, error %v", err)
+	}
+}
+
+// The parser of the library leaves a goroutine behind for each template it gives up on. A broken prompt is parsed each time it is listed, saved or rendered.
+func TestABrokenTemplateIsParsedOnce(t *testing.T) {
+	body := "{{#if draft}}draft{{/unless}} " + t.Name() + strings.Repeat(" {{title}} text", 20)
+	p := protocol.SavedPrompt{Name: "broken", Body: body}
+	before := runtime.NumGoroutine()
+	var first error
+	for range 100 {
+		_, err := cachedTemplate(body)
+		if err == nil {
+			t.Fatal("the template parsed")
+		}
+		if first == nil {
+			first = err
+		} else if err.Error() != first.Error() {
+			t.Fatalf("the error changed from %q to %q", first, err)
+		}
+		if err := check(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if after := runtime.NumGoroutine(); after > before+5 {
+		t.Fatalf("%d goroutines, %d before", after, before)
 	}
 }

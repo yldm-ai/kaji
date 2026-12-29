@@ -54,14 +54,18 @@ func (p *Pool) loadLocked() error {
 	if p.loaded {
 		return nil
 	}
-	p.loaded = true
 	raw, ok, err := p.store.Get(storageKey)
-	if err != nil || !ok || raw == "" {
+	if err != nil {
 		return err
 	}
-	if err := json.Unmarshal([]byte(raw), &p.data); err != nil {
-		return fmt.Errorf("GitHub token pool cannot be read")
+	var data file
+	if ok && raw != "" {
+		if err := json.Unmarshal([]byte(raw), &data); err != nil {
+			return fmt.Errorf("GitHub token pool cannot be read")
+		}
 	}
+	// Only now: a pool that counts as read is saved with the next change, over what is stored.
+	p.data, p.loaded = data, true
 	return nil
 }
 

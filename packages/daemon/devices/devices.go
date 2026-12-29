@@ -42,10 +42,12 @@ type Attached struct {
 }
 
 // New returns the Android devices and emulators adb knows, Tinydroid (Linux x86-64; reported as unsupported elsewhere), and, on a Mac, the booted iOS simulators, which kaji, the command line program, operates.
-func New(kaji string) *Attached {
+func New(kaji, home string) *Attached {
 	android := newADB()
-	avds := namedMaker{"avd:", newAVDs(android)}
-	td := namedMaker{"tinydroid:", newTinydroid(android)}
+	avds := namedMaker{"avd:", newAVDs(android, home)}
+	td := namedMaker{"tinydroid:", newTinydroid(android, home)}
+	// A device that a daemon before this one started may have written ever since.
+	logsIn(home).trim()
 	if runtime.GOOS != "darwin" {
 		a := newAttached(android.devices)
 		a.Simulators = newSimulators(a, avds, td)

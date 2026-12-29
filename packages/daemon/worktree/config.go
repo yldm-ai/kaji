@@ -10,10 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
 )
@@ -103,7 +103,7 @@ func Load(dir string) (Config, error) {
 	if dir == "" {
 		return Config{}, nil
 	}
-	if b, err := os.ReadFile(filepath.Join(dir, "kaji.yaml")); err == nil {
+	if b, err := realpath.ReadInRepository(dir, "kaji.yaml"); err == nil {
 		var doc struct {
 			Worktree *rawWorktree `yaml:"worktree"`
 		}
@@ -113,8 +113,10 @@ func Load(dir string) (Config, error) {
 		if doc.Worktree != nil {
 			return normalize("kaji.yaml", *doc.Worktree)
 		}
+	} else if _, out := errors.AsType[*realpath.LinkError](err); out {
+		return Config{}, err
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "paseo.json"))
+	b, err := realpath.ReadInRepository(dir, "paseo.json")
 	if errors.Is(err, os.ErrNotExist) {
 		return Config{}, nil
 	}
@@ -138,7 +140,7 @@ func LoadShip(dir string) (*protocol.ShipPolicy, error) {
 	if dir == "" {
 		return nil, nil
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "kaji.yaml"))
+	b, err := realpath.ReadInRepository(dir, "kaji.yaml")
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -165,7 +167,7 @@ func LoadCloud(dir string) (protocol.CloudProjectConfig, error) {
 	var doc struct {
 		Cloud protocol.CloudProjectConfig `yaml:"cloud"`
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "kaji.yaml"))
+	b, err := realpath.ReadInRepository(dir, "kaji.yaml")
 	if errors.Is(err, os.ErrNotExist) {
 		return doc.Cloud, nil
 	}

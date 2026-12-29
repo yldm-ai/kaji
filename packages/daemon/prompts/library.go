@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/aymerick/raymond/parser"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -255,7 +254,7 @@ func check(p protocol.SavedPrompt) error {
 	if err := p.Validate(); err != nil {
 		return err
 	}
-	if prog, err := parser.Parse(p.Body); err == nil {
+	if prog, err := parseTemplate(p.Body); err == nil {
 		return checkTemplate(prog, false)
 	}
 	return nil

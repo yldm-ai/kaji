@@ -538,6 +538,8 @@ func clamp01(v float64) float64 { return min(max(v, 0), 1) }
 // run captures and sends frames until ctx ends, the client stops acking, or capture fails.
 func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 	defer close(st.done)
+	// A stream that ends by itself ends its inputs too, which lets go of what the client holds down.
+	defer st.cancel()
 	if st.fitted != nil {
 		defer st.fitted.Restore()
 	}

@@ -258,7 +258,7 @@ func TestStartAndroidEmulator(t *testing.T) {
 	ended := make(chan error, 1)
 	var launched []string
 	var killed bool
-	m := newAVDs(a)
+	m := newAVDs(a, "")
 	m.path, m.home, m.poll = func() string { return "emulator" }, func() string { return home }, 5*time.Millisecond
 	m.launch = func(_, name string) (<-chan error, func(), error) {
 		launched = append(launched, name)
