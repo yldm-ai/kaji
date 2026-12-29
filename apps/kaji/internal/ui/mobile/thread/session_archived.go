@@ -8,6 +8,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -14,7 +15,7 @@ func ArchivedText(cx *core.Scope, a *protocol.SessionSnapshot) string {
 	case a == nil || a.Finish == nil || !a.Finish.AutoArchived:
 		return locales.SessionIsArchived(cx)
 	case a.Finish.MergedPR > 0:
-		return locales.SessionArchivedMerged(cx, a.Finish.MergedPR)
+		return locales.SessionArchivedMerged(cx, strconv.Itoa(a.Finish.MergedPR))
 	}
 	return locales.SessionArchivedFinished(cx)
 }
