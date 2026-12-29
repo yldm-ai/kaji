@@ -81,10 +81,10 @@ func TestLookAndMove(t *testing.T) {
 
 func TestDrawFrameOpsBudget(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		x, yaw    float32
-		w, h      float32
-		dusk      bool
+		name   string
+		x, yaw float32
+		w, h   float32
+		dusk   bool
 	}{
 		{"center-day", 0, 0.15, 1280, 800, false},
 		{"center-dusk", 0, 0.15, 1280, 800, true},

@@ -10,10 +10,10 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/pet"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
-	prefsui "github.com/yldm-ai/kaji/apps/mobile/internal/phone/preferences"
 	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
+	prefsui "github.com/yldm-ai/kaji/apps/mobile/internal/phone/preferences"
 )
 
 // PhoneSettings is the settings list: the computers, what the sessions use, the computer's own pages and settings, then the app's. Search finds a single setting in any of them.

@@ -9,12 +9,12 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/hostview"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
-	prefsui "github.com/yldm-ai/kaji/apps/mobile/internal/phone/preferences"
 	"github.com/yldm-ai/kaji/apps/internal/ui/screens/settingsdata"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
+	prefsui "github.com/yldm-ai/kaji/apps/mobile/internal/phone/preferences"
 )
 
 // settingsHostScreen is a paired computer: how it is, its name, its address and machine, and what connects, sets up or removes it.

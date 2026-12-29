@@ -4,9 +4,9 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
 )
 
 // RewindSheet is rewindModalDialog on a phone, which /rewind opens. The conversation's own menu has a sheet of the same choices (thread-rewind).

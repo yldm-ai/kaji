@@ -1,0 +1,175 @@
+//go:build !js && !ios && !android
+
+// Package apps holds the clients of Kaji, one directory with an nsgo.yaml each, and the code they share in internal. The tests here find the clients by themselves, so that a new one is checked from its first commit.
+package apps
+
+import (
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"go.yaml.in/yaml/v3"
+)
+
+const (
+	module = "github.com/yldm-ai/kaji/apps"
+	shared = module + "/internal/"
+)
+
+// client is a directory below apps with the targets its nsgo.yaml builds.
+type client struct {
+	dir     string
+	targets []string
+}
+
+func clients(t *testing.T) []client {
+	t.Helper()
+	projects, err := filepath.Glob("*/nsgo.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []client
+	for _, path := range projects {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var project struct {
+			Build struct{ Targets []string }
+		}
+		if err := yaml.Unmarshal(data, &project); err != nil {
+			t.Fatal(err)
+		}
+		if len(project.Build.Targets) == 0 {
+			t.Errorf("%s names no build targets, so nothing is checked for it", path)
+		}
+		out = append(out, client{filepath.Dir(path), project.Build.Targets})
+	}
+	if len(out) < 3 {
+		t.Fatalf("found only the clients %v", out)
+	}
+	return out
+}
+
+// in reports whether pkg is parent or lies in it.
+func in(pkg, parent string) bool {
+	return pkg == parent || strings.HasPrefix(pkg, parent+"/")
+}
+
+// left lists what a client must not link although Go lets it, with everything below.
+var left = map[string][]string{
+	// The phone has no console and no editor.
+	"mobile": {shared + "ui/desktop"},
+}
+
+// TestClientsLinkOnlyTheirOwn looks at everything that goes into each program. The app works with the root package of nsgo-deployer and its panel, while the SDKs of the platforms belong to the daemon: one import of its project package would put them all into every phone and browser. The models of the 3D world are 140 MB.
+func TestClientsLinkOnlyTheirOwn(t *testing.T) {
+	for _, c := range clients(t) {
+		targets := c.targets
+		if c.dir == "kaji" {
+			// It has no release for Windows, but it still builds there.
+			targets = append(slices.Clone(targets), "windows_x64")
+		}
+		for _, target := range targets {
+			t.Run(c.dir+"-"+target, func(t *testing.T) {
+				t.Parallel()
+				system, arch, _ := strings.Cut(target, "_")
+				switch system {
+				case "macos":
+					system = "darwin"
+				case "web":
+					system, arch = "js", "wasm"
+				case "ios":
+					arch = "arm64"
+				}
+				if arch == "x64" {
+					arch = "amd64"
+				}
+				cmd := exec.Command("go", "list", "-deps", "./"+c.dir)
+				cmd.Env = append(os.Environ(), "GOOS="+system, "GOARCH="+arch, "CGO_ENABLED=1")
+				var problem strings.Builder
+				cmd.Stderr = &problem
+				out, err := cmd.Output()
+				if err != nil {
+					t.Fatalf("%v\n%s", err, &problem)
+				}
+				forbidden := append([]string{"k8s.io", "github.com/moby", "github.com/superfly"}, left[c.dir]...)
+				if c.dir != "studio" {
+					forbidden = append(forbidden, "github.com/yldm-ai/kaji-assets/runtime/studio", "github.com/yldm-ai/kaji-assets/runtime/city")
+				}
+				for pkg := range strings.FieldsSeq(string(out)) {
+					if slices.ContainsFunc(forbidden, func(f string) bool { return in(pkg, f) }) {
+						t.Errorf("it depends on %s", pkg)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestImportBoundaries checks what Go's own rule for internal packages leaves open. That one keeps the packages of a client from all others and from the shared code. This parses the files of every platform.
+func TestImportBoundaries(t *testing.T) {
+	seen := map[string]bool{}
+	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if name := d.Name(); path != "." && (strings.HasPrefix(name, ".") || name == "testdata" || name == "node_modules") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if filepath.Ext(path) != ".go" {
+			return nil
+		}
+		pkg := module + "/" + filepath.ToSlash(filepath.Dir(path))
+		seen[pkg] = true
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		test := strings.HasSuffix(path, "_test.go") || in(pkg, shared+"uitest") || in(pkg, module+"/mobile/internal/uitest") || in(pkg, module+"/studio/internal/uitest")
+		for _, spec := range file.Imports {
+			imported, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				return err
+			}
+			switch {
+			// They are modules of their own, and Go would let them in because they lie below apps.
+			case (in(pkg, module+"/cli") || in(pkg, module+"/tools")) && in(imported, module+"/internal"):
+				t.Errorf("%s imports %s, but the shared code of the clients needs private modules", path, imported)
+			// The console is a whole layout. A client chooses it, and nothing that is shared may bring it along.
+			case !test && in(imported, shared+"ui/desktop") && in(pkg, module+"/internal") && !in(pkg, shared+"ui/desktop"):
+				t.Errorf("%s imports the console %s, which only a client may choose", path, imported)
+			// The root mounts the dialogs and the views of a remote machine that the desktop has too. The shell under it routes to pages of the phone only.
+			case !test && pkg == module+"/mobile/internal/mobile" && filepath.Base(path) != "root.go" && slices.Contains([]string{"screens", "sidebar", "workspace", "modals"}, strings.TrimPrefix(imported, shared+"ui/")):
+				t.Errorf("%s must route to a page of the phone, got %s", path, imported)
+			}
+			for name, layouts := range map[string][]string{
+				"approot":  {"screens", "sidebar", "workspace", "desktop"},
+				"hostview": {"screens", "sidebar", "workspace", "desktop", "approot"},
+			} {
+				if in(pkg, shared+"ui/"+name) && slices.ContainsFunc(layouts, func(l string) bool { return in(imported, shared+"ui/"+l) }) {
+					t.Errorf("%s imports %s, but %s is for clients of every layout and may know none", path, imported, name)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pkg := range []string{"cli", "tools/kaji-stage", "internal/ui/approot", "internal/ui/hostview", "internal/ui/desktop/workspace", "mobile/internal/mobile"} {
+		if !seen[module+"/"+pkg] {
+			t.Errorf("found no files of %s, so its rule checks nothing", pkg)
+		}
+	}
+}

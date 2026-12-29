@@ -483,7 +483,7 @@ func (s shore) palm(x, z, height, lean float32) {
 	rx, ry := .089*scale, .115*scale
 	for i := range 3 {
 		u := palmCoconutU[i]
-		side := float32(i - 1) * 1.2
+		side := float32(i-1) * 1.2
 		p := s.project(x+lean*u*u+side*(.18-.099*u), u*height, z-.46*u)
 		s.Ellipse(p.X, p.Y, rx, ry)
 	}

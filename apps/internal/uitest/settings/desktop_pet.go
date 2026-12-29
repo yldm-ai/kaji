@@ -109,7 +109,7 @@ var petSheets = [...]string{"id:sheet0", "id:sheet1"}
 func (a *petApp) plays(clip string) bool {
 	a.t.Helper()
 	who, mood, _ := strings.Cut(clip, "/")
-	want, err := os.ReadFile("internal/ui/pet/art/" + who + "/sheets/" + mood + ".webp")
+	want, err := os.ReadFile("../internal/ui/pet/art/" + who + "/sheets/" + mood + ".webp")
 	if err != nil {
 		a.t.Fatal(err)
 	}

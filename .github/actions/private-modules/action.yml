@@ -11,7 +11,7 @@ runs:
   using: composite
   steps:
     - shell: bash
-      working-directory: apps/kaji
+      working-directory: apps
       env:
         VOICE_TOKEN: ${{ inputs.voice-token }}
         OFFICE_TOKEN: ${{ inputs.office-token }}

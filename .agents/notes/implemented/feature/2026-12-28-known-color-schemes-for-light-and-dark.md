@@ -37,4 +37,4 @@ All are under the MIT license, checked on 2026-12-28 in the repositories themsel
 
 ## Verification
 
-`internal/ui/theme` checks the contrast of every scheme and tint on every surface, `internal/ui/shellkit` and `internal/ui/mobile/pages` the picker on the desktop and the phone, `TestTerminalFollowsTheScheme` the terminals, and `TestKajiReadableColors` starts the app in each of them.
+`internal/ui/theme` checks the contrast of every scheme and tint on every surface, `internal/ui/shellkit` and `apps/mobile/internal/mobile/pages` the picker on the desktop and the phone, `TestTerminalFollowsTheScheme` the terminals, and `TestKajiReadableColors` starts the app in each of them.

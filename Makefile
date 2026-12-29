@@ -15,6 +15,8 @@ TARGET ?= $(subst darwin,macos,$(shell go env GOOS))_$(subst amd64,x64,$(shell g
 
 # Local builds carry a version after the newest release, the same in the app and its CLI: the app replaces a running daemon of another version.
 DEV_VERSION := $(shell .github/scripts/dev-version.sh)
+# Every directory below apps with an nsgo.yaml is a client.
+CLIENTS := $(patsubst %/nsgo.yaml,%,$(wildcard apps/*/nsgo.yaml))
 SERVER := github.com/yldm-ai/kaji/packages/daemon/server
 
 dev: cli
@@ -34,14 +36,14 @@ test:
 	go test ./packages/client/...
 	go test ./packages/daemon/...
 	go test ./apps/cli/...
-	go test -timeout 30m ./apps/kaji/...
+	go test -timeout 30m $(CLIENTS:%=./%/...) ./apps ./apps/internal/... ./apps/locales/...
 
 test-app:
-	go tool nsgo test -timeout 30m apps/kaji
+	for client in $(CLIENTS); do go tool nsgo test -timeout 30m $$client || exit 1; done
 
 check:
-	go tool nsgo check apps/kaji
-	go tool nsgo check apps/mobile
+	for client in $(CLIENTS); do go tool nsgo check $$client || exit 1; done
+	go vet ./apps/internal/...
 
 # "-sign -" signs a Mac build ad hoc: without it NSGo leaves the app unsigned and only writes its entitlements beside it.
 build:

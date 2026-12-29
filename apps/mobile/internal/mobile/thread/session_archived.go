@@ -7,8 +7,8 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
 	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
 )
 
 // phoneArchivedNotice is sessionArchivedCallout on a phone.

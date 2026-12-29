@@ -3,19 +3,19 @@
 package modals
 
 import (
-	"slices"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
+	"github.com/yldm-ai/kaji/apps/internal/ui/modals/modalstest"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // TestPromptChoicesAreTypedLetterByLetter types the choices of a prompt's field with the comma and the space between them.
 func TestPromptChoicesAreTypedLetterByLetter(t *testing.T) {
-	app, st, _, _ := startRefusing(t, core.IdiomDesktop, protocol.MsgCreateSessionReq, promptEditorDialog)
+	app, st, _, _ := modalstest.StartRefusing(t, core.IdiomDesktop, protocol.MsgCreateSessionReq, promptEditorDialog)
 	st.Prompts.Editor.Set(&protocol.SavedPrompt{Name: "deploy", Fields: []protocol.PromptField{{Name: "where", Type: protocol.PromptFieldSelect, Options: []string{"test"}}}})
 	app.WaitFor("id:prompt-editor-field-options-0", 3*time.Second)
 	for _, r := range ", live site" {
@@ -28,7 +28,7 @@ func TestPromptChoicesAreTypedLetterByLetter(t *testing.T) {
 
 // TestChatSearchSuggestionKeepsTheWordsBefore writes a word before the field that is completed, whose suggestion stays the same.
 func TestChatSearchSuggestionKeepsTheWordsBefore(t *testing.T) {
-	app, st, _, _ := startRefusing(t, core.IdiomDesktop, protocol.MsgCreateSessionReq, chatSearchDialog)
+	app, st, _, _ := modalstest.StartRefusing(t, core.IdiomDesktop, protocol.MsgCreateSessionReq, chatSearchDialog)
 	st.ChatSearchOpen.Set(true)
 	st.ChatSearchQuery.Set("status:ru")
 	app.WaitFor("id:chat-search-suggest-status:running", 3*time.Second)
@@ -50,7 +50,7 @@ func TestSuggestionsAfterALetterWhoseLastByteLooksLikeASpace(t *testing.T) {
 
 // TestArenaLaneShowsItsProvider switches a lane to another agent.
 func TestArenaLaneShowsItsProvider(t *testing.T) {
-	app, st, _, _ := startRefusing(t, core.IdiomDesktop, protocol.MsgCreateSessionReq, arenaLauncherDialog)
+	app, st, _, _ := modalstest.StartRefusing(t, core.IdiomDesktop, protocol.MsgCreateSessionReq, arenaLauncherDialog)
 	st.Providers.Set([]protocol.ProviderSnapshotEntry{
 		{Provider: "demo", Label: "Demo", Enabled: true, Status: protocol.ProviderStatusReady, Models: []protocol.AgentModelDefinition{{ID: "kaji-fast"}}},
 		{Provider: "codex", Label: "Codex", Enabled: true, Status: protocol.ProviderStatusReady, Models: []protocol.AgentModelDefinition{{ID: "gpt-6"}}},
@@ -66,7 +66,7 @@ func TestArenaLaneShowsItsProvider(t *testing.T) {
 
 // TestArenaLanesKeepNamesOfTheirOwn removes the first of two lanes, adds one and switches its agent.
 func TestArenaLanesKeepNamesOfTheirOwn(t *testing.T) {
-	app, st, _, _ := startRefusing(t, core.IdiomDesktop, protocol.MsgCreateSessionReq, arenaLauncherDialog)
+	app, st, _, _ := modalstest.StartRefusing(t, core.IdiomDesktop, protocol.MsgCreateSessionReq, arenaLauncherDialog)
 	st.ArenaLauncherOpen.Set(true)
 	app.WaitFor("id:arena-slot-slot-1", 3*time.Second)
 	app.Press("id:arena-slot-slot-1 >> label:Remove lane")
@@ -82,66 +82,9 @@ func TestArenaLanesKeepNamesOfTheirOwn(t *testing.T) {
 	}
 }
 
-// TestWrittenCommitMessageLeavesWhatWasTyped types a commit message while the one asked for is on its way.
-func TestWrittenCommitMessageLeavesWhatWasTyped(t *testing.T) {
-	for form, idiom := range map[string]core.Idiom{"desktop": core.IdiomDesktop, "phone": core.IdiomPhone} {
-		t.Run(form, func(t *testing.T) {
-			app, st, writing, written := startCommit(t, idiom)
-			st.Ship.CommitOpen.Set(true)
-			app.WaitFor("id:ship-commit-file-main.go", 5*time.Second)
-			app.Press("id:ship-commit-generate")
-			app.WaitUntil(5*time.Second, func() bool { return len(writing) == 1 })
-			app.Type(commitMsg, "fix: my own words")
-			written <- "feat: written"
-			app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:ship-commit-generate") && app.Enabled("id:ship-commit-generate") })
-			if got := app.Find(commitMsg).Text; got != "fix: my own words" {
-				t.Errorf("the message reads %q", got)
-			}
-		})
-	}
-}
-
-// TestNewBotGroupLeavesOutADeletedBot picks two bots, deletes one, and creates the group with the other.
-func TestNewBotGroupLeavesOutADeletedBot(t *testing.T) {
-	app, st, cl := startPhone(t, core.Size{Width: 390, Height: 844}, 1)
-	// The lists the app reads when it connects come with the templates.
-	app.WaitUntil(10*time.Second, func() bool { return len(st.Bots.Templates.GetUntracked()) > 0 })
-	var ids []string
-	for _, name := range []string{"Ada", "Ben"} {
-		b, err := cl.CreateBot(t.Context(), protocol.BotCreateRequest{Handle: name, Name: name, Provider: "demo", Model: "kaji-fast"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		ids = append(ids, b.ID)
-	}
-	has := func(id string) bool {
-		return slices.ContainsFunc(st.Bots.Bots.GetUntracked(), func(b protocol.Bot) bool { return b.ID == id })
-	}
-	app.WaitUntil(10*time.Second, func() bool { return has(ids[0]) && has(ids[1]) })
-	app.Post(func() { st.Bots.NewBotGroupOpen.Set(true) })
-	app.WaitFor("id:new-bot-group-name", 3*time.Second)
-	app.Type("id:new-bot-group-name", "Reviewers")
-	for _, b := range st.Bots.Bots.GetUntracked() {
-		if slices.Contains(ids, b.ID) {
-			app.Press("id:bot-group-member-" + b.Handle)
-		}
-	}
-	if err := cl.DeleteBot(t.Context(), ids[1], false); err != nil {
-		t.Fatal(err)
-	}
-	app.WaitUntil(10*time.Second, func() bool { return !has(ids[1]) })
-	app.Settle()
-	app.Press("id:new-bot-group-submit")
-	app.WaitUntil(10*time.Second, func() bool { return !st.Bots.Busy.GetUntracked() })
-	groups := st.Bots.Groups.GetUntracked()
-	if i := slices.IndexFunc(groups, func(g protocol.BotGroup) bool { return g.Name == "Reviewers" }); i < 0 || !slices.Equal(groups[i].MemberBotIDs, ids[:1]) {
-		t.Errorf("groups = %+v, want one with the bot that is left", groups)
-	}
-}
-
 // TestSwitchedOffAgentsAreNotOffered has an agent that is installed and switched off, which the host starts no session with.
 func TestSwitchedOffAgentsAreNotOffered(t *testing.T) {
-	app, st, _, _ := startRefusing(t, core.IdiomDesktop, protocol.MsgCreateSessionReq, func(cx *core.Scope, st *state.AppState) core.Node {
+	app, st, _, _ := modalstest.StartRefusing(t, core.IdiomDesktop, protocol.MsgCreateSessionReq, func(cx *core.Scope, st *state.AppState) core.Node {
 		return core.Group{newWorkspaceDialog(cx, st), arenaLauncherDialog(cx, st), promptEditorDialog(cx, st)}
 	})
 	models := []protocol.AgentModelDefinition{{ID: "one", Label: "One"}}

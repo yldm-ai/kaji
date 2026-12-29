@@ -4,10 +4,10 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	uiworkspace "github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
 )
 
 // alert is a schedule or a workflow that failed or waits for an approval, or a bot without a project for what it is asked.

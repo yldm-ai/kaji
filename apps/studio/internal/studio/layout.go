@@ -30,10 +30,10 @@ type officeLayout struct {
 	chartObstacles []rect
 	chartDesks     []chartDeskQuads
 	roomIndex      map[string]int
-	Version   int        `json:"version"`
-	Bounds    rect       `json:"bounds"`
-	Lifts     [2]float32 `json:"lifts"`
-	Terrace   rect       `json:"terrace"`
+	Version        int        `json:"version"`
+	Bounds         rect       `json:"bounds"`
+	Lifts          [2]float32 `json:"lifts"`
+	Terrace        rect       `json:"terrace"`
 	// Props are corridor furniture (plants, benches, water coolers, vending machines) as world-metre rectangles; the kind each was built as is in the JSON for the model builder only.
 	Props []rect `json:"props"`
 	// Core is the executive desk footprint in the atrium.

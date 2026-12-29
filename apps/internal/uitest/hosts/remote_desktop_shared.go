@@ -20,7 +20,6 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/shirou/gopsutil/v4/process"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/studio/internal/shell"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/remotevideo"
 )
@@ -141,7 +140,7 @@ func watchVideo(t *testing.T, url string) *videoViewer {
 	env := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}
 	v.ui = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		v.app = state.NewAppState(cx, state.BootOptions{DaemonURL: url, SkipFirstRun: true})
-		return shell.Root{App: v.app}
+		return fixture.Studio.Of(cx, v.app)
 	}, nsgotest.Size(1100, 760), nsgotest.Idiom(env.Idiom), nsgotest.Environment(env), fixture.EnglishStorage(nil),
 		nsgotest.DisplayRate(2)) // every frame of the video is drawn in software here, which takes long
 	v.ui.WaitUntil(10*time.Second, v.app.RemoteDesktop.Supported)

@@ -10,7 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone/palette"
+	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 )
 
 func logLines(from, to int) string {
@@ -26,7 +26,7 @@ func TestToolLogFollowsARunningCommand(t *testing.T) {
 	var running *core.Signal[bool]
 	start := func(t *testing.T, text string, runs bool) *nsgotest.App {
 		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-			cx.SetTheme(palette.PhoneTheme(""))
+			cx.SetTheme(theme.DesktopTheme(""))
 			output, running = core.NewSignal(cx, text), core.NewSignal(cx, runs)
 			app := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 			return SelectableToolLog(cx, app, output.Get, running.Get, nil)

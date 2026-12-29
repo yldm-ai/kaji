@@ -6,11 +6,11 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
-	prefsui "github.com/yldm-ai/kaji/apps/mobile/internal/phone/preferences"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
+	prefsui "github.com/yldm-ai/kaji/apps/mobile/internal/phone/preferences"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

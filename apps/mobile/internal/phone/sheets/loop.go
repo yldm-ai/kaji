@@ -3,8 +3,8 @@ package sheets
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	formdata "github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
 	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
 )
 
 // LoopSheet is loopDialog on a phone.

@@ -98,9 +98,9 @@ func (s *lockScreen) Lock() error {
 type lockedHost struct {
 	videoHost
 	screen *lockScreen
-	mu   sync.Mutex
-	ask  remote.AuthRequester
-	open bool
+	mu     sync.Mutex
+	ask    remote.AuthRequester
+	open   bool
 }
 
 func (h *lockedHost) SetAuthRequester(ask remote.AuthRequester) {

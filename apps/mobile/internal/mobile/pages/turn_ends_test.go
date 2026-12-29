@@ -12,8 +12,8 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	deskscreens "github.com/yldm-ai/kaji/apps/internal/ui/desktop/screens"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
+	"github.com/yldm-ai/kaji/apps/mobile/internal/phone/navigation"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

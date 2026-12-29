@@ -10,12 +10,12 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
 	"github.com/yldm-ai/kaji/apps/mobile/internal/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/mobile/internal/phone/palette"
 	prefsui "github.com/yldm-ai/kaji/apps/mobile/internal/phone/preferences"
-	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // settingsTell are the rows and sections whose second line says how things stand or what turning them on allows. The others' only explain, and a phone leaves that out.

@@ -12,13 +12,13 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone/navigation"
 	companydata "github.com/yldm-ai/kaji/apps/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
+	"github.com/yldm-ai/kaji/apps/mobile/internal/phone/navigation"
 )
 
 // workText is what to do, one field for every recipient so that choosing another keeps the keyboard. A session's has the completions of Home's dispatch bar: sessions after "@" and skills after "$".

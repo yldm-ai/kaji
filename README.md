@@ -876,7 +876,7 @@ Demo simulates reports and makes no product edits. For actual work, open the lea
 
 The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/nsgo-game) with a perspective camera, a fixed-step game loop and original Kiln models. The application embeds the finished models and illustrations. The phone uses neither: it shows plain icons and never starts the game loop. Software rendering uses a projected navigation chart with the same movement and interactions.
 
-Kaji pins `github.com/yldm-ai/kaji-assets/runtime` in `apps/kaji/go.mod`. A normal Go build downloads the prebuilt assets and embeds them in the binary. Running Kaji needs no asset checkout or network connection for Studio artwork.
+Kaji pins `github.com/yldm-ai/kaji-assets/runtime` in `apps/go.mod`. A normal Go build downloads the prebuilt assets and embeds them in the binary. Running Kaji needs no asset checkout or network connection for Studio artwork.
 
 To edit Studio assets locally, clone [kaji-assets](https://github.com/yldm-ai/kaji-assets) into `./kaji-assets` and run `go work use ./kaji-assets/runtime` at the Kaji root. Keep the change local. Run `go work edit -dropuse=./kaji-assets/runtime` to return to the published version.
 
@@ -888,9 +888,10 @@ Kaji is a native reimplementation of [Paseo](https://github.com/getpaseo/paseo) 
 
 The Go workspace contains runnable apps (`apps/`) and shared libraries (`packages/`).
 
-- **`apps/mobile/`** — The app for iPhone and iPad, an NSGo project of its own (`main.go`, `nsgo.yaml`) over the shared code in `apps/internal/`. It is for looking at sessions, answering and approving, starting work and notifications. Phones and tablets keep the control room and its tabs in both orientations. Terminals, scripts and editing files are on the desktop
-- **`apps/studio/`** — Kaji Studio, the 3D world of [Skyport](#skyport) with the desktop's console inside, an NSGo project of its own over the same shared code, with its own releases
-- **`apps/kaji/`** — Native NSGo app for macOS, Linux and the browser (`main.go`, `nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`):
+- **`apps/internal/`** — What all clients share: the state of the app, screens and controls. Each client is a directory beside it with its own `main.go`, `nsgo.yaml` and private `internal/`, and all of them are one Go module
+- **`apps/mobile/`** — The app for iPhone and iPad with a shell of its own. It is for looking at sessions, answering and approving, starting work and notifications. Phones and tablets keep the control room and its tabs in both orientations. Terminals, scripts and editing files are on the desktop
+- **`apps/studio/`** — Kaji Studio, the 3D world of [Skyport](#skyport) with the desktop's console inside and its own releases
+- **`apps/kaji/`** — Native NSGo app for macOS, Linux and the browser (`main.go`, `nsgo.yaml`, `resources/`):
   - Left sidebar with multi-host switcher, workspace labels, git diff stats, status dots, context menus, and Command Center (`⌘K`)
   - Desktop task navigator with the main chat pinned above collapsible Working and Completed lists. Select a subtask to switch chats, open it in split view, or inspect a provider transcript. Hiding the sidebar restores individual chat tabs.
   - Orca-style Agent Bots home with Needs You and Working Now queues, Fleet/Kanban supervision, parallel worktree Arena comparison, and one-click lane adoption

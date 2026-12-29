@@ -60,7 +60,7 @@ func TestAPhoneOpensTheFleetThroughOneComputer(t *testing.T) {
 	}
 	phone, app := startPairingPhone(t)
 	app.Post(func() {
-		MountTestPages(phone)
+		mountTestPages(phone)
 		phone.WatchPendingSessionLinks(phone.Scope)
 		_ = phone.AddHostFromPairing(inv.Link, "Laptop")
 	})
@@ -193,7 +193,7 @@ func TestAPhoneKeepsTheFleetWithoutItsComputer(t *testing.T) {
 			}
 			phone, app := startPairingPhone(t)
 			app.Post(func() {
-				MountTestPages(phone)
+				mountTestPages(phone)
 				_ = phone.AddHostFromPairing(inv.Link, "Laptop")
 			})
 			app.WaitUntil(20*time.Second, func() bool {
@@ -288,7 +288,7 @@ func TestAPhoneGoesOnFromACloudNode(t *testing.T) {
 	phone, app := startPairingPhone(t)
 	var list *SessionList
 	app.Post(func() {
-		MountTestPages(phone)
+		mountTestPages(phone)
 		phone.WatchPendingSessionLinks(phone.Scope)
 		_ = phone.AddHostFromPairing(inv.Link, "Laptop")
 		list = NewSessionList(phone.Scope, phone, func() bool { return true })

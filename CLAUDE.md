@@ -4,9 +4,11 @@
 
 Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps/` and `packages/`:
 
-- `apps/studio`: Kaji Studio, the 3D world with the desktop's console inside, an NSGo project in the module of `apps/kaji` with its own bundle ID, `studio-v` tags and update feed. Only it mounts `internal/ui/shell` and the 3D scenes.
-- `apps/mobile`: The app for iPhone and iPad, an NSGo project in the module of `apps/kaji` with the shared code of its `internal/`. Terminals, scripts and file editing stay out of it.
-- `apps/kaji`: NSGo app for macOS, Linux and the browser (`nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`). Declares `tool github.com/nsgo-dev/nsgo/cmd/nsgo`.
+- `apps`: One Go module for all clients. Each client is a directory with an `nsgo.yaml` and a `main` package, and keeps what only it has in an `internal/` of its own, which Go closes to the others:
+  - `apps/kaji`: The desktop app for macOS, Linux and the browser (the ADE). It opens the console, `apps/internal/ui/desktop`.
+  - `apps/studio`: Kaji Studio, the 3D world with the same console inside, with its own bundle ID, `studio-v` tags and update feed. Only it has the shell of the world and the 3D scenes.
+  - `apps/mobile`: The app for iPhone and iPad with its own shell and controls. Terminals, scripts and file editing stay out of it.
+- `apps/internal`: What the clients share: `state`, the screens and controls in `ui`, `uitest` with the scenarios of the tests. It knows no client. `apps/locales` and `apps/assets` hold their texts and icons.
 - `apps/tools/kaji-stage`: A module of its own without private dependencies: the program that renders the preview of a 3D model.
 - `apps/cli`: Standalone `kaji` CLI and daemon runner (also bundled into desktop builds as `kaji-cli` via `apps/kaji/nsgo.yaml`).
 - `apps/site`: Official Kaji website built with TanStack Start/Router/Query, Tailwind CSS v4, and Vite+ (`vp`).
@@ -17,6 +19,12 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
 - `packages/daemon`: Pure-Go self-hosted daemon and its subsystems.
 
 Imports go one way: `protocol` and `sshtunnel` import nothing else of Kaji, `relay` only `protocol`, `client` only these three, and `daemon` may import all four. The client is linked into phones and browsers, so only its tests may import the daemon. Inside the daemon, `server` puts the subsystems together and they do not import it (`rollout`, which starts one to check a build, does). What several subsystems need goes into `packages/daemon/internal/`.
+
+## Adding a Client
+
+- Make `apps/<name>` with `main.go`, `nsgo.yaml` (`i18n.dir: ../locales`, icons from `../assets`), and its shell in `apps/<name>/internal`. It needs no `go.mod`. The build, `make check`, the backend's rollout and `apps/clients_test.go` find it by themselves.
+- Code that a second client needs moves from `apps/<name>/internal` to `apps/internal`. Shared code never asks which client it runs in: the client passes what differs, as an option or a value that its root provides.
+- A client's tests give `fixture` its root in their `TestMain`, and run the shared scenarios that this client shows.
 
 ## Dependencies
 

@@ -8,17 +8,16 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone/palette"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 )
 
 // readable is the least contrast WCAG AA asks of text this small.
 const readable = 4.5
 
-// everyPalette covers each app's light and dark themes with every scheme.
+// everyPalette covers the light and dark themes of the desktop and Studio with every scheme. The phone's are checked in its own package palette.
 func everyPalette() map[string]core.Palette {
 	palettes := map[string]core.Palette{}
-	for name, makeTheme := range map[string]func(string) *core.Theme{"desktop": theme.DesktopTheme, "studio": theme.CampusTheme, "phone": palette.PhoneTheme} {
+	for name, makeTheme := range map[string]func(string) *core.Theme{"desktop": theme.DesktopTheme, "studio": theme.CampusTheme} {
 		base := makeTheme("")
 		palettes[name+" light"], palettes[name+" dark"] = base.Light, base.Dark
 		for _, dark := range theme.DarkNames() {
@@ -49,7 +48,7 @@ func TestAccentTextIsReadable(t *testing.T) {
 	}
 }
 
-// TestStatusTextIsReadable covers the status colors that are text and glyphs on each surface a row or a card lies on, and on the light sidebar's selected row: the dark ones are the dots' own, which reach 3.2 on the default dark selection, and the phone's selection is a tint over other colors.
+// TestStatusTextIsReadable covers the status colors that are text and glyphs on each surface a row or a card lies on, and on the light sidebar's selected row: the dark ones are the dots' own, which reach 3.2 on the default dark selection.
 func TestStatusTextIsReadable(t *testing.T) {
 	quiet := core.RGB(0x123456)
 	for name, p := range everyPalette() {
@@ -64,7 +63,7 @@ func TestStatusTextIsReadable(t *testing.T) {
 		for _, role := range []string{theme.SidebarRole, "inset"} {
 			surfaces[role], _ = p.Color(role)
 		}
-		if !dark && p.Selection&0xff == 0xff {
+		if !dark {
 			surfaces["selected row"] = p.Selection
 		}
 		for what, c := range colors {
@@ -80,9 +79,6 @@ func TestStatusTextIsReadable(t *testing.T) {
 // TestQuietTextIsReadableOnTheOpenRow covers the muted text of the sidebar's open row, such as its branch and how long its turn has run, on the highlight as it lies on the desktop's sidebar.
 func TestQuietTextIsReadableOnTheOpenRow(t *testing.T) {
 	for name, p := range everyPalette() {
-		if strings.HasPrefix(name, "phone ") {
-			continue
-		}
 		sidebar, _ := p.Color(theme.SidebarRole)
 		if got := theme.Contrast(p.TextMuted, theme.Over(p.Selection, sidebar)); got < readable {
 			t.Errorf("%s: muted text on the open row is %.2f, want %.1f", name, got, readable)

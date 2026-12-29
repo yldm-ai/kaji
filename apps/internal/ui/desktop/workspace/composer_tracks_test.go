@@ -9,14 +9,14 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone/palette"
+	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestTaskIconFollowsTheTask(t *testing.T) {
 	var todos *core.Signal[[]protocol.TodoItem]
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		cx.SetTheme(palette.PhoneTheme(""))
+		cx.SetTheme(theme.DesktopTheme(""))
 		todos = core.NewSignalFunc(cx, []protocol.TodoItem{{ID: "1", Content: "Run the tests", Status: "pending"}}, nil)
 		return taskListPanel(cx, todos.Get)
 	})
@@ -57,7 +57,7 @@ func TestManyTasksScrollInTheirPanel(t *testing.T) {
 	}
 	var todos *core.Signal[[]protocol.TodoItem]
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		cx.SetTheme(palette.PhoneTheme(""))
+		cx.SetTheme(theme.DesktopTheme(""))
 		todos = core.NewSignalFunc(cx, many[:3], nil)
 		return core.View{Children: []core.Node{taskListPanel(cx, todos.Get)}}
 	}, nsgotest.Size(600, 800))

@@ -5,9 +5,9 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	formdata "github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
 )
 
 // GoalSheet is goalDialog on a phone.

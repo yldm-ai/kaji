@@ -8,9 +8,9 @@ import (
 	"unicode/utf16"
 
 	"github.com/mattn/go-runewidth"
-	reviewui "github.com/yldm-ai/kaji/apps/mobile/internal/phone/review"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace/reviewdata"
+	reviewui "github.com/yldm-ai/kaji/apps/mobile/internal/phone/review"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

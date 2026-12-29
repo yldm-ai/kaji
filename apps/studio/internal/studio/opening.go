@@ -6,8 +6,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	studioassets "github.com/yldm-ai/kaji-assets/runtime/studio"
-	"github.com/yldm-ai/kaji/apps/studio/internal/city"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/studio/internal/city"
 )
 
 var openingLogo = sync.OnceValue(func() *core.SVG { return core.MustParseSVG(studioassets.Wordmark) })

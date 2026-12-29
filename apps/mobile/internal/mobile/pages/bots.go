@@ -11,14 +11,14 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
 	"github.com/yldm-ai/kaji/apps/mobile/internal/phone/navigation"
-	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 
 	// The phone's pages of a bot and of a group: who it is and the actions under ⋯ in the header, the tabs as a segmented control, and the message field at the foot. The Team tab lists them.
-	prefsui "github.com/yldm-ai/kaji/apps/mobile/internal/phone/preferences"
 	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
+	prefsui "github.com/yldm-ai/kaji/apps/mobile/internal/phone/preferences"
 )
 
 // PhoneBot is the page of the selected bot, whose ID is id.

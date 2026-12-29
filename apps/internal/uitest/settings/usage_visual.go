@@ -9,7 +9,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/mobile"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -254,8 +253,7 @@ func UsageCostNotKnown(t *testing.T) {
 // UsageCostNotKnownPhone is UsageCostNotKnown on a phone, where a plus sign stands for the words beside a name.
 func UsageCostNotKnownPhone(t *testing.T) {
 	// A target that is no phone keeps its own idiom, so the root is named here.
-	phone := func(_ *core.Scope, app *state.AppState) core.Node { return mobile.Root{App: app} }
-	app, show := startUsage(t, costUsageSnapshots, phone, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
+	app, show := startUsage(t, costUsageSnapshots, fixture.Phone.Of, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
 	fixture.PressMobileTab(app, "tab-settings")
 	app.WaitFor("id:more-usage", 5*time.Second)
 	app.Press("id:more-usage")

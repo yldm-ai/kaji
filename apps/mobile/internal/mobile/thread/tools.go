@@ -5,11 +5,11 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
+	"github.com/yldm-ai/kaji/apps/mobile/internal/phone/navigation"
 )
 
 // PhonePane is a tool of the selected workspace as a page over its conversation, with what the workspace asks at its foot while it is on top.

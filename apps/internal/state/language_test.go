@@ -14,7 +14,7 @@ func TestFirstLanguage(t *testing.T) {
 			var s *AppState
 			nsgotest.Start(t, func(cx *core.Scope) core.Node {
 				s = NewAppState(cx, BootOptions{SkipFirstRun: true})
-				MountTestPages(s)
+				mountTestPages(s)
 				return core.View{}
 			}, nsgotest.Idiom(idiom), nsgotest.Secrets(map[string]string{}))
 			if got := s.LanguagePref.GetUntracked(); got != "" {

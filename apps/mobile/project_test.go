@@ -28,12 +28,12 @@ func TestProjectMatchesTheDesktop(t *testing.T) {
 		}
 		return project
 	}
-	phone, desktop := read("nsgo.yaml"), read("../nsgo.yaml")
+	phone, desktop := read("nsgo.yaml"), read("../kaji/nsgo.yaml")
 	if phone.ID != "ai.yldm.kaji" || desktop.ID != "dev.yldm.kaji" {
 		t.Errorf("the phone's ID is %s and the desktop's %s, which their updates cannot follow", phone.ID, desktop.ID)
 	}
 	if phone.Name != desktop.Name || !slices.Equal(phone.URLSchemes, []string{"kaji"}) || !slices.Contains(desktop.URLSchemes, "kaji") {
-		t.Errorf("mobile/nsgo.yaml has %+v, nsgo.yaml %+v", phone, desktop)
+		t.Errorf("mobile/nsgo.yaml has %+v, kaji/nsgo.yaml %+v", phone, desktop)
 	}
 
 	var listing struct {
@@ -51,7 +51,7 @@ func TestProjectMatchesTheDesktop(t *testing.T) {
 	}
 
 	// NSGo ships the resources beside each project and follows no link out of it, so the sounds of the notifications are here twice.
-	sounds, err := filepath.Glob("../resources/sounds/*.wav")
+	sounds, err := filepath.Glob("../kaji/resources/sounds/*.wav")
 	if err != nil || len(sounds) == 0 {
 		t.Fatalf("no sounds: %v", err)
 	}

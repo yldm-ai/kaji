@@ -65,7 +65,7 @@ func TestStudioProject(t *testing.T) {
 			}
 		}
 	}
-	sounds, err := filepath.Glob("../resources/sounds/*.wav")
+	sounds, err := filepath.Glob("../kaji/resources/sounds/*.wav")
 	if err != nil || len(sounds) == 0 {
 		t.Fatalf("no sounds: %v", err)
 	}

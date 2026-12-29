@@ -2,9 +2,9 @@ package thread
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
 	reviewui "github.com/yldm-ai/kaji/apps/mobile/internal/phone/review"
-	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

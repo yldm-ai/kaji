@@ -14,8 +14,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	mobileui "github.com/yldm-ai/kaji/apps/mobile/internal/mobile"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -69,7 +67,7 @@ func PhoneSendsToAChosenComputer(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: laptop.WSURL(), SkipFirstRun: true})
-		return mobileui.Root{App: st}
+		return fixture.Phone.Of(cx, st)
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil))
 	app.WaitUntil(20*time.Second, func() bool {
 		app.Advance(time.Second)
@@ -175,7 +173,7 @@ func PhoneWorksInAProjectElsewhere(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: laptop.WSURL(), SkipFirstRun: true})
-		return mobileui.Root{App: st}
+		return fixture.Phone.Of(cx, st)
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil))
 	app.WaitUntil(20*time.Second, func() bool {
 		app.Advance(time.Second)
@@ -245,7 +243,7 @@ func PhoneWorksInAProjectElsewhere(t *testing.T) {
 	// It is on the Spaces page under its computer, and opens from there.
 	app.WaitUntil(20*time.Second, func() bool {
 		app.Advance(time.Second)
-		return !fixture.ReadState(app, navigation.Of(st.Shell).ComposeOpen.Get)
+		return !app.Exists("id:compose")
 	})
 	fixture.PressMobileTab(app, "tab-spaces")
 	space := "id:host-ws-row-" + link.ID + "-" + made[0].ID
@@ -415,7 +413,7 @@ func PhoneUsageOfEveryComputer(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: laptop.WSURL(), SkipFirstRun: true})
-		return mobileui.Root{App: st}
+		return fixture.Phone.Of(cx, st)
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil))
 	app.WaitUntil(20*time.Second, func() bool {
 		app.Advance(time.Second)

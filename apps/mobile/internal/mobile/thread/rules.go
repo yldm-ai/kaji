@@ -3,8 +3,8 @@ package thread
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	reviewui "github.com/yldm-ai/kaji/apps/mobile/internal/phone/review"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
+	reviewui "github.com/yldm-ai/kaji/apps/mobile/internal/phone/review"
 )
 
 // rulingSheet reviews the rule a message gave rise to. The form is made anew for each message and stays while the sheet closes.

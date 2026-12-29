@@ -12,12 +12,32 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/desktop"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/mobile"
-	"github.com/yldm-ai/kaji/apps/studio/internal/shell"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// Client is the app of one client: Boot opens it with options, Of over a state that the test made.
+type Client struct {
+	Boot func(*core.Scope, state.BootOptions) core.Node
+	Of   func(*core.Scope, *state.AppState) core.Node
+}
+
+// Phone and Studio are the app for phones and tablets, and Kaji Studio. Nothing shared may import a client, so each is set by TestMain of its own tests, which run every scenario that shows it.
+var (
+	Phone  = notLinked("the phone's app", "apps/mobile")
+	Studio = notLinked("Kaji Studio", "apps/studio")
+)
+
+func notLinked(name, dir string) Client {
+	fail := func() core.Node {
+		panic("fixture: this scenario shows " + name + ", which these tests do not link: it belongs to a test in " + dir)
+	}
+	return Client{
+		Boot: func(*core.Scope, state.BootOptions) core.Node { return fail() },
+		Of:   func(*core.Scope, *state.AppState) core.Node { return fail() },
+	}
+}
 
 // studio is whether Root and RootOf open Kaji Studio (InStudio).
 var studio bool
@@ -53,10 +73,10 @@ func Root(cx *core.Scope, opts state.BootOptions) core.Node {
 // RootFor is Root for a test that says which device it is about. The window of a real computer keeps its own idiom over nsgotest.Idiom, so a scenario of the phone that also runs in one needs this.
 func RootFor(cx *core.Scope, opts state.BootOptions, idiom core.Idiom) core.Node {
 	if handheld(idiom) {
-		return mobile.RootWithOptions(cx, opts)
+		return Phone.Boot(cx, opts)
 	}
 	if studio {
-		return shell.RootWithOptions(cx, opts)
+		return Studio.Boot(cx, opts)
 	}
 	return desktop.RootWithOptions(cx, opts)
 }
@@ -64,10 +84,10 @@ func RootFor(cx *core.Scope, opts state.BootOptions, idiom core.Idiom) core.Node
 // RootOf is Root over app, for a test that needs its state.
 func RootOf(cx *core.Scope, app *state.AppState) core.Node {
 	if handheld(cx.Env().Idiom()) {
-		return mobile.Root{App: app}
+		return Phone.Of(cx, app)
 	}
 	if studio {
-		return shell.Root{App: app}
+		return Studio.Of(cx, app)
 	}
 	return desktop.Root{App: app}
 }

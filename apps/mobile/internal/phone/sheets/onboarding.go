@@ -6,11 +6,11 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone/palette"
 	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
+	"github.com/yldm-ai/kaji/apps/mobile/internal/phone/palette"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

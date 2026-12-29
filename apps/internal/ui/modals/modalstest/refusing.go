@@ -1,0 +1,93 @@
+//go:build !js
+
+// Package modalstest starts the hosts that the tests of the dialogs and of their phone sheets both need.
+package modalstest
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// Mount builds the dialogs that a test is about, in the form it wants.
+type Mount func(cx *core.Scope, app *state.AppState) core.Node
+
+// StartRefusing mounts a dialog in its form for idiom, on a host that refuses requests of type kind once release has a value for each. asked counts them. listed are the sessions of other apps that the host offers for import.
+func StartRefusing(t *testing.T, idiom core.Idiom, kind string, dialog Mount, listed ...protocol.ProviderSessionSummary) (app *nsgotest.App, st *state.AppState, release chan struct{}, asked *atomic.Int32) {
+	t.Helper()
+	return StartAnswering(t, idiom, kind, protocol.SessionMessage{Type: protocol.MsgRPCError, Error: "the host says no"}, dialog, listed...)
+}
+
+// StartAnswering is StartRefusing on a host that gives those requests answer.
+func StartAnswering(t *testing.T, idiom core.Idiom, kind string, answer protocol.SessionMessage, dialog Mount, listed ...protocol.ProviderSessionSummary) (app *nsgotest.App, st *state.AppState, release chan struct{}, asked *atomic.Int32) {
+	t.Helper()
+	release, asked = make(chan struct{}, 8), new(atomic.Int32)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		send := func(typ protocol.EnvelopeType, payload any) {
+			raw, _ := json.Marshal(payload)
+			b, _ := json.Marshal(protocol.Envelope{Type: typ, Payload: raw})
+			_ = conn.Write(r.Context(), websocket.MessageText, b)
+		}
+		for {
+			_, raw, err := conn.Read(r.Context())
+			if err != nil {
+				return
+			}
+			var env protocol.Envelope
+			var req protocol.SessionMessage
+			if json.Unmarshal(raw, &env) != nil {
+				continue
+			}
+			switch env.Type {
+			case protocol.EnvelopeHello:
+				send(protocol.EnvelopeStatus, protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "refusing-host"})
+			case protocol.EnvelopeSession:
+				if json.Unmarshal(env.Payload, &req) != nil {
+					continue
+				}
+				if req.Type != kind {
+					data := json.RawMessage("null")
+					if req.Type == protocol.MsgFetchProviderSessionsReq {
+						data, _ = json.Marshal(listed)
+					}
+					send(protocol.EnvelopeSession, protocol.SessionMessage{Type: strings.TrimSuffix(req.Type, "request") + "response", RequestID: req.RequestID, Data: data})
+					continue
+				}
+				asked.Add(1)
+				go func() {
+					select {
+					case <-release:
+						reply := answer
+						reply.RequestID = req.RequestID
+						send(protocol.EnvelopeSession, reply)
+					case <-r.Context().Done():
+					}
+				}()
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+	app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.SetTheme(theme.CampusTheme(""))
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws", SkipFirstRun: true})
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{dialog(cx, st)}}
+	}, nsgotest.Size(1100, 860), nsgotest.Environment(core.Environment{Idiom: idiom, Locale: "en"}))
+	app.WaitUntil(10*time.Second, func() bool { return st.ConnStatus.GetUntracked() == "connected" })
+	return app, st, release, asked
+}

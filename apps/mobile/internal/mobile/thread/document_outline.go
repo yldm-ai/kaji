@@ -3,8 +3,8 @@ package thread
 import (
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
+	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
 )
 
 // phoneRows are the outline in a sheet on a phone, which close closes.

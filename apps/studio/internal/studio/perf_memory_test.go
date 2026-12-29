@@ -18,8 +18,8 @@ import (
 	"github.com/nsgo-dev/nsgo-game/pkg/scene3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 	"github.com/nsgo-dev/nsgo/gpu"
-	"github.com/yldm-ai/kaji/apps/studio/internal/city"
 	"github.com/yldm-ai/kaji/apps/internal/ui/officefloor"
+	"github.com/yldm-ai/kaji/apps/studio/internal/city"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

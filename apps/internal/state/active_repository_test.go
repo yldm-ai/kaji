@@ -315,7 +315,7 @@ func TestGitRequestsUseGitWorkspace(t *testing.T) {
 	}
 	about := regexp.MustCompile(`^Msg(Checkout|Forge|PullRequest|FolderRepositories)`)
 	requests := map[string]bool{"DownloadFileVersion": true}
-	parse("../../../../packages/client", func(_ string, fn *ast.FuncDecl) {
+	parse("../../../packages/client", func(_ string, fn *ast.FuncDecl) {
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			if sel, ok := n.(*ast.SelectorExpr); ok && about.MatchString(sel.Sel.Name) {
 				requests[fn.Name.Name] = true
@@ -355,6 +355,9 @@ func TestGitRequestsUseGitWorkspace(t *testing.T) {
 	}
 	parse(".", check)
 	parse("../ui", check)
+	// The phone and Studio have views of their own.
+	parse("../../mobile/internal", check)
+	parse("../../studio/internal", check)
 	for name := range allowed {
 		if !used[name] {
 			t.Errorf("%s needs no exception any more", name)

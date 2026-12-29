@@ -431,7 +431,7 @@ func (p *snapshotParser) parseString() (string, bool) {
 		w := uint64(sub[k]) | uint64(sub[k+1])<<8 | uint64(sub[k+2])<<16 | uint64(sub[k+3])<<24 |
 			uint64(sub[k+4])<<32 | uint64(sub[k+5])<<40 | uint64(sub[k+6])<<48 | uint64(sub[k+7])<<56
 		x := w ^ 0x5c5c5c5c5c5c5c5c
-		if (((w - 0x2020202020202020) & ^w) | ((x - 0x0101010101010101) & ^x)) & 0x8080808080808080 != 0 {
+		if (((w-0x2020202020202020) & ^w)|((x-0x0101010101010101) & ^x))&0x8080808080808080 != 0 {
 			hasSpecial = true
 			break
 		}

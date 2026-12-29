@@ -255,7 +255,7 @@ func TestSnapshotParseStringSWAREdgeCases(t *testing.T) {
 		`"hello \"world\""`:            `hello "world"`,
 		`"line1\nline2\t\\end"`:        "line1\nline2\t\\end",
 		`"abcdefgh\"ijklmno\\pqrstuv"`: "abcdefgh\"ijklmno\\pqrstuv",
-		`"日本語テスト — Kaji"`:             "日本語テスト — Kaji",
+		`"日本語テスト — Kaji"`:              "日本語テスト — Kaji",
 	} {
 		p := snapshotParser{s: raw}
 		got, ok := p.parseString()

@@ -1,8 +1,14 @@
-module github.com/yldm-ai/kaji/apps/kaji
+module github.com/yldm-ai/kaji/apps
 
 go 1.27.5
 
 tool github.com/nsgo-dev/nsgo/cmd/nsgo
+
+// Websites, whose node_modules can hold Go files.
+ignore (
+	./pages
+	./site
+)
 
 require (
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.3
@@ -374,9 +380,9 @@ require (
 )
 
 replace (
-	github.com/yldm-ai/kaji/packages/client => ../../packages/client
-	github.com/yldm-ai/kaji/packages/daemon => ../../packages/daemon
-	github.com/yldm-ai/kaji/packages/protocol => ../../packages/protocol
-	github.com/yldm-ai/kaji/packages/relay => ../../packages/relay
-	github.com/yldm-ai/kaji/packages/sshtunnel => ../../packages/sshtunnel
+	github.com/yldm-ai/kaji/packages/client => ../packages/client
+	github.com/yldm-ai/kaji/packages/daemon => ../packages/daemon
+	github.com/yldm-ai/kaji/packages/protocol => ../packages/protocol
+	github.com/yldm-ai/kaji/packages/relay => ../packages/relay
+	github.com/yldm-ai/kaji/packages/sshtunnel => ../packages/sshtunnel
 )

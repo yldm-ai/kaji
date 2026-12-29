@@ -52,7 +52,7 @@ func startKeepingPhoneWith(t *testing.T, dir, last string, hosts []HostEntry, mo
 	var s *AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = NewAppState(cx, BootOptions{SkipFirstRun: true, ConversationsDir: dir})
-		MountTestPages(s)
+		mountTestPages(s)
 		return core.View{}
 	}, append([]nsgotest.Option{nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), nsgotest.Secrets(map[string]string{}), nsgotest.Storage(storage)}, opts...)...)
 	return s, app
@@ -259,43 +259,6 @@ func TestAWorkspaceOpenedBeforeItsHostAnswersIsReadLater(t *testing.T) {
 				t.Fatalf("the workspace opens %q the next time, forgotten on the way: %v", got, forgotten.Load())
 			}
 		})
-	}
-}
-
-// Opening another computer's conversation from within one closes the first and opens the second, whatever the first lay over.
-func TestOpeningAnotherHostsConversationFromAConversation(t *testing.T) {
-	t.Run("over a tab", func(t *testing.T) { openAnotherHostsConversation(t, false) })
-	t.Run("over a bot's page", func(t *testing.T) { openAnotherHostsConversation(t, true) })
-}
-
-func openAnotherHostsConversation(t *testing.T, overBot bool) {
-	t.Helper()
-	da, ownerA := startPairingDaemon(t)
-	db, ownerB := startPairingDaemon(t)
-	first, _ := startTalk(t, ownerA)
-	second, _ := startTalk(t, ownerB)
-	s, app := startSavedPhone(t, "a", HostEntry{ID: "a", Name: "Laptop", URL: da.WSURL()}, HostEntry{ID: "b", Name: "Studio", URL: db.WSURL()})
-	app.WaitUntil(20*time.Second, func() bool {
-		return s.ConnStatus.GetUntracked() == "connected" && s.workspaceByID(first) != nil && len(s.RemoteSessions.GetUntracked()["b"].Workspaces) == 1
-	})
-	if overBot {
-		app.Post(func() {
-			s.Bots.SelectedBotID.Set("bot")
-			s.ActiveNav.Set(NavBotHub)
-		})
-		app.Settle()
-	}
-	app.Post(func() { s.SelectWorkspace(first) })
-	app.Settle()
-	if routes := core.Untracked(s.Scope, MountTestPages(s).Names); overBot && (len(routes) != 2 || routes[0] != "bot") {
-		t.Fatalf("the conversation lies over %+v", routes)
-	}
-	app.Post(func() { s.OpenRemoteAttention("b", second) })
-	app.WaitUntil(20*time.Second, func() bool {
-		return s.SelectedWorkspaceID.GetUntracked() == second && core.Untracked(s.Scope, s.Shell.Pages.Position).Page == "thread"
-	})
-	if host := s.ActiveHostID.GetUntracked(); host != "b" {
-		t.Fatalf("it opened on %q", host)
 	}
 }
 
