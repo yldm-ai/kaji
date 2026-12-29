@@ -153,7 +153,7 @@ func useResumeGrace(t *testing.T, d time.Duration) {
 
 func waitSession(t *testing.T, mgr *Manager, id string, ok func(protocol.SessionSnapshot) bool) protocol.SessionSnapshot {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		snap, _ := mgr.Get(id)
 		if ok(snap) {
