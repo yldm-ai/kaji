@@ -363,6 +363,10 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 	case m.Text == "" && len(m.Files) == 0:
 		say("This kind of message cannot be read here.")
 	default:
+		if said, ok := s.answerPlainly(conn, m, conversation); ok {
+			say(said)
+			return
+		}
 		name := firstNonEmpty(outsideName(m.From.Name), m.From.Username, m.From.ID)
 		where := ""
 		if place := outsideName(m.Place); place != "" {
@@ -757,18 +761,20 @@ func (s *Service) mayStillAsk(connID string, who chatapp.Person) bool {
 }
 
 // sendChat writes words of Kaji, among them requests for approval, which show as they are.
-func (s *Service) sendChat(run *chatRun, connID string, to chatapp.Address, text string) {
-	s.sendWith(run, connID, to, text, func(ctx context.Context, app chatapp.App, to chatapp.Address, text string) error {
+func (s *Service) sendChat(run *chatRun, connID string, to chatapp.Address, text string) error {
+	return s.sendWith(run, connID, to, text, func(ctx context.Context, app chatapp.App, to chatapp.Address, text string) error {
 		return app.Send(ctx, to, text)
 	})
 }
 
-func (s *Service) sendWith(run *chatRun, connID string, to chatapp.Address, text string, send func(context.Context, chatapp.App, chatapp.Address, string) error) {
+func (s *Service) sendWith(run *chatRun, connID string, to chatapp.Address, text string, send func(context.Context, chatapp.App, chatapp.Address, string) error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), chatSendLimit)
 	defer cancel()
-	if err := send(ctx, run.app, to, text); err != nil {
+	err := send(ctx, run.app, to, text)
+	if err != nil {
 		slog.Warn("bots: an answer did not reach the chat", "connector", connID, "error", err)
 	}
+	return err
 }
 
 func (s *Service) showTyping(run *chatRun, ref string, to chatapp.Address) {
