@@ -22,8 +22,9 @@ A Markdown file with three headings or more shows them in a column beside the te
 ## Consequences
 
 - Source view has no outline; it is a property of the rendered document.
-- Headings in closed details are listed and do nothing until the details are open.
+- Headings in closed details are listed and scroll to nothing until the details are open.
+- A heading may have no view: inside closed details, and in a long document while its block is far from what is on screen. `Headings.Ref` is nil then, so finding the section being read passes over it, and opening one goes through `Headings.Reveal`, which has the block built first.
 
 ## Verification
 
-`TestKajiDocumentOutline` opens sections from the column and through a link and hides the column. `TestKajiDocumentOutlinePhone` opens one from the file's menu.
+`TestKajiDocumentOutline` opens sections from the column and through a link and hides the column. `TestKajiDocumentOutlinePhone` opens one from the file's menu. `TestOutlineOfADocumentWithHeadingsThatAreNotBuilt` scrolls and opens sections in a document with closed details and long sections, with `nsgotest.ViewPacing`: without it the tests build every block at once.

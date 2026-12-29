@@ -56,13 +56,11 @@ func (o *DocumentOutline) Available() bool {
 
 // open scrolls to the heading with anchor.
 func (o *DocumentOutline) Open(anchor string) {
-	r := o.Headings.Ref(anchor)
-	if r == nil {
+	if !o.Headings.Reveal(anchor, core.RevealOptions{Vertical: core.ScrollAlignStart}) {
 		return
 	}
 	o.chosen, o.landed = true, nil
 	o.Current.Set(anchor)
-	r.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart})
 }
 
 // follow finds the section being read after the document scrolled.
@@ -83,7 +81,12 @@ func (o *DocumentOutline) follow(e core.ScrollEvent) {
 	}
 	at := ""
 	for _, h := range core.Untracked(o.app.Scope, o.Headings.All) {
-		b, ok := o.Headings.Ref(h.Anchor).Bounds()
+		// One inside closed details, or so far from what is on screen that its block is not built yet, has no view.
+		r := o.Headings.Ref(h.Anchor)
+		if r == nil {
+			continue
+		}
+		b, ok := r.Bounds()
 		if !ok {
 			continue
 		}
