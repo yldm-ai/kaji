@@ -20,8 +20,11 @@ func TestOwnSliceHoldsAWorkerAndItsPrograms(t *testing.T) {
 	if group := ownCgroup(); group != "" {
 		t.Skipf("this test runs in the scope of an agent, %s", group)
 	}
-	// A limit of its own on the address space keeps tail small should the one of the scope not hold.
-	cmd := exec.Command("sh", "-c", `sleep 60 & echo $!; read -r go; (ulimit -v 600000; exec tail /dev/zero); echo ended; read -r go`)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", "-c", `sleep 60 & echo $!; read -r go; KAJI_FAKE_HUNGRY_BUILD=1 "$0"; echo ended; read -r go`, exe)
 	detach(cmd)
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -68,7 +71,7 @@ func TestOwnSliceHoldsAWorkerAndItsPrograms(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !lines.Scan() || lines.Text() != "ended" {
-		t.Fatal("the program did not outlive the one that ran out of memory")
+		t.Fatalf("the program did not outlive the one that ran out of memory: it said %.80q, %v", lines.Text(), lines.Err())
 	}
 	if got := group.kills(); got != 1 {
 		t.Fatalf("%d kills, want 1", got)

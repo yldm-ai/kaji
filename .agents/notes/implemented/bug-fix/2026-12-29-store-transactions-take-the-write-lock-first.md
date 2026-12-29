@@ -22,4 +22,4 @@ The daemon keeps one connection for writing, so its own transactions never meet.
 
 ## Verification
 
-- `TestTransactionsWaitForAnotherConnection` writes secrets over a second connection while the store changes a rate. Without the change it fails within the first 300 transactions.
+- `TestTransactionsWaitForAnotherConnection` has a second connection hold the write lock while the store changes a rate: the change waits, and succeeds once the other one commits. Without the decision it fails at once. An earlier version of the test had the second connection write in a loop without a pause. SQLite keeps no queue for the lock, and a waiting connection only looks again every 100 ms, so on a busy computer it missed every gap for five seconds. The settings and the CLI open their connection for a few writes and close it again.
