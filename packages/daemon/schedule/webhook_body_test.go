@@ -43,6 +43,35 @@ func TestWebhookBodyValues(t *testing.T) {
 	}
 }
 
+// Senders may write any character of a string as an escape, which says nothing about the text.
+func TestWebhookBodyReadsEscapes(t *testing.T) {
+	const prompt = "{{payload}} {{payload.a}} {{payload.list}}"
+	for name, c := range map[string]struct {
+		body string
+		want map[string]string
+	}{
+		"letters":          {`{"a":"\u65e5\u672c","list":["\ud83d\ude00"]}`, map[string]string{"a": "日本", "list": "[\n  \"😀\"\n]", "": "{\n  \"a\": \"日本\",\n  \"list\": [\n    \"😀\"\n  ]\n}"}},
+		"signs":            {`{"a":"x\/y","list":["\u003cb\u003e x\/y"]}`, map[string]string{"a": "x/y", "list": "[\n  \"<b> x/y\"\n]", "": "{\n  \"a\": \"x/y\",\n  \"list\": [\n    \"<b> x/y\"\n  ]\n}"}},
+		"a credential":     {`{"a":"Bearer abc\/defg\u002bhijk","list":["Bearer abc\/defg\u002bhijk"]}`, map[string]string{"a": "[redacted]", "list": "[\n  \"[redacted]\"\n]", "": "{\n  \"a\": \"[redacted]\",\n  \"list\": [\n    \"[redacted]\"\n  ]\n}"}},
+		"half a character": {`{"a":"x\ud83d","list":["y\ud83d"]}`, map[string]string{"a": "x\uFFFD", "list": "[\n  \"y\uFFFD\"\n]", "": "{\n  \"a\": \"x\uFFFD\",\n  \"list\": [\n    \"y\uFFFD\"\n  ]\n}"}},
+		"a name twice":     {`{"a":1,"a":2,"list":[]}`, map[string]string{"a": "2", "list": "[]", "": "{\n  \"a\": 2,\n  \"list\": []\n}"}},
+		"more than one":    {`{"a":1} {"a":2}`, map[string]string{"a": "", "list": "", "": `{"a":1} {"a":2}`}},
+		"not closed right": {`{"a":1}}`, map[string]string{"a": "", "list": "", "": `{"a":1}}`}},
+		"nothing but null": {`null`, map[string]string{"a": "", "list": "", "": ""}},
+	} {
+		got := webhookBodyValues(prompt, []byte(c.body))
+		for path, want := range c.want {
+			if got[path] != want {
+				t.Errorf("%s: %q = %q, want %q", name, path, got[path], want)
+			}
+		}
+	}
+	// The limit counts the text, not its escapes.
+	if got := webhookBodyValues("{{payload}}", []byte(`{"a":"`+strings.Repeat(`\u65e5`, 5000)+`"}`))[""]; strings.Contains(got, "more bytes") {
+		t.Errorf("15 KB of text are cut: %d bytes", len(got))
+	}
+}
+
 func TestWebhookBodyOfAForm(t *testing.T) {
 	body := []byte("payload=" + url.QueryEscape(`{"action":"opened"}`))
 	form := http.Header{"Content-Type": {"application/x-www-form-urlencoded"}}

@@ -244,3 +244,45 @@ func TestResolvePathLikeTheStandardLibrary(t *testing.T) {
 		}
 	}
 }
+
+// cp and mv write files that their operands do not name: the one in a folder they are given, and all of a folder they take.
+func TestCopiesAreJudgedByWhereTheyLand(t *testing.T) {
+	ws, outside := linkSpace(t)
+	mkdirs(t, filepath.Join(ws, "in", "deep"), filepath.Join(ws, "tree", "deep"), filepath.Join(ws, "far"), filepath.Join(ws, "plain", "deep"),
+		filepath.Join(ws, "kit", ".claude"), filepath.Join(ws, "kits", "one", ".vscode"), filepath.Join(ws, "clone", ".git"), filepath.Join(ws, "shell"))
+	for _, f := range []string{"a.txt", "b.txt", "in/b.txt", "tree/deep/a.txt", "plain/a.txt", "plain/deep/c.txt", "kit/x", "shell/.envrc"} {
+		if err := os.WriteFile(filepath.Join(ws, f), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link(t, filepath.Join(outside, "a.txt"), filepath.Join(ws, "in", "a.txt"))
+	link(t, filepath.Join(outside, "a.txt"), filepath.Join(ws, "in", "deep", "a.txt"))
+	link(t, outside, filepath.Join(ws, "far", "out"))
+	for command, want := range map[string]Outcome{
+		"cp a.txt in":                        Review,
+		"cp a.txt in/":                       Review,
+		"cp b.txt a.txt in/":                 Review,
+		"cp -R tree/. in":                    Review,
+		"cp -R tree/ in":                     Review,
+		"cp -RT tree in":                     Review,
+		"cp -R far near && touch near/out/x": Review,
+		"cp -R kit/. .":                      Review,
+		"cp -a kit new":                      Review,
+		"cp -r kits new":                     Review,
+		"mv kit new":                         Review,
+		"cp -r clone new":                    Review,
+		"cp -r shell/. .":                    Review,
+		"cp a.txt plain":                     Allow,
+		"cp b.txt in/":                       Allow,
+		"cp a.txt b.txt plain/deep/":         Allow,
+		"cp -r plain new":                    Allow,
+		"cp -R plain/. .":                    Allow,
+		"cp -R plain in":                     Allow,
+		"mv plain new":                       Allow,
+		"mv a.txt b.txt plain":               Allow,
+	} {
+		if v := Classify(Action{Kind: KindShell, Command: command, Cwd: ws}, []string{ws}); v.Outcome != want {
+			t.Errorf("%q: %+v", command, v)
+		}
+	}
+}

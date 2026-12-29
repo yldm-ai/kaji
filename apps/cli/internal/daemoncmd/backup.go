@@ -30,7 +30,7 @@ func newBackupListCmd() *cobra.Command {
 		Short:   "List the copies, oldest first",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			mgr, err := OpenLocalConfig("daemon backup")
+			mgr, err := OpenExistingConfig("daemon backup")
 			if err != nil {
 				return err
 			}
@@ -60,7 +60,7 @@ func newBackupCreateCmd() *cobra.Command {
 		Short: "Make a copy now, which is kept until you delete it",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			mgr, err := OpenLocalConfig("daemon backup create")
+			mgr, err := OpenExistingConfig("daemon backup create")
 			if err != nil {
 				return err
 			}
@@ -82,7 +82,7 @@ func newBackupRestoreCmd() *cobra.Command {
 		Long:  "Replace the database with a copy listed by kaji daemon backup list. What was added since the copy was made is gone from Kaji, but the replaced database is kept as another copy, so restoring that one undoes it. Access of devices and tokens go back too: a device you removed since then is let in again until you remove it once more. Stop the daemon first with kaji daemon stop.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			mgr, err := OpenLocalConfig("daemon backup restore")
+			mgr, err := OpenExistingConfig("daemon backup restore")
 			if err != nil {
 				return err
 			}

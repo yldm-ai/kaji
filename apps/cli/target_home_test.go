@@ -86,3 +86,26 @@ func TestRelativeScheduleDirectory(t *testing.T) {
 		t.Fatalf("cwd = %q, want %q", sc.Cwd, want)
 	}
 }
+
+// A command that only asks a daemon, or reads what a home has, must not make a home: a mistyped --home would leave one behind.
+func TestReadingCommandsMakeNoHome(t *testing.T) {
+	for _, name := range []string{"KAJI_HOST", "KAJI_HOME", "PASEO_HOME"} {
+		t.Setenv(name, "")
+	}
+	home := filepath.Join(t.TempDir(), "mistyped")
+	for _, args := range [][]string{{"workspace", "ls"}, {"daemon", "status"}, {"daemon", "logs"}, {"daemon", "config", "get"}, {"daemon", "backup", "list"}, {"daemon", "export", filepath.Join(t.TempDir(), "out")}} {
+		out, err := runCLI(t, append([]string{"--home", home}, args...)...)
+		if err != nil && !strings.Contains(err.Error(), home) {
+			t.Errorf("%s does not name the home: %v", strings.Join(args, " "), err)
+		}
+		if err == nil && args[1] != "status" {
+			t.Errorf("%s of a home that is not there: %s", strings.Join(args, " "), out)
+		}
+		if _, err := os.Stat(home); !os.IsNotExist(err) {
+			t.Fatalf("%s made the home (%v)", strings.Join(args, " "), err)
+		}
+	}
+	if out, err := runCLI(t, "--home", home, "daemon", "config", "set", "keep_awake", "off"); err != nil || !config.Exists(home) {
+		t.Fatalf("a setting for a new home: %v\n%s", err, out)
+	}
+}
