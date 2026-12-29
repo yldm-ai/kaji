@@ -187,6 +187,46 @@ func TestSenderWaitsForAnAbsentReceiver(t *testing.T) {
 	}
 }
 
+// A queue restored after a crash can contain the same backlog summary under
+// different delivery IDs. It is one summary, so it must reach the receiver
+// once before a fresh asking event.
+func TestSenderDedupesReplayedBacklog(t *testing.T) {
+	url, got := receiver(t, func(int) int { return http.StatusOK })
+	file := filepath.Join(t.TempDir(), "queue.json")
+	old := time.Now().UTC().Add(-2 * time.Hour)
+	backlog := &protocol.HookBacklog{Count: 3, Types: map[string]int{protocol.HookSessionIdle: 3}, From: old, To: old.Add(time.Minute)}
+	queued := []protocol.HookEvent{
+		{ID: "backlog-one", Type: protocol.HookEventsBacklog, Time: time.Now().UTC(), ServerID: "srv", Backlog: backlog},
+		{ID: "backlog-two", Type: protocol.HookEventsBacklog, Time: time.Now().UTC(), ServerID: "srv", Backlog: backlog},
+	}
+	b, err := json.Marshal(queued)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := newSender("srv", file, func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{URL: url} }, quiet, 10, time.Millisecond)
+	defer s.Close(time.Second)
+	s.Emit(protocol.HookEvent{ID: "question", Type: protocol.HookSessionQuestion, Time: time.Now().UTC(), ServerID: "srv", State: protocol.HookStateNeedsInput, Session: &protocol.HookSession{ID: "session"}})
+
+	var received []protocol.HookEvent
+	for range 2 {
+		received = append(received, next(t, got).ev)
+	}
+	if received[0].Type != protocol.HookSessionQuestion || received[1].Type != protocol.HookEventsBacklog {
+		t.Fatalf("received %s then %s, want question then one backlog", received[0].Type, received[1].Type)
+	}
+	if received[1].Backlog == nil || received[1].Backlog.Count != backlog.Count {
+		t.Fatalf("backlog = %+v", received[1].Backlog)
+	}
+	select {
+	case duplicate := <-got:
+		t.Fatalf("replayed duplicate = %+v", duplicate.ev)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
 func TestSenderTest(t *testing.T) {
 	url, got := receiver(t, func(int) int { return 418 })
 	s := testSender(t, protocol.EventWebhookConfig{URL: url, Secret: "s3cret", Events: []string{protocol.HookSessionIdle}}, io.Discard, 10)

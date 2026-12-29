@@ -4,6 +4,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -457,5 +458,77 @@ func TestQuestionReachesTheReaderPastAStuckEvent(t *testing.T) {
 	}
 	if n := d.control.sender.Delivery().Waiting; n == 0 {
 		t.Error("nothing was stuck")
+	}
+}
+
+// A control-center restart may restore the same backlog summary more than once.
+// It must not replay that noise ahead of a fresh question, and answering the
+// question must produce one resolved event with the original wait details.
+func TestFreshQuestionBeatsReplayedBacklogAndResolves(t *testing.T) {
+	recv := newReceiverBench(t)
+	home := t.TempDir()
+	old := time.Now().UTC().Add(-2 * time.Hour)
+	backlog := &protocol.HookBacklog{Count: 3, Types: map[string]int{protocol.HookSessionIdle: 3}, From: old, To: old.Add(time.Minute)}
+	queued := []protocol.HookEvent{
+		{ID: "replayed-backlog-1", Type: protocol.HookEventsBacklog, Time: time.Now().UTC(), ServerID: "old-control", Backlog: backlog},
+		{ID: "replayed-backlog-2", Type: protocol.HookEventsBacklog, Time: time.Now().UTC(), ServerID: "old-control", Backlog: backlog},
+	}
+	b, err := json.Marshal(queued)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "control-webhook-queue.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("control_center:\n  enabled: true\n  webhook_url: "+recv.url+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := startMockDaemon(t, home, "127.0.0.1:0")
+	id := runTurn(t, d, "ask me a question")
+	question := recv.wait("the fresh question", func(ev protocol.HookEvent) bool {
+		return ev.Type == protocol.HookSessionQuestion && ev.Session != nil && ev.Session.ID == id
+	})
+	if question.HostName == "" || question.Session.ID != id || question.NeedsInputSince == nil || len(question.Needs) == 0 || question.Needs[0].AgeSeconds < 0 {
+		t.Fatalf("question metadata = %+v", question)
+	}
+
+	snap, ok := d.sessions.Get(id)
+	if !ok || len(snap.PendingQuestions) != 1 {
+		t.Fatalf("session = %+v, want one question", snap)
+	}
+	answers := map[string]string{}
+	for _, q := range snap.PendingQuestions[0].Questions {
+		answers[cmp.Or(q.Header, q.Question)] = q.Options[0].Label
+	}
+	if err := d.sessions.ResolveQuestion(protocol.QuestionAnswerRequest{SessionID: id, QuestionID: snap.PendingQuestions[0].ID, Answers: answers}); err != nil {
+		t.Fatal(err)
+	}
+	resolved := recv.wait("the resolved event", func(ev protocol.HookEvent) bool {
+		return ev.Type == protocol.HookSessionResolved && ev.Session != nil && ev.Session.ID == id
+	})
+	if resolved.PreviousState != protocol.HookStateNeedsInput || resolved.NeedsInputSince == nil || len(resolved.Needs) == 0 {
+		t.Fatalf("resolved = %+v", resolved)
+	}
+
+	waitFor(t, 5*time.Second, "the restored queue to drain", func() bool { return d.control.sender.Delivery().Waiting == 0 })
+	var backlogCount int
+	var questionAt, backlogAt = -1, -1
+	for i, body := range recv.bodies() {
+		var ev protocol.HookEvent
+		if err := json.Unmarshal([]byte(body), &ev); err != nil {
+			t.Fatal(err)
+		}
+		if ev.Type == protocol.HookEventsBacklog {
+			backlogCount++
+			if backlogAt < 0 {
+				backlogAt = i
+			}
+		}
+		if ev.ID == question.ID {
+			questionAt = i
+		}
+	}
+	if backlogCount != 1 || questionAt < 0 || backlogAt < 0 || questionAt > backlogAt {
+		t.Fatalf("question at %d, backlog at %d, backlog count %d", questionAt, backlogAt, backlogCount)
 	}
 }

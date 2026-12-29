@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
@@ -84,6 +85,8 @@ type Sender struct {
 	size                 int
 	// asking and urgent are the lanes of the events that ask for somebody and of the other important ones; nil in those lanes themselves.
 	asking, urgent *Sender
+	// parent wakes the normal lane when an asking or urgent lane has drained an event.
+	parent *Sender
 	// file keeps the waiting events; empty keeps them in memory only.
 	file string
 
@@ -162,6 +165,7 @@ func newSender(serverID, file string, read func() protocol.EventWebhookConfig, l
 	s := newLane(serverID, file, read, log, size, retryDelay, maxRetryDelay)
 	s.asking = newLane(serverID, besideFile(file, "-asking"), read, log, size, retryDelay, maxUrgentDelay)
 	s.urgent = newLane(serverID, besideFile(file, "-urgent"), read, log, size, retryDelay, maxUrgentDelay)
+	s.asking.parent, s.urgent.parent = s, s
 	return s
 }
 
@@ -195,10 +199,56 @@ func (s *Sender) load() {
 		s.log.Warn("event webhook: read the waiting events", "error", err)
 		s.queue = nil
 	}
-	for i := range s.queue {
-		s.queue[i].Severity = s.queue[i].Level()
+	duplicates, hasBacklog := false, false
+	seenBacklogs := map[string]struct{}{}
+	queue := s.queue[:0]
+	for _, ev := range s.queue {
+		if ev.Backlog != nil {
+			hasBacklog = true
+			key := backlogKey(ev)
+			if _, ok := seenBacklogs[key]; ok {
+				duplicates = true
+				continue
+			}
+			seenBacklogs[key] = struct{}{}
+		}
+		ev.Severity = ev.Level()
+		queue = append(queue, ev)
 	}
+	s.queue = queue
 	s.onDisk = true
+	if hasBacklog {
+		s.settled = time.Now().Add(backlogSettle)
+	}
+	if duplicates {
+		s.saveLocked()
+	}
+}
+
+// backlogKey identifies the old events represented by a summary. Retries keep
+// an event ID, but a crash while replacing a queue can leave the same summary
+// under more than one ID. Keeping one copy prevents replayed backlog from
+// occupying the normal lane when a fresh asking event arrives.
+func backlogKey(ev protocol.HookEvent) string {
+	b := ev.Backlog
+	if b == nil {
+		return ""
+	}
+	var key strings.Builder
+	key.WriteString(ev.ServerID)
+	key.WriteByte('|')
+	key.WriteString(strconv.Itoa(b.Count))
+	key.WriteByte('|')
+	key.WriteString(b.From.UTC().Format(time.RFC3339Nano))
+	key.WriteByte('|')
+	key.WriteString(b.To.UTC().Format(time.RFC3339Nano))
+	for _, typ := range slices.Sorted(maps.Keys(b.Types)) {
+		key.WriteByte('|')
+		key.WriteString(typ)
+		key.WriteByte('=')
+		key.WriteString(strconv.Itoa(b.Types[typ]))
+	}
+	return key.String()
 }
 
 func (s *Sender) numbersFile() string { return besideFile(s.file, "-numbers") }
@@ -522,6 +572,14 @@ func (s *Sender) next() (protocol.HookEvent, bool) {
 				t.Stop()
 				continue
 			}
+			if ev.Backlog != nil && s.asking != nil && !closed && s.asking.hasWaiting() {
+				s.mu.Unlock()
+				select {
+				case <-s.wake:
+				case <-s.closing:
+				}
+				continue
+			}
 			s.numberLocked()
 			ev, s.sending = s.queue[0], true
 			s.mu.Unlock()
@@ -581,6 +639,23 @@ func (s *Sender) run() {
 			s.saveLocked()
 		}
 		s.mu.Unlock()
+		s.wakeParent()
+	}
+}
+
+func (s *Sender) hasWaiting() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.queue) > 0
+}
+
+func (s *Sender) wakeParent() {
+	if s.parent == nil {
+		return
+	}
+	select {
+	case s.parent.wake <- struct{}{}:
+	default:
 	}
 }
 
