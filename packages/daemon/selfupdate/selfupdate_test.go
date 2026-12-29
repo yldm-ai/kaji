@@ -3,6 +3,11 @@
 package selfupdate
 
 import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,5 +52,27 @@ func TestARestartOfTheComputerIsNoCrash(t *testing.T) {
 	home, rec = onTrial("the boot before", -time.Minute)
 	if previous, err := rec.Crashed(home); err != nil || previous != "" || LoadRecord(home).Trial != nil {
 		t.Errorf("a restart after the trial: %q, %v", previous, err)
+	}
+}
+
+func TestARehearsalThatIsCutOffIsMadeAgain(t *testing.T) {
+	build := func(script string) string {
+		path := filepath.Join(t.TempDir(), "kaji-cli")
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	var busy *BusyError
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if _, err := rehearse(ctx, t.TempDir(), build("exec sleep 60")); !errors.As(err, &busy) {
+		t.Fatalf("a check that was cut off: %v", err)
+	}
+	if _, err := rehearse(t.Context(), t.TempDir(), build("echo no such table >&2; exit 1")); err == nil || errors.As(err, &busy) || !strings.Contains(err.Error(), "no such table") {
+		t.Fatalf("a build that cannot work: %v", err)
+	}
+	if version, err := rehearse(t.Context(), t.TempDir(), build("echo 0.2.0.0")); err != nil || version != "0.2.0.0" {
+		t.Fatalf("a build that can: %q, %v", version, err)
 	}
 }
