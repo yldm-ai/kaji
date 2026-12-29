@@ -227,6 +227,51 @@ func TestSenderDedupesReplayedBacklog(t *testing.T) {
 	}
 }
 
+// A backlog summary that already entered deliver()'s retry loop while the receiver was unreachable must still yield to a fresh asking event when the receiver recovers.
+func TestSenderRetryingBacklogYieldsToFreshQuestion(t *testing.T) {
+	url, got := receiver(t, func(int) int { return http.StatusOK })
+	var mu sync.Mutex
+	cfg := protocol.EventWebhookConfig{URL: "http://127.0.0.1:1/"}
+	read := func() protocol.EventWebhookConfig { mu.Lock(); defer mu.Unlock(); return cfg }
+
+	file := filepath.Join(t.TempDir(), "queue.json")
+	old := time.Now().UTC().Add(-2 * time.Hour)
+	backlog := &protocol.HookBacklog{Count: 3, Types: map[string]int{protocol.HookSessionIdle: 3}, From: old, To: old.Add(time.Minute)}
+	queued := []protocol.HookEvent{
+		{ID: "backlog-outage", Type: protocol.HookEventsBacklog, Time: time.Now().UTC(), ServerID: "srv", Backlog: backlog},
+	}
+	b, err := json.Marshal(queued)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	s := newSender("srv", file, read, quiet, 10, 20*time.Millisecond)
+	defer s.Close(time.Second)
+
+	// Wait until backlogSettle expires and the backlog summary has actually attempted delivery and entered backoff.
+	for deadline := time.Now().Add(5 * time.Second); s.Delivery().Error == ""; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("backlog never entered deliver() retry loop")
+		}
+	}
+
+	// Emit a fresh asking event while the receiver is still unreachable, then let the receiver recover.
+	s.Emit(protocol.HookEvent{ID: "fresh-q", Type: protocol.HookSessionQuestion, Time: time.Now().UTC(), ServerID: "srv", State: protocol.HookStateNeedsInput, Session: &protocol.HookSession{ID: "session"}})
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	cfg.URL = url
+	mu.Unlock()
+
+	first := next(t, got).ev
+	second := next(t, got).ev
+	if first.Type != protocol.HookSessionQuestion || second.Type != protocol.HookEventsBacklog {
+		t.Fatalf("received %s then %s, want question then backlog", first.Type, second.Type)
+	}
+}
+
 func TestSenderTest(t *testing.T) {
 	url, got := receiver(t, func(int) int { return 418 })
 	s := testSender(t, protocol.EventWebhookConfig{URL: url, Secret: "s3cret", Events: []string{protocol.HookSessionIdle}}, io.Discard, 10)

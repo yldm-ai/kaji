@@ -201,3 +201,22 @@ func TestOpenCodeFullAccessSkipsPermissionPrompts(t *testing.T) {
 		t.Fatalf("full-access OpenCode turn: asked=%v reply=%q err=%v", asked, res.LastText, err)
 	}
 }
+
+// OpenCode's ACP session/new advertises only its native modes (build, plan); catalog discovery must keep Kaji's synthetic full-access mode.
+func TestOpenCodeCatalogKeepsFullAccess(t *testing.T) {
+	t.Setenv("FAKE_ACP_MODES", "1")
+	bin := writeHelperWrapper(t, "opencode-v2")
+	oc := NewOpenCodeProvider(protocol.ProviderUserConf{BinaryPath: bin})
+	cat, err := oc.FetchCatalogIn(context.Background(), LaunchOverride{}, t.TempDir())
+	if err != nil {
+		t.Fatalf("FetchCatalogIn: %v", err)
+	}
+	if !hasMode(cat.Modes, protocol.SessionModeFullAccess) || !hasMode(cat.Modes, protocol.SessionModeAuto) || !hasMode(cat.Modes, "build") {
+		t.Fatalf("catalog modes = %+v, want build, auto, and full-access", cat.Modes)
+	}
+	pp := newProfileProvider("opencode", "opencode", oc, protocol.ProviderUserConf{BinaryPath: bin})
+	snap := pp.snapshot(context.Background(), &cat)
+	if !hasMode(snap.Modes, protocol.SessionModeFullAccess) || snap.DefaultModeID != "build" {
+		t.Fatalf("snapshot default=%q modes=%+v", snap.DefaultModeID, snap.Modes)
+	}
+}
