@@ -50,8 +50,8 @@ type content struct {
 
 func (c content) ready() bool { return len(c.data) > 0 || c.draw != nil }
 
-// read reads p for as long as cx lives.
-func read(cx *core.Scope, app *state.AppState, p state.Picture) *core.Signal[content] {
+// read holds p while wanted says so, for as long as cx lives. A picture may take 64 MB, so one that is no longer wanted is let go, and read again when it is.
+func read(cx *core.Scope, app *state.AppState, p state.Picture, wanted func() bool) *core.Signal[content] {
 	out := core.NewSignalFunc(cx, content{}, nil)
 	if p.Draw != nil {
 		out.Set(content{draw: p.Draw})
@@ -63,19 +63,25 @@ func read(cx *core.Scope, app *state.AppState, p state.Picture) *core.Signal[con
 	}
 	// What a lost connection kept back is read with the next one. The viewer asks for a picture while it draws, which the reading outlasts.
 	cx.Run(func() {
-		ctx := cx.Context()
+		wanted := core.NewMemo(cx, wanted)
 		cx.Effect(func() {
+			if !wanted.Get() {
+				out.Set(content{})
+				return
+			}
 			app.ConnGen.Get()
 			if out.GetUntracked().ready() {
 				return
 			}
+			// It ends with this run, so a picture passed by is not read to its end.
+			ctx := cx.Context()
 			go func() {
 				c := content{failed: true}
 				if data, err := app.LoadPicture(ctx, p); err == nil && len(data) > 0 {
 					c = contentOf(data)
 				}
 				cx.Post(func() {
-					if !out.GetUntracked().ready() {
+					if ctx.Err() == nil && !out.GetUntracked().ready() {
 						out.Set(c)
 					}
 				})

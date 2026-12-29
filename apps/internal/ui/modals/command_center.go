@@ -333,7 +333,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 				}
 			}
 		case id == "action:voice-dictate":
-			app.ToggleVoiceDictation(cx)
+			// Under the app: what the palette's row starts would stop as the palette closes.
+			app.Scope.Run(func() { app.ToggleVoiceDictation(app.Scope) })
 		case id == "action:post-pr-review":
 			if pr := core.Untracked(cx, app.ReviewNotes.PR); pr != nil {
 				app.ReviewNotes.PostAsPRReview(pr.Number, func() {})

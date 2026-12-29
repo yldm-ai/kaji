@@ -214,7 +214,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 						OnDropFiles: func(uris []string) {
 							var dropped []core.File
 							for _, uri := range uris {
-								if f, err := core.FileFromURL(uri); err == nil && f.Path != "" {
+								if f, err := core.FileFromURL(uri); err == nil {
 									dropped = append(dropped, f)
 								}
 							}

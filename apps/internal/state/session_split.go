@@ -392,28 +392,23 @@ func (s *AppState) StopSplitSession() {
 
 // AttachSplitFile uploads a local file into the split session's directory as an attachment of the split composer.
 func (s *AppState) AttachSplitFile(absPath string) {
+	if absPath != "" {
+		s.AttachSplitFiles([]CardFile{{Path: absPath}})
+	}
+}
+
+// AttachSplitFiles uploads files into the split session's directory as attachments of the split composer.
+func (s *AppState) AttachSplitFiles(files []CardFile) {
 	if a := s.sessionUntracked(s.SplitSessionID.GetUntracked()); a != nil {
-		s.attachLocalFileTo(s.Chat.SessionDraftKey(a.ID), a.Cwd, absPath)
+		for _, f := range files {
+			s.attachFileTo(s.Chat.SessionDraftKey(a.ID), a.Cwd, f)
+		}
 	}
 }
 
 // AttachSplitPasted attaches the files and images pasted into the split composer; pasted text goes into its editor.
 func (s *AppState) AttachSplitPasted(p core.PasteEvent) {
-	a := s.sessionUntracked(s.SplitSessionID.GetUntracked())
-	if a == nil {
-		return
-	}
-	key := s.Chat.SessionDraftKey(a.ID)
-	for _, f := range p.Files {
-		if len(f.Data) > 0 {
-			s.attachBytesTo(key, a.Cwd, pastedFileName(f), f.MIME, f.Data)
-		}
-	}
-	for _, u := range p.URIs {
-		if f, err := core.FileFromURL(u); err == nil && f.Path != "" {
-			s.attachLocalFileTo(key, a.Cwd, f.Path)
-		}
-	}
+	s.AttachSplitFiles(PastedCardFiles(p))
 }
 
 // RemoveSplitAttachment detaches one attachment from the split composer.

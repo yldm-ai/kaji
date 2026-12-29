@@ -19,6 +19,11 @@ import (
 func settingsSharedPages(cx *core.Scope, app *state.AppState) core.Node {
 	server := func() string { return app.SharedPages.List.Get().Server }
 	stopping := core.NewSignalFunc(cx, (*protocol.SharedPage)(nil), nil)
+	// A question about a page of one computer must not be answered on the next.
+	cx.Effect(func() {
+		app.ActiveHostID.Get()
+		cx.Untrack(func() { stopping.Set(nil) })
+	})
 	// Views change without a word from the server, so they are read again when the page opens.
 	app.SharedPages.Refresh()
 	return core.View{Style: core.Style{Gap: 20}, Children: []core.Node{
@@ -130,17 +135,31 @@ func sharedPageServer(cx *core.Scope, app *state.AppState, server func() string)
 		address.Set("")
 		key.Set("")
 	}
-	// What was typed for one computer does not belong to the next.
+	// visit changes with the computer, whose late answer must not touch what the page has for the next.
+	visit := 0
+	// What was typed and asked for one computer does not belong to the next.
 	cx.Effect(func() {
 		app.ActiveHostID.Get()
-		cx.Untrack(shut)
+		cx.Untrack(func() {
+			visit++
+			shut()
+			left.Set(nil)
+			busy.Set(false)
+		})
 	})
 	send := func(req protocol.SharedPageServerRequest) {
 		if busy.GetUntracked() {
 			return
 		}
 		busy.Set(true)
+		at := visit
 		app.SharedPages.SetServer(req, func(err error) {
+			if at != visit {
+				if err != nil {
+					app.NotifyError(state.SharedPageProblem(cx, err))
+				}
+				return
+			}
 			busy.Set(false)
 			switch {
 			case errors.Is(err, &protocol.SharedPageError{Code: protocol.SharedPageErrInUse}):

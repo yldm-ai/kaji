@@ -35,6 +35,9 @@ type App struct {
 	Host  *Host
 }
 
+// Code is the code of an error, returned beside its text in place of a value.
+type Code string
+
 // Answer has the host answer requests of type kind with what f returns, a value or an error. f may wait, which does not hold the other answers up.
 func (h *Host) Answer(kind string, f func(json.RawMessage) (any, string)) {
 	h.mu.Lock()
@@ -96,6 +99,9 @@ func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
 				resp := protocol.SessionMessage{Type: strings.TrimSuffix(req.Type, "request") + "response", RequestID: req.RequestID}
 				if fail != "" {
 					resp.Type, resp.Error = protocol.MsgRPCError, fail
+					if code, ok := out.(Code); ok {
+						resp.Code = string(code)
+					}
 				} else {
 					resp.Data, _ = protocol.MarshalSessionPayload(out)
 				}

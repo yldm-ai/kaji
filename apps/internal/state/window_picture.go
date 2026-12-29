@@ -19,7 +19,7 @@ func (s *AppState) AddWindowPicture(p windowshot.Picture) {
 	s.Scope.Untrack(func() { home, workspace = s.HomeShown(), s.SelectedWorkspace() != nil })
 	if home || !workspace {
 		s.ActiveNav.Set(NavHome)
-		s.Home.upload(name, "image/png", p.PNG, "")
+		s.Home.AttachFiles([]CardFile{{Name: name, MIME: "image/png", Data: p.PNG}})
 		return
 	}
 	s.ActiveNav.Set(NavWorkspace)

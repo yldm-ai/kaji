@@ -3,7 +3,6 @@ package state
 import (
 	"context"
 	"errors"
-	"mime"
 	"path/filepath"
 	"slices"
 	"time"
@@ -73,48 +72,40 @@ func (h *HomeState) RemoveAttachment(att protocol.SessionAttachment) {
 }
 
 func (h *HomeState) Paste(p core.PasteEvent) {
-	for _, f := range p.Files {
-		if len(f.Data) > 0 {
-			h.upload(pastedFileName(f), f.MIME, slices.Clone(f.Data), "")
-		}
-	}
-	h.DropFiles(p.URIs)
+	h.AttachFiles(PastedCardFiles(p))
 }
 
 func (h *HomeState) DropFiles(uris []string) {
-	for _, uri := range uris {
-		if f, err := core.FileFromURL(uri); err == nil && f.Path != "" {
-			h.AttachFile(f.Path)
-		}
-	}
+	h.AttachFiles(CardFilesAt(uris))
 }
 
 // AttachFile sends the file at path with the task.
 func (h *HomeState) AttachFile(path string) {
-	if h.app.checkUploadSize(path) {
-		h.upload(filepath.Base(path), mime.TypeByExtension(filepath.Ext(path)), nil, path)
+	h.AttachFiles([]CardFile{{Path: path}})
+}
+
+// AttachFiles sends files with the task.
+func (h *HomeState) AttachFiles(files []CardFile) {
+	for _, f := range files {
+		if h.app.fileFits(f) {
+			h.upload(f)
+		}
 	}
 }
 
-func (h *HomeState) upload(name, mimeType string, data []byte, local string) {
+func (h *HomeState) upload(f CardFile) {
 	p := h.Project()
 	if p == nil {
 		h.app.NotifyError(locales.HomeProject(h.app.Scope))
-		return
-	}
-	if len(data) > FileUploadMaxBytes {
-		h.app.NotifyError(locales.ComposerAttachmentTooLarge(h.app.Scope, name, formatMegabytes(FileUploadMaxBytes)))
 		return
 	}
 	host := h.app.ActiveHostID.GetUntracked()
 	key := homeKey(host, p)
 	h.project.Set(p.ID)
 	h.interaction++
-	if mimeType == "" {
-		mimeType = "application/octet-stream"
-	}
+	name, mimeType := f.kind()
 	send, attachment := h.app.projectUpload(host, *p, name, mimeType)
-	h.app.trackUpload(homeUploadKey(key), name, mimeType, data, local, func() (func([]byte) error, error) { return send, nil }, func(_ string, data []byte) {
+	h.app.trackUpload(homeUploadKey(key), name, mimeType, f, func() (func([]byte) error, error) { return send, nil }, func(_ string, data []byte) {
 		h.addAttachment(key, attachment(data))
 	})
 }

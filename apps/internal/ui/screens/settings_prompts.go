@@ -38,11 +38,7 @@ func settingsPrompts(cx *core.Scope, app *state.AppState) core.Node {
 									app.NotifyError(err.Error())
 									return
 								}
-								var paths []string
-								for _, f := range files {
-									paths = append(paths, f.Path)
-								}
-								app.Prompts.ImportFiles(paths)
+								app.Prompts.ImportFiles(state.CardFilesOf(files))
 							})
 						},
 					},

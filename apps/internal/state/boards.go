@@ -698,7 +698,7 @@ func (b *BoardsState) RunInChat(card protocol.BoardCard) {
 	})
 }
 
-// CardFile is a file for a card: at Path on this computer, as Data that was pasted, or in the browser, which names no path.
+// CardFile is a file for a card, a message or a prompt: at Path on this computer, as Data that was pasted, or in the browser, which names no path.
 type CardFile struct {
 	Path, Name, MIME string
 	Data             []byte
@@ -715,6 +715,12 @@ func CardFileOf(f core.File) CardFile {
 	return CardFile{Name: f.Name, MIME: f.MIME, open: f.Open, size: f.Size}
 }
 
+// kind is the name the file goes by and its type, by its name when nothing says it.
+func (f CardFile) kind() (name, mimeType string) {
+	name = cmp.Or(f.Name, filepath.Base(f.Path))
+	return name, cmp.Or(f.MIME, mime.TypeByExtension(filepath.Ext(name)), "application/octet-stream")
+}
+
 // read is what the file holds. One larger than its size said is cut off, still too large to be sent.
 func (f CardFile) read() ([]byte, error) {
 	switch {
@@ -729,6 +735,15 @@ func (f CardFile) read() ([]byte, error) {
 	}
 	defer r.Close()
 	return io.ReadAll(io.LimitReader(r, FileUploadMaxBytes+1))
+}
+
+// CardFilesOf are files that were picked.
+func CardFilesOf(picked []core.File) []CardFile {
+	files := make([]CardFile, len(picked))
+	for i, f := range picked {
+		files[i] = CardFileOf(f)
+	}
+	return files
 }
 
 // CardFilesAt are the files that the URLs of a drop or a paste name. A folder is none.
@@ -773,12 +788,11 @@ func (b *BoardsState) AttachFiles(files []CardFile, done func(att protocol.Sessi
 func (s *AppState) readFiles(files []CardFile, to func(name, mimeType string) (send func([]byte) error, attachment func([]byte) protocol.SessionAttachment), done func(att protocol.SessionAttachment, ok bool)) {
 	var copies []func()
 	for _, f := range files {
-		if f.Path == "" && len(f.Data) == 0 && f.open == nil || f.Path != "" && !s.checkUploadSize(f.Path) || f.open != nil && !s.uploadFits(f.Name, f.size) {
+		if f.Path == "" && len(f.Data) == 0 && f.open == nil || !s.fileFits(f) {
 			done(protocol.SessionAttachment{}, false)
 			continue
 		}
-		name := cmp.Or(f.Name, filepath.Base(f.Path))
-		send, attachment := to(name, cmp.Or(f.MIME, mime.TypeByExtension(filepath.Ext(name)), "application/octet-stream"))
+		send, attachment := to(f.kind())
 		copies = append(copies, func() {
 			data, err := f.read()
 			if err == nil {

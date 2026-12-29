@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -53,6 +54,8 @@ type PromptsState struct {
 	// Editor is the prompt the editor dialog edits, nil while it is closed; EditorNew is set for a prompt that does not exist yet, whose name can still change.
 	Editor    *core.Signal[*protocol.SavedPrompt]
 	EditorNew *core.Signal[bool]
+	// editorHostID is the host the editor was opened on, the only one it saves to, and editorHost its name then.
+	editorHostID, editorHost string
 	// PendingDelete is the daemon prompt waiting for the user to confirm its deletion or reset.
 	PendingDelete *core.Signal[*protocol.SavedPrompt]
 	// Sending has the name of a field of the form once for each of its files that is on the way to the workspace.
@@ -89,6 +92,16 @@ func newPromptsState(cx *core.Scope, s *AppState) *PromptsState {
 		Ordering:       core.NewSignal(cx, false),
 		sent:           map[string]protocol.SessionAttachment{},
 	}
+}
+
+// leaveHost drops the prompts of the host that the app leaves, and the questions about them: an answer would reach the prompt of the same name on the next one.
+func (p *PromptsState) leaveHost() {
+	p.listGen++
+	p.List.Set(nil)
+	p.RepoError.Set("")
+	p.Form.Set(nil)
+	p.PendingDelete.Set(nil)
+	p.Replacing.Set(nil)
 }
 
 // Refresh lists the prompts of the selected workspace again.
@@ -392,6 +405,7 @@ func (p *PromptsState) OpenEditor(sp protocol.SavedPrompt) {
 	}
 	cp := sp
 	cp.Fields = append([]protocol.PromptField(nil), sp.Fields...)
+	p.editorHostID, p.editorHost = p.app.ActiveHostID.GetUntracked(), core.Untracked(p.app.Scope, p.app.ActiveHostName)
 	p.app.Scope.Batch(func() {
 		p.EditorNew.Set(sp.Name == "")
 		p.Editor.Set(&cp)
@@ -408,11 +422,15 @@ func (p *PromptsState) SaveStashAsPrompt(id string) {
 	}
 }
 
-// Save stores sp in the daemon's library and closes the editor once the daemon accepts it; done gets the daemon's error, if any, for the editor to show.
+// Save stores sp in the library of the daemon the editor was opened on and closes the editor once that accepts it; done gets the reason when it was not saved, for the editor to show. While the app shows another host nothing is saved, as that one may have a prompt of the same name.
 func (p *PromptsState) Save(sp protocol.SavedPrompt, done func(error)) {
-	cl := p.app.Client()
+	if p.app.ActiveHostID.GetUntracked() != p.editorHostID {
+		done(errors.New(locales.SavedPromptElsewhere(p.app.Scope, p.editorHost)))
+		return
+	}
+	cl := p.app.HostClient(p.editorHostID)
 	if cl == nil {
-		done(nil)
+		done(errors.New(locales.DaemonNotConnected(p.app.Scope)))
 		return
 	}
 	go func() {
