@@ -149,8 +149,8 @@ func browserFailure(cx *core.Scope, app *state.AppState, tab func() state.Browse
 					}
 					return state.BrowserCertificate{}
 				}
-				return core.View{TestID: "browser-certificate", Style: core.Style{AlignItems: core.AlignCenter, Gap: 10, MaxWidth: core.Pct(100)}, Children: []core.Node{
-					core.Text{ContentFunc: func() string { return "SHA-256 " + c().Fingerprint }, Style: core.Style{FontSize: 11.5, FontFamily: ui.Mono, TextAlign: core.TextAlignCenter, MaxWidth: core.Pt(400)}, StyleFunc: theme.Colored(colors.Muted)},
+				return core.View{TestID: "browser-certificate", Style: core.Style{AlignItems: core.AlignCenter, Gap: 10, Width: core.Pct(100), MaxWidth: core.Pt(400)}, Children: []core.Node{
+					core.Text{ContentFunc: func() string { return "SHA-256 " + c().Fingerprint }, Style: core.Style{FontSize: 11.5, FontFamily: ui.Mono, TextAlign: core.TextAlignCenter, MaxWidth: core.Pct(100)}, StyleFunc: theme.Colored(colors.Muted)},
 					motion.Action{TestID: "browser-certificate-trust", Icon: lucide.ShieldAlert, Variant: ui.ButtonOutline, Size: ui.SizeSmall, TextFunc: func() string { return locales.BrowserTrustCertificate(cx, c().Host) }, OnPress: func() { app.Browser.TrustCertificate(core.Untracked(cx, tab).ID) }},
 				}}
 			}},

@@ -5710,7 +5710,7 @@ browserDownloadFailed:
 browserDownloadPageClosed:
   message: "ページが閉じられました"
 browserTrustCertificate:
-  message: "このタブで {host} を信頼"
+  message: "Kaji の終了まで {host} を信頼"
 browserLoadFailed:
   message: "このページを読み込めませんでした"
 browserRecentPages:
