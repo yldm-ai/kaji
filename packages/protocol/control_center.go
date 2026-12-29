@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -36,6 +37,9 @@ const (
 	// MsgControlDigestReq reads the digest as it is now, and can send it.
 	MsgControlDigestReq  = "control.digest.request"
 	MsgControlDigestResp = "control.digest.response"
+	// MsgControlEventsReq reads the events of the control center after a position, and waits for the next one when there is none. Any daemon of the fleet passes it on to the computer that is the control computer now.
+	MsgControlEventsReq  = "control.events.request"
+	MsgControlEventsResp = "control.events.response"
 	// MsgControlTestReq posts a sample event to the webhook and says what the receiver answered.
 	MsgControlTestReq  = "control.test.request"
 	MsgControlTestResp = "control.test.response"
@@ -198,11 +202,23 @@ func (c ControlCenterConfig) Webhook() EventWebhookConfig {
 	if !c.Enabled || c.WebhookURL == "" {
 		return EventWebhookConfig{}
 	}
-	events := c.Events
-	if len(events) == 0 {
-		events = DefaultControlEvents
+	return EventWebhookConfig{URL: c.WebhookURL, Secret: c.Secret, Events: append(slices.Clone(c.events()), HookSessionStuck, HookSessionResolved, HookControlMoved, HookControlDigest)}
+}
+
+func (c ControlCenterConfig) events() []string {
+	if len(c.Events) == 0 {
+		return DefaultControlEvents
 	}
-	return EventWebhookConfig{URL: c.WebhookURL, Secret: c.Secret, Events: append(slices.Clone(events), HookSessionStuck, HookSessionResolved, HookControlMoved, HookControlDigest)}
+	return c.Events
+}
+
+// Reports says whether the center tells of events of this type, to its webhook or to those who read its events (MsgControlEventsReq), which needs no webhook. control.moved is for the webhook only: a reader is with the new control computer by then.
+func (c ControlCenterConfig) Reports(eventType string) bool {
+	switch eventType {
+	case HookSessionStuck, HookSessionResolved, HookControlDigest:
+		return c.Enabled
+	}
+	return c.Enabled && slices.Contains(c.events(), eventType)
 }
 
 // Validate rejects a URL the daemon cannot post to, event types it does not have and an unusable interval. Its errors leave the URL out, which may hold a credential.
@@ -295,6 +311,38 @@ type ControlNeedsInput struct {
 	Needs []ControlNeed `json:"needs,omitempty"`
 	// Stuck says that the session has waited for control_center.needs_input_after.
 	Stuck bool `json:"stuck,omitempty"`
+}
+
+// ControlEventsWait is how long a control computer holds a request for events when there are none. A reader whose control computer changed meanwhile asks the new one after that at the latest.
+const ControlEventsWait = 10 * time.Second
+
+// ControlEventsRequest names where the reader is; empty for a first read, which returns the position to go on from.
+type ControlEventsRequest struct {
+	Stream string `json:"stream,omitempty"`
+	After  int64  `json:"after,omitempty"`
+	// Since is when the last answer was given. It counts where Stream is not known, as on a control computer that took over since.
+	Since time.Time `json:"since,omitzero"`
+}
+
+// ControlEventsResponse has the events after the request's position, the oldest first, and the position after them.
+type ControlEventsResponse struct {
+	// ServerID and Name are the control computer that the events are from.
+	ServerID string    `json:"serverId"`
+	Name     string    `json:"name,omitempty"`
+	Stream   string    `json:"stream"`
+	After    int64     `json:"after"`
+	At       time.Time `json:"at"`
+	// Missed says that events after the request's position are no longer kept.
+	Missed bool                  `json:"missed,omitempty"`
+	Events []ControlJournalEvent `json:"events,omitempty"`
+}
+
+// ControlJournalEvent is one event of the control center.
+type ControlJournalEvent struct {
+	Sequence int64     `json:"sequence"`
+	At       time.Time `json:"at"`
+	// Event is a HookEvent. It is kept as it was written, so that fields a daemon in between does not know stay.
+	Event json.RawMessage `json:"event"`
 }
 
 // ControlWatchRequest names the last event the caller has; both fields are empty when it has none.

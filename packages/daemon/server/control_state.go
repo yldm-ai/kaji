@@ -84,7 +84,7 @@ func (c *controlCenter) loadState(now time.Time) {
 	}
 	c.local.stopped, c.local.stalled, c.local.told = own.Stopped, own.Stalled, own.Told
 	c.local.escalated, c.local.underPressure, c.local.diskLow, c.local.severe = own.Escalated, own.UnderPressure, own.DiskLow, own.Severe
-	c.resume = own.Sessions
+	c.resume, c.restored = own.Sessions, true
 }
 
 // restoreLocked gives a host that is followed for the first time what the last run knew of it. The answer to the watch then tells what it missed.
