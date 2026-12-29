@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/companion/internal/phone"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/hostview"
 	formdata "github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/locales"
@@ -51,9 +52,9 @@ func sessionMoveChoices(cx *core.Scope, app *state.AppState, open func() bool, h
 				id := core.Untracked(cx, host).ID
 				row := phone.ActionRow{TestID: "session-move-host-" + id, Icon: lucide.Monitor, Text: func() string {
 					if host().Status != "online" {
-						return locales.SessionMoveHostOffline(cx, host().Name)
+						return locales.SessionMoveHostOffline(cx, hostview.LinkedLabel(app, host()))
 					}
-					return host().Name
+					return hostview.LinkedLabel(app, host())
 				}, Checked: func() bool { return mv.HostID.Get() == id }, OnPress: func() { mv.SetHost(id) }}
 				return core.Group{row, phone.Hairline(cx, row.Edge())}
 			})}}

@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/hostview"
 	formdata "github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
@@ -134,7 +135,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 	hosts := func() []ui.Option[string] {
 		var opts []ui.Option[string]
 		for _, h := range sh.HostsByRecent() {
-			opts = append(opts, ui.Option[string]{Value: h.ID, Label: h.Name, TestID: "share-host-" + h.ID})
+			opts = append(opts, ui.Option[string]{Value: h.ID, Label: hostview.Label(app, h), TestID: "share-host-" + h.ID})
 		}
 		return opts
 	}

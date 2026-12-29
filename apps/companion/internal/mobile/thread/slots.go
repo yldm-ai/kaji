@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/companion/internal/phone"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace/reviewdata"
@@ -79,9 +80,9 @@ func (t *phoneThread) slotCards(cx *core.Scope) core.Node {
 			}
 			return stopCard{TestID: "session-move-proposal", Icon: lucide.ArrowRightLeft, Title: func() string {
 				if p := proposal(); p.Mode == protocol.SessionMoveModeCopy {
-					return locales.SessionMoveProposalCopy(cx, p.HostName)
+					return locales.SessionMoveProposalCopy(cx, hostview.ProposedLabel(app, p))
 				}
-				return locales.SessionMoveProposalMove(cx, proposal().HostName)
+				return locales.SessionMoveProposalMove(cx, hostview.ProposedLabel(app, proposal()))
 			}, Text: func() string { return proposal().Reason }, Buttons: []phone.Button{
 				{TestID: "session-move-proposal-dismiss", Text: func() string { return locales.SessionMoveProposalDismiss(cx) }, OnPress: func() { app.SessionMove.DismissProposal(c.Session.ID) }},
 				{TestID: "session-move-proposal-review", Kind: phone.Primary, Text: func() string { return locales.SessionMoveProposalReview(cx) }, OnPress: func() { app.SessionMove.Review(c.Session.ID, core.Untracked(cx, proposal)) }},

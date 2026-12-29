@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/hostview"
 	formdata "github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
@@ -320,9 +321,9 @@ func sessionMoveForm(cx *core.Scope, app *state.AppState, hostName func() string
 							OptionsFunc: func() []ui.Option[string] {
 								var opts []ui.Option[string]
 								for _, h := range mv.Hosts() {
-									label := h.Name
+									label := hostview.LinkedLabel(app, h)
 									if h.Status != "online" {
-										label = locales.SessionMoveHostOffline(cx, h.Name)
+										label = locales.SessionMoveHostOffline(cx, label)
 									}
 									opts = append(opts, ui.Option[string]{Value: h.ID, Label: label, TestID: "session-move-host-" + h.ID})
 								}

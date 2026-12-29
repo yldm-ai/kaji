@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/locales"
@@ -129,7 +130,7 @@ func HostSwitcher(cx *core.Scope, app *state.AppState, testID string, trigger ui
 					h := item()
 					return motion.MenuItem{
 						TestID:   "host-menu-" + h.ID,
-						TextFunc: func() string { return item().Name },
+						TextFunc: func() string { return hostview.Label(app, item()) },
 						Trailing: waits(h.ID),
 						Checked:  active(h.ID),
 						OnSelect: connect(h.ID, func() { go app.ConnectHost(h) }),
@@ -139,7 +140,7 @@ func HostSwitcher(cx *core.Scope, app *state.AppState, testID string, trigger ui
 				func(cx *core.Scope, item func() protocol.ConnectedHost, _ func() int) core.Node {
 					h := item()
 					return motion.MenuItem{
-						Text:     h.Name + " (" + h.Status + ")",
+						TextFunc: func() string { return hostview.LinkedLabel(app, item()) + " (" + item().Status + ")" },
 						Trailing: waits(h.ID),
 						Checked:  active(h.ID),
 						OnSelect: connect(h.ID, func() { app.ConnectToHubHost(h) }),
