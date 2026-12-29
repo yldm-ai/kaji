@@ -478,7 +478,7 @@ func phoneSection(cx *core.Scope, app *state.AppState, item func() state.Sidebar
 	nested := item().Depth != nil
 	// An empty group says nothing the chips and the tabs do not.
 	return core.Show{When: func() bool { return len(item().Workspaces) > 0 }, Then: func(cx *core.Scope) core.Node {
-		header := phoneHead(cx, app, item, collapsed)
+		header := phoneHead(cx, app, item, collapsed, l.idx.SectionWaits(cx, item))
 		if item().Kind == "project" && item().ProjectID != "" && !app.ShowArchived.GetUntracked() {
 			header = motion.ContextMenu{Trigger: header, Children: []core.Node{motion.MenuItem{
 				TextFunc: func() string { return locales.ShellArchiveProject(cx) }, Icon: lucide.FolderArchive,
@@ -519,8 +519,8 @@ func phoneInset(slot func() sidebar.TreeSlot) core.Points {
 	return phoneEdge + core.Points(slot().Depth*phoneIndent)
 }
 
-// phoneHead is a group's header: a project's tile in its color, or an icon for a group that is none, then its name and how many it holds.
-func phoneHead(cx *core.Scope, app *state.AppState, item func() state.SidebarSection, collapsed func() bool) core.Node {
+// phoneHead is a group's header: a project's tile in its color, or an icon for a group that is none, then its name, how many it holds and, while it is folded, what waits in it.
+func phoneHead(cx *core.Scope, app *state.AppState, item func() state.SidebarSection, collapsed func() bool, waits func() state.AttentionKind) core.Node {
 	colors := phone.ColorsOf(cx)
 	title := func() string { return sidebar.SectionTitle(cx, item()) }
 	count := func() string { return strconv.Itoa(len(item().Workspaces)) }
@@ -552,7 +552,7 @@ func phoneHead(cx *core.Scope, app *state.AppState, item func() state.SidebarSec
 		tile.Children = []core.Node{theme.Icon(icon, 18, colors.Muted)}
 	}
 	kids := []core.Node{base.Button{
-		TestID: "sidebar-section-" + item().Key, LabelFunc: func() string { return title() + ", " + count() }, Expanded: func() bool { return !collapsed() }, OnPress: func(core.PressEvent) { app.Shell.ToggleSection(item().Key) },
+		TestID: "sidebar-section-" + item().Key, LabelFunc: func() string { return sidebar.WithWaits(cx, title()+", "+count(), waits()) }, Expanded: func() bool { return !collapsed() }, OnPress: func(core.PressEvent) { app.Shell.ToggleSection(item().Key) },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(phoneHeadHeight), FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Edges{Left: phone.Inset}},
 		StyleFunc: func() core.Style {
 			return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
@@ -561,6 +561,7 @@ func phoneHead(cx *core.Scope, app *state.AppState, item func() state.SidebarSec
 			tile,
 			phone.Label(title, phone.TypeName.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Text, 1),
 			phone.Label(count, phone.TypeBody.Merge(core.Style{FontVariant: core.FontTabularNums}), colors.Faint, 1),
+			sidebar.WaitsGlyph(cx, "sidebar-waits-"+item().Key, waits, 16),
 			theme.IconOf(func() *core.SVG {
 				if collapsed() {
 					return lucide.ChevronRight()
@@ -727,7 +728,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 					}
 				}},
 			}},
-			phoneRowBelow(cx, app, item, slot, open),
+			phoneRowBelow(cx, app, l.idx, item, slot, open),
 			// While rows are being chosen, a mark stands in the column of the projects' tiles.
 			core.Show{When: choosing, Then: func(cx *core.Scope) core.Node {
 				return core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(18), Left: core.Pt(phone.Inset + 2), Width: core.Pt(22), Height: core.Pt(22), CornerRadius: 11, BorderWidth: 1.5, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: func() core.Style {
@@ -827,7 +828,7 @@ func phoneRowEnd(cx *core.Scope, app *state.AppState, item func() protocol.Works
 }
 
 // phoneRowBelow holds what only some workspaces have: the user's note, the workspaces nested under it, which its mark folds, and its labels, each of which filters the list.
-func phoneRowBelow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, slot func() sidebar.TreeSlot, open func()) core.Node {
+func phoneRowBelow(cx *core.Scope, app *state.AppState, idx *sidebar.SidebarIndex, item func() protocol.Workspace, slot func() sidebar.TreeSlot, open func()) core.Node {
 	sh := app.Shell
 	id := item().ID
 	labels := func() []protocol.WorkspaceLabel { return app.WorkspaceLabels(item()) }
@@ -848,14 +849,16 @@ func phoneRowBelow(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 			core.Show{When: marks, Then: func(cx *core.Scope) core.Node {
 				return phone.Marks(
 					core.Show{When: func() bool { return slot().Children > 0 }, Then: func(cx *core.Scope) core.Node {
+						waits := idx.NestedWaits(cx, id)
 						return phone.Mark(cx, "ws-tree-toggle-"+id, func() string {
 							if folded() {
-								return locales.SidebarExpandNested(cx)
+								return sidebar.WithWaits(cx, locales.SidebarExpandNested(cx), waits())
 							}
 							return locales.SidebarCollapseNested(cx)
 						}, func() bool { return !folded() }, func() { sh.ToggleSection(state.WorkspaceTreeKey(id)) },
 							theme.Icon(lucide.ListTree, 15, colors.Muted),
 							phone.Label(func() string { return strconv.Itoa(slot().Children) }, phone.TypeMeta, colors.Muted, 1),
+							sidebar.WaitsGlyph(cx, "ws-tree-waits-"+id, waits, 14),
 							theme.IconOf(func() *core.SVG {
 								if folded() {
 									return lucide.ChevronRight()

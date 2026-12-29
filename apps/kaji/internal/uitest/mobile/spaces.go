@@ -3,6 +3,7 @@
 package mobile
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -147,13 +148,33 @@ func MobileSpaces(t *testing.T) {
 	app.Press("id:sidebar-section-project:billing")
 	app.WaitForGone(row("pages"), 2*time.Second)
 	app.WaitFor("id:sidebar-section-project:billing >> text:2", 2*time.Second)
-	app.Press("id:sidebar-section-project:billing")
-	app.WaitFor(row("pages"), 2*time.Second)
+	// Folded, they say what waits on the user behind them: the question in billing, and the usage limit under search, which the folded project finds as well and puts before the unread finish of relay.
+	says := func(id, what string) {
+		t.Helper()
+		if label := app.Find("id:" + id).Props.Label; !strings.HasSuffix(label, ", "+what) {
+			t.Errorf("%s says %q, want what waits: %s", id, label, what)
+		}
+	}
+	app.WaitFor("id:sidebar-waits-project:billing", 2*time.Second)
+	says("sidebar-section-project:billing", "Has a question")
 	app.Press("id:ws-tree-toggle-search")
 	app.WaitForGone(row("search-ui"), 2*time.Second)
 	app.WaitFor(row("search"), 2*time.Second)
+	app.WaitFor("id:ws-tree-waits-search", 2*time.Second)
+	says("ws-tree-toggle-search", "Waiting for usage limit reset")
+	app.Press("id:sidebar-section-project:kaji")
+	app.WaitFor("id:sidebar-waits-project:kaji", 2*time.Second)
+	says("sidebar-section-project:kaji", "Waiting for usage limit reset")
+	app.Settle()
+	app.Screenshot("spaces/folded")
+	for _, id := range []string{"sidebar-section-project:kaji", "sidebar-section-project:billing"} {
+		app.Press("id:" + id)
+	}
+	app.WaitFor(row("pages"), 2*time.Second)
+	app.WaitForGone("id:sidebar-waits-project:billing", 2*time.Second)
 	app.Press("id:ws-tree-toggle-search")
 	app.WaitFor(row("search-ui"), 2*time.Second)
+	app.WaitForGone("id:ws-tree-waits-search", 2*time.Second)
 
 	// 4. A row's label filters the list and the line over it clears the filter.
 	app.Press("id:ws-label-pages-backend")

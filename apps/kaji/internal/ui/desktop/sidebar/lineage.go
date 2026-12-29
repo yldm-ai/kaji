@@ -16,7 +16,7 @@ import (
 const treeIndent = 16
 
 // treeRow indents a workspace row by its nesting depth and puts a disclosure before it when nested workspaces hang under it (Orca parent workspaces).
-func treeRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, slot func() sidebar.TreeSlot, row core.Node) core.Node {
+func treeRow(cx *core.Scope, app *state.AppState, idx *sidebar.SidebarIndex, item func() protocol.Workspace, slot func() sidebar.TreeSlot, row core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	collapsed := func() bool { return sh.SectionCollapsed(state.WorkspaceTreeKey(item().ID)) }
@@ -43,11 +43,12 @@ func treeRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 			core.Show{
 				When: func() bool { return slot().Children > 0 },
 				Then: func(cx *core.Scope) core.Node {
+					waits := idx.NestedWaits(cx, item().ID)
 					return motion.Button{
 						TestID:    "ws-tree-toggle-" + item().ID,
-						LabelFunc: toggleLabel,
+						LabelFunc: func() string { return sidebar.WithWaits(cx, toggleLabel(), waits()) },
 						OnPress:   func(core.PressEvent) { sh.ToggleSection(state.WorkspaceTreeKey(item().ID)) },
-						Style:     core.Style{Width: core.Pt(treeIndent), Height: core.Pt(22), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink},
+						Style:     core.Style{Width: core.Pt(treeIndent), MinHeight: core.Pt(22), Gap: 3, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink},
 						Children: []core.Node{
 							core.Dynamic(func(cx *core.Scope) core.Node {
 								icon := lucide.ChevronDown
@@ -56,6 +57,7 @@ func treeRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 								}
 								return theme.Icon(icon, 12, colors.Faint)
 							}),
+							sidebar.WaitsGlyph(cx, "ws-tree-waits-"+item().ID, waits, 11),
 						},
 					}
 				},

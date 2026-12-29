@@ -97,6 +97,16 @@ func sidebarStatus(t *testing.T, studio bool) {
 	if !(y("inbox:needs") < y("inbox:ready") && y("inbox:ready") < y("inbox:working")) {
 		t.Fatalf("groups out of order: needs %v, ready %v, working %v", y("inbox:needs"), y("inbox:ready"), y("inbox:working"))
 	}
+	// A folded group says what waits in it, and Working holds nothing that does.
+	if app.Exists("id:sidebar-waits-inbox:working") {
+		t.Fatal("the folded Working says that something waits")
+	}
+	app.Press("id:sidebar-section-inbox:ready")
+	app.WaitFor("id:sidebar-section-inbox:ready >> id:sidebar-waits-inbox:ready", 3*time.Second)
+	app.Settle()
+	app.Screenshot(fixture.ShotName("sidebar/folded"))
+	app.Press("id:sidebar-section-inbox:ready")
+	app.WaitForGone("id:sidebar-waits-inbox:ready", 3*time.Second)
 	app.Press("id:sidebar-section-inbox:working")
 	app.WaitFor("id:sidebar-group-inbox:working >> id:ws-row-"+busy.Workspace.ID, 3*time.Second)
 	app.Press("id:ws-row-" + f.ready)

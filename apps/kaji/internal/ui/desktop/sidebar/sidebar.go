@@ -761,7 +761,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		trigger = frame
 	}
 	if nest != nil {
-		trigger = treeRow(cx, app, item, nest, trigger)
+		trigger = treeRow(cx, app, lv.idx, item, nest, trigger)
 	}
 	trigger = withLabelChips(cx, app, lv.idx, item, nest, trigger)
 	// The row's session can be dragged onto the composer to mention it, and the row onto the chat's right edge to open the workspace's most recent session in the split (its menu's Add to split does the same); on compact screens the sidebar is a sheet over the composer and there is no split, so the row only scrolls.
@@ -1028,9 +1028,10 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	if app.Workbench() {
 		top, bottom, fontSize = 6, 6, 12.5
 	}
+	waits := lv.idx.SectionWaits(cx, item)
 	header := motion.Button{
 		TestID:    "sidebar-section-" + item().Key,
-		LabelFunc: func() string { return sidebar.SectionTitle(cx, item()) },
+		LabelFunc: func() string { return sidebar.WithWaits(cx, sidebar.SectionTitle(cx, item()), waits()) },
 		Expanded:  func() bool { return !collapsed() },
 		OnPress: func(e core.PressEvent) {
 			if app.Workbench() && nested && e.Modifiers.Alt {
@@ -1055,6 +1056,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 				Style:       core.Style{FontSize: fontSize, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 				StyleFunc:   theme.Colored(colors.Muted),
 			},
+			sidebar.WaitsGlyph(cx, "sidebar-waits-"+item().Key, waits, 12),
 			core.Show{When: func() bool { return !app.Workbench() || !nested || collapsed() }, Then: func(*core.Scope) core.Node {
 				return core.Text{
 					ContentFunc: func() string { return strconv.Itoa(len(item().Workspaces) + len(terminals())) },
