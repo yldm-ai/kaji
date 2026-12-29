@@ -7663,6 +7663,8 @@ remoteSimulatorShutDown:
   message: "关机"
 remoteSimulatorForeign:
   message: "它不是由 Kaji 启动的，可能正被其他程序使用。"
+remoteSimulatorUnsupported:
+  message: "不支持"
 remoteOpenWindows:
   message: "打开的窗口"
 remoteWindowsNone:
@@ -7689,6 +7691,28 @@ remoteDeviceVolumeUp:
   message: "调高音量"
 remoteDeviceVolumeDown:
   message: "调低音量"
+remoteDeviceInstallAPK:
+  message: "安装可调试 APK…"
+remoteDeviceInstallTitle:
+  message: "选择可调试 APK"
+remoteDeviceInstalled:
+  message: "已安装 {file}"
+remoteDeviceLogcat:
+  message: "Logcat"
+remoteDeviceLogcatPackage:
+  message: "可调试包名（可选）"
+remoteDeviceLogcatEmpty:
+  message: "暂无日志输出。"
+remoteDeviceLogcatRefresh:
+  message: "刷新"
+remoteDeviceLogcatClear:
+  message: "清空"
+remoteDeviceLogcatCleared:
+  message: "已清空设备 logcat。"
+remoteDeviceWebUICopy:
+  message: "复制 Web UI 地址"
+remoteDeviceWebUICopied:
+  message: "已复制 {url}"
 remoteDesktopFit:
   message: "让最前面的窗口适应这块屏幕"
 remoteDesktopKeyboard:
@@ -7841,6 +7865,16 @@ settingsRemoteDesktopRequest:
   message: "请求授权"
 settingsRemoteDesktopAsksOnHost:
   message: "请求会显示在 {host} 上"
+settingsTinydroid:
+  message: "Tinydroid（Android）"
+settingsTinydroidMacOSUnsupported:
+  message: "macOS 不支持。需要 Linux x86-64 主机（每台电脑仅限一台设备，ADB 端口 5555）。"
+settingsTinydroidLinuxDetail:
+  message: "仅支持 Linux x86-64 · 每台电脑一台设备 · ADB 5555 · Web UI"
+settingsTinydroidReady:
+  message: "就绪"
+settingsTinydroidRunning:
+  message: "运行中"
 trayStopRemoteControl:
   message: "结束远程控制"
 paneDesign:

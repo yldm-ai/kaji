@@ -1592,6 +1592,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			RemoteSimulators:         d.simulators != nil,
 			RemoteWindows:            d.remoteDesktop.CanListWindows(),
 			RemoteDeviceButtons:      true,
+			RemoteDeviceADB:          true,
 			ProjectIcons:             true,
 			ProjectSetupSuggest:      true,
 			ProjectAgents:            true,

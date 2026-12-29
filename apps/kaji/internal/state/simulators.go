@@ -38,12 +38,41 @@ func (s *SimulatorsState) Load() {
 
 // Open shows a simulator, starting it first if it does not run.
 func (s *SimulatorsState) Open(sim protocol.RemoteSimulator) {
+	if sim.State == protocol.RemoteSimulatorUnsupported {
+		if sim.Reason != "" {
+			s.rd.app.NotifyError(sim.Reason)
+		}
+		return
+	}
 	s.show = sim.ID
 	if sim.State == protocol.RemoteSimulatorOn {
 		s.apply(s.List.GetUntracked())
 		return
 	}
 	s.set(protocol.RemoteSimulatorSetRequest{ID: sim.ID, On: true})
+}
+
+// ForDisplay returns the running simulator whose display ID matches displayID.
+func (s *SimulatorsState) ForDisplay(displayID int) (protocol.RemoteSimulator, bool) {
+	if displayID == 0 {
+		return protocol.RemoteSimulator{}, false
+	}
+	for _, sim := range s.List.Get() {
+		if sim.DisplayID == displayID {
+			return sim, true
+		}
+	}
+	return protocol.RemoteSimulator{}, false
+}
+
+// Tinydroid returns the Tinydroid simulator entry reported by the active host, if any.
+func (s *SimulatorsState) Tinydroid() (protocol.RemoteSimulator, bool) {
+	for _, sim := range s.List.Get() {
+		if sim.ID == "tinydroid:default" {
+			return sim, true
+		}
+	}
+	return protocol.RemoteSimulator{}, false
 }
 
 // ShutDown shuts a simulator down. foreign is the user's word that one Kaji did not start is meant too.

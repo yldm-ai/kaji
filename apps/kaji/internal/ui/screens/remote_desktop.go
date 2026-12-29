@@ -581,7 +581,7 @@ func remoteNotice(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{Direction: core.Row, Gap: 8, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Margin: core.Edges{Top: 8}},
 								Children: []core.Node{
 									core.Show{
-										When: func() bool { s := st(rd); return s != nil && s.Supported && !s.Enabled },
+										When: func() bool { s := st(rd); return s != nil && !s.Enabled && rd.Supported() },
 										Then: func(cx *core.Scope) core.Node {
 											return motion.Action{TestID: "remote-desktop-enable", TextFunc: func() string { return locales.RemoteDesktopEnable(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { rd.SetEnabled(true) }}
 										},
@@ -593,7 +593,7 @@ func remoteNotice(cx *core.Scope, app *state.AppState) core.Node {
 										},
 									},
 									core.Show{
-										When: func() bool { s := st(rd); return (s != nil && s.Supported && !s.Enabled) || remoteNeedsGrant(s) },
+										When: func() bool { s := st(rd); return (s != nil && !s.Enabled && rd.Supported()) || remoteNeedsGrant(s) },
 										Then: func(cx *core.Scope) core.Node {
 											return motion.Action{TestID: "remote-desktop-retry", TextFunc: func() string { return locales.RemoteDesktopRetry(cx) }, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: rd.Start}
 										},
@@ -618,10 +618,10 @@ func remoteNoticeTitle(cx *core.Scope, rd *state.RemoteDesktopState) string {
 		return locales.RemoteDesktopEnded(cx)
 	case !rd.Supported():
 		return locales.RemoteDesktopNeedsUpdate(cx)
-	case s != nil && !s.Supported:
-		return locales.RemoteDesktopUnsupported(cx)
 	case s != nil && !s.Enabled:
 		return locales.RemoteDesktopOff(cx)
+	case s != nil && !s.Supported:
+		return locales.RemoteDesktopUnsupported(cx)
 	case remoteNeedsGrant(s):
 		return locales.RemoteDesktopNeedsGrant(cx)
 	}
