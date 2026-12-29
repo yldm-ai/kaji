@@ -276,15 +276,23 @@ func fetchAllTimeline(ctx context.Context, cl *client.Client, sessionID string) 
 
 // selectRows applies --since, --filter and --tail to persisted rows.
 func selectRows(rows []protocol.TimelineRow, since time.Time, filter string, tail int) []protocol.TimelineRow {
+	normFilter := strings.ToLower(strings.TrimSpace(filter))
+	if since.IsZero() && normFilter == "" {
+		if tail >= 0 && len(rows) > tail {
+			return rows[len(rows)-tail:]
+		}
+		return rows
+	}
 	var out []protocol.TimelineRow
-	for _, r := range rows {
+	for i := range rows {
+		r := &rows[i]
 		if !since.IsZero() && r.Timestamp.Before(since) {
 			continue
 		}
-		if !matchesTimelineFilter(r.Item, filter) {
+		if normFilter != "" && !matchesNormalizedTimelineFilter(&r.Item, normFilter) {
 			continue
 		}
-		out = append(out, r)
+		out = append(out, *r)
 	}
 	if tail >= 0 && len(out) > tail {
 		out = out[len(out)-tail:]
