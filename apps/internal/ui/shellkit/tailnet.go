@@ -142,6 +142,9 @@ func TailnetPanel(cx *core.Scope, app *state.AppState, host bool, changed func(p
 					if st.IP != "" {
 						return st.IP
 					}
+					if failure.Get() != "" {
+						return locales.TailnetOffline(cx)
+					}
 					switch st.State {
 					case "Off", "Stopped":
 						if host {
@@ -162,7 +165,7 @@ func TailnetPanel(cx *core.Scope, app *state.AppState, host bool, changed func(p
 			}},
 		}},
 		core.Show{When: func() bool { return failure.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-			return core.Group{theme.Textf(failure.Get, 12, ui.Regular, colors.Danger), motion.Action{Icon: lucide.RefreshCw, TextFunc: func() string { return locales.StudioRetry(cx) }, Variant: ui.ButtonGhost, OnPress: func() { refresh("status", false) }}}
+			return core.Group{theme.Textf(failure.Get, 12, ui.Regular, colors.Danger), motion.Action{TestID: id + "-retry", Icon: lucide.RefreshCw, TextFunc: func() string { return locales.MediaRetry(cx) }, Variant: ui.ButtonGhost, OnPress: func() { refresh("status", false) }}}
 		}},
 		core.Show{When: func() bool { return status.Get().State == "Off" }, Then: func(cx *core.Scope) core.Node {
 			return core.Group{
