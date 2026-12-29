@@ -1222,8 +1222,6 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		id:          "sock-" + uuid.NewString()[:8],
 		transport:   transport,
 		sendCh:      make(chan outboundFrame, 256),
-		termDetach:  make(map[string]func()),
-		fileUploads: make(map[uint32]*pendingFileUpload),
 		meta:        meta,
 		connectedAt: time.Now().UTC(),
 	}
@@ -1279,7 +1277,8 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 
 	hbPermMask := inboundPermMasks[protocol.MsgClientHeartbeat]
 	rdPermMask := inboundPermMasks[protocol.MsgRemoteDesktopInput]
-	inWire := newInboundEnvelopeWire()
+	inWire := getInboundEnvelopeWire()
+	defer putInboundEnvelopeWire(inWire)
 
 	for {
 		msgType, data, err := transport.Read(ctx)
@@ -1298,9 +1297,10 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			continue
 		}
 		authed := client.isAuthenticated()
+		var perms sessionPermissions
 		var allowHB, allowRD bool
 		if authed {
-			perms := client.permissions()
+			perms = client.permissions()
 			allowHB = perms.allowsMask(hbPermMask)
 			allowRD = perms.allowsMask(rdPermMask)
 		}
@@ -1354,7 +1354,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			}
 			client.enqueue(websocket.MessageText, pong)
 		case protocol.EnvelopeSession:
-			if !client.isAuthenticated() {
+			if !authed && !client.isAuthenticated() {
 				_ = transport.Close(websocket.StatusPolicyViolation, "unauthorized")
 				return
 			}
@@ -1367,9 +1367,19 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 					continue
 				}
 			}
+			// Fast path for arrival-ordered heartbeats already admitted before decode.
+			if sm.Type == protocol.MsgClientHeartbeat && inWire.session.hasHB && allowHB {
+				d.applyClientHeartbeat(client, inWire.session.hb)
+				continue
+			}
+			// Fast path for arrival-ordered remote desktop input already admitted before decode.
+			if sm.Type == protocol.MsgRemoteDesktopInput && inWire.session.hasRD && allowRD {
+				d.applyRemoteDesktopInput(client, inWire.session.rdInput)
+				continue
+			}
 			// Read before they are checked, so that serveRequest notices every later change.
 			admitted := client.permissions()
-			if d.rejectInbound(client, sm) {
+			if d.rejectInboundWithPerms(client, admitted, sm) {
 				continue
 			}
 			// Heartbeats are applied in arrival order (a goroutine each could let an older one overwrite a newer presence).
@@ -1468,6 +1478,9 @@ func (c *wsClient) onClose(key string, fn func()) bool {
 	open := !c.closed
 	var old func()
 	if open {
+		if c.termDetach == nil {
+			c.termDetach = make(map[string]func())
+		}
 		old = c.termDetach[key]
 		c.termDetach[key] = fn
 	}
@@ -1482,6 +1495,9 @@ func (c *wsClient) onClose(key string, fn func()) bool {
 
 // takeSubscriptionsLocked forgets the terminals, files and canvases this client follows and returns what ends each; callers hold c.mu.
 func (c *wsClient) takeSubscriptionsLocked() []func() {
+	if len(c.termDetach)+len(c.fileSubs)+len(c.canvasStops) == 0 {
+		return nil
+	}
 	ended := slices.Collect(maps.Values(c.termDetach))
 	ended = slices.AppendSeq(ended, maps.Values(c.fileSubs))
 	ended = slices.AppendSeq(ended, maps.Values(c.canvasStops))
@@ -3130,6 +3146,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	// --- Daemon Config & Pairing ---
 	case protocol.MsgDaemonStatusReq:
+		activeSessions, runningSessions := d.sessionCounts()
 		status := daemonStatusResponse{
 			ServerID:        d.cfgMgr.ServerID(),
 			Version:         Version,
@@ -3138,8 +3155,8 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			ListenAddr:      d.listenAddr,
 			HomeDir:         d.cfgMgr.HomeDir(),
 			UptimeSec:       int(time.Since(d.startedAt).Seconds()),
-			Sessions:        d.activeSessionCount(),
-			RunningSessions: d.runningSessionCount(),
+			Sessions:        activeSessions,
+			RunningSessions: runningSessions,
 			Terminals:       len(d.terminals.List("")),
 			PID:             os.Getpid(),
 			StartedAt:       d.startedAt,

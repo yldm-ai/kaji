@@ -120,6 +120,9 @@ func (d *Daemon) trackDictationOwner(client *wsClient) {
 	client.mu.Lock()
 	gone := client.closed
 	if !gone {
+		if client.termDetach == nil {
+			client.termDetach = make(map[string]func())
+		}
 		client.termDetach["dictation"] = func() { dict.CancelOwner(owner) }
 	}
 	client.mu.Unlock()

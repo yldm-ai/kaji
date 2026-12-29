@@ -33,15 +33,42 @@ func (c codexTokenCount) usage() protocol.SessionUsage {
 	return protocol.SessionUsage{InputTokens: max(0, c.Input-c.Cached), CachedInputTokens: c.Cached, OutputTokens: c.Output}
 }
 
+type codexThreadUsage struct {
+	id   string
+	base protocol.SessionUsage
+	now  protocol.SessionUsage
+}
+
 // codexTurnTokens adds up a turn's requests over its thread and the threads of its sub-agents. Codex repeats a notification when only its rate limits changed, so it takes the difference of the running totals and never sums the last requests.
 type codexTurnTokens struct {
-	// Single-thread fast path avoids allocating maps when no sub-agent threads report usage.
-	ownID     string
-	ownBase   protocol.SessionUsage
-	ownNow    protocol.SessionUsage
-	hasOwn    bool
-	base, now map[string]protocol.SessionUsage
+	// Inline storage handles single-thread and up to 4 sub-agent threads with zero map allocations.
+	inline    [4]codexThreadUsage
+	nInline   int
+	extra     []codexThreadUsage
 	max, used int
+}
+
+func (c *codexTurnTokens) findThread(id string) *codexThreadUsage {
+	for i := range c.nInline {
+		if c.inline[i].id == id {
+			return &c.inline[i]
+		}
+	}
+	for i := range c.extra {
+		if c.extra[i].id == id {
+			return &c.extra[i]
+		}
+	}
+	return nil
+}
+
+func (c *codexTurnTokens) appendThread(entry codexThreadUsage) {
+	if c.nInline < len(c.inline) {
+		c.inline[c.nInline] = entry
+		c.nInline++
+		return
+	}
+	c.extra = append(c.extra, entry)
 }
 
 func parseCodexTokenCount(v gjson.Result) codexTokenCount {
@@ -124,54 +151,33 @@ func (c *codexTurnTokens) observe(raw json.RawMessage, threadID, turnID string) 
 		// The last request's total is what the thread holds in the model's context window.
 		c.max, c.used = contextWindow, lastCount.Total
 	}
-	// Fast single-thread path when no sub-agent map has been allocated yet.
-	if c.base == nil && (!c.hasOwn || nThreadID == c.ownID) {
-		switch {
-		case own && nTurnID != "" && nTurnID != turnID:
-			c.ownBase = total
-		case !c.hasOwn:
-			c.ownBase = tokensSince(last, total)
-		}
-		if !c.hasOwn {
-			c.ownID = strings.Clone(nThreadID)
-		}
-		c.ownNow = total
-		c.hasOwn = true
-		d := tokensSince(c.ownBase, c.ownNow)
-		u := protocol.SessionUsage{
-			InputTokens:            d.InputTokens,
-			CachedInputTokens:      d.CachedInputTokens,
-			OutputTokens:           d.OutputTokens,
-			ContextWindowMaxTokens: c.max,
-			ContextWindowUsed:      c.used,
-		}
-		return u, u != protocol.SessionUsage{}
-	}
-	if c.base == nil {
-		c.base = make(map[string]protocol.SessionUsage, 4)
-		c.now = make(map[string]protocol.SessionUsage, 4)
-		if c.hasOwn {
-			c.base[c.ownID] = c.ownBase
-			c.now[c.ownID] = c.ownNow
-		}
-	}
-	if _, seen := c.base[nThreadID]; seen {
+	if entry := c.findThread(nThreadID); entry != nil {
 		if own && nTurnID != "" && nTurnID != turnID {
-			c.base[nThreadID] = total
+			entry.base = total
 		}
-		c.now[nThreadID] = total
+		entry.now = total
 	} else {
-		tid := strings.Clone(nThreadID)
-		if own && nTurnID != "" && nTurnID != turnID {
-			c.base[tid] = total
-		} else {
-			c.base[tid] = tokensSince(last, total)
+		tid := nThreadID
+		if nThreadID == threadID {
+			tid = threadID
+		} else if tid != "" {
+			tid = strings.Clone(tid)
 		}
-		c.now[tid] = total
+		base := tokensSince(last, total)
+		if own && nTurnID != "" && nTurnID != turnID {
+			base = total
+		}
+		c.appendThread(codexThreadUsage{id: tid, base: base, now: total})
 	}
 	u := protocol.SessionUsage{ContextWindowMaxTokens: c.max, ContextWindowUsed: c.used}
-	for id, now := range c.now {
-		d := tokensSince(c.base[id], now)
+	for i := range c.nInline {
+		d := tokensSince(c.inline[i].base, c.inline[i].now)
+		u.InputTokens += d.InputTokens
+		u.CachedInputTokens += d.CachedInputTokens
+		u.OutputTokens += d.OutputTokens
+	}
+	for i := range c.extra {
+		d := tokensSince(c.extra[i].base, c.extra[i].now)
 		u.InputTokens += d.InputTokens
 		u.CachedInputTokens += d.CachedInputTokens
 		u.OutputTokens += d.OutputTokens

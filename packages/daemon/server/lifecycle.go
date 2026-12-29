@@ -411,6 +411,19 @@ func redactLines(lines []string) []string {
 	return lines
 }
 
+// sessionCounts counts active (non-finished) and mid-turn running sessions in a single snapshot list pass.
+func (d *Daemon) sessionCounts() (active, running int) {
+	for _, a := range d.sessions.List("", false) {
+		if !protocol.SessionStateFinished(protocol.SessionHookState(a)) {
+			active++
+		}
+		if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
+			running++
+		}
+	}
+	return active, running
+}
+
 // activeSessionCount counts the sessions that are not finished: at work, waiting or failed.
 func (d *Daemon) activeSessionCount() int {
 	n := 0

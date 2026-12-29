@@ -150,7 +150,8 @@ type claudeSession struct {
 	// spoke is set once the process sent a frame; only the read loop uses it.
 	spoke bool
 	// lastSessionID caches providerSessionID for the read loop so unchanged session_id frames skip locking and string copies.
-	lastSessionID string
+	lastSessionID        string
+	lastSessionIDPattern []byte
 }
 
 type lockedBuffer struct {
