@@ -250,7 +250,19 @@ func environment(goos string, process []string, session map[string]string, act t
 	own := []struct{ name, value string }{{"KAJI_TOOL", act.Tool}, {"KAJI_TOOL_KIND", string(act.Kind)}, {"KAJI_FILE", first}, {"KAJI_FILES", strings.Join(files, between)}}
 	keep := func(name string) bool {
 		// These make the shell run something before the command, or in place of a program.
-		return name != "BASH_ENV" && name != "ENV" && !strings.HasPrefix(name, "BASH_FUNC_") && !slices.ContainsFunc(own, func(v struct{ name, value string }) bool { return v.name == name })
+		equal := func(a, b string) bool {
+			if goos == "windows" {
+				return strings.EqualFold(a, b)
+			}
+			return a == b
+		}
+		return !equal(name, "BASH_ENV") && !equal(name, "ENV") && !strings.HasPrefix(name, "BASH_FUNC_") && !slices.ContainsFunc(own, func(v struct{ name, value string }) bool { return equal(v.name, name) })
+	}
+	for name := range session {
+		process = slices.DeleteFunc(process, func(kv string) bool {
+			got, _, _ := strings.Cut(kv, "=")
+			return (goos == "windows" && strings.EqualFold(got, name)) || got == name
+		})
 	}
 	for _, kv := range process {
 		if name, _, _ := strings.Cut(kv, "="); keep(name) {
