@@ -112,14 +112,29 @@ type GitHostFileResponse struct {
 	Size int64  `json:"size,omitempty"`
 }
 
+type gitHostPacker struct {
+	w   *flate.Writer
+	buf bytes.Buffer
+}
+
+type gitHostUnpacker struct {
+	br  bytes.Reader
+	r   io.ReadCloser
+	buf []byte
+}
+
 var (
 	gitHostFlateWriters = sync.Pool{
 		New: func() any {
 			w, _ := flate.NewWriter(io.Discard, flate.BestSpeed)
-			return w
+			return &gitHostPacker{w: w}
 		},
 	}
-	gitHostFlateReaders sync.Pool
+	gitHostFlateReaders = sync.Pool{
+		New: func() any {
+			return &gitHostUnpacker{}
+		},
+	}
 )
 
 // PackGitHostOutput compresses output when that makes it smaller: a history or a diff shrinks to a fraction, which decides how fast it opens over a relay.
@@ -127,18 +142,27 @@ func PackGitHostOutput(output []byte) (data []byte, packed bool) {
 	if len(output) < 1024 {
 		return output, false
 	}
-	var buf bytes.Buffer
-	buf.Grow(len(output) / 2)
-	w := gitHostFlateWriters.Get().(*flate.Writer)
-	w.Reset(&buf)
-	_, writeErr := w.Write(output)
-	closeErr := w.Close()
-	w.Reset(io.Discard)
-	gitHostFlateWriters.Put(w)
-	if writeErr != nil || closeErr != nil || buf.Len() >= len(output) {
+	p := gitHostFlateWriters.Get().(*gitHostPacker)
+	p.buf.Reset()
+	p.w.Reset(&p.buf)
+	_, writeErr := p.w.Write(output)
+	closeErr := p.w.Close()
+	p.w.Reset(io.Discard)
+	var out []byte
+	ok := writeErr == nil && closeErr == nil && p.buf.Len() < len(output)
+	if ok {
+		out = bytes.Clone(p.buf.Bytes())
+	}
+	if p.buf.Cap() > GitHostPartBytes+1024 {
+		p.buf = bytes.Buffer{}
+	} else {
+		p.buf.Reset()
+	}
+	gitHostFlateWriters.Put(p)
+	if !ok {
 		return output, false
 	}
-	return buf.Bytes(), true
+	return out, true
 }
 
 // UnpackGitHostOutput returns the output PackGitHostOutput packed, at most GitHostPartBytes.
@@ -146,23 +170,48 @@ func UnpackGitHostOutput(data []byte, packed bool) ([]byte, error) {
 	if !packed {
 		return data, nil
 	}
-	br := bytes.NewReader(data)
-	var r io.ReadCloser
-	if pooled := gitHostFlateReaders.Get(); pooled != nil {
-		r = pooled.(io.ReadCloser)
-		if err := r.(flate.Resetter).Reset(br, nil); err != nil {
-			r = flate.NewReader(br)
-		}
-	} else {
-		r = flate.NewReader(br)
+	u := gitHostFlateReaders.Get().(*gitHostUnpacker)
+	u.br.Reset(data)
+	if u.r == nil {
+		u.r = flate.NewReader(&u.br)
+	} else if err := u.r.(flate.Resetter).Reset(&u.br, nil); err != nil {
+		u.r = flate.NewReader(&u.br)
 	}
-	var buf bytes.Buffer
-	buf.Grow(min(len(data)*3, GitHostPartBytes) + 512)
-	_, err := buf.ReadFrom(io.LimitReader(r, GitHostPartBytes))
-	_ = r.Close()
-	gitHostFlateReaders.Put(r)
+	initCap := min(max(len(data)*4, 4096), GitHostPartBytes)
+	if cap(u.buf) < initCap {
+		u.buf = make([]byte, initCap)
+	} else {
+		u.buf = u.buf[:min(cap(u.buf), GitHostPartBytes)]
+	}
+	n := 0
+	var err error
+	for n < GitHostPartBytes {
+		if n == len(u.buf) {
+			next := min(len(u.buf)*2, GitHostPartBytes)
+			grown := make([]byte, next)
+			copy(grown, u.buf[:n])
+			u.buf = grown
+		}
+		var nr int
+		nr, err = u.r.Read(u.buf[n:])
+		n += nr
+		if err != nil {
+			break
+		}
+	}
+	_ = u.r.Close()
+	u.br.Reset(nil)
+	if err == io.EOF {
+		err = nil
+	}
+	var out []byte
+	if err == nil {
+		out = make([]byte, n)
+		copy(out, u.buf[:n])
+	}
+	gitHostFlateReaders.Put(u)
 	if err != nil {
 		return nil, err
 	}
-	return buf.Bytes(), nil
+	return out, nil
 }

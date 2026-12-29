@@ -67,9 +67,9 @@ type NetTunnelFrame struct {
 
 var errNetTunnelStreamID = errors.New("network tunnel: stream frame requires streamId >= 1")
 
-// EncodeNetTunnelFrame serializes a frame.
+// EncodeNetTunnelFrame serializes a frame in a single allocation.
 func EncodeNetTunnelFrame(f NetTunnelFrame) ([]byte, error) {
-	var payload []byte
+	var payloadLen int
 	switch f.Type {
 	case NetTunnelOpen:
 		if f.StreamID == 0 {
@@ -81,15 +81,12 @@ func EncodeNetTunnelFrame(f NetTunnelFrame) ([]byte, error) {
 		if len(f.Host) == 0 || len(f.Host) > netTunnelMaxHostBytes {
 			return nil, fmt.Errorf("network tunnel: invalid host length %d", len(f.Host))
 		}
-		payload = make([]byte, 4+len(f.Host))
-		binary.BigEndian.PutUint16(payload[0:2], f.Port)
-		binary.BigEndian.PutUint16(payload[2:4], uint16(len(f.Host)))
-		copy(payload[4:], f.Host)
+		payloadLen = 4 + len(f.Host)
 	case NetTunnelOpened:
 		if f.StreamID == 0 {
 			return nil, errNetTunnelStreamID
 		}
-		payload = binary.BigEndian.AppendUint32(nil, f.Window)
+		payloadLen = 4
 	case NetTunnelData:
 		if f.StreamID == 0 {
 			return nil, errNetTunnelStreamID
@@ -97,12 +94,12 @@ func EncodeNetTunnelFrame(f NetTunnelFrame) ([]byte, error) {
 		if len(f.Data) > NetTunnelMaxDataPayload {
 			return nil, fmt.Errorf("network tunnel: data payload %d exceeds max %d", len(f.Data), NetTunnelMaxDataPayload)
 		}
-		payload = f.Data
+		payloadLen = len(f.Data)
 	case NetTunnelWindowUpdate:
 		if f.Window == 0 {
 			return nil, errors.New("network tunnel: window update credit must be > 0")
 		}
-		payload = binary.BigEndian.AppendUint32(nil, f.Window)
+		payloadLen = 4
 	case NetTunnelHalfClose:
 		if f.StreamID == 0 {
 			return nil, errNetTunnelStreamID
@@ -117,25 +114,36 @@ func EncodeNetTunnelFrame(f NetTunnelFrame) ([]byte, error) {
 		if len(f.Message) > netTunnelMaxCloseMessage {
 			return nil, errors.New("network tunnel: close message too long")
 		}
-		payload = make([]byte, 2+len(f.Message))
-		binary.BigEndian.PutUint16(payload[0:2], uint16(f.Reason))
-		copy(payload[2:], f.Message)
+		payloadLen = 2 + len(f.Message)
 	case NetTunnelPing, NetTunnelPong:
 		if len(f.Data) > netTunnelMaxPingPayload {
 			return nil, errors.New("network tunnel: ping payload too long")
 		}
 		f.StreamID = 0
-		payload = f.Data
+		payloadLen = len(f.Data)
 	default:
 		return nil, fmt.Errorf("network tunnel: unknown frame type %d", f.Type)
 	}
-	out := make([]byte, NetTunnelHeaderBytes+len(payload))
+	out := make([]byte, NetTunnelHeaderBytes+payloadLen)
 	out[0] = NetTunnelVersion
 	out[1] = byte(f.Type)
 	binary.BigEndian.PutUint16(out[2:4], f.Flags)
 	binary.BigEndian.PutUint32(out[4:8], f.StreamID)
-	binary.BigEndian.PutUint32(out[8:12], uint32(len(payload)))
-	copy(out[NetTunnelHeaderBytes:], payload)
+	binary.BigEndian.PutUint32(out[8:12], uint32(payloadLen))
+	body := out[NetTunnelHeaderBytes:]
+	switch f.Type {
+	case NetTunnelOpen:
+		binary.BigEndian.PutUint16(body[0:2], f.Port)
+		binary.BigEndian.PutUint16(body[2:4], uint16(len(f.Host)))
+		copy(body[4:], f.Host)
+	case NetTunnelOpened, NetTunnelWindowUpdate:
+		binary.BigEndian.PutUint32(body[0:4], f.Window)
+	case NetTunnelData, NetTunnelPing, NetTunnelPong:
+		copy(body, f.Data)
+	case NetTunnelClose:
+		binary.BigEndian.PutUint16(body[0:2], uint16(f.Reason))
+		copy(body[2:], f.Message)
+	}
 	return out, nil
 }
 

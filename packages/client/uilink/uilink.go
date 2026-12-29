@@ -21,9 +21,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 	jsonv1 "github.com/go-json-experiment/json/v1"
 )
 
@@ -34,6 +36,41 @@ var (
 		jsonv1.ReportErrorsWithLegacySemantics(false),
 	)
 )
+
+type pooledUIEncoder struct {
+	buf bytes.Buffer
+	enc *jsontext.Encoder
+}
+
+var uiEncPool = sync.Pool{
+	New: func() any {
+		p := &pooledUIEncoder{}
+		p.buf.Grow(512)
+		p.enc = jsontext.NewEncoder(&p.buf, uiJSONMarshalOpts)
+		return p
+	},
+}
+
+func (p *pooledUIEncoder) encode(v any) ([]byte, error) {
+	p.buf.Reset()
+	p.enc.Reset(&p.buf, uiJSONMarshalOpts)
+	if err := jsonv2.MarshalEncode(p.enc, v); err != nil {
+		return nil, err
+	}
+	raw := p.buf.Bytes()
+	if len(raw) > 0 && raw[len(raw)-1] == '\n' {
+		raw = raw[:len(raw)-1]
+	}
+	return raw, nil
+}
+
+func putUIEncoder(p *pooledUIEncoder) {
+	if p.buf.Cap() > 256*1024 {
+		return
+	}
+	p.buf.Reset()
+	uiEncPool.Put(p)
+}
 
 // DirectEnv marks a kaji command that the app runs, which must not ask the app again.
 const DirectEnv = "KAJI_UI_DIRECT"
@@ -197,7 +234,11 @@ func handler(app App) http.Handler {
 
 func answer(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = jsonv2.MarshalWrite(w, v, uiJSONMarshalOpts)
+	p := uiEncPool.Get().(*pooledUIEncoder)
+	if raw, err := p.encode(v); err == nil {
+		_, _ = w.Write(raw)
+	}
+	putUIEncoder(p)
 }
 
 // Client asks the app with one process ID.
@@ -274,12 +315,15 @@ func (c *Client) Tree(ctx context.Context, window int, values bool) ([]Element, 
 
 // Run has the app run a command.
 func (c *Client) Run(ctx context.Context, cmd Command) (Result, error) {
-	body, err := jsonv2.Marshal(&cmd, uiJSONMarshalOpts)
+	p := uiEncPool.Get().(*pooledUIEncoder)
+	body, err := p.encode(&cmd)
 	if err != nil {
+		putUIEncoder(p)
 		return Result{}, err
 	}
-	var res Result
 	data, err := c.do(ctx, http.MethodPost, "/command", body)
+	putUIEncoder(p)
+	var res Result
 	if err != nil {
 		return res, err
 	}

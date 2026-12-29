@@ -126,8 +126,18 @@ func ExpandMcpSecrets(c McpServerConfig, secrets map[string]string) (McpServerCo
 		})
 	}
 	expandMap := func(m map[string]string) map[string]string {
-		if m == nil {
-			return nil
+		if len(m) == 0 {
+			return m
+		}
+		needsExpand := false
+		for _, v := range m {
+			if strings.Contains(v, "${") {
+				needsExpand = true
+				break
+			}
+		}
+		if !needsExpand {
+			return m
 		}
 		out := make(map[string]string, len(m))
 		for k, v := range m {
@@ -136,11 +146,22 @@ func ExpandMcpSecrets(c McpServerConfig, secrets map[string]string) (McpServerCo
 		return out
 	}
 	c.Command, c.URL = expand(c.Command), expand(c.URL)
-	args := make([]string, len(c.Args))
-	for i, a := range c.Args {
-		args[i] = expand(a)
+	if len(c.Args) > 0 {
+		needsExpand := false
+		for _, a := range c.Args {
+			if strings.Contains(a, "${") {
+				needsExpand = true
+				break
+			}
+		}
+		if needsExpand {
+			args := make([]string, len(c.Args))
+			for i, a := range c.Args {
+				args[i] = expand(a)
+			}
+			c.Args = args
+		}
 	}
-	c.Args = args
 	c.Env, c.Headers = expandMap(c.Env), expandMap(c.Headers)
 	return c, missing
 }

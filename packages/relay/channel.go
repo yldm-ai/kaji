@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -161,6 +162,8 @@ func (sc *SecureChannel) openInPlace(sealed []byte) (FrameKind, []byte, error) {
 	return kind, tagged[1:], nil
 }
 
+var daemonPubKeyB64Bytes = []byte("daemonPublicKeyB64")
+
 // EncodePairingURL encodes a PairingOffer into a kaji://pair?... link suitable for QR codes.
 func EncodePairingURL(offer protocol.PairingOffer) (string, error) {
 	if offer.Version == 0 {
@@ -239,6 +242,13 @@ func DecodePairingURL(input string) (protocol.PairingOffer, error) {
 				return protocol.PairingOffer{}, fmt.Errorf("decode pairing offer: %w", err)
 			}
 		}
+	}
+	if !bytes.Contains(raw, daemonPubKeyB64Bytes) {
+		var offer protocol.PairingOffer
+		if err := json.Unmarshal(raw, &offer); err != nil {
+			return protocol.PairingOffer{}, fmt.Errorf("unmarshal pairing offer: %w", err)
+		}
+		return offer, nil
 	}
 	var decoded struct {
 		protocol.PairingOffer
