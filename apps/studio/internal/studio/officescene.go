@@ -29,9 +29,19 @@ type roomLamp struct {
 	node    *scene3d.Node
 }
 
+const (
+	displayModeStatus uint8 = iota
+	displayModeMovie
+	displayModeReel
+)
+
 type displayPanel struct {
 	mat      *scenemodel.Material
 	kind     string
+	mode     uint8
+	invRows  float32
+	panX     float32
+	panY     float32
 	isDevice bool
 	isBuild  bool
 }
@@ -419,12 +429,30 @@ func (w *world) officeNodes() *officeScene {
 			group := roomDisplayGroup{room: room, roomIdx: roomSlot(room), panels: make([]displayPanel, len(panels))}
 			for i, mat := range panels {
 				texName := mat.BaseColorTexture.Name
-				group.panels[i] = displayPanel{
+				kind := strings.TrimPrefix(texName, "studio-")
+				dp := displayPanel{
 					mat:      mat,
-					kind:     strings.TrimPrefix(texName, "studio-"),
+					kind:     kind,
 					isDevice: texName == "studio-device",
 					isBuild:  texName == "studio-build",
 				}
+				switch {
+				case kind == "audio" || kind == "marketing" || kind == "lobby" || kind == "play" || kind == "wall4":
+					dp.mode = displayModeMovie
+				case reel(kind):
+					dp.mode = displayModeReel
+					dp.panX, dp.panY = .045, .045
+					switch kind {
+					case "engineering", "security", "ops":
+						dp.panX, dp.panY = 0, .08
+					case "wall3", "wall5":
+						dp.panX, dp.panY = .25, .12
+					}
+				default:
+					dp.mode = displayModeStatus
+					dp.invRows = 1.0 / float32(atlasRows(kind))
+				}
+				group.panels[i] = dp
 			}
 			s.displayList = append(s.displayList, group)
 		}
@@ -663,8 +691,27 @@ func (w *world) sceneMode(f Floor) {
 	for _, n := range s.campus {
 		n.SetVisible(false)
 	}
+	var rawCrewByRoom [16]*Crew
+	if f.Crews != nil {
+		for i := range f.Crews {
+			if idx := roomSlot(f.Crews[i].Room); idx >= 0 && idx < len(rawCrewByRoom) {
+				rawCrewByRoom[idx] = &f.Crews[i]
+			}
+		}
+	}
 	for _, l := range s.lampList {
-		lit := l.room == f.Room || lampLit(l.room, f.Crews)
+		lit := l.room == f.Room || l.room == "lobby" || l.room == "lounge" || f.Crews == nil
+		if !lit {
+			if l.roomIdx >= 0 && l.roomIdx < len(rawCrewByRoom) {
+				if rc := rawCrewByRoom[l.roomIdx]; rc != nil {
+					lit = rc.Names != [4]string{}
+				} else {
+					lit = lampLit(l.room, f.Crews)
+				}
+			} else {
+				lit = lampLit(l.room, f.Crews)
+			}
+		}
 		l.node.SetVisible(lit)
 		s.shadeRoomIdx(l.roomIdx, l.room, !lit)
 	}
@@ -717,7 +764,8 @@ func (w *world) sceneMode(f Floor) {
 			accepted++
 		}
 	}
-	crews := officeCrews(f, &s.crewScratch)
+	floorPlan := w.storey()
+	crews := officeCrewsPlan(f, floorPlan, &s.crewScratch)
 	var crewByRoom [16]*Crew
 	var opsCrew *Crew
 	for i := range crews {
@@ -728,6 +776,12 @@ func (w *world) sceneMode(f Floor) {
 			opsCrew = &crews[i]
 		}
 	}
+	const movieRows = movieFrames / movieColumns
+	movieIdx := int(w.elapsed*movieRate) % movieFrames
+	movieScale := [2]float32{1.0 / movieColumns, 1.0 / movieRows}
+	movieOffset := [2]float32{float32(movieIdx%movieColumns) / movieColumns, float32(movieIdx/movieColumns) / movieRows}
+	reelSin := .5 + .5*sin(w.elapsed*.71)
+	reelCos := .5 - .5*cos(w.elapsed*.91)
 	var zeroCrew Crew
 	for gi := range s.displayList {
 		group := &s.displayList[gi]
@@ -744,21 +798,34 @@ func (w *world) sceneMode(f Floor) {
 				}
 			}
 		}
-		for i, dp := range group.panels {
-			source := crew
-			if dp.isBuild {
-				if opsCrew != nil {
-					source = opsCrew
+		for i := range group.panels {
+			dp := &group.panels[i]
+			uv := &dp.mat.UVTransform
+			switch dp.mode {
+			case displayModeMovie:
+				uv.Scale = movieScale
+				uv.Offset = movieOffset
+			case displayModeReel:
+				uv.Scale = [2]float32{1 - dp.panX, 1 - dp.panY}
+				if dp.isDevice {
+					el := w.elapsed + float32(i)*.8
+					uv.Offset = [2]float32{dp.panX * (.5 + .5*sin(el*.71)), dp.panY * (.5 - .5*cos(el*.91))}
 				} else {
-					source = &zeroCrew
+					uv.Offset = [2]float32{dp.panX * reelSin, dp.panY * reelCos}
 				}
+			default:
+				source := crew
+				if dp.isBuild {
+					if opsCrew != nil {
+						source = opsCrew
+					} else {
+						source = &zeroCrew
+					}
+				}
+				row := displayRowKindPtr(dp.kind, source, accepted)
+				uv.Scale = [2]float32{1, dp.invRows}
+				uv.Offset = [2]float32{0, float32(row) * dp.invRows}
 			}
-			row := displayRowKind(dp.kind, *source, accepted)
-			elapsed := w.elapsed
-			if dp.isDevice {
-				elapsed += float32(i) * .8
-			}
-			setDisplayFrameKind(dp.mat, dp.kind, row, elapsed)
 		}
 	}
 	s.pulseStrips(crews, w.elapsed)
@@ -784,7 +851,6 @@ func (w *world) sceneMode(f Floor) {
 		}
 	}
 	if len(s.reserve) > 0 {
-		floorPlan := w.storey()
 		hires := f.ActiveHires()
 		for _, chair := range s.reserve {
 			r, _ := floorPlan.room(chair.room)
@@ -1002,6 +1068,10 @@ const stripRest = .3
 
 // stripStyle returns the pulse colour, pulse frequency (Hz), and whether the seat's desk strip should pulse.
 func stripStyle(c Crew, n int) (vec, float32, bool) {
+	return stripStylePtr(&c, n)
+}
+
+func stripStylePtr(c *Crew, n int) (vec, float32, bool) {
 	if n < 0 || n >= len(c.Names) || c.Names[n] == "" {
 		return vec{}, 0, false
 	}
@@ -1063,7 +1133,7 @@ func (s *officeScene) pulseStrips(crews []Crew, t float32) {
 			if len(strip) == 0 {
 				continue
 			}
-			pulseColor, freq, active := stripStyle(*c, n)
+			pulseColor, freq, active := stripStylePtr(c, n)
 			bit := uint8(1 << n)
 			if !active {
 				if activeMask == nil || (*activeMask)&bit != 0 {

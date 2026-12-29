@@ -143,6 +143,17 @@ func fitPromenade(scene *scenemodel.Built) error {
 	return applyCampusDayEnv(scene)
 }
 
+const compassSteps = 96
+
+var compassSinCos = func() (pts [compassSteps][2]float32) {
+	const step = 2 * math.Pi / compassSteps
+	for i := range pts {
+		s, c := math.Sincos(float64(i) * step)
+		pts[i] = [2]float32{float32(s), float32(c)}
+	}
+	return pts
+}()
+
 // Use flat triangles for the inlays so the fine graduations stay round without adding a stack of extruded cylinders.
 func (b *fittings) compassRose(accent int) {
 	const gold, ivory = 0xc69a56, 0xfff3d9
@@ -162,29 +173,80 @@ func (b *fittings) compassRose(accent int) {
 		b.colors = append(b.colors, color, color, color)
 		b.mesh.Indices = append(b.mesh.Indices, base, base+1, base+2)
 	}
-	const step = 2 * math.Pi / 96
-	for i := range 96 {
-		a := float32(i) * step
-		outer := float32(0)
-		for _, ring := range []struct {
-			r float32
-			c int
-		}{
-			{.23, 0xb5bdd2}, {.25, gold}, {.44, ivory}, {.46, gold}, {1.44, 0xb5bdd2}, {1.46, gold}, {1.57, 0xb5bdd2}, {1.59, gold}, {1.91, 0xb5bdd2}, {1.93, ivory}, {1.96, 0x354e74}, {2.21, 0xd9dcea}, {2.24, gold}, {2.41, accent}, {2.45, ivory}, {2.51, 0x354e74},
-		} {
-			x, y := point(a, ring.r, .01), point(a+step, ring.r, .01)
-			face(ring.c, point(a, outer, .01), x, y)
-			if outer > 0 {
-				face(ring.c, point(a, outer, .01), y, point(a+step, outer, .01))
+	rings := [16]struct {
+		r float32
+		c int
+	}{
+		{.23, 0xb5bdd2}, {.25, gold}, {.44, ivory}, {.46, gold}, {1.44, 0xb5bdd2}, {1.46, gold}, {1.57, 0xb5bdd2}, {1.59, gold}, {1.91, 0xb5bdd2}, {1.93, ivory}, {1.96, 0x354e74}, {2.21, 0xd9dcea}, {2.24, gold}, {2.41, accent}, {2.45, ivory}, {2.51, 0x354e74},
+	}
+	// Share vertices around each flat-colored ring (2*96 verts per annulus instead of 6*96 unshared)
+	// while emitting the exact same triangles, positions, normals, and colors.
+	if b.countOnly {
+		// Ring 0 (center disc): 1 center + 96 outer verts, 96 tris.
+		// Rings 1..15 (15 annuli): 2*96 verts and 2*96 tris each.
+		b.wantVerts += (1 + compassSteps) + (len(rings)-1)*2*compassSteps
+		b.wantIndices += compassSteps*3 + (len(rings)-1)*compassSteps*6
+	} else {
+		up := vec{Y: 1}
+		cx, cy, cz := b.origin.X, b.origin.Y+.01, b.origin.Z+2.45
+		// Inner disc (ring 0).
+		{
+			color := linearTint(rings[0].c)
+			r := rings[0].r
+			centerIdx := uint32(len(b.mesh.Positions))
+			b.mesh.Positions = append(b.mesh.Positions, vec{X: cx, Y: cy, Z: cz})
+			b.mesh.Normals = append(b.mesh.Normals, up)
+			b.colors = append(b.colors, color)
+			outerBase := centerIdx + 1
+			for i := range compassSteps {
+				sc := compassSinCos[i]
+				b.mesh.Positions = append(b.mesh.Positions, vec{X: cx + r*sc[0], Y: cy, Z: cz + r*sc[1]})
+				b.mesh.Normals = append(b.mesh.Normals, up)
+				b.colors = append(b.colors, color)
+			}
+			for i := range compassSteps {
+				next := (i + 1) % compassSteps
+				b.mesh.Indices = append(b.mesh.Indices, centerIdx, outerBase+uint32(i), outerBase+uint32(next))
+			}
+		}
+		// Concentric annuli (rings 1..15).
+		outer := rings[0].r
+		for ri := 1; ri < len(rings); ri++ {
+			ring := rings[ri]
+			color := linearTint(ring.c)
+			inBase := uint32(len(b.mesh.Positions))
+			for i := range compassSteps {
+				sc := compassSinCos[i]
+				b.mesh.Positions = append(b.mesh.Positions, vec{X: cx + outer*sc[0], Y: cy, Z: cz + outer*sc[1]})
+				b.mesh.Normals = append(b.mesh.Normals, up)
+				b.colors = append(b.colors, color)
+			}
+			outBase := uint32(len(b.mesh.Positions))
+			for i := range compassSteps {
+				sc := compassSinCos[i]
+				b.mesh.Positions = append(b.mesh.Positions, vec{X: cx + ring.r*sc[0], Y: cy, Z: cz + ring.r*sc[1]})
+				b.mesh.Normals = append(b.mesh.Normals, up)
+				b.colors = append(b.colors, color)
+			}
+			for i := range compassSteps {
+				next := (i + 1) % compassSteps
+				i0, i1 := inBase+uint32(i), inBase+uint32(next)
+				o0, o1 := outBase+uint32(i), outBase+uint32(next)
+				b.mesh.Indices = append(b.mesh.Indices, i0, o0, o1, i0, o1, i1)
 			}
 			outer = ring.r
 		}
+	}
+	const step = 2 * math.Pi / compassSteps
+	for i := range compassSteps {
+		a := float32(i) * step
+		sc := compassSinCos[i]
 		h := float32(.064)
 		if i%4 == 0 {
 			h = .132
 		}
 		r := 2.26 + h/2
-		b.place(&b.cube, ivory, r*sin(a), .014, 2.45+r*cos(a), .019, .005, h, 0, a, 0)
+		b.place(&b.cube, ivory, r*sc[0], .014, 2.45+r*sc[1], .019, .005, h, 0, a, 0)
 		if i%6 == 0 {
 			length := float32(1.18)
 			if i%12 == 0 {

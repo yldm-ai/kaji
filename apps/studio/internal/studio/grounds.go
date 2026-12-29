@@ -148,17 +148,25 @@ func (b *fittings) district(side int) {
 	}
 }
 
-// Use the packed roof slabs as anchors so the equipment follows the randomized skyline in kaji-assets/studio/models/build.py.
-func (b *fittings) rooftops(scene *scenemodel.Built) {
-	model := scene.Models["office_floor"]
-	if model == nil {
-		return
-	}
+func indexRooftopDrawables(scene *scenemodel.Built) map[*scene3d.Node]*scenemodel.Drawable {
 	byNode := make(map[*scene3d.Node]*scenemodel.Drawable, 64)
 	for _, d := range scene.Drawables {
 		if d.Object == "office_floor" && d.Node.Local.Pos.Y < 0 {
 			byNode[d.Node] = d
 		}
+	}
+	return byNode
+}
+
+// Use the packed roof slabs as anchors so the equipment follows the randomized skyline in kaji-assets/studio/models/build.py.
+func (b *fittings) rooftops(scene *scenemodel.Built) {
+	b.rooftopsWith(scene, indexRooftopDrawables(scene))
+}
+
+func (b *fittings) rooftopsWith(scene *scenemodel.Built, byNode map[*scene3d.Node]*scenemodel.Drawable) {
+	model := scene.Models["office_floor"]
+	if model == nil {
+		return
 	}
 	for gi, node := range model.Nodes {
 		d := byNode[node]

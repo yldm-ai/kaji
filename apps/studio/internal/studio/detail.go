@@ -139,7 +139,7 @@ func loadFittingsShapes() error {
 			fittingsBaseShapes.err = err
 			return
 		}
-		rounded, err := csg.RoundedBox(vec{X: 1, Y: 1, Z: 1}, .09, 2)
+		rounded, err := csg.RoundedBox(vec{X: 1, Y: 1, Z: 1}, .09, 1)
 		if err != nil {
 			fittingsBaseShapes.err = err
 			return
@@ -154,7 +154,7 @@ func loadFittingsShapes() error {
 			fittingsBaseShapes.err = err
 			return
 		}
-		pillow, err := csg.Sphere(.5, 28, 16)
+		pillow, err := csg.Sphere(.5, 14, 8)
 		if err != nil {
 			fittingsBaseShapes.err = err
 			return
@@ -390,8 +390,9 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 	}); err != nil {
 		return err
 	}
+	rooftopIndex := indexRooftopDrawables(scene)
 	if _, err := attachPart(floor, "office_floor", "roofs", func() []stationPanel {
-		b.rooftops(scene)
+		b.rooftopsWith(scene, rooftopIndex)
 		return nil
 	}); err != nil {
 		return err
@@ -621,11 +622,17 @@ func refineOfficeMeshes(scene *scenemodel.Built) error {
 						job.parts = append(job.parts, p)
 						continue
 					}
+					src := p.Mesh
+					hasNormal := p.Material.NormalTexture != nil
+					if !hasNormal && len(src.Tangents) > 0 {
+						// Avoid regenerating tangents inside Subdivide for meshes without a normal map.
+						src.Tangents = nil
+					}
 					job := &rigidJob{
 						meshID:    p.MeshID,
 						nodeName:  d.Node.Name,
-						src:       p.Mesh,
-						hasNormal: p.Material.NormalTexture != nil,
+						src:       src,
+						hasNormal: hasNormal,
 						parts:     []*scenemodel.Part{p},
 					}
 					rigidJobsByID[p.MeshID] = job
