@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // TestFilePictureDownload downloads files of a folder to show them: a large picture comes smaller, and all else as it is.
@@ -59,5 +61,27 @@ func TestFilePictureDownload(t *testing.T) {
 	}
 	if b, err := cl.DownloadPicture(ctx, dir, "shot.png", 1600); err != nil || !bytes.Equal(b, whole) {
 		t.Errorf("a picture that is small enough came changed (%v)", err)
+	}
+	// What follows a PNG is not read, so these are pictures in files of any size.
+	padded := func(name string, size int) []byte {
+		return write(name, append(bytes.Clone(whole), make([]byte, size-len(whole))...))
+	}
+	big := padded("big.png", 2*protocol.MaxFileDownloadBytes+1000)
+	small, err = cl.DownloadPicture(ctx, dir, "big.png", 320)
+	if c, _, cfgErr := image.DecodeConfig(bytes.NewReader(small)); err != nil || cfgErr != nil || c.Width != 320 {
+		t.Errorf("a picture larger than a download is %d wide (%v, %v)", c.Width, err, cfgErr)
+	}
+	if b, err := cl.DownloadPicture(ctx, dir, "big.png", 1600); err == nil {
+		t.Errorf("a picture that stays too large for a download came with %d bytes", len(b))
+	}
+	if b, err := cl.DownloadPictureFile(ctx, dir, "big.png"); err != nil || !bytes.Equal(b, big) {
+		t.Errorf("a picture read in parts has %d of %d bytes (%v)", len(b), len(big), err)
+	}
+	if b, err := cl.DownloadPictureFile(ctx, dir, "shot.png"); err != nil || !bytes.Equal(b, whole) {
+		t.Errorf("a picture read at once came changed (%v)", err)
+	}
+	padded("huge.png", protocol.MaxPictureFileBytes+1)
+	if b, err := cl.DownloadPictureFile(ctx, dir, "huge.png"); err == nil {
+		t.Errorf("a picture over the limit came with %d bytes", len(b))
 	}
 }
