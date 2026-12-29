@@ -338,6 +338,8 @@ type HostReserveRequest struct {
 	// BaseBranch and BaseCommit are where the new worktree starts. A host whose worktree would start elsewhere refuses, so that work never starts without commits that were not pushed.
 	BaseBranch string `json:"baseBranch,omitempty"`
 	BaseCommit string `json:"baseCommit,omitempty"`
+	// ChangeRequest is the number of the pull request whose head the worktree starts from. Every host fetches that from the remote, so BaseCommit does not count. A host that predates it still compares BaseCommit.
+	ChangeRequest int `json:"changeRequest,omitempty"`
 	// Provider is the provider the session needs, or empty.
 	Provider string `json:"provider,omitempty"`
 	HostRules
@@ -352,7 +354,7 @@ type HostReserveResponse struct {
 	Load      HostLoad `json:"load"`
 }
 
-// PlacementRequest asks the daemon to choose the host of a new workspace. Only a new worktree of a project with an origin can leave the daemon's own host. A chosen host without the project clones it first, see PlacedWorktreeTimeout.
+// PlacementRequest asks the daemon to choose the host of a new workspace. Only a new worktree of a project with an origin, on a new branch or a pull request, can leave the daemon's own host. A chosen host without the project clones it first, see PlacedWorktreeTimeout.
 type PlacementRequest struct {
 	// Provider is the provider the workspace is for, when the request has no InitialSession that names it.
 	Provider string `json:"provider,omitempty"`

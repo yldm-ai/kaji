@@ -536,6 +536,8 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 	intent.IdempotencyKey = ""
 	intent.Subscribe = false
 	intent.Reservation = ""
+	// The forge may answer one attempt and not the next.
+	intent.ChangeRequestHead = nil
 	prompt := strings.TrimSpace(req.InitialPrompt)
 	operation := d.sessions.OperationOf(req.CallerSessionID)
 	hasSession := req.InitialSession != nil || prompt != ""

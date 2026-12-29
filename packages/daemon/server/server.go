@@ -3050,6 +3050,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		written := req.Issue == nil || strings.TrimSpace(req.InitialPrompt) != ""
 		req = d.applyIssuePrompt(ctx, req)
 		req.CreatedBy, req.OpenRepos = workspaceCreator(client), written && client.permissions().mayStartWork()
+		if !client.viaLink() {
+			// It says whether a pull request comes from a fork, whose scripts are held back.
+			req.ChangeRequestHead = nil
+		}
 		if req.BotID != "" && (req.Placement != nil || strings.TrimSpace(req.IdempotencyKey) == "" || req.InitialSession == nil || req.ProjectID == "") {
 			d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, nil, errors.New("bot tasks require a local project, initial session and idempotency key"))
 			return

@@ -311,6 +311,7 @@ func (d *Daemon) createWorkspaceWorktree(ctx context.Context, repoRoot string, r
 		Action:         req.WorktreeAction,
 		RefName:        req.RefName,
 		CheckoutSource: req.CheckoutSource,
+		Head:           req.ChangeRequestHead,
 	}
 	if strings.TrimSpace(req.WorktreeSlug) != "" {
 		wreq.TargetDir = d.git.WorktreeDir(repoRoot, req.WorktreeSlug)

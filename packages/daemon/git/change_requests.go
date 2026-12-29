@@ -174,6 +174,22 @@ func (s *Service) PRCheckoutTarget(ctx context.Context, repoRoot string, number 
 	return t, nil
 }
 
+// Head is t for a host that cannot look the pull request up.
+func (t PullRequestCheckoutTarget) Head() *protocol.ChangeRequestHead {
+	return &protocol.ChangeRequestHead{Number: t.Number, BaseRef: t.BaseRefName, HeadRef: t.HeadRefName, Fork: t.IsCrossRepository, HeadOwner: t.HeadOwner, HeadURL: t.HeadRepoURL, HeadSSHURL: t.HeadRepoSSHURL}
+}
+
+// checkoutTarget looks the pull request up, and takes what the daemon that placed the work said about it when that fails, as on a host without an account at the forge.
+func (s *Service) checkoutTarget(ctx context.Context, req protocol.WorktreeCreateRequest, number int) (PullRequestCheckoutTarget, error) {
+	t, err := s.PRCheckoutTarget(ctx, req.RepoRoot, number)
+	h := req.Head
+	if err == nil || h == nil || h.Number != number || h.HeadRef == "" {
+		return t, err
+	}
+	// The host was chosen by its origin, which is the repository the pull request belongs to.
+	return PullRequestCheckoutTarget{Number: h.Number, BaseRefName: h.BaseRef, HeadRefName: h.HeadRef, IsCrossRepository: h.Fork, HeadOwner: h.HeadOwner, HeadRepoURL: h.HeadURL, HeadRepoSSHURL: h.HeadSSHURL, RemoteNames: []string{"origin"}}, nil
+}
+
 // remotesForRepository lists the remotes whose URL points at owner/name, falling back to origin and upstream when none match.
 func (s *Service) remotesForRepository(ctx context.Context, repoRoot, slug string) []string {
 	out, err := runGit(ctx, repoRoot, "remote", "-v")
@@ -500,7 +516,7 @@ func (s *Service) checkoutPullRequestWorktree(ctx context.Context, req protocol.
 			return s.checkoutUnresolvedChangeRequest(ctx, req, number)
 		}
 	}
-	target, err := s.PRCheckoutTarget(ctx, req.RepoRoot, number)
+	target, err := s.checkoutTarget(ctx, req, number)
 	if err != nil && anyForge {
 		res, fetchErr := s.checkoutUnresolvedChangeRequest(ctx, req, number)
 		if fetchErr != nil {
@@ -634,7 +650,7 @@ func firstLine(s string) string {
 
 // branchOffPullRequestWorktree starts a new branch from a PR head without checking the PR out, so a follow-up PR can stack on it. The head lands in refs/kaji/change-requests/<n>, outside refs/remotes, which branch pickers list.
 func (s *Service) branchOffPullRequestWorktree(ctx context.Context, req protocol.WorktreeCreateRequest, number int) (protocol.WorktreeCreateResult, error) {
-	target, err := s.PRCheckoutTarget(ctx, req.RepoRoot, number)
+	target, err := s.checkoutTarget(ctx, req, number)
 	if err != nil {
 		return protocol.WorktreeCreateResult{}, err
 	}
