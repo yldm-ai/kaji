@@ -32,6 +32,20 @@ func (c *Client) RemoteDeviceShot(ctx context.Context, displayID int) (protocol.
 	return out, err
 }
 
+// InstallRemoteDeviceAPK installs an APK onto an attached Android device display.
+func (c *Client) InstallRemoteDeviceAPK(ctx context.Context, req protocol.RemoteDeviceInstallRequest) (protocol.RemoteDeviceInstallResponse, error) {
+	var out protocol.RemoteDeviceInstallResponse
+	err := c.Call(ctx, protocol.MsgRemoteDeviceInstallReq, req, &out)
+	return out, err
+}
+
+// RemoteDeviceLogcat reads or clears logcat from an attached Android device display.
+func (c *Client) RemoteDeviceLogcat(ctx context.Context, req protocol.RemoteDeviceLogcatRequest) (protocol.RemoteDeviceLogcatResponse, error) {
+	var out protocol.RemoteDeviceLogcatResponse
+	err := c.Call(ctx, protocol.MsgRemoteDeviceLogcatReq, req, &out)
+	return out, err
+}
+
 // RemoteWindows lists the windows open on the daemon's machine, the ones that were in front last first.
 func (c *Client) RemoteWindows(ctx context.Context) ([]protocol.RemoteWindow, error) {
 	var out protocol.RemoteWindowList

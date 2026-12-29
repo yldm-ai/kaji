@@ -516,6 +516,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgRemoteWindowFrontReq:            reqDaemonManage,
 	protocol.MsgRemoteDevicePressReq:            reqDaemonManage,
 	protocol.MsgRemoteDeviceShotReq:             reqDaemonManage,
+	protocol.MsgRemoteDeviceInstallReq:          reqDaemonManage,
+	protocol.MsgRemoteDeviceLogcatReq:           reqDaemonManage,
 	protocol.MsgDaemonLogsReq:                   reqDaemonRead,
 	protocol.MsgKeepAwakeGetReq:                 reqDaemonRead,
 	protocol.MsgStorageUsageReq:                 reqDaemonRead,

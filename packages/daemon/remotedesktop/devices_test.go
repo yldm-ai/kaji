@@ -2,8 +2,10 @@ package remotedesktop
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -229,5 +231,90 @@ func TestLargeDevicePictureIsJPEG(t *testing.T) {
 	}
 	if c, format, err := image.DecodeConfig(bytes.NewReader(shot.Data)); err != nil || format != "jpeg" || c.Width != 30 {
 		t.Fatalf("%s of %d, %v", format, c.Width, err)
+	}
+}
+
+type fakeADBPhone struct {
+	fakePhone
+	installedPath    string
+	installedReplace bool
+	installedBytes   []byte
+	logcatReq        protocol.RemoteDeviceLogcatRequest
+}
+
+func (p *fakeADBPhone) Screen(id int) DeviceScreen {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.gone || id != protocol.FirstDeviceDisplayID {
+		return nil
+	}
+	return p
+}
+
+func (p *fakeADBPhone) InstallAPK(_ context.Context, apkPath string, replace bool) (string, error) {
+	b, err := os.ReadFile(apkPath)
+	if err != nil {
+		return "", err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.installedPath = apkPath
+	p.installedReplace = replace
+	p.installedBytes = b
+	return "Success", nil
+}
+
+func (p *fakeADBPhone) Logcat(_ context.Context, req protocol.RemoteDeviceLogcatRequest) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.logcatReq = req
+	if req.Clear {
+		return "", nil
+	}
+	return "I Demo: ok", nil
+}
+
+func TestDeviceADBInstallAndLogcat(t *testing.T) {
+	phone := &fakeADBPhone{fakePhone: fakePhone{w: 400, h: 800}}
+	enabled := on()
+	s := New(Options{Backend: newFake(200, 100), Devices: phone, Enabled: enabled.Load})
+
+	resp, err := s.InstallDeviceAPK(t.Context(), protocol.RemoteDeviceInstallRequest{
+		DisplayID: protocol.FirstDeviceDisplayID,
+		APKData:   []byte("fake-apk-payload"),
+		Replace:   true,
+	})
+	if err != nil || resp.Output != "Success" {
+		t.Fatalf("InstallDeviceAPK: %+v, %v", resp, err)
+	}
+	if string(phone.installedBytes) != "fake-apk-payload" || !phone.installedReplace {
+		t.Fatalf("installed bytes=%q replace=%v", phone.installedBytes, phone.installedReplace)
+	}
+	if _, err := os.Stat(phone.installedPath); !os.IsNotExist(err) {
+		t.Fatalf("temp APK %q should be cleaned up", phone.installedPath)
+	}
+
+	logResp, err := s.DeviceLogcat(t.Context(), protocol.RemoteDeviceLogcatRequest{
+		DisplayID: protocol.FirstDeviceDisplayID,
+		Package:   "com.example.app",
+		Lines:     100,
+	})
+	if err != nil || logResp.Output != "I Demo: ok" || phone.logcatReq.Package != "com.example.app" {
+		t.Fatalf("DeviceLogcat: %+v, %v", logResp, err)
+	}
+
+	// Non-ADB device refuses install/logcat.
+	plain := &fakePhone{w: 400, h: 800}
+	sPlain := New(Options{Backend: newFake(200, 100), Devices: plain, Enabled: enabled.Load})
+	if _, err := sPlain.InstallDeviceAPK(t.Context(), protocol.RemoteDeviceInstallRequest{DisplayID: protocol.FirstDeviceDisplayID, APKPath: "/tmp/a.apk"}); err == nil {
+		t.Fatal("non-ADB device accepted InstallDeviceAPK")
+	}
+	if _, err := sPlain.DeviceLogcat(t.Context(), protocol.RemoteDeviceLogcatRequest{DisplayID: protocol.FirstDeviceDisplayID}); err == nil {
+		t.Fatal("non-ADB device accepted DeviceLogcat")
+	}
+
+	enabled.Store(false)
+	if _, err := s.DeviceLogcat(t.Context(), protocol.RemoteDeviceLogcatRequest{DisplayID: protocol.FirstDeviceDisplayID}); !errors.Is(err, ErrDisabled) {
+		t.Fatalf("DeviceLogcat while disabled: %v", err)
 	}
 }

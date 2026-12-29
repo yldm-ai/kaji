@@ -169,6 +169,8 @@ type ServerFeatures struct {
 	RemoteWindows bool `json:"remoteWindows,omitempty"`
 	// RemoteDeviceButtons advertises remote_desktop.device.press.request and remote_desktop.device.shot.request.
 	RemoteDeviceButtons bool `json:"remoteDeviceButtons,omitempty"`
+	// RemoteDeviceADB advertises remote_desktop.device.install.request and remote_desktop.device.logcat.request.
+	RemoteDeviceADB bool `json:"remoteDeviceAdb,omitempty"`
 	// ProjectIcons advertises project.icon.request.
 	ProjectIcons bool `json:"projectIcons,omitempty"`
 	// ProjectSetupSuggest advertises project.setup.suggest.request.

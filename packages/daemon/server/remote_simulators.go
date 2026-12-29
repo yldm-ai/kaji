@@ -46,9 +46,10 @@ func (d *Daemon) handleRemoteSimulatorRPC(ctx context.Context, client *wsClient,
 	return true
 }
 
-// handleRemoteDeviceRPC presses a button of an attached device and takes its picture.
-func (d *Daemon) handleRemoteDeviceRPC(client *wsClient, sm protocol.SessionMessage) bool {
-	if sm.Type == protocol.MsgRemoteDevicePressReq {
+// handleRemoteDeviceRPC operates an attached device: buttons, screenshots, adb install and adb logcat.
+func (d *Daemon) handleRemoteDeviceRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
+	switch sm.Type {
+	case protocol.MsgRemoteDevicePressReq:
 		var req protocol.RemoteDevicePressRequest
 		err := json.Unmarshal(sm.Data, &req)
 		if err == nil {
@@ -56,15 +57,34 @@ func (d *Daemon) handleRemoteDeviceRPC(client *wsClient, sm protocol.SessionMess
 		}
 		d.sendSessionReply(client, protocol.MsgRemoteDevicePressResp, sm.RequestID, nil, err)
 		return true
+	case protocol.MsgRemoteDeviceInstallReq:
+		var req protocol.RemoteDeviceInstallRequest
+		err := json.Unmarshal(sm.Data, &req)
+		var resp protocol.RemoteDeviceInstallResponse
+		if err == nil {
+			resp, err = d.remoteDesktop.InstallDeviceAPK(ctx, req)
+		}
+		d.sendSessionReply(client, protocol.MsgRemoteDeviceInstallResp, sm.RequestID, resp, err)
+		return true
+	case protocol.MsgRemoteDeviceLogcatReq:
+		var req protocol.RemoteDeviceLogcatRequest
+		err := json.Unmarshal(sm.Data, &req)
+		var resp protocol.RemoteDeviceLogcatResponse
+		if err == nil {
+			resp, err = d.remoteDesktop.DeviceLogcat(ctx, req)
+		}
+		d.sendSessionReply(client, protocol.MsgRemoteDeviceLogcatResp, sm.RequestID, resp, err)
+		return true
+	default:
+		var req protocol.RemoteDeviceShotRequest
+		err := json.Unmarshal(sm.Data, &req)
+		var shot protocol.RemoteDeviceShot
+		if err == nil {
+			shot, err = d.remoteDesktop.DeviceShot(req.DisplayID)
+		}
+		d.sendSessionReply(client, protocol.MsgRemoteDeviceShotResp, sm.RequestID, shot, err)
+		return true
 	}
-	var req protocol.RemoteDeviceShotRequest
-	err := json.Unmarshal(sm.Data, &req)
-	var shot protocol.RemoteDeviceShot
-	if err == nil {
-		shot, err = d.remoteDesktop.DeviceShot(req.DisplayID)
-	}
-	d.sendSessionReply(client, protocol.MsgRemoteDeviceShotResp, sm.RequestID, shot, err)
-	return true
 }
 
 // handleRemoteWindowRPC lists the open windows of this computer and brings one to the front.

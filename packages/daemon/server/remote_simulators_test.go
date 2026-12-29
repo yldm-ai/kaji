@@ -69,11 +69,15 @@ func TestRemoteSimulatorsOverTheSocket(t *testing.T) {
 	}
 }
 
-// oneDevice is an attached phone that records its buttons.
-type oneDevice struct{ pressed []string }
+// oneDevice is an attached phone that records its buttons and adb operations.
+type oneDevice struct {
+	pressed   []string
+	installed []string
+	logcatReq protocol.RemoteDeviceLogcatRequest
+}
 
 func (*oneDevice) Displays() []protocol.RemoteDisplay {
-	return []protocol.RemoteDisplay{{ID: protocol.FirstDeviceDisplayID, Width: 30, Height: 60, Scale: 1, Name: "Phone", Buttons: []string{protocol.RemoteDeviceTurn}}}
+	return []protocol.RemoteDisplay{{ID: protocol.FirstDeviceDisplayID, Width: 30, Height: 60, Scale: 1, Name: "Phone", Buttons: []string{protocol.RemoteDeviceTurn}, ADB: true}}
 }
 func (d *oneDevice) Screen(int) remotedesktop.DeviceScreen { return d }
 func (*oneDevice) Capture() (*image.RGBA, error) {
@@ -83,6 +87,17 @@ func (*oneDevice) Input(protocol.RemoteDesktopInput) error { return nil }
 func (d *oneDevice) Press(button string) error {
 	d.pressed = append(d.pressed, button)
 	return nil
+}
+func (d *oneDevice) InstallAPK(_ context.Context, apkPath string, _ bool) (string, error) {
+	d.installed = append(d.installed, apkPath)
+	return "Success", nil
+}
+func (d *oneDevice) Logcat(_ context.Context, req protocol.RemoteDeviceLogcatRequest) (string, error) {
+	d.logcatReq = req
+	if req.Clear {
+		return "", nil
+	}
+	return "I App: ready", nil
 }
 
 func TestRemoteDeviceButtonsOverTheSocket(t *testing.T) {
@@ -97,8 +112,8 @@ func TestRemoteDeviceButtonsOverTheSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cl.Close()
-	if !cl.ServerInfo().Features.RemoteDeviceButtons {
-		t.Fatal("feature not advertised")
+	if !cl.ServerInfo().Features.RemoteDeviceButtons || !cl.ServerInfo().Features.RemoteDeviceADB {
+		t.Fatal("device features not advertised")
 	}
 	if err := cl.PressRemoteDevice(t.Context(), protocol.FirstDeviceDisplayID, protocol.RemoteDeviceTurn); err == nil || len(phone.pressed) != 0 {
 		t.Fatalf("with remote desktop off: %v, the phone got %q", err, phone.pressed)
@@ -119,6 +134,22 @@ func TestRemoteDeviceButtonsOverTheSocket(t *testing.T) {
 	}
 	if _, err := cl.RemoteDeviceShot(t.Context(), protocol.FirstDeviceDisplayID+7); err == nil {
 		t.Fatal("took a picture of a device that is not there")
+	}
+	installResp, err := cl.InstallRemoteDeviceAPK(t.Context(), protocol.RemoteDeviceInstallRequest{
+		DisplayID: protocol.FirstDeviceDisplayID,
+		APKData:   []byte("apk-bytes"),
+		Replace:   true,
+	})
+	if err != nil || installResp.Output != "Success" || len(phone.installed) != 1 {
+		t.Fatalf("install: %+v, %v, installed=%q", installResp, err, phone.installed)
+	}
+	logResp, err := cl.RemoteDeviceLogcat(t.Context(), protocol.RemoteDeviceLogcatRequest{
+		DisplayID: protocol.FirstDeviceDisplayID,
+		Package:   "com.example.debug",
+		Lines:     40,
+	})
+	if err != nil || logResp.Output != "I App: ready" || phone.logcatReq.Package != "com.example.debug" {
+		t.Fatalf("logcat: %+v, %v, req=%+v", logResp, err, phone.logcatReq)
 	}
 }
 

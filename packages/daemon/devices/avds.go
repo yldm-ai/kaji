@@ -104,6 +104,9 @@ func (m *avds) running(ctx context.Context) map[string]string {
 	out := map[string]string{}
 	path := m.adb.path()
 	for _, d := range m.adb.devices() {
+		if ad, ok := d.(*android); ok && ad.tinydroid {
+			continue
+		}
 		serial := strings.TrimPrefix(d.key(), "adb:")
 		if !strings.HasPrefix(serial, "emulator-") {
 			continue
