@@ -12,6 +12,7 @@ Status: implemented
 - NSGo's list takes its rows once for each query and does not wait (`docs/architecture/mention-completion.md`, "Query timing and results"), so what the host finds shows with the next letter.
 - The search skips what git ignores. A `.env` in the top folder could be mentioned before and still can, as the top folder stays in the list.
 - Folders have the icon of a folder.
+- On the phone a file in the top folder has its name alone. A file further down also shows the path, so two files of the same name can be told apart.
 - The files of further folders come with their full path, as the search gives them, and work as a mention.
 
 ## Alternatives considered

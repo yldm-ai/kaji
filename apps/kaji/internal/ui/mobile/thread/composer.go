@@ -407,7 +407,7 @@ func (c *phoneComposer) field(cx *core.Scope, open func() bool) core.Node {
 			},
 			RenderItem: func(item base.SuggestItem, i int) core.Node {
 				words := []core.Node{core.Text{Content: item.Label, MaxLines: 1, Style: phone.TypeLabel, StyleFunc: theme.Colored(colors.Text)}}
-				if item.Detail != "" {
+				if item.Detail != "" && item.Detail != item.Label {
 					words = append(words, core.Text{Content: item.Detail, MaxLines: 1, Style: phone.TypeMeta, StyleFunc: theme.Colored(colors.Muted)})
 				}
 				kids := []core.Node{core.View{Style: phone.Grow, Children: words}}
