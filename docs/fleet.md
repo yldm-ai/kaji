@@ -20,7 +20,7 @@ The phone also keeps the fleet when the computer it is paired with goes away: it
 
 ## Automatic placement
 
-`kaji run --on auto` starts a session in a new worktree on the least loaded host of the fleet, which the control computer chooses. Labels say what a host is, and taints keep work off it that was not meant for it:
+`kaji run --on auto` starts a session in a new worktree on the least loaded host of the fleet, which the control computer chooses. That can also be the worktree of a pull request (`--worktree-mode checkout-pr --pr-number 12`). Labels say what a host is, and taints keep work off it that was not meant for it:
 
 ```bash
 kaji daemon config set placement.labels gpu=yes,zone=home   # on the host; os and arch are always there

@@ -269,12 +269,28 @@ func TestCloudRequestsThatChangeNeedManage(t *testing.T) {
 
 // TestPoolMakesANodeForWaitingWork: no host has room, so the approved pool creates a node, and the work starts there without anybody doing more.
 func TestPoolMakesANodeForWaitingWork(t *testing.T) {
+	t.Run("on a new branch", func(t *testing.T) { poolMakesANode(t, func(*protocol.CreateWorkspaceRequest) {}) })
+	t.Run("on a pull request", func(t *testing.T) {
+		ws := poolMakesANode(t, func(req *protocol.CreateWorkspaceRequest) {
+			req.WorktreeAction, req.PRNumber = protocol.WorktreeActionCheckout, 7
+			req.CheckoutSource = &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Number: 7}
+		})
+		if _, err := os.Stat(filepath.Join(ws.Cwd, "seven.txt")); err != nil {
+			t.Errorf("the node has not checked out the pull request: %v", err)
+		}
+	})
+}
+
+// poolMakesANode starts work that edit changes while its only host is busy, and returns the workspace it got on the node that the pool made.
+func poolMakesANode(t *testing.T, edit func(*protocol.CreateWorkspaceRequest)) protocol.Workspace {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	grow := placementGrowAfter
 	placementGrowAfter = 100 * time.Millisecond
 	t.Cleanup(func() { placementGrowAfter = grow })
 	here, there, _ := newPlacedHosts(t, ctx, 4)
+	here.pullRequest(t, 7, "seven.txt")
 	here.cpu.Store(100)
 	provider := &fakeCloudProvider{}
 	home := t.TempDir()
@@ -310,6 +326,7 @@ func TestPoolMakesANodeForWaitingWork(t *testing.T) {
 	}
 	req := owner.request(waitsForever)
 	req.IdempotencyKey, req.Subscribe = "task-1", true
+	edit(&req)
 	resp, err := owner.cl.CreateWorkspace(ctx, req)
 	if err != nil {
 		t.Fatal(err)
@@ -329,6 +346,7 @@ func TestPoolMakesANodeForWaitingWork(t *testing.T) {
 	if err := owner.cl.CloudDestroy(ctx, protocol.CloudDestroyRequest{NodeID: st.Nodes[0].ID, Force: true}); err != nil {
 		t.Fatal(err)
 	}
+	return resp.Workspace
 }
 
 // TestQueuedWorkStartsOnANewNodeWithoutItsClient rebuilds 2026-12-27: the client gave up while the node was still being set up, and the work was gone when the node was ready.

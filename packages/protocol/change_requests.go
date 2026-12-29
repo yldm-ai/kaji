@@ -36,6 +36,17 @@ type ChangeRequestCheckoutSource struct {
 	Number int    `json:"number"`
 }
 
+// ChangeRequestHead is what the forge said about the head of a pull request. The daemon that was asked for the work sends it along, because the host that gets the work may have no account at the forge.
+type ChangeRequestHead struct {
+	Number     int    `json:"number"`
+	BaseRef    string `json:"baseRef,omitempty"`
+	HeadRef    string `json:"headRef"`
+	Fork       bool   `json:"fork,omitempty"`
+	HeadOwner  string `json:"headOwner,omitempty"`
+	HeadURL    string `json:"headUrl,omitempty"`
+	HeadSSHURL string `json:"headSshUrl,omitempty"`
+}
+
 // UntrustedWorkspaceSource marks a checkout whose code came from outside the repository (a fork's PR); setup hooks and scripts stay blocked until the user allows them.
 type UntrustedWorkspaceSource struct {
 	Kind           string `json:"kind"` // "change_request"
@@ -53,6 +64,8 @@ type WorktreeCreateRequest struct {
 	Action         string                       `json:"action,omitempty"`
 	RefName        string                       `json:"refName,omitempty"`
 	CheckoutSource *ChangeRequestCheckoutSource `json:"checkoutSource,omitempty"`
+	// Head stands in when this daemon cannot look up CheckoutSource itself. It never comes from a client.
+	Head *ChangeRequestHead `json:"-"`
 }
 
 // WorktreeCreateResult describes a worktree the daemon created.
