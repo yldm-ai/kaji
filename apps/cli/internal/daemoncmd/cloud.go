@@ -5,7 +5,6 @@ package daemoncmd
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -15,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/apps/cli/internal/toolcmd"
@@ -372,7 +373,7 @@ func readCloudCredentials(p protocol.CloudProvider, fromEnv bool, in *os.File) (
 		out[p.Fields[0].Name] = raw
 		return out, nil
 	}
-	if json.Unmarshal([]byte(raw), &out) != nil {
+	if jsonv2.Unmarshal([]byte(raw), &out, jsonv1.DefaultOptionsV1()) != nil {
 		// The parser's error could quote the credentials.
 		names := make([]string, len(p.Fields))
 		for i, f := range p.Fields {

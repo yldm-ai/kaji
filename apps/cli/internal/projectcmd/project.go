@@ -5,7 +5,6 @@ package projectcmd
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -495,7 +496,7 @@ func NewPermitCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var updated map[string]any
 			if input != "" {
-				if err := json.Unmarshal([]byte(input), &updated); err != nil {
+				if err := jsonv2.Unmarshal([]byte(input), &updated, jsonv1.DefaultOptionsV1()); err != nil {
 					return fmt.Errorf("invalid JSON for --input: %w", err)
 				}
 			}

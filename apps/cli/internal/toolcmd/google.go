@@ -5,7 +5,6 @@ package toolcmd
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +12,9 @@ import (
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -191,7 +193,7 @@ func newGoogleMailCmd() *cobra.Command {
 					return err
 				}
 				if out != "" {
-					b, err := json.MarshalIndent(res.Draft, "", "  ")
+					b, err := jsonv2.Marshal(res.Draft, jsonv1.DefaultOptionsV1(), jsontext.WithIndent("  "))
 					if err != nil {
 						return err
 					}
@@ -224,7 +226,7 @@ func newGoogleMailCmd() *cobra.Command {
 				return err
 			}
 			var d protocol.GoogleWorkDraft
-			if err := json.Unmarshal(b, &d); err != nil {
+			if err := jsonv2.Unmarshal(b, &d, jsonv1.DefaultOptionsV1()); err != nil {
 				return fmt.Errorf("not a saved draft: %w", err)
 			}
 			if d.ID == "" || d.Version == "" {

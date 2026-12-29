@@ -4,7 +4,6 @@ package projectcmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +11,8 @@ import (
 	"slices"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -231,7 +232,7 @@ func followScript(workspaceID, cwd, scriptID string) error {
 		}
 		if cmdutil.OutputFormat() == cmdutil.FormatJSON {
 			if out.Output != "" || !out.Status.Running {
-				b, _ := json.Marshal(out)
+				b, _ := jsonv2.Marshal(out, jsonv1.DefaultOptionsV1())
 				fmt.Println(string(b))
 			}
 		} else {

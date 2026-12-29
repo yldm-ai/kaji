@@ -4,10 +4,11 @@ package toolcmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -26,7 +27,7 @@ func newGoogleMailReviewCmd() *cobra.Command {
 				return err
 			}
 			var d protocol.GoogleWorkDraft
-			if err := json.Unmarshal(b, &d); err != nil {
+			if err := jsonv2.Unmarshal(b, &d, jsonv1.DefaultOptionsV1()); err != nil {
 				return fmt.Errorf("not a saved draft: %w", err)
 			}
 			if d.ID == "" || d.Version == "" {

@@ -4,7 +4,6 @@ package daemoncmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +12,8 @@ import (
 	"syscall"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
@@ -93,7 +94,7 @@ func runSSHBootstrap(t sshtunnel.Target, asService, force, downgrade bool) error
 	jsonOut := cmdutil.OutputFormat() == cmdutil.FormatJSON
 	onEvent := func(ev sshtunnel.BootstrapEvent) {
 		if jsonOut {
-			b, _ := json.Marshal(ev)
+			b, _ := jsonv2.Marshal(ev, jsonv1.DefaultOptionsV1())
 			fmt.Println(string(b))
 			return
 		}

@@ -2,7 +2,6 @@ package lab
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +10,9 @@ import (
 	"path/filepath"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
@@ -60,7 +62,8 @@ func Command() *cobra.Command {
 			defer cancel()
 			v, err := run(ctx, l, args)
 			if v != nil && (err == nil || c.Name() == "sync") {
-				return errors.Join(err, json.NewEncoder(c.OutOrStdout()).Encode(v))
+				opts := jsonv1.DefaultOptionsV1()
+				return errors.Join(err, jsonv2.MarshalEncode(jsontext.NewEncoder(c.OutOrStdout(), opts), v, opts))
 			}
 			return err
 		}}

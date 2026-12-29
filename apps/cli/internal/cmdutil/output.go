@@ -4,19 +4,15 @@ package cmdutil
 
 import (
 	"bytes"
-	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"text/tabwriter"
 	"unicode/utf8"
-	"unsafe"
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
@@ -199,43 +195,75 @@ func ToYAML(v any) ([]byte, error) {
 		}
 		return nil, err
 	}
-	var generic any
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	err = dec.Decode(&generic)
+	dec := jsontext.NewDecoder(bytes.NewReader(raw))
+	generic, err := decodeYAMLValue(dec)
 	if pe.buf.Cap() <= 1<<20 {
 		jsonBufPool.Put(pe)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return yaml.Marshal(yamlNumbers(generic))
+	return yaml.Marshal(generic)
 }
 
-// yamlNumbers replaces the numbers of a decoded JSON value by Go ones, whole numbers as integers: as a float64, 1234567 would print as 1.234567e+06 and a large one change.
-func yamlNumbers(v any) any {
-	switch v := v.(type) {
-	case map[string]any:
-		for k, e := range v {
-			v[k] = yamlNumbers(e)
-		}
-	case []any:
-		for i, e := range v {
-			v[i] = yamlNumbers(e)
-		}
-	case json.Number:
-		if n, err := v.Int64(); err == nil {
-			return n
-		}
-		if n, err := strconv.ParseUint(v.String(), 10, 64); err == nil {
-			return n
-		}
-		if f, err := v.Float64(); err == nil {
-			return f
-		}
-		return v.String()
+// decodeYAMLValue reads one JSON value from dec into plain Go values, preserving whole numbers as integers so YAML does not format large counts in scientific notation.
+func decodeYAMLValue(dec *jsontext.Decoder) (any, error) {
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return nil, err
 	}
-	return v
+	switch tok.Kind() {
+	case '{':
+		m := make(map[string]any)
+		for dec.PeekKind() != '}' {
+			kTok, err := dec.ReadToken()
+			if err != nil {
+				return nil, err
+			}
+			key := kTok.String()
+			val, err := decodeYAMLValue(dec)
+			if err != nil {
+				return nil, err
+			}
+			m[key] = val
+		}
+		if _, err := dec.ReadToken(); err != nil {
+			return nil, err
+		}
+		return m, nil
+	case '[':
+		s := make([]any, 0)
+		for dec.PeekKind() != ']' {
+			val, err := decodeYAMLValue(dec)
+			if err != nil {
+				return nil, err
+			}
+			s = append(s, val)
+		}
+		if _, err := dec.ReadToken(); err != nil {
+			return nil, err
+		}
+		return s, nil
+	case '"':
+		return tok.String(), nil
+	case 't', 'f':
+		return tok.Bool(), nil
+	case 'n':
+		return nil, nil
+	case '0':
+		if n, err := tok.Int(); err == nil {
+			return n, nil
+		}
+		if n, err := tok.Uint(); err == nil {
+			return n, nil
+		}
+		if f, err := tok.Float(); err == nil {
+			return f, nil
+		}
+		return tok.String(), nil
+	default:
+		return nil, fmt.Errorf("unexpected JSON token kind %q", tok.Kind())
+	}
 }
 
 // quietKeys are the fields that identify a result, the most specific first: a script's ID names it, its workspace only says where it runs.
@@ -425,27 +453,12 @@ func Columns(s string) int { return terminalColumns.StringWidth(s) }
 
 // cellColumns returns the terminal columns s takes, whether s is pure ASCII, and false if s contains control bytes that require tabwriter's special handling (\t, \n, \v, \f, \xff).
 func cellColumns(s string) (width int, isASCII bool, ok bool) {
-	n := len(s)
-	i := 0
-	// SWAR 8-byte printable ASCII fast path: all bytes in [0x20..0x7f] pass in 3 instructions.
-	for ; i+8 <= n; i += 8 {
-		w := binary.LittleEndian.Uint64(unsafe.Slice(unsafe.StringData(s[i:]), 8))
-		if (w|(w-0x2020202020202020))&0x8080808080808080 != 0 {
-			goto slow
-		}
-	}
-	for ; i < n; i++ {
-		c := s[i]
-		if c < 0x20 || c >= utf8.RuneSelf {
-			goto slow
-		}
-	}
-	return n, true, true
-
-slow:
 	ascii := true
-	for ; i < n; i++ {
+	for i := 0; i < len(s); i++ {
 		c := s[i]
+		if c >= 0x20 && c < utf8.RuneSelf {
+			continue
+		}
 		if c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == 0xff {
 			return 0, false, false
 		}
@@ -454,9 +467,22 @@ slow:
 		}
 	}
 	if ascii {
-		return n, true, true
+		return len(s), true, true
 	}
 	return terminalColumns.StringWidth(s), false, true
+}
+
+func hasTabwriterControl(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 0x20 && c < 0xff {
+			continue
+		}
+		if c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == 0xff {
+			return true
+		}
+	}
+	return false
 }
 
 func writeTable(w io.Writer, headers []string, rows [][]string) {
@@ -512,50 +538,57 @@ func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {
 	} else {
 		widths = make([]int, cols)
 	}
-	totalBytes := 0
-	allASCII := true
-	if !FlagNoHeaders {
-		for j, c := range headers {
-			cw, ascii, ok := cellColumns(c)
-			if !ok {
-				return false
-			}
-			if !ascii {
-				allASCII = false
-			}
-			if j < cols-1 && cw > widths[j] {
-				widths[j] = cw
-			}
-			totalBytes += len(c)
-		}
-		totalBytes += cols*2 + 1
-	}
-	for _, r := range rows {
-		if len(r) != cols {
-			return false
-		}
-		for j, c := range r {
-			cw, ascii, ok := cellColumns(c)
-			if !ok {
-				return false
-			}
-			if !ascii {
-				allASCII = false
-			}
-			if j < cols-1 && cw > widths[j] {
-				widths[j] = cw
-			}
-			totalBytes += len(c)
-		}
-		totalBytes += cols*2 + 1
-	}
-	// Account for padding bytes across rows.
+	lastCol := cols - 1
 	rowCount := len(rows)
 	if !FlagNoHeaders {
 		rowCount++
 	}
+	totalBytes := 0
+	// nonASCIIWidth caches width+1 for non-ASCII cells in padded columns (0..lastCol-1) so pass 2 avoids recomputing runewidth.StringWidth.
+	var nonASCIIWidth []int
+	scanRow := func(rowIdx int, cells []string) bool {
+		for j, c := range cells {
+			if j == lastCol {
+				if hasTabwriterControl(c) {
+					return false
+				}
+				totalBytes += len(c)
+				continue
+			}
+			cw, ascii, ok := cellColumns(c)
+			if !ok {
+				return false
+			}
+			if !ascii {
+				if nonASCIIWidth == nil {
+					nonASCIIWidth = make([]int, rowCount*lastCol)
+				}
+				nonASCIIWidth[rowIdx*lastCol+j] = cw + 1
+			}
+			if cw > widths[j] {
+				widths[j] = cw
+			}
+			totalBytes += len(c)
+		}
+		totalBytes += cols*2 + 1
+		return true
+	}
+	rowIdx := 0
+	if !FlagNoHeaders {
+		if !scanRow(rowIdx, headers) {
+			return false
+		}
+		rowIdx++
+	}
+	for _, r := range rows {
+		if len(r) != cols || !scanRow(rowIdx, r) {
+			return false
+		}
+		rowIdx++
+	}
+	// Account for padding bytes across rows.
 	padEst := 0
-	for j := 0; j < cols-1; j++ {
+	for j := 0; j < lastCol; j++ {
 		padEst += widths[j] + 2
 	}
 	est := max(totalBytes, rowCount*(padEst+16))
@@ -565,8 +598,7 @@ func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {
 	if cap(buf) < est {
 		buf = make([]byte, 0, est)
 	}
-	lastCol := cols - 1
-	if allASCII {
+	if nonASCIIWidth == nil {
 		appendRowASCII := func(cells []string) {
 			for j, c := range cells {
 				buf = append(buf, c...)
@@ -583,27 +615,28 @@ func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {
 			appendRowASCII(r)
 		}
 	} else {
-		appendRow := func(cells []string) {
+		appendRow := func(idx int, cells []string) {
+			base := idx * lastCol
 			for j, c := range cells {
 				buf = append(buf, c...)
 				if j < lastCol {
 					cw := len(c)
-					for k := 0; k < len(c); k++ {
-						if c[k] >= utf8.RuneSelf {
-							cw = terminalColumns.StringWidth(c)
-							break
-						}
+					if w := nonASCIIWidth[base+j]; w > 0 {
+						cw = w - 1
 					}
 					buf = appendSpaces(buf, widths[j]-cw+2)
 				}
 			}
 			buf = append(buf, '\n')
 		}
+		outIdx := 0
 		if !FlagNoHeaders {
-			appendRow(headers)
+			appendRow(outIdx, headers)
+			outIdx++
 		}
 		for _, r := range rows {
-			appendRow(r)
+			appendRow(outIdx, r)
+			outIdx++
 		}
 	}
 	_, _ = w.Write(buf)

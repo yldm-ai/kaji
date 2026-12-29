@@ -2,7 +2,6 @@ package lab
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -11,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
@@ -84,7 +85,7 @@ func openLab(dir, machine string) (*Lab, error) {
 		return l, nil
 	}
 	if err == nil {
-		err = json.Unmarshal(data, &l.registry)
+		err = jsonv2.Unmarshal(data, &l.registry, jsonv1.DefaultOptionsV1())
 	}
 	if err == nil && (l.Machine != machine || l.Groups == nil) {
 		err = errors.New("invalid machine registry")

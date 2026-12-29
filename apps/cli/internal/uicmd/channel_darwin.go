@@ -4,13 +4,14 @@ package uicmd
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
@@ -28,7 +29,7 @@ func bundleBuild(bundle string) daemoncmd.Build {
 	cmd.Env = append(os.Environ(), daemoncmd.NoForwardEnv+"=1")
 	out, err := cmd.Output()
 	var b daemoncmd.Build
-	if err == nil && json.Unmarshal(out, &b) == nil && b.Channel != "" {
+	if err == nil && jsonv2.Unmarshal(out, &b, jsonv1.DefaultOptionsV1()) == nil && b.Channel != "" {
 		return b
 	}
 	// codesign prints the details on stderr and fails for an unsigned bundle, which is a development build.

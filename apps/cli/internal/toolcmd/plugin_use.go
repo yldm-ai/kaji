@@ -4,7 +4,6 @@ package toolcmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -14,6 +13,9 @@ import (
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -284,7 +286,7 @@ func newPluginCallCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			params := map[string]any{}
 			if paramsJSON != "" {
-				if err := json.Unmarshal([]byte(paramsJSON), &params); err != nil || params == nil {
+				if err := jsonv2.Unmarshal([]byte(paramsJSON), &params, jsonv1.DefaultOptionsV1()); err != nil || params == nil {
 					return fmt.Errorf("--params must be a JSON object, not %s", cmdutil.OneLine(paramsJSON, 60))
 				}
 			}
@@ -305,7 +307,7 @@ func newPluginCallCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(res, func() {
-					b, err := json.MarshalIndent(res, "", "  ")
+					b, err := jsonv2.Marshal(res, jsonv1.DefaultOptionsV1(), jsontext.WithIndent("  "))
 					if err != nil {
 						fmt.Println(res)
 						return

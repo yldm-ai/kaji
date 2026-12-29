@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +13,8 @@ import (
 	"text/tabwriter"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -622,7 +623,7 @@ func studioProgress(it protocol.BotItem) string {
 
 func writeStudioChange(w io.Writer, it protocol.BotItem, line string) {
 	if cmdutil.StructuredOutput() {
-		b, _ := json.Marshal(it)
+		b, _ := jsonv2.Marshal(it, jsonv1.DefaultOptionsV1())
 		fmt.Fprintln(w, string(b))
 		return
 	}

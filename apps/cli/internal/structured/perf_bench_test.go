@@ -1,6 +1,7 @@
 package structured
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -92,5 +93,25 @@ func TestParseSchemaCacheIsolation(t *testing.T) {
 	}
 	if _, err := ParseSchema(src); err == nil {
 		t.Fatal("expected mutated invalid schema to fail")
+	}
+}
+
+func BenchmarkGenerateValid(b *testing.B) {
+	s, err := ParseSchema([]byte(verdictSchema))
+	if err != nil {
+		b.Fatal(err)
+	}
+	reply := "Here is the review:\n```json\n{\"verdict\":\"pass\",\"issues\":[\"minor style note\"]}\n```\n"
+	caller := func(_ context.Context, _ string) (string, error) {
+		return reply, nil
+	}
+	ctx := context.Background()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		raw, err := Generate(ctx, caller, "Review diff", s, 0)
+		if err != nil || len(raw) == 0 {
+			b.Fatalf("Generate failed: %v", err)
+		}
 	}
 }

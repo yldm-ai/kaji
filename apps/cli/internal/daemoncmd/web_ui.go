@@ -4,12 +4,13 @@ package daemoncmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -112,8 +113,8 @@ func readWebUI(ctx context.Context) (st protocol.WebUIStatus, addr string, err e
 
 // webUIStatus reads the web app out of a daemon status. It is empty for a daemon that predates it.
 func webUIStatus(status map[string]any) (st protocol.WebUIStatus) {
-	if data, err := json.Marshal(status["webUi"]); err == nil {
-		_ = json.Unmarshal(data, &st)
+	if data, err := jsonv2.Marshal(status["webUi"], jsonv1.DefaultOptionsV1()); err == nil {
+		_ = jsonv2.Unmarshal(data, &st, jsonv1.DefaultOptionsV1())
 	}
 	return st
 }

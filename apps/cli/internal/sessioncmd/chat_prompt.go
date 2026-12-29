@@ -5,13 +5,15 @@ package sessioncmd
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -127,13 +129,11 @@ func permissionBody(p protocol.SessionPermissionRequest) string {
 	if exact := cmp.Or(p.Command, p.FilePath); exact != "" || p.App != nil || len(p.Input) == 0 {
 		return cmp.Or(exact, p.Description)
 	}
-	var input strings.Builder
-	enc := json.NewEncoder(&input)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(p.Input); err != nil {
+	b, err := jsonv2.Marshal(p.Input, jsonv1.DefaultOptionsV1(), jsontext.EscapeForHTML(false))
+	if err != nil {
 		return p.Description
 	}
-	return strings.TrimSpace(p.Description + "\n" + input.String())
+	return strings.TrimSpace(p.Description + "\n" + string(b))
 }
 
 func (c *chat) questionPrompt(q protocol.SessionQuestionRequest) *chatPrompt {

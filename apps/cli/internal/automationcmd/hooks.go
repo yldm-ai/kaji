@@ -4,13 +4,14 @@ package automationcmd
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/daemon/terminal/agenthooks"
@@ -32,7 +33,7 @@ func NewHooksCmd() *cobra.Command {
 				if state == "" {
 					return nil
 				}
-				payload, _ := json.Marshal(protocol.TerminalActivityReport{TerminalID: terminalID, Token: token, State: state})
+				payload, _ := jsonv2.Marshal(protocol.TerminalActivityReport{TerminalID: terminalID, Token: token, State: state}, jsonv1.DefaultOptionsV1())
 				cli := &http.Client{Timeout: 500 * time.Millisecond}
 				resp, err := cli.Post(url, "application/json", bytes.NewReader(payload))
 				if err == nil {
@@ -49,12 +50,12 @@ func NewHooksCmd() *cobra.Command {
 				url = strings.Replace(strings.Replace(ws, "wss://", "https://", 1), "ws://", "http://", 1)
 				url = strings.TrimSuffix(url, "/ws") + "/hooks/activity"
 			}
-			payload, _ := json.Marshal(map[string]string{
+			payload, _ := jsonv2.Marshal(map[string]string{
 				"terminalId": terminalID,
 				"provider":   args[0],
 				"event":      args[1],
 				"state":      hookActivityState(args[0], args[1], os.Stdin),
-			})
+			}, jsonv1.DefaultOptionsV1())
 			req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(payload))
 			if err != nil {
 				return nil

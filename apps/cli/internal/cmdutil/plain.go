@@ -4,6 +4,7 @@ package cmdutil
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"io"
 	"os"
@@ -16,7 +17,7 @@ import (
 
 // PlainText takes escape sequences and control characters out of text that somebody else wrote, such as an agent, a page or the name of a session, and leaves line breaks and tabs. On a terminal they could write to the clipboard, change the title, or move the cursor and show something else than what is there. The structured formats keep the text as it is.
 func PlainText(s string) string {
-	if !strings.ContainsFunc(s, drives) {
+	if !hasDrives(s) {
 		return s
 	}
 	return strings.Map(func(r rune) rune {
@@ -29,7 +30,7 @@ func PlainText(s string) string {
 
 // PlainChunk is PlainText for a part of a text that is still being written. A sequence may go on in the next part, so only the characters that make it one are taken out.
 func PlainChunk(s string) string {
-	if !strings.ContainsFunc(s, drives) {
+	if !hasDrives(s) {
 		return s
 	}
 	return strings.Map(func(r rune) rune {
@@ -41,6 +42,39 @@ func PlainChunk(s string) string {
 }
 
 func drives(r rune) bool { return r != '\n' && r != '\t' && unicode.IsControl(r) }
+
+func hasDrives(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x20 {
+			if c != '\n' && c != '\t' {
+				return true
+			}
+			continue
+		}
+		if c >= 0x7f {
+			return strings.ContainsFunc(s[i:], drives)
+		}
+	}
+	return false
+}
+
+// NeedsPlainTextBytes reports whether b contains any control character that PlainText would remove.
+func NeedsPlainTextBytes(b []byte) bool {
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+		if c < 0x20 {
+			if c != '\n' && c != '\t' {
+				return true
+			}
+			continue
+		}
+		if c >= 0x7f {
+			return bytes.ContainsFunc(b[i:], drives)
+		}
+	}
+	return false
+}
 
 // ProgramOutput is the output of a program that ran elsewhere, for the output of this command. A terminal gets its colors and nothing else that drives it; a file or another program gets everything.
 func ProgramOutput(s string) string {
@@ -100,7 +134,7 @@ func filtered(out io.Writer, print func()) {
 
 // colorsOnly takes out everything that drives a terminal, except for colors.
 func colorsOnly(s string) string {
-	if !strings.ContainsFunc(s, drives) {
+	if !hasDrives(s) {
 		return s
 	}
 	var b strings.Builder
