@@ -81,12 +81,14 @@ const (
 	triggerForge   = "#"
 )
 
-// completionByteFreqRank ranks ASCII bytes by typical frequency in workspace paths (lower = rarer = better IndexByte anchor).
+// completionByteFreqRank ranks ASCII bytes by typical frequency in workspace paths and prose (lower = rarer = better IndexByte anchor).
 var completionByteFreqRank = [128]uint8{
+	' ': 28, '\t': 27, '\n': 27, '/': 27,
 	'e': 26, 't': 25, 'a': 24, 'o': 23, 'i': 22, 'n': 21, 's': 20, 'r': 19,
 	'l': 18, 'd': 17, 'c': 16, 'u': 15, 'm': 14, 'p': 13, 'h': 12, 'g': 11,
 	'b': 10, 'f': 9, 'y': 8, 'w': 7, 'k': 6, 'v': 5, 'x': 4, 'z': 3, 'j': 2, 'q': 1,
-	'/': 27, '-': 18, '_': 18, '.': 15, '0': 14, '1': 13, '2': 12,
+	'-': 18, '_': 18, '.': 15,
+	'0': 14, '1': 13, '2': 12, '3': 11, '4': 10, '5': 9, '6': 8, '7': 7, '8': 6, '9': 5,
 }
 
 // foldQuery precomputes ASCII case-insensitive search metadata for an already-lowercased query so matching across thousands of workspace files avoids repeating per-query work.

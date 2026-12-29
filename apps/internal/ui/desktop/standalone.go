@@ -83,15 +83,15 @@ func workbench(cx *core.Scope, app *state.AppState, visible func() bool) core.No
 		}
 		return 0
 	})
-	ref := new(core.Ref)
-	motion.Reflow(cx, ref, func() {
+	columns := &core.Ref{}
+	motion.Reflow(cx, columns, func() {
 		sidebarShown.Get()
 		app.DesktopTasksShown()
 	})
 	stretch := core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0)}
-	return core.View{Ref: ref, TestID: "ade-console", Style: stretch, StyleFunc: theme.Filled(ui.ColorsOf(cx).Background), Children: []core.Node{
+	return core.View{TestID: "ade-console", Style: stretch, StyleFunc: theme.Filled(ui.ColorsOf(cx).Background), Children: []core.Node{
 		titleBar(cx, app),
-		core.View{Style: stretch.Merge(core.Style{Direction: core.Row}), Children: []core.Node{
+		core.View{Ref: columns, Style: stretch.Merge(core.Style{Direction: core.Row}), Children: []core.Node{
 			core.Show{When: sidebarShown.Get, Then: func(cx *core.Scope) core.Node {
 				return core.View{StyleFunc: func() core.Style { return core.Style{Width: core.Pt(listWidth()), FlexShrink: core.NoShrink} }, Children: []core.Node{
 					sidebar.View{App: app},

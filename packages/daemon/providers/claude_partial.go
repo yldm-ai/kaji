@@ -3,12 +3,22 @@
 package providers
 
 import (
+	"bytes"
 	"log"
 	"slices"
 	"strings"
 
 	"github.com/tidwall/gjson"
 )
+
+// detachSmallString avoids copying a string extracted from an already-owned, small gjson
+// sub-object string, while still cloning when the backing JSON string is much larger.
+func detachSmallString(s string, parentLen int) string {
+	if parentLen > len(s)*2+64 {
+		return strings.Clone(s)
+	}
+	return s
+}
 
 // claudePartialFlag makes Claude Code send a reply while the model writes it, as stream_event frames, ahead of the complete assistant frame of each block.
 const claudePartialFlag = "--include-partial-messages"
@@ -177,41 +187,33 @@ const (
 	claudeEvBlockDelta
 )
 
+var (
+	claudeStreamEventPrefix = []byte(`{"type":"stream_event",`)
+	claudeStreamEventValue  = []byte(`"stream_event"`)
+	claudeSessionIDKey      = []byte(`"session_id"`)
+	claudeParentToolUseKey  = []byte(`"parent_tool_use_id"`)
+	claudeParentToolUseNull = []byte(`"parent_tool_use_id":null`)
+)
+
 // tryHandleFastStreamEvent parses high-frequency Claude `stream_event` frames
-// (`content_block_delta`, `content_block_start`, `message_start`) via gjson
-// without allocating intermediate maps, returning false for any non-matching or complex frame.
+// (`content_block_delta`, `content_block_start`, `message_start`) via gjson.GetBytes
+// without copying the full envelope or allocating intermediate maps, returning false
+// for any non-matching or complex frame.
 func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
-	p := gjson.ParseBytes(raw)
-	if !p.IsObject() || len(p.Raw) < 2 || p.Raw[len(p.Raw)-1] != '}' {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) < 2 || trimmed[0] != '{' || trimmed[len(trimmed)-1] != '}' {
 		return false
 	}
-	var (
-		isStreamEvent bool
-		sid           string
-		hasParent     bool
-		ev            gjson.Result
-	)
-	p.ForEach(func(k, v gjson.Result) bool {
-		switch k.Str {
-		case "type":
-			if v.Str != "stream_event" {
-				return false
-			}
-			isStreamEvent = true
-		case "session_id":
-			if v.Type == gjson.String {
-				sid = v.Str
-			}
-		case "parent_tool_use_id":
-			if v.Type == gjson.String && v.Str != "" {
-				hasParent = true
-			}
-		case "event":
-			ev = v
+	if !bytes.HasPrefix(trimmed, claudeStreamEventPrefix) {
+		if !bytes.Contains(trimmed, claudeStreamEventValue) && !bytes.Contains(trimmed, unicodeEscapeBytes) {
+			return false
 		}
-		return true
-	})
-	if !isStreamEvent || !ev.IsObject() {
+		if t := gjson.GetBytes(trimmed, "type"); t.Type != gjson.String || t.Str != "stream_event" {
+			return false
+		}
+	}
+	ev := gjson.GetBytes(trimmed, "event")
+	if !ev.IsObject() {
 		return false
 	}
 	var (
@@ -280,20 +282,31 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 	}
 
 	s.spoke = true
-	if sid != "" && sid != s.lastSessionID {
-		owned := strings.Clone(sid)
-		s.lastSessionID = owned
-		s.mu.Lock()
-		s.providerSessionID = owned
-		s.mu.Unlock()
+	if len(s.lastSessionIDPattern) == 0 || !bytes.Contains(trimmed, s.lastSessionIDPattern) {
+		if bytes.Contains(trimmed, claudeSessionIDKey) {
+			if sidRes := gjson.GetBytes(trimmed, "session_id"); sidRes.Type == gjson.String && sidRes.Str != "" && sidRes.Str != s.lastSessionID {
+				owned := sidRes.Str
+				s.lastSessionID = owned
+				if !strings.ContainsAny(owned, "\"\\\n\r") {
+					s.lastSessionIDPattern = []byte(`"session_id":"` + owned + `"`)
+				} else {
+					s.lastSessionIDPattern = nil
+				}
+				s.mu.Lock()
+				s.providerSessionID = owned
+				s.mu.Unlock()
+			}
+		}
 	}
-	if hasParent {
-		return true
+	if !bytes.Contains(trimmed, claudeParentToolUseNull) && bytes.Contains(trimmed, claudeParentToolUseKey) {
+		if pt := gjson.GetBytes(trimmed, "parent_tool_use_id"); pt.Type == gjson.String && pt.Str != "" {
+			return true
+		}
 	}
 	switch eventKind {
 	case claudeEvMessageStart:
 		s.live.dropTools(s.currentTurn())
-		s.live.start(strings.Clone(msgID))
+		s.live.start(detachSmallString(msgID, len(ev.Raw)))
 	case claudeEvBlockStart:
 		if blockKind != "text" && blockKind != "thinking" {
 			return true
@@ -305,7 +318,7 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 	case claudeEvBlockDelta:
 		turn := s.currentTurn()
 		if deltaInput != "" {
-			s.live.addInput(turn, blockIndex, strings.Clone(deltaInput))
+			s.live.addInput(turn, blockIndex, detachSmallString(deltaInput, len(ev.Raw)))
 			return true
 		}
 		b := s.live.block(blockIndex)
@@ -321,7 +334,7 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 		if text == "" {
 			return true
 		}
-		owned := strings.Clone(text)
+		owned := detachSmallString(text, len(ev.Raw))
 		writeBuilderString2x(&b.text, owned)
 		if b.kind == "thinking" {
 			turn.sink.OnReasoningDelta(owned)

@@ -23,6 +23,17 @@ const (
 	RemoteSimulatorUnsupported = "unsupported"
 )
 
+// Codes of the reasons why a simulator cannot run on this host, for which a client has words in its own languages.
+const (
+	RemoteSimulatorNotOnMacOS = "macos"
+	RemoteSimulatorNeedsLinux = "needs-linux-x86-64"
+	// RemoteSimulatorNoHostLock says that /dev/full is not the host's own, as in a container.
+	RemoteSimulatorNoHostLock = "no-host-lock"
+	RemoteSimulatorNoProgram  = "no-program"
+	RemoteSimulatorNoImage    = "no-system-image"
+	RemoteSimulatorNoADB      = "no-adb"
+)
+
 // RemoteSimulator is an installed simulator or emulator.
 type RemoteSimulator struct {
 	ID   string `json:"id"`
@@ -38,6 +49,8 @@ type RemoteSimulator struct {
 	Failed string `json:"failed,omitempty"`
 	// Reason explains why this option cannot run on this host when State is RemoteSimulatorUnsupported.
 	Reason string `json:"reason,omitempty"`
+	// ReasonCode names the reason, "" when it has no code or the daemon is older. A client that does not know the code shows Reason.
+	ReasonCode string `json:"reasonCode,omitempty"`
 	// WebURL is the local web UI address served while running, such as Tinydroid's --serve page.
 	WebURL string `json:"webUrl,omitempty"`
 	// ADBAddr is the local adb TCP endpoint when exposed, such as 127.0.0.1:5555 for Tinydroid.

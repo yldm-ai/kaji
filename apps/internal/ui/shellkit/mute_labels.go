@@ -155,7 +155,7 @@ func labelChip(cx *core.Scope, app *state.AppState, testID string, item func() p
 
 // LabelFilterChip shows the label the sidebar is filtered by, with a button that clears the filter.
 func LabelFilterChip(cx *core.Scope, app *state.AppState) core.Node {
-	return core.Show{
+	return motion.Reveal{
 		When: func() bool { _, ok := app.SelectedLabel(); return ok },
 		Then: func(cx *core.Scope) core.Node {
 			label := func() protocol.WorkspaceLabel { l, _ := app.SelectedLabel(); return l }

@@ -830,3 +830,590 @@ func addFurnitureDistance(scene *scenemodel.Built, sources map[uint32]render3d.M
 	}
 	return nil
 }
+
+// compactSceneDrawables merges large sets of immutable static rigid drawables
+// (blob shadow concentric rings, office_ceiling slab grids, unnamed office_floor
+// skyline blocks, and static room parts) and prunes permanently hidden room
+// geometry after fitStorey/fitPromenade have finished reading per-node metadata.
+// This cuts Office scene drawables by ~75%, reducing setup, per-frame PrepareScene
+// CPU time, and GPU uniform buffer overhead with identical geometry and materials.
+func compactSceneDrawables(scene *scenemodel.Built, office bool) {
+	if scene == nil || len(scene.Drawables) == 0 {
+		return
+	}
+	removed := make([]bool, len(scene.Drawables))
+	removedCount := 0
+	detachedNodes := make(map[*scene3d.Node]bool, 256)
+	var added []*scenemodel.Drawable
+
+	// 1. Merge each shade* object's 32 concentric alpha-blended rings into one shared
+	// vertex-colored mesh and material (2,272 -> 71 drawables in office; 160 -> 5 in campus).
+	removedCount += compactShadeDrawables(scene, removed, detachedNodes, &added)
+
+	if office {
+		// 2. Merge static glTF office_ceiling drawables by (MaterialID, Shadow, UV layout) (1,845 -> 7 drawables).
+		if ceilRoot := scene.Objects["office_ceiling"]; ceilRoot != nil {
+			removedCount += mergeStaticChildDrawables(scene, ceilRoot, "office_ceiling", "merged_ceiling", false, false,
+				func(d *scenemodel.Drawable) bool {
+					if d.Object != "office_ceiling" || d.Skin != nil || len(d.Parts) != 1 || d.Node == nil {
+						return false
+					}
+					if strings.HasPrefix(d.Node.Name, "detail_") || d.Node.Parent() != ceilRoot {
+						return false
+					}
+					p := &d.Parts[0]
+					return d.Node.Visible && d.Node.Enabled && len(d.Node.Children()) == 0 &&
+						len(p.VertexColors) == 0 && p.Material.BaseColorTexture == nil && p.Material.NormalTexture == nil
+				},
+				removed, detachedNodes, &added,
+			)
+		}
+
+		// 3. Merge unnamed office_floor skyline blocks into spatial quadrants by (MaterialID, Shadow, UV layout) (3,218 -> ~56 drawables).
+		if floorRoot := scene.Objects["office_floor"]; floorRoot != nil {
+			removedCount += mergeStaticChildDrawables(scene, floorRoot, "office_floor", "merged_skyline", true, false,
+				func(d *scenemodel.Drawable) bool {
+					if d.Object != "office_floor" || d.Skin != nil || len(d.Parts) != 1 || d.Node == nil {
+						return false
+					}
+					if d.Node.Name != "" || d.Node.Parent() != floorRoot {
+						return false
+					}
+					p := &d.Parts[0]
+					return d.Node.Visible && d.Node.Enabled && len(d.Node.Children()) == 0 &&
+						len(p.VertexColors) == 0 && p.Material.NormalTexture == nil && len(p.Mesh.Positions) <= 256
+				},
+				removed, detachedNodes, &added,
+			)
+		}
+
+		// 4. Prune permanently-hidden room_* drawables (hidden by equipRoomWith/vacateSeatsWith)
+		// and merge remaining static non-wall, non-screen, non-art low-poly room parts per room.
+		removedCount += compactRoomDrawables(scene, removed, detachedNodes, &added)
+	}
+
+	if removedCount == 0 {
+		return
+	}
+
+	// Detach merged/pruned child nodes from their parents in reverse child order.
+	parents := make(map[*scene3d.Node]bool, 128)
+	for n := range detachedNodes {
+		if p := n.Parent(); p != nil {
+			parents[p] = true
+		}
+	}
+	for p := range parents {
+		children := p.Children()
+		for i := len(children) - 1; i >= 0; i-- {
+			if detachedNodes[children[i]] {
+				p.RemoveChild(children[i])
+			}
+		}
+	}
+
+	kept := make([]*scenemodel.Drawable, 0, len(scene.Drawables)-removedCount+len(added))
+	for i, d := range scene.Drawables {
+		if !removed[i] {
+			kept = append(kept, d)
+		}
+	}
+	kept = append(kept, added...)
+	scene.Drawables = kept
+}
+
+func compactRoomDrawables(scene *scenemodel.Built, removed []bool, detached map[*scene3d.Node]bool, added *[]*scenemodel.Drawable) int {
+	walls := cutWalls(scene)
+	wallNodes := make(map[*scene3d.Node]bool, len(walls))
+	for i := range walls {
+		wallNodes[walls[i].node] = true
+	}
+	// Protect any room_* drawable whose glTF material is a screen/lamp/sign (e.g. desk status strips).
+	protected := make(map[*scenemodel.Drawable]bool, 128)
+	officeParts(scene, func(d *scenemodel.Drawable, _ int, material string) {
+		if strings.HasPrefix(d.Object, "room_") && (material == "screen" || material == "screenoff" || glowing(material)) {
+			protected[d] = true
+		}
+	})
+
+	removedCount := 0
+	// First pass: prune drawables permanently hidden inside their room (by equipRoomWith/vacateSeatsWith)
+	// and collect candidates per room in a single linear pass.
+	type indexedDrawable struct {
+		idx int
+		d   *scenemodel.Drawable
+	}
+	byRoom := make(map[string][]indexedDrawable, len(officeRooms))
+	roomObjs := make([]string, 0, len(officeRooms))
+	wallMatIDs := make(map[uint32]bool, 64)
+	for i, d := range scene.Drawables {
+		if d == nil || removed[i] || d.Skin != nil || !strings.HasPrefix(d.Object, "room_") || d.Node == nil {
+			continue
+		}
+		if strings.HasPrefix(d.Node.Name, "detail_") {
+			continue
+		}
+		root := scene.Objects[d.Object]
+		if root == nil {
+			continue
+		}
+		hidden := false
+		underWall := false
+		reachedRoot := false
+		for n := d.Node; n != nil; n = n.Parent() {
+			if n == root {
+				reachedRoot = true
+				break
+			}
+			if !n.Visible || !n.Enabled {
+				hidden = true
+				break
+			}
+			if wallNodes[n] {
+				underWall = true
+			}
+		}
+		if hidden {
+			removed[i] = true
+			removedCount++
+			if len(d.Node.Children()) == 0 {
+				detached[d.Node] = true
+			}
+			continue
+		}
+		if underWall {
+			for pi := range d.Parts {
+				wallMatIDs[d.Parts[pi].MaterialID] = true
+			}
+			continue
+		}
+		if !reachedRoot || protected[d] || len(d.Parts) != 1 || len(d.Node.Children()) != 0 {
+			continue
+		}
+		name := d.Node.Name
+		if name == "screen" || name == "screenoff" || name == "vellum" || name == "YLDM" || characterArt(name) {
+			continue
+		}
+		p := &d.Parts[0]
+		if len(p.Mesh.Positions) == 0 || len(p.Mesh.Indices) == 0 || len(p.VertexColors) != 0 || p.Material.NormalTexture != nil || len(p.Mesh.Positions) > 256 {
+			continue
+		}
+		if tx := p.Material.BaseColorTexture; tx != nil && (strings.HasPrefix(tx.Name, "studio-") || strings.HasPrefix(tx.Name, "poster-")) {
+			continue
+		}
+		if _, seen := byRoom[d.Object]; !seen {
+			roomObjs = append(roomObjs, d.Object)
+		}
+		byRoom[d.Object] = append(byRoom[d.Object], indexedDrawable{idx: i, d: d})
+	}
+
+	type batchKey struct {
+		matID  uint32
+		shadow render3d.ShadowMode
+		layer  uint32
+		hasUV  bool
+		hasUV2 bool
+	}
+	for _, obj := range roomObjs {
+		root := scene.Objects[obj]
+		items := byRoom[obj]
+		if root == nil || len(items) <= 1 {
+			continue
+		}
+		groups := make(map[batchKey][]indexedDrawable, 16)
+		var keys []batchKey
+		for _, item := range items {
+			p := &item.d.Parts[0]
+			k := batchKey{
+				matID:  p.MaterialID,
+				shadow: item.d.Shadow,
+				layer:  item.d.Node.Layer,
+				hasUV:  len(p.Mesh.UVs) == len(p.Mesh.Positions),
+				hasUV2: len(p.Mesh.UV2s) == len(p.Mesh.Positions),
+			}
+			if _, seen := groups[k]; !seen {
+				keys = append(keys, k)
+			}
+			groups[k] = append(groups[k], item)
+		}
+		for ki, k := range keys {
+			list := groups[k]
+			if len(list) <= 1 {
+				continue
+			}
+			totalVerts, totalIdx := 0, 0
+			for _, item := range list {
+				totalVerts += len(item.d.Parts[0].Mesh.Positions)
+				totalIdx += len(item.d.Parts[0].Mesh.Indices)
+			}
+			var merged render3d.Mesh
+			merged.Positions = make([]vec, 0, totalVerts)
+			merged.Normals = make([]vec, 0, totalVerts)
+			merged.Indices = make([]uint32, 0, totalIdx)
+			if k.hasUV {
+				merged.UVs = make([]math3d.Vec2, 0, totalVerts)
+			}
+			if k.hasUV2 {
+				merged.UV2s = make([]math3d.Vec2, 0, totalVerts)
+			}
+			for _, item := range list {
+				xform := relativeToAncestor(item.d.Node, root)
+				appendTransformedMesh(&merged, nil, &item.d.Parts[0].Mesh, xform, math3d.Vec4{}, false, k.hasUV, k.hasUV2)
+			}
+			node := scene3d.NewNode(fmt.Sprintf("merged_%s_%d", obj, ki))
+			node.Layer = k.layer
+			node.SetLocalBounds(merged.Bounds())
+			if err := root.AddChild(node); err != nil {
+				continue
+			}
+			meshID := uint32(scene.Meshes)
+			scene.Meshes++
+			matID := k.matID
+			if wallMatIDs[matID] {
+				matID = uint32(scene.Materials)
+				scene.Materials++
+			}
+			for _, item := range list {
+				removed[item.idx] = true
+				removedCount++
+				detached[item.d.Node] = true
+			}
+			*added = append(*added, &scenemodel.Drawable{
+				Object: obj,
+				Node:   node,
+				Shadow: k.shadow,
+				Parts: []scenemodel.Part{{
+					Mesh:       merged,
+					MeshID:     meshID,
+					MaterialID: matID,
+					Material:   list[0].d.Parts[0].Material,
+				}},
+			})
+		}
+	}
+	return removedCount
+}
+
+func relativeToAncestor(node, ancestor *scene3d.Node) math3d.Mat4 {
+	if node == nil || node == ancestor {
+		return math3d.Mat4Identity()
+	}
+	if node.Parent() == ancestor {
+		return node.Local.ToMat4()
+	}
+	var chain [8]*scene3d.Node
+	n := 0
+	for cur := node; cur != nil && cur != ancestor; cur = cur.Parent() {
+		if n < len(chain) {
+			chain[n] = cur
+			n++
+		} else {
+			// Fallback for deeper hierarchies.
+			m := math3d.Mat4Identity()
+			var deep []*scene3d.Node
+			for c := node; c != nil && c != ancestor; c = c.Parent() {
+				deep = append(deep, c)
+			}
+			for i := len(deep) - 1; i >= 0; i-- {
+				m = m.Mul(deep[i].Local.ToMat4())
+			}
+			return m
+		}
+	}
+	m := chain[n-1].Local.ToMat4()
+	for i := n - 2; i >= 0; i-- {
+		m = m.Mul(chain[i].Local.ToMat4())
+	}
+	return m
+}
+
+func compactShadeDrawables(scene *scenemodel.Built, removed []bool, detached map[*scene3d.Node]bool, added *[]*scenemodel.Drawable) int {
+	type indexedDrawable struct {
+		idx int
+		d   *scenemodel.Drawable
+	}
+	byObj := make(map[string][]indexedDrawable, 80)
+	var order []string
+	for i, d := range scene.Drawables {
+		if d == nil || removed[i] || d.Skin != nil || !strings.HasPrefix(d.Object, "shade") {
+			continue
+		}
+		if _, seen := byObj[d.Object]; !seen {
+			order = append(order, d.Object)
+		}
+		byObj[d.Object] = append(byObj[d.Object], indexedDrawable{idx: i, d: d})
+	}
+	if len(order) == 0 {
+		return 0
+	}
+
+	var (
+		template      []indexedDrawable
+		mergedMesh    render3d.Mesh
+		mergedColors  []math3d.Vec4
+		mergedBounds  math3d.AABB
+		mergedMat     scenemodel.Material
+		mergedShadow  render3d.ShadowMode
+		mergedLayer   uint32
+		sharedMeshID  uint32
+		sharedMatID   uint32
+		templateBuilt bool
+	)
+
+	canMergeList := func(root *scene3d.Node, list []indexedDrawable) bool {
+		if root == nil || len(list) <= 1 {
+			return false
+		}
+		p0 := &list[0].d.Parts[0]
+		m0 := p0.Material
+		for _, item := range list {
+			d := item.d
+			if len(d.Parts) != 1 || d.Node == nil || d.Node.Parent() != root || len(d.Node.Children()) != 0 {
+				return false
+			}
+			if !d.Node.Visible || !d.Node.Enabled || d.Shadow != list[0].d.Shadow {
+				return false
+			}
+			p := &d.Parts[0]
+			m := p.Material
+			if len(p.Mesh.Positions) == 0 || len(p.Mesh.Indices) == 0 || len(p.VertexColors) != 0 {
+				return false
+			}
+			if m.BaseColorTexture != nil || m.NormalTexture != nil || m.MetallicRoughnessTexture != nil || m.OcclusionTexture != nil || m.EmissiveTexture != nil {
+				return false
+			}
+			if m.AlphaMode != m0.AlphaMode || m.Unlit != m0.Unlit || m.DoubleSided != m0.DoubleSided || m.Metallic != m0.Metallic || m.Roughness != m0.Roughness || m.Emissive != m0.Emissive || m.Shading != m0.Shading {
+				return false
+			}
+		}
+		return true
+	}
+
+	sameShadeTemplate := func(a, b []indexedDrawable) bool {
+		if len(a) != len(b) {
+			return false
+		}
+		for i := range a {
+			if a[i].d.Node.Local != b[i].d.Node.Local || a[i].d.Parts[0].Material.BaseColor != b[i].d.Parts[0].Material.BaseColor || len(a[i].d.Parts[0].Mesh.Positions) != len(b[i].d.Parts[0].Mesh.Positions) {
+				return false
+			}
+		}
+		return true
+	}
+
+	removedCount := 0
+	for _, obj := range order {
+		root := scene.Objects[obj]
+		list := byObj[obj]
+		if !canMergeList(root, list) {
+			continue
+		}
+		if !templateBuilt {
+			totalVerts, totalIdx := 0, 0
+			for _, item := range list {
+				totalVerts += len(item.d.Parts[0].Mesh.Positions)
+				totalIdx += len(item.d.Parts[0].Mesh.Indices)
+			}
+			mergedMesh.Positions = make([]vec, 0, totalVerts)
+			mergedMesh.Normals = make([]vec, 0, totalVerts)
+			mergedMesh.Indices = make([]uint32, 0, totalIdx)
+			mergedColors = make([]math3d.Vec4, 0, totalVerts)
+			for _, item := range list {
+				d := item.d
+				p := &d.Parts[0]
+				appendTransformedMesh(&mergedMesh, &mergedColors, &p.Mesh, d.Node.Local.ToMat4(), p.Material.BaseColor, true, false, false)
+			}
+			mergedBounds = mergedMesh.Bounds()
+			mergedMat = list[0].d.Parts[0].Material
+			mergedMat.BaseColor = math3d.Vec4{X: 1, Y: 1, Z: 1, W: 1}
+			mergedShadow = list[0].d.Shadow
+			mergedLayer = list[0].d.Node.Layer
+			sharedMeshID = uint32(scene.Meshes)
+			scene.Meshes++
+			sharedMatID = uint32(scene.Materials)
+			scene.Materials++
+			template = list
+			templateBuilt = true
+		} else if !sameShadeTemplate(template, list) {
+			continue
+		}
+		node := scene3d.NewNode("shade_merged")
+		node.Layer = mergedLayer
+		node.SetLocalBounds(mergedBounds)
+		if err := root.AddChild(node); err != nil {
+			continue
+		}
+		for _, item := range list {
+			removed[item.idx] = true
+			removedCount++
+			detached[item.d.Node] = true
+		}
+		*added = append(*added, &scenemodel.Drawable{
+			Object: obj,
+			Node:   node,
+			Shadow: mergedShadow,
+			Parts: []scenemodel.Part{{
+				Mesh:         mergedMesh,
+				MeshID:       sharedMeshID,
+				MaterialID:   sharedMatID,
+				VertexColors: mergedColors,
+				Material:     mergedMat,
+			}},
+		})
+	}
+	return removedCount
+}
+
+func mergeStaticChildDrawables(
+	scene *scenemodel.Built,
+	parent *scene3d.Node,
+	object, prefix string,
+	splitQuadrants, allowNested bool,
+	match func(*scenemodel.Drawable) bool,
+	removed []bool,
+	detached map[*scene3d.Node]bool,
+	added *[]*scenemodel.Drawable,
+) int {
+	type indexedDrawable struct {
+		idx int
+		d   *scenemodel.Drawable
+	}
+	type batchKey struct {
+		matID    uint32
+		shadow   render3d.ShadowMode
+		layer    uint32
+		quadrant uint8
+		hasUV    bool
+		hasUV2   bool
+	}
+	groups := make(map[batchKey][]indexedDrawable, 32)
+	var keys []batchKey
+	for i, d := range scene.Drawables {
+		if d == nil || removed[i] || !match(d) {
+			continue
+		}
+		p := &d.Parts[0]
+		if len(p.Mesh.Positions) == 0 || len(p.Mesh.Indices) == 0 {
+			continue
+		}
+		var q uint8
+		if splitQuadrants {
+			pos := d.Node.Local.Pos
+			if pos.X >= 0 {
+				q |= 1
+			}
+			if pos.Z >= 0 {
+				q |= 2
+			}
+		}
+		k := batchKey{
+			matID:    p.MaterialID,
+			shadow:   d.Shadow,
+			layer:    d.Node.Layer,
+			quadrant: q,
+			hasUV:    len(p.Mesh.UVs) == len(p.Mesh.Positions),
+			hasUV2:   len(p.Mesh.UV2s) == len(p.Mesh.Positions),
+		}
+		if _, seen := groups[k]; !seen {
+			keys = append(keys, k)
+		}
+		groups[k] = append(groups[k], indexedDrawable{idx: i, d: d})
+	}
+	removedCount := 0
+	for ki, k := range keys {
+		list := groups[k]
+		if len(list) <= 1 {
+			continue
+		}
+		totalVerts, totalIdx := 0, 0
+		for _, item := range list {
+			totalVerts += len(item.d.Parts[0].Mesh.Positions)
+			totalIdx += len(item.d.Parts[0].Mesh.Indices)
+		}
+		var merged render3d.Mesh
+		merged.Positions = make([]vec, 0, totalVerts)
+		merged.Normals = make([]vec, 0, totalVerts)
+		merged.Indices = make([]uint32, 0, totalIdx)
+		if k.hasUV {
+			merged.UVs = make([]math3d.Vec2, 0, totalVerts)
+		}
+		if k.hasUV2 {
+			merged.UV2s = make([]math3d.Vec2, 0, totalVerts)
+		}
+		for _, item := range list {
+			d := item.d
+			var xform math3d.Mat4
+			if allowNested {
+				xform = relativeToAncestor(d.Node, parent)
+			} else {
+				xform = d.Node.Local.ToMat4()
+			}
+			appendTransformedMesh(&merged, nil, &d.Parts[0].Mesh, xform, math3d.Vec4{}, false, k.hasUV, k.hasUV2)
+		}
+		node := scene3d.NewNode(fmt.Sprintf("%s_%d", prefix, ki))
+		node.Layer = k.layer
+		node.SetLocalBounds(merged.Bounds())
+		if err := parent.AddChild(node); err != nil {
+			continue
+		}
+		meshID := uint32(scene.Meshes)
+		scene.Meshes++
+		for _, item := range list {
+			removed[item.idx] = true
+			removedCount++
+			detached[item.d.Node] = true
+		}
+		*added = append(*added, &scenemodel.Drawable{
+			Object: object,
+			Node:   node,
+			Shadow: k.shadow,
+			Parts: []scenemodel.Part{{
+				Mesh:       merged,
+				MeshID:     meshID,
+				MaterialID: k.matID,
+				Material:   list[0].d.Parts[0].Material,
+			}},
+		})
+	}
+	return removedCount
+}
+
+func appendTransformedMesh(dst *render3d.Mesh, dstColors *[]math3d.Vec4, src *render3d.Mesh, xform math3d.Mat4, tint math3d.Vec4, writeColors, copyUV, copyUV2 bool) {
+	base := uint32(len(dst.Positions))
+	nrmMat := xform
+	if inv, ok := xform.Inverse(); ok {
+		nrmMat = inv.Transpose()
+	}
+	flip := xform.Det() < 0
+	hasNormals := len(src.Normals) == len(src.Positions)
+	for i, v := range src.Positions {
+		dst.Positions = append(dst.Positions, xform.TransformPoint(v))
+		if hasNormals {
+			n := nrmMat.TransformDir(src.Normals[i])
+			if n.LenSq() > 0 {
+				n = n.Norm()
+			}
+			dst.Normals = append(dst.Normals, n)
+		} else {
+			dst.Normals = append(dst.Normals, vec{Y: 1})
+		}
+		if writeColors && dstColors != nil {
+			*dstColors = append(*dstColors, tint)
+		}
+	}
+	if copyUV {
+		dst.UVs = append(dst.UVs, src.UVs...)
+	}
+	if copyUV2 {
+		dst.UV2s = append(dst.UV2s, src.UV2s...)
+	}
+	if flip {
+		for j := 0; j+2 < len(src.Indices); j += 3 {
+			dst.Indices = append(dst.Indices, base+src.Indices[j], base+src.Indices[j+2], base+src.Indices[j+1])
+		}
+		return
+	}
+	for _, idx := range src.Indices {
+		dst.Indices = append(dst.Indices, base+idx)
+	}
+}

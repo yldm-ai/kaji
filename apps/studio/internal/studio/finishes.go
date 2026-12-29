@@ -637,3 +637,46 @@ func splitMaterialWithMesh(scene *scenemodel.Built, p *scenemodel.Part, meshID u
 	*p = scenemodel.Part{Mesh: p.Mesh, Material: p.Material, MeshID: meshID, MaterialID: uint32(scene.Materials), VertexColors: p.VertexColors}
 	scene.Materials++
 }
+
+// dedupeOfficeHeroTextures shares each staff_<model>_0 1024x1024 albedo texture onto the
+// matching outlined cast hero (and 2F lobby hero statues) in office mode. Because
+// maxStudioTextureDim already caps 2048x2048 hero albedos to 1024x1024 on GPU upload,
+// reusing the pre-downscaled 1024x1024 staff texture avoids uploading 6 duplicate 5.33 MB
+// textures (-32 MB VRAM) and skips 6x 2048x2048 JPEG decodes + CPU box-downscales.
+func dedupeOfficeHeroTextures(scene *scenemodel.Built) {
+	staffAlbedo := make(map[string]*scenemodel.Texture, len(staffModels))
+	for _, m := range staffModels {
+		id := staffID(m, 0)
+		for _, d := range scene.Drawables {
+			if d.Object != id {
+				continue
+			}
+			for i := range d.Parts {
+				if tx := d.Parts[i].Material.BaseColorTexture; tx != nil && tx.Name != "" {
+					staffAlbedo[tx.Name] = tx
+					break
+				}
+			}
+			break
+		}
+	}
+	if len(staffAlbedo) == 0 {
+		return
+	}
+	for _, d := range scene.Drawables {
+		switch d.Object {
+		case "mira", "ken", "luna", "hire1", "hire2", "hire3", "prop_lobby_ken", "prop_lobby_luna":
+		default:
+			continue
+		}
+		for i := range d.Parts {
+			tx := d.Parts[i].Material.BaseColorTexture
+			if tx == nil {
+				continue
+			}
+			if shared := staffAlbedo[tx.Name]; shared != nil {
+				d.Parts[i].Material.BaseColorTexture = shared
+			}
+		}
+	}
+}

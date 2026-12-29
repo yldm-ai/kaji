@@ -297,19 +297,22 @@ func (s *Store) DeleteBoardCard(id string) error {
 // scanJSONRows decodes the JSON records of rows of id and data from table, without those that do not parse, and closes rows.
 func scanJSONRows[T any](s *Store, table string, rows *sql.Rows) ([]T, error) {
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	var out []T
-	var id string
-	var raw sql.RawBytes
+	var id, raw string
+	scanArgs := []any{&id, &raw}
 	for rows.Next() {
-		if err := rows.Scan(&id, &raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
-		var v T
-		if err := unmarshalStoreJSON(raw, &v); err != nil {
+		var zero T
+		out = append(out, zero)
+		if err := unmarshalStoreJSONStringWith(bp, raw, &out[len(out)-1]); err != nil {
+			out = out[:len(out)-1]
 			s.tellUnreadable(table, id, err)
 			continue
 		}
-		out = append(out, v)
 	}
 	return out, rows.Err()
 }

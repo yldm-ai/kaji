@@ -194,7 +194,7 @@ func (s *Store) PrincipalForCredential(credential string) (protocol.AccessPrinci
 		}
 		gen = g
 	}
-	var raw []byte
+	var raw string
 	var err error
 	hash := HashSecret(credential)
 	if s.stmts != nil && s.stmts.principalForCredential != nil {
@@ -209,7 +209,7 @@ func (s *Store) PrincipalForCredential(credential string) (protocol.AccessPrinci
 		return protocol.AccessPrincipal{}, false, err
 	}
 	var p protocol.AccessPrincipal
-	if err := json.Unmarshal(raw, &p); err != nil {
+	if err := unmarshalStoreJSONString(raw, &p); err != nil {
 		return p, true, err
 	}
 	if s.cache != nil {
@@ -229,7 +229,7 @@ func (s *Store) GetPrincipal(id string) (protocol.AccessPrincipal, bool, error) 
 		}
 	}
 	var (
-		raw []byte
+		raw string
 		err error
 	)
 	if s.stmts != nil && s.stmts.getPrincipal != nil {
@@ -244,7 +244,7 @@ func (s *Store) GetPrincipal(id string) (protocol.AccessPrincipal, bool, error) 
 		return protocol.AccessPrincipal{}, false, err
 	}
 	var p protocol.AccessPrincipal
-	if err := json.Unmarshal(raw, &p); err != nil {
+	if err := unmarshalStoreJSONString(raw, &p); err != nil {
 		return p, true, err
 	}
 	if s.cache != nil {
@@ -304,17 +304,19 @@ func (s *Store) ListPrincipals() ([]protocol.AccessPrincipal, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	out := []protocol.AccessPrincipal{}
-	var raw sql.RawBytes
+	var raw string
+	scanArgs := []any{&raw}
 	for rows.Next() {
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
-		var p protocol.AccessPrincipal
-		if err := json.Unmarshal(raw, &p); err != nil {
+		out = append(out, protocol.AccessPrincipal{})
+		if err := unmarshalStoreJSONStringWith(bp, raw, &out[len(out)-1]); err != nil {
 			return nil, err
 		}
-		out = append(out, p)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

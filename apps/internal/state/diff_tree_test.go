@@ -62,6 +62,22 @@ README.md +1 -1 modified (f:README.md)
 	}
 }
 
+// The working tree has two entries of a file that is staged in part.
+func TestBuildDiffTreeAddsUpStagedAndUnstaged(t *testing.T) {
+	got := renderTree(BuildDiffTree([]protocol.CheckoutDiffFile{
+		{Path: "pkg/a.go", Status: "added", Staged: true, Additions: 20, Deletions: 1},
+		{Path: "pkg/b.go", Status: "modified", Additions: 100},
+		{Path: "pkg/a.go", Status: "modified", Additions: 3, Deletions: 2},
+	}))
+	want := `pkg/ +123 -3 (d:pkg)
+  a.go +23 -3 added (f:pkg/a.go)
+  b.go +100 -0 modified (f:pkg/b.go)
+`
+	if got != want {
+		t.Fatalf("tree:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestBuildDiffTreeKeepsFileAndFolderOfOnePathApart(t *testing.T) {
 	// A staged and an unstaged entry of one file show once; a file replaced by a folder of the same name shows both.
 	files := []protocol.CheckoutDiffFile{
@@ -70,8 +86,8 @@ func TestBuildDiffTreeKeepsFileAndFolderOfOnePathApart(t *testing.T) {
 		{Path: "lib/a.go", Status: "modified", Additions: 2},
 	}
 	got := renderTree(BuildDiffTree(files))
-	want := `lib/ +1 -0 (d:lib)
-  a.go +1 -0 added (f:lib/a.go)
+	want := `lib/ +3 -0 (d:lib)
+  a.go +3 -0 added (f:lib/a.go)
 lib +0 -1 deleted (f:lib)
 `
 	if got != want {

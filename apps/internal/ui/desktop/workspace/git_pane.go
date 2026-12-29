@@ -96,6 +96,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 	ops := workspace.NewGitOps(cx, app, refresh, selection)
+	history := new(core.Ref)
 
 	graphCommits := core.NewMemoFunc(cx, func() []commitgraph.Commit {
 		raw := app.GitCommits.Get()
@@ -378,7 +379,9 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 										}
 										return protocol.PullRequestInfo{}
 									}
+									card := new(core.Ref)
 									return core.View{
+										Ref:   card,
 										Style: core.Style{Gap: 8, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
 										Children: []core.Node{
 											core.View{
@@ -537,8 +540,9 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 												},
 											},
 											prThreadsLink(cx, app),
-											ops.TimelineSection(cx),
+											ops.TimelineSection(cx, card),
 											motion.Reveal{
+												In:   card,
 												When: showPRActivity.Get,
 												Then: func(cx *core.Scope) core.Node {
 													return core.Scroll{
@@ -765,7 +769,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 			},
 
 			// Unified forge, Linear and Jira task drawer, which the header's ⋯ → Tasks opens.
-			core.Show{
+			motion.Reveal{
 				When: func() bool { return app.TaskDrawer.Get() != "" },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
@@ -865,6 +869,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 
 			// Commit Graph
 			core.View{
+				Ref:   history,
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				Children: []core.Node{
 					core.View{
@@ -888,7 +893,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						Empty:      commitsEmptyState(cx, app),
 						Style:      core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 					},
-					ops.CommitDiffPanel(cx, selection),
+					ops.CommitDiffPanel(cx, history, selection),
 				},
 			},
 			ops.CheckDetailsDialog(cx),

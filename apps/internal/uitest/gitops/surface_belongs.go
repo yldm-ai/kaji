@@ -102,11 +102,11 @@ func startSlowGit(t *testing.T, daemonURL string) *slowGit {
 	return h
 }
 
-// hold keeps the answers back from now on, and answer lets them through, as failures when refuses is set.
+// hold keeps the answers back from now on and refuses none of them, and answer lets them through, as failures when refuses is set.
 func (h *slowGit) hold() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.gate = make(chan struct{})
+	h.gate, h.refuses = make(chan struct{}), false
 }
 
 func (h *slowGit) answer(refuses bool) {
@@ -204,9 +204,10 @@ func GitSurfaceBelongsToWorkspace(t *testing.T) {
 	app.Settle()
 	app.Screenshot("git-surface/commits-failed")
 
-	// 3. Another try reads it.
-	host.answer(false)
+	// 3. Another try reads it. The answers are held back until the press, or a refresh of the app could read it first and take the button away.
+	host.hold()
 	app.Press("id:git-commits-retry")
+	host.answer(false)
 	app.WaitFor("id:git-commit-graph >> text:chore: start the shop", 10*time.Second)
 	fixture.ShowDocument(app, "diff")
 	app.WaitFor(file, 10*time.Second)

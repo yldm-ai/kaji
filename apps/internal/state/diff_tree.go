@@ -13,7 +13,7 @@ import (
 
 type diffTreeScratch struct {
 	dirs      map[string]int
-	seen      map[string]struct{}
+	seen      map[string]int // the nodes of the files by path
 	nodes     []*DiffTreeNode
 	keyOff    []int
 	parentIdx []int
@@ -24,7 +24,7 @@ var diffTreeScratchPool = sync.Pool{
 	New: func() any {
 		return &diffTreeScratch{
 			dirs: make(map[string]int, 128),
-			seen: make(map[string]struct{}, 256),
+			seen: make(map[string]int, 256),
 		}
 	},
 }
@@ -40,7 +40,7 @@ type DiffTreeNode struct {
 	Dir  bool
 	// Status is a file's diff status; folders have none.
 	Status string
-	// Additions and Deletions are a file's line counts, summed over a folder's files.
+	// Additions and Deletions are a file's line counts, those of its staged and its unstaged change together, summed over a folder's files.
 	Additions, Deletions int
 	// Generated marks a generated file, or a folder holding only generated files, which the tree greys and sorts after its siblings.
 	Generated bool
@@ -114,13 +114,14 @@ func BuildDiffTree(files []protocol.CheckoutDiffFile) []*DiffTreeNode {
 		if p == "" {
 			continue
 		}
-		if _, dup := seen[p]; dup {
+		if at, dup := seen[p]; dup {
+			sc.nodes[at].Additions += f.Additions
+			sc.nodes[at].Deletions += f.Deletions
 			continue
 		}
-		seen[p] = struct{}{}
 		parent, name := path.Split(p)
 		dirIdx := dirOf(strings.TrimSuffix(parent, "/"))
-		allocNode(DiffTreeNode{Name: name, Path: p, Status: f.Status, Additions: f.Additions, Deletions: f.Deletions, Generated: f.Generated}, dirIdx)
+		seen[p], _ = allocNode(DiffTreeNode{Name: name, Path: p, Status: f.Status, Additions: f.Additions, Deletions: f.Deletions, Generated: f.Generated}, dirIdx)
 		sc.keyOff = append(sc.keyOff, keyBuf.Len())
 		keyBuf.WriteString("f:")
 		keyBuf.WriteString(p)

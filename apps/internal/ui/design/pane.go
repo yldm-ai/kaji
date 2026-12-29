@@ -32,13 +32,11 @@ func Pane(cx *core.Scope, app *state.AppState) core.Node {
 		g := observe(cx, app, d, dir)
 		style := fill
 		style.Animated = motion.Swap(cx, func() { d.Source.Get() })
-		ref := new(core.Ref)
-		motion.Reflow(cx, ref, func() { d.Pending.Get(); d.Element.Get() })
-		return core.View{Ref: ref, TestID: "design-pane", Style: style, Children: []core.Node{
+		return core.View{TestID: "design-pane", Style: style, Children: []core.Node{
 			core.Show{When: func() bool { return g.problem.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "design-problem", Style: core.Style{Padding: core.Symmetric(6, 12), FlexShrink: core.NoShrink}, Children: []core.Node{theme.Textf(g.problem.Get, 12, ui.Medium, ui.ColorsOf(cx).Muted)}}
 			}},
-			core.Show{When: func() bool { return d.Pending.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+			motion.Reveal{When: func() bool { return d.Pending.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Direction: core.Row, Gap: 6, Padding: core.Symmetric(4, 12), AlignItems: core.AlignCenter},
 					Children: []core.Node{
 						// The name goes to a line of its own where both do not fit beside the actions.

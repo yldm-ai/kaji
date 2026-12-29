@@ -97,7 +97,7 @@ func compactionCard(cx *core.Scope, app *state.AppState, sessionID func() string
 					}
 				},
 			},
-			core.Show{When: kept.Open, Then: func(cx *core.Scope) core.Node {
+			motion.Reveal{When: kept.Open, Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "compaction-kept", Style: core.Style{Padding: core.Symmetric(4, 8)}, Children: []core.Node{
 					reading.Text(cx, app, ui.TextView{MarkdownFunc: kept.Text, Selectable: true}),
 				}}

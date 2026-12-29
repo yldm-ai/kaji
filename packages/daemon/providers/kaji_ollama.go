@@ -18,6 +18,9 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/nsgo-dev/nsgo-agio/agent/builtin"
 	"github.com/ollama/ollama/api"
 	"github.com/ollama/ollama/openai"
@@ -246,7 +249,8 @@ func (t *ollamaTurn) RoundTrip(req *http.Request) (*http.Response, error) {
 			return
 		}
 		if err != nil {
-			err = out.event(openai.NewError(http.StatusInternalServerError, err.Error()))
+			errResp := openai.NewError(http.StatusInternalServerError, err.Error())
+			err = out.event(&errResp)
 		} else {
 			_, err = io.WriteString(pw, "data: [DONE]\n\n")
 		}
@@ -283,6 +287,8 @@ func (b ollamaBody) Close() error {
 	return b.ReadCloser.Close()
 }
 
+var ollamaJSONOpts = jsonv1.DefaultOptionsV1()
+
 // ollamaStream writes the answers of Ollama's chat address as the events of an OpenAI stream, as Ollama's own server does for the address it stands in for.
 type ollamaStream struct {
 	w     io.Writer
@@ -291,17 +297,18 @@ type ollamaStream struct {
 	// begun is whether the first event is out, and called whether a tool call is.
 	begun, called bool
 	buf           bytes.Buffer
-	enc           *json.Encoder
+	enc           *jsontext.Encoder
 }
 
 func (s *ollamaStream) event(v any) error {
 	if s.enc == nil {
 		s.buf.Grow(512)
-		s.enc = json.NewEncoder(&s.buf)
+		s.enc = jsontext.NewEncoder(&s.buf, ollamaJSONOpts)
 	}
 	s.buf.Reset()
 	s.buf.WriteString("data: ")
-	if err := s.enc.Encode(v); err != nil {
+	s.enc.Reset(&s.buf, ollamaJSONOpts)
+	if err := jsonv2.MarshalEncode(s.enc, v); err != nil {
 		return err
 	}
 	s.buf.WriteByte('\n')
@@ -312,7 +319,9 @@ func (s *ollamaStream) event(v any) error {
 func (s *ollamaStream) write(r api.ChatResponse) error {
 	first := !s.begun
 	s.begun = true
-	for _, c := range openai.ToStreamChunks(s.id, r, first) {
+	chunks := openai.ToStreamChunks(s.id, r, first)
+	for i := range chunks {
+		c := &chunks[i]
 		s.called = s.called || len(c.Choices[0].Delta.ToolCalls) > 0
 		if err := s.event(c); err != nil {
 			return err
@@ -322,10 +331,10 @@ func (s *ollamaStream) write(r api.ChatResponse) error {
 		return nil
 	}
 	end := openai.FinishChunk(s.id, r, s.called)
-	if err := s.event(end); err != nil || !s.usage {
+	if err := s.event(&end); err != nil || !s.usage {
 		return err
 	}
 	usage := openai.ToUsage(r)
 	end.Usage, end.Choices = &usage, []openai.ChunkChoice{}
-	return s.event(end)
+	return s.event(&end)
 }

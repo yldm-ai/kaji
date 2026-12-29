@@ -289,7 +289,7 @@ func skillReviewDialog(cx *core.Scope, review *core.Signal[*protocol.RepositoryS
 					},
 				},
 			},
-			core.Show{
+			motion.Reveal{
 				When: func() bool { return open.Get() == key },
 				Then: func(cx *core.Scope) core.Node {
 					if item().Omitted {

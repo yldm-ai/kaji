@@ -23,13 +23,12 @@ func Console(cx *core.Scope, app *state.AppState, details, message func() bool, 
 		}
 		return 45 + 40
 	})
-	ref := new(core.Ref)
-	motion.Reflow(cx, ref, func() {
+	desk := &core.Ref{}
+	motion.Reflow(cx, desk, func() {
 		sidebarShown.Get()
 		app.Shell.FocusMode.Get()
-		app.Shell.KeymapNotice.Get()
 	})
-	return core.View{Ref: ref, Style: core.Style{Direction: core.Row, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), Overflow: core.Hidden}, StyleFunc: func() core.Style {
+	return core.View{Ref: desk, Style: core.Style{Direction: core.Row, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), Overflow: core.Hidden}, StyleFunc: func() core.Style {
 		return core.Style{Margin: core.Edges{Left: inset()}, Background: colors.Background()}
 	}, Children: []core.Node{
 		motion.QuietSky(colors.Accent), core.Show{When: func() bool { return details() || sidebarShown.Get() }, Then: func(cx *core.Scope) core.Node { return desksidebar.ToolStripe(cx, app) }},

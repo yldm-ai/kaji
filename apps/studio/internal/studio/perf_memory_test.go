@@ -675,8 +675,8 @@ func TestStudioMemoryAndLoadOptimizations(t *testing.T) {
 	if heroTris > 1_200_000 {
 		t.Errorf("office cast hero triangles = %d, want <= 1,200,000", heroTris)
 	}
-	if displayGPUBytes > 85<<20 {
-		t.Errorf("office display texture GPU bytes = %.1f MB, want <= 85 MB", float64(displayGPUBytes)/(1<<20))
+	if displayGPUBytes > 30<<20 {
+		t.Errorf("office display texture GPU bytes = %.1f MB, want <= 30 MB", float64(displayGPUBytes)/(1<<20))
 	}
 	if monitorScreens > 10 && len(monitorMeshIDs) >= monitorScreens/2 {
 		t.Errorf("monitor screens did not share UV-remapped meshes: %d unique MeshIDs for %d screens", len(monitorMeshIDs), monitorScreens)
@@ -762,6 +762,85 @@ func TestStudioMemoryAndLoadOptimizations(t *testing.T) {
 	}
 	if office2F.Models["prop_meeting_0"] != nil || office2F.Objects["prop_meeting_0"] != nil {
 		t.Errorf("office 2F should prune permanently-hidden prop_meeting_0 (prop_round_table.glb)")
+	}
+
+	// Verify Round 6 invariants:
+	// (a) Office cast heroes (and 2F lobby statues) reuse the pre-downscaled 1024x1024 staff_<model> albedos.
+	// (b) Static scene drawables (shades, office_ceiling, skyline, static room parts) are compacted cleanly.
+	checkHeroStaffSharing := func(label string, b *scenemodel.Built, extraHeroes ...[2]string) {
+		t.Helper()
+		albedoOf := func(obj string) *scenemodel.Texture {
+			for _, d := range b.Drawables {
+				if d.Object != obj {
+					continue
+				}
+				for i := range d.Parts {
+					if tx := d.Parts[i].Material.BaseColorTexture; tx != nil {
+						return tx
+					}
+				}
+			}
+			return nil
+		}
+		for _, m := range staffModels {
+			heroObj := castModels[m]
+			staffObj := staffID(m, 0)
+			if ht, st := albedoOf(heroObj), albedoOf(staffObj); ht == nil || st == nil || ht != st {
+				t.Errorf("%s: hero %s albedo (%p) does not share staff %s albedo (%p)", label, heroObj, ht, staffObj, st)
+			}
+		}
+		for _, pair := range extraHeroes {
+			if ht, st := albedoOf(pair[0]), albedoOf(pair[1]); ht == nil || st == nil || ht != st {
+				t.Errorf("%s: exhibit %s albedo (%p) does not share staff %s albedo (%p)", label, pair[0], ht, pair[1], st)
+			}
+		}
+	}
+	checkHeroStaffSharing("1F", office1F)
+	checkHeroStaffSharing("2F", office2F, [2]string{"prop_lobby_ken", staffID("ken", 0)}, [2]string{"prop_lobby_luna", staffID("luna", 0)})
+
+	if len(office1F.Drawables) > 4500 {
+		t.Errorf("office 1F drawable count = %d, want <= 4500 after static compaction", len(office1F.Drawables))
+	}
+	if len(office2F.Drawables) > 4500 {
+		t.Errorf("office 2F drawable count = %d, want <= 4500 after static compaction", len(office2F.Drawables))
+	}
+	shadeCounts := map[string]int{}
+	shadeMeshIDs := map[uint32]bool{}
+	ceilingDrawables := 0
+	for _, d := range office1F.Drawables {
+		if strings.HasPrefix(d.Object, "shade") {
+			shadeCounts[d.Object]++
+			for i := range d.Parts {
+				shadeMeshIDs[d.Parts[i].MeshID] = true
+			}
+		}
+		if d.Object == "office_ceiling" {
+			ceilingDrawables++
+		}
+	}
+	if len(shadeCounts) == 0 || len(shadeMeshIDs) != 1 {
+		t.Errorf("office 1F shades: %d objects using %d MeshIDs, want 1 shared MeshID", len(shadeCounts), len(shadeMeshIDs))
+	}
+	for obj, n := range shadeCounts {
+		if n != 1 {
+			t.Errorf("office 1F %s has %d drawables, want 1 merged drawable", obj, n)
+			break
+		}
+	}
+	if ceilingDrawables == 0 || ceilingDrawables > 16 {
+		t.Errorf("office 1F office_ceiling has %d drawables, want 1..16", ceilingDrawables)
+	}
+	campusShadeCounts := map[string]int{}
+	for _, d := range campus.Drawables {
+		if strings.HasPrefix(d.Object, "shade") {
+			campusShadeCounts[d.Object]++
+		}
+	}
+	for obj, n := range campusShadeCounts {
+		if n != 1 {
+			t.Errorf("campus %s has %d drawables, want 1 merged drawable", obj, n)
+			break
+		}
 	}
 
 	// 3. separateDisplays drops unused studio-milestones / studio-review template pixel buffers,

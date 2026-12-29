@@ -579,10 +579,11 @@ func (g *GitOps) RenameForm(cx *core.Scope) core.Node {
 	}
 }
 
-// CommitDiffPanel shows the selected commit's files beneath the graph.
-func (g *GitOps) CommitDiffPanel(cx *core.Scope, selection *ui.Selection) core.Node {
+// CommitDiffPanel shows the selected commit's files beneath the graph, in the view they share.
+func (g *GitOps) CommitDiffPanel(cx *core.Scope, in *core.Ref, selection *ui.Selection) core.Node {
 	colors := ui.ColorsOf(cx)
 	return motion.Reveal{
+		In:   in,
 		When: func() bool { return g.commit.Get() != "" },
 		Then: func(cx *core.Scope) core.Node {
 			cd := func() *protocol.CommitDiffResponse { return g.commitDiff.Get() }
@@ -781,10 +782,11 @@ func (g *GitOps) CheckDetailsDialog(cx *core.Scope) core.Node {
 	}
 }
 
-// TimelineSection lists the pull request's reviews and comments (Paseo's pull_request_timeline).
-func (g *GitOps) TimelineSection(cx *core.Scope) core.Node {
+// TimelineSection lists the pull request's reviews and comments (Paseo's pull_request_timeline) in the view of its card.
+func (g *GitOps) TimelineSection(cx *core.Scope, in *core.Ref) core.Node {
 	colors := ui.ColorsOf(cx)
 	return motion.Reveal{
+		In:   in,
 		When: g.showTimeline.Get,
 		Then: func(cx *core.Scope) core.Node {
 			return core.Show{

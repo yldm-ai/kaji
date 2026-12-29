@@ -88,3 +88,35 @@ func TestSelectedSessionAndWorkspaceMemoIsolation(t *testing.T) {
 		t.Fatalf("ForEachWorkspaceSession(ws-1) = %v, want [s-1 s-3]", gotIDs)
 	}
 }
+
+// What a caller got stays what it was: a git command that runs in the background reads the folder after the user went on to other workspaces.
+func TestTheSelectionACallerHoldsDoesNotChange(t *testing.T) {
+	root := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	t.Cleanup(root.Dispose)
+
+	app := NewAppState(root, BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+	var workspaces []protocol.Workspace
+	var sessions []protocol.SessionSnapshot
+	for i := range 4 {
+		workspaces = append(workspaces, protocol.Workspace{ID: fmt.Sprintf("ws-%d", i), Cwd: fmt.Sprintf("/%d", i)})
+		sessions = append(sessions, protocol.SessionSnapshot{ID: fmt.Sprintf("s-%d", i), WorkspaceID: workspaces[i].ID})
+	}
+	app.Workspaces.Set(workspaces)
+	app.Sessions.Set(sessions)
+	var heldWorkspaces []*protocol.Workspace
+	var heldSessions []*protocol.SessionSnapshot
+	for i := range workspaces {
+		app.SelectedWorkspaceID.Set(workspaces[i].ID)
+		app.SelectedSessionID.Set(sessions[i].ID)
+		heldWorkspaces = append(heldWorkspaces, app.SelectedWorkspace())
+		heldSessions = append(heldSessions, app.SelectedSession())
+	}
+	for i := range workspaces {
+		if got := heldWorkspaces[i]; got.ID != workspaces[i].ID || got.Cwd != workspaces[i].Cwd {
+			t.Errorf("the workspace taken as %s is now %s in %s", workspaces[i].ID, got.ID, got.Cwd)
+		}
+		if got := heldSessions[i].ID; got != sessions[i].ID {
+			t.Errorf("the session taken as %s is now %s", sessions[i].ID, got)
+		}
+	}
+}

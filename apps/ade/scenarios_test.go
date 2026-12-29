@@ -215,6 +215,7 @@ func TestRemoteDesktopFallsBackToFrames(t *testing.T) {
 func TestRemoteDesktopEncoderFails(t *testing.T)     { hosts.RemoteDesktopEncoderFails(t) }
 func TestRemoteDesktopShowsDevice(t *testing.T)      { hosts.RemoteDesktopShowsDevice(t) }
 func TestRemoteDesktopStartsSimulators(t *testing.T) { hosts.RemoteDesktopStartsSimulators(t) }
+func TestRemoteDesktopTinydroidPage(t *testing.T)    { hosts.TinydroidPageOpensWhereItRuns(t) }
 func TestRemoteDesktopSettingsSwitch(t *testing.T)   { hosts.RemoteDesktopSettingsSwitch(t) }
 func TestRemoteDesktopGrants(t *testing.T)           { hosts.RemoteDesktopGrants(t) }
 func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
@@ -439,5 +440,7 @@ func TestKajiDesktopNavigation(t *testing.T) { acceptance.DesktopNavigation(t) }
 func TestKajiWindowPartsByKey(t *testing.T)  { acceptance.WindowPartsByKey(t) }
 func TestKajiTerminalSplits(t *testing.T)    { acceptance.TerminalSplits(t) }
 func TestKajiTerminalLook(t *testing.T)      { acceptance.TerminalLook(t) }
+
+func TestKajiSlidesStayInTheirPlace(t *testing.T) { acceptance.SlidesStayInTheirPlace(t) }
 
 func TestKajiSiteShots(t *testing.T) { site.Shots(t) }

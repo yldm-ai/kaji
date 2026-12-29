@@ -14,6 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 // hostsTab is the Hosts tab: every computer the app knows with its live load.
@@ -109,8 +110,17 @@ func hostWords(cx *core.Scope, app *state.AppState, node func() state.Node) func
 	}
 }
 
-// hostPlace says that n is the current host, through which one it is linked, or how it is reached.
+// hostPlace says that n is the current host, through which one it is linked, or how it is reached. One of several with the same name says its address instead.
 func hostPlace(cx *core.Scope, app *state.AppState, n state.Node) string {
+	if n.Hub {
+		h := state.HostEntry{ID: n.ID, Name: n.Name, URL: n.URL}
+		if anytls.IsURI(n.URL) {
+			h.Transport = state.HostTransportAnyTLS
+		}
+		if address := hostview.Address(app, h); address != "" {
+			return address
+		}
+	}
 	switch {
 	case n.Through != "":
 		return locales.PhHostLinked(cx, app.LinkedBy(n))

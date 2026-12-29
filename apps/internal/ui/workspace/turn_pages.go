@@ -47,7 +47,7 @@ func turnPages(cx *core.Scope, app *state.AppState, pages func() []string) core.
 					core.Show{When: open.Get, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.ChevronDown, 12, colors.Muted) }, Else: func(*core.Scope) core.Node { return theme.Icon(lucide.ChevronRight, 12, colors.Muted) }},
 				},
 			},
-			core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
+			motion.Reveal{When: open.Get, Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "reply-pages-list", Style: core.Style{MaxWidth: core.Pct(100), Padding: core.Edges{Left: 17}}, Children: []core.Node{
 					core.Each(pages, func(p string) string { return p }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
 						page := core.Untracked(cx, item)

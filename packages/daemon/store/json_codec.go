@@ -114,13 +114,27 @@ var storeJSONDecScratchPool = sync.Pool{
 	},
 }
 
-func unmarshalStoreJSONString(data string, dst any) error {
-	bp := storeJSONDecScratchPool.Get().(*[]byte)
-	buf := append((*bp)[:0], data...)
-	err := jsonv2.Unmarshal(buf, dst, storeJSONUnmarshalOptions)
-	if cap(buf) <= 256*1024 {
-		*bp = buf[:0]
-		storeJSONDecScratchPool.Put(bp)
+func getStoreJSONDecScratch() *[]byte {
+	return storeJSONDecScratchPool.Get().(*[]byte)
+}
+
+func putStoreJSONDecScratch(bp *[]byte) {
+	if bp == nil || cap(*bp) > 256*1024 {
+		return
 	}
+	*bp = (*bp)[:0]
+	storeJSONDecScratchPool.Put(bp)
+}
+
+func unmarshalStoreJSONStringWith(bp *[]byte, data string, dst any) error {
+	buf := append((*bp)[:0], data...)
+	*bp = buf
+	return jsonv2.Unmarshal(buf, dst, storeJSONUnmarshalOptions)
+}
+
+func unmarshalStoreJSONString(data string, dst any) error {
+	bp := getStoreJSONDecScratch()
+	err := unmarshalStoreJSONStringWith(bp, data, dst)
+	putStoreJSONDecScratch(bp)
 	return err
 }

@@ -47,52 +47,125 @@ var shortcutSessionsPool = sync.Pool{
 	},
 }
 
+type matchingSessionsScratch struct {
+	workspaces map[string]string
+	hits       []sessionHit
+	keys       []shortcutSortKey
+}
+
+var matchingSessionsPool = sync.Pool{
+	New: func() any {
+		return &matchingSessionsScratch{
+			workspaces: make(map[string]string, 128),
+		}
+	},
+}
+
 // Start from the filtered sections so a session cannot reveal a workspace hidden by a label or source filter.
 func matchingSessions(query string, sections []state.SidebarSection, sessions []protocol.SessionSnapshot) []sessionHit {
 	matcher := state.NewSearchMatcher(query)
-	if matcher.Empty() {
+	if matcher.Empty() || len(sections) == 0 || len(sessions) == 0 {
 		return nil
 	}
-	totalWS := 0
-	for i := range sections {
-		totalWS += len(sections[i].Workspaces)
-	}
-	workspaces := make(map[string]string, totalWS)
+	sc := matchingSessionsPool.Get().(*matchingSessionsScratch)
+	defer func() {
+		clear(sc.workspaces)
+		clear(sc.hits)
+		sc.hits = sc.hits[:0]
+		sc.keys = sc.keys[:0]
+		matchingSessionsPool.Put(sc)
+	}()
+	workspaces := sc.workspaces
 	for i := range sections {
 		ws := sections[i].Workspaces
 		for j := range ws {
 			workspaces[ws[j].ID] = ws[j].Title
 		}
 	}
-	terms := state.SearchTerms(query)
-	var hits []sessionHit
+	if len(workspaces) == 0 {
+		return nil
+	}
+	var terms []string
+	var termsLoaded bool
+	getTerms := func() []string {
+		if !termsLoaded {
+			terms = state.SearchTerms(query)
+			termsLoaded = true
+		}
+		return terms
+	}
+	hits := sc.hits[:0]
+	keys := sc.keys[:0]
 	for i := range sessions {
 		s := &sessions[i]
 		if s.Archived {
 			continue
 		}
 		workspace, visible := workspaces[s.WorkspaceID]
-		if !visible || !matcher.MatchesSession(s) {
+		if !visible {
+			continue
+		}
+		matched, field := matcher.MatchSessionDetail(s)
+		if !matched {
 			continue
 		}
 		title := strings.TrimSpace(s.Title)
+		derived := false
 		if title == "" {
 			title = protocol.DeriveSessionTitle(s.LastUserText)
+			derived = true
 		}
 		hit := sessionHit{id: s.ID, title: title, workspace: workspace, updated: s.UpdatedAt}
-		if !matcher.Matches(title) {
-			if matcher.Matches(s.LastUserText) {
-				hit.excerpt = protocol.SearchSnippet(s.LastUserText, terms, 56)
-			} else if matcher.Matches(s.LastAssistantText) {
-				hit.excerpt = protocol.SearchSnippet(s.LastAssistantText, terms, 56)
+		switch {
+		case field == 1 && !derived:
+			// Single-term matched the non-empty title directly: no excerpt needed.
+		case field == 2 && !derived:
+			// Single-term did not match Title, matched LastUserText.
+			hit.excerpt = protocol.SearchSnippet(s.LastUserText, getTerms(), 56)
+		case field == 3 && !derived:
+			// Single-term did not match Title or LastUserText, matched LastAssistantText.
+			hit.excerpt = protocol.SearchSnippet(s.LastAssistantText, getTerms(), 56)
+		default:
+			if !matcher.Matches1(title) {
+				if matcher.Matches1(s.LastUserText) {
+					hit.excerpt = protocol.SearchSnippet(s.LastUserText, getTerms(), 56)
+				} else if matcher.Matches1(s.LastAssistantText) {
+					hit.excerpt = protocol.SearchSnippet(s.LastAssistantText, getTerms(), 56)
+				}
 			}
 		}
+		idx := len(hits)
 		hits = append(hits, hit)
+		t := s.UpdatedAt
+		keys = append(keys, shortcutSortKey{idx: idx, sec: t.Unix(), nsec: int32(t.Nanosecond())})
 	}
-	if len(hits) > 1 {
-		slices.SortStableFunc(hits, func(a, b sessionHit) int { return b.updated.Compare(a.updated) })
+	sc.hits = hits
+	sc.keys = keys
+	if len(hits) == 0 {
+		return nil
 	}
-	return hits
+	if len(keys) > 1 {
+		slices.SortStableFunc(keys, func(a, b shortcutSortKey) int {
+			if a.sec != b.sec {
+				if b.sec < a.sec {
+					return -1
+				}
+				return 1
+			}
+			if a.nsec != b.nsec {
+				if b.nsec < a.nsec {
+					return -1
+				}
+				return 1
+			}
+			return 0
+		})
+	}
+	out := make([]sessionHit, len(keys))
+	for i, k := range keys {
+		out[i] = hits[k.idx]
+	}
+	return out
 }
 
 func searchScopes(cx *core.Scope, app *state.AppState, only *core.Signal[bool], hits func() []sessionHit) core.Node {
@@ -382,7 +455,9 @@ func sessionShortcuts(cx *core.Scope, app *state.AppState, pins *core.Persisted[
 			}, equalShortcutSessions)
 			label := func() string { return title(cx) }
 			return core.Show{When: func() bool { return len(items.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
-				return core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Top: 5, Bottom: 5}}, Children: []core.Node{
+				folds := &core.Ref{}
+				motion.Fold(cx, folds, func() bool { return !collapsed() })
+				return core.View{Ref: folds, Style: core.Style{Gap: 1, Padding: core.Edges{Top: 5, Bottom: 5}}, Children: []core.Node{
 					motion.Button{TestID: "sidebar-" + key, LabelFunc: label, Expanded: func() bool { return !collapsed() }, OnPress: func(core.PressEvent) { app.Shell.ToggleSection("sessions:" + key); limit.Set(3) },
 						Style:     core.Style{Direction: core.Row, Gap: 5, Height: core.Pt(25), AlignItems: core.AlignCenter, Padding: core.Symmetric(0, 7), CornerRadius: 6},
 						StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },

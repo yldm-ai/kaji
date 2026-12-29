@@ -88,6 +88,33 @@ func TestCreateFromTemplateCreatesFilesSkillsAndPausedSchedules(t *testing.T) {
 	}
 }
 
+// TestTemplatesPromiseNoTrigger: a bot made from a template gets the template's schedules and its connectors, switched off. Nothing comes of the template's events, so its texts promise reports on events only for a connector that brings them, and only once it is on.
+func TestTemplatesPromiseNoTrigger(t *testing.T) {
+	for _, tmpl := range BuiltinTemplates() {
+		svc, schedules := newTestBotsService(t)
+		bot, err := svc.CreateBot(protocol.BotCreateRequest{TemplateID: tmpl.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		conns, err := svc.ListConnectors(bot.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(*schedules) != len(tmpl.Schedules) || len(conns) != len(tmpl.Connectors) || slices.ContainsFunc(conns, func(c protocol.BotConnector) bool { return c.Enabled }) {
+			t.Errorf("%s: %d schedules, connectors %+v", tmpl.ID, len(*schedules), conns)
+		}
+		for _, ev := range tmpl.Events {
+			want := "When you ask"
+			if protocol.BotConnectorKind(ev.Source).Inbound() {
+				want = "once the connector is on"
+			}
+			if !strings.Contains(tmpl.Reports, want) {
+				t.Errorf("%s has nothing that starts it %q, but reports %q", tmpl.ID, ev.Name, tmpl.Reports)
+			}
+		}
+	}
+}
+
 // TestUnreadableMemoryIsNotReplaced: a file that cannot be read just then, such as when the daemon has too many files open, is not an empty one.
 func TestUnreadableMemoryIsNotReplaced(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Getuid() == 0 {

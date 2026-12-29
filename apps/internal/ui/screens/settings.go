@@ -336,8 +336,10 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 		})
 	}
 
+	screen := new(core.Ref)
 	return core.View{
 		TestID: "screen-settings",
+		Ref:    screen,
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 
 		Children: []core.Node{
@@ -352,6 +354,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 				Then: func(cx *core.Scope) core.Node { return settingsHostSwitcher(cx, app) },
 			}),
 			motion.Reveal{
+				In:   screen,
 				When: listShown,
 				Then: func(cx *core.Scope) core.Node { return layout.Settings(cx, app) },
 			},
@@ -526,7 +529,7 @@ func settingsOptions(cx *core.Scope, app *state.AppState, id string, icon func()
 	}
 	return core.Group{
 		settingsDisclosure(cx, id, icon, func() string { return title(cx) }, open.Get, func() { open.Set(!open.GetUntracked()) }, summary),
-		core.Show{When: open.Get, Then: rows},
+		motion.Reveal{When: open.Get, Then: rows},
 	}
 }
 

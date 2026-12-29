@@ -3,6 +3,7 @@
 package mobile
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -12,6 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 // startHostPage mounts a page of a phone that has paired hosts and is connected to none.
@@ -126,5 +128,34 @@ func TestAPairedHostIsToldApartFromALinkedOneOnItsCard(t *testing.T) {
 	app.Find("id:host-card-b")
 	if !app.Exists(address) {
 		t.Error("two computers called studio look the same")
+	}
+}
+
+// Two computers of the same name that the phone reaches through another computer show the addresses that one has for them, and never the password of a private network's server.
+func TestLinkedHostsOfOneNameAreToldApart(t *testing.T) {
+	app, s := startHostPage(t, []state.HostEntry{{ID: "a", Name: "laptop", URL: "ws://192.168.1.20:6767/ws"}}, hostsTab)
+	link := func(id, url string) protocol.ConnectedHost {
+		return protocol.ConnectedHost{ID: id, Name: "studio", URL: url, ServerID: "server-" + id, Status: "online"}
+	}
+	first := link("b", "http://100.64.0.2:6767")
+	app.Post(func() { s.HubHosts.Set([]protocol.ConnectedHost{first}) })
+	app.Settle()
+	if app.Find("id:host-card-b"); app.Exists("id:host-card-b >> text:/100.64.0.2/") {
+		t.Error("the only computer called studio shows its address")
+	}
+	private := anytls.Target{Server: "gate.example.com:443", Password: "hidden-word", Daemon: "10.0.0.7:6767"}
+	app.Post(func() {
+		s.HubHosts.Set([]protocol.ConnectedHost{first, link("c", "http://100.64.0.3:6767"), link("d", private.URI())})
+	})
+	app.Settle()
+	for id, address := range map[string]string{"b": "100.64.0.2:6767", "c": "100.64.0.3:6767", "d": "10.0.0.7:6767"} {
+		if !app.Exists("id:host-card-" + id + " >> text:/" + address + "/") {
+			t.Errorf("the card of %s does not show %s", id, address)
+		}
+	}
+	for _, text := range app.Texts() {
+		if strings.Contains(text, private.Password) {
+			t.Errorf("a password is on the screen: %q", text)
+		}
 	}
 }

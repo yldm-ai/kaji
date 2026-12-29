@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/daemon/frontmatter"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -41,16 +42,16 @@ func (c *ClaudeProvider) ListSubagentDefinitions(_ context.Context, cwd string, 
 		// Outside a repository this is cwd alone, so a session in the home directory lists the user's own only once.
 		for dir, top := cwd, repositoryRoot(cwd); ; dir = filepath.Dir(dir) {
 			if claudeDir := filepath.Join(dir, ".claude"); claudeDir != configDir {
-				add(protocol.SubagentSourceProject, scanClaudeSubagents(filepath.Join(claudeDir, "agents"), ""))
+				add(protocol.SubagentSourceProject, projectClaudeSubagents(dir))
 			}
 			if dir == top {
 				break
 			}
 		}
 	}
-	add(protocol.SubagentSourceUser, scanClaudeSubagents(filepath.Join(configDir, "agents"), ""))
+	add(protocol.SubagentSourceUser, scanClaudeSubagents(filepath.Join(configDir, "agents"), "", os.ReadFile))
 	for _, p := range enabledClaudePlugins(configDir, cwd) {
-		add(protocol.SubagentSourcePlugin, scanClaudeSubagents(filepath.Join(p.dir, "agents"), p.name))
+		add(protocol.SubagentSourcePlugin, scanClaudeSubagents(filepath.Join(p.dir, "agents"), p.name, os.ReadFile))
 	}
 	add(protocol.SubagentSourceBuiltin, claudeOwnSubagents)
 	return out, nil
@@ -63,14 +64,29 @@ func claudeMentionsSubagent(name string) bool {
 	})
 }
 
-// scanClaudeSubagents reads the subagents under dir, sorted by name. Claude Code takes a file of the project or the user only with a name and a description. In a plugin the file's own name does too, and the plugin's name and the folders below dir come before it.
-func scanClaudeSubagents(dir, plugin string) []protocol.SubagentDefinition {
+// projectClaudeSubagents reads the subagents that the project keeps in dir. Its links count only within the repository, as everybody who may look at the project sees the descriptions.
+func projectClaudeSubagents(dir string) []protocol.SubagentDefinition {
+	agents := filepath.Join(".claude", "agents")
+	if _, err := realpath.StatInRepository(dir, agents); err != nil {
+		return nil
+	}
+	return scanClaudeSubagents(filepath.Join(dir, agents), "", func(file string) ([]byte, error) {
+		name, err := filepath.Rel(dir, file)
+		if err != nil {
+			return nil, err
+		}
+		return realpath.ReadInRepository(dir, name)
+	})
+}
+
+// scanClaudeSubagents reads the subagents under dir with read, sorted by name. Claude Code takes a file of the project or the user only with a name and a description. In a plugin the file's own name does too, and the plugin's name and the folders below dir come before it.
+func scanClaudeSubagents(dir, plugin string, read func(file string) ([]byte, error)) []protocol.SubagentDefinition {
 	var out []protocol.SubagentDefinition
 	_ = fs.WalkDir(os.DirFS(dir), ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || path.Ext(p) != ".md" {
 			return nil
 		}
-		content, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p)))
+		content, err := read(filepath.Join(dir, filepath.FromSlash(p)))
 		if err != nil {
 			return nil
 		}

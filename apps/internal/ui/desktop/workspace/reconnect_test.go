@@ -159,7 +159,7 @@ func TestCommitFileLoadsBesideThatOfAnotherCommit(t *testing.T) {
 	var selection *ui.Selection
 	s, host := startLive(t, func(cx *core.Scope, app *state.AppState) core.Node {
 		selection = ui.NewSelection(cx, false)
-		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{workspace.NewGitOps(cx, app, func() {}, selection).CommitDiffPanel(cx, selection)}}
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{workspace.NewGitOps(cx, app, func() {}, selection).CommitDiffPanel(cx, new(core.Ref), selection)}}
 	})
 	host.answer(protocol.MsgCheckoutCommitDiffReq, func(req json.RawMessage) any {
 		var r struct{ Cwd, Sha string }

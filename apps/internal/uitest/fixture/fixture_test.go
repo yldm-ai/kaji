@@ -3,14 +3,30 @@
 package fixture
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func TestMain(m *testing.M) { Main(m) }
+
+// TestInstalledAgentsStayOut checks that a daemon of a scenario finds stand-ins that fail at once, whatever is installed on this computer.
+func TestInstalledAgentsStayOut(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-ins are POSIX executables")
+	}
+	for _, name := range []string{"claude", "codex", "gemini", "opencode"} {
+		if out, err := exec.Command(name, "--version").CombinedOutput(); err == nil || len(out) > 0 || errors.Is(err, exec.ErrNotFound) {
+			t.Errorf("%s is not a stand-in: %q, %v", name, out, err)
+		}
+	}
+}
 
 func TestPollImmediateAndAdaptive(t *testing.T) {
 	if !Poll(time.Second, func() bool { return true }) {

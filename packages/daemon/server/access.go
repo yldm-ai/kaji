@@ -260,7 +260,10 @@ func binaryFrameAllowed(perms sessionPermissions, raw []byte) bool {
 
 // rejectInbound replies with a permission error when the session may not run msgType.
 func (d *Daemon) rejectInbound(client *wsClient, sm protocol.SessionMessage) bool {
-	perms := client.permissions()
+	return d.rejectInboundWithPerms(client, client.permissions(), sm)
+}
+
+func (d *Daemon) rejectInboundWithPerms(client *wsClient, perms sessionPermissions, sm protocol.SessionMessage) bool {
 	if perms.allowsInbound(sm.Type) {
 		return false
 	}

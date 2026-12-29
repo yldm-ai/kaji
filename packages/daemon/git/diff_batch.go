@@ -548,16 +548,25 @@ func splitUnifiedPatchesForFiles(out string, files []protocol.CheckoutDiffFile) 
 
 	// Fast zero-string-alloc path: no path contains spaces, so each header has exact format
 	// "diff --git a/<old> b/<new>" or "diff --git <old> <new>".
-	expectedOld := make(map[string]string, batchable)
-	for i := range files {
-		f := &files[i]
-		oldP := f.Path
-		if f.OldPath != "" {
-			oldP = f.OldPath
+	// Check files in sequential order first (matching git diff's output order) and build
+	// expectedOld lazily only if an out-of-order or repeated patch header is encountered.
+	var expectedOld map[string]string
+	buildExpectedOld := func() map[string]string {
+		if expectedOld != nil {
+			return expectedOld
 		}
-		if canBatchDiffPath(oldP) && canBatchDiffPath(f.Path) {
-			expectedOld[f.Path] = oldP
+		expectedOld = make(map[string]string, batchable)
+		for i := range files {
+			f := &files[i]
+			oldP := f.Path
+			if f.OldPath != "" {
+				oldP = f.OldPath
+			}
+			if canBatchDiffPath(oldP) && canBatchDiffPath(f.Path) {
+				expectedOld[f.Path] = oldP
+			}
 		}
+		return expectedOld
 	}
 	patches := make(map[string]string, batchable)
 	const prefix = "diff --git "
@@ -570,6 +579,7 @@ func splitUnifiedPatchesForFiles(out string, files []protocol.CheckoutDiffFile) 
 		}
 		pos = idx + 1
 	}
+	fileIdx := 0
 	for pos < len(out) {
 		next := strings.Index(out[pos:], marker)
 		var sec string
@@ -593,9 +603,37 @@ func splitUnifiedPatchesForFiles(out string, files []protocol.CheckoutDiffFile) 
 				} else {
 					oldP, newP = lhs, rhs
 				}
-				if wantOld, ok := expectedOld[newP]; ok && wantOld == oldP {
+				matched := false
+				if expectedOld == nil {
+					for fileIdx < len(files) {
+						f := &files[fileIdx]
+						fOld := f.Path
+						if f.OldPath != "" {
+							fOld = f.OldPath
+						}
+						if !canBatchDiffPath(fOld) || !canBatchDiffPath(f.Path) {
+							fileIdx++
+							continue
+						}
+						if f.Path == newP && fOld == oldP {
+							matched = true
+							fileIdx++
+						}
+						break
+					}
+				}
+				if !matched {
+					if wantOld, ok := buildExpectedOld()[newP]; ok && wantOld == oldP {
+						matched = true
+					}
+				}
+				if matched {
 					// As in splitUnifiedPatches, a file that became a link, or the other way round, has two patches.
-					patches[newP] += sec
+					if prev, exists := patches[newP]; exists {
+						patches[newP] = prev + sec
+					} else {
+						patches[newP] = sec
+					}
 				}
 			}
 		}

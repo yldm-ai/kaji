@@ -76,7 +76,7 @@ func generatedAttributes(ctx context.Context, cwd string, paths []string) map[st
 
 // parseCheckAttrZ parses `git check-attr -z` output, "<path>\0<attribute>\0<value>\0" per attribute, into per-path verdicts. linguist-generated wins over linguist-vendored when both are set.
 func parseCheckAttrZ(out string) map[string]linguistAttrs {
-	res := map[string]linguistAttrs{}
+	var res map[string]linguistAttrs
 	for pos := 0; pos < len(out); {
 		i1 := strings.IndexByte(out[pos:], 0)
 		if i1 < 0 {
@@ -101,6 +101,9 @@ func parseCheckAttrZ(out string) map[string]linguistAttrs {
 		if value == "unspecified" {
 			continue
 		}
+		if res == nil {
+			res = make(map[string]linguistAttrs, 8)
+		}
 		v := res[p]
 		switch value {
 		case "unset", "false":
@@ -118,15 +121,54 @@ func parseCheckAttrZ(out string) map[string]linguistAttrs {
 	return res
 }
 
+func isGeneratedLockfile(base string) bool {
+	if len(base) < 6 {
+		return false
+	}
+	switch base[len(base)-1] {
+	case 'k':
+		switch base {
+		case "yarn.lock", "Cargo.lock", "Gemfile.lock", "poetry.lock", "uv.lock", "composer.lock", "flake.lock":
+			return true
+		}
+	case 'm':
+		return base == "go.sum"
+	case 'n':
+		return base == "package-lock.json"
+	case 'l':
+		return base == "pnpm-lock.yaml"
+	case 'd':
+		return base == "Package.resolved"
+	}
+	return false
+}
+
 func isGeneratedBaseName(base string) bool {
-	return strings.HasSuffix(base, "_gen.go") ||
-		strings.HasSuffix(base, ".pb.go") ||
-		strings.HasSuffix(base, "_pb2.py") ||
-		strings.HasSuffix(base, ".g.dart") ||
-		strings.HasSuffix(base, ".min.js") ||
-		strings.HasSuffix(base, ".min.css") ||
-		strings.HasPrefix(base, "zz_generated") ||
-		strings.Contains(base, ".generated.")
+	if len(base) < 6 {
+		return false
+	}
+	switch base[len(base)-1] {
+	case 'o':
+		if strings.HasSuffix(base, "_gen.go") || strings.HasSuffix(base, ".pb.go") {
+			return true
+		}
+	case 'y':
+		if strings.HasSuffix(base, "_pb2.py") {
+			return true
+		}
+	case 't':
+		if strings.HasSuffix(base, ".g.dart") {
+			return true
+		}
+	case 's':
+		if strings.HasSuffix(base, ".min.js") || strings.HasSuffix(base, ".min.css") {
+			return true
+		}
+	}
+	if len(base) >= 12 && base[0] == 'z' && strings.HasPrefix(base, "zz_generated") {
+		return true
+	}
+	return len(base) >= 11 && strings.Contains(base, ".generated.")
 }
 
 // generatedByPath classifies a path by its name alone: a known lockfile, a generated-file name pattern, or a vendored or build output folder. It returns "" for a path none of them match.
@@ -138,15 +180,12 @@ func generatedByPath(p string) string {
 	if end == 0 {
 		return ""
 	}
-	lastSep := -1
-	for i := end - 1; i >= 0; i-- {
-		if p[i] == '/' || p[i] == '\\' {
-			lastSep = i
-			break
-		}
-	}
-	base := p[lastSep+1 : end]
-	if generatedLockfiles[base] {
+	trimmed := p[:end]
+	lastSlash := strings.LastIndexByte(trimmed, '/')
+	lastBack := strings.LastIndexByte(trimmed, '\\')
+	lastSep := max(lastSlash, lastBack)
+	base := trimmed[lastSep+1:]
+	if isGeneratedLockfile(base) {
 		return protocol.GeneratedReasonLockfile
 	}
 	if isGeneratedBaseName(base) {
@@ -156,27 +195,52 @@ func generatedByPath(p string) string {
 	// otherwise only segments strictly before lastSep are directory segments.
 	var dir string
 	if end < len(p) {
-		dir = p[:end]
+		dir = trimmed
 	} else if lastSep > 0 {
-		dir = p[:lastSep]
+		dir = trimmed[:lastSep]
+	} else {
+		return ""
+	}
+	if lastBack < 0 {
+		for start := 0; start < len(dir); {
+			segEnd := len(dir)
+			if sl := strings.IndexByte(dir[start:], '/'); sl >= 0 {
+				segEnd = start + sl
+			}
+			switch segEnd - start {
+			case 4:
+				if dir[start:segEnd] == "dist" {
+					return protocol.GeneratedReasonPattern
+				}
+			case 6:
+				if dir[start:segEnd] == "vendor" {
+					return protocol.GeneratedReasonVendored
+				}
+			case 12:
+				if dir[start:segEnd] == "node_modules" {
+					return protocol.GeneratedReasonVendored
+				}
+			}
+			start = segEnd + 1
+		}
+		return ""
 	}
 	for start := 0; start < len(dir); {
 		segEnd := start
 		for segEnd < len(dir) && dir[segEnd] != '/' && dir[segEnd] != '\\' {
 			segEnd++
 		}
-		seg := dir[start:segEnd]
-		switch len(seg) {
+		switch segEnd - start {
 		case 4:
-			if seg == "dist" {
+			if dir[start:segEnd] == "dist" {
 				return protocol.GeneratedReasonPattern
 			}
 		case 6:
-			if seg == "vendor" {
+			if dir[start:segEnd] == "vendor" {
 				return protocol.GeneratedReasonVendored
 			}
 		case 12:
-			if seg == "node_modules" {
+			if dir[start:segEnd] == "node_modules" {
 				return protocol.GeneratedReasonVendored
 			}
 		}

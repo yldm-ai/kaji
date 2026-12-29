@@ -215,6 +215,7 @@ type step func(h *Host, s *session)
 
 // start begins a turn, which takes its steps one after the other at the host's pace.
 func (h *Host) start(s *session, steps ...step) {
+	h.cut(s)
 	if s.turn++; s.ActiveTurnID == "" {
 		now := time.Now()
 		s.Status, s.TurnStartedAt, s.ActiveTurnID = protocol.SessionStatusRunning, &now, "turn-"+strconv.Itoa(s.turn)
@@ -300,6 +301,7 @@ func (h *Host) stop(s *session) {
 		return
 	}
 	s.turn++
+	h.cut(s)
 	h.settle(s, protocol.ToolCallCanceled)
 	row := h.add(s, protocol.TimelineItem{Type: protocol.TimelineNotification, Severity: "info", Text: h.w.stopped})
 	h.stream(s, protocol.SessionStreamEvent{Type: protocol.StreamTimeline, Row: &row})
@@ -307,6 +309,17 @@ func (h *Host) stop(s *session) {
 	s.Status, s.Activity, s.ActiveTurnID, s.TurnStartedAt = protocol.SessionStatusIdle, "", "", nil
 	s.AttentionRequired, s.AttentionReason, s.AttentionTimestamp = false, "", nil
 	h.changed(s)
+}
+
+// cut ends the reply that a turn leaves half written, which would otherwise show as being written for good.
+func (h *Host) cut(s *session) {
+	for i := range s.rows {
+		if s.rows[i].Item.Streaming {
+			s.rows[i].Item.Streaming = false
+			row := s.rows[i]
+			h.stream(s, protocol.SessionStreamEvent{Type: protocol.StreamTimeline, Row: &row})
+		}
+	}
 }
 
 // settle answers what s waits for, and gives the tool call it asked about its end.

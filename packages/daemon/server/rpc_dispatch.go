@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"sync"
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
@@ -1003,6 +1004,26 @@ type inboundEnvelopeWire struct {
 	hasSession bool
 	allowHB    bool
 	allowRD    bool
+}
+
+var inboundEnvelopeWirePool = sync.Pool{
+	New: func() any {
+		return newInboundEnvelopeWire()
+	},
+}
+
+func getInboundEnvelopeWire() *inboundEnvelopeWire {
+	return inboundEnvelopeWirePool.Get().(*inboundEnvelopeWire)
+}
+
+func putInboundEnvelopeWire(w *inboundEnvelopeWire) {
+	if w == nil {
+		return
+	}
+	w.reset(false, false)
+	w.session.hb = protocol.ClientHeartbeat{}
+	w.session.rdInput = protocol.RemoteDesktopInput{}
+	inboundEnvelopeWirePool.Put(w)
 }
 
 func newInboundEnvelopeWire() *inboundEnvelopeWire {

@@ -46,10 +46,10 @@ func (r *RemoteDesktopState) HasDeviceADB() bool {
 	return slices.ContainsFunc(r.Devices(), func(d protocol.RemoteDisplay) bool { return d.ID == id && d.ADB })
 }
 
-// ActiveDeviceWebURL returns the web UI URL of the currently shown device when it exposes one (such as Tinydroid --serve).
+// ActiveDeviceWebURL returns the web UI URL of the currently shown device when it exposes one (such as Tinydroid --serve) that opens on this computer.
 func (r *RemoteDesktopState) ActiveDeviceWebURL() string {
 	if sim, ok := r.Simulators.ForDisplay(r.DisplayID.Get()); ok {
-		return sim.WebURL
+		return r.Simulators.WebURL(sim)
 	}
 	return ""
 }

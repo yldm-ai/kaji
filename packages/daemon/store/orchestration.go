@@ -246,7 +246,7 @@ func (s *Store) GetSessionLaunchConfig(sessionID string) (SessionLaunchConfig, b
 		}
 	}
 	var (
-		raw []byte
+		raw string
 		err error
 	)
 	if s.stmts != nil && s.stmts.getLaunchConfig != nil {
@@ -264,7 +264,7 @@ func (s *Store) GetSessionLaunchConfig(sessionID string) (SessionLaunchConfig, b
 		return SessionLaunchConfig{}, false, err
 	}
 	var cfg SessionLaunchConfig
-	if err := json.Unmarshal(raw, &cfg); err != nil {
+	if err := unmarshalStoreJSONString(raw, &cfg); err != nil {
 		return cfg, true, err
 	}
 	if s.cache != nil {

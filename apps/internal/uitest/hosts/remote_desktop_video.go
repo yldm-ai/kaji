@@ -307,7 +307,7 @@ func RemoteDesktopVideoFromPhone(t *testing.T) {
 	})
 	screen.waitInput(t, ui, "type tapped")
 
-	// A finger moving up scrolls the content down; held still it right-clicks.
+	// A finger moving up scrolls the content down; held still and lifted it right-clicks.
 	screen.reset()
 	f := ui.Touch("id:session", mid)
 	f.Move(core.Point{X: mid.X, Y: mid.Y - 50})
@@ -319,8 +319,8 @@ func RemoteDesktopVideoFromPhone(t *testing.T) {
 	screen.reset()
 	f = ui.Touch("id:session", mid)
 	ui.Advance(time.Second)
-	waitHeld(t, ui, screen, remote.ButtonRight)
 	f.Lift()
+	waitHeld(t, ui, screen, remote.ButtonRight)
 
 	// In drag mode a finger holds the left button down.
 	ui.Press("id:remote-desktop-drag")

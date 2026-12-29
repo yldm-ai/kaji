@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/packages/daemon/daemontest"
 )
 
 // Main runs the tests of a client, whose TestMain is one call to it.
@@ -31,8 +32,22 @@ func Main(m *testing.M) {
 			return 1
 		}
 		defer remove()
+		remove, err = standInAgents()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "stand-ins for the agents:", err)
+			return 1
+		}
+		defer remove()
 		return m.Run()
 	})
+}
+
+// standInAgents keeps the test daemons from the agents installed on this computer. One that a daemon asked for its version still writes into the home of a test while that is removed. The tests that a user starts for a real agent need it, and a phone has none.
+func standInAgents() (remove func(), err error) {
+	if runtime.GOOS == "ios" || runtime.GOOS == "android" || os.Getenv("KAJI_LIVE_CODEX_GUI") == "1" || os.Getenv("KAJI_LIVE_CLAUDE_GUI") == "1" {
+		return func() {}, nil
+	}
+	return daemontest.StandInAgents()
 }
 
 // ownHome gives the tests a home folder of their own, and remove takes it away. Their daemons would otherwise list the agent sessions, skills and settings of whoever runs them, which change results and show in pictures. A test that needs something in the home sets one itself. A phone has no user's home.

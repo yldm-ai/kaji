@@ -216,7 +216,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 			editorOfflineBanner(cx, app),
 
 			// In-pane Find & Replace bar (Cmd+F)
-			core.Show{
+			motion.Reveal{
 				When: func() bool { return app.PaneFindOpen.Get() && find.Available() },
 				Then: find.Bar,
 			},

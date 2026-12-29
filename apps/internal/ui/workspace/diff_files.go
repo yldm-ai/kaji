@@ -701,8 +701,8 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		status    string
 		additions int
 		deletions int
-		key       string
-		inTree    bool
+		key       string // "" for what has no row
+		first     bool   // the entry whose status the row shows, as a path has a staged and an unstaged one
 	}
 	type diffTreeMetaState struct {
 		byKey map[string]diffTreeRowMeta
@@ -727,21 +727,18 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 			for i := range fs {
 				f := &fs[i]
 				p := strings.Trim(f.Path, "/")
-				inTree := false
-				key := ""
+				key, first := "", false
 				if p != "" {
-					if _, dup := seen[p]; !dup {
-						seen[p] = struct{}{}
-						inTree = true
-						key = "f:" + p
-					}
+					_, dup := seen[p]
+					seen[p] = struct{}{}
+					key, first = "f:"+p, !dup
 				}
 				prevStatStamps[i] = diffTreeStatStamp{
 					status:    f.Status,
 					additions: f.Additions,
 					deletions: f.Deletions,
 					key:       key,
-					inTree:    inTree,
+					first:     first,
 				}
 			}
 			curMetaState = diffTreeMetaState{byKey: ix.initMeta, rev: curMetaState.rev + 1}
@@ -750,7 +747,7 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		changed := false
 		for i := range fs {
 			st := &prevStatStamps[i]
-			if !st.inTree {
+			if st.key == "" {
 				continue
 			}
 			f := &fs[i]
@@ -762,7 +759,11 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 			dDel := f.Deletions - st.deletions
 			st.status, st.additions, st.deletions = f.Status, f.Additions, f.Deletions
 			if m, ok := curMetaState.byKey[st.key]; ok {
-				m.status, m.additions, m.deletions = f.Status, f.Additions, f.Deletions
+				if st.first {
+					m.status = f.Status
+				}
+				m.additions += dAdd
+				m.deletions += dDel
 				curMetaState.byKey[st.key] = m
 			}
 			if dAdd != 0 || dDel != 0 {
@@ -781,8 +782,8 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		return curMetaState
 	}, func(a, b diffTreeMetaState) bool { return a.rev == b.rev })
 	closedDirs := core.NewSignalFunc(cx, map[string]bool{}, nil)
-	ref := new(core.Ref)
-	motion.Reflow(cx, ref, func() { closedDirs.Get() })
+	folders := &core.Ref{}
+	motion.Reflow(cx, folders, func() { closedDirs.Get() })
 	selection := ui.NewSelection(cx, false)
 	// A note picked in the notes list opens its file.
 	if notes.Reveal != nil {
@@ -808,6 +809,7 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 
 	tree := ui.Tree{
 		TestID:      "diff-file-tree",
+		Ref:         folders,
 		Label:       locales.DiffChangedFiles(cx),
 		ToggleLabel: locales.DiffToggleFolder(cx),
 		Selection:   selection,
@@ -1073,7 +1075,6 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 	}
 
 	return core.View{
-		Ref:      ref,
 		Style:    core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		OnLayout: func(b core.Bounds) { paneWidth.Set(b.Size.Width) },
 		Children: []core.Node{
@@ -1089,7 +1090,10 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 					}
 				},
 			},
-			core.Show{When: listed, Then: func(*core.Scope) core.Node { return list }, Else: func(*core.Scope) core.Node { return stack }},
+			core.Show{When: listed, Then: func(cx *core.Scope) core.Node {
+				motion.Fold(cx, hooks.Nav.Stack, generatedOpen.Get)
+				return list
+			}, Else: func(*core.Scope) core.Node { return stack }},
 			fileVersionDialog(cx, app, versionOpen, version),
 		},
 	}
@@ -1281,7 +1285,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 					},
 				},
 			}),
-			core.Show{
+			motion.Reveal{
 				When: func() bool { return !collapsed() },
 				Then: func(cx *core.Scope) core.Node {
 					if withheldOnly {

@@ -4,10 +4,8 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -65,7 +63,7 @@ func (s *Store) ListProfiles() ([]protocol.SessionProfile, error) {
 			out := make([]protocol.SessionProfile, len(entries))
 			for i := range entries {
 				if entries[i].hasRaw {
-					_ = json.Unmarshal(entries[i].raw, &out[i])
+					_ = unmarshalStoreJSON(entries[i].raw, &out[i])
 				} else {
 					out[i] = cloneSessionProfile(entries[i].p)
 				}
@@ -88,21 +86,24 @@ func (s *Store) ListProfiles() ([]protocol.SessionProfile, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	var (
 		out     []protocol.SessionProfile
 		entries []cachedProfile
-		raw     sql.RawBytes
+		raw     string
 	)
+	scanArgs := []any{&raw}
 	for rows.Next() {
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var p protocol.SessionProfile
-		if json.Unmarshal(raw, &p) == nil {
+		if unmarshalStoreJSONStringWith(bp, raw, &p) == nil {
 			out = append(out, p)
 			if s.cache != nil {
 				if len(p.ProviderOptions) > 0 {
-					entries = append(entries, cachedProfile{raw: slices.Clone(raw), hasRaw: true})
+					entries = append(entries, cachedProfile{raw: []byte(raw), hasRaw: true})
 				} else {
 					entries = append(entries, cachedProfile{p: cloneSessionProfile(p)})
 				}
@@ -146,7 +147,7 @@ func (s *Store) GetPluginSettings(pluginID string) (map[string]any, error) {
 				return map[string]any{}, nil
 			}
 			var m map[string]any
-			if err := json.Unmarshal(raw, &m); err != nil || m == nil {
+			if err := unmarshalStoreJSON(raw, &m); err != nil || m == nil {
 				return map[string]any{}, nil
 			}
 			return m, nil
@@ -155,7 +156,7 @@ func (s *Store) GetPluginSettings(pluginID string) (map[string]any, error) {
 		}
 	}
 	var (
-		raw []byte
+		raw string
 		err error
 	)
 	if s.stmts != nil && s.stmts.getPluginSettings != nil {
@@ -173,10 +174,10 @@ func (s *Store) GetPluginSettings(pluginID string) (map[string]any, error) {
 		return nil, err
 	}
 	if s.cache != nil {
-		s.cache.cachePluginSettingsRaw(gen, pluginID, raw)
+		s.cache.cachePluginSettingsRaw(gen, pluginID, []byte(raw))
 	}
 	var m map[string]any
-	if err := json.Unmarshal(raw, &m); err != nil || m == nil {
+	if err := unmarshalStoreJSONString(raw, &m); err != nil || m == nil {
 		return map[string]any{}, nil
 	}
 	return m, nil
@@ -214,17 +215,18 @@ func (s *Store) SaveWorkflow(wf protocol.WorkflowSpec) (protocol.WorkflowSpec, e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	wf.UpdatedAt = time.Now().UTC()
-	b, err := json.Marshal(wf)
+	pb, b, err := encodePooledJSON(&wf)
 	if err != nil {
 		return wf, err
 	}
+	defer putPooledJSON(pb)
 	if s.stmts != nil && s.stmts.upsertWorkflow != nil {
-		_, err = s.stmts.upsertWorkflow.Exec(wf.ID, string(b), wf.UpdatedAt.UnixNano())
+		_, err = s.stmts.upsertWorkflow.Exec(wf.ID, bytesToString(b), wf.UpdatedAt.UnixNano())
 	} else {
 		_, err = s.db.Exec(`
 			INSERT INTO workflows(id, data, updated_at) VALUES (?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
-		`, wf.ID, string(b), wf.UpdatedAt.UnixNano())
+		`, wf.ID, bytesToString(b), wf.UpdatedAt.UnixNano())
 	}
 	if err == nil && s.cache != nil {
 		s.cache.setWorkflow(wf, b)
@@ -238,7 +240,7 @@ func (s *Store) GetWorkflow(id string) (protocol.WorkflowSpec, bool, error) {
 		if entry, ok, g := s.cache.getWorkflow(id); ok {
 			if entry.hasRaw {
 				var wf protocol.WorkflowSpec
-				return wf, true, json.Unmarshal(entry.raw, &wf)
+				return wf, true, unmarshalStoreJSON(entry.raw, &wf)
 			}
 			return entry.wf, true, nil
 		} else {
@@ -246,7 +248,7 @@ func (s *Store) GetWorkflow(id string) (protocol.WorkflowSpec, bool, error) {
 		}
 	}
 	var (
-		raw []byte
+		raw string
 		err error
 	)
 	if s.stmts != nil && s.stmts.getWorkflow != nil {
@@ -261,11 +263,11 @@ func (s *Store) GetWorkflow(id string) (protocol.WorkflowSpec, bool, error) {
 		return protocol.WorkflowSpec{}, false, err
 	}
 	var wf protocol.WorkflowSpec
-	if err := json.Unmarshal(raw, &wf); err != nil {
+	if err := unmarshalStoreJSONString(raw, &wf); err != nil {
 		return wf, true, err
 	}
 	if s.cache != nil {
-		s.cache.cacheWorkflowRead(gen, wf, raw)
+		s.cache.cacheWorkflowReadString(gen, wf, raw)
 	}
 	return wf, true, nil
 }
@@ -277,7 +279,7 @@ func (s *Store) ListWorkflows() ([]protocol.WorkflowSpec, error) {
 			if rawByIdx != nil {
 				for i, raw := range rawByIdx {
 					if raw != nil {
-						if err := json.Unmarshal(raw, &out[i]); err != nil {
+						if err := unmarshalStoreJSON(raw, &out[i]); err != nil {
 							return nil, err
 						}
 					}
@@ -301,23 +303,26 @@ func (s *Store) ListWorkflows() ([]protocol.WorkflowSpec, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	var (
 		out     []protocol.WorkflowSpec
 		ids     []string
 		entries []cachedWorkflow
 		id      string
-		raw     sql.RawBytes
+		raw     string
 	)
+	scanArgs := []any{&id, &raw}
 	for rows.Next() {
-		if err := rows.Scan(&id, &raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var wf protocol.WorkflowSpec
-		if json.Unmarshal(raw, &wf) == nil {
+		if unmarshalStoreJSONStringWith(bp, raw, &wf) == nil {
 			out = append(out, wf)
 			if s.cache != nil {
 				ids = append(ids, id)
-				entries = append(entries, makeCachedWorkflow(wf, raw))
+				entries = append(entries, makeCachedWorkflowString(wf, raw))
 			}
 		}
 	}
@@ -364,10 +369,11 @@ func (s *Store) DeleteWorkflow(id string) error {
 func (s *Store) SaveWorkflowRun(run protocol.WorkflowRun) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := json.Marshal(run)
+	pb, b, err := encodePooledJSON(&run)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -376,7 +382,7 @@ func (s *Store) SaveWorkflowRun(run protocol.WorkflowRun) error {
 	if _, err := tx.Exec(`
 		INSERT INTO workflow_runs(id, workflow_id, data, started_at) VALUES (?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET data=excluded.data
-	`, run.ID, run.WorkflowID, string(b), run.StartedAt.UnixNano()); err != nil {
+	`, run.ID, run.WorkflowID, bytesToString(b), run.StartedAt.UnixNano()); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(deleteOrphanedWorkflowRuns, run.WorkflowID); err != nil {
@@ -432,7 +438,7 @@ func (s *Store) GetWorkflowRun(id string) (protocol.WorkflowRun, bool, error) {
 	if err != nil {
 		return run, false, err
 	}
-	if err := json.Unmarshal([]byte(raw), &run); err != nil {
+	if err := unmarshalStoreJSONString(raw, &run); err != nil {
 		return run, false, err
 	}
 	return run, true, nil
@@ -440,14 +446,17 @@ func (s *Store) GetWorkflowRun(id string) (protocol.WorkflowRun, bool, error) {
 
 func scanWorkflowRuns(rows *sql.Rows) ([]protocol.WorkflowRun, error) {
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	var out []protocol.WorkflowRun
+	var raw string
+	scanArgs := []any{&raw}
 	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var r protocol.WorkflowRun
-		if json.Unmarshal([]byte(raw), &r) == nil {
+		if unmarshalStoreJSONStringWith(bp, raw, &r) == nil {
 			out = append(out, r)
 		}
 	}
@@ -466,8 +475,15 @@ func (s *Store) SaveConnectedHost(h protocol.ConnectedHost) (protocol.ConnectedH
 func (s *Store) UpdateConnectedHost(id string, change func(*protocol.ConnectedHost) bool) (protocol.ConnectedHost, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var raw []byte
-	err := s.db.QueryRow(`SELECT data FROM connected_hosts WHERE id = ?`, id).Scan(&raw)
+	var (
+		raw string
+		err error
+	)
+	if s.stmts != nil && s.stmts.getConnectedHostWrite != nil {
+		err = s.stmts.getConnectedHostWrite.QueryRow(id).Scan(&raw)
+	} else {
+		err = s.db.QueryRow(`SELECT data FROM connected_hosts WHERE id = ?`, id).Scan(&raw)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.ConnectedHost{}, false, nil
 	}
@@ -475,7 +491,7 @@ func (s *Store) UpdateConnectedHost(id string, change func(*protocol.ConnectedHo
 		return protocol.ConnectedHost{}, false, err
 	}
 	var h protocol.ConnectedHost
-	if err := json.Unmarshal(raw, &h); err != nil {
+	if err := unmarshalStoreJSONString(raw, &h); err != nil {
 		return protocol.ConnectedHost{}, false, err
 	}
 	if !change(&h) {
@@ -490,45 +506,89 @@ func (s *Store) saveConnectedHost(h protocol.ConnectedHost) (protocol.ConnectedH
 	if h.CreatedAt.IsZero() {
 		h.CreatedAt = now
 	}
-	b, err := json.Marshal(h)
+	pb, b, err := encodePooledJSON(&h)
 	if err != nil {
 		return h, err
 	}
-	_, err = s.db.Exec(`
+	defer putPooledJSON(pb)
+	if s.stmts != nil && s.stmts.upsertConnectedHost != nil {
+		_, err = s.stmts.upsertConnectedHost.Exec(h.ID, bytesToString(b), now.UnixNano())
+	} else {
+		_, err = s.db.Exec(`
 		INSERT INTO connected_hosts(id, data, updated_at) VALUES (?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
-	`, h.ID, string(b), now.UnixNano())
+	`, h.ID, bytesToString(b), now.UnixNano())
+	}
+	if err == nil && s.cache != nil {
+		s.cache.invalidateConnectedHosts()
+	}
 	return h, err
 }
 
 func (s *Store) ListConnectedHosts() ([]protocol.ConnectedHost, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM connected_hosts ORDER BY updated_at DESC`)
+	var gen uint64
+	if s.cache != nil {
+		if list, ok, g := s.cache.getConnectedHosts(); ok {
+			return list, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listConnectedHosts != nil {
+		rows, err = s.stmts.listConnectedHosts.Query()
+	} else {
+		rows, err = s.roDB().Query(`SELECT data FROM connected_hosts ORDER BY updated_at DESC`)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	var out []protocol.ConnectedHost
+	var raw string
+	scanArgs := []any{&raw}
 	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var h protocol.ConnectedHost
-		if json.Unmarshal([]byte(raw), &h) == nil {
+		if unmarshalStoreJSONStringWith(bp, raw, &h) == nil {
 			out = append(out, h)
 		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setConnectedHosts(gen, out)
+	}
+	return out, nil
 }
 
 func (s *Store) DeleteConnectedHost(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.db.Exec(`DELETE FROM connected_hosts WHERE id = ?`, id)
+	var (
+		res sql.Result
+		err error
+	)
+	if s.stmts != nil && s.stmts.deleteConnectedHost != nil {
+		res, err = s.stmts.deleteConnectedHost.Exec(id)
+	} else {
+		res, err = s.db.Exec(`DELETE FROM connected_hosts WHERE id = ?`, id)
+	}
 	if err != nil {
 		return err
 	}
 	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		if err == nil && s.cache != nil {
+			s.cache.invalidateConnectedHosts()
+		}
 		return err
 	}
 	return fmt.Errorf("connected host %q %w", id, protocol.ErrHostNotFound)
@@ -542,14 +602,15 @@ func (s *Store) SavePushDevice(d protocol.PushDevice) (protocol.PushDevice, erro
 	if d.RegisteredAt.IsZero() {
 		d.RegisteredAt = time.Now().UTC()
 	}
-	b, err := json.Marshal(d)
+	pb, b, err := encodePooledJSON(&d)
 	if err != nil {
 		return d, err
 	}
+	defer putPooledJSON(pb)
 	_, err = s.db.Exec(`
 		INSERT INTO push_devices(token, data, registered_at) VALUES (?, ?, ?)
 		ON CONFLICT(token) DO UPDATE SET data=excluded.data, registered_at=excluded.registered_at
-	`, d.Token, string(b), d.RegisteredAt.UnixNano())
+	`, d.Token, bytesToString(b), d.RegisteredAt.UnixNano())
 	return d, err
 }
 
@@ -559,14 +620,17 @@ func (s *Store) ListPushDevices() ([]protocol.PushDevice, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	var out []protocol.PushDevice
+	var raw string
+	scanArgs := []any{&raw}
 	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var d protocol.PushDevice
-		if json.Unmarshal([]byte(raw), &d) == nil {
+		if unmarshalStoreJSONStringWith(bp, raw, &d) == nil {
 			out = append(out, d)
 		}
 	}

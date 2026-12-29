@@ -27,12 +27,15 @@ func (s *Store) tellUnreadable(table, id string, err error) {
 // scanRecords reads rows of id, parent, directory and JSON record from table, setting aside those whose record does not parse.
 func scanRecords[T any](s *Store, table string, rows *sql.Rows) ([]T, []UnreadableRow, error) {
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	var out []T
 	var unreadable []UnreadableRow
+	var row UnreadableRow
 	var raw string
+	scanArgs := []any{&row.ID, &row.ParentID, &row.Cwd, &raw}
 	for rows.Next() {
-		var row UnreadableRow
-		if err := rows.Scan(&row.ID, &row.ParentID, &row.Cwd, &raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, nil, err
 		}
 		if out == nil {
@@ -40,7 +43,7 @@ func scanRecords[T any](s *Store, table string, rows *sql.Rows) ([]T, []Unreadab
 		}
 		var zero T
 		out = append(out, zero)
-		if err := unmarshalStoreJSONString(raw, &out[len(out)-1]); err != nil {
+		if err := unmarshalStoreJSONStringWith(bp, raw, &out[len(out)-1]); err != nil {
 			out = out[:len(out)-1]
 			s.tellUnreadable(table, row.ID, err)
 			unreadable = append(unreadable, row)

@@ -4892,6 +4892,8 @@ editorOfflineCopy:
   message: "Offline copy from {time}"
 fileOfflineUnavailable:
   message: "{path} has no offline copy yet. Open it once while the host is connected."
+threadOlderAway:
+  message: "Older messages are on the computer."
 threadNotKept:
   message: "This conversation is not on this device yet. Open it once while the computer is online."
   description: "Shown in place of the messages of a conversation while its computer does not answer."
@@ -8146,6 +8148,16 @@ settingsTinydroid:
   message: "Tinydroid (Android)"
 settingsTinydroidMacOSUnsupported:
   message: "Not supported on macOS. Requires a Linux x86-64 host (one device per computer, ADB port 5555)."
+settingsTinydroidNeedsLinux:
+  message: "Requires a Linux x86-64 host."
+settingsTinydroidNoHostLock:
+  message: "Requires a Linux host with its own /dev/full. Containers without it are not supported."
+settingsTinydroidNoProgram:
+  message: "Tinydroid was not found. Install it in PATH or set KAJI_TINYDROID_PATH."
+settingsTinydroidNoImage:
+  message: "The Android system image (image/system) was not found. Place it next to the tinydroid program or set KAJI_TINYDROID_SYS."
+settingsTinydroidNoADB:
+  message: "adb was not found. Install Android SDK Platform-Tools."
 settingsTinydroidLinuxDetail:
   message: "Linux x86-64 only · one device per computer · ADB 5555 · web UI"
 settingsTinydroidReady:

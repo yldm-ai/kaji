@@ -37,8 +37,8 @@ const nodesTimeout = 8 * time.Second
 type Node struct {
 	ID, Name, ServerID string
 	Hub                bool
-	// Through is RemoteHost.Through of a Hub.
-	Through string
+	// Through is RemoteHost.Through of a Hub, and URL where the daemon that is linked to it reaches it.
+	Through, URL string
 	// Control marks the control computer of the active daemon's fleet.
 	Control bool
 	Phase   NodePhase
@@ -260,7 +260,7 @@ func (n *NodesState) List() []Node {
 		if h.Status == "error" {
 			f.linkError = cmp.Or(h.Error, h.Status)
 		}
-		add(Node{ID: h.ID, Name: cmp.Or(h.Name, h.ID), ServerID: h.ServerID, Hub: true, Through: h.through, Version: h.Version}, f)
+		add(Node{ID: h.ID, Name: cmp.Or(h.Name, h.ID), ServerID: h.ServerID, Hub: true, Through: h.through, URL: h.URL, Version: h.Version}, f)
 	}
 	markBehind(out, localdaemon.BundledVersion())
 	for i := range hosts {

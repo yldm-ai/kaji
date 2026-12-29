@@ -56,7 +56,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 			d.sendSessionReply(client, protocol.MsgWorkspaceEnvGetResp, sm.RequestID, nil, err)
 			return true
 		}
-		merged, dotEnv, dotEnvPath, dotEnvErr := mergeWorkspaceEnvWith(&ws, ws.Cwd, d.readableTo(ctx, client))
+		merged, unused, dotEnvPath, dotEnvErr := mergeWorkspaceEnvInPlace(&ws, ws.Cwd, d.readableTo(ctx, client))
 		dotEnvError := ""
 		if dotEnvErr != nil {
 			dotEnvError = dotEnvErr.Error()
@@ -66,7 +66,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 			Env:         merged,
 			DotEnvPath:  dotEnvPath,
 			DotEnvError: dotEnvError,
-			Unused:      unusedOf(dotEnv, ws.Env),
+			Unused:      unused,
 			Secrets:     d.effectiveSecretNames(client, ws.ID),
 		}, nil)
 		return true
@@ -285,6 +285,31 @@ func (d *Daemon) setWorkspaceEnv(req protocol.WorkspaceEnvRequest) (protocol.Wor
 		maps.Copy(finalEnv, saved.Env)
 	}
 	return protocol.WorkspaceEnvResponse{WorkspaceID: saved.ID, Env: finalEnv, DotEnvPath: dotEnvPath, Unused: unused}, nil
+}
+
+// mergeWorkspaceEnvInPlace reads a workspace's .env file, as far as place finds it, computes unused keys against ws.Env,
+// and overlays ws.Env directly into the parsed .env map to avoid allocating a duplicate map.
+func mergeWorkspaceEnvInPlace(ws *protocol.Workspace, cwd string, place realpath.Place) (merged map[string]string, unused []string, dotEnvPath string, dotEnvErr error) {
+	if cwd == "" && ws != nil {
+		cwd = ws.Cwd
+	}
+	var dotEnv map[string]string
+	if cwd != "" {
+		dotEnvPath = filepath.Join(cwd, ".env")
+		dotEnv, dotEnvErr = readDotEnvFile(dotEnvPath, place)
+	}
+	var wsEnv map[string]string
+	if ws != nil {
+		wsEnv = ws.Env
+	}
+	unused = unusedOf(dotEnv, wsEnv)
+	if dotEnv != nil {
+		maps.Copy(dotEnv, wsEnv)
+		return dotEnv, unused, dotEnvPath, dotEnvErr
+	}
+	merged = make(map[string]string, len(wsEnv))
+	maps.Copy(merged, wsEnv)
+	return merged, unused, dotEnvPath, dotEnvErr
 }
 
 // mergeWorkspaceEnvWith merges a workspace's .env file, as far as place finds it, and saved Env overrides in a single disk read and without re-fetching ws from the store.

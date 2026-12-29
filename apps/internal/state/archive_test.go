@@ -149,7 +149,10 @@ func startArchiveApp(t *testing.T, ids ...string) (*nsgotest.App, *AppState, *fa
 		list = append(list, w)
 		sessions = append(sessions, protocol.SessionSnapshot{ID: "session-" + id, WorkspaceID: id, Status: protocol.SessionStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError, UpdatedAt: w.UpdatedAt})
 	}
+	// The dial of the start runs on its own goroutine and is tried again, and each try would drop this client.
+	app.WaitUntil(5*time.Second, func() bool { return s.dialed.GetUntracked().ID != "" })
 	s.mu.Lock()
+	s.reconnectSeq++
 	s.client = cl
 	s.mu.Unlock()
 	s.Workspaces.Set(list)

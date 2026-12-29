@@ -396,7 +396,7 @@ func TestPromptHistoryOnPhone(t *testing.T) {
 	app.WaitFor("id:prompt-form-use-forget", 3*time.Second)
 	app.Press("id:prompt-form-use-forget")
 	app.WaitForGone("id:prompt-form-used", 5*time.Second)
-	if uses, err := cl.PromptUses(ctx, "greet"); err != nil || len(uses) != 0 {
+	if uses, err := cl.PromptUses(ctx, protocol.PromptUsesRequest{Name: "greet"}); err != nil || len(uses) != 0 {
 		t.Fatalf("history = %+v, %v", uses, err)
 	}
 	app.Press("id:prompt-form-submit")

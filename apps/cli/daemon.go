@@ -97,7 +97,7 @@ func newDaemonCmd() *cobra.Command {
 	setPassCmd := &cobra.Command{
 		Use:   "set-password [password]",
 		Short: "Configure daemon password authentication",
-		Long:  "Set the password clients of this computer's daemon have to give. Without an argument it is read from standard input or a prompt that does not echo, so it stays out of the process list and the shell history.",
+		Long:  "Set the password clients of this computer's daemon have to give. Without an argument it is read from standard input or a prompt that does not echo, so it stays out of the process list and the shell history. An empty argument (\"\") removes the password.",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mgr, err := daemoncmd.OpenLocalConfig("daemon set-password")
@@ -132,11 +132,15 @@ func newDaemonCmd() *cobra.Command {
 			} else if cfg.PasswordHash != hash {
 				return errors.New("the password was not kept, because the daemon saved its settings at the same moment; run the command again")
 			}
-			cmdutil.PrintOutput(map[string]any{"action": "password_updated", "applied": applied}, func() {
+			action, done, later := "password_updated", "Daemon password updated.", "Daemon password saved; no running daemon answers, so it applies when the daemon starts."
+			if password == "" {
+				action, done, later = "password_removed", "Daemon password removed.", "Daemon password removed; no running daemon answers, so it applies when the daemon starts."
+			}
+			cmdutil.PrintOutput(map[string]any{"action": action, "applied": applied}, func() {
 				if applied {
-					fmt.Println("Daemon password updated.")
+					fmt.Println(done)
 				} else {
-					fmt.Println("Daemon password saved; no running daemon answers, so it applies when the daemon starts.")
+					fmt.Println(later)
 				}
 			})
 			return nil

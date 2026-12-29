@@ -12,6 +12,8 @@ func TestParseLoop(t *testing.T) {
 	}{
 		{"10m check the deploy", "check the deploy", 10 * time.Minute},
 		{"1h30m  fix one warning\nand commit", "fix one warning\nand commit", 90 * time.Minute},
+		{"10m\ncheck the deploy", "check the deploy", 10 * time.Minute},
+		{"10m\tcheck the deploy", "check the deploy", 10 * time.Minute},
 		{"check the deploy", "check the deploy", 0},
 		{"3 tests still fail", "3 tests still fail", 0},
 		{"10m", "10m", 0},

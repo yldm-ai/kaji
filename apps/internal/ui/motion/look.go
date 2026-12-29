@@ -125,24 +125,24 @@ func (s Select[T]) choice() Choice {
 		}}
 }
 
-// Divided is a section's child with under's node in place of each row it renders, whatever regions build the rows.
-func Divided(node core.Node, under func(core.Node) core.Node) core.Node {
+// Divided is a child of the section's card with under's node in place of each row it renders, whatever regions build the rows. The rows stay children of the card, so its last one can hide its hairline.
+func Divided(card *core.Ref, node core.Node, under func(core.Node) core.Node) core.Node {
 	switch n := node.(type) {
 	case nil:
 		return nil
 	case core.Group:
 		out := make(core.Group, len(n))
 		for i, child := range n {
-			out[i] = Divided(child, under)
+			out[i] = Divided(card, child, under)
 		}
 		return out
 	case Reveal:
-		show, _ := core.WrapRegion(core.Show(n), func(_ *core.Scope, built core.Node) core.Node { return Divided(built, under) })
+		show, _ := core.WrapRegion(n.show(), func(_ *core.Scope, built core.Node) core.Node { return Divided(card, built, under) })
 		if region, ok := show.(core.Show); ok {
-			return Reveal(region)
+			return Reveal{When: region.When, Then: region.Then, Else: region.Else, In: card}
 		}
 	}
-	if region, ok := core.WrapRegion(node, func(_ *core.Scope, built core.Node) core.Node { return Divided(built, under) }); ok {
+	if region, ok := core.WrapRegion(node, func(_ *core.Scope, built core.Node) core.Node { return Divided(card, built, under) }); ok {
 		return region
 	}
 	return under(node)

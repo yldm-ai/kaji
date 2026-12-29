@@ -63,8 +63,8 @@ func ComposerSlim(t *testing.T) {
 
 	// 3. The composer keeps attach, the keys for a file and a command, the session configuration chip, the thinking effort, the microphone, the button for a large message box and Send with its ▾; the context ring is the header's alone.
 	app.Type("id:session-composer", "Add an offline queue to the share sheet")
-	if got, want := buttons("id:session-composer"), map[string]int{"btn-attach-file": 1, "composer-mention": 1, "composer-command": 1, "composer-config": 1, "composer-effort": 1, "composer-large": 1, "composer-mic": 1, "composer-send-options": 1, "": 1}; !maps.Equal(got, want) {
-		t.Fatalf("composer buttons %v, want %v and Send", got, want)
+	if got, want := buttons("id:session-composer"), map[string]int{"btn-attach-file": 1, "composer-mention": 1, "composer-command": 1, "composer-config": 1, "composer-effort": 1, "composer-large": 1, "composer-mic": 1, "composer-send-options": 1, "session-composer-send": 1}; !maps.Equal(got, want) {
+		t.Fatalf("composer buttons %v, want %v", got, want)
 	}
 	if app.Exists("id:session-composer >> id:context-meter") {
 		t.Fatal("the composer repeats the header's context ring")

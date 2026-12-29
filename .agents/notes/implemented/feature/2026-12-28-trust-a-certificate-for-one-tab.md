@@ -9,7 +9,7 @@ A server at home, a router or a development server over HTTPS often signs its ce
 ## Decision
 
 - When the certificate is what kept a page from loading, the notice over the tab names the host, shows the SHA-256 fingerprint and has a button to trust it and load the page.
-- Every tab of the same browser profile takes exactly this certificate from exactly this host until Kaji quits, and the button says so. A tab in another profile asks again. Another certificate at the host is refused and shown again, except on Linux, where WebKit takes any certificate of the host from then on. Nothing is saved, so there is no list of exceptions to look after.
+- Every tab of the same browser profile takes exactly this certificate from exactly this host until Kaji quits, and the button says so. A tab in another profile asks again. Another certificate at the host is refused and shown again. Linux does neither: WebKit there takes any certificate of the host from then on, in every profile. Nothing is saved, so there is no list of exceptions to look after.
 - NSGo gives the certificate in `WebError.Certificate` and takes it with `Ref.TrustCertificate` ([nsgo#6794](https://github.com/nsgo-dev/nsgo/issues/6794)), on macOS, iOS, Windows and Linux. Android has no button.
 - An agent that opens such a page still gets the failure. The decision is the user's, in the notice.
 

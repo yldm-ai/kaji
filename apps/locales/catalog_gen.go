@@ -3925,6 +3925,7 @@ const (
 	textArchiveUnreadable
 	textArchiveEmpty
 	textEditorWebPreviewUnavailable
+	textThreadOlderAway
 	textThreadNotKept
 	textExplorerNewFolder
 	textExplorerDuplicate
@@ -5183,6 +5184,11 @@ const (
 	textSettingsRemoteDesktopRequest
 	textSettingsTinydroid
 	textSettingsTinydroidMacOSUnsupported
+	textSettingsTinydroidNeedsLinux
+	textSettingsTinydroidNoHostLock
+	textSettingsTinydroidNoProgram
+	textSettingsTinydroidNoImage
+	textSettingsTinydroidNoADB
 	textSettingsTinydroidLinuxDetail
 	textSettingsTinydroidReady
 	textSettingsTinydroidRunning
@@ -8574,6 +8580,7 @@ var keyOfText = [numTexts]string{
 	"archiveUnreadable",
 	"archiveEmpty",
 	"editorWebPreviewUnavailable",
+	"threadOlderAway",
 	"threadNotKept",
 	"explorerNewFolder",
 	"explorerDuplicate",
@@ -9832,6 +9839,11 @@ var keyOfText = [numTexts]string{
 	"settingsRemoteDesktopRequest",
 	"settingsTinydroid",
 	"settingsTinydroidMacOSUnsupported",
+	"settingsTinydroidNeedsLinux",
+	"settingsTinydroidNoHostLock",
+	"settingsTinydroidNoProgram",
+	"settingsTinydroidNoImage",
+	"settingsTinydroidNoADB",
 	"settingsTinydroidLinuxDetail",
 	"settingsTinydroidReady",
 	"settingsTinydroidRunning",
@@ -13221,6 +13233,7 @@ This archive holds too many files to list.
 This archive could not be read.
 This archive is empty.
 Web preview is not available on this device.
+Older messages are on the computer.
 This conversation is not on this device yet. Open it once while the computer is online.
 New folder
 Duplicate
@@ -14479,6 +14492,11 @@ Not needed
 Request
 Tinydroid (Android)
 Not supported on macOS. Requires a Linux x86-64 host (one device per computer, ADB port 5555).
+Requires a Linux x86-64 host.
+Requires a Linux host with its own /dev/full. Containers without it are not supported.
+Tinydroid was not found. Install it in PATH or set KAJI_TINYDROID_PATH.
+The Android system image (image/system) was not found. Place it next to the tinydroid program or set KAJI_TINYDROID_SYS.
+adb was not found. Install Android SDK Platform-Tools.
 Linux x86-64 only · one device per computer · ADB 5555 · web UI
 Ready
 Running
@@ -17868,6 +17886,7 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 このアーカイブを読み取れませんでした。
 このアーカイブは空です。
 このデバイスでは Web プレビューを利用できません。
+これより前のメッセージはコンピュータにあります。
 この会話はまだこの端末にありません。コンピュータがオンラインのときに一度開いてください。
 新規フォルダ
 複製
@@ -19126,6 +19145,11 @@ Web UI の URL をコピー
 要求
 Tinydroid（Android）
 macOS ではサポートされていません。Linux x86-64 ホストが必要です（1 台につき 1 デバイス、ADB ポート 5555）。
+Linux x86-64 ホストが必要です。
+/dev/full をホスト自身が提供する Linux ホストが必要です。これがないコンテナはサポートされていません。
+Tinydroid が見つかりません。PATH にインストールするか、KAJI_TINYDROID_PATH を設定してください。
+Android のシステムイメージ（image/system）が見つかりません。tinydroid プログラムの隣に置くか、KAJI_TINYDROID_SYS を設定してください。
+adb が見つかりません。Android SDK Platform-Tools をインストールしてください。
 Linux x86-64 専用・1 台につき 1 デバイス・ADB 5555・Web UI
 準備完了
 実行中
@@ -22515,6 +22539,7 @@ Kaji 会选择一个可用的快速模型
 无法读取这个压缩包。
 这个压缩包是空的。
 此设备不支持网页预览。
+更早的消息在电脑上。
 此设备上还没有这个对话。请在电脑在线时打开一次。
 新建文件夹
 创建副本
@@ -23773,6 +23798,11 @@ Logcat
 请求授权
 Tinydroid（Android）
 macOS 不支持。需要 Linux x86-64 主机（每台电脑仅限一台设备，ADB 端口 5555）。
+需要 Linux x86-64 主机。
+需要自带 /dev/full 的 Linux 主机。不支持没有它的容器。
+找不到 Tinydroid。请把它安装到 PATH 中，或设置 KAJI_TINYDROID_PATH。
+找不到 Android 系统镜像（image/system）。请把它放在 tinydroid 程序旁边，或设置 KAJI_TINYDROID_SYS。
+找不到 adb。请安装 Android SDK Platform-Tools。
 仅支持 Linux x86-64 · 每台电脑一台设备 · ADB 5555 · Web UI
 就绪
 运行中
@@ -61667,6 +61697,13 @@ func (msgs Messages) FileOfflineUnavailable(path string) string {
 	}
 }
 
+// ThreadOlderAway says "Older messages are on the computer."
+// in the language the app shows under cx.
+func ThreadOlderAway(cx *core.Scope) string { return textFor(cx, textThreadOlderAway) }
+
+// ThreadOlderAway is the package's ThreadOlderAway in the language of msgs.
+func (msgs Messages) ThreadOlderAway() string { return msgs.text(textThreadOlderAway) }
+
 // ThreadNotKept says "This conversation is not on this device yet. Open it once while the computer is online."
 // in the language the app shows under cx.
 //
@@ -87014,6 +87051,57 @@ func SettingsTinydroidMacOSUnsupported(cx *core.Scope) string {
 func (msgs Messages) SettingsTinydroidMacOSUnsupported() string {
 	return msgs.text(textSettingsTinydroidMacOSUnsupported)
 }
+
+// SettingsTinydroidNeedsLinux says "Requires a Linux x86-64 host."
+// in the language the app shows under cx.
+func SettingsTinydroidNeedsLinux(cx *core.Scope) string {
+	return textFor(cx, textSettingsTinydroidNeedsLinux)
+}
+
+// SettingsTinydroidNeedsLinux is the package's SettingsTinydroidNeedsLinux in the language of msgs.
+func (msgs Messages) SettingsTinydroidNeedsLinux() string {
+	return msgs.text(textSettingsTinydroidNeedsLinux)
+}
+
+// SettingsTinydroidNoHostLock says "Requires a Linux host with its own /dev/full. Containers without it are not supported."
+// in the language the app shows under cx.
+func SettingsTinydroidNoHostLock(cx *core.Scope) string {
+	return textFor(cx, textSettingsTinydroidNoHostLock)
+}
+
+// SettingsTinydroidNoHostLock is the package's SettingsTinydroidNoHostLock in the language of msgs.
+func (msgs Messages) SettingsTinydroidNoHostLock() string {
+	return msgs.text(textSettingsTinydroidNoHostLock)
+}
+
+// SettingsTinydroidNoProgram says "Tinydroid was not found. Install it in PATH or set KAJI_TINYDROID_PATH."
+// in the language the app shows under cx.
+func SettingsTinydroidNoProgram(cx *core.Scope) string {
+	return textFor(cx, textSettingsTinydroidNoProgram)
+}
+
+// SettingsTinydroidNoProgram is the package's SettingsTinydroidNoProgram in the language of msgs.
+func (msgs Messages) SettingsTinydroidNoProgram() string {
+	return msgs.text(textSettingsTinydroidNoProgram)
+}
+
+// SettingsTinydroidNoImage says "The Android system image (image/system) was not found. Place it next to the tinydroid program or set KAJI_TINYDROID_SYS."
+// in the language the app shows under cx.
+func SettingsTinydroidNoImage(cx *core.Scope) string {
+	return textFor(cx, textSettingsTinydroidNoImage)
+}
+
+// SettingsTinydroidNoImage is the package's SettingsTinydroidNoImage in the language of msgs.
+func (msgs Messages) SettingsTinydroidNoImage() string {
+	return msgs.text(textSettingsTinydroidNoImage)
+}
+
+// SettingsTinydroidNoADB says "adb was not found. Install Android SDK Platform-Tools."
+// in the language the app shows under cx.
+func SettingsTinydroidNoADB(cx *core.Scope) string { return textFor(cx, textSettingsTinydroidNoADB) }
+
+// SettingsTinydroidNoADB is the package's SettingsTinydroidNoADB in the language of msgs.
+func (msgs Messages) SettingsTinydroidNoADB() string { return msgs.text(textSettingsTinydroidNoADB) }
 
 // SettingsTinydroidLinuxDetail says "Linux x86-64 only · one device per computer · ADB 5555 · web UI"
 // in the language the app shows under cx.

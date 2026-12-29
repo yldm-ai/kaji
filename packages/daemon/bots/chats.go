@@ -727,10 +727,7 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 	if !ev.Canceled && !ev.Failed {
 		text, files = chatUploads(ev.Session.Cwd, chatFolder(ev.Session), text)
 	}
-	if s.deps.RedactOutput != nil {
-		text = s.deps.RedactOutput(s.secretsOf(ev.Session), text)
-	}
-	text = protocol.MaskKeys(text)
+	text = protocol.MaskKeys(s.withoutSecrets(ev.Session, text))
 	if ref == due {
 		_, _ = s.deps.Sessions.Update(protocol.UpdateSessionRequest{SessionID: ev.Session.ID, Labels: map[string]string{chatDueLabel: ""}})
 	}

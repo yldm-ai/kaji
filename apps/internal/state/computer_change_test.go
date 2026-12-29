@@ -286,15 +286,27 @@ func TestLeavingAComputerInItsGrace(t *testing.T) {
 	app.WaitUntil(20*time.Second, func() bool { return status() == RemoteOffline })
 }
 
-// Why Tinydroid does not run on a Mac is said in the app's language, and what only the daemon knows in its words.
+// Why Tinydroid does not run is said in the app's language, and what only the daemon knows in its words.
 func TestTinydroidReasonsAreTheApps(t *testing.T) {
 	s, app := startPairingPhone(t)
-	sim := protocol.RemoteSimulator{ID: tinydroidID, State: protocol.RemoteSimulatorUnsupported, Reason: "the daemon's words"}
-	for os, want := range map[string]string{"darwin": locales.SettingsTinydroidMacOSUnsupported(s.Scope), "linux": sim.Reason} {
-		app.Post(func() { s.RemoteDesktop.Status.Set(&protocol.RemoteDesktopStatus{OS: os}) })
+	const words = "the daemon's words"
+	for _, c := range []struct{ os, code, want string }{
+		{"darwin", protocol.RemoteSimulatorNotOnMacOS, locales.SettingsTinydroidMacOSUnsupported(s.Scope)},
+		{"windows", protocol.RemoteSimulatorNeedsLinux, locales.SettingsTinydroidNeedsLinux(s.Scope)},
+		{"linux", protocol.RemoteSimulatorNoHostLock, locales.SettingsTinydroidNoHostLock(s.Scope)},
+		{"linux", protocol.RemoteSimulatorNoProgram, locales.SettingsTinydroidNoProgram(s.Scope)},
+		{"linux", protocol.RemoteSimulatorNoImage, locales.SettingsTinydroidNoImage(s.Scope)},
+		{"linux", protocol.RemoteSimulatorNoADB, locales.SettingsTinydroidNoADB(s.Scope)},
+		{"linux", "a code of a later daemon", words},
+		// A daemon of an earlier version.
+		{"darwin", "", locales.SettingsTinydroidMacOSUnsupported(s.Scope)},
+		{"linux", "", words},
+	} {
+		app.Post(func() { s.RemoteDesktop.Status.Set(&protocol.RemoteDesktopStatus{OS: c.os}) })
 		app.Settle()
-		if got := core.Untracked(s.Scope, func() string { return s.RemoteDesktop.Simulators.UnsupportedReason(s.Scope, sim) }); got != want {
-			t.Errorf("%s: %q", os, got)
+		sim := protocol.RemoteSimulator{ID: tinydroidID, State: protocol.RemoteSimulatorUnsupported, Reason: words, ReasonCode: c.code}
+		if got := core.Untracked(s.Scope, func() string { return s.RemoteDesktop.Simulators.UnsupportedReason(s.Scope, sim) }); got != c.want {
+			t.Errorf("%s, code %q: %q", c.os, c.code, got)
 		}
 	}
 }

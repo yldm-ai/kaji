@@ -395,9 +395,17 @@ func renderWindows(entries []readEntry, chosen []int, lines map[int64]string) st
 // budgetWindows keeps the entries that fit maxChars: the pinned ones first, then the rest newest first. truncated says an entry did not fit.
 func budgetWindows(entries []readEntry, pinned, rest map[int]bool, lines map[int64]string, maxChars int) (chosen []int, truncated bool) {
 	left := maxChars
-	taken := make(map[int]bool, len(pinned)+len(rest))
+	words := (len(entries) + 63) / 64
+	var takenStack [16]uint64
+	var takenBits []uint64
+	if words <= len(takenStack) {
+		takenBits = takenStack[:words]
+	} else {
+		takenBits = make([]uint64, words)
+	}
 	chosen = make([]int, 0, len(pinned)+len(rest))
-	var idxs []int
+	var idxsStack [256]int
+	idxs := idxsStack[:0]
 	take := func(set map[int]bool) {
 		if len(set) == 0 {
 			return
@@ -413,7 +421,8 @@ func budgetWindows(entries []readEntry, pinned, rest map[int]bool, lines map[int
 		slices.Sort(idxs)
 		for k := len(idxs) - 1; k >= 0; k-- {
 			i := idxs[k]
-			if taken[i] {
+			w, bit := i>>6, uint64(1)<<(uint(i)&63)
+			if takenBits[w]&bit != 0 {
 				continue
 			}
 			seq := entries[i].seq
@@ -423,7 +432,7 @@ func budgetWindows(entries []readEntry, pinned, rest map[int]bool, lines map[int
 				return
 			}
 			left -= size
-			taken[i] = true
+			takenBits[w] |= bit
 			chosen = append(chosen, i)
 		}
 	}

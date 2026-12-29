@@ -147,7 +147,7 @@ func buildBuiltinTemplates() []protocol.BotTemplate {
 			Color:      "indigo",
 			Watches:    "Pull requests waiting on your review, in the repos you pick",
 			Does:       "Reviews each PR and lists risky changes and missing tests with file and line.",
-			Reports:    "In bot chat when a review is requested",
+			Reports:    "When you ask, and on GitHub events once the connector is on",
 			Connectors: []protocol.BotConnectorKind{protocol.BotConnectorGitHub},
 			Events: []protocol.BotTemplateEvent{
 				{
@@ -169,9 +169,9 @@ func buildBuiltinTemplates() []protocol.BotTemplate {
 			FirstChat:  "Hand it a bug report or issue link. It spawns a worker in a new worktree to reproduce the bug and identify root cause, then asks before writing a fix.",
 			Mascot:     "H1",
 			Color:      "orange",
-			Watches:    "Bug reports you hand it and Linear/GitHub issues assigned to you",
+			Watches:    "Bug reports and issues you hand it",
 			Does:       "Reproduces the bug in a new workspace, finds root cause, and proposes a fix.",
-			Reports:    "In bot chat when reproduction and root cause are ready",
+			Reports:    "When you ask, and on Linear and GitHub events once the connector is on",
 			Connectors: []protocol.BotConnectorKind{protocol.BotConnectorGitHub, protocol.BotConnectorLinear},
 			Events: []protocol.BotTemplateEvent{
 				{
@@ -219,7 +219,7 @@ func buildBuiltinTemplates() []protocol.BotTemplate {
 			Color:      "red",
 			Watches:    "Merged pull requests in the repos you pick",
 			Does:       "Checks merged changes for leaked secrets, injection, missing auth, and unsafe defaults.",
-			Reports:    "Mondays at 9:00 AM and when a PR merges",
+			Reports:    "Mondays at 9:00 AM, and on GitHub events once the connector is on",
 			Connectors: []protocol.BotConnectorKind{protocol.BotConnectorGitHub},
 			Schedules: []protocol.BotTemplateSchedule{
 				{
@@ -323,7 +323,7 @@ func buildBuiltinTemplates() []protocol.BotTemplate {
 			Color:      "red",
 			Watches:    "Check runs in the repos you pick",
 			Does:       "Sorts flaky checks from real failures, explains root cause, and tracks flaky tests.",
-			Reports:    "When a check fails, plus Mondays at 9:00 AM",
+			Reports:    "Mondays at 9:00 AM, and on GitHub events once the connector is on",
 			Connectors: []protocol.BotConnectorKind{protocol.BotConnectorGitHub},
 			Schedules: []protocol.BotTemplateSchedule{
 				{
@@ -395,7 +395,7 @@ func buildBuiltinTemplates() []protocol.BotTemplate {
 			Color:      "teal",
 			Watches:    "Deploy webhooks and shipped pull requests",
 			Does:       "Summarizes each deploy and flags failed rollouts with likely culprit PRs.",
-			Reports:    "On every deploy webhook call",
+			Reports:    "On every deploy webhook call, once the connector is on",
 			Connectors: []protocol.BotConnectorKind{protocol.BotConnectorWebhook, protocol.BotConnectorGitHub},
 			Events: []protocol.BotTemplateEvent{
 				{
@@ -463,12 +463,12 @@ func buildBuiltinTemplates() []protocol.BotTemplate {
 			Category:   "support",
 			Name:       "Bug report intake",
 			Line:       "Turns bug reports in Slack into drafted issues with repro steps.",
-			FirstChat:  "Watches your bugs channel, drafts structured issues with repro steps and duplicate checks, and files them only after you approve.",
+			FirstChat:  "Drafts structured issues with repro steps and duplicate checks from bug reports in Slack, and files them only after you approve.",
 			Mascot:     "Q1",
 			Color:      "orange",
 			Watches:    "The Slack channel where bugs are reported",
 			Does:       "Drafts a Linear/GitHub issue with repro steps; files only once approved.",
-			Reports:    "When a bug is reported",
+			Reports:    "When you ask, and on Slack messages of people who may ask, once the connector is on",
 			Connectors: []protocol.BotConnectorKind{protocol.BotConnectorSlack, protocol.BotConnectorLinear},
 			Events: []protocol.BotTemplateEvent{
 				{
@@ -486,13 +486,13 @@ func buildBuiltinTemplates() []protocol.BotTemplate {
 			ID:         "github-issue-triage",
 			Category:   "support",
 			Name:       "GitHub issue triage",
-			Line:       "Proposes labels, duplicates, and missing details for each new GitHub issue.",
+			Line:       "Proposes labels, duplicates, and missing details for new GitHub issues.",
 			FirstChat:  "Evaluates newly opened GitHub issues and suggests labels, duplicates, and follow-up questions before posting.",
 			Mascot:     "R3",
 			Color:      "indigo",
 			Watches:    "New GitHub issues in chosen repos",
 			Does:       "Proposes labels, spots likely duplicates, and flags missing repro details.",
-			Reports:    "When an issue is opened",
+			Reports:    "When you ask, and on GitHub events once the connector is on",
 			Connectors: []protocol.BotConnectorKind{protocol.BotConnectorGitHub},
 			Events: []protocol.BotTemplateEvent{
 				{
@@ -600,12 +600,12 @@ func buildBuiltinTemplates() []protocol.BotTemplate {
 			Category:   "planning",
 			Name:       "Meeting prep",
 			Line:       "Compiles the issues, pull requests, and docs a meeting is about beforehand.",
-			FirstChat:  "Connect Google Calendar to pull context 15 minutes before each meeting: linked issues, open PRs, and unresolved questions.",
+			FirstChat:  "Tell it which meeting is next. It pulls the context together: linked issues, open PRs, and unresolved questions.",
 			Mascot:     "B1",
 			Color:      "teal",
-			Watches:    "Upcoming calendar events and linked repos/issues",
-			Does:       "Lists the issues, PRs, and docs relevant to each upcoming meeting.",
-			Reports:    "15 minutes before each meeting",
+			Watches:    "Meetings you tell it about, with their repos and issues",
+			Does:       "Lists the issues, PRs, and docs relevant to the meeting.",
+			Reports:    "When you ask",
 			Connectors: []protocol.BotConnectorKind{protocol.BotConnectorGoogle, protocol.BotConnectorGitHub, protocol.BotConnectorLinear},
 			Events: []protocol.BotTemplateEvent{
 				{
@@ -617,7 +617,7 @@ func buildBuiltinTemplates() []protocol.BotTemplate {
 				},
 			},
 			Skills:  []string{"status-brief"},
-			Example: []string{"Architecture Sync in 15m: 2 open RFC PRs (#131, #134) and 1 blocker."},
+			Example: []string{"Architecture Sync: 2 open RFC PRs (#131, #134) and 1 blocker."},
 		},
 		{
 			ID:         "replies-you-owe",
@@ -654,7 +654,7 @@ func buildBuiltinTemplates() []protocol.BotTemplate {
 			Color:      "red",
 			Watches:    "The incident channel you pick and its threads",
 			Does:       "Maintains a UTC timeline and drafts a blameless postmortem write-up.",
-			Reports:    "During and after an incident",
+			Reports:    "When you ask, and on Slack messages of people who may ask, once the connector is on",
 			Connectors: []protocol.BotConnectorKind{protocol.BotConnectorSlack},
 			Events: []protocol.BotTemplateEvent{
 				{
@@ -697,10 +697,10 @@ func buildBuiltinTemplates() []protocol.BotTemplate {
 			Category:   "ops",
 			Name:       "Email digest",
 			Line:       "Lists emails that need a reply from you; never sends email on its own.",
-			FirstChat:  "Connect Google to get twice-daily digests of threads waiting on your reply. Always drafts, never sends without permission.",
+			FirstChat:  "Give its agent a tool that reads your mail to get twice-daily digests of threads waiting on your reply. Always drafts, never sends without permission.",
 			Mascot:     "A1",
 			Color:      "sky",
-			Watches:    "Your Gmail inbox (read & draft only)",
+			Watches:    "Your inbox, through a mail tool that you give its agent",
 			Does:       "Lists emails needing your reply and drafts responses; never sends on its own.",
 			Reports:    "Weekdays at 9:00 AM and 2:00 PM",
 			Connectors: []protocol.BotConnectorKind{protocol.BotConnectorGoogle},

@@ -20,8 +20,9 @@ import (
 
 // diffPane is the Review pane, Paseo's Diff & Code Review workflow powered by NSGo's ui/diff.View: the branch, a turn, the uncommitted or staged changes or the branch's commits compared, Unified vs Split view, Stage/Unstage/Discard, durable inline review notes, and the comment column (diff_notes.go) that lists them with the pull request's threads and sends them to a session. Its keys (shortcuts_review.go) step through files and changes, write a note and send the comments. Commits go through Ship's Commit… dialog.
 func diffPane(cx *core.Scope, app *state.AppState) core.Node {
-	ref := new(core.Ref)
-	motion.Reflow(cx, ref, func() {
+	// body holds the tree, the diffs and the comments, which all change with these.
+	body := &core.Ref{}
+	motion.Reflow(cx, body, func() {
 		app.DiffReview.HideTests.Get()
 		app.DiffReview.Order.Get()
 		app.ReviewNotes.Filter.Get()
@@ -179,12 +180,12 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	bodyHeight := core.NewSignal(cx, core.Points(0))
 	columnBeside := func() bool { return bodyWidth.Get() >= reviewCommentColumnMinPane }
 	comments := reviewCommentsRoom{app: app, beside: columnBeside, height: bodyHeight.Get}
+	motion.Fold(cx, body, comments.lists)
 
 	runGitOp := workspace.DiffGitOp(app)
 
 	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{
-		Ref:    ref,
 		TestID: "pane-diff",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
@@ -289,6 +290,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 
 			// Changed file tree + stacked diffs, with the comment column beside them, or under them in a narrow pane
 			core.View{
+				Ref:      body,
 				Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				OnLayout: func(b core.Bounds) { bodyWidth.Set(b.Size.Width); bodyHeight.Set(b.Size.Height) },
 				StyleFunc: func() core.Style {

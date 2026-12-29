@@ -60,6 +60,7 @@ type cachedWalkEntry struct {
 	name      string
 	baseStart int
 	depth     int
+	pathMask  uint64
 	baseMask  uint64
 	isDir     bool
 	isRegular bool
@@ -348,8 +349,11 @@ func (s *Service) cachedWorkspaceEntries(ctx context.Context, absRoot string) (*
 			lower := asciiLowerString(item.rel)
 			baseStart := 0
 			depth := 1
+			var pathMask uint64
 			for i := 0; i < len(lower); i++ {
-				if lower[i] == '/' {
+				c := lower[i]
+				pathMask |= searchCharMaskBit[c]
+				if c == '/' {
 					depth++
 					baseStart = i + 1
 				}
@@ -361,6 +365,7 @@ func (s *Service) cachedWorkspaceEntries(ctx context.Context, absRoot string) (*
 				name:      item.name,
 				baseStart: baseStart,
 				depth:     depth,
+				pathMask:  pathMask,
 				baseMask:  stringCharMask(lower[baseStart:]),
 				isDir:     item.isDir,
 				isRegular: item.isRegular,
@@ -792,6 +797,9 @@ func walkWorkspace(ctx context.Context, absRoot string, fn func(rel string, d os
 const noMatch = 1 << 30
 
 func rankCachedEntry(q string, qHasSlash bool, qMask uint64, item *cachedWalkEntry, hasBound bool, bound rankedEntry) (rankedEntry, bool) {
+	if item.pathMask != 0 && item.pathMask&qMask != qMask {
+		return rankedEntry{}, false
+	}
 	lower := item.lowerRel
 	r := rankedEntry{segmentIndex: noMatch, offset: noMatch, fuzzy: noMatch, depth: item.depth}
 	var offset int

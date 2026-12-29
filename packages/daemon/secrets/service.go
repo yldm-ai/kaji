@@ -306,7 +306,17 @@ func (s *Service) Redactor(workspaceID string, except ...string) *Redactor {
 	if len(except) > 0 {
 		known += "\x00" + strings.Join(except, "\x00")
 	}
-	key := projectID + "/" + known
+	return s.redactor(projectID+"/"+known, known, layersForProject(workspaceID, projectID), complete, except)
+}
+
+// ProjectRedactor is the redactor for the secrets that a project has in all of its workspaces, for output that comes from its folder and from none of them.
+func (s *Service) ProjectRedactor(projectID string) *Redactor {
+	key := "project\x00" + projectID
+	return s.redactor(key, key, []layer{{scope: protocol.SecretScopeDaemon}, {scope: protocol.SecretScopeProject, id: projectID}}, true, nil)
+}
+
+// redactor is the redactor for the secrets of layers, kept under key. known names its last complete values, and complete is false when layers may lack some.
+func (s *Service) redactor(key, known string, layers []layer, complete bool, except []string) *Redactor {
 	s.mu.RLock()
 	r, ok := s.redactors[key]
 	gen := s.gen
@@ -320,7 +330,7 @@ func (s *Service) Redactor(workspaceID string, except ...string) *Redactor {
 		complete = false
 	} else {
 		var adBuf [128]byte
-		for _, l := range layersForProject(workspaceID, projectID) {
+		for _, l := range layers {
 			rows, err := s.st.ListSecrets(string(l.scope), l.id)
 			if err != nil {
 				complete = false

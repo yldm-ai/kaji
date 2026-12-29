@@ -90,24 +90,37 @@ func SpeakForOrders(list []ControlEmployee, lead func(missionID string) string) 
 		order, reason string
 		section       ControlSection
 	}
-	waits := func(e ControlEmployee) (wait, bool) {
+	waits := func(e *ControlEmployee) (wait, bool) {
 		if !e.HasMission || e.MissionID == "" || len(e.Permissions)+len(e.Questions) > 0 {
 			return wait{}, false
 		}
-		s := ControlSectionOf(e)
+		s := ControlSectionOf(*e)
 		return wait{e.MissionID, e.WaitReason, s}, s == SectionNeeds || s == SectionFailed
 	}
-	speaker := map[wait]int{}
-	for i, e := range list {
+	var speaker map[wait]int
+	hasDup := false
+	for i := range list {
+		e := &list[i]
 		if w, ok := waits(e); ok {
-			if _, taken := speaker[w]; !taken || e.Name == lead(e.MissionID) {
+			if speaker == nil {
+				speaker = make(map[wait]int, 4)
+			}
+			if _, taken := speaker[w]; !taken {
 				speaker[w] = i
+			} else {
+				hasDup = true
+				if e.Name == lead(e.MissionID) {
+					speaker[w] = i
+				}
 			}
 		}
 	}
+	if !hasDup {
+		return list
+	}
 	out := slices.Clone(list)
-	for i, e := range list {
-		if w, ok := waits(e); ok && speaker[w] != i {
+	for i := range list {
+		if w, ok := waits(&list[i]); ok && speaker[w] != i {
 			out[i].Status, out[i].WaitReason, out[i].SpokenFor = CtrlIdle, "", true
 		}
 	}

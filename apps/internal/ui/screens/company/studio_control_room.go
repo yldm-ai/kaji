@@ -174,53 +174,93 @@ func BuildControlRoster(
 		activeFloors = protocol.StudioFloors
 	}
 
-	sessionByID := make(map[string]int, len(sessions))
-	for i := range sessions {
-		sessionByID[sessions[i].ID] = i
-	}
-	botByID := make(map[string]int, len(bots))
-	for i := range bots {
-		botByID[bots[i].ID] = i
-	}
-
 	// Map each employee ID to their highest-priority Studio mission using slice indices to avoid copying large BotItem/SessionSnapshot structs.
 	type missionLink struct {
 		itemIdx int
 		seat    int
 		prio    int
 	}
-	studioList := OfficeItems(items, "")
-	activePrio := make(map[string]int, len(studioList))
-	for _, it := range OfficeQueue(studioList) {
-		activePrio[it.ID] = OfficePriorityPtr(&it)
+	var studioList []protocol.BotItem
+	var bestMission map[string]missionLink
+	if len(items) > 0 {
+		studioList = OfficeItems(items, "")
 	}
-	bestMission := make(map[string]missionLink, len(studioList)*2)
-	for i := range studioList {
-		it := &studioList[i]
-		if it.Studio == nil {
-			continue
+	if len(studioList) > 0 {
+		var replaced map[string]struct{}
+		for i := range studioList {
+			st := studioList[i].Studio
+			if st.Previous != "" && st.QueuedAt == nil {
+				if replaced == nil {
+					replaced = make(map[string]struct{}, 8)
+				}
+				replaced[st.Previous] = struct{}{}
+			}
 		}
-		prio := activePrio[it.ID]
-		for seat := 0; seat <= len(it.Studio.Hires); seat++ {
-			if seat > 0 && it.Studio.Hires[seat-1].SessionID == "" && len(it.Studio.Tasks) == 0 {
+		bestMission = make(map[string]missionLink, len(studioList)*2)
+		for i := range studioList {
+			it := &studioList[i]
+			if it.Studio == nil {
 				continue
 			}
-			empID := it.StudioEmployeeID(seat)
-			if empID == "" {
-				continue
+			prio := OfficePriorityPtr(it)
+			if prio < 0 {
+				prio = 0
+			} else if prio > 0 && replaced != nil && it.Studio.Phase == "stopped" {
+				if _, rep := replaced[it.ID]; rep {
+					prio = 0
+				}
 			}
-			prev, exists := bestMission[empID]
-			if !exists || prio > prev.prio || (prio == prev.prio && it.UpdatedAt.After(studioList[prev.itemIdx].UpdatedAt)) {
-				bestMission[empID] = missionLink{itemIdx: i, seat: seat, prio: prio}
+			for seat := 0; seat <= len(it.Studio.Hires); seat++ {
+				if seat > 0 && it.Studio.Hires[seat-1].SessionID == "" && len(it.Studio.Tasks) == 0 {
+					continue
+				}
+				empID := it.StudioEmployeeID(seat)
+				if empID == "" {
+					continue
+				}
+				prev, exists := bestMission[empID]
+				if !exists || prio > prev.prio || (prio == prev.prio && it.UpdatedAt.After(studioList[prev.itemIdx].UpdatedAt)) {
+					bestMission[empID] = missionLink{itemIdx: i, seat: seat, prio: prio}
+				}
 			}
 		}
 	}
 
-	claimedEmp := make(map[string]struct{}, len(staff)+len(bestMission))
-	claimedBot := make(map[string]struct{}, len(bots))
-	claimedSession := make(map[string]struct{}, len(staff)+len(bots))
+	var sessionByID map[string]int
+	if len(sessions) > 0 && (len(bestMission) > 0 || len(bots) > 0) {
+		sessionByID = make(map[string]int, len(sessions))
+		for i := range sessions {
+			sessionByID[sessions[i].ID] = i
+		}
+	}
+	var botByID map[string]int
+	if len(bots) > 0 {
+		botByID = make(map[string]int, len(bots))
+		for i := range bots {
+			botByID[bots[i].ID] = i
+		}
+	}
+
+	var claimedEmp map[string]struct{}
+	if len(bestMission) > 0 || len(bots) > 0 {
+		claimedEmp = make(map[string]struct{}, len(staff)+len(bestMission))
+	}
+	var claimedBot map[string]struct{}
+	if len(bots) > 0 {
+		claimedBot = make(map[string]struct{}, len(bots))
+	}
+	var claimedSession map[string]struct{}
+	markSessionClaimed := func(id string) {
+		if claimedSession == nil {
+			claimedSession = make(map[string]struct{}, len(staff)+len(bots))
+		}
+		claimedSession[id] = struct{}{}
+	}
 
 	resolveSession := func(empID, botID string, link *missionLink) *protocol.SessionSnapshot {
+		if len(sessionByID) == 0 {
+			return nil
+		}
 		if link != nil && studioList[link.itemIdx].Studio != nil {
 			it := &studioList[link.itemIdx]
 			m := it.Studio
@@ -259,28 +299,37 @@ func BuildControlRoster(
 		return nil
 	}
 
-	out := make([]ControlEmployee, 0, len(staff)+len(bots)+len(bestMission))
+	capHint := len(staff) + len(bots) + len(bestMission)
+	if len(bestMission) == 0 && len(bots) == 0 {
+		capHint += len(sessions)
+	}
+	out := make([]ControlEmployee, 0, capHint)
 
 	// 1. Permanent Studio staff across all active floors.
 	for i := range staff {
-		p := staff[i]
+		p := &staff[i]
 		if p.ID == "" || p.Level >= activeFloors {
 			continue
 		}
-		rec := p
-		claimedEmp[p.ID] = struct{}{}
+		if claimedEmp != nil {
+			claimedEmp[p.ID] = struct{}{}
+		}
 		botID := ""
-		if _, isBot := botByID[p.ID]; isBot {
-			botID = p.ID
-			claimedBot[p.ID] = struct{}{}
+		if botByID != nil {
+			if _, isBot := botByID[p.ID]; isBot {
+				botID = p.ID
+				claimedBot[p.ID] = struct{}{}
+			}
 		}
 		var linkPtr *missionLink
-		if link, ok := bestMission[p.ID]; ok {
-			linkPtr = &link
+		if bestMission != nil {
+			if link, ok := bestMission[p.ID]; ok {
+				linkPtr = &link
+			}
 		}
 		ag := resolveSession(p.ID, botID, linkPtr)
 		if ag != nil {
-			claimedSession[ag.ID] = struct{}{}
+			markSessionClaimed(ag.ID)
 		}
 		var itPtr *protocol.BotItem
 		seat := p.Seat
@@ -330,7 +379,7 @@ func BuildControlRoster(
 			MissionPhase:  missionPhase,
 			MissionStatus: missionStatus,
 			MissionCheck:  missionCheck,
-			StaffRecord:   &rec,
+			StaffRecord:   p,
 		}
 		if ag != nil {
 			entry.SessionID = ag.ID
@@ -357,7 +406,7 @@ func BuildControlRoster(
 		botID := ""
 		if link.seat == 0 {
 			botID = it.BotID
-			if botID != "" {
+			if botID != "" && claimedBot != nil {
 				claimedBot[botID] = struct{}{}
 			}
 		} else if link.seat <= len(m.Hires) {
@@ -367,7 +416,7 @@ func BuildControlRoster(
 		}
 		ag := resolveSession(empID, botID, &link)
 		if ag != nil {
-			claimedSession[ag.ID] = struct{}{}
+			markSessionClaimed(ag.ID)
 		}
 		st, waitReason := ClassifyMissionSeatStatus(it, link.seat, empID, ag, now)
 		claimedEmp[empID] = struct{}{}
@@ -414,7 +463,7 @@ func BuildControlRoster(
 		if b.HomeSessionID != "" {
 			if si, ok := sessionByID[b.HomeSessionID]; ok {
 				ag = &sessions[si]
-				claimedSession[ag.ID] = struct{}{}
+				markSessionClaimed(ag.ID)
 			}
 		}
 		st, waitReason := classifySessionStatus(ag)
@@ -439,13 +488,24 @@ func BuildControlRoster(
 	}
 
 	// 4. Standalone live sessions from app.Sessions not claimed by Studio staff/missions/bots.
+	// Pack all "session:" + ID strings (and optional "provider · model" roles) into one slab.
+	standaloneStart := len(out)
+	type standaloneSpan struct {
+		idOff, idEnd     int32
+		roleOff, roleEnd int32
+	}
+	var spanBuf [64]standaloneSpan
+	spans := spanBuf[:0]
+	var idSlab strings.Builder
 	for i := range sessions {
 		a := &sessions[i]
 		if a.ID == "" || a.Archived || a.SideChatOf != "" {
 			continue
 		}
-		if _, ok := claimedSession[a.ID]; ok {
-			continue
+		if claimedSession != nil {
+			if _, ok := claimedSession[a.ID]; ok {
+				continue
+			}
 		}
 		st, waitReason := classifySessionStatus(a)
 		if a.Status == protocol.SessionStatusClosed && st == CtrlIdle {
@@ -455,15 +515,26 @@ func BuildControlRoster(
 		if st == CtrlIdle && !a.UpdatedAt.IsZero() && now.Sub(a.UpdatedAt) > 24*time.Hour {
 			continue
 		}
-		role := a.Provider
-		if a.Model != "" {
-			role = a.Provider + " · " + a.Model
+		if len(spans) == 0 {
+			idSlab.Grow((len(sessions) - i) * 24)
 		}
+		idOff := int32(idSlab.Len())
+		idSlab.WriteString("session:")
+		idSlab.WriteString(a.ID)
+		idEnd := int32(idSlab.Len())
+		var rOff, rEnd int32
+		if a.Model != "" {
+			rOff = int32(idSlab.Len())
+			idSlab.WriteString(a.Provider)
+			idSlab.WriteString(" · ")
+			idSlab.WriteString(a.Model)
+			rEnd = int32(idSlab.Len())
+		}
+		spans = append(spans, standaloneSpan{idOff: idOff, idEnd: idEnd, roleOff: rOff, roleEnd: rEnd})
 		out = append(out, ControlEmployee{
-			ID:          "session:" + a.ID,
 			SessionID:   a.ID,
 			Name:        NonEmptyStr(a.Title, a.Provider, a.ID),
-			Role:        role,
+			Role:        a.Provider,
 			Level:       0,
 			Room:        "engineering",
 			Seat:        -1,
@@ -474,6 +545,16 @@ func BuildControlRoster(
 			Permissions: a.PendingPermissions,
 			Questions:   a.PendingQuestions,
 		})
+	}
+	if len(spans) > 0 {
+		buf := idSlab.String()
+		for i, sp := range spans {
+			e := &out[standaloneStart+i]
+			e.ID = buf[sp.idOff:sp.idEnd]
+			if sp.roleEnd > sp.roleOff {
+				e.Role = buf[sp.roleOff:sp.roleEnd]
+			}
+		}
 	}
 
 	slices.SortStableFunc(out, func(a, b ControlEmployee) int {
