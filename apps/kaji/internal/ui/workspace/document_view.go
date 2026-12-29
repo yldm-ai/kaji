@@ -208,13 +208,13 @@ func documentHeadings(cx *core.Scope, doc viewer.State, open *core.Signal[bool])
 			},
 			Count:         func() int { return len(items.Get()) },
 			EstimatedSize: 28,
-			Row: func(_ *core.Scope, row core.ListRow) core.Node {
-				item := func() viewer.OutlineItem {
+			Row: func(cx *core.Scope, row core.ListRow) core.Node {
+				item := core.NewMemo(cx, func() viewer.OutlineItem {
 					if all := items.Get(); row.Index() < len(all) {
 						return all[row.Index()]
 					}
 					return viewer.OutlineItem{Page: -1}
-				}
+				}).Get
 				return motion.Button{
 					LabelFunc: func() string { return item().Title },
 					Disabled:  func() bool { return item().Page < 0 },
