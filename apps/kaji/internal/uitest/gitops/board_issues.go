@@ -121,8 +121,8 @@ func BoardIssues(t *testing.T) {
 	// 5. A phone shows the same.
 	phone := fixture.StartPhoneTestAppOn(t, d, state.BootOptions{SkipFirstRun: true})
 	fixture.PressMobileTab(phone, "tab-spaces")
-	phone.WaitFor("id:spaces-view-board", 5*time.Second)
-	phone.Press("id:spaces-view-board")
+	phone.WaitFor("id:sidebar-options", 5*time.Second)
+	fixture.SidebarOption(phone, "spaces-view-board")
 	phone.WaitFor("id:board-card-closes-"+id, 10*time.Second)
 	phone.Settle()
 	phone.Screenshot("board-issues/phone")

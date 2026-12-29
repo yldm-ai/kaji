@@ -144,10 +144,13 @@ func (s Source) check(ctx context.Context, commit string, buildDone <-chan struc
 
 // tested reports whether a file of the repository can matter to the tests of the backend and the CLI. The clone they run in lacks the others, so a test that needs one of those fails instead of missing a change of it.
 func tested(name string) bool {
-	if name == "apps/kaji/nsgo.yaml" || strings.HasPrefix(name, "apps/kaji/tools/") {
+	if name == appVersion {
 		return true
 	}
-	for _, dir := range []string{".agents/", ".claude/", "apps/kaji/", "apps/site/", "docs/"} {
+	if devrelease.IsClient(name) {
+		return false
+	}
+	for _, dir := range []string{".agents/", ".claude/", "docs/"} {
 		if strings.HasPrefix(name, dir) {
 			return false
 		}
@@ -155,8 +158,11 @@ func tested(name string) bool {
 	return strings.Contains(name, "/") || !strings.HasSuffix(name, ".md")
 }
 
-// sparseTested matches tested so git checkout skips writing untested trees (the desktop app, docs, site and notes) only to delete them.
-const sparseTested = "/*\n!/*.md\n!/.agents/\n!/.claude/\n!/apps/kaji/\n/apps/kaji/nsgo.yaml\n/apps/kaji/tools/\n!/apps/site/\n!/docs/\n"
+// appVersion is the file that versions are counted from.
+const appVersion = "apps/kaji/nsgo.yaml"
+
+// sparseTested matches tested so git checkout skips writing untested trees (the clients, docs and notes) only to delete them.
+var sparseTested = "/*\n!/*.md\n!/.agents/\n!/.claude/\n!/docs/\n!/apps/\n/apps/cli/\n/" + appVersion + "\n/" + strings.Join(devrelease.ToolDirs, "/\n/") + "/\n"
 
 // testBinVersion tags the key of cached test programs so changing flags or key inputs invalidates old entries.
 const testBinVersion = "testbin-v1\x00-trimpath\x00-ldflags=-s -w\x00CGO_ENABLED=0\x00"
@@ -274,8 +280,8 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 		return answer.String(), nil
 	}
 
-	// The desktop app needs private modules, but kaji-stage remains in this workspace because this check is the release gate for it.
-	if err := run("work", "edit", "-dropuse=./apps/kaji"); err != nil {
+	// The clients need private modules, but the tools remain in this workspace because this check is the release gate for them.
+	if err := devrelease.DropModules(src, devrelease.IsClient); err != nil {
 		return err
 	}
 	if err := run("mod", "edit", "-tool=github.com/nsgo-dev/nsgo/cmd/nsgo", "packages/daemon/go.mod"); err != nil {
@@ -402,6 +408,36 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 			return max(1, procs/2)
 		}
 	}
+	// What starts while the disk is full fails for that, twice in a row if it stays so. Only one waits, and tells about it.
+	var waiting sync.Mutex
+	room := func() error {
+		waiting.Lock()
+		defer waiting.Unlock()
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		err := s.waitToCheck(ctx, commit, dir)
+		if err != nil {
+			fail(err)
+		}
+		return err
+	}
+	// takeTest takes the memory for a test program once the disk has room for it, and does not keep the memory from others while it waits.
+	takeTest := func() (giveBack func(), err error) {
+		for {
+			_, giveBack, err := memory.Take(ctx, 1, testMemory)
+			if err != nil {
+				return nil, err
+			}
+			if _, ok := s.checkSpace(commit, dir); ok {
+				return giveBack, nil
+			}
+			giveBack()
+			if err := room(); err != nil {
+				return nil, err
+			}
+		}
+	}
 	startVet := sync.OnceFunc(func() {
 		vet.Go(func() {
 			lanes, giveBack, err := memory.Take(ctx, compileLanes(), vetMemory)
@@ -425,7 +461,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 	}
 
 	// Vet and test compilation are independent checks. Start vet now so it overlaps the test links instead of waiting behind them.
-	if ctx.Err() == nil {
+	if room() == nil {
 		startVet()
 	}
 
@@ -514,7 +550,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 				return nil
 			}
 			tests.Go(func() error {
-				_, giveBack, err := memory.Take(ctx, 1, testMemory)
+				giveBack, err := takeTest()
 				if err != nil {
 					return nil // something else ended the check
 				}
@@ -552,7 +588,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 		if ctx.Err() != nil {
 			break
 		}
-		_, giveBack, err := memory.Take(ctx, 1, testMemory)
+		giveBack, err := takeTest()
 		if err != nil {
 			break
 		}

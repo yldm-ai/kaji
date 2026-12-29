@@ -3,6 +3,7 @@
 package mcp
 
 import (
+	"bytes"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -13,8 +14,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 	"unsafe"
 
 	"github.com/tdewolff/parse/v2"
@@ -41,141 +40,6 @@ type visualPage struct {
 	Files int
 }
 
-const (
-	visualTagOther uint8 = iota
-	visualTagHead
-	visualTagHTML
-	visualTagBase
-	visualTagMeta
-	visualTagStyle
-	visualTagInline
-)
-
-// rawStartTagKind classifies a start/self-closing tag directly from z.Raw()
-// without mutating z.buf or allocating an html.Token, returning its kind and
-// whether its attributes may require inlining (any style attribute or any
-// media/external element).
-func rawStartTagKind(raw []byte) (kind uint8, needInline bool) {
-	if len(raw) < 4 || raw[0] != '<' {
-		return visualTagOther, false
-	}
-	end := 1
-name:
-	for end < len(raw) {
-		// Only these end a name in HTML. Any other control character belongs to it: a browser takes "<head\x01>" for an unknown element of the body, where it ignores the policy.
-		switch raw[end] {
-		case ' ', '\n', '\r', '\t', '\f', '/', '>':
-			break name
-		}
-		end++
-	}
-	name := raw[1:end]
-	attrs := raw[end:]
-	hasStyleAttr := bytesHasFoldStyle(attrs)
-	switch len(name) {
-	case 3:
-		if (name[0]|0x20) == 'i' && (name[1]|0x20) == 'm' && (name[2]|0x20) == 'g' {
-			return visualTagInline, true
-		}
-	case 4:
-		b0, b1, b2, b3 := name[0]|0x20, name[1]|0x20, name[2]|0x20, name[3]|0x20
-		switch b0 {
-		case 'h':
-			if b1 == 'e' && b2 == 'a' && b3 == 'd' {
-				return visualTagHead, hasStyleAttr
-			}
-			if b1 == 't' && b2 == 'm' && b3 == 'l' {
-				return visualTagHTML, hasStyleAttr
-			}
-		case 'b':
-			if b1 == 'a' && b2 == 's' && b3 == 'e' {
-				return visualTagBase, false
-			}
-		case 'm':
-			if b1 == 'e' && b2 == 't' && b3 == 'a' {
-				return visualTagMeta, hasStyleAttr
-			}
-		case 'l':
-			if b1 == 'i' && b2 == 'n' && b3 == 'k' {
-				return visualTagInline, true
-			}
-		}
-	case 5:
-		b0, b1, b2, b3, b4 := name[0]|0x20, name[1]|0x20, name[2]|0x20, name[3]|0x20, name[4]|0x20
-		switch b0 {
-		case 's':
-			if b1 == 't' && b2 == 'y' && b3 == 'l' && b4 == 'e' {
-				return visualTagStyle, hasStyleAttr
-			}
-		case 'i':
-			if (b1 == 'n' && b2 == 'p' && b3 == 'u' && b4 == 't') || (b1 == 'm' && b2 == 'a' && b3 == 'g' && b4 == 'e') {
-				return visualTagInline, true
-			}
-		case 'v':
-			if b1 == 'i' && b2 == 'd' && b3 == 'e' && b4 == 'o' {
-				return visualTagInline, true
-			}
-		case 'a':
-			if b1 == 'u' && b2 == 'd' && b3 == 'i' && b4 == 'o' {
-				return visualTagInline, true
-			}
-		case 't':
-			if b1 == 'r' && b2 == 'a' && b3 == 'c' && b4 == 'k' {
-				return visualTagInline, true
-			}
-		case 'e':
-			if b1 == 'm' && b2 == 'b' && b3 == 'e' && b4 == 'd' {
-				return visualTagInline, true
-			}
-		}
-	case 6:
-		b0, b1, b2, b3, b4, b5 := name[0]|0x20, name[1]|0x20, name[2]|0x20, name[3]|0x20, name[4]|0x20, name[5]|0x20
-		switch b0 {
-		case 's':
-			if (b1 == 'o' && b2 == 'u' && b3 == 'r' && b4 == 'c' && b5 == 'e') || (b1 == 'c' && b2 == 'r' && b3 == 'i' && b4 == 'p' && b5 == 't') {
-				return visualTagInline, true
-			}
-		case 'i':
-			if b1 == 'f' && b2 == 'r' && b3 == 'a' && b4 == 'm' && b5 == 'e' {
-				return visualTagInline, true
-			}
-		case 'o':
-			if b1 == 'b' && b2 == 'j' && b3 == 'e' && b4 == 'c' && b5 == 't' {
-				return visualTagInline, true
-			}
-		}
-	}
-	return visualTagOther, hasStyleAttr
-}
-
-func bytesHasFoldStyle(b []byte) bool {
-	for i := 0; i+5 <= len(b); i++ {
-		if (b[i]|0x20) == 's' && (b[i+1]|0x20) == 't' && (b[i+2]|0x20) == 'y' && (b[i+3]|0x20) == 'l' && (b[i+4]|0x20) == 'e' {
-			return true
-		}
-	}
-	return false
-}
-
-func bytesHasNonSpace(b []byte) bool {
-	for i := 0; i < len(b); {
-		c := b[i]
-		if c < 0x80 {
-			if c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\v' && c != '\f' {
-				return true
-			}
-			i++
-			continue
-		}
-		r, sz := utf8.DecodeRune(b[i:])
-		if !unicode.IsSpace(r) {
-			return true
-		}
-		i += sz
-	}
-	return false
-}
-
 // buildVisualPage prepares a session's HTML for storage: it drops <base> and meta refreshes, takes the files under root that it shows or plays in as data: URIs so the visual survives the files moving, and injects the visual CSP. Relative paths resolve against cwd. Files in one of the shut folders are refused.
 func buildVisualPage(src, root, cwd string, shut ...string) (visualPage, error) {
 	if strings.TrimSpace(src) == "" {
@@ -186,8 +50,9 @@ func buildVisualPage(src, root, cwd string, shut ...string) (visualPage, error) 
 	}
 	in := &visualInliner{root: root, cwd: cwd, shut: shut}
 	page := make([]byte, 0, len(src)+len(visualCSPMeta))
-	var rawScratch []byte
 	// cspAt is where the CSP meta goes: after <head>, else after <html>, else after the doctype, else first. It never moves past markup the page renders or runs, as a meta CSP only guards what follows it; fixed records that such markup was seen.
+	//
+	// The tokenizer has to end comments, tags and attributes where a browser does, which one for XML or for a minifier does not: what it takes for a comment or a value may be markup that runs before the policy.
 	cspAt, headSeen, htmlSeen, fixed, style := 0, false, false, false, false
 	z := xhtml.NewTokenizer(strings.NewReader(src))
 	for {
@@ -198,90 +63,54 @@ func buildVisualPage(src, root, cwd string, shut ...string) (visualPage, error) 
 			}
 			break
 		}
-		raw := z.Raw()
+		start := len(page)
+		page = append(page, z.Raw()...)
 		switch tt {
 		case xhtml.DoctypeToken:
-			page = append(page, raw...)
 			if !fixed && !htmlSeen && !headSeen {
 				cspAt = len(page)
 			}
 			continue
 		case xhtml.CommentToken:
-			page = append(page, raw...)
 			continue
 		case xhtml.TextToken:
 			if style {
-				cssText, _, err := in.css(string(raw))
+				sheet, _, err := in.css(string(page[start:]))
 				if err != nil {
 					return visualPage{}, err
 				}
-				page = append(page, cssText...)
-				if !fixed && strings.TrimSpace(cssText) != "" {
-					fixed = true
-				}
-				continue
+				page = append(page[:start], sheet...)
 			}
-			page = append(page, raw...)
-			if !fixed && bytesHasNonSpace(raw) {
-				fixed = true
-			}
+			// Any other white space, such as a no-break space, is text, with which a browser begins the body.
+			fixed = fixed || len(bytes.Trim(page[start:], " \t\n\f\r")) > 0
 			continue
 		case xhtml.StartTagToken, xhtml.SelfClosingTagToken:
 		default:
-			page = append(page, raw...)
 			fixed, style = true, false
 			continue
 		}
-		kind, needInline := rawStartTagKind(raw)
-		style = kind == visualTagStyle && tt == xhtml.StartTagToken
+		tok := z.Token()
+		style = tok.Data == "style" && tt == xhtml.StartTagToken
 		switch {
-		case kind == visualTagHead && !headSeen && !fixed:
-			page = append(page, raw...)
+		case tok.Data == "head" && !headSeen && !fixed:
 			headSeen, cspAt = true, len(page)
 			continue
-		case kind == visualTagHTML && !htmlSeen && !headSeen && !fixed:
-			page = append(page, raw...)
+		case tok.Data == "html" && !htmlSeen && !headSeen && !fixed:
 			htmlSeen, cspAt = true, len(page)
 			continue
 		}
 		fixed = true
-		switch kind {
-		case visualTagBase:
-			continue
-		case visualTagMeta:
-			rawScratch = append(rawScratch[:0], raw...)
-			tok := z.Token()
-			if strings.EqualFold(strings.TrimSpace(attr(tok, "http-equiv")), "refresh") {
-				continue
-			}
-			if needInline {
-				changed, err := in.inline(&tok)
-				if err != nil {
-					return visualPage{}, err
-				}
-				if changed {
-					page = append(page, tok.String()...)
-					continue
-				}
-			}
-			page = append(page, rawScratch...)
+		if tok.Data == "base" || tok.Data == "meta" && strings.EqualFold(strings.TrimSpace(attr(tok, "http-equiv")), "refresh") {
+			page = page[:start]
 			continue
 		}
-		if needInline {
-			rawScratch = append(rawScratch[:0], raw...)
-			tok := z.Token()
-			changed, err := in.inline(&tok)
-			if err != nil {
-				return visualPage{}, err
-			}
-			if changed {
-				page = append(page, tok.String()...)
-				continue
-			}
-			page = append(page, rawScratch...)
-			continue
+		changed, err := in.inline(&tok)
+		if err != nil {
+			return visualPage{}, err
 		}
-		page = append(page, raw...)
+		if changed {
+			page = append(page[:start], tok.String()...)
+		}
 	}
 	origLen := len(page)
 	page = append(page, visualCSPMeta...)

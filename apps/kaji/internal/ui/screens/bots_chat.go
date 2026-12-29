@@ -373,27 +373,53 @@ func chatKindLabel(kind protocol.BotConnectorKind) string {
 	return chatKinds[i].Label
 }
 
-// MayDecide is the switch that lets a person answer in chats what the bot asks its owner. Rules that do not name a person by ID have none.
-func MayDecide(cx *core.Scope, app *state.AppState, rule func() protocol.BotAccessRule, disabled func() bool) core.Node {
+// PersonSwitches are what the owner allows a person who writes to the bot, besides asking.
+func PersonSwitches(cx *core.Scope, app *state.AppState, rule func() protocol.BotAccessRule, disabled func() bool) core.Node {
+	return core.View{Style: core.Style{Gap: 2}, Children: []core.Node{reachesAll(cx, app, rule, disabled), mayDecide(cx, app, rule, disabled)}}
+}
+
+func personSwitch(cx *core.Scope, label func() string, on *core.Ref, toggle motion.Switch) core.Node {
+	toggle.Ref, toggle.LabelFunc = on, label
+	return core.View{
+		LabelFor: on,
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8, Padding: core.Symmetric(4, 0)},
+		Children: []core.Node{core.Text{ContentFunc: label, Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)}, toggle},
+	}
+}
+
+// reachesAll is the switch that lets a person who is alone with the bot have it work in every project and read every conversation.
+func reachesAll(cx *core.Scope, app *state.AppState, rule func() protocol.BotAccessRule, disabled func() bool) core.Node {
+	checked, pressed, failed := PressedSwitch(cx, func() bool { return rule().Reach == protocol.BotReachAll })
+	return core.Show{
+		When: func() bool { return rule().AloneWithBot() },
+		Then: func(cx *core.Scope) core.Node {
+			return personSwitch(cx, func() string { return locales.BotsReachesAll(cx) }, &core.Ref{}, motion.Switch{TestID: "bot-access-rule-reach-" + rule().ID, Checked: checked, Disabled: disabled, OnChange: func(v bool) {
+				r := rule()
+				r.Reach = protocol.BotReachChat
+				if v {
+					r.Reach = protocol.BotReachAll
+				}
+				pressed(v)
+				app.Bots.AddAccessRule(r, failed)
+			}})
+		},
+	}
+}
+
+// mayDecide is the switch that lets a person answer in chats what the bot asks its owner. Rules that do not name a person by ID have none.
+func mayDecide(cx *core.Scope, app *state.AppState, rule func() protocol.BotAccessRule, disabled func() bool) core.Node {
 	checked, pressed, failed := PressedSwitch(cx, func() bool { return rule().MayDecide })
 	return core.Show{
 		When: func() bool { return rule().NamesPerson() },
 		Then: func(cx *core.Scope) core.Node {
 			label := func() string { return locales.BotsMayDecide(cx) }
 			on := &core.Ref{}
-			row := core.View{
-				LabelFor: on,
-				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8, Padding: core.Symmetric(4, 0)},
-				Children: []core.Node{
-					core.Text{ContentFunc: label, Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)},
-					motion.Switch{Ref: on, TestID: "bot-access-rule-decides-" + rule().ID, LabelFunc: label, Checked: checked, Disabled: disabled, OnChange: func(v bool) {
-						r := rule()
-						r.MayDecide = v
-						pressed(v)
-						app.Bots.AddAccessRule(r, failed)
-					}},
-				},
-			}
+			row := personSwitch(cx, label, on, motion.Switch{TestID: "bot-access-rule-decides-" + rule().ID, Checked: checked, Disabled: disabled, OnChange: func(v bool) {
+				r := rule()
+				r.MayDecide = v
+				pressed(v)
+				app.Bots.AddAccessRule(r, failed)
+			}})
 			return core.View{Style: core.Style{Gap: 2}, Children: []core.Node{row, core.Show{
 				When: func() bool { return hidesForwarding(rule().Source) },
 				Then: func(cx *core.Scope) core.Node {

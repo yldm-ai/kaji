@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS saved_prompts (
 `
 
 func (s *Store) migrateSavedPrompts() error {
-	_, err := s.db.Exec(savedPromptsSchema)
+	_, err := s.db.Exec(savedPromptsSchema + promptUsesSchema)
 	return err
 }
 
@@ -31,7 +31,12 @@ func (s *Store) SaveSavedPrompt(p protocol.SavedPrompt) (protocol.SavedPrompt, e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var id string
-	err := s.db.QueryRow(`SELECT id FROM saved_prompts WHERE name = ?`, p.Name).Scan(&id)
+	var err error
+	if s.stmts != nil && s.stmts.getSavedPromptID != nil {
+		err = s.stmts.getSavedPromptID.QueryRow(p.Name).Scan(&id)
+	} else {
+		err = s.db.QueryRow(`SELECT id FROM saved_prompts WHERE name = ?`, p.Name).Scan(&id)
+	}
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		id = uuid.NewString()
@@ -44,47 +49,88 @@ func (s *Store) SaveSavedPrompt(p protocol.SavedPrompt) (protocol.SavedPrompt, e
 	// Shadowing is resolved on each list, never stored.
 	p.Shadows = nil
 	p.UpdatedAt = time.Now().UTC()
-	b, err := json.Marshal(p)
+	pb, raw, err := encodePooledJSON(&p)
 	if err != nil {
 		return p, err
 	}
-	_, err = s.db.Exec(`
-		INSERT INTO saved_prompts(id, name, data, updated_at) VALUES (?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET name=excluded.name, data=excluded.data, updated_at=excluded.updated_at
-	`, p.ID, p.Name, string(b), p.UpdatedAt.UnixNano())
+	defer putPooledJSON(pb)
+	if s.stmts != nil && s.stmts.upsertSavedPrompt != nil {
+		_, err = s.stmts.upsertSavedPrompt.Exec(p.ID, p.Name, bytesToString(raw), p.UpdatedAt.UnixNano())
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO saved_prompts(id, name, data, updated_at) VALUES (?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET name=excluded.name, data=excluded.data, updated_at=excluded.updated_at
+		`, p.ID, p.Name, bytesToString(raw), p.UpdatedAt.UnixNano())
+	}
+	if err == nil && s.cache != nil {
+		s.cache.invalidateSavedPrompts()
+	}
 	return p, err
 }
 
 // ListSavedPrompts returns the daemon-scope prompts sorted by name.
 func (s *Store) ListSavedPrompts() ([]protocol.SavedPrompt, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM saved_prompts ORDER BY name ASC`)
+	var gen uint64
+	if s.cache != nil {
+		if list, ok, g := s.cache.getSavedPrompts(); ok {
+			return list, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listSavedPrompts != nil {
+		rows, err = s.stmts.listSavedPrompts.Query()
+	} else {
+		rows, err = s.roDB().Query(`SELECT data FROM saved_prompts ORDER BY name ASC`)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []protocol.SavedPrompt
+	var raw sql.RawBytes
 	for rows.Next() {
-		var raw string
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
 		var p protocol.SavedPrompt
-		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		if err := json.Unmarshal(raw, &p); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setSavedPrompts(gen, out)
+	}
+	return out, nil
 }
 
 // DeleteSavedPrompt deletes the daemon-scope prompt named name and reports whether there was one.
 func (s *Store) DeleteSavedPrompt(name string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.db.Exec(`DELETE FROM saved_prompts WHERE name = ?`, name)
+	var (
+		res sql.Result
+		err error
+	)
+	if s.stmts != nil && s.stmts.deleteSavedPrompt != nil {
+		res, err = s.stmts.deleteSavedPrompt.Exec(name)
+	} else {
+		res, err = s.db.Exec(`DELETE FROM saved_prompts WHERE name = ?`, name)
+	}
 	if err != nil {
 		return false, err
 	}
 	n, err := res.RowsAffected()
+	if err == nil && n > 0 && s.cache != nil {
+		s.cache.invalidateSavedPrompts()
+	}
 	return n > 0, err
 }

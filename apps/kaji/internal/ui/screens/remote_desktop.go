@@ -3,8 +3,6 @@ package screens
 import (
 	"fmt"
 	"math"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -55,9 +53,6 @@ func RemoteDesktopView(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// deviceOption marks the options of the video session's display menu that are devices.
-const deviceOption = "device:"
-
 func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 	rd := app.RemoteDesktop
 	touch := ui.Touch(cx)
@@ -98,10 +93,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 2},
 						Children: []core.Node{
-							core.View{TestID: "relay-channel", Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter}, Children: []core.Node{
-								motion.Portrait("luna", 30),
-								core.Text{ContentFunc: func() string { return locales.CampusMessage(cx) + "  ·  " + app.ActiveHostName() }, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 15, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(func() core.Color { return remoteTheme(cx).Text })},
-							}},
+							remoteComputerTitle(cx, app),
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5},
 								Children: []core.Node{
@@ -113,65 +105,20 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-					core.Show{
-						When: func() bool { v := len(rd.VideoDisplays.Get().IDs); return v > 1 || v == 1 && len(rd.Devices()) > 0 },
-						Then: func(cx *core.Scope) core.Node {
-							return motion.Select[string]{
-								TestID: "remote-desktop-video-display",
-								OptionsFunc: func() []ui.Option[string] {
-									var out []ui.Option[string]
-									for i, id := range rd.VideoDisplays.Get().IDs {
-										out = append(out, ui.Option[string]{Value: id, Label: locales.RemoteDesktopDisplay(cx, fmt.Sprint(i+1))})
-									}
-									for _, d := range rd.Devices() {
-										out = append(out, ui.Option[string]{Value: deviceOption + strconv.Itoa(d.ID), Label: d.Name})
-									}
-									return out
+					core.Show{When: func() bool { return !rd.Computers.Choosing.Get() }, Then: func(cx *core.Scope) core.Node {
+						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, FlexShrink: core.NoShrink}, Children: []core.Node{
+							remoteDisplays(cx, rd),
+							remoteWindows(cx, rd),
+							remoteSimulators(cx, rd),
+							remoteDevice(cx, rd),
+							core.Show{
+								When: func() bool {
+									return rd.CanSharp.Get() || rd.CanSave.Get() || rd.CanPrivate.Get() || rd.HasSound.Get() || rd.CanClip.Get()
 								},
-								Value: func() string { return rd.VideoDisplays.Get().Shown },
-								OnChange: func(id string) {
-									if device, ok := strings.CutPrefix(id, deviceOption); ok {
-										if n, err := strconv.Atoi(device); err == nil {
-											rd.ShowDisplay(n)
-										}
-										return
-									}
-									if rd.SelectVideoDisplay != nil {
-										rd.SelectVideoDisplay(id)
-									}
-								},
-							}
-						},
-					},
-					core.Show{
-						When: func() bool { return rd.Video.Get() == 0 && st(rd) != nil && len(st(rd).Displays) > 1 },
-						Then: func(cx *core.Scope) core.Node {
-							return motion.Select[int]{
-								TestID: "remote-desktop-display",
-								OptionsFunc: func() []ui.Option[int] {
-									var out []ui.Option[int]
-									for i, d := range st(rd).Displays {
-										label := d.Name
-										if !d.IsDevice() {
-											label = locales.RemoteDesktopDisplay(cx, fmt.Sprint(i+1))
-										}
-										out = append(out, ui.Option[int]{Value: d.ID, Label: label})
-									}
-									return out
-								},
-								Value:    rd.DisplayID.Get,
-								OnChange: rd.ShowDisplay,
-							}
-						},
-					},
-					remoteSimulators(cx, rd),
-					remoteDevice(cx, rd),
-					core.Show{
-						When: func() bool {
-							return rd.CanSharp.Get() || rd.CanSave.Get() || rd.CanPrivate.Get() || rd.HasSound.Get() || rd.CanClip.Get()
-						},
-						Then: func(cx *core.Scope) core.Node { return remoteOptions(cx, app) },
-					},
+								Then: func(cx *core.Scope) core.Node { return remoteOptions(cx, app) },
+							},
+						}}
+					}},
 				},
 			},
 			core.Show{
@@ -206,31 +153,33 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 					}
 				},
 				Children: []core.Node{
-					core.Show{
-						When: func() bool { return rd.Video.Get() != 0 },
-						Then: func(cx *core.Scope) core.Node {
-							return core.Dynamic(func(cx *core.Scope) core.Node {
-								rd.Video.Get()
-								// Only another session replaces the view: a change of theme must not end the one it shows.
-								return core.Untracked(cx, func() core.Node { return remoteVideo(cx, app, touch) })
-							})
-						},
-						Else: func(cx *core.Scope) core.Node {
-							return core.Show{
-								When: func() bool { return rd.Phase.Get() == state.RemoteDesktopLive && rd.FrameSize.Get().Width > 0 },
-								Then: func(cx *core.Scope) core.Node { return remoteScreen(cx, app, touch) },
-								Else: func(cx *core.Scope) core.Node {
-									return core.Show{When: func() bool { return !rd.Resuming.Get() }, Then: func(cx *core.Scope) core.Node { return remoteNotice(cx, app) }}
-								},
-							}
-						},
-					},
+					core.Show{When: rd.Computers.Choosing.Get, Then: func(cx *core.Scope) core.Node { return remoteComputers(cx, app) }, Else: func(cx *core.Scope) core.Node {
+						return core.Show{
+							When: func() bool { return rd.Video.Get() != 0 },
+							Then: func(cx *core.Scope) core.Node {
+								return core.Dynamic(func(cx *core.Scope) core.Node {
+									rd.Video.Get()
+									// Only another session replaces the view: a change of theme must not end the one it shows.
+									return core.Untracked(cx, func() core.Node { return remoteVideo(cx, app, touch) })
+								})
+							},
+							Else: func(cx *core.Scope) core.Node {
+								return core.Show{
+									When: func() bool { return rd.Phase.Get() == state.RemoteDesktopLive && rd.FrameSize.Get().Width > 0 },
+									Then: func(cx *core.Scope) core.Node { return remoteScreen(cx, app, touch) },
+									Else: func(cx *core.Scope) core.Node {
+										return core.Show{When: func() bool { return !rd.Resuming.Get() }, Then: func(cx *core.Scope) core.Node { return remoteNotice(cx, app) }}
+									},
+								}
+							},
+						}
+					}},
 					core.Show{When: rd.Resuming.Get, Then: func(cx *core.Scope) core.Node {
 						return remoteStill(cx, rd, around)
 					}},
 					core.Show{When: rd.ClipOffer.Get, Then: func(cx *core.Scope) core.Node { return remoteClipOffer(cx, app) }},
 					core.Show{
-						When: func() bool { return touch && !rd.Full.Get() },
+						When: func() bool { return touch && !rd.Full.Get() && !rd.Computers.Choosing.Get() },
 						Then: func(cx *core.Scope) core.Node { return remoteDock(cx, rd, keyboard) },
 					},
 					core.Show{When: rd.Full.Get, Then: func(cx *core.Scope) core.Node {
@@ -419,8 +368,8 @@ func remoteRoundFace(cx *core.Scope, icon func() *core.SVG) core.Node {
 	return core.View{
 		StyleFunc: func() core.Style {
 			c := remoteTheme(cx)
-			return core.Style{Width: core.Pt(34), Height: core.Pt(34), CornerRadius: 17, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline,
-				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: c.SurfaceHover}}
+			return motion.Floating(cx, false, core.Style{Width: core.Pt(34), Height: core.Pt(34), CornerRadius: 17, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline,
+				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: c.SurfaceHover}})
 		},
 		Children: []core.Node{theme.Icon(icon, 17, func() core.Color { return remoteTheme(cx).Text })},
 	}
@@ -459,8 +408,8 @@ func remoteDock(cx *core.Scope, rd *state.RemoteDesktopState, keyboard *core.Sig
 			core.View{
 				StyleFunc: func() core.Style {
 					c := remoteTheme(cx)
-					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.All(4), CornerRadius: 21, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline,
-						BackdropFilters: []core.Filter{core.Blur(24)}, Shadows: []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 20, Color: c.Shadow}}}
+					return motion.Floating(cx, false, core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.All(4), CornerRadius: 21, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline,
+						BackdropFilters: []core.Filter{core.Blur(24)}, Shadows: []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 20, Color: c.Shadow}}})
 				},
 				Children: []core.Node{
 					segment("remote-desktop-scroll", lucide.MoveVertical, func() string { return locales.RemoteDesktopScroll(cx) }, func() string { return locales.RemoteDesktopModeScroll(cx) }, state.RemoteTouchScroll),
@@ -513,6 +462,9 @@ func remoteDockToggle(cx *core.Scope, testID string, icon func() *core.SVG, labe
 }
 
 func remotePhaseText(cx *core.Scope, rd *state.RemoteDesktopState) string {
+	if rd.Computers.Choosing.Get() {
+		return locales.RemoteComputersChoose(cx)
+	}
 	switch rd.Phase.Get() {
 	case state.RemoteDesktopStarting:
 		if rd.Resuming.Get() {
@@ -547,8 +499,8 @@ func remoteClipOffer(cx *core.Scope, app *state.AppState) core.Node {
 				Style:     core.Style{Transition: motion.Feedback, Active: &core.Style{Opacity: core.Alpha(0.78)}},
 				StyleFunc: func() core.Style {
 					c := remoteTheme(cx)
-					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(40), Padding: core.Symmetric(0, 16), CornerRadius: 20, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline,
-						BackdropFilters: []core.Filter{core.Blur(24)}, Shadows: []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 20, Color: c.Shadow}}}
+					return motion.Floating(cx, true, core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(40), Padding: core.Symmetric(0, 16), CornerRadius: 20, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline,
+						BackdropFilters: []core.Filter{core.Blur(24)}, Shadows: []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 20, Color: c.Shadow}}})
 				},
 				OnPress: func(core.PressEvent) { app.RemoteDesktop.TakeClipboard() },
 				Children: []core.Node{
@@ -578,7 +530,7 @@ func remoteStill(cx *core.Scope, rd *state.RemoteDesktopState, around func(full 
 			core.View{
 				StyleFunc: func() core.Style {
 					c := remoteTheme(cx)
-					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(10, 16), CornerRadius: 20, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline}
+					return motion.Floating(cx, false, core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(10, 16), CornerRadius: 20, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline})
 				},
 				Children: []core.Node{
 					ui.Spinner{Size: 16},
@@ -662,6 +614,8 @@ func remoteNotice(cx *core.Scope, app *state.AppState) core.Node {
 func remoteNoticeTitle(cx *core.Scope, rd *state.RemoteDesktopState) string {
 	s := st(rd)
 	switch {
+	case !rd.Connected():
+		return locales.RemoteDesktopEnded(cx)
 	case !rd.Supported():
 		return locales.RemoteDesktopNeedsUpdate(cx)
 	case s != nil && !s.Supported:

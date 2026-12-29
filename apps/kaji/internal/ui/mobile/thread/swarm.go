@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -63,7 +64,7 @@ func (t *phoneThread) swarmRows(cx *core.Scope) core.Node {
 
 // swarmEndDialog asks before a swarm is ended.
 func swarmEndDialog(cx *core.Scope, app *state.AppState, ending *core.Signal[string]) core.Node {
-	return ui.AlertDialog{TestID: "swarm-end-dialog", Open: func() bool { return ending.Get() != "" }, OnOpenChange: func(open bool, _ base.Reason) {
+	return motion.AlertDialog{TestID: "swarm-end-dialog", Open: func() bool { return ending.Get() != "" }, OnOpenChange: func(open bool, _ base.Reason) {
 		if !open {
 			ending.Set("")
 		}

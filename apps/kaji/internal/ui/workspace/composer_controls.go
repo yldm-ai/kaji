@@ -33,7 +33,7 @@ func BotRecipient(cx *core.Scope, app *state.AppState, id string) core.Node {
 		StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
 		Children:  []core.Node{theme.Icon(lucide.Bot, 15, colors.Muted), core.Text{ContentFunc: name, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)}, theme.Icon(lucide.ChevronDown, 11, colors.Muted)},
 	}, Children: []core.Node{
-		core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
+		core.Each(func() []protocol.Bot { return app.Bots.ProjectBots(app.Bots.HomeProjectID()) }, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 			return motion.MenuItem{
 				TestID: id + "-" + item().Handle, TextFunc: func() string { return item().Name },
 				Disabled: func() bool { return item().Paused },
@@ -121,7 +121,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 		return cmp.Or(app.ComposerProfile(), locales.ComposerModelDefault(cx))
 	}
 	// Keep the full provider and permission in the accessible name even on a split pane.
-	// Keep the nested picker in the configuration menu at every width, including split panes.
+	// Show the nested picker only when the composer has no room for the standalone control.
 	quickEffort := func() bool { return app.Workbench() && room != nil && room() >= 330 && len(thinking()) > 1 }
 	effortItems := func(prefix string, selectOption func(string)) core.Node {
 		return core.Each(thinking, func(o protocol.AgentSelectOption) string { return o.ID },
@@ -138,7 +138,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 		if app.SelectedSessionID.Get() != "" {
 			return nil
 		}
-		return app.Bots.SessionBot()
+		return app.Bots.ProjectBot(app.Bots.WorkspaceProjectID())
 	}
 	summary := func(compact bool) string {
 		parts := []string{providerLabel(), modelLabel()}
@@ -240,12 +240,15 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 		Face:         *face,
 		Children: []core.Node{
 			core.Show{When: func() bool { return app.SelectedSessionID.Get() == "" && app.Bots.BotSessions() }, Then: func(cx *core.Scope) core.Node {
-				return core.Group{core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
+				return core.Group{core.Each(func() []protocol.Bot { return app.Bots.ProjectBots(app.Bots.WorkspaceProjectID()) }, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 					return motion.MenuItem{
 						TestID: "composer-bot-" + item().Handle, Icon: lucide.Bot, TextFunc: func() string { return item().Name },
 						Disabled: func() bool { return item().Paused },
 						Checked:  func() bool { b := recipient(); return b != nil && b.ID == item().ID },
-						OnSelect: choose(func() { app.Bots.SessionRecipient.Set(item().ID); app.SelectModel(item().Provider, item().Model) }),
+						OnSelect: choose(func() {
+							app.Bots.ChooseRecipient(core.Untracked(cx, app.Bots.WorkspaceProjectID), item().ID)
+							app.SelectModel(item().Provider, item().Model)
+						}),
 					}
 				}), ui.MenuSeparator{}}
 			}},
@@ -347,7 +350,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 
 			allowedMenu(cx, app, choose),
 
-			core.Show{When: func() bool { return len(thinking()) > 0 }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return !quickEffort() && len(thinking()) > 0 }, Then: func(cx *core.Scope) core.Node {
 				return motion.Submenu{
 					TestID:   "composer-thinking",
 					TextFunc: func() string { return locales.ShellSwitchThinking(cx, thinkLabel()) },

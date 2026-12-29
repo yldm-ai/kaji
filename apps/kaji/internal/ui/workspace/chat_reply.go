@@ -96,7 +96,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 		styles = textview.Styles{textview.PartParagraph: core.Style{FontSize: 15, LineHeight: 24}}
 	}
 	return core.Group{
-		ui.ContextMenu{Children: menu, Trigger: chat.Message{Children: []core.Node{
+		motion.ContextMenu{Children: menu, Trigger: chat.Message{Children: []core.Node{
 			core.Show{When: firstMemo, Then: func(cx *core.Scope) core.Node { return replySpeaker(cx, app, sessionID) }},
 			core.View{
 				Style: core.Style{Position: core.Relative},

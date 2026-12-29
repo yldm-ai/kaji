@@ -589,7 +589,7 @@ func newDaemonLogsCmd() *cobra.Command {
 				return errors.New("--follow prints the log as plain text and has no structured output")
 			}
 			if host == "" {
-				mgr, err := config.Open(cmdutil.FlagHome)
+				mgr, err := OpenExistingConfig("daemon logs")
 				if err != nil {
 					return err
 				}
@@ -736,7 +736,7 @@ func newDaemonConfigCmd() *cobra.Command {
 		Short: "Print a config value, or the whole config",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			mgr, err := OpenLocalConfig("daemon config")
+			mgr, err := OpenExistingConfig("daemon config get")
 			if err != nil {
 				return err
 			}
@@ -868,6 +868,21 @@ func hostListValue(path, raw string, value any) (any, error) {
 func OpenLocalConfig(command string) (*config.Manager, error) {
 	if err := refuseRemoteHost(command); err != nil {
 		return nil, err
+	}
+	return config.Open(cmdutil.FlagHome)
+}
+
+// OpenExistingConfig is OpenLocalConfig for a command that reads what a home has, and makes none.
+func OpenExistingConfig(command string) (*config.Manager, error) {
+	if err := refuseRemoteHost(command); err != nil {
+		return nil, err
+	}
+	if !config.Exists(cmdutil.FlagHome) {
+		home, err := config.ResolveHomeDir(cmdutil.FlagHome)
+		if err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("there is no Kaji home at %s; kaji daemon start makes one", home)
 	}
 	return config.Open(cmdutil.FlagHome)
 }

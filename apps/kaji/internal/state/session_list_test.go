@@ -20,16 +20,16 @@ func TestSessionCategoriesAddUp(t *testing.T) {
 		e := SessionEntry{ID: s, State: s}
 		list = append(list, e)
 		for _, chip := range SessionCategories {
-			if got := e.In(chip); got != (chip == c || chip == SessionsAll) {
+			if got := e.In(chip); got != (chip == c || chip == SessionsAll || chip == SessionsActive && (c == SessionsRunning || c == SessionsNeedsInput)) {
 				t.Errorf("%s under %s = %v", s, chip, got)
 			}
 		}
 	}
 	counts, sum := CountSessions(list), 0
-	for _, c := range SessionCategories[1:] {
+	for _, c := range SessionGroups {
 		sum += counts[c]
 	}
-	if counts[SessionsAll] != len(want) || sum != len(want) || counts[SessionsRunning] != 4 {
+	if counts[SessionsAll] != len(want) || sum != len(want) || counts[SessionsRunning] != 4 || counts[SessionsActive] != 6 {
 		t.Fatalf("counts = %v", counts)
 	}
 }

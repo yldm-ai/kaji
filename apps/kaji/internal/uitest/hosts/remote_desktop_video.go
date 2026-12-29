@@ -154,18 +154,22 @@ func (c *fakeCover) Show(_ context.Context, ended func(error)) (func(), error) {
 	return func() { c.up.Store(false) }, nil
 }
 
-// startVideoHost starts a daemon that allows remote desktop and hands each video session of screen to serve.
-func startVideoHost(t *testing.T, screen *fakeHostScreen, serve func(ctx context.Context, stream io.ReadWriteCloser, cfg remote.Config) error) *server.Daemon {
+// startVideoHost starts a daemon that allows remote desktop and hands each video session of screen to serve. Each of change edits its options.
+func startVideoHost(t *testing.T, screen *fakeHostScreen, serve func(ctx context.Context, stream io.ReadWriteCloser, cfg remote.Config) error, change ...func(*server.Options)) *server.Daemon {
 	t.Helper()
 	host := videoHost{screen}
-	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: screen,
+	opts := server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: screen,
 		RemoteDesktopVideo: func(ctx context.Context, stream io.ReadWriteCloser) error {
 			err := serve(ctx, stream, remote.Config{Capturer: host, Encoders: host, Injector: host, Display: host})
 			if ctx.Err() != nil {
 				return nil // the daemon ended it and says why, as with a worker process
 			}
 			return err
-		}})
+		}}
+	for _, edit := range change {
+		edit(&opts)
+	}
+	d, err := server.Start(opts)
 	if err != nil {
 		t.Fatal(err)
 	}

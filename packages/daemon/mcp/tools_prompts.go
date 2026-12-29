@@ -22,7 +22,7 @@ type runPromptInput struct {
 	SessionID          string            `json:"sessionId,omitempty" jsonschema:"Session to send the prompt to; from a session, omission means yourself (queued until your current turn ends)"`
 	WorkspaceID        string            `json:"workspaceId,omitempty" jsonschema:"With newSession: workspace to start the session in; from a session, omission means your own workspace"`
 	NewSession         bool              `json:"newSession,omitempty" jsonschema:"Start a new session with the prompt and its provider, model and mode instead of messaging an existing one"`
-	Fields             map[string]string `json:"fields,omitempty" jsonschema:"Values of the prompt's fields by name; bool fields take true or false"`
+	Fields             map[string]string `json:"fields,omitempty" jsonschema:"Values of the prompt's fields by name; bool fields take true or false, date fields a day such as 2026-12-31, and file and image fields the paths of files in the workspace, one on each line"`
 	ActiveTurnBehavior string            `json:"activeTurnBehavior,omitempty" jsonschema:"For another running session: queue (default), steer or interrupt"`
 }
 

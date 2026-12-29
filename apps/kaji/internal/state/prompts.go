@@ -34,6 +34,8 @@ type PromptForm struct {
 	Values map[string]string
 	// Selection is the text the prompt is about, where it was picked on one.
 	Selection string
+	// hostID is the host of a prompt in the quick task panel, which no composer belongs to.
+	hostID string
 	// draftKey and at locate where an inserted prompt goes: the composer it was picked in and the byte offset of its token there.
 	draftKey string
 	at       int
@@ -53,22 +55,39 @@ type PromptsState struct {
 	EditorNew *core.Signal[bool]
 	// PendingDelete is the daemon prompt waiting for the user to confirm its deletion or reset.
 	PendingDelete *core.Signal[*protocol.SavedPrompt]
+	// Sending has the name of a field of the form once for each of its files that is on the way to the workspace.
+	Sending *core.Signal[[]string]
+	// Replacing is the import that waits for the user to agree that it takes the place of prompts the host has, nil otherwise.
+	Replacing *core.Signal[*PromptImport]
 	// Ordering is set while a new order by hand is on its way to the host.
 	Ordering *core.Signal[bool]
+	// QuickWorkspace is the workspace the prompt in the quick task panel runs in, QuickRunning is set until its session exists, and QuickProblem says why it could not run.
+	QuickWorkspace, QuickProblem *core.Signal[string]
+	QuickRunning                 *core.Signal[bool]
+	quick                        *core.Signal[*PromptForm]
+	// sent are the files the form sheet sent, by the path a field has for them.
+	sent map[string]protocol.SessionAttachment
 	// listGen drops list answers that an older request or another workspace's request sent.
 	listGen int
 }
 
 func newPromptsState(cx *core.Scope, s *AppState) *PromptsState {
 	return &PromptsState{
-		app:           s,
-		List:          core.NewSignalFunc(cx, []protocol.SavedPrompt(nil), nil),
-		RepoError:     core.NewSignal(cx, ""),
-		Form:          core.NewSignalFunc(cx, (*PromptForm)(nil), nil),
-		Editor:        core.NewSignalFunc(cx, (*protocol.SavedPrompt)(nil), nil),
-		EditorNew:     core.NewSignal(cx, false),
-		PendingDelete: core.NewSignalFunc(cx, (*protocol.SavedPrompt)(nil), nil),
-		Ordering:      core.NewSignal(cx, false),
+		app:            s,
+		QuickWorkspace: core.NewSignal(cx, ""),
+		QuickProblem:   core.NewSignal(cx, ""),
+		QuickRunning:   core.NewSignal(cx, false),
+		quick:          core.NewSignalFunc(cx, (*PromptForm)(nil), nil),
+		List:           core.NewSignalFunc(cx, []protocol.SavedPrompt(nil), nil),
+		RepoError:      core.NewSignal(cx, ""),
+		Form:           core.NewSignalFunc(cx, (*PromptForm)(nil), nil),
+		Editor:         core.NewSignalFunc(cx, (*protocol.SavedPrompt)(nil), nil),
+		EditorNew:      core.NewSignal(cx, false),
+		PendingDelete:  core.NewSignalFunc(cx, (*protocol.SavedPrompt)(nil), nil),
+		Sending:        core.NewSignalFunc(cx, []string(nil), nil),
+		Replacing:      core.NewSignalFunc(cx, (*PromptImport)(nil), nil),
+		Ordering:       core.NewSignal(cx, false),
+		sent:           map[string]protocol.SessionAttachment{},
 	}
 }
 
@@ -225,7 +244,7 @@ func (f PromptForm) MissingFields(values map[string]string) []string {
 func fieldDefaults(sp protocol.SavedPrompt, values map[string]string) map[string]string {
 	out := make(map[string]string, len(sp.Fields)+len(values))
 	for _, f := range sp.Fields {
-		out[f.Name] = f.Default
+		out[f.Name] = f.DefaultOn(time.Now())
 	}
 	for k, v := range values {
 		out[k] = v
@@ -256,7 +275,10 @@ func (p *PromptsState) failed(form PromptForm, reason string) {
 }
 
 func (p *PromptsState) insert(cl *client.Client, form PromptForm) {
-	req := protocol.PromptRenderRequest{Name: form.Prompt.Name, WorkspaceID: p.app.SelectedWorkspaceID.GetUntracked(), Fields: form.Values, Selection: form.Selection}
+	req := protocol.PromptRenderRequest{Name: form.Prompt.Name, WorkspaceID: p.app.SelectedWorkspaceID.GetUntracked(), Fields: form.Values, Selection: form.Selection, Keep: true}
+	if p.app.Chat.ActiveDraftKey() == form.draftKey {
+		req.SessionID = p.app.SelectedSessionID.GetUntracked()
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -267,6 +289,12 @@ func (p *PromptsState) insert(cl *client.Client, form PromptForm) {
 				return
 			}
 			p.insertText(form.draftKey, form.at, out.Text)
+			for _, att := range out.Attachments {
+				if sent, ok := p.sent[att.Path]; ok {
+					att = sent
+				}
+				p.app.Chat.appendAttachment(form.draftKey, att)
+			}
 		})
 	}()
 }
@@ -305,44 +333,53 @@ func byteAt(s string, i int) byte {
 	return s[i]
 }
 
-// run sends the form's prompt to the session on screen, or starts a session in the selected workspace with the composer's provider, model, mode and thinking level as defaults for those the prompt leaves out.
+// run sends the form's prompt to the session on screen, or starts a session with it in the selected workspace.
 func (p *PromptsState) run(form PromptForm) {
 	s := p.app
-	req := protocol.PromptRunRequest{Name: form.Prompt.Name, Fields: form.Values, Selection: form.Selection}
-	if sessionID := s.SelectedSessionID.GetUntracked(); sessionID != "" {
-		req.SessionID = sessionID
-	} else {
-		req.NewSession = true
-		req.WorkspaceID = s.SelectedWorkspaceID.GetUntracked()
-		req.ProfileID = s.SelectedProfileID.GetUntracked()
-		req.Defaults = protocol.PromptRunSettings{
-			Provider:         s.ComposerProvider.GetUntracked(),
-			Model:            s.ComposerModel.GetUntracked(),
-			ModeID:           s.ComposerMode.GetUntracked(),
-			ThinkingOptionID: s.ComposerThinking.GetUntracked(),
-		}
-		if req.WorkspaceID == "" {
+	req := protocol.PromptRunRequest{Name: form.Prompt.Name, SessionID: s.SelectedSessionID.GetUntracked(), Fields: form.Values, Selection: form.Selection}
+	if req.SessionID == "" {
+		if req = p.newSession(form, s.SelectedWorkspaceID.GetUntracked()); req.WorkspaceID == "" {
 			p.failed(form, locales.SavedPromptNeedsWorkspace(s.Scope))
 			return
 		}
 	}
+	p.send(req, func(res protocol.PromptRunResponse, err error) {
+		if err != nil {
+			p.failed(form, err.Error())
+			return
+		}
+		s.upsertSession(res.Session)
+		if res.Created && s.SelectedWorkspaceID.GetUntracked() == res.Session.WorkspaceID {
+			s.SelectSession(res.Session.ID)
+		}
+	})
+}
+
+// newSession is the request that starts a session with the form's prompt in the workspace wsID, with the composer's provider, model, mode and thinking level as defaults for those the prompt leaves out.
+func (p *PromptsState) newSession(form PromptForm, wsID string) protocol.PromptRunRequest {
+	s := p.app
+	return protocol.PromptRunRequest{
+		Name: form.Prompt.Name, Fields: form.Values, Selection: form.Selection,
+		NewSession: true, WorkspaceID: wsID, ProfileID: s.SelectedProfileID.GetUntracked(),
+		Defaults: protocol.PromptRunSettings{
+			Provider:         s.ComposerProvider.GetUntracked(),
+			Model:            s.ComposerModel.GetUntracked(),
+			ModeID:           s.ComposerMode.GetUntracked(),
+			ThinkingOptionID: s.ComposerThinking.GetUntracked(),
+		},
+	}
+}
+
+// send runs a prompt; done gets the answer on the graph goroutine.
+func (p *PromptsState) send(req protocol.PromptRunRequest, done func(protocol.PromptRunResponse, error)) {
 	go func() {
 		var res protocol.PromptRunResponse
-		err := s.callAcrossReconnect(30*time.Second, func(ctx context.Context, cl *client.Client) error {
+		err := p.app.callAcrossReconnect(30*time.Second, func(ctx context.Context, cl *client.Client) error {
 			var err error
 			res, err = cl.RunPrompt(ctx, req)
 			return err
 		})
-		s.Scope.Post(func() {
-			if err != nil {
-				p.failed(form, err.Error())
-				return
-			}
-			s.upsertSession(res.Session)
-			if res.Created && s.SelectedWorkspaceID.GetUntracked() == res.Session.WorkspaceID {
-				s.SelectSession(res.Session.ID)
-			}
-		})
+		p.app.Scope.Post(func() { done(res, err) })
 	}()
 }
 
@@ -402,7 +439,7 @@ func (p *PromptsState) ConfirmDelete() {
 	if sp == nil || cl == nil {
 		return
 	}
-	name := sp.Name
+	name, gone := sp.Name, !sp.ShadowsBuiltin()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -411,6 +448,9 @@ func (p *PromptsState) ConfirmDelete() {
 			if err != nil {
 				p.app.NotifyError(err.Error())
 				return
+			}
+			if gone {
+				p.app.Shell.ResetShortcut(PromptKeyID(name))
 			}
 			p.Refresh()
 		})

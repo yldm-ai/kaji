@@ -244,4 +244,15 @@ func TestChangesListsThePullRequests(t *testing.T) {
 	if pulls, n, err := s.Changes(t.Context(), "", commits[1]); err != nil || n != 1 || len(pulls) != 1 || pulls[0].Number != 1 {
 		t.Errorf("without a start: %+v, %d, %v", pulls, n, err)
 	}
+	for _, c := range []struct {
+		older, newer string
+		want         bool
+	}{{commits[0], commits[3], true}, {commits[3], commits[0], false}, {commits[1], commits[1], true}} {
+		if ok, err := s.Before(t.Context(), c.older, c.newer); err != nil || ok != c.want {
+			t.Errorf("%s before %s: %v, %v", c.older, c.newer, ok, err)
+		}
+	}
+	if _, err := s.Before(t.Context(), strings.Repeat("0", 40), commits[0]); err == nil {
+		t.Error("an unknown commit has a place in the history")
+	}
 }

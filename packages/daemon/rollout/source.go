@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -320,8 +321,14 @@ func (s Source) complete(ctx context.Context, b Build) (Build, error) {
 	return full, nil
 }
 
-// spacePoll is how often a build that waits for free space looks again.
-const spacePoll = 30 * time.Second
+// spacePoll is how often a build or a check that waits for free space looks again.
+var spacePoll = 30 * time.Second
+
+// checkSpaceWait is how long a check that began waits for free space. It holds the rollout up, and what it wrote is not free before it ends.
+var checkSpaceWait = 10 * time.Minute
+
+// errOutdated ends the wait of a check when a newer commit was merged.
+var errOutdated = errors.New("a newer commit was merged")
 
 // noRoomError says that the disk has too little free space for a build. cause is set when a wait for it ended.
 type noRoomError struct {
@@ -334,6 +341,9 @@ func (e noRoomError) Error() string {
 }
 
 func (e noRoomError) Unwrap() error { return e.cause }
+
+// noRoom reports whether err only says that the disk was too full, which is no verdict about the commit.
+func noRoom(err error) bool { return errors.As(err, new(noRoomError)) }
 
 // Room returns an error while the disk has too little free space to build commit. A build that exists already needs none.
 func (s Source) Room(ctx context.Context, commit string) error {
@@ -361,8 +371,43 @@ func (s Source) space() (left int64, ok bool) {
 
 // waitForSpace waits until the disk has room. That it is full says nothing about the commit.
 func (s Source) waitForSpace(ctx context.Context, commit string) error {
+	return s.waitUntil(ctx, commit, s.space, func() bool { return false })
+}
+
+// checkSpace is space for a check that runs already in dir. Its files and those of the build beside it count as free, because they go when it ends: without them, it would give way to a build that starts at once and gets no further.
+func (s Source) checkSpace(commit, dir string) (left int64, ok bool) {
+	if left, ok = s.space(); ok {
+		return left, true
+	}
+	var own int64
+	for _, root := range []string{dir, s.buildDir(s.buildName(commit))} {
+		_ = filepath.WalkDir(root, func(_ string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return nil // it went away meanwhile
+			}
+			if info, err := entry.Info(); err == nil && info.Mode().IsRegular() {
+				own += info.Size()
+			}
+			return nil
+		})
+	}
+	return left, left+own >= s.MinFree
+}
+
+// waitToCheck is waitForSpace for a check that runs already in dir. As that holds the rollout up, it ends after checkSpaceWait and when something newer was merged. The runner then waits as it does before a build.
+func (s Source) waitToCheck(ctx context.Context, commit, dir string) error {
+	ctx, cancel := context.WithTimeout(ctx, checkSpaceWait)
+	defer cancel()
+	return s.waitUntil(ctx, commit, func() (int64, bool) { return s.checkSpace(commit, dir) }, func() bool {
+		head, err := s.Head(ctx)
+		return err == nil && head != commit
+	})
+}
+
+// waitUntil waits until space reports that there is enough, ctx ends or the commit is outdated.
+func (s Source) waitUntil(ctx context.Context, commit string, space func() (int64, bool), outdated func() bool) error {
 	for waited := false; ; waited = true {
-		left, ok := s.space()
+		left, ok := space()
 		if ok {
 			if waited {
 				s.log("the disk has room for %s again", short(commit))
@@ -376,6 +421,9 @@ func (s Source) waitForSpace(ctx context.Context, commit string) error {
 		case <-ctx.Done():
 			return noRoomError{min: s.MinFree, cause: ctx.Err()}
 		case <-time.After(spacePoll):
+		}
+		if outdated() {
+			return noRoomError{min: s.MinFree, cause: errOutdated}
 		}
 	}
 }

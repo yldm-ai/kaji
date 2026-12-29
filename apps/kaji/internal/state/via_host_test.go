@@ -148,6 +148,27 @@ func TestAPhoneOpensTheFleetThroughOneComputer(t *testing.T) {
 	app.Settle()
 }
 
+// waitForThePhone waits until each of the computers knows the phone that another one of their fleet was paired with. They hear of it a moment later, and only then let it in.
+func waitForThePhone(t *testing.T, computers []*client.Client) {
+	t.Helper()
+	end := time.Now().Add(20 * time.Second)
+	for _, c := range computers {
+		for {
+			known, err := c.ListPrincipals(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(known) > 0 {
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatal("a computer of the fleet never heard of the phone")
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+}
+
 // The computer that the phone was paired with goes away. The phone keeps the fleet, whether it showed that computer or another one through it.
 func TestAPhoneKeepsTheFleetWithoutItsComputer(t *testing.T) {
 	for name, linked := range map[string]bool{"on the computer itself": false, "on another one": true} {
@@ -156,8 +177,10 @@ func TestAPhoneKeepsTheFleetWithoutItsComputer(t *testing.T) {
 			sessions := map[string]string{}   // by serverId
 			workspaces := map[string]string{} // by serverId
 			var shows string
+			var others []*client.Client
 			for _, name := range []string{"Studio", "Build box"} {
 				d, own := startFleetDaemon(t)
+				others = append(others, own)
 				workspaces[d.ServerID()], sessions[d.ServerID()] = startTalk(t, own)
 				if _, err := owner.AddHubHost(t.Context(), protocol.ConnectedHost{Name: name, URL: d.WSURL()}); err != nil {
 					t.Fatal(err)
@@ -176,6 +199,7 @@ func TestAPhoneKeepsTheFleetWithoutItsComputer(t *testing.T) {
 			app.WaitUntil(20*time.Second, func() bool {
 				return phone.ConnStatus.GetUntracked() == "connected" && len(phone.fleetEntriesByHost()[entry.ServerID()]) == 2
 			})
+			waitForThePhone(t, others)
 			if linked {
 				app.Post(func() {
 					h, _ := phone.connectedHost(shows)

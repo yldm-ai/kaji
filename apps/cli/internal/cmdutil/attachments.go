@@ -37,21 +37,27 @@ type LocalFile struct {
 
 // Read reads the files the flags name, and refuses what cannot be attached before a command changes anything.
 func (a AttachFlags) Read() ([]LocalFile, error) {
-	var out []LocalFile
-	for _, p := range a.images {
-		f, err := readLocalFile("--image", p)
-		if err != nil {
-			return nil, err
-		}
-		if !f.image() {
-			return nil, fmt.Errorf("file is not an image: %s (detected type: %s)", p, f.mimeType)
-		}
-		out = append(out, f)
+	images, err := ReadFiles("--image", a.images, true)
+	if err != nil {
+		return nil, err
 	}
-	for _, p := range a.files {
-		f, err := readLocalFile("--file", p)
+	files, err := ReadFiles("--file", a.files, false)
+	if err != nil {
+		return nil, err
+	}
+	return append(images, files...), nil
+}
+
+// ReadFiles reads the files of this computer that flag names, which must be images with images.
+func ReadFiles(flag string, paths []string, images bool) ([]LocalFile, error) {
+	var out []LocalFile
+	for _, p := range paths {
+		f, err := readLocalFile(flag, p)
 		if err != nil {
 			return nil, err
+		}
+		if images && !f.image() {
+			return nil, fmt.Errorf("file is not an image: %s (detected type: %s)", p, f.mimeType)
 		}
 		out = append(out, f)
 	}

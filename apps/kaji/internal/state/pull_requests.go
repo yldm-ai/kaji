@@ -69,6 +69,8 @@ type PullRequest struct {
 	// Repository is the owner/name path that owns the number, or the project's name where the forge does not say.
 	Repository string
 	Info       protocol.PullRequestInfo
+	// Opened is set for one that Open read, which the list of the open ones does not have.
+	Opened bool
 }
 
 // Key identifies the change request on the active host.
@@ -144,6 +146,10 @@ func (p PullRequest) In(filter PullFilter, now time.Time) bool {
 }
 
 func (p PullRequest) matches(query string) bool {
+	if ref, ok := protocol.ParseChangeRequestURL(query); ok {
+		own, _ := protocol.ParseChangeRequestURL(p.Info.URL)
+		return own.URL == ref.URL
+	}
 	m := NewSearchMatcher(query)
 	return m.Empty() || m.Matches(strings.Join([]string{p.Info.Title, p.Repository, "#" + strconv.Itoa(p.Info.Number), p.Info.Author, p.Info.HeadBranch}, " "))
 }
@@ -204,6 +210,8 @@ type PullsState struct {
 	Detail   *core.Signal[PullDetail]
 	// Acting is the Key of the change request that a merge or a review is on its way for.
 	Acting *core.Signal[string]
+	// Opening is the Key of the PullTarget that is being read.
+	Opening *core.Signal[string]
 
 	app      *AppState
 	loadedAt time.Time
@@ -211,6 +219,7 @@ type PullsState struct {
 	asked   []pullSource
 	seq     int
 	detail  int
+	opening int
 	retried bool
 }
 
@@ -227,6 +236,7 @@ func newPullsState(cx *core.Scope, app *AppState) *PullsState {
 		Selected:   core.NewSignal(cx, ""),
 		Detail:     core.NewSignalFunc(cx, PullDetail{}, nil),
 		Acting:     core.NewSignal(cx, ""),
+		Opening:    core.NewSignal(cx, ""),
 		app:        app,
 	}
 	host := app.ActiveHostID.GetUntracked()
@@ -246,6 +256,7 @@ func newPullsState(cx *core.Scope, app *AppState) *PullsState {
 func (p *PullsState) reset() {
 	p.seq++
 	p.detail++
+	p.opening++
 	p.loadedAt = time.Time{}
 	p.Items.Set(nil)
 	p.Failures.Set(nil)
@@ -256,6 +267,7 @@ func (p *PullsState) reset() {
 	p.Selected.Set("")
 	p.Detail.Set(PullDetail{})
 	p.Acting.Set("")
+	p.Opening.Set("")
 }
 
 // Follow keeps the list no older than age while cx shows something of it: it reads the list once the host is connected, when its projects change, and again whenever it has become too old.
@@ -374,7 +386,13 @@ func (p *PullsState) apply(sources []pullSource, lists [][]protocol.PullRequestI
 			items = append(items, it)
 		}
 	}
-	slices.SortStableFunc(items, func(a, b PullRequest) int { return b.Info.UpdatedAt.Compare(a.Info.UpdatedAt) })
+	for _, it := range was {
+		if it.Opened && !seen[it.Key()] {
+			seen[it.Key()] = true
+			items = append(items, it)
+		}
+	}
+	sortPulls(items)
 	if len(failures) > 0 && len(failures) == len(sources) {
 		p.loadedAt = time.Time{} // most likely the connection, so the next occasion tries again
 	}
@@ -403,6 +421,11 @@ func (p *PullsState) apply(sources []pullSource, lists [][]protocol.PullRequestI
 	}
 }
 
+// sortPulls puts the one that changed last first.
+func sortPulls(items []PullRequest) {
+	slices.SortStableFunc(items, func(a, b PullRequest) int { return b.Info.UpdatedAt.Compare(a.Info.UpdatedAt) })
+}
+
 func newPullRequest(src pullSource, pr protocol.PullRequestInfo) PullRequest {
 	repo := pr.ProjectPath
 	if ref, ok := protocol.ParseChangeRequestURL(pr.URL); ok && repo == "" {
@@ -425,11 +448,11 @@ func (p *PullsState) repositories(items []PullRequest) []string {
 // Repositories are the repositories with open change requests, by name (tracked).
 func (p *PullsState) Repositories() []string { return p.repositories(p.Items.Get()) }
 
-// Count is how many of all change requests filter shows (tracked).
+// Count is how many of the open change requests filter shows, without those that Open added (tracked).
 func (p *PullsState) Count(filter PullFilter) int {
 	now, n := p.app.Scope.Now(), 0
 	for _, it := range p.Items.Get() {
-		if it.In(filter, now) {
+		if !it.Opened && it.In(filter, now) {
 			n++
 		}
 	}

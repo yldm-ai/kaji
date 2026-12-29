@@ -131,9 +131,8 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 		}},
 	)
 	return core.Group{
-		follow.list(list),
 		botItemSheetOf(cx, app, sheet, app.Bots.Items.Get, "bot-item-"),
-		phone.Composer{TestID: "bot-chat-input", SendID: "bot-chat-send-btn", Value: draft.Get, OnChange: draft.Set, OnSend: send, Placeholder: func() string { return locales.PhoneMessage(cx, selected().Name) }, SendLabel: func() string { return locales.BotsSendChat(cx) }, Disabled: func() bool { return !phone.Online(app) }},
+		phone.Foot(cx, &follow.end, func(cx *core.Scope) core.Node { follow.covered(cx); return follow.list(list) }, phone.Composer{TestID: "bot-chat-input", SendID: "bot-chat-send-btn", Value: draft.Get, OnChange: draft.Set, OnSend: send, Placeholder: func() string { return locales.PhoneMessage(cx, selected().Name) }, SendLabel: func() string { return locales.BotsSendChat(cx) }, Disabled: func() bool { return !phone.Online(app) }}),
 	}
 }
 
@@ -156,6 +155,15 @@ func (f *botFollow) list(s core.Scroll) core.Scroll {
 		f.last = e.Offset.Y
 	}
 	return s
+}
+
+// covered keeps the newest message clear of a foot that floats over the list under cx and grows with what is typed.
+func (f *botFollow) covered(cx *core.Scope) {
+	insets := core.InsetsFunc(cx)
+	cx.Effect(func() {
+		insets()
+		f.changed(cx, true)
+	})
 }
 
 // changed goes to the end of a conversation that has something new, or starts over with an empty one.
@@ -221,9 +229,14 @@ func sessionRequest(cx *core.Scope, app *state.AppState, requests func() []state
 
 // sessionCard answers request, which is sessionRequest's, in place, as a conversation does.
 func sessionCard(app *state.AppState, id string, request func() []state.ControlRequest) core.Node {
+	return sessionCardTo(app, id, request, func(sessionID string) { app.OpenSession(sessionID) })
+}
+
+// sessionCardTo is sessionCard whose conversation opens by open.
+func sessionCardTo(app *state.AppState, id string, request func() []state.ControlRequest, open func(sessionID string)) core.Node {
 	return core.EachFunc(request, func(r state.ControlRequest) string { return r.Key }, screens.EqualControlRequest, func(cx *core.Scope, r func() state.ControlRequest, _ func() int) core.Node {
 		req := core.Untracked(cx, r)
-		return phone.RequestCard{App: app, Request: req, Place: phone.InThread, TestID: id, OnOpen: func() { app.OpenSession(req.Card.Session.ID) }}
+		return phone.RequestCard{App: app, Request: req, Place: phone.InThread, TestID: id, OnOpen: func() { open(req.Card.Session.ID) }}
 	})
 }
 
@@ -366,13 +379,14 @@ func botPhoneItems(cx *core.Scope, app *state.AppState) core.Node {
 		app.Bots.UpsertItem(protocol.BotItem{BotID: b.ID, Title: strings.TrimSpace(title.GetUntracked()), Status: protocol.BotItemStatus(status.GetUntracked())}, screens.TakeDraft(title))
 	}
 	return core.Group{
-		core.Show{When: func() bool { return len(app.Bots.Items.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
-			return phone.Column("bot-items-tab", botItemSections(cx, app, app.Bots.Items.Get, "bot-item-", sheet))
-		}, Else: func(cx *core.Scope) core.Node {
-			return phone.Empty(cx, "bot-items-tab", lucide.ListTodo, func() string { return locales.BotsNeedsYouEmpty(cx) }, nil)
-		}},
 		botItemSheetOf(cx, app, sheet, app.Bots.Items.Get, "bot-item-"),
-		core.Show{When: func() bool { return strings.TrimSpace(title.Get()) != "" }, Then: func(cx *core.Scope) core.Node {
+		phone.Foot(cx, nil, func(cx *core.Scope) core.Node {
+			return core.Show{When: func() bool { return len(app.Bots.Items.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+				return phone.Column("bot-items-tab", botItemSections(cx, app, app.Bots.Items.Get, "bot-item-", sheet))
+			}, Else: func(cx *core.Scope) core.Node {
+				return phone.Empty(cx, "bot-items-tab", lucide.ListTodo, func() string { return locales.BotsNeedsYouEmpty(cx) }, nil)
+			}}
+		}, core.Group{core.Show{When: func() bool { return strings.TrimSpace(title.Get()) != "" }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Padding: core.Edges{Top: 4, Right: phone.Inset, Bottom: 8, Left: phone.Inset}, FlexShrink: core.NoShrink}, Children: []core.Node{
 				motion.Select[string]{TestID: "bot-item-new-status", LabelFunc: func() string { return locales.WorkspaceStatusComment(cx) }, Value: status.Get, OnChange: status.Set, Style: phoneSelect, OptionsFunc: func() []ui.Option[string] {
 					var opts []ui.Option[string]
@@ -383,9 +397,9 @@ func botPhoneItems(cx *core.Scope, app *state.AppState) core.Node {
 				}},
 			}}
 		}},
-		phone.Dock(cx,
-			phone.Field{TestID: "bot-item-new-title", Value: title.Get, OnChange: title.Set, OnSubmit: add, Placeholder: func() string { return locales.BotsCreateItemTitle(cx) }, Disabled: func() bool { return !phone.Online(app) }},
-			phone.SendButton(cx, "bot-item-create-btn", func() string { return locales.BotsCreateItemAdd(cx) }, off, add)),
+			phone.Dock(cx,
+				phone.Field{TestID: "bot-item-new-title", Value: title.Get, OnChange: title.Set, OnSubmit: add, Placeholder: func() string { return locales.BotsCreateItemTitle(cx) }, Disabled: func() bool { return !phone.Online(app) }},
+				phone.SendButton(cx, "bot-item-create-btn", func() string { return locales.BotsCreateItemAdd(cx) }, off, add))}),
 	}
 }
 

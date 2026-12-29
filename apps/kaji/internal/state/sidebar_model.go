@@ -65,6 +65,8 @@ const (
 	FreezeModifier
 	// FreezeTouch: a finger is on the list, or the list still moves from one.
 	FreezeTouch
+	// FreezeOverview: the pointer or the keyboard focus is on Kaji Desktop's overview, which stands in place of the list.
+	FreezeOverview
 )
 
 // SidebarSections is the sidebar's rows by section (tracked): fresh from sidebarSectionsNow, or held in place while the sidebar is frozen and the user has not changed what it shows since.
@@ -98,8 +100,8 @@ func (sh *ShellUIState) FreezeSidebar(reason FreezeReason, on bool) {
 		sh.snapshotSidebar()
 	case was != 0 && sh.freezeHeld == 0:
 		cx := sh.app.Scope
-		// A touch lasts too short to be told what it held back.
-		if n := core.Untracked(cx, sh.SidebarPendingWhileFrozen); n > 0 && was != FreezeTouch {
+		// A touch lasts too short to be told what it held back, and the overview does not show the rows counted here.
+		if n := core.Untracked(cx, sh.SidebarPendingWhileFrozen); n > 0 && was != FreezeTouch && was != FreezeOverview {
 			cx.Announce(locales.SidebarNewWhileFrozen(cx, strconv.Itoa(n)))
 		}
 		sh.SidebarFrozen.Set(nil)

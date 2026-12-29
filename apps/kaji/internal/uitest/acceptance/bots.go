@@ -454,6 +454,15 @@ func AcceptBots(t *testing.T) {
 			return r.MayDecide != (r.ID == ana.ID) || app.Exists("id:bot-access-rule-decides-"+r.ID) != (r.ID == ana.ID || r.ID == mei.ID)
 		})
 	})
+	// The first person is taken for the owner, and only the switch lets another one reach as far.
+	if !app.Find("id:bot-access-rule-reach-"+ana.ID).Props.Checked || app.Find("id:bot-access-rule-reach-"+mei.ID).Props.Checked {
+		t.Fatal("the switches do not say that only the first person reaches all projects")
+	}
+	app.Press("id:bot-access-rule-reach-" + mei.ID)
+	acceptBotsWait(t, app, "Mei reaches all projects", func(ctx context.Context) bool {
+		rules, err := cl.ListBotAccessRules(ctx, prBot.ID)
+		return err == nil && slices.ContainsFunc(rules, func(r protocol.BotAccessRule) bool { return r.ID == mei.ID && r.Reach == protocol.BotReachAll })
+	})
 	// Telegram marks what somebody forwards, Feishu does not.
 	if app.Exists("id:bot-access-rule-forwarded-"+ana.ID) || !strings.Contains(app.Find("id:bot-access-rule-forwarded-"+mei.ID).Text, "Feishu does not mark forwarded messages") {
 		t.Fatal("the switch does not say which service hides that a message was forwarded")

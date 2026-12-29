@@ -24,6 +24,8 @@ const (
 	MsgRemoteDesktopVideoResp = "remote_desktop.video.response"
 	// MsgRemoteDesktopInput is fire-and-forget: inputs are applied in the order they arrive, and a failure comes back in the next frame's InputError.
 	MsgRemoteDesktopInput = "remote_desktop.input"
+	// MsgRemoteDesktopUnlockAnswered is fire-and-forget: the client gave the locked computer the account it asked for in a video session, which the daemon does not see. Once the computer is unlocked, the daemon locks it again after the last viewer.
+	MsgRemoteDesktopUnlockAnswered = "remote_desktop.unlock_answered"
 	// MsgRemoteDesktopSessionsEvent tells every client who is controlling the machine now, so the host's own app can show it.
 	MsgRemoteDesktopSessionsEvent = "remote_desktop.sessions"
 )
@@ -104,6 +106,8 @@ type RemoteDesktopStatus struct {
 	// Supported is false where the daemon cannot capture a screen: a build or platform without a backend, or a Linux host with no X11 display.
 	Supported bool   `json:"supported"`
 	Reason    string `json:"reason,omitempty"`
+	// OS is the machine's GOOS, "" from daemons older than the field.
+	OS string `json:"os,omitempty"`
 	// Enabled is the host's own switch, DaemonConfig.RemoteDesktop.
 	Enabled bool `json:"enabled"`
 	// ScreenPermission and InputPermission are the OS grants for seeing the screen and posting input (macOS Screen Recording and Accessibility).
@@ -113,6 +117,8 @@ type RemoteDesktopStatus struct {
 	Sessions         []RemoteDesktopSession `json:"sessions,omitempty"`
 	// KnowsApps is set where the daemon can tell which app a session would act in, which DaemonConfig.ComputerUseAsks needs.
 	KnowsApps bool `json:"knowsApps,omitempty"`
+	// CanLockAgain is set where the daemon can lock the computer, which DaemonConfig.RemoteDesktopStaysUnlocked keeps it from.
+	CanLockAgain bool `json:"canLockAgain,omitempty"`
 	// Apps are DaemonConfig.ComputerUseApps.
 	Apps []ComputerApp `json:"apps,omitempty"`
 }

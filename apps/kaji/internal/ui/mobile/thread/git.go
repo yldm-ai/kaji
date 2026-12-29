@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
@@ -461,7 +462,7 @@ func (g *phoneGit) sheets(cx *core.Scope) core.Node {
 // shipping asks before the session delivers, with where to and by whom.
 func (g *phoneGit) shipping(cx *core.Scope) core.Node {
 	s := g.ops.Ship
-	return ui.AlertDialog{TestID: "git-ship-dialog", Open: func() bool { return s.Preview.Get() != nil }, OnOpenChange: func(open bool, _ base.Reason) {
+	return motion.AlertDialog{TestID: "git-ship-dialog", Open: func() bool { return s.Preview.Get() != nil }, OnOpenChange: func(open bool, _ base.Reason) {
 		if !open {
 			s.Preview.Set(nil)
 		}

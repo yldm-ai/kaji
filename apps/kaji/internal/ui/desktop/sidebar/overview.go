@@ -53,6 +53,9 @@ type overviewRow struct {
 	kind           state.AttentionKind
 	terminal       bool
 	automation     state.AutomationAlert
+	// bucket is the state of a session, and open whether its workspace is not archived.
+	bucket string
+	open   bool
 }
 
 func (r overviewRow) key() string { return r.host + "/" + r.id }
@@ -88,22 +91,29 @@ func topSession(s protocol.SessionSnapshot) bool {
 	return !s.Archived && s.ParentSessionID == "" && s.SideChatOf == ""
 }
 
-// running are the sessions at work on every host the app reaches, the longest first, and how many each host has; the active host's ID is "" (tracked).
-func running(app *state.AppState) (rows []overviewRow, counts map[string]int) {
-	counts = map[string]int{}
+// sessionRows are the sessions of every host the app reaches; the active host's ID is "" (tracked).
+func sessionRows(app *state.AppState) []overviewRow {
+	var rows []overviewRow
 	add := func(host, hostName string, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot) {
-		titles := make(map[string]string, len(workspaces))
+		type place struct {
+			title string
+			open  bool
+		}
+		places := make(map[string]place, len(workspaces))
 		for _, w := range workspaces {
-			titles[w.ID] = w.Title
+			places[w.ID] = place{w.Title, !w.Archived}
 		}
 		for _, s := range sessions {
-			if !topSession(s) || protocol.SessionStateBucket(s) != protocol.BucketRunning {
+			if !topSession(s) {
 				continue
 			}
-			counts[host]++
-			row := overviewRow{id: s.ID, title: sessionName(s, titles[s.WorkspaceID]), host: host, hostName: hostName, workspace: s.WorkspaceID}
-			if s.TurnStartedAt != nil {
-				row.since = *s.TurnStartedAt
+			at := places[s.WorkspaceID]
+			row := overviewRow{id: s.ID, title: sessionName(s, at.title), host: host, hostName: hostName, workspace: s.WorkspaceID, open: at.open, bucket: protocol.SessionStateBucket(s), since: s.UpdatedAt}
+			if row.bucket == protocol.BucketRunning {
+				row.since = time.Time{}
+				if s.TurnStartedAt != nil {
+					row.since = *s.TurnStartedAt
+				}
 			}
 			rows = append(rows, row)
 		}
@@ -112,6 +122,17 @@ func running(app *state.AppState) (rows []overviewRow, counts map[string]int) {
 	for _, h := range app.RemoteHosts() {
 		if h.Status != state.RemoteOffline {
 			add(h.ID, h.Name, h.Workspaces, h.Sessions)
+		}
+	}
+	return rows
+}
+
+// running are the sessions at work, the longest first.
+func running(sessions []overviewRow) []overviewRow {
+	var rows []overviewRow
+	for _, r := range sessions {
+		if r.bucket == protocol.BucketRunning {
+			rows = append(rows, r)
 		}
 	}
 	slices.SortStableFunc(rows, func(a, b overviewRow) int {
@@ -123,7 +144,7 @@ func running(app *state.AppState) (rows []overviewRow, counts map[string]int) {
 		}
 		return a.since.Compare(b.since)
 	})
-	return rows, counts
+	return rows
 }
 
 func sessionName(s protocol.SessionSnapshot, workspace string) string {
@@ -133,32 +154,28 @@ func sessionName(s protocol.SessionSnapshot, workspace string) string {
 	return s.Title
 }
 
-// recent are the sessions of the active host that last did something and neither run nor wait (tracked).
-func recent(app *state.AppState) []overviewRow {
-	titles := map[string]string{}
-	for _, w := range app.Workspaces.Get() {
-		if !w.Archived {
-			titles[w.ID] = w.Title
+// local are the sessions in the open workspaces of the active host.
+func local(sessions []overviewRow) []overviewRow {
+	var rows []overviewRow
+	for _, r := range sessions {
+		if r.host == "" && r.open {
+			rows = append(rows, r)
 		}
 	}
-	var list []protocol.SessionSnapshot
-	for _, s := range app.Sessions.Get() {
-		if _, open := titles[s.WorkspaceID]; !open || !topSession(s) {
-			continue
-		}
-		switch protocol.SessionStateBucket(s) {
-		case protocol.BucketRunning, protocol.BucketNeedsInput:
-			continue
-		}
-		list = append(list, s)
-	}
-	slices.SortStableFunc(list, func(a, b protocol.SessionSnapshot) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-	out := make([]overviewRow, 0, overviewRecent)
-	for _, s := range list[:min(len(list), overviewRecent)] {
-		out = append(out, overviewRow{id: s.ID, title: sessionName(s, titles[s.WorkspaceID]), workspace: s.WorkspaceID, since: s.UpdatedAt})
-	}
-	return out
+	return rows
 }
+
+// recent are the sessions of the active host that last did something and neither run nor wait.
+func recent(sessions []overviewRow) []overviewRow {
+	rows := slices.DeleteFunc(local(sessions), func(r overviewRow) bool {
+		return r.bucket == protocol.BucketRunning || r.bucket == protocol.BucketNeedsInput
+	})
+	slices.SortStableFunc(rows, func(a, b overviewRow) int { return b.since.Compare(a.since) })
+	return rows[:min(len(rows), overviewRecent)]
+}
+
+// overviewGroups are the rows of the overview's groups.
+type overviewGroups struct{ waiting, running, recent []overviewRow }
 
 // machine is a computer of the overview.
 type machine struct {
@@ -206,15 +223,46 @@ func (v View) overview(cx *core.Scope) core.Node {
 		}
 	}
 	sameRows := func(a, b []overviewRow) bool { return slices.EqualFunc(a, b, sameOverviewRow) }
-	waiting := core.NewMemoFunc(cx, func() []overviewRow { return decisions(app) }, sameRows)
-	type work struct {
-		rows   []overviewRow
-		counts map[string]int
+	sessions := core.NewMemoFunc(cx, func() []overviewRow { return sessionRows(app) }, sameRows)
+	fresh := core.NewMemoFunc(cx, func() overviewGroups {
+		return overviewGroups{waiting: decisions(app), running: running(sessions.Get()), recent: recent(sessions.Get())}
+	}, nil)
+	// The rows hold still while the pointer is on the list or the keyboard focus on one of them, as those of the list of all tasks do.
+	pointed, focused := core.NewSignal(cx, false), core.NewSignal(cx, false)
+	resting := core.NewMemo(cx, func() bool { return pointed.Get() || focused.Get() })
+	rest := func(at *core.Signal[bool], on bool) {
+		at.Set(on)
+		app.Shell.FreezeSidebar(state.FreezeOverview, core.Untracked(cx, resting.Get))
 	}
-	busy := core.NewMemoFunc(cx, func() work { rows, counts := running(app); return work{rows, counts} }, nil)
-	runs := core.NewMemoFunc(cx, func() []overviewRow { return busy.Get().rows }, sameRows)
-	last := core.NewMemoFunc(cx, func() []overviewRow { return recent(app) }, sameRows)
-	computers := core.NewMemoFunc(cx, func() []machine { return machines(app, busy.Get().counts) }, func(a, b []machine) bool { return slices.EqualFunc(a, b, sameMachine) })
+	cx.Cleanup(func() { app.Shell.FreezeSidebar(state.FreezeOverview, false) })
+	held := core.NewMemoFunc(cx, func() *overviewGroups {
+		// It is set anew once the lists of another host are in.
+		app.Shell.SidebarFrozen.Get()
+		if !resting.Get() {
+			return nil
+		}
+		g := core.Untracked(cx, fresh.Get)
+		return &g
+	}, nil)
+	// among are the rows that stay in the group while it is held, also when their state changes.
+	group := func(of func(overviewGroups) []overviewRow, among func() []overviewRow) *core.Memo[[]overviewRow] {
+		return core.NewMemoFunc(cx, func() []overviewRow {
+			if h := held.Get(); h != nil {
+				return holdRows(among(), of(*h), overviewRow.key, func(now, _ overviewRow) overviewRow { return now })
+			}
+			return of(fresh.Get())
+		}, sameRows)
+	}
+	waiting := group(func(g overviewGroups) []overviewRow { return g.waiting }, func() []overviewRow { return fresh.Get().waiting })
+	runs := group(func(g overviewGroups) []overviewRow { return g.running }, sessions.Get)
+	last := group(func(g overviewGroups) []overviewRow { return g.recent }, func() []overviewRow { return local(sessions.Get()) })
+	computers := core.NewMemoFunc(cx, func() []machine {
+		counts := map[string]int{}
+		for _, r := range fresh.Get().running {
+			counts[r.host]++
+		}
+		return machines(app, counts)
+	}, func(a, b []machine) bool { return slices.EqualFunc(a, b, sameMachine) })
 	p := overviewParts{app: app, colors: colors, now: now.Get, dismiss: dismiss}
 	at := func(nav state.NavSection) func() bool { return func() bool { return app.ActiveNav.Get() == nav } }
 	open := func(nav state.NavSection) func() { return func() { app.ActiveNav.Set(nav); dismiss() } }
@@ -256,33 +304,38 @@ func (v View) overview(cx *core.Scope) core.Node {
 				}},
 			}},
 			core.Scroll{TestID: "overview-scroll", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
-				core.View{Style: core.Style{Padding: core.Edges{Left: 8, Right: 8, Bottom: 12}, Gap: 1}, Children: []core.Node{
-					p.group(cx, "decisions", locales.OverviewDecisions, waiting.Get, true, func(cx *core.Scope, item func() overviewRow) core.Node {
-						return p.line(cx, "overview-decision-", item, func() core.Color { return theme.AttentionColor(item().kind, cx.Dark(), colors.Faint()) }, func() { p.decide(core.Untracked(cx, item)) })
-					}),
-					p.group(cx, "running", locales.OverviewRunning, runs.Get, false, func(cx *core.Scope, item func() overviewRow) core.Node {
-						return p.line(cx, "overview-running-", item, func() core.Color { return theme.DotRunning(cx.Dark()) }, func() { p.openSession(core.Untracked(cx, item)) })
-					}),
-					p.recent(cx, last.Get),
-					p.machines(cx, computers.Get),
-					p.heading("other", func() string { return locales.OverviewOther(cx) }, nil),
-					p.place("nav-tasks", lucide.Layers, func() string { return locales.OverviewAllTasks(cx) }, func() bool { return false }, func() { listTasks(app, true) }, nil),
-					place("nav-projects", lucide.FolderGit2, locales.NavProjects, state.NavProjects),
-					place("nav-fleet", lucide.LayoutGrid, locales.NavFleet, state.NavFleet),
-					place("nav-automations", lucide.Timer, locales.NavAutomations, state.NavAutomations),
-					core.Show{When: app.OffersStudio, Then: func(cx *core.Scope) core.Node {
-						return shownTool(app, string(state.NavStudio), p.place("nav-studio", lucide.Box, func() string { return "Kaji Studio" }, func() bool { return false }, func() { app.OpenStudio(); dismiss() }, nil))
-					}},
-					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
-						core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
-							p.place("nav-settings", lucide.Settings, func() string { return locales.NavSettings(cx) }, at(state.NavSettings), open(state.NavSettings), nil),
+				core.View{Style: core.Style{Padding: core.Edges{Left: 8, Right: 8, Bottom: 12}, Gap: 1},
+					OnMouseEnter: func(core.MouseEvent) { rest(pointed, true) }, OnMouseLeave: func(core.MouseEvent) { rest(pointed, false) },
+					Children: []core.Node{
+						// The focus holds the rows only while it is on one of them, not on the links below.
+						core.View{Style: core.Style{Gap: 1}, OnFocusIn: func() { rest(focused, true) }, OnFocusOut: func() { rest(focused, false) }, Children: []core.Node{
+							p.group(cx, "decisions", locales.OverviewDecisions, waiting.Get, true, func(cx *core.Scope, item func() overviewRow) core.Node {
+								return p.line(cx, "overview-decision-", item, func() core.Color { return theme.AttentionColor(item().kind, cx.Dark(), colors.Faint()) }, func() { p.decide(core.Untracked(cx, item)) })
+							}),
+							p.group(cx, "running", locales.OverviewRunning, runs.Get, false, func(cx *core.Scope, item func() overviewRow) core.Node {
+								return p.line(cx, "overview-running-", item, p.sessionDot(cx, item), func() { p.openSession(core.Untracked(cx, item)) })
+							}),
+							p.recent(cx, last.Get),
+							p.machines(cx, computers.Get),
 						}},
-						moreMenu(cx, app, func() bool { return true }, dismiss, true),
+						p.heading("other", func() string { return locales.OverviewOther(cx) }, nil),
+						p.place("nav-tasks", lucide.Layers, func() string { return locales.OverviewAllTasks(cx) }, func() bool { return false }, func() { listTasks(app, true) }, nil),
+						place("nav-projects", lucide.FolderGit2, locales.NavProjects, state.NavProjects),
+						place("nav-fleet", lucide.LayoutGrid, locales.NavFleet, state.NavFleet),
+						place("nav-automations", lucide.Timer, locales.NavAutomations, state.NavAutomations),
+						core.Show{When: app.OffersStudio, Then: func(cx *core.Scope) core.Node {
+							return shownTool(app, string(state.NavStudio), p.place("nav-studio", lucide.Box, func() string { return "Kaji Studio" }, func() bool { return false }, func() { app.OpenStudio(); dismiss() }, nil))
+						}},
+						core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
+							core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
+								p.place("nav-settings", lucide.Settings, func() string { return locales.NavSettings(cx) }, at(state.NavSettings), open(state.NavSettings), nil),
+							}},
+							moreMenu(cx, app, func() bool { return true }, dismiss, true),
+						}},
+						core.Show{When: func() bool { return queued(app) > 0 }, Then: func(cx *core.Scope) core.Node {
+							return core.Text{TestID: "overview-queued", ContentFunc: func() string { return locales.OverviewQueued(cx, queued(app)) }, Style: core.Style{FontSize: 12, Padding: core.Edges{Top: 12, Left: 10}}, StyleFunc: theme.Colored(colors.Muted)}
+						}},
 					}},
-					core.Show{When: func() bool { return queued(app) > 0 }, Then: func(cx *core.Scope) core.Node {
-						return core.Text{TestID: "overview-queued", ContentFunc: func() string { return locales.OverviewQueued(cx, queued(app)) }, Style: core.Style{FontSize: 12, Padding: core.Edges{Top: 12, Left: 10}}, StyleFunc: theme.Colored(colors.Muted)}
-					}},
-				}},
 			}},
 			sidebarFooter(cx, app, v.OnDismiss, true),
 			sidebar.DaemonUpdateConfirm(cx, app),
@@ -291,7 +344,7 @@ func (v View) overview(cx *core.Scope) core.Node {
 }
 
 func sameOverviewRow(a, b overviewRow) bool {
-	return a.id == b.id && a.title == b.title && a.host == b.host && a.hostName == b.hostName && a.workspace == b.workspace && a.since.Equal(b.since) && a.kind == b.kind && a.terminal == b.terminal
+	return a.id == b.id && a.title == b.title && a.host == b.host && a.hostName == b.hostName && a.workspace == b.workspace && a.since.Equal(b.since) && a.kind == b.kind && a.terminal == b.terminal && a.bucket == b.bucket && a.open == b.open
 }
 
 func sameMachine(a, b machine) bool {
@@ -327,6 +380,17 @@ func (p overviewParts) openSession(r overviewRow) {
 		p.app.OpenSession(r.id)
 	}
 	p.dismiss()
+}
+
+// sessionDot tells the sessions that run or wait from the others.
+func (p overviewParts) sessionDot(cx *core.Scope, item func() overviewRow) func() core.Color {
+	return func() core.Color {
+		switch b := item().bucket; b {
+		case protocol.BucketRunning, protocol.BucketNeedsInput:
+			return theme.StateBucketDot(b, cx.Dark(), p.colors.Border())
+		}
+		return p.colors.Border()
+	}
 }
 
 // place is a line that opens a page.
@@ -438,7 +502,7 @@ func (p overviewParts) recent(cx *core.Scope, rows func() []overviewRow) core.No
 			}},
 			core.Show{When: open, Then: func(cx *core.Scope) core.Node {
 				return core.EachFunc(rows, overviewRow.key, sameOverviewRow, func(cx *core.Scope, item func() overviewRow, _ func() int) core.Node {
-					return p.line(cx, "overview-recent-", item, p.colors.Border, func() { p.openSession(core.Untracked(cx, item)) })
+					return p.line(cx, "overview-recent-", item, p.sessionDot(cx, item), func() { p.openSession(core.Untracked(cx, item)) })
 				})
 			}},
 		}}

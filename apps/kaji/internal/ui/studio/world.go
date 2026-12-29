@@ -355,9 +355,12 @@ var (
 	})
 )
 
+// maxStudioTextureDim caps decoded glTF texture dimensions on GPU upload (e.g. 2048x2048 cast albedos -> 1024x1024, saving ~112 MB VRAM across the 7 cast heroes).
+const maxStudioTextureDim = 1024
+
 // loadAssets returns the models in files for one scene. Each scene loads its own, which takes a fraction of a second, because setup frees them once the graphics card has them.
 func loadAssets(files fs.FS) *scenemodel.Assets {
-	return scenemodel.NewAssets(files).KeepImagesPacked()
+	return scenemodel.NewAssets(files).KeepImagesPacked().MaxTextureDimension(maxStudioTextureDim)
 }
 
 func cloneObjectDocs(src []sceneformat.ObjectDoc) []sceneformat.ObjectDoc {

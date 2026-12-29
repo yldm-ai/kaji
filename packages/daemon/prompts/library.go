@@ -250,16 +250,22 @@ func (l *Library) Resolve(ws *protocol.Workspace, name string) (protocol.SavedPr
 	return protocol.SavedPrompt{}, fmt.Errorf("no saved prompt named %q", name)
 }
 
+// check reports what keeps p out of the library.
+func check(p protocol.SavedPrompt) error {
+	if err := p.Validate(); err != nil {
+		return err
+	}
+	if prog, err := parser.Parse(p.Body); err == nil {
+		return checkTemplate(prog, false)
+	}
+	return nil
+}
+
 // Save validates p and stores it in the daemon's library; a built-in prompt's name stores an edited copy that shadows it.
 func (l *Library) Save(p protocol.SavedPrompt) (protocol.SavedPrompt, error) {
 	p.Name = strings.TrimSpace(p.Name)
-	if err := p.Validate(); err != nil {
+	if err := check(p); err != nil {
 		return protocol.SavedPrompt{}, err
-	}
-	if prog, err := parser.Parse(p.Body); err == nil {
-		if err := checkTemplate(prog, false); err != nil {
-			return protocol.SavedPrompt{}, err
-		}
 	}
 	saved, err := l.store.SaveSavedPrompt(p)
 	if err != nil {
@@ -280,7 +286,10 @@ func (l *Library) Delete(name string) error {
 	if !ok {
 		return fmt.Errorf("the daemon has no saved prompt named %q", name)
 	}
-	return nil
+	if isBuiltinName(name) {
+		return nil
+	}
+	return l.store.ForgetPromptUses(name, "")
 }
 
 // Workspace loads a workspace by ID; an empty ID gives nil.
@@ -319,11 +328,20 @@ func (l *Library) render(ctx context.Context, ws *protocol.Workspace, cwd, name 
 	if err := checkFieldNames(p, fields); err != nil {
 		return protocol.PromptRenderResponse{}, err
 	}
+	return l.fill(ctx, ws, cwd, p, fields, selection)
+}
+
+// fill renders p, which fields fit, for a checkout at cwd of ws.
+func (l *Library) fill(ctx context.Context, ws *protocol.Workspace, cwd string, p protocol.SavedPrompt, fields map[string]string, selection string) (protocol.PromptRenderResponse, error) {
+	fields, attachments, err := takeFiles(p, fields, ws, cwd)
+	if err != nil {
+		return protocol.PromptRenderResponse{}, err
+	}
 	text, err := Render(p, fields, l.Variables(ctx, ws, cwd, p.Body, selection))
 	if err != nil {
 		return protocol.PromptRenderResponse{}, err
 	}
-	return protocol.PromptRenderResponse{Text: text, Settings: p.PromptRunSettings, Scope: p.Scope}, nil
+	return protocol.PromptRenderResponse{Text: text, Settings: p.PromptRunSettings, Scope: p.Scope, Attachments: attachments}, nil
 }
 
 // checkFieldNames refuses a value for a field that p does not declare. Render would leave it out without a word, and the agent would get a prompt with a gap.
@@ -445,7 +463,7 @@ func (l *Library) runOnSession(ctx context.Context, req protocol.PromptRunReques
 	if err != nil {
 		return protocol.PromptRunResponse{}, err
 	}
-	msg := protocol.SendSessionMessageRequest{SessionID: target.ID, Text: rendered.Text, ActiveTurnBehavior: req.ActiveTurnBehavior, ClientMessageID: opts.MessageID}
+	msg := protocol.SendSessionMessageRequest{SessionID: target.ID, Text: rendered.Text, Attachments: rendered.Attachments, ActiveTurnBehavior: req.ActiveTurnBehavior, ClientMessageID: opts.MessageID}
 	switch opts.Source {
 	case "":
 	case target.ID:
@@ -482,10 +500,11 @@ func (l *Library) runNewSession(ctx context.Context, req protocol.PromptRunReque
 	if err := checkFieldNames(p, req.Fields); err != nil {
 		return protocol.PromptRunResponse{}, err
 	}
-	text, err := Render(p, req.Fields, l.Variables(ctx, ws, ws.Cwd, p.Body, req.Selection))
+	rendered, err := l.fill(ctx, ws, ws.Cwd, p, req.Fields, req.Selection)
 	if err != nil {
 		return protocol.PromptRunResponse{}, err
 	}
+	text := rendered.Text
 	settings := l.newSessionSettings(p.PromptRunSettings, req.Defaults)
 	profileID := req.ProfileID
 	if p.Provider != "" {
@@ -508,19 +527,20 @@ func (l *Library) runNewSession(ctx context.Context, req protocol.PromptRunReque
 			Title:          p.DisplayTitle(),
 		},
 		Prompt:          text,
+		Attachments:     rendered.Attachments,
 		CallerSessionID: opts.Source,
 		NotifyOnFinish:  opts.Source != "",
 	}
 	if opts.MessageID != "" {
 		// The first prompt of a new session gets a generated row ID, so a prompt that must keep the caller's ID is sent once the session exists.
-		create.Prompt = ""
+		create.Prompt, create.Attachments = "", nil
 	}
 	ag, err := l.sessions.Create(create)
 	if err != nil {
 		return protocol.PromptRunResponse{}, err
 	}
 	if opts.MessageID != "" {
-		if ag, err = l.sessions.SendFirstPrompt(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: text, ClientMessageID: opts.MessageID}); err != nil {
+		if ag, err = l.sessions.SendFirstPrompt(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: text, Attachments: rendered.Attachments, ClientMessageID: opts.MessageID}); err != nil {
 			return protocol.PromptRunResponse{}, err
 		}
 	}

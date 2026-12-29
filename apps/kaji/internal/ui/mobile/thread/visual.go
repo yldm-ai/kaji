@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
@@ -61,7 +62,7 @@ func (t *phoneThread) visual(cx *core.Scope, row protocol.TimelineRow) core.Node
 		core.Show{When: sharing.Get, Then: func(cx *core.Scope) core.Node {
 			return visualShareSheet(cx, v.ShareForm(cx), func() { sharing.Set(false) })
 		}},
-		ui.AlertDialog{TestID: "visual-link-dialog-" + id, Open: func() bool { return v.Link.Get() != "" }, TitleFunc: reviewdata.Saying(cx, locales.VisualOpenLinkTitle), DescriptionFunc: v.Link.Get, OnOpenChange: func(open bool, _ base.Reason) {
+		motion.AlertDialog{TestID: "visual-link-dialog-" + id, Open: func() bool { return v.Link.Get() != "" }, TitleFunc: reviewdata.Saying(cx, locales.VisualOpenLinkTitle), DescriptionFunc: v.Link.Get, OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				v.Link.Set("")
 			}

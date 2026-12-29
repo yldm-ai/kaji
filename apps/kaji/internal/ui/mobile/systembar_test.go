@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 )
 
@@ -34,4 +35,56 @@ func TestSystemBarsOfThePhone(t *testing.T) {
 	app.Back()
 	app.WaitForGone("id:more-list", 3*time.Second)
 	app.Find("id:tab-bar-system")
+}
+
+// The controls over a remote screen and the app's toasts, which the desktop has too, are the phone's glass.
+func TestSharedOverlaysOfThePhoneAreGlass(t *testing.T) {
+	app, s := startRoot(t, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, OSVersion: core.OSVersion{Major: 26}, HeaderHeight: 44, SafeArea: core.Edges{Top: 47, Bottom: 34}}))
+	glass := func(selector string) bool {
+		found := false
+		var within func(v *nsgotest.View)
+		within = func(v *nsgotest.View) {
+			found = found || v.Style.Glass != core.GlassNone
+			for _, c := range v.Children {
+				within(c)
+			}
+		}
+		v := app.WaitFor(selector, 3*time.Second)
+		within(v)
+		for p := v.Parent; p != nil; p = p.Parent {
+			found = found || p.Style.Glass != core.GlassNone
+		}
+		return found
+	}
+	app.Post(func() { s.NotifyInfo("Copied") })
+	if !glass("text:Copied") {
+		t.Error("a toast is not glass")
+	}
+	app.Post(func() { s.Topics.Edit.Set(&state.TopicEdit{Topic: "Taxes"}) })
+	app.WaitFor("id:topic-name-dialog", 3*time.Second)
+	app.Post(func() { s.NotifyInfo("Renamed") })
+	if !glass("text:Renamed") {
+		t.Error("a toast over a sheet is not glass")
+	}
+	app.Post(func() { s.Topics.Edit.Set(nil) })
+	app.WaitForGone("id:topic-name-dialog", 3*time.Second)
+	app.Post(func() {
+		s.Call.Shrunk.Set(true)
+		s.Call.SessionID.Set("home")
+	})
+	if !glass("id:call-return") {
+		t.Error("the bar of a call is not glass")
+	}
+	app.Post(func() { s.Call.SessionID.Set("") })
+	app.WaitForGone("id:call-bar", 3*time.Second)
+	// The options are there once the host offers one.
+	app.Post(func() {
+		s.RemoteDesktop.CanClip.Set(true)
+		s.RemoteDesktop.Open.Set(true)
+	})
+	for _, id := range []string{"id:remote-desktop-options", "id:remote-desktop-scroll"} {
+		if !glass(id) {
+			t.Errorf("%s is not glass", id)
+		}
+	}
 }

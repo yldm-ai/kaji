@@ -33,8 +33,10 @@ apple:
   info:
     # The owner's answer of 28 December 2026 for every build of this app, whose encryption is published standard algorithms. Cryptography of the app's own needs a new answer first.
     ITSAppUsesNonExemptEncryption: false
+    # A voice call goes on while the phone is locked or shows another app. Nothing else plays or records in the background.
+    UIBackgroundModes: [audio]
     NSCameraUsageDescription: Scan the code your computer shows to pair with it.
-    NSMicrophoneUsageDescription: Dictate messages and talk in your sessions.
+    NSMicrophoneUsageDescription: Dictate messages and talk to your agents and bots.
     NSSpeechRecognitionUsageDescription: Turn what you say into text.
     NSLocalNetworkUsageDescription: Connect to your computer on the same network.
     NSPhotoLibraryAddUsageDescription: Save pictures from your sessions to your photos.

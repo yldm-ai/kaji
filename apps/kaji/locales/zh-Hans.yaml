@@ -3513,6 +3513,8 @@ timelineNoPrompts:
   message: 还没有提示词
 workspaceMarkRead:
   message: 标记为已读
+workspaceMarkAllRead:
+  message: 全部标记为已读
 workspaceMarkUnread:
   message: 标记为未读
 inboxNeedsYou:
@@ -6137,6 +6139,52 @@ savedPromptResetTitle:
   message: "将 {name} 恢复为默认？"
 savedPromptResetDescription:
   message: 你对这个内置提示词的修改将被丢弃。
+savedPromptTypeDate:
+  message: "日期"
+savedPromptTypeFile:
+  message: "文件"
+savedPromptTypeImage:
+  message: "图片"
+savedPromptAddFiles:
+  message: "添加文件"
+savedPromptAddPictures:
+  message: "添加图片"
+savedPromptNotPicture:
+  message: "{name} 不是图片"
+savedPromptNoPicture:
+  message: 剪贴板里没有图片
+savedPromptDefaultNone:
+  message: "无"
+savedPromptExport:
+  message: "保存为文件"
+savedPromptImport:
+  message: "导入"
+savedPromptImported:
+  message: "{count, plural, other {已导入 # 个提示词}}"
+savedPromptImportFailed:
+  message: "没有导入：{error}"
+savedPromptFileTooLarge:
+  message: "{name} 超过了提示词文件的上限 {limit}"
+savedPromptReplaceTitle:
+  message: "{count, plural, other {替换 # 个提示词？}}"
+savedPromptReplaceDetail:
+  message: "这台主机上已经有 {names}，导入的文件会替换它们。"
+savedPromptReplace:
+  message: "替换"
+savedPromptWorkspace:
+  message: "工作区"
+savedPromptUsed:
+  message: "以前的填写"
+savedPromptUsedBack:
+  message: "返回"
+savedPromptUsedOpen:
+  message: "打开会话"
+savedPromptUsedForget:
+  message: "从历史中移除"
+savedPromptKey:
+  message: "在任何应用中的快捷键"
+savedPromptKeyDetail:
+  message: "在当前应用上方打开此提示词，并在那里显示回答。"
 promptLinkHiddenStripped:
   message: "{count, plural, other {已从链接中的提示词移除 # 个隐藏字符}}"
 promptLinkTooLong:
@@ -6717,6 +6765,8 @@ shellShortcutTaken:
   message: "{key} 已被“{action}”使用"
 shellShortcutNeedsModifier:
   message: "{key} 在这里需要搭配修饰键，例如 {example}"
+shellShortcutNeedsTwoModifiers:
+  message: "{key} 属于当前应用。请在这里使用两个修饰键，例如 {example}"
 shellShowMore:
   message: "显示更多"
 shellSkip:
@@ -6978,6 +7028,8 @@ botsConnectorOwnFolder:
   message: "机器人自己的文件夹"
 botsConnectorNoProject:
   message: "未选择项目"
+botsReachesAll:
+  message: 所有项目和对话
 botsMayDecide:
   message: 可在聊天中批准
 botsMayDecideForwarded:
@@ -7611,6 +7663,12 @@ remoteSimulatorShutDown:
   message: "关机"
 remoteSimulatorForeign:
   message: "它不是由 Kaji 启动的，可能正被其他程序使用。"
+remoteOpenWindows:
+  message: "打开的窗口"
+remoteWindowsNone:
+  message: "没有打开的窗口。"
+remoteWindowMinimized:
+  message: "已最小化"
 remoteDeviceMenu:
   message: "设备"
 remoteDeviceShot:
@@ -7723,6 +7781,24 @@ remoteDesktopDot:
   message: "正在被远程控制"
 remoteDesktopDotBy:
   message: "{name} 正在控制"
+remoteComputersChoose:
+  message: "选择电脑"
+remoteComputersNone:
+  message: "现在没有可以显示屏幕的电脑"
+remoteComputersMore:
+  message: "另有 {count} 台离线或没有屏幕"
+remoteComputerReady:
+  message: "可以控制"
+remoteComputerChecking:
+  message: "正在检查…"
+remoteComputerOff:
+  message: "远程控制已关闭"
+remoteComputerNeedsGrant:
+  message: "需要在电脑上授权"
+remoteComputerUnknown:
+  message: "未能确认是否可以控制"
+remoteComputerAway:
+  message: "{host} 没有响应"
 remoteDesktopDisconnect:
   message: "断开"
 remoteDesktopBeingControlled:
@@ -7733,6 +7809,10 @@ settingsRemoteDesktop:
   message: "允许远程控制"
 settingsRemoteDesktopDetail:
   message: "已配对且有管理权限的设备可以查看这台电脑的屏幕并操作鼠标和键盘"
+settingsRemoteDesktopLocksAgain:
+  message: "远程控制结束后重新锁定"
+settingsRemoteDesktopLocksAgainDetail:
+  message: "如果这台电脑是由其他设备解锁的，该设备离开半分钟后会重新锁定"
 settingsSessionComputerUse:
   message: "允许会话操作这台电脑"
 settingsSessionComputerUseDetail:
@@ -9908,6 +9988,8 @@ phControlDiscard:
 # Phone, the list of all sessions (phSessions*)
 phSessionsAll:
   message: "所有会话"
+phSessionsActive:
+  message: "活跃"
 phSessionsNeedsInput:
   message: "需要输入"
 phSessionsDone:
@@ -10647,6 +10729,12 @@ callMicOff:
   message: "麦克风静音"
 callMicOn:
   message: "取消麦克风静音"
+callInterrupt:
+  message: "打断发言"
+callShrink:
+  message: "把通话缩小"
+callReturn:
+  message: "回到与 {name} 的通话"
 callHasMicrophone:
   message: "语音通话正在使用麦克风"
 phoneDemoStart:
@@ -10707,6 +10795,16 @@ pullsSearch:
   message: "搜索 Pull Requests"
 pullsLoading:
   message: "正在读取 Pull Requests…"
+pullsSearchHint:
+  message: "标题、#编号或网址"
+pullsOpenNumber:
+  message: "打开 {repository} 的 #{number}"
+pullsElsewhere:
+  message: "这台电脑上没有该仓库的项目"
+pullsStateMerged:
+  message: "已合并"
+pullsStateClosed:
+  message: "已关闭"
 pullsEmpty:
   message: "没有打开的 Pull Request"
 pullsEmptyDetail:
@@ -10718,7 +10816,7 @@ pullsNotConnected:
 pullsReadFailed:
   message: "无法读取 {project}"
 pullsCapped:
-  message: "每个仓库只列出最新的 30 个 Pull Request。"
+  message: "每个仓库只列出最新的 30 个 Pull Request。在搜索中输入编号或网址即可打开其他的。"
 pullsChoose:
   message: "选择一个 Pull Request 查看内容"
 pullsDraft:

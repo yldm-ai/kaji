@@ -105,9 +105,12 @@ type storeCache struct {
 	// Per-bot max bot_items.number watermark.
 	botItemMaxNum map[string]int
 
-	// Authenticated principal cache keyed by raw credential string (bounded).
-	credPrincipals map[string]protocol.AccessPrincipal
-	credGen        uint64
+	// Authenticated principal cache keyed by raw credential string (bounded), plus ID and list caches.
+	credPrincipals     map[string]protocol.AccessPrincipal
+	principalsByID     map[string]protocol.AccessPrincipal
+	principalListValid bool
+	principalList      []protocol.AccessPrincipal
+	credGen            uint64
 
 	// Schedules cache (parsed, deep-cloned on read; invalidated on SaveSchedule/DeleteSchedule).
 	scheduleGen       uint64
@@ -194,6 +197,45 @@ type storeCache struct {
 	controlTasksGen   uint64
 	controlTasksValid bool
 	controlTasks      []cachedControlTask
+
+	// Saved prompts cache (cloned on read; invalidated on SaveSavedPrompt/DeleteSavedPrompt).
+	savedPromptsGen   uint64
+	savedPromptsValid bool
+	savedPrompts      []protocol.SavedPrompt
+
+	// Review notes cache (invalidated on SaveReviewNote/DeleteReviewNotes/DeleteWorkspace).
+	reviewNotesGen  uint64
+	reviewNotesByID map[string]protocol.ReviewNote
+	reviewNotesByWS map[string][]protocol.ReviewNote
+
+	// Session launch config cache (deep-cloned on read; invalidated on Save/DeleteSessionLaunchConfig).
+	launchCfgGen        uint64
+	launchCfgsBySession map[string]cachedLaunchConfig
+
+	// Workspace labels cache (cloned on read; invalidated on SaveLabel/DeleteLabel).
+	labelsGen   uint64
+	labelsValid bool
+	labels      []protocol.WorkspaceLabel
+
+	// Session profiles cache (cloned on read when ProviderOptions is empty, raw JSON fallback otherwise).
+	profilesGen   uint64
+	profilesValid bool
+	profiles      []cachedProfile
+
+	// Plugin settings cache keyed by pluginID (stores raw JSON bytes for full map[string]any isolation).
+	pluginSettingsGen  uint64
+	pluginSettingsByID map[string][]byte
+}
+
+type cachedProfile struct {
+	p      protocol.SessionProfile
+	raw    []byte
+	hasRaw bool
+}
+
+type cachedLaunchConfig struct {
+	cfg   SessionLaunchConfig
+	found bool
 }
 
 type retiredSeqsKey struct {
@@ -308,6 +350,7 @@ func newStoreCache() *storeCache {
 		subagentMaxSeq:      make(map[[2]string]int64),
 		botItemMaxNum:       make(map[string]int),
 		credPrincipals:      make(map[string]protocol.AccessPrincipal),
+		principalsByID:      make(map[string]protocol.AccessPrincipal),
 		schedulesParsed:     make(map[string]protocol.Schedule),
 		workflowsByID:       make(map[string]cachedWorkflow),
 		boardsByID:          make(map[string]protocol.Board),
@@ -332,6 +375,10 @@ func newStoreCache() *storeCache {
 		mcpServersByScope:   make(map[mcpScopeKey][]protocol.SharedMcpServer),
 		settledRules:        make(map[settledRuleKey]bool),
 		secretsByScope:      make(map[secretScopeKey][]SecretRow),
+		reviewNotesByID:     make(map[string]protocol.ReviewNote),
+		reviewNotesByWS:     make(map[string][]protocol.ReviewNote),
+		launchCfgsBySession: make(map[string]cachedLaunchConfig),
+		pluginSettingsByID:  make(map[string][]byte),
 	}
 }
 
@@ -1703,6 +1750,7 @@ func (c *storeCache) deleteWorkspace(id string) {
 	c.secretsGen++
 	delete(c.secretsByScope, secretScopeKey{scope: string(protocol.SecretScopeWorkspace), scopeID: id})
 	c.invalidateSettledRulesScopeLocked(id)
+	c.invalidateReviewNotesWSLocked(id)
 	c.mu.Unlock()
 }
 
@@ -2054,7 +2102,14 @@ func (c *storeCache) cachePrincipalRead(gen uint64, cred string, p protocol.Acce
 func (c *storeCache) setPrincipalForCred(cred string, p protocol.AccessPrincipal) {
 	cp := cloneAccessPrincipal(p)
 	c.mu.Lock()
+	c.credGen++
 	c.storePrincipalLocked(cred, cp)
+	if len(c.principalsByID) >= 256 {
+		clear(c.principalsByID)
+	}
+	c.principalsByID[cp.ID] = cp
+	c.principalListValid = false
+	c.principalList = nil
 	c.mu.Unlock()
 }
 
@@ -2069,6 +2124,67 @@ func (c *storeCache) clearCredPrincipals() {
 	c.mu.Lock()
 	c.credGen++
 	clear(c.credPrincipals)
+	clear(c.principalsByID)
+	c.principalListValid = false
+	c.principalList = nil
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getPrincipalByID(id string) (protocol.AccessPrincipal, bool, uint64) {
+	c.mu.RLock()
+	p, ok := c.principalsByID[id]
+	gen := c.credGen
+	c.mu.RUnlock()
+	if !ok {
+		return protocol.AccessPrincipal{}, false, gen
+	}
+	return cloneAccessPrincipal(p), true, gen
+}
+
+func (c *storeCache) cachePrincipalByID(gen uint64, p protocol.AccessPrincipal) {
+	cp := cloneAccessPrincipal(p)
+	c.mu.Lock()
+	if c.credGen == gen {
+		if len(c.principalsByID) >= 256 {
+			clear(c.principalsByID)
+		}
+		c.principalsByID[cp.ID] = cp
+	}
+	c.mu.Unlock()
+}
+
+func cloneAccessPrincipals(src []protocol.AccessPrincipal) []protocol.AccessPrincipal {
+	out := make([]protocol.AccessPrincipal, len(src))
+	for i := range src {
+		out[i] = cloneAccessPrincipal(src[i])
+	}
+	return out
+}
+
+func (c *storeCache) getPrincipalList() ([]protocol.AccessPrincipal, bool, uint64) {
+	c.mu.RLock()
+	gen := c.credGen
+	if c.principalListValid {
+		out := cloneAccessPrincipals(c.principalList)
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setPrincipalList(gen uint64, list []protocol.AccessPrincipal) {
+	cloned := cloneAccessPrincipals(list)
+	c.mu.Lock()
+	if c.credGen == gen {
+		c.principalList = cloned
+		c.principalListValid = true
+		if len(c.principalsByID)+len(cloned) <= 256 {
+			for i := range cloned {
+				c.principalsByID[cloned[i].ID] = cloned[i]
+			}
+		}
+	}
 	c.mu.Unlock()
 }
 
@@ -3193,6 +3309,18 @@ type preparedStmts struct {
 	cloneSearchMax              *sql.Stmt
 	cloneFilesFull              *sql.Stmt
 	cloneFilesMax               *sql.Stmt
+	getSavedPromptID            *sql.Stmt
+	upsertSavedPrompt           *sql.Stmt
+	deleteSavedPrompt           *sql.Stmt
+	upsertReviewNote            *sql.Stmt
+	deleteReviewNotesWS         *sql.Stmt
+	upsertLaunchConfig          *sql.Stmt
+	deleteLaunchConfig          *sql.Stmt
+	updatePrincipal             *sql.Stmt
+	upsertLabel                 *sql.Stmt
+	upsertProfile               *sql.Stmt
+	deleteProfile               *sql.Stmt
+	upsertPluginSettings        *sql.Stmt
 
 	// Reader statements (on s.roDB(), safe for concurrent use)
 	getProject              *sql.Stmt
@@ -3278,6 +3406,15 @@ type preparedStmts struct {
 	taskRecordOfSession     *sql.Stmt
 	arenaResultsAll         *sql.Stmt
 	arenaResultsByProject   *sql.Stmt
+	listSavedPrompts        *sql.Stmt
+	getReviewNote           *sql.Stmt
+	listReviewNotes         *sql.Stmt
+	getLaunchConfig         *sql.Stmt
+	getPrincipal            *sql.Stmt
+	listPrincipals          *sql.Stmt
+	listLabels              *sql.Stmt
+	listProfiles            *sql.Stmt
+	getPluginSettings       *sql.Stmt
 }
 
 func (s *Store) prepareHotStmts() error {
@@ -3350,6 +3487,18 @@ func (s *Store) prepareHotStmts() error {
 	prep(w, &ps.cloneSearchMax, `INSERT INTO session_search_text(session_id, seq, kind, text, ts) SELECT ?, seq, kind, text, ? FROM session_search_text WHERE session_id = ? AND kind != ? AND seq <= ? AND text != ''`)
 	prep(w, &ps.cloneFilesFull, `INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source) SELECT ?, ?, path, turn_seq, ?, source FROM session_files WHERE session_id = ? AND source = ? ON CONFLICT(session_id, path, turn_seq) DO NOTHING`)
 	prep(w, &ps.cloneFilesMax, `INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source) SELECT ?, ?, path, turn_seq, ?, source FROM session_files WHERE session_id = ? AND source = ? AND turn_seq <= ? ON CONFLICT(session_id, path, turn_seq) DO NOTHING`)
+	prep(w, &ps.getSavedPromptID, `SELECT id FROM saved_prompts WHERE name = ?`)
+	prep(w, &ps.upsertSavedPrompt, `INSERT INTO saved_prompts(id, name, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.deleteSavedPrompt, `DELETE FROM saved_prompts WHERE name = ?`)
+	prep(w, &ps.upsertReviewNote, `INSERT INTO review_notes(id, workspace_id, data, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, data=excluded.data`)
+	prep(w, &ps.deleteReviewNotesWS, `DELETE FROM review_notes WHERE workspace_id = ?`)
+	prep(w, &ps.upsertLaunchConfig, `INSERT INTO session_launch_configs(session_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.deleteLaunchConfig, `DELETE FROM session_launch_configs WHERE session_id = ?`)
+	prep(w, &ps.updatePrincipal, `UPDATE access_principals SET data = ? WHERE id = ?`)
+	prep(w, &ps.upsertLabel, `INSERT INTO workspace_labels(id, name, color, seq) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, color=excluded.color, seq=excluded.seq`)
+	prep(w, &ps.upsertProfile, `INSERT INTO session_profiles(id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.deleteProfile, `DELETE FROM session_profiles WHERE id = ?`)
+	prep(w, &ps.upsertPluginSettings, `INSERT INTO plugin_settings(plugin_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(plugin_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
 
 	// Reader statements
 	prep(r, &ps.getProject, `SELECT data FROM projects WHERE id = ?`)
@@ -3434,6 +3583,15 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.taskRecordOfSession, `SELECT data, rev FROM task_records WHERE server_id = ? AND session_id = ? ORDER BY rev DESC LIMIT 1`)
 	prep(r, &ps.arenaResultsAll, `SELECT data FROM arena_results ORDER BY decided_at DESC LIMIT ?`)
 	prep(r, &ps.arenaResultsByProject, `SELECT data FROM arena_results WHERE project_id = ? ORDER BY decided_at DESC LIMIT ?`)
+	prep(r, &ps.listSavedPrompts, `SELECT data FROM saved_prompts ORDER BY name ASC`)
+	prep(r, &ps.getReviewNote, `SELECT data FROM review_notes WHERE id = ?`)
+	prep(r, &ps.listReviewNotes, `SELECT data FROM review_notes WHERE workspace_id = ? ORDER BY created_at ASC, rowid ASC`)
+	prep(r, &ps.getLaunchConfig, `SELECT data FROM session_launch_configs WHERE session_id = ?`)
+	prep(r, &ps.getPrincipal, `SELECT data FROM access_principals WHERE id = ?`)
+	prep(r, &ps.listPrincipals, `SELECT data FROM access_principals ORDER BY created_at ASC`)
+	prep(r, &ps.listLabels, `SELECT id, name, color, seq FROM workspace_labels ORDER BY name ASC`)
+	prep(r, &ps.listProfiles, `SELECT data FROM session_profiles ORDER BY updated_at DESC`)
+	prep(r, &ps.getPluginSettings, `SELECT data FROM plugin_settings WHERE plugin_id = ?`)
 	if s.searchFTS {
 		prep(r, &ps.searchTextFTSSingleTerm, `
 			SELECT s.session_id, s.seq, s.kind, s.ts
@@ -3477,6 +3635,8 @@ func (ps *preparedStmts) closeReadStmts() {
 		ps.listProjects, ps.listSessionPRRefsBySess, ps.listSessionPRRefsAll, ps.listSessionPRRefsByURL,
 		ps.listRules, ps.taskRevision, ps.taskRecordsAfter, ps.taskRecordsAll, ps.ownTaskRecords,
 		ps.taskRecordByID, ps.taskRecordOfSession, ps.arenaResultsAll, ps.arenaResultsByProject,
+		ps.listSavedPrompts, ps.getReviewNote, ps.listReviewNotes, ps.getLaunchConfig, ps.getPrincipal, ps.listPrincipals,
+		ps.listLabels, ps.listProfiles, ps.getPluginSettings,
 	} {
 		if st != nil {
 			_ = st.Close()
@@ -3504,6 +3664,9 @@ func (ps *preparedStmts) closeWriteStmts() {
 		ps.deleteAgentFileTool, ps.insertAgentFile, ps.insertAgentFileBatch64,
 		ps.cloneSrcMeta, ps.cloneSrcMetaMax, ps.cloneTimelineFull, ps.cloneTimelineMax,
 		ps.cloneSearchFull, ps.cloneSearchMax, ps.cloneFilesFull, ps.cloneFilesMax,
+		ps.getSavedPromptID, ps.upsertSavedPrompt, ps.deleteSavedPrompt,
+		ps.upsertReviewNote, ps.deleteReviewNotesWS, ps.upsertLaunchConfig, ps.deleteLaunchConfig, ps.updatePrincipal,
+		ps.upsertLabel, ps.upsertProfile, ps.deleteProfile, ps.upsertPluginSettings,
 	} {
 		if st != nil {
 			_ = st.Close()
@@ -3950,3 +4113,335 @@ func (c *storeCache) invalidateControlTasks() {
 
 // Keep time import used by cloneAccessPrincipal.
 var _ = time.Time{}
+
+// --- Pass 12 caches (saved_prompts, review_notes, session_launch_configs) ---
+
+func cloneSavedPrompt(p protocol.SavedPrompt) protocol.SavedPrompt {
+	if p.Fields != nil {
+		fields := make([]protocol.PromptField, len(p.Fields))
+		for i := range p.Fields {
+			f := p.Fields[i]
+			if f.Options != nil {
+				f.Options = slices.Clone(f.Options)
+			}
+			fields[i] = f
+		}
+		p.Fields = fields
+	}
+	if p.Shadows != nil {
+		p.Shadows = slices.Clone(p.Shadows)
+	}
+	return p
+}
+
+func cloneSavedPrompts(src []protocol.SavedPrompt) []protocol.SavedPrompt {
+	if src == nil {
+		return nil
+	}
+	out := make([]protocol.SavedPrompt, len(src))
+	for i := range src {
+		out[i] = cloneSavedPrompt(src[i])
+	}
+	return out
+}
+
+func (c *storeCache) getSavedPrompts() ([]protocol.SavedPrompt, bool, uint64) {
+	c.mu.RLock()
+	gen := c.savedPromptsGen
+	if c.savedPromptsValid {
+		out := cloneSavedPrompts(c.savedPrompts)
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setSavedPrompts(gen uint64, list []protocol.SavedPrompt) {
+	cloned := cloneSavedPrompts(list)
+	c.mu.Lock()
+	if c.savedPromptsGen == gen {
+		c.savedPrompts = cloned
+		c.savedPromptsValid = true
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateSavedPrompts() {
+	c.mu.Lock()
+	c.savedPromptsGen++
+	c.savedPromptsValid = false
+	c.savedPrompts = nil
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getReviewNote(id string) (protocol.ReviewNote, bool, uint64) {
+	c.mu.RLock()
+	n, ok := c.reviewNotesByID[id]
+	gen := c.reviewNotesGen
+	c.mu.RUnlock()
+	return n, ok, gen
+}
+
+func (c *storeCache) cacheReviewNoteRead(gen uint64, n protocol.ReviewNote) {
+	c.mu.Lock()
+	if c.reviewNotesGen == gen {
+		if len(c.reviewNotesByID) >= 512 {
+			clear(c.reviewNotesByID)
+		}
+		c.reviewNotesByID[n.ID] = n
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getReviewNotesByWS(workspaceID string) ([]protocol.ReviewNote, bool, uint64) {
+	c.mu.RLock()
+	gen := c.reviewNotesGen
+	list, ok := c.reviewNotesByWS[workspaceID]
+	if ok {
+		out := slices.Clone(list)
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setReviewNotesByWS(workspaceID string, gen uint64, list []protocol.ReviewNote) {
+	cloned := slices.Clone(list)
+	c.mu.Lock()
+	if c.reviewNotesGen == gen {
+		if len(c.reviewNotesByWS) >= 128 {
+			clear(c.reviewNotesByWS)
+		}
+		c.reviewNotesByWS[workspaceID] = cloned
+		if len(c.reviewNotesByID)+len(cloned) <= 512 {
+			for i := range cloned {
+				c.reviewNotesByID[cloned[i].ID] = cloned[i]
+			}
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) setReviewNote(n protocol.ReviewNote) {
+	c.mu.Lock()
+	c.reviewNotesGen++
+	if old, ok := c.reviewNotesByID[n.ID]; ok && old.WorkspaceID != n.WorkspaceID {
+		delete(c.reviewNotesByWS, old.WorkspaceID)
+	}
+	delete(c.reviewNotesByWS, n.WorkspaceID)
+	if len(c.reviewNotesByID) >= 512 {
+		clear(c.reviewNotesByID)
+	}
+	c.reviewNotesByID[n.ID] = n
+	c.mu.Unlock()
+}
+
+func (c *storeCache) deleteReviewNotes(workspaceID string, ids []string) {
+	c.mu.Lock()
+	c.reviewNotesGen++
+	delete(c.reviewNotesByWS, workspaceID)
+	if len(ids) == 0 {
+		for id, n := range c.reviewNotesByID {
+			if n.WorkspaceID == workspaceID {
+				delete(c.reviewNotesByID, id)
+			}
+		}
+	} else {
+		for _, id := range ids {
+			delete(c.reviewNotesByID, id)
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateReviewNotesWSLocked(workspaceID string) {
+	c.reviewNotesGen++
+	delete(c.reviewNotesByWS, workspaceID)
+	for id, n := range c.reviewNotesByID {
+		if n.WorkspaceID == workspaceID {
+			delete(c.reviewNotesByID, id)
+		}
+	}
+}
+
+func cloneSessionLaunchConfig(cfg SessionLaunchConfig) SessionLaunchConfig {
+	if cfg.McpServers != nil {
+		out := make(map[string]protocol.McpServerConfig, len(cfg.McpServers))
+		for k, v := range cfg.McpServers {
+			if v.Args != nil {
+				v.Args = slices.Clone(v.Args)
+			}
+			if v.Env != nil {
+				v.Env = maps.Clone(v.Env)
+			}
+			if v.Headers != nil {
+				v.Headers = maps.Clone(v.Headers)
+			}
+			out[k] = v
+		}
+		cfg.McpServers = out
+	}
+	return cfg
+}
+
+func (c *storeCache) getLaunchConfig(sessionID string) (SessionLaunchConfig, bool, bool, uint64) {
+	c.mu.RLock()
+	entry, hit := c.launchCfgsBySession[sessionID]
+	gen := c.launchCfgGen
+	c.mu.RUnlock()
+	if !hit {
+		return SessionLaunchConfig{}, false, false, gen
+	}
+	if !entry.found {
+		return SessionLaunchConfig{}, false, true, gen
+	}
+	return cloneSessionLaunchConfig(entry.cfg), true, true, gen
+}
+
+func (c *storeCache) cacheLaunchConfigRead(gen uint64, sessionID string, cfg SessionLaunchConfig, found bool) {
+	var cloned SessionLaunchConfig
+	if found {
+		cloned = cloneSessionLaunchConfig(cfg)
+	}
+	c.mu.Lock()
+	if c.launchCfgGen == gen {
+		if len(c.launchCfgsBySession) >= 256 {
+			clear(c.launchCfgsBySession)
+		}
+		c.launchCfgsBySession[sessionID] = cachedLaunchConfig{cfg: cloned, found: found}
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) setLaunchConfig(sessionID string, cfg SessionLaunchConfig) {
+	cloned := cloneSessionLaunchConfig(cfg)
+	c.mu.Lock()
+	c.launchCfgGen++
+	if len(c.launchCfgsBySession) >= 256 {
+		clear(c.launchCfgsBySession)
+	}
+	c.launchCfgsBySession[sessionID] = cachedLaunchConfig{cfg: cloned, found: true}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) deleteLaunchConfig(sessionID string) {
+	c.mu.Lock()
+	c.launchCfgGen++
+	delete(c.launchCfgsBySession, sessionID)
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getLabels() ([]protocol.WorkspaceLabel, bool, uint64) {
+	c.mu.RLock()
+	gen := c.labelsGen
+	if c.labelsValid {
+		out := slices.Clone(c.labels)
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setLabels(gen uint64, list []protocol.WorkspaceLabel) {
+	cloned := slices.Clone(list)
+	c.mu.Lock()
+	if c.labelsGen == gen {
+		c.labels = cloned
+		c.labelsValid = true
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateLabels() {
+	c.mu.Lock()
+	c.labelsGen++
+	c.labelsValid = false
+	c.labels = nil
+	c.mu.Unlock()
+}
+
+func cloneSessionProfile(p protocol.SessionProfile) protocol.SessionProfile {
+	if p.Skills != nil {
+		p.Skills = slices.Clone(p.Skills)
+	}
+	if p.McpServers != nil {
+		out := make(map[string]protocol.McpServerConfig, len(p.McpServers))
+		for k, v := range p.McpServers {
+			if v.Args != nil {
+				v.Args = slices.Clone(v.Args)
+			}
+			if v.Env != nil {
+				v.Env = maps.Clone(v.Env)
+			}
+			if v.Headers != nil {
+				v.Headers = maps.Clone(v.Headers)
+			}
+			out[k] = v
+		}
+		p.McpServers = out
+	}
+	return p
+}
+
+func (c *storeCache) getProfiles() ([]cachedProfile, bool, uint64) {
+	c.mu.RLock()
+	gen := c.profilesGen
+	if c.profilesValid {
+		out := slices.Clone(c.profiles)
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setProfiles(gen uint64, list []cachedProfile) {
+	c.mu.Lock()
+	if c.profilesGen == gen {
+		c.profiles = list
+		c.profilesValid = true
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateProfiles() {
+	c.mu.Lock()
+	c.profilesGen++
+	c.profilesValid = false
+	c.profiles = nil
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getPluginSettingsRaw(pluginID string) ([]byte, bool, uint64) {
+	c.mu.RLock()
+	raw, ok := c.pluginSettingsByID[pluginID]
+	gen := c.pluginSettingsGen
+	c.mu.RUnlock()
+	return raw, ok, gen
+}
+
+func (c *storeCache) cachePluginSettingsRaw(gen uint64, pluginID string, raw []byte) {
+	cp := slices.Clone(raw)
+	c.mu.Lock()
+	if c.pluginSettingsGen == gen {
+		if len(c.pluginSettingsByID) >= 128 {
+			clear(c.pluginSettingsByID)
+		}
+		c.pluginSettingsByID[pluginID] = cp
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) setPluginSettingsRaw(pluginID string, raw []byte) {
+	cp := slices.Clone(raw)
+	c.mu.Lock()
+	c.pluginSettingsGen++
+	if len(c.pluginSettingsByID) >= 128 {
+		clear(c.pluginSettingsByID)
+	}
+	c.pluginSettingsByID[pluginID] = cp
+	c.mu.Unlock()
+}

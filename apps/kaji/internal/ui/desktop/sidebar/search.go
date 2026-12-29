@@ -245,9 +245,8 @@ func shortcutSessions(sections []state.SidebarSection, sessions []protocol.Sessi
 		row := shortcutSession{id: s.ID, title: title, workspace: name, workspaceID: s.WorkspaceID, bucket: bucket, place: bucket, updated: s.UpdatedAt}
 		if prev, seen := first[title]; !seen {
 			first[title] = idx
-		} else if rows[prev].qualify || rows[prev].workspace != name {
+		} else if rows[prev].workspace != name {
 			rows[prev].qualify = true
-			row.qualify = true
 		}
 		rows = append(rows, row)
 		t := s.UpdatedAt
@@ -257,6 +256,10 @@ func shortcutSessions(sections []state.SidebarSection, sessions []protocol.Sessi
 	sc.keys = keys
 	if len(rows) == 0 {
 		return nil
+	}
+	// The first row of a title knows by now whether the title is in several workspaces, which goes for all of its rows.
+	for i := range rows {
+		rows[i].qualify = rows[first[rows[i].title]].qualify
 	}
 	// Sort compact 16-byte timestamp keys instead of swapping 112-byte shortcutSession structs.
 	if len(keys) > 1 {
@@ -328,17 +331,16 @@ func groupShortcutSessions(all []shortcutSession, pinned map[string]bool) [short
 	return out
 }
 
-// holdShortcuts gives the rows of fresh the order and the groups they have in held, as state.FreezeLayout does for workspaces: they show their fresh data, those that are gone leave, and new ones wait.
-func holdShortcuts(fresh, held []shortcutSession) []shortcutSession {
-	byID := make(map[string]shortcutSession, len(fresh))
-	for _, s := range fresh {
-		byID[s.id] = s
+// holdRows gives the rows of fresh the order they have in held, as state.FreezeLayout does for workspaces: they show their fresh data, those that are gone leave, and new ones wait. place carries over what a row keeps from the time it was held.
+func holdRows[T any](fresh, held []T, key func(T) string, place func(now, was T) T) []T {
+	byKey := make(map[string]T, len(fresh))
+	for _, r := range fresh {
+		byKey[key(r)] = r
 	}
-	out := make([]shortcutSession, 0, len(held))
+	out := make([]T, 0, len(held))
 	for _, was := range held {
-		if s, ok := byID[was.id]; ok {
-			s.place = was.place
-			out = append(out, s)
+		if now, ok := byKey[key(was)]; ok {
+			out = append(out, place(now, was))
 		}
 	}
 	return out

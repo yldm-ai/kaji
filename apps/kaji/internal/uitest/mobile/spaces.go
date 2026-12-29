@@ -118,6 +118,7 @@ func MobileSpaces(t *testing.T) {
 	row := func(id string) string { return "id:ws-row-" + id }
 	top := func(id string) core.Points { return app.Find("id:" + id).WindowFrame().Origin.Y }
 	app.Screenshot("spaces/list")
+	app.Find("id:ws-history-fix >> text:Sessions")
 
 	// 1. Pinned comes first, then the projects from the one with the most urgent workspace on, and the status words name only what waits on the user.
 	for _, pair := range [][2]string{{"sidebar-group-pinned", "sidebar-group-project:billing"}, {"sidebar-group-project:billing", "sidebar-group-project:kaji"}, {"sidebar-group-project:kaji", "sidebar-group-project:site"}} {
@@ -135,7 +136,7 @@ func MobileSpaces(t *testing.T) {
 	for _, width := range []core.Points{320, 390} {
 		app.Resize(width, 844)
 		app.Settle()
-		for _, sel := range []string{"id:sidebar-search", "id:sidebar-options", "id:open-settings", "id:compose-key", "id:spaces-view-all", "id:sidebar-section-project:kaji", "id:spaces-new-kaji", row("fix"), "id:ws-history-fix", row("search-ui"), "id:ws-tree-toggle-search", "id:ws-label-pages-backend", "id:ws-label-pages-customer"} {
+		for _, sel := range []string{"id:sidebar-search", "id:sidebar-options", "id:open-settings", "id:compose-key", "id:sidebar-section-project:kaji", "id:spaces-new-kaji", row("fix"), "id:ws-history-fix", row("search-ui"), "id:ws-tree-toggle-search", "id:ws-label-pages-backend", "id:ws-label-pages-customer"} {
 			if f := app.Find(sel).WindowFrame(); f.Size.Width < 44 || f.Size.Height < 44 || f.Origin.X < 0 || f.Origin.X+f.Size.Width > width+.5 {
 				t.Fatalf("%s is clipped or too small at %v: %v", sel, width, f)
 			}
@@ -221,6 +222,15 @@ func MobileSpaces(t *testing.T) {
 	app.WaitFor("id:sidebar-group-inbox:"+state.InboxNeedsYou+" >> "+row("pages"), 3*time.Second)
 	fixture.SidebarOption(app, "sidebar-group-project")
 	app.WaitFor("id:sidebar-group-project:billing >> "+row("pages"), 3*time.Second)
+
+	// The page's options read everything at once.
+	app.Press("id:sidebar-options")
+	app.WaitFor("id:spaces-read-all", 3*time.Second)
+	app.ScrollIntoView("id:spaces-read-all")
+	app.Settle()
+	app.Screenshot("spaces/read-all")
+	app.Key("escape")
+	app.WaitForGone("id:spaces-read-all", 3*time.Second)
 
 	// 8. While the host does not answer the list stays, and what needs the host is off.
 	app.Post(func() { st.ConnStatus.Set("disconnected") })

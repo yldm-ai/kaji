@@ -90,63 +90,71 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 	phone.InPage(cx, func() bool { return view.Get() != spacesAll }, func() { show(spacesAll) })
 	phone.InPage(cx, filtering, endSearch)
 	phone.InPage(cx, choosing, endSelection)
-	// The boards count beside the workspaces, so they are read as the page opens.
+	// The project can arrive after the user has opened the board and the sheet has closed.
 	cx.Effect(func() {
 		if phone.Online(app) && app.Boards.CurrentProjectID() != "" {
 			cx.Untrack(app.Boards.Refresh)
 		}
 	})
-	chips := func() []phone.Chip {
-		all, archived := 0, 0
+	workspaceTitle := func() string {
+		n := 0
 		for _, w := range app.Workspaces.Get() {
-			if w.Archived {
-				archived++
-			} else {
-				all++
+			if !w.Archived {
+				n++
 			}
 		}
 		for _, h := range app.FleetHosts("") {
-			all += len(h.Workspaces)
+			n += len(h.Workspaces)
 		}
-		return []phone.Chip{
-			{ID: spacesAll, Text: locales.PhSpaceAll(cx), Count: all},
-			{ID: spacesBoard, Text: locales.PhSpaceBoard(cx), Count: mobilepages.PhoneBoardCount(app)},
-			{ID: spacesCompare, Text: locales.PhSpaceCompare(cx), Count: mobilepages.PhoneArenaCount(app)},
-			{ID: spacesArchived, Text: locales.PhSpaceArchived(cx), Count: archived},
-		}
+		return locales.NavSpaces(cx) + " · " + strconv.Itoa(n)
 	}
 	listed := func() bool { v := view.Get(); return v == spacesAll || v == spacesArchived }
 	// What the options leave out of the list, which a dot on their icon says.
 	narrowed := func() bool { return app.SelectedLabelID.Get() != "" || len(sh.HiddenProvenance.Get()) > 0 }
+	actions := func(cx *core.Scope) core.Node {
+		return core.Show{When: listed, Then: func(cx *core.Scope) core.Node {
+			return core.Group{
+				phone.IconButton{TestID: "sidebar-search", Icon: lucide.Search, Tint: colors.Text, Label: func() string { return locales.SidebarSearch(cx) }, OnPress: func() {
+					if core.Untracked(cx, filtering) {
+						endSearch()
+					} else {
+						searching.Set(true)
+					}
+				}},
+				core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
+					phone.IconButton{TestID: "sidebar-options", Icon: lucide.Ellipsis, Tint: colors.Text, Label: func() string { return locales.NavMore(cx) }, OnPress: func() { arranging.Set(true) }},
+					core.Show{When: narrowed, Then: func(*core.Scope) core.Node {
+						return core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(9), Right: core.Pt(8), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: theme.Filled(colors.Unread)}
+					}},
+				}},
+			}
+		}}
+	}
 	return core.View{TestID: "left-sidebar", Style: phone.Fill, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
-		phone.TabHeader(cx, app, func() string { return locales.NavSpaces(cx) },
-			core.Show{When: listed, Then: func(cx *core.Scope) core.Node {
-				return core.Group{
-					phone.IconButton{TestID: "sidebar-search", Icon: lucide.Search, Tint: colors.Text, Label: func() string { return locales.SidebarSearch(cx) }, OnPress: func() {
-						if core.Untracked(cx, filtering) {
-							endSearch()
-						} else {
-							searching.Set(true)
-						}
-					}},
-					core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
-						phone.IconButton{TestID: "sidebar-options", Icon: lucide.ListFilter, Tint: colors.Text, Label: func() string { return locales.PhSpaceArrange(cx) }, OnPress: func() { arranging.Set(true) }},
-						core.Show{When: narrowed, Then: func(*core.Scope) core.Node {
-							return core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(9), Right: core.Pt(8), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: theme.Filled(colors.Unread)}
-						}},
-					}},
+		core.Show{When: func() bool { return view.Get() == spacesAll }, Then: func(cx *core.Scope) core.Node {
+			return phone.TabHeader(cx, app, workspaceTitle, actions(cx))
+		}, Else: func(cx *core.Scope) core.Node {
+			title := func() string {
+				switch view.Get() {
+				case spacesBoard:
+					return locales.PhSpaceBoard(cx)
+				case spacesCompare:
+					return locales.PhSpaceCompare(cx)
+				default:
+					return locales.PhSpaceArchived(cx)
 				}
-			}},
-		),
+			}
+			return phone.PageHeader(cx, title, func() { show(spacesAll) }, actions(cx))
+		}},
 		core.Show{When: func() bool { return listed() && filtering() }, Then: func(cx *core.Scope) core.Node {
 			return phone.FilterField(cx, "sidebar-filter", app.SidebarFilter.Get, app.SidebarFilter.Set, func() string { return locales.SidebarFilterPlaceholder(cx) }, endSearch)
-		}, Else: func(cx *core.Scope) core.Node { return phone.Chips(cx, "spaces-view", chips, view.Get, show) }},
+		}},
 		core.Show{When: listed, Then: func(cx *core.Scope) core.Node {
 			return phoneWorkspaces(cx, app, selecting, choosing, endSelection)
 		}, Else: func(cx *core.Scope) core.Node {
 			return core.Show{When: func() bool { return view.Get() == spacesBoard }, Then: func(cx *core.Scope) core.Node { return mobilepages.PhoneBoards(cx, app) }, Else: func(cx *core.Scope) core.Node { return mobilepages.PhoneArenas(cx, app) }}
 		}},
-		phoneArrange(cx, app, arranging, func() { selecting.Set(true) }),
+		phoneArrange(cx, app, arranging, func() { selecting.Set(true) }, show),
 		sidebar.DaemonUpdateConfirm(cx, app),
 	}}
 }
@@ -204,6 +212,16 @@ func phoneArchived(app *state.AppState) []state.SidebarSection {
 
 	matcher := state.NewSearchMatcher(query)
 	hasQuery := !matcher.Empty()
+	var matching map[string]bool
+	if hasQuery {
+		matching = make(map[string]bool)
+		sessions := app.Sessions.Get()
+		for i := range sessions {
+			if matcher.Matches(sessions[i].Title) {
+				matching[sessions[i].WorkspaceID] = true
+			}
+		}
+	}
 	keys := sc.keys[:0]
 	for i := range all {
 		w := &all[i]
@@ -213,7 +231,7 @@ func phoneArchived(app *state.AppState) []state.SidebarSection {
 		if label != "" && !slices.Contains(w.LabelIDs, label) {
 			continue
 		}
-		if hasQuery && !matcher.Matches3(w.Title, w.Branch, w.Comment) {
+		if hasQuery && !matching[w.ID] && !matcher.Matches3(w.Title, w.Branch, w.Comment) {
 			continue
 		}
 		t := w.UpdatedAt
@@ -437,6 +455,15 @@ func phoneWorkspaces(cx *core.Scope, app *state.AppState, selecting *core.Signal
 		cx.AfterFunc(800*time.Millisecond, func() { refreshing.Set(false) })
 	}
 	page = hand.Scrolls(page)
+	if phone.SystemBars(cx) {
+		if page.Ref == nil {
+			page.Ref = &core.Ref{}
+		}
+		return core.Group{
+			phoneLabelFilter(cx, app),
+			phone.Foot(cx, page.Ref, func(*core.Scope) core.Node { return page }, core.Show{When: choosing, Then: func(cx *core.Scope) core.Node { return phoneSelection(cx, app, order.Get, endSelection) }}),
+		}
+	}
 	return core.Group{
 		phoneLabelFilter(cx, app),
 		page,
@@ -453,13 +480,13 @@ func phoneSection(cx *core.Scope, app *state.AppState, item func() state.Sidebar
 	return core.Show{When: func() bool { return len(item().Workspaces) > 0 }, Then: func(cx *core.Scope) core.Node {
 		header := phoneHead(cx, app, item, collapsed)
 		if item().Kind == "project" && item().ProjectID != "" && !app.ShowArchived.GetUntracked() {
-			header = ui.ContextMenu{Trigger: header, Children: []core.Node{motion.MenuItem{
+			header = motion.ContextMenu{Trigger: header, Children: []core.Node{motion.MenuItem{
 				TextFunc: func() string { return locales.ShellArchiveProject(cx) }, Icon: lucide.FolderArchive,
 				OnSelect: func() { sh.ArchiveProjectWorkspaces(item().ProjectID) },
 			}}}
 		}
 		if topic := item().Name; item().Kind == "topic" && topic != "" {
-			header = ui.ContextMenu{Trigger: header, Children: sidebar.TopicActions(cx, app, topic)}
+			header = motion.ContextMenu{Trigger: header, Children: sidebar.TopicActions(cx, app, topic)}
 		}
 		return core.View{TestID: "sidebar-group-" + item().Key, Children: []core.Node{
 			header,
@@ -534,7 +561,12 @@ func phoneHead(cx *core.Scope, app *state.AppState, item func() state.SidebarSec
 			tile,
 			phone.Label(title, phone.TypeName.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Text, 1),
 			phone.Label(count, phone.TypeBody.Merge(core.Style{FontVariant: core.FontTabularNums}), colors.Faint, 1),
-			core.Show{When: collapsed, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.ChevronRight, 16, colors.Faint) }},
+			theme.IconOf(func() *core.SVG {
+				if collapsed() {
+					return lucide.ChevronRight()
+				}
+				return lucide.ChevronDown()
+			}, 16, colors.Faint),
 		},
 	}}
 	if project && item().ProjectID != "" && !app.ShowArchived.GetUntracked() {
@@ -602,7 +634,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	}).Get
 	title := core.NewMemo(cx, func() string {
 		w := item()
-		return cmp.Or(w.Title, w.Branch, w.ID)
+		return cmp.Or(state.WorkTitle(w, summary().RowSessionTitle), w.Branch, w.ID)
 	}).Get
 	branch := func() string {
 		if !sh.SidebarShowBranch.Get() {
@@ -686,7 +718,13 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Right: 6}}, Children: []core.Node{
 				row,
 				core.Show{When: func() bool { return !choosing() }, Then: func(cx *core.Scope) core.Node {
-					return phone.IconButton{TestID: "ws-history-" + id, Icon: lucide.Clock, Size: 18, Label: func() string { return phone.Spoken(locales.PhWorkSessions(cx), title()) }, OnPress: func() { navigation.Of(sh).OpenPhoneDetail(navigation.PhoneSessions, id) }}
+					return base.Button{
+						TestID:    "ws-history-" + id,
+						LabelFunc: func() string { return phone.Spoken(locales.PhWorkSessions(cx), title()) },
+						OnPress:   func(core.PressEvent) { navigation.Of(sh).OpenPhoneDetail(navigation.PhoneSessions, id) },
+						Style:     core.Style{MinWidth: core.Pt(phone.Target), MinHeight: core.Pt(phone.Target), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.Symmetric(0, 8)},
+						Children:  []core.Node{phone.Label(func() string { return locales.PhWorkSessions(cx) }, phone.TypeMeta.Merge(core.Style{FontWeight: ui.Medium}), colors.AccentText, 1)},
+					}
 				}},
 			}},
 			phoneRowBelow(cx, app, item, slot, open),
@@ -705,7 +743,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		},
 	}
 	bucket := core.NewMemo(cx, func() string { return summary().Bucket }).Get
-	return ui.ContextMenu{
+	return motion.ContextMenu{
 		Open: menuOpen.Get, OnOpenChange: func(o bool, _ base.Reason) { menuOpen.Set(o) },
 		Trigger:  phoneSwipe(cx, app, item, l.swipes, choosing, body),
 		Children: sidebar.RowMenu(cx, app, item, bucket, summary, l.idx),
@@ -950,7 +988,7 @@ func phoneHostRows(cx *core.Scope, app *state.AppState, host func() state.HostGr
 			key := item().HostID + "-" + item().Workspace.ID
 			canMirror := func() bool { return app.Mirror.CanMirror(item().ServerID) }
 			menuOpen := core.NewSignal(cx, false)
-			return core.Group{ui.ContextMenu{
+			return core.Group{motion.ContextMenu{
 				Open: func() bool { return menuOpen.Get() && canMirror() }, OnOpenChange: func(o bool, _ base.Reason) { menuOpen.Set(o) },
 				Trigger: base.Button{
 					TestID:      "host-ws-row-" + key,
@@ -1019,9 +1057,17 @@ func phoneSelection(cx *core.Scope, app *state.AppState, order func() []string, 
 	button := func(id string, icon phone.Icon, label func() string, disabled func() bool, press func()) core.Node {
 		return phone.IconButton{TestID: id, Icon: icon, Label: label, Disabled: disabled, OnPress: press}
 	}
-	return core.View{TestID: "sidebar-selection-bar", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(52), Padding: core.Edges{Left: phone.Inset, Right: 4}, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}, Borders: core.Edges{Top: 1}, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
-		return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
-	}, Children: []core.Node{
+	bar := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(52), Padding: core.Edges{Left: phone.Inset, Right: 4}, FlexShrink: core.NoShrink}
+	look := func() core.Style { return phone.GlassStyle(cx, colors) }
+	if phone.SystemBars(cx) {
+		bar = bar.Merge(core.Style{Margin: core.Edges{Left: phone.DeckInset, Right: phone.DeckInset, Bottom: 8}}).Merge(phone.Rounded(26))
+	} else {
+		bar.PaddingEnv, bar.Borders = core.EnvEdges{Bottom: core.EnvSafeArea}, core.Edges{Top: 1}
+		look = func() core.Style {
+			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
+		}
+	}
+	return core.View{TestID: "sidebar-selection-bar", Style: bar, StyleFunc: look, Children: []core.Node{
 		phone.Label(func() string { return locales.ShellSelectedCount(cx, len(sh.SelectedWorkspaceIDs.Get())) }, phone.TypeButton.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
 		button("btn-selection-all", lucide.CheckCheck, func() string { return locales.ShellSelectAll(cx) }, nil, func() { sh.SelectAllWorkspaces(core.Untracked(cx, order)) }),
 		sidebar.SelectionMenu(cx, app, core.View{Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.Ellipsis, 22, colors.Muted)}}),
@@ -1056,7 +1102,9 @@ func phoneNotices(cx *core.Scope, app *state.AppState) core.Node {
 // phoneTopicOffer says that a model can sort the list by topic and what it reads, and then that it is at it.
 func phoneTopicOffer(cx *core.Scope, app *state.AppState) core.Node {
 	colors := phone.ColorsOf(cx)
-	return phone.Notice{TestID: "sidebar-topic-offer", Title: func() string { return locales.ShellGroupByTopic(cx) }, Icon: lucide.Shapes, Tint: colors.Muted, Children: []core.Node{
+	return phone.Notice{TestID: "sidebar-topic-offer", Title: func() string { return locales.ShellGroupByTopic(cx) }, Icon: lucide.Shapes, Tint: colors.Muted, End: core.Show{When: func() bool { return !app.Topics.On() }, Then: func(cx *core.Scope) core.Node {
+		return phone.IconButton{TestID: "sidebar-topic-by-hand", Icon: lucide.X, Size: 20, Label: func() string { return locales.ActionClose(cx) }, OnPress: func() { _ = app.Topics.ByHand.Set(true) }}
+	}}, Children: []core.Node{
 		core.Text{ContentFunc: func() string { return sidebar.TopicOfferText(cx, app) }, Style: phone.TypeBody.Merge(core.Style{Margin: core.Edges{Top: -8, Bottom: 3}}), StyleFunc: theme.Colored(colors.Muted)},
 		core.Show{When: func() bool { return !app.Topics.On() }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row, Margin: core.Edges{Left: -8}}, Children: []core.Node{phone.TextAction(cx, "sidebar-topic-turn-on", func() string { return locales.TopicTurnOn(cx) }, func() { app.Topics.SetOn(cx, true) })}}

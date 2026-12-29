@@ -333,8 +333,9 @@ type Menu ui.Menu
 func (m Menu) Render(cx *core.Scope) core.Node {
 	if m.Face == nil {
 		m.Trigger = Action(m.Trigger).face(cx)
+		return ui.Menu(m)
 	}
-	return ui.Menu(m)
+	return overlaid(cx, func(cx *core.Scope, o *Overlay) core.Node { return menuOnSheet(cx, o, m) }, ui.Menu(m))
 }
 
 // Switch uses the platform animation and reduced-motion preference with an enamel slider. Retain the larger hit target on both mouse and touch.
@@ -395,6 +396,10 @@ func (s Select[T]) Render(cx *core.Scope) core.Node {
 	if plain(cx) {
 		// A wide window's fixed width must not push the field out of a narrow row.
 		s.Style = core.Style{MaxWidth: core.Pct(100)}.Merge(s.Style)
+		// NSGo's sheet searches a long list, which the app's does not.
+		if o := Overlays.Use(cx); o != nil && o.Choice != nil && !s.Searchable {
+			return overlaid(cx, func(cx *core.Scope, o *Overlay) core.Node { return o.Choice(cx, s.choice(), s.Style) }, ui.Select[T](s))
+		}
 		return ui.Select[T](s)
 	}
 	colors := ui.ColorsOf(cx)

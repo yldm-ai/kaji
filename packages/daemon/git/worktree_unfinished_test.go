@@ -3,14 +3,11 @@
 package git
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/yldm-ai/kaji/packages/daemon/config"
 )
 
 // cutOff makes a worktree at dir and returns the journal as it was while the hook ran, which is what a daemon that is killed then leaves behind.
@@ -204,43 +201,10 @@ func TestJournalOfAFailedWorktreeSaysThatNothingIsLeft(t *testing.T) {
 	}
 }
 
-// The daemon can be gone while git or a hook is still at work.
-func TestAHookAtWorkKeepsTheJournalLocked(t *testing.T) {
+// NewHookedRepo is a repository with a post-checkout hook in root for the tests outside the package, which may import packages that need this one.
+func NewHookedRepo(t *testing.T, script func(root string) string) (svc *Service, dir, root string) {
+	t.Helper()
 	r := newTestRepo(t)
-	started, path := filepath.Join(r.root, "started"), filepath.Join(r.root, "journal")
-	r.hook("touch '" + started + "'; sleep 60")
-	lock, err := config.LockFile(path, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(r.ctx)
-	defer cancel()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_, _ = r.svc.CreateWorktree(WithWorktreeJournal(ctx, lock.File()), r.dir, "feat/new", "main", filepath.Join(r.root, "wt"))
-	}()
-	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if _, err := os.Stat(started); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the hook did not start")
-		}
-	}
-	// The end of a process closes its files and does not unlock them.
-	if err := lock.File().Close(); err != nil {
-		t.Fatal(err)
-	}
-	if next, err := config.LockFile(path, 0); err == nil {
-		next.Release()
-		t.Error("the lock was free while the hook ran")
-	}
-	cancel()
-	<-done
-	next, err := config.LockFile(path, 30*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	next.Release()
+	r.hook(script(r.root))
+	return r.svc, r.dir, r.root
 }

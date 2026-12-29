@@ -59,10 +59,16 @@ func hideTools(t *testing.T, studio bool) {
 
 	app.Press("id:ws-row-" + ws.Workspace.ID)
 	app.WaitForGone("id:nav-fleet", 3*time.Second)
-	app.WaitFor("id:ws-new-tab", 5*time.Second)
-	app.Press("id:ws-new-tab")
-	app.WaitFor("id:ws-more-pane-diff", 3*time.Second)
-	if app.Exists("id:ws-more-pane-design") {
+	if studio {
+		app.WaitFor("id:ws-new-tab", 5*time.Second)
+		app.Press("id:ws-new-tab")
+		app.WaitFor("id:ws-more-pane-diff", 3*time.Second)
+	} else {
+		app.WaitFor("id:rail-tools", 5*time.Second)
+		app.Press("id:rail-tools")
+		app.WaitFor("id:rail-pin-git", 3*time.Second)
+	}
+	if app.Exists("id:ws-more-pane-design") || app.Exists("id:rail-pin-design") || app.Exists("id:rail-design") {
 		t.Error("a hidden pane is still offered for a new tab")
 	}
 	app.Key("escape")

@@ -288,7 +288,6 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 							return core.Group{large.Button(cx, "composer-large", editor), composerTrailing(cx, app)}
 						},
 					}),
-					composerWorkspace(cx, app),
 				},
 			}),
 		},
@@ -385,7 +384,7 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// Align from the top on the first layout. Centering the whole stack moves the tools when history or suggestions change.
+// Align from the top on the first layout. Centering the whole stack moves the title when history or suggestions change.
 func sessionStart(cx *core.Scope, app *state.AppState, suggestions core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	folder := func() string {
@@ -393,38 +392,6 @@ func sessionStart(cx *core.Scope, app *state.AppState, suggestions core.Node) co
 			return ws.Cwd
 		}
 		return ""
-	}
-	filesVisible := func() bool { return app.ExplorerOpen.Get() && app.ExplorerTab.Get() == "files" }
-	toggleFiles := func() {
-		if app.Shell.FocusMode.GetUntracked() {
-			app.Shell.ToggleFocusMode()
-			app.ExplorerTab.Set("files")
-			app.ExplorerOpen.Set(true)
-			return
-		}
-		visible := core.Untracked(cx, filesVisible)
-		app.ExplorerTab.Set("files")
-		app.ExplorerOpen.Set(!visible)
-	}
-	tool := func(id string, icon func() *core.SVG, label func(*core.Scope) string, shown func() bool, toggle func()) core.Node {
-		name := func() string { return label(cx) }
-		ink := func() core.Color {
-			if shown() {
-				return colors.Accent()
-			}
-			return colors.Text()
-		}
-		return motion.Button{
-			TestID: id, LabelFunc: name, Pressed: shown, OnPress: func(core.PressEvent) { toggle() },
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 7, Padding: core.Symmetric(7, 13), CornerRadius: 8, BorderWidth: 1, MaxWidth: core.Pct(100)},
-			StyleFunc: func() core.Style {
-				if shown() {
-					return core.Style{Background: ui.Alpha(colors.Accent(), .09), BorderColor: ui.Alpha(colors.Accent(), .3)}
-				}
-				return core.Style{BorderColor: colors.Line()}
-			},
-			Children: []core.Node{theme.Icon(icon, 15, ink), theme.Textf(name, 13, ui.Medium, ink)},
-		}
 	}
 	title := func() string {
 		if ws := app.SelectedWorkspace(); ws != nil && ws.Title != "" {
@@ -463,111 +430,16 @@ func sessionStart(cx *core.Scope, app *state.AppState, suggestions core.Node) co
 						}}
 				}},
 				core.Text{ContentFunc: func() string { return locales.SessionNoMessagesHint(cx) }, Style: core.Style{FontSize: 13, LineHeight: 19}, StyleFunc: theme.Colored(colors.Muted)},
-				core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 7, MaxWidth: core.Pct(100)}, Children: []core.Node{
-					tool("session-start-files", lucide.FolderOpen, locales.PaneFiles, filesVisible, toggleFiles),
-					core.Show{When: func() bool { return app.Shell.ToolShown(state.PaneTool(state.PaneDiff)) }, Then: func(*core.Scope) core.Node {
-						return tool("session-start-review", lucide.GitCompare, locales.ExplorerChanges, func() bool { return app.PaneOpen(state.PaneDiff) }, func() { app.Shell.TogglePane(state.PaneDiff) })
-					}},
-					core.Show{When: func() bool {
-						return app.DockAvailable() && (app.Shell.ToolShown(state.ToolTerminalDock) || app.DockVisible())
-					}, Then: func(*core.Scope) core.Node {
-						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{
-							tool("session-start-terminal", lucide.Terminal, locales.PaneTerminal, app.DockVisible, func() { app.Shell.ToggleTerminalDock() }),
-							profilePicker(cx, app, "start-", app.CreateDockTerminal),
-						}}
-					}},
+				core.Show{When: func() bool {
+					return app.DockAvailable() && !app.DockVisible() && app.Shell.ToolShown(state.ToolTerminalDock)
+				}, Then: func(cx *core.Scope) core.Node {
+					return profilePicker(cx, app, "start-", app.CreateDockTerminal)
 				}},
-				recentConversations(cx, app),
+				archivedConversations(cx, app),
 			}},
 			suggestions,
 		},
 	}
-}
-
-// The workspace switcher sits outside the editor so switching the draft never sends it.
-func composerWorkspace(cx *core.Scope, app *state.AppState) core.Node {
-	if !app.Workbench() {
-		return core.Group{}
-	}
-	return core.Show{When: func() bool { return app.SelectedWorkspace() != nil }, Then: func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
-		open := core.NewSignal(cx, false)
-		current := func() string {
-			if w := app.SelectedWorkspace(); w != nil {
-				return workspaceName(*w)
-			}
-			return ""
-		}
-		choices := func() []protocol.Workspace {
-			if !open.Get() {
-				return nil
-			}
-			ws := app.Workspaces.Get()
-			list := make([]protocol.Workspace, 0, len(ws))
-			for i := range ws {
-				if !ws[i].Archived {
-					list = append(list, ws[i])
-				}
-			}
-			return list
-		}
-		items := core.Each(choices, func(w protocol.Workspace) string { return w.ID }, func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
-			id := item().ID
-			return motion.MenuItem{TestID: "composer-workspace-" + id, TextFunc: func() string {
-				w := item()
-				title := workspaceName(w)
-				if w.Branch != "" && w.Branch != title {
-					return title + " · " + w.Branch
-				}
-				return title
-			}, Checked: func() bool { return app.SelectedWorkspaceID.Get() == id },
-				OnSelect: func() {
-					open.Set(false)
-					if app.SelectedWorkspaceID.GetUntracked() != id {
-						app.SelectWorkspace(id)
-					}
-				}}
-		})
-		branch := func() string {
-			if st := app.CheckoutStatus.Get(); st != nil && st.Branch != "" {
-				if st.Branch == current() {
-					return ""
-				}
-				return st.Branch
-			}
-			if w := app.SelectedWorkspace(); w != nil && w.Branch != current() {
-				return w.Branch
-			}
-			return ""
-		}
-		return core.View{TestID: "composer-context", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Height: core.Pt(28), Margin: core.Edges{Top: 3}, MinWidth: core.Pt(0)}, Children: []core.Node{
-			motion.Menu{
-				TestID: "composer-workspace", Placement: core.PlaceTop, MaxHeight: 320, Open: open.Get,
-				OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
-				LabelFunc:    func() string { return locales.NavWorkspaces(cx) + " · " + current() },
-				Trigger:      ui.Button{Style: core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pct(100), FlexShrink: core.Shrink(1)}},
-				Face:         headerMenuFace(cx, "composer-workspace-face", lucide.FolderOpen, current, open.Get),
-				Children:     []core.Node{items},
-			},
-			core.Show{When: func() bool { return branch() != "" && app.Shell.ToolShown(state.PaneTool(state.PaneDiff)) }, Then: func(cx *core.Scope) core.Node {
-				return motion.Button{TestID: "composer-branch", LabelFunc: func() string { return locales.ComposerViewDiff(cx) + " · " + branch() }, Tooltip: core.Text{ContentFunc: func() string { return locales.ComposerViewDiff(cx) }}, Selected: func() bool { return app.PaneOpen(state.PaneDiff) },
-					OnPress:   func(core.PressEvent) { app.Shell.TogglePane(state.PaneDiff) },
-					Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 6), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), CornerRadius: 6},
-					StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
-					Children:  []core.Node{theme.Icon(lucide.GitBranch, 13, colors.Muted), core.Text{ContentFunc: branch, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Muted)}}}
-			}},
-		}}
-	}}
-}
-
-func workspaceName(w protocol.Workspace) string {
-	if w.Title != "" {
-		return w.Title
-	}
-	if w.Branch != "" {
-		return w.Branch
-	}
-	return w.Cwd
 }
 
 func composerAccessories(cx *core.Scope, app *state.AppState, editor *core.Ref) core.Node {
@@ -684,12 +556,11 @@ func composerTrailing(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// Keep the entry point in the transcript so a list of old conversations never moves the input.
-func recentConversations(cx *core.Scope, app *state.AppState) core.Node {
+// Open conversations have tabs. Closed tabs have their own restore menu.
+func archivedConversations(cx *core.Scope, app *state.AppState) core.Node {
 	type recent struct {
 		id, title, bucket string
 		updated           time.Time
-		archived          bool
 	}
 	colors := ui.ColorsOf(cx)
 	history := workspaceHistory(cx, app)
@@ -700,10 +571,10 @@ func recentConversations(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		var list []recent
 		add := func(s *protocol.SessionSnapshot) {
-			if s.WorkspaceID != ws || s.SideChatOf != "" || s.ParentSessionID != "" {
+			if !s.Archived || s.WorkspaceID != ws || s.SideChatOf != "" || s.ParentSessionID != "" {
 				return
 			}
-			list = append(list, recent{s.ID, tabTitle(*s), protocol.SessionStateBucket(*s), s.UpdatedAt, s.Archived})
+			list = append(list, recent{s.ID, tabTitle(*s), protocol.SessionStateBucket(*s), s.UpdatedAt})
 		}
 		sessions := app.Sessions.Get()
 		for i := range sessions {
@@ -735,7 +606,7 @@ func recentConversations(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{When: func() bool { return len(rows.Get()) > 0 || failed() }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "resume-list", Style: core.Style{Width: core.Pct(100), Gap: 3, Padding: core.Edges{Top: 10}, Borders: core.Edges{Top: 1}}, StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}} }, Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(2, 10)}, Children: []core.Node{
-				theme.Icon(lucide.Clock3, 13, colors.Muted), theme.Textf(func() string { return locales.PaletteRecent(cx) }, 12, ui.Medium, colors.Muted),
+				theme.Icon(lucide.Clock3, 13, colors.Muted), theme.Textf(func() string { return locales.SidebarArchived(cx) }, 12, ui.Medium, colors.Muted),
 				core.View{Style: core.Style{FlexGrow: 1}},
 				core.Show{When: failed, Then: func(cx *core.Scope) core.Node {
 					return motion.Action{TestID: "resume-retry", Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string { return locales.SearchChatsArchived(cx) + " · " + locales.TimelineSyncRetry(cx) }, OnPress: history.Refetch}
@@ -760,11 +631,7 @@ func recentConversations(cx *core.Scope, app *state.AppState) core.Node {
 				title := func() string { return item().title }
 				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)}, Children: []core.Node{
 					motion.Button{TestID: "resume-" + id, LabelFunc: title, Tooltip: core.Text{ContentFunc: title}, OnPress: func(core.PressEvent) {
-						if item().archived {
-							app.OpenChatMatch(state.ChatMatch{ChatSearchMatch: protocol.ChatSearchMatch{SessionID: id, WorkspaceID: app.SelectedWorkspaceID.GetUntracked(), Archived: true}})
-							return
-						}
-						app.OpenSession(id)
+						app.OpenChatMatch(state.ChatMatch{ChatSearchMatch: protocol.ChatSearchMatch{SessionID: id, WorkspaceID: app.SelectedWorkspaceID.GetUntracked(), Archived: true}})
 					},
 						Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(7, 10), CornerRadius: 7, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
@@ -773,9 +640,6 @@ func recentConversations(cx *core.Scope, app *state.AppState) core.Node {
 								return core.Style{Background: theme.StateBucketDot(item().bucket, cx.Dark(), colors.Faint())}
 							}},
 							core.Text{ContentFunc: title, MaxLines: 1, Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
-							core.Show{When: func() bool { return item().archived }, Then: func(cx *core.Scope) core.Node {
-								return theme.Textf(func() string { return locales.SidebarArchived(cx) }, 11, ui.Regular, colors.Muted)
-							}},
 							theme.Textf(func() string {
 								when := item().updated
 								if when.IsZero() {
@@ -788,9 +652,6 @@ func recentConversations(cx *core.Scope, app *state.AppState) core.Node {
 								return shellkit.ShortDuration(max(age, 0))
 							}, 11, ui.Regular, colors.Muted),
 						}},
-					core.Show{When: func() bool { return !item().archived && !app.SinglePane.Get() && app.CanOpenSessionSplit(id) }, Then: func(cx *core.Scope) core.Node {
-						return motion.IconButton{TestID: "resume-split-" + id, Icon: lucide.Columns2, Size: 26, IconSize: 14, LabelFunc: func() string { return locales.SessionSplitOpen(cx) + " · " + title() }, OnPress: func() { app.OpenSessionSplit(id) }}
-					}},
 				}}
 			}),
 		}}

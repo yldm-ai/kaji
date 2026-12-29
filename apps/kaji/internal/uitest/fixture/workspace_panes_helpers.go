@@ -10,6 +10,36 @@ import (
 
 // ShowToolPane exercises the public document picker on desktop.
 func ShowToolPane(app *nsgotest.App, kind string) {
+	if app.Exists("id:tab-" + kind) {
+		app.Press("id:tab-" + kind)
+		return
+	}
+	if kind == "chat" {
+		app.Key("mod+alt+1")
+		return
+	}
+	switch kind {
+	case "diff":
+		if app.Exists("id:workbench-review") {
+			app.Press("id:workbench-review")
+			return
+		}
+	case "terminal":
+		if app.Exists("id:workbench-terminal") {
+			app.Press("id:workbench-terminal")
+			return
+		}
+	}
+	if app.Exists("id:desktop-tool-rail") {
+		if app.Exists("id:rail-" + kind) {
+			app.Press("id:rail-" + kind)
+		} else {
+			app.Press("id:rail-tools")
+			app.WaitFor("id:rail-open-"+kind, 3*time.Second)
+			app.Press("id:rail-open-" + kind)
+		}
+		return
+	}
 	if !app.Exists("id:ws-new-tab") && app.Exists("id:atelier-details") {
 		app.Press("id:atelier-details")
 		app.WaitFor("id:ws-new-tab", 3*time.Second)
@@ -40,6 +70,10 @@ func ShowFiles(app *nsgotest.App) {
 }
 
 func NewSessionDraft(app *nsgotest.App) {
+	if app.Exists("id:workbench-new-chat") {
+		app.Press("id:workbench-new-chat")
+		return
+	}
 	if app.Exists("id:ws-new-tab") {
 		app.Press("id:ws-new-tab")
 	}

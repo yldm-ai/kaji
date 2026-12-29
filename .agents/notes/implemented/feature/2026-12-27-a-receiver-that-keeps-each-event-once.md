@@ -17,7 +17,7 @@ The [webhook of the control center](../bug-fix/2026-12-26-webhook-events-survive
 
 ## Alternatives considered
 
-- **The receiver asks the daemon for events after a number**: no open port. The daemon would need a log of all events for as long as a receiver may be away, while its queue already keeps what was not taken.
+- **The receiver asks the daemon for events after a number**: no open port. The daemon would need a log of all events for as long as a receiver may be away, while its queue already keeps what was not taken. The control computer has such a log since [readers follow it](../bug-fix/2026-12-29-readers-follow-the-control-computer.md); a webhook stays for programs that are not Kaji.
 - **Start `sequence` at 1 with each daemon and add an epoch**: nothing to keep. Each restart is then a possible loss that a receiver cannot rule out, and a control center restarts with every merge.
 - **Write the numbers with each event**: no gap after a crash. It is a synced write for each event, which the queue avoids for the same reason.
 - **A file with the position of the receiver**: a faster start. It can disagree with the events after a crash.

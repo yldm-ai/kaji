@@ -3,17 +3,22 @@
 package providers
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -58,6 +63,15 @@ func (o *OpenCodeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsh
 	snap.DefaultModeID = "build"
 	snap.Modes = openCodeModes
 	if major, ok := openCodeMajor(snap.Version); ok && major < 2 {
+		if o.conf.BinaryPath == "" {
+			for _, other := range otherOpenCodes(snap.BinaryPath) {
+				version := probeBinaryVersion(ctx, other)
+				if major, ok := openCodeMajor(version); ok && major >= 2 {
+					snap.BinaryPath, snap.Version = other, version
+					return snap
+				}
+			}
+		}
 		snap.Status = protocol.ProviderStatusUnavailable
 		snap.Error = openCodeOutdated(snap.Version).Error()
 	}
@@ -112,21 +126,39 @@ func openCodeOutdated(version string) error {
 	return fmt.Errorf("OpenCode %s is not supported; Kaji needs OpenCode 2 or later (curl -fsSL https://opencode.ai/install | bash)", strings.TrimPrefix(strings.TrimSpace(version), "opencode "))
 }
 
-// prepare refuses an OpenCode older than version 2 and adds the acp subcommand to a profile command, which replaces the ACP client's own arguments. A version that cannot be read is let through. The version is cached per binary and modification time, so an upgrade while the daemon runs is noticed.
+// prepare refuses an OpenCode older than version 2 and adds the acp subcommand to a profile command, which replaces the ACP client's own arguments. A version that cannot be read is let through. With an old one first on the PATH, a newer one after it runs instead.
 func (o *OpenCodeProvider) prepare(ctx context.Context, launch LaunchOverride) (LaunchOverride, error) {
 	bin, prefix, ok := launch.resolve(o.conf.BinaryPath, "opencode")
 	if !ok {
 		return launch, errors.New("opencode CLI not found on PATH; install OpenCode or choose another provider")
 	}
-	if len(launch.Command) > 0 {
+	named := len(launch.Command) > 0
+	if named {
 		launch.Command = append(append([]string(nil), launch.Command...), "acp")
 	}
+	major, version, ok := o.major(ctx, launch, bin, prefix)
+	if !ok || major >= 2 {
+		return launch, nil
+	}
+	if !named && o.conf.BinaryPath == "" {
+		for _, other := range otherOpenCodes(bin) {
+			if major, _, ok := o.major(ctx, launch, other, nil); ok && major >= 2 {
+				launch.Command = []string{other, "acp"}
+				return launch, nil
+			}
+		}
+	}
+	return launch, openCodeOutdated(version)
+}
+
+// major asks a program for its version; ok is false when it cannot be read. From version 2 on it is cached per binary and modification time, so an upgrade while the daemon runs is noticed.
+func (o *OpenCodeProvider) major(ctx context.Context, launch LaunchOverride, bin string, prefix []string) (major int, version string, ok bool) {
 	key := strings.Join(append([]string{binaryStamp(bin)}, prefix...), "\x00")
 	o.mu.Lock()
-	major, known := o.majors[key]
+	major, ok = o.majors[key]
 	o.mu.Unlock()
-	if known && major >= 2 {
-		return launch, nil
+	if ok {
+		return major, "", true
 	}
 	vctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -135,19 +167,29 @@ func (o *OpenCodeProvider) prepare(ctx context.Context, launch LaunchOverride) (
 	launch.apply(cmd)
 	out, err := cmd.Output()
 	if err != nil {
-		return launch, nil
+		return 0, "", false
 	}
 	major, ok = openCodeMajor(string(out))
-	if !ok {
-		return launch, nil
+	if ok && major >= 2 {
+		o.mu.Lock()
+		o.majors[key] = major
+		o.mu.Unlock()
 	}
-	if major < 2 {
-		return launch, openCodeOutdated(string(out))
+	return major, string(out), ok
+}
+
+// otherOpenCodes lists the other opencode programs on the PATH, in its order. OpenCode's installer puts version 2 in a folder of its own and leaves the version 1 of a package manager where it is.
+func otherOpenCodes(first string) []string {
+	var found []string
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		if bin, err := exec.LookPath(filepath.Join(dir, "opencode")); err == nil && bin != first && !slices.Contains(found, bin) {
+			found = append(found, bin)
+		}
 	}
-	o.mu.Lock()
-	o.majors[key] = major
-	o.mu.Unlock()
-	return launch, nil
+	return found
 }
 
 func (o *OpenCodeProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
@@ -184,10 +226,11 @@ func (o *OpenCodeProvider) Compact(ctx context.Context, req CompactRequest, sink
 
 // openSession starts an ACP process outside a turn and initializes it.
 func (o *OpenCodeProvider) openSession(ctx context.Context, cwd string, onNotify func(string, json.RawMessage)) (*stdioRPC, error) {
-	if _, err := o.prepare(ctx, LaunchOverride{}); err != nil {
+	launch, err := o.prepare(ctx, LaunchOverride{})
+	if err != nil {
 		return nil, err
 	}
-	bin, args, env, ok := o.launch(LaunchOverride{})
+	bin, args, env, ok := o.launch(launch)
 	if !ok {
 		return nil, errNotInstalled
 	}
@@ -293,13 +336,10 @@ type acpHistory struct {
 	lastType  protocol.TimelineItemType
 	lastMsgID string
 	lastBuf   strings.Builder
-	scratch   []byte
 	tools     map[string]int
 	// calls holds what the updates of each tool call said so far.
 	calls map[string]*ACPToolCall
 }
-
-var sysInstructionsPrefixBytes = []byte("<system-instructions>")
 
 func (h *acpHistory) flush() {
 	if h.lastType != "" && h.lastBuf.Len() > 0 && len(h.items) > 0 {
@@ -313,161 +353,6 @@ func (h *acpHistory) finish() []protocol.TimelineItem {
 	return h.items
 }
 
-// fastExtractACPHistoryChunk parses replayed text/thought/user message chunks without reflection,
-// returning zero-copy byte slices into raw (or *scratch when escaped) so replayed chunks avoid
-// per-chunk string allocations.
-func fastExtractACPHistoryChunk(raw []byte, scratch *[]byte) (typ protocol.TimelineItemType, midBytes []byte, midAllocated string, textBytes []byte, ok bool) {
-	i := skipJSONWS(raw, 0)
-	if i >= len(raw) || raw[i] != '{' {
-		return "", nil, "", nil, false
-	}
-	i = skipJSONWS(raw, i+1)
-	var seenUpd, hasText bool
-	for i < len(raw) && raw[i] != '}' {
-		kStart, kEnd, next, kok := scanSimpleJSONString(raw, i)
-		if !kok {
-			return "", nil, "", nil, false
-		}
-		i = skipJSONWS(raw, next)
-		if i >= len(raw) || raw[i] != ':' {
-			return "", nil, "", nil, false
-		}
-		i = skipJSONWS(raw, i+1)
-		if string(raw[kStart:kEnd]) == "update" {
-			if seenUpd || i >= len(raw) || raw[i] != '{' {
-				return "", nil, "", nil, false
-			}
-			seenUpd = true
-			i = skipJSONWS(raw, i+1)
-			for i < len(raw) && raw[i] != '}' {
-				ukStart, ukEnd, unext, uok := scanSimpleJSONString(raw, i)
-				if !uok {
-					return "", nil, "", nil, false
-				}
-				i = skipJSONWS(raw, unext)
-				if i >= len(raw) || raw[i] != ':' {
-					return "", nil, "", nil, false
-				}
-				i = skipJSONWS(raw, i+1)
-				switch string(raw[ukStart:ukEnd]) {
-				case "sessionUpdate":
-					vStart, vEnd, vnext, vok := scanSimpleJSONString(raw, i)
-					if !vok {
-						return "", nil, "", nil, false
-					}
-					switch string(raw[vStart:vEnd]) {
-					case "user_message_chunk":
-						typ = protocol.TimelineUserMessage
-					case "agent_message_chunk":
-						typ = protocol.TimelineAssistantMessage
-					case "agent_thought_chunk":
-						typ = protocol.TimelineReasoning
-					default:
-						return "", nil, "", nil, false
-					}
-					i = vnext
-				case "messageId":
-					if ms, me, vnext, vok := scanSimpleJSONString(raw, i); vok {
-						midBytes = raw[ms:me]
-						midAllocated = ""
-						i = vnext
-					} else {
-						s, vnext, vok := readFastJSONString(raw, i)
-						if !vok {
-							return "", nil, "", nil, false
-						}
-						midBytes = nil
-						midAllocated = s
-						i = vnext
-					}
-				case "content":
-					if i >= len(raw) || raw[i] != '{' {
-						return "", nil, "", nil, false
-					}
-					i = skipJSONWS(raw, i+1)
-					for i < len(raw) && raw[i] != '}' {
-						ckStart, ckEnd, cnext, cok := scanSimpleJSONString(raw, i)
-						if !cok {
-							return "", nil, "", nil, false
-						}
-						i = skipJSONWS(raw, cnext)
-						if i >= len(raw) || raw[i] != ':' {
-							return "", nil, "", nil, false
-						}
-						i = skipJSONWS(raw, i+1)
-						if string(raw[ckStart:ckEnd]) == "text" {
-							tb, tnext, tok := readFastJSONBytes(raw, i, scratch)
-							if !tok {
-								return "", nil, "", nil, false
-							}
-							textBytes = tb
-							hasText = true
-							i = tnext
-						} else {
-							var sok bool
-							i, sok = skipJSONValue(raw, i, 0)
-							if !sok {
-								return "", nil, "", nil, false
-							}
-						}
-						i = skipJSONWS(raw, i)
-						if i < len(raw) && raw[i] == ',' {
-							i = skipJSONWS(raw, i+1)
-							if i >= len(raw) || raw[i] == '}' {
-								return "", nil, "", nil, false
-							}
-						} else if i >= len(raw) || raw[i] != '}' {
-							return "", nil, "", nil, false
-						}
-					}
-					if i >= len(raw) || raw[i] != '}' {
-						return "", nil, "", nil, false
-					}
-					i++
-				default:
-					var sok bool
-					i, sok = skipJSONValue(raw, i, 0)
-					if !sok {
-						return "", nil, "", nil, false
-					}
-				}
-				i = skipJSONWS(raw, i)
-				if i < len(raw) && raw[i] == ',' {
-					i = skipJSONWS(raw, i+1)
-					if i >= len(raw) || raw[i] == '}' {
-						return "", nil, "", nil, false
-					}
-				} else if i >= len(raw) || raw[i] != '}' {
-					return "", nil, "", nil, false
-				}
-			}
-			if i >= len(raw) || raw[i] != '}' {
-				return "", nil, "", nil, false
-			}
-			i++
-		} else {
-			var sok bool
-			i, sok = skipJSONValue(raw, i, 0)
-			if !sok {
-				return "", nil, "", nil, false
-			}
-		}
-		i = skipJSONWS(raw, i)
-		if i < len(raw) && raw[i] == ',' {
-			i = skipJSONWS(raw, i+1)
-			if i >= len(raw) || raw[i] == '}' {
-				return "", nil, "", nil, false
-			}
-		} else if i >= len(raw) || raw[i] != '}' {
-			return "", nil, "", nil, false
-		}
-	}
-	if i >= len(raw) || raw[i] != '}' || skipJSONWS(raw, i+1) != len(raw) || typ == "" || !hasText {
-		return "", nil, "", nil, false
-	}
-	return typ, midBytes, midAllocated, textBytes, true
-}
-
 func (h *acpHistory) appendChunk(typ protocol.TimelineItemType, msgID, text string) {
 	// Kaji's own instructions went out as a separate block of the prompt.
 	if text == "" || (typ == protocol.TimelineUserMessage && strings.HasPrefix(text, "<system-instructions>")) {
@@ -479,64 +364,53 @@ func (h *acpHistory) appendChunk(typ protocol.TimelineItemType, msgID, text stri
 	}
 	h.flush()
 	h.lastType = typ
-	h.lastMsgID = msgID
+	h.lastMsgID = strings.Clone(msgID)
 	writeBuilderString2x(&h.lastBuf, text)
 	h.items = append(h.items, protocol.TimelineItem{Type: typ})
 }
 
 func (h *acpHistory) add(raw json.RawMessage) {
-	if typ, midBytes, midAlloc, textBytes, ok := fastExtractACPHistoryChunk(raw, &h.scratch); ok {
-		if len(textBytes) == 0 || (typ == protocol.TimelineUserMessage && bytes.HasPrefix(textBytes, sysInstructionsPrefixBytes)) {
-			return
-		}
-		if midBytes != nil {
-			if h.lastType == typ && string(midBytes) == h.lastMsgID {
-				writeBuilderBytes2x(&h.lastBuf, textBytes)
-				return
+	upd := gjson.Get(unsafe.String(unsafe.SliceData(raw), len(raw)), "update")
+	if !upd.IsObject() {
+		return
+	}
+	var sessionUpdate, msgID, text string
+	upd.ForEach(func(k, v gjson.Result) bool {
+		switch k.Str {
+		case "sessionUpdate":
+			sessionUpdate = v.Str
+		case "messageId":
+			if v.Type == gjson.String {
+				msgID = v.Str
 			}
-			midAlloc = string(midBytes)
-		} else if h.lastType == typ && midAlloc == h.lastMsgID {
-			writeBuilderBytes2x(&h.lastBuf, textBytes)
-			return
+		case "content":
+			if v.IsObject() {
+				if t := v.Get("text"); t.Type == gjson.String {
+					text = t.Str
+				}
+			}
 		}
-		h.flush()
-		h.lastType = typ
-		h.lastMsgID = midAlloc
-		writeBuilderBytes2x(&h.lastBuf, textBytes)
-		h.items = append(h.items, protocol.TimelineItem{Type: typ})
-		return
-	}
-	var p struct {
-		Update struct {
-			acpNotificationUpdate
-			MessageID string `json:"messageId"`
-		} `json:"update"`
-	}
-	if json.Unmarshal(raw, &p) != nil {
-		return
-	}
-	u := &p.Update
+		return true
+	})
+
 	var typ protocol.TimelineItemType
-	isChunk := true
-	switch u.SessionUpdate {
+	switch sessionUpdate {
 	case "user_message_chunk":
 		typ = protocol.TimelineUserMessage
 	case "agent_message_chunk":
 		typ = protocol.TimelineAssistantMessage
 	case "agent_thought_chunk":
 		typ = protocol.TimelineReasoning
-	default:
-		isChunk = false
 	}
-	if isChunk {
-		var content struct {
-			Text string `json:"text"`
-		}
-		_ = json.Unmarshal(u.Content, &content)
-		h.appendChunk(typ, u.MessageID, content.Text)
+	if typ != "" {
+		h.appendChunk(typ, msgID, text)
 		return
 	}
-	if u.SessionUpdate != "tool_call" && u.SessionUpdate != "tool_call_update" || u.ToolCallID == "" {
+	if sessionUpdate != "tool_call" && sessionUpdate != "tool_call_update" {
+		return
+	}
+	var u acpNotificationUpdate
+	if jsonv2.Unmarshal(unsafe.Slice(unsafe.StringData(upd.Raw), len(upd.Raw)), &u, jsonv2Compat) != nil || u.ToolCallID == "" {
 		return
 	}
 	title := ""
@@ -560,7 +434,7 @@ func (h *acpHistory) add(raw json.RawMessage) {
 		call = &ACPToolCall{}
 		h.calls[u.ToolCallID] = call
 	}
-	call.merge(&u.acpNotificationUpdate, title, decodeACPJSONValue(u.RawInput), len(u.RawInput) > 0, decodeACPJSONValue(u.RawOutput), len(u.RawOutput) > 0)
+	call.merge(&u, title, decodeACPJSONValue(u.RawInput), len(u.RawInput) > 0, decodeACPJSONValue(u.RawOutput), len(u.RawOutput) > 0)
 	it := &h.items[i]
 	it.Detail = acpToolDetail(*call)
 	if u.Status == "failed" {

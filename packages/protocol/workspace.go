@@ -474,7 +474,7 @@ type Schedule struct {
 	ProfileID string `json:"profileId,omitempty"`
 	// Isolation controls where new-session runs execute: "" reuses WorkspaceID/Cwd, "local" or "worktree" create a workspace per run.
 	Isolation string `json:"isolation,omitempty"`
-	// ArchiveOnFinish archives each run's session (and its per-run workspace) when the run ends.
+	// ArchiveOnFinish archives each run's session (and its per-run workspace) when the run ends, unless the user wrote in it meanwhile.
 	ArchiveOnFinish bool `json:"archiveOnFinish,omitempty"`
 	// MaxRuns completes the schedule once RunCount reaches it; 0 is no limit. A run the user starts by hand does not count.
 	MaxRuns   int        `json:"maxRuns,omitempty"`
@@ -699,6 +699,8 @@ type DaemonConfig struct {
 	BrowserTools bool `json:"browserTools" yaml:"browser_tools"`
 	// RemoteDesktop lets paired clients with daemon.manage see this machine's screen and drive its pointer and keyboard; off by default.
 	RemoteDesktop bool `json:"remoteDesktop" yaml:"remote_desktop"`
+	// RemoteDesktopStaysUnlocked leaves a computer unlocked that a remote desktop client unlocked and left, as for sessions that go on using its screen. Off by default, when it is locked again.
+	RemoteDesktopStaysUnlocked bool `json:"remoteDesktopStaysUnlocked" yaml:"remote_desktop_stays_unlocked,omitempty"`
 	// SessionComputerUse lets sessions on this daemon see the screen and drive the pointer and keyboard through the computer_* MCP tools; off by default, independent of RemoteDesktop.
 	SessionComputerUse bool `json:"sessionComputerUse" yaml:"session_computer_use"`
 	// ComputerUseAsks has a session ask the user before it acts in an app that is not in ComputerUseApps. It still sees the whole screen. Off by default.

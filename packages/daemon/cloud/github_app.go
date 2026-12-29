@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -168,11 +167,9 @@ func identityScript(name, email string) string {
 // ownSignIn is what ghScript prints when somebody signed in to GitHub on the node.
 const ownSignIn = "own sign-in"
 
-var gitHubTokenChars = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
-
 // ghScript signs gh in on a node. gh reads the file each time it runs, so sessions that are under way get the next token too. A file that is not as Kaji left it has a sign-in of the user, and stays while it works: one that ended would keep the node without access for good. Two copies tell that, because the script may stop between any two steps.
 func ghScript(t GitHubToken) (string, error) {
-	if !gitHubTokenChars.MatchString(t.Value) || strings.ContainsAny(t.Login, "\"\\\r\n") {
+	if !isGitHubName(t.Value) || strings.ContainsAny(t.Login, "\"\\\r\n") {
 		return "", errors.New("GitHub answered with a token that cannot be used")
 	}
 	return `set -e

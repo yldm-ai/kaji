@@ -100,12 +100,10 @@ func TestAppendTimelineItemJSONParity(t *testing.T) {
 		{Type: protocol.TimelineToolCall, CallID: "c2", ToolName: "Edit", ToolStatus: protocol.ToolCallFailed, Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailEdit, FilePath: "a.go", OldString: "old", NewString: "new", ExitCode: &codeNonZero, Description: "edit"}},
 		{Type: protocol.TimelineNotification, Severity: "warning", ErrorCode: "E_WARN", Text: "heads up", FromProvider: "a", ToProvider: "b", PluginID: "p1", Title: "T", VisualID: "v1", VisualHeight: 320},
 	}
+	tw := newTimelineWriter(io.Discard, "", true, false)
 	for _, strip := range []bool{false, true} {
 		for i, it := range items {
-			got, ok := appendTimelineItemJSON(nil, &it, strip)
-			if !ok {
-				t.Fatalf("item %d (strip=%v): expected fast JSON path", i, strip)
-			}
+			got := tw.marshalJSONIntoBuf(&it, strip)
 			cmp := it
 			if strip {
 				cmp.CheckpointRef, cmp.EndCheckpointRef, cmp.TurnDiff = "", "", nil

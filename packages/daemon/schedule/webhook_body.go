@@ -57,11 +57,15 @@ func webhookBodyValues(prompt string, body []byte) map[string]string {
 	if len(asked) == 0 {
 		return nil
 	}
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.UseNumber()
-	var doc any
-	if dec.Decode(&doc) != nil || dec.More() {
-		doc = string(body)
+	// Strings have to be decoded before cleanBodyText sees them: it does not know a credential in which a character is escaped.
+	doc := any(string(body))
+	if json.Valid(body) {
+		dec := json.NewDecoder(bytes.NewReader(body))
+		dec.UseNumber()
+		doc = nil
+		if dec.Decode(&doc) != nil {
+			doc = string(body)
+		}
 	}
 	values := make(map[string]string, min(len(asked), webhookBodyFields))
 	for _, loc := range asked {
