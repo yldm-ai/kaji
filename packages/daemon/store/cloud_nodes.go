@@ -47,6 +47,8 @@ type CloudNodeRecord struct {
 	// TokenRepos lists, separated by spaces, the repositories that the node got a GitHub token for. AccessNote is the part of Node.Missing about commits and pull requests, which goes once they work.
 	TokenRepos string `json:"tokenRepos,omitempty"`
 	AccessNote string `json:"accessNote,omitempty"`
+	// TokenPush lists, separated by spaces, the repositories that Git pushes to with that token, because the node got no deploy key for them.
+	TokenPush string `json:"tokenPush,omitempty"`
 	// Failure is why the node did not come up or was lost; it stays when the machine is gone.
 	Failure string `json:"failure,omitempty"`
 	// CheckedAt is the last answer about the node's activity.

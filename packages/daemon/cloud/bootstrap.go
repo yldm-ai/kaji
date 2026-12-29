@@ -78,8 +78,11 @@ cat "$dir/keys/`+file+`.pub"`))
 		return err
 	}
 	m.credential(true, m.record(n).Node, protocol.NodeCredential{Kind: protocol.NodeCredentialGitHub, Scope: repo})
-	_, err = m.o.Run(ctx, target, `git config --global core.sshCommand "$HOME/.config/kaji-node/git-ssh" && git config --global --replace-all url."git@github.com:`+repo+`".insteadOf "https://github.com/`+repo+`" && { [ `+spelled+` = `+repo+` ] || git config --global --add url."git@github.com:`+repo+`".insteadOf "https://github.com/`+spelled+`"; }`+"\n")
-	return err
+	_, err = m.o.Run(ctx, target, `for r in `+repo+` `+spelled+`; do git config --global --remove-section url."https://github.com/$r" 2>/dev/null; done; git config --global core.sshCommand "$HOME/.config/kaji-node/git-ssh" && git config --global --replace-all url."git@github.com:`+repo+`".insteadOf "https://github.com/`+repo+`" && { [ `+spelled+` = `+repo+` ] || git config --global --add url."git@github.com:`+repo+`".insteadOf "https://github.com/`+spelled+`"; }`+"\n")
+	if err != nil {
+		return err
+	}
+	return m.change(n, func(rec *store.CloudNodeRecord) { rec.TokenPush = withoutRepo(rec.TokenPush, repo) })
 }
 
 func hasRepo(repos, repo string) bool {
@@ -116,10 +119,21 @@ func setAccessNote(rec *store.CloudNodeRecord, repo, note string) {
 	rec.NoAccess = strings.Join(notes, "\n")
 }
 
-// openRepos gives a node access to those of repos that are on GitHub, and says which it has none to. They may still be public.
-func (m *Manager) openRepos(ctx context.Context, n *node, target sshtunnel.Target, pool protocol.CloudPool, repos []string) (notes []string) {
+// noteAccess is setAccessNote for a node that says it in Node.Missing already.
+func noteAccess(rec *store.CloudNodeRecord, repo, note string) {
+	missing := rec.Node.Missing
+	if old := accessNote(*rec, repo); old != "" {
+		before, after, _ := strings.Cut(missing, old)
+		missing = strings.TrimSpace(before) + " " + strings.TrimSpace(after)
+	}
+	rec.Node.Missing = strings.TrimSpace(strings.TrimSpace(missing) + " " + note)
+	setAccessNote(rec, repo, note)
+}
+
+// openRepos gives a node deploy keys for those of repos that are on GitHub, and notes in NoAccess which it has none for. They may still be public.
+func (m *Manager) openRepos(ctx context.Context, n *node, target sshtunnel.Target, pool protocol.CloudPool, repos []string) {
 	if pool.GitHub != protocol.CloudGitHubDeployKey || m.o.DeployKeys == nil {
-		return nil
+		return
 	}
 	for _, address := range repos {
 		repo := gitHubRepo(address)
@@ -130,13 +144,11 @@ func (m *Manager) openRepos(ctx context.Context, n *node, target sshtunnel.Targe
 		note := ""
 		if err := m.openRepo(ctx, n, target, address); err != nil {
 			note = noAccess(repo, err)
-			notes = append(notes, note)
 		}
 		if err := m.change(n, func(rec *store.CloudNodeRecord) { setAccessNote(rec, repo, note) }); err != nil {
 			m.o.Logger.Warn("cloud node access not saved", "node", m.record(n).Node.ID, "repo", repo, "error", err)
 		}
 	}
-	return notes
 }
 
 // cloneRepos clones repos on a linked node.
@@ -324,15 +336,7 @@ func (m *Manager) giveRepo(ctx context.Context, n *node, target sshtunnel.Target
 		m.o.Logger.Warn("cloud node without access to a repository", "node", m.record(n).Node.ID, "repo", name, "error", err)
 		note = noAccess(name, err)
 	}
-	if err := m.change(n, func(rec *store.CloudNodeRecord) {
-		missing := rec.Node.Missing
-		if old := accessNote(*rec, name); old != "" {
-			before, after, _ := strings.Cut(missing, old)
-			missing = strings.TrimSpace(before) + " " + strings.TrimSpace(after)
-		}
-		rec.Node.Missing = strings.TrimSpace(strings.TrimSpace(missing) + " " + note)
-		setAccessNote(rec, name, note)
-	}); err != nil {
+	if err := m.change(n, func(rec *store.CloudNodeRecord) { noteAccess(rec, name, note) }); err != nil {
 		return err
 	}
 	n.accessRetry = time.Time{}

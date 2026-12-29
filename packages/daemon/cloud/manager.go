@@ -106,7 +106,7 @@ type Options struct {
 	Tokens Tokens
 	// DeployKeys gives each node access to its GitHub repositories; without it nodes get none.
 	DeployKeys DeployKeys
-	// GitHubTokens lets nodes open pull requests, when cloud_pool.github_app names an app; it may be nil.
+	// GitHubTokens lets nodes open and merge pull requests, and push where they get no deploy key, when cloud_pool.github_app names an app; it may be nil.
 	GitHubTokens GitHubTokens
 	// GitIdentity returns the author of commits on nodes; it may be nil.
 	GitIdentity func(ctx context.Context) (name, email string)
@@ -171,8 +171,11 @@ type node struct {
 	gitHub      GitHubToken
 	gitHubFor   string
 	gitHubLacks []string
-	identified  bool
-	accessRetry time.Time
+	// gitHubChecked is when the permissions of the app were last looked at, and ownGitHub whether somebody signed in to GitHub on the node.
+	gitHubChecked time.Time
+	ownGitHub     bool
+	identified    bool
+	accessRetry   time.Time
 	// refused has the repositories that the node may not have, and until when that is taken for granted.
 	refused map[string]time.Time
 }
@@ -959,11 +962,15 @@ func (m *Manager) bringUp(n *node) error {
 	pool := m.o.Pool()
 	repos := nodeRepos(rec.Node.Spec, pool)
 	if !rec.Prepared {
-		lacks("open the repositories", m.openRepos(ctx, n, target, pool, repos)...)
+		m.openRepos(ctx, n, target, pool, repos)
 	}
 	n.prepare.Lock()
 	m.equip(ctx, n, target)
 	n.prepare.Unlock()
+	if !rec.Prepared {
+		// The token may have opened what got no deploy key.
+		lacks("open the repositories", strings.FieldsFunc(m.record(n).NoAccess, func(r rune) bool { return r == '\n' })...)
+	}
 	if note := m.record(n).AccessNote; note != "" && ctx.Err() == nil {
 		m.event(protocol.HookCloudStepFailed, rec.Node, protocol.HookCloud{Step: "give access to GitHub", Error: note})
 	}
