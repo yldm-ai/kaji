@@ -66,7 +66,7 @@ func (f *phoneFiles) pickBar(cx *core.Scope) core.Node {
 		return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
 	}, Children: []core.Node{
 		phone.Label(func() string { return locales.ShellSelectedCount(cx, len(p.chosen.Get())) }, phone.TypeButton.Merge(phone.Grow), colors.Text, 1),
-		button("explorer-pick-attach", lucide.Paperclip, locales.ExplorerAttachChat, off, func(all []protocol.FileEntry) { f.attach(cx, all...) }),
+		button("explorer-pick-attach", lucide.Paperclip, locales.ExplorerAttachChat, off, func(all []protocol.FileEntry) { app.AttachWorkspaceFiles(all...) }),
 		button("explorer-pick-share", lucide.Share, func(cx *core.Scope) string { return locales.ExplorerShareSelected(cx, len(p.chosen.Get())) }, off, app.ShareFiles),
 		button("explorer-pick-end", lucide.X, locales.ActionCancel, nil, func([]protocol.FileEntry) {}),
 	}}

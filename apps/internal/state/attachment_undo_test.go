@@ -19,6 +19,27 @@ func attachmentNamesOf(list []protocol.SessionAttachment) []string {
 // can reports whether undo has an attachment to bring back now.
 func (u AttachmentUndo) can() bool { return core.Untracked(u.chat.app.Scope, u.Can) }
 
+func TestWorkspaceFilesShareAnIdentityAcrossTheListAndPreview(t *testing.T) {
+	s := newSessionSplitTestState(t)
+	s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Cwd: "/work"}})
+	s.SelectedWorkspaceID.Set("ws-1")
+	file := protocol.FileEntry{Path: "docs/readme.md", Name: "readme.md"}
+	preview := protocol.FileEntry{Path: "/work/docs/readme.md"}
+	s.AttachWorkspaceFiles(file, preview)
+	s.ActivePane.Set(PaneEditor)
+	s.AttachWorkspaceFiles(file)
+	got := s.PendingAttachments.GetUntracked()
+	if len(got) != 1 || got[0].Path != preview.Path || got[0].Name != file.Name || s.ActivePane.GetUntracked() != PaneChat {
+		t.Fatalf("expected one file and the chat pane, got %+v in %v", got, s.ActivePane.GetUntracked())
+	}
+	s.RemovePendingAttachment(got[0])
+	s.AttachWorkspaceFiles(preview)
+	s.ComposerUndo().Undo()
+	if names := attachmentNamesOf(s.PendingAttachments.GetUntracked()); !slices.Equal(names, []string{file.Name}) {
+		t.Fatalf("undo after reattaching left %v", names)
+	}
+}
+
 func TestRemovedAttachmentsComeBackInTheirPlace(t *testing.T) {
 	s := newSessionSplitTestState(t)
 	file := func(name string) protocol.SessionAttachment {

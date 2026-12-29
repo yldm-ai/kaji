@@ -361,24 +361,6 @@ func (f *phoneFiles) about(e protocol.FileEntry) {
 	f.menu.Set(true)
 }
 
-// attach puts files in the next message.
-func (f *phoneFiles) attach(cx *core.Scope, files ...protocol.FileEntry) {
-	app := f.app
-	ws := core.Untracked(cx, app.SelectedWorkspace)
-	app.PendingAttachments.Update(func(prev []protocol.SessionAttachment) []protocol.SessionAttachment {
-		next := slices.Clone(prev)
-		for _, e := range files {
-			full := e.Path
-			if ws != nil {
-				full = state.FullPath(*ws, e.Path)
-			}
-			next = append(next, protocol.SessionAttachment{Type: "file", Name: path.Base(e.Path), Path: full})
-		}
-		return next
-	})
-	app.ActivePane.Set(state.PaneChat)
-}
-
 // entryRows are what can be done with the entry of the menu.
 func (f *phoneFiles) entryRows(cx *core.Scope) core.Node {
 	offline := func() bool { return !phone.Online(f.app) }
@@ -388,7 +370,7 @@ func (f *phoneFiles) entryRows(cx *core.Scope) core.Node {
 	return core.Group{
 		core.Show{When: func() bool { return !f.at.Get().IsDir }, Then: func(cx *core.Scope) core.Node {
 			return phone.Actions(cx,
-				row("explorer-attach", lucide.Paperclip, locales.ExplorerAttachChat, offline, func(e protocol.FileEntry) { f.attach(cx, e) }),
+				row("explorer-attach", lucide.Paperclip, locales.ExplorerAttachChat, offline, func(e protocol.FileEntry) { f.app.AttachWorkspaceFiles(e) }),
 				row("explorer-save", lucide.Download, locales.ExplorerSaveToDevice, offline, f.app.SaveFileHere),
 				row("explorer-share", lucide.Share, locales.ExplorerShare, offline, func(e protocol.FileEntry) { f.app.ShareFiles([]protocol.FileEntry{e}) }),
 				row("explorer-pick", lucide.CircleCheck, locales.ShellSelect, nil, func(e protocol.FileEntry) { f.picks.start(e) }),
@@ -532,7 +514,7 @@ func (f *phoneFiles) fileRows(cx *core.Scope) core.Node {
 			core.Show{When: func() bool { return state.WebPageFile(app.OpenFilePath.Get()) && cx.Env().HasWebView() }, Then: func(cx *core.Scope) core.Node {
 				return row("editor-open-browser", lucide.Globe, locales.BrowserOpenFile, func() { app.OpenFileInBrowser(app.OpenFilePath.GetUntracked()) })
 			}},
-			row("editor-attach", lucide.Paperclip, locales.ExplorerAttachChat, func() { f.attach(cx, protocol.FileEntry{Path: app.OpenFilePath.GetUntracked()}) }),
+			row("editor-attach", lucide.Paperclip, locales.ExplorerAttachChat, func() { app.AttachWorkspaceFiles(protocol.FileEntry{Path: app.OpenFilePath.GetUntracked()}) }),
 			row("editor-copy-path", lucide.Copy, locales.ExplorerCopyPath, func() { cx.SetClipboard(app.OpenFilePath.GetUntracked()); cx.PlayHaptic(core.HapticLight) }),
 			row("editor-reveal-in-files", lucide.FolderOpen, locales.EditorRevealInFiles, func() {
 				f.listed.Set(false)
