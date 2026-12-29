@@ -4,6 +4,8 @@ package screens
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -442,6 +444,65 @@ func TestHeldButtonIsLetGo(t *testing.T) {
 			r.Settle()
 			if down != 1 || up != 1 {
 				t.Errorf("after the finger is gone the button went down %d times and up %d times", down, up)
+			}
+		})
+	}
+}
+
+// TestAHeldFingerWaitsForItsLift holds a finger on the single pictures of a remote screen: it right-clicks as it lifts, drags when it moves first, and does neither once a second finger has come.
+func TestAHeldFingerWaitsForItsLift(t *testing.T) {
+	const area = "id:remote-desktop-screen"
+	for name, touch := range map[string]state.RemoteTouch{"scroll": state.RemoteTouchScroll, "drag": state.RemoteTouchDrag} {
+		t.Run(name, func(t *testing.T) {
+			r := fakehost.Start(t, nil, func(cx *core.Scope, s *state.AppState) core.Node {
+				return core.View{Style: core.Style{Width: core.Pt(800), Height: core.Pt(600)}, Children: []core.Node{remoteScreen(cx, s, true)}}
+			})
+			var got []protocol.RemoteDesktopInput
+			rd := r.State.RemoteDesktop
+			rd.VideoConnected(state.VideoSession{Input: func(in protocol.RemoteDesktopInput) { got = append(got, in) }})
+			rd.FrameSize.Set(core.Size{Width: 800, Height: 600})
+			rd.Touch.Set(touch)
+			r.Settle()
+			kinds := func() string {
+				var out []string
+				for _, in := range got {
+					out = append(out, strings.TrimSpace(in.Kind+" "+in.Button))
+				}
+				return strings.Join(slices.Compact(out), ", ")
+			}
+			at := core.Point{X: 100, Y: 100}
+			hold := func() *nsgotest.Finger {
+				got = nil
+				f := r.Touch(area, at)
+				f.Hold(600 * time.Millisecond)
+				if len(got) > 0 {
+					t.Fatalf("a finger that is still down sent %s", kinds())
+				}
+				return f
+			}
+
+			hold().Lift()
+			if want := protocol.RemoteInputClick + " " + protocol.RemoteButtonRight; kinds() != want {
+				t.Errorf("a held finger that lifts sent %q, want %q", kinds(), want)
+			}
+
+			f := hold()
+			f.Move(core.Point{X: 130, Y: 140})
+			f.Move(core.Point{X: 200, Y: 220})
+			f.Lift()
+			if want := protocol.RemoteInputDown + " " + protocol.RemoteButtonLeft + ", " + protocol.RemoteInputMove + ", " + protocol.RemoteInputUp + " " + protocol.RemoteButtonLeft; kinds() != want {
+				t.Fatalf("a held finger that moves sent %q, want %q", kinds(), want)
+			}
+			if first, last := got[0], got[len(got)-1]; first.X >= last.X || first.Y >= last.Y {
+				t.Errorf("it dragged from %v,%v to %v,%v", first.X, first.Y, last.X, last.Y)
+			}
+
+			f = hold()
+			second := r.Touch(area, core.Point{X: 300, Y: 300})
+			second.Lift()
+			f.Lift()
+			if k := kinds(); strings.Contains(k, protocol.RemoteButtonRight) || strings.Contains(k, protocol.RemoteInputDown) {
+				t.Errorf("the held finger that a second one joined sent %q", k)
 			}
 		})
 	}

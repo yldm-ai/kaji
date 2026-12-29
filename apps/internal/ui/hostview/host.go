@@ -10,6 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 // Name is what a computer is called in a list.
@@ -52,6 +53,52 @@ func Address(app *state.AppState, h state.HostEntry) string {
 		return hostPort
 	}
 	return ""
+}
+
+// LinkedAddress is Address of a computer that a daemon is linked to: where that daemon reaches it (tracked).
+func LinkedAddress(app *state.AppState, h protocol.ConnectedHost) string {
+	entry := state.HostEntry{ID: h.ID, Name: h.Name, URL: h.URL}
+	if anytls.IsURI(h.URL) {
+		entry.Transport = state.HostTransportAnyTLS
+	}
+	// One that is saved here too is the same computer under another ID.
+	if h.ServerID != "" {
+		sessions := app.RemoteSessions.Get()
+		for _, c := range app.Computers() {
+			if c.ServerID == h.ServerID || sessions[c.ID].ServerID == h.ServerID {
+				entry.ID = c.ID
+				break
+			}
+		}
+	}
+	return Address(app, entry)
+}
+
+// Label is the name of h, with its address when another computer has the same name (tracked).
+func Label(app *state.AppState, h state.HostEntry) string {
+	return withAddress(h.Name, Address(app, h))
+}
+
+// LinkedLabel is Label of a computer that a daemon is linked to (tracked).
+func LinkedLabel(app *state.AppState, h protocol.ConnectedHost) string {
+	return withAddress(h.Name, LinkedAddress(app, h))
+}
+
+// ProposedLabel is LinkedLabel of the computer that a session asks to move to (tracked).
+func ProposedLabel(app *state.AppState, p protocol.SessionMoveProposal) string {
+	for _, h := range app.HubHosts.Get() {
+		if h.ID == p.HostID {
+			return LinkedLabel(app, h)
+		}
+	}
+	return p.HostName
+}
+
+func withAddress(name, address string) string {
+	if address == "" {
+		return name
+	}
+	return name + " · " + address
 }
 
 // State is whether a computer answers.

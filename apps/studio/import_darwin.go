@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"tailscale.com/atomicfile"
 )
 
 // Kaji held the 3D world until version 0.2.1, so what a user had there lies in the storage of Kaji.
@@ -69,7 +70,8 @@ func importStorage(from, to string) error {
 	if err = os.MkdirAll(to, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(target, data, 0o600)
+	// Half a file, as a full disk leaves it, would count as a storage that the app has already.
+	return atomicfile.WriteFile(target, data, 0o600)
 }
 
 // imported leaves out what belongs to one app: NSGo's own entries, the state of its daemon and window, and paired computers, whose credentials are in the keychain under the ID of Kaji.
