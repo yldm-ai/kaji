@@ -359,9 +359,14 @@ type person struct {
 
 // roomPeopleBuf places the named seats of a room into a stack-allocated array without heap allocations.
 func roomPeopleBuf(r *roomLayout, c Crew, names [4]string) ([4]person, int) {
+	return roomPeopleBufPtr(r, &c, names)
+}
+
+func roomPeopleBufPtr(r *roomLayout, c *Crew, names [4]string) ([4]person, int) {
+	origNames := c.Names
 	c.Names = names
 	var goal *[3]float32
-	switch leadErrand(r, c) {
+	switch leadErrandPtr(r, c) {
 	case errandReport:
 		at := reportTarget(r)
 		goal = &at
@@ -370,6 +375,7 @@ func roomPeopleBuf(r *roomLayout, c Crew, names [4]string) ([4]person, int) {
 	case errandPresent:
 		goal = r.Present
 	}
+	c.Names = origNames
 	var out [4]person
 	n := 0
 	for i, name := range names {
@@ -1144,7 +1150,15 @@ func (w *world) drawBubble(d *core.Drawing, x, y float32) {
 // chartFaces picks the software chart's portraits for a room: the same models the 3D floor seats there (crewModels), whose names match the portrait artwork.
 func chartFaces(c Crew, names [4]string) [4]string {
 	c.Names = names
-	return crewModels(c)
+	return crewModelsPtr(&c)
+}
+
+func chartFacesPtr(c *Crew, names [4]string) [4]string {
+	origNames := c.Names
+	c.Names = names
+	out := crewModelsPtr(c)
+	c.Names = origNames
+	return out
 }
 
 // officeChart draws the office floor plan on the software adapter. It reports whether it drew it.
@@ -1386,13 +1400,13 @@ func (w *world) officeChartWith(d *core.Drawing, sp screenProjector, f Floor) bo
 	}
 	for i := range nRooms {
 		r := &layout.Rooms[i]
-		c := roomCrews[i]
+		c := &roomCrews[i]
 		names, current := c.Names, r.ID == f.Room
 		if current {
 			names = f.Names
 		}
-		faces := chartFaces(c, names)
-		buf, n := roomPeopleBuf(r, c, names)
+		faces := chartFacesPtr(c, names)
+		buf, n := roomPeopleBufPtr(r, c, names)
 		for pi := range n {
 			p := buf[pi]
 			focus := current && p.seat == w.focus

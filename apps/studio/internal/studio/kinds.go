@@ -885,14 +885,23 @@ func brandFilm(kind string, s sketch, frame int, line, tag string, mark func(x, 
 
 // companyFilm is a movie sheet (movieColumns x movieFrames/movieColumns frames) of a lobby, play or wall4 program for a company type other than a game studio, at flightFilm's frame size so the panels keep their texture budget.
 func companyFilm(company, kind string) image.Image {
-	w, h := 320, 180
+	return companyFilmWith(company, kind, nil)
+}
+
+func companyFilmWith(company, kind string, sc *displayScratch) image.Image {
+	w, h := movieTileWidth, movieTileHeight
 	crop := image.Rect(0, 0, 768, 432)
 	if kind == "lobby" {
-		h, crop.Max.Y = 90, 216
+		h, crop.Max.Y = movieTileHeight/2, 216
 	}
 	sheet := image.NewRGBA(image.Rect(0, 0, w*movieColumns, h*(movieFrames/movieColumns)))
-	canvas := getRGBA768x432()
-	defer putRGBA768x432(canvas)
+	var canvas *image.RGBA
+	if sc != nil {
+		canvas = sc.getCanvas()
+	} else {
+		canvas = getRGBA768x432()
+		defer putRGBA768x432(canvas)
+	}
 	s := newSketch(canvas, company)
 	s.scratch.cachePano = true
 	for i := range movieFrames {

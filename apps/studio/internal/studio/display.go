@@ -50,6 +50,71 @@ var (
 	}()
 )
 
+// displayScratch holds per-worker temporary canvases and rasterizers reused across
+// workstationDisplay builds within one scene preparation, with zero global retention.
+type displayScratch struct {
+	canvas *image.RGBA
+	tile   *image.RGBA
+	save   *image.RGBA
+	save2  *image.RGBA
+	raster *vector.Rasterizer
+}
+
+func (sc *displayScratch) getCanvas() *image.RGBA {
+	if sc == nil {
+		return image.NewRGBA(image.Rect(0, 0, 768, 432))
+	}
+	if sc.canvas == nil {
+		sc.canvas = image.NewRGBA(image.Rect(0, 0, 768, 432))
+	} else {
+		clear(sc.canvas.Pix)
+	}
+	return sc.canvas
+}
+
+func (sc *displayScratch) getTile(w, h int) *image.RGBA {
+	need := w * h * 4
+	if sc == nil {
+		return image.NewRGBA(image.Rect(0, 0, w, h))
+	}
+	if sc.tile == nil || cap(sc.tile.Pix) < need {
+		sc.tile = image.NewRGBA(image.Rect(0, 0, w, h))
+		return sc.tile
+	}
+	sc.tile.Pix = sc.tile.Pix[:need]
+	sc.tile.Stride = w * 4
+	sc.tile.Rect = image.Rect(0, 0, w, h)
+	return sc.tile
+}
+
+func (sc *displayScratch) getSave(slot **image.RGBA, r image.Rectangle) *image.RGBA {
+	w, h := r.Dx(), r.Dy()
+	need := w * h * 4
+	if sc == nil || slot == nil {
+		return image.NewRGBA(r)
+	}
+	img := *slot
+	if img == nil || cap(img.Pix) < need {
+		img = image.NewRGBA(r)
+		*slot = img
+		return img
+	}
+	img.Pix = img.Pix[:need]
+	img.Stride = w * 4
+	img.Rect = r
+	return img
+}
+
+func (sc *displayScratch) getRaster() *vector.Rasterizer {
+	if sc == nil {
+		return vector.NewRasterizer(0, 0)
+	}
+	if sc.raster == nil {
+		sc.raster = vector.NewRasterizer(0, 0)
+	}
+	return sc.raster
+}
+
 func fillRGBARectClipped(img *image.RGBA, clip image.Rectangle, x, y, w, h, rgb int) {
 	x0, y0 := max(clip.Min.X, x), max(clip.Min.Y, y)
 	x1, y1 := min(clip.Max.X, x+w), min(clip.Max.Y, y+h)
@@ -226,10 +291,14 @@ func dstBoundsForSrc768x432(srcRect image.Rectangle) (dx0, dy0, dx1, dy1 int) {
 var displayPhases = [...]string{"STANDBY", "PLANNING", "BUILDING", "REVIEWING", "REVIEW", "ACTION"}
 
 func displayRow(kind string, c Crew, accepted int) int {
-	return displayRowKind(strings.TrimPrefix(kind, "studio-"), c, accepted)
+	return displayRowKindPtr(strings.TrimPrefix(kind, "studio-"), &c, accepted)
 }
 
 func displayRowKind(kind string, c Crew, accepted int) int {
+	return displayRowKindPtr(kind, &c, accepted)
+}
+
+func displayRowKindPtr(kind string, c *Crew, accepted int) int {
 	switch kind {
 	case "wall1", "support":
 		return c.Headcount()
@@ -278,6 +347,10 @@ func displayFrame(company, kind string, art map[string]image.Image, frame int) *
 }
 
 func displayFrameInto(img *image.RGBA, company, kind string, art map[string]image.Image, frame int) *image.RGBA {
+	return displayFrameIntoWith(img, company, kind, art, frame, nil)
+}
+
+func displayFrameIntoWith(img *image.RGBA, company, kind string, art map[string]image.Image, frame int, sc *displayScratch) *image.RGBA {
 	heroes := [...]string{"ken", "luna", "mira", "pilot", "scout", "maker"}
 	hero := heroes[frame/4%len(heroes)]
 	if !gameKind(company) && companyFrame(company, kind, newSketch(img, company), frame) {
@@ -299,7 +372,11 @@ func displayFrameInto(img *image.RGBA, company, kind string, art map[string]imag
 		} else {
 			crop.Max.Y = crop.Min.Y + crop.Dx()*h/w
 		}
-		xdraw.ApproxBiLinear.Scale(img, image.Rect(x, y, x+w, y+h), src, crop, draw.Over, nil)
+		op := draw.Over
+		if _, opaque := src.(*image.YCbCr); opaque {
+			op = draw.Src
+		}
+		xdraw.ApproxBiLinear.Scale(img, image.Rect(x, y, x+w, y+h), src, crop, op, nil)
 	}
 	rect(0, 0, 768, 432, navy)
 	rect(0, 0, 768, 38, slate)
@@ -504,13 +581,19 @@ func displayFrameInto(img *image.RGBA, company, kind string, art map[string]imag
 			source.Max.X = 432
 		}
 		// Scale the static base once into a single tile, and only re-scale the left text/bar region per row.
-		baseTile := image.NewRGBA(image.Rect(0, 0, statusWidth, cell))
+		baseTile := sc.getTile(statusWidth, cell)
 		xdraw.ApproxBiLinear.Scale(baseTile, baseTile.Bounds(), img, source, draw.Src, nil)
 		dirtyRect := image.Rect(24, 190, 384, 368)
 		if kind == "build" {
 			dirtyRect = image.Rect(24, 190, 432, 286)
 		}
-		dirtySave := copyRectToNewRGBA(img, dirtyRect)
+		var dirtySave *image.RGBA
+		if sc != nil {
+			dirtySave = sc.getSave(&sc.save, dirtyRect)
+			restoreRGBARect(dirtySave, img, dirtyRect)
+		} else {
+			dirtySave = copyRectToNewRGBA(img, dirtyRect)
+		}
 		rowBytes := statusWidth * 4
 		for n := range rows {
 			if n > 0 {
@@ -574,19 +657,22 @@ func reel(kind string) bool {
 
 // Keep the studio overlays stationary while the flight path loops through the harbor.
 func flightFilm(kind string, art map[string]image.Image) image.Image {
-	const width = 320
-	height := 180
-	scratch := getRGBA768x432()
-	defer putRGBA768x432(scratch)
-	base := displayFrameInto(scratch, protocol.StudioKindGame, kind, art, 0)
+	return flightFilmWith(kind, art, nil)
+}
+
+func flightFilmWith(kind string, art map[string]image.Image, sc *displayScratch) image.Image {
+	const width = movieTileWidth
+	height := movieTileHeight
+	scratch := sc.getCanvas()
+	base := displayFrameIntoWith(scratch, protocol.StudioKindGame, kind, art, 0, sc)
 	crop := base.Bounds()
 	left := 0
 	if kind == "lobby" {
 		crop.Max.Y = 216
-		height = 90
-		left = 138
+		height = movieTileHeight / 2
+		left = 97
 	}
-	bg := image.NewRGBA(image.Rect(0, 0, width, height))
+	bg := sc.getTile(width, height)
 	xdraw.ApproxBiLinear.Scale(bg, bg.Bounds(), base, crop, draw.Src, nil)
 	sheet := image.NewRGBA(image.Rect(0, 0, width*movieColumns, height*(movieFrames/movieColumns)))
 	trailColor := color.RGBA{49, 95, 98, 130}
@@ -669,10 +755,19 @@ func blendRGBARect(img *image.RGBA, x, y, w, h int, c color.RGBA) {
 // buildAudioSheet builds the audio mixing movie sheet by pre-scaling the static base tile once
 // and updating only the VU meter and playhead dirty regions per frame.
 func buildAudioSheet() *image.RGBA {
+	return buildAudioSheetWith(nil)
+}
+
+func buildAudioSheetWith(sc *displayScratch) *image.RGBA {
 	const width, height = movieTileWidth, movieTileHeight
 	const navy, slate, white, cyan, green, gold, coral = 0x101626, 0x202b43, 0xf2f4fc, 0x65c9ff, 0x62e5c1, 0xffca79, 0xff8392
-	buf := getRGBA768x432()
-	defer putRGBA768x432(buf)
+	var buf *image.RGBA
+	if sc != nil {
+		buf = sc.getCanvas()
+	} else {
+		buf = getRGBA768x432()
+		defer putRGBA768x432(buf)
+	}
 	fillRGBARect(buf, 0, 0, 768, 432, navy)
 	fillRGBARect(buf, 0, 0, 768, 38, slate)
 	drawBasicLabel(buf, 17, 6, 2, white, "YLDM")
@@ -689,13 +784,20 @@ func buildAudioSheet() *image.RGBA {
 			fillRGBARect(buf, 162+j*3, y+37-h, 2, h*2, c)
 		}
 	}
-	baseTile := image.NewRGBA(image.Rect(0, 0, width, height))
+	baseTile := sc.getTile(width, height)
 	scaleNN768x432ToMovieTile(baseTile, 0, 0, buf)
 
 	vuRect := image.Rect(18, 120, 18+4*29, 120+3*84+6)
 	vuDX0, vuDY0, vuDX1, vuDY1 := dstBoundsForSrc768x432(vuRect)
-	vuSave := copyRectToNewRGBA(buf, vuRect)
-	headSave := image.NewRGBA(image.Rect(0, 0, 14, 357))
+	var vuSave, headSave *image.RGBA
+	if sc != nil {
+		vuSave = sc.getSave(&sc.save, vuRect)
+		restoreRGBARect(vuSave, buf, vuRect)
+		headSave = sc.getSave(&sc.save2, image.Rect(0, 0, 14, 357))
+	} else {
+		vuSave = copyRectToNewRGBA(buf, vuRect)
+		headSave = image.NewRGBA(image.Rect(0, 0, 14, 357))
+	}
 
 	sheet := image.NewRGBA(image.Rect(0, 0, movieColumns*width, movieFrames/movieColumns*height))
 	for i := range movieFrames {
@@ -733,10 +835,19 @@ func buildAudioSheet() *image.RGBA {
 // buildMarketingSheet builds the game-studio gem turntable movie sheet by pre-scaling the static grid once
 // and only updating the gem and angle-readout dirty regions per frame.
 func buildMarketingSheet() *image.RGBA {
+	return buildMarketingSheetWith(nil)
+}
+
+func buildMarketingSheetWith(sc *displayScratch) *image.RGBA {
 	const width, height = movieTileWidth, movieTileHeight
 	const navy, slate, white, cyan = 0x101626, 0x202b43, 0xf2f4fc, 0x65c9ff
-	buf := getRGBA768x432()
-	defer putRGBA768x432(buf)
+	var buf *image.RGBA
+	if sc != nil {
+		buf = sc.getCanvas()
+	} else {
+		buf = getRGBA768x432()
+		defer putRGBA768x432(buf)
+	}
 	fillRGBARect(buf, 0, 0, 768, 432, navy)
 	fillRGBARect(buf, 0, 0, 768, 38, slate)
 	drawBasicLabel(buf, 17, 6, 2, white, "YLDM")
@@ -750,17 +861,25 @@ func buildMarketingSheet() *image.RGBA {
 	}
 	drawBasicLabel(buf, 604, 98, 2, cyan, "PREVIEW")
 
-	baseTile := image.NewRGBA(image.Rect(0, 0, width, height))
+	baseTile := sc.getTile(width, height)
 	scaleNN768x432ToMovieTile(baseTile, 0, 0, buf)
 
 	gemRect := image.Rect(134, 45, 434, 395)
 	degRect := image.Rect(606, 177, 606+2*7*7, 177+2*14)
 	gDX0, gDY0, gDX1, gDY1 := dstBoundsForSrc768x432(gemRect)
 	dDX0, dDY0, dDX1, dDY1 := dstBoundsForSrc768x432(degRect)
-	gemSave := copyRectToNewRGBA(buf, gemRect)
-	degSave := copyRectToNewRGBA(buf, degRect)
+	var gemSave, degSave *image.RGBA
+	if sc != nil {
+		gemSave = sc.getSave(&sc.save, gemRect)
+		restoreRGBARect(gemSave, buf, gemRect)
+		degSave = sc.getSave(&sc.save2, degRect)
+		restoreRGBARect(degSave, buf, degRect)
+	} else {
+		gemSave = copyRectToNewRGBA(buf, gemRect)
+		degSave = copyRectToNewRGBA(buf, degRect)
+	}
 
-	raster := vector.NewRasterizer(0, 0)
+	raster := sc.getRaster()
 	sheet := image.NewRGBA(image.Rect(0, 0, movieColumns*width, movieFrames/movieColumns*height))
 	for i := range movieFrames {
 		if i > 0 {
@@ -780,11 +899,20 @@ func buildMarketingSheet() *image.RGBA {
 // buildCompanyMarketingSheet builds the marketing movie sheet for non-game companies
 // without allocating per-frame full-size 768x432 buffers.
 func buildCompanyMarketingSheet(company string) *image.RGBA {
+	return buildCompanyMarketingSheetWith(company, nil)
+}
+
+func buildCompanyMarketingSheetWith(company string, sc *displayScratch) *image.RGBA {
 	const width, height = movieTileWidth, movieTileHeight
 	sheet := image.NewRGBA(image.Rect(0, 0, movieColumns*width, movieFrames/movieColumns*height))
 	if company == protocol.StudioKindContent {
-		canvas := getRGBA768x432()
-		defer putRGBA768x432(canvas)
+		var canvas *image.RGBA
+		if sc != nil {
+			canvas = sc.getCanvas()
+		} else {
+			canvas = getRGBA768x432()
+			defer putRGBA768x432(canvas)
+		}
 		s := newSketch(canvas, company)
 		for i := range movieFrames {
 			contentFrame("marketing", s, i)
@@ -795,8 +923,13 @@ func buildCompanyMarketingSheet(company string) *image.RGBA {
 	}
 	// Software and agency marketing screens have a completely static left panel;
 	// only the right turntable card and degree readout change across frames.
-	buf := getRGBA768x432()
-	defer putRGBA768x432(buf)
+	var buf *image.RGBA
+	if sc != nil {
+		buf = sc.getCanvas()
+	} else {
+		buf = getRGBA768x432()
+		defer putRGBA768x432(buf)
+	}
 	bs := newSketch(buf, company)
 	if company == protocol.StudioKindAgency {
 		bs.header("SOCIAL   /   CAMPAIGN")
@@ -824,12 +957,18 @@ func buildCompanyMarketingSheet(company string) *image.RGBA {
 	}
 	bs.label(604, 98, 2, scrCyan, "PREVIEW")
 
-	baseTile := image.NewRGBA(image.Rect(0, 0, width, height))
+	baseTile := sc.getTile(width, height)
 	scaleNN768x432ToMovieTile(baseTile, 0, 0, buf)
 
 	turnRect := image.Rect(595, 175, 730, 365)
 	tDX0, tDY0, tDX1, tDY1 := dstBoundsForSrc768x432(turnRect)
-	turnSave := copyRectToNewRGBA(buf, turnRect)
+	var turnSave *image.RGBA
+	if sc != nil {
+		turnSave = sc.getSave(&sc.save, turnRect)
+		restoreRGBARect(turnSave, buf, turnRect)
+	} else {
+		turnSave = copyRectToNewRGBA(buf, turnRect)
+	}
 
 	s := newSketch(buf, company)
 	for i := range movieFrames {
@@ -860,39 +999,58 @@ func buildCompanyMarketingSheet(company string) *image.RGBA {
 	return sheet
 }
 
+const (
+	staticDisplayWidth  = 512
+	staticDisplayHeight = 288
+)
+
 // workstationDisplay is the texture of one screen program for a company type. The texture keeps the slot's name and layout (movie sheet, panned image or status rows) for every type, so setDisplayFrame and the live feeds animate it the same way.
 func workstationDisplay(company, kind string, art map[string]image.Image) *scenemodel.Texture {
+	return workstationDisplayWith(company, kind, art, nil)
+}
+
+func workstationDisplayWith(company, kind string, art map[string]image.Image, sc *displayScratch) *scenemodel.Texture {
 	tex := &scenemodel.Texture{Name: "studio-" + kind, Mipmaps: true}
 	switch kind {
 	case "lobby", "play", "wall4":
 		if !gameKind(company) {
-			tex.Image = companyFilm(company, kind)
+			tex.Image = companyFilmWith(company, kind, sc)
 			break
 		}
-		tex.Image = flightFilm(kind, art)
+		tex.Image = flightFilmWith(kind, art, sc)
 	case "audio":
-		tex.Image = buildAudioSheet()
+		tex.Image = buildAudioSheetWith(sc)
 	case "marketing":
 		if gameKind(company) {
-			tex.Image = buildMarketingSheet()
+			tex.Image = buildMarketingSheetWith(sc)
 			break
 		}
-		tex.Image = buildCompanyMarketingSheet(company)
+		tex.Image = buildCompanyMarketingSheetWith(company, sc)
 	case "engineering", "ops", "security":
-		tex.Image = displayFrame(company, kind, art, 12)
+		canvas := sc.getCanvas()
+		displayFrameIntoWith(canvas, company, kind, art, 12, sc)
+		out := image.NewRGBA(image.Rect(0, 0, staticDisplayWidth, staticDisplayHeight))
+		xdraw.ApproxBiLinear.Scale(out, out.Bounds(), canvas, canvas.Bounds(), draw.Src, nil)
+		tex.Image = out
 	default:
-		// Status atlases return a freshly allocated pages sheet and discard the 768x432 base canvas, so borrow it from the pool.
+		// Status atlases return a freshly allocated pages sheet and discard the 768x432 base canvas.
 		switch kind {
 		case "wall0", "wall1", "wall2", "data", "build", "milestones", "review", "support", "product":
-			scratch := getRGBA768x432()
-			defer putRGBA768x432(scratch)
-			tex.Image = displayFrameInto(scratch, company, kind, art, 0)
+			canvas := sc.getCanvas()
+			tex.Image = displayFrameIntoWith(canvas, company, kind, art, 0, sc)
+		case "device":
+			canvas := sc.getCanvas()
+			displayFrameIntoWith(canvas, company, kind, art, 0, sc)
+			rect := image.Rect(0, 0, 284, 432)
+			out := image.NewRGBA(rect)
+			restoreRGBARect(out, canvas, rect)
+			tex.Image = out
 		default:
-			img := displayFrame(company, kind, art, 0)
-			if kind == "device" {
-				img = img.SubImage(image.Rect(0, 0, 284, 432)).(*image.RGBA)
-			}
-			tex.Image = img
+			canvas := sc.getCanvas()
+			displayFrameIntoWith(canvas, company, kind, art, 0, sc)
+			out := image.NewRGBA(image.Rect(0, 0, staticDisplayWidth, staticDisplayHeight))
+			xdraw.ApproxBiLinear.Scale(out, out.Bounds(), canvas, canvas.Bounds(), draw.Src, nil)
+			tex.Image = out
 		}
 	}
 	return tex

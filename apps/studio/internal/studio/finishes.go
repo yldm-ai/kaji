@@ -271,11 +271,13 @@ func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scen
 			return
 		}
 		results := make([]*scenemodel.Texture, len(missing))
-		// Cap display synthesis concurrency to keep peak RGBA scratch allocations bounded during parallel loads.
-		workers := min(len(missing), runtime.GOMAXPROCS(0), 4)
+		// Cap display synthesis concurrency and give each worker a local reusable scratch canvas
+		// so GOGC=30 loadLean cycles do not churn sync.Pool buffers and zero memory is retained after load.
+		workers := min(len(missing), runtime.GOMAXPROCS(0), 3)
 		if workers <= 1 {
+			var sc displayScratch
 			for i, c := range missing {
-				results[i] = workstationDisplay(company, c, art)
+				results[i] = workstationDisplayWith(company, c, art, &sc)
 			}
 		} else {
 			work := make(chan int, len(missing))
@@ -288,8 +290,9 @@ func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scen
 			for range workers {
 				go func() {
 					defer wg.Done()
+					var sc displayScratch
 					for idx := range work {
-						results[idx] = workstationDisplay(company, missing[idx], art)
+						results[idx] = workstationDisplayWith(company, missing[idx], art, &sc)
 					}
 				}()
 			}
@@ -337,6 +340,7 @@ func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scen
 	screenMeshes := make(map[uint32]screenMesh, 16)
 	doorMeshes := make(map[doorMeshKey]screenMesh, 4)
 	synthMeshes := make(map[uint32]screenMesh, 8)
+	defaultSynthUVs := make(map[uint32][]math3d.Vec2, 16)
 	wallPanels := map[string]int{}
 	const (
 		flagChecked uint8 = 1 << iota
@@ -533,16 +537,22 @@ func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scen
 			m.UVTransform.Scale = [2]float32{scale.X / span, scale.Z / span}
 		default:
 			if synthesizedUV {
-				p.Mesh.UVs = make([]math3d.Vec2, len(p.Mesh.Positions))
-				for k, v := range p.Mesh.Positions {
-					normal := p.Mesh.Normals[k]
-					u, t := v.X, v.Y
-					if absf(normal.Y) > .7 {
-						t = v.Z
-					} else if absf(normal.X) > .7 {
-						u = v.Z
+				if cached, ok := defaultSynthUVs[origMeshID]; ok {
+					p.Mesh.UVs = cached
+				} else {
+					uvs := make([]math3d.Vec2, len(p.Mesh.Positions))
+					for k, v := range p.Mesh.Positions {
+						normal := p.Mesh.Normals[k]
+						u, t := v.X, v.Y
+						if absf(normal.Y) > .7 {
+							t = v.Z
+						} else if absf(normal.X) > .7 {
+							u = v.Z
+						}
+						uvs[k] = math3d.Vec2{X: u + .5, Y: t + .5}
 					}
-					p.Mesh.UVs[k] = math3d.Vec2{X: u + .5, Y: t + .5}
+					p.Mesh.UVs = uvs
+					defaultSynthUVs[origMeshID] = uvs
 				}
 			}
 		}
