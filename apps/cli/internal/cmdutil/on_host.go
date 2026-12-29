@@ -81,7 +81,7 @@ func WorkingDir(explicit string) (string, error) {
 	if explicit == "" {
 		return os.Getwd()
 	}
-	if targetsRemoteHost() {
+	if TargetsRemoteHost() {
 		if !absoluteSomewhere(explicit) {
 			return "", fmt.Errorf("the daemon runs on another computer and needs an absolute path there, not %q", explicit)
 		}
@@ -103,8 +103,8 @@ func absoluteSomewhere(path string) bool {
 	return strings.HasPrefix(path, "/") || IsWindowsPath(path)
 }
 
-// targetsRemoteHost reports whether --host or $KAJI_HOST names a daemon that another computer runs.
-func targetsRemoteHost() bool {
+// TargetsRemoteHost reports whether --host or $KAJI_HOST names a daemon that another computer runs.
+func TargetsRemoteHost() bool {
 	host, err := effectiveHost(globalFlagChanged("home"), globalFlagChanged("host"))
 	if err != nil || host == "" {
 		return false

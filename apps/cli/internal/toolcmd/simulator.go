@@ -21,7 +21,9 @@ import (
 const (
 	// simulatorTimeout is a little longer than the daemon waits for a simulator.
 	simulatorTimeout = 5 * time.Minute
-	simulatorCheck   = time.Second
+	// installTimeout is a little longer than the daemon waits for adb install.
+	installTimeout = 3 * time.Minute
+	simulatorCheck = time.Second
 	// maxInlineAPKBytes caps inline APK bytes uploaded over the RPC socket; larger local files use APKPath.
 	maxInlineAPKBytes = 10 << 20
 )
@@ -71,7 +73,7 @@ func newSimulatorPressCmd() *cobra.Command {
 			if !slices.Contains(protocol.RemoteDeviceButtons, args[1]) {
 				return fmt.Errorf("there is no button %q, only %s", args[1], strings.Join(protocol.RemoteDeviceButtons, ", "))
 			}
-			return withRunningSimulator(args[0], func(ctx context.Context, cl *client.Client, sim protocol.RemoteSimulator) error {
+			return withRunningSimulator(time.Minute, args[0], func(ctx context.Context, cl *client.Client, sim protocol.RemoteSimulator) error {
 				if err := cl.PressRemoteDevice(ctx, sim.DisplayID, args[1]); err != nil {
 					return err
 				}
@@ -89,7 +91,7 @@ func newSimulatorScreenshotCmd() *cobra.Command {
 		Short: "Save a picture of a running simulator's screen",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withRunningSimulator(args[0], func(ctx context.Context, cl *client.Client, sim protocol.RemoteSimulator) error {
+			return withRunningSimulator(time.Minute, args[0], func(ctx context.Context, cl *client.Client, sim protocol.RemoteSimulator) error {
 				shot, err := cl.RemoteDeviceShot(ctx, sim.DisplayID)
 				if err != nil {
 					return err
@@ -136,8 +138,10 @@ func newSimulatorInstallCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+			} else if cmdutil.TargetsRemoteHost() {
+				return fmt.Errorf("%s has %d MB, and only an APK of up to %d MB can be sent to another computer; copy it there and install it on that computer", filepath.Base(absPath), (info.Size()+1<<20-1)>>20, maxInlineAPKBytes>>20)
 			}
-			return withRunningSimulator(args[0], func(ctx context.Context, cl *client.Client, sim protocol.RemoteSimulator) error {
+			return withRunningSimulator(installTimeout, args[0], func(ctx context.Context, cl *client.Client, sim protocol.RemoteSimulator) error {
 				if !cl.ServerInfo().Features.RemoteDeviceADB {
 					return errors.New("this daemon is too old for adb install; update it first")
 				}
@@ -183,7 +187,7 @@ func newSimulatorLogcatCmd() *cobra.Command {
 		Example: "  kaji simulator logcat Tinydroid --package com.example.debug --lines 100",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withRunningSimulator(args[0], func(ctx context.Context, cl *client.Client, sim protocol.RemoteSimulator) error {
+			return withRunningSimulator(time.Minute, args[0], func(ctx context.Context, cl *client.Client, sim protocol.RemoteSimulator) error {
 				if !cl.ServerInfo().Features.RemoteDeviceADB {
 					return errors.New("this daemon is too old for adb logcat; update it first")
 				}
@@ -216,8 +220,8 @@ func newSimulatorLogcatCmd() *cobra.Command {
 }
 
 // withRunningSimulator calls do with the simulator that is given by its ID or name and has a picture.
-func withRunningSimulator(given string, do func(context.Context, *client.Client, protocol.RemoteSimulator) error) error {
-	return cmdutil.WithClient(time.Minute, func(ctx context.Context, cl *client.Client) error {
+func withRunningSimulator(timeout time.Duration, given string, do func(context.Context, *client.Client, protocol.RemoteSimulator) error) error {
+	return cmdutil.WithClient(timeout, func(ctx context.Context, cl *client.Client) error {
 		list, err := listSimulators(ctx, cl)
 		if err != nil {
 			return err
