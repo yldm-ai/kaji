@@ -326,6 +326,8 @@ type AppState struct {
 	hubRefreshes, hubRefreshed uint64
 	// entryLinks are the computers that the one the active host is reached through is linked to, nil while the app is connected directly (linkedHosts).
 	entryLinks *core.Signal[[]protocol.ConnectedHost]
+	// entryLinkPushes counts the lists that computer pushed, as hubHostPushes does for the active one.
+	entryLinkPushes int
 
 	providerPushes int
 

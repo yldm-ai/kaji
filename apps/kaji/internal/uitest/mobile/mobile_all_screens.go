@@ -76,7 +76,7 @@ func MobileAllScreensVisualAcceptance(t *testing.T) {
 	app.Screenshot("mobile-all/01-spaces")
 
 	// 3. The board and the parallel attempts, beside the list.
-	app.Press("id:spaces-view-board")
+	fixture.SidebarOption(app, "spaces-view-board")
 	// Both concurrency steppers show whole; a desktop width clipped the + on touch.
 	app.WaitFor("id:board-autorun", 5*time.Second)
 	app.Press("id:board-autorun")
@@ -90,7 +90,9 @@ func MobileAllScreensVisualAcceptance(t *testing.T) {
 		}
 	}
 	app.Screenshot("mobile-all/03-spaces-board")
-	app.Press("id:spaces-view-compare")
+	app.Press("id:btn-mobile-back")
+	app.WaitFor("id:sidebar-list", 3*time.Second)
+	fixture.SidebarOption(app, "spaces-view-compare")
 	app.WaitFor("id:spaces-arena-new", 3*time.Second)
 	app.Press("id:spaces-arena-new")
 	app.WaitFor("id:arena-launcher-dialog", 3*time.Second)
@@ -98,7 +100,7 @@ func MobileAllScreensVisualAcceptance(t *testing.T) {
 	app.Screenshot("mobile-all/04-arena-launcher")
 	app.Back() // a phone has no Escape key; its back dismisses the dialog
 	app.WaitForGone("id:arena-launcher-dialog", 3*time.Second)
-	app.Press("id:spaces-view-all")
+	app.Press("id:btn-mobile-back")
 	fixture.PressMobileTab(app, "tab-settings")
 	app.WaitFor("id:more-surface", 3*time.Second)
 

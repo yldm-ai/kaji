@@ -7026,6 +7026,8 @@ botsConnectorOwnFolder:
   message: "机器人自己的文件夹"
 botsConnectorNoProject:
   message: "未选择项目"
+botsReachesAll:
+  message: 所有项目和对话
 botsMayDecide:
   message: 可在聊天中批准
 botsMayDecideForwarded:

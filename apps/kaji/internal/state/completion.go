@@ -255,15 +255,16 @@ func (sh *ShellUIState) nextDoneWrite() {
 	}()
 }
 
-// doneWritten takes the answer to w. The host has the mark now or does not take it, so this device forgets its own, unless nothing arrived.
+// doneWritten takes the answer to w. The host has the mark now or does not take it, so this device forgets its own, unless nothing arrived or the host runs an older Kaji that keeps no marks: there they stay with this device until the host is updated.
 func (sh *ShellUIState) doneWritten(w doneWrite, saved protocol.Workspace, err error) {
 	s := sh.app
 	here := s.Client() == w.cl
 	if err == nil && here {
 		s.upsertWorkspace(saved)
 	}
-	lost := outboxRetryable(err)
-	if err != nil && w.asked && here && (w.stamp == "" || !lost) {
+	older := protocol.IsUnsupportedRPCError(err)
+	lost := older || outboxRetryable(err)
+	if err != nil && !older && w.asked && here && (w.stamp == "" || !lost) {
 		s.NotifyError(err.Error())
 	}
 	if w.stamp != "" && !lost {
