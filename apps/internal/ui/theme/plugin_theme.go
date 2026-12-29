@@ -111,10 +111,10 @@ func pluginTheme(selection string, plugins []protocol.PluginManifest) cachedPlug
 	return cachedPluginTheme{}
 }
 
-// applyRoles sets each named palette role whose value parses as a color; invalid values are ignored so a bad token cannot break the app.
+// applyRoles sets each named palette role whose value parses as a color; invalid values are ignored so a bad token cannot break the app, and so is one that has no color of its own, such as currentColor.
 func applyRoles(p *core.Palette, roles map[string]string) {
 	for name, value := range roles {
-		if c, err := core.ParseColor(value); err == nil {
+		if c, err := core.ParseColor(value); err == nil && !c.IsDeferred() {
 			p.SetColor(name, c)
 		}
 	}

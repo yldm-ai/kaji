@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/core"
 )
 
 // TestRemoteShortcutsOfEachSystem presses what each system answers to. Windows takes the key that locks from its own keyboard alone, so its bar has none.
@@ -22,6 +24,25 @@ func TestRemoteShortcutsOfEachSystem(t *testing.T) {
 			if got != keys {
 				t.Errorf("%s: %s presses %q, want %q", os, id, got, keys)
 			}
+		}
+	}
+}
+
+// TestRemoteKeysOfAnotherLayout types on a Russian keyboard: a text gets its letter, and a shortcut the Latin one that the other computer knows it by.
+func TestRemoteKeysOfAnotherLayout(t *testing.T) {
+	for _, c := range []struct {
+		key, code string
+		held      core.Modifiers
+		want      string
+	}{
+		{"с", "KeyC", core.Modifiers{}, "с"},
+		{"с", "KeyC", core.Modifiers{Control: true}, "c"},
+		{"с", "KeyC", core.Modifiers{Platform: true}, "c"},
+		{"q", "KeyA", core.Modifiers{Control: true}, "q"},
+		{"ctrl", "ControlLeft", core.Modifiers{Control: true}, ""},
+	} {
+		if got := remoteKeyName(core.KeyEvent{Key: c.key, Code: c.code, Modifiers: c.held}); got != c.want {
+			t.Errorf("%s with %+v is %q, want %q", c.key, c.held, got, c.want)
 		}
 	}
 }
