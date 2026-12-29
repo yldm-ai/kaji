@@ -62,7 +62,7 @@ func TestNodesOpenPullRequests(t *testing.T) {
 					t.Fatalf("tokens for %q", issued)
 				}
 				// Work for a second repository has its access at once.
-				if err := m.Prepare(t.Context(), n.HostID, "acme/lib", func(string) {}); err != nil {
+				if err := m.OpenProject(t.Context(), n.HostID, "acme/lib", func(string) {}); err != nil {
 					t.Fatal(err)
 				}
 				if issued := w.tokensIssued(); len(issued) != 2 || issued[1] != "acme/app acme/lib" {
@@ -161,10 +161,10 @@ func TestNodePushesWithTheToken(t *testing.T) {
 				t.Fatalf("missing %q, %d set up", s, count(w))
 			}
 			// Work for the repository finds the access there.
-			if err := m.Prepare(t.Context(), n.HostID, testRepo, func(s string) { t.Errorf("said %q", s) }); err != nil {
+			if err := m.OpenProject(t.Context(), n.HostID, testRepo, func(s string) { t.Errorf("said %q", s) }); err != nil {
 				t.Fatal(err)
 			}
-			if err := m.Prepare(t.Context(), n.HostID, "acme/lib", func(string) {}); err != nil {
+			if err := m.OpenProject(t.Context(), n.HostID, "acme/lib", func(string) {}); err != nil {
 				t.Fatal(err)
 			}
 			if s := onlyNode(t, m, protocol.CloudNodeReady).Missing; s != "" || count(w) != 2 {
@@ -203,7 +203,7 @@ func TestNodePushesWithTheToken(t *testing.T) {
 			}
 			// A deploy key that works at last goes first again.
 			w.set(func() { w.noKeys = false })
-			if err := m.Prepare(t.Context(), onlyNode(t, m, protocol.CloudNodeReady).HostID, testRepo, func(string) {}); err != nil {
+			if err := m.OpenProject(t.Context(), onlyNode(t, m, protocol.CloudNodeReady).HostID, testRepo, func(string) {}); err != nil {
 				t.Fatal(err)
 			}
 			if s := missing(); s != "" {
@@ -316,6 +316,33 @@ func TestGitHubAppToken(t *testing.T) {
 		revoked = r.Header.Get("Authorization")
 		w.WriteHeader(http.StatusNoContent)
 	})
+	// acme/old is acme/fresh by now. GitHub passes on what asks for it by the old name, but gives no token for that name.
+	mux.Handle("GET /repos/acme/old/installation", http.RedirectHandler("/repositories/42/installation", http.StatusMovedPermanently))
+	mux.HandleFunc("GET /repositories/42/installation", app(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":5,"app_slug":"acme-nodes","permissions":` + permissions + `}`))
+	}))
+	mux.HandleFunc("GET /repos/acme/fresh/installation", app(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":5,"app_slug":"acme-nodes","permissions":` + permissions + `}`))
+	}))
+	mux.HandleFunc("POST /app/installations/5/access_tokens", app(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Repositories []string `json:"repositories"`
+			IDs          []int64  `json:"repository_ids"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		value := "ghs_new"
+		switch {
+		case slices.Equal(req.IDs, []int64{42}) && req.Repositories == nil:
+			value = "ghs_look"
+		case !slices.Equal(req.Repositories, []string{"fresh"}) || req.IDs != nil:
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"token":"` + value + `","expires_at":"2030-01-01T00:00:00Z","repositories":[{"id":42,"full_name":"Acme/Fresh"}]}`))
+	}))
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	g, c := GitHubApp{URL: srv.URL + "/"}, protocol.CloudGitHubApp{ID: 7, KeyFile: file}
@@ -343,6 +370,19 @@ func TestGitHubAppToken(t *testing.T) {
 	// The first one counts, although the other owner has more repositories on the node.
 	if access, err := g.FindAccess(t.Context(), c, []string{"other/tool", "acme/app", "acme/lib"}); err != nil || access.Installation != 2 || !slices.Equal(access.Repos, []string{"other/tool"}) {
 		t.Fatalf("the requested owner was not preferred: %+v, %v", access, err)
+	}
+	for _, repos := range [][]string{{"acme/old"}, {"acme/old", "acme/fresh"}, {"acme/fresh"}} {
+		revoked = ""
+		access, err := g.FindAccess(t.Context(), c, repos)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if token, err := g.IssueToken(t.Context(), c, access); err != nil || token.Value != "ghs_new" || !slices.Equal(token.Repos, repos) {
+			t.Fatalf("token for %q = %+v, %v", repos, token, err)
+		}
+		if looked := repos[0] == "acme/old"; looked != (revoked == "Bearer ghs_look") {
+			t.Fatalf("%q: revoked %q", repos, revoked)
+		}
 	}
 	if owners, err := g.Owners(t.Context(), c); err != nil || !slices.Equal(owners, []string{"Acme", "other"}) {
 		t.Fatalf("owners %q, %v", owners, err)

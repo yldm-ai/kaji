@@ -30,15 +30,9 @@ func (installedApp) FindAccess(context.Context, protocol.CloudGitHubApp, []strin
 	return cloud.GitHubAccess{}, errors.New("no token here")
 }
 
-// TestWorkForACloudNodeOpensTheRepositoriesItNames sends work to a node in every way there is. The node has the key before it has the work, and only for work of somebody who may start some here.
-func TestWorkForACloudNodeOpensTheRepositoriesItNames(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
-	defer cancel()
-	here, there, build := newPlacedHosts(t, ctx, 8)
-	if err := here.cl.RemoveHubHost(ctx, build); err != nil {
-		t.Fatal(err)
-	}
-	here.cpu.Store(75)
+// newOwnedNode starts a daemon with the checkout and the load of here, and a cloud node of it that is the daemon of there. opened lists the repositories that the node has a deploy key for.
+func newOwnedNode(t *testing.T, ctx context.Context, here, there *placedHost) (owner *placedHost, node protocol.CloudNode, opened func() []string) {
+	t.Helper()
 	accounts, provider := &credentialAccounts{have: map[string]string{}}, &fakeCloudProvider{}
 	home := t.TempDir()
 	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("cloud_pool:\n  github_app:\n    id: 7\n    key_file: "+filepath.ToSlash(filepath.Join(home, "app.pem"))+"\n"), 0o600); err != nil {
@@ -57,16 +51,9 @@ func TestWorkForACloudNodeOpensTheRepositoriesItNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(d.Close)
-	owner := &placedHost{Daemon: d, repo: here.repo}
+	owner = &placedHost{Daemon: d, repo: here.repo}
 	owner.cl = dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
 	if owner.project, err = owner.cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: here.repo}); err != nil {
-		t.Fatal(err)
-	}
-	// This project makes acme an owner whose repositories work may name.
-	known := filepath.Join(t.TempDir(), "app")
-	gitT(t, filepath.Dir(known), "init", "--quiet", known)
-	gitT(t, known, "remote", "add", "origin", "https://github.com/acme/app.git")
-	if _, err := owner.cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: known}); err != nil {
 		t.Fatal(err)
 	}
 	if err := owner.cl.CloudLogin(ctx, protocol.CloudLoginRequest{Provider: "aws", Credentials: map[string]string{"accessKeyId": "AKIA", "secretAccessKey": "s3cret"}}); err != nil {
@@ -76,7 +63,7 @@ func TestWorkForACloudNodeOpensTheRepositoriesItNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	node, err := owner.cl.CloudApprove(ctx, protocol.CloudApproveRequest{QuoteID: q.ID, Hourly: q.Price.Hourly, Currency: q.Price.Currency})
+	node, err = owner.cl.CloudApprove(ctx, protocol.CloudApproveRequest{QuoteID: q.ID, Hourly: q.Price.Hourly, Currency: q.Price.Currency})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +71,7 @@ func TestWorkForACloudNodeOpensTheRepositoriesItNames(t *testing.T) {
 		st, err := owner.cl.CloudStatus(ctx)
 		return err == nil && len(st.Nodes) == 1 && st.Nodes[0].Phase == protocol.CloudNodeReady
 	})
-	opened := func() []string {
+	return owner, node, func() []string {
 		accounts.mu.Lock()
 		defer accounts.mu.Unlock()
 		var out []string
@@ -94,6 +81,70 @@ func TestWorkForACloudNodeOpensTheRepositoriesItNames(t *testing.T) {
 		}
 		slices.Sort(out)
 		return out
+	}
+}
+
+// TestACloudNodeGetsAccessOnlyForWorkThatItTakes: the access comes with a token for the owner of the project, which other work on the node may lose by it.
+func TestACloudNodeGetsAccessOnlyForWorkThatItTakes(t *testing.T) {
+	// No address of the test may be asked for.
+	t.Setenv("https_proxy", "http://127.0.0.1:1")
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	here, there, build := newPlacedHosts(t, ctx, 8)
+	if err := here.cl.RemoveHubHost(ctx, build); err != nil {
+		t.Fatal(err)
+	}
+	if err := there.cl.RemoveProject(ctx, there.project.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []*placedHost{here, there} {
+		gitT(t, h.repo, "fetch", "--quiet", "origin")
+		gitT(t, h.repo, "remote", "set-url", "origin", "https://github.com/acme/shop.git")
+	}
+	var err error
+	if there.project, err = there.cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: there.repo}); err != nil {
+		t.Fatal(err)
+	}
+	here.cpu.Store(30)
+	there.cpu.Store(5)
+	owner, node, opened := newOwnedNode(t, ctx, here, there)
+	owner.conn.placer.Refresh(ctx)
+
+	// The node has room, but only it knows that it lacks the agent.
+	req := owner.request("Hello")
+	req.InitialSession.Provider = "agent-of-nobody"
+	if resp, err := owner.cl.CreateWorkspace(ctx, req); err == nil || !strings.Contains(err.Error(), "builder: ") {
+		t.Fatalf("placed on %+v, %v", resp.Host, err)
+	}
+	if got := opened(); len(got) != 0 {
+		t.Fatalf("a node that refused the work opens %q", got)
+	}
+	resp, err := owner.cl.CreateWorkspace(ctx, owner.request("Hello"))
+	if err != nil || resp.Host == nil || resp.Host.ID != node.HostID {
+		t.Fatalf("placed on %+v, %v", resp.Host, err)
+	}
+	if got := opened(); !slices.Equal(got, []string{"acme/shop"}) {
+		t.Fatalf("the node with the work opens %q", got)
+	}
+}
+
+// TestWorkForACloudNodeOpensTheRepositoriesItNames sends work to a node in every way there is. The node has the key before it has the work, and only for work of somebody who may start some here.
+func TestWorkForACloudNodeOpensTheRepositoriesItNames(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	here, there, build := newPlacedHosts(t, ctx, 8)
+	if err := here.cl.RemoveHubHost(ctx, build); err != nil {
+		t.Fatal(err)
+	}
+	here.cpu.Store(75)
+	owner, node, opened := newOwnedNode(t, ctx, here, there)
+	d := owner.Daemon
+	// This project makes acme an owner whose repositories work may name.
+	known := filepath.Join(t.TempDir(), "app")
+	gitT(t, filepath.Dir(known), "init", "--quiet", known)
+	gitT(t, known, "remote", "add", "origin", "https://github.com/acme/app.git")
+	if _, err := owner.cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: known}); err != nil {
+		t.Fatal(err)
 	}
 	check := func(way string, want ...string) {
 		t.Helper()
