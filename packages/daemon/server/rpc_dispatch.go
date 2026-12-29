@@ -341,6 +341,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgBotOrderReq,
 		protocol.MsgBotTemplatesReq,
 		protocol.MsgBotChatReq,
+		protocol.MsgBotCallReq,
 		protocol.MsgStudioPackageReq,
 		protocol.MsgStudioOperationsReq,
 		protocol.MsgStudioLimitsReq,
@@ -404,6 +405,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgPromptOrderReq,
 		protocol.MsgPromptRenderReq,
 		protocol.MsgPromptRunReq,
+		protocol.MsgPromptExportReq,
+		protocol.MsgPromptImportReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleReviewRPC(ctx, c, sm)
@@ -750,6 +753,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgRemoteDesktopForgetAppReq,
 		protocol.MsgRemoteDesktopStartReq,
 		protocol.MsgRemoteDesktopVideoReq,
+		protocol.MsgRemoteDesktopUnlockAnswered,
 		protocol.MsgRemoteDesktopStopReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
@@ -757,6 +761,12 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgRemoteSimulatorsReq,
 		protocol.MsgRemoteSimulatorSetReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleRemoteWindowRPC(c, sm)
+	},
+		protocol.MsgRemoteWindowsReq,
+		protocol.MsgRemoteWindowFrontReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleRemoteDeviceRPC(c, sm)

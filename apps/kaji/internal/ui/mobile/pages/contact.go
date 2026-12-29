@@ -53,7 +53,7 @@ func PhoneContact(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio, i
 				kept = r
 			}
 			return kept
-		}, nil).Get
+		}, screens.EqualControlRow).Get
 		if core.Untracked(cx, func() bool { return c.row().Workspace.ID == app.SelectedWorkspaceID.Get() }) {
 			app.RefreshListeningPorts()
 		}
@@ -67,10 +67,8 @@ func (c workContact) find(ws string, e companydata.ControlEmployee) (state.Contr
 		if r, ok := c.workTeam.row(e); ok {
 			return r, true
 		}
-		for _, a := range c.app.Sessions.Get() {
-			if a.ID == e.SessionID && a.ID != "" {
-				ws = a.WorkspaceID
-			}
+		if a := c.app.Session(e.SessionID); a != nil {
+			ws = a.WorkspaceID
 		}
 		r := state.ControlRow{Workspace: c.workspaceOf(ws), Session: c.session(e.SessionID), Kind: state.AttentionIdle}
 		if e.HasMission {
@@ -78,9 +76,12 @@ func (c workContact) find(ws string, e companydata.ControlEmployee) (state.Contr
 		}
 		return r, true
 	}
-	for _, r := range c.app.Control.Rows.Get() {
-		if r.HostID == "" && r.Workspace.ID == ws && ws != "" {
-			return r, true
+	if ws != "" {
+		rows := c.app.Control.Rows.Get()
+		for i := range rows {
+			if rows[i].HostID == "" && rows[i].Workspace.ID == ws {
+				return rows[i], true
+			}
 		}
 	}
 	w := c.workspaceOf(ws)
@@ -92,29 +93,36 @@ func (c workContact) find(ws string, e companydata.ControlEmployee) (state.Contr
 }
 
 func (c workContact) workspaceOf(id string) protocol.Workspace {
-	for _, w := range c.app.Workspaces.Get() {
-		if w.ID == id && id != "" {
-			return w
+	if id == "" {
+		return protocol.Workspace{}
+	}
+	ws := c.app.Workspaces.Get()
+	for i := range ws {
+		if ws[i].ID == id {
+			return ws[i]
 		}
 	}
 	return protocol.Workspace{}
 }
 
 func (c workContact) session(id string) protocol.SessionSnapshot {
-	for _, a := range c.app.Sessions.Get() {
-		if a.ID == id && id != "" {
-			return a
-		}
+	if a := c.app.Session(id); a != nil {
+		return *a
 	}
 	return protocol.SessionSnapshot{}
 }
 
 // sessions are the ones the user can talk to in workspace ws, the latest first (tracked).
 func (c workContact) sessions(ws string) []protocol.SessionSnapshot {
+	if ws == "" {
+		return nil
+	}
 	var out []protocol.SessionSnapshot
-	for _, a := range c.app.Sessions.Get() {
-		if a.WorkspaceID == ws && ws != "" && !a.Archived && a.ParentSessionID == "" {
-			out = append(out, a)
+	sessions := c.app.Sessions.Get()
+	for i := range sessions {
+		a := &sessions[i]
+		if a.WorkspaceID == ws && !a.Archived && a.ParentSessionID == "" {
+			out = append(out, *a)
 		}
 	}
 	slices.SortStableFunc(out, func(a, b protocol.SessionSnapshot) int { return b.CreatedAt.Compare(a.CreatedAt) })

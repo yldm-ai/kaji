@@ -22,10 +22,14 @@ func (c *wsClient) forReader(msgType websocket.MessageType, data []byte) []byte 
 	if msgType != websocket.MessageText || !c.onlyReads() || !fromConversation(data) {
 		return data
 	}
-	return []byte(protocol.MaskKeys(string(data)))
+	return protocol.MaskKeysBytes(data)
 }
 
-var sessionFrame = []byte(`{"type":"session","payload":{"type":"`)
+var (
+	sessionFrame       = []byte(`{"type":"session","payload":{"type":"`)
+	conversationTagSes = []byte("session")
+	conversationTagSwm = []byte("swarm")
+)
 
 // fromConversation reports whether a frame holds messages, titles, requests or tool calls of sessions. Files and diffs go as they are: a reader may open them, and clients count on their length.
 func fromConversation(frame []byte) bool {
@@ -33,8 +37,11 @@ func fromConversation(frame []byte) bool {
 	if !ok {
 		return false
 	}
-	name, _, _ := bytes.Cut(rest, []byte{'"'})
-	return bytes.Contains(name, []byte("session")) || bytes.HasPrefix(name, []byte("swarm"))
+	name := rest
+	if q := bytes.IndexByte(rest, '"'); q >= 0 {
+		name = rest[:q]
+	}
+	return bytes.Contains(name, conversationTagSes) || bytes.HasPrefix(name, conversationTagSwm)
 }
 
 // readerEvent is ev for clients that only read: a key that is still being written is held back until it can be masked. It returns nil when nothing is left to say yet.

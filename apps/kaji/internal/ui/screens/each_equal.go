@@ -92,7 +92,9 @@ func EqualWorkspace(a, b protocol.Workspace) bool {
 		a.BoardCardID == b.BoardCardID &&
 		a.Muted == b.Muted &&
 		EqualTimePtr(a.MutedUntil, b.MutedUntil) &&
-		a.Color == b.Color
+		a.Color == b.Color &&
+		a.Topic == b.Topic &&
+		a.TopicSource == b.TopicSource
 }
 
 func EqualArenaGroupView(a, b ArenaGroupView) bool {
@@ -109,6 +111,7 @@ func equalUsageSnapshot(a, b protocol.UsageSnapshot) bool {
 		a.UsedPercent == b.UsedPercent &&
 		a.CostUSD == b.CostUSD &&
 		a.CostUnknown == b.CostUnknown &&
+		a.AccountCost == b.AccountCost &&
 		a.InputTokens == b.InputTokens &&
 		a.OutputToken == b.OutputToken &&
 		a.Sessions == b.Sessions &&
@@ -430,7 +433,7 @@ func EqualBot(a, b protocol.Bot) bool {
 }
 
 func EqualBotGroup(a, b protocol.BotGroup) bool {
-	return a.ID == b.ID &&
+	return a.ID == b.ID && a.ProjectKey() == b.ProjectKey() &&
 		a.Name == b.Name &&
 		a.Description == b.Description &&
 		slices.Equal(a.MemberBotIDs, b.MemberBotIDs) &&

@@ -18,6 +18,80 @@ func dispatchHome(t *testing.T, disk mapBackend) *HomeState {
 	return s.Home
 }
 
+func TestProjectTeamTasks(t *testing.T) {
+	s := dispatchHome(t, mapBackend{}).app
+	id := "a"
+	group := protocol.BotGroup{ID: "team", ProjectID: &id}
+	s.Boards = newBoardsState(s.Scope, s)
+	s.Workspaces.Set([]protocol.Workspace{{ID: "w", ProjectID: id}, {ID: "other", ProjectID: "b"}, {ID: "old", ProjectID: id, Archived: true}})
+	labels := map[string]string{"kaji.project_team": "team", "kaji.bot_handle": "dev"}
+	s.Sessions.Set([]protocol.SessionSnapshot{{ID: "one", WorkspaceID: "w", Labels: labels}, {ID: "two", WorkspaceID: "w", Labels: labels, Status: protocol.SessionStatusRunning, UpdatedAt: time.Now()}, {ID: "three", WorkspaceID: "other", Labels: labels}, {ID: "four", WorkspaceID: "old", Labels: labels}})
+	tasks := s.ProjectTeamTasks(group)
+	if len(tasks) != 1 || tasks[0].SessionID != "two" || tasks[0].Status != protocol.BoardInProgress || tasks[0].Reviewable {
+		t.Fatalf("tasks: %+v", tasks)
+	}
+}
+
+func TestProjectTeamTaskTitles(t *testing.T) {
+	s := dispatchHome(t, mapBackend{}).app
+	s.Boards = newBoardsState(s.Scope, s)
+	id := "atlas"
+	group := protocol.BotGroup{ID: "team", ProjectID: &id}
+	labels := map[string]string{"kaji.project_team": group.ID}
+	s.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "first", Title: "Release checklist", Labels: labels}, {ID: "b", WorkspaceID: "second", Title: "Review rollback", Labels: labels}})
+	first := protocol.Workspace{ID: "first", ProjectID: id, Cwd: "/src/atlas", Title: "atlas"}
+	second := protocol.Workspace{ID: "second", ProjectID: id, Cwd: "/src/atlas", Title: "main", Branch: "main"}
+	s.Workspaces.Set([]protocol.Workspace{first, second})
+	tasks := s.ProjectTeamTasks(group)
+	if len(tasks) != 2 || tasks[0].Title != "Release checklist" || tasks[1].Title != "Review rollback" {
+		t.Fatalf("the directory or branch hid the task: %+v", tasks)
+	}
+	first.TitleSource = protocol.TitleSourceUser
+	second.Title = "Release approval"
+	s.Workspaces.Set([]protocol.Workspace{first, second})
+	tasks = s.ProjectTeamTasks(group)
+	if len(tasks) != 2 || tasks[0].Title != first.Title || tasks[1].Title != second.Title {
+		t.Fatalf("a session replaced a named workspace: %+v", tasks)
+	}
+}
+
+func TestProjectTeamDispatch(t *testing.T) {
+	h := dispatchHome(t, mapBackend{})
+	s := h.app
+	info := s.ServerInfo.GetUntracked()
+	info.Features.BotSessions = true
+	info.Features.ProjectTeams = true
+	s.ServerInfo.Set(info)
+	s.Bots.Bots.Set([]protocol.Bot{{ID: "main", IsPrimary: true, Provider: "demo"}, {ID: "lead", Provider: "demo"}, {ID: "dev", Provider: "demo"}})
+	id := "a"
+	s.Bots.Groups.Set([]protocol.BotGroup{{ID: "team", ProjectID: &id, MemberBotIDs: []string{"dev", "lead"}, LeadBotID: "lead"}})
+	s.Projects.Set([]protocol.Project{{ID: "a", Path: "/a", IsGitRepo: true}, {ID: "b", Path: "/b", IsGitRepo: true}})
+	if !s.ProjectWorktreePreference("/a") || s.ProjectWorktreePreference("/b") {
+		t.Fatal("only team projects start in isolation")
+	}
+	s.RememberProjectWorktree("/a", false)
+	if s.ProjectWorktreePreference("/a") {
+		t.Fatal("the team overrode an explicit checkout choice")
+	}
+	h.SetDraft("Build")
+	first, ok := h.takeDispatch()
+	if !ok || first.BotID != "lead" {
+		t.Fatalf("first bot=%q", first.BotID)
+	}
+	h.ChooseBot(s.Bots.Bots.GetUntracked()[2])
+	h.SetDraft("Review")
+	second, ok := h.takeDispatch()
+	if !ok || second.BotID != "dev" {
+		t.Fatalf("picked bot=%q", second.BotID)
+	}
+	h.SetProject("b")
+	h.SetDraft("Other")
+	third, ok := h.takeDispatch()
+	if !ok || third.BotID != "main" {
+		t.Fatalf("other project got %q", third.BotID)
+	}
+}
+
 func TestSessionRecipientStaysWithReceipt(t *testing.T) {
 	h := dispatchHome(t, mapBackend{})
 	s := h.app

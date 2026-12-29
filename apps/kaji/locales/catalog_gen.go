@@ -677,6 +677,12 @@ var Parameters = map[string][]string{
 	"SavedPromptMissing":                {"fields"},
 	"SavedPromptDeleteTitle":            {"name"},
 	"SavedPromptResetTitle":             {"name"},
+	"SavedPromptNotPicture":             {"name"},
+	"SavedPromptImported":               {"count"},
+	"SavedPromptImportFailed":           {"error_"},
+	"SavedPromptFileTooLarge":           {"name", "limit"},
+	"SavedPromptReplaceTitle":           {"count"},
+	"SavedPromptReplaceDetail":          {"names"},
 	"PromptLinkHiddenStripped":          {"count"},
 	"PromptLinkTooLong":                 {"limit"},
 	"PromptLinkAddProject":              {"repo"},
@@ -975,10 +981,12 @@ var Parameters = map[string][]string{
 	"CloudflareNotForgotten":            {"reason"},
 	"CloudflareNotRead":                 {"reason"},
 	"CallPanel":                         {"name"},
+	"CallReturn":                        {"name"},
 	"PullsMergeableCount":               {"count"},
 	"PullsConflictCount":                {"count"},
 	"PullsStaleCount":                   {"count"},
 	"PullsTotalCount":                   {"count"},
+	"PullsOpenNumber":                   {"number", "repository"},
 	"PullsReadFailed":                   {"project"},
 	"PullsReviewRounds":                 {"count", "forge"},
 	"PullsFiles":                        {"count"},
@@ -1514,6 +1522,12 @@ type Translation struct {
 	SavedPromptMissing                func(fields string) string
 	SavedPromptDeleteTitle            func(name string) string
 	SavedPromptResetTitle             func(name string) string
+	SavedPromptNotPicture             func(name string) string
+	SavedPromptImported               func(count int) string
+	SavedPromptImportFailed           func(error_ string) string
+	SavedPromptFileTooLarge           func(name string, limit string) string
+	SavedPromptReplaceTitle           func(count int) string
+	SavedPromptReplaceDetail          func(names string) string
 	PromptLinkHiddenStripped          func(count int) string
 	PromptLinkTooLong                 func(limit string) string
 	PromptLinkAddProject              func(repo string) string
@@ -1812,10 +1826,12 @@ type Translation struct {
 	CloudflareNotForgotten            func(reason string) string
 	CloudflareNotRead                 func(reason string) string
 	CallPanel                         func(name string) string
+	CallReturn                        func(name string) string
 	PullsMergeableCount               func(count int) string
 	PullsConflictCount                func(count int) string
 	PullsStaleCount                   func(count int) string
 	PullsTotalCount                   func(count int) string
+	PullsOpenNumber                   func(number string, repository string) string
 	PullsReadFailed                   func(project string) string
 	PullsReviewRounds                 func(count int, forge string) string
 	PullsFiles                        func(count int) string
@@ -3358,6 +3374,7 @@ const (
 	textTimelineJumpToPrompt
 	textTimelineNoPrompts
 	textWorkspaceMarkRead
+	textWorkspaceMarkAllRead
 	textWorkspaceMarkUnread
 	textInboxNeedsYou
 	textInboxDrafts
@@ -4413,6 +4430,16 @@ const (
 	textSavedPromptSaveAs
 	textSavedPromptDeleteDescription
 	textSavedPromptResetDescription
+	textSavedPromptTypeDate
+	textSavedPromptTypeFile
+	textSavedPromptTypeImage
+	textSavedPromptAddFiles
+	textSavedPromptAddPictures
+	textSavedPromptNoPicture
+	textSavedPromptDefaultNone
+	textSavedPromptExport
+	textSavedPromptImport
+	textSavedPromptReplace
 	textPromptLinkOnlyHidden
 	textPromptLinkBadRepo
 	textPromptLinkNoWorkspace
@@ -5011,8 +5038,16 @@ const (
 	textRemoteDesktopSimulators
 	textRemoteSimulatorShutDown
 	textRemoteSimulatorForeign
+	textRemoteOpenWindows
+	textRemoteWindowsNone
+	textRemoteWindowMinimized
 	textRemoteDeviceMenu
 	textRemoteDeviceShot
+	textRemoteDeviceHome
+	textRemoteDeviceBack
+	textRemoteDeviceRecents
+	textRemoteDevicePower
+	textRemoteDeviceShake
 	textRemoteDeviceTurn
 	textRemoteDeviceVolumeUp
 	textRemoteDeviceVolumeDown
@@ -5059,6 +5094,8 @@ const (
 	textRemoteDesktopBeingControlled
 	textSettingsRemoteDesktop
 	textSettingsRemoteDesktopDetail
+	textSettingsRemoteDesktopLocksAgain
+	textSettingsRemoteDesktopLocksAgainDetail
 	textSettingsSessionComputerUse
 	textSettingsSessionComputerUseDetail
 	textSettingsComputerUseAsks
@@ -6094,6 +6131,7 @@ const (
 	textPhControlSun
 	textPhControlDiscard
 	textPhSessionsAll
+	textPhSessionsActive
 	textPhSessionsNeedsInput
 	textPhSessionsDone
 	textPhSessionsWaiting
@@ -6355,8 +6393,14 @@ const (
 	textCallSpeakerOn
 	textCallMicOff
 	textCallMicOn
+	textCallInterrupt
+	textCallShrink
 	textCallHasMicrophone
 	textPhoneDemoStart
+	textPhoneStartBroken
+	textPhoneStartSafeWhat
+	textPhoneStartSafely
+	textPhoneStartNormally
 	textPhoneDemo
 	textPhoneDemoLeave
 	textWritingHeading
@@ -6377,6 +6421,10 @@ const (
 	textPullsRefresh
 	textPullsSearch
 	textPullsLoading
+	textPullsSearchHint
+	textPullsElsewhere
+	textPullsStateMerged
+	textPullsStateClosed
 	textPullsEmpty
 	textPullsEmptyDetail
 	textPullsNoMatch
@@ -7931,6 +7979,7 @@ var keyOfText = [numTexts]string{
 	"timelineJumpToPrompt",
 	"timelineNoPrompts",
 	"workspaceMarkRead",
+	"workspaceMarkAllRead",
 	"workspaceMarkUnread",
 	"inboxNeedsYou",
 	"inboxDrafts",
@@ -8986,6 +9035,16 @@ var keyOfText = [numTexts]string{
 	"savedPromptSaveAs",
 	"savedPromptDeleteDescription",
 	"savedPromptResetDescription",
+	"savedPromptTypeDate",
+	"savedPromptTypeFile",
+	"savedPromptTypeImage",
+	"savedPromptAddFiles",
+	"savedPromptAddPictures",
+	"savedPromptNoPicture",
+	"savedPromptDefaultNone",
+	"savedPromptExport",
+	"savedPromptImport",
+	"savedPromptReplace",
 	"promptLinkOnlyHidden",
 	"promptLinkBadRepo",
 	"promptLinkNoWorkspace",
@@ -9584,8 +9643,16 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopSimulators",
 	"remoteSimulatorShutDown",
 	"remoteSimulatorForeign",
+	"remoteOpenWindows",
+	"remoteWindowsNone",
+	"remoteWindowMinimized",
 	"remoteDeviceMenu",
 	"remoteDeviceShot",
+	"remoteDeviceHome",
+	"remoteDeviceBack",
+	"remoteDeviceRecents",
+	"remoteDevicePower",
+	"remoteDeviceShake",
 	"remoteDeviceTurn",
 	"remoteDeviceVolumeUp",
 	"remoteDeviceVolumeDown",
@@ -9632,6 +9699,8 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopBeingControlled",
 	"settingsRemoteDesktop",
 	"settingsRemoteDesktopDetail",
+	"settingsRemoteDesktopLocksAgain",
+	"settingsRemoteDesktopLocksAgainDetail",
 	"settingsSessionComputerUse",
 	"settingsSessionComputerUseDetail",
 	"settingsComputerUseAsks",
@@ -10667,6 +10736,7 @@ var keyOfText = [numTexts]string{
 	"phControlSun",
 	"phControlDiscard",
 	"phSessionsAll",
+	"phSessionsActive",
 	"phSessionsNeedsInput",
 	"phSessionsDone",
 	"phSessionsWaiting",
@@ -10928,8 +10998,14 @@ var keyOfText = [numTexts]string{
 	"callSpeakerOn",
 	"callMicOff",
 	"callMicOn",
+	"callInterrupt",
+	"callShrink",
 	"callHasMicrophone",
 	"phoneDemoStart",
+	"phoneStartBroken",
+	"phoneStartSafeWhat",
+	"phoneStartSafely",
+	"phoneStartNormally",
 	"phoneDemo",
 	"phoneDemoLeave",
 	"writingHeading",
@@ -10950,6 +11026,10 @@ var keyOfText = [numTexts]string{
 	"pullsRefresh",
 	"pullsSearch",
 	"pullsLoading",
+	"pullsSearchHint",
+	"pullsElsewhere",
+	"pullsStateMerged",
+	"pullsStateClosed",
 	"pullsEmpty",
 	"pullsEmptyDetail",
 	"pullsNoMatch",
@@ -12502,6 +12582,7 @@ Retry
 Jump to prompt
 No prompts yet
 Mark as read
+Mark all as read
 Mark as unread
 Needs you
 Drafts
@@ -13557,6 +13638,16 @@ Open a workspace to run a prompt
 Save as prompt…
 The prompt is removed from this host for every client.
 Your edits to this built-in prompt are discarded.
+Date
+File
+Picture
+Add files
+Add pictures
+There is no picture in the clipboard
+None
+Save as file
+Import
+Replace
 This link's prompt holds only hidden characters
 This link names a repository Kaji cannot read
 Open a project to use this prompt link
@@ -14155,8 +14246,16 @@ The computer's screen is visible again.
 Simulators
 Shut down
 Kaji didn't start this one, so something else may be using it.
+Open windows
+No window is open.
+minimized
 Device
 Save a screenshot
+Home
+Back
+Recent apps
+Power
+Shake
 Turn left
 Volume up
 Volume down
@@ -14203,6 +14302,8 @@ Disconnect
 This computer is being controlled remotely
 Allow remote control
 Paired devices with manage access can see this computer's screen and use its mouse and keyboard
+Lock again after remote control
+If another device unlocked this computer, it is locked half a minute after that device has left
 Let sessions control this computer
 Sessions and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one does
 Ask before a session uses an app
@@ -15238,6 +15339,7 @@ Sat
 Sun
 Discard this task?
 All sessions
+Active
 Needs input
 Done
 Waiting
@@ -15499,8 +15601,14 @@ Turn speaker off
 Turn speaker on
 Mute microphone
 Unmute microphone
+Stop speaking
+Keep the call in a bar
 The voice call is using the microphone
 Try it without a computer
+Kaji keeps closing while it starts
+A safe start connects to no computer by itself and opens no conversation. Nothing is deleted, and the next start is a normal one.
+Start safely
+Start normally
 This is a demo
 Leave
 Heading
@@ -15521,11 +15629,15 @@ Stale
 Read pull requests again
 Search pull requests
 Reading pull requests…
+Title, #number or address
+No project on this computer has this repository
+Merged
+Closed
 No open pull requests
 Open pull requests of the projects on this computer show here.
 No pull request matches these filters
 Not connected to this computer
-Only the newest 30 pull requests of each repository are listed.
+Only the newest 30 pull requests of each repository are listed. The search opens any other by its number or address.
 Choose a pull request to read it
 Draft
 Review required
@@ -17073,6 +17185,7 @@ Codex を実行するシェルで KAJI_MCP_TOKEN をエクスポートしたま�
 プロンプトへ移動
 プロンプトはまだありません
 既読にする
+すべて既読にする
 未読にする
 対応待ち
 下書き
@@ -18128,6 +18241,16 @@ Kaji に共有
 プロンプトとして保存…
 このプロンプトはこのホストから削除され、すべてのクライアントで使えなくなります。
 この組み込みプロンプトへの編集は破棄されます。
+日付
+ファイル
+画像
+ファイルを追加
+画像を追加
+クリップボードに画像がありません
+なし
+ファイルとして保存
+読み込む
+置き換える
 このリンクのプロンプトには不可視文字しか含まれていません
 このリンクのリポジトリを読み取れません
 このプロンプトリンクを使うにはプロジェクトを開いてください
@@ -18726,8 +18849,16 @@ URL をコピー
 シミュレータ
 終了
 Kaji が起動したものではないため、ほかで使用中かもしれません。
+開いているウィンドウ
+開いているウィンドウはありません。
+最小化
 デバイス
 スクリーンショットを保存
+ホーム
+戻る
+最近使ったアプリ
+電源ボタン
+シェイク
 左に回転
 音量を上げる
 音量を下げる
@@ -18774,6 +18905,8 @@ Kaji が起動したものではないため、ほかで使用中かもしれま
 このコンピュータはリモート操作されています
 リモート操作を許可
 管理権限を持つペアリング済みのデバイスが、このコンピュータの画面を見てマウスとキーボードを操作できます
+リモート操作の後に再びロック
+別のデバイスがこのコンピュータのロックを解除した場合、そのデバイスが離れて 30 秒後に再びロックします
 セッションにこのコンピュータの操作を許可
 セッションとボットが画面を見てマウスとキーボードを操作できます。操作中は画面上部にドットが表示されます
 セッションがアプリを使う前に確認
@@ -19809,6 +19942,7 @@ https:// または http:// で始まるアドレスを入力してください
 日曜
 このタスクを破棄しますか？
 すべてのセッション
+アクティブ
 要対応
 完了
 待機中
@@ -20070,8 +20204,14 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 スピーカーをオン
 マイクをミュート
 マイクのミュートを解除
+読み上げを止める
+通話を小さく表示
 音声通話がマイクを使用中です
 コンピューターなしで試す
+Kaji が起動中に繰り返し終了しています
+セーフスタートでは、コンピューターへの自動接続も会話の表示も行いません。何も削除されず、次回は通常どおり起動します。
+セーフスタート
+通常どおり起動
 これはデモです
 終了
 見出し
@@ -20092,11 +20232,15 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 プルリクエストを再読み込み
 プルリクエストを検索
 プルリクエストを読み込み中…
+タイトル、#番号、またはアドレス
+このリポジトリのプロジェクトはこのコンピューターにありません
+マージ済み
+クローズ済み
 オープンなプルリクエストはありません
 このコンピューターのプロジェクトのオープンなプルリクエストがここに表示されます。
 条件に合うプルリクエストはありません
 このコンピューターに接続していません
-リポジトリごとに最新の 30 件だけを表示しています。
+リポジトリごとに最新の 30 件だけを表示しています。ほかは検索に番号かアドレスを入力すると開けます。
 プルリクエストを選ぶと内容が表示されます
 ドラフト
 レビュー待ち
@@ -20128,7 +20272,7 @@ CI チェックが失敗しました
 その他
 すべてのタスク
 概要に戻る
-すべてのコンピュータ
+すべてのコンピューター
 どのコンピューターでもサインインしていません
 `)
 
@@ -21644,6 +21788,7 @@ Codex CLI
 跳转到提示词
 还没有提示词
 标记为已读
+全部标记为已读
 标记为未读
 待处理
 草稿
@@ -22699,6 +22844,16 @@ Kaji 自带同名技能
 另存为提示词…
 该提示词将从本主机删除，所有客户端都会失去它。
 你对这个内置提示词的修改将被丢弃。
+日期
+文件
+图片
+添加文件
+添加图片
+剪贴板里没有图片
+无
+保存为文件
+导入
+替换
 该链接的提示词只包含隐藏字符
 该链接指向的仓库无法识别
 请先打开一个项目再使用该提示词链接
@@ -23297,8 +23452,16 @@ Webhook 地址
 模拟器
 关机
 它不是由 Kaji 启动的，可能正被其他程序使用。
+打开的窗口
+没有打开的窗口。
+已最小化
 设备
 保存截图
+主屏幕
+返回
+最近使用的应用
+电源键
+摇一摇
 向左旋转
 调高音量
 调低音量
@@ -23345,6 +23508,8 @@ Webhook 地址
 正在被远程控制
 允许远程控制
 已配对且有管理权限的设备可以查看这台电脑的屏幕并操作鼠标和键盘
+远程控制结束后重新锁定
+如果这台电脑是由其他设备解锁的，该设备离开半分钟后会重新锁定
 允许会话操作这台电脑
 会话和机器人可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点
 会话使用应用前先询问
@@ -24380,6 +24545,7 @@ Kaji 运行时，会话需要你就会在此设备上通知。
 周日
 丢弃这个任务？
 所有会话
+活跃
 需要输入
 已完成
 等待中
@@ -24641,8 +24807,14 @@ CPU 上限
 打开扬声器
 麦克风静音
 取消麦克风静音
+打断发言
+把通话缩小
 语音通话正在使用麦克风
 不连接电脑，先试一试
+Kaji 多次在启动时退出
+安全启动不会自动连接电脑，也不会打开会话。不会删除任何内容，下次仍按正常方式启动。
+安全启动
+正常启动
 这是演示
 退出
 标题
@@ -24663,11 +24835,15 @@ Pull Requests
 重新读取 Pull Requests
 搜索 Pull Requests
 正在读取 Pull Requests…
+标题、#编号或网址
+这台电脑上没有该仓库的项目
+已合并
+已关闭
 没有打开的 Pull Request
 这台机器上各项目打开的 Pull Request 会显示在这里。
 没有符合筛选条件的 Pull Request
 未连接到这台机器
-每个仓库只列出最新的 30 个 Pull Request。
+每个仓库只列出最新的 30 个 Pull Request。在搜索中输入编号或网址即可打开其他的。
 选择一个 Pull Request 查看内容
 草稿
 待评审
@@ -25278,6 +25454,12 @@ func init() {
 		i18n.MessageSpec{Key: "savedPromptMissing", Params: []i18n.Param{{Name: "fields", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "savedPromptDeleteTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "savedPromptResetTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "savedPromptNotPicture", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "savedPromptImported", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "savedPromptImportFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "savedPromptFileTooLarge", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "savedPromptReplaceTitle", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "savedPromptReplaceDetail", Params: []i18n.Param{{Name: "names", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "promptLinkHiddenStripped", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "promptLinkTooLong", Params: []i18n.Param{{Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "promptLinkAddProject", Params: []i18n.Param{{Name: "repo", Kind: i18n.ParamString}}},
@@ -25576,10 +25758,12 @@ func init() {
 		i18n.MessageSpec{Key: "cloudflareNotForgotten", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "cloudflareNotRead", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "callPanel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "callReturn", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pullsMergeableCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "pullsConflictCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "pullsStaleCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "pullsTotalCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "pullsOpenNumber", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamString}, {Name: "repository", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pullsReadFailed", Params: []i18n.Param{{Name: "project", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pullsReviewRounds", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "forge", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pullsFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -27146,6 +27330,24 @@ func Supply(lang string, t Translation) {
 	if t.SavedPromptResetTitle != nil {
 		s.SavedPromptResetTitle = t.SavedPromptResetTitle
 	}
+	if t.SavedPromptNotPicture != nil {
+		s.SavedPromptNotPicture = t.SavedPromptNotPicture
+	}
+	if t.SavedPromptImported != nil {
+		s.SavedPromptImported = t.SavedPromptImported
+	}
+	if t.SavedPromptImportFailed != nil {
+		s.SavedPromptImportFailed = t.SavedPromptImportFailed
+	}
+	if t.SavedPromptFileTooLarge != nil {
+		s.SavedPromptFileTooLarge = t.SavedPromptFileTooLarge
+	}
+	if t.SavedPromptReplaceTitle != nil {
+		s.SavedPromptReplaceTitle = t.SavedPromptReplaceTitle
+	}
+	if t.SavedPromptReplaceDetail != nil {
+		s.SavedPromptReplaceDetail = t.SavedPromptReplaceDetail
+	}
 	if t.PromptLinkHiddenStripped != nil {
 		s.PromptLinkHiddenStripped = t.PromptLinkHiddenStripped
 	}
@@ -28040,6 +28242,9 @@ func Supply(lang string, t Translation) {
 	if t.CallPanel != nil {
 		s.CallPanel = t.CallPanel
 	}
+	if t.CallReturn != nil {
+		s.CallReturn = t.CallReturn
+	}
 	if t.PullsMergeableCount != nil {
 		s.PullsMergeableCount = t.PullsMergeableCount
 	}
@@ -28051,6 +28256,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PullsTotalCount != nil {
 		s.PullsTotalCount = t.PullsTotalCount
+	}
+	if t.PullsOpenNumber != nil {
+		s.PullsOpenNumber = t.PullsOpenNumber
 	}
 	if t.PullsReadFailed != nil {
 		s.PullsReadFailed = t.PullsReadFailed
@@ -51793,6 +52001,13 @@ func WorkspaceMarkRead(cx *core.Scope) string { return textFor(cx, textWorkspace
 // WorkspaceMarkRead is the package's WorkspaceMarkRead in the language of msgs.
 func (msgs Messages) WorkspaceMarkRead() string { return msgs.text(textWorkspaceMarkRead) }
 
+// WorkspaceMarkAllRead says "Mark all as read"
+// in the language the app shows under cx.
+func WorkspaceMarkAllRead(cx *core.Scope) string { return textFor(cx, textWorkspaceMarkAllRead) }
+
+// WorkspaceMarkAllRead is the package's WorkspaceMarkAllRead in the language of msgs.
+func (msgs Messages) WorkspaceMarkAllRead() string { return msgs.text(textWorkspaceMarkAllRead) }
+
 // WorkspaceMarkUnread says "Mark as unread"
 // in the language the app shows under cx.
 func WorkspaceMarkUnread(cx *core.Scope) string { return textFor(cx, textWorkspaceMarkUnread) }
@@ -72641,6 +72856,404 @@ func (msgs Messages) SavedPromptResetDescription() string {
 	return msgs.text(textSavedPromptResetDescription)
 }
 
+// SavedPromptTypeDate says "Date"
+// in the language the app shows under cx.
+func SavedPromptTypeDate(cx *core.Scope) string { return textFor(cx, textSavedPromptTypeDate) }
+
+// SavedPromptTypeDate is the package's SavedPromptTypeDate in the language of msgs.
+func (msgs Messages) SavedPromptTypeDate() string { return msgs.text(textSavedPromptTypeDate) }
+
+// SavedPromptTypeFile says "File"
+// in the language the app shows under cx.
+func SavedPromptTypeFile(cx *core.Scope) string { return textFor(cx, textSavedPromptTypeFile) }
+
+// SavedPromptTypeFile is the package's SavedPromptTypeFile in the language of msgs.
+func (msgs Messages) SavedPromptTypeFile() string { return msgs.text(textSavedPromptTypeFile) }
+
+// SavedPromptTypeImage says "Picture"
+// in the language the app shows under cx.
+func SavedPromptTypeImage(cx *core.Scope) string { return textFor(cx, textSavedPromptTypeImage) }
+
+// SavedPromptTypeImage is the package's SavedPromptTypeImage in the language of msgs.
+func (msgs Messages) SavedPromptTypeImage() string { return msgs.text(textSavedPromptTypeImage) }
+
+// SavedPromptAddFiles says "Add files"
+// in the language the app shows under cx.
+func SavedPromptAddFiles(cx *core.Scope) string { return textFor(cx, textSavedPromptAddFiles) }
+
+// SavedPromptAddFiles is the package's SavedPromptAddFiles in the language of msgs.
+func (msgs Messages) SavedPromptAddFiles() string { return msgs.text(textSavedPromptAddFiles) }
+
+// SavedPromptAddPictures says "Add pictures"
+// in the language the app shows under cx.
+func SavedPromptAddPictures(cx *core.Scope) string { return textFor(cx, textSavedPromptAddPictures) }
+
+// SavedPromptAddPictures is the package's SavedPromptAddPictures in the language of msgs.
+func (msgs Messages) SavedPromptAddPictures() string { return msgs.text(textSavedPromptAddPictures) }
+
+// SavedPromptNotPicture says "{name} is not a picture"
+// in the language the app shows under cx.
+func SavedPromptNotPicture(cx *core.Scope, name string) string {
+	return For(cx).SavedPromptNotPicture(name)
+}
+
+// SavedPromptNotPicture is the package's SavedPromptNotPicture in the language of msgs.
+func (msgs Messages) SavedPromptNotPicture(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptNotPicture(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "savedPromptNotPicture", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SavedPromptNotPicture; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "savedPromptNotPicture", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SavedPromptNotPicture; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " is not a picture"
+		case "ja":
+			return name + " は画像ではありません"
+		case "zh-Hans":
+			return name + " 不是图片"
+		}
+	}
+}
+
+// SavedPromptNoPicture says "There is no picture in the clipboard"
+// in the language the app shows under cx.
+func SavedPromptNoPicture(cx *core.Scope) string { return textFor(cx, textSavedPromptNoPicture) }
+
+// SavedPromptNoPicture is the package's SavedPromptNoPicture in the language of msgs.
+func (msgs Messages) SavedPromptNoPicture() string { return msgs.text(textSavedPromptNoPicture) }
+
+// SavedPromptDefaultNone says "None"
+// in the language the app shows under cx.
+func SavedPromptDefaultNone(cx *core.Scope) string { return textFor(cx, textSavedPromptDefaultNone) }
+
+// SavedPromptDefaultNone is the package's SavedPromptDefaultNone in the language of msgs.
+func (msgs Messages) SavedPromptDefaultNone() string { return msgs.text(textSavedPromptDefaultNone) }
+
+// SavedPromptExport says "Save as file"
+// in the language the app shows under cx.
+func SavedPromptExport(cx *core.Scope) string { return textFor(cx, textSavedPromptExport) }
+
+// SavedPromptExport is the package's SavedPromptExport in the language of msgs.
+func (msgs Messages) SavedPromptExport() string { return msgs.text(textSavedPromptExport) }
+
+// SavedPromptImport says "Import"
+// in the language the app shows under cx.
+func SavedPromptImport(cx *core.Scope) string { return textFor(cx, textSavedPromptImport) }
+
+// SavedPromptImport is the package's SavedPromptImport in the language of msgs.
+func (msgs Messages) SavedPromptImport() string { return msgs.text(textSavedPromptImport) }
+
+// SavedPromptImported says "{count, plural, one {Imported # prompt} other {Imported # prompts}}"
+// in the language the app shows under cx.
+func SavedPromptImported(cx *core.Scope, count int) string { return For(cx).SavedPromptImported(count) }
+
+// SavedPromptImported is the package's SavedPromptImported in the language of msgs.
+func (msgs Messages) SavedPromptImported(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptImported(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "savedPromptImported", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SavedPromptImported; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "savedPromptImported", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SavedPromptImported; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Imported ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" prompt")
+			default:
+				b.WriteString("Imported ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" prompts")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のプロンプトを読み込みました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("已导入 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个提示词")
+			}
+			return b.String()
+		}
+	}
+}
+
+// SavedPromptImportFailed says "Nothing was imported: {error}"
+// in the language the app shows under cx.
+func SavedPromptImportFailed(cx *core.Scope, error_ string) string {
+	return For(cx).SavedPromptImportFailed(error_)
+}
+
+// SavedPromptImportFailed is the package's SavedPromptImportFailed in the language of msgs.
+func (msgs Messages) SavedPromptImportFailed(error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptImportFailed(error_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "savedPromptImportFailed", error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SavedPromptImportFailed; f != nil {
+					return f(error_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "savedPromptImportFailed", error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SavedPromptImportFailed; f != nil {
+					return f(error_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Nothing was imported: " + msgs.arg(error_)
+		case "ja":
+			return "読み込めませんでした: " + error_
+		case "zh-Hans":
+			return "没有导入：" + error_
+		}
+	}
+}
+
+// SavedPromptFileTooLarge says "{name} is larger than the {limit} of a prompt file"
+// in the language the app shows under cx.
+func SavedPromptFileTooLarge(cx *core.Scope, name string, limit string) string {
+	return For(cx).SavedPromptFileTooLarge(name, limit)
+}
+
+// SavedPromptFileTooLarge is the package's SavedPromptFileTooLarge in the language of msgs.
+func (msgs Messages) SavedPromptFileTooLarge(name string, limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptFileTooLarge(name, limit))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "savedPromptFileTooLarge", name, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SavedPromptFileTooLarge; f != nil {
+					return f(name, limit)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "savedPromptFileTooLarge", name, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SavedPromptFileTooLarge; f != nil {
+					return f(name, limit)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " is larger than the " + msgs.arg(limit) + " of a prompt file"
+		case "ja":
+			return name + " はプロンプトファイルの上限 " + limit + " を超えています"
+		case "zh-Hans":
+			return name + " 超过了提示词文件的上限 " + limit
+		}
+	}
+}
+
+// SavedPromptReplaceTitle says "{count, plural, one {Replace # prompt?} other {Replace # prompts?}}"
+// in the language the app shows under cx.
+func SavedPromptReplaceTitle(cx *core.Scope, count int) string {
+	return For(cx).SavedPromptReplaceTitle(count)
+}
+
+// SavedPromptReplaceTitle is the package's SavedPromptReplaceTitle in the language of msgs.
+func (msgs Messages) SavedPromptReplaceTitle(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptReplaceTitle(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "savedPromptReplaceTitle", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SavedPromptReplaceTitle; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "savedPromptReplaceTitle", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SavedPromptReplaceTitle; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Replace ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" prompt?")
+			default:
+				b.WriteString("Replace ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" prompts?")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のプロンプトを置き換えますか?")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("替换 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个提示词？")
+			}
+			return b.String()
+		}
+	}
+}
+
+// SavedPromptReplaceDetail says "This host already has {names}. The files take their place."
+// in the language the app shows under cx.
+func SavedPromptReplaceDetail(cx *core.Scope, names string) string {
+	return For(cx).SavedPromptReplaceDetail(names)
+}
+
+// SavedPromptReplaceDetail is the package's SavedPromptReplaceDetail in the language of msgs.
+func (msgs Messages) SavedPromptReplaceDetail(names string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptReplaceDetail(names))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "savedPromptReplaceDetail", names); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SavedPromptReplaceDetail; f != nil {
+					return f(names)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "savedPromptReplaceDetail", names); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SavedPromptReplaceDetail; f != nil {
+					return f(names)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This host already has " + msgs.arg(names) + ". The files take their place."
+		case "ja":
+			return "このホストには " + names + " がすでにあります。ファイルの内容に置き換わります。"
+		case "zh-Hans":
+			return "这台主机上已经有 " + names + "，导入的文件会替换它们。"
+		}
+	}
+}
+
+// SavedPromptReplace says "Replace"
+// in the language the app shows under cx.
+func SavedPromptReplace(cx *core.Scope) string { return textFor(cx, textSavedPromptReplace) }
+
+// SavedPromptReplace is the package's SavedPromptReplace in the language of msgs.
+func (msgs Messages) SavedPromptReplace() string { return msgs.text(textSavedPromptReplace) }
+
 // PromptLinkHiddenStripped says "{count, plural, one {Removed # hidden character from the linked prompt} other {Removed # hidden characters from the linked prompt}}"
 // in the language the app shows under cx.
 func PromptLinkHiddenStripped(cx *core.Scope, count int) string {
@@ -83751,6 +84364,31 @@ func RemoteSimulatorForeign(cx *core.Scope) string { return textFor(cx, textRemo
 // RemoteSimulatorForeign is the package's RemoteSimulatorForeign in the language of msgs.
 func (msgs Messages) RemoteSimulatorForeign() string { return msgs.text(textRemoteSimulatorForeign) }
 
+// RemoteOpenWindows says "Open windows"
+// in the language the app shows under cx.
+//
+// Menu in the remote desktop view that brings a window of the computer to the front
+func RemoteOpenWindows(cx *core.Scope) string { return textFor(cx, textRemoteOpenWindows) }
+
+// RemoteOpenWindows is the package's RemoteOpenWindows in the language of msgs.
+func (msgs Messages) RemoteOpenWindows() string { return msgs.text(textRemoteOpenWindows) }
+
+// RemoteWindowsNone says "No window is open."
+// in the language the app shows under cx.
+func RemoteWindowsNone(cx *core.Scope) string { return textFor(cx, textRemoteWindowsNone) }
+
+// RemoteWindowsNone is the package's RemoteWindowsNone in the language of msgs.
+func (msgs Messages) RemoteWindowsNone() string { return msgs.text(textRemoteWindowsNone) }
+
+// RemoteWindowMinimized says "minimized"
+// in the language the app shows under cx.
+//
+// Behind the name of an app: this window of it is minimized
+func RemoteWindowMinimized(cx *core.Scope) string { return textFor(cx, textRemoteWindowMinimized) }
+
+// RemoteWindowMinimized is the package's RemoteWindowMinimized in the language of msgs.
+func (msgs Messages) RemoteWindowMinimized() string { return msgs.text(textRemoteWindowMinimized) }
+
 // RemoteDeviceMenu says "Device"
 // in the language the app shows under cx.
 func RemoteDeviceMenu(cx *core.Scope) string { return textFor(cx, textRemoteDeviceMenu) }
@@ -83764,6 +84402,41 @@ func RemoteDeviceShot(cx *core.Scope) string { return textFor(cx, textRemoteDevi
 
 // RemoteDeviceShot is the package's RemoteDeviceShot in the language of msgs.
 func (msgs Messages) RemoteDeviceShot() string { return msgs.text(textRemoteDeviceShot) }
+
+// RemoteDeviceHome says "Home"
+// in the language the app shows under cx.
+func RemoteDeviceHome(cx *core.Scope) string { return textFor(cx, textRemoteDeviceHome) }
+
+// RemoteDeviceHome is the package's RemoteDeviceHome in the language of msgs.
+func (msgs Messages) RemoteDeviceHome() string { return msgs.text(textRemoteDeviceHome) }
+
+// RemoteDeviceBack says "Back"
+// in the language the app shows under cx.
+func RemoteDeviceBack(cx *core.Scope) string { return textFor(cx, textRemoteDeviceBack) }
+
+// RemoteDeviceBack is the package's RemoteDeviceBack in the language of msgs.
+func (msgs Messages) RemoteDeviceBack() string { return msgs.text(textRemoteDeviceBack) }
+
+// RemoteDeviceRecents says "Recent apps"
+// in the language the app shows under cx.
+func RemoteDeviceRecents(cx *core.Scope) string { return textFor(cx, textRemoteDeviceRecents) }
+
+// RemoteDeviceRecents is the package's RemoteDeviceRecents in the language of msgs.
+func (msgs Messages) RemoteDeviceRecents() string { return msgs.text(textRemoteDeviceRecents) }
+
+// RemoteDevicePower says "Power"
+// in the language the app shows under cx.
+func RemoteDevicePower(cx *core.Scope) string { return textFor(cx, textRemoteDevicePower) }
+
+// RemoteDevicePower is the package's RemoteDevicePower in the language of msgs.
+func (msgs Messages) RemoteDevicePower() string { return msgs.text(textRemoteDevicePower) }
+
+// RemoteDeviceShake says "Shake"
+// in the language the app shows under cx.
+func RemoteDeviceShake(cx *core.Scope) string { return textFor(cx, textRemoteDeviceShake) }
+
+// RemoteDeviceShake is the package's RemoteDeviceShake in the language of msgs.
+func (msgs Messages) RemoteDeviceShake() string { return msgs.text(textRemoteDeviceShake) }
 
 // RemoteDeviceTurn says "Turn left"
 // in the language the app shows under cx.
@@ -84529,6 +85202,28 @@ func SettingsRemoteDesktopDetail(cx *core.Scope) string {
 // SettingsRemoteDesktopDetail is the package's SettingsRemoteDesktopDetail in the language of msgs.
 func (msgs Messages) SettingsRemoteDesktopDetail() string {
 	return msgs.text(textSettingsRemoteDesktopDetail)
+}
+
+// SettingsRemoteDesktopLocksAgain says "Lock again after remote control"
+// in the language the app shows under cx.
+func SettingsRemoteDesktopLocksAgain(cx *core.Scope) string {
+	return textFor(cx, textSettingsRemoteDesktopLocksAgain)
+}
+
+// SettingsRemoteDesktopLocksAgain is the package's SettingsRemoteDesktopLocksAgain in the language of msgs.
+func (msgs Messages) SettingsRemoteDesktopLocksAgain() string {
+	return msgs.text(textSettingsRemoteDesktopLocksAgain)
+}
+
+// SettingsRemoteDesktopLocksAgainDetail says "If another device unlocked this computer, it is locked half a minute after that device has left"
+// in the language the app shows under cx.
+func SettingsRemoteDesktopLocksAgainDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsRemoteDesktopLocksAgainDetail)
+}
+
+// SettingsRemoteDesktopLocksAgainDetail is the package's SettingsRemoteDesktopLocksAgainDetail in the language of msgs.
+func (msgs Messages) SettingsRemoteDesktopLocksAgainDetail() string {
+	return msgs.text(textSettingsRemoteDesktopLocksAgainDetail)
 }
 
 // SettingsSessionComputerUse says "Let sessions control this computer"
@@ -95657,6 +96352,13 @@ func PhSessionsAll(cx *core.Scope) string { return textFor(cx, textPhSessionsAll
 // PhSessionsAll is the package's PhSessionsAll in the language of msgs.
 func (msgs Messages) PhSessionsAll() string { return msgs.text(textPhSessionsAll) }
 
+// PhSessionsActive says "Active"
+// in the language the app shows under cx.
+func PhSessionsActive(cx *core.Scope) string { return textFor(cx, textPhSessionsActive) }
+
+// PhSessionsActive is the package's PhSessionsActive in the language of msgs.
+func (msgs Messages) PhSessionsActive() string { return msgs.text(textPhSessionsActive) }
+
 // PhSessionsNeedsInput says "Needs input"
 // in the language the app shows under cx.
 func PhSessionsNeedsInput(cx *core.Scope) string { return textFor(cx, textPhSessionsNeedsInput) }
@@ -102885,6 +103587,71 @@ func CallMicOn(cx *core.Scope) string { return textFor(cx, textCallMicOn) }
 // CallMicOn is the package's CallMicOn in the language of msgs.
 func (msgs Messages) CallMicOn() string { return msgs.text(textCallMicOn) }
 
+// CallInterrupt says "Stop speaking"
+// in the language the app shows under cx.
+//
+// Accessible name of the face in a voice call; pressing it silences what the agent is saying.
+func CallInterrupt(cx *core.Scope) string { return textFor(cx, textCallInterrupt) }
+
+// CallInterrupt is the package's CallInterrupt in the language of msgs.
+func (msgs Messages) CallInterrupt() string { return msgs.text(textCallInterrupt) }
+
+// CallShrink says "Keep the call in a bar"
+// in the language the app shows under cx.
+//
+// Accessible name of the button that makes the phone's voice call a small bar, so the app can be used meanwhile.
+func CallShrink(cx *core.Scope) string { return textFor(cx, textCallShrink) }
+
+// CallShrink is the package's CallShrink in the language of msgs.
+func (msgs Messages) CallShrink() string { return msgs.text(textCallShrink) }
+
+// CallReturn says "Back to the call with {name}"
+// in the language the app shows under cx.
+//
+// Accessible name of the bar that opens the phone's voice call again; name is the session or the bot.
+func CallReturn(cx *core.Scope, name string) string { return For(cx).CallReturn(name) }
+
+// CallReturn is the package's CallReturn in the language of msgs.
+func (msgs Messages) CallReturn(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CallReturn(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "callReturn", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].CallReturn; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "callReturn", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].CallReturn; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Back to the call with " + msgs.arg(name)
+		case "ja":
+			return name + " との通話に戻る"
+		case "zh-Hans":
+			return "回到与 " + name + " 的通话"
+		}
+	}
+}
+
 // CallHasMicrophone says "The voice call is using the microphone"
 // in the language the app shows under cx.
 func CallHasMicrophone(cx *core.Scope) string { return textFor(cx, textCallHasMicrophone) }
@@ -102898,6 +103665,40 @@ func PhoneDemoStart(cx *core.Scope) string { return textFor(cx, textPhoneDemoSta
 
 // PhoneDemoStart is the package's PhoneDemoStart in the language of msgs.
 func (msgs Messages) PhoneDemoStart() string { return msgs.text(textPhoneDemoStart) }
+
+// PhoneStartBroken says "Kaji keeps closing while it starts"
+// in the language the app shows under cx.
+//
+// title of the page a phone shows instead of the app after two starts in a row that crashed
+func PhoneStartBroken(cx *core.Scope) string { return textFor(cx, textPhoneStartBroken) }
+
+// PhoneStartBroken is the package's PhoneStartBroken in the language of msgs.
+func (msgs Messages) PhoneStartBroken() string { return msgs.text(textPhoneStartBroken) }
+
+// PhoneStartSafeWhat says "A safe start connects to no computer by itself and opens no conversation. Nothing is deleted, and the next start is a normal one."
+// in the language the app shows under cx.
+func PhoneStartSafeWhat(cx *core.Scope) string { return textFor(cx, textPhoneStartSafeWhat) }
+
+// PhoneStartSafeWhat is the package's PhoneStartSafeWhat in the language of msgs.
+func (msgs Messages) PhoneStartSafeWhat() string { return msgs.text(textPhoneStartSafeWhat) }
+
+// PhoneStartSafely says "Start safely"
+// in the language the app shows under cx.
+//
+// button
+func PhoneStartSafely(cx *core.Scope) string { return textFor(cx, textPhoneStartSafely) }
+
+// PhoneStartSafely is the package's PhoneStartSafely in the language of msgs.
+func (msgs Messages) PhoneStartSafely() string { return msgs.text(textPhoneStartSafely) }
+
+// PhoneStartNormally says "Start normally"
+// in the language the app shows under cx.
+//
+// button
+func PhoneStartNormally(cx *core.Scope) string { return textFor(cx, textPhoneStartNormally) }
+
+// PhoneStartNormally is the package's PhoneStartNormally in the language of msgs.
+func (msgs Messages) PhoneStartNormally() string { return msgs.text(textPhoneStartNormally) }
 
 // PhoneDemo says "This is a demo"
 // in the language the app shows under cx.
@@ -103308,6 +104109,81 @@ func PullsLoading(cx *core.Scope) string { return textFor(cx, textPullsLoading) 
 // PullsLoading is the package's PullsLoading in the language of msgs.
 func (msgs Messages) PullsLoading() string { return msgs.text(textPullsLoading) }
 
+// PullsSearchHint says "Title, #number or address"
+// in the language the app shows under cx.
+func PullsSearchHint(cx *core.Scope) string { return textFor(cx, textPullsSearchHint) }
+
+// PullsSearchHint is the package's PullsSearchHint in the language of msgs.
+func (msgs Messages) PullsSearchHint() string { return msgs.text(textPullsSearchHint) }
+
+// PullsOpenNumber says "Open #{number} in {repository}"
+// in the language the app shows under cx.
+func PullsOpenNumber(cx *core.Scope, number string, repository string) string {
+	return For(cx).PullsOpenNumber(number, repository)
+}
+
+// PullsOpenNumber is the package's PullsOpenNumber in the language of msgs.
+func (msgs Messages) PullsOpenNumber(number string, repository string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsOpenNumber(number, repository))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsOpenNumber", number, repository); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsOpenNumber; f != nil {
+					return f(number, repository)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsOpenNumber", number, repository); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsOpenNumber; f != nil {
+					return f(number, repository)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Open #" + msgs.arg(number) + " in " + msgs.arg(repository)
+		case "ja":
+			return repository + " の #" + number + " を開く"
+		case "zh-Hans":
+			return "打开 " + repository + " 的 #" + number
+		}
+	}
+}
+
+// PullsElsewhere says "No project on this computer has this repository"
+// in the language the app shows under cx.
+func PullsElsewhere(cx *core.Scope) string { return textFor(cx, textPullsElsewhere) }
+
+// PullsElsewhere is the package's PullsElsewhere in the language of msgs.
+func (msgs Messages) PullsElsewhere() string { return msgs.text(textPullsElsewhere) }
+
+// PullsStateMerged says "Merged"
+// in the language the app shows under cx.
+func PullsStateMerged(cx *core.Scope) string { return textFor(cx, textPullsStateMerged) }
+
+// PullsStateMerged is the package's PullsStateMerged in the language of msgs.
+func (msgs Messages) PullsStateMerged() string { return msgs.text(textPullsStateMerged) }
+
+// PullsStateClosed says "Closed"
+// in the language the app shows under cx.
+func PullsStateClosed(cx *core.Scope) string { return textFor(cx, textPullsStateClosed) }
+
+// PullsStateClosed is the package's PullsStateClosed in the language of msgs.
+func (msgs Messages) PullsStateClosed() string { return msgs.text(textPullsStateClosed) }
+
 // PullsEmpty says "No open pull requests"
 // in the language the app shows under cx.
 func PullsEmpty(cx *core.Scope) string { return textFor(cx, textPullsEmpty) }
@@ -103381,7 +104257,7 @@ func (msgs Messages) PullsReadFailed(project string) string {
 	}
 }
 
-// PullsCapped says "Only the newest 30 pull requests of each repository are listed."
+// PullsCapped says "Only the newest 30 pull requests of each repository are listed. The search opens any other by its number or address."
 // in the language the app shows under cx.
 func PullsCapped(cx *core.Scope) string { return textFor(cx, textPullsCapped) }
 

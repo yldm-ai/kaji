@@ -222,6 +222,15 @@ func MobileSpaces(t *testing.T) {
 	fixture.SidebarOption(app, "sidebar-group-project")
 	app.WaitFor("id:sidebar-group-project:billing >> "+row("pages"), 3*time.Second)
 
+	// The page's options read everything at once.
+	app.Press("id:sidebar-options")
+	app.WaitFor("id:spaces-read-all", 3*time.Second)
+	app.ScrollIntoView("id:spaces-read-all")
+	app.Settle()
+	app.Screenshot("spaces/read-all")
+	app.Key("escape")
+	app.WaitForGone("id:spaces-read-all", 3*time.Second)
+
 	// 8. While the host does not answer the list stays, and what needs the host is off.
 	app.Post(func() { st.ConnStatus.Set("disconnected") })
 	app.WaitFor("id:phone-offline", 3*time.Second)

@@ -644,6 +644,64 @@ func TestAShortDiskHoldsOnlyTheNextBuildBack(t *testing.T) {
 	})
 }
 
+// A check that found no room is no failure of its commit: the watch comes back to it, or goes on with a newer one.
+func TestACheckWithoutRoomKeepsTheCommit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir, node := t.TempDir(), rolled()
+		f := &fixture{head: "c0", nodes: []Node{node}}
+		full, tried := true, []string{}
+		ctx, cancel := context.WithCancel(t.Context())
+		r := f.runner(t, dir)
+		build := r.Build
+		r.Build = func(ctx context.Context, commit string) (Build, error) {
+			handoff.Lock()
+			none := full
+			tried = append(tried, commit)
+			handoff.Unlock()
+			if none {
+				return Build{}, fmt.Errorf("check the commit: %w", noRoomError{min: 12e9, cause: errOutdated})
+			}
+			return build(ctx, commit)
+		}
+		done := make(chan error, 1)
+		go func() { done <- r.Watch(ctx) }()
+		set := func(head string, short bool, d time.Duration) {
+			handoff.Lock()
+			f.head, full = head, short
+			handoff.Unlock()
+			pause(d)
+		}
+		set("c0", true, time.Second)
+		set("c1", true, 3*time.Minute)
+		if st := state(t, dir); st.Rollout == nil || st.Rollout.Phase != PhaseBuilding || st.Pending == nil || st.Pending.Commit != "c1" || !slices.Contains(tried, "c1") {
+			t.Errorf("rollout %+v, pending %+v, tried %v", st.Rollout, st.Pending, tried)
+		}
+		set("c2", true, time.Second)
+		set("c2", false, 5*time.Minute)
+		if st := state(t, dir); fmt.Sprint(f.builds) != "[c2]" || st.Rollout.Commit != "c2" || st.Rollout.Phase != PhaseDone || st.Pending != nil {
+			t.Errorf("built %v, rollout %+v, pending %+v", f.builds, st.Rollout, st.Pending)
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	// A single rollout has no other occasion, so it stays with its commit.
+	f := &fixture{head: "c1", nodes: []Node{rolled()}}
+	r := f.runner(t, t.TempDir())
+	build, tries := r.Build, 0
+	r.Build = func(ctx context.Context, commit string) (Build, error) {
+		if tries++; tries < 3 {
+			return Build{}, noRoomError{min: 12e9}
+		}
+		return build(ctx, commit)
+	}
+	if ro, err := r.Now(t.Context()); err != nil || ro.Phase != PhaseDone || tries != 3 {
+		t.Errorf("a single rollout: %+v, %v after %d tries", ro, err, tries)
+	}
+}
+
 // A build whose upload failed reaches no host while the disk is short either.
 func TestAShortDiskDoesNotPassOverTheUpload(t *testing.T) {
 	dir, node := t.TempDir(), rolled()

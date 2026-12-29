@@ -64,6 +64,10 @@ type Options struct {
 	AppAllowed  func(a Controller, app App) bool
 	// SessionIdle is how long a session counts as controlling the computer after its last call; 0 is defaultSessionIdle.
 	SessionIdle time.Duration
+	// StaysUnlocked reads whether the computer stays unlocked after a viewer who unlocked it has left (DaemonConfig.RemoteDesktopStaysUnlocked).
+	StaysUnlocked func() bool
+	// RelockGrace is how long such a computer waits for the viewer to come back; 0 is defaultRelockGrace.
+	RelockGrace time.Duration
 }
 
 // Service runs the remote desktop streams of every client.
@@ -85,6 +89,8 @@ type Service struct {
 	blocked     map[string]bool
 	// controls are what each session read last, by session ID, guarded by sessionMu.
 	controls map[string]*controlSet
+	relockMu sync.Mutex
+	relock   relock
 }
 
 type streamKey struct {
@@ -131,6 +137,9 @@ func New(opts Options) *Service {
 	if opts.SessionIdle <= 0 {
 		opts.SessionIdle = defaultSessionIdle
 	}
+	if opts.RelockGrace <= 0 {
+		opts.RelockGrace = defaultRelockGrace
+	}
 	return &Service{opts: opts, streams: map[streamKey]*stream{}, controllers: map[string]*controlState{}, blocked: map[string]bool{}, controls: map[string]*controlSet{}}
 }
 
@@ -151,7 +160,7 @@ func (s *Service) RequestGrant(grant string) error {
 // Status reports whether remote desktop can run, the grants, the displays and the sessions.
 func (s *Service) Status() protocol.RemoteDesktopStatus {
 	ok, reason := s.opts.Backend.Supported()
-	st := protocol.RemoteDesktopStatus{Supported: ok, Reason: reason, Enabled: s.opts.Enabled(), Sessions: s.Sessions(), KnowsApps: s.CanReadControls()}
+	st := protocol.RemoteDesktopStatus{Supported: ok, Reason: reason, Enabled: s.opts.Enabled(), Sessions: s.Sessions(), KnowsApps: s.CanReadControls(), CanLockAgain: s.CanLockAgain()}
 	st.Displays = s.displays()
 	if !ok {
 		st.ScreenPermission, st.InputPermission = protocol.RemoteDesktopPermDenied, protocol.RemoteDesktopPermDenied

@@ -75,6 +75,8 @@ type RemoteDesktopState struct {
 	Still    *core.Signal[core.ImageSource]
 	// Simulators are the installed ones of the active host.
 	Simulators *SimulatorsState
+	// Windows are the ones open on the active host.
+	Windows *RemoteWindowsState
 	// Sessions are the clients controlling the active host now.
 	Sessions *core.Signal[[]protocol.RemoteDesktopSession]
 
@@ -176,6 +178,7 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		CanPrivate:    core.NewSignal(cx, false),
 	}
 	r.Simulators = newSimulatorsState(cx, r)
+	r.Windows = newRemoteWindowsState(cx, r)
 	r.stayOnWhileWatching(cx)
 	return r
 }
@@ -296,6 +299,20 @@ func (r *RemoteDesktopState) SetSessionsEnabled(on bool) {
 		return
 	}
 	r.app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.SessionComputerUse = on }, func(protocol.DaemonConfig) { r.RefreshStatus() })
+}
+
+// LocksAgainShown reports whether the switch that has the active host locked again after remote control does something there.
+func (r *RemoteDesktopState) LocksAgainShown() bool {
+	st := r.Status.Get()
+	return r.app.DaemonConfig.Get().RemoteDesktop && st != nil && st.CanLockAgain
+}
+
+// SetLocksAgain turns on or off whether the active host is locked again once the devices that unlocked it have left.
+func (r *RemoteDesktopState) SetLocksAgain(on bool) {
+	if r.app.Client() == nil {
+		return
+	}
+	r.app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.RemoteDesktopStaysUnlocked = !on }, nil)
 }
 
 // AsksForAppsShown reports whether the switch that has sessions ask for each app does something on the active host.

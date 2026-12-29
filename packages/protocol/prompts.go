@@ -22,6 +22,10 @@ const (
 	MsgPromptRenderResp = "prompt.render.response"
 	MsgPromptRunReq     = "prompt.run.request"
 	MsgPromptRunResp    = "prompt.run.response"
+	MsgPromptExportReq  = "prompt.export.request"
+	MsgPromptExportResp = "prompt.export.response"
+	MsgPromptImportReq  = "prompt.import.request"
+	MsgPromptImportResp = "prompt.import.response"
 	// MsgPromptsChangedEvent tells clients the daemon's prompt library changed, so they list it again; it carries no payload.
 	MsgPromptsChangedEvent = "prompt.changed"
 )
@@ -44,16 +48,29 @@ const (
 	PromptFieldSelect    PromptFieldType = "select"
 	PromptFieldBool      PromptFieldType = "bool"
 	PromptFieldNumber    PromptFieldType = "number"
+	// PromptFieldDate is a day, written as 2026-12-31.
+	PromptFieldDate PromptFieldType = "date"
+	// PromptFieldFile and PromptFieldImage are one or more files that go along with the prompt as attachments. The value has the path of one on each line, inside the directory the prompt is for.
+	PromptFieldFile  PromptFieldType = "file"
+	PromptFieldImage PromptFieldType = "image"
 )
 
+// PromptDateToday is the default of a date field that stands for the day the prompt is used on.
+const PromptDateToday = "today"
+
 // PromptFieldTypes lists the field types in the order the editor offers them.
-var PromptFieldTypes = []PromptFieldType{PromptFieldText, PromptFieldMultiline, PromptFieldSelect, PromptFieldBool, PromptFieldNumber}
+var PromptFieldTypes = []PromptFieldType{PromptFieldText, PromptFieldMultiline, PromptFieldSelect, PromptFieldBool, PromptFieldNumber, PromptFieldDate, PromptFieldFile, PromptFieldImage}
 
 const (
 	// PromptBodyMaxChars caps a prompt's template and its rendered text.
 	PromptBodyMaxChars = 10_000
 	// PromptFieldsMax caps how many fields one prompt declares.
 	PromptFieldsMax = 20
+	// PromptFilesMax caps how many files the fields of one prompt take along.
+	PromptFilesMax = 20
+	// PromptImportMax caps how many prompt files one import takes, and PromptFileMaxBytes the size of each.
+	PromptImportMax    = 200
+	PromptFileMaxBytes = 64 * 1024
 )
 
 // Built-in template variables every prompt can use besides its own fields.
@@ -87,6 +104,30 @@ func (f PromptField) EffectiveType() PromptFieldType {
 		return PromptFieldText
 	}
 	return f.Type
+}
+
+// TakesFiles reports whether the field's value is a list of files.
+func (f PromptField) TakesFiles() bool {
+	return f.Type == PromptFieldFile || f.Type == PromptFieldImage
+}
+
+// PromptFieldPaths are the files in the value of a file or image field, one on each line.
+func PromptFieldPaths(value string) []string {
+	var out []string
+	for line := range strings.Lines(value) {
+		if line = strings.TrimSpace(line); line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// DefaultOn is the field's default on the day now, which gives a date field its today.
+func (f PromptField) DefaultOn(now time.Time) string {
+	if f.Type == PromptFieldDate && f.Default == PromptDateToday {
+		return now.Format(time.DateOnly)
+	}
+	return f.Default
 }
 
 // DisplayLabel is the field's label, its name when unset.
@@ -138,23 +179,76 @@ func (p SavedPrompt) ShadowsBuiltin() bool { return slices.Contains(p.Shadows, P
 
 var promptSelectionRe = regexp.MustCompile(`\{\{[^{}]*\b` + PromptVarSelection + `\b[^{}]*\}\}`)
 
+func isASCIIWordByte(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+}
+
 // UsesSelection reports whether the prompt says where a selected text goes, so that it can be offered on one.
-func (p SavedPrompt) UsesSelection() bool { return promptSelectionRe.MatchString(p.Body) }
+func (p SavedPrompt) UsesSelection() bool {
+	if !strings.Contains(p.Body, PromptVarSelection) || !strings.Contains(p.Body, "{{") {
+		return false
+	}
+	return promptSelectionRe.MatchString(p.Body)
+}
 
 // Editable reports whether the daemon's library can change this prompt: a daemon prompt, or a built-in one, which an edit copies into the library. Repository prompts are changed in their files.
 func (p SavedPrompt) Editable() bool { return p.Scope != PromptScopeRepo }
 
-var promptNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
+// PromptNameOf makes a prompt handle of the name of a file or a title, "" when it has no letter or digit a handle can have.
+func PromptNameOf(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		} else if b.Len() > 0 && !strings.HasSuffix(b.String(), "-") {
+			b.WriteByte('-')
+		}
+		if b.Len() == 48 {
+			break
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
 
-// promptFieldNameRe is a Handlebars identifier, so {{name}} resolves the field.
-var promptFieldNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,47}$`)
+func isValidPromptName(name string) bool {
+	if len(name) == 0 || len(name) > 48 {
+		return false
+	}
+	c0 := name[0]
+	if !((c0 >= 'a' && c0 <= 'z') || (c0 >= '0' && c0 <= '9')) {
+		return false
+	}
+	for i := 1; i < len(name); i++ {
+		c := name[i]
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func isValidPromptFieldName(name string) bool {
+	if len(name) == 0 || len(name) > 48 {
+		return false
+	}
+	c0 := name[0]
+	if !((c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z') || c0 == '_') {
+		return false
+	}
+	for i := 1; i < len(name); i++ {
+		if !isASCIIWordByte(name[i]) {
+			return false
+		}
+	}
+	return true
+}
 
 // promptReservedNames are identifiers Handlebars resolves before a field of the same name: the stock helpers, the context keyword and the literals, so {{if}} or {{true}} could never render the field.
 var promptReservedNames = []string{"if", "unless", "with", "each", "log", "lookup", "equal", "else", "this", "true", "false", "null", "undefined"}
 
 // ValidatePromptName reports whether name is a prompt handle: lowercase letters, digits and dashes, starting with a letter or digit, at most 48 characters.
 func ValidatePromptName(name string) error {
-	if !promptNameRe.MatchString(name) {
+	if !isValidPromptName(name) {
 		return fmt.Errorf("invalid prompt name %q: use lowercase letters, digits and dashes, starting with a letter or digit, at most 48 characters", name)
 	}
 	return nil
@@ -174,9 +268,8 @@ func (p SavedPrompt) Validate() error {
 	if len(p.Fields) > PromptFieldsMax {
 		return fmt.Errorf("prompt declares %d fields, more than %d", len(p.Fields), PromptFieldsMax)
 	}
-	seen := map[string]bool{}
-	for _, f := range p.Fields {
-		if !promptFieldNameRe.MatchString(f.Name) {
+	for i, f := range p.Fields {
+		if !isValidPromptFieldName(f.Name) {
 			return fmt.Errorf("invalid field name %q: use letters, digits and underscores, starting with a letter or underscore", f.Name)
 		}
 		if slices.Contains(PromptVariables, f.Name) {
@@ -185,15 +278,26 @@ func (p SavedPrompt) Validate() error {
 		if slices.Contains(promptReservedNames, f.Name) {
 			return fmt.Errorf("field %q has a name the template language reserves", f.Name)
 		}
-		if seen[f.Name] {
-			return fmt.Errorf("field %q is declared twice", f.Name)
+		for j := 0; j < i; j++ {
+			if p.Fields[j].Name == f.Name {
+				return fmt.Errorf("field %q is declared twice", f.Name)
+			}
 		}
-		seen[f.Name] = true
 		switch f.EffectiveType() {
 		case PromptFieldText, PromptFieldMultiline, PromptFieldBool, PromptFieldNumber:
 		case PromptFieldSelect:
 			if len(f.Options) == 0 {
 				return fmt.Errorf("select field %q has no options", f.Name)
+			}
+		case PromptFieldDate:
+			if f.Default != "" && f.Default != PromptDateToday {
+				if _, err := time.Parse(time.DateOnly, f.Default); err != nil {
+					return fmt.Errorf("date field %q has the default %q, which is neither %s nor a day such as 2026-12-31", f.Name, f.Default, PromptDateToday)
+				}
+			}
+		case PromptFieldFile, PromptFieldImage:
+			if f.Default != "" {
+				return fmt.Errorf("%s field %q cannot have a default", f.Type, f.Name)
 			}
 		default:
 			return fmt.Errorf("field %q has unknown type %q", f.Name, f.Type)
@@ -241,6 +345,32 @@ type PromptRenderResponse struct {
 	Text     string            `json:"text"`
 	Settings PromptRunSettings `json:"settings,omitzero"`
 	Scope    PromptScope       `json:"scope,omitempty"`
+	// Attachments are the files of the prompt's file and image fields, which go along with its text.
+	Attachments []SessionAttachment `json:"attachments,omitempty"`
+}
+
+// PromptExportRequest asks for a prompt a workspace can use as a file: Markdown with the title, fields and settings as YAML front matter, which is also the format of a repository's .kaji/prompts.
+type PromptExportRequest struct {
+	Name        string `json:"name"`
+	WorkspaceID string `json:"workspaceId,omitempty"`
+}
+
+// PromptFile is a saved prompt as a file. The file's name is the prompt's.
+type PromptFile struct {
+	Name    string `json:"name"`
+	Content string `json:"content"`
+}
+
+// PromptImportRequest adds prompt files to the daemon's library, all or none of them. Without Replace nothing is saved while one would take the place of a prompt the host has.
+type PromptImportRequest struct {
+	Files   []PromptFile `json:"files"`
+	Replace bool         `json:"replace,omitempty"`
+}
+
+// PromptImportResponse has the prompts that were saved, or the names of those that Replace would take the place of.
+type PromptImportResponse struct {
+	Prompts   []SavedPrompt `json:"prompts,omitempty"`
+	Conflicts []string      `json:"conflicts,omitempty"`
 }
 
 // PromptRunRequest renders a prompt and sends it to the session SessionID, or with NewSession starts a session in WorkspaceID with the prompt's settings, falling back to Defaults and then the daemon's default provider. ActiveTurnBehavior is how a message to a running session is delivered (queue, steer or interrupt; empty queues).

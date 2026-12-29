@@ -159,6 +159,7 @@ type BootOptions struct {
 	LocalListenAddr   string
 	SeedDemo          bool
 	InitialAppearance string           // optional override: "light" | "dark"
+	SafeStart         bool             // a phone connects to no computer by itself and leaves what it keeps on the device alone, after starts that broke (StartGuard)
 	SkipFirstRun      bool             // never open onboarding or the what's-new sheet (tests and secondary windows)
 	Tailnet           *tailnet.Node    // a secondary window shares the first window's node: two nodes cannot run on one saved identity
 	CacheViewedFiles  bool             // keep viewed files for offline reading on a desktop build too; phones always do
@@ -184,6 +185,7 @@ type AppState struct {
 	tabCloses           *core.Memo[bool]       // CanCloseShown, without a split
 	Tailnet             *tailnet.Node
 	entries             fleetEntriesState
+	resumeTailnet       func()                  // starts the Tailscale node the user signed in, once
 	lastHost            *core.Persisted[string] // the paired computer a phone connects to when it starts
 
 	// Lifecycle controls the local daemon process, its logs and the CLI install.
@@ -1114,12 +1116,17 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 			_ = s.lastHost.Set(id)
 		}
 	}
-	if opts.Tailnet == nil {
-		go func() {
-			if err := s.Tailnet.Resume(); err != nil && dir != "" {
-				cx.Post(func() { s.NotifyError(err.Error()) })
-			}
-		}()
+	s.resumeTailnet = sync.OnceFunc(func() {
+		if opts.Tailnet == nil {
+			go func() {
+				if err := s.Tailnet.Resume(); err != nil && dir != "" {
+					s.Scope.Post(func() { s.NotifyError(err.Error()) })
+				}
+			}()
+		}
+	})
+	if !opts.SafeStart {
+		s.resumeTailnet()
 	}
 	s.initAttention(cx)
 	s.watchLost(cx)
@@ -1181,7 +1188,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 			s.ActiveHostID.Set("")
 			s.ConnStatus.Set("disconnected")
 			for _, h := range hosts[1:] {
-				if h.ID == s.lastHost.GetUntracked() && h.canReconnect() {
+				if h.ID == s.lastHost.GetUntracked() && h.canReconnect() && !opts.SafeStart {
 					// Set here, not when the dial starts, so the list of computers does not flash first.
 					s.ActiveHostID.Set(h.ID)
 					s.ConnStatus.Set("connecting")
@@ -1337,6 +1344,8 @@ func (s *AppState) WaitClient(timeout time.Duration) *client.Client {
 
 // ConnectHost connects to the given daemon host (over the embedded Tailscale node with Noise NK encryption when it was paired that way) and hydrates initial state, automatically reconnecting with jittered exponential backoff on drop.
 func (s *AppState) ConnectHost(host HostEntry) {
+	// After a safe start the first computer the user picks brings the network up.
+	s.resumeTailnet()
 	s.connectHostAttempt(host, 0)
 }
 
@@ -3214,7 +3223,7 @@ func (s *AppState) giveToSessionBot(req *protocol.CreateWorkspaceRequest) {
 	if req.BotID != "" || req.ProjectID == "" || req.Placement != nil || first == nil || first.Labels["kaji.bot_id"] != "" {
 		return
 	}
-	req.BotID = core.Untracked(s.Scope, s.Bots.sessionTarget)
+	req.BotID = core.Untracked(s.Scope, func() string { return s.Bots.sessionTarget(req.ProjectID) })
 	if req.BotID != "" && first.Provider != "" {
 		cfg := *first
 		cfg.BotModelOverride = true

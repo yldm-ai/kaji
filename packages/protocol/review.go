@@ -2,7 +2,6 @@ package protocol
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -124,11 +123,26 @@ type ReviewCheck struct {
 	Source string `json:"source,omitempty"`
 }
 
-var reviewCheckNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+func isValidReviewCheckName(name string) bool {
+	if len(name) == 0 || len(name) > 64 {
+		return false
+	}
+	c0 := name[0]
+	if !((c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z') || (c0 >= '0' && c0 <= '9')) {
+		return false
+	}
+	for i := 1; i < len(name); i++ {
+		c := name[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
 
 // ValidateReviewCheckName reports whether name is a check handle: letters, digits, dots, dashes and underscores, starting with a letter or digit, at most 64 characters.
 func ValidateReviewCheckName(name string) error {
-	if !reviewCheckNameRe.MatchString(name) {
+	if !isValidReviewCheckName(name) {
 		return fmt.Errorf("invalid check name %q: use letters, digits, dots, dashes and underscores, starting with a letter or digit, at most 64 characters", name)
 	}
 	return nil

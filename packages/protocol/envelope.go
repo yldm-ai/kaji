@@ -55,6 +55,7 @@ type ClientCapabilities struct {
 
 // ServerFeatures advertises daemon capabilities returned in status.server_info.
 type ServerFeatures struct {
+	ProjectTeams    bool `json:"projectTeams,omitempty"`
 	BotSessions     bool `json:"botSessions,omitempty"`
 	ScriptRunTarget bool `json:"scriptRunTarget,omitempty"`
 	// Storage means the daemon.storage requests measure and tidy what the daemon keeps on the disk.
@@ -101,7 +102,9 @@ type ServerFeatures struct {
 	Voice        bool `json:"voice"`
 	// VoiceCall means the daemon serves SpeechSiteCall and follows SendSessionMessageRequest.Spoken.
 	VoiceCall bool `json:"voiceCall,omitempty"`
-	MCPTools  bool `json:"mcpTools"`
+	// BotCall advertises bot.call.request.
+	BotCall  bool `json:"botCall,omitempty"`
+	MCPTools bool `json:"mcpTools"`
 	// Timeline sync: selective session_stream delivery, cursor freshness checks, and whole-turn tail/before pages.
 	SelectiveSessionTimeline bool `json:"selectiveSessionTimeline,omitempty"`
 	TimelineFreshnessCheck   bool `json:"timelineFreshnessCheck,omitempty"`
@@ -162,6 +165,8 @@ type ServerFeatures struct {
 	RemoteDesktopFit bool `json:"remoteDesktopFit,omitempty"`
 	// RemoteSimulators advertises remote_desktop.simulators.request and remote_desktop.simulator.set.request.
 	RemoteSimulators bool `json:"remoteSimulators,omitempty"`
+	// RemoteWindows advertises remote_desktop.windows.request and remote_desktop.window.front.request.
+	RemoteWindows bool `json:"remoteWindows,omitempty"`
 	// RemoteDeviceButtons advertises remote_desktop.device.press.request and remote_desktop.device.shot.request.
 	RemoteDeviceButtons bool `json:"remoteDeviceButtons,omitempty"`
 	// ProjectIcons advertises project.icon.request.

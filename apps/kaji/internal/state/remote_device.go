@@ -18,10 +18,10 @@ func (r *RemoteDesktopState) HasDeviceButtons() bool {
 	return cl != nil && cl.ServerInfo().Features.RemoteDeviceButtons && protocol.RemoteDisplay{ID: r.DisplayID.Get()}.IsDevice()
 }
 
-// CanTurn reports whether the view shows a simulator, which unlike a real device turns by itself.
-func (r *RemoteDesktopState) CanTurn() bool {
+// HasDeviceButton reports whether the device shown has button, such as protocol.RemoteDeviceHome.
+func (r *RemoteDesktopState) HasDeviceButton(button string) bool {
 	id := r.DisplayID.Get()
-	return id != 0 && slices.ContainsFunc(r.Simulators.List.Get(), func(sim protocol.RemoteSimulator) bool { return sim.DisplayID == id })
+	return slices.ContainsFunc(r.Devices(), func(d protocol.RemoteDisplay) bool { return d.ID == id && slices.Contains(d.Buttons, button) })
 }
 
 // PressDevice presses a button of the device shown, such as protocol.RemoteDeviceVolumeUp.

@@ -38,8 +38,8 @@ func remoteTransferCard(cx *core.Scope, rd *state.RemoteDesktopState, t func() s
 		TestID: "remote-transfer",
 		StyleFunc: func() core.Style {
 			c := remoteTheme(cx)
-			return core.Style{Width: core.Pt(280), Gap: 8, Padding: core.Edges{Top: 8, Bottom: 12, Left: 12, Right: 8}, CornerRadius: 12, Background: c.Capsule, BorderWidth: 1, BorderColor: c.CapsuleBorder,
-				Shadows: []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 20, Color: c.CapsuleShadow}}}
+			return motion.Floating(cx, false, core.Style{Width: core.Pt(280), Gap: 8, Padding: core.Edges{Top: 8, Bottom: 12, Left: 12, Right: 8}, CornerRadius: 12, Background: c.Capsule, BorderWidth: 1, BorderColor: c.CapsuleBorder,
+				Shadows: []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 20, Color: c.CapsuleShadow}}})
 		},
 		Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{

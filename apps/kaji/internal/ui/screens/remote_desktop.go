@@ -164,6 +164,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
+					remoteWindows(cx, rd),
 					remoteSimulators(cx, rd),
 					remoteDevice(cx, rd),
 					core.Show{
@@ -419,8 +420,8 @@ func remoteRoundFace(cx *core.Scope, icon func() *core.SVG) core.Node {
 	return core.View{
 		StyleFunc: func() core.Style {
 			c := remoteTheme(cx)
-			return core.Style{Width: core.Pt(34), Height: core.Pt(34), CornerRadius: 17, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline,
-				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: c.SurfaceHover}}
+			return motion.Floating(cx, false, core.Style{Width: core.Pt(34), Height: core.Pt(34), CornerRadius: 17, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline,
+				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: c.SurfaceHover}})
 		},
 		Children: []core.Node{theme.Icon(icon, 17, func() core.Color { return remoteTheme(cx).Text })},
 	}
@@ -459,8 +460,8 @@ func remoteDock(cx *core.Scope, rd *state.RemoteDesktopState, keyboard *core.Sig
 			core.View{
 				StyleFunc: func() core.Style {
 					c := remoteTheme(cx)
-					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.All(4), CornerRadius: 21, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline,
-						BackdropFilters: []core.Filter{core.Blur(24)}, Shadows: []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 20, Color: c.Shadow}}}
+					return motion.Floating(cx, false, core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.All(4), CornerRadius: 21, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline,
+						BackdropFilters: []core.Filter{core.Blur(24)}, Shadows: []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 20, Color: c.Shadow}}})
 				},
 				Children: []core.Node{
 					segment("remote-desktop-scroll", lucide.MoveVertical, func() string { return locales.RemoteDesktopScroll(cx) }, func() string { return locales.RemoteDesktopModeScroll(cx) }, state.RemoteTouchScroll),
@@ -547,8 +548,8 @@ func remoteClipOffer(cx *core.Scope, app *state.AppState) core.Node {
 				Style:     core.Style{Transition: motion.Feedback, Active: &core.Style{Opacity: core.Alpha(0.78)}},
 				StyleFunc: func() core.Style {
 					c := remoteTheme(cx)
-					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(40), Padding: core.Symmetric(0, 16), CornerRadius: 20, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline,
-						BackdropFilters: []core.Filter{core.Blur(24)}, Shadows: []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 20, Color: c.Shadow}}}
+					return motion.Floating(cx, true, core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(40), Padding: core.Symmetric(0, 16), CornerRadius: 20, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline,
+						BackdropFilters: []core.Filter{core.Blur(24)}, Shadows: []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 20, Color: c.Shadow}}})
 				},
 				OnPress: func(core.PressEvent) { app.RemoteDesktop.TakeClipboard() },
 				Children: []core.Node{
@@ -578,7 +579,7 @@ func remoteStill(cx *core.Scope, rd *state.RemoteDesktopState, around func(full 
 			core.View{
 				StyleFunc: func() core.Style {
 					c := remoteTheme(cx)
-					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(10, 16), CornerRadius: 20, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline}
+					return motion.Floating(cx, false, core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(10, 16), CornerRadius: 20, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline})
 				},
 				Children: []core.Node{
 					ui.Spinner{Size: 16},

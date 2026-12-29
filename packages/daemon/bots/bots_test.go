@@ -374,13 +374,67 @@ func TestPrimaryBotTakesTheAgentChosenWhileItIsMade(t *testing.T) {
 	}
 }
 
+func TestProjectTeamBoundary(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	p, err := svc.deps.Store.SaveProject(protocol.Project{ID: "atlas", Name: "Atlas", Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := func(name string) protocol.Bot {
+		bot, err := svc.CreateBot(protocol.BotCreateRequest{Name: name, Provider: "demo"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bot
+	}
+	lead, dev, other := create("Lead"), create("Developer"), create("Other")
+	g := protocol.BotGroup{Name: "Atlas team", LeadBotID: lead.ID, MemberBotIDs: []string{dev.ID, lead.ID}, ProjectID: &p.ID}
+	saved, err := svc.UpsertGroup(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpsertGroup(g); err == nil {
+		t.Fatal("linked two teams to one project")
+	}
+	if _, err := svc.SetGroupMemory(protocol.BotGroupMemoryUpdateRequest{GroupID: saved.ID, Content: "Atlas uses UTC"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{protocol.PrimaryBotTarget, dev.ID} {
+		cfg, err := svc.ProjectSession(target, p.ID)
+		if err != nil || cfg.Labels["kaji.project_team"] != saved.ID || !strings.Contains(cfg.SystemPrompt, "Atlas uses UTC") || target == protocol.PrimaryBotTarget && cfg.Labels["kaji.bot_id"] != lead.ID {
+			t.Fatalf("team context for %s: %v %v", target, cfg.Labels, err)
+		}
+	}
+	if _, err := svc.ProjectSession(other.ID, p.ID); err == nil {
+		t.Fatal("non-member received a team session")
+	}
+	cfg, err := svc.ProjectSession(dev.ID, "unrelated")
+	if err != nil || strings.Contains(cfg.SystemPrompt, "Atlas uses UTC") {
+		t.Fatal("team memory escaped the project")
+	}
+	saved.ProjectID = nil
+	saved, err = svc.UpsertGroup(saved)
+	if err != nil || saved.ProjectKey() != p.ID {
+		t.Fatal("legacy edit lost project")
+	}
+	empty := ""
+	saved.ProjectID = &empty
+	if _, err = svc.UpsertGroup(saved); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = svc.ProjectSession(dev.ID, p.ID)
+	if err != nil || cfg.Labels["kaji.project_team"] != "" || strings.Contains(cfg.SystemPrompt, "Atlas uses UTC") {
+		t.Fatal("unlink did not take effect")
+	}
+}
+
 func TestProjectSessionUsesBotContext(t *testing.T) {
 	svc, _ := newTestBotsService(t)
 	b, err := svc.CreateBot(protocol.BotCreateRequest{EnsurePrimary: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := svc.ProjectSession(b.ID)
+	cfg, err := svc.ProjectSession(b.ID, "")
 	if err != nil || !cfg.InjectKajiTools || cfg.Provider != b.Provider || cfg.Mode != mapBotPermToSessionMode(b.PermissionMode) || !strings.Contains(cfg.SystemPrompt, "id="+b.ID) || cfg.Labels["kaji.bot_is_primary"] != "true" {
 		t.Fatalf("project did not use primary bot context: %v", err)
 	}
@@ -388,7 +442,7 @@ func TestProjectSessionUsesBotContext(t *testing.T) {
 	if _, err := svc.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, Paused: &paused}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.ProjectSession(b.ID); err == nil {
+	if _, err := svc.ProjectSession(b.ID, ""); err == nil {
 		t.Fatal("paused bot accepted work")
 	}
 }

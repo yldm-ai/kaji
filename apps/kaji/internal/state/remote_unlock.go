@@ -1,7 +1,9 @@
 package state
 
 import (
+	"context"
 	"strings"
+	"time"
 
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
@@ -31,6 +33,15 @@ func (r *RemoteDesktopState) AnswerUnlock(user, password string) {
 	r.Unlock.Set(nil)
 	if err := u.answer(user, password); err != nil {
 		r.app.NotifyError(err.Error())
+		return
+	}
+	if cl := r.videoClient; cl != nil {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			// Only the locking afterwards depends on it, and a connection that fails now ends the session too.
+			_ = cl.RemoteDesktopUnlockAnswered(ctx)
+		}()
 	}
 }
 

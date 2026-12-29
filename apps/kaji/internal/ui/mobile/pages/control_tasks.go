@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
@@ -99,7 +100,7 @@ func (c *controlPage) taskSheet(cx *core.Scope) core.Node {
 				)
 			}},
 		}},
-		ui.AlertDialog{TestID: "control-task-confirm", Open: func() bool { return discard.Get() != "" }, OnOpenChange: func(open bool, _ base.Reason) {
+		motion.AlertDialog{TestID: "control-task-confirm", Open: func() bool { return discard.Get() != "" }, OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				discard.Set("")
 			}

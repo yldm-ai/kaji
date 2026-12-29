@@ -28,7 +28,7 @@ func (p *fakePhone) Displays() []protocol.RemoteDisplay {
 	if p.gone {
 		return nil
 	}
-	return []protocol.RemoteDisplay{{ID: protocol.FirstDeviceDisplayID, Width: p.w, Height: p.h, Scale: 1, Name: "Pixel"}}
+	return []protocol.RemoteDisplay{{ID: protocol.FirstDeviceDisplayID, Width: p.w, Height: p.h, Scale: 1, Name: "Pixel", Buttons: []string{protocol.RemoteDeviceHome, protocol.RemoteDeviceVolumeUp}}}
 }
 
 func (p *fakePhone) Screen(id int) DeviceScreen {
@@ -192,6 +192,9 @@ func TestDeviceButtonsAndPicture(t *testing.T) {
 	s := New(Options{Backend: newFake(200, 100), Devices: phone, Enabled: enabled.Load})
 	if err := s.PressDevice(protocol.FirstDeviceDisplayID, protocol.RemoteDeviceVolumeUp); err != nil || len(phone.pushed) != 1 || phone.pushed[0] != protocol.RemoteDeviceVolumeUp {
 		t.Fatalf("press: %v, the phone got %q", err, phone.pushed)
+	}
+	if err := s.PressDevice(protocol.FirstDeviceDisplayID, protocol.RemoteDeviceShake); err == nil || len(phone.pushed) != 1 || err.Error() != `Pixel has no button "shake"; it has home, volume-up` {
+		t.Fatalf("a button the phone does not have: %v, the phone got %q", err, phone.pushed)
 	}
 	shot, err := s.DeviceShot(protocol.FirstDeviceDisplayID)
 	if err != nil || shot.MIMEType != "image/png" {

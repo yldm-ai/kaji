@@ -930,7 +930,11 @@ const (
 	usageVolumeDown = 0xea
 )
 
-// Press presses a button on the side of the device, or turns it.
+func (d *iosSim) buttons() []string {
+	return []string{protocol.RemoteDeviceHome, protocol.RemoteDevicePower, protocol.RemoteDeviceVolumeUp, protocol.RemoteDeviceVolumeDown, protocol.RemoteDeviceTurn, protocol.RemoteDeviceShake}
+}
+
+// Press presses a button of the device, turns or shakes it.
 func (d *iosSim) Press(button string) error {
 	d.inputMu.Lock()
 	defer d.inputMu.Unlock()
@@ -939,10 +943,25 @@ func (d *iosSim) Press(button string) error {
 		return d.do(iossim.Op{Op: iossim.OpConsumer, Usage: usageVolumeUp})
 	case protocol.RemoteDeviceVolumeDown:
 		return d.do(iossim.Op{Op: iossim.OpConsumer, Usage: usageVolumeDown})
+	case protocol.RemoteDeviceHome:
+		return d.do(iossim.Op{Op: iossim.OpHome})
+	case protocol.RemoteDevicePower:
+		return d.do(iossim.Op{Op: iossim.OpLock})
 	case protocol.RemoteDeviceTurn:
 		return d.turn(true)
+	case protocol.RemoteDeviceShake:
+		// What Simulator.app posts for Device > Shake.
+		return d.simctl("", "notify_post", d.udid, "com.apple.UIKit.SimulatorShake")
 	}
 	return fmt.Errorf("a simulator has no button %q", button)
+}
+
+// simctl runs a command of simctl with stdin as its input.
+func (d *iosSim) simctl(stdin string, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), simctlTimeout)
+	defer cancel()
+	_, err := d.ctl.run(ctx, stdin, filepath.Join(d.developer, "usr", "bin", "simctl"), args...)
+	return err
 }
 
 // turn rotates the device by a quarter.
@@ -964,9 +983,7 @@ func (d *iosSim) turn(left bool) error {
 func (d *iosSim) typeText(text string) error {
 	for _, r := range text {
 		if _, _, ok := charKey(r); !ok {
-			ctx, cancel := context.WithTimeout(context.Background(), simctlTimeout)
-			defer cancel()
-			if _, err := d.ctl.run(ctx, text, filepath.Join(d.developer, "usr", "bin", "simctl"), "pbcopy", d.udid); err != nil {
+			if err := d.simctl(text, "pbcopy", d.udid); err != nil {
 				return err
 			}
 			v, _, _ := charKey('v')

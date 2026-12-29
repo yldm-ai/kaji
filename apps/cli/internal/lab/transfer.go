@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
@@ -13,7 +15,11 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// stoppedInventory lists the sessions of a home that no daemon uses. One without a database is refused before it is opened, which would make a new one.
 func stoppedInventory(home string) ([]string, error) {
+	if _, err := os.Stat(filepath.Join(home, "kaji.db")); err != nil {
+		return nil, err
+	}
 	mgr, err := config.Open(home)
 	if err != nil {
 		return nil, err

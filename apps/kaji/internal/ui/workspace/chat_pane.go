@@ -246,7 +246,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		for _, a := range actions {
 			menu = append(menu, a.menuItem(cx, "message-"))
 		}
-		return core.View{Ref: ref, TestID: "user-message", OnMouseEnter: func(core.MouseEvent) { hovered.Set(true) }, OnMouseLeave: func(core.MouseEvent) { hovered.Set(false) }, Children: []core.Node{ui.ContextMenu{Trigger: message, Children: menu}}}
+		return core.View{Ref: ref, TestID: "user-message", OnMouseEnter: func(core.MouseEvent) { hovered.Set(true) }, OnMouseLeave: func(core.MouseEvent) { hovered.Set(false) }, Children: []core.Node{motion.ContextMenu{Trigger: message, Children: menu}}}
 
 	case protocol.TimelineReasoning:
 		return chat.Reasoning{

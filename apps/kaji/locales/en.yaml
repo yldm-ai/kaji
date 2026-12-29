@@ -3599,6 +3599,8 @@ timelineNoPrompts:
   message: No prompts yet
 workspaceMarkRead:
   message: Mark as read
+workspaceMarkAllRead:
+  message: Mark all as read
 workspaceMarkUnread:
   message: Mark as unread
 inboxNeedsYou:
@@ -6300,6 +6302,38 @@ savedPromptResetTitle:
   message: "Reset {name} to the default?"
 savedPromptResetDescription:
   message: Your edits to this built-in prompt are discarded.
+savedPromptTypeDate:
+  message: "Date"
+savedPromptTypeFile:
+  message: "File"
+savedPromptTypeImage:
+  message: "Picture"
+savedPromptAddFiles:
+  message: "Add files"
+savedPromptAddPictures:
+  message: "Add pictures"
+savedPromptNotPicture:
+  message: "{name} is not a picture"
+savedPromptNoPicture:
+  message: There is no picture in the clipboard
+savedPromptDefaultNone:
+  message: "None"
+savedPromptExport:
+  message: "Save as file"
+savedPromptImport:
+  message: "Import"
+savedPromptImported:
+  message: "{count, plural, one {Imported # prompt} other {Imported # prompts}}"
+savedPromptImportFailed:
+  message: "Nothing was imported: {error}"
+savedPromptFileTooLarge:
+  message: "{name} is larger than the {limit} of a prompt file"
+savedPromptReplaceTitle:
+  message: "{count, plural, one {Replace # prompt?} other {Replace # prompts?}}"
+savedPromptReplaceDetail:
+  message: "This host already has {names}. The files take their place."
+savedPromptReplace:
+  message: "Replace"
 promptLinkHiddenStripped:
   message: "{count, plural, one {Removed # hidden character from the linked prompt} other {Removed # hidden characters from the linked prompt}}"
 promptLinkTooLong:
@@ -7829,10 +7863,28 @@ remoteSimulatorShutDown:
   message: "Shut down"
 remoteSimulatorForeign:
   message: "Kaji didn't start this one, so something else may be using it."
+remoteOpenWindows:
+  message: "Open windows"
+  description: "Menu in the remote desktop view that brings a window of the computer to the front"
+remoteWindowsNone:
+  message: "No window is open."
+remoteWindowMinimized:
+  message: "minimized"
+  description: "Behind the name of an app: this window of it is minimized"
 remoteDeviceMenu:
   message: "Device"
 remoteDeviceShot:
   message: "Save a screenshot"
+remoteDeviceHome:
+  message: "Home"
+remoteDeviceBack:
+  message: "Back"
+remoteDeviceRecents:
+  message: "Recent apps"
+remoteDevicePower:
+  message: "Power"
+remoteDeviceShake:
+  message: "Shake"
 remoteDeviceTurn:
   message: "Turn left"
 remoteDeviceVolumeUp:
@@ -7948,6 +8000,10 @@ settingsRemoteDesktop:
   message: "Allow remote control"
 settingsRemoteDesktopDetail:
   message: "Paired devices with manage access can see this computer's screen and use its mouse and keyboard"
+settingsRemoteDesktopLocksAgain:
+  message: "Lock again after remote control"
+settingsRemoteDesktopLocksAgainDetail:
+  message: "If another device unlocked this computer, it is locked half a minute after that device has left"
 settingsSessionComputerUse:
   message: "Let sessions control this computer"
 settingsSessionComputerUseDetail:
@@ -10141,6 +10197,8 @@ phControlDiscard:
 # Phone, the list of all sessions (phSessions*)
 phSessionsAll:
   message: "All sessions"
+phSessionsActive:
+  message: "Active"
 phSessionsNeedsInput:
   message: "Needs input"
 phSessionsDone:
@@ -10885,10 +10943,30 @@ callMicOff:
   message: "Mute microphone"
 callMicOn:
   message: "Unmute microphone"
+callInterrupt:
+  message: "Stop speaking"
+  description: "Accessible name of the face in a voice call; pressing it silences what the agent is saying."
+callShrink:
+  message: "Keep the call in a bar"
+  description: "Accessible name of the button that makes the phone's voice call a small bar, so the app can be used meanwhile."
+callReturn:
+  message: "Back to the call with {name}"
+  description: "Accessible name of the bar that opens the phone's voice call again; name is the session or the bot."
 callHasMicrophone:
   message: "The voice call is using the microphone"
 phoneDemoStart:
   message: "Try it without a computer"
+phoneStartBroken:
+  message: "Kaji keeps closing while it starts"
+  description: "title of the page a phone shows instead of the app after two starts in a row that crashed"
+phoneStartSafeWhat:
+  message: "A safe start connects to no computer by itself and opens no conversation. Nothing is deleted, and the next start is a normal one."
+phoneStartSafely:
+  message: "Start safely"
+  description: "button"
+phoneStartNormally:
+  message: "Start normally"
+  description: "button"
 phoneDemo:
   message: "This is a demo"
 phoneDemoLeave:
@@ -10937,6 +11015,16 @@ pullsSearch:
   message: "Search pull requests"
 pullsLoading:
   message: "Reading pull requests…"
+pullsSearchHint:
+  message: "Title, #number or address"
+pullsOpenNumber:
+  message: "Open #{number} in {repository}"
+pullsElsewhere:
+  message: "No project on this computer has this repository"
+pullsStateMerged:
+  message: "Merged"
+pullsStateClosed:
+  message: "Closed"
 pullsEmpty:
   message: "No open pull requests"
 pullsEmptyDetail:
@@ -10948,7 +11036,7 @@ pullsNotConnected:
 pullsReadFailed:
   message: "{project} could not be read"
 pullsCapped:
-  message: "Only the newest 30 pull requests of each repository are listed."
+  message: "Only the newest 30 pull requests of each repository are listed. The search opens any other by its number or address."
 pullsChoose:
   message: "Choose a pull request to read it"
 pullsDraft:

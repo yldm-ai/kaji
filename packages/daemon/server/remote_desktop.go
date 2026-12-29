@@ -34,6 +34,8 @@ func (d *Daemon) startRemoteDesktop(workerBin string) {
 		SessionsEnabled: func() bool { return d.cfgMgr.Config().SessionComputerUse },
 		AsksForApps:     func() bool { return d.cfgMgr.Config().ComputerUseAsks },
 		AppAllowed:      d.computerAppAllowed,
+		StaysUnlocked:   func() bool { return d.cfgMgr.Config().RemoteDesktopStaysUnlocked },
+		RelockGrace:     d.opts.RemoteDesktopRelockGrace,
 		SessionsChanged: func(sessions []protocol.RemoteDesktopSession) {
 			// The desktop may take a moment to answer, which the stream does not wait for.
 			go d.screenWatchedChanged()
@@ -140,6 +142,8 @@ func (d *Daemon) handleRemoteDesktopSessionRPC(client *wsClient, sm protocol.Ses
 	case protocol.MsgRemoteDesktopVideoReq:
 		ticket, err := d.issueRemoteVideoTicket(client, sm.Data)
 		d.sendSessionReply(client, protocol.MsgRemoteDesktopVideoResp, sm.RequestID, ticket, err)
+	case protocol.MsgRemoteDesktopUnlockAnswered:
+		d.remoteDesktop.UnlockAnswered(client.id)
 	case protocol.MsgRemoteDesktopStopReq:
 		var req protocol.RemoteDesktopStopRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {

@@ -11,4 +11,5 @@ func TestEqualityLooksAtEveryField(t *testing.T) {
 	fieldcheck.EveryField(t, equalBot)
 	fieldcheck.EveryField(t, equalBotGroup)
 	fieldcheck.EveryField(t, equalTaskEntry)
+	fieldcheck.EveryField(t, equalShortcutSession)
 }

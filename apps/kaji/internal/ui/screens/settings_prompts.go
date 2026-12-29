@@ -23,8 +23,28 @@ func settingsPrompts(cx *core.Scope, app *state.AppState) core.Node {
 		TestID:    "settings-prompts",
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Padding: core.Symmetric(10, 12)},
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: 8, Padding: core.Symmetric(10, 12)},
 				Children: []core.Node{
+					motion.Action{
+						TestID:   "settings-prompt-import",
+						TextFunc: func() string { return locales.SavedPromptImport(cx) },
+						Icon:     lucide.Upload,
+						Variant:  ui.ButtonGhost,
+						Size:     ui.SizeSmall,
+						OnPress: func() {
+							cx.PickFiles(core.PickFilesOptions{Multiple: true, Title: locales.SavedPromptImport(cx), Types: []string{".md"}}, func(files []core.File, err error) {
+								if err != nil {
+									app.NotifyError(err.Error())
+									return
+								}
+								var paths []string
+								for _, f := range files {
+									paths = append(paths, f.Path)
+								}
+								app.Prompts.ImportFiles(paths)
+							})
+						},
+					},
 					motion.Action{
 						TestID:   "settings-prompt-new",
 						TextFunc: func() string { return locales.SavedPromptNew(cx) },
@@ -74,6 +94,13 @@ func settingsPrompts(cx *core.Scope, app *state.AppState) core.Node {
 									Then: func(cx *core.Scope) core.Node {
 										return theme.Icon(lucide.Lock, 14, colors.Faint)
 									},
+								},
+								motion.IconButton{
+									TestID:    "settings-prompt-export-" + name,
+									Icon:      lucide.Download,
+									Size:      28,
+									LabelFunc: func() string { return locales.SavedPromptExport(cx) },
+									OnPress:   func() { app.Prompts.Export(name) },
 								},
 								core.Show{
 									When: func() bool { return item().Scope == protocol.PromptScopeDaemon },

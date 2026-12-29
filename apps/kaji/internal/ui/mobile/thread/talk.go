@@ -117,7 +117,7 @@ func (c *phoneComposer) talkCard(cx *core.Scope) core.Node {
 				return st
 			}, Children: []core.Node{theme.Icon(icon, 17, ink), phone.Label(func() string { return text(cx) }, phone.TypeBody.Merge(core.Style{FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), ink, 1)}}}}
 	}
-	return core.View{TestID: "composer-talk", Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), Padding: core.All(10), Gap: 10, Margin: core.Edges{Bottom: 8}}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{
+	return core.View{TestID: "composer-talk", Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), Padding: core.All(10), Gap: 10, Margin: core.Edges{Bottom: 8}}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: func() core.Style { return phone.SheetStyle(cx, colors) }, Children: []core.Node{
 		// The newest words stay in view.
 		core.View{Style: core.Style{MaxHeight: core.Pt(132), Overflow: core.Hidden, JustifyContent: core.JustifyEnd, Padding: core.Symmetric(2, 4)}, Children: []core.Node{
 			core.Text{TestID: "composer-talk-words", ContentFunc: words, Style: phone.TypeComposer.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: func() core.Style {

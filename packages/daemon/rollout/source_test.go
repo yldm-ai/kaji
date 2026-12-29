@@ -434,6 +434,97 @@ func TestBuildWaitsForFreeSpace(t *testing.T) {
 	})
 }
 
+// A disk that fills up while a commit is checked holds back what is compiled, the first run of a test and its repetition.
+func TestCheckWaitsForFreeSpace(t *testing.T) {
+	origin, run := newOrigin(t)
+	write := func(name, content string) string {
+		t.Helper()
+		p := filepath.Join(origin, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(content), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+		run("add", ".")
+		run("commit", "--quiet", "-m", name)
+		return run("rev-parse", "HEAD")
+	}
+	marker := filepath.Join(t.TempDir(), "ran")
+	write("go.work", "go 1.27\n\nuse (\n\t./apps/cli\n\t./apps/kaji\n\t./packages/daemon\n)\n")
+	write("packages/daemon/go.mod", "module github.com/yldm-ai/kaji/packages/daemon\n\ngo 1.27\n")
+	commit := write("packages/daemon/moody/moody_test.go", fmt.Sprintf("package moody\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMoody(t *testing.T) {\n\tran, _ := os.ReadFile(%q)\n\tif err := os.WriteFile(%q, append(ran, '.'), 0o600); err != nil {\n\t\tt.Fatal(err)\n\t}\n\tif len(ran) == 0 {\n\t\tt.Fatal(\"it is moody\")\n\t}\n}\n", marker, marker))
+
+	poll, limit := spacePoll, checkSpaceWait
+	t.Cleanup(func() { spacePoll, checkSpaceWait = poll, limit })
+	spacePoll = 10 * time.Millisecond
+	var logged []string
+	s := Source{URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts"), MinFree: 12e9, Log: func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }}
+	if _, err := s.Head(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// The disk is short for three looks each: before something is compiled, once it is, and after the test ran.
+	looks := map[string]int{}
+	s.free = func(string) (int64, error) {
+		stage := "source"
+		if bins, _ := os.ReadDir(filepath.Join(s.Dir, "test-bins")); len(bins) > 0 {
+			stage = "compiled"
+		}
+		if ran, _ := os.ReadFile(marker); len(ran) > 0 {
+			stage = strings.Repeat("ran", len(ran))
+		}
+		looks[stage]++
+		if looks[stage] <= 3 {
+			return 5e9, nil
+		}
+		return 12e9, nil
+	}
+	if err := s.Check(t.Context(), commit); err != nil {
+		t.Fatalf("%v, logged %q", err, logged)
+	}
+	if text := strings.Join(logged, "\n"); strings.Count(text, "waits: the disk has 5.0 GB free, and a build starts from 12.0 GB on") != 3 || strings.Count(text, "has room for "+short(commit)+" again") != 3 || !strings.Contains(text, "moody failed once and passed") {
+		t.Errorf("looked %v, logged %s", looks, text)
+	}
+
+	// The files of the check and of the build beside it go when it ends, so they do not hold it up.
+	dir := t.TempDir()
+	for _, name := range []string{filepath.Join(dir, "bin", "a.test"), filepath.Join(s.buildDir(commit), "kaji")} {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o700), os.WriteFile(name, make([]byte, 1000), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for left, want := range map[int64]bool{12e9 - 2000: true, 12e9 - 2001: false} {
+		s.free = func(string) (int64, error) { return left, nil }
+		if _, ok := s.checkSpace(commit, dir); ok != want {
+			t.Errorf("%d bytes free are enough: %v", left, ok)
+		}
+	}
+
+	// The wait of a check ends with the service, after a while, and when something newer is merged.
+	s.free = func(string) (int64, error) { return 1, nil }
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := s.waitToCheck(ctx, commit, dir); !noRoom(err) || !errors.Is(err, context.Canceled) {
+		t.Errorf("a service that stops: %v", err)
+	}
+	checkSpaceWait = 50 * time.Millisecond
+	if err := s.waitToCheck(t.Context(), commit, dir); !noRoom(err) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a disk that stays full: %v", err)
+	}
+	checkSpaceWait = time.Hour
+	newer := write("packages/daemon/moody/more_test.go", "package moody\n")
+	if err := s.waitToCheck(t.Context(), commit, dir); !noRoom(err) || !errors.Is(err, errOutdated) {
+		t.Errorf("a newer commit: %v", err)
+	}
+	if err := s.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	write("packages/daemon/moody/more_test.go", "package moody\n\nconst more = 1\n")
+	if err := s.Check(t.Context(), newer); !noRoom(err) {
+		t.Errorf("a check that gave way: %v", err)
+	}
+}
+
 func TestTestBinCacheIsBounded(t *testing.T) {
 	dir := t.TempDir()
 	for name, size := range map[string]int{"old": 7, "new": 6, "keep": 5} {

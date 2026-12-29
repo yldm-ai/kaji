@@ -122,6 +122,8 @@ type Options struct {
 	Fleet *FleetOptions
 	// RemoteDesktopBackend replaces the OS screen capture and input backend (tests).
 	RemoteDesktopBackend remotedesktop.Backend
+	// RemoteDesktopRelockGrace shortens remotedesktop.Options.RelockGrace (tests).
+	RemoteDesktopRelockGrace time.Duration
 	// RemoteDesktopDevices replaces the attached phones and emulators (tests); with a RemoteDesktopBackend and without this there are none.
 	RemoteDesktopDevices remotedesktop.Devices
 	// RemoteSimulators replaces the installed simulators in the same way.
@@ -1525,6 +1527,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Generation:         d.store.Generation(),
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:          true,
+			ProjectTeams:             true,
 			BotSessions:              true,
 			ChatBots:                 true,
 			ChatApps:                 true,
@@ -1554,6 +1557,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Plugins:                  true,
 			Voice:                    true,
 			VoiceCall:                true,
+			BotCall:                  true,
 			MCPTools:                 true,
 			SelectiveSessionTimeline: true,
 			TimelineFreshnessCheck:   true,
@@ -1586,6 +1590,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			RemoteDesktopVideo:       d.remoteVideo != nil,
 			RemoteDesktopFit:         d.remoteDesktop.CanFit(),
 			RemoteSimulators:         d.simulators != nil,
+			RemoteWindows:            d.remoteDesktop.CanListWindows(),
 			RemoteDeviceButtons:      true,
 			ProjectIcons:             true,
 			ProjectSetupSuggest:      true,

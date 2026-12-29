@@ -213,38 +213,79 @@ CREATE TABLE IF NOT EXISTS parent_questions (
 
 // SaveSessionLaunchConfig persists the private launch config of a session.
 func (s *Store) SaveSessionLaunchConfig(sessionID string, cfg SessionLaunchConfig) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	b, err := json.Marshal(cfg)
+	pb, raw, err := encodePooledJSON(&cfg)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`
-		INSERT INTO session_launch_configs(session_id, data, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT(session_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
-	`, sessionID, string(b), time.Now().UTC().UnixNano())
+	defer putPooledJSON(pb)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC().UnixNano()
+	if s.stmts != nil && s.stmts.upsertLaunchConfig != nil {
+		_, err = s.stmts.upsertLaunchConfig.Exec(sessionID, bytesToString(raw), now)
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO session_launch_configs(session_id, data, updated_at) VALUES (?, ?, ?)
+			ON CONFLICT(session_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
+		`, sessionID, bytesToString(raw), now)
+	}
+	if err == nil && s.cache != nil {
+		s.cache.setLaunchConfig(sessionID, cfg)
+	}
 	return err
 }
 
 // GetSessionLaunchConfig loads the private launch config of a session.
 func (s *Store) GetSessionLaunchConfig(sessionID string) (SessionLaunchConfig, bool, error) {
-	var raw string
-	err := s.roDB().QueryRow(`SELECT data FROM session_launch_configs WHERE session_id = ?`, sessionID).Scan(&raw)
+	var gen uint64
+	if s.cache != nil {
+		if cfg, found, hit, g := s.cache.getLaunchConfig(sessionID); hit {
+			return cfg, found, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		raw []byte
+		err error
+	)
+	if s.stmts != nil && s.stmts.getLaunchConfig != nil {
+		err = s.stmts.getLaunchConfig.QueryRow(sessionID).Scan(&raw)
+	} else {
+		err = s.roDB().QueryRow(`SELECT data FROM session_launch_configs WHERE session_id = ?`, sessionID).Scan(&raw)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
+		if s.cache != nil {
+			s.cache.cacheLaunchConfigRead(gen, sessionID, SessionLaunchConfig{}, false)
+		}
 		return SessionLaunchConfig{}, false, nil
 	}
 	if err != nil {
 		return SessionLaunchConfig{}, false, err
 	}
 	var cfg SessionLaunchConfig
-	return cfg, true, json.Unmarshal([]byte(raw), &cfg)
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return cfg, true, err
+	}
+	if s.cache != nil {
+		s.cache.cacheLaunchConfigRead(gen, sessionID, cfg, true)
+	}
+	return cfg, true, nil
 }
 
 // DeleteSessionLaunchConfig removes the private launch config of a deleted session.
 func (s *Store) DeleteSessionLaunchConfig(sessionID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM session_launch_configs WHERE session_id = ?`, sessionID)
+	var err error
+	if s.stmts != nil && s.stmts.deleteLaunchConfig != nil {
+		_, err = s.stmts.deleteLaunchConfig.Exec(sessionID)
+	} else {
+		_, err = s.db.Exec(`DELETE FROM session_launch_configs WHERE session_id = ?`, sessionID)
+	}
+	if err == nil && s.cache != nil {
+		s.cache.deleteLaunchConfig(sessionID)
+	}
 	return err
 }
 

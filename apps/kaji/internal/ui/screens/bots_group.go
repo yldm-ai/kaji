@@ -349,6 +349,88 @@ func BotGroupItemStatusLabel(cx *core.Scope, st protocol.BotItemStatus) string {
 	}
 }
 
+// HasTeamProject reports whether the selected group still owns a project on this host.
+func HasTeamProject(app *state.AppState) bool {
+	team := app.Bots.SelectedGroup()
+	return team != nil && team.ProjectKey() != "" && slices.ContainsFunc(app.Projects.Get(), func(p protocol.Project) bool { return p.ID == team.ProjectKey() })
+}
+
+// ProjectTeamWork presents one row per checkout. Acceptance updates the workspace board only. Cards with their own delivery policy stay on the board.
+func ProjectTeamWork(cx *core.Scope, app *state.AppState, compose func(string, string)) core.Node {
+	return core.Show{When: func() bool { return HasTeamProject(app) }, Then: func(cx *core.Scope) core.Node {
+		name := func() string {
+			if team := app.Bots.SelectedGroup(); team != nil {
+				for _, p := range app.Projects.Get() {
+					if p.ID == team.ProjectKey() {
+						return p.Name
+					}
+				}
+			}
+			return ""
+		}
+		start := func() {
+			team := app.Bots.SelectedGroup()
+			if team == nil {
+				return
+			}
+			for _, p := range app.Projects.GetUntracked() {
+				if p.ID != team.ProjectKey() {
+					continue
+				}
+				for _, bot := range app.Bots.Bots.GetUntracked() {
+					if bot.ID != team.ProjectLead() || bot.Paused {
+						continue
+					}
+					cx.Batch(func() {
+						app.Home.SetProject(p.ID)
+						app.Home.SendTo(app.ServerInfo.GetUntracked().ServerID)
+						app.Home.Count.Set(1)
+						app.Home.ChooseBot(bot)
+						compose(p.ID, bot.ID)
+					})
+					return
+				}
+			}
+		}
+		tasks := core.NewMemoFunc(cx, func() []state.ProjectTeamTask {
+			if team := app.Bots.SelectedGroup(); team != nil {
+				return app.ProjectTeamTasks(*team)
+			}
+			return nil
+		}, slices.Equal[[]state.ProjectTeamTask])
+		children := []core.Node{motion.FormRow{TitleFunc: name, Control: motion.Action{
+			TestID: "project-team-new", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TextFunc: func() string { return locales.PhWorkNewTask(cx) }, OnPress: start,
+			Disabled: func() bool {
+				team := app.Bots.SelectedGroup()
+				return team == nil || team.ReadOnly || !app.Bots.BotSessions() || !slices.ContainsFunc(app.Bots.Bots.Get(), func(b protocol.Bot) bool { return b.ID == team.ProjectLead() && !b.Paused })
+			},
+		}}}
+		for _, column := range FleetBoardColumns(cx) {
+			children = append(children, core.Each(func() []state.ProjectTeamTask {
+				var rows []state.ProjectTeamTask
+				for _, task := range tasks.Get() {
+					if task.Status == column.Status {
+						rows = append(rows, task)
+					}
+				}
+				return rows
+			}, func(t state.ProjectTeamTask) string { return t.WorkspaceID }, func(cx *core.Scope, item func() state.ProjectTeamTask, _ func() int) core.Node {
+				return motion.FormRow{TitleFunc: func() string { return item().Title }, DetailFunc: func() string { return "@" + item().Handle }, Control: core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 4}, Children: []core.Node{
+					motion.Action{TestID: "project-task-" + item().WorkspaceID, TextFunc: column.Label, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { app.OpenSession(item().SessionID) }},
+					core.Show{When: func() bool { return item().Reviewable }, Then: func(cx *core.Scope) core.Node {
+						return motion.Action{TestID: "project-accept-" + item().WorkspaceID, TextFunc: func() string { return locales.BoardCardAccept(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() {
+							if item().Reviewable {
+								app.SetWorkspaceBoardStatus(item().WorkspaceID, protocol.BoardDone)
+							}
+						}}
+					}},
+				}}}
+			}))
+		}
+		return motion.FormSection{TitleFunc: func() string { return locales.WorkspaceTasks(cx) }, Children: children}
+	}}
+}
+
 // BotGroupProfileSection is the open group's settings: its name and description, routing, lead, handoffs and read-only.
 func BotGroupProfileSection(cx *core.Scope, app *state.AppState, editName, editDesc *core.Signal[string], members *core.Memo[[]protocol.Bot], updateGroup func(func(*protocol.BotGroup))) core.Node {
 	return motion.FormSection{
@@ -397,6 +479,38 @@ func BotGroupProfileSection(cx *core.Scope, app *state.AppState, editName, editD
 					},
 				},
 			},
+			core.Show{When: func() bool { return app.ServerInfo.Get().Features.ProjectTeams }, Then: func(cx *core.Scope) core.Node {
+				return motion.FormRow{
+					TitleFunc: func() string { return locales.HomeProject(cx) },
+					Control: motion.Select[string]{
+						TestID: "bot-group-project",
+						Value: func() string {
+							if team := app.Bots.SelectedGroup(); team != nil {
+								return team.ProjectKey()
+							}
+							return ""
+						},
+						OptionsFunc: func() []ui.Option[string] {
+							options := []ui.Option[string]{{Value: "", Label: locales.BotsConnectorNoProject(cx)}}
+							for _, p := range app.Projects.Get() {
+								if other := app.Bots.ProjectTeam(p.ID); other != nil && other.ID != app.Bots.SelectedGroupID.Get() {
+									continue
+								}
+								options = append(options, ui.Option[string]{Value: p.ID, Label: p.Name})
+							}
+							return options
+						},
+						OnChange: func(id string) {
+							updateGroup(func(cp *protocol.BotGroup) {
+								cp.ProjectID = &id
+								if id != "" && cp.LeadBotID == "" {
+									cp.LeadBotID = cp.ProjectLead()
+								}
+							})
+						},
+					},
+				}
+			}},
 			motion.FormRow{
 				TitleFunc: func() string { return locales.BotsGroupRoutingLabel(cx) },
 				Control: motion.Select[string]{

@@ -23,6 +23,8 @@ type device interface {
 	name() string
 	// size is the screen in pixels as it was turned when last seen.
 	size() (w, h int)
+	// buttons are those Press knows, which stay the same.
+	buttons() []string
 }
 
 // Attached are the devices attached to this computer.
@@ -89,7 +91,7 @@ func (a *Attached) Displays() []protocol.RemoteDisplay {
 				a.ids[d.key()] = id
 			}
 			a.byID[id] = d
-			a.shown = append(a.shown, protocol.RemoteDisplay{ID: id, Scale: 1, Name: d.name()})
+			a.shown = append(a.shown, protocol.RemoteDisplay{ID: id, Scale: 1, Name: d.name(), Buttons: d.buttons()})
 			a.shownDev = append(a.shownDev, d)
 		}
 		a.listed = time.Now()

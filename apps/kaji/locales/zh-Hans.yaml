@@ -3513,6 +3513,8 @@ timelineNoPrompts:
   message: 还没有提示词
 workspaceMarkRead:
   message: 标记为已读
+workspaceMarkAllRead:
+  message: 全部标记为已读
 workspaceMarkUnread:
   message: 标记为未读
 inboxNeedsYou:
@@ -6135,6 +6137,38 @@ savedPromptResetTitle:
   message: "将 {name} 恢复为默认？"
 savedPromptResetDescription:
   message: 你对这个内置提示词的修改将被丢弃。
+savedPromptTypeDate:
+  message: "日期"
+savedPromptTypeFile:
+  message: "文件"
+savedPromptTypeImage:
+  message: "图片"
+savedPromptAddFiles:
+  message: "添加文件"
+savedPromptAddPictures:
+  message: "添加图片"
+savedPromptNotPicture:
+  message: "{name} 不是图片"
+savedPromptNoPicture:
+  message: 剪贴板里没有图片
+savedPromptDefaultNone:
+  message: "无"
+savedPromptExport:
+  message: "保存为文件"
+savedPromptImport:
+  message: "导入"
+savedPromptImported:
+  message: "{count, plural, other {已导入 # 个提示词}}"
+savedPromptImportFailed:
+  message: "没有导入：{error}"
+savedPromptFileTooLarge:
+  message: "{name} 超过了提示词文件的上限 {limit}"
+savedPromptReplaceTitle:
+  message: "{count, plural, other {替换 # 个提示词？}}"
+savedPromptReplaceDetail:
+  message: "这台主机上已经有 {names}，导入的文件会替换它们。"
+savedPromptReplace:
+  message: "替换"
 promptLinkHiddenStripped:
   message: "{count, plural, other {已从链接中的提示词移除 # 个隐藏字符}}"
 promptLinkTooLong:
@@ -7609,10 +7643,26 @@ remoteSimulatorShutDown:
   message: "关机"
 remoteSimulatorForeign:
   message: "它不是由 Kaji 启动的，可能正被其他程序使用。"
+remoteOpenWindows:
+  message: "打开的窗口"
+remoteWindowsNone:
+  message: "没有打开的窗口。"
+remoteWindowMinimized:
+  message: "已最小化"
 remoteDeviceMenu:
   message: "设备"
 remoteDeviceShot:
   message: "保存截图"
+remoteDeviceHome:
+  message: "主屏幕"
+remoteDeviceBack:
+  message: "返回"
+remoteDeviceRecents:
+  message: "最近使用的应用"
+remoteDevicePower:
+  message: "电源键"
+remoteDeviceShake:
+  message: "摇一摇"
 remoteDeviceTurn:
   message: "向左旋转"
 remoteDeviceVolumeUp:
@@ -7721,6 +7771,10 @@ settingsRemoteDesktop:
   message: "允许远程控制"
 settingsRemoteDesktopDetail:
   message: "已配对且有管理权限的设备可以查看这台电脑的屏幕并操作鼠标和键盘"
+settingsRemoteDesktopLocksAgain:
+  message: "远程控制结束后重新锁定"
+settingsRemoteDesktopLocksAgainDetail:
+  message: "如果这台电脑是由其他设备解锁的，该设备离开半分钟后会重新锁定"
 settingsSessionComputerUse:
   message: "允许会话操作这台电脑"
 settingsSessionComputerUseDetail:
@@ -9896,6 +9950,8 @@ phControlDiscard:
 # Phone, the list of all sessions (phSessions*)
 phSessionsAll:
   message: "所有会话"
+phSessionsActive:
+  message: "活跃"
 phSessionsNeedsInput:
   message: "需要输入"
 phSessionsDone:
@@ -10635,10 +10691,24 @@ callMicOff:
   message: "麦克风静音"
 callMicOn:
   message: "取消麦克风静音"
+callInterrupt:
+  message: "打断发言"
+callShrink:
+  message: "把通话缩小"
+callReturn:
+  message: "回到与 {name} 的通话"
 callHasMicrophone:
   message: "语音通话正在使用麦克风"
 phoneDemoStart:
   message: "不连接电脑，先试一试"
+phoneStartBroken:
+  message: "Kaji 多次在启动时退出"
+phoneStartSafeWhat:
+  message: "安全启动不会自动连接电脑，也不会打开会话。不会删除任何内容，下次仍按正常方式启动。"
+phoneStartSafely:
+  message: "安全启动"
+phoneStartNormally:
+  message: "正常启动"
 phoneDemo:
   message: "这是演示"
 phoneDemoLeave:
@@ -10687,6 +10757,16 @@ pullsSearch:
   message: "搜索 Pull Requests"
 pullsLoading:
   message: "正在读取 Pull Requests…"
+pullsSearchHint:
+  message: "标题、#编号或网址"
+pullsOpenNumber:
+  message: "打开 {repository} 的 #{number}"
+pullsElsewhere:
+  message: "这台电脑上没有该仓库的项目"
+pullsStateMerged:
+  message: "已合并"
+pullsStateClosed:
+  message: "已关闭"
 pullsEmpty:
   message: "没有打开的 Pull Request"
 pullsEmptyDetail:
@@ -10698,7 +10778,7 @@ pullsNotConnected:
 pullsReadFailed:
   message: "无法读取 {project}"
 pullsCapped:
-  message: "每个仓库只列出最新的 30 个 Pull Request。"
+  message: "每个仓库只列出最新的 30 个 Pull Request。在搜索中输入编号或网址即可打开其他的。"
 pullsChoose:
   message: "选择一个 Pull Request 查看内容"
 pullsDraft:

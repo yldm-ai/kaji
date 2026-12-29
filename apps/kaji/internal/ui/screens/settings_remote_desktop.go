@@ -68,6 +68,17 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 					OnChange: rd.SetEnabled,
 				},
 			}),
+			core.Show{When: rd.LocksAgainShown, Then: func(cx *core.Scope) core.Node {
+				return settingItem(cx, app, "general.remote-desktop-locks-again", motion.FormRow{
+					TitleFunc:  func() string { return locales.SettingsRemoteDesktopLocksAgain(cx) },
+					DetailFunc: func() string { return locales.SettingsRemoteDesktopLocksAgainDetail(cx) },
+					Control: motion.Switch{
+						TestID:   "settings-remote-desktop-locks-again-switch",
+						Checked:  func() bool { return !app.DaemonConfig.Get().RemoteDesktopStaysUnlocked },
+						OnChange: rd.SetLocksAgain,
+					},
+				})
+			}},
 			settingItem(cx, app, "general.session-computer-use", motion.FormRow{
 				TitleFunc:  func() string { return locales.SettingsSessionComputerUse(cx) },
 				DetailFunc: func() string { return locales.SettingsSessionComputerUseDetail(cx) },

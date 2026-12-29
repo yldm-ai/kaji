@@ -65,7 +65,18 @@ const (
 	RemoteDeviceVolumeDown = "volume-down"
 	// RemoteDeviceTurn turns a simulator to the left by a quarter. Only a hand turns a real device.
 	RemoteDeviceTurn = "turn"
+	RemoteDeviceHome = "home"
+	// RemoteDeviceBack and RemoteDeviceRecents, the list of the apps used last, are Android's.
+	RemoteDeviceBack    = "back"
+	RemoteDeviceRecents = "recents"
+	// RemoteDevicePower turns the screen off, which locks the device, or on again.
+	RemoteDevicePower = "power"
+	// RemoteDeviceShake shakes an iOS simulator, for apps that listen for it.
+	RemoteDeviceShake = "shake"
 )
+
+// RemoteDeviceButtons are all buttons; RemoteDisplay.Buttons holds those of one device.
+var RemoteDeviceButtons = []string{RemoteDeviceHome, RemoteDeviceBack, RemoteDeviceRecents, RemoteDevicePower, RemoteDeviceVolumeUp, RemoteDeviceVolumeDown, RemoteDeviceTurn, RemoteDeviceShake}
 
 // RemoteDevicePressRequest presses Button of the device display DisplayID.
 type RemoteDevicePressRequest struct {

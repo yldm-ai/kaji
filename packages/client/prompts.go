@@ -43,3 +43,17 @@ func (c *Client) RunPrompt(ctx context.Context, req protocol.PromptRunRequest) (
 	err := c.Call(ctx, protocol.MsgPromptRunReq, req, &out)
 	return out, err
 }
+
+// ExportPrompt returns a saved prompt as a file.
+func (c *Client) ExportPrompt(ctx context.Context, name, workspaceID string) (protocol.PromptFile, error) {
+	var out protocol.PromptFile
+	err := c.Call(ctx, protocol.MsgPromptExportReq, protocol.PromptExportRequest{Name: name, WorkspaceID: workspaceID}, &out)
+	return out, err
+}
+
+// ImportPrompts adds prompt files to the daemon's library. Without replace nothing is saved when the answer names conflicts.
+func (c *Client) ImportPrompts(ctx context.Context, files []protocol.PromptFile, replace bool) (protocol.PromptImportResponse, error) {
+	var out protocol.PromptImportResponse
+	err := c.Call(ctx, protocol.MsgPromptImportReq, protocol.PromptImportRequest{Files: files, Replace: replace}, &out)
+	return out, err
+}

@@ -159,7 +159,7 @@ func (c *controlPage) wanted() controlView {
 		if filter == state.ControlNow {
 			v.Rows = c.activity(v.Rows)
 		} else if filter == state.ControlAll || filter == state.ControlArchived {
-			v.Rows, v.More = c.cutArchive(append(v.Rows, ctl.Archive.Get()...))
+			v.Rows, v.More = cutArchivePair(v.Rows, ctl.Archive.Get(), c.archived.Get())
 		}
 	}
 	if filter == state.ControlNow || filter == state.ControlAll || v.Stacked {
@@ -220,30 +220,100 @@ func (c *controlPage) activity(rows []state.ControlRow) []state.ControlRow {
 // tasks are the new conversations without a workspace under filter f.
 func (c *controlPage) tasks(f state.ControlFilter) []state.HomeDispatch {
 	h := c.app.Home
-	return slices.DeleteFunc(slices.Clone(h.Dispatches()), func(d state.HomeDispatch) bool {
-		return f != state.ControlNow && f != state.ControlAll && f != state.ControlStatus(h.DispatchStatus(d))
-	})
+	all := h.Dispatches()
+	if len(all) == 0 || f == state.ControlNow || f == state.ControlAll {
+		return all
+	}
+	var out []state.HomeDispatch
+	for i := range all {
+		if f == state.ControlStatus(h.DispatchStatus(all[i])) {
+			out = append(out, all[i])
+		}
+	}
+	return out
+}
+
+// cutArchivePair keeps at most limit archived rows across rows and archive without mutating rows or copying skipped entries.
+func cutArchivePair(rows, archive []state.ControlRow, limit int) ([]state.ControlRow, int) {
+	if len(archive) == 0 {
+		hasExcess := false
+		left := limit
+		for i := range rows {
+			if rows[i].Status == protocol.TaskArchived {
+				if left > 0 {
+					left--
+				} else {
+					hasExcess = true
+					break
+				}
+			}
+		}
+		if !hasExcess {
+			return rows, 0
+		}
+	}
+	left := limit
+	keep, more := 0, 0
+	for i := range rows {
+		if rows[i].Status == protocol.TaskArchived {
+			if left > 0 {
+				left--
+				keep++
+			} else {
+				more++
+			}
+		} else {
+			keep++
+		}
+	}
+	for i := range archive {
+		if archive[i].Status == protocol.TaskArchived {
+			if left > 0 {
+				left--
+				keep++
+			} else {
+				more++
+			}
+		} else {
+			keep++
+		}
+	}
+	if keep == 0 {
+		return nil, more
+	}
+	out := make([]state.ControlRow, 0, keep)
+	left = limit
+	for i := range rows {
+		if rows[i].Status == protocol.TaskArchived {
+			if left > 0 {
+				left--
+				out = append(out, rows[i])
+			}
+		} else {
+			out = append(out, rows[i])
+		}
+	}
+	for i := range archive {
+		if archive[i].Status == protocol.TaskArchived {
+			if left > 0 {
+				left--
+				out = append(out, archive[i])
+			}
+		} else {
+			out = append(out, archive[i])
+		}
+	}
+	return out, more
 }
 
 // cutArchive is rows with as many archived sessions as the list shows for now, and how many that leaves out.
 func (c *controlPage) cutArchive(rows []state.ControlRow) ([]state.ControlRow, int) {
-	left, more := c.archived.Get(), 0
-	return slices.DeleteFunc(rows, func(r state.ControlRow) bool {
-		if r.Status != protocol.TaskArchived {
-			return false
-		}
-		if left > 0 {
-			left--
-			return false
-		}
-		more++
-		return true
-	}), more
+	return cutArchivePair(rows, nil, c.archived.Get())
 }
 
 // filter is the chosen filter. As the others do, the one of what is still to be sent gives way to the whole list once it leaves nothing.
 func (c *controlPage) filter() state.ControlFilter {
-	if f := c.app.Control.Filter.Get(); f != state.ControlAll || !c.unsentOnly.Get() || len(c.queued()) == 0 {
+	if f := c.app.Control.Filter.Get(); f != state.ControlAll || !c.unsentOnly.Get() || c.queuedCount() == 0 {
 		return f
 	}
 	return controlQueued
@@ -251,14 +321,40 @@ func (c *controlPage) filter() state.ControlFilter {
 
 // queued are the rows with a message that has not left the phone.
 func (c *controlPage) queued() []state.ControlRow {
-	return slices.DeleteFunc(slices.Clone(c.app.Control.Rows.Get()), func(r state.ControlRow) bool { return c.unsent(r) == "" })
+	rows := c.app.Control.Rows.Get()
+	if len(rows) == 0 {
+		return nil
+	}
+	idx := c.buildUnsentScanner()
+	var out []state.ControlRow
+	for i := range rows {
+		if idx.lookup(&rows[i]) != "" {
+			out = append(out, rows[i])
+		}
+	}
+	return out
+}
+
+func (c *controlPage) queuedCount() int {
+	rows := c.app.Control.Rows.Get()
+	if len(rows) == 0 {
+		return 0
+	}
+	idx := c.buildUnsentScanner()
+	n := 0
+	for i := range rows {
+		if idx.lookup(&rows[i]) != "" {
+			n++
+		}
+	}
+	return n
 }
 
 // counts is how many rows each filter leaves. Those by status add up to that of all, also while a host is away, whose rows have the last known status.
 func (c *controlPage) counts() map[state.ControlFilter]int {
 	// A copy: every reader of the page's state shares the map.
 	counts := maps.Clone(c.app.Control.Counts())
-	counts[controlQueued] = len(c.queued())
+	counts[controlQueued] = c.queuedCount()
 	return counts
 }
 
@@ -408,30 +504,47 @@ func (c *controlPage) cardKey(r state.ControlRequest) string {
 	return r.Key + "#" + strconv.Itoa(c.shift[r.Key])
 }
 
+func aboveKeysEqual(last, next controlView) bool {
+	lCards, nCards := last.cards(), next.cards()
+	lTotal := len(lCards) + len(last.Alerts) + len(last.Tasks)
+	nTotal := len(nCards) + len(next.Alerts) + len(next.Tasks)
+	if lTotal != nTotal {
+		return false
+	}
+	keyAt := func(cards []state.ControlRequest, alerts []state.AutomationAlert, tasks []state.HomeDispatch, i int) string {
+		if i < len(cards) {
+			return cards[i].Key
+		}
+		i -= len(cards)
+		if i < len(alerts) {
+			return alerts[i].Key()
+		}
+		return tasks[i-len(alerts)].Key
+	}
+	for i := range lTotal {
+		if keyAt(lCards, last.Alerts, last.Tasks, i) != keyAt(nCards, next.Alerts, next.Tasks, i) {
+			return false
+		}
+	}
+	return true
+}
+
 // controlMoved are the keys of the rows that stand elsewhere in next than in last.
 func controlMoved(last, next controlView) []string {
-	above := func(v controlView) (keys []string) {
-		for _, r := range v.cards() {
-			keys = append(keys, r.Key)
-		}
-		for _, a := range v.Alerts {
-			keys = append(keys, a.Key())
-		}
-		for _, t := range v.Tasks {
-			keys = append(keys, t.Key)
-		}
-		return keys
-	}
-	all := last.Away != next.Away || (len(last.Chips) > 0) != (len(next.Chips) > 0) || (len(last.Near) > 0) != (len(next.Near) > 0) || last.Pressure != next.Pressure || !slices.Equal(above(last), above(next))
+	all := last.Away != next.Away || (len(last.Chips) > 0) != (len(next.Chips) > 0) || (len(last.Near) > 0) != (len(next.Near) > 0) || last.Pressure != next.Pressure || !aboveKeysEqual(last, next)
 	var out []string
-	for i, r := range next.Rows {
-		if all || i >= len(last.Rows) || last.Rows[i].Key != r.Key {
-			out = append(out, r.Key)
+	if all {
+		out = make([]string, 0, len(next.Rows)+len(next.Tasks))
+	}
+	for i := range next.Rows {
+		k := next.Rows[i].Key
+		if all || i >= len(last.Rows) || last.Rows[i].Key != k {
+			out = append(out, k)
 		}
 	}
-	for _, t := range next.Tasks {
-		if all {
-			out = append(out, t.Key)
+	if all {
+		for i := range next.Tasks {
+			out = append(out, next.Tasks[i].Key)
 		}
 	}
 	return out
@@ -481,9 +594,13 @@ func (c *controlPage) search(open bool) {
 func (c *controlPage) render(cx *core.Scope) core.Node {
 	phone.InPage(cx, c.searching.Get, func() { c.search(false) })
 	order := core.NewMemoFunc(cx, func() []string {
-		var keys []string
-		for _, r := range c.view().Rows {
-			keys = append(keys, r.Key)
+		rows := c.view().Rows
+		if len(rows) == 0 {
+			return nil
+		}
+		keys := make([]string, len(rows))
+		for i := range rows {
+			keys[i] = rows[i].Key
 		}
 		return keys
 	}, slices.Equal[[]string]).Get
@@ -523,7 +640,7 @@ func (c *controlPage) render(cx *core.Scope) core.Node {
 func (c *controlPage) header(cx *core.Scope) core.Node {
 	return phone.TabHeader(cx, c.app, func() string { return locales.TabControl(cx) },
 		phone.IconButton{TestID: "control-search", Icon: lucide.Search, Label: func() string { return locales.SidebarSearch(cx) }, Tint: c.colors.Text, OnPress: func() { c.search(!c.searching.GetUntracked()) }},
-		phone.IconButton{TestID: "control-sessions", Icon: lucide.ListTree, Label: func() string { return locales.PhSessionsAll(cx) }, Tint: c.colors.Text, OnPress: func() { navigation.Of(c.app.Shell).OpenPhoneDetail(navigation.PhoneSessions, "") }},
+		phone.IconButton{TestID: "control-sessions", Icon: lucide.ListTree, Label: func() string { return locales.PhSessionsAll(cx) }, Tint: c.colors.Text, OnPress: func() { navigation.Of(c.app.Shell).OpenSessions() }},
 		c.bell(cx))
 }
 

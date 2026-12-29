@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/aymerick/raymond"
@@ -326,7 +327,7 @@ func Render(p protocol.SavedPrompt, values map[string]string, vars map[string]st
 	for _, f := range p.Fields {
 		v, ok := values[f.Name]
 		if !ok {
-			v = f.Default
+			v = f.DefaultOn(time.Now())
 		}
 		v = strings.TrimSpace(v)
 		switch f.EffectiveType() {
@@ -353,6 +354,14 @@ func Render(p protocol.SavedPrompt, values map[string]string, vars map[string]st
 					return "", fmt.Errorf("field %s: %q is not a number", f.Name, v)
 				}
 			}
+		case protocol.PromptFieldDate:
+			if v != "" {
+				if _, err := time.Parse(time.DateOnly, v); err != nil {
+					return "", fmt.Errorf("field %s: %q is not a day such as 2026-12-31", f.Name, v)
+				}
+			}
+		case protocol.PromptFieldFile, protocol.PromptFieldImage:
+			v = strings.Join(protocol.PromptFieldPaths(v), ", ")
 		case protocol.PromptFieldSelect:
 			if v != "" && !slices.Contains(f.Options, v) {
 				return "", fmt.Errorf("field %s: %q is not one of %s", f.Name, v, strings.Join(f.Options, ", "))

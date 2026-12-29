@@ -3,6 +3,8 @@
 package fixture
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -11,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -28,6 +31,41 @@ type CallSound struct {
 // StartCallTestApp is StartApprovalsTestApp with the sound of its calls in the test's hands.
 func StartCallTestApp(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App, *CallSound, *client.Client, protocol.SessionSnapshot) {
 	t.Helper()
+	s, boot := newCallSound()
+	app, cl, session := StartApprovalsTestAppWith(t, boot, opts...)
+	s.app = app
+	return app, s, cl, session
+}
+
+// StartBotCallTestApp is an app, a phone's with phone, on a host that has the bot Luna, who was never written to.
+func StartBotCallTestApp(t *testing.T, phone bool, opts ...nsgotest.Option) (*nsgotest.App, *CallSound, *client.Client, protocol.Bot) {
+	t.Helper()
+	// As in StartApprovalsTestAppWith, the demo agent asks before it runs tests.
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("auto_approve: off\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	cl := DialTestDaemon(t, d)
+	bot, err := cl.CreateBot(t.Context(), protocol.BotCreateRequest{Name: "Luna", Handle: "luna", Provider: "demo", PermissionMode: protocol.BotPermAsk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, boot := newCallSound()
+	boot.SkipFirstRun = true
+	start := StartShellTestAppOn
+	if phone {
+		start = StartPhoneTestAppOn
+	}
+	s.app = start(t, d, boot, opts...)
+	return s.app, s, cl, bot
+}
+
+func newCallSound() (*CallSound, state.BootOptions) {
 	s := &CallSound{}
 	var boot state.BootOptions
 	if !Headless() {
@@ -38,9 +76,7 @@ func StartCallTestApp(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App, *Ca
 			return callSoundSession{s}, nil
 		}
 	}
-	app, cl, session := StartApprovalsTestAppWith(t, boot, opts...)
-	s.app = app
-	return app, s, cl, session
+	return s, boot
 }
 
 type callSoundSession struct{ s *CallSound }

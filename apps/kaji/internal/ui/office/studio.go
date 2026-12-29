@@ -1072,6 +1072,8 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 		pinFloor("")
 		if id == "" {
 			lead.Set("demo")
+		} else if team := app.Bots.ProjectTeam(id); team != nil && team.ProjectLead() != "" {
+			lead.Set(team.ProjectLead())
 		}
 		project.Set(id)
 		baseID.Set("")

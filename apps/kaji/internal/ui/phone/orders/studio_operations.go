@@ -44,8 +44,13 @@ func CompanyOperationsPhone(cx *core.Scope, app *state.AppState, game *state.Stu
 			return core.View{Style: phone.Fill.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), Children: []core.Node{ui.Spinner{Size: 20, LineWidth: 2, Tint: colors.Faint}}}
 		}
 		op := &d.Op
+		var look func() core.Style
+		if current == limits {
+			// There it stands over the button at the page's foot.
+			look = phone.FootPanel(cx, nil)
+		}
 		notice := core.Show{When: func() bool { return d.Notice.Get() != "" }, Then: func(*core.Scope) core.Node {
-			return core.View{TestID: "studio-ops-notice", Style: core.Style{Padding: core.Symmetric(10, phone.Inset)}, Children: []core.Node{phone.Label(d.Notice.Get, phone.TypeBody, colors.Muted, 0)}}
+			return core.View{TestID: "studio-ops-notice", Style: core.Style{Padding: core.Symmetric(10, phone.Inset)}, StyleFunc: look, Children: []core.Node{phone.Label(d.Notice.Get, phone.TypeBody, colors.Muted, 0)}}
 		}}
 		switch current {
 		case overview:
@@ -99,9 +104,9 @@ func CompanyOperationsPhone(cx *core.Scope, app *state.AppState, game *state.Stu
 				}, d.Budgets[room]))
 			}
 			return core.View{Style: phone.Fill, Children: []core.Node{
-				phone.Column("studio-ops-panel", inset(fields...), phone.SectionHeader(cx, say(locales.StudioDeskDepartmentLimit), nil), inset(departments...)),
-				notice,
-				phone.Dock(cx, phone.Button{TestID: "studio-ops-save", Kind: phone.Primary, Grow: true, Text: say(locales.StudioDeskApplyLimits), Busy: d.Busy.Get, Disabled: func() bool { return !phone.Online(app) }, OnPress: d.Save}),
+				phone.Foot(cx, nil, func(cx *core.Scope) core.Node {
+					return phone.Column("studio-ops-panel", inset(fields...), phone.SectionHeader(cx, say(locales.StudioDeskDepartmentLimit), nil), inset(departments...))
+				}, core.Group{notice, phone.Dock(cx, phone.Button{TestID: "studio-ops-save", Kind: phone.Primary, Grow: true, Text: say(locales.StudioDeskApplyLimits), Busy: d.Busy.Get, Disabled: func() bool { return !phone.Online(app) }, OnPress: d.Save})}),
 			}}
 		}
 		kids := []core.Node{notice}

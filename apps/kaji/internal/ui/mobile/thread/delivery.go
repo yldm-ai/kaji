@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -134,7 +135,7 @@ func (s *phoneShip) layers(cx *core.Scope) core.Node {
 			}),
 			phone.Pad(8, phone.Button{TestID: "ship-confirm-run", Kind: phone.Primary, Text: func() string { return locales.PhThreadMerge(cx) }, OnPress: run}),
 		}},
-		ui.AlertDialog{TestID: "ship-confirm", Open: func() bool { return s.asks.Get() && !merges() }, OnOpenChange: func(v bool, _ base.Reason) { s.asks.Set(v) }, TitleFunc: func() string { return s.text(cx, step()) }, DescriptionFunc: func() string { return workspace.ShipConfirmTarget(s.app, step()) }, Actions: []ui.AlertAction{
+		motion.AlertDialog{TestID: "ship-confirm", Open: func() bool { return s.asks.Get() && !merges() }, OnOpenChange: func(v bool, _ base.Reason) { s.asks.Set(v) }, TitleFunc: func() string { return s.text(cx, step()) }, DescriptionFunc: func() string { return workspace.ShipConfirmTarget(s.app, step()) }, Actions: []ui.AlertAction{
 			{TestID: "ship-confirm-cancel", Role: core.AlertCancel, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.ActionCancel(cx) }},
 			{TestID: "ship-confirm-step", Variant: ui.ButtonPrimary, TextFunc: func() string { return s.text(cx, step()) }, OnPress: run},
 		}},

@@ -73,7 +73,7 @@ func TestRemoteSimulatorsOverTheSocket(t *testing.T) {
 type oneDevice struct{ pressed []string }
 
 func (*oneDevice) Displays() []protocol.RemoteDisplay {
-	return []protocol.RemoteDisplay{{ID: protocol.FirstDeviceDisplayID, Width: 30, Height: 60, Scale: 1, Name: "Phone"}}
+	return []protocol.RemoteDisplay{{ID: protocol.FirstDeviceDisplayID, Width: 30, Height: 60, Scale: 1, Name: "Phone", Buttons: []string{protocol.RemoteDeviceTurn}}}
 }
 func (d *oneDevice) Screen(int) remotedesktop.DeviceScreen { return d }
 func (*oneDevice) Capture() (*image.RGBA, error) {
@@ -119,5 +119,67 @@ func TestRemoteDeviceButtonsOverTheSocket(t *testing.T) {
 	}
 	if _, err := cl.RemoteDeviceShot(t.Context(), protocol.FirstDeviceDisplayID+7); err == nil {
 		t.Fatal("took a picture of a device that is not there")
+	}
+}
+
+// windowScreen is a fakeScreen with two windows, the ones shown first in front.
+type windowScreen struct {
+	fakeScreen
+	list []remotedesktop.Window
+}
+
+func (s *windowScreen) Windows() ([]remotedesktop.Window, error) { return s.list, nil }
+func (s *windowScreen) ShowWindow(id string) error {
+	for i, w := range s.list {
+		if w.ID == id {
+			s.list[0].Front, s.list[i].Front = false, true
+			s.list[0], s.list[i] = s.list[i], s.list[0]
+			return nil
+		}
+	}
+	return remotedesktop.ErrWindowGone
+}
+
+func TestRemoteWindowsOverTheSocket(t *testing.T) {
+	screen := &windowScreen{list: []remotedesktop.Window{{ID: "1", App: "Editor", Title: "main.go", Bounds: image.Rect(0, 0, 90, 90), Front: true}, {ID: "2", App: "Mail", Title: "Inbox", Minimized: true}}}
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: screen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	if !cl.ServerInfo().Features.RemoteWindows {
+		t.Fatal("feature not advertised")
+	}
+	if list, err := cl.RemoteWindows(t.Context()); err == nil || len(list) != 0 {
+		t.Fatalf("with remote desktop off: %+v, %v", list, err)
+	}
+	if err := cl.ShowRemoteWindow(t.Context(), "2"); err == nil || screen.list[0].ID != "1" {
+		t.Fatalf("with remote desktop off: %v, in front %+v", err, screen.list[0])
+	}
+	cfg, err := cl.GetDaemonConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.RemoteDesktop = true
+	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	list, err := cl.RemoteWindows(t.Context())
+	if err != nil || len(list) != 2 || list[0].Title != "main.go" || !list[0].Front || list[0].DisplayID == nil || !list[1].Minimized || list[1].DisplayID != nil {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+	if err := cl.ShowRemoteWindow(t.Context(), "2"); err != nil {
+		t.Fatal(err)
+	}
+	if list, err = cl.RemoteWindows(t.Context()); err != nil || list[0].App != "Mail" || !list[0].Front {
+		t.Fatalf("after showing it: %+v, %v", list, err)
+	}
+	if err := cl.ShowRemoteWindow(t.Context(), "3"); err == nil || !strings.Contains(err.Error(), "not open any more") {
+		t.Fatalf("a closed window: %v", err)
 	}
 }

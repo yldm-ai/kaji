@@ -28,6 +28,8 @@ const (
 	MsgBotTemplatesResp   = "bot.templates.response"
 	MsgBotChatReq         = "bot.chat.request"
 	MsgBotChatResp        = "bot.chat.response"
+	MsgBotCallReq         = "bot.call.request"
+	MsgBotCallResp        = "bot.call.response"
 	MsgBotWorkerSpawnReq  = "bot.worker.spawn.request"
 	MsgBotWorkerSpawnResp = "bot.worker.spawn.response"
 
@@ -401,6 +403,13 @@ type BotChatRequest struct {
 	SentFor string `json:"-"`
 	// Automation is SendSessionMessageRequest.Automation of the prompt.
 	Automation string `json:"-"`
+	// OpenOnly opens the home conversation without a prompt.
+	OpenOnly bool `json:"-"`
+}
+
+// BotCallRequest opens a bot's home conversation for a voice call, starting one when the bot has none that fits its settings. It sends nothing to the bot and is answered with a BotChatResponse.
+type BotCallRequest struct {
+	BotID string `json:"botId"`
 }
 
 // BotChatResponse returns the session handling the bot chat turn.
@@ -578,6 +587,8 @@ const (
 
 // BotGroup is a shared workspace/chat where multiple bots collaborate via @mentions, lead routing, autonomous participation, and handoffs.
 type BotGroup struct {
+	// A missing field keeps the current link on edits by older clients. An explicit empty ID removes it.
+	ProjectID          *string             `json:"projectId,omitempty"`
 	ID                 string              `json:"id"`
 	Name               string              `json:"name"`
 	Description        string              `json:"description,omitempty"`
@@ -592,6 +603,24 @@ type BotGroup struct {
 	MemberSessions map[string]string `json:"memberSessions,omitempty"`
 	CreatedAt      time.Time         `json:"createdAt"`
 	UpdatedAt      time.Time         `json:"updatedAt"`
+}
+
+func (g BotGroup) ProjectKey() string {
+	if g.ProjectID == nil {
+		return ""
+	}
+	return *g.ProjectID
+}
+
+// ProjectLead follows the designated coordinator or the first member in roster order.
+func (g BotGroup) ProjectLead() string {
+	if g.LeadBotID != "" {
+		return g.LeadBotID
+	}
+	if len(g.MemberBotIDs) > 0 {
+		return g.MemberBotIDs[0]
+	}
+	return ""
 }
 
 // EffectiveRoutingMode returns the group's routing mode, defaulting to lead/coordinator routing.

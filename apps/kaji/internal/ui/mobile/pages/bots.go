@@ -23,7 +23,7 @@ import (
 
 // PhoneBot is the page of the selected bot, whose ID is id.
 func PhoneBot(cx *core.Scope, app *state.AppState, id string) core.Node {
-	return phone.PushPage(cx, func(cx *core.Scope) core.Node {
+	return phone.ListPage(cx, func(cx *core.Scope) core.Node {
 		confirms := screens.NewBotsConfirms(cx)
 		// The page keeps its bot on its way out, when nothing is selected any more.
 		kept := protocol.Bot{ID: id}
@@ -39,7 +39,8 @@ func PhoneBot(cx *core.Scope, app *state.AppState, id string) core.Node {
 				Detail:  func() string { return botAbout(cx, app, bot()) },
 				Avatar:  phone.FaceAvatar{Size: phone.AvatarThread, Face: func() string { return portraits.BotFace(app, bot()) }, Badge: func() phone.Badge { return botBadge(app, bot()) }},
 				TitleID: "bot-about", OnTitle: func() { navigation.Of(app.Shell).OpenContact(id) },
-				Lined: true, Trailing: botPhoneMenu(cx, app, confirms), Back: phone.Back(cx, app),
+				Lined: true, Back: phone.Back(cx, app),
+				Trailing: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{botCallButton(cx, app, bot), botPhoneMenu(cx, app, confirms)}},
 			},
 			core.Show{When: func() bool { return bot().Name != "" }, Then: func(cx *core.Scope) core.Node { return botPhonePage(cx, app, bot, confirms) }, Else: func(cx *core.Scope) core.Node {
 				return core.Show{When: func() bool { return !phone.Online(app) }, Then: func(cx *core.Scope) core.Node { return phone.Unreached(cx, app) }}
@@ -51,7 +52,7 @@ func PhoneBot(cx *core.Scope, app *state.AppState, id string) core.Node {
 
 // PhoneGroup is the page of the selected bot group, whose ID is id.
 func PhoneGroup(cx *core.Scope, app *state.AppState, id string) core.Node {
-	return phone.PushPage(cx, func(cx *core.Scope) core.Node {
+	return phone.ListPage(cx, func(cx *core.Scope) core.Node {
 		confirms, g := screens.NewBotsConfirms(cx), screens.NewBotGroupPage(cx, app, id)
 		var kept protocol.BotGroup
 		var with []protocol.Bot
