@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/selfupdate"
 )
 
 // A watch becomes what it rolled out, under the same PID and with the same arguments, and goes back from a version that does not run. The programs are real ones, and a loop here stands in for launchd and systemd, which start the same file again after a failure.
@@ -168,5 +169,40 @@ func TestAWatchBecomesWhatItRolledOut(t *testing.T) {
 	}
 	if bytes.Contains([]byte(text()), []byte("panic")) {
 		t.Error(text())
+	}
+}
+
+// A restart of the computer in the first minute ends the watch too, and is no crash of its new version.
+func TestARestartOfTheComputerIsNoCrashOfAWatch(t *testing.T) {
+	dir := t.TempDir()
+	r := &Renewal{Dir: dir, Version: "0.2.0.2", Log: t.Logf, Trial: time.Millisecond}
+	r.st = RenewalState{From: "0.2.0.1", To: "0.2.0.2", Program: filepath.Join(dir, "kaji"), Previous: filepath.Join(dir, "kaji.previous"), Trial: true, Boot: "the boot before"}
+	if err := errors.Join(r.save(), os.WriteFile(r.st.Program, []byte("new"), 0o700), os.WriteFile(r.st.Previous, []byte("old"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	r.Open()
+	if st := LoadRenewal(dir); !r.renewed || !st.Trial || st.Boot != selfupdate.BootID() {
+		t.Fatalf("not on trial any more: %+v", st)
+	}
+	r.Begin()
+	for end := time.Now().Add(10 * time.Second); LoadRenewal(dir).Trial; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the trial does not end")
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "kaji"))
+	if st := LoadRenewal(dir); err != nil || st.Error != "" || string(data) != "new" {
+		t.Errorf("%+v, the program is %q, %v", st, data, err)
+	}
+	// Without a restart it is one: the watch goes back, which the test above does with real programs.
+	for _, boot := range []string{"", selfupdate.BootID()} {
+		r := &Renewal{Dir: dir, Version: "0.2.0.2", Log: t.Logf}
+		r.st = RenewalState{To: "0.2.0.2", Trial: true, Boot: boot}
+		if err := r.save(); err != nil {
+			t.Fatal(err)
+		}
+		if r.Open(); r.renewed {
+			t.Errorf("a crash in the boot %q passes for a restart", boot)
+		}
 	}
 }

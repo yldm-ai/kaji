@@ -42,7 +42,7 @@ func (e *BusyError) Error() string { return "busy: " + strings.Join(e.Reasons, "
 type Trial struct {
 	Binary string    `json:"binary"`
 	Until  time.Time `json:"until"`
-	// Boot is the bootID the build runs in.
+	// Boot is the BootID the build runs in.
 	Boot string `json:"boot,omitempty"`
 	// Previous is the binary to go back to, and Selection what was selected before.
 	Previous  string                     `json:"previous"`
@@ -91,7 +91,7 @@ func (r *Record) Crashed(home string) (string, error) {
 	if time.Now().After(r.Trial.Until) {
 		return "", r.Settle(home)
 	}
-	if boot := bootID(); boot != "" && r.Trial.Boot != "" && boot != r.Trial.Boot {
+	if boot := BootID(); boot != "" && r.Trial.Boot != "" && boot != r.Trial.Boot {
 		r.Trial.Boot = boot
 		return "", r.save(home)
 	}
@@ -245,7 +245,7 @@ func (r *Replacer) replace(ctx context.Context, action string, target devrelease
 	}
 	// The daemon is closed, so from here on this process either becomes another one or ends.
 	r.mu.Lock()
-	r.record.Trial = &Trial{Binary: target.Binary, Until: time.Now().Add(trialPeriod), Boot: bootID(), Previous: r.Target.Binary, Selection: selection}
+	r.record.Trial = &Trial{Binary: target.Binary, Until: time.Now().Add(trialPeriod), Boot: BootID(), Previous: r.Target.Binary, Selection: selection}
 	err = errors.Join(r.Select(r.Target, target), r.record.save(r.Home))
 	h := Handover{Listener: r.Listener, Addr: r.Addr, Scripts: r.Daemon.HandedScripts()}
 	if err == nil {

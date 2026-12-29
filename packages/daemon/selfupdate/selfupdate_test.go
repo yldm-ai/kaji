@@ -10,8 +10,8 @@ import (
 )
 
 func TestARestartOfTheComputerIsNoCrash(t *testing.T) {
-	if bootID() == "" || bootID() != bootID() {
-		t.Fatalf("the boot is %q, then %q", bootID(), bootID())
+	if BootID() == "" || BootID() != BootID() {
+		t.Fatalf("the boot is %q, then %q", BootID(), BootID())
 	}
 	onTrial := func(boot string, until time.Duration) (string, Record) {
 		home := t.TempDir()
@@ -30,7 +30,7 @@ func TestARestartOfTheComputerIsNoCrash(t *testing.T) {
 		t.Fatalf("after a restart of the computer: %q, %v", previous, err)
 	}
 	rec = LoadRecord(home)
-	if rec.Trial == nil || rec.Trial.Boot != bootID() || rec.Rollout.State != protocol.RolloutDone {
+	if rec.Trial == nil || rec.Trial.Boot != BootID() || rec.Rollout.State != protocol.RolloutDone {
 		t.Fatalf("the build is not on trial any more: %+v %+v", rec.Trial, rec.Rollout)
 	}
 	if previous, err := rec.Crashed(home); err != nil || previous != "/old" || LoadRecord(home).Rollout.State != protocol.RolloutFailed {
@@ -38,7 +38,7 @@ func TestARestartOfTheComputerIsNoCrash(t *testing.T) {
 	}
 
 	// A record of a version that did not note the boot, and a crash without a restart.
-	for _, boot := range []string{"", bootID()} {
+	for _, boot := range []string{"", BootID()} {
 		home, rec := onTrial(boot, time.Minute)
 		if previous, err := rec.Crashed(home); err != nil || previous != "/old" {
 			t.Errorf("a crash in the boot %q: %q, %v", boot, previous, err)

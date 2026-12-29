@@ -43,6 +43,8 @@ type RenewalState struct {
 	Previous string `json:"previous"`
 	// Trial is set until To has run for a while.
 	Trial bool `json:"trial,omitempty"`
+	// Boot is the selfupdate.BootID that To is on trial in.
+	Boot string `json:"boot,omitempty"`
 	// Error is why To did not take over. That version is not tried again.
 	Error string `json:"error,omitempty"`
 }
@@ -93,6 +95,13 @@ func (r *Renewal) Open() {
 	r.st, r.renewed = LoadRenewal(r.Dir), os.Getenv(renewedEnv) != ""
 	// It must not reach the processes this one starts.
 	_ = os.Unsetenv(renewedEnv)
+	if boot := selfupdate.BootID(); r.st.Trial && !r.renewed && r.st.To == r.Version && boot != "" && r.st.Boot != "" && boot != r.st.Boot {
+		// A restart of the computer ended it, which says nothing about this version, so its trial begins again.
+		r.renewed, r.st.Boot = true, boot
+		if err := r.save(); err != nil {
+			r.Log("%v", err)
+		}
+	}
 }
 
 func (r *Renewal) save() error { return devrelease.WriteJSON(renewalPath(r.Dir), r.st) }
@@ -239,7 +248,7 @@ func (r *Renewal) replace(ctx context.Context, commit string) error {
 			return err
 		}
 	}
-	r.st.Trial = true
+	r.st.Trial, r.st.Boot = true, selfupdate.BootID()
 	if err := r.save(); err != nil {
 		return err
 	}

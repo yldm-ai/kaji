@@ -2,5 +2,5 @@
 
 package selfupdate
 
-// bootID is not known here.
-func bootID() string { return "" }
+// BootID is not known here.
+func BootID() string { return "" }
