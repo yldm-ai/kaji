@@ -1277,7 +1277,7 @@ func (s *Store) GetSession(id string) (protocol.SessionSnapshot, bool, error) {
 		return a, true, err
 	}
 	if s.cache != nil {
-		s.cache.cacheAgentRead(gen, a, stringBytes(raw))
+		s.cache.cacheAgentReadString(gen, a, raw)
 	}
 	return a, true, nil
 }
@@ -1393,7 +1393,7 @@ func (s *Store) ScanSessions(workspaceID string, includeArchived bool) ([]protoc
 			if entries == nil {
 				entries = make([]cachedAgent, 0, 8)
 			}
-			entries = append(entries, makeCachedAgent(out[len(out)-1], stringBytes(raw)))
+			entries = append(entries, makeCachedAgentString(out[len(out)-1], raw))
 		}
 	}
 	rows.Close()

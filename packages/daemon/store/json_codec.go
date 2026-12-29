@@ -107,6 +107,20 @@ func unmarshalStoreJSON(data []byte, dst any) error {
 	return jsonv2.Unmarshal(data, dst, storeJSONUnmarshalOptions)
 }
 
+var storeJSONDecScratchPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 1024)
+		return &b
+	},
+}
+
 func unmarshalStoreJSONString(data string, dst any) error {
-	return jsonv2.Unmarshal(stringBytes(data), dst, storeJSONUnmarshalOptions)
+	bp := storeJSONDecScratchPool.Get().(*[]byte)
+	buf := append((*bp)[:0], data...)
+	err := jsonv2.Unmarshal(buf, dst, storeJSONUnmarshalOptions)
+	if cap(buf) <= 256*1024 {
+		*bp = buf[:0]
+		storeJSONDecScratchPool.Put(bp)
+	}
+	return err
 }

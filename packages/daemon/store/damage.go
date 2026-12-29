@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"log"
 )
 
@@ -24,10 +23,6 @@ func (s *Store) tellUnreadable(table, id string, err error) {
 	}
 }
 
-func stringBytes(s string) []byte {
-	return []byte(s)
-}
-
 // scanRecords reads rows of id, parent, directory and JSON record from table, setting aside those whose record does not parse.
 func scanRecords[T any](s *Store, table string, rows *sql.Rows) ([]T, []UnreadableRow, error) {
 	defer rows.Close()
@@ -44,7 +39,7 @@ func scanRecords[T any](s *Store, table string, rows *sql.Rows) ([]T, []Unreadab
 		}
 		var zero T
 		out = append(out, zero)
-		if err := json.Unmarshal(stringBytes(raw), &out[len(out)-1]); err != nil {
+		if err := unmarshalStoreJSONString(raw, &out[len(out)-1]); err != nil {
 			out = out[:len(out)-1]
 			s.tellUnreadable(table, row.ID, err)
 			unreadable = append(unreadable, row)

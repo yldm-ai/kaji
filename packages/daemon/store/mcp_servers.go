@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -82,7 +81,7 @@ func (s *Store) ListMcpServers(scope protocol.SecretScope, scopeID string) ([]pr
 		if err := rows.Scan(&srv.Name, &srv.Disabled, &config, &updated); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(stringBytes(config), &srv.Config); err != nil {
+		if err := unmarshalStoreJSONString(config, &srv.Config); err != nil {
 			return nil, err
 		}
 		srv.UpdatedAt = time.Unix(0, updated).UTC()
