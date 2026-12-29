@@ -71,7 +71,7 @@ func (c *Client) ApplyPluginUpdates(ctx context.Context, proposals []protocol.Pl
 func (c *Client) SubscribePluginRPC(ctx context.Context, pluginID, method string, input any) (string, error) {
 	var raw json.RawMessage
 	if input != nil {
-		b, err := json.Marshal(input)
+		b, err := jsonMarshal(input)
 		if err != nil {
 			return "", err
 		}
@@ -104,28 +104,28 @@ func (c *Client) dispatchPluginEvent(sm protocol.SessionMessage) {
 	case protocol.MsgPluginNotificationEvent:
 		if c.handlers.OnPluginNotification != nil {
 			var n protocol.PluginNotification
-			if json.Unmarshal(sm.Data, &n) == nil {
+			if jsonUnmarshal(sm.Data, &n) == nil {
 				c.handlers.OnPluginNotification(n)
 			}
 		}
 	case protocol.MsgPluginRPCEvent:
 		if c.handlers.OnPluginRPCEvent != nil {
 			var ev protocol.PluginRPCEventPayload
-			if json.Unmarshal(sm.Data, &ev) == nil {
+			if jsonUnmarshal(sm.Data, &ev) == nil {
 				c.handlers.OnPluginRPCEvent(ev)
 			}
 		}
 	case protocol.MsgPluginListChangedEvent:
 		if c.handlers.OnPluginsChanged != nil {
 			var list []protocol.PluginManifest
-			if json.Unmarshal(sm.Data, &list) == nil {
+			if jsonUnmarshal(sm.Data, &list) == nil {
 				c.handlers.OnPluginsChanged(list)
 			}
 		}
 	case protocol.MsgPluginRPCClosedEvent:
 		if c.handlers.OnPluginRPCClosed != nil {
 			var ev protocol.PluginRPCClosedPayload
-			if json.Unmarshal(sm.Data, &ev) == nil {
+			if jsonUnmarshal(sm.Data, &ev) == nil {
 				c.handlers.OnPluginRPCClosed(ev)
 			}
 		}

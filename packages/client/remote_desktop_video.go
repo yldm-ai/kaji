@@ -2,7 +2,6 @@ package client
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"time"
 
@@ -49,11 +48,11 @@ func (c *Client) dialRemoteDesktopVideo(ctx context.Context, id uint32) (relay.T
 	if err != nil {
 		return nil, err
 	}
-	payload, err := json.Marshal(protocol.RemoteDesktopVideoHello{Ticket: t.Ticket})
+	payload, err := jsonMarshal(&protocol.RemoteDesktopVideoHello{Ticket: t.Ticket})
 	if err != nil {
 		return nil, err
 	}
-	hello, err := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeRemoteDesktopVideoHello, Payload: payload})
+	hello, err := jsonMarshal(&protocol.Envelope{Type: protocol.EnvelopeRemoteDesktopVideoHello, Payload: payload})
 	if err != nil {
 		return nil, err
 	}

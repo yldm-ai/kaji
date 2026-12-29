@@ -229,7 +229,9 @@ func (s *session) read() {
 	}()
 	var header [headerSize]byte
 	for {
-		if _, err := io.ReadFull(r, header[:]); err != nil {
+		if r.Buffered() >= headerSize {
+			_, _ = r.Read(header[:])
+		} else if _, err := io.ReadFull(r, header[:]); err != nil {
 			s.fail(s.explain(err))
 			return
 		}
@@ -559,7 +561,7 @@ func (p *streamPipe) Read(dst []byte) (int, error) {
 			}
 			p.rPos = (p.rPos + n) & streamPipeMask
 			p.length -= n
-			if p.writeWaiting {
+			if p.writeWaiting && (p.length == 0 || streamPipeSize-p.length >= 32<<10) {
 				p.writeWaiting = false
 				notifySig(p.writeSig)
 			}
@@ -641,7 +643,7 @@ func (p *streamPipe) closeWrite(err error) {
 
 // writeFrom reads exactly n bytes from r directly into the ring buffer, avoiding an intermediate frame buffer copy.
 // If the pipe closes before all n bytes are consumed, the remaining bytes are drained from r to keep framing synchronized.
-func (p *streamPipe) writeFrom(r io.Reader, n int) error {
+func (p *streamPipe) writeFrom(r *bufio.Reader, n int) error {
 	rem := n
 	for rem > 0 {
 		p.mu.Lock()

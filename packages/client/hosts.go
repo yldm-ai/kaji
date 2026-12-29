@@ -39,7 +39,7 @@ func (c *Client) RouteCall(ctx context.Context, hostID, msgType string, req, out
 	if out == nil || len(raw) == 0 {
 		return nil
 	}
-	return json.Unmarshal(raw, out)
+	return jsonUnmarshal(raw, out)
 }
 
 // --- Tunnel exposures ---

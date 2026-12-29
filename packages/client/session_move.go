@@ -2,7 +2,6 @@ package client
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 
@@ -55,7 +54,7 @@ func (c *Client) UploadMovePart(ctx context.Context, moveID string, part protoco
 		delete(c.fileStreams, sid)
 		c.mu.Unlock()
 	}()
-	meta, err := json.Marshal(protocol.FileBeginMeta{Path: part.Name, Size: part.Size, Direction: "upload", MoveID: moveID, SHA256: part.SHA256})
+	meta, err := jsonMarshal(&protocol.FileBeginMeta{Path: part.Name, Size: part.Size, Direction: "upload", MoveID: moveID, SHA256: part.SHA256})
 	if err != nil {
 		return err
 	}

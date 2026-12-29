@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -66,7 +65,7 @@ func (c *Client) DownloadMirrorPart(ctx context.Context, packageID string, part 
 		delete(c.fileStreams, sid)
 		c.mu.Unlock()
 	}()
-	meta, err := json.Marshal(protocol.FileBeginMeta{Path: part.Name, Direction: "download", MirrorPackage: packageID})
+	meta, err := jsonMarshal(&protocol.FileBeginMeta{Path: part.Name, Direction: "download", MirrorPackage: packageID})
 	if err != nil {
 		return err
 	}
