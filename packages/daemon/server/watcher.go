@@ -29,7 +29,11 @@ const (
 	// watchHealthyRescan is the safety rescan for roots whose watcher is healthy, recovering events the platform coalesced or dropped.
 	watchHealthyRescan = 30 * time.Second
 	// watchDegradedPoll is the status poll for roots whose watcher failed, was capped, or never delivered its canary.
-	watchDegradedPoll  = 5 * time.Second
+	watchDegradedPoll = 5 * time.Second
+	// watchReadShare keeps the periodic reads of one root to a twentieth of the time. A read starts git several times, which takes seconds instead of milliseconds on a busy computer, and the polls of a few large roots would keep it busy.
+	watchReadShare = 20
+	// watchSlowRescan is the longest that a root with slow reads waits for its next one.
+	watchSlowRescan    = time.Minute
 	watchCanaryTimeout = 3 * time.Second
 	watchTick          = time.Second
 	// watchReadTimeout bounds one status read. A read cut off by it reports nothing, so a large repository on a busy computer needs enough of it.
@@ -132,6 +136,7 @@ type watchedRoot struct {
 	canaryPath  string
 	canaryAt    time.Time
 	nextRefresh time.Time
+	readTook    time.Duration // how long the last status read took
 	ignored     map[string]bool
 	ignoredAt   time.Time
 }
@@ -680,11 +685,7 @@ func (w *workspaceWatcher) tickLoop() {
 					w.markDegradedLocked(wr)
 				}
 				if now.After(wr.nextRefresh) {
-					interval := watchHealthyRescan
-					if wr.degraded {
-						interval = watchDegradedPoll
-					}
-					wr.nextRefresh = now.Add(interval)
+					wr.nextRefresh = now.Add(wr.rescanAfter())
 					due = append(due, r)
 				}
 			}
@@ -697,6 +698,15 @@ func (w *workspaceWatcher) tickLoop() {
 			}
 		}
 	}
+}
+
+// rescanAfter is the time from one periodic read to the next.
+func (wr *watchedRoot) rescanAfter() time.Duration {
+	interval := watchHealthyRescan
+	if wr.degraded {
+		interval = watchDegradedPoll
+	}
+	return max(interval, min(wr.readTook*watchReadShare, watchSlowRescan))
 }
 
 func (w *workspaceWatcher) scheduleRoot(root string) {
@@ -959,7 +969,14 @@ func (w *workspaceWatcher) read(root string) (protocol.CheckoutStatus, error) {
 	if baseOf != nil {
 		base = baseOf(root)
 	}
-	return w.git.WatchStatus(ctx, ctx, root, base)
+	start := time.Now()
+	st, err := w.git.WatchStatus(ctx, ctx, root, base)
+	w.mu.Lock()
+	if wr := w.roots[root]; wr != nil {
+		wr.readTook = time.Since(start)
+	}
+	w.mu.Unlock()
+	return st, err
 }
 
 func isCleanAbsUnixPath(p string) bool {
