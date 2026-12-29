@@ -117,6 +117,37 @@ func TestRestartHoldStartsNothingInAnArchivedSession(t *testing.T) {
 	}
 }
 
+// Reloading an archived session brings it back like undoing the archive: with its side chats and with what waited in it.
+func TestReloadOfAnArchivedSessionStartsTheHeldPrompt(t *testing.T) {
+	mgr := newOpsTestManager(t)
+	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	side, err := mgr.CreateSideChat(protocol.SideChatCreateRequest{ParentSessionID: ag.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr.HoldTurns(true)
+	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "held"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Archive(ag.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	mgr.HoldTurns(false)
+	if _, _, err := mgr.Reload(t.Context(), ag.ID); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := mgr.Get(side.ID); s.Archived {
+		t.Error("the side chat stayed archived")
+	}
+	waitFor(t, "the held prompt to run once the session is back", func() bool {
+		s, _ := mgr.Get(ag.ID)
+		return !s.Archived && len(s.QueuedMessages) == 0 && s.Status == protocol.SessionStatusIdle && s.LastUserText == "held"
+	})
+}
+
 // A session that comes back while the hold is still in effect goes on waiting for its end.
 func TestRestartHoldOutlivesAnUndoneArchive(t *testing.T) {
 	mgr := newOpsTestManager(t)

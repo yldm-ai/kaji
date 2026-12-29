@@ -95,7 +95,7 @@ func (c *CodexProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 
 	// Prefer the interactive `codex app-server` JSON-RPC transport unless explicitly disabled.
 	if strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_CODEX_TRANSPORT"))) != "exec" {
-		res, fallback, err := c.runListedModel(ctx, bin, prefix, req, sink)
+		res, fallback, err := c.runListedModel(ctx, bin, prefix, req, sink, nil)
 		// EveryAPI's launcher failing (signed out, no route) would only fail the same way again; report what it said.
 		if !fallback || everyAPITool(req.Launch.Command) != "" {
 			return res, err

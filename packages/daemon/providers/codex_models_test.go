@@ -33,7 +33,7 @@ func runFakeCodexModelsServer() {
 				data = append(data, map[string]any{"id": id})
 			}
 			result["data"] = data
-		case "thread/start":
+		case "thread/start", "thread/resume":
 			var params struct {
 				Model string `json:"model"`
 			}
@@ -44,13 +44,15 @@ func runFakeCodexModelsServer() {
 			result["turn"] = map[string]any{"id": "turn-1"}
 		}
 		_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": result})
-		if msg.Method != "turn/start" {
+		if msg.Method != "turn/start" && msg.Method != "thread/compact/start" {
 			continue
 		}
 		turn := map[string]any{"id": "turn-1", "status": "completed"}
 		if slices.Contains(strings.Fields(os.Getenv("KAJI_FAKE_CODEX_REFUSED")), model) {
 			turn["status"] = "failed"
 			turn["error"] = map[string]any{"message": fmt.Sprintf("The '%s' model is not supported when using Codex with a ChatGPT account.", model)}
+		} else if msg.Method == "thread/compact/start" {
+			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "item/completed", "params": map[string]any{"item": map[string]any{"type": "contextCompaction", "id": "c"}}})
 		} else {
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "item/agentMessage/delta", "params": map[string]any{"delta": "by " + model}})
 		}
@@ -102,5 +104,18 @@ func TestCodexModelByItsFamily(t *testing.T) {
 				t.Errorf("answer %q by %q with notices %q", sink.assistant, res.Model, sink.notices)
 			}
 		})
+	}
+}
+
+// A session whose first model of the family is refused can be compacted, as its turns run.
+func TestCodexCompactsWithAModelOfTheFamily(t *testing.T) {
+	t.Setenv("KAJI_FAKE_CODEX_REFUSED", "gpt-5.6-sol")
+	for model, want := range map[string]string{"5.6": "gpt-5.6-terra", "gpt-5.6-sol": ""} {
+		cx := NewCodexProvider(protocol.ProviderUserConf{BinaryPath: writeHelperWrapper(t, "codex-app-server-models")})
+		resume := &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: "codex-app-1"}
+		res, err := cx.Compact(t.Context(), CompactRequest{TurnRequest: TurnRequest{Cwd: t.TempDir(), Model: model, Resume: resume}}, newRecordingSink())
+		if (err == nil) != (want != "") || res.Model != want {
+			t.Errorf("%s: compacted by %q, %v, want %q", model, res.Model, err, want)
+		}
 	}
 }

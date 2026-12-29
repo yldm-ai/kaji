@@ -26,12 +26,12 @@ type codexModelPick struct {
 
 type codexCall func(context.Context, string, any) (json.RawMessage, error)
 
-// runListedModel runs a turn, and runs it again with the next model of the family when the service refuses the one picked before it did anything.
-func (c *CodexProvider) runListedModel(ctx context.Context, bin string, prefix []string, req TurnRequest, sink EventSink) (TurnResult, bool, error) {
+// runListedModel runs a turn or, with compact, a compaction, and runs it again with the next model of the family when the service refuses the one picked before it did anything.
+func (c *CodexProvider) runListedModel(ctx context.Context, bin string, prefix []string, req TurnRequest, sink EventSink, compact *CompactRequest) (TurnResult, bool, error) {
 	var pick codexModelPick
 	var undelivered []string
 	for {
-		res, fallback, err := c.runAppServerTurn(ctx, bin, prefix, req, sink, nil, &pick)
+		res, fallback, err := c.runAppServerTurn(ctx, bin, prefix, req, sink, compact, &pick)
 		undelivered = append(undelivered, res.Undelivered...)
 		res.Undelivered = undelivered
 		if err == nil || ctx.Err() != nil || !pick.more || res.LastText != "" || res.Usage != nil || !matchesRefusedModelText(err.Error()) {
