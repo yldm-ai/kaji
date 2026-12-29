@@ -510,6 +510,9 @@ func Start(opts Options) (*Daemon, error) {
 		Target:  opts.DeployTarget,
 	})
 	d.openLog()
+	for _, why := range config.SettingsWithoutEffect(cfgMgr.Config()) {
+		d.logger().Warn(why)
+	}
 	if certificatesErr != nil {
 		d.logger().Warn("the certificates of the settings are not in use", "err", certificatesErr)
 	}

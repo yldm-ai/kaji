@@ -256,6 +256,40 @@ func TestSyncChecksThatItCanWriteBeforeItDeletes(t *testing.T) {
 	}
 }
 
+func TestSyncRefusesAnIncludeList(t *testing.T) {
+	src, files := writeTree(t, map[string]string{"a": "A", "b": "B"}), map[string]string{"c": "C"}
+	dst := writeTree(t, files)
+	req := protocol.DirectorySyncRequest{SourceDir: src, TargetDir: dst, Include: []string{"a"}, DeleteExtra: true}
+	if _, err := NewManager(nil).SyncDirectoryWithContext(t.Context(), req); err == nil || !strings.Contains(err.Error(), "include") {
+		t.Errorf("a sync of only a: %v", err)
+	}
+	if got := readTree(t, dst); !maps.Equal(got, files) {
+		t.Errorf("a refused sync changed the target: %v", got)
+	}
+}
+
+func TestSyncedFilesGetOnlyPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs the modes of Unix")
+	}
+	dst := t.TempDir()
+	mode := uint32(os.ModeSetuid | os.ModeSetgid | os.ModeSticky | 0o755)
+	// Writing takes some of the bits away again, so a file without content shows more of them.
+	batch := protocol.DirSyncApplyRequest{Dir: dst, Files: []protocol.DirSyncFilePayload{{RelPath: "empty", Mode: mode}, {RelPath: "full", ContentBase64: "aGk=", Mode: mode}}}
+	if _, err := NewManager(nil).ApplySyncBatch(batch); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"empty", "full"} {
+		info, err := os.Stat(filepath.Join(dst, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode() != info.Mode().Perm() || info.Mode()&0o700 != 0o700 {
+			t.Errorf("%s has mode %v", name, info.Mode())
+		}
+	}
+}
+
 func TestSyncTellsOfATargetItCannotRead(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Getuid() == 0 {
 		t.Skip("needs a file that cannot be read")

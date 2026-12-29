@@ -90,7 +90,14 @@ func TestRulesOfAProjectNeedTheProject(t *testing.T) {
 	if len(got) != 1 || got[0].ProjectID != p.ID || got[0].Scope != protocol.RuleScopeProject {
 		t.Errorf("rules = %+v", got)
 	}
-	if got := cliJSON[[]protocol.StoredRule](t, d.Addr(), "rule", "ls", "--project", "proj-other"); len(got) != 0 {
+	other, err := cl.CreateProject(t.Context(), protocol.CreateProjectRequest{Path: t.TempDir(), Name: "Site"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cliJSON[[]protocol.StoredRule](t, d.Addr(), "rule", "ls", "--project", other.ID); len(got) != 0 {
 		t.Errorf("rules of another project = %+v", got)
+	}
+	if err := runCLIError(d.Addr(), "rule", "ls", "--project", "proj-none"); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Errorf("the rules of an unknown project: %v", err)
 	}
 }

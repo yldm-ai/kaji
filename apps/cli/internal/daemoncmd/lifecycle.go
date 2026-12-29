@@ -810,7 +810,7 @@ func newDaemonConfigCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return editConfigAndApply(func(mgr *config.Manager) error {
+			err = editConfigAndApply(func(mgr *config.Manager) error {
 				if value == nil {
 					_, err := mgr.UnsetConfigValue(args[0])
 					return err
@@ -818,6 +818,10 @@ func newDaemonConfigCmd() *cobra.Command {
 				_, err := mgr.SetConfigValue(args[0], value)
 				return err
 			})
+			if why := config.SettingWithoutEffect(args[0]); err == nil && why != "" {
+				fmt.Fprintln(os.Stderr, why)
+			}
+			return err
 		},
 	}
 	setCmd.Flags().BoolVar(&literal, "string", false, "Store the value literally as a string")

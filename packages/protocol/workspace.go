@@ -646,7 +646,8 @@ func ValidateSwarmSettings(c DaemonConfig) error {
 
 // DaemonConfig holds mutable daemon settings persisted at $KAJI_HOME/config.yaml.
 type DaemonConfig struct {
-	ListenAddr       string                      `json:"listenAddr" yaml:"listen_addr"`
+	ListenAddr string `json:"listenAddr" yaml:"listen_addr"`
+	// RequireProtected, which is on by default, has never had an effect: a client on another computer always needs a credential.
 	RequireProtected bool                        `json:"requireProtectedSecurity" yaml:"require_protected_security"`
 	PasswordHash     string                      `json:"-" yaml:"password_hash,omitempty"`
 	DefaultProvider  string                      `json:"defaultProvider" yaml:"default_provider"`
