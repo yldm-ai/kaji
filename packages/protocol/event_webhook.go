@@ -112,6 +112,21 @@ type SessionFinish struct {
 	Kept *SessionKept `json:"kept,omitempty"`
 	// AutoArchived says that the daemon archived the session because it was finished, rather than someone.
 	AutoArchived bool `json:"autoArchived,omitempty"`
+	// MergedPR is the number of the merged pull request that proved the work to be done, on a session that was archived for it.
+	MergedPR int `json:"mergedPr,omitempty"`
+	// Restored says that someone took the session out of the archive and it has done nothing since. A merged pull request does not archive it again.
+	Restored bool `json:"restored,omitempty"`
+}
+
+// ArchivedText says in plain words why the daemon archived the session, "" when it did not.
+func (f *SessionFinish) ArchivedText() string {
+	switch {
+	case f == nil || !f.AutoArchived:
+		return ""
+	case f.MergedPR > 0:
+		return fmt.Sprintf("pull request #%d is merged", f.MergedPR)
+	}
+	return "it was finished"
 }
 
 // SessionKept is the work of a finished session that would be easy to forget once the session is archived.

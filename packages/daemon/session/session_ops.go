@@ -30,6 +30,9 @@ func (m *Manager) Reload(ctx context.Context, sessionID string) (protocol.Sessio
 	}
 
 	la.mu.Lock()
+	if la.snap.Archived {
+		la.snap.Finish = &protocol.SessionFinish{At: time.Now().UTC(), Restored: true}
+	}
 	la.snap.Archived = false
 	la.snap.PendingPermissions = nil
 	la.snap.PendingQuestions = nil

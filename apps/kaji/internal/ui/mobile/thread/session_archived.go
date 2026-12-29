@@ -17,7 +17,7 @@ func phoneArchivedNotice(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{When: archived, Then: func(cx *core.Scope) core.Node {
 		sure, title, id := core.NewSignal(cx, false), "", ""
 		return core.Group{
-			phoneNotice{TestID: "session-archived", Icon: lucide.Archive, Tint: phone.ColorsOf(cx).Muted, Text: func() string { return locales.SessionIsArchived(cx) },
+			phoneNotice{TestID: "session-archived", Icon: lucide.Archive, Tint: phone.ColorsOf(cx).Muted, Text: func() string { return workspace.ArchivedText(cx, app.SelectedSession()) },
 				ActionID: "session-restore", Action: func() string { return locales.SessionRestore(cx) }, Run: func() { app.RestoreSession(app.SelectedSessionID.GetUntracked()) },
 				More: func() []phone.ActionRow {
 					return []phone.ActionRow{{TestID: "session-delete", Icon: lucide.Trash, Danger: true, Text: func() string { return locales.SessionDelete(cx) }, OnPress: func() {

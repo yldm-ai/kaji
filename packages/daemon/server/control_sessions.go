@@ -232,7 +232,7 @@ func baseReport(s protocol.ControlSession) protocol.ControlSessionReport {
 	r.Activity, r.Percent, r.Step, r.Steps = s.Progress.Now()
 	urls := s.PullRequests
 	if p := s.Progress; p != nil {
-		r.Phase, r.PhaseReported, r.ReportedAt, r.Tests = p.Phase, p.Phase != "", p.ReportedAt, p.Tests
+		r.Phase, r.PhaseReported, r.ReportedAt, r.Tests, r.Recheck = p.Phase, p.Phase != "", p.ReportedAt, p.Tests, p.Recheck
 		for _, n := range p.Needs {
 			r.Needs = append(r.Needs, protocol.ControlNeed{SessionNeed: n})
 		}

@@ -28,14 +28,14 @@ func (m *Manager) NeededSessions() (map[string]bool, error) {
 	return out, nil
 }
 
-// ArchiveFinished archives a session that has been finished since at and reports whether it did. A session that got something to do since then stays.
-func (m *Manager) ArchiveFinished(sessionID string, at time.Time) (bool, error) {
+// ArchiveFinished archives a session that has been finished since at and reports whether it did. A session that got something to do since then stays. mergedPR is the merged pull request that proves its work to be done, 0 when only the time has passed: then a session that left something running stays too.
+func (m *Manager) ArchiveFinished(sessionID string, at time.Time, mergedPR int) (bool, error) {
 	saved, ok, err := m.updateFinished(sessionID, at, func(a *protocol.SessionSnapshot) bool {
-		if len(a.BackgroundWork) > 0 {
+		if len(a.BackgroundWork) > 0 && mergedPR == 0 || mergedPR > 0 && a.Finish.Restored {
 			return false
 		}
 		a.Archived = true
-		a.Finish = &protocol.SessionFinish{At: at, AutoArchived: true}
+		a.Finish = &protocol.SessionFinish{At: at, AutoArchived: true, MergedPR: mergedPR}
 		return true
 	})
 	if ok {
@@ -51,7 +51,9 @@ func (m *Manager) KeepFinished(sessionID string, at time.Time, kept *protocol.Se
 		if old == kept || old != nil && kept != nil && *old == *kept {
 			return false
 		}
-		a.Finish = &protocol.SessionFinish{At: at, Kept: kept}
+		f := *a.Finish
+		f.Kept = kept
+		a.Finish = &f
 		return true
 	})
 	if ok {

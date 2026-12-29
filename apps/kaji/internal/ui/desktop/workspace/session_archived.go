@@ -55,7 +55,7 @@ func sessionArchivedCallout(cx *core.Scope, app *state.AppState) core.Node {
 					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 6, Padding: core.Symmetric(5, 7)},
 					Children: []core.Node{
 						theme.Icon(lucide.Archive, 13, colors.Muted),
-						core.Text{ContentFunc: func() string { return locales.SessionIsArchived(cx) }, MaxLines: 1,
+						core.Text{ContentFunc: func() string { return workspace.ArchivedText(cx, app.SelectedSession()) }, MaxLines: 1,
 							Style: core.Style{FontSize: 12, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
 					},
 				},
