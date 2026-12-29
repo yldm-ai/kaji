@@ -118,16 +118,45 @@ func (s *Service) worktreeCleanupStateUncached(ctx context.Context, cwd, baseBra
 		return out
 	}
 	out.Unpushed = n
-	if !out.Status.Dirty {
-		hidden, err := s.HiddenChanges(ctx, cwd)
-		if err != nil {
+	needHidden := !out.Status.Dirty
+	needUpstream := st.Upstream != "" && st.Branch != "" && st.Branch != "(detached)"
+	if needHidden && needUpstream {
+		var (
+			hidden      []string
+			hiddenErr   error
+			upstreamOut string
+			upstreamErr error
+			wg2         sync.WaitGroup
+		)
+		wg2.Add(2)
+		go func() {
+			defer wg2.Done()
+			hidden, hiddenErr = s.HiddenChanges(ctx, cwd)
+		}()
+		go func() {
+			defer wg2.Done()
+			upstreamOut, upstreamErr = runGit(ctx, cwd, "--no-optional-locks", "for-each-ref", "--format=%(upstream:track)", "refs/heads/"+st.Branch)
+		}()
+		wg2.Wait()
+		if hiddenErr != nil {
 			return out
 		}
 		out.Status.Dirty = len(hidden) > 0
-	}
-	if st.Upstream != "" && st.Branch != "" && st.Branch != "(detached)" {
-		if upstreamOut, upstreamErr := runGit(ctx, cwd, "--no-optional-locks", "for-each-ref", "--format=%(upstream:track)", "refs/heads/"+st.Branch); upstreamErr == nil {
+		if upstreamErr == nil {
 			out.UpstreamGone = strings.Contains(upstreamOut, "[gone]")
+		}
+	} else {
+		if needHidden {
+			hidden, err := s.HiddenChanges(ctx, cwd)
+			if err != nil {
+				return out
+			}
+			out.Status.Dirty = len(hidden) > 0
+		}
+		if needUpstream {
+			if upstreamOut, upstreamErr := runGit(ctx, cwd, "--no-optional-locks", "for-each-ref", "--format=%(upstream:track)", "refs/heads/"+st.Branch); upstreamErr == nil {
+				out.UpstreamGone = strings.Contains(upstreamOut, "[gone]")
+			}
 		}
 	}
 	out.Known = true

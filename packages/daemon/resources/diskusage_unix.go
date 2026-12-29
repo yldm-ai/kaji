@@ -5,17 +5,20 @@ package resources
 import (
 	"strconv"
 
-	"github.com/shirou/gopsutil/v4/disk"
 	"golang.org/x/sys/unix"
 )
 
 // DiskUsage reports the free (available to this user) and total bytes of the filesystem holding path.
 func DiskUsage(path string) (free, total uint64, err error) {
-	u, err := disk.Usage(path)
-	if err != nil {
+	var st unix.Statfs_t
+	if err := unix.Statfs(path, &st); err != nil {
 		return 0, 0, err
 	}
-	return u.Free, u.Total, nil
+	if st.Bsize <= 0 {
+		return 0, 0, nil
+	}
+	bsize := uint64(st.Bsize)
+	return uint64(st.Bavail) * bsize, uint64(st.Blocks) * bsize, nil
 }
 
 // volumeID identifies the filesystem holding path, so paths on one volume are reported once.

@@ -790,10 +790,15 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 			cwg.Add(1)
 			go func() {
 				defer cwg.Done()
+				wtRoot, rerr := os.OpenRoot(cwd)
+				if rerr != nil {
+					return
+				}
+				defer wtRoot.Close()
 				for ci, idx := range chunk {
 					f := &kept[idx]
 					if f.Status != diffStatusDeleted {
-						if raw, err := readWorkingFile(cwd, f.Path); err == nil {
+						if raw, err := readWorkingFileFromRoot(wtRoot, f.Path); err == nil {
 							wtBytes[ci] = raw
 						}
 					}
@@ -857,7 +862,6 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 			if f.Status != diffStatusDeleted {
 				if spec.newRef == diffRefWorktree {
 					if raw := wtBytes[ci]; raw != nil {
-						worktreeRaw[idx] = raw
 						if len(raw) > fileContentMaxBytes {
 							tooLarge = true
 							headerCheckContent = string(raw[:min(len(raw), generatedHeaderSniff)])
@@ -892,6 +896,9 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 			}
 			if !budget.take(len(patch) + len(carriedOld) + len(carriedNew)) {
 				f.Deferred = true
+				if spec.newRef == diffRefWorktree && wtBytes[ci] != nil {
+					worktreeRaw[idx] = wtBytes[ci]
+				}
 				gen.markByHeader(f, headerCheckContent, budget)
 				continue
 			}
@@ -901,6 +908,9 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 				f.Additions, f.Deletions = countPatchLines(patch)
 			}
 			gen.markByHeader(f, headerCheckContent, budget)
+			if spec.newRef == diffRefWorktree && wtBytes[ci] != nil && (f.Deferred || f.TooLarge || isBinaryImage(f) || spec.keepBlobs) {
+				worktreeRaw[idx] = wtBytes[ci]
+			}
 		}
 	}
 
@@ -1076,9 +1086,18 @@ func (s *Service) untrackedFiles(ctx context.Context, cwd string, opts DiffOptio
 		listed[i] = protocol.CheckoutDiffFile{Path: rel, Status: diffStatusUntracked}
 	}
 	if opts.StatOnly {
+		wtRoot, rerr := os.OpenRoot(cwd)
+		if rerr != nil {
+			return listed
+		}
+		defer wtRoot.Close()
+		hf := s.newHomeFilter(cwd)
 		for i := range listed {
 			f := &listed[i]
-			raw, err := s.readUntracked(cwd, f.Path)
+			if hf.isOwn(filepath.Join(cwd, f.Path)) {
+				continue
+			}
+			raw, err := readWorkingFileFromRoot(wtRoot, f.Path)
 			if err != nil {
 				continue
 			}
@@ -1107,12 +1126,25 @@ func (s *Service) untrackedFiles(ctx context.Context, cwd string, opts DiffOptio
 	}()
 	go func() {
 		defer uwg.Done()
+		wtRoot, rerr := os.OpenRoot(cwd)
+		if rerr != nil {
+			for i := range readErrs {
+				readErrs[i] = rerr
+			}
+			return
+		}
+		defer wtRoot.Close()
+		hf := s.newHomeFilter(cwd)
 		for i := range listed {
-			rawFiles[i], readErrs[i] = s.readUntracked(cwd, listed[i].Path)
+			if hf.isOwn(filepath.Join(cwd, listed[i].Path)) {
+				readErrs[i] = errOwnFile
+				continue
+			}
+			rawFiles[i], readErrs[i] = readWorkingFileFromRoot(wtRoot, listed[i].Path)
 		}
 	}()
 	uwg.Wait()
-	var files []protocol.CheckoutDiffFile
+	files := make([]protocol.CheckoutDiffFile, 0, len(listed))
 	for i, f := range listed {
 		gen.markByPath(&f)
 		raw, err := rawFiles[i], readErrs[i]

@@ -4,15 +4,17 @@ package hub
 
 import (
 	"context"
-	"encoding/json"
+	"crypto/sha256"
 	"errors"
 	"log/slog"
 	"maps"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -184,7 +186,7 @@ func (f *Fleet) Exchange() { f.round(nil, true) }
 // told is what a linked daemon last heard from this one.
 type told struct {
 	cli  *client.Client
-	what string
+	what [sha256.Size]byte
 }
 
 func (f *Fleet) run() {
@@ -232,8 +234,8 @@ func (f *Fleet) round(heard map[string]told, all bool) map[string]told {
 		return heard
 	}
 	others := f.others()
-	raw, _ := json.Marshal(protocol.FleetSync{Members: members, Others: others, Devices: devices})
-	what := string(raw)
+	raw, _ := jsonv2.Marshal(protocol.FleetSync{Members: members, Others: others, Devices: devices})
+	what := sha256.Sum256(raw)
 	next := map[string]told{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -403,19 +405,51 @@ func (f *Fleet) members(ctx context.Context) ([]protocol.FleetMember, error) {
 		return nil, err
 	}
 	// ShareAddress runs ssh, which takes seconds on a busy computer. Every session that is passed on to another host asks for the control computer and so needs mu, which must not be held meanwhile.
-	var wg sync.WaitGroup
+	type shareJob struct {
+		idx  int
+		host protocol.ConnectedHost
+	}
+	jobs := make([]shareJob, 0, len(hosts))
 	for i := range out {
 		h, ok := hosts[out[i].ServerID]
 		if !ok || out[i].Left() {
 			continue
 		}
-		wg.Go(func() {
-			if u := f.cfg.ShareAddress(ctx, h); u != "" {
-				out[i].Addresses = []string{u}
-			}
-		})
+		jobs = append(jobs, shareJob{idx: i, host: h})
 	}
-	wg.Wait()
+	if len(jobs) == 1 {
+		if u := f.cfg.ShareAddress(ctx, jobs[0].host); u != "" {
+			out[jobs[0].idx].Addresses = []string{u}
+		}
+		return out, nil
+	}
+	if len(jobs) > 1 {
+		const maxShareWorkers = 8
+		workers := min(len(jobs), maxShareWorkers)
+		var next atomic.Int32
+		var wg sync.WaitGroup
+		run := func() {
+			for {
+				j := int(next.Add(1) - 1)
+				if j >= len(jobs) {
+					return
+				}
+				job := jobs[j]
+				if u := f.cfg.ShareAddress(ctx, job.host); u != "" {
+					out[job.idx].Addresses = []string{u}
+				}
+			}
+		}
+		wg.Add(workers - 1)
+		for w := 1; w < workers; w++ {
+			go func() {
+				defer wg.Done()
+				run()
+			}()
+		}
+		run()
+		wg.Wait()
+	}
 	return out, nil
 }
 
@@ -500,11 +534,10 @@ func (f *Fleet) apply(in protocol.FleetSync) error {
 		f.mu.Unlock()
 		return err
 	}
-	changed, err := f.applyLocked(in)
+	changed, after, err := f.applyLocked(in, before)
 	control := f.control
-	after, rerr := f.cfg.Store.FleetMembers()
 	f.mu.Unlock()
-	if err = errors.Join(err, rerr); err != nil {
+	if err != nil {
 		return err
 	}
 	if self := f.cfg.ServerID; !before[self].Left() && after[self].Left() && f.cfg.ForgetDevices != nil {
@@ -520,16 +553,14 @@ func (f *Fleet) apply(in protocol.FleetSync) error {
 	return nil
 }
 
-// applyLocked is apply under mu. It reports whether the control computer is another one now.
-func (f *Fleet) applyLocked(in protocol.FleetSync) (newControl bool, err error) {
+// applyLocked is apply under mu. It reports whether the control computer is another one now and returns the resulting members map without redundant store reads in steady state.
+func (f *Fleet) applyLocked(in protocol.FleetSync, before map[string]protocol.FleetMember) (newControl bool, after map[string]protocol.FleetMember, err error) {
 	if f.closed {
-		return false, context.Canceled
+		return false, before, context.Canceled
 	}
 	st := f.cfg.Store
-	known, err := st.FleetMembers()
-	if err != nil {
-		return false, err
-	}
+	known := before
+	cloned := false
 	merge := func(m protocol.FleetMember) (bool, error) {
 		want := protocol.FleetMember{ServerID: m.ServerID, JoinedAt: m.JoinedAt, RemovedAt: m.RemovedAt, ControlAt: m.ControlAt}
 		// A daemon knows its own entry best.
@@ -546,6 +577,10 @@ func (f *Fleet) applyLocked(in protocol.FleetSync) (newControl bool, err error) 
 		if err := st.MergeFleetMember(want); err != nil {
 			return false, err
 		}
+		if !cloned {
+			known = maps.Clone(known)
+			cloned = true
+		}
 		applyFleetMergeLocal(known, want)
 		return true, nil
 	}
@@ -555,7 +590,7 @@ func (f *Fleet) applyLocked(in protocol.FleetSync) (newControl bool, err error) 
 		if m.ServerID == in.ServerID {
 			wrote, err := merge(m)
 			if err != nil {
-				return false, err
+				return false, known, err
 			}
 			if wrote {
 				senderDirty = true
@@ -564,18 +599,19 @@ func (f *Fleet) applyLocked(in protocol.FleetSync) (newControl bool, err error) 
 	}
 	if senderDirty {
 		if known, err = st.FleetMembers(); err != nil {
-			return false, err
+			return false, before, err
 		}
+		cloned = true
 	}
 	if known[in.ServerID].Left() {
-		return false, nil
+		return false, known, nil
 	}
 	otherDirty := false
 	for _, m := range in.Members {
 		if m.ServerID != "" && m.ServerID != in.ServerID {
 			wrote, err := merge(m)
 			if err != nil {
-				return false, err
+				return false, known, err
 			}
 			if wrote {
 				otherDirty = true
@@ -584,23 +620,23 @@ func (f *Fleet) applyLocked(in protocol.FleetSync) (newControl bool, err error) 
 	}
 	if otherDirty {
 		if known, err = st.FleetMembers(); err != nil {
-			return false, err
+			return false, before, err
 		}
+		cloned = true
 	}
 	newControl = f.setControl(known)
 	hosts, err := st.ListConnectedHosts()
 	if err != nil {
-		return false, err
+		return false, known, err
 	}
 	selfLeft := known[f.cfg.ServerID].Left()
 	changed := false
 	here := make(map[string]protocol.ConnectedHost, len(hosts))
-	hereIdx := make(map[string]int, len(hosts))
 	taken := make(map[string]bool, len(hosts)*2)
-	for i, h := range hosts {
+	for _, h := range hosts {
 		if h.ServerID != "" && !ownedByOneDaemon(h) && (known[h.ServerID].Left() || selfLeft && h.FromFleet) {
 			if err := st.DeleteConnectedHost(h.ID); err != nil {
-				return false, err
+				return false, known, err
 			}
 			changed = true
 			continue
@@ -608,10 +644,8 @@ func (f *Fleet) applyLocked(in protocol.FleetSync) (newControl bool, err error) 
 		taken[h.ID], taken[h.URL] = true, true
 		if h.ServerID != "" {
 			here[h.ServerID] = h
-			hereIdx[h.ServerID] = i
 		}
 	}
-	live := f.cfg.Links.Overlay(hosts)
 	for _, m := range in.Members {
 		if selfLeft || m.ServerID == "" || m.ServerID == f.cfg.ServerID || known[m.ServerID].Left() {
 			continue
@@ -620,11 +654,13 @@ func (f *Fleet) applyLocked(in protocol.FleetSync) (newControl bool, err error) 
 			continue
 		}
 		if h, ok := here[m.ServerID]; ok {
-			idx, hasLive := hereIdx[m.ServerID]
-			if hasLive && h.FromFleet && !h.Disabled && (live[idx].Status == LinkOffline || live[idx].Status == LinkError) {
-				addrs := fleetAddresses(m.Addresses)
-				if len(addrs) > 0 && (len(addrs) > 1 || addrs[0] != h.URL) {
-					f.findAddress(h, addrs, m.ServerID == in.ServerID)
+			if h.FromFleet && !h.Disabled {
+				st := f.cfg.Links.hostStatus(h)
+				if st == LinkOffline || st == LinkError {
+					addrs := fleetAddresses(m.Addresses)
+					if len(addrs) > 0 && (len(addrs) > 1 || addrs[0] != h.URL) {
+						f.findAddress(h, addrs, m.ServerID == in.ServerID)
+					}
 				}
 			}
 			continue
@@ -645,7 +681,7 @@ func (f *Fleet) applyLocked(in protocol.FleetSync) (newControl bool, err error) 
 			h.ID = "host-" + uuid.NewString()[:8]
 		}
 		if h, err = st.SaveConnectedHost(h); err != nil {
-			return false, err
+			return false, known, err
 		}
 		f.cfg.Logger.Info("learned of a host", "host", h.Name, "serverId", h.ServerID, "from", in.ServerID)
 		taken[h.ID], taken[h.URL], here[h.ServerID] = true, true, h
@@ -659,7 +695,7 @@ func (f *Fleet) applyLocked(in protocol.FleetSync) (newControl bool, err error) 
 		go f.cfg.Links.Sync()
 		f.Wake()
 	}
-	return newControl, nil
+	return newControl, known, nil
 }
 
 // findAddress tries the addresses of a learned host in the background and saves the first in order at which that very daemon answers. The caller holds mu.

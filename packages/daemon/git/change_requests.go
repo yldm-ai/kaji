@@ -4,8 +4,8 @@ package git
 
 import (
 	"bufio"
+	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +20,8 @@ import (
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -98,7 +100,7 @@ func (s *Service) GitHubRepo(ctx context.Context, cwd string) (string, string, e
 		} `json:"owner"`
 		Name string `json:"name"`
 	}
-	if err := json.Unmarshal(out, &raw); err != nil {
+	if err := jsonv2.Unmarshal(out, &raw); err != nil {
 		return "", "", err
 	}
 	if raw.Owner.Login == "" || raw.Name == "" {
@@ -148,7 +150,7 @@ func (s *Service) PRCheckoutTarget(ctx context.Context, repoRoot string, number 
 			} `json:"repository"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(out, &raw); err != nil {
+	if err := jsonv2.Unmarshal(out, &raw); err != nil {
 		return PullRequestCheckoutTarget{}, err
 	}
 	pr := raw.Data.Repository.PullRequest
@@ -451,7 +453,7 @@ func (s *Service) SetCheckoutUntrustedSource(ctx context.Context, checkout strin
 		}
 		return nil
 	}
-	b, err := json.Marshal(src)
+	b, err := jsonv2.Marshal(src)
 	if err != nil {
 		return err
 	}
@@ -469,7 +471,7 @@ func (s *Service) CheckoutUntrustedSource(ctx context.Context, dir string) *prot
 		return nil
 	}
 	var src protocol.UntrustedWorkspaceSource
-	if err := json.Unmarshal(b, &src); err != nil {
+	if err := jsonv2.Unmarshal(b, &src); err != nil {
 		// A marker that cannot be read still marks the checkout untrusted.
 		return &protocol.UntrustedWorkspaceSource{Kind: "change_request", Forge: "github", HeadRepository: "unknown repository"}
 	}
@@ -825,7 +827,7 @@ func (p *reviewPages) read(body []byte) bool {
 			} `json:"repository"`
 		} `json:"data"`
 	}
-	if json.Unmarshal(body, &raw) != nil {
+	if jsonv2.Unmarshal(body, &raw) != nil {
 		return false
 	}
 	advance := func(at *string, c connection) bool {
@@ -851,8 +853,12 @@ const threadCommentsQuery = `query($thread: ID!, $commentsAfter: String!) {
 
 // completeThreads adds to the review threads in body, an answer to a query that lists them, the comments that did not fit into it. query asks GitHub for more with the given arguments of gh.
 func completeThreads(body []byte, query func(args ...string) ([]byte, error)) ([]byte, error) {
+	// Fast path: 99%+ of PR responses fit every thread's comments in the first page; avoid full map[string]any decode+re-encode.
+	if !gjson.GetBytes(body, "data.repository.pullRequest.reviewThreads.nodes.#(comments.pageInfo.hasNextPage==true)").Exists() {
+		return body, nil
+	}
 	var doc map[string]any
-	if json.Unmarshal(body, &doc) != nil {
+	if jsonv2.Unmarshal(body, &doc) != nil {
 		return body, nil
 	}
 	threads, _ := jsonAt(doc, "data", "repository", "pullRequest", "reviewThreads", "nodes").([]any)
@@ -871,7 +877,7 @@ func completeThreads(body []byte, query func(args ...string) ([]byte, error)) ([
 				return nil, err
 			}
 			var answer map[string]any
-			if err := json.Unmarshal(out, &answer); err != nil {
+			if err := jsonv2.Unmarshal(out, &answer); err != nil {
 				return nil, err
 			}
 			if failed, _ := answer["errors"].([]any); len(failed) > 0 {
@@ -883,7 +889,7 @@ func completeThreads(body []byte, query func(args ...string) ([]byte, error)) ([
 			comments["nodes"] = append(read, more...)
 		}
 	}
-	return json.Marshal(doc)
+	return jsonv2.Marshal(doc)
 }
 
 // jsonAt returns the value under keys in decoded JSON, nil when there is none.
@@ -905,7 +911,7 @@ func (s *Service) PRActivity(ctx context.Context, cwd string, number int) (proto
 		var raw struct {
 			Number int `json:"number"`
 		}
-		if err := json.Unmarshal(out, &raw); err != nil || raw.Number == 0 {
+		if err := jsonv2.Unmarshal(out, &raw); err != nil || raw.Number == 0 {
 			return protocol.PRTimeline{}, errors.New("no pull request for the current branch")
 		}
 		number = raw.Number
@@ -1012,7 +1018,7 @@ func parsePRActivity(out []byte, number int) (protocol.PRTimeline, error) {
 			Message string `json:"message"`
 		} `json:"errors"`
 	}
-	if err := json.Unmarshal(out, &raw); err != nil {
+	if err := jsonv2.Unmarshal(out, &raw); err != nil {
 		return protocol.PRTimeline{}, err
 	}
 	if len(raw.Errors) > 0 {
@@ -1063,16 +1069,12 @@ func sortTimeline(items []protocol.PRTimelineItem) {
 		}
 		return 1
 	}
-	for i := 1; i < len(items); i++ {
-		for j := i; j > 0; j-- {
-			a, b := items[j-1], items[j]
-			if a.CreatedAt.After(b.CreatedAt) || (a.CreatedAt.Equal(b.CreatedAt) && rank(a) > rank(b)) {
-				items[j-1], items[j] = b, a
-				continue
-			}
-			break
+	slices.SortStableFunc(items, func(a, b protocol.PRTimelineItem) int {
+		if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
+			return c
 		}
-	}
+		return cmp.Compare(rank(a), rank(b))
+	})
 }
 
 var githubPRURLRe = regexp.MustCompile(`(?i)^https://([a-z0-9.-]+)/([a-z0-9_-]+)/([a-z0-9_.-]+)/pull/(\d+)/?(?:[?#]\S*)?$`)
@@ -1372,7 +1374,7 @@ func ParseGitHubChangeRequestSnapshot(body []byte) (protocol.ChangeRequestSnapsh
 			Message string `json:"message"`
 		} `json:"errors"`
 	}
-	if err := json.Unmarshal(body, &raw); err != nil {
+	if err := jsonv2.Unmarshal(body, &raw); err != nil {
 		return protocol.ChangeRequestSnapshot{}, err
 	}
 	if len(raw.Errors) > 0 {
@@ -1481,7 +1483,7 @@ func (s *Service) PullRequestForCheckout(ctx context.Context, cwd string) (*prot
 		} `json:"author"`
 		StatusCheckRollup ghStatusRollup `json:"statusCheckRollup"`
 	}
-	if err := json.Unmarshal(out, &raw); err != nil {
+	if err := jsonv2.Unmarshal(out, &raw); err != nil {
 		return nil, err
 	}
 	if raw.Number == 0 {

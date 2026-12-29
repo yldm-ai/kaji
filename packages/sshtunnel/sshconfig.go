@@ -86,7 +86,33 @@ type sshConfigCacheEntry struct {
 var (
 	sshConfigCacheMu sync.Mutex
 	sshConfigCache   = make(map[sshConfigCacheKey]*sshConfigCacheEntry)
+
+	sshBinCacheMu   sync.RWMutex
+	sshBinCachePath string
+	sshBinCacheVal  string
 )
+
+// lookPathSSH resolves the ssh binary path and caches successful lookups by PATH value
+// so repeated dials and probes avoid redundant PATH filesystem scans while still honoring PATH changes.
+func lookPathSSH() (string, error) {
+	pathEnv := os.Getenv("PATH")
+	sshBinCacheMu.RLock()
+	if sshBinCacheVal != "" && sshBinCachePath == pathEnv {
+		bin := sshBinCacheVal
+		sshBinCacheMu.RUnlock()
+		return bin, nil
+	}
+	sshBinCacheMu.RUnlock()
+	bin, err := exec.LookPath("ssh")
+	if err != nil {
+		return "", err
+	}
+	sshBinCacheMu.Lock()
+	sshBinCachePath = pathEnv
+	sshBinCacheVal = bin
+	sshBinCacheMu.Unlock()
+	return bin, nil
+}
 
 func watchedUnchanged(watched []watchedStat) bool {
 	for _, w := range watched {
@@ -132,7 +158,7 @@ func readConfigHosts(path, home, configFile string) (ConfigHosts, error) {
 	out := ConfigHosts{Hosts: make([]ConfigHost, len(r.order)), Diagnostics: r.diags}
 	ctx, cancel := context.WithTimeout(context.Background(), sshResolveTimeout)
 	defer cancel()
-	bin, lookErr := exec.LookPath("ssh")
+	bin, lookErr := lookPathSSH()
 	var unresolved atomic.Bool
 	unresolved.Store(lookErr != nil)
 	var g errgroup.Group

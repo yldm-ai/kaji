@@ -5,7 +5,6 @@ package hub
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -14,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	jsonv2 "github.com/go-json-experiment/json"
 
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -88,7 +89,7 @@ type LinkManager struct {
 	localServerID string
 	onChange      func()
 
-	mu     sync.Mutex
+	mu     sync.RWMutex
 	links  map[string]*hostLink
 	closed bool
 	// onEvent receives the push events a linked host sends this daemon, with the saved host's ID.
@@ -166,7 +167,9 @@ func (m *LinkManager) Report(from string, members []protocol.FleetMember) {
 		reported[f.ServerID] = protocol.FleetMember{ServerID: f.ServerID, Name: f.Name, Online: f.Online, Version: f.Version}
 	}
 	m.mu.Lock()
-	same := maps.EqualFunc(m.reported, reported, func(a, b protocol.FleetMember) bool { return a.Online == b.Online && a.Version == b.Version && a.Name == b.Name })
+	same := maps.EqualFunc(m.reported, reported, func(a, b protocol.FleetMember) bool {
+		return a.Online == b.Online && a.Version == b.Version && a.Name == b.Name
+	})
 	m.reported, m.reporter = reported, from
 	m.mu.Unlock()
 	if !same {
@@ -177,9 +180,9 @@ func (m *LinkManager) Report(from string, members []protocol.FleetMember) {
 
 // lost forgets the report of a control computer that does not answer any more, so that this daemon looks at the hosts itself.
 func (m *LinkManager) lost(serverID string) {
-	m.mu.Lock()
+	m.mu.RLock()
 	reporter := m.reporter
-	m.mu.Unlock()
+	m.mu.RUnlock()
 	if serverID != "" && serverID == reporter {
 		m.Report("", nil)
 	}
@@ -187,18 +190,23 @@ func (m *LinkManager) lost(serverID string) {
 
 // Reachable reports whether the control computer said that it reaches the daemon.
 func (m *LinkManager) Reachable(serverID string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	return m.reported[serverID].Online
 }
 
 // Elsewhere lists the hosts that the control computer reported and that are not in known. Only the control computer reaches them, so they have no address here, and their ID is the serverId.
 func (m *LinkManager) Elsewhere(known []protocol.ConnectedHost) []protocol.ConnectedHost {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	knownIDs := make(map[string]struct{}, len(known))
+	for i := range known {
+		if known[i].ServerID != "" {
+			knownIDs[known[i].ServerID] = struct{}{}
+		}
+	}
+	m.mu.RLock()
 	var out []protocol.ConnectedHost
 	for id, f := range m.reported {
-		if slices.ContainsFunc(known, func(h protocol.ConnectedHost) bool { return h.ServerID == id }) {
+		if _, ok := knownIDs[id]; ok {
 			continue
 		}
 		h := protocol.ConnectedHost{ID: id, Name: cmp.Or(f.Name, id), ServerID: id, Version: f.Version, Status: LinkOffline, FromFleet: true}
@@ -207,6 +215,7 @@ func (m *LinkManager) Elsewhere(known []protocol.ConnectedHost) []protocol.Conne
 		}
 		out = append(out, h)
 	}
+	m.mu.RUnlock()
 	slices.SortFunc(out, func(a, b protocol.ConnectedHost) int { return strings.Compare(a.ID, b.ID) })
 	return out
 }
@@ -464,6 +473,15 @@ func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 
 // serve waits until the connection of l is lost, and reports true when the link has ended for good instead.
 func (m *LinkManager) serve(ctx context.Context, l *hostLink, disconnected <-chan struct{}) bool {
+	if !l.temporary() {
+		select {
+		case <-ctx.Done():
+			l.stop()
+			return true
+		case <-disconnected:
+			return false
+		}
+	}
 	look := time.NewTicker(linkIdle / 5)
 	defer look.Stop()
 	for {
@@ -512,7 +530,7 @@ func (m *LinkManager) connect(ctx context.Context, h protocol.ConnectedHost, onD
 		OnEvent:      func(sm protocol.SessionMessage) { m.dispatchEvent(h.ID, sm) },
 		// The client keeps what has a handler of its own from OnEvent.
 		OnPlacementUpdate: func(up protocol.PlacementUpdate) {
-			if raw, err := json.Marshal(up); err == nil {
+			if raw, err := jsonv2.Marshal(up); err == nil {
 				m.dispatchEvent(h.ID, protocol.SessionMessage{Type: protocol.MsgPlacementUpdate, Data: raw})
 			}
 		},
@@ -638,12 +656,36 @@ func (m *LinkManager) storedHost(id string) (protocol.ConnectedHost, bool) {
 	return protocol.ConnectedHost{}, false
 }
 
+// hostStatus returns the overlaid link status for one host without allocating a slice copy.
+func (m *LinkManager) hostStatus(h protocol.ConnectedHost) string {
+	if h.Disabled {
+		return LinkDisabled
+	}
+	m.mu.RLock()
+	l := m.links[h.ID]
+	seen, known := m.reported[h.ServerID]
+	m.mu.RUnlock()
+	if l == nil && !known {
+		return h.Status
+	}
+	if l == nil || known && l.opening() {
+		if seen.Online {
+			return LinkOnline
+		}
+		return LinkOffline
+	}
+	l.mu.Lock()
+	st := l.status
+	l.mu.Unlock()
+	return st
+}
+
 // Overlay merges live link status into saved host records.
 func (m *LinkManager) Overlay(hosts []protocol.ConnectedHost) []protocol.ConnectedHost {
 	out := make([]protocol.ConnectedHost, len(hosts))
 	copy(out, hosts)
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	for i := range out {
 		if out[i].Disabled {
 			out[i].Status = LinkDisabled
@@ -721,8 +763,8 @@ type onlineHost struct {
 }
 
 func (m *LinkManager) online() []onlineHost {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	var out []onlineHost
 	for _, l := range m.links {
 		l.mu.Lock()
@@ -817,9 +859,9 @@ func (m *LinkManager) Client(ref string) (*client.Client, protocol.ConnectedHost
 	if !ok {
 		return nil, protocol.ConnectedHost{}, fmt.Errorf("connected host %q %w", ref, protocol.ErrHostNotFound)
 	}
-	m.mu.Lock()
+	m.mu.RLock()
 	l := m.links[h.ID]
-	m.mu.Unlock()
+	m.mu.RUnlock()
 	if l == nil {
 		if h.Disabled {
 			return nil, h, fmt.Errorf("%w: %s %w", ErrHostNotConnected, h.Name, protocol.ErrHostDisabled)

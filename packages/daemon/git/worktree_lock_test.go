@@ -23,10 +23,11 @@ func TestAHookAtWorkKeepsTheJournalLocked(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	jctx := git.WithWorktreeJournal(ctx, lock.File())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = svc.CreateWorktree(git.WithWorktreeJournal(ctx, lock.File()), dir, "feat/new", "main", filepath.Join(root, "wt"))
+		_, _ = svc.CreateWorktree(jctx, dir, "feat/new", "main", filepath.Join(root, "wt"))
 	}()
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		if _, err := os.Stat(started); err == nil {
@@ -37,7 +38,7 @@ func TestAHookAtWorkKeepsTheJournalLocked(t *testing.T) {
 		}
 	}
 	// The end of a process closes its files and does not unlock them.
-	if err := lock.File().Close(); err != nil {
+	if err := git.CloseWorktreeJournal(jctx); err != nil {
 		t.Fatal(err)
 	}
 	if next, err := config.LockFile(path, 0); err == nil {

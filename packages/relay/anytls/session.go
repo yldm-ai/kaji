@@ -204,7 +204,7 @@ func (s *session) fail(err error) {
 var (
 	sessionReaderPool = sync.Pool{
 		New: func() any {
-			return bufio.NewReaderSize(nil, 32<<10)
+			return bufio.NewReaderSize(nil, 64<<10)
 		},
 	}
 	sessionFrameBufPool = sync.Pool{
@@ -218,12 +218,14 @@ var (
 func (s *session) read() {
 	r := sessionReaderPool.Get().(*bufio.Reader)
 	r.Reset(s.conn)
-	bufPtr := sessionFrameBufPool.Get().(*[]byte)
-	buf := *bufPtr
+	var bufPtr *[]byte
+	var buf []byte
 	defer func() {
 		r.Reset(nil)
 		sessionReaderPool.Put(r)
-		sessionFrameBufPool.Put(bufPtr)
+		if bufPtr != nil {
+			sessionFrameBufPool.Put(bufPtr)
+		}
 	}()
 	var header [headerSize]byte
 	for {
@@ -231,13 +233,46 @@ func (s *session) read() {
 			s.fail(s.explain(err))
 			return
 		}
+		cmd := header[0]
 		id := binary.BigEndian.Uint32(header[1:])
-		data := buf[:binary.BigEndian.Uint16(header[5:])]
-		if _, err := io.ReadFull(r, data); err != nil {
-			s.fail(s.explain(err))
-			return
+		n := int(binary.BigEndian.Uint16(header[5:]))
+		if cmd == cmdPSH {
+			if st := s.current(id); st != nil {
+				if !st.openedFlag.Load() {
+					st.openOnce.Do(func() {
+						st.openedFlag.Store(true)
+						close(st.opened)
+					})
+				}
+				if n > 0 {
+					if err := st.pipe.writeFrom(r, n); err != nil {
+						s.fail(s.explain(err))
+						return
+					}
+				}
+				continue
+			}
+			if n > 0 {
+				if _, err := io.CopyN(io.Discard, r, int64(n)); err != nil {
+					s.fail(s.explain(err))
+					return
+				}
+			}
+			continue
 		}
-		if err := s.handle(header[0], id, data); err != nil {
+		var data []byte
+		if n > 0 {
+			if bufPtr == nil {
+				bufPtr = sessionFrameBufPool.Get().(*[]byte)
+				buf = *bufPtr
+			}
+			data = buf[:n]
+			if _, err := io.ReadFull(r, data); err != nil {
+				s.fail(s.explain(err))
+				return
+			}
+		}
+		if err := s.handle(cmd, id, data); err != nil {
 			s.fail(err)
 			return
 		}
@@ -470,6 +505,7 @@ type streamPipe struct {
 	length       int
 	readClosed   bool
 	writeClosed  bool
+	writerActive bool
 	writeErr     error
 	readWaiting  bool
 	writeWaiting bool
@@ -603,6 +639,78 @@ func (p *streamPipe) closeWrite(err error) {
 	p.mu.Unlock()
 }
 
+// writeFrom reads exactly n bytes from r directly into the ring buffer, avoiding an intermediate frame buffer copy.
+// If the pipe closes before all n bytes are consumed, the remaining bytes are drained from r to keep framing synchronized.
+func (p *streamPipe) writeFrom(r io.Reader, n int) error {
+	rem := n
+	for rem > 0 {
+		p.mu.Lock()
+		if p.readClosed || p.writeClosed {
+			p.mu.Unlock()
+			_, err := io.CopyN(io.Discard, r, int64(rem))
+			return err
+		}
+		avail := streamPipeSize - p.length
+		if avail == 0 {
+			p.writeWaiting = true
+			p.mu.Unlock()
+			<-p.writeSig
+			continue
+		}
+		want := min(rem, avail)
+		first := min(want, streamPipeSize-p.wPos)
+		dst := p.buf[p.wPos : p.wPos+first]
+		p.writerActive = true
+		p.mu.Unlock()
+
+		nr, rerr := r.Read(dst)
+
+		p.mu.Lock()
+		p.writerActive = false
+		var releaseBuf *[]byte
+		if p.readClosed {
+			if p.bufPtr != nil {
+				releaseBuf = p.bufPtr
+				p.bufPtr = nil
+				p.buf = nil
+			}
+			p.mu.Unlock()
+			if releaseBuf != nil {
+				streamPipeBufPool.Put(releaseBuf)
+			}
+			rem -= nr
+			if rerr != nil {
+				if rem == 0 && errors.Is(rerr, io.EOF) {
+					return nil
+				}
+				return rerr
+			}
+			if rem > 0 {
+				_, derr := io.CopyN(io.Discard, r, int64(rem))
+				return derr
+			}
+			return nil
+		}
+		if nr > 0 {
+			p.wPos = (p.wPos + nr) & streamPipeMask
+			p.length += nr
+			rem -= nr
+			if p.readWaiting {
+				p.readWaiting = false
+				notifySig(p.readSig)
+			}
+		}
+		p.mu.Unlock()
+		if rerr != nil {
+			if rem == 0 && errors.Is(rerr, io.EOF) {
+				return nil
+			}
+			return rerr
+		}
+	}
+	return nil
+}
+
 func (p *streamPipe) closeRead() {
 	p.mu.Lock()
 	var bp *[]byte
@@ -612,9 +720,11 @@ func (p *streamPipe) closeRead() {
 			p.readTimer.Stop()
 			p.readTimer = nil
 		}
-		bp = p.bufPtr
-		p.bufPtr = nil
-		p.buf = nil
+		if !p.writerActive {
+			bp = p.bufPtr
+			p.bufPtr = nil
+			p.buf = nil
+		}
 		p.length = 0
 		if p.readWaiting {
 			p.readWaiting = false

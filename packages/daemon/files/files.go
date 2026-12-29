@@ -277,8 +277,8 @@ func (r Reader) Read(root, rel string) (protocol.FileReadResponse, error) {
 			info = fresh
 		}
 	}
-	isBinary := !utf8.Valid(b) || bytes.IndexByte(b[:min(512, len(b))], 0) >= 0
-	kind, mimeType := classifyFile(rel, b)
+	isBinary := bytes.IndexByte(b[:min(512, len(b))], 0) >= 0 || !utf8.Valid(b)
+	kind, mimeType := classifyFileKnownBinary(rel, isBinary)
 	resp := protocol.FileReadResponse{
 		Path:       rel,
 		Language:   DetectLanguage(rel),

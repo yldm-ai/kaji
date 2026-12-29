@@ -3,6 +3,7 @@
 package git
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -158,7 +159,7 @@ func TestCutOffRemovalOfAWorktreeGoesOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := unfinishedWorktree{RepoRoot: r.dir, Dir: dir, Branch: "feat/new", NewBranch: true, Commit: head, Removing: true}
-	if err := (&worktreeJournal{journal}).write(u); err != nil {
+	if err := (&worktreeJournal{file: journal}).write(u); err != nil {
 		t.Fatal(err)
 	}
 	later := time.Now().Add(time.Minute)
@@ -207,4 +208,19 @@ func NewHookedRepo(t *testing.T, script func(root string) string) (svc *Service,
 	r := newTestRepo(t)
 	r.hook(script(r.root))
 	return r.svc, r.dir, r.root
+}
+
+// CloseWorktreeJournal closes the journal file attached to ctx while synchronized with execGit's cmd.Start.
+func CloseWorktreeJournal(ctx context.Context) error {
+	j := journalOf(ctx)
+	if j == nil {
+		return nil
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.closed {
+		return nil
+	}
+	j.closed = true
+	return j.file.Close()
 }

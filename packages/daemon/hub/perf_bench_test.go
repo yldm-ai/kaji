@@ -239,19 +239,17 @@ func TestSendPushTemplateParityAndDeviceCache(t *testing.T) {
 		`tok-with-"quotes"-and-<html&>-日本`,
 	}
 	for mi, msg := range msgs {
+		preData, err := marshalPushData(msg.data)
+		if err != nil {
+			t.Fatalf("msg %d: marshalPushData failed: %v", mi, err)
+		}
+		var buf bytes.Buffer
 		for _, isExpo := range []bool{true, false} {
-			pref, suff, ok := buildPushBodyTemplate(isExpo, msg)
-			if !ok {
-				t.Fatalf("msg %d isExpo=%v: template build failed", mi, isExpo)
-			}
 			for _, tok := range tokens {
-				got := append([]byte(nil), pref...)
-				var err error
-				got, err = marshalPushToken(got, tok)
+				got, err := marshalPushBody(&buf, isExpo, tok, msg, preData)
 				if err != nil {
 					t.Fatal(err)
 				}
-				got = append(got, suff...)
 				var payload any
 				if isExpo {
 					payload = expoWirePayload(tok, msg)

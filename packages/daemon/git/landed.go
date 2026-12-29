@@ -84,11 +84,11 @@ func (s *Service) unmergedCommits(ctx context.Context, st protocol.CheckoutStatu
 // commitOf is the commit the full ref names in the repository of cwd, or "" when it has none.
 func (s *Service) commitOf(ctx context.Context, cwd, ref string) string {
 	if layout, ok := s.repoLayout(ctx, cwd); ok {
-		if exists, ok := readDirectRefExists(layout, ref); ok && !exists {
-			return ""
-		}
 		if commit, ok := readDirectRefOID(layout, ref); ok {
 			return commit
+		}
+		if exists, ok := readDirectRefExists(layout, ref); ok && !exists {
+			return ""
 		}
 	}
 	commit, err := revParse(ctx, cwd, ref+"^{commit}")

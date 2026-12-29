@@ -683,6 +683,8 @@ func searchOneFile(held []heldFolder, file cachedRegularFile, matcher *lineMatch
 		}
 	}
 
+	preLitHit := -1
+	preLitFast := false
 	if useFast {
 		firstHit = matcher.indexFast(data, 0)
 		if firstHit < 0 {
@@ -702,11 +704,15 @@ func searchOneFile(held []heldFolder, file cachedRegularFile, matcher *lineMatch
 					validUTF8 = true
 				}
 			}
-			if canFast && pl.indexFast(data, 0) < 0 {
-				return nil, false, buf
+			if canFast {
+				preLitFast = true
+				preLitHit = pl.indexFast(data, 0)
+				if preLitHit < 0 {
+					return nil, false, buf
+				}
 			}
 		}
-		if matcher.preRe != nil {
+		if !preLitFast && matcher.preRe != nil {
 			if validUTF8 || isPureASCII(data) || utf8.Valid(data) {
 				validUTF8 = true
 				if !matcher.preRe.Match(data) {
@@ -742,7 +748,7 @@ func searchOneFile(held []heldFolder, file cachedRegularFile, matcher *lineMatch
 			if len(line) > 0 && line[len(line)-1] == '\r' {
 				line = line[:len(line)-1]
 			}
-			m, matched := matchLineWith(matcher, line, true, validUTF8, locsStack[:0])
+			m, matched := matchLineKnown(matcher, line, true, validUTF8, locsStack[:0])
 			if matched {
 				if len(matches) == maxMatches {
 					return matches, true, buf
@@ -754,6 +760,47 @@ func searchOneFile(held []heldFolder, file cachedRegularFile, matcher *lineMatch
 				break
 			}
 			hit = matcher.indexFast(data, nextScan)
+		}
+		return matches, false, buf
+	}
+
+	// Fast jump-to-candidate-line loop for regex searches that have a required ASCII literal prefilter:
+	// only lines containing preLit can match matcher.re, skipping whole-file preRe and non-candidate lines.
+	if preLitFast && matcher.preLit != nil {
+		pl := matcher.preLit
+		lineNo := 1
+		countedTo := 0
+		hit := preLitHit
+		for hit >= 0 {
+			lineStart := 0
+			if nl := bytes.LastIndexByte(data[:hit], '\n'); nl >= 0 {
+				lineStart = nl + 1
+			}
+			lineNo += bytes.Count(data[countedTo:lineStart], nlByte)
+			countedTo = lineStart
+
+			lineEnd := len(data)
+			nextScan := len(data)
+			if nl := bytes.IndexByte(data[lineStart:], '\n'); nl >= 0 {
+				lineEnd = lineStart + nl
+				nextScan = lineEnd + 1
+			}
+			line := data[lineStart:lineEnd]
+			if len(line) > 0 && line[len(line)-1] == '\r' {
+				line = line[:len(line)-1]
+			}
+			m, matched := matchLineKnown(matcher, line, false, validUTF8, locsStack[:0])
+			if matched {
+				if len(matches) == maxMatches {
+					return matches, true, buf
+				}
+				m.Path, m.Line = file.rel, lineNo
+				matches = append(matches, m)
+			}
+			if nextScan >= len(data) {
+				break
+			}
+			hit = pl.indexFast(data, nextScan)
 		}
 		return matches, false, buf
 	}
@@ -867,6 +914,10 @@ func matchLineWith(matcher *lineMatcher, line []byte, useFast, validUTF8 bool, l
 			return protocol.FileContentMatch{}, false
 		}
 	}
+	return matchLineKnown(matcher, line, useFast, validUTF8, locsBuf)
+}
+
+func matchLineKnown(matcher *lineMatcher, line []byte, useFast, validUTF8 bool, locsBuf [][2]int) (protocol.FileContentMatch, bool) {
 	if !validUTF8 && !utf8.Valid(line) {
 		line = bytes.ToValidUTF8(line, []byte("\uFFFD"))
 	}

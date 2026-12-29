@@ -15,11 +15,16 @@ import (
 
 // HiddenChanges lists the tracked files of worktreeDir that differ from what git has although git status does not say so, because the user told git to skip them (`git update-index --skip-worktree` or `--assume-unchanged`), as people do with their own version of a settings file. git removes them with a worktree without a word. A file left out of a sparse checkout is not there, so it does not count.
 func (s *Service) HiddenChanges(ctx context.Context, worktreeDir string) ([]string, error) {
-	top, err := runGit(ctx, worktreeDir, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return nil, err
+	var top string
+	if layout, ok := s.repoLayout(ctx, worktreeDir); ok && layout.topLevel != "" {
+		top = layout.topLevel
+	} else {
+		out, err := runGit(ctx, worktreeDir, "rev-parse", "--show-toplevel")
+		if err != nil {
+			return nil, err
+		}
+		top = filepath.FromSlash(strings.TrimRight(out, "\r\n"))
 	}
-	top = filepath.FromSlash(strings.TrimRight(top, "\r\n"))
 	listed, err := runGit(ctx, top, "--no-optional-locks", "ls-files", "-z", "-v", "--stage")
 	if err != nil {
 		return nil, err

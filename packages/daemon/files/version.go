@@ -8,11 +8,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"io/fs"
 	"mime"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -42,12 +44,18 @@ var imageMimeTypes = map[string]string{
 
 // fileRevision identifies file content: size and nanosecond mtime, plus a content hash for editable files so that a same-size rewrite within one mtime tick (or an atomic replace that preserves mtime) still changes the revision.
 func fileRevision(info os.FileInfo, data []byte) string {
-	rev := fmt.Sprintf("%d:%d", info.Size(), info.ModTime().UnixNano())
+	var buf [64]byte
+	b := strconv.AppendInt(buf[:0], info.Size(), 10)
+	b = append(b, ':')
+	b = strconv.AppendInt(b, info.ModTime().UnixNano(), 10)
 	if data != nil {
 		sum := sha256.Sum256(data)
-		rev += ":" + hex.EncodeToString(sum[:8])
+		b = append(b, ':')
+		n := len(b)
+		b = b[:n+16]
+		hex.Encode(b[n:], sum[:8])
 	}
-	return rev
+	return string(b)
 }
 
 // readRevision computes the revision of an open regular file, hashing its content when it is small enough to edit.
@@ -77,7 +85,19 @@ func classifyFile(rel string, sample []byte) (kind, mimeType string) {
 	if len(sample) > fileTypeSampleBytes {
 		sample = sample[:fileTypeSampleBytes]
 	}
-	if isLikelyBinary(sample) {
+	return classifyFileWithBinary(ext, isLikelyBinary(sample))
+}
+
+func classifyFileKnownBinary(rel string, isBinary bool) (kind, mimeType string) {
+	ext := strings.ToLower(filepath.Ext(rel))
+	if m, ok := imageMimeTypes[ext]; ok {
+		return protocol.FileKindImage, m
+	}
+	return classifyFileWithBinary(ext, isBinary)
+}
+
+func classifyFileWithBinary(ext string, isBinary bool) (kind, mimeType string) {
+	if isBinary {
 		m := mime.TypeByExtension(ext)
 		if m == "" {
 			m = "application/octet-stream"
@@ -190,7 +210,7 @@ func (s *Service) SaveBytes(root, rel string, data []byte, expectedRevision stri
 
 func (s *Service) save(root, rel string, data []byte, expectedRevision string, binary bool) protocol.FileSaveResult {
 	defer s.changed(root, rel)
-	_, full, err := s.resolve(root, rel)
+	cwd, full, err := s.resolve(root, rel)
 	if err != nil {
 		return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: err.Error()}
 	}
@@ -231,13 +251,37 @@ func (s *Service) save(root, rel string, data []byte, expectedRevision string, b
 	case err != nil:
 		return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: err.Error()}
 	}
+	if len(data) <= MaxEditableFileBytes {
+		if info, serr := os.Stat(full); serr == nil && info.Mode().IsRegular() && info.Size() == int64(len(data)) {
+			kind, mimeType := classifyFile(rel, data)
+			return protocol.FileSaveResult{
+				Status: protocol.FileSaveWritten,
+				Version: protocol.FileVersion{
+					Cwd:        cwd,
+					Path:       filepath.ToSlash(filepath.Clean(rel)),
+					Status:     protocol.FileVersionReady,
+					Size:       info.Size(),
+					ModifiedAt: formatModTime(info.ModTime()),
+					Revision:   fileRevision(info, data),
+					Kind:       kind,
+					MimeType:   mimeType,
+				},
+			}
+		}
+	}
 	return protocol.FileSaveResult{Status: protocol.FileSaveWritten, Version: s.Version(root, rel)}
 }
 
 var errChangedMeanwhile = errors.New("the file changed meanwhile")
 
-// checkedMu is held from the check of a replaced file to its rename, so of two saves that expect the same version one finds the other's.
-var checkedMu sync.Mutex
+// checkedMuStripes serializes the check-and-rename of concurrent saves targeting the same resolved path without blocking saves to unrelated files.
+var checkedMuStripes [64]sync.Mutex
+
+func checkedMutexFor(full string) *sync.Mutex {
+	h := fnv.New32a()
+	_, _ = io.WriteString(h, full)
+	return &checkedMuStripes[h.Sum32()&63]
+}
 
 // replaceFile writes data to the file full, or to the file it leads to when it is a link, through a temporary file and a rename, so the file always holds either its old content or all of the new. check, unless nil, can still call it off right before the rename.
 func replaceFile(full string, data []byte, mode os.FileMode, check func() error) error {
@@ -261,8 +305,9 @@ func replaceFile(full string, data []byte, mode os.FileMode, check func() error)
 	}
 	_ = os.Chmod(tmp, mode)
 	if check != nil {
-		checkedMu.Lock()
-		defer checkedMu.Unlock()
+		mu := checkedMutexFor(full)
+		mu.Lock()
+		defer mu.Unlock()
 		if err := check(); err != nil {
 			return err
 		}

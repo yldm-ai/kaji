@@ -43,6 +43,9 @@ func (s *stream) Read(p []byte) (int, error) {
 	}
 	n := copy(p, s.rest)
 	s.rest = s.rest[n:]
+	if len(s.rest) == 0 {
+		s.rest = nil
+	}
 	return n, nil
 }
 

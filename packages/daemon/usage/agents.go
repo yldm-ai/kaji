@@ -4,12 +4,14 @@ package usage
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -31,15 +33,25 @@ var claudeWindows = []struct {
 	{"seven_day_sonnet", protocol.UsageMetric{ID: "weekly_sonnet", Label: "7-day window · Sonnet", ShortLabel: "Sonnet wk", DurationSeconds: 7 * 86400, Model: "sonnet"}},
 }
 
-// claudeMetrics reads the known limits of raw. A plan without a limit has null in its place.
-func claudeMetrics(raw map[string]json.RawMessage) []protocol.UsageMetric {
+type claudeWindowUsage struct {
+	Utilization *float64 `json:"utilization"`
+	ResetsAt    string   `json:"resets_at"`
+}
+
+type claudeUsagePayload struct {
+	FiveHour       *claudeWindowUsage `json:"five_hour"`
+	SevenDay       *claudeWindowUsage `json:"seven_day"`
+	SevenDayOpus   *claudeWindowUsage `json:"seven_day_opus"`
+	SevenDaySonnet *claudeWindowUsage `json:"seven_day_sonnet"`
+}
+
+// claudeMetrics reads the known limits of payload. A plan without a limit has null in its place.
+func claudeMetrics(p claudeUsagePayload) []protocol.UsageMetric {
+	vals := [4]*claudeWindowUsage{p.FiveHour, p.SevenDay, p.SevenDayOpus, p.SevenDaySonnet}
 	var out []protocol.UsageMetric
-	for _, w := range claudeWindows {
-		var v *struct {
-			Utilization *float64 `json:"utilization"`
-			ResetsAt    string   `json:"resets_at"`
-		}
-		if json.Unmarshal(raw[w.name], &v) != nil || v == nil || v.Utilization == nil {
+	for i, w := range claudeWindows {
+		v := vals[i]
+		if v == nil || v.Utilization == nil {
 			continue
 		}
 		m := w.metric
@@ -47,6 +59,61 @@ func claudeMetrics(raw map[string]json.RawMessage) []protocol.UsageMetric {
 		out = append(out, m)
 	}
 	return out
+}
+
+type claudeNoteCacheEntry struct {
+	size        int64
+	modNano     int64
+	valid       bool
+	fetchedAtMs int64
+	metrics     []protocol.UsageMetric
+}
+
+var (
+	claudeNoteCacheMu sync.RWMutex
+	claudeNoteCache   = make(map[string]claudeNoteCacheEntry, 8)
+)
+
+func readClaudeNoteCached(path string) (int64, []protocol.UsageMetric, bool) {
+	size, modNano, isDir, ok := statFileMeta(path)
+	if !ok || isDir {
+		return 0, nil, false
+	}
+	claudeNoteCacheMu.RLock()
+	cached, hit := claudeNoteCache[path]
+	claudeNoteCacheMu.RUnlock()
+	if hit && cached.size == size && cached.modNano == modNano {
+		if !cached.valid {
+			return 0, nil, false
+		}
+		return cached.fetchedAtMs, slices.Clone(cached.metrics), true
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0, nil, false
+	}
+	entry := claudeNoteCacheEntry{size: size, modNano: modNano}
+	if gjson.ValidBytes(b) {
+		res := gjson.GetManyBytes(b, "oauthAccount", "cachedUsageUtilization.fetchedAtMs", "cachedUsageUtilization.utilization")
+		if res[0].Type == gjson.JSON && res[1].Int() > 0 && res[2].Type == gjson.JSON {
+			var payload claudeUsagePayload
+			if jsonv2.Unmarshal([]byte(res[2].Raw), &payload) == nil {
+				entry.valid = true
+				entry.fetchedAtMs = res[1].Int()
+				entry.metrics = claudeMetrics(payload)
+			}
+		}
+	}
+	claudeNoteCacheMu.Lock()
+	if len(claudeNoteCache) >= 32 {
+		clear(claudeNoteCache)
+	}
+	claudeNoteCache[path] = entry
+	claudeNoteCacheMu.Unlock()
+	if !entry.valid {
+		return 0, nil, false
+	}
+	return entry.fetchedAtMs, slices.Clone(entry.metrics), true
 }
 
 // headline gives r the windows of metrics, and the five-hour one as its own percentage.
@@ -62,26 +129,15 @@ func (r reading) noteOfClaude(dir string, now time.Time) reading {
 	if dir == "" {
 		dir, _ = os.UserHomeDir()
 	}
-	b, err := os.ReadFile(filepath.Join(dir, ".claude.json"))
-	if err != nil {
+	fetchedAtMs, metrics, ok := readClaudeNoteCached(filepath.Join(dir, ".claude.json"))
+	if !ok {
 		return r
 	}
-	var conf struct {
-		OAuthAccount *struct{} `json:"oauthAccount"`
-		Cached       struct {
-			FetchedAtMs int64                      `json:"fetchedAtMs"`
-			Utilization map[string]json.RawMessage `json:"utilization"`
-		} `json:"cachedUsageUtilization"`
-	}
-	if json.Unmarshal(b, &conf) != nil || conf.OAuthAccount == nil || conf.Cached.FetchedAtMs <= 0 {
-		return r
-	}
-	metrics := claudeMetrics(conf.Cached.Utilization)
 	if !current(metrics, now) {
 		return r
 	}
 	r.headline(metrics)
-	r.FetchedAt = time.UnixMilli(conf.Cached.FetchedAtMs).UTC()
+	r.FetchedAt = time.UnixMilli(fetchedAtMs).UTC()
 	if r.Status == "error" {
 		return r
 	}
