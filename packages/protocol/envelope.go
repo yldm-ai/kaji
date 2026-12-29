@@ -123,6 +123,8 @@ type ServerFeatures struct {
 	UpdateGate bool `json:"updateGate,omitempty"`
 	// ArenaChecks means an arena can judge its entries with a command and the daemon remembers whose work was kept.
 	ArenaChecks bool `json:"arenaChecks,omitempty"`
+	// GoalChecks means a goal can have a command that confirms its completion.
+	GoalChecks bool `json:"goalChecks,omitempty"`
 	// DaemonVersion advertises daemon.version.get_status.request and daemon.version.action.request.
 	DaemonVersion bool `json:"daemonVersion,omitempty"`
 	// AgentWorker advertises session.worker.get.request, on hosts where sessions run in worker processes.

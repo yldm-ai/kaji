@@ -19,6 +19,8 @@ import (
 
 const (
 	arenaCheckTimeout = 15 * time.Minute
+	// goalCheckTimeout is shorter, since the prompts of the user wait for the end of it.
+	goalCheckTimeout = 10 * time.Minute
 	// arenaCheckOutput is how much of a check's output goes with the workspace to every client.
 	arenaCheckOutput = 2 << 10
 	// maxArenaCheckRuns bounds the checks at a time: the entries of an arena finish close together, and each check may use the whole computer.
@@ -202,16 +204,25 @@ func (c *arenaChecks) start(workspaceID string) {
 
 // normalizeArenaCheck validates an arena's check command. A command runs on the computer as a terminal's does, so it needs the same permission.
 func normalizeArenaCheck(client *wsClient, command string) (string, error) {
-	command = strings.TrimSpace(command)
-	switch {
-	case command == "":
-		return "", nil
-	case !client.permissions().has(protocol.PermWorkspaceWrite):
-		return "", fmt.Errorf("permission denied: an arena's check runs a command, which requires %s", protocol.PermWorkspaceWrite)
-	case len(command) > protocol.MaxArenaCheckCommand || strings.ContainsRune(command, 0):
-		return "", fmt.Errorf("the check command must be at most %d bytes", protocol.MaxArenaCheckCommand)
+	command, err := protocol.NormalizeCheckCommand(command)
+	if err != nil || command == "" {
+		return "", err
 	}
-	return command, nil
+	return command, mayCheck(client, "an arena's")
+}
+
+// mayCheck refuses a client that sets a check without the permission to run commands.
+func mayCheck(client *wsClient, whose string) error {
+	if !client.permissions().has(protocol.PermWorkspaceWrite) {
+		return fmt.Errorf("permission denied: %s check runs a command, which requires %s", whose, protocol.PermWorkspaceWrite)
+	}
+	return nil
+}
+
+// runGoalCheck runs the check of a session's goal as an arena's runs.
+func (d *Daemon) runGoalCheck(ctx context.Context, snap protocol.SessionSnapshot, command string) session.GoalCheckResult {
+	code, output, unfinished := schedule.RunCheck(ctx, command, snap.Cwd, d.workspaceProcessEnv(snap.WorkspaceID, snap.Cwd), goalCheckTimeout, arenaCheckOutput)
+	return session.GoalCheckResult{ExitCode: code, Output: output, Unfinished: unfinished}
 }
 
 // setArenaCheck gives an entry its check. A rerun of the launch leaves the outcome of the same command alone.

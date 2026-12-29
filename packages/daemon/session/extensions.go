@@ -173,6 +173,9 @@ func (m *Manager) CaptureRunningForRestart() int {
 			}
 			count++
 		}
+		if la.goal.stopCheck != nil {
+			la.goal.stopCheck(errGoalCheckLeft)
+		}
 		la.mu.Unlock()
 	}
 	return count
