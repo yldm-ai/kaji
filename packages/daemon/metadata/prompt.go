@@ -5,11 +5,11 @@ package metadata
 import (
 	"encoding/json"
 	"maps"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -98,7 +98,7 @@ func ReadProjectInstructions(repoRoot string) ProjectInstructions {
 
 	var result ProjectInstructions
 	if paseoSig.exists && !paseoSig.isDir && paseoSig.size <= maxProjectConfigBytes {
-		if b, err := os.ReadFile(paseoPath); err == nil {
+		if b, err := realpath.ReadInRepository(repoRoot, "paseo.json"); err == nil {
 			var cfg struct {
 				MetadataGeneration projectMetadataConfig `json:"metadataGeneration"`
 			}
@@ -110,7 +110,7 @@ func ReadProjectInstructions(repoRoot string) ProjectInstructions {
 		}
 	}
 	if result == nil && kajiSig.exists && !kajiSig.isDir && kajiSig.size <= maxProjectConfigBytes {
-		if b, err := os.ReadFile(kajiPath); err == nil {
+		if b, err := realpath.ReadInRepository(repoRoot, "kaji.yaml"); err == nil {
 			var cfg struct {
 				MetadataGeneration projectMetadataConfig `yaml:"metadataGeneration"`
 			}

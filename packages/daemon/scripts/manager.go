@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -424,7 +425,7 @@ func discoverUncached(cwd string, paths []string, sigs []fileSig) ([]protocol.Sc
 	// 2. paseo.json
 	sigs[1] = statFileSig(paths[1])
 	if sigs[1].exists {
-		if b, err := os.ReadFile(paths[1]); err == nil {
+		if b, err := realpath.ReadInRepository(cwd, "paseo.json"); err == nil {
 			var cfg struct {
 				Scripts map[string]any `json:"scripts"`
 			}
@@ -471,7 +472,7 @@ type kajiScript struct {
 
 // kajiYAMLScripts reads the scripts section of cwd's kaji.yaml; both results are nil when the file or the section is absent.
 func kajiYAMLScripts(cwd string) ([]protocol.ScriptConfig, error) {
-	b, err := os.ReadFile(filepath.Join(cwd, "kaji.yaml"))
+	b, err := realpath.ReadInRepository(cwd, "kaji.yaml")
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

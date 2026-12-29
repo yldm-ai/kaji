@@ -4,13 +4,12 @@ package scripts
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"unicode"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"mvdan.cc/sh/v3/syntax"
@@ -55,7 +54,7 @@ func declared(dir string) []protocol.ScriptConfig {
 		}
 	}
 	has := func(name string) bool {
-		info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name)))
+		info, err := realpath.StatInRepository(dir, name)
 		return err == nil && info.Mode().IsRegular()
 	}
 	if names := packageScripts(readDeclaring(dir, "package.json")); len(names) > 0 {
@@ -92,11 +91,10 @@ func declared(dir string) []protocol.ScriptConfig {
 
 // readDeclaring reads a file of the project, nil when it is none that declares commands.
 func readDeclaring(dir, name string) []byte {
-	path := filepath.Join(dir, name)
-	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() || info.Size() > maxDeclaringFile {
+	if info, err := realpath.StatInRepository(dir, name); err != nil || !info.Mode().IsRegular() || info.Size() > maxDeclaringFile {
 		return nil
 	}
-	b, _ := os.ReadFile(path)
+	b, _ := realpath.ReadInRepository(dir, name)
 	return b
 }
 
