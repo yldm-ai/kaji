@@ -42,7 +42,7 @@ func (s *AppState) AddGitHubToken(label, value string, done func()) {
 				s.NotifyError(err.Error())
 				return
 			}
-			s.NotifyInfo("GitHub token added")
+			s.NotifyInfo(locales.GithubTokensAdded(s.Scope))
 			done()
 		})
 	}()

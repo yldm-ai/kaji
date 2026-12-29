@@ -3341,6 +3341,8 @@ githubTokensAdd:
   message: "GitHub トークンを追加"
 githubTokensRemove:
   message: "トークンを削除"
+githubTokensAdded:
+  message: "GitHub トークンを追加しました"
 secretsRedacted:
   message: "シークレット {name}（マスク済み）"
 terminalSplitRight:

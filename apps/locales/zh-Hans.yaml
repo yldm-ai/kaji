@@ -3341,6 +3341,8 @@ githubTokensAdd:
   message: "添加 GitHub 令牌"
 githubTokensRemove:
   message: "移除令牌"
+githubTokensAdded:
+  message: "已添加 GitHub 令牌"
 secretsRedacted:
   message: "密钥 {name}，已遮盖"
 terminalSplitRight:

@@ -3316,6 +3316,7 @@ const (
 	textGithubTokensValue
 	textGithubTokensAdd
 	textGithubTokensRemove
+	textGithubTokensAdded
 	textTerminalSplitRight
 	textTerminalSplitDown
 	textTerminalCloseTitle
@@ -7961,6 +7962,7 @@ var keyOfText = [numTexts]string{
 	"githubTokensValue",
 	"githubTokensAdd",
 	"githubTokensRemove",
+	"githubTokensAdded",
 	"terminalSplitRight",
 	"terminalSplitDown",
 	"terminalCloseTitle",
@@ -12604,6 +12606,7 @@ Label
 Token
 Add GitHub token
 Remove token
+GitHub token added
 Split right
 Split down
 Close terminal?
@@ -17247,6 +17250,7 @@ GitHub トークン
 トークン
 GitHub トークンを追加
 トークンを削除
+GitHub トークンを追加しました
 右に分割
 下に分割
 ターミナルを閉じますか？
@@ -21890,6 +21894,7 @@ GitHub 令牌
 令牌
 添加 GitHub 令牌
 移除令牌
+已添加 GitHub 令牌
 向右拆分
 向下拆分
 关闭终端？
@@ -51400,6 +51405,13 @@ func GithubTokensRemove(cx *core.Scope) string { return textFor(cx, textGithubTo
 
 // GithubTokensRemove is the package's GithubTokensRemove in the language of msgs.
 func (msgs Messages) GithubTokensRemove() string { return msgs.text(textGithubTokensRemove) }
+
+// GithubTokensAdded says "GitHub token added"
+// in the language the app shows under cx.
+func GithubTokensAdded(cx *core.Scope) string { return textFor(cx, textGithubTokensAdded) }
+
+// GithubTokensAdded is the package's GithubTokensAdded in the language of msgs.
+func (msgs Messages) GithubTokensAdded() string { return msgs.text(textGithubTokensAdded) }
 
 // SecretsRedacted says "Secret {name}, redacted"
 // in the language the app shows under cx.

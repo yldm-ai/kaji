@@ -3419,6 +3419,8 @@ githubTokensAdd:
   message: "Add GitHub token"
 githubTokensRemove:
   message: "Remove token"
+githubTokensAdded:
+  message: "GitHub token added"
 secretsRedacted:
   message: "Secret {name}, redacted"
 terminalSplitRight:
