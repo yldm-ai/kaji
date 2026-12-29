@@ -824,3 +824,12 @@ func (t Target) sshArgs(remoteCommand string) ([]string, error) {
 	}
 	return append(args, t.Host, remoteCommand), nil
 }
+
+// sendArgs are sshArgs for a command that reads a build on its standard input. A build takes a third of its size compressed, which decides whether it gets to a host behind a slow line in time.
+func (t Target) sendArgs(remoteCommand string) ([]string, error) {
+	args, err := t.sshArgs(remoteCommand)
+	if err != nil {
+		return nil, err
+	}
+	return append([]string{"-o", "Compression=yes"}, args...), nil
+}

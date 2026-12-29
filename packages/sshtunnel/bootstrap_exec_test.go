@@ -14,12 +14,12 @@ import (
 	"time"
 )
 
-// fakeSSH runs the remote command locally with sh, as sshd would run it through the login shell; `-W` answers like a daemon's /health. A host named locked-box fails authentication.
+// fakeSSH runs the remote command locally with sh, as sshd would run it through the login shell; `-W` answers like a daemon's /health. A host named locked-box fails authentication. Each connection that compresses adds a line to ~/compressed.
 const fakeSSH = `#!/bin/sh
 w=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    -o|-p) shift 2 ;;
+    -o|-p) [ "$2" = Compression=yes ] && echo yes >> "$HOME/compressed"; shift 2 ;;
     -W) w=1; shift 2 ;;
     -*) shift ;;
     *) break ;;

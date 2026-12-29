@@ -54,7 +54,11 @@ func runDelivered(ctx context.Context, t Target, bin LocalBinary, home, name, so
 	if err != nil {
 		return "", err
 	}
-	sshArgs, err := t.sshArgs(command)
+	argsOf := t.sshArgs
+	if source == "stdin" {
+		argsOf = t.sendArgs
+	}
+	sshArgs, err := argsOf(command)
 	if err != nil {
 		return "", err
 	}
