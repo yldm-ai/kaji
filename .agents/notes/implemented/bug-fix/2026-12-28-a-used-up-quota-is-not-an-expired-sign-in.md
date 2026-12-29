@@ -31,12 +31,12 @@ A connected host whose key was deleted this way was in a similar trap: Kaji took
 - Running sessions fail at zero and are continued by hand after a raise.
 - A daemon on a node that predates the request keeps the old error text; events and placement work without it.
 - A token at the end of its 30 days is still followed by the next one with its own quota, as the setting says. A cloud node has one token for its life.
-- The parsing depends on the text of `everyapi token show`. When it cannot be read, the last known state stays and the log says so.
+- The parsing depends on the shape of what `everyapi token show` prints, not on its words. The language in the settings of the CLI wins over `EVERYAPI_LANG`, and there is no JSON output. Until 2026-12-29 only English was read, so with a CLI set to Chinese no quota was ever seen: two nodes ran out without a warning and went on getting work. The gateway's `/api/usage/token/` answers in JSON but refuses a cloud node's token from any address except the node's. When the output cannot be read, the last known state stays and the log says so.
 
 ## Verification
 
 - `packages/daemon/nodecreds/quota_test.go`: the steps, one event for each, a restart, no other token while the quota is used up or the account is silent, the same key after a raise, cloud nodes.
-- `packages/daemon/cloud/everyapi_test.go`: the output of `token show` as read from the real token on 2026-12-28, that only reading commands run, and that a user's sign-in on a cloud node stays.
+- `packages/daemon/cloud/everyapi_test.go`: the output of `token show` as read from the real token on 2026-12-28, the quota line in all eight languages of the CLI, that only reading commands run, and that a user's sign-in on a cloud node stays.
 - `TestPlacementLeavesOutAComputerWithoutQuota` in `packages/daemon/server` runs two daemons from the issue of a token to the event, the placement and the message to the node.
 - `TestARefusedTokenOfANodeIsNotCalledAnExpiredSession` in `packages/daemon/providers` covers the error text.
 - Not run: a node at a real cloud whose quota is raised. No live token or node was changed.

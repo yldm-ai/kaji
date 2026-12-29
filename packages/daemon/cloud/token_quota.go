@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -55,21 +57,20 @@ func (e EveryAPI) Quota(ctx context.Context, names []string) (map[string]TokenQu
 	return out, err
 }
 
-// parseQuota reads the line "  quota:       -39075 remain / 25039075 used" of `everyapi token show`.
+// The CLI prints in the language of its own settings, which wins over EVERYAPI_LANG, so these go by the shape of the line and not by its words: "quota:  -39075 remain / 25039075 used", "额度：  剩余 -39075 / 已用 25039075", and without a limit "quota:  unlimited (used 1578052)". What is left comes first in every language.
+var (
+	quotaLeft      = regexp.MustCompile(`(?m)[:：][ \t]+(?:\p{L}+ )?(-?\d+)(?: \p{L}+)? / (?:\p{L}+ )?\d+(?: \p{L}+)?[ \t\r]*$`)
+	quotaUnlimited = regexp.MustCompile(`(?m)[:：][ \t]+\p{L}+(?: \p{L}+)* ?[(（]\p{L}+ \d+[)）][ \t\r]*$`)
+)
+
+// parseQuota reads the quota from what `everyapi token show` prints.
 func parseQuota(shown string, perUSD float64) (TokenQuota, error) {
-	for line := range strings.Lines(shown) {
-		value, ok := strings.CutPrefix(strings.TrimSpace(line), "quota:")
-		if !ok {
-			continue
-		}
-		value = strings.ToLower(strings.TrimSpace(value))
-		if strings.HasPrefix(value, "unlimited") {
-			return TokenQuota{Unlimited: true}, nil
-		}
-		var left, used float64
-		if _, err := fmt.Sscanf(value, "%f remain / %f used", &left, &used); err == nil {
-			return TokenQuota{LeftUSD: left / perUSD}, nil
-		}
+	if m := quotaLeft.FindStringSubmatch(shown); m != nil {
+		left, err := strconv.ParseFloat(m[1], 64)
+		return TokenQuota{LeftUSD: left / perUSD}, err
+	}
+	if quotaUnlimited.MatchString(shown) {
+		return TokenQuota{Unlimited: true}, nil
 	}
 	return TokenQuota{}, errors.New("everyapi does not show what a token has left")
 }
