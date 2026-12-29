@@ -49,6 +49,8 @@ func workerSession(ctx context.Context, st io.ReadWriteCloser) error {
 		switch line := in.Text(); line {
 		case "fail":
 			return errors.New("no picture here")
+		case "fail in an old encoding":
+			return errors.New("caf\xe9 has no picture")
 		case "crash":
 			fmt.Fprintln(os.Stderr, "the encoder crashed")
 			os.Exit(3)
@@ -205,6 +207,22 @@ func TestFailedSessionGetsANewProcess(t *testing.T) {
 	}
 	if view(t, h).pid(t) == pid {
 		t.Fatal("the next session runs in the process one failed in")
+	}
+}
+
+// A reason with bytes that are no text must neither get lost nor keep the ends of the other sessions from being told.
+func TestFailureInAnyEncoding(t *testing.T) {
+	h := testHost(t, true)
+	a, b := view(t, h), view(t, h)
+	a.pid(t)
+	b.pid(t)
+	a.say(t, "fail in an old encoding")
+	if err := a.result(t); err == nil || err.Error() != "caf\ufffd has no picture" {
+		t.Fatalf("the session ended with %v", err)
+	}
+	b.say(t, "fail")
+	if err := b.result(t); err == nil || err.Error() != "no picture here" {
+		t.Fatalf("the other session ended with %v", err)
 	}
 }
 
