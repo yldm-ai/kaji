@@ -262,12 +262,15 @@ func (s *Sender) load() {
 // under more than one ID. Keeping one copy prevents replayed backlog from
 // occupying the normal lane when a fresh asking event arrives.
 func backlogKey(ev protocol.HookEvent) string {
-	b := ev.Backlog
+	return backlogKeyParts(ev.ServerID, ev.Backlog)
+}
+
+func backlogKeyParts(serverID string, b *protocol.HookBacklog) string {
 	if b == nil {
 		return ""
 	}
 	var key strings.Builder
-	key.WriteString(ev.ServerID)
+	key.WriteString(serverID)
 	key.WriteByte('|')
 	key.WriteString(strconv.Itoa(b.Count))
 	key.WriteByte('|')

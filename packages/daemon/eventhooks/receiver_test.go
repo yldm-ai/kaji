@@ -110,6 +110,30 @@ func TestReceiverGoesOnWithItsFile(t *testing.T) {
 	}
 }
 
+func TestReceiverDedupesRebuiltBacklogByContent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	r := openReceiver(t, path, "")
+	old := time.Now().UTC().Add(-48 * time.Hour)
+	backlog := &protocol.HookBacklog{Count: 3, Types: map[string]int{protocol.HookSessionIdle: 3}, From: old, To: old.Add(time.Minute)}
+	postBacklog := func(id string) {
+		t.Helper()
+		body, err := json.Marshal(protocol.HookEvent{ID: id, Type: protocol.HookEventsBacklog, Time: time.Now().UTC(), ServerID: "srv", Backlog: backlog})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code := post(r, string(body), nil); code != http.StatusOK {
+			t.Fatalf("%s: %d", id, code)
+		}
+	}
+	postBacklog("first")
+	r.Close()
+	r = openReceiver(t, path, "")
+	postBacklog("rebuilt")
+	if got := len(lines(t, path)); got != 1 {
+		t.Fatalf("receiver kept %d summaries, want 1", got)
+	}
+}
+
 func TestReceiverRefusesWhatIsNoEvent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
 	r := openReceiver(t, path, "s3cret")
