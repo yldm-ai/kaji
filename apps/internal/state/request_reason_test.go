@@ -18,6 +18,9 @@ type typedAtARequest struct {
 
 func startTypedAtARequest(t *testing.T) *typedAtARequest {
 	app, s, d := startSurfaceApp(t)
+	// A refused answer brings its request back in front of the next one.
+	d.reply(protocol.MsgPermissionRespReq, struct{}{})
+	d.reply(protocol.MsgSessionQuestionAnswerReq, struct{}{})
 	s.ConnStatus.Set("connected") // no answer goes out before
 	s.SelectedWorkspaceID.Set("a")
 	s.SelectedSessionID.Set("session-a")

@@ -21,7 +21,25 @@ func startAwayPhone(t *testing.T) (*AppState, *nsgotest.App) {
 		s = NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		return core.View{}
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), nsgotest.Storage(map[string]string{}), nsgotest.Secrets(map[string]string{}))
+	// The dial of the start runs on its own goroutine, and one that a test asks for before it began would be replaced by it.
+	app.WaitUntil(20*time.Second, func() bool { return s.dialed.GetUntracked().ID != "" })
 	return s, app
+}
+
+// A try that comes due as the user turns to another computer does not take the app back.
+func TestARetryDoesNotReplaceALaterDial(t *testing.T) {
+	s, app := startAwayPhone(t)
+	first := HostEntry{ID: "first", Name: "first", URL: "ws://127.0.0.1:1/ws"}
+	s.ConnectHost(first)
+	s.mu.Lock()
+	seq := s.reconnectSeq
+	s.mu.Unlock()
+	s.ConnectHost(HostEntry{ID: "second", Name: "second", URL: "ws://127.0.0.1:1/ws"})
+	s.dialHost(first, 1, seq)
+	app.Settle()
+	if got := s.ActiveHostID.GetUntracked(); got != "second" {
+		t.Fatalf("the app is on %q", got)
+	}
 }
 
 // TestQuestionsAboutPromptsStayWithTheirComputer has two computers with a prompt of the same name. What was asked about the one of the first must not delete or replace the one of the second, and the first one's prompts are not offered while the app is on its way to another computer.
@@ -61,10 +79,12 @@ func TestQuestionsAboutPromptsStayWithTheirComputer(t *testing.T) {
 	s, app := startAwayPhone(t)
 	visit := func(id, url string) {
 		t.Helper()
+		// Without a new connection a visit to the computer on screen would end before it began, and its dial replace the next one.
+		before := s.ConnGen.GetUntracked()
 		go s.ConnectHost(HostEntry{ID: id, Name: id, URL: url})
 		app.WaitUntil(20*time.Second, func() bool {
 			_, has := s.Prompts.Find("deploy")
-			return s.ActiveHostID.GetUntracked() == id && s.ConnStatus.GetUntracked() == "connected" && has
+			return s.ConnGen.GetUntracked() > before && s.ActiveHostID.GetUntracked() == id && s.ConnStatus.GetUntracked() == "connected" && has
 		})
 		app.Settle()
 	}
@@ -135,10 +155,12 @@ func TestThePromptEditorSavesOnItsComputer(t *testing.T) {
 	s, app := startAwayPhone(t)
 	visit := func(id, url string) {
 		t.Helper()
+		// Without a new connection a visit to the computer on screen would end before it began, and its dial replace the next one.
+		before := s.ConnGen.GetUntracked()
 		go s.ConnectHost(HostEntry{ID: id, Name: id, URL: url})
 		app.WaitUntil(20*time.Second, func() bool {
 			_, has := s.Prompts.Find("deploy")
-			return s.ActiveHostID.GetUntracked() == id && s.ConnStatus.GetUntracked() == "connected" && has
+			return s.ConnGen.GetUntracked() > before && s.ActiveHostID.GetUntracked() == id && s.ConnStatus.GetUntracked() == "connected" && has
 		})
 		app.Settle()
 	}
