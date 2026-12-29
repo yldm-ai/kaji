@@ -385,12 +385,69 @@ func TestCheckRemembersOnlyWhatPassedAtOnce(t *testing.T) {
 	}
 }
 
-func TestCheckIncludesKajiStage(t *testing.T) {
-	if !tested("apps/kaji/tools/kaji-stage/main.go") {
-		t.Fatal("kaji-stage is not included in the check inputs")
+func TestCheckInputs(t *testing.T) {
+	for name, want := range map[string]bool{
+		"go.work": true, "packages/daemon/go.mod": true, "apps/cli/main.go": true, ".github/scripts/next-version.sh": true,
+		"apps/kaji/nsgo.yaml": true, "apps/kaji/tools/kaji-stage/main.go": true, "apps/tools/kaji-stage/main.go": true,
+		"apps/go.mod": false, "apps/internal/state/state.go": false, "apps/kaji/main.go": false, "apps/studio/nsgo.yaml": false, "apps/client/main.go": false,
+		"apps/site/package.json": false, "docs/a.png": false, "README.md": false, ".agents/notes/README.md": false,
+	} {
+		if tested(name) != want {
+			t.Errorf("tested(%q) = %t", name, !want)
+		}
 	}
-	if !strings.Contains(sparseTested, "/apps/kaji/tools/") {
-		t.Fatal("kaji-stage is not included in the sparse checkout")
+}
+
+// The clients share the module apps, and their directories are not named anywhere: a new client must not stop a rollout.
+func TestRolloutOfClientsInOneModule(t *testing.T) {
+	origin, run := newOrigin(t)
+	run("rm", "--quiet", "apps/kaji/go.mod")
+	const stageTest = `package main
+
+import (
+	"os"
+	"testing"
+)
+
+func TestStage(t *testing.T) {
+	if _, err := os.Stat("../../kaji/nsgo.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("../../another"); err == nil {
+		t.Fatal("a client is in the check")
+	}
+}
+`
+	for name, content := range map[string]string{
+		"go.work":                            "go 1.27\n\nuse (\n\t./apps\n\t./apps/cli\n\t./apps/tools/kaji-stage\n)\n",
+		"apps/go.mod":                        "module github.com/yldm-ai/kaji/apps\n\ngo 1.27\n\nrequire example.invalid/private v1.0.0\n",
+		"apps/tools/kaji-stage/go.mod":       "module github.com/yldm-ai/kaji/apps/tools/kaji-stage\n\ngo 1.27\n",
+		"apps/tools/kaji-stage/main.go":      "package main\n\nfunc main() {}\n",
+		"apps/tools/kaji-stage/main_test.go": stageTest,
+		"apps/internal/state/state.go":       "package state\n",
+		"apps/another/main.go":               "package main\n\nimport _ \"example.invalid/private\"\n\nfunc main() {}\n",
+	} {
+		path := filepath.Join(origin, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(content), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("add", ".")
+	run("commit", "--quiet", "-m", "one module for all clients")
+	head := run("rev-parse", "HEAD")
+	s := Source{URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts")}
+	if _, err := s.Head(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Check(t.Context(), head); err != nil {
+		t.Errorf("check: %v", err)
+	}
+	version, built, err := devrelease.BuildPlatforms(t.Context(), s.repo(), head, t.TempDir(), devrelease.PlatformBuild{Platforms: []string{hostPlatform}, Procs: 2})
+	if err != nil || !strings.HasPrefix(version, "0.2.0.") || len(built) != 1 {
+		t.Errorf("build: version %q, %v, %v", version, built, err)
 	}
 }
 
