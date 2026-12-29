@@ -76,6 +76,8 @@ type Service struct {
 	unmerged sync.Map
 
 	folderSearches folderSearches
+	// pullCheckouts holds a semaphore by repository, see lockPullCheckout.
+	pullCheckouts sync.Map
 }
 
 func NewService() *Service { return &Service{Log: slog.Default()} }
@@ -178,9 +180,9 @@ func waitForOtherGit(ctx context.Context, attempt int) bool {
 	}
 }
 
-var halfWrittenWorktreeRe = regexp.MustCompile(`(?m)^fatal: failed to read .*[/\\]worktrees[/\\].*[/\\]commondir\b`)
+var halfWrittenWorktreeRe = regexp.MustCompile(`(?m)^fatal: (?:failed to read .*[/\\]worktrees[/\\].*[/\\]commondir\b|bad object worktrees/.*/HEAD$)`)
 
-// halfWrittenWorktree reports that git gave up because another git process was adding a worktree to the repository. git reads the records of all worktrees when it creates or deletes a branch or a worktree, and one that is being written has an empty commondir file for a moment.
+// halfWrittenWorktree reports that git gave up because another git process was adding a worktree to the repository. git reads the records of all worktrees when it creates or deletes a branch or a worktree, and one that is being written has an empty commondir file for a moment, and then a HEAD that is no commit yet, which a fetch trips over.
 func (e *gitCmdError) halfWrittenWorktree() bool {
 	return halfWrittenWorktreeRe.MatchString(e.stderr)
 }

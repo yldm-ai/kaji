@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -192,6 +194,32 @@ func TestCreateWorktreeChecksOutSameRepositoryPullRequest(t *testing.T) {
 	}
 	if _, err := runGit(ctx, f.repo, "show-ref", "--verify", "refs/kaji/change-requests/7"); err != nil {
 		t.Fatalf("PR head ref missing: %v", err)
+	}
+}
+
+func TestCreateWorktreesOfOnePullRequestTogether(t *testing.T) {
+	f := newPRFixture(t)
+	installFakeGH(t, `{"data":{"repository":{"pullRequest":{"number":7,"baseRefName":"main","headRefName":"feat/seven","isCrossRepository":false,"headRepositoryOwner":{"login":"acme"},"headRepository":{"sshUrl":"","url":"https://github.com/acme/widgets"}}}}}`)
+	svc := NewService()
+	const tasks = 6
+	branches, errs := make([]string, tasks), make([]error, tasks)
+	var wg sync.WaitGroup
+	for i := range tasks {
+		wg.Go(func() {
+			res, err := svc.CreateWorktreeFromRequest(context.Background(), protocol.WorktreeCreateRequest{
+				RepoRoot:       f.repo,
+				CheckoutSource: &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Number: 7},
+			})
+			branches[i], errs[i] = res.Branch, err
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(branches)
+	if len(slices.Compact(branches)) != tasks {
+		t.Errorf("branches = %q", branches)
 	}
 }
 
