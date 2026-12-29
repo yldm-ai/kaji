@@ -307,9 +307,12 @@ func (n *NodesState) Refresh() {
 		}
 	}
 	// A daemon that went out of reach starts over when it is back, so its charts never join two sessions.
+	// Keep the active host's readings during a brief silent resume so its charts do not blink blank.
+	keepActive := core.Untracked(s.Scope, s.SilentResuming)
+	active := s.ActiveHostID.GetUntracked()
 	cur := n.readings.GetUntracked()
 	next := maps.Clone(cur)
-	maps.DeleteFunc(next, func(id string, _ nodeReading) bool { return !reached[id] })
+	maps.DeleteFunc(next, func(id string, _ nodeReading) bool { return !reached[id] && !(keepActive && id == active) })
 	n.readings.Set(next)
 	n.refreshPlacement()
 	n.refreshClusters(nodes, reached)
@@ -323,8 +326,10 @@ func (n *NodesState) refreshPlacement() {
 	s := n.app
 	cl := s.Client()
 	if cl == nil || s.ConnStatus.GetUntracked() != "connected" || !s.ServerInfo.GetUntracked().Features.Placement {
-		n.placement.Set(nil)
-		n.control.Set("")
+		if !core.Untracked(s.Scope, s.SilentResuming) {
+			n.placement.Set(nil)
+			n.control.Set("")
+		}
 		return
 	}
 	if n.inFlight[placementAsk] {

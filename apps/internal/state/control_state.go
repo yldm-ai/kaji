@@ -138,7 +138,7 @@ func newControlState(cx *core.Scope, s *AppState) *ControlState {
 	}, nil)
 	c.Deck = core.NewMemoFunc(cx, func() []ControlRequest {
 		deck := ControlDeck(c.Rows.Get())
-		if s.ConnStatus.Get() != "connected" {
+		if s.ShownStatus() != "connected" {
 			deck = slices.DeleteFunc(deck, func(r ControlRequest) bool { return r.Card.HostID == "" })
 		}
 		return holdDeck(deck, c.held.Get())

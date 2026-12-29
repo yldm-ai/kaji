@@ -230,8 +230,9 @@ func (t *phoneThread) olderAway(cx *core.Scope) core.Node {
 	}}
 }
 
-// syncStatus floats over the transcript while it catches up with the host, and offers another try once that failed. That the host is away is OfflineBar's to say.
+// syncStatus floats over the transcript while it catches up with the host, and offers another try once that failed. That the host is away is OfflineBar's to say. A brief catch-up after resume settles before showing the pill so reopening the app does not flash.
 func (t *phoneThread) syncStatus(cx *core.Scope) core.Node {
+	const updatingGrace = 500 * time.Millisecond
 	app, colors := t.App, t.colors
 	status := func() state.TimelineSyncStatus {
 		if v := t.View.Get(); v != nil && phone.Online(app) {
@@ -239,8 +240,16 @@ func (t *phoneThread) syncStatus(cx *core.Scope) core.Node {
 		}
 		return state.TimelineSynced
 	}
+	showUpdating := core.NewSignal(cx, false)
+	cx.Effect(func() {
+		updating := status() == state.TimelineUpdating
+		showUpdating.Set(false)
+		if updating {
+			cx.AfterFunc(updatingGrace, func() { showUpdating.Set(true) })
+		}
+	})
 	failed := func() bool { return status() == state.TimelineSyncFailed }
-	return core.Show{When: func() bool { s := status(); return s == state.TimelineUpdating || s == state.TimelineSyncFailed }, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool { return failed() || status() == state.TimelineUpdating && showUpdating.Get() }, Then: func(cx *core.Scope) core.Node {
 		return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(8), Left: core.Pt(phone.DeckInset), Right: core.Pt(phone.DeckInset), AlignItems: core.AlignCenter}, Children: []core.Node{
 			core.View{TestID: "timeline-sync-status", Style: core.Style{MaxWidth: core.Pct(100), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(0, 14), CornerRadius: phone.Target / 2},
 				StyleFunc: func() core.Style {

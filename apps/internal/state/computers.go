@@ -31,7 +31,7 @@ func (s *AppState) unsavedHosts() []HostEntry {
 // OnlineComputers counts the computers of the fleet that answer (tracked).
 func (s *AppState) OnlineComputers() int {
 	n := 0
-	if s.ConnStatus.Get() == "connected" {
+	if s.ShownStatus() == "connected" {
 		n++
 	}
 	for _, h := range s.RemoteHosts() {

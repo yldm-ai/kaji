@@ -775,3 +775,69 @@ func TestControlRowStillRespondsAfterABriefReconnect(t *testing.T) {
 	r.Press(row)
 	r.wantOpened("after reconnecting without moving the row", "a")
 }
+
+// Minimizing the phone app, losing the connection in the background for an hour, and reopening does not flash Offline or Connecting or strip the decision deck while the connection comes back; if the host genuinely stays unreachable, it falls back to Connecting and then Offline.
+func TestControlMinimizeReopenNoOfflineOrConnectingFlash(t *testing.T) {
+	r := startControl(t, []protocol.SessionSnapshot{
+		controlTalk("a", 10, controlAsks("go test ./...")),
+		controlTalk("b", 20, controlWorks),
+	})
+	wantCalm := func(phase string) {
+		t.Helper()
+		if r.Exists("id:phone-offline") {
+			t.Fatalf("%s: offline bar flashed", phase)
+		}
+		if got := r.Find("id:home-host").Props.Label; strings.Contains(got, "Offline") || strings.Contains(got, "Connecting") {
+			t.Fatalf("%s: host badge flashed %q", phase, got)
+		}
+		if !r.Exists("id:request-allow") {
+			t.Fatalf("%s: decision deck disappeared", phase)
+		}
+	}
+	wantCalm("connected")
+
+	// Minimize and lose the socket in the background for an hour.
+	r.SetEnvironment(core.Environment{Lifecycle: core.LifecycleBackground})
+	r.Settle()
+	r.conn = "disconnected"
+	r.set(func() { r.s.ConnStatus.Set(r.conn) })
+	r.FastForward(time.Hour)
+	wantCalm("minimized for an hour")
+
+	// Reopen and reconnect within silentGrace: no flash at any point.
+	r.SetEnvironment(core.Environment{})
+	r.Settle()
+	wantCalm("just reopened while still disconnected")
+	r.conn = "connecting"
+	r.set(func() { r.s.ConnStatus.Set(r.conn) })
+	wantCalm("reconnecting after reopen")
+	r.conn = "connected"
+	r.set(func() { r.s.ConnStatus.Set(r.conn) })
+	wantCalm("reconnected")
+
+	// Minimize again, lose the socket, reopen, and leave the host unreachable: falls back cleanly to Connecting after silentGrace and Offline after regainGrace.
+	r.SetEnvironment(core.Environment{Lifecycle: core.LifecycleBackground})
+	r.Settle()
+	r.conn = "disconnected"
+	r.set(func() { r.s.ConnStatus.Set(r.conn) })
+	r.FastForward(time.Hour)
+	r.SetEnvironment(core.Environment{})
+	r.Settle()
+	wantCalm("second reopen before silentGrace")
+
+	r.FastForward(5 * time.Second)
+	if r.Exists("id:phone-offline") {
+		t.Fatal("offline bar appeared before regainGrace")
+	}
+	if got := r.Find("id:home-host").Props.Label; !strings.Contains(got, "Connecting") {
+		t.Fatalf("after silentGrace: host badge says %q, want Connecting", got)
+	}
+
+	r.FastForward(15 * time.Second)
+	if !r.Exists("id:phone-offline") {
+		t.Fatal("offline bar missing after regainGrace")
+	}
+	if r.Exists("id:request-allow") {
+		t.Fatal("decision deck stayed mounted once offline")
+	}
+}

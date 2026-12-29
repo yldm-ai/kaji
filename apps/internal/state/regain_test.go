@@ -226,3 +226,149 @@ func TestADroppedHostTakesNoAnswer(t *testing.T) {
 		t.Errorf("the request is gone: %+v", got)
 	}
 }
+
+// A phone that stays minimized for an hour after its sockets drop reconnects silently on reopen without ever flashing connecting or offline, for both the active computer and background hosts.
+func TestMinimizeLongDropReopenSilentResume(t *testing.T) {
+	d1, _ := startPairingDaemon(t)
+	d2, _ := startPairingDaemon(t)
+	shown, other := startSwitchedHost(t), startSwitchedHost(t)
+	shown.target.Store(new(d1.Addr()))
+	other.target.Store(new(d2.Addr()))
+	s, app := startSavedPhone(t, "shown", HostEntry{ID: "shown", Name: "Studio", URL: "ws://" + shown.addr + "/ws"}, HostEntry{ID: "other", Name: "Laptop", URL: "ws://" + other.addr + "/ws"})
+	up := func() bool { return s.ConnStatus.GetUntracked() == "connected" && s.answers("other") }
+	app.WaitUntil(20*time.Second, up)
+
+	var flashed, otherOffline, onlineDropped atomic.Bool
+	app.Post(func() {
+		s.Scope.Effect(func() {
+			if s.ShownStatus() != "connected" || s.Unreachable() {
+				flashed.Store(true)
+			}
+			if s.OnlineComputers() < 2 {
+				onlineDropped.Store(true)
+			}
+			if h, ok := s.RemoteSessions.Get()["other"]; ok && h.Status == RemoteOffline {
+				otherOffline.Store(true)
+			}
+		})
+	})
+	app.Settle()
+
+	genBefore := s.ConnGen.GetUntracked()
+	app.SetEnvironment(core.Environment{Lifecycle: core.LifecycleBackground})
+	app.Settle()
+	shown.target.Store(nil)
+	other.target.Store(nil)
+	for _, c := range s.liveClients() {
+		if c != nil {
+			c.Drop()
+		}
+	}
+	app.WaitUntil(10*time.Second, func() bool { return s.ConnStatus.GetUntracked() != "connected" })
+
+	// Staying minimized far past regainGrace must never expire into offline while suspended.
+	app.FastForward(time.Hour)
+	if core.Untracked(s.Scope, s.ShownStatus) != "connected" || core.Untracked(s.Scope, s.Unreachable) {
+		t.Fatalf("expired while minimized: shown=%q unreachable=%v", core.Untracked(s.Scope, s.ShownStatus), core.Untracked(s.Scope, s.Unreachable))
+	}
+	if h := s.RemoteSessions.GetUntracked()["other"]; h.Status == RemoteOffline {
+		t.Fatalf("background host marked offline while minimized: %+v", h)
+	}
+
+	shown.target.Store(new(d1.Addr()))
+	other.target.Store(new(d2.Addr()))
+	app.SetEnvironment(core.Environment{})
+	app.WaitUntil(15*time.Second, func() bool { return s.ConnGen.GetUntracked() > genBefore && up() })
+
+	if flashed.Load() {
+		t.Fatal("minimize/reopen flashed connecting or offline")
+	}
+	if onlineDropped.Load() {
+		t.Fatal("OnlineComputers dipped during silent resume")
+	}
+	if otherOffline.Load() {
+		t.Fatal("background host flashed offline across minimize/reopen")
+	}
+	if core.Untracked(s.Scope, s.SilentResuming) {
+		t.Fatal("SilentResuming stayed true after reconnecting")
+	}
+}
+
+// When the OS delivers a socket reset right after the phone reopens, the first retry dials immediately without backoff and stays silent while it connects.
+func TestPostReopenResetDialsImmediatelyWithoutFlash(t *testing.T) {
+	d, _ := startPairingDaemon(t)
+	host := startSwitchedHost(t)
+	host.target.Store(new(d.Addr()))
+	s, app := startSavedPhone(t, "shown", HostEntry{ID: "shown", Name: "Studio", URL: "ws://" + host.addr + "/ws"})
+	app.WaitUntil(20*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "connected" })
+
+	var flashed atomic.Bool
+	app.Post(func() {
+		s.Scope.Effect(func() {
+			if s.ShownStatus() != "connected" || s.Unreachable() {
+				flashed.Store(true)
+			}
+		})
+	})
+	app.Settle()
+
+	genBefore := s.ConnGen.GetUntracked()
+	app.SetEnvironment(core.Environment{Lifecycle: core.LifecycleBackground})
+	app.Settle()
+	app.SetEnvironment(core.Environment{})
+	app.Settle()
+
+	droppedAt := time.Now()
+	s.Client().Drop()
+	app.WaitUntil(5*time.Second, func() bool {
+		return s.ConnGen.GetUntracked() > genBefore && s.ConnStatus.GetUntracked() == "connected"
+	})
+	if took := time.Since(droppedAt); took > 500*time.Millisecond {
+		t.Logf("reconnected in %v", took)
+	}
+	if flashed.Load() {
+		t.Fatal("post-reopen reset flashed connecting or offline")
+	}
+}
+
+// If the computer really is offline after reopening from background, the phone stays calm for silentGrace, then shows connecting until regainGrace, then marks it unreachable.
+func TestMinimizeUnreachableHostEventuallyShowsConnectingThenOffline(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	host := startSwitchedHost(t)
+	host.target.Store(new(d.Addr()))
+	s, app := startSavedPhone(t, "shown", HostEntry{ID: "shown", Name: "Studio", URL: "ws://" + host.addr + "/ws"})
+	app.WaitUntil(20*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "connected" })
+
+	app.SetEnvironment(core.Environment{Lifecycle: core.LifecycleBackground})
+	app.Settle()
+	host.target.Store(nil)
+	s.Client().Drop()
+	app.WaitUntil(10*time.Second, func() bool { return s.ConnStatus.GetUntracked() != "connected" })
+	app.FastForward(time.Hour)
+
+	app.SetEnvironment(core.Environment{})
+	app.Settle()
+	if got := core.Untracked(s.Scope, s.ShownStatus); got != "connected" {
+		t.Fatalf("right after reopen: ShownStatus=%q, want connected", got)
+	}
+	if !core.Untracked(s.Scope, s.SilentResuming) || core.Untracked(s.Scope, s.Unreachable) {
+		t.Fatal("right after reopen: expected SilentResuming=true and Unreachable=false")
+	}
+
+	app.FastForward(silentGrace)
+	if got := core.Untracked(s.Scope, s.ShownStatus); got != "connecting" {
+		t.Fatalf("after silentGrace: ShownStatus=%q, want connecting", got)
+	}
+	if core.Untracked(s.Scope, s.SilentResuming) || core.Untracked(s.Scope, s.Unreachable) {
+		t.Fatal("after silentGrace: expected SilentResuming=false and Unreachable=false")
+	}
+
+	app.FastForward(regainGrace - silentGrace)
+	if !core.Untracked(s.Scope, s.Unreachable) {
+		t.Fatal("after regainGrace: expected Unreachable=true")
+	}
+}
