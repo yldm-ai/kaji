@@ -419,7 +419,8 @@ func TestStage(t *testing.T) {
 }
 `
 	for name, content := range map[string]string{
-		"go.work":                            "go 1.27\n\nuse (\n\t./apps\n\t./apps/cli\n\t./apps/tools/kaji-stage\n)\n",
+		"go.work":                            "go 1.27\n\nuse (\n\t./apps\n\t./apps/cli\n\t./apps/tools/kaji-stage\n\t./packages/daemon\n)\n",
+		"packages/daemon/go.mod":             "module github.com/yldm-ai/kaji/packages/daemon\n\ngo 1.27\n",
 		"apps/go.mod":                        "module github.com/yldm-ai/kaji/apps\n\ngo 1.27\n\nrequire example.invalid/private v1.0.0\n",
 		"apps/tools/kaji-stage/go.mod":       "module github.com/yldm-ai/kaji/apps/tools/kaji-stage\n\ngo 1.27\n",
 		"apps/tools/kaji-stage/main.go":      "package main\n\nfunc main() {}\n",
