@@ -177,10 +177,10 @@ func TestGaugeReopensBelowALowCap(t *testing.T) {
 	for i, s := range []struct {
 		memory float64
 		want   bool
-	}{{9, false}, {5, false}, {4, true}, {7, true}, {8, false}} {
+	}{{9, false}, {5, false}, {4, true}, {5, true}, {8, false}} {
 		r := idle()
-		r.MemoryTotal, r.MemoryPercent = 512<<30, &s.memory
-		if got := g.Load(r, protocol.PlacementConfig{MaxMemoryPercent: 8}).Accepting; got != s.want {
+		r.MemoryTotal, r.MemoryPercent, r.Running = 512<<30, &s.memory, 1
+		if got := g.Load(r, protocol.PlacementConfig{MaxMemoryPercent: 8, SessionMemoryGB: 12}).Accepting; got != s.want {
 			t.Errorf("step %d at %v%%: accepting %v, want %v", i, s.memory, got, s.want)
 		}
 	}

@@ -245,9 +245,8 @@ func shortcutSessions(sections []state.SidebarSection, sessions []protocol.Sessi
 		row := shortcutSession{id: s.ID, title: title, workspace: name, workspaceID: s.WorkspaceID, bucket: bucket, place: bucket, updated: s.UpdatedAt}
 		if prev, seen := first[title]; !seen {
 			first[title] = idx
-		} else if rows[prev].qualify || rows[prev].workspace != name {
+		} else if rows[prev].workspace != name {
 			rows[prev].qualify = true
-			row.qualify = true
 		}
 		rows = append(rows, row)
 		t := s.UpdatedAt
@@ -257,6 +256,10 @@ func shortcutSessions(sections []state.SidebarSection, sessions []protocol.Sessi
 	sc.keys = keys
 	if len(rows) == 0 {
 		return nil
+	}
+	// The first row of a title knows by now whether the title is in several workspaces, which goes for all of its rows.
+	for i := range rows {
+		rows[i].qualify = rows[first[rows[i].title]].qualify
 	}
 	// Sort compact 16-byte timestamp keys instead of swapping 112-byte shortcutSession structs.
 	if len(keys) > 1 {

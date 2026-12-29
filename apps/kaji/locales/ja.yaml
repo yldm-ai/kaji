@@ -7777,6 +7777,24 @@ remoteDesktopDot:
   message: "リモート操作中"
 remoteDesktopDotBy:
   message: "{name} が操作中"
+remoteComputersChoose:
+  message: "コンピュータを選択"
+remoteComputersNone:
+  message: "今、画面を表示できるコンピュータはありません"
+remoteComputersMore:
+  message: "ほか {count} 台はオフラインか画面がありません"
+remoteComputerReady:
+  message: "操作できます"
+remoteComputerChecking:
+  message: "確認中…"
+remoteComputerOff:
+  message: "リモート操作はオフです"
+remoteComputerNeedsGrant:
+  message: "コンピュータ側での許可が必要です"
+remoteComputerUnknown:
+  message: "操作できるか確認できませんでした"
+remoteComputerAway:
+  message: "{host} が応答しません"
 remoteDesktopDisconnect:
   message: "切断"
 remoteDesktopBeingControlled:

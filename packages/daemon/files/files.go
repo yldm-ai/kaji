@@ -383,6 +383,15 @@ func (s *Service) ReadBytes(root, rel string) ([]byte, error) {
 
 // ReadBytes is Service.ReadBytes for what the Reader may read.
 func (r Reader) ReadBytes(root, rel string) ([]byte, error) {
+	return r.readWhole(root, rel, protocol.MaxFileDownloadBytes)
+}
+
+// ReadPicture is ReadBytes for a picture that is made smaller before it is sent, so its file can be larger than a download.
+func (r Reader) ReadPicture(root, rel string) ([]byte, error) {
+	return r.readWhole(root, rel, protocol.MaxPictureFileBytes)
+}
+
+func (r Reader) readWhole(root, rel string, limit int64) ([]byte, error) {
 	file, err := r.file(root, rel)
 	if err != nil {
 		return nil, err
@@ -398,8 +407,8 @@ func (r Reader) ReadBytes(root, rel string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errors.New("requested path is not a file")
 	}
-	if info.Size() > protocol.MaxFileDownloadBytes {
-		return nil, errors.New("file exceeds 16 MiB transfer limit")
+	if info.Size() > limit {
+		return nil, fmt.Errorf("file exceeds %s transfer limit", protocol.FormatBytes(uint64(limit)))
 	}
 	return file.ReadFile()
 }

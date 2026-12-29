@@ -27,7 +27,7 @@ require (
 	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261228015529-22a91ab59604
 	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261228055355-552d7a001d43
 	github.com/nsgo-dev/nsgo-remote v0.0.0-20261228004450-99eaf5199e05
-	github.com/nsgo-dev/nsgo-rich v0.0.0-20261228095533-329fc846c03b
+	github.com/nsgo-dev/nsgo-rich v0.0.0-20261228232524-e19266e091cf
 	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261228113640-253b9be42f69
 	github.com/nsgo-dev/nsgo-voice v0.0.0-20261228051055-d7aa8ae30766
 	github.com/oneo-dev/nsgo-office v0.0.0-20261228035512-7193b88ae611

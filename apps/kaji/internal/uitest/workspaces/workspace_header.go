@@ -60,11 +60,11 @@ func WorkspaceHeader(t *testing.T) {
 	}
 	app.Key("escape")
 	app.WaitForGone("id:ws-more-rename", 3*time.Second)
-	app.Press("id:ws-new-tab")
-	app.WaitFor("id:ws-more-pane-diff >> text:Review", 3*time.Second)
-	app.WaitFor("id:ws-more-pane-git >> text:PR", 3*time.Second)
-	app.Key("escape")
-	app.WaitForGone("id:ws-more-pane-diff", 3*time.Second)
+	app.WaitFor("id:workbench-review", 3*time.Second)
+	app.WaitFor("id:rail-git", 3*time.Second)
+	if app.Exists("id:ws-new-tab") {
+		t.Fatal("wide window repeats the tool rail beside the tabs")
+	}
 	app.Settle()
 	app.Screenshot("ws-header/after")
 

@@ -26,6 +26,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/chatapp"
 	"github.com/yldm-ai/kaji/packages/daemon/cronwake"
+	"github.com/yldm-ai/kaji/packages/daemon/secrets"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -76,6 +77,7 @@ type Deps struct {
 // connectors, and safe bot import.
 type Service struct {
 	deps           Deps
+	vault          *secrets.Service // seals the secrets of connectors
 	studio         sync.WaitGroup
 	reportWake     chan struct{}
 	practiceStart  chan func(error)
@@ -110,6 +112,7 @@ type Service struct {
 func NewService(deps Deps) *Service {
 	s := &Service{
 		deps:          deps,
+		vault:         secrets.NewService(deps.Store, deps.HomeDir),
 		studioCancels: make(map[string]context.CancelFunc),
 		queueWake:     make(chan struct{}, 1),
 		reportWake:    make(chan struct{}, 1),
@@ -157,6 +160,9 @@ func NewService(deps Deps) *Service {
 
 // Start launches the periodic scheduler for Look Around and Memory Upkeep runs.
 func (s *Service) Start() {
+	if err := s.sealConnectors(); err != nil {
+		slog.Warn("seal the secrets of the bots' connectors", "err", err)
+	}
 	s.recoverWorkers()
 	s.recoverStudio()
 	s.recordReports(time.Now().In(cronwake.Zone()))
@@ -2375,11 +2381,13 @@ func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConne
 	if connectorUsesInboundWebhook(conn.Kind) {
 		customSecret := strings.TrimSpace(conn.SigningSecret)
 		conn.SigningSecret = ""
-		existing, prevSecret, ok, _ := s.deps.Store.GetBotConnector(conn.ID)
+		existing, prevSecret, ok, err := s.connector(conn.ID)
 		switch {
 		case customSecret != "":
 			secret = customSecret
 			conn.WebhookKeyHint = maskSecret(secret)
+		case err != nil:
+			return protocol.BotConnector{}, err
 		case ok && prevSecret != "":
 			secret = prevSecret
 			conn.WebhookKeyHint = existing.WebhookKeyHint
@@ -2398,8 +2406,8 @@ func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConne
 		conn.SigningSecret = ""
 		conn.AppID = strings.TrimSpace(conn.AppID)
 		if secret == "" || conn.AppID == "" {
-			saved, token, _, err := s.deps.Store.GetBotConnector(conn.ID)
-			if err != nil {
+			saved, token, _, err := s.connector(conn.ID)
+			if err != nil && (secret == "" || !errors.Is(err, secrets.ErrUnreadable)) {
 				return protocol.BotConnector{}, err
 			}
 			secret, conn.AppID = firstNonEmpty(secret, token), firstNonEmpty(conn.AppID, saved.AppID)
@@ -2414,7 +2422,7 @@ func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConne
 	} else {
 		conn.SigningSecret = ""
 	}
-	saved, err := s.deps.Store.SaveBotConnector(conn, secret)
+	saved, err := s.saveConnector(conn, secret)
 	if err == nil && conn.Kind.ChatService() {
 		s.syncChats()
 	}
@@ -2442,7 +2450,7 @@ func (s *Service) RotateConnectorKey(connectorID string) (protocol.BotConnectorR
 	conn.WebhookKeyHint = maskSecret(secret)
 	conn.SigningEnabled = true
 	conn.WebhookURL = s.webhookURL(conn.BotID, conn.ID)
-	saved, err := s.deps.Store.SaveBotConnector(conn, secret)
+	saved, err := s.saveConnector(conn, secret)
 	if err == nil {
 		err = s.withProject(&saved)
 	}
@@ -2470,7 +2478,7 @@ func (s *Service) DeleteConnector(id string) error {
 
 // VerifyWebhook validates the connector, paused state, and HMAC-SHA256 signature without invoking the bot.
 func (s *Service) VerifyWebhook(botID, connectorID, signatureHeader string, body []byte) error {
-	conn, secret, ok, err := s.deps.Store.GetBotConnector(connectorID)
+	conn, secret, ok, err := s.connector(connectorID)
 	if err != nil || !ok || conn.BotID != botID {
 		return errors.New("webhook connector not found")
 	}

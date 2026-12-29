@@ -25,6 +25,12 @@ var (
 	agentConfigFiles = map[string]bool{".mcp.json": true, "opencode.json": true, "opencode.jsonc": true, ".envrc": true}
 )
 
+// actedOn reports the name of a file or folder that git, agents, editors or shells act on by themselves.
+func actedOn(name string) bool {
+	name = strings.ToLower(folded(name))
+	return name == ".git" || agentConfigDirs[name] || agentConfigFiles[name]
+}
+
 // safeDevices are pseudo-devices a redirect may target without writing anything.
 var safeDevices = map[string]bool{"/dev/null": true, "/dev/zero": true, "/dev/stdout": true, "/dev/stderr": true, "/dev/tty": true}
 

@@ -159,6 +159,9 @@ func IsImagePath(p string) bool {
 // MaxFileDownloadBytes caps a single workspace file download.
 const MaxFileDownloadBytes = 16 << 20
 
+// MaxPictureFileBytes caps a picture file that is shown. One over MaxFileDownloadBytes comes in parts, or smaller with FileBeginMeta.MaxSide.
+const MaxPictureFileBytes = 64 << 20
+
 // FileTransferChunkSize is 256 KiB per Paseo's architecture spec.
 const FileTransferChunkSize = 256 * 1024
 

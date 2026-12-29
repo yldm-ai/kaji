@@ -39,11 +39,26 @@ func TestThePhoneLooksInTheBackground(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core.OnBackgroundRefresh(RefreshInBackground)
+	// The handler waits for the interface, which the test runs meanwhile.
+	var app *nsgotest.App
+	core.OnBackgroundRefresh(func(run *core.BackgroundRefresh) error {
+		done := make(chan error, 1)
+		go func() { done <- RefreshInBackground(run) }()
+		var err error
+		app.WaitUntil(30*time.Second, func() bool {
+			select {
+			case err = <-done:
+				return true
+			default:
+				return false
+			}
+		})
+		return err
+	})
 	t.Cleanup(func() { core.OnBackgroundRefresh(nil) })
 	env := core.Environment{Idiom: core.IdiomPhone, Locale: "en"}
 	var s *AppState
-	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+	app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = NewAppState(cx, BootOptions{SkipFirstRun: true})
 		return core.View{}
 	}, nsgotest.Size(390, 844), nsgotest.Environment(env), nsgotest.BackgroundRefresh(), nsgotest.Secrets(map[string]string{}),
@@ -72,21 +87,9 @@ func TestThePhoneLooksInTheBackground(t *testing.T) {
 	}
 	look := func() {
 		t.Helper()
-		done := make(chan error, 1)
-		go func() { done <- app.RunBackgroundRefresh(context.Background()) }()
-		var err error
-		app.WaitUntil(30*time.Second, func() bool {
-			select {
-			case err = <-done:
-				return true
-			default:
-				return false
-			}
-		})
-		if err != nil {
+		if err := app.RunBackgroundRefresh(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		app.Settle()
 	}
 	told := func() (ids []string) {
 		for _, n := range app.Notifications {

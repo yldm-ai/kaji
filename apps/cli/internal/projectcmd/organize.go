@@ -20,7 +20,7 @@ import (
 )
 
 func addWorkspaceOrganizeCommands(cmd *cobra.Command) {
-	cmd.AddCommand(newWorkspacePinCmd(), newWorkspaceColorCmd(), newWorkspaceTopicCmd(), newWorkspaceMarkCmd(true), newWorkspaceMarkCmd(false), newWorkspaceEnvCmd(), newWorkspaceFolderCmd())
+	cmd.AddCommand(newWorkspacePinCmd(), newWorkspaceColorCmd(), newWorkspaceTopicCmd(), newWorkspaceTopicsCmd(), newWorkspaceMarkCmd(true), newWorkspaceMarkCmd(false), newWorkspaceEnvCmd(), newWorkspaceFolderCmd())
 }
 
 // printWorkspaceMarks adds to `workspace current` how the user sorts and silences the workspace, one line for each mark it carries.
@@ -138,6 +138,91 @@ func newWorkspaceTopicCmd() *cobra.Command {
 			})
 		},
 	}
+}
+
+// workspaceTopic is a topic with the workspaces it holds.
+type workspaceTopic struct {
+	Topic        string   `json:"topic"`
+	WorkspaceIDs []string `json:"workspaceIds"`
+}
+
+func workspaceTopics(workspaces []protocol.Workspace) []workspaceTopic {
+	topics := []workspaceTopic{}
+	for _, w := range workspaces {
+		if w.Topic == "" {
+			continue
+		}
+		i := slices.IndexFunc(topics, func(t workspaceTopic) bool { return t.Topic == w.Topic })
+		if i < 0 {
+			i, topics = len(topics), append(topics, workspaceTopic{Topic: w.Topic})
+		}
+		topics[i].WorkspaceIDs = append(topics[i].WorkspaceIDs, w.ID)
+	}
+	slices.SortFunc(topics, func(a, b workspaceTopic) int {
+		return strings.Compare(strings.ToLower(a.Topic), strings.ToLower(b.Topic))
+	})
+	return topics
+}
+
+func newWorkspaceTopicsCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "topics",
+		Short: "List, rename and delete the topics workspaces are sorted by",
+		Long:  "A topic is there while a workspace has it. Put a workspace into one, a new one too, with \"kaji workspace topic\".",
+	}
+	rename := func(topic, to string) error {
+		return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			if err := cl.RenameTopic(ctx, topic, to); err != nil {
+				return err
+			}
+			cmdutil.PrintOutput(map[string]string{"topic": topic, "to": to}, func() { fmt.Printf("%s: %s\n", topic, cmdutil.FirstNonEmpty(to, "deleted")) })
+			return nil
+		})
+	}
+	cmd.AddCommand(
+		&cobra.Command{
+			Use:   "ls",
+			Short: "List the topics with their workspaces",
+			Args:  cobra.NoArgs,
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+					workspaces, err := cl.ListWorkspaces(ctx, false)
+					if err != nil {
+						return err
+					}
+					topics := workspaceTopics(workspaces)
+					cmdutil.PrintOutput(topics, func() {
+						for _, t := range topics {
+							fmt.Printf("%-24s %s\n", t.Topic, strings.Join(t.WorkspaceIDs, " "))
+						}
+					})
+					return nil
+				})
+			},
+		},
+		&cobra.Command{
+			Use:   "rename <topic> <new name>",
+			Short: "Give a topic another name, or join it with the topic that has that name",
+			Args:  cobra.ExactArgs(2),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				to, err := protocol.CheckTopic(args[1])
+				if err != nil {
+					return err
+				}
+				if to == "" {
+					return errors.New("the new name is empty; to take the workspaces out of the topic use \"kaji workspace topics delete\"")
+				}
+				return rename(args[0], to)
+			},
+		},
+		&cobra.Command{
+			Use:   "delete <topic>",
+			Short: "Take all workspaces out of a topic, which stay as they are",
+			Args:  cobra.ExactArgs(1),
+			RunE:  func(cmd *cobra.Command, args []string) error { return rename(args[0], "") },
+		},
+	)
+	return cmd
 }
 
 func newWorkspaceMarkCmd(unread bool) *cobra.Command {

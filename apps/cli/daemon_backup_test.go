@@ -60,11 +60,10 @@ func TestCLIDaemonBackup(t *testing.T) {
 		}
 		return names
 	}
-	var copies []store.Copy
-	runJSON(&copies, "list")
-	if len(copies) != 0 {
-		t.Fatalf("copies of a new home: %+v", copies)
+	if out, err := runCLI(t, "--home", home, "daemon", "backup", "list"); err == nil || !strings.Contains(err.Error(), "no Kaji home") {
+		t.Fatalf("copies of no home: %v\n%s", err, out)
 	}
+	var copies []store.Copy
 	projects("one")
 	if got := projects("two"); len(got) != 2 {
 		t.Fatalf("projects = %v", got)

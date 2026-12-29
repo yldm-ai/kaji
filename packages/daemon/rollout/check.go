@@ -402,6 +402,36 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 			return max(1, procs/2)
 		}
 	}
+	// What starts while the disk is full fails for that, twice in a row if it stays so. Only one waits, and tells about it.
+	var waiting sync.Mutex
+	room := func() error {
+		waiting.Lock()
+		defer waiting.Unlock()
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		err := s.waitToCheck(ctx, commit, dir)
+		if err != nil {
+			fail(err)
+		}
+		return err
+	}
+	// takeTest takes the memory for a test program once the disk has room for it, and does not keep the memory from others while it waits.
+	takeTest := func() (giveBack func(), err error) {
+		for {
+			_, giveBack, err := memory.Take(ctx, 1, testMemory)
+			if err != nil {
+				return nil, err
+			}
+			if _, ok := s.checkSpace(commit, dir); ok {
+				return giveBack, nil
+			}
+			giveBack()
+			if err := room(); err != nil {
+				return nil, err
+			}
+		}
+	}
 	startVet := sync.OnceFunc(func() {
 		vet.Go(func() {
 			lanes, giveBack, err := memory.Take(ctx, compileLanes(), vetMemory)
@@ -425,7 +455,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 	}
 
 	// Vet and test compilation are independent checks. Start vet now so it overlaps the test links instead of waiting behind them.
-	if ctx.Err() == nil {
+	if room() == nil {
 		startVet()
 	}
 
@@ -514,7 +544,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 				return nil
 			}
 			tests.Go(func() error {
-				_, giveBack, err := memory.Take(ctx, 1, testMemory)
+				giveBack, err := takeTest()
 				if err != nil {
 					return nil // something else ended the check
 				}
@@ -552,7 +582,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 		if ctx.Err() != nil {
 			break
 		}
-		_, giveBack, err := memory.Take(ctx, 1, testMemory)
+		giveBack, err := takeTest()
 		if err != nil {
 			break
 		}

@@ -78,6 +78,7 @@ func (s *Service) SetServer(ctx context.Context, req protocol.SharedPageServerRe
 		return err
 	}
 	var next server
+	var reached remoteList
 	if strings.TrimSpace(req.Address) != "" {
 		if next.Address, err = serverAddress(req.Address); err != nil {
 			return err
@@ -85,20 +86,27 @@ func (s *Service) SetServer(ctx context.Context, req protocol.SharedPageServerRe
 		if next.Key = strings.TrimSpace(req.Key); next.Key == "" && next.Address == old.Address {
 			next.Key = old.Key
 		}
-		if _, err := next.list(ctx); err != nil {
+		if reached, err = next.list(ctx); err != nil {
 			return err
 		}
 	}
-	if old.Address != "" && old.Address != next.Address {
-		pages, err := s.st.ListSharedPages()
-		if err != nil {
-			return err
+	if old.Address != "" && old != next {
+		if !req.Forget {
+			pages, err := s.st.ListSharedPages()
+			if err == nil && old.Address == next.Address {
+				pages, err = lost(ctx, pages, old, reached)
+			}
+			if err != nil {
+				return err
+			}
+			if slices.ContainsFunc(pages, func(p store.SharedPageRow) bool { return p.ExpiresAt.After(time.Now()) }) {
+				return &protocol.SharedPageError{Code: protocol.SharedPageErrInUse, Message: "pages are still shared on " + old.Address + ", and can no longer be stopped from here without its key"}
+			}
 		}
-		if !req.Forget && slices.ContainsFunc(pages, func(p store.SharedPageRow) bool { return p.ExpiresAt.After(time.Now()) }) {
-			return &protocol.SharedPageError{Code: protocol.SharedPageErrInUse, Message: "pages are still shared on " + old.Address + ", and can no longer be stopped from here without its key"}
-		}
-		if err := s.st.ClearSharedPages(); err != nil {
-			return err
+		if old.Address != next.Address {
+			if err := s.st.ClearSharedPages(); err != nil {
+				return err
+			}
 		}
 	}
 	if next.Address == "" {
@@ -113,6 +121,18 @@ func (s *Service) SetServer(ctx context.Context, req protocol.SharedPageServerRe
 		s.vault.Mask(maskName, next.Key)
 	}
 	return err
+}
+
+// lost are the pages that the key of old still reaches and that are not among those another key for the same server reaches. A server deletes the pages of a key that it no longer takes.
+func lost(ctx context.Context, pages []store.SharedPageRow, old server, reached remoteList) ([]store.SharedPageRow, error) {
+	before, err := old.list(ctx)
+	if errors.Is(err, &protocol.SharedPageError{Code: protocol.SharedPageErrUnauthorized}) {
+		return nil, nil
+	}
+	has := func(l remoteList, id string) bool {
+		return slices.ContainsFunc(l.Pages, func(p remotePage) bool { return p.ID == id })
+	}
+	return slices.DeleteFunc(pages, func(p store.SharedPageRow) bool { return !has(before, p.ID) || has(reached, p.ID) }), err
 }
 
 // List returns what is shared. A server that does not answer is no error: the daemon knows its own pages, and a person has to see that they are still there.

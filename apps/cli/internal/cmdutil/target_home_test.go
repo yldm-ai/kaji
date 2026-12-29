@@ -37,3 +37,15 @@ func TestDaemonOfAHomeWhoseConfigIsRefused(t *testing.T) {
 		t.Fatalf("target = %s, %v", url, err)
 	}
 }
+
+func TestLookingForTheDaemonMakesNoHome(t *testing.T) {
+	old := FlagHome
+	t.Cleanup(func() { FlagHome = old })
+	FlagHome = filepath.Join(t.TempDir(), "none")
+	if url, err := localWSURL(); err != nil || url != "ws://127.0.0.1:6767/ws" {
+		t.Fatalf("target = %s, %v", url, err)
+	}
+	if _, err := os.Stat(FlagHome); !os.IsNotExist(err) {
+		t.Fatalf("it made the home (%v)", err)
+	}
+}
