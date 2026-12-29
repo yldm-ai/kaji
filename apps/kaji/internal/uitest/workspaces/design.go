@@ -298,9 +298,7 @@ func designNavigation(t *testing.T) {
 	if app.Exists("id:tab-design") {
 		t.Fatal("design appeared before opening")
 	}
-	app.Press("id:ws-new-tab")
-	app.WaitFor("id:ws-more-pane-design >> text:设计", 3*time.Second)
-	app.Press("id:ws-more-pane-design")
+	fixture.ShowToolPane(app, "design")
 	app.WaitFor("id:split-pane-host >> id:design-brief", 3*time.Second)
 	app.Type("id:design-brief", "周末徒步路线")
 	kept := func(after string) {
@@ -438,7 +436,11 @@ func checkPaneBounds(t *testing.T, app *nsgotest.App) {
 		edge = files.Origin.X
 	}
 	strip := app.Find("id:workspace-documents").WindowFrame()
-	add := app.Find("id:ws-new-tab").WindowFrame()
+	button := "id:ws-new-tab"
+	if app.Exists("id:workbench-new-chat") {
+		button = "id:workbench-new-chat"
+	}
+	add := app.Find(button).WindowFrame()
 	if strip.Origin.Y < header.Origin.Y+header.Size.Height-1 || strip.Origin.X+strip.Size.Width > edge+1 || add.Size.Width < 20 || add.Origin.X+add.Size.Width > strip.Origin.X+strip.Size.Width+1 {
 		t.Fatalf("document controls leave the central panel: strip=%+v add=%+v header=%+v", strip, add, header)
 	}

@@ -401,7 +401,7 @@ func MotionIsolation(t *testing.T) {
 	}
 	app.Advance(300 * time.Millisecond)
 	app.Post(func() { st.ActiveNav.Set(state.NavWorkspace) })
-	app.WaitFor("id:ws-new-tab", 3*time.Second)
+	app.WaitFor("id:workspace-documents", 3*time.Second)
 	app.Advance(350 * time.Millisecond)
 	app.Post(func() {
 		st.ActivePane.Set(state.PaneDesign)

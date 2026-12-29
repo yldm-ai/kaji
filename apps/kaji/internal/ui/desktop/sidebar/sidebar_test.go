@@ -431,6 +431,11 @@ func TestDesktopSessionActions(t *testing.T) {
 	if app.Exists("id:sidebar-pinned") {
 		t.Error("the pin removed from search survived in the sidebar")
 	}
+	if app.Exists("id:sidebar-compose") {
+		t.Fatal("the workspace already has a new conversation button")
+	}
+	app.Post(func() { s.ActiveNav.Set(state.NavHome) })
+	app.Settle()
 	app.Press("id:sidebar-compose")
 	app.Settle()
 	app.Post(func() {
