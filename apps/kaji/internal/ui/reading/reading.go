@@ -2,6 +2,10 @@
 package reading
 
 import (
+	"bytes"
+	"image"
+	"image/png"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -179,7 +183,7 @@ func plugins(cx *core.Scope, app *state.AppState, selectable bool) []textview.Pl
 				return d
 			}
 			open := func() {
-				app.OpenPictures([]state.Picture{{Name: locales.PictureDiagram(cx), Draw: draw, Copy: func(cx *core.Scope) { cx.SetClipboard(code.Code) }}}, 0)
+				app.OpenPictures([]state.Picture{{Name: locales.PictureDiagram(cx), Draw: draw, Copy: func(cx *core.Scope) { cx.SetClipboard(code.Code) }, Export: exporter(code.Code)}}, 0)
 			}
 			inline := Diagram(colors, code.Code)
 			if selectable {
@@ -245,6 +249,37 @@ func Diagram(colors ui.Colors, source string) diagram.View {
 		}
 		return lastTheme
 	}}
+}
+
+// exporter makes files of the diagram of source, in the colors the app has at that time.
+func exporter(source string) func(cx *core.Scope, svg bool, done func([]byte, error)) {
+	return func(cx *core.Scope, svg bool, done func([]byte, error)) {
+		d := Diagram(ui.ColorsOf(cx), source)
+		if svg {
+			text, err := d.SVG(cx)
+			done([]byte(text), err)
+			return
+		}
+		drawing, size, err := d.Drawing(cx)
+		if err != nil {
+			done(nil, err)
+			return
+		}
+		// Twice its size for sharp text, or as large as RenderDrawing makes a picture, which rounds both sides up: (w*scale+1)*(h*scale+1) is that many pixels.
+		w, h := float64(size.Width), float64(size.Height)
+		scale := min(2, (math.Sqrt((w+h)*(w+h)+4*w*h*(16<<20-1))-w-h)/(2*w*h))
+		cx.RenderDrawing(drawing, size, scale, func(img image.Image, err error) {
+			if err != nil {
+				done(nil, err)
+				return
+			}
+			go func() {
+				var out bytes.Buffer
+				err := png.Encode(&out, img)
+				cx.Post(func() { done(out.Bytes(), err) })
+			}()
+		})
+	}
 }
 
 // openTable shows table alone in the viewer, as wide as its cells want to be, in the look of the view v it is in.

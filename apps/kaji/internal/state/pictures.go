@@ -35,6 +35,8 @@ type Picture struct {
 	// Draw makes what is drawn rather than read, as a diagram or a wide table, at its own size, and Copy copies it.
 	Draw func(cx *core.Scope) core.Node
 	Copy func(cx *core.Scope)
+	// Export makes a file of what is drawn, as SVG or else as PNG. It is nil where no file can be had.
+	Export func(cx *core.Scope, svg bool, done func(data []byte, err error))
 }
 
 // PictureShow is what the picture viewer shows: Pictures in their order, beginning at At.
