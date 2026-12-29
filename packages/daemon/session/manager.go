@@ -106,6 +106,8 @@ type liveSession struct {
 	spokenAfterTurnID string
 	// abortedTurnID is the turn Abort was called on; stoppedTurnID may also be one the scheduler paused.
 	abortedTurnID string
+	// picked is the latest choice of another model during a turn (see backupUnwantedLocked).
+	picked pickedModel
 	// promptSpoken says how the running turn's prompt was sent, for when the daemon sends it again, as SessionSnapshot.TurnStallMinutes does.
 	promptSpoken bool
 	// subagentsDone reports the session's end to its followers when no turn follows its last background subagent (see awaitOwnTurnLocked).
@@ -1770,6 +1772,10 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	if stalled {
 		turnErr = la.stallErr
 	}
+	if backup != nil && (la.backupUnwantedLocked(turnID) || la.abortedTurnID == turnID && !backup.back) {
+		// The user stopped the turn or chose another model while the backups were asked whether they are ready, which can take seconds.
+		backup = nil
+	}
 	costUnknown := m.recordUsageLocked(la, turnID, res, turnErr == nil)
 	cut := turnErr != nil
 	if cut {
@@ -1849,7 +1855,10 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		} else {
 			la.snap.UsageLimit = limitInputs.classifyLocked(la, turnID, turnErr, time.Now())
 		}
-		if la.snap.UsageLimit.WaitingForReset() {
+		if la.abortedTurnID == turnID {
+			// Nothing follows a stop, also when the turn reached its limit in the same moment.
+			la.cancelUsageResumeLocked()
+		} else if la.snap.UsageLimit.WaitingForReset() {
 			m.armUsageResumeLocked(la)
 		}
 	default:
@@ -2174,6 +2183,9 @@ func (m *Manager) Update(req protocol.UpdateSessionRequest) (protocol.SessionSna
 		la.backup = backupState{}
 		la.usage.settle(false)
 		clearProviderFallbackLabelsLocked(la)
+		if turnID := la.snap.ActiveTurnID; turnID != "" && la.picked.turnID != turnID {
+			la.picked = pickedModel{turnID: turnID, from: protocol.BackupModel{Provider: oldProvider, Model: oldModel}}
+		}
 	}
 	if req.Mode != "" {
 		if req.Mode != la.snap.Mode {
