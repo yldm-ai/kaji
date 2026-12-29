@@ -25,10 +25,11 @@ func NewGitHubTokenCmd() *cobra.Command {
 		}
 		return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 			t, err := cl.AddGitHubToken(ctx, protocol.GitHubTokenAddRequest{Label: label, Value: value})
-			if err == nil {
-				fmt.Printf("Added %s\n", t.ID)
+			if err != nil {
+				return err
 			}
-			return err
+			cmdutil.PrintOutput(t, func() { fmt.Printf("Added %s\n", t.ID) })
+			return nil
 		})
 	}}
 	ls := &cobra.Command{Use: "ls", Short: "List token IDs and rate-limit status without values", RunE: func(cmd *cobra.Command, args []string) error {
@@ -37,25 +38,34 @@ func NewGitHubTokenCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rows := make([][]string, 0, len(list))
-			for _, t := range list {
-				remaining := "-"
-				if t.Remaining != nil {
-					remaining = fmt.Sprint(*t.Remaining)
-				}
-				rows = append(rows, []string{t.ID, t.Label, remaining})
+			if list == nil {
+				list = []protocol.GitHubTokenInfo{}
 			}
-			cmdutil.PrintTable([]string{"ID", "LABEL", "REMAINING"}, rows)
+			cmdutil.PrintOutput(list, func() {
+				rows := make([][]string, 0, len(list))
+				for _, t := range list {
+					remaining := "-"
+					if t.Remaining != nil {
+						remaining = fmt.Sprint(*t.Remaining)
+					}
+					rows = append(rows, []string{t.ID, t.Label, remaining})
+				}
+				cmdutil.PrintTable([]string{"ID", "LABEL", "REMAINING"}, rows)
+			})
 			return nil
 		})
 	}}
 	rm := &cobra.Command{Use: "rm <id>", Args: cobra.ExactArgs(1), Short: "Remove a token by ID", RunE: func(cmd *cobra.Command, args []string) error {
 		return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 			ok, err := cl.RemoveGitHubToken(ctx, args[0])
-			if err == nil && !ok {
+			if err != nil {
+				return err
+			}
+			if !ok {
 				return fmt.Errorf("no GitHub token %s", args[0])
 			}
-			return err
+			cmdutil.PrintDone("removed", args[0], "Removed "+args[0])
+			return nil
 		})
 	}}
 	cmd.AddCommand(add, ls, rm)

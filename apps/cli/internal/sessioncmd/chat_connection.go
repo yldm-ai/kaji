@@ -173,15 +173,11 @@ func fetchTimelineAfter(ctx context.Context, cl *client.Client, sessionID string
 	}
 }
 
-// chatMessage is a message the host may or may not have got.
-type chatMessage struct{ id, text string }
-
-// messageID is the ID for a text. A message that failed keeps its own when it is sent again unchanged, so that the host takes it once.
+// messageID is the ID for a text. A message that failed keeps its own when it is sent again unchanged, also after others, so that the host takes it once.
 func (c *chat) messageID(text string) string {
-	before := c.unsure
-	c.unsure = chatMessage{}
-	if before.id != "" && before.text == text {
-		return before.id
+	if id, ok := c.unsure[text]; ok {
+		delete(c.unsure, text)
+		return id
 	}
 	return uuid.NewString()
 }

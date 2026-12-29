@@ -39,6 +39,12 @@ func TestCommandsFailWhenTheirWorkFailed(t *testing.T) {
 		{"plugin update that could not be checked", map[string]any{
 			protocol.MsgPluginUpdatePreviewReq: []protocol.PluginUpdatePreview{{PluginID: "notes", Kind: "git", Outcome: "error", Error: "no route to host"}},
 		}, "no route to host", []string{"plugin", "update", "notes", "--yes"}},
+		{"swarm message that not everyone got", map[string]any{
+			protocol.MsgSwarmMessageReq: protocol.SwarmMessageResponse{Told: []string{"Fix the parser"}, Missed: []string{"Write docs: its work has just ended"}},
+		}, "Write docs: its work has just ended", []string{"swarm", "tell", "fg-1", "use tabs"}},
+		{"control sessions in a state that there is not", map[string]any{protocol.MsgControlSessionsReq: protocol.ControlSessionsResponse{}}, "waiting_input", []string{"control", "sessions", "--state", "waiting-input"}},
+		{"search for a file with a query", nil, "--file goes without a query", []string{"search", "auth", "--file", "a.go"}},
+		{"search for a file with an offset", nil, "--file goes without a query", []string{"search", "--file", "a.go", "--offset", "30"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cliFails(t, startScriptedDaemon(t, "", tc.replies), tc.want, tc.args...)
@@ -128,5 +134,16 @@ func TestSSHTunnelNeedsItsLocalPort(t *testing.T) {
 	}
 	if took := time.Since(start); took > 5*time.Second {
 		t.Errorf("noticed only after %s that ssh had failed", took)
+	}
+}
+
+func TestSubagentsWithoutChildSessionsAreAList(t *testing.T) {
+	addr := startScriptedDaemon(t, "", map[string]any{
+		protocol.MsgFetchSessionReq:          protocol.SessionSnapshot{ID: "se-1"},
+		protocol.MsgFetchSessionsReq:         []protocol.SessionSnapshot{{ID: "se-1"}},
+		protocol.MsgProviderSubagentsListReq: protocol.ProviderSubagentListResponse{},
+	})
+	if got := cliJSON[map[string]any](t, addr, "session", "subagents", "ls", "se-1"); got["sessions"] == nil {
+		t.Errorf("subagents ls = %v, want a list of sessions", got)
 	}
 }

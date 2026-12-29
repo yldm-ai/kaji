@@ -30,6 +30,9 @@ func NewSearchCmd() *cobra.Command {
 			if file == "" && strings.TrimSpace(query) == "" {
 				return errors.New("give a query or --file")
 			}
+			if file != "" && (strings.TrimSpace(query) != "" || cmd.Flags().Changed("offset")) {
+				return errors.New("--file goes without a query and --offset; to narrow a query to a file, write file:<path> in it")
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})

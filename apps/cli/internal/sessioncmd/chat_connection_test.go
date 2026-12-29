@@ -108,6 +108,35 @@ func TestChatSendsAnUnsureMessageUnderItsID(t *testing.T) {
 	}
 }
 
+// The host may have got a message whose answer was lost, so it keeps its ID while others are sent.
+func TestChatKeepsTheIDOfAnUnsureMessage(t *testing.T) {
+	x := startChat(t, protocol.SessionSnapshot{Title: "T", Status: protocol.SessionStatusIdle})
+	x.host.err = client.ErrConnectionLost
+	x.write("first")
+	x.key("enter")
+	x.host.err = nil
+	x.key("ctrl+c")
+	for _, text := range []string{"second", "first", "first"} {
+		x.write(text)
+		x.key("enter")
+	}
+	if ids := x.host.ids; len(ids) != 4 || ids[2] != ids[0] || ids[1] == ids[0] || ids[3] == ids[0] {
+		t.Errorf("IDs of the messages = %v", ids)
+	}
+}
+
+// A message that could not be sent is not lost when the next one is being written already.
+func TestChatShowsAnUnsentMessageBesideTheNext(t *testing.T) {
+	x := startChat(t, protocol.SessionSnapshot{Title: "T", Status: protocol.SessionStatusIdle})
+	x.c.input.SetValue("a long question")
+	send := x.c.send()
+	x.write("the next")
+	x.host.err = errors.New("no")
+	x.run(send)
+	x.wants("the scrollback", x.printed, "a long question")
+	x.wants("the box", x.view(), "the next")
+}
+
 func TestChatDialerBringsWhatWasMissed(t *testing.T) {
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {

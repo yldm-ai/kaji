@@ -15,6 +15,9 @@ func TestMuteFlags(t *testing.T) {
 	if muted, until, err := MuteFlags("90m", false, now); err != nil || !muted || until == nil || !until.Equal(now.Add(90*time.Minute)) {
 		t.Fatalf("for: %v %v %v", muted, until, err)
 	}
+	if muted, until, err := MuteFlags("1d12h", false, now); err != nil || !muted || until == nil || !until.Equal(now.Add(36*time.Hour)) {
+		t.Fatalf("for days: %v %v %v", muted, until, err)
+	}
 	if muted, until, err := MuteFlags("", true, now); err != nil || muted || until != nil {
 		t.Fatalf("off: %v %v %v", muted, until, err)
 	}

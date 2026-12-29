@@ -9,11 +9,12 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func MuteFlagSet(cmd *cobra.Command, forDur *string, off *bool) {
 	f := cmd.Flags()
-	f.StringVar(forDur, "for", "", "Mute for a duration such as 1h or 90m instead of until unmuted")
+	f.StringVar(forDur, "for", "", "Mute for a duration such as 90m, 8h or 2d instead of until unmuted")
 	f.BoolVar(off, "off", false, "Unmute")
 }
 
@@ -28,9 +29,9 @@ func MuteFlags(forDur string, off bool, now time.Time) (bool, *time.Time, error)
 	case forDur == "":
 		return true, nil, nil
 	}
-	d, err := time.ParseDuration(forDur)
+	d, err := protocol.ParseDuration(forDur)
 	if err != nil || d <= 0 {
-		return false, nil, fmt.Errorf("--for must be a positive duration such as 1h or 90m")
+		return false, nil, fmt.Errorf("--for must be a positive duration such as 90m, 8h or 2d")
 	}
 	t := now.Add(d)
 	return true, &t, nil

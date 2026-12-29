@@ -3,6 +3,8 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -79,4 +81,41 @@ func TestCreationStatusFollowsToTheOutcome(t *testing.T) {
 	})
 	cliFails(t, addr, "setup hook failed", "creation", "status", "session", "key", "--follow")
 	runCLICapture(t, addr, "creation", "status", "session", "key")
+}
+
+// A message whose answer was lost may have arrived, so the error says how to send it again without the session getting it twice.
+func TestSendSaysHowToSendAgain(t *testing.T) {
+	session := protocol.SessionSnapshot{ID: "se-1", Status: protocol.SessionStatusRunning}
+	var got []string
+	replies := map[string]any{protocol.MsgFetchSessionReq: session}
+	replies[protocol.MsgSendSessionMsgReq] = scriptedReply(func(data json.RawMessage) (any, error) {
+		var req protocol.SendSessionMessageRequest
+		err := json.Unmarshal(data, &req)
+		got = append(got, req.ClientMessageID)
+		return session, err
+	})
+	replies[protocol.MsgWaitForFinishReq] = noReply{}
+	addr := startScriptedDaemon(t, "", replies)
+	cliFails(t, addr, "kaji wait se-1", "send", "se-1", "a long question")
+
+	replies[protocol.MsgWaitForFinishReq] = scriptedReply(func(json.RawMessage) (any, error) { return nil, errors.New("session not found") })
+	if err := runCLIError(startScriptedDaemon(t, "", replies), "send", "se-1", "a long question"); err == nil || strings.Contains(err.Error(), "kaji wait") {
+		t.Errorf("the refusal of a wait: %v", err)
+	}
+	got = nil
+
+	replies = map[string]any{protocol.MsgFetchSessionReq: session, protocol.MsgSendSessionMsgReq: noReply{}}
+	err := runCLIError(startScriptedDaemon(t, "", replies), "send", "se-1", "a long question")
+	if err == nil {
+		t.Fatal("a message without an answer counts as sent")
+	}
+	_, id, ok := strings.Cut(err.Error(), "--message-id ")
+	id, _, _ = strings.Cut(id, " ")
+	if !ok || id == "" {
+		t.Fatalf("the error names no message ID: %v", err)
+	}
+	runCLICapture(t, addr, "send", "se-1", "a long question", "--no-wait", "--message-id", id)
+	if len(got) != 1 || got[0] != id {
+		t.Errorf("IDs of the messages = %v, want %s", got, id)
+	}
 }
