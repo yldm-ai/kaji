@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { changePage } from "../src/pages";
 import { type Failure, OPERATOR, ORIGIN, Server, type Shown, type Vars } from "./server";
 
 const usual = await Server.start();
@@ -72,6 +73,17 @@ describe("uploading", () => {
     }
     expect(await s.stored()).toEqual([]);
     expect(await s.sql("SELECT id FROM pages")).toEqual([]);
+  });
+
+  it("takes a page of the full size however its JSON is written", async () => {
+    const html = "<".repeat(1 << 16);
+    const res = await s.fetch("/v1/pages", {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify({ title: "日本", html, days: 1 }).replaceAll("<", "\\u003c"),
+    });
+    expect(res.status).toBe(201);
+    expect((await res.json()) as Shown).toMatchObject({ bytes: 1 << 16 });
   });
 
   it("is for keys of this server alone", async () => {
@@ -172,6 +184,19 @@ describe("a shared page", () => {
     expect(text).toContain("newer");
     expect(text).not.toContain("hello");
     expect((await s.api(key, "PATCH", `/v1/pages/${page.id}`, { title: "only" })).status).toBe(400);
+  });
+
+  it("stays as it was when new content cannot be stored", async () => {
+    const page = await s.share(key);
+    const { id } = page;
+    const before = await s.sql<{ uploader: string }>("SELECT * FROM pages");
+    const CONTENT = { put: () => Promise.reject(new Error("no storage")) } as unknown as R2Bucket;
+    const change = changePage({ ...(await s.env()), CONTENT }, before[0]!.uploader, id, {
+      content: { title: "New", html: "<p>newer and longer</p>" },
+    });
+    await expect(change).rejects.toThrow("no storage");
+    expect(await s.sql("SELECT * FROM pages")).toEqual(before);
+    expect(await (await s.fetch(pathOf(page))).text()).toContain("hello");
   });
 
   it("speaks the visitor's language", async () => {
@@ -400,6 +425,14 @@ describe("the operator", () => {
     const res = await s.harness.getWorker().fetch("http://pages.example/p/x?y", { redirect: "manual" });
     expect([res.status, res.headers.get("location")]).toEqual([308, "https://pages.example/p/x?y"]);
     expect((await s.fetch("/")).headers.get("strict-transport-security")).toContain("max-age=");
+    expect((await s.harness.getWorker().fetch("http://127.pages.example/", { redirect: "manual" })).status).toBe(308);
+  });
+
+  it("answers on its own computer without encryption", async () => {
+    for (const host of ["localhost:8787", "127.0.0.1:8787", "[::1]:8787"]) {
+      const res = await s.harness.getWorker().fetch(`http://${host}/`, { redirect: "manual" });
+      expect(res.status, host).toBe(404);
+    }
   });
 
   it("has to set the server up first", async () => {

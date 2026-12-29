@@ -158,7 +158,17 @@ export async function changePage(env: Env, uploader: string, id: string, change:
         .bind(salt, passHash, id)
         .run();
     }
-    await writeContent(env, id, change.content);
+    try {
+      await writeContent(env, id, change.content);
+    } catch (err) {
+      // The old content is still there, so the row describes it again. A new passcode stays, in case the new content did arrive.
+      await env.DB.prepare(
+        "UPDATE pages SET bytes = ?, sha256 = ?, updated_at = ? WHERE id = ? AND state = 'live' AND sha256 = ?",
+      )
+        .bind(old.bytes, old.sha256, old.updated_at, id, hash)
+        .run();
+      throw err;
+    }
   }
   const sets = ["updated_at = ?"];
   const values: (string | number | null)[] = [at];

@@ -33,14 +33,15 @@ const invalid = (message: string): Refused => new Refused(400, "invalid", messag
 
 /** readText reads a body of at most so many bytes; without a limit it would lie in memory whole before anything looks at it. */
 async function readText(request: Request, most: number): Promise<string> {
-  const chunks: Uint8Array[] = [];
+  const decoder = new TextDecoder();
+  let text = "";
   let size = 0;
   for await (const chunk of request.body ?? []) {
     size += chunk.byteLength;
     if (size > most) throw new Refused(413, "too_large", `a request may have at most ${most} bytes`);
-    chunks.push(chunk);
+    text += decoder.decode(chunk, { stream: true });
   }
-  return new Blob(chunks).text();
+  return text + decoder.decode();
 }
 
 async function readJSON(request: Request, most: number): Promise<Record<string, unknown>> {
@@ -126,8 +127,8 @@ async function limitUploads(env: Env, uploader: string): Promise<void> {
 /** uploads is the API for those who have a key. */
 async function uploads(request: Request, env: Env, url: URL, id: string | undefined): Promise<Response> {
   const uploader = await uploaderOf(request, env);
-  // JSON writes a letter of the page with up to six.
-  const most = env.MAX_PAGE_BYTES * 2 + FORM_BYTES;
+  // JSON may write each letter of the page with six, as Go does with the < and > of its tags.
+  const most = env.MAX_PAGE_BYTES * 6 + FORM_BYTES;
   if (id === undefined) {
     if (request.method === "GET") {
       const pages = await listPages(env, uploader);
@@ -249,12 +250,16 @@ async function report(request: Request, env: Env, id: string): Promise<Response>
   return messagePage(t, t.reportTitle, t.thanks, 200);
 }
 
+/** isLocal tells the names of the server's own computer, where a browser needs no encryption. */
+const isLocal = ({ hostname }: URL): boolean =>
+  hostname === "localhost" || hostname === "[::1]" || /^127(\.\d+){3}$/.test(hostname);
+
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   if (!env.OPERATOR_KEY || !env.HASH_KEY) {
     throw new Refused(503, "not_set_up", "the server needs its secrets OPERATOR_KEY and HASH_KEY");
   }
   const url = new URL(request.url);
-  if (url.protocol === "http:" && url.hostname !== "localhost") {
+  if (url.protocol === "http:" && !isLocal(url)) {
     url.protocol = "https:";
     return new Response(null, { status: 308, headers: { ...SECURITY_HEADERS, location: url.href } });
   }
