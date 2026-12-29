@@ -357,11 +357,11 @@ func filesSheet(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// perWorkspace builds a tool again for every workspace chosen, so what was typed or loaded for one never shows, or is sent, for another.
+// perWorkspace builds a tool again for every workspace chosen, so what was typed or loaded for one never shows, or is sent, for another. The view around it is named by the workspace, or the new tool would take the scroll offset, the focus and the typed text of the last one's native views.
 func perWorkspace(app *state.AppState, build func(*core.Scope, *state.AppState) core.Node) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
-		app.SelectedWorkspaceID.Get()
-		return core.Untracked(cx, func() core.Node { return build(cx, app) })
+		id := app.SelectedWorkspaceID.Get()
+		return core.View{TestID: "tool-of-" + id, Style: ui.FillRest, Children: []core.Node{core.Untracked(cx, func() core.Node { return build(cx, app) })}}
 	})
 }
 

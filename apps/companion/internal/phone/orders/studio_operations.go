@@ -34,8 +34,7 @@ func CompanyOperationsPhone(cx *core.Scope, app *state.AppState, game *state.Stu
 		return core.View{Style: core.Style{Gap: 14, Padding: core.Symmetric(12, phone.Inset)}, Children: children}
 	}
 	// The answers of the host replace what was read before, so the page is built again when one arrives.
-	page := core.Dynamic(func(cx *core.Scope) core.Node {
-		current := part.Get()
+	shown := func(cx *core.Scope, current int) core.Node {
 		loading := d.Busy.Get()
 		if d.Tab.Get() < 0 {
 			if !loading {
@@ -138,6 +137,11 @@ func CompanyOperationsPhone(cx *core.Scope, app *state.AppState, game *state.Stu
 			return core.View{Children: rows}
 		}))
 		return phone.Column("studio-ops-panel", kids...)
+	}
+	// Named by the part, so that an answer keeps the scroll offset and another part starts at its top.
+	page := core.Dynamic(func(cx *core.Scope) core.Node {
+		current := part.Get()
+		return core.View{TestID: "studio-ops-part-" + strconv.Itoa(current), Style: phone.Fill, Children: []core.Node{shown(cx, current)}}
 	})
 	return core.View{TestID: "studio-ops-page", Style: phone.Fill, Children: []core.Node{
 		phone.PageHeader(cx, func() string {

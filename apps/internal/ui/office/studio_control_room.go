@@ -653,7 +653,8 @@ func studioControlRoomOverlay(cx *core.Scope, deps companydata.ControlRoomDeps) 
 					Overflow:     core.Hidden,
 				},
 				Children: []core.Node{
-					core.Scroll{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+					// Another employee's card starts at its top.
+					core.Scroll{TestID: "studio-ctrl-card-" + emp.ID, Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 						core.View{Style: core.Style{Gap: 10}, Children: cardKids},
 					}},
 				},

@@ -1,9 +1,12 @@
 package state
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -311,9 +314,30 @@ func (sh *ShellUIState) ResetAllShortcuts() {
 	_ = sh.ShortcutOverrides.Set(map[string]string{})
 }
 
+// usPunctuation is what a US keyboard types, unshifted, at the positions where other scripts have more letters.
+var usPunctuation = map[string]string{
+	"Backquote": "`", "Minus": "-", "Equal": "=", "BracketLeft": "[", "BracketRight": "]", "Backslash": "\\",
+	"Semicolon": ";", "Quote": "'", "Comma": ",", "Period": ".", "Slash": "/",
+}
+
+// ShortcutKey is the name of ev's key in a shortcut. Where the keyboard layout types another script, such as Cyrillic, it is the US keyboard's at that position, by which OnKey and other computers know the shortcut whatever the layout.
+func ShortcutKey(ev core.KeyEvent) string {
+	r, _ := utf8.DecodeRuneInString(ev.Key)
+	if r < utf8.RuneSelf || r == utf8.RuneError || unicode.In(r, unicode.Latin, unicode.Common, unicode.Inherited) {
+		return ev.Key
+	}
+	if letter, ok := strings.CutPrefix(ev.Code, "Key"); ok && len(letter) == 1 {
+		return strings.ToLower(letter)
+	}
+	if digit, ok := strings.CutPrefix(ev.Code, "Digit"); ok && len(digit) == 1 {
+		return digit
+	}
+	return cmp.Or(usPunctuation[ev.Code], ev.Key)
+}
+
 // ComboFromKeyEvent turns a key pressed in the shortcut recorder into OnKey's syntax, or "" for a modifier pressed alone. apple says whether Command is "mod".
 func ComboFromKeyEvent(ev core.KeyEvent, apple bool) string {
-	key := strings.ToLower(ev.Key)
+	key := strings.ToLower(ShortcutKey(ev))
 	switch key {
 	case "", "shift", "ctrl", "control", "alt", "meta":
 		return ""

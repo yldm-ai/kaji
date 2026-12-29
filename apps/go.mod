@@ -37,7 +37,7 @@ require (
 	github.com/nsgo-dev/nsgo-rich v0.0.0-20261229185511-286b9b9c375e
 	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261229185914-0e26a9fab24e
 	github.com/nsgo-dev/nsgo-voice v0.0.0-20261229170347-87c42dd337a9
-	github.com/oneo-dev/nsgo-office v0.0.0-20261228035512-7193b88ae611
+	github.com/oneo-dev/nsgo-office v0.0.0-20261229070035-54e1fcdd13fa
 	github.com/sergeymakinen/go-ico v1.0.0
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
@@ -45,7 +45,7 @@ require (
 	github.com/tidwall/gjson v1.22.2
 	github.com/xuri/excelize/v2 v2.11.1
 	github.com/xuri/nfp v0.0.2-0.20250530014748-2ddeb826f9a9
-	github.com/yldm-ai/ai-logo/nsgo v1.24.0
+	github.com/yldm-ai/ai-logo/nsgo v1.24.1-0.20261228182117-5b890524c8d1
 	github.com/yldm-ai/kaji-assets/runtime v0.1.3-0.20261227000726-2e3c02f35efa
 	github.com/yldm-ai/kaji/packages/client v0.0.0
 	github.com/yldm-ai/kaji/packages/daemon v0.0.0

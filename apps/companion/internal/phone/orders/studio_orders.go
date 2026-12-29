@@ -470,8 +470,7 @@ func orderPage(cx *core.Scope, p OrdersPage, back func()) core.Node {
 		phone.PageHeader(cx, title, back, nil),
 		// Another part of the mission starts at its top.
 		core.Dynamic(func(cx *core.Scope) core.Node {
-			p.Section.Get()
-			return phone.Column("studio-order-page", core.View{Style: core.Style{Gap: 14, Padding: core.Edges{Top: 6, Left: phone.Inset, Right: phone.Inset}}, Children: []core.Node{head, p.Desk}})
+			return core.View{TestID: "studio-order-part-" + p.Section.Get(), Style: phone.Fill, Children: []core.Node{phone.Column("studio-order-page", core.View{Style: core.Style{Gap: 14, Padding: core.Edges{Top: 6, Left: phone.Inset, Right: phone.Inset}}, Children: []core.Node{head, p.Desk}})}}
 		}),
 	}}
 }

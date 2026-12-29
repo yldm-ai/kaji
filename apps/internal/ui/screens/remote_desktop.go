@@ -1005,7 +1005,7 @@ func remoteScreen(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 		return true
 	}
 	view.OnKeyDown = func(e core.KeyEvent) bool {
-		key := remoteKeyName(e.Key)
+		key := remoteKeyName(e)
 		if key == "" {
 			return true
 		}
@@ -1029,13 +1029,16 @@ func remoteButton(b core.MouseButton) (string, bool) {
 	return "", false
 }
 
-// remoteKeyName maps NSGo's key name to the protocol's; a modifier pressed alone is no key of its own, it rides on the next one.
-func remoteKeyName(k string) string {
-	switch k {
+// remoteKeyName maps NSGo's key name to the protocol's; a modifier pressed alone is no key of its own, it rides on the next one. Held with Control, Alt or Command a key is a shortcut, which the other computer knows by its Latin letter.
+func remoteKeyName(e core.KeyEvent) string {
+	switch e.Key {
 	case "shift", "ctrl", "alt", "meta", "":
 		return ""
 	}
-	return k
+	if m := e.Modifiers; m.Control || m.Alt || m.Platform {
+		return state.ShortcutKey(e)
+	}
+	return e.Key
 }
 
 func remoteModifiers(m core.Modifiers) []string {
