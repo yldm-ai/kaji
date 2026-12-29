@@ -98,8 +98,8 @@ func TestSilentDaemonDisconnects(t *testing.T) {
 	_, lost := connectShort(t, EventHandlers{}, plain, func(context.Context, *websocket.Conn, protocol.Envelope) {})
 	select {
 	case err := <-lost:
-		if !errors.Is(err, errSilent) {
-			t.Fatalf("disconnected with %v, want %v", err, errSilent)
+		if !errors.Is(err, ErrSilent) {
+			t.Fatalf("disconnected with %v, want %v", err, ErrSilent)
 		}
 	case <-time.After(15 * time.Second):
 		t.Fatal("a daemon that answers nothing still counts as connected")
@@ -132,8 +132,8 @@ func TestProbeDropsAConnectionThatIsGone(t *testing.T) {
 	cl.Probe(300 * time.Millisecond)
 	select {
 	case err := <-lost:
-		if !errors.Is(err, errSilent) {
-			t.Fatalf("disconnected with %v, want %v", err, errSilent)
+		if !errors.Is(err, ErrSilent) {
+			t.Fatalf("disconnected with %v, want %v", err, ErrSilent)
 		}
 	case <-time.After(15 * time.Second):
 		t.Fatal("a daemon that does not answer the check still counts as connected")

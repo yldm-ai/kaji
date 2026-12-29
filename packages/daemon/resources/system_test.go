@@ -50,6 +50,14 @@ func TestCPUReadingBusyPercent(t *testing.T) {
 	}
 }
 
+func TestCPUReadingStolenPercent(t *testing.T) {
+	a := newCPUReading(cpu.TimesStat{User: 100, Idle: 100, Steal: 50}, time.Now())
+	b := newCPUReading(cpu.TimesStat{User: 130, Idle: 100, Steal: 120}, time.Now())
+	if busy, stolen, ok := b.since(a); !ok || busy != 100 || stolen != 70 {
+		t.Fatalf("busy %v, stolen %v, %v, want 100 and 70", busy, stolen, ok)
+	}
+}
+
 func TestCPUBusyKeepsBaselineAtLeastMinWindowOld(t *testing.T) {
 	f := &fakeProvider{times: []cpu.TimesStat{
 		{User: 10, Idle: 90},  // first reading
@@ -61,7 +69,7 @@ func TestCPUBusyKeepsBaselineAtLeastMinWindowOld(t *testing.T) {
 	ctx := context.Background()
 
 	start := time.Now()
-	if busy, ok := c.read(ctx, f); !ok || busy != 50 {
+	if busy, _, ok := c.read(ctx, f); !ok || busy != 50 {
 		t.Fatalf("first reading = %v %v, want 50 over the sample window", busy, ok)
 	}
 	if waited := time.Since(start); waited < cpuSampleWindow {
@@ -69,7 +77,7 @@ func TestCPUBusyKeepsBaselineAtLeastMinWindowOld(t *testing.T) {
 	}
 
 	start = time.Now()
-	if busy, ok := c.read(ctx, f); !ok || busy != 75 {
+	if busy, _, ok := c.read(ctx, f); !ok || busy != 75 {
 		t.Fatalf("second reading = %v %v, want 75 against the first baseline", busy, ok)
 	}
 	if waited := time.Since(start); waited >= cpuSampleWindow {
@@ -78,7 +86,7 @@ func TestCPUBusyKeepsBaselineAtLeastMinWindowOld(t *testing.T) {
 
 	// Age the newer baseline past the minimum window: it becomes the comparison point.
 	c.newer.at = c.newer.at.Add(-cpuMinWindow)
-	if busy, ok := c.read(ctx, f); !ok || busy != 100 {
+	if busy, _, ok := c.read(ctx, f); !ok || busy != 100 {
 		t.Fatalf("third reading = %v %v, want 100 against the second reading", busy, ok)
 	}
 }
@@ -92,12 +100,12 @@ func TestCPUBusyResamplesAfterStaleBaseline(t *testing.T) {
 	}}
 	var c cpuBusy
 	ctx := context.Background()
-	if _, ok := c.read(ctx, f); !ok {
+	if _, _, ok := c.read(ctx, f); !ok {
 		t.Fatal("first reading failed")
 	}
 	c.older.at = c.older.at.Add(-2 * cpuMaxWindow)
 	c.newer.at = c.newer.at.Add(-2 * cpuMaxWindow)
-	if busy, ok := c.read(ctx, f); !ok || busy != 0 {
+	if busy, _, ok := c.read(ctx, f); !ok || busy != 0 {
 		t.Fatalf("reading after a stale baseline = %v %v, want 0 from a fresh sample window", busy, ok)
 	}
 }

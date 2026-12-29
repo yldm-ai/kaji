@@ -255,7 +255,7 @@ func (n *NodesState) List() []Node {
 		if h.Disabled || (h.ServerID != "" && seen[h.ServerID]) {
 			continue
 		}
-		f := nodeFacts{reachable: h.Status == "online", connecting: h.Status == "connecting" || h.Status == "unknown"}
+		f := nodeFacts{reachable: h.Status == "online", connecting: h.Status == "connecting" || h.Status == "unknown" || h.Status == "busy"}
 		// Only a link that gave up is a failure, such as one to a daemon with another identity. One that is retried is offline.
 		if h.Status == "error" {
 			f.linkError = cmp.Or(h.Error, h.Status)

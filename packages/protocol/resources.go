@@ -22,6 +22,8 @@ type MachineStatus struct {
 	Cores int `json:"cores"`
 	// CPUBusyPercent is the share of all cores busy since the host's previous reading, a window of a quarter second to about a minute.
 	CPUBusyPercent *float64 `json:"cpuBusyPercent"`
+	// CPUStolenPercent is the part of CPUBusyPercent that a virtual machine wanted and did not get, because its host gave the time to others or a cloud machine has used up its CPU credits.
+	CPUStolenPercent *float64 `json:"cpuStolenPercent,omitempty"`
 	// Load1 is the one-minute load average; nil on Windows.
 	Load1 *float64 `json:"load1"`
 	// MemoryTotal and MemoryAvailable are bytes; available includes reclaimable cache.
@@ -78,6 +80,7 @@ func ParseMachineStatus(raw json.RawMessage) (MachineStatus, error) {
 	}
 	decode("cores", &out.Cores)
 	decode("cpuBusyPercent", &out.CPUBusyPercent)
+	decode("cpuStolenPercent", &out.CPUStolenPercent)
 	decode("load1", &out.Load1)
 	decode("memoryTotal", &out.MemoryTotal)
 	decode("memoryAvailable", &out.MemoryAvailable)

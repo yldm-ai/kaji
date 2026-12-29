@@ -8,11 +8,13 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"path"
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/hub"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/sync/singleflight"
 )
@@ -112,6 +114,8 @@ func (d *Daemon) collectFleetStatus() protocol.FleetStatus {
 				s = d.ownFleetStatus()
 			case p.Reason == protocol.PlacementOffline:
 				n.State, n.Error, n.Load = protocol.FleetOffline, h.Error, nil
+			case h.Status == hub.LinkBusy:
+				err = errors.New(h.Error)
 			default:
 				err = d.conn.links.Call(ctx, p.ID, protocol.MsgDaemonStatusReq, nil, &s)
 			}

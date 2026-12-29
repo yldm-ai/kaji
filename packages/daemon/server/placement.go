@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/cloud"
+	"github.com/yldm-ai/kaji/packages/daemon/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/placement"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -76,7 +77,7 @@ func (s placementSource) Hosts() []placement.Host {
 			continue
 		}
 		seen[h.ServerID] = true
-		out = append(out, placement.Host{ID: h.ID, ServerID: h.ServerID, Name: cmp.Or(h.Name, h.ID), Online: h.Status == "online"})
+		out = append(out, placement.Host{ID: h.ID, ServerID: h.ServerID, Name: cmp.Or(h.Name, h.ID), Online: h.Status == hub.LinkOnline, Busy: h.Status == hub.LinkBusy})
 	}
 	return out
 }
@@ -99,7 +100,7 @@ func (d *Daemon) loadReading(ctx context.Context) placement.Reading {
 	} else {
 		m = d.resources.Load(ctx)
 	}
-	r := placement.Reading{Cores: m.Cores, CPUPercent: m.CPUBusyPercent, Load1: m.Load1, Draining: d.restartHeld()}
+	r := placement.Reading{Cores: m.Cores, CPUPercent: m.CPUBusyPercent, CPUStolen: m.CPUStolenPercent, Load1: m.Load1, Draining: d.restartHeld()}
 	// The load average only stands in for an unknown CPU reading: it stays high for minutes after a burst, and on Linux it counts processes that wait for a disk, so it would close an idle host.
 	if r.CPUPercent == nil && m.Load1 != nil && m.Cores > 0 {
 		perCore := 100 * *m.Load1 / float64(m.Cores)

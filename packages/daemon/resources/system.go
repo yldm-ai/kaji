@@ -53,14 +53,14 @@ func (hostProvider) cpuTimes(ctx context.Context) (cpu.TimesStat, error) {
 }
 
 type cpuReading struct {
-	idle, total float64 // seconds
-	at          time.Time
+	idle, stolen, total float64 // seconds
+	at                  time.Time
 }
 
 func newCPUReading(t cpu.TimesStat, at time.Time) cpuReading {
 	// Linux already counts guest time in user and nice; on other systems both are zero.
 	total := t.Total() - t.Guest - t.GuestNice
-	return cpuReading{idle: t.Idle + t.Iowait, total: total, at: at}
+	return cpuReading{idle: t.Idle + t.Iowait, stolen: t.Steal, total: total, at: at}
 }
 
 // busyPercentSince returns the share of CPU time that was not idle between two readings.
@@ -73,6 +73,14 @@ func (r cpuReading) busyPercentSince(prev cpuReading) (float64, bool) {
 	return min(100, max(0, busy)), true
 }
 
+// stolenPercentSince returns the share of CPU time between two readings that programs wanted and the hypervisor gave to others.
+func (r cpuReading) stolenPercentSince(prev cpuReading) float64 {
+	if r.total <= prev.total {
+		return 0
+	}
+	return min(100, max(0, 100*(r.stolen-prev.stolen)/(r.total-prev.total)))
+}
+
 // cpuBusy turns cumulative CPU counters into a busy percent without blocking: each reading is compared with a baseline at least cpuMinWindow old, kept from earlier readings. Only when no baseline from the last cpuMaxWindow exists does a reading wait cpuSampleWindow for a second counter reading.
 type cpuBusy struct {
 	mu sync.Mutex
@@ -80,31 +88,36 @@ type cpuBusy struct {
 	older, newer cpuReading
 }
 
-func (c *cpuBusy) read(ctx context.Context, sys provider) (float64, bool) {
+func (c *cpuBusy) read(ctx context.Context, sys provider) (busy, stolen float64, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	t, err := sys.cpuTimes(ctx)
 	if err != nil {
-		return 0, false
+		return 0, 0, false
 	}
 	now := newCPUReading(t, time.Now())
 	if c.newer.at.IsZero() || now.at.Sub(c.newer.at) > cpuMaxWindow {
 		select {
 		case <-ctx.Done():
-			return 0, false
+			return 0, 0, false
 		case <-time.After(cpuSampleWindow):
 		}
 		t, err := sys.cpuTimes(ctx)
 		if err != nil {
-			return 0, false
+			return 0, 0, false
 		}
 		c.older, c.newer = now, newCPUReading(t, time.Now())
-		return c.newer.busyPercentSince(c.older)
+		return c.newer.since(c.older)
 	}
 	if now.at.Sub(c.newer.at) >= cpuMinWindow {
 		c.older, c.newer = c.newer, now
 	}
-	return now.busyPercentSince(c.older)
+	return now.since(c.older)
+}
+
+func (r cpuReading) since(prev cpuReading) (busy, stolen float64, ok bool) {
+	busy, ok = r.busyPercentSince(prev)
+	return busy, r.stolenPercentSince(prev), ok
 }
 
 // readLoad1 reads the one-minute load average. Windows keeps none: gopsutil emulates one there with a background sampler that reads zero for its first minute, so the pressure rule uses CPU busy instead.
