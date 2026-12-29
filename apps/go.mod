@@ -20,6 +20,7 @@ require (
 	github.com/elastic/go-freelru v0.16.0
 	github.com/firede/limu v0.5.2
 	github.com/getsentry/sentry-go v0.50.1
+	github.com/go-json-experiment/json v0.0.0-20260820222146-c27c302e5fc3
 	github.com/google/uuid v1.6.0
 	github.com/jackmordaunt/icns/v3 v3.0.1
 	github.com/kardianos/xls v0.1.0
@@ -141,6 +142,7 @@ require (
 	github.com/cli/go-gh/v2 v2.17.1 // indirect
 	github.com/cli/safeexec v1.0.1 // indirect
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
+	github.com/cloudflare/ahocorasick v0.0.0-20240916140611-054963ec9396 // indirect
 	github.com/cloudflare/cloudflare-go/v7 v7.16.0 // indirect
 	github.com/containerd/errdefs v1.0.0 // indirect
 	github.com/containerd/errdefs/pkg v0.3.0 // indirect
@@ -173,7 +175,6 @@ require (
 	github.com/gaissmai/bart v0.29.0 // indirect
 	github.com/gdamore/encoding v1.0.1 // indirect
 	github.com/gdamore/tcell/v3 v3.6.0 // indirect
-	github.com/go-json-experiment/json v0.0.0-20260820222146-c27c302e5fc3 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
