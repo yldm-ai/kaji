@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { GITHUB_URL } from "../../data/releases";
 import type { PagePath } from "../../i18n";
 import { KajiMark } from "../brand/KajiMark";
-import { pill } from "../ui/Button";
+import { button } from "../ui/Button";
 import { CloseIcon, MenuIcon } from "../ui/icons";
 import { LanguageMenu } from "./LanguageMenu";
 import { PageLink } from "./PageLink";
@@ -23,18 +23,18 @@ export function Navbar() {
     { page: "/cli", label: t.nav.cli },
   ];
   const linkClass =
-    "flex min-h-10 items-center rounded-full px-4 font-medium text-moon transition-colors hover:bg-white/10 hover:text-white aria-[current=page]:text-white aria-[current=page]:bg-white/10";
+    "flex min-h-10 items-center rounded-lg px-3 font-medium text-ink-soft transition-colors hover:text-ink aria-[current=page]:bg-mist aria-[current=page]:text-ink";
 
   return (
     <header
-      className="sticky top-0 z-30 bg-night-950 text-white"
+      className="sticky top-0 z-30 border-b border-line bg-white"
       onKeyDown={(event) => {
         if (event.key === "Escape" && open && !(event.target as Element).closest("details")) close();
       }}
     >
       <a
         href="#content"
-        className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-40 focus:rounded-full focus:bg-white focus:px-4 focus:py-2 focus:text-ink"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-40 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-ink"
       >
         {t.nav.skip}
       </a>
@@ -42,7 +42,7 @@ export function Navbar() {
         <PageLink
           page="/"
           onClick={() => setOpen(false)}
-          className="mr-3 flex min-h-10 items-center gap-2 font-display text-xl font-semibold tracking-tight"
+          className="mr-3 flex min-h-10 items-center gap-2 text-xl font-semibold tracking-tight"
         >
           <KajiMark className="h-7 w-7" />
           Kaji
@@ -59,7 +59,7 @@ export function Navbar() {
           <a
             href={GITHUB_URL}
             aria-label="GitHub"
-            className="hidden size-10 place-items-center rounded-full text-moon transition-colors hover:bg-white/10 hover:text-white sm:grid"
+            className="hidden size-10 place-items-center rounded-lg text-ink-soft transition-colors hover:text-ink sm:grid"
           >
             <span
               className="brand-svg block shrink-0 size-5"
@@ -68,7 +68,7 @@ export function Navbar() {
             />
           </a>
           <div className="ml-1 hidden sm:block">
-            <PageLink page="/download" className={pill("white", "md")}>
+            <PageLink page="/download" className={button("primary", "md")}>
               {t.nav.download}
             </PageLink>
           </div>
@@ -79,7 +79,7 @@ export function Navbar() {
             aria-controls="mobile-nav"
             aria-label={open ? t.nav.close : t.nav.menu}
             onClick={() => setOpen((value) => !value)}
-            className="grid size-11 cursor-pointer place-items-center rounded-full hover:bg-white/10 md:hidden"
+            className="grid size-11 cursor-pointer place-items-center rounded-lg hover:bg-mist md:hidden"
           >
             {open ? <CloseIcon /> : <MenuIcon />}
           </button>
@@ -88,7 +88,7 @@ export function Navbar() {
       <div
         id="mobile-nav"
         hidden={!open}
-        className="max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-t border-white/10 md:hidden"
+        className="max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-t border-line md:hidden"
       >
         <div className="wrap flex flex-col gap-1 py-3">
           {[...links, { page: "/download" as const, label: t.nav.download }].map((link) => (

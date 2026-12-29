@@ -64,12 +64,25 @@ export const zhHans: Messages = {
       download: "下载 {platform} 版",
       downloadAny: "下载 Kaji",
       platforms: "支持 macOS 和 Linux",
-      imageAlt: "Kaji 工作区，包含会话列表、智能体对话和项目文件",
+      imageAlt: "Kaji 工作区，左边是 Claude Code 的对话，旁边是 Codex 的审查，还有一个等待批准的请求",
     },
     agents: {
       title: "直接用你\u200b现有的智能体",
       text: "Kaji 运行的是你电脑上已经装好的工具，用的也是你自己的账号。",
       more: "查看各智能体支持的功能",
+    },
+    task: {
+      title: "跟着一个任务，\u200b从交代到合并",
+    },
+    ask: {
+      title: "说出你想要什么",
+      text: "选一个智能体，写下任务。完成后，你能看到它改了哪些文件、运行了哪些命令、花了多长时间。",
+      points: [
+        "给任务一个单独的 worktree，你自己的工作目录保持原样。",
+        "下一条消息可以排队等候、加入正在进行的一轮，或者打断它。",
+        "退出应用后，会话也可以继续运行。",
+      ],
+      imageAlt: "要求限制公开 API 的消息，以及 Claude Code 的回答和它改动的文件",
     },
     crew: {
       title: "智能体能互相帮忙",
@@ -79,10 +92,10 @@ export const zhHans: Messages = {
         "竞技场让几个智能体在各自的 worktree 里做同一个任务，你挑最满意的结果合并。",
         "机器人记得你的项目，会把编码工作交给其他智能体。",
       ],
-      imageAlt: "Claude Code 的对话，旁边是 Codex 对它的审查",
+      imageAlt: "Codex 对 Claude Code 工作的审查",
     },
     review: {
-      title: "看清每一轮\u200b改了什么",
+      title: "逐轮审查，\u200b然后合并",
       text: "每一轮开始前和结束后，Kaji 都会保存 Git 快照。你可以单独打开某一轮的 diff，在代码行上写评论，再发回给智能体。方向不对，就回退文件或对话，也可以两者一起回退。",
       points: [
         "可以另派一个审查智能体，按仓库里写好的规则检查改动。",

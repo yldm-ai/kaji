@@ -1,43 +1,47 @@
 # Kaji website design system
 
-The language is adapted from the Gamma analysis in [awesome-design-md](https://github.com/VoltAgent/awesome-design-md) (analysis by getdesign.md, https://getdesign.md/license): a page reads as one trip through a sky, from a starry night through daylight to dusk. It fits Kaji because Skyport, the world of Kaji Studio, already uses navy star charts and gold compasses. Only the language is borrowed. Logos, artwork and copy are Kaji's own.
+The language is adapted from the GitHub analysis in [awesome-design-md](https://github.com/VoltAgent/awesome-design-md) (analysis by getdesign.md, https://getdesign.md/license): a white sheet ruled with hairlines, large plain headlines and one colour for what can be pressed. It fits Kaji because the product is a dense, dark window, which stands out on a quiet page. Only the language is borrowed. The logo, colours, images and copy are Kaji's own.
 
 ## Colour
 
 Tokens live in `src/styles.css` under `@theme`. Use the tokens, never raw hex values in components.
 
-| Token                    | Value                           | Use                                                                    |
-| ------------------------ | ------------------------------- | ---------------------------------------------------------------------- |
-| `night-950`, `night-700` | `#04112b`, `#123a86`            | Hero, footer and frames around product images                          |
-| `royal`                  | `#0540ad`                       | Primary pills and links on light bands                                 |
-| `azure`                  | `#2c88f7`                       | Middle stop of the hero gradient, focus rings on dark                  |
-| `ice`, `pale`, `frost`   | `#ebf3fe`, `#d0e6fe`, `#f3f8fe` | Daylight bands and soft fills                                          |
-| `ink`, `ink-soft`        | `#002253`, `#44587a`            | Text on light bands. Never pure black                                  |
-| `star`                   | `#ffd88a`                       | Kaji's compass gold. Night bands only, for the compass and small marks |
+| Token               | Value                | Use                                                                        |
+| ------------------- | -------------------- | -------------------------------------------------------------------------- |
+| `blue`, `blue-deep` | `#2456d6`, `#1a43ad` | Primary buttons and their hover, links, step numbers, the closing band     |
+| `sky`               | `#86aeff`            | The ground behind the first product image. Nothing else                    |
+| `tray`              | `#dfe8fd`            | The ground behind the other product images, hovered parts                  |
+| `mist`              | `#f4f6fa`            | Soft bands, commands, the current page in the navigation                   |
+| `line`              | `#dce1ea`            | Hairlines                                                                  |
+| `ink`, `ink-soft`   | `#14171d`, `#545c6a` | Text on light ground                                                       |
+| `night`, `moon`     | `#12151b`, `#b3bbc9` | The board, Skyport's images and the footer, and the secondary text on them |
 
-The site has one appearance. Night and day are places on the page, not user themes.
+`night` is the ground of Kaji's icon, and the blues come from its mark. The site has one appearance.
 
 ## Type
 
-- Display: Outfit, weight 500–600, tracking -0.02em. Used for `h1`–`h3` only.
-- Text: Figtree, weight 450–600.
+- Figtree, for headlines (600, tracking -0.03em) and text (450–600). It is self-hosted through Fontsource (SIL Open Font License).
 - Code: the system monospace stack.
 - Chinese and Japanese use the system fonts with normal tracking.
 
-Both fonts are self-hosted through Fontsource (SIL Open Font License).
+## Layout
 
-## Shape and depth
+- Twelve columns in a 78rem wrap. A headline takes seven, and what explains it takes five beside it, aligned to its last line. Below 64rem they stack.
+- Everything starts at the left edge. Nothing is centred except an image in its tray.
+- Hairlines separate items of a list. A line in `ink` starts a new step.
+- The home page follows one task. Its steps are numbered because they happen in that order; do not number anything else for looks.
 
-- Every button is a pill, 40–52px tall. White pill on night, royal pill on day.
-- Product images use `Shot` with `rounded-xl sm:rounded-2xl`, and `shadow-day` on light bands or `shadow-frame` on night bands. Both shadows include the hairline ring. The Star Gate picture on the Skyport page is full-bleed and has no frame.
-- Bands are full width and flat. Dividers are hairlines.
+## Shape
+
+- Buttons are 40–48px tall with 8px corners. Trays and panels have 12px corners.
+- Only product images in a tray cast a shadow (`shadow-window`), and the language menu (`shadow-menu`).
 
 ## Product images
 
-Images are real captures from Kaji's UI scenarios with demo data. They show the desktop app without the skin of Kaji Studio; only the Skyport page, which is about Studio, shows Studio. Do not draw imitations of the interface. Capture them again when the interface changes, run `scripts/shots.sh`.
+- Images are real captures from Kaji's UI scenarios with demo data. They show the desktop app without the skin of Kaji Studio; only the Skyport page, which is about Studio, shows Studio. Do not draw imitations of the interface.
+- The text in an image has to be readable at the size it is shown. Crop to the part that the text beside it is about, and give an image whose crop is still too wide for a phone a `phone` version.
+- Capture them again when the interface changes, run `scripts/shots.sh`.
 
 ## Motion
 
-- The hero compass turns slowly.
-- No scroll-triggered fades: content is visible without JavaScript.
-- `prefers-reduced-motion` stops all of it.
+None, apart from colour changes on hover.

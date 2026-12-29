@@ -66,12 +66,26 @@ export const en = {
       download: "Download for {platform}",
       downloadAny: "Download Kaji",
       platforms: "For macOS and Linux.",
-      imageAlt: "A Kaji workspace with the list of sessions, the chat with an agent and the files of the project",
+      imageAlt:
+        "A Kaji workspace with Claude Code's chat, Codex's review next to it and a request that waits for approval",
     },
     agents: {
       title: "Use the agents you already have",
       text: "Kaji runs the tools installed on your computer, with your own accounts.",
       more: "See what works with each agent",
+    },
+    task: {
+      title: "Follow one task from request to merge",
+    },
+    ask: {
+      title: "Say what you want",
+      text: "Pick an agent and write the task. When it is done, you see which files it changed, which commands it ran and how long it took.",
+      points: [
+        "Give the task a worktree of its own, and your checkout stays as it is.",
+        "Queue the next message, add it to the running turn or interrupt.",
+        "Sessions can go on after you quit the app.",
+      ],
+      imageAlt: "A request to limit the public API and the answer of Claude Code, with the files it changed",
     },
     crew: {
       title: "Agents can ask each other for help",
@@ -81,10 +95,10 @@ export const en = {
         "Arena gives several agents the same task in separate worktrees, and you merge the result you like best.",
         "Bots remember your projects and pass coding work on to other agents.",
       ],
-      imageAlt: "Claude Code's chat next to Codex's review of its work",
+      imageAlt: "Codex's review of the work of Claude Code",
     },
     review: {
-      title: "See what each turn changed",
+      title: "Review each turn, then merge",
       text: "Kaji takes a Git snapshot before and after every turn. Open the diff of a single turn, comment on a line and send your comments back to the agent. If it went the wrong way, rewind the files, the conversation or both.",
       points: [
         "A separate review agent can check the work against rules kept in your repository.",

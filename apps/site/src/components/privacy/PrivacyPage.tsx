@@ -7,7 +7,7 @@ export function PrivacyPage() {
   return (
     <>
       <PageHeader title={title}>
-        <p className="text-lg leading-relaxed text-moon">{lead}</p>
+        <p className="text-lg leading-relaxed text-ink-soft">{lead}</p>
       </PageHeader>
       <div className="wrap py-16 sm:py-20">
         <div className="max-w-[44rem] space-y-10">

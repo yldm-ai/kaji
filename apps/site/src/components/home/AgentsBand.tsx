@@ -18,31 +18,32 @@ const HOME_AGENTS = [
 export function AgentsBand() {
   const { t } = useSite();
   return (
-    <section className="bg-white py-20 sm:py-24">
-      <div className="wrap grid gap-10 lg:grid-cols-[1fr_1.45fr] lg:items-center lg:gap-16">
-        <div>
-          <h2 className="text-3xl leading-tight font-semibold sm:text-[2.5rem]">{t.home.agents.title}</h2>
-          <p className="mt-4 text-lg leading-relaxed text-ink-soft">{t.home.agents.text}</p>
+    <section className="wrap py-20 sm:py-28">
+      <div className="grid gap-x-10 gap-y-4 lg:grid-cols-12 lg:items-end">
+        <h2 className="text-3xl leading-tight font-semibold sm:text-[2.5rem] lg:col-span-7">{t.home.agents.title}</h2>
+        <div className="lg:col-span-5">
+          <p className="text-lg leading-relaxed text-ink-soft">{t.home.agents.text}</p>
           <PageLink
             page="/agents"
-            className="mt-5 inline-flex min-h-11 items-center gap-2 font-semibold text-royal underline-offset-4 hover:underline"
+            className="mt-2 inline-flex min-h-11 items-center gap-2 font-semibold text-blue underline-offset-4 hover:underline"
           >
             {t.home.agents.more}
             <ArrowIcon className="size-[1.125rem]" />
           </PageLink>
         </div>
-        <ul className="flex flex-wrap gap-2.5">
-          {HOME_AGENTS.map((agent) => (
-            <li
-              key={agent.id}
-              className="flex min-h-12 items-center gap-2.5 rounded-full bg-frost pr-5 pl-4 font-medium ring-1 ring-line ring-inset"
-            >
-              <HomeBrandMark id={agent.mark ?? agent.id} className="size-5" />
-              {agent.name}
-            </li>
-          ))}
-        </ul>
       </div>
+      {/* Every cell draws its right and bottom line, and the list the other two. */}
+      <ul className="mt-10 grid grid-cols-2 border-t border-l border-line lg:grid-cols-7">
+        {HOME_AGENTS.map((agent) => (
+          <li
+            key={agent.id}
+            className="flex min-h-14 items-center gap-2.5 border-r border-b border-line px-4 font-medium lg:min-h-28 lg:flex-col lg:items-start lg:justify-between lg:p-4"
+          >
+            <HomeBrandMark id={agent.mark ?? agent.id} className="size-5 lg:size-6" />
+            {agent.name}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

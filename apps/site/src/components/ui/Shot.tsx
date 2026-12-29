@@ -4,6 +4,8 @@ export interface ShotSource {
   large: string;
   width: number;
   height: number;
+  /** The part that is still readable at the width of a phone. */
+  phone?: { src: string; width: number; height: number };
 }
 
 interface ShotProps {
@@ -16,18 +18,22 @@ interface ShotProps {
 }
 
 export function Shot({ source, alt, sizes, eager = false, className = "" }: ShotProps) {
+  const { phone } = source;
   return (
-    <img
-      src={source.large}
-      srcSet={`${source.small} ${Math.round(source.width / 2)}w, ${source.large} ${source.width}w`}
-      sizes={sizes}
-      width={source.width}
-      height={source.height}
-      alt={alt}
-      loading={eager ? "eager" : "lazy"}
-      fetchPriority={eager ? "high" : undefined}
-      decoding="async"
-      className={`h-auto w-full ${className}`}
-    />
+    <picture>
+      {phone ? <source media="(width < 40rem)" srcSet={phone.src} width={phone.width} height={phone.height} /> : null}
+      <img
+        src={source.large}
+        srcSet={`${source.small} ${Math.round(source.width / 2)}w, ${source.large} ${source.width}w`}
+        sizes={sizes}
+        width={source.width}
+        height={source.height}
+        alt={alt}
+        loading={eager ? "eager" : "lazy"}
+        fetchPriority={eager ? "high" : undefined}
+        decoding="async"
+        className={`h-auto w-full ${className}`}
+      />
+    </picture>
   );
 }
