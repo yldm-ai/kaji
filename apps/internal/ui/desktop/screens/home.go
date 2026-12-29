@@ -223,7 +223,8 @@ func homeBody(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Node 
 		}
 	})
 	colors := ui.ColorsOf(cx)
-	motion.Reflow(cx, func() { app.Home.HostFilter.Get() })
+	ref := new(core.Ref)
+	motion.Reflow(cx, ref, func() { app.Home.HostFilter.Get() })
 	showDetail := core.NewMemo(cx, func() bool {
 		if cx.Env().Window().Width < homeDetailMinWidth {
 			return false
@@ -246,6 +247,7 @@ func homeBody(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Node 
 	cx.Cleanup(func() { app.Home.DetailShown.Set(false) })
 	tallWindow := core.NewMemo(cx, func() bool { return cx.Env().Window().Height > 740 })
 	return core.View{
+		Ref:   ref,
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			core.View{

@@ -596,7 +596,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 	}
 
 	rootStyle.Animated = motion.Swap(cx, func() { app.ExplorerTab.Get() })
-	motion.Reflow(cx, func() { renamingPath.Get(); creatingKind.Get(); addingFolder.Get() })
+	ref := new(core.Ref)
+	motion.Reflow(cx, ref, func() { renamingPath.Get(); creatingKind.Get(); addingFolder.Get() })
 	dragEnter, dragLeave, dropFiles := drop.into("")
 	// A mouse drags a row, where a finger scrolls.
 	desktop := cx.Env().Idiom() == core.IdiomDesktop
@@ -632,6 +633,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		onPoint: pointAt,
 	}
 	panel := core.View{
+		Ref:             ref,
 		TestID:          "right-explorer",
 		Style:           rootStyle,
 		OnFileDragEnter: dragEnter,

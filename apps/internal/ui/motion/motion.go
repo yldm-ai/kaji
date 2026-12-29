@@ -52,10 +52,13 @@ func Swap(cx *core.Scope, track func()) *core.AnimatedStyle {
 	}
 }
 
-// Layout animations apply to the whole commit. Move surviving views only, since a disclosure can change in the same commit as navigation and a deletion transition would retain the previous screen over the new one.
-func Reflow(cx *core.Scope, track func()) {
+// Reflow animates layout changes in ref and what they push or resize around it. Move surviving views only, since a disclosure can change in the same commit as navigation and a deletion transition would retain the previous screen over the new one.
+func Reflow(cx *core.Scope, ref *core.Ref, track func()) {
 	onChange(cx, track, func() {
-		cx.AnimateLayout(core.LayoutAnimation{
+		if ref == nil {
+			return
+		}
+		ref.AnimateLayout(core.LayoutAnimation{
 			Update: &core.LayoutTransition{Curve: core.LayoutEaseInEaseOut, Duration: reflowDuration},
 		})
 	})
@@ -66,7 +69,17 @@ type Reveal core.Show
 
 func (r Reveal) Render(cx *core.Scope) core.Node {
 	visible := core.NewMemo(cx, r.When)
-	Reflow(cx, func() { visible.Get() })
+	ref := new(core.Ref)
+	Reflow(cx, ref, func() { visible.Get() })
 	r.When = visible.Get
-	return core.Show(r)
+	return core.View{
+		Ref: ref,
+		StyleFunc: func() core.Style {
+			if !visible.Get() && r.Else == nil {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{}
+		},
+		Children: []core.Node{core.Show(r)},
+	}
 }

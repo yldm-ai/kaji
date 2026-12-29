@@ -214,7 +214,8 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 	idle := func() bool { return !open() }
 	// The first partial result replaces the idle button. Keep speech on the composer's scope through that swap.
 	mic := func(button *core.Scope) core.Node { return c.mic(button, cx) }
-	motion.Reflow(cx, func() { open() })
+	ref := new(core.Ref)
+	motion.Reflow(cx, ref, func() { open() })
 	fit := c.fit(cx)
 	plus := func(cx *core.Scope) core.Node {
 		return phone.IconButton{TestID: "composer-add", Icon: lucide.Plus, Size: 24, Tint: colors.Text, Label: func() string { return locales.ComposerAttach(cx) }, OnPress: func() { c.adding.Set(true) }}
@@ -222,7 +223,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 	height := navigation.Of(app.Shell).ComposerHeight
 	cx.Cleanup(func() { height.Set(0); c.t.covering.Set(0) })
 	// It floats over the end of the transcript, which blurs toward the screen's edge under it.
-	return core.View{TestID: "session-composer", PointerEvents: core.PointerEventsBoxNone, EdgeBar: core.EdgeBar{Scroll: c.t.Conv.Scroll(), Side: core.SideBottom}, OnLayout: func(b core.Bounds) {
+	return core.View{Ref: ref, TestID: "session-composer", PointerEvents: core.PointerEventsBoxNone, EdgeBar: core.EdgeBar{Scroll: c.t.Conv.Scroll(), Side: core.SideBottom}, OnLayout: func(b core.Bounds) {
 		c.width.Set(b.Size.Width)
 		height.Set(b.Size.Height)
 		c.t.covering.Set(b.Size.Height)
