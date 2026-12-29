@@ -1708,6 +1708,8 @@ speechRefused:
   message: "Kajiにはマイクまたは音声認識の使用が許可されていません。"
 speechNotHeard:
   message: "何も聞き取れませんでした。"
+speechIncomplete:
+  message: "聞き取れなかった部分がある可能性があります。入力内容をご確認ください。"
 speechFailed:
   message: "音声認識が止まりました。もう一度お試しください。"
 voiceDictationFallback:

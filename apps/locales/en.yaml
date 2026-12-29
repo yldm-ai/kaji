@@ -1754,6 +1754,8 @@ speechRefused:
   message: "Kaji may not use the microphone or speech recognition."
 speechNotHeard:
   message: "Nothing was heard."
+speechIncomplete:
+  message: "Some words may be missing. Check the text."
 speechFailed:
   message: "Speech recognition stopped working. Try again."
 voiceDictationFallback:

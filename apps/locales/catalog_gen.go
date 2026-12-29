@@ -2588,6 +2588,7 @@ const (
 	textVoiceListeningToast
 	textSpeechRefused
 	textSpeechNotHeard
+	textSpeechIncomplete
 	textSpeechFailed
 	textVoiceDictationFallback
 	textVoiceStateThinking
@@ -7226,6 +7227,7 @@ var keyOfText = [numTexts]string{
 	"voiceListeningToast",
 	"speechRefused",
 	"speechNotHeard",
+	"speechIncomplete",
 	"speechFailed",
 	"voiceDictationFallback",
 	"voiceStateThinking",
@@ -11862,6 +11864,7 @@ Listening…
 Listening… speak into your microphone
 Kaji may not use the microphone or speech recognition.
 Nothing was heard.
+Some words may be missing. Check the text.
 Speech recognition stopped working. Try again.
 Speech recognition can't start on this device. Choose “Server (Whisper)” or set a speech to text address in Settings > Voice.
 Thinking…
@@ -16498,6 +16501,7 @@ Arena…
 聞き取り中…マイクに向かって話してください
 Kajiにはマイクまたは音声認識の使用が許可されていません。
 何も聞き取れませんでした。
+聞き取れなかった部分がある可能性があります。入力内容をご確認ください。
 音声認識が止まりました。もう一度お試しください。
 このデバイスでは音声認識を開始できません。「設定 > 音声」で「サーバー（Whisper）」を選ぶか、文字起こしの接続先を設定してください。
 思考中…
@@ -21134,6 +21138,7 @@ Arena…
 正在聆听…请对着麦克风说话
 Kaji 没有麦克风或语音识别的权限。
 没有听到声音。
+听写可能有遗漏，请核对文字。
 语音识别中断了，请再试一次。
 此设备无法启动语音识别。请在“设置 > 语音”中选择“服务端（Whisper）”，或设置语音转文字接口地址。
 思考中…
@@ -41586,6 +41591,13 @@ func SpeechNotHeard(cx *core.Scope) string { return textFor(cx, textSpeechNotHea
 
 // SpeechNotHeard is the package's SpeechNotHeard in the language of msgs.
 func (msgs Messages) SpeechNotHeard() string { return msgs.text(textSpeechNotHeard) }
+
+// SpeechIncomplete says "Some words may be missing. Check the text."
+// in the language the app shows under cx.
+func SpeechIncomplete(cx *core.Scope) string { return textFor(cx, textSpeechIncomplete) }
+
+// SpeechIncomplete is the package's SpeechIncomplete in the language of msgs.
+func (msgs Messages) SpeechIncomplete() string { return msgs.text(textSpeechIncomplete) }
 
 // SpeechFailed says "Speech recognition stopped working. Try again."
 // in the language the app shows under cx.
