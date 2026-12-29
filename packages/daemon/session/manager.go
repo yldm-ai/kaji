@@ -131,6 +131,8 @@ type liveSession struct {
 	reattachHeld bool
 	// turnStartedAt is when the latest turn started (zero until one starts in this daemon), so a finished notification can tell whether the workspace status changed during it (see mute.go).
 	turnStartedAt time.Time
+	// parked is set when the session is archived, until somebody speaks to it: what waits in its queue then does not start by itself (see queueParkedLocked).
+	parked bool
 	// sink is the one of the latest turn; it can hold text that is not saved yet (see stream_text.go).
 	sink *managerSink
 	// steered are the messages put into steerCh, which is nil while the running turn takes none.
@@ -309,6 +311,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			askedBefore:     askedBefore,
 			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
 			reattaching:     live,
+			parked:          a.Archived,
 		}
 		if a.Labels[stoppedLabel] != "" {
 			m.stops.set(a.ID, true)
@@ -1835,8 +1838,8 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	if switchFrom != "" {
 		switchResumed = m.applyProviderSwitchLocked(la, switchFrom, m.handoffBudgetTokens(la.snap.Provider, la.snap.Model))
 	}
-	// A restart hold leaves the queue waiting for the end of the hold; the session is recorded only where the queue would have run now, so a failed turn keeps its queue as it does without a hold.
-	held := m.turnsHeldLocked(la)
+	// A restart hold leaves the queue waiting for the end of the hold, and an archived session for its return; the session is recorded only where the queue would have run now, so a failed turn keeps its queue as it does without a hold.
+	held := m.turnsHeldLocked(la) || la.queueParkedLocked()
 	if !stalled && turnErr != nil && m.queueOverflowCompactionLocked(la, compactIn, turnID, turnErr) {
 		// The context window overflowed: the queued compaction runs next and the prompt is sent again after it, so the turn settles as handed over rather than failed.
 		turnErr = nil
@@ -2269,7 +2272,7 @@ func (m *Manager) archive(sessionID string, archived bool, source string) (proto
 	if back {
 		la.snap.Finish = &protocol.SessionFinish{At: time.Now().UTC(), Restored: true}
 	}
-	la.snap.Archived = archived
+	la.snap.Archived, la.parked = archived, archived
 	if archived {
 		la.snap.WaitingOn = nil
 		la.cancelUsageResumeLocked()

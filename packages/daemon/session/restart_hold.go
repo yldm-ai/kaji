@@ -80,6 +80,9 @@ func (m *Manager) noteHeld(sessionID string) {
 // turnsHeldLocked reports whether la may not start a turn now: a restart hold is in effect, the daemon closes, or the work its worker did while no daemon ran is still being applied. Caller holds la.mu.
 func (m *Manager) turnsHeldLocked(la *liveSession) bool { return m.TurnsHeld() || la.reattaching }
 
+// queueParkedLocked reports whether the queue of la waits until the session comes back from the archive (resumeUnarchived), because nobody has spoken to it since it was archived. Its worktree may be gone. Caller holds la.mu.
+func (la *liveSession) queueParkedLocked() bool { return la.snap.Archived && la.parked }
+
 // noteHeldLocked records that la holds prompts for the end of what holds them. Caller holds la.mu.
 func (m *Manager) noteHeldLocked(la *liveSession) {
 	if la.reattaching {

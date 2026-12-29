@@ -121,6 +121,7 @@ func (m *Manager) promoteQueued(sessionID, callerID, messageID string) (protocol
 		return protocol.SessionSnapshot{}, errSenderStopped
 	}
 	// Sending it now counts like a new message.
+	la.parked = false
 	m.liftStopLocked(la)
 	// Put promoted message at the front so aborting the current turn dispatches it next if running.
 	la.snap.QueuedMessages = append([]protocol.QueuedMessage{*target}, next...)

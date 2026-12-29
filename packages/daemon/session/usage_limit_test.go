@@ -433,3 +433,55 @@ func TestUsageLimitContinuesSoonAfterASleep(t *testing.T) {
 		}
 	})
 }
+
+// A limit that a turn reaches after somebody chose another model for the session is recorded only when the chosen one has reached it too. Waiting for the other would keep the session from working for hours, and what it waits for is not its limit.
+func TestAModelChosenDuringATurnHasItsOwnLimit(t *testing.T) {
+	soon, later := time.Now().Add(2*time.Hour).UTC().Truncate(time.Second), time.Now().Add(90*time.Hour).UTC().Truncate(time.Second)
+	shared := protocol.UsageMetric{ID: "five_hour", UsedPercent: 100, ResetAt: soon.Format(time.RFC3339)}
+	opus := protocol.UsageMetric{ID: "weekly_opus", UsedPercent: 100, ResetAt: later.Format(time.RFC3339), Model: "opus"}
+	for _, c := range []struct {
+		name            string
+		provider, model string
+		windows         []protocol.UsageMetric
+		want            time.Time
+	}{
+		{name: "nothing chosen", windows: []protocol.UsageMetric{opus}, want: later},
+		{name: "a model outside of the window", model: "sonnet", windows: []protocol.UsageMetric{opus}},
+		{name: "a model in the same window", model: "sonnet", windows: []protocol.UsageMetric{shared, opus}, want: soon},
+		{name: "windows nobody knows", model: "sonnet", want: later},
+		{name: "another provider", provider: "demo", windows: []protocol.UsageMetric{shared}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			mgr, sp, _ := newOrchestrationManager(t)
+			mgr.SetUsageWindows(func(provider string) []protocol.UsageMetric {
+				if provider != "scripted" {
+					return nil
+				}
+				return c.windows
+			})
+			ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "scripted", Model: "opus"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sp.gate(ag.ID)
+			sp.failWith(ag.ID, &providers.UsageLimitError{Message: "You've hit your limit", ResetAt: later})
+			if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "work"}); err != nil {
+				t.Fatal(err)
+			}
+			<-sp.started
+			if c.provider != "" || c.model != "" {
+				if _, err := mgr.Update(protocol.UpdateSessionRequest{SessionID: ag.ID, Provider: c.provider, Model: c.model}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sp.release(ag.ID)
+			s := waitSession(t, mgr, ag.ID, func(s protocol.SessionSnapshot) bool { return s.Status == protocol.SessionStatusError })
+			switch lim := s.UsageLimit; {
+			case c.want.IsZero() && lim != nil:
+				t.Fatalf("the limit of the model before is recorded: %+v", lim)
+			case !c.want.IsZero() && (lim == nil || lim.ResetAt == nil || !lim.ResetAt.Equal(c.want)):
+				t.Fatalf("limit = %+v, want a reset at %v", lim, c.want)
+			}
+		})
+	}
+}
