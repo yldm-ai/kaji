@@ -219,7 +219,7 @@ func TestAndroidButtons(t *testing.T) {
 
 func TestTinydroidTurnInstallAndLogcat(t *testing.T) {
 	var calls []string
-	rotation := "lock 0\n"
+	rotation, setting := "lock 0\n", ""
 	a := newADB()
 	a.path = func() string { return "adb" }
 	a.run = func(_ context.Context, _ string, args ...string) ([]byte, error) {
@@ -231,7 +231,13 @@ func TestTinydroidTurnInstallAndLogcat(t *testing.T) {
 			return []byte("Physical size: 1080x2400\n"), nil
 		case line == "-s 127.0.0.1:5555 shell wm user-rotation":
 			calls = append(calls, line)
+			if rotation == "" {
+				return nil, errors.New("adb: Unknown command: user-rotation")
+			}
 			return []byte(rotation), nil
+		case line == "-s 127.0.0.1:5555 shell settings get system user_rotation":
+			calls = append(calls, line)
+			return []byte(setting), nil
 		case strings.HasPrefix(line, "-s 127.0.0.1:5555 shell wm set-user-rotation "):
 			calls = append(calls, line)
 			return nil, nil
@@ -277,6 +283,16 @@ func TestTinydroidTurnInstallAndLogcat(t *testing.T) {
 		"-s 127.0.0.1:5555 shell wm set-user-rotation lock 1",
 	}) {
 		t.Fatalf("turn calls = %q", calls)
+	}
+	calls = nil
+
+	// The wm of Android 11 sets the rotation and does not tell it.
+	rotation, setting = "", "1\n"
+	if err := dev.Press(protocol.RemoteDeviceTurn); err != nil {
+		t.Fatalf("Press(turn): %v", err)
+	}
+	if last := calls[len(calls)-1]; last != "-s 127.0.0.1:5555 shell wm set-user-rotation lock 2" {
+		t.Fatalf("the second turn: %q", last)
 	}
 	calls = nil
 

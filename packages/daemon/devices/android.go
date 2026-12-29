@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -118,13 +120,15 @@ func (a *adb) devices() []device {
 	var list []device
 	for _, at := range parseDevices(string(out)) {
 		d := a.known[at.serial]
+		if d != nil && d.tinydroid != isTinydroidDevice(at) && at.product+at.device != "" {
+			// Another device got the serial number, as Tinydroid and an emulator are both emulator-5554.
+			d = nil
+		}
 		if d == nil {
 			d = &android{adb: a, path: path, serial: at.serial, tinydroid: isTinydroidDevice(at)}
 			if d.w, d.h, err = d.screenSize(ctx); err != nil {
 				continue
 			}
-		} else if isTinydroidDevice(at) {
-			d.tinydroid = true
 		}
 		d.setName(at.model)
 		known[at.serial] = d
@@ -142,7 +146,20 @@ func isTinydroidDevice(at attachedDevice) bool {
 		strings.EqualFold(at.device, "tinydroid")
 }
 
-// tinydroidTCPSerials lists every TCP serial (e.g. 127.0.0.1:5555 or localhost:5555) attached to Tinydroid in adb,
+// onThisComputer reports whether the device with serial runs on this computer: adb finds it there by itself as an emulator, or was connected to it over loopback.
+func onThisComputer(serial string) bool {
+	if strings.HasPrefix(serial, "emulator-") {
+		return true
+	}
+	host, _, err := net.SplitHostPort(serial)
+	if err != nil {
+		return false
+	}
+	addr, err := netip.ParseAddr(host)
+	return host == "localhost" || err == nil && addr.IsLoopback()
+}
+
+// tinydroidTCPSerials lists every loopback serial (e.g. 127.0.0.1:5555 or localhost:5555) attached to this computer's Tinydroid in adb,
 // including offline transports left behind when a user connected explicitly alongside emulator-5554.
 func (a *adb) tinydroidTCPSerials(ctx context.Context) []string {
 	path := a.path()
@@ -190,7 +207,7 @@ func parseTinydroidTCPSerials(out string) []string {
 				at.device = dv
 			}
 		}
-		if isTinydroidDevice(at) && !slices.Contains(serials, serial) {
+		if isTinydroidDevice(at) && onThisComputer(serial) && !slices.Contains(serials, serial) {
 			serials = append(serials, serial)
 		}
 	}
@@ -259,10 +276,10 @@ func parseDevices(out string) []attachedDevice {
 	}
 	// Tinydroid allows one device per computer, yet adb can expose port 5555 simultaneously
 	// as auto-discovered emulator-5554 and an explicit localhost:5555 / 127.0.0.1:5555 transport.
-	// Keep one Tinydroid entry (preferring the auto-discovered non-TCP serial when present).
+	// Keep one entry for this computer's Tinydroid (preferring the auto-discovered non-TCP serial when present).
 	tinydroidIdx := -1
 	for i := 0; i < len(list); {
-		if !isTinydroidDevice(list[i]) {
+		if !isTinydroidDevice(list[i]) || !onThisComputer(list[i].serial) {
 			i++
 			continue
 		}
@@ -670,6 +687,11 @@ func (d *android) turnTinydroid() error {
 	cur := 0
 	if out, err := d.command(ctx, "shell", "wm", "user-rotation"); err == nil {
 		cur = parseWMUserRotation(string(out))
+	} else if out, err := d.command(ctx, "shell", "settings", "get", "system", "user_rotation"); err == nil {
+		// Android 11 can set the rotation with wm but not tell it.
+		if n, err := strconv.Atoi(strings.TrimSpace(string(out))); err == nil && n >= 0 && n <= 3 {
+			cur = n
+		}
 	}
 	next := (cur + 1) % 4
 	_, err := d.command(ctx, "shell", "wm", "set-user-rotation", "lock", strconv.Itoa(next))

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -407,5 +408,133 @@ func TestAVDsSkipsTinydroidEmulatorSerial(t *testing.T) {
 	m := newAVDs(a)
 	if got := m.running(t.Context()); len(got) != 0 || len(emuCalls) != 0 {
 		t.Fatalf("running = %v, emuCalls = %v", got, emuCalls)
+	}
+}
+
+const startedTinydroid = "List of devices attached\nemulator-5554 device product:tinydroid model:Tinydroid device:tinydroid transport_id:1\n"
+
+// startTinydroid starts Tinydroid through s, waits until that is over and returns how it went.
+func startTinydroid(t *testing.T, s *Simulators) protocol.RemoteSimulator {
+	t.Helper()
+	if err := s.Set(t.Context(), protocol.RemoteSimulatorSetRequest{ID: "tinydroid:default", On: true}); err != nil {
+		t.Fatal(err)
+	}
+	return settled(t, s, "tinydroid:default")
+}
+
+func TestTinydroidNeedsItsADBPort(t *testing.T) {
+	f := &fakeTinydroidHost{
+		adbListing: "List of devices attached\nemulator-5554 device product:sdk_gphone64 model:sdk_gphone64 device:emu64 transport_id:1\n",
+		listening:  true,
+	}
+	td, s := newTestTinydroid(f, "linux", "amd64")
+	td.launch = func(string, []string) (int, <-chan error, func(), error) {
+		t.Error("launched beside another device on the port")
+		ended := make(chan error, 1)
+		ended <- nil
+		return 77, ended, func() {}, nil
+	}
+	if sim := startTinydroid(t, s); sim.State != protocol.RemoteSimulatorOff || !strings.Contains(sim.Failed, "port 5555") {
+		t.Fatalf("sim = %+v", sim)
+	}
+	if slices.Contains(f.adbCalls, "connect 127.0.0.1:5555") {
+		t.Fatal("connected adb to another device")
+	}
+}
+
+func TestTinydroidOfAnotherComputer(t *testing.T) {
+	const remote = "192.0.2.7:5555 device product:tinydroid model:Tinydroid device:tinydroid transport_id:9\n"
+	f := &fakeTinydroidHost{adbListing: "List of devices attached\n" + remote}
+	td, s := newTestTinydroid(f, "linux", "amd64")
+	if list := s.List(t.Context()); list[0].State != protocol.RemoteSimulatorOff {
+		t.Fatalf("taken for the one of this computer: %+v", list[0])
+	}
+	if err := td.stop(t.Context(), "default"); err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range f.adbCalls {
+		if strings.HasPrefix(call, "disconnect") {
+			t.Fatalf("adb was told %q", call)
+		}
+	}
+
+	both := parseDevices(startedTinydroid + remote)
+	if len(both) != 2 || both[0].serial != "emulator-5554" || both[1].serial != "192.0.2.7:5555" || both[0].model == both[1].model {
+		t.Fatalf("devices = %+v", both)
+	}
+}
+
+func TestTinydroidProcessIDGivenToAnotherProgram(t *testing.T) {
+	f := &fakeTinydroidHost{}
+	td, s := newTestTinydroid(f, "linux", "amd64")
+	// Whatever has the process ID now goes on running.
+	td.alive = func(pid int) bool { return pid == 4242 }
+	launches := 0
+	ended := make(chan error, 1)
+	td.launch = func(string, []string) (int, <-chan error, func(), error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		launches++
+		f.adbListing = startedTinydroid
+		return 4242, ended, func() {}, nil
+	}
+	if sim := startTinydroid(t, s); sim.State != protocol.RemoteSimulatorOn {
+		t.Fatalf("sim = %+v", sim)
+	}
+	f.mu.Lock()
+	f.adbListing = "List of devices attached\n"
+	f.mu.Unlock()
+	ended <- nil
+	for end := time.Now().Add(2 * time.Second); td.processRunning() && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+	}
+	if sim := startTinydroid(t, s); sim.State != protocol.RemoteSimulatorOn || launches != 2 {
+		t.Fatalf("after %d launches: %+v", launches, sim)
+	}
+}
+
+func TestStopTinydroidOfAnotherUser(t *testing.T) {
+	f := &fakeTinydroidHost{runningPID: 9003, listening: true, connected: true}
+	td, _ := newTestTinydroid(f, "linux", "amd64")
+	td.terminate = func(int) error { return os.ErrPermission }
+	if err := td.stop(t.Context(), "default"); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("stop = %v", err)
+	}
+	if !f.connected {
+		t.Fatal("adb was disconnected from a device that goes on running")
+	}
+}
+
+func TestTinydroidDataIsPrivate(t *testing.T) {
+	f := &fakeTinydroidHost{}
+	td, s := newTestTinydroid(f, "linux", "amd64")
+	dir := filepath.Join(t.TempDir(), "tinydroid", "data")
+	td.dataDir = func() string { return dir }
+	td.launch = func(string, []string) (int, <-chan error, func(), error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.adbListing = startedTinydroid
+		return 4242, make(chan error, 1), func() {}, nil
+	}
+	if sim := startTinydroid(t, s); sim.State != protocol.RemoteSimulatorOn {
+		t.Fatalf("sim = %+v", sim)
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		t.Fatalf("the data folder has the mode %v", info.Mode())
+	}
+}
+
+func TestEmulatorAfterTinydroidOnTheSameSerial(t *testing.T) {
+	f := &fakeTinydroidHost{adbListing: startedTinydroid}
+	td, _ := newTestTinydroid(f, "linux", "amd64")
+	if td.adbTinydroidSerial() != "emulator-5554" {
+		t.Fatal("Tinydroid is not found")
+	}
+	f.adbListing = "List of devices attached\nemulator-5554 device product:sdk_gphone64 model:sdk_gphone64 device:emu64 transport_id:2\n"
+	if serial := td.adbTinydroidSerial(); serial != "" {
+		t.Fatalf("the emulator %s is taken for Tinydroid", serial)
 	}
 }
