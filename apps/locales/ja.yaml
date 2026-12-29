@@ -4751,6 +4751,8 @@ editorOfflineCopy:
   message: "オフラインコピー（{time} に取得）"
 fileOfflineUnavailable:
   message: "{path} のオフラインコピーはまだありません。ホストに接続中に一度開いてください。"
+threadOlderAway:
+  message: "これより前のメッセージはコンピュータにあります。"
 threadNotKept:
   message: "この会話はまだこの端末にありません。コンピュータがオンラインのときに一度開いてください。"
 explorerNewFolder:
@@ -7915,6 +7917,16 @@ settingsTinydroid:
   message: "Tinydroid（Android）"
 settingsTinydroidMacOSUnsupported:
   message: "macOS ではサポートされていません。Linux x86-64 ホストが必要です（1 台につき 1 デバイス、ADB ポート 5555）。"
+settingsTinydroidNeedsLinux:
+  message: "Linux x86-64 ホストが必要です。"
+settingsTinydroidNoHostLock:
+  message: "/dev/full をホスト自身が提供する Linux ホストが必要です。これがないコンテナはサポートされていません。"
+settingsTinydroidNoProgram:
+  message: "Tinydroid が見つかりません。PATH にインストールするか、KAJI_TINYDROID_PATH を設定してください。"
+settingsTinydroidNoImage:
+  message: "Android のシステムイメージ（image/system）が見つかりません。tinydroid プログラムの隣に置くか、KAJI_TINYDROID_SYS を設定してください。"
+settingsTinydroidNoADB:
+  message: "adb が見つかりません。Android SDK Platform-Tools をインストールしてください。"
 settingsTinydroidLinuxDetail:
   message: "Linux x86-64 専用・1 台につき 1 デバイス・ADB 5555・Web UI"
 settingsTinydroidReady:

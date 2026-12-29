@@ -120,8 +120,8 @@ func TestTinydroidUnsupportedPlatforms(t *testing.T) {
 		if sim.ID != "tinydroid:default" || sim.Name != "Tinydroid" || sim.State != protocol.RemoteSimulatorUnsupported {
 			t.Fatalf("sim = %+v", sim)
 		}
-		if !strings.Contains(sim.Reason, "macOS") || !strings.Contains(sim.Reason, "Linux x86-64") {
-			t.Fatalf("reason = %q", sim.Reason)
+		if !strings.Contains(sim.Reason, "macOS") || !strings.Contains(sim.Reason, "Linux x86-64") || sim.ReasonCode != protocol.RemoteSimulatorNotOnMacOS {
+			t.Fatalf("reason = %q, code %q", sim.Reason, sim.ReasonCode)
 		}
 		if err := s.Set(t.Context(), protocol.RemoteSimulatorSetRequest{ID: "tinydroid:default", On: true}); err == nil || !strings.Contains(err.Error(), "macOS") {
 			t.Fatalf("Set on macOS = %v", err)
@@ -132,7 +132,7 @@ func TestTinydroidUnsupportedPlatforms(t *testing.T) {
 		f := &fakeTinydroidHost{}
 		_, s := newTestTinydroid(f, "linux", "arm64")
 		list := s.List(t.Context())
-		if len(list) != 1 || list[0].State != protocol.RemoteSimulatorUnsupported || !strings.Contains(list[0].Reason, "linux/arm64") {
+		if len(list) != 1 || list[0].State != protocol.RemoteSimulatorUnsupported || !strings.Contains(list[0].Reason, "linux/arm64") || list[0].ReasonCode != protocol.RemoteSimulatorNeedsLinux {
 			t.Fatalf("list = %+v", list)
 		}
 	})
@@ -144,7 +144,7 @@ func TestTinydroidUnsupportedPlatforms(t *testing.T) {
 			return errors.New("Tinydroid requires a real Linux host with /dev/full on devtmpfs")
 		}
 		list := s.List(t.Context())
-		if len(list) != 1 || list[0].State != protocol.RemoteSimulatorUnsupported || !strings.Contains(list[0].Reason, "/dev/full") {
+		if len(list) != 1 || list[0].State != protocol.RemoteSimulatorUnsupported || !strings.Contains(list[0].Reason, "/dev/full") || list[0].ReasonCode != protocol.RemoteSimulatorNoHostLock {
 			t.Fatalf("list = %+v", list)
 		}
 	})
@@ -154,15 +154,22 @@ func TestTinydroidUnsupportedPlatforms(t *testing.T) {
 		td, s := newTestTinydroid(f, "linux", "amd64")
 		td.binPath = func() string { return "" }
 		list := s.List(t.Context())
-		if len(list) != 1 || list[0].State != protocol.RemoteSimulatorUnsupported || !strings.Contains(list[0].Reason, "KAJI_TINYDROID_PATH") {
+		if len(list) != 1 || list[0].State != protocol.RemoteSimulatorUnsupported || !strings.Contains(list[0].Reason, "KAJI_TINYDROID_PATH") || list[0].ReasonCode != protocol.RemoteSimulatorNoProgram {
 			t.Fatalf("missing bin list = %+v", list)
 		}
 
 		td.binPath = func() string { return "/opt/tinydroid/tinydroid" }
 		td.sysDir = func(string) string { return "" }
 		list = s.List(t.Context())
-		if len(list) != 1 || list[0].State != protocol.RemoteSimulatorUnsupported || !strings.Contains(list[0].Reason, "image/system") {
+		if len(list) != 1 || list[0].State != protocol.RemoteSimulatorUnsupported || !strings.Contains(list[0].Reason, "image/system") || list[0].ReasonCode != protocol.RemoteSimulatorNoImage {
 			t.Fatalf("missing sys list = %+v", list)
+		}
+
+		td.sysDir = func(string) string { return "/opt/tinydroid/image" }
+		td.adb = &adb{path: func() string { return "" }}
+		list = s.List(t.Context())
+		if len(list) != 1 || list[0].State != protocol.RemoteSimulatorUnsupported || list[0].ReasonCode != protocol.RemoteSimulatorNoADB {
+			t.Fatalf("missing adb list = %+v", list)
 		}
 	})
 }

@@ -4751,6 +4751,8 @@ editorOfflineCopy:
   message: "离线副本，获取于 {time}"
 fileOfflineUnavailable:
   message: "{path} 还没有离线副本。请在主机连接时打开一次。"
+threadOlderAway:
+  message: "更早的消息在电脑上。"
 threadNotKept:
   message: "此设备上还没有这个对话。请在电脑在线时打开一次。"
 explorerNewFolder:
@@ -7915,6 +7917,16 @@ settingsTinydroid:
   message: "Tinydroid（Android）"
 settingsTinydroidMacOSUnsupported:
   message: "macOS 不支持。需要 Linux x86-64 主机（每台电脑仅限一台设备，ADB 端口 5555）。"
+settingsTinydroidNeedsLinux:
+  message: "需要 Linux x86-64 主机。"
+settingsTinydroidNoHostLock:
+  message: "需要自带 /dev/full 的 Linux 主机。不支持没有它的容器。"
+settingsTinydroidNoProgram:
+  message: "找不到 Tinydroid。请把它安装到 PATH 中，或设置 KAJI_TINYDROID_PATH。"
+settingsTinydroidNoImage:
+  message: "找不到 Android 系统镜像（image/system）。请把它放在 tinydroid 程序旁边，或设置 KAJI_TINYDROID_SYS。"
+settingsTinydroidNoADB:
+  message: "找不到 adb。请安装 Android SDK Platform-Tools。"
 settingsTinydroidLinuxDetail:
   message: "仅支持 Linux x86-64 · 每台电脑一台设备 · ADB 5555 · Web UI"
 settingsTinydroidReady:

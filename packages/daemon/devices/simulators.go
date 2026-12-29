@@ -30,9 +30,14 @@ type installed struct {
 	state            string
 	// key is its attached device's while it runs.
 	key     string
-	reason  string
+	unfit   unfit
 	webURL  string
 	adbAddr string
+}
+
+// unfit is why a simulator cannot run on this computer, in words and as a code of the protocol, zero when it can.
+type unfit struct {
+	code, reason string
 }
 
 // maker is one maker's simulators.
@@ -101,13 +106,14 @@ func (s *Simulators) read(ctx context.Context) []protocol.RemoteSimulator {
 	for i, m := range s.makers {
 		for _, sim := range found[i] {
 			one := protocol.RemoteSimulator{
-				ID:      m.prefix + sim.id,
-				Name:    sim.name,
-				System:  sim.system,
-				State:   sim.state,
-				Reason:  sim.reason,
-				WebURL:  sim.webURL,
-				ADBAddr: sim.adbAddr,
+				ID:         m.prefix + sim.id,
+				Name:       sim.name,
+				System:     sim.system,
+				State:      sim.state,
+				Reason:     sim.unfit.reason,
+				ReasonCode: sim.unfit.code,
+				WebURL:     sim.webURL,
+				ADBAddr:    sim.adbAddr,
 			}
 			if sim.state == protocol.RemoteSimulatorOn {
 				one.DisplayID = s.attached.displayOf(sim.key)

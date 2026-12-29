@@ -86,14 +86,8 @@ func (m *tinydroid) installed(ctx context.Context) []installed {
 		system: tinydroidSystem,
 		state:  protocol.RemoteSimulatorOff,
 	}
-	if m.goos == "darwin" {
-		one.state = protocol.RemoteSimulatorUnsupported
-		one.reason = "Tinydroid is not supported on macOS; it requires a Linux x86-64 host."
-		return []installed{one}
-	}
-	if m.goos != "linux" || m.goarch != "amd64" {
-		one.state = protocol.RemoteSimulatorUnsupported
-		one.reason = fmt.Sprintf("Tinydroid requires Linux x86-64 (this host is %s/%s).", m.goos, m.goarch)
+	if no := m.platform(); no != (unfit{}) {
+		one.state, one.unfit = protocol.RemoteSimulatorUnsupported, no
 		return []installed{one}
 	}
 
@@ -108,36 +102,42 @@ func (m *tinydroid) installed(ctx context.Context) []installed {
 		return []installed{one}
 	}
 
-	if _, _, reason := m.suitability(); reason != "" {
-		one.state = protocol.RemoteSimulatorUnsupported
-		one.reason = reason
-		return []installed{one}
+	if _, _, no := m.suitability(); no != (unfit{}) {
+		one.state, one.unfit = protocol.RemoteSimulatorUnsupported, no
 	}
 	return []installed{one}
 }
 
-func (m *tinydroid) suitability() (bin, sys, reason string) {
+// platform is why no Tinydroid runs on a computer of this kind.
+func (m *tinydroid) platform() unfit {
 	if m.goos == "darwin" {
-		return "", "", "Tinydroid is not supported on macOS; it requires a Linux x86-64 host."
+		return unfit{protocol.RemoteSimulatorNotOnMacOS, "Tinydroid is not supported on macOS; it requires a Linux x86-64 host."}
 	}
 	if m.goos != "linux" || m.goarch != "amd64" {
-		return "", "", fmt.Sprintf("Tinydroid requires Linux x86-64 (this host is %s/%s).", m.goos, m.goarch)
+		return unfit{protocol.RemoteSimulatorNeedsLinux, fmt.Sprintf("Tinydroid requires Linux x86-64 (this host is %s/%s).", m.goos, m.goarch)}
+	}
+	return unfit{}
+}
+
+func (m *tinydroid) suitability() (bin, sys string, no unfit) {
+	if no := m.platform(); no != (unfit{}) {
+		return "", "", no
 	}
 	if err := m.checkHostLock(); err != nil {
-		return "", "", err.Error()
+		return "", "", unfit{protocol.RemoteSimulatorNoHostLock, err.Error()}
 	}
 	bin = m.binPath()
 	if bin == "" {
-		return "", "", "Tinydroid binary was not found. Install tinydroid for Linux x86-64 in PATH or set KAJI_TINYDROID_PATH."
+		return "", "", unfit{protocol.RemoteSimulatorNoProgram, "Tinydroid binary was not found. Install tinydroid for Linux x86-64 in PATH or set KAJI_TINYDROID_PATH."}
 	}
 	sys = m.sysDir(bin)
 	if sys == "" {
-		return "", "", "Tinydroid Android system image (image/system) was not found. Place the image directory next to the tinydroid binary or set KAJI_TINYDROID_SYS."
+		return "", "", unfit{protocol.RemoteSimulatorNoImage, "Tinydroid Android system image (image/system) was not found. Place the image directory next to the tinydroid binary or set KAJI_TINYDROID_SYS."}
 	}
 	if m.adb.path() == "" {
-		return "", "", "adb was not found; install Android SDK Platform-Tools so Kaji can connect to Tinydroid on port 5555."
+		return "", "", unfit{protocol.RemoteSimulatorNoADB, "adb was not found; install Android SDK Platform-Tools so Kaji can connect to Tinydroid on port 5555."}
 	}
-	return bin, sys, ""
+	return bin, sys, unfit{}
 }
 
 func (m *tinydroid) activeServePort() int {
@@ -205,9 +205,9 @@ func (m *tinydroid) start(ctx context.Context, id string) (bool, error) {
 	if m.processRunning() {
 		return false, errors.New("another Tinydroid instance is already running on this computer (Tinydroid allows one device per computer)")
 	}
-	bin, sys, reason := m.suitability()
-	if reason != "" {
-		return false, errors.New(reason)
+	bin, sys, no := m.suitability()
+	if no != (unfit{}) {
+		return false, errors.New(no.reason)
 	}
 	if m.tcpListening(tinydroidADBAddr) {
 		// Tinydroid could not be reached there, and adb would show the other device in its place.
