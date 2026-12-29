@@ -272,8 +272,9 @@ type pooledHookDecoder struct {
 }
 
 type pooledHookEncoder struct {
-	buf bytes.Buffer
-	enc jsontext.Encoder
+	buf  bytes.Buffer
+	enc  jsontext.Encoder
+	slab []byte
 }
 
 type hookGroupKey struct {
@@ -341,6 +342,13 @@ func (p *Provider) isOwnHookResult(h gjson.Result) bool {
 	return false
 }
 
+func (p *Provider) isOwnHookTrusted(raw json.RawMessage) bool {
+	if !bytes.Contains(raw, kajiHookCLIBytes) && !bytes.Contains(raw, unicodeEscapeBytes) {
+		return false
+	}
+	return p.isOwnHookResult(gjson.ParseBytes(raw))
+}
+
 // isOwnHook reports a command hook Kaji installed: it names KAJI_HOOK_CLI and this provider, so Paseo's hooks and the user's are left alone.
 func (p *Provider) isOwnHook(raw json.RawMessage) bool {
 	if !bytes.Contains(raw, kajiHookCLIBytes) && !bytes.Contains(raw, unicodeEscapeBytes) {
@@ -358,51 +366,104 @@ func (p *Provider) updateConfig(path string, install bool) (bool, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
-	root := &object{}
+	var root object
 	if len(bytes.TrimSpace(raw)) > 0 {
-		if root, err = parseObject(raw); err != nil {
+		if err = parseObjectInto(raw, &root); err != nil {
 			return false, fmt.Errorf("parse %s: %w", path, err)
 		}
 	}
-	hooks, err := parseObject(root.get("hooks"))
-	if err != nil {
-		hooks = &object{}
+	var hooks object
+	if err := parseObjectInto(root.get("hooks"), &hooks); err != nil {
+		hooks.reset()
+	}
+	var (
+		keptBuf   [8]json.RawMessage
+		othersBuf [8]json.RawMessage
+		groupsBuf [8]json.RawMessage
+		itemsBuf  [8]json.RawMessage
+		g         object
+	)
+	peTmp := hookEncPool.Get().(*pooledHookEncoder)
+	peTmp.buf.Reset()
+	if cap(peTmp.slab) < len(raw)+512 {
+		peTmp.slab = make([]byte, 0, max(len(raw)+512, 2048))
+	} else {
+		peTmp.slab = peTmp.slab[:0]
+	}
+	defer func() {
+		if peTmp.buf.Cap() <= 256<<10 && cap(peTmp.slab) <= 256<<10 {
+			peTmp.buf.Reset()
+			peTmp.slab = peTmp.slab[:0]
+			hookEncPool.Put(peTmp)
+		}
+	}()
+	marshalObjTemp := func(o *object) json.RawMessage {
+		peTmp.buf.Reset()
+		peTmp.enc.Reset(&peTmp.buf, hookKeepOpts)
+		if err := o.writeTo(&peTmp.enc); err != nil {
+			panic(err)
+		}
+		b := bytes.TrimSuffix(peTmp.buf.Bytes(), []byte{'\n'})
+		off := len(peTmp.slab)
+		peTmp.slab = append(peTmp.slab, b...)
+		return json.RawMessage(peTmp.slab[off:len(peTmp.slab):len(peTmp.slab)])
+	}
+	marshalArrTemp := func(values []json.RawMessage) json.RawMessage {
+		peTmp.buf.Reset()
+		peTmp.enc.Reset(&peTmp.buf, hookKeepOpts)
+		if err := peTmp.enc.WriteToken(jsontext.BeginArray); err != nil {
+			panic(err)
+		}
+		for _, v := range values {
+			if err := peTmp.enc.WriteValue(jsontext.Value(v)); err != nil {
+				panic(err)
+			}
+		}
+		if err := peTmp.enc.WriteToken(jsontext.EndArray); err != nil {
+			panic(err)
+		}
+		b := bytes.TrimSuffix(peTmp.buf.Bytes(), []byte{'\n'})
+		off := len(peTmp.slab)
+		peTmp.slab = append(peTmp.slab, b...)
+		return json.RawMessage(peTmp.slab[off:len(peTmp.slab):len(peTmp.slab)])
 	}
 	for _, event := range p.Events {
-		var kept []json.RawMessage
-		for _, group := range parseArray(hooks.get(event)) {
-			g, err := parseObject(group)
-			if err != nil {
+		kept := keptBuf[:0]
+		groups := parseArrayInto(hooks.get(event), groupsBuf[:0])
+		for _, group := range groups {
+			if err := parseObjectInto(group, &g); err != nil {
 				kept = append(kept, group)
 				continue
 			}
-			var own, others []json.RawMessage
-			for _, h := range parseArray(g.get("hooks")) {
-				if p.isOwnHook(h) {
-					own = append(own, h)
+			ownCount := 0
+			others := othersBuf[:0]
+			items := parseArrayInto(g.get("hooks"), itemsBuf[:0])
+			for _, h := range items {
+				if p.isOwnHookTrusted(h) {
+					ownCount++
 				} else {
 					others = append(others, h)
 				}
 			}
 			switch {
-			case len(own) == 0:
+			case ownCount == 0:
 				kept = append(kept, group)
 			case len(others) > 0:
-				g.set("hooks", marshalArray(others))
-				kept = append(kept, g.marshal())
+				g.set("hooks", marshalArrTemp(others))
+				kept = append(kept, marshalObjTemp(&g))
 			}
 		}
 		if install {
 			kept = append(kept, p.installHookGroupJSON(event))
 		}
 		if len(kept) > 0 {
-			hooks.set(event, marshalArray(kept))
+			hooks.set(event, marshalArrTemp(kept))
 		} else {
 			hooks.remove(event)
 		}
 	}
 	if len(hooks.members) > 0 {
-		root.set("hooks", hooks.marshal())
+		root.set("hooks", marshalObjTemp(&hooks))
 	} else {
 		root.remove("hooks")
 	}
@@ -473,8 +534,18 @@ func writeIfChanged(path string, data []byte) (bool, error) {
 
 // object is a JSON object that keeps its members' order, so editing hooks leaves the rest of a user's settings file as it was.
 type object struct {
-	members []member
-	index   map[string]int
+	members    []member
+	membersBuf [4]member
+	index      map[string]int
+}
+
+func (o *object) reset() {
+	clear(o.members)
+	o.members = o.membersBuf[:0]
+	if o.index != nil {
+		clear(o.index)
+		o.index = nil
+	}
 }
 
 type member struct {
@@ -482,69 +553,96 @@ type member struct {
 	value json.RawMessage
 }
 
+func rawSliceFromInput(raw []byte, dec *jsontext.Decoder, val jsontext.Value, slab *[]byte) json.RawMessage {
+	end := int(dec.InputOffset())
+	start := end - len(val)
+	if start >= 0 && end <= len(raw) && bytes.Equal(raw[start:end], val) {
+		return json.RawMessage(raw[start:end:end])
+	}
+	if *slab == nil {
+		*slab = make([]byte, 0, len(raw))
+	}
+	off := len(*slab)
+	*slab = append(*slab, val...)
+	return json.RawMessage((*slab)[off:len(*slab):len(*slab)])
+}
+
 func parseObject(raw []byte) (*object, error) {
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return &object{}, nil
-	}
-	pd := hookDecPool.Get().(*pooledHookDecoder)
-	defer hookDecPool.Put(pd)
-	pd.br.Reset(raw)
-	pd.dec.Reset(&pd.br, hookDecodeOpts)
-	tok, err := pd.dec.ReadToken()
-	if err != nil {
-		return nil, err
-	}
-	if tok.Kind() != '{' {
-		return nil, errors.New("not a JSON object")
-	}
 	o := &object{}
-	slab := make([]byte, 0, len(raw))
-	for pd.dec.PeekKind() != '}' {
-		keyTok, err := pd.dec.ReadToken()
-		if err != nil {
-			return nil, err
-		}
-		key := keyTok.String()
-		val, err := pd.dec.ReadValue()
-		if err != nil {
-			return nil, err
-		}
-		off := len(slab)
-		slab = append(slab, val...)
-		o.set(key, json.RawMessage(slab[off:len(slab):len(slab)]))
-	}
-	if _, err := pd.dec.ReadToken(); err != nil {
+	if err := parseObjectInto(raw, o); err != nil {
 		return nil, err
-	}
-	// Writing the object back would delete what comes after it.
-	if _, err := pd.dec.ReadToken(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("something follows the JSON object")
 	}
 	return o, nil
 }
 
+func parseObjectInto(raw []byte, o *object) error {
+	o.reset()
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil
+	}
+	pd := hookDecPool.Get().(*pooledHookDecoder)
+	defer func() {
+		pd.br.Reset(nil)
+		hookDecPool.Put(pd)
+	}()
+	pd.br.Reset(raw)
+	pd.dec.Reset(&pd.br, hookDecodeOpts)
+	tok, err := pd.dec.ReadToken()
+	if err != nil {
+		return err
+	}
+	if tok.Kind() != '{' {
+		return errors.New("not a JSON object")
+	}
+	var slab []byte
+	for pd.dec.PeekKind() != '}' {
+		keyTok, err := pd.dec.ReadToken()
+		if err != nil {
+			return err
+		}
+		key := keyTok.String()
+		val, err := pd.dec.ReadValue()
+		if err != nil {
+			return err
+		}
+		o.set(key, rawSliceFromInput(raw, &pd.dec, val, &slab))
+	}
+	if _, err := pd.dec.ReadToken(); err != nil {
+		return err
+	}
+	// Writing the object back would delete what comes after it.
+	if _, err := pd.dec.ReadToken(); !errors.Is(err, io.EOF) {
+		return errors.New("something follows the JSON object")
+	}
+	return nil
+}
+
 func parseArray(raw json.RawMessage) []json.RawMessage {
+	return parseArrayInto(raw, nil)
+}
+
+func parseArrayInto(raw json.RawMessage, out []json.RawMessage) []json.RawMessage {
 	if len(raw) == 0 {
 		return nil
 	}
 	pd := hookDecPool.Get().(*pooledHookDecoder)
-	defer hookDecPool.Put(pd)
+	defer func() {
+		pd.br.Reset(nil)
+		hookDecPool.Put(pd)
+	}()
 	pd.br.Reset(raw)
 	pd.dec.Reset(&pd.br, hookDecodeOpts)
 	tok, err := pd.dec.ReadToken()
 	if err != nil || tok.Kind() != '[' {
 		return nil
 	}
-	var out []json.RawMessage
-	slab := make([]byte, 0, len(raw))
+	var slab []byte
 	for pd.dec.PeekKind() != ']' {
 		val, err := pd.dec.ReadValue()
 		if err != nil {
 			return nil
 		}
-		off := len(slab)
-		slab = append(slab, val...)
-		out = append(out, json.RawMessage(slab[off:len(slab):len(slab)]))
+		out = append(out, rawSliceFromInput(raw, &pd.dec, val, &slab))
 	}
 	if _, err := pd.dec.ReadToken(); err != nil {
 		return nil

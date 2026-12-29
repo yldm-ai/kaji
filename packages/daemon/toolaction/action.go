@@ -39,27 +39,23 @@ type Action struct {
 	Cwd string
 }
 
-// readOnlyTools are tools that only read files or touch the session's own state (todos, background shell output, subagents whose own tools are reviewed in turn), across harnesses (Claude Code, Codex, OpenCode, ACP agents and Pi). Names are compared lowercased with separators removed.
-var readOnlyTools = map[string]bool{
-	"read": true, "readfile": true, "view": true, "glob": true, "grep": true, "ls": true, "list": true, "listdir": true, "listdirectory": true,
-	"notebookread": true, "search": true, "find": true, "codebasesearch": true, "filesearch": true,
-	"todowrite": true, "todoread": true, "task": true, "bashoutput": true, "killshell": true, "killbash": true,
-}
-
-// editTools write the files named by their path arguments.
-var editTools = map[string]bool{
-	"edit": true, "write": true, "multiedit": true, "notebookedit": true, "writefile": true, "editfile": true, "create": true,
-	"patch": true, "applypatch": true, "strreplace": true, "strreplaceeditor": true, "codexfilechange": true,
-}
-
-// shellTools run their command argument in a shell.
-var shellTools = map[string]bool{
-	"bash": true, "shell": true, "codexbash": true, "exec": true, "execute": true, "runterminalcmd": true, "terminal": true, "runcommand": true, "command": true,
-}
-
-// networkTools send a URL or query off the machine.
-var networkTools = map[string]bool{
-	"webfetch": true, "websearch": true, "fetch": true, "searchweb": true,
+// toolKinds maps normalized tool names (lowercased, separators stripped) to their Kind across harnesses
+// (Claude Code, Codex, OpenCode, ACP agents and Pi).
+var toolKinds = map[string]Kind{
+	// Read-only tools
+	"read": KindRead, "readfile": KindRead, "view": KindRead, "glob": KindRead, "grep": KindRead,
+	"ls": KindRead, "list": KindRead, "listdir": KindRead, "listdirectory": KindRead,
+	"notebookread": KindRead, "search": KindRead, "find": KindRead, "codebasesearch": KindRead, "filesearch": KindRead,
+	"todowrite": KindRead, "todoread": KindRead, "task": KindRead, "bashoutput": KindRead, "killshell": KindRead, "killbash": KindRead,
+	// Edit tools
+	"edit": KindEdit, "write": KindEdit, "multiedit": KindEdit, "notebookedit": KindEdit,
+	"writefile": KindEdit, "editfile": KindEdit, "create": KindEdit, "patch": KindEdit,
+	"applypatch": KindEdit, "strreplace": KindEdit, "strreplaceeditor": KindEdit, "codexfilechange": KindEdit,
+	// Shell tools
+	"bash": KindShell, "shell": KindShell, "codexbash": KindShell, "exec": KindShell, "execute": KindShell,
+	"runterminalcmd": KindShell, "terminal": KindShell, "runcommand": KindShell, "command": KindShell,
+	// Network tools
+	"webfetch": KindNetwork, "websearch": KindNetwork, "fetch": KindNetwork, "searchweb": KindNetwork,
 }
 
 // pathKeys are the input fields harnesses use for a tool's file path.
@@ -92,13 +88,11 @@ func FromRequest(req protocol.SessionPermissionRequest, cwd string) Action {
 	}
 	a.Paths = collectPaths(req, input, meta)
 
-	name := normalizeTool(req.ToolName)
-	switch {
-	case readOnlyTools[name]:
-		a.Kind = KindRead
-	case editTools[name]:
-		a.Kind = KindEdit
-	case shellTools[name]:
+	kind, hasDoubleUnderscore := classifyTool(req.ToolName)
+	switch kind {
+	case KindRead, KindEdit, KindNetwork:
+		a.Kind = kind
+	case KindShell:
 		a.Kind = KindShell
 		if command == "" {
 			// OpenCode puts a bash request's command in its patterns.
@@ -109,13 +103,13 @@ func FromRequest(req protocol.SessionPermissionRequest, cwd string) Action {
 				}
 			}
 		}
-	case networkTools[name]:
-		a.Kind = KindNetwork
-	case command != "" && !strings.Contains(name, "__"):
-		// Harnesses that title their tools freely (ACP) still send a plain shell command; an MCP tool's (mcp__server__tool) command argument means whatever its server makes of it, possibly on another machine, so it is never classified as a local shell command.
-		a.Kind = KindShell
 	default:
-		a.Kind = KindOther
+		if command != "" && !hasDoubleUnderscore {
+			// Harnesses that title their tools freely (ACP) still send a plain shell command; an MCP tool's (mcp__server__tool) command argument means whatever its server makes of it, possibly on another machine, so it is never classified as a local shell command.
+			a.Kind = KindShell
+		} else {
+			a.Kind = KindOther
+		}
 	}
 	switch a.Kind {
 	case KindShell:
@@ -128,17 +122,67 @@ func FromRequest(req protocol.SessionPermissionRequest, cwd string) Action {
 
 // KindOf returns what the tool that an agent calls name does, as far as the name alone tells.
 func KindOf(name string) Kind {
-	switch name = normalizeTool(name); {
-	case readOnlyTools[name]:
-		return KindRead
-	case editTools[name]:
-		return KindEdit
-	case shellTools[name]:
-		return KindShell
-	case networkTools[name]:
-		return KindNetwork
+	kind, _ := classifyTool(name)
+	return kind
+}
+
+// classifyTool normalizes name onto a stack buffer for ASCII inputs and looks up toolKinds
+// with zero allocations, also reporting whether the normalized name contains "__".
+func classifyTool(name string) (Kind, bool) {
+	name = strings.TrimSpace(name)
+	var buf [64]byte
+	if len(name) <= len(buf) {
+		namespaced := false
+		hasDoubleUnderscore := false
+		needsEdit := false
+		for i := 0; i < len(name); i++ {
+			c := name[i]
+			if c >= utf8.RuneSelf {
+				goto slow
+			}
+			if c == '/' || c == '.' {
+				namespaced = true
+			} else if c == '_' && i+1 < len(name) && name[i+1] == '_' {
+				namespaced = true
+				hasDoubleUnderscore = true
+			}
+			if (c >= 'A' && c <= 'Z') || c == '_' || c == '-' || c == ' ' {
+				needsEdit = true
+			}
+		}
+		if namespaced {
+			// Namespaced tools (containing '/', '.', or '__') never match built-in toolKinds keys.
+			return KindOther, hasDoubleUnderscore
+		}
+		if !needsEdit {
+			if k, ok := toolKinds[name]; ok {
+				return k, false
+			}
+			return KindOther, false
+		}
+		n := 0
+		for i := 0; i < len(name); i++ {
+			c := name[i]
+			if c == '_' || c == '-' || c == ' ' {
+				continue
+			}
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			buf[n] = c
+			n++
+		}
+		if k, ok := toolKinds[string(buf[:n])]; ok {
+			return k, false
+		}
+		return KindOther, false
 	}
-	return KindOther
+slow:
+	norm := normalizeTool(name)
+	if k, ok := toolKinds[norm]; ok {
+		return k, strings.Contains(norm, "__")
+	}
+	return KindOther, strings.Contains(norm, "__")
 }
 
 // Target is the command or first path an action names, on one line and shortened for display.

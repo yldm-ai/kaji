@@ -54,11 +54,18 @@ type Conn struct {
 	closeWOnce sync.Once
 }
 
-var bufioReaderPool = sync.Pool{
-	New: func() any {
-		return bufio.NewReaderSize(nil, 64*1024)
-	},
-}
+var (
+	bufioReaderPool = sync.Pool{
+		New: func() any {
+			return bufio.NewReaderSize(nil, 64*1024)
+		},
+	}
+	rpcResultChanPool = sync.Pool{
+		New: func() any {
+			return make(chan rpcResult, 1)
+		},
+	}
+)
 
 // New starts reading r (the peer's stdout) and writes requests to w (its stdin). Request ids start at 1, since some peers treat a falsy id 0 as a notification.
 func New(w io.WriteCloser, r io.Reader, opts Options) *Conn {
@@ -86,7 +93,7 @@ func (c *Conn) Call(ctx context.Context, method string, params any) (json.RawMes
 		releaseLineEncoder(pe)
 		return nil, err
 	}
-	done := make(chan rpcResult, 1)
+	done := rpcResultChanPool.Get().(chan rpcResult)
 
 	select {
 	case c.sending <- struct{}{}:
@@ -95,6 +102,7 @@ func (c *Conn) Call(ctx context.Context, method string, params any) (json.RawMes
 		case c.sending <- struct{}{}:
 		case <-ctx.Done():
 			releaseLineEncoder(pe)
+			rpcResultChanPool.Put(done)
 			return nil, ctx.Err()
 		}
 	}
@@ -103,12 +111,39 @@ func (c *Conn) Call(ctx context.Context, method string, params any) (json.RawMes
 		c.mu.Unlock()
 		<-c.sending
 		releaseLineEncoder(pe)
+		rpcResultChanPool.Put(done)
 		return nil, c.closedCallErr(method)
 	}
 	c.pending[n] = done
 	c.mu.Unlock()
 
 	// A message is never cut short, so one the peer does not take is left to be written when the caller gives up.
+	// When ctx can never cancel (ctx.Done() == nil), write directly inline without spawning a goroutine.
+	if ctx.Done() == nil {
+		_, werr := c.w.Write(pe.buf.Bytes())
+		<-c.sending
+		releaseLineEncoder(pe)
+		if werr != nil {
+			c.mu.Lock()
+			removed := c.pending[n] == done
+			if removed {
+				delete(c.pending, n)
+			}
+			closed := c.closed.Load()
+			c.mu.Unlock()
+			if removed {
+				rpcResultChanPool.Put(done)
+			}
+			if closed {
+				return nil, c.closedCallErr(method)
+			}
+			return nil, &peerGoneError{werr}
+		}
+		res := <-done
+		rpcResultChanPool.Put(done)
+		return c.answer(method, res)
+	}
+
 	written := make(chan error, 1)
 	go func() {
 		_, err := c.w.Write(pe.buf.Bytes())
@@ -121,9 +156,15 @@ func (c *Conn) Call(ctx context.Context, method string, params any) (json.RawMes
 	case werr := <-written:
 		if werr != nil {
 			c.mu.Lock()
-			delete(c.pending, n)
+			removed := c.pending[n] == done
+			if removed {
+				delete(c.pending, n)
+			}
 			closed := c.closed.Load()
 			c.mu.Unlock()
+			if removed {
+				rpcResultChanPool.Put(done)
+			}
 			if closed {
 				return nil, c.closedCallErr(method)
 			}
@@ -134,18 +175,21 @@ func (c *Conn) Call(ctx context.Context, method string, params any) (json.RawMes
 	select {
 	case <-ctx.Done():
 		c.mu.Lock()
-		if c.pending[n] == done {
+		removed := c.pending[n] == done
+		if removed {
 			delete(c.pending, n)
 		}
 		c.mu.Unlock()
-		// An answer that came first counts: the peer has done what was asked, such as start a turn that now has to be stopped.
-		select {
-		case res := <-done:
-			return c.answer(method, res)
-		default:
+		if removed {
+			rpcResultChanPool.Put(done)
 			return nil, ctx.Err()
 		}
+		// An answer that came first counts: the peer has done what was asked, such as start a turn that now has to be stopped.
+		res := <-done
+		rpcResultChanPool.Put(done)
+		return c.answer(method, res)
 	case res := <-done:
+		rpcResultChanPool.Put(done)
 		return c.answer(method, res)
 	}
 }

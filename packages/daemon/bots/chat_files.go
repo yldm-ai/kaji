@@ -221,35 +221,43 @@ func chatUploads(dir, folder, text string) (string, []string) {
 	if !strings.Contains(text, "](") {
 		return strings.TrimSpace(text), nil
 	}
-	matches := chatLink.FindAllStringSubmatchIndex(text, -1)
-	if len(matches) == 0 {
+	m := chatLink.FindStringSubmatchIndex(text)
+	if m == nil {
 		return strings.TrimSpace(text), nil
 	}
 	outbox := filepath.Join(dir, folder, chatOutbox)
 	var names []string
 	var b strings.Builder
 	b.Grow(len(text))
-	last := 0
-	for _, m := range matches {
-		b.WriteString(text[last:m[0]])
-		target := filepath.FromSlash(chatLinkTitle.ReplaceAllString(text[m[6]:m[7]], ""))
+	off := 0
+	for m != nil {
+		b.WriteString(text[off : off+m[0]])
+		rawTarget := text[off+m[6] : off+m[7]]
+		if strings.IndexByte(rawTarget, '"') >= 0 || strings.IndexByte(rawTarget, '\'') >= 0 {
+			rawTarget = chatLinkTitle.ReplaceAllString(rawTarget, "")
+		}
+		target := filepath.FromSlash(rawTarget)
 		if !filepath.IsAbs(target) {
 			target = filepath.Join(dir, target)
 		}
 		name, err := filepath.Rel(outbox, target)
 		if err != nil || name == "." || !filepath.IsLocal(name) {
-			b.WriteString(text[m[0]:m[1]])
+			b.WriteString(text[off+m[0] : off+m[1]])
 		} else {
 			if !slices.Contains(names, name) {
 				names = append(names, name)
 			}
 			if m[2] == m[3] {
-				b.WriteString(text[m[4]:m[5]])
+				b.WriteString(text[off+m[4] : off+m[5]])
 			}
 		}
-		last = m[1]
+		off += m[1]
+		if off >= len(text) || !strings.Contains(text[off:], "](") {
+			break
+		}
+		m = chatLink.FindStringSubmatchIndex(text[off:])
 	}
-	b.WriteString(text[last:])
+	b.WriteString(text[off:])
 	return strings.TrimSpace(b.String()), names
 }
 
