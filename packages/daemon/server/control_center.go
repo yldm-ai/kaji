@@ -1446,17 +1446,20 @@ func (c *controlCenter) readStatus(ctx context.Context, full bool, records []pro
 	return st
 }
 
-// needsInputLocked lists the sessions of all hosts that wait for an answer, the longest wait first.
+// needsInputLocked lists the sessions that wait for an answer, the longest wait first. No answer reaches one on an offline host, so it is left out until the host is back.
 func (c *controlCenter) needsInputLocked(now time.Time) []protocol.ControlNeedsInput {
 	after, _ := c.config().StuckAfter()
 	out := []protocol.ControlNeedsInput{}
 	for _, h := range c.hostsLocked() {
+		if !h.online {
+			continue
+		}
 		for _, s := range waitingSessions(h) {
 			// The clock of a host can be ahead.
 			since := *s.WaitingSince()
 			age := max(0, now.Sub(since))
 			out = append(out, protocol.ControlNeedsInput{
-				Session: s.HookSession, HostID: h.id, ServerID: h.serverID, HostName: h.name, HostOffline: !h.online,
+				Session: s.HookSession, HostID: h.id, ServerID: h.serverID, HostName: h.name,
 				TaskKey: c.taskOfLocked(h.serverID, s.ID), Since: since, AgeSeconds: int64(age / time.Second), Needs: protocol.WithAges(protocol.BriefNeeds(s.AllNeeds()), now), Stuck: after > 0 && age >= after,
 			})
 		}

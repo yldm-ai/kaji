@@ -387,6 +387,12 @@ func (m *Manager) Placeable(host string) bool {
 	return rec.Node.Phase == protocol.CloudNodeReady && !rec.Node.Spec.Exclusive
 }
 
+// ShouldAnswer reports whether a connected host is a cloud node that is up as far as is known, and not one that is stopped, starts or is destroyed.
+func (m *Manager) ShouldAnswer(host string) bool {
+	n := m.byHost(host)
+	return n != nil && m.record(n).Node.Phase == protocol.CloudNodeReady
+}
+
 func (m *Manager) byHost(host string) *node {
 	id, ok := strings.CutPrefix(host, "cloud-")
 	if !ok {

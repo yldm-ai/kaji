@@ -464,9 +464,11 @@ type ControlDigest struct {
 type ControlLedger struct {
 	// Tasks are the tasks that have not ended, and after them those that ended within the last day, each the last changed first and at most MaxControlLedgerTasks together. They come without prompts, paths, notes and the texts of questions and failures.
 	Tasks []TaskRecord `json:"tasks"`
-	// Counts has the number of all tasks in the ledger by status, and Total their sum.
+	// Counts has the number of tasks in the ledger by status, without those of OutOfReach. Total has them all.
 	Counts map[string]int `json:"counts"`
-	Total  int            `json:"total"`
+	// OutOfReach counts the tasks that wait for an answer on a host that is offline.
+	OutOfReach int `json:"outOfReach,omitempty"`
+	Total      int `json:"total"`
 	// Hosts says how current the records of each connected host are.
 	Hosts []TaskHost `json:"hosts"`
 }
@@ -481,7 +483,7 @@ func (l *ControlLedger) Open() (n int) {
 			n += count
 		}
 	}
-	return n
+	return n + l.OutOfReach
 }
 
 // ControlDigestHost sums up one host.
