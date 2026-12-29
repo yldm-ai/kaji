@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -33,6 +34,30 @@ func TestCloudPoolDefaults(t *testing.T) {
 		if s.Source != SettingDefault {
 			t.Errorf("%s comes from %s", s.Path, s.Source)
 		}
+	}
+}
+
+func TestCloudDiskGBForSessions(t *testing.T) {
+	for sessions, want := range map[int]int{0: 70, 1: 70, 2: 100, 4: 160} {
+		if got := CloudDiskGBForSessions(sessions); got != want {
+			t.Errorf("sessions=%d: disk=%d, want %d", sessions, got, want)
+		}
+	}
+	for sessions, want := range map[int]int{1: 70, 3: 130} {
+		p, _, err := readCloudPool(t, fmt.Sprintf("sessions_per_node: %d\n", sessions)).Resolve(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.DiskGB != want {
+			t.Errorf("sessions_per_node=%d: disk=%d, want %d", sessions, p.DiskGB, want)
+		}
+	}
+	configured, _, err := readCloudPool(t, "sessions_per_node: 4\ndisk_gb: 80\n").Resolve(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if configured.DiskGB != 80 {
+		t.Fatalf("explicit disk=%d, want 80", configured.DiskGB)
 	}
 }
 

@@ -982,7 +982,7 @@ func TestUserData(t *testing.T) {
 	if !strings.HasPrefix(doc, "#cloud-config\n") || yaml.Unmarshal([]byte(doc), &conf) != nil {
 		t.Fatalf("user data = %s", doc)
 	}
-	if len(conf.Users) != 1 || !slices.Equal(conf.Users[0].Keys, []string{public}) || conf.SSHPwauth || !conf.DisableRoot {
+	if len(conf.Users) != 1 || !slices.Equal(conf.Users[0].Keys, []string{public}) || conf.SSHPwauth || !conf.DisableRoot || !conf.ResizeRootFS {
 		t.Fatalf("user data = %+v", conf)
 	}
 	identity, err := os.ReadFile(filepath.Join(dir, identityFile))

@@ -129,8 +129,18 @@ func CloudTypeProvider(machineType string) string {
 	return "aws"
 }
 
-// DefaultCloudDiskGB is the disk of a node that names no size. The system, the tools of a language and the free space that placement keeps take 20 GB of it before a session has a worktree or a build cache.
+// DefaultCloudDiskGB is the disk of a node with the default two sessions.
 const DefaultCloudDiskGB = 100
+
+const (
+	cloudDiskBaseGB       = 40
+	cloudDiskPerSessionGB = 30
+)
+
+// CloudDiskGBForSessions returns the default root disk for a pool node. The base covers Ubuntu, the image tools, and the free-space reserve; each session gets room for its checkout, compiler work files, and a share of the build cache.
+func CloudDiskGBForSessions(sessions int) int {
+	return cloudDiskBaseGB + max(sessions, 1)*cloudDiskPerSessionGB
+}
 
 func defaultCloudPool() CloudPool {
 	return CloudPool{
@@ -290,7 +300,7 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 			err = errors.Join(err, fmt.Errorf("cloud_pool.%s must be an amount in US dollars", key))
 		}
 	}
-	count("disk_gb", c.DiskGB, &p.DiskGB, 20)
+	// Disk sizing follows sessions_per_node unless an operator explicitly sets disk_gb.
 	// Also of providers outside the pool, whose nodes count against their budgets all the same.
 	perProvider := func(key string, set *float64, into map[string]float64, of func(provider string) float64) {
 		if set != nil {
@@ -329,6 +339,10 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 	p.IdleDestroy = d
 	add("idle_destroy", c.IdleDestroy != "", idle)
 	count("sessions_per_node", c.SessionsPerNode, &p.SessionsPerNode, 1)
+	if c.DiskGB == nil {
+		p.DiskGB = CloudDiskGBForSessions(p.SessionsPerNode)
+	}
+	count("disk_gb", c.DiskGB, &p.DiskGB, 20)
 	list := func(key string, set *[]string, into *[]string) {
 		if set != nil {
 			*into = *set

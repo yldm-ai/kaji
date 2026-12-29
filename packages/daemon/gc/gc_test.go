@@ -335,6 +335,28 @@ func TestPruneCacheStopsForABuild(t *testing.T) {
 	}
 }
 
+// Repeated builds may keep adding cache entries; every upkeep pass must bring the cache back under its cap without deleting the newest build's entries.
+func TestPruneCacheSurvivesRepeatedBuilds(t *testing.T) {
+	const block = 4096
+	dir, now := t.TempDir(), time.Now()
+	for build := range 5 {
+		at := now.Add(time.Duration(build) * 3 * time.Hour)
+		for entryNumber := range 3 {
+			write(t, entry(dir, build*3+entryNumber, "-d"), block, at)
+		}
+		if _, err := PruneCache(t.Context(), dir, 3*block, 0, at, func() bool { return true }, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := PruneCache(t.Context(), dir, 3*block, 0, now.Add(15*time.Hour), func() bool { return true }, false); err != nil {
+		t.Fatal(err)
+	}
+	res, err := PruneCache(t.Context(), dir, 3*block, 0, now.Add(15*time.Hour), func() bool { return true }, true)
+	if err != nil || res.Total > 3*block {
+		t.Fatalf("repeated builds left cache at %d bytes: %+v, %v", res.Total, res, err)
+	}
+}
+
 func TestBuilding(t *testing.T) {
 	for name, want := range map[string]bool{"go": true, "GO.EXE": true, "compile": true, "golangci-lint": true, "gopls": false, "google_guest_ag": false, "": false} {
 		if isBuilder(name) != want {
