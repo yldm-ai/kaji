@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
-	"unsafe"
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
@@ -104,7 +103,7 @@ func (it Item) ParseArgs() (ToolArgs, map[string]any, bool) {
 		return args, nil, true
 	}
 	var raw map[string]any
-	if jsonv2.Unmarshal(unsafe.Slice(unsafe.StringData(it.Args), len(it.Args)), &raw,
+	if jsonv2.Unmarshal([]byte(it.Args), &raw,
 		jsontext.AllowDuplicateNames(true),
 		jsontext.AllowInvalidUTF8(true),
 	) != nil {

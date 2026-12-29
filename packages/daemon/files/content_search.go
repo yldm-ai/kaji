@@ -5,7 +5,6 @@ package files
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"errors"
 	"os"
 	"path/filepath"
@@ -199,27 +198,8 @@ func (m *lineMatcher) canUseFastForData(data []byte) bool {
 }
 
 func isPureASCII(b []byte) bool {
-	i := 0
-	n := len(b)
-	for i+32 <= n {
-		_ = b[i+31]
-		w0 := binary.LittleEndian.Uint64(b[i : i+8])
-		w1 := binary.LittleEndian.Uint64(b[i+8 : i+16])
-		w2 := binary.LittleEndian.Uint64(b[i+16 : i+24])
-		w3 := binary.LittleEndian.Uint64(b[i+24 : i+32])
-		if (w0|w1|w2|w3)&0x8080808080808080 != 0 {
-			return false
-		}
-		i += 32
-	}
-	for i+8 <= n {
-		if binary.LittleEndian.Uint64(b[i:i+8])&0x8080808080808080 != 0 {
-			return false
-		}
-		i += 8
-	}
-	for ; i < n; i++ {
-		if b[i] >= 0x80 {
+	for _, c := range b {
+		if c >= utf8.RuneSelf {
 			return false
 		}
 	}

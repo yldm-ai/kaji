@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -17,30 +16,11 @@ type WorkspaceHint struct {
 	Cwd string
 }
 
-type pathArena struct {
-	cur []byte
-}
-
-func (a *pathArena) join(base, comp string) string {
+func joinUnixPath(base, comp string) string {
 	if base == "/" {
-		need := 1 + len(comp)
-		if cap(a.cur)-len(a.cur) < need {
-			a.cur = make([]byte, 0, max(2048, need))
-		}
-		start := len(a.cur)
-		a.cur = append(a.cur, '/')
-		a.cur = append(a.cur, comp...)
-		return unsafe.String(unsafe.SliceData(a.cur[start:]), need)
+		return "/" + comp
 	}
-	need := len(base) + 1 + len(comp)
-	if cap(a.cur)-len(a.cur) < need {
-		a.cur = make([]byte, 0, max(2048, need))
-	}
-	start := len(a.cur)
-	a.cur = append(a.cur, base...)
-	a.cur = append(a.cur, '/')
-	a.cur = append(a.cur, comp...)
-	return unsafe.String(unsafe.SliceData(a.cur[start:]), need)
+	return base + "/" + comp
 }
 
 // workspaceMatcher pre-resolves workspace hint symlinks once and indexes them by resolved path for O(depth) lookups.
@@ -97,9 +77,7 @@ func (m workspaceMatcher) match(processCwd string) string {
 }
 
 type symlinkResolver struct {
-	cache   map[string]string
-	arena   pathArena
-	scratch [512]byte
+	cache map[string]string
 }
 
 func newSymlinkResolver(capHint int) *symlinkResolver {
@@ -111,7 +89,7 @@ func (r *symlinkResolver) resolve(path string, cacheLeaf bool) string {
 	if resolved, ok := r.cache[clean]; ok {
 		return resolved
 	}
-	resolved := resolveSymlinkWithCache(clean, r.cache, &r.arena, &r.scratch, cacheLeaf)
+	resolved := resolveSymlinkWithCache(clean, r.cache, cacheLeaf)
 	if cacheLeaf {
 		r.cache[clean] = resolved
 	}

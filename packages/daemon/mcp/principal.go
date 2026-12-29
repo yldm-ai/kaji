@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -272,7 +271,7 @@ func (c *catalog) authorizeAndCheckReadDir(ctx context.Context, tool string, arg
 	return c.checkReadDirArgs(ctx, args)
 }
 
-// authorizeAndCheckReadDirTyped avoids reflection and interface boxing for typed tool inputs.
+// authorizeAndCheckReadDirTyped avoids redundant type-cache lookups for typed tool inputs.
 func authorizeAndCheckReadDirTyped[In any](c *catalog, ctx context.Context, tool string, need protocol.DaemonPermission, permKnown, needsCwd bool, in *In, spec cwdFieldSpec) error {
 	p, has, err := c.livePrincipal()
 	if err != nil || !has {
@@ -284,27 +283,38 @@ func authorizeAndCheckReadDirTyped[In any](c *catalog, ctx context.Context, tool
 	if !needsCwd || slices.Contains(p.Permissions, protocol.PermWorkspaceWrite) {
 		return nil
 	}
+	if !spec.useJSON && !spec.found {
+		return nil
+	}
 	var (
 		cwd     string
 		present bool
 	)
-	if spec.directOffset {
-		base := unsafe.Pointer(in)
+	if !spec.useJSON {
+		v := reflect.ValueOf(in)
+		if v.IsNil() {
+			return nil
+		}
+		v = v.Elem()
 		if spec.derefRoot {
-			ptr := *(*unsafe.Pointer)(base)
-			if ptr == nil {
+			if v.IsNil() {
 				return nil
 			}
-			base = ptr
+			v = v.Elem()
+		}
+		var fv reflect.Value
+		if spec.singleIdx >= 0 {
+			fv = v.Field(spec.singleIdx)
+		} else {
+			fv = v.FieldByIndex(spec.index)
 		}
 		if spec.isPtr {
-			sp := *(**string)(unsafe.Add(base, spec.offset))
-			if sp == nil {
+			if fv.IsNil() {
 				return nil
 			}
-			cwd, present = *sp, true
+			cwd, present = fv.Elem().String(), true
 		} else {
-			s := *(*string)(unsafe.Add(base, spec.offset))
+			s := fv.String()
 			if spec.omitEmpty && s == "" {
 				return nil
 			}
@@ -323,15 +333,13 @@ func authorizeAndCheckReadDirTyped[In any](c *catalog, ctx context.Context, tool
 }
 
 type cwdFieldSpec struct {
-	found        bool
-	useJSON      bool
-	index        []int
-	singleIdx    int
-	offset       uintptr
-	directOffset bool
-	derefRoot    bool
-	isPtr        bool
-	omitEmpty    bool
+	found     bool
+	useJSON   bool
+	index     []int
+	singleIdx int
+	derefRoot bool
+	isPtr     bool
+	omitEmpty bool
 }
 
 var (
@@ -366,8 +374,8 @@ func computeCwdFieldSpec(t reflect.Type) cwdFieldSpec {
 	if t.Kind() != reflect.Struct {
 		return cwdFieldSpec{useJSON: true, singleIdx: -1}
 	}
-	var find func(st reflect.Type, prefix []int, baseOff uintptr) (cwdFieldSpec, bool)
-	find = func(st reflect.Type, prefix []int, baseOff uintptr) (cwdFieldSpec, bool) {
+	var find func(st reflect.Type, prefix []int) (cwdFieldSpec, bool)
+	find = func(st reflect.Type, prefix []int) (cwdFieldSpec, bool) {
 		for i := 0; i < st.NumField(); i++ {
 			f := st.Field(i)
 			if !f.IsExported() && !f.Anonymous {
@@ -386,7 +394,7 @@ func computeCwdFieldSpec(t reflect.Type) cwdFieldSpec {
 				}
 				if ft.Kind() == reflect.Struct {
 					idx := append(append([]int(nil), prefix...), i)
-					if sub, ok := find(ft, idx, baseOff+f.Offset); ok {
+					if sub, ok := find(ft, idx); ok {
 						return sub, true
 					}
 					continue
@@ -405,9 +413,9 @@ func computeCwdFieldSpec(t reflect.Type) cwdFieldSpec {
 				omitEmpty := strings.Contains(opts, "omitempty") || strings.Contains(opts, "omitzero")
 				switch {
 				case f.Type.Kind() == reflect.String:
-					return cwdFieldSpec{found: true, index: idx, singleIdx: singleIdx, offset: baseOff + f.Offset, directOffset: true, derefRoot: derefRoot, omitEmpty: omitEmpty}, true
+					return cwdFieldSpec{found: true, index: idx, singleIdx: singleIdx, derefRoot: derefRoot, omitEmpty: omitEmpty}, true
 				case f.Type.Kind() == reflect.Pointer && f.Type.Elem().Kind() == reflect.String:
-					return cwdFieldSpec{found: true, index: idx, singleIdx: singleIdx, offset: baseOff + f.Offset, directOffset: true, derefRoot: derefRoot, isPtr: true, omitEmpty: omitEmpty}, true
+					return cwdFieldSpec{found: true, index: idx, singleIdx: singleIdx, derefRoot: derefRoot, isPtr: true, omitEmpty: omitEmpty}, true
 				default:
 					return cwdFieldSpec{useJSON: true, singleIdx: -1}, true
 				}
@@ -415,7 +423,7 @@ func computeCwdFieldSpec(t reflect.Type) cwdFieldSpec {
 		}
 		return cwdFieldSpec{singleIdx: -1}, false
 	}
-	if spec, ok := find(t, nil, 0); ok {
+	if spec, ok := find(t, nil); ok {
 		return spec
 	}
 	return cwdFieldSpec{singleIdx: -1}

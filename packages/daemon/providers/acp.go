@@ -17,7 +17,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unsafe"
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
@@ -550,7 +549,7 @@ func (p *ACPProvider) handleACPSessionNotification(
 	replaying bool,
 	onCommands func([]protocol.SlashCommand),
 ) {
-	upd := gjson.Get(unsafe.String(unsafe.SliceData(raw), len(raw)), "update")
+	upd := gjson.GetBytes(raw, "update")
 	if !upd.IsObject() || len(upd.Raw) < 2 || upd.Raw[len(upd.Raw)-1] != '}' {
 		return
 	}
@@ -613,7 +612,7 @@ func (p *ACPProvider) handleACPSessionNotification(
 			return
 		}
 		var u acpNotificationUpdate
-		if jsonv2.Unmarshal(unsafe.Slice(unsafe.StringData(upd.Raw), len(upd.Raw)), &u, jsonv2Compat) != nil {
+		if jsonv2.Unmarshal([]byte(upd.Raw), &u, jsonv2Compat) != nil {
 			return
 		}
 		p.handleACPTypedToolCall(&u, sink, seenTools, toolCalls, mcpNames, pictures)
@@ -623,7 +622,7 @@ func (p *ACPProvider) handleACPSessionNotification(
 			return
 		}
 		var u acpNotificationUpdate
-		if jsonv2.Unmarshal(unsafe.Slice(unsafe.StringData(upd.Raw), len(upd.Raw)), &u, jsonv2Compat) != nil || len(u.Entries) == 0 {
+		if jsonv2.Unmarshal([]byte(upd.Raw), &u, jsonv2Compat) != nil || len(u.Entries) == 0 {
 			return
 		}
 		todos := make([]protocol.TodoItem, 0, len(u.Entries))

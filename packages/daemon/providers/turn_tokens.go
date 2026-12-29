@@ -5,7 +5,6 @@ package providers
 import (
 	"encoding/json"
 	"strings"
-	"unsafe"
 
 	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -71,7 +70,7 @@ func parseCodexTokenCount(v gjson.Result) codexTokenCount {
 
 // observe takes in a notification and returns the turn's usage so far. threadID and turnID name the running turn; a resumed thread first repeats the totals of its previous turn, under that turn's id.
 func (c *codexTurnTokens) observe(raw json.RawMessage, threadID, turnID string) (protocol.SessionUsage, bool) {
-	p := gjson.Parse(unsafe.String(unsafe.SliceData(raw), len(raw)))
+	p := gjson.ParseBytes(raw)
 	if !p.IsObject() {
 		return protocol.SessionUsage{}, false
 	}

@@ -13,7 +13,7 @@ func scanPlatform(_ context.Context, _ []WorkspaceHint) ([]protocol.ListeningPor
 	return nil, nil
 }
 
-func resolveSymlinkWithCache(clean string, _ map[string]string, _ *pathArena, _ *[512]byte, _ bool) string {
+func resolveSymlinkWithCache(clean string, _ map[string]string, _ bool) string {
 	if r, err := filepath.EvalSymlinks(clean); err == nil {
 		return r
 	}

@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -215,7 +214,7 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 		if needCopy {
 			src := snap.Models
 			p.mu.Lock()
-			if len(p.remapSrc) == len(src) && unsafe.SliceData(p.remapSrc) == unsafe.SliceData(src) {
+			if len(src) > 0 && len(p.remapSrc) == len(src) && &p.remapSrc[0] == &src[0] {
 				snap.Models = p.remappedModels
 				p.mu.Unlock()
 			} else {

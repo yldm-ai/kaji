@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 	"unicode"
-	"unsafe"
 
 	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/msp"
@@ -691,9 +690,8 @@ func (t *museTurn) consume() {
 }
 
 func (t *museTurn) handleNotification(n msp.Notification) {
-	rawStr := unsafe.String(unsafe.SliceData(n.Params), len(n.Params))
 	if n.Method == "item/delta" {
-		p := gjson.Parse(rawStr)
+		p := gjson.ParseBytes(n.Params)
 		if p.IsObject() && len(p.Raw) >= 2 && p.Raw[len(p.Raw)-1] == '}' {
 			var sid, itemID, field, delta string
 			p.ForEach(func(k, v gjson.Result) bool {
@@ -719,7 +717,7 @@ func (t *museTurn) handleNotification(n msp.Notification) {
 			return
 		}
 	}
-	sid := gjson.Get(rawStr, "sessionId")
+	sid := gjson.GetBytes(n.Params, "sessionId")
 	// Child sessions (subagents) stream their own views; their parent item carries the summary.
 	if sid.Type == gjson.String && sid.Str != "" && sid.Str != t.nativeID {
 		return

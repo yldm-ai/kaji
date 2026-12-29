@@ -4,7 +4,6 @@
 package metadata
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -14,7 +13,6 @@ import (
 	"os"
 	"strings"
 	"time"
-	"unsafe"
 
 	"github.com/go-json-experiment/json/jsontext"
 	"github.com/google/uuid"
@@ -194,15 +192,19 @@ func firstJSONSnippet(text string) (string, bool) {
 	if (src[0] == '{' || src[0] == '[') && gjson.Valid(src) {
 		return src, true
 	}
-	var dec jsontext.Decoder
+	var (
+		dec jsontext.Decoder
+		sr  strings.Reader
+	)
 	for i := 0; i < len(src); i++ {
 		ch := src[i]
 		if ch != '{' && ch != '[' {
 			continue
 		}
 		sub := src[i:]
+		sr.Reset(sub)
 		dec.Reset(
-			bytes.NewBuffer(unsafe.Slice(unsafe.StringData(sub), len(sub))),
+			&sr,
 			jsontext.AllowDuplicateNames(true),
 			jsontext.AllowInvalidUTF8(true),
 		)

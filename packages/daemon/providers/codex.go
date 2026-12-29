@@ -17,7 +17,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unsafe"
 
 	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
@@ -422,7 +421,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 
 	handleNotification := func(msg *stdiorpc.Request) {
 		// The threads of sub-agents report here too. They are not this turn, which goes on when they end; only their tokens and the files they ask to change count.
-		r := gjson.Get(unsafe.String(unsafe.SliceData(msg.Params), len(msg.Params)), "threadId")
+		r := gjson.GetBytes(msg.Params, "threadId")
 		resMu.Lock()
 		own := r.Type != gjson.String || r.Str == "" || threadID == "" || r.Str == threadID
 		resMu.Unlock()
@@ -906,7 +905,7 @@ func codexDeveloperInstructions(ctx context.Context, call func(context.Context, 
 // extractCodexDelta extracts the "delta" (preferred) or "text" string field from a
 // Codex app-server delta notification JSON object via gjson without map allocations.
 func extractCodexDelta(raw []byte) (string, bool) {
-	p := gjson.Parse(unsafe.String(unsafe.SliceData(raw), len(raw)))
+	p := gjson.ParseBytes(raw)
 	if !p.IsObject() || len(p.Raw) < 2 || p.Raw[len(p.Raw)-1] != '}' {
 		return "", false
 	}

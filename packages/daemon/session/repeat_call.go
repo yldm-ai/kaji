@@ -15,7 +15,6 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -105,12 +104,21 @@ var repeatHashPool = sync.Pool{
 	New: func() any { return sha256.New() },
 }
 
+func writeHashString(h hash.Hash, s string) {
+	var buf [256]byte
+	for len(s) > 0 {
+		n := copy(buf[:], s)
+		_, _ = h.Write(buf[:n])
+		s = s[n:]
+	}
+}
+
 func hashStr(h hash.Hash, hdr *[16]byte, s string) {
 	hdr[0] = 'S'
 	binary.LittleEndian.PutUint64(hdr[1:9], uint64(len(s)))
 	_, _ = h.Write(hdr[:9])
 	if len(s) > 0 {
-		_, _ = h.Write(unsafe.Slice(unsafe.StringData(s), len(s)))
+		writeHashString(h, s)
 	}
 }
 
@@ -150,8 +158,7 @@ func hashAny(h hash.Hash, hdr *[16]byte, v any) {
 		binary.LittleEndian.PutUint64(hdr[1:9], uint64(len(x)))
 		_, _ = h.Write(hdr[:9])
 		if len(x) > 0 {
-			s := string(x)
-			_, _ = h.Write(unsafe.Slice(unsafe.StringData(s), len(s)))
+			writeHashString(h, string(x))
 		}
 	case []any:
 		hdr[0] = 'A'
