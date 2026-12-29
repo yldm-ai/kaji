@@ -175,7 +175,7 @@ require (
 	github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
-	github.com/nsgo-dev/nsgo v0.8.1-nightly.20261229.0.20261229065807-13d0bf0d78f6 // indirect
+	github.com/nsgo-dev/nsgo v0.8.1-nightly.20261229.0.20261229125210-cdb183bda6a8 // indirect
 	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227205923-c62fe247f2ba // indirect
 	github.com/ollama/ollama v0.40.26 // indirect
 	github.com/onsi/gomega v1.45.0 // indirect

@@ -1341,7 +1341,11 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 		if recycled {
 			cx.Effect(func() {
 				p := path()
-				cx.Untrack(func() { hunks.path = p })
+				cx.Untrack(func() {
+					hunks.path = p
+					// The row showed another file, which may have been scrolled sideways.
+					hunks.view.SetSidewaysOffset(0)
+				})
 			})
 		}
 		hooks.Nav.Hunks[hunks] = true

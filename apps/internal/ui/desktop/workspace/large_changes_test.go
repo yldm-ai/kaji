@@ -97,6 +97,44 @@ func TestLargeChangeBuildsOnlyTheFilesOnScreen(t *testing.T) {
 	}
 }
 
+// A row of a long list goes on to other files, which start at the left although the file before was scrolled sideways.
+func TestLargeChangeStartsEachFileAtTheLeft(t *testing.T) {
+	files := make([]protocol.CheckoutDiffFile, 400)
+	for i := range files {
+		line := fmt.Sprintf("// %d", i) + strings.Repeat(" word", 300) + "\n"
+		files[i] = protocol.CheckoutDiffFile{Path: fmt.Sprintf("pkg/file_%04d.go", i), Status: "modified", Additions: 1, OldContent: "package a\n", NewContent: "package a\n" + line}
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		st.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Main", Cwd: "/repo"}})
+		st.SelectedWorkspaceID.Set("ws-1")
+		st.DiffFiles.Set(files)
+		return diffPane(cx, st)
+	}, nsgotest.Size(1200, 800), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+	app.Scroll("id:diff-file-"+files[0].Path+" >> id:diff-rows >> nth=0", 200)
+	app.Settle()
+	if x := app.Query("id:diff-file-" + files[0].Path + " >> id:diff-rows")[0].Parent.Offset.X; x != 200 {
+		t.Fatalf("the first file is scrolled to %v, want 200", x)
+	}
+	for y := core.Points(1500); y <= 15000; y += 1500 {
+		app.ScrollTo("id:diff-file-stack", core.Point{Y: y})
+		app.Settle()
+		if app.Exists("id:diff-file-" + files[0].Path) {
+			t.Fatalf("the first file is still on screen at %v", y)
+		}
+		rows := app.Query("id:diff-rows")
+		if len(rows) == 0 {
+			t.Fatalf("no file is on screen at %v", y)
+		}
+		for _, r := range rows {
+			if x := r.Parent.Offset.X; x != 0 {
+				t.Fatalf("at %v a file opens scrolled sideways to %v", y, x)
+			}
+		}
+	}
+}
+
 // BenchmarkDiffFileStackScroll3000 measures scrolling a 3000-file diff-file-stack virtualized list across pages.
 func BenchmarkDiffFileStackScroll3000(b *testing.B) {
 	const n = 3000
