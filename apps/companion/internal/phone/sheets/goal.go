@@ -14,7 +14,7 @@ import (
 func GoalSheet(cx *core.Scope, form formdata.GoalForm) core.Node {
 	soFar := func() string {
 		if g := form.Current(); g != nil {
-			return workspace.GoalProgress(cx, *g, time.Now())
+			return workspace.GoalProgress(cx, *g, form.App.HostTime(time.Now()))
 		}
 		return ""
 	}

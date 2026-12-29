@@ -329,7 +329,7 @@ func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 			}
 			return core.Group{
 				asideRow{TestID: "goal-row", DetailLines: 10, Icon: icon(lucide.Goal), Text: func() string { return goal().Objective }, Detail: func() string {
-					text := workspace.GoalStatusLabel(cx, goal().Status) + " · " + workspace.GoalProgress(cx, goal(), now())
+					text := workspace.GoalStatusLabel(cx, goal().Status) + " · " + workspace.GoalProgress(cx, goal(), app.HostTime(now()))
 					for _, more := range []string{workspace.GoalCheck(cx, goal()), workspace.GoalNote(cx, goal()), workspace.LastLines(goal().CheckOutput, 4)} {
 						if more != "" {
 							text += "\n" + more
@@ -381,7 +381,7 @@ func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 			open, id := core.NewSignal(cx, false), core.Untracked(cx, t.SessionID)
 			makeRow := func(cx *core.Scope, hasOutput bool) core.Node {
 				row := asideRow{Icon: icon(workspace.BackgroundKindIcon(first.Kind)), Text: func() string { return backgroundTitle(cx, it()) }, Detail: func() string {
-					return workspace.BackgroundKindLabel(cx, it().Kind) + " · " + phoneSpan(cx, now().Sub(it().StartedAt))
+					return workspace.BackgroundKindLabel(cx, it().Kind) + " · " + phoneSpan(cx, app.HostTime(now()).Sub(it().StartedAt))
 				}}
 				if hasOutput {
 					row.TestID, row.OnPress = "background-work-output-"+first.ID, func() { open.Set(!open.GetUntracked()) }
