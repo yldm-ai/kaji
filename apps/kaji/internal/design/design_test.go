@@ -150,7 +150,7 @@ func TestValidPathParity(t *testing.T) {
 	}
 }
 
-func TestCopyEscapedHTMLParity(t *testing.T) {
+func TestPreviewEscapingParity(t *testing.T) {
 	specials := []byte{'&', '\'', '"', '<', '>'}
 	for _, n := range []int{0, 1, 7, 8, 9, 15, 16, 17, 31, 32, 33} {
 		base := strings.Repeat("A", n)
@@ -168,15 +168,9 @@ func TestCopyEscapedHTMLParity(t *testing.T) {
 		}
 		cases = append(cases, base+`日本語 & <tag attr="1" '2'>`+base)
 		for _, src := range cases {
-			want := html.EscapeString(src)
-			gotLen := escapedHTMLLen(src)
-			if gotLen != len(want) {
-				t.Fatalf("escapedHTMLLen(%q) = %d, want %d", src, gotLen, len(want))
-			}
-			buf := make([]byte, gotLen)
-			end := copyEscapedHTML(buf, 0, src)
-			if end != gotLen || string(buf) != want {
-				t.Fatalf("copyEscapedHTML(%q) = %q (end=%d), want %q", src, string(buf), end, want)
+			want := previewOuterPrefix + previewInteractiveEscapedPrefix + html.EscapeString(src) + previewOuterSuffix
+			if got := Preview(src, true); got != want {
+				t.Fatalf("Preview(%q, true) mismatch:\ngot  %q\nwant %q", src, got, want)
 			}
 		}
 	}

@@ -50,7 +50,7 @@ func SpokenSentences(markdown string) []string {
 				add(spokenText(b.Content))
 				blocks(b.Children)
 			case textview.Table:
-				for _, row := range append([][]textview.TableCell{b.Head}, b.Rows...) {
+				addRow := func(row []textview.TableCell) {
 					var cells []string
 					for _, cell := range row {
 						if s := strings.TrimSpace(spokenText(cell.Content)); s != "" {
@@ -58,6 +58,10 @@ func SpokenSentences(markdown string) []string {
 						}
 					}
 					add(strings.Join(cells, ", "))
+				}
+				addRow(b.Head)
+				for _, row := range b.Rows {
+					addRow(row)
 				}
 			}
 		}
@@ -181,7 +185,7 @@ func ended(line string) string {
 // cut divides text into pieces of at most limit runes, between two words where there is a space.
 func cut(text string, limit int) []string {
 	var out []string
-	for utf8.RuneCountInString(text) > limit {
+	for len(text) > limit && utf8.RuneCountInString(text) > limit {
 		end := 0
 		for range limit {
 			_, size := utf8.DecodeRuneInString(text[end:])

@@ -77,7 +77,7 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 	liveTerms := make(map[string]string)
 	var gen uint64
 	reconciled := false
-	var lastSessionsPtr sliceID
+	var lastSessionsPtr *protocol.SessionSnapshot
 	var lastSessionsLen int
 	var lastUpsertSeq uint64
 	cx.Effect(func() {
@@ -85,7 +85,7 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 		// A list the phone kept says nothing about what happened since, which a notification may be about.
 		kept := !s.PhoneCopy.ListAt().IsZero()
 		cx.Untrack(func() {
-			sPtr := sliceDataPtr(sessions)
+			sPtr := sliceHead(sessions)
 			delta := &s.lastSessionUpsert
 			if reconciled && len(terminals) == 0 && len(liveTerms) == 0 &&
 				delta.seq == lastUpsertSeq+1 &&

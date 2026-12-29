@@ -3,6 +3,8 @@ package browserauto
 import (
 	"fmt"
 	"strings"
+	"sync"
+	"unicode/utf8"
 
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/plugin/base"
@@ -91,14 +93,21 @@ func ReadScript(resolveExpr string, whole bool) string {
 })()`, elementExpr, resolveExpr != "", whole, maxPageChars)
 }
 
+var markdownConverterPool = sync.Pool{
+	New: func() any {
+		return converter.NewConverter(converter.WithPlugins(
+			base.NewBasePlugin(),
+			commonmark.NewCommonmarkPlugin(),
+			strikethrough.NewStrikethroughPlugin(),
+			table.NewTablePlugin(),
+		))
+	},
+}
+
 // Markdown is the page as Markdown with tables, fenced code and strikethrough.
 func (p Page) Markdown() (string, error) {
-	conv := converter.NewConverter(converter.WithPlugins(
-		base.NewBasePlugin(),
-		commonmark.NewCommonmarkPlugin(),
-		strikethrough.NewStrikethroughPlugin(),
-		table.NewTablePlugin(),
-	))
+	conv := markdownConverterPool.Get().(*converter.Converter)
+	defer markdownConverterPool.Put(conv)
 	md, err := conv.ConvertString(p.HTML)
 	if err != nil {
 		return "", err
@@ -108,20 +117,50 @@ func (p Page) Markdown() (string, error) {
 
 // MarkdownPart returns the part of md from character offset on that one browser_read returns, how many characters md has, and where the next part starts, 0 when there is none. A part ends with a line where it can.
 func MarkdownPart(md string, offset int) (part string, length, next int) {
-	runes := []rune(md)
-	length = len(runes)
-	if offset >= length {
-		return "", length, 0
+	if offset < 0 {
+		offset = 0
 	}
-	end := offset + protocol.BrowserReadMaxChars
-	if end >= length {
-		return string(runes[offset:]), length, 0
-	}
-	for i := end; i > offset+protocol.BrowserReadMaxChars/2; i-- {
-		if runes[i-1] == '\n' {
-			end = i
+	maxEnd := offset + protocol.BrowserReadMaxChars
+	halfEnd := offset + protocol.BrowserReadMaxChars/2
+	startByte := -1
+	endByte := -1
+	nlByte := -1
+	nlRune := 0
+	runeIdx := 0
+	for i := 0; i < len(md); {
+		if runeIdx == offset {
+			startByte = i
+		}
+		if runeIdx == maxEnd {
+			endByte = i
+			length = runeIdx + utf8.RuneCountInString(md[i:])
 			break
 		}
+		b := md[i]
+		if b < utf8.RuneSelf {
+			if b == '\n' && runeIdx >= halfEnd {
+				nlByte = i + 1
+				nlRune = runeIdx + 1
+			}
+			i++
+		} else {
+			_, size := utf8.DecodeRuneInString(md[i:])
+			i += size
+		}
+		runeIdx++
 	}
-	return string(runes[offset:end]), length, end
+	if endByte < 0 {
+		length = runeIdx
+		if startByte < 0 {
+			return "", length, 0
+		}
+		return md[startByte:], length, 0
+	}
+	if maxEnd >= length {
+		return md[startByte:], length, 0
+	}
+	if nlRune > 0 {
+		return md[startByte:nlByte], length, nlRune
+	}
+	return md[startByte:endByte], length, maxEnd
 }

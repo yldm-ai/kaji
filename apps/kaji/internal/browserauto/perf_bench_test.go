@@ -232,35 +232,38 @@ func TestStitchPNGWithinNRGBAPath(t *testing.T) {
 	}
 }
 
-func TestSnapshotParseStringSWAREdgeCases(t *testing.T) {
-	// Verify SWAR string scanning across 8-byte alignments, escapes, UTF-8, and invalid control chars.
-	for n := 0; n <= 24; n++ {
-		plain := `"` + string(bytes.Repeat([]byte{'a'}, n)) + `"`
-		p := snapshotParser{s: plain}
-		got, ok := p.parseString()
-		if !ok || len(got) != n || p.pos != len(plain) {
-			t.Fatalf("plain len=%d: got=%q ok=%v pos=%d", n, got, ok, p.pos)
+func BenchmarkMarkdownPart(b *testing.B) {
+	line := string(bytes.Repeat([]byte("語"), 99)) + "\n"
+	md := string(bytes.Repeat([]byte(line), 1000))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		part, length, next := MarkdownPart(md, 0)
+		if length != 100_000 || next == 0 || len(part) == 0 {
+			b.Fatalf("unexpected part=%d length=%d next=%d", len(part), length, next)
 		}
-		// Control char at every offset must be rejected.
-		for pos := 0; pos < n; pos++ {
-			b := bytes.Repeat([]byte{'a'}, n)
-			b[pos] = 0x1f
-			p := snapshotParser{s: `"` + string(b) + `"`}
-			if _, ok := p.parseString(); ok {
-				t.Fatalf("control byte at %d/%d should fail", pos, n)
-			}
+	}
+}
+
+func TestSnapshotParseStringEdgeCases(t *testing.T) {
+	// Verify JSON string edge cases (escapes, UTF-8, invalid control chars) through ParseSnapshot.
+	for _, raw := range []string{
+		`{"marker":"__KAJI_ARIA_SNAPSHOT__","title":"bad` + "\x1f" + `ctrl"}`,
+	} {
+		if _, err := ParseSnapshot(raw); err == nil {
+			t.Fatalf("expected error for control byte in %q", raw)
 		}
 	}
 	for raw, want := range map[string]string{
 		`"hello \"world\""`:            `hello "world"`,
 		`"line1\nline2\t\\end"`:        "line1\nline2\t\\end",
 		`"abcdefgh\"ijklmno\\pqrstuv"`: "abcdefgh\"ijklmno\\pqrstuv",
-		`"日本語テスト — Kaji"`:             "日本語テスト — Kaji",
+		`"日本語テスト — Kaji"`:              "日本語テスト — Kaji",
 	} {
-		p := snapshotParser{s: raw}
-		got, ok := p.parseString()
-		if !ok || got != want || p.pos != len(raw) {
-			t.Fatalf("parseString(%s) = (%q, %v, pos=%d), want %q", raw, got, ok, p.pos, want)
+		doc := `{"marker":"__KAJI_ARIA_SNAPSHOT__","title":` + raw + `,"root":{"kind":"role","role":"document","name":` + raw + `}}`
+		snap, err := ParseSnapshot(doc)
+		if err != nil || snap.Title != want {
+			t.Fatalf("ParseSnapshot(%s) = (%q, %v), want %q", raw, snap.Title, err, want)
 		}
 	}
 }

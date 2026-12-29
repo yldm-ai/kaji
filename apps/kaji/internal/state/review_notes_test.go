@@ -3,7 +3,6 @@ package state
 import (
 	"slices"
 	"testing"
-	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -92,7 +91,7 @@ func TestReviewNotesStateAnchoredIncrementalParity(t *testing.T) {
 		{Path: "b.go", NewContent: "pkg\nfunc beta()\n"},
 	}
 	a2 := assertMatches("content-change-same-lines", files2)
-	if unsafe.SliceData(a1) != unsafe.SliceData(a2) {
+	if len(a1) != len(a2) || (len(a1) > 0 && &a1[0] != &a2[0]) {
 		t.Fatalf("expected prevAnchored slice reuse when re-anchored notes are unchanged")
 	}
 

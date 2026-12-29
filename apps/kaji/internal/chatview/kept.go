@@ -2,9 +2,9 @@ package chatview
 
 import (
 	"cmp"
+	"reflect"
 	"slices"
 	"sync"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -24,11 +24,81 @@ var (
 	keptNext int
 )
 
-// rowBits is a row as it lies in memory. Two rows with the same bits point to the same strings, lists and details.
-type rowBits [unsafe.Sizeof(protocol.TimelineRow{})]byte
+func sameSliceHeader[T any](a, b []T) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 {
+		return (a == nil) == (b == nil)
+	}
+	return &a[0] == &b[0]
+}
 
+func sameMapHeader(a, b map[string]any) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 {
+		return (a == nil) == (b == nil)
+	}
+	return reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer()
+}
+
+// sameRow reports whether two timeline rows hold the same values and references without unsafe memory casting.
 func sameRow(a, b *protocol.TimelineRow) bool {
-	return *(*rowBits)(unsafe.Pointer(a)) == *(*rowBits)(unsafe.Pointer(b))
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	if a.Sequence != b.Sequence || a.Epoch != b.Epoch || a.Retired != b.Retired ||
+		a.SessionID != b.SessionID || a.Timestamp != b.Timestamp {
+		return false
+	}
+	x, y := &a.Item, &b.Item
+	return x.Type == y.Type &&
+		x.Streaming == y.Streaming &&
+		x.Text == y.Text &&
+		x.ToolStatus == y.ToolStatus &&
+		x.Detail == y.Detail &&
+		x.TurnDiff == y.TurnDiff &&
+		x.TurnDurationMs == y.TurnDurationMs &&
+		x.ID == y.ID &&
+		x.TurnID == y.TurnID &&
+		x.ProviderMessageID == y.ProviderMessageID &&
+		x.CallID == y.CallID &&
+		x.ToolName == y.ToolName &&
+		x.ErrorCode == y.ErrorCode &&
+		x.Stall == y.Stall &&
+		x.Repeat == y.Repeat &&
+		x.Limit == y.Limit &&
+		x.Retry == y.Retry &&
+		x.RemoteStop == y.RemoteStop &&
+		x.RemoteRuns == y.RemoteRuns &&
+		x.ChatAnswer == y.ChatAnswer &&
+		x.Severity == y.Severity &&
+		x.Handover == y.Handover &&
+		x.FromProvider == y.FromProvider &&
+		x.ToProvider == y.ToProvider &&
+		x.CheckpointRef == y.CheckpointRef &&
+		x.EndCheckpointRef == y.EndCheckpointRef &&
+		x.TurnModel == y.TurnModel &&
+		x.TurnUsage == y.TurnUsage &&
+		x.PluginID == y.PluginID &&
+		x.Title == y.Title &&
+		x.VisualID == y.VisualID &&
+		x.VisualHeight == y.VisualHeight &&
+		x.Goal == y.Goal &&
+		x.AutoReview == y.AutoReview &&
+		x.Compaction == y.Compaction &&
+		x.Cancel == y.Cancel &&
+		x.Restack == y.Restack &&
+		x.Interrupted == y.Interrupted &&
+		x.Asked == y.Asked &&
+		sameSliceHeader(x.Attachments, y.Attachments) &&
+		sameSliceHeader(x.Todos, y.Todos) &&
+		sameMapHeader(x.PluginData, y.PluginData)
 }
 
 // keepVisible is what a conversation shows of rows, without what the plan approval card presents instead. The app changes a held row in place as it streams, so what is shown are copies: with a view into rows, what was shown before would change along and the lists would see no difference. A row that did not change since the last projection keeps its copy, so a piece of a reply costs one row and not all the steps before it. The rows given last are the ones that are kept, so it is called only with what is really shown.
