@@ -6194,7 +6194,7 @@ const (
 	textPhHostGone
 	textPhHostGoneDetail
 	textPhoneNewConversation
-	textPhControlNow
+	textPhControlActive
 	textPhControlAll
 	textPhControlWaiting
 	textPhControlRunning
@@ -10849,7 +10849,7 @@ var keyOfText = [numTexts]string{
 	"phHostGone",
 	"phHostGoneDetail",
 	"phoneNewConversation",
-	"phControlNow",
+	"phControlActive",
 	"phControlAll",
 	"phControlWaiting",
 	"phControlRunning",
@@ -15502,7 +15502,7 @@ Open system settings
 This host is no longer here
 It was removed, or the current host no longer links to it.
 New conversation
-Now
+Active
 All
 Needs input
 Running
@@ -20155,7 +20155,7 @@ https:// または http:// で始まるアドレスを入力してください
 このホストはもうありません
 削除されたか、現在のホストからのリンクがなくなりました。
 新しい会話
-注目
+アクティブ
 すべて
 入力待ち
 実行中
@@ -24808,7 +24808,7 @@ Kaji 运行时，会话需要你就会在此设备上通知。
 这台主机已不在这里
 它已被移除，或当前主机不再连接它。
 新对话
-重点
+活跃
 全部
 等待输入
 进行中
@@ -97431,12 +97431,14 @@ func PhoneNewConversation(cx *core.Scope) string { return textFor(cx, textPhoneN
 // PhoneNewConversation is the package's PhoneNewConversation in the language of msgs.
 func (msgs Messages) PhoneNewConversation() string { return msgs.text(textPhoneNewConversation) }
 
-// PhControlNow says "Now"
+// PhControlActive says "Active"
 // in the language the app shows under cx.
-func PhControlNow(cx *core.Scope) string { return textFor(cx, textPhControlNow) }
+//
+// Default filter in Activity showing running and needs-input conversations.
+func PhControlActive(cx *core.Scope) string { return textFor(cx, textPhControlActive) }
 
-// PhControlNow is the package's PhControlNow in the language of msgs.
-func (msgs Messages) PhControlNow() string { return msgs.text(textPhControlNow) }
+// PhControlActive is the package's PhControlActive in the language of msgs.
+func (msgs Messages) PhControlActive() string { return msgs.text(textPhControlActive) }
 
 // PhControlAll says "All"
 // in the language the app shows under cx.

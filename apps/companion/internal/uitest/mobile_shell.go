@@ -260,7 +260,7 @@ func MobileControlRoom(t *testing.T) {
 		app.Resize(size.Width, size.Height)
 		app.Settle()
 		app.Screenshot("control/needs-you-" + strconv.Itoa(int(size.Width)))
-		for _, id := range []string{"home-host", "control-search", "open-settings", "control-chips-now", "control-chips-waiting", "request-deny", "request-allow", "control-deck-next"} {
+		for _, id := range []string{"home-host", "control-search", "open-settings", "control-chips-active", "control-chips-waiting", "request-deny", "request-allow", "control-deck-next"} {
 			f := app.Find(page + id).WindowFrame()
 			if f.Size.Width < 44 || f.Size.Height < 44 || f.Origin.X < 0 || f.Origin.X+f.Size.Width > size.Width+1 {
 				t.Fatalf("%s is clipped or too small for a finger at %v: %v", id, size, f)
@@ -295,10 +295,12 @@ func MobileControlRoom(t *testing.T) {
 	app.Advance(state.AnswerHold)
 	app.WaitForGone(one, 5*time.Second)
 
-	// 3. A row opens its conversation, and back returns to the list.
+	// 3. Finished work leaves Active and stays under All, where a row opens its conversation and back returns to the list.
 	if _, err := host.WaitForFinish(ctx, first.Session.ID, 15000); err != nil {
 		t.Fatal(err)
 	}
+	app.WaitForGone("id:control-row-"+row(first), 5*time.Second)
+	app.Press("id:control-chips-all")
 	app.WaitFor("id:control-row-"+row(first), 5*time.Second)
 	// A finished run raises a toast, which would take the first back.
 	fixture.ExpireToasts(app)

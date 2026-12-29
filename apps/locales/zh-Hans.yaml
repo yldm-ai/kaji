@@ -10013,8 +10013,8 @@ phHostGoneDetail:
 phoneNewConversation:
   message: "新对话"
 # Phone, the Control list and its deck (phControl*)
-phControlNow:
-  message: "重点"
+phControlActive:
+  message: "活跃"
 phControlAll:
   message: "全部"
 phControlWaiting:

@@ -877,7 +877,7 @@ func MissionOfSession(missions []protocol.BotItem, id string, staff []protocol.S
 type ControlFilter string
 
 const (
-	ControlNow      ControlFilter = "now"
+	ControlActive   ControlFilter = "active"
 	ControlAll      ControlFilter = ""
 	ControlWaiting  ControlFilter = "waiting"
 	ControlRunning  ControlFilter = "running"
@@ -905,17 +905,21 @@ func ControlStatus(status string) ControlFilter {
 	return ControlRunning
 }
 
-// In reports whether row r shows under filter f. A snoozed row was put away for now and shows only under ControlSnoozed.
+// In reports whether row r shows under filter f. A snoozed row was put away for now and shows only under ControlSnoozed. ControlActive covers rows that are running or need input.
 func (r ControlRow) In(f ControlFilter) bool {
 	if r.Kind == AttentionSnoozed {
 		return f == ControlSnoozed
 	}
-	return f == ControlNow || f == ControlAll || f == ControlStatus(r.Status)
+	if f == ControlActive {
+		s := ControlStatus(r.Status)
+		return s == ControlRunning || s == ControlWaiting
+	}
+	return f == ControlAll || f == ControlStatus(r.Status)
 }
 
 // CountControl is how many rows show under each filter.
 func CountControl(rows []ControlRow) map[ControlFilter]int {
-	out := make(map[ControlFilter]int, len(ControlStatuses)+2)
+	out := make(map[ControlFilter]int, len(ControlStatuses)+3)
 	for i := range rows {
 		if rows[i].Kind == AttentionSnoozed {
 			out[ControlSnoozed]++
@@ -924,6 +928,7 @@ func CountControl(rows []ControlRow) map[ControlFilter]int {
 		out[ControlAll]++
 		out[ControlStatus(rows[i].Status)]++
 	}
+	out[ControlActive] = out[ControlRunning] + out[ControlWaiting]
 	return out
 }
 

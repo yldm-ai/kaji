@@ -189,6 +189,8 @@ func TestControlRetrySendsOnce(t *testing.T) {
 		h.always(protocol.MsgFetchTimelineReq, protocol.FetchTimelineResponse{Rows: prompt, LastSequence: 1})
 		h.answer(protocol.MsgSendSessionMsgReq, func(json.RawMessage) (any, string) { <-sent; return nil, "no answer" })
 	}, phoneControlPage)
+	r.Press("id:control-chips-failed")
+	r.Settle()
 	const retry = "id:control-act-workspace:a"
 	r.WaitFor(retry, 5*time.Second)
 	if row, _ := r.s.Control.Row("workspace:b"); row.Kind != state.AttentionFailed || r.Exists("id:control-act-workspace:b") {
