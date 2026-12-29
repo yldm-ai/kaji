@@ -781,7 +781,8 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		return curMetaState
 	}, func(a, b diffTreeMetaState) bool { return a.rev == b.rev })
 	closedDirs := core.NewSignalFunc(cx, map[string]bool{}, nil)
-	motion.Reflow(cx, func() { closedDirs.Get() })
+	ref := new(core.Ref)
+	motion.Reflow(cx, ref, func() { closedDirs.Get() })
 	selection := ui.NewSelection(cx, false)
 	// A note picked in the notes list opens its file.
 	if notes.Reveal != nil {
@@ -1072,6 +1073,7 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 	}
 
 	return core.View{
+		Ref:      ref,
 		Style:    core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		OnLayout: func(b core.Bounds) { paneWidth.Set(b.Size.Width) },
 		Children: []core.Node{

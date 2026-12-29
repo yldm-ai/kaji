@@ -26,8 +26,11 @@ type Button base.Button
 
 func (b Button) Render(cx *core.Scope) core.Node {
 	if b.Expanded != nil {
+		if b.Ref == nil {
+			b.Ref = new(core.Ref)
+		}
 		expanded := core.NewMemo(cx, b.Expanded)
-		Reflow(cx, func() { expanded.Get() })
+		Reflow(cx, b.Ref, func() { expanded.Get() })
 		b.Expanded = expanded.Get
 	}
 	b.Style.Transition = Feedback

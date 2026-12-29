@@ -61,7 +61,7 @@ func (v View) list(cx *core.Scope) core.Node {
 	app := v.App
 	sh := app.Shell
 
-	motion.Reflow(cx, func() {
+	motion.Reflow(cx, &sh.Parts.Sidebar.View, func() {
 		sh.SidebarGrouping.Get()
 		sh.SidebarNested.Get()
 		sh.SidebarShowBranch.Get()

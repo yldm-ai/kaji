@@ -20,7 +20,8 @@ import (
 
 // diffPane is the Review pane, Paseo's Diff & Code Review workflow powered by NSGo's ui/diff.View: the branch, a turn, the uncommitted or staged changes or the branch's commits compared, Unified vs Split view, Stage/Unstage/Discard, durable inline review notes, and the comment column (diff_notes.go) that lists them with the pull request's threads and sends them to a session. Its keys (shortcuts_review.go) step through files and changes, write a note and send the comments. Commits go through Ship's Commit… dialog.
 func diffPane(cx *core.Scope, app *state.AppState) core.Node {
-	motion.Reflow(cx, func() {
+	ref := new(core.Ref)
+	motion.Reflow(cx, ref, func() {
 		app.DiffReview.HideTests.Get()
 		app.DiffReview.Order.Get()
 		app.ReviewNotes.Filter.Get()
@@ -183,6 +184,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 
 	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{
+		Ref:    ref,
 		TestID: "pane-diff",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
