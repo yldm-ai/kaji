@@ -58,6 +58,31 @@ func (s *Service) launchStudio(r *studioRun, saved protocol.BotItem, previous st
 	}()
 }
 
+// closeStudioSessions stops and archives every session of a closed assignment: its lead, specialists, swarm members and reviewers. Nothing goes on in them, and their agents would keep processes and worktrees in use. An assignment that waits for the owner keeps them, as rework goes on in the same sessions. It works in the background, because callers hold studioMu.
+func (s *Service) closeStudioSessions(itemID string) {
+	if s.deps.Sessions == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.stopCh:
+		return
+	default:
+	}
+	s.studio.Add(1)
+	go func() {
+		defer s.studio.Done()
+		var ids []string
+		for _, a := range s.deps.Sessions.List("", false) {
+			if a.Labels["kaji.bot_role"] == "studio" && a.Labels["kaji.bot_item_id"] == itemID {
+				ids = append(ids, a.ID)
+			}
+		}
+		s.archiveGroupSessions(ids)
+	}()
+}
+
 func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, error) {
 	var empty protocol.BotItem
 	s.studioMu.Lock()

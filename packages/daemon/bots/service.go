@@ -1542,6 +1542,9 @@ func (s *Service) emitItem(saved protocol.BotItem) {
 	if saved.Studio != nil && saved.Status != protocol.BotItemInProgress {
 		s.wakeQueue()
 	}
+	if saved.Studio != nil && saved.Status == protocol.BotItemClosed {
+		s.closeStudioSessions(saved.ID)
+	}
 	if refreshed, err := s.GetBot(saved.BotID); err == nil {
 		s.emitBot(&refreshed, refreshed.ID, false)
 	}

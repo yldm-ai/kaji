@@ -21,7 +21,7 @@ import (
 // CacheGrace keeps the cache entries that a build may be using, on a low disk too. Go marks an entry as used at most once an hour, so one that a build has just read can look an hour old, and a long build reads it again much later. With 30 minutes on a low disk a release lost the standard library while it compiled.
 const CacheGrace = 2 * time.Hour
 
-// QuietGrace takes the place of CacheGrace on a low disk while no build runs, since nothing can be about to read an older entry then.
+// QuietGrace takes the place of CacheGrace on a low disk while no build runs, since nothing can be about to read an older entry then. A cache that is over its limit has no grace at all at such a time.
 const QuietGrace = 10 * time.Minute
 
 // buildingRecheck is how old the answer that no build runs may be while entries younger than CacheGrace go.
@@ -99,7 +99,7 @@ type CacheResult struct {
 	Short int64
 }
 
-// PruneCache removes the entries of the Go build cache in dir that were not used for the longest time, until it holds at most limit bytes and at least free bytes went. Entries used within CacheGrace stay, even if the cache then remains larger or the disk low. When free is asked for and building says that no build runs, only those used within QuietGrace do, until a build starts; a nil building counts as one that runs. It only touches files that are named like cache entries, so a directory that is no cache loses nothing. An entry that is missing is built again.
+// PruneCache removes the entries of the Go build cache in dir that were not used for the longest time, until it holds at most limit bytes and at least free bytes went. While a build runs, entries used within CacheGrace stay, even if the cache then remains larger or the disk low. When building says that none runs, the limit holds whatever the age of the entries, and for free only those used within QuietGrace stay, until a build starts; a nil building counts as one that runs. No more goes than is asked for, so the newest entries are there for the next build. It only touches files that are named like cache entries, so a directory that is no cache loses nothing. An entry that is missing is built again.
 func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Time, building func() bool, dryRun bool) (CacheResult, error) {
 	var res CacheResult
 	// Bytes by age in steps. A cache can have millions of entries, so they are not kept.
@@ -112,21 +112,29 @@ func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 	if err != nil {
 		return res, err
 	}
-	goal := max(res.Total-limit, free)
+	over := res.Total - limit
+	goal := max(over, free)
 	if goal <= 0 {
 		return res, nil
 	}
-	grace := CacheGrace
-	if free > 0 && building != nil && !building() {
-		grace = QuietGrace
-	}
+	quiet := building != nil && !building()
 	asked := time.Now()
-	cutoff, found := -1, int64(0)
+	// Everything older than cutoff goes, and of that age as much as rest says.
+	cutoff, found, rest := -1, int64(0), int64(0)
 	for _, age := range slices.Backward(slices.Sorted(maps.Keys(ages))) {
-		if age < int(grace/ageStep) || found >= goal {
+		target := goal
+		switch {
+		case age >= int(CacheGrace/ageStep):
+		case !quiet:
+			target = 0
+		case age < int(QuietGrace/ageStep):
+			target = over
+		}
+		if found >= target {
 			break
 		}
-		cutoff, found = age, found+ages[age]
+		cutoff, rest = age, min(ages[age], target-found)
+		found += rest
 	}
 	res.Short = max(0, goal-found)
 	if cutoff < 0 {
@@ -135,17 +143,15 @@ func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 	var errs []error
 	err = walkCache(ctx, dir, func(path string, info fs.FileInfo, size int64) error {
 		age := ageSteps(info, now)
-		if age < cutoff {
+		if age < cutoff || age == cutoff && rest <= 0 {
 			return nil
 		}
 		if age < int(CacheGrace/ageStep) {
-			if grace == QuietGrace && !dryRun && time.Since(asked) > buildingRecheck {
-				if building() {
-					grace = CacheGrace
-				}
+			if quiet && !dryRun && time.Since(asked) > buildingRecheck {
+				quiet = !building()
 				asked = time.Now()
 			}
-			if grace == CacheGrace {
+			if !quiet {
 				res.Short += size
 				return nil
 			}
@@ -160,11 +166,24 @@ func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 				return nil
 			}
 		}
+		if age == cutoff {
+			rest -= size
+		}
 		res.Files++
 		res.Bytes += size
 		return nil
 	})
 	return res, errors.Join(append(errs, err)...)
+}
+
+// CacheChangedSince reports whether entries were added to the build cache in dir, or removed from it, after t. It only looks at the 256 directories, so it can be asked often.
+func CacheChangedSince(dir string, t time.Time) bool {
+	for i := range 256 {
+		if info, err := os.Lstat(filepath.Join(dir, fmt.Sprintf("%02x", i))); err == nil && info.ModTime().After(t) {
+			return true
+		}
+	}
+	return false
 }
 
 func ageSteps(info fs.FileInfo, now time.Time) int {

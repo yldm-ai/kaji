@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -25,6 +26,52 @@ func buildCaches(ctx context.Context) []string {
 		return nil
 	}
 	return gc.BuildCaches(ctx)
+}
+
+// gcBuilding reports whether a build runs that may be reading a cache.
+func (d *Daemon) gcBuilding(ctx context.Context) bool {
+	if d.opts.GCBuilding != nil {
+		return d.opts.GCBuilding(ctx)
+	}
+	return gc.Building(ctx)
+}
+
+// cacheWatch remembers when the build caches were last cut down to their limit (Daemon.capCaches).
+type cacheWatch struct {
+	// tried is when it was last begun, and settled when it last ended without a build at work.
+	tried, settled time.Time
+}
+
+// capCaches cuts the build caches down to their limit as soon as no build runs, if anything was added to them since the last time. It is asked every few seconds, so that it finds the short time between two builds of a busy host and also sees what a build added that nobody saw run.
+func (d *Daemon) capCaches(ctx context.Context, w *cacheWatch, now time.Time) error {
+	if cfg := d.cfgMgr.Config().GC; !cfg.Auto || cfg.BuildCacheMaxGB <= 0 || now.Sub(w.tried) < gcCapInterval {
+		return nil
+	}
+	d.gc.mu.Lock()
+	caches := d.gc.caches
+	d.gc.mu.Unlock()
+	if len(caches) == 0 {
+		if caches = d.gcBuildCaches(ctx); len(caches) == 0 {
+			// Looking for them starts the go command, so it is not done every time.
+			w.tried = now
+			return nil
+		}
+		d.gc.mu.Lock()
+		d.gc.caches = caches
+		d.gc.mu.Unlock()
+	}
+	if !slices.ContainsFunc(caches, func(dir string) bool { return gc.CacheChangedSince(dir, w.settled) }) || d.gcBuilding(ctx) {
+		return nil
+	}
+	if _, err := d.collectGarbage(ctx, protocol.GCTriggerUpkeep, false); err != nil {
+		return err
+	}
+	w.tried = time.Now()
+	// A build that started meanwhile kept what it may read, and adds more.
+	if !d.gcBuilding(ctx) {
+		w.settled = w.tried
+	}
+	return nil
 }
 
 // collectFiles removes unused daemon versions and old temporary files.
@@ -49,8 +96,8 @@ func collectFiles(ctx context.Context, home string, cfg protocol.GCConfig, dryRu
 	return items, errors.Join(err, tempErr)
 }
 
-func collectCache(ctx context.Context, dir string, limit, free int64, dryRun bool) ([]protocol.GCItem, error) {
-	res, err := gc.PruneCache(ctx, dir, limit, free, time.Now(), func() bool { return gc.Building(ctx) }, dryRun)
+func collectCache(ctx context.Context, dir string, limit, free int64, building func() bool, dryRun bool) ([]protocol.GCItem, error) {
+	res, err := gc.PruneCache(ctx, dir, limit, free, time.Now(), building, dryRun)
 	if res.Files == 0 {
 		return nil, err
 	}

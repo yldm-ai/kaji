@@ -293,7 +293,9 @@ func TestPruneCacheOnALowDiskWithoutABuild(t *testing.T) {
 		{"no build", 100 * block, 100 * block, func() bool { return false }, 3},
 		{"no build, little missing", 100 * block, 2 * block, func() bool { return false }, 2},
 		{"a build", 100 * block, 100 * block, func() bool { return true }, 1},
-		{"only over the limit", block, 0, func() bool { return false }, 1},
+		{"only over the limit", block, 0, func() bool { return false }, 4},
+		{"over the limit during a build", block, 0, func() bool { return true }, 1},
+		{"over the limit on a low disk", 3 * block, 100 * block, func() bool { return false }, 3},
 	} {
 		dir := t.TempDir()
 		var entries []string
@@ -313,6 +315,37 @@ func TestPruneCacheOnALowDiskWithoutABuild(t *testing.T) {
 				t.Errorf("%s: entry %d gone = %v", c.name, i, gone(path))
 			}
 		}
+	}
+}
+
+// One large build has entries of one age. Only what is over the limit goes, or the next build would start from nothing and fill the cache again.
+func TestPruneCacheLeavesTheLimit(t *testing.T) {
+	const block = 4096
+	now, dir := time.Now(), t.TempDir()
+	for i := range 20 {
+		write(t, entry(dir, i, "-d"), 100, now)
+	}
+	quiet := func() bool { return false }
+	plan, err := PruneCache(t.Context(), dir, 15*block, 0, now, quiet, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := CacheResult{Files: 5, Bytes: 5 * block, Total: 20 * block}
+	if res, err := PruneCache(t.Context(), dir, 15*block, 0, now, quiet, false); err != nil || res != want || plan != want {
+		t.Fatalf("%+v, %v; the dry run said %+v", res, err, plan)
+	}
+}
+
+func TestCacheChangedSince(t *testing.T) {
+	dir, now := t.TempDir(), time.Now()
+	path := write(t, entry(dir, 1, "-d"), 100, now)
+	touch(t, filepath.Dir(path), now.Add(-time.Hour))
+	if CacheChangedSince(dir, now.Add(-time.Minute)) || !CacheChangedSince(dir, now.Add(-2*time.Hour)) || CacheChangedSince(filepath.Join(dir, "none"), time.Time{}) {
+		t.Fatal("not the time of the last entry counts")
+	}
+	write(t, entry(dir, 257, "-d"), 100, now)
+	if !CacheChangedSince(dir, now.Add(-time.Minute)) {
+		t.Fatal("a new entry was not seen")
 	}
 }
 
