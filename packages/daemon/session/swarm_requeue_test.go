@@ -343,7 +343,11 @@ func TestRemoteWorkerIsPausedAndTriedAgain(t *testing.T) {
 	if !m.PauseSwarmTask(context.Background(), m.taskNow(id)) {
 		t.Fatal("not paused")
 	}
-	waitFor(t, "the pause", waitsToGoOn(m, id))
+	// The log hears of a pause or a retry after the task is back in the queue.
+	requeued := func(kind string) func() bool {
+		return func() bool { return waitsToGoOn(m, id)() && strings.HasSuffix(eventKinds(t, st, "a"), kind) }
+	}
+	waitFor(t, "the pause", requeued("preempted"))
 	// Its idle session is not taken for a finished one.
 	time.Sleep(30 * time.Millisecond)
 	if !waitsToGoOn(m, id)() {
@@ -361,7 +365,7 @@ func TestRemoteWorkerIsPausedAndTriedAgain(t *testing.T) {
 	}
 	resume(1)
 	host.set(protocol.SessionStatusError, "connection reset", nil)
-	waitFor(t, "the retry", waitsToGoOn(m, id))
+	waitFor(t, "the retry", requeued("retry"))
 	if sub := m.taskNow(id); sub.Retries != 1 || sub.Queued.NotBefore == nil {
 		t.Fatalf("%+v", sub)
 	}
