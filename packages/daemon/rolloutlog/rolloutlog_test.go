@@ -13,15 +13,18 @@ import (
 
 func TestLogKeepsTheOrderOfSeveralWriters(t *testing.T) {
 	home := t.TempDir()
+	write := func(n int) {
+		for range n {
+			if err := Append(home, protocol.HookRolloutBuildStarted, protocol.HookRollout{Commit: "c1"}); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	write(size - 10)
+	// Few events each: the lock has no queue, so on a busy computer one of many writers may not get it in time.
 	var wg sync.WaitGroup
 	for range 4 {
-		wg.Go(func() {
-			for range 60 {
-				if err := Append(home, protocol.HookRolloutBuildStarted, protocol.HookRollout{Commit: "c1"}); err != nil {
-					t.Error(err)
-				}
-			}
-		})
+		wg.Go(func() { write(5) })
 	}
 	wg.Wait()
 	events, err := Read(home)

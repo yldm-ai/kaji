@@ -23,6 +23,25 @@ type SessionPreferences struct {
 	Provider            string                        `json:"provider,omitempty"`
 	ProviderPreferences map[string]ProviderPreference `json:"providerPreferences,omitempty"`
 	WorktreeByProject   map[string]bool               `json:"worktreeByProject,omitempty"`
+	// ModesChosen says that every mode in here was chosen. Clients used to save the mode that asks along with a model (see DropUnchosenModes).
+	ModesChosen bool `json:"modesChosen,omitempty"`
+}
+
+// DropUnchosenModes forgets the mode that asks where it was saved for a provider that runs through EveryAPI before ModesChosen, so that its sessions start in the provider's default mode again. Without ModesChosen nothing tells such a mode from a chosen one.
+// Note: see .agents/notes/implemented/bug-fix/2026-12-27-everyapi-sessions-do-not-ask.md.
+func (p SessionPreferences) DropUnchosenModes() SessionPreferences {
+	if p.ModesChosen {
+		return p
+	}
+	p.ModesChosen = true
+	p.ProviderPreferences = maps.Clone(p.ProviderPreferences)
+	for _, id := range []string{EveryAPIClaudeProviderID, EveryAPICodexProviderID, EveryAPIAntigravityProviderID, EveryAPIPiProviderID} {
+		if pref, ok := p.ProviderPreferences[id]; ok && pref.Mode == SessionModeDefault {
+			pref.Mode = ""
+			p.ProviderPreferences[id] = pref
+		}
+	}
+	return p
 }
 
 // SessionPreferenceChange describes one selection. An omitted model preserves the previous selection. An explicit empty model resets it to the CLI default. With FromProject the project's own ProjectAgent gave provider and model, so only the mode and the thinking level of that model are remembered, and the sessions of other projects start as before. Default says that the user set the agent up as the one the host starts with, not only used it for one session, so that the primary bot follows it (see Bot.DefaultAgent).
