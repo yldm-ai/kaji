@@ -143,7 +143,7 @@ type MovedSession struct {
 	Copy bool
 }
 
-// ImportMoved creates the session that continues a conversation moved from another host: the source's provider, model, thinking option and title, a mode no more permissive than approval-asking default, the copied timeline, and a context handoff for its first turn. No turn starts.
+// ImportMoved creates the session that continues a conversation moved from another host: the source's provider, model, thinking option and title, the mode moveMode gives it, the copied timeline, and a context handoff for its first turn. No turn starts.
 func (m *Manager) ImportMoved(in MovedSession) (protocol.SessionSnapshot, error) {
 	src := in.Source
 	labels := map[string]string{protocol.LabelContinuedFrom: protocol.SessionMoveLink(in.SourceServerID, src.ID)}
@@ -162,7 +162,7 @@ func (m *Manager) ImportMoved(in MovedSession) (protocol.SessionSnapshot, error)
 		Config: protocol.SessionConfig{
 			Provider:       src.Provider,
 			Model:          src.Model,
-			Mode:           protocol.ClampSessionMode(src.Mode, protocol.SessionModeDefault),
+			Mode:           m.moveMode(src),
 			ThinkingOption: src.ThinkingOption,
 			Title:          src.Title,
 			TitleSource:    src.TitleSource,
@@ -202,6 +202,14 @@ func (m *Manager) ImportMoved(in MovedSession) (protocol.SessionSnapshot, error)
 	}
 	m.broadcastUpdate(saved)
 	return saved, nil
+}
+
+// moveMode is the mode a session from another host goes on in: at most the one that asks, except that one with full access gets what this host gives a new session of the provider. The other host cannot give it more than that.
+func (m *Manager) moveMode(src protocol.SessionSnapshot) string {
+	if src.Mode == protocol.SessionModeFullAccess {
+		return m.startMode(src.Provider, "")
+	}
+	return protocol.ClampSessionMode(src.Mode, protocol.SessionModeDefault)
 }
 
 // ProposeMove records a move the session asked for, shown as a confirmation card until the user starts or dismisses it.

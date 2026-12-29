@@ -12,6 +12,42 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// A mode that asks, saved for EveryAPI before modes were saved only when chosen, is dropped once. One that is chosen afterwards stays.
+func TestUnchosenModesAreDroppedOnce(t *testing.T) {
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	opts := Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"}
+	const claude, codex = protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID
+	run := func(change *protocol.SessionPreferenceChange, want map[string]string) {
+		t.Helper()
+		d, err := Start(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		if change == nil {
+			old := `{"revision":4,"providerPreferences":{"everyapi-claude":{"model":"m","mode":"default"},"everyapi-codex":{"mode":"plan"},"claude":{"mode":"default"}}}`
+			if err := d.secrets.SetInternal(sessionPreferencesKey, old); err != nil {
+				t.Fatal(err)
+			}
+			d.preferencesMu.Lock()
+			d.preferencesLoaded = false
+			d.preferencesMu.Unlock()
+		}
+		got, err := d.sessionPreferences(change)
+		if err != nil || got.ProviderPreferences[claude].Model != "m" {
+			t.Fatalf("%+v, %v", got, err)
+		}
+		for id, mode := range want {
+			if got.ProviderPreferences[id].Mode != mode {
+				t.Errorf("%s is saved in %q, want %q", id, got.ProviderPreferences[id].Mode, mode)
+			}
+		}
+	}
+	run(nil, map[string]string{claude: "", codex: "plan", "claude": "default"})
+	run(&protocol.SessionPreferenceChange{Provider: claude, Mode: "default"}, map[string]string{claude: "default", codex: "plan"})
+	run(&protocol.SessionPreferenceChange{Provider: codex, Mode: "full-access"}, map[string]string{claude: "default", codex: "full-access"})
+}
+
 func TestHostSessionPreferences(t *testing.T) {
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	opts := Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"}

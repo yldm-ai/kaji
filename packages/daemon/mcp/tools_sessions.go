@@ -35,7 +35,7 @@ type createSessionInput struct {
 	WorkspaceID      string            `json:"workspaceId,omitempty" jsonschema:"Target workspace ID. From a session, omission places the subagent in your own workspace"`
 	LegacyWorkspace  string            `json:"workspace_id,omitempty" jsonschema:"Alias of workspaceId"`
 	Cwd              string            `json:"cwd,omitempty" jsonschema:"Working directory; defaults to the workspace (or your) directory"`
-	ModeID           string            `json:"modeId,omitempty" jsonschema:"Session mode from inspect_provider (default, plan, full-access ...)"`
+	ModeID           string            `json:"modeId,omitempty" jsonschema:"Leave it out for the provider's default mode. Otherwise a mode from inspect_provider (plan, full-access ...); the one named default waits for a person to approve commands, so do not pass it for work nobody watches"`
 	ThinkingOptionID string            `json:"thinkingOptionId,omitempty" jsonschema:"Thinking option ID from list_models"`
 	SystemPrompt     string            `json:"systemPrompt,omitempty" jsonschema:"Extra system instructions for the session"`
 	NoRules          bool              `json:"noRules,omitempty" jsonschema:"Start it without the user's rules for this project and host. For a blind review or a second opinion that is to judge on its own"`
