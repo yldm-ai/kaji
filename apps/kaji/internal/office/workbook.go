@@ -315,7 +315,7 @@ func isBuiltInNumFmt(id int) bool {
 	return false
 }
 
-func xmlBoolAttrDefaultTrue(attrs []byte, name string) bool {
+func xmlBoolAttrDefaultTrue(attrs []xmlAttrPair, name string) bool {
 	v, ok := xmlAttrRaw(attrs, name, false)
 	if !ok {
 		return true
@@ -323,7 +323,7 @@ func xmlBoolAttrDefaultTrue(attrs []byte, name string) bool {
 	return !(string(v) == "0" || equalFoldASCII(v, "false"))
 }
 
-func xmlBoolValAttr(attrs []byte) bool {
+func xmlBoolValAttr(attrs []xmlAttrPair) bool {
 	v, ok := xmlAttrRaw(attrs, "val", false)
 	if !ok {
 		return true

@@ -3,6 +3,7 @@
 package mcp
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -12,8 +13,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"unsafe"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 	"github.com/google/jsonschema-go/jsonschema"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -23,14 +25,20 @@ import (
 
 const toolSearchLimit = 10
 
+type pooledToolSearchEncoder struct {
+	buf bytes.Buffer
+	enc jsontext.Encoder
+}
+
 var (
 	toolSchemaCache     sync.Map // reflect.Type -> *cachedToolSchema
 	deferredToolMetaMap sync.Map // deferredMatchKey -> *deferredToolMeta
 
-	toolSearchBufPool = sync.Pool{
+	toolSearchEncPool = sync.Pool{
 		New: func() any {
-			b := make([]byte, 0, 8192)
-			return &b
+			pe := &pooledToolSearchEncoder{}
+			pe.buf.Grow(8192)
+			return pe
 		},
 	}
 )
@@ -430,239 +438,16 @@ type toolSearchResponse struct {
 	DeferredGroups []string    `json:"deferredGroups"`
 }
 
-func skipJSONSpaceBytes(b []byte, i int) int {
-	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\r' || b[i] == '\n') {
-		i++
-	}
-	return i
-}
-
-// parseFastToolSearchQuery extracts {"query":"..."} with zero allocations on plain ASCII strings.
-// Returns (query, fastOK). On any escape sequence, extra field, or syntax anomaly, returns ("", false) for json.Unmarshal fallback.
-func parseFastToolSearchQuery(raw []byte) (string, bool) {
-	i := skipJSONSpaceBytes(raw, 0)
-	if i >= len(raw) || raw[i] != '{' {
-		return "", false
-	}
-	i = skipJSONSpaceBytes(raw, i+1)
-	if i < len(raw) && raw[i] == '}' {
-		return "", skipJSONSpaceBytes(raw, i+1) == len(raw)
-	}
-	// Expect "query"
-	if i+7 > len(raw) || string(raw[i:i+7]) != `"query"` {
-		return "", false
-	}
-	i = skipJSONSpaceBytes(raw, i+7)
-	if i >= len(raw) || raw[i] != ':' {
-		return "", false
-	}
-	i = skipJSONSpaceBytes(raw, i+1)
-	if i >= len(raw) || raw[i] != '"' {
-		return "", false
-	}
-	i++
-	start := i
-	for i < len(raw) {
-		c := raw[i]
-		if c == '"' {
-			end := i
-			i = skipJSONSpaceBytes(raw, i+1)
-			if i >= len(raw) || raw[i] != '}' {
-				return "", false
-			}
-			if skipJSONSpaceBytes(raw, i+1) != len(raw) {
-				return "", false
-			}
-			if end == start {
-				return "", true
-			}
-			return unsafe.String(unsafe.SliceData(raw[start:end]), end-start), true
-		}
-		if c == '\\' || c < 0x20 {
-			return "", false
-		}
-		i++
-	}
-	return "", false
-}
-
-func appendJSONStringSlice(dst []byte, items []string) []byte {
+func writeJSONStringSlice(enc *jsontext.Encoder, items []string) {
 	if items == nil {
-		return append(dst, "null"...)
+		_ = enc.WriteToken(jsontext.Null)
+		return
 	}
-	dst = append(dst, '[')
-	for i, s := range items {
-		if i > 0 {
-			dst = append(dst, ',')
-		}
-		dst = append(dst, '"')
-		dst = append(dst, s...)
-		dst = append(dst, '"')
+	_ = enc.WriteToken(jsontext.BeginArray)
+	for _, s := range items {
+		_ = enc.WriteToken(jsontext.String(s))
 	}
-	return append(dst, ']')
-}
-
-func scanPlainJSONWord(b []byte, i int) ([]byte, int, bool) {
-	if i >= len(b) || b[i] != '"' {
-		return nil, i, false
-	}
-	i++
-	start := i
-	for i < len(b) {
-		c := b[i]
-		if c == '"' {
-			return b[start:i], i + 1, true
-		}
-		if c == '\\' || c < 0x20 {
-			return nil, i, false
-		}
-		i++
-	}
-	return nil, i, false
-}
-
-func skipToolJSONValue(b []byte, i int) (int, bool) {
-	i = skipJSONSpaceBytes(b, i)
-	if i >= len(b) {
-		return i, false
-	}
-	switch b[i] {
-	case '"':
-		i++
-		for i < len(b) {
-			c := b[i]
-			if c == '"' {
-				return i + 1, true
-			}
-			if c == '\\' {
-				i += 2
-				continue
-			}
-			if c < 0x20 {
-				return i, false
-			}
-			i++
-		}
-		return i, false
-	case '{', '[':
-		depth := 0
-		inStr := false
-		for i < len(b) {
-			c := b[i]
-			if inStr {
-				if c == '\\' {
-					i += 2
-					continue
-				}
-				if c == '"' {
-					inStr = false
-				}
-				i++
-				continue
-			}
-			switch c {
-			case '"':
-				inStr = true
-			case '{', '[':
-				depth++
-			case '}', ']':
-				depth--
-				if depth == 0 {
-					return i + 1, true
-				}
-			}
-			i++
-		}
-		return i, false
-	case 't':
-		if i+4 <= len(b) && string(b[i:i+4]) == "true" {
-			return i + 4, true
-		}
-		return i, false
-	case 'f':
-		if i+5 <= len(b) && string(b[i:i+5]) == "false" {
-			return i + 5, true
-		}
-		return i, false
-	case 'n':
-		if i+4 <= len(b) && string(b[i:i+4]) == "null" {
-			return i + 4, true
-		}
-		return i, false
-	default:
-		start := i
-		for i < len(b) {
-			c := b[i]
-			if (c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E' {
-				i++
-				continue
-			}
-			break
-		}
-		return i, i > start
-	}
-}
-
-// parseFastToolCall extracts {"name":"...","arguments":<raw>} without reflection on plain tool names.
-func parseFastToolCall(raw []byte) (name string, args json.RawMessage, ok bool) {
-	i := skipJSONSpaceBytes(raw, 0)
-	if i >= len(raw) || raw[i] != '{' {
-		return "", nil, false
-	}
-	i = skipJSONSpaceBytes(raw, i+1)
-	if i < len(raw) && raw[i] == '}' {
-		return "", nil, skipJSONSpaceBytes(raw, i+1) == len(raw)
-	}
-	for {
-		key, next, kok := scanPlainJSONWord(raw, i)
-		if !kok {
-			return "", nil, false
-		}
-		i = skipJSONSpaceBytes(raw, next)
-		if i >= len(raw) || raw[i] != ':' {
-			return "", nil, false
-		}
-		i = skipJSONSpaceBytes(raw, i+1)
-		switch string(key) {
-		case "name":
-			val, vnext, vok := scanPlainJSONWord(raw, i)
-			if !vok {
-				return "", nil, false
-			}
-			if len(val) > 0 {
-				name = unsafe.String(unsafe.SliceData(val), len(val))
-			} else {
-				name = ""
-			}
-			i = vnext
-		case "arguments":
-			start := i
-			end, vok := skipToolJSONValue(raw, i)
-			if !vok {
-				return "", nil, false
-			}
-			args = json.RawMessage(raw[start:end])
-			i = end
-		default:
-			end, vok := skipToolJSONValue(raw, i)
-			if !vok {
-				return "", nil, false
-			}
-			i = end
-		}
-		i = skipJSONSpaceBytes(raw, i)
-		if i >= len(raw) {
-			return "", nil, false
-		}
-		if raw[i] == ',' {
-			i = skipJSONSpaceBytes(raw, i+1)
-			continue
-		}
-		if raw[i] == '}' {
-			return name, args, skipJSONSpaceBytes(raw, i+1) == len(raw)
-		}
-		return "", nil, false
-	}
+	_ = enc.WriteToken(jsontext.EndArray)
 }
 
 // registerToolSearch adds tool_search and tool_call when the session deferred any group.
@@ -692,11 +477,13 @@ func registerToolSearch(c *catalog) {
 			rawArgs = req.Params.Arguments
 		}
 		var query string
-		if q, ok := parseFastToolSearchQuery(rawArgs); ok {
-			query = q
-		} else if len(rawArgs) > 0 {
+		if len(rawArgs) > 0 {
 			var in toolSearchInput
-			if err := json.Unmarshal(rawArgs, &in); err != nil {
+			if err := jsonv2.Unmarshal(rawArgs, &in,
+				jsonv2.MatchCaseInsensitiveNames(true),
+				jsontext.AllowDuplicateNames(true),
+				jsontext.AllowInvalidUTF8(true),
+			); err != nil {
 				return errorResult(fmt.Errorf("arguments for tool_search: %w", err)), nil
 			}
 			query = in.Query
@@ -750,24 +537,34 @@ func registerToolSearch(c *catalog) {
 		remaining := c.deferredGroups()
 		c.mu.Unlock()
 
-		bp := toolSearchBufPool.Get().(*[]byte)
-		buf := (*bp)[:0]
-		buf = append(buf, `{"tools":[`...)
-		for i, f := range found {
-			if i > 0 {
-				buf = append(buf, ',')
-			}
-			buf = append(buf, c.deferred[f.idx].meta.getMatchJSON()...)
+		pe := toolSearchEncPool.Get().(*pooledToolSearchEncoder)
+		pe.buf.Reset()
+		pe.enc.Reset(&pe.buf,
+			jsontext.AllowDuplicateNames(true),
+			jsontext.EscapeForHTML(true),
+			jsontext.EscapeForJS(true),
+			jsontext.AllowInvalidUTF8(true),
+		)
+		_ = pe.enc.WriteToken(jsontext.BeginObject)
+		_ = pe.enc.WriteToken(jsontext.String("tools"))
+		_ = pe.enc.WriteToken(jsontext.BeginArray)
+		for _, f := range found {
+			_ = pe.enc.WriteValue(jsontext.Value(c.deferred[f.idx].meta.getMatchJSON()))
 		}
-		buf = append(buf, `],"loadedGroups":`...)
-		buf = appendJSONStringSlice(buf, loaded)
-		buf = append(buf, `,"deferredGroups":`...)
-		buf = appendJSONStringSlice(buf, remaining)
-		buf = append(buf, '}')
-		text := string(buf)
-		if cap(buf) <= 64*1024 {
-			*bp = buf[:0]
-			toolSearchBufPool.Put(bp)
+		_ = pe.enc.WriteToken(jsontext.EndArray)
+		_ = pe.enc.WriteToken(jsontext.String("loadedGroups"))
+		writeJSONStringSlice(&pe.enc, loaded)
+		_ = pe.enc.WriteToken(jsontext.String("deferredGroups"))
+		writeJSONStringSlice(&pe.enc, remaining)
+		_ = pe.enc.WriteToken(jsontext.EndObject)
+		out := pe.buf.Bytes()
+		if len(out) > 0 && out[len(out)-1] == '\n' {
+			out = out[:len(out)-1]
+		}
+		text := string(out)
+		if pe.buf.Cap() <= 64*1024 {
+			pe.buf.Reset()
+			toolSearchEncPool.Put(pe)
 		}
 		return &sdkmcp.CallToolResult{
 			Content: []sdkmcp.Content{
@@ -791,18 +588,18 @@ func registerToolSearch(c *catalog) {
 			args     json.RawMessage
 		)
 		if len(rawArgs) > 0 {
-			if n, a, ok := parseFastToolCall(rawArgs); ok {
-				toolName, args = n, a
-			} else {
-				var in struct {
-					Name      string          `json:"name"`
-					Arguments json.RawMessage `json:"arguments,omitempty"`
-				}
-				if err := json.Unmarshal(rawArgs, &in); err != nil {
-					return errorResult(fmt.Errorf("arguments for tool_call: %w", err)), nil
-				}
-				toolName, args = in.Name, in.Arguments
+			var in struct {
+				Name      string          `json:"name"`
+				Arguments json.RawMessage `json:"arguments,omitempty"`
 			}
+			if err := jsonv2.Unmarshal(rawArgs, &in,
+				jsonv2.MatchCaseInsensitiveNames(true),
+				jsontext.AllowDuplicateNames(true),
+				jsontext.AllowInvalidUTF8(true),
+			); err != nil {
+				return errorResult(fmt.Errorf("arguments for tool_call: %w", err)), nil
+			}
+			toolName, args = in.Name, in.Arguments
 		}
 		i, ok := c.deferredByName[toolName]
 		if !ok {
