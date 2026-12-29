@@ -3,8 +3,6 @@ package screens
 import (
 	"fmt"
 	"math"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -54,9 +52,6 @@ func RemoteDesktopView(cx *core.Scope, app *state.AppState) core.Node {
 		},
 	}
 }
-
-// deviceOption marks the options of the video session's display menu that are devices.
-const deviceOption = "device:"
 
 func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 	rd := app.RemoteDesktop
@@ -112,57 +107,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					core.Show{When: func() bool { return !rd.Computers.Choosing.Get() }, Then: func(cx *core.Scope) core.Node {
 						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, FlexShrink: core.NoShrink}, Children: []core.Node{
-							core.Show{
-								When: func() bool { v := len(rd.VideoDisplays.Get().IDs); return v > 1 || v == 1 && len(rd.Devices()) > 0 },
-								Then: func(cx *core.Scope) core.Node {
-									return motion.Select[string]{
-										TestID: "remote-desktop-video-display",
-										OptionsFunc: func() []ui.Option[string] {
-											var out []ui.Option[string]
-											for i, id := range rd.VideoDisplays.Get().IDs {
-												out = append(out, ui.Option[string]{Value: id, Label: locales.RemoteDesktopDisplay(cx, fmt.Sprint(i+1))})
-											}
-											for _, d := range rd.Devices() {
-												out = append(out, ui.Option[string]{Value: deviceOption + strconv.Itoa(d.ID), Label: d.Name})
-											}
-											return out
-										},
-										Value: func() string { return rd.VideoDisplays.Get().Shown },
-										OnChange: func(id string) {
-											if device, ok := strings.CutPrefix(id, deviceOption); ok {
-												if n, err := strconv.Atoi(device); err == nil {
-													rd.ShowDisplay(n)
-												}
-												return
-											}
-											if rd.SelectVideoDisplay != nil {
-												rd.SelectVideoDisplay(id)
-											}
-										},
-									}
-								},
-							},
-							core.Show{
-								When: func() bool { return rd.Video.Get() == 0 && st(rd) != nil && len(st(rd).Displays) > 1 },
-								Then: func(cx *core.Scope) core.Node {
-									return motion.Select[int]{
-										TestID: "remote-desktop-display",
-										OptionsFunc: func() []ui.Option[int] {
-											var out []ui.Option[int]
-											for i, d := range st(rd).Displays {
-												label := d.Name
-												if !d.IsDevice() {
-													label = locales.RemoteDesktopDisplay(cx, fmt.Sprint(i+1))
-												}
-												out = append(out, ui.Option[int]{Value: d.ID, Label: label})
-											}
-											return out
-										},
-										Value:    rd.DisplayID.Get,
-										OnChange: rd.ShowDisplay,
-									}
-								},
-							},
+							remoteDisplays(cx, rd),
 							remoteWindows(cx, rd),
 							remoteSimulators(cx, rd),
 							remoteDevice(cx, rd),

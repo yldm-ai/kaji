@@ -748,6 +748,7 @@ var Parameters = map[string][]string{
 	"ShellSessionCount":                 {"count"},
 	"ShellShortcutTaken":                {"key", "action"},
 	"ShellShortcutNeedsModifier":        {"key", "example"},
+	"ShellShortcutNeedsTwoModifiers":    {"key", "example"},
 	"ShellStepOf":                       {"step", "total"},
 	"ShellSwitchMode":                   {"name"},
 	"ShellSwitchModel":                  {"name"},
@@ -1595,6 +1596,7 @@ type Translation struct {
 	ShellSessionCount                 func(count int) string
 	ShellShortcutTaken                func(key string, action string) string
 	ShellShortcutNeedsModifier        func(key string, example string) string
+	ShellShortcutNeedsTwoModifiers    func(key string, example string) string
 	ShellStepOf                       func(step string, total string) string
 	ShellSwitchMode                   func(name string) string
 	ShellSwitchModel                  func(name string) string
@@ -4444,6 +4446,13 @@ const (
 	textSavedPromptExport
 	textSavedPromptImport
 	textSavedPromptReplace
+	textSavedPromptWorkspace
+	textSavedPromptUsed
+	textSavedPromptUsedBack
+	textSavedPromptUsedOpen
+	textSavedPromptUsedForget
+	textSavedPromptKey
+	textSavedPromptKeyDetail
 	textPromptLinkOnlyHidden
 	textPromptLinkBadRepo
 	textPromptLinkNoWorkspace
@@ -9057,6 +9066,13 @@ var keyOfText = [numTexts]string{
 	"savedPromptExport",
 	"savedPromptImport",
 	"savedPromptReplace",
+	"savedPromptWorkspace",
+	"savedPromptUsed",
+	"savedPromptUsedBack",
+	"savedPromptUsedOpen",
+	"savedPromptUsedForget",
+	"savedPromptKey",
+	"savedPromptKeyDetail",
 	"promptLinkOnlyHidden",
 	"promptLinkBadRepo",
 	"promptLinkNoWorkspace",
@@ -13668,6 +13684,13 @@ None
 Save as file
 Import
 Replace
+Workspace
+Used before
+Back
+Open the session
+Remove from the history
+Key in every app
+Opens this prompt over the app in front and shows the answer there.
 This link's prompt holds only hidden characters
 This link names a repository Kaji cannot read
 Open a project to use this prompt link
@@ -18279,6 +18302,13 @@ Kaji に共有
 ファイルとして保存
 読み込む
 置き換える
+ワークスペース
+以前の入力
+戻る
+セッションを開く
+履歴から削除
+すべてのアプリで使うキー
+前面のアプリの上にこのプロンプトを開き、そこに回答を表示します。
 このリンクのプロンプトには不可視文字しか含まれていません
 このリンクのリポジトリを読み取れません
 このプロンプトリンクを使うにはプロジェクトを開いてください
@@ -22890,6 +22920,13 @@ Kaji 自带同名技能
 保存为文件
 导入
 替换
+工作区
+以前的填写
+返回
+打开会话
+从历史中移除
+在任何应用中的快捷键
+在当前应用上方打开此提示词，并在那里显示回答。
 该链接的提示词只包含隐藏字符
 该链接指向的仓库无法识别
 请先打开一个项目再使用该提示词链接
@@ -25569,6 +25606,7 @@ func init() {
 		i18n.MessageSpec{Key: "shellSessionCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellShortcutTaken", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}, {Name: "action", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellShortcutNeedsModifier", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}, {Name: "example", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "shellShortcutNeedsTwoModifiers", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}, {Name: "example", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellStepOf", Params: []i18n.Param{{Name: "step", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellSwitchMode", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellSwitchModel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -27588,6 +27626,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ShellShortcutNeedsModifier != nil {
 		s.ShellShortcutNeedsModifier = t.ShellShortcutNeedsModifier
+	}
+	if t.ShellShortcutNeedsTwoModifiers != nil {
+		s.ShellShortcutNeedsTwoModifiers = t.ShellShortcutNeedsTwoModifiers
 	}
 	if t.ShellStepOf != nil {
 		s.ShellStepOf = t.ShellStepOf
@@ -73306,6 +73347,55 @@ func SavedPromptReplace(cx *core.Scope) string { return textFor(cx, textSavedPro
 // SavedPromptReplace is the package's SavedPromptReplace in the language of msgs.
 func (msgs Messages) SavedPromptReplace() string { return msgs.text(textSavedPromptReplace) }
 
+// SavedPromptWorkspace says "Workspace"
+// in the language the app shows under cx.
+func SavedPromptWorkspace(cx *core.Scope) string { return textFor(cx, textSavedPromptWorkspace) }
+
+// SavedPromptWorkspace is the package's SavedPromptWorkspace in the language of msgs.
+func (msgs Messages) SavedPromptWorkspace() string { return msgs.text(textSavedPromptWorkspace) }
+
+// SavedPromptUsed says "Used before"
+// in the language the app shows under cx.
+func SavedPromptUsed(cx *core.Scope) string { return textFor(cx, textSavedPromptUsed) }
+
+// SavedPromptUsed is the package's SavedPromptUsed in the language of msgs.
+func (msgs Messages) SavedPromptUsed() string { return msgs.text(textSavedPromptUsed) }
+
+// SavedPromptUsedBack says "Back"
+// in the language the app shows under cx.
+func SavedPromptUsedBack(cx *core.Scope) string { return textFor(cx, textSavedPromptUsedBack) }
+
+// SavedPromptUsedBack is the package's SavedPromptUsedBack in the language of msgs.
+func (msgs Messages) SavedPromptUsedBack() string { return msgs.text(textSavedPromptUsedBack) }
+
+// SavedPromptUsedOpen says "Open the session"
+// in the language the app shows under cx.
+func SavedPromptUsedOpen(cx *core.Scope) string { return textFor(cx, textSavedPromptUsedOpen) }
+
+// SavedPromptUsedOpen is the package's SavedPromptUsedOpen in the language of msgs.
+func (msgs Messages) SavedPromptUsedOpen() string { return msgs.text(textSavedPromptUsedOpen) }
+
+// SavedPromptUsedForget says "Remove from the history"
+// in the language the app shows under cx.
+func SavedPromptUsedForget(cx *core.Scope) string { return textFor(cx, textSavedPromptUsedForget) }
+
+// SavedPromptUsedForget is the package's SavedPromptUsedForget in the language of msgs.
+func (msgs Messages) SavedPromptUsedForget() string { return msgs.text(textSavedPromptUsedForget) }
+
+// SavedPromptKey says "Key in every app"
+// in the language the app shows under cx.
+func SavedPromptKey(cx *core.Scope) string { return textFor(cx, textSavedPromptKey) }
+
+// SavedPromptKey is the package's SavedPromptKey in the language of msgs.
+func (msgs Messages) SavedPromptKey() string { return msgs.text(textSavedPromptKey) }
+
+// SavedPromptKeyDetail says "Opens this prompt over the app in front and shows the answer there."
+// in the language the app shows under cx.
+func SavedPromptKeyDetail(cx *core.Scope) string { return textFor(cx, textSavedPromptKeyDetail) }
+
+// SavedPromptKeyDetail is the package's SavedPromptKeyDetail in the language of msgs.
+func (msgs Messages) SavedPromptKeyDetail() string { return msgs.text(textSavedPromptKeyDetail) }
+
 // PromptLinkHiddenStripped says "{count, plural, one {Removed # hidden character from the linked prompt} other {Removed # hidden characters from the linked prompt}}"
 // in the language the app shows under cx.
 func PromptLinkHiddenStripped(cx *core.Scope, count int) string {
@@ -78384,6 +78474,55 @@ func (msgs Messages) ShellShortcutNeedsModifier(key string, example string) stri
 			return key + " にはここで修飾キーが必要です（例: " + example + "）"
 		case "zh-Hans":
 			return key + " 在这里需要搭配修饰键，例如 " + example
+		}
+	}
+}
+
+// ShellShortcutNeedsTwoModifiers says "{key} belongs to the app in front. Use two modifiers here, such as {example}"
+// in the language the app shows under cx.
+//
+// Error when a key with one modifier is recorded for an action that works in every app.
+func ShellShortcutNeedsTwoModifiers(cx *core.Scope, key string, example string) string {
+	return For(cx).ShellShortcutNeedsTwoModifiers(key, example)
+}
+
+// ShellShortcutNeedsTwoModifiers is the package's ShellShortcutNeedsTwoModifiers in the language of msgs.
+func (msgs Messages) ShellShortcutNeedsTwoModifiers(key string, example string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellShortcutNeedsTwoModifiers(key, example))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "shellShortcutNeedsTwoModifiers", key, example); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ShellShortcutNeedsTwoModifiers; f != nil {
+					return f(key, example)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "shellShortcutNeedsTwoModifiers", key, example); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ShellShortcutNeedsTwoModifiers; f != nil {
+					return f(key, example)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(key) + " belongs to the app in front. Use two modifiers here, such as " + msgs.arg(example)
+		case "ja":
+			return key + " は前面のアプリのキーです。ここでは修飾キーを2つ使ってください（例: " + example + "）"
+		case "zh-Hans":
+			return key + " 属于当前应用。请在这里使用两个修饰键，例如 " + example
 		}
 	}
 }

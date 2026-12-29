@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/eventhooks"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -15,7 +16,11 @@ import (
 // TestEventHooksConcurrentRecordWatchUnwatch is a -race regression test verifying that
 // unwatch synchronizes h.watchers under logMu alongside watch and record.
 func TestEventHooksConcurrentRecordWatchUnwatch(t *testing.T) {
-	d := &Daemon{}
+	cfgMgr, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &Daemon{cfgMgr: cfgMgr}
 	ctrlSender := eventhooks.New("srv-race", "", func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{} }, nil)
 	hookSender := eventhooks.New("srv-race", "", func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{} }, nil)
 	t.Cleanup(func() {
@@ -23,6 +28,7 @@ func TestEventHooksConcurrentRecordWatchUnwatch(t *testing.T) {
 		hookSender.Close(time.Second)
 	})
 	d.control = &controlCenter{
+		d:              d,
 		local:          &controlHost{serverID: "srv-race", name: "local", online: true, sessions: map[string]protocol.ControlSession{}},
 		hosts:          map[string]*controlHost{},
 		hostByServerID: map[string]*controlHost{},

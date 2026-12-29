@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,8 +24,8 @@ import (
 
 // NewPromptCmd manages saved prompts: named, reusable prompt templates the composer, sessions and this command share.
 func NewPromptCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "prompt", Aliases: []string{"prompts"}, Short: "List, show, run, edit, export and import saved prompts"}
-	cmd.AddCommand(newPromptListCmd(), newPromptShowCmd(), newPromptRunCmd(), newPromptEditCmd(), newPromptMoveCmd(), newPromptResetCmd(), newPromptExportCmd(), newPromptImportCmd())
+	cmd := &cobra.Command{Use: "prompt", Aliases: []string{"prompts"}, Short: "List, show, run, edit, export and import saved prompts, and see their history"}
+	cmd.AddCommand(newPromptListCmd(), newPromptShowCmd(), newPromptRunCmd(), newPromptEditCmd(), newPromptMoveCmd(), newPromptResetCmd(), newPromptHistoryCmd(), newPromptExportCmd(), newPromptImportCmd())
 	return cmd
 }
 
@@ -196,6 +197,46 @@ func newPromptRunCmd() *cobra.Command {
 	f.BoolVar(&newSession, "new", false, "Start a new session with the prompt's provider, model and mode")
 	f.StringArrayVar(&fieldPairs, "field", nil, "Field value as key=value, repeatable; for a file or picture field a file on this computer, once for each file")
 	f.StringVar(&behavior, "behavior", "", "For a running session: queue (default), steer or interrupt")
+	return cmd
+}
+
+func newPromptHistoryCmd() *cobra.Command {
+	var clear bool
+	cmd := &cobra.Command{
+		Use:   "history <name>",
+		Short: "Show what a saved prompt was filled in with before and where it went, the newest first, or forget it with --clear",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				if clear {
+					if err := cl.ForgetPromptUses(ctx, args[0], ""); err != nil {
+						return err
+					}
+					cmdutil.PrintOutput(map[string]string{"cleared": args[0]}, func() { fmt.Printf("Forgot the history of %s\n", args[0]) })
+					return nil
+				}
+				uses, err := cl.PromptUses(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(uses, func() {
+					rows := make([][]string, 0, len(uses))
+					for _, u := range uses {
+						var values []string
+						for _, name := range slices.Sorted(maps.Keys(u.Fields)) {
+							if v := u.Fields[name]; v != "" {
+								values = append(values, name+"="+cmdutil.OneLine(v, 60))
+							}
+						}
+						rows = append(rows, []string{u.At.Local().Format("2006-01-02 15:04"), u.SessionID, strings.Join(values, "  ")})
+					}
+					cmdutil.PrintTable([]string{"USED", "SESSION", "FIELDS"}, rows)
+				})
+				return nil
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&clear, "clear", false, "Forget the history of the prompt; the sessions stay")
 	return cmd
 }
 

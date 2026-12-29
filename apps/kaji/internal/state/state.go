@@ -584,6 +584,8 @@ type AppState struct {
 	QuestionAnswers *core.Signal[map[string]QuestionAnswer]
 	// openAnswers are the questions being answered, by question ID (see question_return.go).
 	openAnswers map[string]openAnswer
+	// answering are the questions whose answer is on its way to the active host.
+	answering map[string]bool
 
 	// Worktree lifecycle: latest setup snapshot and recovery state per workspace ID.
 	WorkspaceSetups   *core.Signal[map[string]protocol.WorkspaceSetupSnapshot]
@@ -1729,6 +1731,8 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	s.clientHostID = host.ID
 	s.mu.Unlock()
 	s.Browser.registerBrowserHost(cl)
+	// Do not wait for the periodic presence loop: the daemon should know this device is back on the first connection.
+	s.writeHeartbeat()
 
 	// Before the connected status lets a waiting daemon update go ahead, find out whether it still applies to the daemon that answers now.
 	var ld *localdaemon.Handle

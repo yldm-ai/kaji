@@ -50,7 +50,7 @@ func (f *fakeWindowScreen) close(id string) {
 	f.windows = slices.DeleteFunc(f.windows, func(w remotedesktop.Window) bool { return w.ID == id })
 }
 
-// RemoteDesktopShowsWindows picks an open window of the host on the phone: it comes to the front there and into the picture, also from another display, and a window closed since is said to be gone.
+// RemoteDesktopShowsWindows picks an open window of the host on the phone: it comes to the front there and into the picture, also from another display, which the bar's button changes as well, and a window closed since is said to be gone.
 func RemoteDesktopShowsWindows(t *testing.T) {
 	first, second := image.Rect(60, 70, 470, 360), image.Rect(900, 70, 1300, 360)
 	screen := &fakeWindowScreen{windows: []remotedesktop.Window{
@@ -88,6 +88,10 @@ func RemoteDesktopShowsWindows(t *testing.T) {
 	}
 	display := func() int { return fixture.ReadState(ui, app.RemoteDesktop.DisplayID.GetUntracked) }
 
+	// The bar of a phone has room for the host's name beside its buttons.
+	if w := ui.Find("id:relay-channel").Bounds().Size.Width; w < 150 {
+		t.Fatalf("the host's name has %v points", w)
+	}
 	open()
 	shotBothThemes(t, ui, app, ui, "remote-desktop-windows-phone")
 	ui.Press("id:remote-window-1")
@@ -102,6 +106,13 @@ func RemoteDesktopShowsWindows(t *testing.T) {
 	ui.Press("id:remote-window-2")
 	ui.WaitUntil(5*time.Second, func() bool { return front() == "Terminal" && display() == 1 })
 	ui.WaitFor("id:remote-desktop-frame", 10*time.Second)
+
+	ui.Press("id:remote-desktop-display")
+	ui.WaitFor("id:remote-display-0", 5*time.Second)
+	ui.Settle()
+	shotBothThemes(t, ui, app, ui, "remote-desktop-displays-phone")
+	ui.Press("id:remote-display-0")
+	ui.WaitUntil(5*time.Second, func() bool { return display() == 0 })
 
 	open()
 	screen.close("4")

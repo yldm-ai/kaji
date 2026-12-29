@@ -128,6 +128,9 @@ func localWSURL() (string, error) {
 		}
 		return "ws://" + rec.ListenAddr + "/ws", nil
 	}
+	if !config.Exists(home) {
+		return "ws://127.0.0.1:6767/ws", nil
+	}
 	mgr, err := config.Open(home)
 	if err != nil {
 		return "", err
