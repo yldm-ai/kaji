@@ -20,4 +20,3 @@ The scenario `TestKajiOpenAttention` sometimes looked for a group of the sidebar
 
 ## Consequences
 
-- `TestDesktopFindInMarkdown` stays red until nsgo-dev/nsgo#6613 is in a version Kaji uses.

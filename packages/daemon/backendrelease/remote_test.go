@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -107,7 +108,9 @@ func TestStalledDownloadEnds(t *testing.T) {
 			body, sent := io.Pipe()
 			go func() {
 				for range 10 {
-					_, _ = sent.Write([]byte("slow "))
+					if _, err := sent.Write([]byte("slow ")); err != nil {
+						return
+					}
 					time.Sleep(time.Minute)
 				}
 				<-req.Context().Done()
@@ -122,6 +125,39 @@ func TestStalledDownloadEnds(t *testing.T) {
 		_, err := Release{Tag: "v1.0.0.0", Size: 1 << 20}.write(ctx, &got, sshtunnel.Platform{OS: "linux", Arch: "arm64"})
 		if !errors.Is(err, errStalled) || got.Len() != 50 || time.Since(started) > time.Hour {
 			t.Fatalf("got %q after %s: %v", got.String(), time.Since(started), err)
+		}
+	})
+}
+
+// TestABrokenDownloadGoesOn: over a line that never stays up for the whole file, each connection brings the next part of it.
+func TestABrokenDownloadGoesOn(t *testing.T) {
+	payload := bytes.Repeat([]byte("kaji "), 1000)
+	home := t.TempDir()
+	real := releaseHTTP.Transport
+	t.Cleanup(func() { releaseHTTP.Transport = real })
+	broken := errors.New("stream error: PROTOCOL_ERROR")
+	arm := sshtunnel.Platform{OS: "linux", Arch: "arm64"}
+	r := Release{Tag: "v1.0.0.0", SHA256: devrelease.Hash(payload), Size: int64(len(payload))}
+	synctest.Test(t, func(t *testing.T) {
+		requests, dead := 0, false
+		releaseHTTP.Transport = roundTrip(func(req *http.Request) (*http.Response, error) {
+			requests++
+			if dead && requests > 1 || !dead && requests%3 == 0 {
+				return nil, errors.New("TLS handshake timeout")
+			}
+			rec := httptest.NewRecorder()
+			http.ServeContent(rec, req, "", time.Time{}, bytes.NewReader(payload))
+			resp := rec.Result()
+			resp.Body = io.NopCloser(io.MultiReader(io.LimitReader(resp.Body, 700), iotest.ErrReader(broken)))
+			return resp, nil
+		})
+		if got, err := r.fetch(t.Context(), home, arm); err != nil || got.SHA256 != r.SHA256 {
+			t.Fatalf("%+v, %v after %d requests", got, err, requests)
+		}
+		// One that brings nothing more ends, with the reason.
+		requests, dead = 0, true
+		if _, err := r.fetch(t.Context(), t.TempDir(), arm); err == nil || requests != 1+resumeTries {
+			t.Fatalf("%v after %d requests", err, requests)
 		}
 	})
 }
