@@ -35,6 +35,9 @@ type triggerState struct {
 	Baselined    bool                         `json:"baselined"`
 	Snapshot     protocol.ChangeRequestStatus `json:"snapshot"`
 	SeenActivity []string                     `json:"seenActivity"`
+
+	// unread is set while the stored state could not be read. Nothing is written over it until then.
+	unread bool
 }
 
 // Triggers fires schedules whose PR trigger watches a change request (Cindy's prTrigger): each one polls its change request through the shared poller and diffs reads with the status diff session watches use, firing when the chosen kind of change appears. It implements schedule.PRTriggers.
@@ -69,22 +72,19 @@ func (t *Triggers) Set(ownerID, url, change string) {
 	if cur, ok := t.entries[ownerID]; ok && cur.URL == ref.URL && cur.Change == change {
 		return
 	}
-	st := &triggerState{URL: ref.URL, Forge: ref.Forge, Change: change}
-	if raw, ok, err := t.deps.Load(ownerID); err == nil && ok {
-		var saved triggerState
-		if json.Unmarshal(raw, &saved) == nil && saved.URL == ref.URL {
-			saved.Change = change
-			st = &saved
-		}
-	}
+	st := &triggerState{URL: ref.URL, Forge: ref.Forge, Change: change, unread: true}
 	t.entries[ownerID] = st
-	t.persistLocked(ownerID, st)
+	if err := t.loadLocked(ownerID, st); err != nil {
+		t.deps.Logf("prwatch: read trigger %s: %v", ownerID, err)
+	}
 	t.deps.Poller.Unobserve(triggerPollKey(ownerID), nil)
-	if st.Baselined && st.Snapshot.State != "" && st.Snapshot.State != "open" {
-		// A closed or merged change request has nothing left to report.
+	if st.ended() {
 		return
 	}
 	t.deps.Poller.Observe(triggerPollKey(ownerID), git.ChangeRequestHost(st.URL), 0, func(ctx context.Context) error {
+		if goOn, err := t.ready(ownerID, st); !goOn {
+			return err
+		}
 		snap, err := t.deps.Read(ctx, st.Forge, st.URL)
 		if snap.State == "" {
 			if err == nil {
@@ -95,6 +95,51 @@ func (t *Triggers) Set(ownerID, url, change string) {
 		t.apply(ownerID, st, snap)
 		return err
 	})
+}
+
+// ended reports whether the change request is closed or merged, which leaves nothing to report.
+func (st *triggerState) ended() bool {
+	return st.Baselined && st.Snapshot.State != "" && st.Snapshot.State != "open"
+}
+
+// loadLocked takes over what is stored of ownerID's trigger when it is about the same change request, and stores the result. The caller holds t.mu.
+func (t *Triggers) loadLocked(ownerID string, st *triggerState) error {
+	raw, ok, err := t.deps.Load(ownerID)
+	if err != nil {
+		return err
+	}
+	if ok {
+		var saved triggerState
+		if err := json.Unmarshal(raw, &saved); err != nil {
+			t.deps.Logf("prwatch: trigger %s starts over, as its state does not parse: %v", ownerID, err)
+		} else if saved.URL == st.URL {
+			saved.Change = st.Change
+			*st = saved
+		}
+	}
+	st.unread = false
+	t.persistLocked(ownerID, st)
+	return nil
+}
+
+// ready reports whether the trigger st is to be read, after another look at a stored state that could not be read before.
+func (t *Triggers) ready(ownerID string, st *triggerState) (bool, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed || t.entries[ownerID] != st {
+		return false, nil
+	}
+	if !st.unread {
+		return true, nil
+	}
+	if err := t.loadLocked(ownerID, st); err != nil {
+		return false, err
+	}
+	if st.ended() {
+		t.deps.Poller.Unobserve(triggerPollKey(ownerID), nil)
+		return false, nil
+	}
+	return true, nil
 }
 
 // Remove disarms ownerID's trigger and forgets what it saw.

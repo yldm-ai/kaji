@@ -510,6 +510,8 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		if json.Unmarshal(sm.Data, &st) == nil {
 			s.Scope.Post(func() { s.RemoteDesktop.applySessionsEvent(st) })
 		}
+	case protocol.MsgProjectRemovedEvent:
+		s.Scope.Post(func() { s.projectRemoved("", sm.Data) })
 	case protocol.MsgSwarmsChangedEvent:
 		s.Scope.Post(s.refreshSwarms)
 	case protocol.MsgCanvasFrameEvent:
@@ -751,6 +753,9 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 					pushed(func() { s.upsertRemoteProject(host.ID, p) })
 				},
 				OnEvent: func(sm protocol.SessionMessage) {
+					if sm.Type == protocol.MsgProjectRemovedEvent {
+						pushed(func() { s.projectRemoved(host.ID, sm.Data) })
+					}
 					if sm.Type == protocol.MsgHubHostsChanged {
 						var hosts []protocol.ConnectedHost
 						if json.Unmarshal(sm.Data, &hosts) == nil {
@@ -784,6 +789,10 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 		if err == nil {
 			var list []protocol.Workspace
 			var sessions []protocol.SessionSnapshot
+			// Before the list, so that nothing falls in between. A daemon that does not know the request, or is slow, leaves the projects as listed.
+			sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			_, _ = cl.SubscribeSessionEvents(sctx, []string{protocol.MsgProjectUpdateEvent})
+			cancel()
 			lerr := listPatiently(ctx, cl, backgroundListTimeout, func(ctx context.Context) (err error) {
 				list, err = cl.ListWorkspaces(ctx, false)
 				return err

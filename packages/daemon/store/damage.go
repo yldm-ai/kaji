@@ -4,6 +4,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"log"
 )
 
@@ -47,4 +48,14 @@ func scanRecords[T any](s *Store, table string, rows *sql.Rows) ([]T, []Unreadab
 		}
 	}
 	return out, unreadable, rows.Err()
+}
+
+// WorkspaceProject is the project of workspace id, read from its column: the way to it when GetWorkspace cannot read the record.
+func (s *Store) WorkspaceProject(id string) (string, error) {
+	var project string
+	err := s.roDB().QueryRow(`SELECT project_id FROM workspaces WHERE id = ?`, id).Scan(&project)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return project, err
 }

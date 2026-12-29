@@ -96,6 +96,24 @@ func (s *Store) ListMcpServers(scope protocol.SecretScope, scopeID string) ([]pr
 	return out, nil
 }
 
+// McpServerNames names the servers of one scope, also those whose settings do not parse.
+func (s *Store) McpServerNames(scope protocol.SecretScope, scopeID string) ([]string, error) {
+	rows, err := s.roDB().Query(`SELECT name FROM mcp_servers WHERE scope = ? AND scope_id = ? ORDER BY name`, scope, scopeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
+}
+
 // DeleteMcpServer removes a shared MCP server and reports whether it existed.
 func (s *Store) DeleteMcpServer(scope protocol.SecretScope, scopeID, name string) (bool, error) {
 	s.mu.Lock()

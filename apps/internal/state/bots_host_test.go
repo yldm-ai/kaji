@@ -36,11 +36,11 @@ func TestBotsStayWithTheirComputer(t *testing.T) {
 func TestPrimaryBotIsMadeOnceTheDeviceMayWrite(t *testing.T) {
 	s, d, q := newPromptTestState(t)
 	bots := []protocol.Bot{{ID: "reviewer"}}
-	mayWrite := false
+	mayWrite, server := false, "kaji-studio"
 	// admit is what the computer says about this device when it connects.
 	admit := func(perms ...protocol.DaemonPermission) {
 		mayWrite = slices.Contains(perms, protocol.PermWorkspaceWrite)
-		info := protocol.ServerInfoPayload{ServerID: "kaji-studio", Access: &protocol.SessionAccess{Permissions: perms}}
+		info := protocol.ServerInfoPayload{ServerID: server, Access: &protocol.SessionAccess{Permissions: perms}}
 		info.Features.BotSessions = true
 		s.ServerInfo.Set(info)
 	}
@@ -108,4 +108,13 @@ func TestPrimaryBotIsMadeOnceTheDeviceMayWrite(t *testing.T) {
 		t.Errorf("it asked again for the primary bot that was there")
 	}
 	chosen("at the end")
+
+	// Another daemon at the same address, as after the data folder was changed, has bots of its own.
+	bots = nil
+	server = "kaji-other-folder"
+	d = connectPromptDaemon(t, s, protocol.ServerFeatures{})
+	admit(protocol.PermWorkspaceRead, protocol.PermWorkspaceWrite)
+	if made := refresh(); made != 1 {
+		t.Errorf("another daemon on the same computer was asked %d times for a primary bot", made)
+	}
 }

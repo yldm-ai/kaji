@@ -3587,7 +3587,7 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.listMcpServers, `SELECT name, disabled, config, updated_at FROM mcp_servers WHERE scope = ? AND scope_id = ? ORDER BY name ASC`)
 	prep(r, &ps.listCloudNodes, `SELECT data FROM cloud_nodes ORDER BY rowid`)
 	prep(r, &ps.isRuleSettled, `SELECT EXISTS(SELECT 1 FROM settled_rules WHERE scope_id = ? AND rule = ?)`)
-	prep(r, &ps.listControlTasks, `SELECT data FROM control_tasks`)
+	prep(r, &ps.listControlTasks, `SELECT key, data FROM control_tasks`)
 	prep(r, &ps.retiredTimelineSeqs, `SELECT seq FROM timeline_rows WHERE session_id = ? AND retired = 1 AND epoch = ? ORDER BY seq ASC`)
 	prep(r, &ps.listSecrets, `SELECT id, scope, scope_id, name, nonce, ciphertext, created_at, updated_at FROM secrets WHERE scope = ? AND scope_id = ? ORDER BY name ASC`)
 	prep(r, &ps.getSecret, `SELECT id, scope, scope_id, name, nonce, ciphertext, created_at, updated_at FROM secrets WHERE scope = ? AND scope_id = ? AND name = ?`)

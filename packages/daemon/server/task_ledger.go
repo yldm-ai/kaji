@@ -253,7 +253,11 @@ func (l *taskLedger) record(sessionID string, c taskChange, backfill bool) {
 	case !known && (!live || !isTask(snap, key)):
 		return
 	case !known:
-		r = l.recordFor(snap)
+		if r, err = l.recordFor(snap); err != nil {
+			// A new one would take its place.
+			l.d.logger().Warn("task ledger: read record", "session", sessionID, "error", err)
+			return
+		}
 	}
 	var (
 		beforeRec  protocol.TaskRecord
@@ -414,16 +418,20 @@ func isTask(snap protocol.SessionSnapshot, key string) bool {
 }
 
 // recordFor is the record a session starts with: that of its dispatch when it came through this daemon, else a new one.
-func (l *taskLedger) recordFor(snap protocol.SessionSnapshot) protocol.TaskRecord {
+func (l *taskLedger) recordFor(snap protocol.SessionSnapshot) (protocol.TaskRecord, error) {
 	id := protocol.TaskIDOf(snap)
-	if r, ok, err := l.d.store.TaskRecord(l.serverID, id); err == nil && ok {
+	r, ok, err := l.d.store.TaskRecord(l.serverID, id)
+	if err != nil {
+		return r, err
+	}
+	if ok {
 		if r.SessionID == "" {
-			return r
+			return r, nil
 		}
 		// The label was copied from another session.
 		id = protocol.TaskIDOf(protocol.SessionSnapshot{ID: snap.ID})
 	}
-	return protocol.TaskRecord{ID: id, ServerID: l.serverID, CreatedAt: snap.CreatedAt.UTC()}
+	return protocol.TaskRecord{ID: id, ServerID: l.serverID, CreatedAt: snap.CreatedAt.UTC()}, nil
 }
 
 // describe takes over what the session, its workspace and its pull requests say now, and notes what is new about the latter.
