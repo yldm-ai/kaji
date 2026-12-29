@@ -112,7 +112,8 @@ func GoalModeChip(t *testing.T) {
 	app.WaitUntil(5*time.Second, func() bool { return status() == "Goal paused" })
 	demo.Release()
 	app.WaitUntil(5*time.Second, idle)
-	if got := app.Find("id:goal-chip-progress").Text; !strings.HasPrefix(got, "Turn 1 · ") {
+	// A paused goal shows no time, which would go on as if the session still worked on it.
+	if got := app.Find("id:goal-chip-progress").Text; !strings.HasPrefix(got, "Turn 1") || strings.HasSuffix(got, "s") && !strings.HasSuffix(got, "tokens") {
 		t.Fatalf("paused progress = %q", got)
 	}
 	app.Settle()
