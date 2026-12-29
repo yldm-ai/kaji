@@ -10,7 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	studioassets "github.com/yldm-ai/kaji-assets/runtime/studio"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

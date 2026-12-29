@@ -24,4 +24,4 @@ A message sent into a running turn that the agent did not read leaves the timeli
 
 ## Verification
 
-`steer_test.go` in `packages/daemon/session` covers the page, the freshness and the sender, and `timeline_retired_test.go` in `apps/kaji/internal/state` the app.
+`steer_test.go` in `packages/daemon/session` covers the page, the freshness and the sender, and `timeline_retired_test.go` in `apps/internal/state` the app.

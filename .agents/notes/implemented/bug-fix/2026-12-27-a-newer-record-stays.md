@@ -25,4 +25,4 @@ The app learns about a session, workspace, project, label or schedule in three w
 
 ## Verification
 
-`refresh_order_test.go` in `apps/kaji/internal/state` holds the last request of a refresh while another client makes changes. `workspace_writes_test.go` covers the order of two records, a new connection and overlapping refreshes.
+`refresh_order_test.go` in `apps/internal/state` holds the last request of a refresh while another client makes changes. `workspace_writes_test.go` covers the order of two records, a new connection and overlapping refreshes.

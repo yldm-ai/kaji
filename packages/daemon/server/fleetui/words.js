@@ -1,4 +1,4 @@
-// The texts of the page. Every language has the same keys. The states, placement and rollout texts follow the node*, placement* and clusterRollout* keys of apps/kaji/locales. "reached" is said of a reading at or over its limit, "reopens" of one that is below it but not yet by enough.
+// The texts of the page. Every language has the same keys. The states, placement and rollout texts follow the node*, placement* and clusterRollout* keys of apps/locales. "reached" is said of a reading at or over its limit, "reopens" of one that is below it but not yet by enough.
 export const words = {
   en: {
     watchRules: "Early warnings", watchNote: "These thresholds apply in this browser. They do not change scheduling.", watchDuration: "Duration",

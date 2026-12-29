@@ -35,4 +35,4 @@ A device that is paired with one computer of a fleet can enter by any of them, w
 
 ## Verification
 
-`packages/daemon/server/fleet_devices_test.go` pairs with a worker and enters by the others, changes and revokes rights elsewhere, repeats an older word about a revoked device, and offers a device without being the owner. `apps/kaji/internal/state/via_host_test.go` closes the computer that the phone was paired with, once while it shows that computer and once while it shows another.
+`packages/daemon/server/fleet_devices_test.go` pairs with a worker and enters by the others, changes and revokes rights elsewhere, repeats an older word about a revoked device, and offers a device without being the owner. `apps/internal/state/via_host_test.go` closes the computer that the phone was paired with, once while it shows that computer and once while it shows another.

@@ -14,7 +14,7 @@ sha=$1
 project=apps/kaji
 prefix=v
 if [[ ${2:-} == studio ]]; then
-  project=apps/kaji/studio
+  project=apps/studio
   prefix=studio-v
 fi
 number='(0|[1-9][0-9]*)'

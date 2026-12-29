@@ -46,7 +46,7 @@ jobs:
           echo "STUDIO_VERSION=$version" >> "$GITHUB_ENV"
           backend=$(.github/scripts/backend-version.sh "$GITHUB_SHA")
           server=github.com/yldm-ai/kaji/packages/daemon/server
-          client=github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon
+          client=github.com/yldm-ai/kaji/apps/internal/localdaemon
           echo "KAJI_LDFLAGS=-X $client.backendVersion=$backend -X $server.Version=$backend -X $server.Channel=release -X $server.Commit=$GITHUB_SHA" >> "$GITHUB_ENV"
           go build -o "$RUNNER_TEMP/nsgo" github.com/nsgo-dev/nsgo/cmd/nsgo
       - name: Import the macOS signing certificate and the notary key
@@ -90,10 +90,10 @@ jobs:
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
         run: |
           set -euo pipefail
-          "$RUNNER_TEMP/nsgo" build -channel direct -version "$STUDIO_VERSION" -sign "$IDENTITY" -target macos_arm64 -ldflags "$KAJI_LDFLAGS" apps/kaji/studio
-          "$RUNNER_TEMP/nsgo" publish preflight updates -target macos_arm64 -channel direct -version "$STUDIO_VERSION" apps/kaji/studio
+          "$RUNNER_TEMP/nsgo" build -channel direct -version "$STUDIO_VERSION" -sign "$IDENTITY" -target macos_arm64 -ldflags "$KAJI_LDFLAGS" apps/studio
+          "$RUNNER_TEMP/nsgo" publish preflight updates -target macos_arm64 -channel direct -version "$STUDIO_VERSION" apps/studio
       - name: Verify the app and publish only to the Studio feed
-        working-directory: apps/kaji/studio/dist
+        working-directory: apps/studio/dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

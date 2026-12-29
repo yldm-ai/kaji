@@ -25,4 +25,4 @@ Kaji Desktop shows the chats of a workspace as tabs, but only the mouse could cl
 
 ## Verification
 
-- `TestClosingKeyTakesTheSplitThenTheShownTab` in `apps/kaji/internal/ui/desktop/workspace` presses the key with a split and three tabs.
+- `TestClosingKeyTakesTheSplitThenTheShownTab` in `apps/internal/ui/desktop/workspace` presses the key with a split and three tabs.

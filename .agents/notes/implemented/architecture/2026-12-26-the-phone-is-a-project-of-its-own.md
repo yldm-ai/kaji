@@ -8,7 +8,7 @@ A phone is for looking at sessions, approving, dispatching work and hearing abou
 
 ## Decision
 
-The Go module now builds three NSGo projects. Kaji Desktop (`apps/kaji`) opens the ADE console directly, [laid out as an editor](2026-12-27-kaji-desktop-is-laid-out-as-an-editor.md). Kaji Studio (`apps/kaji/studio`) starts in the 3D world and embeds the same console. Kaji Mobile (`apps/kaji/mobile`) is for iPhone and iPad. All three share business state, data models and common controls under `internal/`.
+The Go module now builds three NSGo projects. Kaji Desktop (`apps/kaji`) opens the ADE console directly, [laid out as an editor](2026-12-27-kaji-desktop-is-laid-out-as-an-editor.md). Kaji Studio (`apps/studio`) starts in the 3D world and embeds the same console. Kaji Mobile (`apps/mobile`) is for iPhone and iPad. All three share business state, data models and common controls under `internal/`.
 
 - **The dependency goes from Studio to Desktop.** Only Studio mounts `ui/shell`, which embeds `ui/desktop.Console` at the desk. Desktop opens `kaji-studio://open` from the sidebar and keeps its current workspace. Station icons and dispatch data live in `ui/screens/company` so the console does not link the world. Only Mobile mounts `ui/mobile`. The roots share preferences and notifications through `ui/approot`.
 - **Studio and Desktop share a host, with independent releases.** Studio has its own bundle ID, `studio-v` tags and signed update feed. The bundled CLI follows the backend version. Both clients can start the local service, and only the last managed client to quit may shut it down. A practice launcher keeps its explicit home and daemon URL.

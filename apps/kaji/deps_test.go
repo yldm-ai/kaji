@@ -27,7 +27,7 @@ func TestNoPlatformSDK(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: %v\n%s", build, err, &problem)
 			}
-			const root = "github.com/yldm-ai/kaji/apps/kaji/internal/ui/"
+			const root = "github.com/yldm-ai/kaji/apps/internal/ui/"
 			other := []string{"mobile", "phone"}
 			switch app {
 			case ".":

@@ -1,0 +1,67 @@
+package workspace
+
+import (
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// sentActions are what can be done with a message the user sent. Changing it and sending it again need the composer of its session on screen.
+func sentActions(cx *core.Scope, app *state.AppState, sessionID func() string, itemFn func() protocol.TimelineRow) []replyAction {
+	composed := func() bool {
+		id := sessionID()
+		return id != "" && (id == app.SelectedSessionID.Get() || app.SplitPane.Get() == state.PaneSessionChat && id == app.SplitSessionID.Get())
+	}
+	return []replyAction{
+		{id: "copy", icon: lucide.Copy, label: locales.SessionCopyMessage, shown: func() bool { return itemFn().Item.Text != "" }, run: func() {
+			cx.SetClipboard(state.SentText(itemFn()))
+			app.NotifyInfo(locales.MessageCopied(cx))
+		}},
+		{id: "edit", icon: lucide.Pencil, label: locales.MessageEdit, shown: composed, run: func() {
+			id := core.Untracked(cx, sessionID)
+			app.Chat.EditMessage(id, itemFn())
+			if id == app.SelectedSessionID.GetUntracked() {
+				app.Shell.FocusComposer.Set(true)
+			}
+		}},
+		{id: "resend", icon: lucide.RotateCw, label: locales.MessageResend, shown: composed, run: func() {
+			r := itemFn()
+			app.ResendMessage(state.MessageResend{SessionID: core.Untracked(cx, sessionID), Seq: r.Sequence, Text: state.SentText(r), Attachments: r.Item.Attachments})
+		}},
+		// The link opens the prompt as a new draft (T3 Code "Copy prompt link" on sent messages).
+		{id: "copy-prompt-link", icon: lucide.Link, label: locales.ComposerCopyPromptLink, shown: func() bool { return itemFn().Item.Text != "" }, run: func() {
+			cx.SetClipboard(app.MessagePromptLink(core.Untracked(cx, sessionID), itemFn().Item.Text))
+			app.NotifyInfo(locales.ComposerPromptLinkCopied(cx))
+		}},
+	}
+}
+
+// Reserve the actions' height so hovering a message never moves the transcript.
+func sentHead(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow, actions []replyAction, hovered func() bool, desktop bool) core.Node {
+	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}
+	var portrait core.Node = core.Group{}
+	if desktop {
+		style.Height = core.Pt(24)
+	} else {
+		portrait = motion.Portrait("ceo", 32)
+	}
+	return core.View{Style: style, Children: []core.Node{
+		core.Show{When: hovered, Then: func(cx *core.Scope) core.Node {
+			buttons := make([]core.Node, 0, len(actions))
+			for _, a := range actions {
+				buttons = append(buttons, a.button(cx, "sent-"))
+			}
+			return core.View{TestID: "sent-actions", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: append([]core.Node{
+				core.Show{When: func() bool { return !itemFn().Timestamp.IsZero() }, Then: func(cx *core.Scope) core.Node {
+					return core.Text{TestID: "sent-time", ContentFunc: func() string { return MessageWhen(cx, app, itemFn().Timestamp) }, MaxLines: 1, Style: core.Style{FontSize: 11, FontVariant: core.FontTabularNums, Margin: core.Edges{Right: 4}}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)}
+				}},
+			}, buttons...)}
+		}},
+		portrait,
+	}}
+}

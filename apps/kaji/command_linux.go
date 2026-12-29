@@ -8,7 +8,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
+	"github.com/yldm-ai/kaji/apps/internal/localdaemon"
 )
 
 // runCommand hands args to the bundled kaji command when they are one, such as "status" or "run --provider claude". The packages for Linux put the app on PATH as kaji, which is the name of the command everywhere else.

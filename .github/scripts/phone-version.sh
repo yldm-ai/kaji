@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Prints what a build of the phone's app for commit $1 (default HEAD) is numbered: its version, its build number and the desktop release it goes with, such as "0.2.3 1950 0.2.2.113".
 #
-# The version is that of apps/kaji/mobile/nsgo.yaml, raised there by hand for a big release. The build number is the number of commits, so it rises with every release by itself. Apple takes no build number twice, or one below the last, for a version.
+# The version is that of apps/mobile/nsgo.yaml, raised there by hand for a big release. The build number is the number of commits, so it rises with every release by itself. Apple takes no build number twice, or one below the last, for a version.
 set -euo pipefail
 
 # Builds up to this one are in TestFlight or reserved.
 taken=1936
 sha=${1:-HEAD}
-version=$(git show "$sha:apps/kaji/mobile/nsgo.yaml" | sed -nE 's/^version: *//p')
+version=$(git show "$sha:apps/mobile/nsgo.yaml" | sed -nE 's/^version: *//p')
 number='(0|[1-9][0-9]*)'
 if ! [[ "$version" =~ ^$number\.$number\.$number$ ]]; then
-  echo "apps/kaji/mobile/nsgo.yaml: version \"$version\" does not have three numbers" >&2
+  echo "apps/mobile/nsgo.yaml: version \"$version\" does not have three numbers" >&2
   exit 1
 fi
 build=$(git rev-list --count "$sha")

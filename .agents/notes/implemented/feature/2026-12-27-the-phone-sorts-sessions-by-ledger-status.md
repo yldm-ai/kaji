@@ -46,4 +46,4 @@ A row still is a conversation, as a workspace, an order or a bot is, and shows t
 
 The phone tests cover the order and size of Now, queued work, matching workspace IDs on different computers and opening an archived session before the live directory has seen it. The history test opens the file browser from that same workspace.
 
-`TestControlCountsAddUp` in `apps/kaji/internal/state` has a row of every kind and compares each number with the rows under its filter. `control_archive_test.go` there covers hosts, moved tasks and hosts that do not answer. `TestControlRowsSayTheirStatus` and `TestControlCountsStayWhileTheHostIsAway` in `apps/kaji/internal/ui/mobile/pages` read the filters and the rows on the page.
+`TestControlCountsAddUp` in `apps/internal/state` has a row of every kind and compares each number with the rows under its filter. `control_archive_test.go` there covers hosts, moved tasks and hosts that do not answer. `TestControlRowsSayTheirStatus` and `TestControlCountsStayWhileTheHostIsAway` in `apps/mobile/internal/mobile/pages` read the filters and the rows on the page.

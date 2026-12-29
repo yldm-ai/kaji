@@ -29,5 +29,5 @@ To ask about something in another app, a user had to take a picture of it with t
 
 ## Verification
 
-- `TestPick`, `TestFileName` and `TestWindows` in `apps/kaji/internal/windowshot`.
+- `TestPick`, `TestFileName` and `TestWindows` in `apps/internal/windowshot`.
 - The scenario `TestKajiWindowPicture` records the key, refuses and gives the permission, and finds the picture in the composer with nothing sent. The capture itself is answered by the test: a test machine has no other app's window to show.

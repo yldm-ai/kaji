@@ -20,4 +20,4 @@ A new connection starts with an empty pool, and its first requests make their ch
 
 ## Verification
 
-The tests of creating a workspace in `apps/kaji/internal/state`, 20 times in one process: they end with the error above before the change and pass after it. The tests of `packages/client` pass.
+The tests of creating a workspace in `apps/internal/state`, 20 times in one process: they end with the error above before the change and pass after it. The tests of `packages/client` pass.

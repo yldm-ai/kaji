@@ -880,7 +880,7 @@ Kaji pins `github.com/yldm-ai/kaji-assets/runtime` in `apps/kaji/go.mod`. A norm
 
 To edit Studio assets locally, clone [kaji-assets](https://github.com/yldm-ai/kaji-assets) into `./kaji-assets` and run `go work use ./kaji-assets/runtime` at the Kaji root. Keep the change local. Run `go work edit -dropuse=./kaji-assets/runtime` to return to the published version.
 
-Run `python3 assets/studio/rebuild.py --sources-only` to verify source inputs. Omit the flag to rebuild the pinned source revision with Blender, Kiln and a POSIX shell and compare it with that revision’s prebuilt runtime. To refresh an editable checkout, run `KAJI_ASSETS=./kaji-assets python3 assets/studio/rebuild.py --write`. The partial builder under `apps/kaji/internal/ui/studio/models/` also requires `KAJI_ASSETS` for writes. Update the module version and the source revision in `assets/studio/rebuild.py` together when adopting a new release.
+Run `python3 assets/studio/rebuild.py --sources-only` to verify source inputs. Omit the flag to rebuild the pinned source revision with Blender, Kiln and a POSIX shell and compare it with that revision’s prebuilt runtime. To refresh an editable checkout, run `KAJI_ASSETS=./kaji-assets python3 assets/studio/rebuild.py --write`. The partial builder under `apps/studio/internal/studio/models/` also requires `KAJI_ASSETS` for writes. Update the module version and the source revision in `assets/studio/rebuild.py` together when adopting a new release.
 
 ## Architecture
 
@@ -888,8 +888,8 @@ Kaji is a native reimplementation of [Paseo](https://github.com/getpaseo/paseo) 
 
 The Go workspace contains runnable apps (`apps/`) and shared libraries (`packages/`).
 
-- **`apps/kaji/mobile/`** — The app for iPhone and iPad, an NSGo project of its own (`main.go`, `nsgo.yaml`) over the shared code in `apps/kaji/internal/`. It is for looking at sessions, answering and approving, starting work and notifications. Phones and tablets keep the control room and its tabs in both orientations. Terminals, scripts and editing files are on the desktop
-- **`apps/kaji/studio/`** — Kaji Studio, the 3D world of [Skyport](#skyport) with the desktop's console inside, an NSGo project of its own over the same shared code, with its own releases
+- **`apps/mobile/`** — The app for iPhone and iPad, an NSGo project of its own (`main.go`, `nsgo.yaml`) over the shared code in `apps/internal/`. It is for looking at sessions, answering and approving, starting work and notifications. Phones and tablets keep the control room and its tabs in both orientations. Terminals, scripts and editing files are on the desktop
+- **`apps/studio/`** — Kaji Studio, the 3D world of [Skyport](#skyport) with the desktop's console inside, an NSGo project of its own over the same shared code, with its own releases
 - **`apps/kaji/`** — Native NSGo app for macOS, Linux and the browser (`main.go`, `nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`):
   - Left sidebar with multi-host switcher, workspace labels, git diff stats, status dots, context menus, and Command Center (`⌘K`)
   - Desktop task navigator with the main chat pinned above collapsible Working and Completed lists. Select a subtask to switch chats, open it in split view, or inspect a provider transcript. Hiding the sidebar restores individual chat tabs.
@@ -991,4 +991,4 @@ It is all of them or none, because the signed list of a release names the packag
 
 When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
 
-A change that raises `MinProtocolVersion` shuts out the apps, tools and daemons of earlier releases, so it also needs a new MAJOR.MINOR.PATCH in `apps/kaji/nsgo.yaml` and `apps/kaji/mobile/nsgo.yaml`; the release is refused otherwise. Standalone daemons do not install such a release by themselves. Install it on all your devices together.
+A change that raises `MinProtocolVersion` shuts out the apps, tools and daemons of earlier releases, so it also needs a new MAJOR.MINOR.PATCH in `apps/kaji/nsgo.yaml` and `apps/mobile/nsgo.yaml`; the release is refused otherwise. Standalone daemons do not install such a release by themselves. Install it on all your devices together.

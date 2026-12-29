@@ -34,4 +34,4 @@ Someone who deploys from Kaji leaves it for Cloudflare's dashboard to look at a 
 
 ## Verification
 
-`cloudflare_test.go` in `apps/kaji/internal/state` covers the keychain, both windows, changes under the open page and leaving one that holds something unsaved, against `cftest`. `TestKajiCloudflareLeaving` leaves the page from the menu bar, the command center and a link, and `TestKajiCloudflareUnsaved` does so with a form that is not saved. `TestKajiCloudflare` and `TestKajiCloudflarePhone` sign in, reopen the page and sign out on both layouts.
+`cloudflare_test.go` in `apps/internal/state` covers the keychain, both windows, changes under the open page and leaving one that holds something unsaved, against `cftest`. `TestKajiCloudflareLeaving` leaves the page from the menu bar, the command center and a link, and `TestKajiCloudflareUnsaved` does so with a form that is not saved. `TestKajiCloudflare` and `TestKajiCloudflarePhone` sign in, reopen the page and sign out on both layouts.

@@ -6,11 +6,11 @@ import (
 	"os"
 	"testing"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/gitops"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/hosts"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/navigation"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/settings"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/workbench"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/gitops"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/hosts"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/navigation"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/settings"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/workbench"
 )
 
 // A scenario starts this program again for the video sessions of a remote desktop.

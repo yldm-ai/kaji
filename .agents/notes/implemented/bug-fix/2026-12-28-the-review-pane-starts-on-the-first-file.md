@@ -10,7 +10,7 @@ The selection also stayed on a file whose changes were gone, for example after a
 
 ## Decision
 
-`DiffReviewState.Show` (`apps/kaji/internal/state/turn_diff.go`), through which both answers pass, selects the first file when none is selected, and when the selected one was on screen before and is not in the answer. A file that was selected to open it, such as from the list of a turn's changes, has not been on screen yet and keeps its place until its diff comes.
+`DiffReviewState.Show` (`apps/internal/state/turn_diff.go`), through which both answers pass, selects the first file when none is selected, and when the selected one was on screen before and is not in the answer. A file that was selected to open it, such as from the list of a turn's changes, has not been on screen yet and keeps its place until its diff comes.
 
 ## Alternatives considered
 
@@ -22,4 +22,4 @@ The selection also stayed on a file whose changes were gone, for example after a
 
 ## Verification
 
-- `TestTheFirstAnswerSelectsTheFirstFile` in `apps/kaji/internal/state/turn_diff_test.go`, `TestKajiReviewCommentColumn`.
+- `TestTheFirstAnswerSelectsTheFirstFile` in `apps/internal/state/turn_diff_test.go`, `TestKajiReviewCommentColumn`.

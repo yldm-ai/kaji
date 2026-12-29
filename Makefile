@@ -25,7 +25,7 @@ dev-web:
 
 # The phone's app on an iOS simulator or device, which needs Xcode.
 dev-phone:
-	go tool nsgo dev -target ios apps/kaji/mobile
+	go tool nsgo dev -target ios apps/mobile
 
 test:
 	go test ./packages/protocol/...
@@ -41,27 +41,27 @@ test-app:
 
 check:
 	go tool nsgo check apps/kaji
-	go tool nsgo check apps/kaji/mobile
+	go tool nsgo check apps/mobile
 
 # "-sign -" signs a Mac build ad hoc: without it NSGo leaves the app unsigned and only writes its entitlements beside it.
 build:
 	go tool nsgo build -target $(TARGET) -sign - -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION) -X $(SERVER).Commit=$$(git rev-parse HEAD)" apps/kaji
 
 build-phone:
-	go tool nsgo build -target ios -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" apps/kaji/mobile
+	go tool nsgo build -target ios -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" apps/mobile
 
 # The package for the App Store and TestFlight, for `nsgo publish ios`. It has a version of its own, so it is told which release of the desktop it goes with.
 build-phone-store: PHONE = $(shell .github/scripts/phone-version.sh)
 build-phone-store:
 	$(if $(PHONE),,$(error .github/scripts/phone-version.sh gave no version))
-	go tool nsgo build -channel store -target ios -version "$(word 1,$(PHONE))" -build-number "$(word 2,$(PHONE))" -ldflags "-X github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon.backendVersion=$(word 3,$(PHONE)) -X $(SERVER).Version=$(word 3,$(PHONE))" apps/kaji/mobile
+	go tool nsgo build -channel store -target ios -version "$(word 1,$(PHONE))" -build-number "$(word 2,$(PHONE))" -ldflags "-X github.com/yldm-ai/kaji/apps/internal/localdaemon.backendVersion=$(word 3,$(PHONE)) -X $(SERVER).Version=$(word 3,$(PHONE))" apps/mobile
 
 cli:
 	go build -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" -o bin/kaji ./apps/cli
 
 # Moves the news in changelog.d into the newest section of CHANGELOG.md.
 changelog:
-	go run ./apps/kaji/internal/changelog/collect apps/kaji/internal/changelog
+	go run ./apps/internal/changelog/collect apps/internal/changelog
 
 # The decision notes in .agents/notes. The scripts need Node 22.18 or later, which runs TypeScript as it is.
 NOTES_RUNNER ?= node

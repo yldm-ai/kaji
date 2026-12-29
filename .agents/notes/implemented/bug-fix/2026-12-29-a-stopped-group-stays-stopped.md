@@ -27,4 +27,4 @@ Status: implemented
 
 ## Verification
 
-- `TestStoppingAGroupStopsAHelper`, `TestAStopVoidsAWakeOnItsWay` and `TestAStoppedBotWakesNobodyWithItsTool` in `packages/daemon/bots`, `TestGroupCanStop` in `apps/kaji/internal/state`.
+- `TestStoppingAGroupStopsAHelper`, `TestAStopVoidsAWakeOnItsWay` and `TestAStoppedBotWakesNobodyWithItsTool` in `packages/daemon/bots`, `TestGroupCanStop` in `apps/internal/state`.
