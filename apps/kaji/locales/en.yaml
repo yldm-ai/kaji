@@ -5842,6 +5842,8 @@ browserDownloadFailed:
 browserDownloadPageClosed:
   message: "its page was closed"
   description: "Why a download ended early; follows browserDownloadFailed."
+browserTrustCertificate:
+  message: "Trust {host} in this tab"
 browserLoadFailed:
   message: "This page could not be loaded"
   description: "Title in place of a page; its address and the system's reason follow."

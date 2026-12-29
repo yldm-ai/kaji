@@ -136,7 +136,8 @@ func PhoneSendsToAChosenComputer(t *testing.T) {
 	apart := func(id string) {
 		t.Helper()
 		app.Settle()
-		notice, choice := app.WaitFor("id:home-placed", 5*time.Second).WindowFrame(), app.Find(id).WindowFrame()
+		// It slides in, and only its place at rest counts.
+		notice, choice := app.WaitFor("id:home-placed", 5*time.Second).Bounds(), app.Find(id).Bounds()
 		if notice.Origin.Y < choice.Origin.Y+choice.Size.Height && choice.Origin.Y < notice.Origin.Y+notice.Size.Height {
 			t.Errorf("the notice at %v covers %s at %v", notice, id, choice)
 		}
