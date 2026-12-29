@@ -26,6 +26,13 @@ func Mark(cx *core.Scope, id string, label func() string, expanded func() bool, 
 		Children: children}
 }
 
+// MarkFunc is Mark with a reactive TestIDFunc for recycled list cells.
+func MarkFunc(cx *core.Scope, id func() string, label func() string, expanded func() bool, press func(), children ...core.Node) core.Node {
+	return base.Button{TestIDFunc: id, LabelFunc: label, Expanded: expanded, OnPress: func(core.PressEvent) { press() }, StyleFunc: Pressed(cx),
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(Target), MinHeight: core.Pt(Target), Margin: core.Symmetric((22-Target)/2, 0), FlexShrink: core.Shrink(1)},
+		Children: children}
+}
+
 // Marks lays the marks of a row out on as many lines as they need.
 func Marks(children ...core.Node) core.Node {
 	return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 14, RowGap: 2}, Children: children}

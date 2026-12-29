@@ -382,16 +382,14 @@ func (c *phoneChanges) strip(cx *core.Scope) core.Node {
 				}
 				return protocol.CheckoutDiffFile{}
 			}).Get
-			return core.View{
+			return stripTab{
 				TestIDFunc: func() string { return "diff-file-" + f().Path },
-				Children: []core.Node{stripTab{
-					Text:    func() string { return c.name(cx, f()) },
-					Label:   func() string { return c.label(cx, f()) },
-					On:      func() bool { return isCurrent(entryOf(f())) },
-					OnPress: func() { c.pick(core.Untracked(cx, f)) },
-					Lead:    core.Show{When: func() bool { return app.DiffReview.Viewed(app.CheckoutID(), f()) }, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 14, colors.Muted) }},
-					Trail:   reviewui.PhoneCounts(cx, "", phone.TypeMonoName, func() int { return f().Additions }, func() int { return f().Deletions }),
-				}},
+				Text:       func() string { return c.name(cx, f()) },
+				Label:      func() string { return c.label(cx, f()) },
+				On:         func() bool { return isCurrent(entryOf(f())) },
+				OnPress:    func() { c.pick(core.Untracked(cx, f)) },
+				Lead:       core.Show{When: func() bool { return app.DiffReview.Viewed(app.CheckoutID(), f()) }, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 14, colors.Muted) }},
+				Trail:      reviewui.PhoneCounts(cx, "", phone.TypeMonoName, func() int { return f().Additions }, func() int { return f().Deletions }),
 			}
 		},
 	}, phone.IconButton{TestID: "diff-files", Icon: lucide.FolderTree, Label: func() string { return locales.DiffChangedFiles(cx) }, OnPress: func() { c.list.Set(true) }})
@@ -408,12 +406,13 @@ func (c *phoneChanges) eachFile(list core.List, row func(*core.Scope, func() pro
 	list.Count = func() int { return len(c.files.Get()) }
 	list.Key = func(i int) any { return entryOf(c.files.Get()[i]) }
 	list.Row = func(cx *core.Scope, r core.ListRow) core.Node {
-		return core.Each(func() []protocol.CheckoutDiffFile {
-			if files, i := c.files.Get(), r.Index(); i < len(files) {
-				return files[i : i+1]
+		f := core.NewMemo(cx, func() protocol.CheckoutDiffFile {
+			if files, i := c.files.Get(), r.Index(); i >= 0 && i < len(files) {
+				return files[i]
 			}
-			return nil
-		}, entryOf, func(cx *core.Scope, f func() protocol.CheckoutDiffFile, _ func() int) core.Node { return row(cx, f) })
+			return protocol.CheckoutDiffFile{}
+		}).Get
+		return row(cx, f)
 	}
 	return list
 }
@@ -431,7 +430,8 @@ func phoneStrip(cx *core.Scope, id string, tabs, end core.Node) core.Node {
 
 // stripTab is a tab of a phoneStrip, underlined while it is on, when it also scrolls into view.
 type stripTab struct {
-	TestID string
+	TestID     string
+	TestIDFunc func() string
 	// Text shows and Label, when set, is what assistive technology reads instead.
 	Text, Label func() string
 	On          func() bool
@@ -457,7 +457,7 @@ func (t stripTab) Render(cx *core.Scope) core.Node {
 	if label == nil {
 		label = t.Text
 	}
-	return base.Button{Ref: tab, Role: core.RoleTab, TestID: t.TestID, LabelFunc: label, Selected: t.On, OnPress: func(core.PressEvent) { t.OnPress() },
+	return base.Button{Ref: tab, Role: core.RoleTab, TestID: t.TestID, TestIDFunc: t.TestIDFunc, LabelFunc: label, Selected: t.On, OnPress: func(core.PressEvent) { t.OnPress() },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Height: core.Pt(46), MinWidth: core.Pt(phone.Target), FlexShrink: core.NoShrink}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
 			t.Lead, name, t.Trail,
 			core.Show{When: t.On, Then: func(*core.Scope) core.Node {
@@ -789,14 +789,24 @@ func (c *phoneChanges) fileRows(cx *core.Scope) core.Node {
 		}
 		return folders
 	}, maps.Equal).Get
-	return c.eachFile(core.List{EstimatedSize: 48}, func(cx *core.Scope, f func() protocol.CheckoutDiffFile) core.Node {
-		file := entryOf(core.Untracked(cx, f))
-		on := func() bool { return entryOf(c.file.Get()) == file }
+	return c.eachFile(core.List{
+		EstimatedSize: 48,
+		RowType: func(i int) any {
+			files := c.files.Get()
+			if i < 0 || i >= len(files) {
+				return false
+			}
+			d := before()[entryOf(files[i])]
+			return d != "" && d != "."
+		},
+	}, func(cx *core.Scope, f func() protocol.CheckoutDiffFile) core.Node {
+		entry := func() diffEntry { return entryOf(f()) }
+		on := func() bool { return entryOf(c.file.Get()) == entry() }
 		return core.View{Children: []core.Node{
-			core.Show{When: func() bool { d := before()[file]; return d != "" && d != "." }, Then: func(*core.Scope) core.Node {
-				return phone.Label(func() string { return before()[file] }, phone.TypeMeta.Merge(core.Style{Padding: core.Edges{Left: phone.Inset, Right: phone.Inset, Top: 12, Bottom: 2}}), colors.Faint, 1)
+			core.Show{When: func() bool { d := before()[entry()]; return d != "" && d != "." }, Then: func(*core.Scope) core.Node {
+				return phone.Label(func() string { return before()[entry()] }, phone.TypeMeta.Merge(core.Style{Padding: core.Edges{Left: phone.Inset, Right: phone.Inset, Top: 12, Bottom: 2}}), colors.Faint, 1)
 			}},
-			base.Button{TestID: "diff-list-" + file.path, LabelFunc: func() string { return c.label(cx, f()) }, Selected: on, OnPress: func(core.PressEvent) {
+			base.Button{TestIDFunc: func() string { return "diff-list-" + f().Path }, LabelFunc: func() string { return c.label(cx, f()) }, Selected: on, OnPress: func(core.PressEvent) {
 				c.list.Set(false)
 				c.pick(core.Untracked(cx, f))
 			}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(48), Padding: core.Symmetric(6, phone.Inset)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{

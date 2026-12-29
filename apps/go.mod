@@ -20,28 +20,29 @@ require (
 	github.com/elastic/go-freelru v0.16.0
 	github.com/firede/limu v0.5.2
 	github.com/getsentry/sentry-go v0.50.1
-	github.com/go-json-experiment/json v0.0.0-20260820222146-c27c302e5fc3
+	github.com/go-json-experiment/json v1.27.2
 	github.com/google/uuid v1.6.0
 	github.com/jackmordaunt/icns/v3 v3.0.1
 	github.com/kardianos/xls v0.1.0
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.8.1-nightly.20261229.0.20261229125210-cdb183bda6a8
-	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261228155817-c25b3401983f
-	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261228065553-128a4f04b9a4
-	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261228163556-62efee9dd4fe
-	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261228155728-978f97bdb15f
-	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261228015529-22a91ab59604
-	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261228055355-552d7a001d43
-	github.com/nsgo-dev/nsgo-remote v0.0.0-20261228004450-99eaf5199e05
-	github.com/nsgo-dev/nsgo-rich v0.0.0-20261228232524-e19266e091cf
-	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261228113640-253b9be42f69
-	github.com/nsgo-dev/nsgo-voice v0.0.0-20261228051055-d7aa8ae30766
+	github.com/nsgo-dev/nsgo v0.8.1-nightly.20261229.0.20261229141604-767482c07a16
+	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261229142336-7d94ea2f1803
+	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261229070907-450ecb1c1d3e
+	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261229140358-7c523ca491e1
+	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261229124452-23e0c37ec2f1
+	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261229102622-e6b9a18e2f3d
+	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261229082024-c1e988fcd3b0
+	github.com/nsgo-dev/nsgo-remote v0.0.0-20261229070922-9683b32fb779
+	github.com/nsgo-dev/nsgo-rich v0.0.0-20261229071841-cc8e26d3ad3b
+	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261229102911-a3e6c5fb0c2e
+	github.com/nsgo-dev/nsgo-voice v0.0.0-20261229072155-e11cd89cd7fa
 	github.com/oneo-dev/nsgo-office v0.0.0-20261228035512-7193b88ae611
 	github.com/sergeymakinen/go-ico v1.0.0
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/tdewolff/parse/v2 v2.25.0
+	github.com/tidwall/gjson v1.22.2
 	github.com/xuri/excelize/v2 v2.11.1
 	github.com/xuri/nfp v0.0.2-0.20250530014748-2ddeb826f9a9
 	github.com/yldm-ai/ai-logo/nsgo v1.24.0
@@ -204,6 +205,7 @@ require (
 	github.com/google/licenseclassifier/v2 v2.0.0 // indirect
 	github.com/google/nftables v0.3.0 // indirect
 	github.com/google/s2a-go v0.1.11 // indirect
+	github.com/google/shlex v0.0.0-20191202100458-e7afc7fbc510 // indirect
 	github.com/googleapis/enterprise-certificate-proxy v0.3.26 // indirect
 	github.com/googleapis/gax-go/v2 v2.27.1 // indirect
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674 // indirect
@@ -224,7 +226,7 @@ require (
 	github.com/jsimonetti/rtnetlink v1.4.2 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
 	github.com/kamstrup/intmap v0.5.2 // indirect
-	github.com/klauspost/compress v1.20.3 // indirect
+	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/klippa-app/go-pdfium v1.22.0 // indirect
 	github.com/kortschak/wol v0.0.0-20200729010619-da482cc4850a // indirect
 	github.com/kovidgoyal/go-parallel v1.1.1 // indirect
@@ -276,6 +278,7 @@ require (
 	github.com/prometheus/common v0.73.1 // indirect
 	github.com/prometheus/procfs v0.23.0 // indirect
 	github.com/puzpuzpuz/xsync/v4 v4.5.1 // indirect
+	github.com/remko/go-mkvparse v0.14.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/richardlehane/mscfb v1.0.9 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
@@ -309,9 +312,8 @@ require (
 	github.com/tetratelabs/wazero v1.12.0 // indirect
 	github.com/thesyncim/gopus v0.2.11 // indirect
 	github.com/thlib/go-timezone-local v0.1.0 // indirect
-	github.com/tidwall/gjson v1.21.3 // indirect
-	github.com/tidwall/match v1.2.0 // indirect
-	github.com/tidwall/pretty v1.3.1 // indirect
+	github.com/tidwall/match v1.2.3 // indirect
+	github.com/tidwall/pretty v1.3.2 // indirect
 	github.com/tidwall/sjson v1.2.12 // indirect
 	github.com/tiendc/go-deepcopy v1.7.2 // indirect
 	github.com/tjfoc/gmsm v1.4.1 // indirect

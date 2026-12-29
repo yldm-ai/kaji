@@ -78,6 +78,9 @@ func TestLargeChangeBuildsOnlyTheFilesOnScreen(t *testing.T) {
 	if got := st.SelectedDiffPath.GetUntracked(); got != files[far].Path || !app.Exists("id:diff-file-"+files[far].Path) {
 		t.Fatalf("the next change by key is in %q, its file is on screen: %v", got, app.Exists("id:diff-file-"+files[far].Path))
 	}
+	if !app.Exists("id:diff-file-toggle-"+files[far].Path) || !app.Exists("id:diff-file-copy-"+files[far].Path) || !app.Exists("id:diff-file-viewed-"+files[far].Path) {
+		t.Fatalf("recycled row action TestIDs missing for %s", files[far].Path)
+	}
 	if got := built(); got > 100 {
 		t.Fatalf("%d diffs are built after going to a file far below", got)
 	}
@@ -86,6 +89,9 @@ func TestLargeChangeBuildsOnlyTheFilesOnScreen(t *testing.T) {
 	app.Settle()
 	if !app.Exists("id:diff-file-" + files[far+1].Path) {
 		t.Fatal("the next file by key is not on screen")
+	}
+	if !app.Exists("id:diff-file-load-" + files[far+1].Path) {
+		t.Fatalf("recycled deferred load TestID missing for %s", files[far+1].Path)
 	}
 	app.Press("id:diff-hide-tests")
 	app.Settle()

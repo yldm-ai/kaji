@@ -17,7 +17,12 @@ type Near[T any, K comparable] struct {
 	Height, Gap core.Points
 	// Lined draws the hairline of a FormSection between rows without an icon, as the section only sees one child.
 	Lined bool
-	Row   func(cx *core.Scope, item func() T) core.Node
+	// Recycle reuses each list cell in place when its index changes instead of
+	// wrapping it in a keyed core.EachFunc. Callers that enable Recycle must
+	// read item() reactively (including TestIDFunc rather than static TestID)
+	// and hold no per-key scope state.
+	Recycle bool
+	Row     func(cx *core.Scope, item func() T) core.Node
 }
 
 // Render implements core.Node.
@@ -27,6 +32,16 @@ func (n Near[T, K]) Render(*core.Scope) core.Node {
 		Count: func() int { return len(n.Items()) },
 		Key:   func(i int) any { return n.Key(n.Items()[i]) },
 		Row: func(cx *core.Scope, r core.ListRow) core.Node {
+			if n.Recycle {
+				item := core.NewMemoFunc(cx, func() T {
+					if rows, i := n.Items(), r.Index(); i >= 0 && i < len(rows) {
+						return rows[i]
+					}
+					var zero T
+					return zero
+				}, n.Equal).Get
+				return n.Row(cx, item)
+			}
 			return core.EachFunc(func() []T {
 				if rows, i := n.Items(), r.Index(); i < len(rows) {
 					return rows[i : i+1]

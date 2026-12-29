@@ -188,17 +188,26 @@ func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile, hook
 					core.Show{
 						When: func() bool { f := file(); return f != nil && f.Deferred && !f.Binary },
 						Then: func(cx *core.Scope) core.Node {
-							testID := ""
-							if !recycled {
+							var testID string
+							var testIDFunc func() string
+							if recycled {
+								testIDFunc = func() string {
+									if f := file(); f != nil {
+										return "diff-file-load-" + f.Path
+									}
+									return ""
+								}
+							} else {
 								testID = "diff-file-load-" + core.Untracked(cx, file).Path
 							}
 							return motion.Action{
-								TestID:   testID,
-								TextFunc: func() string { return locales.DiffLoadDiff(cx) },
-								Variant:  ui.ButtonOutline,
-								Size:     ui.SizeSmall,
-								Busy:     func() bool { return hooks.Loading(*file()) },
-								OnPress:  func() { hooks.Load(*file()) },
+								TestID:     testID,
+								TestIDFunc: testIDFunc,
+								TextFunc:   func() string { return locales.DiffLoadDiff(cx) },
+								Variant:    ui.ButtonOutline,
+								Size:       ui.SizeSmall,
+								Busy:       func() bool { return hooks.Loading(*file()) },
+								OnPress:    func() { hooks.Load(*file()) },
 							}
 						},
 					},
