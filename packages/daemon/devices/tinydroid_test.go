@@ -5,6 +5,8 @@ package devices
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -46,9 +48,12 @@ func (f *fakeTinydroidHost) runADB(_ context.Context, _ string, args ...string) 
 			return []byte("connected to 127.0.0.1:5555\n"), nil
 		}
 		return nil, errors.New("adb: failed to connect")
-	case line == "disconnect 127.0.0.1:5555":
-		f.connected = false
-		return []byte("disconnected 127.0.0.1:5555\n"), nil
+	case strings.HasPrefix(line, "disconnect "):
+		target := strings.TrimPrefix(line, "disconnect ")
+		if target == "127.0.0.1:5555" {
+			f.connected = false
+		}
+		return []byte("disconnected " + target + "\n"), nil
 	case strings.HasSuffix(line, "wm size"):
 		return []byte("Physical size: 1080x2400\n"), nil
 	default:
@@ -64,7 +69,7 @@ func newTestTinydroid(f *fakeTinydroidHost, goos, goarch string) (*tinydroid, *S
 	td.goos = goos
 	td.goarch = goarch
 	td.binPath = func() string { return "/opt/tinydroid/tinydroid" }
-	td.sysDir = func(string) string { return "/opt/tinydroid/image/system" }
+	td.sysDir = func(string) string { return "/opt/tinydroid/image" }
 	td.dataDir = func() string { return "" }
 	td.checkHostLock = func() error { return nil }
 	td.pickServePort = func() (int, error) { return 8080, nil }
@@ -190,7 +195,7 @@ func TestTinydroidStartAndStopOnLinuxAMD64(t *testing.T) {
 	if sim.WebURL != "http://127.0.0.1:8080/" || sim.ADBAddr != "127.0.0.1:5555" {
 		t.Fatalf("endpoints = web:%q adb:%q", sim.WebURL, sim.ADBAddr)
 	}
-	wantArgs := []string{"/opt/tinydroid/tinydroid", "--serve", "8080", "--net", "--adb", "5555", "--sys", "/opt/tinydroid/image/system"}
+	wantArgs := []string{"/opt/tinydroid/tinydroid", "--serve", "8080", "--net", "--adb", "5555", "--sys", "/opt/tinydroid/image"}
 	if !slices.Equal(f.launchArgs, wantArgs) {
 		t.Fatalf("launch args = %q, want %q", f.launchArgs, wantArgs)
 	}
@@ -309,6 +314,77 @@ func TestParseTinydroidCmdline(t *testing.T) {
 	}
 	if ok, _ := parseTinydroidCmdline([]byte("/usr/bin/adb\x00-P\x005037\x00")); ok {
 		t.Fatal("non-tinydroid binary should be ignored")
+	}
+}
+
+func TestParseTinydroidProcessSelfExe(t *testing.T) {
+	raw := []byte("/proc/self/exe\x00--open\x00/data/app/id.tinydroid.hello.apk\x00--serve\x0018088\x00--net\x00--adb\x005555\x00")
+	ok, port := parseTinydroidProcess("/opt/tinydroid/tinydroid", raw)
+	if !ok || port != 18088 {
+		t.Fatalf("self-exe tinydroid: got (%v, %d), want (true, 18088)", ok, port)
+	}
+	ok, port = parseTinydroidProcess("/opt/tinydroid/tinydroid (deleted)", raw)
+	if !ok || port != 18088 {
+		t.Fatalf("deleted self-exe tinydroid: got (%v, %d), want (true, 18088)", ok, port)
+	}
+	if ok, _ := parseTinydroidProcess("/opt/tinydroid/tinydroid", []byte("/proc/self/exe\x00--program\x00/bin/sh\x00")); ok {
+		t.Fatal("--program helper must still be ignored when exe is tinydroid")
+	}
+	if ok, _ := parseTinydroidProcess("/usr/bin/python3", raw); ok {
+		t.Fatal("unrelated /proc/self/exe binary must not match")
+	}
+}
+
+func TestFindTinydroidSys(t *testing.T) {
+	root := t.TempDir()
+	bin := filepath.Join(root, "tinydroid")
+	if err := os.WriteFile(bin, []byte("bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	imgDir := filepath.Join(root, "image")
+	sysDir := filepath.Join(imgDir, "system")
+	if err := os.MkdirAll(filepath.Join(sysDir, "etc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("KAJI_TINYDROID_SYS", "")
+	if got := findTinydroidSys(bin); got != imgDir {
+		t.Fatalf("auto-discovered sys dir = %q, want %q", got, imgDir)
+	}
+
+	t.Setenv("KAJI_TINYDROID_SYS", imgDir)
+	if got := findTinydroidSys(bin); got != imgDir {
+		t.Fatalf("explicit image dir = %q, want %q", got, imgDir)
+	}
+
+	t.Setenv("KAJI_TINYDROID_SYS", sysDir)
+	if got := findTinydroidSys(bin); got != imgDir {
+		t.Fatalf("legacy image/system env = %q, want normalized %q", got, imgDir)
+	}
+}
+
+func TestTinydroidStopDisconnectsTCPSerialsAlongsideEmulator(t *testing.T) {
+	f := &fakeTinydroidHost{
+		adbListing: strings.Join([]string{
+			"List of devices attached",
+			"emulator-5554 device product:tinydroid model:Tinydroid device:tinydroid transport_id:2",
+			"localhost:5555 device product:tinydroid model:Tinydroid device:tinydroid transport_id:3",
+			"127.0.0.1:5555 offline product:tinydroid model:Tinydroid device:tinydroid transport_id:4",
+		}, "\n") + "\n",
+		runningPID:  9002,
+		runningPort: 8080,
+		listening:   true,
+	}
+	_, s := newTestTinydroid(f, "linux", "amd64")
+	if err := s.Set(t.Context(), protocol.RemoteSimulatorSetRequest{ID: "tinydroid:default", On: false, Foreign: true}); err != nil {
+		t.Fatal(err)
+	}
+	sim := settled(t, s, "tinydroid:default")
+	if sim.State != protocol.RemoteSimulatorOff {
+		t.Fatalf("after stop: %+v", sim)
+	}
+	if !slices.Contains(f.adbCalls, "disconnect localhost:5555") || !slices.Contains(f.adbCalls, "disconnect 127.0.0.1:5555") {
+		t.Fatalf("expected both TCP Tinydroid serials to be disconnected, adbCalls = %q", f.adbCalls)
 	}
 }
 
