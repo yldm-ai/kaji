@@ -46,9 +46,14 @@ jobs:
       - run: make test-status-page
 
   backend:
-    name: Backend and CLI
+    name: Backend and CLI (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Together the packages take longer than the limit, and a job that is cancelled there keeps no build cache for the next one either.
+        part: [server, releases, rest]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -63,16 +68,26 @@ jobs:
           # The signed companion test uses the tool normally declared in apps.
           go mod edit -tool=github.com/nsgo-dev/nsgo/cmd/nsgo packages/daemon/go.mod
       - name: Vet and test the backend modules
+        env:
+          PART: ${{ matrix.part }}
         run: |
           git config --global user.name 'Kaji CI'
           git config --global user.email 'ci@example.invalid'
-          modules=(./packages/{protocol,sshtunnel,relay,client,daemon}/... ./apps/cli/...)
-          go vet "${modules[@]}"
-          go test -timeout 15m "${modules[@]}"
-      - run: make cli
+          go list ./packages/{protocol,sshtunnel,relay,client,daemon}/... ./apps/cli/... > "$RUNNER_TEMP/packages"
+          case "$PART" in
+            server) mapfile -t packages < <(grep -E '/daemon/server$' "$RUNNER_TEMP/packages") ;;
+            releases) mapfile -t packages < <(grep -E '/daemon/(devrelease|rollout|git)$' "$RUNNER_TEMP/packages") ;;
+            rest) mapfile -t packages < <(grep -vE '/daemon/(server|devrelease|rollout|git)$' "$RUNNER_TEMP/packages") ;;
+          esac
+          go vet "${packages[@]}"
+          go test -timeout 15m "${packages[@]}"
+      - if: matrix.part == 'rest'
+        run: make cli
       - name: Archive the Linux CLI
+        if: matrix.part == 'rest'
         run: tar -C bin -czf kaji-linux-amd64.tar.gz kaji
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - if: matrix.part == 'rest'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: kaji-linux-amd64
           path: kaji-linux-amd64.tar.gz

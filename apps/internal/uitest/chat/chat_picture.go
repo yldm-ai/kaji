@@ -43,7 +43,7 @@ func ConversationPicture(t *testing.T) {
 	app.WaitUntil(5*time.Second, func() bool { return strings.Contains(html(), "Follow-up 01") })
 	app.Press("id:chat-picture-all")
 	app.WaitUntil(5*time.Second, func() bool { return !strings.Contains(html(), "Follow-up") })
-	app.Press("id:chat-picture-0")
+	app.Press("id:chat-picture-messages >> role:checkbox >> nth=0")
 	app.Navigate(page, core.WebNavigation{URL: "about:blank"})
 	app.Settle()
 
