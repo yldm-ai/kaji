@@ -84,6 +84,18 @@ func TestPoolCoversWhatTheUserApproved(t *testing.T) {
 	})
 }
 
+func TestPoolStatusIsNotBlockedWhenItCanCreateANode(t *testing.T) {
+	poolBubble(t, func(t *testing.T, _ *world, m *Manager) {
+		st, err := m.Status()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Pool.Blocked != "" {
+			t.Fatalf("pool is reported blocked: %s", st.Pool.Blocked)
+		}
+	})
+}
+
 // TestDailyCapHolds: a day never costs much more than its cap, the idle node goes, the one with work is stopped and goes on the next day. The bubble starts at midnight UTC.
 func TestDailyCapHolds(t *testing.T) {
 	poolBubble(t, func(t *testing.T, w *world, m *Manager) {
