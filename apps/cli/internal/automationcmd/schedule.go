@@ -273,7 +273,7 @@ func newScheduleCreateCmd() *cobra.Command {
 			sc := protocol.Schedule{
 				Name:            name,
 				Prompt:          strings.Join(args, " "),
-				Mode:            mode,
+				Mode:            cmdutil.StartMode(mode, profile),
 				ThinkingOption:  thinking,
 				Isolation:       isolation,
 				ArchiveOnFinish: archiveOnFinish,
@@ -392,7 +392,7 @@ func newScheduleCreateCmd() *cobra.Command {
 	c.Flags().StringVar(&provider, "provider", "claude", "Agent provider, or provider/model (e.g. codex/gpt-6.3-astra)")
 	c.Flags().StringVar(&profile, "profile", "", "Session profile each run's session starts from, by name or ID (see kaji profile ls); other flags override it")
 	c.Flags().StringVar(&bot, "bot", "", "Bot that takes the prompt of each run, by handle or ID; it brings its own folder, provider and permissions")
-	c.Flags().StringVar(&mode, "mode", "", "Provider-specific mode")
+	c.Flags().StringVar(&mode, "mode", "", "Mode of the sessions, or supervised to approve each step (default: the provider's)")
 	c.Flags().StringVar(&thinking, "thinking", "", "Thinking option ID")
 	c.Flags().StringVar(&cwd, "cwd", "", "Working directory (default: current; required with --host)")
 	c.Flags().StringVar(&isolation, "isolation", "", "Create a workspace per run: local or worktree")
@@ -749,7 +749,7 @@ func newScheduleUpdateCmd() *cobra.Command {
 					sc.Model = model
 				}
 				if changed("mode") {
-					sc.Mode = mode
+					sc.Mode = cmdutil.StartMode(mode, sc.ProfileID)
 				}
 				if changed("thinking") {
 					sc.ThinkingOption = strings.TrimSpace(thinking)
@@ -851,7 +851,7 @@ func newScheduleUpdateCmd() *cobra.Command {
 	c.Flags().StringVar(&provider, "provider", "", "Provider of new sessions, or provider/model")
 	c.Flags().StringVar(&profile, "profile", "", "Session profile of new sessions, by name or ID, which takes the place of the provider, model, mode and thinking level (empty clears it)")
 	c.Flags().StringVar(&model, "model", "", "New session model")
-	c.Flags().StringVar(&mode, "mode", "", "Provider mode of new sessions")
+	c.Flags().StringVar(&mode, "mode", "", "Mode of new sessions, or supervised to approve each step; default is the provider's own")
 	c.Flags().StringVar(&thinking, "thinking", "", "New session thinking option ID (empty: the model's default)")
 	c.Flags().StringVar(&cwd, "cwd", "", "New working directory")
 	c.Flags().StringVar(&isolation, "isolation", "", "Per-run workspace: local, worktree, or empty to reuse the cwd")
