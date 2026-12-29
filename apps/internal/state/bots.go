@@ -627,14 +627,16 @@ func (b *BotsState) GroupActiveSessions(groupID string) []protocol.SessionSnapsh
 	if groupID == "" {
 		return nil
 	}
+	sessions := b.app.Sessions.Get()
 	var out []protocol.SessionSnapshot
-	for _, ag := range b.app.Sessions.Get() {
+	for i := range sessions {
+		ag := &sessions[i]
 		if ag.Archived || ag.Labels == nil {
 			continue
 		}
 		if ag.Labels["kaji.bot_role"] == "group" && ag.Labels["kaji.bot_group_id"] == groupID &&
 			(ag.Status == protocol.SessionStatusRunning || ag.Status == protocol.SessionStatusInitializing || len(ag.PendingPermissions) > 0) {
-			out = append(out, ag)
+			out = append(out, *ag)
 		}
 	}
 	return out
@@ -642,9 +644,20 @@ func (b *BotsState) GroupActiveSessions(groupID string) []protocol.SessionSnapsh
 
 // GroupCanStop reports whether a bot of the group is at work, or waits for what it started or for a usage limit to reset (tracked).
 func (b *BotsState) GroupCanStop(groupID string) bool {
-	return groupID != "" && slices.ContainsFunc(b.app.Sessions.Get(), func(ag protocol.SessionSnapshot) bool {
-		return !ag.Archived && ag.Labels["kaji.bot_role"] == "group" && ag.Labels["kaji.bot_group_id"] == groupID && protocol.SessionActivity(ag) != protocol.ActivityIdle
-	})
+	if groupID == "" {
+		return false
+	}
+	sessions := b.app.Sessions.Get()
+	for i := range sessions {
+		ag := &sessions[i]
+		if ag.Archived || ag.Labels == nil {
+			continue
+		}
+		if ag.Labels["kaji.bot_role"] == "group" && ag.Labels["kaji.bot_group_id"] == groupID && protocol.SessionActivity(*ag) != protocol.ActivityIdle {
+			return true
+		}
+	}
+	return false
 }
 
 // IsGroupBotActive reports whether botID currently has a running or permission-waiting turn in groupID (tracked).
@@ -652,8 +665,16 @@ func (b *BotsState) IsGroupBotActive(groupID, botID string) bool {
 	if groupID == "" || botID == "" {
 		return false
 	}
-	for _, ag := range b.GroupActiveSessions(groupID) {
-		if ag.Labels["kaji.bot_id"] == botID {
+	sessions := b.app.Sessions.Get()
+	for i := range sessions {
+		ag := &sessions[i]
+		if ag.Archived || ag.Labels == nil {
+			continue
+		}
+		if ag.Labels["kaji.bot_id"] == botID &&
+			ag.Labels["kaji.bot_role"] == "group" &&
+			ag.Labels["kaji.bot_group_id"] == groupID &&
+			(ag.Status == protocol.SessionStatusRunning || ag.Status == protocol.SessionStatusInitializing || len(ag.PendingPermissions) > 0) {
 			return true
 		}
 	}

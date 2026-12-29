@@ -71,6 +71,16 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 		return locales.SessionSplitPlaceholder(cx)
 	}
 
+	type splitProvider struct {
+		present  bool
+		provider string
+	}
+	provider := core.NewMemo(cx, func() splitProvider {
+		if a := conversation.Session(); a != nil {
+			return splitProvider{present: true, provider: a.Provider}
+		}
+		return splitProvider{}
+	}).Get
 	return core.View{
 		TestID:   "pane-session-split",
 		OnLayout: func(b core.Bounds) { height.Set(b.Size.Height) },
@@ -91,11 +101,11 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				Children: []core.Node{
 					core.Dynamic(func(cx *core.Scope) core.Node {
-						a := conversation.Session()
-						if a == nil {
+						p := provider()
+						if !p.present {
 							return nil
 						}
-						return theme.ProviderMark{Provider: a.Provider, Extends: app.ProviderExtends(a.Provider), Size: 14}
+						return theme.ProviderMark{Provider: p.provider, Extends: app.ProviderExtends(p.provider), Size: 14}
 					}),
 					core.View{
 						Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, FlexShrink: core.NoShrink},

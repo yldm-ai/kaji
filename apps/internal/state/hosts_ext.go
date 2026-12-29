@@ -91,13 +91,25 @@ func (sh *ShellUIState) FleetHostFolded(h HostGroup) bool {
 	if folded, chosen := sh.hostFoldChoice(h.ID); chosen {
 		return folded
 	}
-	if sh.app.SidebarFilter.Get() != "" || len(sh.app.FleetHosts("")) <= hostGroupsOpen {
+	if sh.app.SidebarFilter.Get() != "" {
 		return false
 	}
-	return !slices.ContainsFunc(h.Workspaces, func(hw HostWorkspace) bool {
-		kind, _ := sh.app.HostWorkspaceAttention(hw)
-		return kind <= AttentionWorking
-	})
+	count := 0
+	if sh.app.fleetHostCount != nil {
+		count = sh.app.fleetHostCount.Get()
+	} else {
+		count = len(sh.app.FleetHosts(""))
+	}
+	if count <= hostGroupsOpen {
+		return false
+	}
+	for i := range h.Workspaces {
+		kind, _ := sh.app.HostWorkspaceAttention(h.Workspaces[i])
+		if kind <= AttentionWorking {
+			return false
+		}
+	}
+	return true
 }
 
 // ToggleHost folds or opens host id's group and remembers it across launches.
@@ -149,27 +161,77 @@ func (s *AppState) OtherHosts(query string) []HostGroup {
 }
 
 func sortHostGroups(list []HostGroup) {
+	if len(list) <= 1 {
+		return
+	}
 	slices.SortStableFunc(list, func(a, b HostGroup) int {
-		return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.ID, b.ID))
+		return cmp.Or(compareFoldASCII(a.Name, b.Name), strings.Compare(a.ID, b.ID))
 	})
+}
+
+// countFleetHosts computes len(s.FleetHosts("")) without allocating workspace slices or sorting.
+func (s *AppState) countFleetHosts() int {
+	remoteSessions := s.RemoteSessions.Get()
+	all := s.RemoteWorkspaces.Get()
+	remoteHosts := s.RemoteHosts()
+	groups := make(map[string]struct{}, len(remoteHosts)+4)
+	for i := range all {
+		groups[all[i].HostID] = struct{}{}
+	}
+	for i := range remoteHosts {
+		h := &remoteHosts[i]
+		if !h.Hub && h.Status != RemoteOffline {
+			groups[h.ID] = struct{}{}
+		}
+	}
+	hubAdded := 0
+	for i := range remoteHosts {
+		h := &remoteHosts[i]
+		if !h.Hub {
+			continue
+		}
+		if h.ServerID != "" {
+			for id := range groups {
+				if remoteSessions[id].ServerID == h.ServerID {
+					delete(groups, id)
+				}
+			}
+		}
+		hasWS := false
+		for j := range h.Workspaces {
+			if !h.Workspaces[j].Archived {
+				hasWS = true
+				break
+			}
+		}
+		if !hasWS && h.Status == RemoteOffline {
+			continue
+		}
+		hubAdded++
+	}
+	return len(groups) + hubAdded
 }
 
 // FleetHosts are OtherHosts together with the hosts that the app reaches only through a computer linked to them, each once (tracked). A phone is paired with one computer of a fleet and has no other way to the rest.
 func (s *AppState) FleetHosts(query string) []HostGroup {
 	out := s.OtherHosts(query)
 	matcher := NewSearchMatcher(query)
-	for _, h := range s.RemoteHosts() {
+	remoteSessions := s.RemoteSessions.Get()
+	remoteHosts := s.RemoteHosts()
+	for i := range remoteHosts {
+		h := &remoteHosts[i]
 		if !h.Hub {
 			continue
 		}
 		// RemoteHosts names a saved host by its link while only that is up.
 		if h.ServerID != "" {
-			out = slices.DeleteFunc(out, func(g HostGroup) bool { return s.RemoteSessions.Get()[g.ID].ServerID == h.ServerID })
+			out = slices.DeleteFunc(out, func(g HostGroup) bool { return remoteSessions[g.ID].ServerID == h.ServerID })
 		}
 		g := HostGroup{ID: h.ID, Name: h.Name, Color: h.Color, Offline: h.Status == RemoteOffline}
-		for _, w := range h.Workspaces {
+		for j := range h.Workspaces {
+			w := &h.Workspaces[j]
 			if !w.Archived && (matcher.Empty() || matcher.Matches3(w.Title, w.Branch, h.Name)) {
-				g.Workspaces = append(g.Workspaces, HostWorkspace{HostID: h.ID, HostName: h.Name, HostColor: h.Color, ServerID: h.ServerID, Workspace: w})
+				g.Workspaces = append(g.Workspaces, HostWorkspace{HostID: h.ID, HostName: h.Name, HostColor: h.Color, ServerID: h.ServerID, Workspace: *w})
 			}
 		}
 		if len(g.Workspaces) == 0 && (g.Offline || !matcher.Empty()) {
@@ -185,11 +247,70 @@ func (s *AppState) FleetHosts(query string) []HostGroup {
 // MultiHost reports whether the app knows another host besides the active one (tracked).
 func (s *AppState) MultiHost() bool { return len(s.Hosts.Get()) > 1 || len(s.linkedHosts()) > 0 }
 
+type remoteHostWSKindEntry struct {
+	sessPtr *protocol.SessionSnapshot
+	sessLen int
+	byWS    map[string]AttentionKind
+}
+
+type remoteWSKindIndex struct {
+	hosts map[string]remoteHostWSKindEntry
+}
+
+func buildRemoteWSKindIndex(prev remoteWSKindIndex, hosts map[string]RemoteHost) remoteWSKindIndex {
+	if len(hosts) == 0 {
+		return remoteWSKindIndex{}
+	}
+	next := make(map[string]remoteHostWSKindEntry, len(hosts))
+	for id, h := range hosts {
+		ptr := sliceHead(h.Sessions)
+		n := len(h.Sessions)
+		if old, ok := prev.hosts[id]; ok && old.sessPtr == ptr && old.sessLen == n {
+			next[id] = old
+			continue
+		}
+		var byWS map[string]AttentionKind
+		for i := range h.Sessions {
+			a := &h.Sessions[i]
+			if a.Archived || a.WorkspaceID == "" {
+				continue
+			}
+			k := sessionAttentionPtr(a)
+			if k == AttentionIdle {
+				continue
+			}
+			if byWS == nil {
+				byWS = make(map[string]AttentionKind, min(n, 32))
+			}
+			if cur, exists := byWS[a.WorkspaceID]; !exists || k < cur {
+				byWS[a.WorkspaceID] = k
+			}
+		}
+		next[id] = remoteHostWSKindEntry{sessPtr: ptr, sessLen: n, byWS: byWS}
+	}
+	return remoteWSKindIndex{hosts: next}
+}
+
 // HostWorkspaceAttention is the attention kind of another host's workspace, as WorkspaceAttentionKind is of the active host's, and whether that host is out of reach, which leaves the kind at what it last was (tracked).
 func (s *AppState) HostWorkspaceAttention(hw HostWorkspace) (kind AttentionKind, offline bool) {
 	h := s.RemoteSessions.Get()[hw.HostID]
+	offline = h.Status == RemoteOffline
+	if hw.Workspace.Archived {
+		return AttentionIdle, offline
+	}
+	if hw.Workspace.IsSnoozed(time.Now()) {
+		return AttentionSnoozed, offline
+	}
+	if s.remoteWSKind != nil {
+		if entry, ok := s.remoteWSKind.Get().hosts[hw.HostID]; ok && entry.byWS != nil {
+			if k, found := entry.byWS[hw.Workspace.ID]; found {
+				return k, offline
+			}
+		}
+		return AttentionIdle, offline
+	}
 	kind, _, _ = WorkspaceAttention(hw.Workspace, h.Sessions, time.Now())
-	return kind, h.Status == RemoteOffline
+	return kind, offline
 }
 
 // sshProxy is a running SSH endpoint for one host; the desktop build uses pkg/sshtunnel.

@@ -751,6 +751,8 @@ type AppState struct {
 	selectedSession   *core.Memo[*protocol.SessionSnapshot]
 	hostNameIndex     *core.Memo[map[string]hostNameEntry]
 	remoteHostsMemo   *core.Memo[remoteHostsSnapshot]
+	remoteWSKind      *core.Memo[remoteWSKindIndex]
+	fleetHostCount    *core.Memo[int]
 	projectNames      *core.Memo[map[string]string]
 	timelineMeta      map[string]*timelineStreamMeta
 	// subagentTimelines holds provider subagent transcripts keyed by parent session and subagent id; created lazily.
@@ -1120,6 +1122,14 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.remoteHostsMemo = core.NewMemoFunc(cx, func() remoteHostsSnapshot {
 		return buildRemoteHostsSnapshot(s.RemoteSessions.Get(), s.ServerInfo.Get().ServerID)
 	}, nil)
+	{
+		var prevRemoteWSKind remoteWSKindIndex
+		s.remoteWSKind = core.NewMemoFunc(cx, func() remoteWSKindIndex {
+			prevRemoteWSKind = buildRemoteWSKindIndex(prevRemoteWSKind, s.RemoteSessions.Get())
+			return prevRemoteWSKind
+		}, nil)
+	}
+	s.fleetHostCount = core.NewMemo(cx, s.countFleetHosts)
 	s.projectNames = core.NewMemoFunc(cx, func() map[string]string {
 		projects := s.Projects.Get()
 		if len(projects) == 0 {
@@ -4094,6 +4104,7 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 		prevWSID := prev.WorkspaceID
 		prevParentID := prev.ParentSessionID
 		prevSideChatOf := prev.SideChatOf
+		prevArchived := prev.Archived
 		prevWorking := !prev.Archived && sessionWorkingPtr(prev)
 		newWorking := !a.Archived && sessionWorkingPtr(&a)
 		workUnchanged := prevWSID == a.WorkspaceID &&
@@ -4127,6 +4138,8 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 			newParentID:      a.ParentSessionID,
 			prevSideChatOf:   prevSideChatOf,
 			newSideChatOf:    a.SideChatOf,
+			prevArchived:     prevArchived,
+			newArchived:      a.Archived,
 			prevBadge:        prevBadge,
 			newBadge:         newBadge,
 			prevRetireKind:   prevRetire,
