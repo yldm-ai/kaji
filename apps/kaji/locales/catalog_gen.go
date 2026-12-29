@@ -4777,6 +4777,7 @@ const (
 	textBotsConnectorByRepository
 	textBotsConnectorOwnFolder
 	textBotsConnectorNoProject
+	textBotsReachesAll
 	textBotsMayDecide
 	textBotsKeepOnlyMe
 	textBotsGroupMembers
@@ -9389,6 +9390,7 @@ var keyOfText = [numTexts]string{
 	"botsConnectorByRepository",
 	"botsConnectorOwnFolder",
 	"botsConnectorNoProject",
+	"botsReachesAll",
 	"botsMayDecide",
 	"botsKeepOnlyMe",
 	"botsGroupMembers",
@@ -13999,6 +14001,7 @@ Instructions for what comes in here
 Project of the repository
 The bot's own folder
 no project chosen
+All projects and conversations
 Can approve in chats
 Keep only me
 Members
@@ -18609,6 +18612,7 @@ Soul (SOUL.md)
 リポジトリのプロジェクト
 ボット自身のフォルダー
 プロジェクト未選択
+すべてのプロジェクトと会話
 チャットで承認できる
 自分のみに制限
 メンバー
@@ -23219,6 +23223,7 @@ Issue 和 Pull Request
 仓库所属的项目
 机器人自己的文件夹
 未选择项目
+所有项目和对话
 可在聊天中批准
 仅限本人
 成员
@@ -79974,6 +79979,15 @@ func BotsConnectorNoProject(cx *core.Scope) string { return textFor(cx, textBots
 
 // BotsConnectorNoProject is the package's BotsConnectorNoProject in the language of msgs.
 func (msgs Messages) BotsConnectorNoProject() string { return msgs.text(textBotsConnectorNoProject) }
+
+// BotsReachesAll says "All projects and conversations"
+// in the language the app shows under cx.
+//
+// Switch beside a person under Who can ask: alone with the bot, this person can have it work in every project and read every conversation of Kaji. Off keeps them to the project of their chat.
+func BotsReachesAll(cx *core.Scope) string { return textFor(cx, textBotsReachesAll) }
+
+// BotsReachesAll is the package's BotsReachesAll in the language of msgs.
+func (msgs Messages) BotsReachesAll() string { return msgs.text(textBotsReachesAll) }
 
 // BotsMayDecide says "Can approve in chats"
 // in the language the app shows under cx.

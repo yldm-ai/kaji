@@ -7221,6 +7221,9 @@ botsConnectorOwnFolder:
 botsConnectorNoProject:
   message: "no project chosen"
   description: "Behind the name of a connector for which the owner has chosen no project yet."
+botsReachesAll:
+  message: All projects and conversations
+  description: "Switch beside a person under Who can ask: alone with the bot, this person can have it work in every project and read every conversation of Kaji. Off keeps them to the project of their chat."
 botsMayDecide:
   message: Can approve in chats
   description: "Switch beside a person under Who can ask: they may answer approvals and questions of the bot in its chat."
