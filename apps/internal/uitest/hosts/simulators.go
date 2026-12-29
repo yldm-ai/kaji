@@ -179,6 +179,20 @@ func RemoteDesktopStartsSimulators(t *testing.T) {
 	}
 	ui.WaitForGone("id:remote-device-shot", 5*time.Second)
 
+	// The log of the device shown before does not stay under the error of this one.
+	ui.Post(func() {
+		app.RemoteDesktop.LogcatOutput.Set("I Demo: from another device")
+		app.RemoteDesktop.OpenLogcat()
+	})
+	ui.WaitFor("id:remote-device-logcat-error", 5*time.Second)
+	ui.Settle()
+	ui.Screenshot("simulators/logcat")
+	if ui.Exists("text:I Demo: from another device") {
+		t.Fatal("shows the log of another device")
+	}
+	ui.Press("id:remote-device-logcat-close")
+	ui.WaitForGone("id:remote-device-logcat-close", 5*time.Second)
+
 	ui.Press("id:remote-desktop-simulators")
 	ui.WaitFor("id:remote-simulator-ios-P-off", 5*time.Second)
 	ui.Press("id:remote-simulator-ios-P-off")
