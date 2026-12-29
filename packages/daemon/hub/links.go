@@ -487,15 +487,7 @@ func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 
 // serve waits until the connection of l is lost, and reports true when the link has ended for good instead.
 func (m *LinkManager) serve(ctx context.Context, l *hostLink, disconnected <-chan struct{}) bool {
-	if !l.temporary() {
-		select {
-		case <-ctx.Done():
-			l.stop()
-			return true
-		case <-disconnected:
-			return false
-		}
-	}
+	// A standing link is looked at as well: Sync can make it a temporary one while it is up.
 	look := time.NewTicker(linkIdle / 5)
 	defer look.Stop()
 	for {

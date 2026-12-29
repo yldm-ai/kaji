@@ -22,7 +22,7 @@ func TestStandaloneConsole(t *testing.T) {
 	launched := 0
 	view := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		a = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true, LaunchStudio: true})
-		return Root{App: a}
+		return Root{Client: ADE, App: a}
 	}, nsgotest.Size(1280, 800), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	view.Settle()
 	var nav state.NavSection
@@ -64,7 +64,7 @@ func TestGetKajiStudio(t *testing.T) {
 			progress(1<<20, 1<<20)
 			return installer, nil
 		}
-		return Root{App: a}
+		return Root{Client: ADE, App: a}
 	}, nsgotest.Size(1280, 800), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	view.OpenURL = func(string) bool { return installed.Load() }
 	view.Settle()

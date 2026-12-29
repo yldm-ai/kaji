@@ -9,16 +9,20 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 ## Decision
 
 - **A client is a directory below `apps`** with a `main` package, an `nsgo.yaml` and an `internal` of its own: `apps/ade`, `apps/studio`, `apps/companion`. Go closes that `internal` to the other clients and to the shared code, also in tests.
-- **Shared code is `apps/internal`**, with `apps/locales` and `apps/assets` beside it. It knows no client. What two clients use lies here, such as the desktop's console, which Kaji and Studio open, and the office, which Studio and the phone show.
+- **Shared code is `apps/internal`**, with `apps/locales`, `apps/assets` and `apps/resources` beside it. It knows no client. What two clients use lies here, such as the desktop's console, which Kaji and Studio open, and the office, which Studio and the phone show.
 - **All clients are one Go module, `apps/go.mod`.** The CLI and `apps/tools/kaji-stage` stay modules of their own, because a server builds them without the clients' private modules.
 - **The backend has no list of clients.** Whatever lies below `apps` and is neither the CLI nor a tool is one (`devrelease.IsClient`). `make check`, `make test` and `apps/clients_test.go` find them by their `nsgo.yaml`.
 - **Shared scenarios get the root from the client that runs them** (`fixture.Phone`, `fixture.Studio`, set in a client's `TestMain`). Each is run by one client: the desktop runs those that need only the console, the phone's app also those that show the console beside the phone, and Studio also those that show both shells of the desktop.
 - **A client is named after what it is for**, not after a platform or the brand, since several clients will be for phones and all are Kaji: `ade` for writing code with agents at a computer, `studio` for the company and its world, `companion` for following and answering sessions away from the computer. The names, IDs, tags and update feeds of the installed apps have nothing to do with it and stay. What reads the desktop app's version from a commit also knows its place from before, `apps/kaji` (`devrelease.VersionFiles` and `.github/scripts`).
+- **A client states what it is, and shared code does not ask.** A client for computers is a value of `desktop.Client`: its name, title, window limits, theme, layout, and what its first run and its releases do. Kaji Desktop is `desktop.ADE`, and Studio's lies in `apps/studio/internal/shell`. The window, the menus, the tray and the notifications are one `desktop.Root` for all.
+- **Any number of clients share the computer's daemon.** Each holds a lock with its name in the daemon's home, and the last one that quits decides whether the daemon stops. Kaji Desktop and Studio keep `desktop.lock` and `studio.lock`, which their earlier releases look for. Every other client holds `client-<name>.lock`.
+- **Only Kaji Desktop is numbered together with the daemon** (`localdaemon.BundledVersion`). Every other client has numbers of its own, and says which daemon it goes with only when its build was told (`backendVersion`).
 
 ## Alternatives considered
 
 - **A module per client**: each would carry a `go.mod` of 380 lines and its `go.sum`, and every new version of NSGo would change all of them. It separates no versions, since `go.work` chooses one for all.
 - **A module `packages/app` for the shared code**: the backend and the CLI could import it, and it would need the same dependencies as the clients in a second `go.mod`. An `internal` directory says who may use it, and Go enforces that.
+- **An interface that each client implements**: most of it would be the same in every client, and a client that says nothing about something would still need a method for it. A struct of values leaves that empty.
 - **Keep the clients below `apps/kaji`**: no move, and the desktop app stays the parent of every other client.
 
 ## Consequences
@@ -26,7 +30,7 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 - A new client needs no change in the backend, the Makefile or the tests of the boundaries.
 - A computer that runs `kaji rollout watch` checks a new commit by the rules of its own version. One from before `devrelease.IsClient` cannot check or build a commit with this layout, and has to be updated first.
 - An installed app from before this change looks for the program in `apps/kaji` when it builds itself from a local checkout, and refuses a commit with this layout as "expected a Kaji repository". It has to take one normal update first. The code of now builds both layouts.
-- The sounds are still copied into each client (https://github.com/nsgo-dev/nsgo/issues/6432).
+- A release of Kaji Desktop or Studio from before the open set of locks does not see a third client. When it quits as the last of the two, it stops a daemon that it manages under that client, which then has to start one.
 - A branch from before the move gets its changes to moved files by Git's rename detection. New files that it added to a moved directory, and imports of `apps/internal` in them, need the new path.
 
 ## Verification

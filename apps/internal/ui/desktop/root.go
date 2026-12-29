@@ -23,12 +23,12 @@ import (
 	"github.com/yldm-ai/kaji/apps/locales"
 )
 
-// RootWithOptions builds the adapted app root for both the executable and UI tests.
-func RootWithOptions(cx *core.Scope, opts state.BootOptions) core.Node {
+// RootWithOptions builds the adapted root of a client for both its executable and UI tests.
+func RootWithOptions(cx *core.Scope, client Client, opts state.BootOptions) core.Node {
 	// Touch screens get finger-sized controls and narrow windows get sheets for dialogs and menus; NSGo adapts neither unless the app asks.
 	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
-	app := state.NewAppState(cx, opts)
-	return Root{App: app}
+	opts.Client = client.Client
+	return Root{Client: client, App: state.NewAppState(cx, opts)}
 }
 
 // Surface connects the product's content to the window's menus, notifications and overlays.
@@ -40,11 +40,9 @@ type Surface struct {
 	BannerHeight     func() core.Points
 }
 
-type StudioLayout func(*core.Scope, *state.AppState) Surface
-
-// Root owns native window services shared by Desktop and Studio.
+// Root owns the native window services that the desktop clients share.
 type Root struct {
-	Studio StudioLayout
+	Client Client
 	App    *state.AppState
 	// Secondary marks a window opened with New Window: it leaves the tray, the application menu, notifications and first-run sheets to the main window.
 	Secondary bool
@@ -66,12 +64,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}
 		})
 	}
-	look := theme.CampusTheme
-	if r.Studio == nil {
+	if r.Client.Workbench {
 		app.UseWorkbench()
-		look = theme.DesktopTheme
 	}
-	approot.FollowPreferences(cx, app, look)
+	approot.FollowPreferences(cx, app, r.Client.Theme)
 	motion.Flat.Provide(cx, app.Workbench)
 
 	// Update desktop window title to reflect active workspace.
@@ -93,10 +89,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}
 		}
 		cx.Untrack(func() {
-			title := "Kaji Desktop"
-			if r.Studio != nil {
-				title = "Kaji Studio"
-			}
+			title := r.Client.Title
 			if prefix != "" {
 				title = prefix + " — " + title
 			}
@@ -104,11 +97,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		})
 	})
 
-	layout := standalone
-	if r.Studio != nil {
-		layout = r.Studio
-	}
-	surface := layout(cx, app)
+	surface := r.Client.Layout(cx, app)
 	reveal := func() { app.Cloudflare.Leave(surface.Reveal) }
 	window := desktop.CurrentWindow(cx)
 	// showing is a menu item that shows a place, which a hidden window would not show and the Cloudflare page would cover.
@@ -129,9 +118,9 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	// Keyboard shortcuts come from state.ShortcutActions and the user's overrides (see shortcuts.Bindings below).
 	selectInitialWorkspace(cx, app, r.InitialWorkspaceID)
 	if !r.Secondary {
-		installNewWindow(cx, app, r.Studio)
+		installNewWindow(cx, app, r.Client)
 		rememberWindowFrame(cx, app)
-		showFirstRunSheets(cx, app, surface.Visible, r.Studio != nil)
+		showFirstRunSheets(cx, app, surface.Visible, r.Client)
 		installQuitGuard(cx, app, window)
 	}
 

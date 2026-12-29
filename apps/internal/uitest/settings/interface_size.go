@@ -161,7 +161,7 @@ func TextSizeKeys(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.StartApp(t, func(root *core.Scope) {
 		root.SetMainView(func(cx *core.Scope) core.Node {
-			r := desktop.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+			r := desktop.RootWithOptions(cx, desktop.ADE, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 			st = r.(desktop.Root).App
 			return r
 		})

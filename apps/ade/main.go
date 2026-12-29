@@ -48,7 +48,7 @@ func Root(cx *core.Scope) core.Node {
 			opts.SkipFirstRun = true
 		}
 	}
-	return ade.RootWithOptions(cx, opts)
+	return ade.RootWithOptions(cx, ade.ADE, opts)
 }
 
 var developmentRevision string
@@ -68,7 +68,7 @@ func main() {
 	if runCommand(os.Args[1:]) || localbuild.Forward() {
 		return
 	}
-	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.WindowTitleBar(core.TitleBarHidden, ade.TitleBarHeight), nsgo.WindowConstraints(ade.WindowLimits), nsgo.LaunchFiles(launchProjectPaths))
+	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.WindowTitleBar(core.TitleBarHidden, ade.ADE.TitleBarHeight), nsgo.WindowConstraints(ade.ADE.Limits), nsgo.LaunchFiles(launchProjectPaths))
 }
 
 // The saved regular frame is the restore target of the maximized main window.
