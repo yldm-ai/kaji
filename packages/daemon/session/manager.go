@@ -2225,6 +2225,17 @@ func (m *Manager) Update(req protocol.UpdateSessionRequest) (protocol.SessionSna
 }
 
 func (m *Manager) Archive(sessionID string, archived bool) (protocol.SessionSnapshot, error) {
+	return m.archive(sessionID, archived, "")
+}
+
+// ArchiveRun archives the session of a finished run that source started, unless the user wrote in it: then it is their conversation now. It reports whether the session was archived.
+func (m *Manager) ArchiveRun(sessionID, source string) (bool, error) {
+	saved, err := m.archive(sessionID, true, source)
+	return saved.Archived, err
+}
+
+// archive is Archive. With a source, it leaves a session alone that does not work for that source any more.
+func (m *Manager) archive(sessionID string, archived bool, source string) (protocol.SessionSnapshot, error) {
 	m.mu.RLock()
 	la, ok := m.sessions[sessionID]
 	m.mu.RUnlock()
@@ -2232,6 +2243,11 @@ func (m *Manager) Archive(sessionID string, archived bool) (protocol.SessionSnap
 		return protocol.SessionSnapshot{}, fmt.Errorf("session %q not found", sessionID)
 	}
 	la.mu.Lock()
+	if source != "" && la.snap.Labels[startedByLabel] != source {
+		snap := la.snap
+		la.mu.Unlock()
+		return snap, nil
+	}
 	la.snap.Archived = archived
 	if archived {
 		la.snap.WaitingOn = nil
