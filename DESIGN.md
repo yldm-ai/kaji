@@ -200,7 +200,7 @@ The four tabs are Team, Activity, Workspaces and Hosts. Open Team on a fresh lau
 
 **Team.** The primary bot opens its conversation in one tap. Below it are three tiles 82 high (orders, groups, operations), then people and bots by department, rows of 64 with a 46 avatar. A row opens the conversation, or the contact page when there is none.
 
-**Workspaces.** Group by project, with pinned items first and linked computers available below. Keep the workspace name stable when a different conversation needs attention. Show the branch once, alongside changes and status. Project headers are 46 high with a 26 tile, rows at least 58. Tapping the row resumes work. A separate 44 point clock opens this workspace’s sessions, including archived ones. The folder in that history opens its files. Hide the clock while selecting rows. Board, Compare and Archived remain workspace views.
+**Workspaces.** Open on the project list with pinned work first and linked computers below. The title counts workspaces across computers. Project headers have a 26 point tile, a disclosure arrow, a count and an action for starting a conversation. Rows are at least 58 points tall. Keep names chosen by the user. For a generated checkout name, show the task title when available. Show the branch once. A tap resumes work. A separate Sessions button with a touch target of at least 44 points opens the workspace’s conversations and files. Hide it during selection. More opens Board, Compare and Archived and contains grouping and filter controls. Each secondary page has a back button.
 
 **Hosts.** Check computers, connections and resource warnings here. The computer picker in a tab header changes the active computer.
 

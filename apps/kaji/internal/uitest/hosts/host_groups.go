@@ -160,7 +160,7 @@ func LinkedHostsPhone(t *testing.T) {
 		app.WaitFor("id:sidebar-host-"+links[name], 15*time.Second)
 	}
 	app.WaitFor(row("Node"), 15*time.Second)
-	app.WaitFor("id:spaces-view-all >> text:4", 5*time.Second)
+	app.WaitFor("text:Workspaces · 4", 5*time.Second)
 	if app.Exists(row("Attic")) || app.Exists(row("Studio")) {
 		t.Error("a computer where nothing goes on is open among many")
 	}

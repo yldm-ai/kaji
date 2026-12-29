@@ -40,6 +40,38 @@ func startSpacesOn(t *testing.T, clock *core.ManualClock, nested bool, list ...p
 	return app, s
 }
 
+func TestWorkspaceListLeadsWithTheTask(t *testing.T) {
+	const branch = "kaji/workspace-4bcf"
+	app, s := startSpacesOf(t, false, protocol.Workspace{ID: "draft", ProjectID: "kaji", Title: branch, Branch: branch})
+	app.Post(func() {
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "release", WorkspaceID: "draft", Title: "Check release notes"}})
+	})
+	app.WaitFor("id:ws-row-draft >> text:Check release notes", 3*time.Second)
+	if app.Exists("id:spaces-view-board") || app.Exists("id:spaces-view-archived") || app.Exists("id:spaces-view-all") {
+		t.Fatal("secondary views took space above the projects")
+	}
+	app.Post(func() {
+		list := append([]protocol.Workspace(nil), s.Workspaces.GetUntracked()...)
+		list[0].TitleSource = protocol.TitleSourceUser
+		s.Workspaces.Set(list)
+	})
+	app.WaitForGone("id:ws-row-draft >> text:Check release notes", 3*time.Second)
+	app.Find("id:ws-row-draft >> text:" + branch)
+}
+
+func TestArchivedWorkspaceSearchFindsTheDisplayedTitle(t *testing.T) {
+	const branch = "kaji/workspace-ef01"
+	app, s := startSpacesOf(t, false, protocol.Workspace{ID: "past", ProjectID: "kaji", Title: branch, Branch: branch, Archived: true})
+	app.Post(func() {
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "report", WorkspaceID: "past", Title: "Quarterly report", Archived: true}})
+		s.ShowArchived.Set(true)
+		s.SidebarFilter.Set("quarterly")
+	})
+	app.WaitFor("id:ws-row-past >> text:Quarterly report", 3*time.Second)
+	app.Post(func() { s.SidebarFilter.Set("inventory") })
+	app.WaitForGone("id:ws-row-past", 3*time.Second)
+}
+
 func TestWorkspaceHistoryDoesNotOpenTheAttentionSession(t *testing.T) {
 	app, s := startSpacesOf(t, false, spaceOf("docs", "", false))
 	app.Press("id:ws-history-docs")
@@ -61,10 +93,15 @@ func TestPhoneSpacesArchiveHasNoNewSession(t *testing.T) {
 		chip, row string
 		starts    bool
 	}{{"", "a", true}, {"archived", "old", false}, {"all", "a", true}} {
-		if step.chip != "" {
-			app.Press("id:spaces-view-" + step.chip)
-			app.Settle()
+		switch step.chip {
+		case "archived":
+			app.Press("id:sidebar-options")
+			app.WaitFor("id:spaces-view-archived", 3*time.Second)
+			app.Press("id:spaces-view-archived")
+		case "all":
+			app.Press("id:btn-mobile-back")
 		}
+		app.Settle()
 		if !app.Exists("id:ws-row-" + step.row) {
 			t.Fatalf("step %d: %s is not listed", i, step.row)
 		}
@@ -97,6 +134,8 @@ func TestPhoneSpacesOtherViewEndsChoosing(t *testing.T) {
 	app.Press("id:spaces-select")
 	app.WaitFor("id:sidebar-selection-bar", 3*time.Second)
 	app.Settle()
+	app.Press("id:sidebar-options")
+	app.WaitFor("id:spaces-view-archived", 3*time.Second)
 	app.Press("id:spaces-view-archived")
 	app.Settle()
 	if app.Exists("id:sidebar-selection-bar") {

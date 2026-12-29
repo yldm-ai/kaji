@@ -118,6 +118,7 @@ func MobileSpaces(t *testing.T) {
 	row := func(id string) string { return "id:ws-row-" + id }
 	top := func(id string) core.Points { return app.Find("id:" + id).WindowFrame().Origin.Y }
 	app.Screenshot("spaces/list")
+	app.Find("id:ws-history-fix >> text:Sessions")
 
 	// 1. Pinned comes first, then the projects from the one with the most urgent workspace on, and the status words name only what waits on the user.
 	for _, pair := range [][2]string{{"sidebar-group-pinned", "sidebar-group-project:billing"}, {"sidebar-group-project:billing", "sidebar-group-project:kaji"}, {"sidebar-group-project:kaji", "sidebar-group-project:site"}} {
@@ -135,7 +136,7 @@ func MobileSpaces(t *testing.T) {
 	for _, width := range []core.Points{320, 390} {
 		app.Resize(width, 844)
 		app.Settle()
-		for _, sel := range []string{"id:sidebar-search", "id:sidebar-options", "id:open-settings", "id:compose-key", "id:spaces-view-all", "id:sidebar-section-project:kaji", "id:spaces-new-kaji", row("fix"), "id:ws-history-fix", row("search-ui"), "id:ws-tree-toggle-search", "id:ws-label-pages-backend", "id:ws-label-pages-customer"} {
+		for _, sel := range []string{"id:sidebar-search", "id:sidebar-options", "id:open-settings", "id:compose-key", "id:sidebar-section-project:kaji", "id:spaces-new-kaji", row("fix"), "id:ws-history-fix", row("search-ui"), "id:ws-tree-toggle-search", "id:ws-label-pages-backend", "id:ws-label-pages-customer"} {
 			if f := app.Find(sel).WindowFrame(); f.Size.Width < 44 || f.Size.Height < 44 || f.Origin.X < 0 || f.Origin.X+f.Size.Width > width+.5 {
 				t.Fatalf("%s is clipped or too small at %v: %v", sel, width, f)
 			}
