@@ -105,13 +105,11 @@ func (s *AppState) FocusTerminal(id string) {
 	if cl == nil || id == "" {
 		return
 	}
-	hasAttention := false
-	for _, t := range s.Terminals.GetUntracked() {
-		if t.ID == id && t.Activity != nil && t.Activity.AttentionReason != "" {
-			hasAttention = true
-		}
+	wants := func(t protocol.TerminalInfo) bool {
+		return t.ID == id && t.Activity != nil && t.Activity.AttentionReason != ""
 	}
-	if !hasAttention {
+	// Those of a workspace that is only being opened are not read yet, but the ones that wait are known for all of them.
+	if !slices.ContainsFunc(s.Terminals.GetUntracked(), wants) && !slices.ContainsFunc(s.waitingTerminals.GetUntracked(), wants) {
 		return
 	}
 	go func() {

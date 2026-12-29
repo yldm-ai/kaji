@@ -73,9 +73,21 @@ func MobileChangesMessages(t *testing.T) {
 	app.WaitUntil(20*time.Second, idle)
 
 	// Sending the last message again needs no question, as nothing of the user's comes after it.
+	prompt := func() time.Time {
+		list, err := cl.ListTimelinePrompts(ctx, res.Session.ID)
+		if err != nil || len(list.Prompts) != 1 {
+			return time.Time{}
+		}
+		return list.Prompts[0].Timestamp
+	}
+	sent := prompt()
+	if sent.IsZero() {
+		t.Fatal("the host does not have the changed message alone")
+	}
 	app.LongPress("id:user-message")
 	app.WaitFor("id:message-resend", 3*time.Second)
 	app.Press("id:message-resend")
+	app.WaitUntil(20*time.Second, func() bool { return prompt().After(sent) })
 	app.WaitUntil(20*time.Second, func() bool {
 		rows := app.Query("id:session-conversation >> id:user-message")
 		return len(rows) == 1 && app.Exists("id:session-conversation >> id:assistant-message")

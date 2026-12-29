@@ -58,7 +58,8 @@ func TestARefusedLabelKeepsItsName(t *testing.T) {
 				return
 			}
 			before := asked.Load()
-			// The host listed its labels when it connected.
+			// The host has listed its labels, which are none, or the list would still take this one away.
+			app.WaitUntil(10*time.Second, func() bool { return core.Untracked(st.Scope, st.Home.DirectoryReady) })
 			app.Post(func() { st.Labels.Set([]protocol.WorkspaceLabel{{ID: "l1", Name: "backend", Color: "blue"}}) })
 			app.WaitFor("id:label-row-backend", 3*time.Second)
 			app.Press("id:label-row-backend")

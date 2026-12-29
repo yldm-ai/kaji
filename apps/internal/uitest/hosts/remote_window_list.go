@@ -16,6 +16,8 @@ import (
 type fakeWindowScreen struct {
 	fakeHostScreen
 	windows []remotedesktop.Window
+	// closing is a window that somebody closes just before it would come to the front.
+	closing string
 }
 
 func (f *fakeWindowScreen) Displays() []protocol.RemoteDisplay {
@@ -31,6 +33,9 @@ func (f *fakeWindowScreen) Windows() ([]remotedesktop.Window, error) {
 func (f *fakeWindowScreen) ShowWindow(id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if id == f.closing {
+		f.windows = slices.DeleteFunc(f.windows, func(w remotedesktop.Window) bool { return w.ID == id })
+	}
 	i := slices.IndexFunc(f.windows, func(w remotedesktop.Window) bool { return w.ID == id })
 	if i < 0 {
 		return remotedesktop.ErrWindowGone
@@ -44,10 +49,10 @@ func (f *fakeWindowScreen) ShowWindow(id string) error {
 	return nil
 }
 
-func (f *fakeWindowScreen) close(id string) {
+func (f *fakeWindowScreen) closeWhenAsked(id string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.windows = slices.DeleteFunc(f.windows, func(w remotedesktop.Window) bool { return w.ID == id })
+	f.closing = id
 }
 
 // RemoteDesktopShowsWindows picks an open window of the host on the phone: it comes to the front there and into the picture, also from another display, which the bar's button changes as well, and a window closed since is said to be gone.
@@ -114,8 +119,9 @@ func RemoteDesktopShowsWindows(t *testing.T) {
 	ui.Press("id:remote-display-0")
 	ui.WaitUntil(5*time.Second, func() bool { return display() == 0 })
 
+	// Closed any earlier, the window could leave the open menu before the press.
+	screen.closeWhenAsked("4")
 	open()
-	screen.close("4")
 	ui.Press("text:Release plan")
 	ui.WaitFor("text:this window is not open any more", 5*time.Second)
 	fixture.WaitState(t, ui, 5*time.Second, func() bool { return len(app.RemoteDesktop.Windows.List.Get()) == 4 })

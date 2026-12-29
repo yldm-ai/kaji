@@ -233,7 +233,8 @@ func PhaseADVisualAcceptance(t *testing.T) {
 	fixture.SelectSettingsSection(app, "tunnels")
 	app.WaitFor("id:hub-add-host-btn", 3*time.Second)
 	app.Type("id:hub-host-name-input", "Mac Studio")
-	app.Type("id:hub-host-url-input", "http://127.0.0.1:6767")
+	// Nothing listens there. The usual port would link this test's daemon to the one of whoever runs it.
+	app.Type("id:hub-host-url-input", "http://127.0.0.1:1")
 	app.Press("id:hub-add-host-btn")
 	app.WaitFor("id:hub-host-row-Mac Studio", 3*time.Second)
 	app.Screenshot("25-desktop-settings-tunnels-hub")

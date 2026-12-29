@@ -17,8 +17,13 @@ import (
 // connect opens the demo as the app does, and follows its sessions.
 func connect(t *testing.T, locale string) (*client.Client, func(id string) protocol.SessionSnapshot) {
 	t.Helper()
+	return connectAt(t, locale, 0)
+}
+
+func connectAt(t *testing.T, locale string, pace time.Duration) (*client.Client, func(id string) protocol.SessionSnapshot) {
+	t.Helper()
 	h := New(locale)
-	h.Pace = 0
+	h.Pace = pace
 	t.Cleanup(h.Close)
 	var mu sync.Mutex
 	latest := map[string]protocol.SessionSnapshot{}
@@ -133,6 +138,45 @@ func TestDemoAnswers(t *testing.T) {
 	if err := cl.Push(t.Context(), "/demo/calendar"); err == nil || !strings.Contains(err.Error(), languages["en"].cannot) {
 		t.Fatalf("what the demo cannot do is answered with %v", err)
 	}
+}
+
+// TestDemoReplyIsCutShort stops one reply half written and sends a message into another: neither goes on showing as being written.
+func TestDemoReplyIsCutShort(t *testing.T) {
+	cl, latest := connectAt(t, "en-US", 20*time.Millisecond)
+	made, err := cl.CreateWorkspace(t.Context(), protocol.CreateWorkspaceRequest{InitialPrompt: "Build a page", InitialSession: &protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := made.Session.ID
+	writes := func() bool { return lastRow(t, cl, id).Streaming }
+	left := func(after string) {
+		t.Helper()
+		page, err := cl.FetchTimeline(t.Context(), protocol.FetchTimelineRequest{SessionID: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range page.Rows {
+			if row.Item.Streaming {
+				t.Errorf("after %s, %q is still being written", after, row.Item.Text)
+			}
+		}
+	}
+	until(t, "the first reply", writes)
+	if err := cl.AbortSession(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the stop", func() bool { return latest(id).Status == protocol.SessionStatusIdle })
+	left("the stop")
+	for _, text := range []string{"Hello", "And another page"} {
+		if _, err := cl.SendMessage(t.Context(), protocol.SendSessionMessageRequest{SessionID: id, Text: text}); err != nil {
+			t.Fatal(err)
+		}
+		if text == "Hello" {
+			until(t, "the second reply", writes)
+		}
+	}
+	until(t, "the last reply", func() bool { return latest(id).AttentionReason == protocol.AttentionFinished })
+	left("another message")
 }
 
 func TestDemoChanges(t *testing.T) {
