@@ -76,7 +76,7 @@ type Service struct {
 	unmerged sync.Map
 
 	folderSearches folderSearches
-	}
+}
 
 func NewService() *Service { return &Service{Log: slog.Default()} }
 
@@ -108,11 +108,22 @@ func execGit(ctx context.Context, cwd string, env []string, args ...string) (str
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	cmd.WaitDelay = gitGrace
-	if j := journalOf(ctx); j != nil {
-		cmd.ExtraFiles = []*os.File{j.file}
-	}
+	j := journalOf(ctx)
 	procgroup.StopSession(cmd)
-	err := cmd.Run()
+	var err error
+	if j != nil {
+		j.mu.Lock()
+		if !j.closed {
+			cmd.ExtraFiles = []*os.File{j.file}
+		}
+		err = cmd.Start()
+		j.mu.Unlock()
+		if err == nil {
+			err = cmd.Wait()
+		}
+	} else {
+		err = cmd.Run()
+	}
 	// ErrWaitDelay is a git that succeeded, while a process its hook left in the background still holds the output.
 	if errors.Is(err, exec.ErrWaitDelay) {
 		err = nil
@@ -239,6 +250,11 @@ func (s *Service) DirInRepo(ctx context.Context, cwd string) string {
 
 // RemoteURL returns the origin remote URL if configured.
 func (s *Service) RemoteURL(ctx context.Context, cwd string) string {
+	if layout, ok := s.repoLayout(ctx, cwd); ok {
+		if u, ok := readDirectRemoteOriginURL(layout); ok {
+			return u
+		}
+	}
 	out, err := runGit(ctx, cwd, "remote", "get-url", "origin")
 	if err != nil {
 		return ""
@@ -597,6 +613,12 @@ func (s *Service) untrackedLines(ctx context.Context, cwd string) int {
 
 func (s *Service) countUntrackedPathLines(ctx context.Context, cwd string, paths []string) int {
 	lines, files, left := 0, 0, int64(untrackedMaxBytes)
+	root, err := os.OpenRoot(cwd)
+	if err != nil {
+		return 0
+	}
+	defer root.Close()
+	hf := s.newHomeFilter(cwd)
 	for _, rel := range paths {
 		if rel == "" {
 			continue
@@ -604,13 +626,15 @@ func (s *Service) countUntrackedPathLines(ctx context.Context, cwd string, paths
 		if files++; files > untrackedMaxFiles || ctx.Err() != nil {
 			break
 		}
-		name := filepath.Join(cwd, rel)
-		info, err := os.Lstat(name)
+		info, err := root.Lstat(rel)
 		if err != nil || info.Mode().Type()&^os.ModeSymlink != 0 || info.Size() > perFileDiffMaxBytes || info.Size() > left {
 			continue
 		}
 		left -= info.Size()
-		if raw, err := s.readUntracked(cwd, rel); err == nil && !isBinaryContent(raw) {
+		if hf.isOwn(filepath.Join(cwd, rel)) {
+			continue
+		}
+		if raw, err := readWorkingFileFromRoot(root, rel); err == nil && !isBinaryContent(raw) {
 			lines += countLines(raw)
 		}
 	}
@@ -690,6 +714,10 @@ func readWorkingFile(top, rel string) ([]byte, error) {
 		return nil, err
 	}
 	defer root.Close()
+	return readWorkingFileFromRoot(root, rel)
+}
+
+func readWorkingFileFromRoot(root *os.Root, rel string) ([]byte, error) {
 	info, err := root.Lstat(rel)
 	if err != nil {
 		return nil, err
@@ -699,6 +727,47 @@ func readWorkingFile(top, rel string) ([]byte, error) {
 		return []byte(filepath.ToSlash(target)), err
 	}
 	return root.ReadFile(rel)
+}
+
+type homeFilter struct {
+	homeInfo os.FileInfo
+	root     string
+	dirCache map[string]bool
+}
+
+func (s *Service) newHomeFilter(root string) *homeFilter {
+	if s.Home == "" {
+		return nil
+	}
+	info, err := os.Stat(s.Home)
+	if err != nil {
+		return nil
+	}
+	return &homeFilter{homeInfo: info, root: filepath.Clean(root), dirCache: make(map[string]bool, 16)}
+}
+
+func (hf *homeFilter) isOwn(path string) bool {
+	if hf == nil {
+		return false
+	}
+	return hf.isOwnDir(filepath.Dir(path))
+}
+
+func (hf *homeFilter) isOwnDir(dir string) bool {
+	if !within(hf.root, dir) {
+		return false
+	}
+	if own, ok := hf.dirCache[dir]; ok {
+		return own
+	}
+	own := false
+	if info, err := os.Stat(dir); err == nil && os.SameFile(info, hf.homeInfo) {
+		own = true
+	} else if dir != hf.root {
+		own = hf.isOwnDir(filepath.Dir(dir))
+	}
+	hf.dirCache[dir] = own
+	return own
 }
 
 // ownFile reports whether path, in the checkout at root, is in the daemon's own home, which the checkout then holds. Closing any file of the process drops the locks SQLite has on it, so after reading kaji.db the next other process to close it, such as the CLI, deletes the write-ahead log still in use, and with it what was saved. A checkout inside the home, such as a bot's, is not affected.

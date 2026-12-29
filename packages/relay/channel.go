@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"strings"
 	"sync"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -171,49 +170,8 @@ func EncodePairingURL(offer protocol.PairingOffer) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	const prefix = "kaji://pair?offer="
 	// RawURLEncoding only emits [A-Za-z0-9_-], which never requires URL query escaping.
-	encLen := base64.RawURLEncoding.EncodedLen(len(raw))
-	buf := make([]byte, len(prefix)+encLen)
-	copy(buf, prefix)
-	base64.RawURLEncoding.Encode(buf[len(prefix):], raw)
-	return unsafe.String(unsafe.SliceData(buf), len(buf)), nil
-}
-
-func extractSimplePairingOffer(input string) (string, bool) {
-	var rest string
-	if strings.HasPrefix(input, "kaji://") {
-		rest = input[len("kaji://"):]
-	} else if strings.HasPrefix(input, "paseo://") {
-		rest = input[len("paseo://"):]
-	} else {
-		return "", false
-	}
-	q := strings.IndexByte(rest, '?')
-	if q < 0 {
-		return "", false
-	}
-	for i := 0; i < q; i++ {
-		c := rest[i]
-		if c <= 0x20 || c >= 0x7f || c == '#' {
-			return "", false
-		}
-	}
-	query := rest[q+1:]
-	if !strings.HasPrefix(query, "offer=") {
-		return "", false
-	}
-	val := query[len("offer="):]
-	if val == "" {
-		return "", false
-	}
-	for i := 0; i < len(val); i++ {
-		c := val[i]
-		if c <= 0x20 || c >= 0x7f || c == '&' || c == '#' || c == '%' || c == '+' {
-			return "", false
-		}
-	}
-	return val, true
+	return "kaji://pair?offer=" + base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
 // DecodePairingURL parses a kaji://pair?... or paseo://pair?... pairing link or raw JSON offer.
@@ -229,54 +187,37 @@ func DecodePairingURL(input string) (protocol.PairingOffer, error) {
 		}
 		return offer, nil
 	}
-	encoded, fast := extractSimplePairingOffer(input)
-	if !fast {
-		u, err := url.Parse(input)
+	u, err := url.Parse(input)
+	if err != nil {
+		return protocol.PairingOffer{}, fmt.Errorf("parse pairing URL: %w", err)
+	}
+	if u.Scheme != "kaji" && u.Scheme != "paseo" && u.Scheme != "https" {
+		return protocol.PairingOffer{}, fmt.Errorf("unsupported pairing scheme %q", u.Scheme)
+	}
+	encoded := u.Query().Get("offer")
+	if encoded == "" && strings.HasPrefix(u.Fragment, "offer=") {
+		encoded = strings.TrimPrefix(u.Fragment, "offer=")
+	}
+	if encoded == "" {
+		return protocol.PairingOffer{}, errors.New("missing offer query parameter")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		raw, err = base64.StdEncoding.DecodeString(encoded)
 		if err != nil {
-			return protocol.PairingOffer{}, fmt.Errorf("parse pairing URL: %w", err)
-		}
-		if u.Scheme != "kaji" && u.Scheme != "paseo" && u.Scheme != "https" {
-			return protocol.PairingOffer{}, fmt.Errorf("unsupported pairing scheme %q", u.Scheme)
-		}
-		encoded = u.Query().Get("offer")
-		if encoded == "" && strings.HasPrefix(u.Fragment, "offer=") {
-			encoded = strings.TrimPrefix(u.Fragment, "offer=")
-		}
-		if encoded == "" {
-			return protocol.PairingOffer{}, errors.New("missing offer query parameter")
+			return protocol.PairingOffer{}, fmt.Errorf("decode pairing offer: %w", err)
 		}
 	}
-	var stackRaw [512]byte
-	var raw []byte
-	maxLen := base64.RawURLEncoding.DecodedLen(len(encoded))
-	if maxLen <= len(stackRaw) {
-		n, err := base64.RawURLEncoding.Decode(stackRaw[:], unsafe.Slice(unsafe.StringData(encoded), len(encoded)))
-		if err == nil {
-			raw = stackRaw[:n]
-		}
+	var decoded struct {
+		protocol.PairingOffer
+		// Also tolerate the Paseo v2 offer field name in a single unmarshal pass.
+		DaemonPublicKeyB64 string `json:"daemonPublicKeyB64"`
 	}
-	if raw == nil {
-		var err error
-		raw, err = base64.RawURLEncoding.DecodeString(encoded)
-		if err != nil {
-			raw, err = base64.StdEncoding.DecodeString(encoded)
-			if err != nil {
-				return protocol.PairingOffer{}, fmt.Errorf("decode pairing offer: %w", err)
-			}
-		}
-	}
-	var offer protocol.PairingOffer
-	if err := json.Unmarshal(raw, &offer); err != nil {
+	if err := json.Unmarshal(raw, &decoded); err != nil {
 		return protocol.PairingOffer{}, fmt.Errorf("unmarshal pairing offer: %w", err)
 	}
-	// Also tolerate the Paseo v2 offer field name.
-	if offer.DaemonPublicKey == "" {
-		var v2 struct {
-			DaemonPublicKeyB64 string `json:"daemonPublicKeyB64"`
-		}
-		if json.Unmarshal(raw, &v2) == nil {
-			offer.DaemonPublicKey = v2.DaemonPublicKeyB64
-		}
+	if decoded.DaemonPublicKey == "" {
+		decoded.DaemonPublicKey = decoded.DaemonPublicKeyB64
 	}
-	return offer, nil
+	return decoded.PairingOffer, nil
 }

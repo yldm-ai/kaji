@@ -171,28 +171,6 @@ func (c *cachedWorkspaceWalk) valid(gitEnvKey string) bool {
 	if c.gitEnvKey != gitEnvKey {
 		return false
 	}
-	total := len(c.fileStamps) + len(c.dirStamps)
-	if total >= 32 && runtime.GOMAXPROCS(0) > 1 {
-		workers := 4
-		if total >= 64 {
-			workers = min(max(runtime.GOMAXPROCS(0), 2), 8)
-		}
-		var invalid atomic.Bool
-		var wg sync.WaitGroup
-		chunk := (total + workers - 1) / workers
-		for w := 1; w < workers; w++ {
-			start := w * chunk
-			if start >= total {
-				break
-			}
-			end := min(start+chunk, total)
-			wg.Add(1)
-			go validateStampsWorker(&wg, c, &invalid, start, end)
-		}
-		validateStampsRange(c, &invalid, 0, min(chunk, total))
-		wg.Wait()
-		return !invalid.Load()
-	}
 	for i := range c.fileStamps {
 		fs := &c.fileStamps[i]
 		meta := fastStat(fs.path)
@@ -202,6 +180,29 @@ func (c *cachedWorkspaceWalk) valid(gitEnvKey string) bool {
 		if fs.exists && (meta.modNano != fs.modNano || meta.size != fs.size) {
 			return false
 		}
+	}
+	dirCount := len(c.dirStamps)
+	if dirCount >= 32 && runtime.GOMAXPROCS(0) > 1 {
+		workers := 4
+		if dirCount >= 64 {
+			workers = min(max(runtime.GOMAXPROCS(0), 2), 8)
+		}
+		var invalid atomic.Bool
+		var wg sync.WaitGroup
+		chunk := (dirCount + workers - 1) / workers
+		base := len(c.fileStamps)
+		for w := 1; w < workers; w++ {
+			start := base + w*chunk
+			if start >= base+dirCount {
+				break
+			}
+			end := min(start+chunk, base+dirCount)
+			wg.Add(1)
+			go validateStampsWorker(&wg, c, &invalid, start, end)
+		}
+		validateStampsRange(c, &invalid, base, min(base+chunk, base+dirCount))
+		wg.Wait()
+		return !invalid.Load()
 	}
 	for i := range c.dirStamps {
 		ds := &c.dirStamps[i]
@@ -484,15 +485,7 @@ func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, e
 			rank(&walk.entries[i])
 		}
 	}
-	slices.SortFunc(ranked, func(a, b rankedEntry) int {
-		if lessRank(a, b) {
-			return -1
-		}
-		if lessRank(b, a) {
-			return 1
-		}
-		return 0
-	})
+	slices.SortFunc(ranked, compareRank)
 	out := make([]protocol.FileEntry, len(ranked))
 	if len(ranked) >= 16 && runtime.GOMAXPROCS(0) > 1 {
 		workers := min(4, runtime.GOMAXPROCS(0))
@@ -559,6 +552,51 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored
 		}
 	}
 
+	ignoredHasNonASCII := false
+	for k := range ignored {
+		if hasNonASCIIByte(k) {
+			ignoredHasNonASCII = true
+			break
+		}
+	}
+	isIgnoredPath := func(rel string) bool {
+		if len(ignored) == 0 {
+			return false
+		}
+		if !ignoredHasNonASCII {
+			return ignored[rel]
+		}
+		return ignored[composed(rel)]
+	}
+	const visitBatch = 32
+	claimEntry := func(quota *int64) bool {
+		if *quota > 0 {
+			*quota--
+			return true
+		}
+		cur := visited.Load()
+		if cur >= searchMaxVisited {
+			capped.Store(true)
+			return false
+		}
+		take := min(int64(visitBatch), searchMaxVisited-cur)
+		if take <= 0 {
+			take = 1
+		}
+		end := visited.Add(take)
+		if end > searchMaxVisited {
+			avail := take - (end - searchMaxVisited)
+			if avail <= 0 {
+				capped.Store(true)
+				return false
+			}
+			*quota = avail - 1
+			return true
+		}
+		*quota = take - 1
+		return true
+	}
+
 	workers := min(max(runtime.GOMAXPROCS(0), 2), 8)
 	sem := make(chan struct{}, workers)
 	var wg sync.WaitGroup
@@ -576,6 +614,7 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored
 		if rerr != nil {
 			return
 		}
+		var quota int64
 		// At depth 1 (e.g. packages/* in a monorepo), fan out subdirectories in parallel while
 		// keeping deterministic lexicographical order via per-entry child buckets.
 		if depth == 1 && len(entries) > 1 {
@@ -588,8 +627,7 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored
 					recordCtxErr(ctx.Err())
 					break
 				}
-				if visited.Add(1) > searchMaxVisited {
-					capped.Store(true)
+				if !claimEntry(&quota) {
 					break
 				}
 				name := d.Name()
@@ -598,7 +636,7 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored
 					continue
 				}
 				rel := relPrefix + name
-				if len(ignored) > 0 && ignored[composed(rel)] {
+				if isIgnoredPath(rel) {
 					continue
 				}
 				if isDir {
@@ -643,8 +681,7 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored
 				recordCtxErr(ctx.Err())
 				return
 			}
-			if visited.Add(1) > searchMaxVisited {
-				capped.Store(true)
+			if !claimEntry(&quota) {
 				return
 			}
 			name := d.Name()
@@ -653,7 +690,7 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored
 				continue
 			}
 			rel := relPrefix + name
-			if len(ignored) > 0 && ignored[composed(rel)] {
+			if isIgnoredPath(rel) {
 				continue
 			}
 			if isDir {
@@ -675,13 +712,13 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored
 		}
 	}
 
+	var topQuota int64
 	for i, d := range topEntries {
 		if err := ctx.Err(); err != nil {
 			recordCtxErr(err)
 			break
 		}
-		if visited.Add(1) > searchMaxVisited {
-			capped.Store(true)
+		if !claimEntry(&topQuota) {
 			break
 		}
 		name := d.Name()
@@ -689,7 +726,7 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored
 		if isDir && IsSkippedDir(name) {
 			continue
 		}
-		if len(ignored) > 0 && ignored[composed(name)] {
+		if isIgnoredPath(name) {
 			continue
 		}
 		if isDir {
@@ -763,7 +800,7 @@ func walkWorkspace(ctx context.Context, absRoot string, fn func(rel string, d os
 		if d.IsDir() && IsSkippedDir(d.Name()) {
 			return filepath.SkipDir
 		}
-		if ignored[composed(rel)] {
+		if len(ignored) > 0 && ignored[composed(rel)] {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -960,23 +997,33 @@ func rankPathLower(q, lower string) (rankedEntry, bool) {
 	return r, false
 }
 
-func lessRank(a, b rankedEntry) bool {
-	switch {
-	case a.tier != b.tier:
-		return a.tier < b.tier
-	case a.segmentIndex != b.segmentIndex:
-		return a.segmentIndex < b.segmentIndex
-	case a.offset != b.offset:
-		return a.offset < b.offset
-	case a.fuzzy != b.fuzzy:
-		return a.fuzzy < b.fuzzy
-	case a.depth != b.depth:
-		return a.depth < b.depth
-	case a.isDir != b.isDir:
-		return a.isDir
-	default:
-		return a.rel < b.rel
+func compareRank(a, b rankedEntry) int {
+	if c := cmp.Compare(a.tier, b.tier); c != 0 {
+		return c
 	}
+	if c := cmp.Compare(a.segmentIndex, b.segmentIndex); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.offset, b.offset); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.fuzzy, b.fuzzy); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.depth, b.depth); c != 0 {
+		return c
+	}
+	if a.isDir != b.isDir {
+		if a.isDir {
+			return -1
+		}
+		return 1
+	}
+	return cmp.Compare(a.rel, b.rel)
+}
+
+func lessRank(a, b rankedEntry) bool {
+	return compareRank(a, b) < 0
 }
 
 // fuzzySubsequence scores query as a subsequence of candidate: the first match offset plus the gaps between matched characters, lower being tighter.

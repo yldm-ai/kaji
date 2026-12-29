@@ -4,9 +4,7 @@ package worktree
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
-	"math/bits"
 	"os"
 	"os/exec"
 	"runtime"
@@ -14,7 +12,6 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -304,12 +301,13 @@ func (a *Accumulator) String() string {
 		p1 = p1[skip:]
 	}
 	total := len(a.head) + len(truncationMarker) + len(p1) + len(p2)
-	buf := make([]byte, total)
-	off := copy(buf, a.head)
-	off += copy(buf[off:], truncationMarker)
-	off += copy(buf[off:], p1)
-	copy(buf[off:], p2)
-	return unsafe.String(unsafe.SliceData(buf), total)
+	var sb strings.Builder
+	sb.Grow(total)
+	sb.Write(a.head)
+	sb.WriteString(truncationMarker)
+	sb.Write(p1)
+	sb.Write(p2)
+	return sb.String()
 }
 
 // headBytesLen returns the largest byte length <= n that does not split a UTF-8 sequence.
@@ -441,36 +439,20 @@ func appendCRLineRunes(out []byte, line string, runeBuf *[]rune) []byte {
 	return out
 }
 
-// prevCRCheckASCII scans b right-to-left using borrow-free 8-byte SWAR, returning the index of the rightmost '\r'
-// (or -1 if none) and whether all bytes scanned in [prevCR..len(b)) (or all of b when prevCR < 0) are ASCII.
-// If any non-ASCII byte (>= 0x80) is encountered in the word containing or to the right of the rightmost '\r',
-// it returns (LastIndexByte(b, '\r'), false) so the caller falls back to the rune-accurate loop.
+// prevCRCheckASCII returns the index of the rightmost '\r' in s (or -1 if none) and reports whether
+// all bytes in s[prevCR+1:] (or all of s when prevCR < 0) are pure ASCII.
 func prevCRCheckASCII(s string) (int, bool) {
-	const low7 = 0x7f7f7f7f7f7f7f7f
-	b := unsafe.Slice(unsafe.StringData(s), len(s))
-	i := len(b)
-	for i >= 8 {
-		i -= 8
-		w := binary.LittleEndian.Uint64(b[i : i+8])
-		if w&0x8080808080808080 != 0 {
-			return strings.LastIndexByte(s[:i+8], '\r'), false
-		}
-		x := w ^ 0x0d0d0d0d0d0d0d0d
-		if m := ^(((x & low7) + low7) | x | low7); m != 0 {
-			return i + 7 - (bits.LeadingZeros64(m) >> 3), true
+	idx := strings.LastIndexByte(s, '\r')
+	tail := s
+	if idx >= 0 {
+		tail = s[idx+1:]
+	}
+	for i := 0; i < len(tail); i++ {
+		if tail[i] >= 0x80 {
+			return idx, false
 		}
 	}
-	for i > 0 {
-		i--
-		c := b[i]
-		if c >= 0x80 {
-			return strings.LastIndexByte(s[:i+1], '\r'), false
-		}
-		if c == '\r' {
-			return i, true
-		}
-	}
-	return -1, true
+	return idx, true
 }
 
 // Progress accumulates setup events into the protocol snapshot detail.
@@ -484,8 +466,12 @@ type Progress struct {
 }
 
 type progressCommand struct {
-	cmd protocol.WorktreeSetupCommand
-	acc Accumulator
+	cmd       protocol.WorktreeSetupCommand
+	acc       Accumulator
+	ver       uint64
+	cachedVer uint64
+	cachedLog string
+	hasCache  bool
 }
 
 // NewProgress starts an empty progress record for a worktree.
@@ -506,6 +492,7 @@ func (p *Progress) Apply(ev Event) {
 	switch ev.Type {
 	case EventOutput:
 		pc.acc.Append(ev.Chunk)
+		pc.ver++
 	case EventCommandCompleted:
 		pc.cmd.ExitCode = ev.ExitCode
 		pc.cmd.DurationMs = ev.Duration.Milliseconds()
@@ -526,8 +513,13 @@ func (p *Progress) SetSharedDirectories(dirs []protocol.WorktreeSharedDirectory)
 
 // Detail renders the current state as Paseo's worktree_setup detail.
 func (p *Progress) Detail() protocol.WorktreeSetupDetail {
+	type pendingRender struct {
+		pos int
+		idx int
+		ver uint64
+		raw string
+	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	d := protocol.WorktreeSetupDetail{
 		Type:         "worktree_setup",
 		WorktreePath: p.worktreePath,
@@ -537,14 +529,42 @@ func (p *Progress) Detail() protocol.WorktreeSetupDetail {
 	if len(p.shared) > 0 {
 		d.SharedDirectories = append([]protocol.WorktreeSharedDirectory(nil), p.shared...)
 	}
+	var pending []pendingRender
 	for _, idx := range p.order {
 		pc := p.commands[idx]
 		c := pc.cmd
-		c.Log = ProcessCarriageReturns(pc.acc.String())
 		if pc.acc.Truncated() {
 			d.Truncated = true
 		}
+		if pc.hasCache && pc.cachedVer == pc.ver {
+			c.Log = pc.cachedLog
+		} else {
+			pending = append(pending, pendingRender{
+				pos: len(d.Commands),
+				idx: idx,
+				ver: pc.ver,
+				raw: pc.acc.String(),
+			})
+		}
 		d.Commands = append(d.Commands, c)
+	}
+	p.mu.Unlock()
+
+	if len(pending) > 0 {
+		rendered := make([]string, len(pending))
+		for i, item := range pending {
+			rendered[i] = ProcessCarriageReturns(item.raw)
+			d.Commands[item.pos].Log = rendered[i]
+		}
+		p.mu.Lock()
+		for i, item := range pending {
+			if pc, ok := p.commands[item.idx]; ok && pc.ver == item.ver {
+				pc.cachedLog = rendered[i]
+				pc.cachedVer = item.ver
+				pc.hasCache = true
+			}
+		}
+		p.mu.Unlock()
 	}
 	return d
 }

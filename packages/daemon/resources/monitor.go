@@ -61,8 +61,9 @@ type Monitor struct {
 	cpu  cpuBusy
 
 	// sampleMu serializes process sampling, which owns the previous CPU readings.
-	sampleMu sync.Mutex
-	marks    map[int]cpuMark
+	sampleMu       sync.Mutex
+	marks          map[int]cpuMark
+	marksLastPrune time.Time
 
 	// machineMu serializes machine status refreshes so concurrent callers share one.
 	machineMu sync.Mutex
@@ -250,10 +251,13 @@ func (m *Monitor) Usage(ctx context.Context) ([]protocol.ResourceUsage, error) {
 	for _, p := range procs {
 		m.marks[p.PID] = cpuMark{cpu: p.CPUTime, elapsed: p.Elapsed, at: now}
 	}
-	for pid, mk := range m.marks {
-		if now.Sub(mk.at) > cpuMarkTTL {
-			delete(m.marks, pid)
+	if len(m.marks) > 0 && (m.marksLastPrune.IsZero() || now.Sub(m.marksLastPrune) >= 30*time.Second) {
+		for pid, mk := range m.marks {
+			if now.Sub(mk.at) > cpuMarkTTL {
+				delete(m.marks, pid)
+			}
 		}
+		m.marksLastPrune = now
 	}
 	if m.src.Forget != nil {
 		for _, o := range res.gone {
@@ -281,12 +285,24 @@ func (m *Monitor) cpuPercent(p procInfo, now time.Time) float64 {
 
 // Snapshot returns the machine status, every owner's usage and the current pressure notice.
 func (m *Monitor) Snapshot(ctx context.Context) (protocol.ResourcesSnapshot, error) {
-	usage, err := m.Usage(ctx)
+	var (
+		usage   []protocol.ResourceUsage
+		err     error
+		machine protocol.MachineStatus
+		wg      sync.WaitGroup
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		machine = m.MachineStatus(ctx)
+	}()
+	usage, err = m.Usage(ctx)
+	wg.Wait()
 	if err != nil {
 		return protocol.ResourcesSnapshot{}, err
 	}
 	return protocol.ResourcesSnapshot{
-		Machine:     m.MachineStatus(ctx),
+		Machine:     machine,
 		Usage:       usage,
 		Pressure:    m.Pressure(),
 		CollectedAt: time.Now().UTC(),

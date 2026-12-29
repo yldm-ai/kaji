@@ -25,7 +25,10 @@ func WorkingIn(ctx context.Context, dir string, owners []Owner) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	parents := make(map[int]int, len(procs))
+	rootPrefix := root
+	if !strings.HasSuffix(rootPrefix, string(filepath.Separator)) {
+		rootPrefix += string(filepath.Separator)
+	}
 	type found struct {
 		pid  int
 		name string
@@ -35,11 +38,11 @@ func WorkingIn(ctx context.Context, dir string, owners []Owner) (string, error) 
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		if ppid, err := p.PpidWithContext(ctx); err == nil {
-			parents[int(p.Pid)] = int(ppid)
-		}
 		cwd, err := p.CwdWithContext(ctx)
 		if err != nil || cwd == "" {
+			continue
+		}
+		if cwd != root && !strings.HasPrefix(cwd, rootPrefix) {
 			continue
 		}
 		if rel, err := filepath.Rel(root, cwd); err != nil || !filepath.IsLocal(rel) {
@@ -52,6 +55,15 @@ func WorkingIn(ctx context.Context, dir string, owners []Owner) (string, error) 
 		name = strings.TrimPrefix(strings.TrimSuffix(strings.ToLower(name), ".exe"), "-")
 		if !slices.Contains(shells, name) {
 			here = append(here, found{int(p.Pid), name})
+		}
+	}
+	if len(here) == 0 {
+		return "", nil
+	}
+	parents := make(map[int]int, len(procs))
+	for _, p := range procs {
+		if ppid, err := p.PpidWithContext(ctx); err == nil {
+			parents[int(p.Pid)] = int(ppid)
 		}
 	}
 	own := map[int]bool{os.Getpid(): true}

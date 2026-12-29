@@ -252,35 +252,32 @@ func TestReadJSONTokenFieldCacheInvalidation(t *testing.T) {
 	}
 }
 
-func TestParseAntigravityUsageFastMatchesSlow(t *testing.T) {
-	payloads := [][]byte{
-		[]byte(`{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Group A Models","buckets":[{"id":"a1","name":"5h Limit Remaining","window":"5h","remaining_fraction":0.25,"reset_time":"2026-12-30T12:00:00Z"},{"id":"a2","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.8,"reset_time":"1970-01-01T00:00:00Z"},{"id":"a3","name":"Extra Remaining","window":"monthly","disabled":true}]},{"name":"Group B","buckets":[{"id":"b1","name":"Weekly Remaining","window":"weekly","remaining_fraction":null,"disabled":false},{"id":"b2","name":"Weekly Remaining","window":"weekly","remaining_fraction":0.5,"reset_time":"2027-01-04T00:00:00Z"}]}]}}}`),
-		[]byte(`{"status":"ERROR","error":"GEMINI_API_KEY billing"}`),
-		[]byte(`{"status":"SUCCESS"}`),
+func TestParseAntigravityUsageCases(t *testing.T) {
+	validPayload := []byte(`{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Group A Models","buckets":[{"id":"a1","name":"5h Limit Remaining","window":"5h","remaining_fraction":0.25,"reset_time":"2026-12-30T12:00:00Z"},{"id":"a2","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.8,"reset_time":"1970-01-01T00:00:00Z"},{"id":"a3","name":"Extra Remaining","window":"monthly","disabled":true}]},{"name":"Group B","buckets":[{"id":"b1","name":"Weekly Remaining","window":"weekly","remaining_fraction":null,"disabled":false},{"id":"b2","name":"Weekly Remaining","window":"weekly","remaining_fraction":0.5,"reset_time":"2027-01-04T00:00:00Z"}]}]}}}`)
+	metrics, err := parseAntigravityUsage(validPayload)
+	if err != nil {
+		t.Fatalf("valid payload error: %v", err)
 	}
-	for i, p := range payloads {
-		fast, ok, err := parseAntigravityUsageFast(p)
-		if !ok {
-			t.Fatalf("case %d: expected fast path hit", i)
-		}
-		slow, slowErr := parseAntigravityUsageSlow(p)
-		if (err != nil) != (slowErr != nil) {
-			t.Fatalf("case %d: err mismatch fast=%v slow=%v", i, err, slowErr)
-		}
-		if err != nil {
-			if err.Error() != slowErr.Error() {
-				t.Fatalf("case %d: err msg mismatch %q vs %q", i, err.Error(), slowErr.Error())
-			}
-			continue
-		}
-		if len(fast) != len(slow) {
-			t.Fatalf("case %d: len mismatch %d vs %d", i, len(fast), len(slow))
-		}
-		for j := range fast {
-			if fast[j] != slow[j] {
-				t.Fatalf("case %d metric %d mismatch:\nfast=%+v\nslow=%+v", i, j, fast[j], slow[j])
-			}
-		}
+	if len(metrics) != 4 {
+		t.Fatalf("got %d metrics, want 4: %+v", len(metrics), metrics)
+	}
+	if metrics[0].ID != "a1" || metrics[0].UsedPercent != 75 || metrics[0].ResetAt != "2026-12-30T12:00:00Z" {
+		t.Fatalf("metric[0] = %+v", metrics[0])
+	}
+	if metrics[1].ID != "a2" || metrics[1].ResetAt != "" || !metrics[1].Summary {
+		t.Fatalf("metric[1] = %+v", metrics[1])
+	}
+	if metrics[2].ID != "a3" || metrics[2].Summary {
+		t.Fatalf("metric[2] = %+v", metrics[2])
+	}
+	if metrics[3].ID != "b2" || metrics[3].UsedPercent != 50 {
+		t.Fatalf("metric[3] = %+v", metrics[3])
+	}
+	if _, err := parseAntigravityUsage([]byte(`{"status":"ERROR","error":"GEMINI_API_KEY billing"}`)); err != errAntigravityAPIKey {
+		t.Fatalf("api key error = %v, want errAntigravityAPIKey", err)
+	}
+	if _, err := parseAntigravityUsage([]byte(`{"status":"SUCCESS"}`)); err == nil {
+		t.Fatal("expected missing command error")
 	}
 }
 

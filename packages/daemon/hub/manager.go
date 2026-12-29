@@ -26,9 +26,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unsafe"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/google/uuid"
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -389,26 +392,14 @@ func (m *Manager) syncLocalDirectory(req protocol.DirectorySyncRequest) (protoco
 }
 
 type stringArena struct {
-	cur     []byte
 	slabCap int
 }
 
 func (a *stringArena) intern(b []byte) string {
-	n := len(b)
-	if n == 0 {
+	if len(b) == 0 {
 		return ""
 	}
-	if cap(a.cur)-len(a.cur) < n {
-		slab := a.slabCap
-		if slab <= 0 {
-			slab = 32 * 1024
-		}
-		a.cur = make([]byte, 0, max(slab, n))
-	}
-	start := len(a.cur)
-	a.cur = append(a.cur, b...)
-	// Safe because chunks are strictly append-only and never overwritten after interning.
-	return unsafe.String(unsafe.SliceData(a.cur[start:]), n)
+	return string(b)
 }
 
 func foldPathCaseNFD(p string, fold cases.Caser, arena *stringArena, midCache map[string]string, buf1, buf2, buf3 *[]byte) string {
@@ -1902,34 +1893,34 @@ type pushMessage struct {
 }
 
 type expoDismissRequest struct {
-	To               string         `json:"to"`
-	Data             map[string]any `json:"data"`
-	Priority         string         `json:"priority"`
-	ContentAvailable bool           `json:"_contentAvailable"`
+	To               string `json:"to"`
+	Data             any    `json:"data"`
+	Priority         string `json:"priority"`
+	ContentAvailable bool   `json:"_contentAvailable"`
 }
 
 type expoAlertRequest struct {
-	To         string         `json:"to"`
-	Title      string         `json:"title"`
-	Body       string         `json:"body"`
-	Sound      string         `json:"sound"`
-	Priority   string         `json:"priority"`
-	Data       map[string]any `json:"data"`
-	CategoryID string         `json:"categoryId,omitempty"`
+	To         string `json:"to"`
+	Title      string `json:"title"`
+	Body       string `json:"body"`
+	Sound      string `json:"sound"`
+	Priority   string `json:"priority"`
+	Data       any    `json:"data"`
+	CategoryID string `json:"categoryId,omitempty"`
 }
 
 type webhookDismissRequest struct {
-	Token string         `json:"token"`
-	Type  string         `json:"type"`
-	Data  map[string]any `json:"data"`
+	Token string `json:"token"`
+	Type  string `json:"type"`
+	Data  any    `json:"data"`
 }
 
 type webhookAlertRequest struct {
-	Token      string         `json:"token"`
-	Title      string         `json:"title"`
-	Body       string         `json:"body"`
-	Data       map[string]any `json:"data"`
-	CategoryID string         `json:"categoryId,omitempty"`
+	Token      string `json:"token"`
+	Title      string `json:"title"`
+	Body       string `json:"body"`
+	Data       any    `json:"data"`
+	CategoryID string `json:"categoryId,omitempty"`
 }
 
 // expoPayload is msg as an Expo push request for token. A dismissal carries no title, body or sound, so it reaches the app silently in the background.
@@ -2015,57 +2006,63 @@ var (
 		return u
 	}()
 	jsonContentTypeVal = []string{"application/json"}
+	pushJSONOpts       = jsonv1.DefaultOptionsV1()
 )
 
-func buildPushBodyTemplate(isExpo bool, msg pushMessage) (prefix, suffix []byte, ok bool) {
-	var sample []byte
-	var err error
-	const sentinel = "__KAJI_PUSH_TOKEN_SENTINEL__"
-	if isExpo {
-		sample, err = json.Marshal(expoWirePayload(sentinel, msg))
-	} else {
-		sample, err = json.Marshal(webhookWirePayload(sentinel, msg))
+func marshalPushData(data map[string]any) (jsontext.Value, error) {
+	if data == nil {
+		return nil, nil
 	}
-	if err != nil {
-		return nil, nil, false
-	}
-	idx := bytes.Index(sample, []byte(`"`+sentinel+`"`))
-	if idx < 0 {
-		return nil, nil, false
-	}
-	return sample[:idx], sample[idx+len(sentinel)+2:], true
-}
-
-func marshalPushToken(dst []byte, token string) ([]byte, error) {
-	simple := true
-	for i := 0; i < len(token); i++ {
-		c := token[i]
-		if c < 0x20 || c >= 0x80 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
-			simple = false
-			break
-		}
-	}
-	if simple {
-		dst = append(dst, '"')
-		dst = append(dst, token...)
-		dst = append(dst, '"')
-		return dst, nil
-	}
-	b, err := json.Marshal(token)
+	raw, err := jsonv2.Marshal(data, pushJSONOpts)
 	if err != nil {
 		return nil, err
 	}
-	return append(dst, b...), nil
+	return jsontext.Value(raw), nil
 }
 
-// expoTicket is the part of Expo's answer to a push that says whether it took the message; the status code is 200 either way.
-type expoTicket struct {
-	Data struct {
-		Status  string `json:"status"`
-		Details struct {
-			Error string `json:"error"`
-		} `json:"details"`
-	} `json:"data"`
+func marshalPushBody(dst *bytes.Buffer, isExpo bool, token string, msg pushMessage, preData jsontext.Value) ([]byte, error) {
+	dst.Reset()
+	var dataField any = msg.data
+	if preData != nil {
+		dataField = preData
+	}
+	var payload any
+	if isExpo {
+		if msg.dismiss {
+			payload = expoDismissRequest{
+				To:               token,
+				Data:             dataField,
+				Priority:         "normal",
+				ContentAvailable: true,
+			}
+		} else {
+			payload = expoAlertRequest{
+				To:         token,
+				Title:      msg.title,
+				Body:       msg.body,
+				Sound:      "default",
+				Priority:   "high",
+				Data:       dataField,
+				CategoryID: msg.categoryID,
+			}
+		}
+	} else {
+		if msg.dismiss {
+			payload = webhookDismissRequest{Token: token, Type: "dismiss", Data: dataField}
+		} else {
+			payload = webhookAlertRequest{
+				Token:      token,
+				Title:      msg.title,
+				Body:       msg.body,
+				Data:       dataField,
+				CategoryID: msg.categoryID,
+			}
+		}
+	}
+	if err := jsonv2.MarshalWrite(dst, payload, pushJSONOpts); err != nil {
+		return nil, err
+	}
+	return dst.Bytes(), nil
 }
 
 // maxExpoAnswer bounds what is read of the answer to one push.
@@ -2073,11 +2070,15 @@ const maxExpoAnswer = 64 << 10
 
 // tookExpoPush reads Expo's answer to a push to token. A token it no longer knows, as after the app was removed, never works again and is forgotten.
 func (m *Manager) tookExpoPush(answer io.Reader, token string) bool {
-	var ticket expoTicket
-	if err := json.NewDecoder(io.LimitReader(answer, maxExpoAnswer)).Decode(&ticket); err != nil || ticket.Data.Status != "error" {
+	raw, err := io.ReadAll(io.LimitReader(answer, maxExpoAnswer))
+	if err != nil || !gjson.ValidBytes(raw) {
 		return true
 	}
-	if ticket.Data.Details.Error == "DeviceNotRegistered" {
+	res := gjson.GetManyBytes(raw, "data.status", "data.details.error")
+	if res[0].String() != "error" {
+		return true
+	}
+	if res[1].String() == "DeviceNotRegistered" {
 		if err := m.UnregisterPushDevice(token); err != nil {
 			log.Printf("push: forget a device that is no longer registered: %v", err)
 		}
@@ -2098,22 +2099,18 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 	}
 	deliveries := make([]delivery, 0, len(devices))
 	var parsedURLs map[string]*url.URL
-	hasExpo := false
-	hasWebhook := false
 	for _, dev := range devices {
 		if kind != nil && !acceptsPush(dev, *kind) {
 			continue
 		}
 		switch {
 		case isExpoToken(dev.Token):
-			hasExpo = true
 			deliveries = append(deliveries, delivery{
 				parsed: expoPushURL,
 				token:  dev.Token,
 				isExpo: true,
 			})
 		case dev.EndpointURL != "":
-			hasWebhook = true
 			var u *url.URL
 			if parsedURLs != nil {
 				u = parsedURLs[dev.EndpointURL]
@@ -2141,46 +2138,14 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 	if len(deliveries) == 0 {
 		return 0, nil
 	}
-	var expoPref, expoSuff []byte
-	var expoTmplOK bool
-	if hasExpo {
-		expoPref, expoSuff, expoTmplOK = buildPushBodyTemplate(true, msg)
+	preData, err := marshalPushData(msg.data)
+	if err != nil {
+		return 0, nil
 	}
-	var hookPref, hookSuff []byte
-	var hookTmplOK bool
-	if hasWebhook {
-		hookPref, hookSuff, hookTmplOK = buildPushBodyTemplate(false, msg)
-	}
-	sendOne := func(d delivery, bodyBuf []byte, rdr *bytes.Reader, hdr http.Header) ([]byte, bool) {
-		var body []byte
-		if d.isExpo && expoTmplOK {
-			body = append(bodyBuf[:0], expoPref...)
-			var err error
-			body, err = marshalPushToken(body, d.token)
-			if err != nil {
-				return bodyBuf, false
-			}
-			body = append(body, expoSuff...)
-		} else if !d.isExpo && hookTmplOK {
-			body = append(bodyBuf[:0], hookPref...)
-			var err error
-			body, err = marshalPushToken(body, d.token)
-			if err != nil {
-				return bodyBuf, false
-			}
-			body = append(body, hookSuff...)
-		} else {
-			var payload any
-			if d.isExpo {
-				payload = expoWirePayload(d.token, msg)
-			} else {
-				payload = webhookWirePayload(d.token, msg)
-			}
-			var err error
-			body, err = json.Marshal(payload)
-			if err != nil {
-				return bodyBuf, false
-			}
+	sendOne := func(d delivery, bodyBuf *bytes.Buffer, rdr *bytes.Reader, hdr http.Header) bool {
+		body, err := marshalPushBody(bodyBuf, d.isExpo, d.token, msg, preData)
+		if err != nil {
+			return false
 		}
 		rdr.Reset(body)
 		req := (&http.Request{
@@ -2196,7 +2161,7 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 		}).WithContext(ctx)
 		resp, err := m.httpCli.Do(req)
 		if err != nil {
-			return body, false
+			return false
 		}
 		sent := resp.StatusCode >= 200 && resp.StatusCode < 300
 		if sent && d.isExpo {
@@ -2204,12 +2169,14 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 		}
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
-		return body, sent
+		return sent
 	}
 	if len(deliveries) == 1 {
+		var bodyBuf bytes.Buffer
+		bodyBuf.Grow(256)
 		var rdr bytes.Reader
 		hdr := http.Header{"Content-Type": jsonContentTypeVal}
-		if _, ok := sendOne(deliveries[0], nil, &rdr, hdr); ok {
+		if sendOne(deliveries[0], &bodyBuf, &rdr, hdr) {
 			return 1, nil
 		}
 		return 0, nil
@@ -2222,17 +2189,16 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 		wg      sync.WaitGroup
 	)
 	runWorker := func() {
+		var bodyBuf bytes.Buffer
+		bodyBuf.Grow(256)
 		var rdr bytes.Reader
 		hdr := http.Header{"Content-Type": jsonContentTypeVal}
-		bodyBuf := make([]byte, 0, 256)
 		for {
 			idx := int(nextIdx.Add(1) - 1)
 			if idx >= len(deliveries) {
 				return
 			}
-			var ok bool
-			bodyBuf, ok = sendOne(deliveries[idx], bodyBuf, &rdr, hdr)
-			if ok {
+			if sendOne(deliveries[idx], &bodyBuf, &rdr, hdr) {
 				sent.Add(1)
 			}
 		}
