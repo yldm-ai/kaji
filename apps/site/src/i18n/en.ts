@@ -282,6 +282,8 @@ export const en = {
       forward: "Use a port of another computer on this one.",
       mirror: "Copy a remote session's files into a local checkout as it works.",
       tunnel: "Put a local port on a public web address.",
+      simulator:
+        "Start and operate iOS simulators, Android emulators and Tinydroid on a computer whose remote desktop is on.",
       start: "Start the background service.",
       status: "Check that it is running.",
       service: "Start it when you log in, on macOS and Linux.",
@@ -346,10 +348,14 @@ export const en = {
         text: "Some things only work with a service you choose, and data then goes to it under its own terms: Tailscale for reaching a computer from elsewhere, a speech service whose address and key you entered, Cloudflare with a token you entered, and web pages you open in the browser of the app. Tailscale's software also sends technical logs about its connection to Tailscale.",
       },
       {
+        title: "Pages you share",
+        text: "You can share a visual from a chat as a web page, on a pages server whose address and key you entered. Your computer then sends the visual, its title and the passcode, if you set one, to that server. Anyone who has the address can open the page, and needs the passcode if there is one. The server keeps the page for the days you chose and deletes it when you stop sharing it or its time is over. It counts views and sets no cookies. To limit how often a passcode is tried or a page is reported, it keeps a visitor's network address for a while, only as a hash made with a secret key. Whoever runs the server can read the pages on it.",
+      },
+      {
         title: "Questions",
         text: "Write to us in the issues of the project on GitHub. They are public, so leave out anything personal.",
       },
     ],
-    updated: "Last changed on 27 December 2026. Kaji is made by YLDM Co., Ltd.",
+    updated: "Last changed on 29 December 2026. Kaji is made by YLDM Co., Ltd.",
   },
 } as const;
