@@ -167,7 +167,9 @@ func blitFrame(dst *image.RGBA, y int, src image.Image) {
 func decodeSegments(segments []Segment) ([]image.Image, error) {
 	frames := make([]image.Image, len(segments))
 	if len(segments) == 1 {
-		img, err := png.Decode(bytes.NewReader(segments[0].PNG))
+		var rd bytes.Reader
+		rd.Reset(segments[0].PNG)
+		img, err := png.Decode(&rd)
 		if err != nil {
 			return nil, err
 		}
@@ -290,7 +292,9 @@ func StitchPNG(segments []Segment, viewportHeight float64) ([]byte, int, int, er
 
 // PNGSize returns a PNG's pixel size.
 func PNGSize(data []byte) (int, int, error) {
-	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	var rd bytes.Reader
+	rd.Reset(data)
+	cfg, err := png.DecodeConfig(&rd)
 	if err != nil {
 		return 0, 0, err
 	}

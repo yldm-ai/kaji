@@ -11,12 +11,41 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo-stage/audio"
 	"github.com/nsgo-dev/nsgo-stage/motion"
 	"github.com/nsgo-dev/nsgo-stage/stage3d"
 	"github.com/nsgo-dev/nsgo/core"
+)
+
+type stagePNGBufferPool struct {
+	pool sync.Pool
+}
+
+func (p *stagePNGBufferPool) Get() *png.EncoderBuffer {
+	if v := p.pool.Get(); v != nil {
+		return v.(*png.EncoderBuffer)
+	}
+	return nil
+}
+
+func (p *stagePNGBufferPool) Put(b *png.EncoderBuffer) {
+	p.pool.Put(b)
+}
+
+var (
+	stagePNGEncoder = png.Encoder{
+		CompressionLevel: png.DefaultCompression,
+		BufferPool:       &stagePNGBufferPool{},
+	}
+	stageBufioPool = sync.Pool{
+		New: func() any {
+			return bufio.NewWriterSize(nil, 256<<10)
+		},
+	}
 )
 
 var (
@@ -69,9 +98,13 @@ func writePNGAtomic(path string, img image.Image) error {
 			_ = os.Remove(tmpName)
 		}
 	}()
-	bw := bufio.NewWriterSize(tmp, 256<<10)
-	enc := png.Encoder{CompressionLevel: png.DefaultCompression}
-	if err := enc.Encode(bw, img); err != nil {
+	bw := stageBufioPool.Get().(*bufio.Writer)
+	bw.Reset(tmp)
+	defer func() {
+		bw.Reset(nil)
+		stageBufioPool.Put(bw)
+	}()
+	if err := stagePNGEncoder.Encode(bw, img); err != nil {
 		_ = tmp.Close()
 		return err
 	}
@@ -167,6 +200,7 @@ func score() audio.Composition {
 }
 
 func drawBackdrop(p *core.Drawing) {
+	p.Ops = slices.Grow(p.Ops, 84)
 	p.SetFillGradient(turntableBGGrad).FillRect(0, 0, 640, 360)
 	p.SetFillColor(turntableGold).FillRect(28, 27, 4, 13)
 	p.SetFillColor(turntableTitleText).FillText("KAJI   /   DESIGN", 41, 38, turntableTitleFont)
