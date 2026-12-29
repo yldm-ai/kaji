@@ -1,8 +1,8 @@
 package orders
 
 import (
-	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -144,32 +144,45 @@ const (
 
 // groupOrders sorts missions into the sections. The order of a section follows when work was ordered, or accepted, and not its progress, so that a row does not move under a finger.
 func groupOrders(items []protocol.BotItem) (out [orderGroups][]protocol.BotItem) {
-	replaced := map[string]bool{}
-	for _, it := range items {
-		if it.Studio.Previous != "" && it.Studio.QueuedAt == nil {
-			replaced[it.Studio.Previous] = true
+	var replaced map[string]struct{}
+	for i := range items {
+		st := items[i].Studio
+		if st.Previous != "" && st.QueuedAt == nil {
+			if replaced == nil {
+				replaced = make(map[string]struct{}, 4)
+			}
+			replaced[st.Previous] = struct{}{}
 		}
 	}
-	for _, it := range items {
+	for i := range items {
+		it := &items[i]
 		phase, group := it.Studio.Phase, ordersQueued
 		switch {
 		case it.Status == protocol.BotItemClosed && phase == "review":
 			group = ordersAccepted
-		case it.Status == protocol.BotItemClosed, phase == "cancelled", phase == "returned", phase == "stopped" && replaced[it.ID]:
+		case it.Status == protocol.BotItemClosed, phase == "cancelled", phase == "returned":
 			group = ordersClosed
-		case phase == "stopped", phase == "queue-error":
+		case phase == "stopped":
+			if _, ok := replaced[it.ID]; ok {
+				group = ordersClosed
+			} else {
+				group = ordersStopped
+			}
+		case phase == "queue-error":
 			group = ordersStopped
 		case it.Status == protocol.BotItemNeedsYou:
 			group = ordersNeedYou
 		case it.Status == protocol.BotItemInProgress:
 			group = ordersWorking
 		}
-		out[group] = append(out[group], it)
+		out[group] = append(out[group], *it)
 	}
 	slices.Reverse(out[ordersNeedYou])
 	slices.Reverse(out[ordersQueued])
 	for _, g := range []orderGroup{ordersAccepted, ordersClosed} {
-		slices.SortStableFunc(out[g], func(a, b protocol.BotItem) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+		if len(out[g]) > 1 {
+			slices.SortStableFunc(out[g], func(a, b protocol.BotItem) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+		}
 	}
 	return out
 }
@@ -198,9 +211,11 @@ func orderBadge(app *state.AppState, it protocol.BotItem) phone.Badge {
 
 // asks reports whether a mission waits for an answer to its session's question rather than for a yes or no.
 func asks(app *state.AppState, it protocol.BotItem) bool {
-	return it.Studio.Phase != "review" && slices.ContainsFunc(app.Sessions.Get(), func(a protocol.SessionSnapshot) bool {
-		return a.ID == it.Studio.ActiveID && len(a.PendingPermissions) == 0 && len(a.PendingQuestions) > 0
-	})
+	if it.Studio.Phase == "review" || it.Studio.ActiveID == "" {
+		return false
+	}
+	a := app.Session(it.Studio.ActiveID)
+	return a != nil && len(a.PendingPermissions) == 0 && len(a.PendingQuestions) > 0
 }
 
 func orderPhase(cx *core.Scope, app *state.AppState, it protocol.BotItem) string {
@@ -271,9 +286,13 @@ func (p OrdersPage) face(it protocol.BotItem, seat int, name string) string {
 }
 
 func seatFace(game *state.StudioState, it protocol.BotItem, seat int, name string) string {
-	id := it.StudioEmployeeID(seat)
-	if i := slices.IndexFunc(game.Staff.Get(), func(e protocol.StudioEmployee) bool { return e.ID == id && id != "" }); i >= 0 {
-		return portraits.Face(game.Staff.Get()[i])
+	if id := it.StudioEmployeeID(seat); id != "" {
+		staff := game.Staff.Get()
+		for i := range staff {
+			if staff[i].ID == id {
+				return portraits.Face(staff[i])
+			}
+		}
 	}
 	room := ""
 	if it.Studio != nil {
@@ -300,7 +319,15 @@ func ordersList(cx *core.Scope, p OrdersPage, leave func()) core.Node {
 		}
 		return true
 	}).Get
-	total := func() int { return len(companydata.OfficeItems(p.Items(), "")) }
+	hasOrders := core.NewMemo(cx, func() bool {
+		g := groups()
+		for i := range g {
+			if len(g[i]) > 0 {
+				return true
+			}
+		}
+		return false
+	}).Get
 	unsent := func() bool { return !phone.Online(app) || game.Busy.Get() }
 	add := func() string { return locales.PhWorkNewTask(cx) }
 	refreshing := core.NewSignal(cx, false)
@@ -355,8 +382,8 @@ func ordersList(cx *core.Scope, p OrdersPage, leave func()) core.Node {
 	section := func(group orderGroup, label func(*core.Scope) string) core.Node {
 		return core.Show{When: func() bool { return len(groups()[group]) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.Group{
-				phone.SectionHeader(cx, func() string { return label(cx) }, func() string { return fmt.Sprint(len(groups()[group])) }),
-				core.View{Children: []core.Node{core.Each(func() []protocol.BotItem { return groups()[group] }, func(it protocol.BotItem) string { return it.ID }, row(group))}},
+				phone.SectionHeader(cx, func() string { return label(cx) }, func() string { return strconv.Itoa(len(groups()[group])) }),
+				core.View{Children: []core.Node{core.EachFunc(func() []protocol.BotItem { return groups()[group] }, func(it protocol.BotItem) string { return it.ID }, workspace.EqualBotItem, row(group))}},
 			}
 		}}
 	}
@@ -366,7 +393,7 @@ func ordersList(cx *core.Scope, p OrdersPage, leave func()) core.Node {
 	rows.OnRefresh, rows.Refreshing = refresh, refreshing.Get
 	return core.View{Style: phone.Fill, Children: []core.Node{
 		phone.PageHeader(cx, func() string { return locales.PhWorkOrders(cx) }, leave, phone.IconButton{TestID: "studio-new-order", Icon: lucide.SquarePen, Tint: colors.Text, Label: add, Disabled: func() bool { return !phone.Online(app) }, OnPress: p.NewOrder}),
-		core.Show{When: func() bool { return total() > 0 }, Then: func(cx *core.Scope) core.Node { return phone.UnderBar(cx, rows) }, Else: func(cx *core.Scope) core.Node {
+		core.Show{When: hasOrders, Then: func(cx *core.Scope) core.Node { return phone.UnderBar(cx, rows) }, Else: func(cx *core.Scope) core.Node {
 			return core.Show{When: game.Ready.Get, Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "studio-orders-empty", Style: phone.Fill, Children: []core.Node{phone.EmptyList(cx, lucide.ClipboardList, func() string { return locales.StudioEmpty(cx) },
 					phone.Button{TestID: "studio-first-order", Text: add, Disabled: func() bool { return !phone.Online(app) }, OnPress: p.NewOrder})}}
@@ -541,7 +568,7 @@ func MissionTeam(cx *core.Scope, game *state.StudioState, it protocol.BotItem, n
 		if session != "" && session == it.Studio.ActiveID && it.Status == protocol.BotItemInProgress {
 			badge = phone.Working
 		}
-		rows = append(rows, phone.OrderBleed(phone.OrderRow{TestID: fmt.Sprintf("studio-npc-%d", i), Avatar: phone.FaceAvatar{Face: func() string { return seatFace(game, it, i, name) }, Badge: func() phone.Badge { return badge }}, Title: func() string { return name }, Detail: role, Selected: func() bool { return i == picked }, OnPress: func() { pick(i) }}))
+		rows = append(rows, phone.OrderBleed(phone.OrderRow{TestID: "studio-npc-" + strconv.Itoa(i), Avatar: phone.FaceAvatar{Face: func() string { return seatFace(game, it, i, name) }, Badge: func() phone.Badge { return badge }}, Title: func() string { return name }, Detail: role, Selected: func() bool { return i == picked }, OnPress: func() { pick(i) }}))
 		if i == picked {
 			if story != nil {
 				rows = append(rows, core.View{Style: core.Style{Padding: core.Edges{Left: phone.TextEdge - phone.Inset, Bottom: 8}}, Children: []core.Node{story}})

@@ -229,7 +229,7 @@ func timelineRowMaxJSONBytes(r *protocol.TimelineRow) (int, bool) {
 		strBytes += len(ho.FromModel) + len(ho.ToModel) + len(ho.Error)
 	}
 	if g := it.Goal; g != nil {
-		strBytes += len(g.Objective) + len(g.Reason)
+		strBytes += len(g.Objective) + len(g.Reason) + len(g.Check)
 	}
 	if ar := it.AutoReview; ar != nil {
 		strBytes += len(ar.Decision) + len(ar.Source) + len(ar.ToolName) +

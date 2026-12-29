@@ -7,10 +7,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"unsafe"
 
-	"github.com/cloudflare/ahocorasick"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -29,17 +27,13 @@ func isURLUnreserved(s string) bool {
 
 // Redactor replaces every registered secret value, and its common encodings, with protocol.RedactedMarker of the secret's name. A nil Redactor redacts nothing.
 type Redactor struct {
-	matcher   *ahocorasick.Matcher
-	patterns  []string // sorted longest-first for deterministic leftmost-longest replacement
-	markers   []string // parallel to patterns
+	replacer  *strings.Replacer // tries the longest form first at every position, so the result is the leftmost and longest
+	patterns  []string          // sorted longest-first for deterministic leftmost-longest replacement
 	byFirst   [256][]int
 	byLast    [256][]int
 	inPattern [256]uint8
 	minLen    int
 	maxLen    int
-
-	replacerOnce sync.Once
-	replacer     *strings.Replacer
 }
 
 // NewRedactor builds the redactor for values by secret name, or nil when there are none. Each value is matched as written, in standard and URL base64 (padded and not) and URL-escaped. Where two forms overlap the longest wins, and where two secrets share a form the first name in order does.
@@ -109,11 +103,9 @@ func newRedactor(values []namedValue) *Redactor {
 	})
 
 	markerByName := make(map[string]string, len(values))
-	markers := make([]string, len(patterns))
+	oldnew := make([]string, 0, len(patterns)*2)
 	r := &Redactor{
-		matcher:  ahocorasick.NewStringMatcher(patterns),
 		patterns: patterns,
-		markers:  markers,
 		minLen:   len(patterns[len(patterns)-1]),
 		maxLen:   len(patterns[0]),
 	}
@@ -124,45 +116,35 @@ func newRedactor(values []namedValue) *Redactor {
 			mk = protocol.RedactedMarker(name)
 			markerByName[name] = mk
 		}
-		markers[i] = mk
+		oldnew = append(oldnew, p, mk)
 		r.byFirst[p[0]] = append(r.byFirst[p[0]], i)
 		r.byLast[p[len(p)-1]] = append(r.byLast[p[len(p)-1]], i)
 		for j := 0; j < len(p); j++ {
 			r.inPattern[p[j]] = 1
 		}
 	}
+	r.replacer = strings.NewReplacer(oldnew...)
 	return r
-}
-
-func (r *Redactor) getReplacer() *strings.Replacer {
-	r.replacerOnce.Do(func() {
-		oldnew := make([]string, 0, len(r.patterns)*2)
-		for i, p := range r.patterns {
-			oldnew = append(oldnew, p, r.markers[i])
-		}
-		r.replacer = strings.NewReplacer(oldnew...)
-	})
-	return r.replacer
 }
 
 // Redact returns s with every secret value masked.
 func (r *Redactor) Redact(s string) string {
-	if r == nil || len(s) < r.minLen {
+	if r == nil || !r.contains(s) {
 		return s
 	}
-	sb := unsafe.Slice(unsafe.StringData(s), len(s))
-	if !r.matcher.Contains(sb) {
-		return s
+	return r.replacer.Replace(s)
+}
+
+// contains reports whether s holds a whole secret value. The replacer copies a text without any, and most texts have none.
+func (r *Redactor) contains(s string) bool {
+	for i := 0; i <= len(s)-r.minLen; i++ {
+		for _, idx := range r.byFirst[s[i]] {
+			if strings.HasPrefix(s[i:], r.patterns[idx]) {
+				return true
+			}
+		}
 	}
-	hits := r.matcher.MatchThreadSafe(sb)
-	if len(hits) == 0 {
-		return s
-	}
-	if len(hits) == 1 {
-		idx := hits[0]
-		return strings.ReplaceAll(s, r.patterns[idx], r.markers[idx])
-	}
-	return r.getReplacer().Replace(s)
+	return false
 }
 
 // isCleanPiece reports whether s contains no complete secret pattern and no trailing proper prefix
@@ -172,7 +154,7 @@ func (r *Redactor) isCleanPiece(s string) bool {
 	if n == 0 {
 		return true
 	}
-	if n >= r.minLen && r.matcher.Contains(unsafe.Slice(unsafe.StringData(s), n)) {
+	if r.contains(s) {
 		return false
 	}
 	if r.inPattern[s[n-1]] == 0 {
@@ -383,7 +365,6 @@ func (r *Redactor) ValueStart(s string, i int) int {
 		return i
 	}
 	n := len(s)
-	sb := unsafe.Slice(unsafe.StringData(s), n)
 	for {
 		if i <= 0 || r.inPattern[s[i]] == 0 || r.inPattern[s[i-1]] == 0 {
 			return i
@@ -396,7 +377,7 @@ func (r *Redactor) ValueStart(s string, i int) int {
 			}
 		}
 		end := min(n, i+r.maxLen-1)
-		if end-start < r.minLen || !r.matcher.Contains(sb[start:end]) {
+		if !r.contains(s[start:end]) {
 			return i
 		}
 		moved := false

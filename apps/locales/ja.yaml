@@ -3135,6 +3135,10 @@ arenaCheckPassed:
   message: "チェック成功"
 arenaCheckFailed:
   message: "チェック失敗"
+arenaCheckTimedOut:
+  message: "チェックがタイムアウト"
+arenaCheckNotStarted:
+  message: "チェックを開始できず"
 arenaCheckAgain:
   message: "もう一度チェック"
 arenaKept:

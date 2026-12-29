@@ -101,8 +101,8 @@ func TestTargetOverSSH(t *testing.T) {
 	t.Setenv("KAJI_HOME", "")
 	for host, remote := range map[string]bool{host: true, "ssh://dev@localhost:2222": true, "127.0.0.1:6767": false} {
 		t.Setenv("KAJI_HOST", host)
-		if got := targetsRemoteHost(); got != remote {
-			t.Errorf("targetsRemoteHost with %s = %v", host, got)
+		if got := TargetsRemoteHost(); got != remote {
+			t.Errorf("TargetsRemoteHost with %s = %v", host, got)
 		}
 	}
 }

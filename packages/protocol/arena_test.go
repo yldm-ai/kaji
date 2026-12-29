@@ -11,13 +11,15 @@ func TestArenaStandings(t *testing.T) {
 		{Entries: []ArenaEntry{{Provider: "claude", Model: "opus", Kept: true, Check: ArenaCheckPassed}, {Provider: "codex", Check: ArenaCheckFailed}}},
 		{Entries: []ArenaEntry{{Provider: "claude", Model: "opus", Check: ArenaCheckRunning}, {Provider: "codex", Kept: true, Check: ArenaCheckPassed}}},
 		{Entries: []ArenaEntry{{Provider: "claude", Model: "opus"}, {Provider: "claude", Model: "haiku", Kept: true}}},
+		// A check without a verdict counts for nobody.
+		{Entries: []ArenaEntry{{Provider: "codex", Check: ArenaCheckTimedOut}, {Provider: "claude", Model: "haiku", Kept: true, Check: ArenaCheckNotStarted}}},
 		// Alone, an entry beat nobody.
 		{Entries: []ArenaEntry{{Provider: "gemini", Kept: true}}},
 	}
 	want := []ArenaStanding{
-		{Provider: "claude", Model: "haiku", Entered: 1, Kept: 1},
-		{Provider: "codex", Entered: 2, Kept: 1, Checked: 2, Passed: 1},
+		{Provider: "claude", Model: "haiku", Entered: 2, Kept: 2},
 		{Provider: "claude", Model: "opus", Entered: 3, Kept: 1, Checked: 1, Passed: 1},
+		{Provider: "codex", Entered: 3, Kept: 1, Checked: 2, Passed: 1},
 	}
 	if got := ArenaStandings(results); !reflect.DeepEqual(got, want) {
 		t.Fatalf("standings\n got %+v\nwant %+v", got, want)

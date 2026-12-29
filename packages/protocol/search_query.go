@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"bytes"
 	"fmt"
 	"path"
 	"slices"
@@ -10,7 +11,6 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-	"unsafe"
 
 	"github.com/bmatcuk/doublestar/v4"
 	"golang.org/x/text/cases"
@@ -151,9 +151,9 @@ func ParseSearchQuery(q string, now time.Time) (SearchQuery, []SearchWarning) {
 
 	// Pre-count per-bucket upper bounds so all slice fields share a single backing []string allocation.
 	var (
-		nTerms, nExclude, nKinds, nProviders, nModels, nStatuses int
+		nTerms, nExclude, nKinds, nProviders, nModels, nStatuses    int
 		nWorkspaces, nProjects, nLabels, nParents, nFiles, nCommits int
-		fieldNames [16]string
+		fieldNames                                                  [16]string
 	)
 	var extraFields []string
 	if len(toks) > len(fieldNames) {
@@ -931,17 +931,68 @@ func writeCollapsedWhitespace(b *strings.Builder, s string) {
 	}
 }
 
-// collapseWhitespace collapses Unicode whitespace runs into single spaces and trims ends in one pass.
-func collapseWhitespace(s string) string {
-	return collapseWhitespaceOwned(s, false)
+// writeCollapsedWhitespaceBytes writes s with Unicode whitespace runs collapsed to single spaces and ends trimmed.
+func writeCollapsedWhitespaceBytes(b *strings.Builder, s []byte) {
+	inSpace := true
+	started := false
+	i := 0
+	for i < len(s) {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			if isASCIISpace(c) {
+				inSpace = true
+				i++
+				continue
+			}
+			runStart := i
+			i++
+			for i < len(s) && s[i] < utf8.RuneSelf && !isASCIISpace(s[i]) {
+				i++
+			}
+			if started && inSpace {
+				b.WriteByte(' ')
+			}
+			started = true
+			b.Write(s[runStart:i])
+			inSpace = false
+			continue
+		}
+		r, sz := utf8.DecodeRune(s[i:])
+		if unicode.IsSpace(r) {
+			inSpace = true
+			i += sz
+			continue
+		}
+		runStart := i
+		i += sz
+		for i < len(s) {
+			if s[i] < utf8.RuneSelf {
+				if isASCIISpace(s[i]) {
+					break
+				}
+				i++
+				continue
+			}
+			nr, nsz := utf8.DecodeRune(s[i:])
+			if unicode.IsSpace(nr) {
+				break
+			}
+			i += nsz
+		}
+		if started && inSpace {
+			b.WriteByte(' ')
+		}
+		started = true
+		b.Write(s[runStart:i])
+		inSpace = false
+	}
 }
 
-func collapseWhitespaceOwned(s string, mustCopy bool) string {
+// collapseWhitespace collapses Unicode whitespace runs into single spaces and trims ends in one pass.
+func collapseWhitespace(s string) string {
 	if s == "" {
 		return ""
 	}
-	// Fast path for pure ASCII: return s with zero allocations when already collapsed and trimmed
-	// (unless mustCopy is set because s aliases a mutable pooled byte slice), otherwise collapse in a single byte copy.
 	ascii := true
 	needsChange := false
 	prevSpace := true
@@ -965,13 +1016,10 @@ func collapseWhitespaceOwned(s string, mustCopy bool) string {
 			needsChange = true
 		}
 		if !needsChange {
-			if mustCopy {
-				return string([]byte(s))
-			}
 			return s
 		}
-		dst := make([]byte, len(s))
-		w := 0
+		var b strings.Builder
+		b.Grow(len(s))
 		inSpace := true
 		for i := 0; i < len(s); i++ {
 			c := s[i]
@@ -979,15 +1027,13 @@ func collapseWhitespaceOwned(s string, mustCopy bool) string {
 				inSpace = true
 				continue
 			}
-			if w > 0 && inSpace {
-				dst[w] = ' '
-				w++
+			if b.Len() > 0 && inSpace {
+				b.WriteByte(' ')
 			}
 			inSpace = false
-			dst[w] = c
-			w++
+			b.WriteByte(c)
 		}
-		return unsafe.String(unsafe.SliceData(dst), w)
+		return b.String()
 	}
 	var b strings.Builder
 	b.Grow(len(s))
@@ -999,7 +1045,52 @@ func collapseWhitespaceBytes(s []byte) string {
 	if len(s) == 0 {
 		return ""
 	}
-	return collapseWhitespaceOwned(unsafe.String(unsafe.SliceData(s), len(s)), true)
+	ascii := true
+	needsChange := false
+	prevSpace := true
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+		if isASCIISpace(c) {
+			if prevSpace || c != ' ' {
+				needsChange = true
+			}
+			prevSpace = true
+		} else {
+			prevSpace = false
+		}
+	}
+	if ascii {
+		if prevSpace {
+			needsChange = true
+		}
+		if !needsChange {
+			return string(s)
+		}
+		var b strings.Builder
+		b.Grow(len(s))
+		inSpace := true
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if isASCIISpace(c) {
+				inSpace = true
+				continue
+			}
+			if b.Len() > 0 && inSpace {
+				b.WriteByte(' ')
+			}
+			inSpace = false
+			b.WriteByte(c)
+		}
+		return b.String()
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	writeCollapsedWhitespaceBytes(&b, s)
+	return b.String()
 }
 
 // NormalizeSearchText is the form both the search index and queries are compared in: compatibility-decomposed, accents removed, Unicode case-folded and with whitespace runs collapsed to one space, so "Café" and "cafe" match.
@@ -1037,8 +1128,8 @@ func NormalizeSearchText(s string) string {
 		if !needsChange {
 			return s
 		}
-		dst := make([]byte, len(s))
-		w := 0
+		var b strings.Builder
+		b.Grow(len(s))
 		inSpace := true
 		for i := 0; i < len(s); i++ {
 			c := s[i]
@@ -1046,18 +1137,16 @@ func NormalizeSearchText(s string) string {
 				inSpace = true
 				continue
 			}
-			if w > 0 && inSpace {
-				dst[w] = ' '
-				w++
+			if b.Len() > 0 && inSpace {
+				b.WriteByte(' ')
 			}
 			inSpace = false
 			if c >= 'A' && c <= 'Z' {
 				c += 'a' - 'A'
 			}
-			dst[w] = c
-			w++
+			b.WriteByte(c)
 		}
-		return unsafe.String(unsafe.SliceData(dst), w)
+		return b.String()
 	}
 
 	sc := getSearchNormScratch()
@@ -1136,9 +1225,10 @@ func SearchSnippet(text string, terms []string, maxRunes int) string {
 			putSearchNormScratch(foldSc)
 		}
 		if len(normBuf) > 0 {
-			normalized := unsafe.String(unsafe.SliceData(normBuf), len(normBuf))
+			var sepBuf [64]byte
 			for _, t := range terms {
-				if idx := strings.Index(normalized, t); idx >= 0 {
+				sep := append(sepBuf[:0], t...)
+				if idx := bytes.Index(normBuf, sep); idx >= 0 {
 					orig := int(from[idx])
 					if at < 0 || orig < at {
 						at = orig

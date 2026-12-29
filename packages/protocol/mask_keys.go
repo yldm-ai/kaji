@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"regexp"
 	"strings"
+	"sync"
+
+	"github.com/cloudflare/ahocorasick"
 )
 
 // keyShapes are access keys that say by their shape what they are. The second group is the key, the first what stands before it: nothing that belongs to a longer word, or an escape of JSON.
@@ -32,12 +35,125 @@ const (
 	MaskedPrivateKey = "PRIVATE_KEY"
 )
 
+// keyAnchorPatterns lists the minimal literal substrings required by every branch of
+// keyShapes, privateKeys, keyBegins, and privateKeyBegins. If none appear in a text,
+// no access key, PEM private key, or partial trailing key prefix can match.
+var keyAnchorPatterns = []string{
+	"sk-",
+	"k_live_",
+	"k_test_",
+	"xox",
+	"gho_",
+	"ghp_",
+	"ghs_",
+	"ghu_",
+	"ghr_",
+	"github_pat_",
+	"glpat-",
+	"lin_api_",
+	"AKIA",
+	"ASIA",
+	"AIza",
+	"npm_",
+	"hf_",
+	":AA",
+	"eyJ",
+	"-----BEGIN ",
+}
+
 var (
 	maskedKeyMarker      = RedactedMarker(MaskedKey)
 	maskedPrivateKeyRepl = "${1}" + RedactedMarker(MaskedPrivateKey) + "${2}"
 	privateKeyBytes      = []byte("PRIVATE KEY-----")
 	isKeyLetterByte      = buildKeyLetterTable()
+	keyAnchorMaxLen      = maxPatternLen(keyAnchorPatterns)
+	keyAnchorMatcher     = sync.OnceValue(func() *ahocorasick.Matcher {
+		return ahocorasick.NewStringMatcher(keyAnchorPatterns)
+	})
 )
+
+func maxPatternLen(patterns []string) int {
+	m := 0
+	for _, p := range patterns {
+		if len(p) > m {
+			m = len(p)
+		}
+	}
+	return m
+}
+
+// ahocorasickContainsString reports whether m matches any pattern in s with zero heap allocations
+// and without unsafe, copying into tiered stack buffers (with chunk overlap for long strings).
+func ahocorasickContainsString(m *ahocorasick.Matcher, s string, maxPatLen int) bool {
+	if len(s) == 0 {
+		return false
+	}
+	if len(s) <= 256 {
+		var buf [256]byte
+		n := copy(buf[:], s)
+		return m.Contains(buf[:n])
+	}
+	if len(s) <= 2048 {
+		var buf [2048]byte
+		n := copy(buf[:], s)
+		return m.Contains(buf[:n])
+	}
+	const chunkSize = 4096
+	var buf [chunkSize]byte
+	step := chunkSize - max(maxPatLen-1, 0)
+	for off := 0; off < len(s); off += step {
+		end := min(off+chunkSize, len(s))
+		n := copy(buf[:], s[off:end])
+		if m.Contains(buf[:n]) {
+			return true
+		}
+		if end == len(s) {
+			break
+		}
+	}
+	return false
+}
+
+// ahocorasickContainsStringFoldASCII reports whether m (built from lowercase ASCII patterns)
+// matches any pattern in s case-insensitively on ASCII bytes, with zero heap allocations.
+func ahocorasickContainsStringFoldASCII(m *ahocorasick.Matcher, s string, maxPatLen int) bool {
+	if len(s) == 0 {
+		return false
+	}
+	lowerCopy := func(dst []byte, src string) int {
+		for i := 0; i < len(src); i++ {
+			c := src[i]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			dst[i] = c
+		}
+		return len(src)
+	}
+	if len(s) <= 256 {
+		var buf [256]byte
+		n := lowerCopy(buf[:], s)
+		return m.Contains(buf[:n])
+	}
+	const chunkSize = 4096
+	var buf [chunkSize]byte
+	step := chunkSize - max(maxPatLen-1, 0)
+	for off := 0; off < len(s); off += step {
+		end := min(off+chunkSize, len(s))
+		n := lowerCopy(buf[:], s[off:end])
+		if m.Contains(buf[:n]) {
+			return true
+		}
+		if end == len(s) {
+			break
+		}
+	}
+	return false
+}
+
+func containsKeyAnchor(s string) bool {
+	return ahocorasickContainsString(keyAnchorMatcher(), s, keyAnchorMaxLen)
+}
 
 func buildKeyLetterTable() [256]bool {
 	var t [256]bool
@@ -49,6 +165,9 @@ func buildKeyLetterTable() [256]bool {
 
 // MaskKeys replaces access keys and private keys that show by their shape with RedactedMarker, in text that leaves Kaji. It takes plain text and JSON, which stays valid. A key without a known shape, such as a password, passes: saved secrets are what the daemon knows by value.
 func MaskKeys(text string) string {
+	if !containsKeyAnchor(text) {
+		return text
+	}
 	if strings.Contains(text, "PRIVATE KEY-----") {
 		text = privateKeys.ReplaceAllString(text, maskedPrivateKeyRepl)
 	}
@@ -57,6 +176,9 @@ func MaskKeys(text string) string {
 
 // MaskKeysBytes is MaskKeys on a byte slice, returning data unchanged with zero allocations when no access key or private key is present.
 func MaskKeysBytes(data []byte) []byte {
+	if len(data) == 0 || !keyAnchorMatcher().Contains(data) {
+		return data
+	}
 	hasPEM := bytes.Contains(data, privateKeyBytes)
 	if !hasPEM && !keyShapes.Match(data) {
 		return data
@@ -127,6 +249,9 @@ var (
 
 // MaskGrowingText is MaskKeys for a text that is still being written. A word at its end that may become a key, and a private key without its last line, are left out until the rest is there.
 func MaskGrowingText(text string) string {
+	if !containsKeyAnchor(text) {
+		return text
+	}
 	if at := strings.LastIndex(text, "-----BEGIN "); at >= 0 && privateKeyBegins.MatchString(text[at:]) {
 		text = text[:at]
 	}
@@ -134,7 +259,7 @@ func MaskGrowingText(text string) string {
 	for word > 0 && isKeyLetterByte[text[word-1]] {
 		word--
 	}
-	if tail := text[word:]; len(tail) >= 3 {
+	if tail := text[word:]; len(tail) >= 3 && containsKeyAnchor(tail) {
 		if at := keyBegins.FindStringSubmatchIndex(tail); at != nil {
 			text = text[:word+at[2]]
 		}

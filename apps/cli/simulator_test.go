@@ -152,6 +152,20 @@ func TestSimulatorCommands(t *testing.T) {
 	if out, err := run("install", "iPad", apk); err != nil || out != "Success\n" || sims.installed != 1 {
 		t.Fatalf("install = %q, %v, installed=%d", out, err, sims.installed)
 	}
+	big := filepath.Join(t.TempDir(), "big-debug.apk")
+	if err := os.WriteFile(big, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(big, 11<<20); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run("install", "iPad", big); err != nil || out != "Success\n" || sims.installed != 2 {
+		t.Fatalf("install of a large file on this computer = %q, %v, installed=%d", out, err, sims.installed)
+	}
+	// Its path means nothing to a daemon on another computer.
+	if _, err := runCLI(t, "--host", "192.0.2.1:6767", "simulator", "install", "iPad", big); err == nil || !strings.Contains(err.Error(), "big-debug.apk has 11 MB") {
+		t.Fatalf("install of a large file on another computer: %v", err)
+	}
 	if out, err := run("logcat", "iPad", "--package", "com.example.debug", "--lines", "50"); err != nil || out != "I Demo: hello\n" || sims.lastLogcat.Package != "com.example.debug" || sims.lastLogcat.Lines != 50 {
 		t.Fatalf("logcat = %q, %v, req=%+v", out, err, sims.lastLogcat)
 	}

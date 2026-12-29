@@ -137,7 +137,14 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 			d.sendSessionReply(client, protocol.MsgSessionGoalSetResp, sm.RequestID, nil, err)
 			return true
 		}
-		snap, err := d.sessions.SetGoal(req)
+		var snap protocol.SessionSnapshot
+		var err error
+		if req.Check != "" {
+			err = mayCheck(client, "a goal's")
+		}
+		if err == nil {
+			snap, err = d.sessions.SetGoal(req)
+		}
 		d.replyGoal(client, protocol.MsgSessionGoalSetResp, sm.RequestID, snap, err)
 		return true
 	case protocol.MsgSessionGoalUpdateReq:
@@ -146,7 +153,14 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 			d.sendSessionReply(client, protocol.MsgSessionGoalUpdateResp, sm.RequestID, nil, err)
 			return true
 		}
-		snap, err := d.sessions.UpdateGoal(req)
+		var snap protocol.SessionSnapshot
+		var err error
+		if req.Check != nil {
+			err = mayCheck(client, "a goal's")
+		}
+		if err == nil {
+			snap, err = d.sessions.UpdateGoal(req)
+		}
 		d.replyGoal(client, protocol.MsgSessionGoalUpdateResp, sm.RequestID, snap, err)
 		return true
 	case protocol.MsgSessionProgressReportReq:

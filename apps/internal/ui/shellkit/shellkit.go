@@ -364,7 +364,7 @@ func SuggestionList(cx *core.Scope, app *state.AppState, onAdded func()) core.No
 					return theme.Textf(func() string { return locales.ShellNoSuggestions(cx) }, 12, ui.Regular, colors.Muted)
 				},
 			},
-			core.Each(sh.ProjectSuggestions.Get, func(s protocol.ProjectSuggestion) string { return s.RootPath },
+			core.EachFunc(sh.ProjectSuggestions.Get, func(s protocol.ProjectSuggestion) string { return s.RootPath }, EqualProjectSuggestion,
 				func(cx *core.Scope, item func() protocol.ProjectSuggestion, _ func() int) core.Node {
 					return core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(6, 8), CornerRadius: 8, BorderWidth: 1},
@@ -419,6 +419,15 @@ func SuggestionList(cx *core.Scope, app *state.AppState, onAdded func()) core.No
 			},
 		},
 	}
+}
+
+// EqualProjectSuggestion reports whether two ProjectSuggestion values are identical.
+func EqualProjectSuggestion(a, b protocol.ProjectSuggestion) bool {
+	return a.RootPath == b.RootPath &&
+		a.DisplayName == b.DisplayName &&
+		a.SessionCount == b.SessionCount &&
+		a.LastActivityAt == b.LastActivityAt &&
+		slices.Equal(a.ProviderIDs, b.ProviderIDs)
 }
 
 // --- Project shared directories (Orca Worktree Shared Paths) ---

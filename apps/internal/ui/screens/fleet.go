@@ -638,7 +638,11 @@ func ArenaCheckBadge(cx *core.Scope, check *protocol.ArenaCheck) (string, ui.Bad
 	if check == nil {
 		return "", ui.BadgeNeutral
 	}
-	switch check.Status {
+	switch check.Outcome() {
+	case protocol.ArenaCheckTimedOut:
+		return locales.ArenaCheckTimedOut(cx), ui.BadgeWarn
+	case protocol.ArenaCheckNotStarted:
+		return locales.ArenaCheckNotStarted(cx), ui.BadgeWarn
 	case protocol.ArenaCheckRunning:
 		return locales.ArenaCheckRunning(cx), ui.BadgeAccent
 	case protocol.ArenaCheckPassed:

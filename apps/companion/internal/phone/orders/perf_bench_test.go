@@ -127,3 +127,57 @@ func TestPass12ControlEmployeeEqualParity(t *testing.T) {
 		t.Errorf("equalControlEmployee(diff) = %v, want %v", got, want)
 	}
 }
+
+func BenchmarkGroupOrders100(b *testing.B) {
+	now := time.Now().UTC()
+	items := make([]protocol.BotItem, 100)
+	for i := range items {
+		phase := "working"
+		status := protocol.BotItemInProgress
+		switch i % 5 {
+		case 0:
+			status, phase = protocol.BotItemNeedsYou, "review"
+		case 1:
+			status, phase = protocol.BotItemClosed, "review"
+		case 2:
+			status, phase = protocol.BotItemWaiting, "stopped"
+		case 3:
+			status, phase = protocol.BotItemClosed, "cancelled"
+		}
+		items[i] = protocol.BotItem{
+			ID:        fmt.Sprintf("item-%03d", i),
+			Title:     fmt.Sprintf("Order %d", i),
+			Status:    status,
+			UpdatedAt: now.Add(-time.Duration(i) * time.Minute),
+			Studio:    &protocol.StudioMission{Phase: phase, Lead: "Mira"},
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		out := groupOrders(items)
+		if len(out[ordersNeedYou]) == 0 {
+			b.Fatal("empty")
+		}
+	}
+}
+
+func BenchmarkOrderAsks500Sessions(b *testing.B) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	b.Cleanup(cx.Dispose)
+	app := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+	sessions := make([]protocol.SessionSnapshot, 500)
+	for i := range sessions {
+		sessions[i] = protocol.SessionSnapshot{ID: fmt.Sprintf("se-%03d", i)}
+	}
+	sessions[490].PendingQuestions = []protocol.SessionQuestionRequest{{ID: "q1"}}
+	app.Sessions.Set(sessions)
+	it := protocol.BotItem{ID: "item-1", Status: protocol.BotItemNeedsYou, Studio: &protocol.StudioMission{Phase: "working", ActiveID: "se-490"}}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		if !asks(app, it) {
+			b.Fatal("expected true")
+		}
+	}
+}

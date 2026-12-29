@@ -200,6 +200,10 @@ func arenaCheckText(c *protocol.ArenaCheck) string {
 		return "-"
 	case c.Status == "":
 		return "waiting"
+	case c.Unfinished == protocol.ArenaCheckTimedOut:
+		return "timed out"
+	case c.Unfinished == protocol.ArenaCheckNotStarted:
+		return "did not start"
 	case c.Status == protocol.ArenaCheckFailed && c.ExitCode > 0:
 		return fmt.Sprintf("failed (exit %d)", c.ExitCode)
 	}
@@ -249,7 +253,10 @@ func newArenaCheckCmd() *cobra.Command {
 							}
 							fmt.Println(arenaCheckText(c))
 						})
-						if c.Status != protocol.ArenaCheckPassed {
+						switch {
+						case c.Unfinished != "":
+							return fmt.Errorf("the check of %s %s", ws.Title, arenaCheckText(c))
+						case c.Status != protocol.ArenaCheckPassed:
 							return fmt.Errorf("the check of %s failed", ws.Title)
 						}
 						return nil

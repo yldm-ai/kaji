@@ -152,26 +152,6 @@ type historyBar struct {
 	Share float32
 }
 
-// appendDateOnly appends YYYY-MM-DD without time.Format layout parsing.
-func appendDateOnly(b []byte, t time.Time) []byte {
-	y, m, d := t.Date()
-	if y >= 0 && y < 10000 {
-		b = append(b,
-			byte('0'+(y/1000)%10),
-			byte('0'+(y/100)%10),
-			byte('0'+(y/10)%10),
-			byte('0'+y%10),
-		)
-	} else {
-		b = strconv.AppendInt(b, int64(y), 10)
-	}
-	return append(b, '-',
-		byte('0'+int(m)/10), byte('0'+int(m)%10),
-		'-',
-		byte('0'+d/10), byte('0'+d%10),
-	)
-}
-
 func addHistoryRow(t *protocol.UsageTotal, r *protocol.UsageHistoryRow) {
 	t.Turns += r.Turns
 	t.InputTokens += r.InputTokens
@@ -220,7 +200,7 @@ func historyBars(v *state.UsageHistoryView) []historyBar {
 		startsUnix[i] = u
 		bars[i].Start, bars[i].Month = at, v.Months
 		dateOff[i] = len(dateBuf)
-		dateBuf = appendDateOnly(dateBuf, at)
+		dateBuf = at.AppendFormat(dateBuf, time.DateOnly)
 		if i > 0 && u <= startsUnix[i-1] {
 			sorted = false
 		}
@@ -351,7 +331,7 @@ func historyChart(cx *core.Scope, h *state.UsageHistoryState) core.Node {
 				return core.Style{BorderColors: core.EdgeColors{Top: colors.Line(), Bottom: colors.Border()}}
 			},
 			Children: []core.Node{
-				core.Each(bars.Get, func(b historyBar) string { return b.dateKey }, func(cx *core.Scope, bar func() historyBar, _ func() int) core.Node {
+				core.EachFunc(bars.Get, func(b historyBar) string { return b.dateKey }, equalHistoryBar, func(cx *core.Scope, bar func() historyBar, _ func() int) core.Node {
 					id := bar().dateKey
 					say := func() string { return historyBarText(cx, bar()) }
 					return ui.Tooltip{TestID: "usage-history-tip-" + id, TextFunc: say, Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Trigger: core.View{

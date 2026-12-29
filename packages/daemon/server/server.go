@@ -723,6 +723,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.scheduleSnoozeWake()
 	d.wireWorkflowHooks()
 	d.arenaChecks = startArenaChecks(d)
+	d.sessions.SetGoalCheckRunner(d.runGoalCheck)
 	d.gc = newCollector(cfgMgr.HomeDir())
 	cut := d.sessions.TakeCutTurns()
 	d.startEventHooks(cut)
@@ -1564,6 +1565,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			WholeTurnTimeline:        true,
 			ScheduleOnce:             true,
 			ArenaChecks:              true,
+			GoalChecks:               true,
 			DaemonLifecycle:          true,
 			StudioProfile:            true,
 			WebhookLog:               true,

@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,8 @@ import (
 
 const (
 	arenaCheckTimeout = 15 * time.Minute
+	// goalCheckTimeout is shorter, since the prompts of the user wait for the end of it.
+	goalCheckTimeout = 10 * time.Minute
 	// arenaCheckOutput is how much of a check's output goes with the workspace to every client.
 	arenaCheckOutput = 2 << 10
 	// maxArenaCheckRuns bounds the checks at a time: the entries of an arena finish close together, and each check may use the whole computer.
@@ -183,7 +186,7 @@ func (c *arenaChecks) start(workspaceID string) {
 			return
 		}
 		started := time.Now()
-		code, output := schedule.RunCheck(ctx, ws.ArenaCheck.Command, ws.Cwd, c.d.workspaceProcessEnv(ws.ID, ws.Cwd), arenaCheckTimeout, arenaCheckOutput)
+		code, output, unfinished := schedule.RunCheck(ctx, ws.ArenaCheck.Command, ws.Cwd, c.d.workspaceProcessEnv(ws.ID, ws.Cwd), arenaCheckTimeout, arenaCheckOutput)
 		// The command has the workspace's secrets, and its output goes to every client.
 		output = c.d.secretRedactor(ws.ID).Redact(output)
 		if ctx.Err() != nil {
@@ -191,7 +194,7 @@ func (c *arenaChecks) start(workspaceID string) {
 		}
 		now := time.Now().UTC()
 		c.set(workspaceID, seq, func(check *protocol.ArenaCheck) {
-			*check = protocol.ArenaCheck{Command: ws.ArenaCheck.Command, Status: protocol.ArenaCheckPassed, ExitCode: code, Output: strings.TrimSpace(output), DurationMs: now.Sub(started).Milliseconds(), FinishedAt: &now}
+			*check = protocol.ArenaCheck{Command: ws.ArenaCheck.Command, Status: protocol.ArenaCheckPassed, ExitCode: code, Unfinished: unfinished, Output: strings.TrimSpace(output), DurationMs: now.Sub(started).Milliseconds(), FinishedAt: &now}
 			if code != 0 {
 				check.Status = protocol.ArenaCheckFailed
 			}
@@ -201,16 +204,25 @@ func (c *arenaChecks) start(workspaceID string) {
 
 // normalizeArenaCheck validates an arena's check command. A command runs on the computer as a terminal's does, so it needs the same permission.
 func normalizeArenaCheck(client *wsClient, command string) (string, error) {
-	command = strings.TrimSpace(command)
-	switch {
-	case command == "":
-		return "", nil
-	case !client.permissions().has(protocol.PermWorkspaceWrite):
-		return "", fmt.Errorf("permission denied: an arena's check runs a command, which requires %s", protocol.PermWorkspaceWrite)
-	case len(command) > protocol.MaxArenaCheckCommand || strings.ContainsRune(command, 0):
-		return "", fmt.Errorf("the check command must be at most %d bytes", protocol.MaxArenaCheckCommand)
+	command, err := protocol.NormalizeCheckCommand(command)
+	if err != nil || command == "" {
+		return "", err
 	}
-	return command, nil
+	return command, mayCheck(client, "an arena's")
+}
+
+// mayCheck refuses a client that sets a check without the permission to run commands.
+func mayCheck(client *wsClient, whose string) error {
+	if !client.permissions().has(protocol.PermWorkspaceWrite) {
+		return fmt.Errorf("permission denied: %s check runs a command, which requires %s", whose, protocol.PermWorkspaceWrite)
+	}
+	return nil
+}
+
+// runGoalCheck runs the check of a session's goal as an arena's runs.
+func (d *Daemon) runGoalCheck(ctx context.Context, snap protocol.SessionSnapshot, command string) session.GoalCheckResult {
+	code, output, unfinished := schedule.RunCheck(ctx, command, snap.Cwd, d.workspaceProcessEnv(snap.WorkspaceID, snap.Cwd), goalCheckTimeout, arenaCheckOutput)
+	return session.GoalCheckResult{ExitCode: code, Output: output, Unfinished: unfinished}
 }
 
 // setArenaCheck gives an entry its check. A rerun of the launch leaves the outcome of the same command alone.
@@ -240,10 +252,12 @@ func (d *Daemon) recordArena(winner protocol.Workspace) error {
 		return err
 	}
 	kept := map[string]bool{winner.ID: true}
+	checks := map[string]string{}
 	for _, r := range results {
 		if r.GroupID == winner.ArenaGroupID {
 			for _, e := range r.Entries {
 				kept[e.WorkspaceID] = kept[e.WorkspaceID] || e.Kept
+				checks[e.WorkspaceID] = e.Check
 			}
 		}
 	}
@@ -266,9 +280,8 @@ func (d *Daemon) recordArena(winner protocol.Workspace) error {
 			continue
 		}
 		entry := protocol.ArenaEntry{WorkspaceID: ws.ID, Provider: first.Provider, Model: first.Model, Kept: kept[ws.ID]}
-		if ws.ArenaCheck != nil {
-			entry.Check = ws.ArenaCheck.Status
-		}
+		// An entry that was archived since then lost its outcome, so the one noted before stays.
+		entry.Check = cmp.Or(ws.ArenaCheck.Outcome(), checks[ws.ID])
 		out.Entries = append(out.Entries, entry)
 	}
 	return d.store.SaveArenaResult(out)

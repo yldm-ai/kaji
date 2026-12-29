@@ -264,7 +264,7 @@ func BenchmarkResetLabel(b *testing.B) {
 	})
 }
 
-func TestParseRFC3339InstantParity(t *testing.T) {
+func TestParseResetAtParity(t *testing.T) {
 	samples := []string{
 		"",
 		"not-a-time",
@@ -285,14 +285,17 @@ func TestParseRFC3339InstantParity(t *testing.T) {
 		"2026-12-26T15:30:00Zextra",
 		"2026-12-26T15:30:00.Z",
 	}
-	for _, s := range samples {
-		want, err := time.Parse(time.RFC3339, s)
-		got, ok := parseRFC3339Instant(s)
-		if ok != (err == nil) {
-			t.Fatalf("parseRFC3339Instant(%q) ok=%v, time.Parse err=%v", s, ok, err)
-		}
-		if ok && !got.Equal(want) {
-			t.Fatalf("parseRFC3339Instant(%q) = %v, want %v", s, got, want)
+	resetAtCache.Store(nil)
+	for pass := range 2 {
+		for _, s := range samples {
+			want, err := time.Parse(time.RFC3339, s)
+			got, ok := ParseResetAt(s)
+			if ok != (err == nil) {
+				t.Fatalf("pass %d: ParseResetAt(%q) ok=%v, time.Parse err=%v", pass, s, ok, err)
+			}
+			if ok && !got.Equal(want) {
+				t.Fatalf("pass %d: ParseResetAt(%q) = %v, want %v", pass, s, got, want)
+			}
 		}
 	}
 }

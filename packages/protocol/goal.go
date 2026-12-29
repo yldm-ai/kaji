@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -67,6 +68,11 @@ type SessionGoal struct {
 	ResetAt *time.Time `json:"resetAt,omitempty"`
 	// RunID is the goal turn running now; a turn with another ID is the user's and is not judged as a goal turn.
 	RunID string `json:"runId,omitempty"`
+	// Check is the command that has to exit with 0 before the daemon accepts that the goal is complete; empty takes the session's word.
+	Check string `json:"check,omitempty"`
+	// CheckFailures counts the failed checks since a person last took part, and CheckOutput is the end of what the last failed one printed.
+	CheckFailures int    `json:"checkFailures,omitempty"`
+	CheckOutput   string `json:"checkOutput,omitempty"`
 }
 
 // Spent reports whether the goal's turn or token limit leaves no room for another turn.
@@ -84,6 +90,8 @@ type TimelineGoal struct {
 	TokensUsed int    `json:"tokensUsed,omitempty"`
 	DurationMs int64  `json:"durationMs,omitempty"`
 	Reason     string `json:"reason,omitempty"`
+	// Check is the command that confirmed a TimelineGoalAchieved goal, empty without one.
+	Check string `json:"check,omitempty"`
 }
 
 // SessionGoalSetRequest sets or replaces a session's goal and starts working on it once the session is free. Zero limits mean no limit.
@@ -93,9 +101,11 @@ type SessionGoalSetRequest struct {
 	MaxTurns        int    `json:"maxTurns,omitempty"`
 	BudgetTokens    int    `json:"budgetTokens,omitempty"`
 	NoProgressLimit int    `json:"noProgressLimit,omitempty"`
+	// Check is the command of SessionGoal.Check. It runs on the computer as a terminal's does and needs PermWorkspaceWrite.
+	Check string `json:"check,omitempty"`
 }
 
-// SessionGoalUpdateRequest pauses (Paused true) or resumes (false) a session's goal, or changes its objective or limits; a nil field is left unchanged and a zero limit removes it.
+// SessionGoalUpdateRequest pauses (Paused true) or resumes (false) a session's goal, or changes its objective, limits or check; a nil field is left unchanged, and a zero limit or an empty check removes it.
 type SessionGoalUpdateRequest struct {
 	SessionID       string  `json:"sessionId"`
 	Paused          *bool   `json:"paused,omitempty"`
@@ -103,6 +113,7 @@ type SessionGoalUpdateRequest struct {
 	MaxTurns        *int    `json:"maxTurns,omitempty"`
 	BudgetTokens    *int    `json:"budgetTokens,omitempty"`
 	NoProgressLimit *int    `json:"noProgressLimit,omitempty"`
+	Check           *string `json:"check,omitempty"`
 }
 
 // SessionGoalClearRequest removes a session's goal and stops a goal turn that is running.
@@ -125,6 +136,15 @@ func NormalizeGoalObjective(objective string) (string, error) {
 		return "", errors.New("the goal objective is too long")
 	}
 	return objective, nil
+}
+
+// NormalizeCheckCommand trims a command that checks a session's work and checks its length; empty means none.
+func NormalizeCheckCommand(command string) (string, error) {
+	command = strings.TrimSpace(command)
+	if len(command) > MaxArenaCheckCommand || strings.ContainsRune(command, 0) {
+		return "", fmt.Errorf("the check command must be at most %d bytes", MaxArenaCheckCommand)
+	}
+	return command, nil
 }
 
 // ValidateGoalLimits checks the optional guard rails; zero means no limit.

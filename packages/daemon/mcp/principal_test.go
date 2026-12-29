@@ -273,3 +273,25 @@ func TestPrincipalSessionModeCeilingCoversWaitingWork(t *testing.T) {
 		}
 	}
 }
+
+// TestGoalWithACheckIsTheUsers keeps an agent from getting rid of the check that holds it to its goal.
+func TestGoalWithACheckIsTheUsers(t *testing.T) {
+	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
+	cs := connectPrincipal(t, srv, presetPrincipal(t, protocol.MCPClientFull))
+	ag, err := am.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := am.SetGoal(protocol.SessionGoalSetRequest{SessionID: ag.ID, Objective: "Ship", Check: "make test", MaxTurns: 1}); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"", "set", "resume", "clear"} {
+		if msg := callErr(t, cs, "set_session_goal", map[string]any{"sessionId": ag.ID, "action": action, "objective": "Rest"}); !strings.Contains(msg, "only the user can") {
+			t.Errorf("%q: %s", action, msg)
+		}
+	}
+	call(t, cs, "set_session_goal", map[string]any{"sessionId": ag.ID, "action": "pause"}, &sessionSummary{})
+	if snap, _ := am.Get(ag.ID); snap.Goal == nil || snap.Goal.Check != "make test" || snap.Goal.Objective != "Ship" {
+		t.Fatalf("goal %+v", snap.Goal)
+	}
+}

@@ -45,6 +45,10 @@ func (s *Server) registerGoalTools(c *catalog) {
 				return nil, nil, err
 			}
 		}
+		if snap, ok := am.Get(sessionID); ok && action != "pause" && snap.Goal != nil && snap.Goal.Check != "" {
+			// The check holds the agents to the goal, so none of them may take it away or go on past it.
+			return nil, nil, fmt.Errorf("the goal of session %q has a check that the user set, so only the user can replace, resume or clear it", sessionID)
+		}
 		switch action {
 		case "", "set":
 			ag, err = am.SetGoal(protocol.SessionGoalSetRequest{SessionID: sessionID, Objective: in.Objective, MaxTurns: in.MaxTurns, BudgetTokens: in.BudgetTokens, NoProgressLimit: in.NoProgressLimit})
