@@ -1,16 +1,14 @@
 package studio
 
 import (
-	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"hash/fnv"
 	"math"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
-	"unsafe"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/render3d"
@@ -27,7 +25,26 @@ type fittings struct {
 	yaw                              float32
 	cube, round, disc, leaf, cushion render3d.Mesh
 	// company is the company type the storey is furnished for (companyLook).
-	company string
+	company     string
+	countOnly   bool
+	wantVerts   int
+	wantIndices int
+}
+
+func (b *fittings) reserve(verts, indices int) {
+	if verts > 0 {
+		b.mesh.Positions = make([]vec, 0, verts)
+		b.mesh.Normals = make([]vec, 0, verts)
+		b.colors = make([]math3d.Vec4, 0, verts)
+	}
+	if indices > 0 {
+		b.mesh.Indices = make([]uint32, 0, indices)
+	}
+}
+
+func (b *fittings) resetPart() {
+	b.mesh, b.colors, b.origin, b.yaw = render3d.Mesh{}, nil, vec{}, 0
+	b.countOnly, b.wantVerts, b.wantIndices = false, 0, 0
 }
 
 var linearByteLUT = func() (lut [256]float32) {
@@ -42,6 +59,11 @@ func linearTint(rgb int) math3d.Vec4 {
 }
 
 func (b *fittings) place(shape *render3d.Mesh, tint int, x, y, z, w, h, d, pitch, yaw, roll float32) {
+	if b.countOnly {
+		b.wantVerts += len(shape.Positions)
+		b.wantIndices += len(shape.Indices)
+		return
+	}
 	var center vec
 	if b.yaw == 0 {
 		center = vec{X: b.origin.X + x, Y: b.origin.Y + y, Z: b.origin.Z + z}
@@ -50,20 +72,33 @@ func (b *fittings) place(shape *render3d.Mesh, tint int, x, y, z, w, h, d, pitch
 	}
 	base := uint32(len(b.mesh.Positions))
 	nVerts := len(shape.Positions)
-	b.mesh.Positions = slices.Grow(b.mesh.Positions, nVerts)
-	b.mesh.Normals = slices.Grow(b.mesh.Normals, nVerts)
-	b.colors = slices.Grow(b.colors, nVerts)
-	b.mesh.Indices = slices.Grow(b.mesh.Indices, len(shape.Indices))
+	if cap(b.mesh.Positions)-len(b.mesh.Positions) < nVerts {
+		b.mesh.Positions = slices.Grow(b.mesh.Positions, nVerts)
+		b.mesh.Normals = slices.Grow(b.mesh.Normals, nVerts)
+		b.colors = slices.Grow(b.colors, nVerts)
+	}
+	if cap(b.mesh.Indices)-len(b.mesh.Indices) < len(shape.Indices) {
+		b.mesh.Indices = slices.Grow(b.mesh.Indices, len(shape.Indices))
+	}
 	color := linearTint(tint)
-	invW, invH, invD := 1/w, 1/h, 1/d
 	if pitch == 0 && yaw == 0 && b.yaw == 0 && roll == 0 {
-		for i, v := range shape.Positions {
-			n := shape.Normals[i]
-			b.mesh.Positions = append(b.mesh.Positions, vec{X: center.X + v.X*w, Y: center.Y + v.Y*h, Z: center.Z + v.Z*d})
-			b.mesh.Normals = append(b.mesh.Normals, vec{X: n.X * invW, Y: n.Y * invH, Z: n.Z * invD}.Norm())
-			b.colors = append(b.colors, color)
+		if shape == &b.cube && w > 0 && h > 0 && d > 0 {
+			for i, v := range shape.Positions {
+				b.mesh.Positions = append(b.mesh.Positions, vec{X: center.X + v.X*w, Y: center.Y + v.Y*h, Z: center.Z + v.Z*d})
+				b.mesh.Normals = append(b.mesh.Normals, shape.Normals[i])
+				b.colors = append(b.colors, color)
+			}
+		} else {
+			invW, invH, invD := 1/w, 1/h, 1/d
+			for i, v := range shape.Positions {
+				n := shape.Normals[i]
+				b.mesh.Positions = append(b.mesh.Positions, vec{X: center.X + v.X*w, Y: center.Y + v.Y*h, Z: center.Z + v.Z*d})
+				b.mesh.Normals = append(b.mesh.Normals, vec{X: n.X * invW, Y: n.Y * invH, Z: n.Z * invD}.Norm())
+				b.colors = append(b.colors, color)
+			}
 		}
 	} else {
+		invW, invH, invD := 1/w, 1/h, 1/d
 		q := math3d.QuatFromEuler(pitch, yaw+b.yaw, roll)
 		for i, v := range shape.Positions {
 			n := shape.Normals[i]
@@ -196,14 +231,20 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 		return err
 	}
 	attachPart := func(parent *scene3d.Node, object, name string, buildFn func() []stationPanel) ([]stationPanel, error) {
+		b.resetPart()
+		b.countOnly = true
+		_ = buildFn()
+		verts, indices := b.wantVerts, b.wantIndices
+		b.resetPart()
+		b.reserve(verts, indices)
 		panels := buildFn()
 		mesh, colors := b.mesh, b.colors
 		bounds := mesh.Bounds()
-		if err := attachFittingMesh(scene, parent, object, name, mesh, colors, bounds); err != nil {
-			b.mesh, b.colors, b.origin, b.yaw = render3d.Mesh{}, nil, vec{}, 0
+		err := attachFittingMesh(scene, parent, object, name, mesh, colors, bounds)
+		b.resetPart()
+		if err != nil {
 			return nil, err
 		}
-		b.mesh, b.colors, b.origin, b.yaw = render3d.Mesh{}, nil, vec{}, 0
 		return panels, nil
 	}
 	type pendingPanels struct {
@@ -412,78 +453,83 @@ func dedupeRigidPropMeshes(scene *scenemodel.Built) {
 		colors    []math3d.Vec4
 		hasNormal bool
 	}
-	vec3Bytes := func(s []math3d.Vec3) []byte {
-		if len(s) == 0 {
-			return nil
-		}
-		return unsafe.Slice((*byte)(unsafe.Pointer(&s[0])), len(s)*int(unsafe.Sizeof(s[0])))
-	}
-	vec2Bytes := func(s []math3d.Vec2) []byte {
-		if len(s) == 0 {
-			return nil
-		}
-		return unsafe.Slice((*byte)(unsafe.Pointer(&s[0])), len(s)*int(unsafe.Sizeof(s[0])))
-	}
-	vec4Bytes := func(s []math3d.Vec4) []byte {
-		if len(s) == 0 {
-			return nil
-		}
-		return unsafe.Slice((*byte)(unsafe.Pointer(&s[0])), len(s)*int(unsafe.Sizeof(s[0])))
-	}
-	u32Bytes := func(s []uint32) []byte {
-		if len(s) == 0 {
-			return nil
-		}
-		return unsafe.Slice((*byte)(unsafe.Pointer(&s[0])), len(s)*4)
-	}
 	sameMesh := func(a, b render3d.Mesh, ca, cb []math3d.Vec4, na, nb bool) bool {
 		return na == nb &&
-			len(a.Positions) == len(b.Positions) &&
-			len(a.Normals) == len(b.Normals) &&
-			len(a.UVs) == len(b.UVs) &&
-			len(a.UV2s) == len(b.UV2s) &&
-			len(a.Tangents) == len(b.Tangents) &&
-			len(a.Indices) == len(b.Indices) &&
-			len(ca) == len(cb) &&
-			bytes.Equal(vec3Bytes(a.Positions), vec3Bytes(b.Positions)) &&
-			bytes.Equal(vec3Bytes(a.Normals), vec3Bytes(b.Normals)) &&
-			bytes.Equal(vec2Bytes(a.UVs), vec2Bytes(b.UVs)) &&
-			bytes.Equal(vec2Bytes(a.UV2s), vec2Bytes(b.UV2s)) &&
-			bytes.Equal(vec4Bytes(a.Tangents), vec4Bytes(b.Tangents)) &&
-			bytes.Equal(u32Bytes(a.Indices), u32Bytes(b.Indices)) &&
-			bytes.Equal(vec4Bytes(ca), vec4Bytes(cb))
+			slices.Equal(a.Positions, b.Positions) &&
+			slices.Equal(a.Normals, b.Normals) &&
+			slices.Equal(a.UVs, b.UVs) &&
+			slices.Equal(a.UV2s, b.UV2s) &&
+			slices.Equal(a.Tangents, b.Tangents) &&
+			slices.Equal(a.Indices, b.Indices) &&
+			slices.Equal(ca, cb)
 	}
-	hashMesh := func(m render3d.Mesh, colors []math3d.Vec4, hasNormal bool) [32]byte {
-		h := sha256.New()
-		var hdr [8]uint64
-		hdr[0] = uint64(len(m.Positions))
-		hdr[1] = uint64(len(m.Normals))
-		hdr[2] = uint64(len(m.UVs))
-		hdr[3] = uint64(len(m.UV2s))
-		hdr[4] = uint64(len(m.Tangents))
-		hdr[5] = uint64(len(m.Indices))
-		hdr[6] = uint64(len(colors))
+	hashMesh := func(m render3d.Mesh, colors []math3d.Vec4, hasNormal bool) uint64 {
+		h := fnv.New64a()
+		var buf [512]byte
+		pos := 0
+		flush := func() {
+			if pos > 0 {
+				_, _ = h.Write(buf[:pos])
+				pos = 0
+			}
+		}
+		putU32 := func(v uint32) {
+			if pos+4 > len(buf) {
+				flush()
+			}
+			binary.LittleEndian.PutUint32(buf[pos:], v)
+			pos += 4
+		}
+		putU32(uint32(len(m.Positions)))
+		putU32(uint32(len(m.Normals)))
+		putU32(uint32(len(m.UVs)))
+		putU32(uint32(len(m.UV2s)))
+		putU32(uint32(len(m.Tangents)))
+		putU32(uint32(len(m.Indices)))
+		putU32(uint32(len(colors)))
 		if hasNormal {
-			hdr[7] = 1
+			putU32(1)
+		} else {
+			putU32(0)
 		}
-		var buf [64]byte
-		for i, v := range hdr {
-			binary.LittleEndian.PutUint64(buf[i*8:], v)
+		for _, v := range m.Positions {
+			putU32(math.Float32bits(v.X))
+			putU32(math.Float32bits(v.Y))
+			putU32(math.Float32bits(v.Z))
 		}
-		h.Write(buf[:])
-		h.Write(vec3Bytes(m.Positions))
-		h.Write(vec3Bytes(m.Normals))
-		h.Write(vec2Bytes(m.UVs))
-		h.Write(vec2Bytes(m.UV2s))
-		h.Write(vec4Bytes(m.Tangents))
-		h.Write(u32Bytes(m.Indices))
-		h.Write(vec4Bytes(colors))
-		var sum [32]byte
-		h.Sum(sum[:0])
-		return sum
+		for _, v := range m.Normals {
+			putU32(math.Float32bits(v.X))
+			putU32(math.Float32bits(v.Y))
+			putU32(math.Float32bits(v.Z))
+		}
+		for _, v := range m.UVs {
+			putU32(math.Float32bits(v.X))
+			putU32(math.Float32bits(v.Y))
+		}
+		for _, v := range m.UV2s {
+			putU32(math.Float32bits(v.X))
+			putU32(math.Float32bits(v.Y))
+		}
+		for _, v := range m.Tangents {
+			putU32(math.Float32bits(v.X))
+			putU32(math.Float32bits(v.Y))
+			putU32(math.Float32bits(v.Z))
+			putU32(math.Float32bits(v.W))
+		}
+		for _, idx := range m.Indices {
+			putU32(idx)
+		}
+		for _, c := range colors {
+			putU32(math.Float32bits(c.X))
+			putU32(math.Float32bits(c.Y))
+			putU32(math.Float32bits(c.Z))
+			putU32(math.Float32bits(c.W))
+		}
+		flush()
+		return h.Sum64()
 	}
 
-	byHash := make(map[[32]byte][]meshEntry, 64)
+	byHash := make(map[uint64][]meshEntry, 64)
 	resolved := make(map[uint32]meshEntry, 64)
 	for _, d := range scene.Drawables {
 		if d.Skin != nil || !strings.HasPrefix(d.Object, "prop_") {

@@ -30,10 +30,10 @@ type officeLayout struct {
 	chartObstacles []rect
 	chartDesks     []chartDeskQuads
 	roomIndex      map[string]int
-	Version   int        `json:"version"`
-	Bounds    rect       `json:"bounds"`
-	Lifts     [2]float32 `json:"lifts"`
-	Terrace   rect       `json:"terrace"`
+	Version        int        `json:"version"`
+	Bounds         rect       `json:"bounds"`
+	Lifts          [2]float32 `json:"lifts"`
+	Terrace        rect       `json:"terrace"`
 	// Props are corridor furniture (plants, benches, water coolers, vending machines) as world-metre rectangles; the kind each was built as is in the JSON for the model builder only.
 	Props []rect `json:"props"`
 	// Core is the executive desk footprint in the atrium.
@@ -306,14 +306,56 @@ func (s seat) desk() [2]float32 {
 
 // layoutRoom is the office room with this id.
 func layoutRoom(id string) (*roomLayout, bool) { return layout.room(id) }
-func (layout *officeLayout) room(id string) (*roomLayout, bool) {
+
+// roomSlot returns the 0-based index of a standard office room in layout.Rooms without a map hash, or -1 if unknown.
+func roomSlot(id string) int {
+	switch id {
+	case "product":
+		return 0
+	case "design":
+		return 1
+	case "engineering":
+		return 2
+	case "launch":
+		return 3
+	case "data":
+		return 4
+	case "marketing":
+		return 5
+	case "support":
+		return 6
+	case "ops":
+		return 7
+	case "lobby":
+		return 8
+	case "security":
+		return 9
+	case "meeting":
+		return 10
+	case "lounge":
+		return 11
+	}
+	return -1
+}
+
+func (layout *officeLayout) roomIdx(id string) int {
+	if idx := roomSlot(id); idx >= 0 && idx < len(layout.Rooms) && layout.Rooms[idx].ID == id {
+		return idx
+	}
 	if idx, ok := layout.roomIndex[id]; ok && idx < len(layout.Rooms) {
-		return &layout.Rooms[idx], true
+		return idx
 	}
 	for i := range layout.Rooms {
 		if layout.Rooms[i].ID == id {
-			return &layout.Rooms[i], true
+			return i
 		}
+	}
+	return -1
+}
+
+func (layout *officeLayout) room(id string) (*roomLayout, bool) {
+	if idx := layout.roomIdx(id); idx >= 0 {
+		return &layout.Rooms[idx], true
 	}
 	return nil, false
 }
