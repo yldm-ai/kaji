@@ -276,6 +276,7 @@ type AppState struct {
 	ActiveHostID *core.Signal[string]
 	ConnStatus   *core.Signal[string]    // "connected" | "connecting" | "disconnected" | "error"
 	LostAt       *core.Signal[time.Time] // when the connection dropped, zero while it holds (watchLost)
+	regaining    *core.Signal[bool]      // a drop or a start is recent enough to say nothing about the host (regain)
 	// days counts the midnights since the app started.
 	days      *core.Signal[int]
 	ConnGen   *core.Signal[uint64] // monotonic counter incremented on every successful connect
@@ -709,6 +710,7 @@ type AppState struct {
 	launched       chan struct{}  // tells WatchHostDaemon that launchLocalDaemon found a daemon
 	launchedURL    string         // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
 	shownDial      uint64         // the dial the connection's status is about (UI goroutine)
+	regainStop     func() bool    // ends the timer of regaining (UI goroutine)
 	connStopped    bool           // the last dial failed and is not tried again by itself (UI goroutine)
 	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.
 	localNetworkOK bool
@@ -822,6 +824,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ActiveHostID:         core.NewSignal(cx, "local"),
 		ConnStatus:           core.NewSignal(cx, "connecting"),
 		LostAt:               core.NewSignalFunc(cx, time.Time{}, time.Time.Equal),
+		regaining:            core.NewSignal(cx, false),
 		days:                 core.NewSignal(cx, 0),
 		ConnGen:              core.NewSignal(cx, uint64(0)),
 		ConnError:            core.NewSignal(cx, ""),

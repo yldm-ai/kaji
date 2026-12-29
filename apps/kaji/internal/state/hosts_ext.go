@@ -548,7 +548,8 @@ func (s *AppState) swapHostLists(id string) {
 	from, saved := s.savedHost(active)
 	left := RemoteHost{ID: from.ID, Name: nonEmptyString(from.Name, from.ID), Color: from.Color, ServerID: s.ServerInfo.GetUntracked().ServerID, Status: RemoteOffline, Lost: s.LostAt.GetUntracked()}
 	if s.ConnStatus.GetUntracked() == "connected" {
-		left.Lost = s.Scope.Now()
+		// Its background session is about to be dialed.
+		left.Status, left.Lost = RemoteStale, s.Scope.Now()
 	}
 	left.Workspaces = slices.DeleteFunc(slices.Clone(s.Workspaces.GetUntracked()), func(w protocol.Workspace) bool { return w.Archived })
 	left.Sessions = slices.DeleteFunc(slices.Clone(s.Sessions.GetUntracked()), func(a protocol.SessionSnapshot) bool { return a.Archived })
@@ -653,13 +654,45 @@ func (s *AppState) setHostDialing(id string, dialing bool) {
 	s.DialingHosts.Set(next)
 }
 
-// hostUnreached records that saved host id does not answer its background session. Its rows stay, greyed and without actions, until the session is back.
+// hostUnreached records that saved host id does not answer its background session. Its rows stay, greyed and without actions once that lasts for regainGrace, until the session is back.
 func (s *AppState) hostUnreached(id string) {
 	s.setHostDialing(id, false)
 	if h, ok := s.RemoteSessions.GetUntracked()[id]; !ok || h.Hub || h.Status == RemoteOffline {
 		return
 	}
-	s.updateRemoteHost(id, func(h *RemoteHost) { h.Status, h.Lost = RemoteOffline, s.Scope.Now() })
+	s.updateRemoteHost(id, func(h *RemoteHost) { h.lose(s.Scope.Now()) })
+}
+
+// hostReached records that saved host id answers its background session, whose lists are still on their way.
+func (s *AppState) hostReached(id string) {
+	if h, ok := s.RemoteSessions.GetUntracked()[id]; !ok || h.Hub {
+		return
+	}
+	s.updateRemoteHost(id, func(h *RemoteHost) { h.Status, h.listing = RemoteStale, true })
+}
+
+// hostRefused records that saved host id no longer lets this device in.
+func (s *AppState) hostRefused(id string) {
+	s.updateRemoteHost(id, func(h *RemoteHost) {
+		if !h.Hub && h.Status != RemoteOffline {
+			h.Status, h.Lost, h.listing = RemoteOffline, s.Scope.Now(), false
+		}
+	})
+}
+
+// backgroundListTimeout is how long a background session waits for one list before it asks again. Whether the host is still there is not for the lists to say: the connection finds that out by itself (client.watchSilence).
+const backgroundListTimeout = 30 * time.Second
+
+// listPatiently runs list, again after each timeout while cl stays connected. A computer under load answers late, and hanging up on it to dial again only gives it more to do.
+func listPatiently(ctx context.Context, cl *client.Client, timeout time.Duration, list func(context.Context) error) error {
+	for {
+		lctx, cancel := context.WithTimeout(ctx, timeout)
+		err := list(lctx)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || !cl.Connected() {
+			return err
+		}
+	}
 }
 
 // runBackgroundHost keeps a session with host open until SyncBackgroundHosts, which also drops the host's rows, ends it.
@@ -737,25 +770,38 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 			s.upgradeHost(host, cl, err)
 			if err == nil {
 				access := cl.ServerInfo().Access
-				post(func() { s.PhoneCopy.admitted(host.ID, access) })
+				post(func() {
+					s.PhoneCopy.admitted(host.ID, access)
+					s.hostReached(host.ID)
+				})
 			} else if pairingRefused(host, err) {
-				post(func() { s.PhoneCopy.forget(host.ID) })
+				post(func() {
+					s.PhoneCopy.forget(host.ID)
+					s.hostRefused(host.ID)
+				})
 			}
 		}
 		if err == nil {
-			lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			list, lerr := cl.ListWorkspaces(lctx, false)
+			var list []protocol.Workspace
 			var sessions []protocol.SessionSnapshot
+			lerr := listPatiently(ctx, cl, backgroundListTimeout, func(ctx context.Context) (err error) {
+				list, err = cl.ListWorkspaces(ctx, false)
+				return err
+			})
 			if lerr == nil {
-				sessions, lerr = cl.ListSessions(lctx, "", false)
+				lerr = listPatiently(ctx, cl, backgroundListTimeout, func(ctx context.Context) (err error) {
+					sessions, err = cl.ListSessions(ctx, "", false)
+					return err
+				})
 			}
 			// The host is used without its projects if they do not arrive.
 			var projects []protocol.Project
 			perr := lerr
 			if lerr == nil {
+				lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 				projects, perr = cl.ListProjects(lctx)
+				cancel()
 			}
-			cancel()
 			if lerr == nil {
 				attempt = 0
 				s.setBackgroundClient(host.ID, cl, true)

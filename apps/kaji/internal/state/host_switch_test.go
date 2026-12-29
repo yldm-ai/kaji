@@ -98,7 +98,13 @@ func TestTheComputerTheAppLeavesStaysInReach(t *testing.T) {
 
 	app.FastForward(time.Hour)
 	d.Close()
-	app.WaitUntil(20*time.Second, func() bool { return s.RemoteSessions.GetUntracked()["there"].Status == RemoteOffline })
+	status := func() RemoteHostStatus { return s.RemoteSessions.GetUntracked()["there"].Status }
+	app.WaitUntil(20*time.Second, func() bool { return status() != RemoteOnline })
+	if status() != RemoteStale {
+		t.Fatal("it is offline at once")
+	}
+	app.FastForward(regainGrace)
+	app.WaitUntil(20*time.Second, func() bool { return status() == RemoteOffline })
 	if h := s.RemoteSessions.GetUntracked()["there"]; h.Lost.Sub(h.Fetched) < time.Hour {
 		t.Fatalf("listed at %v, lost at %v", h.Fetched, h.Lost)
 	}

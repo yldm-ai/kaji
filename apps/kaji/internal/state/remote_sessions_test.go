@@ -1,6 +1,8 @@
 package state
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -157,9 +159,18 @@ func TestSyncHubHostsDegradesOneHost(t *testing.T) {
 		{ConnectedHost: protocol.ConnectedHost{ID: "off", Name: "off", ServerID: "srv-off", Status: "online", Disabled: true}},
 		{ConnectedHost: protocol.ConnectedHost{ID: "me", Name: "me", ServerID: "srv-me", Status: "online"}},
 	}
-	next, due := syncHubHosts(cur, hubs, "srv-me")
-	if s := next["studio"]; s.Status != RemoteOffline || len(s.Sessions) != 1 {
-		t.Fatalf("a host whose link went down turns offline and keeps its last lists: %+v", s)
+	next, due := syncHubHosts(cur, hubs, "srv-me", now)
+	if s := next["studio"]; s.Status != RemoteStale || !s.Lost.Equal(now) || len(s.Sessions) != 1 {
+		t.Fatalf("a host whose link went down has a moment to come back and keeps its last lists: %+v", s)
+	}
+	// The daemon dials it again and again, which does not start the wait over.
+	later, _ := syncHubHosts(next, hubs, "srv-me", now.Add(regainGrace-time.Second))
+	if s := later["studio"]; s.Status != RemoteStale {
+		t.Fatalf("offline before its time: %+v", s)
+	}
+	later, _ = syncHubHosts(later, hubs, "srv-me", now.Add(regainGrace))
+	if s := later["studio"]; s.Status != RemoteOffline || len(s.Sessions) != 1 {
+		t.Fatalf("a host whose link stays down turns offline and keeps its last lists: %+v", s)
 	}
 	if b := next["build"]; b.Status != RemoteOnline || b.Name != "build box" {
 		t.Fatalf("the other hosts stay as they were, renamed as the daemon names them: %+v", b)
@@ -178,26 +189,33 @@ func TestSyncHubHostsDegradesOneHost(t *testing.T) {
 	}
 
 	// Once studio's link is back it is listed again at once.
-	_, due = syncHubHosts(next, []linkedHost{{ConnectedHost: protocol.ConnectedHost{ID: "studio", Name: "studio", ServerID: "srv-studio", Status: "online"}}}, "srv-me")
+	back, due := syncHubHosts(next, []linkedHost{{ConnectedHost: protocol.ConnectedHost{ID: "studio", Name: "studio", ServerID: "srv-studio", Status: "online"}}}, "srv-me", now)
 	if !reflect.DeepEqual(due, []string{"studio"}) {
 		t.Fatalf("a host back online is due: %v", due)
+	}
+	if s := back["studio"]; !s.Lost.IsZero() || s.Status == RemoteOffline {
+		t.Fatalf("a host back online still counts as lost: %+v", s)
 	}
 }
 
 func TestRemoteHostStatus(t *testing.T) {
 	now := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	refused := errors.New("refused")
 	for _, c := range []struct {
-		online, failed bool
-		age            time.Duration
-		want           RemoteHostStatus
+		failed error
+		age    time.Duration
+		want   RemoteHostStatus
 	}{
-		{true, false, time.Second, RemoteOnline},
-		{true, false, remoteSessionsStaleAfter + time.Second, RemoteStale},
-		{true, true, time.Second, RemoteOffline},
-		{false, false, time.Second, RemoteOffline},
+		{nil, time.Second, RemoteOnline},
+		{nil, remoteSessionsStaleAfter + time.Second, RemoteStale},
+		{refused, time.Second, RemoteStale},
+		{refused, remoteSessionsStaleAfter + time.Second, RemoteOffline},
+		// A computer under load is late, however long that lasts.
+		{context.DeadlineExceeded, time.Second, RemoteStale},
+		{context.DeadlineExceeded, time.Hour, RemoteStale},
 	} {
-		if got := remoteHostStatus(c.online, c.failed, now.Add(-c.age), now); got != c.want {
-			t.Errorf("online %v failed %v age %v: %v, want %v", c.online, c.failed, c.age, got, c.want)
+		if got := remoteHostStatus(c.failed, now.Add(-c.age), now); got != c.want {
+			t.Errorf("failed %v age %v: %v, want %v", c.failed, c.age, got, c.want)
 		}
 	}
 }
