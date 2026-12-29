@@ -365,6 +365,36 @@ func TestPlacementSaysWhyAHostCouldNotClone(t *testing.T) {
 	}
 }
 
+func TestPlacementRefusesMissingRequiredToolBeforeReserving(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	here, _, _ := newPlacedHosts(t, ctx, 8)
+	res, err := here.reserve(ctx, protocol.HostReserveRequest{
+		RemoteURL:     "file:///not-used-for-a-tool-check",
+		RequiredTools: []string{"kaji-placement-tool-that-is-not-installed"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ID != "" || res.Reason != protocol.PlacementNoTools {
+		t.Fatalf("reservation %+v; want missing-tool refusal", res)
+	}
+}
+
+func TestPlacementRefusesMissingKubeconfigBeforeReserving(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	here, _, _ := newPlacedHosts(t, ctx, 8)
+	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing-config"))
+	res, err := here.reserve(ctx, protocol.HostReserveRequest{RequireKubeconfig: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ID != "" || res.Reason != protocol.PlacementNoKubeconfig {
+		t.Fatalf("reservation %+v; want missing-kubeconfig refusal", res)
+	}
+}
+
 func TestWhyPlaced(t *testing.T) {
 	caps := protocol.PlacementConfig{MaxSessions: 8, MaxCPUPercent: 80, MaxMemoryPercent: 85}
 	host := func(name string, score, cpu, memory float64, slots, running int) placement.Candidate {

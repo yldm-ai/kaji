@@ -181,6 +181,10 @@ type SessionConfig struct {
 	ParentSessionID string                     `json:"parentSessionId,omitempty"`
 	Labels          map[string]string          `json:"labels,omitempty"`
 	ProviderOptions map[string]any             `json:"providerOptions,omitempty"`
+	// RequiredTools are executables the session expects to invoke on its host.
+	RequiredTools []string `json:"requiredTools,omitempty"`
+	// RequireKubeconfig says the session needs a usable Kubernetes kubeconfig on its host.
+	RequireKubeconfig bool `json:"requireKubeconfig,omitempty"`
 	// Env sets extra environment variables on the session's provider processes. It is kept in daemon memory only and never broadcast.
 	Env map[string]string `json:"env,omitempty"`
 	// ProfileID names, by ID or name, the session profile a new session starts from. The daemon fills in the provider, model, mode, thinking level and options the request leaves out, puts the profile's prompt ahead of SystemPrompt and adds its MCP servers.
