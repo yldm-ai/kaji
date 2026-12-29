@@ -226,13 +226,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 											}),
 										workspace.UploadChips(app, uploads))
 								},
-								OnDropFiles: func(uris []string) {
-									for _, uri := range uris {
-										if f, err := core.FileFromURL(uri); err == nil && f.Path != "" {
-											app.AttachSplitFile(f.Path)
-										}
-									}
-								},
+								OnDropFiles: func(uris []string) { app.AttachSplitFiles(state.CardFilesAt(uris)) },
 							},
 						},
 					},

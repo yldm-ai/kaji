@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"maps"
 	"mime"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -58,19 +57,20 @@ func (s *AppState) remoteQuestionAttachments(questionID string) map[string][]pro
 
 // AttachQuestionFiles uploads picked files into the asking session's directory and adds them to one answer's draft.
 func (s *AppState) AttachQuestionFiles(sessionID, questionID, key string, files []core.File) {
-	for _, f := range files {
-		if f.Path == "" || !s.checkUploadSize(f.Path) {
+	for _, f := range CardFilesOf(files) {
+		if !s.fileFits(f) {
 			continue
 		}
-		path, open := f.Path, s.openAnswerOf(questionID)
+		open := s.openAnswerOf(questionID)
+		name, mimeType := f.kind()
 		go func() {
-			data, err := os.ReadFile(path)
+			data, err := f.read()
 			s.Scope.Post(func() {
 				if err != nil {
 					s.NotifyError(err.Error())
 					return
 				}
-				s.attachQuestionBytes(open, sessionID, questionID, key, filepath.Base(path), "", data)
+				s.attachQuestionBytes(open, sessionID, questionID, key, name, mimeType, data)
 			})
 		}()
 	}
@@ -85,7 +85,7 @@ func (s *AppState) AttachQuestionPasted(sessionID, questionID, key string, p cor
 	}
 	var picked []core.File
 	for _, u := range p.URIs {
-		if f, err := core.FileFromURL(u); err == nil && f.Path != "" {
+		if f, err := core.FileFromURL(u); err == nil {
 			picked = append(picked, f)
 		}
 	}

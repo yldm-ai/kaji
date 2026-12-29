@@ -3,6 +3,7 @@
 package thread
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -149,5 +150,21 @@ func TestPhoneTakesVideosAndDroppedFiles(t *testing.T) {
 	}
 	if s.Exists("id:thread-drop") {
 		t.Error("the page still says that files can be dropped")
+	}
+}
+
+// TestPhoneTakesFilesWithoutAPath picks a file in a browser, which names no path.
+func TestPhoneTakesFilesWithoutAPath(t *testing.T) {
+	s, _ := startLive(t, loginTurn(), PhoneView)
+	s.PickFiles = func(nsgotest.FilePick) []core.File {
+		return []core.File{{Name: "notes.txt", MIME: "text/plain", Size: 5, Opener: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("notes")), nil }}}
+	}
+	s.Press("id:composer-add")
+	s.WaitFor("id:btn-attach-file", 3*time.Second)
+	s.Press("id:btn-attach-file")
+	s.WaitUntil(3*time.Second, func() bool { return len(s.FilePicks) == 1 })
+	s.Settle()
+	if ups := s.state.Chat.Uploads(); len(ups) != 1 || ups[0].Name != "notes.txt" {
+		t.Fatalf("waiting %+v", ups)
 	}
 }

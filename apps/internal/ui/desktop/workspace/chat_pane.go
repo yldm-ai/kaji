@@ -274,14 +274,8 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 								workspace.UploadChips(app, app.Chat.Uploads))
 							return core.View{Style: core.Style{Width: core.Pct(100), Gap: 4}, Children: []core.Node{chips, workspace.PicturesUnseen(cx, app, app.PendingAttachments.Get)}}
 						},
-						OnDropFiles: func(uris []string) {
-							for _, uri := range uris {
-								if f, err := core.FileFromURL(uri); err == nil && f.Path != "" {
-									app.AttachLocalFile(f.Path)
-								}
-							}
-						},
-						Triggers: triggers,
+						OnDropFiles: func(uris []string) { app.AttachDropped(uris) },
+						Triggers:    triggers,
 						Accessory: func(cx *core.Scope) core.Node {
 							return composerAccessories(cx, app, editor)
 						},
@@ -458,11 +452,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState, editor *core.Ref) 
 				app.NotifyError(err.Error())
 				return
 			}
-			for _, f := range files {
-				if f.Path != "" {
-					app.AttachLocalFile(f.Path)
-				}
-			}
+			app.AttachFiles(state.CardFilesOf(files))
 		})
 	}
 	room := core.NewSignal(cx, core.Points(0))
