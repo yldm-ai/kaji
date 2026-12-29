@@ -303,3 +303,58 @@ func TestInstalledWithHooksThatAreNoObject(t *testing.T) {
 		}
 	}
 }
+
+// Kaji changes its own hooks and nothing else, so what it writes keeps every string and number of the user as they are spelled.
+func TestInstallKeepsTheSpellingOfUserSettings(t *testing.T) {
+	const settings = `{
+  "model": "opus",
+  "statusLine": {
+    "command": "echo \u65e5\u672c \u003cb\u003e \/bin <i> 日本",
+    "half": "\ud83d",
+    "separator": "` + "\u2028" + `",
+    "numbers": [
+      1.0,
+      1e3,
+      12345678901234567890
+    ],
+    "empty": {}
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "matcher": "\u002a",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "say \u5b8c\u4e86 \ud83d ` + "\u2028" + `"
+          }
+        ]
+      }
+    ]
+  }
+}
+`
+	o := testOptions(t)
+	path := claudeProvider.ConfigPath(o)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := claudeProvider.Install(o); err != nil || !changed {
+		t.Fatalf("Install = %v, %v", changed, err)
+	}
+	raw, _ := os.ReadFile(path)
+	for line := range strings.Lines(settings) {
+		if line = strings.TrimRight(strings.TrimSpace(line), ","); !strings.Contains(string(raw), line) {
+			t.Errorf("Install changed %s", line)
+		}
+	}
+	if changed, err := claudeProvider.Uninstall(o); err != nil || !changed {
+		t.Fatalf("Uninstall = %v, %v", changed, err)
+	}
+	if raw, _ = os.ReadFile(path); string(raw) != settings {
+		t.Errorf("Install and Uninstall left\n%s\ninstead of\n%s", raw, settings)
+	}
+}
