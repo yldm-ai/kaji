@@ -3213,6 +3213,10 @@ arenaCheckPassed:
   message: "Check passed"
 arenaCheckFailed:
   message: "Check failed"
+arenaCheckTimedOut:
+  message: "Check timed out"
+arenaCheckNotStarted:
+  message: "Check did not start"
 arenaCheckAgain:
   message: "Check again"
 arenaKept:

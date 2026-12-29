@@ -3135,6 +3135,10 @@ arenaCheckPassed:
   message: "检查通过"
 arenaCheckFailed:
   message: "检查未通过"
+arenaCheckTimedOut:
+  message: "检查超时"
+arenaCheckNotStarted:
+  message: "检查未能启动"
 arenaCheckAgain:
   message: "重新检查"
 arenaKept:

@@ -25,6 +25,8 @@ const (
 	remoteWait = 15 * time.Second
 	// branchFetchTimeout bounds bringing one worker's commits back.
 	branchFetchTimeout = 10 * time.Minute
+	// workHereTimeout bounds asking Git what a worker on this computer left.
+	workHereTimeout = 10 * time.Second
 	// swarmReleaseDelay leaves a worker's turn time to wind down before its session is released.
 	swarmReleaseDelay = 3 * time.Second
 )
