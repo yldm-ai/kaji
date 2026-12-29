@@ -44,8 +44,9 @@ func PhoneBoards(cx *core.Scope, app *state.AppState) core.Node {
 	}, nil)
 	items := func(status protocol.WorkspaceBoardStatus) []protocol.Workspace {
 		var out []protocol.Workspace
+		project := boards.CurrentProjectID()
 		for _, w := range app.Workspaces.Get() {
-			if !w.Archived && !started.Get()[w.BoardCardID] && app.EffectiveBoardStatus(w) == status {
+			if w.ProjectID == project && !w.Archived && !started.Get()[w.BoardCardID] && app.EffectiveBoardStatus(w) == status {
 				out = append(out, w)
 			}
 		}
@@ -79,15 +80,20 @@ func PhoneBoards(cx *core.Scope, app *state.AppState) core.Node {
 // settingsBoardColumn is one column of the board: what adds a card to the first one, its cards, then the workspaces no card started.
 func settingsBoardColumn(cx *core.Scope, app *state.AppState, c screens.FleetBoardColumn, items func() []protocol.Workspace, prev, next protocol.WorkspaceBoardStatus) core.Node {
 	adding := core.NewSignal(cx, false)
+	canAdd := func() bool { _, ok := app.Boards.Current(); return ok && c.Status == protocol.BoardTodo }
+	cards := func() []protocol.BoardCard { return app.Boards.ColumnCards(c.Status) }
 	return core.View{TestID: "kanban-col-" + string(c.Status), Style: core.Style{Gap: 12}, Children: []core.Node{
-		core.Show{When: func() bool { _, ok := app.Boards.Current(); return ok && c.Status == protocol.BoardTodo }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: canAdd, Then: func(cx *core.Scope) core.Node {
 			return core.Show{When: adding.Get, Then: func(cx *core.Scope) core.Node {
 				return phone.Pad(0, screens.BoardCardForm(cx, app, protocol.BoardCard{}, app.Boards.AddCard, func() { adding.Set(false) }))
 			}, Else: func(cx *core.Scope) core.Node {
 				return phone.Card(cx, "", phone.ActionRow{TestID: "board-add-card", Icon: lucide.Plus, Text: func() string { return locales.BoardAddCard(cx) }, OnPress: func() { adding.Set(true) }})
 			}}
 		}},
-		core.EachFunc(func() []protocol.BoardCard { return app.Boards.ColumnCards(c.Status) }, func(card protocol.BoardCard) string { return card.ID }, screens.EqualBoardCard, func(cx *core.Scope, item func() protocol.BoardCard, _ func() int) core.Node {
+		core.Show{When: func() bool { return !canAdd() && len(cards()) == 0 && len(items()) == 0 }, Then: func(cx *core.Scope) core.Node {
+			return core.View{TestID: "kanban-empty", Children: []core.Node{phone.EmptyList(cx, lucide.Kanban, func() string { return locales.PhControlNothing(cx) })}}
+		}},
+		core.EachFunc(cards, func(card protocol.BoardCard) string { return card.ID }, screens.EqualBoardCard, func(cx *core.Scope, item func() protocol.BoardCard, _ func() int) core.Node {
 			return phone.Pad(0, screens.BoardCardView(cx, app, item, prev, next))
 		}),
 		core.Show{When: func() bool { return len(items()) > 0 }, Then: func(cx *core.Scope) core.Node {

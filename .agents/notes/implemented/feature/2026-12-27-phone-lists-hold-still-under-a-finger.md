@@ -10,6 +10,7 @@ Control and Spaces sort themselves by what needs the user and by what changed la
 
 - `phone.ListHold` says when the user has a hand on a list: from the first touch until the finger is up and the list has come to rest. It lets go 120 ms after a tap, whose press is still on its way, and 800 ms after a scroll, since the reader has just found the row and is about to tap it.
 - Control and Spaces both keep their order meanwhile and take in the changes at once afterwards. What a row says stays current.
+- Control guards a row against a tap meant for its old position when a bar above it appears or disappears. A connection can come back before the offline bar shows. In that case the row stayed put and takes the tap or swipe at once.
 - Spaces uses the freeze the sidebar has for the pointer, with a reason of its own. A screen reader is not told how many rows a touch held back.
 
 ## Alternatives considered
