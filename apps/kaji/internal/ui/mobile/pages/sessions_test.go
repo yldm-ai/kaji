@@ -50,6 +50,39 @@ func sessionsSample() (own, other []protocol.SessionSnapshot) {
 		[]protocol.SessionSnapshot{controlTalk("d", 4, used, controlDone(protocol.AttentionError)), controlTalk("e", 5, used, func(a *protocol.SessionSnapshot) { a.Archived = true })}
 }
 
+func TestWorkspaceHistoryStartsWithAVisibleFilter(t *testing.T) {
+	for _, tag := range []string{"zh-Hans", "en", "ja"} {
+		own, other := sessionsSample()
+		for _, a := range [][]protocol.SessionSnapshot{own, other} {
+			for i := range a {
+				a[i].WorkspaceID = "a"
+			}
+		}
+		app, _ := startSessionList(t, "a", append(own, other...), nil, nsgotest.Environment(core.Environment{Locale: tag, FontScale: 1.6}), nsgotest.Size(320, 640))
+		all := app.Find("id:sessions-chips-all").WindowFrame()
+		if all.Origin.X < 0 || all.Origin.X+all.Size.Width > 320 || all.Origin.X >= app.Find("id:sessions-chips-running").WindowFrame().Origin.X {
+			t.Errorf("%s: the selected filter starts outside the visible leading edge: %+v", tag, all)
+		}
+	}
+}
+
+func TestWorkspaceHistoryWithoutSessions(t *testing.T) {
+	app, s := startSessionList(t, "a", nil, nil)
+	if app.Exists("id:sessions-chips") {
+		t.Error("empty history has no rows to filter")
+	}
+	app.Press("id:sessions-start")
+	app.Settle()
+	if s.SelectedWorkspaceID.Get() != "a" || s.ActivePane.Get() != state.PaneChat {
+		t.Fatal("the action did not open this workspace's conversation")
+	}
+	app.Post(func() { s.Workspaces.Set([]protocol.Workspace{{ID: "a", Archived: true}}) })
+	app.Settle()
+	if app.Exists("id:sessions-start") {
+		t.Error("an archived workspace offers to start a session")
+	}
+}
+
 func TestWorkspaceSessionsStayOnOneComputer(t *testing.T) {
 	own, other := sessionsSample()
 	own[1] = controlTalk("b", 2, func(a *protocol.SessionSnapshot) { a.WorkspaceID = "a"; a.Archived = true })
