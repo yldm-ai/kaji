@@ -4,6 +4,7 @@ package secrets
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -392,6 +393,38 @@ func (s *Service) SetInternal(key, value string) error {
 		Ciphertext: ct,
 	})
 	return err
+}
+
+// sealedPrefix marks a value that Seal made.
+const sealedPrefix = "sealed:"
+
+// IsSealed reports whether value comes from Seal.
+func IsSealed(value string) bool { return strings.HasPrefix(value, sealedPrefix) }
+
+// Seal encrypts value with the host key for a column of another table, so that it is saved in the same step as the rest of its row. name binds it to that row: under another name it does not open.
+func (s *Service) Seal(name, value string) (string, error) {
+	sl, err := s.getSealer()
+	if err != nil {
+		return "", err
+	}
+	nonce, ct, err := sl.seal(value, appendAdditionalData(nil, internalSecretScope, "", name))
+	if err != nil {
+		return "", err
+	}
+	return sealedPrefix + base64.RawStdEncoding.EncodeToString(slices.Concat(nonce, ct)), nil
+}
+
+// Open returns the value that Seal got for name.
+func (s *Service) Open(name, sealed string) (string, error) {
+	raw, err := base64.RawStdEncoding.DecodeString(strings.TrimPrefix(sealed, sealedPrefix))
+	if err != nil || !IsSealed(sealed) || len(raw) < chacha20poly1305.NonceSizeX {
+		return "", ErrUnreadable
+	}
+	sl, err := s.getSealer()
+	if err != nil {
+		return "", err
+	}
+	return sl.open(raw[:chacha20poly1305.NonceSizeX], raw[chacha20poly1305.NonceSizeX:], appendAdditionalData(nil, internalSecretScope, "", name))
 }
 
 // DeleteInternal removes a daemon-internal sealed value.

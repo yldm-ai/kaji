@@ -134,7 +134,9 @@ func (s *Service) syncChats() {
 					}
 					continue
 				}
-				if _, token, ok, err := s.deps.Store.GetBotConnector(c.ID); err == nil && ok && token != "" {
+				if _, token, ok, err := s.connector(c.ID); err != nil {
+					slog.Warn("read the token of a bot's connector", "connector", c.ID, "err", err)
+				} else if ok && token != "" {
 					want[c.ID], logins[c.ID] = c, chatLogin{c.Kind, c.AppID, token}
 				}
 			}

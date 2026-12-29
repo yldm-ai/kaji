@@ -3,6 +3,7 @@
 package fixture
 
 import (
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -51,8 +52,18 @@ func ByStatus() nsgotest.Option {
 	return EnglishStorage(map[string]string{"kaji.sidebarGrouping": `{"version":0,"value":"status"}`})
 }
 
-// SidebarOption picks an entry of the list's ⋯ options, through the submenus path names first.
+// SidebarOption uses the grouping tabs when present and follows the menu path on other layouts.
 func SidebarOption(app *nsgotest.App, path ...string) {
+	if len(path) == 1 {
+		if mode, ok := strings.CutPrefix(path[0], "sidebar-group-"); ok && app.Exists("id:workbench-group-"+mode) {
+			app.Press("id:workbench-group-" + mode)
+			return
+		}
+		if path[0] == "sidebar-fold-projects" && app.Exists("id:sidebar-quick-fold") {
+			app.Press("id:sidebar-quick-fold")
+			return
+		}
+	}
 	app.Press("id:sidebar-options")
 	for _, id := range path {
 		app.WaitFor("id:"+id, 3*time.Second)

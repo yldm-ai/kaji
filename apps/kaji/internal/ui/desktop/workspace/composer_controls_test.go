@@ -129,33 +129,11 @@ func TestDesktopSessionStart(t *testing.T) {
 	if got := app.Find("id:session-start-folder").Text; got != "/projects/harbor" {
 		t.Fatalf("new session folder is %q", got)
 	}
-	app.Press(files)
-	app.Post(func() {
-		if !s.ExplorerOpen.GetUntracked() || s.ExplorerTab.GetUntracked() != "files" {
-			t.Error("Files did not open the workspace file tree")
+	for _, id := range []string{files, terminal, "id:session-start-review", "id:composer-workspace", "id:composer-branch"} {
+		if app.Exists(id) {
+			t.Fatalf("new conversation repeats %s", id)
 		}
-	})
-	app.Settle()
-	app.Press(files)
-	app.Press(terminal)
-	app.Post(func() {
-		if s.ExplorerOpen.GetUntracked() || s.Shell.TerminalDock.GetUntracked() != "harbor" {
-			t.Error("the tools did not follow the active workspace")
-		}
-	})
-	app.Settle()
-	app.Press(terminal)
-	app.Post(func() {
-		if s.Shell.TerminalDock.GetUntracked() != "" {
-			t.Error("second press left the terminal open")
-		}
-		s.Shell.ToggleTool(state.ToolTerminalDock)
-	})
-	app.Settle()
-	if app.Exists(terminal) {
-		t.Fatal("a hidden terminal still appears on the new session page")
 	}
-	app.Post(func() { s.Shell.ToggleTool(state.ToolTerminalDock) })
 	app.Post(func() { s.ComposerProvider.Set("demo") })
 	app.Settle()
 	app.Screenshot("session-start/02-demo")
@@ -163,7 +141,7 @@ func TestDesktopSessionStart(t *testing.T) {
 	app.Settle()
 	app.Screenshot("session-start/03-narrow")
 	box := app.Find("id:session-composer-input").WindowFrame()
-	for _, id := range []string{files, terminal, "id:session-start-folder"} {
+	for _, id := range []string{"id:session-start-copy", "id:session-start-folder"} {
 		r := app.Find(id).WindowFrame()
 		if r.Origin.X < 0 || r.Origin.X+r.Size.Width > 330 || r.Origin.Y+r.Size.Height > box.Origin.Y {
 			t.Fatalf("%s is outside the narrow conversation: %+v", id, r)
@@ -171,7 +149,7 @@ func TestDesktopSessionStart(t *testing.T) {
 	}
 	app.Find("text:Inspect project structure")
 	app.Type("id:session-composer-input", "Keep my draft")
-	app.Press(files)
+	app.Post(func() { s.ExplorerOpen.Set(true) })
 	app.Settle()
 	if got := app.Find("id:session-composer-input").Text; got != "Keep my draft" {
 		t.Fatalf("opening files left draft %q", got)
@@ -201,9 +179,26 @@ func TestDesktopQuickControls(t *testing.T) {
 			Children: []core.Node{
 				core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
 					documentTabs(cx, s, c), chatPane(cx, s, c), ComposerDock(cx, s, conv, func() bool { return true }, func() bool { return false }, nil)}},
-				desktopToolRail(cx, s),
+				core.Show{When: func() bool { return toolRailVisible(cx, s) }, Then: func(cx *core.Scope) core.Node { return desktopToolRail(cx, s) }},
 			}}}}
-	}, nsgotest.Size(900, 710), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
+	}, nsgotest.Size(1100, 710), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
+	app.Settle()
+	if app.Exists("id:ws-new-tab") || !app.Exists("id:rail-tools") {
+		t.Fatal("wide workspaces must have only the tool rail")
+	}
+	app.Resize(1099, 710)
+	app.Settle()
+	if !app.Exists("id:ws-new-tab") || app.Exists("id:rail-tools") {
+		t.Fatal("narrow workspaces must have only the tools menu")
+	}
+	app.Resize(1100, 710)
+	app.Settle()
+	app.Press("id:composer-config")
+	app.Settle()
+	if app.Exists("id:composer-thinking") {
+		t.Error("configuration repeats the visible effort picker")
+	}
+	app.Key("escape")
 	app.Settle()
 	app.Press("id:composer-effort")
 	app.Settle()
@@ -233,14 +228,24 @@ func TestDesktopQuickControls(t *testing.T) {
 		})
 		app.Settle()
 	}
-	pressPane("session-start-review", state.PaneDiff)
-	pressPane("session-start-review", "")
-	pressPane("composer-branch", state.PaneDiff)
+	if app.Exists("id:session-start-review") || app.Exists("id:composer-branch") || app.Exists("id:composer-workspace") {
+		t.Fatal("the composer duplicated the workbench navigation")
+	}
 	pressPane("rail-git", state.PaneGit)
 	pressPane("rail-git", "")
 	anchor := app.Find("id:rail-tools").WindowFrame()
 	app.Press("id:rail-tools")
-	app.WaitFor("id:rail-open-browser", 3*time.Second)
+	app.WaitFor("id:rail-pin-browser", 3*time.Second)
+	if app.Exists("id:rail-open-terminal") {
+		t.Error("the toolbox repeats the terminal dock button")
+	}
+	app.Post(func() { s.Shell.ToggleTool(state.ToolTerminalDock) })
+	app.WaitFor("id:rail-open-terminal", 3*time.Second)
+	app.Post(func() { s.Shell.ToggleTool(state.ToolTerminalDock) })
+	app.WaitForGone("id:rail-open-terminal", 3*time.Second)
+	if app.Exists("id:rail-open-browser") {
+		t.Fatal("the toolbox offered a second switch for a pinned tool")
+	}
 	app.Settle()
 	app.Press("id:rail-pin-browser")
 	app.Settle()
@@ -265,9 +270,7 @@ func TestDesktopQuickControls(t *testing.T) {
 	}
 	app.Post(func() { s.ComposerDraft.Set("keep this draft") })
 	app.Settle()
-	app.Press("id:composer-workspace")
-	app.Settle()
-	app.Press("id:composer-workspace-two")
+	app.Post(func() { s.SelectWorkspace("two") })
 	app.Settle()
 	app.Post(func() {
 		if s.SelectedWorkspaceID.GetUntracked() != "two" {
@@ -275,13 +278,11 @@ func TestDesktopQuickControls(t *testing.T) {
 		}
 	})
 	app.Settle()
-	app.Press("id:composer-workspace")
-	app.Settle()
-	app.Press("id:composer-workspace-one")
+	app.Post(func() { s.SelectWorkspace("one") })
 	app.Settle()
 	app.Post(func() {
 		if s.ComposerDraft.GetUntracked() != "keep this draft" {
-			t.Error("workspace picker lost the draft")
+			t.Error("workspace switching lost the draft")
 		}
 	})
 	app.Settle()
@@ -290,6 +291,11 @@ func TestDesktopQuickControls(t *testing.T) {
 	if app.Exists("id:composer-effort") || !app.Exists("id:composer-config") {
 		t.Error("narrow composer must keep its full configuration menu")
 	}
+	app.Press("id:composer-config")
+	app.Settle()
+	app.Find("id:composer-thinking")
+	app.Key("escape")
+	app.Settle()
 	app.Press("id:composer-insert")
 	app.Settle()
 	app.Find("id:btn-attach-file")
@@ -314,12 +320,12 @@ func TestDesktopWritingAndResume(t *testing.T) {
 		s.ComposerProvider.Set("claude")
 		now := cx.Now()
 		s.Sessions.Set([]protocol.SessionSnapshot{
-			{ID: "plan", WorkspaceID: "harbor", Title: "Plan the release", UpdatedAt: now.Add(-18 * time.Minute)},
-			{ID: "audit", WorkspaceID: "harbor", LastUserText: "Check the export", UpdatedAt: now.Add(-3 * time.Minute)},
+			{ID: "plan", WorkspaceID: "harbor", Archived: true, Title: "Plan the release", UpdatedAt: now.Add(-18 * time.Minute)},
+			{ID: "audit", WorkspaceID: "harbor", Archived: true, LastUserText: "Check the export", UpdatedAt: now.Add(-3 * time.Minute)},
 			{ID: "child", WorkspaceID: "harbor", ParentSessionID: "plan", Title: "Child"},
-			{ID: "lint", WorkspaceID: "harbor", Title: "Check formatting", UpdatedAt: now.Add(-42 * time.Minute)},
-			{ID: "report", WorkspaceID: "harbor", Title: "Prepare report", UpdatedAt: now.Add(-120 * time.Minute)},
-			{ID: "old", WorkspaceID: "harbor", Archived: true, Title: "Old"},
+			{ID: "lint", WorkspaceID: "harbor", Archived: true, Title: "Check formatting", UpdatedAt: now.Add(-42 * time.Minute)},
+			{ID: "report", WorkspaceID: "harbor", Archived: true, Title: "Prepare report", UpdatedAt: now.Add(-120 * time.Minute)},
+			{ID: "live", WorkspaceID: "harbor", Title: "Live"},
 			{ID: "other", WorkspaceID: "other", Title: "Other"},
 		})
 		conv := chat.NewConversationState(cx)
@@ -420,7 +426,7 @@ func TestDesktopWritingAndResume(t *testing.T) {
 	if app.Exists("id:writing-bold") {
 		t.Fatal("toolbar outlived expanded editor")
 	}
-	for _, id := range []string{"old", "child", "other"} {
+	for _, id := range []string{"live", "child", "other"} {
 		if app.Exists("id:resume-" + id) {
 			t.Fatalf("unexpected recent session %s", id)
 		}
@@ -545,6 +551,10 @@ func TestDesktopSessionStartStaysPut(t *testing.T) {
 			{ID: "audit", WorkspaceID: "w", Provider: "demo", Title: "Audit"},
 			{ID: "notes", WorkspaceID: "w", Provider: "claude", Title: "Release notes"},
 			{ID: "build", WorkspaceID: "w", Provider: "claude", Title: "Build"},
+			{ID: "previous1", WorkspaceID: "w", Archived: true, Title: "Review fixes"},
+			{ID: "previous2", WorkspaceID: "w", Archived: true, Title: "Prepare changelog"},
+			{ID: "previous3", WorkspaceID: "w", Archived: true, Title: "Check release date"},
+			{ID: "previous4", WorkspaceID: "w", Archived: true, Title: "Publish notes"},
 		})
 		for _, id := range []string{"plan", "audit"} {
 			s.TimelineView(id).Loaded.Set(true)
@@ -555,9 +565,12 @@ func TestDesktopSessionStartStaysPut(t *testing.T) {
 	}, opts...)
 	app.Settle()
 	app.Find("id:resume-more")
+	if app.Exists("id:resume-plan") || !app.Exists("id:session-tab-plan") {
+		t.Fatal("an open tab appeared in the archive")
+	}
 	app.Screenshot("anchor/draft")
 	frames := func() [3]core.Bounds {
-		return [3]core.Bounds{app.Find("id:session-start-mark").WindowFrame(), app.Find("id:session-start-folder").WindowFrame(), app.Find("id:session-start-files").WindowFrame()}
+		return [3]core.Bounds{app.Find("id:session-start-mark").WindowFrame(), app.Find("id:session-start-folder").WindowFrame(), app.Find("id:session-start-copy").WindowFrame()}
 	}
 	first := frames()
 	check := func(name string) {

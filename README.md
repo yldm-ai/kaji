@@ -169,6 +169,7 @@ kaji cloud destroy <node>
   ```
 
   `gh` on each node then has a token for the node's repositories only. It ends after an hour, the daemon replaces it before, and with it a node can neither merge nor push. The app's key stays on the daemon's computer.
+- A node has a disk of 100 GB. `kaji cloud create --disk` and `cloud_pool.disk_gb` choose another size for new nodes; at AWS and Google Cloud its price counts against the budget.
 - A node stays while it runs a session, script or terminal, has an active schedule, or holds changes, commits or stashes that exist nowhere else. Its session history is destroyed with it.
 - **Only a running daemon destroys its idle nodes.** While it is off, or cannot reach a node, the machine goes on costing money. `--idle never` turns the automatic destruction off.
 - SSH on the node is open to the internet and accepts only the daemon's key. Alibaba Cloud, Tencent Cloud and Volcengine use a security group of yours (`--security-group`), which has to allow port 22 from the daemon. Alibaba Cloud and Volcengine also need a `--subnet`.
@@ -273,7 +274,7 @@ kaji cluster load                                           # load and free slot
 - Work that no host can match fails at once and says which label or taint is in the way. When a host that matches is only busy, the work waits for it for up to 30 seconds, up to 5 minutes while a host is held back by its CPU or has no free slot, or up to 30 minutes while a new [cloud node](#cloud-nodes) starts.
 - While work waits, the command says for what. If the daemon is replaced by an update meanwhile, the command goes on with the new one.
 - Taints do not limit what you start on a host by choosing it yourself.
-- How many sessions a host can start is worked out from what is free now, whatever uses the rest, and what one session is expected to take: `placement.session_cores`, `placement.session_memory_gb` and `placement.session_disk_gb`. A host without a free slot gets no work, also when all others are full. A load average above the number of cores leaves none.
+- How many sessions a host can start is worked out from what is free now, whatever uses the rest, and what one session is expected to take: `placement.session_cores`, `placement.session_memory_gb` and `placement.session_disk_gb`. A host without a free slot gets no work, also when all others are full. One where nothing runs needs only half of the memory of a session to get its first. `placement.max_memory_percent` is 85 unless you set it, and more on a computer with over 53 GB, where 8 GB stay free. A load average above the number of cores leaves none.
 - A host without the project clones it first, with its own access to the repository. If it cannot, the work goes to the next host.
 
 ### Roles, cordon and drain
@@ -313,8 +314,8 @@ The daemon removes what Kaji leaves on the disk and nothing needs any more: ever
 | --- | --- | --- |
 | daemon builds and downloads other than the current and the previous one | | always |
 | worktrees and branches of merged pull requests | `auto_archive_on_merge` | on |
-| worktrees of workspaces archived this many days ago | `gc.archived_worktree_days` | 7 |
-| the least recently used part of the Go build and test cache (wherever `GOCACHE` or `go env -w` puts it) and of the golangci-lint cache, when one is larger than this | `gc.build_cache_max_gb` | 20 |
+| worktrees of workspaces archived this many days ago, on a low disk an hour ago | `gc.archived_worktree_days` | 7 |
+| the least recently used part of the Go build and test cache (wherever `GOCACHE` or `go env -w` puts it) and of the golangci-lint cache, when one is larger than this or than a quarter of its disk | `gc.build_cache_max_gb` | 20 |
 | temporary files that Kaji and Go builds left behind this many hours ago | `gc.temp_hours` | 24 |
 
 ```bash
@@ -329,7 +330,7 @@ kaji-cli daemon config set gc.auto false               # only on request
 
 When a pull request is merged, the daemon archives its workspace with the sessions in it and removes the worktree and the branch, usually within a minute and without waiting for the schedule. While a session or a terminal is at work there it waits until an hour after that. When unsaved work keeps the worktree, `kaji-cli daemon status` and the event `worktree.cleanup` say which, and the worktree goes by itself about an hour after the work is dealt with. `kaji-cli daemon config set auto_archive_on_merge false` switches this off.
 
-A worktree stays when it has uncommitted changes, commits that are nowhere else or were made after the merge, ignored files that only exist there, an open pull request, or a session, terminal or setup at work, when its workspace is pinned, and when workspace cleanup is off for its project. Its branch stays unless its work is in the base branch. A build that a process still runs from stays too, and so does a newer one that the daemon may be about to switch to. On a low disk the caches shrink below their limit until half as much again as `gc.low_disk_gb` is free, down to what was used in the last half hour. Otherwise they keep what was used in the last hour and a half, so a host that builds a lot within that time has larger caches than the limit, and `kaji-cli gc --dry-run` says by how much.
+A worktree stays when it has uncommitted changes, commits that are nowhere else or were made after the merge, ignored files that only exist there, an open pull request, or a session, terminal or setup at work, when its workspace is pinned, and when workspace cleanup is off for its project. Its branch stays unless its work is in the base branch. A build that a process still runs from stays too, and so does a newer one that the daemon may be about to switch to. On a low disk the caches shrink below their limit until half as much again as `gc.low_disk_gb` is free, down to what was used in the last 10 minutes, or in the last two hours while a build runs. Otherwise they always keep what was used in the last two hours, so a host that builds a lot within that time has larger caches than the limit, and `kaji-cli gc --dry-run` says by how much.
 
 ### Finished sessions
 

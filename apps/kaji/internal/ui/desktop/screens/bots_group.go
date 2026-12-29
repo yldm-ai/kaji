@@ -205,20 +205,6 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[sc
 													}
 												},
 											},
-											motion.Action{
-												TestID:   "bot-group-edit-members-btn",
-												Icon:     lucide.Settings,
-												TextFunc: func() string { return locales.BotsGroupSettings(cx) },
-												Variant:  ui.ButtonSecondary,
-												Size:     ui.SizeSmall,
-												OnPress: func() {
-													if app.Bots.ActiveGroupTab.GetUntracked() == state.BotGroupTabSettings {
-														app.Bots.ActiveGroupTab.Set(state.BotGroupTabChat)
-													} else {
-														app.Bots.ActiveGroupTab.Set(state.BotGroupTabSettings)
-													}
-												},
-											},
 											motion.IconButton{
 												TestID:    "bot-group-clear-btn",
 												Icon:      lucide.RefreshCw,

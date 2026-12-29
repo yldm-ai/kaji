@@ -36,7 +36,9 @@ const (
 const (
 	DefaultPlacementMaxCPUPercent    = 80
 	DefaultPlacementMaxMemoryPercent = 85
-	DefaultPlacementMinFreeDiskGB    = 10
+	// DefaultPlacementFreeMemoryGB is the most memory that the default cap keeps free. A share alone would leave tens of gigabytes unused on a large machine, whose cap is therefore above DefaultPlacementMaxMemoryPercent.
+	DefaultPlacementFreeMemoryGB  = 8
+	DefaultPlacementMinFreeDiskGB = 10
 	// What one more session is expected to use, by which the room that a machine has left is counted.
 	DefaultPlacementSessionCores    = 1.0
 	DefaultPlacementSessionMemoryGB = 2.0
@@ -155,7 +157,11 @@ func (c PlacementConfig) Effective(cores int, memoryTotal uint64) PlacementConfi
 		return min(v, 100)
 	}
 	c.MaxCPUPercent = percent(c.MaxCPUPercent, DefaultPlacementMaxCPUPercent)
-	c.MaxMemoryPercent = percent(c.MaxMemoryPercent, DefaultPlacementMaxMemoryPercent)
+	maxMemory := DefaultPlacementMaxMemoryPercent
+	if memoryTotal > 0 {
+		maxMemory = max(maxMemory, int(100-100*DefaultPlacementFreeMemoryGB/(float64(memoryTotal)/(1<<30))))
+	}
+	c.MaxMemoryPercent = percent(c.MaxMemoryPercent, maxMemory)
 	if c.MinFreeDiskGB <= 0 {
 		c.MinFreeDiskGB = DefaultPlacementMinFreeDiskGB
 	}

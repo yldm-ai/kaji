@@ -82,7 +82,7 @@ func fakeGateway(t *testing.T, audioBytes *atomic.Int64) *httptest.Server {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		_, _ = w.Write(encodeWAV16(make([]int16, 240), 24000))
+		_, _ = w.Write(EncodeWAV16(make([]int16, 240), 24000))
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)

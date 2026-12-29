@@ -10,29 +10,34 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// TopicsUsed reports whether a workspace offers its topic: the list is grouped by topic, or the workspace has one.
-func TopicsUsed(app *state.AppState, w protocol.Workspace) bool {
-	return w.Topic != "" || app.Shell.GroupingNow() == state.SidebarGroupTopic
-}
-
-// TopicMenu is the Topic submenu of a workspace row's menu: none, one of the topics there are, or a new one.
+// TopicMenu is the Topic submenu of a workspace row's menu.
 func TopicMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
 	id := core.Untracked(cx, item).ID
+	return topicMenu(cx, app, id, func(topic string) bool { return item().Topic == topic }, func() []string { return []string{id} })
+}
+
+// SelectionTopicMenu is the Topic submenu of all selected workspaces.
+func SelectionTopicMenu(cx *core.Scope, app *state.AppState) core.Node {
+	return topicMenu(cx, app, "selection", app.Shell.SelectionInTopic, func() []string { return core.Untracked(cx, app.Shell.SelectedIDs) })
+}
+
+// topicMenu moves the workspaces ids out of all topics, to one there is or to a new one. key ends its test IDs, and in reports whether they all have a topic already (tracked).
+func topicMenu(cx *core.Scope, app *state.AppState, key string, in func(topic string) bool, ids func() []string) core.Node {
 	choice := func(testID, topic string, text func() string) core.Node {
-		return motion.MenuItem{TestID: testID, TextFunc: text, Checked: func() bool { return item().Topic == topic }, OnSelect: func() { app.Topics.Move(id, topic) }}
+		return motion.MenuItem{TestID: testID, TextFunc: text, Checked: func() bool { return in(topic) }, OnSelect: func() { app.Topics.Move(topic, ids()...) }}
 	}
 	return motion.Submenu{
-		TestID: "ws-menu-topic-" + id,
+		TestID: "ws-menu-topic-" + key,
 		Text:   locales.TopicTitle(cx),
 		Icon:   lucide.Shapes,
 		Back:   locales.ShellBack(cx),
 		Children: []core.Node{
-			choice("ws-topic-none-"+id, "", func() string { return locales.TopicNone(cx) }),
+			choice("ws-topic-none-"+key, "", func() string { return locales.TopicNone(cx) }),
 			core.Each(app.Topics.Names, func(name string) string { return name }, func(_ *core.Scope, name func() string, _ func() int) core.Node {
-				return choice("ws-topic-"+name()+"-"+id, name(), name)
+				return choice("ws-topic-"+name()+"-"+key, name(), name)
 			}),
 			ui.MenuSeparator{},
-			motion.MenuItem{TestID: "ws-topic-new-" + id, TextFunc: func() string { return locales.TopicNew(cx) }, Icon: lucide.Plus, OnSelect: func() { app.Topics.Edit.Set(&state.TopicEdit{WorkspaceID: id}) }},
+			motion.MenuItem{TestID: "ws-topic-new-" + key, TextFunc: func() string { return locales.TopicNew(cx) }, Icon: lucide.Plus, OnSelect: func() { app.Topics.Edit.Set(&state.TopicEdit{WorkspaceIDs: ids()}) }},
 		},
 	}
 }

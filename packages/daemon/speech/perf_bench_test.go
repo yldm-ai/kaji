@@ -33,12 +33,12 @@ func BenchmarkEncodeWAV16_15s(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = encodeWAV16(samples, 16000)
+		_ = EncodeWAV16(samples, 16000)
 	}
 }
 
 func BenchmarkDecodeWAVPCM16Mono_15s(b *testing.B) {
-	wav := encodeWAV16(tone(16000*15, 0.5), 16000)
+	wav := EncodeWAV16(tone(16000*15, 0.5), 16000)
 	b.SetBytes(int64(len(wav)))
 	b.ReportAllocs()
 	b.ResetTimer()

@@ -3,6 +3,11 @@
 package reading
 
 import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/png"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -117,5 +122,46 @@ func TestDocumentShowsItsFrontMatter(t *testing.T) {
 	app.Find("text:Release")
 	if app.Exists("text:/name: release/") {
 		t.Error("the YAML shows as well")
+	}
+}
+
+// A diagram of any length makes a file, in the colors of the app.
+func TestADiagramMakesFiles(t *testing.T) {
+	var scope *core.Scope
+	var scale float64
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		return core.View{}
+	}, nsgotest.Environment(core.Environment{Dark: true}), nsgotest.DrawingRenderer(func(_ *core.Drawing, size core.Size, by float64) (*image.RGBA, error) {
+		scale = by
+		return image.NewRGBA(image.Rect(0, 0, int(math.Ceil(float64(size.Width)*by)), int(math.Ceil(float64(size.Height)*by)))), nil
+	}))
+	export := func(source string, svg bool) []byte {
+		t.Helper()
+		var got []byte
+		var fault error
+		answered := false
+		app.Post(func() {
+			exporter(source)(scope, svg, func(data []byte, err error) { got, fault, answered = data, err, true })
+		})
+		app.WaitUntil(10*time.Second, func() bool { return answered })
+		if fault != nil {
+			t.Fatal(fault)
+		}
+		return got
+	}
+	if got := string(export("flowchart LR\n  A --> B\n", true)); !strings.HasPrefix(got, "<svg") || !strings.Contains(got, ">A<") {
+		t.Errorf("the SVG is %.200s", got)
+	}
+	img, err := png.Decode(bytes.NewReader(export("flowchart LR\n  A --> B\n", false)))
+	if err != nil || scale != 2 || img.Bounds().Dx() < 100 {
+		t.Errorf("the PNG at %v: %v", scale, err)
+	}
+	long := "flowchart TD\n"
+	for i := range 400 {
+		long += fmt.Sprintf("  A%d[A step of the long way] --> A%d\n  A%d --> B%d[Another step] --> C%d[One more]\n", i, i+1, i, i, i)
+	}
+	if img, err = png.Decode(bytes.NewReader(export(long, false))); err != nil || scale >= 2 || img.Bounds().Dx()*img.Bounds().Dy() > 16<<20 {
+		t.Errorf("a long diagram at %v: %v, %v", scale, err, img.Bounds())
 	}
 }

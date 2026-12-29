@@ -30,6 +30,7 @@ func registerExtendedCommands(root *cobra.Command) {
 		projectcmd.NewScriptCmd(),
 		projectcmd.NewDeployCmd(),
 		toolcmd.NewSpeechCmd(),
+		toolcmd.NewVideoCmd(),
 		sessioncmd.NewUsageCmd(),
 		sessioncmd.NewControlCmd(),
 		sessioncmd.NewTasksCmd(),

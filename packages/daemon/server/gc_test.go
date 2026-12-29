@@ -493,3 +493,58 @@ func TestCollectionOfATestLeavesTheAccountAlone(t *testing.T) {
 		t.Fatalf("it removed %+v, %v", rep.Items, err)
 	}
 }
+
+// A node that lives for hours would never reach the days that an archived worktree waits.
+func TestArchivedWorktreesGoOnALowDisk(t *testing.T) {
+	repo := seedCheckoutRepo(t)
+	b := newGCBench(t)
+	archived := func(branch string) protocol.Workspace {
+		t.Helper()
+		resp, err := b.cl.CreateWorkspace(b.ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: branch, CreateWorktree: true, BranchName: branch, BaseBranch: "main"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitSetupDone(t, b.d, resp.Workspace.ID)
+		if _, err := b.cl.ArchiveWorkspace(b.ctx, resp.Workspace.ID, false, false); err != nil {
+			t.Fatal(err)
+		}
+		ws := backdateWorkspace(t, b.d, resp.Workspace.ID, 1)
+		at := ws.CreatedAt
+		ws.ArchivedAt = &at
+		if _, err := b.d.store.SaveWorkspace(ws); err != nil {
+			t.Fatal(err)
+		}
+		return ws
+	}
+	done, dirty := archived("feat/done"), archived("feat/dirty")
+	writeFile(t, dirty.Cwd, "app.txt", "half done\n")
+	collect := func() []string {
+		t.Helper()
+		rep, err := b.d.collectGarbage(b.ctx, protocol.GCTriggerLowDisk, false)
+		if err != nil || len(rep.Errors) > 0 {
+			t.Fatalf("report = %+v, %v", rep, err)
+		}
+		return gcPaths(rep.Items)[protocol.GCWorktree]
+	}
+	if got := collect(); len(got) != 0 {
+		t.Fatalf("a day after the archive, on a disk with space: %v", got)
+	}
+	b.free = 8 << 30
+	if got := collect(); !slices.Equal(got, []string{done.Cwd}) {
+		t.Fatalf("on a low disk: %v, want %s", got, done.Cwd)
+	}
+	if _, err := os.Stat(filepath.Join(dirty.Cwd, "app.txt")); err != nil {
+		t.Error("unsaved work is gone")
+	}
+}
+
+func TestCacheLimitFitsTheDisk(t *testing.T) {
+	for _, c := range []struct {
+		maxGB       float64
+		total, want int64
+	}{{20, 40, 10}, {20, 100, 20}, {20, 0, 20}, {5, 40, 5}} {
+		if got := cacheLimit(c.maxGB, uint64(c.total)<<30); got != c.want<<30 {
+			t.Errorf("%v GB on a disk of %d: %d", c.maxGB, c.total, got>>30)
+		}
+	}
+}

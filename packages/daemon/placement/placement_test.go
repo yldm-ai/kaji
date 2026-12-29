@@ -64,20 +64,45 @@ func TestGaugeRefusesAtEveryCap(t *testing.T) {
 	}
 }
 
-func TestGaugeReopensOnlyClearlyBelowTheCap(t *testing.T) {
-	g := NewGauge()
-	step := func(memory float64) bool {
-		// So much memory that a percent of it is room for a session.
-		r := idle()
-		r.MemoryTotal, r.MemoryPercent = 512<<30, &memory
-		return g.Load(r, protocol.PlacementConfig{}).Accepting
+func TestMemoryCapOfALargeMachine(t *testing.T) {
+	for gb, want := range map[uint64]int{8: 85, 16: 85, 53: 85, 64: 87, 128: 93, 512: 98} {
+		if got := (protocol.PlacementConfig{}).Effective(8, gb<<30).MaxMemoryPercent; got != want {
+			t.Errorf("%d GB: %d%%, want %d%%", gb, got, want)
+		}
 	}
-	for i, s := range []struct {
+	if got := (protocol.PlacementConfig{MaxMemoryPercent: 70}).Effective(8, 128<<30).MaxMemoryPercent; got != 70 {
+		t.Errorf("a configured cap became %d%%", got)
+	}
+	// 14 GB are free, which the share of a small machine would have kept.
+	if l := NewGauge().Load(machine(20, 128, 10, 89, 1, 3), protocol.PlacementConfig{}); !l.Accepting || *l.Slots != 2 {
+		t.Errorf("%q with %d slots", l.Reason, *l.Slots)
+	}
+}
+
+func TestGaugeReopensOnlyClearlyBelowTheCap(t *testing.T) {
+	type step struct {
 		memory float64
 		want   bool
-	}{{84, true}, {85, false}, {84, false}, {76, false}, {75, true}, {84, true}} {
-		if got := step(s.memory); got != s.want {
-			t.Errorf("step %d at %v%%: accepting %v, want %v", i, s.memory, got, s.want)
+	}
+	for _, tc := range []struct {
+		name    string
+		gb      uint64
+		running int
+		session float64
+		steps   []step
+	}{
+		{"a share of the memory", 16, 1, .1, []step{{84, true}, {85, false}, {84, false}, {83.8, false}, {83.7, true}, {84, true}}},
+		{"ten points at most", 16, 1, 1, []step{{78, true}, {85, false}, {78, false}, {76, false}, {75, true}, {78, true}}},
+		{"room for two sessions", 128, 1, 2, []step{{83, true}, {85, false}, {83, false}, {82, false}, {81.8, true}, {83, true}}},
+		{"nothing runs here", 16, 0, 2, []step{{76, true}, {85, false}, {76, true}, {85, false}, {80, false}, {78, true}}},
+	} {
+		g := NewGauge()
+		for i, s := range tc.steps {
+			r := idle()
+			r.MemoryTotal, r.MemoryPercent, r.Running = tc.gb<<30, &s.memory, tc.running
+			if l := g.Load(r, protocol.PlacementConfig{MaxMemoryPercent: 85, SessionMemoryGB: tc.session}); l.Accepting != s.want {
+				t.Errorf("%s, step %d at %v%%: accepting %v (%s), want %v", tc.name, i, s.memory, l.Accepting, l.Reason, s.want)
+			}
 		}
 	}
 }
@@ -301,7 +326,10 @@ func TestFreeSlotsComeFromTheLoadNow(t *testing.T) {
 		{"macbook-air, 51% CPU", machine(8, 16, 51, 60, 5, 3), protocol.PlacementConfig{}, 2},
 		{"macbook-pro, 68% CPU", machine(12, 32, 68, 60, 9, 2), protocol.PlacementConfig{}, 1},
 		{"other work fills the CPU", machine(20, 128, 79, 40, 18, 0), protocol.PlacementConfig{}, 0},
-		{"other work fills the memory", machine(20, 64, 5, 83, 1, 0), protocol.PlacementConfig{}, 0},
+		{"other work fills the memory", machine(20, 64, 5, 86, 1, 0), protocol.PlacementConfig{}, 0},
+		{"an idle laptop whose system fills the memory", machine(8, 16, 4, 77, 1, 0), protocol.PlacementConfig{}, 1},
+		{"the same with a session", machine(8, 16, 4, 77, 1, 1), protocol.PlacementConfig{}, 0},
+		{"an idle laptop without room for half a session", machine(8, 16, 4, 80, 1, 0), protocol.PlacementConfig{}, 0},
 		{"a queue for the cores behind a CPU that looks half idle", machine(20, 128, 45, 40, 47, 1), protocol.PlacementConfig{}, 0},
 		{"over a cap", machine(20, 128, 99, 40, 47, 1), protocol.PlacementConfig{}, 0},
 		{"the cap of sessions is only a limit", machine(20, 128, 5, 10, 1, 1), protocol.PlacementConfig{MaxSessions: 4}, 3},

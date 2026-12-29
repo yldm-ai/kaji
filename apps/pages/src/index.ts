@@ -1,10 +1,9 @@
 import { randomName, sameText, sha256 } from "./crypto";
 import { type Env, HOUR, now } from "./env";
-import { count, visitor } from "./limits";
+import { count, giveBack, visitor } from "./limits";
 import {
   changePage,
   createPage,
-  eraseAllOf,
   listPages,
   openPage,
   type PageChange,
@@ -15,6 +14,8 @@ import {
   stopPage,
   sweep,
   takeDown,
+  unauthorized,
+  withdraw,
 } from "./pages";
 import { isReason, textsFor } from "./texts";
 import { contentPage, messagePage, passcodePage, reportPage, SECURITY_HEADERS } from "./view";
@@ -101,8 +102,6 @@ const shown = (url: URL, p: PageRow) => ({
 const bearer = (request: Request): string =>
   /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
 
-const unauthorized = () => new Refused(401, "unauthorized", "the key is not valid on this server");
-
 async function uploaderOf(request: Request, env: Env): Promise<string> {
   const key = bearer(request);
   const row =
@@ -175,11 +174,8 @@ async function operate(request: Request, env: Env, what: string, id: string | un
         .run();
       return json(uploader, 201);
     }
-    case "DELETE uploaders/id": {
-      const { meta } = await env.DB.prepare("DELETE FROM uploaders WHERE id = ?").bind(id!).run();
-      if (meta.changes === 0) throw new Refused(404, "not_found", "there is no such key");
-      return json({ deleted: await eraseAllOf(env, id!) });
-    }
+    case "DELETE uploaders/id":
+      return json({ deleted: await withdraw(env, id!) });
     case "GET reports": {
       const { results } = await env.DB.prepare(
         `SELECT r.page, r.uploader, u.name, r.reason, r.details, r.created_at,
@@ -209,16 +205,18 @@ async function visit(request: Request, env: Env, ctx: ExecutionContext, id: stri
   if (row.pass_hash !== null) {
     if (request.method !== "POST") return passcodePage(t, "", 200);
     const passcode = (await readForm(request)).get("passcode") ?? "";
-    const who = await visitor(env, request);
+    const ofPage = `try:${id}`;
+    const ofVisitor = `${ofPage}:${await visitor(env, request)}`;
     // The visitor's own limit comes first, so that one of them cannot use up the tries of all.
-    const wait =
-      (await count(env, `try:${id}:${who}`, TRIES_OF_VISITOR)) || (await count(env, `try:${id}`, TRIES_OF_PAGE));
+    const wait = (await count(env, ofVisitor, TRIES_OF_VISITOR)) || (await count(env, ofPage, TRIES_OF_PAGE));
     if (wait > 0) {
       const refused = passcodePage(t, t.wait, 429);
       refused.headers.set("retry-after", String(wait));
       return refused;
     }
     if (!(await rightPasscode(env, row, passcode))) return passcodePage(t, t.wrong, 401);
+    // Many who know the passcode may read the page in one hour, and from behind one address.
+    await giveBack(env, ofVisitor, ofPage);
   } else if (request.method === "POST") {
     // The passcode was taken away while the question was open.
     return new Response(null, { status: 303, headers: { ...SECURITY_HEADERS, location: `/p/${id}` } });
