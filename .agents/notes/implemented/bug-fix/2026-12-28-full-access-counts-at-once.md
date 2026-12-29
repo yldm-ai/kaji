@@ -10,7 +10,7 @@ An agent gets the mode of its session when a turn begins. A session switched to 
 
 **The session manager allows what a running turn asks for once its session has full access** (`requestPermission`). A request that waits already keeps waiting: the user sees it and can answer it.
 
-- A turn that began in full access is left alone. What an agent asks for then is what it asks for in every mode, such as a rule of its own settings.
+- A turn that began in full access is left alone by the session manager. Since 2026-12-29 the adapters of Claude Code, Codex and Pi allow what the agent asks for in such a turn before it gets there, also when a rule of the agent's own settings asks ([2026-12-27-everyapi-sessions-do-not-ask](2026-12-27-everyapi-sessions-do-not-ask.md)). Questions, plans and choices still go to the user.
 - A turn that began in plan mode goes on asking, because the agent was told only to plan.
 - A session held to reading is decided before.
 

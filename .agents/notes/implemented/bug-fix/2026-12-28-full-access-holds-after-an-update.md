@@ -13,7 +13,7 @@ The agent worker outlives the daemon, so it keeps the mode of the latest turn a 
 ## Alternatives considered
 
 - Storing the mode with the session: another field in every hand-written encoder of the snapshot, for something only the worker needs to know.
-- Allowing every request of a session in full access: a turn that began in full access asks only for what the harness wants the user to decide, and that must stay so.
+- Allowing every request of a session in full access: at the time, a turn that began in full access was to go on asking for what the harness wants the user to decide. Since 2026-12-29 the adapters of Claude Code, Codex and Pi allow that too ([2026-12-27-everyapi-sessions-do-not-ask](2026-12-27-everyapi-sessions-do-not-ask.md)). The mode a turn began in still matters for a turn that began in plan mode, which goes on asking.
 
 ## Consequences
 
@@ -23,4 +23,4 @@ The same change fixes a merge that was reported twice: when a session's link tol
 
 ## Verification
 
-`TestFullAccessChosenDuringATurnHoldsAcrossARestart` restarts a daemon with a worker that waits for a permission, for a turn that began in the default mode and for one that began in full access. `TestMergeOfAnOldPullRequestIsReportedOnce` covers the merge.
+`TestFullAccessChosenDuringATurnHoldsAcrossARestart` restarts a daemon with a worker that waits for a permission, for a turn that began in the default mode. `TestATurnThatBeganInFullAccessDoesNotAsk` covers one that began in full access. `TestMergeOfAnOldPullRequestIsReportedOnce` covers the merge.
