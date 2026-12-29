@@ -212,7 +212,7 @@ func TestQuietIDsFastMatchesJSON(t *testing.T) {
 	}
 }
 
-func TestCellColumnsSWARParity(t *testing.T) {
+func TestCellColumnsParity(t *testing.T) {
 	ref := func(s string) (int, bool, bool) {
 		ascii := true
 		for i := 0; i < len(s); i++ {
@@ -243,6 +243,7 @@ func TestCellColumnsSWARParity(t *testing.T) {
 		"01234567\nnewline",
 		"01234567\x01ctrl-ok-in-tabwriter",
 		"01234567\x1funit-sep",
+		"01234567\x7fdel",
 		"01234567\xffbad",
 		"日本語テスト文字列",
 		"ascii-prefix-日本語-suffix",

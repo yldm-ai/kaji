@@ -4,8 +4,8 @@ package sessioncmd
 
 import (
 	"bytes"
-	"encoding/binary"
 	"fmt"
+	"hash/maphash"
 	"io"
 	"strconv"
 	"strings"
@@ -82,8 +82,9 @@ func formatTimelineItem(item protocol.TimelineItem) string {
 func appendTimelineItem(dst []byte, item *protocol.TimelineItem) []byte {
 	start := len(dst)
 	dst = appendTimelineText(dst, item)
-	if text := string(dst[start:]); cmdutil.PlainText(text) != text {
-		dst = append(dst[:start], cmdutil.PlainText(text)...)
+	if cmdutil.NeedsPlainTextBytes(dst[start:]) {
+		plain := cmdutil.PlainText(string(dst[start:]))
+		dst = append(dst[:start], plain...)
 	}
 	return dst
 }
@@ -204,7 +205,11 @@ func appendToolCall(dst []byte, item *protocol.TimelineItem) []byte {
 	return dst
 }
 
-var timelineJSONOpts = jsonv1.DefaultOptionsV1()
+var (
+	timelineJSONOpts = jsonv1.DefaultOptionsV1()
+	digestSeed1      = maphash.MakeSeed()
+	digestSeed2      = maphash.MakeSeed()
+)
 
 type renderedDigest struct {
 	h1 uint64
@@ -213,20 +218,11 @@ type renderedDigest struct {
 }
 
 func digestBytes(b []byte) renderedDigest {
-	var h1 uint64 = 0xcbf29ce484222325 ^ uint64(len(b))
-	var h2 uint64 = 0x517cc1b727220a95 ^ (uint64(len(b)) << 32)
-	i := 0
-	for ; i+8 <= len(b); i += 8 {
-		w := binary.LittleEndian.Uint64(b[i:])
-		h1 = (h1 ^ w) * 0xbf58476d1ce4e5b9
-		h2 = (h2 ^ (w >> 32) ^ (w << 32)) * 0x94d049bb133111eb
+	return renderedDigest{
+		h1: maphash.Bytes(digestSeed1, b),
+		h2: maphash.Bytes(digestSeed2, b),
+		n:  len(b),
 	}
-	for ; i < len(b); i++ {
-		c := uint64(b[i])
-		h1 = (h1 ^ c) * 0x100000001b3
-		h2 = (h2 ^ c) * 0x9e3779b97f4a7c15
-	}
-	return renderedDigest{h1: h1, h2: h2, n: len(b)}
 }
 
 const (

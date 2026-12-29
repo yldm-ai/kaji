@@ -1,8 +1,8 @@
 package lab
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 )
@@ -31,7 +33,7 @@ func (l *Lab) latest() (string, error) {
 		return "", err
 	}
 	var id string
-	err = json.Unmarshal(raw, &id)
+	err = jsonv2.Unmarshal(raw, &id, jsonv1.DefaultOptionsV1())
 	if err == nil && id == "" {
 		err = errors.New("empty release digest")
 	}
@@ -168,7 +170,7 @@ func watch(ctx context.Context, base, machine string, follow bool, interval time
 	if interval < time.Second {
 		return errors.New("interval must be at least one second")
 	}
-	var previous string
+	var previous []byte
 	for {
 		result, err := runPass(ctx, base, machine, follow)
 		if ctx.Err() != nil {
@@ -182,15 +184,16 @@ func watch(ctx context.Context, base, machine string, follow bool, interval time
 			if err != nil {
 				row.Error = err.Error()
 			}
-			data, err := json.Marshal(row)
+			data, err := jsonv2.Marshal(row, jsonv1.DefaultOptionsV1())
 			if err != nil {
 				return err
 			}
-			if string(data) != previous {
-				if _, err = fmt.Fprintln(out, string(data)); err != nil {
+			if !bytes.Equal(data, previous) {
+				line := append(data, '\n')
+				if _, err = out.Write(line); err != nil {
 					return err
 				}
-				previous = string(data)
+				previous = line[:len(line)-1]
 			}
 		}
 		select {

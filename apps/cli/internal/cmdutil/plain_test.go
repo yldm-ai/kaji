@@ -72,3 +72,22 @@ func TestPrintedForPeople(t *testing.T) {
 		t.Fatalf("printed %q %v", got, err)
 	}
 }
+
+func TestNeedsPlainTextBytesParity(t *testing.T) {
+	samples := []string{
+		"",
+		"plain ASCII text\twith tab\nand newline",
+		"日本語テキスト",
+		"emoji 🚀 ok",
+		"bell\x07here",
+		"esc\x1b[31mred\x1b[0m",
+		"del\x7fhere",
+		"c1\u009b2J",
+	}
+	for _, s := range samples {
+		want := PlainText(s) != s
+		if got := NeedsPlainTextBytes([]byte(s)); got != want {
+			t.Errorf("NeedsPlainTextBytes(%q) = %v, want %v", s, got, want)
+		}
+	}
+}

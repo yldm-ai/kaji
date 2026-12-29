@@ -4,11 +4,12 @@ package sessioncmd
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -36,12 +37,8 @@ func newSessionExportCmd() *cobra.Command {
 				if len(out.Rows) == 0 {
 					return fmt.Errorf("session %s has no conversation yet", out.Session.ID)
 				}
-				data, err := json.Marshal(out)
+				masked, err := maskExportedConversation(out)
 				if err != nil {
-					return err
-				}
-				masked := protocol.ExportedConversation{}
-				if err := json.Unmarshal([]byte(protocol.MaskKeys(string(data))), &masked); err != nil {
 					return err
 				}
 				cmdutil.PrintOutput(masked, func() {
@@ -57,4 +54,20 @@ func newSessionExportCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&full, "full", false, "Markdown with the thinking and the input and output of tools")
 	return cmd
+}
+
+func maskExportedConversation(out protocol.ExportedConversation) (protocol.ExportedConversation, error) {
+	data, err := jsonv2.Marshal(out, jsonv1.DefaultOptionsV1())
+	if err != nil {
+		return protocol.ExportedConversation{}, err
+	}
+	maskedBytes := protocol.MaskKeysBytes(data)
+	if len(maskedBytes) == len(data) && (len(data) == 0 || &maskedBytes[0] == &data[0]) {
+		return out, nil
+	}
+	var masked protocol.ExportedConversation
+	if err := jsonv2.Unmarshal(maskedBytes, &masked, jsonv1.DefaultOptionsV1()); err != nil {
+		return protocol.ExportedConversation{}, err
+	}
+	return masked, nil
 }

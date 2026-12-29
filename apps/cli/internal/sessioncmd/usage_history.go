@@ -37,27 +37,18 @@ var (
 )
 
 func formatLocalDateOnly(t time.Time) string {
-	y, m, d := t.Local().Date()
+	local := t.Local()
+	y, m, d := local.Date()
 	if y < 0 || y > 9999 {
-		return t.Local().Format(time.DateOnly)
+		return local.Format(time.DateOnly)
 	}
 	code := uint32(y*372 + int(m)*31 + d)
 	slot := &dayKeyCache[code&63]
 	if e := slot.Load(); e != nil && e.code == code {
 		return e.str
 	}
-	var buf [10]byte
-	buf[0] = byte('0' + y/1000)
-	buf[1] = byte('0' + (y/100)%10)
-	buf[2] = byte('0' + (y/10)%10)
-	buf[3] = byte('0' + y%10)
-	buf[4] = '-'
-	buf[5] = byte('0' + int(m)/10)
-	buf[6] = byte('0' + int(m)%10)
-	buf[7] = '-'
-	buf[8] = byte('0' + d/10)
-	buf[9] = byte('0' + d%10)
-	s := string(buf[:])
+	var buf [16]byte
+	s := string(local.AppendFormat(buf[:0], time.DateOnly))
 	slot.Store(&dayKeyEntry{code: code, str: s})
 	return s
 }
@@ -192,6 +183,13 @@ func writeUsageHistory(w io.Writer, groups []protocol.UsageTotal, by string, sin
 	}
 
 	total := protocol.UsageTotal{Key: "total"}
+	var keyWidthsBuf [64]int
+	var keyWidths []int
+	if len(groups) <= len(keyWidthsBuf) {
+		keyWidths = keyWidthsBuf[:len(groups)]
+	} else {
+		keyWidths = make([]int, len(groups))
+	}
 	var costScratch [32]byte
 	for i := range groups {
 		g := &groups[i]
@@ -201,8 +199,10 @@ func writeUsageHistory(w io.Writer, groups []protocol.UsageTotal, by string, sin
 		total.OutputTokens += g.OutputTokens
 		total.CostUSD += g.CostUSD
 		total.CostUnknown = total.CostUnknown || g.CostUnknown
-		if l := cmdutil.Columns(g.Key); l > widths[0] {
-			widths[0] = l
+		kw := cmdutil.Columns(g.Key)
+		keyWidths[i] = kw
+		if kw > widths[0] {
+			widths[0] = kw
 		}
 		if l := int64Digits(int64(g.Turns)); l > widths[1] {
 			widths[1] = l
@@ -246,8 +246,8 @@ func writeUsageHistory(w io.Writer, groups []protocol.UsageTotal, by string, sin
 	if cap(buf) < est {
 		buf = make([]byte, 0, est)
 	}
-	writeCellStr := func(col int, s string) {
-		buf = appendUsageSpaces(buf, widths[col]-cmdutil.Columns(s))
+	writeCellStr := func(col int, s string, w int) {
+		buf = appendUsageSpaces(buf, widths[col]-w)
 		buf = append(buf, s...)
 	}
 	writeCellInt := func(col int, v int64) {
@@ -258,13 +258,13 @@ func writeUsageHistory(w io.Writer, groups []protocol.UsageTotal, by string, sin
 	}
 	if !cmdutil.FlagNoHeaders {
 		for i, h := range headers {
-			writeCellStr(i, h)
+			writeCellStr(i, h, len(h))
 		}
 		buf = append(buf, '\n')
 	}
 
-	writeRow := func(g *protocol.UsageTotal) {
-		writeCellStr(0, g.Key)
+	writeRow := func(g *protocol.UsageTotal, keyWidth int) {
+		writeCellStr(0, g.Key, keyWidth)
 		writeCellInt(1, int64(g.Turns))
 		writeCellInt(2, g.InputTokens)
 		writeCellInt(3, g.CachedInputTokens)
@@ -275,9 +275,9 @@ func writeUsageHistory(w io.Writer, groups []protocol.UsageTotal, by string, sin
 		buf = append(buf, '\n')
 	}
 	for i := range groups {
-		writeRow(&groups[i])
+		writeRow(&groups[i], keyWidths[i])
 	}
-	writeRow(&total)
+	writeRow(&total, len(total.Key))
 	buf = append(buf, "Recorded since "...)
 	buf = append(buf, formatLocalDateOnly(*since)...)
 	buf = append(buf, ".\n"...)

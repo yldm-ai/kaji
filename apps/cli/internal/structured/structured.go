@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -99,9 +100,9 @@ func ParseSchema(source []byte) (*Schema, error) {
 		schemaCacheMu.RUnlock()
 	}
 	if jsontext.NewDecoder(bytes.NewReader(source), extractJSONOpts).PeekKind() != '{' {
-		if !json.Valid(source) {
+		if !jsontext.Value(source).IsValid() {
 			var dummy any
-			if err := json.Unmarshal(source, &dummy); err != nil {
+			if err := jsonv2.Unmarshal(source, &dummy, jsonv1.DefaultOptionsV1()); err != nil {
 				return nil, fmt.Errorf("parse output schema JSON: %w", err)
 			}
 		}
@@ -109,7 +110,7 @@ func ParseSchema(source []byte) (*Schema, error) {
 	}
 	var js jsonschema.Schema
 	if err := jsonv2.Unmarshal(source, &js, jsonv1.DefaultOptionsV1()); err != nil {
-		if !json.Valid(source) {
+		if !jsontext.Value(source).IsValid() {
 			return nil, fmt.Errorf("parse output schema JSON: %w", err)
 		}
 		return nil, fmt.Errorf("parse output schema: %w", err)
@@ -147,9 +148,9 @@ func (s *Schema) Validate(value any) []string {
 
 func (s *Schema) prettyJSON() string {
 	s.prettyOnce.Do(func() {
-		var buf bytes.Buffer
-		if err := json.Indent(&buf, s.source, "", "  "); err == nil {
-			s.pretty = buf.String()
+		val := jsontext.Value(slices.Clone(s.source))
+		if err := val.Indent(jsontext.WithIndent("  ")); err == nil {
+			s.pretty = string(val)
 			return
 		}
 		s.pretty = string(s.source)
@@ -206,9 +207,10 @@ func Generate(ctx context.Context, caller Caller, prompt string, schema *Schema,
 		lastResponse = resp
 		var raw json.RawMessage
 		var parsed any
-		err = json.NewDecoder(strings.NewReader(ExtractJSON(resp))).Decode(&raw)
+		val, err := jsontext.NewDecoder(strings.NewReader(ExtractJSON(resp))).ReadValue()
 		if err == nil {
-			err = json.Unmarshal(raw, &parsed)
+			raw = json.RawMessage(val)
+			err = jsonv2.Unmarshal(val, &parsed, jsonv1.DefaultOptionsV1())
 		}
 		if err != nil {
 			lastErrs = []string{"Invalid JSON: " + err.Error()}

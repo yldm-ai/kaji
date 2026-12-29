@@ -4,7 +4,6 @@ package daemoncmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -18,6 +17,8 @@ import (
 	"syscall"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -286,8 +287,8 @@ func NewDaemonStatusCmd() *cobra.Command {
 // gcStatus reads the gc field of a daemon status, which an older daemon does not have.
 func gcStatus(raw any) protocol.GCStatus {
 	var st protocol.GCStatus
-	if data, err := json.Marshal(raw); err == nil {
-		_ = json.Unmarshal(data, &st)
+	if data, err := jsonv2.Marshal(raw, jsonv1.DefaultOptionsV1()); err == nil {
+		_ = jsonv2.Unmarshal(data, &st, jsonv1.DefaultOptionsV1())
 	}
 	return st
 }

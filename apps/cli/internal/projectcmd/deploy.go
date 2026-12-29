@@ -4,7 +4,6 @@ package projectcmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/nsgo-dev/nsgo-deployer"
 	"github.com/spf13/cobra"
 
@@ -529,7 +530,7 @@ func newDeployLogsCmd() *cobra.Command {
 				case err != nil:
 					return err
 				case cmdutil.StructuredOutput():
-					b, _ := json.Marshal(line)
+					b, _ := jsonv2.Marshal(line, jsonv1.DefaultOptionsV1())
 					fmt.Println(string(b))
 				case line.Instance != "":
 					fmt.Println(line.Instance + " " + cmdutil.ProgramOutput(line.Text))

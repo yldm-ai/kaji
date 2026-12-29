@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -17,6 +16,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 )
 
 // openFootage opens a file with the ffmpeg of this computer, or else with the libraries of the Kaji app.
@@ -51,7 +53,7 @@ func openWithFFmpeg(ctx context.Context, ffmpeg, ffprobe, path string) (*footage
 			SideDataList []struct{ Rotation float64 } `json:"side_data_list"`
 		}
 	}
-	if err := json.Unmarshal(out, &about); err != nil {
+	if err := jsonv2.Unmarshal(out, &about, jsonv1.DefaultOptionsV1()); err != nil {
 		return nil, fmt.Errorf("ffprobe: %w", err)
 	}
 	f := &footage{close: func() {}}

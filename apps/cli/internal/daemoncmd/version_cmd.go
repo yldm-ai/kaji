@@ -4,12 +4,13 @@ package daemoncmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -164,9 +165,9 @@ func versionNotes(st protocol.DaemonVersions) []string {
 // printVersions shows what a daemon status reply says about the version of the daemon.
 func printVersions(rpc any) {
 	reply, _ := rpc.(map[string]any)
-	data, err := json.Marshal(reply["versions"])
+	data, err := jsonv2.Marshal(reply["versions"], jsonv1.DefaultOptionsV1())
 	var st protocol.DaemonVersions
-	if err != nil || json.Unmarshal(data, &st) != nil {
+	if err != nil || jsonv2.Unmarshal(data, &st, jsonv1.DefaultOptionsV1()) != nil {
 		return
 	}
 	for _, line := range versionNotes(st) {

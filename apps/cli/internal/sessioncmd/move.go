@@ -4,13 +4,14 @@ package sessioncmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -42,7 +43,7 @@ func newSessionMoveCmd(mode string) *cobra.Command {
 					return
 				}
 				var snap protocol.SessionMoveSnapshot
-				if json.Unmarshal(sm.Data, &snap) == nil {
+				if jsonv2.Unmarshal(sm.Data, &snap, jsonv1.DefaultOptionsV1()) == nil {
 					select {
 					case events <- snap:
 					default:

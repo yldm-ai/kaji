@@ -4,7 +4,6 @@ package daemoncmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +12,9 @@ import (
 	"syscall"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -164,7 +166,8 @@ func NewRolloutCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return json.NewEncoder(os.Stdout).Encode(rollout.ExportCloudNodes(hosts))
+			opts := jsonv1.DefaultOptionsV1()
+			return jsonv2.MarshalEncode(jsontext.NewEncoder(os.Stdout, opts), rollout.ExportCloudNodes(hosts), opts)
 		})
 	}}
 
