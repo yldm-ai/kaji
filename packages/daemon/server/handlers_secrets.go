@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"maps"
 
+	"github.com/yldm-ai/kaji/packages/daemon/schedule"
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
+	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -149,6 +151,17 @@ func (d *Daemon) secretRedactor(workspaceID string) *secrets.Redactor {
 	return d.secrets.Redactor(workspaceID)
 }
 
+// maskOutput masks a workspace's secrets in the output of a command that keeps only the end of it.
+func (d *Daemon) maskOutput(workspaceID string) schedule.Mask {
+	r := d.secretRedactor(workspaceID)
+	return func(text string, cut bool) string {
+		if cut {
+			return r.RedactTail(text)
+		}
+		return r.Redact(text)
+	}
+}
+
 // sessionSecrets gives sessions their workspace's secrets (session.SecretSource).
 type sessionSecrets struct{ d *Daemon }
 
@@ -198,10 +211,10 @@ func (d *Daemon) redactSetupSnapshot(workspaceID string, snap protocol.Workspace
 		return snap
 	}
 	snap.Error = r.Redact(snap.Error)
-	snap.Detail.Log = r.Redact(snap.Detail.Log)
+	snap.Detail.Log = r.RedactAround(snap.Detail.Log, worktree.TruncationMarker)
 	cmds := make([]protocol.WorktreeSetupCommand, len(snap.Detail.Commands))
 	for i, c := range snap.Detail.Commands {
-		c.Log = r.Redact(c.Log)
+		c.Log = r.RedactAround(c.Log, worktree.TruncationMarker)
 		cmds[i] = c
 	}
 	snap.Detail.Commands = cmds

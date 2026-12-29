@@ -135,6 +135,27 @@ func (r *Redactor) Redact(s string) string {
 	return r.replacer.Replace(s)
 }
 
+// RedactTail is Redact for what is left of a longer text whose beginning was dropped, which may start in the middle of a value.
+func (r *Redactor) RedactTail(s string) string { return r.Redact(s[r.CutTail(s):]) }
+
+// RedactAround is Redact for a text that lost its middle, or several, and has marker in the place of each: a value may have been cut on both sides of it.
+func (r *Redactor) RedactAround(s, marker string) string {
+	if r == nil || !strings.Contains(s, marker) {
+		return r.Redact(s)
+	}
+	parts := strings.Split(s, marker)
+	for i, p := range parts {
+		if i < len(parts)-1 {
+			p = p[:r.SafeCut(p)]
+		}
+		if i > 0 {
+			p = p[r.CutTail(p):]
+		}
+		parts[i] = r.Redact(p)
+	}
+	return strings.Join(parts, marker)
+}
+
 // contains reports whether s holds a whole secret value. The replacer copies a text without any, and most texts have none.
 func (r *Redactor) contains(s string) bool {
 	for i := 0; i <= len(s)-r.minLen; i++ {
