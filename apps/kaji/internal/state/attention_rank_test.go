@@ -217,3 +217,42 @@ func TestFreezeLayoutList(t *testing.T) {
 		t.Fatalf("section order: %v, want %v", keys, want)
 	}
 }
+
+// The pointer is on the list when the user drags a row to a topic or picks one in its menu, and a row that stays looks as if that had failed.
+func TestFreezeLayoutMovesWhatTheUserSorted(t *testing.T) {
+	topic := func(name string, rows ...protocol.Workspace) SidebarSection {
+		for i := range rows {
+			rows[i].Topic = name
+		}
+		return SidebarSection{Kind: "topic", Key: "topic:" + name, Name: name, Workspaces: rows}
+	}
+	row := func(id string, source protocol.TitleSource) protocol.Workspace {
+		return protocol.Workspace{ID: id, TopicSource: source}
+	}
+	const user, model = protocol.TitleSourceUser, protocol.TitleSourceAuto
+	frozen := []SidebarSection{topic("Shop", row("a", user), row("b", user)), topic("", row("c", ""), row("d", ""), row("e", ""))}
+	for _, tc := range []struct {
+		name  string
+		fresh []SidebarSection
+		want  map[string][]string
+	}{
+		{"into a topic, between its rows", []SidebarSection{topic("Shop", row("a", user), row("d", user), row("b", user)), topic("", row("c", ""), row("e", ""))},
+			map[string][]string{"Shop": {"a", "d", "b"}, "": {"c", "e"}}},
+		{"out of all topics", []SidebarSection{topic("Shop", row("b", user)), topic("", row("a", user), row("c", ""), row("d", ""), row("e", ""))},
+			map[string][]string{"Shop": {"b"}, "": {"a", "c", "d", "e"}}},
+		{"to a new topic", []SidebarSection{topic("Billing", row("c", user)), topic("Shop", row("a", user), row("b", user)), topic("", row("d", ""), row("e", ""))},
+			map[string][]string{"Billing": {"c"}, "Shop": {"a", "b"}, "": {"d", "e"}}},
+		{"the topic gets another name", []SidebarSection{topic("Store", row("a", user), row("b", user)), topic("", row("c", ""), row("d", ""), row("e", ""))},
+			map[string][]string{"Store": {"a", "b"}, "": {"c", "d", "e"}}},
+		{"a model sorts and rows change their order", []SidebarSection{topic("Shop", row("b", user), row("a", user), row("c", model)), topic("", row("e", ""), row("d", ""))},
+			map[string][]string{"Shop": {"a", "b"}, "": {"c", "d", "e"}}},
+	} {
+		shown := FreezeLayout(tc.fresh, frozen)
+		if got := sectionIDs(shown); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+		if got := PendingWhileFrozen(tc.fresh, shown); got != 0 {
+			t.Errorf("%s: %d rows wait", tc.name, got)
+		}
+	}
+}
