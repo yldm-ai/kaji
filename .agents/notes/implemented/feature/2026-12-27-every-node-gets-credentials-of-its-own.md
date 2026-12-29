@@ -11,7 +11,7 @@ A cloud node came with an EveryAPI token and deploy keys, while a computer added
 - **One daemon issues for the fleet.** `kaji host credentials enable` is the one approval, on the computer that is signed in to EveryAPI and `gh`. `packages/daemon/nodecreds` holds both halves: `Manager` on the issuer, `Node` on every daemon. A node takes credentials from one issuer. That is the [control computer](../architecture/2026-12-27-one-control-computer.md), and a node lets a new one take the place of the former.
 - **State decides, not events.** Each minute, and after a change of the hosts, the manager compares hosts, settings and record, then issues what is missing and revokes what has no owner. A restart, a failed call or a removal on another computer therefore needs no case of its own.
 - **The record comes first.** A row in `node_credentials` is saved before the credential exists and kept after it ends, without its value. When creating fails and cannot be undone, the row stays until revoking works.
-- **EveryAPI:** a token per node with a quota, 50 USD unless set, for 30 days. It lasts 37 days, so sessions that started with it can end after the next one arrived. It has no address limit, unlike that of a cloud node, since the address of a home computer changes.
+- **EveryAPI:** a token per node for 30 days, [without a limit unless one is set](2026-12-29-node-tokens-have-no-limit-of-their-own.md). It lasts 37 days, so sessions that started with it can end after the next one arrived. It has no address limit, unlike that of a cloud node, since the address of a home computer changes.
 - **A node cannot get around its quota.** One that lost its token gets the same one back, with what that has left, and none once it is [used up](../bug-fix/2026-12-28-a-used-up-quota-is-not-an-expired-sign-in.md). Only when the account no longer has the token does the node get another, at most three in 30 days.
 - **GitHub:** a deploy key per node and repository. Repositories are those in `node_credentials.repos`, projects that both the node and the issuer have, and the one that work or `kaji project sync` brings there. A node naming a repository is not enough. GitHub ends no deploy key by itself, so the manager revokes those of a node that was away for 37 days.
 - **Other tools** are pairs of commands in `node_credentials.tools`, one that prints a credential and one that revokes it. They also serve cloud nodes.
@@ -32,7 +32,7 @@ A cloud node came with an EveryAPI token and deploy keys, while a computer added
 ## Consequences
 
 - A joined computer has its credentials within seconds, and a few minutes later when agents have to be installed first.
-- Sessions on a node run as the user of its daemon and can read its credentials. The quota, the repository list and the revocation bound the damage; the token is hidden in what sessions print.
+- Sessions on a node run as the user of its daemon and can read its credentials. The repository list, the revocation and a quota, where one is set, bound the damage; the token is hidden in what sessions print.
 - Whoever is in the fleet gets a token. A daemon that adds a host spends the quota of the issuer.
 - The issuer has to run for a revocation. Until then a token ends by its expiry, while deploy keys go on.
 - With the quota lowered, the earlier token still lasts until its expiry.

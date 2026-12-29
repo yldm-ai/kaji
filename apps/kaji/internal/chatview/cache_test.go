@@ -3,6 +3,7 @@ package chatview
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 
@@ -152,6 +153,61 @@ func TestPhoneTurnsCacheInvalidationAndAccuracy(t *testing.T) {
 	check("phone-unfolded-1", rows, false, false, unfFn)
 	unfold[rows[20].Sequence] = true
 	check("phone-unfolded-2", rows, false, false, unfFn)
+}
+
+// The daemon sends a running call again with a new detail, for its output and for the lines the model writes, and the app puts it in the place of the row it holds.
+func TestCachedProjectionShowsTheNewDetailOfACall(t *testing.T) {
+	details := []*protocol.ToolCallDetail{
+		{Type: protocol.ToolDetailShell},
+		{Type: protocol.ToolDetailShell, Command: "go test ./..."},
+		{Type: protocol.ToolDetailShell, Command: "go test ./...", Output: "ok  \tone"},
+		{Type: protocol.ToolDetailShell, Command: "go test ./...", Output: "ok  \tone\nok  \ttwo"},
+	}
+	every := func(int64) bool { return true }
+	for name, project := range map[string]func([]protocol.TimelineRow) []*protocol.TimelineRow{
+		"turns": func(rows []protocol.TimelineRow) []*protocol.TimelineRow {
+			return entryRows(Project(rows, DisplayCollapseTurns, true, every))
+		},
+		"tool calls": func(rows []protocol.TimelineRow) []*protocol.TimelineRow {
+			return entryRows(Project(rows, DisplayCollapseToolCalls, true, every))
+		},
+		"phone": func(rows []protocol.TimelineRow) []*protocol.TimelineRow {
+			var out []*protocol.TimelineRow
+			for _, e := range PhoneTurns(rows, true, true, every) {
+				out = append(append(out, e.Row), e.Steps...)
+			}
+			return out
+		},
+	} {
+		for place, back := range map[string]int{"last": 1, "earlier in the turn": 2, "in an earlier turn": 24} {
+			t.Run(name+" "+place, func(t *testing.T) {
+				rows := makeBenchChatRows(10, 20)
+				at := len(rows) - back
+				call := rows[at]
+				call.Item = protocol.TimelineItem{Type: protocol.TimelineToolCall, TurnID: call.Item.TurnID, CallID: "call", ToolName: "Bash", ToolStatus: protocol.ToolCallRunning}
+				for i, d := range details {
+					call.Item.Detail = d
+					rows[at] = call
+					shown := project(rows)
+					n := slices.IndexFunc(shown, func(r *protocol.TimelineRow) bool { return r != nil && r.Sequence == call.Sequence })
+					if n < 0 {
+						t.Fatalf("update %d: the call is not shown", i)
+					}
+					if got := shown[n].Item.Detail; got != d {
+						t.Fatalf("update %d: the call shows %+v, want %+v", i, *got, *d)
+					}
+				}
+			})
+		}
+	}
+}
+
+func entryRows(entries []Entry) []*protocol.TimelineRow {
+	var out []*protocol.TimelineRow
+	for _, e := range entries {
+		out = append(append(out, e.Row), e.Calls...)
+	}
+	return out
 }
 
 func TestProjectAndPhoneCacheConcurrentRace(t *testing.T) {

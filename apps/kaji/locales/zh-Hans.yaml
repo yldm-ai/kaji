@@ -6361,6 +6361,10 @@ goalTokenBudgetReached:
   message: 已达 token 预算，提高预算后可继续。
 goalNoProgress:
   message: "{count, plural, other {连续 # 轮没有进展}}"
+goalCheck:
+  message: "检查：{command}"
+goalCheckFailed:
+  message: "{count, plural, other {检查失败 # 次：{command}}}"
 goalResumesAt:
   message: "{time} 恢复"
 goalPause:

@@ -84,6 +84,9 @@ type world struct {
 	ended    []string
 	appErr   error
 	appLacks string
+	// appOwners are the accounts that the app is installed on, and ownersAsked how often they were listed.
+	appOwners   []string
+	ownersAsked int
 	// appWrites is whether the app may write contents, and noKeys whether the organization turned deploy keys off.
 	appWrites, noKeys bool
 	identity          [2]string
@@ -346,6 +349,12 @@ func (w *world) Revoke(_ context.Context, name string) error {
 	return nil
 }
 
+func (w *world) Owners(context.Context, protocol.CloudGitHubApp) ([]string, error) {
+	defer w.lock()()
+	w.ownersAsked++
+	return w.appOwners, w.appErr
+}
+
 func (w *world) FindAccess(_ context.Context, app protocol.CloudGitHubApp, repos []string) (GitHubAccess, error) {
 	defer w.lock()()
 	if w.appErr != nil {
@@ -355,7 +364,7 @@ func (w *world) FindAccess(_ context.Context, app protocol.CloudGitHubApp, repos
 	if w.appWrites {
 		contents = "write"
 	}
-	repos = slices.DeleteFunc(slices.Clone(repos), func(r string) bool { return r == w.appLacks })
+	repos = slices.DeleteFunc(slices.Clone(repos), func(r string) bool { return r == w.appLacks || !sameGitHubOwner(r, repos[0]) })
 	return GitHubAccess{Installation: 1, Login: fmt.Sprintf("app-%d[bot]", app.ID), Repos: repos, Permissions: &github.InstallationPermissions{Contents: &contents}}, nil
 }
 
@@ -982,7 +991,7 @@ func TestUserData(t *testing.T) {
 	if !strings.HasPrefix(doc, "#cloud-config\n") || yaml.Unmarshal([]byte(doc), &conf) != nil {
 		t.Fatalf("user data = %s", doc)
 	}
-	if len(conf.Users) != 1 || !slices.Equal(conf.Users[0].Keys, []string{public}) || conf.SSHPwauth || !conf.DisableRoot {
+	if len(conf.Users) != 1 || !slices.Equal(conf.Users[0].Keys, []string{public}) || conf.SSHPwauth || !conf.DisableRoot || !conf.ResizeRootFS {
 		t.Fatalf("user data = %+v", conf)
 	}
 	identity, err := os.ReadFile(filepath.Join(dir, identityFile))

@@ -47,6 +47,12 @@ func (d *Daemon) newNodeCredentials() *nodecreds.Manager {
 			}
 			return d.cloud.RestoreToken(ctx, node, account.Key)
 		},
+		CloudLimit: func(node string) (float64, bool) {
+			if d.cloud == nil {
+				return 0, false
+			}
+			return d.cloud.TokenLimit(node)
+		},
 		Settings: func() protocol.NodeCredentials {
 			// Loading the config checked them already.
 			s, _ := d.cfgMgr.Config().NodeCredentials.Resolve()
@@ -125,7 +131,7 @@ func (d *Daemon) credentialsChanged() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		for _, id := range []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID} {
+		for _, id := range []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID, protocol.EveryAPIOpenCodeProviderID} {
 			if _, err := d.providers().Refresh(ctx, id); err != nil {
 				d.logger().Debug("look at a provider after its credentials changed", "provider", id, "err", err)
 			}

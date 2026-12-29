@@ -309,3 +309,147 @@ func TestAimHintsNameEachAction(t *testing.T) {
 		}
 	}
 }
+
+func TestPickObjectBVHParity(t *testing.T) {
+	crews := fullCrews()
+	f := Floor{Office: true, Room: "product", Names: crews[0].Names, Crews: &crews}
+	w := officeWorld(f.Room)
+	built, err := prepareLevel(true, staffCapacity{}.grow(f), building(0, false), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.built = built
+	w.pose(f)
+	w.sceneMode(f)
+	cam := w.camera(1.6)
+	w.cullOffice(cam)
+
+	// Brute-force reference over all pickables without BVH or MeshCollider.
+	brutePick := func(ray math3d.Ray) (string, string, string, vec) {
+		limit := float32(110)
+		floorPlan := f.storey()
+		var pickedName, room, kind string
+		for _, d := range w.built.Drawables {
+			id, ok := officeRoom(d.Object)
+			if !ok || d.Node.Name == "fittings" {
+				continue
+			}
+			station := strings.HasPrefix(d.Node.Name, "detail_")
+			if station && d.Node.Name != "detail_"+id {
+				continue
+			}
+			var r *roomLayout
+			if station {
+				var found bool
+				r, found = floorPlan.room(id)
+				if !found || (!r.upper && !island(*r) && id != "lobby" && id != "meeting") {
+					continue
+				}
+			}
+			if !d.Node.EffectiveVisible() || !d.Node.EffectiveEnabled() {
+				continue
+			}
+			if near, _, hit := ray.IntersectAABB(d.Node.WorldBounds()); !hit || near >= limit {
+				continue
+			}
+			mat, ok := d.Node.WorldMatrix().Inverse()
+			if !ok {
+				continue
+			}
+			local := math3d.Ray{Origin: mat.TransformPoint(ray.Origin), Dir: mat.TransformDir(ray.Dir)}
+			for _, p := range d.Parts {
+				hasTex := p.Material.BaseColorTexture != nil
+				texName := ""
+				if hasTex {
+					texName = p.Material.BaseColorTexture.Name
+				}
+				live := hasTex && (texName == "studio-wall0" || id == "lobby" && texName == "studio-build")
+				review := station && hasTex && texName == "studio-review"
+				if station && !review && !live && (f.Upper || id == "meeting" && !hasTex) {
+					if !island(*r) {
+						continue
+					}
+				}
+				if near, _, ok := local.IntersectAABB(p.Mesh.Bounds()); !ok || near >= limit {
+					continue
+				}
+				pos, idx := p.Mesh.Positions, p.Mesh.Indices
+				for j := 0; j+2 < len(idx); j += 3 {
+					tHit, _, _, hit := local.IntersectTriangle(pos[idx[j]], pos[idx[j+1]], pos[idx[j+2]])
+					if !hit || tHit < .035 || tHit >= limit {
+						continue
+					}
+					limit, pickedName, room, kind = tHit, d.Node.Name, id, ""
+					if live {
+						kind = "live"
+						continue
+					}
+					if station {
+						if ray.At(tHit).Y < .05 {
+							continue
+						}
+						kind = "monitor"
+						if review {
+							continue
+						}
+						kind = stationUse(f.Kind, id, f.Level, hasTex && texName == "studio-play")
+						if id == "lobby" && f.Upper && local.At(tHit).Z > -.1 {
+							kind = exhibitPick(f.Kind)
+						}
+						continue
+					}
+					switch {
+					case atriumExhibit(d.Object) != "":
+						kind = atriumExhibit(d.Object)
+					case strings.HasPrefix(d.Object, "prop_"):
+						kind = d.Node.Name
+					case strings.HasPrefix(d.Node.Name, "guide-"), strings.HasPrefix(d.Node.Name, "party-"), d.Node.Name == "YLDM":
+						kind = "art"
+					case strings.HasPrefix(d.Node.Name, "decor.") && d.Node.Local.Pos.Y > 1:
+						kind = "board"
+					case d.Node.Name == "screen", d.Node.Name == "vellum":
+						kind = "monitor"
+					case id == "floor" && strings.HasPrefix(d.Node.Name, "atrium"):
+						kind = "board"
+					}
+				}
+			}
+		}
+		at := ray.At(limit)
+		if pickedName != "" && kind == "" {
+			if r, ok := w.storey().room(room); ok && at.Y > .68 && at.Y < 1.15 {
+				pt := r.local(at)
+				if r.Kind == "desk" && absf(pt.X) < 1.56 && absf(pt.Z) < 1.35 || !r.upper && r.Kind == "lobby" && absf(pt.X) < 2.2 && absf(pt.Z) < .91 {
+					kind = "monitor"
+				}
+			}
+			if room == "floor" && at.Y > .68 && at.Y < 1.25 && absf(at.X+2.8) < 1.45 && absf(at.Z+1.1) < .68 {
+				kind = "monitor"
+			}
+		}
+		return kind, room, pickedName, at
+	}
+
+	hits := 0
+	for gy := 1; gy <= 5; gy++ {
+		for gx := 1; gx <= 7; gx++ {
+			sx := float32(gx) * 160
+			sy := float32(gy) * 130
+			ray := cam.ScreenRay(sx, sy, 1280, 800)
+			gotKind, gotRoom, gotNode, gotAt := w.pickObject(ray, f)
+			wantKind, wantRoom, wantName, wantAt := brutePick(ray)
+			gotName := ""
+			if gotNode != nil {
+				gotName = gotNode.Name
+				hits++
+			}
+			if gotKind != wantKind || gotRoom != wantRoom || gotName != wantName || (gotNode != nil && gotAt.Sub(wantAt).Len() > 1e-3) {
+				t.Errorf("ray (%v,%v): got (%q,%q,%q,%v) want (%q,%q,%q,%v)",
+					sx, sy, gotKind, gotRoom, gotName, gotAt, wantKind, wantRoom, wantName, wantAt)
+			}
+		}
+	}
+	if hits == 0 {
+		t.Fatal("expected at least one ray hit on the office floor")
+	}
+}

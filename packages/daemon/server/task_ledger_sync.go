@@ -35,6 +35,8 @@ type taskLedgerHost struct {
 	cli    *client.Client
 	cancel context.CancelFunc
 	poke   chan struct{}
+	// offlineSince is when the link was lost, or first missed since this daemon started; zero while there is one.
+	offlineSince time.Time
 }
 
 func (l *taskLedger) closeSync() {
@@ -81,7 +83,11 @@ func (l *taskLedger) hostsChanged() {
 		if err != nil {
 			cli = nil
 		}
-		h.Online = cli != nil
+		if h.Online = cli != nil; h.Online {
+			h.offlineSince = time.Time{}
+		} else if h.offlineSince.IsZero() {
+			h.offlineSince = time.Now()
+		}
 		if ch.ServerID == "" {
 			cli = nil
 		}
@@ -126,8 +132,14 @@ func (l *taskLedger) hostTasksChanged(hostID string) {
 
 // copyFrom keeps the copies of a host's records up to date until its link is lost.
 func (l *taskLedger) copyFrom(ctx context.Context, h *taskLedgerHost, cli *client.Client, serverID string) {
+	// What was ended here while the host was away is as the host says. Its revision did not change, so everything is read again.
+	again, err := l.hasLost(serverID)
+	if err != nil {
+		l.d.logger().Warn("task ledger: read records", "error", err)
+	}
 	for {
-		err := l.pull(ctx, cli, serverID)
+		err := l.pull(ctx, cli, serverID, again)
+		again = again && err != nil
 		if ctx.Err() != nil {
 			return
 		}
@@ -166,9 +178,12 @@ func (l *taskLedger) copyFrom(ctx context.Context, h *taskLedgerHost, cli *clien
 	}
 }
 
-// pull copies the records that changed since the newest one that is here.
-func (l *taskLedger) pull(ctx context.Context, cli *client.Client, serverID string) error {
+// pull copies the records that changed since the newest one that is here, or all of them.
+func (l *taskLedger) pull(ctx context.Context, cli *client.Client, serverID string, all bool) error {
 	after, err := l.d.store.TaskRevision(serverID)
+	if all {
+		after = 0
+	}
 	if err != nil {
 		return err
 	}
@@ -381,6 +396,10 @@ func (l *taskLedger) list(req protocol.TaskListRequest) (protocol.TaskListRespon
 		}
 	}
 	for _, r := range records {
+		if len(req.Statuses) > 0 && len(req.Hosts) == 0 && r.OutOfReach() && slices.Contains(req.Statuses, r.Status) && (req.Since == nil || !r.UpdatedAt.Before(*req.Since)) {
+			res.OutOfReach++
+			continue
+		}
 		if len(req.Statuses) > 0 && !slices.Contains(req.Statuses, r.Status) ||
 			len(req.Hosts) > 0 && !servers[cmp.Or(r.ContinuedOn, r.ServerID)] ||
 			req.Since != nil && r.UpdatedAt.Before(*req.Since) {
@@ -405,7 +424,11 @@ func (l *taskLedger) summary(now time.Time) *protocol.ControlLedger {
 	out := &protocol.ControlLedger{Tasks: []protocol.TaskRecord{}, Counts: map[string]int{}, Total: len(records), Hosts: hosts}
 	var ended []protocol.TaskRecord
 	for _, r := range records {
-		out.Counts[r.Status]++
+		if r.OutOfReach() {
+			out.OutOfReach++
+		} else {
+			out.Counts[r.Status]++
+		}
 		r.History = nil
 		switch {
 		case !protocol.TaskStatusEnded(r.Status):
@@ -513,10 +536,15 @@ func (l *taskLedger) accept(ctx context.Context, req protocol.TaskAcceptRequest)
 	})
 }
 
-// archive puts away a task that ended without a session. The others are archived with theirs, which has the same record.
+// archive puts away a task that ended without a session, or whose host is out of reach. The others are archived with their session, which has the same record.
 func (l *taskLedger) archive(ctx context.Context, req protocol.TaskArchiveRequest) (protocol.TaskRecord, error) {
 	if req.ID = strings.TrimSpace(req.ID); req.ID == "" {
 		return protocol.TaskRecord{}, errors.New("a task ID is required")
+	}
+	if req.ServerID == "" {
+		if r, done, err := l.archiveLost(req.ID); done || err != nil {
+			return r, err
+		}
 	}
 	return l.edit(ctx, req.ID, req.ServerID, protocol.MsgTaskArchiveReq, func(id, serverID string) any {
 		return protocol.TaskArchiveRequest{ID: id, ServerID: serverID}

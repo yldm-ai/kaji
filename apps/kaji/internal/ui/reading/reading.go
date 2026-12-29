@@ -96,6 +96,20 @@ func overlayStyle(touch bool, group string) core.Style {
 	return s
 }
 
+// ReplyText keeps incremental parsing while a reply grows. When it ends, parse the complete Markdown even if the final event changed only the streaming flag. A last line of digits held as a possible list marker then becomes visible.
+func ReplyText(cx *core.Scope, app *state.AppState, streaming func() bool, v ui.TextView) core.Node {
+	view := Text(cx, app, v)
+	if streaming == nil {
+		return view
+	}
+	writing := core.NewMemo(cx, streaming)
+	return core.Dynamic(func(*core.Scope) core.Node {
+		reply := view
+		reply.Options.Streaming = writing.Get()
+		return reply
+	})
+}
+
 // Text is v with what every view of Markdown has. What v sets itself stays.
 func Text(cx *core.Scope, app *state.AppState, v ui.TextView) ui.TextView {
 	colors := ui.ColorsOf(cx)

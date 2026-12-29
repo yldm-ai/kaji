@@ -24,7 +24,12 @@ func RowWork(r state.ControlRow) string {
 	if r.Staff.Name == "" && r.Bot.Name == "" {
 		return ""
 	}
-	return taskOf(r)
+	work := taskOf(r)
+	// The host names a direct bot session "Name (@handle)". The row already shows the name.
+	if r.Bot.Handle != "" && r.Mission.Title == "" && !r.Workspace.UserTitled() && RowName(r) == r.Bot.Name && work == r.Session.Title && work == r.Bot.Name+" (@"+r.Bot.Handle+")" {
+		return "@" + r.Bot.Handle
+	}
+	return work
 }
 
 func taskOf(r state.ControlRow) string {

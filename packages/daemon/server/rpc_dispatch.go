@@ -71,6 +71,9 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgAccessInviteRevokeReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleGitHubTokenRPC(c, sm)
+	}, protocol.MsgGitHubTokenListReq, protocol.MsgGitHubTokenAddReq, protocol.MsgGitHubTokenRemoveReq)
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleToolHooksRPC(c, sm)
 	},
 		protocol.MsgToolHooksListReq,

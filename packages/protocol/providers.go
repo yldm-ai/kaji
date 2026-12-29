@@ -437,6 +437,7 @@ const (
 	EveryAPICodexProviderID       = "everyapi-codex"
 	EveryAPIAntigravityProviderID = "everyapi-antigravity"
 	EveryAPIPiProviderID          = "everyapi-pi"
+	EveryAPIOpenCodeProviderID    = "everyapi-opencode"
 )
 
 // NeedsNoProgram reports whether the provider is set up with a service to reach instead of a program to install.

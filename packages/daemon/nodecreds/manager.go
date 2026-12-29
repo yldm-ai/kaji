@@ -70,6 +70,8 @@ type Options struct {
 	Quotas Quotas
 	// RestoreCloud gives a cloud node the key of its token again; it may be nil.
 	RestoreCloud func(ctx context.Context, node string) error
+	// CloudLimit returns what the settings let the token of a cloud node spend; ok is false when they do not say. It may be nil, and then those tokens keep the limit they have.
+	CloudLimit func(node string) (limit float64, ok bool)
 	// OnQuota hears that a token has less left than the last state it was in; it may be nil.
 	OnQuota func(c protocol.NodeCredential)
 	// RunTool runs a command of a configured tool and returns what it prints.
@@ -515,7 +517,7 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 	if err != nil {
 		return err
 	}
-	req := protocol.NodePrepareRequest{Issuer: m.o.Self, EveryAPI: !isCloud && s.QuotaUSD > 0, Agents: s.InstallAgents}
+	req := protocol.NodePrepareRequest{Issuer: m.o.Self, EveryAPI: !isCloud && s.QuotaUSD != 0, Agents: s.InstallAgents}
 	if !isCloud && s.DeployKeys {
 		for _, r := range s.Repos {
 			req.Repos = addRepo(req.Repos, r)
@@ -575,10 +577,14 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 	}
 	base := protocol.NodeCredential{Node: key, NodeName: h.Name}
 	title := "kaji-node-" + strings.TrimPrefix(key, "kaji-")
+	// fits reports whether a credential has the limit of the settings, or one that watchQuotas is about to take off: the node keeps its key then.
+	fits := func(c protocol.NodeCredential, limit float64) bool {
+		return c.LimitUSD == limit || m.o.Quotas != nil && limit == protocol.UnlimitedEveryAPIQuotaUSD && c.LimitUSD > 0
+	}
 	// current returns whether the node has a credential that needs no renewal.
 	current := func(has bool, kind, scope string, limit float64) bool {
 		return has && slices.ContainsFunc(of(kind, scope), func(c protocol.NodeCredential) bool {
-			return !c.Replaced && c.InstalledAt != nil && c.LimitUSD == limit && time.Since(c.IssuedAt) < protocol.NodeCredentialRenew
+			return !c.Replaced && c.InstalledAt != nil && fits(c, limit) && time.Since(c.IssuedAt) < protocol.NodeCredentialRenew
 		})
 	}
 	renew := func(what string, c protocol.NodeCredential, create func(context.Context, protocol.NodeCredential) error) {
@@ -596,12 +602,12 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 		}
 		fresh = append(fresh, c)
 	}
-	if !isCloud && s.QuotaUSD > 0 && !have.OwnEveryAPI && !current(have.HasEveryAPI, protocol.NodeCredentialEveryAPI, "", s.QuotaUSD) {
+	if !isCloud && s.QuotaUSD != 0 && !have.OwnEveryAPI && !current(have.HasEveryAPI, protocol.NodeCredentialEveryAPI, "", s.QuotaUSD) {
 		var restore *cloud.Token
 		var lostErr error
 		if m.o.Quotas != nil && !have.HasEveryAPI && current(true, protocol.NodeCredentialEveryAPI, "", s.QuotaUSD) {
 			i := slices.IndexFunc(list, func(c protocol.NodeCredential) bool {
-				return c.Kind == protocol.NodeCredentialEveryAPI && !c.Replaced && c.InstalledAt != nil && c.LimitUSD == s.QuotaUSD
+				return c.Kind == protocol.NodeCredentialEveryAPI && !c.Replaced && c.InstalledAt != nil && fits(c, s.QuotaUSD)
 			})
 			restore, lostErr = m.lost(ctx, list[i])
 		}

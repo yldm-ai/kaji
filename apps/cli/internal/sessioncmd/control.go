@@ -493,6 +493,9 @@ func ledgerLine(l *protocol.ControlLedger) string {
 			counts = append(counts, fmt.Sprintf("%d %s", n, s))
 		}
 	}
+	if n := l.OutOfReach; n > 0 {
+		counts = append(counts, fmt.Sprintf("%d waiting for an answer on offline hosts", n))
+	}
 	return fmt.Sprintf("Task ledger, %d in all: %s", l.Total, strings.Join(counts, ", "))
 }
 

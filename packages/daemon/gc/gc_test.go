@@ -133,6 +133,32 @@ func TestPruneCacheGrace(t *testing.T) {
 	}
 }
 
+func TestPruneCacheForceCutsRecentEntriesWhileBuilding(t *testing.T) {
+	now, dir := time.Now(), t.TempDir()
+	// Entries count with the blocks they take on the disk.
+	const block = 4096
+	for i := range 3 {
+		write(t, entry(dir, i, "-d"), block, now)
+	}
+
+	res, err := PruneCacheForce(context.Background(), dir, block, 0, now, func() bool { return true }, false)
+	if err != nil || res.Files != 2 || res.Bytes != 2*block || res.Short != 0 {
+		t.Fatalf("forced prune = %+v, %v", res, err)
+	}
+	if got := cacheSize(t, dir); got != block {
+		t.Fatalf("cache size after forced prune = %d, want %d", got, block)
+	}
+}
+
+func cacheSize(t *testing.T, dir string) int64 {
+	t.Helper()
+	res, err := PruneCache(context.Background(), dir, 1<<60, 0, time.Now(), nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.Total
+}
+
 // An executable that root put there with sudo cannot be removed, now or later, so it is no error.
 func TestPruneCachePassesOverWhatIsNotOurs(t *testing.T) {
 	if os.Geteuid() <= 0 {
@@ -293,7 +319,9 @@ func TestPruneCacheOnALowDiskWithoutABuild(t *testing.T) {
 		{"no build", 100 * block, 100 * block, func() bool { return false }, 3},
 		{"no build, little missing", 100 * block, 2 * block, func() bool { return false }, 2},
 		{"a build", 100 * block, 100 * block, func() bool { return true }, 1},
-		{"only over the limit", block, 0, func() bool { return false }, 1},
+		{"only over the limit", block, 0, func() bool { return false }, 4},
+		{"over the limit during a build", block, 0, func() bool { return true }, 1},
+		{"over the limit on a low disk", 3 * block, 100 * block, func() bool { return false }, 3},
 	} {
 		dir := t.TempDir()
 		var entries []string
@@ -316,6 +344,37 @@ func TestPruneCacheOnALowDiskWithoutABuild(t *testing.T) {
 	}
 }
 
+// One large build has entries of one age. Only what is over the limit goes, or the next build would start from nothing and fill the cache again.
+func TestPruneCacheLeavesTheLimit(t *testing.T) {
+	const block = 4096
+	now, dir := time.Now(), t.TempDir()
+	for i := range 20 {
+		write(t, entry(dir, i, "-d"), 100, now)
+	}
+	quiet := func() bool { return false }
+	plan, err := PruneCache(t.Context(), dir, 15*block, 0, now, quiet, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := CacheResult{Files: 5, Bytes: 5 * block, Total: 20 * block}
+	if res, err := PruneCache(t.Context(), dir, 15*block, 0, now, quiet, false); err != nil || res != want || plan != want {
+		t.Fatalf("%+v, %v; the dry run said %+v", res, err, plan)
+	}
+}
+
+func TestCacheChangedSince(t *testing.T) {
+	dir, now := t.TempDir(), time.Now()
+	path := write(t, entry(dir, 1, "-d"), 100, now)
+	touch(t, filepath.Dir(path), now.Add(-time.Hour))
+	if CacheChangedSince(dir, now.Add(-time.Minute)) || !CacheChangedSince(dir, now.Add(-2*time.Hour)) || CacheChangedSince(filepath.Join(dir, "none"), time.Time{}) {
+		t.Fatal("not the time of the last entry counts")
+	}
+	write(t, entry(dir, 257, "-d"), 100, now)
+	if !CacheChangedSince(dir, now.Add(-time.Minute)) {
+		t.Fatal("a new entry was not seen")
+	}
+}
+
 // A build that starts meanwhile keeps the rest of what it may read.
 func TestPruneCacheStopsForABuild(t *testing.T) {
 	const block = 4096
@@ -332,6 +391,28 @@ func TestPruneCacheStopsForABuild(t *testing.T) {
 	res, err := PruneCache(t.Context(), dir, 100*block, 100*block, now, building, false)
 	if err != nil || res.Files != 1 || !gone(old) || gone(recent) || res.Short != 99*block {
 		t.Errorf("%+v, %v, asked %d times", res, err, asked)
+	}
+}
+
+// Repeated builds may keep adding cache entries; every upkeep pass must bring the cache back under its cap without deleting the newest build's entries.
+func TestPruneCacheSurvivesRepeatedBuilds(t *testing.T) {
+	const block = 4096
+	dir, now := t.TempDir(), time.Now()
+	for build := range 5 {
+		at := now.Add(time.Duration(build) * 3 * time.Hour)
+		for entryNumber := range 3 {
+			write(t, entry(dir, build*3+entryNumber, "-d"), block, at)
+		}
+		if _, err := PruneCache(t.Context(), dir, 3*block, 0, at, func() bool { return true }, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := PruneCache(t.Context(), dir, 3*block, 0, now.Add(15*time.Hour), func() bool { return true }, false); err != nil {
+		t.Fatal(err)
+	}
+	res, err := PruneCache(t.Context(), dir, 3*block, 0, now.Add(15*time.Hour), func() bool { return true }, true)
+	if err != nil || res.Total > 3*block {
+		t.Fatalf("repeated builds left cache at %d bytes: %+v, %v", res.Total, res, err)
 	}
 }
 

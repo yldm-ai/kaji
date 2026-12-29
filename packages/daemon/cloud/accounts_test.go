@@ -3,10 +3,12 @@
 package cloud
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -17,8 +19,11 @@ func loginAt(t *testing.T, m *Manager, ref string) error {
 		t.Fatal(err)
 	}
 	credentials := map[string]string{"serviceAccount": "key of " + ref}
-	if provider == "aws" {
+	switch provider {
+	case "aws":
 		credentials = map[string]string{"accessKeyId": "key of " + ref, "secretAccessKey": "s3cret"}
+	case "azure":
+		credentials = map[string]string{"tenantId": "key of " + ref, "clientId": "c", "clientSecret": "s3cret", "subscriptionId": "sub"}
 	}
 	return m.Login(t.Context(), protocol.CloudLoginRequest{Provider: provider, Account: account, Credentials: credentials})
 }
@@ -165,10 +170,56 @@ func growFor(t *testing.T, m *Manager, keys ...string) {
 	}
 }
 
-// TestPoolSpreadsOverAccounts: each new node goes where the most budget is left, across providers.
+// TestPoolPrefersProviders: the accounts of Google Cloud share the nodes until neither can have one, then come Azure and AWS, in the order that is configured.
+func TestPoolPrefersProviders(t *testing.T) {
+	for name, tc := range map[string]struct {
+		prefer *[]string
+		want   string
+	}{
+		"by default": {nil, "gcp/work gcp/private azure"},
+		"configured": {&[]string{"gcp", "aws"}, "gcp/work gcp/private aws"},
+		"reversed":   {&[]string{"aws"}, "aws aws aws"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			poolOf(t, func(t *testing.T, w *world, m *Manager) {
+				w.set(func() {
+					w.createTime = time.Minute
+					w.config = twoGCP(0.4, 0.4) // room for one node each
+					w.pool.Prefer, w.pool.DiskGBMonthUSD, w.pool.AddressHourUSD = tc.prefer, new(0.0), new(0.0)
+					w.pool.Accounts = append(w.pool.Accounts, "azure")
+					w.pool.Types[protocol.DefaultAzureInstanceType] = 0.25
+				})
+				if err := loginAt(t, m, "azure"); err != nil {
+					t.Fatal(err)
+				}
+				growFor(t, m, "a", "b", "c")
+				if got := accountsOf(t, m); got != tc.want {
+					t.Fatalf("nodes in %q, want %q", got, tc.want)
+				}
+			})
+		})
+	}
+}
+
+// TestStoppedAzureNodeKeepsItsAddress: what goes on after a stop is kept free in the budget.
+func TestStoppedAzureNodeKeepsItsAddress(t *testing.T) {
+	pool, _, err := protocol.CloudPoolConfig{}.Resolve(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for provider, want := range map[string]float64{"azure": 128*0.075/730 + 0.005, "aws": 100 * 0.096 / 730} {
+		rec := store.CloudNodeRecord{RequestedAt: now, Node: protocol.CloudNode{Phase: protocol.CloudNodePaused, Spec: protocol.CloudNodeSpec{Provider: provider, DiskGB: 100}}}
+		if got := rate(pool, rec); math.Abs(got-want) > 1e-9 {
+			t.Errorf("a stopped node at %s costs %v, want %v", provider, got, want)
+		}
+	}
+}
+
+// TestPoolSpreadsOverAccounts: without a preferred provider each new node goes where the most budget is left, across providers.
 func TestPoolSpreadsOverAccounts(t *testing.T) {
 	poolOf(t, func(t *testing.T, w *world, m *Manager) {
-		w.set(func() { w.createTime = time.Minute })
+		w.set(func() { w.createTime, w.pool.Prefer = time.Minute, &[]string{} })
 		growFor(t, m, "a", "b", "c")
 		if got := accountsOf(t, m); got != "gcp/work gcp/private aws" {
 			t.Fatalf("nodes in %q", got)

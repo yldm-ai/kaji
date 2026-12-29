@@ -157,6 +157,9 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 			s.deps.OnItemChanged(it)
 		}
 	}
+	if settlement != nil {
+		s.closeStudioSessions(settlement.ID)
+	}
 	if req.Managed {
 		select {
 		case s.reportWake <- struct{}{}:

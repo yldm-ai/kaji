@@ -304,6 +304,8 @@ type Bot struct {
 	Held BotHeldWork `json:"held,omitzero"`
 	// DefaultAgent marks the bot the host made by itself while nobody has chosen Provider and Model for it. They follow what the host starts new work with.
 	DefaultAgent bool `json:"defaultAgent,omitempty"`
+	// PermissionModeChosen says that the owner chose PermissionMode explicitly. While false on a DefaultAgent primary bot, its permission mode follows its provider's default mode.
+	PermissionModeChosen bool `json:"permissionModeChosen,omitempty"`
 	// HadPerson is set once somebody who can be alone with the bot was let in, and stays when they are removed. The first one gets BotReachAll with their rule, nobody after does by themselves.
 	HadPerson bool `json:"hadPerson,omitempty"`
 }

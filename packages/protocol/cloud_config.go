@@ -20,8 +20,13 @@ const CloudStockImage = "ubuntu"
 // CloudImageLayers are the image layers Kaji knows how to make: base has the agent CLIs and common tools, each of the others adds one language to it. A node gets their tools even where no image of them exists.
 var CloudImageLayers = []string{"base", "go", "node", "rust", "python"}
 
-// DefaultEveryAPIQuotaUSD is what a node's own EveryAPI token may spend unless the configuration says otherwise.
-const DefaultEveryAPIQuotaUSD = 50
+// UnlimitedEveryAPIQuotaUSD stands for an EveryAPI token without a limit of its own, which is what nodes get unless the configuration says otherwise. 0 is no token.
+const UnlimitedEveryAPIQuotaUSD = -1
+
+// validEveryAPIQuota reports whether q is an amount, 0 for no token or UnlimitedEveryAPIQuotaUSD.
+func validEveryAPIQuota(q float64) bool {
+	return q == UnlimitedEveryAPIQuotaUSD || q >= 0 && !math.IsInf(q, 0)
+}
 
 // CloudProjectConfig is the cloud section of a repository's kaji.yaml.
 type CloudProjectConfig struct {
@@ -36,6 +41,9 @@ const (
 	DefaultAWSInstanceType = "c7i.2xlarge"
 	DefaultGCPRegion       = "asia-northeast1"
 	DefaultGCPInstanceType = "e2-standard-2"
+
+	DefaultAzureRegion       = "eastus"
+	DefaultAzureInstanceType = "Standard_D2s_v5"
 )
 
 // CloudProviderIDs are the providers that DaemonConfig.Cloud can hold.
@@ -123,7 +131,7 @@ type CloudProviderConfig struct {
 	Images map[string]string `yaml:"images,omitempty"`
 	// Image is the layer for nodes that name none and whose project names none; empty lets the daemon choose by the project's language.
 	Image string `yaml:"image,omitempty"`
-	// EveryAPIQuotaUSD limits what the EveryAPI token of each node may spend. Zero gives nodes no token; without a value it is DefaultEveryAPIQuotaUSD.
+	// EveryAPIQuotaUSD limits what the EveryAPI token of each node may spend. Zero gives nodes no token; UnlimitedEveryAPIQuotaUSD, or no value, sets no limit.
 	EveryAPIQuotaUSD *float64 `yaml:"everyapi_quota_usd,omitempty"`
 	// Accounts are further accounts at the provider, by name, each with credentials and a budget of its own. The settings beside it are those of the default account, and what a named one leaves out. An account has no accounts.
 	Accounts map[string]CloudProviderConfig `yaml:"accounts,omitempty"`
@@ -140,7 +148,7 @@ func (c CloudProviderConfig) DailyBudget() float64 {
 // EveryAPIQuota is the limit of a node's EveryAPI token with its default.
 func (c CloudProviderConfig) EveryAPIQuota() float64 {
 	if c.EveryAPIQuotaUSD == nil {
-		return DefaultEveryAPIQuotaUSD
+		return UnlimitedEveryAPIQuotaUSD
 	}
 	return *c.EveryAPIQuotaUSD
 }
@@ -196,8 +204,8 @@ func (c CloudProviderConfig) validate(path string) error {
 	if b := c.DailyBudget(); !(b >= 0) || math.IsInf(b, 0) {
 		return fmt.Errorf("%s.daily_budget_usd must be an amount in USD, or 0 to create nothing", path)
 	}
-	if q := c.EveryAPIQuota(); !(q >= 0) || math.IsInf(q, 0) {
-		return fmt.Errorf("%s.everyapi_quota_usd must be an amount in USD, or 0 to give nodes no EveryAPI token", path)
+	if !validEveryAPIQuota(c.EveryAPIQuota()) {
+		return fmt.Errorf("%s.everyapi_quota_usd must be an amount in USD, -1 for no limit, or 0 to give nodes no EveryAPI token", path)
 	}
 	if slices.Contains(c.AllowedTypes, "") {
 		return fmt.Errorf("%s.allowed_types has an empty entry", path)

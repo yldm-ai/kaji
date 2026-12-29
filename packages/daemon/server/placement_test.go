@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -218,6 +219,56 @@ func TestPlacementKeepsWorkHereThatOthersCannotDo(t *testing.T) {
 	if resp, err := here.placeWorkspace(ctx, nil, req); err != nil || resp.Host == nil {
 		t.Errorf("work with an environment was not placed on the idle host: %v", err)
 	}
+}
+
+// pullRequest puts a pull request on the origin whose head has file, and leaves the checkout of h as it was.
+func (h *placedHost) pullRequest(t *testing.T, number int, file string) {
+	t.Helper()
+	gitT(t, h.repo, "checkout", "--quiet", "-b", "feat/pull")
+	if err := os.WriteFile(filepath.Join(h.repo, file), []byte("pull\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, h.repo, "add", file)
+	gitT(t, h.repo, "commit", "--quiet", "-m", "pull")
+	gitT(t, h.repo, "push", "--quiet", "origin", fmt.Sprintf("HEAD:refs/pull/%d/head", number))
+	gitT(t, h.repo, "checkout", "--quiet", "main")
+	gitT(t, h.repo, "branch", "--quiet", "-D", "feat/pull")
+}
+
+func TestPlacementGivesPullRequestsToAnyHost(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	here, there, link := newPlacedHosts(t, ctx, 8)
+	here.pullRequest(t, 7, "seven.txt")
+	// The pull request has nothing to do with what this checkout did not push.
+	gitT(t, here.repo, "commit", "--quiet", "--allow-empty", "-m", "not pushed")
+	here.cpu.Store(100)
+	there.cpu.Store(5)
+	here.conn.placer.Refresh(ctx)
+	place := func(name string, edit func(*protocol.CreateWorkspaceRequest)) {
+		t.Helper()
+		req := here.request("Hello")
+		req.IdempotencyKey = "pull-" + strings.ReplaceAll(name, " ", "-")
+		edit(&req)
+		resp, err := here.cl.CreateWorkspace(ctx, req)
+		if err != nil || resp.Host == nil || resp.Host.ID != link {
+			t.Fatalf("%s: placed on %+v, %v", name, resp.Host, err)
+		}
+		if _, err := os.Stat(filepath.Join(resp.Workspace.Cwd, "seven.txt")); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		// Nobody could say that it does not come from a fork.
+		if resp.Workspace.UntrustedSource == nil {
+			t.Errorf("%s: an unknown pull request is trusted", name)
+		}
+	}
+	place("a checkout source", func(req *protocol.CreateWorkspaceRequest) {
+		req.WorktreeAction = protocol.WorktreeActionCheckout
+		req.CheckoutSource = &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Number: 7}
+		req.ChangeRequestHead = &protocol.ChangeRequestHead{Number: 7, BaseRef: "main", HeadRef: "feat/pull"}
+	})
+	place("a bare number", func(req *protocol.CreateWorkspaceRequest) { req.PRNumber = 7 })
+	place("a branch name that is taken here", func(req *protocol.CreateWorkspaceRequest) { req.PRNumber, req.BranchName = 7, "main" })
 }
 
 // forgetProject leaves h without the project and its checkout.

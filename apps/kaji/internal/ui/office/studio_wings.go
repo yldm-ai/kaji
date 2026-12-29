@@ -18,6 +18,22 @@ type swarmPod struct {
 }
 type swarmWing []swarmPod
 
+func equalSwarmPod(a, b swarmPod) bool {
+	return a.group == b.group && a.room == b.room && a.total == b.total && a.running == b.running && slices.Equal(a.people, b.people)
+}
+
+func equalSwarmWings(a, b []swarmWing) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !slices.EqualFunc(a[i], b[i], equalSwarmPod) {
+			return false
+		}
+	}
+	return true
+}
+
 // Allocate whole teams before assigning desks. Keep membership and locations stable across status updates.
 func swarmWings(m *protocol.StudioMission, hires int) []swarmWing {
 	if m == nil || !m.NativeSwarm || len(m.Tasks) == 0 || len(m.Hires) != len(m.Tasks) {

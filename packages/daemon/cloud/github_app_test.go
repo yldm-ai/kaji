@@ -309,6 +309,9 @@ func TestGitHubAppToken(t *testing.T) {
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write([]byte(`{"token":"ghs_x","expires_at":"2030-01-01T00:00:00Z","repositories":[{"full_name":"Acme/App"}]}`))
 	}))
+	mux.HandleFunc("GET /app/installations", app(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"id":1,"account":{"login":"Acme"}},{"id":2,"account":{"login":"other"}},{"id":4,"account":{"login":"paused"},"suspended_at":"2026-01-01T00:00:00Z"}]`))
+	}))
 	mux.HandleFunc("DELETE /installation/token", func(w http.ResponseWriter, r *http.Request) {
 		revoked = r.Header.Get("Authorization")
 		w.WriteHeader(http.StatusNoContent)
@@ -336,6 +339,13 @@ func TestGitHubAppToken(t *testing.T) {
 	access, err = g.FindAccess(t.Context(), c, []string{"acme/read", "acme/lib"})
 	if err != nil || access.Installation != 1 || !slices.Equal(access.Repos, []string{"acme/lib"}) {
 		t.Fatalf("writable installation was not preferred: %+v, %v", access, err)
+	}
+	// The first one counts, although the other owner has more repositories on the node.
+	if access, err := g.FindAccess(t.Context(), c, []string{"other/tool", "acme/app", "acme/lib"}); err != nil || access.Installation != 2 || !slices.Equal(access.Repos, []string{"other/tool"}) {
+		t.Fatalf("the requested owner was not preferred: %+v, %v", access, err)
+	}
+	if owners, err := g.Owners(t.Context(), c); err != nil || !slices.Equal(owners, []string{"Acme", "other"}) {
+		t.Fatalf("owners %q, %v", owners, err)
 	}
 	if err := g.RevokeToken(t.Context(), "ghs_x"); err != nil || revoked != "Bearer ghs_x" {
 		t.Fatalf("revoked %q, %v", revoked, err)

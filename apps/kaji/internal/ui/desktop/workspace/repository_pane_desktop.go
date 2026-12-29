@@ -4,7 +4,6 @@ package workspace
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/url"
 	"path/filepath"
@@ -12,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/nsgo-dev/nsgo-onegit/gitview"
 	"github.com/nsgo-dev/nsgo-onegit/gitview/host"
 	"github.com/nsgo-dev/nsgo/base"
@@ -94,7 +95,7 @@ func (p *repositoryPane) start(cx *core.Scope, ws protocol.Workspace) {
 	r := &openRepository{workspace: ws}
 	r.host = newDaemonHost(app, ws.ID, func(ctx context.Context, dir string) (bool, error) { return p.hold(ctx, r, dir) })
 	var remembered gitview.State
-	_ = json.Unmarshal([]byte(p.layout.GetUntracked()), &remembered)
+	_ = jsonv2.Unmarshal([]byte(p.layout.GetUntracked()), &remembered, jsonv1.DefaultOptionsV1())
 	r.view = gitview.New(gitview.Options{
 		// A write goes on when the tab closes, and its end is still to be told.
 		Dispatch: app.Scope.Post,
@@ -102,7 +103,7 @@ func (p *repositoryPane) start(cx *core.Scope, ws protocol.Workspace) {
 		Language: app.LanguagePref.GetUntracked(),
 		State:    remembered,
 		OnState: func(s gitview.State) {
-			if data, err := json.Marshal(s); err == nil {
+			if data, err := jsonv2.Marshal(s, jsonv1.DefaultOptionsV1()); err == nil {
 				_ = p.layout.Set(string(data))
 			}
 		},

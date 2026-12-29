@@ -19,13 +19,14 @@ import (
 
 // sessionsPage is the mounted list of every session of every computer.
 type sessionsPage struct {
-	cx     *core.Scope
-	app    *state.AppState
-	colors phone.Colors
-	list   *state.SessionList
-	clock  *core.Signal[time.Time]
-	filter *core.Signal[state.SessionCategory]
-	rows   *core.Memo[[]sessionRow]
+	cx        *core.Scope
+	app       *state.AppState
+	colors    phone.Colors
+	list      *state.SessionList
+	clock     *core.Signal[time.Time]
+	filter    *core.Signal[state.SessionCategory]
+	rows      *core.Memo[[]sessionRow]
+	workspace func() *protocol.Workspace // nil for the fleet
 	// last is what the page showed and under which filter. It keeps its order while touched or scrolled, and sort has it put in order again.
 	last              []sessionRow
 	lastFilter        state.SessionCategory
@@ -53,11 +54,10 @@ func PhoneSessions(cx *core.Scope, app *state.AppState, workspace string) core.N
 		p.list = state.NewWorkspaceSessionList(cx, app, workspace, func() bool {
 			return navigation.Of(app.Shell).PhoneTop().Page == navigation.PhoneSessions && cx.Env().Lifecycle() != core.LifecycleBackground
 		})
-		p.rows = core.NewMemoFunc(cx, p.build, slices.Equal[[]sessionRow])
 		title := func() string { return locales.PhSessionsAll(cx) }
 		var files core.Node
 		if workspace != "" {
-			current := core.NewMemo(cx, func() *protocol.Workspace {
+			p.workspace = core.NewMemo(cx, func() *protocol.Workspace {
 				list := app.Workspaces.Get()
 				for i := range list {
 					if list[i].ID == workspace {
@@ -67,7 +67,7 @@ func PhoneSessions(cx *core.Scope, app *state.AppState, workspace string) core.N
 				return nil
 			}).Get
 			title = func() string {
-				if w := current(); w != nil {
+				if w := p.workspace(); w != nil {
 					if s := app.Session(app.WorkspaceSessionID(workspace)); s != nil {
 						return cmp.Or(state.WorkTitle(*w, s.Title), w.Branch, w.ID)
 					}
@@ -77,10 +77,11 @@ func PhoneSessions(cx *core.Scope, app *state.AppState, workspace string) core.N
 			}
 			files = phone.IconButton{TestID: "workspace-files", Icon: lucide.FolderOpen, Tint: p.colors.Text,
 				Label:    func() string { return locales.PaneFiles(cx) },
-				Disabled: func() bool { return !phone.Online(app) || current() == nil || current().Archived },
+				Disabled: func() bool { return !phone.Online(app) || p.workspace() == nil || p.workspace().Archived },
 				OnPress:  func() { app.OpenWorkspacePane(workspace, state.PaneEditor) },
 			}
 		}
+		p.rows = core.NewMemoFunc(cx, p.build, slices.Equal[[]sessionRow])
 		return core.View{TestID: "sessions-page", Style: phone.Fill, Children: []core.Node{
 			phone.PageHeader(cx, title, phone.Back(cx, app), files),
 			phone.OfflineBar(cx, app),
@@ -150,11 +151,13 @@ func (p *sessionsPage) build() []sessionRow {
 			}
 		}
 	}
-	// Under a single category its chip is the title.
-	if filter == state.SessionsActive || filter == state.SessionsAll {
-		for i := range next {
-			next[i].First = i == 0 || next[i].Group != next[i-1].Group
-		}
+	// A workspace with only one group already says the state on each row.
+	grouped := filter == state.SessionsActive || filter == state.SessionsAll
+	if grouped && p.workspace != nil {
+		grouped = slices.ContainsFunc(next, func(r sessionRow) bool { return r.Group != next[0].Group })
+	}
+	for i := range next {
+		next[i].First = grouped && (i == 0 || next[i].Group != next[i-1].Group)
 	}
 	p.last, p.lastFilter = next, filter
 	return next
@@ -167,14 +170,61 @@ var sessionCategoryNames = map[state.SessionCategory]func(*core.Scope) string{
 }
 
 func (p *sessionsPage) chips(cx *core.Scope) core.Node {
-	return phone.Chips(cx, "sessions-chips", func() []phone.Chip {
+	categories := state.SessionCategories
+	if p.workspace != nil {
+		// Workspace history opens on All. Keep it in view even on a narrow phone.
+		categories = slices.Concat([]state.SessionCategory{state.SessionsAll, state.SessionsActive}, state.SessionGroups)
+	}
+	options := core.NewMemoFunc(cx, func() []phone.Chip {
 		counts := state.CountSessions(p.list.Entries.Get())
 		var out []phone.Chip
-		for _, c := range state.SessionCategories {
+		for _, c := range categories {
+			// Keep a selected category when the last row changes status, so the user can still return to All.
+			if p.workspace != nil && c != state.SessionsAll && c != p.filter.Get() {
+				if counts[c] == 0 {
+					continue
+				}
+				// Active only narrows the list when it combines two groups and leaves another out.
+				if c == state.SessionsActive && (counts[state.SessionsRunning] == 0 || counts[state.SessionsNeedsInput] == 0 || counts[c] == counts[state.SessionsAll]) {
+					continue
+				}
+			}
 			out = append(out, phone.Chip{ID: string(c), Text: sessionCategoryNames[c](cx), Count: counts[c], Waits: c == state.SessionsNeedsInput})
 		}
 		return out
-	}, func() string { return string(p.filter.Get()) }, func(id string) { p.filter.Set(state.SessionCategory(id)) })
+	}, slices.Equal[[]phone.Chip])
+	return core.Show{When: func() bool {
+		return p.workspace == nil || len(options.Get()) > 2 || p.filter.Get() != state.SessionsAll
+	}, Then: func(cx *core.Scope) core.Node {
+		return phone.Chips(cx, "sessions-chips", options.Get, func() string { return string(p.filter.Get()) }, func(id string) { p.filter.Set(state.SessionCategory(id)) })
+	}}
+}
+
+func (p *sessionsPage) empty(cx *core.Scope) core.Node {
+	history := func() bool {
+		return p.workspace != nil && p.filter.Get() == state.SessionsAll && len(p.list.Missing()) == 0
+	}
+	text := func() string {
+		if history() {
+			return locales.SessionsEmpty(cx)
+		}
+		return locales.PhControlNothing(cx)
+	}
+	start := core.Show{When: func() bool {
+		if !history() || !phone.Online(p.app) {
+			return false
+		}
+		w := p.workspace()
+		return w != nil && !w.Archived
+	}, Then: func(cx *core.Scope) core.Node {
+		return phone.Button{TestID: "sessions-start", Kind: phone.Primary, Text: func() string { return locales.PhWorkNewSession(cx) }, OnPress: func() {
+			if w := core.Untracked(cx, p.workspace); w != nil && !w.Archived {
+				p.app.OpenWorkspacePane(w.ID, state.PaneChat)
+				p.app.StartNewSessionDraft()
+			}
+		}}
+	}}
+	return core.View{TestID: "sessions-nothing", Children: []core.Node{phone.EmptyList(cx, lucide.ListTree, text, start)}}
 }
 
 func (p *sessionsPage) body(cx *core.Scope) core.Node {
@@ -207,9 +257,7 @@ func (p *sessionsPage) body(cx *core.Scope) core.Node {
 			note.TestID = "sessions-missing"
 			return note
 		}},
-		core.Show{When: func() bool { return len(p.rows.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
-			return core.View{TestID: "sessions-nothing", Children: []core.Node{phone.EmptyList(cx, lucide.ListTree, func() string { return locales.PhControlNothing(cx) })}}
-		}},
+		core.Show{When: func() bool { return len(p.rows.Get()) == 0 }, Then: p.empty},
 		core.List{
 			// The archive can hold thousands, so only the rows in view are built.
 			Viewport: core.ListViewportParent, MaxCells: 12, EstimatedSize: 90,
@@ -259,6 +307,9 @@ func (p *sessionsPage) row(cx *core.Scope, item func() state.SessionEntry) core.
 		s := sessionStateText(cx, e.State)
 		if e.Offline {
 			return s + " · " + e.HostName + " · " + locales.HomeHostOffline(cx)
+		}
+		if p.workspace != nil {
+			return s
 		}
 		return s + " · " + e.HostName
 	}

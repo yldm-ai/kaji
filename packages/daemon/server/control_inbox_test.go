@@ -37,11 +37,11 @@ func TestControlInboxIsTheSameEverywhere(t *testing.T) {
 		t.Errorf("the page has %+v, the digest %+v", page.Inbox, in)
 	}
 
-	// The list keeps a session of an offline host, and the inbox leaves it out.
+	// No answer reaches a session of an offline host, so both leave it out.
 	b.c.mu.Lock()
 	b.h.online = false
 	b.c.mu.Unlock()
-	if digest = b.c.digest(t.Context()); len(digest.NeedsInput) != 1 || digest.Inbox.NeedsInput != 0 {
+	if digest = b.c.digest(t.Context()); len(digest.NeedsInput) != 0 || digest.Inbox.NeedsInput != 0 {
 		t.Errorf("offline: %d need input, inbox %+v", len(digest.NeedsInput), digest.Inbox)
 	}
 }

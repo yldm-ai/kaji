@@ -349,7 +349,7 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 	case protocol.TimelineGoalAchieved:
 		return phoneNote(cx, lucide.Goal, colors.Up, func() string {
 			if g := item().Goal; g != nil {
-				return locales.GoalAchieved(cx, g.Turns, phoneSpan(cx, time.Duration(g.DurationMs)*time.Millisecond)) + "\n" + g.Objective
+				return workspace.GoalAchieved(cx, g, phoneSpan(cx, time.Duration(g.DurationMs)*time.Millisecond)) + "\n" + g.Objective
 			}
 			return ""
 		})
@@ -496,7 +496,7 @@ func (t *phoneThread) compaction(cx *core.Scope, row func() protocol.TimelineRow
 					core.View{Style: phone.Grow, Children: []core.Node{note()}}, theme.IconOf(kept.Chevron, 18, colors.Faint),
 				}},
 			core.Show{When: kept.Open, Then: func(cx *core.Scope) core.Node {
-				return core.View{TestID: "compaction-kept", Style: core.Style{Padding: core.Edges{Left: 27, Bottom: 8}}, Children: []core.Node{reviewui.PhoneText(cx, app, kept.Text, false, true, nil)}}
+				return core.View{TestID: "compaction-kept", Style: core.Style{Padding: core.Edges{Left: 27, Bottom: 8}}, Children: []core.Node{reviewui.PhoneText(cx, app, kept.Text, nil, true, nil)}}
 			}},
 		}}
 	}, Else: func(*core.Scope) core.Node { return note() }}
@@ -601,7 +601,7 @@ func sentAttachment(cx *core.Scope, app *state.AppState, sessionID string, att p
 func (t *phoneThread) reply(cx *core.Scope, row func() protocol.TimelineRow) core.Node {
 	translation := workspace.TranslationOf(t.App, t.SessionID, row, readableReply)
 	return core.Group{
-		t.quotable(cx, row, t.acting(cx, "assistant-message", core.Style{MinWidth: core.Pt(0)}, row, reviewui.PhoneText(cx, t.App, translation.Text, core.Untracked(cx, row).Item.Streaming, false, nil), translationLine(translation, cx))),
+		t.quotable(cx, row, t.acting(cx, "assistant-message", core.Style{MinWidth: core.Pt(0)}, row, reviewui.PhoneText(cx, t.App, translation.Text, func() bool { return row().Item.Streaming }, false, nil), translationLine(translation, cx))),
 		t.pagesRead(cx, row),
 	}
 }

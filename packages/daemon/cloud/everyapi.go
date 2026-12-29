@@ -15,11 +15,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Tokens issues the EveryAPI tokens of nodes. Each node has one of its own, found by its name, which stops working when the node is destroyed. The account that they belong to never leaves this computer.
 type Tokens interface {
-	// Issue creates a token called name, which works only from address and spends at most quotaUSD.
+	// Issue creates a token called name, which works only from address and spends at most quotaUSD, or any amount with protocol.UnlimitedEveryAPIQuotaUSD.
 	Issue(ctx context.Context, name, address string, quotaUSD float64) (Token, error)
 	// Revoke deletes the tokens called name; it succeeds when there is none.
 	Revoke(ctx context.Context, name string) error
@@ -161,8 +163,13 @@ func (e EveryAPI) IssueFor(ctx context.Context, name, address string, quotaUSD f
 	if err != nil {
 		return Token{}, err
 	}
-	// Limited in every way there is: agents run whatever a repository tells them on a machine with an open SSH port.
-	args := []string{"token", "create", "--name", name, "--quota", strconv.FormatInt(max(int64(quotaUSD*perUSD), 1), 10), "--expires", strconv.FormatInt(time.Now().Add(ttl).Unix(), 10)}
+	// It ends by itself and works from one address where that is known: agents run whatever a repository tells them on a machine with an open SSH port.
+	args := []string{"token", "create", "--name", name, "--expires", strconv.FormatInt(time.Now().Add(ttl).Unix(), 10)}
+	if quotaUSD == protocol.UnlimitedEveryAPIQuotaUSD {
+		args = append(args, "--unlimited")
+	} else {
+		args = append(args, "--quota", strconv.FormatInt(max(int64(quotaUSD*perUSD), 1), 10))
+	}
 	if address != "" {
 		args = append(args, "--ip", address)
 	}
@@ -170,6 +177,22 @@ func (e EveryAPI) IssueFor(ctx context.Context, name, address string, quotaUSD f
 		return Token{}, err
 	}
 	return e.key(ctx, name, gateway)
+}
+
+// Unlimit takes the limit off the token called name. Its key, address and end stay. A token that is used up is enabled again too, because the gateway marks it as exhausted.
+func (e EveryAPI) Unlimit(ctx context.Context, name string, usedUp bool) error {
+	ids, err := e.find(ctx, name)
+	if err != nil {
+		return err
+	}
+	if len(ids) != 1 {
+		return fmt.Errorf("everyapi lists %d tokens called %s instead of one", len(ids), name)
+	}
+	if _, err := e.Run(ctx, "token", "update", ids[0], "--unlimited"); err != nil || !usedUp {
+		return err
+	}
+	_, err = e.Run(ctx, "token", "enable", ids[0])
+	return err
 }
 
 // key reads the key of the only token called name. The CLI does not tell the ID of a new one.

@@ -3,13 +3,15 @@ package screens
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -163,7 +165,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 		skillsIn.Set(append([]string(nil), p.Skills...))
 		mcpIn.Set("")
 		if len(p.McpServers) > 0 {
-			if b, err := json.MarshalIndent(p.McpServers, "", "  "); err == nil {
+			if b, err := jsonv2.Marshal(p.McpServers, jsonv1.DefaultOptionsV1(), jsontext.WithIndent("  ")); err == nil {
 				mcpIn.Set(string(b))
 			}
 		}
@@ -196,7 +198,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		var mcp map[string]protocol.McpServerConfig
 		if raw := strings.TrimSpace(mcpIn.GetUntracked()); raw != "" {
-			if err := json.Unmarshal([]byte(raw), &mcp); err != nil {
+			if err := jsonv2.Unmarshal([]byte(raw), &mcp, jsonv1.DefaultOptionsV1()); err != nil {
 				formErr.Set(locales.ProfilesMcpInvalid(cx) + ": " + err.Error())
 				return
 			}

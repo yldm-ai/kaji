@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"slices"
 	"time"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -40,7 +39,7 @@ func equalChatEntry(a, b chatview.Entry) bool {
 	if len(a.Calls) != len(b.Calls) {
 		return false
 	}
-	if len(a.Calls) == 0 || unsafe.SliceData(a.Calls) == unsafe.SliceData(b.Calls) {
+	if len(a.Calls) == 0 || &a.Calls[0] == &b.Calls[0] {
 		return true
 	}
 	return slices.EqualFunc(a.Calls, b.Calls, reviewdata.EqualShownRow)

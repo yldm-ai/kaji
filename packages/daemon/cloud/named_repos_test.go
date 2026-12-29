@@ -80,6 +80,56 @@ func TestWorkOpensTheRepositoriesItNames(t *testing.T) {
 	})
 }
 
+// TestTokenFollowsTheOwnerOfTheWork: a node has one token, for the owner whose repository its work named last, also when the node opens that repository already.
+func TestTokenFollowsTheOwnerOfTheWork(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() { w.pool.GitHubApp = protocol.CloudGitHubApp{ID: 7, KeyFile: "/key.pem"} })
+		n := order(t, m, protocol.CloudNodeSpec{Repo: testRepo, Image: "base", IdleMinutes: protocol.CloudIdleNever}, "")
+		pass(time.Minute)
+		want := []string{"acme/app"}
+		check := func(when string, err error) {
+			t.Helper()
+			if got := w.tokensIssued(); err != nil || !slices.Equal(got, want) {
+				t.Fatalf("%s: tokens for %q, want %q, %v", when, got, want, err)
+			}
+		}
+		check("new node", nil)
+		want = append(want, "other/tool")
+		check("another owner", m.OpenRepos(t.Context(), n.HostID, []string{"other/tool"}))
+		check("again", m.OpenRepos(t.Context(), n.HostID, []string{"other/tool"}))
+		want = append(want, "acme/app")
+		check("back by its name", m.OpenRepos(t.Context(), n.HostID, []string{"acme/app"}))
+		want = append(want, "other/tool")
+		check("the first name counts", m.OpenRepos(t.Context(), n.HostID, []string{"other/tool", "acme/app"}))
+		want = append(want, "acme/app")
+		check("back by placement", m.Prepare(t.Context(), n.HostID, testRepo, func(string) {}))
+	})
+}
+
+// TestAppOwners: the installations are asked for once in a while only, and an outage does not take them away.
+func TestAppOwners(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() { w.appOwners = []string{"guild"} })
+		check := func(asked int, want ...string) {
+			t.Helper()
+			got := m.AppOwners(t.Context())
+			defer w.lock()()
+			if !slices.Equal(got, want) || w.ownersAsked != asked {
+				t.Fatalf("owners %q after %d questions, want %q after %d", got, w.ownersAsked, want, asked)
+			}
+		}
+		check(0)
+		w.set(func() { w.pool.GitHubApp = protocol.CloudGitHubApp{ID: 7, KeyFile: "/key.pem"} })
+		check(1, "guild")
+		check(1, "guild")
+		pass(ownersAgain)
+		w.set(func() { w.appErr = errors.New("no answer") })
+		check(2, "guild")
+		w.set(func() { w.appErr, w.appOwners = nil, nil })
+		check(3)
+	})
+}
+
 // TestNamedRepoIsTriedAgain: an outage of GitHub is neither a refusal nor for good.
 func TestNamedRepoIsTriedAgain(t *testing.T) {
 	bubble(t, func(t *testing.T, w *world, m *Manager) {

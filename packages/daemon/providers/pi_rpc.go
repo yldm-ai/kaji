@@ -22,6 +22,7 @@ import (
 
 	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
+	"github.com/yldm-ai/kaji/packages/daemon/toolhooks"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -483,7 +484,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 				}
 				sink.OnToolCallUpdate(callID, st, detail)
 			case "extension_ui_request":
-				go p.handleExtensionUIRequest(ctx, raw, req, sendJSON)
+				go p.handleExtensionUIRequest(ctx, raw, req, sink, sendJSON)
 			case "compaction_start":
 				// A requested compaction already has its row.
 				if compact == nil {
@@ -689,7 +690,7 @@ func piRunError(ev map[string]any) error {
 // piChoiceWait is how long a session in full access waits for the user to pick one of the choices of an extension.
 const piChoiceWait = 5 * time.Minute
 
-func (p *PiRPCProvider) handleExtensionUIRequest(ctx context.Context, raw map[string]any, req TurnRequest, sendJSON func(any) error) {
+func (p *PiRPCProvider) handleExtensionUIRequest(ctx context.Context, raw map[string]any, req TurnRequest, sink EventSink, sendJSON func(any) error) {
 	id, _ := raw["id"].(string)
 	method, _ := raw["method"].(string)
 	title, _ := raw["title"].(string)
@@ -729,16 +730,24 @@ func (p *PiRPCProvider) handleExtensionUIRequest(ctx context.Context, raw map[st
 	}
 
 	decision := protocol.PermissionAllowOnce
-	if req.AskPermission != nil && (method == "confirm" || strings.Contains(strings.ToLower(method), "permission")) {
-		d, err := req.AskPermission(ctx, protocol.SessionPermissionRequest{
-			ToolName:    title,
-			Description: desc,
-			Input:       raw,
-		})
-		if err == nil {
-			decision = d
-		} else {
+	if method == "confirm" || strings.Contains(strings.ToLower(method), "permission") {
+		// Pi has no native permission-bypass flag for extension confirmation dialogs, so full access is enforced here.
+		if req.AskPermission != nil && req.heldMode() != protocol.SessionModeFullAccess {
+			d, err := req.AskPermission(ctx, protocol.SessionPermissionRequest{
+				ToolName:    title,
+				Description: desc,
+				Input:       raw,
+			})
+			if err == nil {
+				decision = d
+			} else {
+				decision = protocol.PermissionDeny
+			}
+		} else if res := req.runToolHooks(ctx, sink, protocol.ToolHookBefore, toolhooks.Call{Provider: p.ID(), Tool: cmp.Or(title, method), Input: raw}); res.Blocked {
 			decision = protocol.PermissionDeny
+			if sink != nil {
+				sink.OnNotice("info", ToolRefusal(res))
+			}
 		}
 	}
 

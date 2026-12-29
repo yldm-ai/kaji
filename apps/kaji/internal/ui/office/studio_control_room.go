@@ -95,39 +95,48 @@ func enrichFloorStatuses(floor *[12]officefloor.Crew, items []protocol.BotItem, 
 	if floor == nil {
 		return
 	}
-	sessionByID := make(map[string]*protocol.SessionSnapshot, len(sessions))
-	for i := range sessions {
-		sessionByID[sessions[i].ID] = &sessions[i]
+	var sessionByID map[string]*protocol.SessionSnapshot
+	if len(sessions) > 0 {
+		sessionByID = make(map[string]*protocol.SessionSnapshot, len(sessions))
+		for i := range sessions {
+			sessionByID[sessions[i].ID] = &sessions[i]
+		}
 	}
-	itemByID := make(map[string]*protocol.BotItem, len(items))
-	for i := range items {
-		itemByID[items[i].ID] = &items[i]
+	var itemByID map[string]*protocol.BotItem
+	if len(items) > 0 {
+		itemByID = make(map[string]*protocol.BotItem, len(items))
+		for i := range items {
+			itemByID[items[i].ID] = &items[i]
+		}
 	}
 	for i := range floor {
 		c := &floor[i]
+		var it *protocol.BotItem
+		if c.Job != "" && itemByID != nil {
+			it = itemByID[c.Job]
+		}
 		for n := range 4 {
 			if c.Names[n] == "" {
 				c.SeatStatuses[n] = ""
 				c.Working[n] = false
 				continue
 			}
-			var it *protocol.BotItem
-			if c.Job != "" {
-				it = itemByID[c.Job]
-			}
 			var ag *protocol.SessionSnapshot
-			if key := c.Keys[n]; key != "" {
-				ag = sessionByID[key]
-			}
-			if ag == nil && it != nil && n == 0 && it.SessionID != "" {
-				ag = sessionByID[it.SessionID]
-			}
-			if ag == nil && it != nil && it.Studio != nil && c.Employees[n] != "" {
-				for _, task := range it.Studio.Tasks {
-					if task.EmployeeID == c.Employees[n] && task.SessionID != "" {
-						if found := sessionByID[task.SessionID]; found != nil {
-							ag = found
-							break
+			if sessionByID != nil {
+				if key := c.Keys[n]; key != "" {
+					ag = sessionByID[key]
+				}
+				if ag == nil && it != nil && n == 0 && it.SessionID != "" {
+					ag = sessionByID[it.SessionID]
+				}
+				if ag == nil && it != nil && it.Studio != nil && c.Employees[n] != "" {
+					for ti := range it.Studio.Tasks {
+						task := &it.Studio.Tasks[ti]
+						if task.EmployeeID == c.Employees[n] && task.SessionID != "" {
+							if found := sessionByID[task.SessionID]; found != nil {
+								ag = found
+								break
+							}
 						}
 					}
 				}

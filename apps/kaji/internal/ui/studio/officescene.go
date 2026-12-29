@@ -24,8 +24,9 @@ type leaderRoomNode struct {
 }
 
 type roomLamp struct {
-	room string
-	node *scene3d.Node
+	room    string
+	roomIdx int
+	node    *scene3d.Node
 }
 
 type displayPanel struct {
@@ -36,8 +37,9 @@ type displayPanel struct {
 }
 
 type roomDisplayGroup struct {
-	room   string
-	panels []displayPanel
+	room    string
+	roomIdx int
+	panels  []displayPanel
 }
 
 type rigidCullEntry struct {
@@ -50,13 +52,17 @@ type rigidCullEntry struct {
 type rigidCullGroup struct {
 	box        math3d.AABB
 	start, end int
+	lodIndices []int
+	state      int8 // -1 all hidden, 0 mixed/unknown, 1 all enabled (subject to LOD)
 }
 
 type pickablePart struct {
 	mesh       render3d.Mesh
+	meshID     uint32
 	meshBounds math3d.AABB
 	texName    string
 	hasTex     bool
+	collider   *scene3d.MeshCollider
 }
 
 type pickableGroup struct {
@@ -94,6 +100,14 @@ type officeScene struct {
 	rigidCull    []rigidCullEntry
 	rigidGroups  []rigidCullGroup
 	rigidDynamic []int
+	cullCamValid bool
+	cullCamPos   vec
+	cullCamRot   math3d.Quat
+	cullCamProj  scene3d.Projection
+	// officePosed caches static office-mode visibility/transform updates done by pose().
+	officePosed      bool
+	officePosedLevel int
+	officePosedUpper bool
 	// campus are the open-air backdrop, the old room sets and the campus lights, hidden in office mode.
 	campus []*scene3d.Node
 	// Cached direct node pointers for per-frame pose() and sceneMode().
@@ -114,27 +128,34 @@ type officeScene struct {
 	lamps    map[string]*scene3d.Node
 	lampList []roomLamp
 	// paint is every material of each room's model with its lit colour, so an empty room can be darkened and lit again; dark is which rooms are darkened now.
-	paint map[string][]roomPaint
-	dark  map[string]bool
+	paint      map[string][]roomPaint
+	dark       map[string]bool
+	paintByIdx [16][]roomPaint
+	darkByIdx  [16]bool
 	// strips are each desk's status strips by room and seat; the active typist's pulses (typingStrip).
-	strips        map[string]*[4][]roomPaint
-	stripActive   map[string]*uint8
-	terraceLeaves [2]*scene3d.Node
-	liftLeaves    [2][2]*scene3d.Node
-	liftDigits    [2][2]*scene3d.Node
-	liftOpen      [2]float32
-	liftBounds    math3d.AABB
-	liftSurfaces  []*scenemodel.Material
-	liftInit      bool
-	liftFaded     bool
-	walls         []cutWall
-	doorAt        float32
-	booth         [2]*scene3d.Node
-	reserve       []reserveChair
+	strips           map[string]*[4][]roomPaint
+	stripActive      map[string]*uint8
+	stripsByIdx      [16]*[4][]roomPaint
+	stripActiveByIdx [16]*uint8
+	terraceLeaves    [2]*scene3d.Node
+	liftLeaves       [2][2]*scene3d.Node
+	liftDigits       [2][2]*scene3d.Node
+	liftOpen         [2]float32
+	liftBounds       math3d.AABB
+	liftSurfaces     []*scenemodel.Material
+	liftInit         bool
+	liftFaded        bool
+	walls            []cutWall
+	doorAt           float32
+	booth            [2]*scene3d.Node
+	reserve          []reserveChair
 	// pickables caches filtered office drawables for pickObject.
 	pickables       []pickableEntry
 	pickableGroups  []pickableGroup
 	pickableDynamic []int
+	pickBVH         *scene3d.BVH
+	pickHitScratch  []scene3d.BVHRayHit
+	pickColliders   map[uint32]*scene3d.MeshCollider
 	pickablesReady  bool
 	// ambient is the scene's own ambient intensity, which campus mode keeps.
 	ambient        float32
@@ -250,12 +271,12 @@ func (w *world) officeNodes() *officeScene {
 	nodes := w.built.Objects
 	s := &officeScene{builtForOffice: w.office, lamps: map[string]*scene3d.Node{}, paint: map[string][]roomPaint{}, dark: map[string]bool{}, ambient: w.built.Environment.Ambient.Intensity}
 	s.office = append(s.office, nodes["office_sun"], nodes["office_fill"], nodes["office_floor"])
-	for _, r := range layout.Rooms {
+	for i, r := range layout.Rooms {
 		s.office = append(s.office, nodes["room_"+r.ID])
 		if w.office {
 			lamp := nodes["lamp_"+r.ID]
 			s.lamps[r.ID] = lamp
-			s.lampList = append(s.lampList, roomLamp{room: r.ID, node: lamp})
+			s.lampList = append(s.lampList, roomLamp{room: r.ID, roomIdx: i, node: lamp})
 		}
 	}
 	if w.office {
@@ -382,9 +403,20 @@ func (w *world) officeNodes() *officeScene {
 				s.walls = append(s.walls, cutWall{node: d.Node, facade: true, height: ceilingY, surfaces: []wallSurface{{m: m, node: d.Node, alpha: m.BaseColor.W, mode: m.AlphaMode, bounds: d.Node.WorldBounds()}}})
 			}
 		}
+		for room, list := range s.paint {
+			if idx := roomSlot(room); idx >= 0 && idx < len(s.paintByIdx) {
+				s.paintByIdx[idx] = list
+			}
+		}
+		for room, seats := range s.strips {
+			if idx := roomSlot(room); idx >= 0 && idx < len(s.stripsByIdx) {
+				s.stripsByIdx[idx] = seats
+				s.stripActiveByIdx[idx] = s.stripActive[room]
+			}
+		}
 		s.displayList = make([]roomDisplayGroup, 0, len(s.displays))
 		for room, panels := range s.displays {
-			group := roomDisplayGroup{room: room, panels: make([]displayPanel, len(panels))}
+			group := roomDisplayGroup{room: room, roomIdx: roomSlot(room), panels: make([]displayPanel, len(panels))}
 			for i, mat := range panels {
 				texName := mat.BaseColorTexture.Name
 				group.panels[i] = displayPanel{
@@ -439,12 +471,17 @@ func (w *world) officeNodes() *officeScene {
 			items := byRoom[rm]
 			start := len(s.rigid)
 			box := items[0].entry.box
+			var lodIdx []int
 			for _, it := range items {
+				idx := len(s.rigid)
 				s.rigid = append(s.rigid, it.node)
 				s.rigidCull = append(s.rigidCull, it.entry)
 				box = box.Union(it.entry.box)
+				if it.entry.lod != nil {
+					lodIdx = append(lodIdx, idx)
+				}
 			}
-			s.rigidGroups = append(s.rigidGroups, rigidCullGroup{box: box, start: start, end: len(s.rigid)})
+			s.rigidGroups = append(s.rigidGroups, rigidCullGroup{box: box, start: start, end: len(s.rigid), lodIndices: lodIdx})
 		}
 		for _, it := range dynItems {
 			idx := len(s.rigid)
@@ -629,7 +666,7 @@ func (w *world) sceneMode(f Floor) {
 	for _, l := range s.lampList {
 		lit := l.room == f.Room || lampLit(l.room, f.Crews)
 		l.node.SetVisible(lit)
-		s.shadeRoom(l.room, !lit)
+		s.shadeRoomIdx(l.roomIdx, l.room, !lit)
 	}
 	w.built.Environment.Ambient.Intensity = officeAmbient
 	if f.Evening {
@@ -681,21 +718,30 @@ func (w *world) sceneMode(f Floor) {
 		}
 	}
 	crews := officeCrews(f, &s.crewScratch)
+	var crewByRoom [16]*Crew
 	var opsCrew *Crew
 	for i := range crews {
+		if idx := roomSlot(crews[i].Room); idx >= 0 && idx < len(crewByRoom) {
+			crewByRoom[idx] = &crews[i]
+		}
 		if crews[i].Room == "ops" {
 			opsCrew = &crews[i]
-			break
 		}
 	}
 	var zeroCrew Crew
 	for gi := range s.displayList {
 		group := &s.displayList[gi]
 		crew := &zeroCrew
-		for i := range crews {
-			if crews[i].Room == group.room {
-				crew = &crews[i]
-				break
+		if group.roomIdx >= 0 && group.roomIdx < len(crewByRoom) {
+			if c := crewByRoom[group.roomIdx]; c != nil {
+				crew = c
+			}
+		} else {
+			for i := range crews {
+				if crews[i].Room == group.room {
+					crew = &crews[i]
+					break
+				}
 			}
 		}
 		for i, dp := range group.panels {
@@ -981,15 +1027,37 @@ func stripStyle(c Crew, n int) (vec, float32, bool) {
 
 // pulseStrips pulses each active employee's desk strip colour-coded by live state. Idle strips retain the room's lighting.
 func (s *officeScene) pulseStrips(crews []Crew, t float32) {
+	// Precompute pulse envelopes lazily per frequency so 48 working desks share one sin() call instead of 48.
+	var kWork, kThink, kAttn, kErr, kCeleb float32
+	var hWork, hThink, hAttn, hErr, hCeleb bool
+	pulseK := func(freq float32, cached *float32, has *bool) float32 {
+		if !*has {
+			*cached = math3d.Clamp(.5+1.5*sin(2*math.Pi*freq*t), 0, 1)
+			*has = true
+		}
+		return *cached
+	}
 	for ci := range crews {
 		c := &crews[ci]
-		seats := s.strips[c.Room]
-		if seats == nil || s.dark[c.Room] {
-			continue
-		}
+		var seats *[4][]roomPaint
 		var activeMask *uint8
-		if s.stripActive != nil {
-			activeMask = s.stripActive[c.Room]
+		if ri := roomSlot(c.Room); ri >= 0 && ri < len(s.stripsByIdx) {
+			if s.darkByIdx[ri] {
+				continue
+			}
+			seats = s.stripsByIdx[ri]
+			activeMask = s.stripActiveByIdx[ri]
+		} else {
+			if s.dark[c.Room] {
+				continue
+			}
+			seats = s.strips[c.Room]
+			if s.stripActive != nil {
+				activeMask = s.stripActive[c.Room]
+			}
+		}
+		if seats == nil {
+			continue
 		}
 		for n, strip := range seats {
 			if len(strip) == 0 {
@@ -1012,7 +1080,21 @@ func (s *officeScene) pulseStrips(crews []Crew, t float32) {
 				*activeMask |= bit
 			}
 			// A near-square blink reads better than a slow fade from 18 m.
-			k := math3d.Clamp(.5+1.5*sin(2*math.Pi*freq*t), 0, 1)
+			var k float32
+			switch freq {
+			case typingGlance:
+				k = pulseK(typingGlance, &kWork, &hWork)
+			case typingGlance * .7:
+				k = pulseK(typingGlance*.7, &kThink, &hThink)
+			case typingGlance * 1.4:
+				k = pulseK(typingGlance*1.4, &kAttn, &hAttn)
+			case typingGlance * 2.5:
+				k = pulseK(typingGlance*2.5, &kErr, &hErr)
+			case typingGlance * 1.6:
+				k = pulseK(typingGlance*1.6, &kCeleb, &hCeleb)
+			default:
+				k = math3d.Clamp(.5+1.5*sin(2*math.Pi*freq*t), 0, 1)
+			}
 			for _, p := range strip {
 				rest := p.lit.XYZ().Scale(stripRest)
 				col := rest.Add(pulseColor.Sub(rest).Scale(k))
@@ -1025,6 +1107,32 @@ func (s *officeScene) pulseStrips(crews []Crew, t float32) {
 
 // shadeRoom darkens an empty room's surfaces, or restores them once someone sits there again.
 func (s *officeScene) shadeRoom(id string, dark bool) {
+	s.shadeRoomIdx(roomSlot(id), id, dark)
+}
+
+func (s *officeScene) shadeRoomIdx(idx int, id string, dark bool) {
+	if idx >= 0 && idx < len(s.darkByIdx) {
+		if s.darkByIdx[idx] == dark {
+			return
+		}
+		s.darkByIdx[idx] = dark
+		s.dark[id] = dark
+		if m := s.stripActiveByIdx[idx]; m != nil {
+			*m = 0
+		}
+		for _, p := range s.paintByIdx[idx] {
+			k := float32(1)
+			if dark {
+				k = emptyShade
+				if p.glows() {
+					k = emptyGlow
+				}
+			}
+			p.m.BaseColor = math3d.Vec4{X: p.lit.X * k, Y: p.lit.Y * k, Z: p.lit.Z * k, W: p.lit.W}
+			p.m.Emissive = p.emissive.Scale(k)
+		}
+		return
+	}
 	if s.dark[id] == dark {
 		return
 	}
@@ -1185,7 +1293,7 @@ func glowingParts(scene *scenemodel.Built) map[*scenemodel.Drawable][]int {
 
 // officeParts visits every triangle part of the office models (the floor, the rooms and the generated props placed in them) with its glTF material name. Build does not keep material names on parts, so each drawable is traced back to its glTF node, whose triangle primitives become its parts in order.
 func officeParts(scene *scenemodel.Built, visit func(d *scenemodel.Drawable, part int, material string)) {
-	byNode := map[*scene3d.Node]*scenemodel.Drawable{}
+	byNode := make(map[*scene3d.Node]*scenemodel.Drawable, len(scene.Drawables))
 	for _, d := range scene.Drawables {
 		if _, ok := officeRoom(d.Object); ok {
 			byNode[d.Node] = d
