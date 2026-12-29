@@ -279,7 +279,7 @@ func (s *AppState) PlayNotificationSound(p protocol.NotificationPreferences, don
 		finish(nil)
 		return
 	}
-	src := audio.Source{URI: p.Sound}
+	src := audio.Source{URI: s.soundFilePath(p.Sound)}
 	if protocol.NotificationSoundIsBuiltin(p.Sound) {
 		src = audio.Source{Data: builtinNotificationSound(p.Sound)}
 	}
