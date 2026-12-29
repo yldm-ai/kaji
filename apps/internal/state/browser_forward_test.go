@@ -280,6 +280,84 @@ func TestLoopbackName(t *testing.T) {
 	}
 }
 
+// fetchThrough loads an address as a web view with a proxy does.
+func fetchThrough(t *testing.T, proxy, rawURL string) (string, error) {
+	t.Helper()
+	u, err := url.Parse(proxy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hc := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{Proxy: http.ProxyURL(u), DisableKeepAlives: true}}
+	resp, err := hc.Get(rawURL)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	return string(body), err
+}
+
+// TestPagesLoadThroughTheComputerOnAnotherPort has another program take the port of the proxy while the app is suspended. The tab gets a new web view on a new proxy, and a notice only when that cannot listen either.
+func TestPagesLoadThroughTheComputerOnAnotherPort(t *testing.T) {
+	d, _ := startPairingDaemon(t)
+	phone, app := startBrowserPhone(t)
+	host := pairBrowserPhone(t, phone, app, d, protocol.PresetOwner, "Workstation")
+	b := phone.Browser
+	profile := core.Untracked(phone.Scope, b.ThroughProfile)
+	page, _ := startDevServer(t, "router")
+	id := openBrowserTab(app, phone, "http://router.example/")
+	app.Post(func() { b.UseProfile(id, profile) })
+	app.Settle()
+
+	proxy := b.WebProxy(profile).URL
+	app.Post(b.relisten)
+	app.Settle()
+	if tab := browserTabNow(t, phone, id); tab.Renewed != 0 || b.WebProxy(profile).URL != proxy {
+		t.Fatalf("with its port still free the tab is %+v and the proxy %s, before %s", tab, b.WebProxy(profile).URL, proxy)
+	}
+
+	take := func() {
+		t.Helper()
+		listener := b.proxies[host.ID].listener
+		_ = listener.Close()
+		waitClosed(t, app, b.WebProxy(profile).URL)
+		taken, err := net.Listen("tcp4", listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = taken.Close() })
+		app.Post(b.relisten)
+		app.Settle()
+	}
+	const notice = "text:/Pages cannot load through Workstation/"
+	take()
+	if tab := browserTabNow(t, phone, id); tab.Renewed != 1 || tab.URL != "http://router.example/" || tab.SourceURL != tab.URL || tab.Away {
+		t.Fatalf("the tab is %+v", tab)
+	}
+	moved := b.WebProxy(profile).URL
+	if moved == proxy {
+		t.Fatal("the pages still go to the port of the other program")
+	}
+	if body, err := fetchThrough(t, moved, page+"/status"); err != nil || body != "router /status" {
+		t.Fatalf("on another port: %q, %v", body, err)
+	}
+	if app.Exists(notice) {
+		t.Fatal("a notice shows although the pages load again")
+	}
+
+	listen := b.listen
+	b.listen = func() (net.Listener, error) { return nil, errors.New("no port is free") }
+	take()
+	app.WaitFor(notice, 5*time.Second)
+	if tab := browserTabNow(t, phone, id); tab.Renewed != 2 || b.WebProxy(profile).URL != "socks5://" {
+		t.Fatalf("without a port the tab is %+v and its proxy %s", tab, b.WebProxy(profile).URL)
+	}
+	b.listen = listen
+	if body, err := fetchThrough(t, b.WebProxy(profile).URL, page+"/status"); err != nil || body != "router /status" {
+		t.Fatalf("once a port is free: %q, %v", body, err)
+	}
+}
+
 // TestPagesLoadThroughTheComputer has a tab fetch a page by way of the computer, keeps strangers out of the proxy, and takes the page down when the app goes to another computer.
 func TestPagesLoadThroughTheComputer(t *testing.T) {
 	d, _ := startPairingDaemon(t)
@@ -304,20 +382,7 @@ func TestPagesLoadThroughTheComputer(t *testing.T) {
 		t.Fatalf("the tab is %+v", tab)
 	}
 
-	fetch := func(proxy string) (string, error) {
-		u, err := url.Parse(proxy)
-		if err != nil {
-			t.Fatal(err)
-		}
-		hc := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{Proxy: http.ProxyURL(u), DisableKeepAlives: true}}
-		resp, err := hc.Get(page + "/status")
-		if err != nil {
-			return "", err
-		}
-		defer resp.Body.Close()
-		body, err := io.ReadAll(resp.Body)
-		return string(body), err
-	}
+	fetch := func(proxy string) (string, error) { return fetchThrough(t, proxy, page+"/status") }
 	proxy := b.WebProxy(profile)
 	if again := b.WebProxy(profile); again.URL != proxy.URL {
 		t.Fatalf("the pages of one profile have the proxies %s and %s", proxy.URL, again.URL)

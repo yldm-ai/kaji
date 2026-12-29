@@ -497,8 +497,9 @@ func (t *timelineWriter) setToolStatus(seq int64, st protocol.ToolCallStatus) {
 
 func (t *timelineWriter) hasPrintedSame(seq int64, dig renderedDigest) bool {
 	if len(t.denseState) > 0 {
-		if idx := seq - t.denseBase; idx >= 0 && idx < int64(len(t.densePrinted)) {
-			return t.denseState[idx]&denseRowPrintedBit != 0 && t.densePrinted[idx] == dig
+		// A row without the bit can still be in the map: it was printed before denseState grew over it.
+		if idx := seq - t.denseBase; idx >= 0 && idx < int64(len(t.densePrinted)) && t.denseState[idx]&denseRowPrintedBit != 0 {
+			return t.densePrinted[idx] == dig
 		}
 	}
 	if t.printed != nil {

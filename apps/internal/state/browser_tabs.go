@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path"
@@ -45,6 +46,8 @@ type BrowserTab struct {
 	BySession bool
 	// Profile is the browser profile whose sign-ins the page has, "" for the default one.
 	Profile string
+	// Renewed counts how often the tab needed a new web view for the same profile, as one takes its proxy only when it is made.
+	Renewed int
 	// HostID is the computer whose servers the tab has shown through a forward. Away says that the app is connected to another one, so the tab has no web view.
 	HostID string
 	Away   bool
@@ -118,8 +121,10 @@ type BrowserState struct {
 	folders map[string]string
 	// proxies maps a computer to what the pages that load through it connect to.
 	proxies map[string]*browserForward
-	host    string // the computer of the last hostChanged
-	rest    pageRest
+	// listen opens the port of a new proxy.
+	listen func() (net.Listener, error)
+	host   string // the computer of the last hostChanged
+	rest   pageRest
 	// editAddress puts the keyboard into the address over the pages; nil while none shows.
 	editAddress *func()
 	// given counts the files each tab's pages gave since the user was last asked.
@@ -149,6 +154,7 @@ func newBrowserState(s *AppState) *BrowserState {
 	instance := uuid.NewString()
 	b := &BrowserState{
 		app:        s,
+		listen:     func() (net.Listener, error) { return net.Listen("tcp4", "127.0.0.1:0") },
 		Tabs:       core.NewSignalFunc(s.Scope, []BrowserTab{}, nil),
 		closed:     core.NewSignalFunc(s.Scope, []closedTab(nil), nil),
 		Active:     core.NewSignalFunc(s.Scope, map[string]string{}, nil),
