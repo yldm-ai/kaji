@@ -402,3 +402,27 @@ func TestCommandCenterRowRecycling(t *testing.T) {
 		t.Fatalf("unexpected List view-churn warning during command center filtering:\n%s", got)
 	}
 }
+
+// TestDictationOutlivesThePalette starts to dictate from the palette, whose rows are gone as it closes.
+func TestDictationOutlivesThePalette(t *testing.T) {
+	var app *state.AppState
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		app = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		return commandCenter(cx, app, func(string) bool { return true })
+	}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, HardwareKeyboard: true, Locale: "en", Speech: true}))
+	ui.Post(func() {
+		app.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Demo"}})
+		app.SelectedWorkspaceID.Set("ws-1")
+		app.ActiveNav.Set(state.NavWorkspace)
+		app.CommandOpen.Set(true)
+	})
+	ui.WaitFor("id:command-center-palette", 3*time.Second)
+	ui.Type("id:command-center-palette >> role:textbox", ">dictation")
+	ui.WaitFor("id:command-center-palette >> role:option >> text:/^Dictate$/", 3*time.Second)
+	ui.Key("enter")
+	ui.WaitForGone("id:command-center-palette", 3*time.Second)
+	ui.Advance(time.Second)
+	if ui.Speech == nil || !app.VoiceRecording.GetUntracked() {
+		t.Errorf("listening %v, shown as listening %v", ui.Speech != nil, app.VoiceRecording.GetUntracked())
+	}
+}

@@ -96,6 +96,10 @@ func workMic(cx *core.Scope, w *WorkCompose) core.Node {
 			session.Stop()
 			return
 		}
+		if w.App.Call.SessionID.GetUntracked() != "" {
+			w.App.NotifyInfo(locales.CallHasMicrophone(cx))
+			return
+		}
 		to := w.To.GetUntracked()
 		before := strings.TrimRight(core.Untracked(cx, func() string { return w.Read(to) }), " ")
 		if before != "" {
@@ -115,6 +119,8 @@ func workMic(cx *core.Scope, w *WorkCompose) core.Node {
 		cx.PlayHaptic(core.HapticLight)
 		listening.Set(true)
 	}
+	// Under the page: what the button or an effect starts would stop as they are built or run again.
+	listen := func() { cx.Run(press) }
 	// What is said belongs to who it was said to.
 	cx.Effect(func() {
 		w.To.Get()
@@ -130,8 +136,7 @@ func workMic(cx *core.Scope, w *WorkCompose) core.Node {
 			cx.Untrack(func() {
 				navigation.Of(w.App.Shell).ComposeDictate.Set(false)
 				if !listening.Get() {
-					// Under the page: what this effect starts would stop as it runs again.
-					cx.Run(press)
+					listen()
 				}
 			})
 		}
@@ -141,7 +146,7 @@ func workMic(cx *core.Scope, w *WorkCompose) core.Node {
 		if listening.Get() {
 			icon, tint, label = lucide.Square, colors.Danger, func() string { return locales.ComposerVoiceStop(cx) }
 		}
-		return phone.IconButton{TestID: "compose-mic", Icon: icon, Tint: tint, Label: label, OnPress: press}
+		return phone.IconButton{TestID: "compose-mic", Icon: icon, Tint: tint, Label: label, OnPress: listen}
 	})
 }
 
