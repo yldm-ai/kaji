@@ -30,7 +30,6 @@ func isURLUnreserved(s string) bool {
 type Redactor struct {
 	replacer     *strings.Replacer // tries the longest form first at every position, so the result is the leftmost and longest
 	patterns     []string          // sorted longest-first for deterministic leftmost-longest replacement
-	markers      []string          // replacement marker parallel to patterns
 	prefixes     []string          // deduplicated short prefixes (up to 8 bytes) for fast SIMD / Aho-Corasick prefiltering
 	maxPrefixLen int
 	acOnce       sync.Once
@@ -116,10 +115,8 @@ func newRedactor(values []namedValue) *Redactor {
 
 	markerByName := make(map[string]string, len(values))
 	oldnew := make([]string, 0, len(patterns)*2)
-	markers := make([]string, len(patterns))
 	r := &Redactor{
 		patterns: patterns,
-		markers:  markers,
 		minLen:   len(patterns[len(patterns)-1]),
 		maxLen:   len(patterns[0]),
 	}
@@ -132,7 +129,6 @@ func newRedactor(values []namedValue) *Redactor {
 			mk = protocol.RedactedMarker(name)
 			markerByName[name] = mk
 		}
-		markers[i] = mk
 		oldnew = append(oldnew, p, mk)
 		r.byFirst[p[0]] = append(r.byFirst[p[0]], i)
 		r.byLast[p[len(p)-1]] = append(r.byLast[p[len(p)-1]], i)
@@ -180,25 +176,12 @@ func (r *Redactor) Redact(s string) string {
 	if r == nil {
 		return s
 	}
-	pos, idx := r.firstMatch(s)
+	pos := r.firstMatch(s)
 	if pos < 0 {
 		return s
 	}
-	var sb strings.Builder
-	sb.Grow(len(s))
-	cur := 0
-	for {
-		sb.WriteString(s[cur:pos])
-		sb.WriteString(r.markers[idx])
-		cur = pos + len(r.patterns[idx])
-		nextRel, nextIdx := r.firstMatch(s[cur:])
-		if nextRel < 0 {
-			sb.WriteString(s[cur:])
-			return sb.String()
-		}
-		pos = cur + nextRel
-		idx = nextIdx
-	}
+	// firstMatch looks through the rest of the text for every prefix, so calling it once per match takes time that grows with the square of the text. The replacer goes through it once.
+	return s[:pos] + r.replacer.Replace(s[pos:])
 }
 
 // RedactTail is Redact for what is left of a longer text whose beginning was dropped, which may start in the middle of a value.
@@ -222,36 +205,42 @@ func (r *Redactor) RedactAround(s, marker string) string {
 	return strings.Join(parts, marker)
 }
 
-// firstMatch returns the leftmost position and longest matching pattern index in s, or (-1, -1).
-func (r *Redactor) firstMatch(s string) (int, int) {
+// firstMatch returns the position of the first secret value in s, or -1.
+func (r *Redactor) firstMatch(s string) int {
 	limit := len(s) - r.minLen
 	if limit < 0 {
-		return -1, -1
+		return -1
 	}
 	if len(r.prefixes) <= 4 {
 		// Few unique prefixes: use Go stdlib SIMD strings.Index to jump straight to candidate positions.
+		// next holds where each prefix comes next, len(s) when it does not: a prefix that many places share, such as "https://", must not make the others search the rest of the text again and again.
+		var next [4]int
+		for i := range r.prefixes {
+			next[i] = -1
+		}
 		pos := 0
 		for pos <= limit {
-			best := -1
-			for _, pfx := range r.prefixes {
-				if idx := strings.Index(s[pos:], pfx); idx >= 0 {
-					at := pos + idx
-					if at <= limit && (best < 0 || at < best) {
-						best = at
+			best := len(s)
+			for i, pfx := range r.prefixes {
+				if next[i] < pos {
+					next[i] = len(s)
+					if idx := strings.Index(s[pos:], pfx); idx >= 0 {
+						next[i] = pos + idx
 					}
 				}
+				best = min(best, next[i])
 			}
-			if best < 0 {
-				return -1, -1
+			if best > limit {
+				return -1
 			}
 			for _, idx := range r.byFirst[s[best]] {
 				if strings.HasPrefix(s[best:], r.patterns[idx]) {
-					return best, idx
+					return best
 				}
 			}
 			pos = best + 1
 		}
-		return -1, -1
+		return -1
 	}
 
 	// Many diverse prefixes: run cloudflare/ahocorasick over stack-buffered chunks (zero heap allocs).
@@ -268,26 +257,25 @@ func (r *Redactor) firstMatch(s string) (int, int) {
 			break
 		}
 		if end == len(s) {
-			return -1, -1
+			return -1
 		}
 	}
 	if startOff < 0 {
-		return -1, -1
+		return -1
 	}
 	for i := startOff; i <= limit; i++ {
 		for _, idx := range r.byFirst[s[i]] {
 			if strings.HasPrefix(s[i:], r.patterns[idx]) {
-				return i, idx
+				return i
 			}
 		}
 	}
-	return -1, -1
+	return -1
 }
 
 // contains reports whether s holds a whole secret value. The replacer copies a text without any, and most texts have none.
 func (r *Redactor) contains(s string) bool {
-	pos, _ := r.firstMatch(s)
-	return pos >= 0
+	return r.firstMatch(s) >= 0
 }
 
 // isCleanPiece reports whether s contains no complete secret pattern and no trailing proper prefix
