@@ -4,10 +4,10 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -60,7 +60,7 @@ func backfillSessionTitleSources(tx *sql.Tx) error {
 	}
 	for _, r := range pending {
 		var a protocol.SessionSnapshot
-		if json.Unmarshal([]byte(r.data), &a) != nil {
+		if unmarshalStoreJSONString(r.data, &a) != nil {
 			continue
 		}
 		first, _, err := firstUserItem(tx, a.ID)
@@ -82,7 +82,7 @@ func backfillWorkspaceTitleSources(tx *sql.Tx) error {
 	}
 	for _, r := range pending {
 		var w protocol.Workspace
-		if json.Unmarshal([]byte(r.data), &w) != nil {
+		if unmarshalStoreJSONString(r.data, &w) != nil {
 			continue
 		}
 		w.TitleSource = BackfilledWorkspaceTitleSource(w)
@@ -111,11 +111,12 @@ func BackfilledWorkspaceTitleSource(w protocol.Workspace) protocol.TitleSource {
 
 // rewriteData replaces a row's JSON without touching its sequence, so clients do not see the backfill as an update.
 func rewriteData(tx *sql.Tx, table, id string, v any) error {
-	b, err := json.Marshal(v)
+	pb, b, err := encodePooledJSON(v)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`UPDATE `+table+` SET data = ? WHERE id = ?`, string(b), id)
+	defer putPooledJSON(pb)
+	_, err = tx.Exec(`UPDATE `+table+` SET data = ? WHERE id = ?`, bytesToString(b), id)
 	return err
 }
 
@@ -134,7 +135,7 @@ func firstUserItem(q rowQuerier, sessionID string) (item protocol.TimelineItem, 
 	if err != nil {
 		return item, false, err
 	}
-	if unmarshalTimelineItemFast(raw, &item, nil) != nil {
+	if unmarshalStoreJSONString(raw, &item) != nil {
 		return protocol.TimelineItem{}, false, nil
 	}
 	return item, true, nil
@@ -154,18 +155,24 @@ func (s *Store) FirstExchange(sessionID string) (prompt, reply string, err error
 	if err != nil {
 		return "", "", err
 	}
-	var first protocol.TimelineItem
-	if unmarshalTimelineItemFast(firstRaw, &first, nil) != nil {
+	if !gjson.Valid(firstRaw) {
 		return "", "", nil
 	}
-	if first.TurnID == "" {
-		return first.Text, "", nil
+	firstFields := gjson.GetMany(firstRaw, "turnId", "text")
+	if (firstFields[0].Exists() && firstFields[0].Type != gjson.String && firstFields[0].Type != gjson.Null) ||
+		(firstFields[1].Exists() && firstFields[1].Type != gjson.String && firstFields[1].Type != gjson.Null) {
+		return "", "", nil
+	}
+	turnID := firstFields[0].Str
+	promptText := firstFields[1].Str
+	if turnID == "" {
+		return promptText, "", nil
 	}
 	var rows *sql.Rows
 	if s.stmts != nil && s.stmts.firstExchangeReplies != nil {
-		rows, err = s.stmts.firstExchangeReplies.Query(sessionID, first.TurnID)
+		rows, err = s.stmts.firstExchangeReplies.Query(sessionID, turnID)
 	} else {
-		rows, err = s.roDB().Query(`SELECT item_json FROM timeline_rows WHERE session_id = ? AND turn_id != '' AND turn_id = ? AND item_type = 'assistant_message' ORDER BY seq ASC`, sessionID, first.TurnID)
+		rows, err = s.roDB().Query(`SELECT item_json FROM timeline_rows WHERE session_id = ? AND turn_id != '' AND turn_id = ? AND item_type = 'assistant_message' ORDER BY seq ASC`, sessionID, turnID)
 	}
 	if err != nil {
 		return "", "", err
@@ -181,22 +188,25 @@ func (s *Store) FirstExchange(sessionID string) (prompt, reply string, err error
 		if err := rows.Scan(&itemRaw); err != nil {
 			return "", "", err
 		}
-		var item protocol.TimelineItem
-		if unmarshalTimelineItemFast(itemRaw, &item, nil) == nil && item.Text != "" {
+		if !gjson.Valid(itemRaw) {
+			continue
+		}
+		textRes := gjson.Get(itemRaw, "text")
+		if textRes.Type == gjson.String && textRes.Str != "" {
 			if !hasFirst {
-				firstReply = item.Text
+				firstReply = textRes.Str
 				hasFirst = true
 			} else {
 				if b.Len() == 0 {
-					b.Grow(len(firstReply) + len(item.Text))
+					b.Grow(len(firstReply) + len(textRes.Str))
 					b.WriteString(firstReply)
 				}
-				b.WriteString(item.Text)
+				b.WriteString(textRes.Str)
 			}
 		}
 	}
 	if b.Len() > 0 {
-		return first.Text, b.String(), rows.Err()
+		return promptText, b.String(), rows.Err()
 	}
-	return first.Text, firstReply, rows.Err()
+	return promptText, firstReply, rows.Err()
 }

@@ -29,14 +29,11 @@ CREATE INDEX IF NOT EXISTS idx_provider_subagent_rows_item ON provider_subagent_
 
 // UpsertProviderSubagentRow appends an entry to a provider subagent's timeline, or replaces the earlier entry with the same non-empty item ID in place (keeping its sequence).
 func (s *Store) UpsertProviderSubagentRow(parentSessionID, subagentID string, item protocol.TimelineItem) (protocol.TimelineRow, error) {
-	bp := getTimelineJSONBuf()
-	b, err := marshalTimelineItemBuf((*bp)[:0], &item)
+	pb, b, err := encodePooledJSON(&item)
 	if err != nil {
-		putTimelineJSONBuf(bp)
 		return protocol.TimelineRow{}, err
 	}
-	*bp = b
-	defer putTimelineJSONBuf(bp)
+	defer putPooledJSON(pb)
 	jsonStr := bytesToString(b)
 
 	s.mu.Lock()
@@ -87,7 +84,6 @@ func (s *Store) FetchProviderSubagentTimeline(parentSessionID, subagentID string
 	defer rows.Close()
 	out := make([]protocol.TimelineRow, 0, min(limit+1, 64))
 	var itemJSON string
-	var slab detailSlab
 	for rows.Next() {
 		out = append(out, protocol.TimelineRow{SessionID: parentSessionID, Epoch: 1})
 		r := &out[len(out)-1]
@@ -96,7 +92,7 @@ func (s *Store) FetchProviderSubagentTimeline(parentSessionID, subagentID string
 			return nil, false, 0, err
 		}
 		r.Timestamp = time.Unix(0, tsNano).UTC()
-		if err := unmarshalTimelineItemFast(itemJSON, &r.Item, &slab); err != nil {
+		if err := unmarshalStoreJSONString(itemJSON, &r.Item); err != nil {
 			return nil, false, 0, err
 		}
 	}
