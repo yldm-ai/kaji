@@ -34,11 +34,14 @@ func wallOccupancy(staff []protocol.StudioEmployee, p protocol.StudioProfile) [p
 			desks[level].capacity += capacity(level, r.ID)
 		}
 	}
+	if len(staff) == 0 {
+		return desks
+	}
 	type place struct {
 		level, seat int
 		room        string
 	}
-	used := map[place]bool{}
+	used := make(map[place]bool, len(staff))
 	for _, p := range staff {
 		key := place{p.Level, p.Seat, p.Room}
 		if p.OffDuty || p.Level < 0 || p.Level >= floors || p.Seat < 0 || p.Seat >= 4 || capacity(p.Level, p.Room) == 0 || used[key] {
@@ -325,7 +328,7 @@ func studioLiveBoard(cx *core.Scope, footprints func(level int) [][4]float32, re
 			}
 		}
 		return result
-	}, func(a, b []wallRow) bool { return false })
+	}, slices.Equal)
 	rows := core.NewMemoFunc(cx, func() []wallRow {
 		result := taskRows.Get()
 		if mode.Get() == 3 {
@@ -342,7 +345,7 @@ func studioLiveBoard(cx *core.Scope, footprints func(level int) [][4]float32, re
 			}
 		}
 		return result
-	}, func(a, b []wallRow) bool { return false })
+	}, slices.Equal)
 	return core.View{TestID: "studio-live-board", Style: fill.Merge(core.Style{Background: core.RGB(0x040d21), Gradients: []core.Gradient{core.LinearGradient(156, core.RGB(0x06142c), core.RGB(0x0a294c), core.RGB(0x030e25))}}), Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(64), Gap: 12, Padding: core.Symmetric(0, 20)}, StyleFunc: func() core.Style { return core.Style{Margin: core.Edges{Top: max(8, cx.Env().TitleBar().Top)}} }, Children: []core.Node{
 			core.Canvas{Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, size core.Size) {
@@ -514,16 +517,40 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, plans *floorPlans
 		x, y := margin+side*.265, (topH+36)/2
 		radius := min(side*.166, (topH-60)*.405)
 		fraction := float32(used) / float32(max(1, count))
-		for i := range 48 {
-			if float32(i) >= 48*easeTower(m.seconds/.84) {
-				break
+		limit := int(math.Ceil(float64(48 * easeTower(m.seconds/.84))))
+		if limit > 48 {
+			limit = 48
+		}
+		d.SetLineWidth(7)
+		if limit > 0 {
+			hasMint, hasIdle := false, false
+			for i := range limit {
+				if float32(i)/48 < fraction {
+					hasMint = true
+				} else {
+					hasIdle = true
+				}
 			}
-			a := float32(i)*math.Pi/24 - math.Pi/2
-			tint := uint32(0x24527b)
-			if float32(i)/48 < fraction {
-				tint = wallMint
+			if hasMint {
+				d.SetStrokeColor(core.RGB(wallMint)).BeginPath()
+				for i := range limit {
+					if float32(i)/48 < fraction {
+						a := float32(i)*math.Pi/24 - math.Pi/2
+						d.MoveTo(x+radius*float32(math.Cos(float64(a))), y+radius*float32(math.Sin(float64(a)))).Arc(x, y, radius, a, a+.096, false)
+					}
+				}
+				d.Stroke()
 			}
-			d.SetStrokeColor(core.RGB(tint)).SetLineWidth(7).BeginPath().Arc(x, y, radius, a, a+.096, false).Stroke()
+			if hasIdle {
+				d.SetStrokeColor(core.RGB(0x24527b)).BeginPath()
+				for i := range limit {
+					if float32(i)/48 >= fraction {
+						a := float32(i)*math.Pi/24 - math.Pi/2
+						d.MoveTo(x+radius*float32(math.Cos(float64(a))), y+radius*float32(math.Sin(float64(a)))).Arc(x, y, radius, a, a+.096, false)
+					}
+				}
+				d.Stroke()
+			}
 		}
 		d.SetStrokeColor(core.RGB(wallCyan)).SetLineWidth(1).BeginPath().Arc(x, y, radius-9, 0, 2*math.Pi, false).Stroke()
 		label := fmt.Sprintf("%.0f%%", fraction*100)
@@ -791,59 +818,67 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 	if mode == 0 {
 		return nil
 	}
-	account := map[string]studioAccounts{}
+	var account map[string]studioAccounts
 	if mode == 1 {
-		for _, it := range items {
+		account = make(map[string]studioAccounts, 8)
+		for i := range items {
+			it := &items[i]
 			if it.Studio == nil {
 				continue
 			}
 			id := it.Studio.ProjectID
 			a := account[id]
-			a.record(it)
+			a.recordPtr(it)
 			account[id] = a
 		}
 	}
-	var rows []wallRow
-	for _, it := range items {
+	rows := make([]wallRow, 0, len(items))
+	for i := range items {
+		it := items[i]
 		m := it.Studio
 		if m == nil {
 			continue
 		}
+		phaseLabel := companydata.StudioPhase(cx, it)
 		title := project(m.ProjectID) + "  /  " + it.Title
-		row := wallRow{id: it.ID, title: title, state: companydata.StudioPhase(cx, it), blocked: m.Phase == "stopped" || m.Evidence != nil && m.Evidence.Failure != ""}
+		row := wallRow{id: it.ID, title: title, state: phaseLabel, blocked: m.Phase == "stopped" || m.Evidence != nil && m.Evidence.Failure != ""}
 		type counts struct{ total, done, running, blocked, queued int }
-		groups := map[string]*counts{}
+		var groups map[string]*counts
 		var names []string
 		done, waiting := 0, 0
-		for i, t := range m.Tasks {
-			name := room(m.Room, m.Level)
-			if i < len(m.Hires) && m.Hires[i].Group != "" {
-				name = m.Hires[i].Group
-			}
-			if groups[name] == nil {
-				groups[name] = &counts{}
-				names = append(names, name)
-			}
-			c := groups[name]
-			c.total++
-			switch t.Status {
-			case "integrated":
-				done++
-				c.done++
-			case "running":
-				c.running++
-			case "blocked":
-				row.blocked = true
-				c.blocked++
-			case "queued":
-				waiting++
-				c.queued++
+		if len(m.Tasks) > 0 {
+			groups = make(map[string]*counts, 4)
+			for ti, t := range m.Tasks {
+				name := room(m.Room, m.Level)
+				if ti < len(m.Hires) && m.Hires[ti].Group != "" {
+					name = m.Hires[ti].Group
+				}
+				c := groups[name]
+				if c == nil {
+					c = &counts{}
+					groups[name] = c
+					names = append(names, name)
+				}
+				c.total++
+				switch t.Status {
+				case "integrated":
+					done++
+					c.done++
+				case "running":
+					c.running++
+				case "blocked":
+					row.blocked = true
+					c.blocked++
+				case "queued":
+					waiting++
+					c.queued++
+				}
 			}
 		}
 		switch mode {
 		case 1:
 			row.second = account[m.ProjectID].summary(cx)
-			row.detail = fmt.Sprintf("#%d   ·   %s   ·   %s   ·   %s", it.Number, m.Lead, companydata.StudioPhase(cx, it), it.UpdatedAt.Local().Format("01/02 15:04"))
+			row.detail = fmt.Sprintf("#%d   ·   %s   ·   %s   ·   %s", it.Number, m.Lead, phaseLabel, it.UpdatedAt.Local().Format("01/02 15:04"))
 			if m.Evidence != nil {
 				row.detail += fmt.Sprintf("   ·   +%d  −%d", m.Evidence.Diff.Additions, m.Evidence.Diff.Deletions)
 			}
@@ -857,7 +892,7 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 		case 2:
 			if len(names) == 0 {
 				row.title = room(m.Room, m.Level) + "  ·  " + title
-				row.detail = m.Lead + "   ·   " + companydata.StudioPhase(cx, it)
+				row.detail = m.Lead + "   ·   " + phaseLabel
 				row.value = it.UpdatedAt.Local().Format("01/02 15:04")
 				rows = append(rows, row)
 			}

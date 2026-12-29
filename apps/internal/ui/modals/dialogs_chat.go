@@ -1,11 +1,13 @@
 package modals
 
 import (
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -41,7 +43,7 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 					d := row.Item.Detail
 					var inputJSON string
 					if d != nil && len(d.RawInput) > 0 {
-						if b, err := json.MarshalIndent(d.RawInput, "", "  "); err == nil {
+						if b, err := jsonv2.Marshal(d.RawInput, jsonv1.DefaultOptionsV1(), jsontext.WithIndent("  ")); err == nil {
 							inputJSON = string(b)
 						}
 					}

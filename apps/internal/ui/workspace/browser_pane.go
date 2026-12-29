@@ -3,13 +3,15 @@ package workspace
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -231,14 +233,11 @@ return 'design-mode-disabled';
 		if br.NoteConsole(id, raw) {
 			return
 		}
-		var envelope struct {
-			Type string `json:"type"`
-		}
-		if json.Unmarshal([]byte(raw), &envelope) != nil || envelope.Type != "kaji-design-pick" || !app.BrowserDesignMode.GetUntracked() || id != core.Untracked(cx, activeID) {
+		if !app.BrowserDesignMode.GetUntracked() || id != core.Untracked(cx, activeID) || gjson.Get(raw, "type").String() != "kaji-design-pick" {
 			return
 		}
 		var pick state.BrowserElementPick
-		if json.Unmarshal([]byte(raw), &pick) == nil && pick.Selector != "" {
+		if jsonv2.Unmarshal([]byte(raw), &pick, jsonv1.DefaultOptionsV1()) == nil && pick.Selector != "" {
 			pick.URL = br.PageURL(core.Untracked(cx, activeID), pick.URL)
 			cx.Capture(activeRef(), func(png []byte, err error) {
 				if !app.BrowserDesignMode.GetUntracked() {
@@ -301,7 +300,7 @@ return 'design-mode-disabled';
 				marks = append(marks, designMark{N: i + 1, X: p.Rect.X + p.Scroll.X, Y: p.Rect.Y + p.Scroll.Y, W: p.Rect.W, H: p.Rect.H})
 			}
 		}
-		list, _ := json.Marshal(marks)
+		list, _ := jsonv2.Marshal(marks, jsonv1.DefaultOptionsV1())
 		// Writing a note changes no mark.
 		if _, known := marked[id]; loaded || !known {
 			marked[id] = "[]"
@@ -333,7 +332,7 @@ return 'design-mode-disabled';
 		evalActive("(function(){ "+designModeEnableJS+"; return window.__kajiDesignCapture(); })()", func(out string, err error) {
 			// Evaluate answers with the result as JSON, and the capture returns its message already stringified: the message is the JSON string's value.
 			var msg string
-			if err != nil || json.Unmarshal([]byte(out), &msg) != nil || !strings.Contains(msg, "kaji-design-pick") {
+			if err != nil || jsonv2.Unmarshal([]byte(out), &msg, jsonv1.DefaultOptionsV1()) != nil || !strings.Contains(msg, "kaji-design-pick") {
 				cx.Post(nothing)
 				return
 			}

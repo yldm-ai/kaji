@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/ui/officefloor"
 	companydata "github.com/yldm-ai/kaji/apps/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -69,5 +71,63 @@ func TestWallSnapshotParity(t *testing.T) {
 	ws := wallSnapshot(items, prefs, protocol.StudioProfile{Floors: protocol.StudioFloors}, officeSummary{}, now)
 	if len(ws.all) != 3 || ws.all[0].ID != "i3" || ws.all[1].ID != "i2" || ws.all[2].ID != "i1" {
 		t.Fatalf("wallSnapshot order = [%s %s %s], want [i3 i2 i1]", ws.all[0].ID, ws.all[1].ID, ws.all[2].ID)
+	}
+}
+
+func TestPass15OfficeParity(t *testing.T) {
+	// equalFloor compares Crews and CommandBeams by value rather than pointer identity.
+	c1 := &[12]officefloor.Crew{{Room: "lobby", Phase: "reception"}}
+	c2 := &[12]officefloor.Crew{{Room: "lobby", Phase: "reception"}}
+	b1 := officefloor.NewCommandBeams(officefloor.CommandBeam{FromRoom: "lobby", ToRoom: "engineering"})
+	b2 := officefloor.NewCommandBeams(officefloor.CommandBeam{FromRoom: "lobby", ToRoom: "engineering"})
+	f1 := officefloor.Floor{Room: "lobby", Crews: c1, CommandBeams: b1}
+	f2 := officefloor.Floor{Room: "lobby", Crews: c2, CommandBeams: b2}
+	if !equalFloor(f1, f2) {
+		t.Fatal("equalFloor should treat distinct equal Crews/CommandBeams pointers as equal")
+	}
+	c2[0].Phase = "idle"
+	if equalFloor(f1, f2) {
+		t.Fatal("equalFloor should detect Crew change")
+	}
+	c2[0].Phase = "reception"
+	(*b2)[0].ToRoom = "ops"
+	if equalFloor(f1, f2) {
+		t.Fatal("equalFloor should detect CommandBeam change")
+	}
+
+	// summarizeOffice staff count matches officeRoster length.
+	now := time.Date(2026, 12, 29, 14, 30, 0, 0, time.UTC)
+	bots := []protocol.Bot{{ID: "b1", Name: "Mira"}, {ID: "b2", Name: "Ken"}}
+	items := []protocol.BotItem{
+		{
+			ID: "m1", BotID: "b1", Status: protocol.BotItemClosed, UpdatedAt: now,
+			Studio: &protocol.StudioMission{
+				Room: "engineering", Phase: "review", Lead: "Mira",
+				Charges: []protocol.StudioCharge{{USD: 0.25, At: now}, {USD: 0.50, At: now.Add(-48 * time.Hour)}},
+				Hires:   []protocol.StudioHire{{EmployeeID: "emp-1", Role: "Dev", SessionID: "s1"}},
+			},
+		},
+		{
+			ID: "m2", BotID: "b2", Status: protocol.BotItemInProgress, UpdatedAt: now,
+			Studio: &protocol.StudioMission{Room: "ops", Phase: "building", Lead: "Ken"},
+		},
+	}
+	sum := summarizeOffice(items, bots, now)
+	if want := len(officeRoster(items, bots)); sum.staff != want {
+		t.Fatalf("summarizeOffice staff = %d, want %d", sum.staff, want)
+	}
+	if sum.today != 1 || sum.cost != 0.25 || sum.running != 1 {
+		t.Fatalf("unexpected summary: %+v", sum)
+	}
+
+	// drawOfficeTower renders all active floors and returns one band per floor.
+	var plans floorPlans
+	for i := range plans {
+		plans[i] = [][4]float32{{0.1, 0.1, 0.4, 0.4}, {0.5, 0.2, 0.9, 0.8}}
+	}
+	var d core.Drawing
+	bands := drawOfficeTower(&d, &plans, 0, 0, 520, 420, 1, protocol.StudioFloors, towerMotion{seconds: 1.2})
+	if len(bands) != protocol.StudioFloors || len(d.Ops) == 0 {
+		t.Fatalf("drawOfficeTower bands=%d ops=%d", len(bands), len(d.Ops))
 	}
 }

@@ -1,11 +1,12 @@
 package thread
 
 import (
-	"bytes"
-	"encoding/json"
 	"strings"
 	"unicode/utf8"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -55,13 +56,15 @@ func longMessage(text string) bool {
 // readableReply is an answer the daemon asked for as JSON in words: why and what is proposed, or the fields as code when it has others.
 func readableReply(text string) string {
 	trimmed := strings.TrimSpace(text)
-	if !strings.HasPrefix(trimmed, "{") || !strings.HasSuffix(trimmed, "}") || !json.Valid([]byte(trimmed)) {
+	if !strings.HasPrefix(trimmed, "{") || !strings.HasSuffix(trimmed, "}") {
+		return text
+	}
+	raw := jsontext.Value(trimmed)
+	if !raw.IsValid() {
 		return text
 	}
 	var plan protocol.StudioStrategy
-	dec := json.NewDecoder(strings.NewReader(trimmed))
-	dec.DisallowUnknownFields()
-	if dec.Decode(&plan) == nil && plan.Reason != "" {
+	if jsonv2.Unmarshal(raw, &plan, jsonv1.DefaultOptionsV1(), jsonv2.RejectUnknownMembers(true)) == nil && plan.Reason != "" {
 		parts := []string{plan.Reason}
 		if plan.Brief != "" {
 			parts = append(parts, "**"+plan.Brief+"**")
@@ -71,11 +74,10 @@ func readableReply(text string) string {
 		}
 		return strings.Join(parts, "\n\n")
 	}
-	var out bytes.Buffer
-	if json.Indent(&out, []byte(trimmed), "", "  ") != nil {
+	if raw.Indent(jsontext.WithIndent("  ")) != nil {
 		return text
 	}
-	return "```json\n" + out.String() + "\n```"
+	return "```json\n" + string(raw) + "\n```"
 }
 
 // phoneMessageCopyText keeps the phone copy action aligned with the text shown in the transcript. Assistant strategy JSON is rendered as a readable proposal, while user prompts and other timeline items remain verbatim.

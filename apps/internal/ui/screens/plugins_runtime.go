@@ -3,12 +3,13 @@ package screens
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -402,11 +403,11 @@ func pluginPanel(cx *core.Scope, app *state.AppState, pluginID string, panel pro
 }
 
 func decodeInto(in map[string]any, out any) error {
-	b, err := json.Marshal(in)
+	b, err := jsonv2.Marshal(in, jsonv1.DefaultOptionsV1())
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(b, out)
+	return jsonv2.Unmarshal(b, out, jsonv1.DefaultOptionsV1())
 }
 
 // pluginRevision is an installed plugin at one of its revisions.

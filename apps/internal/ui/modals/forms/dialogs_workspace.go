@@ -3,7 +3,6 @@ package forms
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"math/bits"
 	"runtime"
 	"slices"
@@ -12,6 +11,9 @@ import (
 	"time"
 	"unicode"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/internal/state"
@@ -374,7 +376,7 @@ func CopyDiagnostics(cx *core.Scope, app *state.AppState) {
 	var ready, all int
 	cx.Untrack(func() { ready, all = ReadyProviders(app) })
 	srv := app.ServerInfo.GetUntracked()
-	b, _ := json.MarshalIndent(map[string]any{
+	b, _ := jsonv2.Marshal(map[string]any{
 		"appVersion":      state.AppVersion(),
 		"goVersion":       runtime.Version(),
 		"platform":        runtime.GOOS + "/" + runtime.GOARCH,
@@ -388,7 +390,7 @@ func CopyDiagnostics(cx *core.Scope, app *state.AppState) {
 		"workspaces":      len(app.Workspaces.GetUntracked()),
 		"sessions":        len(app.Sessions.GetUntracked()),
 		"hubHosts":        len(app.HubHosts.GetUntracked()),
-	}, "", "  ")
+	}, jsonv1.DefaultOptionsV1(), jsontext.WithIndent("  "))
 	cx.SetClipboard(string(b))
 	app.NotifyInfo(locales.DiagnosticsCopied(cx))
 }

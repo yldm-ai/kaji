@@ -2,7 +2,6 @@ package thread
 
 import (
 	"slices"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/apps/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/internal/state"
@@ -23,7 +22,7 @@ func equalPhoneEntry(a, b chatview.PhoneEntry) bool {
 	if len(a.Steps) != len(b.Steps) {
 		return false
 	}
-	if len(a.Steps) == 0 || unsafe.SliceData(a.Steps) == unsafe.SliceData(b.Steps) {
+	if len(a.Steps) == 0 || &a.Steps[0] == &b.Steps[0] {
 		return true
 	}
 	return slices.EqualFunc(a.Steps, b.Steps, reviewdata.EqualShownRow)

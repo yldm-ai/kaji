@@ -1,7 +1,6 @@
 package logo
 
 import (
-	"encoding/binary"
 	"image"
 	"math"
 	"slices"
@@ -290,14 +289,8 @@ func inspectForeground(m *image.RGBA, cutMask []uint8) (colored, cut, outsideSaf
 		rowOff := y * stride
 		maskRow := y * probe
 		row := pix[rowOff : rowOff+probe*4]
-		for x := 0; x < probe; {
-			// Skip pairs of fully transparent pixels in one 64-bit load.
-			if x+1 < probe && binary.LittleEndian.Uint64(row[x*4:x*4+8])&0xff000000ff000000 == 0 {
-				x += 2
-				continue
-			}
+		for x := range probe {
 			if row[x*4+3] <= grazed {
-				x++
 				continue
 			}
 			colored = true
@@ -313,7 +306,6 @@ func inspectForeground(m *image.RGBA, cutMask []uint8) (colored, cut, outsideSaf
 			if cut && outsideSafe {
 				return true, true, true
 			}
-			x++
 		}
 	}
 	return colored, cut, outsideSafe

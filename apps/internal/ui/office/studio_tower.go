@@ -1,13 +1,24 @@
 package office
 
 import (
-	"fmt"
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+var towerRadialTicks = func() [80][2]float32 {
+	var ticks [80][2]float32
+	for i := range ticks {
+		a := float64(i) * math.Pi / 40
+		ticks[i] = [2]float32{float32(math.Cos(a)), float32(math.Sin(a)) * .29}
+	}
+	return ticks
+}()
+
+var towerFloorLabels = [protocol.StudioFloors]string{"01F", "02F", "03F", "04F", "05F"}
 
 const (
 	wallIce   = 0xe5f6ff
@@ -133,39 +144,43 @@ func drawOfficeTower(d *core.Drawing, plans *floorPlans, x, y, width, height flo
 	for i := range 9 {
 		d.SetFillColor(core.RGBA(0x0c8bfc, .035)).BeginPath().Arc(0, 0, float32(194-i*12), 0, math.Pi*2, false).Fill()
 	}
+	d.SetStrokeColor(core.RGBA(0x2665a3, .22)).SetLineWidth(.8).BeginPath()
 	for i := -10; i <= 10; i++ {
 		a := float32(i) * 23
-		for _, sign := range []float32{-1, 1} {
-			wallLine(d, core.RGBA(0x2665a3, .22), .8, a-90*sign, -148, a+90*sign, 168)
-		}
+		d.MoveTo(a+90, -148).LineTo(a-90, 168)
+		d.MoveTo(a-90, -148).LineTo(a+90, 168)
 	}
-	for _, r := range []float32{148, 181, 208, 219} {
-		d.Save().Translate(0, 128).Scale(1, .29)
-		d.SetStrokeColor(core.RGBA(0x3b9bff, .5)).SetLineWidth(1.6).BeginPath().Arc(0, 0, r, 0, 2*math.Pi, false).Stroke()
-		d.Restore()
+	d.Stroke()
+	d.Save().Translate(0, 128).Scale(1, .29)
+	d.SetStrokeColor(core.RGBA(0x3b9bff, .5)).SetLineWidth(1.6)
+	for _, r := range [4]float32{148, 181, 208, 219} {
+		d.BeginPath().Arc(0, 0, r, 0, 2*math.Pi, false).Stroke()
 	}
 	// Counter-rotating arcs use a short graded tail, with the brightest point at the leading edge.
+	d.SetLineWidth(3)
 	for ring := range 2 {
 		r := float32(182 + ring*36)
 		dir := float32(1 - ring*2)
-		d.Save().Translate(0, 128).Scale(1, .29)
 		for side := range 2 {
 			angle := float32(side)*math.Pi + dir*m.seconds*.52 + float32(ring)
 			for n := range 14 {
 				a := angle - dir*float32(n)*.059
-				d.SetStrokeColor(core.RGBA(wallCyan, .96-float32(n)*.067)).SetLineWidth(3).BeginPath().Arc(0, 0, r, a-.031, a+.031, false).Stroke()
+				d.SetStrokeColor(core.RGBA(wallCyan, .96-float32(n)*.067)).BeginPath().Arc(0, 0, r, a-.031, a+.031, false).Stroke()
 			}
 		}
-		d.Restore()
 	}
-	for i := range 80 {
-		a := float64(i) * math.Pi / 40
-		u, v := float32(math.Cos(a)), float32(math.Sin(a))*.29
-		wallLine(d, core.RGB(0x358dc7), 1, 211*u, 128+211*v, 217*u, 128+217*v)
+	d.Restore()
+	d.SetStrokeColor(core.RGB(0x358dc7)).SetLineWidth(1).BeginPath()
+	for _, uv := range towerRadialTicks {
+		u, v := uv[0], uv[1]
+		d.MoveTo(211*u, 128+211*v).LineTo(217*u, 128+217*v)
 	}
-	for _, u := range []float32{-156, -86, 0, 86, 156} {
-		wallLine(d, core.RGBA(wallCyan, .23), 1, u, -152, u, 138)
+	d.Stroke()
+	d.SetStrokeColor(core.RGBA(wallCyan, .23)).SetLineWidth(1).BeginPath()
+	for _, u := range [5]float32{-156, -86, 0, 86, 156} {
+		d.MoveTo(u, -152).LineTo(u, 138)
 	}
+	d.Stroke()
 	for i, rooms := range plans[:floors] {
 		t := easeTower((m.seconds - .095*float32(i)) / .72)
 		if t == 0 {
@@ -189,36 +204,62 @@ func drawOfficeTower(d *core.Drawing, plans *floorPlans, x, y, width, height flo
 		bx, by := project(1, 0)
 		cx, cy2 := project(1, 1)
 		dx, dy := project(0, 1)
-		wallShape(d, core.RGBA(base, .92), dx, dy, cx, cy2, bx, by, bx, by+19, cx, cy2+19, dx, dy+19)
-		wallShape(d, core.RGBA(0x030f24, .56), cx, cy2, bx, by, bx, by+19, cx, cy2+19)
+		d.SetFillColor(core.RGBA(base, .92)).BeginPath().MoveTo(dx, dy).LineTo(cx, cy2).LineTo(bx, by).LineTo(bx, by+19).LineTo(cx, cy2+19).LineTo(dx, dy+19).ClosePath().Fill()
+		d.SetFillColor(core.RGBA(0x030f24, .56)).BeginPath().MoveTo(cx, cy2).LineTo(bx, by).LineTo(bx, by+19).LineTo(cx, cy2+19).ClosePath().Fill()
+		d.SetStrokeColor(core.RGBA(edge, .6)).SetLineWidth(1).BeginPath()
 		for n := range 22 {
 			u, v := project(float32(n)/22, 1)
-			wallLine(d, core.RGBA(edge, .6), 1, u, v, u, v+18)
+			d.MoveTo(u, v).LineTo(u, v+18)
 		}
+		d.Stroke()
+		d.SetStrokeColor(core.RGBA(edge, .48)).SetLineWidth(1).BeginPath()
 		for n := range 14 {
 			u, v := project(1, float32(n)/14)
-			wallLine(d, core.RGBA(edge, .48), 1, u, v, u, v+18)
+			d.MoveTo(u, v).LineTo(u, v+18)
 		}
-		for _, offset := range []float32{1, 16, 19} {
-			wallLine(d, core.RGB(edge), 1, dx, dy+offset, cx, cy2+offset, bx, by+offset)
+		d.Stroke()
+		d.SetStrokeColor(core.RGB(edge)).SetLineWidth(1).BeginPath()
+		for _, offset := range [3]float32{1, 16, 19} {
+			d.MoveTo(dx, dy+offset).LineTo(cx, cy2+offset).LineTo(bx, by+offset)
 		}
-		wallShape(d, core.RGBA(base, .85), ax, ay, bx, by, cx, cy2, dx, dy)
-		for _, r := range rooms {
-			a, b := project(r[0], r[1])
-			c, e := project(r[2], r[1])
-			f, g := project(r[2], r[3])
-			h, j := project(r[0], r[3])
-			wallShape(d, core.RGBA(0x041432, .76), h, j, f, g, c, e, c, e+4, f, g+4, h, j+4)
-			wallShape(d, core.RGBA(glass, .86), a, b, c, e, f, g, h, j)
-			wallLine(d, core.RGBA(edge, .84), .9, a, b, c, e, f, g, h, j, a, b)
+		d.Stroke()
+		d.SetFillColor(core.RGBA(base, .85)).BeginPath().MoveTo(ax, ay).LineTo(bx, by).LineTo(cx, cy2).LineTo(dx, dy).ClosePath().Fill()
+		if len(rooms) > 0 {
+			d.SetFillColor(core.RGBA(0x041432, .76)).BeginPath()
+			for _, r := range rooms {
+				c, e := project(r[2], r[1])
+				f, g := project(r[2], r[3])
+				h, j := project(r[0], r[3])
+				d.MoveTo(h, j).LineTo(f, g).LineTo(c, e).LineTo(c, e+4).LineTo(f, g+4).LineTo(h, j+4).ClosePath()
+			}
+			d.Fill()
+			d.SetFillColor(core.RGBA(glass, .86)).BeginPath()
+			for _, r := range rooms {
+				a, b := project(r[0], r[1])
+				c, e := project(r[2], r[1])
+				f, g := project(r[2], r[3])
+				h, j := project(r[0], r[3])
+				d.MoveTo(a, b).LineTo(c, e).LineTo(f, g).LineTo(h, j).ClosePath()
+			}
+			d.Fill()
+			d.SetStrokeColor(core.RGBA(edge, .84)).SetLineWidth(.9).BeginPath()
+			for _, r := range rooms {
+				a, b := project(r[0], r[1])
+				c, e := project(r[2], r[1])
+				f, g := project(r[2], r[3])
+				h, j := project(r[0], r[3])
+				d.MoveTo(a, b).LineTo(c, e).LineTo(f, g).LineTo(h, j).LineTo(a, b)
+			}
+			d.Stroke()
 		}
-		wallLine(d, core.RGB(edge), 1.5, ax, ay, bx, by, cx, cy2, dx, dy, ax, ay)
+		d.SetStrokeColor(core.RGB(edge)).SetLineWidth(1.5).BeginPath().MoveTo(ax, ay).LineTo(bx, by).LineTo(cx, cy2).LineTo(dx, dy).LineTo(ax, ay).Stroke()
 		if i == current {
 			pulse := float32(.5 + .5*math.Sin(float64(m.seconds)*2.6))
-			wallLine(d, core.RGBA(edge, .13+.17*pulse), 7, dx, dy+1, cx, cy2+1, bx, by+1)
+			d.SetStrokeColor(core.RGBA(edge, .13+.17*pulse)).SetLineWidth(7).BeginPath().MoveTo(dx, dy+1).LineTo(cx, cy2+1).LineTo(bx, by+1).Stroke()
 			// Sweep a thin line across the floor plane without moving the room outlines.
 			pass := float32(math.Mod(float64(m.seconds), 4.8)) / 2.6
 			if pass < 1 && !m.reduced {
+				d.SetLineWidth(1.3)
 				for n := range 12 {
 					z := pass - float32(n)*.012
 					if z < 0 {
@@ -226,7 +267,7 @@ func drawOfficeTower(d *core.Drawing, plans *floorPlans, x, y, width, height flo
 					}
 					u, v := project(0, z)
 					u2, v2 := project(1, z)
-					wallLine(d, core.RGBA(0xabfff6, .32-float32(n)*.027), 1.3, u, v, u2, v2)
+					d.SetStrokeColor(core.RGBA(0xabfff6, .32-float32(n)*.027)).BeginPath().MoveTo(u, v).LineTo(u2, v2).Stroke()
 				}
 			}
 		}
@@ -235,10 +276,14 @@ func drawOfficeTower(d *core.Drawing, plans *floorPlans, x, y, width, height flo
 			side = -1
 		}
 		d.Save().Translate(0, cy+9).Scale(side, 1)
-		wallLine(d, core.RGB(edge), 1, 161, 0, 182, 0, 196, -12, 229, -12)
+		d.SetStrokeColor(core.RGB(edge)).SetLineWidth(1).BeginPath().MoveTo(161, 0).LineTo(182, 0).LineTo(196, -12).LineTo(229, -12).Stroke()
 		d.SetFillColor(core.RGB(edge)).BeginPath().Rect(158, -3, 6, 6).Fill()
 		d.Restore()
-		d.SetFillColor(core.RGB(edge)).FillText(fmt.Sprintf("%02dF", i+1), side*214-16, cy-16, core.Font{Size: 16, Weight: core.FontWeightSemibold})
+		label := towerFloorLabels[i]
+		if label == "" {
+			label = strconv.Itoa(i+1) + "F"
+		}
+		d.SetFillColor(core.RGB(edge)).FillText(label, side*214-16, cy-16, core.Font{Size: 16, Weight: core.FontWeightSemibold})
 		d.Restore()
 	}
 	return bands

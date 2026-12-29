@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -11,6 +10,8 @@ import (
 	"time"
 	"unicode"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -83,7 +84,7 @@ func (v visual) Away() string {
 // Posted takes what the page posts: a link to open, or words for the message box, for which it returns true. A page's own scripts can post too, so nothing happens without the user: every link waits for a confirmation, one at a time, and the words wait to be sent.
 func (v visual) Posted(data string) bool {
 	var msg visualMessage
-	if json.Unmarshal([]byte(data), &msg) != nil {
+	if jsonv2.Unmarshal([]byte(data), &msg, jsonv1.DefaultOptionsV1()) != nil {
 		return false
 	}
 	if msg.Prompt != "" {
@@ -379,8 +380,8 @@ func visualPageScript(cx *core.Scope) func() string {
 		css.WriteString(":root{color-scheme:" + theme + ";background:var(--kaji-surface);color:var(--kaji-text);")
 		css.WriteString(visualVars(cx.Palette()))
 		css.WriteString("}")
-		themeJSON, _ := json.Marshal(theme)
-		cssJSON, _ := json.Marshal(css.String())
+		themeJSON, _ := jsonv2.Marshal(theme, jsonv1.DefaultOptionsV1())
+		cssJSON, _ := jsonv2.Marshal(css.String(), jsonv1.DefaultOptionsV1())
 		return fmt.Sprintf(visualScript, themeJSON, cssJSON)
 	}
 }

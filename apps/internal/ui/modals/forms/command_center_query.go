@@ -5,17 +5,9 @@ import (
 	"unicode/utf8"
 )
 
-// IsASCII reports whether s contains only 7-bit ASCII bytes, scanning 8 bytes at a time.
+// IsASCII reports whether s contains only 7-bit ASCII bytes.
 func IsASCII(s string) bool {
-	i := 0
-	for ; i+8 <= len(s); i += 8 {
-		w := uint64(s[i]) | uint64(s[i+1])<<8 | uint64(s[i+2])<<16 | uint64(s[i+3])<<24 |
-			uint64(s[i+4])<<32 | uint64(s[i+5])<<40 | uint64(s[i+6])<<48 | uint64(s[i+7])<<56
-		if w&0x8080808080808080 != 0 {
-			return false
-		}
-	}
-	for ; i < len(s); i++ {
+	for i := 0; i < len(s); i++ {
 		if s[i] >= utf8.RuneSelf {
 			return false
 		}
@@ -83,12 +75,10 @@ func ContainsFoldASCIIAnchored(s, lowerNeedle string, anchorIdx int) bool {
 					return strings.Contains(strings.ToLower(s), lowerNeedle)
 				}
 				nb := lowerNeedle[j]
-				if nb >= 'a' && nb <= 'z' {
-					if (b | 0x20) != nb {
-						matched = false
-						break
-					}
-				} else if b != nb {
+				if b >= 'A' && b <= 'Z' {
+					b += 'a' - 'A'
+				}
+				if b != nb {
 					matched = false
 					break
 				}
@@ -101,8 +91,8 @@ func ContainsFoldASCIIAnchored(s, lowerNeedle string, anchorIdx int) bool {
 		return false
 	}
 	// All needle bytes are ASCII letters 'a'..'z'.
-	// Verify ASCII via 8-byte SWAR scan first so Unicode lowercasing collisions (e.g. U+212A -> 'k', U+0130 -> "i\u0307") fall back cleanly,
-	// then use SIMD strings.IndexByte on the first letter's lower/upper case bytes.
+	// Verify ASCII first so Unicode lowercasing collisions (e.g. U+212A -> 'k', U+0130 -> "i\u0307") fall back cleanly,
+	// then use strings.IndexByte on the first letter's lower/upper case bytes.
 	if !IsASCII(s) {
 		return strings.Contains(strings.ToLower(s), lowerNeedle)
 	}
@@ -147,7 +137,11 @@ func ContainsFoldASCIIAnchored(s, lowerNeedle string, anchorIdx int) bool {
 		}
 		matched := true
 		for j := 1; j < n; j++ {
-			if (s[i+j] | 0x20) != lowerNeedle[j] {
+			b := s[i+j]
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
+			}
+			if b != lowerNeedle[j] {
 				matched = false
 				break
 			}

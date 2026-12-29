@@ -2,13 +2,15 @@
 package mcpview
 
 import (
-	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -500,7 +502,7 @@ func form(cx *core.Scope, testID string, d draft, cancel func(), save func(list 
 			servers[s.Name] = s.Config
 		}
 		pasted.Set(nil)
-		if text, err := json.MarshalIndent(map[string]any{"mcpServers": servers}, "", "  "); err == nil {
+		if text, err := jsonv2.Marshal(map[string]any{"mcpServers": servers}, jsonv1.DefaultOptionsV1(), jsontext.WithIndent("  ")); err == nil {
 			target.Set(string(text))
 		}
 		fill(servers)
