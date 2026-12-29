@@ -3,7 +3,10 @@
 package workspace
 
 import (
+	"bytes"
 	"fmt"
+	"log"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -14,6 +17,11 @@ import (
 
 // A change of thousands of files builds only the diffs near the viewport, and choosing a file, the Review keys and hiding the tests still reach all of them.
 func TestLargeChangeBuildsOnlyTheFilesOnScreen(t *testing.T) {
+	var logBuf bytes.Buffer
+	oldOut := log.Writer()
+	log.SetOutput(&logBuf)
+	defer log.SetOutput(oldOut)
+
 	const n, far = 3000, 2500
 	files := make([]protocol.CheckoutDiffFile, n)
 	for i := range files {
@@ -83,5 +91,41 @@ func TestLargeChangeBuildsOnlyTheFilesOnScreen(t *testing.T) {
 	app.Settle()
 	if mounted(far + 1) {
 		t.Fatal("a hidden test file is still in the stack")
+	}
+	if out := logBuf.String(); strings.Contains(out, "diff-file-stack") && strings.Contains(out, "while reusing") {
+		t.Fatalf("unexpected reuse-churn warning in diff-file-stack: %q", out)
+	}
+}
+
+// BenchmarkDiffFileStackScroll3000 measures scrolling a 3000-file diff-file-stack virtualized list across pages.
+func BenchmarkDiffFileStackScroll3000(b *testing.B) {
+	const n = 3000
+	files := make([]protocol.CheckoutDiffFile, n)
+	for i := range files {
+		files[i] = protocol.CheckoutDiffFile{
+			Path:      fmt.Sprintf("pkg/area_%02d/file_%04d.go", i/100, i),
+			Status:    "modified",
+			Additions: 1,
+			Deferred:  true,
+			OldBlob:   "a",
+			NewBlob:   "b",
+		}
+	}
+	files[0].Deferred, files[0].OldContent, files[0].NewContent = false, "package a\n", "package a\n// changed\n"
+	var st *state.AppState
+	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		st.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Main", Cwd: "/repo"}})
+		st.SelectedWorkspaceID.Set("ws-1")
+		st.DiffFiles.Set(files)
+		return diffPane(cx, st)
+	}, nsgotest.Size(1200, 800), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		app.ScrollTo("id:diff-file-stack", core.Point{Y: core.Points((i%40)*600 + 200)})
+		app.Settle()
 	}
 }

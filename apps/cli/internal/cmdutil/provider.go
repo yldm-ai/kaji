@@ -21,6 +21,15 @@ func SplitProviderModel(ref string) (provider, model string) {
 	return strings.ToLower(provider), model
 }
 
+// StartMode is the mode to request for a new session of which --mode names one. Whoever may have meant the mode that asks by default is told its name.
+func StartMode(mode, profile string) string {
+	named := protocol.StartModeNamed(mode, profile)
+	if named == "" && strings.TrimSpace(mode) != "" && !FlagQuiet {
+		fmt.Fprintln(os.Stderr, "--mode default is the provider's own default, which may not ask. To approve what the session does, pass --mode "+protocol.SessionModeSupervised+".")
+	}
+	return named
+}
+
 // FindProvider returns the daemon's provider with this ID.
 func FindProvider(ctx context.Context, cl *client.Client, id string) (protocol.ProviderSnapshotEntry, error) {
 	list, err := cl.ListProviders(ctx)

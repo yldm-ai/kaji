@@ -64,15 +64,18 @@ func otherHost(cx *core.Scope, app *state.AppState, item func() state.HostGroup,
 							return core.Style{}
 						},
 						Children: []core.Node{
-							core.Dynamic(func(cx *core.Scope) core.Node {
-								switch {
-								case empty():
-									return core.View{Style: core.Style{Width: core.Pt(12)}}
-								case folded():
-									return theme.Icon(lucide.ChevronRight, 12, colors.Faint)
-								}
-								return theme.Icon(lucide.ChevronDown, 12, colors.Faint)
-							}),
+							core.Show{
+								When: empty,
+								Then: func(*core.Scope) core.Node { return core.View{Style: core.Style{Width: core.Pt(12)}} },
+								Else: func(*core.Scope) core.Node {
+									return theme.IconOf(func() *core.SVG {
+										if folded() {
+											return lucide.ChevronRight()
+										}
+										return lucide.ChevronDown()
+									}, 12, colors.Faint)
+								},
+							},
 							shellkit.HostBadge(cx, "", func() string { return item().Name }, func() string { return item().Color }),
 							core.View{Style: core.Style{FlexGrow: 1}},
 							core.Show{When: func() bool { return folded() && !empty() }, Then: func(cx *core.Scope) core.Node {

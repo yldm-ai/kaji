@@ -1,11 +1,11 @@
 package chatview
 
 import (
+	"hash/maphash"
 	"math/bits"
 	"sync"
 	"sync/atomic"
 	"time"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -118,33 +118,87 @@ type phoneCacheEntry struct {
 	tail atomic.Pointer[phoneTailSnapshot]
 }
 
+var rowHashSeed = maphash.MakeSeed()
+
 func strSig(s string) uint64 {
-	return uint64(uintptr(unsafe.Pointer(unsafe.StringData(s)))) ^ (uint64(len(s)) << 37)
+	if s == "" {
+		return 0
+	}
+	return maphash.String(rowHashSeed, s)
+}
+
+func ptrSig[T any](p *T) uint64 {
+	if p == nil {
+		return 0
+	}
+	return maphash.Comparable(rowHashSeed, p)
 }
 
 func timeSig(t *time.Time) uint64 {
-	w := (*[2]uint64)(unsafe.Pointer(t))
-	return w[0] ^ (w[1] * 0x9e3779b97f4a7c15)
+	if t.IsZero() {
+		return 0
+	}
+	return uint64(t.Unix()) ^ (uint64(t.Nanosecond()) << 34)
 }
 
-func hashRowLanes(r *protocol.TimelineRow) (uint64, uint64) {
+func toolStatusTag(s protocol.ToolCallStatus) uint64 {
+	switch s {
+	case protocol.ToolCallCompleted:
+		return 1
+	case protocol.ToolCallRunning:
+		return 2
+	case protocol.ToolCallFailed:
+		return 3
+	case protocol.ToolCallWaiting:
+		return 4
+	default:
+		return strSig(string(s))
+	}
+}
+
+func toolDetailTypeTag(t protocol.ToolCallDetailType) uint64 {
+	switch t {
+	case protocol.ToolDetailRead:
+		return 1
+	case protocol.ToolDetailEdit:
+		return 2
+	case protocol.ToolDetailWrite:
+		return 3
+	case protocol.ToolDetailShell:
+		return 4
+	case protocol.ToolDetailSearch:
+		return 5
+	case protocol.ToolDetailUnknown:
+		return 6
+	case protocol.ToolDetailPlan:
+		return 7
+	case protocol.ToolDetailFetch:
+		return 8
+	default:
+		return strSig(string(t))
+	}
+}
+
+func hashRowLanes(r *protocol.TimelineRow, turnHash uint64) (uint64, uint64) {
 	it := &r.Item
 	typ := string(it.Type)
 	x := uint64(r.Sequence) ^ (uint64(r.Epoch) << 48) ^ timeSig(&r.Timestamp)
 	if r.Retired {
 		x ^= 0x100000001
 	}
-	x ^= strSig(typ)
-	x = (x * 0x9e3779b97f4a7c15) ^ strSig(it.TurnID)
-	x = (x * 0xbf58476d1ce4e5b9) ^ strSig(it.Text)
 
 	var y uint64
-	// Dispatch on length + first byte to avoid full string compares on every row.
+	// Dispatch on length + first byte to avoid full string compares and redundant maphash calls on enum types.
 	if len(typ) == 9 {
 		if typ[0] == 't' && typ == string(protocol.TimelineToolCall) {
-			y = strSig(it.ToolName) ^ (strSig(string(it.ToolStatus)) * 0x94d049bb133111eb)
+			x ^= 1
+			x = (x * 0x9e3779b97f4a7c15) ^ turnHash
+			if it.Text != "" {
+				x = (x * 0xbf58476d1ce4e5b9) ^ strSig(it.Text)
+			}
+			y = strSig(it.ToolName) ^ (toolStatusTag(it.ToolStatus) * 0x94d049bb133111eb)
 			if d := it.Detail; d != nil {
-				y ^= uint64(uintptr(unsafe.Pointer(d))) ^ (strSig(string(d.Type)) * 0x517cc1b727220a95) ^ strSig(d.FilePath)
+				y ^= (toolDetailTypeTag(d.Type) * 0x517cc1b727220a95) ^ strSig(d.FilePath) ^ 0x10001
 				if d.ExitCode != nil {
 					y ^= uint64(*d.ExitCode+1) * 0x2545f4914f6cdd1d
 				}
@@ -153,11 +207,16 @@ func hashRowLanes(r *protocol.TimelineRow) (uint64, uint64) {
 				y ^= uint64(it.TurnDurationMs)
 			}
 			if td := it.TurnDiff; td != nil {
-				y ^= uint64(uintptr(unsafe.Pointer(td))) ^ (uint64(td.Files) << 16)
+				y ^= 0x20003 ^ (uint64(td.Files) << 16) ^ (uint64(td.Additions) << 32) ^ (uint64(td.Deletions) << 48)
 			}
 			return x, y
 		}
 		if typ[0] == 'r' && typ == string(protocol.TimelineReasoning) {
+			x ^= 2
+			x = (x * 0x9e3779b97f4a7c15) ^ turnHash
+			if it.Text != "" {
+				x = (x * 0xbf58476d1ce4e5b9) ^ strSig(it.Text)
+			}
 			if it.Streaming {
 				y = 1
 			}
@@ -165,12 +224,14 @@ func hashRowLanes(r *protocol.TimelineRow) (uint64, uint64) {
 				y ^= uint64(it.TurnDurationMs)
 			}
 			if td := it.TurnDiff; td != nil {
-				y ^= uint64(uintptr(unsafe.Pointer(td))) ^ (uint64(td.Files) << 16)
+				y ^= 0x20003 ^ (uint64(td.Files) << 16) ^ (uint64(td.Additions) << 32) ^ (uint64(td.Deletions) << 48)
 			}
 			return x, y
 		}
-	} else if (len(typ) == 12 && typ == string(protocol.TimelineUserMessage)) ||
-		(len(typ) == 17 && typ == string(protocol.TimelineAssistantMessage)) {
+	} else if len(typ) == 12 && typ == string(protocol.TimelineUserMessage) {
+		x ^= 3
+		x = (x * 0x9e3779b97f4a7c15) ^ turnHash
+		x = (x * 0xbf58476d1ce4e5b9) ^ strSig(it.Text)
 		y = uint64(it.TurnDurationMs) ^ (uint64(len(it.Attachments)) << 32)
 		if it.Streaming {
 			y ^= 1
@@ -179,25 +240,43 @@ func hashRowLanes(r *protocol.TimelineRow) (uint64, uint64) {
 			y ^= strSig(it.ProviderMessageID) * 0x9e3779b97f4a7c15
 		}
 		if td := it.TurnDiff; td != nil {
-			y ^= uint64(uintptr(unsafe.Pointer(td))) ^ (uint64(td.Files) << 16)
+			y ^= 0x20003 ^ (uint64(td.Files) << 16) ^ (uint64(td.Additions) << 32) ^ (uint64(td.Deletions) << 48)
+		}
+		return x, y
+	} else if len(typ) == 17 && typ == string(protocol.TimelineAssistantMessage) {
+		x ^= 4
+		x = (x * 0x9e3779b97f4a7c15) ^ turnHash
+		x = (x * 0xbf58476d1ce4e5b9) ^ strSig(it.Text)
+		y = uint64(it.TurnDurationMs) ^ (uint64(len(it.Attachments)) << 32)
+		if it.Streaming {
+			y ^= 1
+		}
+		if it.ProviderMessageID != "" {
+			y ^= strSig(it.ProviderMessageID) * 0x9e3779b97f4a7c15
+		}
+		if td := it.TurnDiff; td != nil {
+			y ^= 0x20003 ^ (uint64(td.Files) << 16) ^ (uint64(td.Additions) << 32) ^ (uint64(td.Deletions) << 48)
 		}
 		return x, y
 	}
+	x ^= strSig(typ)
+	x = (x * 0x9e3779b97f4a7c15) ^ turnHash
+	x = (x * 0xbf58476d1ce4e5b9) ^ strSig(it.Text)
 	y = uint64(it.TurnDurationMs) ^ (uint64(len(it.Attachments)) << 32) ^ (uint64(len(it.Todos)) << 48)
 	if it.Streaming {
 		y ^= 1
 	}
 	y ^= strSig(it.ProviderMessageID) * 0x9e3779b97f4a7c15
 	if td := it.TurnDiff; td != nil {
-		y ^= uint64(uintptr(unsafe.Pointer(td))) ^ (uint64(td.Files) << 16)
+		y ^= 0x20003 ^ (uint64(td.Files) << 16) ^ (uint64(td.Additions) << 32) ^ (uint64(td.Deletions) << 48)
 	}
-	rare := uint64(len(it.Title)) | uint64(len(it.VisualID)) | uint64(len(it.ErrorCode)) | uint64(len(it.Interrupted)) |
-		uint64(uintptr(unsafe.Pointer(it.Goal))) | uint64(uintptr(unsafe.Pointer(it.Compaction))) | uint64(uintptr(unsafe.Pointer(it.Restack))) |
-		uint64(uintptr(unsafe.Pointer(it.Handover))) | uint64(uintptr(unsafe.Pointer(it.Retry))) | uint64(uintptr(unsafe.Pointer(it.Limit))) | uint64(uintptr(unsafe.Pointer(it.Repeat))) | uint64(uintptr(unsafe.Pointer(it.Asked))) | uint64(uintptr(unsafe.Pointer(it.SubagentStop()))) | uint64(uintptr(unsafe.Pointer(it.ChatAnswer)))
-	if rare != 0 {
+	if it.Title != "" || it.VisualID != "" || it.ErrorCode != "" || it.Interrupted != "" ||
+		it.Goal != nil || it.Compaction != nil || it.Restack != nil ||
+		it.Handover != nil || it.Retry != nil || it.Limit != nil || it.Repeat != nil ||
+		it.Asked != nil || it.SubagentStop() != nil || it.ChatAnswer != nil {
 		y ^= strSig(it.Title) ^ (strSig(it.VisualID) << 5) ^ (strSig(it.ErrorCode) << 17) ^ (strSig(it.Interrupted) << 29)
-		y ^= uint64(uintptr(unsafe.Pointer(it.Goal))) ^ uint64(uintptr(unsafe.Pointer(it.Compaction))) ^ uint64(uintptr(unsafe.Pointer(it.Restack)))
-		y ^= uint64(uintptr(unsafe.Pointer(it.Handover))) ^ uint64(uintptr(unsafe.Pointer(it.Retry))) ^ uint64(uintptr(unsafe.Pointer(it.Limit))) ^ uint64(uintptr(unsafe.Pointer(it.Repeat))) ^ uint64(uintptr(unsafe.Pointer(it.Asked))) ^ uint64(uintptr(unsafe.Pointer(it.SubagentStop()))) ^ uint64(uintptr(unsafe.Pointer(it.ChatAnswer)))
+		y ^= ptrSig(it.Goal) ^ ptrSig(it.Compaction) ^ ptrSig(it.Restack)
+		y ^= ptrSig(it.Handover) ^ ptrSig(it.Retry) ^ ptrSig(it.Limit) ^ ptrSig(it.Repeat) ^ ptrSig(it.Asked) ^ ptrSig(it.SubagentStop()) ^ ptrSig(it.ChatAnswer)
 	}
 	return x, y
 }
@@ -222,12 +301,23 @@ func hashRowsSlice(rows []protocol.TimelineRow) (uint64, uint64) {
 	h1d := uint64(0x1d8e4e27c47d124f) ^ uint64(n)
 	h2d := uint64(0xeb44accab455d165) ^ (uint64(n) << 32)
 
+	var prevTurnID string
+	var prevTurnHash uint64
+	turnHashOf := func(id string) uint64 {
+		if id == prevTurnID {
+			return prevTurnHash
+		}
+		prevTurnID = id
+		prevTurnHash = strSig(id)
+		return prevTurnHash
+	}
+
 	i := 0
 	for ; i+3 < n; i += 4 {
-		xa, ya := hashRowLanes(&rows[i])
-		xb, yb := hashRowLanes(&rows[i+1])
-		xc, yc := hashRowLanes(&rows[i+2])
-		xd, yd := hashRowLanes(&rows[i+3])
+		xa, ya := hashRowLanes(&rows[i], turnHashOf(rows[i].Item.TurnID))
+		xb, yb := hashRowLanes(&rows[i+1], turnHashOf(rows[i+1].Item.TurnID))
+		xc, yc := hashRowLanes(&rows[i+2], turnHashOf(rows[i+2].Item.TurnID))
+		xd, yd := hashRowLanes(&rows[i+3], turnHashOf(rows[i+3].Item.TurnID))
 		h1a = (h1a ^ xa) * c1
 		h2a = (h2a ^ ya) * c2
 		h1b = (h1b ^ xb) * c1
@@ -238,7 +328,7 @@ func hashRowsSlice(rows []protocol.TimelineRow) (uint64, uint64) {
 		h2d = (h2d ^ yd) * c2
 	}
 	for ; i < n; i++ {
-		xa, ya := hashRowLanes(&rows[i])
+		xa, ya := hashRowLanes(&rows[i], turnHashOf(rows[i].Item.TurnID))
 		h1a = (h1a ^ xa) * c1
 		h2a = (h2a ^ ya) * c2
 	}
@@ -316,7 +406,7 @@ func projectReadingCached(rows []protocol.TimelineRow, display Display, latestTu
 	if len(rows) < minCachedChatRows || display == DisplayFull {
 		return nil, false
 	}
-	ptr := unsafe.SliceData(rows)
+	ptr := &rows[0]
 
 	var hit *projCacheEntry
 	var fallback *projCacheEntry
@@ -709,7 +799,7 @@ func phoneTurnsCached(rows []protocol.TimelineRow, open, working bool, unfolded 
 	if len(rows) < minCachedChatRows {
 		return nil, false
 	}
-	ptr := unsafe.SliceData(rows)
+	ptr := &rows[0]
 
 	var hit *phoneCacheEntry
 	var fallback *phoneCacheEntry

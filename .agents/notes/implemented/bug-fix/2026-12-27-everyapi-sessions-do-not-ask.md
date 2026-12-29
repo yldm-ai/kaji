@@ -13,6 +13,7 @@ Kaji lost the choice in these places:
 - `kaji run` and `kaji control register` always sent `default`, and the composer of the app started with it, so the daemon could not tell it from a choice.
 - `agy acp` lists no mode that skips approvals, so full access could not be chosen for Antigravity at all.
 - Found on 2026-12-29, when two unattended EveryAPI sessions waited for approval because `kaji run` had passed `default` for them: the composer saved its mode whenever only a model was picked, so the `default` it used to start with stayed for good; `kaji workspace create --issue` sent `default`; a session with full access lost it when it moved to another host; and the MCP tool named `default` first among the modes to pass, which reads like "the default mode" but is the one that asks.
+- Found later on 2026-12-29, when four sessions on a host with all of that fixed asked for every command: Claude Code, Codex and Antigravity alike. The requests, rebuilt from the fingerprints of their creation receipts, all named `default`, and the same host started a session without a mode in full access. Whoever dispatched them had passed `--mode default` to mean the default. The help text that said otherwise did not prevent it.
 
 ## Decision
 
@@ -25,7 +26,8 @@ Kaji lost the choice in these places:
 - **The command line and the composer send only a chosen mode.** The composer follows the default mode of its provider until the user picks one, and saves only a mode that somebody chose.
 - **A `default` saved for an EveryAPI provider before that is dropped once** (`SessionPreferences.DropUnchosenModes`; `modesChosen` marks preferences that are past it). Nothing tells a chosen one from the others, and unattended sessions that wait were judged worse than choosing once more. Who wants to be asked picks the mode again, and it stays.
 - **A moved session with full access starts in the default mode of its provider on the new host** (`Manager.moveMode`). The new host decides, so the old one cannot give the session more than that. Every other mode still arrives as `default` at most.
-- **An explicit `default` is kept**, whoever sends it. The descriptions of the tools and of `--mode` say that it waits for a person.
+- **Where a command or a tool names the mode of a new session, `default` means the provider's default mode**, the same as leaving it out, and `supervised` asks for the mode that waits (`protocol.StartModeNamed`). This holds for `kaji run`, `kaji control register`, `kaji schedule`, and the tools `create_session`, `create_schedule`, `update_schedule` and `swarm`. The command line says so when it reads `default`. Beside a profile `default` replaces the profile's mode, as before.
+- **On the wire `default` stays the mode that asks.** The app sends it when a person picks that mode, and the mode of an existing session is changed by it.
 
 ## Alternatives considered
 
@@ -33,7 +35,10 @@ Kaji lost the choice in these places:
 - **Start Antigravity with `--dangerously-skip-permissions` in full access**: the agent's own way. Whether the agent still honors plan mode with it is not known, and other ACP agents without the mode would stay as they were.
 - **Full access as the default of every provider**: one rule. Someone who runs `claude` or `codex` directly has not chosen a launcher that skips approvals.
 - **Drop the saved `default` of every provider**: one rule. For the others it is what they start in anyway.
-- **Treat an explicit `default` as no choice for EveryAPI**: would also cover older command lines and agents that pass it by mistake. Nobody could ask to be asked any more, and a client would get more authority than it requested.
+- **Treat `default` on the wire as no choice for EveryAPI**: would also cover older command lines. The daemon cannot tell them from the app, where a person picked the mode, so nobody could ask to be asked any more.
+- **Only describe `default` better**: done first, and sessions still arrived with it. The word itself is what misleads.
+- **Refuse `default` where the provider's default is another mode**: nobody gets more than they asked for. Scripts and agents that mean the default would fail until they are changed.
+- **Name the asking mode `ask`**: shorter. Some agents have a mode of their own with that name, which only answers questions. `supervised` is already Kaji's word for this access level of MCP clients.
 - **Answer Claude Code's requests in `default` for the user**: the mode would no longer mean what it says.
 
 ## Consequences
@@ -41,6 +46,8 @@ Kaji lost the choice in these places:
 - Schedules, board cards, workflows and imported sessions of these providers that name no mode have full access from their next session on. Bots do not: they always name the mode of their own permission setting.
 - Existing sessions keep their mode. One that waits is answered or switched to another mode by hand.
 - An older command line sends `default` to a newer daemon, and such a session asks.
+- A script that passed `--mode default` to an EveryAPI provider in order to approve commands gets full access now and has to pass `supervised`.
+- Cards and boards keep their modes as they are named: there an empty mode means the board's.
 - Who had chosen `default` for an EveryAPI provider in the app before the update has to choose it once more. `default_mode_id` and `dangerous_mode` are not touched.
 - A client whose access is limited to sessions that ask cannot steer a session that started with full access.
 

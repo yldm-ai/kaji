@@ -18,6 +18,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -306,202 +309,33 @@ func (p *pluginProcess) alive() bool {
 	}
 }
 
+var (
+	pluginJSONMarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsontext.EscapeForHTML(false),
+	)
+	pluginJSONUnmarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsonv1.ReportErrorsWithLegacySemantics(false),
+	)
+)
+
 type pooledPluginEncoder struct {
-	raw []byte
 	buf bytes.Buffer
-	enc *json.Encoder
+	enc *jsontext.Encoder
 }
 
 var pluginSendEncPool = sync.Pool{
 	New: func() any {
-		pe := &pooledPluginEncoder{
-			raw: make([]byte, 0, 512),
-		}
+		pe := &pooledPluginEncoder{}
 		pe.buf.Grow(512)
-		pe.enc = json.NewEncoder(&pe.buf)
-		pe.enc.SetEscapeHTML(false)
+		pe.enc = jsontext.NewEncoder(&pe.buf, pluginJSONMarshalOpts)
 		return pe
 	},
 }
 
-func sortSmallStrings(keys []string) {
-	for i := 1; i < len(keys); i++ {
-		cur := keys[i]
-		j := i - 1
-		for j >= 0 && cur < keys[j] {
-			keys[j+1] = keys[j]
-			j--
-		}
-		keys[j+1] = cur
-	}
-}
-
-func (pe *pooledPluginEncoder) writeJSONFallback(v any) error {
-	pe.buf.Reset()
-	if err := pe.enc.Encode(v); err != nil {
-		return err
-	}
-	b := pe.buf.Bytes()
-	if len(b) > 0 && b[len(b)-1] == '\n' {
-		b = b[:len(b)-1]
-	}
-	pe.raw = append(pe.raw, b...)
-	return nil
-}
-
-func (pe *pooledPluginEncoder) writeJSONStringSafe(s string) error {
-	baseLen := len(pe.raw)
-	const hexDigits = "0123456789abcdef"
-	pe.raw = append(pe.raw, '"')
-	mark := 0
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c >= 0x20 && c < 0x80 && c != '"' && c != '\\' {
-			continue
-		}
-		if c >= 0x80 {
-			pe.raw = pe.raw[:baseLen]
-			return pe.writeJSONFallback(s)
-		}
-		if mark < i {
-			pe.raw = append(pe.raw, s[mark:i]...)
-		}
-		switch c {
-		case '"':
-			pe.raw = append(pe.raw, '\\', '"')
-		case '\\':
-			pe.raw = append(pe.raw, '\\', '\\')
-		case '\n':
-			pe.raw = append(pe.raw, '\\', 'n')
-		case '\r':
-			pe.raw = append(pe.raw, '\\', 'r')
-		case '\t':
-			pe.raw = append(pe.raw, '\\', 't')
-		case '\b':
-			pe.raw = append(pe.raw, '\\', 'b')
-		case '\f':
-			pe.raw = append(pe.raw, '\\', 'f')
-		default:
-			pe.raw = append(pe.raw, '\\', 'u', '0', '0', hexDigits[c>>4], hexDigits[c&0x0f])
-		}
-		mark = i + 1
-	}
-	if mark < len(s) {
-		pe.raw = append(pe.raw, s[mark:]...)
-	}
-	pe.raw = append(pe.raw, '"')
-	return nil
-}
-
-func (pe *pooledPluginEncoder) writeAnyValue(v any) error {
-	switch tv := v.(type) {
-	case nil:
-		pe.raw = append(pe.raw, "null"...)
-		return nil
-	case string:
-		return pe.writeJSONStringSafe(tv)
-	case bool:
-		if tv {
-			pe.raw = append(pe.raw, "true"...)
-		} else {
-			pe.raw = append(pe.raw, "false"...)
-		}
-		return nil
-	case int:
-		pe.raw = strconv.AppendInt(pe.raw, int64(tv), 10)
-		return nil
-	case int64:
-		pe.raw = strconv.AppendInt(pe.raw, tv, 10)
-		return nil
-	case uint64:
-		pe.raw = strconv.AppendUint(pe.raw, tv, 10)
-		return nil
-	case json.RawMessage:
-		if len(tv) == 0 {
-			pe.raw = append(pe.raw, "null"...)
-		} else {
-			pe.raw = append(pe.raw, tv...)
-		}
-		return nil
-	case map[string]any:
-		if len(tv) <= 16 {
-			return pe.writeAnyMap(tv)
-		}
-	case map[string]string:
-		if len(tv) <= 16 {
-			return pe.writeStringMap(tv)
-		}
-	}
-	return pe.writeJSONFallback(v)
-}
-
-func (pe *pooledPluginEncoder) writeStringMap(m map[string]string) error {
-	if m == nil {
-		pe.raw = append(pe.raw, "null"...)
-		return nil
-	}
-	if len(m) == 0 {
-		pe.raw = append(pe.raw, '{', '}')
-		return nil
-	}
-	var stackKeys [16]string
-	keys := stackKeys[:0]
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sortSmallStrings(keys)
-	pe.raw = append(pe.raw, '{')
-	for i, k := range keys {
-		if i > 0 {
-			pe.raw = append(pe.raw, ',')
-		}
-		if err := pe.writeJSONStringSafe(k); err != nil {
-			return err
-		}
-		pe.raw = append(pe.raw, ':')
-		if err := pe.writeJSONStringSafe(m[k]); err != nil {
-			return err
-		}
-	}
-	pe.raw = append(pe.raw, '}')
-	return nil
-}
-
-func (pe *pooledPluginEncoder) writeAnyMap(m map[string]any) error {
-	if m == nil {
-		pe.raw = append(pe.raw, "null"...)
-		return nil
-	}
-	if len(m) == 0 {
-		pe.raw = append(pe.raw, '{', '}')
-		return nil
-	}
-	var stackKeys [16]string
-	keys := stackKeys[:0]
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sortSmallStrings(keys)
-	pe.raw = append(pe.raw, '{')
-	for i, k := range keys {
-		if i > 0 {
-			pe.raw = append(pe.raw, ',')
-		}
-		if err := pe.writeJSONStringSafe(k); err != nil {
-			return err
-		}
-		pe.raw = append(pe.raw, ':')
-		if err := pe.writeAnyValue(m[k]); err != nil {
-			return err
-		}
-	}
-	pe.raw = append(pe.raw, '}')
-	return nil
-}
-
 func (pe *pooledPluginEncoder) release() {
-	if cap(pe.raw) <= 64*1024 && pe.buf.Cap() <= 64*1024 {
-		pe.raw = pe.raw[:0]
+	if pe.buf.Cap() <= 64*1024 {
 		pe.buf.Reset()
 		pluginSendEncPool.Put(pe)
 	}
@@ -517,27 +351,18 @@ func (p *pluginProcess) send(msg map[string]any) error {
 // sendContext writes a message to the plugin, and gives up when ctx ends: a plugin that does not read its input blocks the write once the pipe is full. A write that has begun goes on, because half a message would spoil the next one.
 func (p *pluginProcess) sendContext(ctx context.Context, msg map[string]any) error {
 	pe := pluginSendEncPool.Get().(*pooledPluginEncoder)
-	pe.raw = pe.raw[:0]
 	handedOver := false
 	defer func() {
 		if !handedOver {
 			pe.release()
 		}
 	}()
-	var payload []byte
-	if len(msg) <= 16 {
-		if err := pe.writeAnyMap(msg); err != nil {
-			return err
-		}
-		pe.raw = append(pe.raw, '\n')
-		payload = pe.raw
-	} else {
-		pe.buf.Reset()
-		if err := pe.enc.Encode(msg); err != nil {
-			return err
-		}
-		payload = pe.buf.Bytes()
+	pe.buf.Reset()
+	pe.enc.Reset(&pe.buf, pluginJSONMarshalOpts)
+	if err := jsonv2.MarshalEncode(pe.enc, msg); err != nil {
+		return err
 	}
+	payload := pe.buf.Bytes()
 	select {
 	case p.writeSlot <- struct{}{}:
 	case <-ctx.Done():
@@ -597,256 +422,6 @@ func (p *pluginProcess) call(ctx context.Context, msg map[string]any) (json.RawM
 	}
 }
 
-func skipPluginSpaces(b []byte, i int) int {
-	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\r' || b[i] == '\n') {
-		i++
-	}
-	return i
-}
-
-func scanPluginPlainString(b []byte, i int) ([]byte, int, bool) {
-	if i >= len(b) || b[i] != '"' {
-		return nil, i, false
-	}
-	i++
-	start := i
-	for i < len(b) {
-		c := b[i]
-		if c == '"' {
-			return b[start:i], i + 1, true
-		}
-		if c == '\\' || c < 0x20 {
-			return nil, i, false
-		}
-		i++
-	}
-	return nil, i, false
-}
-
-func skipPluginJSONValue(b []byte, i int) (int, bool) {
-	i = skipPluginSpaces(b, i)
-	if i >= len(b) {
-		return i, false
-	}
-	switch b[i] {
-	case '"':
-		i++
-		for i < len(b) {
-			c := b[i]
-			if c == '"' {
-				return i + 1, true
-			}
-			if c == '\\' {
-				i += 2
-				continue
-			}
-			if c < 0x20 {
-				return i, false
-			}
-			i++
-		}
-		return i, false
-	case '{', '[':
-		depth := 0
-		inStr := false
-		for i < len(b) {
-			c := b[i]
-			if inStr {
-				if c == '\\' {
-					i += 2
-					continue
-				}
-				if c == '"' {
-					inStr = false
-				}
-				i++
-				continue
-			}
-			switch c {
-			case '"':
-				inStr = true
-			case '{', '[':
-				depth++
-			case '}', ']':
-				depth--
-				if depth == 0 {
-					return i + 1, true
-				}
-			}
-			i++
-		}
-		return i, false
-	case 't':
-		if i+4 <= len(b) && string(b[i:i+4]) == "true" {
-			return i + 4, true
-		}
-		return i, false
-	case 'f':
-		if i+5 <= len(b) && string(b[i:i+5]) == "false" {
-			return i + 5, true
-		}
-		return i, false
-	case 'n':
-		if i+4 <= len(b) && string(b[i:i+4]) == "null" {
-			return i + 4, true
-		}
-		return i, false
-	default:
-		start := i
-		for i < len(b) {
-			c := b[i]
-			if (c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E' {
-				i++
-				continue
-			}
-			break
-		}
-		return i, i > start
-	}
-}
-
-// handleFastPluginLine handles the common unescaped plugin messages (log, result, error, fatal)
-// without reflection or encoding/json overhead. Returns false to fall back to json.Unmarshal.
-func (p *pluginProcess) handleFastPluginLine(data []byte) bool {
-	if len(data) < 2 || data[0] != '{' {
-		return false
-	}
-	i := skipPluginSpaces(data, 1)
-	if i < len(data) && data[i] == '}' {
-		return false
-	}
-	var (
-		typRaw    []byte
-		reqIDRaw  []byte
-		outputRaw []byte
-		errRaw    []byte
-		levelRaw  []byte
-		msgRaw    []byte
-	)
-	for {
-		key, next, ok := scanPluginPlainString(data, i)
-		if !ok {
-			return false
-		}
-		i = skipPluginSpaces(data, next)
-		if i >= len(data) || data[i] != ':' {
-			return false
-		}
-		i = skipPluginSpaces(data, i+1)
-		switch string(key) {
-		case "type":
-			v, vn, vok := scanPluginPlainString(data, i)
-			if !vok {
-				return false
-			}
-			typRaw = v
-			i = vn
-		case "requestId":
-			v, vn, vok := scanPluginPlainString(data, i)
-			if !vok {
-				return false
-			}
-			reqIDRaw = v
-			i = vn
-		case "output":
-			start := i
-			end, vok := skipPluginJSONValue(data, i)
-			if !vok {
-				return false
-			}
-			outputRaw = data[start:end]
-			i = end
-		case "error":
-			v, vn, vok := scanPluginPlainString(data, i)
-			if !vok {
-				return false
-			}
-			errRaw = v
-			i = vn
-		case "level":
-			v, vn, vok := scanPluginPlainString(data, i)
-			if !vok {
-				return false
-			}
-			levelRaw = v
-			i = vn
-		case "message":
-			v, vn, vok := scanPluginPlainString(data, i)
-			if !vok {
-				return false
-			}
-			msgRaw = v
-			i = vn
-		default:
-			return false
-		}
-		i = skipPluginSpaces(data, i)
-		if i >= len(data) {
-			return false
-		}
-		if data[i] == ',' {
-			i = skipPluginSpaces(data, i+1)
-			continue
-		}
-		if data[i] == '}' {
-			if skipPluginSpaces(data, i+1) != len(data) {
-				return false
-			}
-			break
-		}
-		return false
-	}
-	switch string(typRaw) {
-	case "log":
-		if len(levelRaw) > 0 {
-			var b [128]byte
-			need := len(levelRaw) + len(msgRaw) + 3
-			var buf []byte
-			if need <= len(b) {
-				buf = b[:0]
-			} else {
-				buf = make([]byte, 0, need)
-			}
-			buf = append(buf, '[')
-			buf = append(buf, levelRaw...)
-			buf = append(buf, ']', ' ')
-			buf = append(buf, msgRaw...)
-			p.logs.add("stdout", string(buf))
-		} else {
-			p.logs.add("stdout", string(msgRaw))
-		}
-		return true
-	case "result", "error":
-		p.mu.Lock()
-		ch := p.pending[string(reqIDRaw)]
-		p.mu.Unlock()
-		if ch == nil {
-			return true
-		}
-		var reply processReply
-		if len(typRaw) == 5 { // "error"
-			reply = processReply{err: errors.New(string(errRaw))}
-		} else if len(outputRaw) > 0 {
-			reply = processReply{output: bytes.Clone(outputRaw)}
-		}
-		select {
-		case ch <- reply:
-		default:
-			p.logs.add("kaji", "ignored duplicate reply for "+string(reqIDRaw))
-		}
-		return true
-	case "fatal":
-		errStr := string(errRaw)
-		p.mu.Lock()
-		p.lastErr = errStr
-		p.mu.Unlock()
-		p.logs.add("stderr", "fatal: "+errStr)
-		return true
-	default:
-		return false
-	}
-}
-
 func (p *pluginProcess) readLoop(r io.Reader) {
 	lines := stdiorpc.NewLineReader(r)
 	for line := range lines.Lines() {
@@ -854,11 +429,8 @@ func (p *pluginProcess) readLoop(r io.Reader) {
 		if len(trimmed) == 0 {
 			continue
 		}
-		if trimmed[0] == '{' && p.handleFastPluginLine(trimmed) {
-			continue
-		}
 		var msg processMessage
-		if trimmed[0] != '{' || json.Unmarshal(trimmed, &msg) != nil || msg.Type == "" {
+		if trimmed[0] != '{' || jsonv2.Unmarshal(trimmed, &msg, pluginJSONUnmarshalOpts) != nil || msg.Type == "" {
 			p.logs.add("stdout", string(trimmed))
 			continue
 		}
@@ -927,7 +499,7 @@ func (p *pluginProcess) handle(msg processMessage) {
 		p.mgr.subscriptionClosed(msg.SubscriptionID, msg.Error)
 	case "notification.send":
 		var in NotificationInput
-		if err := json.Unmarshal(msg.Notification, &in); err != nil {
+		if err := jsonv2.Unmarshal(msg.Notification, &in, pluginJSONUnmarshalOpts); err != nil {
 			_ = p.send(map[string]any{"type": "notification.error", "requestId": msg.RequestID, "error": "invalid notification: " + err.Error()})
 			return
 		}
@@ -943,7 +515,7 @@ func (p *pluginProcess) handle(msg processMessage) {
 		_ = p.send(map[string]any{"type": "notification.result", "requestId": msg.RequestID, "result": result})
 	case "timeline.append":
 		var req protocol.SessionTimelineAppendRequest
-		err := json.Unmarshal(msg.Item, &req)
+		err := jsonv2.Unmarshal(msg.Item, &req, pluginJSONUnmarshalOpts)
 		if err == nil {
 			req.PluginID = p.pluginID
 			err = p.mgr.timelineAppend(req)
@@ -956,7 +528,7 @@ func (p *pluginProcess) handle(msg processMessage) {
 	case "workspace.labels.set":
 		// Amp plugins label threads; a Kaji plugin labels workspaces through the same daemon path as sessions and the CLI.
 		var req protocol.WorkspaceLabelsEditRequest
-		err := json.Unmarshal(msg.Labels, &req)
+		err := jsonv2.Unmarshal(msg.Labels, &req, pluginJSONUnmarshalOpts)
 		var res protocol.WorkspaceLabelsEditResponse
 		if err == nil {
 			res, err = p.mgr.setWorkspaceLabels(req)
@@ -982,7 +554,7 @@ func (p *pluginProcess) handle(msg processMessage) {
 			Type string `json:"type"`
 			URL  string `json:"url"`
 		}
-		_ = json.Unmarshal(msg.Event, &ev)
+		_ = jsonv2.Unmarshal(msg.Event, &ev, pluginJSONUnmarshalOpts)
 		if ev.URL != "" {
 			p.deliverTunnel(msg.ExposureID, tunnelEvent{url: ev.URL})
 		}

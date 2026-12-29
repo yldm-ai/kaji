@@ -220,6 +220,10 @@ func TestTokenIsForTheRepositoryOfTheNode(t *testing.T) {
 	if got := tokenRepos(rec); !slices.Equal(got, []string{"acme/app", "other/tool", "acme/lib"}) {
 		t.Fatal(got)
 	}
+	rec.TokenRepository = "other/tool"
+	if got := tokenRepos(rec); !slices.Equal(got, []string{"other/tool", "acme/app", "acme/lib"}) {
+		t.Fatal(got)
+	}
 }
 
 // TestGitPushesWithTheCurrentToken: Git reads the token each time, so sessions that are under way go on with the next one.
@@ -272,6 +276,7 @@ func TestGitHubAppToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	permissions := `{"contents":"write","pull_requests":"write","workflows":"write","checks":"read","metadata":"read","administration":"write","secrets":"write"}`
+	permissionsByRepo := map[string]string{}
 	var asked struct {
 		Repositories []string          `json:"repositories"`
 		Permissions  map[string]string `json:"permissions"`
@@ -288,9 +293,13 @@ func TestGitHubAppToken(t *testing.T) {
 			h(w, r)
 		}
 	}
-	for repo, id := range map[string]string{"acme/app": "1", "acme/lib": "1", "other/tool": "2"} {
+	for repo, id := range map[string]string{"acme/app": "1", "acme/lib": "1", "other/tool": "2", "acme/read": "3"} {
 		mux.HandleFunc("GET /repos/"+repo+"/installation", app(func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = w.Write([]byte(`{"id":` + id + `,"app_slug":"acme-nodes","permissions":` + permissions + `}`))
+			p := permissions
+			if custom := permissionsByRepo[repo]; custom != "" {
+				p = custom
+			}
+			_, _ = w.Write([]byte(`{"id":` + id + `,"app_slug":"acme-nodes","permissions":` + p + `}`))
 		}))
 	}
 	mux.HandleFunc("POST /app/installations/1/access_tokens", app(func(w http.ResponseWriter, r *http.Request) {
@@ -322,6 +331,11 @@ func TestGitHubAppToken(t *testing.T) {
 	// What the user granted the app, but a node never administers.
 	if want := map[string]string{"contents": "write", "pull_requests": "write", "workflows": "write", "checks": "read"}; !slices.Equal(asked.Repositories, []string{"app", "lib"}) || !maps.Equal(asked.Permissions, want) {
 		t.Fatalf("asked for %+v", asked)
+	}
+	permissionsByRepo["acme/read"] = `{"contents":"read","pull_requests":"write"}`
+	access, err = g.FindAccess(t.Context(), c, []string{"acme/read", "acme/lib"})
+	if err != nil || access.Installation != 1 || !slices.Equal(access.Repos, []string{"acme/lib"}) {
+		t.Fatalf("writable installation was not preferred: %+v, %v", access, err)
 	}
 	if err := g.RevokeToken(t.Context(), "ghs_x"); err != nil || revoked != "Bearer ghs_x" {
 		t.Fatalf("revoked %q, %v", revoked, err)

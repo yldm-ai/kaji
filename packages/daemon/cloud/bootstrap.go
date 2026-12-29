@@ -336,7 +336,12 @@ func (m *Manager) giveRepo(ctx context.Context, n *node, target sshtunnel.Target
 		m.o.Logger.Warn("cloud node without access to a repository", "node", m.record(n).Node.ID, "repo", name, "error", err)
 		note = noAccess(name, err)
 	}
-	if err := m.change(n, func(rec *store.CloudNodeRecord) { noteAccess(rec, name, note) }); err != nil {
+	if err := m.change(n, func(rec *store.CloudNodeRecord) {
+		noteAccess(rec, name, note)
+		if name != "" {
+			rec.TokenRepository = name
+		}
+	}); err != nil {
 		return err
 	}
 	n.accessRetry = time.Time{}

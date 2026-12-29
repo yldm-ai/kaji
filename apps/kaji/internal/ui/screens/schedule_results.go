@@ -2,7 +2,7 @@ package screens
 
 import (
 	"cmp"
-	"reflect"
+	"maps"
 	"slices"
 	"strings"
 
@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	uiworkspace "github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -67,9 +68,58 @@ func scheduleResultsTab(cx *core.Scope, app *state.AppState) (actions, body core
 	}
 }
 
-func equalScheduleRun(a, b protocol.ScheduleRun) bool { return reflect.DeepEqual(a, b) }
+func equalScheduleHookResultPtr(a, b *protocol.ScheduleHookResult) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
+}
 
-func equalResultDay(a, b state.ScheduleResultDay) bool { return reflect.DeepEqual(a, b) }
+func equalScheduleRunTriggerPtr(a, b *protocol.ScheduleRunTrigger) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Source == b.Source &&
+		a.Event == b.Event &&
+		a.Action == b.Action &&
+		a.DeliveryID == b.DeliveryID &&
+		a.Repository == b.Repository &&
+		a.Number == b.Number &&
+		a.Sender == b.Sender &&
+		a.HeadSha == b.HeadSha &&
+		a.URL == b.URL &&
+		companydata.EqualTime(a.ReceivedAt, b.ReceivedAt) &&
+		maps.Equal(a.Payload, b.Payload)
+}
+
+func equalScheduleRun(a, b protocol.ScheduleRun) bool {
+	return a.ID == b.ID &&
+		a.ScheduleID == b.ScheduleID &&
+		a.SessionID == b.SessionID &&
+		a.Status == b.Status &&
+		a.Summary == b.Summary &&
+		a.Error == b.Error &&
+		companydata.EqualTime(a.StartedAt, b.StartedAt) &&
+		EqualTimePtr(a.FinishedAt, b.FinishedAt) &&
+		a.WorkspaceID == b.WorkspaceID &&
+		a.Manual == b.Manual &&
+		equalScheduleHookResultPtr(a.Hook, b.Hook) &&
+		a.Silent == b.Silent &&
+		a.Notified == b.Notified &&
+		a.DeliveryError == b.DeliveryError &&
+		equalScheduleRunTriggerPtr(a.Trigger, b.Trigger) &&
+		a.Met == b.Met
+}
+
+func equalResultDay(a, b state.ScheduleResultDay) bool {
+	return a.Key == b.Key && slices.EqualFunc(a.Runs, b.Runs, equalScheduleRun)
+}
 
 func scheduleResultDay(cx *core.Scope, app *state.AppState, day func() state.ScheduleResultDay) core.Node {
 	name := func(id string) string {

@@ -18,4 +18,7 @@ func TestImagesFindsEveryPicture(t *testing.T) {
 	if got := Images("Nothing to see"); got != nil {
 		t.Errorf("Images of plain text = %v", got)
 	}
+	if !containsImgTag(`hello <IMG src="a.png">`) || containsImgTag("hello <p>world</p>") {
+		t.Errorf("containsImgTag failed")
+	}
 }

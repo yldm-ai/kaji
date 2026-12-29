@@ -21,98 +21,11 @@ func isContainerID(s string) bool {
 	return true
 }
 
-// URLHost extracts u.Host and u.Hostname() from raw without allocating a *url.URL for standard scheme://host[:port]/... URLs, falling back to url.Parse on unusual forms.
+// URLHost extracts u.Host and u.Hostname() from raw via net/url.Parse.
 func URLHost(raw string) (hostPort, hostname string, ok bool) {
 	if raw == "" {
 		return "", "", true
 	}
-	// Validate ASCII scheme followed by "://".
-	b0 := raw[0]
-	if !((b0 >= 'a' && b0 <= 'z') || (b0 >= 'A' && b0 <= 'Z')) {
-		return urlHostSlow(raw)
-	}
-	sep := -1
-	for i := 1; i < len(raw); i++ {
-		b := raw[i]
-		if b == ':' {
-			if i+2 < len(raw) && raw[i+1] == '/' && raw[i+2] == '/' {
-				sep = i
-			}
-			break
-		}
-		if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '+' || b == '-' || b == '.') {
-			break
-		}
-	}
-	if sep < 0 {
-		return urlHostSlow(raw)
-	}
-	authStart := sep + 3
-	authEnd := len(raw)
-	for i := authStart; i < len(raw); i++ {
-		b := raw[i]
-		if b == '/' || b == '?' || b == '#' {
-			authEnd = i
-			break
-		}
-		if b <= ' ' || b == 0x7f || b == '@' || b == '%' || b == '\\' {
-			return urlHostSlow(raw)
-		}
-	}
-	// Reject control chars or percent escapes in the tail by falling back to url.Parse.
-	for i := authEnd; i < len(raw); i++ {
-		b := raw[i]
-		if b < 0x20 || b == 0x7f || b == '%' {
-			return urlHostSlow(raw)
-		}
-	}
-	auth := raw[authStart:authEnd]
-	if auth == "" {
-		return "", "", true
-	}
-	if auth[0] == '[' {
-		closeIdx := strings.IndexByte(auth, ']')
-		if closeIdx < 0 {
-			return urlHostSlow(raw)
-		}
-		rest := auth[closeIdx+1:]
-		if rest != "" {
-			if rest[0] != ':' {
-				return urlHostSlow(raw)
-			}
-			for i := 1; i < len(rest); i++ {
-				if rest[i] < '0' || rest[i] > '9' {
-					return urlHostSlow(raw)
-				}
-			}
-		}
-		return auth, auth[1:closeIdx], true
-	}
-	colon := -1
-	for i := 0; i < len(auth); i++ {
-		b := auth[i]
-		if b == '[' || b == ']' {
-			return urlHostSlow(raw)
-		}
-		if b == ':' {
-			if colon >= 0 {
-				return urlHostSlow(raw)
-			}
-			colon = i
-		}
-	}
-	if colon < 0 {
-		return auth, auth, true
-	}
-	for i := colon + 1; i < len(auth); i++ {
-		if auth[i] < '0' || auth[i] > '9' {
-			return urlHostSlow(raw)
-		}
-	}
-	return auth, auth[:colon], true
-}
-
-func urlHostSlow(raw string) (string, string, bool) {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return "", "", false

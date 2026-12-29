@@ -839,17 +839,17 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 	var (
 		starts        map[string]workStart
 		workInit      bool
-		workSessPtr   sliceID
+		workSessPtr   *protocol.SessionSnapshot
 		workSessLen   int
 		workUpsertSeq uint64
-		workRemotePtr sliceID
+		workRemotePtr *RemoteHost
 		workRemoteLen int
 	)
 	h.workStarts = core.NewMemoFunc(cx, func() map[string]workStart {
 		sessions := s.Sessions.Get()
 		remote := s.RemoteHosts()
-		sPtr := sliceDataPtr(sessions)
-		rPtr := sliceDataPtr(remote)
+		sPtr := sliceHead(sessions)
+		rPtr := sliceHead(remote)
 		delta := &s.lastSessionUpsert
 		if workInit &&
 			delta.seq == workUpsertSeq+1 &&

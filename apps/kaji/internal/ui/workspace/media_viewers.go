@@ -252,52 +252,67 @@ func archiveList(cx *core.Scope, f *state.HostFile) core.Node {
 		case len(l.archive.Entries) == 0:
 			return mediaNotice(cx, lucide.FileArchive, func() string { return locales.ArchiveEmpty(cx) })
 		}
-		entries := l.archive.Entries
-		return core.View{
-			TestID: "media-archive",
-			Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-			Children: []core.Node{
-				core.View{
-					Style:     core.Style{Padding: core.Symmetric(8, 16), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
-					StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
-					Children: []core.Node{
-						theme.Textf(func() string {
-							return locales.ArchiveSummary(cx, l.archive.Files, state.FormatBytes(l.archive.Size))
-						}, 12, ui.Medium, colors.Muted),
-					},
-				},
-				core.List{
-					TestID:        "media-archive-list",
-					Style:         core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Symmetric(6, 16)},
-					Count:         func() int { return len(entries) },
-					EstimatedSize: 28,
-					Row: func(cx *core.Scope, row core.ListRow) core.Node {
-						return core.Dynamic(func(cx *core.Scope) core.Node {
-							i := row.Index()
-							if i >= len(entries) {
-								return nil
-							}
-							return archiveRow(colors, i, entries[i])
-						})
-					},
-				},
-			},
-		}
+		return archiveEntriesView(cx, colors, l.archive)
 	})
 }
 
-func archiveRow(colors ui.Colors, i int, e state.ArchiveEntry) core.Node {
-	icon, size := lucide.File, state.FormatBytes(e.Size)
-	if e.Dir {
-		icon, size = lucide.Folder, ""
+func archiveEntriesView(cx *core.Scope, colors ui.Colors, archive state.Archive) core.Node {
+	entries := archive.Entries
+	return core.View{
+		TestID: "media-archive",
+		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			core.View{
+				Style:     core.Style{Padding: core.Symmetric(8, 16), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
+				StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
+				Children: []core.Node{
+					theme.Textf(func() string {
+						return locales.ArchiveSummary(cx, archive.Files, state.FormatBytes(archive.Size))
+					}, 12, ui.Medium, colors.Muted),
+				},
+			},
+			core.List{
+				TestID:        "media-archive-list",
+				Style:         core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Symmetric(6, 16)},
+				Count:         func() int { return len(entries) },
+				RowType:       func(i int) any { return i < len(entries) && entries[i].Dir },
+				EstimatedSize: 28,
+				Row: func(cx *core.Scope, row core.ListRow) core.Node {
+					isDir, _ := row.Type().(bool)
+					return archiveRow(cx, colors, entries, row, isDir)
+				},
+			},
+		},
+	}
+}
+
+func archiveRow(cx *core.Scope, colors ui.Colors, entries []state.ArchiveEntry, row core.ListRow, isDir bool) core.Node {
+	entry := core.NewMemo(cx, func() state.ArchiveEntry {
+		if i := row.Index(); i >= 0 && i < len(entries) {
+			return entries[i]
+		}
+		return state.ArchiveEntry{}
+	}).Get
+	icon := lucide.File
+	if isDir {
+		icon = lucide.Folder
+	}
+	children := []core.Node{
+		theme.Icon(icon, 14, colors.Muted),
+		core.Text{
+			ContentFunc:   func() string { return entry().Name },
+			MaxLines:      1,
+			EllipsizeMode: core.EllipsizeMiddle,
+			Style:         core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+			StyleFunc:     theme.Colored(colors.Text),
+		},
+	}
+	if !isDir {
+		children = append(children, theme.Textf(func() string { return state.FormatBytes(entry().Size) }, 12, ui.Regular, colors.Muted))
 	}
 	return core.View{
-		TestID: "media-archive-row-" + strconv.Itoa(i),
-		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(28)},
-		Children: []core.Node{
-			theme.Icon(icon, 14, colors.Muted),
-			core.Text{Content: e.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
-			theme.Text(size, 12, ui.Regular, colors.Muted),
-		},
+		TestIDFunc: func() string { return "media-archive-row-" + strconv.Itoa(row.Index()) },
+		Style:      core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(28)},
+		Children:   children,
 	}
 }

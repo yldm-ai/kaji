@@ -27,7 +27,7 @@ kaji cloud destroy <node>
       key_file: /home/me/.config/kaji/github-app.pem # chmod 600
   ```
 
-  `gh` on each node then has a token for the node's repositories only. It has the permissions of the app for code, pull requests, issues, workflows and checks, never for administration or secrets. With Contents: read instead, nodes cannot merge. A token ends after an hour and the daemon replaces it before, and within minutes after you change the permissions or installations of the app. The app's key stays on the daemon's computer.
+  `gh` on each node then has a token for the node's repositories only. When work opens a repository under another owner, that repository's app installation selects the next token, so its write permissions are used. It has the permissions of the app for code, pull requests, issues, workflows and checks, never for administration or secrets. With Contents: read instead, nodes cannot merge. A token ends after an hour and the daemon replaces it before, and within minutes after you change the permissions or installations of the app. The app's key stays on the daemon's computer.
 - A node has a disk of 100 GB. `kaji cloud create --disk` and `cloud_pool.disk_gb` choose another size for new nodes; at AWS and Google Cloud its price counts against the budget.
 - A node stays while it runs a session, script or terminal, has an active schedule, or holds changes, commits or stashes that exist nowhere else. Its session history is destroyed with it.
 - **Only a running daemon destroys its idle nodes.** While it is off, or cannot reach a node, the machine goes on costing money. `--idle never` turns the automatic destruction off.

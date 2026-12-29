@@ -2,10 +2,14 @@
 package browserauto
 
 import (
-	"encoding/json"
+	"bytes"
 	"fmt"
 	"strings"
 	"sync"
+
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 )
 
 const (
@@ -278,56 +282,30 @@ type Snapshot struct {
 	Refs        map[string]Fingerprint
 }
 
-const (
-	flatKindRole  uint8 = 0
-	flatKindGroup uint8 = 1
-	flatKindText  uint8 = 2
+var (
+	snapshotJSONMarshalOpts   = jsonv1.DefaultOptionsV1()
+	snapshotJSONUnmarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsonv1.ReportErrorsWithLegacySemantics(false),
+	)
+	jsonQuotePool = sync.Pool{
+		New: func() any {
+			q := &jsonQuoteBuf{}
+			q.enc = jsontext.NewEncoder(&q.buf, snapshotJSONMarshalOpts)
+			return q
+		},
+	}
 )
 
-type flatNode struct {
-	role       string
-	name       string
-	text       string
-	ref        string
-	attrStart  int32
-	attrEnd    int32
-	firstChild int32
-	nextSib    int32
-	kind       uint8
-}
-
-type flatRef struct {
-	ref string
-	fp  Fingerprint
-}
-
-type snapshotArena struct {
-	nodes []flatNode
-	attrs []string
-	refs  []flatRef
-}
-
-var snapshotArenaPool = sync.Pool{
-	New: func() any {
-		return &snapshotArena{
-			nodes: make([]flatNode, 0, 256),
-			attrs: make([]string, 0, 128),
-			refs:  make([]flatRef, 0, 64),
-		}
-	},
+type jsonQuoteBuf struct {
+	buf bytes.Buffer
+	enc *jsontext.Encoder
 }
 
 // ParseSnapshot reads SnapshotScript's result (the JSON the web view returned) and renders it as Paseo's aria-yaml text.
 func ParseSnapshot(resultJSON string) (Snapshot, error) {
-	if snap, ok, err := parseSnapshotFast(resultJSON); ok {
-		return snap, err
-	}
-	return parseSnapshotSlow(resultJSON)
-}
-
-func parseSnapshotSlow(resultJSON string) (Snapshot, error) {
 	var raw rawSnapshot
-	if err := json.Unmarshal([]byte(resultJSON), &raw); err != nil {
+	if err := jsonv2.UnmarshalRead(strings.NewReader(resultJSON), &raw, snapshotJSONUnmarshalOpts); err != nil {
 		return Snapshot{}, fmt.Errorf("parse snapshot: %w", err)
 	}
 	if raw.Marker != snapshotMarker {
@@ -341,8 +319,13 @@ func parseSnapshotSlow(resultJSON string) (Snapshot, error) {
 	if est > 0 {
 		b.Grow(est)
 	}
+	qb := jsonQuotePool.Get().(*jsonQuoteBuf)
+	defer func() {
+		qb.buf.Reset()
+		jsonQuotePool.Put(qb)
+	}()
 	hasLine := false
-	renderNodeTo(&b, &raw.Root, 0, &hasLine)
+	renderNodeTo(&b, qb, &raw.Root, 0, &hasLine)
 	text := "- document"
 	if hasLine {
 		text = b.String()
@@ -365,764 +348,6 @@ func parseSnapshotSlow(resultJSON string) (Snapshot, error) {
 	}, nil
 }
 
-type snapshotParser struct {
-	s     string
-	pos   int
-	arena *snapshotArena
-}
-
-func (p *snapshotParser) skipWS() {
-	s := p.s
-	i := p.pos
-	for i < len(s) {
-		switch s[i] {
-		case ' ', '\t', '\n', '\r':
-			i++
-		default:
-			p.pos = i
-			return
-		}
-	}
-	p.pos = i
-}
-
-func (p *snapshotParser) consumeByte(ch byte) bool {
-	s := p.s
-	i := p.pos
-	if i < len(s) {
-		c := s[i]
-		if c == ch {
-			p.pos = i + 1
-			return true
-		}
-		if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
-			p.skipWS()
-			if p.pos < len(s) && s[p.pos] == ch {
-				p.pos++
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func (p *snapshotParser) parseString() (string, bool) {
-	s := p.s
-	i := p.pos
-	if i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
-		p.skipWS()
-		i = p.pos
-	}
-	if i >= len(s) || s[i] != '"' {
-		return "", false
-	}
-	i++
-	start := i
-	rel := strings.IndexByte(s[start:], '"')
-	if rel < 0 {
-		return "", false
-	}
-	end := start + rel
-	sub := s[start:end]
-	// Fast validation of s[start:end] for unescaped control chars (< 0x20) or backslash ('\\') using 8-byte SWAR.
-	hasSpecial := false
-	k := 0
-	for ; k+8 <= len(sub); k += 8 {
-		w := uint64(sub[k]) | uint64(sub[k+1])<<8 | uint64(sub[k+2])<<16 | uint64(sub[k+3])<<24 |
-			uint64(sub[k+4])<<32 | uint64(sub[k+5])<<40 | uint64(sub[k+6])<<48 | uint64(sub[k+7])<<56
-		x := w ^ 0x5c5c5c5c5c5c5c5c
-		if (((w - 0x2020202020202020) & ^w) | ((x - 0x0101010101010101) & ^x)) & 0x8080808080808080 != 0 {
-			hasSpecial = true
-			break
-		}
-	}
-	if !hasSpecial {
-		for ; k < len(sub); k++ {
-			c := sub[k]
-			if c == '\\' || c < 0x20 {
-				hasSpecial = true
-				break
-			}
-		}
-	}
-	if !hasSpecial {
-		p.pos = end + 1
-		return sub, true
-	}
-	// Slow path: string contains escape sequences or invalid control characters.
-	j := start + k
-	for j < len(s) {
-		ch := s[j]
-		if ch == '\\' {
-			j += 2
-			continue
-		}
-		if ch == '"' {
-			var out string
-			if err := json.Unmarshal([]byte(s[start-1:j+1]), &out); err != nil {
-				return "", false
-			}
-			p.pos = j + 1
-			return out, true
-		}
-		if ch < 0x20 {
-			return "", false
-		}
-		j++
-	}
-	return "", false
-}
-
-func (p *snapshotParser) parseInt() (int, bool) {
-	s := p.s
-	i := p.pos
-	if i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
-		p.skipWS()
-		i = p.pos
-	}
-	if i >= len(s) {
-		return 0, false
-	}
-	neg := false
-	if s[i] == '-' {
-		neg = true
-		i++
-		if i >= len(s) {
-			return 0, false
-		}
-	}
-	if s[i] < '0' || s[i] > '9' {
-		return 0, false
-	}
-	if s[i] == '0' && i+1 < len(s) && s[i+1] >= '0' && s[i+1] <= '9' {
-		return 0, false
-	}
-	val := 0
-	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
-		val = val*10 + int(s[i]-'0')
-		i++
-	}
-	if i < len(s) && (s[i] == '.' || s[i] == 'e' || s[i] == 'E') {
-		return 0, false
-	}
-	p.pos = i
-	if neg {
-		return -val, true
-	}
-	return val, true
-}
-
-func (p *snapshotParser) parseBool() (bool, bool) {
-	s := p.s
-	i := p.pos
-	if i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
-		p.skipWS()
-		i = p.pos
-	}
-	if strings.HasPrefix(s[i:], "true") {
-		p.pos = i + 4
-		return true, true
-	}
-	if strings.HasPrefix(s[i:], "false") {
-		p.pos = i + 5
-		return false, true
-	}
-	return false, false
-}
-
-func (p *snapshotParser) tryNull() bool {
-	s := p.s
-	i := p.pos
-	if i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
-		p.skipWS()
-		i = p.pos
-	}
-	if i+4 <= len(s) && s[i] == 'n' && s[i:i+4] == "null" {
-		p.pos = i + 4
-		return true
-	}
-	return false
-}
-
-func (p *snapshotParser) skipValue(depth int) bool {
-	if depth > 256 {
-		return false
-	}
-	p.skipWS()
-	if p.pos >= len(p.s) {
-		return false
-	}
-	switch p.s[p.pos] {
-	case '"':
-		_, ok := p.parseString()
-		return ok
-	case '{':
-		p.pos++
-		if p.consumeByte('}') {
-			return true
-		}
-		for {
-			if _, ok := p.parseString(); !ok {
-				return false
-			}
-			if !p.consumeByte(':') || !p.skipValue(depth+1) {
-				return false
-			}
-			if p.consumeByte(',') {
-				continue
-			}
-			return p.consumeByte('}')
-		}
-	case '[':
-		p.pos++
-		if p.consumeByte(']') {
-			return true
-		}
-		for {
-			if !p.skipValue(depth + 1) {
-				return false
-			}
-			if p.consumeByte(',') {
-				continue
-			}
-			return p.consumeByte(']')
-		}
-	case 't':
-		if strings.HasPrefix(p.s[p.pos:], "true") {
-			p.pos += 4
-			return true
-		}
-		return false
-	case 'f':
-		if strings.HasPrefix(p.s[p.pos:], "false") {
-			p.pos += 5
-			return true
-		}
-		return false
-	case 'n':
-		if strings.HasPrefix(p.s[p.pos:], "null") {
-			p.pos += 4
-			return true
-		}
-		return false
-	default:
-		// Number
-		s := p.s
-		i := p.pos
-		if s[i] == '-' {
-			i++
-			if i >= len(s) {
-				return false
-			}
-		}
-		if s[i] == '0' {
-			i++
-		} else if s[i] >= '1' && s[i] <= '9' {
-			for i < len(s) && s[i] >= '0' && s[i] <= '9' {
-				i++
-			}
-		} else {
-			return false
-		}
-		if i < len(s) && s[i] == '.' {
-			i++
-			if i >= len(s) || s[i] < '0' || s[i] > '9' {
-				return false
-			}
-			for i < len(s) && s[i] >= '0' && s[i] <= '9' {
-				i++
-			}
-		}
-		if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
-			i++
-			if i < len(s) && (s[i] == '+' || s[i] == '-') {
-				i++
-			}
-			if i >= len(s) || s[i] < '0' || s[i] > '9' {
-				return false
-			}
-			for i < len(s) && s[i] >= '0' && s[i] <= '9' {
-				i++
-			}
-		}
-		p.pos = i
-		return true
-	}
-}
-
-func (p *snapshotParser) parseNode(depth int) (int32, bool) {
-	if depth > 256 {
-		return -1, false
-	}
-	if !p.consumeByte('{') {
-		return -1, false
-	}
-	idx := int32(len(p.arena.nodes))
-	p.arena.nodes = append(p.arena.nodes, flatNode{firstChild: -1, nextSib: -1})
-	if p.consumeByte('}') {
-		return idx, true
-	}
-	for {
-		key, ok := p.parseString()
-		if !ok || !p.consumeByte(':') {
-			return -1, false
-		}
-		switch key {
-		case "kind":
-			v, ok := p.parseString()
-			if !ok {
-				return -1, false
-			}
-			switch v {
-			case "group":
-				p.arena.nodes[idx].kind = flatKindGroup
-			case "text":
-				p.arena.nodes[idx].kind = flatKindText
-			default:
-				p.arena.nodes[idx].kind = flatKindRole
-			}
-		case "role":
-			v, ok := p.parseString()
-			if !ok {
-				return -1, false
-			}
-			p.arena.nodes[idx].role = v
-		case "name":
-			v, ok := p.parseString()
-			if !ok {
-				return -1, false
-			}
-			p.arena.nodes[idx].name = v
-		case "text":
-			v, ok := p.parseString()
-			if !ok {
-				return -1, false
-			}
-			p.arena.nodes[idx].text = v
-		case "ref":
-			v, ok := p.parseString()
-			if !ok {
-				return -1, false
-			}
-			p.arena.nodes[idx].ref = v
-		case "attributes":
-			if !p.tryNull() {
-				if !p.consumeByte('[') {
-					return -1, false
-				}
-				start := int32(len(p.arena.attrs))
-				if !p.consumeByte(']') {
-					for {
-						a, ok := p.parseString()
-						if !ok {
-							return -1, false
-						}
-						p.arena.attrs = append(p.arena.attrs, a)
-						if p.consumeByte(',') {
-							continue
-						}
-						if !p.consumeByte(']') {
-							return -1, false
-						}
-						break
-					}
-				}
-				p.arena.nodes[idx].attrStart = start
-				p.arena.nodes[idx].attrEnd = int32(len(p.arena.attrs))
-			}
-		case "children":
-			if !p.tryNull() {
-				if !p.consumeByte('[') {
-					return -1, false
-				}
-				if !p.consumeByte(']') {
-					var first, last int32 = -1, -1
-					for {
-						childIdx, ok := p.parseNode(depth + 1)
-						if !ok {
-							return -1, false
-						}
-						if first < 0 {
-							first = childIdx
-						} else {
-							p.arena.nodes[last].nextSib = childIdx
-						}
-						last = childIdx
-						if p.consumeByte(',') {
-							continue
-						}
-						if !p.consumeByte(']') {
-							return -1, false
-						}
-						break
-					}
-					p.arena.nodes[idx].firstChild = first
-				}
-			}
-		default:
-			if !p.skipValue(depth + 1) {
-				return -1, false
-			}
-		}
-		if p.consumeByte(',') {
-			continue
-		}
-		if !p.consumeByte('}') {
-			return -1, false
-		}
-		return idx, true
-	}
-}
-
-func (p *snapshotParser) parseFingerprint() (Fingerprint, bool) {
-	var fp Fingerprint
-	if p.tryNull() {
-		return fp, true
-	}
-	if !p.consumeByte('{') {
-		return fp, false
-	}
-	if p.consumeByte('}') {
-		return fp, true
-	}
-	for {
-		key, ok := p.parseString()
-		if !ok || !p.consumeByte(':') {
-			return fp, false
-		}
-		switch key {
-		case "role":
-			if v, ok := p.parseString(); ok {
-				fp.Role = v
-			} else {
-				return fp, false
-			}
-		case "name":
-			if v, ok := p.parseString(); ok {
-				fp.Name = v
-			} else {
-				return fp, false
-			}
-		case "tagName":
-			if v, ok := p.parseString(); ok {
-				fp.TagName = v
-			} else {
-				return fp, false
-			}
-		case "type":
-			if v, ok := p.parseString(); ok {
-				fp.Type = v
-			} else {
-				return fp, false
-			}
-		case "ariaLabel":
-			if v, ok := p.parseString(); ok {
-				fp.AriaLabel = v
-			} else {
-				return fp, false
-			}
-		default:
-			if !p.skipValue(2) {
-				return fp, false
-			}
-		}
-		if p.consumeByte(',') {
-			continue
-		}
-		return fp, p.consumeByte('}')
-	}
-}
-
-func (p *snapshotParser) parseRefs() bool {
-	if p.tryNull() {
-		return true
-	}
-	if !p.consumeByte('[') {
-		return false
-	}
-	if p.consumeByte(']') {
-		return true
-	}
-	for {
-		if !p.consumeByte('{') {
-			return false
-		}
-		var ref string
-		var fp Fingerprint
-		if !p.consumeByte('}') {
-			for {
-				key, ok := p.parseString()
-				if !ok || !p.consumeByte(':') {
-					return false
-				}
-				switch key {
-				case "ref":
-					v, ok := p.parseString()
-					if !ok {
-						return false
-					}
-					ref = v
-				case "fingerprint":
-					f, ok := p.parseFingerprint()
-					if !ok {
-						return false
-					}
-					fp = f
-				default:
-					if !p.skipValue(2) {
-						return false
-					}
-				}
-				if p.consumeByte(',') {
-					continue
-				}
-				if !p.consumeByte('}') {
-					return false
-				}
-				break
-			}
-		}
-		p.arena.refs = append(p.arena.refs, flatRef{ref: ref, fp: fp})
-		if p.consumeByte(',') {
-			continue
-		}
-		return p.consumeByte(']')
-	}
-}
-
-func renderFlatNodeTo(b *strings.Builder, a *snapshotArena, idx int32, depth int, hasLine *bool) {
-	n := &a.nodes[idx]
-	if n.kind == flatKindGroup {
-		for c := n.firstChild; c >= 0; c = a.nodes[c].nextSib {
-			renderFlatNodeTo(b, a, c, depth, hasLine)
-		}
-		return
-	}
-	if *hasLine {
-		b.WriteByte('\n')
-	}
-	*hasLine = true
-	writeIndent(b, depth)
-	if n.kind == flatKindText {
-		b.WriteString("- text: ")
-		writeJSONString(b, n.text)
-		return
-	}
-	role := n.role
-	if role == "" {
-		role = "generic"
-	}
-	b.WriteString("- ")
-	b.WriteString(role)
-	if n.name != "" {
-		b.WriteByte(' ')
-		writeJSONString(b, n.name)
-	}
-	hasAttrs := n.attrEnd > n.attrStart
-	if hasAttrs || n.ref != "" {
-		b.WriteString(" [")
-		for i := n.attrStart; i < n.attrEnd; i++ {
-			if i > n.attrStart {
-				b.WriteByte(' ')
-			}
-			b.WriteString(a.attrs[i])
-		}
-		if n.ref != "" {
-			if hasAttrs {
-				b.WriteByte(' ')
-			}
-			b.WriteString("ref=")
-			b.WriteString(n.ref)
-		}
-		b.WriteByte(']')
-	}
-	for c := n.firstChild; c >= 0; c = a.nodes[c].nextSib {
-		renderFlatNodeTo(b, a, c, depth+1, hasLine)
-	}
-}
-
-func parseSnapshotFast(resultJSON string) (Snapshot, bool, error) {
-	arena := snapshotArenaPool.Get().(*snapshotArena)
-	arena.nodes = arena.nodes[:0]
-	arena.attrs = arena.attrs[:0]
-	arena.refs = arena.refs[:0]
-	defer func() {
-		clear(arena.nodes)
-		clear(arena.attrs)
-		clear(arena.refs)
-		if cap(arena.nodes) <= 4096 && cap(arena.attrs) <= 4096 && cap(arena.refs) <= 1024 {
-			arena.nodes = arena.nodes[:0]
-			arena.attrs = arena.attrs[:0]
-			arena.refs = arena.refs[:0]
-			snapshotArenaPool.Put(arena)
-		}
-	}()
-
-	p := snapshotParser{s: resultJSON, arena: arena}
-	if !p.consumeByte('{') {
-		return Snapshot{}, false, nil
-	}
-	var (
-		marker      string
-		url         string
-		title       string
-		truncated   bool
-		nodeCount   int
-		iframeCount int
-		maxDepth    int
-		rootIdx     int32 = -1
-	)
-	if !p.consumeByte('}') {
-		for {
-			key, ok := p.parseString()
-			if !ok || !p.consumeByte(':') {
-				return Snapshot{}, false, nil
-			}
-			switch key {
-			case "marker":
-				v, ok := p.parseString()
-				if !ok {
-					return Snapshot{}, false, nil
-				}
-				marker = v
-			case "url":
-				v, ok := p.parseString()
-				if !ok {
-					return Snapshot{}, false, nil
-				}
-				url = v
-			case "title":
-				v, ok := p.parseString()
-				if !ok {
-					return Snapshot{}, false, nil
-				}
-				title = v
-			case "truncated":
-				v, ok := p.parseBool()
-				if !ok {
-					return Snapshot{}, false, nil
-				}
-				truncated = v
-			case "root":
-				if !p.tryNull() {
-					idx, ok := p.parseNode(0)
-					if !ok {
-						return Snapshot{}, false, nil
-					}
-					rootIdx = idx
-				}
-			case "refs":
-				arena.refs = arena.refs[:0]
-				if !p.parseRefs() {
-					return Snapshot{}, false, nil
-				}
-			case "stats":
-				if !p.tryNull() {
-					if !p.consumeByte('{') {
-						return Snapshot{}, false, nil
-					}
-					if !p.consumeByte('}') {
-						for {
-							sk, ok := p.parseString()
-							if !ok || !p.consumeByte(':') {
-								return Snapshot{}, false, nil
-							}
-							switch sk {
-							case "nodeCount":
-								v, ok := p.parseInt()
-								if !ok {
-									return Snapshot{}, false, nil
-								}
-								nodeCount = v
-							case "iframeCount":
-								v, ok := p.parseInt()
-								if !ok {
-									return Snapshot{}, false, nil
-								}
-								iframeCount = v
-							case "maxDepth":
-								v, ok := p.parseInt()
-								if !ok {
-									return Snapshot{}, false, nil
-								}
-								maxDepth = v
-							default:
-								if !p.skipValue(2) {
-									return Snapshot{}, false, nil
-								}
-							}
-							if p.consumeByte(',') {
-								continue
-							}
-							if !p.consumeByte('}') {
-								return Snapshot{}, false, nil
-							}
-							break
-						}
-					}
-				}
-			default:
-				if !p.skipValue(1) {
-					return Snapshot{}, false, nil
-				}
-			}
-			if p.consumeByte(',') {
-				continue
-			}
-			if !p.consumeByte('}') {
-				return Snapshot{}, false, nil
-			}
-			break
-		}
-	}
-	p.skipWS()
-	if p.pos != len(p.s) {
-		return Snapshot{}, false, nil
-	}
-	if marker != snapshotMarker {
-		return Snapshot{}, true, fmt.Errorf("parse snapshot: page returned no snapshot")
-	}
-
-	var b strings.Builder
-	est := nodeCount * 38
-	if est <= 0 {
-		est = len(arena.nodes) * 38
-	}
-	if est > maxRenderedTextLength+1024 {
-		est = maxRenderedTextLength + 1024
-	}
-	if est > 0 {
-		b.Grow(est)
-	}
-	hasLine := false
-	if rootIdx >= 0 {
-		renderFlatNodeTo(&b, arena, rootIdx, 0, &hasLine)
-	} else {
-		var zeroNode snapshotNode
-		renderNodeTo(&b, &zeroNode, 0, &hasLine)
-	}
-	text := "- document"
-	if hasLine {
-		text = b.String()
-	}
-	text, truncated = capRendered(text, truncated)
-	refs := make(map[string]Fingerprint, len(arena.refs))
-	for i := range arena.refs {
-		refs[arena.refs[i].ref] = arena.refs[i].fp
-	}
-	return Snapshot{
-		URL:         url,
-		Title:       title,
-		Text:        text,
-		Truncated:   truncated,
-		NodeCount:   nodeCount,
-		RefCount:    len(refs),
-		IframeCount: iframeCount,
-		MaxDepth:    maxDepth,
-		Refs:        refs,
-	}, true, nil
-}
-
 const indentSpaces = "                                                                "
 
 func writeIndent(b *strings.Builder, depth int) {
@@ -1136,10 +361,10 @@ func writeIndent(b *strings.Builder, depth int) {
 	}
 }
 
-func renderNodeTo(b *strings.Builder, n *snapshotNode, depth int, hasLine *bool) {
+func renderNodeTo(b *strings.Builder, qb *jsonQuoteBuf, n *snapshotNode, depth int, hasLine *bool) {
 	if n.Kind == "group" {
 		for i := range n.Children {
-			renderNodeTo(b, &n.Children[i], depth, hasLine)
+			renderNodeTo(b, qb, &n.Children[i], depth, hasLine)
 		}
 		return
 	}
@@ -1150,7 +375,7 @@ func renderNodeTo(b *strings.Builder, n *snapshotNode, depth int, hasLine *bool)
 	writeIndent(b, depth)
 	if n.Kind == "text" {
 		b.WriteString("- text: ")
-		writeJSONString(b, n.Text)
+		writeJSONString(b, qb, n.Text)
 		return
 	}
 	role := n.Role
@@ -1161,7 +386,7 @@ func renderNodeTo(b *strings.Builder, n *snapshotNode, depth int, hasLine *bool)
 	b.WriteString(role)
 	if n.Name != "" {
 		b.WriteByte(' ')
-		writeJSONString(b, n.Name)
+		writeJSONString(b, qb, n.Name)
 	}
 	if len(n.Attributes) > 0 || n.Ref != "" {
 		b.WriteString(" [")
@@ -1181,36 +406,19 @@ func renderNodeTo(b *strings.Builder, n *snapshotNode, depth int, hasLine *bool)
 		b.WriteByte(']')
 	}
 	for i := range n.Children {
-		renderNodeTo(b, &n.Children[i], depth+1, hasLine)
+		renderNodeTo(b, qb, &n.Children[i], depth+1, hasLine)
 	}
 }
 
-// jsonSafeChar marks ASCII bytes that require no escaping in encoding/json.Marshal.
-var jsonSafeChar = func() [256]bool {
-	var t [256]bool
-	for c := 0x20; c < 0x7f; c++ {
-		t[c] = true
+func writeJSONString(b *strings.Builder, qb *jsonQuoteBuf, s string) {
+	qb.buf.Reset()
+	qb.enc.Reset(&qb.buf, snapshotJSONMarshalOpts)
+	_ = qb.enc.WriteToken(jsontext.String(s))
+	out := qb.buf.Bytes()
+	if len(out) > 0 && out[len(out)-1] == '\n' {
+		out = out[:len(out)-1]
 	}
-	t['"'] = false
-	t['\\'] = false
-	t['<'] = false
-	t['>'] = false
-	t['&'] = false
-	return t
-}()
-
-// writeJSONString appends json.Marshal(s) directly to b without allocation for common ASCII strings.
-func writeJSONString(b *strings.Builder, s string) {
-	for i := 0; i < len(s); i++ {
-		if !jsonSafeChar[s[i]] {
-			raw, _ := json.Marshal(s)
-			b.Write(raw)
-			return
-		}
-	}
-	b.WriteByte('"')
-	b.WriteString(s)
-	b.WriteByte('"')
+	b.Write(out)
 }
 
 func capRendered(snapshot string, alreadyTruncated bool) (string, bool) {
@@ -1228,7 +436,7 @@ func capRendered(snapshot string, alreadyTruncated bool) (string, bool) {
 }
 
 func jsonString(s string) string {
-	b, _ := json.Marshal(s)
+	b, _ := jsonv2.Marshal(s, snapshotJSONMarshalOpts)
 	return string(b)
 }
 
@@ -1263,6 +471,6 @@ func (s *RefStore) ResolveExpression(browserID, ref string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	fpJSON, _ := json.Marshal(fp)
+	fpJSON, _ := jsonv2.Marshal(fp, snapshotJSONMarshalOpts)
 	return fmt.Sprintf("(() => { const rt = window.%s; if (!rt) return null; const r = rt.resolve(%s, %s); return r && r.ok ? r.element : null; })()", runtimeGlobal, jsonString(ref), fpJSON), true
 }

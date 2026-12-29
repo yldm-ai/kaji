@@ -50,10 +50,13 @@ type fakeFeishu struct {
 	next int
 	// plain refuses messages with formatting.
 	plain atomic.Bool
+	// deaf refuses every message for good, and refused gets its words.
+	deaf    atomic.Bool
+	refused chan string
 }
 
 func newFakeFeishu(t *testing.T) *fakeFeishu {
-	f := &fakeFeishu{events: make(chan map[string]any, 16), sent: make(chan feishuSent, 16), acks: make(chan string, 64)}
+	f := &fakeFeishu{events: make(chan map[string]any, 16), sent: make(chan feishuSent, 16), acks: make(chan string, 64), refused: make(chan string, 16)}
 	ctx, stop := context.WithCancel(context.Background())
 	mux := http.NewServeMux()
 	answer := func(w http.ResponseWriter, status int, v any) {
@@ -105,6 +108,11 @@ func newFakeFeishu(t *testing.T) *fakeFeishu {
 		_ = json.Unmarshal([]byte(in.Content), &content)
 		if out.Reply != "" && out.Reply == f.gone {
 			answer(w, http.StatusBadRequest, map[string]any{"code": 230011, "msg": "The message was withdrawn."})
+			return
+		}
+		if f.deaf.Load() {
+			f.refused <- content.Text
+			answer(w, http.StatusBadRequest, map[string]any{"code": 230028, "msg": "The messages do NOT pass the audit."})
 			return
 		}
 		if in.MsgType == "post" {

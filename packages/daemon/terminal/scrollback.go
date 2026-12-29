@@ -1,6 +1,6 @@
 package terminal
 
-import "unsafe"
+import "strings"
 
 const (
 	scrollbackChunkShift = 16
@@ -90,9 +90,22 @@ func (r *scrollbackRing) String() string {
 	if r.length == 0 {
 		return ""
 	}
-	out := make([]byte, r.length)
-	r.copyTo(out)
-	return unsafe.String(unsafe.SliceData(out), len(out))
+	var sb strings.Builder
+	sb.Grow(r.length)
+	pos := r.head
+	left := r.length
+	for left > 0 {
+		ci := pos >> scrollbackChunkShift
+		co := pos & scrollbackChunkMask
+		take := min(left, scrollbackChunkBytes-co)
+		sb.Write(r.chunks[ci][co : co+take])
+		left -= take
+		pos += take
+		if pos >= maxScrollbackBytes {
+			pos -= maxScrollbackBytes
+		}
+	}
+	return sb.String()
 }
 
 func (r *scrollbackRing) copyTo(dst []byte) {
