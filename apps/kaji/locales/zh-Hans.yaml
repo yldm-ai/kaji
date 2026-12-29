@@ -3513,6 +3513,8 @@ timelineNoPrompts:
   message: 还没有提示词
 workspaceMarkRead:
   message: 标记为已读
+workspaceMarkAllRead:
+  message: 全部标记为已读
 workspaceMarkUnread:
   message: 标记为未读
 inboxNeedsYou:
@@ -7759,6 +7761,24 @@ remoteDesktopDot:
   message: "正在被远程控制"
 remoteDesktopDotBy:
   message: "{name} 正在控制"
+remoteComputersChoose:
+  message: "选择电脑"
+remoteComputersNone:
+  message: "现在没有可以显示屏幕的电脑"
+remoteComputersMore:
+  message: "另有 {count} 台离线或没有屏幕"
+remoteComputerReady:
+  message: "可以控制"
+remoteComputerChecking:
+  message: "正在检查…"
+remoteComputerOff:
+  message: "远程控制已关闭"
+remoteComputerNeedsGrant:
+  message: "需要在电脑上授权"
+remoteComputerUnknown:
+  message: "未能确认是否可以控制"
+remoteComputerAway:
+  message: "{host} 没有响应"
 remoteDesktopDisconnect:
   message: "断开"
 remoteDesktopBeingControlled:

@@ -202,6 +202,27 @@ func TestStreamMatchesWholeTextRedaction(t *testing.T) {
 	}
 }
 
+func TestSealedColumn(t *testing.T) {
+	s, other := NewService(nil, t.TempDir()), NewService(nil, t.TempDir())
+	sealed, err := s.Seal("a", "token-0123456789")
+	if err != nil || !IsSealed(sealed) || strings.Contains(sealed, "token") {
+		t.Fatalf("sealed = %q, %v", sealed, err)
+	}
+	if got, err := s.Open("a", sealed); err != nil || got != "token-0123456789" {
+		t.Errorf("opened = %q, %v", got, err)
+	}
+	for what, open := range map[string]func() (string, error){
+		"another name": func() (string, error) { return s.Open("b", sealed) },
+		"another key":  func() (string, error) { return other.Open("a", sealed) },
+		"cut off":      func() (string, error) { return s.Open("a", sealed[:12]) },
+		"not sealed":   func() (string, error) { return s.Open("a", "token-0123456789") },
+	} {
+		if got, err := open(); !errors.Is(err, ErrUnreadable) || got != "" {
+			t.Errorf("%s: %q, %v", what, got, err)
+		}
+	}
+}
+
 func TestInternalSecretsIsolated(t *testing.T) {
 	home := t.TempDir()
 	st, err := store.Open(home)

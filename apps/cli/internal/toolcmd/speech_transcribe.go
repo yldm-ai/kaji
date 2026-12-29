@@ -31,7 +31,7 @@ func newSpeechTranscribeCmd() *cobra.Command {
 			case ".webm":
 				req.MimeType = "audio/webm"
 			default:
-				return fmt.Errorf("%s is neither a .wav nor a .webm file", args[0])
+				return fmt.Errorf("%s is neither a .wav nor a .webm file; kaji video reads other recordings", args[0])
 			}
 			data, err := os.ReadFile(args[0])
 			if err != nil {

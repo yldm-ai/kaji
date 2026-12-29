@@ -35,6 +35,8 @@ type Picture struct {
 	// Draw makes what is drawn rather than read, as a diagram or a wide table, at its own size, and Copy copies it.
 	Draw func(cx *core.Scope) core.Node
 	Copy func(cx *core.Scope)
+	// Export makes a file of what is drawn, as SVG or else as PNG. It is nil where no file can be had.
+	Export func(cx *core.Scope, svg bool, done func(data []byte, err error))
 }
 
 // PictureShow is what the picture viewer shows: Pictures in their order, beginning at At.
@@ -201,7 +203,7 @@ func (s *AppState) OpenFolderPicture(rel string, data []byte) {
 			switch {
 			case e.Path == rel:
 				among = append(among, p)
-			case !e.IsDir && e.Size <= protocol.MaxFileDownloadBytes && pictureFile(e.Name):
+			case !e.IsDir && e.Size <= protocol.MaxPictureFileBytes && pictureFile(e.Name):
 				among = append(among, Picture{Name: e.Name, Path: e.Path, Cwd: p.Cwd})
 			}
 		}
@@ -236,7 +238,7 @@ func (s *AppState) LoadPicture(ctx context.Context, p Picture) ([]byte, error) {
 	if cl == nil {
 		return nil, errNotConnected
 	}
-	return cl.DownloadFile(ctx, p.Cwd, PathInFolder(p.Cwd, p.Path))
+	return cl.DownloadPictureFile(ctx, p.Cwd, PathInFolder(p.Cwd, p.Path))
 }
 
 // PathInFolder is p as every host names a file of the folder cwd. A task started from Home names its files by their full path, which a file of another folder keeps, such as a further one of the workspace.

@@ -467,6 +467,9 @@ func (d *Daemon) workspaceLastActivity(ws protocol.Workspace) time.Time {
 func (d *Daemon) evaluateWorkspace(ctx context.Context, cc cleanupContext, ws protocol.Workspace, mode cleanupMode, now time.Time) (cleanupInput, cleanupVerdict, protocol.WorkspaceCleanupRules) {
 	rules, source := cc.rules(ws)
 	in := d.cleanupEvidence(ctx, cc, ws)
+	if mode.gc {
+		mode.lowDisk = d.gcLowAt(d.cfgMgr.Config().GC, ws.Cwd)
+	}
 	v := evaluateCleanup(in, rules, source, now, mode)
 	if v.action == protocol.CleanupDelete && !mode.force {
 		nested := d.git.NestedRepositories(ctx, ws.Cwd)

@@ -12,6 +12,8 @@ A build of all platforms and its checks need a few gigabytes for a while. When t
 - **Below that the rollout waits.** It looks again every 30 seconds, says once that it waits and once when there is room again. The commit is not marked as failed, and stopping the service ends the wait.
 - **Only the next build waits, and the watch goes on.** Hosts that were busy or out of reach still get the last build, `kaji rollout now` and later merges are noticed, and what is built once there is room is the newest commit.
 - **A build that exists already is handed out without looking at the disk**, since that needs no room to speak of.
+- **The checks look again before they compile, before each test program and before each repetition.** They run for minutes after the build began, and what another program writes meanwhile made tests fail with "no space left on device". They wait with the same limit and the same line in the log. What the check and the build beside it wrote themselves counts as free, since it goes when they end.
+- **A check gives up its wait after 10 minutes, and at once when something newer was merged.** It began already, so it holds the watch up. The commit is not marked as failed: it stays pending, waits like one that is not built yet, and gives way to the newer one. Packages whose tests passed do not run again. `kaji rollout now` stays with its commit.
 - **When the free space cannot be read, nothing waits.**
 
 ## Alternatives considered
@@ -23,11 +25,13 @@ A build of all platforms and its checks need a few gigabytes for a while. When t
 ## Consequences
 
 - On a disk that stays full, no new version goes out until somebody makes room. The log says so, and `kaji rollout status` names the disk when a release waits for its other platforms.
-- The limit is looked at before the work begins. Something else can still fill the disk while a build runs.
+- Something else can still fill the disk while a program compiles or a test runs. A test is repeated once there is room, a build or `go vet` fails.
+- While a check waits, hosts that were busy do not get the last build, for 10 minutes at most.
 - `.check-*` folders of a program that was stopped need nothing new: every start of `kaji rollout watch` or `now` removes them already (`Source.Sweep`).
 
 ## Verification
 
 - `TestAShortDiskHoldsOnlyTheNextBuildBack` has a host take the last build, a later merge and a request while the disk is short.
 - `TestBuildWaitsForFreeSpace` lets the free space rise past the limit, counts what is logged, and covers a disk that cannot be asked, a build that exists already and a service that is stopped while it waits.
+- `TestCheckWaitsForFreeSpace` has the disk run short before something is compiled, before a test and before its repetition, and ends a wait by a stop, by time and by a newer commit. `TestACheckWithoutRoomKeepsTheCommit` has the watch go on with the newer commit, and a single rollout stay with its own.
 - `TestRolloutWatchDefaultsAndFlagValidation` covers the default and a negative number.
