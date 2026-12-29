@@ -246,11 +246,11 @@ func workbenchGroups(cx *core.Scope, app *state.AppState) core.Node {
 				}
 				return core.Style{Color: colors.Muted(), Hover: &core.Style{Background: colors.Hover(), Color: colors.Text()}}
 			},
-			Children: []core.Node{core.Text{ContentFunc: func() string { return title(cx) }, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: ui.Semibold}}},
+			Children: []core.Node{core.Text{ContentFunc: func() string { return title(cx) }, MaxLines: 1, Style: core.Style{FontSize: 11, FontWeight: ui.Semibold}}},
 		}
 	}
-	return core.View{Style: core.Style{Direction: core.Row, Gap: 4, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink, Padding: core.Edges{Top: 1, Right: 10, Bottom: 4, Left: 10}}, Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2, Padding: core.Symmetric(2, 2), CornerRadius: 8}, StyleFunc: func() core.Style { return core.Style{Background: ui.Alpha(colors.Text(), 0.05)} }, Children: []core.Node{
+	return core.View{Style: core.Style{Direction: core.Row, Gap: 2, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink, Padding: core.Edges{Top: 1, Right: 8, Bottom: 4, Left: 8}}, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Padding: core.Symmetric(2, 2), CornerRadius: 8}, StyleFunc: func() core.Style { return core.Style{Background: ui.Alpha(colors.Text(), 0.05)} }, Children: []core.Node{
 			tab(state.SidebarGroupProject, locales.BoardProject, locales.ShellGroupByProject),
 			tab(state.SidebarGroupStatus, locales.DaemonStatus, locales.ShellGroupByStatus),
 			tab(state.SidebarGroupTimeline, locales.InboxSnoozeTime, locales.ShellGroupByTime),
@@ -265,7 +265,7 @@ func workbenchGroups(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			return motion.Button{TestID: "sidebar-quick-fold", LabelFunc: label, Tooltip: core.Text{ContentFunc: label},
 				OnPress:   func(core.PressEvent) { app.Shell.FoldProjects(!core.Untracked(cx, folded)) },
-				Style:     core.Style{Height: core.Pt(28), Width: core.Pt(26), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 7},
+				Style:     core.Style{Height: core.Pt(28), Width: core.Pt(22), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 7},
 				StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
 				Children: []core.Node{core.Icon{SVGFunc: func() *core.SVG {
 					if folded() {
