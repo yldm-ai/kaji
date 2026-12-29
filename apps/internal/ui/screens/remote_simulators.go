@@ -99,8 +99,8 @@ func remoteSimulatorItem(cx *core.Scope, rd *state.RemoteDesktopState, sim func(
 	endpointDetail := func() string {
 		s := sim()
 		var parts []string
-		if s.ADBAddr != "" {
-			parts = append(parts, "ADB "+s.ADBAddr)
+		if addr := rd.Simulators.ADBAddr(s); addr != "" {
+			parts = append(parts, "ADB "+addr)
 		}
 		if url := rd.Simulators.WebURL(s); url != "" {
 			parts = append(parts, url)

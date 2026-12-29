@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"net"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -72,6 +73,14 @@ func (s *SimulatorsState) WebURL(sim protocol.RemoteSimulator) string {
 		return ""
 	}
 	return sim.WebURL
+}
+
+// ADBAddr is where adb reaches sim, "" where that would lead nowhere: a loopback address is local to the computer the daemon runs on (tracked).
+func (s *SimulatorsState) ADBAddr(sim protocol.RemoteSimulator) string {
+	if host, _, err := net.SplitHostPort(sim.ADBAddr); err == nil && loopbackName(host) && !s.rd.app.LocalProviderHost() {
+		return ""
+	}
+	return sim.ADBAddr
 }
 
 // Open shows a simulator, starting it first if it does not run.
