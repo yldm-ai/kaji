@@ -13,6 +13,7 @@ On macOS the daemon watched workspaces with fsnotify, whose kqueue opens every f
 - Every topmost folder has a stream of its own that serves the folders added below it and ends with the last of them. A stream is never replaced.
 - Events carry real paths. They are mapped back to the names under which the folder was added, so a workspace opened through a link such as `/tmp` works.
 - The flags of FSEvents add up over several changes of a path. Whether it came or went is read from the disk.
+- The events arrive in a run loop on a thread of the daemon's own, and streams are started and ended there too. The first version used a dispatch queue, whose threads belong to the system. macOS lets no signal reach those. Go counts the signals with which it interrupts its threads and waits for all of them before `syscall.Exec`, so a daemon that had seen a few events hung forever when it was to change its version, on three computers at the first update after it.
 - FSEvents does not tell that the topmost folder itself is gone. The watcher looks every two seconds.
 - Where the system lost events, the watched folders concerned are reported as created, which makes the workspace watcher walk them again.
 
@@ -22,6 +23,7 @@ A workspace may have 20,000 folders with FSEvents, which bounds the memory when 
 
 ## Alternatives considered
 
+- **`FSEventStreamSetDispatchQueue`**, which Apple recommends over the run loop: see above.
 - **`sgtdi/fswatcher`**: its FSEvents part needs cgo.
 - **`ironpark/fswatch`**: it uses `purego` too, but was first published this month and has no known users. The part of it that keeps no list of all files only names the topmost folder and not what changed there, which the watcher needs to follow new folders.
 - **`fsnotify/fsevents`**: needs cgo.
@@ -36,7 +38,11 @@ A workspace may have 20,000 folders with FSEvents, which bounds the memory when 
 - The choice holds until the daemon starts again. When the system service becomes slow later, changes show with the rescan every 30 seconds at the latest.
 - A change of a file that was created shortly before can be reported as a new file once more. The workspace is then reported although its status is the same.
 
+- `FSEventStreamScheduleWithRunLoop` is marked as deprecated since macOS 13. Should a later macOS lose it, `fsevents.New` fails and the daemon keeps to kqueue.
+- Whatever else may hang the change of the version: after a minute the daemon ends (`selfupdate.replaceProgram`), and launchd or systemd starts it again.
+
 ## Verification
 
+- `TestAProgramThatWatchedCanBeReplaced` starts a program that watches, collects garbage all the time and replaces itself. With the dispatch queue it hung each time.
 - The tests of `internal/fsevents` with and without cgo, on Apple silicon and Intel. They are skipped on a computer whose FSEvents come late.
 - `TestWorkspaceWatcherOpensNoFilesOnMacOS`, `TestWorkspaceWatcherLeavesAnIgnoredBuildAlone`, and the existing tests of the watcher, which run with FSEvents on macOS now. Those of the budget and of the daemon's own database still use kqueue.
