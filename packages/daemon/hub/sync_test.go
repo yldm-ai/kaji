@@ -187,6 +187,12 @@ func TestPlanSyncOnADiskThatIgnoresHowLettersAreComposed(t *testing.T) {
 			t.Errorf("a link in the place of a folder: %+v %v", res, err)
 		}
 	}
+	// A name that starts with a mark does not change the one before it.
+	for _, folds := range []bool{true, false} {
+		if res, err := plan(man(folds, composed, "\u0323\u00e9"), man(folds, decomposed, "\u0323e\u0301"), false); err != nil || len(res.Updated) != 2 || len(res.Copied) != 0 {
+			t.Errorf("a name that starts with a mark, on a disk that folds case %v: %+v %v", folds, res, err)
+		}
+	}
 	if res, err := plan(man(true, "stra\u00dfe"), man(true, "STRASSE"), false); err != nil || len(res.Updated) != 1 {
 		t.Errorf("a letter that folds to two: %+v %v", res, err)
 	}
