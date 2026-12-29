@@ -48,7 +48,7 @@ kaji-cli control follow                                                         
 kaji-cli control follow --cursor ~/manager.cursor --json                          # the whole event; each reader has its own cursor
 ```
 
-The daemon of this computer asks whichever computer has the control now, which answers as soon as something happens. When the control moves, the command goes on with the new control computer, which also tells of the sessions that wait for an answer already. What happened while the command was away it gets when it is back, for up to three days. stderr says which computer the events are from, and why there are none when it cannot be reached.
+The daemon of this computer asks whichever computer has the control now, which answers as soon as something happens. When the control moves, the command goes on with the new control computer, which also tells of the sessions that wait for an answer already. What happened while the command was away it gets when it is back, for up to three days. stderr says which computer the events are from, and why there are none when it cannot be reached. A cloud node does not know the fleet it works for, so run the command on another computer.
 
 With `--file` it reads the file of a receiver on this computer instead. That file gets nothing more of the fleet once another computer has the control: its last event is `control.moved`. Use the command without `--file` then. For a file, prefer it to `tail -f`, which prints old lines again when it starts:
 

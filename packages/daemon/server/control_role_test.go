@@ -334,6 +334,8 @@ func TestTheFormerControlComputerTellsItsReceiver(t *testing.T) {
 			// Later changes of the hosts say it no second time.
 			d[0].control.hostsChanged()
 			d[0].control.tick(time.Now())
+			// What happens on this computer itself goes to the new control computer only.
+			d[0].asks("later")
 			waitFor(t, 5*time.Second, "the events to be delivered", func() bool { return d[0].control.sender.Delivery().Waiting == 0 })
 			n := 0
 			for _, body := range recv.bodies() {
@@ -341,6 +343,9 @@ func TestTheFormerControlComputerTellsItsReceiver(t *testing.T) {
 			}
 			if n != 1 {
 				t.Errorf("told %d times", n)
+			}
+			if last := recv.bodies()[len(recv.bodies())-1]; !strings.Contains(last, `"type":"control.moved"`) {
+				t.Errorf("after the move came %s", last)
 			}
 		})
 	}
@@ -380,6 +385,18 @@ func TestALinkIsNotPassedOn(t *testing.T) {
 	var fleet protocol.FleetStatus
 	if err := link.Call(t.Context(), protocol.MsgFleetStatusReq, nil, &fleet); err != nil || len(fleet.Nodes) != 1 {
 		t.Errorf("a link was answered with %+v, %v", fleet, err)
+	}
+}
+
+// A host that is not told of the fleet, as a cloud node, does not advise to make it a control center: that would follow only itself.
+func TestAHostOutsideTheFleetNamesWhereToRead(t *testing.T) {
+	d := startFleet(t, 1)[0]
+	if _, err := d.cl.ControlEvents(t.Context(), protocol.ControlEventsRequest{}); err == nil || !strings.Contains(err.Error(), "control_center.enabled") {
+		t.Errorf("alone: %v", err)
+	}
+	dialTestClient(t, t.Context(), client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI, ClientName: "Kaji host link"}, client.EventHandlers{})
+	if _, err := d.cl.ControlEvents(t.Context(), protocol.ControlEventsRequest{}); err == nil || strings.Contains(err.Error(), "control_center.enabled") || !strings.Contains(err.Error(), "on the control computer") {
+		t.Errorf("as a host of another computer: %v", err)
 	}
 }
 

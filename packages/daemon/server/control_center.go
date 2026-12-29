@@ -40,7 +40,7 @@ const (
 )
 
 var (
-	errNoControlCenter  = errors.New("this daemon is not a control center; set control_center.enabled to true in its config.yaml")
+	errNoControlCenter  = errors.New("this daemon is not a control center")
 	errNoControlWebhook = errors.New("the control center has no webhook; set control_center.webhook_url in its config.yaml")
 )
 
@@ -252,16 +252,19 @@ func (c *controlCenter) close() {
 
 // wants reports whether anybody is told of events of this type: the webhook, or those who read the journal.
 func (c *controlCenter) wants(eventType string) bool {
-	return c.sender.Wants(eventType) || c.config().Reports(eventType) && c.d.isControl()
+	return c.d.isControl() && (c.sender.Wants(eventType) || c.config().Reports(eventType))
 }
 
-// emit sends ev to the webhook and keeps it for those who read the events here.
+// emit sends ev to the webhook and keeps it for those who read the events here. A computer without the role sends nothing: control.moved was the last event there, and its own ones would make the file of its receiver look as if the fleet still reported to it.
 func (c *controlCenter) emit(ev protocol.HookEvent) {
+	if !c.d.isControl() {
+		return
+	}
 	if ev.ID == "" {
 		ev.ID, ev.Time = uuid.NewString(), time.Now().UTC()
 	}
 	ev.ServerID = cmp.Or(ev.ServerID, c.local.serverID)
-	if c.config().Reports(ev.Type) && c.d.isControl() {
+	if c.config().Reports(ev.Type) {
 		c.journal.Add(ev)
 	}
 	c.sender.Emit(ev)
