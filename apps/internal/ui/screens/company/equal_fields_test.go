@@ -11,6 +11,7 @@ func TestEqualityLooksAtEveryField(t *testing.T) {
 	fieldcheck.EveryField(t, EqualCheckoutStatusPtr)
 	fieldcheck.EveryField(t, equalCICheck)
 	fieldcheck.EveryField(t, equalControlEmployee)
+	fieldcheck.EveryField(t, EqualStudioEmployeePtr)
 	fieldcheck.EveryField(t, equalForgeInfoPtr)
 	fieldcheck.EveryField(t, EqualHomeDispatch)
 	fieldcheck.EveryField(t, EqualHomeProject)

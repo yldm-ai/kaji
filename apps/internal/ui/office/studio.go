@@ -1,10 +1,12 @@
 package office
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/apps/internal/ui/officefloor"
@@ -4254,29 +4256,115 @@ type officeEmployee struct {
 	item      protocol.BotItem
 }
 
+type rosterOrderKey struct {
+	idx  int
+	sec  int64
+	nsec int32
+}
+
+type rosterEntry struct {
+	key     string
+	name    string
+	seat    int
+	itemIdx int
+	prio    int
+}
+
+type officeRosterScratch struct {
+	order    []rosterOrderKey
+	entries  []rosterEntry
+	byKey    map[string]int
+	replaced map[string]struct{}
+}
+
+var officeRosterPool = sync.Pool{
+	New: func() any {
+		return &officeRosterScratch{
+			byKey:    make(map[string]int, 128),
+			replaced: make(map[string]struct{}, 16),
+		}
+	},
+}
+
 // Each entry opens its latest live conversation, including people between assignments who no longer have a visible desk.
 func officeRoster(items []protocol.BotItem, bots []protocol.Bot) []officeEmployee {
-	list := companydata.OfficeItems(items, "")
-	staff := make(map[string]officeEmployee, len(bots)+len(list))
+	sc := officeRosterPool.Get().(*officeRosterScratch)
+	defer func() {
+		clear(sc.byKey)
+		clear(sc.replaced)
+		clear(sc.entries)
+		sc.order = sc.order[:0]
+		sc.entries = sc.entries[:0]
+		officeRosterPool.Put(sc)
+	}()
+
+	order := sc.order[:0]
+	hasReplaced := false
+	replaced := sc.replaced
+	for i := range items {
+		it := &items[i]
+		st := it.Studio
+		if st == nil {
+			continue
+		}
+		order = append(order, rosterOrderKey{idx: i, sec: it.CreatedAt.Unix(), nsec: int32(it.CreatedAt.Nanosecond())})
+		if st.Previous != "" && st.QueuedAt == nil {
+			replaced[st.Previous] = struct{}{}
+			hasReplaced = true
+		}
+	}
+	sc.order = order
+	if len(order) > 1 {
+		slices.SortFunc(order, func(a, b rosterOrderKey) int {
+			if a.sec != b.sec {
+				if b.sec < a.sec {
+					return -1
+				}
+				return 1
+			}
+			if a.nsec != b.nsec {
+				if b.nsec < a.nsec {
+					return -1
+				}
+				return 1
+			}
+			if c := strings.Compare(items[b.idx].ID, items[a.idx].ID); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.idx, b.idx)
+		})
+	}
+	entries := sc.entries[:0]
+	byKey := sc.byKey
 	for i := range bots {
 		b := &bots[i]
-		staff[b.ID] = officeEmployee{key: b.ID, name: b.Name}
+		if idx, exists := byKey[b.ID]; exists {
+			entries[idx] = rosterEntry{key: b.ID, name: b.Name, itemIdx: -1}
+		} else {
+			byKey[b.ID] = len(entries)
+			entries = append(entries, rosterEntry{key: b.ID, name: b.Name, itemIdx: -1})
+		}
 	}
-	// A replaced failure is history. Rank it alongside closed work so the latest assignment wins.
-	queue := companydata.OfficeQueue(list)
-	priority := make(map[string]int, len(queue))
-	for i := range queue {
-		priority[queue[i].ID] = companydata.OfficePriorityPtr(&queue[i])
-	}
-	for i := range list {
-		it := &list[i]
+	for _, okKey := range order {
+		itemIdx := okKey.idx
+		it := &items[itemIdx]
 		st := it.Studio
-		itPrio := priority[it.ID]
+		itPrio := companydata.OfficePriorityPtr(it)
+		if itPrio < 0 {
+			itPrio = 0
+		} else if itPrio > 0 && hasReplaced && st.Phase == "stopped" {
+			if _, rep := replaced[it.ID]; rep {
+				itPrio = 0
+			}
+		}
 		for n := 0; n <= len(st.Hires); n++ {
 			name := st.Lead
 			if n > 0 {
 				h := &st.Hires[n-1]
-				if st.NativeSwarm && (it.Status == protocol.BotItemClosed || st.Phase == "returned") && strings.HasPrefix(h.EmployeeID, it.ID+"-member-") {
+				if st.NativeSwarm && (it.Status == protocol.BotItemClosed || st.Phase == "returned") &&
+					len(h.EmployeeID) >= len(it.ID)+len("-member-") &&
+					strings.HasPrefix(h.EmployeeID, it.ID) &&
+					strings.HasPrefix(h.EmployeeID[len(it.ID):], "-member-") {
 					continue
 				}
 				if h.SessionID == "" && len(st.Tasks) == 0 {
@@ -4288,22 +4376,35 @@ func officeRoster(items []protocol.BotItem, bots []protocol.Bot) []officeEmploye
 			if key == "" {
 				continue
 			}
-			if prev, exists := staff[key]; exists && prev.item.Studio != nil && priority[prev.item.ID] >= itPrio {
-				continue
+			if idx, exists := byKey[key]; exists {
+				if entries[idx].itemIdx >= 0 && entries[idx].prio >= itPrio {
+					continue
+				}
+				entries[idx] = rosterEntry{key: key, name: name, seat: n, itemIdx: itemIdx, prio: itPrio}
+			} else {
+				byKey[key] = len(entries)
+				entries = append(entries, rosterEntry{key: key, name: name, seat: n, itemIdx: itemIdx, prio: itPrio})
 			}
-			staff[key] = officeEmployee{key, name, n, *it}
 		}
 	}
-	out := make([]officeEmployee, 0, len(staff))
-	for _, person := range staff {
-		out = append(out, person)
+	sc.entries = entries
+	if len(entries) > 1 {
+		slices.SortFunc(entries, func(a, b rosterEntry) int {
+			if a.name == b.name {
+				return strings.Compare(a.key, b.key)
+			}
+			return strings.Compare(a.name, b.name)
+		})
 	}
-	slices.SortFunc(out, func(a, b officeEmployee) int {
-		if a.name == b.name {
-			return strings.Compare(a.key, b.key)
+	out := make([]officeEmployee, len(entries))
+	for i := range entries {
+		e := &entries[i]
+		if e.itemIdx >= 0 {
+			out[i] = officeEmployee{key: e.key, name: e.name, seat: e.seat, item: items[e.itemIdx]}
+		} else {
+			out[i] = officeEmployee{key: e.key, name: e.name}
 		}
-		return strings.Compare(a.name, b.name)
-	})
+	}
 	return out
 }
 

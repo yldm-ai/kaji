@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -225,32 +226,92 @@ func underCollapsedIdx(idx int, list []protocol.Workspace, byID map[string]int, 
 	return false
 }
 
+type descendantScratch struct {
+	head  map[string]int
+	tail  map[string]int
+	next  []int
+	seen  map[string]struct{}
+	queue []string
+}
+
+var descendantScratchPool = sync.Pool{
+	New: func() any {
+		return &descendantScratch{
+			head: make(map[string]int, 32),
+			tail: make(map[string]int, 32),
+			seen: make(map[string]struct{}, 32),
+		}
+	},
+}
+
 // WorkspaceDescendantIDs lists the active workspaces nested, at any depth, under the workspaces ids, leaving out ids themselves.
 func WorkspaceDescendantIDs(all []protocol.Workspace, ids []string) []string {
-	kids := map[string][]string{}
-	for _, w := range all {
-		if !w.Archived && w.ParentWorkspaceID != "" {
-			kids[w.ParentWorkspaceID] = append(kids[w.ParentWorkspaceID], w.ID)
+	if len(ids) == 0 || len(all) == 0 {
+		return nil
+	}
+	hasNested := false
+	for i := range all {
+		if !all[i].Archived && all[i].ParentWorkspaceID != "" {
+			hasNested = true
+			break
 		}
 	}
-	seen := map[string]bool{}
+	if !hasNested {
+		return nil
+	}
+	sc := descendantScratchPool.Get().(*descendantScratch)
+	defer func() {
+		clear(sc.head)
+		clear(sc.tail)
+		clear(sc.seen)
+		clear(sc.queue)
+		sc.queue = sc.queue[:0]
+		descendantScratchPool.Put(sc)
+	}()
+	if cap(sc.next) < len(all) {
+		sc.next = make([]int, len(all))
+	} else {
+		sc.next = sc.next[:len(all)]
+	}
+	head, tail, next := sc.head, sc.tail, sc.next
+	for i := range all {
+		w := &all[i]
+		if w.Archived || w.ParentWorkspaceID == "" {
+			continue
+		}
+		next[i] = -1
+		if t, ok := tail[w.ParentWorkspaceID]; ok {
+			next[t] = i
+			tail[w.ParentWorkspaceID] = i
+		} else {
+			head[w.ParentWorkspaceID] = i
+			tail[w.ParentWorkspaceID] = i
+		}
+	}
+	seen := sc.seen
+	queue := sc.queue[:0]
 	for _, id := range ids {
-		seen[id] = true
+		seen[id] = struct{}{}
+		if _, hasKids := head[id]; hasKids {
+			queue = append(queue, id)
+		}
 	}
 	var out []string
-	queue := append([]string(nil), ids...)
-	for len(queue) > 0 {
-		id := queue[0]
-		queue = queue[1:]
-		for _, k := range kids[id] {
-			if seen[k] {
+	for qi := 0; qi < len(queue); qi++ {
+		id := queue[qi]
+		for ci, ok := head[id]; ok && ci >= 0; ci = next[ci] {
+			k := all[ci].ID
+			if _, visited := seen[k]; visited {
 				continue
 			}
-			seen[k] = true
+			seen[k] = struct{}{}
 			out = append(out, k)
-			queue = append(queue, k)
+			if _, hasKids := head[k]; hasKids {
+				queue = append(queue, k)
+			}
 		}
 	}
+	sc.queue = queue
 	return out
 }
 

@@ -345,6 +345,15 @@ func (m *SearchMatcher) Matches(fields ...string) bool {
 	return false
 }
 
+// Matches1 is a non-variadic fast path for 1 field.
+func (m *SearchMatcher) Matches1(a string) bool {
+	if m.Empty() {
+		return true
+	}
+	st := m.newState()
+	return st.feed(a)
+}
+
 // Matches3 is a non-variadic fast path for 3 fields.
 func (m *SearchMatcher) Matches3(a, b, c string) bool {
 	if m.Empty() {
@@ -375,6 +384,31 @@ func (m *SearchMatcher) MatchesSession(a *protocol.SessionSnapshot) bool {
 	}
 	st := m.newState()
 	return st.feedSession(a)
+}
+
+// MatchSessionDetail checks MatchesSession in one pass and reports which field matched for single-term queries (1=Title, 2=LastUserText, 3=LastAssistantText, 0=other/multi-term).
+func (m *SearchMatcher) MatchSessionDetail(a *protocol.SessionSnapshot) (matched bool, singleField uint8) {
+	if m.Empty() {
+		return true, 0
+	}
+	st := m.newState()
+	if len(m.terms()) == 1 {
+		if st.feed(a.Title) {
+			return true, 1
+		}
+		if st.feed(a.Provider) || st.feed(a.Model) || st.feed(a.ProfileName) {
+			// Check whether LastUserText or LastAssistantText also contains the term only if caller asks for excerpt.
+			return true, 0
+		}
+		if st.feed(a.LastUserText) {
+			return true, 2
+		}
+		if st.feed(a.LastAssistantText) {
+			return true, 3
+		}
+		return false, 0
+	}
+	return st.feedSession(a), 0
 }
 
 func (m *SearchMatcher) matchesWorkspaceIndexed(w *protocol.Workspace, projectName string, sessions []protocol.SessionSnapshot, wsSpan map[string]idxSpan, nextIdx []int) bool {

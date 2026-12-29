@@ -329,3 +329,55 @@ func BenchmarkDrawWall(b *testing.B) {
 		}
 	}
 }
+
+func TestPass18OfficeRosterAndWallRowsParity(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	t.Cleanup(cx.Dispose)
+	now := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	items, bots, _ := seedStudioItems(40, now)
+	// Add a replaced stopped item and a NativeSwarm closed item to exercise all branches.
+	items = append(items,
+		protocol.BotItem{
+			ID: "item-stopped", BotID: "bot-00", Status: protocol.BotItemWaiting, CreatedAt: now.Add(-10 * time.Minute), UpdatedAt: now.Add(-10 * time.Minute),
+			Studio: &protocol.StudioMission{Phase: "stopped", Room: "engineering", Lead: "Lead0"},
+		},
+		protocol.BotItem{
+			ID: "item-retry", BotID: "bot-00", Status: protocol.BotItemInProgress, CreatedAt: now.Add(-1 * time.Minute), UpdatedAt: now.Add(-1 * time.Minute),
+			Studio: &protocol.StudioMission{Phase: "building", Room: "engineering", Lead: "Lead0", Previous: "item-stopped"},
+		},
+		protocol.BotItem{
+			ID: "item-swarm", BotID: "bot-01", Status: protocol.BotItemClosed, CreatedAt: now.Add(-2 * time.Minute), UpdatedAt: now.Add(-2 * time.Minute),
+			Studio: &protocol.StudioMission{
+				Phase: "review", Room: "engineering", Lead: "Lead1", NativeSwarm: true,
+				Hires: []protocol.StudioHire{{EmployeeID: "item-swarm-member-1", Name: "TempMember", SessionID: "se-temp"}},
+			},
+		},
+	)
+	roster := officeRoster(items, bots)
+	for _, r := range roster {
+		if r.key == "item-swarm-member-1" {
+			t.Fatalf("closed NativeSwarm member should be excluded from roster: %+v", r)
+		}
+		if r.key == "bot-00" && r.item.ID != "item-retry" {
+			t.Fatalf("bot-00 should pick item-retry over replaced item-stopped, got %s", r.item.ID)
+		}
+	}
+	projName := func(id string) string { return id }
+	roomName := func(id string, _ int) string { return id }
+	for _, mode := range []int{1, 2, 3, 5} {
+		rows := wallRows(cx, items, mode, projName, roomName)
+		if len(rows) == 0 {
+			t.Fatalf("wallRows mode=%d returned empty", mode)
+		}
+		if mode != 5 {
+			seenUnblocked := false
+			for i, r := range rows {
+				if !r.blocked {
+					seenUnblocked = true
+				} else if seenUnblocked {
+					t.Fatalf("mode=%d row %d blocked after unblocked", mode, i)
+				}
+			}
+		}
+	}
+}

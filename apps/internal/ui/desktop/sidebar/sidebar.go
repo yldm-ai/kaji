@@ -636,28 +636,59 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		return colors.Faint()
 	}
 
-	lead := core.Dynamic(func(cx *core.Scope) core.Node {
-		if lv.modHeld() {
-			if n := lv.idx.JumpHint(wsID); n > 0 {
-				return core.Text{
-					TestID:  "ws-row-hint-" + strconv.Itoa(n),
-					Content: strconv.Itoa(n),
-					Style:   core.Style{Width: core.Pt(14), FontSize: 11.5, FontFamily: ui.Mono, FontWeight: core.FontWeightSemibold, TextAlign: core.TextAlignCenter},
-					StyleFunc: func() core.Style {
-						return core.Style{Color: colors.Accent()}
-					},
-				}
-			}
+	pickedTestID := "ws-picked-" + wsID
+	statusTestID := "ws-status-" + wsID
+	hintNum := core.NewMemo(cx, func() int {
+		if !lv.modHeld() {
+			return 0
 		}
-		if isPicked() {
+		return lv.idx.JumpHint(wsID)
+	}).Get
+	lead := core.Show{
+		When: func() bool { return hintNum() > 0 },
+		Then: func(cx *core.Scope) core.Node {
+			return core.Text{
+				TestIDFunc:  func() string { return "ws-row-hint-" + strconv.Itoa(hintNum()) },
+				ContentFunc: func() string { return strconv.Itoa(hintNum()) },
+				Style:       core.Style{Width: core.Pt(14), FontSize: 11.5, FontFamily: ui.Mono, FontWeight: core.FontWeightSemibold, TextAlign: core.TextAlignCenter},
+				StyleFunc: func() core.Style {
+					return core.Style{Color: colors.Accent()}
+				},
+			}
+		},
+		Else: func(cx *core.Scope) core.Node {
 			return core.View{
-				TestID:   "ws-picked-" + wsID,
-				Style:    core.Style{Width: core.Pt(14), AlignItems: core.AlignCenter, FlexShrink: core.NoShrink},
-				Children: []core.Node{theme.Icon(lucide.SquareCheck, 14, colors.Accent)},
+				TestIDFunc: func() string {
+					if isPicked() {
+						return pickedTestID
+					}
+					return statusTestID
+				},
+				LabelFunc: func() string {
+					if isPicked() {
+						return ""
+					}
+					return theme.AttentionLabel(cx, kind())
+				},
+				Style: core.Style{Width: core.Pt(14), AlignItems: core.AlignCenter, FlexShrink: core.NoShrink},
+				Children: []core.Node{core.Icon{
+					SVGFunc: func() *core.SVG {
+						if isPicked() {
+							return lucide.SquareCheck()
+						}
+						return theme.AttentionGlyph(kind())()
+					},
+					Style: core.Style{FlexShrink: core.NoShrink},
+					StyleFunc: func() core.Style {
+						if isPicked() {
+							return core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: colors.Accent()}
+						}
+						return core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: theme.AttentionColor(kind(), cx.Dark(), quiet())}
+					},
+				}},
 			}
-		}
-		return sidebar.StatusGlyph(cx, "ws-status-"+wsID, kind, quiet)
-	})
+		},
+	}
 
 	lines := 1
 	padding := core.Symmetric(6, 8)
