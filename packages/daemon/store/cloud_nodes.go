@@ -35,7 +35,7 @@ type CloudNodeRecord struct {
 	// Provision is the image layer whose tools have to be installed, because the machine starts from plain Ubuntu.
 	Provision     string `json:"provision,omitempty"`
 	ProvisionDone bool   `json:"provisionDone,omitempty"`
-	// TokenQuotaUSD limits the node's EveryAPI token; 0 means that it gets none. TokenRequested is saved before the token exists and cleared once it is revoked; TokenDone is whether the node had its one chance to get it.
+	// TokenQuotaUSD limits the node's EveryAPI token, unless it is UnlimitedEveryAPIQuotaUSD; 0 means that it gets none. TokenRequested is saved before the token exists and cleared once it is revoked; TokenDone is whether the node had its one chance to get it.
 	TokenQuotaUSD  float64 `json:"tokenQuotaUsd,omitempty"`
 	TokenRequested bool    `json:"tokenRequested,omitempty"`
 	TokenDone      bool    `json:"tokenDone,omitempty"`

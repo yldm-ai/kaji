@@ -157,7 +157,7 @@ func TestNodeWithoutAnImageGetsItsTools(t *testing.T) {
 		if len(w.scripts) != 4 || !strings.Contains(w.scripts[1], ` install base go </dev/null`) || !strings.Contains(w.scripts[1], `sudo KAJI_SEED="$HOME"`) {
 			t.Fatalf("%d scripts: %.200q", len(w.scripts), w.scripts)
 		}
-		if got := w.tokens[tokenName(n.ID)]; got != testAddress+" 50" {
+		if got := w.tokens[tokenName(n.ID)]; got != testAddress+" -1" {
 			t.Fatalf("token = %q", got)
 		}
 		sealed := wrap(base64.StdEncoding.EncodeToString([]byte(`{"api_base":"https://gateway.example","relay_key":"` + testKey + `"}`)))

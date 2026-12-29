@@ -235,7 +235,7 @@ func wantedProviders(rec store.CloudNodeRecord, pool protocol.CloudPool) []strin
 		return nil
 	}
 	return slices.DeleteFunc(slices.Clone(pool.Providers), func(id string) bool {
-		return rec.TokenQuotaUSD <= 0 && strings.HasPrefix(id, "everyapi-")
+		return rec.TokenQuotaUSD == 0 && strings.HasPrefix(id, "everyapi-")
 	})
 }
 

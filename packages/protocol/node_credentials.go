@@ -3,7 +3,6 @@ package protocol
 import (
 	"errors"
 	"fmt"
-	"math"
 	"strings"
 	"time"
 )
@@ -27,7 +26,7 @@ const (
 type NodeCredentialsConfig struct {
 	// Enabled is the one approval for all nodes, those that join later included. Turning it off revokes what was issued.
 	Enabled bool `yaml:"enabled,omitempty"`
-	// EveryAPIQuotaUSD is what one node may spend in 30 days; 0 gives nodes no token. Without it the amount is 50.
+	// EveryAPIQuotaUSD is what one node may spend in 30 days; 0 gives nodes no token. UnlimitedEveryAPIQuotaUSD, or no value, sets no limit.
 	EveryAPIQuotaUSD *float64 `yaml:"everyapi_quota_usd,omitempty"`
 	// GitHub is deploy_key, the default, or off.
 	GitHub string `yaml:"github,omitempty"`
@@ -61,12 +60,10 @@ type NodeCredentials struct {
 }
 
 const (
-	// NodeCredentialRenew is how long a node uses an EveryAPI token before it gets the next one, with a new quota.
+	// NodeCredentialRenew is how long a node uses an EveryAPI token before it gets the next one, with a new quota if it has one.
 	NodeCredentialRenew = 30 * 24 * time.Hour
 	// NodeCredentialTTL is how long a credential lasts. The rest after NodeCredentialRenew lets running sessions end with the token they started with.
 	NodeCredentialTTL = 37 * 24 * time.Hour
-
-	defaultNodeQuotaUSD = 50
 )
 
 func isGitHubRepoChar(c byte) bool {
@@ -110,13 +107,13 @@ func isNodeToolName(s string) bool {
 
 // Resolve checks the settings and fills in the defaults.
 func (c NodeCredentialsConfig) Resolve() (NodeCredentials, error) {
-	out := NodeCredentials{Enabled: c.Enabled, QuotaUSD: defaultNodeQuotaUSD, DeployKeys: c.GitHub != CloudGitHubOff, InstallAgents: c.InstallAgents == nil || *c.InstallAgents, Tools: c.Tools}
+	out := NodeCredentials{Enabled: c.Enabled, QuotaUSD: UnlimitedEveryAPIQuotaUSD, DeployKeys: c.GitHub != CloudGitHubOff, InstallAgents: c.InstallAgents == nil || *c.InstallAgents, Tools: c.Tools}
 	var err error
 	if c.EveryAPIQuotaUSD != nil {
 		out.QuotaUSD = *c.EveryAPIQuotaUSD
 	}
-	if !(out.QuotaUSD >= 0) || math.IsInf(out.QuotaUSD, 0) {
-		err = errors.New("node_credentials.everyapi_quota_usd must be an amount in US dollars")
+	if !validEveryAPIQuota(out.QuotaUSD) {
+		err = errors.New("node_credentials.everyapi_quota_usd must be an amount in US dollars, -1 for no limit, or 0 for no token")
 	}
 	if c.GitHub != "" && c.GitHub != CloudGitHubDeployKey && c.GitHub != CloudGitHubOff {
 		err = errors.Join(err, fmt.Errorf("node_credentials.github must be %s or %s", CloudGitHubDeployKey, CloudGitHubOff))
@@ -194,7 +191,7 @@ type NodeCredential struct {
 	Name string `json:"name"`
 	// Scope is the repository of a deploy key or GitHub token, or the name of a tool.
 	Scope string `json:"scope,omitempty"`
-	// LimitUSD is what a token may spend.
+	// LimitUSD is what a token may spend, or UnlimitedEveryAPIQuotaUSD.
 	LimitUSD float64 `json:"limitUsd,omitempty"`
 	// LeftUSD is what it had left when the issuer last looked, and Quota whether that is little.
 	LeftUSD  *float64       `json:"leftUsd,omitempty"`

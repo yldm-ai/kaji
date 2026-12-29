@@ -181,6 +181,10 @@ func (usedUp) Key(context.Context, string) (cloud.Token, error) {
 	return cloud.Token{}, errors.New("a used-up token was given back")
 }
 
+func (usedUp) Unlimit(context.Context, string, bool) error {
+	return errors.New("a limit in the settings was taken off")
+}
+
 func TestPlacementLeavesOutAComputerWithoutQuota(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	accounts := usedUp{&credentialAccounts{have: map[string]string{}}, make(chan struct{})}
@@ -196,7 +200,7 @@ func TestPlacementLeavesOutAComputerWithoutQuota(t *testing.T) {
 		}}
 		if i == 0 {
 			f.credentials.Tokens, f.credentials.Quotas = accounts, accounts
-			if err := os.WriteFile(filepath.Join(f.home, "config.yaml"), []byte("node_credentials:\n  enabled: true\ncontrol_center:\n  enabled: true\n  webhook_url: "+recv.url+"\n"), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(f.home, "config.yaml"), []byte("node_credentials:\n  enabled: true\n  everyapi_quota_usd: 50\ncontrol_center:\n  enabled: true\n  webhook_url: "+recv.url+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		} else {
