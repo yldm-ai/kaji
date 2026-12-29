@@ -27,7 +27,6 @@ import (
 
 	"github.com/coder/websocket"
 	jsonv2 "github.com/go-json-experiment/json"
-	"github.com/go-json-experiment/json/jsontext"
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo-deployer"
 	"github.com/yldm-ai/kaji/packages/daemon/agentworker"
@@ -1275,6 +1274,10 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		}
 	}()
 
+	hbPermMask := inboundPermMasks[protocol.MsgClientHeartbeat]
+	rdPermMask := inboundPermMasks[protocol.MsgRemoteDesktopInput]
+	inWire := newInboundEnvelopeWire()
+
 	for {
 		msgType, data, err := transport.Read(ctx)
 		if err != nil {
@@ -1291,12 +1294,19 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			d.handleBinaryFrame(client, data)
 			continue
 		}
-		env, sm, hasSession, err := decodeInboundEnvelope(data)
-		if err != nil {
+		authed := client.isAuthenticated()
+		var allowHB, allowRD bool
+		if authed {
+			perms := client.permissions()
+			allowHB = perms.allowsMask(hbPermMask)
+			allowRD = perms.allowsMask(rdPermMask)
+		}
+		if err := inWire.decode(data, allowHB, allowRD); err != nil {
 			continue
 		}
-		switch env.Type {
+		switch inWire.Type {
 		case protocol.EnvelopeHello:
+			env := inWire.envelope()
 			// The versions are compared first, so a hello that cannot work does not use up a pairing invitation.
 			version, err := protocol.NegotiateProtocol(protocol.AnnouncedProtocols(env.MinProtocolVersion, env.ProtocolVersion), protocol.SupportedProtocols())
 			if err != nil {
@@ -1319,20 +1329,23 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			d.notifyClientsChanged()
 		case protocol.EnvelopeTunnelHello:
 			// The socket becomes a multiplexed TCP tunnel; the tunnel session owns it from here on.
-			if d.attachNetTunnel(ctx, client, env) {
+			if d.attachNetTunnel(ctx, client, inWire.envelope()) {
 				return
 			}
 		case protocol.EnvelopeRemoteDesktopVideoHello:
 			// The socket becomes a video session, as a tunnel's does.
-			d.attachRemoteVideo(client, env)
+			d.attachRemoteVideo(client, inWire.envelope())
 			return
 		case protocol.EnvelopePing:
 			var pong []byte
-			if env.Timestamp != 0 {
-				pong, _ = jsonv2.Marshal(&protocol.Envelope{
+			if inWire.Timestamp != 0 {
+				pong, _ = marshalWireJSON(&struct {
+					Type      protocol.EnvelopeType `json:"type"`
+					Timestamp int64                 `json:"timestamp"`
+				}{
 					Type:      protocol.EnvelopePong,
-					Timestamp: env.Timestamp,
-				}, wireJSONOpts)
+					Timestamp: inWire.Timestamp,
+				})
 			} else {
 				pong = rawPongEnvelope
 			}
@@ -1342,9 +1355,12 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 				_ = transport.Close(websocket.StatusPolicyViolation, "unauthorized")
 				return
 			}
-			if !hasSession {
+			var sm protocol.SessionMessage
+			if inWire.hasSession {
+				sm = inWire.session.message()
+			} else {
 				var err error
-				if sm, err = unmarshalSessionMessageFallback(env.Payload); err != nil {
+				if sm, err = unmarshalSessionMessageFallback(inWire.rawPayload); err != nil {
 					continue
 				}
 			}
@@ -1355,12 +1371,20 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			}
 			// Heartbeats are applied in arrival order (a goroutine each could let an older one overwrite a newer presence).
 			if sm.Type == protocol.MsgClientHeartbeat {
-				d.handleAttentionSessionRPC(client, sm)
+				if inWire.session.hasHB {
+					d.applyClientHeartbeat(client, inWire.session.hb)
+				} else {
+					d.handleAttentionSessionRPC(client, sm)
+				}
 				continue
 			}
 			// Remote desktop input is applied in arrival order too: a pointer down, move and up out of order is a different gesture.
 			if sm.Type == protocol.MsgRemoteDesktopInput {
-				d.handleRemoteDesktopInput(client, sm)
+				if inWire.session.hasRD {
+					d.applyRemoteDesktopInput(client, inWire.session.rdInput)
+				} else {
+					d.handleRemoteDesktopInput(client, sm)
+				}
 				continue
 			}
 			if sm.Type == protocol.MsgHubRouteFrame && d.conn != nil {
@@ -1497,7 +1521,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 	if !client.meta.onThisComputer() {
 		addresses = d.addresses()
 	}
-	payload, _ := json.Marshal(protocol.ServerInfoPayload{
+	payload, _ := marshalWireJSON(&protocol.ServerInfoPayload{
 		Status:             "server_info",
 		Addresses:          addresses,
 		ServerID:           d.cfgMgr.ServerID(),
@@ -1635,113 +1659,11 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
 	})
-	env, _ := json.Marshal(protocol.Envelope{
+	env, _ := marshalWireJSON(&protocol.Envelope{
 		Type:    protocol.EnvelopeStatus,
 		Payload: payload,
 	})
 	client.enqueue(websocket.MessageText, env)
-}
-
-type sessionEventWire struct {
-	Type    protocol.EnvelopeType `json:"type"`
-	Payload sessionEventPayload   `json:"payload"`
-}
-
-type sessionEventPayload struct {
-	Type string `json:"type"`
-	Data any    `json:"data"`
-}
-
-type sessionReplyNoDataWire struct {
-	Type    protocol.EnvelopeType     `json:"type"`
-	Payload sessionReplyNoDataPayload `json:"payload"`
-}
-
-type sessionReplyNoDataPayload struct {
-	Type      string `json:"type"`
-	RequestID string `json:"requestId,omitempty"`
-	Error     string `json:"error,omitempty"`
-	Code      string `json:"code,omitempty"`
-}
-
-type sessionReplyWithDataWire struct {
-	Type    protocol.EnvelopeType       `json:"type"`
-	Payload sessionReplyWithDataPayload `json:"payload"`
-}
-
-type sessionReplyWithDataPayload struct {
-	Type      string `json:"type"`
-	RequestID string `json:"requestId,omitempty"`
-	Error     string `json:"error,omitempty"`
-	Code      string `json:"code,omitempty"`
-	Data      any    `json:"data"`
-}
-
-type streamEventWire struct {
-	Type    protocol.EnvelopeType `json:"type"`
-	Payload streamEventPayload    `json:"payload"`
-}
-
-type streamEventPayload struct {
-	Type string                       `json:"type"`
-	Data *protocol.SessionStreamEvent `json:"data"`
-}
-
-type sessionUpdateWire struct {
-	Type    protocol.EnvelopeType `json:"type"`
-	Payload sessionUpdatePayload  `json:"payload"`
-}
-
-type sessionUpdatePayload struct {
-	Type string                    `json:"type"`
-	Data *protocol.SessionSnapshot `json:"data"`
-}
-
-func normalizeWireData(data any) any {
-	if raw, ok := data.(json.RawMessage); ok {
-		if len(raw) == 0 {
-			return nil
-		}
-		return jsontext.Value(raw)
-	}
-	return data
-}
-
-func marshalSessionEvent(eventType string, data any) ([]byte, error) {
-	wire := sessionEventWire{
-		Type: protocol.EnvelopeSession,
-		Payload: sessionEventPayload{
-			Type: eventType,
-			Data: normalizeWireData(data),
-		},
-	}
-	return jsonv2.Marshal(&wire, wireJSONOpts)
-}
-
-func marshalSessionReply(respType, reqID, errText, code string, hasData bool, data any) ([]byte, error) {
-	if !hasData {
-		wire := sessionReplyNoDataWire{
-			Type: protocol.EnvelopeSession,
-			Payload: sessionReplyNoDataPayload{
-				Type:      respType,
-				RequestID: reqID,
-				Error:     errText,
-				Code:      code,
-			},
-		}
-		return jsonv2.Marshal(&wire, wireJSONOpts)
-	}
-	wire := sessionReplyWithDataWire{
-		Type: protocol.EnvelopeSession,
-		Payload: sessionReplyWithDataPayload{
-			Type:      respType,
-			RequestID: reqID,
-			Error:     errText,
-			Code:      code,
-			Data:      normalizeWireData(data),
-		},
-	}
-	return jsonv2.Marshal(&wire, wireJSONOpts)
 }
 
 // stopping reports whether the daemon is being closed.
@@ -1821,34 +1743,6 @@ func (d *Daemon) sendHistoryPage(client *wsClient, respType, reqID string, page 
 func (d *Daemon) sendEnvelopeMessage(client *wsClient, sm protocol.SessionMessage) {
 	envBytes, _ := marshalSessionReply(sm.Type, sm.RequestID, sm.Error, sm.Code, len(sm.Data) > 0, sm.Data)
 	client.enqueue(websocket.MessageText, envBytes)
-}
-
-func marshalStreamEventBytes(ev *protocol.SessionStreamEvent) ([]byte, error) {
-	wire := streamEventWire{
-		Type: protocol.EnvelopeSession,
-		Payload: streamEventPayload{
-			Type: protocol.MsgSessionStreamEvent,
-			Data: ev,
-		},
-	}
-	return jsonv2.Marshal(&wire, wireJSONOpts)
-}
-
-func marshalSessionUpdateBytes(snap *protocol.SessionSnapshot) ([]byte, error) {
-	wire := sessionUpdateWire{
-		Type: protocol.EnvelopeSession,
-		Payload: sessionUpdatePayload{
-			Type: protocol.MsgSessionUpdateEvent,
-			Data: snap,
-		},
-	}
-	return jsonv2.Marshal(&wire, wireJSONOpts)
-}
-
-func unmarshalSessionMessageFallback(payload json.RawMessage) (protocol.SessionMessage, error) {
-	var sm protocol.SessionMessage
-	err := jsonv2.Unmarshal(payload, &sm, wireJSONOpts)
-	return sm, err
 }
 
 // broadcastStreamEvent fans out a SessionStreamEvent without interface boxing when zero clients
@@ -2345,7 +2239,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgProjectCreateReq:
 		var req protocol.CreateProjectRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgProjectCreateResp, sm.RequestID, nil, err)
 			return
 		}
@@ -2357,7 +2251,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			ProjectID string `json:"projectId"`
 			Name      string `json:"name"`
 		}
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgProjectRenameResp, sm.RequestID, nil, err)
 			return
 		}
@@ -2375,7 +2269,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgProjectUpdateReq:
 		var p protocol.Project
-		if err := json.Unmarshal(sm.Data, &p); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &p); err != nil {
 			d.sendSessionReply(client, protocol.MsgProjectUpdateResp, sm.RequestID, nil, err)
 			return
 		}
@@ -2410,7 +2304,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			ProjectID string `json:"projectId"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		servers, _ := d.store.ListMcpServers(protocol.SecretScopeProject, req.ProjectID)
 		automations, err := d.projectAutomations(req.ProjectID)
 		if err == nil {
@@ -2430,7 +2324,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Query string `json:"query"`
 			Limit int    `json:"limit"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		list := d.files.SuggestDirectories(req.Cwd, req.Query, req.Limit)
 		d.sendSessionReply(client, protocol.MsgDirSuggestResp, sm.RequestID, list, nil)
 
@@ -2439,7 +2333,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			IncludeArchived bool `json:"includeArchived"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		list, err := d.store.ListWorkspaces(req.IncludeArchived)
 		if err == nil {
 			d.readCheckouts(ctx, list)
@@ -2448,7 +2342,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgCreateWorkspaceReq:
 		var req protocol.CreateWorkspaceRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, nil, err)
 			return
 		}
@@ -2479,7 +2373,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			WorkspaceID string `json:"workspaceId"`
 			Title       string `json:"title"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		saved, err := d.renameWorkspace(req.WorkspaceID, req.Title)
 		d.sendSessionReply(client, protocol.MsgRenameWorkspaceResp, sm.RequestID, saved, err)
 
@@ -2488,7 +2382,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			WorkspaceID string `json:"workspaceId"`
 			Pinned      bool   `json:"pinned"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		saved, err := d.changeWorkspace(req.WorkspaceID, func(ws *protocol.Workspace) { ws.Pinned = req.Pinned })
 		d.sendSessionReply(client, protocol.MsgPinWorkspaceResp, sm.RequestID, saved, err)
 
@@ -2499,7 +2393,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Force          bool   `json:"force"`
 			Wait           bool   `json:"wait"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
 		if err != nil || !ok {
 			d.sendSessionReply(client, protocol.MsgArchiveWorkspaceResp, sm.RequestID, nil, errors.New("workspace not found"))
@@ -2522,7 +2416,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			WorkspaceID string `json:"workspaceId"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		saved, err := d.undoArchiveWorkspace(ctx, req.WorkspaceID)
 		d.sendSessionReply(client, protocol.MsgUndoArchiveResp, sm.RequestID, saved, err)
 
@@ -2535,7 +2429,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgLabelUpdateReq:
 		var lbl protocol.WorkspaceLabel
-		if err := json.Unmarshal(sm.Data, &lbl); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &lbl); err != nil {
 			d.sendSessionReply(client, protocol.MsgLabelUpdateResp, sm.RequestID, nil, err)
 			return
 		}
@@ -2553,7 +2447,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			WorkspaceID string   `json:"workspaceId"`
 			LabelIDs    []string `json:"labelIds"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		saved, err := d.changeWorkspace(req.WorkspaceID, func(ws *protocol.Workspace) { ws.LabelIDs = req.LabelIDs })
 		d.sendSessionReply(client, protocol.MsgLabelAssignResp, sm.RequestID, saved, err)
 
@@ -2561,7 +2455,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			LabelID string `json:"labelId"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.store.DeleteLabel(req.LabelID)
 		d.sendSessionReply(client, protocol.MsgLabelDeleteResp, sm.RequestID, rawJSONDeletedTrue, err)
 
@@ -2571,7 +2465,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			WorkspaceID     string `json:"workspaceId"`
 			IncludeArchived bool   `json:"includeArchived"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		list := d.sessions.List(req.WorkspaceID, req.IncludeArchived)
 		d.sendSessionReply(client, protocol.MsgFetchSessionsResp, sm.RequestID, list, nil)
 
@@ -2579,7 +2473,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			SessionID string `json:"sessionId"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		ag, ok := d.sessions.Get(req.SessionID)
 		if !ok {
 			d.sendSessionReply(client, protocol.MsgFetchSessionResp, sm.RequestID, nil, errors.New("session not found"))
@@ -2589,7 +2483,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgCreateSessionReq:
 		var req protocol.CreateSessionRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgCreateSessionResp, sm.RequestID, nil, err)
 			return
 		}
@@ -2612,7 +2506,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgSendSessionMsgReq:
 		var req protocol.SendSessionMessageRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSendSessionMsgResp, sm.RequestID, nil, err)
 			return
 		}
@@ -2625,7 +2519,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgAbortSessionReq:
 		var req protocol.SessionAbortRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		stop := d.sessions.Stop
 		if req.TurnOnly {
 			stop = d.sessions.Abort
@@ -2635,13 +2529,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgStopStartedReq:
 		var req protocol.StopStartedRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		left, err := d.sessions.StopStarted(req.SessionID, req.StartedBy)
 		d.sendSessionReply(client, protocol.MsgStopStartedResp, sm.RequestID, protocol.StopStartedResponse{Left: left}, err)
 
 	case protocol.MsgUpdateSessionReq:
 		var req protocol.UpdateSessionRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgUpdateSessionResp, sm.RequestID, nil, err)
 			return
 		}
@@ -2653,7 +2547,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			SessionID string `json:"sessionId"`
 			Archived  bool   `json:"archived"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		ag, err := d.sessions.Archive(req.SessionID, req.Archived)
 		d.sendSessionReply(client, protocol.MsgArchiveSessionResp, sm.RequestID, ag, err)
 
@@ -2661,31 +2555,31 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			SessionID string `json:"sessionId"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.sessions.Delete(req.SessionID)
 		d.sendSessionReply(client, protocol.MsgDeleteSessionResp, sm.RequestID, rawJSONDeletedTrue, err)
 
 	case protocol.MsgRewindSessionReq:
 		var req protocol.RewindSessionRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		ag, err := d.sessions.Rewind(req)
 		d.sendSessionReply(client, protocol.MsgRewindSessionResp, sm.RequestID, ag, err)
 
 	case protocol.MsgRewindPreviewReq:
 		var req protocol.RewindPreviewRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		preview, err := d.sessions.RewindPreview(req)
 		d.sendSessionReply(client, protocol.MsgRewindPreviewResp, sm.RequestID, preview, err)
 
 	case protocol.MsgForkSessionReq:
 		var req protocol.ForkSessionRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		ag, err := d.sessions.Fork(req)
 		d.sendSessionReply(client, protocol.MsgForkSessionResp, sm.RequestID, ag, err)
 
 	case protocol.MsgWaitForFinishReq:
 		var req protocol.WaitForFinishRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		timeout := 60 * time.Second
 		if req.TimeoutMs > 0 {
 			timeout = time.Duration(req.TimeoutMs) * time.Millisecond
@@ -2703,13 +2597,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgFetchTimelineReq:
 		var req protocol.FetchTimelineRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		res, err := d.sessions.FetchTimeline(req)
 		d.sendHistoryPage(client, protocol.MsgFetchTimelineResp, sm.RequestID, res, err)
 
 	case protocol.MsgPermissionRespReq:
 		var req protocol.PermissionResponseRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.sessions.ResolvePermission(req)
 		d.sendSessionReply(client, protocol.MsgPermissionRespResp, sm.RequestID, rawJSONResolvedTrue, err)
 
@@ -2717,7 +2611,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			Cwd string `json:"cwd"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		list := d.sessions.WithoutHeldSessions(d.providers().ListAllSessions(ctx, req.Cwd))
 		d.sendSessionReply(client, protocol.MsgFetchProviderSessionsResp, sm.RequestID, list, nil)
 
@@ -2745,7 +2639,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Cwd        string `json:"cwd"`
 			BaseBranch string `json:"baseBranch"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		if d.watcher != nil {
 			d.watcher.Watch(req.Cwd)
 		}
@@ -2756,14 +2650,14 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgCheckoutDiffReq:
 		var req protocol.CheckoutDiffRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		resp, err := d.git.DiffWithOptions(ctx, req.Cwd, git.DiffOptions{Mode: req.Mode, BaseRef: d.baseRefFor(req.Cwd, req.BaseRef), IgnoreWhitespace: req.IgnoreWhitespace, FromRef: req.FromRef, ToRef: req.ToRef, Paths: req.Paths, LoadGenerated: req.LoadGenerated})
 		resp.Mode = req.Mode
 		d.sendSessionReply(client, protocol.MsgCheckoutDiffResp, sm.RequestID, resp, err)
 
 	case protocol.MsgCheckoutCommitsReq:
 		var req protocol.CheckoutCommitsRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		commits, err := d.git.Commits(ctx, req)
 		d.sendSessionReply(client, protocol.MsgCheckoutCommitsResp, sm.RequestID, commits, err)
 
@@ -2771,13 +2665,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			Cwd string `json:"cwd"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		branches, err := d.git.Branches(ctx, req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutBranchesResp, sm.RequestID, branches, err)
 
 	case protocol.MsgFolderRepositoriesReq:
 		var req protocol.FolderRepositoriesRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		repositories, err := d.git.FolderRepositories(ctx, req.Cwd, req.Fresh)
 		if dirs := d.extraDirsOf(req.Cwd); err == nil && len(dirs) > 0 {
 			var incomplete bool
@@ -2792,7 +2686,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Branch string `json:"branch"`
 			Create bool   `json:"create"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.git.SwitchBranch(ctx, req.Cwd, req.Branch, req.Create)
 		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutSwitchResp, sm.RequestID, rawJSONOKTrue, err)
@@ -2802,7 +2696,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Cwd   string   `json:"cwd"`
 			Paths []string `json:"paths"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.git.Stage(ctx, req.Cwd, req.Paths)
 		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutStageResp, sm.RequestID, rawJSONOKTrue, err)
@@ -2812,7 +2706,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Cwd   string   `json:"cwd"`
 			Paths []string `json:"paths"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.git.Unstage(ctx, req.Cwd, req.Paths)
 		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutUnstageResp, sm.RequestID, rawJSONOKTrue, err)
@@ -2822,7 +2716,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Cwd   string   `json:"cwd"`
 			Paths []string `json:"paths"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.git.Discard(ctx, req.Cwd, req.Paths)
 		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutDiscardResp, sm.RequestID, rawJSONOKTrue, err)
@@ -2832,7 +2726,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Cwd     string `json:"cwd"`
 			Message string `json:"message"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		if strings.TrimSpace(req.Message) == "" {
 			// Only staged changes are committed; without any there is nothing to describe, so skip the model call and let git report it.
 			if !d.git.HasStagedChanges(ctx, req.Cwd) {
@@ -2856,7 +2750,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			// Force pushes with --force-with-lease; a plain force push is never offered.
 			Force bool `json:"force"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		var err error
 		if req.Force {
 			err = d.git.ForcePush(ctx, req.Cwd)
@@ -2871,7 +2765,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			// Rebase replays local commits onto the upstream instead of the fast-forward-only pull.
 			Rebase bool `json:"rebase"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		var err error
 		if req.Rebase {
 			err = d.git.PullRebase(ctx, req.Cwd)
@@ -2887,7 +2781,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Action  string `json:"action"`
 			Message string `json:"message"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		out, err := d.git.Stash(ctx, req.Cwd, req.Action, req.Message)
 		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutStashResp, sm.RequestID, struct {
@@ -2904,7 +2798,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			// SessionID is the session that is to follow the change request, if any.
 			SessionID string `json:"sessionId"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		if strings.TrimSpace(req.Title) == "" || strings.TrimSpace(req.Body) == "" {
 			gen, genErr := d.metadataService().PullRequestOrFallback(ctx, req.Cwd, req.Base, d.metadataSelectionForCwd(req.Cwd))
 			if genErr != nil {
@@ -2931,7 +2825,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Method          string `json:"method"`
 			ExpectedHeadSHA string `json:"expectedHeadSha"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.git.MergeChangeRequest(ctx, req.Cwd, req.Number, req.Method, req.ExpectedHeadSHA)
 		d.sendSessionReply(client, protocol.MsgCheckoutPRMergeResp, sm.RequestID, rawJSONMergedTrue, err)
 
@@ -2941,7 +2835,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Cwd  string `json:"cwd"`
 			Path string `json:"path"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		list, err := d.files.Through(d.readableTo(ctx, client)).List(req.Cwd, req.Path)
 		d.sendSessionReply(client, protocol.MsgFileListResp, sm.RequestID, list, err)
 
@@ -2950,7 +2844,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Cwd  string `json:"cwd"`
 			Path string `json:"path"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		res, err := d.files.Through(d.readableTo(ctx, client)).Read(req.Cwd, req.Path)
 		d.sendSessionReply(client, protocol.MsgFileReadResp, sm.RequestID, res, err)
 
@@ -2960,13 +2854,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Path    string `json:"path"`
 			Content string `json:"content"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.files.Write(req.Cwd, req.Path, req.Content)
 		d.sendSessionReply(client, protocol.MsgFileWriteResp, sm.RequestID, rawJSONSavedTrue, err)
 
 	case protocol.MsgFileDeleteReq:
 		var req protocol.FileDeleteRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		if req.Trash {
 			res, err := d.files.Trash(req.Cwd, req.Path)
 			d.sendSessionReply(client, protocol.MsgFileDeleteResp, sm.RequestID, res, err)
@@ -2977,7 +2871,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgFileRestoreReq:
 		var req protocol.FileRestoreRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.files.RestoreTrashed(req.Cwd, req.UndoID)
 		d.sendSessionReply(client, protocol.MsgFileRestoreResp, sm.RequestID, rawJSONOKTrue, err)
 
@@ -2987,7 +2881,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			OldPath string `json:"oldPath"`
 			NewPath string `json:"newPath"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.files.Rename(req.Cwd, req.OldPath, req.NewPath)
 		d.sendSessionReply(client, protocol.MsgFileRenameResp, sm.RequestID, rawJSONRenamedTrue, err)
 
@@ -2996,13 +2890,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			WorkspaceID string `json:"workspaceId"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		list := d.terminals.List(req.WorkspaceID)
 		d.sendSessionReply(client, protocol.MsgTerminalListResp, sm.RequestID, list, nil)
 
 	case protocol.MsgTerminalCreateReq:
 		var req protocol.CreateTerminalRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		if err := d.setTerminalCwd(&req); err != nil {
 			d.sendSessionReply(client, protocol.MsgTerminalCreateResp, sm.RequestID, nil, err)
 			return
@@ -3051,7 +2945,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			TerminalID string `json:"terminalId"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		st, info, err := d.attachTerminal(client, req.TerminalID)
 		d.sendSessionReply(client, protocol.MsgTerminalAttachResp, sm.RequestID, info, err)
 		if err == nil {
@@ -3062,13 +2956,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			TerminalID string `json:"terminalId"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.terminals.Kill(req.TerminalID)
 		d.sendSessionReply(client, protocol.MsgTerminalKillResp, sm.RequestID, rawJSONKilledTrue, err)
 
 	case protocol.MsgTerminalCaptureReq:
 		var req protocol.TerminalCaptureRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		res, err := d.terminals.CaptureLines(req)
 		res = d.redactTerminalCapture(req.TerminalID, res)
 		d.sendSessionReply(client, protocol.MsgTerminalCaptureResp, sm.RequestID, res, err)
@@ -3079,7 +2973,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			WorkspaceID string `json:"workspaceId"`
 			Cwd         string `json:"cwd"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		list, err := d.scripts.ListStatuses(req.WorkspaceID, req.Cwd)
 		// What is wrong with kaji.yaml travels beside the scripts that still run instead of replacing them; an older client reads only the list.
 		reply := protocol.SessionMessage{Type: protocol.MsgScriptListResp, RequestID: sm.RequestID}
@@ -3098,7 +2992,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgScriptOutputReq:
 		var req protocol.ScriptOutputRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		out, err := d.scripts.Output(req)
 		d.sendSessionReply(client, protocol.MsgScriptOutputResp, sm.RequestID, out, err)
 
@@ -3108,7 +3002,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Cwd         string `json:"cwd"`
 			ScriptID    string `json:"scriptId"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		if err := d.assertWorkspaceAutomationAllowed(req.WorkspaceID, req.Cwd); err != nil {
 			d.sendSessionReply(client, protocol.MsgScriptStartResp, sm.RequestID, nil, err)
 			return
@@ -3123,7 +3017,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Cwd         string     `json:"cwd"`
 			ScriptID    string     `json:"scriptId"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		var err error
 		if req.StartedAt != nil {
 			err = d.scripts.StopRun(req.WorkspaceID, req.Cwd, req.ScriptID, *req.StartedAt)
@@ -3139,13 +3033,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgScheduleCreateReq:
 		var sc protocol.Schedule
-		_ = json.Unmarshal(sm.Data, &sc)
+		_ = unmarshalWireJSON(sm.Data, &sc)
 		saved, err := d.schedules.Create(sc)
 		d.sendSessionReply(client, protocol.MsgScheduleCreateResp, sm.RequestID, saved, err)
 
 	case protocol.MsgScheduleUpdateReq:
 		var sc protocol.Schedule
-		_ = json.Unmarshal(sm.Data, &sc)
+		_ = unmarshalWireJSON(sm.Data, &sc)
 		saved, err := d.schedules.Update(sc)
 		d.sendSessionReply(client, protocol.MsgScheduleUpdateResp, sm.RequestID, saved, err)
 
@@ -3153,7 +3047,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			ScheduleID string `json:"scheduleId"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.schedules.Delete(req.ScheduleID)
 		d.sendSessionReply(client, protocol.MsgScheduleDeleteResp, sm.RequestID, rawJSONDeletedTrue, err)
 
@@ -3161,19 +3055,19 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			ScheduleID string `json:"scheduleId"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		run, err := d.schedules.RunOnce(req.ScheduleID)
 		d.sendSessionReply(client, protocol.MsgScheduleRunOnceResp, sm.RequestID, run, err)
 
 	case protocol.MsgScheduleLoopStartReq:
 		var req protocol.LoopStartRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		sc, err := d.schedules.StartLoop(req)
 		d.sendSessionReply(client, protocol.MsgScheduleLoopStartResp, sm.RequestID, sc, err)
 
 	case protocol.MsgScheduleLoopStopReq:
 		var req protocol.LoopStopRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		sc, err := d.schedules.StopLoop(req.ScheduleID)
 		d.sendSessionReply(client, protocol.MsgScheduleLoopStopResp, sm.RequestID, sc, err)
 
@@ -3182,7 +3076,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			ScheduleID string `json:"scheduleId"`
 			Limit      int    `json:"limit"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		runs, err := d.schedules.Logs(req.ScheduleID, req.Limit)
 		d.sendSessionReply(client, protocol.MsgScheduleLogsResp, sm.RequestID, runs, err)
 
@@ -3202,7 +3096,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			Path string `json:"path"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		p, err := d.plugins.InstallFromDirectory(req.Path)
 		d.sendSessionReply(client, protocol.MsgPluginInstallResp, sm.RequestID, p, err)
 
@@ -3211,7 +3105,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			PluginID string `json:"pluginId"`
 			Enabled  bool   `json:"enabled"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		p, err := d.plugins.SetEnabled(req.PluginID, req.Enabled)
 		if err == nil {
 			d.syncPluginProviders()
@@ -3222,7 +3116,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			PluginID string `json:"pluginId"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.plugins.Remove(req.PluginID)
 		d.sendSessionReply(client, protocol.MsgPluginRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
 
@@ -3255,7 +3149,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		versions := d.daemonVersions()
 		status.Versions = &versions
-		d.sendSessionReply(client, protocol.MsgDaemonStatusResp, sm.RequestID, status, nil)
+		d.sendSessionReply(client, protocol.MsgDaemonStatusResp, sm.RequestID, &status, nil)
 
 	case protocol.MsgDaemonConfigGetReq:
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, d.clientConfig(d.cfgMgr.Config()), nil)
@@ -3264,7 +3158,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		// A client that predates auto_update, placement, projects, proxy, pictures, worktrees, turn_repeat_calls, turn_retries, backup_models, provider_fallback, archive_finished_after, recheck_needs_after, quick_replies, addresses, computer_use_asks, kaji_tool_search, disabled_skills or agent_idle_minutes sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
 		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Pictures: current.Pictures, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ProviderFallback: current.ProviderFallback, ArchiveFinishedAfter: current.ArchiveFinishedAfter, RecheckNeedsAfter: current.RecheckNeedsAfter, QuickReplies: slices.Clone(current.QuickReplies), Addresses: slices.Clone(current.Addresses), ComputerUseAsks: current.ComputerUseAsks, KajiToolSearch: current.KajiToolSearch, DisabledSkills: slices.Clone(current.DisabledSkills), AgentIdleMinutes: current.AgentIdleMinutes, WebUI: current.WebUI}
-		err := json.Unmarshal(sm.Data, &next)
+		err := unmarshalWireJSON(sm.Data, &next)
 		if err == nil {
 			next.Placement, err = placementFromClient(sm.Data, current.Placement)
 		}
@@ -3327,7 +3221,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgTailnetReq:
 		var req protocol.TailnetRequest
 		var status protocol.TailnetStatus
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if !client.meta.onThisComputer() {
 			err = fmt.Errorf("manage Tailscale from the host computer")
 		} else if d.conn.tailnet == nil {
@@ -3367,7 +3261,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgImportProviderSessionReq:
 		var req protocol.CreateSessionRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		ag, err := d.sessions.Create(req)
 		d.sendSessionReply(client, protocol.MsgImportProviderSessionResp, sm.RequestID, ag, err)
 

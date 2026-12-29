@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -31,7 +30,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 	// --- Kanban Board Status ---
 	case protocol.MsgWorkspaceBoardStatusReq:
 		var req protocol.WorkspaceBoardStatusRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgWorkspaceBoardStatusResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -47,7 +46,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 	// --- Per-Workspace .env Manager ---
 	case protocol.MsgWorkspaceEnvGetReq:
 		var req protocol.WorkspaceEnvRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
 		if err != nil || !ok {
 			if err == nil {
@@ -61,7 +60,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 		if dotEnvErr != nil {
 			dotEnvError = dotEnvErr.Error()
 		}
-		d.sendSessionReply(client, protocol.MsgWorkspaceEnvGetResp, sm.RequestID, protocol.WorkspaceEnvResponse{
+		d.sendSessionReply(client, protocol.MsgWorkspaceEnvGetResp, sm.RequestID, &protocol.WorkspaceEnvResponse{
 			WorkspaceID: ws.ID,
 			Env:         merged,
 			DotEnvPath:  dotEnvPath,
@@ -73,7 +72,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 
 	case protocol.MsgWorkspaceEnvSetReq:
 		var req protocol.WorkspaceEnvRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgWorkspaceEnvSetResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -87,7 +86,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 	// --- Live Listening Ports Scanner ---
 	case protocol.MsgPortsListReq:
 		var req protocol.PortsListRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		wss, _ := d.store.ListWorkspaces(false)
 		hints := make([]ports.WorkspaceHint, 0, len(wss)+1)
 		for _, w := range wss {
@@ -114,7 +113,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 	// --- Parallel Multi-Session Git Worktree Arena ---
 	case protocol.MsgArenaLaunchReq:
 		var req protocol.ArenaLaunchRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgArenaLaunchResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -130,7 +129,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 
 	case protocol.MsgArenaAdoptReq:
 		var req protocol.ArenaAdoptRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgArenaAdoptResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -141,7 +140,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 	// --- Forge issues (GitHub, GitLab, Gitea family) ---
 	case protocol.MsgForgeIssueListReq:
 		var req protocol.ForgeIssueListRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgForgeIssueListResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -154,7 +153,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 			State string `json:"state"`
 			Limit int    `json:"limit"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		issues, err := d.git.ListLinearIssues(ctx, req.State, req.Limit)
 		d.sendSessionReply(client, protocol.MsgLinearIssueListResp, sm.RequestID, issues, err)
 		return true
@@ -164,7 +163,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 			State string `json:"state"`
 			Limit int    `json:"limit"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		issues, err := d.git.ListJiraIssues(ctx, req.State, req.Limit)
 		d.sendSessionReply(client, protocol.MsgJiraIssueListResp, sm.RequestID, issues, err)
 		return true

@@ -3,11 +3,12 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 
 	jsonv2 "github.com/go-json-experiment/json"
-	"github.com/tidwall/gjson"
+	"github.com/go-json-experiment/json/jsontext"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -876,33 +877,211 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	return m
 }
 
-type sessionInboundWire struct {
-	Type      protocol.EnvelopeType   `json:"type"`
-	Timestamp int64                   `json:"timestamp,omitempty"`
-	Payload   protocol.SessionMessage `json:"payload"`
+type inboundPayloadField struct {
+	parent *inboundEnvelopeWire
 }
 
-func unmarshalEnvelopeFallback(data []byte) (protocol.Envelope, error) {
-	var env protocol.Envelope
-	err := jsonv2.Unmarshal(data, &env, wireJSONOpts)
-	return env, err
-}
-
-// decodeInboundEnvelope peeks the top-level envelope type with gjson and decodes
-// session envelopes in a single go-json-experiment/json pass without double-unmarshaling.
-func decodeInboundEnvelope(data []byte) (env protocol.Envelope, sm protocol.SessionMessage, hasSession bool, err error) {
-	if t := gjson.GetBytes(data, "type"); t.Type == gjson.String && protocol.EnvelopeType(t.Str) == protocol.EnvelopeSession {
-		var in sessionInboundWire
-		if err := jsonv2.Unmarshal(data, &in, wireJSONOpts); err != nil {
-			return protocol.Envelope{}, protocol.SessionMessage{}, false, err
+func (f *inboundPayloadField) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	w := f.parent
+	if w != nil && w.Type == protocol.EnvelopeSession {
+		w.session.reset()
+		if err := jsonv2.UnmarshalDecode(dec, &w.session); err != nil {
+			return err
 		}
-		if in.Type == protocol.EnvelopeSession {
-			return protocol.Envelope{Type: in.Type, Timestamp: in.Timestamp}, in.Payload, true, nil
+		w.hasSession = true
+		return nil
+	}
+	val, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if w != nil {
+		w.rawPayload = bytes.Clone(val)
+		w.hasSession = false
+	}
+	return nil
+}
+
+type inboundDataField struct {
+	parent *inboundSessionPayload
+}
+
+func (f *inboundDataField) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	p := f.parent
+	if p != nil && p.wire != nil {
+		if p.wire.allowHB && p.Type == protocol.MsgClientHeartbeat {
+			p.hb = protocol.ClientHeartbeat{}
+			if err := jsonv2.UnmarshalDecode(dec, &p.hb); err != nil {
+				return err
+			}
+			p.hasHB = true
+			p.hasRD = false
+			p.rawData = nil
+			return nil
+		}
+		if p.wire.allowRD && p.Type == protocol.MsgRemoteDesktopInput {
+			p.rdInput = protocol.RemoteDesktopInput{}
+			if err := jsonv2.UnmarshalDecode(dec, &p.rdInput); err != nil {
+				return err
+			}
+			p.hasRD = true
+			p.hasHB = false
+			p.rawData = nil
+			return nil
 		}
 	}
-	env, err = unmarshalEnvelopeFallback(data)
+	val, err := dec.ReadValue()
 	if err != nil {
+		return err
+	}
+	if p != nil {
+		p.rawData = bytes.Clone(val)
+		p.hasHB = false
+		p.hasRD = false
+	}
+	return nil
+}
+
+type inboundSessionPayload struct {
+	Type           string           `json:"type"`
+	RequestID      string           `json:"requestId,omitempty"`
+	SubscriptionID string           `json:"subscriptionId,omitempty"`
+	Subscribe      bool             `json:"subscribe,omitempty"`
+	Error          string           `json:"error,omitempty"`
+	Code           string           `json:"code,omitempty"`
+	Data           inboundDataField `json:"data,omitempty"`
+
+	wire    *inboundEnvelopeWire
+	rawData json.RawMessage
+	hb      protocol.ClientHeartbeat
+	rdInput protocol.RemoteDesktopInput
+	hasHB   bool
+	hasRD   bool
+}
+
+func (p *inboundSessionPayload) reset() {
+	p.Type = ""
+	p.RequestID = ""
+	p.SubscriptionID = ""
+	p.Subscribe = false
+	p.Error = ""
+	p.Code = ""
+	p.rawData = nil
+	p.hasHB = false
+	p.hasRD = false
+}
+
+func (p *inboundSessionPayload) message() protocol.SessionMessage {
+	return protocol.SessionMessage{
+		Type:           p.Type,
+		RequestID:      p.RequestID,
+		SubscriptionID: p.SubscriptionID,
+		Subscribe:      p.Subscribe,
+		Error:          p.Error,
+		Code:           p.Code,
+		Data:           p.rawData,
+	}
+}
+
+type inboundEnvelopeWire struct {
+	Type               protocol.EnvelopeType        `json:"type"`
+	ClientID           string                       `json:"clientId,omitempty"`
+	ClientType         protocol.ClientType          `json:"clientType,omitempty"`
+	ProtocolVersion    int                          `json:"protocolVersion,omitempty"`
+	MinProtocolVersion int                          `json:"minProtocolVersion,omitempty"`
+	AppVersion         string                       `json:"appVersion,omitempty"`
+	Capabilities       *protocol.ClientCapabilities `json:"capabilities,omitempty"`
+	AuthToken          string                       `json:"authToken,omitempty"`
+	Timestamp          int64                        `json:"timestamp,omitempty"`
+	Payload            inboundPayloadField          `json:"payload,omitempty"`
+	Recording          bool                         `json:"recording,omitempty"`
+	ClientInfo         *protocol.HelloClientInfo    `json:"clientInfo,omitempty"`
+	Permissions        []protocol.DaemonPermission  `json:"permissions,omitempty"`
+
+	session    inboundSessionPayload
+	rawPayload json.RawMessage
+	hasSession bool
+	allowHB    bool
+	allowRD    bool
+}
+
+func newInboundEnvelopeWire() *inboundEnvelopeWire {
+	w := &inboundEnvelopeWire{}
+	w.Payload.parent = w
+	w.session.wire = w
+	w.session.Data.parent = &w.session
+	return w
+}
+
+func (w *inboundEnvelopeWire) reset(allowHB, allowRD bool) {
+	w.Type = ""
+	w.ClientID = ""
+	w.ClientType = ""
+	w.ProtocolVersion = 0
+	w.MinProtocolVersion = 0
+	w.AppVersion = ""
+	w.Capabilities = nil
+	w.AuthToken = ""
+	w.Timestamp = 0
+	w.Recording = false
+	w.ClientInfo = nil
+	w.Permissions = nil
+	w.rawPayload = nil
+	w.hasSession = false
+	w.allowHB = allowHB
+	w.allowRD = allowRD
+	w.session.reset()
+}
+
+func (w *inboundEnvelopeWire) envelope() protocol.Envelope {
+	return protocol.Envelope{
+		Type:               w.Type,
+		ClientID:           w.ClientID,
+		ClientType:         w.ClientType,
+		ProtocolVersion:    w.ProtocolVersion,
+		MinProtocolVersion: w.MinProtocolVersion,
+		AppVersion:         w.AppVersion,
+		Capabilities:       w.Capabilities,
+		AuthToken:          w.AuthToken,
+		Timestamp:          w.Timestamp,
+		Payload:            w.rawPayload,
+		Recording:          w.Recording,
+		ClientInfo:         w.ClientInfo,
+		Permissions:        w.Permissions,
+	}
+}
+
+// decode decodes one inbound WebSocket JSON frame in a single go-json-experiment/json pass,
+// reusing the connection's scratch struct and decoding high-frequency heartbeat / remote-desktop
+// payloads directly into typed structs without intermediate json.RawMessage copies.
+func (w *inboundEnvelopeWire) decode(data []byte, allowHB, allowRD bool) error {
+	w.reset(allowHB, allowRD)
+	if err := unmarshalWireJSON(data, w); err != nil {
+		return err
+	}
+	if w.Type == protocol.EnvelopeSession {
+		if !w.hasSession && len(w.rawPayload) > 0 {
+			w.session.reset()
+			if err := unmarshalWireJSON(w.rawPayload, &w.session); err != nil {
+				return err
+			}
+			w.hasSession = true
+		}
+		// Guard against pathological duplicate "type" keys after "data" inside payload.
+		if (w.session.hasHB && w.session.Type != protocol.MsgClientHeartbeat) ||
+			(w.session.hasRD && w.session.Type != protocol.MsgRemoteDesktopInput) {
+			return w.decode(data, false, false)
+		}
+	}
+	return nil
+}
+
+// decodeInboundEnvelope decodes one inbound WebSocket envelope and its nested SessionMessage
+// in a single go-json-experiment/json pass.
+func decodeInboundEnvelope(data []byte) (env protocol.Envelope, sm protocol.SessionMessage, hasSession bool, err error) {
+	w := newInboundEnvelopeWire()
+	if err := w.decode(data, false, false); err != nil {
 		return protocol.Envelope{}, protocol.SessionMessage{}, false, err
 	}
-	return env, protocol.SessionMessage{}, false, nil
+	return w.envelope(), w.session.message(), w.hasSession, nil
 }

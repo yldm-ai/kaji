@@ -3,11 +3,9 @@
 package server
 
 import (
-	"encoding/json"
 	"strings"
 
 	"github.com/coder/websocket"
-	jsonv2 "github.com/go-json-experiment/json"
 
 	"github.com/yldm-ai/kaji/packages/daemon/devices"
 	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
@@ -107,7 +105,7 @@ func (d *Daemon) handleRemoteDesktopSessionRPC(client *wsClient, sm protocol.Ses
 		// Older clients send no payload and mean every missing grant.
 		var req protocol.RemoteDesktopPermissionsRequest
 		if len(sm.Data) > 0 {
-			if err := json.Unmarshal(sm.Data, &req); err != nil {
+			if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 				d.sendSessionReply(client, protocol.MsgRemoteDesktopPermissionsResp, sm.RequestID, nil, err)
 				return true
 			}
@@ -119,7 +117,7 @@ func (d *Daemon) handleRemoteDesktopSessionRPC(client *wsClient, sm protocol.Ses
 		d.sendSessionReply(client, protocol.MsgRemoteDesktopPermissionsResp, sm.RequestID, d.remoteDesktopStatus(), nil)
 	case protocol.MsgRemoteDesktopForgetAppReq:
 		var req protocol.RemoteDesktopForgetAppRequest
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			err = d.forgetComputerApp(req.ID)
 		}
@@ -130,7 +128,7 @@ func (d *Daemon) handleRemoteDesktopSessionRPC(client *wsClient, sm protocol.Ses
 		d.sendSessionReply(client, protocol.MsgRemoteDesktopForgetAppResp, sm.RequestID, d.remoteDesktopStatus(), nil)
 	case protocol.MsgRemoteDesktopStartReq:
 		var req protocol.RemoteDesktopStartRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgRemoteDesktopStartResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -147,7 +145,7 @@ func (d *Daemon) handleRemoteDesktopSessionRPC(client *wsClient, sm protocol.Ses
 		d.remoteDesktop.UnlockAnswered(client.id)
 	case protocol.MsgRemoteDesktopStopReq:
 		var req protocol.RemoteDesktopStopRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgRemoteDesktopStopResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -164,14 +162,18 @@ func (d *Daemon) handleRemoteDesktopSessionRPC(client *wsClient, sm protocol.Ses
 	return true
 }
 
+func (d *Daemon) applyRemoteDesktopInput(client *wsClient, in protocol.RemoteDesktopInput) {
+	// A stream that ended or a full queue drops the input; the client learns the stream ended from its end frame.
+	_ = d.remoteDesktop.Input(client.id, in)
+}
+
 // handleRemoteDesktopInput queues an input from the read loop, so inputs keep the order the client sent them.
 func (d *Daemon) handleRemoteDesktopInput(client *wsClient, sm protocol.SessionMessage) {
 	var in protocol.RemoteDesktopInput
-	if err := jsonv2.Unmarshal(sm.Data, &in, wireJSONOpts); err != nil {
+	if err := unmarshalWireJSON(sm.Data, &in); err != nil {
 		return
 	}
-	// A stream that ended or a full queue drops the input; the client learns the stream ended from its end frame.
-	_ = d.remoteDesktop.Input(client.id, in)
+	d.applyRemoteDesktopInput(client, in)
 }
 
 // handleRemoteDesktopFrame applies a client's ack.

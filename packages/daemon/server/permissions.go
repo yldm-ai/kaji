@@ -4,6 +4,7 @@ package server
 
 import (
 	"math/bits"
+	"slices"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -816,6 +817,12 @@ func (s sessionPermissions) has(p protocol.DaemonPermission) bool {
 	return bit != 0 && (uint32(s)&bit) != 0
 }
 
+var (
+	ownerPermsList    = slices.Clone(protocol.AllDaemonPermissions)
+	readOnlyPermsList = []protocol.DaemonPermission{protocol.PermDaemonRead, protocol.PermWorkspaceRead}
+	emptyPermsList    = []protocol.DaemonPermission{}
+)
+
 func (s sessionPermissions) list() []protocol.DaemonPermission {
 	out := make([]protocol.DaemonPermission, 0, bits.OnesCount32(uint32(s)&allPermsMask))
 	for _, p := range protocol.AllDaemonPermissions {
@@ -824,6 +831,22 @@ func (s sessionPermissions) list() []protocol.DaemonPermission {
 		}
 	}
 	return out
+}
+
+// cachedList returns a read-only permission slice without allocating for common masks.
+// Callers must not mutate the returned slice.
+func (s sessionPermissions) cachedList() []protocol.DaemonPermission {
+	masked := uint32(s) & allPermsMask
+	if masked == allPermsMask {
+		return ownerPermsList
+	}
+	if masked == 0 {
+		return emptyPermsList
+	}
+	if sessionPermissions(masked) == readOnlyPermissions {
+		return readOnlyPermsList
+	}
+	return s.list()
 }
 
 // isOwner reports whether the session holds every permission.

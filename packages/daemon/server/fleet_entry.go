@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	jsonv2 "github.com/go-json-experiment/json"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/yldm-ai/kaji/packages/client"
@@ -284,7 +283,7 @@ func (e *fleetEntry) close() {
 // limitHello returns the hello of a passed-on session with its rights cut down to perms. Anything but a hello is refused: a daemon takes a connection from its own computer, as one through SSH is, for the owner until the hello says otherwise.
 func limitHello(hello string, perms sessionPermissions) (string, error) {
 	var env map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(hello), &env); err != nil {
+	if err := unmarshalWireJSON([]byte(hello), &env); err != nil {
 		return "", errors.New("a session has to begin with a hello")
 	}
 	// encoding/json takes a field in any case, so a second spelling of one would count too.
@@ -313,16 +312,16 @@ func limitHello(hello string, perms sessionPermissions) (string, error) {
 	}
 	if len(raw) > 0 && string(raw) != "null" {
 		var asked []protocol.DaemonPermission
-		if err := json.Unmarshal(raw, &asked); err != nil {
+		if err := unmarshalWireJSON(raw, &asked); err != nil {
 			return "", err
 		}
 		perms &= newSessionPermissions(asked)
 	}
-	permRaw, err := jsonv2.Marshal(perms.list(), wireJSONOpts)
+	permRaw, err := marshalWireJSON(perms.cachedList())
 	if err != nil {
 		return "", err
 	}
 	env["permissions"] = json.RawMessage(permRaw)
-	out, err := jsonv2.Marshal(env, wireJSONOpts)
+	out, err := marshalWireJSON(env)
 	return string(out), err
 }

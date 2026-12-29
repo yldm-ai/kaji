@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/kiln"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -160,6 +158,10 @@ func (d *Daemon) lookupRootRealPath(dir string) (string, bool, bool) {
 	return "", false, false
 }
 
+var requestPathsPool = sync.Pool{
+	New: func() any { return &requestPaths{} },
+}
+
 // checkReadPaths refuses a request of a session without workspace.write that names a path outside the registered workspaces. Sessions that can write already run sessions and terminals on the host, so nothing changes for them.
 func (d *Daemon) checkReadPaths(ctx context.Context, client *wsClient, sm protocol.SessionMessage) error {
 	if client.permissions().has(protocol.PermWorkspaceWrite) {
@@ -176,9 +178,18 @@ func (d *Daemon) checkReadPaths(ctx context.Context, client *wsClient, sm protoc
 	if scope == readRecordedPath {
 		return nil
 	}
-	var req requestPaths
+	req := requestPathsPool.Get().(*requestPaths)
+	defer func() {
+		clear(req.Paths)
+		paths := req.Paths[:0]
+		if cap(paths) > 64 {
+			paths = nil
+		}
+		*req = requestPaths{Paths: paths}
+		requestPathsPool.Put(req)
+	}()
 	if len(sm.Data) > 0 {
-		if err := jsonv2.Unmarshal(sm.Data, &req, wireJSONOpts); err != nil {
+		if err := unmarshalWireJSON(sm.Data, req); err != nil {
 			return err
 		}
 	}
@@ -216,7 +227,7 @@ func checkAbsoluteDir(sm protocol.SessionMessage) error {
 	}
 	var req requestPaths
 	// What does not decode is left to the request's own handler.
-	_ = json.Unmarshal(sm.Data, &req)
+	_ = unmarshalWireJSON(sm.Data, &req)
 	for _, dir := range []string{req.Cwd, req.RepoRoot} {
 		if dir != "" && !filepath.IsAbs(dir) {
 			return fmt.Errorf("%q is not an absolute path on the daemon's computer", dir)
