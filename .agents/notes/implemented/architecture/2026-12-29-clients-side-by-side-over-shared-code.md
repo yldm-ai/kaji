@@ -25,6 +25,7 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 
 - A new client needs no change in the backend, the Makefile or the tests of the boundaries.
 - A computer that runs `kaji rollout watch` checks a new commit by the rules of its own version. One from before `devrelease.IsClient` cannot check or build a commit with this layout, and has to be updated first.
+- An installed app from before this change looks for the program in `apps/kaji` when it builds itself from a local checkout, and refuses a commit with this layout as "expected a Kaji repository". It has to take one normal update first. The code of now builds both layouts.
 - An installed desktop app from before that change does not take a checkout with this layout for a local build.
 - The sounds are still copied into each client (https://github.com/nsgo-dev/nsgo/issues/6432).
 - A branch from before the move gets its changes to moved files by Git's rename detection. New files that it added to a moved directory, and imports of `apps/internal` in them, need the new path.

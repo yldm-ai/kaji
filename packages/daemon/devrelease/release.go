@@ -380,8 +380,9 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 	if err != nil || !strings.HasPrefix(string(data), "module github.com/yldm-ai/kaji/apps/cli\n") {
 		return "", errors.New("expected a Kaji repository")
 	}
-	if _, err = os.Stat(filepath.Join(src, "apps", "kaji", "main.go")); err != nil {
-		return "", errors.New("expected a Kaji repository")
+	app, err := desktopPackage(src)
+	if err != nil {
+		return "", err
 	}
 	m := newManifest(ctx, repo, rev, ComponentFull)
 	// Match the physical working directory seen by Go even when the Kaji home is behind a symlink (including /var on macOS).
@@ -393,15 +394,15 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 	for _, target := range []struct {
 		pkg, name string
 		sum       *string
-	}{{"kaji", "kaji", &m.App}, {"cli", "kaji-cli", &m.Server}} {
+	}{{app, "kaji", &m.App}, {"./apps/cli", "kaji-cli", &m.Server}} {
 		path := Binary(out, target.name)
 		ld := "-X github.com/yldm-ai/kaji/packages/daemon/server.Version=" + Version(m) + " -X github.com/yldm-ai/kaji/packages/daemon/server.Commit=" + rev + " -X main.developmentRevision=" + rev
 		// Keep the desktop launcher identity from its nsgo.yaml. CLI trial builds remain isolated from the installed app.
-		if l.Desktop && target.pkg == "kaji" {
+		if l.Desktop && target.pkg == app {
 			const nsgo = " -X github.com/nsgo-dev/nsgo/core."
 			ld += nsgo + "appName=Kaji" + nsgo + "appID=dev.yldm.kaji" + nsgo + "appVersion=" + Version(m) + nsgo + "appURLSchemes=kaji,paseo"
 		}
-		if _, err = runIn(ctx, src, env, "go", "build", "-buildvcs=false", "-trimpath", "-ldflags", ld, "-o", path, "./apps/"+target.pkg); err != nil {
+		if _, err = runIn(ctx, src, env, "go", "build", "-buildvcs=false", "-trimpath", "-ldflags", ld, "-o", path, target.pkg); err != nil {
 			return "", err
 		}
 		if *target.sum, err = Digest(path); err != nil {
