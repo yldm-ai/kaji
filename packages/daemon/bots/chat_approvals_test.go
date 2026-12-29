@@ -201,7 +201,7 @@ func TestNobodyDecidesByDefault(t *testing.T) {
 	}
 	allowTelegram(t, f, b, "7")
 	tg.write(7, 7, "release it")
-	if m := tg.answer(t); m["text"] != "This waits for an answer in Kaji." {
+	if m := tg.answer(t); m["text"] != chatWaits+chatWaitsHint {
 		t.Fatalf("answer = %v", m)
 	}
 	chatSays(t, tg, "/approve ABCD", "Only people whom the owner allowed")
@@ -324,7 +324,7 @@ func TestTheTurnOfTheOwnerIsNotDecidedInTheChat(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	close(begin)
-	if m := tg.answer(t); m["text"] != "This waits for an answer in Kaji." {
+	if m := tg.answer(t); m["text"] != chatWaits {
 		t.Fatalf("the chat was asked %v", m)
 	}
 	a, _ = f.sessions.Get(a.ID)

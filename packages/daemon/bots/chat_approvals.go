@@ -13,11 +13,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"go.yaml.in/yaml/v3"
 
 	"github.com/yldm-ai/kaji/packages/daemon/chatapp"
+	"github.com/yldm-ai/kaji/packages/daemon/schedule"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -28,6 +30,10 @@ const (
 	// More empty lines or spaces than these push what comes next out of sight.
 	chatBlankLines  = 3
 	chatBlankSpaces = 40
+
+	chatWaits     = "This waits for an answer in Kaji."
+	chatWaitsHint = " To decide such things here, the owner can allow it for a person under Who can ask."
+	chatAskGone   = "Nothing waits for this answer anymore."
 )
 
 // isPlainToolName matches ^[A-Za-z0-9_ .-]{1,64}$ without regex overhead.
@@ -101,11 +107,12 @@ func (s *Service) askInChat(sessionID string) {
 		return
 	}
 	ask, text, err := (*chatAsk)(nil), "", errNotInChat
-	if asked && len(s.chatDeciders(conn)) > 0 {
+	deciders := len(s.chatDeciders(conn)) > 0
+	if asked && deciders {
 		ask, text, err = chatRequest(conn.Kind, a)
 	}
 	if err != nil {
-		s.sendChat(run, connID, to, "This waits for an answer in Kaji.")
+		s.sayItWaits(run, conn, ref, to, asked && !deciders)
 		return
 	}
 	ask.conversation = chatConversation(connID, to)
@@ -117,6 +124,22 @@ func (s *Service) askInChat(sessionID string) {
 	s.chats.asks[a.ID] = ask
 	s.chats.mu.Unlock()
 	s.sendChat(run, connID, to, s.withoutSecrets(a, text))
+}
+
+// sayItWaits tells the chat once per message that Kaji has to decide. A turn can ask for one thing after another, and saying it each time would flood the chat. The store remembers it, because a turn goes on after a restart.
+func (s *Service) sayItWaits(run *chatRun, conn protocol.BotConnector, ref string, to chatapp.Address, nobodyDecides bool) {
+	claim := "waits:" + ref
+	if fresh, err := s.deps.Store.ClaimWebhookDelivery(conn.ID, claim, time.Now(), schedule.WebhookReceiptTTL); err != nil || !fresh {
+		return
+	}
+	text := chatWaits
+	// Nobody can be allowed to decide in a chat of a plugin.
+	if nobodyDecides && conn.Kind != protocol.BotConnectorPlugin {
+		text += chatWaitsHint
+	}
+	if s.sendChat(run, conn.ID, to, text) != nil {
+		_ = s.deps.Store.ReleaseWebhookDelivery(conn.ID, claim)
+	}
 }
 
 func (s *Service) withoutSecrets(a protocol.SessionSnapshot, text string) string {
@@ -501,6 +524,7 @@ func (k *chatAsk) asks(kind protocol.BotConnectorKind) string {
 	if len(item.Options) > 0 && !item.OptionsOnly {
 		b.WriteString(", or in your own words")
 	}
+	b.WriteString(". An answer without the command counts as well.")
 	return b.String()
 }
 
@@ -525,6 +549,30 @@ func choice(item protocol.SessionQuestionItem, text string) (answer string, ok b
 	return strings.Join(picked, ", "), true
 }
 
+// answerPlainly takes a message without a command as the answer to the question that its conversation waits for. Otherwise it would queue behind the very turn that waits for it. An approval always needs its code. ok is false when the message is not an answer.
+func (s *Service) answerPlainly(conn protocol.BotConnector, m chatapp.Message, conversation string) (said string, ok bool) {
+	if m.Relayed || m.Text == "" || len(m.Files) > 0 || !slices.Contains(s.chatDeciders(conn), m.From.ID) {
+		return "", false
+	}
+	// A conversation from before /new gets no plain answers.
+	a, ok := s.chatSession(conversation, func(protocol.SessionSnapshot) bool { return true })
+	if !ok {
+		return "", false
+	}
+	code := ""
+	s.chats.mu.Lock()
+	ask := s.chats.asks[a.ID]
+	if ask != nil && ask.question != nil && ask.conversation == conversation {
+		code = ask.code
+	}
+	s.chats.mu.Unlock()
+	if code == "" || !ask.stillWaits(conn.Kind, a) {
+		return "", false
+	}
+	said = s.decideInChat(conn, m.From, conversation, "/answer", code+" "+m.Text)
+	return said, said != chatAskGone
+}
+
 // decideInChat takes /approve, /deny and /answer, and returns what to say.
 func (s *Service) decideInChat(conn protocol.BotConnector, from chatapp.Person, conversation, command, rest string) string {
 	// The question comes before the code, so that nobody else learns whether something waits.
@@ -533,7 +581,6 @@ func (s *Service) decideInChat(conn protocol.BotConnector, from chatapp.Person, 
 	}
 	code, text, _ := strings.Cut(rest, " ")
 	text = strings.TrimSpace(text)
-	const gone = "Nothing waits for this answer anymore."
 	s.chats.mu.Lock()
 	var id string
 	var ask *chatAsk
@@ -544,7 +591,7 @@ func (s *Service) decideInChat(conn protocol.BotConnector, from chatapp.Person, 
 	}
 	if ask == nil || (ask.question != nil) != (command == "/answer") {
 		s.chats.mu.Unlock()
-		return gone
+		return chatAskGone
 	}
 	answer := ""
 	if ask.question != nil {
@@ -562,7 +609,7 @@ func (s *Service) decideInChat(conn protocol.BotConnector, from chatapp.Person, 
 
 	snap, ok := s.deps.Sessions.Get(id)
 	if !ok || !ask.stillWaits(conn.Kind, snap) {
-		return gone
+		return chatAskGone
 	}
 	note := protocol.ChatAnswer{Service: conn.Kind, Person: firstNonEmpty(outsideName(from.Name), outsideName(from.Username)), PersonID: from.ID, Subject: ask.subject, Answer: answer}
 	said := "Allowed once."
@@ -595,7 +642,7 @@ func (s *Service) decideInChat(conn protocol.BotConnector, from chatapp.Person, 
 		err = s.deps.Sessions.ResolveQuestion(protocol.QuestionAnswerRequest{SessionID: id, QuestionID: ask.request, Approved: true, Answers: answers})
 	}
 	if err != nil {
-		return gone
+		return chatAskGone
 	}
 	s.noteDecision(id, note)
 	return said
