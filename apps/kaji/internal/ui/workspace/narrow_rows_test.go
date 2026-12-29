@@ -26,7 +26,7 @@ func TestRowsFitANarrowConversation(t *testing.T) {
 		"prompt with files": {Type: protocol.TimelineUserMessage, Text: long, Attachments: []protocol.SessionAttachment{
 			{Type: "uploaded_file", Name: path, Path: path}, {Type: "uploaded_file", Name: "picture-of-" + path + ".png", Path: path + ".png", MimeType: "image/png"},
 			{Type: protocol.AttachmentSessionRef, Name: long, Path: "b"}, {Type: protocol.AttachmentFileQuote, Name: path + ":1200-1300", Path: path, Data: long}}},
-		"reply":            {Type: protocol.TimelineAssistantMessage, Text: long, TurnModel: "a-model-with-a-rather-long-name-2026-12-27", TurnDurationMs: 65000},
+		"reply":            {Type: protocol.TimelineAssistantMessage, Text: long, TurnModel: "a-model-with-a-rather-long-name-2026-12-27", TurnDurationMs: 65000, TurnToolCalls: 34, TurnUsage: &protocol.SessionUsage{InputTokens: 1_234_567, OutputTokens: 123_456, TotalCostUSD: 12.3456, CostUnknown: true}},
 		"thought":          {Type: protocol.TimelineReasoning, Text: long},
 		"command":          call("Bash", protocol.ToolCallCompleted, protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "go test ./" + path + " -run TestMissingOrders", Output: long}),
 		"failed command":   call("Bash", protocol.ToolCallFailed, protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "go test ./" + path, Output: long}),

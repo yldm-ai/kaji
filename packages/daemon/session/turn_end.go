@@ -88,6 +88,10 @@ func (m *Manager) settleCutTurn(a *protocol.SessionSnapshot) {
 		settleAttention(a, false, true, time.Now().UTC())
 		return
 	}
+	if a.Work != nil && a.Labels[resumeOnStartupLabel] != "true" {
+		// The daemon went away without counting what the turn took.
+		a.Work.Partial = true
+	}
 	rows, _ := m.store.TurnRows(a.ID, turnID)
 	took := time.Duration(0)
 	if len(rows) > 0 {

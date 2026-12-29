@@ -255,6 +255,9 @@ func (t *phoneThread) sheets(cx *core.Scope) core.Node {
 			if it.TurnDurationMs > 0 {
 				fact("thread-details-time", locales.PhThreadDuration, phoneSpan(cx, time.Duration(it.TurnDurationMs)*time.Millisecond))
 			}
+			if it.TurnToolCalls > 0 {
+				fact("thread-details-tools", locales.PhThreadToolCalls, strconv.Itoa(it.TurnToolCalls))
+			}
 			if u := it.TurnUsage; u != nil {
 				if u.InputTokens > 0 || u.OutputTokens > 0 {
 					fact("thread-details-tokens", locales.PhThreadTokens, locales.PhThreadTokensOf(cx, workspace.CompactCount(int(u.InputTokens)), workspace.CompactCount(int(u.OutputTokens))))
@@ -262,6 +265,15 @@ func (t *phoneThread) sheets(cx *core.Scope) core.Node {
 				if cost := workspace.TurnCost(cx, *u); cost != "" {
 					fact("thread-details-cost", locales.PhThreadCost, cost)
 				}
+			}
+			if r := it.TurnWork().OutputRate(); r > 0 {
+				fact("thread-details-rate", locales.PhThreadRate, protocol.FormatRate(r))
+			}
+			if all, partial := workspace.SessionSummary(cx, app.Session(t.SessionID())); all != "" {
+				if partial {
+					all = locales.PhThreadAtLeast(cx, all)
+				}
+				fact("thread-details-session", locales.PhThreadSessionWork, all)
 			}
 			return phone.Actions(cx, rows...)
 		})}},

@@ -466,6 +466,8 @@ type SessionSnapshot struct {
 	Finish *SessionFinish `json:"finish,omitempty"`
 	// TurnStallMinutes is SendSessionMessageRequest.TurnStallMinutes of the prompt that started the running or the latest turn, for when the daemon goes on with it after a restart or a usage limit.
 	TurnStallMinutes *int `json:"turnStallMinutes,omitempty"`
+	// Work sums up what the finished turns took; nil from daemons that do not count it, and on a session older than that until its next turn ends.
+	Work *SessionWork `json:"work,omitempty"`
 }
 
 // SessionWaitingOn names what wakes a session that ended its turn to wait.

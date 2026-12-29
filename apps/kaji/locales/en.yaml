@@ -7762,6 +7762,18 @@ chatTurnTokens:
   message: "Tokens: {read} in, {written} out"
 chatTurnCost:
   message: "Cost: {cost}"
+chatTurnTools:
+  message: "{count, plural, one {# tool} other {# tools}}"
+chatTurnRate:
+  message: "{rate} tok/s"
+chatTurnToolCalls:
+  message: "Tool calls: {count}"
+chatTurnRateDetail:
+  message: "Written per second, tools and waiting included: {rate} tokens"
+chatSessionWork:
+  message: "Whole session: {summary}"
+chatSessionWorkPartial:
+  message: "Whole session, at least: {summary}"
 chatJumpToLatest:
   message: Jump to latest
 chatUnreadLine:
@@ -10461,6 +10473,14 @@ phThreadTokensOf:
   message: "{input} in, {output} out"
 phThreadCost:
   message: "Cost"
+phThreadToolCalls:
+  message: "Tool calls"
+phThreadRate:
+  message: "Tokens per second"
+phThreadSessionWork:
+  message: "Whole session"
+phThreadAtLeast:
+  message: "At least {summary}"
 phThreadYourMessages:
   message: "Your messages"
 phThreadDetails:

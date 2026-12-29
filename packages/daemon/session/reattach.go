@@ -40,7 +40,7 @@ func (m *Manager) leaveCutTurn(la *liveSession, sink *managerSink, res providers
 	la.mu.Unlock()
 	sink.leave()
 	la.mu.Lock()
-	m.recordUsageLocked(la, turnID, &res, false)
+	m.recordUsageLocked(la, turnID, &res, false, false)
 	if res.Persistence != nil {
 		la.snap.Persistence = res.Persistence
 	}
@@ -208,6 +208,11 @@ func (m *Manager) adoptTurn(la *liveSession, snap protocol.SessionSnapshot, turn
 		m.markSharedCheckout(la, cp, snap.ID, snap.Cwd)
 	}
 	sink := m.newSink(la, snap, turnID)
+	for i := range rows {
+		if rows[i].Item.Type == protocol.TimelineToolCall {
+			sink.calls.Add(1)
+		}
+	}
 	sink.resume(rowsOfLastTry(rows))
 	return ctx, sink, rows, startedAt
 }
@@ -457,6 +462,9 @@ func (s *managerSink) addRowLocked(item protocol.TimelineItem) (protocol.Timelin
 			return row, err
 		}
 		return row, nil
+	}
+	if item.Type == protocol.TimelineToolCall {
+		s.calls.Add(1)
 	}
 	return s.mgr.store.AppendTimelineRow(s.sessionID, s.epoch, item)
 }

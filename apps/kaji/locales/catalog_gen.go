@@ -814,6 +814,12 @@ var Parameters = map[string][]string{
 	"ChatPagesRead":                     {"count"},
 	"ChatTurnTokens":                    {"read", "written"},
 	"ChatTurnCost":                      {"cost"},
+	"ChatTurnTools":                     {"count"},
+	"ChatTurnRate":                      {"rate"},
+	"ChatTurnToolCalls":                 {"count"},
+	"ChatTurnRateDetail":                {"rate"},
+	"ChatSessionWork":                   {"summary"},
+	"ChatSessionWorkPartial":            {"summary"},
 	"ExplorerEntryActions":              {"name"},
 	"SchedulesPromptPayload":            {"body", "field"},
 	"RemoteDesktopDisplay":              {"n"},
@@ -915,6 +921,7 @@ var Parameters = map[string][]string{
 	"PhThreadChecksAll":                 {"count"},
 	"PhThreadAcceptedOn":                {"date"},
 	"PhThreadTokensOf":                  {"input", "output"},
+	"PhThreadAtLeast":                   {"summary"},
 	"PhThreadFiles":                     {"count"},
 	"PhThreadDiscardAsk":                {"name"},
 	"PhWorkAssign":                      {"name"},
@@ -1668,6 +1675,12 @@ type Translation struct {
 	ChatPagesRead                     func(count int) string
 	ChatTurnTokens                    func(read string, written string) string
 	ChatTurnCost                      func(cost string) string
+	ChatTurnTools                     func(count int) string
+	ChatTurnRate                      func(rate string) string
+	ChatTurnToolCalls                 func(count string) string
+	ChatTurnRateDetail                func(rate string) string
+	ChatSessionWork                   func(summary string) string
+	ChatSessionWorkPartial            func(summary string) string
 	ExplorerEntryActions              func(name string) string
 	SchedulesPromptPayload            func(body string, field string) string
 	RemoteDesktopDisplay              func(n string) string
@@ -1769,6 +1782,7 @@ type Translation struct {
 	PhThreadChecksAll                 func(count int) string
 	PhThreadAcceptedOn                func(date string) string
 	PhThreadTokensOf                  func(input string, output string) string
+	PhThreadAtLeast                   func(summary string) string
 	PhThreadFiles                     func(count int) string
 	PhThreadDiscardAsk                func(name string) string
 	PhWorkAssign                      func(name string) string
@@ -6237,6 +6251,9 @@ const (
 	textPhThreadDuration
 	textPhThreadTokens
 	textPhThreadCost
+	textPhThreadToolCalls
+	textPhThreadRate
+	textPhThreadSessionWork
 	textPhThreadYourMessages
 	textPhThreadDetails
 	textPhThreadSendNow
@@ -10873,6 +10890,9 @@ var keyOfText = [numTexts]string{
 	"phThreadDuration",
 	"phThreadTokens",
 	"phThreadCost",
+	"phThreadToolCalls",
+	"phThreadRate",
+	"phThreadSessionWork",
 	"phThreadYourMessages",
 	"phThreadDetails",
 	"phThreadSendNow",
@@ -15507,6 +15527,9 @@ Model
 Duration
 Tokens
 Cost
+Tool calls
+Tokens per second
+Whole session
 Your messages
 Details
 Send now
@@ -20141,6 +20164,9 @@ https:// または http:// で始まるアドレスを入力してください
 所要時間
 トークン
 費用
+ツール呼び出し
+1秒あたりのトークン
+セッション全体
 自分のメッセージ
 詳細
 今すぐ送信
@@ -24775,6 +24801,9 @@ Kaji 运行时，会话需要你就会在此设备上通知。
 用时
 Token
 费用
+工具调用
+每秒 token
+整个会话
 我的消息
 详情
 立即发送
@@ -25764,6 +25793,12 @@ func init() {
 		i18n.MessageSpec{Key: "chatPagesRead", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "chatTurnTokens", Params: []i18n.Param{{Name: "read", Kind: i18n.ParamString}, {Name: "written", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "chatTurnCost", Params: []i18n.Param{{Name: "cost", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "chatTurnTools", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "chatTurnRate", Params: []i18n.Param{{Name: "rate", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "chatTurnToolCalls", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "chatTurnRateDetail", Params: []i18n.Param{{Name: "rate", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "chatSessionWork", Params: []i18n.Param{{Name: "summary", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "chatSessionWorkPartial", Params: []i18n.Param{{Name: "summary", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerEntryActions", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesPromptPayload", Params: []i18n.Param{{Name: "body", Kind: i18n.ParamString}, {Name: "field", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopDisplay", Params: []i18n.Param{{Name: "n", Kind: i18n.ParamString}}},
@@ -25865,6 +25900,7 @@ func init() {
 		i18n.MessageSpec{Key: "phThreadChecksAll", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadAcceptedOn", Params: []i18n.Param{{Name: "date", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phThreadTokensOf", Params: []i18n.Param{{Name: "input", Kind: i18n.ParamString}, {Name: "output", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phThreadAtLeast", Params: []i18n.Param{{Name: "summary", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phThreadFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadDiscardAsk", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phWorkAssign", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -27923,6 +27959,24 @@ func Supply(lang string, t Translation) {
 	if t.ChatTurnCost != nil {
 		s.ChatTurnCost = t.ChatTurnCost
 	}
+	if t.ChatTurnTools != nil {
+		s.ChatTurnTools = t.ChatTurnTools
+	}
+	if t.ChatTurnRate != nil {
+		s.ChatTurnRate = t.ChatTurnRate
+	}
+	if t.ChatTurnToolCalls != nil {
+		s.ChatTurnToolCalls = t.ChatTurnToolCalls
+	}
+	if t.ChatTurnRateDetail != nil {
+		s.ChatTurnRateDetail = t.ChatTurnRateDetail
+	}
+	if t.ChatSessionWork != nil {
+		s.ChatSessionWork = t.ChatSessionWork
+	}
+	if t.ChatSessionWorkPartial != nil {
+		s.ChatSessionWorkPartial = t.ChatSessionWorkPartial
+	}
 	if t.ExplorerEntryActions != nil {
 		s.ExplorerEntryActions = t.ExplorerEntryActions
 	}
@@ -28225,6 +28279,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhThreadTokensOf != nil {
 		s.PhThreadTokensOf = t.PhThreadTokensOf
+	}
+	if t.PhThreadAtLeast != nil {
+		s.PhThreadAtLeast = t.PhThreadAtLeast
 	}
 	if t.PhThreadFiles != nil {
 		s.PhThreadFiles = t.PhThreadFiles
@@ -84171,6 +84228,300 @@ func (msgs Messages) ChatTurnCost(cost string) string {
 	}
 }
 
+// ChatTurnTools says "{count, plural, one {# tool} other {# tools}}"
+// in the language the app shows under cx.
+func ChatTurnTools(cx *core.Scope, count int) string { return For(cx).ChatTurnTools(count) }
+
+// ChatTurnTools is the package's ChatTurnTools in the language of msgs.
+func (msgs Messages) ChatTurnTools(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatTurnTools(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "chatTurnTools", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ChatTurnTools; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "chatTurnTools", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ChatTurnTools; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" tool")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" tools")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("ツール")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString("回")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 次工具调用")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ChatTurnRate says "{rate} tok/s"
+// in the language the app shows under cx.
+func ChatTurnRate(cx *core.Scope, rate string) string { return For(cx).ChatTurnRate(rate) }
+
+// ChatTurnRate is the package's ChatTurnRate in the language of msgs.
+func (msgs Messages) ChatTurnRate(rate string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatTurnRate(rate))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "chatTurnRate", rate); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ChatTurnRate; f != nil {
+					return f(rate)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "chatTurnRate", rate); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ChatTurnRate; f != nil {
+					return f(rate)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(rate) + " tok/s"
+		case "ja":
+			return rate + " トークン/秒"
+		case "zh-Hans":
+			return rate + " token/秒"
+		}
+	}
+}
+
+// ChatTurnToolCalls says "Tool calls: {count}"
+// in the language the app shows under cx.
+func ChatTurnToolCalls(cx *core.Scope, count string) string { return For(cx).ChatTurnToolCalls(count) }
+
+// ChatTurnToolCalls is the package's ChatTurnToolCalls in the language of msgs.
+func (msgs Messages) ChatTurnToolCalls(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatTurnToolCalls(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "chatTurnToolCalls", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ChatTurnToolCalls; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "chatTurnToolCalls", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ChatTurnToolCalls; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Tool calls: " + msgs.arg(count)
+		case "ja":
+			return "ツール呼び出し: " + count + "回"
+		case "zh-Hans":
+			return "工具调用：" + count + " 次"
+		}
+	}
+}
+
+// ChatTurnRateDetail says "Written per second, tools and waiting included: {rate} tokens"
+// in the language the app shows under cx.
+func ChatTurnRateDetail(cx *core.Scope, rate string) string { return For(cx).ChatTurnRateDetail(rate) }
+
+// ChatTurnRateDetail is the package's ChatTurnRateDetail in the language of msgs.
+func (msgs Messages) ChatTurnRateDetail(rate string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatTurnRateDetail(rate))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "chatTurnRateDetail", rate); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ChatTurnRateDetail; f != nil {
+					return f(rate)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "chatTurnRateDetail", rate); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ChatTurnRateDetail; f != nil {
+					return f(rate)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Written per second, tools and waiting included: " + msgs.arg(rate) + " tokens"
+		case "ja":
+			return "1秒あたりの出力（ツールと待ち時間を含む）: " + rate + " トークン"
+		case "zh-Hans":
+			return "平均每秒输出（含工具和等待时间）：" + rate + " token"
+		}
+	}
+}
+
+// ChatSessionWork says "Whole session: {summary}"
+// in the language the app shows under cx.
+func ChatSessionWork(cx *core.Scope, summary string) string { return For(cx).ChatSessionWork(summary) }
+
+// ChatSessionWork is the package's ChatSessionWork in the language of msgs.
+func (msgs Messages) ChatSessionWork(summary string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatSessionWork(summary))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "chatSessionWork", summary); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ChatSessionWork; f != nil {
+					return f(summary)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "chatSessionWork", summary); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ChatSessionWork; f != nil {
+					return f(summary)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Whole session: " + msgs.arg(summary)
+		case "ja":
+			return "セッション全体: " + summary
+		case "zh-Hans":
+			return "整个会话：" + summary
+		}
+	}
+}
+
+// ChatSessionWorkPartial says "Whole session, at least: {summary}"
+// in the language the app shows under cx.
+func ChatSessionWorkPartial(cx *core.Scope, summary string) string {
+	return For(cx).ChatSessionWorkPartial(summary)
+}
+
+// ChatSessionWorkPartial is the package's ChatSessionWorkPartial in the language of msgs.
+func (msgs Messages) ChatSessionWorkPartial(summary string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatSessionWorkPartial(summary))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "chatSessionWorkPartial", summary); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ChatSessionWorkPartial; f != nil {
+					return f(summary)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "chatSessionWorkPartial", summary); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ChatSessionWorkPartial; f != nil {
+					return f(summary)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Whole session, at least: " + msgs.arg(summary)
+		case "ja":
+			return "セッション全体（最低）: " + summary
+		case "zh-Hans":
+			return "整个会话至少：" + summary
+		}
+	}
+}
+
 // ChatJumpToLatest says "Jump to latest"
 // in the language the app shows under cx.
 func ChatJumpToLatest(cx *core.Scope) string { return textFor(cx, textChatJumpToLatest) }
@@ -99286,6 +99637,72 @@ func PhThreadCost(cx *core.Scope) string { return textFor(cx, textPhThreadCost) 
 
 // PhThreadCost is the package's PhThreadCost in the language of msgs.
 func (msgs Messages) PhThreadCost() string { return msgs.text(textPhThreadCost) }
+
+// PhThreadToolCalls says "Tool calls"
+// in the language the app shows under cx.
+func PhThreadToolCalls(cx *core.Scope) string { return textFor(cx, textPhThreadToolCalls) }
+
+// PhThreadToolCalls is the package's PhThreadToolCalls in the language of msgs.
+func (msgs Messages) PhThreadToolCalls() string { return msgs.text(textPhThreadToolCalls) }
+
+// PhThreadRate says "Tokens per second"
+// in the language the app shows under cx.
+func PhThreadRate(cx *core.Scope) string { return textFor(cx, textPhThreadRate) }
+
+// PhThreadRate is the package's PhThreadRate in the language of msgs.
+func (msgs Messages) PhThreadRate() string { return msgs.text(textPhThreadRate) }
+
+// PhThreadSessionWork says "Whole session"
+// in the language the app shows under cx.
+func PhThreadSessionWork(cx *core.Scope) string { return textFor(cx, textPhThreadSessionWork) }
+
+// PhThreadSessionWork is the package's PhThreadSessionWork in the language of msgs.
+func (msgs Messages) PhThreadSessionWork() string { return msgs.text(textPhThreadSessionWork) }
+
+// PhThreadAtLeast says "At least {summary}"
+// in the language the app shows under cx.
+func PhThreadAtLeast(cx *core.Scope, summary string) string { return For(cx).PhThreadAtLeast(summary) }
+
+// PhThreadAtLeast is the package's PhThreadAtLeast in the language of msgs.
+func (msgs Messages) PhThreadAtLeast(summary string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhThreadAtLeast(summary))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phThreadAtLeast", summary); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhThreadAtLeast; f != nil {
+					return f(summary)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phThreadAtLeast", summary); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhThreadAtLeast; f != nil {
+					return f(summary)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "At least " + msgs.arg(summary)
+		case "ja":
+			return "最低 " + summary
+		case "zh-Hans":
+			return "至少 " + summary
+		}
+	}
+}
 
 // PhThreadYourMessages says "Your messages"
 // in the language the app shows under cx.

@@ -125,6 +125,7 @@ func EqualTimelineItem(a, b protocol.TimelineItem) bool {
 		a.EndCheckpointRef == b.EndCheckpointRef &&
 		EqualPtr(a.TurnDiff, b.TurnDiff) &&
 		a.TurnDurationMs == b.TurnDurationMs &&
+		a.TurnToolCalls == b.TurnToolCalls &&
 		a.TurnModel == b.TurnModel &&
 		EqualPtr(a.TurnUsage, b.TurnUsage) &&
 		a.Streaming == b.Streaming &&

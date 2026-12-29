@@ -64,6 +64,7 @@ func sameRow(a, b *protocol.TimelineRow) bool {
 		x.Detail == y.Detail &&
 		x.TurnDiff == y.TurnDiff &&
 		x.TurnDurationMs == y.TurnDurationMs &&
+		x.TurnToolCalls == y.TurnToolCalls &&
 		x.ID == y.ID &&
 		x.TurnID == y.TurnID &&
 		x.ProviderMessageID == y.ProviderMessageID &&

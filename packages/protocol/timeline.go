@@ -156,8 +156,10 @@ type TimelineItem struct {
 	EndCheckpointRef string        `json:"endCheckpointRef,omitempty"`
 	TurnDiff         *TurnDiffStat `json:"turnDiff,omitempty"`
 	TurnDurationMs   int64         `json:"turnDurationMs,omitempty"`
-	TurnModel        string        `json:"turnModel,omitempty"`
-	TurnUsage        *SessionUsage `json:"turnUsage,omitempty"`
+	// TurnToolCalls counts the tool calls of the turn a reply ends; 0 also from daemons that do not say.
+	TurnToolCalls int           `json:"turnToolCalls,omitempty"`
+	TurnModel     string        `json:"turnModel,omitempty"`
+	TurnUsage     *SessionUsage `json:"turnUsage,omitempty"`
 	// Streaming flag
 	Streaming bool `json:"streaming,omitempty"`
 	// Plugin card fields (Type == TimelinePlugin)

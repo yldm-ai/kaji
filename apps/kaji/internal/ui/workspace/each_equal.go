@@ -280,6 +280,7 @@ func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		reflect.DeepEqual(a.Progress, b.Progress) &&
 		slices.Equal(a.FilesBeforeRewind, b.FilesBeforeRewind) &&
 		a.WorkFolder == b.WorkFolder &&
+		a.Work.Equal(b.Work) &&
 		reflect.DeepEqual(a.Finish, b.Finish) &&
 		reviewdata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes)
 }

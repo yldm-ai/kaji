@@ -603,7 +603,16 @@ func (t *phoneThread) reply(cx *core.Scope, row func() protocol.TimelineRow) cor
 	return core.Group{
 		t.quotable(cx, row, t.acting(cx, "assistant-message", core.Style{MinWidth: core.Pt(0)}, row, reviewui.PhoneText(cx, t.App, translation.Text, core.Untracked(cx, row).Item.Streaming, false, nil), translationLine(translation, cx))),
 		t.pagesRead(cx, row),
+		t.took(cx, row),
 	}
+}
+
+// took is what the turn that a reply ends took, in one line under it.
+func (t *phoneThread) took(cx *core.Scope, row func() protocol.TimelineRow) core.Node {
+	text := core.NewMemo(cx, func() string { return workspace.TurnSummary(cx, row().Item) }).Get
+	return core.Show{When: func() bool { return text() != "" }, Then: func(*core.Scope) core.Node {
+		return core.View{TestID: "turn-summary", Children: []core.Node{phone.Label(text, phone.TypeMeta, t.colors.Faint, 2)}}
+	}}
 }
 
 // failure is why a turn broke off. The last one offers a way on.

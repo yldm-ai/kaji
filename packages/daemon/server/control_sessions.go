@@ -300,7 +300,7 @@ func (d *Daemon) sessionReport(snap protocol.SessionSnapshot) (protocol.ControlS
 		ProgressAt:      sessionProgressAt(snap),
 	}
 	r := baseReport(cs)
-	r.Error, r.WaitingFor = snap.LastError, waitingFor(snap)
+	r.Error, r.WaitingFor, r.Work = snap.LastError, waitingFor(snap), snap.Work
 	last, updated := snap.UpdatedAt, snap.UpdatedAt
 	r.UpdatedAt = &updated
 	if at, ok := d.sessions.LastProgressAt(snap.ID); ok {
