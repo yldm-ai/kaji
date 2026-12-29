@@ -80,6 +80,34 @@ func TestSecretsOfAWorkspaceWhoseRecordCannotBeRead(t *testing.T) {
 	}
 }
 
+// A project keeps its secrets hidden without a workspace that says which project it belongs to, and after a failed read.
+func TestRedactorOfAProjectWithoutAWorkspace(t *testing.T) {
+	home, db := secretsInProject(t)
+	run(t, db, `DELETE FROM workspaces`)
+	svc := reopen(t, home)
+	const added = "added-value-0123456789"
+	text := daemonValue + " " + projectValue
+	if got := svc.ProjectRedactor("p1").Redact(text); strings.Contains(got, daemonValue) || strings.Contains(got, projectValue) {
+		t.Errorf("the output still names a value: %q", got)
+	}
+	if got := svc.ProjectRedactor("p2").Redact(text); strings.Contains(got, daemonValue) || !strings.Contains(got, projectValue) {
+		t.Errorf("another project: %q", got)
+	}
+	if _, err := svc.Set(protocol.SecretSetRequest{Scope: protocol.SecretScopeProject, ScopeID: "p1", Name: "ADDED", Value: added}); err != nil {
+		t.Fatal(err)
+	}
+	if got := svc.ProjectRedactor("p1").Redact(added); strings.Contains(got, added) {
+		t.Errorf("a new secret: %q", got)
+	}
+	if _, err := svc.Delete(protocol.SecretScopeDaemon, "", "TOKEN"); err != nil {
+		t.Fatal(err)
+	}
+	run(t, db, `ALTER TABLE secrets RENAME TO secrets_away`)
+	if got := svc.ProjectRedactor("p1").Redact(added + " " + projectValue); strings.Contains(got, added) || strings.Contains(got, projectValue) {
+		t.Errorf("during a failure: %q", got)
+	}
+}
+
 // While the secrets cannot be read, what was hidden before stays hidden, and the gap does not outlast the failure.
 func TestARedactorOfAFailedReadIsNotKept(t *testing.T) {
 	home, db := secretsInProject(t)
