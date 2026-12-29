@@ -12,7 +12,7 @@ export const en = {
         "What Kaji can do with Claude Code, Codex, OpenCode, Cursor, Gemini CLI, Kimi, Pi and Oh My Pi, and which other agents you can add.",
     },
     skyport: {
-      title: "Skyport, the 3D campus inside Kaji",
+      title: "Skyport, the 3D campus of Kaji Studio",
       description:
         "Walk through a 3D campus where characters stand for your agents. Write a brief, send a team to work and review what they bring back.",
     },
@@ -66,7 +66,7 @@ export const en = {
       download: "Download for {platform}",
       downloadAny: "Download Kaji",
       platforms: "For macOS and Linux.",
-      imageAlt: "A Kaji workspace with an agent chat, project files and the tool bar",
+      imageAlt: "A Kaji workspace with the list of sessions, the chat with an agent and the files of the project",
     },
     agents: {
       title: "Use the agents you already have",
@@ -138,9 +138,8 @@ export const en = {
     },
     skyport: {
       title: "Your team lives in a city",
-      text: "Skyport is a 3D campus inside Kaji. Write a brief, choose a crew and watch the characters at their desks while the agents behind them work.",
+      text: "Skyport is the 3D campus of Kaji Studio, a separate app for macOS. Write a brief, choose a crew and watch the characters at their desks while the agents behind them work.",
       more: "Visit Skyport",
-      imageAlt: "Three characters waiting on the Star Gate plaza, with a Ferris wheel at the end of the street",
     },
     closing: {
       title: "Try it with the demo agent first",
@@ -178,7 +177,7 @@ export const en = {
   },
   skyport: {
     title: "Meet your agents in Skyport",
-    lead: "Skyport is a 3D campus inside the desktop app. Its places open the same projects, bots and tools as the rest of Kaji.",
+    lead: "Skyport is the 3D campus of Kaji Studio, a separate app for macOS. Its places open the same projects, bots and tools as the Kaji desktop app.",
     gateAlt: "The Star Gate plaza with Mira, Ken and Luna",
     steps: {
       title: "Send a team to work",
@@ -207,7 +206,7 @@ export const en = {
       waterfront: "City waterfront",
       waterfrontText: "Walk past the shops to the Ferris wheel.",
     },
-    skip: "Don't want the 3D world? Kaji can open straight to the regular tools. Talk to Aya at the Signal house and choose Start in host tools.",
+    skip: "Don't want the 3D world? The Kaji desktop app for macOS and Linux has the same projects, bots and tools without it.",
     models: "Look at the 3D models",
   },
   cli: {
@@ -243,6 +242,8 @@ export const en = {
       profile: "Save instructions, a model and MCP servers as a profile for new sessions.",
       import: "Bring a conversation from an agent's own tool into Kaji.",
       search: "Find past conversations by text or by the files they touched.",
+      prompt: "Save prompts with fields to fill in, and send them to a session.",
+      pages: "Share a visual from a chat as a public page, for as long as you choose.",
       usage: "See how much of each account's quota is left.",
       provider: "Install, update and check the agents on this computer.",
       checkout: "Stage, commit, pull and push a workspace, also on another computer.",
@@ -255,6 +256,7 @@ export const en = {
       workspace: "Manage the folders and worktrees that sessions work in.",
       board: "Plan tasks as cards that start their own session.",
       file: "List, read, upload and download a workspace's files.",
+      video: "Read what is said in a video or recording, and take pictures from it.",
       terminal: "Create terminals and send keys to them.",
       script: "Start and stop a project's dev servers and scripts.",
       secret: "Store keys that sessions receive as environment variables.",
@@ -268,11 +270,14 @@ export const en = {
       bot: "Create and manage bots that remember their work.",
       studio: "Give assignments to a Studio team and accept the results.",
       arena: "Give several agents the same task and keep the best result.",
+      swarm: "Follow sessions that share one large task, and send their workers a message.",
       skill: "Install skills that teach your agents to work together.",
       host: "Add other computers that run Kaji.",
       machine: "See the load, disk use and open ports of a computer.",
       cloud: "Run work on machines in your cloud account.",
       control: "Follow the sessions of all connected computers.",
+      tasks: "See the tasks of all computers, with their state and history.",
+      cluster: "Choose which computers get new work, and empty one before you turn it off.",
       tailscale: "Connect Kaji to your Tailscale network.",
       forward: "Use a port of another computer on this one.",
       mirror: "Copy a remote session's files into a local checkout as it works.",
