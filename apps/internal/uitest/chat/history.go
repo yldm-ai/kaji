@@ -437,7 +437,7 @@ func ComposerSubmenuSurvivesProviderRefresh(t *testing.T) {
 	survives("id:composer-mode-plan", "id:composer-config", "id:composer-mode")
 	// The thinking effort has a menu of its own in a wide composer and is a submenu in a narrow one.
 	survives("id:composer-effort-high", "id:composer-effort")
-	app.Resize(desktop.WindowLimits.MinWidth, 700)
+	app.Resize(desktop.ADE.Limits.MinWidth, 700)
 	app.Press("id:workbench-review")
 	app.WaitFor("id:pane-diff", 5*time.Second)
 	app.WaitForGone("id:composer-effort", 3*time.Second)
