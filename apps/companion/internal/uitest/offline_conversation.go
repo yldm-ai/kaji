@@ -92,6 +92,18 @@ func MobileOfflineConversation(t *testing.T) {
 		})
 	})
 
+	// A longer conversation, of which the copy has the last messages alone.
+	paths, _ := filepath.Glob(filepath.Join(dir, "*", "*.json"))
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if err == nil && strings.Contains(string(data), `"rows"`) {
+			err = os.WriteFile(path, []byte(strings.Replace(string(data), `"rows"`, `"older":true,"rows"`, 1)), 0o600)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	app, st = start("ws://127.0.0.1:1/ws")
 	app.WaitUntil(20*time.Second, func() bool { return len(st.Sessions.GetUntracked()) == 2 })
 	const bar = "id:phone-offline >> text:Offline copy from"
@@ -110,6 +122,7 @@ func MobileOfflineConversation(t *testing.T) {
 	open(app, st, read)
 	app.WaitFor("id:user-message >> text:Rename the parser", 10*time.Second)
 	app.WaitFor(bar, 3*time.Second)
+	app.WaitFor("id:thread-older-away >> text:Older messages are on the computer", 3*time.Second)
 	app.Screenshot("offline-conversation/kept")
 	open(app, st, unread)
 	app.WaitFor("id:thread-not-kept", 10*time.Second)

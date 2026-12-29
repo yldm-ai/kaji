@@ -102,8 +102,8 @@ func remoteSimulatorItem(cx *core.Scope, rd *state.RemoteDesktopState, sim func(
 		if s.ADBAddr != "" {
 			parts = append(parts, "ADB "+s.ADBAddr)
 		}
-		if s.WebURL != "" {
-			parts = append(parts, s.WebURL)
+		if url := rd.Simulators.WebURL(s); url != "" {
+			parts = append(parts, url)
 		}
 		return strings.Join(parts, " · ")
 	}

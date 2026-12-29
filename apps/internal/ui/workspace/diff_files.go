@@ -701,8 +701,8 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		status    string
 		additions int
 		deletions int
-		key       string
-		inTree    bool
+		key       string // "" for what has no row
+		first     bool   // the entry whose status the row shows, as a path has a staged and an unstaged one
 	}
 	type diffTreeMetaState struct {
 		byKey map[string]diffTreeRowMeta
@@ -727,21 +727,18 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 			for i := range fs {
 				f := &fs[i]
 				p := strings.Trim(f.Path, "/")
-				inTree := false
-				key := ""
+				key, first := "", false
 				if p != "" {
-					if _, dup := seen[p]; !dup {
-						seen[p] = struct{}{}
-						inTree = true
-						key = "f:" + p
-					}
+					_, dup := seen[p]
+					seen[p] = struct{}{}
+					key, first = "f:"+p, !dup
 				}
 				prevStatStamps[i] = diffTreeStatStamp{
 					status:    f.Status,
 					additions: f.Additions,
 					deletions: f.Deletions,
 					key:       key,
-					inTree:    inTree,
+					first:     first,
 				}
 			}
 			curMetaState = diffTreeMetaState{byKey: ix.initMeta, rev: curMetaState.rev + 1}
@@ -750,7 +747,7 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		changed := false
 		for i := range fs {
 			st := &prevStatStamps[i]
-			if !st.inTree {
+			if st.key == "" {
 				continue
 			}
 			f := &fs[i]
@@ -762,7 +759,11 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 			dDel := f.Deletions - st.deletions
 			st.status, st.additions, st.deletions = f.Status, f.Additions, f.Deletions
 			if m, ok := curMetaState.byKey[st.key]; ok {
-				m.status, m.additions, m.deletions = f.Status, f.Additions, f.Deletions
+				if st.first {
+					m.status = f.Status
+				}
+				m.additions += dAdd
+				m.deletions += dDel
 				curMetaState.byKey[st.key] = m
 			}
 			if dAdd != 0 || dDel != 0 {

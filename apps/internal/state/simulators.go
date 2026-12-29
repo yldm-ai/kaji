@@ -40,15 +40,38 @@ func (s *SimulatorsState) Load() {
 	}, func(error) {})
 }
 
-// UnsupportedReason says why sim cannot run on the active host, "" when it can or nobody knows (tracked). The daemon gives its reasons in English, so the app words those itself that follow from the host's system.
+// UnsupportedReason says why sim cannot run on the active host, "" when it can or nobody knows (tracked). The app words the reasons it knows the code of, as the daemon's own words are English.
 func (s *SimulatorsState) UnsupportedReason(cx *core.Scope, sim protocol.RemoteSimulator) string {
 	if sim.State != protocol.RemoteSimulatorUnsupported {
 		return ""
 	}
-	if st := s.rd.Status.Get(); st != nil && st.OS == "darwin" && sim.ID == tinydroidID {
+	code := sim.ReasonCode
+	if st := s.rd.Status.Get(); code == "" && sim.ID == tinydroidID && st != nil && st.OS == "darwin" {
+		code = protocol.RemoteSimulatorNotOnMacOS // a daemon of an earlier version gives no code
+	}
+	switch code {
+	case protocol.RemoteSimulatorNotOnMacOS:
 		return locales.SettingsTinydroidMacOSUnsupported(cx)
+	case protocol.RemoteSimulatorNeedsLinux:
+		return locales.SettingsTinydroidNeedsLinux(cx)
+	case protocol.RemoteSimulatorNoHostLock:
+		return locales.SettingsTinydroidNoHostLock(cx)
+	case protocol.RemoteSimulatorNoProgram:
+		return locales.SettingsTinydroidNoProgram(cx)
+	case protocol.RemoteSimulatorNoImage:
+		return locales.SettingsTinydroidNoImage(cx)
+	case protocol.RemoteSimulatorNoADB:
+		return locales.SettingsTinydroidNoADB(cx)
 	}
 	return sim.Reason
+}
+
+// WebURL is the address of sim's own page, "" where it would lead nowhere: it is local to the computer the daemon runs on (tracked).
+func (s *SimulatorsState) WebURL(sim protocol.RemoteSimulator) string {
+	if !s.rd.app.LocalProviderHost() {
+		return ""
+	}
+	return sim.WebURL
 }
 
 // Open shows a simulator, starting it first if it does not run.
