@@ -92,6 +92,7 @@ func (m *Manager) checkGoal(ctx context.Context, la *liveSession, turnID string,
 		cancel(errGoalCheckLeft)
 	}
 	m.requeueLateSteers(la, unread)
+	m.setActivity(la, turnID, commandActivity(run.command))
 	if fn := m.goalCheck.Load(); fn != nil {
 		run.res = (*fn)(ctx, snap, run.command)
 	} else {
