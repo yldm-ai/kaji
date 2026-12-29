@@ -5,7 +5,10 @@ package toolaction
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"mvdan.cc/sh/v3/syntax"
@@ -60,7 +63,11 @@ var networkTools = map[string]bool{
 }
 
 // pathKeys are the input fields harnesses use for a tool's file path.
-var pathKeys = []string{"file_path", "filePath", "filepath", "path", "notebook_path", "abs_path", "target_file", "grantRoot"}
+var (
+	pathKeys         = [...]string{"file_path", "filePath", "filepath", "path", "notebook_path", "abs_path", "target_file", "grantRoot"}
+	multiPathKeys    = [...]string{"changes", "files", "edits"}
+	toolNameReplacer = strings.NewReplacer("_", "", "-", "", " ", "")
+)
 
 // FromRequest normalizes a provider's permission request; cwd is the agent's working directory.
 func FromRequest(req protocol.SessionPermissionRequest, cwd string) Action {
@@ -147,31 +154,64 @@ func (a Action) Target() string {
 
 func collectPaths(req protocol.SessionPermissionRequest, input, meta map[string]any) []string {
 	var out []string
-	seen := map[string]bool{}
+	var seen map[string]bool
 	add := func(p string) {
 		p = strings.TrimSpace(p)
-		if p != "" && !seen[p] {
+		if p == "" {
+			return
+		}
+		if seen != nil {
+			if seen[p] {
+				return
+			}
 			seen[p] = true
 			out = append(out, p)
+			return
+		}
+		if slices.Contains(out, p) {
+			return
+		}
+		out = append(out, p)
+		if len(out) >= 4 {
+			seen = make(map[string]bool, 8)
+			for _, existing := range out {
+				seen[existing] = true
+			}
 		}
 	}
-	add(req.FilePath)
-	for _, k := range pathKeys {
-		add(firstString(input, k))
-		add(firstString(meta, k))
+	if req.FilePath != "" {
+		add(req.FilePath)
 	}
-	// Codex file change approvals and MultiEdit-style inputs list one entry per file.
-	for _, key := range []string{"changes", "files", "edits"} {
-		switch v := input[key].(type) {
-		case map[string]any:
-			for p := range v {
-				add(p)
+	if len(input) > 0 {
+		for _, k := range pathKeys {
+			if s, ok := input[k].(string); ok && s != "" {
+				add(s)
 			}
-		case []any:
-			for _, item := range v {
-				if m, ok := item.(map[string]any); ok {
-					for _, k := range pathKeys {
-						add(firstString(m, k))
+		}
+	}
+	if len(meta) > 0 {
+		for _, k := range pathKeys {
+			if s, ok := meta[k].(string); ok && s != "" {
+				add(s)
+			}
+		}
+	}
+	if len(input) > 0 {
+		// Codex file change approvals and MultiEdit-style inputs list one entry per file.
+		for _, key := range multiPathKeys {
+			switch v := input[key].(type) {
+			case map[string]any:
+				for p := range v {
+					add(p)
+				}
+			case []any:
+				for _, item := range v {
+					if m, ok := item.(map[string]any); ok {
+						for _, k := range pathKeys {
+							if s, ok := m[k].(string); ok && s != "" {
+								add(s)
+							}
+						}
 					}
 				}
 			}
@@ -181,12 +221,63 @@ func collectPaths(req protocol.SessionPermissionRequest, input, meta map[string]
 }
 
 func normalizeTool(name string) string {
-	name = strings.ToLower(strings.TrimSpace(name))
+	name = strings.TrimSpace(name)
+	// Fast path for ASCII tool names without allocating strings.NewReplacer.
+	var buf [64]byte
+	if len(name) <= len(buf) {
+		namespaced := false
+		needsEdit := false
+		for i := 0; i < len(name); i++ {
+			c := name[i]
+			if c >= utf8.RuneSelf {
+				goto slow
+			}
+			if c == '/' || c == '.' || (c == '_' && i+1 < len(name) && name[i+1] == '_') {
+				namespaced = true
+			}
+			if (c >= 'A' && c <= 'Z') || c == '_' || c == '-' || c == ' ' {
+				needsEdit = true
+			}
+		}
+		if !needsEdit {
+			return name
+		}
+		if namespaced {
+			hasUpper := false
+			for i := 0; i < len(name); i++ {
+				c := name[i]
+				if c >= 'A' && c <= 'Z' {
+					c += 'a' - 'A'
+					hasUpper = true
+				}
+				buf[i] = c
+			}
+			if !hasUpper {
+				return name
+			}
+			return string(buf[:len(name)])
+		}
+		n := 0
+		for i := 0; i < len(name); i++ {
+			c := name[i]
+			if c == '_' || c == '-' || c == ' ' {
+				continue
+			}
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			buf[n] = c
+			n++
+		}
+		return string(buf[:n])
+	}
+slow:
+	name = strings.ToLower(name)
 	// MCP tools (mcp__server__tool) and namespaced tools are never mistaken for built-in ones.
 	if strings.Contains(name, "__") || strings.Contains(name, "/") || strings.Contains(name, ".") {
 		return name
 	}
-	return strings.NewReplacer("_", "", "-", "", " ", "").Replace(name)
+	return toolNameReplacer.Replace(name)
 }
 
 func firstString(m map[string]any, keys ...string) string {
@@ -227,9 +318,58 @@ func joinArgv(argv []any) string {
 const maxDisplayTargetRunes = 160
 
 func displayTarget(s string) string {
-	r := []rune(strings.Join(strings.Fields(s), " "))
-	if len(r) <= maxDisplayTargetRunes {
-		return string(r)
+	// Fast path: clean ASCII single-spaced string within maxDisplayTargetRunes needs zero allocations.
+	if n := len(s); n > 0 && n <= maxDisplayTargetRunes && s[0] != ' ' && s[n-1] != ' ' {
+		clean := true
+		prevSpace := false
+		for i := 0; i < n; i++ {
+			c := s[i]
+			if c >= utf8.RuneSelf || c < 0x20 || c == 0x7f {
+				clean = false
+				break
+			}
+			if c == ' ' {
+				if prevSpace {
+					clean = false
+					break
+				}
+				prevSpace = true
+			} else {
+				prevSpace = false
+			}
+		}
+		if clean {
+			return s
+		}
 	}
-	return string(r[:maxDisplayTargetRunes]) + "…"
+	var b strings.Builder
+	b.Grow(min(len(s), maxDisplayTargetRunes+4))
+	runeCount := 0
+	pendingSpace := false
+	wroteAny := false
+	for _, r := range s {
+		if unicode.IsSpace(r) {
+			if wroteAny {
+				pendingSpace = true
+			}
+			continue
+		}
+		if pendingSpace {
+			if runeCount == maxDisplayTargetRunes {
+				b.WriteString("…")
+				return b.String()
+			}
+			b.WriteByte(' ')
+			runeCount++
+			pendingSpace = false
+		}
+		if runeCount == maxDisplayTargetRunes {
+			b.WriteString("…")
+			return b.String()
+		}
+		b.WriteRune(r)
+		wroteAny = true
+		runeCount++
+	}
+	return b.String()
 }

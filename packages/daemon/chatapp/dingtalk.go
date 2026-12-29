@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/open-dingtalk/dingtalk-stream-sdk-go/chatbot"
 	"github.com/open-dingtalk/dingtalk-stream-sdk-go/client"
 )
@@ -127,7 +127,7 @@ func dingtalkMessage(in *chatbot.BotCallbackDataModel) (Message, bool) {
 
 // files are the files of a message, which DingTalk gives for a code.
 func (d *dingtalk) files(in *chatbot.BotCallbackDataModel) []File {
-	raw, err := json.Marshal(in.Content)
+	raw, err := jsonv2.Marshal(in.Content, chatappJSONOpts)
 	if err != nil {
 		return nil
 	}
@@ -141,7 +141,7 @@ func (d *dingtalk) files(in *chatbot.BotCallbackDataModel) []File {
 		Recognition string `json:"recognition"`
 		RichText    []part `json:"richText"`
 	}
-	_ = json.Unmarshal(raw, &body)
+	_ = jsonv2.Unmarshal(raw, &body, chatappJSONOpts)
 	file := func(code, name, mimeType string) File {
 		return File{Name: name, MimeType: mimeType, open: func(ctx context.Context) (io.ReadCloser, error) { return d.openFile(ctx, code) }}
 	}
@@ -241,7 +241,7 @@ func (d *dingtalk) upload(ctx context.Context, kind string, file Upload) (string
 }
 
 func dingtalkRichText(content any) string {
-	raw, err := json.Marshal(content)
+	raw, err := jsonv2.Marshal(content, chatappJSONOpts)
 	if err != nil {
 		return ""
 	}
@@ -250,7 +250,7 @@ func dingtalkRichText(content any) string {
 			Text string `json:"text"`
 		} `json:"richText"`
 	}
-	_ = json.Unmarshal(raw, &body)
+	_ = jsonv2.Unmarshal(raw, &body, chatappJSONOpts)
 	var text strings.Builder
 	for _, part := range body.RichText {
 		text.WriteString(part.Text)
@@ -300,8 +300,8 @@ func (d *dingtalk) Send(ctx context.Context, to Address, text string) error {
 // SendAnswer sends text with its Markdown. A part that DingTalk would not show whole goes as plain text.
 func (d *dingtalk) SendAnswer(ctx context.Context, to Address, text string) error {
 	return sendParts(splitMarkdown(text, dingtalkLimit), func(_ int, part string) error {
-		if md, ok := asMarkdown(part, dingtalkShows); ok {
-			body := map[string]string{"title": cmp.Or(firstWords(part, dingtalkTitle), "Kaji"), "text": md}
+		if md, title, ok := asMarkdownWithTitle(part, dingtalkShows, dingtalkTitle); ok {
+			body := map[string]string{"title": cmp.Or(title, "Kaji"), "text": md}
 			err := withRetry(ctx, func() error {
 				if address := d.replyURL(to.Chat); address != "" {
 					return d.call(ctx, address, "", map[string]any{"msgtype": "markdown", "markdown": body}, nil)
@@ -327,7 +327,7 @@ func (d *dingtalk) send(ctx context.Context, to Address, text string) error {
 }
 
 func (d *dingtalk) sendAsRobot(ctx context.Context, to Address, key string, param map[string]string) error {
-	values, err := json.Marshal(param)
+	values, err := jsonv2.Marshal(param, chatappJSONOpts)
 	if err != nil {
 		return err
 	}
@@ -395,7 +395,7 @@ func (e *dingtalkError) Error() string {
 }
 
 func (d *dingtalk) call(ctx context.Context, address, token string, body, out any) error {
-	raw, err := json.Marshal(body)
+	raw, err := jsonv2.Marshal(body, chatappJSONOpts)
 	if err != nil {
 		return err
 	}
@@ -428,14 +428,14 @@ func (d *dingtalk) do(req *http.Request, out any) error {
 		Errcode int    `json:"errcode"`
 		Errmsg  string `json:"errmsg"`
 	}
-	_ = json.Unmarshal(answer, &refused)
+	_ = jsonv2.Unmarshal(answer, &refused, chatappJSONOpts)
 	if resp.StatusCode != http.StatusOK || refused.Errcode != 0 {
 		return &dingtalkError{status: resp.StatusCode, code: refused.Code, errcode: refused.Errcode, message: refused.Message + refused.Errmsg}
 	}
 	if out == nil {
 		return nil
 	}
-	return json.Unmarshal(answer, out)
+	return jsonv2.Unmarshal(answer, out, chatappJSONOpts)
 }
 
 // dingtalkTokenEnded reports whether a call was refused because of its access token, for which each interface has codes of its own.

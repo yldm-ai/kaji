@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -15,14 +14,17 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/toolaction"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+var hookJSONOpts = jsonv1.DefaultOptionsV1()
 
 // blocked is the exit code with which a command refuses a tool, or tells the agent about one that ran.
 const blocked = 2
@@ -120,24 +122,57 @@ func Run(ctx context.Context, hooks []protocol.ToolHook, when string, call Call)
 	return res
 }
 
+func normalizeMatchToken(s string) string {
+	if strings.IndexByte(s, '/') >= 0 {
+		s = strings.ReplaceAll(s, "/", "__")
+	}
+	return strings.ToLower(s)
+}
+
 // matches reports whether the tools a hook names cover act.
 func matches(tools string, act toolaction.Action) bool {
 	if strings.TrimSpace(tools) == "" {
 		return true
 	}
-	return slices.ContainsFunc(strings.Split(tools, "|"), func(name string) bool {
+	var actNorm string
+	actNormDone := false
+	for name := range strings.SplitSeq(tools, "|") {
 		name = strings.TrimSpace(name)
 		if name == "" {
-			return false
+			continue
 		}
 		// Agents call the tools that run commands and change files by many names, so any of these stands for all of them.
 		switch kind := toolaction.KindOf(name); kind {
 		case toolaction.KindShell, toolaction.KindEdit:
-			return kind == act.Kind
+			if kind == act.Kind {
+				return true
+			}
+			continue
 		}
-		ok, err := path.Match(strings.ToLower(strings.ReplaceAll(name, "/", "__")), strings.ToLower(strings.ReplaceAll(act.Tool, "/", "__")))
-		return ok && err == nil
-	})
+		if !actNormDone {
+			actNorm = normalizeMatchToken(act.Tool)
+			actNormDone = true
+		}
+		if ok, err := path.Match(normalizeMatchToken(name), actNorm); ok && err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+type hookInput struct {
+	HookEventName string          `json:"hook_event_name"`
+	SessionID     string          `json:"session_id"`
+	Cwd           string          `json:"cwd"`
+	Provider      string          `json:"provider"`
+	ToolName      string          `json:"tool_name"`
+	ToolInput     *map[string]any `json:"tool_input,omitempty"`
+	ToolUseID     string          `json:"tool_use_id"`
+	ToolKind      string          `json:"tool_kind"`
+	Command       string          `json:"command,omitempty"`
+	Files         []string        `json:"files,omitempty"`
+	ToolResponse  *string         `json:"tool_response,omitempty"`
+	ToolFailed    *bool           `json:"tool_failed,omitempty"`
 }
 
 // describe is what a command gets on its standard input.
@@ -150,24 +185,27 @@ func describe(when string, call Call, act toolaction.Action) []byte {
 	if input == nil {
 		input = map[string]any{}
 	}
-	in := map[string]any{
-		"hook_event_name": event, "session_id": call.SessionID, "cwd": call.Cwd, "provider": call.Provider,
-		"tool_name": call.Tool, "tool_input": input, "tool_use_id": call.CallID, "tool_kind": string(act.Kind),
-	}
-	if act.Command != "" {
-		in["command"] = act.Command
-	}
-	if paths := filesOf(act); len(paths) > 0 {
-		in["files"] = paths
+	in := hookInput{
+		HookEventName: event,
+		SessionID:     call.SessionID,
+		Cwd:           call.Cwd,
+		Provider:      call.Provider,
+		ToolName:      call.Tool,
+		ToolInput:     &input,
+		ToolUseID:     call.CallID,
+		ToolKind:      string(act.Kind),
+		Command:       act.Command,
+		Files:         filesOf(act),
 	}
 	if when == protocol.ToolHookAfter {
-		in["tool_response"], in["tool_failed"] = call.Output, call.Failed
+		in.ToolResponse = &call.Output
+		in.ToolFailed = &call.Failed
 	}
-	b, err := json.Marshal(in)
+	b, err := jsonv2.Marshal(in, hookJSONOpts)
 	if err != nil {
 		// Input that came as JSON goes back into it, so this is only a value an adapter made up.
-		delete(in, "tool_input")
-		b, _ = json.Marshal(in)
+		in.ToolInput = nil
+		b, _ = jsonv2.Marshal(in, hookJSONOpts)
 	}
 	return b
 }
@@ -235,6 +273,26 @@ func run(ctx context.Context, h protocol.ToolHook, call Call, act toolaction.Act
 // maxVariable is how long the value of a variable may be. Systems bound one string and all of them together, and do not start a program with more.
 const maxVariable = 30_000
 
+func keepHookEnv(isWindows bool, name string) bool {
+	// These make the shell run something before the command, or in place of a program.
+	if strings.HasPrefix(name, "BASH_FUNC_") {
+		return false
+	}
+	if !isWindows {
+		switch name {
+		case "BASH_ENV", "ENV", "KAJI_TOOL", "KAJI_TOOL_KIND", "KAJI_FILE", "KAJI_FILES":
+			return false
+		}
+		return true
+	}
+	return !strings.EqualFold(name, "BASH_ENV") &&
+		!strings.EqualFold(name, "ENV") &&
+		!strings.EqualFold(name, "KAJI_TOOL") &&
+		!strings.EqualFold(name, "KAJI_TOOL_KIND") &&
+		!strings.EqualFold(name, "KAJI_FILE") &&
+		!strings.EqualFold(name, "KAJI_FILES")
+}
+
 // environment returns what a command runs with: that of the process and of the session, and what a one-line command can use instead of the JSON. The values come from the agent, so err names the first variable that cannot carry its value. The command gets none of that name then.
 func environment(goos string, process []string, session map[string]string, act toolaction.Action) (env []string, err error) {
 	files := filesOf(act)
@@ -242,39 +300,48 @@ func environment(goos string, process []string, session map[string]string, act t
 	if len(files) > 0 {
 		first = files[0]
 	}
+	isWindows := goos == "windows"
 	between := "\n"
-	if goos == "windows" {
+	if isWindows {
 		// A line break would end the command's line there.
 		between = ";"
 	}
-	own := []struct{ name, value string }{{"KAJI_TOOL", act.Tool}, {"KAJI_TOOL_KIND", string(act.Kind)}, {"KAJI_FILE", first}, {"KAJI_FILES", strings.Join(files, between)}}
-	keep := func(name string) bool {
-		// These make the shell run something before the command, or in place of a program.
-		equal := func(a, b string) bool {
-			if goos == "windows" {
-				return strings.EqualFold(a, b)
-			}
-			return a == b
+	own := [4]struct{ name, value string }{
+		{"KAJI_TOOL", act.Tool},
+		{"KAJI_TOOL_KIND", string(act.Kind)},
+		{"KAJI_FILE", first},
+		{"KAJI_FILES", strings.Join(files, between)},
+	}
+	var sessionLower map[string]struct{}
+	if isWindows && len(session) > 0 {
+		sessionLower = make(map[string]struct{}, len(session))
+		for name := range session {
+			sessionLower[strings.ToLower(name)] = struct{}{}
 		}
-		return !equal(name, "BASH_ENV") && !equal(name, "ENV") && !strings.HasPrefix(name, "BASH_FUNC_") && !slices.ContainsFunc(own, func(v struct{ name, value string }) bool { return equal(v.name, name) })
 	}
-	for name := range session {
-		process = slices.DeleteFunc(process, func(kv string) bool {
-			got, _, _ := strings.Cut(kv, "=")
-			return (goos == "windows" && strings.EqualFold(got, name)) || got == name
-		})
-	}
+	env = make([]string, 0, len(process)+len(session)+len(own)+1)
 	for _, kv := range process {
-		if name, _, _ := strings.Cut(kv, "="); keep(name) {
-			env = append(env, kv)
+		name, _, _ := strings.Cut(kv, "=")
+		if !keepHookEnv(isWindows, name) {
+			continue
 		}
+		if len(session) > 0 {
+			if isWindows {
+				if _, overridden := sessionLower[strings.ToLower(name)]; overridden {
+					continue
+				}
+			} else if _, overridden := session[name]; overridden {
+				continue
+			}
+		}
+		env = append(env, kv)
 	}
 	for name, value := range session {
-		if keep(name) {
+		if keepHookEnv(isWindows, name) {
 			env = append(env, name+"="+value)
 		}
 	}
-	if goos == "windows" {
+	if isWindows {
 		// Else cmd takes a program of the project before the installed one.
 		env = append(env, "NoDefaultCurrentDirectoryInExePath=1")
 	}
@@ -284,7 +351,7 @@ func environment(goos string, process []string, session map[string]string, act t
 			err = cmp.Or(err, fmt.Errorf("%s is too long", v.name))
 		case strings.ContainsRune(v.value, 0):
 			err = cmp.Or(err, fmt.Errorf("%s contains a NUL character", v.name))
-		case goos == "windows" && !cmdSafe(v.value):
+		case isWindows && !cmdSafe(v.value):
 			err = cmp.Or(err, fmt.Errorf("%s contains a character that the command prompt acts on: %q", v.name, v.value))
 		default:
 			env = append(env, v.name+"="+v.value)

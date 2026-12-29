@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -21,6 +20,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/devices/iossim"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -461,7 +461,7 @@ func parseSimulators(out []byte) ([]bootedSim, error) {
 	var listed struct {
 		Devices map[string][]bootedSim `json:"devices"`
 	}
-	if err := json.Unmarshal(out, &listed); err != nil {
+	if err := jsonv2.Unmarshal(out, &listed, devicesJSONOpts); err != nil {
 		return nil, err
 	}
 	var sims []bootedSim
@@ -490,7 +490,7 @@ func (c *simctl) screenSize(ctx context.Context, tool, deviceType string) image.
 	var listed struct {
 		Types []struct{ BundlePath, Identifier string } `json:"devicetypes"`
 	}
-	if out, err := c.run(ctx, "", tool, "list", "-j", "devicetypes"); err == nil && json.Unmarshal(out, &listed) == nil {
+	if out, err := c.run(ctx, "", tool, "list", "-j", "devicetypes"); err == nil && jsonv2.Unmarshal(out, &listed, devicesJSONOpts) == nil {
 		for _, t := range listed.Types {
 			if t.Identifier != deviceType {
 				continue
@@ -504,7 +504,7 @@ func (c *simctl) screenSize(ctx context.Context, tool, deviceType string) image.
 				} `json:"capabilities"`
 			}
 			path := filepath.Join(t.BundlePath, "Contents", "Resources", "capabilities.plist")
-			if out, err := c.run(ctx, "", "/usr/bin/plutil", "-convert", "json", "-o", "-", path); err == nil && json.Unmarshal(out, &known) == nil {
+			if out, err := c.run(ctx, "", "/usr/bin/plutil", "-convert", "json", "-o", "-", path); err == nil && jsonv2.Unmarshal(out, &known, devicesJSONOpts) == nil {
 				screen := known.Capabilities.Screen
 				size = image.Pt(screen.Width, screen.Height)
 			}
