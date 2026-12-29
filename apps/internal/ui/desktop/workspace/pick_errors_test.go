@@ -4,6 +4,8 @@ package workspace
 
 import (
 	"errors"
+	"io"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -51,5 +53,27 @@ func TestAttachingSaysWhyItFailed(t *testing.T) {
 				t.Error("nothing says why no file can be chosen")
 			}
 		})
+	}
+}
+
+// TestTheMessageBoxTakesAFileWithoutAPath picks a file in a browser, which names no path.
+func TestTheMessageBoxTakesAFileWithoutAPath(t *testing.T) {
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		st.UseWorkbench()
+		st.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Fix the login", Cwd: "/work"}})
+		st.SelectedWorkspaceID.Set("w")
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{composerAccessories(cx, st, &core.Ref{})}}
+	}, nsgotest.Size(900, 844), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
+	app.PickFiles = func(nsgotest.FilePick) []core.File {
+		return []core.File{{Name: "notes.txt", MIME: "text/plain", Size: 5, Opener: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("notes")), nil }}}
+	}
+	app.Settle()
+	app.Press("id:btn-attach-file")
+	app.Settle()
+	// Without a computer it stays among the files to send again.
+	if ups := st.Chat.Uploads(); len(app.FilePicks) != 1 || len(ups) != 1 || ups[0].Name != "notes.txt" {
+		t.Fatalf("%d picks, waiting %+v", len(app.FilePicks), ups)
 	}
 }

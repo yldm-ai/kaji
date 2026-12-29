@@ -3576,17 +3576,18 @@ func (s *AppState) killTerminal(id string, done func()) {
 
 // AttachLocalFile uploads a local file via binary file transfer into the workspace and queues it as a prompt attachment.
 func (s *AppState) AttachLocalFile(absPath string) {
-	if ws := s.SelectedWorkspace(); ws != nil {
-		s.attachLocalFileTo(s.Chat.ActiveDraftKey(), ws.Cwd, absPath)
+	if absPath != "" {
+		s.AttachFiles([]CardFile{{Path: absPath}})
 	}
 }
 
-// attachLocalFileTo uploads a local file into directory cwd and queues it as a prompt attachment of composer key.
-func (s *AppState) attachLocalFileTo(key, cwd, absPath string) {
-	if cwd == "" || absPath == "" || !s.checkUploadSize(absPath) {
-		return
+// AttachFiles uploads files into the workspace and queues them as prompt attachments of the composer on screen.
+func (s *AppState) AttachFiles(files []CardFile) {
+	if ws := s.SelectedWorkspace(); ws != nil {
+		for _, f := range files {
+			s.attachFileTo(s.Chat.ActiveDraftKey(), ws.Cwd, f)
+		}
 	}
-	s.uploadAttachment(key, cwd, filepath.Base(absPath), "", nil, absPath)
 }
 
 func (s *AppState) RemoveAttachment(path string) {
@@ -3660,6 +3661,9 @@ func (s *AppState) clearHostChoices() {
 	s.Tunnels.Set(nil)
 	s.PushDevices.Set(nil)
 	s.SharedPages.List.Set(protocol.SharedPageList{})
+	s.Prompts.leaveHost()
+	s.Topics.Edit.Set(nil)
+	s.Bots.ImportPlan.Set(nil)
 	s.SpeechStatus.Set(protocol.SpeechStatus{})
 	s.Profiles.Set(nil)
 	s.Skills.Set(nil)

@@ -885,11 +885,7 @@ func (w *WorkCompose) tools(cx *core.Scope, tight func() bool) core.Node {
 						w.App.NotifyError(err.Error())
 						return
 					}
-					for _, f := range files {
-						if f.Path != "" {
-							h.AttachFile(f.Path)
-						}
-					}
+					h.AttachFiles(state.CardFilesOf(files))
 				})
 			}}
 		}},

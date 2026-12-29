@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"image"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
@@ -207,5 +209,45 @@ func TestADrawingIsSavedAndSharedAsTheKindChosen(t *testing.T) {
 	}
 	if len(app.Shares) != 1 || app.Shares[0].Files[0].Name != "Diagram.svg" || app.Shares[0].Files[0].MIME != "image/svg+xml" {
 		t.Errorf("shared %+v", app.Shares)
+	}
+}
+
+// TestViewerLetsGoOfThePicturesItPassed turns through more pictures than a phone could hold at once, and back.
+func TestViewerLetsGoOfThePicturesItPassed(t *testing.T) {
+	data := pngOf(t, 40, 30)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(data) }))
+	t.Cleanup(srv.Close)
+	for _, tc := range []struct {
+		name  string
+		idiom core.Idiom
+	}{{"phone", core.IdiomPhone}, {"desktop", core.IdiomDesktop}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var v *viewer
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				st := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+				v = &viewer{app: st, at: core.NewSignal(cx, 0), read: map[int]*core.Signal[content]{}, scope: cx, touch: tc.idiom == core.IdiomPhone}
+				for range 6 {
+					v.pictures = append(v.pictures, state.Picture{Name: "one.png", URL: srv.URL})
+				}
+				return core.Func(v.render)
+			}, nsgotest.Environment(core.Environment{Idiom: tc.idiom, Locale: "en"}))
+			for _, at := range []int{0, 1, 2, 3, 4, 5, 4, 3, 2, 1, 0} {
+				app.Post(func() { v.at.Set(at) })
+				app.WaitUntil(5*time.Second, func() bool {
+					got := v.read[at]
+					return got != nil && got.GetUntracked().ready()
+				})
+				app.Settle()
+				held := 0
+				for _, got := range v.read {
+					if len(got.GetUntracked().data) > 0 {
+						held++
+					}
+				}
+				if held > 3 {
+					t.Fatalf("at picture %d the viewer holds %d of them, want only the one on screen and its neighbors", at, held)
+				}
+			}
+		})
 	}
 }

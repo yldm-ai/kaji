@@ -773,11 +773,7 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 			app.NotifyError(err.Error())
 			return
 		}
-		for _, f := range files {
-			if f.Path != "" {
-				app.AttachLocalFile(f.Path)
-			}
-		}
+		app.AttachFiles(state.CardFilesOf(files))
 	}
 	empty := func() bool { return !c.filled() }
 	return core.Group{

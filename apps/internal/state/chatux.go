@@ -1023,17 +1023,7 @@ func (s *AppState) AttachPasted(p core.PasteEvent) {
 	if s.attachLargePaste(p) {
 		return
 	}
-	for _, f := range p.Files {
-		if len(f.Data) == 0 {
-			continue
-		}
-		s.AttachBytes(pastedFileName(f), f.MIME, f.Data)
-	}
-	for _, u := range p.URIs {
-		if f, err := core.FileFromURL(u); err == nil && f.Path != "" {
-			s.AttachLocalFile(f.Path)
-		}
-	}
+	s.AttachFiles(PastedCardFiles(p))
 }
 
 // pastedFileName names a pasted file: its own name, else a unique one with the extension its type usually has.
@@ -1064,31 +1054,29 @@ func (s *AppState) AttachBytes(name, mimeType string, data []byte) {
 
 // attachBytesTo uploads data into directory cwd and queues it as a prompt attachment of composer key.
 func (s *AppState) attachBytesTo(key, cwd, name, mimeType string, data []byte) {
-	s.uploadAttachment(key, cwd, name, mimeType, data, "")
+	if name != "" {
+		s.attachFileTo(key, cwd, CardFile{Name: name, MIME: mimeType, Data: data})
+	}
 }
 
-// uploadAttachment is attachBytesTo; local, when set, is the file to read data from.
-func (s *AppState) uploadAttachment(key, cwd, name, mimeType string, data []byte, local string) {
-	if cwd == "" || name == "" {
+// attachFileTo uploads f into directory cwd and queues it as a prompt attachment of composer key.
+func (s *AppState) attachFileTo(key, cwd string, f CardFile) {
+	if cwd == "" || !s.fileFits(f) {
 		return
 	}
-	if len(data) > FileUploadMaxBytes {
-		s.NotifyError(locales.ComposerAttachmentTooLarge(s.Scope, name, formatMegabytes(FileUploadMaxBytes)))
-		return
-	}
-	if mimeType == "" {
-		mimeType = mime.TypeByExtension(filepath.Ext(name))
-	}
-	if mimeType == "" {
-		mimeType = "application/octet-stream"
-	}
+	name, mimeType := f.kind()
+	limit := locales.ComposerAttachmentTooLarge(s.Scope, name, formatMegabytes(FileUploadMaxBytes))
 	relUpload := protocol.AttachmentUploadPath(name)
-	s.trackUpload(key, name, mimeType, data, local, func() (func([]byte) error, error) {
+	s.trackUpload(key, name, mimeType, f, func() (func([]byte) error, error) {
 		cl := s.Client()
 		if cl == nil {
 			return nil, errors.New(locales.DaemonNotConnected(s.Scope))
 		}
 		return func(data []byte) error {
+			// A file can hold more than its size said.
+			if len(data) > FileUploadMaxBytes {
+				return errors.New(limit)
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			return cl.UploadFile(ctx, cwd, relUpload, mimeType, data)
@@ -1099,11 +1087,11 @@ func (s *AppState) uploadAttachment(key, cwd, name, mimeType string, data []byte
 	})
 }
 
-// trackUpload sends a file with what open returns, and hands it to arrived, in the order the files of a composer were attached in. Until then it stands in the draft of composer key, also after it failed, to be sent again or removed.
-func (s *AppState) trackUpload(key, name, mimeType string, data []byte, local string, open func() (func([]byte) error, error), arrived func(key string, sent []byte)) {
+// trackUpload sends file with what open returns, and hands it to arrived, in the order the files of a composer were attached in. Until then it stands in the draft of composer key, also after it failed, to be sent again or removed.
+func (s *AppState) trackUpload(key, name, mimeType string, file CardFile, open func() (func([]byte) error, error), arrived func(key string, sent []byte)) {
 	up := ComposerUpload{ID: uuid.NewString(), Name: name, key: key}
-	if strings.HasPrefix(mimeType, "image/") && len(data) > 0 {
-		up.Preview = data
+	if strings.HasPrefix(mimeType, "image/") && len(file.Data) > 0 {
+		up.Preview = file.Data
 	}
 	up.again = func() {
 		up.Error = ""
@@ -1116,11 +1104,7 @@ func (s *AppState) trackUpload(key, name, mimeType string, data []byte, local st
 		}
 		s.Chat.putUpload(up)
 		go func() {
-			var err error
-			sent := data
-			if local != "" {
-				sent, err = os.ReadFile(local)
-			}
+			sent, err := file.read()
 			if err == nil {
 				err = send(sent)
 			}
@@ -1166,6 +1150,17 @@ func (s *AppState) checkUploadSize(absPath string) bool {
 		return false
 	}
 	return s.uploadFits(filepath.Base(absPath), st.Size())
+}
+
+// fileFits reports whether f is one that the app uploads, and says so when it is not.
+func (s *AppState) fileFits(f CardFile) bool {
+	switch {
+	case f.Path != "":
+		return s.checkUploadSize(f.Path)
+	case f.open != nil:
+		return s.uploadFits(f.Name, f.size)
+	}
+	return s.uploadFits(f.Name, int64(len(f.Data)))
 }
 
 // uploadFits reports whether a file of size bytes is one that the app uploads, and says so when it is not.
