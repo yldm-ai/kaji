@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
-	"unicode/utf8"
+	"unsafe"
+
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 )
 
 // Item is one timeline item of a Muse session view (item/started, item/updated, item/completed).
@@ -100,295 +103,17 @@ func (it Item) ParseArgs() (ToolArgs, map[string]any, bool) {
 	if it.Args == "" {
 		return args, nil, true
 	}
-	if raw, ok, handled := parseFlatJSONArgs(it.Args, &args); handled {
-		if !ok {
-			return ToolArgs{}, nil, false
-		}
-		return args, raw, true
-	}
 	var raw map[string]any
-	if json.Unmarshal([]byte(it.Args), &raw) != nil {
-		return args, nil, false
+	if jsonv2.Unmarshal(unsafe.Slice(unsafe.StringData(it.Args), len(it.Args)), &raw,
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	) != nil {
+		return ToolArgs{}, nil, false
 	}
 	if !extractToolArgs(raw, &args) {
 		return ToolArgs{}, nil, false
 	}
 	return args, raw, true
-}
-
-func skipJSONWS(s string, i int) int {
-	for i < len(s) {
-		switch s[i] {
-		case ' ', '\t', '\n', '\r':
-			i++
-		default:
-			return i
-		}
-	}
-	return i
-}
-
-// scanSimpleJSONString scans a JSON string starting at s[i] == '"'. It returns the decoded string,
-// next index, whether the string is valid, and whether it was handled without falling back to encoding/json
-// (returns handled=false on \u escapes, control bytes, or invalid UTF-8 so encoding/json preserves exact semantics).
-func scanSimpleJSONString(s string, i int) (val string, next int, ok, handled bool) {
-	if i >= len(s) || s[i] != '"' {
-		return "", i, false, true
-	}
-	i++
-	start := i
-	hasNonASCII := false
-	for i < len(s) {
-		c := s[i]
-		if c == '"' {
-			res := s[start:i]
-			if hasNonASCII && !utf8.ValidString(res) {
-				return "", i, false, false
-			}
-			return res, i + 1, true, true
-		}
-		if c == '\\' {
-			break
-		}
-		if c < 0x20 {
-			return "", i, false, false
-		}
-		if c >= 0x80 {
-			hasNonASCII = true
-		}
-		i++
-	}
-	if i >= len(s) {
-		return "", i, false, true
-	}
-	// Has backslash escape: decode common escapes into a stack-backed buffer.
-	var stackBuf [256]byte
-	buf := append(stackBuf[:0], s[start:i]...)
-	for i < len(s) {
-		c := s[i]
-		if c == '"' {
-			if hasNonASCII && !utf8.Valid(buf) {
-				return "", i, false, false
-			}
-			return string(buf), i + 1, true, true
-		}
-		if c == '\\' {
-			i++
-			if i >= len(s) {
-				return "", i, false, true
-			}
-			switch s[i] {
-			case '"', '\\', '/':
-				buf = append(buf, s[i])
-			case 'b':
-				buf = append(buf, '\b')
-			case 'f':
-				buf = append(buf, '\f')
-			case 'n':
-				buf = append(buf, '\n')
-			case 'r':
-				buf = append(buf, '\r')
-			case 't':
-				buf = append(buf, '\t')
-			default:
-				return "", i, false, false
-			}
-			i++
-			continue
-		}
-		if c < 0x20 {
-			return "", i, false, false
-		}
-		if c >= 0x80 {
-			hasNonASCII = true
-		}
-		buf = append(buf, c)
-		i++
-	}
-	return "", i, false, true
-}
-
-func matchToolArgField(k string, args *ToolArgs) (dst *string, bit uint16, exact bool) {
-	switch k {
-	case "objective":
-		return &args.Objective, 1 << 0, true
-	case "role":
-		return &args.Role, 1 << 1, true
-	case "command":
-		return &args.Command, 1 << 2, true
-	case "path":
-		return &args.Path, 1 << 3, true
-	case "find":
-		return &args.Find, 1 << 4, true
-	case "replace":
-		return &args.Replace, 1 << 5, true
-	case "content":
-		return &args.Content, 1 << 6, true
-	case "query":
-		return &args.Query, 1 << 7, true
-	case "pattern":
-		return &args.Pattern, 1 << 8, true
-	case "url":
-		return &args.URL, 1 << 9, true
-	}
-	switch len(k) {
-	case 3:
-		if strings.EqualFold(k, "url") {
-			return &args.URL, 1 << 9, false
-		}
-	case 4:
-		if strings.EqualFold(k, "role") {
-			return &args.Role, 1 << 1, false
-		}
-		if strings.EqualFold(k, "path") {
-			return &args.Path, 1 << 3, false
-		}
-		if strings.EqualFold(k, "find") {
-			return &args.Find, 1 << 4, false
-		}
-	case 5:
-		if strings.EqualFold(k, "query") {
-			return &args.Query, 1 << 7, false
-		}
-	case 7:
-		if strings.EqualFold(k, "command") {
-			return &args.Command, 1 << 2, false
-		}
-		if strings.EqualFold(k, "replace") {
-			return &args.Replace, 1 << 5, false
-		}
-		if strings.EqualFold(k, "content") {
-			return &args.Content, 1 << 6, false
-		}
-		if strings.EqualFold(k, "pattern") {
-			return &args.Pattern, 1 << 8, false
-		}
-	case 9:
-		if strings.EqualFold(k, "objective") {
-			return &args.Objective, 1 << 0, false
-		}
-	}
-	return nil, 0, false
-}
-
-// parseFlatJSONArgs parses flat JSON objects with string/null/bool/number values in a single pass
-// without converting s to []byte or invoking encoding/json reflection. Complex or nested JSON falls
-// back to encoding/json (handled=false).
-func parseFlatJSONArgs(s string, args *ToolArgs) (raw map[string]any, ok, handled bool) {
-	i := skipJSONWS(s, 0)
-	if i >= len(s) || s[i] != '{' {
-		return nil, false, false
-	}
-	i = skipJSONWS(s, i+1)
-	raw = make(map[string]any, 8)
-	if i < len(s) && s[i] == '}' {
-		i = skipJSONWS(s, i+1)
-		if i != len(s) {
-			return nil, false, true
-		}
-		return raw, true, true
-	}
-	var exactMask uint16
-	for {
-		k, next, valid, okH := scanSimpleJSONString(s, i)
-		if !okH {
-			return nil, false, false
-		}
-		if !valid {
-			return nil, false, true
-		}
-		i = skipJSONWS(s, next)
-		if i >= len(s) || s[i] != ':' {
-			return nil, false, true
-		}
-		i = skipJSONWS(s, i+1)
-		if i >= len(s) {
-			return nil, false, true
-		}
-		dst, bit, exact := matchToolArgField(k, args)
-		switch s[i] {
-		case '"':
-			v, next2, valid2, okH2 := scanSimpleJSONString(s, i)
-			if !okH2 {
-				return nil, false, false
-			}
-			if !valid2 {
-				return nil, false, true
-			}
-			i = next2
-			raw[k] = v
-			if dst != nil {
-				if exact {
-					*dst = v
-					exactMask |= bit
-				} else if exactMask&bit == 0 {
-					*dst = v
-				}
-			}
-		case 'n':
-			if !strings.HasPrefix(s[i:], "null") {
-				return nil, false, true
-			}
-			i += 4
-			raw[k] = nil
-		case 't':
-			if !strings.HasPrefix(s[i:], "true") {
-				return nil, false, true
-			}
-			if dst != nil {
-				return nil, false, true
-			}
-			i += 4
-			raw[k] = true
-		case 'f':
-			if !strings.HasPrefix(s[i:], "false") {
-				return nil, false, true
-			}
-			if dst != nil {
-				return nil, false, true
-			}
-			i += 5
-			raw[k] = false
-		case '{', '[':
-			return nil, false, false
-		default:
-			if dst != nil {
-				return nil, false, false
-			}
-			// Simple JSON number
-			start := i
-			if s[i] == '-' {
-				i++
-			}
-			if i >= len(s) || s[i] < '0' || s[i] > '9' {
-				return nil, false, false
-			}
-			for i < len(s) && ((s[i] >= '0' && s[i] <= '9') || s[i] == '.' || s[i] == 'e' || s[i] == 'E' || s[i] == '+' || s[i] == '-') {
-				i++
-			}
-			num, err := strconv.ParseFloat(s[start:i], 64)
-			if err != nil {
-				return nil, false, false
-			}
-			raw[k] = num
-		}
-		i = skipJSONWS(s, i)
-		if i >= len(s) {
-			return nil, false, true
-		}
-		if s[i] == ',' {
-			i = skipJSONWS(s, i+1)
-			continue
-		}
-		if s[i] == '}' {
-			i = skipJSONWS(s, i+1)
-			if i != len(s) {
-				return nil, false, true
-			}
-			return raw, true, true
-		}
-		return nil, false, true
-	}
 }
 
 func parseSummaryIndex(s string) (int, bool) {
@@ -747,105 +472,13 @@ func IsEffort(s string) bool {
 	return false
 }
 
-func internEffortBytes(b []byte) string {
-	switch string(b) {
-	case "none":
-		return "none"
-	case "minimal":
-		return "minimal"
-	case "low":
-		return "low"
-	case "medium":
-		return "medium"
-	case "high":
-		return "high"
-	case "xhigh":
-		return "xhigh"
-	case "max":
-		return "max"
-	case "ultra":
-		return "ultra"
-	default:
-		return string(b)
-	}
-}
-
 // ModelVariants decodes a catalog model's reasoning effort variants; "unknown" or a malformed value yields none.
 func ModelVariants(raw json.RawMessage) []string {
 	if len(raw) == 0 {
 		return nil
 	}
-	// Fast path for flat ASCII string arrays such as ["minimal","low","medium","high"].
-	i := 0
-	for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
-		i++
-	}
-	if i < len(raw) && raw[i] == '[' {
-		i++
-		for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
-			i++
-		}
-		if i < len(raw) && raw[i] == ']' {
-			j := i + 1
-			for j < len(raw) && (raw[j] == ' ' || raw[j] == '\t' || raw[j] == '\n' || raw[j] == '\r') {
-				j++
-			}
-			if j == len(raw) {
-				return []string{}
-			}
-		} else {
-			out := make([]string, 0, 8)
-			fastOK := true
-			for {
-				if i >= len(raw) || raw[i] != '"' {
-					fastOK = false
-					break
-				}
-				i++
-				start := i
-				for i < len(raw) && raw[i] != '"' {
-					if raw[i] == '\\' || raw[i] < 0x20 || raw[i] >= 0x80 {
-						fastOK = false
-						break
-					}
-					i++
-				}
-				if !fastOK || i >= len(raw) {
-					fastOK = false
-					break
-				}
-				out = append(out, internEffortBytes(raw[start:i]))
-				i++
-				for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
-					i++
-				}
-				if i >= len(raw) {
-					fastOK = false
-					break
-				}
-				if raw[i] == ',' {
-					i++
-					for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
-						i++
-					}
-					continue
-				}
-				if raw[i] == ']' {
-					i++
-					for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
-						i++
-					}
-					if i == len(raw) {
-						return out
-					}
-				}
-				fastOK = false
-				break
-			}
-		}
-	}
 	var out []string
-	if json.Unmarshal(raw, &out) != nil {
+	if jsonv2.Unmarshal(raw, &out, jsontext.AllowInvalidUTF8(true)) != nil {
 		return nil
 	}
 	return out

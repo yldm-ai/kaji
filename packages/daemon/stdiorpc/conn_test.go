@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/go-json-experiment/json/jsontext"
 	"github.com/sourcegraph/jsonrpc2"
 )
 
@@ -461,23 +462,27 @@ func BenchmarkStdioRPCRoundTrip_StringIDs(b *testing.B) {
 	}
 }
 
-func TestParseFastWireEdgeCases(t *testing.T) {
-	var fw fastWire
-	if !parseFastWire([]byte(`{"jsonrpc":"2.0","id":"42","result":{"ok":true}}`), &fw) {
-		t.Fatal("expected fast parse for string numeric id")
+func TestParseWireMessageEdgeCases(t *testing.T) {
+	var dec jsontext.Decoder
+	var pw parsedWire
+	if err := parseWireMessage(&dec, []byte(`{"jsonrpc":"2.0","id":"42","result":{"ok":true}}`), &pw); err != nil {
+		t.Fatalf("expected parse for string numeric id: %v", err)
 	}
-	if !fw.idPresent || !fw.idIsString || !fw.idHasNum || fw.idNum != 42 || string(fw.resultRaw) != `{"ok":true}` {
-		t.Fatalf("unexpected fastWire: %+v", fw)
+	if !pw.idPresent || !pw.idIsString || !pw.idHasNum || pw.idNum != 42 || string(pw.resultRaw) != `{"ok":true}` {
+		t.Fatalf("unexpected parsedWire: %+v", pw)
 	}
-	if !parseFastWire([]byte(`{"jsonrpc":"2.0","id":null,"method":"session/update","params":[1,2]}`), &fw) {
-		t.Fatal("expected fast parse for null id notification")
+	if err := parseWireMessage(&dec, []byte(`{"jsonrpc":"2.0","id":null,"method":"session/update","params":[1,2]}`), &pw); err != nil {
+		t.Fatalf("expected parse for null id notification: %v", err)
 	}
-	if !fw.idNull || !fw.methodPresent || string(fw.methodRaw) != "session/update" {
-		t.Fatalf("unexpected notification fastWire: %+v", fw)
+	if !pw.idNull || !pw.methodPresent || pw.method != "session/update" {
+		t.Fatalf("unexpected notification parsedWire: %+v", pw)
 	}
-	// Escaped method string must decline fast path so json.Unmarshal handles it.
-	if parseFastWire([]byte(`{"jsonrpc":"2.0","method":"foo\/bar"}`), &fw) {
-		t.Fatal("expected fast parse to decline escaped method string")
+	// Escaped method string is decoded directly by jsontext.Decoder.
+	if err := parseWireMessage(&dec, []byte(`{"jsonrpc":"2.0","method":"foo\/bar"}`), &pw); err != nil {
+		t.Fatalf("expected parse for escaped method string: %v", err)
+	}
+	if !pw.methodPresent || pw.method != "foo/bar" {
+		t.Fatalf("escaped method = %q, want foo/bar", pw.method)
 	}
 }
 
