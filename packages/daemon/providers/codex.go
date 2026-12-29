@@ -96,7 +96,7 @@ func (c *CodexProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 
 	// Prefer the interactive `codex app-server` JSON-RPC transport unless explicitly disabled.
 	if strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_CODEX_TRANSPORT"))) != "exec" {
-		res, fallback, err := c.runAppServerTurn(ctx, bin, prefix, req, sink, nil)
+		res, fallback, err := c.runListedModel(ctx, bin, prefix, req, sink)
 		// EveryAPI's launcher failing (signed out, no route) would only fail the same way again; report what it said.
 		if !fallback || everyAPITool(req.Launch.Command) != "" {
 			return res, err
@@ -127,7 +127,8 @@ var (
 )
 
 // runAppServerTurn drives `codex app-server` over bidirectional stdio JSON-RPC 2.0, supporting interactive command/file approval dialogs and request_user_input forms. A non-nil compact compacts the resumed thread with thread/compact/start instead of starting a turn. Returns fallback=true only if startup/initialize failed before any turn work began.
-func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix []string, req TurnRequest, sink EventSink, compact *CompactRequest) (TurnResult, bool, error) {
+// pick turns a model named by its family into one that Codex lists.
+func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix []string, req TurnRequest, sink EventSink, compact *CompactRequest, pick *codexModelPick) (TurnResult, bool, error) {
 	args := append(slices.Clone(prefix), "app-server")
 	var hooks map[string]any
 	if compact == nil {
@@ -649,6 +650,10 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		return TurnResult{}, true, exitError(err)
 	}
 	_ = conn.Notify("initialized", nil)
+	req.Model = pick.resolve(ctx, callRPC, req.Model)
+	resMu.Lock()
+	result.Model = pick.picked
+	resMu.Unlock()
 
 	// 2. Start or resume thread. Auto keeps default's on-request approvals in the workspace-write sandbox, so approval requests reach Kaji's auto review.
 	approvalPolicy := "on-request"
@@ -846,7 +851,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		out := result
 		resMu.Unlock()
 		// A turn that completed was signaled before the output ended, so an app-server that is gone here left its turn unfinished, even one that had begun to answer.
-		return out, false, exitError(err)
+		return out, false, pick.explain(ctx, callRPC, req.Model, exitError(err))
 	case <-ctx.Done():
 		endSteering()
 		resMu.Lock()
