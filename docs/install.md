@@ -65,13 +65,13 @@ go tool nsgo build -target web -installers=false -output /tmp/web apps/ade
 kaji daemon run --web-ui-dir /tmp/web/Kaji-<version>-web
 ```
 
-The [Docker image](../docker/Dockerfile) builds the app and has it in its command. `kaji daemon web-ui` says what the daemon serves. Serving the app changes neither the address the daemon listens on nor who may connect: by default only the computer itself can open `http://127.0.0.1:6767/`. From another computer, forward the port with `ssh -L 6767:127.0.0.1:6767 <server>`. If you open the daemon to a network with `listen_addr`, set a password with `kaji daemon set-password` first.
+The [Docker image](../docker/Dockerfile) builds the app and has it in its command. `kaji daemon web-ui` says what the daemon serves. Serving the app changes neither the address the daemon listens on nor who may connect: by default only the computer itself can open `http://127.0.0.1:6767/`. From another computer, forward the port with `ssh -L 6767:127.0.0.1:6767 <server>`. If you open the daemon to a network with `listen_addr`, set a password with `kaji daemon set-password` first; `kaji daemon set-password --remove` removes it.
 
 ## Updates
 
 In the desktop app, open **Settings → General → Software updates** and choose **Check for updates**. With **Automatic** enabled, Kaji can also download a compatible CLI from the same release, verify its signed manifest and restart the local daemon once nothing would be interrupted. On macOS and Linux, running session turns and terminals live in processes of their own: they go on during the restart, and the next turn runs on the new version. The desktop window stays open during a backend update. Remote hosts update themselves, as described below. CLI binaries selected through `KAJI_CLI_PATH` are managed separately.
 
-`kaji daemon swap <binary>` and `kaji daemon upgrade --from <repo>` select a local daemon build for a home. The app keeps using it until the CLI it ships with is newer. `kaji daemon swap --bundled` returns to the daemon of the running app right away (macOS).
+`kaji daemon swap <binary>` and `kaji daemon upgrade --from <repo>` select a local daemon build for a home. The app keeps using it until the CLI it ships with is newer. `kaji daemon swap --bundled` returns to the daemon of the running app right away (macOS). A daemon that was started with `--web-ui` or `--web-ui-dir` goes on serving the web app after a swap.
 
 The daemon copies its database into the `backups` folder of its home once a day while it changes, and before every upgrade. `kaji daemon backup list` shows the copies, `create` makes one now, and `restore <name>` puts one back while the daemon is stopped.
 

@@ -98,6 +98,8 @@ type Options struct {
 	// Scripts are those the daemon that this process was before left running.
 	Scripts      []scripts.Handed
 	WebUIHandler http.Handler // optional embedded web client handler
+	// WebUIDir is the absolute path of the folder that WebUIHandler serves, empty when it serves the build in the binary.
+	WebUIDir string
 	// WebUI serves the web app as web_ui.enabled does. WebUIHandler goes first.
 	WebUI bool
 	// ChangeRequestPollInterval overrides the 20s PR polling interval (tests).
@@ -861,6 +863,8 @@ func Start(opts Options) (*Daemon, error) {
 		BuildSHA256:    buildSHA,
 		DesktopManaged: opts.DesktopManaged,
 		ServiceManaged: opts.ServiceManaged,
+		WebUI:          opts.WebUI || opts.WebUIHandler != nil && opts.WebUIDir == "",
+		WebUIDir:       opts.WebUIDir,
 		StartedAt:      d.startedAt,
 		Executable:     daemonExecutable(),
 	})

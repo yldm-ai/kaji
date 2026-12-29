@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	jsonv2 "github.com/go-json-experiment/json"
-	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -43,20 +41,9 @@ func NewMirrorCmd() *cobra.Command {
 				ctx, cancel = context.WithTimeout(ctx, mirrorApplyTimeout)
 				defer cancel()
 			}
-			events := make(chan protocol.MirrorSnapshot, 64)
+			events := cmdutil.NewSnapshots(protocol.MsgMirrorChanged, func(s protocol.MirrorSnapshot) string { return s.ID })
 			lost, onDisconnect := cmdutil.ConnectionLost()
-			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{OnDisconnect: onDisconnect, OnEvent: func(sm protocol.SessionMessage) {
-				if sm.Type != protocol.MsgMirrorChanged {
-					return
-				}
-				var snap protocol.MirrorSnapshot
-				if jsonv2.Unmarshal(sm.Data, &snap, jsonv1.DefaultOptionsV1()) == nil {
-					select {
-					case events <- snap:
-					default:
-					}
-				}
-			}})
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{OnDisconnect: onDisconnect, OnEvent: events.OnEvent})
 			if err != nil {
 				return err
 			}
@@ -75,6 +62,7 @@ func NewMirrorCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			events.Only(snap.ID)
 			if detach {
 				printMirror(snap)
 				return nil
@@ -84,7 +72,7 @@ func NewMirrorCmd() *cobra.Command {
 			}
 			for {
 				select {
-				case ev := <-events:
+				case ev := <-events.C:
 					if ev.ID != snap.ID {
 						continue
 					}

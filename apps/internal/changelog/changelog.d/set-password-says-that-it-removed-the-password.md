@@ -1,3 +1,3 @@
 ### Command line
 
-- `kaji daemon set-password ""` says that it removed the password instead of calling it updated.
+- `kaji daemon set-password --remove` removes the daemon's password. An empty password, as from a variable that is not set, is refused.

@@ -37,6 +37,9 @@ type PIDRecord struct {
 	DesktopManaged bool      `json:"desktopManaged,omitempty"`
 	ServiceManaged bool      `json:"serviceManaged,omitempty"`
 	StartedAt      time.Time `json:"startedAt"`
+	// WebUI and WebUIDir say how the daemon was told to serve the web app when it was started, apart from web_ui.enabled: the app it has or fetches, or the build in a folder. Who starts another daemon in its place tells it the same.
+	WebUI    bool   `json:"webUI,omitempty"`
+	WebUIDir string `json:"webUIDir,omitempty"`
 	// Executable is the binary the daemon process runs, so the desktop app can start it again when an update's daemon fails to come up.
 	Executable string `json:"executable,omitempty"`
 	// Replacing is set while the process changes from one version of the daemon to the next and answers nobody.

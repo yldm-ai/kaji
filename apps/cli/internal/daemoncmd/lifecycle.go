@@ -31,8 +31,17 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+// WebUI is how `kaji daemon run` was told to serve the web app; the zero value leaves it to web_ui.enabled.
+type WebUI struct {
+	// Handler serves the build in the folder Dir, or the one in this binary when Dir is empty.
+	Handler http.Handler
+	Dir     string
+	// Fetch has the daemon get the web app of its release, for a binary without one.
+	Fetch bool
+}
+
 // RunDaemonForeground runs a daemon that listens itself until SIGINT/SIGTERM or a shutdown RPC, and replaces the process on a restart RPC. The desktop app's daemon runs like this, because the app replaces it, and so does every daemon on Windows; see RunDaemon for the others.
-func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, webHandler http.Handler, fetchWebApp, practice bool) error {
+func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, web WebUI, practice bool) error {
 	prepareDaemonEnv()
 	intents := make(chan server.LifecycleIntent, 1)
 	exe, _ := os.Executable()
@@ -42,8 +51,9 @@ func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, web
 		DesktopManaged: desktopManaged,
 		ServiceManaged: serviceManaged,
 		WorkerBinary:   exe,
-		WebUIHandler:   webHandler,
-		WebUI:          fetchWebApp,
+		WebUIHandler:   web.Handler,
+		WebUIDir:       web.Dir,
+		WebUI:          web.Fetch,
 		StudioPractice: practice,
 		OnLifecycle: func(in server.LifecycleIntent) {
 			select {
@@ -56,7 +66,7 @@ func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, web
 		return err
 	}
 	fmt.Printf("Kaji daemon v%s listening on %s (serverId=%s)\n", server.Version, d.WSURL(), d.ServerID())
-	if webHandler != nil {
+	if web.Handler != nil {
 		fmt.Printf("Web UI: http://%s/\n", d.Addr())
 	}
 	d.StartGC(context.Background())

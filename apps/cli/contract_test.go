@@ -202,27 +202,38 @@ func TestSetPasswordFromStdin(t *testing.T) {
 	}
 }
 
-func TestSetPasswordSaysThatItRemovedThePassword(t *testing.T) {
+func TestSetPasswordRemovesItOnlyWhenAsked(t *testing.T) {
 	home := t.TempDir()
-	for _, step := range []struct {
-		password, format, want string
-	}{
-		{"s3cret", "table", "password saved"},
-		{"", "table", "password removed"},
-		{"s3cret", "json", "password_updated"},
-		{"", "json", "password_removed"},
-	} {
-		out, err := runCLI(t, "--home", home, "-o", step.format, "daemon", "set-password", step.password)
-		if err != nil || !strings.Contains(out, step.want) {
-			t.Fatalf("set-password %q: %v\n%s", step.password, err, out)
+	configured := func(want bool) {
+		t.Helper()
+		if mgr, err := config.Open(home); err != nil || mgr.PasswordConfigured() != want {
+			t.Fatalf("a password is configured: %v, want %v (%v)", !want, want, err)
 		}
-		mgr, err := config.Open(home)
-		if err != nil {
-			t.Fatal(err)
+	}
+	for _, format := range []string{"table", "json"} {
+		set := func(args ...string) (string, error) {
+			return runCLI(t, append([]string{"--home", home, "-o", format, "daemon", "set-password"}, args...)...)
 		}
-		if mgr.PasswordConfigured() != (step.password != "") {
-			t.Fatalf("after set-password %q a password is configured: %v", step.password, mgr.PasswordConfigured())
+		if out, err := set("s3cret"); err != nil {
+			t.Fatalf("%v\n%s", err, out)
 		}
+		if out, err := set(""); err == nil || !strings.Contains(err.Error(), "--remove") {
+			t.Fatalf("an empty argument: %v\n%s", err, out)
+		}
+		withStdin(t, "\n", func() {
+			if out, err := set(); err == nil || !strings.Contains(err.Error(), "--remove") {
+				t.Fatalf("an empty input: %v\n%s", err, out)
+			}
+		})
+		if out, err := set("--remove", "other"); err == nil {
+			t.Fatalf("--remove with a password: %s", out)
+		}
+		configured(true)
+		out, err := set("--remove")
+		if err != nil || !strings.Contains(out, map[string]string{"table": "password removed", "json": "password_removed"}[format]) {
+			t.Fatalf("--remove: %v\n%s", err, out)
+		}
+		configured(false)
 	}
 }
 

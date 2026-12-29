@@ -17,6 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/daemon/webui"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -263,6 +264,7 @@ func SwapDaemon(ctx context.Context, opts SwapOptions) (SwapResult, error) {
 		if inst.ServiceManaged {
 			args = append(args, "--service-managed")
 		}
+		args = append(args, webUIArgs(inst)...)
 	}
 
 	var liveClient *client.Client
@@ -392,6 +394,21 @@ func SwapDaemon(ctx context.Context, opts SwapOptions) (SwapResult, error) {
 		return SwapResult{LogPath: logPath}, fmt.Errorf("new daemon failed to start (%v), and rollback to %s failed (%v); see %s", startErr, inst.Executable, rbErr, logPath)
 	}
 	return SwapResult{LogPath: logPath}, fmt.Errorf("new daemon failed to start (%v); see %s", startErr, logPath)
+}
+
+// webUIArgs are the flags of `kaji daemon run` by which inst serves the web app. A folder that is gone, or holds no web build any more, would keep every daemon from starting.
+func webUIArgs(inst control.Instance) []string {
+	switch {
+	case inst.WebUIDir != "":
+		if _, err := webui.Dir(inst.WebUIDir); err != nil {
+			fmt.Fprintf(os.Stderr, "The daemon goes on without the web app from %s: %v\n", inst.WebUIDir, err)
+			return nil
+		}
+		return []string{"--web-ui-dir", inst.WebUIDir}
+	case inst.WebUI:
+		return []string{"--web-ui"}
+	}
+	return nil
 }
 
 func canRollBackBinary(prevExe, failedBinary string) bool {

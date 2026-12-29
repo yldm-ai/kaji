@@ -7,20 +7,25 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/daemontest"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/daemon/webui"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
@@ -72,14 +77,28 @@ func runSwapHelperDaemon(args []string) int {
 	listen := fs.String("listen", "127.0.0.1:0", "")
 	desktopManaged := fs.Bool("desktop-managed", false, "")
 	serviceManaged := fs.Bool("service-managed", false, "")
+	webUI := fs.Bool("web-ui", false, "")
+	webUIDir := fs.String("web-ui-dir", "", "")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if session := os.Getenv(launchdSessionEnv); session != "" {
 		_ = os.WriteFile(filepath.Join(*home, "started-in"), []byte(session+"|"+os.Getenv("SSH_AUTH_SOCK")+"|"+os.Getenv("SHOP_NAME")), 0o600)
 	}
+	var web http.Handler
+	if *webUIDir != "" {
+		assets, err := webui.Dir(*webUIDir)
+		if err != nil {
+			return 1
+		}
+		web = webui.Handler(assets)
+	} else if *webUI {
+		web = webui.Handler(fstest.MapFS{"index.html": {Data: []byte("<head></head>app of the binary")}})
+	}
 	intents := make(chan server.LifecycleIntent, 1)
 	d, err := server.Start(server.Options{
+		WebUIHandler:   web,
+		WebUIDir:       *webUIDir,
 		HomeDir:        *home,
 		ListenAddr:     *listen,
 		DesktopManaged: *desktopManaged,
@@ -247,6 +266,71 @@ func TestSwapDaemonHotSwapAndRollback(t *testing.T) {
 	}
 	if sel, err := devrelease.LoadDaemonSelection(home); err != nil || sel != (devrelease.DaemonSelection{}) {
 		t.Fatalf("selection after clearing: %+v, %v", sel, err)
+	}
+}
+
+func TestSwapKeepsTheWebApp(t *testing.T) {
+	v1, v2, _ := makeSwapTestBinaries(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<head></head>from the folder"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A daemon that serves no app answers with a page of its own.
+	page := func(addr string) string {
+		t.Helper()
+		res, err := http.Get("http://" + addr + "/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, err := io.ReadAll(res.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	for _, c := range []struct {
+		name, want string
+		flags      []string
+	}{
+		{"a folder", "from the folder", []string{"--web-ui-dir", dir}},
+		{"the build in the binary", "app of the binary", []string{"--web-ui"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Cleanup(func() { _, _ = control.Stop(home, control.StopOptions{Timeout: 5 * time.Second, Force: true}) })
+			started, err := control.Start(control.StartOptions{Home: home, Binary: v1, Args: append([]string{"--listen", "127.0.0.1:0"}, c.flags...), Timeout: 20 * time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := page(started.Instance.ListenAddr); !strings.Contains(got, c.want) {
+				t.Fatalf("before the swap: %s", got)
+			}
+			res, err := SwapDaemon(t.Context(), SwapOptions{Home: home, Binary: v2, Timeout: 20 * time.Second})
+			if err != nil || res.Action != "swapped" {
+				t.Fatalf("swap: %+v, %v", res, err)
+			}
+			if got := page(res.Listen); !strings.Contains(got, c.want) {
+				t.Fatalf("the web app is gone after the swap: %s", got)
+			}
+		})
+	}
+}
+
+func TestSwapGoesOnWithoutAWebAppThatIsGone(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		rec  config.PIDRecord
+		want []string
+	}{
+		{"a daemon that says nothing, as an older one", config.PIDRecord{}, nil},
+		{"the app it has or fetches", config.PIDRecord{WebUI: true}, []string{"--web-ui"}},
+		{"a folder without a web build", config.PIDRecord{WebUIDir: t.TempDir()}, nil},
+		{"a folder that is gone", config.PIDRecord{WebUIDir: filepath.Join(t.TempDir(), "gone")}, nil},
+	} {
+		if got := webUIArgs(control.Instance{PIDRecord: c.rec}); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 
