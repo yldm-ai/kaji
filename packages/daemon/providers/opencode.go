@@ -7,7 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -60,6 +63,15 @@ func (o *OpenCodeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsh
 	snap.DefaultModeID = "build"
 	snap.Modes = openCodeModes
 	if major, ok := openCodeMajor(snap.Version); ok && major < 2 {
+		if o.conf.BinaryPath == "" {
+			for _, other := range otherOpenCodes(snap.BinaryPath) {
+				version := probeBinaryVersion(ctx, other)
+				if major, ok := openCodeMajor(version); ok && major >= 2 {
+					snap.BinaryPath, snap.Version = other, version
+					return snap
+				}
+			}
+		}
 		snap.Status = protocol.ProviderStatusUnavailable
 		snap.Error = openCodeOutdated(snap.Version).Error()
 	}
@@ -114,21 +126,39 @@ func openCodeOutdated(version string) error {
 	return fmt.Errorf("OpenCode %s is not supported; Kaji needs OpenCode 2 or later (curl -fsSL https://opencode.ai/install | bash)", strings.TrimPrefix(strings.TrimSpace(version), "opencode "))
 }
 
-// prepare refuses an OpenCode older than version 2 and adds the acp subcommand to a profile command, which replaces the ACP client's own arguments. A version that cannot be read is let through. The version is cached per binary and modification time, so an upgrade while the daemon runs is noticed.
+// prepare refuses an OpenCode older than version 2 and adds the acp subcommand to a profile command, which replaces the ACP client's own arguments. A version that cannot be read is let through. With an old one first on the PATH, a newer one after it runs instead.
 func (o *OpenCodeProvider) prepare(ctx context.Context, launch LaunchOverride) (LaunchOverride, error) {
 	bin, prefix, ok := launch.resolve(o.conf.BinaryPath, "opencode")
 	if !ok {
 		return launch, errors.New("opencode CLI not found on PATH; install OpenCode or choose another provider")
 	}
-	if len(launch.Command) > 0 {
+	named := len(launch.Command) > 0
+	if named {
 		launch.Command = append(append([]string(nil), launch.Command...), "acp")
 	}
+	major, version, ok := o.major(ctx, launch, bin, prefix)
+	if !ok || major >= 2 {
+		return launch, nil
+	}
+	if !named && o.conf.BinaryPath == "" {
+		for _, other := range otherOpenCodes(bin) {
+			if major, _, ok := o.major(ctx, launch, other, nil); ok && major >= 2 {
+				launch.Command = []string{other, "acp"}
+				return launch, nil
+			}
+		}
+	}
+	return launch, openCodeOutdated(version)
+}
+
+// major asks a program for its version; ok is false when it cannot be read. From version 2 on it is cached per binary and modification time, so an upgrade while the daemon runs is noticed.
+func (o *OpenCodeProvider) major(ctx context.Context, launch LaunchOverride, bin string, prefix []string) (major int, version string, ok bool) {
 	key := strings.Join(append([]string{binaryStamp(bin)}, prefix...), "\x00")
 	o.mu.Lock()
-	major, known := o.majors[key]
+	major, ok = o.majors[key]
 	o.mu.Unlock()
-	if known && major >= 2 {
-		return launch, nil
+	if ok {
+		return major, "", true
 	}
 	vctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -137,19 +167,29 @@ func (o *OpenCodeProvider) prepare(ctx context.Context, launch LaunchOverride) (
 	launch.apply(cmd)
 	out, err := cmd.Output()
 	if err != nil {
-		return launch, nil
+		return 0, "", false
 	}
 	major, ok = openCodeMajor(string(out))
-	if !ok {
-		return launch, nil
+	if ok && major >= 2 {
+		o.mu.Lock()
+		o.majors[key] = major
+		o.mu.Unlock()
 	}
-	if major < 2 {
-		return launch, openCodeOutdated(string(out))
+	return major, string(out), ok
+}
+
+// otherOpenCodes lists the other opencode programs on the PATH, in its order. OpenCode's installer puts version 2 in a folder of its own and leaves the version 1 of a package manager where it is.
+func otherOpenCodes(first string) []string {
+	var found []string
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		if bin, err := exec.LookPath(filepath.Join(dir, "opencode")); err == nil && bin != first && !slices.Contains(found, bin) {
+			found = append(found, bin)
+		}
 	}
-	o.mu.Lock()
-	o.majors[key] = major
-	o.mu.Unlock()
-	return launch, nil
+	return found
 }
 
 func (o *OpenCodeProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
@@ -186,10 +226,11 @@ func (o *OpenCodeProvider) Compact(ctx context.Context, req CompactRequest, sink
 
 // openSession starts an ACP process outside a turn and initializes it.
 func (o *OpenCodeProvider) openSession(ctx context.Context, cwd string, onNotify func(string, json.RawMessage)) (*stdioRPC, error) {
-	if _, err := o.prepare(ctx, LaunchOverride{}); err != nil {
+	launch, err := o.prepare(ctx, LaunchOverride{})
+	if err != nil {
 		return nil, err
 	}
-	bin, args, env, ok := o.launch(LaunchOverride{})
+	bin, args, env, ok := o.launch(launch)
 	if !ok {
 		return nil, errNotInstalled
 	}

@@ -474,7 +474,7 @@ type Schedule struct {
 	ProfileID string `json:"profileId,omitempty"`
 	// Isolation controls where new-session runs execute: "" reuses WorkspaceID/Cwd, "local" or "worktree" create a workspace per run.
 	Isolation string `json:"isolation,omitempty"`
-	// ArchiveOnFinish archives each run's session (and its per-run workspace) when the run ends.
+	// ArchiveOnFinish archives each run's session (and its per-run workspace) when the run ends, unless the user wrote in it meanwhile.
 	ArchiveOnFinish bool `json:"archiveOnFinish,omitempty"`
 	// MaxRuns completes the schedule once RunCount reaches it; 0 is no limit. A run the user starts by hand does not count.
 	MaxRuns   int        `json:"maxRuns,omitempty"`

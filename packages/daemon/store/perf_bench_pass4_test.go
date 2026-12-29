@@ -237,13 +237,11 @@ func BenchmarkTimelineJSONCodec(b *testing.B) {
 	b.Run("MarshalStreaming_FastPooled", func(b *testing.B) {
 		b.ReportAllocs()
 		for range b.N {
-			bp := getTimelineJSONBuf()
-			buf, err := marshalTimelineItemBuf((*bp)[:0], &streamItem)
+			pb, buf, err := encodePooledJSON(&streamItem)
 			if err != nil || len(buf) == 0 {
 				b.Fatal(err)
 			}
-			*bp = buf
-			putTimelineJSONBuf(bp)
+			putPooledJSON(pb)
 		}
 	})
 	b.Run("MarshalToolCall_Stdlib", func(b *testing.B) {
@@ -258,13 +256,11 @@ func BenchmarkTimelineJSONCodec(b *testing.B) {
 	b.Run("MarshalToolCall_FastPooled", func(b *testing.B) {
 		b.ReportAllocs()
 		for range b.N {
-			bp := getTimelineJSONBuf()
-			buf, err := marshalTimelineItemBuf((*bp)[:0], &toolItem)
+			pb, buf, err := encodePooledJSON(&toolItem)
 			if err != nil || len(buf) == 0 {
 				b.Fatal(err)
 			}
-			*bp = buf
-			putTimelineJSONBuf(bp)
+			putPooledJSON(pb)
 		}
 	})
 	b.Run("UnmarshalToolCall_Stdlib", func(b *testing.B) {
@@ -280,7 +276,7 @@ func BenchmarkTimelineJSONCodec(b *testing.B) {
 		b.ReportAllocs()
 		for range b.N {
 			var it protocol.TimelineItem
-			if err := unmarshalTimelineItemFast(toolRawStr, &it, nil); err != nil {
+			if err := unmarshalStoreJSONString(toolRawStr, &it); err != nil {
 				b.Fatal(err)
 			}
 		}

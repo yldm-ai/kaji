@@ -5,7 +5,6 @@ package store
 import (
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -14,9 +13,6 @@ import (
 )
 
 func TestRecordJSONCodecParity_Workspace(t *testing.T) {
-	if !workspaceCodecFast {
-		t.Fatalf("workspaceCodecFast disabled (NumField=%d)", reflect.TypeOf(protocol.Workspace{}).NumField())
-	}
 	now := time.Date(2026, 12, 25, 14, 30, 45, 123456789, time.UTC)
 	secOnly := time.Date(2026, 12, 25, 14, 30, 45, 0, time.UTC)
 	nonUTC := time.Date(2026, 12, 25, 23, 30, 45, 500000000, time.FixedZone("JST", 9*3600))
@@ -103,7 +99,7 @@ func TestRecordJSONCodecParity_Workspace(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			gotBytes, err := marshalWorkspaceBuf(nil, &tc.w)
+			gotBytes, err := marshalStoreJSONBuf(nil, &tc.w)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -115,7 +111,7 @@ func TestRecordJSONCodecParity_Workspace(t *testing.T) {
 			if err := json.Unmarshal(wantBytes, &wantDec); err != nil {
 				t.Fatal(err)
 			}
-			if err := unmarshalWorkspaceFast(string(wantBytes), &gotDec); err != nil {
+			if err := unmarshalStoreJSONString(string(wantBytes), &gotDec); err != nil {
 				t.Fatal(err)
 			}
 			// Compare via canonical JSON round-trip and DeepEqual on timestamps.
@@ -129,9 +125,6 @@ func TestRecordJSONCodecParity_Workspace(t *testing.T) {
 }
 
 func TestRecordJSONCodecParity_SessionSnapshot(t *testing.T) {
-	if !sessionCodecFast {
-		t.Fatalf("sessionCodecFast disabled (NumField=%d)", reflect.TypeOf(protocol.SessionSnapshot{}).NumField())
-	}
 	now := time.Date(2026, 12, 25, 14, 30, 45, 987654321, time.UTC)
 	secOnly := time.Date(2026, 12, 25, 14, 30, 45, 0, time.UTC)
 
@@ -214,7 +207,7 @@ func TestRecordJSONCodecParity_SessionSnapshot(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			gotBytes, err := marshalSessionSnapshotBuf(nil, &tc.s)
+			gotBytes, err := marshalStoreJSONBuf(nil, &tc.s)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -226,7 +219,7 @@ func TestRecordJSONCodecParity_SessionSnapshot(t *testing.T) {
 			if err := json.Unmarshal(wantBytes, &wantDec); err != nil {
 				t.Fatal(err)
 			}
-			if err := unmarshalSessionSnapshotFast(string(wantBytes), &gotDec); err != nil {
+			if err := unmarshalStoreJSONString(string(wantBytes), &gotDec); err != nil {
 				t.Fatal(err)
 			}
 			reGot, _ := json.Marshal(&gotDec)
@@ -373,16 +366,16 @@ func BenchmarkIsActiveWorkspaceDir(b *testing.B) {
 func BenchmarkRecordJSONCodec(b *testing.B) {
 	now := time.Now().UTC()
 	ws := protocol.Workspace{
-		ID:        "ws-bench",
-		ProjectID: "proj-1",
-		Title:     "Workspace benchmark",
-		Cwd:       "/repo/worktree/ws-bench",
-		Kind:      protocol.WorkspaceKindWorktree,
-		Branch:    "feat/perf-pass5",
+		ID:         "ws-bench",
+		ProjectID:  "proj-1",
+		Title:      "Workspace benchmark",
+		Cwd:        "/repo/worktree/ws-bench",
+		Kind:       protocol.WorkspaceKindWorktree,
+		Branch:     "feat/perf-pass5",
 		BaseBranch: "main",
-		LabelIDs:  []string{"lbl-1", "lbl-2"},
-		CreatedAt: now,
-		UpdatedAt: now,
+		LabelIDs:   []string{"lbl-1", "lbl-2"},
+		CreatedAt:  now,
+		UpdatedAt:  now,
 	}
 	wsRaw, _ := json.Marshal(&ws)
 	wsRawStr := string(wsRaw)
@@ -418,7 +411,7 @@ func BenchmarkRecordJSONCodec(b *testing.B) {
 		b.ReportAllocs()
 		for range b.N {
 			var dst protocol.Workspace
-			if err := unmarshalWorkspaceFast(wsRawStr, &dst); err != nil {
+			if err := unmarshalStoreJSONString(wsRawStr, &dst); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -436,7 +429,7 @@ func BenchmarkRecordJSONCodec(b *testing.B) {
 		b.ReportAllocs()
 		for range b.N {
 			var dst protocol.SessionSnapshot
-			if err := unmarshalSessionSnapshotFast(agRawStr, &dst); err != nil {
+			if err := unmarshalStoreJSONString(agRawStr, &dst); err != nil {
 				b.Fatal(err)
 			}
 		}

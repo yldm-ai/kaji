@@ -1613,8 +1613,8 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 			_ = ops.ArchiveWorkspace(r.ctx, run.WorkspaceID)
 		}
 	case sc.ArchiveOnFinish && !sc.TargetsSession() && sc.BotID == "" && !waitRes.Canceled:
-		_, _ = r.sessions.Archive(run.SessionID, true)
-		if run.WorkspaceID != "" && ops != nil {
+		archived, _ := r.sessions.ArchiveRun(run.SessionID, protocol.ScheduleRunSource(run.ID))
+		if archived && run.WorkspaceID != "" && ops != nil {
 			_ = ops.ArchiveWorkspace(r.ctx, run.WorkspaceID)
 		}
 	}

@@ -599,7 +599,7 @@ func controlWhen(cx *core.Scope, at, now time.Time) string {
 
 // matches are the rows that answer the search, in the order of the list.
 func (c *controlPage) matches() []state.ControlRow {
-	query := strings.TrimSpace(c.query.Get())
+	query := strings.ToLower(strings.TrimSpace(c.query.Get()))
 	active := c.app.Control.Rows.Get()
 	archived := c.app.Control.Archive.Get()
 	if query == "" {

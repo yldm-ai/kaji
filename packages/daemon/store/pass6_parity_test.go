@@ -67,9 +67,6 @@ func populateReflectValue(v reflect.Value, seed int) {
 
 func TestPass6FieldByFieldCodecParity_Workspace(t *testing.T) {
 	wt := reflect.TypeFor[protocol.Workspace]()
-	if wt.NumField() != 45 {
-		t.Fatalf("protocol.Workspace has %d fields (expected 45)", wt.NumField())
-	}
 	for i := 0; i < wt.NumField(); i++ {
 		f := wt.Field(i)
 		t.Run(f.Name, func(t *testing.T) {
@@ -79,9 +76,9 @@ func TestPass6FieldByFieldCodecParity_Workspace(t *testing.T) {
 			if err != nil {
 				t.Fatalf("json.Marshal: %v", err)
 			}
-			got, err := marshalWorkspaceBuf(nil, &w)
+			got, err := marshalStoreJSONBuf(nil, &w)
 			if err != nil {
-				t.Fatalf("marshalWorkspaceBuf: %v", err)
+				t.Fatalf("marshalStoreJSONBuf: %v", err)
 			}
 			if !bytes.Equal(got, want) {
 				t.Fatalf("marshal mismatch:\n got: %s\nwant: %s", got, want)
@@ -90,8 +87,8 @@ func TestPass6FieldByFieldCodecParity_Workspace(t *testing.T) {
 			if err := json.Unmarshal(want, &wantDec); err != nil {
 				t.Fatalf("json.Unmarshal: %v", err)
 			}
-			if err := unmarshalWorkspaceFast(string(got), &gotDec); err != nil {
-				t.Fatalf("unmarshalWorkspaceFast: %v", err)
+			if err := unmarshalStoreJSONString(string(got), &gotDec); err != nil {
+				t.Fatalf("unmarshalStoreJSONString: %v", err)
 			}
 			if !reflect.DeepEqual(gotDec, wantDec) {
 				t.Fatalf("decode mismatch:\n got: %#v\nwant: %#v", gotDec, wantDec)
@@ -102,9 +99,6 @@ func TestPass6FieldByFieldCodecParity_Workspace(t *testing.T) {
 
 func TestPass6FieldByFieldCodecParity_SessionSnapshot(t *testing.T) {
 	st := reflect.TypeFor[protocol.SessionSnapshot]()
-	if st.NumField() != 61 {
-		t.Fatalf("protocol.SessionSnapshot has %d fields (expected 61)", st.NumField())
-	}
 	for i := 0; i < st.NumField(); i++ {
 		f := st.Field(i)
 		t.Run(f.Name, func(t *testing.T) {
@@ -114,9 +108,9 @@ func TestPass6FieldByFieldCodecParity_SessionSnapshot(t *testing.T) {
 			if err != nil {
 				t.Fatalf("json.Marshal: %v", err)
 			}
-			got, err := marshalSessionSnapshotBuf(nil, &snap)
+			got, err := marshalStoreJSONBuf(nil, &snap)
 			if err != nil {
-				t.Fatalf("marshalSessionSnapshotBuf: %v", err)
+				t.Fatalf("marshalStoreJSONBuf: %v", err)
 			}
 			if !bytes.Equal(got, want) {
 				t.Fatalf("marshal mismatch:\n got: %s\nwant: %s", got, want)
@@ -125,8 +119,8 @@ func TestPass6FieldByFieldCodecParity_SessionSnapshot(t *testing.T) {
 			if err := json.Unmarshal(want, &wantDec); err != nil {
 				t.Fatalf("json.Unmarshal: %v", err)
 			}
-			if err := unmarshalSessionSnapshotFast(string(got), &gotDec); err != nil {
-				t.Fatalf("unmarshalSessionSnapshotFast: %v", err)
+			if err := unmarshalStoreJSONString(string(got), &gotDec); err != nil {
+				t.Fatalf("unmarshalStoreJSONString: %v", err)
 			}
 			if !reflect.DeepEqual(gotDec, wantDec) {
 				t.Fatalf("decode mismatch:\n got: %#v\nwant: %#v", gotDec, wantDec)
@@ -134,7 +128,7 @@ func TestPass6FieldByFieldCodecParity_SessionSnapshot(t *testing.T) {
 		})
 	}
 
-	// Verify all fast-pathable newly added fields together hit the fast path (encode AND decode).
+	// Verify rich snapshot parity across encode and decode.
 	now := time.Date(2026, 12, 26, 10, 30, 0, 123456000, time.UTC)
 	snap := protocol.SessionSnapshot{
 		ID:              "se-all-fast",
@@ -161,34 +155,31 @@ func TestPass6FieldByFieldCodecParity_SessionSnapshot(t *testing.T) {
 		LaterMessages:   []protocol.LaterMessage{{ID: "lm-1", Text: "Send later", SendAt: now.Add(time.Hour), CreatedAt: now, Error: "offline"}},
 		WorkFolder:      "/repo/other-wt",
 	}
-	fastBytes, usedFast := appendSessionSnapshotJSONFast(nil, &snap)
-	if !usedFast {
-		t.Fatal("expected appendSessionSnapshotJSONFast to take fast path")
+	gotBytes, err := marshalStoreJSONBuf(nil, &snap)
+	if err != nil {
+		t.Fatal(err)
 	}
 	wantBytes, err := json.Marshal(&snap)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(fastBytes, wantBytes) {
-		t.Fatalf("fast session marshal mismatch:\n got: %s\nwant: %s", fastBytes, wantBytes)
+	if !bytes.Equal(gotBytes, wantBytes) {
+		t.Fatalf("session marshal mismatch:\n got: %s\nwant: %s", gotBytes, wantBytes)
 	}
 	var gotDec, wantDec protocol.SessionSnapshot
-	if !parseSessionSnapshotFast(string(fastBytes), &gotDec) {
-		t.Fatal("expected parseSessionSnapshotFast to take fast path")
+	if err := unmarshalStoreJSONString(string(gotBytes), &gotDec); err != nil {
+		t.Fatal(err)
 	}
 	if err := json.Unmarshal(wantBytes, &wantDec); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(gotDec, wantDec) {
-		t.Fatalf("fast session decode mismatch:\n got: %#v\nwant: %#v", gotDec, wantDec)
+		t.Fatalf("session decode mismatch:\n got: %#v\nwant: %#v", gotDec, wantDec)
 	}
 }
 
 func TestPass6FieldByFieldCodecParity_TimelineItem(t *testing.T) {
 	tt := reflect.TypeFor[protocol.TimelineItem]()
-	if tt.NumField() != 42 {
-		t.Fatalf("protocol.TimelineItem has %d fields (expected 42)", tt.NumField())
-	}
 	for i := 0; i < tt.NumField(); i++ {
 		f := tt.Field(i)
 		t.Run(f.Name, func(t *testing.T) {
@@ -199,9 +190,9 @@ func TestPass6FieldByFieldCodecParity_TimelineItem(t *testing.T) {
 			if err != nil {
 				t.Fatalf("json.Marshal: %v", err)
 			}
-			got, err := marshalTimelineItemBuf(nil, &it)
+			got, err := marshalStoreJSONBuf(nil, &it)
 			if err != nil {
-				t.Fatalf("marshalTimelineItemBuf: %v", err)
+				t.Fatalf("marshalStoreJSONBuf: %v", err)
 			}
 			if !bytes.Equal(got, want) {
 				t.Fatalf("marshal mismatch:\n got: %s\nwant: %s", got, want)
@@ -210,9 +201,8 @@ func TestPass6FieldByFieldCodecParity_TimelineItem(t *testing.T) {
 			if err := json.Unmarshal(want, &wantDec); err != nil {
 				t.Fatalf("json.Unmarshal: %v", err)
 			}
-			var slab detailSlab
-			if err := unmarshalTimelineItemFast(string(got), &gotDec, &slab); err != nil {
-				t.Fatalf("unmarshalTimelineItemFast: %v", err)
+			if err := unmarshalStoreJSONString(string(got), &gotDec); err != nil {
+				t.Fatalf("unmarshalStoreJSONString: %v", err)
 			}
 			if !reflect.DeepEqual(gotDec, wantDec) {
 				t.Fatalf("decode mismatch:\n got: %#v\nwant: %#v", gotDec, wantDec)
@@ -232,16 +222,16 @@ func TestPass6AppendJSONFloat64Parity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, ok := appendJSONFloat64(nil, f)
-		if !ok {
-			t.Fatalf("appendJSONFloat64(%v) returned ok=false", f)
+		got, err := marshalStoreJSONBuf(nil, f)
+		if err != nil {
+			t.Fatalf("marshalStoreJSONBuf(%v): %v", f, err)
 		}
 		if !bytes.Equal(got, want) {
 			t.Fatalf("float %v: got %q, want %q", f, got, want)
 		}
-		parsed, isNull, next, pok := parseJSONFloat64Value(string(got), 0)
-		if !pok || isNull || next != len(got) || parsed != f {
-			t.Fatalf("parseJSONFloat64Value(%q): parsed=%v isNull=%v next=%d pok=%v", got, parsed, isNull, next, pok)
+		var parsed float64
+		if err := unmarshalStoreJSONString(string(got), &parsed); err != nil || parsed != f {
+			t.Fatalf("unmarshalStoreJSONString(%q): parsed=%v err=%v", got, parsed, err)
 		}
 	}
 }

@@ -4,6 +4,7 @@ package pages
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -190,6 +191,38 @@ func TestSessionsPageFits(t *testing.T) {
 				}
 			}
 			app.Screenshot(fmt.Sprintf("sessions-%s-%v", tag, scale))
+		}
+	}
+}
+
+// A session that ends under a finger stays where it is, and leaves the active ones when the finger is up, also further down the list.
+func TestSessionsPageHoldsStillUnderAFinger(t *testing.T) {
+	for _, down := range []core.Points{0, 200} {
+		var own []protocol.SessionSnapshot
+		for i := range 40 {
+			own = append(own, controlTalk(fmt.Sprintf("%02d", i), 10+i, controlWorks))
+		}
+		app, s := startSessions(t, own, nil)
+		y := func(id string) core.Points { return app.Find("id:sessions-row-session-" + id).WindowFrame().Origin.Y }
+		if down > 0 {
+			app.ScrollTo("id:sessions-list", core.Point{Y: down})
+			app.Advance(time.Second)
+		}
+		before := y("05")
+		finger := app.Touch("id:sessions-row-session-05", core.Point{X: 40, Y: 20})
+		next := slices.Clone(own)
+		// 03 is over, and the host has archived and forgotten 04.
+		next[3] = controlTalk("03", 13)
+		next = slices.Delete(next, 4, 5)
+		app.Post(func() { s.Sessions.Set(next) })
+		app.Settle()
+		if got := y("05"); got != before {
+			t.Errorf("scrolled by %v: the row under the finger moved from %v to %v", down, before, got)
+		}
+		finger.Cancel()
+		app.Advance(time.Second)
+		if app.Exists("id:sessions-row-session-03") || app.Exists("id:sessions-row-session-04") {
+			t.Errorf("scrolled by %v: a session that is over stays among the active ones", down)
 		}
 	}
 }

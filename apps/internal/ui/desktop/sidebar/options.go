@@ -90,10 +90,10 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 				filterShown.Set(true)
 			}),
 			motion.Submenu{
-				TestID: "sidebar-labels",
-				Text:   locales.LabelsTitle(cx),
-				Icon:   lucide.Tag,
-				Back:   locales.ShellBack(cx),
+				TestID:   "sidebar-labels",
+				TextFunc: func() string { return locales.LabelsTitle(cx) },
+				Icon:     lucide.Tag,
+				Back:     locales.ShellBack(cx),
 				Children: []core.Node{
 					toggle("sidebar-label-all", func() string { return locales.SidebarAllLabels(cx) }, func() bool { return app.SelectedLabelID.Get() == "" }, func() { app.SelectedLabelID.Set("") }),
 					core.Each(app.Labels.Get, func(l protocol.WorkspaceLabel) string { return l.ID },
@@ -110,10 +110,10 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 				},
 			},
 			motion.Submenu{
-				TestID: "sidebar-display",
-				Text:   locales.SidebarDisplay(cx),
-				Icon:   lucide.Eye,
-				Back:   locales.ShellBack(cx),
+				TestID:   "sidebar-display",
+				TextFunc: func() string { return locales.SidebarDisplay(cx) },
+				Icon:     lucide.Eye,
+				Back:     locales.ShellBack(cx),
 				Children: []core.Node{
 					toggle("sidebar-show-branch", func() string { return locales.SidebarShowBranch(cx) }, sh.SidebarShowBranch.Get, persisted(sh.SidebarShowBranch)),
 					toggle("sidebar-show-source", func() string { return locales.SidebarShowSource(cx) }, sh.SidebarShowSource.Get, persisted(sh.SidebarShowSource)),

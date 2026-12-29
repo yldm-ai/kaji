@@ -142,7 +142,9 @@ func sessionResults(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]
 	return core.Show{When: func() bool { return len(hits()) > 0 }, Else: func(cx *core.Scope) core.Node {
 		return core.Show{When: only, Then: func(cx *core.Scope) core.Node { return emptyList(cx, app) }}
 	}, Then: func(cx *core.Scope) core.Node {
-		return core.View{Style: core.Style{Padding: core.Symmetric(4, 8), Gap: 2}, Children: []core.Node{
+		rest := func(on bool) { app.Shell.FreezeSidebar(state.FreezeResults, on) }
+		cx.Cleanup(func() { rest(false) })
+		return core.View{OnMouseEnter: func(core.MouseEvent) { rest(true) }, OnMouseLeave: func(core.MouseEvent) { rest(false) }, Style: core.Style{Padding: core.Symmetric(4, 8), Gap: 2}, Children: []core.Node{
 			core.Each(rows, func(h sessionHit) string { return h.id }, func(cx *core.Scope, item func() sessionHit, _ func() int) core.Node {
 				id := item().id
 				selected := func() bool { return app.SelectedSessionID.Get() == id }

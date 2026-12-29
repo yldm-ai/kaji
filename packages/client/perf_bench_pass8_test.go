@@ -52,10 +52,9 @@ func BenchmarkPass8ParseStreamEvent_ToolCallDetail(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if !parseFastStreamEvent(evData, &ev) {
-			if err := json.Unmarshal(evData, &ev); err != nil {
-				b.Fatal(err)
-			}
+		ev = protocol.SessionStreamEvent{}
+		if err := jsonUnmarshal(evData, &ev); err != nil {
+			b.Fatal(err)
 		}
 	}
 }
@@ -180,8 +179,8 @@ func TestPass8ParseFastStreamEventToolCallDetailParity(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got, want protocol.SessionStreamEvent
-		if !parseFastStreamEvent(raw, &got) {
-			t.Fatalf("case %d: expected fast path hit for %s", i, raw)
+		if err := jsonUnmarshal(raw, &got); err != nil {
+			t.Fatalf("case %d: jsonUnmarshal failed: %v", i, err)
 		}
 		if err := json.Unmarshal(raw, &want); err != nil {
 			t.Fatal(err)
@@ -193,19 +192,23 @@ func TestPass8ParseFastStreamEventToolCallDetailParity(t *testing.T) {
 		}
 	}
 
-	// Verify RawInput and Pictures fall back cleanly to encoding/json.
-	var ev protocol.SessionStreamEvent
-	withRaw := []byte(`{"type":"timeline","sessionId":"s","row":{"sequence":1,"item":{"type":"tool_call","detail":{"type":"unknown","rawInput":{"k":"v"}}}}}`)
-	if parseFastStreamEvent(withRaw, &ev) {
-		t.Fatal("expected non-null rawInput to fall back to encoding/json")
-	}
-	withPics := []byte(`{"type":"timeline","sessionId":"s","row":{"sequence":1,"item":{"type":"tool_call","detail":{"type":"shell","pictures":[{"id":"p1","width":100,"height":50}]}}}}`)
-	if parseFastStreamEvent(withPics, &ev) {
-		t.Fatal("expected non-empty pictures to fall back to encoding/json")
-	}
-	// Verify null detail and null exitCode stay on fast path.
-	withNulls := []byte(`{"type":"timeline","sessionId":"s","row":{"sequence":1,"item":{"type":"tool_call","detail":{"type":"shell","exitCode":null,"rawInput":null}}}}`)
-	if !parseFastStreamEvent(withNulls, &ev) || ev.Row == nil || ev.Row.Item.Detail == nil || ev.Row.Item.Detail.ExitCode != nil {
-		t.Fatalf("expected null exitCode/rawInput fast path, got %+v", ev.Row)
+	// Verify RawInput, Pictures, and null exitCode decode identically to encoding/json.
+	for _, raw := range [][]byte{
+		[]byte(`{"type":"timeline","sessionId":"s","row":{"sequence":1,"item":{"type":"tool_call","detail":{"type":"unknown","rawInput":{"k":"v"}}}}}`),
+		[]byte(`{"type":"timeline","sessionId":"s","row":{"sequence":1,"item":{"type":"tool_call","detail":{"type":"shell","pictures":[{"id":"p1","width":100,"height":50}]}}}}`),
+		[]byte(`{"type":"timeline","sessionId":"s","row":{"sequence":1,"item":{"type":"tool_call","detail":{"type":"shell","exitCode":null,"rawInput":null}}}}`),
+	} {
+		var got, want protocol.SessionStreamEvent
+		if err := jsonUnmarshal(raw, &got); err != nil {
+			t.Fatalf("jsonUnmarshal(%s): %v", raw, err)
+		}
+		if err := json.Unmarshal(raw, &want); err != nil {
+			t.Fatalf("json.Unmarshal(%s): %v", raw, err)
+		}
+		gotJSON, _ := json.Marshal(got)
+		wantJSON, _ := json.Marshal(want)
+		if string(gotJSON) != string(wantJSON) {
+			t.Fatalf("mismatch for %s:\ngot:  %s\nwant: %s", raw, gotJSON, wantJSON)
+		}
 	}
 }

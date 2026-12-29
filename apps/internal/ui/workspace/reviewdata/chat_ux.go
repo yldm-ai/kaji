@@ -1,8 +1,13 @@
 package reviewdata
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"strings"
 	"time"
 	"unicode"
@@ -15,6 +20,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/client"
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/webp"
 )
 
 func UpperFirst(s string) string {
@@ -145,11 +152,32 @@ func OpenReplyImage(app *state.AppState, sessionID string, img textview.Image) {
 	app.OpenConversationPicture(sessionID, state.LinkedPicture(img.Src, img.Alt, "", app.PictureDirectory(sessionID)))
 }
 
+// AroundPicture is the style of a view around a picture of a text, which stands in the middle on its own and is as wide as it, at most as wide as the text.
+var AroundPicture = core.Style{Width: core.FitContent, MaxWidth: core.Pct(100), AlignSelf: core.AlignCenter}
+
+// linkedPicture shows a picture in its own size, at most 240 points tall and as wide as the text. pixels is zero for one whose size is known only once it is drawn. A width in percent alone is nothing in a line of text, which gives the picture the width of its content.
+func linkedPicture(cx *core.Scope, src core.ImageSource, pixels core.Size) core.Node {
+	size := core.NewSignal(cx, pixels)
+	return core.Image{
+		Source:     src,
+		ResizeMode: core.Contain,
+		Style:      core.Style{MaxWidth: core.Pct(100), AlignSelf: core.AlignCenter, CornerRadius: 6},
+		StyleFunc: func() core.Style {
+			n := size.Get()
+			if n.Width <= 0 || n.Height <= 0 {
+				return core.Style{Width: core.Pct(100), MinWidth: core.Pt(24), Height: core.Pt(240)}
+			}
+			aspect := n.Width / n.Height
+			return core.Style{Width: core.Pt(min(n.Height, 240) * aspect), AspectRatio: float32(aspect)}
+		},
+		OnLoad: size.Set,
+	}
+}
+
 // LinkedImage shows img from the URL remote, or else from the file rel of the folder root. The text view around it already names it by its alternative text.
 func LinkedImage(cx *core.Scope, app *state.AppState, img textview.Image, remote, root, rel string) core.Node {
-	style := core.Style{MaxWidth: core.Pct(100), MaxHeight: core.Pt(420), CornerRadius: 6}
 	if remote != "" {
-		return core.Image{Source: core.ImageSource{URI: remote}, ResizeMode: core.Contain, Style: style.Merge(core.Style{Width: core.Pct(100), Height: core.Pt(240)})}
+		return linkedPicture(cx, core.ImageSource{URI: remote}, core.Size{})
 	}
 	data := core.NewSignalFunc(cx, []byte(nil), nil)
 	failed := core.NewSignal(cx, false)
@@ -168,7 +196,12 @@ func LinkedImage(cx *core.Scope, app *state.AppState, img textview.Image, remote
 	return core.Show{
 		When: func() bool { return len(data.Get()) > 0 },
 		Then: func(cx *core.Scope) core.Node {
-			return core.Image{SourceFunc: func() core.ImageSource { return core.ImageSource{Data: data.Get()} }, ResizeMode: core.Contain, Style: style.Merge(core.Style{Width: core.Pct(100), Height: core.Pt(240)})}
+			var size core.Size
+			b := core.Untracked(cx, data.Get)
+			if cfg, _, err := image.DecodeConfig(bytes.NewReader(b)); err == nil {
+				size = core.Size{Width: core.Points(cfg.Width), Height: core.Points(cfg.Height)}
+			}
+			return linkedPicture(cx, core.ImageSource{Data: b}, size)
 		},
 		Else: func(cx *core.Scope) core.Node {
 			return core.Text{

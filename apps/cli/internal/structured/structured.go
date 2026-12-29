@@ -11,8 +11,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"unsafe"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -61,22 +63,28 @@ func LoadSchema(value string) (*Schema, error) {
 	return ParseSchema(source)
 }
 
-func firstNonSpaceByte(b []byte) byte {
-	for _, c := range b {
-		if c != ' ' && c != '\t' && c != '\n' && c != '\r' {
-			return c
-		}
-	}
-	return 0
-}
-
 const schemaCacheSlots = 16
 
 var (
 	schemaCacheMu   sync.RWMutex
 	schemaCacheRing [schemaCacheSlots]*Schema
 	schemaCacheNext int
+
+	extractJSONOpts = jsonv2.JoinOptions(
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
+	extractScannerPool = sync.Pool{
+		New: func() any {
+			return &extractScanner{}
+		},
+	}
 )
+
+type extractScanner struct {
+	sr  strings.Reader
+	dec *jsontext.Decoder
+}
 
 // ParseSchema parses and resolves a JSON Schema document, which must be a JSON object.
 func ParseSchema(source []byte) (*Schema, error) {
@@ -90,7 +98,7 @@ func ParseSchema(source []byte) (*Schema, error) {
 		}
 		schemaCacheMu.RUnlock()
 	}
-	if firstNonSpaceByte(source) != '{' {
+	if jsontext.NewDecoder(bytes.NewReader(source), extractJSONOpts).PeekKind() != '{' {
 		if !json.Valid(source) {
 			var dummy any
 			if err := json.Unmarshal(source, &dummy); err != nil {
@@ -100,7 +108,7 @@ func ParseSchema(source []byte) (*Schema, error) {
 		return nil, errors.New("output schema must be a JSON object")
 	}
 	var js jsonschema.Schema
-	if err := json.Unmarshal(source, &js); err != nil {
+	if err := jsonv2.Unmarshal(source, &js, jsonv1.DefaultOptionsV1()); err != nil {
 		if !json.Valid(source) {
 			return nil, fmt.Errorf("parse output schema JSON: %w", err)
 		}
@@ -254,6 +262,11 @@ func ExtractJSON(text string) string {
 	source := strings.TrimSpace(text)
 	nextBrace := strings.IndexByte(source, '{')
 	nextBracket := strings.IndexByte(source, '[')
+	if nextBrace < 0 && nextBracket < 0 {
+		return source
+	}
+	sc := extractScannerPool.Get().(*extractScanner)
+	defer extractScannerPool.Put(sc)
 	for nextBrace >= 0 || nextBracket >= 0 {
 		var i int
 		if nextBrace >= 0 && (nextBracket < 0 || nextBrace < nextBracket) {
@@ -271,104 +284,18 @@ func ExtractJSON(text string) string {
 				nextBracket = -1
 			}
 		}
-		if !couldStartJSONContainer(source, i) {
-			continue
+		sc.sr.Reset(source[i:])
+		if sc.dec == nil {
+			sc.dec = jsontext.NewDecoder(&sc.sr, extractJSONOpts)
+		} else {
+			sc.dec.Reset(&sc.sr, extractJSONOpts)
 		}
-		if candidate, ok := balancedJSON(source, i); ok {
-			return candidate
+		if err := sc.dec.SkipValue(); err == nil {
+			end := i + int(sc.dec.InputOffset())
+			if end > i && end <= len(source) {
+				return strings.TrimSpace(source[i:end])
+			}
 		}
 	}
 	return source
-}
-
-func skipJSONSpace(s string, i int) int {
-	for i < len(s) {
-		c := s[i]
-		if c != ' ' && c != '\t' && c != '\n' && c != '\r' {
-			break
-		}
-		i++
-	}
-	return i
-}
-
-// couldStartJSONContainer rejects prose occurrences of '{' or '[' in O(1) before scanning for matching braces.
-func couldStartJSONContainer(s string, start int) bool {
-	j := skipJSONSpace(s, start+1)
-	if j >= len(s) {
-		return false
-	}
-	c := s[j]
-	if s[start] == '{' {
-		if c == '}' {
-			return true
-		}
-		if c != '"' {
-			return false
-		}
-		// Check that the key string terminates cleanly and is followed by ':'.
-		k := j + 1
-		escaped := false
-		for k < len(s) {
-			ch := s[k]
-			if escaped {
-				escaped = false
-			} else if ch == '\\' {
-				escaped = true
-			} else if ch == '"' {
-				colon := skipJSONSpace(s, k+1)
-				return colon < len(s) && s[colon] == ':'
-			} else if ch < 0x20 {
-				return false
-			}
-			k++
-		}
-		return false
-	}
-	// Array '[': first token must be ']' or a JSON value starter.
-	return c == ']' || c == '{' || c == '[' || c == '"' || c == 't' || c == 'f' || c == 'n' || c == '-' || (c >= '0' && c <= '9')
-}
-
-// balancedJSON scans from start to the matching close bracket, skipping string contents, and returns the slice when it is valid JSON.
-func balancedJSON(source string, start int) (string, bool) {
-	open := source[start]
-	closer := byte('}')
-	if open == '[' {
-		closer = ']'
-	}
-	depth := 0
-	inString := false
-	escaped := false
-	for i := start; i < len(source); i++ {
-		ch := source[i]
-		if inString {
-			switch {
-			case escaped:
-				escaped = false
-			case ch == '\\':
-				escaped = true
-			case ch == '"':
-				inString = false
-			case ch < 0x20:
-				return "", false
-			}
-			continue
-		}
-		switch ch {
-		case '"':
-			inString = true
-		case open:
-			depth++
-		case closer:
-			depth--
-			if depth == 0 {
-				candidate := strings.TrimSpace(source[start : i+1])
-				if json.Valid(unsafe.Slice(unsafe.StringData(candidate), len(candidate))) {
-					return candidate, true
-				}
-				return "", false
-			}
-		}
-	}
-	return "", false
 }

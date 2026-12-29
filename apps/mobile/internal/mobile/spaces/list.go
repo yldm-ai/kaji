@@ -897,7 +897,7 @@ func phoneSnoozeKey(cx *core.Scope, app *state.AppState, item func() protocol.Wo
 
 // phoneOtherHosts lists the workspaces of the other computers of the fleet under each one's name, which folds them and starts a session there; choosing a workspace switches to its computer and opens it.
 func phoneOtherHosts(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
-	hosts := core.NewMemoFunc(cx, func() []state.HostGroup { return app.FleetHosts(app.SidebarFilter.Get()) }, func(a, b []state.HostGroup) bool { return slices.EqualFunc(a, b, sidebar.EqualHostGroup) }).Get
+	hosts := sidebar.HoldHosts(cx, app, app.FleetHosts)
 	return core.Show{When: func() bool { return len(hosts()) > 0 && !app.ShowArchived.Get() }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "sidebar-other-hosts", Children: []core.Node{
 			core.EachFunc(hosts, func(h state.HostGroup) string { return h.ID }, sidebar.EqualHostGroup, func(cx *core.Scope, item func() state.HostGroup, _ func() int) core.Node {

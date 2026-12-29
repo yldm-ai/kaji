@@ -136,26 +136,23 @@ func (d jsonDocs) object(t reflect.Type) string {
 	return "{" + strings.Join(members, ",") + "}"
 }
 
-// likeJSON checks that fast either leaves raw to encoding/json or reads it as that does. It reports whether fast took raw.
-func likeJSON[T any](t *testing.T, raw []byte, fast func([]byte, *T) bool) bool {
+// likeJSON checks that jsonUnmarshal matches encoding/json on both error acceptance and decoded value,
+// and that the decoded value does not alias the input frame buffer.
+func likeJSON[T any](t *testing.T, raw []byte) bool {
 	t.Helper()
 	var want, got T
-	err := json.Unmarshal(raw, &want)
+	wantErr := json.Unmarshal(raw, &want)
 	// What was read may not change with the frame it came from.
 	frame := bytes.Clone(raw)
-	took := fast(frame, &got)
+	gotErr := jsonUnmarshal(frame, &got)
 	for i := range frame {
 		frame[i] = 'X'
 	}
-	if !took {
-		var after T
-		if (json.Unmarshal(raw, &got) == nil) != (err == nil) || json.Unmarshal(raw, &after) == nil && !reflect.DeepEqual(got, after) {
-			t.Fatalf("what the fast reader left behind changes the result of encoding/json for %q", raw)
-		}
-		return false
+	if (gotErr == nil) != (wantErr == nil) {
+		t.Fatalf("error mismatch for %q: jsonv2=%v encoding/json=%v", raw, gotErr, wantErr)
 	}
-	if err != nil {
-		t.Fatalf("the fast reader took %q, which encoding/json refuses: %v", raw, err)
+	if wantErr != nil {
+		return false
 	}
 	if !reflect.DeepEqual(got, want) {
 		a, _ := json.Marshal(got)
@@ -165,18 +162,18 @@ func likeJSON[T any](t *testing.T, raw []byte, fast func([]byte, *T) bool) bool 
 	return true
 }
 
-func readsLikeJSON[T any](t *testing.T, fast func([]byte, *T) bool) {
+func readsLikeJSON[T any](t *testing.T) {
 	typ := reflect.TypeFor[T]()
 	t.Run(typ.Name(), func(t *testing.T) {
-		// Each field on its own, also the ones that only encoding/json reads.
+		// Each field on its own.
 		for i := range typ.NumField() {
 			usual := jsonDocs{rand.New(rand.NewPCG(1, uint64(i))), 1 << 30}
 			key, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
 			for range 50 {
-				likeJSON(t, []byte(`{"`+key+`":`+usual.value(typ.Field(i).Type)+`}`), fast)
+				likeJSON[T](t, []byte(`{"`+key+`":`+usual.value(typ.Field(i).Type)+`}`))
 			}
 		}
-		took := 0
+		valid := 0
 		const runs = 40000
 		for n := range runs {
 			d := jsonDocs{rand.New(rand.NewPCG(uint64(n), 2)), 5 + n%400}
@@ -191,32 +188,26 @@ func readsLikeJSON[T any](t *testing.T, fast func([]byte, *T) bool) {
 					raw = append(raw, d.pick(" ", "\n", "x", "{}", "\x00")...)
 				}
 			}
-			if likeJSON(t, raw, fast) {
-				took++
+			if likeJSON[T](t, raw) {
+				valid++
 			}
 		}
-		if took < runs/10 {
-			t.Errorf("the fast reader took only %d of %d", took, runs)
+		if valid < runs/10 {
+			t.Errorf("decoded only %d valid inputs of %d", valid, runs)
 		}
 	})
 }
 
 func TestFastReadersReadLikeEncodingJSON(t *testing.T) {
-	readsLikeJSON(t, parseFastStreamEvent)
-	readsLikeJSON(t, parseFastFetchTimelineResponse)
-	readsLikeJSON(t, parseFastTerminalInfo)
-	readsLikeJSON(t, parseFastFileUpdate)
-	readsLikeJSON(t, parseFastCheckoutStatusEvent)
-	readsLikeJSON(t, parseFastWorkspace)
-	readsLikeJSON(t, parseFastSessionSnapshot)
+	readsLikeJSON[protocol.SessionStreamEvent](t)
+	readsLikeJSON[protocol.FetchTimelineResponse](t)
+	readsLikeJSON[protocol.TerminalInfo](t)
+	readsLikeJSON[protocol.FileUpdatePayload](t)
+	readsLikeJSON[protocol.CheckoutStatusEvent](t)
+	readsLikeJSON[protocol.Workspace](t)
+	readsLikeJSON[protocol.SessionSnapshot](t)
 	type sessionDeleted struct {
 		SessionID string `json:"sessionId"`
 	}
-	readsLikeJSON(t, func(raw []byte, v *sessionDeleted) (ok bool) {
-		id, ok := parseFastSessionDeleted(raw)
-		if ok {
-			v.SessionID = id
-		}
-		return ok
-	})
+	readsLikeJSON[sessionDeleted](t)
 }

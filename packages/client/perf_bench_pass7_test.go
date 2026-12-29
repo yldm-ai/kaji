@@ -64,40 +64,33 @@ func TestParseFastRouteFrameParity(t *testing.T) {
 		{RouteID: "r3", Binary: bin, IsBin: true},
 		{RouteID: "r4", IsBin: true},
 		{RouteID: "r5"},
+		{RouteID: "r6", Text: "<script>alert(1)</script>"},
 	}
 	for i, tc := range cases {
 		raw, err := json.Marshal(tc)
 		if err != nil {
 			t.Fatal(err)
 		}
-		pf, ok := parseFastRouteFrame(raw)
-		if !ok {
-			t.Fatalf("case %d: expected fast path hit for %s", i, raw)
+		var got protocol.HostRouteFrame
+		if err := jsonUnmarshal(raw, &got); err != nil {
+			t.Fatalf("case %d: jsonUnmarshal failed: %v", i, err)
 		}
-		if string(pf.routeID) != tc.RouteID || pf.isBinary != tc.IsBin {
-			t.Fatalf("case %d header mismatch: got (%q, %v) want (%q, %v)", i, pf.routeID, pf.isBinary, tc.RouteID, tc.IsBin)
+		if got.RouteID != tc.RouteID || got.IsBin != tc.IsBin {
+			t.Fatalf("case %d header mismatch: got (%q, %v) want (%q, %v)", i, got.RouteID, got.IsBin, tc.RouteID, tc.IsBin)
 		}
 		if tc.IsBin {
-			var got []byte
-			if len(pf.binary) > 0 {
-				buf := make([]byte, base64.StdEncoding.DecodedLen(len(pf.binary)))
-				n, err := base64.StdEncoding.Decode(buf, pf.binary)
-				if err != nil {
-					t.Fatalf("case %d base64: %v", i, err)
-				}
-				got = buf[:n]
-			}
-			if !bytes.Equal(got, tc.Binary) {
+			if !bytes.Equal(got.Binary, tc.Binary) {
 				t.Fatalf("case %d binary mismatch", i)
 			}
-		} else {
-			got := decodeFastJSONStringToBytes(pf.text)
-			if string(got) != tc.Text {
-				t.Fatalf("case %d text mismatch: got %q want %q", i, got, tc.Text)
-			}
+		} else if got.Text != tc.Text {
+			t.Fatalf("case %d text mismatch: got %q want %q", i, got.Text, tc.Text)
 		}
 	}
-	if _, ok := parseFastRouteFrame([]byte(`{"routeId":"r1","text":"\u003cscript\u003e"}`)); ok {
-		t.Fatal("expected \\u escape to fall back")
+	var esc protocol.HostRouteFrame
+	if err := jsonUnmarshal([]byte(`{"routeId":"r1","text":"\u003cscript\u003e"}`), &esc); err != nil {
+		t.Fatalf("unicode escape decode failed: %v", err)
+	}
+	if esc.RouteID != "r1" || esc.Text != "<script>" {
+		t.Fatalf("unicode escape mismatch: %+v", esc)
 	}
 }

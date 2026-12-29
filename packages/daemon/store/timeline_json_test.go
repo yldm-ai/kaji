@@ -15,32 +15,15 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func TestTimelineItemStructFieldCountGuard(t *testing.T) {
-	// Guard against silent drift if fields are added to protocol.TimelineItem or protocol.ToolCallDetail.
-	if got := reflect.TypeOf(protocol.TimelineItem{}).NumField(); got != 42 {
-		t.Fatalf("protocol.TimelineItem has %d fields (expected 42); update timeline_json.go fast codec", got)
-	}
-	if got := reflect.TypeOf(protocol.ToolCallDetail{}).NumField(); got != 16 {
-		t.Fatalf("protocol.ToolCallDetail has %d fields (expected 16); update timeline_json.go fast codec", got)
-	}
-}
-
-func assertTimelineJSONParity(t *testing.T, name string, item protocol.TimelineItem, expectFast bool) {
+func assertTimelineJSONParity(t *testing.T, name string, item protocol.TimelineItem) {
 	t.Helper()
 	want, err := json.Marshal(&item)
 	if err != nil {
 		t.Fatalf("%s: json.Marshal: %v", name, err)
 	}
-	fastOut, usedFast := appendTimelineItemJSONFast(nil, &item)
-	if usedFast != expectFast {
-		t.Fatalf("%s: usedFast=%v, want %v", name, usedFast, expectFast)
-	}
-	got, err := marshalTimelineItemBuf(nil, &item)
+	got, err := marshalStoreJSONBuf(nil, &item)
 	if err != nil {
-		t.Fatalf("%s: marshalTimelineItemBuf: %v", name, err)
-	}
-	if usedFast && !bytes.Equal(fastOut, got) {
-		t.Fatalf("%s: fastOut != got", name)
+		t.Fatalf("%s: marshalStoreJSONBuf: %v", name, err)
 	}
 	if !bytes.Equal(got, want) {
 		t.Fatalf("%s: wire mismatch:\ngot:  %s\nwant: %s", name, got, want)
@@ -51,9 +34,8 @@ func assertTimelineJSONParity(t *testing.T, name string, item protocol.TimelineI
 	if err := json.Unmarshal(want, &wantDecoded); err != nil {
 		t.Fatalf("%s: json.Unmarshal: %v", name, err)
 	}
-	var slab detailSlab
-	if err := unmarshalTimelineItemFast(string(got), &gotDecoded, &slab); err != nil {
-		t.Fatalf("%s: unmarshalTimelineItemFast: %v", name, err)
+	if err := unmarshalStoreJSONString(string(got), &gotDecoded); err != nil {
+		t.Fatalf("%s: unmarshalStoreJSONString: %v", name, err)
 	}
 	if !reflect.DeepEqual(gotDecoded, wantDecoded) {
 		t.Fatalf("%s: decoded mismatch:\ngot:  %#v\nwant: %#v", name, gotDecoded, wantDecoded)
@@ -72,14 +54,12 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 	exit137 := 137
 
 	cases := []struct {
-		name       string
-		item       protocol.TimelineItem
-		expectFast bool
+		name string
+		item protocol.TimelineItem
 	}{
 		{
-			name:       "minimal",
-			item:       protocol.TimelineItem{Type: protocol.TimelineAssistantMessage},
-			expectFast: true,
+			name: "minimal",
+			item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage},
 		},
 		{
 			name: "streaming_assistant_tricky_escapes",
@@ -93,7 +73,6 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 				TurnModel:         "claude-sonnet-4-6",
 				TurnDurationMs:    4200,
 			},
-			expectFast: true,
 		},
 		{
 			name: "all_scalar_fields_and_detail_without_rawinput",
@@ -137,7 +116,6 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 				VisualHeight:     320,
 				Interrupted:      protocol.TurnInterruptedStopped,
 			},
-			expectFast: true,
 		},
 		{
 			name: "detail_negative_and_positive_exit_code",
@@ -147,7 +125,6 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 				ToolStatus: protocol.ToolCallFailed,
 				Detail:     &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, ExitCode: &exitNeg},
 			},
-			expectFast: true,
 		},
 		{
 			name: "detail_empty_struct",
@@ -155,7 +132,6 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 				Type:   protocol.TimelineToolCall,
 				Detail: &protocol.ToolCallDetail{ExitCode: &exit137},
 			},
-			expectFast: true,
 		},
 		{
 			name: "fallback_attachments",
@@ -164,7 +140,6 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 				Text:        "see file",
 				Attachments: []protocol.SessionAttachment{{Type: "file", Name: "a.go", Path: "a.go"}},
 			},
-			expectFast: false,
 		},
 		{
 			name: "fallback_detail_raw_input",
@@ -172,7 +147,6 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 				Type:   protocol.TimelineToolCall,
 				Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailUnknown, RawInput: map[string]any{"k": "v"}},
 			},
-			expectFast: false,
 		},
 		{
 			name: "fallback_detail_pictures",
@@ -180,7 +154,6 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 				Type:   protocol.TimelineToolCall,
 				Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailUnknown, Output: "Took a screenshot.", Pictures: []protocol.ToolPicture{{ID: "ab.png", Width: 1280, Height: 800}}},
 			},
-			expectFast: false,
 		},
 		{
 			name: "fallback_detail_writing",
@@ -188,7 +161,6 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 				Type:   protocol.TimelineToolCall,
 				Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailWrite, FilePath: "/repo/a.go", Writing: &protocol.ToolWriting{Tail: "package a\n", Lines: 1}},
 			},
-			expectFast: false,
 		},
 		{
 			name: "fallback_todos",
@@ -196,7 +168,6 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 				Type:  protocol.TimelineTodo,
 				Todos: []protocol.TodoItem{{ID: "1", Content: "work", Status: "pending"}},
 			},
-			expectFast: false,
 		},
 		{
 			name: "fast_turn_diff",
@@ -205,7 +176,6 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 				Text:     "hi",
 				TurnDiff: &protocol.TurnDiffStat{Additions: 10, Deletions: 2, Files: 3, SharedWorktree: true},
 			},
-			expectFast: true,
 		},
 		{
 			name: "fast_turn_usage",
@@ -214,7 +184,6 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 				Text:      "done",
 				TurnUsage: &protocol.SessionUsage{InputTokens: 100, OutputTokens: 50},
 			},
-			expectFast: true,
 		},
 		{
 			name: "fallback_plugin_data",
@@ -223,7 +192,6 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 				PluginID:   "p1",
 				PluginData: map[string]any{"count": 3},
 			},
-			expectFast: false,
 		},
 		{
 			name: "fast_repeat",
@@ -231,7 +199,6 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 				Type:   protocol.TimelineError,
 				Repeat: &protocol.TurnRepeat{Tool: "Bash", Calls: 10},
 			},
-			expectFast: true,
 		},
 		{
 			name: "fast_retry",
@@ -239,7 +206,6 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 				Type:  protocol.TimelineNotification,
 				Retry: &protocol.TurnRetry{Attempt: 1, Max: 5, WaitSeconds: 15, Error: "API Error: 529 Overloaded"},
 			},
-			expectFast: true,
 		},
 		{
 			name: "fast_handover",
@@ -247,13 +213,12 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 				Type:     protocol.TimelineModelBackup,
 				Handover: &protocol.ModelHandover{FromModel: "claude-opus-4-6", ToModel: "claude-sonnet-4-6", Error: "quota"},
 			},
-			expectFast: true,
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			assertTimelineJSONParity(t, tc.name, tc.item, tc.expectFast)
+			assertTimelineJSONParity(t, tc.name, tc.item)
 		})
 	}
 }
@@ -345,7 +310,7 @@ func TestTimelineJSONParityRandomized(t *testing.T) {
 			}
 			it.Detail = d
 		}
-		assertTimelineJSONParity(t, fmt.Sprintf("rand-%d", i), it, true)
+		assertTimelineJSONParity(t, fmt.Sprintf("rand-%d", i), it)
 	}
 }
 
@@ -364,8 +329,7 @@ func TestUnmarshalTimelineItemFastEdgeCases(t *testing.T) {
 	for i, raw := range inputs {
 		var want, got protocol.TimelineItem
 		wantErr := json.Unmarshal([]byte(raw), &want)
-		var slab detailSlab
-		gotErr := unmarshalTimelineItemFast(raw, &got, &slab)
+		gotErr := unmarshalStoreJSONString(raw, &got)
 		if (wantErr == nil) != (gotErr == nil) {
 			t.Fatalf("case %d: err mismatch got=%v want=%v raw=%s", i, gotErr, wantErr, raw)
 		}
@@ -388,7 +352,7 @@ func TestUnmarshalTimelineItemFastEdgeCases(t *testing.T) {
 	}
 	for i, raw := range badInputs {
 		var got protocol.TimelineItem
-		if err := unmarshalTimelineItemFast(raw, &got, nil); err == nil {
+		if err := unmarshalStoreJSONString(raw, &got); err == nil {
 			t.Fatalf("bad case %d (%q): expected error, got nil (%#v)", i, raw, got)
 		}
 	}
@@ -413,13 +377,13 @@ func TestPass4SessionCacheAndTimelineInvalidation(t *testing.T) {
 	// 1. Flat session cached as parsed struct: verify mutation isolation and list cache invalidation.
 	now := time.Now().UTC()
 	flat := protocol.SessionSnapshot{
-		ID:          "se-flat",
-		WorkspaceID: "ws-1",
-		Cwd:         "/repo",
-		Title:       "Flat Session",
-		Provider:    "claude",
-		Labels:      map[string]string{"env": "dev"},
-		Usage:       &protocol.SessionUsage{InputTokens: 10},
+		ID:            "se-flat",
+		WorkspaceID:   "ws-1",
+		Cwd:           "/repo",
+		Title:         "Flat Session",
+		Provider:      "claude",
+		Labels:        map[string]string{"env": "dev"},
+		Usage:         &protocol.SessionUsage{InputTokens: 10},
 		TurnStartedAt: &now,
 		Persistence: &protocol.SessionPersistenceHandle{
 			Provider:          "claude",

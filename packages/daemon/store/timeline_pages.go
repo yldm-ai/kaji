@@ -310,7 +310,6 @@ func scanTimelineRows(sessionID string, q *sql.Rows, capHint int) ([]protocol.Ti
 		retired  int
 		tsNano   int64
 		itemJSON string
-		slab     detailSlab
 	)
 	scanArgs := []any{&epoch, &seq, &retired, &tsNano, &itemJSON}
 	for q.Next() {
@@ -324,7 +323,7 @@ func scanTimelineRows(sessionID string, q *sql.Rows, capHint int) ([]protocol.Ti
 			Retired:   retired != 0,
 			Timestamp: time.Unix(0, tsNano).UTC(),
 		})
-		if err := unmarshalTimelineItemFast(itemJSON, &out[len(out)-1].Item, &slab); err != nil {
+		if err := unmarshalStoreJSONString(itemJSON, &out[len(out)-1].Item); err != nil {
 			return nil, err
 		}
 	}

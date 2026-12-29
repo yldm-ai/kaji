@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/apps/mobile/internal/phone"
 	"github.com/yldm-ai/kaji/apps/mobile/internal/phone/navigation"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -112,5 +113,56 @@ func TestPhoneSpacesFullSwipeArchives(t *testing.T) {
 	app.WaitUntil(5*time.Second, func() bool { return s.ArchiveConfirmWS.Get() != nil })
 	if id := s.ArchiveConfirmWS.Get().ID; id != "a" {
 		t.Fatalf("asks about %q", id)
+	}
+}
+
+// The workspaces of another computer hold still under a finger as those of this one do.
+func TestPhoneSpacesOfOtherComputersHoldStill(t *testing.T) {
+	app, s := startSpacesOf(t, false, spaceOf("own", "", false))
+	now := time.Now()
+	// put has the other computer list its workspaces with newest changed last.
+	put := func(newest string, ids ...string) {
+		var list []protocol.Workspace
+		for i, id := range ids {
+			at := now.Add(-time.Duration(i+1) * time.Minute)
+			if id == newest {
+				at = now
+			}
+			list = append(list, protocol.Workspace{ID: id, Title: "Far " + id, UpdatedAt: at})
+		}
+		app.Post(func() {
+			s.RemoteSessions.Set(map[string]state.RemoteHost{"far": {ID: "far", Name: "Studio", ServerID: "s-far", Hub: true, Status: state.RemoteOnline, Workspaces: list}})
+		})
+		app.Settle()
+	}
+	y := func(id string) core.Points { return app.Find("id:host-ws-row-far-" + id).WindowFrame().Origin.Y }
+	put("a", "a", "b", "c")
+	if y("a") >= y("b") || y("b") >= y("c") {
+		t.Fatalf("at first a, b and c are at %v, %v and %v", y("a"), y("b"), y("c"))
+	}
+	was := y("a")
+	finger := app.Touch("id:host-ws-row-far-a", core.Point{X: 60, Y: 20})
+	put("c", "a", "b", "c", "d")
+	if y("a") != was || y("c") <= y("b") {
+		t.Errorf("under the finger a went from %v to %v, with b at %v and c at %v", was, y("a"), y("b"), y("c"))
+	}
+	finger.Cancel()
+	app.Advance(300 * time.Millisecond)
+	if y("c") >= y("a") || !app.Exists("id:host-ws-row-far-d") {
+		t.Errorf("once the finger is up c is at %v and a at %v", y("c"), y("a"))
+	}
+}
+
+// The row's menu is made with the row, and speaks the language that the user has picked since.
+func TestPhoneRowMenuFollowsTheLanguage(t *testing.T) {
+	app, s := startSpacesOf(t, false, spaceOf("a", "", false))
+	for _, lang := range []string{"en", "ja"} {
+		app.Post(func() { s.Scope.SetLocale(lang) })
+		app.Settle()
+	}
+	app.LongPress("id:ws-row-a")
+	app.Advance(time.Second)
+	if got, want := app.Find("id:ws-menu-more-a").Props.Label, locales.In("ja").NavMore(); got != want {
+		t.Errorf("the rest of the menu is under %q, want %q", got, want)
 	}
 }

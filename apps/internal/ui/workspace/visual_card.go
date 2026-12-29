@@ -133,19 +133,26 @@ func (v visual) openInBrowser() {
 	th := core.Untracked(v.cx, v.cx.Theme)
 	doc := browserVisual(v.item.Title, v.Page.GetUntracked(), th.Light, th.Dark)
 	failed := func(err error) { v.app.NotifyError(err.Error()) }
-	path, err := writeBrowserVisual(filepath.Join(v.cx.CacheDir(), "visuals"), v.item.Title, doc)
-	if err != nil {
-		failed(err)
-		return
-	}
-	v.cx.OpenFile(core.SharedFile{Path: path, MIME: "text/html"}, func(opened bool, err error) {
-		switch {
-		case err != nil:
-			failed(err)
-		case !opened:
-			v.app.NotifyError(locales.VisualNoBrowser(v.cx))
-		}
-	})
+	dir := filepath.Join(v.cx.CacheDir(), "visuals")
+	// Under the app: the card may be scrolled away before the file is there.
+	cx := v.app.Scope
+	go func() {
+		path, err := writeBrowserVisual(dir, v.item.Title, doc)
+		cx.Post(func() {
+			if err != nil {
+				failed(err)
+				return
+			}
+			cx.OpenFile(core.SharedFile{Path: path, MIME: "text/html"}, func(opened bool, err error) {
+				switch {
+				case err != nil:
+					failed(err)
+				case !opened:
+					v.app.NotifyError(locales.VisualNoBrowser(cx))
+				}
+			})
+		})
+	}()
 }
 
 // visualTimelineCard shows a visual (t3code html-renders) in a sandboxed web view with expand, copy and save actions, and a placeholder when its file is gone.
