@@ -386,15 +386,19 @@ func profileModelDefinition(m protocol.ProviderProfileModel, known *protocol.Age
 	return md
 }
 
-// cachedCatalog returns the last discovered catalog and starts a background refresh when it is missing or older than catalogTTL.
+// cachedCatalog returns the last discovered catalog and starts a background refresh when it is missing or older than catalogTTL. An agent without an account is asked again after signedOutTTL, also when its catalog could not be read.
 func (p *profileProvider) cachedCatalog(canRefresh bool) (*ProviderCatalog, error) {
 	if _, ok := p.base.(CatalogProvider); !ok {
 		return nil, nil
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	stale := p.catalog == nil || time.Since(p.catalogAt) > catalogTTL || p.signedOut && time.Since(p.catalogAt) > signedOutTTL
-	if stale && canRefresh && autoRefreshEnabled() && !p.refreshing && (p.catalogErr == nil || time.Since(p.catalogAt) > catalogTTL) {
+	ttl := catalogTTL
+	if p.signedOut {
+		ttl = signedOutTTL
+	}
+	stale := time.Since(p.catalogAt) > ttl || p.catalog == nil && p.catalogErr == nil
+	if stale && canRefresh && autoRefreshEnabled() && !p.refreshing {
 		p.startRefreshLocked()
 	}
 	return p.catalog, p.catalogErr

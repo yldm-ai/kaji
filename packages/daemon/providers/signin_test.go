@@ -4,10 +4,12 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -74,5 +76,56 @@ esac
 		if s := refresh(id); s.Status != protocol.ProviderStatusReady || s.SignedOut || s.Error != "" {
 			t.Errorf("%s with access: %s, signed out %v, %q", id, s.Status, s.SignedOut, s.Error)
 		}
+	}
+}
+
+type countingCatalog struct {
+	Provider
+	fetched atomic.Int32
+}
+
+func (c *countingCatalog) FetchCatalog(context.Context, LaunchOverride) (ProviderCatalog, error) {
+	c.fetched.Add(1)
+	return ProviderCatalog{}, nil
+}
+
+// Without an account the catalog often cannot be read either. The agent is still asked again after a minute, as the user signs in to make it work.
+func TestASignedOutAgentIsAskedAgainSoonAfterAFailure(t *testing.T) {
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "")
+	failed := errors.New("not signed in")
+	for _, c := range []struct {
+		name      string
+		signedOut bool
+		err       error
+		age       time.Duration
+		want      bool
+	}{
+		{"signed out, within a minute", true, failed, 30 * time.Second, false},
+		{"signed out, after a minute", true, failed, 2 * time.Minute, true},
+		{"signed out with a catalog, after a minute", true, nil, 2 * time.Minute, true},
+		{"failed for another reason, after a minute", false, failed, 2 * time.Minute, false},
+		{"failed for another reason, after ten minutes", false, failed, 11 * time.Minute, true},
+		{"never read", false, nil, 0, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			base := &countingCatalog{}
+			p := &profileProvider{base: base, signedOut: c.signedOut, catalogErr: c.err}
+			if c.age > 0 {
+				p.catalogAt = time.Now().Add(-c.age)
+			}
+			if c.signedOut && c.err == nil {
+				p.catalog = &ProviderCatalog{}
+			}
+			_, _ = p.cachedCatalog(true)
+			p.mu.Lock()
+			done := p.refreshDone
+			p.mu.Unlock()
+			if done != nil {
+				<-done
+			}
+			if got := base.fetched.Load() > 0; got != c.want {
+				t.Fatalf("asked again = %v, want %v", got, c.want)
+			}
+		})
 	}
 }

@@ -38,6 +38,17 @@ type claudeWindowUsage struct {
 	ResetsAt    string   `json:"resets_at"`
 }
 
+// UnmarshalJSON leaves a window empty that is not in the form Kaji knows, so that the others are still read.
+func (w *claudeWindowUsage) UnmarshalJSON(b []byte) error {
+	type plain claudeWindowUsage
+	var v plain
+	if jsonv2.Unmarshal(b, &v) != nil {
+		v = plain{}
+	}
+	*w = claudeWindowUsage(v)
+	return nil
+}
+
 type claudeUsagePayload struct {
 	FiveHour       *claudeWindowUsage `json:"five_hour"`
 	SevenDay       *claudeWindowUsage `json:"seven_day"`

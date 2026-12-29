@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -151,4 +152,39 @@ func TestAntigravityIsReadAfterItWasUsed(t *testing.T) {
 	svc.askedAt["antigravity"] = time.Now().Add(-agentEvery)
 	write(t, answer, `{"status":"ERROR","error":"no"}`, 0o600)
 	expect("a reading by itself that fails keeps the last one", 3, "ok")
+}
+
+// Claude can change one of its windows without the others becoming unreadable, both in its answer and in the note it keeps of it.
+func TestAClaudeWindowThatCannotBeReadLeavesTheOthers(t *testing.T) {
+	later := time.Now().Add(3 * time.Hour).UTC().Format(time.RFC3339)
+	for name, odd := range map[string]string{
+		"a list": `[1]`, "text": `"none"`, "used as text": `{"utilization":"12%","resets_at":"` + later + `"}`, "reset as a number": `{"utilization":12,"resets_at":1800000000}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			windows := fmt.Sprintf(`{"five_hour":{"utilization":7,"resets_at":%q},"seven_day":%s,"seven_day_sonnet":{"utilization":12,"resets_at":%q}}`, later, odd, later)
+			check := func(from string, got []protocol.UsageMetric) {
+				t.Helper()
+				if len(got) != 2 || got[0].ID != "five_hour" || got[0].UsedPercent != 7 || got[1].Model != "sonnet" || got[1].UsedPercent != 12 {
+					t.Errorf("%s: %+v", from, got)
+				}
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(windows)) }))
+			defer srv.Close()
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var snap reading
+			var answer claudeUsagePayload
+			if !NewService(nil).request(req, &snap, localAgg{}, &answer) {
+				t.Errorf("the answer was not read: %+v", snap)
+			}
+			check("the answer", claudeMetrics(answer))
+
+			note := filepath.Join(t.TempDir(), ".claude.json")
+			write(t, note, fmt.Sprintf(`{"oauthAccount":{"accountUuid":"a"},"cachedUsageUtilization":{"fetchedAtMs":%d,"utilization":%s}}`, time.Now().UnixMilli(), windows), 0o600)
+			_, metrics, _ := readClaudeNoteCached(note)
+			check("the note", metrics)
+		})
+	}
 }
