@@ -14,6 +14,7 @@ A long reply that arrived while the phone was in the pocket had to be searched f
 - A text that is shared goes through `protocol.MaskKeys`, as the export of a conversation does, and so does the connection log. Copying stays as it reads.
 - Files are chosen with a mark in the place of their icon and stay chosen across folders. The bar under the list shares or attaches them.
 - The file list and preview attach a workspace file once per draft, using its full path just as removal and undo do. Two folders can have files with the same name.
+- The plus button opens the tools for adding to a message. Permissions and thinking levels live in the conversation settings. The provider list has its own submenu so that a long list leaves room for the other settings above the keyboard.
 - Videos have a row of their own that uses the system's picker for media, which leaves them on disk. Pictures keep the picker that makes them smaller.
 - Holding the microphone takes a message (`state.HoldTalk`). It uses the engine dictation is set to. The words stay in a card over the message box until the microphone is let go: anywhere they are sent, on Edit they go into the message box, on Cancel they are dropped.
 - The voice conversation, which a long press opened before, is a row behind the + button.
@@ -37,7 +38,7 @@ A long reply that arrived while the phone was in the pocket had to be searched f
 ## Verification
 
 - `TestPhoneKeepsOneAttachmentPerWorkspacePath` adds a selection to a draft that already has one of the files. `TestWorkspaceFilesShareAnIdentityAcrossTheListAndPreview` adds the same file by relative and absolute path and tries undo after reattaching it.
-
+- `TestPhoneComposerSettingsStayOutOfAttachments` opens both menus, changes the thinking level in a new conversation and checks that the draft stays put.
 - `TestPhoneConversationShowsWhatIsNew`, `TestPhoneSharesSeveralFiles`, `TestPhoneTakesVideosAndDroppedFiles`, `TestPhoneSendsAHeldMessage` and `TestPhoneHeldMessageOutlivesTheTouch` run the pages headless, the files against a host that hands them out. `TestHeldMessage` and those beside it run the engines' ends.
 - `TestPhoneDictationSurvivesOpeningTheComposer` checks that a partial result can grow into a full sentence. `TestPhoneStopsDictationFromTheExpandedComposer` stops it from the second button and checks the draft.
 - `TestAFirstPhotoStaysInTheDraftUntilSend` checks that uploading a photo and removing it without pressing Send never starts a conversation.

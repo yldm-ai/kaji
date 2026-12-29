@@ -225,6 +225,36 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 			},
 		}
 	}
+	var providers core.Node = core.Each(func() []protocol.ProviderSnapshotEntry {
+		var out []protocol.ProviderSnapshotEntry
+		for _, p := range app.Providers.Get() {
+			if p.Enabled {
+				out = append(out, p)
+			}
+		}
+		return out
+	}, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
+		func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
+			return motion.MenuItem{
+				TestID:   "composer-provider-" + item().Provider,
+				Icon:     theme.ProviderIcon(cx, item().Provider, item().Extends),
+				TextFunc: func() string { return reviewdata.NonEmpty(item().Label, item().Provider) },
+				Checked:  func() bool { return app.ComposerProvider.Get() == item().Provider },
+				Disabled: func() bool {
+					return item().Status == protocol.ProviderStatusUnavailable && item().Provider != app.ComposerProvider.Get()
+				},
+				OnSelect: choose(func() { app.SelectComposerProvider(item().Provider) }),
+			}
+		})
+	if !app.Workbench() {
+		providers = motion.Submenu{
+			TestID:   "composer-provider",
+			TextFunc: func() string { return fmt.Sprintf("%s: %s", locales.ComposerProvider(cx), providerLabel()) },
+			Icon:     lucide.Server,
+			BackFunc: func() string { return locales.ShellBack(cx) },
+			Children: []core.Node{providers},
+		}
+	}
 	config := motion.Menu{
 		TestID: "composer-config",
 		LabelFunc: func() string {
@@ -252,27 +282,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 					}
 				}), ui.MenuSeparator{}}
 			}},
-			core.Each(func() []protocol.ProviderSnapshotEntry {
-				var out []protocol.ProviderSnapshotEntry
-				for _, p := range app.Providers.Get() {
-					if p.Enabled {
-						out = append(out, p)
-					}
-				}
-				return out
-			}, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
-				func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
-					return motion.MenuItem{
-						TestID:   "composer-provider-" + item().Provider,
-						Icon:     theme.ProviderIcon(cx, item().Provider, item().Extends),
-						TextFunc: func() string { return reviewdata.NonEmpty(item().Label, item().Provider) },
-						Checked:  func() bool { return app.ComposerProvider.Get() == item().Provider },
-						Disabled: func() bool {
-							return item().Status == protocol.ProviderStatusUnavailable && item().Provider != app.ComposerProvider.Get()
-						},
-						OnSelect: choose(func() { app.SelectComposerProvider(item().Provider) }),
-					}
-				}),
+			providers,
 			ui.MenuSeparator{},
 
 			motion.Submenu{
@@ -425,6 +435,15 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 		},
 	}
 	if !app.Workbench() {
+		// Sheet submenus replace their parent rows in place. Keep every level scrollable above the keyboard.
+		config.Children = []core.Node{core.Scroll{
+			StyleFunc: func() core.Style {
+				env := cx.Env()
+				height := env.Window().Height - env.KeyboardHeight() - env.SafeArea().Top - env.SafeArea().Bottom
+				return core.Style{MaxHeight: core.Pt(max(44, height*.85-16))}
+			},
+			Children: config.Children,
+		}}
 		return config
 	}
 	return core.Group{config, core.Show{When: quickEffort, Then: func(cx *core.Scope) core.Node {
