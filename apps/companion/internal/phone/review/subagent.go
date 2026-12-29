@@ -85,7 +85,7 @@ func SubagentStep(cx *core.Scope, app *state.AppState, step func() chatview.Step
 	case protocol.TimelineReasoning:
 		said = phone.Label(text, phone.TypeBody, phone.ColorsOf(cx).Muted, 0)
 	default:
-		said = PhoneText(cx, app, text, core.Untracked(cx, step).Row().Item.Streaming, true, nil)
+		said = PhoneText(cx, app, text, func() bool { return step().Row().Item.Streaming }, true, nil)
 	}
 	return core.View{Style: core.Style{Padding: core.Symmetric(10, phone.Inset)}, Children: []core.Node{said}}
 }

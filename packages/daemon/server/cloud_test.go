@@ -127,6 +127,22 @@ func TestCloudNodeJoinsPlacement(t *testing.T) {
 	if err := owner.cl.CloudDestroy(ctx, protocol.CloudDestroyRequest{NodeID: "builder"}); err == nil || !strings.Contains(err.Error(), "working") {
 		t.Fatalf("a working node was destroyed: %v", err)
 	}
+	// A node that is up but does not answer loses its tasks after a while.
+	list, err := d.fleetHosts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := waitTask(t, d, resp.Session.ID, "the task on the node", hasStatus(protocol.TaskRunning))
+	now := time.Now()
+	d.tasks.syncMu.Lock()
+	d.tasks.hosts[node.HostID].offlineSince = now
+	d.tasks.syncMu.Unlock()
+	if why := d.tasks.lostBecause(task, list, now.Add(taskLostAfter-time.Second)); why != "" {
+		t.Errorf("lost too early: %s", why)
+	}
+	if why := d.tasks.lostBecause(task, list, now.Add(taskLostAfter)); !strings.Contains(why, "builder has not answered since") {
+		t.Errorf("not lost: %q", why)
+	}
 	if err := owner.cl.CloudDestroy(ctx, protocol.CloudDestroyRequest{NodeID: "builder", Force: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -137,6 +153,10 @@ func TestCloudNodeJoinsPlacement(t *testing.T) {
 	hosts, err := owner.cl.ListHubHosts(ctx)
 	if err != nil || len(hosts) != 0 || provider.running {
 		t.Fatalf("hosts = %+v %v, machine running = %v", hosts, err, provider.running)
+	}
+	d.tasks.settleLost(time.Now())
+	if r := ledgerTask(t, d, resp.Session.ID); r.Status != protocol.TaskArchived || !strings.Contains(r.Failure, "is gone") {
+		t.Errorf("the task of the destroyed node: %+v", r)
 	}
 }
 
@@ -269,12 +289,28 @@ func TestCloudRequestsThatChangeNeedManage(t *testing.T) {
 
 // TestPoolMakesANodeForWaitingWork: no host has room, so the approved pool creates a node, and the work starts there without anybody doing more.
 func TestPoolMakesANodeForWaitingWork(t *testing.T) {
+	t.Run("on a new branch", func(t *testing.T) { poolMakesANode(t, func(*protocol.CreateWorkspaceRequest) {}) })
+	t.Run("on a pull request", func(t *testing.T) {
+		ws := poolMakesANode(t, func(req *protocol.CreateWorkspaceRequest) {
+			req.WorktreeAction, req.PRNumber = protocol.WorktreeActionCheckout, 7
+			req.CheckoutSource = &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Number: 7}
+		})
+		if _, err := os.Stat(filepath.Join(ws.Cwd, "seven.txt")); err != nil {
+			t.Errorf("the node has not checked out the pull request: %v", err)
+		}
+	})
+}
+
+// poolMakesANode starts work that edit changes while its only host is busy, and returns the workspace it got on the node that the pool made.
+func poolMakesANode(t *testing.T, edit func(*protocol.CreateWorkspaceRequest)) protocol.Workspace {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	grow := placementGrowAfter
 	placementGrowAfter = 100 * time.Millisecond
 	t.Cleanup(func() { placementGrowAfter = grow })
 	here, there, _ := newPlacedHosts(t, ctx, 4)
+	here.pullRequest(t, 7, "seven.txt")
 	here.cpu.Store(100)
 	provider := &fakeCloudProvider{}
 	home := t.TempDir()
@@ -310,6 +346,7 @@ func TestPoolMakesANodeForWaitingWork(t *testing.T) {
 	}
 	req := owner.request(waitsForever)
 	req.IdempotencyKey, req.Subscribe = "task-1", true
+	edit(&req)
 	resp, err := owner.cl.CreateWorkspace(ctx, req)
 	if err != nil {
 		t.Fatal(err)
@@ -328,6 +365,71 @@ func TestPoolMakesANodeForWaitingWork(t *testing.T) {
 	}
 	if err := owner.cl.CloudDestroy(ctx, protocol.CloudDestroyRequest{NodeID: st.Nodes[0].ID, Force: true}); err != nil {
 		t.Fatal(err)
+	}
+	return resp.Workspace
+}
+
+// TestQueuedWorkerWorkGrowsAConfiguredGCPNode: work asked for by a worker may
+// outlive the worker's current host list, so a full fleet still grows a pool
+// node and accepts that node when it becomes reachable through the control
+// computer.
+func TestQueuedWorkerWorkGrowsAConfiguredGCPNode(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	grow := placementGrowAfter
+	placementGrowAfter = 100 * time.Millisecond
+	t.Cleanup(func() { placementGrowAfter = grow })
+	here, there, _ := newPlacedHosts(t, ctx, 4)
+	here.cpu.Store(100)
+	home := t.TempDir()
+	config := "cloud:\n  gcp:\n    daily_budget_usd: 500\ncloud_pool:\n  enabled: true\n  types: {e2-standard-2: 0.1}\n  providers: []\n  github: \"off\"\n"
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	provider := &fakeCloudProvider{}
+	d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0", MachineLoad: here.load, Cloud: &CloudOptions{
+		Open:        func(string, map[string]string) (cloud.Provider, error) { return provider, nil },
+		Installable: func(string) error { return nil },
+		Install:     func(context.Context, sshtunnel.Target, func(string)) error { return nil },
+		Run:         func(context.Context, sshtunnel.Target, string) (string, error) { return "", nil },
+		HostURL:     func(string) string { return there.WSURL() },
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	owner := &placedHost{Daemon: d, repo: here.repo}
+	owner.cl = dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	if owner.project, err = owner.cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: here.repo}); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.cl.CloudLogin(ctx, protocol.CloudLoginRequest{Provider: "gcp", Credentials: map[string]string{"serviceAccount": "fake-gcp-key"}}); err != nil {
+		t.Fatal(err)
+	}
+	req := owner.request(waitsForever)
+	want := protocol.HostReserveRequest{Provider: "demo"}
+	if !d.describeMove(ctx, &req, &want) {
+		t.Fatal("the workspace cannot move")
+	}
+	job := &placeJob{
+		want:    want,
+		movable: true,
+		askedBy: []string{"worker-that-cannot-reach-the-new-node"},
+		pushed:  func() bool { return true },
+		say:     func(string, ...any) {},
+		work:    d.hostEvents.place(req, want.Provider),
+	}
+	defer job.work.done(protocol.CreateWorkspaceResponse{}, nil, false)
+	h, _, _, err := d.chooseHost(ctx, job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.ID == "" || !d.cloud.OwnsHost(h.ID) {
+		t.Fatalf("placed on %+v, want a cloud node", h)
+	}
+	st, err := owner.cl.CloudStatus(ctx)
+	if err != nil || len(st.Nodes) != 1 || st.Nodes[0].Spec.Provider != "gcp" {
+		t.Fatalf("cloud nodes = %+v, %v; want one GCP node", st.Nodes, err)
 	}
 }
 

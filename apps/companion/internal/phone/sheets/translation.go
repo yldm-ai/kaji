@@ -20,10 +20,10 @@ func TranslationSheet(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	return phone.Sheet{TestID: "translation-dialog", Open: func() bool { return app.Translations.Passage() != nil }, OnClose: app.Translations.ClosePassage, Title: func() string { return locales.TranslatePassageTitle(cx) }, Children: []core.Node{
 		core.View{Style: core.Style{Padding: core.Edges{Left: phone.Inset, Right: phone.Inset, Top: 6, Bottom: 14}, Gap: 14}, Children: []core.Node{
-			core.View{TestID: "translation-source", Style: core.Style{Opacity: core.Alpha(0.7)}, Children: []core.Node{reviewui.PhoneText(cx, app, func() string { return passage().Source }, false, true, nil)}},
+			core.View{TestID: "translation-source", Style: core.Style{Opacity: core.Alpha(0.7)}, Children: []core.Node{reviewui.PhoneText(cx, app, func() string { return passage().Source }, nil, true, nil)}},
 			core.View{Style: core.Style{Height: core.Pt(1)}, StyleFunc: func() core.Style { return core.Style{Background: colors.Line()} }},
 			core.Show{When: func() bool { return passage().Text != "" }, Then: func(cx *core.Scope) core.Node {
-				return core.View{TestID: "translation-text", Children: []core.Node{reviewui.PhoneText(cx, app, func() string { return passage().Text }, false, true, nil)}}
+				return core.View{TestID: "translation-text", Children: []core.Node{reviewui.PhoneText(cx, app, func() string { return passage().Text }, nil, true, nil)}}
 			}, Else: func(cx *core.Scope) core.Node {
 				return phone.Label(func() string { return locales.TranslateRunning(cx) }, phone.TypeMeta, colors.Muted, 1)
 			}},

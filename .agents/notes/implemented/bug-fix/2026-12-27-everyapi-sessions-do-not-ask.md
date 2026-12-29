@@ -14,6 +14,7 @@ Kaji lost the choice in these places:
 - `agy acp` lists no mode that skips approvals, so full access could not be chosen for Antigravity at all.
 - Found on 2026-12-29, when two unattended EveryAPI sessions waited for approval because `kaji run` had passed `default` for them: the composer saved its mode whenever only a model was picked, so the `default` it used to start with stayed for good; `kaji workspace create --issue` sent `default`; a session with full access lost it when it moved to another host; and the MCP tool named `default` first among the modes to pass, which reads like "the default mode" but is the one that asks.
 - Found later on 2026-12-29, when four sessions on a host with all of that fixed asked for every command: Claude Code, Codex and Antigravity alike. The requests, rebuilt from the fingerprints of their creation receipts, all named `default`, and the same host started a session without a mode in full access. Whoever dispatched them had passed `--mode default` to mean the default. The help text that said otherwise did not prevent it.
+- Found after that on 2026-12-29, when new sessions started from Desktop and Phone still prompted for every Bash command on Claude Code, Codex and Antigravity: since [a bot starts the conversation](../feature/2026-12-29-a-bot-starts-the-conversation.md), every new UI session targets the host's primary bot (`@kaji`), which `ensurePrimary` created with `PermissionMode: "ask"` even when its start agent ran through EveryAPI, and `applyBotOptions` discarded `full-access` overrides. In addition, Pi (`pi_rpc.go`) still called `AskPermission` on `confirm`/`permission` extension requests in `full-access`, OpenCode lacked `full-access` and an `everyapi-opencode` profile, and Claude/Codex adapters did not guard late permission callbacks against `full-access`.
 
 ## Decision
 
@@ -28,6 +29,8 @@ Kaji lost the choice in these places:
 - **A moved session with full access starts in the default mode of its provider on the new host** (`Manager.moveMode`). The new host decides, so the old one cannot give the session more than that. Every other mode still arrives as `default` at most.
 - **Where a command or a tool names the mode of a new session, `default` means the provider's default mode**, the same as leaving it out, and `supervised` asks for the mode that waits (`protocol.StartModeNamed`). This holds for `kaji run`, `kaji control register`, `kaji schedule`, and the tools `create_session`, `create_schedule`, `update_schedule` and `swarm`. The command line says so when it reads `default`. Beside a profile `default` replaces the profile's mode, as before.
 - **On the wire `default` stays the mode that asks.** The app sends it when a person picks that mode, and the mode of an existing session is changed by it.
+- **The host's auto-created primary bot follows its provider's default permission mode while unchanged.** `ensurePrimary` and `FollowDefaultAgent` map the provider's `DefaultModeID` onto `PermissionMode` (`full-access` -> `full`), and `Bot.PermissionModeChosen` records an explicit owner edit via `UpdateBot`. An existing `DefaultAgent` primary bot with unchosen `ask` on a `full-access` provider resolves to `full`, and composer `BotModelOverride` on an unchosen `DefaultAgent` primary bot honors the requested mode instead of forcing `default`. Any bot whose permissions were explicitly chosen or configured by the owner still clamps overrides via `ClampSessionMode`.
+- **Every provider adapter enforces `full-access` at the permission callback boundary.** `PiRPCProvider` auto-confirms `confirm`/`permission` extension UI requests in `full-access` (still running tool hooks and keeping `read-only` guarded), `OpenCodeProvider` offers `full-access` and a built-in `everyapi-opencode` profile routed through `ACPProvider`, and `ClaudeProvider` and `CodexProvider` guard late tool/command/file permission callbacks in `full-access`.
 
 ## Alternatives considered
 
@@ -43,7 +46,7 @@ Kaji lost the choice in these places:
 
 ## Consequences
 
-- Schedules, board cards, workflows and imported sessions of these providers that name no mode have full access from their next session on. Bots do not: they always name the mode of their own permission setting.
+- Schedules, board cards, workflows, imported sessions and UI sessions started through the auto-created primary bot of these providers have full access by default. Custom bots and primary bots whose permission mode was explicitly edited keep their configured permission ceiling.
 - Existing sessions keep their mode. One that waits is answered or switched to another mode by hand.
 - An older command line sends `default` to a newer daemon, and such a session asks.
 - A script that passed `--mode default` to an EveryAPI provider in order to approve commands gets full access now and has to pass `supervised`.
@@ -53,7 +56,7 @@ Kaji lost the choice in these places:
 
 ## Verification
 
-`everyapi_test.go` covers the default mode with each choice, `acp_permission_test.go` full access without a mode of the agent, `start_mode_test.go` callers and children, `run_profile_test.go` the command line with a configured default, `new_session_defaults_test.go` the composer and what it saves, `session_preferences_test.go` the modes dropped once, and `issue_start_test.go` a session for an issue.
+`everyapi_test.go` covers the default mode with each choice and fake-CLI full-access turns for `everyapi-pi`, `everyapi-opencode`, `everyapi-codex` and `claude`, `pi_choice_test.go` covers Pi `confirm`/`permission` auto-approval in full access, `opencode_test.go` covers OpenCode `full-access` without prompts, `start_agent_test.go` covers fresh and upgraded primary bots and `BotModelOverride` ceilings, `acp_permission_test.go` full access without a mode of the agent, `start_mode_test.go` callers and children, `run_profile_test.go` the command line with a configured default, `new_session_defaults_test.go` the composer and what it saves, `session_preferences_test.go` the modes dropped once, and `issue_start_test.go` a session for an issue.
 
 By hand on 2026-12-27 on Linux with EveryAPI: daemons built from main and from this change got the same task, a command that writes a file, without a mode for all three providers. On main, Claude Code and Antigravity waited for approval and Codex was stopped by its sandbox. With the change all three wrote the file, and no request was made.
 

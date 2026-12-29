@@ -20,7 +20,7 @@ The phone also keeps the fleet when the computer it is paired with goes away: it
 
 ## Automatic placement
 
-`kaji run --on auto` starts a session in a new worktree on the least loaded host of the fleet, which the control computer chooses. Labels say what a host is, and taints keep work off it that was not meant for it:
+`kaji run --on auto` starts a session in a new worktree on the least loaded host of the fleet, which the control computer chooses. That can also be the worktree of a pull request (`--worktree-mode checkout-pr --pr-number 12`). Labels say what a host is, and taints keep work off it that was not meant for it:
 
 ```bash
 kaji daemon config set placement.labels gpu=yes,zone=home   # on the host; os and arch are always there
@@ -94,14 +94,14 @@ kaji host credentials disable                              # revokes everything
 
 ## Disk space
 
-The daemon removes what Kaji leaves on the disk and nothing needs any more: every 6 hours, and within a minute when a disk it uses has less than 15 GB free. Old daemon builds and build caches grow faster than that on a busy host, so it looks at those every 30 minutes, every 10 while the disk is low, and after each update of itself. None of this has to be set up: without a `gc` section in `config.yaml` the defaults below apply. A collection that an update interrupts is done again by the new daemon.
+The daemon removes what Kaji leaves on the disk and nothing needs any more: every 6 hours, and within a minute when a disk it uses has less than 15 GB free. Old daemon builds and build caches grow faster than that on a busy host, so it looks at those every 30 minutes, every 10 while the disk is low, and after each update of itself. A build cache that grew is also cut to its limit in the first pause between builds; while builds run, what was used within two hours stays, so it can be larger for that time. None of this has to be set up: without a `gc` section in `config.yaml` the defaults below apply. A collection that an update interrupts is done again by the new daemon.
 
 | What goes | Setting | Default |
 | --- | --- | --- |
 | daemon builds and downloads other than the current and the previous one | | always |
 | worktrees and branches of merged pull requests | `auto_archive_on_merge` | on |
 | worktrees of workspaces archived this many days ago, on a low disk an hour ago | `gc.archived_worktree_days` | 7 |
-| the least recently used part of the Go build and test cache (wherever `GOCACHE` or `go env -w` puts it) and of the golangci-lint cache, when one is larger than this or than a quarter of its disk | `gc.build_cache_max_gb` | 20 |
+| the least recently used part of the Go build and test cache (wherever `GOCACHE` or `go env -w` puts it) and of the golangci-lint cache, when one is larger than this or than a quarter of its disk; on a disk below the reserve, recent entries are cut too | `gc.build_cache_max_gb` | 20 |
 | temporary files that Kaji and Go builds left behind this many hours ago | `gc.temp_hours` | 24 |
 
 ```bash
@@ -116,7 +116,7 @@ kaji-cli daemon config set gc.auto false               # only on request
 
 When a pull request is merged, the daemon archives its workspace with the sessions in it and removes the worktree and the branch, usually within a minute and without waiting for the schedule. While a session or a terminal is at work there it waits until an hour after that. When unsaved work keeps the worktree, `kaji-cli daemon status` and the event `worktree.cleanup` say which, and the worktree goes by itself about an hour after the work is dealt with. `kaji-cli daemon config set auto_archive_on_merge false` switches this off.
 
-A worktree stays when it has uncommitted changes, commits that are nowhere else or were made after the merge, ignored files that only exist there, an open pull request, or a session, terminal or setup at work, when its workspace is pinned, and when workspace cleanup is off for its project. Its branch stays unless its work is in the base branch. A build that a process still runs from stays too, and so does a newer one that the daemon may be about to switch to. On a low disk the caches shrink below their limit until half as much again as `gc.low_disk_gb` is free, down to what was used in the last 10 minutes, or in the last two hours while a build runs. Otherwise they always keep what was used in the last two hours, so a host that builds a lot within that time has larger caches than the limit, and `kaji-cli gc --dry-run` says by how much.
+A worktree stays when it has uncommitted changes, commits that are nowhere else or were made after the merge, ignored files that only exist there, an open pull request, or a session, terminal or setup at work, when its workspace is pinned, and when workspace cleanup is off for its project. Its branch stays unless its work is in the base branch. A build that a process still runs from stays too, and so does a newer one that the daemon may be about to switch to. On a low disk the caches shrink below their limit until half as much again as `gc.low_disk_gb` is free, using least-recently-used entries even while a build runs. Otherwise they always keep what was used in the last two hours, so a host that builds a lot within that time has larger caches than the limit, and `kaji-cli gc --dry-run` says by how much.
 
 ## Finished sessions
 

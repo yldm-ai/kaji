@@ -18,10 +18,10 @@ import (
 )
 
 // PhoneText is Markdown in the type of the conversation. Selectable text goes to selection as the user selects.
-func PhoneText(cx *core.Scope, app *state.AppState, text func() string, streaming, selectable bool, selection func(core.TextSelection)) core.Node {
+func PhoneText(cx *core.Scope, app *state.AppState, text func() string, streaming func() bool, selectable bool, selection func(core.TextSelection)) core.Node {
 	colors := phone.ColorsOf(cx)
-	return reading.Text(cx, app, ui.TextView{
-		MarkdownFunc: text, Options: textview.Options{Streaming: streaming}, FadeIn: 140 * time.Millisecond, Selectable: selectable, OnTextSelection: selection,
+	return reading.ReplyText(cx, app, streaming, ui.TextView{
+		MarkdownFunc: text, FadeIn: 140 * time.Millisecond, Selectable: selectable, OnTextSelection: selection,
 		OnLinkPress: func(e textview.LinkPressEvent) {
 			reviewdata.OpenReplyLink(app, app.SelectedSessionID.GetUntracked(), e.URL)
 		},

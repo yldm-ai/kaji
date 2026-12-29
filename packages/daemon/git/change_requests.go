@@ -25,6 +25,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"golang.org/x/sync/semaphore"
 )
 
 // PullRequestCheckoutTarget is what the forge reports about a pull request head, enough to fetch it and to tell a fork's change request from a same-repository one.
@@ -172,6 +173,22 @@ func (s *Service) PRCheckoutTarget(ctx context.Context, repoRoot string, number 
 		t.HeadRepoSSHURL = pr.HeadRepository.SSHURL
 	}
 	return t, nil
+}
+
+// Head is t for a host that cannot look the pull request up.
+func (t PullRequestCheckoutTarget) Head() *protocol.ChangeRequestHead {
+	return &protocol.ChangeRequestHead{Number: t.Number, BaseRef: t.BaseRefName, HeadRef: t.HeadRefName, Fork: t.IsCrossRepository, HeadOwner: t.HeadOwner, HeadURL: t.HeadRepoURL, HeadSSHURL: t.HeadRepoSSHURL}
+}
+
+// checkoutTarget looks the pull request up, and takes what the daemon that placed the work said about it when that fails, as on a host without an account at the forge.
+func (s *Service) checkoutTarget(ctx context.Context, req protocol.WorktreeCreateRequest, number int) (PullRequestCheckoutTarget, error) {
+	t, err := s.PRCheckoutTarget(ctx, req.RepoRoot, number)
+	h := req.Head
+	if err == nil || h == nil || h.Number != number || h.HeadRef == "" {
+		return t, err
+	}
+	// The host was chosen by its origin, which is the repository the pull request belongs to.
+	return PullRequestCheckoutTarget{Number: h.Number, BaseRefName: h.BaseRef, HeadRefName: h.HeadRef, IsCrossRepository: h.Fork, HeadOwner: h.HeadOwner, HeadRepoURL: h.HeadURL, HeadRepoSSHURL: h.HeadSSHURL, RemoteNames: []string{"origin"}}, nil
 }
 
 // remotesForRepository lists the remotes whose URL points at owner/name, falling back to origin and upstream when none match.
@@ -492,6 +509,16 @@ func (s *Service) markUntrusted(ctx context.Context, repoRoot, dir string, src *
 	return nil
 }
 
+// lockPullCheckout lets one pull request at a time be checked out in a repository. Tasks on the same one that start together would all find its branch name free, and only the first could fetch into it.
+func (s *Service) lockPullCheckout(ctx context.Context, repoRoot string) (unlock func(), err error) {
+	v, _ := s.pullCheckouts.LoadOrStore(filepath.Clean(repoRoot), semaphore.NewWeighted(1))
+	sem := v.(*semaphore.Weighted)
+	if err := sem.Acquire(ctx, 1); err != nil {
+		return nil, err
+	}
+	return func() { sem.Release(1) }, nil
+}
+
 // checkoutPullRequestWorktree checks out a change request. One whose source names no forge may also be a merge request, or a pull request that gh cannot look up.
 func (s *Service) checkoutPullRequestWorktree(ctx context.Context, req protocol.WorktreeCreateRequest, number int) (protocol.WorktreeCreateResult, error) {
 	anyForge := req.CheckoutSource.Forge == ""
@@ -500,7 +527,7 @@ func (s *Service) checkoutPullRequestWorktree(ctx context.Context, req protocol.
 			return s.checkoutUnresolvedChangeRequest(ctx, req, number)
 		}
 	}
-	target, err := s.PRCheckoutTarget(ctx, req.RepoRoot, number)
+	target, err := s.checkoutTarget(ctx, req, number)
 	if err != nil && anyForge {
 		res, fetchErr := s.checkoutUnresolvedChangeRequest(ctx, req, number)
 		if fetchErr != nil {
@@ -516,6 +543,11 @@ func (s *Service) checkoutPullRequestWorktree(ctx context.Context, req protocol.
 
 // checkoutUnresolvedChangeRequest checks out the head of a change request nothing is known about beyond its number. It may come from a fork, so the checkout is untrusted.
 func (s *Service) checkoutUnresolvedChangeRequest(ctx context.Context, req protocol.WorktreeCreateRequest, number int) (protocol.WorktreeCreateResult, error) {
+	unlock, err := s.lockPullCheckout(ctx, req.RepoRoot)
+	if err != nil {
+		return protocol.WorktreeCreateResult{}, err
+	}
+	defer unlock()
 	local, forge, err := s.FetchPullRequestHead(ctx, req.RepoRoot, number, req.Branch)
 	if err != nil {
 		return protocol.WorktreeCreateResult{}, err
@@ -553,6 +585,11 @@ func (s *Service) checkoutPullRequestTarget(ctx context.Context, req protocol.Wo
 	if err := validateBranchName(ctx, req.RepoRoot, candidate); err != nil {
 		return protocol.WorktreeCreateResult{}, err
 	}
+	unlock, err := s.lockPullCheckout(ctx, req.RepoRoot)
+	if err != nil {
+		return protocol.WorktreeCreateResult{}, err
+	}
+	defer unlock()
 	local, err := resolveUniqueLocalBranchName(ctx, req.RepoRoot, candidate)
 	if err != nil {
 		return protocol.WorktreeCreateResult{}, err
@@ -634,7 +671,7 @@ func firstLine(s string) string {
 
 // branchOffPullRequestWorktree starts a new branch from a PR head without checking the PR out, so a follow-up PR can stack on it. The head lands in refs/kaji/change-requests/<n>, outside refs/remotes, which branch pickers list.
 func (s *Service) branchOffPullRequestWorktree(ctx context.Context, req protocol.WorktreeCreateRequest, number int) (protocol.WorktreeCreateResult, error) {
-	target, err := s.PRCheckoutTarget(ctx, req.RepoRoot, number)
+	target, err := s.checkoutTarget(ctx, req, number)
 	if err != nil {
 		return protocol.WorktreeCreateResult{}, err
 	}

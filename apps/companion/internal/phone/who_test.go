@@ -3,8 +3,31 @@ package phone
 import (
 	"testing"
 
+	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+func TestRowWorkKeepsTheHandleBesideTheBotName(t *testing.T) {
+	const title = "Kaji (@kaji)"
+	row := state.ControlRow{Bot: protocol.Bot{Name: "Kaji", Handle: "kaji"}, Session: protocol.SessionSnapshot{Title: title}}
+	check := func(want string) {
+		t.Helper()
+		if got := RowWork(row); got != want {
+			t.Fatalf("work beside %q is %q, want %q", RowName(row), got, want)
+		}
+	}
+	check("@kaji")
+	row.Staff.Name = "Lin"
+	check(title)
+	row.Staff.Name = ""
+	row.Mission.Title = "Count books"
+	check("Count books")
+	row.Mission.Title = ""
+	row.Session.Title = "[Books] " + title
+	check(row.Session.Title)
+	row.Session.Title = "Kaji (@other)"
+	check(row.Session.Title)
+}
 
 func TestSpaceWork(t *testing.T) {
 	for _, c := range []struct {

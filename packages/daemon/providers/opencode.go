@@ -56,6 +56,7 @@ var openCodeModes = []protocol.SessionMode{
 	{ID: "build", Label: "Build", Description: "Full coding and editing access"},
 	{ID: "plan", Label: "Plan", Description: "Read-only exploration and planning"},
 	autoMode,
+	fullAccessMode,
 }
 
 func (o *OpenCodeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {

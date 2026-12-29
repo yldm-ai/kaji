@@ -760,3 +760,18 @@ func TestActivitySearchTakesCapitals(t *testing.T) {
 		}
 	}
 }
+
+func TestControlRowStillRespondsAfterABriefReconnect(t *testing.T) {
+	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlDone(protocol.AttentionFinished))})
+	const row = "id:control-row-workspace:a"
+	before := r.Find(row).WindowFrame()
+	r.conn = "connecting"
+	r.set(func() { r.s.ConnStatus.Set(r.conn) })
+	if r.Exists("id:phone-offline") || r.Find(row).WindowFrame() != before {
+		t.Fatal("the row moved during a short reconnect")
+	}
+	r.conn = "connected"
+	r.set(func() { r.s.ConnStatus.Set(r.conn) })
+	r.Press(row)
+	r.wantOpened("after reconnecting without moving the row", "a")
+}

@@ -33,7 +33,7 @@ func TestPhoneTextSelectableMermaidSelection(t *testing.T) {
 			OnTextSelection: func(s core.TextSelection) { sel = s },
 			Style:           core.Style{Width: core.Pt(360)},
 			Children: []core.Node{
-				review.PhoneText(cx, st, func() string { return mermaidReplyMarkdown }, false, true, nil),
+				review.PhoneText(cx, st, func() string { return mermaidReplyMarkdown }, nil, true, nil),
 			},
 		}
 	}, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{Idiom: core.IdiomPhone, Locale: "en"}))

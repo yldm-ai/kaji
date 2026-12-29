@@ -9,6 +9,64 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+func (s *AppState) ListGitHubTokens(done func([]protocol.GitHubTokenInfo)) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		list, err := cl.GitHubTokens(ctx)
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			done(list)
+		})
+	}()
+}
+
+func (s *AppState) AddGitHubToken(label, value string, done func()) {
+	cl := s.askedClient()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, err := cl.AddGitHubToken(ctx, protocol.GitHubTokenAddRequest{Label: label, Value: value})
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			s.NotifyInfo("GitHub token added")
+			done()
+		})
+	}()
+}
+
+func (s *AppState) RemoveGitHubToken(id string, done func()) {
+	cl := s.askedClient()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, err := cl.RemoveGitHubToken(ctx, id)
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			done()
+		})
+	}()
+}
+
 // CanManageSecrets reports whether this session may add, replace and delete secrets of the scope: daemon secrets need daemon.manage, project and workspace secrets workspace.manage.
 func (s *AppState) CanManageSecrets(scope protocol.SecretScope) bool {
 	perm := protocol.PermWorkspaceManage

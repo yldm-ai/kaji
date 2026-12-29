@@ -226,7 +226,7 @@ func (g *phoneGit) activity(cx *core.Scope) core.Node {
 							return strings.Join(slices.DeleteFunc([]string{it().Author, verdict(it()), workspace.MessageWhen(cx, g.app, it().CreatedAt)}, func(s string) bool { return s == "" }), " · ")
 						}, phone.TypeMeta, colors.Muted, 2),
 						core.Show{When: func() bool { return strings.TrimSpace(it().Body) != "" }, Then: func(cx *core.Scope) core.Node {
-							return reviewui.PhoneText(cx, app, func() string { return strings.TrimSpace(it().Body) }, false, false, nil)
+							return reviewui.PhoneText(cx, app, func() string { return strings.TrimSpace(it().Body) }, nil, false, nil)
 						}},
 					}},
 					phone.IconButton{TestID: "btn-pr-item-attach-" + id, Icon: lucide.MessageSquarePlus, Label: reviewdata.Saying(cx, locales.GitPRAddToChat), OnPress: func() {

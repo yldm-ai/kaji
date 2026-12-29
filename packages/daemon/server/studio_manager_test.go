@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -36,6 +37,48 @@ type companyProvider struct {
 	interrupt     atomic.Bool
 	signals       string
 	sawSignals    atomic.Bool
+	// closed has the sessions whose agent was told to end.
+	closed sync.Map
+}
+
+func (p *companyProvider) CloseSession(id string) { p.closed.Store(id, true) }
+
+// checkStudioSessions waits until the sessions of closed assignments are archived and their agents ended, and expects those of an assignment that waits for the owner to be there for rework.
+func checkStudioSessions(t *testing.T, cl *client.Client, d *Daemon, p *companyProvider) {
+	t.Helper()
+	items, err := cl.ListBotItems(t.Context(), protocol.BotItemListRequest{IncludeClosed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := map[string]protocol.BotItemStatus{}
+	for _, it := range items {
+		status[it.ID] = it.Status
+	}
+	closed := 0
+	waitCompany(t, cl, "the sessions of closed assignments to end", func() bool {
+		closed = 0
+		for _, a := range d.sessions.List("", true) {
+			if a.Labels["kaji.bot_role"] != "studio" || status[a.Labels["kaji.bot_item_id"]] != protocol.BotItemClosed {
+				continue
+			}
+			if _, ended := p.closed.Load(a.ID); !a.Archived || !ended {
+				return false
+			}
+			closed++
+		}
+		return true
+	})
+	if closed == 0 {
+		t.Fatal("no closed assignment had a session")
+	}
+	for _, it := range items {
+		if it.Studio == nil || it.Status != protocol.BotItemNeedsYou || it.SessionID == "" {
+			continue
+		}
+		if a, ok := d.sessions.Get(it.SessionID); !ok || a.Archived {
+			t.Fatalf("the lead of stage %d is gone while the owner may ask for rework", it.Studio.Stage)
+		}
+	}
 }
 
 // studioPromptLanguage refuses a Studio turn whose prompt names no language to write in. These companies have no work language, so every prompt asks for its reader's.
@@ -410,6 +453,7 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 			}
 			return false
 		})
+		checkStudioSessions(t, cl, d, p)
 		list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
 		if err != nil || len(list) != 2*len(protocol.StudioCycle) {
 			t.Fatal(err, len(list))

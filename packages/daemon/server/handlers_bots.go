@@ -63,7 +63,8 @@ func (d *Daemon) newBotsService() *bots.Service {
 			}
 			return nil
 		},
-		StartAgent:  func() (provider, model string) { return d.startAgent(d.providers().Snapshots(context.Background())) },
+		StartAgent:          func() (provider, model string) { return d.startAgent(d.providers().Snapshots(context.Background())) },
+		ProviderDefaultMode: d.providerDefaultMode,
 		PluginChats: d.plugins.Chats,
 		Admit:       func(key string) bool { return d.webhookAdmission == nil || d.webhookAdmission.Allow(key) },
 		OnBotChanged: func(ev protocol.BotChangedEvent) {

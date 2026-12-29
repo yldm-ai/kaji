@@ -61,8 +61,8 @@ type controlView struct {
 	// Chips are the filters to choose from and Near whom to write to. Neither shows while it is empty.
 	Chips []state.ControlFilter
 	Near  []phone.StripItem
-	// Away says that the host does not answer, which puts a bar over the list.
-	Away bool
+	// A bar appearing or disappearing shifts every row. A reconnect that shows no bar does not.
+	Barred bool
 	// Deck is the queue of decisions, of which the card with the key Front shows, or every one while Stacked.
 	Deck    []state.ControlRequest
 	Front   string
@@ -146,12 +146,12 @@ func newControlPage(cx *core.Scope, app *state.AppState) *controlPage {
 func (c *controlPage) wanted() controlView {
 	ctl := c.app.Control
 	if c.searching.Get() {
-		v := controlView{Away: !phone.Online(c.app), Dense: true}
+		v := controlView{Barred: phone.Barred(c.app)(), Dense: true}
 		v.Rows, v.More = c.cutArchive(c.matches())
 		return v
 	}
 	filter, counts := c.filter(), c.counts()
-	v := controlView{Away: !phone.Online(c.app), Stacked: filter == state.ControlWaiting}
+	v := controlView{Barred: phone.Barred(c.app)(), Stacked: filter == state.ControlWaiting}
 	if filter == controlQueued {
 		v.Rows = c.queued()
 	} else {
@@ -179,7 +179,7 @@ func (c *controlPage) wanted() controlView {
 			}
 		}
 	}
-	if !busy && filter == state.ControlNow && counts[state.ControlArchived] == 0 && len(v.Rows)+len(v.Tasks)+len(v.Deck)+len(v.Alerts) == 0 && !v.Away {
+	if !busy && filter == state.ControlNow && counts[state.ControlArchived] == 0 && len(v.Rows)+len(v.Tasks)+len(v.Deck)+len(v.Alerts) == 0 && phone.Online(c.app) {
 		v.Near = c.near()
 	}
 	return v
@@ -531,7 +531,7 @@ func aboveKeysEqual(last, next controlView) bool {
 
 // controlMoved are the keys of the rows that stand elsewhere in next than in last.
 func controlMoved(last, next controlView) []string {
-	all := last.Away != next.Away || (len(last.Chips) > 0) != (len(next.Chips) > 0) || (len(last.Near) > 0) != (len(next.Near) > 0) || last.Pressure != next.Pressure || !aboveKeysEqual(last, next)
+	all := last.Barred != next.Barred || (len(last.Chips) > 0) != (len(next.Chips) > 0) || (len(last.Near) > 0) != (len(next.Near) > 0) || last.Pressure != next.Pressure || !aboveKeysEqual(last, next)
 	var out []string
 	if all {
 		out = make([]string, 0, len(next.Rows)+len(next.Tasks))

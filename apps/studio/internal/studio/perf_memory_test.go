@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unsafe"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/input"
+	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/render3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scene3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
@@ -111,8 +111,8 @@ func gpuMeshBytes(m *render3d.Mesh, hasColors, hasOutline, hasTangents, needsUnc
 
 func cpuMeshBytes(m *render3d.Mesh, colors int, skin *scenemodel.PartSkin) int64 {
 	var b int64
-	b += int64(len(m.Positions)) * int64(unsafe.Sizeof(vec{}))
-	b += int64(len(m.Normals)) * int64(unsafe.Sizeof(vec{}))
+	b += int64(len(m.Positions)) * 12
+	b += int64(len(m.Normals)) * 12
 	b += int64(len(m.UVs)) * 8
 	b += int64(len(m.UV2s)) * 8
 	b += int64(len(m.Tangents)) * 16
@@ -184,7 +184,7 @@ func analyzeBuilt(t *testing.T, label string, built *scenemodel.Built, office bo
 	}
 
 	// Track identical geometry (same positions slice ptr) uploaded under DIFFERENT MeshIDs!
-	posPtrToMeshIDs := map[uintptr]map[uint32]string{}
+	posPtrToMeshIDs := map[*math3d.Vec3]map[uint32]string{}
 
 	for _, d := range built.Drawables {
 		if d == nil {
@@ -203,7 +203,7 @@ func analyzeBuilt(t *testing.T, label string, built *scenemodel.Built, office bo
 				k.skinned = p
 			}
 			if len(p.Mesh.Positions) > 0 {
-				ptr := uintptr(unsafe.Pointer(&p.Mesh.Positions[0]))
+				ptr := &p.Mesh.Positions[0]
 				if posPtrToMeshIDs[ptr] == nil {
 					posPtrToMeshIDs[ptr] = map[uint32]string{}
 				}
@@ -696,24 +696,24 @@ func TestStudioMemoryAndLoadOptimizations(t *testing.T) {
 	}
 	beanbagNearIDs := map[uint32]bool{}
 	type posUVKey struct {
-		posPtr uintptr
-		uvPtr  uintptr
+		posPtr *math3d.Vec3
+		uvPtr  *math3d.Vec2
 	}
 	posUVToMeshIDs := map[posUVKey]map[uint32]bool{}
-	posPtrToMeshIDs := map[uintptr]map[uint32]bool{}
+	posPtrToMeshIDs := map[*math3d.Vec3]map[uint32]bool{}
 	hashOwners := map[[32]byte]string{}
 	for _, d := range office1F.Drawables {
 		for i := range d.Parts {
 			p := &d.Parts[i]
 			if len(p.Mesh.Positions) > 0 {
-				ptr := uintptr(unsafe.Pointer(&p.Mesh.Positions[0]))
+				ptr := &p.Mesh.Positions[0]
 				if posPtrToMeshIDs[ptr] == nil {
 					posPtrToMeshIDs[ptr] = map[uint32]bool{}
 				}
 				posPtrToMeshIDs[ptr][p.MeshID] = true
-				var uvPtr uintptr
+				var uvPtr *math3d.Vec2
 				if len(p.Mesh.UVs) > 0 {
-					uvPtr = uintptr(unsafe.Pointer(&p.Mesh.UVs[0]))
+					uvPtr = &p.Mesh.UVs[0]
 				}
 				k := posUVKey{posPtr: ptr, uvPtr: uvPtr}
 				if posUVToMeshIDs[k] == nil {

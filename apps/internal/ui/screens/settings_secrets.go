@@ -10,10 +10,10 @@ import (
 
 // settingsSecrets is Settings → Secrets: the daemon's secrets, which every workspace's sessions, terminals and scripts get, and what masking can and cannot hide.
 func settingsSecrets(cx *core.Scope, app *state.AppState) core.Node {
-	return secretsview.Section(cx, app, secretsview.Options{
+	return core.View{Style: core.Style{Gap: 16}, Children: []core.Node{secretsview.Section(cx, app, secretsview.Options{
 		TestID: "settings-secrets",
 		Title:  sectionTitle(cx, locales.SecretsTitle),
 		Scope:  protocol.SecretScopeDaemon,
 		Footer: func() string { return locales.SecretsSubtitle(cx) + "\n\n" + locales.SecretsModelNote(cx) },
-	})
+	}), settingsGitHubTokens(cx, app)}}
 }

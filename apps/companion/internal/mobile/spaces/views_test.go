@@ -166,3 +166,32 @@ func TestPhoneSpacesMuteMarkEndsWithTheMute(t *testing.T) {
 		t.Errorf("the row has %d views after the mute, as many as the %d with its mark", after, before)
 	}
 }
+
+func TestPhoneBoardFollowsTheSelectedProject(t *testing.T) {
+	app, s := startSpacesOf(t, false,
+		protocol.Workspace{ID: "one", ProjectID: "kaji", Title: "One", BoardStatus: protocol.BoardInReview},
+		protocol.Workspace{ID: "two", ProjectID: "studio", Title: "Two", BoardStatus: protocol.BoardInReview},
+	)
+	app.Post(func() {
+		s.Projects.Set([]protocol.Project{{ID: "kaji", Name: "Kaji"}, {ID: "studio", Name: "Studio"}})
+		s.Boards.ProjectID.Set("kaji")
+	})
+	app.Settle()
+	app.Press("id:sidebar-options")
+	app.WaitFor("id:spaces-view-board", 3*time.Second)
+	app.Press("id:spaces-view-board")
+	app.WaitFor("id:board-column-tab-in_review", 3*time.Second)
+	app.Press("id:board-column-tab-in_review")
+	app.WaitFor("id:kanban-open-one", 3*time.Second)
+	if app.Exists("id:kanban-open-two") || app.Exists("id:kanban-empty") {
+		t.Error("the first project shows unrelated work or an empty state")
+	}
+	app.Post(func() { s.Boards.ProjectID.Set("studio") })
+	app.Settle()
+	app.Find("id:kanban-open-two")
+	if app.Exists("id:kanban-open-one") {
+		t.Error("a workspace remained after switching projects")
+	}
+	app.Press("id:board-column-tab-done")
+	app.WaitFor("id:kanban-empty", 3*time.Second)
+}

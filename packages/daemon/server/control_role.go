@@ -113,7 +113,11 @@ func (d *Daemon) askControl(ctx context.Context, c *wsClient, sm protocol.Sessio
 // errNotControl refuses what only the control computer does.
 func (d *Daemon) errNotControl() error {
 	if d.isControl() {
-		return errNoControlCenter
+		// A cloud node, or another host that is not told of the fleet, takes itself for its own control computer. As a control center it would follow only itself, and whoever reads there would take that for a quiet fleet.
+		if slices.ContainsFunc(d.clientsSnapshot(), func(c *wsClient) bool { return c.isAuthenticated() && c.viaLink() }) {
+			return fmt.Errorf("%w: it is a host of another computer, which it cannot ask; run this on the control computer of that fleet", errNoControlCenter)
+		}
+		return fmt.Errorf("%w; set control_center.enabled to true in its config.yaml", errNoControlCenter)
 	}
 	_, h, _ := d.controlLink()
 	return fmt.Errorf("%w: that is %s, which does not answer; `kaji control promote` gives the role to this computer", errNoControlCenter, h.Name)

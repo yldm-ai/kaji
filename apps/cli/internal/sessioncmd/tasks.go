@@ -103,6 +103,9 @@ func newTasksListCmd() *cobra.Command {
 				if n := res.Total - len(res.Tasks); n > 0 {
 					fmt.Fprintf(os.Stderr, "%d more tasks match; raise --limit or narrow the filters.\n", n)
 				}
+				if n := res.OutOfReach; n > 0 {
+					fmt.Fprintf(os.Stderr, "Not listed: %d waiting for an answer on offline hosts; --host NAME lists those of one.\n", n)
+				}
 				warnTaskHosts(os.Stderr, res.Hosts)
 				return nil
 			})
@@ -193,8 +196,8 @@ func newTasksCheckCmd(name, status, short string) *cobra.Command {
 func newTasksArchiveCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "archive ID...",
-		Short: "Put away tasks that ended without a session, such as those that no host had room for",
-		Long:  "Put away tasks that ended without a session, such as those that no host had room for. They leave the inbox of the control center, and the ledger keeps their records. A task with a session is archived with it (kaji session archive). The host of the task has to be online, unless it is no longer connected at all.",
+		Short: "Put away tasks that ended without a session, or whose host is out of reach",
+		Long:  "Put away tasks that ended without a session, such as those that no host had room for. They leave the inbox of the control center, and the ledger keeps their records. A task with a session is archived with it (kaji session archive). A task that has not ended on a host that is offline, and any task of a host that is no longer connected, is put away here with that reason; if the host comes back, the task is again as it is there.",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return withTaskLedger(func(ctx context.Context, cl *client.Client) error {

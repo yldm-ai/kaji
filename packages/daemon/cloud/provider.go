@@ -51,7 +51,7 @@ type Machine struct {
 	Address string
 	// Failure is why the provider gave up on the machine.
 	Failure string
-	// Stopped reports that the machine is off or going off, and costs only its disk.
+	// Stopped reports that the machine is off or going off, and costs only what CloudPool.StoppedHourly counts.
 	Stopped bool
 }
 
@@ -67,7 +67,7 @@ type Provider interface {
 	Destroy(ctx context.Context, r Request) error
 }
 
-// Pauser is a provider whose machines can be stopped, so that they keep their disk and cost nothing else. The pool needs it to hold its budget without losing work.
+// Pauser is a provider whose machines can be stopped, so that they keep their disk and cost little else. The pool needs it to hold its budget without losing work.
 type Pauser interface {
 	Stop(ctx context.Context, r Request) error
 	Start(ctx context.Context, r Request) error
@@ -87,19 +87,19 @@ var gcpAllowedTypes = []string{"e2-small", "e2-medium", "e2-standard-2", "e2-sta
 type catalogEntry struct {
 	protocol.CloudProvider
 	open func(credentials map[string]string, hc *http.Client) (Provider, error)
-	// images is whether the image build in images/ makes images there, so that nodes start from one by default.
-	images bool
+	// tools is whether a node gets the tools of an image layer by default, from an image or by installing them. Without them no agent works there, so every provider of the pool has it.
+	tools bool
 }
 
 var catalog = []catalogEntry{
-	{open: newAWS, images: true, CloudProvider: protocol.CloudProvider{ID: "aws", Name: "AWS", Region: protocol.DefaultAWSRegion, InstanceType: protocol.DefaultAWSInstanceType, Fields: []protocol.CloudCredentialField{
+	{open: newAWS, tools: true, CloudProvider: protocol.CloudProvider{ID: "aws", Name: "AWS", Region: protocol.DefaultAWSRegion, InstanceType: protocol.DefaultAWSInstanceType, Fields: []protocol.CloudCredentialField{
 		{Name: "accessKeyId", Label: "Access key ID", Env: "AWS_ACCESS_KEY_ID"},
 		{Name: "secretAccessKey", Label: "Secret access key", Env: "AWS_SECRET_ACCESS_KEY"},
 	}}},
-	{open: newGCP, images: true, CloudProvider: protocol.CloudProvider{ID: "gcp", Name: "Google Cloud", Region: protocol.DefaultGCPRegion, InstanceType: protocol.DefaultGCPInstanceType, AllowedTypes: gcpAllowedTypes, Fields: []protocol.CloudCredentialField{
+	{open: newGCP, tools: true, CloudProvider: protocol.CloudProvider{ID: "gcp", Name: "Google Cloud", Region: protocol.DefaultGCPRegion, InstanceType: protocol.DefaultGCPInstanceType, AllowedTypes: gcpAllowedTypes, Fields: []protocol.CloudCredentialField{
 		{Name: "serviceAccount", Label: "Service account key (JSON)", Env: "GOOGLE_CREDENTIALS"},
 	}}},
-	{open: newAzure, CloudProvider: protocol.CloudProvider{ID: "azure", Name: "Azure", Region: "eastus", InstanceType: "Standard_D2s_v5", Fields: []protocol.CloudCredentialField{
+	{open: newAzure, tools: true, CloudProvider: protocol.CloudProvider{ID: "azure", Name: "Azure", Region: protocol.DefaultAzureRegion, InstanceType: protocol.DefaultAzureInstanceType, Fields: []protocol.CloudCredentialField{
 		{Name: "tenantId", Label: "Tenant ID", Env: "AZURE_TENANT_ID"},
 		{Name: "clientId", Label: "Client ID", Env: "AZURE_CLIENT_ID"},
 		{Name: "clientSecret", Label: "Client secret", Env: "AZURE_CLIENT_SECRET"},

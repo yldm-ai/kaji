@@ -1677,33 +1677,87 @@ func frustumClassifyAABB(f math3d.Frustum, b math3d.AABB) int {
 }
 
 func (w *world) cullOffice(cam *scene3d.Camera) {
-	frustum := w.cameraFrustum(cam)
 	// Reject rigid props before the renderer walks every vertex for shadow and draw bounds.
-	// Reproject every frame so an orbit or elevator ride can immediately bring a prop back.
+	// Reproject when the camera moves so an orbit or elevator ride can immediately bring a prop back.
 	s := w.officeNodes()
 	const farSq = float32(36 * 36)
 	const nearSq = float32(30 * 30)
 	camPos := cam.Pos
-	for gi := range s.rigidGroups {
-		g := &s.rigidGroups[gi]
-		cls := frustumClassifyAABB(frustum, g.box)
-		if cls < 0 {
-			for i := g.start; i < g.end; i++ {
-				n := s.rigid[i]
-				if lod := s.rigidCull[i].lod; lod != nil && lod.far.Enabled {
-					lod.far.SetEnabled(false)
+	staticChanged := !s.cullCamValid || s.cullCamPos != cam.Pos || s.cullCamRot != cam.Rot || s.cullCamProj != cam.Projection
+	if staticChanged {
+		frustum := w.cameraFrustum(cam)
+		s.cullCamValid = true
+		s.cullCamPos = cam.Pos
+		s.cullCamRot = cam.Rot
+		s.cullCamProj = cam.Projection
+		for gi := range s.rigidGroups {
+			g := &s.rigidGroups[gi]
+			cls := frustumClassifyAABB(frustum, g.box)
+			if cls < 0 {
+				if g.state != -1 {
+					for i := g.start; i < g.end; i++ {
+						n := s.rigid[i]
+						if lod := s.rigidCull[i].lod; lod != nil && lod.far.Enabled {
+							lod.far.SetEnabled(false)
+						}
+						if n.Enabled {
+							n.SetEnabled(false)
+						}
+					}
+					g.state = -1
 				}
-				if n.Enabled {
-					n.SetEnabled(false)
-				}
+				continue
 			}
-			continue
-		}
-		if cls > 0 {
+			if cls > 0 {
+				if g.state == 1 {
+					for _, i := range g.lodIndices {
+						n := s.rigid[i]
+						entry := &s.rigidCull[i]
+						lod := entry.lod
+						distSq := entry.center.Sub(camPos).LenSq()
+						if distSq > farSq {
+							lod.distant = true
+						} else if distSq < nearSq {
+							lod.distant = false
+						}
+						if lod.distant != lod.far.Enabled {
+							lod.far.SetEnabled(lod.distant)
+						}
+						enabled := !lod.distant
+						if n.Enabled != enabled {
+							n.SetEnabled(enabled)
+						}
+					}
+					continue
+				}
+				for i := g.start; i < g.end; i++ {
+					n := s.rigid[i]
+					entry := &s.rigidCull[i]
+					enabled := true
+					if lod := entry.lod; lod != nil {
+						distSq := entry.center.Sub(camPos).LenSq()
+						if distSq > farSq {
+							lod.distant = true
+						} else if distSq < nearSq {
+							lod.distant = false
+						}
+						if lod.distant != lod.far.Enabled {
+							lod.far.SetEnabled(lod.distant)
+						}
+						enabled = !lod.distant
+					}
+					if n.Enabled != enabled {
+						n.SetEnabled(enabled)
+					}
+				}
+				g.state = 1
+				continue
+			}
+			g.state = 0
 			for i := g.start; i < g.end; i++ {
 				n := s.rigid[i]
 				entry := &s.rigidCull[i]
-				enabled := true
+				enabled := frustum.IntersectsAABB(entry.box)
 				if lod := entry.lod; lod != nil {
 					distSq := entry.center.Sub(camPos).LenSq()
 					if distSq > farSq {
@@ -1711,40 +1765,20 @@ func (w *world) cullOffice(cam *scene3d.Camera) {
 					} else if distSq < nearSq {
 						lod.distant = false
 					}
-					if lod.distant != lod.far.Enabled {
-						lod.far.SetEnabled(lod.distant)
+					far := enabled && lod.distant
+					if far != lod.far.Enabled {
+						lod.far.SetEnabled(far)
 					}
-					enabled = !lod.distant
+					enabled = enabled && !lod.distant
 				}
 				if n.Enabled != enabled {
 					n.SetEnabled(enabled)
 				}
 			}
-			continue
-		}
-		for i := g.start; i < g.end; i++ {
-			n := s.rigid[i]
-			entry := &s.rigidCull[i]
-			enabled := frustum.IntersectsAABB(entry.box)
-			if lod := entry.lod; lod != nil {
-				distSq := entry.center.Sub(camPos).LenSq()
-				if distSq > farSq {
-					lod.distant = true
-				} else if distSq < nearSq {
-					lod.distant = false
-				}
-				far := enabled && lod.distant
-				if far != lod.far.Enabled {
-					lod.far.SetEnabled(far)
-				}
-				enabled = enabled && !lod.distant
-			}
-			if n.Enabled != enabled {
-				n.SetEnabled(enabled)
-			}
 		}
 	}
 	if len(s.rigidDynamic) > 0 {
+		frustum := w.cameraFrustum(cam)
 		margin := vec{X: 2, Y: 2, Z: 2}
 		for _, i := range s.rigidDynamic {
 			n := s.rigid[i]

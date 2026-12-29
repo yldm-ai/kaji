@@ -64,10 +64,11 @@ func TestImageLayers(t *testing.T) {
 		"image not built yet":       {config: none, layer: "rust", image: "stock", provision: "rust"},
 		"configured image is gone":  {config: own, layer: "gone", err: "no such image"},
 		"unknown layer":             {config: own, layer: "java", err: "choose one of base, go, node, rust, python, cuda, gone, ubuntu"},
-		"elsewhere by default":      {provider: "azure", config: none, dir: golang, image: "stock"},
-		"elsewhere by name":         {provider: "azure", config: none, dir: golang, layer: "go", image: "stock", provision: "go"},
-		"elsewhere by kaji.yaml":    {provider: "azure", config: none, dir: asked, image: "stock", provision: "python"},
-		"own image elsewhere":       {provider: "azure", config: own, layer: "go", err: "cannot use images"},
+		"elsewhere by default":      {provider: "aliyun", config: none, dir: golang, image: "stock"},
+		"elsewhere by name":         {provider: "aliyun", config: none, dir: golang, layer: "go", image: "stock", provision: "go"},
+		"elsewhere by kaji.yaml":    {provider: "aliyun", config: none, dir: asked, image: "stock", provision: "python"},
+		"pool without images":       {provider: "azure", config: none, dir: golang, image: "stock", provision: "go"},
+		"own image elsewhere":       {provider: "aliyun", config: own, layer: "go", err: "cannot use images"},
 		"damaged kaji.yaml":         {config: none, dir: repository(t, "kaji.yaml:cloud: ["), err: "failed to parse"},
 	} {
 		t.Run(name, func(t *testing.T) {

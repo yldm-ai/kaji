@@ -399,7 +399,7 @@ var (
 	}
 )
 
-// FreezeLayout keeps rows where frozen had them while the sidebar holds its layout (FreezeReason), so rows do not jump under the pointer, the keyboard focus or a held mod (Cindy taskInboxPlacement freezeInboxLayout). Rows still show their fresh data; a row the user moved into the inbox's Snoozed or Done takes effect at once (Done at the top, Snoozed at the end); rows that are gone leave, and new rows wait until the freeze ends (PendingWhileFrozen counts them). Sections keep frozen's order, one only fresh has joins after the fresh section before it, and a section left without rows goes, except the inbox's Needs you, which always shows.
+// FreezeLayout keeps rows where frozen had them while the sidebar holds its layout (FreezeReason), so rows do not jump under the pointer, the keyboard focus or a held mod (Cindy taskInboxPlacement freezeInboxLayout). Rows still show their fresh data; a row the user moved into the inbox's Snoozed or Done takes effect at once (Done at the top, Snoozed at the end), and so does one the user gave another topic (after the row before it); rows that are gone leave, and new rows wait until the freeze ends (PendingWhileFrozen counts them). Sections keep frozen's order, one only fresh has joins after the fresh section before it, and a section left without rows goes, except the inbox's Needs you, which always shows.
 func FreezeLayout(fresh, frozen []SidebarSection) []SidebarSection {
 	totalFresh := 0
 	for i := range fresh {
@@ -442,6 +442,11 @@ func FreezeLayout(fresh, frozen []SidebarSection) []SidebarSection {
 		}
 	}
 	explicit := func(key string) bool { return key == "inbox:"+InboxSnoozed || key == "inbox:"+InboxDone }
+	// userTopic reports a row in a topic of the user's choice: nobody else puts one there or takes it out, so that it moved means that the user moved it.
+	userTopic := func(sec SidebarSection, w *protocol.Workspace) bool {
+		return sec.Kind == "topic" && w.TopicSource == protocol.TitleSourceUser
+	}
+	var left []string // the rows that the user moved to another topic
 	placed := sc.placed
 	rows := sc.rows
 	keys := sc.keys[:0]
@@ -457,7 +462,10 @@ func FreezeLayout(fresh, frozen []SidebarSection) []SidebarSection {
 		for j := range sec.Workspaces {
 			id := sec.Workspaces[j].ID
 			fm, ok := freshByID[id]
-			if !ok || (fm.secKey != sec.Key && explicit(fm.secKey)) {
+			if !ok || (fm.secKey != sec.Key && (explicit(fm.secKey) || userTopic(meta[fm.secKey], fm.ws))) {
+				if ok {
+					left = append(left, id)
+				}
 				continue
 			}
 			ptrSlab = append(ptrSlab, fm.ws)
@@ -485,6 +493,19 @@ func FreezeLayout(fresh, frozen []SidebarSection) []SidebarSection {
 	moved := sc.moved[:0]
 	for i := range fresh {
 		sec := &fresh[i]
+		if sec.Kind == "topic" && len(left) > 0 {
+			at := 0
+			for j := range sec.Workspaces {
+				w := &sec.Workspaces[j]
+				if slices.Contains(left, w.ID) {
+					rows[sec.Key] = slices.Insert(rows[sec.Key], at, w)
+					totalKept++
+				}
+				if idx := slices.Index(rows[sec.Key], w); idx >= 0 {
+					at = idx + 1
+				}
+			}
+		}
 		if !explicit(sec.Key) {
 			continue
 		}

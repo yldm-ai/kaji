@@ -15,6 +15,6 @@ func collectFiles(context.Context, string, protocol.GCConfig, bool) ([]protocol.
 	return nil, nil
 }
 
-func collectCache(context.Context, string, int64, int64, bool) ([]protocol.GCItem, error) {
+func collectCache(context.Context, string, int64, int64, func() bool, bool, bool) ([]protocol.GCItem, error) {
 	return nil, nil
 }

@@ -8,6 +8,8 @@ The filters of the phone's Control tab came from what needs the user: "Needs you
 
 ## Decision
 
+- The phone keeps the handle next to a bot's name when its conversation has the default title “Name (@handle)”. Group names, tasks and separately named employees keep their full context. `TestRowWorkKeepsTheHandleBesideTheBotName` checks these cases.
+
 - **Activity opens on Now.** Waiting and unsent work precede failures, unread results and running work. Three recent read results keep a conversation reachable just after opening it. All and search retain older work and archived sessions. Now is a selection across statuses and has no count.
 - **Workspaces keeps the checkout as its identity.** The clock opens a session list scoped to that workspace on the active computer. A local brief request includes archived sessions. Only the global session list queries linked computers. Reading a local archived session missing from the live directory fetches it by ID and keeps it archived.
 

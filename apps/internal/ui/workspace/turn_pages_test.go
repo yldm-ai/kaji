@@ -10,6 +10,24 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+func TestReplyShowsTheFinalNumberWhenStreamingEnds(t *testing.T) {
+	reply := protocol.TimelineRow{SessionID: "s", Sequence: 1, Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, ID: "m", Text: "712", Streaming: true}}
+	var row *core.Signal[protocol.TimelineRow]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		row = core.NewSignalFunc(cx, reply, nil)
+		always := func() bool { return true }
+		return replyNode(cx, st, func() string { return "s" }, row.Get, always, always)
+	}, nsgotest.Size(1000, 800), nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, Locale: "en"}))
+	app.Settle()
+	reply.Item.Streaming = false
+	row.Set(reply)
+	app.Settle()
+	if !app.Exists("text:712") {
+		t.Fatal("the completed answer is still hidden as a possible list marker")
+	}
+}
+
 // TestReplyListsThePagesItsTurnRead shows nothing until the turn is over, and then the pages, each of which opens at the address it shows.
 func TestReplyListsThePagesItsTurnRead(t *testing.T) {
 	const first, second = "https://go.dev/doc/", "https://example.com/a?b=c"

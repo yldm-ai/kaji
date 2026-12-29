@@ -137,9 +137,8 @@ func quickAnswerRow(cx *core.Scope, app *state.AppState, item func() protocol.Ti
 		return quickQuestion(cx, func() string { return state.SentText(item()) })
 	case protocol.TimelineAssistantMessage:
 		id := item().SessionID
-		return reading.Text(cx, app, ui.TextView{
+		return reading.ReplyText(cx, app, func() bool { return item().Item.Streaming }, ui.TextView{
 			TestID: "quick-answer-text", MarkdownFunc: func() string { return item().Item.Text }, Selectable: true,
-			Options: textview.Options{Streaming: item().Item.Streaming},
 			OnLinkPress: func(e textview.LinkPressEvent) {
 				l := core.Untracked(cx, func() chatview.Link { return reviewdata.ReplyLink(app, id, e.URL) })
 				if l.Kind == chatview.LinkExternal && !app.ServedElsewhere(l.URL) && !app.ReturnsToComputer(l.URL) {

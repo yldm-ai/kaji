@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -33,6 +34,30 @@ func TestCloudPoolDefaults(t *testing.T) {
 		if s.Source != SettingDefault {
 			t.Errorf("%s comes from %s", s.Path, s.Source)
 		}
+	}
+}
+
+func TestCloudDiskGBForSessions(t *testing.T) {
+	for sessions, want := range map[int]int{0: 70, 1: 70, 2: 100, 4: 160} {
+		if got := CloudDiskGBForSessions(sessions); got != want {
+			t.Errorf("sessions=%d: disk=%d, want %d", sessions, got, want)
+		}
+	}
+	for sessions, want := range map[int]int{1: 70, 3: 130} {
+		p, _, err := readCloudPool(t, fmt.Sprintf("sessions_per_node: %d\n", sessions)).Resolve(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.DiskGB != want {
+			t.Errorf("sessions_per_node=%d: disk=%d, want %d", sessions, p.DiskGB, want)
+		}
+	}
+	configured, _, err := readCloudPool(t, "sessions_per_node: 4\ndisk_gb: 80\n").Resolve(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if configured.DiskGB != 80 {
+		t.Fatalf("explicit disk=%d, want 80", configured.DiskGB)
 	}
 }
 
@@ -133,6 +158,44 @@ func TestCloudPoolLeavesOutProvidersWithoutAType(t *testing.T) {
 	}
 }
 
+// The pool uses every configured provider that it knows, in the order of cloud_pool.prefer.
+func TestCloudPoolPrefer(t *testing.T) {
+	clouds := map[string]CloudProviderConfig{"aws": {}, "azure": {}, "gcp": {}, "tencent": {}}
+	for doc, want := range map[string][]string{
+		"{}":                               {"gcp", "azure", "aws"},
+		"prefer: [gcp, aws]":               {"gcp", "aws", "azure"},
+		"prefer: [azure]":                  {"azure", "gcp", "aws"},
+		"prefer: []":                       {"gcp", "azure", "aws"},
+		"types: {Standard_D2s_v5: 0.1}":    {"azure"},
+		"{prefer: [gcp], provider: azure}": {"azure"},
+	} {
+		p, _, err := readCloudPool(t, doc).Resolve(clouds)
+		if err != nil || !slices.Equal(p.AccountRefs(), want) {
+			t.Errorf("%s: accounts %v, %v; want %v", doc, p.AccountRefs(), err, want)
+		}
+	}
+	p, _, err := readCloudPool(t, "provider: azure").Resolve(clouds)
+	if err != nil || p.Accounts[0].Region != DefaultAzureRegion || p.Accounts[0].DefaultType != DefaultAzureInstanceType {
+		t.Fatalf("pool = %+v, %v", p, err)
+	}
+	for name := range p.Types {
+		if got := CloudTypeProvider(name); got != "azure" {
+			t.Errorf("%s belongs to %s", name, got)
+		}
+	}
+}
+
+func TestCloudBilledDiskGB(t *testing.T) {
+	for gb, want := range map[int]int{20: 32, 32: 32, 33: 64, 100: 128, 128: 128, 2000: 2048} {
+		if got := CloudBilledDiskGB("azure", gb); got != want {
+			t.Errorf("a disk of %d GB at Azure has %d, want %d", gb, got, want)
+		}
+	}
+	if got := CloudBilledDiskGB("gcp", 100); got != 100 {
+		t.Errorf("a disk at Google Cloud has %d GB", got)
+	}
+}
+
 func TestCloudPoolRefusesWhatItCannotUse(t *testing.T) {
 	for doc, want := range map[string]string{
 		"github: token":                                   "deploy_key or off",
@@ -145,7 +208,10 @@ func TestCloudPoolRefusesWhatItCannotUse(t *testing.T) {
 		"idle_destroy: soon":                              "idle_destroy",
 		"sessions_per_node: 0":                            "sessions_per_node",
 		"disk_gb: 5":                                      "disk_gb",
-		"provider: azure":                                 "aws and gcp only",
+		"provider: tencent":                               "aws, gcp, azure only",
+		"prefer: [tencent]":                               "cloud_pool.prefer",
+		"prefer: [gcp, gcp]":                              "listed twice",
+		"{provider: azure, types: {e2-medium: 0.05}}":     "no machine type of azure",
 		"accounts: [gcp/work]":                            "cloud.gcp.accounts.work.daily_budget_usd",
 		"accounts: [aws, aws]":                            "listed twice",
 		"accounts: [gcp/]":                                "invalid cloud account name",
