@@ -166,7 +166,7 @@ func (r controlRowState) menu(key string, runs, completes, here func() bool) []c
 			return locales.PhControlPin(cx)
 		}, func() { app.Shell.TogglePin(ws()) }),
 		core.Show{When: here, Then: func(cx *core.Scope) core.Node {
-			return motion.Submenu{TestID: "control-menu-later-" + key, Icon: lucide.AlarmClock, TextFunc: func() string { return locales.PhControlLater(cx) }, Back: locales.ShellBack(cx), Children: []core.Node{
+			return motion.Submenu{TestID: "control-menu-later-" + key, Icon: lucide.AlarmClock, TextFunc: func() string { return locales.PhControlLater(cx) }, BackFunc: func() string { return locales.ShellBack(cx) }, Children: []core.Node{
 				shellkit.SnoozeItems(cx, app, func() protocol.Workspace { return row().Workspace }, nil, nil),
 			}}
 		}},
