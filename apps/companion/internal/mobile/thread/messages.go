@@ -690,7 +690,7 @@ func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core
 						return phone.Label(said, phone.TypeBody.Merge(phone.Grow), colors.Text, 1)
 					}},
 					core.Show{When: func() bool { return !call().Timestamp.IsZero() }, Then: func(*core.Scope) core.Node {
-						return phone.Label(func() string { return phoneSpan(cx, max(0, now().Sub(call().Timestamp))) }, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink}), colors.Faint, 1)
+						return phone.Label(func() string { return phoneSpan(cx, max(0, t.App.HostTime(now()).Sub(call().Timestamp))) }, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink}), colors.Faint, 1)
 					}},
 				}},
 				core.Show{When: func() bool { return lastLine() != "" }, Then: func(*core.Scope) core.Node {
