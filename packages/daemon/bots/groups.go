@@ -129,13 +129,6 @@ func (s *Service) ListGroups() ([]protocol.BotGroup, error) {
 // UpsertGroup creates or updates a multi-bot group, validating distinct member names,
 // routing mode, lead bot, and ensuring the shared group workspace directory exists.
 func (s *Service) UpsertGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
-	if id := g.ProjectKey(); id != "" {
-		if _, ok, err := s.deps.Store.GetProject(id); err != nil {
-			return protocol.BotGroup{}, err
-		} else if !ok {
-			return protocol.BotGroup{}, errors.New("project not found")
-		}
-	}
 	g.Name = strings.TrimSpace(g.Name)
 	if g.Name == "" {
 		return protocol.BotGroup{}, errors.New("bot group name is required")
@@ -148,6 +141,15 @@ func (s *Service) UpsertGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
 	if g.ID != "" {
 		if prev, ok, err := s.deps.Store.GetBotGroup(g.ID); err == nil && ok {
 			existing = &prev
+		}
+	}
+
+	// Only a new link needs its project. A removed project keeps its ID for when it is added again, and until then its group can still be changed.
+	if id := g.ProjectKey(); id != "" && (existing == nil || existing.ProjectKey() != id) {
+		if _, ok, err := s.deps.Store.GetProject(id); err != nil {
+			return protocol.BotGroup{}, err
+		} else if !ok {
+			return protocol.BotGroup{}, errors.New("project not found")
 		}
 	}
 

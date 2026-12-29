@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -78,6 +79,12 @@ func fileIn(roots []string, path string) (string, error) {
 	if !inside {
 		return "", fmt.Errorf("%q is outside the workspace", path)
 	}
+	// A link in the workspace can lead out of it.
+	root, _, err := realpath.OpenIn(full, roots...)
+	if err != nil {
+		return "", fmt.Errorf("%q is outside the workspace: %w", path, err)
+	}
+	_ = root.Close()
 	info, err := os.Stat(full)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("there is no file %q", path)

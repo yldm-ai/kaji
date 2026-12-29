@@ -63,9 +63,19 @@ func TestTakeFiles(t *testing.T) {
 		t.Fatalf("one file of two fields: %+v, %v", twice, err)
 	}
 
+	for link, target := range map[string]string{"out.png": outside, "in.md": plan} {
+		if err := os.Symlink(target, filepath.Join(cwd, link)); err != nil {
+			t.Skip(err)
+		}
+	}
+	if _, linked, err := takeFiles(p, map[string]string{"plan": "in.md"}, ws, cwd); err != nil || len(linked) != 1 {
+		t.Errorf("a link inside the workspace: %+v, %v", linked, err)
+	}
+
 	for name, c := range map[string]struct {
 		cwd, field, path, want string
 	}{
+		"a link out":  {cwd, "shots", "out.png", "outside the workspace"},
 		"outside":     {cwd, "plan", outside, "outside the workspace"},
 		"climbs":      {cwd, "plan", "../../key.png", "outside the workspace"},
 		"missing":     {cwd, "plan", "b.md", "there is no file"},
