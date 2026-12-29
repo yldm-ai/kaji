@@ -12,6 +12,7 @@ import (
 	"log"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-json-experiment/json/jsontext"
@@ -20,6 +21,15 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+type pooledJSONSnippetDecoder struct {
+	sr  strings.Reader
+	dec jsontext.Decoder
+}
+
+var jsonSnippetDecPool = sync.Pool{
+	New: func() any { return &pooledJSONSnippetDecoder{} },
+}
 
 // DefaultTimeout bounds one whole generation, every retry and fallback candidate included, so a stalled provider turn cannot pin a CLI child forever while large PR diffs still have time to complete.
 const DefaultTimeout = 300 * time.Second
@@ -184,6 +194,27 @@ func extractFencedJSON(text string) (string, bool) {
 	}
 }
 
+func validJSONContainerStart(s string) bool {
+	if len(s) < 2 {
+		return false
+	}
+	j := 1
+	for j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\r' || s[j] == '\n') {
+		j++
+	}
+	if j >= len(s) {
+		return false
+	}
+	next := s[j]
+	if s[0] == '{' {
+		return next == '"' || next == '}'
+	}
+	// s[0] == '['
+	return next == ']' || next == '{' || next == '[' || next == '"' ||
+		next == 't' || next == 'f' || next == 'n' || next == '-' ||
+		(next >= '0' && next <= '9')
+}
+
 func firstJSONSnippet(text string) (string, bool) {
 	src := strings.TrimSpace(text)
 	if len(src) == 0 {
@@ -192,23 +223,34 @@ func firstJSONSnippet(text string) (string, bool) {
 	if (src[0] == '{' || src[0] == '[') && gjson.Valid(src) {
 		return src, true
 	}
-	var (
-		dec jsontext.Decoder
-		sr  strings.Reader
-	)
-	for i := 0; i < len(src); i++ {
-		ch := src[i]
-		if ch != '{' && ch != '[' {
+	var pooled *pooledJSONSnippetDecoder
+	defer func() {
+		if pooled != nil {
+			pooled.sr.Reset("")
+			jsonSnippetDecPool.Put(pooled)
+		}
+	}()
+	for pos := 0; pos < len(src); {
+		idx := strings.IndexAny(src[pos:], "{[")
+		if idx < 0 {
+			return "", false
+		}
+		i := pos + idx
+		pos = i + 1
+		sub := src[i:]
+		if !validJSONContainerStart(sub) {
 			continue
 		}
-		sub := src[i:]
-		sr.Reset(sub)
-		dec.Reset(
-			&sr,
+		if pooled == nil {
+			pooled = jsonSnippetDecPool.Get().(*pooledJSONSnippetDecoder)
+		}
+		pooled.sr.Reset(sub)
+		pooled.dec.Reset(
+			&pooled.sr,
 			jsontext.AllowDuplicateNames(true),
 			jsontext.AllowInvalidUTF8(true),
 		)
-		if val, err := dec.ReadValue(); err == nil {
+		if val, err := pooled.dec.ReadValue(); err == nil {
 			return sub[:len(val)], true
 		}
 	}

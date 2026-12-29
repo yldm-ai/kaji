@@ -656,12 +656,10 @@ func isContextWindowExceeded(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return false
 	}
-	var cw *providers.ContextWindowExceededError
-	if errors.As(err, &cw) {
+	if _, ok := errors.AsType[*providers.ContextWindowExceededError](err); ok {
 		return true
 	}
-	var limit *providers.UsageLimitError
-	if errors.As(err, &limit) {
+	if _, ok := errors.AsType[*providers.UsageLimitError](err); ok {
 		return false
 	}
 	msg := err.Error()

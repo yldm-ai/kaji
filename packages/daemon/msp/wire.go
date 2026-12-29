@@ -3,12 +3,34 @@
 package msp
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"strconv"
 	"strings"
+	"sync"
+	"unicode/utf8"
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
+)
+
+type pooledStringJSONDecoder struct {
+	sr  strings.Reader
+	dec jsontext.Decoder
+}
+
+type pooledBytesJSONDecoder struct {
+	br  bytes.Reader
+	dec jsontext.Decoder
+}
+
+var (
+	mspStringDecPool = sync.Pool{New: func() any { return &pooledStringJSONDecoder{} }}
+	mspBytesDecPool  = sync.Pool{New: func() any { return &pooledBytesJSONDecoder{} }}
+
+	mspParseDecOpts   = jsonv2.JoinOptions(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+	mspVariantDecOpts = jsontext.AllowInvalidUTF8(true)
 )
 
 // Item is one timeline item of a Muse session view (item/started, item/updated, item/completed).
@@ -96,23 +118,230 @@ type ToolArgs struct {
 	URL       string `json:"url"`
 }
 
+func decodeJSONStringValue(val jsontext.Value, opts jsonv2.Options) (string, bool) {
+	if len(val) < 2 || val[0] != '"' || val[len(val)-1] != '"' {
+		return "", false
+	}
+	inner := val[1 : len(val)-1]
+	if bytes.IndexByte(inner, '\\') < 0 && utf8.Valid(inner) {
+		return string(inner), true
+	}
+	var s string
+	if jsonv2.Unmarshal(val, &s, opts) != nil {
+		return "", false
+	}
+	return s, true
+}
+
+func decodeToolArgKey(val jsontext.Value) (string, bool) {
+	switch string(val) {
+	case `"objective"`:
+		return "objective", true
+	case `"role"`:
+		return "role", true
+	case `"command"`:
+		return "command", true
+	case `"path"`:
+		return "path", true
+	case `"find"`:
+		return "find", true
+	case `"replace"`:
+		return "replace", true
+	case `"content"`:
+		return "content", true
+	case `"query"`:
+		return "query", true
+	case `"pattern"`:
+		return "pattern", true
+	case `"url"`:
+		return "url", true
+	}
+	return decodeJSONStringValue(val, mspParseDecOpts)
+}
+
 // ParseArgs decodes the item's JSON argument string.
 func (it Item) ParseArgs() (ToolArgs, map[string]any, bool) {
 	var args ToolArgs
 	if it.Args == "" {
 		return args, nil, true
 	}
-	var raw map[string]any
-	if jsonv2.Unmarshal([]byte(it.Args), &raw,
-		jsontext.AllowDuplicateNames(true),
-		jsontext.AllowInvalidUTF8(true),
-	) != nil {
+	d := mspStringDecPool.Get().(*pooledStringJSONDecoder)
+	d.sr.Reset(it.Args)
+	d.dec.Reset(&d.sr, mspParseDecOpts)
+	defer func() {
+		d.sr.Reset("")
+		mspStringDecPool.Put(d)
+	}()
+
+	tok, err := d.dec.ReadToken()
+	if err != nil {
 		return ToolArgs{}, nil, false
 	}
-	if !extractToolArgs(raw, &args) {
+	if tok.Kind() == 'n' {
+		if _, err := d.dec.ReadToken(); err != io.EOF {
+			return ToolArgs{}, nil, false
+		}
+		return args, nil, true
+	}
+	if tok.Kind() != '{' {
 		return ToolArgs{}, nil, false
+	}
+
+	raw := make(map[string]any, 6)
+	var exactMask uint16
+	needExtract := false
+	for d.dec.PeekKind() != '}' {
+		kval, err := d.dec.ReadValue()
+		if err != nil {
+			return ToolArgs{}, nil, false
+		}
+		k, ok := decodeToolArgKey(kval)
+		if !ok {
+			return ToolArgs{}, nil, false
+		}
+		if !needExtract {
+			if _, dup := raw[k]; dup {
+				needExtract = true
+			}
+		}
+		var v any
+		switch d.dec.PeekKind() {
+		case '"':
+			vval, err := d.dec.ReadValue()
+			if err != nil {
+				return ToolArgs{}, nil, false
+			}
+			s, ok := decodeJSONStringValue(vval, mspParseDecOpts)
+			if !ok {
+				return ToolArgs{}, nil, false
+			}
+			raw[k] = s
+			if !needExtract {
+				applyToolArgString(k, s, &args, &exactMask)
+			}
+			continue
+		case 'n':
+			if _, err := d.dec.ReadToken(); err != nil {
+				return ToolArgs{}, nil, false
+			}
+			raw[k] = nil
+			continue
+		case 't', 'f':
+			vtok, err := d.dec.ReadToken()
+			if err != nil {
+				return ToolArgs{}, nil, false
+			}
+			v = vtok.Bool()
+		case '0':
+			vtok, err := d.dec.ReadToken()
+			if err != nil {
+				return ToolArgs{}, nil, false
+			}
+			f, ferr := vtok.Float()
+			if ferr != nil {
+				return ToolArgs{}, nil, false
+			}
+			v = f
+		default:
+			if err := jsonv2.UnmarshalDecode(&d.dec, &v); err != nil {
+				return ToolArgs{}, nil, false
+			}
+		}
+		raw[k] = v
+		if !needExtract && isToolArgKey(k) {
+			// A non-string value for a known key fails unless overwritten by a later duplicate key.
+			needExtract = true
+		}
+	}
+	if _, err := d.dec.ReadToken(); err != nil {
+		return ToolArgs{}, nil, false
+	}
+	if _, err := d.dec.ReadToken(); err != io.EOF {
+		return ToolArgs{}, nil, false
+	}
+	if needExtract {
+		args = ToolArgs{}
+		if !extractToolArgs(raw, &args) {
+			return ToolArgs{}, nil, false
+		}
 	}
 	return args, raw, true
+}
+
+func isToolArgKey(k string) bool {
+	switch k {
+	case "objective", "role", "command", "path", "find", "replace", "content", "query", "pattern", "url":
+		return true
+	}
+	return strings.EqualFold(k, "objective") ||
+		strings.EqualFold(k, "role") ||
+		strings.EqualFold(k, "command") ||
+		strings.EqualFold(k, "path") ||
+		strings.EqualFold(k, "find") ||
+		strings.EqualFold(k, "replace") ||
+		strings.EqualFold(k, "content") ||
+		strings.EqualFold(k, "query") ||
+		strings.EqualFold(k, "pattern") ||
+		strings.EqualFold(k, "url")
+}
+
+func applyToolArgString(k, s string, args *ToolArgs, exactMask *uint16) {
+	var dst *string
+	var bit uint16
+	exact := false
+	switch k {
+	case "objective":
+		dst, bit, exact = &args.Objective, 1<<0, true
+	case "role":
+		dst, bit, exact = &args.Role, 1<<1, true
+	case "command":
+		dst, bit, exact = &args.Command, 1<<2, true
+	case "path":
+		dst, bit, exact = &args.Path, 1<<3, true
+	case "find":
+		dst, bit, exact = &args.Find, 1<<4, true
+	case "replace":
+		dst, bit, exact = &args.Replace, 1<<5, true
+	case "content":
+		dst, bit, exact = &args.Content, 1<<6, true
+	case "query":
+		dst, bit, exact = &args.Query, 1<<7, true
+	case "pattern":
+		dst, bit, exact = &args.Pattern, 1<<8, true
+	case "url":
+		dst, bit, exact = &args.URL, 1<<9, true
+	default:
+		switch {
+		case strings.EqualFold(k, "objective"):
+			dst, bit = &args.Objective, 1<<0
+		case strings.EqualFold(k, "role"):
+			dst, bit = &args.Role, 1<<1
+		case strings.EqualFold(k, "command"):
+			dst, bit = &args.Command, 1<<2
+		case strings.EqualFold(k, "path"):
+			dst, bit = &args.Path, 1<<3
+		case strings.EqualFold(k, "find"):
+			dst, bit = &args.Find, 1<<4
+		case strings.EqualFold(k, "replace"):
+			dst, bit = &args.Replace, 1<<5
+		case strings.EqualFold(k, "content"):
+			dst, bit = &args.Content, 1<<6
+		case strings.EqualFold(k, "query"):
+			dst, bit = &args.Query, 1<<7
+		case strings.EqualFold(k, "pattern"):
+			dst, bit = &args.Pattern, 1<<8
+		case strings.EqualFold(k, "url"):
+			dst, bit = &args.URL, 1<<9
+		default:
+			return
+		}
+	}
+	if exact {
+		*dst = s
+		*exactMask |= bit
+	} else if *exactMask&bit == 0 {
+		*dst = s
+	}
 }
 
 func parseSummaryIndex(s string) (int, bool) {
@@ -471,13 +700,80 @@ func IsEffort(s string) bool {
 	return false
 }
 
+func decodeEffortVariant(val jsontext.Value) (string, bool) {
+	switch string(val) {
+	case `"none"`:
+		return "none", true
+	case `"minimal"`:
+		return "minimal", true
+	case `"low"`:
+		return "low", true
+	case `"medium"`:
+		return "medium", true
+	case `"high"`:
+		return "high", true
+	case `"xhigh"`:
+		return "xhigh", true
+	case `"max"`:
+		return "max", true
+	case `"ultra"`:
+		return "ultra", true
+	}
+	return decodeJSONStringValue(val, mspVariantDecOpts)
+}
+
 // ModelVariants decodes a catalog model's reasoning effort variants; "unknown" or a malformed value yields none.
 func ModelVariants(raw json.RawMessage) []string {
 	if len(raw) == 0 {
 		return nil
 	}
-	var out []string
-	if jsonv2.Unmarshal(raw, &out, jsontext.AllowInvalidUTF8(true)) != nil {
+	d := mspBytesDecPool.Get().(*pooledBytesJSONDecoder)
+	d.br.Reset(raw)
+	d.dec.Reset(&d.br, mspVariantDecOpts)
+	defer func() {
+		d.br.Reset(nil)
+		mspBytesDecPool.Put(d)
+	}()
+
+	tok, err := d.dec.ReadToken()
+	if err != nil || tok.Kind() != '[' {
+		return nil
+	}
+	if d.dec.PeekKind() == ']' {
+		if _, err := d.dec.ReadToken(); err != nil {
+			return nil
+		}
+		if _, err := d.dec.ReadToken(); err != io.EOF {
+			return nil
+		}
+		return []string{}
+	}
+	out := make([]string, 0, 8)
+	for d.dec.PeekKind() != ']' {
+		switch d.dec.PeekKind() {
+		case '"':
+			vval, err := d.dec.ReadValue()
+			if err != nil {
+				return nil
+			}
+			s, ok := decodeEffortVariant(vval)
+			if !ok {
+				return nil
+			}
+			out = append(out, s)
+		case 'n':
+			if _, err := d.dec.ReadToken(); err != nil {
+				return nil
+			}
+			out = append(out, "")
+		default:
+			return nil
+		}
+	}
+	if _, err := d.dec.ReadToken(); err != nil {
+		return nil
+	}
+	if _, err := d.dec.ReadToken(); err != io.EOF {
 		return nil
 	}
 	return out

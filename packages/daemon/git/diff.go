@@ -1347,7 +1347,7 @@ func parseRawNumstatAndPatchZ(out string, staged bool) ([]protocol.CheckoutDiffF
 	pos := 0
 	var files []protocol.CheckoutDiffFile
 	if len(out) >= 256 {
-		files = make([]protocol.CheckoutDiffFile, 0, min(len(out)/512+1, 128))
+		files = make([]protocol.CheckoutDiffFile, 0, min(len(out)/256+1, 256))
 	}
 	records := 0
 	for pos < len(out) {

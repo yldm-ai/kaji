@@ -67,6 +67,8 @@ const (
 
 // lineMatcher abstracts fast literal search vs regexp search with identical semantics.
 type lineMatcher struct {
+	query         string
+	reOnce        sync.Once
 	re            *regexp.Regexp
 	preRe         *regexp.Regexp // multiline whole-file prefilter for safe regexes (zero false negatives on valid UTF-8)
 	preLit        *lineMatcher   // required literal substring extracted from regex AST for SIMD whole-file prefiltering
@@ -86,6 +88,15 @@ type lineMatcher struct {
 	anchorIsLetter     bool
 }
 
+func (m *lineMatcher) regex() *regexp.Regexp {
+	m.reOnce.Do(func() {
+		if m.re == nil {
+			m.re, _ = contentSearchPattern(m.query, m.caseSensitive, m.wholeWord, false)
+		}
+	})
+	return m.re
+}
+
 // asciiByteRank estimates rarity of ASCII bytes in source code (lower = rarer, better SIMD anchor).
 func asciiByteRank(b byte) int {
 	switch b {
@@ -102,18 +113,22 @@ func asciiByteRank(b byte) int {
 	}
 }
 
-func newLineMatcher(query string, caseSensitive, wholeWord, isRegex bool) (lineMatcher, string) {
-	re, regexErr := contentSearchPattern(query, caseSensitive, wholeWord, isRegex)
-	literal := !isRegex || regexErr != ""
-	m := lineMatcher{
-		re:                 re,
-		literal:            literal,
+func newLineMatcher(query string, caseSensitive, wholeWord, isRegex bool) (*lineMatcher, string) {
+	m := &lineMatcher{
+		query:              query,
 		caseSensitive:      caseSensitive,
 		wholeWord:          wholeWord,
 		hasReplacementChar: strings.ContainsRune(query, '\uFFFD'),
 		hasLineBreak:       strings.ContainsAny(query, "\r\n"),
 	}
-	if !literal {
+	var regexErr string
+	if isRegex {
+		m.re, regexErr = contentSearchPattern(query, caseSensitive, wholeWord, true)
+		m.literal = regexErr != ""
+	} else {
+		m.literal = true
+	}
+	if !m.literal {
 		// Compile a safe multiline whole-file prefilter when the regex cannot suffer false negatives
 		// from CRLF stripping or end-of-text/inline-flag interactions.
 		if !strings.Contains(query, "$") &&
@@ -135,12 +150,15 @@ func newLineMatcher(query string, caseSensitive, wholeWord, isRegex bool) (lineM
 		if reqLit, litCaseSensitive := extractRequiredRegexLiteral(query, caseSensitive); len(reqLit) >= 2 {
 			lm, _ := newLineMatcher(reqLit, litCaseSensitive, false, false)
 			if lm.fastLiteral {
-				m.preLit = &lm
+				m.preLit = lm
 			}
 		}
 		return m, regexErr
 	}
 	if len(query) == 0 {
+		if m.re == nil {
+			m.re, _ = contentSearchPattern(query, caseSensitive, wholeWord, false)
+		}
 		return m, regexErr
 	}
 	if caseSensitive {
@@ -182,6 +200,8 @@ func newLineMatcher(query string, caseSensitive, wholeWord, isRegex bool) (lineM
 		} else {
 			m.anchorHi = m.anchorLo
 		}
+	} else if m.re == nil {
+		m.re, _ = contentSearchPattern(query, caseSensitive, wholeWord, false)
 	}
 	return m, regexErr
 }
@@ -341,7 +361,7 @@ func (m *lineMatcher) matchData(data []byte, useFast bool) bool {
 	if useFast {
 		return m.indexFast(data, 0) >= 0
 	}
-	return m.re.Match(data)
+	return m.regex().Match(data)
 }
 
 // findLineLocs appends up to contentSearchMaxLineRunes non-empty match ranges on line into dst.
@@ -359,7 +379,7 @@ func (m *lineMatcher) findLineLocs(line []byte, useFast bool, dst [][2]int) [][2
 		}
 		return dst
 	}
-	rawLocs := m.re.FindAllIndex(line, contentSearchMaxLineRunes)
+	rawLocs := m.regex().FindAllIndex(line, contentSearchMaxLineRunes)
 	if len(rawLocs) == 0 {
 		return nil
 	}
@@ -483,7 +503,7 @@ func (r Reader) ContentSearch(ctx context.Context, root string, req protocol.Fil
 			remaining := limit - len(out.Matches)
 			var ms []protocol.FileContentMatch
 			var trunc bool
-			ms, trunc, buf = searchOneFile(held, files[i], &matcher, remaining, buf)
+			ms, trunc, buf = searchOneFile(held, files[i], matcher, remaining, buf)
 			if len(ms) == 0 {
 				continue
 			}
@@ -537,7 +557,7 @@ func (r Reader) ContentSearch(ctx context.Context, root string, req protocol.Fil
 					for idx := start; idx < end; idx++ {
 						var ms []protocol.FileContentMatch
 						var trunc bool
-						ms, trunc, buf = searchOneFile(held, task.batch[idx], &matcher, task.remaining, buf)
+						ms, trunc, buf = searchOneFile(held, task.batch[idx], matcher, task.remaining, buf)
 						task.results[idx] = fileResult{matches: ms, truncated: trunc}
 					}
 				}
@@ -671,7 +691,7 @@ func searchOneFile(held []heldFolder, file cachedRegularFile, matcher *lineMatch
 			return nil, false, buf
 		}
 	} else if matcher.literal {
-		if !matcher.re.Match(data) {
+		if !matcher.regex().Match(data) {
 			return nil, false, buf
 		}
 	} else if matcher.preRe != nil || matcher.preLit != nil {

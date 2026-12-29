@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
@@ -16,6 +17,13 @@ import (
 
 // backgroundOutputBytes is how much of the end of an output is read.
 const backgroundOutputBytes = 32 << 10
+
+var bgOutputReadPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, backgroundOutputBytes)
+		return &b
+	},
+}
 
 // BackgroundWorkOutput reads the end of what a background work item has written so far.
 func (m *Manager) BackgroundWorkOutput(req protocol.BackgroundWorkOutputRequest) (protocol.BackgroundWorkOutputResponse, error) {
@@ -72,10 +80,30 @@ func readFileEnd(path string, limit int64) (text string, cut bool, err error) {
 	if toRead <= 0 {
 		return "", from > 0, nil
 	}
-	raw := make([]byte, toRead)
-	n, err := io.ReadFull(io.NewSectionReader(f, from, toRead), raw)
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		err = nil
+	var (
+		raw []byte
+		bp  *[]byte
+	)
+	if toRead <= backgroundOutputBytes {
+		bp = bgOutputReadPool.Get().(*[]byte)
+		raw = (*bp)[:toRead]
+		defer bgOutputReadPool.Put(bp)
+	} else {
+		raw = make([]byte, toRead)
+	}
+	n := 0
+	for n < len(raw) {
+		nr, rerr := f.ReadAt(raw[n:], from+int64(n))
+		n += nr
+		if rerr != nil {
+			if !errors.Is(rerr, io.EOF) {
+				err = rerr
+			}
+			break
+		}
+		if nr == 0 {
+			break
+		}
 	}
 	return string(raw[:n]), from > 0, err
 }
@@ -95,16 +123,10 @@ func shownOutput(text string) string {
 	if !utf8.ValidString(text) {
 		text = strings.ToValidUTF8(text, "")
 	}
-	hasCR := strings.IndexByte(text, '\r') >= 0
-	if hasCR && strings.Contains(text, "\r\n") {
-		text = strings.ReplaceAll(text, "\r\n", "\n")
-		hasCR = strings.IndexByte(text, '\r') >= 0
-	}
 	if mayContainANSI(text) {
 		text = ansi.Strip(text)
-		hasCR = strings.IndexByte(text, '\r') >= 0
 	}
-	if !hasCR {
+	if strings.IndexByte(text, '\r') < 0 {
 		return text
 	}
 	var b strings.Builder

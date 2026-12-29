@@ -88,8 +88,11 @@ func RenderIssuePrompt(tmpl string, issue protocol.ForgeIssue) string {
 	if !strings.Contains(tmpl, "{{") {
 		return strings.TrimSpace(tmpl)
 	}
-	var ref, body string
-	refReady, bodyReady := false, false
+	var (
+		body      string
+		bodyReady bool
+		numBuf    [24]byte
+	)
 	var b strings.Builder
 	b.Grow(len(tmpl) + len(issue.Title) + len(issue.Body) + 32)
 	rest := tmpl
@@ -106,11 +109,12 @@ func RenderIssuePrompt(tmpl string, issue protocol.ForgeIssue) string {
 			b.WriteString(issue.Provider)
 			rest = rest[len("{{provider}}"):]
 		case strings.HasPrefix(rest, "{{ref}}"):
-			if !refReady {
-				ref = IssueRef(issue)
-				refReady = true
+			if issue.Identifier != "" {
+				b.WriteString(issue.Identifier)
+			} else {
+				b.WriteByte('#')
+				b.Write(strconv.AppendInt(numBuf[:0], int64(issue.Number), 10))
 			}
-			b.WriteString(ref)
 			rest = rest[len("{{ref}}"):]
 		case strings.HasPrefix(rest, "{{title}}"):
 			b.WriteString(issue.Title)
