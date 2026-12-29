@@ -391,11 +391,11 @@ func AcceptFleetHome(t *testing.T) {
 
 	app.Hover(row)
 	app.Press("id:home-done-" + checkoutID)
+	app.HoverOut()
+	app.WaitForGone(row, 3*time.Second)
 	if e.workspace(checkoutID).Archived {
 		t.Fatal("Done archived the checkout")
 	}
-	app.HoverOut()
-	app.WaitForGone(row, 3*time.Second)
 
 	// The dispatch bar's chips: session count and worktree.
 	app.Press("id:home-count")

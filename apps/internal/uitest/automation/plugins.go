@@ -4,6 +4,7 @@ package automation
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,6 +16,11 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// filledWith says whether v or something in it has the background c.
+func filledWith(v *nsgotest.View, c core.Color) bool {
+	return v.Style.Background == c || slices.ContainsFunc(v.Children, func(child *nsgotest.View) bool { return filledWith(child, c) })
+}
 
 func PluginRuntimeVisualAcceptance(t *testing.T) {
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
@@ -74,7 +80,8 @@ func PluginRuntimeVisualAcceptance(t *testing.T) {
 	app.Screenshot("plugin-runtime-02-appearance")
 	app.Press("id:settings-plugin-theme-select")
 	app.Press("text:Dusk · Deploy Helper")
-	app.WaitFor("text:Dusk · Deploy Helper", 3*time.Second)
+	// The open list shows the name as well, so Dusk's dark surface on the page says that the theme applies.
+	app.WaitUntil(3*time.Second, func() bool { return filledWith(app.Find("id:screen-settings"), core.RGB(0x1e1a2b)) })
 	app.Press("id:settings-nav-plugins")
 	app.WaitFor("id:plugin-global-switch", 5*time.Second)
 	app.Screenshot("plugin-runtime-06-theme-applied")

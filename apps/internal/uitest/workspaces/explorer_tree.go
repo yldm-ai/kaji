@@ -151,9 +151,9 @@ func PhoneFilesAreReadOnly(t *testing.T) {
 	app.WaitFor("id:explorer-menu-cart.go", 8*time.Second)
 	app.Press("id:explorer-menu-cart.go")
 	app.WaitFor("id:explorer-copy-path", 3*time.Second)
-	for _, id := range []string{"explorer-new", "explorer-rename", "explorer-duplicate", "explorer-delete"} {
-		if app.Exists("id:" + id) {
-			t.Errorf("the phone's files offer %s", id)
+	for _, text := range []string{"New file", "New folder", "Rename", "Duplicate", "Cut", "Paste", "Delete"} {
+		if app.Exists("id:explorer-menu >> text:" + text) {
+			t.Errorf("the phone's files offer %s", text)
 		}
 	}
 	app.Settle()

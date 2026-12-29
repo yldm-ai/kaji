@@ -216,15 +216,19 @@ func AcceptBots(t *testing.T) {
 	app.WaitFor("id:bot-suggestions-section >> text:Accept >> nth=0", 60*time.Second)
 	app.Settle()
 	app.Screenshot("accept-bots/05b-bot-home-looking-around")
-	// One bot's scan must not mark another bot's Look Around busy.
+	app.WaitUntil(60*time.Second, func() bool { return !app.Exists("id:bot-look-around-btn >> role:progressbar") })
+	// One bot's scan must not mark another bot's Look Around busy. The demo's own pass may end before the other bot shows, so this one is held.
+	app.Post(func() { st.Bots.LookAroundBotIDs.Set([]string{prBot.ID}) })
+	app.WaitFor("id:bot-look-around-btn >> role:progressbar", 5*time.Second)
 	app.Press("id:sidebar-bot-captain")
 	app.WaitFor("id:bot-header >> text:Release Captain", 5*time.Second)
+	app.WaitFor("id:bot-look-around-btn", 5*time.Second)
 	if app.Exists("id:bot-look-around-btn >> role:progressbar") {
 		t.Fatal("Look Around of @pr-review shows as busy on @captain")
 	}
+	app.Post(func() { st.Bots.LookAroundBotIDs.Set(nil) })
 	app.Press("id:sidebar-bot-pr-review")
 	app.WaitFor("id:bot-header >> text:Pull request review", 5*time.Second)
-	app.WaitUntil(60*time.Second, func() bool { return !app.Exists("id:bot-look-around-btn >> role:progressbar") })
 	sugs, err := cl.ListBotSuggestions(ctx, prBot.ID, false)
 	if err != nil || len(sugs) == 0 {
 		t.Fatalf("look around produced no suggestions: %v", err)

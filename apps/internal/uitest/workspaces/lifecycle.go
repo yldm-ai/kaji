@@ -56,6 +56,7 @@ func NewWorkspaceCreationProgress(t *testing.T) {
 	fixture.ChooseNewWorkspaceProvider(app, "Kaji Demo Agent")
 	app.Type("id:new-ws-prompt", "Summarize the demo files")
 	app.Press("id:new-ws-submit")
+	app.WaitFor("id:new-ws-submit >> text:Creating workspace…", 3*time.Second)
 	app.Screenshot("44-desktop-new-workspace-creating")
 
 	// The keyed creation completes, closes the dialog, and selects the new workspace with its session.

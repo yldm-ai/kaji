@@ -139,7 +139,11 @@ func MobileSettingsPages(t *testing.T) {
 	app.WaitFor("id:settings-page-appearance", 3*time.Second)
 	app.Settle()
 	app.Screenshot("settings/phone-appearance")
+	// The app starts dark, so only light and back shows that a choice takes effect.
+	app.Press("id:theme-choice-light")
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.AppearancePref.GetUntracked() == "light" })
 	app.Press("id:theme-choice-dark")
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.AppearancePref.GetUntracked() == "dark" })
 	// The code size has no name of its own and still opens its own page.
 	app.Press("id:settings-row-appearance.code-size-choice")
 	app.WaitFor("id:settings-choice >> text:12 pt", 3*time.Second)

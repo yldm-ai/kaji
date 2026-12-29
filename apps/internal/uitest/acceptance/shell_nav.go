@@ -349,13 +349,11 @@ func AcceptShellNavigation(t *testing.T) {
 		t.Fatalf("quit with no running sessions was held (%d quits)", app.Quits)
 	}
 
-	// 12. A narrow window is still the desktop: it has none of the phone's tabs, and widening it brings the sidebar back.
-	app.Resize(420, 820)
+	// 12. The smallest window that the desktop allows still has the sidebar beside Home.
+	app.Resize(808, 820)
 	app.Key("mod+8")
 	app.WaitFor("id:home-dispatch-bar", 3*time.Second)
-	if app.Exists("id:tabbar") {
-		t.Fatal("a narrow window shows the phone's tabs")
-	}
+	app.WaitFor("id:left-sidebar", 3*time.Second)
 	app.Settle()
 	app.Screenshot("shell-nav/16-narrow")
 	app.Resize(1280, 820)
