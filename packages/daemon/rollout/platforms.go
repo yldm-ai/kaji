@@ -4,7 +4,6 @@ package rollout
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
@@ -36,7 +36,7 @@ type Fleet struct {
 func (f Fleet) Platforms(ctx context.Context, hosts []protocol.ConnectedHost) []string {
 	path := filepath.Join(f.Dir, "platforms.json")
 	known := map[string]string{}
-	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &known) != nil {
+	if data, err := os.ReadFile(path); err == nil && jsonv2.Unmarshal(data, &known, rolloutJSONUnmarshalOpts) != nil {
 		known = map[string]string{}
 	}
 	before := maps.Clone(known)

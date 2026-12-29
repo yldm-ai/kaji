@@ -3,13 +3,14 @@
 package service
 
 import (
-	"encoding/json"
 	"encoding/xml"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 )
@@ -116,6 +117,14 @@ type shownHome struct {
 	Home string `json:"home"`
 }
 
+var (
+	serviceJSONMarshalOpts   = jsonv1.DefaultOptionsV1()
+	serviceJSONUnmarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsonv1.ReportErrorsWithLegacySemantics(false),
+	)
+)
+
 // PublishShownHome records that the desktop app pid, whose own home is own, shows the daemon of home; "" that it shows its own.
 func PublishShownHome(own string, pid int, home string) error {
 	path := filepath.Join(own, shownHomeFile)
@@ -125,7 +134,8 @@ func PublishShownHome(own string, pid int, home string) error {
 		}
 		return nil
 	}
-	b, err := json.Marshal(shownHome{PID: pid, Home: home})
+	sh := shownHome{PID: pid, Home: home}
+	b, err := jsonv2.Marshal(&sh, serviceJSONMarshalOpts)
 	if err != nil {
 		return err
 	}
@@ -142,7 +152,7 @@ func ShownHome(own string, pid int) string {
 		return own
 	}
 	var rec shownHome
-	if json.Unmarshal(b, &rec) != nil || rec.PID != pid || rec.Home == "" {
+	if jsonv2.Unmarshal(b, &rec, serviceJSONUnmarshalOpts) != nil || rec.PID != pid || rec.Home == "" {
 		return own
 	}
 	return rec.Home

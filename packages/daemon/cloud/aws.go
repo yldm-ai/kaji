@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -21,6 +20,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/pricing"
 	pricingtypes "github.com/aws/aws-sdk-go-v2/service/pricing/types"
 	"github.com/aws/smithy-go"
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -136,7 +136,7 @@ func (a awsCloud) price(ctx context.Context, s protocol.CloudNodeSpec) protocol.
 				} `json:"OnDemand"`
 			} `json:"terms"`
 		}
-		if json.Unmarshal([]byte(item), &product) != nil {
+		if jsonv2.Unmarshal([]byte(item), &product, cloudJSONUnmarshalOpts) != nil {
 			continue
 		}
 		for _, term := range product.Terms.OnDemand {

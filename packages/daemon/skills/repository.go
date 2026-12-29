@@ -5,7 +5,6 @@ package skills
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +21,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/frontmatter"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
@@ -898,7 +898,7 @@ func (m *Manager) loadRepositorySkills() ([]protocol.RepositorySkill, error) {
 		return nil, err
 	}
 	f := repositorySkillsFile{Skills: []protocol.RepositorySkill{}}
-	if err := json.Unmarshal(b, &f); err != nil {
+	if err := jsonv2.Unmarshal(b, &f, skillsJSONUnmarshalOpts); err != nil {
 		return nil, fmt.Errorf("read the list of skills from repositories: %w", err)
 	}
 	m.repoSkillsCached = true
@@ -914,7 +914,8 @@ func (m *Manager) storeRepositorySkills(list []protocol.RepositorySkill) error {
 		list[i].Edited = false
 	}
 	slices.SortFunc(list, func(a, b protocol.RepositorySkill) int { return strings.Compare(a.Name, b.Name) })
-	b, err := json.MarshalIndent(repositorySkillsFile{Skills: list}, "", "  ")
+	rf := repositorySkillsFile{Skills: list}
+	b, err := jsonv2.Marshal(&rf, skillsJSONIndentOpts)
 	if err != nil {
 		return err
 	}

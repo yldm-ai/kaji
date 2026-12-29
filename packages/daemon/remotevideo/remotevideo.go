@@ -5,7 +5,6 @@ package remotevideo
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 	"github.com/xtaci/smux"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -29,6 +30,12 @@ var (
 	// linger is how long a worker without a session waits for the next one, as of a client that connects again.
 	linger = 15 * time.Second
 )
+
+var resultDecPool = sync.Pool{
+	New: func() any {
+		return jsontext.NewDecoder(strings.NewReader(""))
+	},
+}
 
 // ended is what a session ended with.
 type ended struct {
@@ -61,6 +68,7 @@ func Serve(conn io.ReadWriteCloser, session func(context.Context, io.ReadWriteCl
 		running sync.WaitGroup
 		mu      sync.Mutex
 	)
+	enc := jsontext.NewEncoder(results)
 	defer func() {
 		cancel()
 		over := make(chan struct{})
@@ -85,7 +93,7 @@ func Serve(conn io.ReadWriteCloser, session func(context.Context, io.ReadWriteCl
 				end.Reason = err.Error()
 			}
 			mu.Lock()
-			_ = json.NewEncoder(results).Encode(end)
+			_ = jsonv2.MarshalEncode(enc, &end)
 			mu.Unlock()
 			_ = st.Close()
 		})
@@ -315,10 +323,15 @@ func (w *worker) sessions() int {
 }
 
 func (w *worker) readResults(r io.Reader) {
-	dec := json.NewDecoder(r)
+	dec := resultDecPool.Get().(*jsontext.Decoder)
+	dec.Reset(r)
+	defer func() {
+		dec.Reset(strings.NewReader(""))
+		resultDecPool.Put(dec)
+	}()
 	for {
 		var end ended
-		if dec.Decode(&end) != nil {
+		if jsonv2.UnmarshalDecode(dec, &end) != nil {
 			return
 		}
 		w.mu.Lock()

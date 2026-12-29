@@ -4,7 +4,6 @@ package selfupdate
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"math/rand/v2"
@@ -13,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -66,7 +66,7 @@ func (u *Updater) recordPath() string { return filepath.Join(u.Home, "auto-updat
 func (u *Updater) lastAttempt() (attempt, bool) {
 	var a attempt
 	data, err := os.ReadFile(u.recordPath())
-	if err != nil || json.Unmarshal(data, &a) != nil {
+	if err != nil || jsonv2.Unmarshal(data, &a, selfupdateJSONUnmarshalOpts) != nil {
 		return attempt{}, false
 	}
 	return a, true

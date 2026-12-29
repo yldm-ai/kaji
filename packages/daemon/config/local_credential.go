@@ -6,13 +6,14 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/json"
 	"net"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+
+	jsonv2 "github.com/go-json-experiment/json"
 )
 
 // localCredentialFile holds a random per-run owner token readable only by the daemon's user (0600). Local clients (desktop app, CLI, provider hooks) present it instead of the daemon password, mirroring Paseo's local-credential.ts.
@@ -146,7 +147,7 @@ func ReadLocalCredentialForTarget(homeDir, target string) string {
 			return ""
 		}
 		var rec PIDRecord
-		if err := json.Unmarshal(b, &rec); err == nil && rec.ListenAddr != "" {
+		if err := jsonv2.Unmarshal(b, &rec, configJSONUnmarshalOpts); err == nil && rec.ListenAddr != "" {
 			listening = normalizeLoopbackTarget(rec.ListenAddr)
 		}
 		pidTargetMu.Lock()

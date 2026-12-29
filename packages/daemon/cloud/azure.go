@@ -7,7 +7,6 @@ import (
 	"context"
 	_ "embed"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -21,6 +20,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v8"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -143,7 +143,7 @@ func (a azureCloud) price(ctx context.Context, s protocol.CloudNodeSpec) protoco
 	if resp.StatusCode != http.StatusOK {
 		return unknownPrice("the Azure price list could not be read", errors.New(resp.Status))
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+	if err := jsonv2.UnmarshalRead(resp.Body, &list, cloudJSONUnmarshalOpts); err != nil {
 		return unknownPrice("the Azure price list could not be read", err)
 	}
 	for _, i := range list.Items {
@@ -160,7 +160,7 @@ func (a azureCloud) Create(ctx context.Context, r Request) error {
 		return err
 	}
 	var template map[string]any
-	if err := json.Unmarshal(azureTemplate, &template); err != nil {
+	if err := jsonv2.Unmarshal(azureTemplate, &template, cloudJSONUnmarshalOpts); err != nil {
 		return err
 	}
 	zones := []string{}

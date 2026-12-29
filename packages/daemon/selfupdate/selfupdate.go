@@ -9,7 +9,6 @@ package selfupdate
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -19,6 +18,8 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/scripts"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -57,10 +58,18 @@ type Record struct {
 
 func recordPath(home string) string { return filepath.Join(home, "daemon-rollout.json") }
 
+var (
+	selfupdateJSONMarshalOpts   = jsonv1.DefaultOptionsV1()
+	selfupdateJSONUnmarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsonv1.ReportErrorsWithLegacySemantics(false),
+	)
+)
+
 // LoadRecord returns the record of home, which is empty when nothing was replaced yet.
 func LoadRecord(home string) Record {
 	var r Record
-	if data, err := os.ReadFile(recordPath(home)); err == nil && json.Unmarshal(data, &r) != nil {
+	if data, err := os.ReadFile(recordPath(home)); err == nil && jsonv2.Unmarshal(data, &r, selfupdateJSONUnmarshalOpts) != nil {
 		return Record{}
 	}
 	return r
@@ -317,7 +326,7 @@ func Offered(home string) (target devrelease.DaemonTarget, err error) {
 		return target, errors.New("no build was delivered to this computer; `kaji rollout` does that")
 	}
 	if err == nil {
-		err = json.Unmarshal(data, &target)
+		err = jsonv2.Unmarshal(data, &target, selfupdateJSONUnmarshalOpts)
 	}
 	if err != nil {
 		return target, err

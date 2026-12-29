@@ -5,7 +5,6 @@ package scripts
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -22,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
@@ -429,7 +429,7 @@ func discoverUncached(cwd string, paths []string, sigs []fileSig) ([]protocol.Sc
 			var cfg struct {
 				Scripts map[string]any `json:"scripts"`
 			}
-			if json.Unmarshal(b, &cfg) == nil && len(cfg.Scripts) > 0 {
+			if jsonv2.Unmarshal(b, &cfg, scriptsJSONUnmarshalOpts) == nil && len(cfg.Scripts) > 0 {
 				var out []protocol.ScriptConfig
 				for name, raw := range cfg.Scripts {
 					switch v := raw.(type) {

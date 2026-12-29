@@ -9,7 +9,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -24,6 +23,8 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -134,6 +135,14 @@ func (n *Node) keyFile(repo string) string {
 	return filepath.Join(n.o.Dir, "keys", strings.ToLower(strings.ReplaceAll(repo, "/", "+")))
 }
 
+var (
+	nodecredsJSONMarshalOpts   = jsonv1.DefaultOptionsV1()
+	nodecredsJSONUnmarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsonv1.ReportErrorsWithLegacySemantics(false),
+	)
+)
+
 func (n *Node) load() (held, error) {
 	var h held
 	b, err := os.ReadFile(n.stateFile())
@@ -143,7 +152,7 @@ func (n *Node) load() (held, error) {
 	if err != nil {
 		return h, err
 	}
-	if err := json.Unmarshal(b, &h); err != nil {
+	if err := jsonv2.Unmarshal(b, &h, nodecredsJSONUnmarshalOpts); err != nil {
 		return h, err
 	}
 	n.settle(&h)
@@ -195,7 +204,7 @@ func (n *Node) write(h *held, entry, sum, path string, content []byte) error {
 }
 
 func (n *Node) save(h held) error {
-	b, err := json.Marshal(h)
+	b, err := jsonv2.Marshal(&h, nodecredsJSONMarshalOpts)
 	if err != nil {
 		return err
 	}
@@ -218,7 +227,7 @@ func (n *Node) everyAPI(h held) (key string, own bool, err error) {
 		AccessToken string `json:"access_token"`
 		RelayKey    string `json:"relay_key"`
 	}
-	if json.Unmarshal(b, &file) != nil {
+	if jsonv2.Unmarshal(b, &file, nodecredsJSONUnmarshalOpts) != nil {
 		return "", true, nil
 	}
 	if file.AccessToken == "" && file.RelayKey == "" && h.EveryAPI != "" {
@@ -398,7 +407,11 @@ func (n *Node) Install(ctx context.Context, req protocol.NodeInstallRequest) err
 			return errors.Join(errors.New("the user of this computer signed in to EveryAPI"), err)
 		}
 		// Only the key: with it the CLI uses models, and cannot manage the account.
-		b, err := json.Marshal(map[string]string{"api_base": k.Gateway, "relay_key": k.Key})
+		creds := struct {
+			APIBase  string `json:"api_base"`
+			RelayKey string `json:"relay_key"`
+		}{APIBase: k.Gateway, RelayKey: k.Key}
+		b, err := jsonv2.Marshal(&creds, nodecredsJSONMarshalOpts)
 		if err != nil {
 			return err
 		}

@@ -3,11 +3,14 @@
 package canvas
 
 import (
-	"encoding/json"
+	"bytes"
 	"errors"
 	"fmt"
 	"sync"
 	"time"
+
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 )
 
 const (
@@ -96,7 +99,7 @@ func (b *Boards) get(sessionID string) (*hosted, error) {
 		return nil, ErrNone
 	}
 	var f Frame
-	if err := json.Unmarshal(data, &f); err != nil {
+	if err := jsonv2.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("the saved canvas cannot be read: %w", err)
 	}
 	h := &hosted{Board: restore(f), painters: map[string]*Worker{}}
@@ -104,10 +107,41 @@ func (b *Boards) get(sessionID string) (*hosted, error) {
 	return h, nil
 }
 
+type canvasEncBuf struct {
+	buf   bytes.Buffer
+	enc   *jsontext.Encoder
+	frame Frame
+}
+
+var canvasEncPool = sync.Pool{
+	New: func() any {
+		p := &canvasEncBuf{}
+		p.buf.Grow(16 * 1024)
+		p.enc = jsontext.NewEncoder(&p.buf)
+		return p
+	},
+}
+
 func (b *Boards) save(sessionID string, h *hosted) error {
-	data, err := json.Marshal(h.Whole())
+	pb := canvasEncPool.Get().(*canvasEncBuf)
+	pb.buf.Reset()
+	pb.frame = h.Whole()
+	pb.enc.Reset(&pb.buf)
+	err := jsonv2.MarshalEncode(pb.enc, &pb.frame)
+	pb.frame = Frame{}
 	if err != nil {
+		if pb.buf.Cap() <= 2<<20 {
+			canvasEncPool.Put(pb)
+		}
 		return err
+	}
+	raw := pb.buf.Bytes()
+	if len(raw) > 0 && raw[len(raw)-1] == '\n' {
+		raw = raw[:len(raw)-1]
+	}
+	data := bytes.Clone(raw)
+	if pb.buf.Cap() <= 2<<20 {
+		canvasEncPool.Put(pb)
 	}
 	return b.store.SaveCanvas(sessionID, data)
 }

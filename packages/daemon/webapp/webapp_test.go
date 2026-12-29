@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -25,6 +26,7 @@ import (
 
 // release is what the fake release offers, and how often its archive was downloaded.
 type release struct {
+	mu        sync.Mutex
 	app       backendrelease.WebApp
 	err       error
 	files     map[string]string
@@ -52,10 +54,18 @@ func newTest(t *testing.T, home, version string, r *release) *App {
 		if asked != version {
 			t.Errorf("asked for release %q", asked)
 		}
+		r.mu.Lock()
+		defer r.mu.Unlock()
 		return r.app, r.err
 	}
 	a.fetch = func(_ context.Context, _ backendrelease.WebApp, dir string) (string, error) {
+		r.mu.Lock()
 		r.downloads++
+		files := make(map[string]string, len(r.files))
+		for k, v := range r.files {
+			files[k] = v
+		}
+		r.mu.Unlock()
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return "", err
 		}
@@ -65,7 +75,7 @@ func newTest(t *testing.T, home, version string, r *release) *App {
 		}
 		defer f.Close()
 		z := zip.NewWriter(f)
-		for name, text := range r.files {
+		for name, text := range files {
 			w, err := z.Create(name)
 			if err != nil {
 				return "", err
@@ -170,7 +180,9 @@ func TestKeepsTheOneThatFits(t *testing.T) {
 		}
 		// It comes later.
 		later := build("1.1.0.0")
+		none.mu.Lock()
 		none.app, none.err, none.files = later.app, nil, later.files
+		none.mu.Unlock()
 		time.Sleep(firstRetry + time.Second)
 		synctest.Wait()
 		if got := b.Status(); got != (protocol.WebUIStatus{State: protocol.WebUIReady, Version: "1.1.0.0"}) {
@@ -211,8 +223,10 @@ func TestTriesAgainAfterAnError(t *testing.T) {
 		if got := a.Status(); got.State != protocol.WebUIFailed || got.Error != "no network" {
 			t.Fatalf("status %+v", got)
 		}
+		r.mu.Lock()
 		r.err = nil
 		r.files["../outside"] = "x"
+		r.mu.Unlock()
 		time.Sleep(firstRetry + time.Second)
 		synctest.Wait()
 		if got := a.Status(); got.State != protocol.WebUIFailed || !strings.Contains(got.Error, "unexpected path") && !strings.Contains(got.Error, "insecure") {
@@ -221,7 +235,9 @@ func TestTriesAgainAfterAnError(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(home, "outside")); err == nil {
 			t.Fatal("wrote outside the folder")
 		}
+		r.mu.Lock()
 		delete(r.files, "../outside")
+		r.mu.Unlock()
 		time.Sleep(2*firstRetry + time.Second)
 		synctest.Wait()
 		if got := a.Status(); got.State != protocol.WebUIReady || got.Error != "" {
