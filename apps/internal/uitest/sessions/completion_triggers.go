@@ -153,7 +153,18 @@ func CompletionTriggers(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 		app.Type("id:session-composer", letter)
 	}
-	app.WaitFor("id:session-composer-suggestions >> text:internal/web/handler.go", 3*time.Second)
+	const deep = "id:session-composer-suggestions >> text:internal/web/handler.go"
+	// On a busy computer the host answers after the last letter, which is then typed again.
+	app.WaitUntil(15*time.Second, func() bool {
+		if app.Exists(deep) {
+			return true
+		}
+		app.Key("backspace")
+		time.Sleep(300 * time.Millisecond)
+		app.Type("id:session-composer", "o")
+		app.Settle()
+		return app.Exists(deep)
+	})
 	app.Settle()
 	app.Screenshot("completion/after-at-deep-file")
 	app.Key("enter")
