@@ -430,7 +430,7 @@ func observedPhase(snap protocol.SessionSnapshot) string {
 func (d *Daemon) askedNeeds(snap protocol.SessionSnapshot) []protocol.ControlNeed {
 	var out []protocol.ControlNeed
 	add := func(id, kind string, since time.Time, routine bool, req *protocol.ControlRequest, text ...string) {
-		out = append(out, protocol.ControlNeed{RequestID: id, Request: req, SessionNeed: protocol.SessionNeed{Kind: kind, Routine: routine, Text: protocol.PreviewText(redactDiagnostic(d.secretRedactor(snap.WorkspaceID).Redact(cmp.Or(text...)))), Since: since.UTC()}})
+		out = append(out, protocol.ControlNeed{RequestID: id, Request: req, SessionNeed: protocol.SessionNeed{Kind: kind, Routine: routine, Text: protocol.PreviewText(redactDiagnostic(d.sessionRedactor(snap).Redact(cmp.Or(text...)))), Since: since.UTC()}})
 	}
 	for _, p := range snap.PendingPermissions {
 		tool := protocol.ToolLabel(p.ToolName)

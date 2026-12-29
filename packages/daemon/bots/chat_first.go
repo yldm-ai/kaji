@@ -220,7 +220,7 @@ func (s *Service) WriteChat(ctx context.Context, req protocol.BotChatSendRequest
 			return fmt.Errorf("the files hold more than %s", protocol.FormatBytes(protocol.MaxBotChatFileBytes))
 		case len(f.Data) == 0:
 			return fmt.Errorf("%s is empty", name)
-		case s.holdsSecret("", f.Data):
+		case s.holdsSecret(protocol.SessionSnapshot{}, f.Data):
 			return fmt.Errorf("%s holds a saved secret", name)
 		}
 		files = append(files, chatapp.Upload{Name: name, Data: maskedFile(f.Data)})
@@ -228,7 +228,7 @@ func (s *Service) WriteChat(ctx context.Context, req protocol.BotChatSendRequest
 	if len(files) > chatFiles {
 		return fmt.Errorf("a message has at most %d files", chatFiles)
 	}
-	return s.writeChat(ctx, req.Address, "", req.Text, files)
+	return s.writeChat(ctx, req.Address, protocol.SessionSnapshot{}, req.Text, files)
 }
 
 // DeliverRun writes what a scheduled run answered to a chat, with the files that the answer links in the outbox.
@@ -253,12 +253,12 @@ func (s *Service) DeliverRun(ctx context.Context, address string, run protocol.S
 		files = append(files, file)
 	}
 	if text != "" || len(files) > 0 {
-		missing = append(missing, s.writeChat(ctx, address, run.WorkspaceID, text, files))
+		missing = append(missing, s.writeChat(ctx, address, run, text, files))
 	}
 	return errors.Join(missing...)
 }
 
-func (s *Service) writeChat(ctx context.Context, address, workspaceID, text string, files []chatapp.Upload) error {
+func (s *Service) writeChat(ctx context.Context, address string, from protocol.SessionSnapshot, text string, files []chatapp.Upload) error {
 	if text = strings.TrimSpace(text); text == "" && len(files) == 0 {
 		return errors.New("there is nothing to send")
 	}
@@ -275,10 +275,7 @@ func (s *Service) writeChat(ctx context.Context, address, workspaceID, text stri
 	if s.deps.Admit != nil && !s.deps.Admit("chat:"+address) {
 		return errors.New("too many messages to this chat at once")
 	}
-	if s.deps.RedactOutput != nil {
-		text = s.deps.RedactOutput(workspaceID, text)
-	}
-	text = protocol.MaskKeys(text)
+	text = protocol.MaskKeys(s.withoutSecrets(from, text))
 	to := chatapp.Address{Chat: c.Chat, Thread: c.Thread}
 	ctx, cancel := context.WithTimeout(ctx, chatSendLimit)
 	defer cancel()
@@ -300,12 +297,12 @@ func (s *Service) writeChat(ctx context.Context, address, workspaceID, text stri
 }
 
 // holdsSecret reports whether a text file holds a saved secret. An answer in words has it masked.
-func (s *Service) holdsSecret(workspaceID string, data []byte) bool {
-	if s.deps.RedactOutput == nil || !utf8.Valid(data) {
+func (s *Service) holdsSecret(a protocol.SessionSnapshot, data []byte) bool {
+	if !utf8.Valid(data) {
 		return false
 	}
 	text := string(data)
-	return s.deps.RedactOutput(workspaceID, text) != text
+	return s.withoutSecrets(a, text) != text
 }
 
 // maskedFile masks the access keys in a text file, as in an answer. What a document or an archive packs is not looked into.

@@ -335,7 +335,7 @@ func TestSecretInACompactionsSummaryStaysMasked(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				p := newStreamProbe(t)
 				p.mgr.SetSecretSource(briefSecrets{"API_TOKEN": value})
-				p.sink.red = p.mgr.redactorFor("")
+				p.sink.red = p.mgr.redactorFor(protocol.SessionSnapshot{})
 				end(p)
 				rows, err := p.mgr.store.TurnRows(p.sink.sessionID, "turn-1")
 				if err != nil || len(rows) != 1 || rows[0].Item.Compaction.Kept != want {

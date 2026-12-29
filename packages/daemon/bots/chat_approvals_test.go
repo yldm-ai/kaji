@@ -346,7 +346,9 @@ func TestLaterQuestionsHideSecrets(t *testing.T) {
 		}
 		return "Done."
 	})
-	f.svc.deps.RedactOutput = func(_, out string) string { return strings.ReplaceAll(out, "s3cret", "[filtered]") }
+	f.svc.deps.RedactSession = func(_ protocol.SessionSnapshot, out string) string {
+		return strings.ReplaceAll(out, "s3cret", "[filtered]")
+	}
 	tg.write(7, 7, "set it up")
 	code := waitsInChat(t, tg, "Use [filtered] now?")
 	tg.write(7, 7, "/answer "+code+" yes")

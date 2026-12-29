@@ -237,7 +237,7 @@ func (s *Store) ListBots() ([]protocol.Bot, error) {
 	if s.stmts != nil && s.stmts.listBots != nil {
 		rows, err = s.stmts.listBots.Query()
 	} else {
-		rows, err = db.Query(`SELECT data FROM bots ORDER BY updated_at DESC`)
+		rows, err = db.Query(`SELECT id, data FROM bots ORDER BY updated_at DESC`)
 	}
 	if err != nil {
 		return nil, err
@@ -246,8 +246,8 @@ func (s *Store) ListBots() ([]protocol.Bot, error) {
 	bp := getStoreJSONDecScratch()
 	defer putStoreJSONDecScratch(bp)
 	out := make([]protocol.Bot, 0, 16)
-	var raw string
-	scanArgs := []any{&raw}
+	var id, raw string
+	scanArgs := []any{&id, &raw}
 	for rows.Next() {
 		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
@@ -255,6 +255,7 @@ func (s *Store) ListBots() ([]protocol.Bot, error) {
 		out = append(out, protocol.Bot{})
 		if err := unmarshalStoreJSONStringWith(bp, raw, &out[len(out)-1]); err != nil {
 			out = out[:len(out)-1]
+			s.tellUnreadable("bots", id, err)
 			continue
 		}
 	}
@@ -603,7 +604,7 @@ func (s *Store) ListBotItems(req protocol.BotItemListRequest) ([]protocol.BotIte
 			clauses = append(clauses, "status != ?")
 			args = append(args, string(protocol.BotItemClosed))
 		}
-		query := `SELECT data FROM bot_items`
+		query := `SELECT id, data FROM bot_items`
 		if len(clauses) > 0 {
 			query += ` WHERE ` + strings.Join(clauses, " AND ")
 		}
@@ -616,13 +617,14 @@ func (s *Store) ListBotItems(req protocol.BotItemListRequest) ([]protocol.BotIte
 	defer rows.Close()
 	out := make([]protocol.BotItem, 0, 32)
 	var cached []cachedBotItem
-	var raw sql.RawBytes
+	var id, raw sql.RawBytes
 	for rows.Next() {
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
 		var item protocol.BotItem
 		if err := json.Unmarshal(raw, &item); err != nil {
+			s.tellUnreadable("bot_items", string(id), err)
 			continue
 		}
 		out = append(out, item)
@@ -733,13 +735,13 @@ func (s *Store) ListBotSuggestions(botID string, includeResolved bool) ([]protoc
 		if s.stmts != nil && s.stmts.listBotSugsAll != nil {
 			rows, err = s.stmts.listBotSugsAll.Query(botID)
 		} else {
-			rows, err = s.roDB().Query(`SELECT data FROM bot_suggestions WHERE bot_id = ? ORDER BY updated_at DESC`, botID)
+			rows, err = s.roDB().Query(`SELECT id, data FROM bot_suggestions WHERE bot_id = ? ORDER BY updated_at DESC`, botID)
 		}
 	} else {
 		if s.stmts != nil && s.stmts.listBotSugsOpen != nil {
 			rows, err = s.stmts.listBotSugsOpen.Query(botID)
 		} else {
-			rows, err = s.roDB().Query(`SELECT data FROM bot_suggestions WHERE bot_id = ? AND status = ? ORDER BY updated_at DESC`, botID, string(protocol.BotSuggestionOpen))
+			rows, err = s.roDB().Query(`SELECT id, data FROM bot_suggestions WHERE bot_id = ? AND status = ? ORDER BY updated_at DESC`, botID, string(protocol.BotSuggestionOpen))
 		}
 	}
 	if err != nil {
@@ -747,13 +749,14 @@ func (s *Store) ListBotSuggestions(botID string, includeResolved bool) ([]protoc
 	}
 	defer rows.Close()
 	out := make([]protocol.BotSuggestion, 0)
-	var raw sql.RawBytes
+	var id, raw sql.RawBytes
 	for rows.Next() {
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
 		var sug protocol.BotSuggestion
 		if err := json.Unmarshal(raw, &sug); err != nil {
+			s.tellUnreadable("bot_suggestions", string(id), err)
 			continue
 		}
 		out = append(out, sug)
@@ -860,19 +863,20 @@ func (s *Store) getBotGroup(db *sql.DB, id string) (protocol.BotGroup, bool, err
 }
 
 func (s *Store) ListBotGroups() ([]protocol.BotGroup, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM bot_groups ORDER BY updated_at DESC`)
+	rows, err := s.roDB().Query(`SELECT id, data FROM bot_groups ORDER BY updated_at DESC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := make([]protocol.BotGroup, 0)
 	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
+		var id, raw []byte
+		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
 		var g protocol.BotGroup
 		if err := json.Unmarshal(raw, &g); err != nil {
+			s.tellUnreadable("bot_groups", string(id), err)
 			continue
 		}
 		out = append(out, g)
@@ -919,7 +923,7 @@ func (s *Store) ListBotGroupMessages(groupID string, limit int) ([]protocol.BotG
 		limit = 200
 	}
 	rows, err := s.roDB().Query(
-		`SELECT data FROM (SELECT data, created_at FROM bot_group_messages WHERE group_id = ? ORDER BY created_at DESC LIMIT ?) ORDER BY created_at ASC`,
+		`SELECT id, data FROM (SELECT id, data, created_at FROM bot_group_messages WHERE group_id = ? ORDER BY created_at DESC LIMIT ?) ORDER BY created_at ASC`,
 		groupID, limit,
 	)
 	if err != nil {
@@ -928,12 +932,13 @@ func (s *Store) ListBotGroupMessages(groupID string, limit int) ([]protocol.BotG
 	defer rows.Close()
 	out := make([]protocol.BotGroupMessage, 0)
 	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
+		var id, raw []byte
+		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
 		var m protocol.BotGroupMessage
 		if err := json.Unmarshal(raw, &m); err != nil {
+			s.tellUnreadable("bot_group_messages", string(id), err)
 			continue
 		}
 		out = append(out, m)
@@ -1009,20 +1014,21 @@ func (s *Store) ListBotAccessRules(botID string) ([]protocol.BotAccessRule, erro
 	if s.stmts != nil && s.stmts.listBotAccessRules != nil {
 		rows, err = s.stmts.listBotAccessRules.Query(botID)
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM bot_access_rules WHERE bot_id = ? ORDER BY added_at ASC`, botID)
+		rows, err = s.roDB().Query(`SELECT id, data FROM bot_access_rules WHERE bot_id = ? ORDER BY added_at ASC`, botID)
 	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := make([]protocol.BotAccessRule, 0)
-	var raw sql.RawBytes
+	var id, raw sql.RawBytes
 	for rows.Next() {
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
 		var r protocol.BotAccessRule
 		if err := json.Unmarshal(raw, &r); err != nil {
+			s.tellUnreadable("bot_access_rules", string(id), err)
 			continue
 		}
 		out = append(out, r)
@@ -1248,20 +1254,21 @@ func (s *Store) ListBotConnectors(botID string) ([]protocol.BotConnector, error)
 	if s.stmts != nil && s.stmts.listBotConnectors != nil {
 		rows, err = s.stmts.listBotConnectors.Query(botID)
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM bot_connectors WHERE bot_id = ? ORDER BY updated_at DESC`, botID)
+		rows, err = s.roDB().Query(`SELECT id, data FROM bot_connectors WHERE bot_id = ? ORDER BY updated_at DESC`, botID)
 	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := make([]protocol.BotConnector, 0)
-	var raw sql.RawBytes
+	var id, raw sql.RawBytes
 	for rows.Next() {
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
 		var c protocol.BotConnector
 		if err := json.Unmarshal(raw, &c); err != nil {
+			s.tellUnreadable("bot_connectors", string(id), err)
 			continue
 		}
 		out = append(out, c)

@@ -23,7 +23,9 @@ func oneChat(t *testing.T, f *groupFixture, b protocol.Bot) protocol.BotChat {
 func TestBotWritesFirstOnlyWhereItMay(t *testing.T) {
 	tg := newFakeTelegram(t)
 	f, b, conn := telegramBot(t, tg, func(string) string { return "answer" }, protocol.BotConnector{})
-	f.svc.deps.RedactOutput = func(_, text string) string { return strings.ReplaceAll(text, "hunter2", "***") }
+	f.svc.deps.RedactSession = func(_ protocol.SessionSnapshot, text string) string {
+		return strings.ReplaceAll(text, "hunter2", "***")
+	}
 	allowTelegram(t, f, b, "@user7")
 	tg.write(8, 8, "let me in")
 	tg.write(7, 7, "hello")

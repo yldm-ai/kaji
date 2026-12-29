@@ -20,7 +20,7 @@ Several parts of the daemon keep a state in memory that they read once, when the
 
 - **A state that could not be read is unread, not empty.** Its owner remembers that, reads it again before the next change, and writes nothing over it until that works. What came in meanwhile is added to what was saved.
 - **An answer that depends on it is an error meanwhile**, wherever a wrong "there is none" would start, give away or delete something: a lock, a control task, a watch that is to end, the variables of a process.
-- **A record that does not parse stands for itself.** The others are used, and the one is logged. A control task is refused by its key until the user overrides it. Where the content can never be read, as with the state of a trigger, the owner starts over and says so in the log.
+- **A record that does not parse stands for itself.** The others are used, and the one is logged. A control task is refused by its key until the user overrides it. Where the content can never be read, as with the state of a trigger, the owner starts over and says so in the log. Every list of the store that leaves a row out names it in the log, a push device by its row and not by its token. A subagent on another computer that is still to be stopped is kept as far as its record can be read, because nobody else would stop it.
 - **What is deleted with something else is found by its columns**, not by a record that has to parse first: `Store.McpServerNames`, `Store.WorkspaceProject`.
 - **Only a main bot that is certainly missing is made again.** A read that fails leaves the name in the configuration.
 
@@ -43,3 +43,5 @@ The getters of the store follow this already: `ok` is false without an error onl
 - `packages/daemon/session/day_budget_unread_test.go`, `packages/daemon/session/prwatch/triggers_unread_test.go`, `packages/daemon/session/prwatch/watches_unread_test.go`, `packages/daemon/session/locks/unread_test.go`: the first read fails, something changes, and the saved state is still there with the change.
 - `packages/daemon/server/unread_state_test.go`: a control task, a task record and the settings of an MCP server that do not parse.
 - `packages/daemon/secrets/unreadable_test.go`, `packages/daemon/bots/primary_missing_test.go`.
+- `packages/daemon/store/damage_lists_test.go`: a damaged row in each list, and the stop of a subagent whose record is damaged.
+- `packages/daemon/workflows/unread_runs_test.go`.

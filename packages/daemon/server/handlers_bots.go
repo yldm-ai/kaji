@@ -17,9 +17,12 @@ import (
 
 const botWebhookPathPrefix = "/hooks/bots/"
 
-func (d *Daemon) newBotsService() *bots.Service {
+func (d *Daemon) newBotsService() *bots.Service { return bots.NewService(d.botsDeps()) }
+
+// botsDeps is what the bots get from this daemon.
+func (d *Daemon) botsDeps() bots.Deps {
 	ops := daemonOps{d: d}
-	return bots.NewService(bots.Deps{
+	return bots.Deps{
 		StudioPractice: d.opts.StudioPractice,
 		HomeDir:        d.cfgMgr.HomeDir(),
 		Store:          d.store,
@@ -51,7 +54,7 @@ func (d *Daemon) newBotsService() *bots.Service {
 		},
 		WorkspaceEnv:   func(id, cwd string) map[string]string { return d.workspaceProcessEnv(id, cwd) },
 		RedactOutput:   func(id, text string) string { return d.secretRedactor(id).Redact(text) },
-		RedactProject:  func(id, text string) string { return d.secrets.ProjectRedactor(id).Redact(text) },
+		RedactSession:  func(a protocol.SessionSnapshot, text string) string { return d.sessionRedactor(a).Redact(text) },
 		CreateSchedule: ops.CreateSchedule,
 		Transcribe: func(ctx context.Context, audio []byte, mimeType string) (string, error) {
 			return d.speech.TranscribeMessage(ctx, audio, mimeType)
@@ -89,7 +92,7 @@ func (d *Daemon) newBotsService() *bots.Service {
 		OnSuggestion: func(sug protocol.BotSuggestion) {
 			d.broadcastSessionEvent(protocol.MsgBotSuggestionChangedEvent, sug)
 		},
-	})
+	}
 }
 
 func decodeOptionalJSON(data json.RawMessage, v any) error {

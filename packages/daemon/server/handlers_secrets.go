@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 
+	"github.com/yldm-ai/kaji/packages/daemon/bots"
 	"github.com/yldm-ai/kaji/packages/daemon/schedule"
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
@@ -151,9 +152,16 @@ func (d *Daemon) secretRedactor(workspaceID string) *secrets.Redactor {
 	return d.secrets.Redactor(workspaceID)
 }
 
-// maskOutput masks a workspace's secrets in the output of a command that keeps only the end of it.
-func (d *Daemon) maskOutput(workspaceID string) schedule.Mask {
-	r := d.secretRedactor(workspaceID)
+// sessionRedactor masks the secrets that a session can come across: those of its workspace, or all of the project that it answers a chat for. It is nil when there are none.
+func (d *Daemon) sessionRedactor(snap protocol.SessionSnapshot) *secrets.Redactor {
+	if project := bots.ProjectOfChat(snap); project != "" {
+		return d.secrets.ProjectRedactor(project)
+	}
+	return d.secretRedactor(snap.WorkspaceID)
+}
+
+// maskOutput masks with r in the output of a command that keeps only the end of it.
+func maskOutput(r *secrets.Redactor) schedule.Mask {
 	return func(text string, cut bool) string {
 		if cut {
 			return r.RedactTail(text)
@@ -169,13 +177,12 @@ func (a sessionSecrets) SecretEnv(workspaceID string) map[string]string {
 	return a.d.workspaceSecretEnv(workspaceID)
 }
 
-func (a sessionSecrets) SecretRedactor(workspaceID string) *secrets.Redactor {
-	return a.d.secretRedactor(workspaceID)
+func (a sessionSecrets) SecretRedactor(snap protocol.SessionSnapshot) *secrets.Redactor {
+	return a.d.sessionRedactor(snap)
 }
 
-// redactNotification masks a workspace's secrets in a notification's title and body, before it reaches a client or a push.
-func (d *Daemon) redactNotification(workspaceID string, n protocol.AttentionNotification) protocol.AttentionNotification {
-	r := d.secretRedactor(workspaceID)
+// redactNotification masks with r in a notification's title and body, before it reaches a client or a push.
+func redactNotification(r *secrets.Redactor, n protocol.AttentionNotification) protocol.AttentionNotification {
 	n.Title = r.Redact(n.Title)
 	n.Body = r.Redact(n.Body)
 	return n

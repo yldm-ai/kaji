@@ -43,8 +43,8 @@ type Deps struct {
 	BaseURL         func() string
 	WorkspaceEnv    func(workspaceID, cwd string) map[string]string
 	RedactOutput    func(workspaceID, text string) string
-	// RedactProject masks the secrets that a project has in all of its workspaces.
-	RedactProject   func(projectID, text string) string
+	// RedactSession masks the secrets that a session can come across.
+	RedactSession   func(a protocol.SessionSnapshot, text string) string
 	CreateWorkspace func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error)
 	// ArchiveWorkspace archives a workspace. With removeWorktree its worktree goes too, and the call is refused when work would be lost with it.
 	ArchiveWorkspace func(ctx context.Context, workspaceID string, removeWorktree bool) (protocol.Workspace, error)

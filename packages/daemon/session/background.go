@@ -365,16 +365,16 @@ type sessionReporter struct {
 	provider  string
 }
 
-// red masks the secrets of the session's workspace, which may have changed since the reporter was made.
+// red masks the secrets of the session, which may have changed since the reporter was made.
 func (r *sessionReporter) red() *secrets.Redactor {
 	la, ok := r.m.lookup(r.sessionID)
 	if !ok {
 		return nil
 	}
 	la.mu.Lock()
-	workspaceID := la.snap.WorkspaceID
+	snap := la.snap
 	la.mu.Unlock()
-	return r.m.redactorFor(workspaceID)
+	return r.m.redactorFor(snap)
 }
 
 func (r *sessionReporter) OnBackgroundWork(items []providers.BackgroundWorkInput) {

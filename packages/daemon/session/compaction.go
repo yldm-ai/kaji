@@ -443,7 +443,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 			if c.BeforeTokens > 0 {
 				detail.BeforeTokens = c.BeforeTokens
 			}
-			detail.AfterTokens, detail.Kept = c.AfterTokens, m.redactorFor(la.snap.WorkspaceID).Redact(c.Kept)
+			detail.AfterTokens, detail.Kept = c.AfterTokens, m.redactorFor(la.snap).Redact(c.Kept)
 		}
 		usage = res.Usage
 	}
@@ -478,7 +478,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 		}
 	case compactErr != nil:
 		la.snap.Status = protocol.SessionStatusError
-		reason := m.redactorFor(la.snap.WorkspaceID).Redact(compactErr.Error())
+		reason := m.redactorFor(la.snap).Redact(compactErr.Error())
 		la.snap.LastError = reason
 		if detail.Trigger == protocol.CompactionOverflow {
 			la.snap.LastError = "The context window overflowed and compacting it failed: " + reason

@@ -23,7 +23,7 @@ func (m *Manager) ReportProgress(req protocol.SessionProgressReport) (protocol.S
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, fmt.Errorf("session %q is archived or closed", req.SessionID)
 	}
-	red := m.redactorFor(la.snap.WorkspaceID)
+	red := m.redactorFor(la.snap)
 	req.Activity = red.Redact(req.Activity)
 	if req.Needs != nil {
 		needs := make([]protocol.SessionNeed, len(req.Needs))
@@ -131,7 +131,7 @@ func (m *Manager) NoteTrailingAsk(sessionID, turnID string) {
 		return
 	}
 	changed := la.snap
-	changed.Progress = p.Asked(m.redactorFor(la.snap.WorkspaceID).Redact(ask), routine, time.Now().UTC())
+	changed.Progress = p.Asked(m.redactorFor(la.snap).Redact(ask), routine, time.Now().UTC())
 	saved, err := m.store.SaveSession(changed)
 	if err != nil {
 		la.mu.Unlock()

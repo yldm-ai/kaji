@@ -27,7 +27,7 @@ func (m *Manager) ProposeSkill(sessionID string, p protocol.SkillProposal) (prot
 	la.mu.Lock()
 	snap := la.snap
 	la.mu.Unlock()
-	red := m.redactorFor(snap.WorkspaceID)
+	red := m.redactorFor(snap)
 	p.ID, p.CreatedAt = "skill-"+uuid.NewString()[:8], time.Now().UTC()
 	p.Name = strings.TrimSpace(p.Name)
 	for _, text := range []*string{&p.Description, &p.Instructions, &p.Reason} {

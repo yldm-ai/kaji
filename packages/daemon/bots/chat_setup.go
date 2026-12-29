@@ -197,27 +197,12 @@ func chatFolder(a protocol.SessionSnapshot) string {
 	return chatProjectFiles
 }
 
-// secretsOf is the workspace whose saved secrets are masked in what a session sends to a chat. One that answers for a project is in no workspace, so it gets none of the secrets, but it can find them in the files.
-func (s *Service) secretsOf(a protocol.SessionSnapshot) string {
-	project := a.Labels[chatProjectLabel]
-	if a.WorkspaceID != "" || project == "" {
-		return a.WorkspaceID
-	}
-	list, err := s.deps.Store.ListWorkspaces(true)
-	if err != nil {
+// ProjectOfChat is the project of a session that answers a chat for one, empty for any other. Such a session is in no workspace, so it gets none of the saved secrets of the project, but it can find them in the files.
+func ProjectOfChat(a protocol.SessionSnapshot) string {
+	if a.WorkspaceID != "" {
 		return ""
 	}
-	id := ""
-	for _, ws := range list {
-		if ws.ProjectID != project {
-			continue
-		}
-		if ws.Cwd == a.Cwd {
-			return ws.ID
-		}
-		id = ws.ID
-	}
-	return id
+	return a.Labels[chatProjectLabel]
 }
 
 // ignoreChatFiles keeps the folder for attachments of a project out of git, as an upload does.
