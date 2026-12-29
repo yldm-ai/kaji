@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // An image that anybody else made is refused, stays marked as downloaded and is not left mounted.
@@ -31,7 +32,14 @@ func TestCheckRefusesOtherApps(t *testing.T) {
 	if mark, err := exec.Command("/usr/bin/xattr", "-p", "com.apple.quarantine", image).Output(); err != nil || !strings.HasPrefix(string(mark), "0081;") {
 		t.Errorf("the image is marked %q, %v", mark, err)
 	}
-	if out, _ := exec.Command("/usr/bin/hdiutil", "info").Output(); strings.Contains(string(out), image) {
-		t.Error("the image is still mounted")
+	// The list keeps an image for a moment after it was detached.
+	mounted := func() bool {
+		out, _ := exec.Command("/usr/bin/hdiutil", "info").Output()
+		return strings.Contains(string(out), image)
+	}
+	for end := time.Now().Add(30 * time.Second); mounted(); time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the image is still mounted")
+		}
 	}
 }
