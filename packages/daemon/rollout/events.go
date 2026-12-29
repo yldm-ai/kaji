@@ -5,6 +5,8 @@ package rollout
 import (
 	"cmp"
 	"context"
+	"errors"
+	"os/exec"
 	"slices"
 	"strings"
 	"time"
@@ -146,6 +148,15 @@ func (s Source) Changes(ctx context.Context, from, to string) ([]protocol.Rollou
 		}
 	}
 	return pulls, commits, nil
+}
+
+// Before reports whether the fetched commit newer is older or has it in its history.
+func (s Source) Before(ctx context.Context, older, newer string) (bool, error) {
+	_, err := git(ctx, s.repo(), "merge-base", "--is-ancestor", older, newer)
+	if exit := new(exec.ExitError); errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // tellPublished reports that p became an official release. It runs beside the rollouts, so it leaves their state alone.

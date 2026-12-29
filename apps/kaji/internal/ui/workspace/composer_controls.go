@@ -121,7 +121,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 		return cmp.Or(app.ComposerProfile(), locales.ComposerModelDefault(cx))
 	}
 	// Keep the full provider and permission in the accessible name even on a split pane.
-	// Keep the nested picker in the configuration menu at every width, including split panes.
+	// Show the nested picker only when the composer has no room for the standalone control.
 	quickEffort := func() bool { return app.Workbench() && room != nil && room() >= 330 && len(thinking()) > 1 }
 	effortItems := func(prefix string, selectOption func(string)) core.Node {
 		return core.Each(thinking, func(o protocol.AgentSelectOption) string { return o.ID },
@@ -350,7 +350,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 
 			allowedMenu(cx, app, choose),
 
-			core.Show{When: func() bool { return len(thinking()) > 0 }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return !quickEffort() && len(thinking()) > 0 }, Then: func(cx *core.Scope) core.Node {
 				return motion.Submenu{
 					TestID:   "composer-thinking",
 					TextFunc: func() string { return locales.ShellSwitchThinking(cx, thinkLabel()) },

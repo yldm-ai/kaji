@@ -40,10 +40,7 @@ func (s *AppState) ProjectTeamTasks(team protocol.BotGroup) []ProjectTeamTask {
 			continue
 		}
 		status := s.EffectiveBoardStatus(w)
-		title := w.Title
-		if title == "" {
-			title = a.Title
-		}
+		title := WorkTitle(w, a.Title)
 		out = append(out, ProjectTeamTask{WorkspaceID: w.ID, SessionID: a.ID, Title: title, Handle: a.Labels["kaji.bot_handle"], Status: status, Reviewable: w.BoardCardID == "" && !blocked[w.ID] && status == protocol.BoardInReview})
 	}
 	slices.SortStableFunc(out, func(a, b ProjectTeamTask) int { return boardColumnRank(a.Status) - boardColumnRank(b.Status) })

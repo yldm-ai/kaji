@@ -2510,6 +2510,29 @@ func (c *Client) DownloadFileRange(ctx context.Context, cwd, relPath string, off
 	return c.download(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, Offset: offset, Length: length})
 }
 
+// DownloadPictureFile reads the picture file cwd/relPath as it is, one over protocol.MaxFileDownloadBytes in parts, up to protocol.MaxPictureFileBytes.
+func (c *Client) DownloadPictureFile(ctx context.Context, cwd, relPath string) ([]byte, error) {
+	data, size, err := c.DownloadFileRange(ctx, cwd, relPath, 0, protocol.MaxFileDownloadBytes)
+	if err != nil || int64(len(data)) >= size {
+		return data, err
+	}
+	if size > protocol.MaxPictureFileBytes {
+		return nil, fmt.Errorf("the picture is larger than %s", protocol.FormatBytes(protocol.MaxPictureFileBytes))
+	}
+	whole := append(make([]byte, 0, size), data...)
+	for int64(len(whole)) < size {
+		part, now, err := c.DownloadFileRange(ctx, cwd, relPath, int64(len(whole)), protocol.MaxFileDownloadBytes)
+		if err != nil {
+			return nil, err
+		}
+		if now != size || len(part) == 0 {
+			return nil, errors.New("the picture changed while it was being read")
+		}
+		whole = append(whole, part...)
+	}
+	return whole, nil
+}
+
 // DownloadFileVersion downloads the version of cwd/relPath with the given blob id, as a CheckoutDiffFile names them.
 func (c *Client) DownloadFileVersion(ctx context.Context, cwd, relPath, blob string) ([]byte, error) {
 	data, _, err := c.download(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, Blob: blob})

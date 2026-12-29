@@ -154,3 +154,58 @@ func TestFileName(t *testing.T) {
 		}
 	}
 }
+
+func TestADrawingIsSavedAndSharedAsTheKindChosen(t *testing.T) {
+	drawn := func(files bool) state.Picture {
+		p := state.Picture{Name: "Diagram", Draw: func(*core.Scope) core.Node { return core.Text{Content: "drawn"} }, Copy: func(*core.Scope) {}}
+		if files {
+			p.Export = func(_ *core.Scope, svg bool, done func([]byte, error)) {
+				if svg {
+					done([]byte("<svg/>"), nil)
+				} else {
+					done([]byte("png"), nil)
+				}
+			}
+		}
+		return p
+	}
+	app, st := startViewer(t, core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en", CanRenderDrawings: true})
+	st.OpenPictures([]state.Picture{drawn(true)}, 0)
+	app.Settle()
+	for _, kind := range []string{"png", "svg"} {
+		app.Press("id:picture-save")
+		app.Settle()
+		app.Press("id:picture-save-" + kind)
+		app.Settle()
+	}
+	app.Key("mod+s")
+	app.Settle()
+	if len(app.Saves) != 3 || app.Saves[0].Name != "Diagram.png" || string(app.Saves[0].Data) != "png" || app.Saves[1].Name != "Diagram.svg" || string(app.Saves[1].Data) != "<svg/>" || app.Saves[2].Name != "Diagram.png" {
+		t.Errorf("saved %+v", app.Saves)
+	}
+	st.PictureShow.Set(nil)
+	app.Settle()
+	st.OpenPictures([]state.Picture{drawn(false)}, 0)
+	app.Settle()
+	if app.Exists("id:picture-save") {
+		t.Error("a drawing without a file offers to save it")
+	}
+
+	app, st = startViewer(t, core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "en", CanRenderDrawings: true})
+	st.OpenPictures([]state.Picture{drawn(true)}, 0)
+	app.Settle()
+	app.Press("id:picture-save")
+	app.Settle()
+	app.Press("id:picture-save-png")
+	app.Settle()
+	app.Press("id:picture-share")
+	app.Settle()
+	app.Press("id:picture-share-svg")
+	app.Settle()
+	if len(app.Saves) != 1 || !app.Saves[0].Photo {
+		t.Errorf("saved %+v, want one photo", app.Saves)
+	}
+	if len(app.Shares) != 1 || app.Shares[0].Files[0].Name != "Diagram.svg" || app.Shares[0].Files[0].MIME != "image/svg+xml" {
+		t.Errorf("shared %+v", app.Shares)
+	}
+}

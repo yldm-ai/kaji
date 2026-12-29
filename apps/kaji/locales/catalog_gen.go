@@ -822,6 +822,8 @@ var Parameters = map[string][]string{
 	"RemoteDesktopClipboardSkipped":     {"size", "limit"},
 	"RemoteDesktopScreenLabel":          {"name"},
 	"RemoteDesktopDotBy":                {"name"},
+	"RemoteComputersMore":               {"count"},
+	"RemoteComputerAway":                {"host"},
 	"RemoteDesktopBeingControlledBy":    {"name"},
 	"ComputerAppUse":                    {"app"},
 	"ComputerAppAlwaysScope":            {"app"},
@@ -1667,6 +1669,8 @@ type Translation struct {
 	RemoteDesktopClipboardSkipped     func(size string, limit string) string
 	RemoteDesktopScreenLabel          func(name string) string
 	RemoteDesktopDotBy                func(name string) string
+	RemoteComputersMore               func(count int) string
+	RemoteComputerAway                func(host string) string
 	RemoteDesktopBeingControlledBy    func(name string) string
 	ComputerAppUse                    func(app string) string
 	ComputerAppAlwaysScope            func(app string) string
@@ -3374,6 +3378,7 @@ const (
 	textTimelineJumpToPrompt
 	textTimelineNoPrompts
 	textWorkspaceMarkRead
+	textWorkspaceMarkAllRead
 	textWorkspaceMarkUnread
 	textInboxNeedsYou
 	textInboxDrafts
@@ -5089,6 +5094,13 @@ const (
 	textRemoteDesktopNeedsGrant
 	textRemoteDesktopTypePlaceholder
 	textRemoteDesktopDot
+	textRemoteComputersChoose
+	textRemoteComputersNone
+	textRemoteComputerReady
+	textRemoteComputerChecking
+	textRemoteComputerOff
+	textRemoteComputerNeedsGrant
+	textRemoteComputerUnknown
 	textRemoteDesktopDisconnect
 	textRemoteDesktopBeingControlled
 	textSettingsRemoteDesktop
@@ -7978,6 +7990,7 @@ var keyOfText = [numTexts]string{
 	"timelineJumpToPrompt",
 	"timelineNoPrompts",
 	"workspaceMarkRead",
+	"workspaceMarkAllRead",
 	"workspaceMarkUnread",
 	"inboxNeedsYou",
 	"inboxDrafts",
@@ -9693,6 +9706,13 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopNeedsGrant",
 	"remoteDesktopTypePlaceholder",
 	"remoteDesktopDot",
+	"remoteComputersChoose",
+	"remoteComputersNone",
+	"remoteComputerReady",
+	"remoteComputerChecking",
+	"remoteComputerOff",
+	"remoteComputerNeedsGrant",
+	"remoteComputerUnknown",
 	"remoteDesktopDisconnect",
 	"remoteDesktopBeingControlled",
 	"settingsRemoteDesktop",
@@ -12580,6 +12600,7 @@ Retry
 Jump to prompt
 No prompts yet
 Mark as read
+Mark all as read
 Mark as unread
 Needs you
 Drafts
@@ -14295,6 +14316,13 @@ Remote control is off on this computer
 The computer has not allowed screen recording or control yet
 Type text to send
 Being controlled remotely
+Choose a computer
+None of your computers has a screen to show right now
+Ready
+Checking…
+Remote control is off
+Needs permission on the computer
+Did not say whether it can be controlled
 Disconnect
 This computer is being controlled remotely
 Allow remote control
@@ -17182,6 +17210,7 @@ Codex を実行するシェルで KAJI_MCP_TOKEN をエクスポートしたま�
 プロンプトへ移動
 プロンプトはまだありません
 既読にする
+すべて既読にする
 未読にする
 対応待ち
 下書き
@@ -18897,6 +18926,13 @@ Kaji が起動したものではないため、ほかで使用中かもしれま
 このコンピュータは画面収録または操作をまだ許可していません
 送信するテキストを入力
 リモート操作中
+コンピュータを選択
+今、画面を表示できるコンピュータはありません
+操作できます
+確認中…
+リモート操作はオフです
+コンピュータ側での許可が必要です
+操作できるか確認できませんでした
 切断
 このコンピュータはリモート操作されています
 リモート操作を許可
@@ -21784,6 +21820,7 @@ Codex CLI
 跳转到提示词
 还没有提示词
 标记为已读
+全部标记为已读
 标记为未读
 待处理
 草稿
@@ -23499,6 +23536,13 @@ Webhook 地址
 这台电脑还没有允许屏幕录制或辅助功能
 输入要发送的文字
 正在被远程控制
+选择电脑
+现在没有可以显示屏幕的电脑
+可以控制
+正在检查…
+远程控制已关闭
+需要在电脑上授权
+未能确认是否可以控制
 断开
 正在被远程控制
 允许远程控制
@@ -25594,6 +25638,8 @@ func init() {
 		i18n.MessageSpec{Key: "remoteDesktopClipboardSkipped", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopScreenLabel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopDotBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteComputersMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "remoteComputerAway", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopBeingControlledBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "computerAppUse", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "computerAppAlwaysScope", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
@@ -27759,6 +27805,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RemoteDesktopDotBy != nil {
 		s.RemoteDesktopDotBy = t.RemoteDesktopDotBy
+	}
+	if t.RemoteComputersMore != nil {
+		s.RemoteComputersMore = t.RemoteComputersMore
+	}
+	if t.RemoteComputerAway != nil {
+		s.RemoteComputerAway = t.RemoteComputerAway
 	}
 	if t.RemoteDesktopBeingControlledBy != nil {
 		s.RemoteDesktopBeingControlledBy = t.RemoteDesktopBeingControlledBy
@@ -51995,6 +52047,13 @@ func WorkspaceMarkRead(cx *core.Scope) string { return textFor(cx, textWorkspace
 
 // WorkspaceMarkRead is the package's WorkspaceMarkRead in the language of msgs.
 func (msgs Messages) WorkspaceMarkRead() string { return msgs.text(textWorkspaceMarkRead) }
+
+// WorkspaceMarkAllRead says "Mark all as read"
+// in the language the app shows under cx.
+func WorkspaceMarkAllRead(cx *core.Scope) string { return textFor(cx, textWorkspaceMarkAllRead) }
+
+// WorkspaceMarkAllRead is the package's WorkspaceMarkAllRead in the language of msgs.
+func (msgs Messages) WorkspaceMarkAllRead() string { return msgs.text(textWorkspaceMarkAllRead) }
 
 // WorkspaceMarkUnread says "Mark as unread"
 // in the language the app shows under cx.
@@ -85105,6 +85164,158 @@ func (msgs Messages) RemoteDesktopDotBy(name string) string {
 			return name + " が操作中"
 		case "zh-Hans":
 			return name + " 正在控制"
+		}
+	}
+}
+
+// RemoteComputersChoose says "Choose a computer"
+// in the language the app shows under cx.
+func RemoteComputersChoose(cx *core.Scope) string { return textFor(cx, textRemoteComputersChoose) }
+
+// RemoteComputersChoose is the package's RemoteComputersChoose in the language of msgs.
+func (msgs Messages) RemoteComputersChoose() string { return msgs.text(textRemoteComputersChoose) }
+
+// RemoteComputersNone says "None of your computers has a screen to show right now"
+// in the language the app shows under cx.
+func RemoteComputersNone(cx *core.Scope) string { return textFor(cx, textRemoteComputersNone) }
+
+// RemoteComputersNone is the package's RemoteComputersNone in the language of msgs.
+func (msgs Messages) RemoteComputersNone() string { return msgs.text(textRemoteComputersNone) }
+
+// RemoteComputersMore says "{count, plural, one {# more is offline or has no screen} other {# more are offline or have no screen}}"
+// in the language the app shows under cx.
+func RemoteComputersMore(cx *core.Scope, count int) string { return For(cx).RemoteComputersMore(count) }
+
+// RemoteComputersMore is the package's RemoteComputersMore in the language of msgs.
+func (msgs Messages) RemoteComputersMore(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteComputersMore(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteComputersMore", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteComputersMore; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteComputersMore", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteComputersMore; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more is offline or has no screen")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more are offline or have no screen")
+			}
+			return b.String()
+		case "ja":
+			return "ほか " + i18n.FormatNumber("ja", float64(count)) + " 台はオフラインか画面がありません"
+		case "zh-Hans":
+			return "另有 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 台离线或没有屏幕"
+		}
+	}
+}
+
+// RemoteComputerReady says "Ready"
+// in the language the app shows under cx.
+func RemoteComputerReady(cx *core.Scope) string { return textFor(cx, textRemoteComputerReady) }
+
+// RemoteComputerReady is the package's RemoteComputerReady in the language of msgs.
+func (msgs Messages) RemoteComputerReady() string { return msgs.text(textRemoteComputerReady) }
+
+// RemoteComputerChecking says "Checking…"
+// in the language the app shows under cx.
+func RemoteComputerChecking(cx *core.Scope) string { return textFor(cx, textRemoteComputerChecking) }
+
+// RemoteComputerChecking is the package's RemoteComputerChecking in the language of msgs.
+func (msgs Messages) RemoteComputerChecking() string { return msgs.text(textRemoteComputerChecking) }
+
+// RemoteComputerOff says "Remote control is off"
+// in the language the app shows under cx.
+func RemoteComputerOff(cx *core.Scope) string { return textFor(cx, textRemoteComputerOff) }
+
+// RemoteComputerOff is the package's RemoteComputerOff in the language of msgs.
+func (msgs Messages) RemoteComputerOff() string { return msgs.text(textRemoteComputerOff) }
+
+// RemoteComputerNeedsGrant says "Needs permission on the computer"
+// in the language the app shows under cx.
+func RemoteComputerNeedsGrant(cx *core.Scope) string {
+	return textFor(cx, textRemoteComputerNeedsGrant)
+}
+
+// RemoteComputerNeedsGrant is the package's RemoteComputerNeedsGrant in the language of msgs.
+func (msgs Messages) RemoteComputerNeedsGrant() string {
+	return msgs.text(textRemoteComputerNeedsGrant)
+}
+
+// RemoteComputerUnknown says "Did not say whether it can be controlled"
+// in the language the app shows under cx.
+func RemoteComputerUnknown(cx *core.Scope) string { return textFor(cx, textRemoteComputerUnknown) }
+
+// RemoteComputerUnknown is the package's RemoteComputerUnknown in the language of msgs.
+func (msgs Messages) RemoteComputerUnknown() string { return msgs.text(textRemoteComputerUnknown) }
+
+// RemoteComputerAway says "{host} does not answer"
+// in the language the app shows under cx.
+func RemoteComputerAway(cx *core.Scope, host string) string { return For(cx).RemoteComputerAway(host) }
+
+// RemoteComputerAway is the package's RemoteComputerAway in the language of msgs.
+func (msgs Messages) RemoteComputerAway(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteComputerAway(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteComputerAway", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteComputerAway; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteComputerAway", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteComputerAway; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(host) + " does not answer"
+		case "ja":
+			return host + " が応答しません"
+		case "zh-Hans":
+			return host + " 没有响应"
 		}
 	}
 }

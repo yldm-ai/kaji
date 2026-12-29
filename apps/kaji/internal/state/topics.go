@@ -10,16 +10,17 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // topicSortTimeout is how long the app waits for the host to sort its workspaces, which goes on without it.
 const topicSortTimeout = 10 * time.Minute
 
-// TopicEdit is the topic whose name is being typed: a new one for the workspace WorkspaceID, or a new name for Topic.
+// TopicEdit is the topic whose name is being typed: a new one for WorkspaceIDs, or a new name for Topic.
 type TopicEdit struct {
-	WorkspaceID string
-	Topic       string
+	WorkspaceIDs []string
+	Topic        string
 }
 
 // TopicsState groups the workspaces of a host by topic. The host's metadata model sorts them once the user switched that on, and what the user sorts stays.
@@ -27,12 +28,14 @@ type TopicsState struct {
 	app *AppState
 	// Edit is what the name dialog is for; it is open while it is set.
 	Edit *core.Signal[*TopicEdit]
+	// ByHand is set once the user put the offer to have a model sort away, on this device.
+	ByHand *core.Persisted[bool]
 	// sorting is the host that sorts its workspaces at the user's request, "" for none.
 	sorting *core.Signal[string]
 }
 
 func newTopicsState(cx *core.Scope, app *AppState) *TopicsState {
-	return &TopicsState{app: app, Edit: core.NewSignal(cx, (*TopicEdit)(nil)), sorting: core.NewSignal(cx, "")}
+	return &TopicsState{app: app, Edit: core.NewSignal(cx, (*TopicEdit)(nil)), ByHand: core.NewPersisted(cx, "kaji.topicsByHand", false, core.PersistOptions{}), sorting: core.NewSignal(cx, "")}
 }
 
 // On reports whether the host sorts its workspaces by itself. Reactive.
@@ -49,9 +52,9 @@ func (t *TopicsState) MaySwitch() bool {
 	return t.app.ConnStatus.Get() == "connected" && t.app.ConfigKnown() && t.app.ServerInfo.Get().Access.Allows(protocol.PermDaemonManage)
 }
 
-// OfferShown reports whether the list grouped by topic says that a model can sort it, or that it does so now. Reactive.
+// OfferShown reports whether the list grouped by topic says that a model can sort it, until the user puts that away, or that it does so now. Reactive.
 func (t *TopicsState) OfferShown() bool {
-	return t.app.Shell.GroupingNow() == SidebarGroupTopic && (t.Sorting() || !t.On() && t.MaySwitch())
+	return t.app.Shell.GroupingNow() == SidebarGroupTopic && (t.Sorting() || !t.On() && !t.ByHand.Get() && t.MaySwitch())
 }
 
 // ModelName is the model the user chose for short texts, "" while Kaji picks one. Reactive.
@@ -129,24 +132,26 @@ func (t *TopicsState) Sort(anew bool) {
 	}()
 }
 
-// Move gives a workspace a topic, "" for none.
-func (t *TopicsState) Move(workspaceID, topic string) {
-	cl := t.app.Client()
-	if cl == nil || workspaceID == "" {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		ws, err := cl.SetWorkspaceTopic(ctx, workspaceID, topic)
-		t.app.Scope.Post(func() {
-			if err != nil {
-				t.app.NotifyError(err.Error())
-				return
-			}
-			t.app.upsertWorkspace(ws)
-		})
-	}()
+// Move gives workspaces a topic, "" for none.
+func (t *TopicsState) Move(topic string, workspaceIDs ...string) {
+	t.app.forWorkspaces(workspaceIDs, func(ctx context.Context, cl *client.Client, id string) error {
+		ws, err := cl.SetWorkspaceTopic(ctx, id, topic)
+		if err == nil {
+			t.app.Scope.Post(func() { t.app.upsertWorkspace(ws) })
+		}
+		return err
+	})
+}
+
+// Drop moves a workspace that was dragged to a topic, and the rest of the selection with it when it is selected.
+func (t *TopicsState) Drop(topic, workspaceID string) {
+	t.app.Scope.Untrack(func() {
+		ids := t.app.Shell.SelectedIDs()
+		if !slices.Contains(ids, workspaceID) {
+			ids = []string{workspaceID}
+		}
+		t.Move(topic, ids...)
+	})
 }
 
 // Rename gives the workspaces of a topic another one, or none when to is empty.
@@ -174,8 +179,8 @@ func (t *TopicsState) SaveEdit(name string) {
 		return
 	}
 	t.Edit.Set(nil)
-	if edit.WorkspaceID != "" {
-		t.Move(edit.WorkspaceID, name)
+	if len(edit.WorkspaceIDs) > 0 {
+		t.Move(name, edit.WorkspaceIDs...)
 		return
 	}
 	t.Rename(edit.Topic, name)

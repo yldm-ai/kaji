@@ -417,7 +417,7 @@ func (f *cloudSpecFlags) bind(cmd *cobra.Command) {
 	fs.StringVar(&f.spec.Region, "region", "", "Region (default: the account's, see `kaji cloud list`)")
 	fs.StringVar(&f.spec.Zone, "zone", "", "Zone in the region")
 	fs.StringVar(&f.spec.InstanceType, "type", "", "Machine type (default: see `kaji cloud list`)")
-	fs.IntVar(&f.spec.DiskGB, "disk", 0, "Disk size in GB (default: cloud_pool.disk_gb, 40)")
+	fs.IntVar(&f.spec.DiskGB, "disk", 0, "Disk size in GB (default: cloud_pool.disk_gb, 100)")
 	fs.StringVar(&f.spec.Subnet, "subnet", "", "Subnet of your account; for tencent VPC/SUBNET")
 	fs.StringVar(&f.spec.SecurityGroup, "security-group", "", "Security group that allows SSH from the daemon; for gcp a network tag")
 	fs.StringVar(&f.spec.Image, "image", "", "Image layer to start from: base, go, node, rust, python, a name in cloud.<provider>.images of config.yaml, or ubuntu for plain Ubuntu (default: chosen by the project)")
