@@ -117,6 +117,8 @@ type Runner struct {
 	Head  func(ctx context.Context) (string, error)
 	Fetch func(ctx context.Context) error
 	Build func(ctx context.Context, commit string) (Build, error)
+	// Before reports whether the history of one fetched commit has another. It may be nil, for a branch that only grows.
+	Before func(ctx context.Context, older, newer string) (bool, error)
 	// Room returns why the build of a commit has to wait, and may be nil. A watch goes on with everything else meanwhile.
 	Room  func(ctx context.Context, commit string) error
 	Nodes func(ctx context.Context) ([]Node, error)
@@ -237,7 +239,7 @@ func (r *Runner) Now(ctx context.Context) (Rollout, error) {
 	}
 	now := time.Now()
 	r.state.Pending = &Pending{Commit: r.state.Head, Since: now, Changed: now}
-	if err := r.start(ctx); err != nil {
+	if err := r.start(ctx, r.state.Pending.Commit); err != nil {
 		return Rollout{}, err
 	}
 	if r.publisher != nil {
@@ -262,12 +264,18 @@ func (r *Runner) step(ctx context.Context) error {
 		err = fmt.Errorf("look at the branch: %w", err)
 	}
 	if p := r.state.Pending; p != nil {
-		if !p.due(time.Now(), r.Quiet, r.Limit) || time.Now().Before(r.uploadAt) {
+		if time.Now().Before(r.uploadAt) {
+			return err
+		}
+		if r.preparedFirst(ctx, p.Commit) {
+			return errors.Join(err, r.start(ctx, r.prepared.commit))
+		}
+		if !p.due(time.Now(), r.Quiet, r.Limit) {
 			return err
 		}
 		if r.hasRoom(ctx, p.Commit) {
 			// Nodes that still wait for the last build skip it.
-			return errors.Join(err, r.start(ctx))
+			return errors.Join(err, r.start(ctx, p.Commit))
 		}
 		// That can take long, so the nodes get the last build meanwhile. One that was not finished is not for them.
 		if ro := r.state.Rollout; ro == nil || ro.Phase == PhaseBuilding || ro.Phase == PhaseUploading {
@@ -349,6 +357,9 @@ func (r *Runner) observe(head string) error {
 		}
 	default:
 		r.state.Pending.Commit, r.state.Pending.Changed = head, now
+		if seen != nil && seen.Commit == head {
+			r.state.Pending.Changed = seen.Changed
+		}
 		if r.state.Pending.due(now, r.Quiet, r.Limit) {
 			r.Log("%s was merged too", short(head))
 		} else {
@@ -359,9 +370,41 @@ func (r *Runner) observe(head string) error {
 	return r.save()
 }
 
-// start builds the pending commit and rolls it out. The commit stays pending until it is built and uploaded, so that a restart does not lose it.
-func (r *Runner) start(ctx context.Context) error {
-	commit := r.state.Pending.Commit
+// preparedFirst reports whether the build that was prepared during the last rollout goes out before pending, which was merged after it. Otherwise merges that keep coming would throw away one build after the other, each with minutes of checks. pending stays, and is built while the nodes get the prepared one.
+func (r *Runner) preparedFirst(ctx context.Context, pending string) bool {
+	next, last := r.prepared, r.state.Rollout
+	if next == nil || next.err != nil || next.commit == pending || last == nil {
+		return false
+	}
+	if r.Before == nil {
+		return true
+	}
+	// The branch can have been set back, so that it no longer has the commit.
+	if err := r.Fetch(ctx); err != nil {
+		return false
+	}
+	for _, pair := range [][2]string{{last.Commit, next.commit}, {next.commit, pending}} {
+		ok, err := r.Before(ctx, pair[0], pair[1])
+		if err != nil {
+			return false
+		}
+		if !ok {
+			r.prepared = nil
+			return false
+		}
+	}
+	return true
+}
+
+// built notes that commit needs no build any more. A newer one stays pending.
+func (r *Runner) built(commit string) {
+	if p := r.state.Pending; p != nil && p.Commit == commit {
+		r.state.Pending = nil
+	}
+}
+
+// start builds commit and rolls it out. It is the pending one or was prepared before that (see preparedFirst). The commit stays pending until it is built and uploaded, so that a restart does not lose it.
+func (r *Runner) start(ctx context.Context, commit string) error {
 	if err := r.Fetch(ctx); err != nil {
 		return fmt.Errorf("fetch %s: %w", short(commit), err)
 	}
@@ -387,7 +430,11 @@ func (r *Runner) start(ctx context.Context) error {
 	var build Build
 	var err error
 	if p := r.prepared; p != nil && p.commit == commit {
-		r.Log("%s was built during the last rollout", short(commit))
+		if next := r.state.Pending; next.Commit != commit {
+			r.Log("%s was built during the last rollout and goes out before %s", short(commit), short(next.Commit))
+		} else {
+			r.Log("%s was built during the last rollout", short(commit))
+		}
 		build, err = p.build, p.err
 	} else {
 		r.Log("building %s", short(commit))
@@ -407,7 +454,7 @@ func (r *Runner) start(ctx context.Context) error {
 		return nil
 	}
 	if err != nil {
-		r.state.Pending = nil
+		r.built(commit)
 		return r.fail(ro, "build: "+err.Error(), nil)
 	}
 	ro.Version = build.Version
@@ -416,7 +463,7 @@ func (r *Runner) start(ctx context.Context) error {
 			return err
 		}
 	}
-	r.state.Pending = nil
+	r.built(commit)
 	ro.Phase = PhaseRolling
 	r.Log("rolling out %s (%s)", build.Version, short(commit))
 	return r.roll(ctx, build)
@@ -632,7 +679,12 @@ func (r *Runner) offer(ctx context.Context, build Build, nodes []Node, before ma
 func (r *Runner) prepareNext(ctx context.Context, current string) func() {
 	watch, stop := context.WithCancel(ctx)
 	done := make(chan preparedNext, 1)
-	go func() { done <- r.buildNext(ctx, watch, current) }()
+	// What was merged before this rollout began does not wait anew.
+	var next *Pending
+	if p := r.state.Pending; p != nil {
+		next = new(*p)
+	}
+	go func() { done <- r.buildNext(ctx, watch, current, next) }()
 	return func() {
 		stop()
 		res := <-done
@@ -643,11 +695,10 @@ func (r *Runner) prepareNext(ctx context.Context, current string) func() {
 	}
 }
 
-// buildNext waits until merges are due and builds the newest commit. It runs beside a rollout and leaves the state of r alone, returning any finished build and any pending commit timing it observed before watch ended.
-func (r *Runner) buildNext(ctx, watch context.Context, current string) preparedNext {
+// buildNext waits until merges are due and builds the newest commit. next is the one that is pending already, or nil. It runs beside a rollout and leaves the state of r alone, returning any finished build and any pending commit timing it observed before watch ended.
+func (r *Runner) buildNext(ctx, watch context.Context, current string, next *Pending) preparedNext {
 	tick := time.NewTicker(r.Poll)
 	defer tick.Stop()
-	var next *Pending
 	for {
 		if watch.Err() != nil {
 			return preparedNext{pending: next}

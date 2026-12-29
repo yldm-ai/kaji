@@ -279,6 +279,7 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 		Head:       src.Head,
 		Fetch:      src.Fetch,
 		Build:      src.Build,
+		Before:     src.Before,
 		Room:       src.Room,
 		Target:     target,
 		Changes:    src.Changes,
