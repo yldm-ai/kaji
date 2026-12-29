@@ -219,11 +219,8 @@ func TestRemoteDesktopGrants(t *testing.T)           { hosts.RemoteDesktopGrants
 func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
 	hosts.RemoteDesktopHostNoticeEndsControl(t)
 }
-func TestRemoteDesktopTransfers(t *testing.T)              { hosts.RemoteDesktopTransfers(t) }
 func TestRemoteDesktopUnlockCard(t *testing.T)             { hosts.RemoteDesktopUnlockCard(t) }
-func TestRemoteDesktopUnlock(t *testing.T)                 { hosts.RemoteDesktopUnlock(t) }
 func TestRemoteDesktopLocksAgainSetting(t *testing.T)      { hosts.RemoteDesktopLocksAgainSetting(t) }
-func TestRemoteDesktopNoScreenSharing(t *testing.T)        { hosts.RemoteDesktopNoScreenSharing(t) }
 func TestRemoteDesktopVideoResumes(t *testing.T)           { hosts.RemoteDesktopResumes(t, true) }
 func TestRemoteDesktopFramesResume(t *testing.T)           { hosts.RemoteDesktopResumes(t, false) }
 func TestSessionAsksForAnApp(t *testing.T)                 { hosts.SessionAsksForAnApp(t) }
@@ -265,7 +262,6 @@ func TestKajiAttentionSlot(t *testing.T)             { navigation.AttentionSlot(
 func TestKajiCrossHostAttention(t *testing.T)        { navigation.CrossHostAttention(t) }
 func TestKajiArchivedConversations(t *testing.T)     { sessions.ArchivedConversations(t) }
 func TestKajiCrossHostSearch(t *testing.T)           { navigation.CrossHostSearch(t) }
-func TestKajiDevelopmentLaunch(t *testing.T)         { navigation.DevelopmentLaunch(t) }
 func TestKajiProjectLauncher(t *testing.T)           { navigation.ProjectLauncher(t) }
 func TestKajiHomeTriage(t *testing.T)                { navigation.HomeTriage(t) }
 func TestKajiHomeLanding(t *testing.T)               { navigation.HomeLanding(t) }

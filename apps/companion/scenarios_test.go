@@ -65,6 +65,10 @@ func TestKajiFolderRepositories(t *testing.T)  { gitops.FolderRepositories(t) }
 func TestKajiStartRepository(t *testing.T)     { gitops.StartRepository(t) }
 func TestKajiSwitchRepository(t *testing.T)    { gitops.SwitchRepository(t) }
 
+func TestRemoteDesktopTransfers(t *testing.T)            { hosts.RemoteDesktopTransfers(t) }
+func TestRemoteDesktopUnlock(t *testing.T)               { hosts.RemoteDesktopUnlock(t) }
+func TestRemoteDesktopNoScreenSharing(t *testing.T)      { hosts.RemoteDesktopNoScreenSharing(t) }
+func TestKajiDevelopmentLaunch(t *testing.T)             { navigation.DevelopmentLaunch(t) }
 func TestKajiNodesPhone(t *testing.T)                    { hosts.NodesPhone(t) }
 func TestKajiNodesClusterPhone(t *testing.T)             { hosts.NodesClusterPhone(t) }
 func TestKajiPhoneWorksInAProjectElsewhere(t *testing.T) { hosts.PhoneWorksInAProjectElsewhere(t) }
