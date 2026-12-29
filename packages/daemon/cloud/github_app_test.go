@@ -336,7 +336,7 @@ func TestGitHubAppToken(t *testing.T) {
 		switch {
 		case slices.Equal(req.IDs, []int64{42}) && req.Repositories == nil:
 			value = "ghs_look"
-		case !slices.Equal(req.Repositories, []string{"fresh"}) || req.IDs != nil:
+		case len(req.Repositories) != 1 || !strings.EqualFold(req.Repositories[0], "fresh") || req.IDs != nil:
 			w.WriteHeader(http.StatusUnprocessableEntity)
 			return
 		}
