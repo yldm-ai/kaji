@@ -3,10 +3,9 @@
 package store
 
 import (
-	"bytes"
 	"database/sql"
-	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -26,7 +25,7 @@ CREATE INDEX IF NOT EXISTS idx_task_records_rev ON task_records(server_id, rev);
 CREATE INDEX IF NOT EXISTS idx_task_records_session ON task_records(session_id);
 `
 
-var taskAcceptanceKey = []byte(`"acceptance"`)
+const taskAcceptanceNeedle = `"acceptance"`
 
 func (s *Store) migrateTaskRecords() error {
 	_, err := s.db.Exec(taskRecordsSchema)
@@ -63,51 +62,230 @@ func (s *Store) CopyTaskRecords(serverID string, records []protocol.TaskRecord, 
 	if len(records) == 0 {
 		return nil
 	}
+	const batchN = 64
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	selStmt, err := tx.Prepare(`SELECT data FROM task_records WHERE server_id = ? AND id = ?`)
-	if err != nil {
-		return err
-	}
-	defer selStmt.Close()
-	insStmt, err := tx.Prepare(`INSERT OR REPLACE INTO task_records(server_id, id, session_id, rev, data) VALUES (?, ?, ?, ?, ?)`)
-	if err != nil {
-		return err
-	}
-	defer insStmt.Close()
-	var raw []byte
-	for i, r := range records {
-		r.ServerID = serverID
-		raw = raw[:0]
-		switch err := selStmt.QueryRow(serverID, r.ID).Scan(&raw); {
-		case errors.Is(err, sql.ErrNoRows):
-		case err != nil:
+
+	var (
+		useDirectTx   = s.canUseDirectWriteTx() && s.stmts.upsertTaskCopy != nil
+		tx            *sql.Tx
+		directCommit  bool
+		err           error
+		selOneStmt    *sql.Stmt
+		selBatchStmt  *sql.Stmt
+		insOneStmt    *sql.Stmt
+		insBatchStmt  *sql.Stmt
+		closeOnReturn []*sql.Stmt
+	)
+	if useDirectTx {
+		if _, err = s.stmts.beginTx.Exec(); err != nil {
 			return err
-		default:
-			if bytes.Contains(raw, taskAcceptanceKey) {
-				var last struct {
-					Acceptance *protocol.TaskAcceptance `json:"acceptance,omitempty"`
-				}
-				if json.Unmarshal(raw, &last) == nil && last.Acceptance != nil && (r.Acceptance == nil || r.Acceptance.At.Before(last.Acceptance.At)) {
-					r.Acceptance = last.Acceptance
-				}
-			}
 		}
-		pb, b, err := encodePooledJSON(&r)
+		defer func() {
+			if !directCommit {
+				_, _ = s.stmts.rollbackTx.Exec()
+			}
+		}()
+		selOneStmt = s.stmts.selectTaskData
+		selBatchStmt = s.stmts.selectTaskAcceptBatch64
+		insOneStmt = s.stmts.upsertTaskCopy
+		if len(records) >= batchN {
+			insBatchStmt = s.stmts.upsertTaskCopyBatch64
+		}
+	} else {
+		tx, err = s.db.Begin()
 		if err != nil {
 			return err
 		}
-		_, execErr := insStmt.Exec(serverID, r.ID, r.SessionID, revs[i], bytesToString(b))
-		putPooledJSON(pb)
-		if execErr != nil {
-			return execErr
+		defer func() {
+			for _, st := range closeOnReturn {
+				_ = st.Close()
+			}
+			_ = tx.Rollback()
+		}()
+		if s.stmts != nil && s.stmts.selectTaskData != nil {
+			selOneStmt = tx.Stmt(s.stmts.selectTaskData)
+		} else {
+			selOneStmt, err = tx.Prepare(`SELECT data FROM task_records WHERE server_id = ? AND id = ?`)
+			if err != nil {
+				return err
+			}
+		}
+		closeOnReturn = append(closeOnReturn, selOneStmt)
+		if s.stmts != nil && s.stmts.selectTaskAcceptBatch64 != nil {
+			selBatchStmt = tx.Stmt(s.stmts.selectTaskAcceptBatch64)
+			closeOnReturn = append(closeOnReturn, selBatchStmt)
+		}
+		if s.stmts != nil && s.stmts.upsertTaskCopy != nil {
+			insOneStmt = tx.Stmt(s.stmts.upsertTaskCopy)
+		} else {
+			insOneStmt, err = tx.Prepare(`INSERT OR REPLACE INTO task_records(server_id, id, session_id, rev, data) VALUES (?, ?, ?, ?, ?)`)
+			if err != nil {
+				return err
+			}
+		}
+		closeOnReturn = append(closeOnReturn, insOneStmt)
+		if len(records) >= batchN && s.stmts != nil && s.stmts.upsertTaskCopyBatch64 != nil {
+			insBatchStmt = tx.Stmt(s.stmts.upsertTaskCopyBatch64)
+			closeOnReturn = append(closeOnReturn, insBatchStmt)
 		}
 	}
+
+	var existingAccept map[string]*protocol.TaskAcceptance
+	var decBP *[]byte
+	parseAccept := func(raw string) *protocol.TaskAcceptance {
+		if !strings.Contains(raw, taskAcceptanceNeedle) {
+			return nil
+		}
+		if decBP == nil {
+			decBP = getStoreJSONDecScratch()
+		}
+		var last struct {
+			Acceptance *protocol.TaskAcceptance `json:"acceptance,omitempty"`
+		}
+		if unmarshalStoreJSONStringWith(decBP, raw, &last) == nil {
+			return last.Acceptance
+		}
+		return nil
+	}
+	defer func() {
+		if decBP != nil {
+			putStoreJSONDecScratch(decBP)
+		}
+	}()
+
+	if len(records) >= 2 && selBatchStmt != nil {
+		var qArgs [batchN + 1]any
+		qArgs[0] = serverID
+		var id, raw string
+		scanArgs := []any{&id, &raw}
+		for start := 0; start < len(records); start += batchN {
+			end := min(start+batchN, len(records))
+			lastID := records[end-1].ID
+			for j := 0; j < batchN; j++ {
+				if start+j < end {
+					qArgs[j+1] = records[start+j].ID
+				} else {
+					qArgs[j+1] = lastID
+				}
+			}
+			rows, qerr := selBatchStmt.Query(qArgs[:]...)
+			if qerr != nil {
+				return qerr
+			}
+			for rows.Next() {
+				if serr := rows.Scan(scanArgs...); serr != nil {
+					_ = rows.Close()
+					return serr
+				}
+				if acc := parseAccept(raw); acc != nil {
+					if existingAccept == nil {
+						existingAccept = make(map[string]*protocol.TaskAcceptance, 8)
+					}
+					existingAccept[id] = acc
+				}
+			}
+			rerr := rows.Err()
+			_ = rows.Close()
+			if rerr != nil {
+				return rerr
+			}
+		}
+	} else {
+		var raw string
+		for i := range records {
+			switch qerr := selOneStmt.QueryRow(serverID, records[i].ID).Scan(&raw); {
+			case errors.Is(qerr, sql.ErrNoRows):
+			case qerr != nil:
+				return qerr
+			default:
+				if acc := parseAccept(raw); acc != nil {
+					if existingAccept == nil {
+						existingAccept = make(map[string]*protocol.TaskAcceptance, 4)
+					}
+					existingAccept[records[i].ID] = acc
+				}
+			}
+		}
+	}
+
+	type encodedSpan struct {
+		off, end int
+	}
+	var spansStack [256]encodedSpan
+	var spans []encodedSpan
+	if len(records) <= len(spansStack) {
+		spans = spansStack[:len(records)]
+	} else {
+		spans = make([]encodedSpan, len(records))
+	}
+	pb := getPooledJSONBuf()
+	if wantCap := len(records) * 256; pb.buf.Cap() < wantCap {
+		pb.buf.Grow(wantCap)
+	}
+	defer putPooledJSON(pb)
+
+	for i := range records {
+		r := records[i]
+		r.ServerID = serverID
+		if existingAccept != nil {
+			if last := existingAccept[r.ID]; last != nil && (r.Acceptance == nil || r.Acceptance.At.Before(last.At)) {
+				r.Acceptance = last
+			}
+		}
+		if r.Acceptance != nil {
+			if existingAccept == nil {
+				existingAccept = make(map[string]*protocol.TaskAcceptance, 4)
+			}
+			existingAccept[r.ID] = r.Acceptance
+		}
+		off, end, encErr := pb.encode(&r)
+		if encErr != nil {
+			return encErr
+		}
+		spans[i] = encodedSpan{off: off, end: end}
+	}
+	arenaStr := bytesToString(pb.buf.Bytes())
+
+	i := 0
+	if insBatchStmt != nil {
+		var insArgs [batchN * 5]any
+		for ; i+batchN <= len(records); i += batchN {
+			off := 0
+			for j := 0; j < batchN; j++ {
+				idx := i + j
+				sp := spans[idx]
+				insArgs[off] = serverID
+				insArgs[off+1] = records[idx].ID
+				insArgs[off+2] = records[idx].SessionID
+				insArgs[off+3] = revs[idx]
+				insArgs[off+4] = arenaStr[sp.off:sp.end]
+				off += 5
+			}
+			if _, err := insBatchStmt.Exec(insArgs[:]...); err != nil {
+				return err
+			}
+		}
+	}
+	for ; i < len(records); i++ {
+		sp := spans[i]
+		if _, err := insOneStmt.Exec(serverID, records[i].ID, records[i].SessionID, revs[i], arenaStr[sp.off:sp.end]); err != nil {
+			return err
+		}
+	}
+
+	if useDirectTx {
+		if _, err := s.stmts.commitTx.Exec(); err != nil {
+			return err
+		}
+		directCommit = true
+		return nil
+	}
+	for _, st := range closeOnReturn {
+		_ = st.Close()
+	}
+	closeOnReturn = nil
 	return tx.Commit()
 }
 
@@ -219,20 +397,22 @@ func (s *Store) queryTaskRecords(query string, args ...any) ([]protocol.TaskReco
 
 func scanTaskRecords(rows *sql.Rows, capHint int) ([]protocol.TaskRecord, []int64, error) {
 	defer func() { _ = rows.Close() }()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	out := make([]protocol.TaskRecord, 0, capHint)
 	revs := make([]int64, 0, capHint)
-	var raw []byte
+	var raw string
 	var rev int64
 	scanArgs := []any{&raw, &rev}
 	for rows.Next() {
 		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, nil, err
 		}
-		var r protocol.TaskRecord
-		if err := json.Unmarshal(raw, &r); err != nil {
+		out = append(out, protocol.TaskRecord{})
+		if err := unmarshalStoreJSONStringWith(bp, raw, &out[len(out)-1]); err != nil {
 			return nil, nil, err
 		}
-		out, revs = append(out, r), append(revs, rev)
+		revs = append(revs, rev)
 	}
 	return out, revs, rows.Err()
 }

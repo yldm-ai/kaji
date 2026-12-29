@@ -6,10 +6,33 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"mvdan.cc/sh/v3/syntax"
 )
+
+type pooledBashParser struct {
+	p *syntax.Parser
+	r strings.Reader
+}
+
+var bashParserPool = sync.Pool{
+	New: func() any {
+		return &pooledBashParser{
+			p: syntax.NewParser(syntax.Variant(syntax.LangBash)),
+		}
+	},
+}
+
+func parseBashScript(script string) (*syntax.File, error) {
+	bp := bashParserPool.Get().(*pooledBashParser)
+	bp.r.Reset(script)
+	f, err := bp.p.Parse(&bp.r, "")
+	bp.r.Reset("")
+	bashParserPool.Put(bp)
+	return f, err
+}
 
 const (
 	// maxActivityCommand bounds the script that is parsed to name an activity; a longer one is just a command.
@@ -108,7 +131,7 @@ func scriptActivity(script string, depth int) protocol.ActivityKind {
 		}
 		return argvActivity(args, depth)
 	}
-	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(script), "")
+	f, err := parseBashScript(script)
 	if err != nil {
 		return protocol.ActivityCommand
 	}

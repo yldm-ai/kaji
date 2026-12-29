@@ -185,7 +185,7 @@ func scriptWorkedIn(script, dir string) string {
 	if len(script) > maxActivityCommand || !mightInvokeGit(script) {
 		return ""
 	}
-	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(script), "")
+	f, err := parseBashScript(script)
 	if err != nil {
 		return ""
 	}

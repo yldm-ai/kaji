@@ -491,6 +491,7 @@ func (r Reader) ContentSearch(ctx context.Context, root string, req protocol.Fil
 	}
 
 	if workers <= 1 || len(files) <= 1 {
+		ownFiles := store.NewOwnFileMatcher()
 		bp := getContentReadBuf()
 		buf := *bp
 		defer func() { putContentReadBuf(bp, buf) }()
@@ -503,7 +504,7 @@ func (r Reader) ContentSearch(ctx context.Context, root string, req protocol.Fil
 			remaining := limit - len(out.Matches)
 			var ms []protocol.FileContentMatch
 			var trunc bool
-			ms, trunc, buf = searchOneFile(held, files[i], matcher, remaining, buf)
+			ms, trunc, buf = searchOneFile(held, ownFiles, files[i], matcher, remaining, buf)
 			if len(ms) == 0 {
 				continue
 			}
@@ -533,6 +534,7 @@ func (r Reader) ContentSearch(ctx context.Context, root string, req protocol.Fil
 		done      sync.WaitGroup
 	}
 
+	ownFiles := store.NewOwnFileMatcher()
 	numWorkers := min(workers, len(files))
 	taskCh := make(chan *batchTask, numWorkers)
 	var poolWg sync.WaitGroup
@@ -557,7 +559,7 @@ func (r Reader) ContentSearch(ctx context.Context, root string, req protocol.Fil
 					for idx := start; idx < end; idx++ {
 						var ms []protocol.FileContentMatch
 						var trunc bool
-						ms, trunc, buf = searchOneFile(held, task.batch[idx], matcher, task.remaining, buf)
+						ms, trunc, buf = searchOneFile(held, ownFiles, task.batch[idx], matcher, task.remaining, buf)
 						task.results[idx] = fileResult{matches: ms, truncated: trunc}
 					}
 				}
@@ -652,9 +654,9 @@ func readFrom(held []heldFolder, path string, buf []byte) (data []byte, outBuf [
 }
 
 // searchOneFile opens the file from held, or by its path when nothing is held.
-func searchOneFile(held []heldFolder, file cachedRegularFile, matcher *lineMatcher, maxMatches int, buf []byte) ([]protocol.FileContentMatch, bool, []byte) {
+func searchOneFile(held []heldFolder, ownFiles *store.OwnFileMatcher, file cachedRegularFile, matcher *lineMatcher, maxMatches int, buf []byte) ([]protocol.FileContentMatch, bool, []byte) {
 	// Before the file is opened, not once it matches: closing it is what drops the locks of the database.
-	if store.OwnFile(file.absPath) {
+	if ownFiles.Match(file.absPath) {
 		return nil, false, buf
 	}
 	var data []byte
@@ -748,7 +750,7 @@ func searchOneFile(held []heldFolder, file cachedRegularFile, matcher *lineMatch
 			if len(line) > 0 && line[len(line)-1] == '\r' {
 				line = line[:len(line)-1]
 			}
-			m, matched := matchLineKnown(matcher, line, true, validUTF8, locsStack[:0])
+			m, matched := matchLineKnownAt(matcher, line, hit-lineStart, validUTF8, locsStack[:0])
 			if matched {
 				if len(matches) == maxMatches {
 					return matches, true, buf
@@ -917,11 +919,34 @@ func matchLineWith(matcher *lineMatcher, line []byte, useFast, validUTF8 bool, l
 	return matchLineKnown(matcher, line, useFast, validUTF8, locsBuf)
 }
 
+func matchLineKnownAt(matcher *lineMatcher, line []byte, firstAt int, validUTF8 bool, locsBuf [][2]int) (protocol.FileContentMatch, bool) {
+	if !validUTF8 && !utf8.Valid(line) {
+		line = bytes.ToValidUTF8(line, []byte("\uFFFD"))
+		return matchLineWithLocs(line, matcher.findLineLocs(line, true, locsBuf))
+	}
+	n := len(matcher.needle)
+	if firstAt < 0 || firstAt+n > len(line) {
+		return matchLineWithLocs(line, matcher.findLineLocs(line, true, locsBuf))
+	}
+	locs := locsBuf[:0]
+	locs = append(locs, [2]int{firstAt, firstAt + n})
+	at := matcher.indexFast(line, firstAt+n)
+	for at >= 0 && len(locs) < contentSearchMaxLineRunes {
+		locs = append(locs, [2]int{at, at + n})
+		at = matcher.indexFast(line, at+n)
+	}
+	return matchLineWithLocs(line, locs)
+}
+
 func matchLineKnown(matcher *lineMatcher, line []byte, useFast, validUTF8 bool, locsBuf [][2]int) (protocol.FileContentMatch, bool) {
 	if !validUTF8 && !utf8.Valid(line) {
 		line = bytes.ToValidUTF8(line, []byte("\uFFFD"))
 	}
 	locs := matcher.findLineLocs(line, useFast, locsBuf)
+	return matchLineWithLocs(line, locs)
+}
+
+func matchLineWithLocs(line []byte, locs [][2]int) (protocol.FileContentMatch, bool) {
 	if len(locs) == 0 {
 		return protocol.FileContentMatch{}, false
 	}

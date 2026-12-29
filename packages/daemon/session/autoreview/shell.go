@@ -7,10 +7,33 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"mvdan.cc/sh/v3/syntax"
 )
+
+type pooledShellParser struct {
+	p *syntax.Parser
+	r strings.Reader
+}
+
+var shellParserPool = sync.Pool{
+	New: func() any {
+		return &pooledShellParser{
+			p: syntax.NewParser(syntax.Variant(syntax.LangBash)),
+		}
+	},
+}
+
+func parseShellScript(command string) (*syntax.File, error) {
+	sp := shellParserPool.Get().(*pooledShellParser)
+	sp.r.Reset(command)
+	f, err := sp.p.Parse(&sp.r, "")
+	sp.r.Reset("")
+	shellParserPool.Put(sp)
+	return f, err
+}
 
 // readOnlyBins only read files or print information (Cindy's SAFE_READONLY_BINS). env and printenv are left out on purpose: they dump the process environment, provider API keys included. With some options they write files or run programs, so unsafeOption checks these.
 var readOnlyBins = map[string]bool{
@@ -168,7 +191,7 @@ func (c *shellCheck) script(command string) {
 		c.review(reasonUnparsed)
 		return
 	}
-	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(command), "")
+	f, err := parseShellScript(command)
 	if err != nil {
 		c.review(reasonUnparsed)
 		return

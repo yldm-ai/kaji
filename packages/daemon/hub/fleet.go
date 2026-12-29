@@ -426,6 +426,7 @@ func (f *Fleet) members(ctx context.Context) ([]protocol.FleetMember, error) {
 	if len(jobs) > 1 {
 		const maxShareWorkers = 8
 		workers := min(len(jobs), maxShareWorkers)
+		addrBacking := make([]string, len(jobs))
 		var next atomic.Int32
 		var wg sync.WaitGroup
 		run := func() {
@@ -436,7 +437,8 @@ func (f *Fleet) members(ctx context.Context) ([]protocol.FleetMember, error) {
 				}
 				job := jobs[j]
 				if u := f.cfg.ShareAddress(ctx, job.host); u != "" {
-					out[job.idx].Addresses = []string{u}
+					addrBacking[j] = u
+					out[job.idx].Addresses = addrBacking[j : j+1 : j+1]
 				}
 			}
 		}
@@ -502,10 +504,14 @@ func (f *Fleet) readMembers() ([]protocol.FleetMember, map[string]protocol.Conne
 			byServer[h.ServerID] = h
 		}
 	}
-	online := map[string]string{}
+	var online map[string]string
 	if protocol.FleetControl(known) == f.cfg.ServerID {
-		for _, o := range f.cfg.Links.online() {
-			online[o.host.ServerID] = o.cli.ServerInfo().Version
+		on := f.cfg.Links.online()
+		if len(on) > 0 {
+			online = make(map[string]string, len(on))
+			for _, o := range on {
+				online[o.host.ServerID] = o.cli.ServerInfo().Version
+			}
 		}
 	}
 	out := make([]protocol.FleetMember, 0, len(known))
