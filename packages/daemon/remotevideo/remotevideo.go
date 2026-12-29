@@ -68,7 +68,8 @@ func Serve(conn io.ReadWriteCloser, session func(context.Context, io.ReadWriteCl
 		running sync.WaitGroup
 		mu      sync.Mutex
 	)
-	enc := jsontext.NewEncoder(results)
+	// The reason of an end can quote a program in any encoding, and after one value it refuses the encoder writes no other.
+	enc := jsontext.NewEncoder(results, jsontext.AllowInvalidUTF8(true))
 	defer func() {
 		cancel()
 		over := make(chan struct{})

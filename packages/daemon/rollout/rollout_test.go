@@ -943,6 +943,14 @@ func TestResultSurvivesALoginBanner(t *testing.T) {
 	}
 }
 
+// The detail quotes what programs print, such as a file name in an old encoding. The result has to arrive anyway.
+func TestResultQuotesAnyEncoding(t *testing.T) {
+	got, err := ParseResult(FormatResult(Result{Outcome: Failed, Version: "2", Detail: "tar: caf\xe9: not found"}))
+	if want := (Result{Outcome: Failed, Version: "2", Detail: "tar: caf\ufffd: not found"}); err != nil || got != want {
+		t.Fatalf("%+v, %v", got, err)
+	}
+}
+
 func TestLoadStateRejectsADamagedFile(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(statePath(dir), []byte("{"), 0o600); err != nil {

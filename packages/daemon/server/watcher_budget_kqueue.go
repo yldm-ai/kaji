@@ -7,7 +7,7 @@ import (
 	"syscall"
 )
 
-// fsnotify's kqueue backend opens a descriptor for every file inside a watched directory, so the recursive watch budget counts files as well as directories.
+// fsnotify's kqueue backend opens a descriptor for every file inside a watched directory, so the recursive watch budget counts files as well as directories. On macOS this is only for a computer whose FSEvents come late (newTreeWatcher).
 const (
 	watchCountsFiles       = true
 	watchMaxEntriesPerRoot = 6000

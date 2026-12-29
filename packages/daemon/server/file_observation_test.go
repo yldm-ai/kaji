@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -162,7 +163,10 @@ func TestWorkspaceWatcherObservesNestedEdits(t *testing.T) {
 	w.mu.Unlock()
 }
 
-// On macOS a watch opens the files of its folder, and closing kaji.db drops the daemon's locks on it.
+// onlyFsnotify keeps a watcher from changing to FSEvents.
+func onlyFsnotify() (folderWatcher, <-chan fsnotify.Event, <-chan error) { return nil, nil, nil }
+
+// With kqueue a watch opens the files of its folder, and closing kaji.db drops the daemon's locks on it.
 func TestWorkspaceWatcherLeavesTheOwnDatabaseAlone(t *testing.T) {
 	if !watchCountsFiles {
 		t.Skip("a watch opens no files on this system")
@@ -178,7 +182,7 @@ func TestWorkspaceWatcherLeavesTheOwnDatabaseAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	w, err := newWorkspaceWatcher(git.NewService(), func(string, protocol.CheckoutStatus) {})
+	w, err := startWorkspaceWatcher(git.NewService(), func(string, protocol.CheckoutStatus) {}, onlyFsnotify)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +393,7 @@ func TestWorkspaceWatcherReadsAgainWhatChangedMeanwhile(t *testing.T) {
 	}
 }
 
-// Every file of a watched folder takes a descriptor on macOS, and without any left the daemon takes no connection. Roots that do not fit together give their watches up, so the others are watched as a whole.
+// Every file of a watched folder takes a descriptor with kqueue, and without any left the daemon takes no connection. Roots that do not fit together give their watches up, so the others are watched as a whole.
 func TestWorkspaceWatcherSharesOneBudget(t *testing.T) {
 	const dirs, perDir, count = 10, 5, 5
 	var roots []string
@@ -412,7 +416,7 @@ func TestWorkspaceWatcherSharesOneBudget(t *testing.T) {
 	if watchCountsFiles {
 		cost += dirs * perDir
 	}
-	w, err := newWorkspaceWatcher(git.NewService(), nil)
+	w, err := startWorkspaceWatcher(git.NewService(), nil, onlyFsnotify)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -40,9 +41,23 @@ const (
 	watchReadTimeout = 20 * time.Second
 )
 
-// workspaceWatcher observes workspace trees and their Git metadata (including the real gitdir and common dir of linked worktrees) via fsnotify and emits debounced CheckoutStatus updates whenever files or refs change on disk. Every root also gets a periodic rescan, and roots whose watcher is unavailable (capped tree, failed watch, or a canary event that never arrived) are polled instead.
+// folderWatcher reports what changes directly in the folders added to it.
+type folderWatcher interface {
+	Add(dir string) error
+	Remove(dir string) error
+	Close() error
+}
+
+// workspaceWatcher observes workspace trees and their Git metadata (including the real gitdir and common dir of linked worktrees) via fsnotify, or FSEvents where macOS delivers those at once, and emits debounced CheckoutStatus updates whenever files or refs change on disk. Every root also gets a periodic rescan, and roots whose watcher is unavailable (capped tree, failed watch, or a canary event that never arrived) are polled instead.
 type workspaceWatcher struct {
-	watcher  *fsnotify.Watcher
+	watcher folderWatcher
+	events  <-chan fsnotify.Event
+	errors  <-chan error
+	// chosen is closed once watcher is the one to stay. No folder is watched before.
+	chosen     chan struct{}
+	opensFiles bool // watcher opens every file of a watched folder
+	maxPerRoot int  // most entries of one root
+
 	git      *git.Service
 	onChange func(cwd string, status protocol.CheckoutStatus)
 	baseOf   func(root string) string
@@ -128,7 +143,7 @@ type watchedRoot struct {
 	gitDir      string
 	commonDir   string
 	dirs        map[string]int // watched dir -> entries it uses
-	entries     int            // watch budget used: directories, plus files on kqueue platforms (watchMaxEntriesPerRoot)
+	entries     int            // watch budget used: directories, plus files when the watcher opens them
 	ready       bool           // setup finished
 	degraded    bool
 	unwatched   bool   // gave its watches up for the other roots, for good
@@ -142,12 +157,22 @@ type watchedRoot struct {
 }
 
 func newWorkspaceWatcher(gitSvc *git.Service, onChange func(cwd string, status protocol.CheckoutStatus)) (*workspaceWatcher, error) {
+	return startWorkspaceWatcher(gitSvc, onChange, newTreeWatcher)
+}
+
+// startWorkspaceWatcher starts with fsnotify and changes to what better returns, unless that is nil. Finding out takes a moment, which the start of the daemon does not wait for.
+func startWorkspaceWatcher(gitSvc *git.Service, onChange func(cwd string, status protocol.CheckoutStatus), better func() (folderWatcher, <-chan fsnotify.Event, <-chan error)) (*workspaceWatcher, error) {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		return nil, err
 	}
 	ww := &workspaceWatcher{
 		watcher:        w,
+		events:         w.Events,
+		errors:         w.Errors,
+		chosen:         make(chan struct{}),
+		opensFiles:     watchCountsFiles,
+		maxPerRoot:     watchMaxEntriesPerRoot,
 		git:            gitSvc,
 		onChange:       onChange,
 		roots:          make(map[string]*watchedRoot),
@@ -164,9 +189,32 @@ func newWorkspaceWatcher(gitSvc *git.Service, onChange func(cwd string, status p
 		readTimeout:    watchReadTimeout,
 		stop:           make(chan struct{}),
 	}
-	go ww.loop()
+	go func() {
+		ww.choose(better)
+		ww.loop()
+	}()
 	go ww.tickLoop()
 	return ww, nil
+}
+
+// choose replaces the watcher by the one of better, which opens no files, so neither the files of a root nor those of all of them are limited.
+func (w *workspaceWatcher) choose(better func() (folderWatcher, <-chan fsnotify.Event, <-chan error)) {
+	defer close(w.chosen)
+	next, events, errs := better()
+	if next == nil {
+		return
+	}
+	w.mu.Lock()
+	if w.closed {
+		w.mu.Unlock()
+		_ = next.Close()
+		return
+	}
+	old := w.watcher
+	w.watcher, w.events, w.errors = next, events, errs
+	w.opensFiles, w.maxPerRoot, w.budget = false, treeWatcherMaxFolders, math.MaxInt
+	w.mu.Unlock()
+	_ = old.Close()
 }
 
 // Watch starts observing cwd's tree and Git metadata. Repeated calls for the same root are no-ops.
@@ -209,6 +257,11 @@ func (w *workspaceWatcher) setup(wr *watchedRoot) {
 	wr.gitDir, wr.commonDir = gitDir, commonDir
 	w.mu.Unlock()
 	ignored, _ := files.GitIgnoredPaths(abs)
+	select {
+	case <-w.chosen:
+	case <-w.stop:
+		return
+	}
 	w.mu.Lock()
 	wr.ignored, wr.ignoredAt = ignored, time.Now()
 	w.mu.Unlock()
@@ -306,17 +359,20 @@ func (w *workspaceWatcher) addDir(wr *watchedRoot, dir string) bool {
 	if stopped || watched {
 		return !stopped
 	}
-	if files.WatchOpensDatabase(dir) {
+	if w.opensFiles && files.WatchOpensDatabase(dir) {
 		// The rest of the tree is still watched. A workspace in Kaji's home itself is polled.
 		return dir != wr.root
 	}
-	cost := watchCost(dir)
+	cost := 1
+	if w.opensFiles {
+		cost = watchCost(dir)
+	}
 	w.mu.Lock()
 	if _, ok := wr.dirs[dir]; ok {
 		w.mu.Unlock()
 		return true
 	}
-	if wr.entries+cost > watchMaxEntriesPerRoot {
+	if wr.entries+cost > w.maxPerRoot {
 		w.mu.Unlock()
 		return false
 	}
@@ -464,12 +520,12 @@ func resolveGitDirs(cwd string) (gitDir, commonDir string) {
 func (w *workspaceWatcher) loop() {
 	for {
 		select {
-		case ev, ok := <-w.watcher.Events:
+		case ev, ok := <-w.events:
 			if !ok {
 				return
 			}
 			w.handleEvent(ev)
-		case _, ok := <-w.watcher.Errors:
+		case _, ok := <-w.errors:
 			if !ok {
 				return
 			}
@@ -1055,8 +1111,9 @@ func (w *workspaceWatcher) Close() {
 			canaries = append(canaries, wr.canaryPath)
 		}
 	}
+	watcher := w.watcher
 	w.mu.Unlock()
-	_ = w.watcher.Close()
+	_ = watcher.Close()
 	for _, p := range canaries {
 		_ = os.Remove(p)
 	}
