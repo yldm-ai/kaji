@@ -257,3 +257,76 @@ func TestPass12ShortcutSessionsAndGroupsParity(t *testing.T) {
 		t.Fatal("expected equalShortcutGroups to return true")
 	}
 }
+
+func TestPass17OverviewRecentParity(t *testing.T) {
+	now := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	rows := []overviewRow{
+		{id: "closed", open: false, bucket: protocol.BucketDone, since: now},
+		{id: "running", open: true, bucket: protocol.BucketRunning, since: now},
+		{id: "tie-1", open: true, bucket: protocol.BucketDone, since: now.Add(-2 * time.Minute)},
+		{id: "tie-2", open: true, bucket: protocol.BucketDone, since: now.Add(-2 * time.Minute)},
+		{id: "oldest", open: true, bucket: protocol.BucketDone, since: now.Add(-30 * time.Minute)},
+		{id: "newest", open: true, bucket: protocol.BucketDone, since: now.Add(-1 * time.Minute)},
+		{id: "tie-3", open: true, bucket: protocol.BucketDone, since: now.Add(-2 * time.Minute)},
+		{id: "mid", open: true, bucket: protocol.BucketDone, since: now.Add(-5 * time.Minute)},
+		{id: "zero", open: true, bucket: protocol.BucketDone},
+	}
+	got := recent(rows)
+	want := []string{"newest", "tie-1", "tie-2", "tie-3", "mid"}
+	if len(got) != len(want) {
+		t.Fatalf("len(recent) = %d, want %d: %+v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i].id != want[i] {
+			t.Fatalf("recent[%d].id = %q, want %q (all=%+v)", i, got[i].id, want[i], got)
+		}
+	}
+	// Tie-breaking when more than overviewRecent rows share the exact same timestamp.
+	ties := make([]overviewRow, 8)
+	for i := range ties {
+		ties[i] = overviewRow{id: fmt.Sprintf("t-%d", i), open: true, bucket: protocol.BucketDone, since: now}
+	}
+	gotTies := recent(ties)
+	if len(gotTies) != overviewRecent {
+		t.Fatalf("len(gotTies) = %d, want %d", len(gotTies), overviewRecent)
+	}
+	for i := range overviewRecent {
+		if gotTies[i].id != fmt.Sprintf("t-%d", i) {
+			t.Fatalf("gotTies[%d].id = %q, want t-%d", i, gotTies[i].id, i)
+		}
+	}
+	// Fewer than overviewRecent eligible rows.
+	if small := recent(rows[:3]); len(small) != 1 || small[0].id != "tie-1" {
+		t.Fatalf("small recent = %+v", small)
+	}
+	if empty := recent(rows[:2]); len(empty) != 0 {
+		t.Fatalf("empty recent = %+v", empty)
+	}
+}
+
+func BenchmarkOverviewRecent900(b *testing.B) {
+	now := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	rows := make([]overviewRow, 900)
+	for i := range rows {
+		bucket := protocol.BucketDone
+		if i%5 == 0 {
+			bucket = protocol.BucketRunning
+		}
+		rows[i] = overviewRow{
+			id:     fmt.Sprintf("se-%04d", i),
+			title:  fmt.Sprintf("Session %d", i),
+			open:   true,
+			bucket: bucket,
+			since:  now.Add(-time.Duration((i*37)%900) * time.Minute),
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	var sink []overviewRow
+	for range b.N {
+		sink = recent(rows)
+	}
+	if len(sink) != overviewRecent {
+		b.Fatalf("got %d recent rows, want %d", len(sink), overviewRecent)
+	}
+}

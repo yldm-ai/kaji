@@ -231,3 +231,59 @@ func BenchmarkLoadSlidesLarge(b *testing.B) {
 		}
 	}
 }
+
+func TestPass17EditsDeterministicAndRoundTrip(t *testing.T) {
+	a := Edits{"Sheet1!B2": "beta", "Sheet1!A1": "alpha", "Sheet2!C3": "line1\n\"quoted\""}
+	b := Edits{"Sheet2!C3": "line1\n\"quoted\"", "Sheet1!A1": "alpha", "Sheet1!B2": "beta"}
+	sa, sb := a.String(), b.String()
+	if sa != sb {
+		t.Fatalf("Edits.String() not deterministic:\n%s\nvs\n%s", sa, sb)
+	}
+	parsed, err := ParseEdits(sa)
+	if err != nil {
+		t.Fatalf("ParseEdits: %v", err)
+	}
+	if len(parsed) != len(a) {
+		t.Fatalf("len(parsed) = %d, want %d", len(parsed), len(a))
+	}
+	for k, v := range a {
+		if parsed[k] != v {
+			t.Fatalf("parsed[%q] = %q, want %q", k, parsed[k], v)
+		}
+	}
+	if (Edits{}).String() != "" {
+		t.Fatalf("empty Edits.String() = %q, want empty", (Edits{}).String())
+	}
+}
+
+func BenchmarkEditsRoundTrip(b *testing.B) {
+	edits := make(Edits, 32)
+	for i := range 32 {
+		edits[fmt.Sprintf("Sheet1!A%d", i+1)] = fmt.Sprintf("Updated value %d with text", i)
+	}
+	encoded := edits.String()
+	b.Run("encode", func(b *testing.B) {
+		b.ReportAllocs()
+		var sink string
+		for range b.N {
+			sink = edits.String()
+		}
+		if sink == "" {
+			b.Fatal("empty")
+		}
+	})
+	b.Run("decode", func(b *testing.B) {
+		b.ReportAllocs()
+		var sink Edits
+		for range b.N {
+			var err error
+			sink, err = ParseEdits(encoded)
+			if err != nil {
+				b.Fatal(err)
+			}
+		}
+		if len(sink) != len(edits) {
+			b.Fatalf("got %d edits, want %d", len(sink), len(edits))
+		}
+	})
+}

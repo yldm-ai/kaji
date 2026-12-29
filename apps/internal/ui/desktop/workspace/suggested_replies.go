@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"slices"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -12,7 +14,7 @@ import (
 // suggestedReplies are the replies after the last turn, to go on with one that was cut short among them, in a row over the empty message box. Tab in the box takes the first one.
 func suggestedReplies(cx *core.Scope, app *state.AppState, focused func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
-	list := core.NewMemoFunc(cx, app.SuggestedReplies.Offered, nil).Get
+	list := core.NewMemoFunc(cx, app.SuggestedReplies.Offered, slices.Equal).Get
 	return core.Show{When: func() bool { return len(list()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.View{
 			TestID:    "suggested-replies",

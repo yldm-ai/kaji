@@ -4256,25 +4256,30 @@ type officeEmployee struct {
 
 // Each entry opens its latest live conversation, including people between assignments who no longer have a visible desk.
 func officeRoster(items []protocol.BotItem, bots []protocol.Bot) []officeEmployee {
-	staff := map[string]officeEmployee{}
-	for _, b := range bots {
+	list := companydata.OfficeItems(items, "")
+	staff := make(map[string]officeEmployee, len(bots)+len(list))
+	for i := range bots {
+		b := &bots[i]
 		staff[b.ID] = officeEmployee{key: b.ID, name: b.Name}
 	}
-	list := companydata.OfficeItems(items, "")
 	// A replaced failure is history. Rank it alongside closed work so the latest assignment wins.
-	priority := make(map[string]int, len(list))
-	for _, it := range companydata.OfficeQueue(list) {
-		priority[it.ID] = companydata.OfficePriority(it)
+	queue := companydata.OfficeQueue(list)
+	priority := make(map[string]int, len(queue))
+	for i := range queue {
+		priority[queue[i].ID] = companydata.OfficePriorityPtr(&queue[i])
 	}
-	for _, it := range list {
-		for n := 0; n <= len(it.Studio.Hires); n++ {
-			name := it.Studio.Lead
+	for i := range list {
+		it := &list[i]
+		st := it.Studio
+		itPrio := priority[it.ID]
+		for n := 0; n <= len(st.Hires); n++ {
+			name := st.Lead
 			if n > 0 {
-				h := it.Studio.Hires[n-1]
-				if it.Studio.NativeSwarm && (it.Status == protocol.BotItemClosed || it.Studio.Phase == "returned") && strings.HasPrefix(h.EmployeeID, it.ID+"-member-") {
+				h := &st.Hires[n-1]
+				if st.NativeSwarm && (it.Status == protocol.BotItemClosed || st.Phase == "returned") && strings.HasPrefix(h.EmployeeID, it.ID+"-member-") {
 					continue
 				}
-				if h.SessionID == "" && len(it.Studio.Tasks) == 0 {
+				if h.SessionID == "" && len(st.Tasks) == 0 {
 					continue
 				}
 				name = companydata.NonEmptyStr(h.Name, h.Role)
@@ -4283,10 +4288,10 @@ func officeRoster(items []protocol.BotItem, bots []protocol.Bot) []officeEmploye
 			if key == "" {
 				continue
 			}
-			if prev := staff[key]; prev.item.Studio != nil && priority[prev.item.ID] >= priority[it.ID] {
+			if prev, exists := staff[key]; exists && prev.item.Studio != nil && priority[prev.item.ID] >= itPrio {
 				continue
 			}
-			staff[key] = officeEmployee{key, name, n, it}
+			staff[key] = officeEmployee{key, name, n, *it}
 		}
 	}
 	out := make([]officeEmployee, 0, len(staff))
@@ -4456,8 +4461,11 @@ func assignWorkloads(floor *[12]officefloor.Crew, staff []protocol.StudioEmploye
 			}
 		}
 	}
-	for _, it := range companydata.OfficeQueue(scoped) {
-		for _, task := range it.Studio.Tasks {
+	queue := companydata.OfficeQueue(scoped)
+	for i := range queue {
+		it := &queue[i]
+		for ti := range it.Studio.Tasks {
+			task := &it.Studio.Tasks[ti]
 			var c *officefloor.Crew
 			if room := home[task.EmployeeID]; room != "" {
 				c = crewByRoomID(floor, room)
