@@ -26,4 +26,4 @@ The second chat of a split view does not offer it, as it has no suggestions eith
 
 ## Verification
 
-`suggested_replies_test.go` in `apps/kaji/internal/state` and `TestKajiTurnEnds`, which takes it with Tab and sends it.
+`suggested_replies_test.go` in `apps/internal/state` and `TestKajiTurnEnds`, which takes it with Tab and sends it.

@@ -22,4 +22,4 @@ The model browser looked for the query as one piece of text in the name or the I
 
 ## Verification
 
-- `TestModelsAreFoundHoweverTheirNameIsSpelled` in `apps/kaji/internal/ui/modals`.
+- `TestModelsAreFoundHoweverTheirNameIsSpelled` in `apps/internal/ui/modals`.

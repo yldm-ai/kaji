@@ -33,4 +33,4 @@ A prompt written in a hurry leaves the session to guess: several wishes in one s
 
 ## Verification
 
-`packages/daemon/metadata` tests what a prompt keeps, the second question after a lost file or command and giving up. `TestMetadataGenerationDaemonFlows` covers the request. `apps/kaji/internal/state/prompt_improve_test.go` covers undo, typing and stopping meanwhile, another session on screen, failures and an unchanged prompt, and `TestKajiImprovePrompt` the composer on the desktop and on the phone.
+`packages/daemon/metadata` tests what a prompt keeps, the second question after a lost file or command and giving up. `TestMetadataGenerationDaemonFlows` covers the request. `apps/internal/state/prompt_improve_test.go` covers undo, typing and stopping meanwhile, another session on screen, failures and an unchanged prompt, and `TestKajiImprovePrompt` the composer on the desktop and on the phone.

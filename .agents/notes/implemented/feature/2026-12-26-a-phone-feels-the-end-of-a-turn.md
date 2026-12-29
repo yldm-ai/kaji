@@ -22,4 +22,4 @@ A notice tells of a turn that ends elsewhere, but not of the one on screen. Some
 
 ## Verification
 
-- `TestTurnHaptic` in `apps/kaji/internal/state`. The haptic itself was not felt on a device.
+- `TestTurnHaptic` in `apps/internal/state`. The haptic itself was not felt on a device.

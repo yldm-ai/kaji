@@ -24,4 +24,4 @@ Answering one of several replies on a phone took a long press, "Select text", a 
 
 ## Verification
 
-- `TestPhoneSwipeQuotesAReply` in `apps/kaji/internal/ui/workspace`.
+- `TestPhoneSwipeQuotesAReply` in `apps/internal/ui/workspace`.

@@ -61,7 +61,7 @@ A server with a self-signed certificate needs the certificate's SHA-256 fingerpr
 A server that has only the command can also serve the app itself, for the browser. The releases have no build of it for that, so make one, which needs the app's private modules, and give the daemon its folder:
 
 ```sh
-go tool nsgo build -target web -installers=false -output /tmp/web apps/kaji
+go tool nsgo build -target web -installers=false -output /tmp/web apps/ade
 kaji daemon run --web-ui-dir /tmp/web/Kaji-<version>-web
 ```
 

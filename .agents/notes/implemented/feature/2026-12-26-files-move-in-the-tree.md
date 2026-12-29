@@ -26,5 +26,5 @@ A file could only be moved by renaming it and typing its whole new path. A row d
 
 ## Verification
 
-- `TestCanMoveFile`, `TestFollowMovedFolder` and `TestOwnFiles` in `apps/kaji/internal/state`.
+- `TestCanMoveFile`, `TestFollowMovedFolder` and `TestOwnFiles` in `apps/internal/state`.
 - `TestKajiExplorerMoveFiles` and `TestKajiExplorerDropFiles`.

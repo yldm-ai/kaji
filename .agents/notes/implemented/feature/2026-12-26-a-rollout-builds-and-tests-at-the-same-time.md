@@ -28,7 +28,7 @@ A release of `kaji rollout` ([2026-12-26-releases-from-a-local-build](2026-12-26
 
 ## Alternatives considered
 
-- **Test only the packages a merge affects, or reuse Go's test results**: of the other 12 merges, most would skip some packages too. Go checks the files a test read only inside of its own module, and tests of the daemon read `.github/scripts` and `apps/kaji/nsgo.yaml`, so a release could pass with the result of an older script. `packages/daemon/server` also depends on nearly everything, so most merges would run the longest package anyway.
+- **Test only the packages a merge affects, or reuse Go's test results**: of the other 12 merges, most would skip some packages too. Go checks the files a test read only inside of its own module, and tests of the daemon read `.github/scripts` and `apps/ade/nsgo.yaml`, so a release could pass with the result of an older script. `packages/daemon/server` also depends on nearly everything, so most merges would run the longest package anyway.
 - **Move the tests off the way to the nodes and only hold back the publication**: the nodes would have the build a minute sooner. They run it as a release with a number that is then used up, and a commit that fails its tests would already work on six computers.
 - **Publish a release with the platforms of the nodes only**: nothing would have to be built later. The updaters and installers of everybody else read the latest release, and those on a platform it lacks could neither update nor install.
 - **Take the platforms from the hub**: it needs no SSH. The list of hosts says nothing about their platform, and it would take a change of the protocol to learn it.

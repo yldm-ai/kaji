@@ -37,4 +37,4 @@ Kaji integrates Tinydroid as a single Android device option (`tinydroid:default`
 - `packages/daemon/remotedesktop`: service tests for `InstallDeviceAPK` (path and inline bytes) and `DeviceLogcat` (`devices_test.go`).
 - `packages/daemon/server`: RPC, permission (`reqDaemonManage`), and Remote Desktop toggle tests (`remote_simulators_test.go`).
 - `apps/cli`: `TestSimulatorCommands` covering `simulator ls` detail output, unsupported refusal, `simulator install`, and `simulator logcat`.
-- `apps/kaji/internal/uitest/hosts/simulators.go`: asserts the macOS unsupported Tinydroid row and reason caption in the simulator list.
+- `apps/internal/uitest/hosts/simulators.go`: asserts the macOS unsupported Tinydroid row and reason caption in the simulator list.

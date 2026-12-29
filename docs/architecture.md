@@ -4,9 +4,10 @@ Kaji is a native reimplementation of [Paseo](https://github.com/getpaseo/paseo) 
 
 The Go workspace contains runnable apps (`apps/`) and shared libraries (`packages/`).
 
-- **`apps/kaji/mobile/`** — The app for iPhone and iPad, an NSGo project of its own (`main.go`, `nsgo.yaml`) over the shared code in `apps/kaji/internal/`. It is for looking at sessions, answering and approving, starting work and notifications. Phones and tablets keep the control room and its tabs in both orientations. Terminals, scripts and editing files are on the desktop
-- **`apps/kaji/studio/`** — Kaji Studio, the 3D world of [Skyport](skyport.md) with the desktop's console inside, an NSGo project of its own over the same shared code, with its own releases
-- **`apps/kaji/`** — Native NSGo app for macOS, Linux and the browser (`main.go`, `nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`):
+- **`apps/internal/`** — What all clients share: the state of the app, screens and controls. Each client is a directory beside it with its own `main.go`, `nsgo.yaml` and private `internal/`, and all of them are one Go module
+- **`apps/companion/`** — The app for iPhone and iPad with a shell of its own. It is for looking at sessions, answering and approving, starting work and notifications. Phones and tablets keep the control room and its tabs in both orientations. Terminals, scripts and editing files are on the desktop
+- **`apps/studio/`** — Kaji Studio, the 3D world of [Skyport](skyport.md) with the desktop's console inside and its own releases
+- **`apps/ade/`** — Native NSGo app for macOS, Linux and the browser (`main.go`, `nsgo.yaml`, `resources/`):
   - Left sidebar with multi-host switcher, workspace labels, git diff stats, status dots, context menus, and Command Center (`⌘K`)
   - Desktop task navigator with the main chat pinned above collapsible Working and Completed lists. Select a subtask to switch chats, open it in split view, or inspect a provider transcript. Hiding the sidebar restores individual chat tabs.
   - Orca-style Agent Bots home with Needs You and Working Now queues, Fleet/Kanban supervision, parallel worktree Arena comparison, and one-click lane adoption

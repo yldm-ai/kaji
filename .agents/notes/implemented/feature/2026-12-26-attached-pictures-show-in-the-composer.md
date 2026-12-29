@@ -26,4 +26,4 @@ A picture waiting in the desktop composer, in the split or on Home was a papercl
 
 ## Verification
 
-`composer_picture_test.go` in `apps/kaji/internal/ui/workspace` covers the key, the directory and an unreadable picture, and the scenario `TestKajiComposerPictures` the three composers.
+`composer_picture_test.go` in `apps/internal/ui/workspace` covers the key, the directory and an unreadable picture, and the scenario `TestKajiComposerPictures` the three composers.

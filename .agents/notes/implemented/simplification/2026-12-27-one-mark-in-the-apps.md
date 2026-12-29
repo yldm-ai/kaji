@@ -8,7 +8,7 @@ Kaji had two marks. macOS, iOS, Android and the web app wore the wing, while the
 
 ## Decision
 
-- The wing of `apps/kaji/assets/wings` is the only mark of the phone and desktop apps. The helm's sources and bitmaps are deleted.
+- The wing of `apps/assets/wings` is the only mark of the phone and desktop apps. The helm's sources and bitmaps are deleted.
 - Windows and Linux use `ice.svg` as macOS does, on its inset rounded tile.
 - Inside the app the wing has no tile. It takes the colors of `ice.svg` on light surfaces and of `midnight.svg` on dark ones, whose stem is white. The tray's template image has the shapes and opacities of `ice-android-mono.svg`.
 - Dev builds wear the wing in the colors of `sunset.svg`, so they still differ from a release at a glance.
@@ -27,5 +27,5 @@ Kaji had two marks. macOS, iOS, Android and the web app wore the wing, while the
 
 ## Verification
 
-- `TestChoices` in `apps/kaji/internal/appicon` covers a stored `classic`.
+- `TestChoices` in `apps/internal/appicon` covers a stored `classic`.
 - `TestKajiBrandMark` shows the marks inside the app in both appearances.

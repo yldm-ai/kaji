@@ -2,7 +2,9 @@ package devrelease
 
 import (
 	"context"
+	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -17,6 +19,17 @@ var ToolDirs = []string{"apps/tools", "apps/kaji/tools"}
 
 // VersionFiles are the places of the desktop app's nsgo.yaml, the one of now first. Versions are counted from the one in it. A commit has one of them.
 var VersionFiles = []string{"apps/ade/nsgo.yaml", "apps/kaji/nsgo.yaml"}
+
+// desktopPackage is the desktop app in the source tree src, as a package path for the go command there.
+func desktopPackage(src string) (string, error) {
+	for _, file := range VersionFiles {
+		dir := path.Dir(file)
+		if _, err := os.Stat(filepath.Join(src, filepath.FromSlash(dir), "main.go")); err == nil {
+			return "./" + dir, nil
+		}
+	}
+	return "", errors.New("expected a Kaji repository")
+}
 
 // IsClient reports whether a slash-separated path of the repository belongs to a client.
 func IsClient(name string) bool {

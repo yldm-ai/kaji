@@ -22,7 +22,7 @@ A conversation left Kaji only as Markdown or JSON. Somebody who wants to show an
 
 ## Consequences
 
-- `github.com/yuin/goldmark`, which the daemon already uses, becomes a direct dependency of `apps/kaji`.
+- `github.com/yuin/goldmark`, which the daemon already uses, becomes a direct dependency of `apps/ade`.
 - Only macOS, Windows and Linux have it. Android cannot render a page beyond its view, and phones show no such dialog.
 - Attached pictures, tool calls and diffs are not in the picture. Code has no colors.
 

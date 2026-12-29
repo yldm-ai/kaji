@@ -8,7 +8,7 @@ On a bare Ubuntu 24.04 the published `.deb` works, but the language names 日本
 
 ## Decision
 
-- **`fonts-noto-cjk` is a recommended package** in `linux.recommends` of `apps/kaji/nsgo.yaml`, beside Git and the GStreamer plugins. `apt` installs recommended packages by default.
+- **`fonts-noto-cjk` is a recommended package** in `linux.recommends` of `apps/ade/nsgo.yaml`, beside Git and the GStreamer plugins. `apt` installs recommended packages by default.
 
 ## Alternatives considered
 

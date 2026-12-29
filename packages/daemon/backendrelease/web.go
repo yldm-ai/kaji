@@ -26,7 +26,7 @@ const (
 // ErrNoWebApp is why a daemon has no web app to fetch: its release has none, or none that speaks a protocol the daemon knows.
 var ErrNoWebApp = errors.New("there is no web app for this version of kaji")
 
-// WebApp is the web app of a release, the build of apps/kaji for the browser as a zip archive.
+// WebApp is the web app of a release, the build of apps/ade for the browser as a zip archive.
 type WebApp struct {
 	Version  string
 	Protocol int
