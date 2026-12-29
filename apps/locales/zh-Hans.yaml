@@ -3329,6 +3329,20 @@ secretsScopeProject:
   message: 项目
 secretsScopeWorkspace:
   message: 工作区
+githubTokensTitle:
+  message: "GitHub 令牌"
+githubTokensNote:
+  message: "令牌加密保存，之后不会再显示。一个令牌达到请求上限时，会换用下一个。"
+githubTokensLabel:
+  message: "备注"
+githubTokensValue:
+  message: "令牌"
+githubTokensAdd:
+  message: "添加 GitHub 令牌"
+githubTokensRemove:
+  message: "移除令牌"
+githubTokensAdded:
+  message: "已添加 GitHub 令牌"
 secretsRedacted:
   message: "密钥 {name}，已遮盖"
 terminalSplitRight:

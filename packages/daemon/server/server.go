@@ -528,6 +528,7 @@ func Start(opts Options) (*Daemon, error) {
 	} else {
 		d.secrets.Mask(pictureKeyName, key)
 	}
+	d.maskGitHubTokens()
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
 	d.git.WorktreeRoot, d.git.BranchPrefix, d.git.Base = d.worktreeRoot, d.branchPrefix, d.baseBranch
 	d.imports = d.newProjectImports()

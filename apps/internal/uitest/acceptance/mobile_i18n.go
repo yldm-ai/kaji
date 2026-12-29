@@ -306,6 +306,8 @@ func AcceptMobileI18nDesktop(t *testing.T) {
 			app.Press("id:schedules-new-btn")
 			app.WaitForGone("id:sched-name", 3*time.Second)
 
+			// The primary bot, which the app makes at the first connection, is there before the list of the others.
+			app.WaitFor("id:sidebar-bot-triage", 5*time.Second)
 			app.Press("id:sidebar-bot-triage")
 			app.WaitFor("id:bot-workspace", 5*time.Second)
 			acceptLocalized(t, app, "bot", w)

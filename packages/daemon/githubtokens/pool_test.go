@@ -48,3 +48,41 @@ func TestRotationOnDummyRateLimitNeverExposesToken(t *testing.T) {
 	}
 	_ = time.Time{}
 }
+
+// Only a used-up token makes room for the next one; the command is run again then.
+func TestOnlyALimitRotates(t *testing.T) {
+	p := New(&memoryStore{values: map[string]string{}})
+	for _, v := range []string{"ghp_dummy_first_secret", "ghp_dummy_second_secret"} {
+		if _, err := p.Add("", v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, out := range []string{
+		"HTTP 403: Resource not accessible by personal access token (https://api.github.com/repos/o/r/pulls)",
+		"GraphQL: Could not resolve to a PullRequest with the number of 1403. (repository.pullRequest)",
+		"HTTP 404: Not Found (https://api.github.com/repos/o/r/issues/429)",
+	} {
+		if p.Report(t.Context(), out, nil) {
+			t.Errorf("%q rotated", out)
+		}
+	}
+	for _, out := range []string{
+		"HTTP 403: API rate limit exceeded for user ID 1. (https://api.github.com/user)",
+		"You have exceeded a secondary rate limit.",
+		"gh: Too Many Requests (HTTP 429)",
+	} {
+		if !p.Report(t.Context(), out, nil) {
+			t.Errorf("%q did not rotate", out)
+		}
+	}
+	if !p.Report(t.Context(), "HTTP/2.0 429 Too Many Requests\nX-Ratelimit-Remaining: 7\nX-Ratelimit-Reset: 4102444800", nil) {
+		t.Fatal("rate limit did not rotate")
+	}
+	list, err := p.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := list[len(list)-1]; last.Remaining == nil || *last.Remaining != 7 || last.ResetAt == nil || last.ResetAt.Unix() != 4102444800 {
+		t.Fatalf("the used-up token has %+v", last)
+	}
+}

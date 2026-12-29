@@ -3329,6 +3329,20 @@ secretsScopeProject:
   message: プロジェクト
 secretsScopeWorkspace:
   message: ワークスペース
+githubTokensTitle:
+  message: "GitHub トークン"
+githubTokensNote:
+  message: "トークンは暗号化して保存され、再び表示されることはありません。リクエスト数の上限に達すると、次のトークンに切り替わります。"
+githubTokensLabel:
+  message: "ラベル"
+githubTokensValue:
+  message: "トークン"
+githubTokensAdd:
+  message: "GitHub トークンを追加"
+githubTokensRemove:
+  message: "トークンを削除"
+githubTokensAdded:
+  message: "GitHub トークンを追加しました"
 secretsRedacted:
   message: "シークレット {name}（マスク済み）"
 terminalSplitRight:

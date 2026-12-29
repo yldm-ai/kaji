@@ -3312,6 +3312,13 @@ const (
 	textSecretsScopeDaemon
 	textSecretsScopeProject
 	textSecretsScopeWorkspace
+	textGithubTokensTitle
+	textGithubTokensNote
+	textGithubTokensLabel
+	textGithubTokensValue
+	textGithubTokensAdd
+	textGithubTokensRemove
+	textGithubTokensAdded
 	textTerminalSplitRight
 	textTerminalSplitDown
 	textTerminalCloseTitle
@@ -7951,6 +7958,13 @@ var keyOfText = [numTexts]string{
 	"secretsScopeDaemon",
 	"secretsScopeProject",
 	"secretsScopeWorkspace",
+	"githubTokensTitle",
+	"githubTokensNote",
+	"githubTokensLabel",
+	"githubTokensValue",
+	"githubTokensAdd",
+	"githubTokensRemove",
+	"githubTokensAdded",
 	"terminalSplitRight",
 	"terminalSplitDown",
 	"terminalCloseTitle",
@@ -12588,6 +12602,13 @@ Short values are masked wherever they appear, including normal words.
 All workspaces
 Project
 Workspace
+GitHub tokens
+Tokens are encrypted and never shown again. When one reaches its request limit, the next one takes over.
+Label
+Token
+Add GitHub token
+Remove token
+GitHub token added
 Split right
 Split down
 Close terminal?
@@ -17225,6 +17246,13 @@ SECRET_NAME
 すべてのワークスペース
 プロジェクト
 ワークスペース
+GitHub トークン
+トークンは暗号化して保存され、再び表示されることはありません。リクエスト数の上限に達すると、次のトークンに切り替わります。
+ラベル
+トークン
+GitHub トークンを追加
+トークンを削除
+GitHub トークンを追加しました
 右に分割
 下に分割
 ターミナルを閉じますか？
@@ -21862,6 +21890,13 @@ SECRET_NAME
 所有工作区
 项目
 工作区
+GitHub 令牌
+令牌加密保存，之后不会再显示。一个令牌达到请求上限时，会换用下一个。
+备注
+令牌
+添加 GitHub 令牌
+移除令牌
+已添加 GitHub 令牌
 向右拆分
 向下拆分
 关闭终端？
@@ -51334,6 +51369,55 @@ func SecretsScopeWorkspace(cx *core.Scope) string { return textFor(cx, textSecre
 
 // SecretsScopeWorkspace is the package's SecretsScopeWorkspace in the language of msgs.
 func (msgs Messages) SecretsScopeWorkspace() string { return msgs.text(textSecretsScopeWorkspace) }
+
+// GithubTokensTitle says "GitHub tokens"
+// in the language the app shows under cx.
+func GithubTokensTitle(cx *core.Scope) string { return textFor(cx, textGithubTokensTitle) }
+
+// GithubTokensTitle is the package's GithubTokensTitle in the language of msgs.
+func (msgs Messages) GithubTokensTitle() string { return msgs.text(textGithubTokensTitle) }
+
+// GithubTokensNote says "Tokens are encrypted and never shown again. When one reaches its request limit, the next one takes over."
+// in the language the app shows under cx.
+func GithubTokensNote(cx *core.Scope) string { return textFor(cx, textGithubTokensNote) }
+
+// GithubTokensNote is the package's GithubTokensNote in the language of msgs.
+func (msgs Messages) GithubTokensNote() string { return msgs.text(textGithubTokensNote) }
+
+// GithubTokensLabel says "Label"
+// in the language the app shows under cx.
+func GithubTokensLabel(cx *core.Scope) string { return textFor(cx, textGithubTokensLabel) }
+
+// GithubTokensLabel is the package's GithubTokensLabel in the language of msgs.
+func (msgs Messages) GithubTokensLabel() string { return msgs.text(textGithubTokensLabel) }
+
+// GithubTokensValue says "Token"
+// in the language the app shows under cx.
+func GithubTokensValue(cx *core.Scope) string { return textFor(cx, textGithubTokensValue) }
+
+// GithubTokensValue is the package's GithubTokensValue in the language of msgs.
+func (msgs Messages) GithubTokensValue() string { return msgs.text(textGithubTokensValue) }
+
+// GithubTokensAdd says "Add GitHub token"
+// in the language the app shows under cx.
+func GithubTokensAdd(cx *core.Scope) string { return textFor(cx, textGithubTokensAdd) }
+
+// GithubTokensAdd is the package's GithubTokensAdd in the language of msgs.
+func (msgs Messages) GithubTokensAdd() string { return msgs.text(textGithubTokensAdd) }
+
+// GithubTokensRemove says "Remove token"
+// in the language the app shows under cx.
+func GithubTokensRemove(cx *core.Scope) string { return textFor(cx, textGithubTokensRemove) }
+
+// GithubTokensRemove is the package's GithubTokensRemove in the language of msgs.
+func (msgs Messages) GithubTokensRemove() string { return msgs.text(textGithubTokensRemove) }
+
+// GithubTokensAdded says "GitHub token added"
+// in the language the app shows under cx.
+func GithubTokensAdded(cx *core.Scope) string { return textFor(cx, textGithubTokensAdded) }
+
+// GithubTokensAdded is the package's GithubTokensAdded in the language of msgs.
+func (msgs Messages) GithubTokensAdded() string { return msgs.text(textGithubTokensAdded) }
 
 // SecretsRedacted says "Secret {name}, redacted"
 // in the language the app shows under cx.

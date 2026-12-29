@@ -185,8 +185,9 @@ func (d *Daemon) workspaceProcessEnv(workspaceID, cwd string) map[string]string 
 	return env
 }
 
+// addGitHubTokenEnv gives env a token of the pool, unless the project or the workspace brings one of its own.
 func (d *Daemon) addGitHubTokenEnv(env map[string]string) {
-	if d.githubTokens == nil {
+	if d.githubTokens == nil || env["GH_TOKEN"] != "" || env["GITHUB_TOKEN"] != "" {
 		return
 	}
 	for _, item := range d.githubTokens.Env(context.Background()) {

@@ -97,6 +97,20 @@ func (p *Pool) Add(label, value string) (Token, error) {
 	return t.Token, nil
 }
 
+// Values returns the value of every token by its ID, for the daemon to mask.
+func (p *Pool) Values() (map[string]string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.loadLocked(); err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(p.data.Tokens))
+	for _, t := range p.data.Tokens {
+		out[t.ID] = t.Value
+	}
+	return out, nil
+}
+
 func (p *Pool) List() ([]Token, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -152,11 +166,13 @@ func (p *Pool) Env(ctx context.Context) []string {
 
 var headerRE = regexp.MustCompile(`(?im)^x-ratelimit-(remaining|reset):\s*([0-9]+)\s*$`)
 
+// limitedRE matches what GitHub and gh say when a token is out of requests. A bare 403 is mostly a missing permission, and either number can be part of an issue or a path.
+var limitedRE = regexp.MustCompile(`(?i)rate[ _]limit|\bHTTP(/[0-9.]+)? 429\b`)
+
 // Report records response headers and rotates after an exhausted/limited
 // response. It intentionally accepts only command output, never token text.
 func (p *Pool) Report(_ context.Context, output string, err error) bool {
-	text := strings.ToLower(output + "\n" + fmt.Sprint(err))
-	if !strings.Contains(text, "403") && !strings.Contains(text, "429") && !strings.Contains(text, "rate limit") && !strings.Contains(text, "rate_limit") {
+	if !limitedRE.MatchString(output + "\n" + fmt.Sprint(err)) {
 		return false
 	}
 	p.mu.Lock()
@@ -169,7 +185,7 @@ func (p *Pool) Report(_ context.Context, output string, err error) bool {
 	var reset *time.Time
 	for _, m := range headerRE.FindAllStringSubmatch(output, -1) {
 		n, _ := strconv.Atoi(m[2])
-		if m[1] == "remaining" {
+		if strings.EqualFold(m[1], "remaining") {
 			remaining = &n
 		} else {
 			tm := time.Unix(int64(n), 0).UTC()
