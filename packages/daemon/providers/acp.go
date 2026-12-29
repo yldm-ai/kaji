@@ -3,6 +3,7 @@
 package providers
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -533,6 +534,14 @@ func decodeACPJSONValue(raw json.RawMessage) any {
 	return v
 }
 
+var (
+	acpUsageUpdBytes  = []byte(`"usage_update"`)
+	acpAvailCmdsBytes = []byte(`"available_commands_update"`)
+	acpCurModeBytes   = []byte(`"current_mode_update"`)
+	acpConfigOptBytes = []byte(`"config_option_update"`)
+	acpSessInfoBytes  = []byte(`"session_info_update"`)
+)
+
 // handleACPSessionNotification parses a session/update notification via gjson for
 // high-frequency streaming frames and go-json-experiment/json for structured updates.
 func (p *ACPProvider) handleACPSessionNotification(
@@ -549,6 +558,15 @@ func (p *ACPProvider) handleACPSessionNotification(
 	replaying bool,
 	onCommands func([]protocol.SlashCommand),
 ) {
+	if replaying &&
+		!bytes.Contains(raw, acpUsageUpdBytes) &&
+		!bytes.Contains(raw, acpAvailCmdsBytes) &&
+		!bytes.Contains(raw, acpCurModeBytes) &&
+		!bytes.Contains(raw, acpConfigOptBytes) &&
+		!bytes.Contains(raw, acpSessInfoBytes) &&
+		!bytes.Contains(raw, unicodeEscapeBytes) {
+		return
+	}
 	upd := gjson.GetBytes(raw, "update")
 	if !upd.IsObject() || len(upd.Raw) < 2 || upd.Raw[len(upd.Raw)-1] != '}' {
 		return

@@ -29,33 +29,50 @@ var RegenerableDirNames = []string{
 	".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", "coverage", ".nyc_output",
 }
 
-var regenerableDirSet = func() map[string]struct{} {
-	m := make(map[string]struct{}, len(RegenerableDirNames))
-	for _, n := range RegenerableDirNames {
-		m[n] = struct{}{}
-	}
-	return m
-}()
-
 // IsRegenerableDirName reports whether a directory name is in RegenerableDirNames.
 func IsRegenerableDirName(name string) bool {
-	_, ok := regenerableDirSet[name]
-	return ok
+	if len(name) < 3 || len(name) > 16 {
+		return false
+	}
+	switch name[0] {
+	case '.':
+		switch name {
+		case ".pnpm-store", ".yarn", ".next", ".nuxt", ".svelte-kit", ".angular", ".expo", ".output", ".vite", ".turbo", ".parcel-cache", ".cache", ".gradle", ".dart_tool", ".terraform", ".build", ".venv", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".nyc_output":
+			return true
+		}
+	case 'P':
+		return name == "Pods"
+	case 'D':
+		return name == "DerivedData"
+	case '_':
+		return name == "_build" || name == "__pycache__"
+	case 'b':
+		return name == "build" || name == "bower_components"
+	case 'c':
+		return name == "coverage"
+	case 'd':
+		return name == "dist"
+	case 'n':
+		return name == "node_modules"
+	case 'o':
+		return name == "out"
+	case 't':
+		return name == "target"
+	case 'v':
+		return name == "venv" || name == "vendor"
+	}
+	return false
 }
 
 // WatchCanaryPrefix starts the name of the file that the daemon puts into a folder for a moment to see whether its watcher reports it. It is nobody's work.
 const WatchCanaryPrefix = "kaji-watch-canary-"
 
-var (
-	disposableFileNameSet  = map[string]struct{}{".DS_Store": {}, "Thumbs.db": {}, "desktop.ini": {}, ".eslintcache": {}}
-	disposableFileSuffixes = []string{".pyc", ".pyo", ".tsbuildinfo", ".log"}
-	hashFileBufPool        = sync.Pool{
-		New: func() any {
-			b := make([]byte, 32*1024)
-			return &b
-		},
-	}
-)
+var hashFileBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 32*1024)
+		return &b
+	},
+}
 
 // atRiskBudget bounds one at-risk scan: the deadline covers the git listing and the comparisons, the rest cap listed paths, visited entries and compared bytes (Orca's 8 s, 5,000 paths, 1,000 entries, 32 MB).
 type atRiskBudget struct {
@@ -221,15 +238,32 @@ func isRegenerableEntry(name string, isDir bool) bool {
 	if isDir {
 		return IsRegenerableDirName(name)
 	}
-	if _, ok := disposableFileNameSet[name]; ok {
-		return true
-	}
-	if strings.HasPrefix(name, WatchCanaryPrefix) {
-		return true
-	}
-	for _, suffix := range disposableFileSuffixes {
-		if strings.HasSuffix(name, suffix) {
-			return true
+	if len(name) >= 4 {
+		switch name[0] {
+		case '.':
+			if name == ".DS_Store" || name == ".eslintcache" {
+				return true
+			}
+		case 'T':
+			if name == "Thumbs.db" {
+				return true
+			}
+		case 'd':
+			if name == "desktop.ini" {
+				return true
+			}
+		case 'k':
+			if strings.HasPrefix(name, WatchCanaryPrefix) {
+				return true
+			}
+		}
+		switch name[len(name)-1] {
+		case 'c':
+			return strings.HasSuffix(name, ".pyc")
+		case 'o':
+			return strings.HasSuffix(name, ".pyo") || strings.HasSuffix(name, ".tsbuildinfo")
+		case 'g':
+			return strings.HasSuffix(name, ".log")
 		}
 	}
 	return false
@@ -366,24 +400,64 @@ func isEnvAtRiskPath(p string) bool {
 	return strings.HasPrefix(p, ".env")
 }
 
+type atRiskKey struct {
+	path  string
+	depth int32
+	nonEnv uint8
+}
+
+var atRiskSortPool = sync.Pool{
+	New: func() any {
+		s := make([]atRiskKey, 0, 256)
+		return &s
+	},
+}
+
 // summarizeAtRisk orders .env files first, then shallower paths, then by name, so a prompt's few samples name the files people care about.
 func summarizeAtRisk(paths []string, complete bool) protocol.AtRiskLocalFiles {
-	slices.SortFunc(paths, func(a, b string) int {
-		ra, rb := 1, 1
-		if isEnvAtRiskPath(a) {
-			ra = 0
+	if len(paths) > 1 {
+		kp := atRiskSortPool.Get().(*[]atRiskKey)
+		keys := (*kp)[:0]
+		if cap(keys) < len(paths) {
+			keys = make([]atRiskKey, len(paths))
+		} else {
+			keys = keys[:len(paths)]
 		}
-		if isEnvAtRiskPath(b) {
-			rb = 0
+		for i, p := range paths {
+			nonEnv := uint8(1)
+			if isEnvAtRiskPath(p) {
+				nonEnv = 0
+			}
+			keys[i] = atRiskKey{
+				path:   p,
+				depth:  int32(strings.Count(p, "/")),
+				nonEnv: nonEnv,
+			}
 		}
-		if d := ra - rb; d != 0 {
-			return d
+		slices.SortFunc(keys, func(a, b atRiskKey) int {
+			if a.nonEnv != b.nonEnv {
+				if a.nonEnv < b.nonEnv {
+					return -1
+				}
+				return 1
+			}
+			if a.depth != b.depth {
+				if a.depth < b.depth {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(a.path, b.path)
+		})
+		for i := range keys {
+			paths[i] = keys[i].path
 		}
-		if d := strings.Count(a, "/") - strings.Count(b, "/"); d != 0 {
-			return d
+		clear(keys)
+		if cap(keys) <= 4096 {
+			*kp = keys[:0]
+			atRiskSortPool.Put(kp)
 		}
-		return strings.Compare(a, b)
-	})
+	}
 	out := protocol.AtRiskLocalFiles{Total: len(paths), Unknown: !complete}
 	if len(paths) > maxReturnedAtRiskPaths {
 		paths = paths[:maxReturnedAtRiskPaths]

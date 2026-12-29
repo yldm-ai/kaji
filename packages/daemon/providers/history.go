@@ -77,6 +77,7 @@ func gjsonObjectToMap(obj gjson.Result) map[string]any {
 	if !obj.IsObject() {
 		return nil
 	}
+	rawLen := len(obj.Raw)
 	var m map[string]any
 	nested := false
 	obj.ForEach(func(k, v gjson.Result) bool {
@@ -87,10 +88,10 @@ func gjsonObjectToMap(obj gjson.Result) map[string]any {
 		if m == nil {
 			m = make(map[string]any, 4)
 		}
-		key := strings.Clone(k.Str)
+		key := detachSmallString(k.Str, rawLen)
 		switch v.Type {
 		case gjson.String:
-			m[key] = strings.Clone(v.Str)
+			m[key] = detachSmallString(v.Str, rawLen)
 		case gjson.Number:
 			m[key] = v.Num
 		case gjson.True:
@@ -131,11 +132,12 @@ func extractTextBlocksResult(p gjson.Result, codexMode bool) string {
 		if codexMode {
 			s = strings.TrimSpace(s)
 		}
-		return strings.Clone(s)
+		return detachSmallString(s, len(p.Raw))
 	case gjson.JSON:
 		if !p.IsArray() {
 			return ""
 		}
+		rawLen := len(p.Raw)
 		var sb strings.Builder
 		var first string
 		count := 0
@@ -143,26 +145,42 @@ func extractTextBlocksResult(p gjson.Result, codexMode bool) string {
 			if !elem.IsObject() {
 				return true
 			}
-			var t string
-			if v := elem.Get("text"); v.Type == gjson.String {
-				t = v.Str
-			}
-			if codexMode {
-				if t == "" {
-					if v := elem.Get("input_text"); v.Type == gjson.String {
+			var t, inText, outText string
+			elem.ForEach(func(k, v gjson.Result) bool {
+				if v.Type != gjson.String {
+					return true
+				}
+				switch k.Str {
+				case "text":
+					if t == "" {
 						t = v.Str
+					}
+					if !codexMode {
+						return false
+					}
+				case "input_text":
+					if codexMode && inText == "" {
+						inText = v.Str
+					}
+				case "output_text":
+					if codexMode && outText == "" {
+						outText = v.Str
 					}
 				}
+				return true
+			})
+			if codexMode {
 				if t == "" {
-					if v := elem.Get("output_text"); v.Type == gjson.String {
-						t = v.Str
-					}
+					t = inText
+				}
+				if t == "" {
+					t = outText
 				}
 				t = strings.TrimSpace(t)
 			}
 			if t != "" {
 				if count == 0 {
-					first = strings.Clone(t)
+					first = detachSmallString(t, rawLen)
 				} else {
 					if count == 1 {
 						sb.Grow(len(first) + len(t) + 1)
@@ -218,6 +236,10 @@ func claudeCompaction(row []byte) protocol.TimelineItem {
 	return protocol.TimelineItem{Type: protocol.TimelineCompaction, Compaction: d}
 }
 
+var (
+	claudeCompactSummaryKeyBytes = []byte(`"isCompactSummary"`)
+)
+
 func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -233,61 +255,33 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 	lines := stdiorpc.NewLineReader(f)
 	for raw := range lines.Lines() {
 		line := bytes.TrimSpace(raw)
-		if len(line) == 0 {
+		if len(line) < 2 || line[0] != '{' || line[len(line)-1] != '}' {
 			continue
 		}
 		hasCompact := bytes.Contains(line, claudeCompactBytes)
-		if !bytes.Contains(line, claudeMessageKeyBytes) && !hasCompact && !bytes.Contains(line, unicodeEscapeBytes) {
+		hasUnicode := bytes.Contains(line, unicodeEscapeBytes)
+		if !bytes.Contains(line, claudeMessageKeyBytes) && !hasCompact && !hasUnicode {
 			continue
 		}
-		if bytes.Contains(line, claudeSidechainKeyBytes) && gjson.GetBytes(line, "isSidechain").Type == gjson.True {
+		if (bytes.Contains(line, claudeSidechainKeyBytes) || hasUnicode) && gjson.GetBytes(line, "isSidechain").Type == gjson.True {
 			continue
 		}
-		if !hasCompact && bytes.Contains(line, claudeIsMetaKeyBytes) && gjson.GetBytes(line, "isMeta").Type == gjson.True {
-			continue
-		}
-		p := gjson.ParseBytes(line)
-		if !p.IsObject() || len(p.Raw) < 2 || p.Raw[len(p.Raw)-1] != '}' {
-			continue
-		}
-		var (
-			rowType          string
-			rowSubtype       string
-			isMeta           bool
-			isSidechain      bool
-			isCompactSummary bool
-			msg              gjson.Result
-		)
-		p.ForEach(func(k, v gjson.Result) bool {
-			switch k.Str {
-			case "type":
-				if v.Type == gjson.String {
-					rowType = v.Str
-				}
-			case "subtype":
-				if v.Type == gjson.String {
-					rowSubtype = v.Str
-				}
-			case "isMeta":
-				isMeta = v.Type == gjson.True
-			case "isSidechain":
-				isSidechain = v.Type == gjson.True
-			case "isCompactSummary":
-				isCompactSummary = v.Type == gjson.True
-			case "message":
-				msg = v
+		rowType := gjson.GetBytes(line, "type").Str
+		if rowType == "system" {
+			if (hasCompact || hasUnicode) && gjson.GetBytes(line, "subtype").Str == "compact_boundary" {
+				items = append(items, claudeCompaction(line))
 			}
-			return true
-		})
-		if rowType == "system" && rowSubtype == "compact_boundary" && !isSidechain {
-			items = append(items, claudeCompaction(line))
 			continue
 		}
 		// Newer versions also keep the messages they sent to the model, in rows of the type api-request-blob.
 		if rowType != "" && rowType != "user" && rowType != "assistant" {
 			continue
 		}
-		if !msg.IsObject() || isMeta || isSidechain {
+		if (bytes.Contains(line, claudeIsMetaKeyBytes) || hasUnicode) && gjson.GetBytes(line, "isMeta").Type == gjson.True {
+			continue
+		}
+		msg := gjson.GetBytes(line, "message")
+		if !msg.IsObject() {
 			continue
 		}
 		var (
@@ -305,7 +299,7 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 			}
 			return true
 		})
-		if isCompactSummary {
+		if (bytes.Contains(line, claudeCompactSummaryKeyBytes) || hasUnicode) && gjson.GetBytes(line, "isCompactSummary").Type == gjson.True {
 			// Older versions wrote the summary without the boundary before it.
 			if n := len(items); n == 0 || items[n-1].Type != protocol.TimelineCompaction || items[n-1].Compaction.Kept != "" {
 				items = append(items, claudeCompaction(nil))
@@ -319,6 +313,7 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		if !content.Exists() {
 			continue
 		}
+		msgRawLen := len(msg.Raw)
 
 		switch role {
 		case "user":
@@ -327,7 +322,7 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 				if txt := strings.TrimSpace(content.Str); txt != "" {
 					items = append(items, protocol.TimelineItem{
 						Type: protocol.TimelineUserMessage,
-						Text: strings.Clone(txt),
+						Text: detachSmallString(txt, msgRawLen),
 					})
 				}
 			case content.IsArray():
@@ -367,7 +362,7 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 					switch bType {
 					case "text":
 						if t := strings.TrimSpace(bText); t != "" {
-							textParts = append(textParts, strings.Clone(t))
+							textParts = append(textParts, detachSmallString(t, msgRawLen))
 						}
 					case "tool_result":
 						outText := extractTextBlocksResult(bContent, false)
@@ -403,7 +398,7 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 				if txt := strings.TrimSpace(content.Str); txt != "" {
 					items = append(items, protocol.TimelineItem{
 						Type: protocol.TimelineAssistantMessage,
-						Text: strings.Clone(txt),
+						Text: detachSmallString(txt, msgRawLen),
 					})
 				}
 			case content.IsArray():
@@ -456,13 +451,13 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 						if th = strings.TrimSpace(th); th != "" {
 							items = append(items, protocol.TimelineItem{
 								Type: protocol.TimelineReasoning,
-								Text: strings.Clone(th),
+								Text: detachSmallString(th, msgRawLen),
 							})
 						}
 					case "tool_use":
 						inputMap := gjsonObjectToMap(bInput)
-						id := strings.Clone(bID)
-						name := strings.Clone(bName)
+						id := detachSmallString(bID, msgRawLen)
+						name := detachSmallString(bName, msgRawLen)
 						detail := normalizeToolDetail(name, inputMap)
 						toolIndex[id] = len(items)
 						items = append(items, protocol.TimelineItem{
@@ -474,7 +469,7 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 						})
 					case "text":
 						if t := strings.TrimSpace(bText); t != "" {
-							textParts = append(textParts, strings.Clone(t))
+							textParts = append(textParts, detachSmallString(t, msgRawLen))
 						}
 					}
 					return true
@@ -587,7 +582,7 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 	lines := stdiorpc.NewLineReader(f)
 	for raw := range lines.Lines() {
 		line := bytes.TrimSpace(raw)
-		if len(line) == 0 {
+		if len(line) < 2 || line[0] != '{' || line[len(line)-1] != '}' {
 			continue
 		}
 		if !bytes.Contains(line, codexResponseItemBytes) &&
@@ -597,35 +592,15 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 			!bytes.Contains(line, unicodeEscapeBytes) {
 			continue
 		}
-		p := gjson.ParseBytes(line)
-		if !p.IsObject() || len(p.Raw) < 2 || p.Raw[len(p.Raw)-1] != '}' {
-			continue
-		}
-		var (
-			rowType string
-			payload gjson.Result
-			rowItem gjson.Result
-		)
-		p.ForEach(func(k, v gjson.Result) bool {
-			switch k.Str {
-			case "type":
-				if v.Type == gjson.String {
-					rowType = v.Str
-				}
-			case "payload":
-				payload = v
-			case "item":
-				rowItem = v
-			}
-			return true
-		})
+		rowType := gjson.GetBytes(line, "type").Str
 
 		switch rowType {
 		case "compacted":
+			payload := gjson.GetBytes(line, "payload")
 			if !payload.IsObject() {
 				continue
 			}
-			kept := strings.Clone(codexKept(payload.Get("message").Str))
+			kept := detachSmallString(codexKept(payload.Get("message").Str), len(payload.Raw))
 			// The model wrote the summary as a reply, which the file has right before this row.
 			if n := len(items); kept != "" && n > 0 && lastWasModelAssistant && items[n-1].Text == kept {
 				items, fromModel = items[:n-1], fromModel[:n-1]
@@ -634,9 +609,23 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 			fromModel = append(fromModel, false)
 			lastWasModelAssistant = false
 		case "response_item":
+			if len(line) > 512 && ((hasUserEvent && !lastWasModelAssistant) || hasAssistantEvent || hasReasoningEvent) {
+				pt := gjson.GetBytes(line, "payload.type").Str
+				if pt == "reasoning" && hasReasoningEvent && !lastWasModelAssistant {
+					continue
+				}
+				if pt == "message" {
+					pr := gjson.GetBytes(line, "payload.role").Str
+					if (pr == "user" && hasUserEvent && !lastWasModelAssistant) || (pr == "assistant" && hasAssistantEvent) {
+						continue
+					}
+				}
+			}
+			payload := gjson.GetBytes(line, "payload")
 			if !payload.IsObject() {
 				continue
 			}
+			payloadRawLen := len(payload.Raw)
 			var (
 				pType, pRole, pCallID, pID, pName, pArgs string
 				pContent, pSummary, pOutput              gjson.Result
@@ -700,8 +689,8 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 				if callID == "" {
 					callID = pID
 				}
-				callID = strings.Clone(callID)
-				name := strings.Clone(pName)
+				callID = detachSmallString(callID, payloadRawLen)
+				name := detachSmallString(pName, payloadRawLen)
 				var argsMap map[string]any
 				if pArgs != "" {
 					argsMap = gjsonObjectToMap(gjson.Parse(pArgs))
@@ -730,9 +719,11 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 			}
 
 		case "event_msg":
+			payload := gjson.GetBytes(line, "payload")
 			if !payload.IsObject() {
 				continue
 			}
+			payloadRawLen := len(payload.Raw)
 			var (
 				pType, pMessage, pText string
 				pItem                  gjson.Result
@@ -762,15 +753,15 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 				if msg == "" {
 					msg = pText
 				}
-				add(false, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: strings.Clone(strings.TrimSpace(msg))})
+				add(false, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: detachSmallString(strings.TrimSpace(msg), payloadRawLen)})
 			case "agent_message":
 				msg := pMessage
 				if msg == "" {
 					msg = pText
 				}
-				add(false, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: strings.Clone(strings.TrimSpace(msg))})
+				add(false, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: detachSmallString(strings.TrimSpace(msg), payloadRawLen)})
 			case "agent_reasoning":
-				add(false, protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: strings.Clone(strings.TrimSpace(pText))})
+				add(false, protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: detachSmallString(strings.TrimSpace(pText), payloadRawLen)})
 			case "item_completed":
 				if !pItem.IsObject() {
 					continue
@@ -800,11 +791,12 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 			}
 
 		case "item.completed":
+			rowItem := gjson.GetBytes(line, "item")
 			if !rowItem.IsObject() {
 				continue
 			}
 			itType := rowItem.Get("type").Str
-			txt := strings.Clone(strings.TrimSpace(rowItem.Get("text").Str))
+			txt := detachSmallString(strings.TrimSpace(rowItem.Get("text").Str), len(rowItem.Raw))
 			switch itType {
 			case "user_message":
 				add(false, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: txt})
@@ -874,7 +866,7 @@ func parsePiJSONLFile(path string) ([]protocol.TimelineItem, error) {
 	lines := stdiorpc.NewLineReader(f)
 	for raw := range lines.Lines() {
 		line := bytes.TrimSpace(raw)
-		if len(line) == 0 {
+		if len(line) < 2 || line[0] != '{' || line[len(line)-1] != '}' {
 			continue
 		}
 		if bytes.Contains(line, piCompactionBytes) {
@@ -887,26 +879,11 @@ func parsePiJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		if !bytes.Contains(line, claudeMessageKeyBytes) && !bytes.Contains(line, unicodeEscapeBytes) {
 			continue
 		}
-		p := gjson.ParseBytes(line)
-		if !p.IsObject() || len(p.Raw) < 2 || p.Raw[len(p.Raw)-1] != '}' {
+		if gjson.GetBytes(line, "type").Str != "message" {
 			continue
 		}
-		var (
-			rowType string
-			msg     gjson.Result
-		)
-		p.ForEach(func(k, v gjson.Result) bool {
-			switch k.Str {
-			case "type":
-				if v.Type == gjson.String {
-					rowType = v.Str
-				}
-			case "message":
-				msg = v
-			}
-			return true
-		})
-		if rowType != "message" || !msg.IsObject() {
+		msg := gjson.GetBytes(line, "message")
+		if !msg.IsObject() {
 			continue
 		}
 		var (
