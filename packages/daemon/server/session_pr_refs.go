@@ -20,6 +20,12 @@ import (
 
 func prRefPollKey(url string) string { return "ref:" + url }
 
+// closedRefPollKey is the key under which a change request that was closed is still read from time to time.
+func closedRefPollKey(url string) string { return "closed:" + url }
+
+// closedRefReads is how many times less often a closed change request is read than an open one: every ten minutes.
+const closedRefReads = 30
+
 // linkSessionPRRefs records the change requests mentioned in the session's latest turn.
 func (rt *changeRequestRuntime) linkSessionPRRefs(sessionID string) {
 	if mentions, err := rt.d.sessions.LastTurnChangeRequestMentions(sessionID); err == nil {
@@ -114,6 +120,7 @@ func (rt *changeRequestRuntime) applyPRRefStatus(url string, st protocol.ChangeR
 	}
 	var changed []string
 	mergedFor := ""
+	reopened := false
 	now := time.Now().UTC()
 	for _, ref := range refs {
 		next := ref
@@ -135,6 +142,7 @@ func (rt *changeRequestRuntime) applyPRRefStatus(url string, st protocol.ChangeR
 			continue
 		}
 		changed = append(changed, ref.SessionID)
+		reopened = reopened || ref.Status != nil && ref.Status.State == "closed" && st.State == "open"
 		wasMerged := ref.Status != nil && ref.Status.State == protocol.PRChangeMerged
 		if mergedFor == "" && !wasMerged && st.State == protocol.PRChangeMerged && ref.Origin == protocol.SessionPRRefCreated {
 			mergedFor = ref.SessionID
@@ -149,7 +157,7 @@ func (rt *changeRequestRuntime) applyPRRefStatus(url string, st protocol.ChangeR
 			rt.d.pulls.sessionMerged(snap, ref)
 		}
 	}
-	if st.State != "" && st.State != "open" {
+	if reopened || st.State != "" && st.State != "open" {
 		rt.syncPRRefs()
 	}
 }
@@ -175,15 +183,21 @@ func (rt *changeRequestRuntime) noteMerged(url string) {
 // lateMergeWindow is how long a change request is followed for the task ledger after its session was archived, or until its merge commit is known.
 const lateMergeWindow = 30 * 24 * time.Hour
 
-// syncPRRefs polls every open change request linked to an active session that no watch already polls, and stops polling the rest. One that a session opened is followed for lateMergeWindow past the end of the session, because work is often merged after that.
+// syncPRRefs polls every open change request linked to an active session that no watch already polls, and stops polling the rest. One that a session opened is followed for lateMergeWindow past the end of the session, because work is often merged after that. One that it opened and that was closed is read now and then while the session is active, as it can be opened again and then keeps the session from being over.
 func (rt *changeRequestRuntime) syncPRRefs() {
 	refs, err := rt.d.store.ListSessionPRRefs("")
 	if err != nil {
 		return
 	}
-	want := map[string]string{}
+	want, closed := map[string]string{}, map[string]string{}
 	for _, ref := range refs {
 		late := ref.Origin == protocol.SessionPRRefCreated && time.Since(ref.FirstSeenAt) < lateMergeWindow
+		if st := ref.Status; late && st != nil && st.State == "closed" {
+			if snap, ok := rt.d.sessions.Get(ref.SessionID); ok && !snap.Archived {
+				closed[ref.URL] = ref.Forge
+			}
+			continue
+		}
 		if st := ref.Status; st != nil && st.State != "open" && !(late && st.State == protocol.PRChangeMerged && st.MergeCommit == "") {
 			continue
 		}
@@ -202,17 +216,26 @@ func (rt *changeRequestRuntime) syncPRRefs() {
 		if _, keep := want[url]; ok && !keep {
 			rt.poller.Unobserve(key, nil)
 		}
-	}
-	for url, forge := range want {
-		if rt.poller.Observed(prRefPollKey(url)) {
-			continue
+		url, ok = strings.CutPrefix(key, "closed:")
+		if _, keep := closed[url]; ok && !keep {
+			rt.poller.Unobserve(key, nil)
 		}
-		u, f := url, forge
-		rt.poller.Observe(prRefPollKey(u), git.ChangeRequestHost(u), 0, func(ctx context.Context) error {
-			snap, err := rt.d.git.ReadChangeRequest(ctx, f, u)
-			rt.applyPRRefStatus(u, snap.ChangeRequestStatus, err)
+	}
+	observe := func(key, url, forge string, interval time.Duration) {
+		if rt.poller.Observed(key) {
+			return
+		}
+		rt.poller.Observe(key, git.ChangeRequestHost(url), interval, func(ctx context.Context) error {
+			snap, err := rt.d.git.ReadChangeRequest(ctx, forge, url)
+			rt.applyPRRefStatus(url, snap.ChangeRequestStatus, err)
 			return err
 		})
+	}
+	for url, forge := range want {
+		observe(prRefPollKey(url), url, forge, 0)
+	}
+	for url, forge := range closed {
+		observe(closedRefPollKey(url), url, forge, closedRefReads*rt.poller.Interval)
 	}
 }
 

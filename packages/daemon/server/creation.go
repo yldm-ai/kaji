@@ -478,9 +478,10 @@ func (d *Daemon) creationService() *creationService {
 	return d.creation
 }
 
+// workspaceExists reports whether the workspace is registered. One that cannot be looked up counts as registered, because the folder of one that is not gets removed.
 func (d *Daemon) workspaceExists(id string) bool {
-	_, ok, _ := d.store.GetWorkspace(id)
-	return ok
+	_, ok, err := d.store.GetWorkspace(id)
+	return ok || err != nil
 }
 
 func (d *Daemon) sessionExists(id string) bool {

@@ -4,6 +4,7 @@ package session
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -72,5 +73,47 @@ func TestLastTurnChangeRequestMentions(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Ref.URL != "https://gitlab.com/acme/rocket/-/merge_requests/7" {
 		t.Fatalf("last turn mentions = %+v", got)
+	}
+}
+
+// A pull request opened with gh api counts as opened by the session, like one of gh pr create. What such a call only reads, or names in the text of the new one, does not.
+func TestAPullRequestOpenedWithGhAPIIsTheSessionsOwn(t *testing.T) {
+	const (
+		own    = "https://github.com/acme/widgets/pull/42"
+		other  = "https://github.com/acme/widgets/pull/7"
+		answer = `{"url":"https://api.github.com/repos/acme/widgets/pulls/42","html_url":"` + own + `","body":"Follows ` + other + `, see \"html_url\":\"` + other + `\"","base":{"repo":{"html_url":"https://github.com/acme/widgets"}}}`
+	)
+	for name, c := range map[string]struct {
+		command, output string
+		created         []string
+	}{
+		"fields":                  {"gh api repos/acme/widgets/pulls -f title=x -f head=fix -f base=main -F body=@/tmp/b.md --jq .html_url", own + "\n", []string{own}},
+		"attached fields":         {"gh api /repos/acme/widgets/pulls -ftitle=x --raw-field=head=fix", answer, []string{own}},
+		"method":                  {"gh api --method POST repos/{owner}/{repo}/pulls --input pr.json", answer, []string{own}},
+		"attached method":         {"gh api -XPOST \"repos/$REPO/pulls\" --input - < pr.json", answer, []string{own}},
+		"after other commands":    {"cd /work && git push -u origin fix && gh api repos/acme/widgets/pulls -f title=x -f head=fix", "branch 'fix' set up\n" + answer, []string{own}},
+		"in a shell":              {`bash -lc 'gh api repos/acme/widgets/pulls -f title=x -q .html_url'`, own, []string{own}},
+		"behind a wrapper":        {"timeout 60 gh api repos/acme/widgets/pulls -f title=x -q .html_url", own, []string{own}},
+		"in a substitution":       {`url=$(gh api repos/acme/widgets/pulls -f title=x -q .html_url); echo "$url"`, own, []string{own}},
+		"a list":                  {"gh api repos/acme/widgets/pulls", `[` + answer + `]`, nil},
+		"a list with parameters":  {"gh api -X GET repos/acme/widgets/pulls -f state=open", `[` + answer + `]`, nil},
+		"one that is read":        {"gh api repos/acme/widgets/pulls/42", answer, nil},
+		"a comment":               {"gh api repos/acme/widgets/issues/42/comments -f body=/pulls", answer, nil},
+		"only printed":            {`echo "gh api repos/acme/widgets/pulls -f title=x"`, own, nil},
+		"which one is not clear":  {"gh api repos/acme/widgets/pulls -f title=x -q .html_url; gh pr list", own + "\n" + other, nil},
+		"a field that is no flag": {"gh api repos/acme/widgets/pulls -q .[].html_url", own, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rows := []protocol.TimelineRow{{Item: protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolStatus: protocol.ToolCallCompleted, Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: c.command, Output: c.output}}}}
+			var created []string
+			for _, m := range ChangeRequestMentions(rows) {
+				if m.Created {
+					created = append(created, m.Ref.URL)
+				}
+			}
+			if !slices.Equal(created, c.created) {
+				t.Fatalf("created = %q, want %q", created, c.created)
+			}
+		})
 	}
 }

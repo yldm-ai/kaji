@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -290,6 +291,9 @@ func rowsInPage(rows []protocol.TimelineRow, newest bool) int {
 // changeRequestCreateCommand matches the forge CLI commands that open a change request and print its URL.
 var changeRequestCreateCommand = regexp.MustCompile(`\b(?:gh\s+pr\s+create|glab\s+mr\s+create|tea\s+(?:pr|pulls)\s+create)\b`)
 
+// htmlURLField is the web address of an object in an answer of the GitHub API.
+var htmlURLField = regexp.MustCompile(`"html_url"\s*:\s*"([^"\\]+)"`)
+
 // lastTurnScanRows bounds how far back the latest turn is read when scanning it for change request URLs.
 const lastTurnScanRows = 400
 
@@ -303,16 +307,16 @@ type ChangeRequestMention struct {
 func ChangeRequestMentions(rows []protocol.TimelineRow) []ChangeRequestMention {
 	var out []ChangeRequestMention
 	var index map[string]int
-	add := func(text string, createdFn func() bool) {
+	add := func(text string, createdFn func(protocol.ChangeRequestRef) bool) {
 		refs := protocol.ExtractChangeRequestRefs(text)
 		if len(refs) == 0 {
 			return
 		}
-		created := createdFn != nil && createdFn()
 		if index == nil {
 			index = make(map[string]int, len(refs))
 		}
 		for _, ref := range refs {
+			created := createdFn != nil && createdFn(ref)
 			if i, ok := index[ref.URL]; ok {
 				out[i].Created = out[i].Created || created
 				continue
@@ -328,15 +332,35 @@ func ChangeRequestMentions(rows []protocol.TimelineRow) []ChangeRequestMention {
 			add(r.Item.Text, nil)
 		case protocol.TimelineToolCall:
 			if d := r.Item.Detail; d != nil && r.Item.ToolStatus != protocol.ToolCallRunning {
-				cmd := d.Command
-				add(d.Output, func() bool {
-					return strings.Contains(cmd, "create") && changeRequestCreateCommand.MatchString(cmd)
-				})
+				add(d.Output, changeRequestCreatedBy(d.Command, d.Output))
 				add(d.Content, nil)
 			}
 		}
 	}
 	return out
+}
+
+// changeRequestCreatedBy returns which of the change requests in output the command opened, or nil when it opened none.
+func changeRequestCreatedBy(command, output string) func(protocol.ChangeRequestRef) bool {
+	if strings.Contains(command, "create") && changeRequestCreateCommand.MatchString(command) {
+		return func(protocol.ChangeRequestRef) bool { return true }
+	}
+	if !strings.Contains(command, "/pulls") || !strings.Contains(output, "http") || !postsPullRequest(command, 0) {
+		return nil
+	}
+	// The answer of the API has the new pull request in html_url, and its text can name others. Quotes in that text are escaped, so it cannot look like the field. An answer reduced to the URL holds just that one.
+	var made []string
+	for _, m := range htmlURLField.FindAllStringSubmatch(output, -1) {
+		if ref, ok := protocol.ParseChangeRequestURL(m[1]); ok {
+			made = append(made, ref.URL)
+		}
+	}
+	if made == nil {
+		if refs := protocol.ExtractChangeRequestRefs(output); len(refs) == 1 {
+			made = []string{refs[0].URL}
+		}
+	}
+	return func(ref protocol.ChangeRequestRef) bool { return slices.Contains(made, ref.URL) }
 }
 
 // LastTurnChangeRequestMentions scans the session's latest turn for change request URLs.
