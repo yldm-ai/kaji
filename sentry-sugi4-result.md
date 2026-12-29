@@ -1,4 +1,4 @@
-进度：PR 已合并，但部署失败、修复还没上线；等 Evan 决定是否重跑部署
+进度：完成。PR #76 已合并并上线 sugi.moe
 
 # SUGI-4 处理结果
 
@@ -37,3 +37,6 @@
 - PR #76 由 houko 于 2026-12-28 23:58:34 UTC 合并，提交 `550da26`。
 - 部署失败：https://github.com/yldm-ai/sugi/actions/runs/52412859172 。staging 已部署新代码，端到端测试有 1 项没过：`trusted burst of 400: non-201 responses: expected '0', got '1'`。生产部署因此跳过，sugi.moe 仍是上一版。
 - 失败的请求是 `PUT /api/upload`（流式写入）。本 PR 的源码只改了读文件的 `src/serve.ts`，上传不经过它。脚本没有打印那次请求的状态码，所以具体原因（R2 瞬时错误、网络中断等）无法确定。
+- **已上线**：houko 于 2026-12-29 00:05 UTC 重跑，第 2 次尝试全部通过，00:09 UTC 发布到 sugi.moe，冒烟测试通过。
+- 第一次失败的补充：日志里没有 curl 的报错，说明那次上传收到了一个非 201 的 HTTP 响应，不是断线；具体状态码没有记录。
+- 后续 PR（未合并）：分支 `ci/e2e-burst-detail`，让 `scripts/e2e.sh` 打印失败上传的状态码和响应开头。
