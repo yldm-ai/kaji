@@ -11,24 +11,15 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Desktop keeps the task list and two 280-point panes visible. Files and Ports move into the sheet when the panel no longer fits.
-var (
-	WindowLimits       = core.WindowConstraints{MinWidth: sidebarWidth + 2*280}
-	StudioWindowLimits = core.WindowConstraints{MinWidth: 600}
-)
-
 // installNewWindow lets the app open more windows, each with its own navigation and workspace selection over the same host (Paseo desktop window-manager.ts: New Window and open-in-new-window).
-func installNewWindow(cx *core.Scope, app *state.AppState, studio StudioLayout) {
+func installNewWindow(cx *core.Scope, app *state.AppState, client Client) {
 	if !desktop.IsAvailable(cx) {
 		return
 	}
 	app.Shell.OpenWindowWithWS = func(wsID string) {
 		opts := windowOptions(app)
-		opts.StudioApp = studio != nil
-		title, limits, bar := "Kaji Desktop", WindowLimits, TitleBarHeight
-		if studio != nil {
-			title, limits, bar = "Kaji Studio", StudioWindowLimits, 0
-		}
+		opts.Client = client.Client
+		title := client.Title
 		key := ""
 		if wsID != "" {
 			for _, w := range app.Workspaces.GetUntracked() {
@@ -39,8 +30,8 @@ func installNewWindow(cx *core.Scope, app *state.AppState, studio StudioLayout) 
 			key = "workspace:" + wsID
 		}
 		frame := desktop.Frame(cx)
-		desktop.OpenWindow(cx, desktop.WindowOptions{Title: title, Key: key, Width: frame.Width, Height: frame.Height, TitleBar: desktop.TitleBarHidden, TitleBarHeight: bar, Constraints: limits}, func(wcx *core.Scope) core.Node {
-			return Root{Studio: studio, App: state.NewAppState(wcx, opts), Secondary: true, InitialWorkspaceID: wsID}
+		desktop.OpenWindow(cx, desktop.WindowOptions{Title: title, Key: key, Width: frame.Width, Height: frame.Height, TitleBar: desktop.TitleBarHidden, TitleBarHeight: client.TitleBarHeight, Constraints: client.Limits}, func(wcx *core.Scope) core.Node {
+			return Root{Client: client, App: state.NewAppState(wcx, opts), Secondary: true, InitialWorkspaceID: wsID}
 		})
 	}
 }
@@ -132,16 +123,16 @@ func rememberWindowFrame(cx *core.Scope, app *state.AppState) {
 	})
 }
 
-// Both clients start with language and tool setup. Only Studio offers company setup and only Desktop announces Desktop releases.
-func showFirstRunSheets(cx *core.Scope, app *state.AppState, tools func() bool, studio bool) {
+// showFirstRunSheets starts every client with language and tool setup.
+func showFirstRunSheets(cx *core.Scope, app *state.AppState, tools func() bool, client Client) {
 	if app.SkipFirstRun() {
 		return
 	}
 	sh, company := app.Shell, app.StudioCompany
 	// asked is the host the setup prompt was last decided for, first that none was yet. Only the first host of a session may open the full first-run wizard; a host switched to later offers its company setup alone.
 	asked, first, news := "", true, false
-	if !studio && !sh.OnboardingCompleted.GetUntracked() {
-		// Whether this client is new is its own setting, and the first steps need no host: Desktop opens the wizard with its first frame, not over a page the user already reads.
+	if !client.CompanySetup && !sh.OnboardingCompleted.GetUntracked() {
+		// Whether this client is new is its own setting, and the first steps need no host: a client that has no more to ask opens the wizard with its first frame, not over a page the user already reads.
 		cx.Effect(func() { cx.Untrack(func() { sh.StartOnboarding(state.OnboardingFirstRunSteps(false)) }) })
 	}
 	cx.Effect(func() {
@@ -149,27 +140,27 @@ func showFirstRunSheets(cx *core.Scope, app *state.AppState, tools func() bool, 
 			return
 		}
 		if host := app.ActiveHostID.Get(); first || host != asked {
-			if studio && company.CanEdit() && !company.Settled.Get() {
+			if client.CompanySetup && company.CanEdit() && !company.Settled.Get() {
 				return
 			}
 			asked = host
 			cx.Untrack(func() {
 				switch {
 				case first && !sh.OnboardingCompleted.Get():
-					if studio {
+					if client.CompanySetup {
 						sh.StartOnboarding(state.OnboardingFirstRunSteps(company.SetupDue()))
 					}
 					access := app.ServerInfo.Get().Access
 					if access.Allows(protocol.PermWorkspaceManage) && access.Allows(protocol.PermWorkspaceRead) {
 						sh.RefreshProjectSuggestions()
 					}
-				case studio && company.SetupDue() && !sh.OnboardingOpen.Get():
+				case client.CompanySetup && company.SetupDue() && !sh.OnboardingOpen.Get():
 					sh.StartOnboarding([]int{state.OnboardingCompany})
 				}
 				first = false
 			})
 		}
-		if studio || news || sh.OnboardingOpen.Get() || !tools() {
+		if !client.News || news || sh.OnboardingOpen.Get() || !tools() {
 			return
 		}
 		news = true

@@ -492,7 +492,7 @@ func AcceptSettings(t *testing.T) {
 	app.WaitUntil(5*time.Second, func() bool { return len(app.Query("id:settings-page-devices >> text:Disconnect")) == 1 })
 
 	// The narrowest window: a provider row keeps room for its title.
-	app.Resize(desktop.WindowLimits.MinWidth, 860)
+	app.Resize(desktop.ADE.Limits.MinWidth, 860)
 	app.Settle()
 	section(state.SettingsProviders)
 	if w := app.Find("id:provider-row-demo >> text:Kaji Demo Agent").Frame.Size.Width; w < 80 {

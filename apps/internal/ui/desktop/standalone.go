@@ -63,7 +63,7 @@ func workbench(cx *core.Scope, app *state.AppState, visible func() bool) core.No
 	drag := core.NewSignal(cx, core.Points(0))
 	limit := func(n core.Points) core.Points {
 		window := cx.Env().Window().Width
-		return max(sidebarWidth, min(n, 440, window*.34, window-(WindowLimits.MinWidth-sidebarWidth)))
+		return max(sidebarWidth, min(n, 440, window*.34, window-(minWidth-sidebarWidth)))
 	}
 	listWidth := func() core.Points {
 		if !app.DesktopTasksShown() {

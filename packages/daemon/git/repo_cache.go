@@ -713,11 +713,8 @@ func readDirectHeadAndBranch(layout repoLayout, headFile string) (headOID, branc
 }
 
 type repoConfigEntry struct {
-	meta              fastFileMeta
-	bare              bool
-	originURL         string
-	hasOriginURL      bool
-	hasDynamicRewrite bool
+	meta fastFileMeta
+	bare bool
 }
 
 var (
@@ -749,20 +746,11 @@ func loadRepoConfigCached(cfgPath string) (repoConfigEntry, bool) {
 	}
 	entry := repoConfigEntry{meta: meta}
 	for _, sec := range cfg.Sections() {
-		name := sec.Name()
-		lower := strings.ToLower(name)
-		switch {
-		case lower == "core":
-			if k, err := sec.GetKey("bare"); err == nil && strings.EqualFold(strings.TrimSpace(k.String()), "true") {
-				entry.bare = true
-			}
-		case lower == `remote "origin"`:
-			if k, err := sec.GetKey("url"); err == nil {
-				entry.originURL = strings.TrimSpace(k.String())
-				entry.hasOriginURL = entry.originURL != ""
-			}
-		case lower == "include" || strings.HasPrefix(lower, "includeif ") || strings.HasPrefix(lower, "url "):
-			entry.hasDynamicRewrite = true
+		if !strings.EqualFold(sec.Name(), "core") {
+			continue
+		}
+		if k, err := sec.GetKey("bare"); err == nil && strings.EqualFold(strings.TrimSpace(k.String()), "true") {
+			entry.bare = true
 		}
 	}
 	repoConfigMu.Lock()
@@ -782,30 +770,6 @@ func isBareConfig(cfgPath string) (bare bool, ok bool) {
 		return false, false
 	}
 	return entry.bare, true
-}
-
-func hasGitConfigEnvOverride() bool {
-	return os.Getenv("GIT_CONFIG_COUNT") != "" ||
-		os.Getenv("GIT_CONFIG_PARAMETERS") != "" ||
-		os.Getenv("GIT_CONFIG_GLOBAL") != "" ||
-		os.Getenv("GIT_CONFIG_SYSTEM") != ""
-}
-
-// readDirectRemoteOriginURL reads remote.origin.url from the repository's config file when no
-// global/env config overrides or dynamic includes/url rewrites are in effect.
-func readDirectRemoteOriginURL(layout repoLayout) (string, bool) {
-	if layout.configPath == "" || hasGitConfigEnvOverride() {
-		return "", false
-	}
-	entry, ok := loadRepoConfigCached(layout.configPath)
-	if !ok || entry.hasDynamicRewrite {
-		return "", false
-	}
-	// If no origin URL is present in repo config, let git verify (or return empty fast when we know it's absent).
-	if !entry.hasOriginURL {
-		return "", true
-	}
-	return entry.originURL, true
 }
 
 func readWorktreePathCached(gitdirPath string) (string, bool) {

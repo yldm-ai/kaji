@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -77,5 +78,18 @@ func TestMeasureSpaceStopsAtEntryBudget(t *testing.T) {
 	}
 	if got := MeasureSpace(ctx, dir, SpaceBudget{MaxEntries: 1_000_000}); !got.Partial {
 		t.Fatal("expected a cancelled context to mark the measurement partial")
+	}
+}
+
+// The budget counts what a folder holds, so many small folders fit into it as well as one large one.
+func TestMeasureSpaceCountsOnlyWhatIsThere(t *testing.T) {
+	dir := t.TempDir()
+	const folders = 300
+	for i := range folders {
+		writeSized(t, filepath.Join(dir, "packages", "p"+strconv.Itoa(i), "index.js"), 10)
+	}
+	usage := MeasureSpace(context.Background(), dir, SpaceBudget{Deadline: 30 * time.Second, MaxEntries: 4 * folders})
+	if usage.Partial || usage.TotalBytes != 10*folders {
+		t.Fatalf("measured %d bytes, partial %v, want %d bytes of a folder within the budget", usage.TotalBytes, usage.Partial, 10*folders)
 	}
 }

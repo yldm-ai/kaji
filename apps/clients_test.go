@@ -42,13 +42,17 @@ func clients(t *testing.T) []client {
 			t.Fatal(err)
 		}
 		var project struct {
-			Build struct{ Targets []string }
+			Build     struct{ Targets []string }
+			Resources []string
 		}
 		if err := yaml.Unmarshal(data, &project); err != nil {
 			t.Fatal(err)
 		}
 		if len(project.Build.Targets) == 0 {
 			t.Errorf("%s names no build targets, so nothing is checked for it", path)
+		}
+		if !slices.Contains(project.Resources, "../resources") {
+			t.Errorf("%s does not list ../resources, so the notifications of the client have no sounds", path)
 		}
 		out = append(out, client{filepath.Dir(path), project.Build.Targets})
 	}

@@ -139,7 +139,7 @@ func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
 		OwnHome:       own,
 		ConnectOnly:   !manage,
 		AppVersion:    localdaemon.BundledVersion(),
-		Studio:        s.opts.StudioApp,
+		Client:        s.opts.Client.Name,
 		Environment:   env,
 		Quit:          s.quit,
 	})
@@ -153,10 +153,8 @@ func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
 	// Read only now, since the user may have chosen while the daemon started.
 	keep, _, _ := lc.prefs()
 	ld.SetKeepRunning(keep)
-	if s.opts.StudioApp {
-		if err := localdaemon.LinkStage(ld); err != nil {
-			slog.Warn("the daemon cannot render films", "error", err)
-		}
+	if err := localdaemon.LinkStage(ld); err != nil {
+		slog.Warn("the daemon cannot render films", "error", err)
 	}
 	if s.opts.LocalHomeDir == "" {
 		localdaemon.PublishShown(ld)
@@ -218,7 +216,7 @@ func (s *AppState) endDaemonStarts() {
 
 // noteLateDaemon remembers a daemon that err says is still starting, for endLateDaemons.
 func (s *AppState) noteLateDaemon(err error) {
-	if end := localdaemon.LateDaemon(err, s.opts.LocalHomeDir, s.opts.StudioApp); end != nil {
+	if end := localdaemon.LateDaemon(err, s.opts.LocalHomeDir, s.opts.Client.Name); end != nil {
 		s.mu.Lock()
 		s.endLate = append(s.endLate, end)
 		s.mu.Unlock()
