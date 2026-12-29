@@ -135,9 +135,10 @@ func TestPruneCacheGrace(t *testing.T) {
 
 func TestPruneCacheForceCutsRecentEntriesWhileBuilding(t *testing.T) {
 	now, dir := time.Now(), t.TempDir()
-	const block = 100
+	// The cache is measured by what its files take on the disk, which is whole blocks.
+	const block = 4096
 	for i := range 3 {
-		write(t, entry(dir, i, "-d"), block, now)
+		write(t, entry(dir, i, "-d"), 100, now)
 	}
 
 	res, err := PruneCacheForce(context.Background(), dir, block, 0, now, func() bool { return true }, false)
