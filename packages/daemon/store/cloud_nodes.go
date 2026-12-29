@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -132,7 +131,7 @@ func (s *Store) ListCloudNodes() ([]CloudNodeRecord, error) {
 			return nil, err
 		}
 		var rec CloudNodeRecord
-		if err := json.Unmarshal(stringBytes(data), &rec); err != nil {
+		if err := unmarshalStoreJSONString(data, &rec); err != nil {
 			return nil, err
 		}
 		out = append(out, rec)

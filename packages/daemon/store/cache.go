@@ -1079,6 +1079,13 @@ func makeCachedAgent(a protocol.SessionSnapshot, raw []byte) cachedAgent {
 	return cachedAgent{raw: slices.Clone(raw), hasRaw: true}
 }
 
+func makeCachedAgentString(a protocol.SessionSnapshot, raw string) cachedAgent {
+	if sessionCacheable(&a) {
+		return cachedAgent{snap: cloneSessionSnapshot(a)}
+	}
+	return cachedAgent{raw: []byte(raw), hasRaw: true}
+}
+
 func cloneTimePtr(t *time.Time) *time.Time {
 	if t == nil {
 		return nil
@@ -1855,6 +1862,15 @@ func (c *storeCache) setAgent(a protocol.SessionSnapshot, raw []byte) {
 
 func (c *storeCache) cacheAgentRead(gen uint64, a protocol.SessionSnapshot, raw []byte) {
 	entry := makeCachedAgent(a, raw)
+	c.mu.Lock()
+	if c.agentListGen == gen {
+		c.storeAgentLocked(a, entry)
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) cacheAgentReadString(gen uint64, a protocol.SessionSnapshot, raw string) {
+	entry := makeCachedAgentString(a, raw)
 	c.mu.Lock()
 	if c.agentListGen == gen {
 		c.storeAgentLocked(a, entry)

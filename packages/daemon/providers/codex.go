@@ -903,32 +903,19 @@ func codexDeveloperInstructions(ctx context.Context, call func(context.Context, 
 }
 
 // extractCodexDelta extracts the "delta" (preferred) or "text" string field from a
-// Codex app-server delta notification JSON object via gjson without map allocations.
+// Codex app-server delta notification JSON object via gjson.GetBytes without copying raw.
 func extractCodexDelta(raw []byte) (string, bool) {
-	p := gjson.ParseBytes(raw)
-	if !p.IsObject() || len(p.Raw) < 2 || p.Raw[len(p.Raw)-1] != '}' {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) < 2 || trimmed[0] != '{' || trimmed[len(trimmed)-1] != '}' {
 		return "", false
 	}
-	var deltaVal, textVal string
-	p.ForEach(func(k, v gjson.Result) bool {
-		if v.Type != gjson.String {
-			return true
-		}
-		switch k.Str {
-		case "delta":
-			deltaVal = v.Str
-		case "text":
-			textVal = v.Str
-		}
-		return true
-	})
-	if deltaVal != "" {
-		return strings.Clone(deltaVal), true
+	if r := gjson.GetBytes(trimmed, "delta"); r.Type == gjson.String && r.Str != "" {
+		return r.Str, true
 	}
-	if textVal != "" {
-		return strings.Clone(textVal), true
+	if r := gjson.GetBytes(trimmed, "text"); r.Type == gjson.String && r.Str != "" {
+		return r.Str, true
 	}
-	return "", true
+	return "", gjson.ValidBytes(trimmed)
 }
 
 // codexPermissionDecision is Codex's word for a decision. "Always" is sent as a single approval, since Kaji itself remembers it for the session and the user can take it back there.

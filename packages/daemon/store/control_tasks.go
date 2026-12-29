@@ -4,8 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
-	"slices"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -95,7 +93,7 @@ func (s *Store) ListControlTasks() ([]ControlTask, error) {
 			out := make([]ControlTask, len(entries))
 			for i, e := range entries {
 				if e.hasRaw {
-					if err := json.Unmarshal(e.raw, &out[i]); err != nil {
+					if err := unmarshalStoreJSON(e.raw, &out[i]); err != nil {
 						return nil, err
 					}
 				} else {
@@ -128,7 +126,7 @@ func (s *Store) ListControlTasks() ([]ControlTask, error) {
 			return nil, err
 		}
 		var t ControlTask
-		if err := json.Unmarshal(stringBytes(data), &t); err != nil {
+		if err := unmarshalStoreJSONString(data, &t); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -136,7 +134,7 @@ func (s *Store) ListControlTasks() ([]ControlTask, error) {
 			if t.Pending == nil {
 				cached = append(cached, cachedControlTask{task: cloneFlatControlTask(t)})
 			} else {
-				cached = append(cached, cachedControlTask{raw: slices.Clone(stringBytes(data)), hasRaw: true})
+				cached = append(cached, cachedControlTask{raw: []byte(data), hasRaw: true})
 			}
 		}
 	}
