@@ -15,6 +15,9 @@ const cliDir = "apps/cli"
 // ToolDirs hold modules of their own without private dependencies.
 var ToolDirs = []string{"apps/tools", "apps/kaji/tools"}
 
+// VersionFiles are the places of the desktop app's nsgo.yaml, the one of now first. Versions are counted from the one in it. A commit has one of them.
+var VersionFiles = []string{"apps/ade/nsgo.yaml", "apps/kaji/nsgo.yaml"}
+
 // IsClient reports whether a slash-separated path of the repository belongs to a client.
 func IsClient(name string) bool {
 	if name != "apps" && !strings.HasPrefix(name, "apps/") {
