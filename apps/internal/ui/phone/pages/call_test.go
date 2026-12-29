@@ -14,7 +14,7 @@ import (
 // TestCallPageKeepsItsKeysInReach shows a call upright, on its side and with a request, where the keys stay on the screen, and as a bar, which leaves the page under it in use.
 func TestCallPageKeepsItsKeysInReach(t *testing.T) {
 	r := startBotPhone(t, func(cx *core.Scope, s *state.AppState) core.Node {
-		return core.Group{PhoneCall(cx, s), lunaPage(cx, s)}
+		return PhoneCall(cx, s, lunaPage(cx, s))
 	})
 	ag := protocol.SessionSnapshot{ID: "home", Title: "Luna (@luna)", Provider: "codex", Status: protocol.SessionStatusRunning}
 	r.Post(func() {

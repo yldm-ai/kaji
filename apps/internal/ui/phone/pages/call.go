@@ -13,9 +13,9 @@ import (
 )
 
 // PhoneCall is the voice call: a page over the whole app, or a bar above the current page when minimized.
-func PhoneCall(cx *core.Scope, app *state.AppState) core.Node {
+func PhoneCall(cx *core.Scope, app *state.AppState, content core.Node) core.Node {
 	call := app.Call
-	return core.Show{When: func() bool { return call.SessionID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+	overlay := core.Show{When: func() bool { return call.SessionID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 		return core.Show{When: call.Shrunk.Get, Then: func(cx *core.Scope) core.Node { return callBar(cx, app) }, Else: func(cx *core.Scope) core.Node {
 			return core.Modal{
 				Presentation: core.ModalFullScreen,
@@ -25,6 +25,18 @@ func PhoneCall(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		}}
 	}}
+	return core.Group{overlay, core.Func(func(cx *core.Scope) core.Node {
+		// The bar already clears the status area. Preserve the page's side and keyboard insets.
+		insets := core.InsetsFunc(cx)
+		core.ProvideInsets(cx, func() core.Edges {
+			safe := insets()
+			if call.SessionID.Get() != "" && call.Shrunk.Get() {
+				safe.Top = 0
+			}
+			return safe
+		})
+		return content
+	})}
 }
 
 func callPage(cx *core.Scope, app *state.AppState) core.Node {

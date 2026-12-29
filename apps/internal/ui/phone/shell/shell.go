@@ -117,8 +117,7 @@ func hostShell(cx *core.Scope, client Client, app *state.AppState) core.Node {
 	})
 	// Named by the computer, so that another one's pages start at their top and with nothing focused.
 	return core.View{TestID: "phone-host-" + core.Untracked(cx, app.ActiveHostID.Get), Style: phone.Fill, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
-		pages.PhoneCall(cx, app),
-		core.View{Style: phone.Fill.Merge(core.Style{Direction: core.Row}), Children: []core.Node{
+		pages.PhoneCall(cx, app, core.View{Style: phone.Fill.Merge(core.Style{Direction: core.Row}), Children: []core.Node{
 			core.Show{When: columns, Then: func(cx *core.Scope) core.Node {
 				window := func() core.Points { return cx.Env().Window().Width }
 				wanted := core.NewSignal(cx, core.Points(sh.ListWidth.GetUntracked()))
@@ -137,7 +136,7 @@ func hostShell(cx *core.Scope, client Client, app *state.AppState) core.Node {
 				}
 			}},
 			stack,
-		}},
+		}}),
 		pages.PhoneCompose(cx, app, company),
 	}}
 }
