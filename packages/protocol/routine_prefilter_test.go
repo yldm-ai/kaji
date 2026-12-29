@@ -43,7 +43,7 @@ func matching(d *rand.Rand, re *syntax.Regexp, b *strings.Builder) {
 		for range re.Min + d.IntN(hi-re.Min+1) {
 			matching(d, re.Sub[0], b)
 		}
-	case syntax.OpAnyCharNotNL:
+	case syntax.OpAnyCharNotNL, syntax.OpAnyChar:
 		b.WriteByte('a')
 	}
 }

@@ -22,9 +22,9 @@ type scheduleCadenceFlags struct {
 }
 
 func (f *scheduleCadenceFlags) register(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&f.every, "every", "", "Fixed interval cadence (e.g. 30m, 2h, 1d)")
-	cmd.Flags().StringVar(&f.cron, "cron", "", "Cron cadence expression (e.g. '0 9 * * 1-5')")
-	cmd.Flags().StringVar(&f.at, "at", "", "Run once at this time (e.g. 09:00 for the next one, '2026-12-27 09:00' or 2h from now)")
+	cmdutil.NamedVar(cmd.Flags(), &f.every, "every", "Fixed interval cadence (e.g. 30m, 2h, 1d)")
+	cmdutil.NamedVar(cmd.Flags(), &f.cron, "cron", "Cron cadence expression (e.g. '0 9 * * 1-5')")
+	cmdutil.NamedVar(cmd.Flags(), &f.at, "at", "Run once at this time (e.g. 09:00 for the next one, '2026-12-27 09:00' or 2h from now)")
 	cmd.Flags().StringVar(&f.timezone, "timezone", "", "IANA time zone for --cron (default: daemon local time) or --at (default: this computer's)")
 }
 
@@ -391,7 +391,7 @@ func newScheduleCreateCmd() *cobra.Command {
 	c.Flags().StringVar(&name, "name", "", "Schedule name")
 	c.Flags().StringVar(&provider, "provider", "claude", "Agent provider, or provider/model (e.g. codex/gpt-6.3-astra)")
 	c.Flags().StringVar(&profile, "profile", "", "Session profile each run's session starts from, by name or ID (see kaji profile ls); other flags override it")
-	c.Flags().StringVar(&bot, "bot", "", "Bot that takes the prompt of each run, by handle or ID; it brings its own folder, provider and permissions")
+	cmdutil.NamedVar(c.Flags(), &bot, "bot", "Bot that takes the prompt of each run, by handle or ID; it brings its own folder, provider and permissions")
 	c.Flags().StringVar(&mode, "mode", "", "Mode of the sessions, or supervised to approve each step (default: the provider's)")
 	c.Flags().StringVar(&thinking, "thinking", "", "Thinking option ID")
 	c.Flags().StringVar(&cwd, "cwd", "", "Working directory (default: current; required with --host)")
@@ -399,7 +399,7 @@ func newScheduleCreateCmd() *cobra.Command {
 	c.Flags().BoolVar(&runNow, "run-now", false, "Fire one immediate run on creation")
 	c.Flags().BoolVar(&archiveOnFinish, "archive-on-finish", false, "Archive each run's session and per-run workspace when the run ends")
 	c.Flags().IntVar(&maxRuns, "max-runs", 0, "Complete the schedule after this many runs")
-	c.Flags().StringVar(&expiresIn, "expires-in", "", "Complete the schedule after this duration (e.g. 7d)")
+	cmdutil.NamedVar(c.Flags(), &expiresIn, "expires-in", "Complete the schedule after this duration (e.g. 7d)")
 	c.Flags().StringVar(&until, "until", "", "Complete the schedule once a run finds this condition to hold")
 	c.Flags().StringVar(&deliverTo, "deliver-to", "", "Chat that the answer of each finished run is sent to (see kaji bot chats)")
 	c.Flags().StringVar(&timeLimit, "time-limit", "", "Stop a run that takes longer than this (e.g. 45m)")
@@ -717,6 +717,9 @@ func newScheduleUpdateCmd() *cobra.Command {
 				if newSessionOnly && sc.TargetsSession() {
 					return errors.New("--provider/--profile/--model/--mode/--thinking/--cwd/--isolation/--archive-on-finish only apply to new-session schedules")
 				}
+				if newSessionOnly && sc.BotID != "" {
+					return errors.New("--provider/--profile/--model/--mode/--thinking/--cwd/--isolation/--archive-on-finish do not apply to the schedule of a bot, which brings its own; see kaji bot set")
+				}
 				if changed("name") {
 					sc.Name = name
 				}
@@ -858,11 +861,13 @@ func newScheduleUpdateCmd() *cobra.Command {
 	c.Flags().BoolVar(&archiveOnFinish, "archive-on-finish", false, "Archive each run's session and per-run workspace when the run ends")
 	c.Flags().IntVar(&maxRuns, "max-runs", 0, "Set the run limit")
 	c.Flags().BoolVar(&clearMaxRuns, "no-max-runs", false, "Clear the run limit")
-	c.Flags().StringVar(&expiresIn, "expires-in", "", "Set the time to live from now")
+	cmdutil.NamedVar(c.Flags(), &expiresIn, "expires-in", "Set the time to live from now")
 	c.Flags().BoolVar(&clearExpires, "no-expires-in", false, "Clear the expiration")
 	c.Flags().StringVar(&until, "until", "", "Set the condition the schedule ends on (empty clears it)")
 	c.Flags().StringVar(&deliverTo, "deliver-to", "", "Chat that the answer of each finished run is sent to (see kaji bot chats; none stops it)")
 	c.Flags().StringVar(&timeLimit, "time-limit", "", "Stop a run that takes longer than this (e.g. 45m; 0 clears the limit)")
 	registerPreRunFlags(c, &preRun, &preRunTimeout, &silent)
+	c.MarkFlagsMutuallyExclusive("max-runs", "no-max-runs")
+	c.MarkFlagsMutuallyExclusive("expires-in", "no-expires-in")
 	return c
 }

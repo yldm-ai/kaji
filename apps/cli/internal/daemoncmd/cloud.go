@@ -436,7 +436,7 @@ func (f *cloudSpecFlags) request() (protocol.CloudQuoteRequest, error) {
 	case "never":
 		req.Spec.IdleMinutes = protocol.CloudIdleNever
 	default:
-		d, err := cmdutil.ParseDurationFlag("idle", f.idle)
+		d, err := cmdutil.ParseDurationFlag("--idle", f.idle)
 		if err != nil {
 			return req, err
 		}

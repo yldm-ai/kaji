@@ -149,30 +149,35 @@ func sessionWaits(workspaces []protocol.Workspace, sessions []protocol.SessionSn
 			continue
 		}
 		reason, command := "", ""
+		id, runnable := protocol.CommandArgument(a.ID)
 		switch protocol.SessionStateBucket(a) {
 		case protocol.BucketNeedsInput:
-			reason, command = "permission", "kaji permit allow "+a.ID
+			reason, command = "permission", "kaji permit allow "+id
 			switch q := a.PendingQuestions; {
 			case len(a.PendingPermissions) > 0:
-				command += " " + a.PendingPermissions[0].ID
+				request, ok := protocol.CommandArgument(a.PendingPermissions[0].ID)
+				command, runnable = command+" "+request, runnable && ok
 			case len(q) > 0 && q[0].Kind == "plan":
-				reason, command = "question", "kaji question approve "+a.ID
+				reason, command = "question", "kaji question approve "+id
 			case len(q) > 0 || strings.HasPrefix(a.AttentionReason, "question:"):
-				reason, command = "question", "kaji question answer "+a.ID+" <answer>"
+				reason, command = "question", "kaji question answer "+id+" <answer>"
 			}
 		case protocol.BucketFailed:
-			reason, command = "failed", "kaji logs "+a.ID+" --tail 5"
+			reason, command = "failed", "kaji logs "+id+" --tail 5"
 			// The daemon does not continue this one at the reset by itself.
 			if lim := a.UsageLimit; lim != nil {
-				reason, command = "usage_limit", "kaji session resume "+a.ID
+				reason, command = "usage_limit", "kaji session resume "+id
 				if lim.ResetAt == nil {
 					command += " --now"
 				}
 			}
 		case protocol.BucketWaitingReset:
-			reason, command = "usage_limit", "kaji session resume "+a.ID+" --now"
+			reason, command = "usage_limit", "kaji session resume "+id+" --now"
 		default:
 			continue
+		}
+		if !runnable {
+			command = ""
 		}
 		since := a.UpdatedAt
 		if a.AttentionRequired && a.AttentionTimestamp != nil {

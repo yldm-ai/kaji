@@ -216,6 +216,7 @@ func newTerminalCaptureCmd() *cobra.Command {
 	cmd.Flags().StringVar(&end, "end", "", "Capture end line")
 	cmd.Flags().BoolVarP(&scrollback, "scrollback", "S", false, "Capture from the beginning of scrollback")
 	cmd.Flags().BoolVar(&ansi, "ansi", false, "Preserve ANSI escape codes")
+	cmd.MarkFlagsMutuallyExclusive("scrollback", "start")
 	return cmd
 }
 
