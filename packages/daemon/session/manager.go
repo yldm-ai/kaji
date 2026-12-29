@@ -2248,6 +2248,7 @@ func (m *Manager) archive(sessionID string, archived bool, source string) (proto
 		la.mu.Unlock()
 		return snap, nil
 	}
+	back := la.snap.Archived && !archived
 	la.snap.Archived = archived
 	if archived {
 		la.snap.WaitingOn = nil
@@ -2264,6 +2265,10 @@ func (m *Manager) archive(sessionID string, archived bool, source string) (proto
 		return protocol.SessionSnapshot{}, err
 	}
 	m.afterArchiveChange(saved)
+	if back {
+		m.resumeUnarchived(sessionID)
+		saved, _ = m.Get(sessionID)
+	}
 	return saved, nil
 }
 

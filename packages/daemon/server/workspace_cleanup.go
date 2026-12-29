@@ -27,6 +27,8 @@ const (
 	// workspaceCleanupInterval spaces the scheduled runs; workspaceCleanupStartupDelay keeps the first one off the daemon's busy start.
 	workspaceCleanupInterval     = 24 * time.Hour
 	workspaceCleanupStartupDelay = 10 * time.Minute
+	// workspaceCleanupBusyRetry is when a daily run is tried again that found another run at work, such as that of garbage collection, which only looks at some of the rules.
+	workspaceCleanupBusyRetry = 5 * time.Minute
 	// cleanupEvidenceConcurrency bounds parallel git reads and local file checks while previewing.
 	cleanupEvidenceConcurrency = 4
 	// spaceScanConcurrency bounds parallel worktree walks (Orca scans two repositories at a time).
@@ -948,14 +950,21 @@ func (d *Daemon) armWorkspaceCleanup(delay time.Duration) {
 		c.timer.Stop()
 	}
 	c.nextRun = time.Now().UTC().Add(delay)
-	c.timer = time.AfterFunc(delay, func() {
-		if cc, err := d.loadCleanupContext(); err == nil && cc.anyRuleEnabled() {
-			if _, err := d.runWorkspaceCleanup(protocol.CleanupTriggerScheduled, protocol.WorkspaceCleanupRunRequest{}); err != nil && !errors.Is(err, errCleanupRunning) {
-				d.logger().Warn("scheduled workspace cleanup failed", "err", err)
-			}
+	c.timer = time.AfterFunc(delay, func() { d.armWorkspaceCleanup(d.scheduledWorkspaceCleanup()) })
+}
+
+// scheduledWorkspaceCleanup is the daily run. It returns the time until the next one.
+func (d *Daemon) scheduledWorkspaceCleanup() time.Duration {
+	if cc, err := d.loadCleanupContext(); err == nil && cc.anyRuleEnabled() {
+		_, err := d.runWorkspaceCleanup(protocol.CleanupTriggerScheduled, protocol.WorkspaceCleanupRunRequest{})
+		if errors.Is(err, errCleanupRunning) {
+			return workspaceCleanupBusyRetry
 		}
-		d.armWorkspaceCleanup(workspaceCleanupInterval)
-	})
+		if err != nil {
+			d.logger().Warn("scheduled workspace cleanup failed", "err", err)
+		}
+	}
+	return workspaceCleanupInterval
 }
 
 // stopWorkspaceCleanup cancels the daily run on shutdown.
