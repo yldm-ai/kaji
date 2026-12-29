@@ -228,33 +228,36 @@ func setGrouping(app *state.AppState, mode string) {
 	_ = app.Shell.SidebarProjectHint.Set(false)
 }
 
+// workbenchGroups chooses what groups the list. The chosen tab says its name and the others show their icon, as four names do not fit in the list's width.
 func workbenchGroups(cx *core.Scope, app *state.AppState) core.Node {
 	if !app.Workbench() {
 		return core.Group{}
 	}
 	colors := ui.ColorsOf(cx)
-	tab := func(mode string, title, label func(*core.Scope) string) core.Node {
+	tab := func(mode string, icon func() *core.SVG, title, label func(*core.Scope) string) core.Node {
 		selected := func() bool { return app.Shell.GroupingNow() == mode }
 		name := func() string { return label(cx) }
 		return motion.Button{
 			TestID: "workbench-group-" + mode, Selected: selected, LabelFunc: name, Tooltip: core.Text{ContentFunc: name},
 			OnPress: func(core.PressEvent) { setGrouping(app, mode) },
-			Style:   core.Style{Height: core.Pt(28), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+			Style:   core.Style{Height: core.Pt(28), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 			StyleFunc: func() core.Style {
 				if selected() {
-					return core.Style{Background: colors.Background(), Color: colors.Text()}
+					return core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Padding: core.Symmetric(0, 4), Background: colors.Background(), Color: colors.Text()}
 				}
-				return core.Style{Color: colors.Muted(), Hover: &core.Style{Background: colors.Hover(), Color: colors.Text()}}
+				return core.Style{Width: core.Pt(30), FlexShrink: core.NoShrink, Hover: &core.Style{Background: colors.Hover()}}
 			},
-			Children: []core.Node{core.Text{ContentFunc: func() string { return title(cx) }, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: ui.Semibold}}},
+			Children: []core.Node{core.Show{When: selected, Then: func(cx *core.Scope) core.Node {
+				return core.Text{ContentFunc: func() string { return title(cx) }, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: ui.Semibold}}
+			}, Else: func(*core.Scope) core.Node { return theme.Icon(icon, 15, colors.Muted) }}},
 		}
 	}
 	return core.View{Style: core.Style{Direction: core.Row, Gap: 4, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink, Padding: core.Edges{Top: 1, Right: 10, Bottom: 4, Left: 10}}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2, Padding: core.Symmetric(2, 2), CornerRadius: 8}, StyleFunc: func() core.Style { return core.Style{Background: ui.Alpha(colors.Text(), 0.05)} }, Children: []core.Node{
-			tab(state.SidebarGroupProject, locales.BoardProject, locales.ShellGroupByProject),
-			tab(state.SidebarGroupStatus, locales.DaemonStatus, locales.ShellGroupByStatus),
-			tab(state.SidebarGroupTimeline, locales.InboxSnoozeTime, locales.ShellGroupByTime),
-			tab(state.SidebarGroupTopic, locales.TopicTitle, locales.ShellGroupByTopic)}},
+			tab(state.SidebarGroupProject, lucide.FolderGit2, locales.BoardProject, locales.ShellGroupByProject),
+			tab(state.SidebarGroupStatus, lucide.ListChecks, locales.DaemonStatus, locales.ShellGroupByStatus),
+			tab(state.SidebarGroupTimeline, lucide.CalendarDays, locales.InboxSnoozeTime, locales.ShellGroupByTime),
+			tab(state.SidebarGroupTopic, lucide.Shapes, locales.TopicTitle, locales.ShellGroupByTopic)}},
 		core.Show{When: func() bool { return app.Shell.GroupingNow() == state.SidebarGroupProject }, Then: func(cx *core.Scope) core.Node {
 			folded := app.Shell.ProjectsFolded
 			label := func() string {

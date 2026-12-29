@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -638,5 +639,47 @@ func conversationsHoldStill(t *testing.T, row string) {
 		app.HoverOut()
 		app.Settle()
 		app.Find("id:sidebar-running")
+	}
+}
+
+// TestGroupingTabsFit chooses each grouping in every language at an interface size of 16 points: the chosen tab says its whole name, the others show an icon, and all of them stay in the list's width.
+func TestGroupingTabsFit(t *testing.T) {
+	modes := []string{state.SidebarGroupProject, state.SidebarGroupStatus, state.SidebarGroupTimeline, state.SidebarGroupTopic}
+	for _, language := range []string{"en", "ja", "zh-Hans"} {
+		msgs := locales.In(language)
+		titles := []string{msgs.BoardProject(), msgs.DaemonStatus(), msgs.InboxSnoozeTime(), msgs.TopicTitle()}
+		projects, rows, sessions := seedSidebarBenchData(2, 5)
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+			s.UseWorkbench()
+			s.Projects.Set(projects)
+			s.Workspaces.Set(rows)
+			s.Sessions.Set(sessions)
+			return dragdrop.Area{Children: []core.Node{View{App: s}}}
+		}, nsgotest.Size(248, 780), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: language, FontScale: 16. / 14}), nsgotest.Storage(map[string]string{"kaji.language": fmt.Sprintf(`{"version":0,"value":%q}`, language), "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
+		app.Settle()
+		for i, chosen := range modes {
+			app.Press("id:workbench-group-" + chosen)
+			app.Settle()
+			for _, mode := range modes {
+				tab := app.Find("id:workbench-group-" + mode)
+				row, button := tab.Parent.WindowFrame(), tab.WindowFrame()
+				if button.Origin.X < row.Origin.X || button.Origin.X+button.Size.Width > row.Origin.X+row.Size.Width+.5 || row.Origin.X+row.Size.Width > 248 {
+					t.Errorf("%s: with %s chosen the tab %s at %v leaves its row %v", language, chosen, mode, button, row)
+				}
+				if mode != chosen {
+					if app.Exists("id:workbench-group-" + mode + " >> text:/./") {
+						t.Errorf("%s: the tab %s says its name while %s is chosen", language, mode, chosen)
+					}
+					continue
+				}
+				// A name that is cut off fills its tab up to the padding of 4.
+				text := app.Find("id:workbench-group-" + mode + " >> text:" + titles[i]).WindowFrame()
+				if text.Origin.X < button.Origin.X+5 || text.Origin.X+text.Size.Width > button.Origin.X+button.Size.Width-5 {
+					t.Errorf("%s: the name of %s at %v does not fit in its tab %v", language, mode, text, button)
+				}
+			}
+		}
+		app.Screenshot("sidebar/grouping-" + language)
 	}
 }

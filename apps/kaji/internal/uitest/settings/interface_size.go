@@ -98,15 +98,19 @@ func interfaceSize(t *testing.T, studio bool) {
 
 	choose("3")
 	fixture.LeaveSettings(app)
-	// Kaji Studio's widest button has room beside its text, the three tabs of Kaji Desktop share the width of the list.
-	buttons, inset := []string{"workbench-group-" + state.SidebarGroupProject, "workbench-group-" + state.SidebarGroupStatus, "workbench-group-" + state.SidebarGroupTimeline}, core.Points(2)
+	// Kaji Studio's widest button has room beside its text, the tabs of Kaji Desktop share the width of the list and the chosen one says its name, which fills the tab up to a padding of 4 when it is cut off.
+	buttons, inset := []string{"workbench-group-" + state.SidebarGroupStatus, "workbench-group-" + state.SidebarGroupTimeline, "workbench-group-" + state.SidebarGroupTopic, "workbench-group-" + state.SidebarGroupProject}, core.Points(5)
 	if studio {
 		buttons, inset = []string{"sidebar-empty-demo"}, 6
 	}
 	right := func(b core.Bounds) core.Points { return b.Origin.X + b.Size.Width }
 	for _, id := range buttons {
+		if !studio {
+			app.Press("id:" + id)
+			app.Settle()
+		}
 		wide := app.WaitFor("id:"+id, 3*time.Second)
-		row, button, text := wide.Parent.WindowFrame(), wide.WindowFrame(), app.Find("id:"+id+" >> text:/\\w/").WindowFrame()
+		row, button, text := wide.Parent.WindowFrame(), wide.WindowFrame(), app.WaitFor("id:"+id+" >> text:/\\w/", 3*time.Second).WindowFrame()
 		if right(button) > right(row)+.5 || text.Origin.X < button.Origin.X+inset || right(text) > right(button)-inset {
 			t.Errorf("%s does not fit at 16 points: row %v, button %v, label %v", id, row, button, text)
 		}
