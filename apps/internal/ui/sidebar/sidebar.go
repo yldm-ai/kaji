@@ -223,7 +223,7 @@ func RowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 			TestID:   "ws-menu-more-" + item().ID,
 			TextFunc: func() string { return locales.NavMore(cx) },
 			Icon:     lucide.Ellipsis,
-			Back:     locales.ShellBack(cx),
+			BackFunc: func() string { return locales.ShellBack(cx) },
 			Children: rowMoreMenu(cx, app, item, bucket, summary, idx),
 		},
 	}

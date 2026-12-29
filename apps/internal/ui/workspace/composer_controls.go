@@ -279,7 +279,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 				TestID:   "composer-model",
 				TextFunc: func() string { return locales.ShellSwitchModel(cx, modelLabel()) },
 				Icon:     lucide.Sparkles,
-				Back:     locales.ShellBack(cx),
+				BackFunc: func() string { return locales.ShellBack(cx) },
 				Children: []core.Node{
 					core.Show{When: func() bool { return len(app.FavoriteModels()) > 0 }, Then: func(cx *core.Scope) core.Node {
 						return core.Group{
@@ -332,7 +332,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 					TestID:   "composer-mode",
 					TextFunc: func() string { return locales.ShellSwitchMode(cx, modeLabel()) },
 					Icon:     lucide.Shield,
-					Back:     locales.ShellBack(cx),
+					BackFunc: func() string { return locales.ShellBack(cx) },
 					Children: []core.Node{
 						core.Each(modes, func(m protocol.SessionMode) string { return m.ID },
 							func(cx *core.Scope, item func() protocol.SessionMode, _ func() int) core.Node {
@@ -355,7 +355,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 					TestID:   "composer-thinking",
 					TextFunc: func() string { return locales.ShellSwitchThinking(cx, thinkLabel()) },
 					Icon:     lucide.Brain,
-					Back:     locales.ShellBack(cx),
+					BackFunc: func() string { return locales.ShellBack(cx) },
 					Children: []core.Node{
 						effortItems("composer-thinking-", func(id string) { open.Set(false); app.SelectComposerThinking(id) }),
 					},
@@ -396,7 +396,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 					TestID:   "composer-profile",
 					TextFunc: func() string { return fmt.Sprintf("%s: %s", locales.ProfilePickerLabel(cx), profileLabel()) },
 					Icon:     lucide.UserCheck,
-					Back:     locales.ShellBack(cx),
+					BackFunc: func() string { return locales.ShellBack(cx) },
 					Children: []core.Node{
 						core.Show{
 							// An existing session keeps the instructions it was created with, so only a new one can go without a profile.
@@ -490,8 +490,8 @@ func subagentModelMenu(cx *core.Scope, app *state.AppState, choose func(func()) 
 			TextFunc: func() string {
 				return locales.ComposerSubagents(cx, cmp.Or(subagentModelLabel(app), locales.ComposerSubagentsFollow(cx)))
 			},
-			Icon: lucide.Workflow,
-			Back: locales.ShellBack(cx),
+			Icon:     lucide.Workflow,
+			BackFunc: func() string { return locales.ShellBack(cx) },
 			Children: []core.Node{
 				ui.MenuLabel{Text: locales.ComposerSubagentsScope(cx, core.Untracked(cx, app.ActiveHostName))},
 				motion.MenuItem{
@@ -508,7 +508,7 @@ func subagentModelMenu(cx *core.Scope, app *state.AppState, choose func(func()) 
 						Key:      "composer-subagents-" + id,
 						TextFunc: func() string { return reviewdata.NonEmpty(item().Label, id) },
 						Icon:     theme.ProviderIcon(cx, id, core.Untracked(cx, item).Extends),
-						Back:     locales.ShellBack(cx),
+						BackFunc: func() string { return locales.ShellBack(cx) },
 						Children: []core.Node{
 							core.Each(func() []protocol.AgentModelDefinition { return state.VisibleModels(item(), app.SubagentModel().Model) }, func(m protocol.AgentModelDefinition) string { return m.ID }, func(cx *core.Scope, model func() protocol.AgentModelDefinition, _ func() int) core.Node {
 								mid := core.Untracked(cx, model).ID
@@ -565,8 +565,8 @@ func composerSelectControl(cx *core.Scope, app *state.AppState, item func() prot
 			}
 			return c.Label
 		},
-		Icon: func() *core.SVG { return controlIcon(item().Icon)() },
-		Back: locales.ShellBack(cx),
+		Icon:     func() *core.SVG { return controlIcon(item().Icon)() },
+		BackFunc: func() string { return locales.ShellBack(cx) },
 		Children: []core.Node{
 			core.Each(func() []protocol.AgentOptionChoice { return item().Choices }, func(ch protocol.AgentOptionChoice) string { return ch.Value },
 				func(cx *core.Scope, choice func() protocol.AgentOptionChoice, _ func() int) core.Node {
@@ -627,8 +627,8 @@ func allowedMenu(cx *core.Scope, app *state.AppState, choose func(func()) func()
 				}
 				return locales.ComposerAllowed(cx, ClipLabel(strings.Join(names, ", "), 40))
 			},
-			Icon: lucide.ShieldCheck,
-			Back: locales.ShellBack(cx),
+			Icon:     lucide.ShieldCheck,
+			BackFunc: func() string { return locales.ShellBack(cx) },
 			Children: []core.Node{
 				core.Each(rules, func(r protocol.PermissionRule) string { return r.ID },
 					func(cx *core.Scope, item func() protocol.PermissionRule, _ func() int) core.Node {
