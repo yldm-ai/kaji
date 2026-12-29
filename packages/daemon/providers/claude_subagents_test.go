@@ -121,3 +121,14 @@ func TestClaudeSubagentsThroughLinks(t *testing.T) {
 		t.Errorf("with the user's = %q", got)
 	}
 }
+
+// Claude Code loads an agent whose file is not UTF-8, so a message can call it.
+func TestClaudeSubagentInAnOldEncoding(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "checker.md"), []byte("---\nname: checker\ndescription: Pr\xfcft\n---\nYou help.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := scanClaudeSubagents(dir, "", os.ReadFile), []protocol.SubagentDefinition{{Name: "checker", Description: "Pr\ufffdft"}}; !slices.Equal(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}

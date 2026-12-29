@@ -94,3 +94,24 @@ func TestOrderedKeepsTheOrder(t *testing.T) {
 		t.Error("a list was read as front matter")
 	}
 }
+
+// An editor of another time saves in Latin-1, and a pasted text can hold a control character.
+func TestFieldsOfAnOldEncoding(t *testing.T) {
+	for in, want := range map[string]string{
+		"Pr\xfcft \xc4nderungen": "Pr\ufffdft \ufffdnderungen",
+		"rings a \a bell":        "rings a \ufffd bell",
+		"Pr\xfcft: alles":        "Pr\ufffdft: alles",
+		"Prüft Änderungen":       "Prüft Änderungen",
+	} {
+		content := "---\nname: checker\ndescription: " + in + "\n---\nBody\n"
+		fields, body, err := Fields([]byte(content))
+		if err != nil || fields["name"] != "checker" || fields["description"] != want || string(body) != "Body\n" {
+			t.Errorf("%q: fields = %q, body = %q, %v", in, fields, body, err)
+		}
+	}
+	for _, line := range []string{"@key: x", "%key: x", "`key`: x", "key: \x00"} {
+		if fields, _, err := Fields([]byte("---\nname: checker\n" + line + "\n---\n")); err == nil {
+			t.Errorf("%q: fields = %q, want an error", line, fields)
+		}
+	}
+}
