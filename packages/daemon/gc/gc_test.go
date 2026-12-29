@@ -133,6 +133,31 @@ func TestPruneCacheGrace(t *testing.T) {
 	}
 }
 
+func TestPruneCacheForceCutsRecentEntriesWhileBuilding(t *testing.T) {
+	now, dir := time.Now(), t.TempDir()
+	const block = 100
+	for i := range 3 {
+		write(t, entry(dir, i, "-d"), block, now)
+	}
+
+	res, err := PruneCacheForce(context.Background(), dir, block, 0, now, func() bool { return true }, false)
+	if err != nil || res.Files != 2 || res.Bytes != 2*block || res.Short != 0 {
+		t.Fatalf("forced prune = %+v, %v", res, err)
+	}
+	if got := cacheSize(t, dir); got != block {
+		t.Fatalf("cache size after forced prune = %d, want %d", got, block)
+	}
+}
+
+func cacheSize(t *testing.T, dir string) int64 {
+	t.Helper()
+	res, err := PruneCache(context.Background(), dir, 1<<60, 0, time.Now(), nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.Total
+}
+
 // An executable that root put there with sudo cannot be removed, now or later, so it is no error.
 func TestPruneCachePassesOverWhatIsNotOurs(t *testing.T) {
 	if os.Geteuid() <= 0 {
