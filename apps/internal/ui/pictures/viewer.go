@@ -45,7 +45,7 @@ type viewer struct {
 	app      *state.AppState
 	pictures []state.Picture
 	at       *core.Signal[int]
-	// read holds the pictures read so far, by their place. They last as long as scope, the viewer's.
+	// read holds the pictures asked for so far, by their place, each with its bytes only while it is near. They last as long as scope, the viewer's.
 	read  map[int]*core.Signal[content]
 	scope *core.Scope
 	touch bool
@@ -55,11 +55,17 @@ func (v *viewer) close() { v.app.PictureShow.Set(nil) }
 
 func (v *viewer) current() state.Picture { return v.pictures[v.at.Get()] }
 
-// content is picture i, which is read once.
+// near reports whether picture i is on screen or next to it (tracked).
+func (v *viewer) near(i int) bool {
+	d := v.at.Get() - i
+	return d >= -1 && d <= 1
+}
+
+// content is picture i, which is read while it is near.
 func (v *viewer) content(i int) *core.Signal[content] {
 	got, ok := v.read[i]
 	if !ok {
-		got = read(v.scope, v.app, v.pictures[i])
+		got = read(v.scope, v.app, v.pictures[i], func() bool { return v.near(i) })
 		v.read[i] = got
 	}
 	return got
@@ -244,7 +250,7 @@ func (v *viewer) pager(cx *core.Scope) core.Node {
 	return inRoom(cx, func(cx *core.Scope, room core.Size) core.Node {
 		pages := make([]core.Node, len(v.pictures))
 		for i := range v.pictures {
-			near := core.NewMemo(cx, func() bool { d := v.at.Get() - i; return d >= -1 && d <= 1 }).Get
+			near := core.NewMemo(cx, func() bool { return v.near(i) }).Get
 			pages[i] = core.View{Style: core.Style{Width: core.Pt(room.Width), Height: core.Pt(room.Height), FlexShrink: core.NoShrink}, Children: []core.Node{
 				// Only the picture on screen and its neighbors are drawn, so many of them take little memory.
 				core.Show{When: near, Then: func(cx *core.Scope) core.Node {
