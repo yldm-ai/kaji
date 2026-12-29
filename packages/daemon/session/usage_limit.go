@@ -271,6 +271,23 @@ func (in usageLimitInputs) classifyLocked(la *liveSession, turnID string, turnEr
 	if !limited {
 		return nil
 	}
+	if from := la.picked.from; la.picked.turnID == turnID && from != currentModel(&la.snap) {
+		// Somebody chose another model during the turn, so the limit is one of the model before. It counts only when it stops the chosen one too.
+		if from.Provider != la.snap.Provider {
+			return nil
+		}
+		if in.windows != nil {
+			windows = in.windows(from.Provider)
+		}
+		windows = mergeUsageWindows(windows, la.usage.windows)
+		own := exhaustedWindowsReset(windowsOfModel(windows, la.snap.Model), now)
+		if own.IsZero() && !exhaustedWindowsReset(windowsOfModel(windows, from.Model), now).IsZero() {
+			return nil
+		}
+		if !own.IsZero() {
+			resetAt = own
+		}
+	}
 	lim := &protocol.SessionUsageLimit{RunID: turnID, Mode: protocol.UsageResumeResend}
 	if la.usage.output {
 		lim.Mode = protocol.UsageResumeContinue

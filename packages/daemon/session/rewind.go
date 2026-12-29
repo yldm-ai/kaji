@@ -523,8 +523,8 @@ func (m *Manager) endRewind(la *liveSession) {
 		la.mu.Unlock()
 		return
 	}
-	if m.TurnsHeld() {
-		// A restart hold keeps the queue, in order, for the end of the hold.
+	if m.TurnsHeld() || la.queueParkedLocked() {
+		// A restart hold keeps the queue, in order, for the end of the hold, and an archived session for its return.
 		m.noteHeld(la.snap.ID)
 		la.mu.Unlock()
 		return

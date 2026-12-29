@@ -168,7 +168,7 @@ func (m *Manager) EndSilentRun(sessionID, runID string, archive bool) (bool, err
 	la.snap.Labels = mergeLabels(s.Labels, map[string]string{protocol.LabelScheduleSilent: ""})
 	archived := archive && quiet
 	if archived {
-		la.snap.Archived = true
+		la.snap.Archived, la.parked = true, true
 		la.snap.WaitingOn = nil
 	}
 	saved, err := m.store.SaveSession(la.snap)

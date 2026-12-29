@@ -426,6 +426,7 @@ func (m *Manager) arriveLocked(la *liveSession, src *protocol.SessionMessageSour
 	case src.Kind != protocol.SessionMessageKindReply || src.Event != "":
 		return
 	}
+	la.parked = false
 	m.liftStopLocked(la)
 }
 

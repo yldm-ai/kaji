@@ -470,7 +470,11 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 		}
 		dropCompactRetryLocked(la)
 		if (la.dispatchAfterCancel || m.goesOnLocked(la, turnID)) && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
-			next = new(la.takeQueuedLocked())
+			if la.queueParkedLocked() {
+				m.noteHeldLocked(la)
+			} else {
+				next = new(la.takeQueuedLocked())
+			}
 		}
 	case compactErr != nil:
 		la.snap.Status = protocol.SessionStatusError
@@ -493,7 +497,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 		la.snap.Usage = compactedUsage(la.snap.Usage, usage, detail.AfterTokens)
 		switch {
 		case la.rewinding || len(la.snap.QueuedMessages) == 0:
-		case la.reattaching:
+		case la.reattaching || la.queueParkedLocked():
 			m.noteHeldLocked(la)
 		default:
 			next = new(la.takeQueuedLocked())
