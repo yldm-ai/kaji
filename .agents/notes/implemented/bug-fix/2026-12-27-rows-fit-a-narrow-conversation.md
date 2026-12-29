@@ -26,4 +26,4 @@ A long notice takes more than one line beside an open tool.
 
 ## Verification
 
-`narrow_rows_test.go` in `apps/kaji/internal/ui/workspace`, `narrow_cards_test.go` in `apps/kaji/internal/ui/desktop/workspace` and the scenario `TestKajiChatBesideTools`, which looks at the request to allow a command, the waiting messages, the composer and the transcript in a window of 1280 by 820 points and in the smallest one.
+`narrow_rows_test.go` in `apps/internal/ui/workspace`, `narrow_cards_test.go` in `apps/internal/ui/desktop/workspace` and the scenario `TestKajiChatBesideTools`, which looks at the request to allow a command, the waiting messages, the composer and the transcript in a window of 1280 by 820 points and in the smallest one.

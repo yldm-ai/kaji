@@ -135,7 +135,8 @@ func TestPruneCacheGrace(t *testing.T) {
 
 func TestPruneCacheForceCutsRecentEntriesWhileBuilding(t *testing.T) {
 	now, dir := time.Now(), t.TempDir()
-	const block = 100
+	// Entries count with the blocks they take on the disk.
+	const block = 4096
 	for i := range 3 {
 		write(t, entry(dir, i, "-d"), block, now)
 	}

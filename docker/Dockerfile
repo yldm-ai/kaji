@@ -30,7 +30,7 @@ RUN set -eux; \
 COPY . .
 RUN set -eux; \
     go work edit -replace=github.com/nsgo-dev/nsgo-voice=/nsgo-voice -replace=github.com/oneo-dev/nsgo-office=/nsgo-office; \
-    go tool nsgo build -target web -installers=false -output /tmp/web-out apps/kaji; \
+    go tool nsgo build -target web -installers=false -output /tmp/web-out apps/ade; \
     mkdir -p /webui; \
     cp -R /tmp/web-out/Kaji-*-web/. /webui/; \
     test -f /webui/index.html

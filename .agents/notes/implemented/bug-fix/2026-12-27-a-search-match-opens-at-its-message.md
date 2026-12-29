@@ -23,4 +23,4 @@ A long reply is shown from its first line, also when the words stand further dow
 
 ## Verification
 
-`timeline_jump_test.go` in `apps/kaji/internal/state`, `reveal_row_test.go` in `apps/kaji/internal/ui/workspace` and the scenario `TestKajiOpenAnOldSearchMatch`.
+`timeline_jump_test.go` in `apps/internal/state`, `reveal_row_test.go` in `apps/internal/ui/workspace` and the scenario `TestKajiOpenAnOldSearchMatch`.

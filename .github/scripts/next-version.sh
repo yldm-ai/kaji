@@ -16,7 +16,7 @@ project=apps/ade
 git cat-file -e "$sha:$project/nsgo.yaml" 2>/dev/null || project=apps/kaji
 prefix=v
 if [[ ${2:-} == studio ]]; then
-  project=apps/kaji/studio
+  project=apps/studio
   prefix=studio-v
 fi
 number='(0|[1-9][0-9]*)'

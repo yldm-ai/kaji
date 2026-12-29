@@ -27,5 +27,5 @@ A session's browser command needs a running page, and a page only ran while the 
 
 ## Verification
 
-- `TestBrowserFollowsTheTurnOfASession` and `TestACommandLeavesTheConversationOnScreen` in `apps/kaji/internal/state`.
+- `TestBrowserFollowsTheTurnOfASession` and `TestACommandLeavesTheConversationOnScreen` in `apps/internal/state`.
 - The scenario `TestKajiBrowserMiniView` has a session open and fill a page under its conversation. In a real window it also checks that the page still holds what was typed after the browser opened.

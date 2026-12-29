@@ -25,4 +25,4 @@ They are ordered by when the work began, the latest on top. That is the start of
 
 ## Verification
 
-The tests of the sidebar's order in `apps/kaji/internal/state`, and a scenario that compares the rows by their place in the window.
+The tests of the sidebar's order in `apps/internal/state`, and a scenario that compares the rows by their place in the window.

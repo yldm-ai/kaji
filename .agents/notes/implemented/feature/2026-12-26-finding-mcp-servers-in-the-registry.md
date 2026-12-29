@@ -34,5 +34,5 @@ A shared MCP server had to be typed in: its command with the right version, or i
 ## Verification
 
 - `packages/daemon/mcpdirectory` against a local registry: what a search sends, an answer that hangs, is huge or redirects, the options of each kind of entry, and a list of entries that must have none.
-- `TestDirectoryServerGetsItsValues` and `TestValuesDoNotAddUpToASecret` in `apps/kaji/internal/state` go from an option through the form's text to the config.
+- `TestDirectoryServerGetsItsValues` and `TestValuesDoNotAddUpToASecret` in `apps/internal/state` go from an option through the form's text to the config.
 - `TestKajiMcpDirectory` searches in Settings, leaves the form incomplete, then completes it and sees the server work with a key from the secret store.

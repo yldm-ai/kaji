@@ -22,7 +22,7 @@ KAJI_CLI_PATH="$PWD/bin/kaji" make test
 KAJI_CLI_PATH="$PWD/bin/kaji" make test-app
 
 # Run tests in a real native macOS window
-go tool nsgo test -target macos -timeout 60m apps/kaji
+go tool nsgo test -target macos -timeout 60m apps/ade
 
 # Check all configured targets
 make check
@@ -69,7 +69,7 @@ It is all of them or none, because the signed list of a release names the packag
 
 When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
 
-A change that raises `MinProtocolVersion` shuts out the apps, tools and daemons of earlier releases, so it also needs a new MAJOR.MINOR.PATCH in `apps/kaji/nsgo.yaml` and `apps/kaji/mobile/nsgo.yaml`; the release is refused otherwise. Standalone daemons do not install such a release by themselves. Install it on all your devices together.
+A change that raises `MinProtocolVersion` shuts out the apps, tools and daemons of earlier releases, so it also needs a new MAJOR.MINOR.PATCH in `apps/ade/nsgo.yaml` and `apps/companion/nsgo.yaml`; the release is refused otherwise. Standalone daemons do not install such a release by themselves. Install it on all your devices together.
 
 ## Rolling out merges without CI
 

@@ -9,7 +9,7 @@ When a computer does not answer, the host switcher says why. The diagnostics, wh
 ## Decision
 
 - The copied report has `connectionError` next to `connection`: what the system or ssh said, or the app itself where it did not even dial. It is empty while the computer answers.
-- The diagnostics of the desktop and of the phone show the reason below the state of the connection, and nothing when there is none. Where the app knows what the user has to do, that text stands there, as in the host switcher (`ConnReason` in `apps/kaji/internal/ui/modals/forms/dialogs_workspace.go`).
+- The diagnostics of the desktop and of the phone show the reason below the state of the connection, and nothing when there is none. Where the app knows what the user has to do, that text stands there, as in the host switcher (`ConnReason` in `apps/internal/ui/modals/forms/dialogs_workspace.go`).
 
 ## Alternatives considered
 

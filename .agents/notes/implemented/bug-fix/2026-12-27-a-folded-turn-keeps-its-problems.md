@@ -23,4 +23,4 @@ A turn with several notices takes more than one line when it is folded.
 
 ## Verification
 
-`folded_turn_test.go` in `apps/kaji/internal/chatview` and the scenario `TestKajiFoldedTurnKeepsNotices`.
+`folded_turn_test.go` in `apps/internal/chatview` and the scenario `TestKajiFoldedTurnKeepsNotices`.

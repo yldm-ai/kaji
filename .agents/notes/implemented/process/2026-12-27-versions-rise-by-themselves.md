@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-A release raised only BUILD by itself. MAJOR, MINOR and PATCH came from `apps/kaji/nsgo.yaml`, which somebody had to edit, and nobody did: 0.2.0 stood for more than 180 releases with about 200 new features within three days. The number told a user nothing about whether anything new had come.
+A release raised only BUILD by itself. MAJOR, MINOR and PATCH came from `apps/ade/nsgo.yaml`, which somebody had to edit, and nobody did: 0.2.0 stood for more than 180 releases with about 200 new features within three days. The number told a user nothing about whether anything new had come.
 
 ## Decision
 

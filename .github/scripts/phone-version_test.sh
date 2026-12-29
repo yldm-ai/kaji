@@ -9,10 +9,10 @@ git config user.name test
 git config user.email test@example.invalid
 git config commit.gpgsign false
 git config tag.gpgsign false
-mkdir -p apps/kaji/mobile
+mkdir -p apps/companion
 
 commit() {
-  printf 'name: Kaji\nversion: %s\n' "$1" > apps/kaji/mobile/nsgo.yaml
+  printf 'name: Kaji\nversion: %s\n' "$1" > apps/companion/nsgo.yaml
   git add -A
   git commit -q --allow-empty -m "$1"
 }

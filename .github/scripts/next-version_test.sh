@@ -105,8 +105,8 @@ expect 'no rise by itself shuts out older apps' error
 commit 1.0.0.0
 expect 'raised by hand to 1' 1.0.0.100
 git tag v1.0.0.100
-mkdir -p apps/kaji/studio
-printf 'name: Kaji Studio\nversion: 0.1.0.0\n' > apps/kaji/studio/nsgo.yaml
+mkdir -p apps/studio
+printf 'name: Kaji Studio\nversion: 0.1.0.0\n' > apps/studio/nsgo.yaml
 commit 1.0.0.0
 git tag v1.0.0.101
 [[ $("$script" HEAD studio) == 0.1.0.100 ]]

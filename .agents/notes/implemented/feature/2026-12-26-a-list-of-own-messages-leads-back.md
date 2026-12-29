@@ -23,4 +23,4 @@ A long conversation on a phone could only be scrolled. The desktop has ticks bes
 
 ## Verification
 
-- `TestPhoneListsWhatTheUserWrote` in `apps/kaji/internal/ui/workspace`.
+- `TestPhoneListsWhatTheUserWrote` in `apps/internal/ui/workspace`.
