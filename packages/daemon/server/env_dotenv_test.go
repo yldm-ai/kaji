@@ -245,3 +245,50 @@ func TestDotEnvOfAProjectSteersNothing(t *testing.T) {
 		t.Errorf("PATH is still set: %v", env["PATH"])
 	}
 }
+
+// Projects often share one .env by a link. A visitor who may only read sees it no further than any other file outside of the workspace.
+func TestWorkspaceEnvStaysInTheWorkspaceForAVisitor(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	d := startTestDaemon(t, t.TempDir())
+	cl := dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	inv, err := d.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetViewer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewer := dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientDesktop, AuthToken: inv.Offer.AuthToken}, client.EventHandlers{})
+	dir, shared := t.TempDir(), t.TempDir()
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "env"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := res.Workspace.ID
+	if _, err := cl.SetWorkspaceEnv(ctx, protocol.WorkspaceEnvRequest{WorkspaceID: id, Env: map[string]string{"OWN": "1"}}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(who string, cl *client.Client, value string, refused bool) {
+		t.Helper()
+		env, err := cl.GetWorkspaceEnv(ctx, id)
+		if err != nil || env.Env["OWN"] != "1" || env.Env["SHARED"] != value || (env.DotEnvError != "") != refused {
+			t.Fatalf("%s reads %+v, %v", who, env, err)
+		}
+	}
+	check("a visitor without a file", viewer, "", false)
+	writeT(t, shared, "all.env", "SHARED=outside\n")
+	if err := os.Symlink(filepath.Join(shared, "all.env"), filepath.Join(dir, ".env")); err != nil {
+		t.Skip(err)
+	}
+	check("the owner", cl, "outside", false)
+	check("a visitor", viewer, "", true)
+	if env := d.workspaceProcessEnv(id, dir); env["SHARED"] != "outside" {
+		t.Fatalf("a process gets %v", env["SHARED"])
+	}
+	if err := os.Remove(filepath.Join(dir, ".env")); err != nil {
+		t.Fatal(err)
+	}
+	writeT(t, dir, "local.env", "SHARED=inside\n")
+	if err := os.Symlink("local.env", filepath.Join(dir, ".env")); err != nil {
+		t.Fatal(err)
+	}
+	check("a visitor of a link that stays inside", viewer, "inside", false)
+}

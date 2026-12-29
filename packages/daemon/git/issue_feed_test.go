@@ -156,3 +156,30 @@ func TestOpenIssueOnEveryForge(t *testing.T) {
 		}
 	}
 }
+
+// Gitea sends the newest first, so where one reading ends early says nothing about the older changes.
+func TestReadIssueFeedOfGiteaMissesNoChange(t *testing.T) {
+	repo, _ := newForgeRepo(t, "https://codeberg.org/acme/rocket.git", "work")
+	start, total := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), maxFeedChanged+120
+	answerForgeCLI(t, func(path string, q url.Values) (string, error) {
+		if !strings.HasSuffix(path, "/issues") {
+			return `{"private":true}`, nil
+		}
+		page := 0
+		fmt.Sscan(q.Get("page"), &page)
+		list := []map[string]any{}
+		for n := total - (page-1)*giteaIssuePage; n > max(0, total-page*giteaIssuePage); n-- {
+			list = append(list, map[string]any{"number": n, "title": "Leak", "state": "open", "html_url": fmt.Sprintf("https://codeberg.org/acme/rocket/issues/%d", n), "updated_at": start.Add(time.Duration(n) * time.Minute)})
+		}
+		b, err := json.Marshal(list)
+		return string(b), err
+	})
+	feed, err := NewService().ReadIssueFeed(t.Context(), repo, "", start)
+	if err != nil || !feed.Complete || len(feed.Issues) != total || !feed.Next.Equal(start.Add(time.Duration(total)*time.Minute)) {
+		t.Fatalf("%d of %d changes up to %v, complete %v, %v", len(feed.Issues), total, feed.Next, feed.Complete, err)
+	}
+	// The open issues of a new board stay limited.
+	if feed, err := NewService().ReadIssueFeed(t.Context(), repo, "", time.Time{}); err != nil || feed.Complete || len(feed.Issues) != maxFeedOpen {
+		t.Fatalf("%d open issues, complete %v, %v", len(feed.Issues), feed.Complete, err)
+	}
+}

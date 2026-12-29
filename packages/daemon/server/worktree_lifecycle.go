@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -160,7 +161,7 @@ func (d *Daemon) workspaceProcessEnv(workspaceID, cwd string) map[string]string 
 			runtimeEnv = d.worktreeRuntimeEnv(found)
 		}
 	}
-	merged, dotEnv, _, _ := mergeWorkspaceEnvWith(ws, cwd)
+	merged, dotEnv, _, _ := mergeWorkspaceEnvWith(ws, cwd, realpath.Plain)
 	var own map[string]string
 	if ws != nil {
 		own = ws.Env

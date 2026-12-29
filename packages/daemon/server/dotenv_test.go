@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 )
 
 func TestParseDotEnvFileDotenvRules(t *testing.T) {
@@ -72,7 +74,7 @@ func TestEditDotEnvTouchesOnlyWhatChanged(t *testing.T) {
 		if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		env, err := readDotEnvFile(path)
+		env, err := readDotEnvFile(path, realpath.Plain)
 		if err != nil {
 			t.Fatalf("%v in %q", err, src)
 		}
@@ -142,7 +144,7 @@ func TestReadDotEnvFileRefusesALastLineWithoutAValue(t *testing.T) {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if env, err := readDotEnvFile(path); err == nil || !strings.Contains(err.Error(), "not NAME=value") {
+		if env, err := readDotEnvFile(path, realpath.Plain); err == nil || !strings.Contains(err.Error(), "not NAME=value") {
 			t.Errorf("%q gives %v, %v", body, env, err)
 		}
 	}
@@ -150,7 +152,7 @@ func TestReadDotEnvFileRefusesALastLineWithoutAValue(t *testing.T) {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := readDotEnvFile(path); err != nil {
+		if _, err := readDotEnvFile(path, realpath.Plain); err != nil {
 			t.Errorf("%q: %v", body, err)
 		}
 	}
