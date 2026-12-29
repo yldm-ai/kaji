@@ -16,13 +16,68 @@ import (
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
-// watchLost keeps LostAt: when the active host's connection dropped, the zero time while it holds or before it first came up.
+// regainGrace is how long a host may be out of reach before the app calls it offline: a dial that runs into its limit of 10 seconds, the wait after it, and the next dial. A phone loses its connection whenever it changes the network or the system suspends the app, and has it back sooner.
+const regainGrace = 20 * time.Second
+
+// regain starts regainGrace, over again if it runs.
+func (s *AppState) regain() {
+	s.endRegain()
+	s.regaining.Set(true)
+	// The timer belongs to the app: one of the effect that calls this would end with its next run, at the next change of the status, and the host would never count as offline.
+	s.Scope.Run(func() {
+		s.regainStop = s.Scope.AfterFunc(regainGrace, func() { s.regaining.Set(false) })
+	})
+}
+
+// endRegain ends regainGrace, as when only the user can bring the host back.
+func (s *AppState) endRegain() {
+	if s.regainStop != nil {
+		s.regainStop()
+		s.regainStop = nil
+	}
+	s.regaining.Set(false)
+}
+
+// Regaining reports whether the connection was lost, or the app started or came back, so recently that a host that does not answer is not offline yet (tracked). It can outlast the moment the host answers, while its lists are on their way.
+func (s *AppState) Regaining() bool { return s.regaining.Get() }
+
+// Unreachable reports whether the active host is out of reach for longer than getting the connection back takes (tracked). What needs the connection asks ConnStatus.
+func (s *AppState) Unreachable() bool {
+	return s.ConnStatus.Get() != "connected" && !s.regaining.Get()
+}
+
+// ShownStatus is ConnStatus as the user reads it: "connecting" while a lost connection is being regained (tracked).
+func (s *AppState) ShownStatus() string {
+	status := s.ConnStatus.Get()
+	if status != "connected" && s.ActiveHostID.Get() != "" && s.regaining.Get() {
+		return "connecting"
+	}
+	return status
+}
+
+// watchLost keeps LostAt: when the active host's connection dropped, the zero time while it holds or before it first came up. It gives the connection regainGrace to come back after a drop, after the start of the app and after its return from the background.
 func (s *AppState) watchLost(cx *core.Scope) {
 	host, up := "", false
+	hidden := false
+	cx.Effect(func() {
+		hides := cx.Env().Lifecycle() == core.LifecycleBackground
+		cx.Untrack(func() {
+			if hidden && !hides && !s.connStopped {
+				if id := s.ActiveHostID.Get(); id != "" && s.ConnStatus.Get() != "connected" {
+					s.regain()
+				}
+				s.regainRemoteHosts()
+			}
+			hidden = hides
+		})
+	})
 	cx.Effect(func() {
 		id, status := s.ActiveHostID.Get(), s.ConnStatus.Get()
 		cx.Untrack(func() {
 			if id != host {
+				if host == "" && status != "connected" {
+					s.regain()
+				}
 				host, up = id, false
 				s.LostAt.Set(time.Time{})
 			}
@@ -33,6 +88,7 @@ func (s *AppState) watchLost(cx *core.Scope) {
 			case up:
 				up = false
 				s.LostAt.Set(cx.Now())
+				s.regain()
 			}
 		})
 	})
@@ -80,6 +136,9 @@ func (s *AppState) connFailed(seq uint64, help, detail string, attempt int, agai
 	s.ConnHelp.Set(help)
 	s.ConnError.Set(detail)
 	s.connStopped = !again
+	if !again || help != "" {
+		s.endRegain()
+	}
 	if lost := s.LostAt.GetUntracked(); again && attempt > 0 && !lost.IsZero() && s.Scope.Now().Sub(lost) < reconnectGrace {
 		return
 	}

@@ -297,6 +297,42 @@ func parseValidAddress(address string) (netip.AddrPort, bool) {
 	return ap, true
 }
 
+const (
+	// runningPoll is how often a node that starts is asked whether it runs.
+	runningPoll = 100 * time.Millisecond
+	// loginGrace is how long a node may report that it needs a sign-in, which it also does for a moment while it starts.
+	loginGrace = 3 * time.Second
+)
+
+var errSignIn = errors.New("sign in to Tailscale on this device")
+
+// awaitRunning waits until the node runs, which after the start of an app takes some seconds on a slow network, or needs the user.
+func awaitRunning(ctx context.Context, status func(context.Context) (state, authURL string, err error)) error {
+	began := time.Now()
+	for {
+		state, authURL, err := status(ctx)
+		if err != nil {
+			return err
+		}
+		switch state {
+		case ipn.Running.String():
+			return nil
+		case ipn.NeedsLogin.String():
+			if authURL != "" || time.Since(began) >= loginGrace {
+				return errSignIn
+			}
+		case ipn.NoState.String(), ipn.Starting.String():
+		default:
+			return fmt.Errorf("Tailscale on this device is in state %s", state)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(runningPoll):
+		}
+	}
+}
+
 // Dial is never allowed to escape to an ordinary system connection.
 func (n *Node) Dial(ctx context.Context, network, address string) (net.Conn, error) {
 	target, ok := parseValidAddress(address)
@@ -307,13 +343,23 @@ func (n *Node) Dial(ctx context.Context, network, address string) (net.Conn, err
 	s, route := n.server, n.route
 	n.mu.Unlock()
 	if s == nil {
-		return nil, errors.New("sign in to Tailscale on this device")
+		return nil, errSignIn
 	}
 	// The network may have changed before its route was there, which no later event tells.
 	route.check()
 	// tsnet can use an OS dialer for destinations outside its peer map. A CGNAT address alone does not prove membership.
 	lc, err := s.LocalClient()
 	if err != nil {
+		return nil, err
+	}
+	// Until the node runs it knows no peers, and would refuse every computer.
+	if err := awaitRunning(ctx, func(ctx context.Context) (state, authURL string, err error) {
+		st, err := lc.StatusWithoutPeers(ctx)
+		if err != nil {
+			return "", "", err
+		}
+		return st.BackendState, st.AuthURL, nil
+	}); err != nil {
 		return nil, err
 	}
 	who, err := lc.WhoIs(ctx, address)

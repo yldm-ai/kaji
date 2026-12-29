@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -47,9 +48,9 @@ type RemoteHostStatus int
 const (
 	// RemoteOnline is a host whose lists are live: streamed by the app's own session, or polled recently through the active daemon.
 	RemoteOnline RemoteHostStatus = iota
-	// RemoteStale is a polled host whose last list is older than remoteSessionsStaleAfter while its link is still up.
+	// RemoteStale is a host whose lists are not current while nothing says yet that it is gone: a polled one whose last list is late or older than remoteSessionsStaleAfter while its link is up, or one whose connection dropped less than regainGrace ago.
 	RemoteStale
-	// RemoteOffline is a host the app cannot reach: its session dropped, its link is down or its last list failed. Its rows keep the last lists, and its actions are off.
+	// RemoteOffline is a host the app cannot reach: its session or link has been down for regainGrace, or it refuses its lists. Its rows keep the last lists, and its actions are off.
 	RemoteOffline
 )
 
@@ -75,8 +76,10 @@ type RemoteHost struct {
 	Alerts []protocol.AutomationAlert
 	// Fetched is when the last list arrived.
 	Fetched time.Time
-	// Lost is when a saved host stopped answering, zero when that is not known.
+	// Lost is when the session or link to the host dropped, zero while it is up or when that is not known.
 	Lost time.Time
+	// listing is set while the session is up and its first lists are on their way. Lost stays until they are there, so that a host that always hangs up before that still counts as offline.
+	listing bool
 }
 
 // remoteSessionsState is the bookkeeping of the polls, on the app's clock (Scope.Now); the UI goroutine owns it.
@@ -108,15 +111,35 @@ func clearIn(sessions []protocol.SessionSnapshot, sessionID string, clear func(a
 
 func (a *remoteAnswer) isThrough() bool { return a.through }
 
-// remoteHostStatus is a polled host's status: offline while its link is down or its last list failed, stale once that list is older than remoteSessionsStaleAfter.
-func remoteHostStatus(linkOnline, failed bool, fetched, now time.Time) RemoteHostStatus {
+// remoteHostStatus is the status of a polled host whose link is up, from when its last list came and how the one after it failed, if it did. A computer under load answers late, which does not make it offline: the daemon that is linked to it would say so.
+func remoteHostStatus(failed error, fetched, now time.Time) RemoteHostStatus {
+	old := now.Sub(fetched) > remoteSessionsStaleAfter
 	switch {
-	case !linkOnline || failed:
+	case failed != nil && old && !errors.Is(failed, context.DeadlineExceeded):
 		return RemoteOffline
-	case now.Sub(fetched) > remoteSessionsStaleAfter:
+	case failed != nil || old:
 		return RemoteStale
 	}
 	return RemoteOnline
+}
+
+// connected reports whether a request to h can go out now. A host that has just dropped does not count as offline yet, and takes none.
+func (h RemoteHost) connected() bool {
+	return h.Status != RemoteOffline && h.Lost.IsZero() && !h.listing
+}
+
+// lose records at now that the connection to h dropped. It counts as offline once it stayed away for regainGrace.
+func (h *RemoteHost) lose(now time.Time) {
+	if h.Status == RemoteOffline {
+		return
+	}
+	if h.Lost.IsZero() {
+		h.Lost = now
+	}
+	h.Status, h.listing = RemoteStale, false
+	if now.Sub(h.Lost) >= regainGrace {
+		h.Status = RemoteOffline
+	}
 }
 
 // visibleRemoteHosts are the remote hosts the rankings show, sorted by name: a host the active daemon links to and the app also reaches with a session of its own shows once, through the session, which streams, unless only the link is up; a host that is the active daemon itself does not show.
@@ -192,8 +215,8 @@ func buildRemoteHostsSnapshot(hosts map[string]RemoteHost, self string) remoteHo
 	return remoteHostsSnapshot{list: list, byID: byID}
 }
 
-// syncHubHosts folds the active daemon's connected hosts into hosts: one entry per enabled host that is not the active daemon, renamed and marked offline as the daemon reports its link; entries of hosts it no longer lists leave. due are the hosts to list now: linked ones never listed, or listed while their link was down.
-func syncHubHosts(hosts map[string]RemoteHost, hubs []linkedHost, self string) (next map[string]RemoteHost, due []string) {
+// syncHubHosts folds the active daemon's connected hosts into hosts: one entry per enabled host that is not the active daemon, renamed and marked lost at now as the daemon reports its link; entries of hosts it no longer lists leave. due are the hosts to list now: linked ones never listed, or listed while their link was down.
+func syncHubHosts(hosts map[string]RemoteHost, hubs []linkedHost, self string, now time.Time) (next map[string]RemoteHost, due []string) {
 	next = make(map[string]RemoteHost, len(hosts)+len(hubs))
 	for id, h := range hosts {
 		if !h.Hub {
@@ -209,12 +232,18 @@ func syncHubHosts(hosts map[string]RemoteHost, hubs []linkedHost, self string) (
 			continue
 		}
 		online := c.Status == "online"
-		wasOffline := known && h.Status == RemoteOffline
+		wasLost := known && (h.Status == RemoteOffline || !h.Lost.IsZero())
 		h.ID, h.Name, h.ServerID, h.Hub, h.Through = c.ID, nonEmptyString(c.Name, c.ID), c.ServerID, true, c.through
 		switch {
-		case !online:
+		case !online && (!known || c.Status == "error"):
+			// Nothing was heard of it, or the link gave up.
 			h.Status = RemoteOffline
-		case !known || h.Fetched.IsZero() || wasOffline:
+		case !online:
+			h.lose(now)
+		case !known || h.Fetched.IsZero() || wasLost:
+			if h.Lost = (time.Time{}); h.Status == RemoteOffline {
+				h.Status = RemoteStale
+			}
 			due = append(due, c.ID)
 		}
 		next[c.ID] = h
@@ -258,7 +287,7 @@ func (s *AppState) initRemoteSessions(cx *core.Scope) {
 		hubs := s.linkedHosts()
 		self := s.ServerInfo.Get().ServerID
 		cx.Untrack(func() {
-			next, due := syncHubHosts(s.RemoteSessions.Get(), hubs, self)
+			next, due := syncHubHosts(s.RemoteSessions.Get(), hubs, self, cx.Now())
 			s.RemoteSessions.Set(next)
 			for _, id := range due {
 				s.pollRemoteHost(id)
@@ -294,25 +323,42 @@ func (s *AppState) initRemoteSessions(cx *core.Scope) {
 	cx.AfterFunc(remoteSessionsTick, tick)
 }
 
-// markStaleRemoteHosts marks the polled hosts whose last list grew too old.
+// markStaleRemoteHosts marks the polled hosts whose last list grew too old, and those offline whose connection did not come back.
 func (s *AppState) markStaleRemoteHosts(now time.Time) {
 	cur := s.RemoteSessions.GetUntracked()
 	var next map[string]RemoteHost
 	for id, h := range cur {
-		if !h.Hub || h.Status != RemoteOnline {
-			continue
+		was := h.Status
+		switch {
+		case h.listing:
+		case !h.Lost.IsZero():
+			h.lose(now)
+		case h.Hub && h.Status == RemoteOnline:
+			h.Status = remoteHostStatus(nil, h.Fetched, now)
 		}
-		if st := remoteHostStatus(true, false, h.Fetched, now); st != h.Status {
+		if h.Status != was {
 			if next == nil {
 				next = cloneRemoteHosts(cur)
 			}
-			h.Status = st
 			next[id] = h
 		}
 	}
 	if next != nil {
 		s.RemoteSessions.Set(next)
 	}
+}
+
+// regainRemoteHosts gives the hosts whose connection dropped regainGrace from now, as nothing could dial them while the system had the app suspended.
+func (s *AppState) regainRemoteHosts() {
+	cur := s.RemoteSessions.GetUntracked()
+	next := cloneRemoteHosts(cur)
+	for id, h := range cur {
+		if h.Status == RemoteStale && !h.Lost.IsZero() {
+			h.Lost = s.Scope.Now()
+			next[id] = h
+		}
+	}
+	s.RemoteSessions.Set(next)
 }
 
 func cloneRemoteHosts(m map[string]RemoteHost) map[string]RemoteHost {
@@ -336,7 +382,7 @@ func (s *AppState) updateRemoteHost(id string, edit func(h *RemoteHost)) {
 	s.RemoteSessions.Set(next)
 }
 
-// pollRemoteHost lists a connected host's workspaces and sessions through the daemon that is linked to it, unless a list of it is already running. A failure marks that host offline and leaves the others alone.
+// pollRemoteHost lists a connected host's workspaces and sessions through the daemon that is linked to it, unless a list of it is already running. A failure changes the status of that host only (remoteHostStatus).
 func (s *AppState) pollRemoteHost(id string) {
 	host := s.RemoteSessions.GetUntracked()[id]
 	cl := s.linkClient(host)
@@ -378,11 +424,14 @@ func (s *AppState) pollRemoteHost(id string) {
 			was := s.RemoteSessions.GetUntracked()[id]
 			s.updateRemoteHost(id, func(h *RemoteHost) {
 				if err != nil {
-					h.Status = RemoteOffline
+					// Once the link is down, that says how the host is.
+					if h.Lost.IsZero() && h.Status != RemoteOffline {
+						h.Status = remoteHostStatus(err, h.Fetched, now)
+					}
 					return
 				}
-				h.Workspaces, h.Sessions, h.Fetched = workspaces, sessions, now
-				h.Status = remoteHostStatus(true, false, now, now)
+				h.Workspaces, h.Sessions, h.Fetched, h.Lost = workspaces, sessions, now, time.Time{}
+				h.Status = RemoteOnline
 				if listed {
 					h.Projects, h.ProjectsFetched = projects, now
 				}
