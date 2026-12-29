@@ -62,7 +62,9 @@ func Inspect(ctx context.Context, dir string) (Target, error) {
 	if err != nil {
 		return Target{}, err
 	}
-	if err = exec.CommandContext(ctx, "git", "-C", repo, "cat-file", "-e", rev+":apps/kaji/internal/localbuild/desktop.go").Run(); err != nil {
+	// The clients share this package, which the desktop app had for itself before.
+	marker := exec.CommandContext(ctx, "git", "-C", repo, "cat-file", "-e", rev+":apps/internal/localbuild/desktop.go")
+	if marker.Run() != nil && exec.CommandContext(ctx, "git", "-C", repo, "cat-file", "-e", rev+":apps/kaji/internal/localbuild/desktop.go").Run() != nil {
 		return Target{}, errors.New("select a Kaji checkout with desktop update support")
 	}
 	return Target{Repo: repo, Revision: rev}, nil

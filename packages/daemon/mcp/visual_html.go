@@ -18,11 +18,10 @@ import (
 
 	"github.com/tdewolff/parse/v2"
 	"github.com/tdewolff/parse/v2/css"
-	thtml "github.com/tdewolff/parse/v2/html"
-	txml "github.com/tdewolff/parse/v2/xml"
 	"github.com/yldm-ai/kaji/packages/daemon/files"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	xhtml "golang.org/x/net/html"
 )
 
 // Limits on a published visual. A page stays within the size file.read returns as text, so every client can fetch it.
@@ -41,49 +40,6 @@ type visualPage struct {
 	Files int
 }
 
-var styleAttrBytes = []byte("style")
-
-type visualAttr struct {
-	key      string
-	rawVal   []byte
-	valStart int
-	valEnd   int
-}
-
-type visualAttrEdit struct {
-	start int
-	end   int
-	val   string
-}
-
-func isInlineableVisualTag(tag string) bool {
-	switch tag {
-	case "img", "link", "input", "image", "video", "audio", "track", "embed", "source", "script", "iframe", "object":
-		return true
-	}
-	return false
-}
-
-func unquoteHTMLAttr(raw []byte) string {
-	if len(raw) >= 2 && (raw[0] == '"' || raw[0] == '\'') && raw[len(raw)-1] == raw[0] {
-		raw = raw[1 : len(raw)-1]
-	}
-	s := string(raw)
-	if strings.IndexByte(s, '&') >= 0 {
-		return html.UnescapeString(s)
-	}
-	return s
-}
-
-func isRefreshMeta(attrs []visualAttr) bool {
-	for _, a := range attrs {
-		if a.key == "http-equiv" {
-			return strings.EqualFold(strings.TrimSpace(unquoteHTMLAttr(a.rawVal)), "refresh")
-		}
-	}
-	return false
-}
-
 // buildVisualPage prepares a session's HTML for storage: it drops <base> and meta refreshes, takes the files under root that it shows or plays in as data: URIs so the visual survives the files moving, and injects the visual CSP. Relative paths resolve against cwd. Files in one of the shut folders are refused.
 func buildVisualPage(src, root, cwd string, shut ...string) (visualPage, error) {
 	if strings.TrimSpace(src) == "" {
@@ -95,125 +51,65 @@ func buildVisualPage(src, root, cwd string, shut ...string) (visualPage, error) 
 	in := &visualInliner{root: root, cwd: cwd, shut: shut}
 	page := make([]byte, 0, len(src)+len(visualCSPMeta))
 	// cspAt is where the CSP meta goes: after <head>, else after <html>, else after the doctype, else first. It never moves past markup the page renders or runs, as a meta CSP only guards what follows it; fixed records that such markup was seen.
-	cspAt, headSeen, htmlSeen, fixed, inStyle := 0, false, false, false, false
-	inp := parse.NewInputString(src)
-	lex := thtml.NewLexer(inp)
+	//
+	// The tokenizer has to end comments, tags and attributes where a browser does, which one for XML or for a minifier does not: what it takes for a comment or a value may be markup that runs before the policy.
+	cspAt, headSeen, htmlSeen, fixed, style := 0, false, false, false, false
+	z := xhtml.NewTokenizer(strings.NewReader(src))
 	for {
-		tokStart := inp.Offset()
-		tt, data := lex.Next()
-		if tt == thtml.ErrorToken {
-			if err := lex.Err(); err != io.EOF {
+		tt := z.Next()
+		if tt == xhtml.ErrorToken {
+			if err := z.Err(); err != io.EOF {
 				return visualPage{}, err
 			}
 			break
 		}
-		tokEnd := inp.Offset()
+		start := len(page)
+		page = append(page, z.Raw()...)
 		switch tt {
-		case thtml.DoctypeToken:
-			page = append(page, src[tokStart:tokEnd]...)
+		case xhtml.DoctypeToken:
 			if !fixed && !htmlSeen && !headSeen {
 				cspAt = len(page)
 			}
-		case thtml.CommentToken:
-			page = append(page, src[tokStart:tokEnd]...)
-		case thtml.TextToken:
-			if inStyle {
-				cssText, _, err := in.css(src[tokStart:tokEnd])
+			continue
+		case xhtml.CommentToken:
+			continue
+		case xhtml.TextToken:
+			if style {
+				sheet, _, err := in.css(string(page[start:]))
 				if err != nil {
 					return visualPage{}, err
 				}
-				page = append(page, cssText...)
-				if !fixed && strings.TrimSpace(cssText) != "" {
-					fixed = true
-				}
-				continue
+				page = append(page[:start], sheet...)
 			}
-			page = append(page, src[tokStart:tokEnd]...)
-			if !fixed && len(bytes.TrimSpace(data)) > 0 {
-				fixed = true
-			}
-		case thtml.EndTagToken:
-			page = append(page, src[tokStart:tokEnd]...)
-			fixed, inStyle = true, false
-		case thtml.SVGToken, thtml.MathToken, thtml.XMLToken:
-			fixed, inStyle = true, false
-			rewritten, err := in.inlineXML(src[tokStart:tokEnd])
-			if err != nil {
-				return visualPage{}, err
-			}
-			page = append(page, rewritten...)
-		case thtml.StartTagToken:
-			tagBytes := lex.Text()
-			tagMayInline := isInlineableVisualTag(string(tagBytes))
-			isMeta := string(tagBytes) == "meta"
-			isBase := string(tagBytes) == "base"
-			var attrsBuf [8]visualAttr
-			attrs := attrsBuf[:0]
-			hasStyle := false
-			isVoid := false
-			for {
-				att, _ := lex.Next()
-				if att == thtml.AttributeToken {
-					if isBase {
-						continue
-					}
-					keyBytes := lex.AttrKey()
-					isStyleAttr := bytes.Equal(keyBytes, styleAttrBytes)
-					if isStyleAttr {
-						hasStyle = true
-					}
-					if tagMayInline || isMeta || isStyleAttr {
-						valBytes := lex.AttrVal()
-						valEnd := inp.Offset()
-						attrs = append(attrs, visualAttr{
-							key:      string(keyBytes),
-							rawVal:   valBytes,
-							valStart: valEnd - len(valBytes),
-							valEnd:   valEnd,
-						})
-					}
-					continue
-				}
-				if att == thtml.StartTagVoidToken {
-					isVoid = true
-				} else if att == thtml.ErrorToken {
-					if err := lex.Err(); err != io.EOF {
-						return visualPage{}, err
-					}
-				}
-				break
-			}
-			tagEnd := inp.Offset()
-			inStyle = string(tagBytes) == "style" && !isVoid
-			switch {
-			case string(tagBytes) == "head" && !headSeen && !fixed:
-				page = append(page, src[tokStart:tagEnd]...)
-				headSeen, cspAt = true, len(page)
-				continue
-			case string(tagBytes) == "html" && !htmlSeen && !headSeen && !fixed:
-				page = append(page, src[tokStart:tagEnd]...)
-				htmlSeen, cspAt = true, len(page)
-				continue
-			}
-			fixed = true
-			if isBase {
-				continue
-			}
-			if isMeta && isRefreshMeta(attrs) {
-				continue
-			}
-			if tagMayInline || hasStyle {
-				var err error
-				page, err = in.appendInlinedTag(page, src, tokStart, tagEnd, string(tagBytes), attrs)
-				if err != nil {
-					return visualPage{}, err
-				}
-				continue
-			}
-			page = append(page, src[tokStart:tagEnd]...)
+			// Any other white space, such as a no-break space, is text, with which a browser begins the body.
+			fixed = fixed || len(bytes.Trim(page[start:], " \t\n\f\r")) > 0
+			continue
+		case xhtml.StartTagToken, xhtml.SelfClosingTagToken:
 		default:
-			page = append(page, src[tokStart:tokEnd]...)
-			fixed, inStyle = true, false
+			fixed, style = true, false
+			continue
+		}
+		tok := z.Token()
+		style = tok.Data == "style" && tt == xhtml.StartTagToken
+		switch {
+		case tok.Data == "head" && !headSeen && !fixed:
+			headSeen, cspAt = true, len(page)
+			continue
+		case tok.Data == "html" && !htmlSeen && !headSeen && !fixed:
+			htmlSeen, cspAt = true, len(page)
+			continue
+		}
+		fixed = true
+		if tok.Data == "base" || tok.Data == "meta" && strings.EqualFold(strings.TrimSpace(attr(tok, "http-equiv")), "refresh") {
+			page = page[:start]
+			continue
+		}
+		changed, err := in.inline(&tok)
+		if err != nil {
+			return visualPage{}, err
+		}
+		if changed {
+			page = append(page[:start], tok.String()...)
 		}
 	}
 	origLen := len(page)
@@ -226,6 +122,15 @@ func buildVisualPage(src, root, cwd string, shut ...string) (visualPage, error) 
 		return visualPage{}, fmt.Errorf("the visual is %d bytes with the files it shows; the limit is %d bytes", len(page), visualMaxBytes)
 	}
 	return visualPage{HTML: page, Files: in.count}, nil
+}
+
+func attr(tok xhtml.Token, key string) string {
+	for _, a := range tok.Attr {
+		if a.Key == key {
+			return a.Val
+		}
+	}
+	return ""
 }
 
 // visualInliner turns references to workspace files into data: URIs.
@@ -249,165 +154,38 @@ var visualParts = map[string]string{
 	"iframe src": "put its content into the page", "embed src": "put its content into the page", "object data": "put its content into the page",
 }
 
-func visualAttrValue(attrs []visualAttr, key string) string {
-	for _, a := range attrs {
-		if a.key == key {
-			return unquoteHTMLAttr(a.rawVal)
+// inline rewrites the references of tok that name local files, reporting whether there were any. A reference that would stay empty is an error, so that the agent hears of it.
+func (in *visualInliner) inline(tok *xhtml.Token) (bool, error) {
+	changed := false
+	for i, a := range tok.Attr {
+		key := a.Key
+		if a.Namespace != "" {
+			key = a.Namespace + ":" + key
 		}
-	}
-	return ""
-}
-
-// appendInlinedTag rewrites local file references in attrs and appends the resulting start tag to dst.
-func (in *visualInliner) appendInlinedTag(dst []byte, src string, tagStart, tagEnd int, tagName string, attrs []visualAttr) ([]byte, error) {
-	var editsBuf [4]visualAttrEdit
-	edits := editsBuf[:0]
-	for _, a := range attrs {
-		if len(a.rawVal) == 0 {
-			continue
-		}
-		origVal := unquoteHTMLAttr(a.rawVal)
-		val, did, err := origVal, false, error(nil)
-		switch name := tagName + " " + a.key; {
-		case a.key == "style":
-			val, did, err = in.css(origVal)
+		val, did, err := a.Val, false, error(nil)
+		switch name := tok.Data + " " + key; {
+		case key == "style":
+			val, did, err = in.css(a.Val)
 		case name == "img srcset" || name == "source srcset":
-			val, did, err = in.srcset(origVal)
+			val, did, err = in.srcset(a.Val)
 		case visualKinds[name] != nil:
-			val, did, err = in.take(origVal, visualKinds[name]...)
+			val, did, err = in.take(a.Val, visualKinds[name]...)
 		case visualParts[name] != "":
-			if name == "link href" && !strings.Contains(strings.ToLower(visualAttrValue(attrs, "rel")), "stylesheet") {
+			if name == "link href" && !strings.Contains(strings.ToLower(attr(*tok, "rel")), "stylesheet") {
 				continue
 			}
-			if _, local := localFilePath(origVal, in.cwd); local {
-				err = fmt.Errorf("a visual takes in no %q: %s", origVal, visualParts[name])
+			if _, local := localFilePath(a.Val, in.cwd); local {
+				err = fmt.Errorf("a visual takes in no %q: %s", a.Val, visualParts[name])
 			}
 		}
 		if err != nil {
-			return nil, err
+			return false, err
 		}
 		if did {
-			edits = append(edits, visualAttrEdit{start: a.valStart, end: a.valEnd, val: val})
+			tok.Attr[i].Val, changed = val, true
 		}
 	}
-	if len(edits) == 0 {
-		return append(dst, src[tagStart:tagEnd]...), nil
-	}
-	cursor := tagStart
-	for _, ed := range edits {
-		dst = append(dst, src[cursor:ed.start]...)
-		dst = append(dst, '"')
-		dst = append(dst, html.EscapeString(ed.val)...)
-		dst = append(dst, '"')
-		cursor = ed.end
-	}
-	return append(dst, src[cursor:tagEnd]...), nil
-}
-
-// inlineXML rewrites local references inside an embedded <svg>, <math>, or <xml> block using tdewolff/parse/v2/xml.
-func (in *visualInliner) inlineXML(xmlSrc string) (string, error) {
-	inp := parse.NewInputString(xmlSrc)
-	lex := txml.NewLexer(inp)
-	var out []byte
-	copied := 0
-	inStyle := false
-	for {
-		tokStart := inp.Offset()
-		tt, _ := lex.Next()
-		if tt == txml.ErrorToken {
-			if err := lex.Err(); err != io.EOF {
-				return "", err
-			}
-			break
-		}
-		tokEnd := inp.Offset()
-		switch tt {
-		case txml.TextToken:
-			if inStyle {
-				cssText, changed, err := in.css(xmlSrc[tokStart:tokEnd])
-				if err != nil {
-					return "", err
-				}
-				if changed {
-					if out == nil {
-						out = make([]byte, 0, len(xmlSrc)+len(cssText))
-					}
-					out = append(out, xmlSrc[copied:tokStart]...)
-					out = append(out, cssText...)
-					copied = tokEnd
-				}
-			}
-		case txml.EndTagToken:
-			inStyle = false
-		case txml.StartTagToken:
-			tagName := strings.ToLower(string(lex.Text()))
-			tagMayInline := isInlineableVisualTag(tagName)
-			var attrsBuf [8]visualAttr
-			attrs := attrsBuf[:0]
-			hasStyle := false
-			isVoid := false
-			for {
-				att, _ := lex.Next()
-				if att == txml.AttributeToken {
-					key := strings.ToLower(string(lex.Text()))
-					isStyleAttr := key == "style"
-					if isStyleAttr {
-						hasStyle = true
-					}
-					if tagMayInline || isStyleAttr {
-						valBytes := lex.AttrVal()
-						valEnd := inp.Offset()
-						attrs = append(attrs, visualAttr{
-							key:      key,
-							rawVal:   valBytes,
-							valStart: valEnd - len(valBytes),
-							valEnd:   valEnd,
-						})
-					}
-					continue
-				}
-				if att == txml.StartTagCloseVoidToken {
-					isVoid = true
-				} else if att == txml.ErrorToken {
-					if err := lex.Err(); err != io.EOF {
-						return "", err
-					}
-				}
-				break
-			}
-			tagEnd := inp.Offset()
-			inStyle = tagName == "style" && !isVoid
-			if tagMayInline || hasStyle {
-				if out == nil {
-					var probe []byte
-					var err error
-					probe, err = in.appendInlinedTag(probe, xmlSrc, tokStart, tagEnd, tagName, attrs)
-					if err != nil {
-						return "", err
-					}
-					if string(probe) != xmlSrc[tokStart:tagEnd] {
-						out = make([]byte, 0, len(xmlSrc)+len(probe))
-						out = append(out, xmlSrc[copied:tokStart]...)
-						out = append(out, probe...)
-						copied = tagEnd
-					}
-				} else {
-					out = append(out, xmlSrc[copied:tokStart]...)
-					var err error
-					out, err = in.appendInlinedTag(out, xmlSrc, tokStart, tagEnd, tagName, attrs)
-					if err != nil {
-						return "", err
-					}
-					copied = tagEnd
-				}
-			}
-		}
-	}
-	if out == nil {
-		return xmlSrc, nil
-	}
-	out = append(out, xmlSrc[copied:]...)
-	return unsafe.String(unsafe.SliceData(out), len(out)), nil
+	return changed, nil
 }
 
 // srcset rewrites the local files of a list of pictures with their widths or densities.

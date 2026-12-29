@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 )
 
@@ -59,6 +60,23 @@ func TestSharedOverlaysOfThePhoneAreGlass(t *testing.T) {
 	if !glass("text:Copied") {
 		t.Error("a toast is not glass")
 	}
+	app.Post(func() { s.Topics.Edit.Set(&state.TopicEdit{Topic: "Taxes"}) })
+	app.WaitFor("id:topic-name-dialog", 3*time.Second)
+	app.Post(func() { s.NotifyInfo("Renamed") })
+	if !glass("text:Renamed") {
+		t.Error("a toast over a sheet is not glass")
+	}
+	app.Post(func() { s.Topics.Edit.Set(nil) })
+	app.WaitForGone("id:topic-name-dialog", 3*time.Second)
+	app.Post(func() {
+		s.Call.Shrunk.Set(true)
+		s.Call.SessionID.Set("home")
+	})
+	if !glass("id:call-return") {
+		t.Error("the bar of a call is not glass")
+	}
+	app.Post(func() { s.Call.SessionID.Set("") })
+	app.WaitForGone("id:call-bar", 3*time.Second)
 	// The options are there once the host offers one.
 	app.Post(func() {
 		s.RemoteDesktop.CanClip.Set(true)

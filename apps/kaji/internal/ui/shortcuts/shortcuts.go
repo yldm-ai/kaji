@@ -12,6 +12,9 @@ import (
 
 // Label names action id in the app's language.
 func Label(cx *core.Scope, id string) string {
+	if name := state.PromptOfKey(id); name != "" {
+		return "/" + name
+	}
 	switch id {
 	case "command-center.toggle":
 		return locales.CommandCenter(cx)
@@ -57,6 +60,8 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ShellNextTab(cx)
 	case "workspace.archive":
 		return locales.ShellArchiveWorkspace(cx)
+	case "workspace.read_all":
+		return locales.WorkspaceMarkAllRead(cx)
 	case "workspace.archive.undo":
 		return locales.ShellUndoArchive(cx)
 	case "workspace.pin":
@@ -322,16 +327,13 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 			if a.Scope == state.ScopeNotEditing {
 				opts.When = core.KeyNotEditing
 			}
-			if a.Live != nil && !a.Live(app) {
+			id := a.ID
+			combo := app.Shell.ShortcutCombo(id)
+			if combo == "" || a.Live != nil && !a.Live(app) {
 				continue
 			}
 			if a.InText {
 				opts.When = core.KeyAlways
-			}
-			id := a.ID
-			combo := app.Shell.ShortcutCombo(id)
-			if combo == "" {
-				continue
 			}
 			if combo == "escape" {
 				if id == "session.interrupt" && backOnlyNavigates(cx, app) {

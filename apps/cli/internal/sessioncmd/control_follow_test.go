@@ -12,7 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/eventhooks"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // writerFunc is an output that does something with each line.
@@ -64,5 +69,53 @@ func TestFollowGoesOnInANewBuild(t *testing.T) {
 	}
 	if s := strings.Join(got, " "); s != "e0 e1 e2 e3 e4" {
 		t.Errorf("got %s", s)
+	}
+}
+
+// Without a file, the events come from the control center itself, which has no webhook here.
+func TestFollowReadsTheControlComputer(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("control_center:\n  enabled: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{providers.NewMockProvider()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	last := cmdutil.FlagHome
+	cmdutil.FlagHome = home
+	t.Cleanup(func() { cmdutil.FlagHome = last })
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	created := ""
+	out := writerFunc(func(b []byte) (int, error) {
+		if strings.Contains(string(b), protocol.HookSessionCreated) {
+			created = string(b)
+			cancel()
+		}
+		return len(b), nil
+	})
+	// The first read says where it is; what happens after that is printed.
+	log := writerFunc(func(b []byte) (int, error) {
+		if strings.HasPrefix(string(b), "Reading the events of the control computer") {
+			go func() {
+				if _, err := cl.CreateSession(t.Context(), protocol.CreateSessionRequest{Cwd: home, Config: protocol.SessionConfig{Provider: "demo"}}); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+		return len(b), nil
+	})
+	if _, err := followEvents(ctx, "", filepath.Join(home, "reader.cursor"), false, out, log, nil); err != nil {
+		t.Fatal(err)
+	}
+	if created == "" {
+		t.Error("the new session was not told of")
 	}
 }

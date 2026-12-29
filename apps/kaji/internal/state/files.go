@@ -213,7 +213,11 @@ func (s *AppState) loadTabData(cl *client.Client, cwd string, t OpenFileTab) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		data, err := cl.DownloadFile(ctx, cwd, t.Path)
+		read := cl.DownloadPictureFile
+		if doc {
+			read = cl.DownloadFile
+		}
+		data, err := read(ctx, cwd, t.Path)
 		if err == nil && doc {
 			var v protocol.FileVersion
 			if v, err = cl.FileVersion(ctx, cwd, t.Path); err == nil && v.Status == protocol.FileVersionReady && v.Revision != t.Revision {

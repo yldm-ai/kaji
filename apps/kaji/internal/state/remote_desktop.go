@@ -75,6 +75,10 @@ type RemoteDesktopState struct {
 	Still    *core.Signal[core.ImageSource]
 	// Simulators are the installed ones of the active host.
 	Simulators *SimulatorsState
+	// Windows are the ones open on the active host.
+	Windows *RemoteWindowsState
+	// Computers are those whose screens the view can show.
+	Computers *RemoteComputersState
 	// Sessions are the clients controlling the active host now.
 	Sessions *core.Signal[[]protocol.RemoteDesktopSession]
 
@@ -176,8 +180,15 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		CanPrivate:    core.NewSignal(cx, false),
 	}
 	r.Simulators = newSimulatorsState(cx, r)
+	r.Windows = newRemoteWindowsState(cx, r)
+	r.Computers = newRemoteComputersState(cx, r)
 	r.stayOnWhileWatching(cx)
 	return r
+}
+
+// Connected reports whether there is a connection to the active host (tracked).
+func (r *RemoteDesktopState) Connected() bool {
+	return r.app.ConnStatus.Get() == "connected" && r.app.Client() != nil
 }
 
 // Supported reports whether the active host's daemon has remote desktop.
@@ -341,7 +352,7 @@ func (r *RemoteDesktopState) ForgetApp(id string) {
 	})
 }
 
-// Show opens the view and starts streaming the chosen display.
+// Show opens the view and starts streaming the chosen display. On a phone or tablet that knows several computers it lists them first: the active one is the computer its sessions were last looked at on, not one the user chose to see.
 func (r *RemoteDesktopState) Show() {
 	r.Open.Set(true)
 	// The device shown last may be gone or attached to another computer.
@@ -350,6 +361,13 @@ func (r *RemoteDesktopState) Show() {
 	}
 	r.startTouch()
 	r.videoFailed = nil
+	idiom := r.app.Scope.Env().Idiom()
+	if (idiom == core.IdiomPhone || idiom == core.IdiomTablet) && core.Untracked(r.app.Scope, func() bool { return len(r.app.Computers()) > 1 }) {
+		r.Phase.Set(RemoteDesktopIdle)
+		r.EndReason.Set("")
+		r.Computers.Choosing.Set(true)
+		return
+	}
 	r.Start()
 }
 
@@ -358,6 +376,8 @@ func (r *RemoteDesktopState) Close() {
 	r.Fit.Set(false)
 	r.Full.Set(false)
 	r.Private.Set(false)
+	r.Computers.Choosing.Set(false)
+	r.Computers.target = HostEntry{}
 	r.Stop()
 	r.Open.Set(false)
 }
@@ -418,6 +438,9 @@ func (r *RemoteDesktopState) SetTouch(t RemoteTouch) {
 // Start starts streaming DisplayID of the active host, replacing a running stream.
 func (r *RemoteDesktopState) Start() {
 	r.endResume()
+	if r.Computers.retry() {
+		return
+	}
 	r.start()
 }
 
@@ -686,6 +709,7 @@ func (r *RemoteDesktopState) afterConnect(cl *client.Client) {
 		r.Sessions.Set(nil)
 		if r.app.Client() == cl {
 			r.RefreshStatus()
+			r.Computers.connected(cl)
 		}
 	})
 }

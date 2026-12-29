@@ -1,6 +1,7 @@
 package agenthooks
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -64,8 +65,17 @@ func BenchmarkPass9AgentHooks_IsOwnHookOther(b *testing.B) {
 }
 
 func TestPass9AgentHooksMarshalAndObjectParity(t *testing.T) {
-	// Verify appendJSONStringNoEscapeHTML matches encoding/json with SetEscapeHTML(false),
+	// Verify mustMarshal matches encoding/json with SetEscapeHTML(false),
 	// including escapes followed by non-ASCII characters.
+	refMarshal := func(v any) []byte {
+		var b bytes.Buffer
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(v); err != nil {
+			t.Fatal(err)
+		}
+		return bytes.TrimRight(b.Bytes(), "\n")
+	}
 	for _, s := range []string{
 		"",
 		"plain ascii",
@@ -75,10 +85,10 @@ func TestPass9AgentHooksMarshalAndObjectParity(t *testing.T) {
 		"escaped\nfollowed by 日本語",
 		"line\u2028sep",
 	} {
-		got := appendJSONStringNoEscapeHTML(nil, s)
-		want := mustMarshalSlow(s)
+		got := mustMarshal(s)
+		want := refMarshal(s)
 		if string(got) != string(want) {
-			t.Errorf("appendJSONStringNoEscapeHTML(%q) = %s, want %s", s, got, want)
+			t.Errorf("mustMarshal(%q) = %s, want %s", s, got, want)
 		}
 	}
 

@@ -289,6 +289,11 @@ func (c *shellCheck) redirect(r *syntax.Redirect) {
 			return
 		}
 	}
+	if strings.HasPrefix(target, "!") {
+		// In zsh >! is an operator like >|, and the file is what follows it.
+		c.review(reasonRedirectOutside)
+		return
+	}
 	p := absPath(target, c.cwd)
 	if safeDevices[p] {
 		return
@@ -319,6 +324,7 @@ func (c *shellCheck) call(ce *syntax.CallExpr) {
 }
 
 func (c *shellCheck) callArgs(args []string) {
+	line := args
 	args = stripWrappers(args)
 	if len(args) == 0 {
 		return
@@ -343,6 +349,11 @@ func (c *shellCheck) callArgs(args []string) {
 			c.review(reasonUnsafeOption)
 		}
 	case name == "cd":
+		if slices.ContainsFunc(line[:len(line)-len(args)], func(w string) bool { return w == "command" || w == "nice" || w == "timeout" }) {
+			// These run a program called cd, command only in zsh, and the shell stays where it is.
+			c.review(reasonOutsideWorkspace)
+			return
+		}
 		c.cd(args[1:])
 	case name == "git":
 		c.git(args[1:])
@@ -396,9 +407,7 @@ func (c *shellCheck) credentialWord(name, a string) bool {
 		if c.credentialPath(a) {
 			return true
 		}
-		// Git names a file of a commit as HEAD:path.
-		_, path, ok := strings.Cut(a, ":")
-		return name == "git" && ok && path != "" && c.credentialPath(path)
+		return name == "git" && c.gitNamesCredential(a)
 	}
 	if strings.ContainsAny(a, "./") && c.credentialPath(a) {
 		return true
@@ -411,6 +420,26 @@ func (c *shellCheck) credentialWord(name, a string) bool {
 	}
 	for i := 2; i < len(a); i++ {
 		if c.isCredentialOperand(absPath(a[i:], c.cwd)) {
+			return true
+		}
+	}
+	return false
+}
+
+// gitNamesCredential reports a word that names a credential file as git writes it: HEAD:path, :0:path for a stage of the index, or :(top)path for a pattern. A date in a revision has colons too, so the path may stand behind each of them.
+func (c *shellCheck) gitNamesCredential(a string) bool {
+	for i := range len(a) {
+		if a[i] != ':' {
+			continue
+		}
+		path := a[i+1:]
+		if words, rest, ok := strings.Cut(path, ")"); ok && strings.HasPrefix(words, "(") {
+			if strings.Contains(words, "exclude") {
+				return false
+			}
+			path = rest
+		}
+		if path != "" && c.credentialPath(path) {
 			return true
 		}
 	}
@@ -540,6 +569,65 @@ func (c *shellCheck) workspaceWrite(name string, args []string) {
 			v = Verdict{Outcome: Review, Reason: reasonGitInternals}
 		}
 		c.note(v)
+	}
+	if (name == "cp" || name == "mv") && len(ops) > 1 {
+		c.copies(name, args, ops)
+	}
+}
+
+// maxCopied is how many files of a folder are looked at before a copy of it needs a review.
+const maxCopied = 50_000
+
+// copies judges what cp and mv put into a folder, which their operands do not name: a file there can be a link that leads elsewhere, and a folder brings files along that programs act on by themselves.
+func (c *shellCheck) copies(name string, args, ops []string) {
+	to, left := absPath(ops[len(ops)-1], c.cwd), maxCopied
+	info, err := os.Stat(to)
+	into := err == nil && info.IsDir()
+	folders := name == "mv" || hasAnyFlag(args, "-r", "-R", "-a", "--recursive", "--archive")
+	itself := hasAnyFlag(args, "-T", "--no-target-directory")
+	for _, op := range ops[:len(ops)-1] {
+		from := absPath(op, c.cwd)
+		info, err := os.Stat(from)
+		folder := folders && err == nil && info.IsDir()
+		last := op[strings.LastIndexByte(op, '/')+1:]
+		dots := last == "." || last == ".."
+		// Behind a slash some systems mean the folder, others what is in it.
+		if !into || itself || dots || last == "" {
+			c.lands(from, to, folder, &left)
+		}
+		if into && !dots {
+			c.lands(from, filepath.Join(to, filepath.Base(from)), folder, &left)
+		}
+	}
+	if left < 0 {
+		c.review(reasonOutsideWorkspace)
+	}
+}
+
+// lands judges the place to that a copy of from gets, and with folder those of everything in it.
+func (c *shellCheck) lands(from, to string, folder bool, left *int) {
+	if *left--; *left < 0 {
+		return
+	}
+	info, err := os.Lstat(to)
+	if err == nil && info.Mode()&os.ModeSymlink != 0 || actedOn(filepath.Base(to)) {
+		c.note(classifyWrite(to, c.roots, reasonOutsideWorkspace))
+	}
+	if !folder {
+		return
+	}
+	entries, err := os.ReadDir(from)
+	if err != nil {
+		c.review(reasonOutsideWorkspace)
+		return
+	}
+	for _, e := range entries {
+		src := filepath.Join(from, e.Name())
+		if e.Type()&os.ModeSymlink != 0 {
+			// The copy of a link leads to the same place, and a later command may write through it.
+			c.note(classifyWrite(src, c.roots, reasonOutsideWorkspace))
+		}
+		c.lands(src, filepath.Join(to, e.Name()), e.IsDir(), left)
 	}
 }
 
@@ -673,7 +761,11 @@ func unsafeOption(name string, args []string) bool {
 	switch name {
 	case "printf":
 		// Its only option writes a variable, and evaluates the subscript in its name. "- x" and "---" are texts.
-		return len(args) > 0 && strings.HasPrefix(args[0], "-") && !strings.HasPrefix(args[0], "--") && !strings.HasPrefix(args[0], "- ")
+		if len(args) > 0 && strings.HasPrefix(args[0], "-") && !strings.HasPrefix(args[0], "--") && !strings.HasPrefix(args[0], "- ") {
+			return true
+		}
+		// For a number zsh evaluates the subscript in an argument as well.
+		return slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "[") && strings.ContainsAny(a, "$`") })
 	case "test":
 		return slices.ContainsFunc(args, func(a string) bool {
 			return len(a) > 1 && a[0] == '-' && !testOperators[a] && (a[1] < '0' || a[1] > '9')
@@ -886,7 +978,8 @@ func flagValue(args []string, i int, flag string) (string, bool) {
 // cd follows a change of directory inside the workspace, so later relative paths resolve where the shell really is; leaving the workspace, or changing directory where the change cannot be followed, needs review.
 func (c *shellCheck) cd(args []string) {
 	ops := operands(args)
-	if len(ops) != 1 || c.nested > 0 || ops[0] == "-" {
+	// zsh takes +1 for a folder it was in before.
+	if len(ops) != 1 || c.nested > 0 || ops[0] == "-" || strings.HasPrefix(ops[0], "+") {
 		c.review(reasonOutsideWorkspace)
 		return
 	}

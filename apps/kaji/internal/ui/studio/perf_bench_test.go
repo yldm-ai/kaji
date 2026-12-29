@@ -23,6 +23,22 @@ func BenchmarkPrepareOffice1F(b *testing.B) {
 	}
 }
 
+func BenchmarkPrepareOffice2F(b *testing.B) {
+	crews := fullCrews()
+	f := Floor{Office: true, Room: "lobby", Level: 1, Upper: true, Hires: 3, Names: crews[0].Names, Crews: &crews}
+	cap := staffCapacity{}.grow(f)
+	plan := building(1, true)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		scene, err := prepareLevel(true, cap, plan, protocol.StudioKindGame)
+		if err != nil {
+			b.Fatal(err)
+		}
+		_ = scene
+	}
+}
+
 func BenchmarkPrepareCampus(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()

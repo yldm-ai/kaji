@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -147,6 +148,7 @@ func openDatabase(homeDir string) (*Store, error) {
 		if abs, err := filepath.Abs(dsn); err == nil {
 			dsn = abs
 		}
+		keepPrivate(dsn)
 		// Every transaction here writes. One that takes the lock only at its first write fails at once, whatever busy_timeout says, when another connection wrote after its first read. OpenSecrets is such a connection, in the daemon and in the CLI.
 		writeDSN = databaseURL(dsn, "_txlock=immediate")
 	}
@@ -185,6 +187,24 @@ func openDatabase(homeDir string) (*Store, error) {
 		openStores.Store(s, dsn)
 	}
 	return s, nil
+}
+
+// keepPrivate lets only the user of the daemon read the database at path, which has private conversations in it. SQLite gives its other files the same mode when it makes them.
+func keepPrivate(path string) {
+	// A database that is there is not opened here: to close it would end the locks that SQLite holds on it in this process.
+	if f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600); err == nil {
+		_ = f.Close()
+		return
+	}
+	for _, name := range []string{path, path + "-wal", path + "-shm"} {
+		info, err := os.Stat(name)
+		if err != nil || info.Mode().Perm()&0o077 == 0 {
+			continue
+		}
+		if err := os.Chmod(name, 0o600); err != nil {
+			slog.Warn("other users of this computer may read the database", "err", err)
+		}
+	}
 }
 
 // databaseURL names the database at the absolute path to the driver, with its options in query.
@@ -1425,6 +1445,9 @@ func (s *Store) DeleteSession(id string) error {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM settled_rules WHERE scope_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM prompt_uses WHERE session_id = ?`, id); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM sessions WHERE id = ?`, id); err != nil {

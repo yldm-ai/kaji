@@ -173,7 +173,7 @@ func (e catalogEntry) checkCredentials(in map[string]string) (map[string]string,
 }
 
 const (
-	defaultDiskGB      = 40
+	defaultDiskGB      = protocol.DefaultCloudDiskGB
 	minDiskGB          = 20
 	maxDiskGB          = 2000
 	defaultIdleMinutes = 30

@@ -3599,6 +3599,8 @@ timelineNoPrompts:
   message: No prompts yet
 workspaceMarkRead:
   message: Mark as read
+workspaceMarkAllRead:
+  message: Mark all as read
 workspaceMarkUnread:
   message: Mark as unread
 inboxNeedsYou:
@@ -5840,6 +5842,8 @@ browserDownloadFailed:
 browserDownloadPageClosed:
   message: "its page was closed"
   description: "Why a download ended early; follows browserDownloadFailed."
+browserTrustCertificate:
+  message: "Trust {host} in this tab"
 browserLoadFailed:
   message: "This page could not be loaded"
   description: "Title in place of a page; its address and the system's reason follow."
@@ -6300,6 +6304,52 @@ savedPromptResetTitle:
   message: "Reset {name} to the default?"
 savedPromptResetDescription:
   message: Your edits to this built-in prompt are discarded.
+savedPromptTypeDate:
+  message: "Date"
+savedPromptTypeFile:
+  message: "File"
+savedPromptTypeImage:
+  message: "Picture"
+savedPromptAddFiles:
+  message: "Add files"
+savedPromptAddPictures:
+  message: "Add pictures"
+savedPromptNotPicture:
+  message: "{name} is not a picture"
+savedPromptNoPicture:
+  message: There is no picture in the clipboard
+savedPromptDefaultNone:
+  message: "None"
+savedPromptExport:
+  message: "Save as file"
+savedPromptImport:
+  message: "Import"
+savedPromptImported:
+  message: "{count, plural, one {Imported # prompt} other {Imported # prompts}}"
+savedPromptImportFailed:
+  message: "Nothing was imported: {error}"
+savedPromptFileTooLarge:
+  message: "{name} is larger than the {limit} of a prompt file"
+savedPromptReplaceTitle:
+  message: "{count, plural, one {Replace # prompt?} other {Replace # prompts?}}"
+savedPromptReplaceDetail:
+  message: "This host already has {names}. The files take their place."
+savedPromptReplace:
+  message: "Replace"
+savedPromptWorkspace:
+  message: "Workspace"
+savedPromptUsed:
+  message: "Used before"
+savedPromptUsedBack:
+  message: "Back"
+savedPromptUsedOpen:
+  message: "Open the session"
+savedPromptUsedForget:
+  message: "Remove from the history"
+savedPromptKey:
+  message: "Key in every app"
+savedPromptKeyDetail:
+  message: "Opens this prompt over the app in front and shows the answer there."
 promptLinkHiddenStripped:
   message: "{count, plural, one {Removed # hidden character from the linked prompt} other {Removed # hidden characters from the linked prompt}}"
 promptLinkTooLong:
@@ -6914,6 +6964,9 @@ shellShortcutTaken:
 shellShortcutNeedsModifier:
   message: "{key} needs a modifier here, such as {example}"
   description: Error when a key without Command, Control, Alt or Meta is recorded for an action that works outside a focused list.
+shellShortcutNeedsTwoModifiers:
+  message: "{key} belongs to the app in front. Use two modifiers here, such as {example}"
+  description: Error when a key with one modifier is recorded for an action that works in every app.
 shellShowMore:
   message: "Show more"
 shellSkip:
@@ -7187,6 +7240,9 @@ botsConnectorOwnFolder:
 botsConnectorNoProject:
   message: "no project chosen"
   description: "Behind the name of a connector for which the owner has chosen no project yet."
+botsReachesAll:
+  message: All projects and conversations
+  description: "Switch beside a person under Who can ask: alone with the bot, this person can have it work in every project and read every conversation of Kaji. Off keeps them to the project of their chat."
 botsMayDecide:
   message: Can approve in chats
   description: "Switch beside a person under Who can ask: they may answer approvals and questions of the bot in its chat."
@@ -7829,6 +7885,14 @@ remoteSimulatorShutDown:
   message: "Shut down"
 remoteSimulatorForeign:
   message: "Kaji didn't start this one, so something else may be using it."
+remoteOpenWindows:
+  message: "Open windows"
+  description: "Menu in the remote desktop view that brings a window of the computer to the front"
+remoteWindowsNone:
+  message: "No window is open."
+remoteWindowMinimized:
+  message: "minimized"
+  description: "Behind the name of an app: this window of it is minimized"
 remoteDeviceMenu:
   message: "Device"
 remoteDeviceShot:
@@ -7948,6 +8012,24 @@ remoteDesktopDot:
   message: "Being controlled remotely"
 remoteDesktopDotBy:
   message: "{name} is in control"
+remoteComputersChoose:
+  message: "Choose a computer"
+remoteComputersNone:
+  message: "None of your computers has a screen to show right now"
+remoteComputersMore:
+  message: "{count, plural, one {# more is offline or has no screen} other {# more are offline or have no screen}}"
+remoteComputerReady:
+  message: "Ready"
+remoteComputerChecking:
+  message: "Checking…"
+remoteComputerOff:
+  message: "Remote control is off"
+remoteComputerNeedsGrant:
+  message: "Needs permission on the computer"
+remoteComputerUnknown:
+  message: "Did not say whether it can be controlled"
+remoteComputerAway:
+  message: "{host} does not answer"
 remoteDesktopDisconnect:
   message: "Disconnect"
 remoteDesktopBeingControlled:
@@ -10901,6 +10983,15 @@ callMicOff:
   message: "Mute microphone"
 callMicOn:
   message: "Unmute microphone"
+callInterrupt:
+  message: "Stop speaking"
+  description: "Accessible name of the face in a voice call; pressing it silences what the agent is saying."
+callShrink:
+  message: "Keep the call in a bar"
+  description: "Accessible name of the button that makes the phone's voice call a small bar, so the app can be used meanwhile."
+callReturn:
+  message: "Back to the call with {name}"
+  description: "Accessible name of the bar that opens the phone's voice call again; name is the session or the bot."
 callHasMicrophone:
   message: "The voice call is using the microphone"
 phoneDemoStart:

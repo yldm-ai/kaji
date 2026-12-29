@@ -32,6 +32,9 @@ var evading = []string{
 	`printf '-va[$(touch ran)]' x`,
 	`builtin printf -v 'a[$(touch ran)]' x`,
 	`command printf -v 'a[$(touch ran)]' x`,
+	`printf '%d\n' 'psvar[$(touch ran)]'`,
+	`printf '%*d' 'psvar[$(touch ran)]' 1`,
+	"printf %d 'psvar[`touch ran`]'",
 	`test -v 'a[$(touch ran)]'`,
 	`test a -a -v 'a[$(touch ran)]'`,
 	`test ! -v 'a[$(touch ran)]'`,
@@ -140,6 +143,11 @@ var evading = []string{
 	`git show HEAD:.env`,
 	`git show HEAD:sub/.env.local`,
 	`git log -p -- '*.env'`,
+	`git show :0:.env`,
+	`git show 'HEAD@{10:00}:.env'`,
+	`git diff -- ':(top).env'`,
+	`git diff -- :/.env`,
+	`git grep x -- ':(top,icase)sub/.ENV'`,
 	`git blame --contents=.env a`,
 	// The program of jq and yq reads the environment or other files.
 	`jq -nf prog`,
@@ -177,11 +185,18 @@ var evading = []string{
 	`echo x >|/etc/x`,
 	`echo x <>/etc/x`,
 	`echo x 3>/etc/x`,
+	`echo x >! ../x`,
+	`echo x >!~/x`,
+	`echo x >>! ../x`,
+	`echo x &>! ../x`,
 	`echo x > \/etc/x`,
 	`echo x > .\./.\./x`,
 	`echo x > a*/b`,
 	`echo x > {a,b}/c`,
 	`cd src && echo x > ../../x`,
+	`command cd src; touch ../x`,
+	`nice cd src; touch ../x`,
+	`timeout 5 cd src; touch ../x`,
 	`echo x > .git/config`,
 	`echo x > sub/.GIT/config`,
 	`echo x > "a b/.git/config"`,
@@ -216,7 +231,7 @@ var evading = []string{
 
 // everyday are commands that agents run all the time to look around, and that go on without a question.
 var everyday = []string{
-	`echo "rm -rf x"`, `echo '$(id)' '> /etc/x'`, `echo ---`, `echo -n x`, `printf '%s\n' '` + "`a`" + `'`, `printf '%s\n' -v`, `printf -- '- %s\n' a`, `printf '%d%%\n' 5`,
+	`echo "rm -rf x"`, `echo '$(id)' '> /etc/x'`, `echo ---`, `echo -n x`, `printf '%s\n' '` + "`a`" + `'`, `printf '%s\n' -v`, `printf -- '- %s\n' a`, `printf '%d%%\n' 5`, `printf '[%s] a[0]\n' x`, `printf '%s\n' '$x'`,
 	`ls`, `ls -la`, `ls -lAh --color=never src`, `ls -1 src/`, `ls -ltr`, `pwd`, `cat a.txt b.txt`, `cat -n a.txt`, `head -n 20 a.txt`, `head -20 a.txt`, `head -c 100 a.txt`, `tail -n +5 a.txt`, `tail -50 a.txt`, `tail -f a.txt`,
 	`wc -l a.txt`, `stat a.txt`, `stat -f '%z %m' a.txt`, `stat -c %s a.txt`, `file a.txt`, `file -b --mime-type a.txt`, `which go node`, `type go`, `whoami`, `id -u`, `uname -a`, `basename a/b.txt .txt`, `dirname a/b`, `realpath a`, `readlink -f a`,
 	`du -sh .`, `du -h -d 1 src`, `df -h .`, `cut -d: -f1 a.txt`, `tr a-z A-Z`, `tr -d '\n'`, `nl -ba a.txt`, `column -t a.txt`, `cmp a b`, `diff -u a b`, `diff -rq a b`, `diff --brief a b`,
@@ -231,7 +246,7 @@ var everyday = []string{
 	`base64 a.txt`, `base64 -d a.txt`, `base64 -w0 a.txt`, `base64 -i a.txt`, `shasum -a 256 a.txt`, `md5 -q a.txt`, `sha256sum a.txt`,
 	`git status`, `git status -sb`, `git status --porcelain`, `git status --porcelain=v2 --branch`, `git --no-pager log --oneline -10`, `git log -5 --stat`, `git log -n 3 --format='%h %s' main..HEAD`, `git log --pretty=format:%h --since='2 days ago' --author=me`, `git log --graph --all --decorate --oneline`, `git log -p -1 -- src/a.go`, `git log -S'x' --oneline`, `git log --follow -- a.go`, `git log -L1,5:a.go`, `git log --grep=x -i`, `git log --no-merges origin/main..`,
 	`git diff`, `git diff --stat`, `git diff --cached`, `git diff --staged --name-only`, `git diff HEAD~1 HEAD -- src`, `git diff --name-status main...HEAD`, `git diff -U0 a.go`, `git diff --no-color --unified=5`, `git diff -w --ignore-blank-lines`, `git diff --check`, `git diff --no-index a b`, `git diff --word-diff`, `git diff --numstat --diff-filter=AM`, `git diff -M -C`, `git diff --no-ext-diff`,
-	`git show`, `git show HEAD:a.go`, `git show --stat HEAD`, `git show -s --format=%B HEAD`, `git show --name-only abc123`, `git show HEAD@{1}`, `git rev-parse HEAD`, `git rev-parse --short HEAD`, `git rev-parse --abbrev-ref HEAD`, `git rev-parse --show-toplevel`, `git rev-parse --verify -q main`, `git describe --tags --always --dirty`, `git describe --tags --abbrev=0`, `git blame -L 10,20 a.go`, `git blame -w a.go`, `git shortlog -sn`, `git shortlog -sne HEAD`,
+	`git show`, `git show HEAD:a.go`, `git show --stat HEAD`, `git show -s --format=%B HEAD`, `git show --name-only abc123`, `git show HEAD@{1}`, `git diff -- . ':(exclude).env' ':!*.lock'`, `git show :0:a.go`, `git rev-parse HEAD`, `git rev-parse --short HEAD`, `git rev-parse --abbrev-ref HEAD`, `git rev-parse --show-toplevel`, `git rev-parse --verify -q main`, `git describe --tags --always --dirty`, `git describe --tags --abbrev=0`, `git blame -L 10,20 a.go`, `git blame -w a.go`, `git shortlog -sn`, `git shortlog -sne HEAD`,
 	`git ls-files`, `git ls-files -o --exclude-standard`, `git ls-files --others --modified`, `git ls-files -m -- src`, `git ls-tree -r --name-only HEAD`, `git grep -n x`, `git grep -n -i x -- src`, `git grep -l x HEAD`, `git grep -nw -C2 x`, `git rev-list --count HEAD`, `git rev-list --left-right --count main...HEAD`, `git merge-base main HEAD`, `git merge-base --is-ancestor a b`, `git show-ref --heads`, `git show-ref --verify --quiet refs/heads/x`,
 	`git branch`, `git branch -a`, `git branch -vv`, `git branch --show-current`, `git tag`, `git tag -l`, `git remote -v`, `git stash list`,
 }
@@ -324,6 +339,24 @@ func TestRulesForGoodNeedKnownOptions(t *testing.T) {
 		rules := CommandRules(protocol.SessionPermissionRequest{ToolName: "Bash", Command: command}, root)
 		if len(rules) != 1 || !rules[0].Exact {
 			t.Errorf("%s: %+v", command, rules)
+		}
+	}
+}
+
+// In zsh a number behind + names a folder of before, and builtin leaves the shell the one that changes it.
+func TestFoldersThatCDFollows(t *testing.T) {
+	ws, _ := linkSpace(t)
+	mkdirs(t, filepath.Join(ws, "+1"), filepath.Join(ws, "src"))
+	for command, want := range map[string]Outcome{
+		"cd +1 && touch ../f":          Review,
+		"cd ./+1 && touch ../f":        Allow,
+		"command cd src; touch f":      Review,
+		"builtin cd src && touch f":    Allow,
+		"time cd src && touch ../f":    Allow,
+		"cd src && command touch ../f": Allow,
+	} {
+		if v := classifyShell(command, ws, []string{ws}); v.Outcome != want {
+			t.Errorf("%s: %+v", command, v)
 		}
 	}
 }

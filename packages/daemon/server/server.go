@@ -1527,6 +1527,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Generation:         d.store.Generation(),
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:          true,
+			ProjectTeams:             true,
 			BotSessions:              true,
 			ChatBots:                 true,
 			ChatApps:                 true,
@@ -1556,6 +1557,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Plugins:                  true,
 			Voice:                    true,
 			VoiceCall:                true,
+			BotCall:                  true,
 			MCPTools:                 true,
 			SelectiveSessionTimeline: true,
 			TimelineFreshnessCheck:   true,
@@ -1588,6 +1590,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			RemoteDesktopVideo:       d.remoteVideo != nil,
 			RemoteDesktopFit:         d.remoteDesktop.CanFit(),
 			RemoteSimulators:         d.simulators != nil,
+			RemoteWindows:            d.remoteDesktop.CanListWindows(),
 			RemoteDeviceButtons:      true,
 			ProjectIcons:             true,
 			ProjectSetupSuggest:      true,
@@ -2638,14 +2641,19 @@ func (d *Daemon) readTransfer(ctx context.Context, client *wsClient, meta protoc
 		data, err = d.git.FileVersion(ctx, meta.Cwd, meta.Path, meta.Blob, protocol.MaxFileDownloadBytes)
 	case meta.Length != 0:
 		return d.files.Through(d.readableTo(ctx, client)).ReadRange(meta.Cwd, meta.Path, meta.Offset, meta.Length)
-	default:
-		data, err = d.files.Through(d.readableTo(ctx, client)).ReadBytes(meta.Cwd, meta.Path)
-		if err == nil && meta.MaxSide > 0 && !providers.MovingPicture(data) {
+	case meta.MaxSide > 0:
+		data, err = d.files.Through(d.readableTo(ctx, client)).ReadPicture(meta.Cwd, meta.Path)
+		if err == nil && !providers.MovingPicture(data) {
 			// Smaller only saves time, so what cannot be scaled goes as it is.
 			if small, err := providers.ScalePicture(data, meta.MaxSide); err == nil {
 				data = small
 			}
 		}
+		if len(data) > protocol.MaxFileDownloadBytes {
+			return nil, 0, fmt.Errorf("the picture is larger than %s and cannot be made smaller", protocol.FormatBytes(protocol.MaxFileDownloadBytes))
+		}
+	default:
+		data, err = d.files.Through(d.readableTo(ctx, client)).ReadBytes(meta.Cwd, meta.Path)
 	}
 	return data, int64(len(data)), err
 }

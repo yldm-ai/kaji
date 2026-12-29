@@ -48,6 +48,16 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 	persisted := func(p *core.Persisted[bool]) func() {
 		return func() { _ = p.Set(!p.GetUntracked()) }
 	}
+	var grouping core.Node = core.Group{}
+	if !app.Workbench() {
+		grouping = core.Group{
+			group(state.SidebarGroupStatus, "sidebar-group-status", func() string { return locales.ShellGroupByStatus(cx) }),
+			group(state.SidebarGroupProject, "sidebar-group-project", func() string { return locales.ShellGroupByProject(cx) }),
+			group(state.SidebarGroupTimeline, "sidebar-group-timeline", func() string { return locales.ShellGroupByTime(cx) }),
+			group(state.SidebarGroupTopic, "sidebar-group-topic", func() string { return locales.ShellGroupByTopic(cx) }),
+			ui.MenuSeparator{},
+		}
+	}
 	return motion.Menu{
 		TestID:       "sidebar-options",
 		LabelFunc:    func() string { return locales.ShellSidebarView(cx) },
@@ -55,13 +65,9 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		Face:         face,
 		Children: []core.Node{
-			group(state.SidebarGroupStatus, "sidebar-group-status", func() string { return locales.ShellGroupByStatus(cx) }),
-			group(state.SidebarGroupProject, "sidebar-group-project", func() string { return locales.ShellGroupByProject(cx) }),
-			group(state.SidebarGroupTimeline, "sidebar-group-timeline", func() string { return locales.ShellGroupByTime(cx) }),
-			group(state.SidebarGroupTopic, "sidebar-group-topic", func() string { return locales.ShellGroupByTopic(cx) }),
+			grouping,
 			core.Show{When: func() bool { return sh.GroupingNow() == state.SidebarGroupTopic }, Then: func(cx *core.Scope) core.Node {
 				return core.Group{
-					ui.MenuSeparator{},
 					core.Show{When: app.Topics.MaySwitch, Then: func(cx *core.Scope) core.Node {
 						return toggle("sidebar-topics-automatic", func() string { return locales.TopicAutomatic(cx) }, app.Topics.On, func() { app.Topics.SetOn(cx, !core.Untracked(cx, app.Topics.On)) })
 					}},
@@ -72,9 +78,9 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 						Disabled: func() bool { return !app.Topics.On() || app.Topics.Sorting() },
 						OnSelect: func() { app.Topics.Sort(true) },
 					},
+					ui.MenuSeparator{},
 				}
 			}},
-			ui.MenuSeparator{},
 			toggle("sidebar-show-filter", func() string { return locales.SidebarShowFilter(cx) }, func() bool { return filterShown.Get() || app.SidebarFilter.Get() != "" }, func() {
 				if filterShown.GetUntracked() || app.SidebarFilter.GetUntracked() != "" {
 					filterShown.Set(false)
@@ -129,16 +135,18 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 					return core.Group{
 						toggle("sidebar-active-first", func() string { return locales.SidebarActiveFirst(cx) }, app.SidebarActiveFirst.Get, func() { app.SidebarActiveFirst.Update(func(v bool) bool { return !v }) }),
 						toggle("sidebar-nested", func() string { return locales.SidebarNested(cx) }, sh.SidebarNested.Get, persisted(sh.SidebarNested)),
-						motion.MenuItem{
-							TestID: "sidebar-fold-projects",
-							TextFunc: func() string {
-								if sh.ProjectsFolded() {
-									return locales.SidebarExpandProjects(cx)
-								}
-								return locales.SidebarCollapseProjects(cx)
-							},
-							OnSelect: func() { sh.FoldProjects(!core.Untracked(cx, sh.ProjectsFolded)) },
-						},
+						core.Show{When: func() bool { return !app.Workbench() }, Then: func(cx *core.Scope) core.Node {
+							return motion.MenuItem{
+								TestID: "sidebar-fold-projects",
+								TextFunc: func() string {
+									if sh.ProjectsFolded() {
+										return locales.SidebarExpandProjects(cx)
+									}
+									return locales.SidebarCollapseProjects(cx)
+								},
+								OnSelect: func() { sh.FoldProjects(!core.Untracked(cx, sh.ProjectsFolded)) },
+							}
+						}},
 					}
 				},
 			},
@@ -146,6 +154,12 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 			provenance(state.SidebarHideAutomation, "sidebar-hide-automation", func() string { return locales.SidebarHideAutomation(cx) }),
 			provenance(state.SidebarHideCLI, "sidebar-hide-cli", func() string { return locales.SidebarHideCLI(cx) }),
 			provenance(state.SidebarHideOtherClient, "sidebar-hide-other-client", func() string { return locales.SidebarHideOtherClient(cx) }),
+			core.Show{When: sh.AnyUnread, Then: func(cx *core.Scope) core.Node {
+				return core.Group{
+					ui.MenuSeparator{},
+					motion.MenuItem{TestID: "sidebar-read-all", TextFunc: func() string { return locales.WorkspaceMarkAllRead(cx) }, Icon: lucide.CheckCheck, OnSelect: func() { sh.MarkAllRead() }},
+				}
+			}},
 		},
 	}
 }
@@ -303,7 +317,7 @@ func projectHint(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// topicOffer says over the list grouped by topic that a model can sort it and what it reads, with the button that switches that on, and then that it is at it.
+// topicOffer says over the list grouped by topic that a model can sort it and what it reads, with the button that switches that on and one that puts the offer away, and then that it is at it.
 func topicOffer(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{When: app.Topics.OfferShown, Then: func(cx *core.Scope) core.Node {
@@ -314,14 +328,25 @@ func topicOffer(cx *core.Scope, app *state.AppState) core.Node {
 			Children: []core.Node{
 				core.Text{ContentFunc: func() string { return sidebar.TopicOfferText(cx, app) }, Style: core.Style{FontSize: 12, LineHeight: 17}, StyleFunc: theme.Colored(colors.Muted)},
 				core.Show{When: func() bool { return !app.Topics.On() }, Then: func(cx *core.Scope) core.Node {
-					return motion.Action{
-						TestID:   "sidebar-topic-turn-on",
-						TextFunc: func() string { return locales.TopicTurnOn(cx) },
-						Icon:     lucide.Sparkles,
-						Variant:  ui.ButtonSecondary,
-						Size:     ui.SizeSmall,
-						OnPress:  func() { app.Topics.SetOn(cx, true) },
-					}
+					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
+						motion.Action{
+							TestID:   "sidebar-topic-turn-on",
+							TextFunc: func() string { return locales.TopicTurnOn(cx) },
+							Icon:     lucide.Sparkles,
+							Variant:  ui.ButtonSecondary,
+							Size:     ui.SizeSmall,
+							Flex:     1,
+							OnPress:  func() { app.Topics.SetOn(cx, true) },
+						},
+						motion.IconButton{
+							TestID:    "sidebar-topic-by-hand",
+							Icon:      lucide.X,
+							Size:      28,
+							IconSize:  13,
+							LabelFunc: func() string { return locales.ActionClose(cx) },
+							OnPress:   func() { _ = app.Topics.ByHand.Set(true) },
+						},
+					}}
 				}},
 			},
 		}

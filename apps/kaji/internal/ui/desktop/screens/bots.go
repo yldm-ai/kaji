@@ -411,6 +411,7 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, confirmDeleteID *co
 									core.View{
 										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 										Children: []core.Node{
+											botCallAction(cx, app),
 											motion.Action{
 												TestID:   "bot-look-around-btn",
 												TextFunc: func() string { return locales.BotsLookAround(cx) },
@@ -506,6 +507,40 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, confirmDeleteID *co
 			},
 		},
 	}
+}
+
+// botCallAction calls the selected bot, or hangs up while it is on the line.
+func botCallAction(cx *core.Scope, app *state.AppState) core.Node {
+	call := app.Call
+	selected := func() protocol.Bot {
+		if b := app.Bots.SelectedBot(); b != nil {
+			return *b
+		}
+		return protocol.Bot{}
+	}
+	onLine := func() bool { id := selected().ID; return id != "" && call.Bot().ID == id }
+	return core.Show{When: func() bool { return onLine() || call.CanCallBot(selected()) }, Then: func(cx *core.Scope) core.Node {
+		return motion.Action{
+			TestID: "bot-call-btn",
+			TextFunc: func() string {
+				if onLine() {
+					return locales.CallHangUp(cx)
+				}
+				return locales.CallStart(cx)
+			},
+			Variant:       ui.ButtonSecondary,
+			Size:          ui.SizeSmall,
+			Busy:          func() bool { return call.Opening.Get() != "" },
+			BusyLabelFunc: func() string { return locales.CallConnecting(cx) },
+			OnPress: func() {
+				if core.Untracked(cx, onLine) {
+					call.HangUp()
+				} else {
+					call.StartBot(app.Bots.SelectedBotID.GetUntracked())
+				}
+			},
+		}
+	}}
 }
 
 // botHomeMessages is what the open bot's home conversation shows (tracked): its last 30 messages, tool calls and errors.
@@ -2138,7 +2173,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 														Style:     core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 														StyleFunc: theme.Colored(colors.Text),
 													},
-													screens.MayDecide(cx, app, item, nil),
+													screens.PersonSwitches(cx, app, item, nil),
 													motion.IconButton{
 														TestID:    "bot-access-rule-delete-" + r.ID,
 														Icon:      lucide.Trash,

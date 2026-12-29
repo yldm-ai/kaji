@@ -57,6 +57,7 @@ func TestKajiSessionRecap(t *testing.T)                   { sessions.SessionReca
 func TestKajiReplyTranslation(t *testing.T)               { sessions.ReplyTranslation(t) }
 func TestKajiSuggestedReplies(t *testing.T)               { sessions.SuggestedReplies(t) }
 func TestKajiTopics(t *testing.T)                         { sessions.Topics(t) }
+func TestKajiTopicsByHand(t *testing.T)                   { sessions.TopicsByHand(t) }
 func TestKajiSessionProfile(t *testing.T)                 { sessions.SessionProfile(t) }
 func TestKajiGoalModeChip(t *testing.T)                   { sessions.GoalModeChip(t) }
 func TestKajiKanbanDispatchVisualAcceptance(t *testing.T) { sessions.KanbanDispatchVisualAcceptance(t) }
@@ -112,6 +113,7 @@ func TestKajiAutomationAlerts(t *testing.T)              { automation.AlertsWher
 func TestKajiResultsOfSchedules(t *testing.T)            { automation.ResultsOfSchedules(t) }
 func TestKajiAlertsOfEveryComputer(t *testing.T)         { automation.AlertsOfEveryComputer(t) }
 func TestKajiSavedPromptsVisualAcceptance(t *testing.T)  { automation.SavedPromptsVisualAcceptance(t) }
+func TestKajiSavedPromptFiles(t *testing.T)              { automation.SavedPromptFiles(t) }
 func TestKajiHandOrder(t *testing.T)                     { automation.HandOrder(t) }
 func TestKajiSchedulePreRunSilentVisual(t *testing.T)    { automation.SchedulePreRunSilentVisual(t) }
 func TestKajiScheduleRunnerReliabilityVisual(t *testing.T) {
@@ -176,6 +178,8 @@ func TestKajiClaudeLiveReply(t *testing.T)           { chat.ClaudeLiveReply(t) }
 func TestKajiClaudeLiveFile(t *testing.T)            { chat.ClaudeLiveFile(t) }
 
 func TestKajiVoiceCall(t *testing.T)                  { chat.VoiceCall(t) }
+func TestKajiBotCall(t *testing.T)                    { chat.BotCall(t) }
+func TestKajiPhoneBotCall(t *testing.T)               { chat.PhoneBotCall(t) }
 func TestKajiVoiceCallLight(t *testing.T)             { chat.VoiceCallLight(t) }
 func TestKajiVoiceCallSignedOut(t *testing.T)         { chat.VoiceCallSignedOut(t) }
 func TestKajiVoiceCallWithoutMicrophone(t *testing.T) { chat.VoiceCallWithoutMicrophone(t) }
@@ -256,6 +260,8 @@ func TestRemoteDesktopFallsBackToFrames(t *testing.T) {
 func TestRemoteDesktopEncoderFails(t *testing.T)     { hosts.RemoteDesktopEncoderFails(t) }
 func TestRemoteDesktopShowsDevice(t *testing.T)      { hosts.RemoteDesktopShowsDevice(t) }
 func TestRemoteDesktopStartsSimulators(t *testing.T) { hosts.RemoteDesktopStartsSimulators(t) }
+func TestRemoteDesktopShowsWindows(t *testing.T)     { hosts.RemoteDesktopShowsWindows(t) }
+func TestRemoteDesktopPicksComputer(t *testing.T)    { hosts.RemoteDesktopPicksComputer(t) }
 func TestRemoteDesktopSettingsSwitch(t *testing.T)   { hosts.RemoteDesktopSettingsSwitch(t) }
 func TestRemoteDesktopGrants(t *testing.T)           { hosts.RemoteDesktopGrants(t) }
 func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
@@ -264,7 +270,7 @@ func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
 func TestRemoteDesktopTransfers(t *testing.T)              { hosts.RemoteDesktopTransfers(t) }
 func TestRemoteDesktopUnlockCard(t *testing.T)             { hosts.RemoteDesktopUnlockCard(t) }
 func TestRemoteDesktopUnlock(t *testing.T)                 { hosts.RemoteDesktopUnlock(t) }
-func TestRemoteDesktopLocksAgainSetting(t *testing.T)     { hosts.RemoteDesktopLocksAgainSetting(t) }
+func TestRemoteDesktopLocksAgainSetting(t *testing.T)      { hosts.RemoteDesktopLocksAgainSetting(t) }
 func TestRemoteDesktopNoScreenSharing(t *testing.T)        { hosts.RemoteDesktopNoScreenSharing(t) }
 func TestRemoteDesktopVideoFromPhone(t *testing.T)         { hosts.RemoteDesktopVideoFromPhone(t) }
 func TestRemoteDesktopKeepsThePhoneOn(t *testing.T)        { hosts.RemoteDesktopKeepsThePhoneOn(t) }
@@ -348,6 +354,7 @@ func TestKajiHomeTriage(t *testing.T)                   { navigation.HomeTriage(
 func TestKajiHomeLanding(t *testing.T)                  { navigation.HomeLanding(t) }
 func TestKajiHomeRecovery(t *testing.T)                 { navigation.HomeRecovery(t) }
 func TestKajiQuickTask(t *testing.T)                    { navigation.QuickTask(t) }
+func TestKajiPromptKey(t *testing.T)                    { navigation.PromptKey(t) }
 func TestKajiWindowPicture(t *testing.T)                { navigation.WindowPicture(t) }
 func TestKajiWithoutWindow(t *testing.T)                { navigation.WithoutWindow(t) }
 func TestKajiMacMenus(t *testing.T)                     { navigation.MacMenus(t) }
@@ -519,6 +526,7 @@ func TestKajiPhoneSwarm(t *testing.T)                    { sessions.PhoneSwarm(t
 
 func TestKajiTurnEnds(t *testing.T) { chat.TurnEnds(t) }
 
+func TestKajiMarkAllRead(t *testing.T)          { navigation.MarkAllRead(t) }
 func TestKajiAttentionInboxSnooze(t *testing.T) { navigation.AttentionInboxSnooze(t) }
 
 func TestKajiTypingGoesToTheComposer(t *testing.T)    { chat.TypingGoesToTheComposer(t) }

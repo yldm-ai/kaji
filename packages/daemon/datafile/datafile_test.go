@@ -70,6 +70,10 @@ func home(t *testing.T, name string) *config.Manager {
 	must(t, vault.SetInternal("cloud.credentials.cloud"+name, "cloud-key-"+name))
 	must(t, vault.SetInternal("proxy.url", "http://proxy-"+name))
 	must(t, vault.SetInternal("shared", "shared-"+name))
+	token, err := vault.Seal("connector", "token-"+name)
+	must(t, err)
+	_, err = st.SaveBotConnector(protocol.BotConnector{ID: "n" + name, BotID: "b" + name, Kind: protocol.BotConnectorTelegram}, token)
+	must(t, err)
 	must(t, os.MkdirAll(filepath.Join(mgr.HomeDir(), "bots", "bot"+name), 0o700))
 	must(t, os.WriteFile(filepath.Join(mgr.HomeDir(), "bots", "bot"+name, "SOUL.md"), []byte("soul-"+name), 0o600))
 	return mgr
@@ -166,6 +170,11 @@ func TestMoveToAnotherComputer(t *testing.T) {
 		if got, _, err := vault.GetInternal(name); err != nil || got != want {
 			t.Errorf("%s = %q, %v, want %q", name, got, err, want)
 		}
+	}
+	_, sealed, _, err := st.GetBotConnector("n1")
+	must(t, err)
+	if token, err := vault.Open("connector", sealed); err != nil || token != "token-1" {
+		t.Errorf("token of the connector = %q, %v", token, err)
 	}
 	if b, err := os.ReadFile(filepath.Join(to.HomeDir(), "bots", "bot1", "SOUL.md")); err != nil || string(b) != "soul-1" {
 		t.Errorf("bot file = %q, %v", b, err)

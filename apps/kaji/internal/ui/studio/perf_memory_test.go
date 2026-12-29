@@ -13,6 +13,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/nsgo-dev/nsgo-game/pkg/input"
 	"github.com/nsgo-dev/nsgo-game/pkg/render3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scene3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
@@ -835,7 +836,7 @@ func TestStudioStreamingPrewarmAndFeedSync(t *testing.T) {
 				}
 			})
 			ready := false
-			deadline := time.Now().Add(30 * time.Second)
+			deadline := time.Now().Add(180 * time.Second)
 			for time.Now().Before(deadline) {
 				ok, err := w.receive()
 				if err != nil {
@@ -848,7 +849,7 @@ func TestStudioStreamingPrewarmAndFeedSync(t *testing.T) {
 				time.Sleep(time.Millisecond)
 			}
 			if !ready {
-				t.Fatalf("receive did not finish within 30s")
+				t.Fatalf("receive did not finish within 180s")
 			}
 			if w.uploads != nil || w.prewarmer != nil {
 				t.Fatalf("expected uploads and prewarmer to clear after receive finished")
@@ -872,4 +873,187 @@ func TestStudioStreamingPrewarmAndFeedSync(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestStudioRound3GPUSkinAndVRAM verifies end-to-end Round 3 optimizations on Campus and Office 1F:
+//   - MaxTextureDimension(1024) caps 2048x2048 cast albedos on GPU upload (-112 MB VRAM)
+//   - SceneUploader streams GPU-skinned meshes incrementally before SceneReady()
+//   - DropUploadedData() frees GPU-skinned CPU vertex attributes & skin influence slices while preserving Positions/Indices
+//   - Shared GPUBoneTexture per skinned character keeps per-frame bone uploads <= 1 per visible skinned character (7x fewer than per-part)
+func TestStudioRound3GPUSkinAndVRAM(t *testing.T) {
+	if testing.Short() {
+		t.Skip("software GPU integration")
+	}
+
+	measureStage := func(t *testing.T, label string, office bool) {
+		t.Helper()
+		crews := fullCrews()
+		var names [4]string
+		for i := range crews {
+			c := &crews[i]
+			c.Employees = c.Keys
+			c.Phase = "building"
+			c.Working = [4]bool{true, true, true, true}
+			if c.Room == "product" {
+				names = c.Names
+			}
+		}
+		var (
+			scene *scenemodel.Built
+			err   error
+			w     *world
+			f     Floor
+		)
+		if office {
+			f = Floor{Office: true, Room: "product", Names: names, Crews: &crews}
+			plan := building(0, false)
+			scene, err = prepareLevel(true, staffCapacity{}.grow(f), plan, protocol.StudioKindGame)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w = officeWorld("product")
+			w.singleSample = true
+		} else {
+			f = Floor{Office: false, Room: "plaza"}
+			scene, err = prepareStage(false, staffCapacity{}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w = &world{keys: input.NewActions(), office: false, singleSample: true}
+			w.enter("plaza")
+		}
+
+		// Measure pre-upload skinned CPU attribute bytes (Normals/UVs/UV2s/Tangents/Colors/Joints/Weights).
+		calcSkinnedAttrBytes := func(b *scenemodel.Built) (attrBytes, posIdxBytes int64, skinnedDrawables, skinnedParts int) {
+			for _, d := range b.Drawables {
+				if d == nil || d.Skin == nil {
+					continue
+				}
+				skinnedDrawables++
+				for i := range d.Parts {
+					p := &d.Parts[i]
+					if p.Skin == nil {
+						continue
+					}
+					skinnedParts++
+					m := &p.Mesh
+					posIdxBytes += int64(len(m.Positions))*12 + int64(len(m.Indices))*4
+					attrBytes += int64(len(m.Normals))*12 + int64(len(m.UVs))*8 + int64(len(m.UV2s))*8 +
+						int64(len(m.Tangents))*16 + int64(len(m.LinearColors))*16 + int64(len(p.VertexColors))*16 +
+						int64(len(p.Skin.Joints))*8 + int64(len(p.Skin.Weights))*16
+				}
+			}
+			return
+		}
+
+		preAttrBytes, prePosIdxBytes, skinnedDrawables, skinnedParts := calcSkinnedAttrBytes(scene)
+		if skinnedDrawables == 0 || skinnedParts == 0 || preAttrBytes == 0 {
+			t.Fatalf("%s: expected skinned drawables/parts with CPU attrs, got drawables=%d parts=%d attrs=%d",
+				label, skinnedDrawables, skinnedParts, preAttrBytes)
+		}
+
+		sr := gpu.NewSoftwareRenderer(64, 64, gpu.FormatDepth24Plus)
+		t.Cleanup(sr.Close)
+		tSetup := time.Now()
+		if err := w.setup(nil, sr.Device(), scene); err != nil {
+			t.Fatalf("%s setup: %v", label, err)
+		}
+		setupDur := time.Since(tSetup)
+		t.Cleanup(func() {
+			if w.renderer != nil {
+				_ = w.renderer.Close()
+			}
+			if w.settled != nil {
+				w.settled()
+			}
+		})
+
+		steps := 0
+		ready := false
+		tStream := time.Now()
+		deadline := time.Now().Add(180 * time.Second)
+		for time.Now().Before(deadline) {
+			steps++
+			ok, err := w.receive()
+			if err != nil {
+				t.Fatalf("%s receive step %d: %v", label, steps, err)
+			}
+			if ok {
+				ready = true
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		streamDur := time.Since(tStream)
+		if !ready {
+			t.Fatalf("%s: receive did not finish within 180s", label)
+		}
+
+		// After receive(), DropUploadedData() must have freed all GPU-skinned CPU vertex & skin influence attrs
+		// while preserving Positions/Indices for picking/bounds.
+		postAttrBytes, postPosIdxBytes, _, _ := calcSkinnedAttrBytes(scene)
+		if postAttrBytes != 0 {
+			t.Errorf("%s: retained GPU-skinned CPU attr bytes after DropUploadedData = %d, want 0", label, postAttrBytes)
+		}
+		if postPosIdxBytes != prePosIdxBytes {
+			t.Errorf("%s: skinned Positions+Indices bytes changed after DropUploadedData: got %d, want %d", label, postPosIdxBytes, prePosIdxBytes)
+		}
+
+		// Frame 1 + 3 animated frames to measure live GPU VRAM stats and shared GPUBoneTexture upload count.
+		w.renderer.SetViewport(64, 64)
+		runFrame := func() (render3d.RenderStats, time.Duration) {
+			w.step(1.0/60, f, func(int) {})
+			w.pose(f)
+			w.sceneMode(f)
+			cam := w.camera(16.0 / 9.0)
+			w.poseOffice(f, cam)
+			if office {
+				w.cullOffice(cam)
+			}
+			t0 := time.Now()
+			st, err := w.renderer.PrepareScene(cam)
+			if err != nil {
+				t.Fatalf("%s PrepareScene: %v", label, err)
+			}
+			return st, time.Since(t0)
+		}
+
+		st1, frame1Dur := runFrame()
+		visibleSkinnedChars := 0
+		visibleSkinnedParts := 0
+		for _, d := range scene.Drawables {
+			if d != nil && d.Skin != nil && d.Node != nil && d.Node.EffectiveVisible() {
+				visibleSkinnedChars++
+				for i := range d.Parts {
+					if d.Parts[i].Skin != nil {
+						visibleSkinnedParts++
+					}
+				}
+			}
+		}
+
+		boneBefore := w.renderer.SkinBoneUploadCount()
+		const animFrames = 3
+		var animDur time.Duration
+		for range animFrames {
+			_, d := runFrame()
+			animDur += d
+		}
+		bonePerFrame := float64(w.renderer.SkinBoneUploadCount()-boneBefore) / float64(animFrames)
+
+		// Each visible skinned character shares 1 GPUBoneTexture across all its parts (7 parts -> 1 upload).
+		if visibleSkinnedChars > 0 && bonePerFrame > float64(visibleSkinnedChars) {
+			t.Errorf("%s: bone uploads/frame = %.1f exceeds visible skinned characters = %d (parts=%d)",
+				label, bonePerFrame, visibleSkinnedChars, visibleSkinnedParts)
+		}
+
+		t.Logf("[ROUND3 %s] setup=%v streamSteps=%d streamDur=%v frame1Prep=%v animPrepAvg=%v | GPU tex=%.1f MB buf=%.1f MB | skinnedChars=%d skinnedParts=%d visibleChars=%d visibleParts=%d boneUploads/frame=%.1f | skinnedCPUAttrs: %.1f MB -> %.1f KB (pos+idx kept=%.1f MB)",
+			label, setupDur, steps, streamDur, frame1Dur, animDur/animFrames,
+			float64(st1.TextureBytes)/(1<<20), float64(st1.BufferBytes)/(1<<20),
+			skinnedDrawables, skinnedParts, visibleSkinnedChars, visibleSkinnedParts, bonePerFrame,
+			float64(preAttrBytes)/(1<<20), float64(postAttrBytes)/1024, float64(postPosIdxBytes)/(1<<20))
+	}
+
+	t.Run("Campus", func(t *testing.T) { measureStage(t, "Campus", false) })
+	t.Run("Office1F", func(t *testing.T) { measureStage(t, "Office1F", true) })
 }

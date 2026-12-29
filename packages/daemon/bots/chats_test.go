@@ -563,7 +563,7 @@ func TestReplacedChatLoginDoesNotNameTheConnector(t *testing.T) {
 	f, conn, run := namedConnector(t, ":memory:")
 	f.svc.nameChatAccount(run, conn.ID, chatapp.Account{Name: "New bot"})
 	f.svc.nameChatAccount(&chatRun{cancel: func() {}}, conn.ID, chatapp.Account{Name: "Old bot"})
-	if got, token, ok, err := f.store.GetBotConnector(conn.ID); err != nil || !ok || got.AccountLabel != "New bot" || token != telegramToken {
+	if got, token, ok, err := f.svc.connector(conn.ID); err != nil || !ok || got.AccountLabel != "New bot" || token != telegramToken {
 		t.Fatalf("connector = %+v, %v, %v", got, ok, err)
 	}
 }

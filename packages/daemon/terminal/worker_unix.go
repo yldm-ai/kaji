@@ -148,6 +148,12 @@ func RunWorker(opts WorkerOptions) error {
 			_ = os.Remove(opts.MetaPath)
 		}
 	}()
+	// Whoever connects types into the shell, and the folder may be /tmp.
+	if err := os.Chmod(opts.SocketPath, 0o600); err != nil {
+		_ = proc.Kill()
+		_ = proc.RW.Close()
+		return err
+	}
 
 	var (
 		mu         sync.Mutex

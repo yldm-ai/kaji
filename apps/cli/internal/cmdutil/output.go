@@ -4,7 +4,6 @@ package cmdutil
 
 import (
 	"bytes"
-	"encoding"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -19,7 +18,11 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/mattn/go-runewidth"
+	"github.com/tidwall/gjson"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -112,6 +115,34 @@ func OutputError() error {
 	return err
 }
 
+var (
+	jsonV1Opts       = jsonv1.DefaultOptionsV1()
+	jsonIndentV1Opts = jsonv2.JoinOptions(jsonV1Opts, jsontext.WithIndent("  "))
+	jsonBufPool      = sync.Pool{
+		New: func() any {
+			return &pooledJSONEncoder{}
+		},
+	}
+)
+
+type pooledJSONEncoder struct {
+	buf bytes.Buffer
+	enc *jsontext.Encoder
+}
+
+func (p *pooledJSONEncoder) encode(v any, opts jsonv2.Options) ([]byte, error) {
+	p.buf.Reset()
+	if p.enc == nil {
+		p.enc = jsontext.NewEncoder(&p.buf, opts)
+	} else {
+		p.enc.Reset(&p.buf, opts)
+	}
+	if err := jsonv2.MarshalEncode(p.enc, v, opts); err != nil {
+		return nil, err
+	}
+	return p.buf.Bytes(), nil
+}
+
 func writeOutput(w io.Writer, v any, human func()) {
 	// The daemon answers an empty list with null, which would break a script that iterates the output.
 	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Slice && rv.IsNil() {
@@ -119,13 +150,19 @@ func writeOutput(w io.Writer, v any, human func()) {
 	}
 	switch OutputFormat() {
 	case FormatJSON:
-		b, err := json.MarshalIndent(v, "", "  ")
+		pe := jsonBufPool.Get().(*pooledJSONEncoder)
+		b, err := pe.encode(v, jsonIndentV1Opts)
 		if err != nil {
+			if pe.buf.Cap() <= 1<<20 {
+				jsonBufPool.Put(pe)
+			}
 			outputErr = fmt.Errorf("write the result: %w", err)
 			return
 		}
-		b = append(b, '\n')
 		_, _ = w.Write(b)
+		if pe.buf.Cap() <= 1<<20 {
+			jsonBufPool.Put(pe)
+		}
 		return
 	case FormatYAML:
 		b, err := ToYAML(v)
@@ -154,14 +191,22 @@ func writeOutput(w io.Writer, v any, human func()) {
 
 // ToYAML renders through JSON first so YAML keys match the protocol's json tags.
 func ToYAML(v any) ([]byte, error) {
-	raw, err := json.Marshal(v)
+	pe := jsonBufPool.Get().(*pooledJSONEncoder)
+	raw, err := pe.encode(v, jsonV1Opts)
 	if err != nil {
+		if pe.buf.Cap() <= 1<<20 {
+			jsonBufPool.Put(pe)
+		}
 		return nil, err
 	}
 	var generic any
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	if err := dec.Decode(&generic); err != nil {
+	err = dec.Decode(&generic)
+	if pe.buf.Cap() <= 1<<20 {
+		jsonBufPool.Put(pe)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return yaml.Marshal(yamlNumbers(generic))
@@ -199,792 +244,149 @@ var quietKeys = []string{"id", "scriptId", "sessionId", "requestId", "permission
 // quietListKeys identify an entry of a list that has none of quietKeys. A single result with such a field is often text the user asked for, such as a file.
 var quietListKeys = []string{"groupId", "hash", "seq", "token", "identifier", "number", "path", "name"}
 
+var (
+	quietKeyRank     = makeKeyRankMap(quietKeys)
+	quietListKeyRank = makeKeyRankMap(quietListKeys)
+	quietNestedRank  = map[string]int{"session": 0, "workspace": 1, "project": 2}
+	quietActionRank  = map[string]int{"deleted": 0, "removed": 1}
+)
+
+func makeKeyRankMap(keys []string) map[string]int {
+	m := make(map[string]int, len(keys))
+	for i, k := range keys {
+		m[k] = i
+	}
+	return m
+}
+
+func gjsonScalarID(v gjson.Result, stringOnly bool) (string, bool) {
+	switch v.Type {
+	case gjson.String:
+		if v.Str != "" {
+			return v.Str, true
+		}
+	case gjson.Number:
+		if !stringOnly {
+			return v.Raw, true
+		}
+	}
+	return "", false
+}
+
+func pickQuietFromGJSONObject(obj gjson.Result, isListElem bool) string {
+	bestPrimaryRank := len(quietKeys)
+	var bestPrimary string
+	bestNestedRank := len(quietNestedRank)
+	var bestNested string
+	bestListRank := len(quietListKeys)
+	var bestList string
+	bestActionRank := len(quietActionRank)
+	var bestAction string
+	hasLines := false
+
+	obj.ForEach(func(k, v gjson.Result) bool {
+		key := k.Str
+		if !isListElem && key == "lines" {
+			hasLines = true
+			return false
+		}
+		if rank, ok := quietKeyRank[key]; ok && rank < bestPrimaryRank {
+			if id, valid := gjsonScalarID(v, false); valid {
+				bestPrimaryRank = rank
+				bestPrimary = id
+				if rank == 0 && isListElem && strings.TrimSpace(id) != "" {
+					return false
+				}
+			}
+			return true
+		}
+		if rank, ok := quietNestedRank[key]; ok && rank < bestNestedRank && v.IsObject() {
+			if id, valid := gjsonScalarID(v.Get("id"), false); valid {
+				bestNestedRank = rank
+				bestNested = id
+			}
+			return true
+		}
+		if isListElem {
+			if rank, ok := quietListKeyRank[key]; ok && rank < bestListRank {
+				if id, valid := gjsonScalarID(v, false); valid {
+					bestListRank = rank
+					bestList = id
+				}
+			}
+			return true
+		}
+		if rank, ok := quietActionRank[key]; ok && rank < bestActionRank {
+			if id, valid := gjsonScalarID(v, true); valid {
+				bestActionRank = rank
+				bestAction = id
+			}
+		}
+		return true
+	})
+
+	if hasLines {
+		return ""
+	}
+	primary := bestPrimary
+	if primary == "" {
+		primary = bestNested
+	}
+	if isListElem {
+		if id := FirstNonEmpty(primary, bestList); id != "" {
+			return strings.Clone(id)
+		}
+		return ""
+	}
+	if primary != "" {
+		return strings.Clone(primary)
+	}
+	if bestAction != "" {
+		return strings.Clone(bestAction)
+	}
+	return ""
+}
+
 // quietIDs extracts the identifier of each result for --quiet output.
 func quietIDs(v any) []string {
 	if v == nil {
 		return nil
 	}
-	if ids, ok := quietIDsFast(reflect.ValueOf(v)); ok {
-		return ids
+	if ss, ok := v.([]string); ok {
+		return slices.Clone(ss)
 	}
-	return quietIDsViaJSON(v)
-}
-
-var (
-	jsonMarshalerType = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
-	textMarshalerType = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
-	quietPlanCache    sync.Map // map[reflect.Type]*quietStructPlan
-)
-
-type quietField struct {
-	index        []int
-	singleIdx    int // >= 0 when len(index) == 1
-	offset       uintptr
-	directOffset bool
-	omitEmpty    bool
-	plainString  bool // true when concrete non-custom-marshaler reflect.String
-}
-
-func makeQuietField(f taggedField) quietField {
-	single := -1
-	if len(f.index) == 1 {
-		single = f.index[0]
-	}
-	plainStr := f.typ.Kind() == reflect.String && !implementsCustomMarshal(f.typ)
-	return quietField{
-		index:        f.index,
-		singleIdx:    single,
-		offset:       f.offset,
-		directOffset: f.directOffset && plainStr,
-		omitEmpty:    f.omitEmpty,
-		plainString:  plainStr,
-	}
-}
-
-type quietNestedField struct {
-	index        []int
-	singleIdx    int
-	omitEmpty    bool
-	idField      *quietField // non-nil when nested type is a direct struct/ptr with cached "id"
-	directOffset bool        // true when nested field is non-pointer struct and idField is plainString with directOffset
-	totalOffset  uintptr
-}
-
-type quietStructPlan struct {
-	fallback           bool
-	hasLines           bool
-	linesField         quietField
-	primary            []quietField
-	nested             []quietNestedField
-	list               []quietField
-	actionFields       []quietField // "deleted", "removed"
-	fastPrimaryOffset  uintptr
-	hasFastPrimary     bool
-	fastNestedIDOffset uintptr
-	hasFastNestedID    bool
-}
-
-func implementsCustomMarshal(t reflect.Type) bool {
-	if t.Implements(jsonMarshalerType) || t.Implements(textMarshalerType) {
-		return true
-	}
-	if t.Kind() != reflect.Pointer {
-		pt := reflect.PointerTo(t)
-		if pt.Implements(jsonMarshalerType) || pt.Implements(textMarshalerType) {
-			return true
-		}
-	}
-	return false
-}
-
-func getQuietStructPlan(t reflect.Type) *quietStructPlan {
-	if p, ok := quietPlanCache.Load(t); ok {
-		return p.(*quietStructPlan)
-	}
-	p := buildQuietStructPlan(t)
-	actual, _ := quietPlanCache.LoadOrStore(t, p)
-	return actual.(*quietStructPlan)
-}
-
-type taggedField struct {
-	index        []int
-	typ          reflect.Type
-	offset       uintptr
-	directOffset bool
-	omitEmpty    bool
-	depth        int
-	tagged       bool
-}
-
-func collectJSONFields(t reflect.Type) (map[string]taggedField, bool) {
-	if implementsCustomMarshal(t) {
-		return nil, true
-	}
-	type frame struct {
-		typ          reflect.Type
-		index        []int
-		baseOffset   uintptr
-		directOffset bool
-		depth        int
-	}
-	fields := make(map[string]taggedField)
-	conflicts := make(map[string]int) // name -> depth of conflict
-	queue := []frame{{typ: t, directOffset: true, depth: 0}}
-	visited := map[reflect.Type]bool{}
-
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		if visited[cur.typ] {
-			continue
-		}
-		visited[cur.typ] = true
-		for i := 0; i < cur.typ.NumField(); i++ {
-			sf := cur.typ.Field(i)
-			isUnexported := sf.PkgPath != ""
-			if isUnexported && !sf.Anonymous {
-				continue
-			}
-			tag := sf.Tag.Get("json")
-			if tag == "-" {
-				continue
-			}
-			name, opts, _ := strings.Cut(tag, ",")
-			if strings.Contains(","+opts+",", ",string,") {
-				return nil, true
-			}
-			omitEmpty := strings.Contains(","+opts+",", ",omitempty,") || strings.Contains(","+opts+",", ",omitzero,")
-			isPtr := sf.Type.Kind() == reflect.Pointer
-			ft := sf.Type
-			if isPtr {
-				ft = ft.Elem()
-			}
-			idx := make([]int, len(cur.index)+1)
-			copy(idx, cur.index)
-			idx[len(cur.index)] = i
-
-			if name == "" && sf.Anonymous && ft.Kind() == reflect.Struct {
-				if implementsCustomMarshal(sf.Type) {
-					return nil, true
-				}
-				queue = append(queue, frame{
-					typ:          ft,
-					index:        idx,
-					baseOffset:   cur.baseOffset + sf.Offset,
-					directOffset: cur.directOffset && !isPtr,
-					depth:        cur.depth + 1,
-				})
-				continue
-			}
-			if isUnexported {
-				continue
-			}
-			tagged := name != ""
-			if name == "" {
-				name = sf.Name
-			}
-			cand := taggedField{
-				index:        idx,
-				typ:          sf.Type,
-				offset:       cur.baseOffset + sf.Offset,
-				directOffset: cur.directOffset,
-				omitEmpty:    omitEmpty,
-				depth:        cur.depth,
-				tagged:       tagged,
-			}
-			if prev, exists := fields[name]; !exists {
-				fields[name] = cand
-			} else if cand.depth < prev.depth {
-				fields[name] = cand
-				delete(conflicts, name)
-			} else if cand.depth == prev.depth {
-				if cand.tagged && !prev.tagged {
-					fields[name] = cand
-					delete(conflicts, name)
-				} else if cand.tagged == prev.tagged {
-					conflicts[name] = cand.depth
-				}
-			}
-		}
-	}
-	for name, depth := range conflicts {
-		if f, ok := fields[name]; ok && f.depth == depth {
-			delete(fields, name)
-		}
-	}
-	return fields, false
-}
-
-func buildQuietStructPlan(t reflect.Type) *quietStructPlan {
-	fields, fallback := collectJSONFields(t)
-	if fallback {
-		return &quietStructPlan{fallback: true}
-	}
-	p := &quietStructPlan{}
-	if f, ok := fields["lines"]; ok {
-		p.hasLines = true
-		p.linesField = makeQuietField(f)
-	}
-	for _, k := range quietKeys {
-		if f, ok := fields[k]; ok {
-			p.primary = append(p.primary, makeQuietField(f))
-		}
-	}
-	for _, k := range []string{"session", "workspace", "project"} {
-		if f, ok := fields[k]; ok {
-			single := -1
-			if len(f.index) == 1 {
-				single = f.index[0]
-			}
-			nf := quietNestedField{index: f.index, singleIdx: single, omitEmpty: f.omitEmpty}
-			isPtr := f.typ.Kind() == reflect.Pointer
-			nt := f.typ
-			if isPtr {
-				nt = nt.Elem()
-			}
-			if nt.Kind() == reflect.Struct && !implementsCustomMarshal(nt) {
-				if nfields, fb := collectJSONFields(nt); !fb {
-					if idf, ok := nfields["id"]; ok {
-						qf := makeQuietField(idf)
-						nf.idField = &qf
-						if f.directOffset && !isPtr && qf.directOffset {
-							nf.directOffset = true
-							nf.totalOffset = f.offset + qf.offset
-						}
-					}
-				}
-			}
-			p.nested = append(p.nested, nf)
-		}
-	}
-	for _, k := range quietListKeys {
-		if f, ok := fields[k]; ok {
-			p.list = append(p.list, makeQuietField(f))
-		}
-	}
-	for _, k := range []string{"deleted", "removed"} {
-		if f, ok := fields[k]; ok {
-			p.actionFields = append(p.actionFields, makeQuietField(f))
-		}
-	}
-	if len(p.primary) > 0 && p.primary[0].directOffset {
-		p.hasFastPrimary = true
-		p.fastPrimaryOffset = p.primary[0].offset
-	}
-	if !p.hasLines && len(p.primary) == 0 && len(p.nested) > 0 && p.nested[0].directOffset {
-		p.hasFastNestedID = true
-		p.fastNestedIDOffset = p.nested[0].totalOffset
-	}
-	return p
-}
-
-func fieldByIndexSafe(rv reflect.Value, index []int) (reflect.Value, bool) {
-	for _, i := range index {
-		if rv.Kind() == reflect.Pointer {
-			if rv.IsNil() {
-				return reflect.Value{}, false
-			}
-			rv = rv.Elem()
-		}
-		rv = rv.Field(i)
-	}
-	return rv, true
-}
-
-func isJSONEmpty(v reflect.Value) bool {
-	switch v.Kind() {
-	case reflect.Array, reflect.Map, reflect.Slice, reflect.String:
-		return v.Len() == 0
-	case reflect.Bool:
-		return !v.Bool()
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return v.Int() == 0
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return v.Uint() == 0
-	case reflect.Float32, reflect.Float64:
-		return v.Float() == 0
-	case reflect.Interface, reflect.Pointer:
-		return v.IsNil()
-	}
-	return false
-}
-
-func scalarToQuietID(v reflect.Value, stringOnly bool) (string, bool) {
-	for v.Kind() == reflect.Interface || v.Kind() == reflect.Pointer {
-		if v.IsNil() {
-			return "", true
-		}
-		v = v.Elem()
-	}
-	if implementsCustomMarshal(v.Type()) {
-		if num, ok := v.Interface().(json.Number); ok {
-			if stringOnly {
-				return "", true
-			}
-			return num.String(), true
-		}
-		return "", false
-	}
-	switch v.Kind() {
-	case reflect.String:
-		return v.String(), true
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		if stringOnly {
-			return "", true
-		}
-		return strconv.FormatInt(v.Int(), 10), true
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		if stringOnly {
-			return "", true
-		}
-		return strconv.FormatUint(v.Uint(), 10), true
-	case reflect.Float32:
-		if stringOnly {
-			return "", true
-		}
-		return strconv.FormatFloat(v.Float(), 'f', -1, 32), true
-	case reflect.Float64:
-		if stringOnly {
-			return "", true
-		}
-		return strconv.FormatFloat(v.Float(), 'f', -1, 64), true
-	default:
-		return "", true
-	}
-}
-
-func pickQuietFields(rv reflect.Value, fields []quietField, stringOnly bool) (string, bool) {
-	for i := range fields {
-		f := &fields[i]
-		var fv reflect.Value
-		if f.singleIdx >= 0 {
-			fv = rv.Field(f.singleIdx)
-		} else {
-			var ok bool
-			fv, ok = fieldByIndexSafe(rv, f.index)
-			if !ok {
-				continue
-			}
-		}
-		if f.plainString {
-			if s := fv.String(); s != "" {
-				return s, true
-			}
-			continue
-		}
-		if f.omitEmpty && isJSONEmpty(fv) {
-			continue
-		}
-		id, fast := scalarToQuietID(fv, stringOnly)
-		if !fast {
-			return "", false
-		}
-		if id != "" {
-			return id, true
-		}
-	}
-	return "", true
-}
-
-func pickQuietFromStruct(rv reflect.Value, plan *quietStructPlan, isListElem bool) (string, bool) {
-	if !isListElem && plan.hasLines {
-		if fv, ok := fieldByIndexSafe(rv, plan.linesField.index); ok {
-			if !plan.linesField.omitEmpty || !isJSONEmpty(fv) {
-				return "", true
-			}
-		}
-	}
-	id, ok := pickQuietFields(rv, plan.primary, false)
-	if !ok {
-		return "", false
-	}
-	if id == "" {
-		for i := range plan.nested {
-			nf := &plan.nested[i]
-			var fv reflect.Value
-			if nf.singleIdx >= 0 {
-				fv = rv.Field(nf.singleIdx)
-			} else {
-				var exists bool
-				fv, exists = fieldByIndexSafe(rv, nf.index)
-				if !exists {
-					continue
-				}
-			}
-			if nf.omitEmpty && isJSONEmpty(fv) {
-				continue
-			}
-			for fv.Kind() == reflect.Interface || fv.Kind() == reflect.Pointer {
-				if fv.IsNil() {
-					fv = reflect.Value{}
-					break
-				}
-				fv = fv.Elem()
-			}
-			if !fv.IsValid() {
-				continue
-			}
-			if nf.idField != nil && fv.Kind() == reflect.Struct {
-				var idv reflect.Value
-				var exists bool
-				if nf.idField.singleIdx >= 0 {
-					idv, exists = fv.Field(nf.idField.singleIdx), true
-				} else {
-					idv, exists = fieldByIndexSafe(fv, nf.idField.index)
-				}
-				if exists {
-					if nf.idField.plainString {
-						if nid := idv.String(); nid != "" {
-							id = nid
-							break
-						}
-					} else if !nf.idField.omitEmpty || !isJSONEmpty(idv) {
-						nid, fast := scalarToQuietID(idv, false)
-						if !fast {
-							return "", false
-						}
-						if nid != "" {
-							id = nid
-							break
-						}
-					}
-				}
-			} else if fv.Kind() == reflect.Map && fv.Type().Key().Kind() == reflect.String {
-				mv := fv.MapIndex(reflect.ValueOf("id"))
-				if mv.IsValid() {
-					nid, fast := scalarToQuietID(mv, false)
-					if !fast {
-						return "", false
-					}
-					if nid != "" {
-						id = nid
-						break
-					}
-				}
-			} else if fv.Kind() == reflect.Struct {
-				nplan := getQuietStructPlan(fv.Type())
-				if nplan.fallback {
-					return "", false
-				}
-				nid, fast := pickQuietFields(fv, nplan.primary, false)
-				if !fast {
-					return "", false
-				}
-				if nid != "" {
-					id = nid
-					break
-				}
-			}
-		}
-	}
-	if isListElem {
-		if strings.TrimSpace(id) != "" {
-			return id, true
-		}
-		lid, ok := pickQuietFields(rv, plan.list, false)
-		if !ok {
-			return "", false
-		}
-		if strings.TrimSpace(lid) != "" {
-			return lid, true
-		}
-		return "", true
-	}
-	if id != "" {
-		return id, true
-	}
-	return pickQuietFields(rv, plan.actionFields, true)
-}
-
-func pickQuietFromMap(m map[string]any, isListElem bool) (string, bool) {
-	if !isListElem {
-		if _, ok := m["lines"]; ok {
-			return "", true
-		}
-	}
-	pick := func(src map[string]any, keys []string, stringOnly bool) (string, bool) {
-		for _, k := range keys {
-			raw, ok := src[k]
-			if !ok || raw == nil {
-				continue
-			}
-			switch v := raw.(type) {
-			case string:
-				if v != "" {
-					return v, true
-				}
-			case json.Number:
-				if !stringOnly {
-					return v.String(), true
-				}
-			case int:
-				if !stringOnly {
-					return strconv.Itoa(v), true
-				}
-			case int64:
-				if !stringOnly {
-					return strconv.FormatInt(v, 10), true
-				}
-			case uint64:
-				if !stringOnly {
-					return strconv.FormatUint(v, 10), true
-				}
-			case float64:
-				if !stringOnly {
-					return strconv.FormatFloat(v, 'f', -1, 64), true
-				}
-			default:
-				id, fast := scalarToQuietID(reflect.ValueOf(raw), stringOnly)
-				if !fast {
-					return "", false
-				}
-				if id != "" {
-					return id, true
-				}
-			}
-		}
-		return "", true
-	}
-	id, ok := pick(m, quietKeys, false)
-	if !ok {
-		return "", false
-	}
-	if id == "" {
-		for _, nested := range []string{"session", "workspace", "project"} {
-			inner, ok := m[nested]
-			if !ok || inner == nil {
-				continue
-			}
-			if im, ok := inner.(map[string]any); ok {
-				nid, fast := pick(im, []string{"id"}, false)
-				if !fast {
-					return "", false
-				}
-				if nid != "" {
-					id = nid
-					break
-				}
-			} else {
-				rv := reflect.ValueOf(inner)
-				for rv.Kind() == reflect.Pointer || rv.Kind() == reflect.Interface {
-					if rv.IsNil() {
-						rv = reflect.Value{}
-						break
-					}
-					rv = rv.Elem()
-				}
-				if rv.IsValid() && rv.Kind() == reflect.Struct {
-					plan := getQuietStructPlan(rv.Type())
-					if plan.fallback {
-						return "", false
-					}
-					// Only "id" is checked inside nested session/workspace/project.
-					fields, _ := collectJSONFields(rv.Type())
-					if idf, has := fields["id"]; has {
-						if idv, exists := fieldByIndexSafe(rv, idf.index); exists && (!idf.omitEmpty || !isJSONEmpty(idv)) {
-							nid, fast := scalarToQuietID(idv, false)
-							if !fast {
-								return "", false
-							}
-							if nid != "" {
-								id = nid
-								break
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-	if isListElem {
-		if strings.TrimSpace(id) != "" {
-			return id, true
-		}
-		lid, ok := pick(m, quietListKeys, false)
-		if !ok {
-			return "", false
-		}
-		if strings.TrimSpace(lid) != "" {
-			return lid, true
-		}
-		return "", true
-	}
-	if id != "" {
-		return id, true
-	}
-	return pick(m, []string{"deleted", "removed"}, true)
-}
-
-func quietIDsFast(rv reflect.Value) ([]string, bool) {
-	for rv.Kind() == reflect.Interface || rv.Kind() == reflect.Pointer {
-		if rv.IsNil() {
-			return nil, true
-		}
-		rv = rv.Elem()
-	}
-	switch rv.Kind() {
-	case reflect.Slice, reflect.Array:
-		if implementsCustomMarshal(rv.Type()) {
-			return nil, false
-		}
-		n := rv.Len()
-		if n == 0 {
-			return nil, true
-		}
-		et := rv.Type().Elem()
-		if et.Kind() == reflect.String && !implementsCustomMarshal(et) {
-			out := make([]string, n)
-			for i := 0; i < n; i++ {
-				out[i] = rv.Index(i).String()
-			}
-			return out, true
-		}
-		if et == reflect.TypeOf((map[string]any)(nil)) {
-			out := make([]string, 0, n)
-			for i := 0; i < n; i++ {
-				m, _ := rv.Index(i).Interface().(map[string]any)
-				if m == nil {
-					continue
-				}
-				id, ok := pickQuietFromMap(m, true)
-				if !ok {
-					return nil, false
-				}
-				if id != "" {
-					out = append(out, id)
-				}
-			}
-			return out, true
-		}
-		derefElem := et
-		if derefElem.Kind() == reflect.Pointer {
-			derefElem = derefElem.Elem()
-		}
-		if derefElem.Kind() == reflect.Struct {
-			plan := getQuietStructPlan(derefElem)
-			if plan.fallback {
-				return nil, false
-			}
-			out := make([]string, 0, n)
-			if rv.Kind() == reflect.Slice && et.Kind() == reflect.Struct && plan.hasFastPrimary {
-				base := rv.UnsafePointer()
-				stride := derefElem.Size()
-				off := plan.fastPrimaryOffset
-				for i := 0; i < n; i++ {
-					s := *(*string)(unsafe.Add(base, uintptr(i)*stride+off))
-					if s != "" && strings.TrimSpace(s) != "" {
-						out = append(out, s)
-						continue
-					}
-					id, ok := pickQuietFromStruct(rv.Index(i), plan, true)
-					if !ok {
-						return nil, false
-					}
-					if id != "" {
-						out = append(out, id)
-					}
-				}
-				return out, true
-			}
-			for i := 0; i < n; i++ {
-				el := rv.Index(i)
-				if el.Kind() == reflect.Pointer {
-					if el.IsNil() {
-						continue
-					}
-					el = el.Elem()
-				}
-				id, ok := pickQuietFromStruct(el, plan, true)
-				if !ok {
-					return nil, false
-				}
-				if id != "" {
-					out = append(out, id)
-				}
-			}
-			return out, true
-		}
-		return nil, false
-
-	case reflect.Struct:
-		plan := getQuietStructPlan(rv.Type())
-		if plan.fallback {
-			return nil, false
-		}
-		id, ok := pickQuietFromStruct(rv, plan, false)
-		if !ok {
-			return nil, false
-		}
-		if id == "" {
-			return nil, true
-		}
-		return []string{id}, true
-
-	case reflect.Map:
-		if implementsCustomMarshal(rv.Type()) {
-			return nil, false
-		}
-		if m, ok := rv.Interface().(map[string]any); ok {
-			id, fast := pickQuietFromMap(m, false)
-			if !fast {
-				return nil, false
-			}
-			if id == "" {
-				return nil, true
-			}
-			return []string{id}, true
-		}
-		return nil, false
-	}
-	if implementsCustomMarshal(rv.Type()) {
-		return nil, false
-	}
-	return nil, true
-}
-
-func quietIDsViaJSON(v any) []string {
-	raw, err := json.Marshal(v)
+	pe := jsonBufPool.Get().(*pooledJSONEncoder)
+	raw, err := pe.encode(v, jsonV1Opts)
 	if err != nil {
+		if pe.buf.Cap() <= 1<<20 {
+			jsonBufPool.Put(pe)
+		}
 		return nil
 	}
-	var generic any
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	if err := dec.Decode(&generic); err != nil {
-		return nil
-	}
-	pick := func(m map[string]any, keys []string) string {
-		for _, key := range keys {
-			switch id := m[key].(type) {
-			case string:
-				if id != "" {
-					return id
-				}
-			case json.Number:
-				return id.String()
-			}
+	defer func() {
+		if pe.buf.Cap() <= 1<<20 {
+			jsonBufPool.Put(pe)
 		}
-		return ""
-	}
-	pickNested := func(m map[string]any) string {
-		if id := pick(m, quietKeys); id != "" {
-			return id
-		}
-		for _, nested := range []string{"session", "workspace", "project"} {
-			if inner, ok := m[nested].(map[string]any); ok {
-				if id := pick(inner, []string{"id"}); id != "" {
-					return id
-				}
-			}
-		}
-		return ""
-	}
-	switch t := generic.(type) {
-	case []any:
+	}()
+	root := gjson.ParseBytes(raw)
+	switch {
+	case root.IsArray():
 		var out []string
-		for _, el := range t {
-			switch el := el.(type) {
-			case string:
-				out = append(out, el)
-			case map[string]any:
-				if id := FirstNonEmpty(pickNested(el), pick(el, quietListKeys)); id != "" {
+		root.ForEach(func(_, el gjson.Result) bool {
+			switch {
+			case el.Type == gjson.String:
+				out = append(out, strings.Clone(el.Str))
+			case el.IsObject():
+				if id := pickQuietFromGJSONObject(el, true); id != "" {
 					out = append(out, id)
 				}
 			}
-		}
+			return true
+		})
 		return out
-	case map[string]any:
-		if _, ok := t["lines"]; ok {
-			return nil
-		}
-		if id := pickNested(t); id != "" {
+	case root.IsObject():
+		if id := pickQuietFromGJSONObject(root, false); id != "" {
 			return []string{id}
-		}
-		// An action may report its thing by what was done to it, such as {"removed": "acme"}.
-		for _, key := range []string{"deleted", "removed"} {
-			if id, ok := t[key].(string); ok && id != "" {
-				return []string{id}
-			}
 		}
 	}
 	return nil

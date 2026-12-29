@@ -191,6 +191,65 @@ func TestTheNextBuildRunsBesideARollout(t *testing.T) {
 	}
 }
 
+// A build that is done when something newer is merged has passed minutes of checks. It goes out first, and the newer commit is built beside that.
+func TestAPreparedBuildGoesOutBeforeANewerCommit(t *testing.T) {
+	for name, c := range map[string]struct {
+		buildErr error
+		setBack  bool
+		want     string
+	}{
+		"it passed":                  {want: "[c1 c2 c3]"},
+		"it did not pass":            {buildErr: errors.New("does not compile"), want: "[c1 c3]"},
+		"the branch lost its commit": {setBack: true, want: "[c1 c3]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dir := t.TempDir()
+				f := &fixture{head: "c0", start: time.Now()}
+				r := f.runner(t, dir)
+				r.Check = 24 * time.Hour
+				r.Before = func(_ context.Context, older, newer string) (bool, error) {
+					return older < newer && !(c.setBack && older == "c2"), nil
+				}
+				var rolled, builds []string
+				var rolledAt []time.Duration
+				f.nodes = []Node{&slowNode{fakeNode: fakeNode{id: "a"}, roll: func() {
+					rolled, rolledAt = append(rolled, state(t, dir).Rollout.Commit), append(rolledAt, time.Since(f.start))
+					pause(5 * time.Minute)
+				}}}
+				r.Build = func(_ context.Context, commit string) (Build, error) {
+					builds = append(builds, commit)
+					pause(2 * time.Minute)
+					if commit == "c2" && c.buildErr != nil {
+						return Build{}, c.buildErr
+					}
+					return Build{Commit: commit, Version: "v-" + commit}, nil
+				}
+				watchWith(t, r, func() {
+					pause(time.Second)
+					f.head = "c1"
+					// Its nodes get it after 2 minutes of quiet and 2 of the build.
+					pause(4*time.Minute + 30*time.Second)
+					f.head = "c2"
+					// It is due after 2 minutes and builds for 2 more.
+					pause(3 * time.Minute)
+					f.head = "c3"
+					pause(30 * time.Minute)
+				})
+				if fmt.Sprint(rolled) != c.want || fmt.Sprint(builds) != "[c1 c2 c3]" {
+					t.Fatalf("rolled %v at %v, built %v", rolled, rolledAt, builds)
+				}
+				if len(rolled) == 3 && rolledAt[2]-rolledAt[1] > 5*time.Minute+30*time.Second {
+					t.Errorf("c3 was not built beside the rollout of c2: %v", rolledAt)
+				}
+				if st := state(t, dir); st.Pending != nil || st.Rollout.Commit != "c3" || st.Rollout.Phase != PhaseDone || st.Live != "c3" {
+					t.Errorf("rollout %+v, pending %+v, live %s", st.Rollout, st.Pending, st.Live)
+				}
+			})
+		})
+	}
+}
+
 func TestRollKeepsCanaryThenOffersRemainingNodes(t *testing.T) {
 	canaryGate, batchGate := make(chan struct{}), make(chan struct{})
 	var active, maximum atomic.Int32
@@ -642,6 +701,64 @@ func TestAShortDiskHoldsOnlyTheNextBuildBack(t *testing.T) {
 			t.Errorf("logged %s", text)
 		}
 	})
+}
+
+// A check that found no room is no failure of its commit: the watch comes back to it, or goes on with a newer one.
+func TestACheckWithoutRoomKeepsTheCommit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir, node := t.TempDir(), rolled()
+		f := &fixture{head: "c0", nodes: []Node{node}}
+		full, tried := true, []string{}
+		ctx, cancel := context.WithCancel(t.Context())
+		r := f.runner(t, dir)
+		build := r.Build
+		r.Build = func(ctx context.Context, commit string) (Build, error) {
+			handoff.Lock()
+			none := full
+			tried = append(tried, commit)
+			handoff.Unlock()
+			if none {
+				return Build{}, fmt.Errorf("check the commit: %w", noRoomError{min: 12e9, cause: errOutdated})
+			}
+			return build(ctx, commit)
+		}
+		done := make(chan error, 1)
+		go func() { done <- r.Watch(ctx) }()
+		set := func(head string, short bool, d time.Duration) {
+			handoff.Lock()
+			f.head, full = head, short
+			handoff.Unlock()
+			pause(d)
+		}
+		set("c0", true, time.Second)
+		set("c1", true, 3*time.Minute)
+		if st := state(t, dir); st.Rollout == nil || st.Rollout.Phase != PhaseBuilding || st.Pending == nil || st.Pending.Commit != "c1" || !slices.Contains(tried, "c1") {
+			t.Errorf("rollout %+v, pending %+v, tried %v", st.Rollout, st.Pending, tried)
+		}
+		set("c2", true, time.Second)
+		set("c2", false, 5*time.Minute)
+		if st := state(t, dir); fmt.Sprint(f.builds) != "[c2]" || st.Rollout.Commit != "c2" || st.Rollout.Phase != PhaseDone || st.Pending != nil {
+			t.Errorf("built %v, rollout %+v, pending %+v", f.builds, st.Rollout, st.Pending)
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	// A single rollout has no other occasion, so it stays with its commit.
+	f := &fixture{head: "c1", nodes: []Node{rolled()}}
+	r := f.runner(t, t.TempDir())
+	build, tries := r.Build, 0
+	r.Build = func(ctx context.Context, commit string) (Build, error) {
+		if tries++; tries < 3 {
+			return Build{}, noRoomError{min: 12e9}
+		}
+		return build(ctx, commit)
+	}
+	if ro, err := r.Now(t.Context()); err != nil || ro.Phase != PhaseDone || tries != 3 {
+		t.Errorf("a single rollout: %+v, %v after %d tries", ro, err, tries)
+	}
 }
 
 // A build whose upload failed reaches no host while the disk is short either.

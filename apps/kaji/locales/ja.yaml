@@ -3513,6 +3513,8 @@ timelineNoPrompts:
   message: プロンプトはまだありません
 workspaceMarkRead:
   message: 既読にする
+workspaceMarkAllRead:
+  message: すべて既読にする
 workspaceMarkUnread:
   message: 未読にする
 inboxNeedsYou:
@@ -5687,6 +5689,8 @@ browserDownloadFailed:
   message: "{name} をダウンロードできませんでした: {error}"
 browserDownloadPageClosed:
   message: "ページが閉じられました"
+browserTrustCertificate:
+  message: "このタブで {host} を信頼"
 browserLoadFailed:
   message: "このページを読み込めませんでした"
 browserRecentPages:
@@ -6135,6 +6139,52 @@ savedPromptResetTitle:
   message: "{name} を既定に戻しますか？"
 savedPromptResetDescription:
   message: この組み込みプロンプトへの編集は破棄されます。
+savedPromptTypeDate:
+  message: "日付"
+savedPromptTypeFile:
+  message: "ファイル"
+savedPromptTypeImage:
+  message: "画像"
+savedPromptAddFiles:
+  message: "ファイルを追加"
+savedPromptAddPictures:
+  message: "画像を追加"
+savedPromptNotPicture:
+  message: "{name} は画像ではありません"
+savedPromptNoPicture:
+  message: クリップボードに画像がありません
+savedPromptDefaultNone:
+  message: "なし"
+savedPromptExport:
+  message: "ファイルとして保存"
+savedPromptImport:
+  message: "読み込む"
+savedPromptImported:
+  message: "{count, plural, other {# 件のプロンプトを読み込みました}}"
+savedPromptImportFailed:
+  message: "読み込めませんでした: {error}"
+savedPromptFileTooLarge:
+  message: "{name} はプロンプトファイルの上限 {limit} を超えています"
+savedPromptReplaceTitle:
+  message: "{count, plural, other {# 件のプロンプトを置き換えますか?}}"
+savedPromptReplaceDetail:
+  message: "このホストには {names} がすでにあります。ファイルの内容に置き換わります。"
+savedPromptReplace:
+  message: "置き換える"
+savedPromptWorkspace:
+  message: "ワークスペース"
+savedPromptUsed:
+  message: "以前の入力"
+savedPromptUsedBack:
+  message: "戻る"
+savedPromptUsedOpen:
+  message: "セッションを開く"
+savedPromptUsedForget:
+  message: "履歴から削除"
+savedPromptKey:
+  message: "すべてのアプリで使うキー"
+savedPromptKeyDetail:
+  message: "前面のアプリの上にこのプロンプトを開き、そこに回答を表示します。"
 promptLinkHiddenStripped:
   message: "{count, plural, other {リンクのプロンプトから不可視文字を # 個削除しました}}"
 promptLinkTooLong:
@@ -6715,6 +6765,8 @@ shellShortcutTaken:
   message: "{key} は「{action}」で使用中です"
 shellShortcutNeedsModifier:
   message: "{key} にはここで修飾キーが必要です（例: {example}）"
+shellShortcutNeedsTwoModifiers:
+  message: "{key} は前面のアプリのキーです。ここでは修飾キーを2つ使ってください（例: {example}）"
 shellShowMore:
   message: "さらに表示"
 shellSkip:
@@ -6976,6 +7028,8 @@ botsConnectorOwnFolder:
   message: "ボット自身のフォルダー"
 botsConnectorNoProject:
   message: "プロジェクト未選択"
+botsReachesAll:
+  message: すべてのプロジェクトと会話
 botsMayDecide:
   message: チャットで承認できる
 botsMayDecideForwarded:
@@ -7609,6 +7663,12 @@ remoteSimulatorShutDown:
   message: "終了"
 remoteSimulatorForeign:
   message: "Kaji が起動したものではないため、ほかで使用中かもしれません。"
+remoteOpenWindows:
+  message: "開いているウィンドウ"
+remoteWindowsNone:
+  message: "開いているウィンドウはありません。"
+remoteWindowMinimized:
+  message: "最小化"
 remoteDeviceMenu:
   message: "デバイス"
 remoteDeviceShot:
@@ -7721,6 +7781,24 @@ remoteDesktopDot:
   message: "リモート操作中"
 remoteDesktopDotBy:
   message: "{name} が操作中"
+remoteComputersChoose:
+  message: "コンピュータを選択"
+remoteComputersNone:
+  message: "今、画面を表示できるコンピュータはありません"
+remoteComputersMore:
+  message: "ほか {count} 台はオフラインか画面がありません"
+remoteComputerReady:
+  message: "操作できます"
+remoteComputerChecking:
+  message: "確認中…"
+remoteComputerOff:
+  message: "リモート操作はオフです"
+remoteComputerNeedsGrant:
+  message: "コンピュータ側での許可が必要です"
+remoteComputerUnknown:
+  message: "操作できるか確認できませんでした"
+remoteComputerAway:
+  message: "{host} が応答しません"
 remoteDesktopDisconnect:
   message: "切断"
 remoteDesktopBeingControlled:
@@ -10736,6 +10814,12 @@ callMicOff:
   message: "マイクをミュート"
 callMicOn:
   message: "マイクのミュートを解除"
+callInterrupt:
+  message: "読み上げを止める"
+callShrink:
+  message: "通話を小さく表示"
+callReturn:
+  message: "{name} との通話に戻る"
 callHasMicrophone:
   message: "音声通話がマイクを使用中です"
 phoneDemoStart:
@@ -10925,7 +11009,7 @@ overviewQueued:
 overviewShowAll:
   message: "{count, plural, other {ほか # 件}}"
 phUsageAllComputers:
-  message: "すべてのコンピュータ"
+  message: "すべてのコンピューター"
 phUsageUnread:
   message: "{computers}は応答がないため含まれていません。"
 phUsageSignedOut:

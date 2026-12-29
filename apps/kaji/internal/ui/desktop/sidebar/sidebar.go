@@ -142,7 +142,10 @@ func (v View) list(cx *core.Scope) core.Node {
 			if app.Shell.SidebarFrozen.Get() == nil {
 				return fresh
 			}
-			return holdShortcuts(fresh, held.Get())
+			return holdRows(fresh, held.Get(), func(s shortcutSession) string { return s.id }, func(now, was shortcutSession) shortcutSession {
+				now.place = was.place
+				return now
+			})
 		}, equalShortcutSessions)
 		threads := core.NewMemoFunc(cx, func() map[string][]shortcutSession {
 			all := recent.Get()
@@ -403,7 +406,9 @@ func workbenchHeader(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 					return core.Text{ContentFunc: func() string { return locales.NavWorkspaces(cx) }, MaxLines: 1, Style: core.Style{FontSize: 14, FontWeight: ui.Semibold}, StyleFunc: theme.Colored(colors.Text)}
 				}},
 			}},
-			core.Show{When: func() bool { return app.SelectedWorkspaceID.Get() != "" && !app.ShowArchived.Get() }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool {
+				return app.ActiveNav.Get() != state.NavWorkspace && app.SelectedWorkspaceID.Get() != "" && !app.ShowArchived.Get()
+			}, Then: func(cx *core.Scope) core.Node {
 				compose := func() string { return locales.SessionNew(cx) }
 				return ui.Tooltip{TextFunc: compose, Trigger: motion.IconButton{
 					TestID: "sidebar-compose", Icon: lucide.SquarePen, Size: 26, IconSize: 16, LabelFunc: compose,
@@ -1117,6 +1122,9 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 			headerNode,
 			core.Show{When: func() bool { return !collapsed() }, Then: func(*core.Scope) core.Node { return list }},
 		},
+	}
+	if item().Kind == "topic" {
+		return topicDrop(cx, app, item, group)
 	}
 	return group
 }

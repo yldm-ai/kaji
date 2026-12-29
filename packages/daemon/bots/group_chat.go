@@ -12,10 +12,10 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// groupChatLabel is the group of a chat service that a session answers, as the address of the chat, or the inbound connector whose event it takes up. Workers that it starts have it too. Only the daemon sets it.
+// groupChatLabel is the group of a chat service that a session answers, as the address of the chat, or the inbound connector whose event it takes up. The chat of one person counts as a group when the owner keeps that person to it. Workers that it starts have it too. Only the daemon sets it.
 const groupChatLabel = "kaji.bot_group_chat"
 
-var errOutsideGroup = errors.New("this work was asked for in a group or came through a connector, where the bot may work only in the project that its owner set for it, or in the bot's own folder when none is set; the owner can choose another project under Connectors")
+var errOutsideGroup = errors.New("this work was asked for in a group, through a connector or by somebody whom the owner keeps to the chat, where the bot may work only in the project that its owner set for it, or in the bot's own folder when none is set; the owner can choose another project under Connectors, and under Who can ask let a person use all of them")
 
 // GroupChat is the address of the group, or the inbound connector, that a session works for, empty when it works for neither.
 func GroupChat(a protocol.SessionSnapshot) string { return a.Labels[groupChatLabel] }
@@ -82,5 +82,5 @@ func (s *Service) askForGroup(botID, address string) error {
 	if conn.Kind == protocol.BotConnectorPlugin {
 		service = cmp.Or(conn.AccountLabel, service)
 	}
-	return s.askForProject(botID, address, strings.TrimSpace(service+" "+c.Place))
+	return s.askForProject(botID, address, strings.TrimSpace(service+" "+cmp.Or(c.Place, c.Person)))
 }

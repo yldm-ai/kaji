@@ -148,6 +148,19 @@ func TestCLIOrganizeWorkspace(t *testing.T) {
 	if got := d.readWorkspace(t, ws.ID); got.Topic != "Payments" || got.TopicSource != protocol.TitleSourceUser {
 		t.Fatalf("after topic: %q by %q", got.Topic, got.TopicSource)
 	}
+	if got := runCLICapture(t, addr, "workspace", "topics", "ls"); !strings.Contains(got, `"topic": "Payments"`) || !strings.Contains(got, ws.ID) {
+		t.Fatalf("topics ls printed %q", got)
+	}
+	runCLICapture(t, addr, "workspace", "topics", "rename", "Payments", "Billing")
+	if got := d.readWorkspace(t, ws.ID); got.Topic != "Billing" {
+		t.Fatalf("after renaming the topic: %q", got.Topic)
+	}
+	cliFails(t, addr, "no workspace has this topic", "workspace", "topics", "delete", "Payments")
+	runCLICapture(t, addr, "workspace", "topics", "delete", "Billing")
+	if got := d.readWorkspace(t, ws.ID); got.Topic != "" {
+		t.Fatalf("after deleting the topic: %q", got.Topic)
+	}
+	runCLICapture(t, addr, "workspace", "topic", ws.ID, "Payments")
 	runCLICapture(t, addr, "workspace", "topic", ws.ID, "none")
 	if got := d.readWorkspace(t, ws.ID); got.Topic != "" {
 		t.Fatalf("after taking the topic away: %q", got.Topic)

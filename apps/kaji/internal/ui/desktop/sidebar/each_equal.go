@@ -31,6 +31,7 @@ func equalBot(a, b protocol.Bot) bool {
 		a.PermissionMode == b.PermissionMode &&
 		a.Paused == b.Paused &&
 		a.IsPrimary == b.IsPrimary &&
+		a.HadPerson == b.HadPerson &&
 		a.DefaultAgent == b.DefaultAgent &&
 		a.TemplateID == b.TemplateID &&
 		a.Dir == b.Dir &&
@@ -53,7 +54,7 @@ func equalBot(a, b protocol.Bot) bool {
 }
 
 func equalBotGroup(a, b protocol.BotGroup) bool {
-	return a.ID == b.ID &&
+	return a.ID == b.ID && a.ProjectKey() == b.ProjectKey() &&
 		a.Name == b.Name &&
 		a.Description == b.Description &&
 		slices.Equal(a.MemberBotIDs, b.MemberBotIDs) &&

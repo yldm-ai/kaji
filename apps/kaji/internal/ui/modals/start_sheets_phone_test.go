@@ -3,7 +3,10 @@
 package modals
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
@@ -48,7 +51,7 @@ func startPhone(t *testing.T, size core.Size, scale float32) (*nsgotest.App, *st
 		navigation.Mount(st)
 		return core.View{Style: phone.Fill, Children: []core.Node{
 			newWorkspaceDialog(cx, st), addProjectDialog(cx, st), newBotDialog(cx, st), newBotGroupDialog(cx, st), shareTargetDialog(cx, st), arenaLauncherDialog(cx, st), rewindModalDialog(cx, st), replaceDraftDialog(cx, st),
-			promptFormDialog(cx, st), promptEditorDialog(cx, st), promptDeleteDialog(cx, st), pairDeviceDialog(cx, st), changelogDialog(cx, st), onboardingDialog(cx, st, func(state.NavSection) {}),
+			promptFormDialog(cx, st), promptEditorDialog(cx, st), promptDeleteDialog(cx, st), promptImportDialog(cx, st), pairDeviceDialog(cx, st), changelogDialog(cx, st), onboardingDialog(cx, st, func(state.NavSection) {}),
 		}}
 	}, nsgotest.Size(size.Width, size.Height), nsgotest.Idiom(core.IdiomPhone), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "en", FontScale: scale}))
 	app.WaitUntil(10*time.Second, func() bool {
@@ -219,6 +222,63 @@ func TestPromptSheets(t *testing.T) {
 	app.WaitUntil(5*time.Second, func() bool { _, ok := st.Prompts.Find("triage"); return !ok })
 }
 
+// TestPromptFileSheet fills in a day and takes a photo and a file along with a prompt.
+func TestPromptFileSheet(t *testing.T) {
+	app, st, cl := startPhone(t, core.Size{Width: 390, Height: 844}, 1)
+	ctx := t.Context()
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "intake"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.UpsertPrompt(ctx, protocol.SavedPrompt{Name: "triage", Title: "Triage a report", Description: "Finds what the pictures show", Body: "Since {{since}}: {{shots}} {{logfile}}", Fields: []protocol.PromptField{
+		{Name: "since", Label: "Since", Type: protocol.PromptFieldDate}, {Name: "shots", Label: "Screenshots", Type: protocol.PromptFieldImage, Required: true}, {Name: "logfile", Label: "Log", Type: protocol.PromptFieldFile},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitUntil(5*time.Second, func() bool { _, ok := st.Prompts.Find("triage"); return ok && len(st.Workspaces.GetUntracked()) == 1 })
+	app.Post(func() { st.SelectedWorkspaceID.Set(res.Workspace.ID) })
+	app.Post(func() { st.Prompts.Start("triage", state.PromptInsert, nil) })
+	app.WaitFor("id:prompt-form-field-since", 3*time.Second)
+	day := time.Date(time.Now().Year(), 6, 15, 12, 0, 0, 0, time.Local)
+	app.Clock.SetWallTime(day)
+	app.Press("id:prompt-form-field-since")
+	app.WaitFor("id:prompt-form-field-since-calendar", 3*time.Second)
+	app.Press("id:prompt-form-field-since-calendar >> text:15")
+	app.WaitFor("id:prompt-form-field-since >> text:"+day.Format(time.DateOnly), 3*time.Second)
+
+	var dot bytes.Buffer
+	if err := png.Encode(&dot, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	if app.Enabled("id:prompt-form-submit") {
+		t.Error("a prompt goes without the picture it needs")
+	}
+	app.PickImages = func(nsgotest.ImagePick) []core.PickedFile {
+		return []core.PickedFile{{Name: "step 1.png", MIME: "image/png", Data: dot.Bytes()}, {Name: "step 2.png", MIME: "image/png", Data: dot.Bytes()}}
+	}
+	app.Press("id:prompt-form-field-shots")
+	app.WaitFor("text:step 2.png", 5*time.Second)
+	log := filepath.Join(t.TempDir(), "server.log")
+	if err := os.WriteFile(log, []byte("started"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app.PickFiles = func(nsgotest.FilePick) []core.File { return []core.File{{Name: "server.log", Path: log}} }
+	app.Press("id:prompt-form-field-logfile")
+	app.WaitFor("text:server.log", 5*time.Second)
+	app.Settle()
+	app.Screenshot("prompt-files/phone")
+	app.Press("id:prompt-form-field-shots-remove >> nth=0")
+	app.WaitForGone("text:step 1.png", 3*time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:prompt-form-submit") })
+	app.Press("id:prompt-form-submit")
+	app.WaitForGone("id:prompt-form-submit", 3*time.Second)
+	key := st.Chat.ActiveDraftKey()
+	app.WaitUntil(5*time.Second, func() bool {
+		e := st.Chat.Draft(key)
+		return strings.HasPrefix(e.Text, "Since "+day.Format(time.DateOnly)+": ") && len(e.Attachments) == 2 && e.Attachments[0].Name == "step 2.png" && e.Attachments[0].Data != "" && e.Attachments[1].Name == "server.log"
+	})
+}
+
 // TestShareSheetSends sends what another app shared to a new session. A swipe leaves the sheet open, so that the share is not lost.
 func TestShareSheetSends(t *testing.T) {
 	app, st, cl := startPhone(t, core.Size{Width: 390, Height: 844}, 1)
@@ -252,6 +312,7 @@ func TestStartSheetsFitNarrowPhone(t *testing.T) {
 	sh := st.Shell
 	prompt := protocol.SavedPrompt{Name: "triage", Body: "{{area}} {{deep}} {{note}}", Description: "Sorts the open issues", Fields: []protocol.PromptField{
 		{Name: "area", Type: protocol.PromptFieldSelect, Options: []string{"login", "billing"}, Required: true}, {Name: "deep", Type: protocol.PromptFieldBool}, {Name: "note", Type: protocol.PromptFieldMultiline},
+		{Name: "since", Type: protocol.PromptFieldDate}, {Name: "shots", Label: "Screenshots of every step before and after", Type: protocol.PromptFieldImage}, {Name: "logfile", Type: protocol.PromptFieldFile},
 	}}
 	for _, c := range []struct {
 		id, last string
@@ -266,6 +327,9 @@ func TestStartSheetsFitNarrowPhone(t *testing.T) {
 		{"replace-draft-dialog", "replace-draft-confirm", func() { st.Chat.PendingReplacement.Set(&state.DraftReplacement{Key: "home"}) }},
 		{"prompt-form-dialog", "prompt-form-submit", func() { st.Prompts.Form.Set(&state.PromptForm{Prompt: prompt}) }},
 		{"prompt-editor-dialog", "prompt-editor-save", func() { st.Prompts.OpenEditor(prompt) }},
+		{"prompt-import-dialog", "prompt-import-confirm", func() {
+			st.Prompts.Replacing.Set(&state.PromptImport{Conflicts: []string{"triage", "release-notes"}})
+		}},
 		{"changelog-dialog", "changelog-release-" + changelog.Latest() + " >> id:changelog-group-0", func() { sh.ChangelogOpen.Set(true) }},
 		{"pair-device-dialog", "pair-device-copy", func() { st.PairDialogOpen.Set(true) }},
 	} {
@@ -310,4 +374,35 @@ func TestOnboardingTourOnPhone(t *testing.T) {
 	if !st.Shell.OnboardingCompleted.GetUntracked() {
 		t.Error("the tour did not end")
 	}
+}
+
+// TestPromptHistoryOnPhone fills a prompt in as it was before, and removes that from its history.
+func TestPromptHistoryOnPhone(t *testing.T) {
+	app, st, cl := startPhone(t, core.Size{Width: 390, Height: 844}, 1)
+	ctx := t.Context()
+	prompt := protocol.SavedPrompt{Name: "greet", Title: "Greet", Body: "Greet {{who}}.", Fields: []protocol.PromptField{{Name: "who", Label: "Who"}}}
+	if _, err := cl.UpsertPrompt(ctx, prompt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.RenderPrompt(ctx, protocol.PromptRenderRequest{Name: "greet", Fields: map[string]string{"who": "Ada"}, Keep: true}); err != nil {
+		t.Fatal(err)
+	}
+	app.Post(func() { st.Prompts.Form.Set(&state.PromptForm{Prompt: prompt}) })
+	app.WaitFor("id:prompt-form-used", 5*time.Second)
+	app.Press("id:prompt-form-used")
+	app.WaitFor("id:prompt-form-uses >> text:Ada", 3*time.Second)
+	app.Press("id:prompt-form-use")
+	app.WaitForGone("id:prompt-form-use", 3*time.Second)
+	if got := app.Find("id:prompt-form-field-who").Text; got != "Ada" {
+		t.Fatalf("who = %q, want what it was before", got)
+	}
+	app.Press("id:prompt-form-used")
+	app.WaitFor("id:prompt-form-use-forget", 3*time.Second)
+	app.Press("id:prompt-form-use-forget")
+	app.WaitForGone("id:prompt-form-used", 5*time.Second)
+	if uses, err := cl.PromptUses(ctx, "greet"); err != nil || len(uses) != 0 {
+		t.Fatalf("history = %+v, %v", uses, err)
+	}
+	app.Press("id:prompt-form-submit")
+	app.WaitForGone("id:prompt-form-submit", 3*time.Second)
 }

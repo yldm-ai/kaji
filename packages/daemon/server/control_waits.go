@@ -25,7 +25,7 @@ type toldWait struct {
 // noteWaitLocked remembers that ev, which is being sent, tells of a session of h that waits.
 func (c *controlCenter) noteWaitLocked(h *controlHost, ev protocol.HookEvent) {
 	switch {
-	case ev.Session == nil || !c.sender.Wants(ev.Type):
+	case ev.Session == nil || !c.wants(ev.Type):
 		return
 	case ev.Type == protocol.HookSessionQuestion, ev.Type == protocol.HookSessionPermission:
 	case ev.Type == protocol.HookSessionStuck && ev.Stuck != nil && ev.Stuck.Reason == protocol.StuckNoAnswer:
@@ -51,6 +51,16 @@ func (c *controlCenter) noteWaitLocked(h *controlHost, ev protocol.HookEvent) {
 	}
 	h.told[ev.Session.ID] = w
 	c.stateRev++
+}
+
+// waitingLocked sends session.question for the sessions of h that wait for somebody and that nobody here was told of. A center that takes over from another one gets no event for them.
+func (c *controlCenter) waitingLocked(h *controlHost) {
+	for _, s := range waitingSessions(h) {
+		if _, told := h.told[s.ID]; told || c.answersLocked(h, c.config(), s, time.Now()) {
+			continue
+		}
+		c.sendLocked(h, protocol.HookEvent{ID: uuid.NewString(), Time: time.Now().UTC(), Type: protocol.HookSessionQuestion, Session: &s.HookSession, State: s.State, NeedsInputSince: s.WaitingSince(), Needs: s.AllNeeds(), Progress: s.Progress})
+	}
 }
 
 // resolvedLocked sends session.resolved when the session of h no longer waits for what the webhook was told of. It is called after every event of a session, so nothing has to look for it.
@@ -86,7 +96,7 @@ func (c *controlCenter) askedMoreLocked(h *controlHost, last protocol.ControlSes
 	}
 	s := h.sessions[ev.Session.ID]
 	more := newNeed(last.Progress, s.Progress) || slices.ContainsFunc(s.Requests, func(n protocol.ControlNeed) bool {
-		return (n.Kind != protocol.NeedApproval || !c.sender.Wants(protocol.HookSessionPermission)) && !slices.ContainsFunc(last.Requests, func(l protocol.ControlNeed) bool { return l.RequestID == n.RequestID })
+		return (n.Kind != protocol.NeedApproval || !c.wants(protocol.HookSessionPermission)) && !slices.ContainsFunc(last.Requests, func(l protocol.ControlNeed) bool { return l.RequestID == n.RequestID })
 	})
 	if !more || c.answersLocked(h, c.config(), s, time.Now()) {
 		return

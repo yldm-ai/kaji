@@ -148,7 +148,7 @@ func (h *HomeState) takeDispatchFor(explicit string) (HomeDispatch, bool) {
 	var botID string
 	chosen := h.ConfigChosen()
 	if explicit != "" || h.Count.GetUntracked() <= 1 && !core.Untracked(s.Scope, h.Away) {
-		botID = core.Untracked(s.Scope, s.Bots.sessionTarget)
+		botID = core.Untracked(s.Scope, func() string { return s.Bots.sessionTarget(p.ID) })
 		bot := core.Untracked(s.Scope, s.Bots.SessionBot)
 		chosen = chosen || projectAgentFirst(bot, core.Untracked(s.Scope, h.agent))
 		if bot != nil && !chosen {
@@ -253,7 +253,7 @@ func (h *HomeState) RestoreDispatch(key string) bool {
 	}
 	h.SetProject(r.ProjectID)
 	h.configChosen = r.BotID == "" || r.BotModelOverride
-	h.app.Bots.SessionRecipient.Set(r.BotID)
+	h.app.Bots.ChooseRecipient(r.ProjectID, r.BotID)
 	h.Config.Set(r.config())
 	h.Count.Set(r.Count)
 	h.SetWorktree(r.Worktree)

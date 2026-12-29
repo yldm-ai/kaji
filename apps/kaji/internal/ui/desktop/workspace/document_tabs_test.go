@@ -5,6 +5,7 @@ package workspace
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -191,24 +192,23 @@ func TestWorkbenchCloseSessionTabs(t *testing.T) {
 		}
 	}
 	check("b", "abc")
-	app.Press("id:ws-new-tab")
-	app.Settle()
-	if b := app.Find("id:tab-list-a").WindowFrame(); b.Origin.X < 0 || b.Origin.X+b.Size.Width > 900 {
-		t.Fatalf("session menu extends outside the workspace: %v", b)
-	}
-	app.Press("id:tab-list-a")
-	check("a", "abc")
 	app.Resize(900, 480)
-	app.Settle()
-	app.Press("id:ws-new-tab")
-	app.Settle()
-	app.Screenshot("tabs/switch")
-	app.Press("id:tab-list-b")
-	check("b", "abc")
-	app.Resize(900, 320)
 	app.Settle()
 	app.Press("id:session-tab-a")
 	check("a", "abc")
+	app.Press("id:ws-new-tab")
+	app.WaitFor("id:ws-more-pane-browser", 3*time.Second)
+	app.Settle()
+	app.Screenshot("tabs/switch")
+	for _, id := range []string{"tab-list-a", "tab-list-b", "tab-list-c", "btn-new-session", "ws-more-pane-diff", "ws-more-pane-terminal"} {
+		if app.Exists("id:" + id) {
+			t.Errorf("the tools menu repeats %s", id)
+		}
+	}
+	app.Key("escape")
+	app.WaitForGone("id:ws-more-pane-browser", 3*time.Second)
+	app.Resize(900, 320)
+	app.Settle()
 	app.Press("id:session-tab-b")
 	check("b", "abc")
 	app.Press("id:session-tab-close-a")
@@ -216,6 +216,7 @@ func TestWorkbenchCloseSessionTabs(t *testing.T) {
 	app.Press("id:session-tab-close-b")
 	check("c", "c")
 	app.Press("id:session-tabs-restore")
+	app.WaitFor("id:session-tab-restore-a", 3*time.Second)
 	app.Settle()
 	app.Screenshot("tabs/restore")
 	if f := app.Find("id:session-tab-restore-a").WindowFrame(); f.Origin.X < 0 || f.Origin.X+f.Size.Width > 900 {
@@ -251,6 +252,7 @@ func TestWorkbenchCloseSessionTabs(t *testing.T) {
 		t.Errorf("narrow tab close button %+v reaches the new tab button %+v", closeButton, add)
 	}
 	app.Press("id:session-tabs-restore")
+	app.WaitFor("id:session-tab-restore-b", 3*time.Second)
 	app.Settle()
 	if f := app.Find("id:session-tab-restore-b").WindowFrame(); f.Origin.X < 0 || f.Origin.X+f.Size.Width > 320 {
 		t.Errorf("narrow restore menu clipped: %+v", f)

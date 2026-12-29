@@ -13,7 +13,7 @@ A manager was reported to get control events about 25 hours late, although [ques
 - `kaji control follow` wrote ahead into its pipe, which holds 64 KB, or about a hundred events. What it chose first came after all of these.
 - An update replaces the daemon only. A `kaji control follow` that runs for days keeps the rules of the build it was started with.
 
-This does not explain the report. On its hosts, 3041 events had taken 0.02 s to the receiver in the middle and 1693 s at most, and no `kaji control follow` was found running. Most likely, which is not proven, somebody read the file of a receiver that the control had moved away from: see [one control computer](../architecture/2026-12-27-one-control-computer.md). This note is about a lag that the reproduction shows and that a slow reader would meet.
+This does not explain the report. On its hosts, 3041 events had taken 0.02 s to the receiver in the middle and 1693 s at most, and no `kaji control follow` was found running. Most likely, which is not proven, somebody read the file of a receiver that the control had moved away from: see [one control computer](../architecture/2026-12-27-one-control-computer.md), and [readers follow the control computer](2026-12-29-readers-follow-the-control-computer.md) for what prevents it. This note is about a lag that the reproduction shows and that a slow reader would meet.
 
 ## Decision
 

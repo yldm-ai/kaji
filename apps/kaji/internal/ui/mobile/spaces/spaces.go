@@ -1,11 +1,14 @@
 package spaces
 
 import (
+	"strconv"
+
 	"slices"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	mobilepages "github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile/pages"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -20,7 +23,7 @@ func PhoneSpaces(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // phoneArrange is how the list is laid out: what groups it, the label it is narrowed to, its order, what a row shows and which workspaces it leaves out. A choice between groupings or labels closes the sheet, as its answer is the list under it; the switches do not.
-func phoneArrange(cx *core.Scope, app *state.AppState, open *core.Signal[bool], choose func()) core.Node {
+func phoneArrange(cx *core.Scope, app *state.AppState, open *core.Signal[bool], choose func(), show func(string)) core.Node {
 	sh := app.Shell
 	colors := phone.ColorsOf(cx)
 	closed := func() { open.Set(false) }
@@ -44,15 +47,42 @@ func phoneArrange(cx *core.Scope, app *state.AppState, open *core.Signal[bool], 
 	origin := func(name, id string, text func() string) core.Node {
 		return toggle(id, text, func() bool { return sh.ProvenanceHidden(name) }, func() { sh.ToggleProvenanceFilter(name) })
 	}
-	return phone.Sheet{TestID: "spaces-arrange", Open: open.Get, OnClose: closed, Title: func() string { return locales.PhSpaceArrange(cx) }, Children: []core.Node{
+	destination := func(id string, icon phone.Icon, text func(*core.Scope) string, count func() int) core.Node {
+		return phone.ActionRow{TestID: "spaces-view-" + id, Icon: icon, Text: func() string { return text(cx) }, Push: true,
+			Value: func() string {
+				if n := count(); n > 0 {
+					return strconv.Itoa(n)
+				}
+				return ""
+			},
+			OnPress: func() { closed(); show(id) },
+		}
+	}
+	return phone.Sheet{TestID: "spaces-arrange", Open: open.Get, OnClose: closed, Title: func() string { return locales.NavSpaces(cx) }, Children: []core.Node{
 		core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Bottom: 12}}, Children: []core.Node{
 			core.Show{When: func() bool { return !app.ShowArchived.Get() }, Then: func(cx *core.Scope) core.Node {
-				return phone.Card(cx, "",
-					group(state.SidebarGroupProject, "sidebar-group-project", lucide.FolderGit2, func() string { return locales.ShellGroupByProject(cx) }),
-					group(state.SidebarGroupStatus, "sidebar-group-status", lucide.ListChecks, func() string { return locales.ShellGroupByStatus(cx) }),
-					group(state.SidebarGroupTimeline, "sidebar-group-timeline", lucide.CalendarDays, func() string { return locales.ShellGroupByTime(cx) }),
-					group(state.SidebarGroupTopic, "sidebar-group-topic", lucide.Shapes, func() string { return locales.ShellGroupByTopic(cx) }),
-				)
+				return core.Group{
+					phone.Card(cx, "",
+						destination(spacesBoard, lucide.Kanban, locales.PhSpaceBoard, func() int { return mobilepages.PhoneBoardCount(app) }),
+						destination(spacesCompare, lucide.GitCompare, locales.PhSpaceCompare, func() int { return mobilepages.PhoneArenaCount(app) }),
+						destination(spacesArchived, lucide.Archive, locales.PhSpaceArchived, func() int {
+							n := 0
+							for _, w := range app.Workspaces.Get() {
+								if w.Archived {
+									n++
+								}
+							}
+							return n
+						}),
+					),
+					phone.CardTitle(cx, func() string { return locales.PhSpaceArrange(cx) }),
+					phone.Card(cx, "",
+						group(state.SidebarGroupProject, "sidebar-group-project", lucide.FolderGit2, func() string { return locales.ShellGroupByProject(cx) }),
+						group(state.SidebarGroupStatus, "sidebar-group-status", lucide.ListChecks, func() string { return locales.ShellGroupByStatus(cx) }),
+						group(state.SidebarGroupTimeline, "sidebar-group-timeline", lucide.CalendarDays, func() string { return locales.ShellGroupByTime(cx) }),
+						group(state.SidebarGroupTopic, "sidebar-group-topic", lucide.Shapes, func() string { return locales.ShellGroupByTopic(cx) }),
+					),
+				}
 			}},
 			core.Show{When: func() bool { return !app.ShowArchived.Get() && sh.GroupingNow() == state.SidebarGroupTopic }, Then: func(cx *core.Scope) core.Node {
 				return core.Group{
@@ -105,6 +135,9 @@ func phoneArrange(cx *core.Scope, app *state.AppState, open *core.Signal[bool], 
 							}
 							return locales.SidebarCollapseProjects(cx)
 						}, OnPress: func() { closed(); sh.FoldProjects(!core.Untracked(cx, sh.ProjectsFolded)) }})
+					}},
+					core.Show{When: sh.AnyUnread, Then: func(cx *core.Scope) core.Node {
+						return phone.Card(cx, "", phone.ActionRow{TestID: "spaces-read-all", Icon: lucide.CheckCheck, Text: func() string { return locales.WorkspaceMarkAllRead(cx) }, OnPress: func() { closed(); sh.MarkAllRead() }})
 					}},
 					phone.Card(cx, "", phone.ActionRow{TestID: "spaces-select", Icon: lucide.CircleCheck, Text: func() string { return locales.PhSpaceSelect(cx) }, Disabled: func() bool {
 						return !slices.ContainsFunc(app.Workspaces.Get(), func(w protocol.Workspace) bool { return !w.Archived })
