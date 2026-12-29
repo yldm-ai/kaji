@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -24,22 +25,22 @@ func settingsGitHubTokens(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	})
 	can := func() bool { return app.ServerInfo.Get().Access.Allows(protocol.PermDaemonManage) }
-	return motion.FormSection{TestID: "settings-github-token-pool", Title: "GitHub token pool", FooterFunc: func() string {
-		return "Tokens are encrypted and shown only as masked IDs. Add them from Bitwarden or a non-echoing prompt."
+	return motion.FormSection{TestID: "settings-github-token-pool", TitleFunc: func() string { return locales.GithubTokensTitle(cx) }, FooterFunc: func() string {
+		return locales.GithubTokensNote(cx)
 	}, Children: []core.Node{
 		core.Each(list.Get, func(t protocol.GitHubTokenInfo) string { return t.ID }, func(cx *core.Scope, item func() protocol.GitHubTokenInfo, _ func() int) core.Node {
 			t := item()
 			return motion.FormRow{TestID: "settings-github-token-" + t.ID, Icon: lucide.Lock, Title: t.ID, DetailFunc: func() string { return t.Label }, Control: core.Show{When: can, Then: func(cx *core.Scope) core.Node {
-				return motion.IconButton{TestID: "settings-github-token-remove-" + t.ID, Icon: lucide.Trash, Size: 24, LabelFunc: func() string { return "Remove token" }, OnPress: func() { app.RemoveGitHubToken(t.ID, reload) }}
+				return motion.IconButton{TestID: "settings-github-token-remove-" + t.ID, Icon: lucide.Trash, Size: 24, LabelFunc: func() string { return locales.GithubTokensRemove(cx) }, OnPress: func() { app.RemoveGitHubToken(t.ID, reload) }}
 			}}}
 		}),
 		core.Show{When: func() bool { return adding.Get() && can() }, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{Padding: core.Symmetric(10, 12), Gap: 8}, Children: []core.Node{motion.Input{TestID: "settings-github-token-label", Value: label.Get, OnChange: label.Set, PlaceholderFunc: func() string { return "Label" }, LabelFunc: func() string { return "Label" }}, motion.Input{TestID: "settings-github-token-value", Value: value.Get, OnChange: value.Set, Masked: true, PlaceholderFunc: func() string { return "Token" }, LabelFunc: func() string { return "Token" }}, motion.Action{TestID: "settings-github-token-save", Text: "Add", OnPress: func() {
+			return core.View{Style: core.Style{Padding: core.Symmetric(10, 12), Gap: 8}, Children: []core.Node{motion.Input{TestID: "settings-github-token-label", Value: label.Get, OnChange: label.Set, PlaceholderFunc: func() string { return locales.GithubTokensLabel(cx) }, LabelFunc: func() string { return locales.GithubTokensLabel(cx) }}, motion.Input{TestID: "settings-github-token-value", Value: value.Get, OnChange: value.Set, Masked: true, PlaceholderFunc: func() string { return locales.GithubTokensValue(cx) }, LabelFunc: func() string { return locales.GithubTokensValue(cx) }}, motion.Action{TestID: "settings-github-token-save", TextFunc: func() string { return locales.GithubTokensAdd(cx) }, OnPress: func() {
 				app.AddGitHubToken(label.GetUntracked(), value.GetUntracked(), func() { label.Set(""); value.Set(""); adding.Set(false); reload() })
-			}}, motion.Action{TestID: "settings-github-token-cancel", Text: "Cancel", Variant: ui.ButtonOutline, OnPress: func() { adding.Set(false) }}}}
+			}}, motion.Action{TestID: "settings-github-token-cancel", TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonOutline, OnPress: func() { adding.Set(false) }}}}
 		}},
 		core.Show{When: func() bool { return !adding.Get() && can() }, Then: func(cx *core.Scope) core.Node {
-			return motion.FormRow{TestID: "settings-github-token-add", Icon: lucide.Plus, Title: "Add GitHub token", OnPress: func() { adding.Set(true) }}
+			return motion.FormRow{TestID: "settings-github-token-add", Icon: lucide.Plus, TitleFunc: func() string { return locales.GithubTokensAdd(cx) }, OnPress: func() { adding.Set(true) }}
 		}},
 	}}
 }

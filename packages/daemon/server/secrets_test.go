@@ -234,3 +234,44 @@ func TestSecretValidation(t *testing.T) {
 		t.Fatalf("list after delete = %v", list)
 	}
 }
+
+// Every token of the pool is hidden, also after a restart, and a token that the workspace brings goes before them.
+func TestGitHubTokensAreMaskedAndYieldToTheWorkspace(t *testing.T) {
+	home := t.TempDir()
+	d := startTestDaemon(t, home)
+	ctx := t.Context()
+	cl := dialTestClient(t, ctx, client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	tokens := []string{"ghp_dummy_first_of_the_pool", "ghp_dummy_second_of_the_pool"}
+	for _, value := range tokens {
+		if _, err := cl.AddGitHubToken(ctx, protocol.GitHubTokenAddRequest{Value: value}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertHidden := func(d *Daemon) {
+		t.Helper()
+		if got := d.secretRedactor("").Redact(strings.Join(tokens, " ")); protocol.RedactedMarkerPattern.ReplaceAllString(got, "") != " " {
+			t.Fatalf("the output of a process shows %q", got)
+		}
+	}
+	assertHidden(d)
+
+	cwd := t.TempDir()
+	created, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: cwd})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := created.Workspace
+	if got := d.workspaceProcessEnv(ws.ID, cwd)["GH_TOKEN"]; got != tokens[0] {
+		t.Fatalf("a process gets the token %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(cwd, ".env"), []byte("GITHUB_TOKEN=of-the-project\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := d.workspaceProcessEnv(ws.ID, cwd)
+	if env["GITHUB_TOKEN"] != "of-the-project" || env["GH_TOKEN"] != "" {
+		t.Fatalf("the project's token became GITHUB_TOKEN=%q GH_TOKEN=%q", env["GITHUB_TOKEN"], env["GH_TOKEN"])
+	}
+
+	d.Close()
+	assertHidden(startTestDaemon(t, home))
+}

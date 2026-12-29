@@ -3405,6 +3405,18 @@ secretsScopeProject:
   message: Project
 secretsScopeWorkspace:
   message: Workspace
+githubTokensTitle:
+  message: "GitHub tokens"
+githubTokensNote:
+  message: "Tokens are encrypted and never shown again. When one reaches its request limit, the next one takes over."
+githubTokensLabel:
+  message: "Label"
+githubTokensValue:
+  message: "Token"
+githubTokensAdd:
+  message: "Add GitHub token"
+githubTokensRemove:
+  message: "Remove token"
 secretsRedacted:
   message: "Secret {name}, redacted"
 terminalSplitRight:

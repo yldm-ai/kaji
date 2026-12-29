@@ -4,8 +4,22 @@ package server
 
 import (
 	"encoding/json"
+	"strings"
+
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// maskGitHubTokens hides the tokens of the pool wherever secrets are hidden. One that was removed stays hidden until the daemon ends, since processes that got it may still run.
+func (d *Daemon) maskGitHubTokens() {
+	values, err := d.githubTokens.Values()
+	if err != nil {
+		d.logger().Warn("the GitHub tokens are not in use", "err", err)
+		return
+	}
+	for id, value := range values {
+		d.secrets.Mask("GITHUB_TOKEN_"+strings.TrimPrefix(id, "gh-"), value)
+	}
+}
 
 func (d *Daemon) handleGitHubTokenRPC(client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
@@ -26,7 +40,7 @@ func (d *Daemon) handleGitHubTokenRPC(client *wsClient, sm protocol.SessionMessa
 			token = protocol.GitHubTokenInfo{ID: added.ID, Label: added.Label, Remaining: added.Remaining, ResetAt: added.ResetAt, LimitedUntil: added.LimitedUntil}
 		}
 		if err == nil {
-			d.secrets.Mask("GITHUB_TOKEN_POOL", req.Value)
+			d.maskGitHubTokens()
 		}
 		d.sendSessionReply(client, protocol.MsgGitHubTokenAddResp, sm.RequestID, protocol.GitHubTokenAddResponse{Token: token}, err)
 	case protocol.MsgGitHubTokenRemoveReq:
