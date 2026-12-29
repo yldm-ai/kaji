@@ -24,6 +24,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.112.0
 	github.com/aws/smithy-go v1.32.0
 	github.com/aymerick/raymond v2.0.2+incompatible
+	github.com/blacktop/go-macho v1.1.303
 	github.com/bmatcuk/doublestar/v4 v4.10.7
 	github.com/cenkalti/backoff/v5 v5.0.3
 	github.com/chainguard-dev/git-urls v1.0.2
@@ -68,6 +69,7 @@ require (
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/sergeymakinen/go-ico v1.0.0
 	github.com/shirou/gopsutil/v4 v4.26.11
+	github.com/smallstep/pkcs7 v0.3.0
 	github.com/sourcegraph/jsonrpc2 v0.2.5
 	github.com/tdewolff/parse/v2 v2.25.0
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.230
@@ -148,6 +150,7 @@ require (
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/benbjohnson/immutable v0.4.3 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
+	github.com/blacktop/go-dwarf v1.1.0 // indirect
 	github.com/bradfitz/reco v0.0.0-20260929154613-b883fbd17e3f // indirect
 	github.com/buger/jsonparser v1.6.1 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect

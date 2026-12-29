@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 
@@ -37,6 +36,8 @@ type PlatformBuild struct {
 	Memory *Budget
 	// SignTool also builds the command SignTool, from the same commit.
 	SignTool bool
+	// MacKey is the file with the key that signs the programs for Macs, usually MacKeyFile in the Kaji home. It is made when it is missing.
+	MacKey string
 }
 
 // BuildPlatforms builds the kaji CLI of commit rev for each platform below out, from a snapshot of the commit. repo may be bare. A development build gets the version that localVersion counts; a release is built as backend-release.yml does it. It returns the version they share, or fails without a usable set when one platform does not build.
@@ -114,6 +115,7 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 		})
 	}
 	built = make(map[string]PlatformBinary, len(o.Platforms))
+	openSigner := sync.OnceValues(func() (macSigner, error) { return openMacSigner(o.MacKey) })
 	var mu sync.Mutex
 	for _, platform := range o.Platforms {
 		g.Go(func() error {
@@ -126,7 +128,12 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 				return fmt.Errorf("build for %s: %w", platform, err)
 			}
 			if goos == "darwin" {
-				if err := signAdHoc(ctx, path); err != nil {
+				// Before the hash is taken, by which hosts and daemons recognize the build.
+				signer, err := openSigner()
+				if err != nil {
+					return err
+				}
+				if err := signer.sign(path); err != nil {
 					return err
 				}
 			}
@@ -152,14 +159,3 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 
 // linkMemory is what linking the CLI takes at its peak (2.4 GB in December 2026), with some room.
 const linkMemory = 5 << 29
-
-// signAdHoc gives a Mac program a signature without an identity. Go signs only arm64 builds, and a Mac can kill an unsigned program (exit code 137). It has to happen before the hash is taken, by which hosts and daemons recognize the build. Only a Mac has codesign, so builds from Linux stay as Go made them.
-func signAdHoc(ctx context.Context, path string) error {
-	if runtime.GOOS != "darwin" {
-		return nil
-	}
-	if _, err := runIn(ctx, filepath.Dir(path), os.Environ(), "/usr/bin/codesign", "--force", "--sign", "-", path); err != nil {
-		return fmt.Errorf("sign %s: %w", path, err)
-	}
-	return nil
-}

@@ -128,6 +128,9 @@ jobs:
           go work edit -dropuse=./apps
           go vet ./apps/tools/kaji-stage/...
           go test ./apps/tools/kaji-stage/...
+      # Only a Mac can say whether macOS accepts the signature that local builds of the CLI get.
+      - name: Check the signature of local builds with codesign
+        run: go test -count=1 -run 'Mac|AnotherKey' ./packages/daemon/devrelease
 
   desktop:
     name: Desktop with local voice
