@@ -10413,6 +10413,26 @@ phSpaceHours:
   message: "{count} 時間"
 phSpaceYesterday:
   message: "昨日"
+phSpaceRecentTasks:
+  message: "最近のタスク"
+phSpaceUnread:
+  message: "未読"
+phSpaceTaskCount:
+  message: "{count}件"
+phSpaceNoTasks:
+  message: "進行中のタスクなし"
+phSpaceClearProject:
+  message: "すべてのプロジェクト"
+phSpaceWaitingCount:
+  message: "{count}件待ち"
+phSpaceRunningCount:
+  message: "{count}件実行中"
+phSpaceFailedCount:
+  message: "{count}件失敗"
+phSpaceUnreadCount:
+  message: "{count}件未読"
+phSpaceOtherComputers:
+  message: "ほかのコンピュータ"
 phSettingsCode:
   message: "コード"
 phSettingsSessions:

@@ -45,9 +45,16 @@ func MobileSpaces(t *testing.T) {
 	top := func(id string) core.Points { return app.Find("id:" + id).WindowFrame().Origin.Y }
 	app.Screenshot("spaces/list")
 	app.Find("id:ws-history-fix >> text:Sessions")
+	app.WaitFor("id:spaces-glance", 2*time.Second)
+	app.WaitFor("id:spaces-projects", 2*time.Second)
+	app.WaitFor("id:spaces-recent", 2*time.Second)
+	app.WaitFor("id:spaces-glance-waiting >> text:3", 2*time.Second)
+	app.WaitFor("id:spaces-glance-running >> text:3", 2*time.Second)
+	app.WaitFor("id:spaces-glance-failed >> text:1", 2*time.Second)
+	app.WaitFor("id:spaces-glance-unread >> text:2", 2*time.Second)
 
 	// 1. Pinned comes first, then the projects from the one with the most urgent workspace on, and the status words name only what waits on the user.
-	for _, pair := range [][2]string{{"sidebar-group-pinned", "sidebar-group-project:billing"}, {"sidebar-group-project:billing", "sidebar-group-project:kaji"}, {"sidebar-group-project:kaji", "sidebar-group-project:site"}} {
+	for _, pair := range [][2]string{{"spaces-projects", "spaces-recent"}, {"spaces-recent", "sidebar-group-pinned"}, {"sidebar-group-pinned", "sidebar-group-project:billing"}, {"sidebar-group-project:billing", "sidebar-group-project:kaji"}, {"sidebar-group-project:kaji", "sidebar-group-project:site"}} {
 		if top(pair[0]) >= top(pair[1]) {
 			t.Fatalf("%s is not above %s", pair[0], pair[1])
 		}
@@ -62,12 +69,25 @@ func MobileSpaces(t *testing.T) {
 	for _, width := range []core.Points{320, 390} {
 		app.Resize(width, 844)
 		app.Settle()
-		for _, sel := range []string{"id:sidebar-search", "id:sidebar-options", "id:open-settings", "id:compose-key", "id:sidebar-section-project:kaji", "id:spaces-new-kaji", row("fix"), "id:ws-history-fix", row("search-ui"), "id:ws-tree-toggle-search", "id:ws-label-pages-backend", "id:ws-label-pages-customer"} {
+		for _, sel := range []string{"id:sidebar-search", "id:sidebar-options", "id:open-settings", "id:compose-key", "id:spaces-glance-all", "id:spaces-glance-waiting", "id:spaces-project-card-billing", "id:spaces-project-new-billing", "id:spaces-recent-row-local-fix", "id:sidebar-section-project:kaji", "id:spaces-new-kaji", row("fix"), "id:ws-history-fix", row("search-ui"), "id:ws-tree-toggle-search", "id:ws-label-pages-backend", "id:ws-label-pages-customer"} {
 			if f := app.Find(sel).WindowFrame(); f.Size.Width < 44 || f.Size.Height < 44 || f.Origin.X < 0 || f.Origin.X+f.Size.Width > width+.5 {
 				t.Fatalf("%s is clipped or too small at %v: %v", sel, width, f)
 			}
 		}
 	}
+
+	// 2b. Status-at-a-glance pill and project card filter the list in one tap and clear cleanly.
+	app.Press("id:spaces-glance-failed")
+	app.WaitFor(row("vite"), 2*time.Second)
+	app.WaitForGone(row("fix"), 2*time.Second)
+	app.Press("id:spaces-glance-failed")
+	app.WaitFor(row("fix"), 2*time.Second)
+	app.Press("id:spaces-project-card-billing")
+	app.WaitFor("id:spaces-project-filter >> text:billing-api", 2*time.Second)
+	app.WaitFor(row("pages"), 2*time.Second)
+	app.WaitForGone(row("fix"), 2*time.Second)
+	app.Press("id:spaces-project-filter-clear")
+	app.WaitFor(row("fix"), 2*time.Second)
 
 	// 3. A section and a parent workspace fold and open again.
 	app.Press("id:sidebar-section-project:billing")

@@ -28,6 +28,7 @@ type WsSessionSummary struct {
 	waitingCount        int
 	RowSessionID        string
 	RowSessionTitle     string
+	RowSessionProvider  string
 	splitOnlyID         string
 	splitCandidateCount uint8
 	hasSettled          bool
@@ -226,6 +227,7 @@ func fillSessionIndex(all []protocol.SessionSnapshot, byWS map[string]int, entri
 			if !tr.hasRoot {
 				e.RowSessionID = a.ID
 				e.RowSessionTitle = a.Title
+				e.RowSessionProvider = a.Provider
 			}
 		}
 		if !a.Archived {
@@ -244,6 +246,7 @@ func fillSessionIndex(all []protocol.SessionSnapshot, byWS map[string]int, entri
 					tr.bestRootAt = a.UpdatedAt
 					e.RowSessionID = a.ID
 					e.RowSessionTitle = a.Title
+					e.RowSessionProvider = a.Provider
 				}
 				switch a.Status {
 				case protocol.SessionStatusIdle, protocol.SessionStatusClosed, protocol.SessionStatusError:
@@ -398,6 +401,7 @@ type SidebarIndex struct {
 	scope             *core.Scope
 	app               *state.AppState
 	Now               *core.Signal[time.Time]
+	version           *core.Signal[int]
 	byWS              map[string]int
 	entries           []wsSummaryEntry
 	summarySigs       map[string]*keyedSig[WsSessionSummary]
@@ -423,6 +427,7 @@ func NewSidebarIndex(cx *core.Scope, app *state.AppState, order func() []string,
 		scope:       cx,
 		app:         app,
 		Now:         now,
+		version:     core.NewSignal(cx, 0),
 		summarySigs: make(map[string]*keyedSig[WsSessionSummary], 64),
 		curPicked:   make(map[string]struct{}),
 		nextPicked:  make(map[string]struct{}),
@@ -439,6 +444,7 @@ func NewSidebarIndex(cx *core.Scope, app *state.AppState, order func() []string,
 	cx.Effect(func() {
 		all := app.Sessions.Get()
 		idx.byWS, idx.entries = fillSessionIndex(all, idx.byWS, idx.entries)
+		idx.version.Update(func(n int) int { return n + 1 })
 		for wsID, entry := range idx.summarySigs {
 			next := defaultWSSessionSummary
 			if i, ok := idx.byWS[wsID]; ok {
@@ -544,11 +550,19 @@ func NewSidebarIndex(cx *core.Scope, app *state.AppState, order func() []string,
 	return idx
 }
 
+func (st WsSessionSummary) LatestAt() time.Time { return st.latestAt }
+
 func (idx *SidebarIndex) currentSummary(wsID string) WsSessionSummary {
 	if i, ok := idx.byWS[wsID]; ok {
 		return idx.entries[i].summary
 	}
 	return defaultWSSessionSummary
+}
+
+// SummarySnapshot returns the aggregated session summary for wsID and tracks session index updates.
+func (idx *SidebarIndex) SummarySnapshot(wsID string) WsSessionSummary {
+	idx.version.Get()
+	return idx.currentSummary(wsID)
 }
 
 func (idx *SidebarIndex) SummaryFor(rowScope *core.Scope, wsID string) func() WsSessionSummary {
