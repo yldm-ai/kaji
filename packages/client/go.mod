@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/coder/websocket v1.8.17
+	github.com/go-json-experiment/json v0.0.0-20260820222146-c27c302e5fc3
 	github.com/google/uuid v1.6.0
 	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261228065553-128a4f04b9a4
 	github.com/yldm-ai/kaji/packages/daemon v0.0.0
@@ -113,7 +114,6 @@ require (
 	github.com/fxamacker/cbor/v2 v2.9.4 // indirect
 	github.com/gabriel-vasile/mimetype v1.4.17 // indirect
 	github.com/gaissmai/bart v0.29.0 // indirect
-	github.com/go-json-experiment/json v0.0.0-20260820222146-c27c302e5fc3 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect

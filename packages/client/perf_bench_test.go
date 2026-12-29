@@ -568,14 +568,20 @@ func TestParseIncomingSessionEnvelopeParity(t *testing.T) {
 			wantSess: false,
 		},
 		{
-			name:   "escaped error falls back",
-			raw:    `{"type":"session","payload":{"type":"rpc_error","error":"line1\nline2"}}`,
+			name:     "escaped error decodes cleanly",
+			raw:      `{"type":"session","payload":{"type":"rpc_error","error":"line1\nline2"}}`,
+			wantOK:   true,
+			wantSess: true,
+		},
+		{
+			name:   "invalid json fails",
+			raw:    `{"type":"session","payload":{`,
 			wantOK: false,
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			sm, rpcID, hasRPCID, isSess, ok := parseIncomingSessionEnvelope([]byte(tc.raw))
+			sm, rpcID, hasRPCID, isSess, ok := decodeIncomingSessionEnvelope([]byte(tc.raw))
 			if ok != tc.wantOK {
 				t.Fatalf("ok = %v, want %v", ok, tc.wantOK)
 			}
@@ -681,55 +687,40 @@ func TestNetTunnelChunkRingWrapAndPartialRead(t *testing.T) {
 
 func TestParseFastStreamEventParity(t *testing.T) {
 	cases := []struct {
-		name   string
-		raw    string
-		expect bool
+		name string
+		raw  string
 	}{
 		{
-			name:   "timeline delta with UTC fractional timestamp",
-			raw:    `{"type":"timeline","sessionId":"se-1","turnId":"turn-9","delta":"hello world","timestamp":"2026-12-25T10:20:30.123456Z","row":{"sessionId":"se-1","epoch":2,"sequence":42,"retired":false,"timestamp":"2026-12-25T10:20:30Z","item":{"type":"assistant_message","id":"m-1","text":"hi there"}}}`,
-			expect: true,
+			name: "timeline delta with UTC fractional timestamp",
+			raw:  `{"type":"timeline","sessionId":"se-1","turnId":"turn-9","delta":"hello world","timestamp":"2026-12-25T10:20:30.123456Z","row":{"sessionId":"se-1","epoch":2,"sequence":42,"retired":false,"timestamp":"2026-12-25T10:20:30Z","item":{"type":"assistant_message","id":"m-1","text":"hi there"}}}`,
 		},
 		{
-			name:   "turn completed no row",
-			raw:    `{"type":"turn_completed","sessionId":"se-2","turnId":"t-2","reason":"done","timestamp":"2026-12-25T10:20:30Z"}`,
-			expect: true,
+			name: "turn completed no row",
+			raw:  `{"type":"turn_completed","sessionId":"se-2","turnId":"t-2","reason":"done","timestamp":"2026-12-25T10:20:30Z"}`,
 		},
 		{
-			name:   "null row",
-			raw:    `{"type":"turn_started","sessionId":"se-3","row":null}`,
-			expect: true,
+			name: "null row",
+			raw:  `{"type":"turn_started","sessionId":"se-3","row":null}`,
 		},
 		{
-			name:   "escaped string fast path",
-			raw:    `{"type":"timeline","sessionId":"se-1","delta":"line1\nline2"}`,
-			expect: true,
+			name: "escaped string",
+			raw:  `{"type":"timeline","sessionId":"se-1","delta":"line1\nline2"}`,
 		},
 		{
-			name:   "unicode escape falls back",
-			raw:    `{"type":"timeline","sessionId":"se-1","delta":"line1\u003cline2"}`,
-			expect: false,
+			name: "unicode escape",
+			raw:  `{"type":"timeline","sessionId":"se-1","delta":"line1\u003cline2"}`,
 		},
 		{
-			name:   "nested permission falls back",
-			raw:    `{"type":"permission_request","sessionId":"se-1","permission":{"requestId":"p1"}}`,
-			expect: false,
+			name: "nested permission",
+			raw:  `{"type":"permission_request","sessionId":"se-1","permission":{"requestId":"p1"}}`,
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var got protocol.SessionStreamEvent
-			ok := parseFastStreamEvent([]byte(tc.raw), &got)
-			if ok != tc.expect {
-				t.Fatalf("parseFastStreamEvent ok=%v, want %v", ok, tc.expect)
+			var got, want protocol.SessionStreamEvent
+			if err := jsonUnmarshal([]byte(tc.raw), &got); err != nil {
+				t.Fatalf("jsonUnmarshal: %v", err)
 			}
-			if !ok {
-				if got != (protocol.SessionStreamEvent{}) {
-					t.Fatalf("failed parse left dirty event: %+v", got)
-				}
-				return
-			}
-			var want protocol.SessionStreamEvent
 			if err := json.Unmarshal([]byte(tc.raw), &want); err != nil {
 				t.Fatal(err)
 			}
@@ -881,19 +872,17 @@ func TestWriteJSONStringEscapingParity(t *testing.T) {
 		"escaped-then-utf8 \"quote\" 日本語",
 		string([]byte{0x61, 0xff, 0xfe, 0x62}),
 	}
-	pe := encodeBufPool.Get().(*pooledClientEncoder)
-	defer encodeBufPool.Put(pe)
 	for i, s := range samples {
-		pe.buf.Reset()
-		if err := pe.writeJSONString(s); err != nil {
+		got, err := jsonMarshal(s)
+		if err != nil {
 			t.Fatalf("case %d: %v", i, err)
 		}
 		want, err := json.Marshal(s)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Equal(pe.buf.Bytes(), want) {
-			t.Fatalf("case %d mismatch:\n got: %s\nwant: %s", i, pe.buf.Bytes(), want)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("case %d mismatch:\n got: %s\nwant: %s", i, got, want)
 		}
 	}
 }
