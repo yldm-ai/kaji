@@ -233,14 +233,24 @@ type wsSessionSummaryIndex struct {
 	byWS     map[string]wsSessionSummary
 }
 
-func buildWSAgentSummaryIndex(sessions []protocol.SessionSnapshot) *wsSessionSummaryIndex {
-	byWS := make(map[string]wsSessionSummary, len(sessions)/2+1)
+type wsSessionSummaryRef struct {
+	idx *wsSessionSummaryIndex
+	rev uint64
+}
+
+func (ix *wsSessionSummaryIndex) reset(sessions []protocol.SessionSnapshot) {
+	ix.sessions = sessions
+	if ix.byWS == nil {
+		ix.byWS = make(map[string]wsSessionSummary, len(sessions)/2+1)
+	} else {
+		clear(ix.byWS)
+	}
 	for i := range sessions {
 		a := &sessions[i]
 		if a.Archived || a.WorkspaceID == "" {
 			continue
 		}
-		st, ok := byWS[a.WorkspaceID]
+		st, ok := ix.byWS[a.WorkspaceID]
 		if !ok {
 			st = wsSessionSummary{
 				bucket:       protocol.BucketDone,
@@ -268,29 +278,35 @@ func buildWSAgentSummaryIndex(sessions []protocol.SessionSnapshot) *wsSessionSum
 		} else if a.LastSequence > 0 && a.Status == protocol.SessionStatusIdle {
 			st.hasCompleted = true
 		}
-		byWS[a.WorkspaceID] = st
+		ix.byWS[a.WorkspaceID] = st
 	}
-	return &wsSessionSummaryIndex{sessions: sessions, byWS: byWS}
+}
+
+func buildWSAgentSummaryIndex(sessions []protocol.SessionSnapshot) *wsSessionSummaryIndex {
+	ix := &wsSessionSummaryIndex{}
+	ix.reset(sessions)
+	return ix
 }
 
 // sessionUpsertDelta records the most recent single-session in-place mutation in upsertSession so reactive observers (badge count, notification retirement) can short-circuit in O(1) instead of rescanning all sessions. UI goroutine only.
 type sessionUpsertDelta struct {
-	seq            uint64
-	listPtr        *protocol.SessionSnapshot
-	listLen        int
-	idx            int
-	id             string
-	prevWSID       string
-	newWSID        string
-	prevParentID   string
-	newParentID    string
-	prevSideChatOf string
-	newSideChatOf  string
-	prevBadge      bool
-	newBadge       bool
-	prevRetireKind string
-	newRetireKind  string
-	workUnchanged  bool
+	seq              uint64
+	listPtr          *protocol.SessionSnapshot
+	listLen          int
+	idx              int
+	id               string
+	prevWSID         string
+	newWSID          string
+	prevParentID     string
+	newParentID      string
+	prevSideChatOf   string
+	newSideChatOf    string
+	prevBadge        bool
+	newBadge         bool
+	prevRetireKind   string
+	newRetireKind    string
+	workUnchanged    bool
+	summaryUnchanged bool
 }
 
 // badgeWSIndex caches non-archived, non-snoozed workspace indices for O(A) zero-alloc badge counting while Workspaces does not change and no snooze wakes, plus an O(1) fast path when a single session upserts in place without changing badge eligibility. UI goroutine only.

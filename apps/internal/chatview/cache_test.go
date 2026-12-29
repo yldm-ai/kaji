@@ -236,3 +236,81 @@ func TestProjectAndPhoneCacheConcurrentRace(t *testing.T) {
 func TestSameRowChecksEveryField(t *testing.T) {
 	fieldcheck.EveryField(t, sameRow)
 }
+
+func TestOpenTurnPrefixCacheParity(t *testing.T) {
+	// Single long open turn (>= 64 rows, settledLen == 0) to exercise the open-turn prefix cache.
+	rows := makeBenchChatRows(1, 120)
+	checkProject := func(label string, r []protocol.TimelineRow, d Display, open bool) {
+		t.Helper()
+		got := ProjectReading(r, d, open, nil, nil, nil)
+		want := uncachedProjectReading(r, d, open, nil, nil, nil)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: ProjectReading open-turn cache mismatch (got %d, want %d)", label, len(got), len(want))
+		}
+	}
+	checkPhone := func(label string, r []protocol.TimelineRow, open, working bool) {
+		t.Helper()
+		got := PhoneTurns(r, open, working, nil)
+		visible := viewRows(r)
+		var want []PhoneEntry
+		if len(visible) > 0 {
+			want = appendPhoneTurnsSlice(nil, nil, visible, protocol.TimelineRow{}.Timestamp, open, working, nil)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: PhoneTurns open-turn cache mismatch (got %d, want %d)", label, len(got), len(want))
+		}
+	}
+
+	// 1. Streaming assistant reply growth on the last row.
+	for i := range 5 {
+		rows[len(rows)-1].Item.Text = fmt.Sprintf("open reply token %d", i)
+		for _, d := range []Display{DisplayCollapseTurns, DisplayCollapseToolCalls, DisplayFull} {
+			checkProject(fmt.Sprintf("reply-%s-%d", d, i), rows, d, true)
+		}
+		checkPhone(fmt.Sprintf("phone-reply-%d", i), rows, true, true)
+		checkPhone(fmt.Sprintf("phone-reply-idle-%d", i), rows, true, false)
+	}
+
+	// 2. Streaming tool call output detail on the last row (before reply).
+	toolRows := slices.Clone(rows[:len(rows)-1])
+	last := &toolRows[len(toolRows)-1]
+	last.Item = protocol.TimelineItem{
+		Type:       protocol.TimelineToolCall,
+		TurnID:     last.Item.TurnID,
+		CallID:     "live-bash",
+		ToolName:   "Bash",
+		ToolStatus: protocol.ToolCallRunning,
+		Detail:     &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "go test"},
+	}
+	for i := range 4 {
+		last.Item.Detail = &protocol.ToolCallDetail{
+			Type:    protocol.ToolDetailShell,
+			Command: "go test",
+			Output:  fmt.Sprintf("line %d", i),
+		}
+		for _, d := range []Display{DisplayCollapseTurns, DisplayCollapseToolCalls, DisplayFull} {
+			checkProject(fmt.Sprintf("tool-lines-%s-%d", d, i), toolRows, d, true)
+		}
+		checkPhone(fmt.Sprintf("phone-tool-lines-%d", i), toolRows, true, true)
+	}
+
+	// 3. Appending a new step to the open turn.
+	extraStep := toolRows[len(toolRows)-1]
+	extraStep.Sequence++
+	extraStep.Item.CallID = "live-bash-2"
+	extraStep.Item.Detail = &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "go vet"}
+	grown := append(slices.Clone(toolRows), extraStep)
+	checkProject("step-append", grown, DisplayCollapseTurns, true)
+	checkPhone("phone-step-append", grown, true, true)
+
+	// 4. Mutating an earlier row inside the open-turn prefix must invalidate the cached prefix.
+	grown[10].Item.Text = "mid-turn mutation"
+	checkProject("mid-turn-mutation", grown, DisplayCollapseTurns, true)
+	checkPhone("phone-mid-turn-mutation", grown, true, true)
+
+	// 5. Shrinking below threshold or closing the turn.
+	checkProject("closed-turn", grown, DisplayCollapseTurns, false)
+	checkPhone("phone-closed-turn", grown, false, false)
+	checkProject("shrunk-turn", grown[:32], DisplayCollapseTurns, true)
+	checkPhone("phone-shrunk-turn", grown[:32], true, true)
+}

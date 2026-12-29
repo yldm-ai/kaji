@@ -360,7 +360,7 @@ func (s *AppState) clearSessionAttentionAsync(sessionID string) {
 // WorkspaceStateBucket returns the workspace's most urgent session state (protocol.Bucket*), tracked.
 func (s *AppState) WorkspaceStateBucket(workspaceID string) string {
 	if s.wsSessionSummary != nil {
-		if st, ok := s.wsSessionSummary.Get().byWS[workspaceID]; ok {
+		if st, ok := s.wsSessionSummary.Get().idx.byWS[workspaceID]; ok {
 			return st.bucket
 		}
 		return protocol.BucketDone
@@ -377,7 +377,7 @@ func (s *AppState) WorkspaceAttentionKind(w protocol.Workspace) AttentionKind {
 		if w.IsSnoozed(time.Now()) {
 			return AttentionSnoozed
 		}
-		if st, ok := s.wsSessionSummary.Get().byWS[w.ID]; ok {
+		if st, ok := s.wsSessionSummary.Get().idx.byWS[w.ID]; ok {
 			return st.kind
 		}
 		return AttentionIdle

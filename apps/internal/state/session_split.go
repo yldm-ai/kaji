@@ -98,6 +98,9 @@ func (s *AppState) Session(id string) *protocol.SessionSnapshot {
 	if id == "" {
 		return nil
 	}
+	if s.selectedSession != nil && id == s.SelectedSessionID.Get() {
+		return s.selectedSession.Get()
+	}
 	list := s.Sessions.Get()
 	if idx := s.sessionIdx.findSession(list, id); idx >= 0 {
 		cp := list[idx]

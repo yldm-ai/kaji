@@ -298,7 +298,10 @@ func newDocumentMenu(cx *core.Scope, app *state.AppState, compact func() bool) c
 func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core.Points) (core.Node, core.Node) {
 	colors := ui.ColorsOf(cx)
 	type strip struct{ visible, closed []protocol.SessionSnapshot }
-	var prevStrip strip
+	var (
+		prevStrip strip
+		hasPrev   bool
+	)
 	workspaceSessions := core.NewMemoFunc(cx, func() strip {
 		wsID := app.SelectedWorkspaceID.Get()
 		// Only fold chats reachable in the current navigator. Independent sessions and the active child's tab keep their menus and shortcuts.
@@ -320,65 +323,68 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 				}
 			}
 		}
-		var visBuf, closedBuf [16]int
-		visIdx, closedIdx := visBuf[:0], closedBuf[:0]
-		sessions := app.Sessions.Get()
-		for i := range sessions {
-			a := &sessions[i]
+		workbench := app.Workbench()
+		var (
+			visIdx, clsIdx int
+			changed        = !hasPrev
+			out            strip
+		)
+		materialize := func() {
+			if !changed {
+				changed = true
+				if visIdx > 0 {
+					out.visible = make([]protocol.SessionSnapshot, visIdx, max(visIdx+1, len(prevStrip.visible)))
+					copy(out.visible, prevStrip.visible[:visIdx])
+				}
+				if clsIdx > 0 {
+					out.closed = make([]protocol.SessionSnapshot, clsIdx, max(clsIdx+1, len(prevStrip.closed)))
+					copy(out.closed, prevStrip.closed[:clsIdx])
+				}
+			}
+		}
+		app.ForEachWorkspaceSession(wsID, func(a *protocol.SessionSnapshot) {
 			// Side chats open beside their parent and are listed under it, not as tabs.
 			// Keep an opened archive addressable until the reader leaves it.
-			if a.WorkspaceID != wsID || (a.Archived && !(app.Workbench() && a.ID == selected)) || a.SideChatOf != "" {
-				continue
+			if (a.Archived && !(workbench && a.ID == selected)) || a.SideChatOf != "" {
+				return
 			}
 			if folded[a.ID] {
-				continue
+				return
 			}
 			// Painters in their lead's own workspace are many. The canvas and their lead list them.
 			if lead := a.Labels[protocol.LabelCanvas]; lead != "" && lead != a.ID && a.ID != selected {
 				if l := app.Session(lead); l != nil && l.WorkspaceID == wsID {
-					continue
+					return
 				}
 			}
 			if app.SessionTabClosed(a.ID) {
-				closedIdx = append(closedIdx, i)
+				if !changed {
+					if clsIdx < len(prevStrip.closed) && state.EqualSessionSnapshot(prevStrip.closed[clsIdx], *a) {
+						clsIdx++
+						return
+					}
+					materialize()
+				}
+				out.closed = append(out.closed, *a)
 			} else {
-				visIdx = append(visIdx, i)
-			}
-		}
-		same := len(visIdx) == len(prevStrip.visible) && len(closedIdx) == len(prevStrip.closed)
-		if same {
-			for i, idx := range visIdx {
-				if !workspace.EqualSessionSnapshot(sessions[idx], prevStrip.visible[i]) {
-					same = false
-					break
+				if !changed {
+					if visIdx < len(prevStrip.visible) && state.EqualSessionSnapshot(prevStrip.visible[visIdx], *a) {
+						visIdx++
+						return
+					}
+					materialize()
 				}
+				out.visible = append(out.visible, *a)
 			}
-		}
-		if same {
-			for i, idx := range closedIdx {
-				if !workspace.EqualSessionSnapshot(sessions[idx], prevStrip.closed[i]) {
-					same = false
-					break
-				}
+		})
+		if !changed {
+			if visIdx == len(prevStrip.visible) && clsIdx == len(prevStrip.closed) {
+				return prevStrip
 			}
-		}
-		if same {
-			return prevStrip
-		}
-		var out strip
-		if len(visIdx) > 0 {
-			out.visible = make([]protocol.SessionSnapshot, len(visIdx))
-			for i, idx := range visIdx {
-				out.visible[i] = sessions[idx]
-			}
-		}
-		if len(closedIdx) > 0 {
-			out.closed = make([]protocol.SessionSnapshot, len(closedIdx))
-			for i, idx := range closedIdx {
-				out.closed[i] = sessions[idx]
-			}
+			materialize()
 		}
 		prevStrip = out
+		hasPrev = true
 		return out
 	}, func(a, b strip) bool {
 		sameSlice := func(x, y []protocol.SessionSnapshot) bool {
@@ -388,7 +394,7 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 			if len(x) == 0 || &x[0] == &y[0] {
 				return true
 			}
-			return slices.EqualFunc(x, y, workspace.EqualSessionSnapshot)
+			return slices.EqualFunc(x, y, state.EqualSessionSnapshot)
 		}
 		return sameSlice(a.visible, b.visible) && sameSlice(a.closed, b.closed)
 	})

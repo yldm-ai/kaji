@@ -673,41 +673,119 @@ func topSession(live map[string]protocol.SessionSnapshot, a protocol.SessionSnap
 	}
 }
 
+// topSessionIdx returns the index of the top-level session a belongs to among live, or idx when it is one.
+func topSessionIdx(sessions []protocol.SessionSnapshot, live map[string]int, idx int) int {
+	a := &sessions[idx]
+	if a.ParentSessionID == "" {
+		return idx
+	}
+	parentIdx, ok := live[a.ParentSessionID]
+	if !ok || parentIdx == idx {
+		return idx
+	}
+	// Fast path for depth-2 trees (common subagent case) without allocating a seen map.
+	cur := parentIdx
+	if sessions[cur].ParentSessionID == "" {
+		return cur
+	}
+	seen := make(map[int]struct{}, 4)
+	seen[idx] = struct{}{}
+	seen[cur] = struct{}{}
+	for {
+		p := sessions[cur].ParentSessionID
+		if p == "" {
+			return cur
+		}
+		next, ok := live[p]
+		if !ok {
+			return cur
+		}
+		if _, dup := seen[next]; dup {
+			return cur
+		}
+		seen[next] = struct{}{}
+		cur = next
+	}
+}
+
 // sessionsAttention collapses the live sessions of workspace wsID into its most urgent kind, the most recently active session on a tie. top is the top-level session the winner waits through, waiting the winner itself, and others the number of other top-level sessions that need the user.
 func sessionsAttention(sessions []protocol.SessionSnapshot, wsID string) (kind AttentionKind, top, waiting protocol.SessionSnapshot, others int) {
-	live := liveSessions(sessions, wsID)
-	if len(live) == 0 {
-		return AttentionIdle, top, waiting, 0
-	}
-	topOf := func(a protocol.SessionSnapshot) protocol.SessionSnapshot {
-		if a.ParentSessionID == "" {
-			return a
-		}
-		return topSession(live, a)
-	}
 	kind = AttentionIdle
-	var needing map[string]bool
-	for _, a := range sessions {
+	waitingIdx := -1
+	hasParent := false
+	needCount := 0
+	var needBuf [8]int
+	needIndices := needBuf[:0]
+	for i := range sessions {
+		a := &sessions[i]
 		if a.WorkspaceID != wsID || a.Archived {
 			continue
 		}
-		k := SessionAttention(a)
-		if k.NeedsUser() {
-			if needing == nil {
-				needing = make(map[string]bool, 4)
-			}
-			needing[topOf(a).ID] = true
+		if a.ParentSessionID != "" {
+			hasParent = true
 		}
-		if k < kind || (k == kind && k != AttentionIdle && a.UpdatedAt.After(waiting.UpdatedAt)) {
-			kind, waiting = k, a
+		k := sessionAttentionPtr(a)
+		if k.NeedsUser() {
+			needCount++
+			needIndices = append(needIndices, i)
+		}
+		if k < kind || (k == kind && k != AttentionIdle && a.UpdatedAt.After(sessions[waitingIdx].UpdatedAt)) {
+			kind = k
+			waitingIdx = i
 		}
 	}
-	if kind == AttentionIdle {
+	if kind == AttentionIdle || waitingIdx < 0 {
+		return AttentionIdle, top, waiting, 0
+	}
+	if !hasParent {
+		waiting = sessions[waitingIdx]
+		top = waiting
+		if needCount <= 1 {
+			return kind, top, waiting, 0
+		}
+		// Deduplicate by session ID without allocating a map for small counts.
+		unique := 0
+		hasTop := false
+		for j, idx := range needIndices {
+			id := sessions[idx].ID
+			dup := false
+			for prev := range j {
+				if sessions[needIndices[prev]].ID == id {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				unique++
+				if id == top.ID {
+					hasTop = true
+				}
+			}
+		}
+		others = unique
+		if hasTop {
+			others--
+		}
+		return kind, top, waiting, others
+	}
+	live := make(map[string]int, 8)
+	for i := range sessions {
+		a := &sessions[i]
+		if a.WorkspaceID == wsID && !a.Archived {
+			live[a.ID] = i
+		}
+	}
+	waiting = sessions[waitingIdx]
+	top = sessions[topSessionIdx(sessions, live, waitingIdx)]
+	if needCount == 0 {
 		return kind, top, waiting, 0
 	}
-	top = topOf(waiting)
+	needing := make(map[string]struct{}, needCount)
+	for _, idx := range needIndices {
+		needing[sessions[topSessionIdx(sessions, live, idx)].ID] = struct{}{}
+	}
 	others = len(needing)
-	if needing[top.ID] {
+	if _, ok := needing[top.ID]; ok {
 		others--
 	}
 	return kind, top, waiting, others

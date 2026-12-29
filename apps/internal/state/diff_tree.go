@@ -5,10 +5,29 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/protocol/diffrank"
 )
+
+type diffTreeScratch struct {
+	dirs      map[string]int
+	seen      map[string]struct{}
+	nodes     []*DiffTreeNode
+	keyOff    []int
+	parentIdx []int
+	childCnt  []int
+}
+
+var diffTreeScratchPool = sync.Pool{
+	New: func() any {
+		return &diffTreeScratch{
+			dirs: make(map[string]int, 128),
+			seen: make(map[string]struct{}, 256),
+		}
+	},
+}
 
 // DiffTreeNode is a folder or a changed file in the diff pane's file tree (t3code DiffFileTree).
 type DiffTreeNode struct {
@@ -33,31 +52,62 @@ func BuildDiffTree(files []protocol.CheckoutDiffFile) []*DiffTreeNode {
 	if len(files) == 0 {
 		return nil
 	}
+	sc := diffTreeScratchPool.Get().(*diffTreeScratch)
+	defer func() {
+		clear(sc.dirs)
+		clear(sc.seen)
+		clear(sc.nodes)
+		sc.nodes = sc.nodes[:0]
+		sc.keyOff = sc.keyOff[:0]
+		sc.parentIdx = sc.parentIdx[:0]
+		sc.childCnt = sc.childCnt[:0]
+		diffTreeScratchPool.Put(sc)
+	}()
+
 	// Allocate nodes in chunks instead of one heap allocation per file and directory.
 	nodeSlab := make([]DiffTreeNode, 0, len(files)+len(files)/2+2)
-	allocNode := func(n DiffTreeNode) *DiffTreeNode {
+	allocNode := func(n DiffTreeNode, parent int) (int, *DiffTreeNode) {
 		if len(nodeSlab) == cap(nodeSlab) {
 			nodeSlab = make([]DiffTreeNode, 0, cap(nodeSlab))
 		}
 		nodeSlab = append(nodeSlab, n)
-		return &nodeSlab[len(nodeSlab)-1]
+		ptr := &nodeSlab[len(nodeSlab)-1]
+		idx := len(sc.nodes)
+		sc.nodes = append(sc.nodes, ptr)
+		sc.parentIdx = append(sc.parentIdx, parent)
+		sc.childCnt = append(sc.childCnt, 0)
+		if parent >= 0 {
+			sc.childCnt[parent]++
+		}
+		return idx, ptr
 	}
-	root := allocNode(DiffTreeNode{Dir: true})
-	dirs := make(map[string]*DiffTreeNode, len(files)/2+2)
-	dirs[""] = root
-	var dirOf func(p string) *DiffTreeNode
-	dirOf = func(p string) *DiffTreeNode {
-		if d, ok := dirs[p]; ok {
-			return d
+	// Pack all "d:" + p and "f:" + p keys into one contiguous string slab.
+	var keyBuf strings.Builder
+	keyEst := 0
+	for i := range files {
+		keyEst += len(files[i].Path) + 4
+	}
+	keyBuf.Grow(keyEst + keyEst/2)
+
+	rootIdx, root := allocNode(DiffTreeNode{Dir: true}, -1)
+	sc.keyOff = append(sc.keyOff, 0)
+	dirs := sc.dirs
+	dirs[""] = rootIdx
+	var dirOf func(p string) int
+	dirOf = func(p string) int {
+		if idx, ok := dirs[p]; ok {
+			return idx
 		}
 		parent, name := path.Split(p)
-		d := allocNode(DiffTreeNode{Key: "d:" + p, Name: name, Path: p, Dir: true})
-		dirs[p] = d
-		up := dirOf(strings.TrimSuffix(parent, "/"))
-		up.Children = append(up.Children, d)
-		return d
+		upIdx := dirOf(strings.TrimSuffix(parent, "/"))
+		idx, _ := allocNode(DiffTreeNode{Name: name, Path: p, Dir: true}, upIdx)
+		sc.keyOff = append(sc.keyOff, keyBuf.Len())
+		keyBuf.WriteString("d:")
+		keyBuf.WriteString(p)
+		dirs[p] = idx
+		return idx
 	}
-	seen := make(map[string]struct{}, len(files))
+	seen := sc.seen
 	for i := range files {
 		f := &files[i]
 		p := strings.Trim(f.Path, "/")
@@ -69,8 +119,30 @@ func BuildDiffTree(files []protocol.CheckoutDiffFile) []*DiffTreeNode {
 		}
 		seen[p] = struct{}{}
 		parent, name := path.Split(p)
-		dir := dirOf(strings.TrimSuffix(parent, "/"))
-		dir.Children = append(dir.Children, allocNode(DiffTreeNode{Key: "f:" + p, Name: name, Path: p, Status: f.Status, Additions: f.Additions, Deletions: f.Deletions, Generated: f.Generated}))
+		dirIdx := dirOf(strings.TrimSuffix(parent, "/"))
+		allocNode(DiffTreeNode{Name: name, Path: p, Status: f.Status, Additions: f.Additions, Deletions: f.Deletions, Generated: f.Generated}, dirIdx)
+		sc.keyOff = append(sc.keyOff, keyBuf.Len())
+		keyBuf.WriteString("f:")
+		keyBuf.WriteString(p)
+	}
+	allKeys := keyBuf.String()
+	sc.keyOff = append(sc.keyOff, len(allKeys))
+	// Assign packed keys and carve every directory's Children slice from one contiguous slab.
+	totalChildren := len(sc.nodes) - 1
+	childSlab := make([]*DiffTreeNode, totalChildren)
+	off := 0
+	for i, n := range sc.nodes {
+		if i > 0 {
+			n.Key = allKeys[sc.keyOff[i]:sc.keyOff[i+1]]
+		}
+		if c := sc.childCnt[i]; c > 0 {
+			n.Children = childSlab[off : off : off+c]
+			off += c
+		}
+	}
+	for i := 1; i < len(sc.nodes); i++ {
+		p := sc.nodes[sc.parentIdx[i]]
+		p.Children = append(p.Children, sc.nodes[i])
 	}
 	var finish func(n *DiffTreeNode)
 	finish = func(n *DiffTreeNode) {
