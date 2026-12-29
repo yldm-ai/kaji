@@ -88,6 +88,16 @@ var forgeCLIInput = runForgeCLIInput
 // forgeCLIEnv keeps forge CLIs non-interactive and their output machine-readable.
 var forgeCLIEnv = []string{"GH_PROMPT_DISABLED=1", "GLAB_NO_PROMPT=1", "NO_COLOR=1", "GLAB_CHECK_UPDATE=false", "GH_NO_UPDATE_NOTIFIER=1", "TEA_NO_UPDATE_CHECK=1"}
 
+var forgeGitHubTokenPool interface {
+	Env(context.Context) []string
+	Report(context.Context, string, error) bool
+}
+
+func SetGitHubTokenPool(pool interface {
+	Env(context.Context) []string
+	Report(context.Context, string, error) bool
+}) { forgeGitHubTokenPool = pool }
+
 func runForgeCLI(ctx context.Context, cwd, bin string, args ...string) (string, error) {
 	return runForgeCLIInput(ctx, cwd, bin, nil, args...)
 }
@@ -122,26 +132,35 @@ func runForgeCLIInput(ctx context.Context, cwd, bin string, stdin []byte, args .
 		ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 	}
-	cmd := forgeCommand(ctx, path, args...)
-	cmd.Dir = cwd
-	cmd.Env = append(os.Environ(), forgeCLIEnv...)
-	if stdin != nil {
-		cmd.Stdin = bytes.NewReader(stdin)
-	}
-	stdout, stderr := gitbin.NewAnswer(maxForgeAnswer), &gitbin.Messages{}
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	if err := stdout.Err(runForgeCommand(ctx, cmd)); err != nil {
+	for attempt := 0; attempt < 8; attempt++ {
+		cmd := forgeCommand(ctx, path, args...)
+		cmd.Dir = cwd
+		cmd.Env = append(os.Environ(), forgeCLIEnv...)
+		if bin == "gh" && forgeGitHubTokenPool != nil {
+			cmd.Env = append(cmd.Env, forgeGitHubTokenPool.Env(ctx)...)
+		}
+		if stdin != nil {
+			cmd.Stdin = bytes.NewReader(stdin)
+		}
+		stdout, stderr := gitbin.NewAnswer(maxForgeAnswer), &gitbin.Messages{}
+		cmd.Stdout, cmd.Stderr = stdout, stderr
+		runErr := stdout.Err(runForgeCommand(ctx, cmd))
+		if runErr == nil {
+			return stdout.String(), nil
+		}
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = strings.TrimSpace(stdout.String())
 		}
-		if msg == "" || errors.Is(err, gitbin.ErrLongAnswer) {
-			msg = err.Error()
+		if msg == "" || errors.Is(runErr, gitbin.ErrLongAnswer) {
+			msg = runErr.Error()
 		}
-		return stdout.String(), fmt.Errorf("%s %s: %s", bin, redactForgeArgs(args), msg)
+		err := fmt.Errorf("%s %s: %s", bin, redactForgeArgs(args), msg)
+		if bin != "gh" || forgeGitHubTokenPool == nil || !forgeGitHubTokenPool.Report(ctx, msg, err) {
+			return stdout.String(), err
+		}
 	}
-	return stdout.String(), nil
+	return "", errors.New("GitHub token pool exhausted after rate-limit rotation")
 }
 
 // redactForgeArgs hides user-authored values (titles, bodies) so CLI failures surfaced to clients never echo them.

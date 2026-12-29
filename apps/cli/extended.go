@@ -58,6 +58,7 @@ func registerExtendedCommands(root *cobra.Command) {
 		daemoncmd.NewForwardCmd(),
 		projectcmd.NewMirrorCmd(),
 		toolcmd.NewSecretCmd(),
+		toolcmd.NewGitHubTokenCmd(),
 		toolcmd.NewPagesCmd(),
 		toolcmd.NewMcpCmd(),
 		toolcmd.NewRuleCmd(),

@@ -45,8 +45,12 @@ func (d *Daemon) newProjectImports() *projectImports {
 		o.WebURL, o.APIURL = g.WebURL, g.APIURL
 	}
 	gh := githubauth.New(o)
+	git.SetGitHubTokenPool(d.githubTokens)
 	d.git.GitHubURL = gh.WebURL()
 	d.git.GitHubToken = func(ctx context.Context) string {
+		if token := d.githubTokens.Token(ctx); token != "" {
+			return token
+		}
 		token, err := gh.Token(ctx)
 		if err != nil && !errors.Is(err, githubauth.ErrNotConnected) {
 			d.logger().Warn("the GitHub sign-in is not usable", "err", err)
