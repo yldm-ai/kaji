@@ -1,0 +1,101 @@
+# Cloud nodes
+
+Kaji can create virtual machines in your own account at AWS, Google Cloud, Azure, Alibaba Cloud, Tencent Cloud or Volcengine. Each one runs a Kaji daemon and joins the connected hosts, so placement can put work on it. After 30 minutes without work, the daemon that created it destroys it.
+
+```sh
+kaji cloud login aws                       # the daemon stores the credentials encrypted and never returns them
+kaji cloud pool enable                     # approve the machine types and the budget, once
+kaji run --on auto "Fix the login"         # creates a node when no host has room
+kaji cloud list                            # the budget, and what each node is doing and lacks
+kaji cloud destroy <node>
+```
+
+- Every [account](#several-cloud-accounts) has its own daily budget, 30 USD per UTC day by default (`daily_budget_usd`), and `kaji cloud list` shows what each one spends. A node you approve yourself has to fit into it for whole days. The budget counts list prices; traffic, what agents use at EveryAPI, and nodes without a price in USD are not in it. Disks and addresses count at AWS and Google Cloud only.
+- With the pool enabled, the daemon creates nodes by itself from what the budget has left, up to `cloud_pool.hourly_cap_usd` (3) per hour in all accounts together, and shares them between sessions. When the budget is used up it destroys idle nodes, and stops the others until the next day. `kaji cloud pool` shows every setting with its source, and `kaji daemon config set cloud.aws.daily_budget_usd 10` changes one. When `cloud_pool.accounts` is omitted, the pool uses only providers configured under `cloud`, preferring Google Cloud when both Google Cloud and AWS are configured, and leaves out one of which `cloud_pool.types` names no machine. When none remains it keeps the AWS default.
+- `kaji cloud create --repo owner/repo` creates a node now, `--exclusive` one that automatic placement keeps off, for heavy or untrusted work. If the pool does not cover it, the command shows its hourly price and asks. In a script, pass `--max-hourly "0.20 USD"`, or use `kaji cloud quote` and `kaji cloud approve`. Volcengine does not tell its price.
+- Google Cloud needs the Compute Engine and Cloud Billing APIs enabled in the project. Without the second one, prices are unknown.
+- At AWS and Google Cloud a node comes with EveryAPI, Claude Code, Codex, Antigravity, Pi, gh, git and the tools of the project's language; see [images](#images). `--repo` clones a repository there, and `--setup`, or `cloud_pool.setup_file` for every node, runs your shell script on the node before it takes work.
+- Each node with these tools gets an EveryAPI token of its own, made with the `everyapi` CLI that is signed in on the daemon's computer. The token works only from the node's address, spends at most 50 USD (`cloud.<provider>.everyapi_quota_usd`, 0 for none), ends after 90 days and is revoked with the node. Your account's sign-in never goes to a node.
+- A node takes work once at least one agent works on it (`cloud_pool.providers`, the four of EveryAPI by default), and is destroyed with the reason when none does. `kaji cloud list` shows what a ready node lacks.
+- For its GitHub repositories each node gets deploy keys of its own, which are removed with it. This needs `gh`, signed in on the daemon's computer with the right to administer them. A node gets them for the project of its work and for every repository that the work names, as `owner/repo` or by its address, if you have a project of the same owner on the daemon's computer. List private dependencies in `cloud_pool.projects`, which every node clones. Commits on a node carry the `user.name` and `user.email` of the daemon's computer, unless the setup script set others.
+- Nodes push with these keys. To let them open pull requests too, [create a GitHub App](https://github.com/settings/apps/new) with the repository permissions Pull requests: write and Contents: read (Checks, Actions and Commit statuses: read let a node follow its checks), install it on the repositories, and name it in `config.yaml` on the daemon's computer:
+
+  ```yaml
+  cloud_pool:
+    github_app:
+      id: 123456
+      key_file: /home/me/.config/kaji/github-app.pem # chmod 600
+  ```
+
+  `gh` on each node then has a token for the node's repositories only. It ends after an hour, the daemon replaces it before, and with it a node can neither merge nor push. The app's key stays on the daemon's computer.
+- A node has a disk of 100 GB. `kaji cloud create --disk` and `cloud_pool.disk_gb` choose another size for new nodes; at AWS and Google Cloud its price counts against the budget.
+- A node stays while it runs a session, script or terminal, has an active schedule, or holds changes, commits or stashes that exist nowhere else. Its session history is destroyed with it.
+- **Only a running daemon destroys its idle nodes.** While it is off, or cannot reach a node, the machine goes on costing money. `--idle never` turns the automatic destruction off.
+- SSH on the node is open to the internet and accepts only the daemon's key. Alibaba Cloud, Tencent Cloud and Volcengine use a security group of yours (`--security-group`), which has to allow port 22 from the daemon. Alibaba Cloud and Volcengine also need a `--subnet`.
+- Use credentials that may only manage virtual machines. Temporary AWS credentials are not supported.
+
+Region, machine type, allowed types, budget and images of each provider are set in `config.yaml` on the daemon's computer:
+
+```sh
+kaji daemon config set cloud.gcp.daily_budget_usd 50
+kaji daemon config set cloud.gcp.region europe-west4                         # default: asia-northeast1
+kaji daemon config set cloud.gcp.allowed_types '[e2-medium, n2-standard-8]'  # "*" allows every type
+kaji daemon config set cloud.gcp.image go                                    # for nodes whose project names no image
+kaji daemon config set cloud.gcp.everyapi_quota_usd 20                       # what the EveryAPI token of a node may spend
+```
+
+## Several cloud accounts
+
+A provider can have any number of named accounts beside its default one, each with its own credentials, region and daily budget. Commands call them `<provider>/<account>`:
+
+```sh
+kaji daemon config set cloud.gcp.accounts.work.daily_budget_usd 20      # adds the account
+kaji daemon config set cloud.gcp.accounts.work.region europe-west4
+kaji cloud login gcp/work < work-key.json
+kaji cloud create gcp/work --repo owner/repo
+kaji daemon config set cloud_pool.accounts '[gcp/work, gcp/private, aws]'
+kaji cloud pool                                                         # the accounts, types and budgets the pool uses
+```
+
+- A name has lower case letters, digits and dashes. An account takes every setting that it leaves out from its provider. Its daily budget is its own: without `daily_budget_usd` it is that of the provider, but at most 30 USD.
+- The pool creates each new node in the account of `cloud_pool.accounts` that has the most of today's budget left, and goes on with the next one when an account has no budget, credentials or machine. An account that you add to the list while the pool is on is used at once.
+- `cloud_pool.types` replaces the machine types of all providers, so it needs at least one for each provider in the list.
+- Budgets limit spending per day. Kaji does not know how much credit an account has left.
+- Images made with `build.sh` belong to one account. In another one a node starts from plain Ubuntu and installs the tools, unless `images` of that account names an image that it may read.
+- Before you remove an account from `config.yaml`, destroy its nodes and run `kaji cloud logout gcp/work`. Without its settings an account has a budget of 0.
+
+## Images
+
+An image is a layer: `base`, or `go`, `node`, `rust` or `python`, which add one language to it. `ubuntu` is plain Ubuntu without any tools. A node gets the first of these that is set:
+
+1. `--image` of `kaji cloud create` and `kaji cloud quote`
+2. `cloud.image` in the project's `kaji.yaml`
+3. `cloud.<provider>.image` in the daemon's `config.yaml`
+4. at AWS and Google Cloud, the language of the project by the files in its root folder, such as `go.mod`, and otherwise `base`; elsewhere `ubuntu`
+
+```yaml
+# kaji.yaml
+cloud:
+  image: go
+```
+
+The project is the one of `--repo`, or the one that `--project` names. The quote shows the image and why it was chosen.
+
+`packages/daemon/cloud/images/build.sh` makes the images in your own account, with the newest version of every tool. It needs [Packer](https://developer.hashicorp.com/packer), jq, and the `aws` or `gcloud` command signed in:
+
+```sh
+packages/daemon/cloud/images/build.sh aws                                    # all layers, in ap-northeast-1
+KAJI_IMAGE_PROJECT=my-project packages/daemon/cloud/images/build.sh gcp go   # base and go, in asia-northeast1
+packages/daemon/cloud/images/build.sh aws --check                            # only say which are outdated
+```
+
+It skips images that are current and keeps the two newest of each layer. The workflow `cloud-images.yml` runs it every day once its repository variables are set. Nodes start from the newest image called `kaji-<layer>-<arch>`: an image family at Google Cloud, the tag `kaji-image` at AWS, where every region has its own images. **Without such an image a node starts from plain Ubuntu and installs the same tools itself**, which takes some minutes longer. That also works at the other providers when you name a layer.
+
+Use other images by layer, for all regions or for one. `{arch}` becomes `amd64` or `arm64`:
+
+```sh
+kaji daemon config set cloud.aws.images '{go@ap-northeast-1: ami-0123456789abcdef0, cuda: my-cuda-image}'
+kaji daemon config set cloud.gcp.images '{go: "my-go-{arch}", cuda: projects/shared/global/images/family/cuda}'
+```
+
+At AWS an image is an ID or a value of the tag `kaji-image`. At Google Cloud it is a family in your project or `projects/PROJECT/global/images/[family/]NAME`. An image of your own has to be made from Ubuntu with cloud-init. Run `cloud-init clean` before you save it, and leave credentials out. The daemon's AWS credentials need `ec2:DescribeImages`.

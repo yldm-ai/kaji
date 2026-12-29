@@ -1,0 +1,140 @@
+# Several computers
+
+How the computers of a fleet share work, credentials and disk space. To connect one, see [Install and update](install.md#another-computer-over-ssh).
+
+## The control computer
+
+One computer of a fleet is the control computer. It places new work, runs the [control center](control-center.md#control-center), issues credentials and keeps a link to every host. The others run sessions, report to it and pass your questions on, so `kaji cluster load`, `kaji tasks` and `kaji control status` give the same answer everywhere.
+
+The first computer on which you add a host has the role. `kaji cluster load` names it, and one command moves it:
+
+```bash
+kaji control promote     # on the computer that is to have the role
+```
+
+If the control computer is gone, sessions go on and every other computer starts new work itself until you run that command on one of them or a [standby](#roles-cordon-and-drain) takes over. The former control computer steps down when it is back. The webhook, node credentials, cloud pools and `kaji rollout watch` are settings of one computer: set them up on the new one too.
+
+Every computer opens the whole fleet. An app or phone that is connected to one of them lists the sessions, approvals and hosts of all, and opens and answers them through that one, so it needs no way of its own to the others. It has the same rights on all of them: a device that may only look on the computer it is paired with may only look everywhere.
+
+The phone also keeps the fleet when the computer it is paired with goes away: it enters by another one, at any address where that one takes paired devices: at home, over Tailscale, or one you added in Settings. For that, at least one more computer has to take them: one that listens for other devices (`--listen 0.0.0.0:6767`), that is signed in with `kaji daemon tailscale login`, or that is on Tailscale already. There the daemon opens port 6767 on the computer's Tailscale address by itself, for encrypted connections of paired devices and nothing else; `kaji daemon config set tailnet_entry false` closes it. To revoke a device on one computer revokes it on all.
+
+## Automatic placement
+
+`kaji run --on auto` starts a session in a new worktree on the least loaded host of the fleet, which the control computer chooses. Labels say what a host is, and taints keep work off it that was not meant for it:
+
+```bash
+kaji daemon config set placement.labels gpu=yes,zone=home   # on the host; os and arch are always there
+kaji daemon config set placement.taints ci,team=web         # an empty value removes them
+kaji run --on auto --node-selector gpu=yes "Train the model"
+kaji run --on auto --toleration ci "Run the slow tests"
+kaji cluster load                                           # load and free slots of every host, and why the next one is next
+```
+
+- While no host has room, the work is queued on the daemon. `kaji tasks` lists it as `queued`, and it starts by itself once a host is ready, even if the command was stopped. Runs with `--image` or `--file` need the command until a host is chosen.
+- A host gets work only if it has every label the work selects, with the same value, and if the work tolerates each of its taints. `--toleration team` accepts the taint `team` with any value, and `--toleration '*'` accepts every taint.
+- Work that no host can match fails at once and says which label or taint is in the way. When a host that matches is only busy, the work waits for it for up to 30 seconds, up to 5 minutes while a host is held back by its CPU or has no free slot, or up to 30 minutes while a new [cloud node](cloud-nodes.md) starts.
+- While work waits, the command says for what. If the daemon is replaced by an update meanwhile, the command goes on with the new one.
+- Taints do not limit what you start on a host by choosing it yourself.
+- How many sessions a host can start is worked out from what is free now, whatever uses the rest, and what one session is expected to take: `placement.session_cores`, `placement.session_memory_gb` and `placement.session_disk_gb`. A host without a free slot gets no work, also when all others are full. One where nothing runs needs only half of the memory of a session to get its first. `placement.max_memory_percent` is 85 unless you set it, and more on a computer with over 53 GB, where 8 GB stay free. A load average above the number of cores leaves none.
+- A host without the project clones it first, with its own access to the repository. If it cannot, the work goes to the next host.
+
+## Roles, cordon and drain
+
+By default every host does both: it can be the control computer and it takes work. These commands change that for any host of the fleet, from any other one:
+
+```bash
+kaji cluster role server control               # takes no placed work at all, whatever the work tolerates
+kaji cluster role gpu-box worker              # never takes over as the control computer
+kaji cluster role server any                   # both again
+kaji cluster label gpu-box gpu=yes zone-      # add or change a label, remove zone
+kaji cluster taint gpu-box ci team=web slow-  # add taints, remove slow
+kaji cluster cordon nas                       # no new placed work; what runs there goes on
+kaji cluster drain nas                        # cordon, then wait until nothing runs there
+kaji cluster drain nas --move                 # also move idle sessions to other hosts
+kaji cluster uncordon nas
+```
+
+- To change another computer, the one you ask needs owner access to it. Without that, run the command on the computer itself.
+- The role and the cordon are separate: `uncordon` does not make a control host take work.
+- A swarm does not use a control host even if one of its tasks names it. What you start on a host by choosing it yourself still runs there.
+- `drain` never stops a session. With `--move`, sessions that cannot move, for example without a Git remote, are listed and stay.
+
+A standby takes over when the control computer is gone:
+
+```bash
+kaji cluster standby nas            # --off to end it
+```
+
+It does so after 3 minutes, and only if more than half of the computers of the fleet have lost the control computer and none of them still reaches it. That takes at least three computers; with two, use `kaji control promote`. The former control computer steps down when it is back. The settings of one computer named above do not move, so set them up on the standby too.
+
+## Credentials for connected hosts
+
+One command gives every connected host credentials of its own, now and whenever one joins. Run it once, on the [control computer](#the-control-computer), signed in there with `everyapi auth login` and `gh auth login`:
+
+```sh
+kaji host credentials enable --quota 50 --repo owner/repo
+kaji host add --ssh user@server --bootstrap --service      # nothing to sign in to there
+kaji host credentials                                      # who has what, until when; --all also lists what was revoked
+kaji host credentials disable                              # revokes everything
+```
+
+- **EveryAPI:** each host gets a token that spends at most the quota in 30 days and is then replaced. It can use models and cannot manage your account. The `everyapi` CLI and Claude Code are installed on a host that lacks them, unless `node_credentials.install_agents` is false.
+- **When a quota runs out:** the computer that issued the tokens, also those of [cloud nodes](cloud-nodes.md), looks every 5 minutes at what each has left, and every minute once one is low. At a quarter it sends `auth.quota_low`. From a tenth on, new sessions go to other hosts. At zero it sends `auth.quota_used`, and sessions on that host fail with "EveryAPI quota used up". Kaji never raises a quota and never replaces a used-up token before its 30 days are over. Raise it in your EveryAPI account, and the host gets its key back and takes work again.
+- **GitHub:** each host gets a deploy key per repository, for those named with `--repo` and for the projects it shares with this computer. The private key is made on the host and never leaves it. Hosts can clone and push but not open pull requests. Your `gh` account needs the right to administer the repositories.
+- **Anything else:** `node_credentials.tools` in `config.yaml` names a command that issues a credential, one that revokes it, and the file it goes to on the host. The commands get `KAJI_CREDENTIAL_NAME`, `KAJI_NODE_NAME` and `KAJI_EXPIRES_AT`:
+
+  ```yaml
+  node_credentials:
+    tools:
+      - {name: npm, issue: ./issue-npm-token, revoke: ./revoke-npm-token, file: .npmrc}
+  ```
+- Removing a host, on any computer of the fleet, revokes its credentials. So does an absence of 37 days. This computer has to run for that; until then an EveryAPI token still ends by its own expiry.
+- A host where somebody signed in to EveryAPI or GitHub keeps that sign-in and gets no other. Credentials only go over SSH, `wss://`, AnyTLS or Tailscale.
+- Sessions on a host run as the same user as Kaji, so they can read that host's credentials. The limits and the revocation are what bounds them.
+
+## Disk space
+
+The daemon removes what Kaji leaves on the disk and nothing needs any more: every 6 hours, and within a minute when a disk it uses has less than 15 GB free. Old daemon builds and build caches grow faster than that on a busy host, so it looks at those every 30 minutes, every 10 while the disk is low, and after each update of itself. None of this has to be set up: without a `gc` section in `config.yaml` the defaults below apply. A collection that an update interrupts is done again by the new daemon.
+
+| What goes | Setting | Default |
+| --- | --- | --- |
+| daemon builds and downloads other than the current and the previous one | | always |
+| worktrees and branches of merged pull requests | `auto_archive_on_merge` | on |
+| worktrees of workspaces archived this many days ago, on a low disk an hour ago | `gc.archived_worktree_days` | 7 |
+| the least recently used part of the Go build and test cache (wherever `GOCACHE` or `go env -w` puts it) and of the golangci-lint cache, when one is larger than this or than a quarter of its disk | `gc.build_cache_max_gb` | 20 |
+| temporary files that Kaji and Go builds left behind this many hours ago | `gc.temp_hours` | 24 |
+
+```bash
+kaji-cli gc --dry-run                                  # what would go, and which worktrees stay and why
+kaji-cli gc                                            # now
+kaji-cli daemon status                                 # what was freed last and in total, and when it runs next
+kaji-cli daemon config set gc.build_cache_max_gb 10    # 0 leaves the caches alone; 0 also switches off the days and the hours
+kaji-cli daemon config set gc.low_disk_gb 30           # 0 for no collection on a low disk
+kaji-cli daemon config set gc.interval_hours 12
+kaji-cli daemon config set gc.auto false               # only on request
+```
+
+When a pull request is merged, the daemon archives its workspace with the sessions in it and removes the worktree and the branch, usually within a minute and without waiting for the schedule. While a session or a terminal is at work there it waits until an hour after that. When unsaved work keeps the worktree, `kaji-cli daemon status` and the event `worktree.cleanup` say which, and the worktree goes by itself about an hour after the work is dealt with. `kaji-cli daemon config set auto_archive_on_merge false` switches this off.
+
+A worktree stays when it has uncommitted changes, commits that are nowhere else or were made after the merge, ignored files that only exist there, an open pull request, or a session, terminal or setup at work, when its workspace is pinned, and when workspace cleanup is off for its project. Its branch stays unless its work is in the base branch. A build that a process still runs from stays too, and so does a newer one that the daemon may be about to switch to. On a low disk the caches shrink below their limit until half as much again as `gc.low_disk_gb` is free, down to what was used in the last 10 minutes, or in the last two hours while a build runs. Otherwise they always keep what was used in the last two hours, so a host that builds a lot within that time has larger caches than the limit, and `kaji-cli gc --dry-run` says by how much.
+
+## Finished sessions
+
+`kaji-cli ls`, the status page and the control page say for each session what it is waiting for:
+
+| State | The session |
+| --- | --- |
+| `running` | works on a turn |
+| `needs_input` | asked a question or for a permission |
+| `waiting_input` | goes on only when you say so: it has no message yet, its goal is paused or blocked, it stopped at a limit, or it proposed a move or a project rule |
+| `waiting`, `waiting_reset` | goes on by itself, after its subagents, a lock, a later message or the reset of a usage limit |
+| `failed` | ended its turn with an error |
+| `done`, `closed` | has nothing left to do, and is left out of the counts of active sessions |
+| `archived` | is out of the list; `kaji-cli search` still finds it |
+
+A session that has been done for 24 hours is archived. One with uncommitted changes, commits on no remote, an open pull request or an unmerged branch stays, and the list says why, as in `done, kept: 2 commits on no remote`. Pinned and snoozed workspaces, side chats, bots and sessions that a schedule or another session comes back to are left alone.
+
+```bash
+kaji-cli daemon config set archive_finished_after 3d    # another time; off for never
+kaji-cli session archive --undo <session-id>            # brings one back; so does a message to it
+```

@@ -1,0 +1,121 @@
+# Development
+
+Use the Go version in [go.work](../go.work) and run these commands from the repository root. Building the desktop app from source requires read access to two private modules, `github.com/nsgo-dev/nsgo-voice` for local voice and `github.com/nsgo-dev/nsgo-office` for the pages of PDF and Office documents. Go finds the second under its module path, `github.com/oneo-dev/nsgo-office`. The [desktop installers](install.md#downloads) already include both.
+
+Versions of builds made with `make` count from the newest release tag: `0.1.0.3-dev.11` is the eleventh commit after `v0.1.0.2`. Run `git fetch --tags` first to get new tags.
+
+```sh
+# Build bin/kaji and launch the native app with the local CLI
+make dev
+
+# Run in the browser (WebAssembly)
+make dev-web
+
+# Run the phone's app on an iOS simulator or device (needs Xcode)
+make dev-phone
+
+# Run Go tests with a real local CLI for managed daemon scenarios
+make cli
+KAJI_CLI_PATH="$PWD/bin/kaji" make test
+
+# Run headless NSGo app and UI tests with the CLI built above
+KAJI_CLI_PATH="$PWD/bin/kaji" make test-app
+
+# Run tests in a real native macOS window
+go tool nsgo test -target macos -timeout 60m apps/ade
+
+# Check all configured targets
+make check
+
+# Run the standalone daemon / CLI
+go run ./apps/cli daemon run
+go run ./apps/cli run --provider demo "Summarize this repository"
+```
+
+## Tests and releases
+
+**A merge to `main` starts no tests and no release on GitHub.** Pull requests start no tests either; they only get a `conflict` label while they do not merge. Run the tests that cover your change before you merge, on your computer with the commands above or on GitHub:
+
+```sh
+gh workflow run ci.yml --ref <branch>      # backend, CLI, Docker image and stage companion; on main also the desktop app
+gh workflow run site.yml --ref <branch>    # website; with -f deploy=true on main it is also deployed
+```
+
+New versions reach daemons in one of two ways, and somebody starts both:
+
+- **A local build** goes to your own computers with [`kaji rollout`](#rolling-out-merges-without-ci). It builds on your computer and can upload the build to a Cloudflare R2 bucket, from which the hosts download it. No GitHub workflow runs.
+- **A GitHub release** goes to everybody. Start it by hand:
+
+  ```sh
+  gh workflow run release-on-main.yml
+  ```
+
+  It tags the newest commit of `main` and starts `backend-release.yml` on the tag to build, sign, notarize and publish it. Releases are published one at a time and in order. Standalone daemons that run an official release [replace themselves](install.md#standalone-daemons) with the new version.
+
+A release builds the `kaji-cli` commands for macOS and Linux. With the repository variable `KAJI_DESKTOP_TARGETS` it builds the desktop app for macOS and Linux as well, and installed apps then offer the new version:
+
+```sh
+gh variable set KAJI_DESKTOP_TARGETS --body macos_arm64,linux_x64,linux_arm64   # all desktop apps
+gh variable delete KAJI_DESKTOP_TARGETS                                      # none
+```
+
+A Mac can also leave the Linux packages to a Linux computer, which gets no key. Build the same commit and version there with `nsgo build -channel direct -target linux_x64,linux_arm64`. Copy its packages into the folder of the Mac's build, and its `nsgo-update.yaml` too, as `linux.yaml`. Then add them to the signed list:
+
+```sh
+nsgo sign updates -o nsgo-update.yaml -app dev.yldm.kaji -version 0.2.1.120 linux.yaml && rm linux.yaml
+```
+
+It is all of them or none, because the signed list of a release names the packages of all. When they are not built, the installers of the release before are attached to the new release again, so downloads and the update check of installed apps go on working.
+
+When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
+
+A change that raises `MinProtocolVersion` shuts out the apps, tools and daemons of earlier releases, so it also needs a new MAJOR.MINOR.PATCH in `apps/ade/nsgo.yaml` and `apps/companion/nsgo.yaml`; the release is refused otherwise. Standalone daemons do not install such a release by themselves. Install it on all your devices together.
+
+## Rolling out merges without CI
+
+If you develop Kaji, `kaji rollout` brings every merge to your computers without waiting for CI:
+
+```sh
+kaji rollout watch --repo ~/src/kaji   # roll out what is merged from now on, until you stop it
+kaji rollout now --repo ~/src/kaji     # roll out the newest commit once, also when it failed before
+kaji rollout status                    # the last rollout and what each host runs
+```
+
+`watch` looks at `main` of the remote `origin` every 30 seconds; the checkout itself is not touched. It needs git, Go and the local daemon, and for each new commit it does this:
+
+1. It starts right away on the newest commit, or waits when `--quiet-period` is set, capped by `--max-wait` (default 2 minutes) even if merges keep coming.
+2. It builds the `kaji` command for the platforms that this computer and your hosts have, and starts the one for this computer in an empty home. A commit that does not build or start reaches no host. A build that becomes a release of Kaji also has to pass `go vet` and the tests of the backend and the CLI, which run at the same time in a separate clone with an empty home. They are left out when nothing they reach changed since they last passed, for example when a merge only changes the desktop app. `kaji rollout watch` logs how long the builds and the tests took. Neither starts while the disk has less than 12 GB free (`--min-free`): the rollout waits and says so in its log.
+3. When you chose R2 or a repository for development builds as the target (see below), it uploads the build, because the hosts download it from there. An upload that fails is tried again every minute, and no host is touched before it worked.
+4. It gives the build to one host after the other, the local daemon first, until one has run it and stayed healthy for 30 seconds (`--soak`). Then all other hosts that you added over SSH get it at the same time. The daemon there replaces itself as described above. While every host is busy or out of reach, nothing goes out, and the log says so.
+5. When a daemon does not start, crashes or stops answering, its host goes back to the previous version, and the rollout stops. The remaining hosts keep what they have until the next merge or `kaji rollout now`. A host that already has the build keeps it.
+6. A build that becomes a release of Kaji is uploaded to GitHub now, after it worked on the hosts. The Mac and Linux platforms that no host has are built only then. The next merge does not wait for that.
+
+A host that is busy or out of reach is tried again every minute. Kaji is found in `~/.kaji/bin`, as a service, on the `PATH` or in `~/.local/bin`, and the home of the daemon that runs there is used. Hosts that were not added over SSH, have no Kaji, are managed by the desktop app or are pinned with `kaji daemon swap` (unless you pass `--replace-pinned`) are left alone; `kaji rollout status` says why. Desktop apps are not built.
+
+To choose the platforms yourself, set `rollout.platforms` or pass `--platforms linux/amd64,darwin/arm64`; `darwin/arm64`, `darwin/amd64`, `linux/amd64` and `linux/arm64` can be built. While a host never told which platform it has, all four are built.
+
+By default each host receives the build over its SSH connection, and nobody else gets it. To let the hosts download it from a bucket, or to publish it, choose a target. `--target ssh`, `r2`, `github` or `release` overrides the setting for one command:
+
+```sh
+# A Cloudflare R2 bucket. It can stay private.
+kaji daemon config set rollout.target r2
+kaji daemon config set rollout.r2.endpoint "https://$ACCOUNT_ID.r2.cloudflarestorage.com"
+kaji daemon config set rollout.r2.bucket kaji-builds
+export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...   # an R2 API token with "Object Read & Write"
+kaji rollout watch --repo ~/src/kaji
+
+# The next GitHub release of Kaji, here for one rollout by hand
+kaji rollout now --repo ~/src/kaji --target github
+
+# The same, and refuse to publish without the key that lets all users' daemons update
+export NSGO_UPDATES_KEY=...   # the key that signs releases
+kaji rollout now --repo ~/src/kaji --target release
+```
+
+- **R2**: the credentials are read from the environment or from the profile `AWS_PROFILE` names, never from Kaji's configuration. The builds are in the folder `kaji-rollout`, or `rollout.r2.prefix`.
+- **GitHub**: it uses the sign-in of `gh`, or `GH_TOKEN`. When you follow `yldm-ai/kaji`, each build is its next release, as described under Release, but the signing key is optional. **Without `NSGO_UPDATES_KEY` the release is the latest one and yet not signed**: your hosts get it from the computer that runs the rollout, other daemons report an update that they cannot install, and a computer that runs it cannot install Kaji over SSH on a host of another platform. When you follow a fork, or `rollout.github.repo` names another repository, each build is a development build there, in a prerelease with a tag that starts with `kaji-rollout-`.
+- **Release**: the build gets the next version number, such as `v0.2.0.171`, and is signed like a release of the workflow. The hosts receive it over SSH from the computer that built it, not from GitHub. Once at least one host runs it and none failed, it is uploaded, first as a prerelease `vX.Y.Z.BUILD`, which no updater sees, and becomes the latest release when all files are there. From then on **every daemon with automatic updates installs it**, also those of other users and the hosts that were busy or out of reach. The upload runs in the background: while it is slow or GitHub is out of reach, the hosts still get every merge, and it is tried again until it works. Versions that were replaced in the meantime are left out on GitHub. A build that fails on a host is never uploaded. A number that a host was offered is not used again. It needs a Mac or Linux computer, `gh`, write access to `yldm-ai/kaji` and the signing key. The desktop installer is that of the release before, and the commands for macOS are not signed with a Developer ID, so macOS may ask for permissions again.
+- With R2, or with GitHub for development builds, the hosts need `curl` or `wget` and no credentials: `kaji rollout` tells each host over SSH to download the build, with a link that expires. The host runs only a file with the SHA-256 it was told over SSH, so write access to the bucket or the release is not enough to change what it runs.
+- The local daemon takes the build from the disk. The newest three builds stay at the target, and nothing else there is removed. Official releases all stay.
+
+The source, the last three builds and the state are in `rollouts` in the Kaji home; `--dir` puts them on another disk. Pass the same `--dir` to all three commands. A rolled-out build does not update itself to releases, unless it is a release: to return to them, install a release that is as new or newer.

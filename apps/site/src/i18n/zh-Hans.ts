@@ -14,7 +14,7 @@ export const zhHans: Messages = {
         "Kaji 对 Claude Code、Codex、OpenCode、Cursor、Gemini CLI、Kimi、Pi 和 Oh My Pi 分别支持哪些功能，以及还能添加哪些智能体。",
     },
     skyport: {
-      title: "星港：Kaji 里的 3D 园区",
+      title: "星港：Kaji Studio 的 3D 园区",
       description: "在 3D 园区里走走，园区里的角色代表你的智能体。写好委托，派团队开工，再验收他们交回的成果。",
     },
     cli: {
@@ -64,7 +64,7 @@ export const zhHans: Messages = {
       download: "下载 {platform} 版",
       downloadAny: "下载 Kaji",
       platforms: "支持 macOS 和 Linux",
-      imageAlt: "Kaji 工作区，包含智能体对话、项目文件和工具栏",
+      imageAlt: "Kaji 工作区，包含会话列表、智能体对话和项目文件",
     },
     agents: {
       title: "直接用你\u200b现有的智能体",
@@ -124,9 +124,8 @@ export const zhHans: Messages = {
     },
     skyport: {
       title: "你的团队\u200b住在一座城里",
-      text: "星港是 Kaji 里的 3D 园区。写好委托、选好团队后，智能体开始干活，你会看到代表它们的角色坐在工位上。",
+      text: "星港是 Kaji Studio 的 3D 园区，Kaji Studio 是独立的 macOS 应用。写好委托、选好团队后，智能体开始干活，你会看到代表它们的角色坐在工位上。",
       more: "去星港看看",
-      imageAlt: "三个角色在星门广场等候，街道尽头是摩天轮",
     },
     closing: {
       title: "先用演示智能体\u200b试试",
@@ -164,7 +163,7 @@ export const zhHans: Messages = {
   },
   skyport: {
     title: "到星港\u200b见见你的智能体",
-    lead: "星港是桌面应用里的 3D 园区。在这里打开的项目、机器人和工具，就是你在 Kaji 其他界面里用的那些。",
+    lead: "星港是 Kaji Studio 的 3D 园区，Kaji Studio 是独立的 macOS 应用。在这里打开的项目、机器人和工具，和 Kaji 桌面应用里的是同一套。",
     gateAlt: "星门广场上的米拉、肯和露娜",
     steps: {
       title: "派团队开工",
@@ -187,7 +186,7 @@ export const zhHans: Messages = {
       waterfront: "城市水岸",
       waterfrontText: "沿着商店一路走到摩天轮。",
     },
-    skip: "更喜欢普通界面？去信号站找 Aya，选择“启动时打开主机工具”，Kaji 下次启动就会直接打开它。",
+    skip: "不需要 3D 世界？用 Kaji 桌面应用就行，项目、机器人和工具都一样，支持 macOS 和 Linux。",
     models: "查看 3D 模型",
   },
   cli: {
@@ -223,6 +222,8 @@ export const zhHans: Messages = {
       profile: "把指令、模型和 MCP 服务器存成配置，供新会话使用。",
       import: "把智能体自带工具里的对话导入 Kaji。",
       search: "按文字或涉及的文件查找以前的对话。",
+      prompt: "保存带填空项的提示词，随时发给会话。",
+      pages: "把对话里的可视化内容分享成公开网页，期限由你定。",
       usage: "查看每个账号还剩多少配额。",
       provider: "安装、更新和检查这台电脑上的智能体。",
       checkout: "在工作区里暂存、提交、拉取和推送，也能用在另一台电脑上。",
@@ -235,6 +236,7 @@ export const zhHans: Messages = {
       workspace: "管理会话工作用的文件夹和 worktree。",
       board: "用卡片规划任务，每张卡片会启动自己的会话。",
       file: "列出、查看、上传和下载工作区里的文件。",
+      video: "读出视频或录音里说的话，并截取画面。",
       terminal: "创建终端，并向终端发送按键。",
       script: "启动和停止项目的开发服务器和脚本。",
       secret: "保存密钥，以环境变量的形式提供给会话。",
@@ -248,11 +250,14 @@ export const zhHans: Messages = {
       bot: "创建和管理机器人，它们会记住做过的工作。",
       studio: "给工作室团队派任务，验收成果。",
       arena: "让几个智能体做同一个任务，留下最好的结果。",
+      swarm: "跟踪分头做同一个大任务的会话，给它们发消息。",
       skill: "安装技能，教智能体如何协作。",
       host: "添加其他运行 Kaji 的电脑。",
       machine: "查看一台电脑的负载、磁盘占用和正在使用的端口。",
       cloud: "在你的云账号的主机上运行工作。",
       control: "查看所有已连接电脑上的会话。",
+      tasks: "查看所有电脑上的任务，包括状态和经过。",
+      cluster: "决定哪些电脑接新任务，关机前先把任务挪走。",
       tailscale: "把 Kaji 接入你的 Tailscale 网络。",
       forward: "在本机使用另一台电脑的端口。",
       mirror: "远程会话工作时，把它的文件复制到本地检出。",

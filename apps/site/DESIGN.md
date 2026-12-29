@@ -1,6 +1,6 @@
 # Kaji website design system
 
-The language is adapted from the Gamma analysis in [awesome-design-md](https://github.com/VoltAgent/awesome-design-md) (analysis by getdesign.md, https://getdesign.md/license): a page reads as one trip through a sky, from a starry night through daylight to dusk. It fits Kaji because Skyport, the world inside the app, already uses navy star charts and gold compasses. Only the language is borrowed. Logos, artwork and copy are Kaji's own.
+The language is adapted from the Gamma analysis in [awesome-design-md](https://github.com/VoltAgent/awesome-design-md) (analysis by getdesign.md, https://getdesign.md/license): a page reads as one trip through a sky, from a starry night through daylight to dusk. It fits Kaji because Skyport, the world of Kaji Studio, already uses navy star charts and gold compasses. Only the language is borrowed. Logos, artwork and copy are Kaji's own.
 
 ## Colour
 
@@ -29,12 +29,12 @@ Both fonts are self-hosted through Fontsource (SIL Open Font License).
 ## Shape and depth
 
 - Every button is a pill, 40–52px tall. White pill on night, royal pill on day.
-- Product images use `Shot` with `rounded-xl sm:rounded-2xl`, and `shadow-day` on light bands or `shadow-frame` on night bands. Both shadows include the hairline ring. The Star Gate picture is full-bleed and has no frame.
+- Product images use `Shot` with `rounded-xl sm:rounded-2xl`, and `shadow-day` on light bands or `shadow-frame` on night bands. Both shadows include the hairline ring. The Star Gate picture on the Skyport page is full-bleed and has no frame.
 - Bands are full width and flat. Dividers are hairlines.
 
 ## Product images
 
-Images are real captures from Kaji's UI scenarios with demo data. Do not draw imitations of the interface. Capture them again when the interface changes, run `scripts/shots.sh`.
+Images are real captures from Kaji's UI scenarios with demo data. They show the desktop app without the skin of Kaji Studio; only the Skyport page, which is about Studio, shows Studio. Do not draw imitations of the interface. Capture them again when the interface changes, run `scripts/shots.sh`.
 
 ## Motion
 
