@@ -127,6 +127,22 @@ func TestCloudNodeJoinsPlacement(t *testing.T) {
 	if err := owner.cl.CloudDestroy(ctx, protocol.CloudDestroyRequest{NodeID: "builder"}); err == nil || !strings.Contains(err.Error(), "working") {
 		t.Fatalf("a working node was destroyed: %v", err)
 	}
+	// A node that is up but does not answer loses its tasks after a while.
+	list, err := d.fleetHosts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := waitTask(t, d, resp.Session.ID, "the task on the node", hasStatus(protocol.TaskRunning))
+	now := time.Now()
+	d.tasks.syncMu.Lock()
+	d.tasks.hosts[node.HostID].offlineSince = now
+	d.tasks.syncMu.Unlock()
+	if why := d.tasks.lostBecause(task, list, now.Add(taskLostAfter-time.Second)); why != "" {
+		t.Errorf("lost too early: %s", why)
+	}
+	if why := d.tasks.lostBecause(task, list, now.Add(taskLostAfter)); !strings.Contains(why, "builder has not answered since") {
+		t.Errorf("not lost: %q", why)
+	}
 	if err := owner.cl.CloudDestroy(ctx, protocol.CloudDestroyRequest{NodeID: "builder", Force: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -137,6 +153,10 @@ func TestCloudNodeJoinsPlacement(t *testing.T) {
 	hosts, err := owner.cl.ListHubHosts(ctx)
 	if err != nil || len(hosts) != 0 || provider.running {
 		t.Fatalf("hosts = %+v %v, machine running = %v", hosts, err, provider.running)
+	}
+	d.tasks.settleLost(time.Now())
+	if r := ledgerTask(t, d, resp.Session.ID); r.Status != protocol.TaskArchived || !strings.Contains(r.Failure, "is gone") {
+		t.Errorf("the task of the destroyed node: %+v", r)
 	}
 }
 
