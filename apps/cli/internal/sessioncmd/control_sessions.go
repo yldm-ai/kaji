@@ -83,12 +83,12 @@ func printSessionReports(list []protocol.ControlSessionReport) {
 		if len(r.PullRequests) > 0 {
 			pr = pullText(r.PullRequests[0])
 		}
-		rows = append(rows, []string{r.SessionID, cmdutil.OrDash(cmdutil.OneLine(r.Title, 40)), host, r.State, phase, cmdutil.OrDash(r.ProgressText()), agoText(r.ProgressAgeSeconds), pr})
+		rows = append(rows, []string{r.SessionID, cmdutil.OrDash(cmdutil.OneLine(r.Title, 40)), host, r.State, phase, cmdutil.OrDash(r.ProgressText()), agoText(r.ProgressAgeSeconds), pr, cmdutil.OrDash(r.Work.Plain())})
 		if len(r.Needs) > 0 || r.Stuck != nil || r.State == protocol.HookStateFailed {
 			notes = append(notes, r.SessionID+": "+r.Summary)
 		}
 	}
-	cmdutil.PrintTable([]string{"SESSION", "TITLE", "HOST", "STATE", "PHASE", "PROGRESS", "LAST PROGRESS", "PULL REQUEST"}, rows)
+	cmdutil.PrintTable([]string{"SESSION", "TITLE", "HOST", "STATE", "PHASE", "PROGRESS", "LAST PROGRESS", "PULL REQUEST", "WORK"}, rows)
 	if len(notes) > 0 {
 		fmt.Println("\nNeeds attention:")
 		for _, n := range notes {
@@ -180,6 +180,10 @@ func printSessionReport(r protocol.ControlSessionReport) {
 	if r.Tests != nil {
 		line("Tests", r.Tests.Plain())
 	}
+	if r.Work != nil && r.Work.Last != nil {
+		line("Last turn", r.Work.Last.Plain())
+	}
+	line("Work", r.Work.Plain())
 	line("Error", r.Error)
 	line("Incomplete", r.Incomplete)
 }

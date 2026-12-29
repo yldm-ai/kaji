@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
@@ -31,6 +32,8 @@ type usageLimitState struct {
 	windows []protocol.UsageMetric
 	// spend is what the running turn reported so far (see usage_record.go).
 	spend turnSpend
+	// calls counts the tool calls of the running turn, which its sink adds to; nil until the turn has one.
+	calls *atomic.Int64
 	// timer fires the armed continuation.
 	timer *time.Timer
 	// waiters hear whether the armed continuation started a turn (true) or was dropped (false).
@@ -202,7 +205,7 @@ func untilUsageResume(lim *protocol.SessionUsageLimit) time.Duration {
 func (la *liveSession) beginTurnUsageLocked() {
 	la.usage.output = false
 	la.usage.windows = nil
-	la.usage.spend = turnSpend{}
+	la.usage.spend, la.usage.calls = turnSpend{}, nil
 	la.snap.UsageLimit = nil
 	la.usage.settle(false)
 }

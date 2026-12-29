@@ -7571,6 +7571,18 @@ chatTurnTokens:
   message: "トークン: 入力 {read}、出力 {written}"
 chatTurnCost:
   message: "費用: {cost}"
+chatTurnTools:
+  message: "{count, plural, other {ツール#回}}"
+chatTurnRate:
+  message: "{rate} トークン/秒"
+chatTurnToolCalls:
+  message: "ツール呼び出し: {count}回"
+chatTurnRateDetail:
+  message: "1秒あたりの出力（ツールと待ち時間を含む）: {rate} トークン"
+chatSessionWork:
+  message: "セッション全体: {summary}"
+chatSessionWorkPartial:
+  message: "セッション全体（最低）: {summary}"
 chatJumpToLatest:
   message: 最新へ移動
 chatUnreadLine:
@@ -10235,6 +10247,14 @@ phThreadTokensOf:
   message: "入力 {input}、出力 {output}"
 phThreadCost:
   message: "費用"
+phThreadToolCalls:
+  message: "ツール呼び出し"
+phThreadRate:
+  message: "1秒あたりのトークン"
+phThreadSessionWork:
+  message: "セッション全体"
+phThreadAtLeast:
+  message: "最低 {summary}"
 phThreadYourMessages:
   message: "自分のメッセージ"
 phThreadDetails:

@@ -386,6 +386,7 @@ func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		equalDeepPtr(a.Progress, b.Progress) &&
 		slices.Equal(a.FilesBeforeRewind, b.FilesBeforeRewind) &&
 		a.WorkFolder == b.WorkFolder &&
+		a.Work.Equal(b.Work) &&
 		equalDeepPtr(a.Finish, b.Finish) &&
 		companydata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes)
 }
@@ -694,6 +695,7 @@ func EqualTimelineItem(a, b protocol.TimelineItem) bool {
 		a.EndCheckpointRef == b.EndCheckpointRef &&
 		companydata.EqualPtr(a.TurnDiff, b.TurnDiff) &&
 		a.TurnDurationMs == b.TurnDurationMs &&
+		a.TurnToolCalls == b.TurnToolCalls &&
 		a.TurnModel == b.TurnModel &&
 		companydata.EqualPtr(a.TurnUsage, b.TurnUsage) &&
 		a.Streaming == b.Streaming &&

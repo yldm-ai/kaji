@@ -113,6 +113,9 @@ type ControlSessionReport struct {
 	Tests        *SessionTestResults         `json:"tests,omitempty"`
 	Git          *ControlSessionGit          `json:"git,omitempty"`
 
+	// Work sums up what the finished turns took. An offline host's sessions have none.
+	Work *SessionWork `json:"work,omitempty"`
+
 	// Error is why the last turn failed.
 	Error string        `json:"error,omitempty"`
 	Stuck *ControlStuck `json:"stuck,omitempty"`

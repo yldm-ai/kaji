@@ -596,14 +596,14 @@ func printSessionList(sessions []protocol.SessionSnapshot, all bool) {
 		}
 		rows := make([][]string, 0, len(sessions))
 		for _, a := range sessions {
-			row := []string{a.ID, stateLabel(a), cmdutil.OrDash(activityLabels[a.Activity]), a.Provider, cmdutil.OrDash(a.Model), cmdutil.OrDash(a.Title), cmdutil.OrDash(cmdutil.FirstNonEmpty(turnElapsed(a), waitingLabel(a.WaitingOn)))}
+			row := []string{a.ID, stateLabel(a), cmdutil.OrDash(activityLabels[a.Activity]), a.Provider, cmdutil.OrDash(a.Model), cmdutil.OrDash(a.Title), cmdutil.OrDash(cmdutil.FirstNonEmpty(turnElapsed(a), waitingLabel(a.WaitingOn))), cmdutil.OrDash(a.Work.Plain())}
 			if all {
 				row = append(row, strconv.FormatBool(a.Archived))
 			}
 			row = append(row, cmdutil.OrDash(failureReason(a)))
 			rows = append(rows, row)
 		}
-		headers := []string{"SESSION ID", "STATUS", "ACTIVITY", "PROVIDER", "MODEL", "TITLE", "TURN"}
+		headers := []string{"SESSION ID", "STATUS", "ACTIVITY", "PROVIDER", "MODEL", "TITLE", "TURN", "WORK"}
 		if all {
 			headers = append(headers, "ARCHIVED")
 		}
@@ -618,6 +618,7 @@ func NewListSessionsCmd(name string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   name,
 		Short: "List sessions (excludes archived sessions and sessions in archived workspaces by default)",
+		Long:  "List sessions, without archived ones and those in archived workspaces unless --all is given. WORK sums up the finished turns of a session: how long they took, their tool calls, the tokens read and written, the cost, and the tokens written per second of that time, tools and waiting included. The numbers are those the agent reported. A plus sign or \"at least\" marks what leaves something out, and what was not reported is unknown.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("thinking") && strings.TrimSpace(o.thinking) == "" {
 				return errors.New("--thinking cannot be empty")
@@ -1475,8 +1476,18 @@ func NewInspectCmd() *cobra.Command {
 					rows = append(rows, []string{"Labels", strings.Join(pairs, ", ")})
 				}
 				if info.Usage != nil {
+					cost := formatCost(info.Usage.TotalCostUSD)
+					if info.Usage.TotalCostUSD == 0 && a.Work != nil && a.Work.Total.CostUnknown {
+						cost = "cost unknown"
+					}
 					rows = append(rows, []string{"Usage", fmt.Sprintf("in %d · out %d · cached %d · %s",
-						info.Usage.InputTokens, info.Usage.OutputTokens, info.Usage.CachedInputTokens, formatCost(info.Usage.TotalCostUSD))})
+						info.Usage.InputTokens, info.Usage.OutputTokens, info.Usage.CachedInputTokens, cost)})
+				}
+				if a.Work != nil && a.Work.Last != nil {
+					rows = append(rows, []string{"LastTurn", a.Work.Last.Plain()})
+				}
+				if work := a.Work.Plain(); work != "" {
+					rows = append(rows, []string{"Work", work})
 				}
 				if len(info.AvailableModes) > 0 {
 					ids := make([]string, len(info.AvailableModes))

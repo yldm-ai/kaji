@@ -7571,6 +7571,18 @@ chatTurnTokens:
   message: "Token：输入 {read}，输出 {written}"
 chatTurnCost:
   message: "费用：{cost}"
+chatTurnTools:
+  message: "{count, plural, other {# 次工具调用}}"
+chatTurnRate:
+  message: "{rate} token/秒"
+chatTurnToolCalls:
+  message: "工具调用：{count} 次"
+chatTurnRateDetail:
+  message: "平均每秒输出（含工具和等待时间）：{rate} token"
+chatSessionWork:
+  message: "整个会话：{summary}"
+chatSessionWorkPartial:
+  message: "整个会话至少：{summary}"
 chatJumpToLatest:
   message: 跳到最新
 chatUnreadLine:
@@ -10235,6 +10247,14 @@ phThreadTokensOf:
   message: "输入 {input}，输出 {output}"
 phThreadCost:
   message: "费用"
+phThreadToolCalls:
+  message: "工具调用"
+phThreadRate:
+  message: "每秒 token"
+phThreadSessionWork:
+  message: "整个会话"
+phThreadAtLeast:
+  message: "至少 {summary}"
 phThreadYourMessages:
   message: "我的消息"
 phThreadDetails:

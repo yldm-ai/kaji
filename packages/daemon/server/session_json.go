@@ -3,6 +3,7 @@
 package server
 
 import (
+	"encoding/json"
 	"math"
 	"reflect"
 	"slices"
@@ -242,7 +243,7 @@ func appendJSONStringMap(dst []byte, m map[string]string) []byte {
 
 // Field-count guards ensure that adding fields to protocol structs safely falls back to encoding/json.
 var (
-	timelineItemFastEncode = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 42 &&
+	timelineItemFastEncode = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 43 &&
 		reflect.TypeOf(protocol.ToolCallDetail{}).NumField() == 16 &&
 		reflect.TypeOf(protocol.TurnRepeat{}).NumField() == 2 &&
 		reflect.TypeOf(protocol.TurnRetry{}).NumField() == 4 &&
@@ -252,7 +253,7 @@ var (
 	timelineRowFastEncode     = reflect.TypeOf(protocol.TimelineRow{}).NumField() == 6
 	streamEventFastEncode     = reflect.TypeOf(protocol.SessionStreamEvent{}).NumField() == 12 && reflect.TypeOf(protocol.SessionUsage{}).NumField() == 7
 	fetchTimelineFastEncode   = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 14
-	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 61 &&
+	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 62 &&
 		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.SessionKept{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionProgress{}).NumField() == 11 &&
@@ -556,6 +557,10 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 	if it.TurnDurationMs != 0 {
 		dst = append(dst, `,"turnDurationMs":`...)
 		dst = strconv.AppendInt(dst, it.TurnDurationMs, 10)
+	}
+	if it.TurnToolCalls != 0 {
+		dst = append(dst, `,"turnToolCalls":`...)
+		dst = strconv.AppendInt(dst, int64(it.TurnToolCalls), 10)
 	}
 	if it.TurnModel != "" {
 		dst = append(dst, `,"turnModel":`...)
@@ -1178,6 +1183,14 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 	if a.TurnStallMinutes != nil {
 		dst = append(dst, `,"turnStallMinutes":`...)
 		dst = strconv.AppendInt(dst, int64(*a.TurnStallMinutes), 10)
+	}
+	if a.Work != nil {
+		dst = append(dst, `,"work":`...)
+		b, err := json.Marshal(a.Work)
+		if err != nil {
+			return dst, false
+		}
+		dst = append(dst, b...)
 	}
 	return append(dst, '}'), true
 }
