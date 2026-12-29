@@ -148,11 +148,16 @@ func TestPaced(t *testing.T) {
 
 func TestRunDeliveredLetsTheHostDownload(t *testing.T) {
 	content := "#!/bin/sh\necho \"ran $*\"\nexit 0\n" + strings.Repeat("\x00\xff binary", 1000)
-	served, fail := content, false
+	served, fail, cleaned := content, false, ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if fail || r.URL.Query().Get("sig") != "a&b" {
 			http.Error(w, "denied", http.StatusForbidden)
 			return
+		}
+		if cleaned != "" {
+			if err := os.Remove(cleaned); err != nil {
+				t.Error(err)
+			}
 		}
 		_, _ = io.WriteString(w, served)
 	}))
@@ -180,6 +185,14 @@ func TestRunDeliveredLetsTheHostDownload(t *testing.T) {
 			}
 			if links != 1 {
 				t.Fatalf("asked for %d links, want 1", links)
+			}
+
+			// The host cleans up during the transfer.
+			cleaned = filepath.Join(builds, "versions", "cleaned")
+			out, err := RunDelivered(t.Context(), Target{Host: "box"}, bin, "", "cleaned", link, "apply")
+			cleaned = ""
+			if err != nil || !strings.HasSuffix(out, " apply\n") {
+				t.Fatalf("%q, %v", out, err)
 			}
 
 			refused := func(name string, code BootstrapErrorCode) {
