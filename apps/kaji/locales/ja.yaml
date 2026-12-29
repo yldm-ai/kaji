@@ -7026,6 +7026,8 @@ botsConnectorOwnFolder:
   message: "ボット自身のフォルダー"
 botsConnectorNoProject:
   message: "プロジェクト未選択"
+botsReachesAll:
+  message: すべてのプロジェクトと会話
 botsMayDecide:
   message: チャットで承認できる
 botsMayDecideForwarded:

@@ -163,6 +163,7 @@ func (s *Service) Start() {
 	if err := s.sealConnectors(); err != nil {
 		slog.Warn("seal the secrets of the bots' connectors", "err", err)
 	}
+	s.settleOldReach()
 	s.recoverWorkers()
 	s.recoverStudio()
 	s.recordReports(time.Now().In(cronwake.Zone()))
@@ -2302,6 +2303,9 @@ func (s *Service) AddAccessRule(rule protocol.BotAccessRule) (protocol.BotAccess
 	}
 	if rule.MayDecide && !rule.NamesPerson() {
 		return protocol.BotAccessRule{}, errors.New("only a person named by the ID that the chat service gave them can decide in chats")
+	}
+	if err := s.settleReach(&rule); err != nil {
+		return protocol.BotAccessRule{}, err
 	}
 	saved, err := s.deps.Store.SaveBotAccessRule(rule)
 	if err == nil {
