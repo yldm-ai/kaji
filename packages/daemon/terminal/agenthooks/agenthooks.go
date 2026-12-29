@@ -8,9 +8,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -126,31 +129,36 @@ func (p *Provider) Installed(o Options) bool {
 	if p.pluginSource != "" {
 		return string(raw) == p.pluginSource
 	}
-	root, err := parseObject(raw)
-	if err != nil {
+	if !gjson.ValidBytes(raw) {
 		return false
 	}
-	hooks, err := parseObject(root.get("hooks"))
-	if err != nil {
+	root := gjson.ParseBytes(raw)
+	if !root.IsObject() {
+		return false
+	}
+	hooks := root.Get("hooks")
+	if !hooks.IsObject() {
 		return false
 	}
 	for _, event := range p.Events {
-		found := false
-		for _, group := range parseArray(hooks.get(event)) {
-			g, err := parseObject(group)
-			if err != nil {
-				continue
-			}
-			for _, h := range parseArray(g.get("hooks")) {
-				if p.isOwnHook(h) {
-					found = true
-					break
-				}
-			}
-			if found {
-				break
-			}
+		arr := hooks.Get(gjson.Escape(event))
+		if !arr.IsArray() {
+			return false
 		}
+		found := false
+		arr.ForEach(func(_, group gjson.Result) bool {
+			if !group.IsObject() {
+				return true
+			}
+			group.Get("hooks").ForEach(func(_, h gjson.Result) bool {
+				if p.isOwnHookResult(h) {
+					found = true
+					return false
+				}
+				return true
+			})
+			return !found
+		})
 		if !found {
 			return false
 		}
@@ -223,29 +231,68 @@ func (p *Provider) WindowsCommand(event string) string {
 var (
 	kajiHookCLIBytes   = []byte("KAJI_HOOK_CLI")
 	unicodeEscapeBytes = []byte(`\u`)
+
+	hookDecodeOpts = jsonv2.JoinOptions(
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
+	hookMarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsontext.EscapeForHTML(false),
+	)
+	hookIndentOpts = jsonv2.JoinOptions(
+		jsontext.WithIndent("  "),
+		jsontext.EscapeForHTML(false),
+		jsontext.EscapeForJS(true),
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
+	hookCompactOpts = jsonv2.JoinOptions(
+		jsontext.EscapeForHTML(false),
+		jsontext.EscapeForJS(true),
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
 )
+
+type hookCommandEntry struct {
+	Type           string `json:"type"`
+	Command        string `json:"command"`
+	CommandWindows string `json:"commandWindows,omitempty"`
+	Timeout        int    `json:"timeout"`
+}
+
+type hookGroupEntry struct {
+	Matcher string             `json:"matcher"`
+	Hooks   []hookCommandEntry `json:"hooks"`
+}
+
+func (p *Provider) isOwnHookResult(h gjson.Result) bool {
+	if !h.IsObject() {
+		return false
+	}
+	if !strings.Contains(h.Raw, "KAJI_HOOK_CLI") && !strings.Contains(h.Raw, `\u`) {
+		return false
+	}
+	marker := "hooks " + shellToken(p.ID)
+	for _, key := range [...]string{"command", "commandWindows", "command_windows"} {
+		val := h.Get(key)
+		if val.Type == gjson.String && strings.Contains(val.Str, "KAJI_HOOK_CLI") && strings.Contains(val.Str, marker) {
+			return true
+		}
+	}
+	return false
+}
 
 // isOwnHook reports a command hook Kaji installed: it names KAJI_HOOK_CLI and this provider, so Paseo's hooks and the user's are left alone.
 func (p *Provider) isOwnHook(raw json.RawMessage) bool {
 	if !bytes.Contains(raw, kajiHookCLIBytes) && !bytes.Contains(raw, unicodeEscapeBytes) {
 		return false
 	}
-	h, err := parseObject(raw)
-	if err != nil {
+	if !gjson.ValidBytes(raw) {
 		return false
 	}
-	marker := "hooks " + shellToken(p.ID)
-	for _, key := range [...]string{"command", "commandWindows", "command_windows"} {
-		val := h.get(key)
-		if len(val) == 0 {
-			continue
-		}
-		var cmd string
-		if json.Unmarshal(val, &cmd) == nil && strings.Contains(cmd, "KAJI_HOOK_CLI") && strings.Contains(cmd, marker) {
-			return true
-		}
-	}
-	return false
+	return p.isOwnHookResult(gjson.ParseBytes(raw))
 }
 
 // updateConfig merges (install) or removes (uninstall) Kaji's hooks in a JSON hooks config, keeping every other key in its place.
@@ -289,17 +336,18 @@ func (p *Provider) updateConfig(path string, install bool) (bool, error) {
 			}
 		}
 		if install {
-			hook := &object{}
-			hook.set("type", mustMarshal("command"))
-			hook.set("command", mustMarshal(p.ShellCommand(event)))
-			if p.windowsCommand {
-				hook.set("commandWindows", mustMarshal(p.WindowsCommand(event)))
+			entry := hookCommandEntry{
+				Type:    "command",
+				Command: p.ShellCommand(event),
+				Timeout: 10,
 			}
-			hook.set("timeout", mustMarshal(10))
-			group := &object{}
-			group.set("matcher", mustMarshal(""))
-			group.set("hooks", mustMarshal([]json.RawMessage{hook.marshal()}))
-			kept = append(kept, group.marshal())
+			if p.windowsCommand {
+				entry.CommandWindows = p.WindowsCommand(event)
+			}
+			kept = append(kept, mustMarshal(hookGroupEntry{
+				Matcher: "",
+				Hooks:   []hookCommandEntry{entry},
+			}))
 		}
 		if len(kept) > 0 {
 			hooks.set(event, mustMarshal(kept))
@@ -314,10 +362,9 @@ func (p *Provider) updateConfig(path string, install bool) (bool, error) {
 	}
 	var out bytes.Buffer
 	out.Grow(len(raw) + 256)
-	if err := json.Indent(&out, root.marshal(), "", "  "); err != nil {
+	if err := root.encodeIndented(&out); err != nil {
 		return false, err
 	}
-	out.WriteByte('\n')
 	if raw == nil && !install {
 		return false, nil
 	}
@@ -376,28 +423,28 @@ func parseObject(raw []byte) (*object, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return &object{}, nil
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	tok, err := dec.Token()
+	dec := jsontext.NewDecoder(bytes.NewReader(raw), hookDecodeOpts)
+	tok, err := dec.ReadToken()
 	if err != nil {
 		return nil, err
 	}
-	if d, ok := tok.(json.Delim); !ok || d != '{' {
+	if tok.Kind() != '{' {
 		return nil, errors.New("not a JSON object")
 	}
 	o := &object{}
-	for dec.More() {
-		tok, err := dec.Token()
+	for dec.PeekKind() != '}' {
+		keyTok, err := dec.ReadToken()
 		if err != nil {
 			return nil, err
 		}
-		key, _ := tok.(string)
-		var value json.RawMessage
-		if err := dec.Decode(&value); err != nil {
+		key := keyTok.String()
+		val, err := dec.ReadValue()
+		if err != nil {
 			return nil, err
 		}
-		o.set(key, value)
+		o.set(key, json.RawMessage(bytes.Clone(val)))
 	}
-	if _, err := dec.Token(); err != nil {
+	if _, err := dec.ReadToken(); err != nil {
 		return nil, err
 	}
 	return o, nil
@@ -408,7 +455,7 @@ func parseArray(raw json.RawMessage) []json.RawMessage {
 		return nil
 	}
 	var out []json.RawMessage
-	if json.Unmarshal(raw, &out) != nil {
+	if jsonv2.Unmarshal(raw, &out, hookDecodeOpts) != nil {
 		return nil
 	}
 	return out
@@ -480,41 +527,24 @@ func (o *object) remove(key string) {
 	}
 }
 
-func appendJSONStringNoEscapeHTML(dst []byte, s string) []byte {
-	origLen := len(dst)
-	dst = append(dst, '"')
-	start := 0
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c >= 0x20 && c != '"' && c != '\\' && c < 0x80 {
-			continue
-		}
-		if c >= 0x80 {
-			// Fall back to encoding/json for non-ASCII (e.g. U+2028/U+2029/invalid UTF-8).
-			return append(dst[:origLen], mustMarshalSlow(s)...)
-		}
-		if start < i {
-			dst = append(dst, s[start:i]...)
-		}
-		switch c {
-		case '"', '\\':
-			dst = append(dst, '\\', c)
-		case '\n':
-			dst = append(dst, '\\', 'n')
-		case '\r':
-			dst = append(dst, '\\', 'r')
-		case '\t':
-			dst = append(dst, '\\', 't')
-		default:
-			const hex = "0123456789abcdef"
-			dst = append(dst, '\\', 'u', '0', '0', hex[c>>4], hex[c&0xf])
-		}
-		start = i + 1
+func (o *object) writeTo(enc *jsontext.Encoder) error {
+	if err := enc.WriteToken(jsontext.BeginObject); err != nil {
+		return err
 	}
-	if start < len(s) {
-		dst = append(dst, s[start:]...)
+	for _, m := range o.members {
+		if err := enc.WriteToken(jsontext.String(m.key)); err != nil {
+			return err
+		}
+		if err := enc.WriteValue(jsontext.Value(m.value)); err != nil {
+			return err
+		}
 	}
-	return append(dst, '"')
+	return enc.WriteToken(jsontext.EndObject)
+}
+
+func (o *object) encodeIndented(buf *bytes.Buffer) error {
+	enc := jsontext.NewEncoder(buf, hookIndentOpts)
+	return o.writeTo(enc)
 }
 
 func (o *object) marshal() json.RawMessage {
@@ -522,54 +552,21 @@ func (o *object) marshal() json.RawMessage {
 	for _, m := range o.members {
 		est += len(m.key) + len(m.value) + 4
 	}
-	b := make([]byte, 0, est)
-	b = append(b, '{')
-	for i, m := range o.members {
-		if i > 0 {
-			b = append(b, ',')
-		}
-		b = appendJSONStringNoEscapeHTML(b, m.key)
-		b = append(b, ':')
-		b = append(b, m.value...)
+	var buf bytes.Buffer
+	buf.Grow(est)
+	enc := jsontext.NewEncoder(&buf, hookCompactOpts)
+	if err := o.writeTo(enc); err != nil {
+		panic(err)
 	}
-	b = append(b, '}')
-	return b
+	return bytes.TrimSuffix(buf.Bytes(), []byte{'\n'})
 }
 
 func mustMarshal(v any) json.RawMessage {
-	switch x := v.(type) {
-	case string:
-		return appendJSONStringNoEscapeHTML(make([]byte, 0, len(x)+2), x)
-	case int:
-		return strconv.AppendInt(nil, int64(x), 10)
-	case []json.RawMessage:
-		est := 2
-		for _, el := range x {
-			est += len(el) + 1
-		}
-		b := make([]byte, 0, est)
-		b = append(b, '[')
-		for i, el := range x {
-			if i > 0 {
-				b = append(b, ',')
-			}
-			b = append(b, el...)
-		}
-		b = append(b, ']')
-		return b
-	default:
-		return mustMarshalSlow(v)
-	}
-}
-
-func mustMarshalSlow(v any) json.RawMessage {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
+	b, err := jsonv2.Marshal(v, hookMarshalOpts)
+	if err != nil {
 		panic(err)
 	}
-	return bytes.TrimRight(b.Bytes(), "\n")
+	return b
 }
 
 // hookStates maps events to activity directly, for providers whose events need no input.
@@ -594,7 +591,7 @@ var claudeProvider = &Provider{
 			var n struct {
 				NotificationType string `json:"notification_type"`
 			}
-			if input == nil || json.Unmarshal([]byte(input()), &n) != nil {
+			if input == nil || jsonv2.Unmarshal([]byte(input()), &n, hookDecodeOpts) != nil {
 				return ""
 			}
 			switch n.NotificationType {
@@ -607,7 +604,7 @@ var claudeProvider = &Provider{
 				AgentID     string `json:"agent_id"`
 				IsInterrupt bool   `json:"is_interrupt"`
 			}
-			if input != nil && json.Unmarshal([]byte(input()), &tool) == nil && tool.AgentID == "" && !tool.IsInterrupt {
+			if input != nil && jsonv2.Unmarshal([]byte(input()), &tool, hookDecodeOpts) == nil && tool.AgentID == "" && !tool.IsInterrupt {
 				return protocol.HookActivityRunning
 			}
 		}

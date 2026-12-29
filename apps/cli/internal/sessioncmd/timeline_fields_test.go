@@ -3,6 +3,7 @@ package sessioncmd
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"reflect"
 	"testing"
 
@@ -52,15 +53,13 @@ func setNonZero(t *testing.T, v reflect.Value) {
 	}
 }
 
-// TestTimelineItemJSONKeepsEveryField sets each field of an item, and of the details of its tool call, alone. A field that the direct encoder neither writes nor hands to encoding/json would be missing from the output of --json.
+// TestTimelineItemJSONKeepsEveryField sets each field of an item, and of the details of its tool call, alone, and verifies byte-for-byte parity with encoding/json.
 func TestTimelineItemJSONKeepsEveryField(t *testing.T) {
+	tw := newTimelineWriter(io.Discard, "", true, false)
 	check := func(name string, item protocol.TimelineItem) {
 		t.Helper()
 		for _, strip := range []bool{false, true} {
-			got, ok := appendTimelineItemJSON(nil, &item, strip)
-			if !ok {
-				continue
-			}
+			got := tw.marshalJSONIntoBuf(&item, strip)
 			kept := item
 			if strip {
 				kept.CheckpointRef, kept.EndCheckpointRef, kept.TurnDiff = "", "", nil
