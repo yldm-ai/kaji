@@ -33,9 +33,7 @@ type BrowserTab struct {
 	Title     string
 	Loading   bool
 	// Failed is why the tab shows no page: the system's reason for a load that failed, "" otherwise.
-	Failed string
-	// Certificate is the server certificate that failed the load, nil for other reasons.
-	Certificate  *BrowserCertificate
+	Failed       string
 	CanGoBack    bool
 	CanGoForward bool
 	// ViewportW and ViewportH pin the web view's size after browser_resize; zero fills the pane.
@@ -504,7 +502,6 @@ func (b *BrowserState) NoteFailure(id string, err error) {
 	b.refStore.Clear(id)
 	b.updateTab(id, func(t *BrowserTab) {
 		t.Failed, t.Loading, t.Title = why, false, ""
-		t.Certificate = refusedCertificate(err)
 		if page != "" {
 			t.URL = page
 		}
