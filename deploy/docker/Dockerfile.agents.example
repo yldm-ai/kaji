@@ -1,7 +1,7 @@
 # Example child image that adds agent CLIs to the Kaji image.
 #
-#   docker build -f docker/Dockerfile -t kaji .
-#   docker build -f docker/Dockerfile.agents.example -t kaji-with-agents .
+#   docker build -f deploy/docker/Dockerfile -t kaji .
+#   docker build -f deploy/docker/Dockerfile.agents.example -t kaji-with-agents .
 #
 # Then set `image: kaji-with-agents` in docker-compose.yml. Log agents in once inside the container, for example `docker exec -it --user kaji kaji claude`; their credentials persist in /home/kaji.
 

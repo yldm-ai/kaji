@@ -5,13 +5,13 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	deskworkspace "github.com/yldm-ai/kaji/apps/internal/ui/desktop/workspace"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // TitleBarHeight is the height of Kaji Desktop's title bar. Its windows open with it, so that the system centers its own buttons on the bar's.

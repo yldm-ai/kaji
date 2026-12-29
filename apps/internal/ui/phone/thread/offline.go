@@ -5,8 +5,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // keptAt is when the phone kept what the page shows of a computer that has not sent it since the app started: the conversation, or the list its title comes from (tracked).

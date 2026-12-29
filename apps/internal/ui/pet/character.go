@@ -4,7 +4,7 @@ package pet
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 )
 
 // Characters are who the pet can be, by their names in the Studio's art.

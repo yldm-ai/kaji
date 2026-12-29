@@ -6,7 +6,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 )
 
 // ServedElsewhere reports whether rawURL is a page the connected computer serves to itself while the app runs on another device, where the same address would lead to that device's own servers.

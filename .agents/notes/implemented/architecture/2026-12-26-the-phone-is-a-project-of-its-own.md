@@ -34,7 +34,7 @@ The Go module `apps` builds three NSGo projects, [side by side over shared code]
 - Text selected in a terminal can no longer be quoted on a phone, because the phone has no terminal.
 - A browser can be narrower than 600 points, and the page is cramped there. That is every phone's browser.
 - The desktop can build without `apps/internal/ui/phone` or `apps/internal/ui/phone/shell`. A new shared screen that needs a control from the phone has to accept it from the caller. Tests that mount such a page directly must supply the same controls as its root.
-- The sounds of the notifications are in `apps/resources`, which each `nsgo.yaml` lists.
+- The sounds of the notifications are in `apps/internal/resources`, which each `nsgo.yaml` lists.
 - The phone's app can be built and looked at only on a Mac with Xcode. CI does not build it: it runs its tests and scenarios on the desktop's platform.
 
 ## Verification

@@ -4,9 +4,9 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // PairDeviceSheet is pairDeviceDialog on a phone: the invitation to the computer it is connected to, to be scanned by another device. A phone has no daemon of its own, so there is no tailnet to join first.

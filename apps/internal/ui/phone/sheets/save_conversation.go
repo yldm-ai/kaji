@@ -2,10 +2,10 @@ package sheets
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // SaveConversationSheet asks what the file of a conversation is to hold.

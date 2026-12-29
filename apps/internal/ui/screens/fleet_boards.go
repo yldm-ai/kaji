@@ -12,10 +12,10 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 
 	// Kanban boards that dispatch work (Alma's boards with session chats): the Fleet board's columns hold the current board's cards first and the workspaces not started from one of them after. A card dragged onto In progress, or started, gets its own worktree and session; its finished session puts it in review with its last words, where it is sent back or accepted. Arrow buttons move cards and workspaces for keyboard and touch.

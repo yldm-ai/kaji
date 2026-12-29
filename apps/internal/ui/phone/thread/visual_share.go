@@ -5,9 +5,9 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace/reviewdata"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // visualShareSheet is VisualShareDialog on a phone.

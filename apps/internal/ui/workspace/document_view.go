@@ -21,12 +21,12 @@ import (
 	"github.com/oneo-dev/nsgo-office/pptx"
 	"github.com/oneo-dev/nsgo-office/xlsx"
 	"github.com/yldm-ai/kaji/apps/internal/chatview"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/office"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace/reviewdata"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // documentViews reports whether this build draws the pages of PDF and Office documents.

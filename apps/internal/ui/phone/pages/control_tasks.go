@@ -9,12 +9,12 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone/navigation"
 	companydata "github.com/yldm-ai/kaji/apps/internal/ui/screens/company"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // taskRow is a new conversation whose workspace is still being made, or whose start failed, which can be tried again from here.

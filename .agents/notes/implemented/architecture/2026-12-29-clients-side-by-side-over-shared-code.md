@@ -9,7 +9,7 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 ## Decision
 
 - **A client is a directory below `apps`** with a `main` package, an `nsgo.yaml` and an `internal` of its own: `apps/ade`, `apps/studio`, `apps/companion`. Go closes that `internal` to the other clients and to the shared code, also in tests.
-- **Shared code is `apps/internal`**, with `apps/locales`, `apps/assets` and `apps/resources` beside it. It knows no client. What two clients use lies here, such as the desktop's console, which Kaji and Studio open, and the office, which Studio and the phone show.
+- **Shared code is `apps/internal`**, and so are the texts, icons and sounds of the clients (`locales`, `assets`, `resources`), so that everything else below `apps` is a program or `tools`. It knows no client. What two clients use lies here, such as the desktop's console, which Kaji and Studio open, and the office, which Studio and the phone show.
 - **All clients are one Go module, `apps/go.mod`.** The CLI and `apps/tools/kaji-stage` stay modules of their own, because a server builds them without the clients' private modules.
 - **The backend has no list of clients.** Whatever lies below `apps` and is neither the CLI nor a tool is one (`devrelease.IsClient`). `make check`, `make test` and `apps/clients_test.go` find them by their `nsgo.yaml`.
 - **Shared scenarios get the root from the client that runs them** (`fixture.Phone`, `fixture.Studio`, set in a client's `TestMain`). Each is run by one client: the desktop runs those that need only the console, the phone's app also those that show the console beside the phone, and Studio also those that show both shells of the desktop.
