@@ -21,20 +21,21 @@ func plainSection(cx *core.Scope, s FormSection) core.Node {
 			return core.Text{Role: role, ContentFunc: of, Style: core.Style{FontSize: 13, LineHeight: 18}.Merge(style), StyleFunc: theme.Colored(tint)}
 		}}
 	}
+	card := new(core.Ref)
 	rows := make([]core.Node, len(s.Children))
 	for i, child := range s.Children {
-		rows[i] = plainDivided(colors, child)
+		rows[i] = plainDivided(colors, card, child)
 	}
 	return core.View{TestID: s.TestID, Style: core.Style{MinWidth: core.Pt(0)}.Merge(s.Style), Children: []core.Node{
 		text(s.Title, s.TitleFunc, core.Style{FontWeight: core.FontWeightSemibold, Padding: core.Edges{Top: 6, Bottom: 4}}, colors.Faint, core.RoleHeader),
-		core.View{Style: core.Style{Margin: core.Symmetric(0, -plainRowPad)}.Merge(s.CardStyle), StyleFunc: s.CardStyleFunc, Children: rows},
+		core.View{Ref: card, Style: core.Style{Margin: core.Symmetric(0, -plainRowPad)}.Merge(s.CardStyle), StyleFunc: s.CardStyleFunc, Children: rows},
 		text(s.Footer, s.FooterFunc, core.Style{Padding: core.Edges{Top: 6}}, colors.Muted, core.RoleNone),
 	}}
 }
 
 // plainDivided is a section's child with a hairline under each row it renders, which the section's last row hides. ui.FormSection's own hairlines double where a Reveal shows nothing.
-func plainDivided(colors ui.Colors, node core.Node) core.Node {
-	return Divided(node, func(row core.Node) core.Node {
+func plainDivided(colors ui.Colors, card *core.Ref, node core.Node) core.Node {
+	return Divided(card, node, func(row core.Node) core.Node {
 		row, inset := plainRow(row)
 		return core.Group{row, core.View{Class: "last:hidden", Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: inset, Right: plainRowPad}}, StyleFunc: theme.Filled(colors.Line)}}
 	})

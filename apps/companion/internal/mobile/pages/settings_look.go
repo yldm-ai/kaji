@@ -86,14 +86,15 @@ func settingsFormSection(cx *core.Scope, s motion.FormSection) core.Node {
 			return core.Text{Role: core.RoleHeader, ContentFunc: title, Style: phone.TypeSection.Merge(core.Style{Padding: core.Symmetric(0, phone.Inset), Margin: core.Edges{Bottom: 7}}), StyleFunc: theme.Colored(colors.Muted)}
 		}})
 	}
+	card := new(core.Ref)
 	rows := make([]core.Node, len(s.Children))
 	for i, child := range s.Children {
-		rows[i] = motion.Divided(child, func(row core.Node) core.Node {
+		rows[i] = motion.Divided(card, child, func(row core.Node) core.Node {
 			row, inset := settingsCardRow(row)
 			return core.Group{row, phone.Hairline(cx, inset)}
 		})
 	}
-	kids = append(kids, core.View{Style: core.Style{Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusCard)).Merge(s.CardStyle), StyleFunc: func() core.Style {
+	kids = append(kids, core.View{Ref: card, Style: core.Style{Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusCard)).Merge(s.CardStyle), StyleFunc: func() core.Style {
 		st := core.Style{Background: colors.Surface()}
 		if s.CardStyleFunc != nil {
 			st = st.Merge(s.CardStyleFunc())
@@ -110,13 +111,14 @@ func settingsFormSection(cx *core.Scope, s motion.FormSection) core.Node {
 
 // settingsCard is phone.Card with each hairline from where the text of its own row starts, for rows that have no icon.
 func settingsCard(cx *core.Scope, rows ...core.Node) core.Node {
+	card := new(core.Ref)
 	for i, row := range rows {
-		rows[i] = motion.Divided(row, func(row core.Node) core.Node {
+		rows[i] = motion.Divided(card, row, func(row core.Node) core.Node {
 			_, inset := settingsCardRow(row)
 			return core.Group{row, phone.Hairline(cx, inset)}
 		})
 	}
-	return core.View{Style: core.Style{Margin: core.Symmetric(0, phone.Inset), Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: theme.Filled(phone.ColorsOf(cx).Surface), Children: rows}
+	return core.View{Ref: card, Style: core.Style{Margin: core.Symmetric(0, phone.Inset), Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: theme.Filled(phone.ColorsOf(cx).Surface), Children: rows}
 }
 
 // settingsCardRow is a card's row with its sides on the card's text edge, whatever padding a row that is not a FormRow gives itself, and where the hairline under it starts. A settings item wraps its row in a View of its own.

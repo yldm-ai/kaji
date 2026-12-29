@@ -24,7 +24,7 @@ const (
 )
 
 // composerTray is the one row of chips above the composer for what goes on without waiting on the user: the messages waiting for their host, the session's queue, the messages waiting for their time, its goal, its loops, its tracks, its shipping and the checkout's changes. A chip counts its items and opens its drawer above the row, one at a time; the diff chip opens the Diff pane.
-func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protocol.TimelineRow) core.Node {
+func composerTray(cx *core.Scope, app *state.AppState, dock *core.Ref, timeline func() []protocol.TimelineRow) core.Node {
 	sessionID := app.SelectedSessionID.Get
 	tracks := newComposerTracks(cx, app, timeline)
 	open := core.NewSignal(cx, "")
@@ -130,6 +130,7 @@ func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protoco
 	)
 	return core.Group{
 		motion.Reveal{
+			In:   dock,
 			When: shown,
 			Then: func(cx *core.Scope) core.Node {
 				return core.View{

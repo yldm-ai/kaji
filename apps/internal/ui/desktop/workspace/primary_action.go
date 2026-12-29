@@ -191,7 +191,7 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 				When: func() bool { return !synced.Get() },
 				Then: func(cx *core.Scope) core.Node { return shipStatusText(cx, app, view, colors) },
 			},
-			motion.Reveal{
+			core.Show{
 				When: func() bool { return confirming.Get() != nil },
 				Then: func(cx *core.Scope) core.Node {
 					return shipConfirmLayer(cx, app, anchor, confirming, method, confirm, cr)

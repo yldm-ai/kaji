@@ -65,13 +65,26 @@ func Reflow(cx *core.Scope, ref *core.Ref, track func()) {
 }
 
 // Reveal is a Show for inline disclosures. Only a change of visibility moves its siblings.
-type Reveal core.Show
+//
+// Without In it builds a view of its own around the disclosure. That view cuts the disclosure off from what sizes and separates the other children: a disclosure that grows, scrolls, has a share of the width, or is several rows needs In.
+type Reveal struct {
+	When       func() bool
+	Then, Else func(cx *core.Scope) core.Node
+	// In is the view that holds the disclosure, whose layout moves instead.
+	In *core.Ref
+}
+
+func (r Reveal) show() core.Show { return core.Show{When: r.When, Then: r.Then, Else: r.Else} }
 
 func (r Reveal) Render(cx *core.Scope) core.Node {
 	visible := core.NewMemo(cx, r.When)
+	r.When = visible.Get
+	if r.In != nil {
+		Reflow(cx, r.In, func() { visible.Get() })
+		return r.show()
+	}
 	ref := new(core.Ref)
 	Reflow(cx, ref, func() { visible.Get() })
-	r.When = visible.Get
 	return core.View{
 		Ref: ref,
 		StyleFunc: func() core.Style {
@@ -80,6 +93,6 @@ func (r Reveal) Render(cx *core.Scope) core.Node {
 			}
 			return core.Style{}
 		},
-		Children: []core.Node{core.Show(r)},
+		Children: []core.Node{r.show()},
 	}
 }
