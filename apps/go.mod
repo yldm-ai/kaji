@@ -29,15 +29,15 @@ require (
 	github.com/nsgo-dev/nsgo v0.8.1-nightly.20261229.0.20261229141604-767482c07a16
 	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261229142336-7d94ea2f1803
 	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261229070907-450ecb1c1d3e
-	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261229140358-7c523ca491e1
+	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261229161124-dc8e8df6536f
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261229124452-23e0c37ec2f1
 	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261229102622-e6b9a18e2f3d
 	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261229082024-c1e988fcd3b0
-	github.com/nsgo-dev/nsgo-remote v0.0.0-20261229070922-9683b32fb779
-	github.com/nsgo-dev/nsgo-rich v0.0.0-20261229071841-cc8e26d3ad3b
+	github.com/nsgo-dev/nsgo-remote v0.0.0-20261229152419-fd2c89867ed4
+	github.com/nsgo-dev/nsgo-rich v0.0.0-20261229150051-29fe24153987
 	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261229102911-a3e6c5fb0c2e
 	github.com/nsgo-dev/nsgo-voice v0.0.0-20261229072155-e11cd89cd7fa
-	github.com/oneo-dev/nsgo-office v0.0.0-20261228035512-7193b88ae611
+	github.com/oneo-dev/nsgo-office v0.0.0-20261229070035-54e1fcdd13fa
 	github.com/sergeymakinen/go-ico v1.0.0
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
@@ -45,7 +45,7 @@ require (
 	github.com/tidwall/gjson v1.22.2
 	github.com/xuri/excelize/v2 v2.11.1
 	github.com/xuri/nfp v0.0.2-0.20250530014748-2ddeb826f9a9
-	github.com/yldm-ai/ai-logo/nsgo v1.24.0
+	github.com/yldm-ai/ai-logo/nsgo v1.24.1-0.20261228182117-5b890524c8d1
 	github.com/yldm-ai/kaji-assets/runtime v0.1.3-0.20261227000726-2e3c02f35efa
 	github.com/yldm-ai/kaji/packages/client v0.0.0
 	github.com/yldm-ai/kaji/packages/daemon v0.0.0

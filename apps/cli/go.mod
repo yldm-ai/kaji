@@ -19,7 +19,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261229070907-450ecb1c1d3e
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261229124452-23e0c37ec2f1
-	github.com/nsgo-dev/nsgo-remote v0.0.0-20261229070922-9683b32fb779
+	github.com/nsgo-dev/nsgo-remote v0.0.0-20261229152419-fd2c89867ed4
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/spf13/cobra v1.10.2

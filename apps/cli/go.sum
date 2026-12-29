@@ -588,8 +588,8 @@ github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261229070907-450ecb1c1d3e h1:VqRccb
 github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261229070907-450ecb1c1d3e/go.mod h1:SxAFBP7ZFXYpB9f0QE1rRWWwG+r5HeffajGY3iCwmnY=
 github.com/nsgo-dev/nsgo-media v0.2.1-0.20261229124452-23e0c37ec2f1 h1:Rs2MJEpPVgJhcUuLnY70QTHJ79VC5dlNwB1XYOT3io4=
 github.com/nsgo-dev/nsgo-media v0.2.1-0.20261229124452-23e0c37ec2f1/go.mod h1:6LvIazVPcTHsbo7/rt7To7kytnyTnZ6FixuDJs5VKUc=
-github.com/nsgo-dev/nsgo-remote v0.0.0-20261229070922-9683b32fb779 h1:+IolemrYGhwahENWa6rdeHt0vt9MeRGjvLemzl4ZF3k=
-github.com/nsgo-dev/nsgo-remote v0.0.0-20261229070922-9683b32fb779/go.mod h1:t2lo8W0HPD6uHLHGH8e56Z/pUkQfmepbLXnQduOs88U=
+github.com/nsgo-dev/nsgo-remote v0.0.0-20261229152419-fd2c89867ed4 h1:X3nCNyzO7iFFAq3A2Xsj8O6wAl/yFF2DLK7TMeXpJG4=
+github.com/nsgo-dev/nsgo-remote v0.0.0-20261229152419-fd2c89867ed4/go.mod h1:t2lo8W0HPD6uHLHGH8e56Z/pUkQfmepbLXnQduOs88U=
 github.com/ollama/ollama v0.40.26 h1:XxGXt0Rw8/c4LFmNIEO1d1yA4UdFr+kF8Awzdo7/EGY=
 github.com/ollama/ollama v0.40.26/go.mod h1:jWxik3+YIH23PZ9IuRX5fkD7piILEV5CxEUhu4A9i2A=
 github.com/onsi/gomega v1.45.0 h1:xpeWdsohlUzRxFUutPre5uxBMq/Nf/P4WjkD652KCsc=
