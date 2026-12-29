@@ -37,6 +37,18 @@ func (c *Client) RenderPrompt(ctx context.Context, req protocol.PromptRenderRequ
 	return out, err
 }
 
+// PromptUses returns the kept uses of the prompt name, the newest first.
+func (c *Client) PromptUses(ctx context.Context, name string) ([]protocol.PromptUse, error) {
+	var out protocol.PromptUsesResponse
+	err := c.Call(ctx, protocol.MsgPromptUsesReq, protocol.PromptUsesRequest{Name: name}, &out)
+	return out.Uses, err
+}
+
+// ForgetPromptUses removes the use id of the prompt name from its history, or all of them when id is empty.
+func (c *Client) ForgetPromptUses(ctx context.Context, name, id string) error {
+	return c.Call(ctx, protocol.MsgPromptUsesForgetReq, protocol.PromptUsesForgetRequest{Name: name, ID: id}, nil)
+}
+
 // RunPrompt renders a saved prompt and sends it to a session, or starts a new session with it.
 func (c *Client) RunPrompt(ctx context.Context, req protocol.PromptRunRequest) (protocol.PromptRunResponse, error) {
 	var out protocol.PromptRunResponse

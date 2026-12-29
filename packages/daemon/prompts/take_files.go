@@ -9,7 +9,6 @@ import (
 	"mime"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -49,7 +48,7 @@ func takeFiles(p protocol.SavedPrompt, values map[string]string, ws *protocol.Wo
 				continue
 			}
 			taken[full] = true
-			att := protocol.SessionAttachment{Type: "uploaded_file", Name: shownName(full), Path: full, MimeType: kind}
+			att := protocol.SessionAttachment{Type: "uploaded_file", Name: protocol.PromptFileName(full), Path: full, MimeType: kind}
 			if strings.HasPrefix(kind, "image/") {
 				att.Type = "image"
 			}
@@ -90,18 +89,6 @@ func fileIn(roots []string, path string) (string, error) {
 		return "", fmt.Errorf("%q is not a file", path)
 	}
 	return filepath.Clean(full), nil
-}
-
-// uploadMark is what the app and the command line put before the name of an uploaded file, so that files of one name do not replace each other.
-var uploadMark = regexp.MustCompile(`^([0-9a-f]{8}|[0-9a-f]{12})-(.)`)
-
-// shownName is the name a file is attached under: its own, and that of an upload as it was before it was sent.
-func shownName(path string) string {
-	name := filepath.Base(path)
-	if strings.HasSuffix(filepath.ToSlash(filepath.Dir(path)), "/"+protocol.AttachmentUploadDir) {
-		name = uploadMark.ReplaceAllString(name, "$2")
-	}
-	return name
 }
 
 // fileType is the media type of a file by its name. Not every system knows the photos of a phone.
