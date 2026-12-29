@@ -49,7 +49,7 @@ func TestLocalAddressesNeedTheirCredential(t *testing.T) {
 	const hello = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
 	// The second address has no server behind it, which only a session hears.
 	for path, admitted := range map[string]int{
-		"/mcp/sessions?callerSessionId=" + ids[0]:                http.StatusOK,
+		"/mcp/sessions?callerSessionId=" + ids[0]:               http.StatusOK,
 		mcpServersPath + "host/notes?callerSessionId=" + ids[0]: http.StatusNotFound,
 	} {
 		for _, token := range []string{"", "guess", other} {
