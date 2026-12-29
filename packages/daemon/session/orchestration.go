@@ -1446,7 +1446,7 @@ func formatFinishNotificationBody(child protocol.SessionSnapshot, n finishNotice
 		if last != "" {
 			if r := []rune(last); len(r) > finishNotificationMessageLimit {
 				omitted := len(r) - finishNotificationMessageLimit
-				last = string(r[:finishNotificationMessageLimit]) + fmt.Sprintf("\n[truncated %d chars; use get_session_activity for the full response]", omitted)
+				last = string(r[:finishNotificationMessageLimit]) + fmt.Sprintf("\n[truncated %d chars; use get_session_status for the full response]", omitted)
 			}
 			sections = append(sections, "<session-response>\n"+last+"\n</session-response>")
 		}

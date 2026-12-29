@@ -3,6 +3,7 @@
 package schedule
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"os"
@@ -202,8 +203,31 @@ func TestRunPreRunWithAProcessLeftBehind(t *testing.T) {
 
 // TestRunCheckWithAProcessLeftBehind is the same for a check.
 func TestRunCheckWithAProcessLeftBehind(t *testing.T) {
-	code, output := RunCheck(context.Background(), "sleep 6 & echo ready", t.TempDir(), nil, time.Minute, 1000)
-	if code != 0 || strings.TrimSpace(output) != "ready" {
-		t.Fatalf("exit code %d, output %q", code, output)
+	code, output, unfinished := RunCheck(context.Background(), "sleep 6 & echo ready", t.TempDir(), nil, time.Minute, 1000)
+	if code != 0 || unfinished != "" || strings.TrimSpace(output) != "ready" {
+		t.Fatalf("exit code %d, output %q, unfinished %q", code, output, unfinished)
+	}
+}
+
+// TestRunCheckTellsWhyThereIsNoVerdict keeps a check that says nothing about the work apart from one that failed.
+func TestRunCheckTellsWhyThereIsNoVerdict(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	for _, c := range []struct {
+		name, command, cwd, unfinished, output string
+		timeout                                time.Duration
+		code                                   int
+	}{
+		{name: "failed", command: "echo bad; exit 3", code: 3, output: "bad"},
+		{name: "missing command", command: "no-such-command-of-kaji", code: 127, output: "not found"},
+		{name: "ended by a signal", command: "echo half; kill -9 $$", code: -1, output: "half\nterminated: signal: killed"},
+		{name: "out of time", command: "echo half; sleep 30", timeout: 300 * time.Millisecond, code: -1, unfinished: protocol.ArenaCheckTimedOut, output: "stopped after 300ms"},
+		{name: "no folder", command: "true", cwd: "gone", code: -1, unfinished: protocol.ArenaCheckNotStarted, output: "no such file"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			code, output, unfinished := RunCheck(context.Background(), c.command, filepath.Join(t.TempDir(), c.cwd), nil, cmp.Or(c.timeout, time.Minute), 1000)
+			if code != c.code || unfinished != c.unfinished || !strings.Contains(output, c.output) {
+				t.Fatalf("exit code %d, output %q, unfinished %q", code, output, unfinished)
+			}
+		})
 	}
 }

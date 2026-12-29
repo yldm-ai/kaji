@@ -713,6 +713,8 @@ var Parameters = map[string][]string{
 	"GoalTokens":                        {"used"},
 	"GoalTokensOf":                      {"used", "budget"},
 	"GoalNoProgress":                    {"count"},
+	"GoalCheck":                         {"command"},
+	"GoalCheckFailed":                   {"count", "command"},
 	"GoalResumesAt":                     {"time_"},
 	"GoalStarted":                       {"objective"},
 	"GoalTurnRow":                       {"turn"},
@@ -1574,6 +1576,8 @@ type Translation struct {
 	GoalTokens                        func(used string) string
 	GoalTokensOf                      func(used string, budget string) string
 	GoalNoProgress                    func(count int) string
+	GoalCheck                         func(command string) string
+	GoalCheckFailed                   func(count int, command string) string
 	GoalResumesAt                     func(time_ string) string
 	GoalStarted                       func(objective string) string
 	GoalTurnRow                       func(turn string) string
@@ -3234,6 +3238,8 @@ const (
 	textArenaCheckRunning
 	textArenaCheckPassed
 	textArenaCheckFailed
+	textArenaCheckTimedOut
+	textArenaCheckNotStarted
 	textArenaCheckAgain
 	textWorkspaceEnvSaved
 	textBrowserDesignMode
@@ -7873,6 +7879,8 @@ var keyOfText = [numTexts]string{
 	"arenaCheckRunning",
 	"arenaCheckPassed",
 	"arenaCheckFailed",
+	"arenaCheckTimedOut",
+	"arenaCheckNotStarted",
 	"arenaCheckAgain",
 	"workspaceEnvSaved",
 	"browserDesignMode",
@@ -12510,6 +12518,8 @@ A command that must pass, such as make test
 Checking
 Check passed
 Check failed
+Check timed out
+Check did not start
 Check again
 Saved workspace environment
 Design Mode
@@ -17147,6 +17157,8 @@ CLI で作成されたものを隠す
 チェック中
 チェック成功
 チェック失敗
+チェックがタイムアウト
+チェックを開始できず
 もう一度チェック
 ワークスペースの環境変数を保存しました
 デザインモード
@@ -21784,6 +21796,8 @@ GitHub 项目
 检查中
 检查通过
 检查未通过
+检查超时
+检查未能启动
 重新检查
 已保存工作区环境变量
 设计模式
@@ -25692,6 +25706,8 @@ func init() {
 		i18n.MessageSpec{Key: "goalTokens", Params: []i18n.Param{{Name: "used", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "goalTokensOf", Params: []i18n.Param{{Name: "used", Kind: i18n.ParamString}, {Name: "budget", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "goalNoProgress", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "goalCheck", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "goalCheckFailed", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "command", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "goalResumesAt", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "goalStarted", Params: []i18n.Param{{Name: "objective", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "goalTurnRow", Params: []i18n.Param{{Name: "turn", Kind: i18n.ParamString}}},
@@ -27655,6 +27671,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.GoalNoProgress != nil {
 		s.GoalNoProgress = t.GoalNoProgress
+	}
+	if t.GoalCheck != nil {
+		s.GoalCheck = t.GoalCheck
+	}
+	if t.GoalCheckFailed != nil {
+		s.GoalCheckFailed = t.GoalCheckFailed
 	}
 	if t.GoalResumesAt != nil {
 		s.GoalResumesAt = t.GoalResumesAt
@@ -50167,6 +50189,20 @@ func ArenaCheckFailed(cx *core.Scope) string { return textFor(cx, textArenaCheck
 
 // ArenaCheckFailed is the package's ArenaCheckFailed in the language of msgs.
 func (msgs Messages) ArenaCheckFailed() string { return msgs.text(textArenaCheckFailed) }
+
+// ArenaCheckTimedOut says "Check timed out"
+// in the language the app shows under cx.
+func ArenaCheckTimedOut(cx *core.Scope) string { return textFor(cx, textArenaCheckTimedOut) }
+
+// ArenaCheckTimedOut is the package's ArenaCheckTimedOut in the language of msgs.
+func (msgs Messages) ArenaCheckTimedOut() string { return msgs.text(textArenaCheckTimedOut) }
+
+// ArenaCheckNotStarted says "Check did not start"
+// in the language the app shows under cx.
+func ArenaCheckNotStarted(cx *core.Scope) string { return textFor(cx, textArenaCheckNotStarted) }
+
+// ArenaCheckNotStarted is the package's ArenaCheckNotStarted in the language of msgs.
+func (msgs Messages) ArenaCheckNotStarted() string { return msgs.text(textArenaCheckNotStarted) }
 
 // ArenaCheckAgain says "Check again"
 // in the language the app shows under cx.
@@ -75492,6 +75528,125 @@ func (msgs Messages) GoalNoProgress(count int) string {
 				b.WriteString("连续 ")
 				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
 				b.WriteString(" 轮没有进展")
+			}
+			return b.String()
+		}
+	}
+}
+
+// GoalCheck says "Check: {command}"
+// in the language the app shows under cx.
+func GoalCheck(cx *core.Scope, command string) string { return For(cx).GoalCheck(command) }
+
+// GoalCheck is the package's GoalCheck in the language of msgs.
+func (msgs Messages) GoalCheck(command string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalCheck(command))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "goalCheck", command); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].GoalCheck; f != nil {
+					return f(command)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "goalCheck", command); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].GoalCheck; f != nil {
+					return f(command)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Check: " + msgs.arg(command)
+		case "ja":
+			return "チェック: " + command
+		case "zh-Hans":
+			return "检查：" + command
+		}
+	}
+}
+
+// GoalCheckFailed says "{count, plural, one {Check failed: {command}} other {Check failed # times: {command}}}"
+// in the language the app shows under cx.
+func GoalCheckFailed(cx *core.Scope, count int, command string) string {
+	return For(cx).GoalCheckFailed(count, command)
+}
+
+// GoalCheckFailed is the package's GoalCheckFailed in the language of msgs.
+func (msgs Messages) GoalCheckFailed(count int, command string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalCheckFailed(count, command))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "goalCheckFailed", count, command); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].GoalCheckFailed; f != nil {
+					return f(count, command)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "goalCheckFailed", count, command); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].GoalCheckFailed; f != nil {
+					return f(count, command)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Check failed: ")
+				b.WriteString(msgs.arg(command))
+			default:
+				b.WriteString("Check failed ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" times: ")
+				b.WriteString(msgs.arg(command))
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("チェックが ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 回失敗: ")
+				b.WriteString(command)
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("检查失败 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 次：")
+				b.WriteString(command)
 			}
 			return b.String()
 		}

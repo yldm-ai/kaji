@@ -125,8 +125,8 @@ func (m *Monitor) Load(ctx context.Context) protocol.MachineStatus {
 		m.load = m.readMachine(ctx)
 	}
 	st := m.load
-	if v, ok := m.loadCPU.read(ctx, m.sys); ok {
-		st.CPUBusyPercent = &v
+	if v, stolen, ok := m.loadCPU.read(ctx, m.sys); ok {
+		st.CPUBusyPercent, st.CPUStolenPercent = &v, &stolen
 	}
 	return st
 }
@@ -137,8 +137,8 @@ func (m *Monitor) readMachine(ctx context.Context) protocol.MachineStatus {
 	if v, ok := readLoad1(ctx); ok {
 		st.Load1 = &v
 	}
-	if v, ok := m.cpu.read(ctx, m.sys); ok {
-		st.CPUBusyPercent = &v
+	if v, stolen, ok := m.cpu.read(ctx, m.sys); ok {
+		st.CPUBusyPercent, st.CPUStolenPercent = &v, &stolen
 	}
 	if total, avail, ok := readMemory(ctx); ok {
 		st.MemoryTotal, st.MemoryAvailable = &total, &avail

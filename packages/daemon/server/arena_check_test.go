@@ -104,6 +104,48 @@ func TestArenaCheckMasksSecrets(t *testing.T) {
 	}
 }
 
+// TestArenaCheckWithoutAVerdict keeps a check that could not start from counting against the agent, also when the entry is adopted once more.
+func TestArenaCheckWithoutAVerdict(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	cl, repo := arenaDaemon(t)
+	req := arenaRequest(repo, "demo", "demo")
+	req.Slots[0].Model, req.Slots[1].Model = "kaji-fast", "kaji-pro"
+	req.Check = "true"
+	lanes := launchArena(t, cl, req)
+	for _, ws := range lanes {
+		waitArenaCheck(t, cl, ws.ID, settled(protocol.ArenaCheckPassed))
+	}
+	if err := os.Rename(lanes[0].Cwd, lanes[0].Cwd+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cl.RunArenaCheck(t.Context(), lanes[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	c := waitArenaCheck(t, cl, lanes[0].ID, settled(protocol.ArenaCheckFailed))
+	if c.Unfinished != protocol.ArenaCheckNotStarted || c.ExitCode != -1 || c.Output == "" {
+		t.Fatalf("check %+v", c)
+	}
+	if err := os.Rename(lanes[0].Cwd+"-away", lanes[0].Cwd); err != nil {
+		t.Fatal(err)
+	}
+	commitFile(t, lanes[1].Cwd, "done.txt")
+	for _, round := range []string{"adopted", "adopted again"} {
+		if _, err := cl.AdoptArenaWinner(t.Context(), lanes[1].ID, true); err != nil {
+			t.Fatalf("%s: %v", round, err)
+		}
+		list, err := cl.ArenaStandings(t.Context(), lanes[1].ProjectID)
+		if err != nil || len(list) != 2 {
+			t.Fatalf("%s: standings %+v %v", round, list, err)
+		}
+		if s := list[0]; s.Model != "kaji-pro" || s.Checked != 1 || s.Passed != 1 {
+			t.Errorf("%s: winner %+v", round, s)
+		}
+		if s := list[1]; s.Model != "kaji-fast" || s.Entered != 1 || s.Checked != 0 {
+			t.Errorf("%s: other %+v", round, s)
+		}
+	}
+}
+
 func TestArenaCheckStartsOverWithEachTurn(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
 	cl, repo := arenaDaemon(t)

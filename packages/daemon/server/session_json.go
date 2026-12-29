@@ -285,7 +285,7 @@ var (
 		reflect.TypeOf(protocol.ForgeInfo{}).NumField() == 6
 	checkoutStatusEventFastEncode = reflect.TypeOf(protocol.CheckoutStatusEvent{}).NumField() == 2 && checkoutStatusFastEncode
 	workspaceFastEncode           = reflect.TypeOf(protocol.Workspace{}).NumField() == 45 &&
-		reflect.TypeOf(protocol.ArenaCheck{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.ArenaCheck{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.WorktreeRemovalError{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.UntrustedWorkspaceSource{}).NumField() == 4 &&
 		checkoutStatusFastEncode
@@ -2368,6 +2368,10 @@ func appendArenaCheckJSONFast(dst []byte, c *protocol.ArenaCheck) ([]byte, bool)
 	if c.ExitCode != 0 {
 		dst = append(dst, `,"exitCode":`...)
 		dst = strconv.AppendInt(dst, int64(c.ExitCode), 10)
+	}
+	if c.Unfinished != "" {
+		dst = append(dst, `,"unfinished":`...)
+		dst = appendJSONString(dst, c.Unfinished)
 	}
 	if c.Output != "" {
 		dst = append(dst, `,"output":`...)

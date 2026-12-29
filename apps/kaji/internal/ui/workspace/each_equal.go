@@ -187,7 +187,10 @@ func equalSessionGoalPtr(a, b *protocol.SessionGoal) bool {
 		a.NoProgressLimit == b.NoProgressLimit &&
 		a.LastReason == b.LastReason &&
 		equalTimePtr(a.ResetAt, b.ResetAt) &&
-		a.RunID == b.RunID
+		a.RunID == b.RunID &&
+		a.Check == b.Check &&
+		a.CheckFailures == b.CheckFailures &&
+		a.CheckOutput == b.CheckOutput
 }
 
 func equalSessionLimitsPtr(a, b *protocol.SessionLimits) bool {

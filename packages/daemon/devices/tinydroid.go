@@ -168,7 +168,8 @@ func (m *tinydroid) runningSerial(ctx context.Context) string {
 
 func (m *tinydroid) adbTinydroidSerial() string {
 	for _, d := range m.adb.devices() {
-		if ad, ok := d.(*android); ok && ad.tinydroid {
+		// adb can also reach the Tinydroid of another computer, which is not this computer's to start or stop.
+		if ad, ok := d.(*android); ok && ad.tinydroid && onThisComputer(ad.serial) {
 			return ad.serial
 		}
 	}
@@ -205,6 +206,10 @@ func (m *tinydroid) start(ctx context.Context, id string) (bool, error) {
 	if reason != "" {
 		return false, errors.New(reason)
 	}
+	if m.tcpListening(tinydroidADBAddr) {
+		// Tinydroid could not be reached there, and adb would show the other device in its place.
+		return false, fmt.Errorf("port %d, which Tinydroid needs for adb, is already in use on this computer, for example by an Android emulator; shut that down first", tinydroidADBPort)
+	}
 	port, err := m.pickServePort()
 	if err != nil {
 		return false, fmt.Errorf("choose web UI port for Tinydroid: %w", err)
@@ -216,7 +221,8 @@ func (m *tinydroid) start(ctx context.Context, id string) (bool, error) {
 		"--sys", sys,
 	}
 	if dir := m.dataDir(); dir != "" {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		// It holds what the apps on the device store.
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return false, fmt.Errorf("create Tinydroid data directory: %w", err)
 		}
 		args = append(args, "--data", dir)
@@ -245,6 +251,11 @@ func (m *tinydroid) start(ctx context.Context, id string) (bool, error) {
 			return false, errors.New("Tinydroid took too long to start")
 		case <-time.After(m.poll):
 			if m.runningSerial(ctx) != "" {
+				// The system can give the process ID to another program later.
+				go func() {
+					<-ended
+					m.clearTracked(pid)
+				}()
 				return true, nil
 			}
 		}
@@ -264,28 +275,30 @@ func (m *tinydroid) stop(ctx context.Context, id string) error {
 	if id != tinydroidID {
 		return fmt.Errorf("unknown Tinydroid device %q", id)
 	}
-	if m.adb.path() != "" {
-		for _, serial := range m.adb.tinydroidTCPSerials(ctx) {
+	serials := m.adb.tinydroidTCPSerials(ctx)
+	disconnect := func() {
+		for _, serial := range serials {
 			_, _ = m.adb.run(ctx, m.adb.path(), "disconnect", serial)
 		}
 	}
 	m.mu.Lock()
 	pid := m.pid
-	m.pid = 0
-	m.servePort = 0
 	m.mu.Unlock()
 	if pid <= 0 || !m.alive(pid) {
 		pid, _ = m.findProcess()
 	}
 	if pid <= 0 {
+		disconnect()
 		if m.adbTinydroidSerial() == "" {
 			return nil
 		}
 		return errors.New("could not find the Tinydroid process to stop")
 	}
 	if err := m.terminate(pid); err != nil && m.alive(pid) {
-		return err
+		return fmt.Errorf("stop Tinydroid (process %d): %w", pid, err)
 	}
+	m.clearTracked(pid)
+	disconnect()
 
 	killAt := time.Now().Add(5 * time.Second)
 	killed := false
@@ -597,7 +610,7 @@ func launchTinydroid(bin string, args []string) (int, <-chan error, func(), erro
 		_ = os.Remove(logFile.Name())
 		ended <- err
 	}()
-	return pid, ended, func() { _ = cmd.Process.Kill() }, nil
+	return pid, ended, func() { _ = killProcess(pid) }, nil
 }
 
 func lastLogLine(path string) string {

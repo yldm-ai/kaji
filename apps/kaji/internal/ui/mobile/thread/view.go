@@ -202,7 +202,11 @@ func (t *phoneThread) header(cx *core.Scope) core.Node {
 				if ag := app.SelectedSession(); ag != nil && ag.ID != r.Session.ID && strings.TrimSpace(ag.Title) != "" && ag.Title != phone.RowName(r) {
 					return ag.Title
 				}
-				return cmp.Or(phone.RowWork(r), phone.RowPlace(app, r))
+				detail := cmp.Or(phone.RowWork(r), phone.RowPlace(app, r))
+				if detail == phone.RowName(r) {
+					return ""
+				}
+				return detail
 			},
 			Avatar:   phone.RowAvatar(cx, app, row, phone.AvatarThread, t.colors.Background),
 			OnTitle:  func() { navigation.Of(app.Shell).OpenContact(core.Untracked(cx, row).Contact()) },

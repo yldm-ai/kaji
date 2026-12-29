@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/cloud"
+	"github.com/yldm-ai/kaji/packages/daemon/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/placement"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -76,7 +77,7 @@ func (s placementSource) Hosts() []placement.Host {
 			continue
 		}
 		seen[h.ServerID] = true
-		out = append(out, placement.Host{ID: h.ID, ServerID: h.ServerID, Name: cmp.Or(h.Name, h.ID), Online: h.Status == "online"})
+		out = append(out, placement.Host{ID: h.ID, ServerID: h.ServerID, Name: cmp.Or(h.Name, h.ID), Online: h.Status == hub.LinkOnline, Busy: h.Status == hub.LinkBusy})
 	}
 	return out
 }
@@ -99,7 +100,7 @@ func (d *Daemon) loadReading(ctx context.Context) placement.Reading {
 	} else {
 		m = d.resources.Load(ctx)
 	}
-	r := placement.Reading{Cores: m.Cores, CPUPercent: m.CPUBusyPercent, Load1: m.Load1, Draining: d.restartHeld()}
+	r := placement.Reading{Cores: m.Cores, CPUPercent: m.CPUBusyPercent, CPUStolen: m.CPUStolenPercent, Load1: m.Load1, Draining: d.restartHeld()}
 	// The load average only stands in for an unknown CPU reading: it stays high for minutes after a burst, and on Linux it counts processes that wait for a disk, so it would close an idle host.
 	if r.CPUPercent == nil && m.Load1 != nil && m.Cores > 0 {
 		perCore := 100 * *m.Load1 / float64(m.Cores)
@@ -253,7 +254,7 @@ func (d *Daemon) reserve(ctx context.Context, req protocol.HostReserveRequest) (
 		if proj == nil {
 			return refuse(protocol.PlacementNoProject)
 		}
-		if req.BaseCommit == "" || d.git.WorktreeStartCommit(ctx, proj.Path, req.BaseBranch) != req.BaseCommit {
+		if req.ChangeRequest <= 0 && (req.BaseCommit == "" || d.git.WorktreeStartCommit(ctx, proj.Path, req.BaseBranch) != req.BaseCommit) {
 			return refuse(protocol.PlacementOtherBase)
 		}
 		res.ProjectID = proj.ID
@@ -367,10 +368,11 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(str
 			job := &placeJob{want: want, key: key, say: d.placementNews(tell)}
 			ask := protocol.PlacementPlaceRequest{ServerID: d.cfgMgr.ServerID(), Workspace: req, Hosts: d.knownHosts(), OpenRepos: req.OpenRepos}
 			d.describeMove(ctx, &req, &want)
-			ask.Want, ask.Pushed = want, d.git.IsPushed(ctx, d.workspaceRequestDir(req), want.BaseCommit)
+			ask.Want, ask.Pushed = want, d.isPushed(ctx, req, want)
 			return d.askToPlace(ctx, client, protocol.ConnectedHost{ID: r.HostID, Name: r.HostName}, ask, job)
 		}
 		if ok {
+			d.describeHead(ctx, &req)
 			return d.forwardWorkspace(ctx, req, r, "")
 		}
 	}
@@ -381,7 +383,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(str
 	}
 	task = d.tasks.dispatch(req)
 	job := &placeJob{movable: d.describeMove(ctx, &req, &want), key: key, task: task, labels: labels, say: d.placementNews(tell)}
-	job.want, job.pushed = want, func() bool { return d.git.IsPushed(ctx, d.workspaceRequestDir(req), want.BaseCommit) }
+	job.want, job.pushed = want, func() bool { return d.isPushed(ctx, req, want) }
 	away := ""
 	if job.movable && !d.isControl() {
 		resp, err := d.placeByControl(ctx, client, req, job)
@@ -478,7 +480,11 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 			if h.ID != "" && !movable || lasting(refused[h.ID]) {
 				continue
 			}
-			if job.askedBy != nil && !slices.Contains(job.askedBy, h.ServerID) {
+			// A worker may ask the control computer to place work, but the
+			// control computer can create and reach a pool node itself. Keep
+			// ordinary hosts within the asking daemon's reach while allowing
+			// those cloud nodes to satisfy the queued work.
+			if job.askedBy != nil && !slices.Contains(job.askedBy, h.ServerID) && !d.cloud.OwnsHost(h.ID) {
 				refused[h.ID] = protocol.PlacementNotKnown
 				continue
 			}
@@ -581,7 +587,7 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 		}
 		coming, noNode := false, ""
 		// Only this daemon can reach a new cloud node.
-		if movable && job.askedBy == nil && (!waits || time.Since(start) > placementGrowAfter) {
+		if movable && (!waits || time.Since(start) > placementGrowAfter) {
 			coming, noNode = d.growCloud(waitKey, want, st, refused)
 		}
 		if coming {
@@ -642,9 +648,14 @@ func (d *Daemon) growCloud(key string, want protocol.HostReserveRequest, st prot
 	return d.cloud.Grow(cloud.Want{Key: key, Repo: want.RemoteURL, Provider: want.Provider})
 }
 
-// describeMove fills in what another host needs to start the same work, and reports whether another host can: the work has to begin in a new worktree of a project with an origin and to need nothing else from this host.
+// describeMove fills in what another host needs to start the same work, and reports whether another host can: the work has to begin in a new worktree of a project with an origin, on a new branch or on a pull request, and to need nothing else from this host.
 func (d *Daemon) describeMove(ctx context.Context, req *protocol.CreateWorkspaceRequest, want *protocol.HostReserveRequest) bool {
-	if !req.CreateWorktree || req.RefName != "" || req.CheckoutSource != nil || req.PRNumber > 0 || req.ParentWorkspaceID != "" || req.WorktreeAction != "" && req.WorktreeAction != protocol.WorktreeActionBranchOff {
+	number, checkout := changeRequestOf(*req)
+	if !req.CreateWorktree || req.ParentWorkspaceID != "" {
+		return false
+	}
+	// Another ref or branch may exist only here. A pull request is on the remote.
+	if number == 0 && (req.RefName != "" || req.CheckoutSource != nil || req.WorktreeAction != "" && req.WorktreeAction != protocol.WorktreeActionBranchOff) {
 		return false
 	}
 	// Profiles and uploaded files are this host's.
@@ -658,13 +669,47 @@ func (d *Daemon) describeMove(ctx context.Context, req *protocol.CreateWorkspace
 	}
 	dir := d.workspaceRequestDir(*req)
 	remote := d.git.RemoteURL(ctx, dir)
-	if remote == "" || req.BranchName != "" && d.git.LocalBranchExists(ctx, dir, req.BranchName) {
+	// The checkout of a pull request takes another name when the branch exists.
+	if remote == "" || req.BranchName != "" && !checkout && d.git.LocalBranchExists(ctx, dir, req.BranchName) {
 		return false
 	}
 	want.RemoteURL = remote
 	want.BaseBranch = cmp.Or(req.BaseBranch, d.git.BaseBranch(ctx, dir))
 	want.BaseCommit = d.git.WorktreeStartCommit(ctx, dir, want.BaseBranch)
-	return want.BaseCommit != ""
+	want.ChangeRequest = number
+	d.describeHead(ctx, req)
+	return want.BaseCommit != "" || number > 0
+}
+
+// changeRequestOf returns the pull request that the worktree of req starts from, 0 for none, and whether it is checked out rather than branched off.
+func changeRequestOf(req protocol.CreateWorkspaceRequest) (number int, checkout bool) {
+	if req.CheckoutSource != nil {
+		return max(req.CheckoutSource.Number, 0), req.WorktreeAction != protocol.WorktreeActionBranchOff
+	}
+	return max(req.PRNumber, 0), true
+}
+
+// describeHead adds what the forge says about the pull request of req, for a host without an account there. Without an answer that host looks it up itself.
+func (d *Daemon) describeHead(ctx context.Context, req *protocol.CreateWorkspaceRequest) {
+	number, _ := changeRequestOf(*req)
+	if number == 0 || req.ChangeRequestHead != nil {
+		return
+	}
+	t, err := d.git.PRCheckoutTarget(ctx, d.workspaceRequestDir(*req), number)
+	if err != nil {
+		d.logger().Info("a pull request goes to its host without its branch", "number", number, "err", err)
+		return
+	}
+	if !slices.Contains(t.RemoteNames, "origin") {
+		// The other host finds the project by its origin, where the number belongs to another pull request.
+		return
+	}
+	req.ChangeRequestHead = t.Head()
+}
+
+// isPushed reports whether a clone has what the worktree of req starts from.
+func (d *Daemon) isPushed(ctx context.Context, req protocol.CreateWorkspaceRequest, want protocol.HostReserveRequest) bool {
+	return want.ChangeRequest > 0 || d.git.IsPushed(ctx, d.workspaceRequestDir(req), want.BaseCommit)
 }
 
 func (d *Daemon) reserveOn(ctx context.Context, h placement.Host, want protocol.HostReserveRequest, foreign bool) (res protocol.HostReserveResponse, err error) {

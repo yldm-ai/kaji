@@ -21,6 +21,12 @@ const (
 	ArenaCheckFailed  = "failed"
 )
 
+// Why a check has no verdict on the work. Its Status is ArenaCheckFailed then, which is all that an older app knows.
+const (
+	ArenaCheckTimedOut   = "timed-out"
+	ArenaCheckNotStarted = "not-started"
+)
+
 // MaxArenaCheckCommand bounds an arena's check command.
 const MaxArenaCheckCommand = 4000
 
@@ -28,8 +34,10 @@ const MaxArenaCheckCommand = 4000
 type ArenaCheck struct {
 	Command string `json:"command"`
 	Status  string `json:"status,omitempty"` // ArenaCheckRunning | ArenaCheckPassed | ArenaCheckFailed
-	// ExitCode is -1 for a command that could not start or ran out of time.
+	// ExitCode is -1 for a command that could not start, ran out of time or was ended by a signal.
 	ExitCode int `json:"exitCode,omitempty"`
+	// Unfinished is ArenaCheckTimedOut or ArenaCheckNotStarted for a check that says nothing about the work, and empty for one that ran to its end.
+	Unfinished string `json:"unfinished,omitempty"`
 	// Output is the end of what the command printed.
 	Output     string     `json:"output,omitempty"`
 	DurationMs int64      `json:"durationMs,omitempty"`
@@ -47,6 +55,14 @@ func (c *ArenaCheck) Equal(o *ArenaCheck) bool {
 	return sameTime && a == b
 }
 
+// Outcome is the check's status, or why it has none that judges the work.
+func (c *ArenaCheck) Outcome() string {
+	if c == nil {
+		return ""
+	}
+	return cmp.Or(c.Unfinished, c.Status)
+}
+
 // ArenaCheckRequest runs an entry's check again.
 type ArenaCheckRequest struct {
 	WorkspaceID string `json:"workspaceId"`
@@ -57,7 +73,7 @@ type ArenaEntry struct {
 	WorkspaceID string `json:"workspaceId"`
 	Provider    string `json:"provider"`
 	Model       string `json:"model,omitempty"`
-	// Check is the outcome of the entry's check when the arena was decided, empty without one.
+	// Check is the ArenaCheck.Outcome of the entry when the arena was decided, empty without one.
 	Check string `json:"check,omitempty"`
 	Kept  bool   `json:"kept,omitempty"`
 }
@@ -81,7 +97,7 @@ type ArenaStanding struct {
 	Model    string `json:"model,omitempty"`
 	Entered  int    `json:"entered"`
 	Kept     int    `json:"kept"`
-	// Checked counts the entries with a check that ran, Passed those that passed it.
+	// Checked counts the entries with a check that ran to its end, Passed those that passed it.
 	Checked int `json:"checked,omitempty"`
 	Passed  int `json:"passed,omitempty"`
 }

@@ -198,7 +198,8 @@ func hashRowLanes(r *protocol.TimelineRow, turnHash uint64) (uint64, uint64) {
 			}
 			y = strSig(it.ToolName) ^ (toolStatusTag(it.ToolStatus) * 0x94d049bb133111eb)
 			if d := it.Detail; d != nil {
-				y ^= (toolDetailTypeTag(d.Type) * 0x517cc1b727220a95) ^ strSig(d.FilePath) ^ 0x10001
+				// An update of a running call replaces the detail and nothing else of the row, so what the detail holds is told apart by its pointer, as sameRow does.
+				y ^= ptrSig(d) ^ (toolDetailTypeTag(d.Type) * 0x517cc1b727220a95) ^ strSig(d.FilePath) ^ 0x10001
 				if d.ExitCode != nil {
 					y ^= uint64(*d.ExitCode+1) * 0x2545f4914f6cdd1d
 				}

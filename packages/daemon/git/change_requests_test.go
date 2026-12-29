@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -192,6 +194,69 @@ func TestCreateWorktreeChecksOutSameRepositoryPullRequest(t *testing.T) {
 	}
 	if _, err := runGit(ctx, f.repo, "show-ref", "--verify", "refs/kaji/change-requests/7"); err != nil {
 		t.Fatalf("PR head ref missing: %v", err)
+	}
+}
+
+func TestCreateWorktreesOfOnePullRequestTogether(t *testing.T) {
+	f := newPRFixture(t)
+	installFakeGH(t, `{"data":{"repository":{"pullRequest":{"number":7,"baseRefName":"main","headRefName":"feat/seven","isCrossRepository":false,"headRepositoryOwner":{"login":"acme"},"headRepository":{"sshUrl":"","url":"https://github.com/acme/widgets"}}}}}`)
+	svc := NewService()
+	const tasks = 6
+	branches, errs := make([]string, tasks), make([]error, tasks)
+	var wg sync.WaitGroup
+	for i := range tasks {
+		wg.Go(func() {
+			res, err := svc.CreateWorktreeFromRequest(context.Background(), protocol.WorktreeCreateRequest{
+				RepoRoot:       f.repo,
+				CheckoutSource: &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Number: 7},
+			})
+			branches[i], errs[i] = res.Branch, err
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(branches)
+	if len(slices.Compact(branches)) != tasks {
+		t.Errorf("branches = %q", branches)
+	}
+}
+
+func TestCreateWorktreeTakesTheHeadItIsTold(t *testing.T) {
+	f := newPRFixture(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\necho 'not logged in' >&2\nexit 4\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	svc := NewService()
+	ctx := context.Background()
+	create := func(number int, head PullRequestCheckoutTarget) protocol.WorktreeCreateResult {
+		t.Helper()
+		res, err := svc.CreateWorktreeFromRequest(ctx, protocol.WorktreeCreateRequest{
+			RepoRoot:       f.repo,
+			CheckoutSource: &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Forge: "github", Number: number},
+			Head:           head.Head(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	res := create(7, PullRequestCheckoutTarget{Number: 7, BaseRefName: "main", HeadRefName: "feat/seven"})
+	upstream, _ := runGit(ctx, res.Path, "rev-parse", "--abbrev-ref", "@{upstream}")
+	if res.Branch != "feat/seven" || res.BaseBranch != "main" || res.UntrustedSource != nil || strings.TrimSpace(upstream) != "origin/feat/seven" {
+		t.Errorf("same repository: %+v, upstream %q", res, upstream)
+	}
+	res = create(9, PullRequestCheckoutTarget{Number: 9, BaseRefName: "main", HeadRefName: "dark-tokens", IsCrossRepository: true, HeadOwner: "Contrib", HeadRepoURL: f.fork})
+	pushURL, _ := runGit(ctx, res.Path, "config", "remote.kaji-pr-9.url")
+	if res.Branch != "contrib/dark-tokens" || res.UntrustedSource == nil || strings.TrimSpace(pushURL) != f.fork {
+		t.Errorf("fork: %+v, pushes to %q", res, pushURL)
+	}
+	// What was said about another pull request does not count.
+	if _, err := svc.CreateWorktreeFromRequest(ctx, protocol.WorktreeCreateRequest{RepoRoot: f.repo, CheckoutSource: &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Forge: "github", Number: 7}, Head: &protocol.ChangeRequestHead{Number: 9, HeadRef: "dark-tokens"}}); err == nil {
+		t.Error("the head of #9 was taken for #7")
 	}
 }
 

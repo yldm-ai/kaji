@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"image"
 	"strings"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/officefloor"
 	"github.com/yldm-ai/kaji/packages/protocol"
 
+	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/render3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 )
@@ -126,7 +126,7 @@ func (feed *roomFeed) render(report ScreenReport, phase string) (*scenemodel.Bui
 	scene := &scenemodel.Built{}
 	var summary, terminal *scenemodel.Texture
 	var generated []*scenemodel.Texture
-	meshIDs := make(map[uintptr]uint32, len(feed.templates))
+	meshIDs := make(map[*math3d.Vec3]uint32, len(feed.templates))
 	for i, d := range feed.templates {
 		copyPanel := *d
 		p := d.Parts[0]
@@ -154,7 +154,7 @@ func (feed *roomFeed) render(report ScreenReport, phase string) (*scenemodel.Bui
 		}
 		var meshID uint32
 		if len(p.Mesh.Positions) > 0 {
-			ptr := uintptr(unsafe.Pointer(&p.Mesh.Positions[0]))
+			ptr := &p.Mesh.Positions[0]
 			if id, ok := meshIDs[ptr]; ok {
 				meshID = id
 			} else {

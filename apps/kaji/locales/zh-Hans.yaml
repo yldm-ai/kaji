@@ -3135,6 +3135,10 @@ arenaCheckPassed:
   message: "检查通过"
 arenaCheckFailed:
   message: "检查未通过"
+arenaCheckTimedOut:
+  message: "检查超时"
+arenaCheckNotStarted:
+  message: "检查未能启动"
 arenaCheckAgain:
   message: "重新检查"
 arenaKept:
@@ -6357,6 +6361,10 @@ goalTokenBudgetReached:
   message: 已达 token 预算，提高预算后可继续。
 goalNoProgress:
   message: "{count, plural, other {连续 # 轮没有进展}}"
+goalCheck:
+  message: "检查：{command}"
+goalCheckFailed:
+  message: "{count, plural, other {检查失败 # 次：{command}}}"
 goalResumesAt:
   message: "{time} 恢复"
 goalPause:

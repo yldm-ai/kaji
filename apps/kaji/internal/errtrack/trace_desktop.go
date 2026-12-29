@@ -4,10 +4,13 @@ package errtrack
 
 import (
 	"errors"
+	"path"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/getsentry/sentry-go"
@@ -15,6 +18,15 @@ import (
 
 // maxFrames bounds a report's stack.
 const maxFrames = 60
+
+var (
+	// goFile is the line of a Go stack that says where the function named on the line before is.
+	goFile = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\t(.+):(\d+)(?: \+0x[0-9a-f]+)?$`) })
+	// objcFrame is a line of an Objective-C exception's callStackSymbols: its number, the binary, the address and the symbol.
+	objcFrame = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^(\d+) +(\S.*?) +0x[0-9a-f]+ (.+) \+ \d+$`) })
+	objcName  = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^NS[A-Za-z]+Exception$`) })
+	sehCode   = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^Unhandled exception (0x[0-9A-F]{8}) at `) })
+)
 
 // problems are what the Go runtime calls the errors it finds itself. A report names a crash with one of these and never with the trace's own words, as an app's panic may start like the runtime's.
 var problems = []string{
@@ -68,66 +80,13 @@ func parseCrash(kind, trace string) (sentry.Exception, bool) {
 		return parseObjC(trace), true
 	case "seh":
 		first, _, _ := nextTraceLine(trace)
-		if code, ok := matchSEHCode(first); ok {
-			return sentry.Exception{Type: "unhandled exception", Value: code}, true
+		if strings.HasPrefix(first, "Unhandled exception 0x") {
+			if m := sehCode().FindStringSubmatch(first); m != nil {
+				return sentry.Exception{Type: "unhandled exception", Value: m[1]}, true
+			}
 		}
 	}
 	return sentry.Exception{}, false
-}
-
-// matchSEHCode matches `^Unhandled exception (0x[0-9A-F]{8}) at `.
-func matchSEHCode(line string) (string, bool) {
-	const prefix = "Unhandled exception 0x"
-	const suffix = " at "
-	if !strings.HasPrefix(line, prefix) || len(line) < len(prefix)+8+len(suffix) {
-		return "", false
-	}
-	hexPart := line[len(prefix) : len(prefix)+8]
-	for i := 0; i < 8; i++ {
-		c := hexPart[i]
-		if !((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F')) {
-			return "", false
-		}
-	}
-	if !strings.HasPrefix(line[len(prefix)+8:], suffix) {
-		return "", false
-	}
-	return line[len("Unhandled exception ") : len(prefix)+8], true
-}
-
-// matchGoFile matches `^\t(.+):(\d+)(?: \+0x[0-9a-f]+)?$`.
-func matchGoFile(line string) (file, lineNo string, ok bool) {
-	if len(line) < 4 || line[0] != '\t' {
-		return "", "", false
-	}
-	s := line[1:]
-	if plus := strings.LastIndexByte(s, '+'); plus > 1 && s[plus-1] == ' ' && plus+3 <= len(s) && s[plus+1] == '0' && s[plus+2] == 'x' {
-		hexPart := s[plus+3:]
-		if len(hexPart) > 0 {
-			allHex := true
-			for i := 0; i < len(hexPart); i++ {
-				c := hexPart[i]
-				if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
-					allHex = false
-					break
-				}
-			}
-			if allHex {
-				s = s[:plus-1]
-			}
-		}
-	}
-	colon := strings.LastIndexByte(s, ':')
-	if colon <= 0 || colon == len(s)-1 {
-		return "", "", false
-	}
-	num := s[colon+1:]
-	for i := 0; i < len(num); i++ {
-		if num[i] < '0' || num[i] > '9' {
-			return "", "", false
-		}
-	}
-	return s[:colon], num, true
 }
 
 func parseGo(trace string) (sentry.Exception, bool) {
@@ -165,6 +124,7 @@ func parseGo(trace string) (sentry.Exception, bool) {
 		return sentry.Exception{}, false
 	}
 
+	re := goFile()
 	var frameBuf [maxFrames]sentry.Frame
 	nFrames := 0
 	for nFrames < maxFrames {
@@ -176,13 +136,15 @@ func parseGo(trace string) (sentry.Exception, bool) {
 		if !ok2 {
 			break
 		}
-		if file, lineNo, matched := matchGoFile(fileLine); matched {
-			frameBuf[nFrames] = goFrame(callLine, file, lineNo)
-			nFrames++
-			rest = afterFile
-		} else {
-			rest = afterCall
+		if len(fileLine) > 0 && fileLine[0] == '\t' {
+			if m := re.FindStringSubmatch(fileLine); m != nil {
+				frameBuf[nFrames] = goFrame(callLine, m[1], m[2])
+				nFrames++
+				rest = afterFile
+				continue
+			}
 		}
+		rest = afterCall
 	}
 	if nFrames > 0 {
 		// Sentry takes frames outermost first, so copy reversed directly into one exact-sized slice.
@@ -193,33 +155,6 @@ func parseGo(trace string) (sentry.Exception, bool) {
 		e.Stacktrace = &sentry.Stacktrace{Frames: out}
 	}
 	return e, true
-}
-
-func parsePositiveInt(s string) int {
-	n := 0
-	for i := 0; i < len(s); i++ {
-		n = n*10 + int(s[i]-'0')
-	}
-	return n
-}
-
-// baseFilename extracts the final path component across both '/' and '\' separators without allocating.
-func baseFilename(p string) string {
-	end := len(p)
-	for end > 0 && (p[end-1] == '/' || p[end-1] == '\\') {
-		end--
-	}
-	if end == 0 {
-		if len(p) == 0 {
-			return "."
-		}
-		return "/"
-	}
-	i := end - 1
-	for i >= 0 && p[i] != '/' && p[i] != '\\' {
-		i--
-	}
-	return p[i+1 : end]
 }
 
 // goFrame is the frame of a line such as github.com/a/b.(*T).run(0x1400), without its arguments, and of its file, without its folder.
@@ -242,103 +177,17 @@ func goFrame(call, file, line string) sentry.Frame {
 	if dot := strings.IndexByte(pkg[slash:], '.'); dot >= 0 {
 		module, name = name[:slash+dot], name[slash+dot+1:]
 	}
+	if strings.IndexByte(file, '\\') >= 0 {
+		file = strings.ReplaceAll(file, `\`, "/")
+	}
+	lineno, _ := strconv.Atoi(line)
 	return sentry.Frame{
 		Function: name,
 		Module:   module,
-		Filename: baseFilename(file),
-		Lineno:   parsePositiveInt(line),
+		Filename: path.Base(file),
+		Lineno:   lineno,
 		InApp:    module == "main" || strings.HasPrefix(module, "github.com/yldm-ai/kaji/"),
 	}
-}
-
-// matchObjCName matches `^NS[A-Za-z]+Exception$`.
-func matchObjCName(s string) bool {
-	if len(s) <= len("NSException") || !strings.HasPrefix(s, "NS") || !strings.HasSuffix(s, "Exception") {
-		return false
-	}
-	mid := s[2 : len(s)-len("Exception")]
-	for i := 0; i < len(mid); i++ {
-		c := mid[i]
-		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
-			return false
-		}
-	}
-	return true
-}
-
-// matchObjCFrame matches `^(\d+) +(\S.*?) +0x[0-9a-f]+ (.+) \+ \d+$`.
-func matchObjCFrame(line string) (num, mod, fn string, ok bool) {
-	i := 0
-	for i < len(line) && line[i] >= '0' && line[i] <= '9' {
-		i++
-	}
-	if i == 0 || i >= len(line) || line[i] != ' ' {
-		return "", "", "", false
-	}
-	num = line[:i]
-	for i < len(line) && line[i] == ' ' {
-		i++
-	}
-	if i >= len(line) || line[i] == '\t' || line[i] == '\n' || line[i] == '\r' || line[i] == '\f' {
-		return "", "", "", false
-	}
-	modStart := i
-
-	// Locate " + <digits>" at end of line via reverse byte scan for '+'.
-	plus := -1
-	for end := len(line); ; {
-		p := strings.LastIndexByte(line[:end], '+')
-		if p <= modStart+1 {
-			return "", "", "", false
-		}
-		if p+1 < len(line) && line[p-1] == ' ' && line[p+1] == ' ' {
-			plus = p - 1
-			break
-		}
-		end = p
-	}
-	off := line[plus+3:]
-	if len(off) == 0 {
-		return "", "", "", false
-	}
-	for k := 0; k < len(off); k++ {
-		if off[k] < '0' || off[k] > '9' {
-			return "", "", "", false
-		}
-	}
-
-	// Find first " 0x<hex> " after modStart (non-greedy module) via fast IndexByte on 'x'.
-	search := modStart + 3
-	for search < plus {
-		idx := strings.IndexByte(line[search:plus], 'x')
-		if idx < 0 {
-			return "", "", "", false
-		}
-		xPos := search + idx
-		if line[xPos-1] == '0' && line[xPos-2] == ' ' {
-			addrStart := xPos + 1
-			hexEnd := addrStart
-			for hexEnd < plus {
-				c := line[hexEnd]
-				if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') {
-					hexEnd++
-				} else {
-					break
-				}
-			}
-			if hexEnd > addrStart && hexEnd < plus && line[hexEnd] == ' ' && hexEnd+1 < plus {
-				modEnd := xPos - 2
-				for modEnd > modStart && line[modEnd-1] == ' ' {
-					modEnd--
-				}
-				if modEnd > modStart {
-					return num, line[modStart:modEnd], line[hexEnd+1 : plus], true
-				}
-			}
-		}
-		search = xPos + 1
-	}
-	return "", "", "", false
 }
 
 // parseObjC reads "name: reason" and the stack after it. The reason may span lines and quote anything, so the stack is read from its end, back to its frame 0.
@@ -348,7 +197,7 @@ func parseObjC(trace string) sentry.Exception {
 	if !ok {
 		return e
 	}
-	if name, _, _ := strings.Cut(first, ":"); matchObjCName(name) {
+	if name, _, _ := strings.Cut(first, ":"); strings.HasPrefix(name, "NS") && strings.HasSuffix(name, "Exception") && objcName().MatchString(name) {
 		e.Type = name
 	}
 	// Trim trailing empty lines without splitting the whole trace.
@@ -360,6 +209,7 @@ func parseObjC(trace string) sentry.Exception {
 
 	// Bottom-up scanning yields frames outermost-first (highest index down to 0).
 	// Keeping the last maxFrames pushed into a fixed ring buffer matches taking the innermost maxFrames and ordering outermost-first for Sentry, in a single exact-sized allocation.
+	re := objcFrame()
 	var ring [maxFrames]sentry.Frame
 	total := 0
 	for len(body) > 0 {
@@ -375,13 +225,16 @@ func parseObjC(trace string) sentry.Exception {
 		if len(line) > 0 && line[len(line)-1] == '\r' {
 			line = line[:len(line)-1]
 		}
-		num, mod, fn, matched := matchObjCFrame(line)
-		if !matched {
+		if len(line) == 0 || line[0] < '0' || line[0] > '9' {
 			break
 		}
-		ring[total%maxFrames] = sentry.Frame{Function: fn, Module: mod}
+		m := re.FindStringSubmatch(line)
+		if m == nil {
+			break
+		}
+		ring[total%maxFrames] = sentry.Frame{Function: m[3], Module: m[2]}
 		total++
-		if num == "0" {
+		if m[1] == "0" {
 			break
 		}
 	}

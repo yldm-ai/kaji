@@ -36,4 +36,6 @@ Each finished reply has "Translate" among its actions, in the menu of the deskto
 
 ## Verification
 
+`TestPhoneReplyUpdatesInPlace` and `TestReplyShowsTheFinalNumberWhenStreamingEnds` check the original reply on phone and desktop. Markdown holds back a line of digits while it could still become a list marker. When the session finishes, the reader parses the whole answer even if the last event changes only its writing status.
+
 `packages/daemon/metadata` tests the split into blocks, that they join to the same reply, what the model gets, the second question after a changed file name and giving up, and `TestWrittenIn` what counts as the reader's language. `TestMetadataGenerationDaemonFlows` covers the request, `TestTranslateAReply`, `TestRepliesTranslatedAsTheyArrive` and `TestStoppedAndFailedTranslationsLeaveTheOriginal` the state of the app, and `TestKajiReplyTranslation` the conversation on the desktop and on the phone.

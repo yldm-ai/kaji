@@ -83,6 +83,44 @@ func loginTurn() []protocol.TimelineItem {
 	}
 }
 
+func TestPhoneThreadTitleDoesNotRepeatTheProject(t *testing.T) {
+	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 414, Height: 896}, loginTurn(), PhoneView)
+	s.Post(func() {
+		s.state.Projects.Set([]protocol.Project{{ID: "p", Name: "Fix the login on phones"}})
+		s.state.Workspaces.Set([]protocol.Workspace{{ID: "w", ProjectID: "p", Title: "Fix the login on phones", Cwd: "/work"}})
+	})
+	s.Settle()
+	if n := len(s.Query("id:thread-contact >> text:Fix the login on phones")); n != 1 {
+		t.Fatalf("title appears %d times", n)
+	}
+	s.Post(func() { s.state.Projects.Set([]protocol.Project{{ID: "p", Name: "Accounts"}}) })
+	s.Settle()
+	s.Find("id:thread-contact >> text:Accounts")
+}
+
+func TestPhoneReplyUpdatesInPlace(t *testing.T) {
+	items := loginTurn()
+	last := len(items) - 1
+	items[last].Streaming = true
+	items[last].Text = "> preface"
+	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 414, Height: 896}, items, PhoneView)
+	s.WaitFor("id:assistant-message >> text:preface", time.Second)
+	for _, part := range []string{"intermediate", "712"} {
+		s.Post(func() {
+			// Live events replace an existing row in the same backing slice.
+			sig := s.state.TimelineSignal("a")
+			rows := sig.GetUntracked()
+			next := rows[last]
+			next.Item.Text += "\n\n" + part
+			next.Item.Streaming = part != "712"
+			rows[last] = next
+			sig.Set(rows)
+		})
+		s.Settle()
+		s.WaitFor("id:assistant-message >> text:"+part, time.Second)
+	}
+}
+
 // TestPhoneThreadFitsANarrowPhone lays the conversation out at 320 points in large text, where nothing may leave the screen and every control is a full target.
 func TestPhoneThreadFitsANarrowPhone(t *testing.T) {
 	for _, lang := range []string{"en", "ja", "zh-Hans"} {
@@ -255,5 +293,39 @@ func TestPhoneThreadOpensChangesWithoutLines(t *testing.T) {
 	s.Settle()
 	if pane := s.state.ActivePane.GetUntracked(); pane != state.PaneDiff {
 		t.Errorf("the button opened %q", pane)
+	}
+}
+
+func TestPhoneComposerShowsOnlyDistinctFileDetails(t *testing.T) {
+	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 844}, loginTurn(), PhoneView)
+	s.Post(func() {
+		s.state.WorkspaceFiles.Set([]protocol.FileEntry{{Name: "books.csv", Path: "books.csv"}, {Name: "books.csv", Path: "archive/books.csv"}})
+	})
+	s.Settle()
+	s.Type("id:session-composer-input", "@books")
+	const list = "id:session-composer-suggestions >> "
+	s.WaitFor(list+"text:archive/books.csv", 3*time.Second)
+	if got := len(s.Query(list + `text:"books.csv"`)); got != 2 {
+		t.Fatalf("two files should show two names, got %d", got)
+	}
+}
+
+func TestPhoneComposerInsertsTriggersAfterClosingTheSheet(t *testing.T) {
+	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 844}, loginTurn(), PhoneView)
+	s.Post(func() {
+		s.state.Commands.Set([]protocol.SlashCommand{{Name: "/review"}})
+		s.state.WorkspaceFiles.Set([]protocol.FileEntry{{Name: "books.csv", Path: "books.csv"}})
+	})
+	s.Settle()
+	for _, choice := range []struct{ action, draft, suggestion string }{{"mention", "@", "books.csv"}, {"command", "/", "/review"}} {
+		s.Press("id:composer-add")
+		s.WaitFor("id:composer-add-"+choice.action, 3*time.Second)
+		s.Press("id:composer-add-" + choice.action)
+		s.WaitForGone("id:composer-add-sheet", 3*time.Second)
+		s.WaitFor("id:session-composer-suggestions >> text:"+choice.suggestion+" >> nth=0", 3*time.Second)
+		if got := s.state.ComposerDraft.GetUntracked(); got != choice.draft {
+			t.Fatalf("%s inserted %q", choice.action, got)
+		}
+		s.Clear("id:session-composer-input")
 	}
 }

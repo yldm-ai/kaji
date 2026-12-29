@@ -50,7 +50,6 @@ func (a replyAction) whenShown(node core.Node) core.Node {
 
 // replyNode is one reply of session sessionID. first shows who speaks and last the actions; a turn's other replies keep their actions in the menu.
 func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, itemFn func() protocol.TimelineRow, first, last func() bool) core.Node {
-	row := core.Untracked(cx, itemFn)
 	translation := TranslationOf(app, sessionID, itemFn, nil)
 	replyText := core.NewMemo(cx, translation.Text)
 	selection := core.NewSignalFunc(cx, core.TextSelection{}, nil)
@@ -102,11 +101,10 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 			core.View{
 				Style: core.Style{Position: core.Relative},
 				Children: []core.Node{
-					reading.Text(cx, app, ui.TextView{
+					reading.ReplyText(cx, app, func() bool { return itemFn().Item.Streaming }, ui.TextView{
 						TestID:          "assistant-message",
 						Styles:          styles,
 						MarkdownFunc:    replyText.Get,
-						Options:         textview.Options{Streaming: row.Item.Streaming},
 						FadeIn:          140 * time.Millisecond,
 						Selectable:      true,
 						OnTextSelection: selection.Set,

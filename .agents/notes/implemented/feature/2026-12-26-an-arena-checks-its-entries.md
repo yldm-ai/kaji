@@ -11,8 +11,10 @@ An arena gives several agents the same prompt and leaves the comparison to the r
 - **An arena can have a check**, a command such as the project's tests. It runs in each entry's folder when its session finishes a turn, and the entry shows whether it passed and the end of what a failed one printed. It can be run again, from the entry or with `kaji arena check`.
 - **A new turn outdates the check.** A run that is going is ended and its outcome is cleared, so a green mark never belongs to older work. A run that the end of the daemon cut short starts over.
 - **The check informs and does not decide.** An entry that fails can be kept, since the test may be what is wrong.
+- **A check without a verdict is not a failed one.** One that ran out of time or could not start says nothing certain about the work. `ArenaCheck.Unfinished` says which of the two it was, the entry shows it, and the standings leave it out. The status stays `failed` beside it, because an app that does not know the field would show neither the outcome nor the output nor a way to run it again for a status of its own. A command that is missing (exit code 127) or that a signal ended still failed: the work may be the reason, and the output names it.
 - **Two checks at a time**, because entries finish close together and a test run may use the whole computer. Each has 15 minutes.
 - **A check needs the permission of a terminal** (`workspace.write`), on top of the one to launch an arena, because it runs a command on the computer.
+- **Adopting an entry again keeps the outcomes noted before**, since the entries archived by the first time have lost theirs.
 - **Adopting an entry records who took part and whose work was kept**, with the outcome of the checks, but no prompt. `kaji arena standings` counts the last 500 arenas per agent and model, for one project if wanted, and the launcher shows it next to each entry. An arena of one says nothing and does not count.
 
 ## Alternatives considered
@@ -28,4 +30,4 @@ An arena gives several agents the same prompt and leaves the comparison to the r
 
 ## Verification
 
-`TestArenaStandings` covers the count, `arena_check_test.go` in the package `server` the runs, a turn during a run, a rerun of the launch and the record, `TestArenaCLI` the commands and `TestKajiOrcaFeaturesVisualAcceptance` the launcher and the entries.
+`TestArenaStandings` covers the count, `arena_check_test.go` in the package `server` the runs, a turn during a run, a rerun of the launch, a check without a verdict and the record, `TestRunCheckTellsWhyThereIsNoVerdict` the ways a command ends, `TestArenaCLI` the commands and `TestKajiOrcaFeaturesVisualAcceptance` the launcher and the entries.

@@ -55,6 +55,8 @@ type taskLedger struct {
 	mu sync.Mutex
 	// rolloutMu lets one search for carried merges run at a time.
 	rolloutMu sync.Mutex
+	// lostMu keeps ending the tasks of a lost host apart from its return (task_ledger_lost.go). It comes before mu and syncMu.
+	lostMu sync.Mutex
 
 	// flushMu has close wait for a flush that is under way.
 	flushMu sync.Mutex
@@ -100,6 +102,18 @@ func (l *taskLedger) start() {
 			case <-l.stopped.Done():
 				return
 			case <-t.C:
+			}
+		}
+	}()
+	go func() {
+		t := time.NewTicker(taskLostInterval)
+		defer t.Stop()
+		for {
+			select {
+			case <-l.stopped.Done():
+				return
+			case <-t.C:
+				l.settleLost(time.Now())
 			}
 		}
 	}()

@@ -16,6 +16,7 @@ The page listed the workspaces of the current computer and `OtherHosts`, which a
 
 - Workspaces opens on the project list. A row resumes work. Its Sessions button opens the list of conversations and the files for that workspace. Both screens use the same task title for generated checkout names and keep names chosen by the user.
 - The More sheet opens Board, Compare and Archived as pages with a back button. Grouping and filtering affect the list. Activity still brings together decisions and updates across computers.
+- The board follows the project in its header. Its cards already did, but a workspace without a card could appear under a different project. A column with neither work nor an action to add a card shows an empty state.
 
 ## Alternatives considered
 

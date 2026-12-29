@@ -76,7 +76,7 @@ func rate(pool protocol.CloudPool, rec store.CloudNodeRecord) float64 {
 	case rec.RequestedAt.IsZero(), rec.Node.Phase == protocol.CloudNodeFailed:
 		return 0
 	case rec.Node.Phase == protocol.CloudNodePaused:
-		return pool.DiskHourly(rec.Node.Spec.Provider, rec.Node.Spec.DiskGB)
+		return pool.StoppedHourly(rec.Node.Spec.Provider, rec.Node.Spec.DiskGB)
 	}
 	return nodeHourly(pool, rec.Node.Spec, rec.Node.Price)
 }
@@ -84,7 +84,7 @@ func rate(pool protocol.CloudPool, rec store.CloudNodeRecord) float64 {
 // budget is what one account has cost in the UTC day so far, and what everything there costs per hour with the nodes that are about to exist.
 type budget struct {
 	spent float64
-	// fixed goes on until the user ends it: the nodes that were approved one by one and the disks of the pool's nodes, which they keep when they are stopped. pool is what the pool's machines cost, which the daemon stops when the budget is used up.
+	// fixed goes on until the user ends it: the nodes that were approved one by one and what the pool's nodes cost even when they are stopped, such as their disks. pool is what the pool's machines cost, which the daemon stops when the budget is used up.
 	fixed, pool float64
 	uncounted   int
 	// rest is what is left of the day.
@@ -158,8 +158,8 @@ func (m *Manager) budgetsLocked(pool protocol.CloudPool, now time.Time) (budgets
 		if node.Phase == protocol.CloudNodeCreating {
 			hourly = nodeHourly(pool, node.Spec, node.Price)
 		}
-		if disk := pool.DiskHourly(node.Spec.Provider, node.Spec.DiskGB); node.Pool && hourly > 0 {
-			b.fixed, b.pool = b.fixed+disk, b.pool+hourly-disk
+		if stopped := pool.StoppedHourly(node.Spec.Provider, node.Spec.DiskGB); node.Pool && hourly > 0 {
+			b.fixed, b.pool = b.fixed+stopped, b.pool+hourly-stopped
 		} else {
 			b.fixed += hourly
 		}
@@ -238,13 +238,13 @@ func (m *Manager) Budgets(now time.Time) []protocol.HookCloud {
 	return out
 }
 
-// admits reports why there is no room in an account for a machine of the pool that costs more per hour, and disk per hour also when it is stopped. Unlike a node the user approved, it needs room for a while only.
-func (s budgets) admits(pool protocol.CloudPool, a protocol.CloudPoolAccount, disk, more float64) string {
-	if hourly := s.hourly(pool) + disk + more; hourly > pool.HourlyCapUSD {
+// admits reports why there is no room in an account for a machine of the pool that costs more per hour, and stopped per hour also when it is stopped. Unlike a node the user approved, it needs room for a while only.
+func (s budgets) admits(pool protocol.CloudPool, a protocol.CloudPoolAccount, stopped, more float64) string {
+	if hourly := s.hourly(pool) + stopped + more; hourly > pool.HourlyCapUSD {
 		return fmt.Sprintf("with it, everything that runs would cost %.2f USD per hour, more than cloud_pool.hourly_cap_usd (%s)", hourly, protocol.FormatUSD(pool.HourlyCapUSD))
 	}
 	b := s.of(a.Ref())
-	b.fixed += disk
+	b.fixed += stopped
 	b.pool += more
 	if b.ahead(budgetAhead) > a.DailyCapUSD {
 		return fmt.Sprintf("today's budget is used up: %.2f of %s USD are spent, or kept for what the pool cannot stop; it starts again at %s, or raise %s.daily_budget_usd", b.spent+b.fixed*b.rest.Hours(), protocol.FormatUSD(a.DailyCapUSD), b.ends.Local().Format("15:04"), protocol.CloudConfigPath(a.Provider, a.Account))
@@ -254,8 +254,8 @@ func (s budgets) admits(pool protocol.CloudPool, a protocol.CloudPoolAccount, di
 
 // admitsNode is admits for a new node, whose disk stays when it is stopped.
 func (s budgets) admitsNode(pool protocol.CloudPool, a protocol.CloudPoolAccount, spec protocol.CloudNodeSpec, price protocol.CloudPrice) string {
-	disk := pool.DiskHourly(a.Provider, spec.DiskGB)
-	return s.admits(pool, a, disk, nodeHourly(pool, spec, price)-disk)
+	stopped := pool.StoppedHourly(a.Provider, spec.DiskGB)
+	return s.admits(pool, a, stopped, nodeHourly(pool, spec, price)-stopped)
 }
 
 // ahead is what the day costs if the machines of the pool run for d and everything else to its end.

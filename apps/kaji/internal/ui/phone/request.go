@@ -733,7 +733,7 @@ func Requests(cx *core.Scope, app *state.AppState, place RequestPlace, note func
 		return n
 	}, func(a, b state.ControlRow) bool { return a.Key == b.Key }).Get
 	return core.Group{
-		core.Each(first, func(r state.ControlRequest) string { return r.Key }, func(cx *core.Scope, req func() state.ControlRequest, _ func() int) core.Node {
+		core.EachFunc(first, func(r state.ControlRequest) string { return r.Key }, func(a, b state.ControlRequest) bool { return a.Key == b.Key }, func(cx *core.Scope, req func() state.ControlRequest, _ func() int) core.Node {
 			r := core.Untracked(cx, req)
 			card := RequestCard{App: app, Request: r, Place: place, OnOpen: func() { open(r) }}
 			if note != nil {

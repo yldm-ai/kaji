@@ -510,6 +510,7 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 				s.deps.OnItemChanged(prior)
 				s.deps.OnItemChanged(saved)
 			}
+			s.closeStudioSessions(prior.ID)
 			if refreshed, err := s.GetBot(b.ID); err == nil {
 				s.emitBot(&refreshed, refreshed.ID, false)
 			}

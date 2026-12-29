@@ -51,7 +51,7 @@ func TestPiShowsItsChoices(t *testing.T) {
 			AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 				return protocol.PermissionAllowOnce, nil
 			},
-		}, func(v any) error { got, _ = v.(map[string]any); return nil })
+		}, newRecordingSink(), func(v any) error { got, _ = v.(map[string]any); return nil })
 		if got["value"] != c.want || (got["cancelled"] == true) != (c.want == nil) || got["confirmed"] != nil {
 			t.Errorf("%s: Pi hears %v, want %v", c.name, got, c.want)
 		}
@@ -66,7 +66,7 @@ func TestPiGoesOnWithoutAnAnswer(t *testing.T) {
 			<-ctx.Done()
 			return protocol.PermissionDeny, ctx.Err()
 		},
-	}, func(v any) error { got, _ = v.(map[string]any); return nil })
+	}, newRecordingSink(), func(v any) error { got, _ = v.(map[string]any); return nil })
 	if got["cancelled"] != true || time.Since(start) > 10*time.Second {
 		t.Errorf("Pi hears %v after %s", got, time.Since(start))
 	}
@@ -86,7 +86,7 @@ func TestAChoiceNobodyMakes(t *testing.T) {
 					<-ctx.Done()
 					return protocol.QuestionAnswerRequest{}, ctx.Err()
 				},
-			}, func(v any) error { got, _ = v.(map[string]any); return nil })
+			}, newRecordingSink(), func(v any) error { got, _ = v.(map[string]any); return nil })
 			if got["cancelled"] != true || got["value"] != nil || time.Since(start) != want {
 				t.Errorf("%s: Pi hears %v after %s, want none after %s", mode, got, time.Since(start), want)
 			}
@@ -115,5 +115,49 @@ func TestPiTurnGoesOnWithoutAChoice(t *testing.T) {
 	}, sink)
 	if err != nil || !asked || sink.assistant != "picked <nil>, cancelled true" {
 		t.Errorf("asked %v, answer %q, %v", asked, sink.assistant, err)
+	}
+}
+
+// In full access, Pi auto-confirms confirm/permission extension dialogs without asking the user; read-only and default modes still ask.
+func TestPiFullAccessSkipsConfirmAndPermissionPrompts(t *testing.T) {
+	for _, method := range []string{"confirm", "permission_request"} {
+		for _, tc := range []struct {
+			name    string
+			req     TurnRequest
+			wantAsk bool
+		}{
+			{"full access", TurnRequest{Mode: protocol.SessionModeFullAccess}, false},
+			{"full access read-only", TurnRequest{Mode: protocol.SessionModeFullAccess, ReadOnly: true}, true},
+			{"default", TurnRequest{Mode: protocol.SessionModeDefault}, true},
+		} {
+			asked := false
+			tc.req.AskPermission = func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+				asked = true
+				return protocol.PermissionDeny, nil
+			}
+			var got map[string]any
+			(&PiRPCProvider{}).handleExtensionUIRequest(t.Context(), map[string]any{"id": "1", "method": method, "title": "Bash", "message": "Run echo hi?"}, tc.req, newRecordingSink(), func(v any) error {
+				got, _ = v.(map[string]any)
+				return nil
+			})
+			if asked != tc.wantAsk || got["confirmed"] != !tc.wantAsk {
+				t.Errorf("%s/%s: asked=%v resp=%v, want asked=%v confirmed=%v", method, tc.name, asked, got, tc.wantAsk, !tc.wantAsk)
+			}
+		}
+	}
+
+	bin := writeHelperWrapper(t, "pi")
+	p := NewPiRPCProvider(PiRPCProviderSpec{ID: "pi", Label: "Pi", Command: bin, Args: []string{"--mode", "rpc"}}, protocol.ProviderUserConf{BinaryPath: bin})
+	asked := false
+	sink := newRecordingSink()
+	res, err := p.RunTurn(t.Context(), TurnRequest{
+		Cwd: t.TempDir(), Prompt: "run bash", Mode: protocol.SessionModeFullAccess,
+		AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+			asked = true
+			return protocol.PermissionDeny, nil
+		},
+	}, sink)
+	if err != nil || asked || res.LastText != "pi-reply-ok" {
+		t.Fatalf("full-access Pi turn: asked=%v reply=%q err=%v", asked, res.LastText, err)
 	}
 }

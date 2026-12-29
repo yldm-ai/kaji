@@ -39,22 +39,28 @@ func (m *Manager) leaveCutTurn(la *liveSession, sink *managerSink, res providers
 	}
 	la.mu.Unlock()
 	sink.leave()
+	m.leaveEndedTurn(la, turnID, &res, err)
+	return true
+}
+
+// leaveEndedTurn keeps what a turn that ended with err brought, and leaves the session at work for the next daemon.
+func (m *Manager) leaveEndedTurn(la *liveSession, turnID string, res *providers.TurnResult, err error) {
 	la.mu.Lock()
-	m.recordUsageLocked(la, turnID, &res, false, false)
+	m.recordUsageLocked(la, turnID, res, false, false)
 	if res.Persistence != nil {
 		la.snap.Persistence = res.Persistence
 	}
 	if res.Usage != nil {
 		la.snap.Usage = res.Usage
 	}
-	m.settleHandoffLocked(la, &res, err)
+	m.settleHandoffLocked(la, res, err)
 	m.requeueSteersLocked(la, append(res.Undelivered, la.closeSteeringLocked()...))
 	if saved, err := m.store.SaveSession(la.snap); err == nil {
 		la.snap = saved
 	}
+	id := la.snap.ID
 	la.mu.Unlock()
-	m.leaveTurn(sink.sessionID, turnID)
-	return true
+	m.leaveTurn(id, turnID)
 }
 
 // survivingSession reports whether the provider session of a session loaded at daemon start goes on in a worker (live), and whether its active turn does too (resumes).
@@ -175,7 +181,7 @@ func (m *Manager) resumeTurn(la *liveSession, snap protocol.SessionSnapshot, sys
 	go func() {
 		defer stopSteering()
 		res, err := host.ResumeTurn(ctx, req, sink)
-		m.endTurn(la, snap, sink, startedAt, res, err, m.lifecycleHooks())
+		m.endTurn(ctx, la, snap, sink, startedAt, res, err, m.lifecycleHooks())
 	}()
 }
 

@@ -1,6 +1,7 @@
 package thread
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -278,19 +279,21 @@ type asideRow struct {
 	TestID       string
 	Icon         core.Node
 	Text, Detail func() string
+	DetailLines  int // 3 when it is zero
 	OnPress      func()
 	Action       core.Node
 }
 
 func (r asideRow) Render(cx *core.Scope) core.Node {
 	colors := phone.ColorsOf(cx)
+	lines := cmp.Or(r.DetailLines, 3)
 	words := core.View{Style: phone.Grow.Merge(core.Style{Gap: 1}), Children: []core.Node{
 		phone.Label(r.Text, phone.TypeLabel, colors.Text, 2),
-		core.Show{When: func() bool { return r.Detail() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(r.Detail, phone.TypeMeta, colors.Faint, 3) }},
+		core.Show{When: func() bool { return r.Detail() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(r.Detail, phone.TypeMeta, colors.Faint, lines) }},
 	}}
 	icon := core.View{Style: core.Style{Width: core.Pt(20), AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{r.Icon}}
 	line := phone.Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 14, MinHeight: core.Pt(56), Padding: core.Symmetric(8, 0)})
-	body := core.Node(core.View{Style: line, Children: []core.Node{icon, words}})
+	body := core.Node(core.View{TestID: r.TestID, Style: line, Children: []core.Node{icon, words}})
 	if r.OnPress != nil {
 		body = base.Button{TestID: r.TestID, LabelFunc: func() string { return phone.Spoken(r.Text(), strings.ReplaceAll(r.Detail(), "\n", ", ")) }, OnPress: func(core.PressEvent) { r.OnPress() }, Style: line, StyleFunc: phone.Pressed(cx), Children: []core.Node{icon, words, theme.Icon(lucide.ChevronRight, 18, colors.Faint)}}
 	}
@@ -325,10 +328,12 @@ func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 				return protocol.SessionGoal{}
 			}
 			return core.Group{
-				asideRow{TestID: "goal-row", Icon: icon(lucide.Goal), Text: func() string { return goal().Objective }, Detail: func() string {
+				asideRow{TestID: "goal-row", DetailLines: 10, Icon: icon(lucide.Goal), Text: func() string { return goal().Objective }, Detail: func() string {
 					text := workspace.GoalStatusLabel(cx, goal().Status) + " · " + workspace.GoalProgress(cx, goal(), now())
-					if note := workspace.GoalNote(cx, goal()); note != "" {
-						text += "\n" + note
+					for _, more := range []string{workspace.GoalCheck(cx, goal()), workspace.GoalNote(cx, goal()), workspace.LastLines(goal().CheckOutput, 4)} {
+						if more != "" {
+							text += "\n" + more
+						}
 					}
 					return text
 				}},

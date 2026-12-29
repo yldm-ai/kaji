@@ -28,6 +28,8 @@ type Host struct {
 	// ID is empty for this daemon.
 	ID, ServerID, Name string
 	Online             bool
+	// Busy marks a host that is not online because it is too slow to answer, not because it is away.
+	Busy bool
 }
 
 // Source lists the hosts, this daemon first, and reads their load.
@@ -212,6 +214,8 @@ var anyWork protocol.HostRules
 // reasonFor says why host h gets no work with these rules, or "".
 func reasonFor(h Host, r *reading, now time.Time, rules protocol.HostRules) string {
 	switch {
+	case h.Busy:
+		return protocol.PlacementNoAnswer
 	case !h.Online:
 		return protocol.PlacementOffline
 	case r != nil && r.outdated:

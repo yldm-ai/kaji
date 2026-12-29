@@ -29,4 +29,7 @@ func TestQuotaEventsSayWhatHappens(t *testing.T) {
 	if got := (&HookAuth{Name: "the token", LimitUSD: 50}).describe(HookAuthQuotaUsed, time.Time{}, "host"); !strings.Contains(got, "has spent its 50 USD") {
 		t.Error(got)
 	}
+	if got := (&HookAuth{Name: "the token", LimitUSD: UnlimitedEveryAPIQuotaUSD}).describe(HookAuthQuotaUsed, time.Time{}, "host"); strings.Contains(got, "-1") || !strings.Contains(got, "has spent the quota") {
+		t.Error(got)
+	}
 }

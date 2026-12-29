@@ -5,7 +5,9 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
+	"github.com/nsgo-dev/nsgo-game/pkg/render3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scene3d"
+	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -166,16 +168,20 @@ func (w *world) ensurePickables() *officeScene {
 	}
 	entries := make([]pickableEntry, 0, total)
 	groups := make([]pickableGroup, 0, len(roomOrder))
+	bvh := scene3d.NewBVH()
 	for _, rm := range roomOrder {
 		items := byRoom[rm]
 		start := len(entries)
 		box := items[0].bounds
 		for i := range items {
+			idx := len(entries)
 			entries = append(entries, items[i])
 			box = box.Union(items[i].bounds)
+			bvh.Insert(uint64(idx), items[i].bounds, nil)
 		}
 		groups = append(groups, pickableGroup{room: rm, box: box, start: start, end: len(entries)})
 	}
+	bvh.Rebuild()
 	dynIdx := make([]int, 0, len(dynEntries))
 	for i := range dynEntries {
 		dynIdx = append(dynIdx, len(entries))
@@ -184,6 +190,8 @@ func (w *world) ensurePickables() *officeScene {
 	s.pickables = entries
 	s.pickableGroups = groups
 	s.pickableDynamic = dynIdx
+	s.pickBVH = bvh
+	s.pickColliders = make(map[uint32]*scene3d.MeshCollider, 32)
 	return s
 }
 
@@ -202,6 +210,7 @@ func (e *pickableEntry) ensureParts() []pickablePart {
 		}
 		parts[i] = pickablePart{
 			mesh:       p.Mesh,
+			meshID:     p.MeshID,
 			meshBounds: p.Mesh.Bounds(),
 			texName:    texName,
 			hasTex:     hasTex,
@@ -209,6 +218,23 @@ func (e *pickableEntry) ensureParts() []pickablePart {
 	}
 	e.parts = parts
 	return parts
+}
+
+func (s *officeScene) meshColliderFor(pp *pickablePart) *scene3d.MeshCollider {
+	if pp.collider != nil {
+		return pp.collider
+	}
+	if mc := s.pickColliders[pp.meshID]; mc != nil {
+		pp.collider = mc
+		return mc
+	}
+	mc := scenemodel.NewMeshColliderFromMesh(render3d.Mesh{
+		Positions: pp.mesh.Positions,
+		Indices:   pp.mesh.Indices,
+	})
+	s.pickColliders[pp.meshID] = mc
+	pp.collider = mc
+	return mc
 }
 
 // A click tests visible triangles only. Keep the original ray parameter when moving into model space.
@@ -225,6 +251,41 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 	var room, kind string
 	s := w.ensurePickables()
 	entries := s.pickables
+	classifyHit := func(t float32, d *scenemodel.Drawable, id string, station, live, review bool, pp *pickablePart, local math3d.Ray) {
+		limit, picked, room, kind = t, d.Node, id, ""
+		if live {
+			kind = "live"
+			return
+		}
+		if station {
+			if ray.At(t).Y < .05 {
+				return
+			}
+			kind = "monitor"
+			if review {
+				return
+			}
+			kind = stationUse(f.Kind, id, f.Level, pp.hasTex && pp.texName == "studio-play")
+			if id == "lobby" && f.Upper && local.At(t).Z > -.1 {
+				kind = exhibitPick(f.Kind)
+			}
+			return
+		}
+		switch {
+		case atriumExhibit(d.Object) != "":
+			kind = atriumExhibit(d.Object)
+		case strings.HasPrefix(d.Object, "prop_"):
+			kind = d.Node.Name
+		case strings.HasPrefix(d.Node.Name, "guide-"), strings.HasPrefix(d.Node.Name, "party-"), d.Node.Name == "YLDM":
+			kind = "art"
+		case strings.HasPrefix(d.Node.Name, "decor.") && d.Node.Local.Pos.Y > 1:
+			kind = "board"
+		case d.Node.Name == "screen", d.Node.Name == "vellum":
+			kind = "monitor"
+		case id == "floor" && strings.HasPrefix(d.Node.Name, "atrium"):
+			kind = "board"
+		}
+	}
 	testEntry := func(e *pickableEntry, checkAABB bool) {
 		d := e.drawable
 		id := e.room
@@ -279,103 +340,37 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 				continue
 			}
 			mesh := &pp.mesh
-			positions := mesh.Positions
 			indices := mesh.Indices
+			// Use scene3d.MeshCollider's lazy binned-SAH triangle BVH for meshes with >= 32 triangles.
+			if len(indices) >= 96 {
+				mc := s.meshColliderFor(pp)
+				const tMin = float32(.035)
+				shifted := math3d.Ray{Origin: local.Origin.Add(local.Dir.Scale(tMin)), Dir: local.Dir}
+				if ts, _, _, hit := mc.IntersectRay(shifted, math3d.Mat4Identity()); hit {
+					t := ts + tMin
+					if t >= tMin && t < limit {
+						classifyHit(t, d, id, station, live, review, pp, local)
+					}
+				}
+				continue
+			}
+			positions := mesh.Positions
 			for j := 0; j+2 < len(indices); j += 3 {
 				t, _, _, hit := local.IntersectTriangle(positions[indices[j]], positions[indices[j+1]], positions[indices[j+2]])
 				if !hit || t < .035 || t >= limit {
 					continue
 				}
-				limit, picked, room, kind = t, d.Node, id, ""
-				if live {
-					kind = "live"
-					continue
-				}
-				if station {
-					if ray.At(t).Y < .05 {
-						continue
-					}
-					kind = "monitor"
-					if review {
-						continue
-					}
-					kind = stationUse(f.Kind, id, f.Level, pp.hasTex && pp.texName == "studio-play")
-					if id == "lobby" && f.Upper && local.At(t).Z > -.1 {
-						kind = exhibitPick(f.Kind)
-					}
-					continue
-				}
-				switch {
-				case atriumExhibit(d.Object) != "":
-					kind = atriumExhibit(d.Object)
-				case strings.HasPrefix(d.Object, "prop_"):
-					kind = d.Node.Name
-				case strings.HasPrefix(d.Node.Name, "guide-"), strings.HasPrefix(d.Node.Name, "party-"), d.Node.Name == "YLDM":
-					kind = "art"
-				case strings.HasPrefix(d.Node.Name, "decor.") && d.Node.Local.Pos.Y > 1:
-					kind = "board"
-				case d.Node.Name == "screen", d.Node.Name == "vellum":
-					kind = "monitor"
-				case id == "floor" && strings.HasPrefix(d.Node.Name, "atrium"):
-					kind = "board"
-				}
+				classifyHit(t, d, id, station, live, review, pp, local)
 			}
 		}
 	}
-	// Test hit room groups front-to-back so closer hits tighten limit and skip occluded rooms.
-	type groupHit struct {
-		idx  int
-		near float32
-	}
-	var hitBuf [16]groupHit
-	hits := hitBuf[:0]
-	for gi := range s.pickableGroups {
-		g := &s.pickableGroups[gi]
-		near, _, hit := ray.IntersectAABB(g.box)
-		if !hit || near >= limit {
-			continue
-		}
-		hits = append(hits, groupHit{idx: gi, near: near})
-	}
-	for i := 1; i < len(hits); i++ {
-		cur := hits[i]
-		j := i - 1
-		for j >= 0 && hits[j].near > cur.near {
-			hits[j+1] = hits[j]
-			j--
-		}
-		hits[j+1] = cur
-	}
-	var entryBuf [48]groupHit
-	for _, gh := range hits {
-		if gh.near >= limit {
+	// Traverse static pickables front-to-back via binned-SAH BVH so closer hits tighten limit and skip occluded meshes.
+	s.pickHitScratch = s.pickBVH.RaycastAll(ray, limit, s.pickHitScratch[:0])
+	for _, h := range s.pickHitScratch {
+		if h.Distance >= limit {
 			break
 		}
-		g := &s.pickableGroups[gh.idx]
-		entryHits := entryBuf[:0]
-		for idx := g.start; idx < g.end; idx++ {
-			near, _, hit := ray.IntersectAABB(entries[idx].bounds)
-			if !hit || near >= limit {
-				continue
-			}
-			entryHits = append(entryHits, groupHit{idx: idx, near: near})
-		}
-		// Test hit entries within the room front-to-back so closer meshes tighten limit and skip occluded meshes.
-		for i := 1; i < len(entryHits); i++ {
-			cur := entryHits[i]
-			j := i - 1
-			for j >= 0 && entryHits[j].near > cur.near {
-				entryHits[j+1] = entryHits[j]
-				j--
-			}
-			entryHits[j+1] = cur
-		}
-		for _, eh := range entryHits {
-			if eh.near >= limit {
-				break
-			}
-			testEntry(&entries[eh.idx], false)
-		}
+		testEntry(&entries[int(h.ID)], false)
 	}
 	for _, idx := range s.pickableDynamic {
 		testEntry(&entries[idx], true)

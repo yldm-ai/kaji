@@ -40,7 +40,7 @@ const (
 )
 
 var (
-	errNoControlCenter  = errors.New("this daemon is not a control center; set control_center.enabled to true in its config.yaml")
+	errNoControlCenter  = errors.New("this daemon is not a control center")
 	errNoControlWebhook = errors.New("the control center has no webhook; set control_center.webhook_url in its config.yaml")
 )
 
@@ -252,16 +252,19 @@ func (c *controlCenter) close() {
 
 // wants reports whether anybody is told of events of this type: the webhook, or those who read the journal.
 func (c *controlCenter) wants(eventType string) bool {
-	return c.sender.Wants(eventType) || c.config().Reports(eventType) && c.d.isControl()
+	return c.d.isControl() && (c.sender.Wants(eventType) || c.config().Reports(eventType))
 }
 
-// emit sends ev to the webhook and keeps it for those who read the events here.
+// emit sends ev to the webhook and keeps it for those who read the events here. A computer without the role sends nothing: control.moved was the last event there, and its own ones would make the file of its receiver look as if the fleet still reported to it.
 func (c *controlCenter) emit(ev protocol.HookEvent) {
+	if !c.d.isControl() {
+		return
+	}
 	if ev.ID == "" {
 		ev.ID, ev.Time = uuid.NewString(), time.Now().UTC()
 	}
 	ev.ServerID = cmp.Or(ev.ServerID, c.local.serverID)
-	if c.config().Reports(ev.Type) && c.d.isControl() {
+	if c.config().Reports(ev.Type) {
 		c.journal.Add(ev)
 	}
 	c.sender.Emit(ev)
@@ -1029,6 +1032,12 @@ func (c *controlCenter) reportOffline(h *controlHost) {
 	if c.closed || h.online || h.reportedOffline || c.hosts[h.id] != h {
 		return
 	}
+	// It is on and catches up. The link gives up on it after a while, and then it is reported.
+	if c.d.conn.links.Busy(h.id) {
+		grace, _ := c.config().OfflineGrace()
+		h.offline = time.AfterFunc(max(grace, time.Second), func() { c.reportOffline(h) })
+		return
+	}
 	h.offline, h.reportedOffline = nil, true
 	c.stateRev++
 	c.emitLocked(h, protocol.HookEvent{Type: protocol.HookHostOffline, Error: h.err})
@@ -1440,17 +1449,20 @@ func (c *controlCenter) readStatus(ctx context.Context, full bool, records []pro
 	return st
 }
 
-// needsInputLocked lists the sessions of all hosts that wait for an answer, the longest wait first.
+// needsInputLocked lists the sessions that wait for an answer, the longest wait first. No answer reaches one on an offline host, so it is left out until the host is back.
 func (c *controlCenter) needsInputLocked(now time.Time) []protocol.ControlNeedsInput {
 	after, _ := c.config().StuckAfter()
 	out := []protocol.ControlNeedsInput{}
 	for _, h := range c.hostsLocked() {
+		if !h.online {
+			continue
+		}
 		for _, s := range waitingSessions(h) {
 			// The clock of a host can be ahead.
 			since := *s.WaitingSince()
 			age := max(0, now.Sub(since))
 			out = append(out, protocol.ControlNeedsInput{
-				Session: s.HookSession, HostID: h.id, ServerID: h.serverID, HostName: h.name, HostOffline: !h.online,
+				Session: s.HookSession, HostID: h.id, ServerID: h.serverID, HostName: h.name,
 				TaskKey: c.taskOfLocked(h.serverID, s.ID), Since: since, AgeSeconds: int64(age / time.Second), Needs: protocol.WithAges(protocol.BriefNeeds(s.AllNeeds()), now), Stuck: after > 0 && age >= after,
 			})
 		}

@@ -64,10 +64,11 @@ func TestImageLayers(t *testing.T) {
 		"image not built yet":       {config: none, layer: "rust", image: "stock", provision: "rust"},
 		"configured image is gone":  {config: own, layer: "gone", err: "no such image"},
 		"unknown layer":             {config: own, layer: "java", err: "choose one of base, go, node, rust, python, cuda, gone, ubuntu"},
-		"elsewhere by default":      {provider: "azure", config: none, dir: golang, image: "stock"},
-		"elsewhere by name":         {provider: "azure", config: none, dir: golang, layer: "go", image: "stock", provision: "go"},
-		"elsewhere by kaji.yaml":    {provider: "azure", config: none, dir: asked, image: "stock", provision: "python"},
-		"own image elsewhere":       {provider: "azure", config: own, layer: "go", err: "cannot use images"},
+		"elsewhere by default":      {provider: "aliyun", config: none, dir: golang, image: "stock"},
+		"elsewhere by name":         {provider: "aliyun", config: none, dir: golang, layer: "go", image: "stock", provision: "go"},
+		"elsewhere by kaji.yaml":    {provider: "aliyun", config: none, dir: asked, image: "stock", provision: "python"},
+		"pool without images":       {provider: "azure", config: none, dir: golang, image: "stock", provision: "go"},
+		"own image elsewhere":       {provider: "aliyun", config: own, layer: "go", err: "cannot use images"},
 		"damaged kaji.yaml":         {config: none, dir: repository(t, "kaji.yaml:cloud: ["), err: "failed to parse"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -157,7 +158,7 @@ func TestNodeWithoutAnImageGetsItsTools(t *testing.T) {
 		if len(w.scripts) != 4 || !strings.Contains(w.scripts[1], ` install base go </dev/null`) || !strings.Contains(w.scripts[1], `sudo KAJI_SEED="$HOME"`) {
 			t.Fatalf("%d scripts: %.200q", len(w.scripts), w.scripts)
 		}
-		if got := w.tokens[tokenName(n.ID)]; got != testAddress+" 50" {
+		if got := w.tokens[tokenName(n.ID)]; got != testAddress+" -1" {
 			t.Fatalf("token = %q", got)
 		}
 		sealed := wrap(base64.StdEncoding.EncodeToString([]byte(`{"api_base":"https://gateway.example","relay_key":"` + testKey + `"}`)))

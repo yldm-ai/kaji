@@ -290,7 +290,10 @@ func equalSessionGoalPtr(a, b *protocol.SessionGoal) bool {
 		a.NoProgressLimit == b.NoProgressLimit &&
 		a.LastReason == b.LastReason &&
 		EqualTimePtr(a.ResetAt, b.ResetAt) &&
-		a.RunID == b.RunID
+		a.RunID == b.RunID &&
+		a.Check == b.Check &&
+		a.CheckFailures == b.CheckFailures &&
+		a.CheckOutput == b.CheckOutput
 }
 
 func equalSessionLimitsPtr(a, b *protocol.SessionLimits) bool {
@@ -414,6 +417,7 @@ func EqualBot(a, b protocol.Bot) bool {
 		a.IsPrimary == b.IsPrimary &&
 		a.HadPerson == b.HadPerson &&
 		a.DefaultAgent == b.DefaultAgent &&
+		a.PermissionModeChosen == b.PermissionModeChosen &&
 		a.TemplateID == b.TemplateID &&
 		a.Dir == b.Dir &&
 		a.HomeSessionID == b.HomeSessionID &&

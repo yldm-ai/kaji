@@ -258,6 +258,8 @@ type CreateWorkspaceRequest struct {
 	CheckoutSource *ChangeRequestCheckoutSource `json:"checkoutSource,omitempty"`
 	// PRNumber checks out the head of this pull request into the new worktree (requires CreateWorktree), like a CheckoutSource without a forge.
 	PRNumber int `json:"prNumber,omitempty"`
+	// ChangeRequestHead is what the daemon that places the work knows about the pull request of PRNumber or CheckoutSource. It counts only from another daemon, as it says whether the code is trusted.
+	ChangeRequestHead *ChangeRequestHead `json:"changeRequestHead,omitempty"`
 	// WorktreeSlug overrides the managed worktree directory slug (requires CreateWorktree).
 	WorktreeSlug string `json:"worktreeSlug,omitempty"`
 	// ParentWorkspaceID nests the new workspace under an active workspace of the same project.

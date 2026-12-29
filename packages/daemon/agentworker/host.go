@@ -41,7 +41,7 @@ type HostOptions struct {
 	Command []string
 	// Dir holds the workers' sockets, metadata and logs.
 	Dir string
-	// OwnSlice puts the workers into agentsSlice, where the system has one (see ownSlice).
+	// OwnSlice puts the workers into agentsSlice, where the system has one (see ownSlice), and keeps a part of the CPU free of them (see capCPU).
 	OwnSlice bool
 	// Version is the Kaji version; it identifies the build together with the executable.
 	Version string
@@ -221,6 +221,9 @@ func (h *Host) count(c *client, pid int) {
 	if h.opts.OwnSlice {
 		if err := ownSlice(pid, c.sessionID); err != nil {
 			log.Printf("session %s: its worker (pid %d) stays beside the daemon: %v", c.sessionID, pid, err)
+		}
+		if err := capCPU(pid); err != nil {
+			log.Printf("session %s: the CPU of its worker (pid %d) is not limited: %v", c.sessionID, pid, err)
 		}
 	}
 	c.countIn(cgroupOf(pid))

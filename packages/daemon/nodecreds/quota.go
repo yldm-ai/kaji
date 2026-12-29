@@ -5,6 +5,7 @@ package nodecreds
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -20,12 +21,14 @@ const (
 	quotaTimeout     = time.Minute
 )
 
-// Quotas reads what the account says about the tokens of nodes. It never changes what they may spend: that is the user's money. cloud.EveryAPI does it.
+// Quotas reads what the account says about the tokens of nodes, and takes off a limit that the settings no longer have. It never raises one that they do have: that is the user's money. cloud.EveryAPI does it.
 type Quotas interface {
 	// Quota returns what the tokens with these names have left. One that the account does not have is missing from the answer. With an error the answer holds what could be read.
 	Quota(ctx context.Context, names []string) (map[string]cloud.TokenQuota, error)
 	// Key returns the key of a token that exists.
 	Key(ctx context.Context, name string) (cloud.Token, error)
+	// Unlimit takes the limit off a token that exists; usedUp is whether it has nothing left.
+	Unlimit(ctx context.Context, name string, usedUp bool) error
 }
 
 // watchQuotas looks at the tokens of all nodes when that is due, beside the round, since the account may answer slowly.
@@ -67,11 +70,11 @@ func (m *Manager) watchQuotas(hosts []protocol.ConnectedHost) {
 	})
 }
 
-// metered returns the tokens that nodes work with now.
+// metered returns the tokens that nodes work with now. Those without a limit are among them, since somebody can set one in the account.
 func (m *Manager) metered() ([]protocol.NodeCredential, error) {
 	list, err := m.live("")
 	return slices.DeleteFunc(list, func(c protocol.NodeCredential) bool {
-		return c.Kind != protocol.NodeCredentialEveryAPI || c.Replaced || c.InstalledAt == nil || c.LimitUSD <= 0
+		return c.Kind != protocol.NodeCredentialEveryAPI || c.Replaced || c.InstalledAt == nil || c.LimitUSD == 0
 	}), err
 }
 
@@ -91,6 +94,17 @@ func (m *Manager) lookAtQuotas(hosts []protocol.ConnectedHost, list []protocol.N
 		if !ok {
 			continue
 		}
+		if m.unlimited(c) {
+			var e error
+			if !q.Unlimited {
+				e = m.unlimit(c.Name, q.LeftUSD <= 0)
+			}
+			if e != nil {
+				err = errors.Join(err, fmt.Errorf("take the limit off %s: %w", c.Name, e))
+			} else {
+				q, c.LimitUSD = cloud.TokenQuota{Unlimited: true}, protocol.UnlimitedEveryAPIQuotaUSD
+			}
+		}
 		next := q.State(c.LimitUSD)
 		if c.Quota == protocol.NodeQuotaUsed && next != protocol.NodeQuotaUsed {
 			if e := m.goesOn(hosts, c); e != nil {
@@ -98,7 +112,7 @@ func (m *Manager) lookAtQuotas(hosts []protocol.ConnectedHost, list []protocol.N
 				err, next = errors.Join(err, e), protocol.NodeQuotaUsed
 			}
 		}
-		saved, e := m.saveQuota(c, q.LeftUSD, next)
+		saved, e := m.saveQuota(c, q, next)
 		if e != nil {
 			err = errors.Join(err, e)
 			continue
@@ -114,7 +128,30 @@ func (m *Manager) lookAtQuotas(hosts []protocol.ConnectedHost, list []protocol.N
 	return low, err
 }
 
-// goesOn gives a node its key back after the user raised the quota. The everyapi CLI deletes a key that the gateway refuses, and the gateway refuses one without quota.
+// unlimited reports whether the token c has a limit that the settings no longer have.
+func (m *Manager) unlimited(c protocol.NodeCredential) bool {
+	if c.LimitUSD <= 0 {
+		return false
+	}
+	if strings.HasPrefix(c.Node, cloudPrefix) {
+		if m.o.CloudLimit == nil {
+			return false
+		}
+		limit, ok := m.o.CloudLimit(c.Node)
+		return ok && limit == protocol.UnlimitedEveryAPIQuotaUSD
+	}
+	// While another computer looks after the hosts, its settings count.
+	s := m.o.Settings()
+	return s.Enabled && s.QuotaUSD == protocol.UnlimitedEveryAPIQuotaUSD && (m.o.Paused == nil || !m.o.Paused())
+}
+
+func (m *Manager) unlimit(name string, usedUp bool) error {
+	ctx, cancel := context.WithTimeout(m.ctx, quotaTimeout)
+	defer cancel()
+	return m.o.Quotas.Unlimit(ctx, name, usedUp)
+}
+
+// goesOn gives a node its key back after its quota was raised or its limit taken off. The everyapi CLI deletes a key that the gateway refuses, and the gateway refuses one without quota.
 func (m *Manager) goesOn(hosts []protocol.ConnectedHost, c protocol.NodeCredential) error {
 	if strings.HasPrefix(c.Node, cloudPrefix) {
 		if m.o.RestoreCloud == nil {
@@ -152,7 +189,7 @@ func (m *Manager) goesOn(hosts []protocol.ConnectedHost, c protocol.NodeCredenti
 }
 
 // saveQuota writes what was found into the record as it is now, because the credential may have been replaced or revoked meanwhile.
-func (m *Manager) saveQuota(c protocol.NodeCredential, left float64, state protocol.NodeQuotaState) (protocol.NodeCredential, error) {
+func (m *Manager) saveQuota(c protocol.NodeCredential, q cloud.TokenQuota, state protocol.NodeQuotaState) (protocol.NodeCredential, error) {
 	n := m.node(c.Node)
 	n.busy.Lock()
 	defer n.busy.Unlock()
@@ -167,10 +204,14 @@ func (m *Manager) saveQuota(c protocol.NodeCredential, left float64, state proto
 		return c, nil
 	}
 	now := list[i]
-	if now.LeftUSD != nil && *now.LeftUSD == left && now.Quota == state {
+	var left *float64
+	if !q.Unlimited {
+		left = &q.LeftUSD
+	}
+	if now.LimitUSD == c.LimitUSD && now.Quota == state && (left == nil) == (now.LeftUSD == nil) && (left == nil || *left == *now.LeftUSD) {
 		return now, nil
 	}
-	now.LeftUSD, now.Quota = &left, state
+	now.LimitUSD, now.LeftUSD, now.Quota = c.LimitUSD, left, state
 	return now, m.o.Store.SaveNodeCredential(now)
 }
 

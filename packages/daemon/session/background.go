@@ -409,12 +409,23 @@ func (r *sessionReporter) ResumeAutonomousTurn(turnID string) (context.Context, 
 }
 
 // startAutonomousTurn opens a turn the provider harness started on its own while the session was idle.
-func (m *Manager) startAutonomousTurn(sessionID, turnID string) (context.Context, providers.EventSink, func(providers.TurnResult, error), bool) {
-	la, ok := m.lookup(sessionID)
-	if !ok {
+func (m *Manager) startAutonomousTurn(sessionID, turnID string) (_ context.Context, _ providers.EventSink, _ func(providers.TurnResult, error), ok bool) {
+	la, found := m.lookup(sessionID)
+	if !found {
 		return nil, nil, nil, false
 	}
 	la.mu.Lock()
+	if settled := la.stopGoalCheckLocked(errGoalCheckOutdated); settled != nil {
+		// The agent is not done after all, so what the check would find is about work that changes. The goal waits for the end of this turn.
+		la.mu.Unlock()
+		<-settled
+		defer func() {
+			if !ok {
+				m.continueGoal(sessionID)
+			}
+		}()
+		la.mu.Lock()
+	}
 	switch la.snap.Status {
 	case protocol.SessionStatusRunning, protocol.SessionStatusInitializing, protocol.SessionStatusClosed:
 		la.mu.Unlock()

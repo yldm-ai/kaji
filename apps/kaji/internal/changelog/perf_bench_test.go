@@ -16,6 +16,15 @@ func BenchmarkLatest(b *testing.B) {
 	}
 }
 
+func BenchmarkCollect(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := Collect(files); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkParse(b *testing.B) {
 	source, err := Collect(files)
 	if err != nil {

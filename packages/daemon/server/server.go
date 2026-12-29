@@ -41,6 +41,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/files"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/githost"
+	"github.com/yldm-ai/kaji/packages/daemon/githubtokens"
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/daemon/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/mcp"
@@ -112,6 +113,8 @@ type Options struct {
 	// GCBuildCaches and GCDiskFree replace the build caches of the computer and the free space of its disks for garbage collection (tests).
 	GCBuildCaches []string
 	GCDiskFree    func(dir string) uint64
+	// GCBuilding replaces the question whether a build runs on the computer (tests).
+	GCBuilding func(ctx context.Context) bool
 	// SleepAssertion replaces the OS lock that keeps the computer awake (tests).
 	SleepAssertion power.AcquireFunc
 	// Cloud replaces the clouds and machines of cloud nodes (tests).
@@ -211,6 +214,7 @@ type Daemon struct {
 
 	// secrets keeps the write-only secrets injected into workspace processes and masked in their output (see handlers_secrets.go).
 	secrets           *secrets.Service
+	githubTokens      *githubtokens.Pool
 	sharedPages       *sharedpages.Service
 	preferencesMu     sync.Mutex
 	preferencesCached protocol.SessionPreferences
@@ -482,6 +486,7 @@ func Start(opts Options) (*Daemon, error) {
 		startedAt:        time.Now().UTC(),
 		instanceLock:     lock,
 	}
+	d.githubTokens = githubtokens.New(internalSecretStore{svc: d.secrets})
 	d.registry.Store(opts.providerRegistry(cfgMgr.Config(), cfgMgr.HomeDir(), workers))
 	d.gitHost = githost.New(githost.Options{
 		Workspace: d.gitHostWorkspace,
@@ -723,6 +728,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.scheduleSnoozeWake()
 	d.wireWorkflowHooks()
 	d.arenaChecks = startArenaChecks(d)
+	d.sessions.SetGoalCheckRunner(d.runGoalCheck)
 	d.gc = newCollector(cfgMgr.HomeDir())
 	cut := d.sessions.TakeCutTurns()
 	d.startEventHooks(cut)
@@ -1564,6 +1570,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			WholeTurnTimeline:        true,
 			ScheduleOnce:             true,
 			ArenaChecks:              true,
+			GoalChecks:               true,
 			DaemonLifecycle:          true,
 			StudioProfile:            true,
 			WebhookLog:               true,
@@ -3048,6 +3055,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		written := req.Issue == nil || strings.TrimSpace(req.InitialPrompt) != ""
 		req = d.applyIssuePrompt(ctx, req)
 		req.CreatedBy, req.OpenRepos = workspaceCreator(client), written && client.permissions().mayStartWork()
+		if !client.viaLink() {
+			// It says whether a pull request comes from a fork, whose scripts are held back.
+			req.ChangeRequestHead = nil
+		}
 		if req.BotID != "" && (req.Placement != nil || strings.TrimSpace(req.IdempotencyKey) == "" || req.InitialSession == nil || req.ProjectID == "") {
 			d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, nil, errors.New("bot tasks require a local project, initial session and idempotency key"))
 			return

@@ -25,17 +25,24 @@ func Collect(fsys fs.FS) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	out := string(doc)
+	if len(names) == 0 {
+		return string(doc), nil
+	}
+	lines := strings.Split(string(doc), "\n")
+	start := slices.IndexFunc(lines, func(line string) bool { _, ok := headingMatch(line, 2); return ok })
+	if start < 0 {
+		return string(doc), nil
+	}
 	for _, name := range names {
 		text, err := fs.ReadFile(fsys, name)
 		if err != nil {
 			return "", err
 		}
 		for _, s := range parseFragment(string(text)) {
-			out = addSection(out, s)
+			lines = addSectionLines(lines, start, s)
 		}
 	}
-	return out, nil
+	return strings.Join(lines, "\n"), nil
 }
 
 // parseFragment reads the "###" headings of a file of news and what stands under each. Text above the first one belongs to no heading and comes back as a section without a title.
@@ -51,28 +58,23 @@ func parseFragment(text string) []Section {
 	return append([]Section{{Body: r.Highlights}}, r.Sections...)
 }
 
-// addSection puts the entries of s at the end of the section of the same title in the newest release of doc, or in a new one at the end of that release.
-func addSection(doc string, s Section) string {
-	lines := strings.Split(doc, "\n")
-	heading := func(level int) func(string) bool {
-		return func(line string) bool { _, ok := matchHeading(line, level); return ok }
-	}
-	start := slices.IndexFunc(lines, heading(2))
-	if start < 0 || s.Body == "" {
-		return doc
+// addSectionLines puts the entries of s at the end of the section of the same title in the newest release starting at start, or in a new one at the end of that release.
+func addSectionLines(lines []string, start int, s Section) []string {
+	if s.Body == "" {
+		return lines
 	}
 	end := len(lines)
-	if n := slices.IndexFunc(lines[start+1:], heading(2)); n >= 0 {
+	if n := slices.IndexFunc(lines[start+1:], func(line string) bool { _, ok := headingMatch(line, 2); return ok }); n >= 0 {
 		end = start + 1 + n
 	}
 	add := []string{s.Body}
 	at := slices.IndexFunc(lines[start:end], func(line string) bool {
-		title, ok := matchHeading(line, 3)
-		return ok && title == s.Title
+		title, ok := headingMatch(line, 3)
+		return ok && strings.TrimSpace(title) == s.Title
 	})
 	if at >= 0 {
 		at += start
-		if n := slices.IndexFunc(lines[at+1:end], heading(3)); n >= 0 {
+		if n := slices.IndexFunc(lines[at+1:end], func(line string) bool { _, ok := headingMatch(line, 3); return ok }); n >= 0 {
 			end = at + 1 + n
 		}
 	} else {
@@ -81,5 +83,5 @@ func addSection(doc string, s Section) string {
 	for end > start+1 && strings.TrimSpace(lines[end-1]) == "" {
 		end--
 	}
-	return strings.Join(slices.Insert(lines, end, add...), "\n")
+	return slices.Insert(lines, end, add...)
 }

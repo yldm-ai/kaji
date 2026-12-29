@@ -21,7 +21,7 @@ var InboxReasons = []string{InboxApproval, InboxWait, InboxOverdue, InboxFailure
 // InboxDueWithin is how long before its ETA a task enters the inbox.
 const InboxDueWithin = time.Hour
 
-// ControlInbox is what somebody should look at on the hosts that are online: more than ControlDigest.NeedsInput, which has only the sessions that wait for an answer, but those of offline hosts too.
+// ControlInbox is what somebody should look at on the hosts that are online: more than ControlDigest.NeedsInput, which has only the sessions that wait for an answer.
 type ControlInbox struct {
 	Total int `json:"total"`
 	// NeedsInput is how many of the items are sessions in the list needsInput beside it.

@@ -5,7 +5,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -13,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -638,7 +638,11 @@ func ArenaCheckBadge(cx *core.Scope, check *protocol.ArenaCheck) (string, ui.Bad
 	if check == nil {
 		return "", ui.BadgeNeutral
 	}
-	switch check.Status {
+	switch check.Outcome() {
+	case protocol.ArenaCheckTimedOut:
+		return locales.ArenaCheckTimedOut(cx), ui.BadgeWarn
+	case protocol.ArenaCheckNotStarted:
+		return locales.ArenaCheckNotStarted(cx), ui.BadgeWarn
 	case protocol.ArenaCheckRunning:
 		return locales.ArenaCheckRunning(cx), ui.BadgeAccent
 	case protocol.ArenaCheckPassed:
@@ -696,7 +700,7 @@ func arenaLaneCheck(cx *core.Scope, app *state.AppState, item func() protocol.Wo
 					return core.Text{
 						ContentFunc: func() string {
 							if c := item().ArenaCheck; c != nil {
-								return lastLines(c.Output, 4)
+								return workspace.LastLines(c.Output, 4)
 							}
 							return ""
 						},
@@ -707,11 +711,6 @@ func arenaLaneCheck(cx *core.Scope, app *state.AppState, item func() protocol.Wo
 			},
 		},
 	}
-}
-
-func lastLines(s string, n int) string {
-	lines := strings.Split(strings.TrimSpace(s), "\n")
-	return strings.Join(lines[max(0, len(lines)-n):], "\n")
 }
 
 func fleetActiveLanes(cx *core.Scope, app *state.AppState, listFn func() []protocol.Workspace, rowStatsFor func(*core.Scope, string) func() fleetWSStats, compact func() bool) core.Node {

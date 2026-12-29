@@ -48,7 +48,7 @@ kaji-cli control follow                                                         
 kaji-cli control follow --cursor ~/manager.cursor --json                          # the whole event; each reader has its own cursor
 ```
 
-The daemon of this computer asks whichever computer has the control now, which answers as soon as something happens. When the control moves, the command goes on with the new control computer, which also tells of the sessions that wait for an answer already. What happened while the command was away it gets when it is back, for up to three days. stderr says which computer the events are from, and why there are none when it cannot be reached.
+The daemon of this computer asks whichever computer has the control now, which answers as soon as something happens. When the control moves, the command goes on with the new control computer, which also tells of the sessions that wait for an answer already. What happened while the command was away it gets when it is back, for up to three days. stderr says which computer the events are from, and why there are none when it cannot be reached. A cloud node does not know the fleet it works for, so run the command on another computer.
 
 With `--file` it reads the file of a receiver on this computer instead. That file gets nothing more of the fleet once another computer has the control: its last event is `control.moved`. Use the command without `--file` then. For a file, prefer it to `tail -f`, which prints old lines again when it starts:
 
@@ -166,7 +166,7 @@ A manager agent can run everything from these events and never has to ask at an 
 kaji-cli control digest --json    # sessions, tasks, hosts, pull requests and the rollout in one answer
 ```
 
-`needsInput` lists the sessions that wait for an answer, also those of an offline host with their last known state. `inbox` is what the inbox of the control page counts and is usually more: `total` has the failures, failed checks, overdue and nearly due tasks and sessions that go on only when someone says so too, and leaves out offline hosts. Its `needsInput` says how many of them are in the first list, `reasons` counts them by reason, and `items` names each. What a browser has snoozed is missing only from the count in that browser.
+`needsInput` lists the sessions that wait for an answer. Those of an offline host are left out until it is back, because no answer reaches them. `inbox` is what the inbox of the control page counts and is usually more: `total` has the failures, failed checks, overdue and nearly due tasks and sessions that go on only when someone says so too. Its `needsInput` says how many of them are in the first list, `reasons` counts them by reason, and `items` names each. What a browser has snoozed is missing only from the count in that browser.
 
 `hosts[].details` has the state behind the events above, read from each host at that moment: the `providers` and whether they are ready, `cloudNodes` and `cloudBudgets`, the `queue` of work without a host, the `swarms` with what they have used, the `update`, the `configError`, and the sign-ins in `auth` that end. For a host that is away it is the last known state. `kaji-cli control status` shows the same as text.
 
@@ -211,10 +211,12 @@ kaji-cli tasks list --status running,needs-input        # queued, running, needs
 kaji-cli tasks list --host studio --since 24h --json    # tasks of one host that changed in the last day
 kaji-cli tasks show <task-id>                           # one record with its history; a key or a session ID works too
 kaji-cli tasks accept <task-id> --by QA --note "..."    # or reject; without --by, the calling session or you
-kaji-cli tasks archive <task-id>...                     # put away tasks that ended without a session
+kaji-cli tasks archive <task-id>...                     # put away tasks without a session, or whose host is gone
 ```
 
 `control digest`, `control status` and the control page show the ledger too, without prompts, the text of questions and failures, and paths. For a pull request of Kaji's own repository the record names the first version with it that runs on the task's host. A host whose daemon is older than the ledger has no records until it is updated; `tasks list` names it.
+
+When a cloud node is destroyed or a host is removed, its tasks that had not ended are archived within 5 minutes, and `failure` says why. The same happens when a cloud node that should be up has not answered for an hour. If the host comes back, its tasks are again as they are there. A task that waits for an answer on any other offline host is not counted as `needs-input`: `outOfReach` counts it, and `tasks list --host <host>` lists it.
 
 ### Pull requests
 

@@ -21,8 +21,8 @@ func killGroup(pid int) {
 	_ = syscall.Kill(-pid, syscall.SIGKILL)
 }
 
-// workerNice is the priority of agents and of the builds and tests they start: low enough that the other work on the machine goes first when both want the CPU, and without effect while cores are free.
-const workerNice = 5
+// workerNice is the priority of agents and of the builds and tests they start: low enough that the daemon and the other work on the machine go first when both want the CPU (a tenth of the weight of a normal process), and without effect while cores are free.
+const workerNice = 10
 
 // lowPriority is the command that runs name with workerNice. nice replaces itself with the command, so the worker keeps the PID and its whole process has the priority from the start.
 func lowPriority(name string, args []string) *exec.Cmd {

@@ -166,6 +166,8 @@ type Manager struct {
 	handoffBudget atomic.Pointer[func() int]
 	// agentIdle reads how long a quiet agent process stays (DaemonConfig.AgentIdleRelease).
 	agentIdle atomic.Pointer[func() time.Duration]
+	// goalCheck runs the check of a goal (see SetGoalCheckRunner).
+	goalCheck atomic.Pointer[GoalCheckRunner]
 	// toolHooks reads the owner's commands around tools (see tool_hooks.go).
 	toolHooks      atomic.Pointer[func() providers.ToolHooks]
 	disabledSkills atomic.Pointer[func(cwd string) []string]
@@ -879,6 +881,9 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	source := la.turnSourceLocked(src, queued)
 	la.beginTurnUsageLocked()
 	goalRow := la.beginGoalTurnLocked(turnID, src)
+	if g := la.snap.Goal; src == nil && g != nil && g.RunID != turnID {
+		la.forgiveGoalChecksLocked()
+	}
 	la.snap.Status = protocol.SessionStatusRunning
 	la.snap.ActiveTurnID = turnID
 	la.snap.WaitingOn = nil
@@ -1152,7 +1157,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveSession, turnID strin
 	m.tellMcpProblems(la, sink, snap)
 	startedAt := time.Now()
 	res, err := m.runProviderTurn(ctx, la, prov, turnReq, sink)
-	m.endTurn(la, snap, sink, startedAt, res, err, hooks)
+	m.endTurn(ctx, la, snap, sink, startedAt, res, err, hooks)
 }
 
 // openSteering lets messages reach the running turn of providerID through the returned channel until stop is called; the channel is nil when the provider takes none. rows are the ones a resumed turn already has.
@@ -1330,8 +1335,8 @@ func (m *Manager) newSink(la *liveSession, snap protocol.SessionSnapshot, turnID
 	return s
 }
 
-// endTurn settles a turn its provider returned from.
-func (m *Manager) endTurn(la *liveSession, snap protocol.SessionSnapshot, sink *managerSink, startedAt time.Time, res providers.TurnResult, err error, hooks LifecycleHooks) {
+// endTurn settles a turn its provider returned from. ctx is that of the turn.
+func (m *Manager) endTurn(ctx context.Context, la *liveSession, snap protocol.SessionSnapshot, sink *managerSink, startedAt time.Time, res providers.TurnResult, err error, hooks LifecycleHooks) {
 	turnID := sink.turnID
 	if m.leaveCutTurn(la, sink, res, err) {
 		return
@@ -1346,6 +1351,9 @@ func (m *Manager) endTurn(la *liveSession, snap protocol.SessionSnapshot, sink *
 		return
 	}
 	sink.finalize(time.Since(startedAt).Milliseconds(), cmp.Or(res.Model, snap.Model, snap.Provider), res.Usage)
+	if err == nil && m.checkGoal(ctx, la, turnID, &res) {
+		return
+	}
 	m.finishTurn(la, turnID, &res, err)
 	res.Settled()
 	if hooks != nil {

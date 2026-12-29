@@ -42,7 +42,7 @@ func (e catalogEntry) layers(c protocol.CloudProviderConfig) []string {
 	return append(out, protocol.CloudStockImage)
 }
 
-// layer chooses the image layer of a node: the user's choice, then the project's kaji.yaml, then the provider's configuration. Without any of them it goes by the language of the project where Kaji has images, and is plain Ubuntu elsewhere. why explains a choice that the user did not make.
+// layer chooses the image layer of a node: the user's choice, then the project's kaji.yaml, then the provider's configuration. Without any of them it goes by the language of the project where nodes get tools, and is plain Ubuntu elsewhere. why explains a choice that the user did not make.
 func (e catalogEntry) layer(s protocol.CloudNodeSpec, c protocol.CloudProviderConfig, dir string) (layer, why string, err error) {
 	if s.Image != "" {
 		return s.Image, "", nil
@@ -59,7 +59,7 @@ func (e catalogEntry) layer(s protocol.CloudNodeSpec, c protocol.CloudProviderCo
 	if c.Image != "" {
 		return c.Image, "", nil
 	}
-	if !e.images {
+	if !e.tools {
 		return protocol.CloudStockImage, "", nil
 	}
 	if dir != "" {

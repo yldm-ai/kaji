@@ -4,8 +4,11 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/cloudflare/ahocorasick"
 )
 
 // Routine asks: a session that was given its work asks whether to push, to open a pull request or to go on. The standing policy answers these, so nobody has to. Everything else is for a person.
@@ -165,78 +168,33 @@ func isASCIIOrUnicodeSpaceAt(s string) bool {
 	return unicode.IsSpace(r)
 }
 
-// maybeRiskyContext is a zero-alloc prefilter that rejects lowercase sentences containing none of
-// the required keyword stems of riskyContext before running the regexp engine.
-func maybeRiskyContext(s string) bool {
-	n := len(s)
-	for i := 0; i < n; i++ {
-		switch s[i] {
-		case 'a':
-			if strings.HasPrefix(s[i:], "api key") {
-				return true
-			}
-		case 'b':
-			if strings.HasPrefix(s[i:], "billing") {
-				return true
-			}
-		case 'c':
-			if strings.HasPrefix(s[i:], "credential") || strings.HasPrefix(s[i:], "cannot be undone") || strings.HasPrefix(s[i:], "charg") {
-				return true
-			}
-		case 'd':
-			if strings.HasPrefix(s[i:], "diverged") || strings.HasPrefix(s[i:], "deploy") || strings.HasPrefix(s[i:], "destructive") ||
-				strings.HasPrefix(s[i:], "delete") || strings.HasPrefix(s[i:], "drop") || strings.HasPrefix(s[i:], "discard") {
-				return true
-			}
-		case 'e':
-			if strings.HasPrefix(s[i:], "email") || strings.HasPrefix(s[i:], "e-mail") {
-				return true
-			}
-		case 'f':
-			if strings.HasPrefix(s[i:], "force") {
-				return true
-			}
-		case 'i':
-			if strings.HasPrefix(s[i:], "irreversibl") {
-				return true
-			}
-		case 'm':
-			if strings.HasPrefix(s[i:], "merge") {
-				return true
-			}
-		case 'o':
-			if strings.HasPrefix(s[i:], "overwrite") {
-				return true
-			}
-		case 'p':
-			if strings.HasPrefix(s[i:], "password") || strings.HasPrefix(s[i:], "private key") || strings.HasPrefix(s[i:], "prod") ||
-				strings.HasPrefix(s[i:], "publish") || strings.HasPrefix(s[i:], "paid") || strings.HasPrefix(s[i:], "purchas") ||
-				strings.HasPrefix(s[i:], "purge") || strings.HasPrefix(s[i:], "post") {
-				return true
-			}
-		case 'r':
-			if strings.HasPrefix(s[i:], "rewrit") || strings.HasPrefix(s[i:], "releas") || strings.HasPrefix(s[i:], "remove") || strings.HasPrefix(s[i:], "reset") {
-				return true
-			}
-		case 's':
-			if strings.HasPrefix(s[i:], "secret") || strings.HasPrefix(s[i:], "send") {
-				return true
-			}
-		case 't':
-			if strings.HasPrefix(s[i:], "truncate") {
-				return true
-			}
-		case 'u':
-			if strings.HasPrefix(s[i:], "unless you") {
-				return true
-			}
-		case 'w':
-			if strings.HasPrefix(s[i:], "wipe") {
-				return true
-			}
-		}
+var (
+	riskyContextPatterns = []string{
+		"api key", "billing", "credential", "cannot be undone", "charg",
+		"diverged", "deploy", "destructive", "delete", "drop", "discard",
+		"email", "e-mail", "force", "irreversibl", "merge", "overwrite",
+		"password", "private key", "prod", "publish", "paid", "purchas",
+		"purge", "post", "rewrit", "releas", "remove", "reset",
+		"secret", "send", "truncate", "unless you", "wipe",
 	}
-	return false
+	riskyContextMaxLen  = maxPatternLen(riskyContextPatterns)
+	riskyContextMatcher = sync.OnceValue(func() *ahocorasick.Matcher {
+		return ahocorasick.NewStringMatcher(riskyContextPatterns)
+	})
+
+	askPhrasePatterns = []string{
+		"awaiting your", "confirm whether", "let me know", "need your",
+		"please ", "ready for your", "say the word", "tell me",
+		"up to you", "waiting for your", "your call",
+	}
+	askPhraseMaxLen  = maxPatternLen(askPhrasePatterns)
+	askPhraseMatcher = sync.OnceValue(func() *ahocorasick.Matcher {
+		return ahocorasick.NewStringMatcher(askPhrasePatterns)
+	})
+)
+
+func maybeRiskyContext(s string) bool {
+	return ahocorasickContainsString(riskyContextMatcher(), s, riskyContextMaxLen)
 }
 
 func matchesRiskyContext(s string) bool {
@@ -244,56 +202,7 @@ func matchesRiskyContext(s string) bool {
 }
 
 func maybeAskPhrase(s string) bool {
-	n := len(s)
-	for i := 0; i < n; i++ {
-		switch s[i] {
-		case 'a':
-			if strings.HasPrefix(s[i:], "awaiting your") {
-				return true
-			}
-		case 'c':
-			if strings.HasPrefix(s[i:], "confirm whether") {
-				return true
-			}
-		case 'l':
-			if strings.HasPrefix(s[i:], "let me know") {
-				return true
-			}
-		case 'n':
-			if strings.HasPrefix(s[i:], "need your") {
-				return true
-			}
-		case 'p':
-			if strings.HasPrefix(s[i:], "please ") {
-				return true
-			}
-		case 'r':
-			if strings.HasPrefix(s[i:], "ready for your") {
-				return true
-			}
-		case 's':
-			if strings.HasPrefix(s[i:], "say the word") {
-				return true
-			}
-		case 't':
-			if strings.HasPrefix(s[i:], "tell me") {
-				return true
-			}
-		case 'u':
-			if strings.HasPrefix(s[i:], "up to you") {
-				return true
-			}
-		case 'w':
-			if strings.HasPrefix(s[i:], "waiting for your") {
-				return true
-			}
-		case 'y':
-			if strings.HasPrefix(s[i:], "your call") {
-				return true
-			}
-		}
-	}
-	return false
+	return ahocorasickContainsString(askPhraseMatcher(), s, askPhraseMaxLen)
 }
 
 // routineSentences splits text into sentences in lower case, a line of its own ending one too.

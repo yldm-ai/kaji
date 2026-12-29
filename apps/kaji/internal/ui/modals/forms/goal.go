@@ -10,15 +10,15 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// GoalForm is the dialog that gives a session a goal or changes the one it has: what to reach, and after how many turns or tokens to stop.
+// GoalForm is the dialog that gives a session a goal or changes the one it has: what to reach, the command that confirms it, and after how many turns or tokens to stop.
 type GoalForm struct {
-	App                      *state.AppState
-	Objective, Turns, Tokens *core.Signal[string]
-	Sending                  *core.Signal[bool]
+	App                             *state.AppState
+	Objective, Check, Turns, Tokens *core.Signal[string]
+	Sending                         *core.Signal[bool]
 }
 
 func NewGoalForm(cx *core.Scope, app *state.AppState) GoalForm {
-	f := GoalForm{App: app, Objective: core.NewSignal(cx, ""), Turns: core.NewSignal(cx, ""), Tokens: core.NewSignal(cx, ""), Sending: core.NewSignal(cx, false)}
+	f := GoalForm{App: app, Objective: core.NewSignal(cx, ""), Check: core.NewSignal(cx, ""), Turns: core.NewSignal(cx, ""), Tokens: core.NewSignal(cx, ""), Sending: core.NewSignal(cx, false)}
 	limit := func(n int) string {
 		if n == 0 {
 			return ""
@@ -31,6 +31,7 @@ func NewGoalForm(cx *core.Scope, app *state.AppState) GoalForm {
 			return
 		}
 		f.Objective.Set(d.Objective)
+		f.Check.Set(d.Check)
 		f.Turns.Set(limit(d.MaxTurns))
 		f.Tokens.Set(limit(d.BudgetTokens))
 		f.Sending.Set(false)
@@ -84,10 +85,16 @@ func (f GoalForm) TokensValid() bool {
 	return ok
 }
 
+// CheckValid reports whether the command can be sent (tracked).
+func (f GoalForm) CheckValid() bool {
+	_, err := protocol.NormalizeCheckCommand(f.Check.Get())
+	return err == nil
+}
+
 // Ready reports whether the goal can be sent (tracked).
 func (f GoalForm) Ready() bool {
 	_, err := protocol.NormalizeGoalObjective(f.Objective.Get())
-	return err == nil && f.TurnsValid() && f.TokensValid() && !f.Sending.Get()
+	return err == nil && f.CheckValid() && f.TurnsValid() && f.TokensValid() && !f.Sending.Get()
 }
 
 // Send sets or changes the goal; the dialog stays until the host took it.
@@ -98,5 +105,5 @@ func (f GoalForm) Send() {
 	turns, _ := goalLimit(f.Turns.GetUntracked(), protocol.MaxGoalTurns)
 	tokens, _ := goalLimit(f.Tokens.GetUntracked(), 0)
 	f.Sending.Set(true)
-	f.App.SendGoal(strings.TrimSpace(f.Objective.GetUntracked()), turns, tokens, func() { f.Sending.Set(false) })
+	f.App.SendGoal(strings.TrimSpace(f.Objective.GetUntracked()), strings.TrimSpace(f.Check.GetUntracked()), turns, tokens, func() { f.Sending.Set(false) })
 }

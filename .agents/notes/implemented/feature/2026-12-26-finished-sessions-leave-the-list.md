@@ -23,7 +23,7 @@ A session between two turns was "idle", whether its work was done, its goal was 
 
 These are skipped without a reason in the list, as they ask nothing of the user:
 
-- **Bots, their groups and Studio** (`kaji.bot_id`, `kaji.bot_role`) go on in their session between two pieces of work, and would start a new one without its memory.
+- **Bots, their groups and Studio** (`kaji.bot_id`, `kaji.bot_role`) go on in their session between two pieces of work, and would start a new one without its memory. A Studio assignment ends its own: once it is closed, by the owner, its manager or a revision that takes its place, `closeStudioSessions` stops and archives the sessions of its lead, specialists, swarm members and reviewers, which ends their agents. One that waits for the owner keeps them, since rework goes on in the same sessions.
 - **Targets of schedules** that are not completed: a heartbeat of an archived session would end.
 - **Leads and workers of a swarm, and parents and children**, while one is told about the end of the other or a question between them is open. A worker without such a link is archived like any session.
 - **Sessions of a workflow run** that has not ended.
@@ -52,4 +52,4 @@ Related: [cleanup deletes landed branches](2026-12-26-cleanup-deletes-landed-bra
 
 ## Verification
 
-`event_webhook_test.go` in `packages/protocol` covers the states. `session_finish_test.go` in `packages/daemon/store` and `auto_archive_test.go` in `packages/daemon/session` cover the time across later writes, restarts, unarchiving and new messages. `session_archive_test.go` in `packages/daemon/server` runs the job over real repositories, over the sessions it leaves alone and over a control center with a registered task.
+`event_webhook_test.go` in `packages/protocol` covers the states. `session_finish_test.go` in `packages/daemon/store` and `auto_archive_test.go` in `packages/daemon/session` cover the time across later writes, restarts, unarchiving and new messages. `TestStudioManagedCompany` expects the sessions of closed assignments to be archived with their agents ended, and the lead of one that waits to be there. `session_archive_test.go` in `packages/daemon/server` runs the job over real repositories, over the sessions it leaves alone and over a control center with a registered task.

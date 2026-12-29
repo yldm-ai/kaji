@@ -294,6 +294,8 @@ type HostLoad struct {
 	Cores int `json:"cores"`
 	// CPUPercent is the busy share of all cores, smoothed over some seconds. Only where that is unknown is it the one-minute load average per core, which may be above 100.
 	CPUPercent *float64 `json:"cpuPercent"`
+	// CPUStolenPercent is the share of its cores that the machine lately did not get from the computer or cloud it runs on. It fades within about half an hour, as CPU credits take that long to come back.
+	CPUStolenPercent *float64 `json:"cpuStolenPercent,omitempty"`
 	// Load1 is the one-minute load average, nil where the system keeps none or the daemon does not tell.
 	Load1         *float64 `json:"load1,omitempty"`
 	MemoryPercent *float64 `json:"memoryPercent"`
@@ -336,6 +338,8 @@ type HostReserveRequest struct {
 	// BaseBranch and BaseCommit are where the new worktree starts. A host whose worktree would start elsewhere refuses, so that work never starts without commits that were not pushed.
 	BaseBranch string `json:"baseBranch,omitempty"`
 	BaseCommit string `json:"baseCommit,omitempty"`
+	// ChangeRequest is the number of the pull request whose head the worktree starts from. Every host fetches that from the remote, so BaseCommit does not count. A host that predates it still compares BaseCommit.
+	ChangeRequest int `json:"changeRequest,omitempty"`
 	// Provider is the provider the session needs, or empty.
 	Provider string `json:"provider,omitempty"`
 	HostRules
@@ -350,7 +354,7 @@ type HostReserveResponse struct {
 	Load      HostLoad `json:"load"`
 }
 
-// PlacementRequest asks the daemon to choose the host of a new workspace. Only a new worktree of a project with an origin can leave the daemon's own host. A chosen host without the project clones it first, see PlacedWorktreeTimeout.
+// PlacementRequest asks the daemon to choose the host of a new workspace. Only a new worktree of a project with an origin, on a new branch or a pull request, can leave the daemon's own host. A chosen host without the project clones it first, see PlacedWorktreeTimeout.
 type PlacementRequest struct {
 	// Provider is the provider the workspace is for, when the request has no InitialSession that names it.
 	Provider string `json:"provider,omitempty"`
@@ -518,6 +522,11 @@ func appendSlotShortage(prefix string, l *HostLoad) string {
 		b = append(b, "% of "...)
 		b = strconv.AppendInt(b, int64(l.Caps.MaxCPUPercent), 10)
 		b = append(b, '%')
+		if l.CPUStolenPercent != nil && *l.CPUStolenPercent >= 1 {
+			b = append(b, " while its cloud or host held back "...)
+			b = strconv.AppendFloat(b, *l.CPUStolenPercent, 'f', 0, 64)
+			b = append(b, "% of the CPU lately"...)
+		}
 		first = false
 	}
 	if l.MemoryPercent != nil {

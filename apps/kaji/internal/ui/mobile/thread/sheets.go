@@ -307,7 +307,7 @@ func (t *phoneThread) selectSheet(cx *core.Scope) core.Node {
 				if row.Item.Type == protocol.TimelineAssistantMessage {
 					said = workspace.TranslationOf(app, t.SessionID, func() protocol.TimelineRow { return row }, readableReply).Text
 				}
-				return reviewui.PhoneText(cx, app, said, false, true, selection.Set)
+				return reviewui.PhoneText(cx, app, said, nil, true, selection.Set)
 			}),
 			core.Show{When: func() bool { return t.selecting.row.Get().Item.Type == protocol.TimelineAssistantMessage }, Then: func(cx *core.Scope) core.Node {
 				return phone.Button{TestID: "quote-selection", Icon: lucide.TextQuote, Text: func() string { return locales.ComposerQuote(cx) }, Disabled: func() bool { return selected() == "" }, OnPress: func() {
@@ -371,7 +371,7 @@ func rulesPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 		phone.Column("thread-rules-list", phone.Pad(20, core.Each(all, func(p workspace.BriefPart) string { return p.Key }, func(cx *core.Scope, part func() workspace.BriefPart, _ func() int) core.Node {
 			return core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
 				phone.Label(func() string { return part().Title }, phone.TypeMeta, colors.Muted, 2),
-				reviewui.PhoneText(cx, app, func() string { return part().Body }, false, true, nil),
+				reviewui.PhoneText(cx, app, func() string { return part().Body }, nil, true, nil),
 			}}
 		}), core.Show{When: func() bool { return note() != "" }, Then: func(*core.Scope) core.Node {
 			return phone.Label(note, phone.TypeMeta, colors.Muted, 0)

@@ -211,7 +211,7 @@ func outputPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 			}),
 			core.Scroll{Behavior: phone.Typing, TestID: "thread-output-text", Style: phone.Fill, StyleFunc: theme.Filled(colors.CodeFill), Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 				if said {
-					kids := []core.Node{reviewui.PhoneText(cx, app, text, false, true, nil)}
+					kids := []core.Node{reviewui.PhoneText(cx, app, text, nil, true, nil)}
 					if thought != nil {
 						kids = append([]core.Node{translationLine(*thought, cx)}, kids...)
 					}

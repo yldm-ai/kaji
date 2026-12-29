@@ -286,8 +286,8 @@ func runPreRun(ctx context.Context, hook protocol.ScheduleHook, in protocol.Sche
 	}
 }
 
-// RunCheck runs command in cwd as a pre-run gate runs and returns its exit code with the last limit bytes it printed. The code is -1 when it could not start or did not end within timeout, and the output then says so.
-func RunCheck(ctx context.Context, command, cwd string, env map[string]string, timeout time.Duration, limit int) (exitCode int, output string) {
+// RunCheck runs command in cwd as a pre-run gate runs and returns its exit code with the last limit bytes it printed. unfinished is protocol.ArenaCheckNotStarted when it could not start and protocol.ArenaCheckTimedOut when it did not end within timeout, and empty otherwise. The code is -1 for both and for a command that a signal ended, and the output then says why.
+func RunCheck(ctx context.Context, command, cwd string, env map[string]string, timeout time.Duration, limit int) (exitCode int, output, unfinished string) {
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	shell, args, _ := hookShell(command)
@@ -298,11 +298,13 @@ func RunCheck(ctx context.Context, command, cwd string, env map[string]string, t
 	var exitErr *exec.ExitError
 	switch {
 	case err == nil, errors.Is(err, exec.ErrWaitDelay):
-		return 0, out.String()
+		return 0, out.String(), ""
 	case errors.Is(runCtx.Err(), context.DeadlineExceeded):
-		return -1, strings.TrimSpace(out.String() + fmt.Sprintf("\nstopped after %s", timeout))
+		return -1, strings.TrimSpace(out.String() + fmt.Sprintf("\nstopped after %s", timeout)), protocol.ArenaCheckTimedOut
+	case errors.As(err, &exitErr) && exitErr.ExitCode() < 0:
+		return -1, strings.TrimSpace(strings.TrimSpace(out.String()) + "\nterminated: " + exitErr.String()), ""
 	case errors.As(err, &exitErr):
-		return exitErr.ExitCode(), out.String()
+		return exitErr.ExitCode(), out.String(), ""
 	}
-	return -1, err.Error()
+	return -1, err.Error(), protocol.ArenaCheckNotStarted
 }

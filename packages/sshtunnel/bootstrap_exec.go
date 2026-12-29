@@ -230,7 +230,11 @@ func Bootstrap(ctx context.Context, opts BootstrapOptions, onEvent func(Bootstra
 	if err != nil {
 		return probe, err
 	}
-	args, err := t.sshArgs(command)
+	sshArgs := t.sshArgs
+	if plan.Source == SourceStdin {
+		sshArgs = t.sendArgs
+	}
+	args, err := sshArgs(command)
 	if err != nil {
 		return probe, err
 	}

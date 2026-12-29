@@ -2,7 +2,10 @@ package studio
 
 import (
 	"math"
+	"strings"
 
+	"github.com/nsgo-dev/nsgo-game/pkg/gltf"
+	"github.com/nsgo-dev/nsgo-game/pkg/scene3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 )
 
@@ -147,9 +150,37 @@ func (b *fittings) district(side int) {
 
 // Use the packed roof slabs as anchors so the equipment follows the randomized skyline in kaji-assets/studio/models/build.py.
 func (b *fittings) rooftops(scene *scenemodel.Built) {
-	officeParts(scene, func(d *scenemodel.Drawable, i int, material string) {
-		if d.Object != "office_floor" || i != 0 || d.Node.Local.Pos.Y >= 0 {
-			return
+	model := scene.Models["office_floor"]
+	if model == nil {
+		return
+	}
+	byNode := make(map[*scene3d.Node]*scenemodel.Drawable, 64)
+	for _, d := range scene.Drawables {
+		if d.Object == "office_floor" && d.Node.Local.Pos.Y < 0 {
+			byNode[d.Node] = d
+		}
+	}
+	for gi, node := range model.Nodes {
+		d := byNode[node]
+		if d == nil || gi >= len(model.Doc.Nodes) {
+			continue
+		}
+		mi := model.Doc.Nodes[gi].Mesh
+		if mi < 0 || mi >= len(model.Doc.Meshes) {
+			continue
+		}
+		var material string
+		for _, prim := range model.Doc.Meshes[mi].Primitives {
+			if prim.Mode != gltf.ModeTriangles && prim.Mode != gltf.ModeTriangleStrip && prim.Mode != gltf.ModeTriangleFan {
+				continue
+			}
+			if prim.Material >= 0 && prim.Material < len(model.Doc.Materials) {
+				material = strings.TrimSuffix(model.Doc.Materials[prim.Material].Name, ".material.yaml")
+			}
+			break
+		}
+		if material == "" {
+			continue
 		}
 		b.origin = d.Node.Local.Pos
 		size := d.Node.Local.Scale
@@ -192,7 +223,7 @@ func (b *fittings) rooftops(scene *scenemodel.Built) {
 			}
 			b.box(shell, 0, .042, 0, .29*w, .02, .068*w)
 		}
-	})
+	}
 }
 
 // The parapet wraps the slab on the glazing line, independently of the interior cutaway.

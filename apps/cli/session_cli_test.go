@@ -65,6 +65,15 @@ func TestCLISessionNamesAgainstADaemon(t *testing.T) {
 	if out := run("-o", "table", "session", "ls"); !strings.Contains(out, "SESSION ID") || !strings.Contains(out, res.SessionID) {
 		t.Fatalf("kaji session ls = %s", out)
 	}
+	run("session", "goal", "set", res.SessionID, "Ship it", "--check", "exit 3", "--max-turns", "1")
+	if out := run("-o", "table", "session", "goal", "show", res.SessionID); !strings.Contains(out, "check: exit 3") {
+		t.Fatalf("goal with a check = %s", out)
+	}
+	run("session", "goal", "change", res.SessionID, "--check", "")
+	if out := run("-o", "table", "session", "goal", "show", res.SessionID); strings.Contains(out, "check:") {
+		t.Fatalf("goal without its check = %s", out)
+	}
+	run("session", "goal", "clear", res.SessionID)
 	run("-o", "json", "heartbeat", "create", "--session", res.SessionID, "--every", "1h", "check CI")
 	if out := run("-o", "json", "heartbeat", "ls", "--session", res.SessionID); !strings.Contains(out, "check CI") {
 		t.Fatalf("heartbeats = %s", out)

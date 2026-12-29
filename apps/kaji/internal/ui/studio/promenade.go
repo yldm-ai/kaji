@@ -150,6 +150,11 @@ func (b *fittings) compassRose(accent int) {
 		return b.origin.Add(vec{X: r * sin(a), Y: y, Z: 2.45 + r*cos(a)})
 	}
 	face := func(c int, a, tip, end vec) {
+		if b.countOnly {
+			b.wantVerts += 3
+			b.wantIndices += 3
+			return
+		}
 		base := uint32(len(b.mesh.Positions))
 		color := linearTint(c)
 		b.mesh.Positions = append(b.mesh.Positions, a, tip, end)
@@ -233,6 +238,13 @@ func (b *fittings) fitSquare(scene *scenemodel.Built, parent *scene3d.Node, id s
 
 func (b *fittings) fitSquareWith(scene *scenemodel.Built, wf map[string]*scenemodel.Drawable, parent *scene3d.Node, id string, i int) error {
 	accent := []int{0x356678, 0x875f47, 0x43577a, 0x206675, 0x386656, 0x8a4e49, 0x4b5282}[i]
+	b.resetPart()
+	b.countOnly = true
+	b.origin = vec{Z: -district.origin.Z}
+	b.concourse(accent, i)
+	verts, indices := b.wantVerts, b.wantIndices
+	b.resetPart()
+	b.reserve(verts, indices)
 	b.origin = vec{Z: -district.origin.Z}
 	b.concourse(accent, i)
 	if err := streetFrontsWith(scene, wf, parent, id, i); err != nil {

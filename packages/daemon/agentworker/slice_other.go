@@ -8,4 +8,6 @@ func ownCgroup() cgroup { return "" }
 
 func ownSlice(int, string) error { return nil }
 
+func capCPU(int) error { return nil }
+
 func workerEnv() []string { return nil }

@@ -1,0 +1,198 @@
+// Package githubtokens keeps a rotating pool of GitHub tokens inside the daemon.
+// Token values never cross an RPC boundary and are only returned as process
+// environment values to commands started by the daemon.
+package githubtokens
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const storageKey = "github_token_pool"
+
+type Store interface {
+	Get(string) (string, bool, error)
+	Set(string, string) error
+	Delete(string) error
+}
+
+type Token struct {
+	ID           string     `json:"id"`
+	Label        string     `json:"label,omitempty"`
+	Remaining    *int       `json:"remaining,omitempty"`
+	ResetAt      *time.Time `json:"resetAt,omitempty"`
+	LimitedUntil *time.Time `json:"limitedUntil,omitempty"`
+}
+
+type storedToken struct {
+	Token
+	Value string `json:"value"`
+}
+type file struct {
+	Tokens []storedToken `json:"tokens"`
+	Next   uint64        `json:"next"`
+}
+
+type Pool struct {
+	store  Store
+	mu     sync.Mutex
+	data   file
+	loaded bool
+	now    func() time.Time
+}
+
+func New(store Store) *Pool { return &Pool{store: store, now: time.Now} }
+
+func (p *Pool) loadLocked() error {
+	if p.loaded {
+		return nil
+	}
+	p.loaded = true
+	raw, ok, err := p.store.Get(storageKey)
+	if err != nil || !ok || raw == "" {
+		return err
+	}
+	if err := json.Unmarshal([]byte(raw), &p.data); err != nil {
+		return fmt.Errorf("GitHub token pool cannot be read")
+	}
+	return nil
+}
+
+func (p *Pool) saveLocked() error {
+	raw, err := json.Marshal(p.data)
+	if err != nil {
+		return err
+	}
+	return p.store.Set(storageKey, string(raw))
+}
+
+func (p *Pool) Add(label, value string) (Token, error) {
+	label, value = strings.TrimSpace(label), strings.TrimSpace(value)
+	if value == "" {
+		return Token{}, errors.New("GitHub token is required; read it from a secure prompt or Bitwarden")
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.loadLocked(); err != nil {
+		return Token{}, err
+	}
+	for _, t := range p.data.Tokens {
+		if t.Value == value {
+			return Token{}, errors.New("that GitHub token is already in the pool")
+		}
+	}
+	p.data.Next++
+	t := storedToken{Token: Token{ID: fmt.Sprintf("gh-%d", p.data.Next), Label: label}, Value: value}
+	p.data.Tokens = append(p.data.Tokens, t)
+	if err := p.saveLocked(); err != nil {
+		return Token{}, err
+	}
+	return t.Token, nil
+}
+
+func (p *Pool) List() ([]Token, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.loadLocked(); err != nil {
+		return nil, err
+	}
+	out := make([]Token, len(p.data.Tokens))
+	for i := range p.data.Tokens {
+		out[i] = p.data.Tokens[i].Token
+	}
+	return out, nil
+}
+
+func (p *Pool) Remove(id string) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.loadLocked(); err != nil {
+		return false, err
+	}
+	for i, t := range p.data.Tokens {
+		if t.ID == id {
+			p.data.Tokens = append(p.data.Tokens[:i], p.data.Tokens[i+1:]...)
+			return true, p.saveLocked()
+		}
+	}
+	return false, nil
+}
+
+func (p *Pool) Token(ctx context.Context) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.loadLocked() != nil {
+		return ""
+	}
+	now := p.now()
+	for i := range p.data.Tokens {
+		t := &p.data.Tokens[i]
+		if t.LimitedUntil == nil || !now.Before(*t.LimitedUntil) {
+			return t.Value
+		}
+	}
+	return ""
+}
+
+// Env returns the selected token for a gh wrapper or agent process. Callers
+// must not log or serialize this map.
+func (p *Pool) Env(ctx context.Context) []string {
+	if v := p.Token(ctx); v != "" {
+		return []string{"GH_TOKEN=" + v, "GITHUB_TOKEN=" + v}
+	}
+	return nil
+}
+
+var headerRE = regexp.MustCompile(`(?im)^x-ratelimit-(remaining|reset):\s*([0-9]+)\s*$`)
+
+// Report records response headers and rotates after an exhausted/limited
+// response. It intentionally accepts only command output, never token text.
+func (p *Pool) Report(_ context.Context, output string, err error) bool {
+	text := strings.ToLower(output + "\n" + fmt.Sprint(err))
+	if !strings.Contains(text, "403") && !strings.Contains(text, "429") && !strings.Contains(text, "rate limit") && !strings.Contains(text, "rate_limit") {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.loadLocked() != nil || len(p.data.Tokens) < 2 {
+		return false
+	}
+	now := p.now()
+	var remaining *int
+	var reset *time.Time
+	for _, m := range headerRE.FindAllStringSubmatch(output, -1) {
+		n, _ := strconv.Atoi(m[2])
+		if m[1] == "remaining" {
+			remaining = &n
+		} else {
+			tm := time.Unix(int64(n), 0).UTC()
+			reset = &tm
+		}
+	}
+	for i := range p.data.Tokens {
+		if remaining != nil {
+			p.data.Tokens[i].Remaining = remaining
+		}
+		if reset != nil {
+			p.data.Tokens[i].ResetAt = reset
+		}
+		if i == 0 {
+			until := now.Add(time.Minute)
+			if reset != nil && reset.After(until) {
+				until = *reset
+			}
+			p.data.Tokens[i].LimitedUntil = &until
+			p.data.Tokens = append(p.data.Tokens[1:], p.data.Tokens[0])
+			break
+		}
+	}
+	_ = p.saveLocked()
+	return true
+}

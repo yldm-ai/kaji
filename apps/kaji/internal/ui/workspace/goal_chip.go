@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -73,6 +74,32 @@ func GoalNote(cx *core.Scope, g protocol.SessionGoal) string {
 	return ""
 }
 
+// GoalCheck names the goal's check and how often it failed since the user last took part, empty for a goal without one.
+func GoalCheck(cx *core.Scope, g protocol.SessionGoal) string {
+	switch {
+	case g.Check == "":
+		return ""
+	case g.CheckFailures > 0:
+		return locales.GoalCheckFailed(cx, g.CheckFailures, g.Check)
+	}
+	return locales.GoalCheck(cx, g.Check)
+}
+
+// LastLines returns the last n lines of what a command printed.
+func LastLines(s string, n int) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	return strings.Join(lines[max(0, len(lines)-n):], "\n")
+}
+
+// GoalAchieved sums a reached goal up: its turns, the time it took and whether a check confirmed it.
+func GoalAchieved(cx *core.Scope, g *protocol.TimelineGoal, took string) string {
+	text := locales.GoalAchieved(cx, g.Turns, took)
+	if g.Check != "" {
+		text += " · " + locales.ArenaCheckPassed(cx)
+	}
+	return text
+}
+
 // CompactCount writes a token count as 950, 12.3k or 1.2M.
 func CompactCount(n int) string {
 	switch {
@@ -141,7 +168,7 @@ func goalAchievedDivider(cx *core.Scope, itemFn func() protocol.TimelineRow) cor
 							if g == nil {
 								return ""
 							}
-							return locales.GoalAchieved(cx, g.Turns, FormatElapsed(time.Duration(g.DurationMs)*time.Millisecond))
+							return GoalAchieved(cx, g, FormatElapsed(time.Duration(g.DurationMs)*time.Millisecond))
 						},
 						Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextAlign: core.TextAlignCenter},
 						StyleFunc: func() core.Style { return core.Style{Color: success()} },

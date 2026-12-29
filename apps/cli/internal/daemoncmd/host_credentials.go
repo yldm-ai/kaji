@@ -54,7 +54,7 @@ The list never shows a credential itself. With --all it also has those that ende
 		Long: `Issue credentials to every connected host, now and when one joins.
 
 This is the one approval for all hosts. Run it on the computer that is signed in to EveryAPI (everyapi auth login) and to GitHub (gh auth login) with the right to administer the repositories. A host gets access to the repositories named with --repo and to the projects that it shares with this computer. What the user of a host signed in to there stays as it is.`,
-		Example: "  kaji host credentials enable --quota 50 --repo yldm-ai/kaji",
+		Example: "  kaji host credentials enable --repo yldm-ai/kaji",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if os.Getenv("KAJI_SESSION_ID") != "" {
@@ -94,7 +94,7 @@ This is the one approval for all hosts. Run it on the computer that is signed in
 			})
 		},
 	}
-	enable.Flags().Float64Var(&quota, "quota", 50, "What one host may spend at EveryAPI in 30 days, in US dollars; 0 gives no token")
+	enable.Flags().Float64Var(&quota, "quota", protocol.UnlimitedEveryAPIQuotaUSD, "What one host may spend at EveryAPI in 30 days, in US dollars; -1 sets no limit and 0 gives no token")
 	enable.Flags().StringSliceVar(&repos, "repo", nil, "GitHub repository, as owner/repo, that every host may read and push to (repeatable; replaces the last list)")
 	disable := &cobra.Command{
 		Use:   "disable",
@@ -127,6 +127,9 @@ func quotaLine(s protocol.NodeCredentials) string {
 	if s.QuotaUSD == 0 {
 		return "no token"
 	}
+	if s.QuotaUSD == protocol.UnlimitedEveryAPIQuotaUSD {
+		return "a token for each host, without a spending limit"
+	}
 	return "a token for each host, up to " + protocol.FormatUSD(s.QuotaUSD) + " USD in 30 days"
 }
 
@@ -148,6 +151,9 @@ func printNodeCredentials(list protocol.NodeCredentialList) {
 		rows := make([][]string, len(list.Credentials))
 		for i, c := range list.Credentials {
 			limit, state, expires := "-", "active", "with the machine"
+			if c.LimitUSD == protocol.UnlimitedEveryAPIQuotaUSD {
+				limit = "no limit"
+			}
 			if c.LimitUSD > 0 {
 				limit = protocol.FormatUSD(c.LimitUSD) + " USD"
 				if c.LeftUSD != nil && c.Live() {

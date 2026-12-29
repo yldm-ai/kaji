@@ -35,7 +35,7 @@ func (p SessionPreferences) DropUnchosenModes() SessionPreferences {
 	}
 	p.ModesChosen = true
 	p.ProviderPreferences = maps.Clone(p.ProviderPreferences)
-	for _, id := range []string{EveryAPIClaudeProviderID, EveryAPICodexProviderID, EveryAPIAntigravityProviderID, EveryAPIPiProviderID} {
+	for _, id := range []string{EveryAPIClaudeProviderID, EveryAPICodexProviderID, EveryAPIAntigravityProviderID, EveryAPIPiProviderID, EveryAPIOpenCodeProviderID} {
 		if pref, ok := p.ProviderPreferences[id]; ok && pref.Mode == SessionModeDefault {
 			pref.Mode = ""
 			p.ProviderPreferences[id] = pref
