@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"path"
+	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -61,6 +62,36 @@ func (s *AppState) share(o core.ShareOptions) {
 			s.NotifyError(err.Error())
 		}
 	})
+}
+
+// AttachWorkspaceFiles adds references to files already on the host. Use the same identity as removal and undo, including when a preview supplies an absolute path.
+func (s *AppState) AttachWorkspaceFiles(files ...protocol.FileEntry) {
+	ws := core.Untracked(s.Scope, s.SelectedWorkspace)
+	prev := s.PendingAttachments.GetUntracked()
+	seen := make(map[string]bool, len(prev)+len(files))
+	for _, att := range prev {
+		seen[AttachmentKey(att)] = true
+	}
+	next := slices.Clone(prev)
+	for _, e := range files {
+		full := e.Path
+		if ws != nil {
+			full = FullPath(*ws, e.Path)
+		}
+		if seen[full] {
+			continue
+		}
+		seen[full] = true
+		name := e.Name
+		if name == "" {
+			name = path.Base(e.Path)
+		}
+		next = append(next, protocol.SessionAttachment{Type: "file", Name: name, Path: full})
+	}
+	if len(next) != len(prev) {
+		s.PendingAttachments.Set(next)
+	}
+	s.ActivePane.Set(PaneChat)
 }
 
 // AttachDropped attaches the files another app dropped on a conversation, and returns how many.

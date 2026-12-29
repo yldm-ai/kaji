@@ -329,3 +329,50 @@ func TestPhoneComposerInsertsTriggersAfterClosingTheSheet(t *testing.T) {
 		s.Clear("id:session-composer-input")
 	}
 }
+
+func TestPhoneComposerSettingsStayOutOfAttachments(t *testing.T) {
+	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 700}, loginTurn(), PhoneView)
+	s.Post(func() {
+		s.state.Providers.Set([]protocol.ProviderSnapshotEntry{{
+			Provider: "claude", Label: "Claude", Enabled: true, Status: protocol.ProviderStatusReady,
+			Modes:  []protocol.SessionMode{{ID: "plan", Label: "Plan"}},
+			Models: []protocol.AgentModelDefinition{{ID: "m", IsDefault: true, ThinkingOptions: []protocol.AgentSelectOption{{ID: "high", Label: "High"}}}},
+		}})
+		s.state.StartNewSessionDraft()
+		s.state.ComposerProvider.Set("claude")
+		s.state.ComposerModel.Set("m")
+		s.state.ComposerDraft.Set("Keep this draft")
+	})
+	s.Settle()
+	s.Press("id:composer-add")
+	s.WaitFor("id:composer-add-video", 3*time.Second)
+	for _, id := range []string{"composer-mode-plan", "composer-effort-high"} {
+		if len(s.Query("id:"+id)) > 0 {
+			t.Errorf("%s repeated in attachments", id)
+		}
+	}
+	s.Press("id:composer-add-mention")
+	s.WaitForGone("id:composer-add-sheet", 3*time.Second)
+	draft := s.state.ComposerDraft.GetUntracked()
+	s.Press("id:composer-config")
+	for _, id := range []string{"composer-provider", "composer-model", "composer-mode", "composer-thinking"} {
+		s.WaitFor("id:"+id, 3*time.Second)
+	}
+	s.Press("id:composer-thinking")
+	s.WaitFor("id:composer-thinking-high", 3*time.Second)
+	s.Press("id:composer-thinking-high")
+	s.Settle()
+	if s.state.ComposerThinking.GetUntracked() != "high" || s.state.ComposerDraft.GetUntracked() != draft {
+		t.Fatal("changing the thinking level should keep the draft")
+	}
+}
+
+func TestPhoneComposerSettingsWithoutTextOrFocus(t *testing.T) {
+	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 700}, loginTurn(), PhoneView)
+	s.Post(func() { s.state.Chat.ConfigOpen.Set(true) })
+	s.WaitFor("id:composer-model", 3*time.Second)
+	s.Press("id:composer-model")
+	s.WaitFor("id:composer-model-browser", 3*time.Second)
+	s.Post(func() { s.state.Chat.ConfigOpen.Set(false) })
+	s.WaitForGone("id:composer-config", 3*time.Second)
+}

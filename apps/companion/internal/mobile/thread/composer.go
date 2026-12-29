@@ -120,7 +120,8 @@ func (c *phoneComposer) open() bool {
 	session := app.SelectedSessionID.Get()
 	// A message that waits for its files has its line on the open card, as at rest nothing is behind it but the transcript.
 	_, held := app.Chat.HeldInSession(session)
-	return held || c.focused.Get() || c.filled() || app.Chat.EditingMessage(session)
+	// The menu lives inside the expanded composer. Keep it mounted when the keyboard resigns focus.
+	return held || app.Chat.ConfigOpen.Get() || c.focused.Get() || c.filled() || app.Chat.EditingMessage(session)
 }
 
 // steers reports whether Send goes into the running turn (tracked). A message with attachments waits for its end, as a steer carries text alone.
@@ -184,7 +185,7 @@ func (c *phoneComposer) follow(cx *core.Scope) {
 	workspace.FocusJoinedDraft(cx, app, state.ChatPaneMain, c.editor, app.ComposerDraft.Get)
 	// A page over the conversation takes the keyboard from it.
 	cx.Effect(func() {
-		if !c.t.onTop() || app.ActivePane.Get() != state.PaneChat {
+		if app.Chat.ConfigOpen.Get() || !c.t.onTop() || app.ActivePane.Get() != state.PaneChat {
 			cx.Untrack(c.blur)
 		}
 	})
@@ -806,22 +807,7 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 			if strings.TrimSpace(app.ComposerDraft.Get()) == "" {
 				rows = append(rows, phone.ActionRow{TestID: "composer-add-command", Icon: lucide.Slash, Text: words(locales.PhThreadCommand), OnPress: insert("/")})
 			}
-			kids := []core.Node{phone.Actions(cx, rows...)}
-			if m := app.ComposerModelEntry(); m != nil && len(m.ThinkingOptions) > 0 {
-				var efforts []core.Node
-				for _, o := range m.ThinkingOptions {
-					efforts = append(efforts, phone.ActionRow{TestID: "composer-effort-" + o.ID, Text: func() string { return o.Label }, Checked: func() bool { return app.ComposerThinking.Get() == o.ID }, OnPress: leave(c.adding, func() { app.SelectComposerThinking(o.ID) })})
-				}
-				kids = append(kids, phone.SheetTitle(cx, words(locales.ComposerThinking)), phone.Actions(cx, efforts...))
-			}
-			if p := app.ComposerProviderEntry(); p != nil && len(p.Modes) > 0 {
-				var modes []core.Node
-				for _, m := range p.Modes {
-					modes = append(modes, phone.ActionRow{TestID: "composer-mode-" + m.ID, Text: func() string { return m.Label }, Checked: func() bool { return app.ComposerMode.Get() == m.ID }, OnPress: leave(c.adding, func() { app.SelectComposerMode(m.ID) })})
-				}
-				kids = append(kids, phone.SheetTitle(cx, words(locales.PhThreadPermissions)), phone.Actions(cx, modes...))
-			}
-			return core.Group(kids)
+			return phone.Actions(cx, rows...)
 		})}},
 		phone.Sheet{TestID: "composer-how-sheet", Open: c.choosing.Get, OnClose: func() { c.choosing.Set(false) }, Title: func() string { return c.howText(cx) }, NoTitle: true, Children: []core.Node{phone.Actions(cx,
 			phone.ActionRow{TestID: "composer-send-steer", Icon: c.steerIcon, Text: func() string { return c.steerText(cx) }, Checked: c.steers, Disabled: func() bool { return len(app.PendingAttachments.Get()) > 0 }, OnPress: leave(c.choosing, func() { c.steer.Set(true) })},

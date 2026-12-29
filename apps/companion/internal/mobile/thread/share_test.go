@@ -110,6 +110,26 @@ func TestPhoneAttachesSeveralFiles(t *testing.T) {
 	}
 }
 
+func TestPhoneKeepsOneAttachmentPerWorkspacePath(t *testing.T) {
+	s, _ := filesOf(t)
+	first := protocol.SessionAttachment{Type: "file", Name: "notes.txt", Path: "/work/notes.txt"}
+	other := protocol.SessionAttachment{Type: "file", Name: "report.pdf", Path: "/work/other/report.pdf"}
+	s.state.PendingAttachments.Set([]protocol.SessionAttachment{first, other})
+	s.Press("id:explorer-select")
+	s.Press("id:explorer-entry-notes.txt")
+	s.Press("id:explorer-entry-report.pdf")
+	s.Press("id:explorer-pick-attach")
+	s.Settle()
+	var paths []string
+	for _, a := range s.state.PendingAttachments.GetUntracked() {
+		paths = append(paths, a.Path)
+	}
+	want := []string{first.Path, other.Path, "/work/out/report.pdf"}
+	if !slices.Equal(paths, want) {
+		t.Fatalf("attached %v, want %v", paths, want)
+	}
+}
+
 // TestPhoneSaysWhichFileCannotBeShared asks for a file that is gone by now.
 func TestPhoneSaysWhichFileCannotBeShared(t *testing.T) {
 	s, _ := filesOf(t, phone.Toasts)

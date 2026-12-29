@@ -489,19 +489,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 	}
 
 	attachToChat := func(e protocol.FileEntry) {
-		ws := app.SelectedWorkspace()
-		fullPath := e.Path
-		if ws != nil {
-			fullPath = state.FullPath(*ws, e.Path)
-		}
-		app.PendingAttachments.Update(func(prev []protocol.SessionAttachment) []protocol.SessionAttachment {
-			return append(append([]protocol.SessionAttachment(nil), prev...), protocol.SessionAttachment{
-				Type: "file",
-				Name: e.Name,
-				Path: fullPath,
-			})
-		})
-		app.ActivePane.Set(state.PaneChat)
+		app.AttachWorkspaceFiles(e)
 		app.NotifyInfo(locales.ExplorerAttached(cx, e.Name))
 		if v.OnNavigate != nil {
 			v.OnNavigate()
