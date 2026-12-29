@@ -203,8 +203,8 @@ func (m *Manager) cancelWaitingWorker(sessionID string) {
 	}
 }
 
-// noteSwarmEnd writes the end of a task into the swarm log.
-func (m *Manager) noteSwarmEnd(sub store.FinishSubscription, child protocol.SessionSnapshot, n finishNotice) {
+// logSwarmEnd writes the end of a task into the swarm log, as logSwarmTask does.
+func (m *Manager) logSwarmEnd(sub store.FinishSubscription, child protocol.SessionSnapshot, n finishNotice) (ev protocol.SwarmEvent, ok bool) {
 	kind, detail := protocol.SwarmTaskFinished, "It "+n.reason
 	switch {
 	case n.budget != nil:
@@ -223,7 +223,7 @@ func (m *Manager) noteSwarmEnd(sub store.FinishSubscription, child protocol.Sess
 			}
 		}
 	}
-	m.NoteSwarmTask(sub, kind, sentence(detail))
+	return m.logSwarmTask(sub, kind, sentence(detail))
 }
 
 // sameAttempt reports whether a worker was neither paused nor let go on between two looks at its subscription.
@@ -311,8 +311,8 @@ func (m *Manager) requeueWorker(sub store.FinishSubscription, turnID string, kin
 	cur.Queued, cur.FollowingSince, cur.Pausing = &t, nil, nil
 	m.stopFollowTimerLocked(cur.ID)
 	m.orch.putSubLocked(cur)
-	m.orch.mu.Unlock()
 	_ = m.store.SaveFinishSubscription(cur)
+	m.orch.mu.Unlock()
 	m.NoteSwarmTask(cur, kind, detail)
 	// The listener looks at sessions, and this one may be locked here.
 	go m.tellSwarm(cur.GroupID, cur.ChildSessionID)
