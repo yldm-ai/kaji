@@ -211,6 +211,8 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 	c.follow(cx)
 	open := core.NewMemo(cx, c.open).Get
 	idle := func() bool { return !open() }
+	// The first partial result replaces the idle button. Keep speech on the composer's scope through that swap.
+	mic := func(button *core.Scope) core.Node { return c.mic(button, cx) }
 	motion.Reflow(cx, func() { open() })
 	fit := c.fit(cx)
 	plus := func(cx *core.Scope) core.Node {
@@ -259,7 +261,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Edges{Left: 15}}.Merge(phone.MessageField(cx, colors))
 				}, Children: []core.Node{
 					c.field(cx, open),
-					core.Show{When: idle, Then: c.mic},
+					core.Show{When: idle, Then: mic},
 				}},
 				core.Show{When: func() bool {
 					return open() && strings.TrimSpace(app.ComposerDraft.Get()) == "" && !c.carries() && !app.Chat.SendBlocked(app.SelectedSessionID.Get())
@@ -273,7 +275,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 							core.Show{When: app.SelectedSessionRunning, Then: func(cx *core.Scope) core.Node { return c.how(cx, fit) }},
 						}},
 						core.Show{When: app.SelectedSessionRunning, Then: func(cx *core.Scope) core.Node { return c.stop(cx, false) }},
-						core.Show{When: func() bool { return !c.filled() || app.VoiceRecording.Get() }, Then: c.mic},
+						core.Show{When: func() bool { return !c.filled() || app.VoiceRecording.Get() }, Then: mic},
 						core.Show{When: c.filled, Then: c.sendButton},
 					}}
 				}},
@@ -434,7 +436,7 @@ func (c *phoneComposer) field(cx *core.Scope, open func() bool) core.Node {
 }
 
 // mic dictates on a press. Held, it takes a message that goes as it is let go.
-func (c *phoneComposer) mic(cx *core.Scope) core.Node {
+func (c *phoneComposer) mic(cx, composer *core.Scope) core.Node {
 	app, colors := c.t.App, c.t.colors
 	return c.held(cx, base.Button{TestID: "composer-mic", LabelFunc: func() string {
 		switch {
@@ -444,7 +446,9 @@ func (c *phoneComposer) mic(cx *core.Scope) core.Node {
 			return locales.ComposerVoiceStop(cx)
 		}
 		return locales.ComposerVoice(cx)
-	}, OnPress: func(core.PressEvent) { app.ToggleVoiceDictation(cx) }, OnLongPress: func(core.PressEvent) { c.talk(cx) },
+	}, OnPress: func(core.PressEvent) {
+		composer.Post(func() { app.ToggleVoiceDictation(composer) })
+	}, OnLongPress: func(core.PressEvent) { c.talk(cx) },
 		Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: phone.Pressed(cx),
 		Children: []core.Node{theme.IconOf(func() *core.SVG {
 			if app.VoiceRecording.Get() && app.Talk.Phase.Get() == "" {

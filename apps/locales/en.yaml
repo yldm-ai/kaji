@@ -1,5 +1,5 @@
 NSCameraUsageDescription:
-  message: Scan the code your computer shows to pair with it.
+  message: Scan a code to pair with a computer or take a photo to attach to a message.
   description: Why the system asks for this permission (iOS and macOS).
 NSMicrophoneUsageDescription:
   message: Dictate messages and talk in your sessions.

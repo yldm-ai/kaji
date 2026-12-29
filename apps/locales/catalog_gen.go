@@ -11160,7 +11160,7 @@ var keyOfText = [numTexts]string{
 
 // textsEn are the messages without arguments in en, one a line.
 var textsEn = i18n.NewTextLines(`
-Scan the code your computer shows to pair with it.
+Scan a code to pair with a computer or take a photo to attach to a message.
 Dictate messages and talk in your sessions.
 Turn what you say into text.
 Connect to your computer on the same network.
@@ -15796,7 +15796,7 @@ Not signed in on any computer
 
 // textsJa are the messages without arguments in ja, one a line.
 var textsJa = i18n.NewTextLines(`
-パソコンに表示されたコードを読み取ってペアリングします。
+パソコンとのペアリング用コードの読み取りや、メッセージに添付する写真の撮影に使います。
 メッセージの音声入力とセッションとの会話に使います。
 話した内容を文字にします。
 同じネットワーク上のパソコンに接続します。
@@ -20432,7 +20432,7 @@ CI チェックが失敗しました
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
 var textsZhHans = i18n.NewTextLines(`
-扫描电脑上显示的二维码来配对。
+用于扫码配对电脑，或拍照添加到消息中。
 用于语音输入消息，以及在会话中对话。
 把你说的话转成文字。
 连接同一网络中的电脑。
@@ -28577,7 +28577,7 @@ func (msgs Messages) arg(s string) string {
 	return s
 }
 
-// NSCameraUsageDescription says "Scan the code your computer shows to pair with it."
+// NSCameraUsageDescription says "Scan a code to pair with a computer or take a photo to attach to a message."
 // in the language the app shows under cx.
 //
 // Why the system asks for this permission (iOS and macOS).
