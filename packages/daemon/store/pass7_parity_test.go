@@ -206,16 +206,16 @@ func TestPass7AppendJSONTimeParity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, ok := appendJSONTime(nil, ts)
-		if !ok {
-			t.Fatalf("appendJSONTime(%v) returned ok=false", ts)
+		got, err := marshalStoreJSONBuf(nil, ts)
+		if err != nil {
+			t.Fatalf("marshalStoreJSONBuf(%v): %v", ts, err)
 		}
 		if !bytes.Equal(got, want) {
 			t.Fatalf("time %v: got %s, want %s", ts, got, want)
 		}
 	}
-	if _, ok := appendJSONTime(nil, time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)); ok {
-		t.Fatal("expected year 10000 to return ok=false")
+	if _, err := marshalStoreJSONBuf(nil, time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)); err == nil {
+		t.Fatal("expected year 10000 to return an error")
 	}
 }
 

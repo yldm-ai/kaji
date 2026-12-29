@@ -5,7 +5,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -601,7 +600,7 @@ func (s *Store) GetProject(id string) (protocol.Project, bool, error) {
 		return protocol.Project{}, false, err
 	}
 	var p protocol.Project
-	if err := json.Unmarshal(raw, &p); err != nil {
+	if err := unmarshalStoreJSON(raw, &p); err != nil {
 		return p, true, err
 	}
 	if s.cache != nil {
@@ -633,7 +632,7 @@ func (s *Store) FindProjectByPath(path string) (protocol.Project, bool, error) {
 		return protocol.Project{}, false, err
 	}
 	var p protocol.Project
-	if err := json.Unmarshal(raw, &p); err != nil {
+	if err := unmarshalStoreJSON(raw, &p); err != nil {
 		return p, true, err
 	}
 	if s.cache != nil {
@@ -769,14 +768,11 @@ func (s *Store) saveWorkspaceAt(w protocol.Workspace, now time.Time) (protocol.W
 	w.UpdatedAt = now
 	s.wsSeq++
 	w.Sequence = s.wsSeq
-	bp := getTimelineJSONBuf()
-	b, err := marshalWorkspaceBuf((*bp)[:0], &w)
+	pb, b, err := encodePooledJSON(&w)
 	if err != nil {
-		putTimelineJSONBuf(bp)
 		return w, err
 	}
-	*bp = b
-	defer putTimelineJSONBuf(bp)
+	defer putPooledJSON(pb)
 	arch := 0
 	if w.Archived {
 		arch = 1
@@ -830,7 +826,7 @@ func (s *Store) getWorkspace(id string, db *sql.DB) (protocol.Workspace, bool, e
 		return protocol.Workspace{}, false, err
 	}
 	var w protocol.Workspace
-	if err := unmarshalWorkspaceFast(raw, &w); err != nil {
+	if err := unmarshalStoreJSONString(raw, &w); err != nil {
 		return w, true, err
 	}
 	if s.cache != nil {
@@ -965,7 +961,7 @@ func (s *Store) ScanWorkspaces(includeArchived bool) ([]protocol.Workspace, []Un
 			list = make([]protocol.Workspace, 0, 48)
 		}
 		list = append(list, protocol.Workspace{})
-		if err := unmarshalWorkspaceFast(raw, &list[len(list)-1]); err != nil {
+		if err := unmarshalStoreJSONString(raw, &list[len(list)-1]); err != nil {
 			list = list[:len(list)-1]
 			badRowIDs = append(badRowIDs, rowid)
 			badErrs = append(badErrs, err)
@@ -1127,7 +1123,7 @@ func (s *Store) DeleteLabel(id string) error {
 	var changedWS []updatedWS
 	for _, item := range toUpdate {
 		var w protocol.Workspace
-		if err := json.Unmarshal(item.raw, &w); err != nil {
+		if err := unmarshalStoreJSON(item.raw, &w); err != nil {
 			continue
 		}
 		changed := false
@@ -1143,7 +1139,7 @@ func (s *Store) DeleteLabel(id string) error {
 			w.LabelIDs = filtered
 			s.wsSeq++
 			w.Sequence = s.wsSeq
-			b, _ := json.Marshal(w)
+			b, _ := marshalStoreJSON(&w)
 			if _, err := tx.Exec(`UPDATE workspaces SET data = ?, seq = ? WHERE id = ?`, string(b), w.Sequence, w.ID); err != nil {
 				return err
 			}
@@ -1203,14 +1199,11 @@ func (s *Store) saveSessionLocked(a protocol.SessionSnapshot, now time.Time) (pr
 	a.Finish = sessionFinish(&a, now)
 	s.sessionSeq++
 	a.Sequence = s.sessionSeq
-	bp := getTimelineJSONBuf()
-	b, err := marshalSessionSnapshotBuf((*bp)[:0], &a)
+	pb, b, err := encodePooledJSON(&a)
 	if err != nil {
-		putTimelineJSONBuf(bp)
 		return a, err
 	}
-	*bp = b
-	defer putTimelineJSONBuf(bp)
+	defer putPooledJSON(pb)
 	arch := 0
 	if a.Archived {
 		arch = 1
@@ -1240,7 +1233,7 @@ func (s *Store) GetSession(id string) (protocol.SessionSnapshot, bool, error) {
 		if ok {
 			if entry.hasRaw {
 				var a protocol.SessionSnapshot
-				return a, true, json.Unmarshal(entry.raw, &a)
+				return a, true, unmarshalStoreJSON(entry.raw, &a)
 			}
 			return entry.snap, true, nil
 		}
@@ -1260,7 +1253,7 @@ func (s *Store) GetSession(id string) (protocol.SessionSnapshot, bool, error) {
 		return protocol.SessionSnapshot{}, false, err
 	}
 	var a protocol.SessionSnapshot
-	if err := unmarshalSessionSnapshotFast(raw, &a); err != nil {
+	if err := unmarshalStoreJSONString(raw, &a); err != nil {
 		return a, true, err
 	}
 	if s.cache != nil {
@@ -1306,7 +1299,7 @@ func (s *Store) ScanSessions(workspaceID string, includeArchived bool) ([]protoc
 			if rawByIdx != nil {
 				for i, raw := range rawByIdx {
 					if raw != nil {
-						if err := json.Unmarshal(raw, &out[i]); err != nil {
+						if err := unmarshalStoreJSON(raw, &out[i]); err != nil {
 							return nil, nil, err
 						}
 					}
@@ -1370,7 +1363,7 @@ func (s *Store) ScanSessions(workspaceID string, includeArchived bool) ([]protoc
 			out = make([]protocol.SessionSnapshot, 0, 8)
 		}
 		out = append(out, protocol.SessionSnapshot{})
-		if err := unmarshalSessionSnapshotFast(raw, &out[len(out)-1]); err != nil {
+		if err := unmarshalStoreJSONString(raw, &out[len(out)-1]); err != nil {
 			out = out[:len(out)-1]
 			badRowIDs = append(badRowIDs, rowid)
 			badErrs = append(badErrs, err)
@@ -1466,14 +1459,11 @@ func (s *Store) timelineMaxSeqFor(sessionID string) int64 {
 // AppendTimelineRow allocates the next monotonic sequence for sessionID and inserts the row, indexing it for search in the same transaction.
 func (s *Store) AppendTimelineRow(sessionID string, epoch int, item protocol.TimelineItem) (protocol.TimelineRow, error) {
 	item = protocol.BoundTimelineItem(item)
-	bp := getTimelineJSONBuf()
-	b, err := marshalTimelineItemBuf((*bp)[:0], &item)
+	pb, b, err := encodePooledJSON(&item)
 	if err != nil {
-		putTimelineJSONBuf(bp)
 		return protocol.TimelineRow{SessionID: sessionID, Epoch: epoch, Item: item}, err
 	}
-	*bp = b
-	defer putTimelineJSONBuf(bp)
+	defer putPooledJSON(pb)
 	jsonStr := bytesToString(b)
 
 	kind, rawText := searchEntry(item)
@@ -1633,27 +1623,20 @@ func (s *Store) AppendTimelineRows(sessionID string, epoch int, items []protocol
 		needsFile bool
 	}
 	prep := make([]preparedItem, len(items))
-	bp := getTimelineJSONBuf()
-	arena := (*bp)[:0]
-	if wantCap := len(items) * 256; cap(arena) < wantCap {
-		arena = make([]byte, 0, wantCap)
+	pb := getPooledJSONBuf()
+	if wantCap := len(items) * 256; pb.buf.Cap() < wantCap {
+		pb.buf.Grow(wantCap)
 	}
-	defer func() {
-		*bp = arena
-		putTimelineJSONBuf(bp)
-	}()
+	defer putPooledJSON(pb)
 
 	searchCount := 0
 	hasFile := false
 	for i := range items {
 		bounded := protocol.BoundTimelineItem(items[i])
-		off := len(arena)
-		var err error
-		arena, err = marshalTimelineItemBuf(arena, &bounded)
+		off, end, err := pb.encode(&bounded)
 		if err != nil {
 			return nil, err
 		}
-		end := len(arena)
 		kind, rawText := searchEntry(bounded)
 		var normText string
 		if kind != "" {
@@ -1675,7 +1658,7 @@ func (s *Store) AppendTimelineRows(sessionID string, epoch int, items []protocol
 			needsFile: needsFile,
 		}
 	}
-	arenaStr := bytesToString(arena)
+	arenaStr := bytesToString(pb.buf.Bytes())
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1977,14 +1960,11 @@ func (s *Store) AppendTimelineRows(sessionID string, epoch int, items []protocol
 // UpdateTimelineRow updates an in-progress streaming row in place (e.g. tool call completion or streaming text chunk), re-indexing it for search in the same transaction. Chunks of a message still streaming leave the index alone until the message settles.
 func (s *Store) UpdateTimelineRow(row protocol.TimelineRow) error {
 	item := protocol.BoundTimelineItem(row.Item)
-	bp := getTimelineJSONBuf()
-	b, err := marshalTimelineItemBuf((*bp)[:0], &item)
+	pb, b, err := encodePooledJSON(&item)
 	if err != nil {
-		putTimelineJSONBuf(bp)
 		return err
 	}
-	*bp = b
-	defer putTimelineJSONBuf(bp)
+	defer putPooledJSON(pb)
 	jsonStr := bytesToString(b)
 
 	// Fast path for streaming chunks: no index update needed, so avoid transaction and meta SELECT.
@@ -2251,7 +2231,6 @@ func (s *Store) FetchTimeline(sessionID string, afterSeq int64, limit int, inclu
 		retired  int
 		tsNano   int64
 		itemJSON string
-		slab     detailSlab
 	)
 	var scanArgs []any
 	if includeRetired {
@@ -2270,7 +2249,7 @@ func (s *Store) FetchTimeline(sessionID string, afterSeq int64, limit int, inclu
 			Retired:   includeRetired && retired != 0,
 			Timestamp: time.Unix(0, tsNano).UTC(),
 		})
-		if err := unmarshalTimelineItemFast(itemJSON, &out[len(out)-1].Item, &slab); err != nil {
+		if err := unmarshalStoreJSONString(itemJSON, &out[len(out)-1].Item); err != nil {
 			return nil, false, 0, err
 		}
 	}
@@ -2402,7 +2381,7 @@ func (s *Store) GetSchedule(id string) (protocol.Schedule, bool, error) {
 		return protocol.Schedule{}, false, err
 	}
 	var sc protocol.Schedule
-	if err := json.Unmarshal(raw, &sc); err != nil {
+	if err := unmarshalStoreJSON(raw, &sc); err != nil {
 		return protocol.Schedule{}, false, err
 	}
 	if s.cache != nil {
@@ -2476,10 +2455,11 @@ func (s *Store) SaveScheduleRun(r protocol.ScheduleRun) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := json.Marshal(r)
+	pb, b, err := encodePooledJSON(&r)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -2488,7 +2468,7 @@ func (s *Store) SaveScheduleRun(r protocol.ScheduleRun) error {
 	if _, err := tx.Exec(`
 		INSERT INTO schedule_runs(id, schedule_id, data, started_at) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM schedules WHERE id = ?2)
 		ON CONFLICT(id) DO UPDATE SET data=excluded.data
-	`, r.ID, r.ScheduleID, string(b), r.StartedAt.UnixNano()); err != nil {
+	`, r.ID, r.ScheduleID, bytesToString(b), r.StartedAt.UnixNano()); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`
@@ -2541,7 +2521,7 @@ func (s *Store) GetPlugin(id string) (protocol.PluginManifest, bool, error) {
 	if s.cache != nil {
 		if raw, ok, g := s.cache.getPlugin(id); ok {
 			var p protocol.PluginManifest
-			if err := json.Unmarshal(raw, &p); err != nil {
+			if err := unmarshalStoreJSON(raw, &p); err != nil {
 				return protocol.PluginManifest{}, false, err
 			}
 			return p, true, nil
@@ -2565,7 +2545,7 @@ func (s *Store) GetPlugin(id string) (protocol.PluginManifest, bool, error) {
 		return protocol.PluginManifest{}, false, err
 	}
 	var p protocol.PluginManifest
-	if err := json.Unmarshal(raw, &p); err != nil {
+	if err := unmarshalStoreJSON(raw, &p); err != nil {
 		return protocol.PluginManifest{}, false, err
 	}
 	if s.cache != nil {
@@ -2583,7 +2563,7 @@ func (s *Store) ListPlugins() ([]protocol.PluginManifest, error) {
 			}
 			out := make([]protocol.PluginManifest, len(raws))
 			for i, raw := range raws {
-				if err := json.Unmarshal(raw, &out[i]); err != nil {
+				if err := unmarshalStoreJSON(raw, &out[i]); err != nil {
 					return nil, err
 				}
 			}
@@ -2617,7 +2597,7 @@ func (s *Store) ListPlugins() ([]protocol.PluginManifest, error) {
 			return nil, err
 		}
 		var p protocol.PluginManifest
-		if err := json.Unmarshal(raw, &p); err != nil {
+		if err := unmarshalStoreJSON(raw, &p); err != nil {
 			s.tellUnreadable("plugins", id, err)
 			continue
 		}

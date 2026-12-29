@@ -5,7 +5,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"log"
 	"path/filepath"
@@ -508,7 +507,7 @@ func (s *Store) writeSessionSearchTitlesForWorkspace(workspaceID, wsTitle, wsBra
 			return err
 		}
 		var a protocol.SessionSnapshot
-		if json.Unmarshal(raw, &a) == nil {
+		if unmarshalStoreJSON(raw, &a) == nil {
 			sessions = append(sessions, a)
 		}
 	}
@@ -593,7 +592,7 @@ func writeSessionSearchTitles(q sqlRunner, workspaceID string) error {
 			return err
 		}
 		var a protocol.SessionSnapshot
-		if json.Unmarshal(raw, &a) == nil {
+		if unmarshalStoreJSON(raw, &a) == nil {
 			sessions = append(sessions, a)
 		}
 	}
@@ -709,7 +708,7 @@ func appendSessionIDClause(col string, sessionIDs []string, where []string, args
 		}
 		return where, args, nil
 	}
-	ids, err := json.Marshal(sessionIDs)
+	ids, err := marshalStoreJSON(sessionIDs)
 	if err != nil {
 		return where, args, err
 	}
@@ -842,7 +841,7 @@ func (s *Store) SearchText(q SearchTextQuery) ([]SearchHit, bool, error) {
 		h.Timestamp = time.Unix(0, ts).UTC()
 		if len(itemJSON) > 0 {
 			var item protocol.TimelineItem
-			if err := unmarshalTimelineItemFast(itemJSON, &item, nil); err != nil {
+			if err := unmarshalStoreJSONString(itemJSON, &item); err != nil {
 				return nil, false, err
 			}
 			h.ItemType = string(item.Type)
@@ -1009,7 +1008,6 @@ func (s *Store) searchTextFTSSingle(q SearchTextQuery, trigram string, limit int
 	}
 
 	out := make([]SearchHit, len(hits))
-	var slab detailSlab
 	for i, h := range hits {
 		out[i] = SearchHit{
 			SessionID: h.sessionID,
@@ -1035,7 +1033,7 @@ func (s *Store) searchTextFTSSingle(q SearchTextQuery, trigram string, limit int
 		}
 		if len(itemJSON) > 0 {
 			var item protocol.TimelineItem
-			if err := unmarshalTimelineItemFast(itemJSON, &item, &slab); err != nil {
+			if err := unmarshalStoreJSONString(itemJSON, &item); err != nil {
 				return nil, false, err
 			}
 			out[i].ItemType = string(item.Type)
@@ -1342,7 +1340,7 @@ func (s *Store) indexBackfillRows(cursor int64) (last int64, finished bool, diff
 			return 0, false, nil, err
 		}
 		p.retired, p.ts = retired != 0, time.Unix(0, ts).UTC()
-		if unmarshalTimelineItemFast(itemJSON, &p.item, nil) != nil {
+		if unmarshalStoreJSONString(itemJSON, &p.item) != nil {
 			continue
 		}
 		batch = append(batch, p)

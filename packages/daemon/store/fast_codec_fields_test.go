@@ -11,22 +11,28 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// TestFastCodecsKnowEveryField sets one field after another, so that a new field of a type that a codec writes by hand cannot stay out of the database.
+// TestFastCodecsKnowEveryField sets one field after another to verify store JSON codec parity with encoding/json on every field.
 func TestFastCodecsKnowEveryField(t *testing.T) {
-	decodeItem := func(data string, dst *protocol.TimelineItem) error {
-		var slab detailSlab
-		return unmarshalTimelineItemFast(data, dst, &slab)
-	}
-	fieldtest.Each(t, func(t *testing.T, v *protocol.TimelineItem) { sameCodec(t, v, marshalTimelineItemBuf, decodeItem) })
+	fieldtest.Each(t, func(t *testing.T, v *protocol.TimelineItem) {
+		sameCodec(t, v, encodeStoreTyped[protocol.TimelineItem], decodeStoreTyped[protocol.TimelineItem])
+	})
 	fieldtest.Each(t, func(t *testing.T, v *protocol.ToolCallDetail) {
-		sameCodec(t, &protocol.TimelineItem{Type: protocol.TimelineToolCall, Detail: v}, marshalTimelineItemBuf, decodeItem)
+		sameCodec(t, &protocol.TimelineItem{Type: protocol.TimelineToolCall, Detail: v}, encodeStoreTyped[protocol.TimelineItem], decodeStoreTyped[protocol.TimelineItem])
 	})
 	fieldtest.Each(t, func(t *testing.T, v *protocol.Workspace) {
-		sameCodec(t, v, marshalWorkspaceBuf, unmarshalWorkspaceFast)
+		sameCodec(t, v, encodeStoreTyped[protocol.Workspace], decodeStoreTyped[protocol.Workspace])
 	})
 	fieldtest.Each(t, func(t *testing.T, v *protocol.SessionSnapshot) {
-		sameCodec(t, v, marshalSessionSnapshotBuf, unmarshalSessionSnapshotFast)
+		sameCodec(t, v, encodeStoreTyped[protocol.SessionSnapshot], decodeStoreTyped[protocol.SessionSnapshot])
 	})
+}
+
+func encodeStoreTyped[T any](dst []byte, v *T) ([]byte, error) {
+	return marshalStoreJSONBuf(dst, v)
+}
+
+func decodeStoreTyped[T any](data string, dst *T) error {
+	return unmarshalStoreJSONString(data, dst)
 }
 
 func sameCodec[T any](t *testing.T, v *T, encode func([]byte, *T) ([]byte, error), decode func(string, *T) error) {
