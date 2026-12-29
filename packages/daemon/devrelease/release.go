@@ -291,9 +291,6 @@ func runIn(ctx context.Context, dir string, env []string, program string, args .
 	return strings.TrimSpace(string(out)), nil
 }
 
-// daemonArchiveExcludes skips non-backend trees when archiving a commit for CLI/daemon builds.
-var daemonArchiveExcludes = []string{"apps/kaji", "apps/site", "docs", ".agents", ".claude"}
-
 // extractGitArchive streams `git archive --format=tar <rev>` directly into `tar -xf -` without writing an intermediate tarball to disk.
 func extractGitArchive(ctx context.Context, repo, rev, dst string, excludes ...string) error {
 	args := []string{"archive", "--format=tar", rev}
@@ -379,11 +376,12 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 	if err = extractGitArchive(ctx, repo, rev, src); err != nil {
 		return "", err
 	}
-	for _, module := range []string{"kaji", "cli"} {
-		data, err := os.ReadFile(filepath.Join(src, "apps", module, "go.mod"))
-		if err != nil || !strings.HasPrefix(string(data), "module github.com/yldm-ai/kaji/apps/"+module+"\n") {
-			return "", errors.New("expected a Kaji repository")
-		}
+	data, err := os.ReadFile(filepath.Join(src, "apps", "cli", "go.mod"))
+	if err != nil || !strings.HasPrefix(string(data), "module github.com/yldm-ai/kaji/apps/cli\n") {
+		return "", errors.New("expected a Kaji repository")
+	}
+	if _, err = os.Stat(filepath.Join(src, "apps", "kaji", "main.go")); err != nil {
+		return "", errors.New("expected a Kaji repository")
 	}
 	m := newManifest(ctx, repo, rev, ComponentFull)
 	// Match the physical working directory seen by Go even when the Kaji home is behind a symlink (including /var on macOS).
@@ -433,7 +431,11 @@ func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, e
 			return "", err
 		}
 	}
-	if err = extractGitArchive(ctx, repo, rev, src, daemonArchiveExcludes...); err != nil {
+	excludes, err := daemonArchiveExcludes(ctx, repo, rev)
+	if err != nil {
+		return "", err
+	}
+	if err = extractGitArchive(ctx, repo, rev, src, excludes...); err != nil {
 		return "", err
 	}
 	data, err := os.ReadFile(filepath.Join(src, "apps", "cli", "go.mod"))
@@ -446,8 +448,7 @@ func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, e
 		return "", err
 	}
 	env := append(os.Environ(), "GOWORK="+filepath.Join(src, "go.work"), "CGO_ENABLED=0", "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
-	// The archived daemon build must not fetch private or desktop-only dependencies of the desktop app.
-	if _, err = runIn(ctx, src, env, "go", "work", "edit", "-dropuse=./apps/kaji", "-dropuse=./apps/kaji/tools/kaji-stage"); err != nil {
+	if err = DropModules(src, notBuilt); err != nil {
 		return "", err
 	}
 	path := Binary(out, "kaji-cli")
