@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
@@ -53,6 +54,9 @@ type publisher struct {
 	// queue holds the newest build that was offered. One that waits when the next one comes is left out.
 	queue chan Build
 	cur   *Publication
+	// busy is held while something is uploaded, and guards settled, the version that was tried last.
+	busy    sync.Mutex
+	settled string
 	// published reports a release.
 	published func(ctx context.Context, p Publication)
 }
@@ -79,10 +83,27 @@ func (p *publisher) offer(b Build) {
 	p.queue <- b
 }
 
+// rest keeps the publisher from starting an upload until goOn is called. It reports false while one is under way, or while offered, the version it got last, was not tried yet.
+func (p *publisher) rest(offered string) (goOn func(), ok bool) {
+	if !p.busy.TryLock() {
+		return nil, false
+	}
+	if offered != "" && p.settled != offered {
+		p.busy.Unlock()
+		return nil, false
+	}
+	return p.busy.Unlock, true
+}
+
 // run publishes what is offered until ctx ends, beginning with what the last watch did not finish.
 func (p *publisher) run(ctx context.Context) {
 	for {
+		p.busy.Lock()
 		p.publish(ctx)
+		if p.cur != nil {
+			p.settled = p.cur.Build.Version
+		}
+		p.busy.Unlock()
 		var again <-chan time.Time
 		if p.cur != nil && p.cur.Released == nil {
 			again = time.After(p.retry)

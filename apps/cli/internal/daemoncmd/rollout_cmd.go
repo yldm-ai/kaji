@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -18,8 +19,10 @@ import (
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/rollout"
 	"github.com/yldm-ai/kaji/packages/daemon/rolloutlog"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -33,6 +36,7 @@ type rolloutFlags struct {
 	minFree                 int64
 	version, sha256, commit string
 	retry, watch            bool
+	rehearse                bool
 }
 
 // NewRolloutCmd builds what is merged on this computer and rolls it in on all hosts.
@@ -64,14 +68,20 @@ func NewRolloutCmd() *cobra.Command {
 		if f.limit < 0 {
 			return errors.New("--max-wait must not be negative")
 		}
-		return withRunner(cmd.Context(), "kaji rollout watch", f, func(ctx context.Context, r *rollout.Runner) error { return r.Watch(ctx) })
+		renewal, err := newRenewal(f)
+		if err != nil {
+			return err
+		}
+		return renewal.End(withRunner(cmd.Context(), "kaji rollout watch", f, renewal, func(ctx context.Context, r *rollout.Runner) error { return r.Watch(ctx) }))
 	}})
+	watch.Flags().BoolVar(&f.rehearse, rollout.RehearseFlag, false, "")
+	_ = watch.Flags().MarkHidden(rollout.RehearseFlag)
 	watch.Flags().DurationVar(&f.quiet, "quiet-period", rollout.DefaultQuiet, "Wait until nothing was merged for this long (0 rolls out immediately)")
 	watch.Flags().DurationVar(&f.limit, "max-wait", rollout.DefaultLimit, "Roll out after this long although merges keep coming")
 	watch.Flags().DurationVar(&f.poll, "poll", rollout.DefaultPoll, "How often to look at the branch")
 
 	now := build(&cobra.Command{Use: "now", Short: "Roll out the newest commit without waiting, also when it failed before", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		err := withRunner(cmd.Context(), "kaji rollout now", f, func(ctx context.Context, r *rollout.Runner) error {
+		err := withRunner(cmd.Context(), "kaji rollout now", f, nil, func(ctx context.Context, r *rollout.Runner) error {
 			ro, err := r.Now(ctx)
 			if err != nil {
 				return err
@@ -116,10 +126,16 @@ func NewRolloutCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		cmdutil.PrintOutput(struct {
+		renewal := rollout.LoadRenewal(dir)
+		out := struct {
 			rollout.State
-			Publication *rollout.Publication `json:"publication,omitempty"`
-		}{st, pub}, func() {
+			Publication *rollout.Publication  `json:"publication,omitempty"`
+			Renewal     *rollout.RenewalState `json:"renewal,omitempty"`
+		}{State: st, Publication: pub}
+		if renewal.To != "" {
+			out.Renewal = &renewal
+		}
+		cmdutil.PrintOutput(out, func() {
 			if st.Head == "" {
 				fmt.Println("Nothing was rolled out yet; `kaji rollout watch` starts it.")
 				return
@@ -131,6 +147,9 @@ func NewRolloutCmd() *cobra.Command {
 				printRollout(*st.Rollout, pub)
 			} else {
 				fmt.Printf("Watching from %.8s on.\n", st.Head)
+			}
+			if renewal.Error != "" {
+				fmt.Printf("Watch:    stays on %s, because %s did not take over: %s\n", renewal.From, renewal.To, renewal.Error)
 			}
 		})
 		return nil
@@ -180,8 +199,48 @@ func rolloutDir(dir string) (string, error) {
 	return rollout.DirIn(home), err
 }
 
-// withRunner runs fn with a runner for the flags, as the only one in its directory, until SIGINT or SIGTERM.
-func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(context.Context, *rollout.Runner) error) error {
+// newRenewal lets this program become the versions that its watch rolls out.
+func newRenewal(f rolloutFlags) (*rollout.Renewal, error) {
+	dir, err := rolloutDir(f.dir)
+	if err != nil {
+		return nil, err
+	}
+	// Later the path can name another version.
+	exe, err := os.Executable()
+	if err == nil {
+		exe, err = filepath.EvalSymlinks(exe)
+	}
+	if err != nil {
+		return nil, err
+	}
+	r := &rollout.Renewal{Dir: dir, Program: exe, Args: os.Args, Version: server.Version, Commit: server.Commit, Fixed: fixedProgram(exe), Log: logRollout}
+	if !f.rehearse {
+		r.Open()
+	}
+	return r, nil
+}
+
+// fixedProgram says why the file at exe must stay as it is, or "".
+func fixedProgram(exe string) string {
+	if strings.Contains(filepath.ToSlash(exe), ".app/Contents/") {
+		return "its program is part of the Kaji app and is replaced with it"
+	}
+	if home, err := config.ResolveHomeDir(cmdutil.FlagHome); err == nil {
+		if store, err := devrelease.DaemonStore(home); err == nil {
+			if root, err := filepath.EvalSymlinks(store.Root); err == nil && strings.HasPrefix(exe, root+string(filepath.Separator)) {
+				return "its program is a version that the daemon keeps; start `kaji rollout watch` again to use the new one"
+			}
+		}
+	}
+	return ""
+}
+
+func logRollout(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "%s  %s\n", time.Now().Format(time.DateTime), fmt.Sprintf(format, args...))
+}
+
+// withRunner runs fn with a runner for the flags, as the only one in its directory, until SIGINT or SIGTERM. renewal is nil for a command that ends by itself.
+func withRunner(ctx context.Context, command string, f rolloutFlags, renewal *rollout.Renewal, fn func(context.Context, *rollout.Runner) error) (err error) {
 	if err := refuseRemoteHost(command); err != nil {
 		return err
 	}
@@ -190,6 +249,12 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	defer func() {
+		// What was cut short by a stop is no fault of this version (see rollout.Renewal.End).
+		if err != nil && ctx.Err() != nil {
+			err = errors.Join(err, ctx.Err())
+		}
+	}()
 	dir, err := rolloutDir(f.dir)
 	if err != nil {
 		return err
@@ -216,14 +281,18 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	if err != nil {
 		return err
 	}
+	if f.rehearse {
+		// The watch that asks holds the lock, and goes on when something of this fails.
+		_, stateErr := rollout.LoadState(dir)
+		_, pubErr := rollout.LoadPublication(dir)
+		return errors.Join(stateErr, pubErr)
+	}
 	lock, err := rollout.Lock(dir)
 	if err != nil {
 		return err
 	}
 	defer lock.Release()
-	log := func(format string, args ...any) {
-		fmt.Fprintf(os.Stderr, "%s  %s\n", time.Now().Format(time.DateTime), fmt.Sprintf(format, args...))
-	}
+	log := logRollout
 	if err := rollout.Sweep(dir); err != nil {
 		log("what an earlier rollout left could not be removed: %v", err)
 	}
@@ -273,6 +342,10 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	if err != nil {
 		return err
 	}
+	if renewal != nil {
+		renewal.Load, renewal.Changed = src.Load, src.ChangesProgram
+		renewal.Begin()
+	}
 	hostname, _ := os.Hostname()
 	return fn(ctx, &rollout.Runner{
 		Dir:        dir,
@@ -283,6 +356,7 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 		Room:       src.Room,
 		Target:     target,
 		Changes:    src.Changes,
+		Renewal:    renewal,
 		Repository: src.Repository(),
 		Tell: func(eventType string, r protocol.HookRollout) {
 			// The daemon reads them from there and passes them on.

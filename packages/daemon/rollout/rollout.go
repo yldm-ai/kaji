@@ -51,6 +51,8 @@ type State struct {
 	Live string `json:"live,omitempty"`
 	// Newest is the highest release version that was offered to a node. Its number is used up, whether or not the release was published.
 	Newest string `json:"newest,omitempty"`
+	// Prepared is the build that was made during the last rollout, until it is rolled out.
+	Prepared *Prepared `json:"prepared,omitempty"`
 }
 
 // Pending is a commit that is not rolled out yet.
@@ -129,6 +131,8 @@ type Runner struct {
 	Changes    func(ctx context.Context, from, to string) ([]protocol.RolloutPullRequest, int, error)
 	Repository string
 	Tell       func(eventType string, r protocol.HookRollout)
+	// Renewal lets a watch become the version it rolled out. It may be nil.
+	Renewal *Renewal
 	// Poll is how often the branch is looked at. Quiet and Limit are the debounce (see Pending). Retry is how soon waiting nodes are tried again, and Check how often all nodes are checked after a rollout.
 	Poll, Quiet, Limit, Retry, Check time.Duration
 
@@ -152,10 +156,29 @@ type Runner struct {
 	waits bool
 }
 
+// preparedBuild is a build that was made during the last rollout. build is empty when a watch before this one made it; it is on the disk then.
 type preparedBuild struct {
 	commit string
 	build  Build
 	err    error
+}
+
+// Prepared is a preparedBuild in the state, for the next watch.
+type Prepared struct {
+	Commit string `json:"commit"`
+	// Error is why it failed, or empty.
+	Error string `json:"error,omitempty"`
+}
+
+// keepPrepared sets prepared, also in the state that is saved next.
+func (r *Runner) keepPrepared(p *preparedBuild) {
+	r.prepared, r.state.Prepared = p, nil
+	if p != nil {
+		r.state.Prepared = &Prepared{Commit: p.commit}
+		if p.err != nil {
+			r.state.Prepared.Error = p.err.Error()
+		}
+	}
 }
 
 type preparedNext struct {
@@ -205,6 +228,12 @@ func (r *Runner) Watch(ctx context.Context) error {
 	if r.publisher, err = r.newPublisher(); err != nil {
 		return err
 	}
+	if p := r.state.Prepared; p != nil {
+		r.prepared = &preparedBuild{commit: p.Commit}
+		if p.Error != "" {
+			r.prepared.err = errors.New(p.Error)
+		}
+	}
 	r.watching = true
 	if r.publisher != nil {
 		var published sync.WaitGroup
@@ -217,6 +246,7 @@ func (r *Runner) Watch(ctx context.Context) error {
 		if err := r.step(ctx); err != nil && ctx.Err() == nil {
 			r.Log("%v", err)
 		}
+		r.renew(ctx)
 		select {
 		case <-ctx.Done():
 			return nil
@@ -389,7 +419,7 @@ func (r *Runner) preparedFirst(ctx context.Context, pending string) bool {
 			return false
 		}
 		if !ok {
-			r.prepared = nil
+			r.keepPrepared(nil)
 			return false
 		}
 	}
@@ -435,7 +465,9 @@ func (r *Runner) start(ctx context.Context, commit string) error {
 		} else {
 			r.Log("%s was built during the last rollout", short(commit))
 		}
-		build, err = p.build, p.err
+		if build, err = p.build, p.err; build.Commit == "" && err == nil {
+			build, err = r.Build(ctx, commit)
+		}
 	} else {
 		r.Log("building %s", short(commit))
 		build, err = r.Build(ctx, commit)
@@ -444,10 +476,10 @@ func (r *Runner) start(ctx context.Context, commit string) error {
 			build, err = r.Build(ctx, commit)
 		}
 	}
-	r.prepared = nil
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	r.keepPrepared(nil)
 	if noRoom(err) {
 		// The commit stays pending, or gives way to a newer one.
 		r.waits = true
@@ -689,7 +721,10 @@ func (r *Runner) prepareNext(ctx context.Context, current string) func() {
 		stop()
 		res := <-done
 		if res.build != nil {
-			r.prepared = res.build
+			r.keepPrepared(res.build)
+			if err := r.save(); err != nil {
+				r.Log("%v", err)
+			}
 		}
 		r.seenPending = res.pending
 	}

@@ -256,3 +256,63 @@ func TestChangesListsThePullRequests(t *testing.T) {
 		t.Error("an unknown commit has a place in the history")
 	}
 }
+
+func TestOnlyChangesOfTheCommandRenewAWatch(t *testing.T) {
+	dir := t.TempDir()
+	s := Source{Dir: dir}
+	if err := os.MkdirAll(s.repo(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := git(t.Context(), s.repo(), append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	// It is no bare repository here, which makes no difference to a diff.
+	run("init", "--quiet")
+	run("commit", "--quiet", "--allow-empty", "-m", "first")
+	last := run("rev-parse", "HEAD")
+	for name, want := range map[string]bool{"apps/kaji/main.go": false, "docs/a.md": false, "packages/daemon/git/git_test.go": false, "packages/daemon/git/git.go": true, "apps/cli/main.go": true, "go.work.sum": true} {
+		path := filepath.Join(s.repo(), name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte("changed"), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		run("add", ".")
+		run("commit", "--quiet", "-m", name)
+		next := run("rev-parse", "HEAD")
+		if got, err := s.ChangesProgram(t.Context(), last, next); err != nil || got != want {
+			t.Errorf("%s: %v, %v", name, got, err)
+		}
+		last = next
+	}
+	if _, err := s.ChangesProgram(t.Context(), "nowhere", last); err == nil {
+		t.Error("a commit that is not there has a difference")
+	}
+}
+
+// A watch does not renew itself while a release is uploaded, or before one it was given was tried.
+func TestAnUploadHoldsTheRenewalBack(t *testing.T) {
+	p := &publisher{}
+	if goOn, ok := p.rest(""); !ok {
+		t.Error("nothing to upload")
+	} else {
+		goOn()
+	}
+	if _, ok := p.rest("0.2.0.2"); ok {
+		t.Error("0.2.0.2 waits for its upload")
+	}
+	p.busy.Lock()
+	p.settled = "0.2.0.2"
+	if _, ok := p.rest("0.2.0.2"); ok {
+		t.Error("an upload is under way")
+	}
+	p.busy.Unlock()
+	if goOn, ok := p.rest("0.2.0.2"); !ok {
+		t.Error("the upload is done")
+	} else {
+		goOn()
+	}
+}

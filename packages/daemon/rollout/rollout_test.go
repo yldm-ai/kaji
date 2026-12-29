@@ -250,6 +250,66 @@ func TestAPreparedBuildGoesOutBeforeANewerCommit(t *testing.T) {
 	}
 }
 
+// What was built during a rollout is still known when the watch starts again, as it does when it becomes another version.
+func TestAPreparedBuildOutlivesTheWatch(t *testing.T) {
+	for _, fails := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			dir := t.TempDir()
+			f := &fixture{head: "c0", start: time.Now()}
+			var rolled, builds []string
+			f.nodes = []Node{&slowNode{fakeNode: fakeNode{id: "a"}, roll: func() {
+				rolled = append(rolled, state(t, dir).Rollout.Commit)
+				pause(5 * time.Minute)
+			}}}
+			runner := func() *Runner {
+				r := f.runner(t, dir)
+				r.Check = 24 * time.Hour
+				r.Build = func(_ context.Context, commit string) (Build, error) {
+					builds = append(builds, commit)
+					if commit == "c2" && fails {
+						return Build{}, errors.New("does not compile")
+					}
+					return Build{Commit: commit, Version: "v-" + commit}, nil
+				}
+				return r
+			}
+			first := runner()
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			go func() { done <- first.Watch(ctx) }()
+			pause(time.Second)
+			f.head = "c1"
+			pause(2*time.Minute + 30*time.Second)
+			f.head = "c2"
+			// c2 is built, and the rollout of c1 ends a moment later.
+			pause(4*time.Minute + 40*time.Second)
+			cancel()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if p := state(t, dir).Prepared; p == nil || p.Commit != "c2" || (p.Error != "") != fails || fmt.Sprint(rolled) != "[c1]" {
+				t.Fatalf("prepared %+v, rolled %v, built %v", p, rolled, builds)
+			}
+			watchWith(t, runner(), func() {
+				pause(time.Second)
+				f.head = "c3"
+				pause(30 * time.Minute)
+			})
+			// The files of c2 are there, so asking for them builds nothing.
+			want := "[c1 c2 c3] [c1 c2 c2 c3]"
+			if fails {
+				want = "[c1 c3] [c1 c2 c3]"
+			}
+			if got := fmt.Sprint(rolled, " ", builds); got != want {
+				t.Errorf("rolled and built %s, want %s", got, want)
+			}
+			if p := state(t, dir).Prepared; p != nil {
+				t.Errorf("still prepared: %+v", p)
+			}
+		})
+	}
+}
+
 func TestRollKeepsCanaryThenOffersRemainingNodes(t *testing.T) {
 	canaryGate, batchGate := make(chan struct{}), make(chan struct{})
 	var active, maximum atomic.Int32

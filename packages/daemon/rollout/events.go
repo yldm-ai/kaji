@@ -72,12 +72,15 @@ func serverIDOf(n Node) string {
 	return ""
 }
 
+// hostnameOf returns the name of this computer when n is its daemon.
 func hostnameOf(n Node) string {
-	if l, ok := n.(localNode); ok {
-		return l.opts.Hostname
+	if l, ok := n.(interface{ Hostname() string }); ok {
+		return l.Hostname()
 	}
 	return ""
 }
+
+func (n localNode) Hostname() string { return n.opts.Hostname }
 
 // host is n for an event about version.
 func (n NodeState) host(version string) protocol.RolloutHost {
@@ -157,6 +160,21 @@ func (s Source) Before(ctx context.Context, older, newer string) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// ChangesProgram reports whether something changed between two fetched commits that the kaji command is built from.
+func (s Source) ChangesProgram(ctx context.Context, from, to string) (bool, error) {
+	out, err := git(ctx, s.repo(), "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", from, to)
+	if err != nil {
+		return false, err
+	}
+	for name := range strings.Lines(out) {
+		name = strings.TrimSpace(name)
+		if (strings.HasPrefix(name, "apps/cli/") || strings.HasPrefix(name, "packages/") || strings.HasPrefix(name, "go.work")) && !strings.HasSuffix(name, "_test.go") {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // tellPublished reports that p became an official release. It runs beside the rollouts, so it leaves their state alone.
