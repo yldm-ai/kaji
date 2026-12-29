@@ -144,7 +144,7 @@ func (s Source) check(ctx context.Context, commit string, buildDone <-chan struc
 
 // tested reports whether a file of the repository can matter to the tests of the backend and the CLI. The clone they run in lacks the others, so a test that needs one of those fails instead of missing a change of it.
 func tested(name string) bool {
-	if name == appVersion {
+	if slices.Contains(devrelease.VersionFiles, name) {
 		return true
 	}
 	if devrelease.IsClient(name) {
@@ -158,11 +158,8 @@ func tested(name string) bool {
 	return strings.Contains(name, "/") || !strings.HasSuffix(name, ".md")
 }
 
-// appVersion is the file that versions are counted from.
-const appVersion = "apps/kaji/nsgo.yaml"
-
 // sparseTested matches tested so git checkout skips writing untested trees (the clients, docs and notes) only to delete them.
-var sparseTested = "/*\n!/*.md\n!/.agents/\n!/.claude/\n!/docs/\n!/apps/\n/apps/cli/\n/" + appVersion + "\n/" + strings.Join(devrelease.ToolDirs, "/\n/") + "/\n"
+var sparseTested = "/*\n!/*.md\n!/.agents/\n!/.claude/\n!/docs/\n!/apps/\n/apps/cli/\n/" + strings.Join(devrelease.VersionFiles, "\n/") + "\n/" + strings.Join(devrelease.ToolDirs, "/\n/") + "/\n"
 
 // testBinVersion tags the key of cached test programs so changing flags or key inputs invalidates old entries.
 const testBinVersion = "testbin-v1\x00-trimpath\x00-ldflags=-s -w\x00CGO_ENABLED=0\x00"
@@ -777,7 +774,7 @@ func testBinaryKey(baseHash []byte, pkg string, infos map[string]listPkgInfo, sr
 	return hex.EncodeToString(sum.Sum(nil))
 }
 
-// classifyTreeFiles partitions non-package files into repo-level shared files (which can affect any test reading outside its package, such as .github/scripts/* or apps/kaji/nsgo.yaml) and per-package data subtrees (such as testdata/** inside a package directory).
+// classifyTreeFiles partitions non-package files into repo-level shared files (which can affect any test reading outside its package, such as .github/scripts/* or the desktop app's nsgo.yaml) and per-package data subtrees (such as testdata/** inside a package directory).
 func classifyTreeFiles(blobByPath map[string]string, pkgDirs map[string]bool) (sharedHash []byte, pkgDataFiles map[string][]string) {
 	pkgDataFiles = map[string][]string{}
 	var shared []string

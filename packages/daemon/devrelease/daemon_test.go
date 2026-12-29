@@ -181,6 +181,9 @@ func TestLocalVersionMatchesMake(t *testing.T) {
 	check("0.1.0.10-dev.1")
 	commit("0.2.0.0")
 	check("0.2.0.0-dev.2")
+	git("mv", "apps/kaji", "apps/ade")
+	git("commit", "-m", "move the desktop app")
+	check("0.2.0.0-dev.3")
 }
 
 func TestPackAndProbeDaemon(t *testing.T) {

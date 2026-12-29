@@ -388,8 +388,8 @@ func TestCheckRemembersOnlyWhatPassedAtOnce(t *testing.T) {
 func TestCheckInputs(t *testing.T) {
 	for name, want := range map[string]bool{
 		"go.work": true, "packages/daemon/go.mod": true, "apps/cli/main.go": true, ".github/scripts/next-version.sh": true,
-		"apps/kaji/nsgo.yaml": true, "apps/kaji/tools/kaji-stage/main.go": true, "apps/tools/kaji-stage/main.go": true,
-		"apps/go.mod": false, "apps/internal/state/state.go": false, "apps/kaji/main.go": false, "apps/studio/nsgo.yaml": false, "apps/client/main.go": false,
+		"apps/ade/nsgo.yaml": true, "apps/kaji/nsgo.yaml": true, "apps/kaji/tools/kaji-stage/main.go": true, "apps/tools/kaji-stage/main.go": true,
+		"apps/go.mod": false, "apps/internal/state/state.go": false, "apps/kaji/main.go": false, "apps/ade/main.go": false, "apps/studio/nsgo.yaml": false, "apps/client/main.go": false,
 		"apps/site/package.json": false, "docs/a.png": false, "README.md": false, ".agents/notes/README.md": false,
 	} {
 		if tested(name) != want {
@@ -402,6 +402,10 @@ func TestCheckInputs(t *testing.T) {
 func TestRolloutOfClientsInOneModule(t *testing.T) {
 	origin, run := newOrigin(t)
 	run("rm", "--quiet", "apps/kaji/go.mod")
+	if err := os.Mkdir(filepath.Join(origin, "apps", "ade"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run("mv", "apps/kaji/nsgo.yaml", "apps/ade/nsgo.yaml")
 	const stageTest = `package main
 
 import (
@@ -410,7 +414,7 @@ import (
 )
 
 func TestStage(t *testing.T) {
-	if _, err := os.Stat("../../kaji/nsgo.yaml"); err != nil {
+	if _, err := os.Stat("../../ade/nsgo.yaml"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat("../../another"); err == nil {
