@@ -13,7 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// SelectionMenu is what can be done with all selected workspaces besides archiving them: pin, read state topic and labels. face shows the menu's button.
+// SelectionMenu is what can be done with all selected workspaces besides archiving them: pin, read state, topic and labels. face shows the menu's button.
 func SelectionMenu(cx *core.Scope, app *state.AppState, face core.Node) core.Node {
 	sh := app.Shell
 	open := core.NewSignal(cx, false)
