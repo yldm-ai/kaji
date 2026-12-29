@@ -38,6 +38,10 @@ func TestRunDeliveredSendsABuildOnce(t *testing.T) {
 	if got, err := os.ReadFile(installed); err != nil || string(got) != content {
 		t.Fatalf("installed %d bytes, %v", len(got), err)
 	}
+	// Only the connection with the build compresses, not the one that asked whether it is there.
+	if got, _ := os.ReadFile(filepath.Join(home, "compressed")); string(got) != "yes\n" {
+		t.Fatalf("compressed connections: %q", got)
+	}
 
 	// The second time nothing is sent.
 	gone := bin
