@@ -103,6 +103,7 @@ func WorkspaceArchiveRisk(w protocol.Workspace) ArchiveRisk {
 // ShellUIState holds the workspace shell's UI state ported from Paseo: sidebar grouping and multi-select, per-workspace tab layouts, shortcut overrides, theme variants, onboarding, the changelog and window bounds.
 type ShellUIState struct {
 	TaskFamily      *core.Memo[TaskFamily]
+	anyUnread       *core.Memo[bool]
 	completedSet    *core.Memo[map[string]bool]
 	projectSections *core.Memo[[]SidebarSection]
 	inboxSections   *core.Memo[cachedInboxSections]
@@ -336,6 +337,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		}
 		return BuildTaskFamily(app.Sessions.Get(), app.SelectedSessionID.Get())
 	}, nil)
+	sh.anyUnread = core.NewMemo(cx, func() bool { return len(sh.Unread()) > 0 })
 	sh.completedSet = core.NewMemoFunc(cx, sh.computeCompletedSet, nil)
 	sh.projectSections = core.NewMemoFunc(cx, sh.sidebarSectionsProject, nil)
 	sh.inboxSections = core.NewMemoFunc(cx, sh.computeInboxSections, nil)

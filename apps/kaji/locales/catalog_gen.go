@@ -3374,6 +3374,7 @@ const (
 	textTimelineJumpToPrompt
 	textTimelineNoPrompts
 	textWorkspaceMarkRead
+	textWorkspaceMarkAllRead
 	textWorkspaceMarkUnread
 	textInboxNeedsYou
 	textInboxDrafts
@@ -7978,6 +7979,7 @@ var keyOfText = [numTexts]string{
 	"timelineJumpToPrompt",
 	"timelineNoPrompts",
 	"workspaceMarkRead",
+	"workspaceMarkAllRead",
 	"workspaceMarkUnread",
 	"inboxNeedsYou",
 	"inboxDrafts",
@@ -12580,6 +12582,7 @@ Retry
 Jump to prompt
 No prompts yet
 Mark as read
+Mark all as read
 Mark as unread
 Needs you
 Drafts
@@ -17182,6 +17185,7 @@ Codex を実行するシェルで KAJI_MCP_TOKEN をエクスポートしたま�
 プロンプトへ移動
 プロンプトはまだありません
 既読にする
+すべて既読にする
 未読にする
 対応待ち
 下書き
@@ -21784,6 +21788,7 @@ Codex CLI
 跳转到提示词
 还没有提示词
 标记为已读
+全部标记为已读
 标记为未读
 待处理
 草稿
@@ -51995,6 +52000,13 @@ func WorkspaceMarkRead(cx *core.Scope) string { return textFor(cx, textWorkspace
 
 // WorkspaceMarkRead is the package's WorkspaceMarkRead in the language of msgs.
 func (msgs Messages) WorkspaceMarkRead() string { return msgs.text(textWorkspaceMarkRead) }
+
+// WorkspaceMarkAllRead says "Mark all as read"
+// in the language the app shows under cx.
+func WorkspaceMarkAllRead(cx *core.Scope) string { return textFor(cx, textWorkspaceMarkAllRead) }
+
+// WorkspaceMarkAllRead is the package's WorkspaceMarkAllRead in the language of msgs.
+func (msgs Messages) WorkspaceMarkAllRead() string { return msgs.text(textWorkspaceMarkAllRead) }
 
 // WorkspaceMarkUnread says "Mark as unread"
 // in the language the app shows under cx.
