@@ -202,6 +202,30 @@ func TestSetPasswordFromStdin(t *testing.T) {
 	}
 }
 
+func TestSetPasswordSaysThatItRemovedThePassword(t *testing.T) {
+	home := t.TempDir()
+	for _, step := range []struct {
+		password, format, want string
+	}{
+		{"s3cret", "table", "password saved"},
+		{"", "table", "password removed"},
+		{"s3cret", "json", "password_updated"},
+		{"", "json", "password_removed"},
+	} {
+		out, err := runCLI(t, "--home", home, "-o", step.format, "daemon", "set-password", step.password)
+		if err != nil || !strings.Contains(out, step.want) {
+			t.Fatalf("set-password %q: %v\n%s", step.password, err, out)
+		}
+		mgr, err := config.Open(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mgr.PasswordConfigured() != (step.password != "") {
+			t.Fatalf("after set-password %q a password is configured: %v", step.password, mgr.PasswordConfigured())
+		}
+	}
+}
+
 // A password that waits for the next start leaves the daemon open, and one the daemon does not know is gone with the next setting it saves.
 func TestSetPasswordReachesRunningDaemon(t *testing.T) {
 	for _, name := range []string{"KAJI_HOST", "KAJI_HOME", "PASEO_HOME", "KAJI_PASSWORD", "PASEO_PASSWORD"} {

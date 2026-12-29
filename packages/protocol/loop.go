@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // A loop sends a session the same prompt again and again until it ends. It is a schedule that prompts an existing session, so it takes a run slot, yields to a busy session and keeps to the session's limits like any other schedule. What makes it a loop is how it starts: at once, and never without an end.
@@ -64,9 +65,11 @@ func SessionLoops(list []Schedule, sessionID string) []Schedule {
 // ParseLoop reads what follows /loop: an optional interval such as 10m, then the prompt. The interval is 0 when none is given.
 func ParseLoop(args string) (every time.Duration, prompt string) {
 	args = strings.TrimSpace(args)
-	first, rest, _ := strings.Cut(args, " ")
-	if d, err := ParseEveryDuration(first); err == nil && strings.TrimSpace(rest) != "" {
-		return d, strings.TrimSpace(rest)
+	// The prompt may begin on the next line.
+	if end := strings.IndexFunc(args, unicode.IsSpace); end > 0 {
+		if d, err := ParseEveryDuration(args[:end]); err == nil {
+			return d, strings.TrimSpace(args[end:])
+		}
 	}
 	return 0, args
 }
