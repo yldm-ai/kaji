@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/nettunnel"
@@ -289,28 +291,32 @@ type flushBaseEntry struct {
 	obsIdx   int
 }
 
-type flushRawSpan struct {
-	allStart int
-	allEnd   int
-	pubStart int // -1 if excluded from public (non-internal) view
-	pubEnd   int
-	boolOff  int // offset of "false" relative to allStart, or -1 if fallback
+type clientsChangedWire struct {
+	Type    protocol.EnvelopeType `json:"type"`
+	Payload clientsChangedPayload `json:"payload"`
+}
+
+type clientsChangedPayload struct {
+	Type string                  `json:"type"`
+	Data clientsChangedEventData `json:"data"`
+}
+
+type clientsChangedEventData struct {
+	Sessions []jsontext.Value `json:"sessions"`
 }
 
 type clientsFlushScratch struct {
 	observers []flushObserver
 	entries   []flushBaseEntry
-	spans     []flushRawSpan
-	allArena  []byte
-	pubArena  []byte
+	normalRaw []jsontext.Value
+	pubRaw    []jsontext.Value
+	pubIdx    []int
+	viewRaw   []jsontext.Value
 }
 
 var clientsFlushPool = sync.Pool{
 	New: func() any {
-		return &clientsFlushScratch{
-			allArena: make([]byte, 0, 8192),
-			pubArena: make([]byte, 0, 8192),
-		}
+		return &clientsFlushScratch{}
 	},
 }
 
@@ -381,14 +387,15 @@ func (d *Daemon) flushClientsChanged() {
 	defer func() {
 		clear(observers)
 		clear(entries)
+		clear(sc.normalRaw)
+		clear(sc.pubRaw)
+		clear(sc.viewRaw)
 		sc.observers = observers[:0]
 		sc.entries = entries[:0]
-		if cap(sc.allArena) > 512<<10 {
-			sc.allArena = nil
-		}
-		if cap(sc.pubArena) > 512<<10 {
-			sc.pubArena = nil
-		}
+		sc.normalRaw = sc.normalRaw[:0]
+		sc.pubRaw = sc.pubRaw[:0]
+		sc.pubIdx = sc.pubIdx[:0]
+		sc.viewRaw = sc.viewRaw[:0]
 		clientsFlushPool.Put(sc)
 	}()
 
@@ -405,136 +412,122 @@ func (d *Daemon) flushClientsChanged() {
 		}
 	}
 
-	// Pre-marshal each ConnectedClient once into contiguous comma-separated arenas
-	// so every observer frame assembles in 2 bulk byte copies instead of O(N) appends.
-	allArena := sc.allArena[:0]
-	pubArena := sc.pubArena[:0]
-	spans := sc.spans
-	if cap(spans) < len(entries) {
-		spans = make([]flushRawSpan, len(entries))
-	} else {
-		spans = spans[:len(entries)]
+	// Pre-marshal each ConnectedClient once via go-json-experiment/json so every observer
+	// frame reuses the already-encoded JSON values without O(M*N) marshaling.
+	normalRaw := sc.normalRaw[:0]
+	pubRaw := sc.pubRaw[:0]
+	pubIdx := sc.pubIdx[:0]
+	if cap(normalRaw) < len(entries) {
+		normalRaw = make([]jsontext.Value, 0, len(entries))
 	}
-	var fallbackCurrent [][]byte
-	for i := range entries {
-		if len(allArena) > 0 {
-			allArena = append(allArena, ',')
+	if hasHiddenInternal {
+		if cap(pubRaw) < len(entries) {
+			pubRaw = make([]jsontext.Value, 0, len(entries))
 		}
-		start := len(allArena)
-		var bOff int
-		if next, absOff, ok := appendConnectedClientSplitJSONWithPerms(allArena, &entries[i].summary, entries[i].perms); ok {
-			allArena = next
-			bOff = absOff - start
+		if cap(pubIdx) < len(entries) {
+			pubIdx = make([]int, len(entries))
 		} else {
-			s := entries[i].summary
-			s.Permissions = entries[i].perms.list()
-			raw, _ := json.Marshal(s)
-			allArena = append(allArena, raw...)
-			bOff = -1
+			pubIdx = pubIdx[:len(entries)]
 		}
-		end := len(allArena)
-		sp := flushRawSpan{
-			allStart: start,
-			allEnd:   end,
-			pubStart: start,
-			pubEnd:   end,
-			boolOff:  bOff,
-		}
+	}
+	for i := range entries {
+		s := entries[i].summary
+		s.Permissions = entries[i].perms.list()
+		raw, _ := jsonv2.Marshal(&s, wireJSONOpts)
+		normalRaw = append(normalRaw, jsontext.Value(raw))
 		if hasHiddenInternal {
 			if entries[i].internal && !entries[i].summary.ViaHostLink {
-				sp.pubStart = -1
-				sp.pubEnd = -1
+				pubIdx[i] = -1
 			} else {
-				if len(pubArena) > 0 {
-					pubArena = append(pubArena, ',')
-				}
-				sp.pubStart = len(pubArena)
-				pubArena = append(pubArena, allArena[start:end]...)
-				sp.pubEnd = len(pubArena)
+				pubIdx[i] = len(pubRaw)
+				pubRaw = append(pubRaw, jsontext.Value(raw))
 			}
 		}
-		spans[i] = sp
 	}
-	sc.allArena = allArena
-	sc.pubArena = pubArena
-	sc.spans = spans
+	sc.normalRaw = normalRaw
+	sc.pubRaw = pubRaw
+	sc.pubIdx = pubIdx
 
-	const framePrefix = `{"type":"session","payload":{"type":"` + protocol.MsgDaemonClientsChanged + `","data":{"sessions":[`
-	const frameSuffix = `]}}}`
+	var sharedAllFrame, sharedPubFrame []byte
+	var currentRawCache []jsontext.Value
+	viewRaw := sc.viewRaw[:0]
+	if cap(viewRaw) < len(entries) {
+		viewRaw = make([]jsontext.Value, 0, len(entries))
+	}
 
 	for _, obs := range observers {
 		curIdx := obs.entryIdx
-		hasCur := curIdx >= 0
-		var curFallback []byte
-		if hasCur && spans[curIdx].boolOff < 0 {
-			if fallbackCurrent == nil {
-				fallbackCurrent = make([][]byte, len(entries))
-			}
-			if fallbackCurrent[curIdx] == nil {
-				s := entries[curIdx].summary
-				s.Permissions = entries[curIdx].perms.list()
-				s.IsCurrentSession = true
-				fallbackCurrent[curIdx], _ = json.Marshal(s)
-			}
-			curFallback = fallbackCurrent[curIdx]
-		}
-
 		useAll := obs.includeInternal || !hasHiddenInternal
-		viewBuf := allArena
-		if !useAll {
-			viewBuf = pubArena
-		}
 
-		if !hasCur {
-			buf := make([]byte, 0, len(framePrefix)+len(viewBuf)+len(frameSuffix))
-			buf = append(buf, framePrefix...)
-			buf = append(buf, viewBuf...)
-			buf = append(buf, frameSuffix...)
-			obs.client.enqueue(websocket.MessageText, buf)
+		if curIdx < 0 {
+			if useAll {
+				if sharedAllFrame == nil {
+					sessions := normalRaw
+					if sessions == nil {
+						sessions = []jsontext.Value{}
+					}
+					wire := clientsChangedWire{
+						Type: protocol.EnvelopeSession,
+						Payload: clientsChangedPayload{
+							Type: protocol.MsgDaemonClientsChanged,
+							Data: clientsChangedEventData{Sessions: sessions},
+						},
+					}
+					sharedAllFrame, _ = jsonv2.Marshal(&wire, wireJSONOpts)
+				}
+				obs.client.enqueue(websocket.MessageText, sharedAllFrame)
+			} else {
+				if sharedPubFrame == nil {
+					sessions := pubRaw
+					if sessions == nil {
+						sessions = []jsontext.Value{}
+					}
+					wire := clientsChangedWire{
+						Type: protocol.EnvelopeSession,
+						Payload: clientsChangedPayload{
+							Type: protocol.MsgDaemonClientsChanged,
+							Data: clientsChangedEventData{Sessions: sessions},
+						},
+					}
+					sharedPubFrame, _ = jsonv2.Marshal(&wire, wireJSONOpts)
+				}
+				obs.client.enqueue(websocket.MessageText, sharedPubFrame)
+			}
 			continue
 		}
 
-		sp := spans[curIdx]
-		curLen := sp.allEnd - sp.allStart - 1 // "false" -> "true" is 1 byte shorter
-		if sp.boolOff < 0 {
-			curLen = len(curFallback)
+		if currentRawCache == nil {
+			currentRawCache = make([]jsontext.Value, len(entries))
 		}
-		vStart, vEnd := sp.allStart, sp.allEnd
-		if !useAll {
-			vStart, vEnd = sp.pubStart, sp.pubEnd
+		if currentRawCache[curIdx] == nil {
+			s := entries[curIdx].summary
+			s.Permissions = entries[curIdx].perms.list()
+			s.IsCurrentSession = true
+			raw, _ := jsonv2.Marshal(&s, wireJSONOpts)
+			currentRawCache[curIdx] = jsontext.Value(raw)
 		}
 
-		var restLen int
-		if vStart >= 0 {
-			restLen = len(viewBuf) - (vEnd - vStart)
-		} else if len(viewBuf) > 0 {
-			restLen = 1 + len(viewBuf)
-		}
-		buf := make([]byte, 0, len(framePrefix)+curLen+restLen+len(frameSuffix))
-		buf = append(buf, framePrefix...)
-		if sp.boolOff >= 0 {
-			absBool := sp.allStart + sp.boolOff
-			buf = append(buf, allArena[sp.allStart:absBool]...)
-			buf = append(buf, "true"...)
-			buf = append(buf, allArena[absBool+len("false"):sp.allEnd]...)
+		viewRaw = append(viewRaw[:0], currentRawCache[curIdx])
+		if useAll {
+			viewRaw = append(viewRaw, normalRaw[:curIdx]...)
+			viewRaw = append(viewRaw, normalRaw[curIdx+1:]...)
+		} else if pIdx := pubIdx[curIdx]; pIdx >= 0 {
+			viewRaw = append(viewRaw, pubRaw[:pIdx]...)
+			viewRaw = append(viewRaw, pubRaw[pIdx+1:]...)
 		} else {
-			buf = append(buf, curFallback...)
+			viewRaw = append(viewRaw, pubRaw...)
 		}
-		if vStart >= 0 {
-			if vStart > 0 {
-				buf = append(buf, ',')
-				buf = append(buf, viewBuf[:vStart-1]...)
-			}
-			if vEnd < len(viewBuf) {
-				buf = append(buf, viewBuf[vEnd:]...)
-			}
-		} else if len(viewBuf) > 0 {
-			buf = append(buf, ',')
-			buf = append(buf, viewBuf...)
+		wire := clientsChangedWire{
+			Type: protocol.EnvelopeSession,
+			Payload: clientsChangedPayload{
+				Type: protocol.MsgDaemonClientsChanged,
+				Data: clientsChangedEventData{Sessions: viewRaw},
+			},
 		}
-		buf = append(buf, frameSuffix...)
-		obs.client.enqueue(websocket.MessageText, buf)
+		frame, _ := jsonv2.Marshal(&wire, wireJSONOpts)
+		obs.client.enqueue(websocket.MessageText, frame)
 	}
+	sc.viewRaw = viewRaw
 }
 
 func (d *Daemon) disconnectClients(current *wsClient, req protocol.DisconnectClientRequest) (int, error) {

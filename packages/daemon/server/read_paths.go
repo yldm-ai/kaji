@@ -14,8 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/kiln"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -160,172 +160,6 @@ func (d *Daemon) lookupRootRealPath(dir string) (string, bool, bool) {
 	return "", false, false
 }
 
-// decodeRequestPaths fast-parses flat JSON objects with plain string values for requestPaths fields,
-// matching encoding/json's case-insensitive key matching. Returns ok=false to fall back to json.Unmarshal
-// whenever escapes, nested structures, or "paths" arrays are present.
-func decodeRequestPaths(data []byte) (requestPaths, bool) {
-	var req requestPaths
-	i := 0
-	for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
-		i++
-	}
-	if i >= len(data) || data[i] != '{' {
-		return req, false
-	}
-	i++
-	for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
-		i++
-	}
-	if i < len(data) && data[i] == '}' {
-		i++
-		for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
-			i++
-		}
-		return req, i == len(data)
-	}
-	for {
-		if i >= len(data) || data[i] != '"' {
-			return req, false
-		}
-		i++
-		kStart := i
-		for i < len(data) && data[i] != '"' {
-			// encoding/json also matches a few letters outside ASCII with those of a field's name.
-			if data[i] == '\\' || data[i] < 0x20 || data[i] >= 0x80 {
-				return req, false
-			}
-			i++
-		}
-		if i >= len(data) {
-			return req, false
-		}
-		key := data[kStart:i]
-		i++ // skip '"'
-		for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
-			i++
-		}
-		if i >= len(data) || data[i] != ':' {
-			return req, false
-		}
-		i++
-		for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
-			i++
-		}
-		if i >= len(data) {
-			return req, false
-		}
-
-		// Identify target field (case-insensitive to match encoding/json).
-		// Bail out on "paths" so json.Unmarshal handles slice decoding identically.
-		var target *string
-		switch len(key) {
-		case 3:
-			if strings.EqualFold(string(key), "cwd") {
-				target = &req.Cwd
-			} else if strings.EqualFold(string(key), "dir") {
-				target = &req.Dir
-			}
-		case 4:
-			if strings.EqualFold(string(key), "path") {
-				target = &req.Path
-			}
-		case 5:
-			if strings.EqualFold(string(key), "paths") {
-				return req, false
-			}
-		case 8:
-			if strings.EqualFold(string(key), "repoRoot") {
-				target = &req.RepoRoot
-			}
-		case 9:
-			if strings.EqualFold(string(key), "sourceDir") {
-				target = &req.SourceDir
-			}
-		}
-
-		if data[i] == '"' {
-			i++
-			vStart := i
-			for i < len(data) && data[i] != '"' {
-				if data[i] == '\\' || data[i] < 0x20 {
-					return req, false
-				}
-				i++
-			}
-			if i >= len(data) {
-				return req, false
-			}
-			if target != nil {
-				// encoding/json replaces bytes that are no UTF-8, so the handler would read another path than this one.
-				if !utf8.Valid(data[vStart:i]) {
-					return req, false
-				}
-				*target = string(data[vStart:i])
-			}
-			i++ // skip '"'
-		} else if target != nil {
-			// Non-string value (e.g. null or type error) on a path field: let json.Unmarshal handle it.
-			return req, false
-		} else {
-			// Skip simple scalar (number, bool, null) for unrelated fields; bail out on nested objects/arrays.
-			switch data[i] {
-			case '{', '[':
-				return req, false
-			case 't':
-				if i+4 > len(data) || string(data[i:i+4]) != "true" {
-					return req, false
-				}
-				i += 4
-			case 'f':
-				if i+5 > len(data) || string(data[i:i+5]) != "false" {
-					return req, false
-				}
-				i += 5
-			case 'n':
-				if i+4 > len(data) || string(data[i:i+4]) != "null" {
-					return req, false
-				}
-				i += 4
-			default:
-				start := i
-				for i < len(data) {
-					c := data[i]
-					if (c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E' {
-						i++
-						continue
-					}
-					break
-				}
-				if i == start {
-					return req, false
-				}
-			}
-		}
-
-		for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
-			i++
-		}
-		if i >= len(data) {
-			return req, false
-		}
-		if data[i] == ',' {
-			i++
-			for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
-				i++
-			}
-			continue
-		}
-		if data[i] == '}' {
-			i++
-			for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
-				i++
-			}
-			return req, i == len(data)
-		}
-		return req, false
-	}
-}
-
 // checkReadPaths refuses a request of a session without workspace.write that names a path outside the registered workspaces. Sessions that can write already run sessions and terminals on the host, so nothing changes for them.
 func (d *Daemon) checkReadPaths(ctx context.Context, client *wsClient, sm protocol.SessionMessage) error {
 	if client.permissions().has(protocol.PermWorkspaceWrite) {
@@ -344,9 +178,7 @@ func (d *Daemon) checkReadPaths(ctx context.Context, client *wsClient, sm protoc
 	}
 	var req requestPaths
 	if len(sm.Data) > 0 {
-		if parsed, fastOK := decodeRequestPaths(sm.Data); fastOK {
-			req = parsed
-		} else if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := jsonv2.Unmarshal(sm.Data, &req, wireJSONOpts); err != nil {
 			return err
 		}
 	}

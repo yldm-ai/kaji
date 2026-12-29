@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -65,9 +66,9 @@ func TestPass8ServerFastSessionJSONAndHashParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, ok := appendSessionSnapshotJSONFast(nil, &snap)
-	if !ok {
-		t.Fatal("appendSessionSnapshotJSONFast returned ok=false")
+	got, err := jsonv2.Marshal(&snap, wireJSONOpts)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if !bytes.Equal(got, want) {
 		t.Fatalf("session JSON mismatch:\n got: %s\nwant: %s", got, want)
@@ -133,7 +134,9 @@ func TestPass8TaskRecordEqualParity(t *testing.T) {
 		{"pr_rollout", func(r *protocol.TaskRecord) { r.PullRequests[0].Rollout.Version = "1.0.1" }},
 		{"need", func(r *protocol.TaskRecord) { r.Needs[0].Text = "changed" }},
 		{"acceptance", func(r *protocol.TaskRecord) { r.Acceptance.Status = protocol.TaskRejected }},
-		{"history", func(r *protocol.TaskRecord) { r.History = append(r.History, protocol.TaskEvent{At: now, Type: protocol.HookPRMerged}) }},
+		{"history", func(r *protocol.TaskRecord) {
+			r.History = append(r.History, protocol.TaskEvent{At: now, Type: protocol.HookPRMerged})
+		}},
 		{"finished_nil", func(r *protocol.TaskRecord) { r.FinishedAt = nil }},
 	}
 	for _, m := range mutators {
@@ -157,12 +160,9 @@ func BenchmarkServerSessionSnapshotMarshal_WithProgressAndLimits_Pass8(b *testin
 	snap := sampleServerSessionPass8(now)
 	b.Run("FastPath", func(b *testing.B) {
 		b.ReportAllocs()
-		var buf []byte
 		for i := 0; i < b.N; i++ {
-			var ok bool
-			buf, ok = appendSessionSnapshotJSONFast(buf[:0], &snap)
-			if !ok {
-				b.Fatal("expected fast path")
+			if _, err := jsonv2.Marshal(&snap, wireJSONOpts); err != nil {
+				b.Fatal(err)
 			}
 		}
 	})

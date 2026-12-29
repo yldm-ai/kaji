@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/yldm-ai/kaji/packages/client"
@@ -317,7 +318,11 @@ func limitHello(hello string, perms sessionPermissions) (string, error) {
 		}
 		perms &= newSessionPermissions(asked)
 	}
-	env["permissions"] = perms.appendJSON(nil)
-	out, err := json.Marshal(env)
+	permRaw, err := jsonv2.Marshal(perms.list(), wireJSONOpts)
+	if err != nil {
+		return "", err
+	}
+	env["permissions"] = json.RawMessage(permRaw)
+	out, err := jsonv2.Marshal(env, wireJSONOpts)
 	return string(out), err
 }

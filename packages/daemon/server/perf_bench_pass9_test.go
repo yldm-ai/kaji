@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -195,18 +196,18 @@ func TestPass9WatcherAndEventParity(t *testing.T) {
 		CreatedAt: now, Activity: &protocol.TerminalActivity{State: "working", AttentionReason: "needs_input", ChangedAt: 123},
 		CommandRunning: true, ProfileID: "p1", Named: true,
 	}
-	gotTI, ok := appendTerminalInfoJSONFast(nil, &ti)
+	gotTI, err := jsonv2.Marshal(&ti, wireJSONOpts)
 	wantTI, _ := json.Marshal(&ti)
-	if !ok || !bytes.Equal(gotTI, wantTI) {
-		t.Fatalf("TerminalInfo JSON mismatch:\n got: %s\nwant: %s", gotTI, wantTI)
+	if err != nil || !bytes.Equal(gotTI, wantTI) {
+		t.Fatalf("TerminalInfo JSON mismatch (err=%v):\n got: %s\nwant: %s", err, gotTI, wantTI)
 	}
 	fu := protocol.FileUpdatePayload{
 		SubscriptionID: "sub-9",
 		Version:        protocol.FileVersion{Status: protocol.FileVersionReady, Cwd: "/repo", Path: "a<b&c>.go", Size: 99, ModifiedAt: "2026-12-27T11:00:00Z", Revision: "r1", Kind: "text", MimeType: "text/plain"},
 	}
-	gotFU, ok := appendFileUpdatePayloadJSONFast(nil, &fu)
+	gotFU, err := jsonv2.Marshal(&fu, wireJSONOpts)
 	wantFU, _ := json.Marshal(&fu)
-	if !ok || !bytes.Equal(gotFU, wantFU) {
-		t.Fatalf("FileUpdatePayload JSON mismatch:\n got: %s\nwant: %s", gotFU, wantFU)
+	if err != nil || !bytes.Equal(gotFU, wantFU) {
+		t.Fatalf("FileUpdatePayload JSON mismatch (err=%v):\n got: %s\nwant: %s", err, gotFU, wantFU)
 	}
 }
