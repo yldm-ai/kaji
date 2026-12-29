@@ -7990,6 +7990,24 @@ remoteDesktopDot:
   message: "Being controlled remotely"
 remoteDesktopDotBy:
   message: "{name} is in control"
+remoteComputersChoose:
+  message: "Choose a computer"
+remoteComputersNone:
+  message: "None of your computers has a screen to show right now"
+remoteComputersMore:
+  message: "{count, plural, one {# more is offline or has no screen} other {# more are offline or have no screen}}"
+remoteComputerReady:
+  message: "Ready"
+remoteComputerChecking:
+  message: "Checking…"
+remoteComputerOff:
+  message: "Remote control is off"
+remoteComputerNeedsGrant:
+  message: "Needs permission on the computer"
+remoteComputerUnknown:
+  message: "Did not say whether it can be controlled"
+remoteComputerAway:
+  message: "{host} does not answer"
 remoteDesktopDisconnect:
   message: "Disconnect"
 remoteDesktopBeingControlled:
