@@ -168,7 +168,8 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 									if s := rd.Status.Get(); s != nil && s.OS == "darwin" {
 										return locales.RemoteSimulatorUnsupported(cx)
 									}
-									return locales.SettingsTinydroidReady(cx)
+									// The host tells only while its remote desktop is on, and an older one never does.
+									return ""
 								}, 12.5, ui.Regular, colors.Muted),
 							},
 						},

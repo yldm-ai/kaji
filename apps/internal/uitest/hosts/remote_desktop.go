@@ -338,6 +338,16 @@ func RemoteDesktopSettingsSwitch(t *testing.T) {
 	ui.Press("id:settings-remote-desktop-switch")
 	ui.WaitUntil(5*time.Second, func() bool { return !d.Config().RemoteDesktop })
 	ui.WaitForGone("text:Accessibility: mouse and keyboard", 5*time.Second)
+
+	// While it is off, nobody knows whether a Linux host can run Tinydroid.
+	ui.Settle()
+	ui.Post(func() { app.RemoteDesktop.Status.Set(&protocol.RemoteDesktopStatus{Supported: true, OS: "linux"}) })
+	ui.WaitFor("text:Linux x86-64 only", 5*time.Second)
+	ui.Settle()
+	ui.Screenshot("remote-desktop-settings-linux")
+	if ui.Exists("id:settings-tinydroid-status >> text:Ready") {
+		t.Fatal("says that Tinydroid is ready without having asked the host")
+	}
 }
 
 // RemoteDesktopGrants asks for each grant on its own and shows it as allowed once the host's user gave it, without another press.
