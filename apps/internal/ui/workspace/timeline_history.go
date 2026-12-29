@@ -58,7 +58,9 @@ func timelineSyncStatus(cx *core.Scope, app *state.AppState, sessionID func() st
 		When: func() bool { return status() != state.TimelineSynced },
 		Then: func(cx *core.Scope) core.Node {
 			problem := func() string { return shellkit.ConnProblem(cx, app) }
-			expanded := core.NewSignal(cx, false)
+			// The whole reason takes more lines, and the line grows with it.
+			expanded, line := core.NewSignal(cx, false), &core.Ref{}
+			motion.Fold(cx, line, expanded.Get)
 			label := func() string {
 				if p := problem(); p != "" {
 					return p
@@ -87,6 +89,7 @@ func timelineSyncStatus(cx *core.Scope, app *state.AppState, sessionID func() st
 				Children: []core.Node{
 					core.View{
 						TestID: "timeline-sync-status",
+						Ref:    line,
 						Style: core.Style{
 							Direction:    core.Row,
 							AlignItems:   core.AlignCenter,

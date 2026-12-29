@@ -214,8 +214,8 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 	idle := func() bool { return !open() }
 	// The first partial result replaces the idle button. Keep speech on the composer's scope through that swap.
 	mic := func(button *core.Scope) core.Node { return c.mic(button, cx) }
-	ref := new(core.Ref)
-	motion.Reflow(cx, ref, func() { open() })
+	card := &core.Ref{}
+	motion.Reflow(cx, card, func() { open() })
 	fit := c.fit(cx)
 	plus := func(cx *core.Scope) core.Node {
 		return phone.IconButton{TestID: "composer-add", Icon: lucide.Plus, Size: 24, Tint: colors.Text, Label: func() string { return locales.ComposerAttach(cx) }, OnPress: func() { c.adding.Set(true) }}
@@ -223,7 +223,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 	height := navigation.Of(app.Shell).ComposerHeight
 	cx.Cleanup(func() { height.Set(0); c.t.covering.Set(0) })
 	// It floats over the end of the transcript, which blurs toward the screen's edge under it.
-	return core.View{Ref: ref, TestID: "session-composer", PointerEvents: core.PointerEventsBoxNone, EdgeBar: core.EdgeBar{Scroll: c.t.Conv.Scroll(), Side: core.SideBottom}, OnLayout: func(b core.Bounds) {
+	return core.View{TestID: "session-composer", PointerEvents: core.PointerEventsBoxNone, EdgeBar: core.EdgeBar{Scroll: c.t.Conv.Scroll(), Side: core.SideBottom}, OnLayout: func(b core.Bounds) {
 		c.width.Set(b.Size.Width)
 		height.Set(b.Size.Height)
 		c.t.covering.Set(b.Size.Height)
@@ -242,7 +242,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 			}},
 			workspace.AttachmentUndoKey(c.focused.Get, app.ComposerUndo()),
 			improvementLine(workspace.PromptImprovement{App: app, Pane: state.ChatPaneMain}, cx),
-			core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), BorderCurve: core.BorderCurveContinuous}, StyleFunc: func() core.Style {
+			core.View{Ref: card, Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), BorderCurve: core.BorderCurveContinuous}, StyleFunc: func() core.Style {
 				if open() {
 					return core.Style{Padding: core.All(4), CornerRadius: 26}.Merge(phone.GlassStyle(cx, colors))
 				}

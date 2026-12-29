@@ -41,7 +41,9 @@ func taskGroup(cx *core.Scope, app *state.AppState, id string, label func(*core.
 	key := "subtasks:" + id
 	expanded := func() bool { return !app.Shell.SectionCollapsed(key) }
 	return core.Show{When: func() bool { return len(rows()) > 0 }, Then: func(cx *core.Scope) core.Node {
-		return core.View{TestID: "task-group-" + id, Children: []core.Node{
+		folds := &core.Ref{}
+		motion.Fold(cx, folds, expanded)
+		return core.View{TestID: "task-group-" + id, Ref: folds, Children: []core.Node{
 			motion.Button{
 				TestID: "task-toggle-" + id, Expanded: expanded, LabelFunc: func() string { return label(cx) },
 				OnPress: func(core.PressEvent) { app.Shell.ToggleSection(key) },

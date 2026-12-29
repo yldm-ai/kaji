@@ -103,9 +103,11 @@ type controlPage struct {
 	view     func() controlView
 
 	scroll *core.Ref
-	last   controlView
-	asked  controlAsk
-	built  bool
+	// threads holds the rows of the conversations.
+	threads *core.Ref
+	last    controlView
+	asked   controlAsk
+	built   bool
 	// touched is true while the user's hand is on the list (hand) and scrolled while the page is away from its top. The list keeps its order for both, and held says that it did. sort has it put in order again.
 	touched, scrolled, held bool
 	sort                    *core.Signal[int]
@@ -130,7 +132,7 @@ func newControlPage(cx *core.Scope, app *state.AppState) *controlPage {
 		cx: cx, app: app, colors: phone.ColorsOf(cx), clock: usageview.MinuteClock(cx),
 		query: core.NewSignal(cx, ""), searching: core.NewSignal(cx, false), unsentOnly: core.NewSignal(cx, false), sort: core.NewSignal(cx, 0), archived: core.NewSignal(cx, controlArchived),
 		later: core.NewSignal(cx, ""), task: core.NewSignal(cx, ""), retrying: core.NewSignalFunc(cx, map[string]bool{}, nil),
-		scroll: &core.Ref{}, moved: map[string]time.Time{}, shift: map[string]int{}, swipes: ui.NewSwipeActionsGroup(), followed: map[string]bool{},
+		scroll: &core.Ref{}, threads: &core.Ref{}, moved: map[string]time.Time{}, shift: map[string]int{}, swipes: ui.NewSwipeActionsGroup(), followed: map[string]bool{},
 	}
 	c.hand = phone.NewListHold(cx, func(held bool) {
 		c.touched = held
@@ -604,12 +606,11 @@ func (c *controlPage) render(cx *core.Scope) core.Node {
 		}
 		return keys
 	}, slices.Equal[[]string]).Get
-	surface := new(core.Ref)
 	mounted := false
 	cx.Effect(func() {
 		order()
 		if mounted && !ui.ReduceMotion(cx) {
-			surface.AnimateLayout(core.LayoutAnimation{Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 320 * time.Millisecond, DampingRatio: .9}})
+			c.threads.AnimateLayout(core.LayoutAnimation{Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 320 * time.Millisecond, DampingRatio: .9}})
 		}
 		mounted = true
 	})
@@ -625,7 +626,7 @@ func (c *controlPage) render(cx *core.Scope) core.Node {
 		}
 		first = false
 	})
-	return core.View{Ref: surface, TestID: "control-room-surface", Style: phone.Fill, OnTouchCapture: c.hand.OnTouch, Children: []core.Node{
+	return core.View{TestID: "control-room-surface", Style: phone.Fill, OnTouchCapture: c.hand.OnTouch, Children: []core.Node{
 		c.header(cx),
 		core.Show{When: c.searching.Get, Then: func(cx *core.Scope) core.Node {
 			return phone.FilterField(cx, "control-search-field", c.query.Get, c.query.Set, func() string { return locales.SidebarSearch(cx) }, func() { c.search(false) })
@@ -711,7 +712,7 @@ func (c *controlPage) list(cx *core.Scope) core.Node {
 		core.Each(func() []state.AutomationAlert { return c.view().Alerts }, state.AutomationAlert.Key, c.alert),
 		core.Show{When: func() bool { return c.view().Pressure }, Then: func(cx *core.Scope) core.Node { return PhonePressureLine(cx, app) }},
 		core.EachFunc(func() []state.HomeDispatch { return c.view().Tasks }, func(t state.HomeDispatch) string { return t.Key }, companydata.EqualHomeDispatch, c.taskRow),
-		core.View{TestID: "control-threads", Children: []core.Node{
+		core.View{TestID: "control-threads", Ref: c.threads, Children: []core.Node{
 			motion.Near[state.ControlRow, string]{Items: func() []state.ControlRow { return c.view().Rows }, Key: func(r state.ControlRow) string { return r.Key }, Equal: screens.EqualControlRow, Height: 72, Row: c.thread},
 		}},
 		core.Show{When: func() bool { return c.view().More > 0 }, Then: func(cx *core.Scope) core.Node {

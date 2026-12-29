@@ -769,7 +769,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 			},
 
 			// Unified forge, Linear and Jira task drawer, which the header's ⋯ → Tasks opens.
-			core.Show{
+			motion.Reveal{
 				When: func() bool { return app.TaskDrawer.Get() != "" },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{

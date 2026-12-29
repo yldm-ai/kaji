@@ -43,8 +43,11 @@ func otherHost(cx *core.Scope, app *state.AppState, item func() state.HostGroup,
 	id := item().ID
 	folded := func() bool { return app.Shell.HostFolded(id) }
 	empty := func() bool { return len(item().Workspaces) == 0 }
+	folds := &core.Ref{}
+	motion.Fold(cx, folds, func() bool { return !folded() })
 	return core.View{
 		TestID: "sidebar-host-" + id,
+		Ref:    folds,
 		Style:  core.Style{Gap: 2},
 		Children: []core.Node{
 			core.View{

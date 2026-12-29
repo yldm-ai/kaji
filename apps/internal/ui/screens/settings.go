@@ -529,7 +529,7 @@ func settingsOptions(cx *core.Scope, app *state.AppState, id string, icon func()
 	}
 	return core.Group{
 		settingsDisclosure(cx, id, icon, func() string { return title(cx) }, open.Get, func() { open.Set(!open.GetUntracked()) }, summary),
-		core.Show{When: open.Get, Then: rows},
+		motion.Reveal{When: open.Get, Then: rows},
 	}
 }
 

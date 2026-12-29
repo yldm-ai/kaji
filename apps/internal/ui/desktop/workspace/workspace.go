@@ -49,7 +49,9 @@ func equipment(cx *core.Scope, app *state.AppState, kind state.PaneKind, open fu
 		}
 		return core.Style{Gradients: []core.Gradient{core.LinearGradient(95, ui.Alpha(colors.Accent(), .13), ui.Alpha(colors.Inset(), .82))}}
 	}
-	return core.View{Style: core.Style{FlexShrink: core.NoShrink, MinWidth: core.Pt(0)}, Children: []core.Node{
+	folds := &core.Ref{}
+	motion.Fold(cx, folds, open)
+	return core.View{Ref: folds, Style: core.Style{FlexShrink: core.NoShrink, MinWidth: core.Pt(0)}, Children: []core.Node{
 		core.Show{When: func() bool { return !toolDetails.Use(cx)() }, Then: func(cx *core.Scope) core.Node {
 			return motion.Button{TestID: id, LabelFunc: title, Expanded: open, OnPress: func(core.PressEvent) { toggle() }, Style: core.Style{Direction: core.Row, AlignSelf: core.AlignCenter, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(1, 16), CornerRadius: 25, Hover: &core.Style{Background: core.RGBA(0x57e5c9, .16)}}, Children: []core.Node{
 				motion.Miniature("pane-"+string(kind), 46, 42),
@@ -88,20 +90,10 @@ func (v View) Render(cx *core.Scope) core.Node {
 		return nil
 	}, slices.Equal)
 
-	// Only a change in dock visibility should reflow the window, not every pane or session switch.
-	dockVisible := core.NewMemo(cx, app.DockVisible)
-	ref := new(core.Ref)
-	motion.Reflow(cx, ref, func() {
-		app.ExplorerOpen.Get()
-		app.SplitPane.Get()
-		dockVisible.Get()
-
-		workspaceTabs.Get()
-		app.TaskDrawer.Get()
-		app.PaneFindOpen.Get()
-		app.BrowserDesignMode.Get()
-		app.BrowserMobileMode.Get()
-	})
+	// The files and the split stand beside the pane, and the terminals under them all. Only a change in what shows slides them, not every pane or session switch.
+	columns, panels := &core.Ref{}, &core.Ref{}
+	motion.Reflow(cx, columns, func() { app.ExplorerOpen.Get(); app.SplitPane.Get() })
+	motion.Fold(cx, panels, app.DockVisible)
 	// rowWidth is the pane row's width, which the split's remembered ratio applies to.
 	rowWidth := core.NewSignal(cx, core.Points(0))
 	rowHeight := core.NewSignal(cx, core.Points(0))
@@ -136,7 +128,6 @@ func (v View) Render(cx *core.Scope) core.Node {
 		When: func() bool { return app.SelectedWorkspace() != nil },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
-				Ref:    ref,
 				TestID: "workspace-surface",
 				Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				Children: []core.Node{
@@ -149,9 +140,11 @@ func (v View) Render(cx *core.Scope) core.Node {
 					repository.keeper(),
 
 					// Multi-Workspace Tab Strip (desktop, when the setting shows it and 2+ workspaces are open)
-					core.Show{
+					motion.Reveal{
 						When: func() bool { return details() && len(workspaceTabs.Get()) > 1 },
 						Then: func(cx *core.Scope) core.Node {
+							tabs := &core.Ref{}
+							motion.Reflow(cx, tabs, func() { workspaceTabs.Get() })
 							wsTitles := core.NewMemoFunc(cx, func() map[string]string {
 								ws := app.Workspaces.Get()
 								m := make(map[string]string, len(ws))
@@ -172,6 +165,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 								},
 								Children: []core.Node{
 									core.View{
+										Ref:   tabs,
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 10)},
 										Children: []core.Node{
 											core.Each(workspaceTabs.Get, func(id string) string { return id },
@@ -261,8 +255,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 					},
 
 					// The workspace row stays mounted while the bottom tool window opens and closes.
-					core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
+					core.View{Ref: panels, Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
 						workspacePanels(cx, app, core.View{
+							Ref:   columns,
 							Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 							Children: []core.Node{
 								ui.ResizablePanelGroup{

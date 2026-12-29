@@ -61,7 +61,7 @@ func (v View) list(cx *core.Scope) core.Node {
 	app := v.App
 	sh := app.Shell
 
-	motion.Reflow(cx, &sh.Parts.Sidebar.View, func() {
+	motion.Reflow(cx, &sh.Parts.SidebarList, func() {
 		sh.SidebarGrouping.Get()
 		sh.SidebarNested.Get()
 		sh.SidebarShowBranch.Get()
@@ -393,6 +393,7 @@ func conversationHeading(cx *core.Scope, app *state.AppState) core.Node {
 	}, Then: func(cx *core.Scope) core.Node {
 		label := func() string { return locales.SettingsGroupSessions(cx) }
 		expanded := func() bool { return !app.Shell.SectionCollapsed("sessions:all") }
+		motion.Fold(cx, &app.Shell.Parts.SidebarList, expanded)
 		return motion.Button{TestID: "sidebar-toggle-conversations", LabelFunc: label, Expanded: expanded,
 			OnPress:   func(core.PressEvent) { app.Shell.ToggleSection("sessions:all") },
 			Style:     core.Style{Direction: core.Row, Height: core.Pt(28), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 5, CornerRadius: 6, Padding: core.Symmetric(0, 6), Margin: core.Edges{Top: 2}},
@@ -1128,8 +1129,11 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 			projectCompose(cx, app, item, lv.onDismiss),
 		}}
 	}
+	folds := &core.Ref{}
+	motion.Fold(cx, folds, func() bool { return !collapsed() })
 	group := core.View{
 		TestID: "sidebar-group-" + item().Key,
+		Ref:    folds,
 		Style:  core.Style{Gap: 2},
 		Children: []core.Node{
 			headerNode,

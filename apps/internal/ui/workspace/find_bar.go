@@ -51,7 +51,7 @@ func markdownFind(cx *core.Scope, app *state.AppState) (*textview.Search, core.N
 func previewFindBar(cx *core.Scope, app *state.AppState, reading bool, open func() bool, at func() string, none func() bool, previous, next func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	hide := func() { app.PaneFindOpen.Set(false) }
-	return core.Show{When: open, Then: func(cx *core.Scope) core.Node {
+	return motion.Reveal{When: open, Then: func(cx *core.Scope) core.Node {
 		placeholder := func() string { return locales.EditorFindPlaceholder(cx) }
 		if draw := FindBar.Use(cx); reading && draw != nil {
 			return draw(FindControls{ID: "editor-find", Value: app.PaneFindQuery.Get, OnChange: app.PaneFindQuery.Set, Placeholder: placeholder, At: at, None: none, Prev: previous, Next: next, Close: hide})

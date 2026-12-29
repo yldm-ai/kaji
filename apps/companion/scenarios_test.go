@@ -145,6 +145,8 @@ func TestKajiPhoneSwarm(t *testing.T) { sessions.PhoneSwarm(t) }
 
 func TestKajiTurnEnds(t *testing.T) { chat.TurnEnds(t) }
 
+func TestKajiComposerSlidesOpen(t *testing.T) { mobile.ComposerSlidesOpen(t) }
+
 func TestKajiAgentPriceOnPhone(t *testing.T) { settings.KajiAgentPriceOnPhone(t) }
 
 func TestKajiDisplaySleepPhone(t *testing.T) { navigation.DisplaySleepPhone(t) }

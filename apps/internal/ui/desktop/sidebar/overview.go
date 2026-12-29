@@ -624,7 +624,9 @@ func (p overviewParts) recent(cx *core.Scope, rows func() []overviewRow) core.No
 	open := func() bool { return !p.app.Shell.SectionCollapsed(recentSection) }
 	label := func() string { return locales.PaletteRecent(cx) }
 	return core.Show{When: func() bool { return len(rows()) > 0 }, Then: func(cx *core.Scope) core.Node {
-		return core.View{Style: core.Style{Gap: 1}, Children: []core.Node{
+		folds := &core.Ref{}
+		motion.Fold(cx, folds, open)
+		return core.View{Ref: folds, Style: core.Style{Gap: 1}, Children: []core.Node{
 			motion.Button{TestID: "overview-recent", LabelFunc: label, Expanded: open, OnPress: func(core.PressEvent) { p.app.Shell.ToggleSection(recentSection) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, AlignSelf: core.AlignStart, Gap: 4, Margin: core.Edges{Top: 10}, Padding: core.Symmetric(4, 10), CornerRadius: 6}, Children: []core.Node{
 				core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: ui.Medium}, StyleFunc: theme.Colored(p.colors.Muted)},
 				theme.Icon(func() *core.SVG {

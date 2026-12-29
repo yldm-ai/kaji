@@ -223,8 +223,6 @@ func homeBody(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Node 
 		}
 	})
 	colors := ui.ColorsOf(cx)
-	ref := new(core.Ref)
-	motion.Reflow(cx, ref, func() { app.Home.HostFilter.Get() })
 	showDetail := core.NewMemo(cx, func() bool {
 		if cx.Env().Window().Width < homeDetailMinWidth {
 			return false
@@ -247,7 +245,6 @@ func homeBody(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Node 
 	cx.Cleanup(func() { app.Home.DetailShown.Set(false) })
 	tallWindow := core.NewMemo(cx, func() bool { return cx.Env().Window().Height > 740 })
 	return core.View{
-		Ref:   ref,
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			core.View{
@@ -305,7 +302,8 @@ func dispatchBar(cx *core.Scope, app *state.AppState) core.Node {
 // homeList is the triage list. While it has the keyboard focus its keys walk and decide the rows (state.ScopeList); the pointer on it or the focus in it holds its layout, so rows do not move under either.
 func homeList(cx *core.Scope, app *state.AppState) core.Node {
 	h := app.Home
-	ref := &core.Ref{}
+	ref, rows := &core.Ref{}, &core.Ref{}
+	motion.Reflow(cx, rows, func() { h.HostFilter.Get() })
 	focused := core.NewSignal(cx, false)
 	cx.Cleanup(func() { h.Freeze(state.FreezePointer|state.FreezeFocus, false) })
 	cx.Effect(func() {
@@ -358,6 +356,7 @@ func homeList(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					core.View{
+						Ref:   rows,
 						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Gap: 2},
 						Children: []core.Node{
 							core.Show{
@@ -533,8 +532,11 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 		}
 		return h.ListedTerminals()
 	}
+	section := &core.Ref{}
+	motion.Fold(cx, section, func() bool { return !sec().Collapsed })
 	return core.View{
 		TestID: "home-section-" + suffix,
+		Ref:    section,
 		Style:  core.Style{Gap: 2, Margin: core.Edges{Top: 8}},
 		Children: []core.Node{
 			motion.Button{
@@ -608,6 +610,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 				return homeTerminalRow(cx, app, w)
 			}),
 			core.EachFunc(func() []state.HomeRow { return sec().Rows }, func(r state.HomeRow) string { return r.Key }, equalHomeRow, func(cx *core.Scope, row func() state.HomeRow, _ func() int) core.Node {
+				motion.Fold(cx, section, func() bool { return h.Expanded(row().Key) })
 				return homeRow(cx, app, row, projectNames, isSelected, snoozeOpen)
 			}),
 			core.Show{
