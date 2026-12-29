@@ -10,10 +10,12 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -47,6 +49,9 @@ var (
 
 // downloadStall is how long a download may bring nothing. A daemon looks for no other release while one is on its way, so it must not wait forever, but a slow connection may take its time.
 const downloadStall = 2 * time.Minute
+
+// resumeTries is how many times in a row a download that broke off is asked for its rest without getting any of it.
+const resumeTries = 5
 
 var errStalled = errors.New("the download of the kaji release stalled")
 
@@ -162,8 +167,39 @@ func (r Release) fetch(ctx context.Context, home string, p sshtunnel.Platform) (
 	}, nil
 }
 
-// write copies the published file for p to w. NSGo's downloader has no HTTP client outside a running app, so the CLI cannot use it: https://github.com/nsgo-dev/nsgo/issues/5315
-func (r Release) write(ctx context.Context, w io.Writer, p sshtunnel.Platform) (n int64, err error) {
+// write copies the published file for p to w. A connection that breaks off or stalls after a part of it is followed by one for the rest, because over a line that never stays up for the whole file a daemon would begin anew forever. NSGo's downloader has no HTTP client outside a running app, so the CLI cannot use it: https://github.com/nsgo-dev/nsgo/issues/5315
+func (r Release) write(ctx context.Context, w io.Writer, p sshtunnel.Platform) (int64, error) {
+	n, err := r.writeFrom(ctx, w, p, 0)
+	for tries := 0; err != nil && n > 0 && n < r.Size && tries < resumeTries; tries++ {
+		var onDisk *fs.PathError
+		if errors.As(err, &onDisk) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return n, context.Cause(ctx)
+		case <-time.After(time.Duration(tries+1) * 5 * time.Second):
+		}
+		more, rest := r.writeFrom(ctx, w, p, n)
+		if errors.Is(rest, errNoRange) {
+			break
+		}
+		if n, err = n+more, rest; more > 0 {
+			tries = -1
+		}
+	}
+	if n == r.Size {
+		// It broke off behind the last byte. The hash decides whether the file is right.
+		return n, nil
+	}
+	return n, err
+}
+
+// errNoRange tells that a server sends a file only from its start.
+var errNoRange = errors.New("the server of the kaji release cannot continue a download")
+
+// writeFrom copies the published file for p from the byte at start on to w and returns how much that was.
+func (r Release) writeFrom(ctx context.Context, w io.Writer, p sshtunnel.Platform, start int64) (n int64, err error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	stalled := time.AfterFunc(downloadStall, func() { cancel(errStalled) })
@@ -177,17 +213,23 @@ func (r Release) write(ctx context.Context, w io.Writer, p sshtunnel.Platform) (
 	if err != nil {
 		return 0, err
 	}
+	if start > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", start))
+	}
 	resp, err := releaseHTTP.Do(req)
 	if err != nil {
 		return 0, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	switch {
+	case start > 0 && resp.StatusCode == http.StatusOK, resp.StatusCode == http.StatusPartialContent && !strings.HasPrefix(resp.Header.Get("Content-Range"), fmt.Sprintf("bytes %d-", start)):
+		return 0, errNoRange
+	case resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent:
 		return 0, fmt.Errorf("kaji release: %s", resp.Status)
 	}
 	bufPtr := downloadBufPool.Get().(*[]byte)
 	defer downloadBufPool.Put(bufPtr)
-	return io.CopyBuffer(progressWriter{w, stalled}, io.LimitReader(resp.Body, r.Size+1), *bufPtr)
+	return io.CopyBuffer(progressWriter{w, stalled}, io.LimitReader(resp.Body, r.Size-start+1), *bufPtr)
 }
 
 // local describes the file at path when it is the signed CLI for p.
