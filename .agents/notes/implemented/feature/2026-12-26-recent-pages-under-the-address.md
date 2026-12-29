@@ -26,5 +26,5 @@ The browser had no memory: an address had to be typed in full each time, also th
 
 ## Verification
 
-- `TestRecentPagesAreWhereTheUserWent` in `apps/kaji/internal/state`.
-- `TestTheAddressOffersRecentPages` in `apps/kaji/internal/ui/workspace`, for the desktop pane and the phone page.
+- `TestRecentPagesAreWhereTheUserWent` in `apps/internal/state`.
+- `TestTheAddressOffersRecentPages` in `apps/internal/ui/workspace`, for the desktop pane and the phone page.

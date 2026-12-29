@@ -27,4 +27,4 @@ Until the daemon answered, Home took its empty lists for the truth. Every start 
 
 ## Verification
 
-- `TestANewClientStartsInTheWizard` and `TestAKnownClientStartsWithoutTheWelcomePage` in `apps/kaji/internal/ui/desktop` start the app on a host that does not answer yet.
+- `TestANewClientStartsInTheWizard` and `TestAKnownClientStartsWithoutTheWelcomePage` in `apps/internal/ui/desktop` start the app on a host that does not answer yet.

@@ -28,5 +28,5 @@ Going from the browser to another pane ended every page: a form half filled in, 
 
 ## Verification
 
-- `TestUnseenPagesRest` and `TestAPageGoesOnWhereItWas` in `apps/kaji/internal/state`.
+- `TestUnseenPagesRest` and `TestAPageGoesOnWhereItWas` in `apps/internal/state`.
 - The scenario `TestKajiBrowserConsole` goes to the conversation and back, and finds the same web view.

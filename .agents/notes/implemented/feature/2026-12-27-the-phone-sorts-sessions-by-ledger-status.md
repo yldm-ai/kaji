@@ -8,6 +8,8 @@ The filters of the phone's Control tab came from what needs the user: "Needs you
 
 ## Decision
 
+- The phone keeps the handle next to a bot's name when its conversation has the default title “Name (@handle)”. Group names, tasks and separately named employees keep their full context. `TestRowWorkKeepsTheHandleBesideTheBotName` checks these cases.
+
 - **Activity opens on Now.** Waiting and unsent work precede failures, unread results and running work. Three recent read results keep a conversation reachable just after opening it. All and search retain older work and archived sessions. Now is a selection across statuses and has no count.
 - **Workspaces keeps the checkout as its identity.** The clock opens a session list scoped to that workspace on the active computer. A local brief request includes archived sessions. Only the global session list queries linked computers. Reading a local archived session missing from the live directory fetches it by ID and keeps it archived.
 
@@ -46,4 +48,4 @@ A row still is a conversation, as a workspace, an order or a bot is, and shows t
 
 The phone tests cover the order and size of Now, queued work, matching workspace IDs on different computers and opening an archived session before the live directory has seen it. The history test opens the file browser from that same workspace.
 
-`TestControlCountsAddUp` in `apps/kaji/internal/state` has a row of every kind and compares each number with the rows under its filter. `control_archive_test.go` there covers hosts, moved tasks and hosts that do not answer. `TestControlRowsSayTheirStatus` and `TestControlCountsStayWhileTheHostIsAway` in `apps/kaji/internal/ui/mobile/pages` read the filters and the rows on the page.
+`TestControlCountsAddUp` in `apps/internal/state` has a row of every kind and compares each number with the rows under its filter. `control_archive_test.go` there covers hosts, moved tasks and hosts that do not answer. `TestControlRowsSayTheirStatus` and `TestControlCountsStayWhileTheHostIsAway` in `apps/companion/internal/mobile/pages` read the filters and the rows on the page.

@@ -27,6 +27,6 @@ Kaji carried code of its own for things NSGo could not do when that code was wri
 
 ## Verification
 
-- `TestGlobalKeysLeaveTheFocusedTerminalItsKeys` in `apps/kaji/internal/ui/shortcuts` presses Control+D, Control+J, Control+W and Escape in a focused terminal, also after the app's keys were bound again.
-- `TestTabletWithAKeyboardLearnsTheNewKeys` in `apps/kaji/internal/ui/mobile` covers a tablet with and without a keyboard.
+- `TestGlobalKeysLeaveTheFocusedTerminalItsKeys` in `apps/internal/ui/shortcuts` presses Control+D, Control+J, Control+W and Escape in a focused terminal, also after the app's keys were bound again.
+- `TestTabletWithAKeyboardLearnsTheNewKeys` in `apps/companion/internal/mobile` covers a tablet with and without a keyboard.
 - `TestKajiComposerSubmenuSurvivesProviderRefresh` keeps the submenus open while the list of agents is refreshed, and the scenario of the terminal dock presses Alt+F12 inside the terminal.

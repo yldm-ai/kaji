@@ -56,5 +56,5 @@ A project was a folder that had to exist on the host first. Cloning one asked fo
 
 - `packages/daemon/githubauth/githubtest` is a fake GitHub with the device flow, the repository list and private repositories over git's own HTTP backend. The tests of the daemon, the CLI and the app use it.
 - `packages/daemon/server/projectimport_test.go` imports, fetches, pulls and pushes a private repository, looks for the token in all files outside the secret store, and places a session on a second daemon after a sync.
-- `apps/kaji/internal/ui/modals/add_project_github_test.go` goes from sign-in to import on a desktop and a phone.
+- `apps/internal/ui/modals/add_project_github_test.go` goes from sign-in to import on a desktop and a phone.
 - No test and no manual run has used github.com. The first release with a client ID has to confirm the sign-in.

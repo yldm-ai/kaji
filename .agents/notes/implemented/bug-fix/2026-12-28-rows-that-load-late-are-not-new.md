@@ -28,4 +28,4 @@ While the pointer rests on Home, rows can appear below those on screen as a comp
 
 ## Verification required
 
-`TestTheFirstListsOfAComputerAreNotNew`, `TestAnotherComputerJoinsTheHeldList` and `TestNewRowsCountOnlyWhatWillShow` in `apps/kaji/internal/state/held_list_test.go`. The scenarios of `apps/kaji/internal/uitest/navigation` cover the held lists with a real pointer.
+`TestTheFirstListsOfAComputerAreNotNew`, `TestAnotherComputerJoinsTheHeldList` and `TestNewRowsCountOnlyWhatWillShow` in `apps/internal/state/held_list_test.go`. The scenarios of `apps/internal/uitest/navigation` cover the held lists with a real pointer.

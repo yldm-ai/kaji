@@ -29,6 +29,6 @@ Kaji let the user set the size of code but not its font: only terminals had a fi
 
 ## Verification
 
-- `TestCodeFamily`, `TestMonospacedFonts`, `TestTerminalTakesTheCodeFont` and `TestChatWidth` in `apps/kaji/internal/state`.
-- `TestPhoneLeavesOutTheChatDisplay` in `apps/kaji/internal/ui/screens`.
+- `TestCodeFamily`, `TestMonospacedFonts`, `TestTerminalTakesTheCodeFont` and `TestChatWidth` in `apps/internal/state`.
+- `TestPhoneLeavesOutTheChatDisplay` in `apps/internal/ui/screens`.
 - The scenario `TestKajiCodeFont` chooses both in the settings and finds them in a session.

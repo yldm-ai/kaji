@@ -15,7 +15,7 @@ No release builds, carries or offers anything for Windows.
 - NSGo writes `install.ps1` on every desktop build, also on one for macOS alone. The workflow deletes it after the build, because it would ask for an installer that nobody uploads.
 - NSGo's `install.sh` told Windows to run that `install.ps1`, which ended with a 404. `carry-desktop.sh` takes the hint out, of a script that was just built and of one that it carries, as releases without a desktop build pass the old one on.
 - The workflow stops before it publishes when a file for Windows is among the assets.
-- `build.targets` and the icons in `apps/kaji/nsgo.yaml`, the website and the documentation name no Windows.
+- `build.targets` and the icons in `apps/ade/nsgo.yaml`, the website and the documentation name no Windows.
 
 The Go code keeps its `_windows.go` files and `runtime.GOOS` branches. Nothing builds or tests them, and they may be deleted at any time.
 

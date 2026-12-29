@@ -1,0 +1,711 @@
+package sidebar
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/usageview"
+	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// WsSessionSummary holds pre-aggregated per-workspace session state computed in one O(A) pass without copying SessionSnapshots or calling state.liveSessions per row.
+type WsSessionSummary struct {
+	Bucket              string
+	bucketRank          int
+	kind                state.AttentionKind // non-snoozed base kind
+	latestAt            time.Time           // max UpdatedAt across all sessions in workspace
+	waitingSince        time.Time           // waitingSince of winning session when kind.NeedsUser()
+	workingSince        time.Time           // earliest TurnStartedAt of running/initializing session
+	activity            protocol.ActivityKind
+	hasWaitingOn        bool
+	waitingLock         string
+	waitingCount        int
+	RowSessionID        string
+	RowSessionTitle     string
+	splitOnlyID         string
+	splitCandidateCount uint8
+	hasSettled          bool
+	scheduleOnly        bool // true iff workspace has >=1 session and every session has LabelScheduleRun
+	hasAny              bool
+}
+
+type wsSummaryEntry struct {
+	head    int
+	summary WsSessionSummary
+}
+
+type wsBuildTrack struct {
+	tail         int
+	winIdx       int
+	winAt        time.Time
+	hasWin       bool
+	bestRootAt   time.Time
+	hasRoot      bool
+	fallAt       time.Time
+	hasFall      bool
+	workingWaits bool
+}
+
+var wsBuildTrackPool = sync.Pool{
+	New: func() any {
+		s := make([]wsBuildTrack, 0, 128)
+		return &s
+	},
+}
+
+// sessionIndex indexes sessions by workspace using a compact map[string]int and flat wsSummaryEntry slice (zero SessionSnapshot copies, minimal map bucket overhead) so unchanged rows skip reactive updates.
+type sessionIndex struct {
+	all     []protocol.SessionSnapshot
+	byWS    map[string]int
+	entries []wsSummaryEntry
+}
+
+func bucketRankOf(b string) int {
+	switch b {
+	case protocol.BucketNeedsInput:
+		return 0
+	case protocol.BucketFailed:
+		return 1
+	case protocol.BucketRunning:
+		return 2
+	case protocol.BucketWaitingReset:
+		return 3
+	case protocol.BucketAttention:
+		return 4
+	default:
+		return 5
+	}
+}
+
+func sessionNeedsInputPtr(a *protocol.SessionSnapshot) bool {
+	if len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 {
+		return true
+	}
+	return a.AttentionRequired && protocol.AttentionKind(a.AttentionReason) == protocol.AttentionPermission
+}
+
+func sessionWorkingPtr(a *protocol.SessionSnapshot) bool {
+	if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || a.WaitingOn != nil {
+		return true
+	}
+	for i := range a.ProviderSubagents {
+		if a.ProviderSubagents[i].Status == protocol.ProviderSubagentRunning && !a.ProviderSubagents[i].Dismissed {
+			return true
+		}
+	}
+	return false
+}
+
+func sessionActivityPtr(a *protocol.SessionSnapshot) protocol.ActivityKind {
+	switch {
+	case a.Archived || a.Status == protocol.SessionStatusClosed:
+		return protocol.ActivityIdle
+	case sessionNeedsInputPtr(a), a.WaitingOn != nil, a.UsageLimit.WaitingForReset() && a.Status == protocol.SessionStatusError:
+		return protocol.ActivityWaiting
+	case a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing:
+		switch a.Activity {
+		case protocol.ActivityTesting, protocol.ActivityBuilding, protocol.ActivityWriting, protocol.ActivityWaiting,
+			protocol.ActivityCommand, protocol.ActivityReading, protocol.ActivityWorking, protocol.ActivityIdle:
+			return a.Activity
+		}
+		return protocol.ActivityWorking
+	}
+	for i := range a.ProviderSubagents {
+		if a.ProviderSubagents[i].Status == protocol.ProviderSubagentRunning && !a.ProviderSubagents[i].Dismissed {
+			return protocol.ActivityWaiting
+		}
+	}
+	return protocol.ActivityIdle
+}
+
+func sessionBucketPtr(a *protocol.SessionSnapshot) string {
+	switch {
+	case sessionNeedsInputPtr(a):
+		return protocol.BucketNeedsInput
+	case a.UsageLimit.WaitingForReset() && a.Status == protocol.SessionStatusError:
+		return protocol.BucketWaitingReset
+	case a.AttentionRequired && a.AttentionReason == protocol.AttentionError:
+		return protocol.BucketFailed
+	case sessionWorkingPtr(a):
+		return protocol.BucketRunning
+	case a.AttentionRequired:
+		return protocol.BucketAttention
+	}
+	return protocol.BucketDone
+}
+
+func sessionAttentionPtr(a *protocol.SessionSnapshot) state.AttentionKind {
+	switch {
+	case a.Archived:
+		return state.AttentionIdle
+	case sessionNeedsInputPtr(a):
+		if len(a.PendingPermissions) == 0 && (len(a.PendingQuestions) > 0 || strings.HasPrefix(a.AttentionReason, "question:")) {
+			return state.AttentionQuestion
+		}
+		return state.AttentionPermission
+	case a.UsageLimit.WaitingForReset() && a.Status == protocol.SessionStatusError:
+		return state.AttentionUsageLimited
+	case a.AttentionRequired && a.AttentionReason == protocol.AttentionError:
+		return state.AttentionFailed
+	case sessionWorkingPtr(a):
+		return state.AttentionWorking
+	case a.AttentionRequired:
+		return state.AttentionReady
+	}
+	return state.AttentionIdle
+}
+
+func fillSessionIndex(all []protocol.SessionSnapshot, byWS map[string]int, entries []wsSummaryEntry) (map[string]int, []wsSummaryEntry) {
+	clear(byWS)
+	entries = entries[:0]
+	if len(all) == 0 {
+		return byWS, entries
+	}
+	n := len(all)
+	if byWS == nil {
+		capHint := n/2 + 1
+		byWS = make(map[string]int, capHint)
+		entries = make([]wsSummaryEntry, 0, capHint)
+	}
+
+	trackPtr := wsBuildTrackPool.Get().(*[]wsBuildTrack)
+	tracks := (*trackPtr)[:0]
+	defer func() {
+		*trackPtr = tracks[:0]
+		wsBuildTrackPool.Put(trackPtr)
+	}()
+
+	lastWS := ""
+	lastIdx := -1
+	for i := range all {
+		a := &all[i]
+		wsID := a.WorkspaceID
+		var idx int
+		if lastIdx >= 0 && wsID == lastWS {
+			idx = lastIdx
+		} else {
+			var ok bool
+			idx, ok = byWS[wsID]
+			if !ok {
+				idx = len(entries)
+				byWS[wsID] = idx
+				entries = append(entries, wsSummaryEntry{
+					head: i,
+					summary: WsSessionSummary{
+						Bucket:       protocol.BucketDone,
+						bucketRank:   5,
+						kind:         state.AttentionIdle,
+						activity:     protocol.ActivityIdle,
+						scheduleOnly: true,
+						hasAny:       true,
+					},
+				})
+				tracks = append(tracks, wsBuildTrack{tail: i, winIdx: -1})
+			}
+			lastWS = wsID
+			lastIdx = idx
+		}
+		e := &entries[idx].summary
+		tr := &tracks[idx]
+		if a.UpdatedAt.After(e.latestAt) {
+			e.latestAt = a.UpdatedAt
+		}
+		if a.Labels[protocol.LabelScheduleRun] == "" {
+			e.scheduleOnly = false
+		}
+		// Match rowSessionFrom: prefer newest non-archived root session, else newest session overall.
+		if !tr.hasFall || a.UpdatedAt.After(tr.fallAt) {
+			tr.hasFall = true
+			tr.fallAt = a.UpdatedAt
+			if !tr.hasRoot {
+				e.RowSessionID = a.ID
+				e.RowSessionTitle = a.Title
+			}
+		}
+		if !a.Archived {
+			if a.SideChatOf == "" {
+				if e.splitCandidateCount == 0 {
+					e.splitOnlyID = a.ID
+					e.splitCandidateCount = 1
+				} else if e.splitCandidateCount == 1 && a.ID != e.splitOnlyID {
+					e.splitOnlyID = ""
+					e.splitCandidateCount = 2
+				}
+			}
+			if a.ParentSessionID == "" {
+				if !tr.hasRoot || a.UpdatedAt.After(tr.bestRootAt) {
+					tr.hasRoot = true
+					tr.bestRootAt = a.UpdatedAt
+					e.RowSessionID = a.ID
+					e.RowSessionTitle = a.Title
+				}
+				switch a.Status {
+				case protocol.SessionStatusIdle, protocol.SessionStatusClosed, protocol.SessionStatusError:
+					e.hasSettled = true
+				}
+			}
+			b := sessionBucketPtr(a)
+			if r := bucketRankOf(b); r < e.bucketRank {
+				e.Bucket = b
+				e.bucketRank = r
+			}
+			k := sessionAttentionPtr(a)
+			if k == state.AttentionWorking {
+				if act := sessionActivityPtr(a); act == protocol.ActivityWaiting {
+					tr.workingWaits = true
+				} else {
+					e.activity = protocol.MoreTelling(e.activity, act)
+				}
+			}
+			if k < e.kind || (k == e.kind && k != state.AttentionIdle && (!tr.hasWin || a.UpdatedAt.After(tr.winAt))) {
+				e.kind = k
+				tr.hasWin = true
+				tr.winIdx = i
+				tr.winAt = a.UpdatedAt
+				if k.NeedsUser() {
+					if a.AttentionRequired && a.AttentionTimestamp != nil {
+						e.waitingSince = *a.AttentionTimestamp
+					} else {
+						e.waitingSince = a.UpdatedAt
+					}
+				}
+			}
+			if (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing) && a.TurnStartedAt != nil {
+				if e.workingSince.IsZero() || a.TurnStartedAt.Before(e.workingSince) {
+					e.workingSince = *a.TurnStartedAt
+				}
+			}
+		}
+	}
+	for idx := range entries {
+		e := &entries[idx].summary
+		tr := &tracks[idx]
+		if tr.workingWaits && e.activity == protocol.ActivityIdle {
+			e.activity = protocol.ActivityWaiting
+		}
+		if e.kind == state.AttentionWorking && tr.winIdx >= 0 {
+			top := &all[tr.winIdx]
+			if top.ParentSessionID != "" {
+				// Walk parent chain within this workspace (rare: only when a child session is the working winner).
+				wsID := top.WorkspaceID
+				curIdx := tr.winIdx
+				var seen [8]int
+				seen[0] = curIdx
+				nSeen := 1
+				for {
+					pid := all[curIdx].ParentSessionID
+					if pid == "" {
+						break
+					}
+					pIdx := -1
+					for j := entries[idx].head; j < n; j++ {
+						if all[j].WorkspaceID == wsID && !all[j].Archived && all[j].ID == pid {
+							pIdx = j
+							break
+						}
+					}
+					if pIdx < 0 {
+						break
+					}
+					dup := false
+					for k := 0; k < nSeen; k++ {
+						if seen[k] == pIdx {
+							dup = true
+							break
+						}
+					}
+					if dup {
+						break
+					}
+					if nSeen < len(seen) {
+						seen[nSeen] = pIdx
+						nSeen++
+					}
+					curIdx = pIdx
+				}
+				top = &all[curIdx]
+			}
+			if w := top.WaitingOn; w != nil {
+				e.hasWaitingOn = true
+				e.waitingLock = w.Lock
+				e.waitingCount = len(w.SessionIDs) + w.Subagents
+			}
+		}
+	}
+	return byWS, entries
+}
+
+func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
+	if len(all) == 0 {
+		return sessionIndex{}
+	}
+	byWS, entries := fillSessionIndex(all, nil, nil)
+	return sessionIndex{all: all, byWS: byWS, entries: entries}
+}
+
+func (ix sessionIndex) sessionsFor(wsID string) []protocol.SessionSnapshot {
+	idx, ok := ix.byWS[wsID]
+	if !ok {
+		return nil
+	}
+	head := ix.entries[idx].head
+	var out []protocol.SessionSnapshot
+	for i := head; i < len(ix.all); i++ {
+		if ix.all[i].WorkspaceID == wsID {
+			out = append(out, ix.all[i])
+		}
+	}
+	return out
+}
+
+func (ix sessionIndex) provenanceOf(w protocol.Workspace) protocol.WorkspaceProvenance {
+	if w.ArenaGroupID != "" {
+		return protocol.ProvenanceArena
+	}
+	if w.CreatedBy != "" {
+		return w.CreatedBy
+	}
+	if idx, ok := ix.byWS[w.ID]; ok && ix.entries[idx].summary.hasAny && ix.entries[idx].summary.scheduleOnly {
+		return protocol.ProvenanceSchedule
+	}
+	return protocol.ProvenanceUser
+}
+
+func (ix sessionIndex) sessionTitle(sessionID string) string {
+	for i := range ix.all {
+		if ix.all[i].ID == sessionID {
+			return ix.all[i].Title
+		}
+	}
+	return ""
+}
+
+var defaultWSSessionSummary = WsSessionSummary{Bucket: protocol.BucketDone, bucketRank: 5, kind: state.AttentionIdle}
+
+type keyedSig[T comparable] struct {
+	sig  *core.Signal[T]
+	refs int
+}
+
+// SidebarIndex holds list-wide indexed memos, keyed per-row signal dispatchers, and O(1) selectors shared by every row in a sidebar mount.
+type SidebarIndex struct {
+	scope             *core.Scope
+	app               *state.AppState
+	Now               *core.Signal[time.Time]
+	byWS              map[string]int
+	entries           []wsSummaryEntry
+	summarySigs       map[string]*keyedSig[WsSessionSummary]
+	curPicked         map[string]struct{}
+	nextPicked        map[string]struct{}
+	pickedSigs        map[string]*keyedSig[bool]
+	projectColors     *core.Memo[map[string]string]
+	labelsByID        *core.Memo[map[string]protocol.WorkspaceLabel]
+	hasChild          *core.Memo[map[string]bool]
+	openTabs          *core.Memo[map[string]bool]
+	jumpSlots         *core.Memo[map[string]int]
+	IsSelected        func(string) bool
+	isSelectedSession func(string) bool
+	IsCursor          func(string) bool
+	SnoozeOpen        func(string) bool
+}
+
+func NewSidebarIndex(cx *core.Scope, app *state.AppState, order func() []string, cursor func() string) *SidebarIndex {
+	sh := app.Shell
+	now := usageview.MinuteClock(cx)
+
+	idx := &SidebarIndex{
+		scope:       cx,
+		app:         app,
+		Now:         now,
+		summarySigs: make(map[string]*keyedSig[WsSessionSummary], 64),
+		curPicked:   make(map[string]struct{}),
+		nextPicked:  make(map[string]struct{}),
+		pickedSigs:  make(map[string]*keyedSig[bool], 64),
+	}
+
+	// Populate initial snapshot synchronously so rows mounted in this render read current values immediately.
+	idx.byWS, idx.entries = fillSessionIndex(app.Sessions.GetUntracked(), nil, nil)
+	for _, id := range sh.SelectedWorkspaceIDs.GetUntracked() {
+		idx.curPicked[id] = struct{}{}
+	}
+
+	// Single effect updates only the per-workspace summary signals whose aggregated state actually changed, reusing byWS/entries with zero steady-state map allocations.
+	cx.Effect(func() {
+		all := app.Sessions.Get()
+		idx.byWS, idx.entries = fillSessionIndex(all, idx.byWS, idx.entries)
+		for wsID, entry := range idx.summarySigs {
+			next := defaultWSSessionSummary
+			if i, ok := idx.byWS[wsID]; ok {
+				next = idx.entries[i].summary
+			}
+			if entry.sig.GetUntracked() != next {
+				entry.sig.Set(next)
+			}
+		}
+	})
+
+	// Single effect diffs picked workspace IDs and updates only the rows whose picked state flipped.
+	cx.Effect(func() {
+		ids := sh.SelectedWorkspaceIDs.Get()
+		clear(idx.nextPicked)
+		for _, id := range ids {
+			idx.nextPicked[id] = struct{}{}
+			if _, was := idx.curPicked[id]; !was {
+				if entry := idx.pickedSigs[id]; entry != nil {
+					entry.sig.Set(true)
+				}
+			}
+		}
+		for id := range idx.curPicked {
+			if _, still := idx.nextPicked[id]; !still {
+				if entry := idx.pickedSigs[id]; entry != nil {
+					entry.sig.Set(false)
+				}
+			}
+		}
+		idx.curPicked, idx.nextPicked = idx.nextPicked, idx.curPicked
+	})
+
+	idx.projectColors = core.NewMemoFunc(cx, func() map[string]string {
+		projects := app.Projects.Get()
+		var m map[string]string
+		for i := range projects {
+			p := &projects[i]
+			if p.ID != "" && protocol.ValidColorToken(p.IconColor) {
+				if m == nil {
+					m = make(map[string]string, 8)
+				}
+				m[p.ID] = p.IconColor
+			}
+		}
+		return m
+	}, maps.Equal)
+
+	idx.labelsByID = core.NewMemoFunc(cx, func() map[string]protocol.WorkspaceLabel {
+		all := app.Labels.Get()
+		if len(all) == 0 {
+			return nil
+		}
+		m := make(map[string]protocol.WorkspaceLabel, len(all))
+		for i := range all {
+			m[all[i].ID] = all[i]
+		}
+		return m
+	}, maps.Equal)
+
+	idx.hasChild = core.NewMemoFunc(cx, func() map[string]bool {
+		all := app.Workspaces.Get()
+		m := make(map[string]bool)
+		for _, w := range all {
+			if !w.Archived && w.ParentWorkspaceID != "" && w.ParentWorkspaceID != w.ID {
+				m[w.ParentWorkspaceID] = true
+			}
+		}
+		return m
+	}, maps.Equal)
+
+	idx.openTabs = core.NewMemoFunc(cx, func() map[string]bool {
+		tabs := app.OpenWorkspaceTabs.Get()
+		m := make(map[string]bool, len(tabs))
+		for _, id := range tabs {
+			m[id] = true
+		}
+		return m
+	}, maps.Equal)
+
+	idx.jumpSlots = core.NewMemoFunc(cx, func() map[string]int {
+		ids := order()
+		limit := min(len(ids), state.JumpSlots)
+		m := make(map[string]int, limit)
+		for i := range limit {
+			if sh.ShortcutCombo(state.WorkspaceJumpAction(i+1)) != "" {
+				m[ids[i]] = i + 1
+			}
+		}
+		return m
+	}, maps.Equal)
+
+	idx.IsSelected = core.NewSelector(cx, func() string {
+		if app.ActiveNav.Get() == state.NavWorkspace {
+			return app.SelectedWorkspaceID.Get()
+		}
+		return ""
+	})
+	idx.isSelectedSession = core.NewSelector(cx, app.SelectedSessionID.Get)
+	idx.IsCursor = core.NewSelector(cx, cursor)
+	idx.SnoozeOpen = core.NewSelector(cx, sh.SidebarSnoozeMenu.Get)
+
+	return idx
+}
+
+func (idx *SidebarIndex) currentSummary(wsID string) WsSessionSummary {
+	if i, ok := idx.byWS[wsID]; ok {
+		return idx.entries[i].summary
+	}
+	return defaultWSSessionSummary
+}
+
+func (idx *SidebarIndex) SummaryFor(rowScope *core.Scope, wsID string) func() WsSessionSummary {
+	entry := idx.summarySigs[wsID]
+	if entry == nil {
+		entry = &keyedSig[WsSessionSummary]{sig: core.NewSignal(idx.scope, idx.currentSummary(wsID))}
+		idx.summarySigs[wsID] = entry
+	}
+	entry.refs++
+	rowScope.Cleanup(func() {
+		entry.refs--
+		if entry.refs == 0 && idx.summarySigs[wsID] == entry {
+			delete(idx.summarySigs, wsID)
+		}
+	})
+	return entry.sig.Get
+}
+
+func (idx *SidebarIndex) PickedFor(rowScope *core.Scope, wsID string) func() bool {
+	entry := idx.pickedSigs[wsID]
+	if entry == nil {
+		_, initial := idx.curPicked[wsID]
+		entry = &keyedSig[bool]{sig: core.NewSignal(idx.scope, initial)}
+		idx.pickedSigs[wsID] = entry
+	}
+	entry.refs++
+	rowScope.Cleanup(func() {
+		entry.refs--
+		if entry.refs == 0 && idx.pickedSigs[wsID] == entry {
+			delete(idx.pickedSigs, wsID)
+		}
+	})
+	return entry.sig.Get
+}
+
+func (idx *SidebarIndex) TintFor(w protocol.Workspace) string {
+	if protocol.ValidColorToken(w.Color) {
+		return w.Color
+	}
+	if w.ProjectID == "" {
+		return ""
+	}
+	return idx.projectColors.Get()[w.ProjectID]
+}
+
+func (idx *SidebarIndex) LabelsFor(w protocol.Workspace) []protocol.WorkspaceLabel {
+	if len(w.LabelIDs) == 0 {
+		return nil
+	}
+	byID := idx.labelsByID.Get()
+	if len(byID) == 0 {
+		return nil
+	}
+	out := make([]protocol.WorkspaceLabel, 0, len(w.LabelIDs))
+	for _, id := range w.LabelIDs {
+		if l, ok := byID[id]; ok {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func (st WsSessionSummary) canOpenInSplit(selectedSessionID func() string) bool {
+	if st.splitCandidateCount >= 2 {
+		return true
+	}
+	return st.splitCandidateCount == 1 && st.splitOnlyID != selectedSessionID()
+}
+
+func (idx *SidebarIndex) hasActiveDescendant(wsID string) bool {
+	return idx.hasChild.Get()[wsID]
+}
+
+func (idx *SidebarIndex) isOpenTab(wsID string) bool {
+	return idx.openTabs.Get()[wsID]
+}
+
+func (idx *SidebarIndex) JumpHint(wsID string) int {
+	return idx.jumpSlots.Get()[wsID]
+}
+
+func ProvenanceOfSummary(w protocol.Workspace, st WsSessionSummary) protocol.WorkspaceProvenance {
+	if w.ArenaGroupID != "" {
+		return protocol.ProvenanceArena
+	}
+	if w.CreatedBy != "" {
+		return w.CreatedBy
+	}
+	if st.hasAny && st.scheduleOnly {
+		return protocol.ProvenanceSchedule
+	}
+	return protocol.ProvenanceUser
+}
+
+// RowSessionFrom mirrors AppState.WorkspaceSessionID + title lookup over a workspace's pre-filtered sessions slice.
+func RowSessionFrom(wsSessions []protocol.SessionSnapshot) (string, string) {
+	var best, fallback *protocol.SessionSnapshot
+	for i := range wsSessions {
+		a := &wsSessions[i]
+		if fallback == nil || a.UpdatedAt.After(fallback.UpdatedAt) {
+			fallback = a
+		}
+		if !a.Archived && a.ParentSessionID == "" && (best == nil || a.UpdatedAt.After(best.UpdatedAt)) {
+			best = a
+		}
+	}
+	if best != nil {
+		return best.ID, best.Title
+	}
+	if fallback != nil {
+		return fallback.ID, fallback.Title
+	}
+	return "", ""
+}
+
+// provenanceTextFrom matches state.WorkspaceProvenanceText using the indexed sessions for w and creator lookup.
+func provenanceTextFrom(cx *core.Scope, w protocol.Workspace, idx sessionIndex) string {
+	switch idx.provenanceOf(w) {
+	case protocol.ProvenanceCLI:
+		return locales.WorkspaceCreatedByCLI(cx)
+	case protocol.ProvenanceMCPSession:
+		if w.CreatorSessionID != "" {
+			if title := idx.sessionTitle(w.CreatorSessionID); title != "" {
+				return locales.WorkspaceCreatedByNamedSession(cx, title)
+			}
+		}
+		return locales.WorkspaceCreatedBySession(cx)
+	case protocol.ProvenanceOtherClient:
+		return locales.WorkspaceCreatedByOtherClient(cx)
+	case protocol.ProvenanceSchedule:
+		return locales.WorkspaceCreatedBySchedule(cx)
+	case protocol.ProvenanceArena:
+		return locales.WorkspaceCreatedByArena(cx)
+	}
+	return locales.WorkspaceCreatedByUser(cx)
+}
+
+func SidebarSectionsEqual(a, b []state.SidebarSection) bool {
+	return slices.EqualFunc(a, b, EqualSidebarSection)
+}
+
+func kindFromSummary(w protocol.Workspace, st WsSessionSummary, now time.Time) state.AttentionKind {
+	if w.Archived {
+		return state.AttentionIdle
+	}
+	if w.IsSnoozed(now) {
+		return state.AttentionSnoozed
+	}
+	return st.kind
+}
+
+func KindFromSummaryNow(w protocol.Workspace, st WsSessionSummary) state.AttentionKind {
+	if w.Archived {
+		return state.AttentionIdle
+	}
+	if w.SnoozedUntil != nil && w.IsSnoozed(time.Now()) {
+		return state.AttentionSnoozed
+	}
+	return st.kind
+}

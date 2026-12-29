@@ -29,6 +29,6 @@ From 670 points on, a tablet or an unfolded phone keeps the four tabs beside the
 
 ## Verification
 
-- `internal/ui/mobile`: the key, the keyboard, a tab that is asked for, folding, the next launch, and dragging to both ends.
+- `apps/companion/internal/mobile`: the key, the keyboard, a tab that is asked for, folding, the next launch, and dragging to both ends.
 - `TestKajiMobileTwoColumns`: a real conversation with a draft while the list goes, comes back and is dragged.
 - Not tried on a real tablet: dragging the handle next to the system's own swipe back.

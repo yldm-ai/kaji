@@ -23,4 +23,4 @@ The app ends the subscriptions of a workspace's open files when the user leaves 
 
 ## Verification
 
-`TestReturningToAWorkspaceShowsItsFilesAsTheyAre` and `TestSwitchingBackAtOnceKeepsOneWatch` in `apps/kaji/internal/state/workspace_surface_test.go`.
+`TestReturningToAWorkspaceShowsItsFilesAsTheyAre` and `TestSwitchingBackAtOnceKeepsOneWatch` in `apps/internal/state/workspace_surface_test.go`.

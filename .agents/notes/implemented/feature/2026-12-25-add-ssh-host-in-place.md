@@ -27,4 +27,4 @@ The dialog saves the host, connects, and stays open until the connection stands.
 
 ## Verification
 
-`ssh_join_test.go` in `apps/kaji/internal/state` runs the app against a fake `ssh` and real daemons, `add_ssh_host_test.go` covers the dialog, and the scenario `TestKajiAddSSHHostInPlace` covers both.
+`ssh_join_test.go` in `apps/internal/state` runs the app against a fake `ssh` and real daemons, `add_ssh_host_test.go` covers the dialog, and the scenario `TestKajiAddSSHHostInPlace` covers both.

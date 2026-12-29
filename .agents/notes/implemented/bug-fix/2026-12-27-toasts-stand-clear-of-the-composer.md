@@ -22,4 +22,4 @@ A toast hides some of the conversation instead of the composer. Over the large c
 
 ## Verification
 
-`toasts_test.go` in `apps/kaji/internal/ui/desktop/workspace`.
+`toasts_test.go` in `apps/internal/ui/desktop/workspace`.

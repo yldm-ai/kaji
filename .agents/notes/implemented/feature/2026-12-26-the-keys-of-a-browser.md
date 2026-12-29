@@ -23,4 +23,4 @@ The browser had no key for its address or for loading a page again, and its tabs
 
 ## Verification
 
-- `TestTheBrowserTakesTheKeysOfABrowser` in `apps/kaji/internal/ui/workspace`.
+- `TestTheBrowserTakesTheKeysOfABrowser` in `apps/internal/ui/workspace`.

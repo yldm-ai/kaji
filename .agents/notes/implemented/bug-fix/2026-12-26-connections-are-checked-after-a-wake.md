@@ -8,7 +8,7 @@ A connection can die without a sign while a computer sleeps or changes its netwo
 
 ## Decision
 
-- **Three signals start a check**: `desktop.SystemWakes`, `OnNetworkChange`, and the return from the background, because a phone suspends the app there and counts no wakes (`checkAfterWake` in `apps/kaji/internal/state/conn_lost.go`). Without a network the check waits for the signal that it is back.
+- **Three signals start a check**: `desktop.SystemWakes`, `OnNetworkChange`, and the return from the background, because a phone suspends the app there and counts no wakes (`checkAfterWake` in `apps/internal/state/conn_lost.go`). Without a network the check waits for the signal that it is back.
 - **A connected computer is probed, not dialed again.** `client.Probe` sends one ping and drops the connection when nothing arrives for 5 seconds. A connection that answers keeps its terminals and subscriptions.
 - **A probe has its own clock.** The clock of `watchSilence` runs from the oldest unanswered ping and is meant for 30 seconds of silence. The probe asks only what arrived since it began. It keeps the allowance for what was sent ahead on a slow link, and does not count the time in which the read loop is busy.
 - **Only an answer to the probe's ping, or to a later one, ends the probe.** Other data restarts the wait but does not end it, because after a wake the socket can still hold what arrived before the sleep.

@@ -31,4 +31,4 @@ A daemon that the desktop app manages (`DaemonVersions.Managed`) shows no action
 
 ## Verification
 
-`TestKajiNodesCluster` and `TestKajiNodesClusterPhone` in `apps/kaji` run the app against real daemons with fake versions: they cover the reasons, a canceled and a confirmed action and a rollout started elsewhere. `TestClusterActionApplies` covers when a question is dropped.
+`TestKajiNodesCluster` and `TestKajiNodesClusterPhone` in `apps/ade` run the app against real daemons with fake versions: they cover the reasons, a canceled and a confirmed action and a rollout started elsewhere. `TestClusterActionApplies` covers when a question is dropped.

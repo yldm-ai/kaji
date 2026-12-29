@@ -1,0 +1,34 @@
+# Agent Note: Clients stand side by side over shared code
+
+Status: implemented
+
+## Problem
+
+Kaji Studio and the phone's app are projects of their own ([the phone is a project of its own](2026-12-26-the-phone-is-a-project-of-its-own.md)), but they lay inside `apps/kaji`, the desktop app, because Go lets nobody outside that directory import its `internal`. Everything the clients share was the desktop app's private code, and what belongs to one client only, such as the 3D world, stood among it. Dozens of clients for different uses are to come. Each would have had to go into the desktop app's directory too, and only a test with a list of names kept them out of each other's packages.
+
+## Decision
+
+- **A client is a directory below `apps`** with a `main` package, an `nsgo.yaml` and an `internal` of its own: `apps/ade`, `apps/studio`, `apps/companion`. Go closes that `internal` to the other clients and to the shared code, also in tests.
+- **Shared code is `apps/internal`**, with `apps/locales` and `apps/assets` beside it. It knows no client. What two clients use lies here, such as the desktop's console, which Kaji and Studio open, and the office, which Studio and the phone show.
+- **All clients are one Go module, `apps/go.mod`.** The CLI and `apps/tools/kaji-stage` stay modules of their own, because a server builds them without the clients' private modules.
+- **The backend has no list of clients.** Whatever lies below `apps` and is neither the CLI nor a tool is one (`devrelease.IsClient`). `make check`, `make test` and `apps/clients_test.go` find them by their `nsgo.yaml`.
+- **Shared scenarios get the root from the client that runs them** (`fixture.Phone`, `fixture.Studio`, set in a client's `TestMain`). Each is run by one client: the desktop runs those that need only the console, the phone's app also those that show the console beside the phone, and Studio also those that show both shells of the desktop.
+- **A client is named after what it is for**, not after a platform or the brand, since several clients will be for phones and all are Kaji: `ade` for writing code with agents at a computer, `studio` for the company and its world, `companion` for following and answering sessions away from the computer. The names, IDs, tags and update feeds of the installed apps have nothing to do with it and stay. What reads the desktop app's version from a commit also knows its place from before, `apps/kaji` (`devrelease.VersionFiles` and `.github/scripts`).
+
+## Alternatives considered
+
+- **A module per client**: each would carry a `go.mod` of 380 lines and its `go.sum`, and every new version of NSGo would change all of them. It separates no versions, since `go.work` chooses one for all.
+- **A module `packages/app` for the shared code**: the backend and the CLI could import it, and it would need the same dependencies as the clients in a second `go.mod`. An `internal` directory says who may use it, and Go enforces that.
+- **Keep the clients below `apps/kaji`**: no move, and the desktop app stays the parent of every other client.
+
+## Consequences
+
+- A new client needs no change in the backend, the Makefile or the tests of the boundaries.
+- A computer that runs `kaji rollout watch` checks a new commit by the rules of its own version. One from before `devrelease.IsClient` cannot check or build a commit with this layout, and has to be updated first.
+- An installed app from before this change looks for the program in `apps/kaji` when it builds itself from a local checkout, and refuses a commit with this layout as "expected a Kaji repository". It has to take one normal update first. The code of now builds both layouts.
+- The sounds are still copied into each client (https://github.com/nsgo-dev/nsgo/issues/6432).
+- A branch from before the move gets its changes to moved files by Git's rename detection. New files that it added to a moved directory, and imports of `apps/internal` in them, need the new path.
+
+## Verification
+
+`TestClientsLinkOnlyTheirOwn` looks at everything that each client links for each of its targets. `TestImportBoundaries` checks what Go leaves open: the CLI and the tools import no shared code of the clients, nothing shared brings the console along, and `approot` and `hostview` know no layout. `TestRolloutOfClientsInOneModule` checks and builds a commit in which nothing names one of the clients.

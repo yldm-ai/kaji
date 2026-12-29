@@ -1,0 +1,545 @@
+package modals
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/state"
+	formdata "github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
+	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// parsePortField reads an optional port field: empty means the default (0) and unparsable text becomes -1 so validation reports the allowed range.
+func parsePortField(v string) int {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return -1
+	}
+	return n
+}
+
+// sshHostFields are the add-host inputs for a daemon reached over SSH, with the ~/.ssh/config host picker, how the connection to the host goes and the setup of a host without kaji. The address stays as it is while the setup runs.
+func sshHostFields(cx *core.Scope, app *state.AppState, errVal, target, sshPort, daemonPort, daemonPassword *core.Signal[string]) core.Node {
+	installing := func() bool { return app.SSHSetup.Run.Get().Running }
+	return core.View{
+		Style: core.Style{Gap: 12},
+		Children: []core.Node{
+			sshAliasPicker(cx, app, target, sshPort),
+			formdata.ModalFieldErr(cx, func() string { return locales.HostSSHTarget(cx) }, errVal.Get,
+				motion.Input{
+					TestID:      "add-host-ssh-target",
+					Value:       target.Get,
+					OnChange:    target.Set,
+					Disabled:    installing,
+					Placeholder: "user@host",
+					LabelFunc:   func() string { return locales.HostSSHTarget(cx) },
+				}),
+			formdata.ModalField(cx, func() string { return locales.HostSSHPort(cx) }, "",
+				motion.Input{
+					TestID:      "add-host-ssh-port",
+					Value:       sshPort.Get,
+					OnChange:    sshPort.Set,
+					Disabled:    installing,
+					Placeholder: "22",
+					LabelFunc:   func() string { return locales.HostSSHPort(cx) },
+				}),
+			sshAdvancedFields(cx, app, daemonPort, daemonPassword),
+			sshHostKeyQuestion(cx, app),
+			sshJoinResult(cx, app),
+			sshSetupPanel(cx, app, core.Show{
+				When: func() bool { return app.SSHSetup.Join.Get().NeedsInstall() },
+				Then: func(cx *core.Scope) core.Node { return sshSetupService(cx, app) },
+			}),
+		},
+	}
+}
+
+// sshAdvancedFields are the inputs for a daemon that does not run with its defaults, folded until one of them has a value or the daemon asks for its password.
+func sshAdvancedFields(cx *core.Scope, app *state.AppState, daemonPort, daemonPassword *core.Signal[string]) core.Node {
+	colors := ui.ColorsOf(cx)
+	installing := func() bool { return app.SSHSetup.Run.Get().Running }
+	open := core.NewSignal(cx, daemonPort.GetUntracked() != "" || daemonPassword.GetUntracked() != "")
+	cx.Effect(func() {
+		if app.SSHSetup.Join.Get().PasswordRefused {
+			open.Set(true)
+		}
+	})
+	title := func() string { return locales.HostSSHAdvanced(cx) }
+	return core.View{
+		Style: core.Style{Gap: 8},
+		Children: []core.Node{
+			motion.Button{
+				TestID: "add-host-ssh-advanced", LabelFunc: title, Expanded: open.Get,
+				OnPress:   func(core.PressEvent) { open.Set(!open.GetUntracked()) },
+				Style:     core.Style{Direction: core.Row, AlignSelf: core.AlignStart, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 6), CornerRadius: 8},
+				StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(2)} },
+				Children: []core.Node{
+					theme.IconOf(func() *core.SVG {
+						if open.Get() {
+							return lucide.ChevronDown()
+						}
+						return lucide.ChevronRight()
+					}, 14, colors.Muted),
+					theme.Textf(title, 13, ui.Regular, colors.Text),
+				},
+			},
+			motion.Reveal{
+				When: open.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Gap: 12},
+						Children: []core.Node{
+							formdata.ModalField(cx, func() string { return locales.HostDaemonPort(cx) }, "",
+								motion.Input{
+									TestID:      "add-host-daemon-port",
+									Value:       daemonPort.Get,
+									OnChange:    daemonPort.Set,
+									Disabled:    installing,
+									Placeholder: "6767",
+									LabelFunc:   func() string { return locales.HostDaemonPort(cx) },
+								}),
+							formdata.ModalField(cx, func() string { return locales.HostDaemonPassword(cx) }, "", daemonPasswordInput(cx, daemonPassword, installing)),
+						},
+					}
+				},
+			},
+		},
+	}
+}
+
+func newAnyTLSForm(cx *core.Scope) formdata.AnyTLSForm {
+	field := func() *core.Signal[string] { return core.NewSignal(cx, "") }
+	return formdata.AnyTLSForm{Server: field(), Password: field(), Fingerprint: field(), Daemon: field(), Credential: field()}
+}
+
+// anyTLSHostFields asks for a computer behind an AnyTLS server. A complete anytls:// link in the first field is enough by itself.
+func anyTLSHostFields(cx *core.Scope, f formdata.AnyTLSForm, errVal *core.Signal[string]) core.Node {
+	input := func(id, placeholder string, label func() string, value *core.Signal[string]) core.Node {
+		return motion.Input{TestID: id, Value: value.Get, OnChange: value.Set, Placeholder: placeholder, NoAutoCorrect: true, LabelFunc: label}
+	}
+	server := func() string { return locales.HostAnyTLSServer(cx) }
+	password := func() string { return locales.HostAnyTLSPassword(cx) }
+	fingerprint := func() string { return locales.HostAnyTLSFingerprint(cx) }
+	daemon := func() string { return locales.HostAnyTLSDaemon(cx) }
+	credential := func() string { return locales.HostAnyTLSCredential(cx) }
+	return core.View{
+		Style: core.Style{Gap: 12},
+		Children: []core.Node{
+			formdata.ModalFieldErr(cx, server, errVal.Get, input("add-host-anytls-server", "home.example.com:8443", server, f.Server)),
+			formdata.ModalField(cx, password, "", maskedInput("add-host-anytls-password", password, f.Password, nil)),
+			formdata.ModalField(cx, fingerprint, "", input("add-host-anytls-fingerprint", "SHA-256", fingerprint, f.Fingerprint)),
+			formdata.ModalField(cx, daemon, "", input("add-host-anytls-daemon", "192.168.1.10:6767", daemon, f.Daemon)),
+			formdata.ModalField(cx, credential, "", maskedInput("add-host-anytls-credential", credential, f.Credential, nil)),
+		},
+	}
+}
+
+// daemonPasswordInput is the optional remote daemon password (Paseo add-remote-ssh-host-modal.tsx).
+func daemonPasswordInput(cx *core.Scope, password *core.Signal[string], disabled func() bool) core.Node {
+	return maskedInput("add-host-ssh-daemon-password", func() string { return locales.HostDaemonPassword(cx) }, password, disabled)
+}
+
+// maskedInput is a secret of a computer.
+func maskedInput(id string, label func() string, password *core.Signal[string], disabled func() bool) core.Node {
+	return motion.Input{
+		TestID:        id,
+		Value:         password.Get,
+		OnChange:      password.Set,
+		Disabled:      disabled,
+		Masked:        true,
+		NoAutoCorrect: true,
+		LabelFunc:     label,
+	}
+}
+
+// sessionMoveDialog is the Continue on host sheet (T3 Code "Continue on another machine", Cindy "Copy to another computer"): pick a connected host and move or copy, see what the move carries and what blocks it, then follow the transfer to its receipt.
+func sessionMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
+	mv := app.SessionMove
+	move := func() *protocol.SessionMoveSnapshot {
+		m := mv.Move.Get()
+		if m == nil || m.SessionID != mv.SessionID.Get() {
+			return nil
+		}
+		return m
+	}
+	hostName := func() string {
+		if m := move(); m != nil {
+			return m.HostName
+		}
+		for _, h := range mv.Hosts() {
+			if h.ID == mv.HostID.Get() {
+				return h.Name
+			}
+		}
+		return ""
+	}
+	if s := sheetViews.Use(cx); s != nil {
+		return s.SessionMove(cx, app, move, hostName)
+	}
+	return motion.Dialog{
+		TestID:    "session-move-dialog",
+		Open:      func() bool { return mv.SessionID.Get() != "" },
+		TitleFunc: func() string { return locales.SessionMoveTitle(cx) },
+		StyleFunc: responsiveDialogStyle(cx, core.Pt(460), core.Pt(520)),
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				mv.Close()
+			}
+		},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Width: core.Pct(100)},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return move() != nil },
+						Then: func(cx *core.Scope) core.Node { return sessionMoveProgress(cx, app, move) },
+						Else: func(cx *core.Scope) core.Node { return sessionMoveForm(cx, app, hostName) },
+					},
+				},
+			},
+		},
+		Footer: []core.Node{
+			core.Show{
+				When: func() bool { return move() == nil },
+				Then: func(cx *core.Scope) core.Node {
+					return core.Group{
+						motion.Action{
+							TextFunc: func() string { return locales.ActionCancel(cx) },
+							Variant:  ui.ButtonSecondary,
+							OnPress:  mv.Close,
+						},
+						motion.Action{
+							TestID: "session-move-start",
+							TextFunc: func() string {
+								return formdata.SessionMoveStartText(cx, mv.Mode.Get() == protocol.SessionMoveModeCopy, hostName())
+							},
+							Icon:     lucide.ArrowRightLeft,
+							Variant:  ui.ButtonPrimary,
+							Disabled: func() bool { return !mv.CanStart() },
+							OnPress:  mv.Start,
+						},
+					}
+				},
+				Else: func(cx *core.Scope) core.Node {
+					m := func() protocol.SessionMoveSnapshot {
+						if p := move(); p != nil {
+							return *p
+						}
+						return protocol.SessionMoveSnapshot{}
+					}
+					return core.Group{
+						core.Show{
+							When: func() bool { return m().Cancelable() },
+							Then: func(cx *core.Scope) core.Node {
+								return motion.Action{
+									TestID:   "session-move-cancel",
+									TextFunc: func() string { return locales.SessionMoveCancel(cx) },
+									Variant:  ui.ButtonSecondary,
+									OnPress:  mv.Cancel,
+								}
+							},
+						},
+						core.Show{
+							When: func() bool {
+								p := m().Phase
+								return p == protocol.SessionMoveFailed || p == protocol.SessionMoveCanceled
+							},
+							Then: func(cx *core.Scope) core.Node {
+								return motion.Action{
+									TestID:   "session-move-retry",
+									TextFunc: func() string { return locales.SessionMoveRetry(cx) },
+									Variant:  ui.ButtonSecondary,
+									OnPress:  mv.Retry,
+								}
+							},
+						},
+						core.Show{
+							When: func() bool { return m().Phase == protocol.SessionMoveDone && m().Result != nil },
+							Then: func(cx *core.Scope) core.Node {
+								return motion.Action{
+									TestID:   "session-move-open",
+									TextFunc: func() string { return locales.SessionMoveOpen(cx, m().HostName) },
+									Icon:     lucide.ExternalLink,
+									Variant:  ui.ButtonSecondary,
+									OnPress: func() {
+										if r := m().Result; r != nil {
+											mv.OpenMovedSession(r.ServerID, r.SessionID)
+										}
+									},
+								}
+							},
+						},
+						motion.Action{
+							TestID:   "session-move-close",
+							TextFunc: func() string { return locales.ActionClose(cx) },
+							Variant:  ui.ButtonPrimary,
+							OnPress:  mv.Close,
+						},
+					}
+				},
+			},
+		},
+	}
+}
+
+// sessionMoveForm picks the destination and mode and shows the estimate with what blocks the move.
+func sessionMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) core.Node {
+	colors := ui.ColorsOf(cx)
+	mv := app.SessionMove
+	est := func() protocol.SessionMoveEstimate {
+		if e := mv.Estimate.Get(); e != nil {
+			return *e
+		}
+		return protocol.SessionMoveEstimate{}
+	}
+	return core.View{
+		Style: core.Style{Gap: 14},
+		Children: []core.Node{
+			core.Show{
+				When: func() bool { return len(mv.Hosts()) == 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return theme.Textf(func() string { return locales.SessionMoveNoHosts(cx) }, 12.5, ui.Regular, colors.Muted)
+				},
+				Else: func(cx *core.Scope) core.Node {
+					return formdata.ModalField(cx, func() string { return locales.SessionMoveHost(cx) }, "",
+						motion.Select[string]{
+							TestID:   "session-move-host",
+							Value:    mv.HostID.Get,
+							OnChange: mv.SetHost,
+							OptionsFunc: func() []ui.Option[string] {
+								var opts []ui.Option[string]
+								for _, h := range mv.Hosts() {
+									label := h.Name
+									if h.Status != "online" {
+										label = locales.SessionMoveHostOffline(cx, h.Name)
+									}
+									opts = append(opts, ui.Option[string]{Value: h.ID, Label: label, TestID: "session-move-host-" + h.ID})
+								}
+								return opts
+							},
+						})
+				},
+			},
+			core.View{
+				Style: core.Style{Gap: 6},
+				Children: []core.Node{
+					motion.Tabs[string]{
+						TestID:    "session-move-mode",
+						LabelFunc: func() string { return locales.SessionMoveTitle(cx) },
+						Equal:     true,
+						Value:     mv.Mode.Get,
+						OnChange:  mv.Mode.Set,
+						Options: []ui.Option[string]{
+							{Value: protocol.SessionMoveModeMove, LabelFunc: func() string { return locales.SessionMoveModeMove(cx) }, TestID: "session-move-mode-move"},
+							{Value: protocol.SessionMoveModeCopy, LabelFunc: func() string { return locales.SessionMoveModeCopy(cx) }, TestID: "session-move-mode-copy"},
+						},
+					},
+					theme.Textf(func() string {
+						if mv.Mode.Get() == protocol.SessionMoveModeCopy {
+							return locales.SessionMoveModeCopyHint(cx)
+						}
+						return locales.SessionMoveModeMoveHint(cx)
+					}, 12, ui.Regular, colors.Muted),
+				},
+			},
+			core.Show{
+				When: mv.Estimating.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+						Children: []core.Node{
+							ui.Spinner{Size: 12},
+							theme.Textf(func() string { return locales.SessionMoveEstimating(cx) }, 12.5, ui.Regular, colors.Muted),
+						},
+					}
+				},
+			},
+			core.Show{
+				When: func() bool { return mv.EstimateErr.Get() != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return theme.Textf(mv.EstimateErr.Get, 12.5, ui.Regular, colors.Danger)
+				},
+			},
+			core.Show{
+				When: func() bool { return mv.Estimate.Get() != nil },
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						TestID: "session-move-estimate",
+						Style:  core.Style{Gap: 8, Padding: core.All(12), CornerRadius: 8, BorderWidth: 1},
+						StyleFunc: func() core.Style {
+							return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
+						},
+						Children: []core.Node{
+							core.Show{
+								When: func() bool { return formdata.SessionMoveCounts(est()) },
+								Then: func(cx *core.Scope) core.Node {
+									return core.Text{
+										TestID:      "session-move-summary",
+										ContentFunc: func() string { return formdata.SessionMoveSummary(cx, est()) },
+										Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium},
+										StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+									}
+								},
+							},
+							core.Show{
+								When: func() bool { return est().Branch != "" || est().Project != "" },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, ColumnGap: 12, RowGap: 4},
+										Children: []core.Node{
+											core.Show{
+												When: func() bool { return est().Branch != "" },
+												Then: func(cx *core.Scope) core.Node {
+													return sessionMoveFact(cx, lucide.GitBranch, func() string { return est().Branch })
+												},
+											},
+											core.Show{
+												When: func() bool { return est().Project != "" },
+												Then: func(cx *core.Scope) core.Node {
+													return sessionMoveFact(cx, lucide.FolderGit2, func() string { return locales.SessionMoveProject(cx, est().Project) })
+												},
+											},
+										},
+									}
+								},
+							},
+							core.Show{
+								When: func() bool { return len(est().Skipped) > 0 },
+								Then: func(cx *core.Scope) core.Node {
+									return theme.Textf(func() string { return locales.SessionMoveSkipped(cx, len(est().Skipped)) }, 12, ui.Regular, colors.Muted)
+								},
+							},
+							core.Each(func() []protocol.SessionMoveBlocker { return est().Blockers }, func(b protocol.SessionMoveBlocker) string { return b.Code },
+								func(cx *core.Scope, item func() protocol.SessionMoveBlocker, _ func() int) core.Node {
+									return core.View{
+										TestID: "session-move-blocker-" + item().Code,
+										Style:  core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 6},
+										Children: []core.Node{
+											theme.Icon(lucide.CircleAlert, 13, func() core.Color {
+												if item().Code == protocol.SessionMoveBlockProjectMissing {
+													return colors.Muted()
+												}
+												return colors.Danger()
+											}),
+											core.Text{
+												ContentFunc: func() string { return formdata.SessionMoveBlockerText(cx, est(), item(), hostName()) },
+												Style:       core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)},
+												StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+											},
+										},
+									}
+								}),
+							core.Show{
+								When: func() bool { return est().HasBlocker(protocol.SessionMoveBlockProjectMissing) },
+								Then: func(cx *core.Scope) core.Node {
+									return motion.Checkbox{
+										TestID:   "session-move-add-project",
+										Checked:  mv.AddProject.Get,
+										OnChange: mv.AddProject.Set,
+										TextFunc: func() string { return locales.SessionMoveAddProject(cx, hostName()) },
+									}
+								},
+							},
+						},
+					}
+				},
+			},
+		},
+	}
+}
+
+func sessionMoveFact(cx *core.Scope, icon func() *core.SVG, text func() string) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+		Children: []core.Node{
+			theme.Icon(icon, 12, colors.Muted),
+			theme.Textf(text, 12, ui.Regular, colors.Muted),
+		},
+	}
+}
+
+// sessionMoveProgress follows a running move ("X / Y · avg Z/s", Cindy task migration) to its receipt or failure.
+func sessionMoveProgress(cx *core.Scope, app *state.AppState, move func() *protocol.SessionMoveSnapshot) core.Node {
+	colors := ui.ColorsOf(cx)
+	m := func() protocol.SessionMoveSnapshot {
+		if p := move(); p != nil {
+			return *p
+		}
+		return protocol.SessionMoveSnapshot{}
+	}
+	return core.View{
+		TestID: "session-move-progress",
+		Style:  core.Style{Gap: 10},
+		Children: []core.Node{
+			core.Text{
+				TestID:      "session-move-phase",
+				ContentFunc: func() string { return formdata.SessionMovePhase(cx, m()) },
+				Style:       core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold},
+				StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+			},
+			ui.Progress{
+				TestID:        "session-move-bar",
+				Value:         func() float32 { return formdata.SessionMovePercent(m()) },
+				Indeterminate: func() bool { return formdata.SessionMoveUncounted(m()) },
+				LabelFunc:     func() string { return locales.SessionMoveTitle(cx) },
+			},
+			core.Show{
+				When: func() bool { return m().TotalBytes > 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return theme.Textf(func() string { return formdata.SessionMoveSpeed(cx, m()) }, 12, ui.Regular, colors.Muted)
+				},
+			},
+			core.Show{
+				When: func() bool { return m().Error != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return theme.Textf(func() string { return m().Error }, 12.5, ui.Regular, colors.Danger)
+				},
+			},
+			core.Show{
+				When: func() bool { return m().Result != nil },
+				Then: func(cx *core.Scope) core.Node {
+					res := func() protocol.SessionImportResult {
+						if r := m().Result; r != nil {
+							return *r
+						}
+						return protocol.SessionImportResult{}
+					}
+					return core.View{
+						TestID: "session-move-receipt",
+						Style:  core.Style{Gap: 6},
+						Children: []core.Node{
+							sessionMoveFact(cx, lucide.GitBranch, func() string { return locales.SessionMoveDoneBranch(cx, res().Branch) }),
+							core.Show{
+								When: func() bool { return len(res().Skipped) > 0 },
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Gap: 2},
+										Children: []core.Node{
+											theme.Textf(func() string { return locales.SessionMoveSkipped(cx, len(res().Skipped)) }, 12, ui.Medium, colors.Muted),
+											core.Each(func() []protocol.SessionMoveSkipped { return res().Skipped }, func(s protocol.SessionMoveSkipped) string { return s.Path },
+												func(cx *core.Scope, item func() protocol.SessionMoveSkipped, _ func() int) core.Node {
+													return theme.Textf(func() string { return item().Path + " · " + item().Reason }, 11.5, ui.Regular, colors.Muted)
+												}),
+										},
+									}
+								},
+							},
+						},
+					}
+				},
+			},
+		},
+	}
+}

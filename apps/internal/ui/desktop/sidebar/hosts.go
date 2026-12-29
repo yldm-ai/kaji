@@ -1,0 +1,205 @@
+package sidebar
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
+	"github.com/yldm-ai/kaji/apps/internal/ui/sidebar"
+	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/locales"
+)
+
+// otherHostWorkspaces lists the workspaces of every other saved host under its name, which folds them and starts another one there; choosing a workspace switches hosts and opens it.
+func otherHostWorkspaces(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
+	// Grouped by status, the list shows the archived workspaces under Done and does not ask ShowArchived.
+	archived := func() bool { return app.ShowArchived.Get() && app.Shell.GroupingNow() != state.SidebarGroupStatus }
+	return core.Show{
+		When: func() bool { return len(app.OtherHosts(app.SidebarFilter.Get())) > 0 && !archived() },
+		Then: func(cx *core.Scope) core.Node {
+			hosts := sidebar.HoldHosts(cx, app, app.OtherHosts)
+			return core.View{
+				TestID: "sidebar-other-hosts",
+				Style:  core.Style{Gap: 2, Margin: core.Edges{Top: 12}},
+				Children: []core.Node{
+					core.EachFunc(hosts, func(h state.HostGroup) string { return h.ID }, sidebar.EqualHostGroup,
+						func(cx *core.Scope, item func() state.HostGroup, _ func() int) core.Node {
+							return otherHost(cx, app, item, onDismiss)
+						}),
+				},
+			}
+		},
+	}
+}
+
+// otherHost is one host's group: its name with a button for a new workspace there, then its workspaces.
+func otherHost(cx *core.Scope, app *state.AppState, item func() state.HostGroup, onDismiss func()) core.Node {
+	colors := ui.ColorsOf(cx)
+	id := item().ID
+	folded := func() bool { return app.Shell.HostFolded(id) }
+	empty := func() bool { return len(item().Workspaces) == 0 }
+	return core.View{
+		TestID: "sidebar-host-" + id,
+		Style:  core.Style{Gap: 2},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Top: 4, Right: 6}},
+				Children: []core.Node{
+					motion.Button{
+						TestID:    "sidebar-host-toggle-" + id,
+						LabelFunc: func() string { return sidebar.HostGroupLabel(cx, item()) },
+						Expanded:  func() bool { return !folded() },
+						Disabled:  empty,
+						OnPress:   func(core.PressEvent) { app.Shell.ToggleHost(id) },
+						Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(3, 6), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						StyleFunc: func() core.Style {
+							if item().Offline {
+								return core.Style{Opacity: core.Alpha(0.5)}
+							}
+							return core.Style{}
+						},
+						Children: []core.Node{
+							core.Show{
+								When: empty,
+								Then: func(*core.Scope) core.Node { return core.View{Style: core.Style{Width: core.Pt(12)}} },
+								Else: func(*core.Scope) core.Node {
+									return theme.IconOf(func() *core.SVG {
+										if folded() {
+											return lucide.ChevronRight()
+										}
+										return lucide.ChevronDown()
+									}, 12, colors.Faint)
+								},
+							},
+							shellkit.HostBadge(cx, "", func() string { return item().Name }, func() string { return item().Color }),
+							core.View{Style: core.Style{FlexGrow: 1}},
+							core.Show{When: func() bool { return folded() && !empty() }, Then: func(cx *core.Scope) core.Node {
+								return sidebar.StatusGlyph(cx, "sidebar-host-status-"+id, func() state.AttentionKind { return sidebar.HostGroupKind(app, item()) }, colors.Faint)
+							}},
+							core.Show{When: func() bool { return !empty() }, Then: func(*core.Scope) core.Node {
+								return core.Text{
+									ContentFunc: func() string { return strconv.Itoa(len(item().Workspaces)) },
+									Style:       core.Style{FontSize: 11, FontFamily: ui.Mono},
+									StyleFunc:   theme.Colored(colors.Faint),
+								}
+							}},
+						},
+					},
+					motion.IconButton{
+						TestID:    "sidebar-host-new-" + id,
+						Icon:      lucide.Plus,
+						LabelFunc: func() string { return locales.NewWorkspace(cx) + ", " + item().Name },
+						Disabled:  func() bool { return item().Offline },
+						OnPress: func() {
+							app.NewWorkspaceOnHost(id)
+							if onDismiss != nil {
+								onDismiss()
+							}
+						},
+					},
+				},
+			},
+			core.Show{When: func() bool { return !folded() }, Then: func(cx *core.Scope) core.Node {
+				return motion.Near[state.HostWorkspace, string]{Items: func() []state.HostWorkspace { return item().Workspaces }, Key: func(hw state.HostWorkspace) string { return hw.Workspace.ID }, Equal: sidebar.EqualHostWorkspace, Height: rowHeight, Gap: 2,
+					Row: func(cx *core.Scope, hw func() state.HostWorkspace) core.Node {
+						return otherHostRow(cx, app, hw, onDismiss)
+					}}
+			}},
+		},
+	}
+}
+
+func otherHostRow(cx *core.Scope, app *state.AppState, item func() state.HostWorkspace, onDismiss func()) core.Node {
+	colors := ui.ColorsOf(cx)
+	hw := item()
+	initial := "W"
+	if t := strings.TrimSpace(hw.Workspace.Title); t != "" {
+		initial = strings.ToUpper(string([]rune(t)[0]))
+	}
+	key := hw.Workspace.ProjectID
+	if key == "" {
+		key = hw.Workspace.Title
+	}
+	kind := func() state.AttentionKind { k, _ := app.HostWorkspaceAttention(item()); return k }
+	offline := func() bool { _, off := app.HostWorkspaceAttention(item()); return off }
+	row := motion.Button{
+		TestID: "host-ws-row-" + hw.HostID + "-" + hw.Workspace.ID,
+		LabelFunc: func() string {
+			label := item().Workspace.Title + ", " + item().HostName
+			if offline() {
+				label += ", " + locales.HostDisconnected(cx)
+			}
+			return label
+		},
+		OnPress: func(core.PressEvent) {
+			app.OpenHostWorkspace(item())
+			if onDismiss != nil {
+				onDismiss()
+			}
+		},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 8), CornerRadius: 8, MinWidth: core.Pt(0)},
+		StyleFunc: func() core.Style {
+			if offline() {
+				return core.Style{Opacity: core.Alpha(0.5)}
+			}
+			return core.Style{}
+		},
+		Children: []core.Node{
+			sidebar.StatusGlyph(cx, "host-ws-status-"+hw.HostID+"-"+hw.Workspace.ID, kind, colors.Faint),
+			core.View{
+				Style: core.Style{Width: core.Pt(22), Height: core.Pt(22), CornerRadius: 5, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: theme.IdentityFill(theme.DeriveIdentityName(key))},
+				Children: []core.Node{
+					core.Text{Content: initial, Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)}},
+				},
+			},
+			core.View{
+				Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 3},
+				Children: []core.Node{
+					core.Text{
+						ContentFunc: func() string { return item().Workspace.Title },
+						MaxLines:    1,
+						Style:       core.Style{FontSize: 13},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+					},
+					core.Show{
+						When: func() bool { return item().Workspace.Branch != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return core.Text{
+								ContentFunc: func() string { return item().Workspace.Branch },
+								MaxLines:    1,
+								Style:       core.Style{FontSize: 11, FlexShrink: core.Shrink(1)},
+								StyleFunc:   func() core.Style { return core.Style{Color: colors.Faint()} },
+							}
+						},
+					},
+				},
+			},
+		},
+	}
+	// A workspace of a host the local daemon is linked to can be mirrored into a checkout on this machine.
+	return core.Show{
+		When: func() bool { return app.Mirror.CanMirror(item().ServerID) },
+		Then: func(cx *core.Scope) core.Node {
+			return ui.ContextMenu{
+				Trigger: row,
+				Children: []core.Node{
+					motion.MenuItem{
+						TestID:   "host-ws-mirror-" + hw.HostID + "-" + hw.Workspace.ID,
+						TextFunc: func() string { return locales.WorkspaceMirrorAction(cx) },
+						Icon:     lucide.FolderSync,
+						OnSelect: func() {
+							w := item()
+							app.Mirror.Open(state.MirrorSource{ServerID: w.ServerID, HostName: w.HostName, Workspace: w.Workspace})
+						},
+					},
+				},
+			}
+		},
+		Else: func(cx *core.Scope) core.Node { return row },
+	}
+}

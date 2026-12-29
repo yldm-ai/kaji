@@ -8,7 +8,7 @@ The 3D world left Kaji for an app of its own. NSGo keeps the storage of an app u
 
 ## Decision
 
-- **The first start copies Kaji's storage** (`apps/kaji/studio/import_darwin.go`), before the app opens its own. It reads `storage.json` and the changes in `storage.log` beside it, as NSGo writes them, and changes nothing in Kaji's folder. Kaji may run meanwhile.
+- **The first start copies Kaji's storage** (`apps/studio/import_darwin.go`), before the app opens its own. It reads `storage.json` and the changes in `storage.log` beside it, as NSGo writes them, and changes nothing in Kaji's folder. Kaji may run meanwhile.
 - **Only an app without a storage imports**, so a later start never replaces what the user did in Studio.
 - **Entries that belong to one app stay behind**: NSGo's own, those of the daemon, the window's place, unsent drafts, and paired computers. The credentials of a paired computer are in the keychain under Kaji's ID, and a computer without them would only fail to connect.
 - **A failure is logged and Studio starts empty**, as it did.

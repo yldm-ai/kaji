@@ -23,4 +23,4 @@ Text selected in a file, an answer or a terminal goes into the message with Quot
 
 ## Verification
 
-- `TestTextOfAPageIsQuoted` in `apps/kaji/internal/ui/workspace`, for the desktop pane and the phone page.
+- `TestTextOfAPageIsQuoted` in `apps/internal/ui/workspace`, for the desktop pane and the phone page.

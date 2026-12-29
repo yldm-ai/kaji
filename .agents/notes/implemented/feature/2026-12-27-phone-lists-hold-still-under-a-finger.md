@@ -24,4 +24,4 @@ Control and Spaces sort themselves by what needs the user and by what changed la
 
 ## Verification
 
-- `TestControlHoldsItsOrderUnderAFinger` and `TestControlHoldsItsOrderJustAfterAScroll` in `apps/kaji/internal/ui/screens`, `TestPhoneSpacesHoldStillUnderAFinger` in `apps/kaji/internal/ui/sidebar`.
+- `TestControlHoldsItsOrderUnderAFinger` and `TestControlHoldsItsOrderJustAfterAScroll` in `apps/internal/ui/screens`, `TestPhoneSpacesHoldStillUnderAFinger` in `apps/internal/ui/sidebar`.

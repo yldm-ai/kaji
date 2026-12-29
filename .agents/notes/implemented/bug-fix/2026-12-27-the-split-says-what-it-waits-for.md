@@ -21,4 +21,4 @@ The last answer in the split can make the slot offer the next workspace that wai
 
 ## Verification
 
-`TestAttentionSlotCoversTheSplit` in `apps/kaji/internal/state` and the last part of the scenario `TestKajiMultiSessionSplit`.
+`TestAttentionSlotCoversTheSplit` in `apps/internal/state` and the last part of the scenario `TestKajiMultiSessionSplit`.
