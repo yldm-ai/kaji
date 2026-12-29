@@ -138,19 +138,30 @@ func StepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step, sub
 	}
 	title := func() string { return StepTitle(cx, step()) }
 	kind := core.Untracked(cx, step).Row().Item.Type
-	delta := func() (int, int) {
+	type lineCounts struct{ add, del int }
+	delta := core.NewMemo(cx, func() lineCounts {
 		d := detail()
 		if d.Writing != nil {
-			return d.Writing.Lines, 0
+			return lineCounts{add: d.Writing.Lines}
 		}
 		switch d.Type {
 		case protocol.ToolDetailEdit:
-			return chatview.LineDelta(d.OldString, d.NewString)
+			a, b := chatview.LineDelta(d.OldString, d.NewString)
+			return lineCounts{add: a, del: b}
 		case protocol.ToolDetailWrite:
-			return chatview.LineDelta("", reviewdata.NonEmpty(d.Content, d.NewString))
+			a, b := chatview.LineDelta("", reviewdata.NonEmpty(d.Content, d.NewString))
+			return lineCounts{add: a, del: b}
 		}
-		return 0, 0
+		return lineCounts{}
+	}).Get
+	type detailText struct {
+		text string
+		mono bool
 	}
+	stepDetail := core.NewMemo(cx, func() detailText {
+		text, mono := StepDetail(step())
+		return detailText{text: text, mono: mono}
+	}).Get
 	running := func() bool { return step().Row().Item.ToolStatus == protocol.ToolCallRunning }
 	icon := core.Show{When: running, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 17, LineWidth: 2, Tint: colors.Up} }, Else: func(*core.Scope) core.Node {
 		return theme.IconOf(func() *core.SVG { return stepIcon(step())() }, 20, func() core.Color {
@@ -171,14 +182,14 @@ func StepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step, sub
 	words := []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 10}, Children: []core.Node{
 			phone.Label(title, phone.TypeLabel.Merge(phone.Grow), colors.Text, lines),
-			PhoneCounts(cx, "", phone.TypeMono.Merge(core.Style{LineHeight: 22}), func() int { n, _ := delta(); return n }, func() int { _, n := delta(); return n }),
+			PhoneCounts(cx, "", phone.TypeMono.Merge(core.Style{LineHeight: 22}), func() int { return delta().add }, func() int { return delta().del }),
 		}},
-		core.Show{When: func() bool { text, _ := StepDetail(step()); return text != "" }, Then: func(*core.Scope) core.Node {
+		core.Show{When: func() bool { return stepDetail().text != "" }, Then: func(*core.Scope) core.Node {
 			style := phone.TypeMeta
-			if _, mono := StepDetail(core.Untracked(cx, step)); mono {
+			if core.Untracked(cx, stepDetail).mono {
 				style = phone.TypeMono.Merge(core.Style{LineHeight: 20})
 			}
-			return phone.Label(func() string { text, _ := StepDetail(step()); return text }, style, colors.Faint, 1)
+			return phone.Label(func() string { return stepDetail().text }, style, colors.Faint, 1)
 		}},
 	}
 	open := func() { openStep(app, core.Untracked(cx, step), subagent) }

@@ -96,7 +96,7 @@ func shareSessions(cx *core.Scope, app *state.AppState, query, picked *core.Sign
 		core.Show{When: func() bool { return len(rows()) == 0 }, Then: func(cx *core.Scope) core.Node {
 			return sheetPart(phone.Label(func() string { return locales.ShareNoSessions(cx) }, phone.TypeBody, colors.Muted, 0))
 		}},
-		core.Each(rows, func(a protocol.SessionSnapshot) string { return a.ID }, func(cx *core.Scope, a func() protocol.SessionSnapshot, _ func() int) core.Node {
+		core.EachFunc(rows, func(a protocol.SessionSnapshot) string { return a.ID }, state.EqualSessionSnapshot, func(cx *core.Scope, a func() protocol.SessionSnapshot, _ func() int) core.Node {
 			session := core.Untracked(cx, a)
 			return core.Group{
 				choiceRow(cx, "share-session-"+session.ID, theme.ProviderMark{Provider: session.Provider, Size: 20}, func() string { return a().Title }, func() string { return formdata.ShareWorkspaceTitle(app, a().WorkspaceID) }, phone.TypeMeta,

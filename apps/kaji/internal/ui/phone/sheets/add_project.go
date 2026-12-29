@@ -87,7 +87,7 @@ func projectSuggestions(cx *core.Scope, app *state.AppState, added func()) core.
 		core.Show{When: some, Then: func(cx *core.Scope) core.Node {
 			return core.Group{
 				phone.SectionHeader(cx, func() string { return locales.ShellSuggested(cx) }, nil),
-				core.Each(sh.ProjectSuggestions.Get, func(s protocol.ProjectSuggestion) string { return s.RootPath }, func(cx *core.Scope, s func() protocol.ProjectSuggestion, _ func() int) core.Node {
+				core.EachFunc(sh.ProjectSuggestions.Get, func(s protocol.ProjectSuggestion) string { return s.RootPath }, shellkit.EqualProjectSuggestion, func(cx *core.Scope, s func() protocol.ProjectSuggestion, _ func() int) core.Node {
 					folder := core.Untracked(cx, s)
 					return core.Group{checkRow(cx, "suggestion-check-"+folder.DisplayName, nil, func() string { return s().DisplayName }, func() string { return s().RootPath }, phone.TypeMono,
 						func() bool { return picks.Checked(s()) }, func(on bool) { picks.Check(folder.RootPath, on) }), phone.Hairline(cx, phone.Inset)}

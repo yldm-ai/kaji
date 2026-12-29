@@ -119,7 +119,7 @@ func historyCalendar(cx *core.Scope, h *state.UsageHistoryState) core.Node {
 	column := core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 2}
 	return core.View{TestID: "usage-history-calendar", Style: core.Style{Gap: 6}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
-			core.Each(months.Get, func(m historyMonth) string { return m.Start.Format(time.DateOnly) }, func(cx *core.Scope, month func() historyMonth, _ func() int) core.Node {
+			core.EachFunc(months.Get, func(m historyMonth) int64 { return m.Start.Unix() }, equalHistoryMonth, func(cx *core.Scope, month func() historyMonth, _ func() int) core.Node {
 				return core.View{
 					Style:     core.Style{FlexBasis: core.Pt(0), MinWidth: core.Pt(0)},
 					StyleFunc: func() core.Style { return core.Style{FlexGrow: float32(month().Weeks)} },
@@ -137,7 +137,7 @@ func historyCalendar(cx *core.Scope, h *state.UsageHistoryState) core.Node {
 			}),
 		}},
 		core.View{Style: core.Style{Direction: core.Row, Gap: 2}, Children: []core.Node{
-			core.Each(weeks.Get, historyWeek.key, func(cx *core.Scope, week func() historyWeek, _ func() int) core.Node {
+			core.EachFunc(weeks.Get, historyWeek.key, equalHistoryWeek, func(cx *core.Scope, week func() historyWeek, _ func() int) core.Node {
 				days := make([]core.Node, len(historyWeek{}))
 				for i := range days {
 					day := func() historyBar { return week()[i] }

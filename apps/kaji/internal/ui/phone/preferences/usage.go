@@ -3,6 +3,7 @@ package preferences
 import (
 	"cmp"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,8 +22,8 @@ const settingsUsageHigh = 80
 
 // SettingsResets is when a quota starts over: a time today, a weekday within the week, a date after it. It is empty while that is not known or past.
 func SettingsResets(cx *core.Scope, resetAt string, now time.Time) string {
-	at, err := time.Parse(time.RFC3339, resetAt)
-	if err != nil || !at.After(now) {
+	at, ok := usageview.ParseResetAt(resetAt)
+	if !ok || !at.After(now) {
 		return ""
 	}
 	at = at.In(now.Location())
@@ -76,7 +77,9 @@ func settingsUsageCard(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	})
 	app.KeepUsageFresh(cx, now)
-	tops := core.NewMemoFunc(cx, func() []state.PinnedUsageWindow { return settingsUsageTops(app, now.Get()) }, nil)
+	tops := core.NewMemoFunc(cx, func() []state.PinnedUsageWindow { return settingsUsageTops(app, now.Get()) }, func(a, b []state.PinnedUsageWindow) bool {
+		return slices.EqualFunc(a, b, usageview.EqualPinnedWindow)
+	})
 	label := func() string {
 		parts := []string{locales.NavUsage(cx)}
 		for _, t := range tops.Get() {
@@ -90,7 +93,7 @@ func settingsUsageCard(cx *core.Scope, app *state.AppState) core.Node {
 				phone.Label(func() string { return locales.NavUsage(cx) }, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Semibold, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
 				phone.Push(cx),
 			}},
-			core.Each(tops.Get, func(t state.PinnedUsageWindow) string { return t.Provider }, func(cx *core.Scope, item func() state.PinnedUsageWindow, _ func() int) core.Node {
+			core.EachFunc(tops.Get, func(t state.PinnedUsageWindow) string { return t.Provider }, usageview.EqualPinnedWindow, func(cx *core.Scope, item func() state.PinnedUsageWindow, _ func() int) core.Node {
 				pct := func() float64 { return usageview.Share(item().Metric, now.Get()) }
 				resets := func() string { return SettingsResets(cx, item().Metric.ResetAt, now.Get()) }
 				return core.View{TestID: "settings-usage-" + item().Provider, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(28)}, StyleFunc: func() core.Style { return usageview.KeptStyle(item().Snapshot) }, Children: []core.Node{
