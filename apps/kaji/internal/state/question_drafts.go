@@ -62,7 +62,7 @@ func (s *AppState) AttachQuestionFiles(sessionID, questionID, key string, files 
 		if f.Path == "" || !s.checkUploadSize(f.Path) {
 			continue
 		}
-		path := f.Path
+		path, open := f.Path, s.openAnswerOf(questionID)
 		go func() {
 			data, err := os.ReadFile(path)
 			s.Scope.Post(func() {
@@ -70,7 +70,7 @@ func (s *AppState) AttachQuestionFiles(sessionID, questionID, key string, files 
 					s.NotifyError(err.Error())
 					return
 				}
-				s.attachQuestionBytes(sessionID, questionID, key, filepath.Base(path), "", data)
+				s.attachQuestionBytes(open, sessionID, questionID, key, filepath.Base(path), "", data)
 			})
 		}()
 	}
@@ -80,7 +80,7 @@ func (s *AppState) AttachQuestionFiles(sessionID, questionID, key string, files 
 func (s *AppState) AttachQuestionPasted(sessionID, questionID, key string, p core.PasteEvent) {
 	for _, f := range p.Files {
 		if len(f.Data) > 0 {
-			s.attachQuestionBytes(sessionID, questionID, key, pastedFileName(f), f.MIME, f.Data)
+			s.attachQuestionBytes(s.openAnswerOf(questionID), sessionID, questionID, key, pastedFileName(f), f.MIME, f.Data)
 		}
 	}
 	var picked []core.File
@@ -345,8 +345,8 @@ func (s *AppState) DeclineQuestion(q protocol.SessionQuestionRequest) {
 	s.AnswerQuestion(protocol.QuestionAnswerRequest{SessionID: q.SessionID, QuestionID: q.ID, Feedback: strings.TrimSpace(a.Notes)})
 }
 
-// attachQuestionBytes uploads a file for one answer's draft, or keeps its data there for a session of another host.
-func (s *AppState) attachQuestionBytes(sessionID, questionID, key, name, mimeType string, data []byte) {
+// attachQuestionBytes uploads a file for one answer's draft, or keeps its data there for a session of another host. open is the question as it was when the user chose the file.
+func (s *AppState) attachQuestionBytes(open openAnswer, sessionID, questionID, key, name, mimeType string, data []byte) {
 	cl := s.Client()
 	var cwd string
 	for _, a := range s.Sessions.GetUntracked() {
@@ -404,8 +404,21 @@ func (s *AppState) attachQuestionBytes(sessionID, questionID, key, name, mimeTyp
 		if att.Type == "image" && len(data) <= 512*1024 {
 			att.Data = base64.StdEncoding.EncodeToString(data)
 		}
-		s.Scope.Post(func() { s.addQuestionAttachment(questionID, key, att) })
+		s.Scope.Post(func() { s.landQuestionFile(open, questionID, key, att) })
 	}()
+}
+
+// landQuestionFile puts a file that was uploaded for question open into the draft of its answer. When the question is gone by then, or its answer on the way without the file, the file goes to the session's message box.
+func (s *AppState) landQuestionFile(open openAnswer, questionID, key string, att protocol.SessionAttachment) {
+	if open.question.ID != "" && open.host == s.ActiveHostID.GetUntracked() {
+		a := s.sessionUntracked(open.sessionID)
+		if s.answering[questionID] || a != nil && asked(*a, questionID) < 0 {
+			s.bringBack(open, ComposerDraftEntry{Attachments: []protocol.SessionAttachment{att}})
+			return
+		}
+	}
+	s.keepOpenAnswer(open)
+	s.addQuestionAttachment(questionID, key, att)
 }
 
 // addQuestionAttachment puts an uploaded file into the draft of one answer, in place of one of the same path.

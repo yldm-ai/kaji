@@ -53,7 +53,7 @@ func equalBot(a, b protocol.Bot) bool {
 }
 
 func equalBotGroup(a, b protocol.BotGroup) bool {
-	return a.ID == b.ID &&
+	return a.ID == b.ID && a.ProjectKey() == b.ProjectKey() &&
 		a.Name == b.Name &&
 		a.Description == b.Description &&
 		slices.Equal(a.MemberBotIDs, b.MemberBotIDs) &&

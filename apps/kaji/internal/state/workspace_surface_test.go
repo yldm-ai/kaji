@@ -25,8 +25,10 @@ import (
 // surfaceDaemon is a relay.Transport to a daemon with two worktrees of one repository, /a and /b, /empty, where there is nothing, /folder, which holds the repositories api and web, and /plain, a folder without git until it is made a repository, that fails or keeps back the requests it is told to.
 type surfaceDaemon struct {
 	toClient chan []byte
-	done     chan struct{}
-	once     sync.Once
+	// frames are the answers to file uploads.
+	frames chan []byte
+	done   chan struct{}
+	once   sync.Once
 
 	mu    sync.Mutex
 	fails map[string]string
@@ -42,13 +44,15 @@ type surfaceDaemon struct {
 	attached []string
 	// replies answer requests of the kinds this daemon has no answer of its own for, as they are when the request arrives.
 	replies map[string]any
-	started        bool                // /plain is a repository
+	started bool // /plain is a repository
 }
 
 func (d *surfaceDaemon) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
 	select {
 	case b := <-d.toClient:
 		return websocket.MessageText, b, nil
+	case b := <-d.frames:
+		return websocket.MessageBinary, b, nil
 	case <-d.done:
 		return 0, nil, errors.New("closed")
 	case <-ctx.Done():
@@ -61,6 +65,34 @@ func (d *surfaceDaemon) Close(websocket.StatusCode, string) error {
 	return nil
 }
 
+// surfaceUpload is the kind of a file upload for times and hold.
+const surfaceUpload = "upload"
+
+// takeUpload confirms an upload once all of the file has come.
+func (d *surfaceDaemon) takeUpload(data []byte) {
+	f, err := protocol.DecodeFileTransferFrame(data)
+	if err != nil || f.Opcode != protocol.FileOpEnd {
+		return
+	}
+	d.mu.Lock()
+	d.asked[surfaceUpload]++
+	held := d.held[surfaceUpload]
+	d.mu.Unlock()
+	go func() {
+		if held != nil {
+			select {
+			case <-held:
+			case <-d.done:
+				return
+			}
+		}
+		select {
+		case d.frames <- protocol.EncodeFileTransferFrame(protocol.FileOpEnd, f.StreamID, nil):
+		case <-d.done:
+		}
+	}()
+}
+
 func (d *surfaceDaemon) send(kind protocol.EnvelopeType, payload any) {
 	raw, _ := json.Marshal(payload)
 	b, _ := json.Marshal(protocol.Envelope{Type: kind, Payload: raw})
@@ -70,7 +102,11 @@ func (d *surfaceDaemon) send(kind protocol.EnvelopeType, payload any) {
 	}
 }
 
-func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data []byte) error {
+func (d *surfaceDaemon) Write(_ context.Context, kind websocket.MessageType, data []byte) error {
+	if kind == websocket.MessageBinary {
+		d.takeUpload(data)
+		return nil
+	}
 	var env protocol.Envelope
 	if json.Unmarshal(data, &env) != nil {
 		return nil
@@ -322,7 +358,7 @@ var surfaceReads = []string{protocol.MsgFileListReq, protocol.MsgCheckoutStatusR
 
 func startSurfaceApp(t *testing.T) (*nsgotest.App, *AppState, *surfaceDaemon) {
 	t.Helper()
-	d := &surfaceDaemon{toClient: make(chan []byte, 64), done: make(chan struct{}), fails: map[string]string{}, held: map[string]chan struct{}{}, asked: map[string]int{}, files: map[string]string{}, watched: map[string]string{}, prompts: map[string][]string{}, replies: map[string]any{}}
+	d := &surfaceDaemon{toClient: make(chan []byte, 64), frames: make(chan []byte), done: make(chan struct{}), fails: map[string]string{}, held: map[string]chan struct{}{}, asked: map[string]int{}, files: map[string]string{}, watched: map[string]string{}, prompts: map[string][]string{}, replies: map[string]any{}}
 	var s *AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		// Without a URL the app would connect to the daemon that runs on this machine.
