@@ -513,7 +513,7 @@ func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
 				}
 				return
 			case err != nil:
-				s.NotifySpeechError(err)
+				s.NotifySpeechError(err, text)
 			}
 			draft.end(err)
 		},
