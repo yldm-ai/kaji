@@ -100,6 +100,7 @@ kaji bot chats   # chats in Telegram, Discord and other services that the bots m
 kaji bot write <chat> "<message>" --file report.pdf   # only when the user asked for it
 kaji bot chat-set <chat-or-connector> --project <project> --prompt "<instructions>"   # only when the user asked for it: outsiders then ask in that folder; --own-folder keeps a connector out of all projects
 kaji deploy targets | plan <target> | status <target> | releases <target> | logs <target> --since 10m   # apply, rollback and destroy are for a person
+kaji video <file> [--at 83.5,12:40] [--from 10:00 --to 12:00]   # reads a video or a recording: what is said and when, and sheets of pictures with their times to look at; --at for single large ones. A long one takes minutes, so run it in the background
 kaji workflow ls | apply <file.yaml> | run <id> | runs | cancel <run-id> | approve <run-id> --choice <id> | resume <id>
 kaji skill status | install | uninstall
 ```

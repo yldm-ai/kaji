@@ -453,8 +453,8 @@ func peakAbs(samples []int16) int {
 	return peak
 }
 
-// encodeWAV16 wraps 16-bit mono PCM samples in a RIFF/WAVE container.
-func encodeWAV16(samples []int16, sampleRate int) []byte {
+// EncodeWAV16 wraps 16-bit mono PCM samples in a RIFF/WAVE container.
+func EncodeWAV16(samples []int16, sampleRate int) []byte {
 	dataSize := len(samples) * 2
 	out := make([]byte, 44+dataSize)
 	copy(out[0:4], "RIFF")

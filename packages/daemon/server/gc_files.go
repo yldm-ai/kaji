@@ -50,7 +50,7 @@ func collectFiles(ctx context.Context, home string, cfg protocol.GCConfig, dryRu
 }
 
 func collectCache(ctx context.Context, dir string, limit, free int64, dryRun bool) ([]protocol.GCItem, error) {
-	res, err := gc.PruneCache(ctx, dir, limit, free, time.Now(), dryRun)
+	res, err := gc.PruneCache(ctx, dir, limit, free, time.Now(), func() bool { return gc.Building(ctx) }, dryRun)
 	if res.Files == 0 {
 		return nil, err
 	}

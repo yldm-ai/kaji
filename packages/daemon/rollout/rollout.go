@@ -392,10 +392,19 @@ func (r *Runner) start(ctx context.Context) error {
 	} else {
 		r.Log("building %s", short(commit))
 		build, err = r.Build(ctx, commit)
+		// Only a watch comes back to the commit.
+		for !r.watching && noRoom(err) && ctx.Err() == nil {
+			build, err = r.Build(ctx, commit)
+		}
 	}
 	r.prepared = nil
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if noRoom(err) {
+		// The commit stays pending, or gives way to a newer one.
+		r.waits = true
+		return nil
 	}
 	if err != nil {
 		r.state.Pending = nil
@@ -443,6 +452,10 @@ func (r *Runner) resume(ctx context.Context) error {
 	build, err := r.Build(ctx, r.state.Rollout.Commit)
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if noRoom(err) {
+		r.waits = true
+		return nil
 	}
 	if err != nil {
 		return r.fail(r.state.Rollout, "build: "+err.Error(), nil)
@@ -653,7 +666,9 @@ func (r *Runner) buildNext(ctx, watch context.Context, current string) preparedN
 					if ctx.Err() != nil {
 						return preparedNext{}
 					}
-					return preparedNext{build: &preparedBuild{commit: head, build: build, err: err}, pending: next}
+					if !noRoom(err) {
+						return preparedNext{build: &preparedBuild{commit: head, build: build, err: err}, pending: next}
+					}
 				}
 			}
 		}

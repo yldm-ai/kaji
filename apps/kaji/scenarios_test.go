@@ -260,6 +260,7 @@ func TestRemoteDesktopEncoderFails(t *testing.T)     { hosts.RemoteDesktopEncode
 func TestRemoteDesktopShowsDevice(t *testing.T)      { hosts.RemoteDesktopShowsDevice(t) }
 func TestRemoteDesktopStartsSimulators(t *testing.T) { hosts.RemoteDesktopStartsSimulators(t) }
 func TestRemoteDesktopShowsWindows(t *testing.T)     { hosts.RemoteDesktopShowsWindows(t) }
+func TestRemoteDesktopPicksComputer(t *testing.T)    { hosts.RemoteDesktopPicksComputer(t) }
 func TestRemoteDesktopSettingsSwitch(t *testing.T)   { hosts.RemoteDesktopSettingsSwitch(t) }
 func TestRemoteDesktopGrants(t *testing.T)           { hosts.RemoteDesktopGrants(t) }
 func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
@@ -268,7 +269,7 @@ func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
 func TestRemoteDesktopTransfers(t *testing.T)              { hosts.RemoteDesktopTransfers(t) }
 func TestRemoteDesktopUnlockCard(t *testing.T)             { hosts.RemoteDesktopUnlockCard(t) }
 func TestRemoteDesktopUnlock(t *testing.T)                 { hosts.RemoteDesktopUnlock(t) }
-func TestRemoteDesktopLocksAgainSetting(t *testing.T)     { hosts.RemoteDesktopLocksAgainSetting(t) }
+func TestRemoteDesktopLocksAgainSetting(t *testing.T)      { hosts.RemoteDesktopLocksAgainSetting(t) }
 func TestRemoteDesktopNoScreenSharing(t *testing.T)        { hosts.RemoteDesktopNoScreenSharing(t) }
 func TestRemoteDesktopVideoFromPhone(t *testing.T)         { hosts.RemoteDesktopVideoFromPhone(t) }
 func TestRemoteDesktopKeepsThePhoneOn(t *testing.T)        { hosts.RemoteDesktopKeepsThePhoneOn(t) }
@@ -523,7 +524,7 @@ func TestKajiPhoneSwarm(t *testing.T)                    { sessions.PhoneSwarm(t
 
 func TestKajiTurnEnds(t *testing.T) { chat.TurnEnds(t) }
 
-func TestKajiMarkAllRead(t *testing.T) { navigation.MarkAllRead(t) }
+func TestKajiMarkAllRead(t *testing.T)          { navigation.MarkAllRead(t) }
 func TestKajiAttentionInboxSnooze(t *testing.T) { navigation.AttentionInboxSnooze(t) }
 
 func TestKajiTypingGoesToTheComposer(t *testing.T)    { chat.TypingGoesToTheComposer(t) }

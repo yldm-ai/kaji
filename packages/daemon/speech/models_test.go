@@ -280,7 +280,7 @@ func TestServiceStreamsSegmentsToOpenAICompatibleEndpoint(t *testing.T) {
 	}
 
 	// One-shot transcription honours the per-request site and language.
-	wav := encodeWAV16(tone(1600, 0.5), 16000)
+	wav := EncodeWAV16(tone(1600, 0.5), 16000)
 	out, err := s.Transcribe(context.Background(), protocol.SpeechTranscribeRequest{AudioBase64: base64.StdEncoding.EncodeToString(wav), Language: "es"})
 	if err != nil || out.Text != "hello world" || gotLang != "es" {
 		t.Fatalf("transcribe = %+v, %v, lang=%q", out, err, gotLang)

@@ -28,6 +28,10 @@ const (
 	reopenShare = 0.5
 	// reopenDisk is the same for the free disk space, as a factor of the minimum.
 	reopenDisk = 1.2
+	// reopenSessions bounds reopenPercent for the memory of a machine at work: with room for so many sessions it is clear, however small a share of its memory that is.
+	reopenSessions = 2
+	// idleSessionShare is how much of the memory a session is expected to take must be free for the first one on a machine. The expectation is generous, and nothing else would ever free the rest there.
+	idleSessionShare = 0.5
 	// reservationTTL ends a reservation nobody used, for example because the host that asked for it went away.
 	reservationTTL = 2 * time.Minute
 )
@@ -292,7 +296,15 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 		if s := v / limit; s > l.Score {
 			l.Score = s
 		}
-		memory = updateClosed(&g.closedMemory, v >= limit, v <= reopenAt(limit))
+		reopen := reopenAt(limit)
+		if l.Running+l.Reserved == 0 {
+			// The margin keeps sessions that come and go from opening and closing the machine. Without any, it would only wait for memory that other programs may hold for days.
+			reopen = limit
+		} else if r.MemoryTotal > 0 {
+			room := 100 * reopenSessions * caps.SessionMemoryGB / (float64(r.MemoryTotal) / (1 << 30))
+			reopen = max(reopen, limit-room)
+		}
+		memory = updateClosed(&g.closedMemory, v >= limit, v <= reopen)
 	}
 
 	disk := false
@@ -348,7 +360,11 @@ func freeSlots(l *protocol.HostLoad, memoryTotal uint64) int {
 	}
 	if l.MemoryPercent != nil && memoryTotal > 0 {
 		gb := float64(memoryTotal) / (1 << 30) * (float64(l.Caps.MaxMemoryPercent) - *l.MemoryPercent) / 100
-		free = min(free, gb/l.Caps.SessionMemoryGB-reserved)
+		sessions := gb / l.Caps.SessionMemoryGB
+		if l.Running+l.Reserved == 0 && sessions >= idleSessionShare {
+			sessions = max(sessions, 1)
+		}
+		free = min(free, sessions-reserved)
 	}
 	if l.DiskFree != nil {
 		gb := float64(*l.DiskFree)/(1<<30) - float64(l.Caps.MinFreeDiskGB)

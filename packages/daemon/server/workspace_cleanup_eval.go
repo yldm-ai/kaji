@@ -51,6 +51,8 @@ type cleanupMode struct {
 	// gc is garbage collection: of the rules only the merged one counts, and the worktrees of workspaces that were archived archivedDays ago go as well, 0 for none.
 	gc           bool
 	archivedDays int
+	// lowDisk is garbage collection on a disk that is short of space, where an archived workspace only waits for cleanupGrace.
+	lowDisk bool
 }
 
 type cleanupVerdict struct {
@@ -77,7 +79,7 @@ func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, sour
 	}
 	v := matchCleanupRule(in, rules, now)
 	if mode.gc {
-		v = matchGC(in, rules, mode.archivedDays, now)
+		v = matchGC(in, rules, mode, now)
 	}
 	if v.action == protocol.CleanupKeep {
 		if !mode.manual {
@@ -184,15 +186,15 @@ func mergedMatches(in cleanupInput) bool {
 	return !before && (in.ws.AutoArchivedPRURL == "" || in.ws.AutoArchivedPRURL != in.git.PRURL)
 }
 
-// matchGC is the rule of garbage collection: the pull request was merged, or the workspace was archived days ago.
-func matchGC(in cleanupInput, rules protocol.WorkspaceCleanupRules, days int, now time.Time) cleanupVerdict {
+// matchGC is the rule of garbage collection: the pull request was merged, or the workspace was archived days ago. A low disk does not wait for these days: every protection of the work in the worktree applies all the same, and the branch stays unless its work landed.
+func matchGC(in cleanupInput, rules protocol.WorkspaceCleanupRules, mode cleanupMode, now time.Time) cleanupVerdict {
 	if rules.Merged && mergedMatches(in) {
 		return cleanupVerdict{action: protocol.CleanupDelete, reason: protocol.CleanupReasonMerged}
 	}
-	if !in.ws.Archived || days == 0 {
+	if !in.ws.Archived || mode.archivedDays == 0 {
 		return cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepNoRule}
 	}
-	if left := idleDaysLeft(in, days, now); left > 0 {
+	if left := idleDaysLeft(in, mode.archivedDays, now); left > 0 && !mode.lowDisk {
 		return cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepWaiting, daysLeft: left}
 	}
 	return cleanupVerdict{action: protocol.CleanupDelete, reason: protocol.CleanupReasonArchived}

@@ -35,7 +35,7 @@ func (s *Service) TranscribeMessage(ctx context.Context, audio []byte, mimeType 
 		if err != nil {
 			return "", fmt.Errorf("read the voice message: %w", err)
 		}
-		audio, mimeType = encodeWAV16(samples, messageRate), "audio/wav"
+		audio, mimeType = EncodeWAV16(samples, messageRate), "audio/wav"
 	}
 	return s.transcribeAudio(ctx, plan, audio, mimeType, messageWait)
 }

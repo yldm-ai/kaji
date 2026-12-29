@@ -21,6 +21,12 @@ import (
 // CacheGrace keeps the cache entries that a build may be using, on a low disk too. Go marks an entry as used at most once an hour, so one that a build has just read can look an hour old, and a long build reads it again much later. With 30 minutes on a low disk a release lost the standard library while it compiled.
 const CacheGrace = 2 * time.Hour
 
+// QuietGrace takes the place of CacheGrace on a low disk while no build runs, since nothing can be about to read an older entry then.
+const QuietGrace = 10 * time.Minute
+
+// buildingRecheck is how old the answer that no build runs may be while entries younger than CacheGrace go.
+var buildingRecheck = 250 * time.Millisecond
+
 // ageStep is how finely entries are told apart by age.
 const ageStep = 5 * time.Minute
 
@@ -93,8 +99,8 @@ type CacheResult struct {
 	Short int64
 }
 
-// PruneCache removes the entries of the Go build cache in dir that were not used for the longest time, until it holds at most limit bytes and at least free bytes went. Entries used within CacheGrace stay, even if the cache then remains larger or the disk low. It only touches files that are named like cache entries, so a directory that is no cache loses nothing. An entry that is missing is built again.
-func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Time, dryRun bool) (CacheResult, error) {
+// PruneCache removes the entries of the Go build cache in dir that were not used for the longest time, until it holds at most limit bytes and at least free bytes went. Entries used within CacheGrace stay, even if the cache then remains larger or the disk low. When free is asked for and building says that no build runs, only those used within QuietGrace do, until a build starts; a nil building counts as one that runs. It only touches files that are named like cache entries, so a directory that is no cache loses nothing. An entry that is missing is built again.
+func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Time, building func() bool, dryRun bool) (CacheResult, error) {
 	var res CacheResult
 	// Bytes by age in steps. A cache can have millions of entries, so they are not kept.
 	ages := map[int]int64{}
@@ -110,9 +116,14 @@ func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 	if goal <= 0 {
 		return res, nil
 	}
+	grace := CacheGrace
+	if free > 0 && building != nil && !building() {
+		grace = QuietGrace
+	}
+	asked := time.Now()
 	cutoff, found := -1, int64(0)
 	for _, age := range slices.Backward(slices.Sorted(maps.Keys(ages))) {
-		if age < int(CacheGrace/ageStep) || found >= goal {
+		if age < int(grace/ageStep) || found >= goal {
 			break
 		}
 		cutoff, found = age, found+ages[age]
@@ -123,8 +134,21 @@ func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 	}
 	var errs []error
 	err = walkCache(ctx, dir, func(path string, info fs.FileInfo, size int64) error {
-		if ageSteps(info, now) < cutoff {
+		age := ageSteps(info, now)
+		if age < cutoff {
 			return nil
+		}
+		if age < int(CacheGrace/ageStep) {
+			if grace == QuietGrace && !dryRun && time.Since(asked) > buildingRecheck {
+				if building() {
+					grace = CacheGrace
+				}
+				asked = time.Now()
+			}
+			if grace == CacheGrace {
+				res.Short += size
+				return nil
+			}
 		}
 		if !dryRun {
 			// An executable is a directory.
