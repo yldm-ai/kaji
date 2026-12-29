@@ -4,13 +4,13 @@ id: ai.yldm.kaji
 # The App Store's version, of three numbers and apart from the desktop's. Raise it by hand for a big release, here and in store/listing.yaml. A small one raises only the build number, the number of commits (.github/scripts/phone-version.sh).
 version: 0.2.3
 
-# iOS rounds Icon.png itself and shows transparent corners black, so it is full bleed (../assets/wings/ice-ios.svg). Android's layers come from ice-android.svg and ice-android-mono.svg.
+# iOS rounds Icon.png itself and shows transparent corners black, so it is full bleed (../internal/assets/wings/ice-ios.svg). Android's layers come from ice-android.svg and ice-android-mono.svg.
 icon:
-  png: ../assets/Icon.png
+  png: ../internal/assets/Icon.png
   android:
-    foreground: ../assets/IconForeground.png
+    foreground: ../internal/assets/IconForeground.png
     background: "#E3F1FD"
-    monochrome: ../assets/IconMonochrome.png
+    monochrome: ../internal/assets/IconMonochrome.png
 
 build:
   output: dist
@@ -21,10 +21,10 @@ build:
 launch_screen:
   background: "#161412"
 
-resources: [../resources]
+resources: [../internal/resources]
 
 i18n:
-  dir: ../locales
+  dir: ../internal/locales
   source: en
   coverage: off
 

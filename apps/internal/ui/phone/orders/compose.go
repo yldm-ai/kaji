@@ -16,8 +16,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/portraits"
 	companydata "github.com/yldm-ai/kaji/apps/internal/ui/screens/company"
 
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

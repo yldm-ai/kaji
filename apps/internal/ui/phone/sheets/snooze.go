@@ -9,10 +9,10 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	formdata "github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // TimeSheet is timeDialog on a phone: a month as wide as the sheet, and the time under it.

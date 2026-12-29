@@ -7,9 +7,9 @@ import (
 	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // settingsTerminal is how terminals look on this computer, which another terminal app's config can fill in.

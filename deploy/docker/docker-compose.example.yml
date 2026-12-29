@@ -1,7 +1,7 @@
 # Minimal Kaji daemon + web UI deployment.
 #
-#   docker build -f docker/Dockerfile -t kaji .
-#   cp docker/docker-compose.example.yml docker-compose.yml && docker compose up -d
+#   docker build -f deploy/docker/Dockerfile -t kaji .
+#   cp deploy/docker/docker-compose.example.yml docker-compose.yml && docker compose up -d
 #
 # Open http://localhost:6767. The web UI connects back to the daemon at the same origin; static files load without a password, the API and WebSocket require KAJI_PASSWORD. Change it before exposing the port.
 #

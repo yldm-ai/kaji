@@ -3,9 +3,9 @@
 # Kaji daemon with its bundled web UI, for servers, VMs, NAS and homelab boxes.
 #
 # Build from the repository root.:
-#   docker build -f docker/Dockerfile -t kaji .
+#   docker build -f deploy/docker/Dockerfile -t kaji .
 #
-# The daemon runs as the non-root `kaji` user on 0.0.0.0:6767 and serves the web UI at that origin. Set KAJI_PASSWORD for any published port. Agent CLIs are not included: add them in a derived image (see docker/Dockerfile.agents.example).
+# The daemon runs as the non-root `kaji` user on 0.0.0.0:6767 and serves the web UI at that origin. Set KAJI_PASSWORD for any published port. Agent CLIs are not included: add them in a derived image (see deploy/docker/Dockerfile.agents.example).
 
 ARG GO_IMAGE=golang:1.27-bookworm
 ARG BASE_IMAGE=debian:bookworm-slim
@@ -85,7 +85,7 @@ RUN set -eux; \
     chown -R kaji:kaji /home/kaji /workspace
 
 COPY --from=daemon /out/kaji /usr/local/bin/kaji
-COPY docker/entrypoint.sh /usr/local/bin/kaji-docker-entrypoint
+COPY deploy/docker/entrypoint.sh /usr/local/bin/kaji-docker-entrypoint
 RUN chmod +x /usr/local/bin/kaji-docker-entrypoint
 
 WORKDIR /workspace

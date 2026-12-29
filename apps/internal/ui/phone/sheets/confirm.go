@@ -6,10 +6,10 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // whileOpen follows value only while a sheet is open. Closing one clears what it was about, and the sheet would empty and shrink as it slides away.

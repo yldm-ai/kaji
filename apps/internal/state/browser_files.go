@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 )
 

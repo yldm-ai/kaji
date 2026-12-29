@@ -51,8 +51,8 @@ func clients(t *testing.T) []client {
 		if len(project.Build.Targets) == 0 {
 			t.Errorf("%s names no build targets, so nothing is checked for it", path)
 		}
-		if !slices.Contains(project.Resources, "../resources") {
-			t.Errorf("%s does not list ../resources, so the notifications of the client have no sounds", path)
+		if !slices.Contains(project.Resources, "../internal/resources") {
+			t.Errorf("%s does not list ../internal/resources, so the notifications of the client have no sounds", path)
 		}
 		out = append(out, client{filepath.Dir(path), project.Build.Targets})
 	}

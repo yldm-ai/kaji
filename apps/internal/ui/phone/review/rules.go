@@ -2,10 +2,10 @@ package review
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace/reviewdata"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // RuleSheet is RuleDialog on a phone.

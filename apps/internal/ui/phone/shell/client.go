@@ -3,13 +3,13 @@ package shell
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone/navigation"
 	orderui "github.com/yldm-ai/kaji/apps/internal/ui/phone/orders"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone/pages"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone/spaces"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // Client is what sets an app for phones and tablets apart from the others.

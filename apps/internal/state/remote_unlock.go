@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 )
 
 // RemoteUnlock is a locked computer's question for an account that may unlock it.

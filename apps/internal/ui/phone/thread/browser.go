@@ -5,11 +5,11 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace/reviewdata"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // phoneBrowser shows the workspace's web pages, and until one is open what runs that could be. It is for looking at what the sessions built: the profiles, the developer tools and picking an element belong to the desktop.

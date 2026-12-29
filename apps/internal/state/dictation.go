@@ -8,7 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 )
 
 // dictationDraft is the composer draft one recording writes into. The user may go on editing it meanwhile: their version wins, and what is recognized after that goes behind it.

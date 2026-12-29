@@ -10,10 +10,10 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/yldm-ai/kaji/apps/internal/localdaemon"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // SettingsLocalDaemon reports whether this app can run a daemon of its own (tracked), which the rows for its service, command-line tool, quitting and updates are about.

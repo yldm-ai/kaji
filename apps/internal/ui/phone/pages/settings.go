@@ -7,13 +7,13 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/pet"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
 	prefsui "github.com/yldm-ai/kaji/apps/internal/ui/phone/preferences"
 	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // PhoneSettings is the settings list: the computers, what the sessions use, the computer's own pages and settings, then the app's. Search finds a single setting in any of them.
