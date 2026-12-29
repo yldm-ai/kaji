@@ -10,7 +10,7 @@ A prompt can wait in a session's queue for the end of a restart hold or for the 
 
 `resumeHeld` (`packages/daemon/session/restart_hold.go`) and `resumeAutomation` (`packages/daemon/session/day_budget.go`) skip an archived session and leave in place what says that it waits: the row in `restart_held_sessions`, or the stop of kind `protocol.LimitDay`. The prompt stays in the queue.
 
-When `Manager.archive` brings a session back, `resumeUnarchived` starts what still waits, unless the hold or the used-up budget is still in effect. Then their end starts it as usual. A new way to start queued prompts later must skip archived sessions too, and must be taken up in `resumeUnarchived`.
+When `Manager.archive` or `Manager.Reload` brings a session back, `resumeUnarchived` starts what still waits, unless the hold or the used-up budget is still in effect. Then their end starts it as usual. A new way to start queued prompts later must skip archived sessions too, and must be taken up in `resumeUnarchived`.
 
 ## Alternatives considered
 
@@ -25,4 +25,4 @@ When `Manager.archive` brings a session back, `resumeUnarchived` starts what sti
 
 ## Verification
 
-`TestRestartHoldStartsNothingInAnArchivedSession`, `TestRestartHoldOutlivesAnUndoneArchive` and `TestTheNextDayLeavesArchivedSessionsAlone` in `packages/daemon/session`.
+`TestRestartHoldStartsNothingInAnArchivedSession`, `TestReloadOfAnArchivedSessionStartsTheHeldPrompt`, `TestRestartHoldOutlivesAnUndoneArchive` and `TestTheNextDayLeavesArchivedSessionsAlone` in `packages/daemon/session`.

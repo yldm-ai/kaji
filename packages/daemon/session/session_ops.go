@@ -30,7 +30,8 @@ func (m *Manager) Reload(ctx context.Context, sessionID string) (protocol.Sessio
 	}
 
 	la.mu.Lock()
-	if la.snap.Archived {
+	back := la.snap.Archived
+	if back {
 		la.snap.Finish = &protocol.SessionFinish{At: time.Now().UTC(), Restored: true}
 	}
 	la.snap.Archived = false
@@ -68,6 +69,11 @@ func (m *Manager) Reload(ctx context.Context, sessionID string) (protocol.Sessio
 	}
 
 	m.broadcastUpdate(saved)
+	if back {
+		m.archiveSideChats(saved)
+		m.resumeUnarchived(sessionID)
+		saved, _ = m.Get(sessionID)
+	}
 	return saved, size, nil
 }
 
