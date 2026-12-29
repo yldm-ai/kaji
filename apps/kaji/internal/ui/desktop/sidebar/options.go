@@ -48,6 +48,16 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 	persisted := func(p *core.Persisted[bool]) func() {
 		return func() { _ = p.Set(!p.GetUntracked()) }
 	}
+	var grouping core.Node = core.Group{}
+	if !app.Workbench() {
+		grouping = core.Group{
+			group(state.SidebarGroupStatus, "sidebar-group-status", func() string { return locales.ShellGroupByStatus(cx) }),
+			group(state.SidebarGroupProject, "sidebar-group-project", func() string { return locales.ShellGroupByProject(cx) }),
+			group(state.SidebarGroupTimeline, "sidebar-group-timeline", func() string { return locales.ShellGroupByTime(cx) }),
+			group(state.SidebarGroupTopic, "sidebar-group-topic", func() string { return locales.ShellGroupByTopic(cx) }),
+			ui.MenuSeparator{},
+		}
+	}
 	return motion.Menu{
 		TestID:       "sidebar-options",
 		LabelFunc:    func() string { return locales.ShellSidebarView(cx) },
@@ -55,13 +65,9 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		Face:         face,
 		Children: []core.Node{
-			group(state.SidebarGroupStatus, "sidebar-group-status", func() string { return locales.ShellGroupByStatus(cx) }),
-			group(state.SidebarGroupProject, "sidebar-group-project", func() string { return locales.ShellGroupByProject(cx) }),
-			group(state.SidebarGroupTimeline, "sidebar-group-timeline", func() string { return locales.ShellGroupByTime(cx) }),
-			group(state.SidebarGroupTopic, "sidebar-group-topic", func() string { return locales.ShellGroupByTopic(cx) }),
+			grouping,
 			core.Show{When: func() bool { return sh.GroupingNow() == state.SidebarGroupTopic }, Then: func(cx *core.Scope) core.Node {
 				return core.Group{
-					ui.MenuSeparator{},
 					core.Show{When: app.Topics.MaySwitch, Then: func(cx *core.Scope) core.Node {
 						return toggle("sidebar-topics-automatic", func() string { return locales.TopicAutomatic(cx) }, app.Topics.On, func() { app.Topics.SetOn(cx, !core.Untracked(cx, app.Topics.On)) })
 					}},
@@ -72,9 +78,9 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 						Disabled: func() bool { return !app.Topics.On() || app.Topics.Sorting() },
 						OnSelect: func() { app.Topics.Sort(true) },
 					},
+					ui.MenuSeparator{},
 				}
 			}},
-			ui.MenuSeparator{},
 			toggle("sidebar-show-filter", func() string { return locales.SidebarShowFilter(cx) }, func() bool { return filterShown.Get() || app.SidebarFilter.Get() != "" }, func() {
 				if filterShown.GetUntracked() || app.SidebarFilter.GetUntracked() != "" {
 					filterShown.Set(false)
@@ -129,16 +135,18 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 					return core.Group{
 						toggle("sidebar-active-first", func() string { return locales.SidebarActiveFirst(cx) }, app.SidebarActiveFirst.Get, func() { app.SidebarActiveFirst.Update(func(v bool) bool { return !v }) }),
 						toggle("sidebar-nested", func() string { return locales.SidebarNested(cx) }, sh.SidebarNested.Get, persisted(sh.SidebarNested)),
-						motion.MenuItem{
-							TestID: "sidebar-fold-projects",
-							TextFunc: func() string {
-								if sh.ProjectsFolded() {
-									return locales.SidebarExpandProjects(cx)
-								}
-								return locales.SidebarCollapseProjects(cx)
-							},
-							OnSelect: func() { sh.FoldProjects(!core.Untracked(cx, sh.ProjectsFolded)) },
-						},
+						core.Show{When: func() bool { return !app.Workbench() }, Then: func(cx *core.Scope) core.Node {
+							return motion.MenuItem{
+								TestID: "sidebar-fold-projects",
+								TextFunc: func() string {
+									if sh.ProjectsFolded() {
+										return locales.SidebarExpandProjects(cx)
+									}
+									return locales.SidebarCollapseProjects(cx)
+								},
+								OnSelect: func() { sh.FoldProjects(!core.Untracked(cx, sh.ProjectsFolded)) },
+							}
+						}},
 					}
 				},
 			},

@@ -374,8 +374,7 @@ func WorkspaceShellVisual(t *testing.T) {
 	app.Screenshot("workspace-shell/after-sidebar")
 
 	// Sidebar grouped by project, with a collapsible section per project.
-	app.Press("id:sidebar-options")
-	app.Press("id:sidebar-group-project")
+	fixture.SidebarOption(app, "sidebar-group-project")
 	section := "id:sidebar-section-project:" + created.Workspace.ProjectID
 	app.WaitFor(section, 3*time.Second)
 	app.Press(section)

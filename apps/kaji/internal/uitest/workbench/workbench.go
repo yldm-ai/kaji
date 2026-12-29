@@ -103,6 +103,18 @@ func Workbench(t *testing.T) {
 		t.Fatal("the explorer already has its own file and port controls")
 	}
 	app.Find("id:desktop-tool-rail >> id:rail-browser")
+	if app.Exists("id:ws-new-tab") || app.Exists("id:sidebar-compose") {
+		t.Fatal("the toolbar or sidebar repeats the tool rail or new conversation action")
+	}
+	app.Press("id:sidebar-options")
+	app.WaitFor("id:sidebar-show-filter", 3*time.Second)
+	for _, id := range []string{"sidebar-group-project", "sidebar-group-status", "sidebar-group-timeline", "sidebar-group-topic", "sidebar-fold-projects"} {
+		if app.Exists("id:" + id) {
+			t.Fatalf("the options repeat a control from the grouping strip: %s", id)
+		}
+	}
+	app.Key("escape")
+	app.WaitForGone("id:sidebar-show-filter", 3*time.Second)
 	const edge = "id:workbench-resize"
 	app.Pan(edge, core.Point{X: 18}, core.Point{X: 46})
 	app.Settle()
@@ -122,7 +134,9 @@ func Workbench(t *testing.T) {
 	if got := app.Find("id:sidebar-scroll").WindowFrame().Size.Width; got != list.Size.Width {
 		t.Fatalf("reset sidebar width %v, want %v", got, list.Size.Width)
 	}
-	app.Find("id:composer-workspace")
+	if app.Exists("id:composer-workspace") || app.Exists("id:composer-branch") {
+		t.Fatal("the composer duplicates workspace navigation")
+	}
 	session := fixture.ReadState(app, st.SelectedSessionID.GetUntracked)
 	app.Press("id:workbench-new-chat")
 	app.WaitFor("id:session-start-mark", 5*time.Second)

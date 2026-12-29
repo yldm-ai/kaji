@@ -48,7 +48,7 @@ func documentTabs(cx *core.Scope, app *state.AppState, c *workspace.SessionConve
 		}
 		gap = core.Group{}
 	}
-	sessions, restore, visible := sessionTabs(cx, app, room.Get, tabWidth.Get)
+	sessions, restore := sessionTabs(cx, app, room.Get, tabWidth.Get)
 	tabs := []core.Node{
 		sessions,
 		// An active session already owns a tab. Keep the draft reachable when no session is selected.
@@ -68,7 +68,7 @@ func documentTabs(cx *core.Scope, app *state.AppState, c *workspace.SessionConve
 		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
 		Children: []core.Node{
 			scroll,
-			newDocumentMenu(cx, app, compact.Get, visible),
+			newDocumentMenu(cx, app, compact.Get),
 			restore,
 			gap,
 			canvasButton(cx, app),
@@ -216,75 +216,86 @@ func tabTitle(s protocol.SessionSnapshot) string {
 	return s.ID
 }
 
-func newDocumentMenu(cx *core.Scope, app *state.AppState, compact func() bool, visible func() []protocol.SessionSnapshot) core.Node {
-	open := core.NewSignal(cx, false)
-	items := []core.Node{motion.MenuItem{
-		TestID: "btn-new-session", TextFunc: func() string { return locales.SessionNew(cx) }, Icon: lucide.MessageSquare,
-		OnSelect: func() { open.Set(false); app.StartNewSessionDraft(); app.OpenPane(state.PaneChat) },
-	}}
-	if app.Workbench() {
-		items = append(items, core.Show{When: func() bool { return open.Get() && len(visible()) > 1 }, Then: func(cx *core.Scope) core.Node {
-			return core.Group{
-				ui.MenuSeparator{},
-				core.EachFunc(visible, func(s protocol.SessionSnapshot) string { return s.ID }, workspace.EqualSessionSnapshot, func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
-					id := item().ID
-					return motion.MenuItem{TestID: "tab-list-" + id, TextFunc: func() string { return tabTitle(item()) }, Checked: func() bool { return app.SelectedSessionID.Get() == id }, OnSelect: func() { open.Set(false); app.SelectSession(id); app.OpenPane(state.PaneChat) }}
-				}),
-				ui.MenuSeparator{},
-			}
-		}})
-	}
-	items = append(items, core.Show{When: func() bool { return app.ActivePane.Get() != state.PaneChat }, Then: func(cx *core.Scope) core.Node {
-		return motion.MenuItem{TestID: "ws-more-pane-chat", TextFunc: func() string { return locales.PaneChat(cx) }, Icon: lucide.MessageSquare, Shortcut: app.Shell.ShortcutCombo("pane.chat"), OnSelect: func() { open.Set(false); app.OpenPane(state.PaneChat) }}
-	}})
-	shown := func(k state.PaneKind) func() bool {
-		return func() bool { return app.Shell.ToolShown(state.PaneTool(k)) }
-	}
-	for _, k := range []state.PaneKind{state.PaneDesign, state.PaneDiff, state.PaneGit, state.PaneEditor, state.PaneTerminal, state.PaneBrowser, state.PaneScripts} {
-		if k == state.PaneEditor {
-			items = append(items, core.Show{When: func() bool {
-				return shown(state.PaneEditor)() || shown(state.PaneTerminal)() || shown(state.PaneBrowser)() || shown(state.PaneScripts)() || shown(state.PaneRepository)() || shown(state.PaneDeploy)()
-			}, Then: func(*core.Scope) core.Node { return ui.MenuSeparator{} }})
-		}
-		icon, _ := shellkit.PaneMeta(cx, k)
-		items = append(items, core.Show{When: shown(k), Then: func(cx *core.Scope) core.Node {
-			return motion.MenuItem{
-				TestID: "ws-more-pane-" + string(k), TextFunc: documentLabel(cx, app, k), Icon: icon,
-				Shortcut: app.Shell.ShortcutCombo("pane." + string(k)), Checked: func() bool { return app.PaneOpen(k) },
-				OnSelect: func() { open.Set(false); app.OpenPane(k) },
-			}
-		}})
-	}
-	items = append(items, core.Show{When: func() bool { return shown(state.PaneRepository)() && app.RepositoryPaneAvailable() }, Then: func(cx *core.Scope) core.Node {
-		icon, label := shellkit.PaneMeta(cx, state.PaneRepository)
-		return motion.MenuItem{TestID: "ws-more-pane-repository", TextFunc: label, Icon: icon, Shortcut: app.Shell.ShortcutCombo("pane.repository"), Checked: func() bool { return app.PaneOpen(state.PaneRepository) }, OnSelect: func() { open.Set(false); app.OpenPane(state.PaneRepository) }}
-	}})
-	items = append(items, core.Show{When: func() bool { return shown(state.PaneDeploy)() && app.DeployPaneAvailable() }, Then: func(cx *core.Scope) core.Node {
-		icon, label := shellkit.PaneMeta(cx, state.PaneDeploy)
-		return motion.MenuItem{TestID: "ws-more-pane-deploy", TextFunc: label, Icon: icon, Shortcut: app.Shell.ShortcutCombo("pane.deploy"), Checked: func() bool { return app.PaneOpen(state.PaneDeploy) }, OnSelect: func() { open.Set(false); app.OpenPane(state.PaneDeploy) }}
-	}})
-
-	menu := func(cx *core.Scope, icon func() *core.SVG) core.Node {
-		align := core.AlignStart
-		if app.Workbench() {
-			align = core.AlignEnd
-		}
-		return motion.Menu{TestID: "ws-new-tab", MaxHeight: 360, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
-			LabelFunc: func() string { return locales.PaneNewTab(cx) }, Align: align, Face: headerMenuFace(cx, "ws-new-tab-icon", icon, nil, open.Get), Children: items}
-	}
-	if !app.Workbench() {
-		return menu(cx, lucide.Plus)
-	}
-	return core.Show{When: compact, Then: func(cx *core.Scope) core.Node { return menu(cx, lucide.Plus) }, Else: func(cx *core.Scope) core.Node {
-		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{
-			motion.IconButton{TestID: "workbench-new-chat", Icon: lucide.Plus, Size: 26, IconSize: 16, LabelFunc: func() string { return locales.SessionNew(cx) }, OnPress: func() { app.StartNewSessionDraft(); app.OpenPane(state.PaneChat) }},
-			menu(cx, lucide.ChevronDown),
-		}}
-	}}
-
+// The wide window has a tool rail. Smaller windows use the same space for documents.
+func toolRailVisible(cx *core.Scope, app *state.AppState) bool {
+	return app.Workbench() && !app.Shell.FocusMode.Get() && cx.Env().Window().Width >= 1100
 }
 
-func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core.Points) (core.Node, core.Node, func() []protocol.SessionSnapshot) {
+// The title bar can hide the dock button independently of the terminal tool.
+func toolAvailable(app *state.AppState, k state.PaneKind) bool {
+	if !app.Shell.ToolShown(state.PaneTool(k)) {
+		return false
+	}
+	switch k {
+	case state.PaneDiff:
+		return !app.Workbench()
+	case state.PaneTerminal:
+		return !app.Workbench() || !app.Shell.ToolShown(state.ToolTerminalDock) && !app.DockVisible()
+	case state.PaneRepository:
+		return app.RepositoryPaneAvailable()
+	case state.PaneDeploy:
+		return app.DeployPaneAvailable()
+	}
+	return true
+}
+
+func toolHasTab(app *state.AppState, k state.PaneKind) bool {
+	if app.Workbench() && (!state.ToolPane(app.SplitPane.Get()) || k == state.PaneTerminal) {
+		return false
+	}
+	return slices.Contains(app.OpenToolPanes.Get(), k)
+}
+
+func newDocumentMenu(cx *core.Scope, app *state.AppState, compact func() bool) core.Node {
+	create := func() { app.StartNewSessionDraft(); app.OpenPane(state.PaneChat) }
+	newChat := motion.IconButton{TestID: "workbench-new-chat", Icon: lucide.Plus, Size: 26, IconSize: 16, LabelFunc: func() string { return locales.SessionNew(cx) }, OnPress: create}
+	tools := func() []state.PaneKind {
+		var list []state.PaneKind
+		for _, k := range []state.PaneKind{state.PaneDesign, state.PaneDiff, state.PaneGit, state.PaneEditor, state.PaneTerminal, state.PaneBrowser, state.PaneScripts, state.PaneRepository, state.PaneDeploy} {
+			if !toolAvailable(app, k) || toolHasTab(app, k) {
+				continue
+			}
+			list = append(list, k)
+		}
+		return list
+	}
+	menu := func(cx *core.Scope, combined bool) core.Node {
+		open := core.NewSignal(cx, false)
+		icon, label, align := lucide.Wrench, locales.SettingsTools, core.AlignEnd
+		var items []core.Node
+		if !app.Workbench() {
+			align = core.AlignStart
+		}
+		if combined {
+			icon, label = lucide.Plus, locales.PaneNewTab
+			items = append(items, motion.MenuItem{
+				TestID: "btn-new-session", TextFunc: func() string { return locales.SessionNew(cx) }, Icon: lucide.MessageSquare,
+				OnSelect: func() { open.Set(false); create() },
+			})
+		}
+		items = append(items, core.Each(tools, func(k state.PaneKind) string { return string(k) }, func(cx *core.Scope, item func() state.PaneKind, _ func() int) core.Node {
+			k := item()
+			icon, _ := shellkit.PaneMeta(cx, k)
+			return motion.MenuItem{
+				TestID: "ws-more-pane-" + string(k), TextFunc: documentLabel(cx, app, k), Icon: icon,
+				Shortcut: app.Shell.ShortcutCombo("pane." + string(k)),
+				OnSelect: func() { open.Set(false); app.OpenPane(k) },
+			}
+		}))
+		return motion.Menu{TestID: "ws-new-tab", MaxHeight: 360, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+			LabelFunc: func() string { return label(cx) }, Align: align, Face: headerMenuFace(cx, "ws-new-tab-icon", icon, nil, open.Get), Children: items}
+	}
+	if !app.Workbench() {
+		return menu(cx, true)
+	}
+	return core.Show{When: func() bool { return !toolRailVisible(cx, app) && len(tools()) != 0 }, Then: func(cx *core.Scope) core.Node {
+		return core.Show{When: compact, Then: func(cx *core.Scope) core.Node { return menu(cx, true) }, Else: func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{newChat, menu(cx, false)}}
+		}}
+	}, Else: func(*core.Scope) core.Node { return newChat }}
+}
+
+func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core.Points) (core.Node, core.Node) {
 	colors := ui.ColorsOf(cx)
 	type strip struct{ visible, closed []protocol.SessionSnapshot }
 	workspaceSessions := core.NewMemoFunc(cx, func() strip {
@@ -452,9 +463,9 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 			return tabFrame(cx, app, room, active, closeTab, context, dismiss)
 		})
 	if !app.Workbench() {
-		return tabs, core.Group{}, visible
+		return tabs, core.Group{}
 	}
-	return tabs, restoreSessionMenu(cx, app, func() []protocol.SessionSnapshot { return workspaceSessions.Get().closed }), visible
+	return tabs, restoreSessionMenu(cx, app, func() []protocol.SessionSnapshot { return workspaceSessions.Get().closed })
 }
 
 func restoreSessionMenu(cx *core.Scope, app *state.AppState, closed func() []protocol.SessionSnapshot) core.Node {
@@ -479,23 +490,12 @@ func desktopToolRail(cx *core.Scope, app *state.AppState) core.Node {
 	pinned := core.NewPersisted(cx, "kaji.desktop.rail", []state.PaneKind{state.PaneGit, state.PaneBrowser, state.PaneScripts}, core.PersistOptions{})
 	open := core.NewSignal(cx, false)
 	var buttons, tools []core.Node
-	for _, k := range []state.PaneKind{state.PaneGit, state.PaneEditor, state.PaneBrowser, state.PaneScripts, state.PaneDesign, state.PaneRepository, state.PaneDeploy} {
+	for _, k := range []state.PaneKind{state.PaneGit, state.PaneEditor, state.PaneBrowser, state.PaneScripts, state.PaneDesign, state.PaneRepository, state.PaneDeploy, state.PaneTerminal} {
 		icon, label := shellkit.PaneMeta(cx, k)
 		if k == state.PaneGit {
 			icon = lucide.GitPullRequest
 		}
-		available := func() bool {
-			if !app.Shell.ToolShown(state.PaneTool(k)) {
-				return false
-			}
-			switch k {
-			case state.PaneRepository:
-				return app.RepositoryPaneAvailable()
-			case state.PaneDeploy:
-				return app.DeployPaneAvailable()
-			}
-			return true
-		}
+		available := func() bool { return toolAvailable(app, k) }
 		selected := func() bool { return slices.Contains(pinned.Get(), k) }
 		toggle := func() {
 			_ = pinned.Update(func(list []state.PaneKind) []state.PaneKind {
@@ -513,14 +513,18 @@ func desktopToolRail(cx *core.Scope, app *state.AppState) core.Node {
 				return colors.Text()
 			}
 			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
-				motion.Button{TestID: "rail-open-" + string(k), LabelFunc: label, OnPress: func(core.PressEvent) {
-					open.Set(false)
-					if !core.Untracked(cx, func() bool { return app.PaneOpen(k) }) {
-						app.Shell.TogglePane(k)
-					}
-				}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 9, Padding: core.Symmetric(8, 9), CornerRadius: 6},
-					StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
-					Children:  []core.Node{theme.Icon(icon, 16, ink), core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 13, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(ink)}}},
+				core.Show{When: func() bool { return selected() || toolHasTab(app, k) }, Then: func(cx *core.Scope) core.Node {
+					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 9, Padding: core.Symmetric(8, 9), CornerRadius: 6}, Children: []core.Node{theme.Icon(icon, 16, ink), core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 13, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(ink)}}}
+				}, Else: func(cx *core.Scope) core.Node {
+					return motion.Button{TestID: "rail-open-" + string(k), LabelFunc: label, OnPress: func(core.PressEvent) {
+						open.Set(false)
+						if !core.Untracked(cx, func() bool { return app.PaneOpen(k) }) {
+							app.Shell.TogglePane(k)
+						}
+					}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 9, Padding: core.Symmetric(8, 9), CornerRadius: 6},
+						StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
+						Children:  []core.Node{theme.Icon(icon, 16, ink), core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 13, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(ink)}}}
+				}},
 				motion.IconButton{TestID: "rail-pin-" + string(k), Icon: lucide.Pin, Size: 28, IconSize: 14, Selected: selected,
 					LabelFunc: func() string {
 						if selected() {

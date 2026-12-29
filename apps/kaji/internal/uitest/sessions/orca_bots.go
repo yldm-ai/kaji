@@ -482,7 +482,7 @@ func AllScreensVisualAcceptance(t *testing.T) {
 
 	app.Press("id:sidebar-bot-group-" + grp.ID)
 	app.WaitFor("id:bot-group-screen", 5*time.Second)
-	app.Press("id:bot-group-edit-members-btn")
+	app.Press("id:bot-group-tab-settings")
 	app.WaitFor("id:bot-group-members-panel", 5*time.Second)
 	app.Settle()
 	app.Screenshot("all-screens/09-bot-group-members")
@@ -1066,8 +1066,11 @@ func BotGroupChatVisual(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.Press("id:bot-group-edit-members-btn")
+	app.Press("id:bot-group-tab-settings")
 	app.WaitFor("id:bot-group-project", 10*time.Second)
+	if app.Exists("id:bot-group-edit-members-btn") {
+		t.Fatal("group settings are already in the tab strip")
+	}
 	app.Press("id:bot-group-project")
 	app.WaitFor("text:Atlas", 5*time.Second)
 	app.Press("text:Atlas")
@@ -1119,7 +1122,7 @@ func BotGroupChatVisual(t *testing.T) {
 	}
 
 	// 6. Open Group Settings tab -> capture screenshot with native FormSection & Read-only archive switch.
-	app.Press("id:bot-group-edit-members-btn")
+	app.Press("id:bot-group-tab-settings")
 	app.WaitFor("id:bot-group-members-panel", 5*time.Second)
 	app.WaitFor("id:bot-group-routing-select", 5*time.Second)
 	app.WaitFor("id:bot-group-lead-select", 5*time.Second)
@@ -1129,7 +1132,7 @@ func BotGroupChatVisual(t *testing.T) {
 	app.Screenshot("bot-group-chat/04-group-settings")
 
 	// 7. Switch back to Chat and click Continue 1-on-1 on a bot message -> verify jump to that bot's Home workspace.
-	app.Press("id:bot-group-edit-members-btn")
+	app.Press("id:bot-group-tab-chat")
 	app.WaitFor("id:bot-group-continue-"+firstBotMsgID, 5*time.Second)
 	app.Press("id:bot-group-continue-" + firstBotMsgID)
 	app.WaitFor("id:bot-workspace", 10*time.Second)
