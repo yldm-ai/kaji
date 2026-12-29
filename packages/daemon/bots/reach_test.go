@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -110,22 +111,11 @@ func TestSlackColleagueAloneWithTheApp(t *testing.T) {
 
 func TestReachOfRules(t *testing.T) {
 	f := newGroupFixture(t, func(context.Context, string) string { return "ok" })
-	_, bots := f.group(t, "Ann", "Ben")
-	// Rules from before a person had a reach.
-	for _, r := range []protocol.BotAccessRule{
-		{ID: "r1", Source: protocol.BotConnectorGitHub, Principal: "maya"},
-		{ID: "r2", Source: protocol.BotConnectorTelegram, Principal: "*"},
-		{ID: "r3", Source: protocol.BotConnectorTelegram, Principal: "7"},
-		{ID: "r4", Source: protocol.BotConnectorDiscord, Principal: "@maya"},
-	} {
-		r.BotID = bots[0].ID
-		if _, err := f.svc.deps.Store.SaveBotAccessRule(r); err != nil {
-			t.Fatal(err)
-		}
-	}
-	check := func(bot string, want map[string]protocol.BotReach) {
+	_, bots := f.group(t, "Ann", "Ben", "Cem", "Dan")
+	const all, chat = protocol.BotReachAll, protocol.BotReachChat
+	check := func(bot protocol.Bot, want map[string]protocol.BotReach) {
 		t.Helper()
-		rules, err := f.svc.ListAccessRules(bot)
+		rules, err := f.svc.ListAccessRules(bot.ID)
 		if err != nil || len(rules) != len(want) {
 			t.Fatalf("rules = %+v, %v", rules, err)
 		}
@@ -135,38 +125,80 @@ func TestReachOfRules(t *testing.T) {
 			}
 		}
 	}
-	f.svc.settleOldReach()
-	check(bots[0].ID, map[string]protocol.BotReach{"r1": "", "r2": "", "r3": protocol.BotReachAll, "r4": protocol.BotReachChat})
-	// Without the first person the next one does not take their place.
-	if err := f.svc.RemoveAccessRule("r3"); err != nil {
-		t.Fatal(err)
-	}
-	f.svc.settleOldReach()
-	check(bots[0].ID, map[string]protocol.BotReach{"r1": "", "r2": "", "r4": protocol.BotReachChat})
-
-	add := func(r protocol.BotAccessRule) error {
-		r.BotID = bots[1].ID
+	add := func(bot protocol.Bot, r protocol.BotAccessRule) error {
+		r.BotID = bot.ID
 		_, err := f.svc.AddAccessRule(r)
 		return err
 	}
-	for _, r := range []protocol.BotAccessRule{
-		{ID: "a1", Source: protocol.BotConnectorTelegram, Principal: "*"},
-		{ID: "a2", Source: protocol.BotConnectorTelegram, Principal: "7"},
-		{ID: "a3", Source: protocol.BotConnectorSlack, Principal: "U1"},
-		// The same person once more, in the way the terminal adds them.
-		{ID: "a4", Source: protocol.BotConnectorTelegram, Principal: "7", MayDecide: true},
-	} {
-		if err := add(r); err != nil {
+	remove := func(id string) {
+		t.Helper()
+		if err := f.svc.RemoveAccessRule(id); err != nil {
 			t.Fatal(err)
 		}
 	}
-	check(bots[1].ID, map[string]protocol.BotReach{"a1": "", "a4": protocol.BotReachAll, "a3": protocol.BotReachChat})
-	for _, r := range []protocol.BotAccessRule{
-		{Source: protocol.BotConnectorTelegram, Principal: "*", Reach: protocol.BotReachAll},
-		{Source: protocol.BotConnectorGitHub, Principal: "maya", Reach: protocol.BotReachAll},
-		{Source: protocol.BotConnectorTelegram, Principal: "9", Reach: "everything"},
+
+	// Rules from before a person had a reach.
+	telegram, discord := protocol.BotConnectorTelegram, protocol.BotConnectorDiscord
+	for i, rules := range [][]protocol.BotAccessRule{
+		{{ID: "a1", Source: protocol.BotConnectorGitHub, Principal: "maya"}, {ID: "a2", Source: telegram, Principal: "*"}, {ID: "a3", Source: telegram, Principal: "7", MayDecide: true}},
+		{{ID: "b1", Source: telegram, Principal: "7", MayDecide: true}, {ID: "b2", Source: discord, Principal: "8", MayDecide: true}},
+		{{ID: "c1", Source: telegram, Principal: "7"}, {ID: "c2", Source: discord, Principal: "8", MayDecide: true}},
 	} {
-		if err := add(r); err == nil {
+		for _, r := range rules {
+			r.BotID = bots[i].ID
+			if _, err := f.svc.deps.Store.SaveBotAccessRule(r); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for range 2 {
+		f.svc.settleOldReach()
+		check(bots[0], map[string]protocol.BotReach{"a1": "", "a2": "", "a3": all})
+		check(bots[1], map[string]protocol.BotReach{"b1": all, "b2": chat})
+		check(bots[2], map[string]protocol.BotReach{"c1": chat, "c2": chat})
+	}
+	// Without the first person nobody takes their place, at the next start or when they are let in.
+	remove("b1")
+	f.svc.settleOldReach()
+	check(bots[1], map[string]protocol.BotReach{"b2": chat})
+	remove("b2")
+	if err := add(bots[1], protocol.BotAccessRule{ID: "b3", Source: telegram, Principal: "9"}); err != nil {
+		t.Fatal(err)
+	}
+	check(bots[1], map[string]protocol.BotReach{"b3": chat})
+
+	for _, r := range []protocol.BotAccessRule{
+		{ID: "d1", Source: telegram, Principal: "*"},
+		{ID: "d2", Source: telegram, Principal: "7"},
+		{ID: "d3", Source: protocol.BotConnectorSlack, Principal: "U1"},
+		// The same person once more, in the way the terminal adds them.
+		{ID: "d4", Source: telegram, Principal: "7", MayDecide: true},
+	} {
+		if err := add(bots[3], r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(bots[3], map[string]protocol.BotReach{"d1": "", "d4": all, "d3": chat})
+	// A rule that gets another name is one of another person.
+	if err := add(bots[3], protocol.BotAccessRule{ID: "d4", Source: telegram, Principal: "8", Reach: all}); err != nil {
+		t.Fatal(err)
+	}
+	if rules, err := f.svc.ListAccessRules(bots[3].ID); err != nil || slices.ContainsFunc(rules, func(r protocol.BotAccessRule) bool { return r.Principal == "8" && r.Reach != chat }) {
+		t.Errorf("the rule handed on = %+v, %v", rules, err)
+	}
+	remove("d4")
+	if err := add(bots[3], protocol.BotAccessRule{ID: "d5", Source: telegram, Principal: "7"}); err != nil {
+		t.Fatal(err)
+	}
+	if rules, err := f.svc.ListAccessRules(bots[3].ID); err != nil || slices.ContainsFunc(rules, func(r protocol.BotAccessRule) bool { return r.ID == "d5" && r.Reach != chat }) {
+		t.Errorf("let in again = %+v, %v", rules, err)
+	}
+	for _, r := range []protocol.BotAccessRule{
+		{Source: telegram, Principal: "*", Reach: all},
+		{Source: protocol.BotConnectorGitHub, Principal: "maya", Reach: all},
+		{Source: telegram, Principal: "9", Reach: "everything"},
+	} {
+		if err := add(bots[3], r); err == nil {
 			t.Errorf("%s %s may reach %q", r.Source, r.Principal, r.Reach)
 		}
 	}

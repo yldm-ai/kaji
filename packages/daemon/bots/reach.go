@@ -25,7 +25,7 @@ func (s *Service) reachesAll(conn protocol.BotConnector, who chatapp.Person) (bo
 	}), nil
 }
 
-// settleReach decides how far a new rule goes when it does not say: a rule that is saved again keeps what it had, the first person of the bot is taken for its owner, and everybody after stays in their chat.
+// settleReach decides how far a new rule goes when it does not say: a person who is saved again keeps what they had, the first person a bot ever gets is taken for its owner, and everybody after stays in their chat until the owner turns their switch on.
 func (s *Service) settleReach(rule *protocol.BotAccessRule) error {
 	if !rule.AloneWithBot() {
 		if rule.Reach == protocol.BotReachAll {
@@ -35,9 +35,7 @@ func (s *Service) settleReach(rule *protocol.BotAccessRule) error {
 		return nil
 	}
 	switch rule.Reach {
-	case protocol.BotReachAll, protocol.BotReachChat:
-		return nil
-	case "":
+	case "", protocol.BotReachAll, protocol.BotReachChat:
 	default:
 		return errors.New("the reach of a person is all or chat")
 	}
@@ -45,21 +43,34 @@ func (s *Service) settleReach(rule *protocol.BotAccessRule) error {
 	if err != nil {
 		return err
 	}
-	rule.Reach = protocol.BotReachAll
+	handedOn := false
 	for _, r := range rules {
-		if r.ID == rule.ID || r.Source == rule.Source && strings.EqualFold(strings.TrimSpace(r.Principal), strings.TrimSpace(rule.Principal)) {
-			if r.Reach != "" {
+		if r.Source == rule.Source && strings.EqualFold(strings.TrimSpace(r.Principal), strings.TrimSpace(rule.Principal)) {
+			if rule.Reach == "" {
 				rule.Reach = r.Reach
-				return nil
 			}
-		} else if r.AloneWithBot() {
-			rule.Reach = protocol.BotReachChat
+		} else if r.ID == rule.ID {
+			handedOn = true
+		}
+	}
+	first := false
+	if _, _, err := s.deps.Store.UpdateBot(rule.BotID, func(b *protocol.Bot) { first, b.HadPerson = !b.HadPerson, true }); err != nil {
+		return err
+	}
+	if handedOn {
+		// The rule names somebody else now, who does not take over what the one before was given.
+		rule.Reach = protocol.BotReachChat
+	}
+	if rule.Reach == "" {
+		rule.Reach = protocol.BotReachChat
+		if first && rule.Source != protocol.BotConnectorPlugin {
+			rule.Reach = protocol.BotReachAll
 		}
 	}
 	return nil
 }
 
-// settleOldReach decides for the rules from before Kaji asked how far a person reaches. One that cannot be saved stays in its chat.
+// settleOldReach decides for the rules from before Kaji asked how far a person reaches. The only person of a bot is its owner, and of several the oldest one if they may also decide in the chat. Everybody else stays in their chat, as does one whose rule cannot be saved.
 func (s *Service) settleOldReach() {
 	list, err := s.deps.Store.ListBots()
 	if err != nil {
@@ -72,21 +83,28 @@ func (s *Service) settleOldReach() {
 			slog.Warn("bots: read whom a bot works for everywhere", "bot", b.ID, "error", err)
 			continue
 		}
-		first := true
+		rules = slices.DeleteFunc(slices.Clone(rules), func(r protocol.BotAccessRule) bool { return !r.AloneWithBot() })
+		if len(rules) == 0 || !slices.ContainsFunc(rules, func(r protocol.BotAccessRule) bool { return r.Reach == "" }) {
+			continue
+		}
+		owner := ""
+		if first := rules[0]; !b.HadPerson && first.Source != protocol.BotConnectorPlugin && (len(rules) == 1 || first.MayDecide && first.NamesPerson()) {
+			owner = first.ID
+		}
 		for _, r := range rules {
-			if !r.AloneWithBot() {
+			if r.Reach != "" {
 				continue
 			}
-			if r.Reach == "" {
-				r.Reach = protocol.BotReachChat
-				if first {
-					r.Reach = protocol.BotReachAll
-				}
-				if _, err := s.deps.Store.SaveBotAccessRule(r); err != nil {
-					slog.Warn("bots: save whom a bot works for everywhere", "bot", b.ID, "error", err)
-				}
+			r.Reach = protocol.BotReachChat
+			if r.ID == owner {
+				r.Reach = protocol.BotReachAll
 			}
-			first = false
+			if _, err := s.deps.Store.SaveBotAccessRule(r); err != nil {
+				slog.Warn("bots: save whom a bot works for everywhere", "bot", b.ID, "error", err)
+			}
+		}
+		if _, _, err := s.deps.Store.UpdateBot(b.ID, func(b *protocol.Bot) { b.HadPerson = true }); err != nil {
+			slog.Warn("bots: save that a bot has a person", "bot", b.ID, "error", err)
 		}
 	}
 }
