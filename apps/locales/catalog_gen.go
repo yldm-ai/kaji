@@ -69699,7 +69699,7 @@ func (msgs Messages) BrowserDownloadPageClosed() string {
 	return msgs.text(textBrowserDownloadPageClosed)
 }
 
-// BrowserTrustCertificate says "Trust {host} in this tab"
+// BrowserTrustCertificate says "Trust {host} until Kaji quits"
 // in the language the app shows under cx.
 func BrowserTrustCertificate(cx *core.Scope, host string) string {
 	return For(cx).BrowserTrustCertificate(host)
@@ -69737,11 +69737,11 @@ func (msgs Messages) BrowserTrustCertificate(host string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "Trust " + msgs.arg(host) + " in this tab"
+			return "Trust " + msgs.arg(host) + " until Kaji quits"
 		case "ja":
-			return "このタブで " + host + " を信頼"
+			return "Kaji の終了まで " + host + " を信頼"
 		case "zh-Hans":
-			return "在此标签页中信任 " + host
+			return "信任 " + host + "，直到退出 Kaji"
 		}
 	}
 }
