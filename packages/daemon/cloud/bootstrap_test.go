@@ -128,10 +128,18 @@ func TestPrepareForAnotherProject(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if len(w.deployKeys) != 1 || len(said) != 2 || !slices.ContainsFunc(w.scripts, func(s string) bool { return strings.HasSuffix(s, " install go </dev/null\n") }) {
+		if len(w.deployKeys) != 0 || len(said) != 1 || !slices.ContainsFunc(w.scripts, func(s string) bool { return strings.HasSuffix(s, " install go </dev/null\n") }) {
 			t.Fatalf("deploy keys = %v, said %q", w.deployKeys, said)
 		}
-		if err := m.Prepare(t.Context(), "other", testRepo, nil); err != nil {
+		for range 2 {
+			if err := m.OpenProject(t.Context(), n.HostID, testRepo, func(s string) { said = append(said, s) }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(w.deployKeys) != 1 || len(said) != 2 {
+			t.Fatalf("deploy keys = %v, said %q", w.deployKeys, said)
+		}
+		if err := errors.Join(m.Prepare(t.Context(), "other", testRepo, nil), m.OpenProject(t.Context(), "other", testRepo, nil)); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -150,7 +158,7 @@ func TestDestroyWaitsForAKeyBeingAdded(t *testing.T) {
 			}
 		}
 		done := make(chan error, 1)
-		go func() { done <- m.Prepare(t.Context(), n.HostID, testRepo, func(string) {}) }()
+		go func() { done <- m.OpenProject(t.Context(), n.HostID, testRepo, func(string) {}) }()
 		pass(time.Second)
 		if err := m.Destroy(t.Context(), protocol.CloudDestroyRequest{NodeID: n.ID, Force: true}); err != nil {
 			t.Fatal(err)
@@ -218,7 +226,7 @@ func TestAccessThatFailedIsTriedAgain(t *testing.T) {
 		onlyNode(t, m, protocol.CloudNodeReady)
 		prepare := func(repo string) (said int) {
 			t.Helper()
-			if err := m.Prepare(t.Context(), n.HostID, repo, func(string) { said++ }); err != nil {
+			if err := m.OpenProject(t.Context(), n.HostID, repo, func(string) { said++ }); err != nil {
 				t.Fatal(err)
 			}
 			return said

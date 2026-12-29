@@ -146,7 +146,7 @@ func TestLocksAgainWhatAViewerUnlocked(t *testing.T) {
 			leave()
 			time.Sleep(long)
 		}},
-		"not under a viewer who comes back at the last moment, then after him": {locks: 1, run: func(r *rig) {
+		"not under a viewer who comes back at the last moment, then after them": {locks: 1, run: func(r *rig) {
 			leave := view(r, "phone")
 			unlock(r, "phone")
 			// Between two looks, so that it is certain which of them is the last one.

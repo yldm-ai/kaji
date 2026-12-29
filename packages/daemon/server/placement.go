@@ -488,17 +488,22 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 				refused[h.ID] = protocol.PlacementNotKnown
 				continue
 			}
-			if h.ID != "" {
+			// ready runs a step that readies a cloud node, and does nothing for another host. Its time does not count as waiting.
+			ready := func(step func(ctx context.Context, host, repo string, say func(string)) error) bool {
 				began := time.Now()
-				if err := d.cloud.Prepare(ctx, h.ID, want.RemoteURL, func(text string) { say("%s: %s", h.Name, text) }); err != nil {
-					if ctx.Err() != nil {
-						return fail(ctx.Err())
-					}
+				if err := step(ctx, h.ID, want.RemoteURL, func(text string) { say("%s: %s", h.Name, text) }); err != nil {
 					refused[h.ID], noClone[h.ID] = protocol.PlacementNoProject, err
 					d.logger().Warn("cloud node could not be prepared for new work", "host", h.Name, "err", err)
-					continue
+					return false
 				}
 				start = start.Add(time.Since(began))
+				return true
+			}
+			if !ready(d.cloud.Prepare) {
+				if ctx.Err() != nil {
+					return fail(ctx.Err())
+				}
+				continue
 			}
 			res, err := d.reserveOn(ctx, h, want, job.askedBy != nil)
 			if err != nil {
@@ -516,6 +521,14 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 				skipped = append(skipped, h.ID)
 				continue
 			}
+			// Without access a node can neither clone the project nor look for its newest commit.
+			again := res.Reason == protocol.PlacementOtherBase && d.cloud.ReadsAfterOpening(h.ID, want.RemoteURL) && job.pushed()
+			if (again || res.Reason == protocol.PlacementNoProject) && !ready(d.cloud.OpenProject) {
+				if ctx.Err() != nil {
+					return fail(ctx.Err())
+				}
+				continue
+			}
 			if res.Reason == protocol.PlacementNoProject {
 				began := time.Now()
 				say("%s is cloning the project", h.Name)
@@ -530,6 +543,9 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 				cloned, hasClone = h.ID, true
 				// The wait is for hosts without room, so the time a clone took does not count.
 				start = start.Add(time.Since(began))
+				again = true
+			}
+			if again {
 				if res, err = d.reserveOn(ctx, h, want, job.askedBy != nil); err != nil {
 					refused[h.ID] = protocol.PlacementNoAnswer
 					d.logger().Warn("host did not answer a reservation", "host", h.Name, "err", err)
@@ -539,6 +555,13 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 			}
 			if res.ID == "" {
 				refused[h.ID] = res.Reason
+				continue
+			}
+			// The token of a node leaves other work only for work that the node takes.
+			if !ready(d.cloud.OpenProject) {
+				if ctx.Err() != nil {
+					return fail(ctx.Err())
+				}
 				continue
 			}
 			receipt = store.PlacementReceipt{HostID: h.ID, HostName: h.Name, ProjectID: res.ProjectID, BaseBranch: want.BaseBranch, Why: "the work can only run on this host", TaskLabels: job.labels, HostRules: want.HostRules}
