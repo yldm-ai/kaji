@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unsafe"
 
 	"github.com/tdewolff/parse/v2"
 	"github.com/tdewolff/parse/v2/css"
@@ -307,15 +306,17 @@ func (in *visualInliner) take(src string, kinds ...string) (string, bool, error)
 	}
 	in.count++
 	in.bytes += len(data)
-	encLen := base64.StdEncoding.EncodedLen(len(data))
 	const prefix = "data:"
 	const mid = ";base64,"
-	uriBuf := make([]byte, len(prefix)+len(mimeType)+len(mid)+encLen)
-	off := copy(uriBuf, prefix)
-	off += copy(uriBuf[off:], mimeType)
-	off += copy(uriBuf[off:], mid)
-	base64.StdEncoding.Encode(uriBuf[off:], data)
-	return unsafe.String(unsafe.SliceData(uriBuf), len(uriBuf)), true, nil
+	var sb strings.Builder
+	sb.Grow(len(prefix) + len(mimeType) + len(mid) + base64.StdEncoding.EncodedLen(len(data)))
+	sb.WriteString(prefix)
+	sb.WriteString(mimeType)
+	sb.WriteString(mid)
+	enc := base64.NewEncoder(base64.StdEncoding, &sb)
+	_, _ = enc.Write(data)
+	_ = enc.Close()
+	return sb.String(), true, nil
 }
 
 // visualFileTypes are the types of files whose content does not say what they are, or says it too broadly.

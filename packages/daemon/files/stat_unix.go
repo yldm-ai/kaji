@@ -7,7 +7,6 @@ import (
 	"runtime"
 	"sync"
 	"time"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/sys/unix"
@@ -52,35 +51,6 @@ func readDirentUnix(fd int, buf []byte) (int, error) {
 	}
 }
 
-type nameArena struct {
-	slab []byte
-}
-
-func (a *nameArena) allocBytes(b []byte) string {
-	n := len(b)
-	if n == 0 {
-		return ""
-	}
-	if cap(a.slab)-len(a.slab) < n {
-		a.slab = make([]byte, 0, max(4096, n))
-	}
-	start := len(a.slab)
-	a.slab = append(a.slab, b...)
-	return unsafe.String(unsafe.SliceData(a.slab[start:]), n)
-}
-
-func (a *nameArena) allocJoinSlash(prefix string, name []byte) string {
-	n := len(prefix) + 1 + len(name)
-	if cap(a.slab)-len(a.slab) < n {
-		a.slab = make([]byte, 0, max(4096, n))
-	}
-	start := len(a.slab)
-	a.slab = append(a.slab, prefix...)
-	a.slab = append(a.slab, '/')
-	a.slab = append(a.slab, name...)
-	return unsafe.String(unsafe.SliceData(a.slab[start:]), n)
-}
-
 // openAtDirReadOnly opens the folder name in dirFD, but none behind a link that has taken its place.
 func openAtDirReadOnly(dirFD int, name string) (int, error) {
 	for {
@@ -114,8 +84,7 @@ func onlyFolderDirFD(fd int) (string, bool) {
 			if ino == 0 || len(nameBytes) == 0 || isDotOrDotDot(nameBytes) {
 				continue
 			}
-			tmpName := unsafe.String(unsafe.SliceData(nameBytes), len(nameBytes))
-			if hiddenEntries[tmpName] {
+			if hiddenEntries[string(nameBytes)] {
 				continue
 			}
 			if hasOnly {
@@ -123,7 +92,7 @@ func onlyFolderDirFD(fd int) (string, bool) {
 			}
 			isDir := dType == unix.DT_DIR
 			if dType == unix.DT_UNKNOWN {
-				if fstatatNoFollow(fd, tmpName, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR {
+				if fstatatNoFollow(fd, string(nameBytes), &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR {
 					isDir = true
 				}
 			}
@@ -293,7 +262,6 @@ func listDirEntries(held *os.Root, dir, dirRel string, states gitStates) ([]prot
 
 	var rawStack [128]rawDirItem
 	items := rawStack[:0]
-	var arena nameArena
 	for {
 		n, rerr := readDirentUnix(dirFD, buf)
 		if rerr != nil {
@@ -311,14 +279,13 @@ func listDirEntries(held *os.Root, dir, dirRel string, states gitStates) ([]prot
 			if ino == 0 || len(nameBytes) == 0 || isDotOrDotDot(nameBytes) {
 				continue
 			}
-			tmpName := unsafe.String(unsafe.SliceData(nameBytes), len(nameBytes))
-			if hiddenEntries[tmpName] {
+			if hiddenEntries[string(nameBytes)] {
 				continue
 			}
-			name := arena.allocBytes(nameBytes)
+			name := string(nameBytes)
 			childRel := name
 			if dirRel != "" {
-				childRel = arena.allocJoinSlash(dirRel, nameBytes)
+				childRel = dirRel + "/" + name
 			}
 			items = append(items, rawDirItem{name: name, childRel: childRel, dType: dType})
 		}

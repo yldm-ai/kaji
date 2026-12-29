@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unsafe"
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/tidwall/gjson"
@@ -131,14 +130,14 @@ func extractBlockTextRaw(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
 	}
-	return extractTextBlocksResult(gjson.Parse(unsafe.String(unsafe.SliceData(raw), len(raw))), false)
+	return extractTextBlocksResult(gjson.ParseBytes(raw), false)
 }
 
 func extractCodexMessageContentRaw(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
 	}
-	return extractTextBlocksResult(gjson.Parse(unsafe.String(unsafe.SliceData(raw), len(raw))), true)
+	return extractTextBlocksResult(gjson.ParseBytes(raw), true)
 }
 
 // claudeCompaction is the line a compaction leaves in the conversation, read from the compact_boundary row that Claude Code wrote about it.
@@ -178,7 +177,7 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		if !bytes.Contains(line, claudeMessageKeyBytes) && !bytes.Contains(line, claudeCompactBytes) && !bytes.Contains(line, unicodeEscapeBytes) {
 			continue
 		}
-		p := gjson.Parse(unsafe.String(unsafe.SliceData(line), len(line)))
+		p := gjson.ParseBytes(line)
 		if !p.IsObject() || len(p.Raw) < 2 || p.Raw[len(p.Raw)-1] != '}' {
 			continue
 		}
@@ -394,7 +393,7 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 					case "tool_use":
 						var inputMap map[string]any
 						if bInput.IsObject() {
-							_ = jsonv2.Unmarshal(unsafe.Slice(unsafe.StringData(bInput.Raw), len(bInput.Raw)), &inputMap, jsonv2Compat)
+							_ = jsonv2.Unmarshal([]byte(bInput.Raw), &inputMap, jsonv2Compat)
 						}
 						id := strings.Clone(bID)
 						name := strings.Clone(bName)
@@ -492,7 +491,7 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 	}
 	addToolRaw := func(rawItem string) {
 		var item map[string]any
-		if jsonv2.Unmarshal(unsafe.Slice(unsafe.StringData(rawItem), len(rawItem)), &item, jsonv2Compat) != nil || item == nil {
+		if jsonv2.Unmarshal([]byte(rawItem), &item, jsonv2Compat) != nil || item == nil {
 			return
 		}
 		if name, status, detail, ok := codexToolItem(item); ok {
@@ -513,7 +512,7 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 			!bytes.Contains(line, unicodeEscapeBytes) {
 			continue
 		}
-		p := gjson.Parse(unsafe.String(unsafe.SliceData(line), len(line)))
+		p := gjson.ParseBytes(line)
 		if !p.IsObject() || len(p.Raw) < 2 || p.Raw[len(p.Raw)-1] != '}' {
 			continue
 		}
@@ -611,7 +610,7 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 				name := strings.Clone(pName)
 				var argsMap map[string]any
 				if pArgs != "" {
-					_ = jsonv2.Unmarshal(unsafe.Slice(unsafe.StringData(pArgs), len(pArgs)), &argsMap, jsonv2Compat)
+					_ = jsonv2.Unmarshal([]byte(pArgs), &argsMap, jsonv2Compat)
 				}
 				detail := normalizeToolDetail(name, argsMap)
 				if detail.Type == protocol.ToolDetailShell && detail.Command == "" {
@@ -781,7 +780,7 @@ func parsePiJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		if !bytes.Contains(line, claudeMessageKeyBytes) && !bytes.Contains(line, unicodeEscapeBytes) {
 			continue
 		}
-		p := gjson.Parse(unsafe.String(unsafe.SliceData(line), len(line)))
+		p := gjson.ParseBytes(line)
 		if !p.IsObject() || len(p.Raw) < 2 || p.Raw[len(p.Raw)-1] != '}' {
 			continue
 		}

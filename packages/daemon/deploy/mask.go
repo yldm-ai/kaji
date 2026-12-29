@@ -5,7 +5,6 @@ package deploy
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,7 +15,6 @@ import (
 	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
-	"unsafe"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/go-json-experiment/json/jsontext"
@@ -124,31 +122,8 @@ func (m *mask) lines(in []string) []string {
 	return out
 }
 
-const (
-	swarOnes  = 0x0101010101010101
-	swarHigh  = 0x8080808080808080
-	swarSpace = 0x2020202020202020
-	swarESC   = 0x1b1b1b1b1b1b1b1b
-	swarDEL   = 0x7f7f7f7f7f7f7f7f
-)
-
 func needsANSIStrip(s string) bool {
-	n := len(s)
-	i := 0
-	if n >= 8 {
-		b := unsafe.Slice(unsafe.StringData(s), n)
-		for ; i+8 <= n; i += 8 {
-			w := binary.LittleEndian.Uint64(b[i : i+8])
-			if w&swarHigh != 0 {
-				return true
-			}
-			x := w ^ swarESC
-			if (x-swarOnes)&^x&swarHigh != 0 {
-				return true
-			}
-		}
-	}
-	for ; i < n; i++ {
+	for i := 0; i < len(s); i++ {
 		if c := s[i]; c == 0x1b || c >= 0x80 {
 			return true
 		}
@@ -467,65 +442,24 @@ func keepByte(c byte, keep string) bool {
 
 func printable(s, keep string) string {
 	// Fast scan: check if s is already completely printable without allocating.
-	// 8-byte SWAR scan skips contiguous printable ASCII [0x20..0x7e] runs.
-	n := len(s)
 	firstBad := -1
-	i := 0
-	if n >= 8 {
-		b := unsafe.Slice(unsafe.StringData(s), n)
-		for i < n {
-			for i+8 <= n {
-				w := binary.LittleEndian.Uint64(b[i : i+8])
-				// Reject any byte < 0x20, >= 0x80, or == 0x7f.
-				if (w|(w-swarSpace))&swarHigh != 0 {
-					break
-				}
-				xd := w ^ swarDEL
-				if (xd-swarOnes)&^xd&swarHigh != 0 {
-					break
-				}
-				i += 8
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			if (c >= 0x20 && c <= 0x7e) || keepByte(c, keep) {
+				i++
+				continue
 			}
-			// Inspect the triggering 8-byte chunk (or tail) without re-running SWAR on every byte.
-			limit := min(i+8, n)
-			for i < limit {
-				c := s[i]
-				if c < utf8.RuneSelf {
-					if (c >= 0x20 && c <= 0x7e) || keepByte(c, keep) {
-						i++
-						continue
-					}
-					firstBad = i
-					goto foundBad
-				}
-				r, size := utf8.DecodeRuneInString(s[i:])
-				if !unicode.IsGraphic(r) && !strings.ContainsRune(keep, r) {
-					firstBad = i
-					goto foundBad
-				}
-				i += size
-			}
+			firstBad = i
+			break
 		}
-	} else {
-		for i < n {
-			c := s[i]
-			if c < utf8.RuneSelf {
-				if (c >= 0x20 && c <= 0x7e) || keepByte(c, keep) {
-					i++
-					continue
-				}
-				firstBad = i
-				break
-			}
-			r, size := utf8.DecodeRuneInString(s[i:])
-			if !unicode.IsGraphic(r) && !strings.ContainsRune(keep, r) {
-				firstBad = i
-				break
-			}
-			i += size
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if !unicode.IsGraphic(r) && !strings.ContainsRune(keep, r) {
+			firstBad = i
+			break
 		}
+		i += size
 	}
-foundBad:
 	if firstBad < 0 {
 		return s
 	}

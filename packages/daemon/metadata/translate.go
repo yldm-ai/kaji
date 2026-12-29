@@ -15,7 +15,6 @@ import (
 	"sync"
 	"unicode"
 	"unicode/utf8"
-	"unsafe"
 
 	"github.com/abadojack/whatlanggo"
 	"github.com/yuin/goldmark"
@@ -193,10 +192,7 @@ func isPath(s string) bool {
 
 // splitReply cuts a reply into its top-level blocks. Joined again they are the reply.
 func splitReply(reply string) []replyBlock {
-	var src []byte
-	if len(reply) > 0 {
-		src = unsafe.Slice(unsafe.StringData(reply), len(reply))
-	}
+	src := []byte(reply)
 	doc := replyMarkdown.Parse(text.NewReader(src))
 	var nodesBuf [32]ast.Node
 	var startsBuf [32]int
@@ -325,6 +321,25 @@ func hasLetter(s string) bool {
 	return false
 }
 
+func hasLetterBytes(b []byte) bool {
+	for i := 0; i < len(b); {
+		c := b[i]
+		if c < utf8.RuneSelf {
+			if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
+				return true
+			}
+			i++
+			continue
+		}
+		r, w := utf8.DecodeRune(b[i:])
+		if unicode.IsLetter(r) {
+			return true
+		}
+		i += w
+	}
+	return false
+}
+
 func hasProse(whole string, keep []string) bool {
 	if len(keep) == 0 {
 		return hasLetter(whole)
@@ -357,11 +372,17 @@ func hasProse(whole string, keep []string) bool {
 		buf = make([]byte, len(whole))
 	}
 	copy(buf, whole)
+	var kbuf [128]byte
 	for _, k := range keep {
 		if k == "" || len(k) > len(buf) {
 			continue
 		}
-		kb := unsafe.Slice(unsafe.StringData(k), len(k))
+		var kb []byte
+		if len(k) <= len(kbuf) {
+			kb = kbuf[:copy(kbuf[:], k)]
+		} else {
+			kb = []byte(k)
+		}
 		idx := bytes.Index(buf, kb)
 		if idx < 0 {
 			continue
@@ -382,7 +403,7 @@ func hasProse(whole string, keep []string) bool {
 	if len(buf) == 0 {
 		return false
 	}
-	return hasLetter(unsafe.String(unsafe.SliceData(buf), len(buf)))
+	return hasLetterBytes(buf)
 }
 
 // replaceKeepInPlace strips every item in keep from whole into a byte buffer, replacing each match with ' '.
@@ -395,6 +416,7 @@ func replaceKeepInPlace(whole string, keep []string, scratch *[]byte) ([]byte, b
 	}
 	copied := false
 	var buf []byte
+	var kbuf [128]byte
 	for _, k := range keep {
 		if !copied {
 			if len(k) > len(whole) {
@@ -413,7 +435,12 @@ func replaceKeepInPlace(whole string, keep []string, scratch *[]byte) ([]byte, b
 			copy(buf, whole)
 			copied = true
 
-			kb := unsafe.Slice(unsafe.StringData(k), len(k))
+			var kb []byte
+			if len(k) <= len(kbuf) {
+				kb = kbuf[:copy(kbuf[:], k)]
+			} else {
+				kb = []byte(k)
+			}
 			dst := idx
 			buf[dst] = ' '
 			dst++
@@ -435,7 +462,12 @@ func replaceKeepInPlace(whole string, keep []string, scratch *[]byte) ([]byte, b
 		if len(k) > len(buf) {
 			continue
 		}
-		kb := unsafe.Slice(unsafe.StringData(k), len(k))
+		var kb []byte
+		if len(k) <= len(kbuf) {
+			kb = kbuf[:copy(kbuf[:], k)]
+		} else {
+			kb = []byte(k)
+		}
 		idx := bytes.Index(buf, kb)
 		if idx < 0 {
 			continue
@@ -568,6 +600,52 @@ func countScript(text string, han, kana, words int, inWord bool) (int, int, int,
 	return han, kana, words, inWord
 }
 
+func countScriptBytes(text []byte, han, kana, words int, inWord bool) (int, int, int, bool) {
+	for i := 0; i < len(text); {
+		c := text[i]
+		if c < utf8.RuneSelf {
+			latin := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+			if latin && !inWord {
+				words++
+			}
+			inWord = latin
+			i++
+			continue
+		}
+		r, w := utf8.DecodeRune(text[i:])
+		i += w
+		if r >= 0x4E00 && r <= 0x9FA5 {
+			han++
+			inWord = false
+			continue
+		}
+		if (r >= 0x3041 && r <= 0x3096) || (r >= 0x30A1 && r <= 0x30FA) {
+			kana++
+			inWord = false
+			continue
+		}
+		if r < 0x2E80 {
+			latin := unicode.Is(unicode.Latin, r)
+			if latin && !inWord {
+				words++
+			}
+			inWord = latin
+			continue
+		}
+		latin := unicode.Is(unicode.Latin, r)
+		switch {
+		case unicode.In(r, unicode.Hiragana, unicode.Katakana):
+			kana++
+		case unicode.Is(unicode.Han, r):
+			han++
+		case latin && !inWord:
+			words++
+		}
+		inWord = latin
+	}
+	return han, kana, words, inWord
+}
+
 // WrittenIn reports whether a reply, Markdown, is surely in the language with the BCP 47 tag code already, without asking a model. It is false when in doubt, such as for a few words or a mix of languages.
 func WrittenIn(reply, code string) bool {
 	base, ok := languageBase(code)
@@ -595,7 +673,7 @@ func WrittenIn(reply, code string) bool {
 			if buf == nil {
 				han, kana, words, _ = countScript(b.text, han, kana, words, false)
 			} else {
-				han, kana, words, _ = countScript(unsafe.String(unsafe.SliceData(buf), len(buf)), han, kana, words, false)
+				han, kana, words, _ = countScriptBytes(buf, han, kana, words, false)
 			}
 			continue
 		}

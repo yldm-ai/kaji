@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"strings"
 	"sync"
-	"unsafe"
 
 	"golang.org/x/sync/singleflight"
 	"google.golang.org/api/gmail/v1"
@@ -140,23 +139,22 @@ func (d Draft) encode() (string, error) {
 	mimeBuf = append(mimeBuf, mimeTail...)
 
 	// 57 raw bytes encode to exactly 76 base64 characters with no intermediate padding.
-	bodyBytes := unsafe.Slice(unsafe.StringData(d.Body), len(d.Body))
-	for i := 0; i < len(bodyBytes); i += 57 {
-		end := min(i+57, len(bodyBytes))
-		chunkLen := base64.StdEncoding.EncodedLen(end - i)
+	var chunk [57]byte
+	for i := 0; i < len(d.Body); i += 57 {
+		n := copy(chunk[:], d.Body[i:])
+		chunkLen := base64.StdEncoding.EncodedLen(n)
 		off := len(mimeBuf)
 		mimeBuf = mimeBuf[:off+chunkLen+2]
-		base64.StdEncoding.Encode(mimeBuf[off:off+chunkLen], bodyBytes[i:end])
+		base64.StdEncoding.Encode(mimeBuf[off:off+chunkLen], chunk[:n])
 		mimeBuf[off+chunkLen] = '\r'
 		mimeBuf[off+chunkLen+1] = '\n'
 	}
-	out := make([]byte, base64.RawURLEncoding.EncodedLen(len(mimeBuf)))
-	base64.RawURLEncoding.Encode(out, mimeBuf)
+	out := base64.RawURLEncoding.EncodeToString(mimeBuf)
 	if cap(mimeBuf) <= 256*1024 {
 		*bufPtr = mimeBuf[:0]
 		draftMimeBufPool.Put(bufPtr)
 	}
-	return unsafe.String(unsafe.SliceData(out), len(out)), nil
+	return out, nil
 }
 func (s Service) Draft(ctx context.Context, d Draft) (Draft, error) {
 	if !s.Access.Mail {

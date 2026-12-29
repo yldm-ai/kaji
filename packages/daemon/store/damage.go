@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"log"
-	"unsafe"
 )
 
 // UnreadableRow is a project, workspace or session whose record does not parse. The lists leave it out and the database keeps it as it is. Its columns still say what it belongs to, so that cleanup does not take it for one that does not exist.
@@ -25,10 +24,8 @@ func (s *Store) tellUnreadable(table, id string, err error) {
 	}
 }
 
-// stringBytes returns a read-only byte slice view of s with zero allocation.
-// The caller must not mutate the returned slice and s must remain live while it is used.
 func stringBytes(s string) []byte {
-	return unsafe.Slice(unsafe.StringData(s), len(s))
+	return []byte(s)
 }
 
 // scanRecords reads rows of id, parent, directory and JSON record from table, setting aside those whose record does not parse.

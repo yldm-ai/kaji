@@ -6,9 +6,9 @@ import (
 	"context"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"golang.org/x/sys/unix"
@@ -43,15 +43,14 @@ func joinPathBytes(dir string, name []byte) string {
 	if needSlash {
 		n++
 	}
-	b := make([]byte, n)
-	copy(b, dir)
-	off := len(dir)
+	var sb strings.Builder
+	sb.Grow(n)
+	sb.WriteString(dir)
 	if needSlash {
-		b[off] = '/'
-		off++
+		sb.WriteByte('/')
 	}
-	copy(b[off:], name)
-	return unsafe.String(unsafe.SliceData(b), n)
+	sb.Write(name)
+	return sb.String()
 }
 
 func openDirUnix(path string, nofollow bool) (int, error) {
@@ -76,8 +75,7 @@ func readDirentUnix(fd int, buf []byte) (int, error) {
 	}
 }
 
-// fstatatNoFollow is defined in space_fstatat_linux_fast.go (zero-alloc on linux/amd64,arm64)
-// and space_fstatat_unix.go (darwin and other linux arches).
+// fstatatNoFollow is defined in space_fstatat_unix.go.
 
 func measureSpaceWalk(ctx context.Context, cancel context.CancelFunc, dir string, maxEntries int64) ([]*spaceTopCounter, bool, error) {
 	rootFD, err := openDirUnix(dir, false)
@@ -179,14 +177,14 @@ func measureSpaceWalk(ctx context.Context, cancel context.CancelFunc, dir string
 				case unix.DT_LNK:
 					continue
 				case unix.DT_DIR:
-					nameStr := unsafe.String(unsafe.SliceData(nameBytes), len(nameBytes))
+					nameStr := string(nameBytes)
 					childReclaim := underReclaimable || git.IsRegenerableDirName(nameStr)
 					subDirs = append(subDirs, subDirEntry{
 						path:        joinPathBytes(path, nameBytes),
 						reclaimable: childReclaim,
 					})
 				case unix.DT_REG:
-					nameStr := unsafe.String(unsafe.SliceData(nameBytes), len(nameBytes))
+					nameStr := string(nameBytes)
 					if fstatatNoFollow(fd, nameStr, &st) == nil {
 						sz := st.Size
 						localBytes += sz
@@ -195,7 +193,7 @@ func measureSpaceWalk(ctx context.Context, cancel context.CancelFunc, dir string
 						}
 					}
 				default:
-					nameStr := unsafe.String(unsafe.SliceData(nameBytes), len(nameBytes))
+					nameStr := string(nameBytes)
 					if fstatatNoFollow(fd, nameStr, &st) == nil {
 						switch st.Mode & unix.S_IFMT {
 						case unix.S_IFLNK:
