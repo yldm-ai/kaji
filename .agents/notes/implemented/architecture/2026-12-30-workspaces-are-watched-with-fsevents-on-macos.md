@@ -35,7 +35,7 @@ A workspace may have 20,000 folders with FSEvents, which bounds the memory when 
 ## Consequences
 
 - On macOS no workspace is polled because of its size, and the open files of the daemon no longer grow with its workspaces.
-- The choice holds until the daemon starts again. When the system service becomes slow later, changes show with the rescan every 30 seconds at the latest.
+- The choice holds until the daemon starts again. When the system service becomes slow later, changes show with the rescan every two minutes at the latest (see "Quiet workspaces are not read again").
 - A change of a file that was created shortly before can be reported as a new file once more. The workspace is then reported although its status is the same.
 
 - `FSEventStreamScheduleWithRunLoop` is marked as deprecated since macOS 13. Should a later macOS lose it, `fsevents.New` fails and the daemon keeps to kqueue.
