@@ -1,6 +1,7 @@
 package office
 
 import (
+	"cmp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -458,7 +459,7 @@ func (d *Document) scanSlideInner(part string, links map[string]link, rels []rel
 			for {
 				ck, cname, _, _ := sc.next()
 				if ck == xmlEOF {
-					return nil, errMalformedXML
+					return nil, cmp.Or(sc.err, errMalformedXML)
 				}
 				if ck == xmlEnd {
 					break
@@ -468,7 +469,7 @@ func (d *Document) scanSlideInner(part string, links map[string]link, rels []rel
 						for {
 							tk, tname, _, _ := sc.next()
 							if tk == xmlEOF {
-								return nil, errMalformedXML
+								return nil, cmp.Or(sc.err, errMalformedXML)
 							}
 							if tk == xmlEnd {
 								break
@@ -514,6 +515,8 @@ func (s *slide) scanShapes(sc *xmlScanner, out *[]Block) {
 		case "grpSp":
 			s.scanShapes(sc, out)
 		case "AlternateContent":
+			// One choice stands for the others. The paragraphs of the rest would count too, and an edit then find another paragraph than the one it was made in.
+			chosen := false
 			for {
 				ak, aname, _, _ := sc.next()
 				if ak == xmlEOF || ak == xmlEnd {
@@ -522,7 +525,8 @@ func (s *slide) scanShapes(sc *xmlScanner, out *[]Block) {
 				if ak != xmlStart {
 					continue
 				}
-				if string(aname) == "Choice" {
+				if string(aname) == "Choice" && !chosen {
+					chosen = true
 					s.scanShapes(sc, out)
 				} else {
 					sc.skipElement()

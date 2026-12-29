@@ -12,7 +12,13 @@ import (
 	tparsexml "github.com/tdewolff/parse/v2/xml"
 )
 
-var errMalformedXML = errors.New("malformed XML")
+var (
+	errMalformedXML = errors.New("malformed XML")
+	errTooDeep      = errors.New("XML elements are nested too deeply")
+)
+
+// maxDepth is how deep elements may be nested, as in encoding/xml.
+const maxDepth = 10_000
 
 type xmlTokenKind uint8
 
@@ -37,6 +43,7 @@ type xmlScanner struct {
 	lex          *tparsexml.Lexer
 	attrs        []xmlAttrPair
 	pendingClose []byte
+	depth        int
 	err          error
 }
 
@@ -113,6 +120,7 @@ func (s *xmlScanner) next() (kind xmlTokenKind, name []byte, attrs []xmlAttrPair
 			if len(tname) == 0 || !bytes.HasSuffix(raw, []byte(">")) {
 				return s.fail()
 			}
+			s.depth--
 			return xmlEnd, xmlLocalName(tname), nil, nil
 		case tparsexml.StartTagToken:
 			tname := s.lex.Text()
@@ -134,6 +142,10 @@ func (s *xmlScanner) next() (kind xmlTokenKind, name []byte, attrs []xmlAttrPair
 						val: val[1 : len(val)-1],
 					})
 				case tparsexml.StartTagCloseToken:
+					if s.depth++; s.depth > maxDepth {
+						s.err = errTooDeep
+						return xmlEOF, nil, nil, nil
+					}
 					return xmlStart, local, s.attrs, nil
 				case tparsexml.StartTagCloseVoidToken:
 					s.pendingClose = local
@@ -144,6 +156,19 @@ func (s *xmlScanner) next() (kind xmlTokenKind, name []byte, attrs []xmlAttrPair
 			}
 		default:
 			return s.fail()
+		}
+	}
+}
+
+// checkDepth reports elements in data that are nested too deeply for a reader that calls itself.
+func checkDepth(data []byte) error {
+	sc := newXMLScanner(data)
+	for {
+		if kind, _, _, _ := sc.next(); kind == xmlEOF {
+			if sc.err == errTooDeep {
+				return errTooDeep
+			}
+			return nil
 		}
 	}
 }
@@ -159,7 +184,9 @@ func (s *xmlScanner) skipElement() bool {
 		case xmlEnd:
 			depth--
 		case xmlEOF:
-			s.err = errMalformedXML
+			if s.err == nil {
+				s.err = errMalformedXML
+			}
 			return false
 		}
 	}
