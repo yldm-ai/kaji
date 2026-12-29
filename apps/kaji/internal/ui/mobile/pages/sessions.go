@@ -68,6 +68,9 @@ func PhoneSessions(cx *core.Scope, app *state.AppState, workspace string) core.N
 			}).Get
 			title = func() string {
 				if w := current(); w != nil {
+					if s := app.Session(app.WorkspaceSessionID(workspace)); s != nil {
+						return cmp.Or(state.WorkTitle(*w, s.Title), w.Branch, w.ID)
+					}
 					return cmp.Or(w.Title, w.Branch, w.ID)
 				}
 				return locales.PhWorkSessions(cx)

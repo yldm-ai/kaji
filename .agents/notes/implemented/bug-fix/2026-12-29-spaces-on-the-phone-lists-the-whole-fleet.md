@@ -10,15 +10,20 @@ The page listed the workspaces of the current computer and `OtherHosts`, which a
 
 ## Decision
 
-- The phone's page lists `FleetHosts`: `OtherHosts` and the linked computers, each once by `serverId`. The count on "All" includes them.
+- The phone's page lists `FleetHosts`: `OtherHosts` and the linked computers, each once by `serverId`. The count beside the Workspaces title includes them.
 - A press on a workspace there, and the + beside the name, go to the linked computer through the one that leads to it, as Control does.
 - With more than two other computers, a group starts open where a session works, waits for the user or has news, and folded elsewhere. What the user folded or opened stays so.
+
+- Workspaces opens on the project list. A row resumes work. Its Sessions button opens the list of conversations and the files for that workspace. Both screens use the same task title for generated checkout names and keep names chosen by the user.
+- The More sheet opens Board, Compare and Archived as pages with a back button. Grouping and filtering affect the list. Activity still brings together decisions and updates across computers.
 
 ## Alternatives considered
 
 - **Extend `OtherHosts`**: one list for both layouts. It would add a group for each computer to the desktop sidebar as well, which nobody asked for and which has the fleet elsewhere.
 - **Fold all groups of a large fleet, as the desktop does**: the shortest list. The running sessions would be as hidden as before, behind the names of eight computers.
 - **Save every computer of the fleet on the phone**: `OtherHosts` would find them. The phone has no address and no credential of its own for them.
+
+- Keeping All, Board, Compare and Archived in a permanent row made switching between tools faster. It also put three other destinations above the first project and made them look like filters of the same list.
 
 ## Consequences
 
@@ -27,6 +32,8 @@ The page listed the workspaces of the current computer and `OtherHosts`, which a
 - The lists of linked computers are read every 12 seconds, as those in Control are.
 
 ## Verification
+
+- The phone list tests cover generated and explicit titles, opening Sessions without changing the selected conversation, and returning from Board, Compare and Archived.
 
 - `TestFleetHostsListsLinkedComputersOnce`: a computer that is saved and linked, one that is only linked, one without workspaces and one that is away.
 - `TestKajiLinkedHostsPhone` and `TestKajiLinkedHostNewSessionPhone` use real daemons: the groups, the count, folding, opening a workspace and starting a session on a linked computer. Both fail with the former list.
