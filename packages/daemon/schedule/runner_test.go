@@ -299,6 +299,40 @@ func TestIsolatedRunUsesAndArchivesRunWorkspace(t *testing.T) {
 	}
 }
 
+// Whoever writes in the conversation of a run goes on with it there, so it stays with its workspace.
+func TestRunTheUserWroteInIsNotArchived(t *testing.T) {
+	mock := providers.NewMockProvider()
+	mock.StepDelay = 300 * time.Millisecond
+	reg := providers.NewRegistry(protocol.DaemonConfig{})
+	reg.Register(mock)
+	f := newFixtureWith(t, reg)
+	ws := &fakeWorkspaces{dir: t.TempDir()}
+	f.runner.SetWorkspaceOps(ws)
+	sc, err := f.runner.Create(protocol.Schedule{
+		Cron: "0 0 1 1 *", Prompt: "hello", Provider: "demo", Cwd: ws.dir,
+		Isolation: protocol.ScheduleIsolationLocal, ArchiveOnFinish: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := f.runner.RunOnce(sc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: run.SessionID, Text: "And what about yesterday?"}); err != nil {
+		t.Fatal(err)
+	}
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.LastStatus != "" })
+	if snap, _ := f.sessions.Get(run.SessionID); snap.Archived || snap.LastUserText != "And what about yesterday?" {
+		t.Fatalf("the conversation is archived=%v, its last message %q", snap.Archived, snap.LastUserText)
+	}
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	if len(ws.archived) != 0 {
+		t.Fatalf("its workspace was archived: %v", ws.archived)
+	}
+}
+
 // A run in a folder belongs to the folder's workspace, which outlives it.
 func TestFolderRunKeepsTheFoldersWorkspace(t *testing.T) {
 	f := newFixture(t)

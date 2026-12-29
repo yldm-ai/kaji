@@ -17,15 +17,18 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Follower reads the file of a Receiver and hands each event on once, also over restarts: a second file, the cursor, has the last event that was handed on. Events older than protocol.StaleEventAge come as one summary, unless they are important, and the most severe come first (mostUrgent).
+// Follower reads the file of a Receiver, or the events of a Feed, and hands each event on once, also over restarts: a second file, the cursor, has the last event that was handed on. Events older than protocol.StaleEventAge come as one summary, unless they are important, and the most severe come first (mostUrgent).
 type Follower struct {
 	// Await, if set, returns once the reader took what was handed on before, and whether it had to wait. An event is chosen only then, so that one which arrives meanwhile can still go first.
 	Await func() (waited bool, err error)
 
 	path, cursor string
-	lock         *config.InstanceLock
-	seen         seenEvents
-	last         string
+	// feed is read instead of the file at path, if set, and at is the position after what was read of it.
+	feed *Feed
+	at   *protocol.ControlEventsRequest
+	lock *config.InstanceLock
+	seen seenEvents
+	last string
 
 	file   *os.File
 	reader *bufio.Reader
@@ -63,6 +66,8 @@ type followCursor struct {
 	Hosts []cursorHost `json:"hosts,omitempty"`
 	// Ahead are later events that were handed on already.
 	Ahead []string `json:"ahead,omitempty"`
+	// Feed is the position in the events of the control computer, for a reader of those.
+	Feed *protocol.ControlEventsRequest `json:"feed,omitempty"`
 }
 
 // cursorHost is the last event of a host, which tells what was handed on when the file no longer has the event ID.
@@ -75,6 +80,10 @@ type cursorHost struct {
 
 // OpenFollower goes on after the event in the cursor file. Without that file it begins with what arrives from now on.
 func OpenFollower(path, cursor string) (*Follower, error) {
+	return newFollower(path, cursor, nil)
+}
+
+func newFollower(path, cursor string, feed *Feed) (*Follower, error) {
 	seen, err := newSeenEvents()
 	if err != nil {
 		return nil, err
@@ -83,7 +92,7 @@ func OpenFollower(path, cursor string) (*Follower, error) {
 	if err != nil {
 		return nil, fmt.Errorf("another reader may be using %s: %w", cursor, err)
 	}
-	f := &Follower{path: path, cursor: cursor, lock: lock, seen: seen}
+	f := &Follower{path: path, cursor: cursor, feed: feed, lock: lock, seen: seen}
 	if err := f.resume(); err != nil {
 		f.Close()
 		return nil, err
@@ -113,6 +122,13 @@ func (f *Follower) resume() error {
 	f.last, f.ahead = c.ID, map[string]bool{}
 	for _, id := range c.Ahead {
 		f.ahead[id] = true
+	}
+	if f.feed != nil {
+		if c.Feed != nil {
+			f.at, f.feed.at = c.Feed, *c.Feed
+		}
+		f.saved = f.position()
+		return nil
 	}
 	lines, err := f.read()
 	if err != nil {
@@ -146,6 +162,8 @@ type followedLine struct {
 	head   eventHead
 	body   []byte
 	offset int64
+	// at is the position after the event in a Feed.
+	at *protocol.ControlEventsRequest
 }
 
 // read returns the events that were written since the last call. A file that was replaced or cut short is read from its beginning.
@@ -205,7 +223,7 @@ func (f *Follower) readOn() (out []followedLine, err error) {
 		if json.Unmarshal(line, &l) == nil {
 			body := []byte(l.Body)
 			if json.Unmarshal(body, &head) == nil && head.ID != "" {
-				out = append(out, followedLine{head, body, f.offset})
+				out = append(out, followedLine{head: head, body: body, offset: f.offset})
 			}
 		}
 		f.offset += int64(len(line))
@@ -254,14 +272,40 @@ func (f *Follower) Poll(now time.Time, emit func(FollowedEvent) error) error {
 
 // take reads the new events into waiting, and reports whether there were lines.
 func (f *Follower) take() (bool, error) {
+	if f.feed != nil {
+		return f.takeFeed(), nil
+	}
 	lines, err := f.read()
 	if err != nil {
 		return false, err
 	}
+	f.add(lines)
+	return len(lines) > 0, nil
+}
+
+// takeFeed is take for the events of the feed, and reports whether the position is another.
+func (f *Follower) takeFeed() bool {
+	lines, at := f.feed.read()
+	f.add(lines)
+	if at.Stream == "" || f.at != nil && f.at.Stream == at.Stream && f.at.After == at.After {
+		return len(lines) > 0
+	}
+	f.at = &at
+	if len(f.waiting) == 0 {
+		// Nothing was left to print, so the next start goes on from here.
+		f.saved = f.position()
+	}
+	return true
+}
+
+func (f *Follower) add(lines []followedLine) {
 	for _, l := range lines {
 		_, _, repeated := f.seen.has(l.head)
 		f.seen.note(l.head)
 		f.last = l.head.ID
+		if l.at != nil {
+			f.at = l.at
+		}
 		w := waitingEvent{done: repeated || f.ahead[l.head.ID], after: f.position()}
 		if !w.done {
 			ev := protocol.HookEvent{}
@@ -278,7 +322,6 @@ func (f *Follower) take() (bool, error) {
 		f.waiting = append(f.waiting, w)
 	}
 	f.settle()
-	return len(lines) > 0, nil
 }
 
 // settle moves the cursor over the events at the front that were handed on.
@@ -337,7 +380,7 @@ func (f *Follower) choose(now time.Time) (FollowedEvent, []int, error) {
 }
 
 func (f *Follower) position() followCursor {
-	c := followCursor{ID: f.last}
+	c := followCursor{ID: f.last, Feed: f.at}
 	for key, last := range f.seen.hosts {
 		c.Hosts = append(c.Hosts, cursorHost{key.stream, key.serverID, last.sequence, last.at})
 	}

@@ -98,6 +98,10 @@ func (d *Daemon) askControl(ctx context.Context, c *wsClient, sm protocol.Sessio
 		var cancel context.CancelFunc
 		actx, cancel = context.WithTimeout(ctx, controlAnswerTimeout)
 		defer cancel()
+	case protocol.MsgControlEventsReq:
+		var cancel context.CancelFunc
+		actx, cancel = context.WithTimeout(ctx, protocol.ControlEventsWait+controlAnswerTimeout)
+		defer cancel()
 	}
 	err = cli.Call(actx, sm.Type, data, &out)
 	if err != nil && actx.Err() != nil && ctx.Err() == nil {

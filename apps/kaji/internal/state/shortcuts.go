@@ -122,13 +122,16 @@ func (a ShortcutAction) SharesKeysWith(b ShortcutAction) bool {
 	return a.Scope != ScopeList || b.Scope != ScopeList || a.Lists&b.Lists != 0
 }
 
-// Allows reports whether combo may be bound in s. A key without Command, Control, Alt or Meta types text or moves the focus, so only a focused list, slot or Review pane takes one; Escape and the function keys type nothing and are allowed everywhere but in ScopeSystem, which would take them from every other app.
+// Allows reports whether combo may be bound in s. A key without Command, Control, Alt or Meta types text or moves the focus, so only a focused list, slot or Review pane takes one; Escape and the function keys type nothing and are allowed everywhere but in ScopeSystem, which would take them from every other app. There a key needs two modifiers, as other apps use those with one, such as mod+c, or type with them; the space bar and the function keys, which hardly any app uses, need one.
 func (s ShortcutScope) Allows(combo string) bool {
 	if combo == "" || s.Focused() {
 		return true
 	}
 	parts := strings.Split(strings.ToLower(combo), "+")
 	key, mods := parts[len(parts)-1], parts[:len(parts)-1]
+	if s == ScopeSystem && len(mods) < 2 && key != "space" && !functionKey(key) {
+		return false
+	}
 	for _, m := range mods {
 		switch m {
 		case "mod", "ctrl", "alt", "meta":
@@ -138,11 +141,15 @@ func (s ShortcutScope) Allows(combo string) bool {
 	if key == "escape" {
 		return s != ScopeSystem
 	}
-	if s != ScopeSystem && len(key) > 1 && key[0] == 'f' {
-		n, err := strconv.Atoi(key[1:])
-		return err == nil && n >= 1 && n <= 24
+	return s != ScopeSystem && functionKey(key)
+}
+
+func functionKey(key string) bool {
+	if len(key) < 2 || key[0] != 'f' {
+		return false
 	}
-	return false
+	n, err := strconv.Atoi(key[1:])
+	return err == nil && n >= 1 && n <= 24
 }
 
 // ShortcutActions lists every action the app binds, in the order settings shows them. Each area registers its actions in a file of its own (shortcuts_<area>.go), joined here and ordered by group.
@@ -199,12 +206,12 @@ var shortcutActionByID = func() map[string]int {
 	return m
 }()
 
-// ShortcutActionByID returns the action with id.
+// ShortcutActionByID returns the action with id, which can also be that of a saved prompt (PromptKeyID).
 func ShortcutActionByID(id string) (ShortcutAction, bool) {
 	if i, ok := shortcutActionByID[id]; ok {
 		return ShortcutActions[i], true
 	}
-	return ShortcutAction{}, false
+	return promptKeyAction(id)
 }
 
 // ShortcutCombo returns the key bound to action id (tracked): its override when set, "" when unassigned or when the user gave its default to another action where both work, else its default.
@@ -248,12 +255,19 @@ func (sh *ShellUIState) shortcutConflictOn(id, combo string, os core.OS, apple b
 	}
 	self, _ := ShortcutActionByID(id)
 	key := core.KeyLabel(combo, os, apple, "")
+	takes := func(other string) bool {
+		bound := core.Untracked(sh.app.Scope, func() string { return sh.ShortcutCombo(other) })
+		return other != id && bound != "" && core.KeyLabel(bound, os, apple, "") == key
+	}
 	for _, a := range ShortcutActions {
-		if a.ID == id || !self.SharesKeysWith(a) {
-			continue
-		}
-		if bound := core.Untracked(sh.app.Scope, func() string { return sh.ShortcutCombo(a.ID) }); bound != "" && core.KeyLabel(bound, os, apple, "") == key {
+		if self.SharesKeysWith(a) && takes(a.ID) {
 			return a.ID
+		}
+	}
+	// A key of a saved prompt works everywhere.
+	for _, other := range core.Untracked(sh.app.Scope, sh.PromptKeyIDs) {
+		if takes(other) {
+			return other
 		}
 	}
 	return ""

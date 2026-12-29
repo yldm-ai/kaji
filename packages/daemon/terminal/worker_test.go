@@ -255,3 +255,36 @@ func TestRestoredTerminalsKeepSlotsApart(t *testing.T) {
 	create(second)
 	assertDistinctSlots(t, second)
 }
+
+// TestWorkerSocketIsForItsUser starts a worker with a umask that keeps nothing from others, because whoever opens its socket types into the shell.
+func TestWorkerSocketIsForItsUser(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KAJI_PTY_WORKER_TEST_HELPER", "1")
+	old := syscall.Umask(0)
+	defer syscall.Umask(old)
+	state := t.TempDir()
+	m := NewManager(nil)
+	m.SetWorkerLauncher(exe, []string{"-test.run=TestPTYWorkerHelperProcess", "--"}, state)
+	defer m.CloseAll()
+	info, err := m.Create(protocol.CreateTerminalRequest{WorkspaceID: "ws", Cwd: t.TempDir(), Rows: 24, Cols: 80}, &protocol.TerminalProfile{Shell: "/bin/sh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := m.Capture(info.ID); err != nil || strings.Contains(got, "ends when Kaji") {
+		t.Fatalf("no worker: %q, %v", got, err)
+	}
+	socket := filepath.Join(state, "terminals", info.ID+".sock")
+	if _, err := os.Stat(socket); err != nil {
+		socket = filepath.Join("/tmp", "kaji-"+info.ID+".sock")
+	}
+	fi, err := os.Stat(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := fi.Mode().Perm(); mode != 0o600 {
+		t.Errorf("others can open the terminal: %o", mode)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/eventhooks"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -301,8 +302,13 @@ func TestPass6DirectoryHasherDetectsEverySessionFieldMutation(t *testing.T) {
 }
 
 func TestPass6EventHooksRingBufferWrapAround(t *testing.T) {
-	d := &Daemon{}
+	cfgMgr, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &Daemon{cfgMgr: cfgMgr}
 	d.control = &controlCenter{
+		d:              d,
 		local:          &controlHost{serverID: "srv-1", name: "local", online: true, sessions: map[string]protocol.ControlSession{}},
 		hosts:          map[string]*controlHost{},
 		hostByServerID: map[string]*controlHost{},

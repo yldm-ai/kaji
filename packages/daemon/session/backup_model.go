@@ -67,6 +67,18 @@ func (la *liveSession) backupsLeftLocked(cfg protocol.DaemonConfig) []protocol.B
 	return left
 }
 
+// pickedModel is a choice of model made while a turn ran: the turn, and the model it ran on until then.
+type pickedModel struct {
+	turnID string
+	from   protocol.BackupModel
+}
+
+// backupUnwantedLocked reports whether no other model may go on with turn turnID, because the session goes away or back, or because somebody chose the model that comes next. Caller holds la.mu.
+func (la *liveSession) backupUnwantedLocked(turnID string) bool {
+	return la.rewinding || la.deleted || la.snap.Archived || la.snap.ActiveTurnID != turnID || la.stalledTurnID == turnID || la.snap.Labels[providerSwitchFromLabel] != "" ||
+		la.picked.turnID == turnID && la.picked.from != currentModel(&la.snap)
+}
+
 func providerTried(tried []protocol.BackupModel, provider string) bool {
 	return slices.ContainsFunc(tried, func(b protocol.BackupModel) bool { return b.Provider == provider })
 }
@@ -91,7 +103,7 @@ func (m *Manager) planBackup(la *liveSession, turnID string, err error) *backupP
 	la.mu.Lock()
 	snap, state, output := la.snap, la.backup, la.usage.output
 	left := la.backupsLeftLocked(cfg)
-	blocked := la.rewinding || la.deleted || snap.Archived || snap.ActiveTurnID != turnID || la.stalledTurnID == turnID || snap.Labels[providerSwitchFromLabel] != ""
+	blocked := la.backupUnwantedLocked(turnID)
 	la.mu.Unlock()
 	if blocked {
 		return nil
