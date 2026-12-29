@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"sync/atomic"
-	"unsafe"
 
 	basediff "github.com/nsgo-dev/nsgo/base/diff"
 	"github.com/nsgo-dev/nsgo/core"
@@ -46,7 +45,7 @@ func newAnchoredNotesMemo(cx *core.Scope, app *state.AppState) *core.Memo[anchor
 	)
 	return core.NewMemoFunc(cx, func() anchoredNotesIndex {
 		anchored := app.ReviewNotes.Anchored()
-		if hasPrev && slices.Equal(anchored, prevNotes) {
+		if hasPrev && len(anchored) == len(prevNotes) && (len(anchored) == 0 || &anchored[0] == &prevNotes[0] || slices.Equal(anchored, prevNotes)) {
 			return prevIdx
 		}
 		if len(anchored) == 0 {
@@ -155,7 +154,7 @@ func notesToAnnotations(notes []protocol.ReviewNote) []basediff.Annotation {
 }
 
 type annotationCacheEntry struct {
-	notes  []protocol.ReviewNote // keeps backing array pinned so SliceData identity cannot be reused by GC
+	notes  []protocol.ReviewNote // keeps backing array pinned so &notes[0] identity cannot be reused by GC
 	byFile map[string][]basediff.Annotation
 }
 
@@ -165,7 +164,7 @@ func cachedAnnotationsByFile(anchored []protocol.ReviewNote) map[string][]basedi
 	if len(anchored) == 0 {
 		return nil
 	}
-	if entry := reviewAnnotationCache.Load(); entry != nil && len(entry.notes) == len(anchored) && unsafe.SliceData(entry.notes) == unsafe.SliceData(anchored) {
+	if entry := reviewAnnotationCache.Load(); entry != nil && len(entry.notes) == len(anchored) && &entry.notes[0] == &anchored[0] {
 		return entry.byFile
 	}
 	counts := make(map[string]int, len(anchored))

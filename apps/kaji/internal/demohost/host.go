@@ -4,7 +4,6 @@ package demohost
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"slices"
@@ -14,6 +13,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
@@ -382,8 +383,8 @@ func (h *Host) running() (n int) {
 }
 
 // answer does what a request asks for.
-func (h *Host) answer(kind string, data json.RawMessage) (any, error) {
-	read := func(into any) { _ = json.Unmarshal(data, into) }
+func (h *Host) answer(kind string, data []byte) (any, error) {
+	read := func(into any) { _ = jsonv2.Unmarshal(data, into, jsonv1.DefaultOptionsV1()) }
 	of := func() *session {
 		var in struct {
 			SessionID string `json:"sessionId"`
@@ -577,7 +578,7 @@ type conn struct {
 func (c *conn) end() { c.once.Do(func() { close(c.done) }) }
 
 func (c *conn) put(e protocol.Envelope) {
-	if data, err := json.Marshal(e); err == nil {
+	if data, err := jsonv2.Marshal(e, jsonv1.DefaultOptionsV1()); err == nil {
 		c.send(websocket.MessageText, data)
 	}
 }
@@ -593,8 +594,8 @@ func (c *conn) send(kind websocket.MessageType, data []byte) {
 }
 
 func (c *conn) session(m protocol.SessionMessage, data any) {
-	m.Data, _ = json.Marshal(data)
-	payload, _ := json.Marshal(m)
+	m.Data, _ = jsonv2.Marshal(data, jsonv1.DefaultOptionsV1())
+	payload, _ := jsonv2.Marshal(m, jsonv1.DefaultOptionsV1())
 	c.put(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: payload})
 }
 
@@ -629,7 +630,7 @@ func (c *conn) Write(_ context.Context, kind websocket.MessageType, data []byte)
 		return nil
 	}
 	var e protocol.Envelope
-	if err := json.Unmarshal(data, &e); err != nil {
+	if err := jsonv2.Unmarshal(data, &e, jsonv1.DefaultOptionsV1()); err != nil {
 		return nil
 	}
 	h := c.host
@@ -637,13 +638,13 @@ func (c *conn) Write(_ context.Context, kind websocket.MessageType, data []byte)
 	defer h.mu.Unlock()
 	switch e.Type {
 	case protocol.EnvelopeHello:
-		payload, _ := json.Marshal(h.info())
+		payload, _ := jsonv2.Marshal(h.info(), jsonv1.DefaultOptionsV1())
 		c.put(protocol.Envelope{Type: protocol.EnvelopeStatus, Payload: payload})
 	case protocol.EnvelopePing:
 		c.put(protocol.Envelope{Type: protocol.EnvelopePong, Timestamp: e.Timestamp})
 	case protocol.EnvelopeSession:
 		var in protocol.SessionMessage
-		if json.Unmarshal(e.Payload, &in) != nil || in.RequestID == "" {
+		if jsonv2.Unmarshal(e.Payload, &in, jsonv1.DefaultOptionsV1()) != nil || in.RequestID == "" {
 			return nil
 		}
 		out, err := h.answer(in.Type, in.Data)

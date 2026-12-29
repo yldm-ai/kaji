@@ -3,6 +3,7 @@ package workspace
 import (
 	"hash/maphash"
 	"regexp"
+	"unicode/utf8"
 
 	"github.com/elastic/go-freelru"
 )
@@ -29,16 +30,8 @@ func FindPattern(q string) *regexp.Regexp {
 }
 
 func IsASCIIString(s string) bool {
-	i := 0
-	for ; i+8 <= len(s); i += 8 {
-		v := uint64(s[i]) | uint64(s[i+1])<<8 | uint64(s[i+2])<<16 | uint64(s[i+3])<<24 |
-			uint64(s[i+4])<<32 | uint64(s[i+5])<<40 | uint64(s[i+6])<<48 | uint64(s[i+7])<<56
-		if v&0x8080808080808080 != 0 {
-			return false
-		}
-	}
-	for ; i < len(s); i++ {
-		if s[i] >= 0x80 {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
 			return false
 		}
 	}
