@@ -65,28 +65,28 @@ func TestPruneCacheRemovesTheLeastRecentlyUsed(t *testing.T) {
 		write(t, filepath.Join(dir, "01", strings.Repeat("0", 64)+"-d"), 10, ancient),
 	}
 
-	if res, err := PruneCache(ctx, dir, 100*block, 0, now, false); err != nil || res.Files != 0 || res.Total != 11*block {
+	if res, err := PruneCache(ctx, dir, 100*block, 0, now, nil, false); err != nil || res.Files != 0 || res.Total != 11*block {
 		t.Fatalf("a small cache: %+v, %v", res, err)
 	}
-	plan, err := PruneCache(ctx, dir, 8*block, 0, now, true)
+	plan, err := PruneCache(ctx, dir, 8*block, 0, now, nil, true)
 	if err != nil || plan.Files != 3 || plan.Bytes != 3*block {
 		t.Fatalf("dry run: %+v, %v", plan, err)
 	}
 	if gone(program) || gone(entries[9]) {
 		t.Fatal("a dry run removed something")
 	}
-	if res, err := PruneCache(ctx, dir, 8*block, 0, now, false); err != nil || res != plan {
+	if res, err := PruneCache(ctx, dir, 8*block, 0, now, nil, false); err != nil || res != plan {
 		t.Fatalf("removed %+v, %v; the dry run said %+v", res, err, plan)
 	}
 	if !gone(program) || !gone(entries[9]) || !gone(entries[8]) || gone(entries[7]) {
 		t.Fatal("not the least recently used entries went")
 	}
 	// A low disk takes more than the limit asks for.
-	if res, err := PruneCache(ctx, dir, 100*block, 2*block, now, false); err != nil || res.Files != 2 || !gone(entries[6]) || gone(entries[5]) {
+	if res, err := PruneCache(ctx, dir, 100*block, 2*block, now, nil, false); err != nil || res.Files != 2 || !gone(entries[6]) || gone(entries[5]) {
 		t.Fatalf("low disk: %+v, %v", res, err)
 	}
 	// What a build may be using stays, however little is allowed.
-	if res, err := PruneCache(ctx, dir, 0, 1<<40, now, false); err != nil || res.Files != 5 || res.Short == 0 || gone(entries[0]) {
+	if res, err := PruneCache(ctx, dir, 0, 1<<40, now, nil, false); err != nil || res.Files != 5 || res.Short == 0 || gone(entries[0]) {
 		t.Fatalf("everything: %+v, %v", res, err)
 	}
 	for _, path := range others {
@@ -117,11 +117,11 @@ func TestPruneCacheGrace(t *testing.T) {
 		for i, minutes := range []int{180, 121, 119, 59, 31, 0} {
 			entries = append(entries, write(t, entry(dir, i, "-d"), 100, now.Add(-time.Duration(minutes)*time.Minute)))
 		}
-		plan, err := PruneCache(ctx, dir, c.limit, c.free, now, true)
+		plan, err := PruneCache(ctx, dir, c.limit, c.free, now, nil, true)
 		if err != nil {
 			t.Fatal(err)
 		}
-		res, err := PruneCache(ctx, dir, c.limit, c.free, now, false)
+		res, err := PruneCache(ctx, dir, c.limit, c.free, now, nil, false)
 		if err != nil || res != plan || res.Files != c.goes || res.Short != c.short {
 			t.Errorf("%s: %+v, %v; the dry run said %+v", c.name, res, err, plan)
 		}
@@ -149,7 +149,7 @@ func TestPruneCachePassesOverWhatIsNotOurs(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(program, 0o700) })
 	ours := write(t, entry(dir, 2, "-d"), 10, old)
-	res, err := PruneCache(context.Background(), dir, 1, 0, now, false)
+	res, err := PruneCache(context.Background(), dir, 1, 0, now, nil, false)
 	if err != nil || res.Files != 1 || !gone(ours) || gone(program) {
 		t.Fatalf("%+v, %v", res, err)
 	}
@@ -204,7 +204,7 @@ func TestPruneCacheDoesNotFollowLinks(t *testing.T) {
 	if err := os.Symlink(filepath.Dir(file), filepath.Join(dir, "01")); err != nil {
 		t.Skip(err)
 	}
-	if res, err := PruneCache(context.Background(), dir, 0, 1<<40, now, false); err != nil || res.Files != 0 || gone(file) {
+	if res, err := PruneCache(context.Background(), dir, 0, 1<<40, now, nil, false); err != nil || res.Files != 0 || gone(file) {
 		t.Fatalf("followed a link: %+v, %v", res, err)
 	}
 }
@@ -277,5 +277,73 @@ func TestPruneTemp(t *testing.T) {
 		if gone(path) {
 			t.Errorf("%s is gone", path)
 		}
+	}
+}
+
+// On a low disk a cache that was used a moment ago gives space too, as long as no build can be reading it.
+func TestPruneCacheOnALowDiskWithoutABuild(t *testing.T) {
+	const block = 4096
+	now := time.Now()
+	for _, c := range []struct {
+		name        string
+		limit, free int64
+		building    func() bool
+		goes        int
+	}{
+		{"no build", 100 * block, 100 * block, func() bool { return false }, 3},
+		{"no build, little missing", 100 * block, 2 * block, func() bool { return false }, 2},
+		{"a build", 100 * block, 100 * block, func() bool { return true }, 1},
+		{"only over the limit", block, 0, func() bool { return false }, 1},
+	} {
+		dir := t.TempDir()
+		var entries []string
+		for i, minutes := range []int{180, 60, 15, 5, 0} {
+			entries = append(entries, write(t, entry(dir, i, "-d"), 100, now.Add(-time.Duration(minutes)*time.Minute)))
+		}
+		plan, err := PruneCache(t.Context(), dir, c.limit, c.free, now, c.building, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := PruneCache(t.Context(), dir, c.limit, c.free, now, c.building, false)
+		if err != nil || res != plan || res.Files != c.goes {
+			t.Errorf("%s: %+v, %v; the dry run said %+v", c.name, res, err, plan)
+		}
+		for i, path := range entries {
+			if gone(path) != (i < c.goes) {
+				t.Errorf("%s: entry %d gone = %v", c.name, i, gone(path))
+			}
+		}
+	}
+}
+
+// A build that starts meanwhile keeps the rest of what it may read.
+func TestPruneCacheStopsForABuild(t *testing.T) {
+	const block = 4096
+	now, dir := time.Now(), t.TempDir()
+	recent := write(t, entry(dir, 1, "-d"), 100, now.Add(-30*time.Minute))
+	old := write(t, entry(dir, 2, "-d"), 100, now.Add(-3*time.Hour))
+	asked := 0
+	building := func() bool {
+		asked++
+		return asked > 1
+	}
+	defer func(d time.Duration) { buildingRecheck = d }(buildingRecheck)
+	buildingRecheck = 0
+	res, err := PruneCache(t.Context(), dir, 100*block, 100*block, now, building, false)
+	if err != nil || res.Files != 1 || !gone(old) || gone(recent) || res.Short != 99*block {
+		t.Errorf("%+v, %v, asked %d times", res, err, asked)
+	}
+}
+
+func TestBuilding(t *testing.T) {
+	for name, want := range map[string]bool{"go": true, "GO.EXE": true, "compile": true, "golangci-lint": true, "gopls": false, "google_guest_ag": false, "": false} {
+		if isBuilder(name) != want {
+			t.Errorf("%q: %v", name, !want)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if !Building(ctx) {
+		t.Error("an unanswered question counts as a build")
 	}
 }

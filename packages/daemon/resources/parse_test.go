@@ -57,3 +57,15 @@ func TestOnBatteryFromSupplies(t *testing.T) {
 		}
 	}
 }
+
+func TestParseReclaimableARC(t *testing.T) {
+	for stats, want := range map[string]uint64{
+		"13 1 0x01 123 33456 1 2\nname                            type data\nhits                            4    900\nc_min                           4    4000\nsize                            4    64000\n": 60000,
+		"c_min 4 4000\nsize 4 1000\n": 0,
+		"":                            0,
+	} {
+		if got := parseReclaimableARC(stats); got != want {
+			t.Errorf("%q: %d, want %d", stats, got, want)
+		}
+	}
+}

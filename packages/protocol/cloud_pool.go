@@ -129,9 +129,12 @@ func CloudTypeProvider(machineType string) string {
 	return "aws"
 }
 
+// DefaultCloudDiskGB is the disk of a node that names no size. The system, the tools of a language and the free space that placement keeps take 20 GB of it before a session has a worktree or a build cache.
+const DefaultCloudDiskGB = 100
+
 func defaultCloudPool() CloudPool {
 	return CloudPool{
-		Types: map[string]float64{}, DiskGB: 40, DiskGBMonthUSD: map[string]float64{}, AddressHourUSD: map[string]float64{},
+		Types: map[string]float64{}, DiskGB: DefaultCloudDiskGB, DiskGBMonthUSD: map[string]float64{}, AddressHourUSD: map[string]float64{},
 		DailyAlertUSD: 20, HourlyCapUSD: 3,
 		IdleDestroy: 30 * time.Minute, SessionsPerNode: 2,
 		Providers: []string{EveryAPIClaudeProviderID, EveryAPICodexProviderID, EveryAPIAntigravityProviderID, EveryAPIPiProviderID},
