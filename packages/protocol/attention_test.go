@@ -100,6 +100,26 @@ func TestNotificationPreviewStripsMarkdownAndTruncates(t *testing.T) {
 	}
 }
 
+func TestPlainMarkdownTrimFastPath(t *testing.T) {
+	cases := []struct {
+		in, want string
+	}{
+		{"plain text", "plain text"},
+		{"  plain text  \n\t ", "plain text"},
+		{"   \t\n  ", ""},
+		{"a  b", "a b"},
+		{"a\tb", "a b"},
+		{"   - item", "item"},
+		{"    - item", "- item"},
+		{"hello \t world ", "hello world"},
+	}
+	for _, tc := range cases {
+		if got := PlainMarkdown(tc.in); got != tc.want {
+			t.Errorf("PlainMarkdown(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
 func TestBuildSessionAttentionNotification(t *testing.T) {
 	ag := SessionSnapshot{ID: "a1", WorkspaceID: "w1", Title: "Fix login"}
 	n := BuildSessionAttentionNotification("srv", ag, AttentionFinished, "**Done** with the fix")

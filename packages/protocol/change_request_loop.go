@@ -4,7 +4,10 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/cloudflare/ahocorasick"
 )
 
 // Change request write-back and session PR follow-up messages: replying to and resolving review threads, submitting reviews, and the pull/merge requests linked to sessions from their output.
@@ -110,6 +113,14 @@ func parsePositiveInt32(s string) (int, bool) {
 	return int(n), true
 }
 
+var (
+	crPathHintPatterns = []string{"/pull/", "/pulls/", "/-/merge_requests/", "%"}
+	crPathHintMaxLen   = maxPatternLen(crPathHintPatterns)
+	crPathHintMatcher  = sync.OnceValue(func() *ahocorasick.Matcher {
+		return ahocorasick.NewStringMatcher(crPathHintPatterns)
+	})
+)
+
 // hasChangeRequestPathHint reports whether s could contain a recognized PR/MR route before running url.Parse.
 func hasChangeRequestPathHint(s string) bool {
 	if strings.IndexByte(s, '%') >= 0 {
@@ -202,7 +213,7 @@ func changeRequestFamily(forge string) string {
 
 // ExtractChangeRequestRefs finds change request URLs anywhere in text (session prose, command output, Markdown links), in order of first appearance and without duplicates.
 func ExtractChangeRequestRefs(text string) []ChangeRequestRef {
-	if !strings.Contains(text, "http") {
+	if !strings.Contains(text, "http") || !ahocorasickContainsString(crPathHintMatcher(), text, crPathHintMaxLen) {
 		return nil
 	}
 	var refs []ChangeRequestRef

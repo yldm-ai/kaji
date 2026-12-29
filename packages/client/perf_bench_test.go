@@ -946,3 +946,31 @@ func BenchmarkDirectoryMirror_5000Items_Resync(b *testing.B) {
 		m.Apply(resp)
 	}
 }
+
+func TestReadLoopDecoderEscapedAndMixedCaseKeys(t *testing.T) {
+	var d readLoopDecoder
+	raw := []byte(`{"\u0054YPE":"session","PAYLOAD":{"Type":"` + protocol.MsgFetchTimelineResp + `","REQUESTID":"rpc-1z","DATA":{"rows":[]}}}`)
+	if err := jsonUnmarshal(raw, &d); err != nil {
+		t.Fatalf("jsonUnmarshal: %v", err)
+	}
+	if d.envType != protocol.EnvelopeSession {
+		t.Fatalf("envType = %q, want session", d.envType)
+	}
+	if d.sm.Type != protocol.MsgFetchTimelineResp {
+		t.Fatalf("sm.Type = %q, want %q", d.sm.Type, protocol.MsgFetchTimelineResp)
+	}
+	if !d.hasRPCID || d.rpcID != 71 || string(d.rawRequestID) != "rpc-1z" {
+		t.Fatalf("rpc = (%d, %v, %q), want (71, true, rpc-1z)", d.rpcID, d.hasRPCID, d.rawRequestID)
+	}
+	if string(d.sm.Data) != `{"rows":[]}` {
+		t.Fatalf("sm.Data = %q", d.sm.Data)
+	}
+
+	rawEscID := []byte(`{"type":"session","payload":{"type":"rpc_error","requestId":"rpc-\u0031\u007a","error":"boom"}}`)
+	if err := jsonUnmarshal(rawEscID, &d); err != nil {
+		t.Fatalf("jsonUnmarshal escaped id: %v", err)
+	}
+	if !d.hasRPCID || d.rpcID != 71 || d.sm.RequestID != "rpc-1z" || d.sm.Error != "boom" {
+		t.Fatalf("escaped rpc = (%d, %v, %q, %q)", d.rpcID, d.hasRPCID, d.sm.RequestID, d.sm.Error)
+	}
+}

@@ -1098,11 +1098,24 @@ func NormalizeSearchText(s string) string {
 	if s == "" {
 		return ""
 	}
-	// Fast path for pure ASCII: NFKD/NFC/combining-mark removal are no-ops, so
+	// Fast single-pass path for pure ASCII: NFKD/NFC/combining-mark removal are no-ops, so
 	// normalization is purely ASCII lowercasing and whitespace collapsing.
+	var stack [1024]byte
+	var buf []byte
+	var sc *searchNormScratch
+	if len(s) <= len(stack) {
+		buf = stack[:len(s)]
+	} else {
+		sc = getSearchNormScratch()
+		if cap(sc.folded) < len(s) {
+			sc.folded = make([]byte, len(s))
+		}
+		buf = sc.folded[:len(s)]
+	}
+	w := 0
+	inSpace := true
+	changed := false
 	ascii := true
-	needsChange := false
-	prevSpace := true
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if c >= utf8.RuneSelf {
@@ -1110,46 +1123,44 @@ func NormalizeSearchText(s string) string {
 			break
 		}
 		if isASCIISpace(c) {
-			if prevSpace || c != ' ' {
-				needsChange = true
+			if inSpace || c != ' ' {
+				changed = true
 			}
-			prevSpace = true
-		} else {
-			if c >= 'A' && c <= 'Z' {
-				needsChange = true
-			}
-			prevSpace = false
+			inSpace = true
+			continue
 		}
+		if w > 0 && inSpace {
+			buf[w] = ' '
+			w++
+		}
+		inSpace = false
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+			changed = true
+		}
+		buf[w] = c
+		w++
 	}
 	if ascii {
-		if prevSpace {
-			needsChange = true
+		if inSpace {
+			changed = true
 		}
-		if !needsChange {
+		if !changed {
+			if sc != nil {
+				putSearchNormScratch(sc)
+			}
 			return s
 		}
-		var b strings.Builder
-		b.Grow(len(s))
-		inSpace := true
-		for i := 0; i < len(s); i++ {
-			c := s[i]
-			if isASCIISpace(c) {
-				inSpace = true
-				continue
-			}
-			if b.Len() > 0 && inSpace {
-				b.WriteByte(' ')
-			}
-			inSpace = false
-			if c >= 'A' && c <= 'Z' {
-				c += 'a' - 'A'
-			}
-			b.WriteByte(c)
+		out := string(buf[:w])
+		if sc != nil {
+			putSearchNormScratch(sc)
 		}
-		return b.String()
+		return out
 	}
 
-	sc := getSearchNormScratch()
+	if sc == nil {
+		sc = getSearchNormScratch()
+	}
 	folded := sc.foldString(s)
 	out := collapseWhitespaceBytes(folded)
 	putSearchNormScratch(sc)
