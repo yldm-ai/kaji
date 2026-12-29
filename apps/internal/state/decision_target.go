@@ -49,6 +49,16 @@ func (s *AppState) takesAnswer(h RemoteHost) bool {
 	return true
 }
 
+// takesAnswerHere is takesAnswer for the active host.
+func (s *AppState) takesAnswerHere() bool {
+	// A connection that was just lost keeps its client until the next dial.
+	if s.Client() == nil || s.ConnStatus.GetUntracked() != "connected" {
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
+		return false
+	}
+	return true
+}
+
 // DecidePermission answers permission card c. An "always" covers the whole tool, whatever it runs (AlwaysAllowCard covers less).
 func (s *AppState) DecidePermission(c SlotCard, dec protocol.PermissionDecision, message string) bool {
 	return s.decidePermission(c, dec, "", message)
@@ -73,9 +83,7 @@ func (s *AppState) decidePermission(c SlotCard, dec protocol.PermissionDecision,
 		return false
 	}
 	if c.HostID == "" {
-		// A connection that was just lost keeps its client until the next dial.
-		if s.Client() == nil || s.ConnStatus.GetUntracked() != "connected" {
-			s.NotifyError(locales.DaemonNotConnected(s.Scope))
+		if !s.takesAnswerHere() {
 			return false
 		}
 		s.resolveLocalPermission(protocol.PermissionResponseRequest{SessionID: c.Session.ID, PermissionID: c.Permission.ID, Decision: dec, Scope: scope, Message: message})
@@ -114,6 +122,9 @@ func (s *AppState) answerCard(c SlotCard, approved bool) bool {
 		return false
 	}
 	if c.HostID == "" {
+		if !s.takesAnswerHere() {
+			return false
+		}
 		if approved {
 			s.SubmitQuestion(q)
 		} else {

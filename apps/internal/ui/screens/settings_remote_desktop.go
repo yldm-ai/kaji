@@ -138,8 +138,8 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 						TitleFunc: func() string { return locales.SettingsTinydroid(cx) },
 						DetailFunc: func() string {
 							if sim, ok := rd.Simulators.Tinydroid(); ok {
-								if sim.State == protocol.RemoteSimulatorUnsupported && sim.Reason != "" {
-									return sim.Reason
+								if why := rd.Simulators.UnsupportedReason(cx, sim); why != "" {
+									return why
 								}
 								if sim.State == protocol.RemoteSimulatorOn && sim.WebURL != "" {
 									return locales.SettingsTinydroidLinuxDetail(cx) + " · " + sim.WebURL

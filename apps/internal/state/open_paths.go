@@ -56,7 +56,7 @@ func (s *AppState) OpenPaths(paths []string) {
 			switch {
 			case err != nil:
 				s.NotifyError(err.Error())
-			case s.Client() != cl:
+			case s.Client() != cl || !core.Untracked(s.Scope, s.FilesOnThisDevice):
 				// Another computer was chosen meanwhile.
 			default:
 				for _, t := range targets {

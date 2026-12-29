@@ -66,9 +66,10 @@ type RemoteComputersState struct {
 	answers  *core.Signal[map[string]remoteComputerAnswer]
 	asking   map[string]bool
 	next     func() bool
-	// target is the computer the view waits for, and arrived says that the app has turned to it.
+	// target is the computer the view waits for, arrived says that the app has turned to it, and from is the active host it turns away from.
 	target  HostEntry
 	arrived bool
+	from    string
 }
 
 func newRemoteComputersState(cx *core.Scope, rd *RemoteDesktopState) *RemoteComputersState {
@@ -279,7 +280,8 @@ func (c *RemoteComputersState) Choose(h HostEntry) {
 	}
 	r.Stop()
 	r.leaveComputer()
-	c.target, c.arrived = h, h.ID == app.ActiveHostID.GetUntracked()
+	c.from = app.ActiveHostID.GetUntracked()
+	c.target, c.arrived = h, h.ID == c.from
 	r.Phase.Set(RemoteDesktopStarting)
 	app.switchHost(h, func() bool { return true })
 }
@@ -290,10 +292,10 @@ func (c *RemoteComputersState) followConnection(active, status string) {
 	switch {
 	case c.target.ID == "":
 	case active != c.target.ID:
-		if !c.arrived {
+		if !c.arrived && active == c.from {
 			return
 		}
-		// The app entered the fleet by another computer, whose screen nobody asked for.
+		// The app entered the fleet by another computer, or was sent to one before it got to this one. Nobody asked for the screen of that.
 		name := c.target.Name
 		c.target = HostEntry{}
 		r.Phase.Set(RemoteDesktopEnded)
