@@ -276,6 +276,7 @@ type AppState struct {
 	ActiveHostID *core.Signal[string]
 	ConnStatus   *core.Signal[string]    // "connected" | "connecting" | "disconnected" | "error"
 	LostAt       *core.Signal[time.Time] // when the connection dropped, zero while it holds (watchLost)
+	regaining    *core.Signal[bool]      // a drop or a start is recent enough to say nothing about the host (regain)
 	// days counts the midnights since the app started.
 	days      *core.Signal[int]
 	ConnGen   *core.Signal[uint64] // monotonic counter incremented on every successful connect
@@ -709,6 +710,7 @@ type AppState struct {
 	launched       chan struct{}  // tells WatchHostDaemon that launchLocalDaemon found a daemon
 	launchedURL    string         // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
 	shownDial      uint64         // the dial the connection's status is about (UI goroutine)
+	regainStop     func() bool    // ends the timer of regaining (UI goroutine)
 	connStopped    bool           // the last dial failed and is not tried again by itself (UI goroutine)
 	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.
 	localNetworkOK bool
@@ -822,6 +824,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ActiveHostID:         core.NewSignal(cx, "local"),
 		ConnStatus:           core.NewSignal(cx, "connecting"),
 		LostAt:               core.NewSignalFunc(cx, time.Time{}, time.Time.Equal),
+		regaining:            core.NewSignal(cx, false),
 		days:                 core.NewSignal(cx, 0),
 		ConnGen:              core.NewSignal(cx, uint64(0)),
 		ConnError:            core.NewSignal(cx, ""),
@@ -1005,14 +1008,14 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	{
 		var (
 			tree          sessionTreeIndex
-			treePtr       sliceID
+			treePtr       *protocol.SessionSnapshot
 			treeLen       int
 			treeUpsertSeq uint64
 			treeBuilt     bool
 		)
 		s.sessionTree = core.NewMemoFunc(cx, func() *sessionTreeIndex {
 			sessions := s.Sessions.Get()
-			sPtr := sliceDataPtr(sessions)
+			sPtr := sliceHead(sessions)
 			delta := &s.lastSessionUpsert
 			if treeBuilt &&
 				delta.seq == treeUpsertSeq+1 &&
@@ -2123,7 +2126,7 @@ func (s *AppState) ChildSessionsOf(parentID string) []protocol.SessionSnapshot {
 // TimelineStreamCounters reports the latest streaming mutation counters for sessionID when rows matches the last applyStreamEvent slice header.
 func (s *AppState) TimelineStreamCounters(sessionID string, rows []protocol.TimelineRow) (applySeq, promptSeq, todoSeq uint64, ok bool) {
 	meta := s.timelineMeta[sessionID]
-	if meta == nil || meta.slicePtr != sliceDataPtr(rows) || meta.sliceLen != len(rows) {
+	if meta == nil || meta.slicePtr != sliceHead(rows) || meta.sliceLen != len(rows) {
 		return 0, 0, 0, false
 	}
 	return meta.applySeq, meta.promptSeq, meta.todoSeq, true
@@ -3990,7 +3993,7 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 		list[idx] = a
 		s.lastSessionUpsert = sessionUpsertDelta{
 			seq:            s.lastSessionUpsert.seq + 1,
-			listPtr:        sliceDataPtr(list),
+			listPtr:        sliceHead(list),
 			listLen:        len(list),
 			idx:            idx,
 			id:             a.ID,
@@ -4105,7 +4108,7 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 				s.timelineMeta[ev.SessionID] = meta
 			}
 			// The rows came from somewhere else since the last live one, such as a page read after a reconnect: nothing worked out from the ones before holds any longer.
-			if replaced := sig.GetUntracked(); meta.slicePtr != sliceDataPtr(replaced) || meta.sliceLen != len(replaced) {
+			if replaced := sig.GetUntracked(); meta.slicePtr != sliceHead(replaced) || meta.sliceLen != len(replaced) {
 				affectsCheckpoint, affectsPrompts, affectsTodos = true, true, true
 			}
 			meta.applySeq++
@@ -4118,7 +4121,7 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 			if affectsTodos {
 				meta.todoSeq++
 			}
-			meta.slicePtr = sliceDataPtr(rows)
+			meta.slicePtr = sliceHead(rows)
 			meta.sliceLen = len(rows)
 			sig.Set(rows)
 		}

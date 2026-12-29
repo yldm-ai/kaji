@@ -5875,6 +5875,14 @@ skillsRepoProblemTooLarge:
   message: "ファイルが多すぎるか、大きすぎます"
 sessionIsArchived:
   message: この会話はアーカイブ済みです
+sessionArchivedMerged:
+  message: "この会話はアーカイブ済みです：プルリクエスト #{number} はマージされました"
+sessionArchivedFinished:
+  message: "この会話はアーカイブ済みです：作業が完了しました"
+sessionNeedsYou:
+  message: "対応待ち：{what}"
+sessionNeedsRechecked:
+  message: "{count, plural, other {まだ必要かどうかを Kaji が # 回確認しました}}"
 sessionDeleteTitle:
   message: "「{title}」を完全に削除しますか？"
 sessionDeleteDetail:

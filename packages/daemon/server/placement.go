@@ -349,13 +349,14 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(str
 		if err != nil {
 			return resp, err
 		}
+		// Before the task is looked at: the refusal is about this request, not about the work that has the key.
+		if ok && !sameRules(r.HostRules, want.HostRules) {
+			return resp, creationKeyConflictError{protocol.CreationKindWorkspace}
+		}
 		if ok {
 			// The same labels as the first time, as a creation under a key has to stay the same.
 			labelTask(&req, r.TaskLabels)
 			task = d.tasks.dispatch(req)
-		}
-		if ok && !sameRules(r.HostRules, want.HostRules) {
-			return resp, creationKeyConflictError{protocol.CreationKindWorkspace}
 		}
 		if ok && r.HostID == "" {
 			resp, err := d.createWorkspaceHere(ctx, client, req)

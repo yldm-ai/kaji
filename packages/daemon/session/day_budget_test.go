@@ -278,3 +278,23 @@ func TestLeadsFollowASessionThatWaitsForTomorrow(t *testing.T) {
 	}
 	waitFor(t, "the subscription to end", func() bool { return len(b.FinishSubscriptions(lead)) == 0 })
 }
+
+// The next day starts nothing in a session that was archived meanwhile. What waits there goes on when it comes back.
+func TestTheNextDayLeavesArchivedSessionsAlone(t *testing.T) {
+	b := newDayBudgetTest(t, 1)
+	id := b.session(t, protocol.AutomationByBot, "cost:1.5")
+	send(t, b.Manager, protocol.SendSessionMessageRequest{SessionID: id, Text: "held", Automation: protocol.AutomationByBot})
+	if _, err := b.Archive(id, true); err != nil {
+		t.Fatal(err)
+	}
+	b.clock.set(b.clock.now().Add(3 * time.Hour))
+	b.AutomationLimitChanged()
+	if snap, _ := b.Get(id); len(snap.QueuedMessages) != 1 || snap.Status == protocol.SessionStatusRunning || b.stop(t, id) == nil {
+		t.Fatalf("an archived session went on: status %s, queue %d, stop %+v", snap.Status, len(snap.QueuedMessages), b.stop(t, id))
+	}
+	if _, err := b.Archive(id, false); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the held prompt", func() bool { return b.prov.lastPrompt() == "held" })
+	waitTurnFinished(t, b.Manager, id)
+}

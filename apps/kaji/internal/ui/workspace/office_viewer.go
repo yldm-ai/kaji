@@ -492,23 +492,64 @@ func (v *officeView) ink(cx *core.Scope, hex, fill string) core.Color {
 	return core.RGB(0xffffff)
 }
 
+type officeBlockKind uint8
+
+const (
+	officeBlockOther officeBlockKind = iota
+	officeBlockParagraphPlain
+	officeBlockParagraphMarker
+	officeBlockParagraphEditable
+	officeBlockParagraphEditableMarker
+	officeBlockTable
+	officeBlockPicture
+	officeBlockSlide
+	officeBlockNotes
+)
+
+func (p *officePages) blockKind(b office.Block) officeBlockKind {
+	switch {
+	case b.Paragraph != nil:
+		if p.editable {
+			if b.Paragraph.Marker != "" {
+				return officeBlockParagraphEditableMarker
+			}
+			return officeBlockParagraphEditable
+		}
+		if b.Paragraph.Marker != "" {
+			return officeBlockParagraphMarker
+		}
+		return officeBlockParagraphPlain
+	case b.Table != nil:
+		return officeBlockTable
+	case b.Picture != nil:
+		return officeBlockPicture
+	case b.Slide > 0:
+		return officeBlockSlide
+	case b.Notes:
+		return officeBlockNotes
+	}
+	return officeBlockOther
+}
+
 // pages is a Word document or a presentation as one column of its paragraphs, tables and pictures.
 func (v *officeView) pages(cx *core.Scope, base *office.Document) core.Node {
 	p := &officePages{officeView: v, base: base, editing: core.NewSignal(cx, ""), pictures: map[string][]byte{}}
 	return core.List{
-		TestID:        "office-pages",
-		Style:         core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Symmetric(16, 24)},
-		Count:         func() int { return len(base.Blocks) },
+		TestID: "office-pages",
+		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Symmetric(16, 24)},
+		Count:  func() int { return len(base.Blocks) },
+		RowType: func(i int) any {
+			if i >= 0 && i < len(base.Blocks) {
+				return p.blockKind(base.Blocks[i])
+			}
+			return officeBlockOther
+		},
 		EstimatedSize: 28,
 		Row: func(cx *core.Scope, row core.ListRow) core.Node {
+			kind, _ := row.Type().(officeBlockKind)
 			return core.View{
-				Style: core.Style{MaxWidth: core.Pt(860), Width: core.Pct(100)},
-				Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
-					if i := row.Index(); i < len(base.Blocks) {
-						return p.block(cx, base.Blocks[i])
-					}
-					return nil
-				})},
+				Style:    core.Style{MaxWidth: core.Pt(860), Width: core.Pct(100)},
+				Children: []core.Node{p.recycledBlock(cx, row, kind)},
 			}
 		},
 	}
@@ -519,6 +560,239 @@ type officePages struct {
 	base     *office.Document
 	editing  *core.Signal[string] // key of the paragraph being edited
 	pictures map[string][]byte
+}
+
+func officeParagraphStyle(para *office.Paragraph) core.Style {
+	style := core.Style{FontSize: 14, LineHeight: 21}
+	if para == nil {
+		return style
+	}
+	if para.Heading > 0 {
+		size := []core.Points{24, 20, 17, 15, 14, 14}[min(para.Heading, 6)-1]
+		style = core.Style{FontSize: size, LineHeight: size * 1.35, FontWeight: ui.Bold}
+	}
+	switch para.Align {
+	case "center":
+		style.TextAlign = core.TextAlignCenter
+	case "right":
+		style.TextAlign = core.TextAlignRight
+	}
+	return style
+}
+
+func (p *officePages) pictureData(part string) []byte {
+	data, ok := p.pictures[part]
+	if !ok {
+		data, _ = p.base.Media(part)
+		p.pictures[part] = data
+	}
+	return data
+}
+
+func (p *officePages) recycledBlock(cx *core.Scope, row core.ListRow, kind officeBlockKind) core.Node {
+	block := func() office.Block {
+		if i := row.Index(); i >= 0 && i < len(p.base.Blocks) {
+			return p.base.Blocks[i]
+		}
+		return office.Block{}
+	}
+	heading := func(testID func() string, icon func() *core.SVG, text func() string) core.Node {
+		return core.View{
+			TestIDFunc: testID,
+			Style:      core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Margin: core.Edges{Top: 18, Bottom: 6}, Padding: core.Edges{Top: 8}, Borders: core.Edges{Top: 1}},
+			StyleFunc:  func() core.Style { return core.Style{BorderColors: core.EdgeColors{Top: p.colors.Border()}} },
+			Children:   []core.Node{theme.Icon(icon, 13, p.colors.Muted), theme.Textf(text, 11.5, ui.Medium, p.colors.Muted)},
+		}
+	}
+	switch kind {
+	case officeBlockParagraphPlain, officeBlockParagraphMarker, officeBlockParagraphEditable, officeBlockParagraphEditableMarker:
+		editable := kind == officeBlockParagraphEditable || kind == officeBlockParagraphEditableMarker
+		withMarker := kind == officeBlockParagraphMarker || kind == officeBlockParagraphEditableMarker
+		return p.recycledParagraph(cx, row, editable, withMarker)
+	case officeBlockTable:
+		return core.Dynamic(func(cx *core.Scope) core.Node {
+			if b := block(); b.Table != nil {
+				return p.table(cx, b.Table)
+			}
+			return nil
+		})
+	case officeBlockPicture:
+		pic := core.NewMemo(cx, func() *office.Picture { return block().Picture }).Get
+		return core.Image{
+			TestID: "office-picture",
+			SourceFunc: func() core.ImageSource {
+				if pc := pic(); pc != nil {
+					return core.ImageSource{Data: p.pictureData(pc.Part)}
+				}
+				return core.ImageSource{}
+			},
+			ResizeMode: core.Contain,
+			Style:      core.Style{Width: core.Pct(100), Margin: core.Symmetric(6, 0)},
+			StyleFunc: func() core.Style {
+				if pc := pic(); pc != nil && pc.Width > 0 && pc.Height > 0 {
+					width := min(pc.Width, 812)
+					return core.Style{MaxWidth: core.Pt(core.Points(width)), Height: core.Pt(core.Points(pc.Height * width / pc.Width))}
+				}
+				return core.Style{MaxWidth: core.Pt(480), Height: core.Pt(270)}
+			},
+		}
+	case officeBlockSlide:
+		slide := core.NewMemo(cx, func() int { return block().Slide }).Get
+		return heading(
+			func() string { return "office-slide-" + strconv.Itoa(slide()) },
+			lucide.Presentation,
+			func() string { return locales.OfficeSlide(cx, strconv.Itoa(slide())) },
+		)
+	case officeBlockNotes:
+		return heading(nil, lucide.StickyNote, func() string { return locales.OfficeNotes(cx) })
+	default:
+		other := core.NewMemo(cx, func() string { return block().Other }).Get
+		return core.View{
+			Style:     core.Style{Padding: core.All(14), Margin: core.Symmetric(6, 0), BorderWidth: 1, CornerRadius: 6, AlignItems: core.AlignCenter},
+			StyleFunc: func() core.Style { return core.Style{BorderColor: p.colors.Border()} },
+			Children: []core.Node{theme.Textf(func() string {
+				switch other() {
+				case "chart":
+					return locales.OfficeChart(cx)
+				case "picture":
+					return locales.OfficePicture(cx)
+				case "slide":
+					return locales.OfficeSlideFailed(cx)
+				}
+				return locales.OfficeObject(cx)
+			}, 12, ui.Regular, p.colors.Muted)},
+		}
+	}
+}
+
+func (p *officePages) recycledParagraph(cx *core.Scope, row core.ListRow, editable, withMarker bool) core.Node {
+	para := core.NewMemo(cx, func() *office.Paragraph {
+		if i := row.Index(); i >= 0 && i < len(p.base.Blocks) {
+			return p.base.Blocks[i].Paragraph
+		}
+		return nil
+	}).Get
+	grow := core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
+	text := core.Text{
+		StyleFunc: func() core.Style {
+			s := officeParagraphStyle(para())
+			s.Color = p.colors.Text()
+			return s
+		},
+		SpansFunc: func() []core.Span {
+			if pr := para(); pr != nil {
+				return p.spans(cx, pr)
+			}
+			return nil
+		},
+	}
+	var content core.Node
+	if editable {
+		content = core.View{
+			TestIDFunc: func() string {
+				if pr := para(); pr != nil {
+					return "office-text-" + pr.Key
+				}
+				return ""
+			},
+			Style: grow,
+			Children: []core.Node{core.Show{
+				When: func() bool { pr := para(); return pr != nil && p.editing.Get() == pr.Key },
+				Then: func(cx *core.Scope) core.Node {
+					pr := core.Untracked(cx, para)
+					ps := officeParagraphStyle(pr)
+					key := ""
+					if pr != nil {
+						key = pr.Key
+					}
+					return motion.Input{
+						TestID:    "office-text-input",
+						Multiline: true,
+						AutoFocus: true,
+						Value:     func() string { return p.text(key) },
+						OnChange:  func(text string) { p.edit(cx, key, text) },
+						OnBlur: func() {
+							if p.editing.GetUntracked() == key {
+								p.editing.Set("")
+							}
+						},
+						LabelFunc: func() string { return locales.OfficeEditText(cx) },
+						Style:     ps.Merge(grow).Merge(core.Style{MinHeight: core.Pt(ps.LineHeight + 12)}),
+					}
+				},
+				Else: func(cx *core.Scope) core.Node {
+					return motion.Button{
+						LabelFunc: func() string {
+							if pr := para(); pr != nil {
+								return cmp.Or(strings.TrimSpace(p.text(pr.Key)), locales.OfficeEditText(cx))
+							}
+							return locales.OfficeEditText(cx)
+						},
+						OnPress: func(core.PressEvent) {
+							if pr := core.Untracked(cx, para); pr != nil {
+								p.editing.Set(pr.Key)
+							}
+						},
+						Style: grow.Merge(core.Style{Padding: core.Symmetric(3, 4), CornerRadius: 4, Cursor: core.CursorText}),
+						StyleFunc: func() core.Style {
+							return core.Style{MinHeight: core.Pt(officeParagraphStyle(para()).LineHeight / 2)}
+						},
+						Children: []core.Node{text},
+					}
+				},
+			}},
+		}
+	} else {
+		content = core.View{
+			TestIDFunc: func() string {
+				if pr := para(); pr != nil {
+					return "office-text-" + pr.Key
+				}
+				return ""
+			},
+			Style: grow.Merge(core.Style{Padding: core.Symmetric(3, 4)}),
+			StyleFunc: func() core.Style {
+				return core.Style{MinHeight: core.Pt(officeParagraphStyle(para()).LineHeight / 2)}
+			},
+			Children: []core.Node{text},
+		}
+	}
+	var children []core.Node
+	if withMarker {
+		children = []core.Node{
+			core.Text{
+				ContentFunc: func() string {
+					if pr := para(); pr != nil {
+						return pr.Marker
+					}
+					return ""
+				},
+				Style: core.Style{MinWidth: core.Pt(16), Margin: core.Edges{Top: 3}, TextAlign: core.TextAlignRight},
+				StyleFunc: func() core.Style {
+					ps := officeParagraphStyle(para())
+					return core.Style{FontSize: ps.FontSize, LineHeight: ps.LineHeight, Color: p.colors.Muted()}
+				},
+			},
+			content,
+		}
+	} else {
+		children = []core.Node{content}
+	}
+	return core.View{
+		Style: core.Style{Direction: core.Row, Gap: 6},
+		StyleFunc: func() core.Style {
+			pr := para()
+			if pr == nil {
+				return core.Style{}
+			}
+			s := core.Style{Padding: core.Edges{Left: core.Points(18 * pr.Level)}}
+			if pr.Heading > 0 {
+				s.Margin = core.Edges{Top: 8, Bottom: 2}
+			}
+			return s
+		},
+		Children: children,
+	}
 }
 
 func (p *officePages) block(cx *core.Scope, b office.Block) core.Node {

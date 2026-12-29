@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -250,16 +251,39 @@ func compareConcat(a1, a2, b1, b2 string) int {
 	return cmp.Compare(la, lb)
 }
 
+type resourceGroupScratch struct {
+	projectName map[string]string
+	wsByID      map[string]int
+	byKey       map[string]int
+}
+
+var resourceGroupScratchPool = sync.Pool{
+	New: func() any {
+		return &resourceGroupScratch{
+			projectName: make(map[string]string, 32),
+			wsByID:      make(map[string]int, 128),
+			byKey:       make(map[string]int, 64),
+		}
+	},
+}
+
 // GroupResourceUsage groups usage by workspace in sort order, heaviest group first; rows without a known workspace share one group with an empty Title. Ported from Orca resource-chat-row-groups and resource-row-sort.
 func GroupResourceUsage(usage []protocol.ResourceUsage, workspaces []protocol.Workspace, projects []protocol.Project, sortBy string) []ResourceGroup {
 	if len(usage) == 0 {
 		return nil
 	}
-	projectName := make(map[string]string, len(projects))
+	sc := resourceGroupScratchPool.Get().(*resourceGroupScratch)
+	defer func() {
+		clear(sc.projectName)
+		clear(sc.wsByID)
+		clear(sc.byKey)
+		resourceGroupScratchPool.Put(sc)
+	}()
+	projectName := sc.projectName
 	for i := range projects {
 		projectName[projects[i].ID] = projects[i].Name
 	}
-	wsByID := make(map[string]int, len(workspaces))
+	wsByID := sc.wsByID
 	for i := range workspaces {
 		wsByID[workspaces[i].ID] = i
 	}
@@ -286,7 +310,7 @@ func GroupResourceUsage(usage []protocol.ResourceUsage, workspaces []protocol.Wo
 		return cmp.Compare(a.ID, b.ID)
 	}
 	capHint := min(len(usage), len(workspaces)+1)
-	byKey := make(map[string]int, capHint)
+	byKey := sc.byKey
 	out := make([]ResourceGroup, 0, capHint)
 	var stackGroupIdx [128]int
 	var groupIdx []int

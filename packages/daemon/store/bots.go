@@ -785,7 +785,7 @@ func (s *Store) UpdateBotGroup(id string, change func(*protocol.BotGroup)) (prot
 	return saved, true, err
 }
 
-// ProjectTeam reads the same group that owns the chat and its shared memory.
+// ProjectTeam reads the same group that owns the chat and its shared memory. A group whose last bot was deleted is no team, since nobody in it could take the work.
 func (s *Store) ProjectTeam(projectID string) (protocol.BotGroup, error) {
 	if projectID == "" {
 		return protocol.BotGroup{}, nil
@@ -799,8 +799,13 @@ func (s *Store) ProjectTeam(projectID string) (protocol.BotGroup, error) {
 		return protocol.BotGroup{}, err
 	}
 	var g protocol.BotGroup
-	err = json.Unmarshal(raw, &g)
-	return g, err
+	if err := json.Unmarshal(raw, &g); err != nil {
+		return protocol.BotGroup{}, err
+	}
+	if len(g.MemberBotIDs) == 0 {
+		return protocol.BotGroup{}, nil
+	}
+	return g, nil
 }
 
 func (s *Store) saveBotGroupLocked(g protocol.BotGroup) (protocol.BotGroup, error) {

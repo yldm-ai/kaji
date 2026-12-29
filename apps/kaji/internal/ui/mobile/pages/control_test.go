@@ -465,6 +465,10 @@ func TestControlWhileTheHostIsAway(t *testing.T) {
 	r.conn = "disconnected"
 	r.set(func() { r.s.ConnStatus.Set("disconnected") })
 	r.Advance(time.Second)
+	if got := r.Find("id:control-row-workspace:b").Props.Label; strings.Contains(got, "Offline") {
+		t.Fatalf("a connection lost this moment counts as offline: %q", got)
+	}
+	r.FastForward(20 * time.Second)
 	if len(r.s.Control.Deck.Get()) != 0 || r.Exists("id:request-allow") {
 		t.Fatal("nothing can be answered while the host is away")
 	}

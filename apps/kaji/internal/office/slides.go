@@ -829,7 +829,7 @@ func (s *slide) scanSlideRun(sc *xmlScanner, acc *runAcc) {
 	}
 }
 
-func (s *slide) scanSlideRPr(sc *xmlScanner, attrs []byte) Run {
+func (s *slide) scanSlideRPr(sc *xmlScanner, attrs []xmlAttrPair) Run {
 	var r Run
 	if v, ok := xmlAttrRaw(attrs, "b", false); ok {
 		r.Bold = string(v) == "1" || string(v) == "true"
@@ -1023,6 +1023,9 @@ func (s *slide) scanSlideTableRows(sc *xmlScanner, rows *[][]TableCell) {
 					sc.skipElement()
 					continue
 				}
+				hm, _ := xmlAttrRaw(cattrs, "hMerge", false)
+				isHMerge := string(hm) == "1" || string(hm) == "true"
+				span, _ := xmlAttrInt(cattrs, "gridSpan")
 				var blocks []Block
 				for {
 					tk, tname, _, _ := sc.next()
@@ -1038,11 +1041,9 @@ func (s *slide) scanSlideTableRows(sc *xmlScanner, rows *[][]TableCell) {
 						sc.skipElement()
 					}
 				}
-				hm, _ := xmlAttrRaw(cattrs, "hMerge", false)
-				if string(hm) == "1" || string(hm) == "true" {
+				if isHMerge {
 					continue
 				}
-				span, _ := xmlAttrInt(cattrs, "gridSpan")
 				row = append(row, TableCell{Span: min(max(span, 1), 64), Blocks: blocks})
 			}
 			*rows = append(*rows, row)

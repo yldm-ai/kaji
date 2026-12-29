@@ -62,35 +62,42 @@ func TestParseSnapshotRejectsForeignResult(t *testing.T) {
 	}
 }
 
-func TestParseSnapshotFastMatchesSlow(t *testing.T) {
-	cases := []string{
-		`{"marker":"__KAJI_ARIA_SNAPSHOT__","url":"http://localhost/","title":"Title \"quoted\" & <tag>","truncated":false,"root":{"kind":"role","role":"document","name":"Title \"quoted\" & <tag>","attributes":[],"children":[{"kind":"role","role":"button","name":"Say \"hi\"\nnow","attributes":["pressed=false"],"children":[{"kind":"text","text":"Line 1\t\\Line 2"}],"ref":"@e1","fingerprint":{"role":"button","name":"Say \"hi\"\nnow","tagName":"button","type":"","ariaLabel":""}},{"kind":"group","children":[{"kind":"role","role":"","name":"","attributes":null,"children":null,"ref":"@e2"}]}]},"refs":[{"ref":"@e1","fingerprint":{"role":"button","name":"Say \"hi\"\nnow","tagName":"button","type":"","ariaLabel":""}},{"ref":"@e2","fingerprint":{"role":"generic","name":"","tagName":"div","type":"","ariaLabel":"a\\b"}}],"stats":{"nodeCount":5,"refCount":2,"textLength":0,"iframeCount":1,"maxDepth":4}}`,
-		`{"stats":{"nodeCount":1,"iframeCount":0,"maxDepth":1},"marker":"__KAJI_ARIA_SNAPSHOT__","truncated":true,"refs":null}`,
-		`{"marker":"__KAJI_ARIA_SNAPSHOT__","root":{"kind":"group","children":[]},"refs":[]}`,
-		`{"marker":"__KAJI_ARIA_SNAPSHOT__","url":"https://x.test","title":"Emoji 🚀","root":{"kind":"role","role":"document","name":"Emoji \uD83D\uDE80","children":[{"kind":"text","text":"hello \u003cworld\u003e"}]},"refs":[],"stats":{"nodeCount":2,"iframeCount":0,"maxDepth":2}}`,
+func TestParseSnapshotSpecialCharactersAndNulls(t *testing.T) {
+	cases := []struct {
+		raw      string
+		wantSub  string
+		wantRefs int
+		wantTr   bool
+	}{
+		{
+			raw:      `{"marker":"__KAJI_ARIA_SNAPSHOT__","url":"http://localhost/","title":"Title \"quoted\" & <tag>","truncated":false,"root":{"kind":"role","role":"document","name":"Title \"quoted\" & <tag>","attributes":[],"children":[{"kind":"role","role":"button","name":"Say \"hi\"\nnow","attributes":["pressed=false"],"children":[{"kind":"text","text":"Line 1\t\\Line 2"}],"ref":"@e1","fingerprint":{"role":"button","name":"Say \"hi\"\nnow","tagName":"button","type":"","ariaLabel":""}},{"kind":"group","children":[{"kind":"role","role":"","name":"","attributes":null,"children":null,"ref":"@e2"}]}]},"refs":[{"ref":"@e1","fingerprint":{"role":"button","name":"Say \"hi\"\nnow","tagName":"button","type":"","ariaLabel":""}},{"ref":"@e2","fingerprint":{"role":"generic","name":"","tagName":"div","type":"","ariaLabel":"a\\b"}}],"stats":{"nodeCount":5,"refCount":2,"textLength":0,"iframeCount":1,"maxDepth":4}}`,
+			wantSub:  `- document "Title \"quoted\" \u0026 \u003ctag\u003e"`,
+			wantRefs: 2,
+		},
+		{
+			raw:      `{"stats":{"nodeCount":1,"iframeCount":0,"maxDepth":1},"marker":"__KAJI_ARIA_SNAPSHOT__","truncated":true,"refs":null}`,
+			wantSub:  truncationMarker,
+			wantRefs: 0,
+			wantTr:   true,
+		},
+		{
+			raw:      `{"marker":"__KAJI_ARIA_SNAPSHOT__","root":{"kind":"group","children":[]},"refs":[]}`,
+			wantSub:  "- document",
+			wantRefs: 0,
+		},
+		{
+			raw:      `{"marker":"__KAJI_ARIA_SNAPSHOT__","url":"https://x.test","title":"Emoji 🚀","root":{"kind":"role","role":"document","name":"Emoji \uD83D\uDE80","children":[{"kind":"text","text":"hello \u003cworld\u003e"}]},"refs":[],"stats":{"nodeCount":2,"iframeCount":0,"maxDepth":2}}`,
+			wantSub:  `- text: "hello \u003cworld\u003e"`,
+			wantRefs: 0,
+		},
 	}
-	for i, raw := range cases {
-		fast, ok, err := parseSnapshotFast(raw)
-		if !ok {
-			t.Fatalf("case %d: expected fast path hit", i)
-		}
-		slow, slowErr := parseSnapshotSlow(raw)
-		if (err != nil) != (slowErr != nil) {
-			t.Fatalf("case %d: err mismatch fast=%v slow=%v", i, err, slowErr)
-		}
+	for i, tc := range cases {
+		snap, err := ParseSnapshot(tc.raw)
 		if err != nil {
-			continue
+			t.Fatalf("case %d: %v", i, err)
 		}
-		if fast.URL != slow.URL || fast.Title != slow.Title || fast.Text != slow.Text ||
-			fast.Truncated != slow.Truncated || fast.NodeCount != slow.NodeCount ||
-			fast.RefCount != slow.RefCount || fast.IframeCount != slow.IframeCount ||
-			fast.MaxDepth != slow.MaxDepth || len(fast.Refs) != len(slow.Refs) {
-			t.Fatalf("case %d: mismatch:\nfast=%+v\nslow=%+v", i, fast, slow)
-		}
-		for k, v := range slow.Refs {
-			if fast.Refs[k] != v {
-				t.Fatalf("case %d: ref %q mismatch fast=%+v slow=%+v", i, k, fast.Refs[k], v)
-			}
+		if !strings.Contains(snap.Text, tc.wantSub) || snap.RefCount != tc.wantRefs || snap.Truncated != tc.wantTr {
+			t.Fatalf("case %d: got %+v (want sub %q, refs=%d, trunc=%v)", i, snap, tc.wantSub, tc.wantRefs, tc.wantTr)
 		}
 	}
 }

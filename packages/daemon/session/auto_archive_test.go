@@ -40,13 +40,13 @@ func TestAutoArchivedSessionComesBack(t *testing.T) {
 	}
 
 	// The session did something between the look at it and the archiving.
-	if ok, err := mgr.ArchiveFinished(a.ID, a.Finish.At.Add(-time.Second)); ok || err != nil || archived(a.ID) {
+	if ok, err := mgr.ArchiveFinished(a.ID, a.Finish.At.Add(-time.Second), 0); ok || err != nil || archived(a.ID) {
 		t.Fatalf("archived for an old finish: %v, %v", ok, err)
 	}
-	if ok, err := mgr.ArchiveFinished(a.ID, a.Finish.At); !ok || err != nil || !archived(a.ID) || !archived(side.ID) {
+	if ok, err := mgr.ArchiveFinished(a.ID, a.Finish.At, 0); !ok || err != nil || !archived(a.ID) || !archived(side.ID) {
 		t.Fatalf("archived = %v, %v", ok, err)
 	}
-	if ok, _ := mgr.ArchiveFinished(a.ID, a.Finish.At); ok {
+	if ok, _ := mgr.ArchiveFinished(a.ID, a.Finish.At, 0); ok {
 		t.Fatal("archived twice")
 	}
 
@@ -57,7 +57,7 @@ func TestAutoArchivedSessionComesBack(t *testing.T) {
 	}
 
 	// So does a message, which works like one to a session that is still in the list.
-	if ok, err := mgr.ArchiveFinished(a.ID, back.Finish.At); !ok || err != nil {
+	if ok, err := mgr.ArchiveFinished(a.ID, back.Finish.At, 0); !ok || err != nil {
 		t.Fatalf("archived = %v, %v", ok, err)
 	}
 	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: a.ID, Text: "one more thing"}); err != nil {
@@ -96,7 +96,7 @@ func TestKeepFinished(t *testing.T) {
 	if got, _ = mgr.Get(a.ID); got.Finish != nil {
 		t.Fatalf("a running session has %+v", got.Finish)
 	}
-	if ok, _ := mgr.ArchiveFinished(a.ID, a.Finish.At); ok {
+	if ok, _ := mgr.ArchiveFinished(a.ID, a.Finish.At, 0); ok {
 		t.Fatal("a running session was archived")
 	}
 	sp.release(a.ID)

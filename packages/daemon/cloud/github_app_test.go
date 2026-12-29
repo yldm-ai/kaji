@@ -10,16 +10,20 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -135,6 +139,133 @@ func TestNodeWithoutAnAppGetsNoToken(t *testing.T) {
 	})
 }
 
+// TestNodePushesWithTheToken: an organization may turn deploy keys off, and the app may come or change after the node.
+func TestNodePushesWithTheToken(t *testing.T) {
+	count := func(w *world) (n int) {
+		defer w.lock()()
+		for _, s := range w.scripts {
+			if strings.Contains(s, "credential.https://github.com.helper") {
+				n++
+			}
+		}
+		return n
+	}
+	t.Run("new node", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world, m *Manager) {
+			w.set(func() {
+				w.pool.GitHubApp, w.appWrites, w.noKeys = protocol.CloudGitHubApp{ID: 7, KeyFile: "/key.pem"}, true, true
+			})
+			n := order(t, m, protocol.CloudNodeSpec{Repo: testRepo, Image: "base", IdleMinutes: protocol.CloudIdleNever}, "")
+			pass(time.Minute)
+			if s := onlyNode(t, m, protocol.CloudNodeReady).Missing; s != "" || count(w) != 1 {
+				t.Fatalf("missing %q, %d set up", s, count(w))
+			}
+			// Work for the repository finds the access there.
+			if err := m.Prepare(t.Context(), n.HostID, testRepo, func(s string) { t.Errorf("said %q", s) }); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.Prepare(t.Context(), n.HostID, "acme/lib", func(string) {}); err != nil {
+				t.Fatal(err)
+			}
+			if s := onlyNode(t, m, protocol.CloudNodeReady).Missing; s != "" || count(w) != 2 {
+				t.Fatalf("missing %q, %d set up", s, count(w))
+			}
+		})
+	})
+	t.Run("the app changes", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world, m *Manager) {
+			w.set(func() { w.pool.GitHubApp, w.noKeys = protocol.CloudGitHubApp{ID: 7, KeyFile: "/key.pem"}, true })
+			order(t, m, protocol.CloudNodeSpec{Repo: testRepo, Image: "base", IdleMinutes: protocol.CloudIdleNever}, "")
+			pass(time.Minute)
+			missing := func() string { return onlyNode(t, m, protocol.CloudNodeReady).Missing }
+			if s := missing(); !strings.Contains(s, "cannot push to acme/app") || count(w) != 0 {
+				t.Fatalf("missing %q", s)
+			}
+			w.set(func() { w.appWrites = true })
+			pass(7 * time.Minute)
+			if s := missing(); s != "" || count(w) != 1 || len(w.tokensIssued()) != 2 {
+				t.Fatalf("missing %q, tokens %q", s, w.tokensIssued())
+			}
+			w.set(func() { w.appErr = errors.New("GitHub is down") })
+			pass(7 * time.Minute)
+			if s := missing(); s != "" {
+				t.Fatalf("the token still works: %q", s)
+			}
+			w.set(func() { w.appErr = appRefusal("not installed") })
+			pass(7 * time.Minute)
+			if s := missing(); !strings.Contains(s, "cannot push to acme/app or open pull requests: not installed.") {
+				t.Fatalf("missing %q", s)
+			}
+			w.set(func() { w.appErr, w.appWrites = nil, false })
+			pass(7 * time.Minute)
+			if s := missing(); !strings.Contains(s, "cannot push to acme/app: the GitHub App may no longer write there.") || strings.Contains(s, "not installed") {
+				t.Fatalf("missing %q", s)
+			}
+			// A deploy key that works at last goes first again.
+			w.set(func() { w.noKeys = false })
+			if err := m.Prepare(t.Context(), onlyNode(t, m, protocol.CloudNodeReady).HostID, testRepo, func(string) {}); err != nil {
+				t.Fatal(err)
+			}
+			if s := missing(); s != "" {
+				t.Fatalf("missing %q", s)
+			}
+		})
+	})
+}
+
+// TestTokenIsForTheRepositoryOfTheNode: other repositories of the node may belong to another installation of the app.
+func TestTokenIsForTheRepositoryOfTheNode(t *testing.T) {
+	rec := store.CloudNodeRecord{DeployRepos: "other/tool acme/app acme/lib"}
+	rec.Node.Spec.Repo = "git@github.com:Acme/App.git"
+	if got := tokenRepos(rec); !slices.Equal(got, []string{"acme/app", "other/tool", "acme/lib"}) {
+		t.Fatal(got)
+	}
+	rec.TokenRepository = "other/tool"
+	if got := tokenRepos(rec); !slices.Equal(got, []string{"other/tool", "acme/app", "acme/lib"}) {
+		t.Fatal(got)
+	}
+}
+
+// TestGitPushesWithTheCurrentToken: Git reads the token each time, so sessions that are under way go on with the next one.
+func TestGitPushesWithTheCurrentToken(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("nodes run Linux")
+	}
+	home, bin := t.TempDir(), t.TempDir()
+	// Only what the scripts need, so that no installed gh answers.
+	for _, name := range []string{"sh", "git", "grep", "sed", "head", "mkdir", "mv", "chmod", "mktemp", "base64", "rm", "cp", "cat", "cmp", "env"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(path, filepath.Join(bin, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := []string{"HOME=" + home, "PATH=" + bin, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"}
+	for range 2 {
+		shell(t, gitTokenScript([]string{"acme/app", "Acme/App"}), env...)
+	}
+	if out := shell(t, "git config --global --get-regexp '.*'\n", env...); strings.Count(out, "\n") != 5 {
+		t.Fatalf("%s", out)
+	}
+	for _, address := range []string{"git@github.com:Acme/App.git", "ssh://git@github.com/acme/app.git", "https://github.com/acme/app.git"} {
+		if out := shell(t, "git ls-remote --get-url "+address+"\n", env...); !strings.HasPrefix(strings.ToLower(out), "https://github.com/acme/app.git") {
+			t.Errorf("%s goes to %s", address, out)
+		}
+	}
+	for _, token := range []string{"ghs_1", "ghs_2"} {
+		script, err := ghScript(GitHubToken{GitHubAccess: GitHubAccess{Login: "acme-nodes[bot]"}, Value: token})
+		if err != nil {
+			t.Fatal(err)
+		}
+		shell(t, script, env...)
+		if out := shell(t, "printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill\n", env...); !strings.Contains(out, "username=x-access-token\npassword="+token+"\n") {
+			t.Fatalf("%s", out)
+		}
+	}
+}
+
 func TestGitHubAppToken(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -144,7 +275,8 @@ func TestGitHubAppToken(t *testing.T) {
 	if err := os.WriteFile(file, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	permissions := `{"contents":"write","pull_requests":"write","checks":"write","metadata":"read","administration":"write"}`
+	permissions := `{"contents":"write","pull_requests":"write","workflows":"write","checks":"read","metadata":"read","administration":"write","secrets":"write"}`
+	permissionsByRepo := map[string]string{}
 	var asked struct {
 		Repositories []string          `json:"repositories"`
 		Permissions  map[string]string `json:"permissions"`
@@ -161,9 +293,13 @@ func TestGitHubAppToken(t *testing.T) {
 			h(w, r)
 		}
 	}
-	for repo, id := range map[string]string{"acme/app": "1", "acme/lib": "1", "other/tool": "2"} {
+	for repo, id := range map[string]string{"acme/app": "1", "acme/lib": "1", "other/tool": "2", "acme/read": "3"} {
 		mux.HandleFunc("GET /repos/"+repo+"/installation", app(func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = w.Write([]byte(`{"id":` + id + `,"app_slug":"acme-nodes","permissions":` + permissions + `}`))
+			p := permissions
+			if custom := permissionsByRepo[repo]; custom != "" {
+				p = custom
+			}
+			_, _ = w.Write([]byte(`{"id":` + id + `,"app_slug":"acme-nodes","permissions":` + p + `}`))
 		}))
 	}
 	mux.HandleFunc("POST /app/installations/1/access_tokens", app(func(w http.ResponseWriter, r *http.Request) {
@@ -171,7 +307,7 @@ func TestGitHubAppToken(t *testing.T) {
 			t.Error(err)
 		}
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"token":"ghs_x","expires_at":"2030-01-01T00:00:00Z"}`))
+		_, _ = w.Write([]byte(`{"token":"ghs_x","expires_at":"2030-01-01T00:00:00Z","repositories":[{"full_name":"Acme/App"}]}`))
 	}))
 	mux.HandleFunc("DELETE /installation/token", func(w http.ResponseWriter, r *http.Request) {
 		revoked = r.Header.Get("Authorization")
@@ -181,31 +317,45 @@ func TestGitHubAppToken(t *testing.T) {
 	defer srv.Close()
 	g, c := GitHubApp{URL: srv.URL + "/"}, protocol.CloudGitHubApp{ID: 7, KeyFile: file}
 
-	token, err := g.IssueToken(t.Context(), c, []string{"gone/repo", "acme/app", "other/tool", "acme/lib"})
+	access, err := g.FindAccess(t.Context(), c, []string{"gone/repo", "acme/app", "other/tool", "acme/lib"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if token.Value != "ghs_x" || token.Login != "acme-nodes[bot]" || token.ExpiresAt.Year() != 2030 || !slices.Equal(token.Repos, []string{"acme/app", "acme/lib"}) {
+	token, err := g.IssueToken(t.Context(), c, access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token.Value != "ghs_x" || token.Login != "acme-nodes[bot]" || token.ExpiresAt.Year() != 2030 || !slices.Equal(token.Repos, []string{"acme/app", "acme/lib"}) || !slices.Equal(token.Spelled, []string{"Acme/App"}) || !token.pushes("acme/app") || token.pushes("other/tool") {
 		t.Fatalf("token = %+v", token)
 	}
-	// Whatever the app may do, a node can neither merge nor administer.
-	if want := map[string]string{"contents": "read", "pull_requests": "write", "checks": "read"}; !slices.Equal(asked.Repositories, []string{"app", "lib"}) || len(asked.Permissions) != len(want) || asked.Permissions["contents"] != "read" || asked.Permissions["pull_requests"] != "write" || asked.Permissions["checks"] != "read" {
+	// What the user granted the app, but a node never administers.
+	if want := map[string]string{"contents": "write", "pull_requests": "write", "workflows": "write", "checks": "read"}; !slices.Equal(asked.Repositories, []string{"app", "lib"}) || !maps.Equal(asked.Permissions, want) {
 		t.Fatalf("asked for %+v", asked)
+	}
+	permissionsByRepo["acme/read"] = `{"contents":"read","pull_requests":"write"}`
+	access, err = g.FindAccess(t.Context(), c, []string{"acme/read", "acme/lib"})
+	if err != nil || access.Installation != 1 || !slices.Equal(access.Repos, []string{"acme/lib"}) {
+		t.Fatalf("writable installation was not preferred: %+v, %v", access, err)
 	}
 	if err := g.RevokeToken(t.Context(), "ghs_x"); err != nil || revoked != "Bearer ghs_x" {
 		t.Fatalf("revoked %q, %v", revoked, err)
 	}
-	if _, err := g.IssueToken(t.Context(), c, []string{"gone/repo"}); err == nil || !strings.Contains(err.Error(), "not installed on gone/repo") {
+	if _, err := g.FindAccess(t.Context(), c, []string{"gone/repo"}); err == nil || !strings.Contains(err.Error(), "not installed on gone/repo") {
 		t.Fatal(err)
 	}
+	// An app that may only read contents goes on as before: its nodes cannot merge.
+	permissions = `{"contents":"read","pull_requests":"write"}`
+	if access, err := g.FindAccess(t.Context(), c, []string{"acme/app"}); err != nil || access.pushes("acme/app") {
+		t.Fatalf("%+v, %v", access, err)
+	}
 	permissions = `{"contents":"read","pull_requests":"read"}`
-	if _, err := g.IssueToken(t.Context(), c, []string{"acme/app"}); err == nil || !strings.Contains(err.Error(), "Pull requests: write") {
+	if _, err := g.FindAccess(t.Context(), c, []string{"acme/app"}); err == nil || !strings.Contains(err.Error(), "Pull requests: write") {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(file, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.IssueToken(t.Context(), c, []string{"acme/app"}); err == nil || !strings.Contains(err.Error(), "chmod 600") {
+	if _, err := g.FindAccess(t.Context(), c, []string{"acme/app"}); err == nil || !strings.Contains(err.Error(), "chmod 600") {
 		t.Fatal(err)
 	}
 }
@@ -224,7 +374,7 @@ func TestGitHubSignInScript(t *testing.T) {
 	program("gh", "exit 0\n")
 	run := func(token string) string {
 		t.Helper()
-		script, err := ghScript(GitHubToken{Value: token, Login: "acme-nodes[bot]"})
+		script, err := ghScript(GitHubToken{GitHubAccess: GitHubAccess{Login: "acme-nodes[bot]"}, Value: token})
 		if err != nil {
 			t.Fatal(err)
 		}

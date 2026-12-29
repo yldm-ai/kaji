@@ -71,6 +71,8 @@ type SessionProgress struct {
 	ReportedAt *time.Time `json:"reportedAt,omitempty"`
 	// Todo is the session's own to-do list, which the daemon follows without a report.
 	Todo *SessionTodoProgress `json:"todo,omitempty"`
+	// Recheck is set while the daemon has asked the session about a wait that nobody ended.
+	Recheck *SessionRecheck `json:"recheck,omitempty"`
 }
 
 // SessionNeed is one thing a session needs from somebody.
@@ -182,6 +184,9 @@ func (p *SessionProgress) Apply(r SessionProgressReport, now time.Time) (*Sessio
 		}
 		next.Needs = needs
 	}
+	if len(next.Needs) == 0 {
+		next.Recheck = nil
+	}
 	if r.PullRequest != "" {
 		ref, ok := ParseChangeRequestURL(r.PullRequest)
 		if !ok {
@@ -250,7 +255,7 @@ func (p *SessionProgress) Resumed(answered bool) *SessionProgress {
 	}
 	next := *p
 	if answered {
-		next.Needs = nil
+		next.Needs, next.Recheck = nil, nil
 	}
 	switch {
 	case next.Phase == PhaseDone:
@@ -280,7 +285,8 @@ func (p *SessionProgress) isEmpty() bool {
 		p.Needs == nil &&
 		p.PullRequest == "" &&
 		p.Tests == nil &&
-		p.Todo == nil
+		p.Todo == nil &&
+		p.Recheck == nil
 }
 
 // WithTodos returns p with the state of the session's to-do list, and whether that is news. An empty list takes it away.
@@ -340,6 +346,9 @@ func (p *SessionProgress) Equal(o *SessionProgress) bool {
 		return false
 	}
 	if (p.Todo == nil) != (o.Todo == nil) || (p.Todo != nil && *p.Todo != *o.Todo) {
+		return false
+	}
+	if (p.Recheck == nil) != (o.Recheck == nil) || (p.Recheck != nil && *p.Recheck != *o.Recheck) {
 		return false
 	}
 	if len(p.Needs) != len(o.Needs) || (p.Needs == nil) != (o.Needs == nil) {

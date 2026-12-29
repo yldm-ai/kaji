@@ -540,7 +540,7 @@ func (w *word) scanWordBlocksCap(sc *xmlScanner, capHint int) []Block {
 	}
 }
 
-func wordFlagOnRaw(attrs []byte) bool {
+func wordFlagOnRaw(attrs []xmlAttrPair) bool {
 	val, ok := xmlAttrRaw(attrs, "val", false)
 	if !ok {
 		return true
@@ -894,7 +894,7 @@ func (w *word) scanWordDrawing(sc *xmlScanner, media *[]Block) {
 	}
 }
 
-func sizeAttrs(attrs []byte, wAttr, hAttr string) (float64, float64) {
+func sizeAttrs(attrs []xmlAttrPair, wAttr, hAttr string) (float64, float64) {
 	var w, h float64
 	if raw, ok := xmlAttrRaw(attrs, wAttr, false); ok {
 		w, _ = strconv.ParseFloat(string(raw), 64)

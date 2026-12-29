@@ -16,6 +16,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/placement"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -751,5 +752,27 @@ func TestPlacementListsADaemonOnce(t *testing.T) {
 	hosts := placementSource{here.Daemon}.Hosts()
 	if len(hosts) != 2 || hosts[0].ID != "" || hosts[1].ID != link || !hosts[1].Online {
 		t.Fatalf("hosts = %+v", hosts)
+	}
+}
+
+// A request that is refused because its key belongs to other work leaves the record of that work as it was.
+func TestAPlacementKeyConflictLeavesTheTaskAlone(t *testing.T) {
+	d, _, ctx := startCheckoutDaemon(t)
+	labels := map[string]string{protocol.LabelTaskID: "tk-first"}
+	if err := d.store.SavePlacementReceipt("key", store.PlacementReceipt{TaskLabels: labels, HostRules: protocol.HostRules{NodeSelector: map[string]string{"gpu": "yes"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.store.SaveTaskRecord(protocol.TaskRecord{ID: "tk-first", ServerID: d.cfgMgr.ServerID(), Status: protocol.TaskFailed, Failure: "the disk was full"}); err != nil {
+		t.Fatal(err)
+	}
+	req := protocol.CreateWorkspaceRequest{InitialPrompt: "other", InitialSession: &protocol.SessionConfig{Provider: "demo"}, Placement: &protocol.PlacementRequest{}}
+	_, err := d.placeKeyed(ctx, nil, func(string) {}, req, "key")
+	var conflict creationKeyConflictError
+	if !errors.As(err, &conflict) {
+		t.Fatalf("got %v, want a conflict of the key", err)
+	}
+	r, ok, err := d.store.TaskRecord(d.cfgMgr.ServerID(), "tk-first")
+	if err != nil || !ok || r.Status != protocol.TaskFailed || r.Failure != "the disk was full" {
+		t.Fatalf("the record of the first task is now %+v (%v, %v)", r, ok, err)
 	}
 }

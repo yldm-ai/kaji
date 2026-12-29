@@ -1,7 +1,7 @@
 package chatview
 
 import (
-	"net"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -50,7 +50,10 @@ func openedPage(it *protocol.TimelineItem) string {
 	}
 	// The project's own server is no source.
 	host := u.Hostname()
-	if ip := net.ParseIP(host); host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") || ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return ""
+	}
+	if ip, err := netip.ParseAddr(host); err == nil && (ip.IsLoopback() || ip.IsUnspecified()) {
 		return ""
 	}
 	u.User, u.Fragment, u.RawFragment = nil, "", ""

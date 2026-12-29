@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	lru "github.com/hashicorp/golang-lru/v2"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
@@ -155,7 +156,7 @@ type eventHead struct {
 func parseLine(line []byte) (eventHead, bool) {
 	var l receivedLine
 	var ev eventHead
-	if json.Unmarshal(line, &l) != nil || json.Unmarshal([]byte(l.Body), &ev) != nil {
+	if jsonv2.Unmarshal(line, &l, eventJSONUnmarshalOpts) != nil || jsonv2.Unmarshal([]byte(l.Body), &ev, eventJSONUnmarshalOpts) != nil {
 		return ev, false
 	}
 	return ev, ev.ID != ""
@@ -195,7 +196,7 @@ func (r *Receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 	var ev eventHead
-	if json.Unmarshal(body, &ev) != nil || ev.ID == "" || ev.Type == "" {
+	if jsonv2.Unmarshal(body, &ev, eventJSONUnmarshalOpts) != nil || ev.ID == "" || ev.Type == "" {
 		http.Error(w, "this is no event of Kaji", http.StatusBadRequest)
 		return
 	}
@@ -222,7 +223,7 @@ func (r *Receiver) take(ev eventHead, body []byte) error {
 	if known && ev.HostSequence > last.sequence+1 {
 		r.log.Warn("events of a host may be missing; `kaji control status` has its state", "host", ev.ServerID, "after", last.sequence, "next", ev.HostSequence)
 	}
-	line, err := json.Marshal(receivedLine{TS: float64(time.Now().UnixMicro()) / 1e6, Body: string(bytes.ToValidUTF8(body, []byte("\uFFFD")))})
+	line, err := jsonv2.Marshal(receivedLine{TS: float64(time.Now().UnixMicro()) / 1e6, Body: string(bytes.ToValidUTF8(body, []byte("\uFFFD")))}, eventJSONMarshalOpts)
 	if err != nil {
 		return err
 	}

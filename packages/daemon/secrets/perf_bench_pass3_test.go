@@ -58,7 +58,7 @@ func TestRedactorWuManberAndPairFilterParity(t *testing.T) {
 		strings.Repeat("2026-12-25 INFO ok ", 40) + "Bearer918-a8f3b9c1d2e4f5067890abcdef" + strings.Repeat(" tail", 20),
 	}
 	for _, s := range samples {
-		want := r.redactSimple(s)
+		want := r.getReplacer().Replace(s)
 		if got := r.Redact(s); got != want {
 			t.Fatalf("Redact(%q) = %q, want %q", s, got, want)
 		}

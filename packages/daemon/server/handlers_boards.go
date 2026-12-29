@@ -198,7 +198,8 @@ func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protoc
 	if err != nil {
 		return err
 	}
-	if team.ID != "" {
+	// Without the bots the project works as one that has no team, as in the app.
+	if team.ID != "" && o.d.cfgMgr.Config().Bots.EffectiveEnabled() {
 		lead, err := o.d.bots.ProjectSession(protocol.PrimaryBotTarget, proj.ID)
 		if err != nil {
 			return err
@@ -207,6 +208,9 @@ func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protoc
 		cfg.BotModelOverride = c.Provider != "" || b.Provider != "" || proj.Agent.Provider != "" || c.Model != "" || b.Model != "" || cfg.ThinkingOption != "" || cfg.Mode == "plan"
 		if c.Provider == "" && b.Provider == "" && proj.Agent.Provider == "" {
 			cfg.Provider = lead.Provider
+			if cfg.Model == "" {
+				cfg.Model = lead.Model
+			}
 		}
 		applyBotOptions(&lead, cfg)
 		lead.Title = cfg.Title

@@ -659,8 +659,9 @@ func (s *AppState) loadOlderTimeline(sessionID, find string) bool {
 			}
 			if find != "" && resp.FoundSequence == 0 {
 				// An older host does not look for the text and sends an ordinary page. Find goes on with the next one until the text is in it.
+				matcher := newLowerQueryMatcher(strings.ToLower(find))
 				if len(resp.Rows) == 0 || slices.ContainsFunc(resp.Rows, func(r protocol.TimelineRow) bool {
-					return strings.Contains(strings.ToLower(r.Item.Text), strings.ToLower(find))
+					return matcher.matches(r.Item.Text)
 				}) {
 					view.NotInOlder.Set(find)
 				}
@@ -979,22 +980,43 @@ func mergeTimelineRows(held, page []protocol.TimelineRow) []protocol.TimelineRow
 	if len(page) == 0 {
 		return held
 	}
+	if len(held) == 0 {
+		return slices.Clone(page)
+	}
+	// Fast path: page is strictly ascending and lies entirely after held's last sequence (common forward catch-up).
+	if lastHeld := held[len(held)-1].Sequence; page[0].Sequence > lastHeld {
+		strictlyAsc := true
+		for i := 1; i < len(page); i++ {
+			if page[i].Sequence <= page[i-1].Sequence {
+				strictlyAsc = false
+				break
+			}
+		}
+		if strictlyAsc {
+			out := make([]protocol.TimelineRow, len(held)+len(page))
+			copy(out, held)
+			copy(out[len(held):], page)
+			return out
+		}
+	}
 	bySeq := make(map[int64]int, len(held))
-	out := slices.Clone(held)
-	for i, r := range out {
-		bySeq[r.Sequence] = i
+	out := make([]protocol.TimelineRow, len(held), len(held)+len(page))
+	copy(out, held)
+	for i := range out {
+		bySeq[out[i].Sequence] = i
 	}
 	appended := false
-	for _, r := range page {
-		if i, ok := bySeq[r.Sequence]; ok {
+	for i := range page {
+		r := &page[i]
+		if idx, ok := bySeq[r.Sequence]; ok {
 			// A row only settles: a settled live row is newer than an unsettled copy from a page read before it settled.
-			if !timelineRowUnsettled(out[i]) && timelineRowUnsettled(r) {
+			if !timelineRowUnsettledPtr(&out[idx]) && timelineRowUnsettledPtr(r) {
 				continue
 			}
-			out[i] = r
+			out[idx] = *r
 			continue
 		}
-		out = append(out, r)
+		out = append(out, *r)
 		appended = true
 	}
 	if appended {

@@ -149,7 +149,7 @@ func (c *RemoteComputersState) List() []RemoteComputer {
 func (c *RemoteComputersState) current(h HostEntry) RemoteComputer {
 	app := c.rd.app
 	item := RemoteComputer{Key: c.key(h), Host: h, Current: true}
-	switch app.ConnStatus.Get() {
+	switch app.ShownStatus() {
 	case "connected":
 		info := app.ServerInfo.Get()
 		item.OS = info.OS

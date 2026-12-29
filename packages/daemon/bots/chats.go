@@ -333,7 +333,12 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 	home := chatAddress(connID, chatHome(conn.Kind, m.Address))
 	command, rest, _ := strings.Cut(m.Text, " ")
 	rest = strings.TrimSpace(rest)
-	switch say := func(text string) { s.sendChat(run, connID, m.Address, text) }; {
+	say := func(text string) {
+		if s.sendChat(run, connID, m.Address, text) != nil {
+			s.askUnsent(conversation, text)
+		}
+	}
+	switch {
 	case flooded && told:
 	case flooded:
 		say("Too many messages at once. Try again in a minute.")

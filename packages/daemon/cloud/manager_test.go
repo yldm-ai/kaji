@@ -19,6 +19,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/google/go-github/v94/github"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
@@ -83,7 +84,9 @@ type world struct {
 	ended    []string
 	appErr   error
 	appLacks string
-	identity [2]string
+	// appWrites is whether the app may write contents, and noKeys whether the organization turned deploy keys off.
+	appWrites, noKeys bool
+	identity          [2]string
 }
 
 func newWorld() *world {
@@ -306,6 +309,9 @@ func (w *world) AddKey(ctx context.Context, repo, title, publicKey string) error
 		w.addingKey(ctx)
 	}
 	defer w.lock()()
+	if w.noKeys {
+		return errors.New("gh: Validation Failed (HTTP 422)")
+	}
 	if w.gitHubErr == nil {
 		w.deployKeys[repo+" "+title] = publicKey
 	}
@@ -340,14 +346,23 @@ func (w *world) Revoke(_ context.Context, name string) error {
 	return nil
 }
 
-func (w *world) IssueToken(_ context.Context, app protocol.CloudGitHubApp, repos []string) (GitHubToken, error) {
+func (w *world) FindAccess(_ context.Context, app protocol.CloudGitHubApp, repos []string) (GitHubAccess, error) {
 	defer w.lock()()
 	if w.appErr != nil {
-		return GitHubToken{}, w.appErr
+		return GitHubAccess{}, w.appErr
+	}
+	contents := "read"
+	if w.appWrites {
+		contents = "write"
 	}
 	repos = slices.DeleteFunc(slices.Clone(repos), func(r string) bool { return r == w.appLacks })
-	t := GitHubToken{Value: fmt.Sprintf("ghs_%d", len(w.issued)), Login: fmt.Sprintf("app-%d[bot]", app.ID), Repos: repos, ExpiresAt: time.Now().Add(time.Hour)}
-	w.issued = append(w.issued, strings.Join(repos, " "))
+	return GitHubAccess{Installation: 1, Login: fmt.Sprintf("app-%d[bot]", app.ID), Repos: repos, Permissions: &github.InstallationPermissions{Contents: &contents}}, nil
+}
+
+func (w *world) IssueToken(_ context.Context, _ protocol.CloudGitHubApp, access GitHubAccess) (GitHubToken, error) {
+	defer w.lock()()
+	t := GitHubToken{GitHubAccess: access, Value: fmt.Sprintf("ghs_%d", len(w.issued)), ExpiresAt: time.Now().Add(time.Hour)}
+	w.issued = append(w.issued, strings.Join(access.Repos, " "))
 	return t, nil
 }
 

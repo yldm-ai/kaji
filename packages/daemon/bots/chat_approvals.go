@@ -77,6 +77,8 @@ type chatAsk struct {
 	// at is the question that code stands for, and answers are those to the ones before.
 	at      int
 	answers map[string]string
+	// unsent is set when the text that asks did not reach the chat.
+	unsent bool
 }
 
 // askInChat tells the person who asked that the work waits for a decision. When the owner allowed somebody to decide in the chat, it shows there what the decision is about.
@@ -118,12 +120,36 @@ func (s *Service) askInChat(sessionID string) {
 	ask.conversation = chatConversation(connID, to)
 	s.chats.mu.Lock()
 	if old := s.chats.asks[a.ID]; old != nil && old.request == ask.request {
-		s.chats.mu.Unlock()
-		return
+		if !old.unsent {
+			s.chats.mu.Unlock()
+			return
+		}
+		if old.question != nil && old.stillWaits(conn.Kind, a) {
+			// The answers to the questions before this one stay.
+			again := *old
+			again.unsent = false
+			ask, text = &again, again.asks(conn.Kind)
+		}
 	}
 	s.chats.asks[a.ID] = ask
 	s.chats.mu.Unlock()
-	s.sendChat(run, connID, to, s.withoutSecrets(a, text))
+	text = s.withoutSecrets(a, text)
+	if s.sendChat(run, connID, to, text) != nil {
+		s.askUnsent(ask.conversation, text)
+	}
+}
+
+// askUnsent notes that text did not reach the conversation. When it asks for a decision, which its code tells, nobody there knows of it.
+func (s *Service) askUnsent(conversation, text string) {
+	s.chats.mu.Lock()
+	defer s.chats.mu.Unlock()
+	for id, k := range s.chats.asks {
+		if k.conversation == conversation && k.code != "" && strings.Contains(text, k.code) {
+			lost := *k
+			lost.unsent = true
+			s.chats.asks[id] = &lost
+		}
+	}
 }
 
 // sayItWaits tells the chat once per message that Kaji has to decide. A turn can ask for one thing after another, and saying it each time would flood the chat. The store remembers it, because a turn goes on after a restart.
@@ -562,6 +588,12 @@ func (s *Service) answerPlainly(conn protocol.BotConnector, m chatapp.Message, c
 	code := ""
 	s.chats.mu.Lock()
 	ask := s.chats.asks[a.ID]
+	if ask != nil && ask.unsent && ask.conversation == conversation {
+		s.chats.mu.Unlock()
+		// These words answer nothing, as their writer was not asked. The chat works again, so it is asked now.
+		go s.askInChat(a.ID)
+		return "", false
+	}
 	if ask != nil && ask.question != nil && ask.conversation == conversation {
 		code = ask.code
 	}
@@ -603,7 +635,7 @@ func (s *Service) decideInChat(conn protocol.BotConnector, from chatapp.Person, 
 	}
 	// It counts once: whoever comes next finds nothing under this code.
 	taken := *ask
-	taken.code = ""
+	taken.code, taken.unsent = "", false
 	s.chats.asks[id] = &taken
 	s.chats.mu.Unlock()
 
@@ -632,7 +664,7 @@ func (s *Service) decideInChat(conn protocol.BotConnector, from chatapp.Person, 
 		if ask.at+1 < len(ask.question.Questions) {
 			s.noteDecision(id, note)
 			next := *ask
-			next.at, next.answers, next.code = ask.at+1, answers, rand.Text()[:chatCodeLength]
+			next.at, next.answers, next.code, next.unsent = ask.at+1, answers, rand.Text()[:chatCodeLength], false
 			said = s.withoutSecrets(snap, next.asks(conn.Kind))
 			s.chats.mu.Lock()
 			s.chats.asks[id] = &next

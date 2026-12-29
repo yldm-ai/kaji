@@ -2,235 +2,47 @@ package terminal
 
 import (
 	"bytes"
-	"encoding/binary"
-	"math/bits"
 	"strings"
 	"sync"
 	"unicode"
 	"unicode/utf8"
-	"unsafe"
 
 	"github.com/charmbracelet/x/ansi/parser"
 	"github.com/mattn/go-runewidth"
 )
 
-const (
-	swarOnes = 0x0101010101010101
-	swarHigh = 0x8080808080808080
-	swarESC  = 0x1b1b1b1b1b1b1b1b
-	swarCR   = 0x0d0d0d0d0d0d0d0d
-	swarBS   = 0x0808080808080808
-)
-
-// scanCleanASCIIBytes advances i past bytes that are < 0x80 and not ESC, CR, or BS using 8-byte SWAR checks.
-func scanCleanASCIIBytes(b []byte, i int) int {
-	n := len(b)
-	// Probe the first 8-byte word before entering the 32-byte unrolled loop so short plain runs
-	// between ANSI escape codes avoid wasted 32-byte work and jump directly via TrailingZeros64.
-	if i+8 <= n {
-		w := binary.LittleEndian.Uint64(b[i : i+8])
-		x1 := w ^ swarESC
-		x2 := w ^ swarCR
-		x3 := w ^ swarBS
-		mask := (w & swarHigh) |
-			((x1 - swarOnes) &^ x1 & swarHigh) |
-			((x2 - swarOnes) &^ x2 & swarHigh) |
-			((x3 - swarOnes) &^ x3 & swarHigh)
-		if mask != 0 {
-			return i + (bits.TrailingZeros64(mask) >> 3)
-		}
-		i += 8
-	}
-	for i+32 <= n {
-		_ = b[i+31]
-		w0 := binary.LittleEndian.Uint64(b[i : i+8])
-		x10 := w0 ^ swarESC
-		x20 := w0 ^ swarCR
-		x30 := w0 ^ swarBS
-		m0 := (w0 & swarHigh) |
-			((x10 - swarOnes) &^ x10 & swarHigh) |
-			((x20 - swarOnes) &^ x20 & swarHigh) |
-			((x30 - swarOnes) &^ x30 & swarHigh)
-		if m0 != 0 {
-			return i + (bits.TrailingZeros64(m0) >> 3)
-		}
-
-		w1 := binary.LittleEndian.Uint64(b[i+8 : i+16])
-		x11 := w1 ^ swarESC
-		x21 := w1 ^ swarCR
-		x31 := w1 ^ swarBS
-		m1 := (w1 & swarHigh) |
-			((x11 - swarOnes) &^ x11 & swarHigh) |
-			((x21 - swarOnes) &^ x21 & swarHigh) |
-			((x31 - swarOnes) &^ x31 & swarHigh)
-		if m1 != 0 {
-			return i + 8 + (bits.TrailingZeros64(m1) >> 3)
-		}
-
-		w2 := binary.LittleEndian.Uint64(b[i+16 : i+24])
-		x12 := w2 ^ swarESC
-		x22 := w2 ^ swarCR
-		x32 := w2 ^ swarBS
-		m2 := (w2 & swarHigh) |
-			((x12 - swarOnes) &^ x12 & swarHigh) |
-			((x22 - swarOnes) &^ x22 & swarHigh) |
-			((x32 - swarOnes) &^ x32 & swarHigh)
-		if m2 != 0 {
-			return i + 16 + (bits.TrailingZeros64(m2) >> 3)
-		}
-
-		w3 := binary.LittleEndian.Uint64(b[i+24 : i+32])
-		x13 := w3 ^ swarESC
-		x23 := w3 ^ swarCR
-		x33 := w3 ^ swarBS
-		m3 := (w3 & swarHigh) |
-			((x13 - swarOnes) &^ x13 & swarHigh) |
-			((x23 - swarOnes) &^ x23 & swarHigh) |
-			((x33 - swarOnes) &^ x33 & swarHigh)
-		if m3 != 0 {
-			return i + 24 + (bits.TrailingZeros64(m3) >> 3)
-		}
-		i += 32
-	}
-	for i+8 <= n {
-		w := binary.LittleEndian.Uint64(b[i : i+8])
-		x1 := w ^ swarESC
-		x2 := w ^ swarCR
-		x3 := w ^ swarBS
-		mask := (w & swarHigh) |
-			((x1 - swarOnes) &^ x1 & swarHigh) |
-			((x2 - swarOnes) &^ x2 & swarHigh) |
-			((x3 - swarOnes) &^ x3 & swarHigh)
-		if mask != 0 {
-			return i + (bits.TrailingZeros64(mask) >> 3)
-		}
-		i += 8
-	}
-	for i < n {
-		c := b[i]
-		if c >= 0x80 || c == 0x1b || c == '\r' || c == '\b' {
-			break
-		}
-		i++
-	}
-	return i
+func isCleanTerminalString(s string) bool {
+	return strings.IndexByte(s, 0x1b) < 0 &&
+		strings.IndexByte(s, '\r') < 0 &&
+		strings.IndexByte(s, '\b') < 0 &&
+		utf8.ValidString(s)
 }
 
-const (
-	swarBEL = 0x0707070707070707
-	swarLF  = 0x0a0a0a0a0a0a0a0a
-	swarCAN = 0x1818181818181818
-	swarSUB = 0x1a1a1a1a1a1a1a1a
-)
-
-// scanOSCBodyBytes advances j past bytes that cannot end or abort an OSC sequence (not BEL, ESC, CAN, SUB, or >=0x80).
-func scanOSCBodyBytes(s []byte, j int) int {
-	n := len(s)
-	for j+8 <= n {
-		w := binary.LittleEndian.Uint64(s[j : j+8])
-		x1 := w ^ swarBEL
-		x2 := w ^ swarESC
-		x3 := w ^ swarCAN
-		x4 := w ^ swarSUB
-		mask := (w & swarHigh) |
-			((x1 - swarOnes) &^ x1 & swarHigh) |
-			((x2 - swarOnes) &^ x2 & swarHigh) |
-			((x3 - swarOnes) &^ x3 & swarHigh) |
-			((x4 - swarOnes) &^ x4 & swarHigh)
-		if mask != 0 {
-			return j + (bits.TrailingZeros64(mask) >> 3)
-		}
-		j += 8
-	}
-	return j
+func isCleanTerminalBytes(b []byte) bool {
+	return bytes.IndexByte(b, 0x1b) < 0 &&
+		bytes.IndexByte(b, '\r') < 0 &&
+		bytes.IndexByte(b, '\b') < 0 &&
+		utf8.Valid(b)
 }
 
-// scanOSCBodyNoLF advances j past ASCII OSC body bytes that are not BEL, BS, LF, ESC, CAN, SUB, or >=0x80.
-func scanOSCBodyNoLF(s []byte, j int) int {
-	n := len(s)
-	for j+8 <= n {
-		w := binary.LittleEndian.Uint64(s[j : j+8])
-		x1 := w ^ swarBEL
-		x2 := w ^ swarBS
-		x3 := w ^ swarLF
-		x4 := w ^ swarESC
-		x5 := w ^ swarCAN
-		x6 := w ^ swarSUB
-		mask := (w & swarHigh) |
-			((x1 - swarOnes) &^ x1 & swarHigh) |
-			((x2 - swarOnes) &^ x2 & swarHigh) |
-			((x3 - swarOnes) &^ x3 & swarHigh) |
-			((x4 - swarOnes) &^ x4 & swarHigh) |
-			((x5 - swarOnes) &^ x5 & swarHigh) |
-			((x6 - swarOnes) &^ x6 & swarHigh)
-		if mask != 0 {
-			return j + (bits.TrailingZeros64(mask) >> 3)
-		}
-		j += 8
-	}
-	for j < n {
-		c := s[j]
-		if c >= 0x80 || c == 0x07 || c == '\b' || c == '\n' || c == 0x1b || c == 0x18 || c == 0x1a {
-			break
-		}
-		j++
-	}
-	return j
-}
-
-// scanCleanASCII advances i past bytes that are < 0x80 and not ESC, CR, or BS using 8-byte SWAR checks.
-func scanCleanASCII(s string, i int) int {
-	return scanCleanASCIIBytes(unsafe.Slice(unsafe.StringData(s), len(s)), i)
-}
-
-// stripANSI removes terminal escape sequences (7-bit and 8-bit C1 forms, via a VT parser state machine) and the carriage returns and backspaces raw output carries.
+// stripANSI removes terminal escape sequences (7-bit and 8-bit C1 forms, via the VT parser table) and the carriage returns and backspaces raw output carries.
 func stripANSI(s string) string {
-	b := unsafe.Slice(unsafe.StringData(s), len(s))
-	i := scanCleanPrefix(b)
-	if i == len(b) {
+	if isCleanTerminalString(s) {
 		return s
 	}
-
-	out := make([]byte, 0, len(s))
-	out = append(out, b[:i]...)
-	out = stripANSIFrom(b, i, out)
-	if len(out) == 0 {
-		return ""
-	}
-	if cap(out) > len(out)*2 && cap(out) > 4096 {
-		return string(out)
-	}
-	return unsafe.String(unsafe.SliceData(out), len(out))
-}
-
-func scanCleanPrefix(b []byte) int {
-	i := 0
-	for i < len(b) {
-		i = scanCleanASCIIBytes(b, i)
-		if i >= len(b) {
-			return i
-		}
-		c := b[i]
-		if c >= 0xc2 && c <= 0xf4 {
-			rw := utf8LeadLen(c)
-			if i+rw <= len(b) && validUTF8ContBytes(b[i+1:i+rw]) {
-				i += rw
-				continue
-			}
-		}
-		break
-	}
-	return i
+	bp, buf := getCaptureScratch(len(s))
+	out := stripANSIVT([]byte(s), buf)
+	res := string(out)
+	putCaptureScratch(bp, buf)
+	return res
 }
 
 // stripANSIBytes appends the ANSI-stripped version of src into dst[:0], returning either src (when clean) or dst.
 func stripANSIBytes(src, dst []byte) []byte {
-	i := scanCleanPrefix(src)
-	if i == len(src) {
+	if isCleanTerminalBytes(src) {
 		return src
 	}
-	out := append(dst[:0], src[:i]...)
-	return stripANSIFrom(src, i, out)
+	return stripANSIVT(src, dst)
 }
 
 // cellWidth measures like the emulator: a character of unsure width takes one cell.
@@ -249,116 +61,22 @@ func eraseCells(b []byte, cells int) int {
 	return w
 }
 
-func stripANSIFrom(s []byte, i int, out []byte) []byte {
-	// Stripping ANSI/CR/BS never produces more bytes than len(s), so sizing dst to len(s) up front
-	// allows direct indexed writes without append/growslice checks in the hot loop.
-	w := len(out)
-	var dst []byte
-	if cap(out) >= len(s) {
-		dst = out[:len(s)]
+func stripANSIVT(s, dst []byte) []byte {
+	if cap(dst) >= len(s) {
+		dst = dst[:len(s)]
 	} else {
 		dst = make([]byte, len(s))
-		copy(dst, out)
 	}
 
 	var (
+		w      int
 		ri     int
 		rw     int
 		pstate = parser.GroundState
 	)
 
 	n := len(s)
-	for i < n {
-		if pstate == parser.GroundState {
-			b := s[i]
-			if b < 0x80 && b != 0x1b && b != '\r' && b != '\b' {
-				// Bulk-copy contiguous plain ASCII runs directly using 8-byte SWAR scan.
-				start := i
-				i = scanCleanASCIIBytes(s, i)
-				w += copy(dst[w:], s[start:i])
-				if i >= n {
-					break
-				}
-				b = s[i]
-			}
-
-			switch b {
-			case '\r':
-				if i+1 < n && s[i+1] == '\n' {
-					dst[w] = '\n'
-					w++
-					i += 2
-					continue
-				}
-				i++
-				continue
-			case '\b':
-				run := 1
-				for i+run < n && s[i+run] == '\b' {
-					run++
-				}
-				w = eraseCells(dst[:w], run)
-				i += run
-				continue
-			case 0x1b:
-				if i+1 < n {
-					next := s[i+1]
-					if next == '[' {
-						// Fast-skip standard CSI sequences: ESC [ <0x30-0x3f>* <0x20-0x2f>* <0x40-0x7e>
-						j := i + 2
-						for j < n && s[j] >= 0x30 && s[j] <= 0x3f {
-							j++
-						}
-						for j < n && s[j] >= 0x20 && s[j] <= 0x2f {
-							j++
-						}
-						if j < n && s[j] >= 0x40 && s[j] <= 0x7e {
-							i = j + 1
-							continue
-						}
-					} else if next == ']' {
-						// Fast-skip standard OSC sequences terminated by BEL (0x07) or ST (ESC \).
-						j := i + 2
-						fastOK := true
-						for j < n {
-							j = scanOSCBodyBytes(s, j)
-							if j >= n {
-								break
-							}
-							c := s[j]
-							if c == 0x07 {
-								i = j + 1
-								fastOK = true
-								break
-							}
-							if c == 0x1b {
-								if j+1 < n && s[j+1] == '\\' {
-									i = j + 2
-									fastOK = true
-									break
-								}
-								fastOK = false
-								break
-							}
-							// A character's later bytes are no controls, though they may look like the 8-bit ones: 本 holds 0x9c, which ends a sequence.
-							if rw := utf8LeadLen(c); c >= 0xc2 && c <= 0xf4 && j+rw <= n && validUTF8ContBytes(s[j+1:j+rw]) {
-								j += rw
-								continue
-							}
-							if c == 0x18 || c == 0x1a || (c >= 0x80 && c <= 0x9f) {
-								fastOK = false
-								break
-							}
-							j++
-						}
-						if fastOK && j < n {
-							continue
-						}
-					}
-				}
-			}
-		}
-
+	for i := 0; i < n; {
 		b := s[i]
 		i++
 
@@ -375,6 +93,14 @@ func stripANSIFrom(s []byte, i int, out []byte) []byte {
 			continue
 		}
 
+		// A character's later bytes are no controls, though they may look like 8-bit ones (e.g. 本 holds 0x9c, which ends an OSC/DCS string).
+		if (pstate == parser.OscStringState || pstate == parser.DcsStringState || pstate == parser.SosStringState || pstate == parser.PmStringState || pstate == parser.ApcStringState) && b >= 0xc2 && b <= 0xf4 {
+			if r, sz := utf8.DecodeRune(s[i-1:]); r != utf8.RuneError && sz > 1 {
+				i += sz - 1
+				continue
+			}
+		}
+
 		state, action := parser.Table.Transition(pstate, b)
 		switch action {
 		case parser.CollectAction:
@@ -388,7 +114,12 @@ func stripANSIFrom(s []byte, i int, out []byte) []byte {
 			switch b {
 			case '\r':
 			case '\b':
-				w = eraseCells(dst[:w], 1)
+				run := 1
+				for i < n && s[i] == '\b' {
+					run++
+					i++
+				}
+				w = eraseCells(dst[:w], run)
 			default:
 				dst[w] = b
 				w++
@@ -400,15 +131,6 @@ func stripANSIFrom(s []byte, i int, out []byte) []byte {
 	}
 
 	return dst[:w]
-}
-
-func validUTF8ContBytes(cont []byte) bool {
-	for i := 0; i < len(cont); i++ {
-		if cont[i]&0xc0 != 0x80 {
-			return false
-		}
-	}
-	return true
 }
 
 var captureScratchPool = sync.Pool{
@@ -468,147 +190,9 @@ func isBlankUTF8(b []byte) bool {
 
 var captureNL = []byte{'\n'}
 
-// isNewlinePreservingASCIIRaw verifies in a single SWAR pass that b contains no high-bit bytes (>= 0x80),
-// no backspaces (0x08), and that every ESC sequence is a complete single-line CSI or OSC with no embedded '\n',
-// guaranteeing that:
-//  1. stripANSI preserves every '\n' byte 1-to-1 in b, and
-//  2. the VT parser ends b in GroundState.
-func isNewlinePreservingASCIIRaw(b []byte) bool {
-	i := 0
-	n := len(b)
-	for i < n {
-		// Scan past plain ASCII bytes that are neither ESC nor BS using 8-byte / 32-byte SWAR.
-		for i+32 <= n {
-			_ = b[i+31]
-			w0 := binary.LittleEndian.Uint64(b[i : i+8])
-			x0b, x0e := w0^swarBS, w0^swarESC
-			m0 := (w0 & swarHigh) | ((x0b - swarOnes) &^ x0b & swarHigh) | ((x0e - swarOnes) &^ x0e & swarHigh)
-			if m0 != 0 {
-				i += bits.TrailingZeros64(m0) >> 3
-				goto hit
-			}
-			w1 := binary.LittleEndian.Uint64(b[i+8 : i+16])
-			x1b, x1e := w1^swarBS, w1^swarESC
-			m1 := (w1 & swarHigh) | ((x1b - swarOnes) &^ x1b & swarHigh) | ((x1e - swarOnes) &^ x1e & swarHigh)
-			if m1 != 0 {
-				i += 8 + (bits.TrailingZeros64(m1) >> 3)
-				goto hit
-			}
-			w2 := binary.LittleEndian.Uint64(b[i+16 : i+24])
-			x2b, x2e := w2^swarBS, w2^swarESC
-			m2 := (w2 & swarHigh) | ((x2b - swarOnes) &^ x2b & swarHigh) | ((x2e - swarOnes) &^ x2e & swarHigh)
-			if m2 != 0 {
-				i += 16 + (bits.TrailingZeros64(m2) >> 3)
-				goto hit
-			}
-			w3 := binary.LittleEndian.Uint64(b[i+24 : i+32])
-			x3b, x3e := w3^swarBS, w3^swarESC
-			m3 := (w3 & swarHigh) | ((x3b - swarOnes) &^ x3b & swarHigh) | ((x3e - swarOnes) &^ x3e & swarHigh)
-			if m3 != 0 {
-				i += 24 + (bits.TrailingZeros64(m3) >> 3)
-				goto hit
-			}
-			i += 32
-		}
-		for i+8 <= n {
-			w := binary.LittleEndian.Uint64(b[i : i+8])
-			xb, xe := w^swarBS, w^swarESC
-			m := (w & swarHigh) | ((xb - swarOnes) &^ xb & swarHigh) | ((xe - swarOnes) &^ xe & swarHigh)
-			if m != 0 {
-				i += bits.TrailingZeros64(m) >> 3
-				goto hit
-			}
-			i += 8
-		}
-		for i < n {
-			c := b[i]
-			if c >= 0x80 || c == '\b' || c == 0x1b {
-				goto hit
-			}
-			i++
-		}
-		return true
-
-	hit:
-		if b[i] != 0x1b {
-			return false
-		}
-		if i+1 >= n {
-			return false
-		}
-		switch b[i+1] {
-		case '[':
-			j := i + 2
-			for j < n && b[j] >= 0x30 && b[j] <= 0x3f {
-				j++
-			}
-			for j < n && b[j] >= 0x20 && b[j] <= 0x2f {
-				j++
-			}
-			if j >= n || b[j] < 0x40 || b[j] > 0x7e {
-				return false
-			}
-			i = j + 1
-		case ']':
-			j := scanOSCBodyNoLF(b, i+2)
-			if j >= n {
-				return false
-			}
-			c := b[j]
-			if c == 0x07 {
-				i = j + 1
-				continue
-			}
-			if c == 0x1b && j+1 < n && b[j+1] == '\\' {
-				i = j + 2
-				continue
-			}
-			return false
-		default:
-			return false
-		}
-	}
-	return true
-}
-
 // captureRawLines strips ANSI (unless keepANSI), drops trailing blank lines, and extracts only
 // the [start..end] line slice into a single output string without splitting all lines into []string.
 func captureRawLines(raw []byte, keepANSI bool, start, end *int) (output string, selected []string, totalLines int) {
-	// Fast path for partial captures on large ANSI buffers: when raw has no high-bit bytes, no backspaces,
-	// and only single-line CSI/OSC escapes, strip only the trailing blank lines and the requested line window
-	// instead of stripping the entire 256 KiB scrollback.
-	if !keepANSI && len(raw) > 4096 && (start != nil || end != nil) && isNewlinePreservingASCIIRaw(raw) {
-		var lineScratch [512]byte
-		endPos := len(raw)
-		for {
-			nl := bytes.LastIndexByte(raw[:endPos], '\n')
-			rawLine := raw[nl+1 : endPos]
-			stripped := stripANSIBytes(rawLine, lineScratch[:0])
-			stripped = trimRightSpaceCR(stripped)
-			if len(stripped) > 0 && !isBlankUTF8(stripped) {
-				break
-			}
-			if nl < 0 {
-				return "", []string{}, 0
-			}
-			endPos = nl
-		}
-		trimmed := raw[:endPos]
-		totalLines = bytes.Count(trimmed, captureNL) + 1
-		from := captureLineIndex(start, totalLines, true)
-		to := captureLineIndex(end, totalLines, false)
-		if from > to {
-			return "", []string{}, totalLines
-		}
-		rangeStart, rangeEnd := locateLineByteRange(trimmed, totalLines, from, to)
-		winRaw := trimmed[rangeStart:rangeEnd]
-		stripBP, stripBuf := getCaptureScratch(len(winRaw))
-		defer func() { putCaptureScratch(stripBP, stripBuf) }()
-		sub := stripANSIBytes(winRaw, stripBuf)
-		output, selected = buildSelectedLinesPair(sub, to-from+1)
-		return output, selected, totalLines
-	}
-
 	var data []byte
 	var stripBP *[]byte
 	var stripBuf []byte
@@ -621,6 +205,7 @@ func captureRawLines(raw []byte, keepANSI bool, start, end *int) (output string,
 	}
 
 	// Trim trailing blank lines (matching splitTerminalLines semantics).
+	var lineScratch [512]byte
 	endPos := len(data)
 	for {
 		nl := bytes.LastIndexByte(data[:endPos], '\n')
@@ -628,7 +213,8 @@ func captureRawLines(raw []byte, keepANSI bool, start, end *int) (output string,
 		blank := len(line) == 0
 		if !blank {
 			if keepANSI {
-				blank = strings.TrimSpace(stripANSI(unsafe.String(unsafe.SliceData(line), len(line)))) == ""
+				stripped := stripANSIBytes(line, lineScratch[:0])
+				blank = isBlankUTF8(stripped)
 			} else {
 				blank = isBlankUTF8(line)
 			}
@@ -695,7 +281,8 @@ func locateLineByteRange(data []byte, totalLines, from, to int) (rangeStart, ran
 }
 
 func buildSelectedLinesPair(sub []byte, count int) (output string, selected []string) {
-	outBuf := make([]byte, 0, len(sub))
+	var sb strings.Builder
+	sb.Grow(len(sub))
 	selected = make([]string, count)
 	var spanStack [64][2]int
 	spans := spanStack[:0]
@@ -713,15 +300,15 @@ func buildSelectedLinesPair(sub []byte, count int) (output string, selected []st
 		}
 		line = trimRightSpaceCR(line)
 		if k > 0 {
-			outBuf = append(outBuf, '\n')
+			sb.WriteByte('\n')
 		}
-		sOff := len(outBuf)
-		outBuf = append(outBuf, line...)
-		spans = append(spans, [2]int{sOff, len(outBuf)})
+		sOff := sb.Len()
+		sb.Write(line)
+		spans = append(spans, [2]int{sOff, sb.Len()})
 	}
 
-	if len(outBuf) > 0 {
-		output = unsafe.String(unsafe.SliceData(outBuf), len(outBuf))
+	if sb.Len() > 0 {
+		output = sb.String()
 		for k, sp := range spans {
 			selected[k] = output[sp[0]:sp[1]]
 		}
@@ -743,15 +330,6 @@ func utf8LeadLen(b byte) int {
 		return 4
 	}
 	return -1
-}
-
-func validUTF8Cont(cont string) bool {
-	for i := 0; i < len(cont); i++ {
-		if cont[i]&0xc0 != 0x80 {
-			return false
-		}
-	}
-	return true
 }
 
 // captureLineIndex resolves a capture bound as Paseo's resolveCaptureLineIndex: nil is the first or last line, negative counts from the end, and out-of-range values clamp.

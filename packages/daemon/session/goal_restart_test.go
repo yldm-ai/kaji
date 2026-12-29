@@ -126,3 +126,51 @@ func TestUsageLimitContinuationThatFailsIsTriedAgain(t *testing.T) {
 		return s.Status == protocol.SessionStatusIdle && len(p.received()) == 2
 	})
 }
+
+// "Resume now" that cannot be sent leaves the session waiting for the reset, as it did before.
+func TestResumeNowThatFailsKeepsTheContinuation(t *testing.T) {
+	useResumeGrace(t, 0)
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	p := &limitProvider{Provider: providers.NewMockProvider(), failures: 1, resetAt: time.Now().Add(time.Hour)}
+	mgr := newLimitManager(t, st, p)
+	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "limit-test"}, Prompt: "go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	limited := waitSession(t, mgr, ag.ID, func(s protocol.SessionSnapshot) bool { return s.UsageLimit.WaitingForReset() })
+	for _, auto := range []bool{true, false} {
+		if _, err := mgr.SetUsageLimit(protocol.SessionUsageLimitSetRequest{SessionID: ag.ID, AutoResume: &auto}); err != nil {
+			t.Fatal(err)
+		}
+		if err := mgr.BeginMove(ag.ID, limited.LastSequence); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := mgr.SetUsageLimit(protocol.SessionUsageLimitSetRequest{SessionID: ag.ID, ResumeNow: true}); err == nil {
+			t.Fatal("a session that is being copied took the prompt")
+		}
+		if _, err := mgr.EndMove(ag.ID, "", ""); err != nil {
+			t.Fatal(err)
+		}
+		snap, _ := mgr.Get(ag.ID)
+		if snap.UsageLimit == nil || snap.UsageLimit.AutoResume != auto {
+			t.Fatalf("armed %v before, the limit is %+v after", auto, snap.UsageLimit)
+		}
+		la, _ := mgr.lookup(ag.ID)
+		la.mu.Lock()
+		armed := la.usage.timer != nil
+		la.mu.Unlock()
+		if armed != auto {
+			t.Fatalf("a timer runs: %v, want %v", armed, auto)
+		}
+	}
+	if _, err := mgr.SetUsageLimit(protocol.SessionUsageLimitSetRequest{SessionID: ag.ID, ResumeNow: true}); err != nil {
+		t.Fatal(err)
+	}
+	waitSession(t, mgr, ag.ID, func(s protocol.SessionSnapshot) bool {
+		return s.Status == protocol.SessionStatusIdle && len(p.received()) == 2
+	})
+}

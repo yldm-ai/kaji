@@ -94,6 +94,15 @@ func TestAndroidList(t *testing.T) {
 	if len(twins) != 3 || twins[0].model != "Pixel 9 (A)" || twins[1].model != "Pixel 9 (B)" || twins[2].model != "C" {
 		t.Fatalf("devices of one model = %+v", twins)
 	}
+	// Tinydroid exposed as both emulator-5554 and localhost:5555 deduplicates to one display.
+	tdDup := parseDevices("List of devices attached\nlocalhost:5555 device product:tinydroid model:Tinydroid device:tinydroid\nemulator-5554 device product:tinydroid model:Tinydroid device:tinydroid\n")
+	if len(tdDup) != 1 || tdDup[0].serial != "emulator-5554" || tdDup[0].model != "Tinydroid" {
+		t.Fatalf("deduplicated Tinydroid = %+v", tdDup)
+	}
+	tcpSerials := parseTinydroidTCPSerials("List of devices attached\nemulator-5554 device product:tinydroid model:Tinydroid device:tinydroid\nlocalhost:5555 device product:tinydroid model:Tinydroid device:tinydroid\n127.0.0.1:5555 offline product:tinydroid model:Tinydroid device:tinydroid\n")
+	if !slices.Equal(tcpSerials, []string{"localhost:5555", "127.0.0.1:5555"}) {
+		t.Fatalf("tcp serials = %q", tcpSerials)
+	}
 }
 
 func TestNoADB(t *testing.T) {

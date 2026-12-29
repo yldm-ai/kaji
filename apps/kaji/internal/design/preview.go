@@ -2,12 +2,10 @@ package design
 
 import (
 	"crypto/rand"
-	"encoding/binary"
 	"html"
-	"math/bits"
+	"strings"
 	"unicode"
 	"unicode/utf8"
-	"unsafe"
 )
 
 const (
@@ -53,155 +51,39 @@ document.addEventListener("click", e => {
 </script><style>[data-kaji-hover]{outline:2px solid #6366f1!important;outline-offset:-2px;cursor:crosshair!important}</style>`)
 )
 
-// htmlExtraBytes maps each byte to the additional bytes html.EscapeString adds (0 for unescaped bytes).
-var htmlExtraBytes = [256]uint8{
-	'&':  4, // &amp;
-	'\'': 4, // &#39;
-	'"':  4, // &#34;
-	'<':  3, // &lt;
-	'>':  3, // &gt;
-}
-
-const (
-	htmlSwarLow7 = 0x7f7f7f7f7f7f7f7f
-	htmlSwarQuot = 0x2222222222222222 // '"'
-	htmlSwarAmp  = 0x2626262626262626 // '&'
-	htmlSwarApos = 0x2727272727272727 // '\''
-	htmlSwarLt   = 0x3c3c3c3c3c3c3c3c // '<'
-	htmlSwarGt   = 0x3e3e3e3e3e3e3e3e // '>'
+// htmlEscaper matches html.EscapeString while writing directly into a pre-sized strings.Builder.
+var htmlEscaper = strings.NewReplacer(
+	"&", "&amp;",
+	"'", "&#39;",
+	"<", "&lt;",
+	">", "&gt;",
+	`"`, "&#34;",
 )
-
-func htmlEqMask(w, pattern uint64) uint64 {
-	x := w ^ pattern
-	return ^(((x & htmlSwarLow7) + htmlSwarLow7) | x | htmlSwarLow7)
-}
-
-// htmlEscapeMask returns a borrow-free byte-lane mask with bit 7 set in every lane matching '"', '&', '\”, '<', or '>'.
-func htmlEscapeMask(w uint64) uint64 {
-	return htmlEqMask(w, htmlSwarQuot) |
-		htmlEqMask(w, htmlSwarAmp) |
-		htmlEqMask(w, htmlSwarApos) |
-		htmlEqMask(w, htmlSwarLt) |
-		htmlEqMask(w, htmlSwarGt)
-}
-
-// escapedHTMLLen computes the exact byte length of html.EscapeString(s) so callers can size the output buffer in one allocation.
-// Exact 5-byte SWAR skips spaces, digits, punctuation, and text at 8 bytes per step without false-positive table lookups.
-func escapedHTMLLen(s string) int {
-	b := unsafe.Slice(unsafe.StringData(s), len(s))
-	extra := 0
-	i := 0
-	n := len(b)
-	for ; i+8 <= n; i += 8 {
-		m := htmlEscapeMask(binary.LittleEndian.Uint64(b[i : i+8]))
-		for m != 0 {
-			extra += int(htmlExtraBytes[b[i+(bits.TrailingZeros64(m)>>3)]])
-			m &= m - 1
-		}
-	}
-	for ; i < n; i++ {
-		extra += int(htmlExtraBytes[b[i]])
-	}
-	return n + extra
-}
 
 // Preview isolates a standalone export in an opaque frame. By default only our picker can execute. The user explicitly enables prototype scripts for the current file.
 func Preview(source string, interactive bool) string {
-	srcLen := escapedHTMLLen(source)
-	var total int
-	var nonce string
+	// Exact escaped byte count via stdlib SIMD strings.Count so strings.Builder allocates once.
+	srcLen := len(source) +
+		4*(strings.Count(source, "&")+strings.Count(source, "'")+strings.Count(source, `"`)) +
+		3*(strings.Count(source, "<")+strings.Count(source, ">"))
+	var b strings.Builder
 	if interactive {
-		total = len(previewOuterPrefix) + len(previewInteractiveEscapedPrefix) + srcLen + len(previewOuterSuffix)
+		b.Grow(len(previewOuterPrefix) + len(previewInteractiveEscapedPrefix) + srcLen + len(previewOuterSuffix))
+		b.WriteString(previewOuterPrefix)
+		b.WriteString(previewInteractiveEscapedPrefix)
 	} else {
-		nonce = rand.Text() // Base32 A-Z2-7 needs no HTML escaping.
-		total = len(previewOuterPrefix) + len(previewPickerEscapedPart1) + len(previewPickerEscapedPart2) + len(previewPickerEscapedPart3) + 2*len(nonce) + srcLen + len(previewOuterSuffix)
+		nonce := rand.Text() // Base32 A-Z2-7 needs no HTML escaping.
+		b.Grow(len(previewOuterPrefix) + len(previewPickerEscapedPart1) + len(previewPickerEscapedPart2) + len(previewPickerEscapedPart3) + 2*len(nonce) + srcLen + len(previewOuterSuffix))
+		b.WriteString(previewOuterPrefix)
+		b.WriteString(previewPickerEscapedPart1)
+		b.WriteString(nonce)
+		b.WriteString(previewPickerEscapedPart2)
+		b.WriteString(nonce)
+		b.WriteString(previewPickerEscapedPart3)
 	}
-	buf := make([]byte, total)
-	pos := copy(buf, previewOuterPrefix)
-	if interactive {
-		pos += copy(buf[pos:], previewInteractiveEscapedPrefix)
-	} else {
-		pos += copy(buf[pos:], previewPickerEscapedPart1)
-		pos += copy(buf[pos:], nonce)
-		pos += copy(buf[pos:], previewPickerEscapedPart2)
-		pos += copy(buf[pos:], nonce)
-		pos += copy(buf[pos:], previewPickerEscapedPart3)
-	}
-	pos = copyEscapedHTML(buf, pos, source)
-	pos += copy(buf[pos:], previewOuterSuffix)
-	return unsafe.String(unsafe.SliceData(buf), pos)
-}
-
-// copyEscapedHTML writes html.EscapeString(s) directly into dst starting at pos and returns the new offset.
-func copyEscapedHTML(dst []byte, pos int, s string) int {
-	b := unsafe.Slice(unsafe.StringData(s), len(s))
-	n := len(b)
-	last := 0
-	i := 0
-	for i+8 <= n {
-		m := htmlEscapeMask(binary.LittleEndian.Uint64(b[i : i+8]))
-		if m == 0 {
-			i += 8
-			continue
-		}
-		for m != 0 {
-			hit := i + (bits.TrailingZeros64(m) >> 3)
-			m &= m - 1
-			if hit > last {
-				pos += copy(dst[pos:], b[last:hit])
-			}
-			switch b[hit] {
-			case '&':
-				dst[pos], dst[pos+1], dst[pos+2], dst[pos+3], dst[pos+4] = '&', 'a', 'm', 'p', ';'
-				pos += 5
-			case '\'':
-				dst[pos], dst[pos+1], dst[pos+2], dst[pos+3], dst[pos+4] = '&', '#', '3', '9', ';'
-				pos += 5
-			case '<':
-				dst[pos], dst[pos+1], dst[pos+2], dst[pos+3] = '&', 'l', 't', ';'
-				pos += 4
-			case '>':
-				dst[pos], dst[pos+1], dst[pos+2], dst[pos+3] = '&', 'g', 't', ';'
-				pos += 4
-			case '"':
-				dst[pos], dst[pos+1], dst[pos+2], dst[pos+3], dst[pos+4] = '&', '#', '3', '4', ';'
-				pos += 5
-			}
-			last = hit + 1
-		}
-		i += 8
-	}
-	for ; i < n; i++ {
-		c := b[i]
-		if htmlExtraBytes[c] == 0 {
-			continue
-		}
-		if i > last {
-			pos += copy(dst[pos:], b[last:i])
-		}
-		switch c {
-		case '&':
-			dst[pos], dst[pos+1], dst[pos+2], dst[pos+3], dst[pos+4] = '&', 'a', 'm', 'p', ';'
-			pos += 5
-		case '\'':
-			dst[pos], dst[pos+1], dst[pos+2], dst[pos+3], dst[pos+4] = '&', '#', '3', '9', ';'
-			pos += 5
-		case '<':
-			dst[pos], dst[pos+1], dst[pos+2], dst[pos+3] = '&', 'l', 't', ';'
-			pos += 4
-		case '>':
-			dst[pos], dst[pos+1], dst[pos+2], dst[pos+3] = '&', 'g', 't', ';'
-			pos += 4
-		case '"':
-			dst[pos], dst[pos+1], dst[pos+2], dst[pos+3], dst[pos+4] = '&', '#', '3', '4', ';'
-			pos += 5
-		}
-		last = i + 1
-	}
-	if last < n {
-		pos += copy(dst[pos:], b[last:])
-	}
-	return pos
+	_, _ = htmlEscaper.WriteString(&b, source)
+	b.WriteString(previewOuterSuffix)
+	return b.String()
 }
 
 // ElementHint is display-only until the user explicitly asks for a revision.

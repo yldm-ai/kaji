@@ -86,6 +86,9 @@ func (la *liveSession) resumeProgressLocked(src *protocol.SessionMessageSource, 
 			answered = true
 		case protocol.SessionMessageKindGoal, protocol.SessionMessageKindUsageResume, protocol.SessionMessageKindModelBackup, protocol.SessionMessageKindCompactRetry, protocol.SessionMessageKindCompaction:
 			return
+		case protocol.SessionMessageKindRecheck:
+			la.snap.Progress = la.snap.Progress.Rechecked(src.Event == recheckRestarted, time.Now().UTC())
+			return
 		}
 	}
 	la.snap.Progress = la.snap.Progress.Resumed(answered)

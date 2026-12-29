@@ -2,38 +2,25 @@ package terminal
 
 import (
 	"bytes"
-	"encoding/binary"
-	"math/bits"
+	"strconv"
 	"strings"
 	"unicode"
 )
 
-const (
-	oscSwarHigh  = 0x8080808080808080
-	oscSwarSpace = 0x2020202020202020
-)
-
 // scanOSCTerminator returns the index >= i of the first BEL (0x07) or ESC (0x1b) in p, or len(p).
 func scanOSCTerminator(p []byte, i int) int {
-	n := len(p)
-	for {
-		for i+8 <= n {
-			w := binary.LittleEndian.Uint64(p[i : i+8])
-			if m := ((w - oscSwarSpace) | w) & oscSwarHigh; m != 0 {
-				i += bits.TrailingZeros64(m) >> 3
-				c := p[i]
-				if c == 0x07 || c == 0x1b {
-					return i
-				}
-				i++
-				continue
-			}
-			i += 8
-		}
-		for i < n && p[i] != 0x07 && p[i] != 0x1b {
-			i++
-		}
-		return i
+	sub := p[i:]
+	bel := bytes.IndexByte(sub, 0x07)
+	esc := bytes.IndexByte(sub, 0x1b)
+	switch {
+	case bel < 0 && esc < 0:
+		return len(p)
+	case bel < 0:
+		return i + esc
+	case esc < 0:
+		return i + bel
+	default:
+		return i + min(bel, esc)
 	}
 }
 
@@ -283,7 +270,7 @@ func (s *oscScanner) dispatchSlice(buf []byte) {
 			} else if data[1] == ';' {
 				rest := data[2:]
 				if bytes.IndexByte(rest, ';') < 0 {
-					if exitCode, ok := parseASCIIInt(rest); ok {
+					if exitCode, err := strconv.Atoi(string(rest)); err == nil {
 						if exitCode >= 0 && exitCode < len(oscCommonExitCodes) {
 							s.onCommand('D', &oscCommonExitCodes[exitCode])
 						} else {
@@ -295,35 +282,6 @@ func (s *oscScanner) dispatchSlice(buf []byte) {
 			}
 		}
 	}
-}
-
-func parseASCIIInt(b []byte) (int, bool) {
-	if len(b) == 0 {
-		return 0, false
-	}
-	neg := false
-	i := 0
-	if b[0] == '-' {
-		neg = true
-		i = 1
-	} else if b[0] == '+' {
-		i = 1
-	}
-	if i >= len(b) {
-		return 0, false
-	}
-	n := 0
-	for ; i < len(b); i++ {
-		c := b[i]
-		if c < '0' || c > '9' {
-			return 0, false
-		}
-		n = n*10 + int(c-'0')
-	}
-	if neg {
-		n = -n
-	}
-	return n, true
 }
 
 // sanitizeTitle keeps a title's first line without control characters, bounded in length.

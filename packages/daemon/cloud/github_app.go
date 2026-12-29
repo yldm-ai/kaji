@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -26,22 +27,43 @@ const (
 	// tokenRenew is how long before its end a GitHub token is replaced. GitHub ends it after an hour, so a daemon that is away for less than this leaves no gap.
 	tokenRenew = 30 * time.Minute
 	// accessRetry is how long after a failure a node is given its access again.
-	accessRetry   = 5 * time.Minute
+	accessRetry = 5 * time.Minute
+	// accessCheck is how often GitHub is asked whether the app may do something else than when the node got its token, which keeps the permissions it was made with.
+	accessCheck   = 5 * time.Minute
 	accessTimeout = time.Minute
 )
 
-// GitHubToken lets a node use GitHub's API for some repositories, for an hour.
+// GitHubAccess is what the user's GitHub App may do for a node.
+type GitHubAccess struct {
+	Installation int64
+	Login        string   // the account that GitHub shows for what is done with it
+	Repos        []string // in lower case, as owner/repo
+	Permissions  *github.InstallationPermissions
+}
+
+// pushes reports whether Git can push to repo with a token for this access.
+func (a GitHubAccess) pushes(repo string) bool {
+	return a.Permissions.GetContents() == "write" && slices.Contains(a.Repos, repo)
+}
+
+// GitHubToken lets a node use GitHub for some repositories, for an hour.
 type GitHubToken struct {
+	GitHubAccess
 	Value     string
-	Login     string // the account that GitHub shows for what is done with it
-	Repos     []string
+	Spelled   []string // Repos in the letters that GitHub shows, as far as it told them
 	ExpiresAt time.Time
 }
 
+// appRefusal is an answer of GitHub that only a change of the app or its installations can turn around.
+type appRefusal string
+
+func (e appRefusal) Error() string { return string(e) }
+
 // GitHubTokens issues tokens of the user's GitHub App, whose private key never leaves this computer.
 type GitHubTokens interface {
-	// IssueToken returns a token for those of repos, named owner/repo, that belong to the installation of the first one with the app.
-	IssueToken(ctx context.Context, app protocol.CloudGitHubApp, repos []string) (GitHubToken, error)
+	// FindAccess returns what the app may do in those of repos, named owner/repo, that belong to the installation of the first one with the app.
+	FindAccess(ctx context.Context, app protocol.CloudGitHubApp, repos []string) (GitHubAccess, error)
+	IssueToken(ctx context.Context, app protocol.CloudGitHubApp, access GitHubAccess) (GitHubToken, error)
 	RevokeToken(ctx context.Context, token string) error
 }
 
@@ -82,18 +104,25 @@ func appJWT(app protocol.CloudGitHubApp) (string, error) {
 	}).SignedString(key)
 }
 
-func (g GitHubApp) IssueToken(ctx context.Context, app protocol.CloudGitHubApp, repos []string) (GitHubToken, error) {
+func (g GitHubApp) appClient(app protocol.CloudGitHubApp) (*github.Client, error) {
 	signed, err := appJWT(app)
 	if err != nil {
-		return GitHubToken{}, err
+		return nil, err
 	}
-	client, err := g.client(signed)
+	return g.client(signed)
+}
+
+func (g GitHubApp) FindAccess(ctx context.Context, app protocol.CloudGitHubApp, repos []string) (GitHubAccess, error) {
+	client, err := g.appClient(app)
 	if err != nil {
-		return GitHubToken{}, err
+		return GitHubAccess{}, err
 	}
-	var at *github.Installation
-	var out GitHubToken
-	var names []string
+	type candidate struct {
+		installation *github.Installation
+		repos        []string
+	}
+	var candidates []*candidate
+	byID := map[int64]*candidate{}
 	for _, full := range repos {
 		owner, name, _ := strings.Cut(full, "/")
 		found, resp, err := client.Apps.GetRepositoryInstallation(ctx, owner, name)
@@ -101,34 +130,74 @@ func (g GitHubApp) IssueToken(ctx context.Context, app protocol.CloudGitHubApp, 
 			continue
 		}
 		if err != nil {
-			return GitHubToken{}, err
+			return GitHubAccess{}, err
 		}
-		if at == nil {
-			at = found
+		c := byID[found.GetID()]
+		if c == nil {
+			c = &candidate{installation: found}
+			byID[found.GetID()] = c
+			candidates = append(candidates, c)
 		}
-		if found.GetID() == at.GetID() {
-			out.Repos, names = append(out.Repos, full), append(names, name)
+		c.repos = append(c.repos, full)
+	}
+	if len(candidates) == 0 {
+		return GitHubAccess{}, appRefusal(fmt.Sprintf("the GitHub App %d is not installed on %s", app.ID, strings.Join(repos, ", ")))
+	}
+	// Prefer an installation that can write, then one covering more requested
+	// repositories. The order remains the tie-breaker when both are equivalent.
+	best := candidates[0]
+	for _, c := range candidates[1:] {
+		if betterInstallation(c.installation, len(c.repos), best.installation, len(best.repos)) {
+			best = c
 		}
 	}
-	if at == nil {
-		return GitHubToken{}, fmt.Errorf("the GitHub App %d is not installed on %s", app.ID, strings.Join(repos, ", "))
-	}
+	at := best.installation
 	has := at.GetPermissions()
 	if has.GetPullRequests() != "write" || has.GetContents() == "" {
-		return GitHubToken{}, errors.New("the GitHub App needs the permissions Pull requests: write and Contents: read")
+		return GitHubAccess{}, appRefusal("the GitHub App needs the permissions Pull requests: write and Contents: read")
 	}
-	// Contents stays at read, even if the app has more: the deploy key pushes, and a token that can write could also merge.
-	want := &github.InstallationPermissions{PullRequests: new("write"), Contents: new("read")}
-	for _, p := range []struct{ has, want **string }{{&has.Checks, &want.Checks}, {&has.Actions, &want.Actions}, {&has.Statuses, &want.Statuses}} {
-		if *p.has != nil {
-			*p.want = new("read")
-		}
+	// As much as the user granted the app, but only of what work on code needs: a node never administers a repository or reads its secrets.
+	out := GitHubAccess{Installation: at.GetID(), Login: at.GetAppSlug() + "[bot]"}
+	out.Permissions = &github.InstallationPermissions{
+		Contents: has.Contents, PullRequests: has.PullRequests, Workflows: has.Workflows, Issues: has.Issues,
+		Checks: has.Checks, Actions: has.Actions, Statuses: has.Statuses,
 	}
-	token, _, err := client.Apps.CreateInstallationToken(ctx, at.GetID(), github.CreateInstallationTokenRequest{Repositories: names, Permissions: want})
+	out.Repos = best.repos
+	return out, nil
+}
+
+func betterInstallation(a *github.Installation, aRepos int, b *github.Installation, bRepos int) bool {
+	aValid := a.GetPermissions().GetPullRequests() == "write" && a.GetPermissions().GetContents() != ""
+	bValid := b.GetPermissions().GetPullRequests() == "write" && b.GetPermissions().GetContents() != ""
+	if aValid != bValid {
+		return aValid
+	}
+	aWrite := a.GetPermissions().GetContents() == "write"
+	bWrite := b.GetPermissions().GetContents() == "write"
+	if aWrite != bWrite {
+		return aWrite
+	}
+	return aRepos > bRepos
+}
+
+func (g GitHubApp) IssueToken(ctx context.Context, app protocol.CloudGitHubApp, access GitHubAccess) (GitHubToken, error) {
+	client, err := g.appClient(app)
 	if err != nil {
 		return GitHubToken{}, err
 	}
-	out.Value, out.Login, out.ExpiresAt = token.GetToken(), at.GetAppSlug()+"[bot]", token.GetExpiresAt().Time
+	var names []string
+	for _, full := range access.Repos {
+		_, name, _ := strings.Cut(full, "/")
+		names = append(names, name)
+	}
+	token, _, err := client.Apps.CreateInstallationToken(ctx, access.Installation, github.CreateInstallationTokenRequest{Repositories: names, Permissions: access.Permissions})
+	if err != nil {
+		return GitHubToken{}, err
+	}
+	out := GitHubToken{GitHubAccess: access, Value: token.GetToken(), ExpiresAt: token.GetExpiresAt().Time}
+	for _, repo := range token.Repositories {
+		out.Spelled = append(out.Spelled, repo.GetFullName())
+	}
 	return out, nil
 }
 
@@ -221,7 +290,11 @@ func (m *Manager) equip(ctx context.Context, n *node, target sshtunnel.Target) {
 		n.accessRetry = time.Now().Add(accessRetry)
 		// Until the last token ends, nothing is missing.
 		if !time.Now().Before(n.gitHub.ExpiresAt) {
-			notes = append(notes, "The node cannot open pull requests: "+err.Error()+".")
+			cannot := "open pull requests"
+			if repos := strings.Fields(m.record(n).TokenPush); len(repos) > 0 {
+				cannot = "push to " + strings.Join(repos, ", ") + " or " + cannot
+			}
+			notes = append(notes, "The node cannot "+cannot+": "+err.Error()+".")
 		}
 	}
 	if len(notes) > 0 {
@@ -262,16 +335,58 @@ func (m *Manager) identify(ctx context.Context, n *node, target sshtunnel.Target
 	return nil
 }
 
+// tokenRepos lists the repositories that a node's token is for. A repository
+// from another owner that most recently needed access comes first, since its
+// installation decides the token; repositories of the node's own owner retain
+// the original order.
+func tokenRepos(rec store.CloudNodeRecord) []string {
+	repos := strings.Fields(rec.DeployRepos)
+	preferred := rec.TokenRepository
+	own := gitHubRepo(rec.Node.Spec.Repo)
+	if preferred == "" || own != "" && sameGitHubOwner(preferred, own) {
+		preferred = own
+	}
+	if preferred != "" {
+		repos = append([]string{preferred}, slices.DeleteFunc(repos, func(repo string) bool { return strings.EqualFold(repo, preferred) })...)
+	}
+	return repos
+}
+
+func sameGitHubOwner(a, b string) bool {
+	aOwner, _, aOK := strings.Cut(a, "/")
+	bOwner, _, bOK := strings.Cut(b, "/")
+	return aOK && bOK && strings.EqualFold(aOwner, bOwner)
+}
+
+// renewGitHub gives a node its next token when the last one is about to end, when the node has other repositories, and when the app may do something else than before.
 func (m *Manager) renewGitHub(ctx context.Context, n *node, target sshtunnel.Target) error {
 	pool, rec := m.o.Pool(), m.record(n)
-	repos := strings.Fields(rec.DeployRepos)
+	repos := tokenRepos(rec)
 	if pool.GitHub == protocol.CloudGitHubOff || pool.GitHubApp.ID == 0 || m.o.GitHubTokens == nil || len(repos) == 0 {
 		return nil
 	}
-	if n.gitHubFor == rec.DeployRepos && time.Until(n.gitHub.ExpiresAt) > tokenRenew {
-		return nil
+	wanted := strings.Join(repos, " ")
+	due := n.gitHubFor != wanted || time.Until(n.gitHub.ExpiresAt) <= tokenRenew
+	if !due && time.Since(n.gitHubChecked) < accessCheck {
+		return m.pushWithToken(ctx, n, target)
 	}
-	token, err := m.o.GitHubTokens.IssueToken(ctx, pool.GitHubApp, repos)
+	access, err := m.o.GitHubTokens.FindAccess(ctx, pool.GitHubApp, repos)
+	if _, refused := errors.AsType[appRefusal](err); refused {
+		// GitHub ended the last token too, or it does less than it should.
+		n.gitHub.ExpiresAt = time.Time{}
+	} else if err != nil && !due {
+		m.o.Logger.Warn("the access of the GitHub App could not be looked at", "node", rec.Node.ID, "error", err)
+		n.gitHubChecked = time.Now()
+		return m.pushWithToken(ctx, n, target)
+	}
+	if err != nil {
+		return err
+	}
+	n.gitHubChecked = time.Now()
+	if !due && reflect.DeepEqual(access, n.gitHub.GitHubAccess) {
+		return m.pushWithToken(ctx, n, target)
+	}
+	token, err := m.o.GitHubTokens.IssueToken(ctx, pool.GitHubApp, access)
 	if err != nil {
 		return err
 	}
@@ -302,13 +417,87 @@ func (m *Manager) renewGitHub(ctx context.Context, n *node, target sshtunnel.Tar
 		_ = m.o.GitHubTokens.RevokeToken(context.WithoutCancel(ctx), token.Value)
 		return errors.New(strings.ReplaceAll(err.Error(), token.Value, "[token]"))
 	}
-	if strings.Contains(out, ownSignIn) {
+	n.ownGitHub = strings.Contains(out, ownSignIn)
+	if n.ownGitHub {
 		_ = m.o.GitHubTokens.RevokeToken(ctx, token.Value)
 	}
 	// The one before stays until it ends, for a command that is under way.
-	n.gitHub, n.gitHubFor = token, rec.DeployRepos
+	n.gitHub, n.gitHubFor = token, wanted
 	n.gitHubLacks = slices.DeleteFunc(repos, func(repo string) bool { return slices.Contains(token.Repos, repo) })
-	return nil
+	return m.pushWithToken(ctx, n, target)
+}
+
+// gitCredential answers Git with the sign-in of gh, which always has the current token. Plain Ubuntu has no gh, but the file that it would read.
+const gitCredential = `#!/bin/sh
+[ "$1" = get ] || exit 0
+command -v gh >/dev/null && exec gh auth git-credential get
+token=$(sed -n 's/^    oauth_token: //p' "$HOME/.config/gh/hosts.yml" | head -n 1)
+[ -n "$token" ] && printf 'username=x-access-token\npassword=%s\n' "$token"
+`
+
+// gitTokenScript has Git use the node's token for repositories, whichever way their address is written. Git compares addresses letter by letter, so each spelling needs its own line. A helper that somebody set up for github.com stays.
+func gitTokenScript(repos []string) string {
+	var b strings.Builder
+	b.WriteString(`set -e
+dir=$HOME/.config/kaji-node
+mkdir -p "$dir"
+mv "$f" "$dir/git-credential"
+chmod 700 "$dir/git-credential"
+git config --global --get-all credential.https://github.com.helper | grep -q . || git config --global --add credential.https://github.com.helper "$dir/git-credential"
+`)
+	for _, repo := range repos {
+		for _, from := range []string{"git@github.com:", "ssh://git@github.com/"} {
+			address := from + repo
+			b.WriteString(`git config --global --get-all url."https://github.com/` + repo + `".insteadOf | grep -qxF '` + address + `' || git config --global --add url."https://github.com/` + repo + `".insteadOf '` + address + "'\n")
+		}
+	}
+	return fileScript(gitCredential, "{\n"+b.String()+"}")
+}
+
+// pushWithToken lets Git push with the node's token where the node could get no deploy key, such as in an organization that turned them off. A key goes first, because it outlasts a daemon that is away. The caller holds n.prepare.
+func (m *Manager) pushWithToken(ctx context.Context, n *node, target sshtunnel.Target) error {
+	if n.ownGitHub {
+		return nil
+	}
+	rec := m.record(n)
+	var open, names []string
+	for _, repo := range n.gitHub.Repos {
+		if accessNote(rec, repo) == "" || !n.gitHub.pushes(repo) {
+			continue
+		}
+		open, names = append(open, repo), append(names, repo)
+		for _, spelled := range n.gitHub.Spelled {
+			if spelled != repo && strings.EqualFold(spelled, repo) && gitHubRepo(spelled) == repo {
+				names = append(names, spelled)
+			}
+		}
+	}
+	pushing := strings.Fields(rec.TokenPush)
+	lost := slices.DeleteFunc(slices.Clone(pushing), n.gitHub.pushes)
+	if len(open)+len(lost) == 0 {
+		return nil
+	}
+	if len(open) > 0 {
+		if _, err := m.o.Run(ctx, target, gitTokenScript(names)); err != nil {
+			return err
+		}
+	}
+	return m.change(n, func(rec *store.CloudNodeRecord) {
+		for _, repo := range open {
+			noteAccess(rec, repo, "")
+			if !hasRepo(rec.TokenPush, repo) {
+				rec.TokenPush = strings.TrimSpace(rec.TokenPush + " " + repo)
+			}
+		}
+		for _, repo := range lost {
+			noteAccess(rec, repo, noAccess(repo, errors.New("the GitHub App may no longer write there")))
+			rec.TokenPush = withoutRepo(rec.TokenPush, repo)
+		}
+	})
+}
+
+func withoutRepo(repos, repo string) string {
+	return strings.Join(slices.DeleteFunc(strings.Fields(repos), func(r string) bool { return r == repo }), " ")
 }
 
 // keepAccess renews the access of a ready node. Work that is being prepared there does it by itself.

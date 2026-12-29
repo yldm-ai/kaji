@@ -17,10 +17,31 @@ func (t *phoneThread) keptAt() time.Time {
 	return t.App.PhoneCopy.ListAt()
 }
 
+// copyGrace is how long a computer that answers may take to send a conversation before the page says that it shows a copy.
+const copyGrace = 5 * time.Second
+
+// lateCopy is keptAt for the bar, zero while a computer that answers has had less than copyGrace to send its own. Every conversation the phone kept opens with its copy.
+func (t *phoneThread) lateCopy(cx *core.Scope) func() time.Time {
+	late := core.NewSignal(cx, false)
+	cx.Effect(func() {
+		waiting := phone.Online(t.App) && !t.keptAt().IsZero()
+		late.Set(false)
+		if waiting {
+			cx.AfterFunc(copyGrace, func() { late.Set(true) })
+		}
+	})
+	return func() time.Time {
+		if phone.Online(t.App) && !late.Get() {
+			return time.Time{}
+		}
+		return t.keptAt()
+	}
+}
+
 // notKept says that the phone holds nothing of a conversation whose computer does not answer, where bare says that none of it shows.
 func (t *phoneThread) notKept(cx *core.Scope, bare func() bool) core.Node {
 	away := func() bool {
-		status := t.App.ConnStatus.Get()
+		status := t.App.ShownStatus()
 		return status != "" && status != "connected" && status != "connecting"
 	}
 	return core.Show{When: func() bool { return bare() && t.Unread() && away() }, Then: func(cx *core.Scope) core.Node {

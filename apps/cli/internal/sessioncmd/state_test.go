@@ -16,7 +16,13 @@ func TestStateLabel(t *testing.T) {
 	kept.Finish = &protocol.SessionFinish{Kept: &protocol.SessionKept{Cause: protocol.KeepUnpushed, Commits: 2}}
 	archived := kept
 	archived.Archived = true
+	merged := done
+	merged.Archived, merged.Finish = true, &protocol.SessionFinish{AutoArchived: true, MergedPR: 7}
+	asked := done
+	asked.Progress = &protocol.SessionProgress{Needs: []protocol.SessionNeed{{Kind: protocol.NeedInput, Text: "x"}}, Recheck: &protocol.SessionRecheck{Times: 2}}
 	for want, a := range map[string]protocol.SessionSnapshot{
+		"archived: pull request #7 is merged":     merged,
+		"needs_input, checked again 2 of 3 times": asked,
 		"done":                               done,
 		"done, kept: 2 commits on no remote": kept,
 		"archived":                           archived,

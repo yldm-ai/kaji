@@ -34,7 +34,7 @@ func RowHost(cx *core.Scope, app *state.AppState, r state.ControlRow) string {
 func HostLine(cx *core.Scope, app *state.AppState, id, name string, away bool) string {
 	switch {
 	case id == "":
-		name, away = app.ActiveHostName(), !Online(app)
+		name, away = app.ActiveHostName(), app.Unreachable()
 	case name == "":
 		name = app.RemoteHostName(id)
 	}

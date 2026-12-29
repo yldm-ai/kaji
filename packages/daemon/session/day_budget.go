@@ -304,31 +304,36 @@ func (m *Manager) resumeAutomations() {
 	sessions := slices.Collect(maps.Values(m.sessions))
 	m.mu.RUnlock()
 	for _, la := range sessions {
-		la.mu.Lock()
-		l := la.snap.Limits
-		if la.deleted || l == nil || l.Stop == nil || l.Stop.Kind != protocol.LimitDay {
-			la.mu.Unlock()
-			continue
-		}
-		next := *l
-		next.Stop = nil
-		la.snap.Limits = &next
-		saved, err := m.saveLocked(la)
-		if err == nil {
-			la.snap = saved
-		}
+		m.resumeAutomation(la)
+	}
+}
+
+// resumeAutomation starts what waited in la for the budget of the day. An archived session goes on waiting until it comes back (resumeUnarchived).
+func (m *Manager) resumeAutomation(la *liveSession) {
+	la.mu.Lock()
+	l := la.snap.Limits
+	if la.deleted || la.snap.Archived || l == nil || l.Stop == nil || l.Stop.Kind != protocol.LimitDay {
 		la.mu.Unlock()
-		if err != nil {
-			slog.Warn("letting a session go on after the budget of the day failed", "session", saved.ID, "err", err)
-			continue
-		}
-		m.broadcastUpdate(saved)
-		if m.stops.has(saved.ID) {
-			// It waits for the user.
-			continue
-		}
-		if err := m.resumeAfterLimit(saved.ID, "", false); err != nil {
-			slog.Warn("going on after the budget of the day failed", "session", saved.ID, "err", err)
-		}
+		return
+	}
+	next := *l
+	next.Stop = nil
+	la.snap.Limits = &next
+	saved, err := m.saveLocked(la)
+	if err == nil {
+		la.snap = saved
+	}
+	la.mu.Unlock()
+	if err != nil {
+		slog.Warn("letting a session go on after the budget of the day failed", "session", saved.ID, "err", err)
+		return
+	}
+	m.broadcastUpdate(saved)
+	if m.stops.has(saved.ID) {
+		// It waits for the user.
+		return
+	}
+	if err := m.resumeAfterLimit(saved.ID, "", false); err != nil {
+		slog.Warn("going on after the budget of the day failed", "session", saved.ID, "err", err)
 	}
 }

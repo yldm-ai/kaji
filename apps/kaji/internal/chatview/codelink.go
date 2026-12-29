@@ -63,15 +63,62 @@ func loopbackHost(host string) bool {
 
 var (
 	codeMarkdown = sync.OnceValue(func() goldmark.Markdown { return goldmark.New(goldmark.WithExtensions(extension.GFM)) })
-	// codeMayHoldAddress finds code that starts as an address does. Most texts have none and need no parsing.
+	// codeMayHoldAddress matches only code spans that CodeAddress can accept (http/https URLs,
+	// bracketed IPv6 host:port, localhost/*.localhost:port, or 127.x.x.x:port) so common code
+	// references like `state.go:12` skip full Markdown AST parsing.
 	codeMayHoldAddress = sync.OnceValue(func() *regexp.Regexp {
-		return regexp.MustCompile("(?i)` ?(?:https?://|\\[[0-9a-f:.]+\\]:[0-9]|[a-z0-9.-]+:[0-9])[^`\\s]* ?`")
+		return regexp.MustCompile("(?i)`[ \\t]*(?:https?://|\\[[0-9a-f:.]+\\]:[0-9]|(?:[a-z0-9.-]+\\.)?localhost:[0-9]|127\\.[0-9.]+:[0-9])[^`\\s]*[ \\t]*`")
 	})
 )
 
+func containsASCIILower(s, lower string) bool {
+	if len(lower) == 0 {
+		return true
+	}
+	if len(s) < len(lower) {
+		return false
+	}
+	lo := lower[0]
+	hi := lo
+	if lo >= 'a' && lo <= 'z' {
+		hi = lo - ('a' - 'A')
+	}
+	limit := len(s) - len(lower)
+	for i := 0; i <= limit; {
+		rem := s[i : limit+1]
+		idx := strings.IndexByte(rem, lo)
+		if hi != lo {
+			if idx < 0 {
+				idx = strings.IndexByte(rem, hi)
+			} else if iHi := strings.IndexByte(rem[:idx], hi); iHi >= 0 {
+				idx = iHi
+			}
+		}
+		if idx < 0 {
+			return false
+		}
+		i += idx
+		if strings.EqualFold(s[i:i+len(lower)], lower) {
+			return true
+		}
+		i++
+	}
+	return false
+}
+
 // LinkCode is markdown with a link around each piece of code in its text that is wholly an address (CodeAddress). Blocks of code and code that is a link already stay as they are.
 func LinkCode(markdown string) string {
-	if !strings.Contains(markdown, "`") || !codeMayHoldAddress().MatchString(markdown) {
+	if strings.IndexByte(markdown, '`') < 0 || strings.IndexByte(markdown, ':') < 0 {
+		return markdown
+	}
+	// Quick SIMD substring pre-check before running regex: every CodeAddress contains "://", "localhost", "127.", or "]:".
+	if !strings.Contains(markdown, "://") &&
+		!strings.Contains(markdown, "127.") &&
+		!strings.Contains(markdown, "]:") &&
+		!containsASCIILower(markdown, "localhost:") {
+		return markdown
+	}
+	if !codeMayHoldAddress().MatchString(markdown) {
 		return markdown
 	}
 	src := []byte(markdown)

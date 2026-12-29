@@ -165,7 +165,7 @@ func NewRunCmd() *cobra.Command {
 			if o.model != "" {
 				model = o.model
 			}
-			mode := o.mode
+			mode := cmdutil.StartMode(o.mode, o.profile)
 			if o.profile != "" {
 				// The default provider stands for a run without a profile; with one the profile supplies it.
 				if !cmd.Flags().Changed("provider") {
@@ -447,7 +447,7 @@ func NewRunCmd() *cobra.Command {
 	f.StringVar(&o.profile, "profile", "", "Session profile to start from, by name or ID (see kaji profile ls); other flags override it")
 	f.StringVar(&o.provider, "provider", "demo", "Provider or provider/model (e.g. claude/opus, codex, demo); the default is the agent set for the project, and inside a session that session's own")
 	f.StringVar(&o.model, "model", "", "Model ID")
-	f.StringVar(&o.mode, "mode", "", "Execution mode: plan, auto, full-access, or default, which waits for a person's approval; leave it out for the provider's own")
+	f.StringVar(&o.mode, "mode", "", "Execution mode: plan, auto, full-access, or supervised, which waits for a person's approval; default, or leaving it out, is the provider's own")
 	f.StringVar(&o.thinking, "thinking", "", "Thinking option ID for this run")
 	f.StringArrayVar(&o.options, "option", nil, "Provider option key=value, on or off for a toggle (repeatable; see kaji provider models --options)")
 	f.StringVar(&o.title, "title", "", "Session title")
@@ -1696,7 +1696,7 @@ func newModeCmd() *cobra.Command {
 				})
 				return nil
 			}
-			mode := strings.TrimSpace(args[1])
+			mode := protocol.SessionModeNamed(strings.TrimSpace(args[1]))
 			saved, err := cl.UpdateSession(ctx, protocol.UpdateSessionRequest{SessionID: a.ID, Mode: mode})
 			if err != nil {
 				return err
