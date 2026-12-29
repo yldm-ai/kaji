@@ -19,7 +19,7 @@ require (
 	github.com/kardianos/xls v0.1.0
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261228151906-7347c7940e37
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261229000131-cfdd63ca0c3e
 	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261228155817-c25b3401983f
 	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261228065553-128a4f04b9a4
 	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261228163556-62efee9dd4fe
@@ -97,6 +97,7 @@ require (
 	github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be // indirect
 	github.com/at-wat/ebml-go v0.19.5 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.51.2 // indirect
+	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.20 // indirect
 	github.com/aws/aws-sdk-go-v2/config v1.33.9 // indirect
 	github.com/aws/aws-sdk-go-v2/credentials v1.20.9 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.3 // indirect
@@ -105,8 +106,11 @@ require (
 	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.6 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.358.0 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.32 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.2 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.20 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.2 // indirect
 	github.com/aws/aws-sdk-go-v2/service/pricing v1.53.3 // indirect
+	github.com/aws/aws-sdk-go-v2/service/s3 v1.112.0 // indirect
 	github.com/aws/aws-sdk-go-v2/service/signin v1.10.4 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.77.0 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sso v1.38.4 // indirect

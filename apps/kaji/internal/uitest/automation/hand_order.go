@@ -51,6 +51,13 @@ func HandOrder(t *testing.T) {
 		})
 	}
 
+	// drag waits for the order before to reach the host, as the rows stay where they are until then.
+	drag := func(from, to string) {
+		t.Helper()
+		app.WaitUntil(8*time.Second, func() bool { return app.Enabled(from) })
+		app.DragTo(from, to)
+	}
+
 	// Bots in the sidebar.
 	side := func(name string) string { return "id:sidebar-bots-drag-" + ids[name] }
 	app.WaitFor(side("Ada"), 10*time.Second)
@@ -68,7 +75,7 @@ func HandOrder(t *testing.T) {
 	app.Screenshot("hand-order/01-bot-menu")
 	app.Press("id:sidebar-bots-down")
 	inOrder(app, side("Kaji"), side("Bea"), side("Ada"), side("Cid"))
-	app.DragTo(side("Cid"), side("Bea"))
+	drag(side("Cid"), side("Bea"))
 	inOrder(app, side("Cid"), side("Bea"), side("Ada"))
 	hostBots := func(want ...string) {
 		t.Helper()
@@ -129,7 +136,7 @@ func HandOrder(t *testing.T) {
 	app.Press("id:settings-prompts-down")
 	inOrder(app, row(was[1]), row(was[0]), row(was[2]))
 	app.WaitUntil(8*time.Second, func() bool { return slices.Equal(names()[:3], []string{was[1], was[0], was[2]}) })
-	app.DragTo("id:settings-prompts-grip-"+was[2], row(was[1]))
+	drag("id:settings-prompts-grip-"+was[2], row(was[1]))
 	inOrder(app, row(was[2]), row(was[1]), row(was[0]))
 	app.WaitUntil(8*time.Second, func() bool { return slices.Equal(names()[:3], []string{was[2], was[1], was[0]}) })
 	app.Settle()
