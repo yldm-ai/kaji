@@ -66,6 +66,14 @@ func (s *SimulatorsState) UnsupportedReason(cx *core.Scope, sim protocol.RemoteS
 	return sim.Reason
 }
 
+// WebURL is the address of sim's own page, "" where it would lead nowhere: it is local to the computer the daemon runs on (tracked).
+func (s *SimulatorsState) WebURL(sim protocol.RemoteSimulator) string {
+	if !s.rd.app.LocalProviderHost() {
+		return ""
+	}
+	return sim.WebURL
+}
+
 // Open shows a simulator, starting it first if it does not run.
 func (s *SimulatorsState) Open(sim protocol.RemoteSimulator) {
 	if sim.State == protocol.RemoteSimulatorUnsupported {

@@ -216,3 +216,83 @@ func RemoteDesktopStartsSimulators(t *testing.T) {
 	ui.Press("id:remote-simulator-foreign-go")
 	ui.WaitUntil(5*time.Second, func() bool { return slices.Contains(sims.told(), "stop ios:T") })
 }
+
+// TinydroidPageOpensWhereItRuns shows the address of Tinydroid's own page, which is local to the daemon's computer, only when that is this one.
+func TinydroidPageOpensWhereItRuns(t *testing.T) {
+	const page = "http://127.0.0.1:8099/"
+	sims := &fakeSimulatorHost{list: []protocol.RemoteSimulator{
+		{ID: "tinydroid:default", Name: "Tinydroid", System: "Android 11 (API 30)", State: protocol.RemoteSimulatorOn, DisplayID: protocol.FirstDeviceDisplayID, WebURL: page, ADBAddr: "127.0.0.1:5555"},
+	}}
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: &fakeHostScreen{}, RemoteDesktopDevices: sims, RemoteSimulators: sims})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	cl := fixture.DialTestDaemon(t, d)
+	cfg, err := cl.GetDaemonConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.RemoteDesktop = true
+	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name  string
+		local string
+		here  bool
+	}{
+		{"this computer", d.WSURL(), true},
+		{"another computer", fixture.StartTestDaemon(t).WSURL(), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			env := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}
+			var app *state.AppState
+			ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				app = state.NewAppState(cx, state.BootOptions{DaemonURL: c.local, SkipFirstRun: true})
+				return fixture.RootOf(cx, app)
+			}, nsgotest.Size(1280, 820), nsgotest.Idiom(env.Idiom), nsgotest.Environment(env), fixture.EnglishStorage(nil))
+			until := func(cond func() bool) {
+				t.Helper()
+				var ok atomic.Bool
+				ui.WaitUntil(10*time.Second, func() bool {
+					ui.Post(func() { ok.Store(cond()) })
+					return ok.Load()
+				})
+			}
+			until(app.RemoteDesktop.Connected)
+			if !c.here {
+				go app.ConnectHost(state.HostEntry{ID: "studio", Name: "Studio", URL: d.WSURL()})
+				until(func() bool { return app.ActiveHostID.GetUntracked() == "studio" && app.RemoteDesktop.Connected() })
+			}
+			until(app.RemoteDesktop.Supported)
+			ui.Post(app.RemoteDesktop.Show)
+			ui.WaitFor("id:remote-desktop-frame", 10*time.Second)
+			ui.WaitFor("id:remote-desktop-simulators", 5*time.Second)
+			ui.Press("id:remote-desktop-simulators")
+			const detail = "id:remote-simulator-tinydroid-default-detail"
+			ui.WaitFor(detail+" >> text:ADB 127.0.0.1:5555", 5*time.Second)
+			if ui.Exists(detail+" >> text:"+page) != c.here {
+				t.Error("the list of simulators has the wrong address")
+			}
+			ui.Press("id:remote-simulator-tinydroid-default")
+			ui.WaitFor("id:remote-desktop-device", 10*time.Second)
+			ui.Press("id:remote-desktop-device")
+			ui.WaitFor("id:remote-device-shot", 5*time.Second)
+			if ui.Exists("id:remote-device-web-url") != c.here {
+				t.Error("the menu of the device offers the wrong address")
+			}
+			ui.Key("escape")
+			ui.WaitForGone("id:remote-device-shot", 5*time.Second)
+
+			ui.Post(func() {
+				app.RemoteDesktop.Close()
+				app.OpenSetting("general.remote-desktop")
+			})
+			ui.WaitFor("id:settings-tinydroid-status >> text:Running", 5*time.Second)
+			if ui.Exists("id:settings-tinydroid >> text:"+page) != c.here {
+				t.Error("the settings have the wrong address")
+			}
+		})
+	}
+}
