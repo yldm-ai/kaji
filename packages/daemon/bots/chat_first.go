@@ -293,6 +293,9 @@ func (s *Service) writeChat(ctx context.Context, address, workspaceID, text stri
 			failed = append(failed, fmt.Errorf("%s: %w", f.Name, err))
 		}
 	}
+	if len(failed) > 0 && (text != "" || len(failed) < len(files)) {
+		return fmt.Errorf("the rest of the message arrived, so sending it again repeats that: %w", errors.Join(failed...))
+	}
 	return errors.Join(failed...)
 }
 

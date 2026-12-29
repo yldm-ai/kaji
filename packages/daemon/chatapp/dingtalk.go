@@ -292,17 +292,14 @@ func (d *dingtalk) replyURL(chat string) string {
 }
 
 func (d *dingtalk) Send(ctx context.Context, to Address, text string) error {
-	for _, part := range split(text, dingtalkLimit) {
-		if err := withRetry(ctx, func() error { return d.send(ctx, to, part) }, dingtalkAgain); err != nil {
-			return err
-		}
-	}
-	return nil
+	return sendParts(split(text, dingtalkLimit), func(_ int, part string) error {
+		return withRetry(ctx, func() error { return d.send(ctx, to, part) }, dingtalkAgain)
+	})
 }
 
 // SendAnswer sends text with its Markdown. A part that DingTalk would not show whole goes as plain text.
 func (d *dingtalk) SendAnswer(ctx context.Context, to Address, text string) error {
-	for _, part := range splitMarkdown(text, dingtalkLimit) {
+	return sendParts(splitMarkdown(text, dingtalkLimit), func(_ int, part string) error {
 		if md, ok := asMarkdown(part, dingtalkShows); ok {
 			body := map[string]string{"title": cmp.Or(firstWords(part, dingtalkTitle), "Kaji"), "text": md}
 			err := withRetry(ctx, func() error {
@@ -312,17 +309,14 @@ func (d *dingtalk) SendAnswer(ctx context.Context, to Address, text string) erro
 				return d.sendAsRobot(ctx, to, "sampleMarkdown", body)
 			}, dingtalkAgain)
 			if err == nil {
-				continue
+				return nil
 			}
 			if later, _ := dingtalkAgain(err); later {
 				return err
 			}
 		}
-		if err := withRetry(ctx, func() error { return d.send(ctx, to, part) }, dingtalkAgain); err != nil {
-			return err
-		}
-	}
-	return nil
+		return withRetry(ctx, func() error { return d.send(ctx, to, part) }, dingtalkAgain)
+	})
 }
 
 func (d *dingtalk) send(ctx context.Context, to Address, text string) error {

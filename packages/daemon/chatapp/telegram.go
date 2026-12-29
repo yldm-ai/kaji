@@ -252,23 +252,31 @@ func (t *telegram) Send(ctx context.Context, to Address, text string) error {
 	if chat < 0 && message != 0 {
 		reply = &models.ReplyParameters{MessageID: message, AllowSendingWithoutReply: true}
 	}
+	var done parts
 	plain := func(text string) error {
-		for _, part := range split(text, telegramLimit) {
+		texts := split(text, telegramLimit)
+		// One part of the answer becomes these.
+		done.of += len(texts) - 1
+		for _, part := range texts {
 			params := &bot.SendMessageParams{ChatID: chat, MessageThreadID: thread, Text: part, ReplyParameters: reply, LinkPreviewOptions: &models.LinkPreviewOptions{IsDisabled: bot.True()}}
 			if err := withRetry(ctx, func() error {
 				_, err := b.SendMessage(ctx, params)
 				return err
 			}, telegramAgain); err != nil {
-				return err
+				return done.failed(err)
 			}
+			done.sent++
 			reply = nil
 		}
 		return nil
 	}
 	if telegramBlocks(text) == nil {
+		done.of = 1
 		return plain(text)
 	}
-	for _, part := range splitMarkdown(text, telegramRich) {
+	texts := splitMarkdown(text, telegramRich)
+	done.of = len(texts)
+	for _, part := range texts {
 		blocks := telegramBlocks(part)
 		if blocks != nil {
 			params := &bot.SendRichMessageParams{ChatID: chat, MessageThreadID: thread, RichMessage: models.InputRichMessage{Blocks: blocks}, ReplyParameters: reply}
@@ -277,12 +285,13 @@ func (t *telegram) Send(ctx context.Context, to Address, text string) error {
 				return err
 			}, telegramAgain)
 			if err == nil {
+				done.sent++
 				reply = nil
 				continue
 			}
 			// Telegram refuses what is too long, too deep or too wide for it.
 			if !errors.Is(err, bot.ErrorBadRequest) {
-				return err
+				return done.failed(err)
 			}
 		}
 		if err := plain(part); err != nil {

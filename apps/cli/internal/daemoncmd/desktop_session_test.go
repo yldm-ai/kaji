@@ -126,7 +126,8 @@ func TestDaemonStartOverSSHRunsInTheDesktopSession(t *testing.T) {
 			}
 			t.Cleanup(func() { _, _ = control.Stop(home, control.StopOptions{Timeout: 5 * time.Second, Force: true}) })
 			cmd := exec.Command(self, "daemon", "start", "--home", home, "--listen", "127.0.0.1:0", "--timeout", "20")
-			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+tmp, "KAJI_HOME=", swapHelperEnv+"=1", launchdDirEnv+"="+launchd, launchdSessionEnv+"="+c.session, "SSH_AUTH_SOCK=/forwarded", "SHOP_NAME=Tea & <Co>")
+			// The daemon asks the installed agents for their versions. One that runs on Node goes on writing its compile cache into TMPDIR after the daemon has ended, while the test deletes the folder.
+			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+tmp, "KAJI_HOME=", swapHelperEnv+"=1", launchdDirEnv+"="+launchd, launchdSessionEnv+"="+c.session, "SSH_AUTH_SOCK=/forwarded", "SHOP_NAME=Tea & <Co>", "NODE_DISABLE_COMPILE_CACHE=1")
 			out, err := cmd.CombinedOutput()
 			if err != nil {
 				t.Fatalf("start: %v\n%s", err, out)

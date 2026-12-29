@@ -171,7 +171,7 @@ func (d *discordApp) Send(ctx context.Context, to Address, text string) error {
 	if err != nil {
 		return err
 	}
-	for i, part := range splitMarkdown(discordMarkdown(text), discordLimit) {
+	return sendParts(splitMarkdown(discordMarkdown(text), discordLimit), func(i int, part string) error {
 		create := discord.MessageCreate{Content: part, Flags: discord.MessageFlagSuppressEmbeds, Nonce: rand.Text()[:25], EnforceNonce: true}
 		if i == 0 && message != 0 {
 			create.MessageReference = &discord.MessageReference{MessageID: &message}
@@ -186,11 +186,8 @@ func (d *discordApp) Send(ctx context.Context, to Address, text string) error {
 			create.MessageReference = nil
 			err = withRetry(ctx, send, discordAgain)
 		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+		return err
+	})
 }
 
 // discordAgain reports whether a call that failed can work later. The library itself waits when there were too many.

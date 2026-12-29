@@ -1624,6 +1624,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Loops:                    true,
 			ScheduleProfile:          true,
 			BotChats:                 true,
+			SideChatMessageID:        true,
 			BotChatSettings:          true,
 			SpeechKey:                true,
 			SessionBrief:             true,

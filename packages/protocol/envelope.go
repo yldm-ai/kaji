@@ -213,6 +213,8 @@ type ServerFeatures struct {
 	ScheduleProfile bool `json:"scheduleProfile,omitempty"`
 	// BotChats advertises the bot.chat.* requests and schedules that send their answers to a chat (Schedule.DeliverTo).
 	BotChats bool `json:"botChats,omitempty"`
+	// SideChatMessageID means that SideChatCreateRequest.ClientMessageID counts.
+	SideChatMessageID bool `json:"sideChatMessageId,omitempty"`
 	// BotChatSettings advertises bot.chat.set.request.
 	BotChatSettings bool `json:"botChatSettings,omitempty"`
 	// SpeechKey advertises speech.key.set.request and speech.voices.request.

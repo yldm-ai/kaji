@@ -15,6 +15,8 @@ type SideChatCreateRequest struct {
 	Prompt          string              `json:"prompt,omitempty"`
 	Attachments     []SessionAttachment `json:"attachments,omitempty"`
 	AllowChanges    bool                `json:"allowChanges,omitempty"`
+	// ClientMessageID names the prompt, so that the same request again is answered with the side chat that has it already. A daemon without ServerFeatures.SideChatMessageID starts another one.
+	ClientMessageID string `json:"clientMessageId,omitempty"`
 }
 
 // SideChatCreateResponse returns the new side chat.

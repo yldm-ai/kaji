@@ -52,7 +52,7 @@ func startScriptedDaemon(t *testing.T, last string, replies map[string]any) stri
 			}
 			switch env.Type {
 			case protocol.EnvelopeHello:
-				send(protocol.EnvelopeStatus, protocol.ServerInfoPayload{Status: "server_info", ServerID: "srv", ProtocolVersion: protocol.ProtocolVersion, Features: protocol.ServerFeatures{ControlCenter: true, Loops: true, SwarmStatus: true, SwarmMessages: true}})
+				send(protocol.EnvelopeStatus, protocol.ServerInfoPayload{Status: "server_info", ServerID: "srv", ProtocolVersion: protocol.ProtocolVersion, Features: protocol.ServerFeatures{ControlCenter: true, Loops: true, SwarmStatus: true, SwarmMessages: true, BotChats: true, SideChatMessageID: true}})
 			case protocol.EnvelopeSession:
 				var req protocol.SessionMessage
 				if err := json.Unmarshal(env.Payload, &req); err != nil {
@@ -61,12 +61,12 @@ func startScriptedDaemon(t *testing.T, last string, replies map[string]any) stri
 				}
 				res := protocol.SessionMessage{Type: strings.TrimSuffix(req.Type, "request") + "response", RequestID: req.RequestID}
 				reply, ok := replies[req.Type]
-				if _, gone := reply.(noReply); gone {
-					return
-				}
 				var err error
 				if answer, isFunc := reply.(scriptedReply); isFunc {
 					reply, err = answer(req.Data)
+				}
+				if _, gone := reply.(noReply); gone {
+					return
 				}
 				if err != nil {
 					res.Type, res.Error = protocol.MsgRPCError, err.Error()

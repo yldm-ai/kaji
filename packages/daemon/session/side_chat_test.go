@@ -3,6 +3,7 @@
 package session
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -62,6 +63,38 @@ func TestSideChatSeedsBoundedContextAndSendsPrompt(t *testing.T) {
 	}
 	if _, err := mgr.CreateSideChat(protocol.SideChatCreateRequest{ParentSessionID: side.ID, Prompt: "nested"}); err == nil {
 		t.Fatal("expected a side chat of a side chat to be refused")
+	}
+}
+
+// A question whose answer was lost is asked again with the same ID, which must not start a second side chat.
+func TestTheSameQuestionStartsOneSideChat(t *testing.T) {
+	mgr, _ := newRewindTestManager(t, &recordingProvider{id: "plain"})
+	parent := runTurns(t, mgr, "plain", "hello")
+	ask := func(id, prompt string) (protocol.SessionSnapshot, error) {
+		return mgr.CreateSideChat(protocol.SideChatCreateRequest{ParentSessionID: parent.ID, Prompt: prompt, ClientMessageID: id})
+	}
+	first, err := ask("q-1", "Is it done?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitTurnFinished(t, mgr, first.ID)
+	again, err := ask("q-1", "Is it done?")
+	if err != nil || again.ID != first.ID {
+		t.Errorf("the same question = %s, %v, want %s", again.ID, err, first.ID)
+	}
+	if rows := activeRows(t, mgr, first.ID); len(rows) != 2 {
+		t.Errorf("%d rows after the question came twice, want 2", len(rows))
+	}
+	if _, err := ask("q-1", "Is it late?"); !errors.Is(err, ErrRequestKeyConflict) {
+		t.Errorf("another question with the same ID: %v", err)
+	}
+	for _, id := range []string{"q-2", ""} {
+		if other, err := ask(id, "Is it done?"); err != nil || other.ID == first.ID {
+			t.Errorf("the question with ID %q = %s, %v", id, other.ID, err)
+		}
+	}
+	if n := len(mgr.sideChatsOf(parent.ID)); n != 3 {
+		t.Errorf("%d side chats, want 3", n)
 	}
 }
 

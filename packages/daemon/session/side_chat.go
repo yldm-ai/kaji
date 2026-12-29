@@ -22,7 +22,7 @@ func sideChatTitle(prompt string) string {
 	return protocol.DeriveSessionTitle(prompt)
 }
 
-// CreateSideChat starts a side chat beside req.ParentSessionID without interrupting it: a new session in the parent's directory with its provider, model, thinking level and permission mode, held to reading unless req.AllowChanges is set, seeded with the newest part of its conversation (T3 Code useSideChat). The prompt, when given, is sent at once. A side chat that fails to start is removed, so no empty fork is left behind.
+// CreateSideChat starts a side chat beside req.ParentSessionID without interrupting it: a new session in the parent's directory with its provider, model, thinking level and permission mode, held to reading unless req.AllowChanges is set, seeded with the newest part of its conversation (T3 Code useSideChat). The prompt, when given, is sent at once. A side chat that fails to start is removed, so no empty fork is left behind. The same prompt under the same req.ClientMessageID starts no second one.
 func (m *Manager) CreateSideChat(req protocol.SideChatCreateRequest) (protocol.SessionSnapshot, error) {
 	parent, ok := m.Get(req.ParentSessionID)
 	if !ok {
@@ -33,6 +33,20 @@ func (m *Manager) CreateSideChat(req protocol.SideChatCreateRequest) (protocol.S
 	}
 	if parent.Archived {
 		return protocol.SessionSnapshot{}, errors.New("session is archived")
+	}
+	messageID := protocol.NormalizeClientMessageID(req.ClientMessageID)
+	if messageID != "" {
+		unlock := m.receipts.lock(parent.ID, messageID)
+		defer unlock()
+		for _, side := range m.sideChatsOf(parent.ID) {
+			_, asked, err := m.store.GetMessageReceipt(side.ID, messageID)
+			if err != nil {
+				return protocol.SessionSnapshot{}, err
+			}
+			if asked {
+				return m.SendMessage(protocol.SendSessionMessageRequest{SessionID: side.ID, Text: req.Prompt, Attachments: req.Attachments, ClientMessageID: messageID})
+			}
+		}
 	}
 	seed, err := m.sideChatSeed(parent)
 	if err != nil {
@@ -75,7 +89,7 @@ func (m *Manager) CreateSideChat(req protocol.SideChatCreateRequest) (protocol.S
 	if strings.TrimSpace(req.Prompt) == "" {
 		return saved, nil
 	}
-	if _, err := m.SendMessage(protocol.SendSessionMessageRequest{SessionID: saved.ID, Text: req.Prompt, Attachments: req.Attachments}); err != nil {
+	if _, err := m.SendMessage(protocol.SendSessionMessageRequest{SessionID: saved.ID, Text: req.Prompt, Attachments: req.Attachments, ClientMessageID: messageID}); err != nil {
 		m.discardSideChat(saved.ID)
 		return protocol.SessionSnapshot{}, err
 	}

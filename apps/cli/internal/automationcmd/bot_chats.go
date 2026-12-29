@@ -209,6 +209,9 @@ func newBotWriteCmd() *cobra.Command {
 					return errBotChatsNeedUpdate
 				}
 				if err := cl.WriteBotChat(ctx, req); err != nil {
+					if cmdutil.AnswerLost(err) {
+						return fmt.Errorf("%w\nThe chat may have got the message. Look there before you send it again", err)
+					}
 					return err
 				}
 				cmdutil.PrintOutput(map[string]any{"sent": req.Address}, func() { fmt.Println("Sent.") })
