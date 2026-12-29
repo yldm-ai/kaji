@@ -3,6 +3,7 @@
 package session
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -49,6 +50,25 @@ func TestSessionStartsInTheModeOfItsProvider(t *testing.T) {
 		}
 		if got := mgr.RemoteChildMode(id, "plan"); got != "plan" {
 			t.Errorf("the mode asked for became %q", got)
+		}
+	}
+}
+
+// A session with full access goes on after a move in what the new host starts its provider in, never in more.
+func TestMovedSessionStartsInTheModeOfItsNewHost(t *testing.T) {
+	modes := []string{"default", "plan", "auto", "full-access"}
+	mgr := newBackupManager(t, nil, &backupProvider{id: "own", modes: modes}, &backupProvider{id: "free", modes: modes, defaultMode: "full-access"})
+	for i, c := range []struct{ provider, mode, want string }{
+		{"free", "full-access", "full-access"},
+		{"own", "full-access", "default"},
+		{"free", "default", "default"},
+		{"free", "plan", "plan"},
+		{"free", "auto", "default"},
+		{"free", "", "default"},
+	} {
+		got, err := mgr.ImportMoved(MovedSession{SessionID: fmt.Sprintf("se-moved-%d", i), Cwd: t.TempDir(), Source: protocol.SessionSnapshot{ID: "se-source", Provider: c.provider, Mode: c.mode}})
+		if err != nil || got.Mode != c.want {
+			t.Errorf("%s in %q arrives in %q, want %q (%v)", c.provider, c.mode, got.Mode, c.want, err)
 		}
 	}
 }
