@@ -82,9 +82,14 @@ type PhoneCopyState struct {
 	// due says that a write is planned.
 	due bool
 
-	// mu guards the files. epochs count how often a computer's were deleted, so that a write or a read that was under way does not bring them back.
-	mu     sync.Mutex
+	// files guards the files and is held while the disk works. mu guards the rest and never waits for the disk, as the UI goroutine takes it for every write.
+	files sync.Mutex
+	mu    sync.Mutex
+	// epochs count how often a computer's files were deleted, so that a write or a read that was under way does not bring them back.
 	epochs map[string]int
+	// queue is what is to be written, oldest first, and writing says that drain is at it.
+	queue   []copiedWrite
+	writing bool
 }
 
 // newPhoneCopyState keeps in dir, which is the folder for caches on a phone when it is empty. Elsewhere nothing is kept without one.
@@ -316,8 +321,10 @@ func (k *PhoneCopyState) forget(host string) {
 	}
 	k.mu.Lock()
 	k.epochs[host]++
-	err := os.RemoveAll(k.hostDir(host))
 	k.mu.Unlock()
+	k.files.Lock()
+	err := os.RemoveAll(k.hostDir(host))
+	k.files.Unlock()
 	if err != nil {
 		k.app.NotifyError(err.Error())
 	}
@@ -435,12 +442,31 @@ func (k *PhoneCopyState) write() {
 	if len(out) == 0 {
 		return
 	}
-	go func() {
-		for _, w := range out {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.queue = append(k.queue, out...)
+	if !k.writing {
+		k.writing = true
+		go k.drain()
+	}
+}
+
+// drain writes what is queued one after the other, so that a later state of a computer is never replaced by an earlier one.
+func (k *PhoneCopyState) drain() {
+	for {
+		k.mu.Lock()
+		queue := k.queue
+		k.queue = nil
+		k.writing = len(queue) > 0
+		k.mu.Unlock()
+		if len(queue) == 0 {
+			return
+		}
+		for _, w := range queue {
 			k.store(w)
 		}
 		k.trim()
-	}()
+	}
 }
 
 // epoch is how often what was kept of host was deleted. What was read or gathered before it changed is dropped.
@@ -501,10 +527,10 @@ func cutText(s string, limit int) string {
 
 // store writes the files of one computer and deletes the conversations it no longer lists.
 func (k *PhoneCopyState) store(w copiedWrite) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
+	k.files.Lock()
+	defer k.files.Unlock()
 	host := w.list.Host
-	if k.epochs[host] != w.epoch {
+	if k.epoch(host) != w.epoch {
 		return
 	}
 	dir := k.hostDir(host)
@@ -548,8 +574,8 @@ func (k *PhoneCopyState) put(path string, v any) {
 
 // trim deletes the conversations written longest ago until each computer has at most copiedChats and all of them fit copiedBytes.
 func (k *PhoneCopyState) trim() {
-	k.mu.Lock()
-	defer k.mu.Unlock()
+	k.files.Lock()
+	defer k.files.Unlock()
 	type file struct {
 		path string
 		size int64
@@ -583,11 +609,13 @@ func (k *PhoneCopyState) trim() {
 // wipe deletes everything kept. hosts are the computers the app knows, which it does not ask for itself as it also runs off the UI goroutine.
 func (k *PhoneCopyState) wipe(hosts []HostEntry) error {
 	k.mu.Lock()
-	defer k.mu.Unlock()
-	entries, _ := os.ReadDir(k.dir)
 	for _, h := range hosts {
 		k.epochs[h.ID]++
 	}
+	k.mu.Unlock()
+	k.files.Lock()
+	defer k.files.Unlock()
+	entries, _ := os.ReadDir(k.dir)
 	if len(entries) == 0 {
 		return nil
 	}
@@ -600,8 +628,8 @@ func (k *PhoneCopyState) dropStrangers(hosts []HostEntry) {
 	for _, h := range hosts {
 		known[copiedName(h.ID)] = true
 	}
-	k.mu.Lock()
-	defer k.mu.Unlock()
+	k.files.Lock()
+	defer k.files.Unlock()
 	entries, _ := os.ReadDir(k.dir)
 	for _, e := range entries {
 		if !known[e.Name()] {
@@ -633,8 +661,8 @@ func (k *PhoneCopyState) readChat(host, sessionID string) (c copiedChat, ok bool
 }
 
 func (k *PhoneCopyState) read(path string, v any) bool {
-	k.mu.Lock()
-	defer k.mu.Unlock()
+	k.files.Lock()
+	defer k.files.Unlock()
 	data, err := os.ReadFile(path)
 	return err == nil && json.Unmarshal(data, v) == nil
 }

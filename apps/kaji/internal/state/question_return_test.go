@@ -1,10 +1,12 @@
 package state
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -127,4 +129,77 @@ func TestAnAnswerComesBackWhenItsQuestionGoes(t *testing.T) {
 	if box() != "" || strings.Contains(s.Chat.stashUntracked()[0].Text, "hunter2") {
 		t.Fatalf("the message box holds %q", box())
 	}
+}
+
+// A file that is still on its way when its question goes, or when the answer leaves without it, comes to the message box once it has arrived. What was sent does not.
+func TestALateFileComesBackWithoutItsQuestion(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	s.SelectedWorkspaceID.Set("a")
+	s.SelectedSessionID.Set("session-a")
+	app.Settle()
+	q := protocol.SessionQuestionRequest{ID: "q", SessionID: "session-a", Kind: "question", Questions: []protocol.SessionQuestionItem{{Header: "Name", Options: []protocol.SessionQuestionOption{{Label: "main"}}}}}
+	sequence := int64(100)
+	asks := func(questions ...protocol.SessionQuestionRequest) {
+		sequence++
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "session-a", WorkspaceID: "a", Cwd: "/a", Status: protocol.SessionStatusRunning, Sequence: sequence, PendingQuestions: questions}})
+		app.Settle()
+	}
+	// attach chooses a file whose upload ends when the function it returns is called.
+	attach := func(name string) (arrive func()) {
+		release, before := d.hold(surfaceUpload), d.times(surfaceUpload)
+		s.AttachQuestionPasted(q.SessionID, q.ID, "Name", core.PasteEvent{Files: []core.PastedFile{{Name: name, MIME: "text/plain", Data: []byte("main")}}})
+		app.WaitUntil(5*time.Second, func() bool { return d.times(surfaceUpload) > before })
+		return release
+	}
+	box := func() (text string, files []string) {
+		for _, a := range s.PendingAttachments.GetUntracked() {
+			files = append(files, a.Name)
+		}
+		return s.ComposerDraft.GetUntracked(), files
+	}
+	clear := func() {
+		s.ComposerDraft.Set("")
+		s.PendingAttachments.Set(nil)
+		app.Settle()
+	}
+	comes := func(name string) {
+		t.Helper()
+		app.WaitUntil(5*time.Second, func() bool { _, files := box(); return len(files) > 0 || len(s.QuestionDrafts.GetUntracked()) > 0 })
+		app.Settle()
+		if text, files := box(); text != "" || !slices.Equal(files, []string{name}) || len(s.QuestionDrafts.GetUntracked()) != 0 {
+			t.Fatalf("the message box holds %q with %q, the question %+v", text, files, s.QuestionDrafts.GetUntracked())
+		}
+		clear()
+	}
+
+	// While the question waits, the file belongs to its answer.
+	asks(q)
+	attach("early.txt")()
+	app.WaitUntil(5*time.Second, func() bool { return len(s.QuestionAttachments(q.ID, "Name")) == 1 })
+	if _, files := box(); len(files) != 0 {
+		t.Fatalf("the message box holds %q while the question waits", files)
+	}
+	asks()
+	comes("early.txt")
+
+	asks(q)
+	arrive := attach("late.txt")
+	asks()
+	arrive()
+	comes("late.txt")
+
+	// The answer went without the file, which comes before the host confirms the answer.
+	asks(q)
+	arrive = attach("slow.txt")
+	s.SetQuestionAnswer(q, 0, "the one of last week")
+	d.reply(protocol.MsgSessionQuestionAnswerReq, struct{}{})
+	release := d.hold(protocol.MsgSessionQuestionAnswerReq)
+	s.SubmitQuestion(q)
+	app.WaitUntil(5*time.Second, func() bool { return d.times(protocol.MsgSessionQuestionAnswerReq) == 1 })
+	arrive()
+	app.WaitUntil(5*time.Second, func() bool { _, files := box(); return len(files) > 0 || len(s.QuestionDrafts.GetUntracked()) > 0 })
+	asks()
+	release()
+	app.WaitUntil(5*time.Second, func() bool { return len(s.QuestionAnswers.GetUntracked()) == 0 })
+	comes("slow.txt")
 }

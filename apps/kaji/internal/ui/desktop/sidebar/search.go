@@ -142,7 +142,9 @@ func sessionResults(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]
 	return core.Show{When: func() bool { return len(hits()) > 0 }, Else: func(cx *core.Scope) core.Node {
 		return core.Show{When: only, Then: func(cx *core.Scope) core.Node { return emptyList(cx, app) }}
 	}, Then: func(cx *core.Scope) core.Node {
-		return core.View{Style: core.Style{Padding: core.Symmetric(4, 8), Gap: 2}, Children: []core.Node{
+		rest := func(on bool) { app.Shell.FreezeSidebar(state.FreezeResults, on) }
+		cx.Cleanup(func() { rest(false) })
+		return core.View{OnMouseEnter: func(core.MouseEvent) { rest(true) }, OnMouseLeave: func(core.MouseEvent) { rest(false) }, Style: core.Style{Padding: core.Symmetric(4, 8), Gap: 2}, Children: []core.Node{
 			core.Each(rows, func(h sessionHit) string { return h.id }, func(cx *core.Scope, item func() sessionHit, _ func() int) core.Node {
 				id := item().id
 				selected := func() bool { return app.SelectedSessionID.Get() == id }
@@ -245,9 +247,8 @@ func shortcutSessions(sections []state.SidebarSection, sessions []protocol.Sessi
 		row := shortcutSession{id: s.ID, title: title, workspace: name, workspaceID: s.WorkspaceID, bucket: bucket, place: bucket, updated: s.UpdatedAt}
 		if prev, seen := first[title]; !seen {
 			first[title] = idx
-		} else if rows[prev].qualify || rows[prev].workspace != name {
+		} else if rows[prev].workspace != name {
 			rows[prev].qualify = true
-			row.qualify = true
 		}
 		rows = append(rows, row)
 		t := s.UpdatedAt
@@ -257,6 +258,10 @@ func shortcutSessions(sections []state.SidebarSection, sessions []protocol.Sessi
 	sc.keys = keys
 	if len(rows) == 0 {
 		return nil
+	}
+	// The first row of a title knows by now whether the title is in several workspaces, which goes for all of its rows.
+	for i := range rows {
+		rows[i].qualify = rows[first[rows[i].title]].qualify
 	}
 	// Sort compact 16-byte timestamp keys instead of swapping 112-byte shortcutSession structs.
 	if len(keys) > 1 {

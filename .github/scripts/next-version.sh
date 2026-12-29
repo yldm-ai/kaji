@@ -7,11 +7,13 @@
 # - PATCH for a new feature a day after PATCH last rose.
 # - BUILD for everything else. It counts from 100: GitHub lists the releases of a day by their tags as text, where v0.2.0.9 comes above v0.2.0.10, and numbers of three digits sort the same as text.
 #
-# A version in apps/kaji/nsgo.yaml above the newest release is taken instead. MAJOR rises only that way.
+# A version in the nsgo.yaml of the desktop app above the newest release is taken instead. MAJOR rises only that way.
 set -euo pipefail
 
 sha=$1
-project=apps/kaji
+project=apps/ade
+# The desktop app was in apps/kaji before.
+git cat-file -e "$sha:$project/nsgo.yaml" 2>/dev/null || project=apps/kaji
 prefix=v
 if [[ ${2:-} == studio ]]; then
   project=apps/kaji/studio

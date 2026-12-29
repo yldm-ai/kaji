@@ -304,6 +304,8 @@ type Bot struct {
 	Held BotHeldWork `json:"held,omitzero"`
 	// DefaultAgent marks the bot the host made by itself while nobody has chosen Provider and Model for it. They follow what the host starts new work with.
 	DefaultAgent bool `json:"defaultAgent,omitempty"`
+	// HadPerson is set once somebody who can be alone with the bot was let in, and stays when they are removed. The first one gets BotReachAll with their rule, nobody after does by themselves.
+	HadPerson bool `json:"hadPerson,omitempty"`
 }
 
 // BotHeldWork is a connector or a group for which no project is chosen.
@@ -823,8 +825,25 @@ type BotAccessRule struct {
 	Principal   string           `json:"principal"`
 	DisplayName string           `json:"displayName,omitempty"`
 	// MayDecide lets the person answer in the chat what a session of the bot asks its owner. It counts only when NamesPerson.
-	MayDecide bool      `json:"mayDecide,omitempty"`
-	AddedAt   time.Time `json:"addedAt"`
+	MayDecide bool `json:"mayDecide,omitempty"`
+	// Reach is how far the bot goes for the person when the two are alone. It counts only when AloneWithBot. Empty on a new rule leaves it to the daemon, which gives BotReachAll to the first person that the bot ever gets and to nobody after (Bot.HadPerson).
+	Reach   BotReach  `json:"reach,omitempty"`
+	AddedAt time.Time `json:"addedAt"`
+}
+
+// BotReach is how far a bot goes for a person who writes to it from outside.
+type BotReach string
+
+const (
+	// BotReachAll lets the person have the bot work in every project and read every conversation of the host, as its owner can.
+	BotReachAll BotReach = "all"
+	// BotReachChat keeps the bot to the project of the chat, as in a group.
+	BotReachChat BotReach = "chat"
+)
+
+// AloneWithBot reports whether the rule names somebody who can write to the bot alone: a person, or a chat of a plugin.
+func (r BotAccessRule) AloneWithBot() bool {
+	return (r.Source.ChatService() || r.Source == BotConnectorSlack) && strings.TrimSpace(r.Principal) != "*"
 }
 
 // BotConnector binds an external channel, forge, Google service, webhook, or MCP server to a bot.

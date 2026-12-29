@@ -221,7 +221,7 @@ func RowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 		},
 		motion.Submenu{
 			TestID:   "ws-menu-more-" + item().ID,
-			Text:     locales.NavMore(cx),
+			TextFunc: func() string { return locales.NavMore(cx) },
 			Icon:     lucide.Ellipsis,
 			Back:     locales.ShellBack(cx),
 			Children: rowMoreMenu(cx, app, item, bucket, summary, idx),
@@ -268,7 +268,7 @@ func rowMoreMenu(cx *core.Scope, app *state.AppState, item func() protocol.Works
 			Then: func(cx *core.Scope) core.Node { return shellkit.ColorMenu(cx, app, item) },
 		},
 		core.Show{
-			When: func() bool { return !item().Archived && shellkit.TopicsUsed(app, item()) },
+			When: func() bool { return !item().Archived },
 			Then: func(cx *core.Scope) core.Node { return shellkit.TopicMenu(cx, app, item) },
 		},
 		motion.MenuItem{

@@ -4,6 +4,7 @@ package agentworker_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -30,6 +32,9 @@ import (
 func TestMain(m *testing.M) {
 	daemontest.EndWithTests()
 	switch {
+	case os.Getenv("KAJI_FAKE_HUNGRY_BUILD") == "1":
+		hungryBuild()
+		return
 	case os.Getenv("KAJI_FAKE_CLAUDE") == "1":
 		fakeClaude()
 		return
@@ -54,6 +59,15 @@ func TestMain(m *testing.M) {
 	_ = os.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	_ = os.Setenv("KAJI_METADATA_GENERATION", "manual")
 	os.Exit(m.Run())
+}
+
+// hungryBuild uses more memory than TestOwnSliceHoldsAWorkerAndItsPrograms allows. It stops at 256 MB should the limit not hold.
+func hungryBuild() {
+	var used [][]byte
+	for range 256 {
+		used = append(used, bytes.Repeat([]byte{1}, 1<<20))
+	}
+	runtime.KeepAlive(used)
 }
 
 // fakeClaude is an interactive stream-json Claude whose turns wait for files in the working directory: "steps" says one thing before and one after go-<prompt>, "ask" asks for a permission, "background" ends its turn and starts another one by itself at go-wake.

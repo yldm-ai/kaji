@@ -557,6 +557,9 @@ func (u *ChatUXState) remember(provider, model, mode, thinking string, own proto
 	if provider == "" {
 		return
 	}
+	if u.Preferences.GetUntracked().ProviderPreferences[provider].Mode == "" && mode == u.app.defaultModeOf(provider) {
+		mode = "" // Nobody chose it. Saved, it would hold on to a default that may change, or stand for one that is not known yet.
+	}
 	change := protocol.SessionPreferenceChange{Provider: provider, Mode: mode, Thinking: thinking, FromProject: own.Provider != ""}
 	if model != "" {
 		change.Model = &model
@@ -599,6 +602,9 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 	provider := s.ComposerProvider.GetUntracked()
 	model := s.ComposerModel.GetUntracked()
 	mode := s.ComposerMode.GetUntracked()
+	if sessionID == "" && s.ProviderByID(provider) == nil && s.modeUnchosen() && s.Chat.Preferences.GetUntracked().ProviderPreferences[provider].Mode == "" {
+		mode = "" // The default mode is not known here yet, but the host knows it.
+	}
 	thinking := s.ComposerThinking.GetUntracked()
 	options := s.ComposerOptions.GetUntracked()
 	config := protocol.SessionConfig{
@@ -1159,8 +1165,13 @@ func (s *AppState) checkUploadSize(absPath string) bool {
 		s.NotifyError(err.Error())
 		return false
 	}
-	if st.Size() > FileUploadMaxBytes {
-		s.NotifyError(locales.ComposerAttachmentTooLarge(s.Scope, filepath.Base(absPath), formatMegabytes(FileUploadMaxBytes)))
+	return s.uploadFits(filepath.Base(absPath), st.Size())
+}
+
+// uploadFits reports whether a file of size bytes is one that the app uploads, and says so when it is not.
+func (s *AppState) uploadFits(name string, size int64) bool {
+	if size > FileUploadMaxBytes {
+		s.NotifyError(locales.ComposerAttachmentTooLarge(s.Scope, name, formatMegabytes(FileUploadMaxBytes)))
 		return false
 	}
 	return true

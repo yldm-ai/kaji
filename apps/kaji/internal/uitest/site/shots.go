@@ -25,7 +25,7 @@ const (
 	askLimit   = "Limit the public API to 60 requests a minute for each key. When the tests pass, ask Codex to review it."
 	askReview  = "Review the new rate limiter. Look for races and for ways around it."
 	askNotes   = "Write the upgrade note for API customers."
-	askMeasure = "Measure how much the limiter slows a request down."
+	askMeasure = "Measure how much the limiter slows the staging API down."
 )
 
 // scripted plays a coding agent from a fixed script, under that session's provider ID so the app shows its name and logo.
@@ -76,11 +76,12 @@ func (p scripted) RunTurn(ctx context.Context, r providers.TurnRequest, sink pro
 		tool("Write", protocol.ToolCallDetail{Type: protocol.ToolDetailWrite, FilePath: "docs/upgrade.md", Content: "# Upgrade note\n"})
 		text = "The note is in `docs/upgrade.md`."
 	case askMeasure:
-		req := protocol.SessionPermissionRequest{ID: "perm-" + r.TurnID, SessionID: r.SessionID, ToolName: "Bash", Title: "Run the benchmark", Description: "Compare response times with and without the limiter", Command: "go test -bench=Router -count=5 ./internal/api", CreatedAt: time.Now().UTC()}
+		// Kaji lets a session that another one started run the tests of its project, but not reach a server.
+		req := protocol.SessionPermissionRequest{ID: "perm-" + r.TurnID, SessionID: r.SessionID, ToolName: "Bash", Title: "Send requests to staging", Description: "Compare response times with and without the limiter", Command: "hey -n 2000 -c 20 https://staging.storefront.example/v1/products", CreatedAt: time.Now().UTC()}
 		if _, err := r.AskPermissionDetailed(ctx, req); err != nil {
 			return providers.TurnResult{}, err
 		}
-		text = "The limiter adds less than a microsecond."
+		text = "The limiter adds 0.2 ms to a request."
 	default:
 		<-ctx.Done()
 		return providers.TurnResult{}, ctx.Err()
@@ -188,8 +189,6 @@ func Shots(t *testing.T) {
 		}
 	}
 	app.WaitFor("id:diff-file-internal/api/ratelimit.go", wait)
-	app.Settle()
-	app.Press("text:Split") // One column fills the narrow pane better than two.
 	app.Settle()
 	app.Screenshot("site/review")
 

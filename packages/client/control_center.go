@@ -34,6 +34,13 @@ func (c *Client) ControlDigest(ctx context.Context, send bool) (protocol.Control
 	return out, err
 }
 
+// ControlEvents returns the events of the fleet's control center after the position in req. Without any it waits for up to protocol.ControlEventsWait.
+func (c *Client) ControlEvents(ctx context.Context, req protocol.ControlEventsRequest) (protocol.ControlEventsResponse, error) {
+	var out protocol.ControlEventsResponse
+	err := c.Call(ctx, protocol.MsgControlEventsReq, req, &out)
+	return out, err
+}
+
 // TestControlWebhook has the control center post a sample event of the type to its webhook, and returns what the receiver answered. An empty type is protocol.HookControlTest.
 func (c *Client) TestControlWebhook(ctx context.Context, eventType string) (protocol.ControlTestResponse, error) {
 	var out protocol.ControlTestResponse

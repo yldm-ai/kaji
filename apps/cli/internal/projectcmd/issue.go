@@ -62,7 +62,7 @@ func (s *issueStart) apply(ctx context.Context, cl *client.Client, req *protocol
 	if _, err := cmdutil.CheckProviderChoice(ctx, cl, p, cmdutil.ProviderChoice{Model: model, Dir: dir}); err != nil {
 		return err
 	}
-	req.InitialSession = &protocol.SessionConfig{Provider: p.Provider, Model: model, Mode: "default"}
+	req.InitialSession = &protocol.SessionConfig{Provider: p.Provider, Model: model}
 	req.Issue, err = s.issue.Read(ctx, cl, dir)
 	return err
 }

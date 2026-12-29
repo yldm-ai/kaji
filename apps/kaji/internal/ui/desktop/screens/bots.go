@@ -2173,7 +2173,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 														Style:     core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 														StyleFunc: theme.Colored(colors.Text),
 													},
-													screens.MayDecide(cx, app, item, nil),
+													screens.PersonSwitches(cx, app, item, nil),
 													motion.IconButton{
 														TestID:    "bot-access-rule-delete-" + r.ID,
 														Icon:      lucide.Trash,

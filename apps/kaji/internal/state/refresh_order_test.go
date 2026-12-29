@@ -196,3 +196,61 @@ func TestAnOlderRefreshKeepsTheListsOfALaterOne(t *testing.T) {
 		t.Error("the older refresh brought the removed address back")
 	}
 }
+
+// The computer that the active one is reached through can say that another one came online while the rest of the lists is read.
+func TestAPushedLinkStaysWhileTheListsAreRead(t *testing.T) {
+	s, entry, q := newPromptTestState(t)
+	way := s.Client()
+	d := connectPromptDaemon(t, s, protocol.ServerFeatures{})
+	s.hostExt.bg = map[string]*backgroundHost{"entry": {host: HostEntry{ID: "entry"}, cancel: func() {}, cli: way}}
+	s.Tunnels = core.NewSignalFunc(s.Scope, []protocol.TunnelStatus(nil), nil)
+	s.PushDevices = core.NewSignalFunc(s.Scope, []protocol.PushDevice(nil), nil)
+	s.SpeechStatus = core.NewSignalFunc(s.Scope, protocol.SpeechStatus{}, nil)
+	s.Skills = core.NewSignalFunc(s.Scope, []protocol.AgentSkill(nil), nil)
+	s.entryLinks = core.NewSignalFunc(s.Scope, []protocol.ConnectedHost(nil), nil)
+	s.dialed = core.NewSignal(s.Scope, HostEntry{ID: "cloud", Transport: protocol.SessionTransportVia, Via: "entry"})
+	s.ActiveHostID.Set("cloud")
+	// push is what the background session does with a list that host sends by itself.
+	push := func(host, status string) {
+		s.pushEntryLinks(host, []protocol.ConnectedHost{{ID: "studio", ServerID: "kaji-studio", Status: status}})
+	}
+	// read answers a refresh with a link that is offline, and calls late once the entry has said so.
+	read := func(late func()) string {
+		t.Helper()
+		s.PushDevices.Set([]protocol.PushDevice{{Token: "before"}})
+		s.refreshTunnelsAndHub()
+		for {
+			select {
+			case req := <-entry.requests:
+				entry.answerWith(req, []protocol.ConnectedHost{{ID: "studio", ServerID: "kaji-studio", Status: "offline"}})
+			case req := <-d.requests:
+				switch req.Type {
+				case protocol.MsgPushListReq:
+					late()
+					d.answerWith(req, []protocol.PushDevice{})
+				case protocol.MsgSpeechStatusReq:
+					d.answerWith(req, protocol.SpeechStatus{})
+				default:
+					d.answerWith(req, []string{})
+				}
+				if req.Type != protocol.MsgSkillListReq {
+					continue
+				}
+				q.drainUntil(t, "the lists", func() bool { return len(s.PushDevices.GetUntracked()) == 0 })
+				if links := s.entryLinks.GetUntracked(); len(links) == 1 {
+					return links[0].Status
+				}
+				return "unknown"
+			case <-time.After(5 * time.Second):
+				t.Fatal("the refresh stopped")
+			}
+		}
+	}
+	// What another computer says about its own links is no news of these.
+	if got := read(func() { push("elsewhere", "online") }); got != "offline" {
+		t.Fatalf("the refresh left the computer %s", got)
+	}
+	if got := read(func() { push("entry", "online") }); got != "online" {
+		t.Errorf("the older list left the computer %s", got)
+	}
+}

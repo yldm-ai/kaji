@@ -94,6 +94,43 @@ func TestOpenCodeSnapshotFollowsAnUpgrade(t *testing.T) {
 	}
 }
 
+// The installer that the message about an old OpenCode names leaves the old one in place, where it may stay first on the PATH.
+func TestOpenCodeRunsTheVersion2BehindAnOldOne(t *testing.T) {
+	old, dir := t.TempDir(), t.TempDir()
+	first, second := filepath.Join(old, "opencode"), filepath.Join(dir, "opencode")
+	if err := writeProgram(first, "#!/bin/sh\necho 1.19.6\n"); err != nil {
+		t.Fatal(err)
+	}
+	// Only the folders of the system beside them, as the computer may have a real OpenCode.
+	t.Setenv("PATH", old+":/usr/bin:/bin")
+	oc := NewOpenCodeProvider(protocol.ProviderUserConf{})
+	req := TurnRequest{Cwd: t.TempDir(), Prompt: "hi"}
+	if _, err := oc.RunTurn(context.Background(), req, newRecordingSink()); err == nil || !strings.Contains(err.Error(), "OpenCode 1.19.6 is not supported") {
+		t.Fatalf("turn with version 1 alone: %v", err)
+	}
+	if err := os.Symlink(writeHelperWrapper(t, "opencode-v2"), second); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", old+":"+dir+":/usr/bin:/bin")
+	if res, err := oc.RunTurn(context.Background(), req, newRecordingSink()); err != nil || !strings.HasPrefix(res.LastText, "hi|") {
+		t.Fatalf("turn with version 2 behind it = %q, %v", res.LastText, err)
+	}
+	if _, err := oc.ListProviderSessions(context.Background(), t.TempDir()); err != nil {
+		t.Fatalf("sessions: %v", err)
+	}
+	snap := oc.Snapshot(context.Background())
+	for deadline := time.Now().Add(10 * time.Second); snap.BinaryPath != second && time.Now().Before(deadline); snap = oc.Snapshot(context.Background()) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if snap.BinaryPath != second || snap.Version != "opencode v2.5.1" || snap.Status != protocol.ProviderStatusReady || snap.Error != "" {
+		t.Fatalf("snapshot = %q %q %s %q", snap.BinaryPath, snap.Version, snap.Status, snap.Error)
+	}
+	// A program that the user names is the one that runs.
+	if _, err := NewOpenCodeProvider(protocol.ProviderUserConf{BinaryPath: first}).RunTurn(context.Background(), req, newRecordingSink()); err == nil {
+		t.Fatal("the named version 1 ran as version 2")
+	}
+}
+
 func TestOpenCodeListsAndReadsSessions(t *testing.T) {
 	oc := NewOpenCodeProvider(protocol.ProviderUserConf{BinaryPath: writeHelperWrapper(t, "opencode-v2")})
 	list, err := oc.ListProviderSessions(context.Background(), t.TempDir())

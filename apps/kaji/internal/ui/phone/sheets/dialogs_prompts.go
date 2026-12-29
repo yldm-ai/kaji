@@ -1,6 +1,7 @@
 package sheets
 
 import (
+	"cmp"
 	"encoding/base64"
 	"slices"
 	"strconv"
@@ -28,7 +29,7 @@ func PromptFormSheet(cx *core.Scope, app *state.AppState, f formdata.PromptForm)
 		}
 		return protocol.SavedPrompt{}
 	})
-	return phone.Sheet{TestID: "prompt-form-dialog", Open: open, OnClose: func() { form.Set(nil) }, Title: func() string { p := prompt(); return p.DisplayTitle() }, Children: []core.Node{
+	return core.Group{phone.Sheet{TestID: "prompt-form-dialog", Open: open, OnClose: func() { form.Set(nil) }, Title: func() string { p := prompt(); return p.DisplayTitle() }, Children: []core.Node{
 		core.Show{When: func() bool { return prompt().Description != "" }, Then: func(cx *core.Scope) core.Node {
 			return phone.Pad(0, phone.Label(func() string { return prompt().Description }, phone.TypeBody, phone.ColorsOf(cx).Muted, 0))
 		}},
@@ -43,8 +44,22 @@ func PromptFormSheet(cx *core.Scope, app *state.AppState, f formdata.PromptForm)
 			}
 			return rows
 		}),
+		core.Show{When: func() bool { return len(f.Used()) > 0 }, Then: func(cx *core.Scope) core.Node {
+			return phone.ActionRow{TestID: "prompt-form-used", Icon: lucide.RotateCcwClock, Text: func() string { return locales.SavedPromptUsed(cx) }, Push: true, OnPress: func() { f.Listing.Set(true) }}
+		}},
 		sheetEnd(phone.Button{TestID: "prompt-form-submit", Kind: phone.Primary, Text: whileOpen(cx, open, f.SubmitLabel), Disabled: func() bool { return !f.Ready() }, OnPress: f.Submit}),
-	}}
+	}}, phone.Sheet{TestID: "prompt-form-uses", Open: f.Listing.Get, OnClose: func() { f.Listing.Set(false) }, Title: func() string { return locales.SavedPromptUsed(cx) }, Children: []core.Node{
+		core.Each(f.Used, func(u protocol.PromptUse) string { return u.ID }, func(cx *core.Scope, item func() protocol.PromptUse, _ func() int) core.Node {
+			use := core.Untracked(cx, item)
+			summary := cmp.Or(use.Summary(core.Untracked(cx, prompt)), "—")
+			return core.Group{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Right: 4}}, Children: []core.Node{
+				core.View{Style: phone.Grow, Children: []core.Node{
+					phone.ActionRow{TestID: "prompt-form-use", Text: func() string { return summary }, Value: func() string { return formdata.SearchDate(cx, use.At) }, ValueWhole: true, OnPress: func() { f.Use(use) }},
+				}},
+				phone.IconButton{TestID: "prompt-form-use-forget", Icon: lucide.Trash, Size: 18, Label: func() string { return locales.SavedPromptUsedForget(cx) + ", " + summary }, OnPress: func() { f.Forget(use) }},
+			}}, phone.Hairline(cx, phone.Inset)}
+		}),
+	}}}
 }
 
 // promptFieldRow is promptFieldControl on a phone.
@@ -129,7 +144,7 @@ func promptFilesRows(cx *core.Scope, app *state.AppState, field protocol.PromptF
 				}
 				var picked []state.CardFile
 				for _, file := range files {
-					picked = append(picked, state.CardFile{Path: file.Path})
+					picked = append(picked, state.CardFileOf(file))
 				}
 				f.Attach(field, picked)
 			})

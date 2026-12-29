@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS saved_prompts (
 `
 
 func (s *Store) migrateSavedPrompts() error {
-	_, err := s.db.Exec(savedPromptsSchema)
+	_, err := s.db.Exec(savedPromptsSchema + promptUsesSchema)
 	return err
 }
 

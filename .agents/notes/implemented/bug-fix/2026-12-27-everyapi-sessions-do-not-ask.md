@@ -6,12 +6,13 @@ Status: implemented
 
 EveryAPI starts Claude Code, Codex and Antigravity with approvals skipped, but the same agents asked for every command in Kaji. A session that runs without a person in front of it then waits until somebody answers.
 
-Kaji lost the choice in four places:
+Kaji lost the choice in these places:
 
 - The [EveryAPI profiles](../../../../packages/daemon/providers/everyapi.go) named `default`, the mode that asks, as their default mode. In it Claude Code gets `--permission-mode default`, which makes EveryAPI leave out its own flag, and the shim removes that flag for Codex and Antigravity.
 - `Manager.create` turned a missing mode into `default` whatever the provider's default mode was. `default_mode_id` in config.yaml had no effect on such sessions either.
 - `kaji run` and `kaji control register` always sent `default`, and the composer of the app started with it, so the daemon could not tell it from a choice.
 - `agy acp` lists no mode that skips approvals, so full access could not be chosen for Antigravity at all.
+- Found on 2026-12-29, when two unattended EveryAPI sessions waited for approval because `kaji run` had passed `default` for them: the composer saved its mode whenever only a model was picked, so the `default` it used to start with stayed for good; `kaji workspace create --issue` sent `default`; a session with full access lost it when it moved to another host; and the MCP tool named `default` first among the modes to pass, which reads like "the default mode" but is the one that asks.
 
 ## Decision
 
@@ -21,25 +22,32 @@ Kaji lost the choice in four places:
 - **A request without a mode starts in the provider's default mode** (`Manager.startMode`), for every provider. A provider's own name for the mode that asks stays `default`.
 - **A child does not gain authority by leaving the mode out.** Under a caller that asks or only plans it starts in `default`, under `auto` in `auto`. For a child on another host, which does not know the caller, `RemoteChildMode` settles this before the request is sent.
 - **Full access of an ACP agent without such a mode is kept by Kaji**: the agent runs in the mode that asks, and the adapter allows what it asks for. A turn held to reading still goes through the usual refusal.
-- **The command line and the composer send only a chosen mode.** The composer follows the default mode of its provider until the user picks one.
+- **The command line and the composer send only a chosen mode.** The composer follows the default mode of its provider until the user picks one, and saves only a mode that somebody chose.
+- **A `default` saved for an EveryAPI provider before that is dropped once** (`SessionPreferences.DropUnchosenModes`; `modesChosen` marks preferences that are past it). Nothing tells a chosen one from the others, and unattended sessions that wait were judged worse than choosing once more. Who wants to be asked picks the mode again, and it stays.
+- **A moved session with full access starts in the default mode of its provider on the new host** (`Manager.moveMode`). The new host decides, so the old one cannot give the session more than that. Every other mode still arrives as `default` at most.
+- **An explicit `default` is kept**, whoever sends it. The descriptions of the tools and of `--mode` say that it waits for a person.
 
 ## Alternatives considered
 
 - **Let EveryAPI's flags through the shim**: less code. The flag would then also apply to sessions in `plan` and `default`, and changing the mode of a session would do nothing.
 - **Start Antigravity with `--dangerously-skip-permissions` in full access**: the agent's own way. Whether the agent still honors plan mode with it is not known, and other ACP agents without the mode would stay as they were.
 - **Full access as the default of every provider**: one rule. Someone who runs `claude` or `codex` directly has not chosen a launcher that skips approvals.
-- **Rewrite the saved `default` modes of the composer**: would reach people who used the app before. A saved `default` may have been chosen on purpose, and nothing tells the two apart.
+- **Drop the saved `default` of every provider**: one rule. For the others it is what they start in anyway.
+- **Treat an explicit `default` as no choice for EveryAPI**: would also cover older command lines and agents that pass it by mistake. Nobody could ask to be asked any more, and a client would get more authority than it requested.
+- **Answer Claude Code's requests in `default` for the user**: the mode would no longer mean what it says.
 
 ## Consequences
 
 - Schedules, board cards, workflows and imported sessions of these providers that name no mode have full access from their next session on. Bots do not: they always name the mode of their own permission setting.
-- Existing sessions keep their mode. So does a composer that has `default` saved for a provider, until another mode is picked once.
+- Existing sessions keep their mode. One that waits is answered or switched to another mode by hand.
 - An older command line sends `default` to a newer daemon, and such a session asks.
-- A session that moves to another host still arrives in `default` at most.
+- Who had chosen `default` for an EveryAPI provider in the app before the update has to choose it once more. `default_mode_id` and `dangerous_mode` are not touched.
 - A client whose access is limited to sessions that ask cannot steer a session that started with full access.
 
 ## Verification
 
-`everyapi_test.go` covers the default mode with each choice, `acp_permission_test.go` full access without a mode of the agent, `start_mode_test.go` callers and children, `run_profile_test.go` the command line with a configured default, and `new_session_defaults_test.go` the composer.
+`everyapi_test.go` covers the default mode with each choice, `acp_permission_test.go` full access without a mode of the agent, `start_mode_test.go` callers and children, `run_profile_test.go` the command line with a configured default, `new_session_defaults_test.go` the composer and what it saves, `session_preferences_test.go` the modes dropped once, and `issue_start_test.go` a session for an issue.
 
 By hand on 2026-12-27 on Linux with EveryAPI: daemons built from main and from this change got the same task, a command that writes a file, without a mode for all three providers. On main, Claude Code and Antigravity waited for approval and Codex was stopped by its sandbox. With the change all three wrote the file, and no request was made.
+
+By hand on 2026-12-29 with Claude Code 2.1.358 through EveryAPI: a Bash heredoc, a command that writes `.claude/settings.local.json` and a Write below `.claude/` were each asked for in `default` and never in `bypassPermissions`, so the mode alone decides.

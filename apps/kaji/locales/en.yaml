@@ -5842,6 +5842,8 @@ browserDownloadFailed:
 browserDownloadPageClosed:
   message: "its page was closed"
   description: "Why a download ended early; follows browserDownloadFailed."
+browserTrustCertificate:
+  message: "Trust {host} in this tab"
 browserLoadFailed:
   message: "This page could not be loaded"
   description: "Title in place of a page; its address and the system's reason follow."
@@ -6334,6 +6336,20 @@ savedPromptReplaceDetail:
   message: "This host already has {names}. The files take their place."
 savedPromptReplace:
   message: "Replace"
+savedPromptWorkspace:
+  message: "Workspace"
+savedPromptUsed:
+  message: "Used before"
+savedPromptUsedBack:
+  message: "Back"
+savedPromptUsedOpen:
+  message: "Open the session"
+savedPromptUsedForget:
+  message: "Remove from the history"
+savedPromptKey:
+  message: "Key in every app"
+savedPromptKeyDetail:
+  message: "Opens this prompt over the app in front and shows the answer there."
 promptLinkHiddenStripped:
   message: "{count, plural, one {Removed # hidden character from the linked prompt} other {Removed # hidden characters from the linked prompt}}"
 promptLinkTooLong:
@@ -6948,6 +6964,9 @@ shellShortcutTaken:
 shellShortcutNeedsModifier:
   message: "{key} needs a modifier here, such as {example}"
   description: Error when a key without Command, Control, Alt or Meta is recorded for an action that works outside a focused list.
+shellShortcutNeedsTwoModifiers:
+  message: "{key} belongs to the app in front. Use two modifiers here, such as {example}"
+  description: Error when a key with one modifier is recorded for an action that works in every app.
 shellShowMore:
   message: "Show more"
 shellSkip:
@@ -7221,6 +7240,9 @@ botsConnectorOwnFolder:
 botsConnectorNoProject:
   message: "no project chosen"
   description: "Behind the name of a connector for which the owner has chosen no project yet."
+botsReachesAll:
+  message: All projects and conversations
+  description: "Switch beside a person under Who can ask: alone with the bot, this person can have it work in every project and read every conversation of Kaji. Off keeps them to the project of their chat."
 botsMayDecide:
   message: Can approve in chats
   description: "Switch beside a person under Who can ask: they may answer approvals and questions of the bot in its chat."

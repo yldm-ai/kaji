@@ -116,6 +116,13 @@ type PromptForm struct {
 	Ready       func() bool
 	Submit      func()
 	SubmitLabel func() string
+	// Used are the earlier uses of the prompt, the newest first, Listing whether they show in place of the fields, Use fills in the fields as they were, and Forget removes one.
+	Used    func() []protocol.PromptUse
+	Listing *core.Signal[bool]
+	Use     func(protocol.PromptUse)
+	Forget  func(protocol.PromptUse)
+	// First is the first field that is typed in.
+	First *core.Ref
 }
 
 // PromptEditorForm is what the prompt editor and its phone sheet share.

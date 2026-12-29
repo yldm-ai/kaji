@@ -43,6 +43,10 @@ func MobileSpacesViews(t *testing.T) {
 		st.Workspaces.Set(list)
 	})
 	app.WaitForGone("id:ws-row-vite", 3*time.Second)
+	app.Press("id:sidebar-options")
+	app.WaitFor("id:spaces-view-board", 3*time.Second)
+	app.Settle()
+	app.Screenshot("spaces/tools")
 	fits(t, app, 390, "id:spaces-view-board", "id:spaces-view-compare", "id:spaces-view-archived")
 
 	// 1. The board shows one column at a time.
@@ -59,7 +63,7 @@ func MobileSpacesViews(t *testing.T) {
 	app.WaitFor("id:ws-row-fix", 3*time.Second)
 
 	// 2. The attempts of one prompt stand together, and one opens its conversation.
-	app.Press("id:spaces-view-compare")
+	fixture.SidebarOption(app, "spaces-view-compare")
 	app.WaitFor("id:arena-group-arena-1 >> text:Reconnect without losing a message", 3*time.Second)
 	app.WaitFor("id:arena-lane-relay", 3*time.Second)
 	app.WaitFor("id:arena-lane-main", 3*time.Second)
@@ -67,7 +71,9 @@ func MobileSpacesViews(t *testing.T) {
 	app.Screenshot("spaces/compare")
 
 	// 3. The archive lists only what was put away.
-	app.Press("id:spaces-view-archived")
+	app.Press("id:btn-mobile-back")
+	app.WaitFor("id:ws-row-fix", 3*time.Second)
+	fixture.SidebarOption(app, "spaces-view-archived")
 	app.WaitFor("id:ws-row-vite", 3*time.Second)
 	if app.Exists("id:ws-row-fix") {
 		t.Fatal("the archive shows a workspace that is not archived")

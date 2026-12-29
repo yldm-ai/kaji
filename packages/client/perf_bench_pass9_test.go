@@ -235,22 +235,18 @@ func TestPass9ClientFastDecodersParity(t *testing.T) {
 		[]byte(`{"sessionId":"se-empty","epoch":2,"rows":[],"hasMore":false,"lastSequence":0,"retiredSequences":[3,5,8],"foundSequence":4}`),
 		[]byte(`{"sessionId":"se-null","epoch":1,"rows":null,"hasMore":false,"lastSequence":0,"startCursor":null,"endCursor":null}`),
 		[]byte(`{"sessionId":"se-esc","epoch":1,"rows":[{"sessionId":"se-esc","epoch":1,"sequence":1,"timestamp":"2026-12-27T11:00:00Z","item":{"type":"assistant_message","text":"line1\n\"quoted\"\t\\slash"}}],"hasMore":false,"lastSequence":1}`),
+		[]byte(`{"sessionId":"se-\u0031","epoch":1,"rows":[]}`),
 	} {
 		var want, got protocol.FetchTimelineResponse
 		if err := json.Unmarshal(raw, &want); err != nil {
 			t.Fatalf("json.Unmarshal: %v", err)
 		}
-		if !parseFastFetchTimelineResponse(raw, &got) {
-			t.Fatalf("parseFastFetchTimelineResponse returned false for %s", raw)
+		if err := jsonUnmarshal(raw, &got); err != nil {
+			t.Fatalf("jsonUnmarshal failed for %s: %v", raw, err)
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("FetchTimelineResponse mismatch:\n got=%+v\nwant=%+v", got, want)
 		}
-	}
-	// Fallback cases (unicode escape / unknown field) must return false cleanly.
-	var fb protocol.FetchTimelineResponse
-	if parseFastFetchTimelineResponse([]byte(`{"sessionId":"se-\u0031","epoch":1,"rows":[]}`), &fb) {
-		t.Fatal("expected fallback on \\uXXXX escape")
 	}
 
 	// 2. TerminalInfo parity.
@@ -270,8 +266,8 @@ func TestPass9ClientFastDecodersParity(t *testing.T) {
 		if err := json.Unmarshal(raw, &want); err != nil {
 			t.Fatal(err)
 		}
-		if !parseFastTerminalInfo(raw, &got) {
-			t.Fatalf("parseFastTerminalInfo returned false for %s", raw)
+		if err := jsonUnmarshal(raw, &got); err != nil {
+			t.Fatalf("jsonUnmarshal failed for %s: %v", raw, err)
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("TerminalInfo mismatch:\n got=%+v\nwant=%+v", got, want)
@@ -298,19 +294,24 @@ func TestPass9ClientFastDecodersParity(t *testing.T) {
 		if err := json.Unmarshal(raw, &want); err != nil {
 			t.Fatal(err)
 		}
-		if !parseFastFileUpdate(raw, &got) {
-			t.Fatalf("parseFastFileUpdate returned false for %s", raw)
+		if err := jsonUnmarshal(raw, &got); err != nil {
+			t.Fatalf("jsonUnmarshal failed for %s: %v", raw, err)
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("FileUpdatePayload mismatch:\n got=%+v\nwant=%+v", got, want)
 		}
 	}
 
-	// 4. SessionDeleted parity (including case-insensitive key fallback).
-	if id, ok := parseFastSessionDeleted([]byte(`{"sessionId":"se-42"}`)); !ok || id != "se-42" {
-		t.Fatalf("parseFastSessionDeleted = %q, %v", id, ok)
-	}
-	if _, ok := parseFastSessionDeleted([]byte(`{"SessionID":"se-42"}`)); ok {
-		t.Fatal("expected fallback on non-canonical casing")
+	// 4. SessionDeleted parity (including case-insensitive key matching).
+	for _, raw := range [][]byte{
+		[]byte(`{"sessionId":"se-42"}`),
+		[]byte(`{"SessionID":"se-42"}`),
+	} {
+		var m struct {
+			SessionID string `json:"sessionId"`
+		}
+		if err := jsonUnmarshal(raw, &m); err != nil || m.SessionID != "se-42" {
+			t.Fatalf("jsonUnmarshal(%s) = %+v, %v", raw, m, err)
+		}
 	}
 }

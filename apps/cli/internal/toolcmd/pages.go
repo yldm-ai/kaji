@@ -95,6 +95,10 @@ func newPagesShareCmd() *cobra.Command {
 			if err := personOnly("share"); err != nil {
 				return err
 			}
+			// A page that shows another visual keeps its time unless the person names one.
+			if update != "" && !cmd.Flags().Changed("days") {
+				days = 0
+			}
 			req := protocol.SharedPageShareRequest{Update: update, Days: days, AllowSensitive: allowSecrets}
 			var found protocol.SharedPagePrepared
 			err := cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -148,7 +152,7 @@ func newPagesShareCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().IntVar(&days, "days", protocol.SharedPageDefaultDays, "How many days it is shared for")
+	cmd.Flags().IntVar(&days, "days", protocol.SharedPageDefaultDays, "How many days it is shared for; a page named with --update keeps its time without it")
 	cmdutil.NamedVar(cmd.Flags(), &title, "title", "Title that visitors see (default: the visual's)")
 	cmdutil.NamedVar(cmd.Flags(), &update, "update", "ID of a shared page that shows this visual from now on, at the same address")
 	cmd.Flags().BoolVar(&passcode, "passcode", false, "Ask visitors for a passcode, which is read from stdin or a prompt that does not echo")

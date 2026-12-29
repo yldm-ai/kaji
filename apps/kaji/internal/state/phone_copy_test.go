@@ -394,3 +394,36 @@ func TestPhoneCopyLimits(t *testing.T) {
 		}
 	}
 }
+
+// What is on disk in the end is what the computer sent last, also when two writes follow each other at once.
+func TestTheLastWriteOfTheCopyStays(t *testing.T) {
+	d, owner := startPairingDaemon(t)
+	_, ag := startTalk(t, owner)
+	told(t, owner, ag, "Rename the parser")
+	s, app := readOnce(t, t.TempDir(), HostEntry{ID: "far", Name: "Studio", URL: d.WSURL()}, ag, "Rename the parser")
+	named := func(title string) {
+		list := slices.Clone(s.Sessions.GetUntracked())
+		list[0].Title = title
+		s.Sessions.Set(list)
+		s.PhoneCopy.write()
+	}
+	title := func() string {
+		if l, ok := s.PhoneCopy.readList("far"); ok && len(l.Sessions) == 1 {
+			return l.Sessions[0].Title
+		}
+		return ""
+	}
+	for i := range 100 {
+		last := strconv.Itoa(i)
+		app.Post(func() {
+			named("before " + last)
+			named(last)
+		})
+		app.WaitUntil(5*time.Second, func() bool { return strings.HasSuffix(title(), last) })
+		// A write that comes too late has no other sign.
+		time.Sleep(5 * time.Millisecond)
+		if got := title(); got != last {
+			t.Fatalf("round %d ends with %q", i, got)
+		}
+	}
+}

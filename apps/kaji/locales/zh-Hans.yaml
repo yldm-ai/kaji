@@ -5689,6 +5689,8 @@ browserDownloadFailed:
   message: "无法下载 {name}：{error}"
 browserDownloadPageClosed:
   message: "网页已关闭"
+browserTrustCertificate:
+  message: "在此标签页中信任 {host}"
 browserLoadFailed:
   message: "无法打开此网页"
 browserRecentPages:
@@ -6169,6 +6171,20 @@ savedPromptReplaceDetail:
   message: "这台主机上已经有 {names}，导入的文件会替换它们。"
 savedPromptReplace:
   message: "替换"
+savedPromptWorkspace:
+  message: "工作区"
+savedPromptUsed:
+  message: "以前的填写"
+savedPromptUsedBack:
+  message: "返回"
+savedPromptUsedOpen:
+  message: "打开会话"
+savedPromptUsedForget:
+  message: "从历史中移除"
+savedPromptKey:
+  message: "在任何应用中的快捷键"
+savedPromptKeyDetail:
+  message: "在当前应用上方打开此提示词，并在那里显示回答。"
 promptLinkHiddenStripped:
   message: "{count, plural, other {已从链接中的提示词移除 # 个隐藏字符}}"
 promptLinkTooLong:
@@ -6749,6 +6765,8 @@ shellShortcutTaken:
   message: "{key} 已被“{action}”使用"
 shellShortcutNeedsModifier:
   message: "{key} 在这里需要搭配修饰键，例如 {example}"
+shellShortcutNeedsTwoModifiers:
+  message: "{key} 属于当前应用。请在这里使用两个修饰键，例如 {example}"
 shellShowMore:
   message: "显示更多"
 shellSkip:
@@ -7010,6 +7028,8 @@ botsConnectorOwnFolder:
   message: "机器人自己的文件夹"
 botsConnectorNoProject:
   message: "未选择项目"
+botsReachesAll:
+  message: 所有项目和对话
 botsMayDecide:
   message: 可在聊天中批准
 botsMayDecideForwarded:

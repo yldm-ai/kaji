@@ -3,6 +3,7 @@
 package sidebar
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"testing"
@@ -117,6 +118,75 @@ func TestDesktopSessionSearch(t *testing.T) {
 		}
 	})
 	app.Settle()
+}
+
+// The conversations a search finds keep their places while the pointer rests on them, so that a click opens the one aimed at.
+func TestFoundSessionsHoldStillUnderThePointer(t *testing.T) {
+	projects, rows, sessions := seedSidebarBenchData(1, 4)
+	now := time.Now()
+	for i := range sessions {
+		sessions[i].Title = fmt.Sprintf("Export %d", i)
+		sessions[i].UpdatedAt = now.Add(-time.Duration(i+1) * time.Hour)
+	}
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Projects.Set(projects)
+		s.Workspaces.Set(rows)
+		s.Sessions.Set(sessions[:3])
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
+	app.Settle()
+	hit := func(i int) string { return "id:sidebar-hit-" + sessions[i].ID }
+	shows := func(when string, want ...int) {
+		t.Helper()
+		var got []int
+		for i := range sessions {
+			if app.Exists(hit(i)) {
+				got = append(got, i)
+			}
+		}
+		slices.SortFunc(got, func(a, b int) int {
+			return cmp.Compare(app.Find(hit(a)).WindowFrame().Origin.Y, app.Find(hit(b)).WindowFrame().Origin.Y)
+		})
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", when, got, want)
+		}
+	}
+	put := func(list ...protocol.SessionSnapshot) {
+		app.Post(func() { s.Sessions.Set(list) })
+		app.Settle()
+	}
+	app.Type("id:sidebar-filter", "export")
+	app.Settle()
+	app.Press("id:sidebar-scope-sessions")
+	app.Settle()
+	shows("at first", 0, 1, 2)
+
+	app.Hover(hit(1))
+	app.Settle()
+	latest, added := sessions[2], sessions[3]
+	latest.UpdatedAt, latest.Title = now, "Export 2 again"
+	added.UpdatedAt = now
+	put(sessions[0], sessions[1], latest, added)
+	shows("under the pointer", 0, 1, 2)
+	if !app.Exists(hit(2) + " >> text:Export 2 again") {
+		t.Error("a held row does not show its new title")
+	}
+	put(sessions[1], latest, added)
+	shows("with one gone", 1, 2)
+
+	app.Hover("id:sidebar-filter")
+	app.Settle()
+	put(sessions[0], sessions[1], latest, added)
+	shows("once the pointer is gone", 2, 3, 0, 1)
+
+	app.Hover(hit(1))
+	app.Settle()
+	app.Type("id:sidebar-filter", " again")
+	app.Settle()
+	shows("for another query", 2)
 }
 
 // A double click on a workspace opens it and asks for its name, and its menu copies its branch and its pull request's number, each while there is one.
@@ -286,6 +356,24 @@ func TestDesktopShortcutTitle(t *testing.T) {
 	}
 }
 
+// Every conversation of a title that is in several workspaces says in which one it is, also one listed before the title came up in another.
+func TestDesktopShortcutTitleInSeveralWorkspaces(t *testing.T) {
+	_, rows, _ := seedSidebarBenchData(2, 1)
+	rows[0].Title, rows[1].Title = "Harbor", "Beacon"
+	var sessions []protocol.SessionSnapshot
+	for i, ws := range []string{rows[0].ID, rows[0].ID, rows[1].ID} {
+		sessions = append(sessions, protocol.SessionSnapshot{ID: fmt.Sprint(i), WorkspaceID: ws, Title: "Fix the tests"})
+	}
+	sessions = append(sessions, protocol.SessionSnapshot{ID: "3", WorkspaceID: rows[0].ID, Title: "Release"}, protocol.SessionSnapshot{ID: "4", WorkspaceID: rows[0].ID, Title: "Release"})
+	var got []string
+	for _, s := range shortcutSessions([]state.SidebarSection{{Workspaces: rows}}, sessions) {
+		got = append(got, s.caption())
+	}
+	if want := []string{"Harbor · Fix the tests", "Harbor · Fix the tests", "Beacon · Fix the tests", "Release", "Release"}; !slices.Equal(got, want) {
+		t.Errorf("captions %q, want %q", got, want)
+	}
+}
+
 func TestDesktopSessionShortcuts(t *testing.T) {
 	projects, rows, sessions := seedSidebarBenchData(2, 6)
 	for i := range sessions {
@@ -431,6 +519,11 @@ func TestDesktopSessionActions(t *testing.T) {
 	if app.Exists("id:sidebar-pinned") {
 		t.Error("the pin removed from search survived in the sidebar")
 	}
+	if app.Exists("id:sidebar-compose") {
+		t.Fatal("the workspace already has a new conversation button")
+	}
+	app.Post(func() { s.ActiveNav.Set(state.NavHome) })
+	app.Settle()
 	app.Press("id:sidebar-compose")
 	app.Settle()
 	app.Post(func() {

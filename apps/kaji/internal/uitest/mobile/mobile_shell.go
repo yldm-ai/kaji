@@ -525,11 +525,14 @@ func CampusPairing(t *testing.T) {
 	app.WaitForGone("id:add-host-error", 3*time.Second)
 	app.Type("id:add-host-name", "Host computer")
 	app.Press("id:add-host-submit")
-	app.WaitFor("id:team-surface >> text:Host computer", 6*time.Second)
+	app.WaitFor("id:team-surface >> id:home-host >> text:/^1/", 6*time.Second)
 	fixture.TabSelected(t, app, "tab-team")
 	if app.Exists("id:campus-floor") || app.Exists("id:campus-pair") {
 		t.Fatal("pairing did not open the host's team")
 	}
+	// The header counts the computers, and leads to the list that names them.
+	app.Press("id:home-host")
+	app.WaitFor("text:Host computer", 4*time.Second)
 	fixture.PressMobileTab(app, "tab-spaces")
 	app.WaitFor("id:ws-row-"+ws.Workspace.ID, 8*time.Second)
 	app.Press("id:ws-row-" + ws.Workspace.ID)

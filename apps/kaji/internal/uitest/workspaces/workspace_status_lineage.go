@@ -127,9 +127,7 @@ func WorkspaceStatusLineage(t *testing.T) {
 
 	// The list's options fold every project to its name and open them again.
 	for _, shown := range []bool{false, true} {
-		app.Press("id:sidebar-options")
-		app.WaitFor("id:sidebar-fold-projects", 3*time.Second)
-		app.Press("id:sidebar-fold-projects")
+		fixture.SidebarOption(app, "sidebar-fold-projects")
 		if shown {
 			app.WaitFor("id:ws-row-"+chain.ID, 3*time.Second)
 		} else {

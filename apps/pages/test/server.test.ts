@@ -287,6 +287,21 @@ describe("a passcode", () => {
   });
 });
 
+describe("many readers", () => {
+  it("open a page with its passcode from one address in the same hour", async () => {
+    const page = await s.share(key, { passcode: "correct horse" });
+    const attempt = async (passcode: string) => (await s.form(pathOf(page), { passcode })).status;
+    for (let i = 0; i < 12; i++) expect(await attempt("correct horse")).toBe(200);
+    await s.sql("UPDATE counters SET count = 59 WHERE key = ?", `try:${page.id}`);
+    expect(await attempt("correct horse")).toBe(200);
+    expect(await attempt("correct horse")).toBe(200);
+    // Wrong ones count as before.
+    await s.sql("UPDATE counters SET count = 0");
+    for (let i = 0; i < 10; i++) expect(await attempt("wrong horse")).toBe(401);
+    expect(await attempt("correct horse")).toBe(429);
+  });
+});
+
 describe("the operator", () => {
   const reports = async () =>
     (await s.api<{ reports: { page: string; reason: string; live: boolean }[] }>(OPERATOR, "GET", "/operator/reports"))
@@ -347,6 +362,37 @@ describe("the operator", () => {
     const { body } = await s.api<{ uploaders: object[] }>(OPERATOR, "GET", "/operator/uploaders");
     expect(body.uploaders).toMatchObject([{ name: "somebody", pages: 1, bytes: 12 }]);
     expect(JSON.stringify(body)).not.toContain("kjp_");
+  });
+
+  it("leaves no page of a key that is withdrawn while one is uploaded", async () => {
+    // The upload is counted after its key was looked up and before the page is stored.
+    await s.sql(
+      "CREATE TRIGGER withdrawn AFTER INSERT ON counters WHEN new.key LIKE 'upload:%' BEGIN DELETE FROM uploaders; END",
+    );
+    try {
+      const { status, body } = await s.api<Failure>(key, "POST", "/v1/pages", { title: "t", html: "x", days: 1 });
+      expect([status, body.error?.code]).toEqual([401, "unauthorized"]);
+    } finally {
+      await s.sql("DROP TRIGGER withdrawn");
+    }
+    expect(await s.sql("SELECT id FROM pages")).toEqual([]);
+    expect(await s.stored()).toEqual([]);
+  });
+
+  it("can withdraw a key again after a failure", async () => {
+    const other = await s.uploader("other");
+    const page = await s.share(other.key);
+    await s.sql(
+      "CREATE TRIGGER broken BEFORE UPDATE OF state ON pages BEGIN SELECT RAISE(ABORT, 'the database is broken'); END",
+    );
+    try {
+      expect((await s.api(OPERATOR, "DELETE", `/operator/uploaders/${other.id}`)).status).toBe(500);
+    } finally {
+      await s.sql("DROP TRIGGER broken");
+    }
+    expect((await s.api(OPERATOR, "DELETE", `/operator/uploaders/${other.id}`)).status).toBe(200);
+    expect((await s.fetch(pathOf(page))).status).toBe(404);
+    expect((await s.api(OPERATOR, "DELETE", `/operator/uploaders/${other.id}`)).status).toBe(404);
   });
 
   it("has only encrypted connections", async () => {

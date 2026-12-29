@@ -198,6 +198,33 @@ func TestComposerTakesTheDefaultModeOfItsProvider(t *testing.T) {
 	mode("the list came again", "plan")
 }
 
+// Picking only a model saves no mode, so that new sessions keep following the default mode of their provider.
+func TestOnlyAChosenModeIsRemembered(t *testing.T) {
+	modes := []protocol.SessionMode{{ID: "default"}, {ID: "plan"}, {ID: "full-access"}}
+	s := newComposerTestState(mapBackend{})
+	const id = "everyapi-claude"
+	saved := func(what, want string) {
+		t.Helper()
+		if got := s.Chat.Preferences.GetUntracked().ProviderPreferences[id].Mode; got != want {
+			t.Errorf("%s: saved mode %q, want %q", what, got, want)
+		}
+	}
+	s.ComposerProvider.Set(id)
+	s.ComposerMode.Set("default") // as the app starts
+	s.RememberComposerSelection()
+	saved("before the list of providers came", "")
+	s.setProviders([]protocol.ProviderSnapshotEntry{{Provider: id, DefaultModeID: "full-access", Modes: modes}}, 0)
+	if got := s.ComposerMode.GetUntracked(); got != "full-access" {
+		t.Errorf("the composer is in %q", got)
+	}
+	s.RememberComposerSelection()
+	saved("the default mode", "")
+	s.SelectComposerMode("default")
+	saved("the user chose to be asked", "default")
+	s.SelectComposerMode("full-access")
+	saved("the user chose full access again", "full-access")
+}
+
 // A project with its own agent starts its sessions with that one, and they change nothing about what the other projects start with.
 func TestProjectAgent(t *testing.T) {
 	s := newComposerTestState(mapBackend{})

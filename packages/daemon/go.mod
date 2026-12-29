@@ -55,7 +55,7 @@ require (
 	github.com/larksuite/oapi-sdk-go/v3 v3.15.0
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261228151906-7347c7940e37
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261229000131-cfdd63ca0c3e
 	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227205923-c62fe247f2ba
 	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261228065553-128a4f04b9a4
 	github.com/ollama/ollama v0.40.26
@@ -71,7 +71,7 @@ require (
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.230
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.230
 	github.com/thlib/go-timezone-local v0.1.0
-	github.com/tidwall/gjson v1.19.0
+	github.com/tidwall/gjson v1.21.3
 	github.com/tklauser/go-sysconf v0.4.0
 	github.com/volcengine/volcengine-go-sdk v1.2.77
 	github.com/xtaci/smux v1.5.63
@@ -266,8 +266,8 @@ require (
 	github.com/tailscale/win v0.0.0-20260619195133-2d76c33a64c1 // indirect
 	github.com/tailscale/wireguard-go v0.0.0-20261204003109-5d2f71d36889 // indirect
 	github.com/tailscale/xnet v0.0.0-20240729143630-8497ac4dab2e // indirect
-	github.com/tidwall/match v1.1.1 // indirect
-	github.com/tidwall/pretty v1.2.1 // indirect
+	github.com/tidwall/match v1.2.0 // indirect
+	github.com/tidwall/pretty v1.3.1 // indirect
 	github.com/tidwall/sjson v1.2.5 // indirect
 	github.com/tjfoc/gmsm v1.4.1 // indirect
 	github.com/tklauser/numcpus v0.12.0 // indirect
