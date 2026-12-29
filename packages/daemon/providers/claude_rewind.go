@@ -3,6 +3,7 @@
 package providers
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -35,75 +37,102 @@ func (c *ClaudeProvider) RewindConversation(ctx context.Context, req RewindReque
 	return &protocol.SessionPersistenceHandle{Provider: "claude", ProviderSessionID: newID}, nil
 }
 
-// forkClaudeTranscript writes a copy of transcriptPath that ends right before the dropTurns-th prompt from the end, and returns the new session id.
+// forkClaudeTranscript writes a copy of transcriptPath that ends right before the dropTurns-th prompt from the end, and returns the new session id. It reads the file twice, a line at a time: a long session's transcript can have more than a gigabyte.
 func forkClaudeTranscript(transcriptPath string, dropTurns int, targetText string) (string, error) {
-	raw, err := os.ReadFile(transcriptPath)
-	if err != nil {
-		return "", err
+	type prompt struct {
+		line int
+		text string
 	}
-	type entry struct {
-		line   []byte
-		parsed map[string]any
-	}
-	var entries []entry
-	var prompts []int
-	for line := range bytes.Lines(raw) {
-		line = bytes.TrimSpace(line)
-		if len(line) == 0 {
-			continue
+	// The last dropTurns prompts, of prompts in all, and the line of each entry.
+	var last []prompt
+	prompts := 0
+	lineOf := map[string]int{}
+	if err := eachTranscriptLine(transcriptPath, func(n int, line []byte) (bool, error) {
+		var e map[string]any
+		if decodeJSONPreservingNumbers(line, &e) != nil {
+			return true, nil
 		}
-		e := entry{line: append([]byte(nil), line...)}
-		// A line that is not JSON is copied as is, as Claude Code's own reader skips it.
-		if decodeJSONPreservingNumbers(line, &e.parsed) == nil {
-			if _, ok := claudePromptText(e.parsed); ok {
-				prompts = append(prompts, len(entries))
+		if id, _ := e["uuid"].(string); id != "" {
+			if _, ok := lineOf[id]; !ok {
+				lineOf[id] = n
 			}
 		}
-		entries = append(entries, e)
+		if text, ok := claudePromptText(e); ok {
+			prompts++
+			if len(last) == dropTurns {
+				last = append(last[:0], last[1:]...)
+			}
+			last = append(last, prompt{n, text})
+		}
+		return true, nil
+	}); err != nil {
+		return "", err
 	}
-	if dropTurns > len(prompts) {
-		return "", fmt.Errorf("claude session has %d prompts, cannot drop %d", len(prompts), dropTurns)
+	if dropTurns > prompts {
+		return "", fmt.Errorf("claude session has %d prompts, cannot drop %d", prompts, dropTurns)
 	}
-	cut := prompts[len(prompts)-dropTurns]
-	if text, _ := claudePromptText(entries[cut].parsed); !promptMatchesTarget(text, targetText) {
+	cut := last[0]
+	if !promptMatchesTarget(cut.text, targetText) {
 		return "", errors.New("claude transcript prompt does not match the rewind target")
 	}
 
-	kept := make(map[string]bool, cut)
-	for _, e := range entries[:cut] {
-		if id, _ := e.parsed["uuid"].(string); id != "" {
-			kept[id] = true
-		}
-	}
 	newID := uuid.NewString()
-	var out bytes.Buffer
-	for _, e := range entries[:cut] {
-		if e.parsed == nil {
-			out.Write(e.line)
-			out.WriteByte('\n')
-			continue
-		}
-		// A summary names the leaf it summarizes; one whose leaf was cut away would title the fork after removed turns.
-		if firstString(e.parsed, "type") == "summary" {
-			if leaf := firstString(e.parsed, "leafUuid"); leaf != "" && !kept[leaf] {
-				continue
-			}
-		}
-		if _, ok := e.parsed["sessionId"]; ok {
-			e.parsed["sessionId"] = newID
-		}
-		// Encoder.Encode ends each entry with the newline JSONL needs.
-		enc := json.NewEncoder(&out)
-		enc.SetEscapeHTML(false)
-		if err := enc.Encode(e.parsed); err != nil {
-			return "", err
-		}
-	}
 	dst := filepath.Join(filepath.Dir(transcriptPath), newID+".jsonl")
-	if err := os.WriteFile(dst, out.Bytes(), 0o600); err != nil {
+	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
 		return "", err
 	}
+	out := bufio.NewWriterSize(f, 256<<10)
+	// Encoder.Encode ends each entry with the newline JSONL needs.
+	enc := json.NewEncoder(out)
+	enc.SetEscapeHTML(false)
+	err = eachTranscriptLine(transcriptPath, func(n int, line []byte) (bool, error) {
+		if n >= cut.line {
+			return false, nil
+		}
+		var e map[string]any
+		// A line that is not JSON is copied as is, as Claude Code's own reader skips it.
+		if decodeJSONPreservingNumbers(line, &e) != nil || e == nil {
+			_, _ = out.Write(line)
+			return true, out.WriteByte('\n')
+		}
+		// A summary names the leaf it summarizes; one whose leaf was cut away would title the fork after removed turns.
+		if firstString(e, "type") == "summary" {
+			if leaf := firstString(e, "leafUuid"); leaf != "" {
+				if at, ok := lineOf[leaf]; !ok || at >= cut.line {
+					return true, nil
+				}
+			}
+		}
+		if _, ok := e["sessionId"]; ok {
+			e["sessionId"] = newID
+		}
+		return true, enc.Encode(e)
+	})
+	if err = errors.Join(err, out.Flush(), f.Close()); err != nil {
+		return "", errors.Join(err, os.Remove(dst))
+	}
 	return newID, nil
+}
+
+// eachTranscriptLine calls fn with the lines of the file at path that are not empty, numbered from 0, until it returns false or an error. line is valid during the call.
+func eachTranscriptLine(path string, fn func(n int, line []byte) (bool, error)) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	lines, n := stdiorpc.NewLineReader(f), 0
+	for line := range lines.Lines() {
+		if line = bytes.TrimSpace(line); len(line) == 0 {
+			continue
+		}
+		if more, err := fn(n, line); err != nil || !more {
+			return err
+		}
+		n++
+	}
+	return lines.Err()
 }
 
 // claudeAside reports a transcript entry that is not part of the conversation: a note to the model, a compaction summary or what a subagent said.

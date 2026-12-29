@@ -68,6 +68,15 @@ func TestSharedOverlaysOfThePhoneAreGlass(t *testing.T) {
 	}
 	app.Post(func() { s.Topics.Edit.Set(nil) })
 	app.WaitForGone("id:topic-name-dialog", 3*time.Second)
+	app.Post(func() {
+		s.Call.Shrunk.Set(true)
+		s.Call.SessionID.Set("home")
+	})
+	if !glass("id:call-return") {
+		t.Error("the bar of a call is not glass")
+	}
+	app.Post(func() { s.Call.SessionID.Set("") })
+	app.WaitForGone("id:call-bar", 3*time.Second)
 	// The options are there once the host offers one.
 	app.Post(func() {
 		s.RemoteDesktop.CanClip.Set(true)

@@ -7,10 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -71,6 +74,63 @@ func TestForkClaudeTranscriptCutsBeforeTargetPrompt(t *testing.T) {
 	text := string(forked)
 	if !strings.Contains(text, "12345678901234567") || !strings.Contains(text, "0.000123") || !strings.Contains(text, "a <b> & c") {
 		t.Fatalf("numbers and text must survive the copy unchanged:\n%s", text)
+	}
+}
+
+// A transcript can be larger than what the computer has free, so the fork must not hold all of it.
+func TestForkClaudeTranscriptHoldsNoWholeFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.jsonl")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := bufio.NewWriter(f)
+	pad := strings.Repeat("x", 100<<10)
+	const turns = 1500
+	for i := range turns {
+		fmt.Fprintf(out, `{"type":"user","uuid":"u%d","sessionId":"old","message":{"role":"user","content":"prompt %d"}}`+"\n", i, i)
+		fmt.Fprintf(out, `{"type":"user","uuid":"r%d","sessionId":"old","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"%s"}]}}`+"\n", i, pad)
+	}
+	if err := errors.Join(out.Flush(), f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	var most atomic.Uint64
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	runtime.GC()
+	var before runtime.MemStats
+	runtime.ReadMemStats(&before)
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(5 * time.Millisecond):
+				var m runtime.MemStats
+				runtime.ReadMemStats(&m)
+				most.Store(max(most.Load(), m.HeapAlloc))
+			}
+		}
+	}()
+	newID, err := forkClaudeTranscript(path, 2, fmt.Sprintf("prompt %d", turns-2))
+	close(stop)
+	<-stopped
+	if err != nil {
+		t.Fatal(err)
+	}
+	var forked, original int64
+	for p, size := range map[string]*int64{path: &original, filepath.Join(filepath.Dir(path), newID+".jsonl"): &forked} {
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		*size = info.Size()
+	}
+	if forked < original*9/10 || forked >= original {
+		t.Fatalf("the fork has %d of %d bytes", forked, original)
+	}
+	if grown := int64(most.Load()) - int64(before.HeapAlloc); grown > original/3 {
+		t.Fatalf("the heap grew by %d MB for a file of %d MB", grown>>20, original>>20)
 	}
 }
 

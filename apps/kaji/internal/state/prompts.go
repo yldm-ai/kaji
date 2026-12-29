@@ -53,8 +53,14 @@ type PromptsState struct {
 	EditorNew *core.Signal[bool]
 	// PendingDelete is the daemon prompt waiting for the user to confirm its deletion or reset.
 	PendingDelete *core.Signal[*protocol.SavedPrompt]
+	// Sending has the name of a field of the form once for each of its files that is on the way to the workspace.
+	Sending *core.Signal[[]string]
+	// Replacing is the import that waits for the user to agree that it takes the place of prompts the host has, nil otherwise.
+	Replacing *core.Signal[*PromptImport]
 	// Ordering is set while a new order by hand is on its way to the host.
 	Ordering *core.Signal[bool]
+	// sent are the files the form sheet sent, by the path a field has for them.
+	sent map[string]protocol.SessionAttachment
 	// listGen drops list answers that an older request or another workspace's request sent.
 	listGen int
 }
@@ -68,7 +74,10 @@ func newPromptsState(cx *core.Scope, s *AppState) *PromptsState {
 		Editor:        core.NewSignalFunc(cx, (*protocol.SavedPrompt)(nil), nil),
 		EditorNew:     core.NewSignal(cx, false),
 		PendingDelete: core.NewSignalFunc(cx, (*protocol.SavedPrompt)(nil), nil),
+		Sending:       core.NewSignalFunc(cx, []string(nil), nil),
+		Replacing:     core.NewSignalFunc(cx, (*PromptImport)(nil), nil),
 		Ordering:      core.NewSignal(cx, false),
+		sent:          map[string]protocol.SessionAttachment{},
 	}
 }
 
@@ -225,7 +234,7 @@ func (f PromptForm) MissingFields(values map[string]string) []string {
 func fieldDefaults(sp protocol.SavedPrompt, values map[string]string) map[string]string {
 	out := make(map[string]string, len(sp.Fields)+len(values))
 	for _, f := range sp.Fields {
-		out[f.Name] = f.Default
+		out[f.Name] = f.DefaultOn(time.Now())
 	}
 	for k, v := range values {
 		out[k] = v
@@ -267,6 +276,12 @@ func (p *PromptsState) insert(cl *client.Client, form PromptForm) {
 				return
 			}
 			p.insertText(form.draftKey, form.at, out.Text)
+			for _, att := range out.Attachments {
+				if sent, ok := p.sent[att.Path]; ok {
+					att = sent
+				}
+				p.app.Chat.appendAttachment(form.draftKey, att)
+			}
 		})
 	}()
 }

@@ -201,7 +201,7 @@ func (s *AppState) OpenFolderPicture(rel string, data []byte) {
 			switch {
 			case e.Path == rel:
 				among = append(among, p)
-			case !e.IsDir && e.Size <= protocol.MaxFileDownloadBytes && pictureFile(e.Name):
+			case !e.IsDir && e.Size <= protocol.MaxPictureFileBytes && pictureFile(e.Name):
 				among = append(among, Picture{Name: e.Name, Path: e.Path, Cwd: p.Cwd})
 			}
 		}
@@ -236,7 +236,7 @@ func (s *AppState) LoadPicture(ctx context.Context, p Picture) ([]byte, error) {
 	if cl == nil {
 		return nil, errNotConnected
 	}
-	return cl.DownloadFile(ctx, p.Cwd, PathInFolder(p.Cwd, p.Path))
+	return cl.DownloadPictureFile(ctx, p.Cwd, PathInFolder(p.Cwd, p.Path))
 }
 
 // PathInFolder is p as every host names a file of the folder cwd. A task started from Home names its files by their full path, which a file of another folder keeps, such as a further one of the workspace.

@@ -3513,6 +3513,8 @@ timelineNoPrompts:
   message: 还没有提示词
 workspaceMarkRead:
   message: 标记为已读
+workspaceMarkAllRead:
+  message: 全部标记为已读
 workspaceMarkUnread:
   message: 标记为未读
 inboxNeedsYou:
@@ -6135,6 +6137,38 @@ savedPromptResetTitle:
   message: "将 {name} 恢复为默认？"
 savedPromptResetDescription:
   message: 你对这个内置提示词的修改将被丢弃。
+savedPromptTypeDate:
+  message: "日期"
+savedPromptTypeFile:
+  message: "文件"
+savedPromptTypeImage:
+  message: "图片"
+savedPromptAddFiles:
+  message: "添加文件"
+savedPromptAddPictures:
+  message: "添加图片"
+savedPromptNotPicture:
+  message: "{name} 不是图片"
+savedPromptNoPicture:
+  message: 剪贴板里没有图片
+savedPromptDefaultNone:
+  message: "无"
+savedPromptExport:
+  message: "保存为文件"
+savedPromptImport:
+  message: "导入"
+savedPromptImported:
+  message: "{count, plural, other {已导入 # 个提示词}}"
+savedPromptImportFailed:
+  message: "没有导入：{error}"
+savedPromptFileTooLarge:
+  message: "{name} 超过了提示词文件的上限 {limit}"
+savedPromptReplaceTitle:
+  message: "{count, plural, other {替换 # 个提示词？}}"
+savedPromptReplaceDetail:
+  message: "这台主机上已经有 {names}，导入的文件会替换它们。"
+savedPromptReplace:
+  message: "替换"
 promptLinkHiddenStripped:
   message: "{count, plural, other {已从链接中的提示词移除 # 个隐藏字符}}"
 promptLinkTooLong:

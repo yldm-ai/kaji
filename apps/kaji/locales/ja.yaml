@@ -3513,6 +3513,8 @@ timelineNoPrompts:
   message: プロンプトはまだありません
 workspaceMarkRead:
   message: 既読にする
+workspaceMarkAllRead:
+  message: すべて既読にする
 workspaceMarkUnread:
   message: 未読にする
 inboxNeedsYou:
@@ -6135,6 +6137,38 @@ savedPromptResetTitle:
   message: "{name} を既定に戻しますか？"
 savedPromptResetDescription:
   message: この組み込みプロンプトへの編集は破棄されます。
+savedPromptTypeDate:
+  message: "日付"
+savedPromptTypeFile:
+  message: "ファイル"
+savedPromptTypeImage:
+  message: "画像"
+savedPromptAddFiles:
+  message: "ファイルを追加"
+savedPromptAddPictures:
+  message: "画像を追加"
+savedPromptNotPicture:
+  message: "{name} は画像ではありません"
+savedPromptNoPicture:
+  message: クリップボードに画像がありません
+savedPromptDefaultNone:
+  message: "なし"
+savedPromptExport:
+  message: "ファイルとして保存"
+savedPromptImport:
+  message: "読み込む"
+savedPromptImported:
+  message: "{count, plural, other {# 件のプロンプトを読み込みました}}"
+savedPromptImportFailed:
+  message: "読み込めませんでした: {error}"
+savedPromptFileTooLarge:
+  message: "{name} はプロンプトファイルの上限 {limit} を超えています"
+savedPromptReplaceTitle:
+  message: "{count, plural, other {# 件のプロンプトを置き換えますか?}}"
+savedPromptReplaceDetail:
+  message: "このホストには {names} がすでにあります。ファイルの内容に置き換わります。"
+savedPromptReplace:
+  message: "置き換える"
 promptLinkHiddenStripped:
   message: "{count, plural, other {リンクのプロンプトから不可視文字を # 個削除しました}}"
 promptLinkTooLong:

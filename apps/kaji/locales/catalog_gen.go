@@ -677,6 +677,12 @@ var Parameters = map[string][]string{
 	"SavedPromptMissing":                {"fields"},
 	"SavedPromptDeleteTitle":            {"name"},
 	"SavedPromptResetTitle":             {"name"},
+	"SavedPromptNotPicture":             {"name"},
+	"SavedPromptImported":               {"count"},
+	"SavedPromptImportFailed":           {"error_"},
+	"SavedPromptFileTooLarge":           {"name", "limit"},
+	"SavedPromptReplaceTitle":           {"count"},
+	"SavedPromptReplaceDetail":          {"names"},
 	"PromptLinkHiddenStripped":          {"count"},
 	"PromptLinkTooLong":                 {"limit"},
 	"PromptLinkAddProject":              {"repo"},
@@ -1516,6 +1522,12 @@ type Translation struct {
 	SavedPromptMissing                func(fields string) string
 	SavedPromptDeleteTitle            func(name string) string
 	SavedPromptResetTitle             func(name string) string
+	SavedPromptNotPicture             func(name string) string
+	SavedPromptImported               func(count int) string
+	SavedPromptImportFailed           func(error_ string) string
+	SavedPromptFileTooLarge           func(name string, limit string) string
+	SavedPromptReplaceTitle           func(count int) string
+	SavedPromptReplaceDetail          func(names string) string
 	PromptLinkHiddenStripped          func(count int) string
 	PromptLinkTooLong                 func(limit string) string
 	PromptLinkAddProject              func(repo string) string
@@ -3362,6 +3374,7 @@ const (
 	textTimelineJumpToPrompt
 	textTimelineNoPrompts
 	textWorkspaceMarkRead
+	textWorkspaceMarkAllRead
 	textWorkspaceMarkUnread
 	textInboxNeedsYou
 	textInboxDrafts
@@ -4417,6 +4430,16 @@ const (
 	textSavedPromptSaveAs
 	textSavedPromptDeleteDescription
 	textSavedPromptResetDescription
+	textSavedPromptTypeDate
+	textSavedPromptTypeFile
+	textSavedPromptTypeImage
+	textSavedPromptAddFiles
+	textSavedPromptAddPictures
+	textSavedPromptNoPicture
+	textSavedPromptDefaultNone
+	textSavedPromptExport
+	textSavedPromptImport
+	textSavedPromptReplace
 	textPromptLinkOnlyHidden
 	textPromptLinkBadRepo
 	textPromptLinkNoWorkspace
@@ -7956,6 +7979,7 @@ var keyOfText = [numTexts]string{
 	"timelineJumpToPrompt",
 	"timelineNoPrompts",
 	"workspaceMarkRead",
+	"workspaceMarkAllRead",
 	"workspaceMarkUnread",
 	"inboxNeedsYou",
 	"inboxDrafts",
@@ -9011,6 +9035,16 @@ var keyOfText = [numTexts]string{
 	"savedPromptSaveAs",
 	"savedPromptDeleteDescription",
 	"savedPromptResetDescription",
+	"savedPromptTypeDate",
+	"savedPromptTypeFile",
+	"savedPromptTypeImage",
+	"savedPromptAddFiles",
+	"savedPromptAddPictures",
+	"savedPromptNoPicture",
+	"savedPromptDefaultNone",
+	"savedPromptExport",
+	"savedPromptImport",
+	"savedPromptReplace",
 	"promptLinkOnlyHidden",
 	"promptLinkBadRepo",
 	"promptLinkNoWorkspace",
@@ -12548,6 +12582,7 @@ Retry
 Jump to prompt
 No prompts yet
 Mark as read
+Mark all as read
 Mark as unread
 Needs you
 Drafts
@@ -13603,6 +13638,16 @@ Open a workspace to run a prompt
 Save as prompt…
 The prompt is removed from this host for every client.
 Your edits to this built-in prompt are discarded.
+Date
+File
+Picture
+Add files
+Add pictures
+There is no picture in the clipboard
+None
+Save as file
+Import
+Replace
 This link's prompt holds only hidden characters
 This link names a repository Kaji cannot read
 Open a project to use this prompt link
@@ -17140,6 +17185,7 @@ Codex を実行するシェルで KAJI_MCP_TOKEN をエクスポートしたま�
 プロンプトへ移動
 プロンプトはまだありません
 既読にする
+すべて既読にする
 未読にする
 対応待ち
 下書き
@@ -18195,6 +18241,16 @@ Kaji に共有
 プロンプトとして保存…
 このプロンプトはこのホストから削除され、すべてのクライアントで使えなくなります。
 この組み込みプロンプトへの編集は破棄されます。
+日付
+ファイル
+画像
+ファイルを追加
+画像を追加
+クリップボードに画像がありません
+なし
+ファイルとして保存
+読み込む
+置き換える
 このリンクのプロンプトには不可視文字しか含まれていません
 このリンクのリポジトリを読み取れません
 このプロンプトリンクを使うにはプロジェクトを開いてください
@@ -21732,6 +21788,7 @@ Codex CLI
 跳转到提示词
 还没有提示词
 标记为已读
+全部标记为已读
 标记为未读
 待处理
 草稿
@@ -22787,6 +22844,16 @@ Kaji 自带同名技能
 另存为提示词…
 该提示词将从本主机删除，所有客户端都会失去它。
 你对这个内置提示词的修改将被丢弃。
+日期
+文件
+图片
+添加文件
+添加图片
+剪贴板里没有图片
+无
+保存为文件
+导入
+替换
 该链接的提示词只包含隐藏字符
 该链接指向的仓库无法识别
 请先打开一个项目再使用该提示词链接
@@ -25387,6 +25454,12 @@ func init() {
 		i18n.MessageSpec{Key: "savedPromptMissing", Params: []i18n.Param{{Name: "fields", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "savedPromptDeleteTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "savedPromptResetTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "savedPromptNotPicture", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "savedPromptImported", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "savedPromptImportFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "savedPromptFileTooLarge", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "savedPromptReplaceTitle", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "savedPromptReplaceDetail", Params: []i18n.Param{{Name: "names", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "promptLinkHiddenStripped", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "promptLinkTooLong", Params: []i18n.Param{{Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "promptLinkAddProject", Params: []i18n.Param{{Name: "repo", Kind: i18n.ParamString}}},
@@ -27256,6 +27329,24 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SavedPromptResetTitle != nil {
 		s.SavedPromptResetTitle = t.SavedPromptResetTitle
+	}
+	if t.SavedPromptNotPicture != nil {
+		s.SavedPromptNotPicture = t.SavedPromptNotPicture
+	}
+	if t.SavedPromptImported != nil {
+		s.SavedPromptImported = t.SavedPromptImported
+	}
+	if t.SavedPromptImportFailed != nil {
+		s.SavedPromptImportFailed = t.SavedPromptImportFailed
+	}
+	if t.SavedPromptFileTooLarge != nil {
+		s.SavedPromptFileTooLarge = t.SavedPromptFileTooLarge
+	}
+	if t.SavedPromptReplaceTitle != nil {
+		s.SavedPromptReplaceTitle = t.SavedPromptReplaceTitle
+	}
+	if t.SavedPromptReplaceDetail != nil {
+		s.SavedPromptReplaceDetail = t.SavedPromptReplaceDetail
 	}
 	if t.PromptLinkHiddenStripped != nil {
 		s.PromptLinkHiddenStripped = t.PromptLinkHiddenStripped
@@ -51910,6 +52001,13 @@ func WorkspaceMarkRead(cx *core.Scope) string { return textFor(cx, textWorkspace
 // WorkspaceMarkRead is the package's WorkspaceMarkRead in the language of msgs.
 func (msgs Messages) WorkspaceMarkRead() string { return msgs.text(textWorkspaceMarkRead) }
 
+// WorkspaceMarkAllRead says "Mark all as read"
+// in the language the app shows under cx.
+func WorkspaceMarkAllRead(cx *core.Scope) string { return textFor(cx, textWorkspaceMarkAllRead) }
+
+// WorkspaceMarkAllRead is the package's WorkspaceMarkAllRead in the language of msgs.
+func (msgs Messages) WorkspaceMarkAllRead() string { return msgs.text(textWorkspaceMarkAllRead) }
+
 // WorkspaceMarkUnread says "Mark as unread"
 // in the language the app shows under cx.
 func WorkspaceMarkUnread(cx *core.Scope) string { return textFor(cx, textWorkspaceMarkUnread) }
@@ -72757,6 +72855,404 @@ func SavedPromptResetDescription(cx *core.Scope) string {
 func (msgs Messages) SavedPromptResetDescription() string {
 	return msgs.text(textSavedPromptResetDescription)
 }
+
+// SavedPromptTypeDate says "Date"
+// in the language the app shows under cx.
+func SavedPromptTypeDate(cx *core.Scope) string { return textFor(cx, textSavedPromptTypeDate) }
+
+// SavedPromptTypeDate is the package's SavedPromptTypeDate in the language of msgs.
+func (msgs Messages) SavedPromptTypeDate() string { return msgs.text(textSavedPromptTypeDate) }
+
+// SavedPromptTypeFile says "File"
+// in the language the app shows under cx.
+func SavedPromptTypeFile(cx *core.Scope) string { return textFor(cx, textSavedPromptTypeFile) }
+
+// SavedPromptTypeFile is the package's SavedPromptTypeFile in the language of msgs.
+func (msgs Messages) SavedPromptTypeFile() string { return msgs.text(textSavedPromptTypeFile) }
+
+// SavedPromptTypeImage says "Picture"
+// in the language the app shows under cx.
+func SavedPromptTypeImage(cx *core.Scope) string { return textFor(cx, textSavedPromptTypeImage) }
+
+// SavedPromptTypeImage is the package's SavedPromptTypeImage in the language of msgs.
+func (msgs Messages) SavedPromptTypeImage() string { return msgs.text(textSavedPromptTypeImage) }
+
+// SavedPromptAddFiles says "Add files"
+// in the language the app shows under cx.
+func SavedPromptAddFiles(cx *core.Scope) string { return textFor(cx, textSavedPromptAddFiles) }
+
+// SavedPromptAddFiles is the package's SavedPromptAddFiles in the language of msgs.
+func (msgs Messages) SavedPromptAddFiles() string { return msgs.text(textSavedPromptAddFiles) }
+
+// SavedPromptAddPictures says "Add pictures"
+// in the language the app shows under cx.
+func SavedPromptAddPictures(cx *core.Scope) string { return textFor(cx, textSavedPromptAddPictures) }
+
+// SavedPromptAddPictures is the package's SavedPromptAddPictures in the language of msgs.
+func (msgs Messages) SavedPromptAddPictures() string { return msgs.text(textSavedPromptAddPictures) }
+
+// SavedPromptNotPicture says "{name} is not a picture"
+// in the language the app shows under cx.
+func SavedPromptNotPicture(cx *core.Scope, name string) string {
+	return For(cx).SavedPromptNotPicture(name)
+}
+
+// SavedPromptNotPicture is the package's SavedPromptNotPicture in the language of msgs.
+func (msgs Messages) SavedPromptNotPicture(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptNotPicture(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "savedPromptNotPicture", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SavedPromptNotPicture; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "savedPromptNotPicture", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SavedPromptNotPicture; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " is not a picture"
+		case "ja":
+			return name + " は画像ではありません"
+		case "zh-Hans":
+			return name + " 不是图片"
+		}
+	}
+}
+
+// SavedPromptNoPicture says "There is no picture in the clipboard"
+// in the language the app shows under cx.
+func SavedPromptNoPicture(cx *core.Scope) string { return textFor(cx, textSavedPromptNoPicture) }
+
+// SavedPromptNoPicture is the package's SavedPromptNoPicture in the language of msgs.
+func (msgs Messages) SavedPromptNoPicture() string { return msgs.text(textSavedPromptNoPicture) }
+
+// SavedPromptDefaultNone says "None"
+// in the language the app shows under cx.
+func SavedPromptDefaultNone(cx *core.Scope) string { return textFor(cx, textSavedPromptDefaultNone) }
+
+// SavedPromptDefaultNone is the package's SavedPromptDefaultNone in the language of msgs.
+func (msgs Messages) SavedPromptDefaultNone() string { return msgs.text(textSavedPromptDefaultNone) }
+
+// SavedPromptExport says "Save as file"
+// in the language the app shows under cx.
+func SavedPromptExport(cx *core.Scope) string { return textFor(cx, textSavedPromptExport) }
+
+// SavedPromptExport is the package's SavedPromptExport in the language of msgs.
+func (msgs Messages) SavedPromptExport() string { return msgs.text(textSavedPromptExport) }
+
+// SavedPromptImport says "Import"
+// in the language the app shows under cx.
+func SavedPromptImport(cx *core.Scope) string { return textFor(cx, textSavedPromptImport) }
+
+// SavedPromptImport is the package's SavedPromptImport in the language of msgs.
+func (msgs Messages) SavedPromptImport() string { return msgs.text(textSavedPromptImport) }
+
+// SavedPromptImported says "{count, plural, one {Imported # prompt} other {Imported # prompts}}"
+// in the language the app shows under cx.
+func SavedPromptImported(cx *core.Scope, count int) string { return For(cx).SavedPromptImported(count) }
+
+// SavedPromptImported is the package's SavedPromptImported in the language of msgs.
+func (msgs Messages) SavedPromptImported(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptImported(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "savedPromptImported", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SavedPromptImported; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "savedPromptImported", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SavedPromptImported; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Imported ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" prompt")
+			default:
+				b.WriteString("Imported ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" prompts")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のプロンプトを読み込みました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("已导入 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个提示词")
+			}
+			return b.String()
+		}
+	}
+}
+
+// SavedPromptImportFailed says "Nothing was imported: {error}"
+// in the language the app shows under cx.
+func SavedPromptImportFailed(cx *core.Scope, error_ string) string {
+	return For(cx).SavedPromptImportFailed(error_)
+}
+
+// SavedPromptImportFailed is the package's SavedPromptImportFailed in the language of msgs.
+func (msgs Messages) SavedPromptImportFailed(error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptImportFailed(error_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "savedPromptImportFailed", error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SavedPromptImportFailed; f != nil {
+					return f(error_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "savedPromptImportFailed", error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SavedPromptImportFailed; f != nil {
+					return f(error_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Nothing was imported: " + msgs.arg(error_)
+		case "ja":
+			return "読み込めませんでした: " + error_
+		case "zh-Hans":
+			return "没有导入：" + error_
+		}
+	}
+}
+
+// SavedPromptFileTooLarge says "{name} is larger than the {limit} of a prompt file"
+// in the language the app shows under cx.
+func SavedPromptFileTooLarge(cx *core.Scope, name string, limit string) string {
+	return For(cx).SavedPromptFileTooLarge(name, limit)
+}
+
+// SavedPromptFileTooLarge is the package's SavedPromptFileTooLarge in the language of msgs.
+func (msgs Messages) SavedPromptFileTooLarge(name string, limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptFileTooLarge(name, limit))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "savedPromptFileTooLarge", name, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SavedPromptFileTooLarge; f != nil {
+					return f(name, limit)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "savedPromptFileTooLarge", name, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SavedPromptFileTooLarge; f != nil {
+					return f(name, limit)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " is larger than the " + msgs.arg(limit) + " of a prompt file"
+		case "ja":
+			return name + " はプロンプトファイルの上限 " + limit + " を超えています"
+		case "zh-Hans":
+			return name + " 超过了提示词文件的上限 " + limit
+		}
+	}
+}
+
+// SavedPromptReplaceTitle says "{count, plural, one {Replace # prompt?} other {Replace # prompts?}}"
+// in the language the app shows under cx.
+func SavedPromptReplaceTitle(cx *core.Scope, count int) string {
+	return For(cx).SavedPromptReplaceTitle(count)
+}
+
+// SavedPromptReplaceTitle is the package's SavedPromptReplaceTitle in the language of msgs.
+func (msgs Messages) SavedPromptReplaceTitle(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptReplaceTitle(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "savedPromptReplaceTitle", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SavedPromptReplaceTitle; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "savedPromptReplaceTitle", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SavedPromptReplaceTitle; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Replace ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" prompt?")
+			default:
+				b.WriteString("Replace ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" prompts?")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のプロンプトを置き換えますか?")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("替换 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个提示词？")
+			}
+			return b.String()
+		}
+	}
+}
+
+// SavedPromptReplaceDetail says "This host already has {names}. The files take their place."
+// in the language the app shows under cx.
+func SavedPromptReplaceDetail(cx *core.Scope, names string) string {
+	return For(cx).SavedPromptReplaceDetail(names)
+}
+
+// SavedPromptReplaceDetail is the package's SavedPromptReplaceDetail in the language of msgs.
+func (msgs Messages) SavedPromptReplaceDetail(names string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptReplaceDetail(names))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "savedPromptReplaceDetail", names); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SavedPromptReplaceDetail; f != nil {
+					return f(names)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "savedPromptReplaceDetail", names); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SavedPromptReplaceDetail; f != nil {
+					return f(names)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This host already has " + msgs.arg(names) + ". The files take their place."
+		case "ja":
+			return "このホストには " + names + " がすでにあります。ファイルの内容に置き換わります。"
+		case "zh-Hans":
+			return "这台主机上已经有 " + names + "，导入的文件会替换它们。"
+		}
+	}
+}
+
+// SavedPromptReplace says "Replace"
+// in the language the app shows under cx.
+func SavedPromptReplace(cx *core.Scope) string { return textFor(cx, textSavedPromptReplace) }
+
+// SavedPromptReplace is the package's SavedPromptReplace in the language of msgs.
+func (msgs Messages) SavedPromptReplace() string { return msgs.text(textSavedPromptReplace) }
 
 // PromptLinkHiddenStripped says "{count, plural, one {Removed # hidden character from the linked prompt} other {Removed # hidden characters from the linked prompt}}"
 // in the language the app shows under cx.
