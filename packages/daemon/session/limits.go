@@ -240,11 +240,11 @@ func (m *Manager) turnLimitsReturned(sessionID, turnID string) {
 	}
 }
 
-// limitPaused reports whether the turn waits for the user (a permission, question or plan review), which does not count toward its wall time.
+// limitPaused reports whether the turn waits for the user (a permission, question or plan review) or for the check of its goal, which does not count toward its wall time.
 func limitPaused(la *liveSession) bool {
 	la.mu.Lock()
 	defer la.mu.Unlock()
-	return len(la.snap.PendingPermissions) > 0 || len(la.snap.PendingQuestions) > 0
+	return len(la.snap.PendingPermissions) > 0 || len(la.snap.PendingQuestions) > 0 || la.goal.stopCheck != nil
 }
 
 // runTurnTimeLimit counts a turn's running time slice by slice, like the stall watchdog, so paused and slept slices do not count; it warns once at LimitWarnPercent and stops the turn at its limit.

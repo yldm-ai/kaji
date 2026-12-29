@@ -482,6 +482,7 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 		m.addScalar(10, g.TokensUsed != 0)
 		m.addScalar(10, g.DurationMs != 0)
 		m.addStr(6, g.Reason, false)
+		m.addStr(5, g.Check, false)
 	}
 	if ar := item.AutoReview; ar != nil {
 		m.hasComplex = true

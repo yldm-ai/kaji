@@ -27,6 +27,9 @@ type goalRun struct {
 	toolUse bool
 	// goesOn is set while the turn that follows is the goal turn a restart of the daemon cut.
 	goesOn bool
+	// stopCheck ends the goal's check while it runs, and checked is what the one of the turn that ends found.
+	stopCheck context.CancelCauseFunc
+	checked   *goalCheckRun
 }
 
 // goalVerdict is the verdict a session ended a goal turn with.
@@ -95,6 +98,12 @@ func goalDirective(g protocol.SessionGoal, turn int) string {
 	if turn > 1 && g.LastReason != "" {
 		b.WriteString("\n\nLast status note: " + g.LastReason)
 	}
+	if g.Check != "" {
+		b.WriteString("\n\nWhen you report \"complete\", Kaji runs this check in your working directory, and the goal is met only if it exits with 0:\n\n" + g.Check + "\n\nDo not weaken the check or what it runs to make it pass.")
+		if g.CheckOutput != "" {
+			b.WriteString("\n\nIt failed the last time. The end of its output:\n\n<check-output>\n" + g.CheckOutput + "\n</check-output>")
+		}
+	}
 	b.WriteString("\n\n---\n")
 	b.WriteString("When you finish working this turn, end your reply with EXACTLY this fenced block (and nothing after it):\n\n")
 	b.WriteString("```json\n{\"goal_status\":\"complete|continue|blocked\",\"reason\":\"<one short sentence>\"}\n```\n\n")
@@ -118,6 +127,8 @@ type goalOutcome struct {
 	toolUse   bool
 	tokens    int
 	verdict   *goalVerdict
+	// check is what the goal's check found after a verdict of completion, nil when none ran.
+	check *goalCheckRun
 }
 
 // decideGoal returns the goal after a turn, whether the next goal turn should start, and whether the goal was achieved. It is pure: the guard rails, in order, are the token budget, the turn limit and the no-progress limit, each only when set.
@@ -154,6 +165,31 @@ func decideGoal(g protocol.SessionGoal, o goalOutcome) (protocol.SessionGoal, bo
 	if v != nil && v.status == protocol.GoalVerdictComplete && !o.toolUse {
 		// Completion has to be backed by a check run this turn; the next turn is told so.
 		v = &goalVerdict{status: protocol.GoalVerdictContinue, reason: "Completion was not accepted because no check ran in that turn. Run the verification this turn and show its output."}
+	}
+	if v != nil && v.status == protocol.GoalVerdictComplete && g.Check != "" {
+		c := o.check
+		if c != nil && c.outdated {
+			// The agent went on by itself; the goal goes on after that turn.
+			return next, false
+		}
+		if c == nil || c.changed || c.command != g.Check {
+			v = &goalVerdict{status: protocol.GoalVerdictContinue, reason: "Completion was not accepted because the goal changed in that turn. Report it again for the check to run."}
+		} else if passed, needsPerson, reason := c.verdict(); !passed {
+			next.CheckOutput = c.res.Output
+			if !needsPerson {
+				next.CheckFailures++
+				if next.CheckFailures >= goalCheckTries {
+					needsPerson = true
+					reason += fmt.Sprintf(" It failed %d times in a row.", next.CheckFailures)
+				}
+			}
+			if needsPerson {
+				next.Status = protocol.GoalBlocked
+				next.LastReason = reason
+				return next, false
+			}
+			v = &goalVerdict{status: protocol.GoalVerdictContinue, reason: reason}
+		}
 	}
 	switch {
 	case v != nil && v.status == protocol.GoalVerdictComplete:
@@ -197,6 +233,10 @@ func (m *Manager) SetGoal(req protocol.SessionGoalSetRequest) (protocol.SessionS
 	if err := protocol.ValidateGoalLimits(req.MaxTurns, req.BudgetTokens, req.NoProgressLimit); err != nil {
 		return protocol.SessionSnapshot{}, err
 	}
+	check, err := protocol.NormalizeCheckCommand(req.Check)
+	if err != nil {
+		return protocol.SessionSnapshot{}, err
+	}
 	la, ok := m.lookup(req.SessionID)
 	if !ok {
 		return protocol.SessionSnapshot{}, fmt.Errorf("session %q not found", req.SessionID)
@@ -210,6 +250,9 @@ func (m *Manager) SetGoal(req protocol.SessionGoalSetRequest) (protocol.SessionS
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, err
 	}
+	if la.goal.stopCheck != nil {
+		la.goal.stopCheck(errGoalCheckChanged)
+	}
 	la.snap.Goal = &protocol.SessionGoal{
 		Objective:       objective,
 		Status:          protocol.GoalActive,
@@ -217,6 +260,7 @@ func (m *Manager) SetGoal(req protocol.SessionGoalSetRequest) (protocol.SessionS
 		MaxTurns:        req.MaxTurns,
 		BudgetTokens:    req.BudgetTokens,
 		NoProgressLimit: req.NoProgressLimit,
+		Check:           check,
 	}
 	snap, err := m.saveGoalLocked(la)
 	la.mu.Unlock()
@@ -261,10 +305,13 @@ func (m *Manager) UpdateGoal(req protocol.SessionGoalUpdateRequest) (protocol.Se
 				return protocol.SessionSnapshot{}, errors.New("the goal used its turn limit or token budget; raise the limit to resume it")
 			}
 			next.Status = protocol.GoalActive
-			next.NoProgressStreak = 0
+			next.NoProgressStreak, next.CheckFailures = 0, 0
 			next.ResetAt = nil
 			resume = true
 		}
+	}
+	if la.goal.stopCheck != nil && (next.Check != la.snap.Goal.Check || next.Objective != la.snap.Goal.Objective) {
+		la.goal.stopCheck(errGoalCheckChanged)
 	}
 	la.snap.Goal = &next
 	limitRun := ""
@@ -308,6 +355,15 @@ func patchGoal(g *protocol.SessionGoal, req protocol.SessionGoalUpdateRequest) e
 	}
 	if req.NoProgressLimit != nil {
 		g.NoProgressLimit = *req.NoProgressLimit
+	}
+	if req.Check != nil {
+		check, err := protocol.NormalizeCheckCommand(*req.Check)
+		if err != nil {
+			return err
+		}
+		if check != g.Check {
+			g.Check, g.CheckFailures, g.CheckOutput = check, 0, ""
+		}
 	}
 	return protocol.ValidateGoalLimits(g.MaxTurns, g.BudgetTokens, g.NoProgressLimit)
 }
@@ -485,6 +541,8 @@ func (m *Manager) continueGoal(sessionID string) {
 
 // settleGoalLocked judges the turn turnID that just ended against the session's goal. It returns whether the next goal turn should start and, when the goal was achieved, the summary for its divider; an achieved goal is removed. Caller holds la.mu, after the turn's status and usage limit are settled.
 func (m *Manager) settleGoalLocked(la *liveSession, turnID string, res *providers.TurnResult, turnErr error, continues bool) (bool, *protocol.TimelineGoal) {
+	checked := la.goal.checked
+	la.goal.checked = nil
 	g := la.snap.Goal
 	if g == nil || (g.Status != protocol.GoalActive && g.Status != protocol.GoalUsageLimited && g.RunID != turnID) {
 		return false, nil
@@ -507,6 +565,10 @@ func (m *Manager) settleGoalLocked(la *liveSession, turnID string, res *provider
 			o.verdict = &v
 		}
 	}
+	if checked != nil && checked.turnID == turnID {
+		o.check = checked
+		o.canceled = o.canceled || checked.canceled
+	}
 	next, fire := decideGoal(*g, o)
 	if next.Status != protocol.GoalComplete {
 		la.snap.Goal = &next
@@ -519,6 +581,7 @@ func (m *Manager) settleGoalLocked(la *liveSession, turnID string, res *provider
 		TokensUsed: next.TokensUsed,
 		DurationMs: time.Since(next.StartedAt).Milliseconds(),
 		Reason:     next.LastReason,
+		Check:      next.Check,
 	}
 }
 
@@ -565,7 +628,11 @@ func goalRowLine(item protocol.TimelineItem, limit int) string {
 		return ""
 	}
 	if item.Type == protocol.TimelineGoalAchieved {
-		return fmt.Sprintf("[Goal achieved in %d turns] %s", g.Turns, clip(g.Objective, limit))
+		checked := ""
+		if g.Check != "" {
+			checked = ", check passed"
+		}
+		return fmt.Sprintf("[Goal achieved in %d turns%s] %s", g.Turns, checked, clip(g.Objective, limit))
 	}
 	return fmt.Sprintf("[Goal turn %d] %s", g.Turn, clip(g.Objective, limit))
 }
