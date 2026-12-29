@@ -174,3 +174,20 @@ func TestTabletWithAKeyboardLearnsTheNewKeys(t *testing.T) {
 		}
 	}
 }
+
+// Another computer's pages start at their top and without the focus of the last one's.
+func TestAnotherComputerHasPagesOfItsOwn(t *testing.T) {
+	app, s := startRoot(t, nsgotest.Size(1024, 768), nsgotest.Idiom(core.IdiomTablet))
+	app.WaitFor("id:tabbar", 3*time.Second)
+	app.Post(func() {
+		s.Hosts.Set([]state.HostEntry{{ID: "a", URL: "ws://127.0.0.1:1"}, {ID: "b", URL: "ws://127.0.0.1:1"}})
+		s.ActiveHostID.Set("a")
+	})
+	app.Settle()
+	first := app.Find("id:tabbar").ID
+	app.Post(func() { s.ActiveHostID.Set("b") })
+	app.Settle()
+	if app.Find("id:tabbar").ID == first {
+		t.Error("the other computer's tabs took over the views of the last one's")
+	}
+}

@@ -242,6 +242,28 @@ func AcceptDeployGoesOn(t *testing.T) {
 	a.WaitFor("text:traffic goes to the new container", 3*time.Second)
 }
 
+// AcceptDeployFocus leaves the focus on a target and goes to another workspace, which has a target of the same name. Enter picks nothing there.
+func AcceptDeployFocus(t *testing.T) {
+	a := startDeployApp(t, newDeployTarget(), []string{deployFile, deployFile})
+	show := func(id string) {
+		a.Post(func() { a.st.OpenWorkspacePane(id, state.PaneDeploy) })
+		a.Settle()
+		a.WaitFor("id:deploy-target-production", 10*time.Second)
+	}
+	show(a.ids[1])
+	show(a.ids[0])
+	a.Focus("id:deploy-target-production")
+	show(a.ids[1])
+	if a.Find("id:deploy-target-production").Focused {
+		t.Error("the other workspace's target has the focus of the first one's")
+	}
+	a.Key("enter")
+	a.Settle()
+	if a.Exists("id:deployview") {
+		t.Error("Enter picked a target of the other workspace")
+	}
+}
+
 // AcceptDeployFound opens the Deploy tab while a deploy runs that this app did not start, as after a restart of the app. The tab shows how far it is, to its end or to a stop.
 func AcceptDeployFound(t *testing.T) {
 	found := func(t *testing.T) (*deployApp, *heldApply) {

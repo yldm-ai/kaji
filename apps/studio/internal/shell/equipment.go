@@ -3,6 +3,7 @@ package shell
 import (
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -214,7 +215,7 @@ func (j *journey) equipmentMenu(cx *core.Scope) core.Node {
 						}},
 					}})
 				}
-				return core.Scroll{TestID: "gear-items", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap}, Children: cards}}}
+				return core.Scroll{TestID: "gear-items-" + strconv.Itoa(e.page.Get()), Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap}, Children: cards}}}
 			}),
 			core.Show{When: tallEnough.Get, Then: func(cx *core.Scope) core.Node { return j.nextGuide(cx, "gear-quest") }},
 		}}},

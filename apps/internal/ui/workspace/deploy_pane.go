@@ -20,8 +20,11 @@ import (
 func DeployPane(cx *core.Scope, app *state.AppState) core.Node {
 	place := core.NewMemo(cx, app.Deploys.Place)
 	return core.View{TestID: "pane-deploy", Style: ui.FillRest, Children: []core.Node{
-		// Another workspace has another project file, and nothing of the last one may show for it.
-		core.Dynamic(func(cx *core.Scope) core.Node { return deployPlace(cx, app, place.Get()) }),
+		// Another workspace has another project file, and nothing of the last one may show for it, nor may its focus stay on a button that deploys.
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			at := place.Get()
+			return core.View{TestID: "deploy-of-" + at.HostID + "/" + at.WorkspaceID, Style: ui.FillRest, Children: []core.Node{deployPlace(cx, app, at)}}
+		}),
 	}}
 }
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fakehost"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -56,13 +57,16 @@ func startControlDesk(t *testing.T, refused string) (*fakehost.App, *ControlDesk
 		})
 		return core.Dynamic(func(cx *core.Scope) core.Node {
 			for _, e := range d.Roster() {
+				if e.ID == d.Deps.SelectedID.Get() && len(e.Permissions) > 0 {
+					return d.Permission(cx, e)
+				}
 				if e.ID == d.Deps.SelectedID.Get() && len(e.Questions) > 0 {
 					return d.Question(cx, e)
 				}
 			}
 			return core.View{}
 		})
-	})
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	r.WaitUntil(10*time.Second, func() bool {
 		return game.Ready.GetUntracked() && game.StaffRead.GetUntracked() && len(r.State.Bots.Bots.GetUntracked()) == len(bots)
 	})
@@ -185,6 +189,49 @@ func TestEveryQuestionIsAnswered(t *testing.T) {
 	if err := json.Unmarshal(r.Host.Got(protocol.MsgSessionQuestionAnswerReq)[0], &got); err != nil || got.SessionID != emp.SessionID || got.Answers["Color"] != "Blue" || got.Answers["Day"] != "Fri" {
 		t.Errorf("sent %+v, %v", got, err)
 	}
+}
+
+// TestASecondEnterAnswersOnlyOneRequest keeps pressing Enter on the button that answered, long after the next request took its place.
+func TestASecondEnterAnswersOnlyOneRequest(t *testing.T) {
+	enterTwice := func(r *fakehost.App, button string) {
+		r.Focus(button)
+		r.Key("enter")
+		r.Settle()
+		r.Advance(state.CardGuard)
+		r.Key("enter")
+		r.Settle()
+	}
+	for _, button := range []string{"allow", "always", "deny"} {
+		t.Run(button, func(t *testing.T) {
+			r, d := startControlDesk(t, "")
+			r.State.Sessions.Set([]protocol.SessionSnapshot{{ID: "s1", Title: "Ada's work", Provider: "codex", UpdatedAt: time.Now(), PendingPermissions: []protocol.SessionPermissionRequest{
+				{ID: "p1", SessionID: "s1", ToolName: "Bash", Command: "ls"}, {ID: "p2", SessionID: "s1", ToolName: "Bash", Command: "rm -r build"},
+			}}})
+			i := slices.IndexFunc(d.Roster(), func(e ControlEmployee) bool { return e.SessionID == "s1" })
+			d.SelectEmployee(d.Roster()[i])
+			r.WaitFor("text:ls", 5*time.Second)
+			r.Advance(state.CardGuard)
+			enterTwice(r, "id:studio-ctrl-perm-"+button)
+			r.WaitFor("text:rm -r build", 5*time.Second)
+			r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgPermissionRespReq)) > 0 })
+			got := r.Host.Got(protocol.MsgPermissionRespReq)
+			var req protocol.PermissionResponseRequest
+			if err := json.Unmarshal(got[0], &req); err != nil || len(got) != 1 || req.PermissionID != "p1" {
+				t.Errorf("%d answers went out, the first %+v, %v", len(got), req, err)
+			}
+		})
+	}
+	t.Run("question", func(t *testing.T) {
+		r, _, _ := startAskedEmployee(t, []protocol.SessionQuestionItem{
+			{Header: "Color", Question: "Which color?", Options: options("Red", "Blue")},
+			{Header: "Day", Question: "Which day?", Options: options("Mon", "Tue")},
+		}, false)
+		enterTwice(r, "id:studio-ctrl-qopt-1")
+		r.WaitFor("text:Which day?", 5*time.Second)
+		if n := len(r.Host.Got(protocol.MsgSessionQuestionAnswerReq)); n != 0 {
+			t.Errorf("a second Enter answered the second question as well")
+		}
+	})
 }
 
 // TestRefusedReplyStays writes an answer that the host does not take, and then chooses the same employee again.

@@ -21,4 +21,5 @@ Kaji followed NSGo's nightlies. Release 0.8.0 was cut from a branch, so it lacks
 ## Consequences
 
 - Two tests stay red until 0.8.1, as what they check is broken in the release: `TestDesktopFindInMarkdown` (the search in a rendered document does not count matches outside the window) and `TestLinkedPictureSize` (a wide picture inside a line of text is not made to fit).
+- The `.deb` has no AppArmor profile again, which web views need on Ubuntu 24.04 and later.
 - The next upgrade looks at agio's main first: once it has `ApproveTool`, the pin goes.

@@ -28,6 +28,7 @@ func TestKajiAcceptMobileI18nDesktop(t *testing.T)      { acceptance.AcceptMobil
 func TestKajiAcceptDeploy(t *testing.T)                 { acceptance.AcceptDeploy(t) }
 func TestKajiAcceptDeployGoesOn(t *testing.T)           { acceptance.AcceptDeployGoesOn(t) }
 func TestKajiAcceptDeployFound(t *testing.T)            { acceptance.AcceptDeployFound(t) }
+func TestKajiAcceptDeployFocus(t *testing.T)            { acceptance.AcceptDeployFocus(t) }
 func TestKajiAcceptDeployStops(t *testing.T)            { acceptance.AcceptDeployStops(t) }
 func TestKajiAcceptDeployTakeOver(t *testing.T)         { acceptance.AcceptDeployTakeOver(t) }
 func TestKajiAcceptDeployFile(t *testing.T)             { acceptance.AcceptDeployFile(t) }

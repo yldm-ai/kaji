@@ -116,7 +116,8 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 		p.Children = []core.Node{page(cx, app, company, r)}
 		return p
 	})
-	return core.View{Style: phone.Fill, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
+	// Named by the computer, so that another one's pages start at their top and with nothing focused.
+	return core.View{TestID: "phone-host-" + core.Untracked(cx, app.ActiveHostID.Get), Style: phone.Fill, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
 		core.View{Style: phone.Fill.Merge(core.Style{Direction: core.Row}), Children: []core.Node{
 			core.Show{When: columns, Then: func(cx *core.Scope) core.Node {
 				window := func() core.Points { return cx.Env().Window().Width }

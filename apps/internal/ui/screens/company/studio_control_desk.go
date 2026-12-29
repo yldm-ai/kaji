@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -339,7 +340,7 @@ func (d *ControlDesk) Permission(cx *core.Scope, emp ControlEmployee) core.Node 
 			Children: []core.Node{theme.Icon(lucide.Ban, 13, func() core.Color { return core.RGB(0xff8e85) }), theme.Textf(func() string { return locales.PermissionDeny(cx) }, 11.5, ui.Semibold, func() core.Color { return core.RGB(0xff8e85) })},
 		},
 	}})
-	return core.View{
+	return controlCard("studio-ctrl-perm-card", perm.ID, core.View{
 		TestID: "studio-ctrl-perm-card",
 		Style: core.Style{
 			Gap:          6,
@@ -350,7 +351,12 @@ func (d *ControlDesk) Permission(cx *core.Scope, emp ControlEmployee) core.Node 
 			BorderColor:  core.RGBA(0xffb648, .42),
 		},
 		Children: permKids,
-	}
+	})
+}
+
+// controlCard names a card after what it asks for: the next request takes its place, and the focus on a button of the last one must not stay on the same button of this one, where a second Enter would answer it.
+func controlCard(kind, asked string, card core.View) core.Node {
+	return core.View{TestID: kind + "-" + asked, Children: []core.Node{card}}
 }
 
 // question answers the employee's first pending request or plan in place, one question of it after the other, nil when none waits.
@@ -455,7 +461,7 @@ func (d *ControlDesk) Question(cx *core.Scope, emp ControlEmployee) core.Node {
 			motion.Button{TestID: "studio-ctrl-reply-send", LabelFunc: func() string { return locales.StudioControlReply(cx) }, OnPress: guarded(submitReply), Style: core.Style{Height: core.Pt(32), Padding: core.Symmetric(0, 10), CornerRadius: 9, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: CtrlGold()}, Children: []core.Node{theme.Textf(func() string { return locales.StudioControlReply(cx) }, 11.5, ui.Semibold, func() core.Color { return core.RGB(0x0b1a31) })}},
 		}})
 	}
-	return core.View{
+	return controlCard("studio-ctrl-question-card", q.ID+"-"+strconv.Itoa(replies.given), core.View{
 		TestID: "studio-ctrl-question-card",
 		Style: core.Style{
 			Gap:          6,
@@ -466,7 +472,7 @@ func (d *ControlDesk) Question(cx *core.Scope, emp ControlEmployee) core.Node {
 			BorderColor:  core.RGBA(0xb995ff, .42),
 		},
 		Children: qKids,
-	}
+	})
 }
 
 // command is the direct command and steer input.
