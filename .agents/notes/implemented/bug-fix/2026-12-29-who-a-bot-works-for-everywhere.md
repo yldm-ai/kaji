@@ -12,7 +12,7 @@ Alma had the same confusion of two permissions in its `/continue` and wrote it d
 
 - A rule under Who can ask that names somebody who can be alone with the bot has a reach: `all` or `chat`. With `chat` the session of that person is marked and held exactly as one of a group: the project of the chat or the bot's own folder, and only the tools in `groupChatTools`. With `all` it works as before. In a group nobody has more than the group.
 - The first person of a bot gets `all`, everybody after gets `chat`. The first one is nearly always the owner, who has just made the bot in Telegram and lets themself in. The switch beside each person shows and changes it, and `kaji bots access add --reach` says it in the terminal. The first is counted over all services of a bot, so a colleague who is the first one in Discord does not count as the owner.
-- **Nobody moves up.** The reach is saved with the rule and never worked out from the order. `Bot.HadPerson` keeps that a bot had its first person, also after every rule is gone, so removing that rule or adding it again gives nobody everything: the owner turns the switch on. A rule that is saved with another name starts in its chat. A rule for everybody never has the reach, and a chat of a plugin gets it only by the switch, as the plugin alone says who writes there.
+- **Nobody moves up.** The reach is saved with the rule and never worked out from the order. `Bot.HadPerson` keeps that a bot had its first person, also after every rule is gone, so removing that rule or adding it again gives nobody everything: the owner turns the switch on. A rule for everybody never has the reach, and a chat of a plugin gets it only by the switch, as the plugin alone says who writes there.
 - Rules from before get their reach once when the daemon starts. The only person of a bot keeps everything. Of several, the oldest keeps it if they may also decide in the chat, which only an owner does for themself; otherwise nobody does until the switch is on.
 - The mark is set again with each message, so a change counts from the next message on, also in a conversation that is open.
 - The same counts for direct messages of the Slack app. A rule for everybody never reaches everything.
@@ -36,7 +36,7 @@ The second half of Alma's postmortem was a local port that trusted whoever reach
 
 ## Verification
 
-- `packages/daemon/bots/reach_test.go` has two people write to a bot alone through the local server that answers as Telegram, and to the Slack app: workers in another project, the alert, `/threads` and `/continue` with the other's conversation, and the switch while a conversation is open. It also settles rules from before, removes the first person, lets others in after them, and gives a rule another name.
+- `packages/daemon/bots/reach_test.go` has two people write to a bot alone through the local server that answers as Telegram, and to the Slack app: workers in another project, the alert, `/threads` and `/continue` with the other's conversation, and the switch while a conversation is open. It also settles rules from before, removes the first person, and lets others in after them.
 - `TestLocalAddressesNeedTheirCredential` calls each address of a started agent without a credential and with that of another session.
 - `TestWorkerSocketIsForItsUser` looks at the mode of a terminal's socket under an open umask.
 - `TestKajiAcceptBots` turns the switch on for a second person.

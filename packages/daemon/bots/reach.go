@@ -3,6 +3,7 @@
 package bots
 
 import (
+	"cmp"
 	"errors"
 	"log/slog"
 	"slices"
@@ -43,23 +44,14 @@ func (s *Service) settleReach(rule *protocol.BotAccessRule) error {
 	if err != nil {
 		return err
 	}
-	handedOn := false
 	for _, r := range rules {
 		if r.Source == rule.Source && strings.EqualFold(strings.TrimSpace(r.Principal), strings.TrimSpace(rule.Principal)) {
-			if rule.Reach == "" {
-				rule.Reach = r.Reach
-			}
-		} else if r.ID == rule.ID {
-			handedOn = true
+			rule.Reach = cmp.Or(rule.Reach, r.Reach)
 		}
 	}
 	first := false
 	if _, _, err := s.deps.Store.UpdateBot(rule.BotID, func(b *protocol.Bot) { first, b.HadPerson = !b.HadPerson, true }); err != nil {
 		return err
-	}
-	if handedOn {
-		// The rule names somebody else now, who does not take over what the one before was given.
-		rule.Reach = protocol.BotReachChat
 	}
 	if rule.Reach == "" {
 		rule.Reach = protocol.BotReachChat

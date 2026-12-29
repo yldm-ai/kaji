@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 
@@ -179,20 +178,15 @@ func TestReachOfRules(t *testing.T) {
 		}
 	}
 	check(bots[3], map[string]protocol.BotReach{"d1": "", "d4": all, "d3": chat})
-	// A rule that gets another name is one of another person.
-	if err := add(bots[3], protocol.BotAccessRule{ID: "d4", Source: telegram, Principal: "8", Reach: all}); err != nil {
-		t.Fatal(err)
-	}
-	if rules, err := f.svc.ListAccessRules(bots[3].ID); err != nil || slices.ContainsFunc(rules, func(r protocol.BotAccessRule) bool { return r.Principal == "8" && r.Reach != chat }) {
-		t.Errorf("the rule handed on = %+v, %v", rules, err)
+	// Another person does not get in with the rule of the first one.
+	if err := add(bots[3], protocol.BotAccessRule{ID: "d4", Source: telegram, Principal: "8"}); err == nil {
+		t.Error("a rule was handed on to somebody else")
 	}
 	remove("d4")
 	if err := add(bots[3], protocol.BotAccessRule{ID: "d5", Source: telegram, Principal: "7"}); err != nil {
 		t.Fatal(err)
 	}
-	if rules, err := f.svc.ListAccessRules(bots[3].ID); err != nil || slices.ContainsFunc(rules, func(r protocol.BotAccessRule) bool { return r.ID == "d5" && r.Reach != chat }) {
-		t.Errorf("let in again = %+v, %v", rules, err)
-	}
+	check(bots[3], map[string]protocol.BotReach{"d1": "", "d3": chat, "d5": chat})
 	for _, r := range []protocol.BotAccessRule{
 		{Source: telegram, Principal: "*", Reach: all},
 		{Source: protocol.BotConnectorGitHub, Principal: "maya", Reach: all},
