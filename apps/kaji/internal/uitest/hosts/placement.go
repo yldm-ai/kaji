@@ -135,8 +135,10 @@ func PhoneSendsToAChosenComputer(t *testing.T) {
 	// What says where the last task went leaves the choice of the next computer free.
 	apart := func(id string) {
 		t.Helper()
+		// It slides in, and only its place at rest counts.
+		app.WaitFor("id:home-placed", 5*time.Second)
 		app.Settle()
-		notice, choice := app.WaitFor("id:home-placed", 5*time.Second).WindowFrame(), app.Find(id).WindowFrame()
+		notice, choice := app.Find("id:home-placed").WindowFrame(), app.Find(id).WindowFrame()
 		if notice.Origin.Y < choice.Origin.Y+choice.Size.Height && choice.Origin.Y < notice.Origin.Y+notice.Size.Height {
 			t.Errorf("the notice at %v covers %s at %v", notice, id, choice)
 		}
