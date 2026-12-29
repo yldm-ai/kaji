@@ -105,7 +105,7 @@ func companyOperations(cx *core.Scope, game *state.StudioState, roomName func(st
 				q = strings.ToLower(strings.TrimSpace(query.Get()))
 			}
 			for i, f := range entries {
-				room := roomName(f.Room, 0)
+				room := companydata.FindingRoom(cx, f, find, roomName)
 				if q != "" && !strings.Contains(strings.ToLower(f.Title+" "+f.Detail+" "+room+" "+f.Lead), q) {
 					continue
 				}

@@ -435,11 +435,6 @@ func capRendered(snapshot string, alreadyTruncated bool) (string, bool) {
 	return capped + "\n" + truncationMarker, true
 }
 
-func jsonString(s string) string {
-	b, _ := jsonv2.Marshal(s, snapshotJSONMarshalOpts)
-	return string(b)
-}
-
 // RefStore keeps the refs of each tab's latest snapshot.
 type RefStore struct {
 	mu   sync.Mutex
@@ -471,6 +466,26 @@ func (s *RefStore) ResolveExpression(browserID, ref string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	fpJSON, _ := jsonv2.Marshal(fp, snapshotJSONMarshalOpts)
-	return fmt.Sprintf("(() => { const rt = window.%s; if (!rt) return null; const r = rt.resolve(%s, %s); return r && r.ok ? r.element : null; })()", runtimeGlobal, jsonString(ref), fpJSON), true
+	qb := jsonQuotePool.Get().(*jsonQuoteBuf)
+	defer func() {
+		qb.buf.Reset()
+		jsonQuotePool.Put(qb)
+	}()
+	var b strings.Builder
+	b.Grow(len(runtimeGlobal) + len(ref) + len(fp.Role) + len(fp.Name) + len(fp.TagName) + len(fp.Type) + len(fp.AriaLabel) + 192)
+	b.WriteString("(() => { const rt = window.")
+	b.WriteString(runtimeGlobal)
+	b.WriteString("; if (!rt) return null; const r = rt.resolve(")
+	writeJSONString(&b, qb, ref)
+	b.WriteString(", ")
+	qb.buf.Reset()
+	qb.enc.Reset(&qb.buf, snapshotJSONMarshalOpts)
+	_ = jsonv2.MarshalEncode(qb.enc, &fp)
+	out := qb.buf.Bytes()
+	if len(out) > 0 && out[len(out)-1] == '\n' {
+		out = out[:len(out)-1]
+	}
+	b.Write(out)
+	b.WriteString("); return r && r.ok ? r.element : null; })()")
+	return b.String(), true
 }

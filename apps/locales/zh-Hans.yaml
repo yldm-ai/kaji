@@ -7371,6 +7371,8 @@ browserForwardDenied:
   message: "此设备无权打开在 {host} 上运行的页面。要允许，请在 {host} 上以“{role}”权限重新配对。"
 browserForwardFailed:
   message: "无法打开 {host} 的端口 {port}：{error}"
+browserProxyFailed:
+  message: "无法经由 {host} 加载页面：{error}"
 voiceSTTEndpoint:
   message: 语音转文字接口地址
 voiceTTSEndpoint:

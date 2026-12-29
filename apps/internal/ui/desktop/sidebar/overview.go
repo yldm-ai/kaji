@@ -616,7 +616,7 @@ func (p overviewParts) line(cx *core.Scope, prefix string, item func() overviewR
 					return r.hostName + " · " + age
 				}
 				return r.hostName + age
-			}, MaxLines: 1, Style: core.Style{FontSize: 12, MaxWidth: core.Pct(45), FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(p.colors.Muted)},
+			}, MaxLines: 1, Style: core.Style{FontSize: 12, MaxWidth: core.Pct(45), FlexShrink: core.NoShrink}, StyleFunc: theme.Colored(p.colors.Muted)},
 		}}
 }
 

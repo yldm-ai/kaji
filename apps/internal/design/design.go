@@ -4,7 +4,6 @@ package design
 import (
 	"crypto/rand"
 	_ "embed"
-	"fmt"
 	"path"
 	"strconv"
 	"strings"
@@ -302,6 +301,16 @@ func ConceptHint(name string) string { return conceptHint + name }
 // ConceptOf returns the concept an element hint names.
 func ConceptOf(hint string) (string, bool) { return strings.CutPrefix(hint, conceptHint) }
 
+const (
+	handoffPrefix = "Implement the design in "
+	handoffSuffix = " in this project using its existing stack, components and conventions. Treat the HTML as visual reference only. Preserve responsive behavior, accessibility and interactions. Leave the design file intact and run the relevant checks."
+)
+
 func Handoff(source string) string {
-	return fmt.Sprintf("Implement the design in %q in this project using its existing stack, components and conventions. Treat the HTML as visual reference only. Preserve responsive behavior, accessibility and interactions. Leave the design file intact and run the relevant checks.", source)
+	var b strings.Builder
+	b.Grow(len(handoffPrefix) + len(source) + 2 + len(handoffSuffix))
+	b.WriteString(handoffPrefix)
+	writeQuoted(&b, source)
+	b.WriteString(handoffSuffix)
+	return b.String()
 }

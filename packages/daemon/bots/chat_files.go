@@ -293,7 +293,7 @@ func (s *Service) readUpload(a protocol.SessionSnapshot, name string) (chatapp.U
 	if len(data) == 0 {
 		return chatapp.Upload{}, errors.New("the file is empty")
 	}
-	if text := string(data); utf8.Valid(data) && s.withoutSecrets(a, text) != text {
+	if s.holdsSecret(a, data) {
 		return chatapp.Upload{}, errors.New("the file holds a saved secret")
 	}
 	return chatapp.Upload{Name: filepath.Base(name), Data: maskedFile(data)}, nil

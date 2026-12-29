@@ -5,7 +5,6 @@ package rollout
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -85,7 +85,7 @@ func (c *CloudNodes) Merge(ctx context.Context, hosts []protocol.ConnectedHost, 
 		err = devrelease.WriteJSON(path, nodes)
 	} else {
 		data, readErr := os.ReadFile(path)
-		if readErr != nil || json.Unmarshal(data, &nodes) != nil {
+		if readErr != nil || jsonv2.Unmarshal(data, &nodes, rolloutJSONUnmarshalOpts) != nil {
 			c.Log("the cloud nodes of %s are not known: %v", hosts[i].Name, err)
 			return hosts
 		}
@@ -124,7 +124,7 @@ func (c *CloudNodes) fetch(ctx context.Context, control protocol.ConnectedHost) 
 		return nil, err
 	}
 	var nodes []CloudNode
-	if err := json.Unmarshal(out, &nodes); err != nil || nodes == nil {
+	if err := jsonv2.Unmarshal(out, &nodes, rolloutJSONUnmarshalOpts); err != nil || nodes == nil {
 		return nil, errors.New("its answer is no list of cloud nodes")
 	}
 	for _, n := range nodes {

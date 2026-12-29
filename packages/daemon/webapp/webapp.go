@@ -6,7 +6,6 @@ package webapp
 import (
 	"archive/zip"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/webui"
@@ -123,12 +124,17 @@ func (a *App) problem(state string, err error) {
 
 func (a *App) record() string { return filepath.Join(a.dir, "installed.json") }
 
+var webappJSONUnmarshalOpts = jsonv2.JoinOptions(
+	jsonv1.DefaultOptionsV1(),
+	jsonv1.ReportErrorsWithLegacySemantics(false),
+)
+
 // load serves what an earlier daemon fetched, when this one still speaks its protocol.
 func (a *App) load() installed {
 	a.set(nil, protocol.WebUIStatus{State: protocol.WebUIFetching})
 	var have installed
 	data, err := os.ReadFile(a.record())
-	if err != nil || json.Unmarshal(data, &have) != nil || !filepath.IsLocal(have.Folder) || !backendrelease.WebFits(have.Protocol) {
+	if err != nil || jsonv2.Unmarshal(data, &have, webappJSONUnmarshalOpts) != nil || !filepath.IsLocal(have.Folder) || !backendrelease.WebFits(have.Protocol) {
 		return installed{}
 	}
 	if err := a.serve(have); err != nil {

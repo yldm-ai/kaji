@@ -168,3 +168,27 @@ func TestOverviewSaysWhatItWaitsFor(t *testing.T) {
 		}
 	}
 }
+
+// A long title gives way to the time at the end of its row, which would be cut to dots otherwise.
+func TestOverviewKeepsTheTimeOfALongTitle(t *testing.T) {
+	projects, rows, sessions := seedSidebarBenchData(1, 2)
+	began := time.Now().Add(-90 * time.Second)
+	for i, title := range []string{"Short", "Follow the build log and report failures as long as the build runs"} {
+		sessions[i].Title, sessions[i].Status, sessions[i].TurnStartedAt = title, protocol.SessionStatusRunning, &began
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Projects.Set(projects)
+		s.Workspaces.Set(rows)
+		s.Sessions.Set(sessions[:2])
+		return View{App: s}
+	}, nsgotest.Size(310, 830), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	app.Settle()
+	width := func(i int) any {
+		return app.Find("id:overview-running-" + sessions[i].ID + " >> text:1m").Bounds().Size.Width
+	}
+	if short, long := width(0), width(1); short != long {
+		t.Errorf("the time is %v wide beside a long title and %v beside a short one", long, short)
+	}
+}

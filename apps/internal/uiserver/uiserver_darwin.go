@@ -179,7 +179,8 @@ func commandLine(c uilink.Command, pid int) ([]string, error) {
 	default:
 		return nil, errors.New("the Kaji app does not know kaji ui " + strconv.Quote(c.Op) + ", update the app")
 	}
-	args := []string{"ui", c.Op}
+	args := make([]string, 0, 5+len(c.Flags)+len(c.Args))
+	args = append(args, "ui", c.Op)
 	for _, f := range c.Flags {
 		if !strings.HasPrefix(f, "--") || f == "--" {
 			return nil, errors.New("expected a flag, not " + strconv.Quote(f))

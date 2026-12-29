@@ -2,7 +2,8 @@
 #   PROGRESS <message>
 #   READY <version>
 #   ERROR <code> <detail>
-# Arguments: <version> <daemon-port> <source> <arg1> <arg2> <service> <restart> <rollback>
+# Arguments: <version> <listen> <source> <arg1> <arg2> <service> <restart> <rollback>
+#   listen is the address the daemon listens on (empty: the one of config.yaml).
 #   source "stdin": arg1 is the byte size and arg2 the SHA-256 of the kaji binary that follows this script on stdin.
 #   source "url":   arg1 is the download URL and arg2 the checksum URL (may be empty).
 #   source "none":  the binary for <version> is already installed.
@@ -12,7 +13,7 @@
 set -u
 
 main() {
-	version=$1 port=$2 source=$3 arg1=${4:-} arg2=${5:-} service=${6:-0} restart=${7:-0} rollback=${8:-}
+	version=$1 listen=$2 source=$3 arg1=${4:-} arg2=${5:-} service=${6:-0} restart=${7:-0} rollback=${8:-}
 	root="$HOME/.kaji"
 	dir="$root/server/$version"
 	bin="$dir/kaji"
@@ -86,7 +87,7 @@ main() {
 	if [ "$service" = "1" ]; then
 		emit PROGRESS "Installing the user service"
 	else
-		emit PROGRESS "Starting the daemon on 127.0.0.1:$port"
+		emit PROGRESS "Starting the daemon on ${listen:-the address in config.yaml}"
 	fi
 	if ! out=$(start_daemon); then
 		reason=$(summary "$out")
@@ -104,9 +105,9 @@ main() {
 
 start_daemon() {
 	if [ "$service" = "1" ]; then
-		KAJI_NO_FORWARD=1 "$link" daemon service install --listen "127.0.0.1:$port" 2>&1
+		KAJI_NO_FORWARD=1 "$link" daemon service install ${listen:+--listen "$listen"} 2>&1
 	else
-		KAJI_NO_FORWARD=1 "$link" daemon start --listen "127.0.0.1:$port" 2>&1
+		KAJI_NO_FORWARD=1 "$link" daemon start ${listen:+--listen "$listen"} 2>&1
 	fi
 }
 

@@ -3,13 +3,14 @@
 package config
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+
+	jsonv2 "github.com/go-json-experiment/json"
 )
 
 const (
@@ -51,7 +52,7 @@ func SwapData(home, from, kept string, names []string) error {
 			}
 		}
 	}
-	note, err := json.Marshal(state)
+	note, err := jsonv2.Marshal(&state, configJSONMarshalOpts)
 	if err == nil {
 		err = WriteFileAtomic(filepath.Join(dir, swapNote), note, 0o600)
 	}
@@ -83,7 +84,7 @@ func takeBack(home, dir string) error {
 		return err
 	}
 	var state swapState
-	if err := json.Unmarshal(note, &state); err != nil {
+	if err := jsonv2.Unmarshal(note, &state, configJSONUnmarshalOpts); err != nil {
 		return fmt.Errorf("read what was moved: %w", err)
 	}
 	if err := os.MkdirAll(state.From, 0o700); err != nil {

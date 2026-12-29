@@ -4,7 +4,6 @@ package skills
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -489,7 +489,7 @@ func (m *Manager) loadSelection() protocol.AgentSkillSelection {
 	}
 	var f selectionFile
 	sel := protocol.AgentSkillSelection{Mode: protocol.SkillSelectionAll}
-	if json.Unmarshal(b, &f) == nil && f.Selection != nil {
+	if jsonv2.Unmarshal(b, &f, skillsJSONUnmarshalOpts) == nil && f.Selection != nil {
 		sel = normalizeSelection(*f.Selection)
 	}
 	m.selCached = true
@@ -505,7 +505,8 @@ func (m *Manager) loadSelection() protocol.AgentSkillSelection {
 }
 
 func (m *Manager) storeSelection(sel protocol.AgentSkillSelection) error {
-	b, err := json.MarshalIndent(selectionFile{Selection: &sel}, "", "  ")
+	sf := selectionFile{Selection: &sel}
+	b, err := jsonv2.Marshal(&sf, skillsJSONIndentOpts)
 	if err != nil {
 		return err
 	}

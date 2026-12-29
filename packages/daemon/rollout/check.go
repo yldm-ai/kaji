@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
@@ -229,7 +229,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 		return fmt.Errorf("go env: %w", err)
 	}
 	var goEnv map[string]string
-	if err := json.Unmarshal(out, &goEnv); err != nil {
+	if err := jsonv2.Unmarshal(out, &goEnv, rolloutJSONUnmarshalOpts); err != nil {
 		return fmt.Errorf("go env: %w", err)
 	}
 	env := slices.DeleteFunc(os.Environ(), func(v string) bool {

@@ -3,14 +3,19 @@
 package rollout
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
@@ -158,142 +163,51 @@ func undelivered(err error) Result {
 	return Result{Outcome: Waiting, Detail: err.Error()}
 }
 
-func isPlainJSONString(s string) bool {
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c < 0x20 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' || c >= 0x7f {
-			return false
-		}
-	}
-	return true
+var rolloutJSONUnmarshalOpts = jsonv2.JoinOptions(
+	jsonv1.DefaultOptionsV1(),
+	jsonv1.ReportErrorsWithLegacySemantics(false),
+)
+
+type resultEncBuf struct {
+	buf bytes.Buffer
+	enc *jsontext.Encoder
+	res Result
+}
+
+var resultEncPool = sync.Pool{
+	New: func() any {
+		p := &resultEncBuf{}
+		p.buf.Grow(256)
+		p.enc = jsontext.NewEncoder(&p.buf)
+		return p
+	},
 }
 
 // FormatResult writes the line by which `kaji rollout apply` reports to the computer that runs the rollout.
 func FormatResult(r Result) string {
-	if isPlainJSONString(string(r.Outcome)) && isPlainJSONString(r.From) && isPlainJSONString(r.Version) && isPlainJSONString(r.Detail) {
-		var b strings.Builder
-		b.Grow(len(resultPrefix) + 48 + len(r.Outcome) + len(r.From) + len(r.Version) + len(r.Detail))
-		b.WriteString(resultPrefix)
-		b.WriteString(`{"outcome":"`)
-		b.WriteString(string(r.Outcome))
-		b.WriteByte('"')
-		if r.From != "" {
-			b.WriteString(`,"from":"`)
-			b.WriteString(r.From)
-			b.WriteByte('"')
-		}
-		if r.Version != "" {
-			b.WriteString(`,"version":"`)
-			b.WriteString(r.Version)
-			b.WriteByte('"')
-		}
-		if r.Detail != "" {
-			b.WriteString(`,"detail":"`)
-			b.WriteString(r.Detail)
-			b.WriteByte('"')
-		}
-		b.WriteByte('}')
-		return b.String()
+	pb := resultEncPool.Get().(*resultEncBuf)
+	pb.buf.Reset()
+	pb.buf.WriteString(resultPrefix)
+	pb.res = r
+	pb.enc.Reset(&pb.buf)
+	_ = jsonv2.MarshalEncode(pb.enc, &pb.res)
+	pb.res = Result{}
+	b := pb.buf.Bytes()
+	if len(b) > len(resultPrefix) && b[len(b)-1] == '\n' {
+		b = b[:len(b)-1]
 	}
-	data, _ := json.Marshal(r)
-	return resultPrefix + string(data)
+	out := string(b)
+	if pb.buf.Cap() <= 64*1024 {
+		resultEncPool.Put(pb)
+	}
+	return out
 }
 
-func parseResultFast(s string, r *Result) bool {
-	n := len(s)
-	i := 0
-	for i < n && (s[i] == ' ' || s[i] == '\t') {
-		i++
+func unmarshalResultFallback(data string, r Result) (Result, error) {
+	if err := jsonv2.Unmarshal([]byte(data), &r, rolloutJSONUnmarshalOpts); err != nil {
+		return r, fmt.Errorf("read the result of the node: %w", err)
 	}
-	if i >= n || s[i] != '{' {
-		return false
-	}
-	i++
-	parsed := *r
-	for {
-		for i < n && (s[i] == ' ' || s[i] == '\t') {
-			i++
-		}
-		if i >= n {
-			return false
-		}
-		if s[i] == '}' {
-			i++
-			for i < n && (s[i] == ' ' || s[i] == '\t') {
-				i++
-			}
-			if i != n {
-				return false
-			}
-			*r = parsed
-			return true
-		}
-		if s[i] != '"' {
-			return false
-		}
-		i++
-		kStart := i
-		for i < n && s[i] != '"' {
-			if s[i] == '\\' || s[i] < 0x20 {
-				return false
-			}
-			i++
-		}
-		if i >= n {
-			return false
-		}
-		key := s[kStart:i]
-		i++
-		for i < n && (s[i] == ' ' || s[i] == '\t') {
-			i++
-		}
-		if i >= n || s[i] != ':' {
-			return false
-		}
-		i++
-		for i < n && (s[i] == ' ' || s[i] == '\t') {
-			i++
-		}
-		if i >= n || s[i] != '"' {
-			return false
-		}
-		i++
-		vStart := i
-		for i < n && s[i] != '"' {
-			if s[i] == '\\' || s[i] < 0x20 {
-				return false
-			}
-			i++
-		}
-		if i >= n {
-			return false
-		}
-		val := s[vStart:i]
-		i++
-		switch key {
-		case "outcome":
-			parsed.Outcome = Outcome(val)
-		case "from":
-			parsed.From = val
-		case "version":
-			parsed.Version = val
-		case "detail":
-			parsed.Detail = val
-		default:
-			return false
-		}
-		for i < n && (s[i] == ' ' || s[i] == '\t') {
-			i++
-		}
-		if i < n && s[i] == ',' {
-			i++
-			continue
-		}
-		if i < n && s[i] == '}' {
-			continue
-		}
-		return false
-	}
+	return r, nil
 }
 
 // ParseResult finds the line of FormatResult in the output of a node.
@@ -310,10 +224,52 @@ func ParseResult(out string) (Result, error) {
 				out = ""
 			}
 			if data, ok := strings.CutPrefix(strings.TrimSpace(line), resultPrefix); ok {
-				if !parseResultFast(data, &r) {
-					if err := json.Unmarshal([]byte(data), &r); err != nil {
-						return r, fmt.Errorf("read the result of the node: %w", err)
+				trimmed := strings.TrimSpace(data)
+				if len(trimmed) > 0 && trimmed[0] == '{' && gjson.Valid(trimmed) {
+					parsed := r
+					decoded := true
+					if f := gjson.Get(trimmed, "outcome"); f.Exists() && f.Type != gjson.Null {
+						if f.Type == gjson.String {
+							parsed.Outcome = Outcome(f.Str)
+						} else {
+							decoded = false
+						}
 					}
+					if decoded {
+						if f := gjson.Get(trimmed, "from"); f.Exists() && f.Type != gjson.Null {
+							if f.Type == gjson.String {
+								parsed.From = f.Str
+							} else {
+								decoded = false
+							}
+						}
+					}
+					if decoded {
+						if f := gjson.Get(trimmed, "version"); f.Exists() && f.Type != gjson.Null {
+							if f.Type == gjson.String {
+								parsed.Version = f.Str
+							} else {
+								decoded = false
+							}
+						}
+					}
+					if decoded {
+						if f := gjson.Get(trimmed, "detail"); f.Exists() && f.Type != gjson.Null {
+							if f.Type == gjson.String {
+								parsed.Detail = f.Str
+							} else {
+								decoded = false
+							}
+						}
+					}
+					if decoded {
+						r = parsed
+						continue
+					}
+				}
+				var err error
+				if r, err = unmarshalResultFallback(data, r); err != nil {
+					return r, err
 				}
 			}
 		}

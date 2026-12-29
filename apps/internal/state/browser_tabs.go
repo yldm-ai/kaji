@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path"
@@ -17,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/browserauto"
+	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -44,21 +46,23 @@ type BrowserTab struct {
 	BySession bool
 	// Profile is the browser profile whose sign-ins the page has, "" for the default one.
 	Profile string
+	// Renewed counts how often the tab needed a new web view for the same profile, as one takes its proxy only when it is made.
+	Renewed int
 	// HostID is the computer whose servers the tab has shown through a forward. Away says that the app is connected to another one, so the tab has no web view.
 	HostID string
 	Away   bool
 }
 
 // Label is the tab's strip label: its title, else its host.
-func (t BrowserTab) Label() string {
+func (t BrowserTab) Label(cx *core.Scope) string {
 	if strings.TrimSpace(t.Title) != "" {
 		return t.Title
 	}
-	return BrowserURLLabel(t.URL)
+	return BrowserURLLabel(cx, t.URL)
 }
 
 // BrowserURLLabel shortens a URL for a tab strip.
-func BrowserURLLabel(rawURL string) string {
+func BrowserURLLabel(cx *core.Scope, rawURL string) string {
 	u, err := url.Parse(rawURL)
 	if err == nil && u.Host != "" {
 		return u.Host
@@ -67,7 +71,7 @@ func BrowserURLLabel(rawURL string) string {
 		return path.Base(u.Path)
 	}
 	if rawURL == "" || rawURL == "about:blank" {
-		return "New Tab"
+		return locales.BrowserNewTab(cx)
 	}
 	if r := []rune(rawURL); len(r) > 22 {
 		return string(r[:22]) + "…"
@@ -117,8 +121,10 @@ type BrowserState struct {
 	folders map[string]string
 	// proxies maps a computer to what the pages that load through it connect to.
 	proxies map[string]*browserForward
-	host    string // the computer of the last hostChanged
-	rest    pageRest
+	// listen opens the port of a new proxy.
+	listen func() (net.Listener, error)
+	host   string // the computer of the last hostChanged
+	rest   pageRest
 	// editAddress puts the keyboard into the address over the pages; nil while none shows.
 	editAddress *func()
 	// given counts the files each tab's pages gave since the user was last asked.
@@ -148,6 +154,7 @@ func newBrowserState(s *AppState) *BrowserState {
 	instance := uuid.NewString()
 	b := &BrowserState{
 		app:        s,
+		listen:     func() (net.Listener, error) { return net.Listen("tcp4", "127.0.0.1:0") },
 		Tabs:       core.NewSignalFunc(s.Scope, []BrowserTab{}, nil),
 		closed:     core.NewSignalFunc(s.Scope, []closedTab(nil), nil),
 		Active:     core.NewSignalFunc(s.Scope, map[string]string{}, nil),

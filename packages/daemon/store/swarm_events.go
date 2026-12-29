@@ -4,6 +4,7 @@ package store
 
 import (
 	"encoding/json"
+	"strconv"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -61,6 +62,7 @@ func (s *Store) ListSwarmEvents(req protocol.SwarmEventsRequest) ([]protocol.Swa
 		}
 		var ev protocol.SwarmEvent
 		if err := json.Unmarshal(raw, &ev); err != nil {
+			s.tellUnreadable("swarm_events", strconv.FormatInt(id, 10), err)
 			continue
 		}
 		ev.ID = id

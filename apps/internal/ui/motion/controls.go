@@ -30,7 +30,16 @@ func (b Button) Render(cx *core.Scope) core.Node {
 	if b.Style.Active == nil && b.Style.Pressed == nil {
 		b.Style.Active = &core.Style{Opacity: core.Alpha(0.78)}
 	}
+	if text, ok := b.Tooltip.(core.Text); ok {
+		b.Tooltip = tip(text)
+	}
 	return base.Button(b)
+}
+
+// tip puts the words of a tooltip on the bubble of ui.Tooltip. The framework shows the node it gets as it is, and bare words would mix with those under them.
+func tip(text core.Text) core.Node {
+	text.Style = core.Style{FontSize: ui.TypeCaption.FontSize, LineHeight: ui.TypeCaption.LineHeight, Color: core.ColorBackground}.Merge(text.Style)
+	return core.View{Style: core.Style{CornerRadius: ui.RadiusSmall, Padding: core.Symmetric(4, 8), MaxWidth: core.Pt(280), Background: core.ColorText}, Children: []core.Node{text}}
 }
 
 // MenuFace is a non-pressable trigger face. The menu keeps ownership of focus and activation.

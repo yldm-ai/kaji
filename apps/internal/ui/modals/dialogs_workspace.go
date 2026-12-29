@@ -798,7 +798,7 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 										if u.ContextWindowMaxTokens <= 0 {
 											return "0 / —"
 										}
-										return usageview.CompactTokens(int64(u.ContextWindowUsed)) + " / " + usageview.CompactTokens(int64(u.ContextWindowMaxTokens)) + " tokens"
+										return usageview.CompactTokens(int64(u.ContextWindowUsed)) + " / " + usageview.CompactTokens(int64(u.ContextWindowMaxTokens)) + " " + locales.TurnLimitUnitTokens(cx)
 									}, 12, ui.Medium, colors.Text),
 									theme.Textf(func() string {
 										u := usageOf()

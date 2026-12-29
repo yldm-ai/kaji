@@ -56,6 +56,7 @@ func runStandaloneHelper(args []string) int {
 		return 3
 	}
 	var listen string
+	var serviceManaged bool
 	run := &cobra.Command{Use: "run", RunE: func(*cobra.Command, []string) error {
 		if server.Version == "0.9.0.0" && os.Getenv("KAJI_DAEMON_HANDOVER") != "" {
 			// It passes the rehearsal and crashes as soon as it took over.
@@ -83,9 +84,10 @@ func runStandaloneHelper(args []string) int {
 				return err
 			}
 		}
-		return RunDaemon(listen, false, nil, false)
+		return RunDaemon(listen, serviceManaged, WebUI{})
 	}}
 	run.Flags().StringVar(&listen, "listen", "", "")
+	run.Flags().BoolVar(&serviceManaged, "service-managed", false, "")
 	daemon := &cobra.Command{Use: "daemon"}
 	daemon.PersistentFlags().StringVar(&cmdutil.FlagHome, "home", "", "")
 	daemon.AddCommand(run, NewDaemonRehearseCmd())

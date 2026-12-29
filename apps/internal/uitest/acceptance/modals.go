@@ -239,10 +239,8 @@ func AcceptModals(t *testing.T) {
 	app.WaitFor("id:add-host-dialog", 3*time.Second)
 	app.Type("id:add-host-url", "not a pairing link")
 	app.Press("id:add-host-submit")
+	app.WaitFor("id:add-host-dialog >> text:This is not a Kaji pairing link.", 3*time.Second)
 	app.Settle()
-	if !app.Exists("id:add-host-dialog") {
-		t.Fatal("an invalid pairing code closed the add host dialog")
-	}
 	app.Screenshot("accept-modals/12-add-host-error")
 	app.Press("id:add-host-method-ssh")
 	app.WaitFor("id:add-host-ssh-target", 3*time.Second)

@@ -186,8 +186,8 @@ type benchSecretSource struct {
 	red *secrets.Redactor
 }
 
-func (benchSecretSource) SecretEnv(string) map[string]string        { return nil }
-func (s benchSecretSource) SecretRedactor(string) *secrets.Redactor { return s.red }
+func (benchSecretSource) SecretEnv(string) map[string]string                          { return nil }
+func (s benchSecretSource) SecretRedactor(protocol.SessionSnapshot) *secrets.Redactor { return s.red }
 
 func BenchmarkStreamAssistantDeltas_With20Secrets(b *testing.B) {
 	mgr, _ := newBenchManager(b)

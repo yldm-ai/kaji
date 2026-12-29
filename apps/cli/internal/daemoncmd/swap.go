@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -16,6 +17,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/selfupdate"
+	"github.com/yldm-ai/kaji/packages/daemon/service"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -188,7 +191,7 @@ func UpgradeDaemonFromRepo(ctx context.Context, home, repoDir, ref string, force
 }
 
 // SwapDaemon validates/probes opts.Binary, freezes the running daemon (unless Force), persists selected.json (or clears it for a bundled binary),
-// stops the old daemon keeping PTY terminals alive, starts the new binary on the same listen address, and rolls back on failure.
+// stops the old daemon keeping PTY terminals alive, starts the new binary on the same listen address, and rolls back on failure. A daemon that launchd or systemd runs becomes the new binary itself if it can.
 func SwapDaemon(ctx context.Context, opts SwapOptions) (SwapResult, error) {
 	home, err := config.ResolveHomeDir(opts.Home)
 	if err != nil {
@@ -253,6 +256,7 @@ func SwapDaemon(ctx context.Context, opts SwapOptions) (SwapResult, error) {
 	}
 
 	var args []string
+	var webErr error
 	if running {
 		if inst.ListenAddr != "" {
 			args = append(args, "--listen", inst.ListenAddr)
@@ -260,9 +264,11 @@ func SwapDaemon(ctx context.Context, opts SwapOptions) (SwapResult, error) {
 		if inst.DesktopManaged {
 			args = append(args, "--desktop-managed")
 		}
-		if inst.ServiceManaged {
-			args = append(args, "--service-managed")
+		var web []string
+		if web, webErr = inst.WebUIArgs(); webErr != nil {
+			fmt.Fprintf(os.Stderr, "Warning: %v\n", webErr)
 		}
+		args = append(args, web...)
 	}
 
 	var liveClient *client.Client
@@ -294,6 +300,20 @@ func SwapDaemon(ctx context.Context, opts SwapOptions) (SwapResult, error) {
 				return SwapResult{LogPath: logPath}, fmt.Errorf("daemon is busy (%w); wait for tasks to settle or rerun with --force", ferr)
 			}
 			return SwapResult{LogPath: logPath}, fmt.Errorf("prepare daemon for swap: %w", ferr)
+		}
+	}
+
+	// It would keep its arguments, with which it cannot start when the folder of the web app is gone.
+	if inst.ServiceManaged && liveClient != nil && webErr == nil && runsAsService(home) {
+		next, done, err := swapInPlace(ctx, home, liveClient, inst, target)
+		if err == nil && done && opts.Bundled {
+			err = devrelease.SaveDaemonSelection(home, devrelease.DaemonSelection{})
+		}
+		if err != nil {
+			return SwapResult{LogPath: logPath}, fmt.Errorf("%w; see %s", err, logPath)
+		}
+		if done {
+			return SwapResult{Action: "swapped", PreviousPID: inst.PID, PreviousVersion: inst.Version, PID: next.PID, Version: next.Version, Listen: next.ListenAddr, Binary: bin, ReleaseID: target.ID, LogPath: logPath}, nil
 		}
 	}
 
@@ -338,6 +358,9 @@ func SwapDaemon(ctx context.Context, opts SwapOptions) (SwapResult, error) {
 				_ = devrelease.ReleaseGate(liveClient)
 			}
 			return SwapResult{LogPath: logPath}, fmt.Errorf("stop current daemon (pid %d): %w", inst.PID, err)
+		}
+		if inst.ServiceManaged {
+			fmt.Fprintf(os.Stderr, "Warning: the daemon does not run under %s any more, so nothing starts it again when it ends. `kaji daemon service install` changes that.\n", service.Manager(runtime.GOOS))
 		}
 	}
 
@@ -392,6 +415,60 @@ func SwapDaemon(ctx context.Context, opts SwapOptions) (SwapResult, error) {
 		return SwapResult{LogPath: logPath}, fmt.Errorf("new daemon failed to start (%v), and rollback to %s failed (%v); see %s", startErr, inst.Executable, rbErr, logPath)
 	}
 	return SwapResult{LogPath: logPath}, fmt.Errorf("new daemon failed to start (%v); see %s", startErr, logPath)
+}
+
+// runsAsService reports whether launchd or systemd runs the daemon of home now. The daemon's own mark can be older than a swap that took it away from them. It is replaced in tests.
+var runsAsService = func(home string) bool {
+	return service.InstalledHome() == home && service.GetStatus().Running
+}
+
+// inPlaceTimeout covers the rehearsal and the start of a build with a large database, and the way back.
+const inPlaceTimeout = 5 * time.Minute
+
+// swapInPlace has the daemon inst become target in its own process, as an update does, so that launchd or systemd goes on running it. done is false, without an error, when inst runs on as before: it or target is too old for that.
+func swapInPlace(ctx context.Context, home string, cl *client.Client, inst control.Instance, target devrelease.DaemonTarget) (next control.Instance, done bool, err error) {
+	if !cl.ServerInfo().Features.DaemonVersion {
+		return inst, false, nil
+	}
+	before, err := cl.DaemonVersions(ctx)
+	if err != nil || before.Managed || selfupdate.Offer(home, target) != nil || cl.DaemonVersionAction(ctx, protocol.DaemonDeploy) != nil {
+		return inst, false, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, inPlaceTimeout)
+	defer cancel()
+	for {
+		select {
+		case <-ctx.Done():
+			return inst, true, fmt.Errorf("the daemon did not say whether it became %s: %w", target.Version, ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+		now, ok, err := control.Find(home)
+		if err != nil || !ok || !now.Healthy {
+			continue
+		}
+		cl, err := devrelease.Connect(ctx, home, now)
+		if err != nil {
+			continue
+		}
+		st, err := cl.DaemonVersions(ctx)
+		cl.Close()
+		r := st.Rollout
+		if err != nil || r == nil || r.State == protocol.RolloutRunning || before.Rollout != nil && r.StartedAt.Equal(before.Rollout.StartedAt) {
+			continue
+		}
+		// The port stays open while the daemon changes, so the next one may have answered for the record of the last one. It writes its own before it answers.
+		if now, ok, err = control.Find(home); err != nil || !ok {
+			continue
+		}
+		switch {
+		case r.State == protocol.RolloutDone:
+			return now, true, nil
+		case now.StartedAt.Equal(inst.StartedAt):
+			return inst, false, nil
+		default:
+			return now, true, fmt.Errorf("new daemon failed to start (%s); went back to %s", r.Error, now.Version)
+		}
+	}
 }
 
 func canRollBackBinary(prevExe, failedBinary string) bool {

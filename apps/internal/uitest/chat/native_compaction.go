@@ -59,8 +59,9 @@ func NativeCompaction(t *testing.T) {
 	app.WaitUntil(5*time.Second, settled(1))
 	app.WaitUntil(3*time.Second, func() bool { return strings.HasPrefix(app.Find("id:compaction-summary").Text, "Compacted · ") })
 	app.WaitFor("text:keep the API decisions", 3*time.Second)
-	if app.Exists("text:Please summarize our conversation") {
-		t.Fatal("/compact must not send a summary prompt")
+	// Only the prompt of the demo is a message of the user.
+	if n := len(app.Query("id:user-message")); n != 1 {
+		t.Fatalf("/compact must not send a prompt, but the conversation has %d messages of the user", n)
 	}
 	app.Settle()
 	app.Screenshot("native-compaction/01-compacted-divider")

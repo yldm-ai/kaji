@@ -165,6 +165,23 @@ func appendCost(dst []byte, costUSD float64, unknown bool) []byte {
 	return dst
 }
 
+func usageHistoryHeader(by string) string {
+	switch by {
+	case "day":
+		return "DAY"
+	case "month":
+		return "MONTH"
+	case "provider":
+		return "PROVIDER"
+	case "model":
+		return "MODEL"
+	case "project":
+		return "PROJECT"
+	default:
+		return strings.ToUpper(by)
+	}
+}
+
 func writeUsageHistory(w io.Writer, groups []protocol.UsageTotal, by string, since *time.Time) {
 	if since == nil {
 		_, _ = io.WriteString(w, "No turn has been recorded yet.\n")
@@ -174,7 +191,7 @@ func writeUsageHistory(w io.Writer, groups []protocol.UsageTotal, by string, sin
 		_, _ = io.WriteString(w, "No turn ended in these days.\n")
 		return
 	}
-	headers := [6]string{strings.ToUpper(by), "TURNS", "INPUT", "CACHED", "OUTPUT", "COST"}
+	headers := [6]string{usageHistoryHeader(by), "TURNS", "INPUT", "CACHED", "OUTPUT", "COST"}
 	widths := [6]int{0: len("total"), 5: len("-")}
 	if !cmdutil.FlagNoHeaders {
 		for i, h := range headers {

@@ -168,16 +168,12 @@ func (s *Service) sayItWaits(run *chatRun, conn protocol.BotConnector, ref strin
 	}
 }
 
-// withoutSecrets masks the saved secrets in what a session sends to a chat.
+// withoutSecrets masks the saved secrets in what a session sends to a chat. What comes from no session has the zero one.
 func (s *Service) withoutSecrets(a protocol.SessionSnapshot, text string) string {
-	if s.deps.RedactOutput == nil {
+	if s.deps.RedactSession == nil {
 		return text
 	}
-	// The project may have no workspace, or none that can be read.
-	if project := a.Labels[chatProjectLabel]; a.WorkspaceID == "" && project != "" && s.deps.RedactProject != nil {
-		text = s.deps.RedactProject(project, text)
-	}
-	return s.deps.RedactOutput(s.secretsOf(a), text)
+	return s.deps.RedactSession(a, text)
 }
 
 // chatOfTurn is the message in a chat that waits for the running turn. asked reports whether the turn began with it. The owner can work in the same session, and what they asked for in Kaji is not for the chat to see or to decide.

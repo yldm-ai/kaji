@@ -4,7 +4,6 @@ package skills
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,6 +14,21 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
+)
+
+var (
+	skillsJSONIndentOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsontext.WithIndent("  "),
+	)
+	skillsJSONUnmarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsonv1.ReportErrorsWithLegacySemantics(false),
+	)
 )
 
 // managedManifestName records the files Kaji wrote into an installed skill and their hashes, so a later sync removes only files Kaji owns and the user has not edited.
@@ -210,7 +224,7 @@ func readManagedManifest(dir string) *managedManifest {
 	}
 	var m managedManifest
 	var parsed *managedManifest
-	if json.Unmarshal(b, &m) == nil && m.Version == 1 && m.Files != nil {
+	if jsonv2.Unmarshal(b, &m, skillsJSONUnmarshalOpts) == nil && m.Version == 1 && m.Files != nil {
 		parsed = &m
 	}
 	installedCacheMu.Lock()
@@ -221,14 +235,18 @@ func readManagedManifest(dir string) *managedManifest {
 
 // assertInsideSkill rejects managed paths that escape the skill directory or traverse a symbolic link inside it.
 func assertInsideSkill(root string, rels []string) error {
+	checked := make(map[string]struct{}, len(rels))
 	for _, rel := range rels {
 		clean := path.Clean(rel)
 		if path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") {
 			return fmt.Errorf("managed path %q escapes the skill directory", rel)
 		}
 		current := root
-		for _, seg := range strings.Split(clean, "/") {
+		for seg := range strings.SplitSeq(clean, "/") {
 			current = filepath.Join(current, seg)
+			if _, ok := checked[current]; ok {
+				continue
+			}
 			info, err := os.Lstat(current)
 			if errors.Is(err, fs.ErrNotExist) {
 				break
@@ -239,6 +257,7 @@ func assertInsideSkill(root string, rels []string) error {
 			if info.Mode()&fs.ModeSymlink != 0 {
 				return fmt.Errorf("refusing to write through symbolic link %s", current)
 			}
+			checked[current] = struct{}{}
 		}
 	}
 	return nil
@@ -308,7 +327,8 @@ func syncSkill(bundle fs.FS, name, dst string, modes bool) error {
 			return err
 		}
 	}
-	manifest, err := json.MarshalIndent(managedManifest{Version: 1, Files: want}, "", "  ")
+	m := managedManifest{Version: 1, Files: want}
+	manifest, err := jsonv2.Marshal(&m, skillsJSONIndentOpts)
 	if err != nil {
 		return err
 	}

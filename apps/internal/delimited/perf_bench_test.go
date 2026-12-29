@@ -123,6 +123,19 @@ func BenchmarkSeparatorSniff(b *testing.B) {
 	}
 }
 
+func BenchmarkSeparatorSniffCSV(b *testing.B) {
+	text := strings.TrimPrefix(benchCSV10k, "\ufeff")
+	b.ReportAllocs()
+	b.ResetTimer()
+	var sink byte
+	for range b.N {
+		sink = separator(text)
+	}
+	if sink != ',' {
+		b.Fatalf("separator = %q, want ','", sink)
+	}
+}
+
 func BenchmarkFind10k(b *testing.B) {
 	if benchTable10kRow != 10000 {
 		b.Fatalf("unexpected row count %d", benchTable10kRow)

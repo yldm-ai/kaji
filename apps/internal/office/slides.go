@@ -65,7 +65,7 @@ func (d *Document) loadSlides(edits Edits) error {
 			d.Blocks = append(d.Blocks, blocks...)
 			if notesPart := findRelKindSlice(sLinks, "notesSlide"); notesPart != "" {
 				nLinks := d.pkg.readLinksSlice(notesPart)
-				if notes, err := d.scanSlideWithRelSlice(notesPart, nLinks, shared); err == nil && len(notes) > 0 {
+				if notes := failedAsBlock(d.scanSlideWithRelSlice(notesPart, nLinks, shared)); len(notes) > 0 {
 					d.Blocks = append(d.Blocks, Block{Notes: true})
 					d.Blocks = append(d.Blocks, notes...)
 				}
@@ -80,7 +80,7 @@ func (d *Document) loadSlides(edits Edits) error {
 		}
 		d.Blocks = append(d.Blocks, blocks...)
 		if notesPart := d.pkg.linked(target, "notesSlide"); notesPart != "" {
-			if notes, err := d.loadSlidePart(notesPart, edits, shared); err == nil && len(notes) > 0 {
+			if notes := failedAsBlock(d.loadSlidePart(notesPart, edits, shared)); len(notes) > 0 {
 				d.Blocks = append(d.Blocks, Block{Notes: true})
 				d.Blocks = append(d.Blocks, notes...)
 			}
@@ -88,6 +88,14 @@ func (d *Document) loadSlides(edits Edits) error {
 	}
 	shared.finalizeArena()
 	return nil
+}
+
+// failedAsBlock is the blocks of a notes page, or one that says that something is not shown when the page cannot be read.
+func failedAsBlock(blocks []Block, err error) []Block {
+	if err != nil {
+		return []Block{{Other: "object"}}
+	}
+	return blocks
 }
 
 func findLinkKind(links map[string]link, kind string) string {
@@ -145,9 +153,7 @@ func (d *Document) loadSlidesParallel(targets []string) {
 				results[i].blocks = blocks
 				if notesPart := findRelKindSlice(sLinks, "notesSlide"); notesPart != "" {
 					nLinks := d.pkg.readLinksSlice(notesPart)
-					if notes, err := d.scanSlideWithRelSlice(notesPart, nLinks, shared); err == nil && len(notes) > 0 {
-						results[i].notes = notes
-					}
+					results[i].notes = failedAsBlock(d.scanSlideWithRelSlice(notesPart, nLinks, shared))
 				}
 			}
 			shared.finalizeArena()
@@ -213,9 +219,8 @@ func (d *Document) scanPresentation(part string, links map[string]link) ([]strin
 			case 3:
 				if inSldIdLst {
 					if rid := xmlAttrPrefixed(attrs, "id"); rid != "" {
-						if l, ok := links[rid]; ok {
-							targets = append(targets, l.target)
-						}
+						// A slide whose link is missing or damaged has no part to read, and is shown as one that failed.
+						targets = append(targets, links[rid].target)
 					}
 				}
 			}

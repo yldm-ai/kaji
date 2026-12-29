@@ -140,6 +140,66 @@ func TestDamagedWorkbooksDoNotOpen(t *testing.T) {
 	}
 }
 
+// What cannot be read of a presentation is named in its place, however many slides are read at once and also while it is edited.
+func TestDamagedSlidesAreNamed(t *testing.T) {
+	const ns = `xmlns:p="p" xmlns:a="a" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"`
+	page := func(root, text string) string {
+		return `<p:` + root + ` ` + ns + `><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>` + text + `</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:` + root + `>`
+	}
+	const slides, notes, links = "ppt/slides/slide1.xml", "ppt/notesSlides/notesSlide1.xml", "ppt/_rels/presentation.xml.rels"
+	for _, count := range []int{2, 5} {
+		var ids, rels strings.Builder
+		parts := []string{
+			"_rels/.rels", relsHead + `<Relationship Id="rId1" Type="` + relType + `officeDocument" Target="/ppt/presentation.xml"/></Relationships>`,
+			"ppt/slides/_rels/slide1.xml.rels", relsHead + `<Relationship Id="n" Type="` + relType + `notesSlide" Target="../notesSlides/notesSlide1.xml"/></Relationships>`,
+			notes, page("notes", "said"),
+		}
+		for i := 1; i <= count; i++ {
+			fmt.Fprintf(&ids, `<p:sldId id="%d" r:id="rId%d"/>`, 255+i, i)
+			fmt.Fprintf(&rels, `<Relationship Id="rId%d" Type="%sslide" Target="slides/slide%d.xml"/>`, i, relType, i)
+			parts = append(parts, fmt.Sprintf("ppt/slides/slide%d.xml", i), page("sld", "shown"))
+		}
+		parts = append(parts, "ppt/presentation.xml", `<p:presentation `+ns+`><p:sldIdLst>`+ids.String()+`</p:sldIdLst></p:presentation>`, links, relsHead+rels.String()+`</Relationships>`)
+		for damaged, want := range map[string]string{
+			"":     "slide shown notes said",
+			slides: "slide [slide]",
+			notes:  "slide shown notes [object]",
+			links:  "slide [slide]",
+		} {
+			data := repack(t, pack(t, parts...), func(name, content string) (string, string) {
+				if name == damaged {
+					content = content[:len(content)/2] + "\x00" + content[len(content)/2:]
+				}
+				return name, content
+			})
+			for _, edits := range []Edits{nil, {"ppt/slides/slide2.xml#0": "shown"}} {
+				numbers, first := 0, []string{}
+				for _, b := range load(t, "a.pptx", data, edits).Blocks {
+					if b.Slide > 0 {
+						numbers++
+					}
+					if numbers != 1 {
+						continue
+					}
+					switch {
+					case b.Slide > 0:
+						first = append(first, "slide")
+					case b.Notes:
+						first = append(first, "notes")
+					case b.Paragraph != nil:
+						first = append(first, b.Paragraph.Text())
+					default:
+						first = append(first, "["+b.Other+"]")
+					}
+				}
+				if got := strings.Join(first, " "); numbers != count || got != want {
+					t.Errorf("%d slides, damaged %q, edits %v: %d slides, the first %q, want %q", count, damaged, edits, numbers, got, want)
+				}
+			}
+		}
+	}
+}
+
 // The depth of nested elements has a limit, in every reader.
 func TestDeeplyNestedElements(t *testing.T) {
 	defer debug.SetMaxStack(debug.SetMaxStack(64 << 20))

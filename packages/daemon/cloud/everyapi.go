@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -16,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -120,7 +120,7 @@ func (e EveryAPI) Credential(ctx context.Context) (baseURL, key string, err erro
 		APIKey  string `json:"api_key"`
 	}
 	// The parser's error could quote the account's key.
-	if json.Unmarshal([]byte(out), &account) != nil || account.BaseURL == "" {
+	if jsonv2.Unmarshal([]byte(out), &account, cloudJSONUnmarshalOpts) != nil || account.BaseURL == "" {
 		return "", "", errors.New("the everyapi CLI does not name its gateway")
 	}
 	return account.BaseURL, account.APIKey, nil
@@ -147,7 +147,7 @@ func (e EveryAPI) gateway(ctx context.Context) (address string, perUSD float64, 
 			QuotaPerUnit float64 `json:"quota_per_unit"`
 		} `json:"data"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&status); err != nil || status.Data.QuotaPerUnit <= 0 {
+	if err := jsonv2.UnmarshalRead(resp.Body, &status, cloudJSONUnmarshalOpts); err != nil || status.Data.QuotaPerUnit <= 0 {
 		return "", 0, fmt.Errorf("%s does not say what its quota is worth (%s)", address, resp.Status)
 	}
 	return address, status.Data.QuotaPerUnit, nil
@@ -226,14 +226,19 @@ func (e EveryAPI) Revoke(ctx context.Context, name string) error {
 
 // tokenScript writes the node's token where the everyapi CLI reads it and starts each agent once through the gateway, which refuses a key that does not work. The file has no access to the account, only the key.
 func tokenScript(t Token) (string, error) {
-	b, err := json.Marshal(map[string]string{"api_base": t.Gateway, "relay_key": t.Key})
+	creds := struct {
+		APIBase  string `json:"api_base"`
+		RelayKey string `json:"relay_key"`
+	}{APIBase: t.Gateway, RelayKey: t.Key}
+	b, err := jsonv2.Marshal(&creds, cloudJSONMarshalOpts)
 	if err != nil {
 		return "", err
 	}
-	return `umask 077
+	const head = `umask 077
 mkdir -p "$HOME/.config/everyapi" || exit 1
 base64 -d >"$HOME/.config/everyapi/credentials.json" <<'KAJI_TOKEN' || exit 1
-` + wrap(base64.StdEncoding.EncodeToString(b)) + `KAJI_TOKEN
+`
+	const tail = `KAJI_TOKEN
 failed=0
 for agent in claude codex antigravity; do
   if ! problem=$(timeout 60 everyapi use "$agent" -- --version 2>&1 </dev/null); then
@@ -247,5 +252,13 @@ if command -v pi >/dev/null && ! problem=$(timeout 60 everyapi use pi -- --versi
   failed=1
 fi
 exit "$failed"
-`, nil
+`
+	enc := base64.StdEncoding.EncodeToString(b)
+	wrapped := wrap(enc)
+	var sb strings.Builder
+	sb.Grow(len(head) + len(wrapped) + len(tail))
+	sb.WriteString(head)
+	sb.WriteString(wrapped)
+	sb.WriteString(tail)
+	return sb.String(), nil
 }

@@ -228,10 +228,13 @@ func AcceptDiffGit(t *testing.T) {
 	app.Press("id:btn-diff-add-comment")
 	app.WaitFor("id:diff-comment-input", 3*time.Second)
 	app.Type("id:diff-comment-input", "abandoned draft")
+	// Escape does not throw away what is written; Cancel does.
 	app.Key("escape")
-	if app.Exists("id:diff-comment-input") {
-		app.Press(`id:pane-diff >> role:button "Cancel"`)
+	app.Settle()
+	if got := app.Find("id:diff-comment-input").Text; got != "abandoned draft" {
+		t.Fatalf("Escape left %q of the note", got)
 	}
+	app.Press("id:diff-comment-cancel")
 	app.WaitForGone("id:diff-comment-input", 3*time.Second)
 	app.Press("id:btn-diff-add-comment")
 	app.WaitFor("id:diff-comment-input", 3*time.Second)

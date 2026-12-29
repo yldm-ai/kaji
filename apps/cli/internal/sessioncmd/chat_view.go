@@ -203,18 +203,113 @@ func (c *chat) tool(item *protocol.TimelineItem) string {
 	}
 	line = ansi.Truncate(line, c.textWidth(), "…")
 	if item.ToolStatus == protocol.ToolCallFailed && d.Output != "" {
-		if out := strings.TrimSpace(chatText(d.Output)); out != "" {
-			lines := strings.SplitN(out, "\n", 6)
-			if len(lines) > 5 {
-				lines[5] = "…"
+		if lines := failedToolOutputLines(d.Output); len(lines) > 0 {
+			var b strings.Builder
+			b.Grow(len(line) + len(lines)*64)
+			b.WriteString(line)
+			w := c.textWidth()
+			for _, l := range lines {
+				b.WriteByte('\n')
+				b.WriteString(c.styles.dim.Render(ansi.Truncate("  "+l, w, "…")))
 			}
-			for i, l := range lines {
-				lines[i] = c.styles.dim.Render(ansi.Truncate("  "+l, c.textWidth(), "…"))
-			}
-			line += "\n" + strings.Join(lines, "\n")
+			return b.String()
 		}
 	}
 	return line
+}
+
+// failedToolOutputLines returns up to the first 5 trimmed lines of failed tool output (plus a trailing "…" when more non-empty content follows), avoiding scanning and copying the full output when no escape sequences are present.
+func failedToolOutputLines(raw string) []string {
+	// Only take the fast bounded prefix path when there are no escape sequences that could span lines or erase content.
+	if strings.IndexByte(raw, '\x1b') < 0 && strings.IndexByte(raw, 0xc2) < 0 {
+		start := 0
+		for start < len(raw) {
+			c := raw[start]
+			if c <= 0x20 || c == 0x7f {
+				start++
+				continue
+			}
+			if c >= utf8.RuneSelf {
+				// Non-ASCII leading rune might be a Unicode space; fall back to full path.
+				goto fullPath
+			}
+			break
+		}
+		if start == len(raw) {
+			return nil
+		}
+		// Find up to 5 newlines starting from start.
+		pos := start
+		newlines := 0
+		fifthNL := -1
+		for newlines < 5 {
+			rel := strings.IndexByte(raw[pos:], '\n')
+			if rel < 0 {
+				break
+			}
+			newlines++
+			pos += rel
+			if newlines == 5 {
+				fifthNL = pos
+				break
+			}
+			pos++
+		}
+		if fifthNL >= 0 {
+			// Check whether any non-space, non-control content exists after the 5th newline.
+			more := false
+			for i := fifthNL + 1; i < len(raw); i++ {
+				c := raw[i]
+				if c <= 0x20 || c == 0x7f {
+					continue
+				}
+				if c >= utf8.RuneSelf {
+					goto fullPath
+				}
+				more = true
+				break
+			}
+			if more {
+				head := chatText(raw[start:fifthNL])
+				out := make([]string, 0, 6)
+				out = append(out, strings.Split(head, "\n")...)
+				out = append(out, "…")
+				return out
+			}
+			// Nothing non-whitespace after the 5th newline; trim the prefix only.
+			raw = raw[start:fifthNL]
+		} else {
+			raw = raw[start:]
+		}
+		// Trim trailing ASCII whitespace/controls before calling chatText.
+		end := len(raw)
+		for end > 0 {
+			c := raw[end-1]
+			if c <= 0x20 || c == 0x7f {
+				end--
+				continue
+			}
+			if c >= utf8.RuneSelf {
+				goto fullPath
+			}
+			break
+		}
+		if end == 0 {
+			return nil
+		}
+		return strings.Split(chatText(raw[:end]), "\n")
+	}
+
+fullPath:
+	out := strings.TrimSpace(chatText(raw))
+	if out == "" {
+		return nil
+	}
+	lines := strings.SplitN(out, "\n", 6)
+	if len(lines) > 5 {
+		lines[5] = "…"
+	}
+	return lines
 }
 
 func indent(s, first, rest string) string {

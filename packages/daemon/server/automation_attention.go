@@ -120,7 +120,7 @@ func (d *Daemon) dispatchAutomationAttention(workspaceID string, ev protocol.Aut
 	if ev.Name != "" {
 		ev.Title += " · " + ev.Name
 	}
-	redacted := d.redactNotification(workspaceID, protocol.AttentionNotification{Title: ev.Title, Body: ev.Body})
+	redacted := redactNotification(d.secretRedactor(workspaceID), protocol.AttentionNotification{Title: ev.Title, Body: ev.Body})
 	ev.Title, ev.Body = redacted.Title, redacted.Body
 
 	aud := d.attentionAudience(protocol.MsgAutomationAttentionEvent)

@@ -69,7 +69,15 @@ func testHost(t *testing.T, share bool) *Host {
 		cmd.Env = append(os.Environ(), workerEnv+"=1")
 		return cmd
 	}}
-	t.Cleanup(h.Close)
+	t.Cleanup(func() {
+		h.mu.Lock()
+		w := h.shared
+		h.mu.Unlock()
+		h.Close()
+		if w != nil {
+			<-w.done
+		}
+	})
 	return h
 }
 
@@ -78,14 +86,21 @@ type viewer struct {
 	net.Conn
 	in     *bufio.Reader
 	served chan error
+	done   chan struct{}
 }
 
 func view(t *testing.T, h *Host) *viewer {
 	t.Helper()
 	near, far := net.Pipe()
-	v := &viewer{Conn: near, in: bufio.NewReader(near), served: make(chan error, 1)}
-	go func() { v.served <- h.Serve(t.Context(), far) }()
-	t.Cleanup(func() { near.Close() })
+	v := &viewer{Conn: near, in: bufio.NewReader(near), served: make(chan error, 1), done: make(chan struct{})}
+	go func() {
+		defer close(v.done)
+		v.served <- h.Serve(t.Context(), far)
+	}()
+	t.Cleanup(func() {
+		_ = near.Close()
+		<-v.done
+	})
 	return v
 }
 

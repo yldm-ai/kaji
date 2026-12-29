@@ -98,7 +98,7 @@ func (m *Manager) checkGoal(ctx context.Context, la *liveSession, turnID string,
 	} else {
 		run.res = GoalCheckResult{ExitCode: -1, Unfinished: protocol.ArenaCheckNotStarted}
 	}
-	run.res.Output = strings.TrimSpace(m.redactorFor(snap.WorkspaceID).Redact(run.res.Output))
+	run.res.Output = strings.TrimSpace(m.redactorFor(snap).Redact(run.res.Output))
 
 	la.mu.Lock()
 	la.goal.stopCheck = nil

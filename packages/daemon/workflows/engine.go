@@ -33,6 +33,8 @@ type Engine struct {
 	store    *store.Store
 	sessions *session.Manager
 	onUpdate func(protocol.WorkflowRun)
+	// unreadRuns is for tellUnreadRuns.
+	unreadRuns sync.Once
 
 	mu              sync.Mutex
 	active          map[string]context.CancelFunc
@@ -106,6 +108,13 @@ func (e *Engine) Close() {
 	}
 }
 
+// tellUnreadRuns logs that a start cannot take up the runs of the last daemon. Each of the three that do reads the list, and one line is enough.
+func (e *Engine) tellUnreadRuns(err error) {
+	e.unreadRuns.Do(func() {
+		log.Printf("workflows: the unfinished runs cannot be read, so they are not taken up: %v", err)
+	})
+}
+
 // RecoverWaitingGates rehydrates any workflow runs that were paused at a human-approval
 // gate when the daemon stopped, re-registering their gate channels so ResolveGate resumes them.
 func (e *Engine) RecoverWaitingGates() {
@@ -114,6 +123,7 @@ func (e *Engine) RecoverWaitingGates() {
 	}
 	runs, err := e.store.ListUnfinishedWorkflowRuns("")
 	if err != nil {
+		e.tellUnreadRuns(err)
 		return
 	}
 	workflows, err := e.store.ListWorkflows()
@@ -886,6 +896,7 @@ func (e *Engine) RecoverStepRuns() {
 	}
 	runs, err := e.store.ListUnfinishedWorkflowRuns("")
 	if err != nil {
+		e.tellUnreadRuns(err)
 		return
 	}
 	for _, run := range runs {

@@ -797,6 +797,7 @@ var Parameters = map[string][]string{
 	"RewindGitCheckpoint":               {"ref"},
 	"BrowserForwardDenied":              {"host", "role"},
 	"BrowserForwardFailed":              {"port", "host", "error_"},
+	"BrowserProxyFailed":                {"host", "error_"},
 	"MenuAbout":                         {"name"},
 	"MenuHide":                          {"name"},
 	"TranslatePassageFailed":            {"error_"},
@@ -1661,6 +1662,7 @@ type Translation struct {
 	RewindGitCheckpoint               func(ref string) string
 	BrowserForwardDenied              func(host string, role string) string
 	BrowserForwardFailed              func(port string, host string, error_ string) string
+	BrowserProxyFailed                func(host string, error_ string) string
 	MenuAbout                         func(name string) string
 	MenuHide                          func(name string) string
 	TranslatePassageFailed            func(error_ string) string
@@ -25862,6 +25864,7 @@ func init() {
 		i18n.MessageSpec{Key: "rewindGitCheckpoint", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserForwardDenied", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}, {Name: "role", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserForwardFailed", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "browserProxyFailed", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "menuAbout", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "menuHide", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "translatePassageFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
@@ -27996,6 +27999,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BrowserForwardFailed != nil {
 		s.BrowserForwardFailed = t.BrowserForwardFailed
+	}
+	if t.BrowserProxyFailed != nil {
+		s.BrowserProxyFailed = t.BrowserProxyFailed
 	}
 	if t.MenuAbout != nil {
 		s.MenuAbout = t.MenuAbout
@@ -83026,6 +83032,53 @@ func (msgs Messages) BrowserForwardFailed(port string, host string, error_ strin
 			return host + " のポート " + port + " を開けませんでした: " + error_
 		case "zh-Hans":
 			return "无法打开 " + host + " 的端口 " + port + "：" + error_
+		}
+	}
+}
+
+// BrowserProxyFailed says "Pages cannot load through {host}: {error}"
+// in the language the app shows under cx.
+func BrowserProxyFailed(cx *core.Scope, host string, error_ string) string {
+	return For(cx).BrowserProxyFailed(host, error_)
+}
+
+// BrowserProxyFailed is the package's BrowserProxyFailed in the language of msgs.
+func (msgs Messages) BrowserProxyFailed(host string, error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BrowserProxyFailed(host, error_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "browserProxyFailed", host, error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BrowserProxyFailed; f != nil {
+					return f(host, error_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "browserProxyFailed", host, error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BrowserProxyFailed; f != nil {
+					return f(host, error_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Pages cannot load through " + msgs.arg(host) + ": " + msgs.arg(error_)
+		case "ja":
+			return host + " 経由でページを読み込めません: " + error_
+		case "zh-Hans":
+			return "无法经由 " + host + " 加载页面：" + error_
 		}
 	}
 }

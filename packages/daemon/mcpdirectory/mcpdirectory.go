@@ -5,7 +5,6 @@ package mcpdirectory
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,7 +16,20 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+var (
+	mcpDirJSONUnmarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsonv1.ReportErrorsWithLegacySemantics(false),
+	)
+	// The search text goes to the registry only, not where it might point to.
+	directoryHTTPClient = &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 )
 
 // OfficialURL is the registry of the Model Context Protocol project.
@@ -134,9 +146,7 @@ func (c *Client) Search(ctx context.Context, query, cursor string) (protocol.Mcp
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "mcp-client")
-	// The search text goes to the registry only, not where it might point to.
-	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Do(req)
+	resp, err := directoryHTTPClient.Do(req)
 	if err != nil {
 		return out, unreachable(ctx, err)
 	}
@@ -152,10 +162,14 @@ func (c *Client) Search(ctx context.Context, query, cursor string) (protocol.Mcp
 		return out, errors.New("the MCP directory sent more than a page of servers")
 	}
 	var p page
-	if err := json.Unmarshal(body, &p); err != nil {
+	if err := jsonv2.Unmarshal(body, &p, mcpDirJSONUnmarshalOpts); err != nil {
 		return out, errors.New("the MCP directory sent something else than a page of servers")
 	}
-	for _, s := range p.Servers[:min(len(p.Servers), pageSize)] {
+	limit := min(len(p.Servers), pageSize)
+	if limit > 0 {
+		out.Entries = make([]protocol.McpDirectoryEntry, 0, limit)
+	}
+	for _, s := range p.Servers[:limit] {
 		status := s.Meta.Official.Status
 		if status == "deleted" || !entryName.MatchString(s.Server.Name) {
 			continue
@@ -202,20 +216,71 @@ func entryOf(s entry) protocol.McpDirectoryEntry {
 
 // clean makes text of the registry fit to show: one line of characters that all show, of at most n.
 func clean(s string, n int) string {
-	s = strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsSpace(r):
-			return ' '
-		case !unicode.IsPrint(r):
-			return -1
-		}
-		return r
-	}, s)
-	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > n {
-		return strings.TrimSpace(string(r[:n])) + "…"
+	if len(s) == 0 {
+		return ""
 	}
-	return s
+	// Fast path: already normalized single-spaced printable ASCII within rune limit.
+	if len(s) <= n && s[0] != ' ' && s[len(s)-1] != ' ' {
+		ok := true
+		prevSpace := false
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if c < ' ' || c > '~' {
+				ok = false
+				break
+			}
+			if c == ' ' {
+				if prevSpace {
+					ok = false
+					break
+				}
+				prevSpace = true
+			} else {
+				prevSpace = false
+			}
+		}
+		if ok {
+			return s
+		}
+	}
+
+	var sb strings.Builder
+	sb.Grow(min(len(s), max(n, 0)+4))
+	runeCount := 0
+	started := false
+	pendingSpace := false
+	truncated := false
+	for _, r := range s {
+		if unicode.IsSpace(r) {
+			if started {
+				pendingSpace = true
+			}
+			continue
+		}
+		if !unicode.IsPrint(r) {
+			continue
+		}
+		started = true
+		if pendingSpace {
+			if runeCount+1 >= n {
+				truncated = true
+				break
+			}
+			sb.WriteByte(' ')
+			runeCount++
+			pendingSpace = false
+		}
+		if runeCount >= n {
+			truncated = true
+			break
+		}
+		sb.WriteRune(r)
+		runeCount++
+	}
+	if truncated {
+		sb.WriteString("…")
+	}
+	return sb.String()
 }
 
 // webAddress is s if it is an https address without credentials that a browser can be sent to.

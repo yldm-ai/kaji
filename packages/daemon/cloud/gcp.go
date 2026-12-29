@@ -5,7 +5,6 @@ package cloud
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -13,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
@@ -42,7 +42,7 @@ func newGCP(c map[string]string, hc *http.Client) (Provider, error) {
 	if err != nil {
 		return nil, errors.New("the Google Cloud credentials are not a service account key")
 	}
-	if err := json.Unmarshal(key, &account); err != nil || account.ProjectID == "" {
+	if err := jsonv2.Unmarshal(key, &account, cloudJSONUnmarshalOpts); err != nil || account.ProjectID == "" {
 		return nil, errors.New("the service account key names no project")
 	}
 	authorized := option.WithHTTPClient(conf.Client(context.WithValue(context.Background(), oauth2.HTTPClient, hc)))

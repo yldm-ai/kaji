@@ -3,12 +3,14 @@
 package scripts
 
 import (
-	"encoding/json"
+	"bytes"
 	"runtime"
 	"slices"
 	"strings"
 	"unicode"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -98,17 +100,29 @@ func readDeclaring(dir, name string) []byte {
 	return b
 }
 
+var (
+	scriptsJSONUnmarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsonv1.ReportErrorsWithLegacySemantics(false),
+	)
+	makeLineContReplacer = strings.NewReplacer("\\\r\n", " ", "\\\n", " ")
+	makeContLF           = []byte("\\\n")
+	makeContCRLF         = []byte("\\\r\n")
+	aroundScriptPrefixes = []string{"pre", "post"}
+	aroundScriptBases    = []string{"install", "pack", "publish", "version"}
+)
+
 // packageScripts are the scripts of a package.json that a person runs: not the ones the package manager runs around others or when it installs.
 func packageScripts(manifest []byte) []string {
 	var pkg struct {
 		Scripts map[string]string `json:"scripts"`
 	}
-	if json.Unmarshal(manifest, &pkg) != nil {
+	if jsonv2.Unmarshal(manifest, &pkg, scriptsJSONUnmarshalOpts) != nil {
 		return nil
 	}
 	around := func(name string) bool {
-		for _, prefix := range []string{"pre", "post"} {
-			if base, ok := strings.CutPrefix(name, prefix); ok && (pkg.Scripts[base] != "" || slices.Contains([]string{"install", "pack", "publish", "version"}, base)) {
+		for _, prefix := range aroundScriptPrefixes {
+			if base, ok := strings.CutPrefix(name, prefix); ok && (pkg.Scripts[base] != "" || slices.Contains(aroundScriptBases, base)) {
 				return true
 			}
 		}
@@ -120,7 +134,7 @@ func packageScripts(manifest []byte) []string {
 		}
 		return len(usualScripts)
 	}
-	var names []string
+	names := make([]string, 0, len(pkg.Scripts))
 	for name, command := range pkg.Scripts {
 		if strings.TrimSpace(command) != "" && !around(name) {
 			names = append(names, name)
@@ -160,7 +174,10 @@ func makeTargets(makefile []byte) []string {
 	var targets []string
 	// A makefile may name very many targets, so that looking for each in a list would take minutes.
 	seen, phony := map[string]bool{}, map[string]bool{}
-	text := strings.NewReplacer("\\\r\n", " ", "\\\n", " ").Replace(string(makefile))
+	text := string(makefile)
+	if bytes.Contains(makefile, makeContLF) || bytes.Contains(makefile, makeContCRLF) {
+		text = makeLineContReplacer.Replace(text)
+	}
 	inText := false
 	for line := range strings.Lines(text) {
 		if word, _, _ := strings.Cut(strings.TrimSpace(line), " "); word == "define" || word == "endef" {
@@ -177,7 +194,7 @@ func makeTargets(makefile []byte) []string {
 		}
 		right, _, _ = strings.Cut(right, ";")
 		if strings.TrimSpace(left) == ".PHONY" {
-			for _, name := range strings.Fields(right) {
+			for name := range strings.FieldsSeq(right) {
 				phony[name] = true
 			}
 			continue
@@ -185,7 +202,7 @@ func makeTargets(makefile []byte) []string {
 		if strings.Contains(right, "=") {
 			continue
 		}
-		for _, name := range strings.Fields(left) {
+		for name := range strings.FieldsSeq(left) {
 			if plainName(name) && !strings.HasPrefix(name, ".") && !seen[name] {
 				seen[name] = true
 				targets = append(targets, name)

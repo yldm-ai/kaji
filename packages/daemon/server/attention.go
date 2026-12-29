@@ -600,11 +600,7 @@ func (d *Daemon) dispatchSessionAttention(sig session.AttentionSignal) {
 		n.Body = preview
 	}
 	n = withNotificationAction(n, sig.Session, sig.Reason)
-	redactWS := sig.Session.WorkspaceID
-	if !hasWS {
-		redactWS = ""
-	}
-	n = d.redactNotification(redactWS, n)
+	n = redactNotification(d.sessionRedactor(sig.Session), n)
 
 	if plan.shouldPush {
 		d.attn.notePushed("session:"+sig.Session.ID, protocol.SessionNotificationID(sig.Session.ID))
@@ -830,11 +826,7 @@ func (d *Daemon) dispatchTerminalAttention(info protocol.TerminalInfo, reason st
 	if muted && !kind.NotificationUrgent() {
 		plan = notificationPlan{inAppRecipient: -1}
 	}
-	redactWS := info.WorkspaceID
-	if !hasWS {
-		redactWS = ""
-	}
-	redacted := d.redactNotification(redactWS, protocol.AttentionNotification{Title: protocol.TerminalAttentionTitle(reason), Body: info.Title})
+	redacted := redactNotification(d.secretRedactor(info.WorkspaceID), protocol.AttentionNotification{Title: protocol.TerminalAttentionTitle(reason), Body: info.Title})
 	title, body := redacted.Title, redacted.Body
 	if plan.shouldPush {
 		notificationID := protocol.TerminalNotificationID(info.WorkspaceID, info.ID)

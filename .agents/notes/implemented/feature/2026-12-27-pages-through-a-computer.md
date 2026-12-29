@@ -16,6 +16,8 @@ The servers on the computer keep their forwards in this profile too, because the
 
 If the proxy cannot listen, the page does not load. It never goes out directly without saying so.
 
+The proxy keeps its port while the app runs, because a web view takes its proxy only when it is made. iOS closes the ports of a suspended app, and another program can have the port when the app is back. The app then drops the proxy, and the tabs that run through it get new web views on a new one (`renewProxy`). They get them also when the new one cannot listen, since the old ones would go on talking to the other program; a notice says so.
+
 ## Alternatives considered
 
 - **Load all pages through the computer whenever one is connected**: the user would be signed out everywhere, and pages would be as slow as the connection.
@@ -27,4 +29,4 @@ A web view on Windows cannot give a password to a SOCKS proxy, so there the prox
 
 ## Verification required
 
-`TestPagesLoadThroughTheComputer` fetches a page through a real daemon, tries the proxy without the password, moves to another computer and removes the first one.
+`TestPagesLoadThroughTheComputer` fetches a page through a real daemon, tries the proxy without the password, moves to another computer and removes the first one. `TestPagesLoadThroughTheComputerOnAnotherPort` has another listener take the port, and `TestBrowserTabTakesANewWebView` sees the web view made again.

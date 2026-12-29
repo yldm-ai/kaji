@@ -24,6 +24,69 @@ func TestCollectAddsTheNewsToTheNewestRelease(t *testing.T) {
 	}
 }
 
+func TestCollectParityWithReferenceOnEmbedded(t *testing.T) {
+	// Reference implementation matching the original line-by-line slices.Insert behavior.
+	refCollect := func() string {
+		doc, err := files.ReadFile("CHANGELOG.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		names, err := Fragments(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(names) == 0 {
+			return string(doc)
+		}
+		lines := strings.Split(string(doc), "\n")
+		start := slices.IndexFunc(lines, func(line string) bool { _, ok := headingMatch(line, 2); return ok })
+		if start < 0 {
+			return string(doc)
+		}
+		for _, name := range names {
+			text, err := files.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range parseFragment(string(text)) {
+				if s.Body == "" {
+					continue
+				}
+				end := len(lines)
+				if n := slices.IndexFunc(lines[start+1:], func(line string) bool { _, ok := headingMatch(line, 2); return ok }); n >= 0 {
+					end = start + 1 + n
+				}
+				add := []string{s.Body}
+				at := slices.IndexFunc(lines[start:end], func(line string) bool {
+					title, ok := headingMatch(line, 3)
+					return ok && strings.TrimSpace(title) == s.Title
+				})
+				if at >= 0 {
+					at += start
+					if n := slices.IndexFunc(lines[at+1:end], func(line string) bool { _, ok := headingMatch(line, 3); return ok }); n >= 0 {
+						end = at + 1 + n
+					}
+				} else {
+					add = []string{"", "### " + s.Title, "", s.Body}
+				}
+				for end > start+1 && strings.TrimSpace(lines[end-1]) == "" {
+					end--
+				}
+				lines = slices.Insert(lines, end, add...)
+			}
+		}
+		return strings.Join(lines, "\n")
+	}
+	want := refCollect()
+	got, err := Collect(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("Collect(files) differs from reference (got %d bytes, want %d bytes)", len(got), len(want))
+	}
+}
+
 // A misspelt heading would show as a group of its own in the app.
 func TestFragmentsUseAHeadingOfTheChangelog(t *testing.T) {
 	doc, err := files.ReadFile("CHANGELOG.md")

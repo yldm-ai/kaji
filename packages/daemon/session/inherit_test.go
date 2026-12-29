@@ -158,8 +158,10 @@ func TestRuleBlockKeepsItsEnd(t *testing.T) {
 // briefSecrets are the secrets of every workspace, by name.
 type briefSecrets map[string]string
 
-func (s briefSecrets) SecretEnv(string) map[string]string      { return s }
-func (s briefSecrets) SecretRedactor(string) *secrets.Redactor { return secrets.NewRedactor(s) }
+func (s briefSecrets) SecretEnv(string) map[string]string { return s }
+func (s briefSecrets) SecretRedactor(protocol.SessionSnapshot) *secrets.Redactor {
+	return secrets.NewRedactor(s)
+}
 
 func TestBriefTellsWhatAnSessionWasTold(t *testing.T) {
 	mgr, _, _ := newOrchestrationManager(t)

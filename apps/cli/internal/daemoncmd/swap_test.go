@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
@@ -21,6 +23,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/daemontest"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/daemon/webui"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
@@ -72,14 +75,28 @@ func runSwapHelperDaemon(args []string) int {
 	listen := fs.String("listen", "127.0.0.1:0", "")
 	desktopManaged := fs.Bool("desktop-managed", false, "")
 	serviceManaged := fs.Bool("service-managed", false, "")
+	webUI := fs.Bool("web-ui", false, "")
+	webUIDir := fs.String("web-ui-dir", "", "")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if session := os.Getenv(launchdSessionEnv); session != "" {
 		_ = os.WriteFile(filepath.Join(*home, "started-in"), []byte(session+"|"+os.Getenv("SSH_AUTH_SOCK")+"|"+os.Getenv("SHOP_NAME")), 0o600)
 	}
+	var web http.Handler
+	if *webUIDir != "" {
+		assets, err := webui.Dir(*webUIDir)
+		if err != nil {
+			return 1
+		}
+		web = webui.Handler(assets)
+	} else if *webUI {
+		web = webui.Handler(fstest.MapFS{"index.html": {Data: []byte("<head></head>app of the binary")}})
+	}
 	intents := make(chan server.LifecycleIntent, 1)
 	d, err := server.Start(server.Options{
+		WebUIHandler:   web,
+		WebUIDir:       *webUIDir,
 		HomeDir:        *home,
 		ListenAddr:     *listen,
 		DesktopManaged: *desktopManaged,
@@ -247,6 +264,114 @@ func TestSwapDaemonHotSwapAndRollback(t *testing.T) {
 	}
 	if sel, err := devrelease.LoadDaemonSelection(home); err != nil || sel != (devrelease.DaemonSelection{}) {
 		t.Fatalf("selection after clearing: %+v, %v", sel, err)
+	}
+}
+
+func TestSwapKeepsTheWebApp(t *testing.T) {
+	v1, v2, _ := makeSwapTestBinaries(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<head></head>from the folder"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A daemon that serves no app answers with a page of its own.
+	page := func(addr string) string {
+		t.Helper()
+		res, err := http.Get("http://" + addr + "/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, err := io.ReadAll(res.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	for _, c := range []struct {
+		name, want string
+		flags      []string
+	}{
+		{"a folder", "from the folder", []string{"--web-ui-dir", dir}},
+		{"the build in the binary", "app of the binary", []string{"--web-ui"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Cleanup(func() { _, _ = control.Stop(home, control.StopOptions{Timeout: 5 * time.Second, Force: true}) })
+			started, err := control.Start(control.StartOptions{Home: home, Binary: v1, Args: append([]string{"--listen", "127.0.0.1:0"}, c.flags...), Timeout: 20 * time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := page(started.Instance.ListenAddr); !strings.Contains(got, c.want) {
+				t.Fatalf("before the swap: %s", got)
+			}
+			res, err := SwapDaemon(t.Context(), SwapOptions{Home: home, Binary: v2, Timeout: 20 * time.Second})
+			if err != nil || res.Action != "swapped" {
+				t.Fatalf("swap: %+v, %v", res, err)
+			}
+			if got := page(res.Listen); !strings.Contains(got, c.want) {
+				t.Fatalf("the web app is gone after the swap: %s", got)
+			}
+		})
+	}
+}
+
+// TestSwapOfAServiceDaemon swaps a daemon with the mark of a service. The one that the service runs goes on in its process. Otherwise the next one starts beside the service and must not have the mark.
+func TestSwapOfAServiceDaemon(t *testing.T) {
+	base, _, _ := makeSwapTestBinaries(t)
+	t.Setenv(standaloneHelperEnv, "1")
+	dir := filepath.Dir(base)
+	first := writeTestHelperScript(t, dir, "kaji-0.1.0.0")
+	// It has no `kaji daemon rehearse`, as a build from before the daemon replaced itself.
+	old := writeTestHelperScript(t, dir, "kaji-0.2.5.0")
+	script, err := os.ReadFile(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old, []byte(strings.Replace(string(script), "exec ", "[ \"$2\" != rehearse ] || exit 1\nexec ", 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runs := runsAsService
+	t.Cleanup(func() { runsAsService = runs })
+	for _, c := range []struct {
+		name, binary string
+		service      bool
+		// stays is that the process and its mark do, and fails that the build cannot start.
+		stays, fails bool
+	}{
+		{"the service runs it", writeTestHelperScript(t, dir, "kaji-0.2.0.0"), true, true, false},
+		{"a build that cannot start", writeTestHelperScript(t, dir, "kaji-0.8.0.0"), true, true, true},
+		{"a build that cannot take over", old, true, false, false},
+		{"the mark is wrong already", writeTestHelperScript(t, dir, "kaji-0.3.0.0"), false, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			runsAsService = func(string) bool { return c.service }
+			home := t.TempDir()
+			t.Cleanup(func() { _, _ = control.Stop(home, control.StopOptions{Timeout: 20 * time.Second, Force: true}) })
+			started, err := control.Start(control.StartOptions{Home: home, Binary: first, Args: []string{"--listen", "127.0.0.1:0", "--service-managed"}, Timeout: time.Minute})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+			defer cancel()
+			res, err := SwapDaemon(ctx, SwapOptions{Home: home, Binary: c.binary, SkipProbe: true, Target: devrelease.DaemonTarget{Version: strings.TrimPrefix(filepath.Base(c.binary), "kaji-")}, Timeout: time.Minute})
+			if (err != nil) != c.fails {
+				t.Fatalf("swap: %+v, %v", res, err)
+			}
+			want, selected := strings.TrimPrefix(filepath.Base(c.binary), "kaji-"), c.binary
+			if c.fails {
+				want, selected = "0.1.0.0", ""
+			}
+			inst, ok, err := control.Find(home)
+			if err != nil || !ok || !inst.Healthy || inst.Version != want || inst.ListenAddr != started.Instance.ListenAddr {
+				t.Fatalf("after the swap: %+v, %v, %v; want %s", inst, ok, err, want)
+			}
+			if stays := inst.PID == started.Instance.PID; stays != c.stays || inst.ServiceManaged != c.stays {
+				t.Errorf("same process %v, mark %v; want both %v", stays, inst.ServiceManaged, c.stays)
+			}
+			if got := devrelease.ActiveDaemonBinary(home); got != selected {
+				t.Errorf("selected %q, want %q", got, selected)
+			}
+		})
 	}
 }
 

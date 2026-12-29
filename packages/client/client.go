@@ -92,7 +92,8 @@ type EventHandlers struct {
 }
 
 type pendingRPC struct {
-	ch chan protocol.SessionMessage
+	ch    chan protocol.SessionMessage
+	timer *time.Timer
 	// onReply, when set, takes the reply on the read loop, ahead of the frames that follow it.
 	onReply func(protocol.SessionMessage)
 }
@@ -121,11 +122,13 @@ func jsonUnmarshal(data []byte, v any) error {
 }
 
 type pooledJSONBuf struct {
-	buf        bytes.Buffer
-	enc        *jsontext.Encoder
-	sessionEnv outgoingSessionEnvelope
-	rpcEnv     outgoingRPCSessionEnvelope
-	routeEnv   outgoingRouteEnvelope
+	buf              bytes.Buffer
+	enc              *jsontext.Encoder
+	fetchTimelineReq protocol.FetchTimelineRequest
+	remoteInput      protocol.RemoteDesktopInput
+	heartbeat        protocol.ClientHeartbeat
+	routeBin         []byte
+	routeText        routeTextBytes
 }
 
 var jsonEncPool = sync.Pool{
@@ -141,10 +144,68 @@ func getPooledJSONBuf() *pooledJSONBuf {
 	return jsonEncPool.Get().(*pooledJSONBuf)
 }
 
-func (pb *pooledJSONBuf) encode(v any) ([]byte, error) {
+func (pb *pooledJSONBuf) encodeData(data any) error {
+	switch v := data.(type) {
+	case protocol.FetchTimelineRequest:
+		pb.fetchTimelineReq = v
+		err := jsonv2.MarshalEncode(pb.enc, &pb.fetchTimelineReq)
+		pb.fetchTimelineReq = protocol.FetchTimelineRequest{}
+		return err
+	case protocol.RemoteDesktopInput:
+		pb.remoteInput = v
+		err := jsonv2.MarshalEncode(pb.enc, &pb.remoteInput)
+		pb.remoteInput = protocol.RemoteDesktopInput{}
+		return err
+	case protocol.ClientHeartbeat:
+		pb.heartbeat = v
+		err := jsonv2.MarshalEncode(pb.enc, &pb.heartbeat)
+		pb.heartbeat = protocol.ClientHeartbeat{}
+		return err
+	default:
+		return jsonv2.MarshalEncode(pb.enc, data)
+	}
+}
+
+func (pb *pooledJSONBuf) encodeSessionEnvelope(msgType, reqIDStr string, reqIDNum uint64, hasNumID bool, data any) ([]byte, error) {
 	pb.buf.Reset()
 	pb.enc.Reset(&pb.buf, jsonMarshalOpts)
-	if err := jsonv2.MarshalEncode(pb.enc, v); err != nil {
+	enc := pb.enc
+	_ = enc.WriteToken(jsontext.BeginObject)
+	_ = enc.WriteToken(jsontext.String("type"))
+	_ = enc.WriteToken(jsontext.String(string(protocol.EnvelopeSession)))
+	_ = enc.WriteToken(jsontext.String("payload"))
+	_ = enc.WriteToken(jsontext.BeginObject)
+	_ = enc.WriteToken(jsontext.String("type"))
+	_ = enc.WriteToken(jsontext.String(msgType))
+	if hasNumID {
+		var qBuf [26]byte
+		qBuf[0] = '"'
+		b := append(qBuf[:1], "rpc-"...)
+		b = strconv.AppendUint(b, reqIDNum, 36)
+		b = append(b, '"')
+		_ = enc.WriteToken(jsontext.String("requestId"))
+		_ = enc.WriteValue(jsontext.Value(b))
+	} else if reqIDStr != "" {
+		_ = enc.WriteToken(jsontext.String("requestId"))
+		_ = enc.WriteToken(jsontext.String(reqIDStr))
+	}
+	if data != nil {
+		if raw, ok := data.(json.RawMessage); ok {
+			if len(raw) > 0 {
+				_ = enc.WriteToken(jsontext.String("data"))
+				if err := enc.WriteValue(jsontext.Value(raw)); err != nil {
+					return nil, err
+				}
+			}
+		} else {
+			_ = enc.WriteToken(jsontext.String("data"))
+			if err := pb.encodeData(data); err != nil {
+				return nil, err
+			}
+		}
+	}
+	_ = enc.WriteToken(jsontext.EndObject)
+	if err := enc.WriteToken(jsontext.EndObject); err != nil {
 		return nil, err
 	}
 	raw := pb.buf.Bytes()
@@ -158,9 +219,8 @@ func putPooledJSONBuf(pb *pooledJSONBuf) {
 	if pb == nil {
 		return
 	}
-	pb.sessionEnv.Payload.Data = nil
-	pb.rpcEnv.Payload.Data = nil
-	pb.routeEnv.Payload.Data = outgoingRouteFrame{}
+	pb.routeBin = nil
+	pb.routeText = nil
 	if pb.buf.Cap() > 256*1024 {
 		return
 	}
@@ -638,53 +698,9 @@ func decodeIncomingSessionEnvelope(data []byte) (sm protocol.SessionMessage, rpc
 	return sm, rpcID, hasRPCID, true, true
 }
 
-type rpcRequestID uint64
-
-func (id rpcRequestID) AppendText(b []byte) ([]byte, error) {
-	b = append(b, "rpc-"...)
-	return strconv.AppendUint(b, uint64(id), 36), nil
-}
-
-type outgoingSessionPayload struct {
-	Type      string `json:"type"`
-	RequestID string `json:"requestId,omitempty"`
-	Data      any    `json:"data,omitzero"`
-}
-
-type outgoingSessionEnvelope struct {
-	Type    protocol.EnvelopeType  `json:"type"`
-	Payload outgoingSessionPayload `json:"payload"`
-}
-
-type outgoingRPCSessionPayload struct {
-	Type      string       `json:"type"`
-	RequestID rpcRequestID `json:"requestId"`
-	Data      any          `json:"data,omitzero"`
-}
-
-type outgoingRPCSessionEnvelope struct {
-	Type    protocol.EnvelopeType     `json:"type"`
-	Payload outgoingRPCSessionPayload `json:"payload"`
-}
-
-func normalizeSessionData(data any) any {
-	if raw, ok := data.(json.RawMessage); ok && len(raw) > 0 {
-		return jsontext.Value(raw)
-	}
-	return data
-}
-
 func encodeSessionFramePooled(msgType, reqID string, data any) (*pooledJSONBuf, []byte, error) {
 	pb := getPooledJSONBuf()
-	pb.sessionEnv = outgoingSessionEnvelope{
-		Type: protocol.EnvelopeSession,
-		Payload: outgoingSessionPayload{
-			Type:      msgType,
-			RequestID: reqID,
-			Data:      normalizeSessionData(data),
-		},
-	}
-	raw, err := pb.encode(&pb.sessionEnv)
+	raw, err := pb.encodeSessionEnvelope(msgType, reqID, 0, false, data)
 	if err != nil {
 		putPooledJSONBuf(pb)
 		return nil, nil, err
@@ -706,15 +722,7 @@ func encodeSessionFrame(msgType, reqID string, data any) ([]byte, error) {
 
 func encodeSessionFrameIDPooled(msgType string, reqID uint64, data any) (*pooledJSONBuf, []byte, error) {
 	pb := getPooledJSONBuf()
-	pb.rpcEnv = outgoingRPCSessionEnvelope{
-		Type: protocol.EnvelopeSession,
-		Payload: outgoingRPCSessionPayload{
-			Type:      msgType,
-			RequestID: rpcRequestID(reqID),
-			Data:      normalizeSessionData(data),
-		},
-	}
-	raw, err := pb.encode(&pb.rpcEnv)
+	raw, err := pb.encodeSessionEnvelope(msgType, "", reqID, true, data)
 	if err != nil {
 		putPooledJSONBuf(pb)
 		return nil, nil, err
@@ -766,7 +774,6 @@ type Client struct {
 	cancel          context.CancelFunc
 	pendingMu       sync.Mutex
 	pending         map[uint64]*pendingRPC
-	rpcTimers       []*time.Timer
 	nextReqID       atomic.Uint64
 	termSlots       map[uint8]*TerminalConn
 	termSlotFast    [256]atomic.Pointer[TerminalConn]
@@ -951,10 +958,6 @@ func (c *Client) Close() error {
 		close(p.ch)
 		delete(c.pending, id)
 	}
-	for _, t := range c.rpcTimers {
-		t.Stop()
-	}
-	c.rpcTimers = nil
 	c.pendingMu.Unlock()
 	for id, fs := range c.fileStreams {
 		close(fs.ch)
@@ -1086,10 +1089,6 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 				close(p.ch)
 				delete(c.pending, id)
 			}
-			for _, t := range c.rpcTimers {
-				t.Stop()
-			}
-			c.rpcTimers = nil
 			c.pendingMu.Unlock()
 			for id, fs := range c.fileStreams {
 				close(fs.ch)
@@ -1526,17 +1525,6 @@ func (c *Client) roundTrip(ctx context.Context, msgType string, req any) (protoc
 	return c.roundTripThen(ctx, msgType, req, nil)
 }
 
-func (c *Client) putRPCTimer(t *time.Timer) {
-	if t == nil {
-		return
-	}
-	c.pendingMu.Lock()
-	if len(c.rpcTimers) < 16 {
-		c.rpcTimers = append(c.rpcTimers, t)
-	}
-	c.pendingMu.Unlock()
-}
-
 // roundTripThen is roundTrip with a function that takes the reply on the read loop, for replies that belong in order with the frames around them. It must not wait.
 func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onReply func(protocol.SessionMessage)) (protocol.SessionMessage, error) {
 	_, hasDeadline := ctx.Deadline()
@@ -1552,15 +1540,8 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 		p = &pendingRPC{ch: make(chan protocol.SessionMessage, 1)}
 	}
 	p.onReply = onReply
-	var timer *time.Timer
 	c.pendingMu.Lock()
 	c.pending[reqID] = p
-	if !hasDeadline && len(c.rpcTimers) > 0 {
-		n := len(c.rpcTimers) - 1
-		timer = c.rpcTimers[n]
-		c.rpcTimers[n] = nil
-		c.rpcTimers = c.rpcTimers[:n]
-	}
 	c.pendingMu.Unlock()
 
 	if err := c.writeRaw(ctx, websocket.MessageText, envBytes); err != nil {
@@ -1572,7 +1553,6 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 			p.onReply = nil
 			c.idleRPCs.Put(p)
 		}
-		c.putRPCTimer(timer)
 		// A request that is too large was refused here, and would be again over a new connection.
 		if ctx.Err() != nil || errors.As(err, new(tooLargeError)) {
 			return protocol.SessionMessage{}, err
@@ -1598,15 +1578,8 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 		}
 	}
 
-	if timer == nil {
-		timer = time.NewTimer(60 * time.Second)
-	} else {
-		timer.Reset(60 * time.Second)
-	}
 	select {
 	case resp, ok := <-p.ch:
-		timer.Stop()
-		c.putRPCTimer(timer)
 		if !ok {
 			return protocol.SessionMessage{}, ErrConnectionLost
 		}
@@ -1616,14 +1589,32 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 			return protocol.SessionMessage{}, rpcError(resp)
 		}
 		return resp, nil
-	case <-timer.C:
+	default:
+	}
+
+	if p.timer == nil {
+		p.timer = time.NewTimer(60 * time.Second)
+	} else {
+		p.timer.Reset(60 * time.Second)
+	}
+	select {
+	case resp, ok := <-p.ch:
+		p.timer.Stop()
+		if !ok {
+			return protocol.SessionMessage{}, ErrConnectionLost
+		}
+		p.onReply = nil
+		c.idleRPCs.Put(p)
+		if resp.Type == protocol.MsgRPCError {
+			return protocol.SessionMessage{}, rpcError(resp)
+		}
+		return resp, nil
+	case <-p.timer.C:
 		c.stopWaiting(reqID, p)
-		c.putRPCTimer(timer)
 		return protocol.SessionMessage{}, context.DeadlineExceeded
 	case <-ctx.Done():
-		timer.Stop()
+		p.timer.Stop()
 		c.stopWaiting(reqID, p)
-		c.putRPCTimer(timer)
 		return protocol.SessionMessage{}, ctx.Err()
 	}
 }
@@ -1684,7 +1675,7 @@ func (c *Client) ListProjects(ctx context.Context) ([]protocol.Project, error) {
 
 func (c *Client) CreateProject(ctx context.Context, req protocol.CreateProjectRequest) (protocol.Project, error) {
 	var out protocol.Project
-	return out, c.Call(ctx, protocol.MsgProjectCreateReq, req, &out)
+	return out, c.Call(ctx, protocol.MsgProjectCreateReq, &req, &out)
 }
 
 func (c *Client) RenameProject(ctx context.Context, id, name string) (protocol.Project, error) {
@@ -1694,7 +1685,7 @@ func (c *Client) RenameProject(ctx context.Context, id, name string) (protocol.P
 
 func (c *Client) UpdateProject(ctx context.Context, proj protocol.Project) (protocol.ProjectUpdateResponse, error) {
 	var out protocol.ProjectUpdateResponse
-	return out, c.Call(ctx, protocol.MsgProjectUpdateReq, proj, &out)
+	return out, c.Call(ctx, protocol.MsgProjectUpdateReq, &proj, &out)
 }
 
 func (c *Client) RemoveProject(ctx context.Context, id string) error {
@@ -1716,7 +1707,7 @@ func (c *Client) CreateWorkspace(ctx context.Context, req protocol.CreateWorkspa
 		return protocol.CreateWorkspaceResponse{}, errRulesUnsupported
 	}
 	var out protocol.CreateWorkspaceResponse
-	return out, c.Call(ctx, protocol.MsgCreateWorkspaceReq, req, &out)
+	return out, c.Call(ctx, protocol.MsgCreateWorkspaceReq, &req, &out)
 }
 
 // CreateDemoWorkspace asks the daemon to create and seed a sample Git workspace with an initial demo agent.
@@ -1781,12 +1772,12 @@ func (c *Client) CreateSession(ctx context.Context, req protocol.CreateSessionRe
 		return protocol.SessionSnapshot{}, errRulesUnsupported
 	}
 	var out protocol.SessionSnapshot
-	return out, c.Call(ctx, protocol.MsgCreateSessionReq, req, &out)
+	return out, c.Call(ctx, protocol.MsgCreateSessionReq, &req, &out)
 }
 
 func (c *Client) SendMessage(ctx context.Context, req protocol.SendSessionMessageRequest) (protocol.SessionSnapshot, error) {
 	var out protocol.SessionSnapshot
-	return out, c.Call(ctx, protocol.MsgSendSessionMsgReq, req, &out)
+	return out, c.Call(ctx, protocol.MsgSendSessionMsgReq, &req, &out)
 }
 
 // SubscribeCreation reads the keyed creation's snapshot (nil when the daemon never saw the key); with follow, later milestones arrive via OnCreationUpdate until it settles.
@@ -1803,7 +1794,7 @@ func (c *Client) AbortSession(ctx context.Context, sessionID string) error {
 
 func (c *Client) UpdateSession(ctx context.Context, req protocol.UpdateSessionRequest) (protocol.SessionSnapshot, error) {
 	var out protocol.SessionSnapshot
-	return out, c.Call(ctx, protocol.MsgUpdateSessionReq, req, &out)
+	return out, c.Call(ctx, protocol.MsgUpdateSessionReq, &req, &out)
 }
 
 func (c *Client) ArchiveSession(ctx context.Context, sessionID string, archived bool) (protocol.SessionSnapshot, error) {
@@ -1817,7 +1808,7 @@ func (c *Client) DeleteSession(ctx context.Context, sessionID string) error {
 
 func (c *Client) RewindSession(ctx context.Context, req protocol.RewindSessionRequest) (protocol.SessionSnapshot, error) {
 	var out protocol.SessionSnapshot
-	return out, c.Call(ctx, protocol.MsgRewindSessionReq, req, &out)
+	return out, c.Call(ctx, protocol.MsgRewindSessionReq, &req, &out)
 }
 
 // RewindPreview says what rewinding the files of a session to toSequence would change.
@@ -1828,7 +1819,7 @@ func (c *Client) RewindPreview(ctx context.Context, sessionID string, toSequence
 
 func (c *Client) ForkSession(ctx context.Context, req protocol.ForkSessionRequest) (protocol.SessionSnapshot, error) {
 	var out protocol.SessionSnapshot
-	return out, c.Call(ctx, protocol.MsgForkSessionReq, req, &out)
+	return out, c.Call(ctx, protocol.MsgForkSessionReq, &req, &out)
 }
 
 func (c *Client) WaitForFinish(ctx context.Context, sessionID string, timeoutMs int) (protocol.WaitForFinishResponse, error) {
@@ -1851,7 +1842,7 @@ func (c *Client) FetchTimeline(ctx context.Context, req protocol.FetchTimelineRe
 }
 
 func (c *Client) ResolvePermission(ctx context.Context, req protocol.PermissionResponseRequest) error {
-	return c.Call(ctx, protocol.MsgPermissionRespReq, req, nil)
+	return c.Call(ctx, protocol.MsgPermissionRespReq, &req, nil)
 }
 
 func (c *Client) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
@@ -1878,12 +1869,12 @@ func (c *Client) CheckoutStatus(ctx context.Context, cwd, baseBranch string) (pr
 
 func (c *Client) CheckoutDiff(ctx context.Context, req protocol.CheckoutDiffRequest) (protocol.CheckoutDiffResponse, error) {
 	var out protocol.CheckoutDiffResponse
-	return out, c.Call(ctx, protocol.MsgCheckoutDiffReq, req, &out)
+	return out, c.Call(ctx, protocol.MsgCheckoutDiffReq, &req, &out)
 }
 
 func (c *Client) CheckoutCommits(ctx context.Context, req protocol.CheckoutCommitsRequest) ([]protocol.GitCommit, error) {
 	var out []protocol.GitCommit
-	return out, c.Call(ctx, protocol.MsgCheckoutCommitsReq, req, &out)
+	return out, c.Call(ctx, protocol.MsgCheckoutCommitsReq, &req, &out)
 }
 
 func (c *Client) CheckoutBranches(ctx context.Context, cwd string) ([]string, error) {

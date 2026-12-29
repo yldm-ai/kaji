@@ -839,16 +839,29 @@ func remoteScreen(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 				in.Button, in.Clicks = protocol.RemoteButtonLeft, max(e.Clicks, 1)
 			})
 		}
+		rightClick := func(p core.Point) {
+			send(protocol.RemoteInputClick, p, func(in *protocol.RemoteDesktopInput) { in.Button, in.Clicks = protocol.RemoteButtonRight, 1 })
+		}
+		// held is whether a finger stayed still at heldAt and has yet to move, which drags, or to lift, which right-clicks; dragging whether it drags since.
+		var held, dragging bool
+		var heldAt core.Point
+		var fingers *remoteFingers
 		view.OnLongPress = func(e core.PressEvent) {
 			if onPad() {
 				return
 			}
-			send(protocol.RemoteInputClick, e.Position, func(in *protocol.RemoteDesktopInput) { in.Button, in.Clicks = protocol.RemoteButtonRight, 1 })
+			if len(fingers.at) == 0 {
+				// A mouse has no finger that lifts.
+				rightClick(e.Position)
+				return
+			}
+			held, heldAt = true, e.Position
+			cx.PlayHaptic(core.HapticMedium)
 		}
 		// Two fingers zoom or scroll, never both, so they are read from the touches rather than from a pinch.
 		view.OnPinch = nil
 		zooming := false
-		fingers := &remoteFingers{
+		fingers = &remoteFingers{
 			zoom: func(scale float64, from, to core.Point) {
 				if !zooming {
 					zooming = true
@@ -878,6 +891,32 @@ func remoteScreen(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 				send(protocol.RemoteInputUp, p, func(in *protocol.RemoteDesktopInput) { in.Button = protocol.RemoteButtonLeft })
 			}
 		}
+		// carry follows the finger that held still.
+		carry := func(e core.TouchEvent) {
+			for _, t := range e.Touches {
+				if !t.Changed || t.ID != fingers.first {
+					continue
+				}
+				switch e.Phase {
+				case core.TouchMove:
+					if held && math.Hypot(float64(t.Position.X-heldAt.X), float64(t.Position.Y-heldAt.Y)) > remoteFingerSlop {
+						held, dragging, holding = false, true, true
+						send(protocol.RemoteInputDown, heldAt, func(in *protocol.RemoteDesktopInput) { in.Button = protocol.RemoteButtonLeft })
+					}
+					if dragging && holding {
+						send(protocol.RemoteInputMove, t.Position, nil)
+					}
+				case core.TouchEnd, core.TouchCancel:
+					if held && e.Phase == core.TouchEnd && !onPad() {
+						rightClick(heldAt)
+					}
+					if dragging {
+						release(t.Position)
+					}
+					held, dragging = false, false
+				}
+			}
+		}
 		view.OnTouch = func(e core.TouchEvent) {
 			before, still := fingers.two(), fingers.mode == remoteTwoStill
 			fingers.handle(e)
@@ -895,11 +934,15 @@ func remoteScreen(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 			if fingers.two() && !before {
 				zooming, panning, scrolled = false, false, core.Point{}
 				release(fingers.from)
+				held = false
+			}
+			if held || dragging {
+				carry(e)
 			}
 		}
 		view.OnPan = func(e core.PanEvent) {
 			if e.Phase == core.GestureBegan {
-				panning = !fingers.two() && !onPad()
+				panning = !fingers.two() && !onPad() && !held && !dragging
 			}
 			if !panning {
 				return

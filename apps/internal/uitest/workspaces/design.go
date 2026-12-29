@@ -5,6 +5,7 @@ package workspaces
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/design"
 	"github.com/yldm-ai/kaji/apps/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func Design(t *testing.T) {
@@ -453,7 +455,8 @@ func checkPaneBounds(t *testing.T, app *nsgotest.App) {
 }
 
 func RuleReview(t *testing.T) {
-	app, _ := fixture.StartTestApp(t, 1280, 820)
+	app, d := fixture.StartTestApp(t, 1280, 820)
+	cl := fixture.DialTestDaemon(t, d)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("text:Analysis for", fixture.DemoStart)
@@ -473,6 +476,21 @@ func RuleReview(t *testing.T) {
 	app.Press("id:rule-scope-host")
 	app.Press("id:rule-adopt")
 	app.WaitForGone("id:rule-body", 5*time.Second)
+	// Only once the host keeps the rule could it have reached the session that is open.
+	app.WaitUntil(5*time.Second, func() bool {
+		rules, err := cl.ListRules(t.Context())
+		return err == nil && slices.ContainsFunc(rules, func(r protocol.StoredRule) bool { return r.Body == "Run the focused tests first." })
+	})
+	sessions, err := cl.ListSessions(t.Context(), "", false)
+	if err != nil || len(sessions) == 0 {
+		t.Fatalf("list sessions: %v", err)
+	}
+	for _, s := range sessions {
+		if len(s.Rules) > 0 {
+			t.Fatalf("applied a rule retroactively: %+v", s.Rules)
+		}
+	}
+	app.Settle()
 	if app.Exists("id:task-basis") {
 		t.Fatal("applied a rule retroactively")
 	}

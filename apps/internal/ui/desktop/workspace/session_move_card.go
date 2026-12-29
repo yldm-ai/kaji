@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/locales"
@@ -67,9 +68,10 @@ func sessionMoveProposalCard(cx *core.Scope, app *state.AppState, sessionID stri
 	return sessionMoveCardRow(cx, "session-move-proposal", lucide.ArrowRightLeft, colors.Accent,
 		func() string {
 			pr := p()
-			text := locales.SessionMoveProposalMove(cx, pr.HostName)
+			host := hostview.ProposedLabel(app, pr)
+			text := locales.SessionMoveProposalMove(cx, host)
 			if pr.Mode == protocol.SessionMoveModeCopy {
-				text = locales.SessionMoveProposalCopy(cx, pr.HostName)
+				text = locales.SessionMoveProposalCopy(cx, host)
 			}
 			if pr.Reason != "" {
 				text += " " + pr.Reason

@@ -47,3 +47,36 @@ func TestTrimCutsTheEmptyRest(t *testing.T) {
 		t.Errorf("no picture became %q", got)
 	}
 }
+
+func TestTrimConcreteImageTypes(t *testing.T) {
+	encode := func(img image.Image) []byte {
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+
+	// RGBA
+	rgba := image.NewRGBA(image.Rect(0, 0, 120, 200))
+	draw.Draw(rgba, rgba.Bounds(), image.NewUniform(color.RGBA{10, 20, 30, 255}), image.Point{}, draw.Src)
+	draw.Draw(rgba, image.Rect(10, 20, 100, 70), image.NewUniform(color.RGBA{200, 50, 50, 255}), image.Point{}, draw.Src)
+	if got, err := png.Decode(bytes.NewReader(Trim(encode(rgba)))); err != nil || got.Bounds().Dy() != 90 {
+		t.Fatalf("RGBA trim: err=%v dy=%d want 90", err, got.Bounds().Dy())
+	}
+
+	// Paletted
+	pal := image.NewPaletted(image.Rect(0, 0, 120, 200), color.Palette{color.RGBA{10, 20, 30, 255}, color.RGBA{200, 50, 50, 255}})
+	draw.Draw(pal, image.Rect(10, 15, 100, 65), image.NewUniform(color.RGBA{200, 50, 50, 255}), image.Point{}, draw.Src)
+	if got, err := png.Decode(bytes.NewReader(Trim(encode(pal)))); err != nil || got.Bounds().Dy() != 80 {
+		t.Fatalf("Paletted trim: err=%v dy=%d want 80", err, got.Bounds().Dy())
+	}
+
+	// Gray
+	gray := image.NewGray(image.Rect(0, 0, 120, 200))
+	draw.Draw(gray, gray.Bounds(), image.NewUniform(color.Gray{Y: 32}), image.Point{}, draw.Src)
+	draw.Draw(gray, image.Rect(10, 10, 100, 60), image.NewUniform(color.Gray{Y: 220}), image.Point{}, draw.Src)
+	if got, err := png.Decode(bytes.NewReader(Trim(encode(gray)))); err != nil || got.Bounds().Dy() != 70 {
+		t.Fatalf("Gray trim: err=%v dy=%d want 70", err, got.Bounds().Dy())
+	}
+}

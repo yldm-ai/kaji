@@ -133,38 +133,14 @@ func TestTopicOfAProject(t *testing.T) {
 	}
 }
 
-// TestSecretsOfAProject masks the secrets of a project in the answers of its chats.
+// TestSecretsOfAProject masks the secrets of a project in the answers of its chats and in the files with them.
 func TestSecretsOfAProject(t *testing.T) {
 	tg := newFakeTelegram(t)
 	f, b, _ := telegramBot(t, tg, nil, protocol.BotConnector{})
 	allowTelegram(t, f, b, "7")
 	f.provider.turn = func(_ context.Context, req providers.TurnRequest) string { return "the key is hunter2" }
-	f.svc.deps.RedactOutput = func(ws, text string) string {
-		if ws == "ws-shop" {
-			return strings.ReplaceAll(text, "hunter2", "[filtered]")
-		}
-		return text
-	}
-	chatSays(t, tg, "hello", "the key is hunter2")
-	p := chatProject(t, f)
-	if _, err := f.svc.deps.Store.SaveWorkspace(protocol.Workspace{ID: "ws-shop", ProjectID: p.ID, Cwd: filepath.Join(p.Path, "..", "elsewhere")}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.svc.SetChat(protocol.BotChatSetRequest{Address: oneChat(t, f, b).Address, ProjectID: p.ID}); err != nil {
-		t.Fatal(err)
-	}
-	chatSays(t, tg, "and now?", "the key is [filtered]")
-}
-
-// TestSecretsOfAProjectWithoutAWorkspace masks the secrets of a project that was only added to Kaji, in an answer and in a file.
-func TestSecretsOfAProjectWithoutAWorkspace(t *testing.T) {
-	tg := newFakeTelegram(t)
-	f, b, _ := telegramBot(t, tg, nil, protocol.BotConnector{})
-	allowTelegram(t, f, b, "7")
-	f.provider.turn = func(_ context.Context, req providers.TurnRequest) string { return "the key is hunter2" }
-	f.svc.deps.RedactOutput = func(_, text string) string { return text }
-	f.svc.deps.RedactProject = func(project, text string) string {
-		if project == "pr-shop" {
+	f.svc.deps.RedactSession = func(a protocol.SessionSnapshot, text string) string {
+		if ProjectOfChat(a) == "pr-shop" {
 			return strings.ReplaceAll(text, "hunter2", "[filtered]")
 		}
 		return text

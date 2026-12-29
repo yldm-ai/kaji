@@ -97,5 +97,5 @@ func (b *BrowserState) OpenWindow(id string, req core.WebWindowRequest) {
 		return
 	}
 	cx := b.app.Scope
-	b.app.Toasts.Show(ui.ToastContent{ID: "browser-window-" + id, Title: locales.BrowserWindowHeld(cx, BrowserURLLabel(address)), Action: locales.ShellOpen(cx), OnAction: open})
+	b.app.Toasts.Show(ui.ToastContent{ID: "browser-window-" + id, Title: locales.BrowserWindowHeld(cx, BrowserURLLabel(cx, address)), Action: locales.ShellOpen(cx), OnAction: open})
 }

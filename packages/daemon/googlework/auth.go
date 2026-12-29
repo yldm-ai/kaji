@@ -3,10 +3,10 @@
 package googlework
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/endpoints"
 	identity "google.golang.org/api/oauth2/v2"
@@ -78,7 +80,7 @@ func Import(r io.Reader) (Client, error) {
 		copy(data, buf[:n])
 		copy(data[n:], rest)
 	}
-	uerr := json.Unmarshal(data, &doc)
+	uerr := jsonv2.Unmarshal(data, &doc)
 	importReadBufPool.Put(bufPtr)
 	if uerr != nil {
 		return Client{}, ErrClient
@@ -108,6 +110,61 @@ type Store interface {
 	Delete(string) error
 }
 
+type gwJSONEncBuf struct {
+	buf    bytes.Buffer
+	enc    *jsontext.Encoder
+	acct   Account
+	client Client
+}
+
+var gwJSONEncPool = sync.Pool{
+	New: func() any {
+		p := &gwJSONEncBuf{}
+		p.buf.Grow(512)
+		p.enc = jsontext.NewEncoder(&p.buf)
+		return p
+	},
+}
+
+var gwJSONDecScratchPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 512)
+		return &b
+	},
+}
+
+func finishGWJSON(pb *gwJSONEncBuf, err error) (string, error) {
+	pb.acct = Account{}
+	pb.client = Client{}
+	if err != nil {
+		if pb.buf.Cap() <= 64*1024 {
+			gwJSONEncPool.Put(pb)
+		}
+		return "", err
+	}
+	b := pb.buf.Bytes()
+	if len(b) > 0 && b[len(b)-1] == '\n' {
+		b = b[:len(b)-1]
+	}
+	out := string(b)
+	if pb.buf.Cap() <= 64*1024 {
+		gwJSONEncPool.Put(pb)
+	}
+	return out, nil
+}
+
+func unmarshalGWJSONString(raw string, dst any) error {
+	bp := gwJSONDecScratchPool.Get().(*[]byte)
+	buf := append((*bp)[:0], raw...)
+	*bp = buf
+	err := jsonv2.Unmarshal(buf, dst)
+	if cap(*bp) <= 64*1024 {
+		*bp = (*bp)[:0]
+		gwJSONDecScratchPool.Put(bp)
+	}
+	return err
+}
+
 func Load(s Store) (a Account, err error) {
 	raw, ok, err := s.Get(Key)
 	if err != nil {
@@ -116,15 +173,19 @@ func Load(s Store) (a Account, err error) {
 	if !ok {
 		return Account{}, nil
 	}
-	if json.Unmarshal([]byte(raw), &a) != nil || a.Client.ID == "" || a.Token.RefreshToken == "" || a.Email == "" {
+	if unmarshalGWJSONString(raw, &a) != nil || a.Client.ID == "" || a.Token.RefreshToken == "" || a.Email == "" {
 		return Account{}, ErrStorage
 	}
 	return a, nil
 }
 
 func (a Account) Save(s Store) error {
-	raw, err := json.Marshal(a)
-	if err != nil || s.Set(Key, string(raw)) != nil {
+	pb := gwJSONEncPool.Get().(*gwJSONEncBuf)
+	pb.buf.Reset()
+	pb.acct = a
+	pb.enc.Reset(&pb.buf)
+	raw, err := finishGWJSON(pb, jsonv2.MarshalEncode(pb.enc, &pb.acct))
+	if err != nil || s.Set(Key, raw) != nil {
 		return ErrStorage
 	}
 	return nil
@@ -138,15 +199,19 @@ func LoadClient(s Store) (c Client, err error) {
 	if !ok {
 		return Client{}, nil
 	}
-	if json.Unmarshal([]byte(raw), &c) != nil || c.ID == "" || c.Secret == "" {
+	if unmarshalGWJSONString(raw, &c) != nil || c.ID == "" || c.Secret == "" {
 		return Client{}, ErrStorage
 	}
 	return c, nil
 }
 
 func (c Client) Save(s Store) error {
-	raw, err := json.Marshal(c)
-	if err != nil || s.Set(PendingClientKey, string(raw)) != nil {
+	pb := gwJSONEncPool.Get().(*gwJSONEncBuf)
+	pb.buf.Reset()
+	pb.client = c
+	pb.enc.Reset(&pb.buf)
+	raw, err := finishGWJSON(pb, jsonv2.MarshalEncode(pb.enc, &pb.client))
+	if err != nil || s.Set(PendingClientKey, raw) != nil {
 		return ErrStorage
 	}
 	return nil

@@ -268,6 +268,53 @@ func BenchmarkAnswerDialogScript(b *testing.B) {
 	}
 }
 
+func BenchmarkRefStoreResolveExpression(b *testing.B) {
+	var store RefStore
+	store.Set("tab-1", map[string]Fingerprint{
+		"@e12": {
+			Role:      "button",
+			Name:      `Save "Changes" & Continue`,
+			TagName:   "button",
+			Type:      "submit",
+			AriaLabel: "Save changes",
+		},
+	})
+	b.ReportAllocs()
+	b.ResetTimer()
+	var sink string
+	for range b.N {
+		expr, ok := store.ResolveExpression("tab-1", "@e12")
+		if !ok {
+			b.Fatal("missing ref")
+		}
+		sink = expr
+	}
+	if sink == "" {
+		b.Fatal("empty")
+	}
+}
+
+func BenchmarkFillScript(b *testing.B) {
+	resolveExpr := `(() => window.__KAJI_BROWSER_AUTOMATION__.resolve("@e12", {}).element)()`
+	b.ReportAllocs()
+	var sink string
+	for range b.N {
+		sink = FillScript(resolveExpr, `hello "world" & test`)
+	}
+	if sink == "" {
+		b.Fatal("empty")
+	}
+}
+
+func BenchmarkParseDialogsEmpty(b *testing.B) {
+	b.ReportAllocs()
+	for range b.N {
+		if got := ParseDialogs("[]"); len(got) != 0 {
+			b.Fatalf("got %d dialogs", len(got))
+		}
+	}
+}
+
 func TestSnapshotParseStringEdgeCases(t *testing.T) {
 	// Verify JSON string edge cases (escapes, UTF-8, invalid control chars) through ParseSnapshot.
 	for _, raw := range []string{

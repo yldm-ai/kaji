@@ -7,6 +7,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -108,12 +109,20 @@ func splitDirBase(p string) (dir, base string) {
 	return p[:slash], p[slash+1 : end]
 }
 
-// pathExt returns the extension of base (including leading '.'), or "".
-func pathExt(base string) string {
+// lastDot returns the index of the last '.' in base, or -1 if none.
+func lastDot(base string) int {
 	for i := len(base) - 1; i >= 0; i-- {
 		if base[i] == '.' {
-			return base[i:]
+			return i
 		}
+	}
+	return -1
+}
+
+// pathExt returns the extension of base (including leading '.'), or "".
+func pathExt(base string) string {
+	if dot := lastDot(base); dot >= 0 {
+		return base[dot:]
 	}
 	return ""
 }
@@ -168,8 +177,13 @@ func dirHasExactSegment(dir, target string) bool {
 // IsTestPath reports whether a changed file is a test: *_test.go, *.test.* and *.spec.*, and anything under a test, tests or __tests__ folder (t3code useHideTestFiles).
 func IsTestPath(p string) bool {
 	dir, base := splitDirBase(p)
-	if hasSuffixFoldASCII(base, "_test.go") || containsFoldASCII(base, ".test.") || containsFoldASCII(base, ".spec.") {
+	if len(base) >= 8 && (base[len(base)-1]|0x20) == 'o' && hasSuffixFoldASCII(base, "_test.go") {
 		return true
+	}
+	if dot := lastDot(base); dot > 0 && strings.IndexByte(base[:dot], '.') >= 0 {
+		if containsFoldASCII(base, ".test.") || containsFoldASCII(base, ".spec.") {
+			return true
+		}
 	}
 	return dirHasTestSegment(dir)
 }
@@ -291,24 +305,36 @@ func isEntryStem(stem string) bool {
 }
 
 func tierOfSplit(generated bool, dir, base string) int {
+	return tierOfSplitWithDot(generated, dir, base, lastDot(base))
+}
+
+func tierOfSplitWithDot(generated bool, dir, base string, dot int) int {
 	if generated {
 		return tierGenerated
 	}
-	if hasSuffixFoldASCII(base, "_test.go") || containsFoldASCII(base, ".test.") || containsFoldASCII(base, ".spec.") {
+	if len(base) >= 8 && (base[len(base)-1]|0x20) == 'o' && hasSuffixFoldASCII(base, "_test.go") {
+		return tierTest
+	}
+	hasInnerDot := dot > 0 && strings.IndexByte(base[:dot], '.') >= 0
+	if hasInnerDot && (containsFoldASCII(base, ".test.") || containsFoldASCII(base, ".spec.")) {
 		return tierTest
 	}
 	dflags := scanDirFlags(dir)
 	if dflags&dirFlagTest != 0 {
 		return tierTest
 	}
-	ext := pathExt(base)
+	var stem, ext string
+	if dot >= 0 {
+		stem, ext = base[:dot], base[dot:]
+	} else {
+		stem = base
+	}
 	if isDocExt(ext) || dflags&dirFlagDoc != 0 {
 		return tierDocs
 	}
-	if isInterfaceExt(ext) || hasSuffixFoldASCII(base, ".d.ts") || hasPrefixFoldASCII(base, "openapi") || hasPrefixFoldASCII(base, "swagger") || containsFoldASCII(base, "schema") || dflags&dirFlagInterface != 0 {
+	if isInterfaceExt(ext) || (hasInnerDot && hasSuffixFoldASCII(base, ".d.ts")) || hasPrefixFoldASCII(base, "openapi") || hasPrefixFoldASCII(base, "swagger") || containsFoldASCII(base, "schema") || dflags&dirFlagInterface != 0 {
 		return tierInterface
 	}
-	stem := base[:len(base)-len(ext)]
 	if isEntryStem(stem) || dflags&dirFlagCmd != 0 {
 		return tierEntry
 	}
@@ -371,6 +397,45 @@ type fileSplitMeta struct {
 	tier  uint8
 }
 
+const maxPooledHeuristicFiles = 8192
+
+type heuristicScratch struct {
+	meta   []fileSplitMeta
+	ranked []rankedFile
+	links  []int32
+	paired []bool
+	byStem map[string]int32
+}
+
+var heuristicScratchPool = sync.Pool{
+	New: func() any {
+		return &heuristicScratch{}
+	},
+}
+
+func putHeuristicScratch(sc *heuristicScratch, n int) {
+	clear(sc.ranked[:n])
+	if sc.byStem != nil {
+		clear(sc.byStem)
+	}
+	if cap(sc.meta) > maxPooledHeuristicFiles {
+		sc.meta = nil
+	}
+	if cap(sc.ranked) > maxPooledHeuristicFiles {
+		sc.ranked = nil
+	}
+	if cap(sc.links) > 4*maxPooledHeuristicFiles {
+		sc.links = nil
+	}
+	if cap(sc.paired) > maxPooledHeuristicFiles {
+		sc.paired = nil
+	}
+	if n > maxPooledHeuristicFiles {
+		sc.byStem = nil
+	}
+	heuristicScratchPool.Put(sc)
+}
+
 // Heuristic orders files by tier; within a tier the larger change comes first, then the path. Each test follows the source file it covers when that file changed too.
 func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 	n := len(files)
@@ -378,13 +443,14 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 		return []string{}
 	}
 	const numTiers = tierGenerated + 1
-	var metaBuf [256]fileSplitMeta
-	var meta []fileSplitMeta
-	if n <= len(metaBuf) {
-		meta = metaBuf[:n]
+	sc := heuristicScratchPool.Get().(*heuristicScratch)
+	if cap(sc.meta) < n {
+		sc.meta = make([]fileSplitMeta, n)
 	} else {
-		meta = make([]fileSplitMeta, n)
+		sc.meta = sc.meta[:n]
 	}
+	meta := sc.meta
+
 	var tierCounts [numTiers]int
 	for i, f := range files {
 		slash, end := splitDirBaseIdx(f.Path)
@@ -408,7 +474,12 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 		off += tierCounts[t]
 	}
 
-	ranked := make([]rankedFile, n)
+	if cap(sc.ranked) < n {
+		sc.ranked = make([]rankedFile, n)
+	} else {
+		sc.ranked = sc.ranked[:n]
+	}
+	ranked := sc.ranked
 	for i, f := range files {
 		m := meta[i]
 		pos := tierWrite[m.tier]
@@ -445,6 +516,7 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 		for i := range ranked {
 			out[i] = ranked[i].path
 		}
+		putHeuristicScratch(sc, n)
 		return out
 	}
 
@@ -455,14 +527,24 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 	// Pair each test with a changed source of the same base name, preferring one in the same folder.
 	// Keying by stem (16-byte string) and verifying ext on the tiny linked-list chain avoids any
 	// string concatenation or unsafe view when stripping test suffixes.
-	links := make([]int32, 4*sourceCount+testCount)
+	linkNeed := 4*sourceCount + testCount
+	if cap(sc.links) < linkNeed {
+		sc.links = make([]int32, linkNeed)
+	} else {
+		sc.links = sc.links[:linkNeed]
+		clear(sc.links)
+	}
+	links := sc.links
 	baseTail := links[:sourceCount]
 	sameStemNext := links[sourceCount : 2*sourceCount]
 	head := links[2*sourceCount : 3*sourceCount]
 	tail := links[3*sourceCount : 4*sourceCount]
 	next := links[4*sourceCount:]
 
-	byStem := make(map[string]int32, sourceCount)
+	if sc.byStem == nil {
+		sc.byStem = make(map[string]int32, sourceCount)
+	}
+	byStem := sc.byStem
 	for i := range sourceCount {
 		stem, _ := splitStemExt(ranked[i].base())
 		if first, exists := byStem[stem]; !exists {
@@ -475,7 +557,13 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 		}
 	}
 
-	paired := make([]bool, testCount)
+	if cap(sc.paired) < testCount {
+		sc.paired = make([]bool, testCount)
+	} else {
+		sc.paired = sc.paired[:testCount]
+		clear(sc.paired)
+	}
+	paired := sc.paired
 	testEnd := sourceCount + testCount
 	anyPaired := false
 	for i := sourceCount; i < testEnd; i++ {
@@ -520,6 +608,7 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 		for i := range ranked {
 			out[i] = ranked[i].path
 		}
+		putHeuristicScratch(sc, n)
 		return out
 	}
 
@@ -538,6 +627,7 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 	for i := testEnd; i < n; i++ {
 		out = append(out, ranked[i].path)
 	}
+	putHeuristicScratch(sc, n)
 	return out
 }
 

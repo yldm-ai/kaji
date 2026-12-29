@@ -99,7 +99,8 @@ func ParseSchema(source []byte) (*Schema, error) {
 		}
 		schemaCacheMu.RUnlock()
 	}
-	if jsontext.NewDecoder(bytes.NewReader(source), extractJSONOpts).PeekKind() != '{' {
+	trimmed := bytes.TrimLeft(source, " \t\r\n")
+	if len(trimmed) == 0 || trimmed[0] != '{' {
 		if !jsontext.Value(source).IsValid() {
 			var dummy any
 			if err := jsonv2.Unmarshal(source, &dummy, jsonv1.DefaultOptionsV1()); err != nil {
@@ -172,22 +173,34 @@ func (s *Schema) BasePrompt(prompt string) string {
 }
 
 func retryPrompt(basePrompt string, errs []string) string {
-	formatted := "- Unknown validation error"
+	const (
+		mid    = "\n\nPrevious response was invalid with validation errors:\n"
+		footer = "\n\nRespond again with JSON only that matches the schema."
+	)
+	var b strings.Builder
+	extra := len("- Unknown validation error")
 	if len(errs) > 0 {
-		lines := make([]string, len(errs))
-		for i, e := range errs {
-			lines[i] = "- " + e
+		extra = 0
+		for _, e := range errs {
+			extra += len(e) + 3
 		}
-		formatted = strings.Join(lines, "\n")
 	}
-	return strings.Join([]string{
-		basePrompt,
-		"",
-		"Previous response was invalid with validation errors:",
-		formatted,
-		"",
-		"Respond again with JSON only that matches the schema.",
-	}, "\n")
+	b.Grow(len(basePrompt) + len(mid) + extra + len(footer))
+	b.WriteString(basePrompt)
+	b.WriteString(mid)
+	if len(errs) == 0 {
+		b.WriteString("- Unknown validation error")
+	} else {
+		for i, e := range errs {
+			if i > 0 {
+				b.WriteByte('\n')
+			}
+			b.WriteString("- ")
+			b.WriteString(e)
+		}
+	}
+	b.WriteString(footer)
+	return b.String()
 }
 
 // Generate runs the prompt/validate/re-prompt loop and returns the first conforming JSON value as the session wrote it, since decoding would round large numbers.
@@ -199,6 +212,8 @@ func Generate(ctx context.Context, caller Caller, prompt string, schema *Schema,
 	attempt := base
 	var lastResponse string
 	var lastErrs []string
+	sc := extractScannerPool.Get().(*extractScanner)
+	defer extractScannerPool.Put(sc)
 	for i := 0; i <= maxRetries; i++ {
 		resp, err := caller(ctx, attempt)
 		if err != nil {
@@ -207,10 +222,19 @@ func Generate(ctx context.Context, caller Caller, prompt string, schema *Schema,
 		lastResponse = resp
 		var raw json.RawMessage
 		var parsed any
-		val, err := jsontext.NewDecoder(strings.NewReader(ExtractJSON(resp))).ReadValue()
+		extracted := ExtractJSON(resp)
+		sc.sr.Reset(extracted)
+		if sc.dec == nil {
+			sc.dec = jsontext.NewDecoder(&sc.sr)
+		} else {
+			sc.dec.Reset(&sc.sr)
+		}
+		val, err := sc.dec.ReadValue()
 		if err == nil {
-			raw = json.RawMessage(val)
 			err = jsonv2.Unmarshal(val, &parsed, jsonv1.DefaultOptionsV1())
+			if err == nil {
+				raw = json.RawMessage(slices.Clone(val))
+			}
 		}
 		if err != nil {
 			lastErrs = []string{"Invalid JSON: " + err.Error()}
@@ -256,6 +280,26 @@ func extractFencedJSON(text string) (string, bool) {
 	return "", false
 }
 
+// canStartJSONContainer quickly rejects prose braces/brackets (such as "{unclosed" or "[note]") before invoking jsontext.Decoder, avoiding SyntacticError allocations on non-JSON prose.
+func canStartJSONContainer(s string) bool {
+	if len(s) < 2 {
+		return false
+	}
+	open := s[0]
+	j := 1
+	for j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\r' || s[j] == '\n') {
+		j++
+	}
+	if j >= len(s) {
+		return false
+	}
+	c := s[j]
+	if open == '{' {
+		return c == '"' || c == '}'
+	}
+	return c == ']' || c == '{' || c == '[' || c == '"' || c == 't' || c == 'f' || c == 'n' || c == '-' || (c >= '0' && c <= '9')
+}
+
 // ExtractJSON pulls the JSON payload out of a session reply: a fenced code block if present, otherwise the first balanced object or array that parses, otherwise the trimmed text.
 func ExtractJSON(text string) string {
 	if fenced, ok := extractFencedJSON(text); ok {
@@ -267,8 +311,12 @@ func ExtractJSON(text string) string {
 	if nextBrace < 0 && nextBracket < 0 {
 		return source
 	}
-	sc := extractScannerPool.Get().(*extractScanner)
-	defer extractScannerPool.Put(sc)
+	var sc *extractScanner
+	defer func() {
+		if sc != nil {
+			extractScannerPool.Put(sc)
+		}
+	}()
 	for nextBrace >= 0 || nextBracket >= 0 {
 		var i int
 		if nextBrace >= 0 && (nextBracket < 0 || nextBrace < nextBracket) {
@@ -285,6 +333,12 @@ func ExtractJSON(text string) string {
 			} else {
 				nextBracket = -1
 			}
+		}
+		if !canStartJSONContainer(source[i:]) {
+			continue
+		}
+		if sc == nil {
+			sc = extractScannerPool.Get().(*extractScanner)
 		}
 		sc.sr.Reset(source[i:])
 		if sc.dec == nil {

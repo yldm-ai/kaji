@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -304,5 +305,29 @@ func TestStopWillNotSignalUnresponsivePIDWithoutForce(t *testing.T) {
 	case <-exited:
 		t.Fatal("Stop signalled a process that never answered /health")
 	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+func TestWebUIArgs(t *testing.T) {
+	build, empty, gone := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "gone")
+	if err := os.WriteFile(filepath.Join(build, "index.html"), []byte("<head></head>"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		rec  config.PIDRecord
+		want []string
+		says string
+	}{
+		{"a daemon that says nothing, as an older one", config.PIDRecord{}, nil, ""},
+		{"the app it has or fetches", config.PIDRecord{WebUI: true}, []string{"--web-ui"}, ""},
+		{"a folder with a web build", config.PIDRecord{WebUIDir: build}, []string{"--web-ui-dir", build}, ""},
+		{"a folder without a web build", config.PIDRecord{WebUIDir: empty}, nil, empty},
+		{"a folder that is gone", config.PIDRecord{WebUIDir: gone}, nil, gone},
+	} {
+		got, err := control.Instance{PIDRecord: c.rec}.WebUIArgs()
+		if !slices.Equal(got, c.want) || (err != nil) != (c.says != "") || err != nil && !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%s: %q, %v; want %q and an error with %q", c.name, got, err, c.want, c.says)
+		}
 	}
 }

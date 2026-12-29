@@ -4,8 +4,8 @@
 package control
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,7 +17,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/webui"
 )
 
 // DefaultStartTimeout bounds how long Start waits for a spawned daemon to answer /health.
@@ -174,6 +176,20 @@ func look(mgr *config.Manager) (Instance, bool, error) {
 // Answers asks the daemon of inst once more, with more time than Find has: on a busy computer a healthy daemon can need longer. One that is gone, or another one at its address, is still told at once.
 func (inst Instance) Answers(timeout time.Duration) bool {
 	return probeHealth(inst.ListenAddr, inst.ServerID, timeout)
+}
+
+// WebUIArgs are the flags of `kaji daemon run` by which inst serves the web app, for another process that starts the next daemon in its place. A folder that is gone, or holds no web build any more, would keep every daemon from starting, so it gives no flags and an error that says so.
+func (inst Instance) WebUIArgs() ([]string, error) {
+	switch {
+	case inst.WebUIDir != "":
+		if _, err := webui.Dir(inst.WebUIDir); err != nil {
+			return nil, fmt.Errorf("the daemon goes on without the web app from %s: %w", inst.WebUIDir, err)
+		}
+		return []string{"--web-ui-dir", inst.WebUIDir}, nil
+	case inst.WebUI:
+		return []string{"--web-ui"}, nil
+	}
+	return nil, nil
 }
 
 // Start launches `kaji daemon run` detached from the caller (its own session or process group, output appended to daemon.log) unless a healthy daemon already serves home, and waits until it answers /health.
@@ -379,111 +395,27 @@ func isSimpleHostPort(addr string) bool {
 	return true
 }
 
-// parseHealthFast parses flat JSON health payloads like {"status":"ok","serverId":"..."}
-// without reflection; returns handled=false on unexpected syntax so json.Unmarshal handles it.
+// parseHealthFast validates and extracts status/serverId from /health JSON payloads via gjson.
 func parseHealthFast(raw []byte, wantServerID string) (ok, handled bool) {
-	n := len(raw)
-	i := 0
-	for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
-		i++
+	if !gjson.ValidBytes(raw) {
+		return false, true
 	}
-	if i >= n || raw[i] != '{' {
-		return false, false
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return false, true
 	}
-	i++
-	var statusOK bool
-	serverIDMatch := wantServerID == ""
-	for {
-		for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
-			i++
-		}
-		if i >= n {
-			return false, false
-		}
-		if raw[i] == '}' {
-			i++
-			for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
-				i++
-			}
-			if i != n {
-				return false, false
-			}
-			return statusOK && serverIDMatch, true
-		}
-		if raw[i] != '"' {
-			return false, false
-		}
-		i++
-		kStart := i
-		for i < n && raw[i] != '"' {
-			if raw[i] == '\\' || raw[i] < 0x20 {
-				return false, false
-			}
-			i++
-		}
-		if i >= n {
-			return false, false
-		}
-		key := raw[kStart:i]
-		i++
-		for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
-			i++
-		}
-		if i >= n || raw[i] != ':' {
-			return false, false
-		}
-		i++
-		for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
-			i++
-		}
-		if i >= n {
-			return false, false
-		}
-		if raw[i] == '"' {
-			i++
-			vStart := i
-			for i < n && raw[i] != '"' {
-				if raw[i] == '\\' || raw[i] < 0x20 {
-					return false, false
-				}
-				i++
-			}
-			if i >= n {
-				return false, false
-			}
-			val := raw[vStart:i]
-			i++
-			switch string(key) {
-			case "status":
-				statusOK = string(val) == "ok"
-			case "serverId":
-				if wantServerID != "" {
-					serverIDMatch = string(val) == wantServerID
-				}
-			}
-		} else if raw[i] == '{' || raw[i] == '[' {
-			return false, false
-		} else {
-			// Skip simple scalar (number, bool, null) for unrelated fields.
-			if string(key) == "status" || string(key) == "serverId" {
-				return false, false
-			}
-			for i < n && raw[i] != ',' && raw[i] != '}' && raw[i] != ' ' && raw[i] != '\t' && raw[i] != '\n' && raw[i] != '\r' {
-				i++
-			}
-		}
-		for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
-			i++
-		}
-		if i < n && raw[i] == ',' {
-			i++
-			continue
-		}
-		if i < n && raw[i] == '}' {
-			continue
-		}
-		return false, false
+	status := gjson.GetBytes(trimmed, "status")
+	if status.Type != gjson.String || status.Str != "ok" {
+		return false, true
 	}
+	if wantServerID == "" {
+		return true, true
+	}
+	sid := gjson.GetBytes(trimmed, "serverId")
+	if sid.Type != gjson.String || sid.Str != wantServerID {
+		return false, true
+	}
+	return true, true
 }
 
 var emptyHeader = http.Header{}
@@ -547,15 +479,6 @@ func probeHealth(addr, serverID string, timeout time.Duration) bool {
 		copy(raw, buf[:n])
 		copy(raw[n:], rest)
 	}
-	if ok, handled := parseHealthFast(raw, serverID); handled {
-		return ok
-	}
-	var body struct {
-		Status   string `json:"status"`
-		ServerID string `json:"serverId"`
-	}
-	if err := json.Unmarshal(raw, &body); err != nil {
-		return false
-	}
-	return body.Status == "ok" && (serverID == "" || body.ServerID == serverID)
+	ok, _ := parseHealthFast(raw, serverID)
+	return ok
 }

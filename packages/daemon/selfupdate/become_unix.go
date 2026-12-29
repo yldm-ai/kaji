@@ -3,7 +3,6 @@
 package selfupdate
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +10,7 @@ import (
 	"strconv"
 	"syscall"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/shirou/gopsutil/v4/process"
 	"github.com/yldm-ai/kaji/packages/daemon/scripts"
 	"golang.org/x/sys/unix"
@@ -64,7 +64,7 @@ func Become(binary string, h Handover) error {
 	}
 	state := fd(f)
 	if err == nil {
-		err = json.NewEncoder(f).Encode(p)
+		err = jsonv2.MarshalWrite(f, &p, selfupdateJSONMarshalOpts)
 	}
 	if err == nil {
 		_, err = f.Seek(0, io.SeekStart)
@@ -113,7 +113,7 @@ func Inherit() (h Handover, ok bool, err error) {
 	f := open(n, "handover")
 	defer f.Close()
 	var p passed
-	if err := json.NewDecoder(f).Decode(&p); err != nil {
+	if err := jsonv2.UnmarshalRead(f, &p, selfupdateJSONUnmarshalOpts); err != nil {
 		return h, false, fmt.Errorf("read what the previous daemon handed over: %w", err)
 	}
 	h = Handover{Listener: open(p.Listener, "listener"), Addr: p.Addr}

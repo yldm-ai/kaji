@@ -282,7 +282,7 @@ func (t *phoneThread) entry(cx *core.Scope, item func() chatview.PhoneEntry) cor
 		}
 	})
 	style := core.Style{}
-	if cx.Now().Sub(first.Row.Timestamp) < freshFor {
+	if now := core.Untracked(cx, func() time.Time { return t.App.HostTime(cx.Now()) }); now.Sub(first.Row.Timestamp) < freshFor {
 		style.Animated = arriving(cx)
 	}
 	return core.View{Ref: ref, Style: style, Children: []core.Node{t.message(cx, func() protocol.TimelineRow { return *item().Row })}}

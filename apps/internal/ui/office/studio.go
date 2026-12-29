@@ -3267,7 +3267,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 		core.Show{When: func() bool {
 			return slices.ContainsFunc(items(), func(it protocol.BotItem) bool { return it.Studio != nil && it.Studio.ManagerID != "" })
 		}, Then: func(cx *core.Scope) core.Node {
-			return operatingReports(cx, game, roomName, func(id string) { show(find(id)) })
+			return operatingReports(cx, game, roomName, find, func(id string) { show(find(id)) })
 		}},
 		companyOperations(cx, game, roomName, find, show, scanned, saveFinding),
 		queue, backlog,

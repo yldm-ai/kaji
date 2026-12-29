@@ -9,6 +9,33 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// TestAPromptIsPrintedOnce follows a session whose last rows were text alone. The prompt that comes next arrives again with its checkpoint when its turn ends, after a list of tasks in the same turn has changed.
+func TestAPromptIsPrintedOnce(t *testing.T) {
+	var out strings.Builder
+	w := newTimelineWriter(&out, "", false, false)
+	history := []protocol.TimelineRow{
+		{Sequence: 1, Item: protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "begin"}},
+		{Sequence: 2, Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "begun"}},
+	}
+	w.writeHistory(history[1:])
+	w.rememberRows(history)
+	row := func(seq int64, item protocol.TimelineItem) {
+		w.handle(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, Row: &protocol.TimelineRow{Sequence: seq, Item: item}})
+	}
+	tasks := func(first string) protocol.TimelineItem {
+		return protocol.TimelineItem{Type: protocol.TimelineTodo, Todos: []protocol.TodoItem{{Content: "a", Status: first}, {Content: "b", Status: "pending"}}}
+	}
+	row(3, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "go on"})
+	row(4, tasks("pending"))
+	row(5, protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolName: "Bash", ToolStatus: protocol.ToolCallCompleted})
+	row(4, tasks("completed"))
+	row(3, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "go on", CheckpointRef: "c1"})
+	row(4, tasks("completed"))
+	if got, want := out.String(), "begun\n[User] go on\n[Todo] 0/2 completed\n[Tool: Bash] completed\n[Todo] 1/2 completed\n"; got != want {
+		t.Fatalf("printed\n%s\nwant\n%s", got, want)
+	}
+}
+
 // TestLogsDriveNoTerminal prints what an agent and its tools wrote, at once and in parts: none of it may drive the terminal, and the structured form keeps all of it.
 func TestLogsDriveNoTerminal(t *testing.T) {
 	const clip = "\x1b]52;c;Y3VybA==\x07"
