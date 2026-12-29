@@ -28,13 +28,15 @@ type Service struct {
 	// redactors caches each workspace's redactor until a secret changes; gen counts the changes, so a redactor built from rows read before one is not cached after it.
 	redactors map[string]*Redactor
 	gen       uint64
+	// known are the values that the last complete redactor of a workspace masked, for the time when some cannot be read.
+	known map[string][]namedValue
 	// masked are values hidden from output that are no secret of a scope.
 	masked map[string]string
 }
 
 // NewService keeps secrets in st under the host key in homeDir; an empty homeDir keeps the key in memory, for in-memory stores.
 func NewService(st *store.Store, homeDir string) *Service {
-	s := &Service{st: st, redactors: make(map[string]*Redactor)}
+	s := &Service{st: st, redactors: make(map[string]*Redactor), known: make(map[string][]namedValue)}
 	if homeDir != "" && homeDir != ":memory:" {
 		s.keyPath = filepath.Join(homeDir, KeyFileName)
 	}
@@ -187,14 +189,28 @@ type layer struct {
 	id    string
 }
 
-func (s *Service) layers(workspaceID string) []layer {
-	var projectID string
-	if workspaceID != "" {
-		if ws, ok, _ := s.st.GetWorkspace(workspaceID); ok {
-			projectID = ws.ProjectID
-		}
+func (s *Service) layers(workspaceID string) ([]layer, error) {
+	projectID, err := s.projectOf(workspaceID)
+	if err != nil {
+		return nil, err
 	}
-	return layersForProject(workspaceID, projectID)
+	return layersForProject(workspaceID, projectID), nil
+}
+
+// projectOf is the project whose secrets a workspace gets. A record that cannot be read does not leave them out.
+func (s *Service) projectOf(workspaceID string) (string, error) {
+	if workspaceID == "" {
+		return "", nil
+	}
+	ws, _, err := s.st.GetWorkspace(workspaceID)
+	if err == nil {
+		return ws.ProjectID, nil
+	}
+	projectID, err := s.st.WorkspaceProject(workspaceID)
+	if err != nil {
+		return "", fmt.Errorf("read the project of workspace %s: %w", workspaceID, err)
+	}
+	return projectID, nil
 }
 
 func layersForProject(workspaceID, projectID string) []layer {
@@ -211,9 +227,13 @@ func layersForProject(workspaceID, projectID string) []layer {
 
 // Effective names the secrets in effect for a workspace (daemon < project < workspace, a stronger scope hiding a weaker secret of the same name), ordered by name; an empty workspaceID has the daemon's alone.
 func (s *Service) Effective(workspaceID string) ([]protocol.SecretInfo, error) {
+	layers, err := s.layers(workspaceID)
+	if err != nil {
+		return nil, err
+	}
 	byName := make(map[string]protocol.SecretInfo)
 	var names []string
-	for _, l := range s.layers(workspaceID) {
+	for _, l := range layers {
 		infos, err := s.List(l.scope, l.id)
 		if err != nil {
 			return nil, err
@@ -235,7 +255,11 @@ func (s *Service) Effective(workspaceID string) ([]protocol.SecretInfo, error) {
 
 // Env is the layered secret values for a workspace's processes by name. A secret that does not open under this host's key is left out and reported in the error alongside what did open.
 func (s *Service) Env(workspaceID string) (map[string]string, error) {
-	return s.layerEnv(s.layers(workspaceID))
+	layers, err := s.layers(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return s.layerEnv(layers)
 }
 
 // ScopeEnv is the values every workspace of the daemon, or of the project scopeID, gets, with a redactor for them. Values that do not open are left out.
@@ -274,58 +298,63 @@ func (s *Service) layerEnv(layers []layer) (map[string]string, error) {
 	return env, errors.Join(errs...)
 }
 
-// Redactor is the redactor for a workspace's secrets, nil while it has none. It masks every value in scope, a weaker scope's value hidden by a stronger one of the same name included, since that value may still be printed from elsewhere. It leaves the values of the names in except as they are.
+// Redactor is the redactor for a workspace's secrets, nil while it has none. It masks every value in scope, a weaker scope's value hidden by a stronger one of the same name included, since that value may still be printed from elsewhere. It leaves the values of the names in except as they are. While some of the secrets cannot be read, it also masks what the last complete one did, and is built again each time.
 func (s *Service) Redactor(workspaceID string, except ...string) *Redactor {
-	key := workspaceID
-	var projectID string
-	if workspaceID != "" {
-		if ws, ok, _ := s.st.GetWorkspace(workspaceID); ok {
-			projectID = ws.ProjectID
-			key = projectID + "/" + workspaceID
-		}
-	}
+	projectID, err := s.projectOf(workspaceID)
+	complete := err == nil
+	known := workspaceID
 	if len(except) > 0 {
-		key += "\x00" + strings.Join(except, "\x00")
+		known += "\x00" + strings.Join(except, "\x00")
 	}
+	key := projectID + "/" + known
 	s.mu.RLock()
 	r, ok := s.redactors[key]
 	gen := s.gen
 	s.mu.RUnlock()
-	if ok {
+	if ok && complete {
 		return r
 	}
+	var values []namedValue
 	sl, err := s.getSealer()
 	if err != nil {
-		return nil
-	}
-	var values []namedValue
-	var adBuf [128]byte
-	for _, l := range layersForProject(workspaceID, projectID) {
-		rows, err := s.st.ListSecrets(string(l.scope), l.id)
-		if err != nil {
-			continue
-		}
-		for _, row := range rows {
-			if slices.Contains(except, row.Name) {
+		complete = false
+	} else {
+		var adBuf [128]byte
+		for _, l := range layersForProject(workspaceID, projectID) {
+			rows, err := s.st.ListSecrets(string(l.scope), l.id)
+			if err != nil {
+				complete = false
 				continue
 			}
-			ad := appendAdditionalData(adBuf[:0], row.Scope, row.ScopeID, row.Name)
-			if v, err := sl.open(row.Nonce, row.Ciphertext, ad); err == nil {
-				values = append(values, namedValue{name: row.Name, value: v})
+			for _, row := range rows {
+				if slices.Contains(except, row.Name) {
+					continue
+				}
+				ad := appendAdditionalData(adBuf[:0], row.Scope, row.ScopeID, row.Name)
+				if v, err := sl.open(row.Nonce, row.Ciphertext, ad); err == nil {
+					values = append(values, namedValue{name: row.Name, value: v})
+				}
 			}
 		}
 	}
-	s.mu.RLock()
+	s.mu.Lock()
+	if complete {
+		s.known[known] = slices.Clone(values)
+	} else {
+		values = append(values, s.known[known]...)
+	}
 	for name, v := range s.masked {
 		values = append(values, namedValue{name: name, value: v})
 	}
-	s.mu.RUnlock()
-	r = newRedactor(values)
-	s.mu.Lock()
-	if s.gen == gen {
-		s.redactors[key] = r
-	}
 	s.mu.Unlock()
+	r = newRedactor(values)
+	if complete {
+		s.mu.Lock()
+		if s.gen == gen {
+			s.redactors[key] = r
+		}
+		s.mu.Unlock()
+	}
 	return r
 }
 

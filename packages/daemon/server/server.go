@@ -2306,15 +2306,19 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			ProjectID string `json:"projectId"`
 		}
 		_ = unmarshalWireJSON(sm.Data, &req)
-		servers, _ := d.store.ListMcpServers(protocol.SecretScopeProject, req.ProjectID)
-		automations, err := d.projectAutomations(req.ProjectID)
+		servers, err := d.store.McpServerNames(protocol.SecretScopeProject, req.ProjectID)
+		var automations projectAutomations
+		if err == nil {
+			automations, err = d.projectAutomations(req.ProjectID)
+		}
 		if err == nil {
 			err = d.store.DeleteProject(req.ProjectID)
 		}
 		if err == nil {
+			d.broadcastSessionEvent(protocol.MsgProjectRemovedEvent, protocol.ProjectRemovedEvent{ProjectID: req.ProjectID})
 			err = d.pauseAutomations(automations)
-			for _, srv := range servers {
-				err = errors.Join(err, d.endMcpSignIn(ctx, srv))
+			for _, name := range servers {
+				err = errors.Join(err, d.endMcpSignIn(ctx, protocol.SharedMcpServer{Scope: protocol.SecretScopeProject, ScopeID: req.ProjectID, Name: name}))
 			}
 		}
 		d.sendSessionReply(client, protocol.MsgProjectRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)

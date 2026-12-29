@@ -494,6 +494,15 @@ func (d *Daemon) handleLinkEvent(hostID string, sm protocol.SessionMessage) {
 		d.tasks.hostTasksChanged(hostID)
 		return
 	}
+	if sm.Type == protocol.MsgProjectRemovedEvent {
+		// The apps here read the projects of a connected host only now and then. What that host was told by another one is not passed on.
+		var ev protocol.ProjectRemovedEvent
+		if json.Unmarshal(sm.Data, &ev) == nil && ev.HostID == "" {
+			ev.HostID = hostID
+			d.broadcastSessionEvent(protocol.MsgProjectRemovedEvent, ev)
+		}
+		return
+	}
 	if sm.Type == protocol.MsgPlacementUpdate {
 		var up protocol.PlacementUpdate
 		if json.Unmarshal(sm.Data, &up) == nil {

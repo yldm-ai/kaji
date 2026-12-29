@@ -501,7 +501,15 @@ func (s *Service) ensurePrimary() (protocol.Bot, error) {
 	default:
 	}
 	if id := s.primaryBotID(); id != "" {
-		return s.GetBot(id)
+		b, ok, err := s.deps.Store.GetBot(id)
+		if err != nil {
+			return protocol.Bot{}, err
+		}
+		if ok {
+			s.enrichBot(&b)
+			return b, nil
+		}
+		// The settings name a bot that is gone, so another one takes its place there.
 	}
 	if s.pendingPrimary == "" {
 		off := false

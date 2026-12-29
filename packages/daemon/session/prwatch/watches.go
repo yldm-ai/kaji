@@ -80,7 +80,14 @@ type Watches struct {
 	stale   map[string]bool
 	windows map[string]*digest
 	closed  bool
+	// unread is set while the saved watches could not be read. Nothing is written over them until then.
+	unread bool
+	// retry reads them again.
+	retry *time.Timer
 }
+
+// restoreRetry is how long after a failed read the saved watches are read again.
+const restoreRetry = time.Minute
 
 // New creates the registry; call Start to restore persisted watches.
 func New(deps Deps) *Watches {
@@ -99,24 +106,66 @@ func New(deps Deps) *Watches {
 	}
 }
 
-// Start restores persisted watches, dropping closed PRs and sessions that are gone, and resumes polling them.
+// Start restores persisted watches, dropping closed PRs and sessions that are gone, and resumes polling them. Watches that cannot be read are read again later, and before any are saved.
 func (w *Watches) Start() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.unread = true
+	return w.restoreLocked()
+}
+
+// readyLocked returns an error while the saved watches cannot be read, after it has tried once more.
+func (w *Watches) readyLocked() error {
+	if !w.unread {
+		return nil
+	}
+	if err := w.restoreLocked(); err != nil && w.unread {
+		return fmt.Errorf("the saved change request watches cannot be read, so they stay as they are: %w", err)
+	}
+	return nil
+}
+
+// restoreAgainLocked reads the saved watches again after restoreRetry.
+func (w *Watches) restoreAgainLocked() {
+	if w.retry != nil {
+		w.retry.Reset(restoreRetry)
+		return
+	}
+	w.retry = time.AfterFunc(restoreRetry, func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if w.closed || !w.unread {
+			return
+		}
+		if err := w.restoreLocked(); err != nil {
+			w.deps.Logf("prwatch: %v", err)
+		}
+	})
+}
+
+// restoreLocked takes over the persisted watches beside those made since the start. The caller holds w.mu.
+func (w *Watches) restoreLocked() error {
 	b, err := os.ReadFile(w.file)
 	if errors.Is(err, os.ErrNotExist) {
+		w.unread = false
 		return nil
 	}
 	if err != nil {
+		w.restoreAgainLocked()
 		return err
 	}
-	var stored []group
+	w.unread = false
+	var stored []json.RawMessage
 	if err := json.Unmarshal(b, &stored); err != nil {
 		return fmt.Errorf("read %s: %w", w.file, err)
 	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	pruned := false
-	for i := range stored {
-		g := stored[i]
+	for _, raw := range stored {
+		var g group
+		if err := json.Unmarshal(raw, &g); err != nil {
+			w.deps.Logf("prwatch: left out a watch that does not parse: %v", err)
+			continue
+		}
 		if g.Forge == "" {
 			ref, ok := protocol.ParseChangeRequestURL(g.URL)
 			if !ok {
@@ -143,6 +192,14 @@ func (w *Watches) Start() error {
 		if len(active) == 0 {
 			continue
 		}
+		if cur := w.groups[g.URL]; cur != nil {
+			for _, wt := range active {
+				if !slices.ContainsFunc(cur.Watchers, func(have watcher) bool { return have.SessionID == wt.SessionID }) {
+					cur.Watchers = append(cur.Watchers, wt)
+				}
+			}
+			continue
+		}
 		g.Watchers = active
 		w.groups[g.URL] = &g
 		w.stale[g.URL] = true
@@ -159,6 +216,9 @@ func (w *Watches) Close() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.closed = true
+	if w.retry != nil {
+		w.retry.Stop()
+	}
 	for url, d := range w.windows {
 		d.timer.Stop()
 		delete(w.windows, url)
@@ -294,6 +354,9 @@ func (w *Watches) Unsubscribe(sessionID, input string) (protocol.ChangeRequestUn
 	url := ref.URL
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if err := w.readyLocked(); err != nil {
+		return protocol.ChangeRequestUnsubscription{}, err
+	}
 	if err != nil {
 		if _, ok := w.groups[strings.TrimSpace(input)]; !ok {
 			return protocol.ChangeRequestUnsubscription{}, err
@@ -681,6 +744,9 @@ const digestTitle = "Kaji change request update for "
 func IsDigest(text string) bool { return strings.HasPrefix(text, digestTitle) }
 
 func (w *Watches) persistLocked() error {
+	if err := w.readyLocked(); err != nil {
+		return err
+	}
 	list := make([]group, 0, len(w.groups))
 	for _, g := range w.groups {
 		if len(g.Watchers) > 0 {
