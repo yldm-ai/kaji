@@ -4,6 +4,7 @@ package daemoncmd
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
@@ -211,6 +213,73 @@ func TestRolloutWatchDefaultsAndFlagValidation(t *testing.T) {
 		c.SetArgs(args)
 		if err := c.Execute(); err == nil {
 			t.Errorf("%v: expected error for negative duration", args)
+		}
+	}
+}
+
+// A new version is asked to rehearse while the watch it is to replace holds the lock.
+func TestARehearsalOfTheRolloutWatch(t *testing.T) {
+	home, dir := t.TempDir(), t.TempDir()
+	prev := cmdutil.FlagHome
+	cmdutil.FlagHome = home
+	t.Cleanup(func() { cmdutil.FlagHome = prev })
+	lock, err := rollout.Lock(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Release()
+	run := func(args ...string) error {
+		cmd := NewRolloutCmd()
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		cmd.SetArgs(append([]string{"watch", "--dir", dir, "--repo", "https://example.com/kaji.git"}, args...))
+		return cmd.ExecuteContext(t.Context())
+	}
+	if err := run(); !errors.Is(err, config.ErrDaemonRunning) {
+		t.Errorf("a second watch: %v", err)
+	}
+	if err := run("--" + rollout.RehearseFlag); err != nil {
+		t.Errorf("the rehearsal: %v", err)
+	}
+	if err := run("--"+rollout.RehearseFlag, "--target", "nowhere"); err == nil {
+		t.Error("a target that does not exist passed the rehearsal")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run("--" + rollout.RehearseFlag); err == nil {
+		t.Error("a state that cannot be read passed the rehearsal")
+	}
+	watch, _, err := NewRolloutCmd().Find([]string{"watch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !watch.Flags().Lookup(rollout.RehearseFlag).Hidden {
+		t.Error("the help lists the rehearsal")
+	}
+}
+
+func TestOnlyAProgramOfItsOwnIsReplaced(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := cmdutil.FlagHome
+	cmdutil.FlagHome = home
+	t.Cleanup(func() { cmdutil.FlagHome = prev })
+	store, err := devrelease.DaemonStore(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(store.Root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for path, fixed := range map[string]bool{
+		filepath.Join(home, "bin", "kaji"):                       false,
+		filepath.Join(store.Root, "0.2.2.1", "kaji"):             true,
+		"/Applications/Kaji.app/Contents/Resources/bin/kaji-cli": true,
+	} {
+		if got := fixedProgram(path); (got != "") != fixed {
+			t.Errorf("%s: %q", path, got)
 		}
 	}
 }

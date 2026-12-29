@@ -21,7 +21,7 @@ While the hosts get one build, `kaji rollout watch` builds and checks what was m
 ## Consequences
 
 - The newest commit reaches the hosts one rollout later than it could when it was merged just before the end of the last one. `kaji rollout now` on a running watch follows the same order. In return each rollout brings something, and the checks of a commit are used.
-- A rollout that is stopped loses the order: after a start the newest commit is built.
+- A watch that is stopped while it rolls out loses the order: after a start the newest commit is built. A build that was done by the end of the rollout is kept over a start ([a watch becomes what it rolled out](2026-12-29-a-watch-becomes-what-it-rolled-out.md)).
 
 ## Verification
 
