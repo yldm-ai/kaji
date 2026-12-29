@@ -666,7 +666,7 @@ type DaemonConfig struct {
 	MergedCleanupVersion int `json:"-" yaml:"merged_cleanup_version,omitempty"`
 	// WorkspaceCleanup holds the other daemon-wide workspace cleanup rules, run daily and on demand.
 	WorkspaceCleanup WorkspaceCleanupConfig `json:"workspaceCleanup" yaml:"workspace_cleanup,omitempty"`
-	// ArchiveFinishedAfter is how long a session stays done before the daemon archives it, such as 24h or 3d; empty, off and 0 disable automatic archiving. Read it through ArchiveFinishedDelay.
+	// ArchiveFinishedAfter is how long a session stays done or failed before the daemon archives it, such as 24h or 3d; empty means DefaultArchiveFinishedAfter, and off or 0 never. Read it through ArchiveFinishedDelay.
 	ArchiveFinishedAfter string `json:"archiveFinishedAfter" yaml:"archive_finished_after,omitempty"`
 	// RecheckNeedsAfter is how long a session waits for an answer before the daemon asks it whether it still needs one, such as 2h; empty means DefaultRecheckNeedsAfter, off and 0 never. Read it through RecheckNeedsDelay.
 	RecheckNeedsAfter string `json:"recheckNeedsAfter" yaml:"recheck_needs_after,omitempty"`

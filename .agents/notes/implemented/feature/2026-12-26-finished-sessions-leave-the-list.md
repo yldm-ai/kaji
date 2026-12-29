@@ -8,7 +8,7 @@ A session between two turns was "idle", whether its work was done, its goal was 
 
 ## Decision
 
-`protocol.SessionHookState` is the one place that names a session's state, for the CLI, `/status`, `/control`, the webhooks and the digest. The daemon archives a finished session only when `archive_finished_after` names a duration. An unset value, `off` or `0` leaves finished conversations in place, except for a session whose pull requests are merged ([old waits are checked again](2026-12-29-old-waits-are-checked-again.md)).
+`protocol.SessionHookState` is the one place that names a session's state, for the CLI, `/status`, `/control`, the webhooks and the digest. The daemon archives a session that has been over for `archive_finished_after`, 24 hours by default, which includes failed ones and takes the worktree along ([sessions that are over are reclaimed](2026-12-29-over-sessions-are-reclaimed.md)). `off` or `0` leaves finished conversations in place, except for a session whose pull requests are merged ([old waits are checked again](2026-12-29-old-waits-are-checked-again.md)).
 
 - **There is no idle state.** `done` means that nothing is left to do. `waiting_input` means that the session goes on only when somebody says so: no message yet, a goal that is paused, blocked or at its budget, a limit it stopped at, a turn that was cut off, a queue that does not start, or a proposed move or project rule. `needs_input` stays for open questions and permissions. A session with a message for later is `waiting`. The event type `session.idle` keeps its name, as webhooks subscribe to it, and is sent for `done` only.
 - **`SessionStateFinished` decides what counts as active.** `done`, `closed` and `archived` sessions are left out of the active counts.
@@ -28,7 +28,7 @@ These are skipped without a reason in the list, as they ask nothing of the user:
 - **Leads and workers of a swarm, and parents and children**, while one is told about the end of the other or a question between them is open. A worker without such a link is archived like any session.
 - **Sessions of a workflow run** that has not ended.
 - **Side chats** go with their parent, and one used within the period keeps the parent.
-- **Sessions with a goal or background work**, and those in pinned or snoozed workspaces.
+- **Sessions with a goal that goes on**, and those in pinned or snoozed workspaces.
 
 Board cards need no exception: a card keeps its column, and sending it back messages the session, which brings it back. Runs of a schedule that start a session of their own are archived like any other.
 

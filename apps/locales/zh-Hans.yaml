@@ -2879,6 +2879,8 @@ cleanupReasonSwarmWorker:
   message: 已结束的蜂群工作者
 cleanupReasonArchived:
   message: 归档已久
+cleanupReasonFinished:
+  message: 最后一个会话已结束
 cleanupReasonManual:
   message: 手动选择
 cleanupKeepNotRemovable:
@@ -5901,6 +5903,8 @@ sessionArchivedMerged:
   message: "此对话已归档：Pull Request #{number} 已合并"
 sessionArchivedFinished:
   message: "此对话已归档：工作已完成"
+sessionArchivedFailed:
+  message: "此对话已归档：执行失败"
 sessionNeedsYou:
   message: "等你处理：{what}"
 sessionNeedsRechecked:

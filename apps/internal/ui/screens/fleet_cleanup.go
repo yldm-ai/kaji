@@ -452,6 +452,8 @@ func cleanupReasonText(cx *core.Scope, r protocol.WorkspaceCleanupReason) string
 		return locales.CleanupReasonArenaLane(cx)
 	case protocol.CleanupReasonSwarmWorker:
 		return locales.CleanupReasonSwarmWorker(cx)
+	case protocol.CleanupReasonFinished:
+		return locales.CleanupReasonFinished(cx)
 	case protocol.CleanupReasonArchived:
 		return locales.CleanupReasonArchived(cx)
 	case protocol.CleanupReasonManual:

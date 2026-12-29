@@ -200,6 +200,8 @@ const (
 	CleanupReasonScheduleRun WorkspaceCleanupReason = "schedule_run"
 	CleanupReasonArenaLane   WorkspaceCleanupReason = "arena_lane"
 	CleanupReasonSwarmWorker WorkspaceCleanupReason = "swarm_worker"
+	// CleanupReasonFinished is a workspace whose last session the daemon archived because it was over.
+	CleanupReasonFinished WorkspaceCleanupReason = "finished"
 	// CleanupReasonArchived is a workspace that was archived gc.archived_worktree_days ago (GCConfig).
 	CleanupReasonArchived WorkspaceCleanupReason = "archived"
 	// CleanupReasonManual is a workspace the user picked by hand.
@@ -389,6 +391,8 @@ const (
 	CleanupTriggerGC = "gc"
 	// CleanupTriggerMerged is the merge of a pull request.
 	CleanupTriggerMerged = "merged"
+	// CleanupTriggerFinished is the end of the last session of a worktree.
+	CleanupTriggerFinished = "finished"
 )
 
 // WorkspaceCleanupRun is the receipt of one cleanup run.
