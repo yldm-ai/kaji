@@ -3,6 +3,7 @@
 package mobile
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/companion/internal/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func startRoot(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App, *state.AppState) {
@@ -172,5 +174,46 @@ func TestTabletWithAKeyboardLearnsTheNewKeys(t *testing.T) {
 		if got := app.Exists("id:whats-new-keys"); got != keyboard {
 			t.Errorf("with a keyboard %v the sheet compares the keys: %v", keyboard, got)
 		}
+	}
+}
+
+// Another computer's pages start at their top, however far down the last one's were read.
+func TestAnotherComputerHasPagesOfItsOwn(t *testing.T) {
+	app, s := startRoot(t, nsgotest.Size(1024, 768), nsgotest.Idiom(core.IdiomTablet))
+	talks := func() {
+		var spaces []protocol.Workspace
+		var sessions []protocol.SessionSnapshot
+		for i := range 40 {
+			id := fmt.Sprint("w", i)
+			spaces = append(spaces, protocol.Workspace{ID: id, Title: "Talk " + id, ProjectID: "kaji"})
+			sessions = append(sessions, protocol.SessionSnapshot{ID: "s-" + id, WorkspaceID: id, Title: id, Provider: "codex", UpdatedAt: time.Now().Add(-time.Duration(i) * time.Minute)})
+		}
+		s.Projects.Set([]protocol.Project{{ID: "kaji", Name: "kaji"}})
+		s.Workspaces.Set(spaces)
+		s.Sessions.Set(sessions)
+	}
+	app.Post(func() {
+		s.Hosts.Set([]state.HostEntry{{ID: "a", URL: "ws://127.0.0.1:1"}, {ID: "b", URL: "ws://127.0.0.1:1"}})
+		s.ActiveHostID.Set("a")
+		navigation.Of(s.Shell).SelectMobileTab(navigation.MobileTabControl)
+		talks()
+	})
+	app.Settle()
+	const list = "id:phone-tabs-column >> id:control-list"
+	app.ScrollTo(list, core.Point{Y: 300})
+	app.Settle()
+	if y := app.Find(list).Offset.Y; y < 200 {
+		t.Fatalf("the list scrolled only %v", y)
+	}
+	app.Post(func() {
+		s.ActiveHostID.Set("b")
+		talks()
+	})
+	app.Settle()
+	if host := s.ActiveHostID.GetUntracked(); host != "b" {
+		t.Fatalf("the phone is on %q", host)
+	}
+	if y := app.Find(list).Offset.Y; y > 1 {
+		t.Errorf("the other computer's list opens %v down", y)
 	}
 }
