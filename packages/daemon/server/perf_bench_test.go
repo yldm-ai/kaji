@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
@@ -807,25 +808,21 @@ func TestMarshalSessionAttentionFramesParity(t *testing.T) {
 
 func TestDecodeRequestPathsParity(t *testing.T) {
 	cases := []struct {
-		name   string
-		raw    string
-		wantOK bool
+		name string
+		raw  string
 	}{
-		{"cwd_path", `{"cwd":"/tmp/ws","path":"main.go"}`, true},
-		{"case_insensitive", `{"CWD":"/tmp/ws","RepoRoot":"/tmp/repo","limit":10,"flag":true}`, true},
-		{"empty_obj", `{}`, true},
-		{"paths_array_fallback", `{"dir":"/tmp/ws","paths":["a.go","b.go"]}`, false},
-		{"escaped_fallback", `{"cwd":"/tmp/a\"b"}`, false},
-		{"nested_fallback", `{"cwd":"/tmp/ws","meta":{"x":1}}`, false},
+		{"cwd_path", `{"cwd":"/tmp/ws","path":"main.go"}`},
+		{"case_insensitive", `{"CWD":"/tmp/ws","RepoRoot":"/tmp/repo","limit":10,"flag":true}`},
+		{"empty_obj", `{}`},
+		{"paths_array", `{"dir":"/tmp/ws","paths":["a.go","b.go"]}`},
+		{"escaped", `{"cwd":"/tmp/a\"b"}`},
+		{"nested", `{"cwd":"/tmp/ws","meta":{"x":1}}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok := decodeRequestPaths([]byte(tc.raw))
-			if ok != tc.wantOK {
-				t.Fatalf("ok = %v, want %v", ok, tc.wantOK)
-			}
-			if !ok {
-				return
+			var got requestPaths
+			if err := jsonv2.Unmarshal([]byte(tc.raw), &got, wireJSONOpts); err != nil {
+				t.Fatal(err)
 			}
 			var want requestPaths
 			if err := json.Unmarshal([]byte(tc.raw), &want); err != nil {

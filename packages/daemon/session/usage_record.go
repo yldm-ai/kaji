@@ -21,8 +21,8 @@ type turnSpend struct {
 	told, costUnknown bool
 }
 
-// recordUsageLocked writes what turn turnID used to the usage history, and notes on the session when its cost is not known, which it reports. done says that the turn ran to its end, so that its provider had told a cost if it ever did. A turn that was stopped or failed counts with what it last reported. It runs before a staged provider switch, so the turn counts for the provider that ran it. Caller holds la.mu.
-func (m *Manager) recordUsageLocked(la *liveSession, turnID string, res *providers.TurnResult, done bool) (costUnknown bool) {
+// recordUsageLocked writes what turn turnID used to the usage history, and notes on the session when its cost is not known, which it reports. done says that the turn ran to its end, so that its provider had told a cost if it ever did. A turn that was stopped or failed counts with what it last reported. It adds the turn to the session's Work, where a compaction is not a turn of its own. It runs before a staged provider switch, so the turn counts for the provider that ran it. Caller holds la.mu.
+func (m *Manager) recordUsageLocked(la *liveSession, turnID string, res *providers.TurnResult, done, compaction bool) (costUnknown bool) {
 	spend, model := la.usage.spend, ""
 	la.usage.spend = turnSpend{}
 	if res != nil {
@@ -44,6 +44,13 @@ func (m *Manager) recordUsageLocked(la *liveSession, turnID string, res *provide
 		limits.CostUnknown = true
 		la.snap.Limits = &limits
 	}
+	reported := done || res != nil && res.Usage != nil
+	la.addWorkLocked(protocol.WorkSummary{
+		InputTokens: int64(u.InputTokens), CachedInputTokens: int64(u.CachedInputTokens), OutputTokens: int64(u.OutputTokens),
+		TokensUnknown: !used || !reported,
+		CostUSD:       spend.cost,
+		CostUnknown:   spend.costUnknown || !spend.told && !la.limits.tellsUnknown,
+	}, compaction)
 	if !used && spend.cost == 0 {
 		return spend.costUnknown
 	}
@@ -59,6 +66,26 @@ func (m *Manager) recordUsageLocked(la *liveSession, turnID string, res *provide
 		slog.Warn("recording the usage of a turn failed", "session", la.snap.ID, "err", err)
 	}
 	return spend.costUnknown
+}
+
+// addWorkLocked adds the running turn, of which work says what was reported, to the session's Work. Snapshots handed out before share the old one, so it is replaced and not changed. Caller holds la.mu, with the turn still on the snapshot.
+func (la *liveSession) addWorkLocked(work protocol.WorkSummary, compaction bool) {
+	if at := la.snap.TurnStartedAt; at != nil {
+		work.DurationMs = max(time.Since(*at).Milliseconds(), 0)
+	}
+	if la.usage.calls != nil {
+		work.ToolCalls = int(la.usage.calls.Load())
+	}
+	next := la.snap.Work.Clone()
+	if next == nil {
+		next = &protocol.SessionWork{Partial: true}
+	}
+	next.Total.Add(work)
+	if !compaction {
+		next.Turns++
+		next.Last = &work
+	}
+	la.snap.Work = next
 }
 
 // tellsUnknownCost reports whether the provider says itself when it cannot tell a cost (see providers.CostTeller).

@@ -387,7 +387,7 @@ func ProcessCarriageReturns(text string) string {
 			out = append(out, line...)
 		} else if asciiOK {
 			// Scan \r-delimited segments right-to-left directly into out while checking ASCII in the
-			// same 8-byte SWAR pass: each output column is written at most once and earlier progress
+			// same pass: each output column is written at most once and earlier progress
 			// frames covered by later frames are skipped without double-copying.
 			outLineStart := len(out)
 			seg := line[lastCR+1:]

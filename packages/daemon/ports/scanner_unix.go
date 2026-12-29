@@ -14,13 +14,12 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // resolveSymlinkWithCache resolves symlinks in an already-cleaned path using a per-batch prefix cache and stack-allocated syscall.Lstat to avoid repeated ancestor stats and os.FileInfo allocations.
-func resolveSymlinkWithCache(clean string, cache map[string]string, arena *pathArena, scratch *[512]byte, cacheLeaf bool) string {
+func resolveSymlinkWithCache(clean string, cache map[string]string, cacheLeaf bool) string {
 	if clean == "" || clean == "/" || clean[0] != '/' {
 		if r, err := filepath.EvalSymlinks(clean); err == nil {
 			return r
@@ -55,24 +54,8 @@ func resolveSymlinkWithCache(clean string, cache map[string]string, arena *pathA
 		var candidate string
 		if resolved == "" || resolved == clean[:pos] {
 			candidate = rawPrefix
-		} else if isLast && !cacheLeaf && scratch != nil {
-			need := len(resolved) + 1 + len(comp)
-			if resolved == "/" {
-				need = 1 + len(comp)
-			}
-			if need <= len(scratch) {
-				b := scratch[:0]
-				if resolved != "/" {
-					b = append(b, resolved...)
-				}
-				b = append(b, '/')
-				b = append(b, comp...)
-				candidate = unsafe.String(&b[0], len(b))
-			} else {
-				candidate = arena.join(resolved, comp)
-			}
 		} else {
-			candidate = arena.join(resolved, comp)
+			candidate = joinUnixPath(resolved, comp)
 		}
 
 		var st syscall.Stat_t
@@ -196,22 +179,6 @@ func parseLsofPorts(data []byte) []protocol.ListeningPort {
 		return nil
 	}
 	res := make([]protocol.ListeningPort, 0, est)
-	// Pack Process, Address, and URL strings into one append-only byte arena.
-	arena := make([]byte, 0, est*56)
-	intern := func(b []byte) string {
-		if len(b) == 0 {
-			return ""
-		}
-		start := len(arena)
-		arena = append(arena, b...)
-		return unsafe.String(unsafe.SliceData(arena[start:]), len(b))
-	}
-	internURL := func(port int) string {
-		start := len(arena)
-		arena = append(arena, "http://127.0.0.1:"...)
-		arena = strconv.AppendInt(arena, int64(port), 10)
-		return unsafe.String(unsafe.SliceData(arena[start:]), len(arena)-start)
-	}
 	var (
 		curPID  int
 		curProc string
@@ -233,7 +200,7 @@ func parseLsofPorts(data []byte) []protocol.ListeningPort {
 			curPID = parsePositiveIntBytes(trimSpaceBytes(line[1:]))
 			curProc = ""
 		case 'c':
-			curProc = intern(trimSpaceBytes(line[1:]))
+			curProc = string(trimSpaceBytes(line[1:]))
 		case 'n':
 			addrBytes := trimSpaceBytes(line[1:])
 			port := parsePortFromAddrBytes(addrBytes)
@@ -242,8 +209,8 @@ func parseLsofPorts(data []byte) []protocol.ListeningPort {
 					Port:    port,
 					PID:     curPID,
 					Process: curProc,
-					Address: intern(addrBytes),
-					URL:     internURL(port),
+					Address: string(addrBytes),
+					URL:     "http://127.0.0.1:" + strconv.Itoa(port),
 				})
 			}
 		}
@@ -286,21 +253,6 @@ func parseSSPorts(data []byte) []protocol.ListeningPort {
 	}
 	est := bytes.Count(data, []byte{'\n'}) + 1
 	res := make([]protocol.ListeningPort, 0, est)
-	arena := make([]byte, 0, est*56)
-	intern := func(b []byte) string {
-		if len(b) == 0 {
-			return ""
-		}
-		start := len(arena)
-		arena = append(arena, b...)
-		return unsafe.String(unsafe.SliceData(arena[start:]), len(b))
-	}
-	internURL := func(port int) string {
-		start := len(arena)
-		arena = append(arena, "http://127.0.0.1:"...)
-		arena = strconv.AppendInt(arena, int64(port), 10)
-		return unsafe.String(unsafe.SliceData(arena[start:]), len(arena)-start)
-	}
 	for len(data) > 0 {
 		var line []byte
 		if nl := bytes.IndexByte(data, '\n'); nl >= 0 {
@@ -337,7 +289,7 @@ func parseSSPorts(data []byte) []protocol.ListeningPort {
 			if i := bytes.Index(meta, []byte(`(("`)); i >= 0 {
 				rest := meta[i+3:]
 				if j := bytes.IndexByte(rest, '"'); j > 0 {
-					procName = intern(rest[:j])
+					procName = string(rest[:j])
 				}
 			}
 			if i := bytes.Index(meta, []byte("pid=")); i >= 0 {
@@ -352,8 +304,8 @@ func parseSSPorts(data []byte) []protocol.ListeningPort {
 			Port:    port,
 			PID:     pid,
 			Process: procName,
-			Address: intern(addr),
-			URL:     internURL(port),
+			Address: string(addr),
+			URL:     "http://127.0.0.1:" + strconv.Itoa(port),
 		})
 	}
 	return res

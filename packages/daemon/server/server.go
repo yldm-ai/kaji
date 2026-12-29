@@ -3,7 +3,6 @@
 package server
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -21,13 +20,14 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo-deployer"
 	"github.com/yldm-ai/kaji/packages/daemon/agentworker"
@@ -342,9 +342,6 @@ type Daemon struct {
 
 	rootRealMu    sync.RWMutex
 	rootRealCache map[string]cachedRealPath
-
-	healthPrefixOnce sync.Once
-	healthPrefix     []byte
 
 	botTemplatesOnce sync.Once
 	botTemplatesRaw  json.RawMessage
@@ -1133,36 +1130,18 @@ type healthResponse struct {
 
 var (
 	contentTypeJSONHeaderVal = []string{"application/json"}[:1:1]
-	healthBufPool            = sync.Pool{
-		New: func() any {
-			b := make([]byte, 0, 256)
-			return &b
-		},
-	}
+	rawPongEnvelope          = []byte(`{"type":"pong"}`)
 )
 
 func (d *Daemon) handleHealth(w http.ResponseWriter, r *http.Request) {
 	w.Header()["Content-Type"] = contentTypeJSONHeaderVal
-	d.healthPrefixOnce.Do(func() {
-		serverID := d.cfgMgr.ServerID()
-		b := make([]byte, 0, 128)
-		b = append(b, `{"status":"ok","serverId":`...)
-		b = appendJSONString(b, serverID)
-		b = append(b, `,"version":`...)
-		b = appendJSONString(b, Version)
-		b = append(b, `,"uptimeSec":`...)
-		d.healthPrefix = b
-	})
-	uptime := int(time.Since(d.startedAt).Seconds())
-	bp := healthBufPool.Get().(*[]byte)
-	b := append((*bp)[:0], d.healthPrefix...)
-	b = strconv.AppendInt(b, int64(uptime), 10)
-	b = append(b, '}')
-	_, _ = w.Write(b)
-	if cap(b) <= 4096 {
-		*bp = b[:0]
-		healthBufPool.Put(bp)
+	resp := healthResponse{
+		Status:    "ok",
+		ServerID:  d.cfgMgr.ServerID(),
+		Version:   Version,
+		UptimeSec: int(time.Since(d.startedAt).Seconds()),
 	}
+	_ = jsonv2.MarshalWrite(w, &resp, wireJSONOpts)
 }
 
 func (d *Daemon) handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -1350,12 +1329,12 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		case protocol.EnvelopePing:
 			var pong []byte
 			if env.Timestamp != 0 {
-				pong = make([]byte, 0, 48)
-				pong = append(pong, `{"type":"pong","timestamp":`...)
-				pong = strconv.AppendInt(pong, env.Timestamp, 10)
-				pong = append(pong, '}')
+				pong, _ = jsonv2.Marshal(&protocol.Envelope{
+					Type:      protocol.EnvelopePong,
+					Timestamp: env.Timestamp,
+				}, wireJSONOpts)
 			} else {
-				pong = []byte(`{"type":"pong"}`)
+				pong = rawPongEnvelope
 			}
 			client.enqueue(websocket.MessageText, pong)
 		case protocol.EnvelopeSession:
@@ -1663,651 +1642,106 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 	client.enqueue(websocket.MessageText, env)
 }
 
-type pooledSessionEncoder struct {
-	buf      bytes.Buffer
-	enc      *json.Encoder
-	scratch  []byte
-	snap     protocol.SessionSnapshot
-	streamEv protocol.SessionStreamEvent
+type sessionEventWire struct {
+	Type    protocol.EnvelopeType `json:"type"`
+	Payload sessionEventPayload   `json:"payload"`
 }
 
-var sessionEncoderPool = sync.Pool{
-	New: func() any {
-		pe := &pooledSessionEncoder{
-			scratch: make([]byte, 0, 4096),
-		}
-		pe.buf.Grow(4096)
-		pe.enc = json.NewEncoder(&pe.buf)
-		return pe
-	},
+type sessionEventPayload struct {
+	Type string `json:"type"`
+	Data any    `json:"data"`
 }
 
-const maxPooledSessionBufCap = 256 << 10
-
-func getSessionEncoder() *pooledSessionEncoder {
-	pe := sessionEncoderPool.Get().(*pooledSessionEncoder)
-	pe.buf.Reset()
-	return pe
+type sessionReplyNoDataWire struct {
+	Type    protocol.EnvelopeType     `json:"type"`
+	Payload sessionReplyNoDataPayload `json:"payload"`
 }
 
-func putSessionEncoder(pe *pooledSessionEncoder) {
-	if cap(pe.scratch) > maxPooledSessionBufCap {
-		pe.scratch = nil
-	}
-	if pe.buf.Cap() <= maxPooledSessionBufCap {
-		sessionEncoderPool.Put(pe)
-	}
+type sessionReplyNoDataPayload struct {
+	Type      string `json:"type"`
+	RequestID string `json:"requestId,omitempty"`
+	Error     string `json:"error,omitempty"`
+	Code      string `json:"code,omitempty"`
 }
 
-func isPlainJSONString(s string) bool {
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c < 0x20 || c >= 0x80 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
-			return false
-		}
-	}
-	return true
+type sessionReplyWithDataWire struct {
+	Type    protocol.EnvelopeType       `json:"type"`
+	Payload sessionReplyWithDataPayload `json:"payload"`
 }
 
-func (pe *pooledSessionEncoder) writeString(s string) error {
-	if isPlainJSONString(s) {
-		pe.buf.WriteByte('"')
-		pe.buf.WriteString(s)
-		pe.buf.WriteByte('"')
-		return nil
-	}
-	pe.scratch = appendJSONString(pe.scratch[:0], s)
-	pe.buf.Write(pe.scratch)
-	return nil
+type sessionReplyWithDataPayload struct {
+	Type      string `json:"type"`
+	RequestID string `json:"requestId,omitempty"`
+	Error     string `json:"error,omitempty"`
+	Code      string `json:"code,omitempty"`
+	Data      any    `json:"data"`
 }
 
-func (pe *pooledSessionEncoder) writeValue(v any) error {
-	switch x := v.(type) {
-	case json.RawMessage:
-		if len(x) == 0 {
-			pe.buf.WriteString("null")
-			return nil
-		}
-		pe.buf.Write(x)
-		return nil
-	case protocol.SessionSnapshot:
-		if out, ok := appendSessionSnapshotJSONFast(pe.scratch[:0], &x); ok {
-			pe.scratch = out
-			pe.buf.Write(out)
-			return nil
-		}
-		pe.snap = x
-		err := pe.enc.Encode(&pe.snap)
-		pe.snap = protocol.SessionSnapshot{}
-		if err != nil {
-			return err
-		}
-		b := pe.buf.Bytes()
-		if len(b) > 0 && b[len(b)-1] == '\n' {
-			pe.buf.Truncate(len(b) - 1)
-		}
-		return nil
-	case *protocol.SessionSnapshot:
-		if x == nil {
-			pe.buf.WriteString("null")
-			return nil
-		}
-		if out, ok := appendSessionSnapshotJSONFast(pe.scratch[:0], x); ok {
-			pe.scratch = out
-			pe.buf.Write(out)
-			return nil
-		}
-	case protocol.SessionStreamEvent:
-		if out, ok := appendSessionStreamEventJSONFast(pe.scratch[:0], &x); ok {
-			pe.scratch = out
-			pe.buf.Write(out)
-			return nil
-		}
-		pe.streamEv = x
-		err := pe.enc.Encode(&pe.streamEv)
-		pe.streamEv = protocol.SessionStreamEvent{}
-		if err != nil {
-			return err
-		}
-		b := pe.buf.Bytes()
-		if len(b) > 0 && b[len(b)-1] == '\n' {
-			pe.buf.Truncate(len(b) - 1)
-		}
-		return nil
-	case *protocol.SessionStreamEvent:
-		if x == nil {
-			pe.buf.WriteString("null")
-			return nil
-		}
-		if out, ok := appendSessionStreamEventJSONFast(pe.scratch[:0], x); ok {
-			pe.scratch = out
-			pe.buf.Write(out)
-			return nil
-		}
-	case protocol.FetchTimelineResponse:
-		if out, ok := appendFetchTimelineResponseJSONFast(pe.scratch[:0], &x); ok {
-			pe.scratch = out
-			pe.buf.Write(out)
-			return nil
-		}
-	case *protocol.FetchTimelineResponse:
-		if x == nil {
-			pe.buf.WriteString("null")
-			return nil
-		}
-		if out, ok := appendFetchTimelineResponseJSONFast(pe.scratch[:0], x); ok {
-			pe.scratch = out
-			pe.buf.Write(out)
-			return nil
-		}
-	case protocol.UsageHistory:
-		if out, ok := appendUsageHistoryJSONFast(pe.scratch[:0], &x); ok {
-			pe.scratch = out
-			pe.buf.Write(out)
-			return nil
-		}
-	case *protocol.UsageHistory:
-		if x == nil {
-			pe.buf.WriteString("null")
-			return nil
-		}
-		if out, ok := appendUsageHistoryJSONFast(pe.scratch[:0], x); ok {
-			pe.scratch = out
-			pe.buf.Write(out)
-			return nil
-		}
-	}
-	if err := pe.enc.Encode(v); err != nil {
-		return err
-	}
-	b := pe.buf.Bytes()
-	if len(b) > 0 && b[len(b)-1] == '\n' {
-		pe.buf.Truncate(len(b) - 1)
-	}
-	return nil
+type streamEventWire struct {
+	Type    protocol.EnvelopeType `json:"type"`
+	Payload streamEventPayload    `json:"payload"`
 }
 
-func (pe *pooledSessionEncoder) cloneBytes() []byte {
-	src := pe.buf.Bytes()
-	out := make([]byte, len(src))
-	copy(out, src)
-	return out
+type streamEventPayload struct {
+	Type string                       `json:"type"`
+	Data *protocol.SessionStreamEvent `json:"data"`
 }
 
-func appendFastString(dst []byte, s string) []byte {
-	if isPlainJSONString(s) {
-		dst = append(dst, '"')
-		dst = append(dst, s...)
-		return append(dst, '"')
-	}
-	return appendJSONString(dst, s)
+type sessionUpdateWire struct {
+	Type    protocol.EnvelopeType `json:"type"`
+	Payload sessionUpdatePayload  `json:"payload"`
 }
 
-func cloneSliceExact(src []byte) []byte {
-	out := make([]byte, len(src))
-	copy(out, src)
-	return out
+type sessionUpdatePayload struct {
+	Type string                    `json:"type"`
+	Data *protocol.SessionSnapshot `json:"data"`
 }
 
-func appendSessionReplyHeader(dst []byte, respType, reqID, errText, code string, hasData bool) []byte {
-	dst = append(dst, `{"type":"session","payload":{"type":`...)
-	dst = appendFastString(dst, respType)
-	if reqID != "" {
-		dst = append(dst, `,"requestId":`...)
-		dst = appendFastString(dst, reqID)
+func normalizeWireData(data any) any {
+	if raw, ok := data.(json.RawMessage); ok {
+		if len(raw) == 0 {
+			return nil
+		}
+		return jsontext.Value(raw)
 	}
-	if errText != "" {
-		dst = append(dst, `,"error":`...)
-		dst = appendFastString(dst, errText)
-	}
-	if code != "" {
-		dst = append(dst, `,"code":`...)
-		dst = appendFastString(dst, code)
-	}
-	if hasData {
-		dst = append(dst, `,"data":`...)
-	}
-	return dst
+	return data
 }
 
 func marshalSessionEvent(eventType string, data any) ([]byte, error) {
-	if raw, ok := data.(json.RawMessage); ok {
-		n := len(raw)
-		if n == 0 {
-			n = 4
-		}
-		out := make([]byte, 0, 48+len(eventType)+n)
-		out = append(out, `{"type":"session","payload":{"type":`...)
-		out = appendFastString(out, eventType)
-		out = append(out, `,"data":`...)
-		if len(raw) == 0 {
-			out = append(out, "null"...)
-		} else {
-			out = append(out, raw...)
-		}
-		return append(out, `}}`...), nil
+	wire := sessionEventWire{
+		Type: protocol.EnvelopeSession,
+		Payload: sessionEventPayload{
+			Type: eventType,
+			Data: normalizeWireData(data),
+		},
 	}
-	pe := getSessionEncoder()
-	// Fast paths encode directly into pe.scratch (skipping pe.buf) and clone once into an exact-sized slice.
-	switch x := data.(type) {
-	case protocol.SessionSnapshot:
-		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
-		buf = appendFastString(buf, eventType)
-		buf = append(buf, `,"data":`...)
-		if next, ok := appendSessionSnapshotJSONFast(buf, &x); ok {
-			next = append(next, `}}`...)
-			pe.scratch = next
-			out := cloneSliceExact(next)
-			putSessionEncoder(pe)
-			return out, nil
-		}
-		pe.scratch = buf[:0]
-	case *protocol.SessionSnapshot:
-		if x != nil {
-			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
-			buf = appendFastString(buf, eventType)
-			buf = append(buf, `,"data":`...)
-			if next, ok := appendSessionSnapshotJSONFast(buf, x); ok {
-				next = append(next, `}}`...)
-				pe.scratch = next
-				out := cloneSliceExact(next)
-				putSessionEncoder(pe)
-				return out, nil
-			}
-			pe.scratch = buf[:0]
-		}
-	case protocol.SessionStreamEvent:
-		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
-		buf = appendFastString(buf, eventType)
-		buf = append(buf, `,"data":`...)
-		if next, ok := appendSessionStreamEventJSONFast(buf, &x); ok {
-			next = append(next, `}}`...)
-			pe.scratch = next
-			out := cloneSliceExact(next)
-			putSessionEncoder(pe)
-			return out, nil
-		}
-		pe.scratch = buf[:0]
-	case *protocol.SessionStreamEvent:
-		if x != nil {
-			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
-			buf = appendFastString(buf, eventType)
-			buf = append(buf, `,"data":`...)
-			if next, ok := appendSessionStreamEventJSONFast(buf, x); ok {
-				next = append(next, `}}`...)
-				pe.scratch = next
-				out := cloneSliceExact(next)
-				putSessionEncoder(pe)
-				return out, nil
-			}
-			pe.scratch = buf[:0]
-		}
-	case protocol.TerminalInfo:
-		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
-		buf = appendFastString(buf, eventType)
-		buf = append(buf, `,"data":`...)
-		if next, ok := appendTerminalInfoJSONFast(buf, &x); ok {
-			next = append(next, `}}`...)
-			pe.scratch = next
-			out := cloneSliceExact(next)
-			putSessionEncoder(pe)
-			return out, nil
-		}
-		pe.scratch = buf[:0]
-	case *protocol.TerminalInfo:
-		if x != nil {
-			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
-			buf = appendFastString(buf, eventType)
-			buf = append(buf, `,"data":`...)
-			if next, ok := appendTerminalInfoJSONFast(buf, x); ok {
-				next = append(next, `}}`...)
-				pe.scratch = next
-				out := cloneSliceExact(next)
-				putSessionEncoder(pe)
-				return out, nil
-			}
-			pe.scratch = buf[:0]
-		}
-	case protocol.FileUpdatePayload:
-		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
-		buf = appendFastString(buf, eventType)
-		buf = append(buf, `,"data":`...)
-		if next, ok := appendFileUpdatePayloadJSONFast(buf, &x); ok {
-			next = append(next, `}}`...)
-			pe.scratch = next
-			out := cloneSliceExact(next)
-			putSessionEncoder(pe)
-			return out, nil
-		}
-		pe.scratch = buf[:0]
-	case *protocol.FileUpdatePayload:
-		if x != nil {
-			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
-			buf = appendFastString(buf, eventType)
-			buf = append(buf, `,"data":`...)
-			if next, ok := appendFileUpdatePayloadJSONFast(buf, x); ok {
-				next = append(next, `}}`...)
-				pe.scratch = next
-				out := cloneSliceExact(next)
-				putSessionEncoder(pe)
-				return out, nil
-			}
-			pe.scratch = buf[:0]
-		}
-	case protocol.Workspace:
-		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
-		buf = appendFastString(buf, eventType)
-		buf = append(buf, `,"data":`...)
-		if next, ok := appendWorkspaceJSONFast(buf, &x); ok {
-			next = append(next, `}}`...)
-			pe.scratch = next
-			out := cloneSliceExact(next)
-			putSessionEncoder(pe)
-			return out, nil
-		}
-		pe.scratch = buf[:0]
-	case *protocol.Workspace:
-		if x != nil {
-			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
-			buf = appendFastString(buf, eventType)
-			buf = append(buf, `,"data":`...)
-			if next, ok := appendWorkspaceJSONFast(buf, x); ok {
-				next = append(next, `}}`...)
-				pe.scratch = next
-				out := cloneSliceExact(next)
-				putSessionEncoder(pe)
-				return out, nil
-			}
-			pe.scratch = buf[:0]
-		}
-	case protocol.Project:
-		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
-		buf = appendFastString(buf, eventType)
-		buf = append(buf, `,"data":`...)
-		if next, ok := appendProjectJSONFast(buf, &x); ok {
-			next = append(next, `}}`...)
-			pe.scratch = next
-			out := cloneSliceExact(next)
-			putSessionEncoder(pe)
-			return out, nil
-		}
-		pe.scratch = buf[:0]
-	case *protocol.Project:
-		if x != nil {
-			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
-			buf = appendFastString(buf, eventType)
-			buf = append(buf, `,"data":`...)
-			if next, ok := appendProjectJSONFast(buf, x); ok {
-				next = append(next, `}}`...)
-				pe.scratch = next
-				out := cloneSliceExact(next)
-				putSessionEncoder(pe)
-				return out, nil
-			}
-			pe.scratch = buf[:0]
-		}
-	case protocol.CheckoutStatusEvent:
-		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
-		buf = appendFastString(buf, eventType)
-		buf = append(buf, `,"data":`...)
-		if next, ok := appendCheckoutStatusEventJSONFast(buf, &x); ok {
-			next = append(next, `}}`...)
-			pe.scratch = next
-			out := cloneSliceExact(next)
-			putSessionEncoder(pe)
-			return out, nil
-		}
-		pe.scratch = buf[:0]
-	case *protocol.CheckoutStatusEvent:
-		if x != nil {
-			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
-			buf = appendFastString(buf, eventType)
-			buf = append(buf, `,"data":`...)
-			if next, ok := appendCheckoutStatusEventJSONFast(buf, x); ok {
-				next = append(next, `}}`...)
-				pe.scratch = next
-				out := cloneSliceExact(next)
-				putSessionEncoder(pe)
-				return out, nil
-			}
-			pe.scratch = buf[:0]
-		}
-	case protocol.CheckoutStatus:
-		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
-		buf = appendFastString(buf, eventType)
-		buf = append(buf, `,"data":`...)
-		if next, ok := appendCheckoutStatusJSONFast(buf, &x); ok {
-			next = append(next, `}}`...)
-			pe.scratch = next
-			out := cloneSliceExact(next)
-			putSessionEncoder(pe)
-			return out, nil
-		}
-		pe.scratch = buf[:0]
-	case *protocol.CheckoutStatus:
-		if x != nil {
-			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
-			buf = appendFastString(buf, eventType)
-			buf = append(buf, `,"data":`...)
-			if next, ok := appendCheckoutStatusJSONFast(buf, x); ok {
-				next = append(next, `}}`...)
-				pe.scratch = next
-				out := cloneSliceExact(next)
-				putSessionEncoder(pe)
-				return out, nil
-			}
-			pe.scratch = buf[:0]
-		}
-	}
-	pe.buf.WriteString(`{"type":"session","payload":{"type":`)
-	if err := pe.writeString(eventType); err != nil {
-		putSessionEncoder(pe)
-		return nil, err
-	}
-	pe.buf.WriteString(`,"data":`)
-	if err := pe.writeValue(data); err != nil {
-		putSessionEncoder(pe)
-		return nil, err
-	}
-	pe.buf.WriteString(`}}`)
-	out := pe.cloneBytes()
-	putSessionEncoder(pe)
-	return out, nil
+	return jsonv2.Marshal(&wire, wireJSONOpts)
 }
 
 func marshalSessionReply(respType, reqID, errText, code string, hasData bool, data any) ([]byte, error) {
 	if !hasData {
-		out := make([]byte, 0, 80+len(respType)+len(reqID)+len(errText)+len(code))
-		out = appendSessionReplyHeader(out, respType, reqID, errText, code, false)
-		return append(out, `}}`...), nil
+		wire := sessionReplyNoDataWire{
+			Type: protocol.EnvelopeSession,
+			Payload: sessionReplyNoDataPayload{
+				Type:      respType,
+				RequestID: reqID,
+				Error:     errText,
+				Code:      code,
+			},
+		}
+		return jsonv2.Marshal(&wire, wireJSONOpts)
 	}
-	if raw, ok := data.(json.RawMessage); ok {
-		n := len(raw)
-		if n == 0 {
-			n = 4
-		}
-		out := make([]byte, 0, 96+len(respType)+len(reqID)+len(errText)+len(code)+n)
-		out = appendSessionReplyHeader(out, respType, reqID, errText, code, true)
-		if len(raw) == 0 {
-			out = append(out, "null"...)
-		} else {
-			out = append(out, raw...)
-		}
-		return append(out, `}}`...), nil
+	wire := sessionReplyWithDataWire{
+		Type: protocol.EnvelopeSession,
+		Payload: sessionReplyWithDataPayload{
+			Type:      respType,
+			RequestID: reqID,
+			Error:     errText,
+			Code:      code,
+			Data:      normalizeWireData(data),
+		},
 	}
-	pe := getSessionEncoder()
-	// Fast paths encode directly into pe.scratch (skipping pe.buf) and clone once into an exact-sized slice.
-	switch x := data.(type) {
-	case protocol.FetchTimelineResponse:
-		buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
-		if next, ok := appendFetchTimelineResponseJSONFast(buf, &x); ok {
-			next = append(next, `}}`...)
-			pe.scratch = next
-			out := cloneSliceExact(next)
-			putSessionEncoder(pe)
-			return out, nil
-		}
-		pe.scratch = buf[:0]
-	case *protocol.FetchTimelineResponse:
-		if x != nil {
-			buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
-			if next, ok := appendFetchTimelineResponseJSONFast(buf, x); ok {
-				next = append(next, `}}`...)
-				pe.scratch = next
-				out := cloneSliceExact(next)
-				putSessionEncoder(pe)
-				return out, nil
-			}
-			pe.scratch = buf[:0]
-		}
-	case protocol.UsageHistory:
-		buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
-		if next, ok := appendUsageHistoryJSONFast(buf, &x); ok {
-			next = append(next, `}}`...)
-			pe.scratch = next
-			out := cloneSliceExact(next)
-			putSessionEncoder(pe)
-			return out, nil
-		}
-		pe.scratch = buf[:0]
-	case *protocol.UsageHistory:
-		if x != nil {
-			buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
-			if next, ok := appendUsageHistoryJSONFast(buf, x); ok {
-				next = append(next, `}}`...)
-				pe.scratch = next
-				out := cloneSliceExact(next)
-				putSessionEncoder(pe)
-				return out, nil
-			}
-			pe.scratch = buf[:0]
-		}
-	case protocol.SessionSnapshot:
-		buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
-		if next, ok := appendSessionSnapshotJSONFast(buf, &x); ok {
-			next = append(next, `}}`...)
-			pe.scratch = next
-			out := cloneSliceExact(next)
-			putSessionEncoder(pe)
-			return out, nil
-		}
-		pe.scratch = buf[:0]
-	case *protocol.SessionSnapshot:
-		if x != nil {
-			buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
-			if next, ok := appendSessionSnapshotJSONFast(buf, x); ok {
-				next = append(next, `}}`...)
-				pe.scratch = next
-				out := cloneSliceExact(next)
-				putSessionEncoder(pe)
-				return out, nil
-			}
-			pe.scratch = buf[:0]
-		}
-	case protocol.Workspace:
-		buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
-		if next, ok := appendWorkspaceJSONFast(buf, &x); ok {
-			next = append(next, `}}`...)
-			pe.scratch = next
-			out := cloneSliceExact(next)
-			putSessionEncoder(pe)
-			return out, nil
-		}
-		pe.scratch = buf[:0]
-	case *protocol.Workspace:
-		if x != nil {
-			buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
-			if next, ok := appendWorkspaceJSONFast(buf, x); ok {
-				next = append(next, `}}`...)
-				pe.scratch = next
-				out := cloneSliceExact(next)
-				putSessionEncoder(pe)
-				return out, nil
-			}
-			pe.scratch = buf[:0]
-		}
-	case protocol.Project:
-		buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
-		if next, ok := appendProjectJSONFast(buf, &x); ok {
-			next = append(next, `}}`...)
-			pe.scratch = next
-			out := cloneSliceExact(next)
-			putSessionEncoder(pe)
-			return out, nil
-		}
-		pe.scratch = buf[:0]
-	case *protocol.Project:
-		if x != nil {
-			buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
-			if next, ok := appendProjectJSONFast(buf, x); ok {
-				next = append(next, `}}`...)
-				pe.scratch = next
-				out := cloneSliceExact(next)
-				putSessionEncoder(pe)
-				return out, nil
-			}
-			pe.scratch = buf[:0]
-		}
-	case protocol.CheckoutStatus:
-		buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
-		if next, ok := appendCheckoutStatusJSONFast(buf, &x); ok {
-			next = append(next, `}}`...)
-			pe.scratch = next
-			out := cloneSliceExact(next)
-			putSessionEncoder(pe)
-			return out, nil
-		}
-		pe.scratch = buf[:0]
-	case *protocol.CheckoutStatus:
-		if x != nil {
-			buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
-			if next, ok := appendCheckoutStatusJSONFast(buf, x); ok {
-				next = append(next, `}}`...)
-				pe.scratch = next
-				out := cloneSliceExact(next)
-				putSessionEncoder(pe)
-				return out, nil
-			}
-			pe.scratch = buf[:0]
-		}
-	}
-	pe.buf.WriteString(`{"type":"session","payload":{"type":`)
-	if err := pe.writeString(respType); err != nil {
-		putSessionEncoder(pe)
-		return nil, err
-	}
-	if reqID != "" {
-		pe.buf.WriteString(`,"requestId":`)
-		if err := pe.writeString(reqID); err != nil {
-			putSessionEncoder(pe)
-			return nil, err
-		}
-	}
-	if errText != "" {
-		pe.buf.WriteString(`,"error":`)
-		if err := pe.writeString(errText); err != nil {
-			putSessionEncoder(pe)
-			return nil, err
-		}
-	}
-	if code != "" {
-		pe.buf.WriteString(`,"code":`)
-		if err := pe.writeString(code); err != nil {
-			putSessionEncoder(pe)
-			return nil, err
-		}
-	}
-	if hasData {
-		pe.buf.WriteString(`,"data":`)
-		if err := pe.writeValue(data); err != nil {
-			putSessionEncoder(pe)
-			return nil, err
-		}
-	}
-	pe.buf.WriteString(`}}`)
-	out := pe.cloneBytes()
-	putSessionEncoder(pe)
-	return out, nil
+	return jsonv2.Marshal(&wire, wireJSONOpts)
 }
 
 // stopping reports whether the daemon is being closed.
@@ -2390,64 +1824,30 @@ func (d *Daemon) sendEnvelopeMessage(client *wsClient, sm protocol.SessionMessag
 }
 
 func marshalStreamEventBytes(ev *protocol.SessionStreamEvent) ([]byte, error) {
-	const prefix = `{"type":"session","payload":{"type":"` + protocol.MsgSessionStreamEvent + `","data":`
-	pe := getSessionEncoder()
-	buf := append(pe.scratch[:0], prefix...)
-	if next, ok := appendSessionStreamEventJSONFast(buf, ev); ok {
-		next = append(next, `}}`...)
-		pe.scratch = next
-		out := cloneSliceExact(next)
-		putSessionEncoder(pe)
-		return out, nil
+	wire := streamEventWire{
+		Type: protocol.EnvelopeSession,
+		Payload: streamEventPayload{
+			Type: protocol.MsgSessionStreamEvent,
+			Data: ev,
+		},
 	}
-	pe.scratch = buf[:0]
-	pe.buf.WriteString(prefix)
-	if err := pe.enc.Encode(ev); err != nil {
-		putSessionEncoder(pe)
-		return nil, err
-	}
-	b := pe.buf.Bytes()
-	if len(b) > 0 && b[len(b)-1] == '\n' {
-		pe.buf.Truncate(len(b) - 1)
-	}
-	pe.buf.WriteString(`}}`)
-	cloned := pe.cloneBytes()
-	putSessionEncoder(pe)
-	return cloned, nil
+	return jsonv2.Marshal(&wire, wireJSONOpts)
 }
 
 func marshalSessionUpdateBytes(snap *protocol.SessionSnapshot) ([]byte, error) {
-	const prefix = `{"type":"session","payload":{"type":"` + protocol.MsgSessionUpdateEvent + `","data":`
-	pe := getSessionEncoder()
-	buf := append(pe.scratch[:0], prefix...)
-	if next, ok := appendSessionSnapshotJSONFast(buf, snap); ok {
-		next = append(next, `}}`...)
-		pe.scratch = next
-		out := cloneSliceExact(next)
-		putSessionEncoder(pe)
-		return out, nil
+	wire := sessionUpdateWire{
+		Type: protocol.EnvelopeSession,
+		Payload: sessionUpdatePayload{
+			Type: protocol.MsgSessionUpdateEvent,
+			Data: snap,
+		},
 	}
-	pe.scratch = buf[:0]
-	pe.buf.WriteString(prefix)
-	if err := pe.enc.Encode(snap); err != nil {
-		putSessionEncoder(pe)
-		return nil, err
-	}
-	b := pe.buf.Bytes()
-	if len(b) > 0 && b[len(b)-1] == '\n' {
-		pe.buf.Truncate(len(b) - 1)
-	}
-	pe.buf.WriteString(`}}`)
-	cloned := pe.cloneBytes()
-	putSessionEncoder(pe)
-	return cloned, nil
+	return jsonv2.Marshal(&wire, wireJSONOpts)
 }
 
-// unmarshalSessionMessageFallback keeps json.Unmarshal off serveTransport's stack frame
-// so fast-path SessionMessages never escape to the heap.
 func unmarshalSessionMessageFallback(payload json.RawMessage) (protocol.SessionMessage, error) {
 	var sm protocol.SessionMessage
-	err := json.Unmarshal(payload, &sm)
+	err := jsonv2.Unmarshal(payload, &sm, wireJSONOpts)
 	return sm, err
 }
 

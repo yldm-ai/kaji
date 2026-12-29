@@ -4,7 +4,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
-	"unsafe"
 
 	"github.com/beevik/etree"
 )
@@ -210,9 +209,6 @@ func (sh *proseShared) copyTableRows(src [][]TableCell) [][]TableCell {
 func bytesToOwnedString(b []byte) string {
 	if len(b) == 0 {
 		return ""
-	}
-	if cap(b) <= len(b)*2+4096 {
-		return unsafe.String(unsafe.SliceData(b), len(b))
 	}
 	return string(b)
 }

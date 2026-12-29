@@ -190,6 +190,9 @@ func (m *Manager) ImportMoved(in MovedSession) (protocol.SessionSnapshot, error)
 	if len(copied) > 0 {
 		la.snap.LastSequence = copied[len(copied)-1].Sequence
 	}
+	if !in.Copy {
+		la.snap.Work = src.Work.Clone()
+	}
 	la.snap.LastUserText, la.snap.LastAssistantText = src.LastUserText, src.LastAssistantText
 	m.setPendingHandoffLocked(la, handoff)
 	saved, err := m.store.SaveSession(la.snap)

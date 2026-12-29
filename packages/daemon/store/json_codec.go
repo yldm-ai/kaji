@@ -5,7 +5,6 @@ package store
 import (
 	"bytes"
 	"sync"
-	"unsafe"
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
@@ -26,13 +25,11 @@ var storeJSONUnmarshalOptions = jsonv2.JoinOptions(
 	jsonv1.ReportErrorsWithLegacySemantics(false),
 )
 
-// bytesToString returns a read-only string view of b with zero allocation.
-// Caller must keep b alive and unmodified for the lifetime of the returned string.
 func bytesToString(b []byte) string {
 	if len(b) == 0 {
 		return ""
 	}
-	return unsafe.String(unsafe.SliceData(b), len(b))
+	return string(b)
 }
 
 type pooledJSONBuf struct {

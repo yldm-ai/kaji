@@ -170,6 +170,11 @@ func (m *Manager) Rewind(req protocol.RewindSessionRequest) (protocol.SessionSna
 			// The turn that hit a usage limit was the last one, so nothing is left to continue at the reset.
 			la.snap.UsageLimit = nil
 			la.usage.settle(false)
+			if work := la.snap.Work.Clone(); work != nil {
+				// The total stays: the removed turns were paid for.
+				work.Last = nil
+				la.snap.Work = work
+			}
 			if la.snap.Goal != nil && la.snap.Goal.Status == protocol.GoalUsageLimited {
 				pauseGoalLocked(&la.snap)
 			}

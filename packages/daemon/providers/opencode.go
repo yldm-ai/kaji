@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unsafe"
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/tidwall/gjson"
@@ -371,7 +370,7 @@ func (h *acpHistory) appendChunk(typ protocol.TimelineItemType, msgID, text stri
 }
 
 func (h *acpHistory) add(raw json.RawMessage) {
-	upd := gjson.Get(unsafe.String(unsafe.SliceData(raw), len(raw)), "update")
+	upd := gjson.GetBytes(raw, "update")
 	if !upd.IsObject() {
 		return
 	}
@@ -411,7 +410,7 @@ func (h *acpHistory) add(raw json.RawMessage) {
 		return
 	}
 	var u acpNotificationUpdate
-	if jsonv2.Unmarshal(unsafe.Slice(unsafe.StringData(upd.Raw), len(upd.Raw)), &u, jsonv2Compat) != nil || u.ToolCallID == "" {
+	if jsonv2.Unmarshal([]byte(upd.Raw), &u, jsonv2Compat) != nil || u.ToolCallID == "" {
 		return
 	}
 	title := ""

@@ -1025,6 +1025,7 @@ func cloneSessionSnapshot(a protocol.SessionSnapshot) protocol.SessionSnapshot {
 	if a.Limits != nil {
 		a.Limits = cloneSessionLimits(a.Limits)
 	}
+	a.Work = a.Work.Clone()
 	if a.Recap != nil {
 		cp := *a.Recap
 		a.Recap = &cp

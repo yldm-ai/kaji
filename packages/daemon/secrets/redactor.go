@@ -7,7 +7,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -62,7 +61,7 @@ func newRedactor(values []namedValue) *Redactor {
 			continue
 		}
 		addForm(v, name)
-		vb := unsafe.Slice(unsafe.StringData(v), len(v))
+		vb := []byte(v)
 		b64Std := base64.StdEncoding.EncodeToString(vb)
 		addForm(b64Std, name)
 		rawStd := strings.TrimRight(b64Std, "=")
@@ -297,30 +296,29 @@ func (st *Stream) Write(piece string) string {
 	return st.r.Redact(pending[:cut])
 }
 
-// WriteTo feeds a byte slice into the stream and passes the safe-to-emit redacted text to emit without allocating a string copy of piece on the common clean path. The string passed to emit must not be retained beyond the callback.
+// WriteTo feeds a byte slice into the stream and passes the safe-to-emit redacted text to emit.
 func (st *Stream) WriteTo(piece []byte, emit func(string)) {
 	if len(piece) == 0 {
 		return
 	}
 	if st.r == nil {
-		emit(unsafe.String(unsafe.SliceData(piece), len(piece)))
+		emit(string(piece))
 		return
 	}
 	if st.carry == "" {
-		view := unsafe.String(unsafe.SliceData(piece), len(piece))
-		if (len(piece) < st.r.minLen && st.r.inPattern[piece[len(piece)-1]] == 0) || st.r.isCleanPiece(view) {
-			emit(view)
+		s := string(piece)
+		if (len(s) < st.r.minLen && st.r.inPattern[s[len(s)-1]] == 0) || st.r.isCleanPiece(s) {
+			emit(s)
 			return
 		}
-		cut := st.r.SafeCut(view)
-		if cut < len(piece) {
-			// Copy held tail so st.carry never aliases caller's mutable slice.
-			st.carry = string(piece[cut:])
+		cut := st.r.SafeCut(s)
+		if cut < len(s) {
+			st.carry = s[cut:]
 		}
 		if cut == 0 {
 			return
 		}
-		emit(st.r.Redact(view[:cut]))
+		emit(st.r.Redact(s[:cut]))
 		return
 	}
 	pending := st.carry + string(piece)

@@ -87,6 +87,7 @@ func serviceTunnelSlug(scriptName, branch, projectName string) string {
 		sum ^= uint32(c)
 		sum *= 16777619
 	}
+	const hexDigits = "0123456789abcdef"
 	var suffix [8]byte
 	for i := 7; i >= 0; i-- {
 		suffix[i] = hexDigits[sum&0xf]

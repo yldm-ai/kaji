@@ -18,7 +18,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unsafe"
 
 	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
@@ -918,7 +917,7 @@ const (
 // parsePiRPCFrame parses high-frequency Pi/OMP JSONL-RPC `message_update` deltas
 // and identifies `response` frames via gjson without allocating intermediate map[string]any trees.
 func parsePiRPCFrame(raw []byte) (kind uint8, delta string, ok bool) {
-	p := gjson.Parse(unsafe.String(unsafe.SliceData(raw), len(raw)))
+	p := gjson.ParseBytes(raw)
 	if !p.IsObject() || len(p.Raw) < 2 || p.Raw[len(p.Raw)-1] != '}' {
 		return piFrameUnknown, "", false
 	}

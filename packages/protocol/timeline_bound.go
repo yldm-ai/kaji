@@ -450,6 +450,7 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 		m.addScalar(14, td.SharedWorktree)
 	}
 	m.addScalar(14, item.TurnDurationMs != 0)
+	m.addScalar(13, item.TurnToolCalls != 0)
 	m.addStr(9, item.TurnModel, false)
 	if u := item.TurnUsage; u != nil {
 		m.nodeCost += 9 + boundNodeCost // "turnUsage": {...}

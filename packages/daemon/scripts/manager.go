@@ -21,7 +21,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
@@ -157,8 +156,7 @@ func immutableTailString(slab []byte) string {
 	if len(slab) > maxScriptTailBytes {
 		start = len(slab) - maxScriptTailBytes
 	}
-	// Safe because tailSlab is strictly append-only; bytes in [start:len(slab)] are never overwritten.
-	return unsafe.String(unsafe.SliceData(slab[start:]), len(slab)-start)
+	return string(slab[start:])
 }
 
 type discoverCacheEntry struct {
@@ -238,8 +236,7 @@ func (m *Manager) outputTail(rs *runningScript) string {
 	if len(rs.output) == 0 {
 		return ""
 	}
-	view := unsafe.String(unsafe.SliceData(rs.output), len(rs.output))
-	return strings.Clone(tailString(red.Redact(view), maxScriptTailBytes))
+	return strings.Clone(tailString(red.Redact(string(rs.output)), maxScriptTailBytes))
 }
 
 // outputTailIncremental updates the cached immutable tail slab with the newly written chunk p instead of allocating 4 KiB per Write. The caller holds rs.mu.

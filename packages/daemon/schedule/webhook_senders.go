@@ -10,13 +10,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"math"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -113,23 +113,33 @@ func standardHMACPoolFor(secret string) (*sync.Pool, error) {
 	return np, nil
 }
 
-func writeStringNoAlloc(w interface{ Write([]byte) (int, error) }, s string) {
-	if len(s) > 0 {
-		_, _ = w.Write(unsafe.Slice(unsafe.StringData(s), len(s)))
+func writeStringNoAlloc(w io.Writer, s string) {
+	if len(s) == 0 {
+		return
+	}
+	var buf [128]byte
+	for len(s) > 0 {
+		n := copy(buf[:], s)
+		_, _ = w.Write(buf[:n])
+		s = s[n:]
 	}
 }
 
 func decodeHexSHA256(s string, dst *[sha256.Size]byte) ([]byte, error) {
 	if len(s) == sha256.Size*2 {
-		_, err := hex.Decode(dst[:], unsafe.Slice(unsafe.StringData(s), len(s)))
+		var src [sha256.Size * 2]byte
+		copy(src[:], s)
+		_, err := hex.Decode(dst[:], src[:])
 		return dst[:], err
 	}
 	return hex.DecodeString(s)
 }
 
 func decodeBase64SHA256(s string, dst *[sha256.Size + 4]byte) ([]byte, error) {
-	if base64.StdEncoding.DecodedLen(len(s)) <= len(dst) {
-		n, err := base64.StdEncoding.Decode(dst[:], unsafe.Slice(unsafe.StringData(s), len(s)))
+	if len(s) <= 64 && base64.StdEncoding.DecodedLen(len(s)) <= len(dst) {
+		var src [64]byte
+		nSrc := copy(src[:], s)
+		n, err := base64.StdEncoding.Decode(dst[:], src[:nSrc])
 		return dst[:n], err
 	}
 	return base64.StdEncoding.DecodeString(s)

@@ -8,23 +8,19 @@ package iossim
 import (
 	"bufio"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
 	"io"
-	"math"
 	"math/bits"
 	"runtime"
-	"strconv"
 	"sync"
-	"unsafe"
+
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 )
 
-var hostLittleEndian = func() bool {
-	var v uint16 = 1
-	return *(*byte)(unsafe.Pointer(&v)) == 1
-}()
+var opJSONOpts = jsonv1.DefaultOptionsV1()
 
 // Kinds of Op.
 const (
@@ -123,218 +119,14 @@ func writePictureAnswer(w io.Writer, pic *image.RGBA) error {
 	return err
 }
 
-func isSimpleJSONString(s string) bool {
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c < 0x20 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' || c >= 0x7f {
-			return false
-		}
-	}
-	return true
-}
-
-func appendOpJSON(dst []byte, op Op) ([]byte, bool) {
-	if !isSimpleJSONString(op.Op) || math.IsNaN(op.X) || math.IsInf(op.X, 0) || math.IsNaN(op.Y) || math.IsInf(op.Y, 0) {
-		return nil, false
-	}
-	dst = append(dst, `{"op":"`...)
-	dst = append(dst, op.Op...)
-	dst = append(dst, '"')
-	if op.X != 0 {
-		dst = append(dst, `,"x":`...)
-		dst = strconv.AppendFloat(dst, op.X, 'g', -1, 64)
-	}
-	if op.Y != 0 {
-		dst = append(dst, `,"y":`...)
-		dst = strconv.AppendFloat(dst, op.Y, 'g', -1, 64)
-	}
-	if op.Up {
-		dst = append(dst, `,"up":true`...)
-	}
-	if op.Usage != 0 {
-		dst = append(dst, `,"usage":`...)
-		dst = strconv.AppendUint(dst, uint64(op.Usage), 10)
-	}
-	if op.Orientation != 0 {
-		dst = append(dst, `,"orientation":`...)
-		dst = strconv.AppendInt(dst, int64(op.Orientation), 10)
-	}
-	dst = append(dst, '}', '\n')
-	return dst, true
-}
-
-func parseOpFast(raw []byte) (Op, bool) {
-	var op Op
-	n := len(raw)
-	i := 0
-	for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\r' || raw[i] == '\n') {
-		i++
-	}
-	if i >= n || raw[i] != '{' {
-		return op, false
-	}
-	i++
-	for {
-		for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\r' || raw[i] == '\n') {
-			i++
-		}
-		if i >= n {
-			return op, false
-		}
-		if raw[i] == '}' {
-			i++
-			for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\r' || raw[i] == '\n') {
-				i++
-			}
-			return op, i == n
-		}
-		if raw[i] != '"' {
-			return op, false
-		}
-		i++
-		kStart := i
-		for i < n && raw[i] != '"' {
-			if raw[i] == '\\' || raw[i] < 0x20 {
-				return op, false
-			}
-			i++
-		}
-		if i >= n {
-			return op, false
-		}
-		key := raw[kStart:i]
-		i++
-		for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\r' || raw[i] == '\n') {
-			i++
-		}
-		if i >= n || raw[i] != ':' {
-			return op, false
-		}
-		i++
-		for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\r' || raw[i] == '\n') {
-			i++
-		}
-		if i >= n {
-			return op, false
-		}
-		switch string(key) {
-		case "op":
-			if raw[i] != '"' {
-				return op, false
-			}
-			i++
-			vStart := i
-			for i < n && raw[i] != '"' {
-				if raw[i] == '\\' || raw[i] < 0x20 {
-					return op, false
-				}
-				i++
-			}
-			if i >= n {
-				return op, false
-			}
-			val := raw[vStart:i]
-			i++
-			switch string(val) {
-			case OpCapture:
-				op.Op = OpCapture
-			case OpTouch:
-				op.Op = OpTouch
-			case OpHome:
-				op.Op = OpHome
-			case OpKey:
-				op.Op = OpKey
-			case OpRotate:
-				op.Op = OpRotate
-			default:
-				op.Op = string(val)
-			}
-		case "x", "y":
-			vStart := i
-			for i < n && raw[i] != ',' && raw[i] != '}' && raw[i] != ' ' && raw[i] != '\t' && raw[i] != '\r' && raw[i] != '\n' {
-				i++
-			}
-			f, err := strconv.ParseFloat(string(raw[vStart:i]), 64)
-			if err != nil {
-				return op, false
-			}
-			if key[0] == 'x' {
-				op.X = f
-			} else {
-				op.Y = f
-			}
-		case "up":
-			if i+4 <= n && string(raw[i:i+4]) == "true" {
-				op.Up = true
-				i += 4
-			} else if i+5 <= n && string(raw[i:i+5]) == "false" {
-				op.Up = false
-				i += 5
-			} else {
-				return op, false
-			}
-		case "usage":
-			vStart := i
-			for i < n && raw[i] >= '0' && raw[i] <= '9' {
-				i++
-			}
-			if i == vStart {
-				return op, false
-			}
-			u, err := strconv.ParseUint(string(raw[vStart:i]), 10, 32)
-			if err != nil {
-				return op, false
-			}
-			op.Usage = uint32(u)
-		case "orientation":
-			vStart := i
-			if i < n && raw[i] == '-' {
-				i++
-			}
-			dStart := i
-			for i < n && raw[i] >= '0' && raw[i] <= '9' {
-				i++
-			}
-			if i == dStart {
-				return op, false
-			}
-			v, err := strconv.ParseInt(string(raw[vStart:i]), 10, 64)
-			if err != nil {
-				return op, false
-			}
-			op.Orientation = int(v)
-		default:
-			return op, false
-		}
-		for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\r' || raw[i] == '\n') {
-			i++
-		}
-		if i < n && raw[i] == ',' {
-			i++
-			continue
-		}
-		if i < n && raw[i] == '}' {
-			continue
-		}
-		return op, false
-	}
-}
-
 // Call sends op over rw and reads its answer; the picture is nil for all but OpCapture.
 func Call(w io.Writer, r *bufio.Reader, op Op) (*image.RGBA, error) {
-	var stack [128]byte
-	if line, ok := appendOpJSON(stack[:0], op); ok {
-		if _, err := w.Write(line); err != nil {
-			return nil, err
-		}
-	} else {
-		line, err := json.Marshal(op)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := w.Write(append(line, '\n')); err != nil {
-			return nil, err
-		}
+	line, err := jsonv2.Marshal(op, opJSONOpts)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := w.Write(append(line, '\n')); err != nil {
+		return nil, err
 	}
 	var head [5]byte
 	if _, err := io.ReadFull(r, head[:]); err != nil {
@@ -409,12 +201,8 @@ type screen interface {
 func serve(in io.Reader, out io.Writer, s screen) error {
 	lines := bufio.NewScanner(in)
 	for lines.Scan() {
-		raw := lines.Bytes()
-		op, ok := parseOpFast(raw)
-		var err error
-		if !ok {
-			err = json.Unmarshal(raw, &op)
-		}
+		var op Op
+		err := jsonv2.Unmarshal(lines.Bytes(), &op, opJSONOpts)
 		var pic *image.RGBA
 		if err == nil {
 			pic, err = s.do(op)
@@ -506,32 +294,32 @@ func turnBGRA(src []byte, stride, w, h, turns int) *image.RGBA {
 	if w <= 0 || h <= 0 {
 		return pic
 	}
-	if hostLittleEndian && turns >= 0 && turns <= 3 && stride >= w*4 && len(src) >= (h-1)*stride+w*4 {
-		sBase := unsafe.Pointer(unsafe.SliceData(src))
-		dBase := unsafe.Pointer(unsafe.SliceData(pic.Pix))
+	if turns >= 0 && turns <= 3 && stride >= w*4 && len(src) >= (h-1)*stride+w*4 {
 		dStride := pic.Stride
 		totalPixels := w * h
 		switch turns {
 		case 0:
 			runBGRAStripes(h, 16, totalPixels, func(yStart, yEnd int) {
 				for y := yStart; y < yEnd; y++ {
-					sRow := unsafe.Add(sBase, y*stride)
-					dRow := unsafe.Add(dBase, y*dStride)
+					sRow := src[y*stride : y*stride+w*4]
+					dRow := pic.Pix[y*dStride : y*dStride+w*4]
 					x := 0
 					for ; x+7 < w; x += 8 {
-						off := uintptr(x * 4)
-						*(*uint64)(unsafe.Add(dRow, off)) = bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, off)))
-						*(*uint64)(unsafe.Add(dRow, off+8)) = bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, off+8)))
-						*(*uint64)(unsafe.Add(dRow, off+16)) = bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, off+16)))
-						*(*uint64)(unsafe.Add(dRow, off+24)) = bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, off+24)))
+						off := x * 4
+						_ = sRow[off+31]
+						_ = dRow[off+31]
+						binary.LittleEndian.PutUint64(dRow[off:], bgraToRGBA64(binary.LittleEndian.Uint64(sRow[off:])))
+						binary.LittleEndian.PutUint64(dRow[off+8:], bgraToRGBA64(binary.LittleEndian.Uint64(sRow[off+8:])))
+						binary.LittleEndian.PutUint64(dRow[off+16:], bgraToRGBA64(binary.LittleEndian.Uint64(sRow[off+16:])))
+						binary.LittleEndian.PutUint64(dRow[off+24:], bgraToRGBA64(binary.LittleEndian.Uint64(sRow[off+24:])))
 					}
 					for ; x+1 < w; x += 2 {
-						off := uintptr(x * 4)
-						*(*uint64)(unsafe.Add(dRow, off)) = bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, off)))
+						off := x * 4
+						binary.LittleEndian.PutUint64(dRow[off:], bgraToRGBA64(binary.LittleEndian.Uint64(sRow[off:])))
 					}
 					if x < w {
-						off := uintptr(x * 4)
-						*(*uint32)(unsafe.Add(dRow, off)) = bgraToRGBA32(*(*uint32)(unsafe.Add(sRow, off)))
+						off := x * 4
+						binary.LittleEndian.PutUint32(dRow[off:], bgraToRGBA32(binary.LittleEndian.Uint32(sRow[off:])))
 					}
 				}
 			})
@@ -539,21 +327,22 @@ func turnBGRA(src []byte, stride, w, h, turns int) *image.RGBA {
 		case 2:
 			runBGRAStripes(h, 16, totalPixels, func(yStart, yEnd int) {
 				for y := yStart; y < yEnd; y++ {
-					sRow := unsafe.Add(sBase, (h-1-y)*stride)
-					dRow := unsafe.Add(dBase, y*dStride)
+					sRow := src[(h-1-y)*stride : (h-1-y)*stride+w*4]
+					dRow := pic.Pix[y*dStride : y*dStride+w*4]
 					x := 0
 					for ; x+7 < w; x += 8 {
-						doff := uintptr(x * 4)
-						*(*uint64)(unsafe.Add(dRow, doff)) = bits.RotateLeft64(bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, uintptr((w-2-x)*4)))), 32)
-						*(*uint64)(unsafe.Add(dRow, doff+8)) = bits.RotateLeft64(bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, uintptr((w-4-x)*4)))), 32)
-						*(*uint64)(unsafe.Add(dRow, doff+16)) = bits.RotateLeft64(bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, uintptr((w-6-x)*4)))), 32)
-						*(*uint64)(unsafe.Add(dRow, doff+24)) = bits.RotateLeft64(bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, uintptr((w-8-x)*4)))), 32)
+						doff := x * 4
+						_ = dRow[doff+31]
+						binary.LittleEndian.PutUint64(dRow[doff:], bits.RotateLeft64(bgraToRGBA64(binary.LittleEndian.Uint64(sRow[(w-2-x)*4:])), 32))
+						binary.LittleEndian.PutUint64(dRow[doff+8:], bits.RotateLeft64(bgraToRGBA64(binary.LittleEndian.Uint64(sRow[(w-4-x)*4:])), 32))
+						binary.LittleEndian.PutUint64(dRow[doff+16:], bits.RotateLeft64(bgraToRGBA64(binary.LittleEndian.Uint64(sRow[(w-6-x)*4:])), 32))
+						binary.LittleEndian.PutUint64(dRow[doff+24:], bits.RotateLeft64(bgraToRGBA64(binary.LittleEndian.Uint64(sRow[(w-8-x)*4:])), 32))
 					}
 					for ; x+1 < w; x += 2 {
-						*(*uint64)(unsafe.Add(dRow, uintptr(x*4))) = bits.RotateLeft64(bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, uintptr((w-2-x)*4)))), 32)
+						binary.LittleEndian.PutUint64(dRow[x*4:], bits.RotateLeft64(bgraToRGBA64(binary.LittleEndian.Uint64(sRow[(w-2-x)*4:])), 32))
 					}
 					if x < w {
-						*(*uint32)(unsafe.Add(dRow, uintptr(x*4))) = bgraToRGBA32(*(*uint32)(unsafe.Add(sRow, uintptr((w-1-x)*4))))
+						binary.LittleEndian.PutUint32(dRow[x*4:], bgraToRGBA32(binary.LittleEndian.Uint32(sRow[(w-1-x)*4:])))
 					}
 				}
 			})
@@ -568,11 +357,11 @@ func turnBGRA(src []byte, stride, w, h, turns int) *image.RGBA {
 					for bx := 0; bx < outW; bx += bgraTransposeTile {
 						xEnd := min(bx+bgraTransposeTile, outW)
 						for dy := by; dy < yEnd; dy++ {
-							dRow := unsafe.Add(dBase, dy*dStride)
-							sColOff := uintptr((w - 1 - dy) * 4)
+							dRow := pic.Pix[dy*dStride : dy*dStride+outW*4]
+							sColOff := (w - 1 - dy) * 4
 							for dx := bx; dx < xEnd; dx++ {
-								p := *(*uint32)(unsafe.Add(sBase, uintptr(dx*stride)+sColOff))
-								*(*uint32)(unsafe.Add(dRow, uintptr(dx*4))) = bgraToRGBA32(p)
+								p := binary.LittleEndian.Uint32(src[dx*stride+sColOff:])
+								binary.LittleEndian.PutUint32(dRow[dx*4:], bgraToRGBA32(p))
 							}
 						}
 					}
@@ -589,11 +378,11 @@ func turnBGRA(src []byte, stride, w, h, turns int) *image.RGBA {
 					for bx := 0; bx < outW; bx += bgraTransposeTile {
 						xEnd := min(bx+bgraTransposeTile, outW)
 						for dy := by; dy < yEnd; dy++ {
-							dRow := unsafe.Add(dBase, dy*dStride)
-							sColOff := uintptr(dy * 4)
+							dRow := pic.Pix[dy*dStride : dy*dStride+outW*4]
+							sColOff := dy * 4
 							for dx := bx; dx < xEnd; dx++ {
-								p := *(*uint32)(unsafe.Add(sBase, uintptr((h-1-dx)*stride)+sColOff))
-								*(*uint32)(unsafe.Add(dRow, uintptr(dx*4))) = bgraToRGBA32(p)
+								p := binary.LittleEndian.Uint32(src[(h-1-dx)*stride+sColOff:])
+								binary.LittleEndian.PutUint32(dRow[dx*4:], bgraToRGBA32(p))
 							}
 						}
 					}

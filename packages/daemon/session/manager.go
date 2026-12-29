@@ -589,6 +589,10 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 		ReadOnly:        readOnly,
 		Limits:          limits,
 	}
+	if req.ResumeFrom == nil {
+		// What a conversation from elsewhere took before is not known.
+		snap.Work = &protocol.SessionWork{}
+	}
 	snap.ProviderOptions = req.Config.ProviderOptions
 	saved, err := m.store.SaveSession(snap)
 	if err != nil {
@@ -1321,10 +1325,11 @@ func (m *Manager) newSink(la *liveSession, snap protocol.SessionSnapshot, turnID
 		red:       m.redactorFor(snap.WorkspaceID),
 		repeat:    repeatGuard{max: calls},
 		thinking:  thinkingGuard{off: calls <= 0},
+		calls:     new(atomic.Int64),
 	}
 	if turnID != "" {
 		la.mu.Lock()
-		la.sink = s
+		la.sink, la.usage.calls = s, s.calls
 		la.mu.Unlock()
 	}
 	return s
@@ -1788,7 +1793,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		// The user stopped the turn or chose another model while the backups were asked whether they are ready, which can take seconds.
 		backup = nil
 	}
-	costUnknown := m.recordUsageLocked(la, turnID, res, turnErr == nil)
+	costUnknown := m.recordUsageLocked(la, turnID, res, turnErr == nil, false)
 	cut := turnErr != nil
 	if cut {
 		la.cutTurnID = turnID
@@ -2633,6 +2638,8 @@ type managerSink struct {
 	tryOutput, tryProgress atomic.Bool
 	// hooks runs the owner's commands around tools for an agent that does not (see tool_hooks.go).
 	hooks *turnHooks
+	// calls counts the tool calls of the turn, those of tries that failed and from before a daemon restart too.
+	calls *atomic.Int64
 }
 
 func (s *managerSink) updateLastSeq(seq int64) {
@@ -2880,6 +2887,7 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.S
 		s.assistantText.unsaved = false
 		row.Item.Streaming = false
 		row.Item.TurnDurationMs = durationMs
+		row.Item.TurnToolCalls = int(s.calls.Load())
 		row.Item.TurnModel = model
 		if usage != nil {
 			uCopy := *usage

@@ -6,7 +6,6 @@ import (
 	"log"
 	"slices"
 	"strings"
-	"unsafe"
 
 	"github.com/tidwall/gjson"
 )
@@ -182,7 +181,7 @@ const (
 // (`content_block_delta`, `content_block_start`, `message_start`) via gjson
 // without allocating intermediate maps, returning false for any non-matching or complex frame.
 func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
-	p := gjson.Parse(unsafe.String(unsafe.SliceData(raw), len(raw)))
+	p := gjson.ParseBytes(raw)
 	if !p.IsObject() || len(p.Raw) < 2 || p.Raw[len(p.Raw)-1] != '}' {
 		return false
 	}

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/eventhooks"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -241,11 +242,8 @@ func BenchmarkRemoteDesktopInputDecode(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		var in protocol.RemoteDesktopInput
-		if !decodeRemoteDesktopInputFast(payload, &in) {
-			var err error
-			if in, err = unmarshalRemoteDesktopInputFallback(payload); err != nil {
-				b.Fatal(err)
-			}
+		if err := jsonv2.Unmarshal(payload, &in, wireJSONOpts); err != nil {
+			b.Fatal(err)
 		}
 		if in.StreamID != 7 {
 			b.Fatal("unexpected streamId")

@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -88,7 +89,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 	firstMemo := core.NewMemo(cx, first).Get
 	lastMemo := core.NewMemo(cx, last).Get
 	fileLinks := core.NewMemoFunc(cx, func() []string { return ExtractFileLinkTokens(itemFn().Item.Text) }, slices.Equal)
-	metrics := core.NewMemo(cx, func() string { return turnMetrics(itemFn().Item) })
+	metrics := core.NewMemo(cx, func() string { return turnMetrics(cx, itemFn().Item) })
 	hasDuration := core.NewMemo(cx, func() bool { return itemFn().Item.TurnDurationMs > 0 }).Get
 	var styles textview.Styles
 	if app.Workbench() {
@@ -223,7 +224,7 @@ func turnFooter(cx *core.Scope, app *state.AppState, itemFn func() protocol.Time
 					return ui.Tooltip{
 						TestID:   "turn-metrics-tip",
 						Style:    core.Style{MaxWidth: core.Pct(100)},
-						TextFunc: func() string { return turnMetricsDetail(cx, itemFn().Item) },
+						TextFunc: func() string { r := itemFn(); return turnMetricsDetail(cx, r.Item, app.Session(r.SessionID)) },
 						Trigger:  core.Text{TestID: "turn-metrics", ContentFunc: metrics, Style: core.Style{FontSize: 11, FontVariant: core.FontTabularNums, MaxWidth: core.Pct(100)}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)},
 					}
 				},
@@ -233,32 +234,56 @@ func turnFooter(cx *core.Scope, app *state.AppState, itemFn func() protocol.Time
 	}
 }
 
-// turnMetrics sums a turn up as its model, its time and the tokens it read and wrote: "gpt-5 · 30m 05s · 123.0k / 7.9k".
-func turnMetrics(it protocol.TimelineItem) string {
-	var parts [3]string
-	n := 0
-	if it.TurnModel != "" {
-		parts[n] = it.TurnModel
-		n++
+// turnMetrics sums a turn up as its model and what it took: "gpt-5 · 30m 05s · 12 tools · 123.0k / 7.9k · $0.4200 · 4.4 tok/s".
+func turnMetrics(cx *core.Scope, it protocol.TimelineItem) string {
+	took := TurnSummary(cx, it)
+	switch {
+	case it.TurnModel == "":
+		return took
+	case took == "":
+		return it.TurnModel
 	}
-	if it.TurnDurationMs > 0 {
-		parts[n] = turnTime(it)
-		n++
-	}
-	if u := it.TurnUsage; u != nil && (u.InputTokens > 0 || u.OutputTokens > 0) {
-		parts[n] = CompactCount(int(u.InputTokens)) + " / " + CompactCount(int(u.OutputTokens))
-		n++
-	}
-	switch n {
-	case 0:
+	return it.TurnModel + " · " + took
+}
+
+// TurnSummary is what the turn that it ends took: its time, tool calls, tokens read and written, cost and tokens written per second. What is not known is left out.
+func TurnSummary(cx *core.Scope, it protocol.TimelineItem) string {
+	if it.TurnDurationMs <= 0 && it.TurnUsage == nil {
 		return ""
-	case 1:
-		return parts[0]
-	case 2:
-		return parts[0] + " · " + parts[1]
-	default:
-		return parts[0] + " · " + parts[1] + " · " + parts[2]
 	}
+	return workSummary(cx, it.TurnWork())
+}
+
+func workSummary(cx *core.Scope, w protocol.WorkSummary) string {
+	parts := make([]string, 0, 5)
+	if w.DurationMs > 0 {
+		parts = append(parts, FormatElapsed(max(time.Duration(w.DurationMs)*time.Millisecond, time.Second)))
+	}
+	if w.ToolCalls > 0 {
+		parts = append(parts, locales.ChatTurnTools(cx, w.ToolCalls))
+	}
+	if w.InputTokens > 0 || w.OutputTokens > 0 {
+		more := ""
+		if w.TokensUnknown {
+			more = "+"
+		}
+		parts = append(parts, CompactCount(int(w.InputTokens))+more+" / "+CompactCount(int(w.OutputTokens))+more)
+	}
+	if w.CostUSD > 0 {
+		parts = append(parts, TurnCost(cx, protocol.SessionUsage{TotalCostUSD: w.CostUSD, CostUnknown: w.CostUnknown}))
+	}
+	if r := w.OutputRate(); r > 0 {
+		parts = append(parts, locales.ChatTurnRate(cx, protocol.FormatRate(r)))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// SessionSummary is what all finished turns of a session took, "" while that says no more than its only turn does. partial says that it leaves some of them out.
+func SessionSummary(cx *core.Scope, a *protocol.SessionSnapshot) (text string, partial bool) {
+	if a == nil || a.Work == nil || a.Work.Turns < 2 && !a.Work.Partial {
+		return "", false
+	}
+	return workSummary(cx, a.Work.Total), a.Work.Partial
 }
 
 // turnTime rounds a turn of less than a second up to one.
@@ -266,11 +291,14 @@ func turnTime(it protocol.TimelineItem) string {
 	return FormatElapsed(max(time.Duration(it.TurnDurationMs)*time.Millisecond, time.Second))
 }
 
-// turnMetricsDetail names turnMetrics' numbers and gives them in full, with the cost.
-func turnMetricsDetail(cx *core.Scope, it protocol.TimelineItem) string {
+// turnMetricsDetail names turnMetrics' numbers and gives them in full, with those of the whole session a.
+func turnMetricsDetail(cx *core.Scope, it protocol.TimelineItem, a *protocol.SessionSnapshot) string {
 	var lines []string
 	if it.TurnDurationMs > 0 {
 		lines = append(lines, locales.ChatTurnTook(cx, turnTime(it)))
+	}
+	if it.TurnToolCalls > 0 {
+		lines = append(lines, locales.ChatTurnToolCalls(cx, strconv.Itoa(it.TurnToolCalls)))
 	}
 	if u := it.TurnUsage; u != nil {
 		number := func(n int64) string { return i18n.FormatInteger(i18n.Language(cx), float64(n)) }
@@ -279,6 +307,16 @@ func turnMetricsDetail(cx *core.Scope, it protocol.TimelineItem) string {
 		}
 		if cost := TurnCost(cx, *u); cost != "" {
 			lines = append(lines, locales.ChatTurnCost(cx, cost))
+		}
+	}
+	if r := it.TurnWork().OutputRate(); r > 0 {
+		lines = append(lines, locales.ChatTurnRateDetail(cx, protocol.FormatRate(r)))
+	}
+	if all, partial := SessionSummary(cx, a); all != "" {
+		if partial {
+			lines = append(lines, locales.ChatSessionWorkPartial(cx, all))
+		} else {
+			lines = append(lines, locales.ChatSessionWork(cx, all))
 		}
 	}
 	return strings.Join(lines, "\n")

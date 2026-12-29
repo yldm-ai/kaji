@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"unsafe"
 
 	"golang.org/x/crypto/chacha20poly1305"
 )
@@ -102,7 +101,13 @@ func newSealer(key []byte) (sealer, error) {
 
 func (s sealer) seal(value string, ad []byte) (nonce, ciphertext []byte, err error) {
 	ns := s.aead.NonceSize()
-	plain := unsafe.Slice(unsafe.StringData(value), len(value))
+	var stackPlain [256]byte
+	var plain []byte
+	if len(value) <= len(stackPlain) {
+		plain = stackPlain[:copy(stackPlain[:], value)]
+	} else {
+		plain = []byte(value)
+	}
 	buf := make([]byte, ns, ns+len(plain)+s.aead.Overhead())
 	nonce = buf[:ns:ns]
 	if _, err := rand.Read(nonce); err != nil {

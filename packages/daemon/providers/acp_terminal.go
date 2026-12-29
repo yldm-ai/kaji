@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
-	"unsafe"
 
 	"github.com/google/uuid"
 
@@ -70,10 +69,11 @@ func (t *acpTerminal) outputString() string {
 		if total == 0 {
 			return ""
 		}
-		out := make([]byte, total)
-		off := copy(out, p1)
-		copy(out[off:], p2)
-		return unsafe.String(unsafe.SliceData(out), total)
+		var sb strings.Builder
+		sb.Grow(total)
+		sb.Write(p1)
+		sb.Write(p2)
+		return sb.String()
 	}
 	if t.totalLen == 0 {
 		return ""
@@ -81,12 +81,12 @@ func (t *acpTerminal) outputString() string {
 	if len(t.chunks) == 1 {
 		return string(t.chunks[0])
 	}
-	out := make([]byte, t.totalLen)
-	off := 0
+	var sb strings.Builder
+	sb.Grow(t.totalLen)
 	for _, c := range t.chunks {
-		off += copy(out[off:], c)
+		sb.Write(c)
 	}
-	return unsafe.String(unsafe.SliceData(out), t.totalLen)
+	return sb.String()
 }
 
 func (t *acpTerminal) Write(p []byte) (int, error) {

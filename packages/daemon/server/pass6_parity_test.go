@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/eventhooks"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -68,14 +69,10 @@ func populateReflectValueServer(v reflect.Value, seed int) {
 }
 
 func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
-	if !timelineItemFastEncode || !timelineRowFastEncode || !streamEventFastEncode || !fetchTimelineFastEncode || !sessionSnapshotFastEncode || !connectedClientFastEncode || !usageHistoryFastEncode || !remoteDesktopInputFastDecode {
-		t.Fatalf("fast codec guard tripped")
-	}
-
 	t.Run("SessionSnapshot_AllFields", func(t *testing.T) {
 		st := reflect.TypeFor[protocol.SessionSnapshot]()
-		if st.NumField() != 61 {
-			t.Fatalf("expected 61 fields, got %d", st.NumField())
+		if st.NumField() != 62 {
+			t.Fatalf("expected 62 fields, got %d", st.NumField())
 		}
 		for i := 0; i < st.NumField(); i++ {
 			f := st.Field(i)
@@ -95,11 +92,11 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 			})
 		}
 
-		// Verify combined new fields take fast path and match stdlib byte-for-byte.
+		// Verify combined new fields match stdlib byte-for-byte.
 		snap := sampleRichSessionSnapshot(time.Date(2026, 12, 26, 10, 30, 0, 123456000, time.UTC))
-		fastOut, usedFast := appendSessionSnapshotJSONFast(nil, &snap)
-		if !usedFast {
-			t.Fatal("expected appendSessionSnapshotJSONFast fast path for rich session")
+		fastOut, err := jsonv2.Marshal(&snap, wireJSONOpts)
+		if err != nil {
+			t.Fatal(err)
 		}
 		wantOut, _ := json.Marshal(&snap)
 		if !bytes.Equal(fastOut, wantOut) {
@@ -109,8 +106,8 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 
 	t.Run("TimelineItem_All40Fields", func(t *testing.T) {
 		tt := reflect.TypeFor[protocol.TimelineItem]()
-		if tt.NumField() != 42 {
-			t.Fatalf("expected 42 fields, got %d", tt.NumField())
+		if tt.NumField() != 43 {
+			t.Fatalf("expected 43 fields, got %d", tt.NumField())
 		}
 		now := time.Date(2026, 12, 26, 10, 30, 0, 0, time.UTC)
 		for i := 0; i < tt.NumField(); i++ {
@@ -144,7 +141,7 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 			})
 		}
 
-		// Verify new timeline fields hit fast path.
+		// Verify new timeline fields match stdlib byte-for-byte.
 		it := protocol.TimelineItem{
 			Type:        protocol.TimelineAssistantMessage,
 			Repeat:      &protocol.TurnRepeat{Tool: "Bash", Calls: 5},
@@ -154,9 +151,9 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 			TurnUsage:   &protocol.SessionUsage{InputTokens: 100, CachedInputTokens: 50, OutputTokens: 25, TotalCostUSD: 0.015},
 			Interrupted: protocol.TurnInterruptedStopped,
 		}
-		fastOut, usedFast := appendTimelineItemJSONFast(nil, &it)
-		if !usedFast {
-			t.Fatal("expected appendTimelineItemJSONFast fast path for new fields")
+		fastOut, err := jsonv2.Marshal(&it, wireJSONOpts)
+		if err != nil {
+			t.Fatal(err)
 		}
 		wantOut, _ := json.Marshal(&it)
 		if !bytes.Equal(fastOut, wantOut) {
@@ -187,7 +184,7 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 			})
 		}
 
-		// Verify RetiredSequences now hits fast path!
+		// Verify RetiredSequences matches stdlib byte-for-byte.
 		resp := protocol.FetchTimelineResponse{
 			SessionID:        "se-1",
 			Epoch:            2,
@@ -198,9 +195,9 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 			RetiredSequences: []int64{2, 5, 9},
 			FoundSequence:    7,
 		}
-		fastOut, usedFast := appendFetchTimelineResponseJSONFast(nil, &resp)
-		if !usedFast {
-			t.Fatal("expected appendFetchTimelineResponseJSONFast fast path with RetiredSequences")
+		fastOut, err := jsonv2.Marshal(&resp, wireJSONOpts)
+		if err != nil {
+			t.Fatal(err)
 		}
 		wantOut, _ := json.Marshal(&resp)
 		if !bytes.Equal(fastOut, wantOut) {
@@ -234,9 +231,9 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 			},
 		}
 		for i, h := range cases {
-			fastOut, usedFast := appendUsageHistoryJSONFast(nil, &h)
-			if !usedFast {
-				t.Fatalf("case %d: expected fast path", i)
+			fastOut, err := jsonv2.Marshal(&h, wireJSONOpts)
+			if err != nil {
+				t.Fatalf("case %d: %v", i, err)
 			}
 			wantOut, _ := json.Marshal(&h)
 			if !bytes.Equal(fastOut, wantOut) {
@@ -246,32 +243,23 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 	})
 
 	t.Run("RemoteDesktopInput", func(t *testing.T) {
-		cases := []struct {
-			raw        string
-			expectFast bool
-		}{
-			{`{"streamId":7,"kind":"move","x":0.4512,"y":0.7834}`, true},
-			{`{"streamId":1,"kind":"click","x":0.5,"y":0.5,"button":"left","clicks":2}`, true},
-			{`{"streamId":2,"kind":"scroll","x":0.1,"y":0.2,"dx":-3,"dy":5}`, true},
-			{`{"streamId":3,"kind":"key","key":"enter","down":true,"up":false,"modifiers":null}`, true},
-			{`{"streamId":4,"kind":"text","text":"hello world"}`, true},
-			{`{"streamId":5,"kind":"key","key":"c","modifiers":["cmd"]}`, false},
-			{`{"streamId":6,"kind":"text","text":"line1\nline2"}`, false},
+		cases := []string{
+			`{"streamId":7,"kind":"move","x":0.4512,"y":0.7834}`,
+			`{"streamId":1,"kind":"click","x":0.5,"y":0.5,"button":"left","clicks":2}`,
+			`{"streamId":2,"kind":"scroll","x":0.1,"y":0.2,"dx":-3,"dy":5}`,
+			`{"streamId":3,"kind":"key","key":"enter","down":true,"up":false,"modifiers":null}`,
+			`{"streamId":4,"kind":"text","text":"hello world"}`,
+			`{"streamId":5,"kind":"key","key":"c","modifiers":["cmd"]}`,
+			`{"streamId":6,"kind":"text","text":"line1\nline2"}`,
 		}
-		for i, tc := range cases {
+		for i, raw := range cases {
 			var want protocol.RemoteDesktopInput
-			if err := json.Unmarshal([]byte(tc.raw), &want); err != nil {
+			if err := json.Unmarshal([]byte(raw), &want); err != nil {
 				t.Fatalf("case %d stdlib err: %v", i, err)
 			}
 			var got protocol.RemoteDesktopInput
-			usedFast := decodeRemoteDesktopInputFast([]byte(tc.raw), &got)
-			if usedFast != tc.expectFast {
-				t.Fatalf("case %d: usedFast=%v want %v", i, usedFast, tc.expectFast)
-			}
-			if !usedFast {
-				if err := json.Unmarshal([]byte(tc.raw), &got); err != nil {
-					t.Fatalf("case %d fallback err: %v", i, err)
-				}
+			if err := jsonv2.Unmarshal([]byte(raw), &got, wireJSONOpts); err != nil {
+				t.Fatalf("case %d wireJSONOpts err: %v", i, err)
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("case %d mismatch:\n got: %#v\nwant: %#v", i, got, want)
