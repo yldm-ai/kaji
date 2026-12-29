@@ -39,6 +39,103 @@ type visualPage struct {
 	Files int
 }
 
+var (
+	refreshBytes    = []byte("refresh")
+	stylesheetBytes = []byte("stylesheet")
+	atImportBytes   = []byte("@import")
+	styleAttrBytes  = []byte("style")
+)
+
+type visualTagKind uint8
+
+const (
+	tagOther visualTagKind = iota
+	tagMeta
+	tagImg
+	tagInput
+	tagImage
+	tagSource
+	tagVideo
+	tagAudio
+	tagTrack
+	tagScript
+	tagLink
+	tagIframe
+	tagEmbed
+	tagObject
+)
+
+func classifyVisualTag(name []byte) visualTagKind {
+	switch string(name) {
+	case "meta":
+		return tagMeta
+	case "img":
+		return tagImg
+	case "input":
+		return tagInput
+	case "image":
+		return tagImage
+	case "source":
+		return tagSource
+	case "video":
+		return tagVideo
+	case "audio":
+		return tagAudio
+	case "track":
+		return tagTrack
+	case "script":
+		return tagScript
+	case "link":
+		return tagLink
+	case "iframe":
+		return tagIframe
+	case "embed":
+		return tagEmbed
+	case "object":
+		return tagObject
+	default:
+		return tagOther
+	}
+}
+
+func hasNonHTMLSpace(b []byte) bool {
+	for _, c := range b {
+		if c != ' ' && c != '\t' && c != '\n' && c != '\f' && c != '\r' {
+			return true
+		}
+	}
+	return false
+}
+
+func containsFoldASCIIBytes(haystack, lowerNeedle []byte) bool {
+	n := len(lowerNeedle)
+	if n == 0 || len(haystack) < n {
+		return false
+	}
+	for i := 0; i <= len(haystack)-n; i++ {
+		ok := true
+		for j := 0; j < n; j++ {
+			c := haystack[i+j]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if c != lowerNeedle[j] {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
+}
+
+type attrRewrite struct {
+	idx int
+	val string
+}
+
 // buildVisualPage prepares a session's HTML for storage: it drops <base> and meta refreshes, takes the files under root that it shows or plays in as data: URIs so the visual survives the files moving, and injects the visual CSP. Relative paths resolve against cwd. Files in one of the shut folders are refused.
 func buildVisualPage(src, root, cwd string, shut ...string) (visualPage, error) {
 	if strings.TrimSpace(src) == "" {
@@ -54,6 +151,7 @@ func buildVisualPage(src, root, cwd string, shut ...string) (visualPage, error) 
 	// The tokenizer has to end comments, tags and attributes where a browser does, which one for XML or for a minifier does not: what it takes for a comment or a value may be markup that runs before the policy.
 	cspAt, headSeen, htmlSeen, fixed, style := 0, false, false, false, false
 	z := xhtml.NewTokenizer(strings.NewReader(src))
+	var rewriteStack [4]attrRewrite
 	for {
 		tt := z.Next()
 		if tt == xhtml.ErrorToken {
@@ -74,40 +172,181 @@ func buildVisualPage(src, root, cwd string, shut ...string) (visualPage, error) 
 			continue
 		case xhtml.TextToken:
 			if style {
-				sheet, _, err := in.css(string(page[start:]))
+				sheet, did, err := in.cssBytes(page[start:])
 				if err != nil {
 					return visualPage{}, err
 				}
-				page = append(page[:start], sheet...)
+				if did {
+					page = append(page[:start], sheet...)
+				}
 			}
 			// Any other white space, such as a no-break space, is text, with which a browser begins the body.
-			fixed = fixed || len(bytes.Trim(page[start:], " \t\n\f\r")) > 0
+			if !fixed && hasNonHTMLSpace(page[start:]) {
+				fixed = true
+			}
 			continue
 		case xhtml.StartTagToken, xhtml.SelfClosingTagToken:
 		default:
 			fixed, style = true, false
 			continue
 		}
-		tok := z.Token()
-		style = tok.Data == "style" && tt == xhtml.StartTagToken
-		switch {
-		case tok.Data == "head" && !headSeen && !fixed:
-			headSeen, cspAt = true, len(page)
-			continue
-		case tok.Data == "html" && !htmlSeen && !headSeen && !fixed:
-			htmlSeen, cspAt = true, len(page)
-			continue
+		tagBytes, moreAttr := z.TagName()
+		style = tt == xhtml.StartTagToken && string(tagBytes) == "style"
+		if !fixed {
+			if !headSeen && string(tagBytes) == "head" {
+				headSeen, cspAt = true, len(page)
+				continue
+			}
+			if !htmlSeen && !headSeen && string(tagBytes) == "html" {
+				htmlSeen, cspAt = true, len(page)
+				continue
+			}
 		}
 		fixed = true
-		if tok.Data == "base" || tok.Data == "meta" && strings.EqualFold(strings.TrimSpace(attr(tok, "http-equiv")), "refresh") {
+		if string(tagBytes) == "base" {
 			page = page[:start]
 			continue
 		}
-		changed, err := in.inline(&tok)
-		if err != nil {
-			return visualPage{}, err
+		if !moreAttr {
+			continue
 		}
-		if changed {
+		tk := classifyVisualTag(tagBytes)
+		if tk == tagOther && !containsFoldASCIIBytes(page[start:], styleAttrBytes) {
+			continue
+		}
+		rewrites := rewriteStack[:0]
+		dropTag := false
+		linkStylesheet := false
+		var linkHrefs []string
+		attrIdx := 0
+		for moreAttr {
+			var k, v []byte
+			k, v, moreAttr = z.TagAttr()
+			if tk == tagMeta && string(k) == "http-equiv" && bytes.EqualFold(bytes.TrimSpace(v), refreshBytes) {
+				dropTag = true
+				break
+			}
+			if string(k) == "style" {
+				sheet, did, err := in.cssBytes(v)
+				if err != nil {
+					return visualPage{}, err
+				}
+				if did {
+					rewrites = append(rewrites, attrRewrite{idx: attrIdx, val: string(sheet)})
+				}
+				attrIdx++
+				continue
+			}
+			if tk != tagOther {
+				if tk == tagLink {
+					switch string(k) {
+					case "rel":
+						if containsFoldASCIIBytes(v, stylesheetBytes) {
+							linkStylesheet = true
+						}
+					case "href":
+						linkHrefs = append(linkHrefs, string(v))
+					}
+					attrIdx++
+					continue
+				}
+				var (
+					val string
+					did bool
+					err error
+				)
+				switch tk {
+				case tagImg:
+					switch string(k) {
+					case "src":
+						val, did, err = in.take(string(v), "image/")
+					case "srcset":
+						val, did, err = in.srcset(string(v))
+					}
+				case tagInput:
+					if string(k) == "src" {
+						val, did, err = in.take(string(v), "image/")
+					}
+				case tagImage:
+					if string(k) == "href" || string(k) == "xlink:href" {
+						val, did, err = in.take(string(v), "image/")
+					}
+				case tagSource:
+					switch string(k) {
+					case "src":
+						val, did, err = in.take(string(v), "image/", "audio/", "video/")
+					case "srcset":
+						val, did, err = in.srcset(string(v))
+					}
+				case tagVideo:
+					switch string(k) {
+					case "src":
+						val, did, err = in.take(string(v), "video/", "audio/")
+					case "poster":
+						val, did, err = in.take(string(v), "image/")
+					}
+				case tagAudio:
+					if string(k) == "src" {
+						val, did, err = in.take(string(v), "audio/", "video/")
+					}
+				case tagTrack:
+					if string(k) == "src" {
+						val, did, err = in.take(string(v), "text/vtt")
+					}
+				case tagScript:
+					if string(k) == "src" {
+						if _, local := localFilePath(string(v), in.cwd); local {
+							err = fmt.Errorf("a visual takes in no %q: %s", string(v), visualParts["script src"])
+						}
+					}
+				case tagIframe:
+					if string(k) == "src" {
+						if _, local := localFilePath(string(v), in.cwd); local {
+							err = fmt.Errorf("a visual takes in no %q: %s", string(v), visualParts["iframe src"])
+						}
+					}
+				case tagEmbed:
+					if string(k) == "src" {
+						if _, local := localFilePath(string(v), in.cwd); local {
+							err = fmt.Errorf("a visual takes in no %q: %s", string(v), visualParts["embed src"])
+						}
+					}
+				case tagObject:
+					if string(k) == "data" {
+						if _, local := localFilePath(string(v), in.cwd); local {
+							err = fmt.Errorf("a visual takes in no %q: %s", string(v), visualParts["object data"])
+						}
+					}
+				}
+				if err != nil {
+					return visualPage{}, err
+				}
+				if did {
+					rewrites = append(rewrites, attrRewrite{idx: attrIdx, val: val})
+				}
+			}
+			attrIdx++
+		}
+		if dropTag {
+			page = page[:start]
+			continue
+		}
+		if tk == tagLink && linkStylesheet {
+			for _, href := range linkHrefs {
+				if _, local := localFilePath(href, in.cwd); local {
+					return visualPage{}, fmt.Errorf("a visual takes in no %q: %s", href, visualParts["link href"])
+				}
+			}
+		}
+		if len(rewrites) > 0 {
+			tz := xhtml.NewTokenizer(bytes.NewReader(page[start:]))
+			tz.Next()
+			tok := tz.Token()
+			for _, rw := range rewrites {
+				if rw.idx < len(tok.Attr) {
+					tok.Attr[rw.idx].Val = rw.val
+				}
+			}
 			page = append(page[:start], tok.String()...)
 		}
 	}
@@ -123,15 +362,6 @@ func buildVisualPage(src, root, cwd string, shut ...string) (visualPage, error) 
 	return visualPage{HTML: page, Files: in.count}, nil
 }
 
-func attr(tok xhtml.Token, key string) string {
-	for _, a := range tok.Attr {
-		if a.Key == key {
-			return a.Val
-		}
-	}
-	return ""
-}
-
 // visualInliner turns references to workspace files into data: URIs.
 type visualInliner struct {
 	root, cwd string
@@ -140,51 +370,10 @@ type visualInliner struct {
 	bytes     int
 }
 
-// visualKinds are the kinds of files that an attribute of an element shows or plays.
-var visualKinds = map[string][]string{
-	"img src": {"image/"}, "input src": {"image/"}, "image href": {"image/"}, "image xlink:href": {"image/"},
-	"source src": {"image/", "audio/", "video/"}, "video src": {"video/", "audio/"}, "audio src": {"audio/", "video/"},
-	"video poster": {"image/"}, "track src": {"text/vtt"},
-}
-
 // visualParts say what to do instead for the files that a page cannot take in.
 var visualParts = map[string]string{
 	"script src": "put its code into a <script>", "link href": "put its rules into a <style>",
 	"iframe src": "put its content into the page", "embed src": "put its content into the page", "object data": "put its content into the page",
-}
-
-// inline rewrites the references of tok that name local files, reporting whether there were any. A reference that would stay empty is an error, so that the agent hears of it.
-func (in *visualInliner) inline(tok *xhtml.Token) (bool, error) {
-	changed := false
-	for i, a := range tok.Attr {
-		key := a.Key
-		if a.Namespace != "" {
-			key = a.Namespace + ":" + key
-		}
-		val, did, err := a.Val, false, error(nil)
-		switch name := tok.Data + " " + key; {
-		case key == "style":
-			val, did, err = in.css(a.Val)
-		case name == "img srcset" || name == "source srcset":
-			val, did, err = in.srcset(a.Val)
-		case visualKinds[name] != nil:
-			val, did, err = in.take(a.Val, visualKinds[name]...)
-		case visualParts[name] != "":
-			if name == "link href" && !strings.Contains(strings.ToLower(attr(*tok, "rel")), "stylesheet") {
-				continue
-			}
-			if _, local := localFilePath(a.Val, in.cwd); local {
-				err = fmt.Errorf("a visual takes in no %q: %s", a.Val, visualParts[name])
-			}
-		}
-		if err != nil {
-			return false, err
-		}
-		if did {
-			tok.Attr[i].Val, changed = val, true
-		}
-	}
-	return changed, nil
 }
 
 // srcset rewrites the local files of a list of pictures with their widths or densities.
@@ -217,49 +406,70 @@ func (in *visualInliner) srcset(list string) (string, bool, error) {
 	}
 }
 
-// css rewrites the local pictures and fonts of a stylesheet or of a style attribute.
-func (in *visualInliner) css(sheet string) (string, bool, error) {
-	var out strings.Builder
+// cssBytes rewrites the local pictures and fonts of a stylesheet or style attribute without allocating when nothing changes.
+func (in *visualInliner) cssBytes(sheet []byte) ([]byte, bool, error) {
+	if len(sheet) == 0 {
+		return nil, false, nil
+	}
+	inp := parse.NewInputBytes(sheet)
+	defer inp.Restore()
+	lex := css.NewLexer(inp)
+	var out []byte
+	pos := 0
 	changed, imports := false, false
-	for lex := css.NewLexer(parse.NewInputString(sheet)); ; {
+	for {
 		kind, data := lex.Next()
 		if kind == css.ErrorToken {
 			if err := lex.Err(); err != io.EOF {
-				return "", false, err
+				return nil, false, err
 			}
-			return out.String(), changed, nil
+			return out, changed, nil
 		}
-		text := string(data)
+		tokStart := pos
+		pos += len(data)
 		switch kind {
 		case css.AtKeywordToken:
-			imports = strings.EqualFold(text, "@import")
+			imports = bytes.EqualFold(data, atImportBytes)
 		case css.SemicolonToken:
 			imports = false
 		case css.StringToken, css.URLToken:
 			if kind == css.StringToken && !imports {
 				break
 			}
-			src := text
-			if kind == css.URLToken {
-				src = strings.TrimSpace(strings.TrimSuffix(text[len("url("):], ")"))
+			raw := data
+			if kind == css.URLToken && len(raw) >= len("url(") {
+				raw = raw[len("url("):]
+				raw = bytes.TrimSuffix(raw, []byte{')'})
+				raw = bytes.TrimSpace(raw)
 			}
-			src = strings.Trim(src, `"'`)
+			raw = bytes.Trim(raw, `"'`)
+			src := string(raw)
 			if _, local := localFilePath(src, in.cwd); !local {
 				break
 			}
 			if imports {
-				return "", false, fmt.Errorf("a visual takes in no %q: %s", src, visualParts["link href"])
+				return nil, false, fmt.Errorf("a visual takes in no %q: %s", src, visualParts["link href"])
 			}
 			if strings.Contains(src, `\`) {
-				return "", false, fmt.Errorf("write the path %q without a backslash", src)
+				return nil, false, fmt.Errorf("write the path %q without a backslash", src)
 			}
 			uri, _, err := in.take(src, "image/", "font/")
 			if err != nil {
-				return "", false, err
+				return nil, false, err
 			}
-			text, changed = `url("`+uri+`")`, true
+			if !changed {
+				out = make([]byte, 0, len(sheet)+len(uri)+8)
+				out = append(out, sheet[:tokStart]...)
+				changed = true
+			}
+			out = append(out, `url("`...)
+			out = append(out, uri...)
+			out = append(out, `")`...)
+			continue
 		}
-		out.WriteString(text)
+		if changed {
+			out = append(out, data...)
+		}
 	}
 }
 
@@ -313,9 +523,17 @@ func (in *visualInliner) take(src string, kinds ...string) (string, bool, error)
 	sb.WriteString(prefix)
 	sb.WriteString(mimeType)
 	sb.WriteString(mid)
-	enc := base64.NewEncoder(base64.StdEncoding, &sb)
-	_, _ = enc.Write(data)
-	_ = enc.Close()
+	// Encode in 3072-byte multiples (exact 4096-byte base64 blocks) on the stack to avoid
+	// allocating a streaming base64.encoder on the heap.
+	const rawChunk = 3 * 1024
+	var b64Buf [4 * 1024]byte
+	for off := 0; off < len(data); off += rawChunk {
+		end := min(off+rawChunk, len(data))
+		chunk := data[off:end]
+		n := base64.StdEncoding.EncodedLen(len(chunk))
+		base64.StdEncoding.Encode(b64Buf[:n], chunk)
+		sb.Write(b64Buf[:n])
+	}
 	return sb.String(), true, nil
 }
 

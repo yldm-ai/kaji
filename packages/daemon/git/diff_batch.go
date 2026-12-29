@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -100,7 +99,7 @@ func execGitBounded(ctx context.Context, cwd string, env []string, maxBytes int,
 
 var (
 	looseZlibPool     sync.Pool
-	looseBufioPool    = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 8*1024) }}
+	looseFileBufPool  = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 16*1024) }}
 	blobCopyBufPool   = sync.Pool{New: func() any { b := make([]byte, 32*1024); return &b }}
 	catFileReaderPool = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 64*1024) }}
 	catFileWriterPool = sync.Pool{New: func() any { return bufio.NewWriterSize(nil, 16*1024) }}
@@ -115,15 +114,56 @@ func readStringExact(r io.Reader, n int64) (string, error) {
 	var sb strings.Builder
 	sb.Grow(int(n))
 	bp := blobCopyBufPool.Get().(*[]byte)
-	written, err := io.CopyBuffer(&sb, io.LimitReader(r, n), *bp)
-	blobCopyBufPool.Put(bp)
-	if err != nil {
-		return "", err
-	}
-	if written != n {
-		return "", io.ErrUnexpectedEOF
+	buf := *bp
+	defer blobCopyBufPool.Put(bp)
+	rem := n
+	for rem > 0 {
+		chunk := buf
+		if int64(len(chunk)) > rem {
+			chunk = chunk[:rem]
+		}
+		nr, err := r.Read(chunk)
+		if nr > 0 {
+			sb.Write(chunk[:nr])
+			rem -= int64(nr)
+		}
+		if err != nil {
+			if err == io.EOF && rem == 0 {
+				break
+			}
+			if err == io.EOF {
+				return "", io.ErrUnexpectedEOF
+			}
+			return "", err
+		}
 	}
 	return sb.String(), nil
+}
+
+func parseASCIIInt64(b []byte) (int64, bool) {
+	if len(b) == 0 {
+		return 0, false
+	}
+	var n int64
+	for _, c := range b {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		if n > (1<<62)/10 {
+			return 0, false
+		}
+		n = n*10 + int64(c-'0')
+	}
+	return n, true
+}
+
+func lowerHexASCII(s string) string {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 'A' && s[i] <= 'F' {
+			return strings.ToLower(s)
+		}
+	}
+	return s
 }
 
 // readLooseBlob reads an uncompressed git blob directly from <commonDir>/objects/xx/yyyy...
@@ -132,23 +172,38 @@ func readLooseBlob(commonDir, oid string, headerOnly bool) (batchedBlob, bool) {
 	if commonDir == "" || !isHexOID(oid) {
 		return batchedBlob{}, false
 	}
-	oid = strings.ToLower(oid)
-	f, err := os.Open(filepath.Join(commonDir, "objects", oid[:2], oid[2:]))
+	oid = lowerHexASCII(oid)
+	var pathBuf strings.Builder
+	pathBuf.Grow(len(commonDir) + len("/objects/") + len(oid) + 1)
+	pathBuf.WriteString(commonDir)
+	pathBuf.WriteString("/objects/")
+	pathBuf.WriteString(oid[:2])
+	pathBuf.WriteByte('/')
+	pathBuf.WriteString(oid[2:])
+	f, err := os.Open(pathBuf.String())
 	if err != nil {
 		return batchedBlob{}, false
 	}
 	defer f.Close()
+	// Wrap f in a pooled *bufio.Reader (which implements io.ByteReader) so klauspost/compress/zlib
+	// does not allocate a fresh 4 KiB bufio.Reader on every Reset.
+	fbr := looseFileBufPool.Get().(*bufio.Reader)
+	fbr.Reset(f)
+	defer func() {
+		fbr.Reset(nil)
+		looseFileBufPool.Put(fbr)
+	}()
 	var zr io.ReadCloser
 	if pooled := looseZlibPool.Get(); pooled != nil {
 		zr = pooled.(io.ReadCloser)
-		if err := zr.(zlib.Resetter).Reset(f, nil); err != nil {
-			zr, err = zlib.NewReader(f)
+		if err := zr.(zlib.Resetter).Reset(fbr, nil); err != nil {
+			zr, err = zlib.NewReader(fbr)
 			if err != nil {
 				return batchedBlob{}, false
 			}
 		}
 	} else {
-		zr, err = zlib.NewReader(f)
+		zr, err = zlib.NewReader(fbr)
 		if err != nil {
 			return batchedBlob{}, false
 		}
@@ -157,30 +212,77 @@ func readLooseBlob(commonDir, oid string, headerOnly bool) (batchedBlob, bool) {
 		_ = zr.Close()
 		looseZlibPool.Put(zr)
 	}()
-	br := looseBufioPool.Get().(*bufio.Reader)
-	br.Reset(zr)
-	defer func() {
-		br.Reset(nil)
-		looseBufioPool.Put(br)
-	}()
-	hdr, err := br.ReadSlice(0)
-	if err != nil || len(hdr) < 7 || !bytes.HasPrefix(hdr, []byte("blob ")) {
+	bp := blobCopyBufPool.Get().(*[]byte)
+	buf := *bp
+	defer blobCopyBufPool.Put(bp)
+	// Read the leading chunk directly from zr into the pooled 32 KiB buffer to parse
+	// "blob <size>\x00" and start copying body bytes without a second bufio.Reader layer.
+	have := 0
+	nul := -1
+	for nul < 0 {
+		nr, rerr := zr.Read(buf[have:])
+		if nr > 0 {
+			if idx := bytes.IndexByte(buf[have:have+nr], 0); idx >= 0 {
+				nul = have + idx
+			}
+			have += nr
+		}
+		if nul >= 0 {
+			break
+		}
+		if rerr != nil || have >= 64 {
+			return batchedBlob{}, false
+		}
+	}
+	if nul < 6 || !bytes.HasPrefix(buf[:nul], []byte("blob ")) {
 		return batchedBlob{}, false
 	}
-	size, perr := strconv.ParseInt(string(hdr[5:len(hdr)-1]), 10, 64)
-	if perr != nil || size < 0 {
+	size, ok := parseASCIIInt64(buf[5:nul])
+	if !ok || size < 0 {
 		return batchedBlob{}, false
+	}
+	body := buf[nul+1 : have]
+	readFrom := func(want int64) (string, bool) {
+		if want == 0 {
+			return "", true
+		}
+		var sb strings.Builder
+		sb.Grow(int(want))
+		rem := want
+		if len(body) > 0 {
+			take := min(int64(len(body)), rem)
+			sb.Write(body[:take])
+			rem -= take
+		}
+		for rem > 0 {
+			chunk := buf
+			if int64(len(chunk)) > rem {
+				chunk = chunk[:rem]
+			}
+			nr, rerr := zr.Read(chunk)
+			if nr > 0 {
+				sb.Write(chunk[:nr])
+				rem -= int64(nr)
+			}
+			if rerr != nil {
+				if rerr == io.EOF && rem == 0 {
+					break
+				}
+				return "", false
+			}
+		}
+		return sb.String(), true
 	}
 	if size <= fileContentMaxBytes && !headerOnly {
-		content, err := readStringExact(br, size)
-		if err != nil {
+		content, ok := readFrom(size)
+		if !ok {
 			return batchedBlob{}, false
 		}
 		return batchedBlob{found: true, content: content, size: size}, true
 	}
 	sampleLen := min(size, int64(generatedHeaderSniff))
-	sample, err := readStringExact(br, sampleLen)
-	if err != nil {
+	sample, ok := readFrom(sampleLen)
+	if !ok {
 		return batchedBlob{}, false
 	}
 	return batchedBlob{

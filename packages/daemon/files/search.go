@@ -401,7 +401,7 @@ func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, e
 	if err != nil {
 		return nil, err
 	}
-	q := composed(strings.ToLower(strings.TrimSpace(query)))
+	q := asciiLowerString(strings.TrimSpace(query))
 	if q == "" {
 		return []protocol.FileEntry{}, nil
 	}

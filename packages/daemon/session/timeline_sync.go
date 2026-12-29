@@ -1,14 +1,26 @@
 package session
 
 import (
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+type pooledRowPageEncoder struct {
+	cw  jsonCountWriter
+	enc jsontext.Encoder
+}
+
+var rowPageEncPool = sync.Pool{
+	New: func() any { return &pooledRowPageEncoder{} },
+}
 
 // promptPreviewRunes caps a prompt preview in session.timeline.list_prompts.
 const promptPreviewRunes = 120
@@ -271,17 +283,18 @@ func rowsInPage(rows []protocol.TimelineRow, newest bool) int {
 	if allBounded {
 		return len(rows)
 	}
-	var cw jsonCountWriter
-	enc := json.NewEncoder(&cw)
+	pe := rowPageEncPool.Get().(*pooledRowPageEncoder)
+	pe.enc.Reset(&pe.cw)
+	defer rowPageEncPool.Put(pe)
 	size := 0
 	for n := range rows {
 		i := n
 		if newest {
 			i = len(rows) - 1 - n
 		}
-		cw.n = 0
-		err := enc.Encode(&rows[i])
-		if size += cw.n; n > 0 && (err != nil || size > protocol.TimelinePageBudget) {
+		pe.cw.n = 0
+		err := jsonv2.MarshalEncode(&pe.enc, &rows[i], jsonv1.DefaultOptionsV1())
+		if size += pe.cw.n; n > 0 && (err != nil || size > protocol.TimelinePageBudget) {
 			return n
 		}
 	}

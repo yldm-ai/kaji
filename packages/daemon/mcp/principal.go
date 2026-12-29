@@ -349,10 +349,10 @@ var (
 
 func lookupCwdFieldSpec(t reflect.Type) cwdFieldSpec {
 	if v, ok := cwdFieldCache.Load(t); ok {
-		return v.(cwdFieldSpec)
+		return *v.(*cwdFieldSpec)
 	}
 	spec := computeCwdFieldSpec(t)
-	cwdFieldCache.Store(t, spec)
+	cwdFieldCache.Store(t, &spec)
 	return spec
 }
 
