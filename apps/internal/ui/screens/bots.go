@@ -209,7 +209,7 @@ func BotWorkerDraft(cx *core.Scope, app *state.AppState) *core.Signal[string] {
 
 func LastOf[T any](list []T, n int) []T { return list[max(0, len(list)-n):] }
 
-// BotRows is the whole conversation, of which botMessages is the end (tracked).
+// BotRows is the whole bot conversation, including messages and tool activity.
 func BotRows(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
 	if b.HomeSessionID == "" {
 		return nil
@@ -231,6 +231,21 @@ func BotRows(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
 		}
 	}
 	return msgs
+}
+
+// BotMessageRows is the conversational part of a bot's timeline. Tool calls
+// belong to the Activity tab and stay out of the message stream.
+func BotMessageRows(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
+	return slices.DeleteFunc(slices.Clone(BotRows(app, b)), func(r protocol.TimelineRow) bool {
+		return r.Item.Type == protocol.TimelineToolCall
+	})
+}
+
+// BotActivityRows is the work the bot did between messages.
+func BotActivityRows(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
+	return slices.DeleteFunc(slices.Clone(BotRows(app, b)), func(r protocol.TimelineRow) bool {
+		return r.Item.Type != protocol.TimelineToolCall
+	})
 }
 
 // TakeDraft empties the fields of a form that has been sent. The function it returns puts their text back, unless the form has been used since.

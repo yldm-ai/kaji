@@ -82,8 +82,10 @@ func (j *journey) objective(d location) string {
 
 func botTabLabel(tab state.BotTab) func(*core.Scope) string {
 	switch tab {
-	case state.BotTabHome:
-		return locales.BotsTabHome
+	case state.BotTabMessages:
+		return locales.BotsTabMessages
+	case state.BotTabActivity:
+		return locales.BotsTabActivity
 	case state.BotTabItems:
 		return locales.BotsTabItems
 	case state.BotTabMemory:

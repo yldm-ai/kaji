@@ -123,9 +123,11 @@ func (t workTeam) primary(cx *core.Scope) core.Node {
 		TestID: "team-primary",
 		Avatar: phone.FaceAvatar{Size: phone.AvatarTeam, Face: func() string { return portraits.BotFace(app, bot()) }},
 		Name:   func() string { return bot().Name }, Detail: label,
-		Label:   func() string { return bot().Name + ", " + label() },
-		End:     theme.IconOf(lucide.MessageCircleMore, 20, phone.ColorsOf(cx).Muted),
-		OnPress: func() { cx.Untrack(func() { app.Bots.ActiveTab.Set(state.BotTabHome); app.Bots.SelectBot(bot().ID) }) },
+		Label: func() string { return bot().Name + ", " + label() },
+		End:   theme.IconOf(lucide.MessageCircleMore, 20, phone.ColorsOf(cx).Muted),
+		OnPress: func() {
+			cx.Untrack(func() { app.Bots.ActiveTab.Set(state.BotTabMessages); app.Bots.SelectBot(bot().ID) })
+		},
 	}
 }
 

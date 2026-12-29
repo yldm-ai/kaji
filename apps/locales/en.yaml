@@ -7151,7 +7151,14 @@ botsEmptyTitle:
 botsEmptyBody:
   message: Create a bot with its own soul, memory, work items, Look Around suggestions, and connectors.
 botsTabHome:
-  message: Home
+  message: Messages
+  description: The bot conversation tab.
+botsTabMessages:
+  message: Messages
+  description: The bot conversation tab.
+botsTabActivity:
+  message: Activity
+  description: The bot activity tab.
 botsTabItems:
   message: Items
 botsTabMemory:
@@ -7407,6 +7414,8 @@ botsAccessNamePlaceholder:
   message: Display name
 botsHomeSessionTitle:
   message: Live bot session
+botsActivityEmpty:
+  message: No activity yet.
 botsNewChat:
   message: New chat
 botsSpawnWorker:
