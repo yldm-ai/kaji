@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"strconv"
 	"syscall"
+	"time"
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/shirou/gopsutil/v4/process"
@@ -32,6 +34,24 @@ type passed struct {
 type passedScript struct {
 	scripts.Handed
 	Pipe int `json:"pipe"`
+}
+
+// becomeWithin is how long the replacement of the program may take. It takes milliseconds, and seconds on a busy computer.
+const becomeWithin = time.Minute
+
+// replaceProgram is syscall.Exec that ends this process when it does not return. Nothing answers for the daemon by then, and the service that keeps it running starts it again only after it ended.
+func replaceProgram(exec func(string, []string, []string) error, within time.Duration, end func(), binary string, args, env []string) error {
+	overdue := time.AfterFunc(within, func() {
+		slog.Error("the daemon could not be replaced by the other build in time and ends", "build", binary)
+		end()
+	})
+	defer overdue.Stop()
+	return exec(binary, args, env)
+}
+
+// Exec replaces the program of this process by binary. It returns only an error, and ends the process when the replacement hangs.
+func Exec(binary string, args, env []string) error {
+	return replaceProgram(syscall.Exec, becomeWithin, func() { os.Exit(1) }, binary, args, env)
 }
 
 // Become replaces the program of this process by binary, with the same arguments, and passes h on to it. It returns only an error.
@@ -88,7 +108,7 @@ func Become(binary string, h Handover) error {
 		return errs
 	}
 	if err = inherit(true); err == nil {
-		err = syscall.Exec(binary, append([]string{binary}, os.Args[1:]...), append(os.Environ(), handoverEnv+"="+strconv.Itoa(state)))
+		err = Exec(binary, append([]string{binary}, os.Args[1:]...), append(os.Environ(), handoverEnv+"="+strconv.Itoa(state)))
 	}
 	return errors.Join(fmt.Errorf("run %s: %w", binary, err), inherit(false))
 }

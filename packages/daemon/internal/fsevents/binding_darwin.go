@@ -3,6 +3,7 @@ package fsevents
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -37,9 +38,14 @@ type streamContext struct {
 	version, info, retain, release, describe uintptr
 }
 
+// sourceContext is CFRunLoopSourceContext.
+type sourceContext struct {
+	version, info, retain, release, describe, equal, hash, schedule, cancel, perform uintptr
+}
+
 var system struct {
 	create        func(alloc, callback uintptr, ctx *streamContext, paths uintptr, since uint64, latency float64, flags uint32) uintptr
-	setQueue      func(stream, queue uintptr)
+	schedule      func(stream, loop, mode uintptr)
 	start         func(stream uintptr) bool
 	stop          func(stream uintptr)
 	invalidate    func(stream uintptr)
@@ -48,8 +54,19 @@ var system struct {
 	newArray      func(alloc uintptr, values *uintptr, n int, callbacks uintptr) uintptr
 	release       func(ref uintptr)
 	arrayRetains  uintptr
-	queue         uintptr
 	callback      uintptr
+
+	currentLoop func() uintptr
+	runLoop     func()
+	newSource   func(alloc uintptr, order int, ctx *sourceContext) uintptr
+	addSource   func(loop, source, mode uintptr)
+	signal      func(source uintptr)
+	wake        func(loop uintptr)
+	mode        uintptr
+	loop        uintptr
+	source      uintptr
+	todoMu      sync.Mutex
+	todo        []func()
 
 	mu       sync.Mutex
 	watchers map[uintptr]*Watcher
@@ -66,18 +83,13 @@ var load = sync.OnceValue(func() error {
 	if err != nil {
 		return err
 	}
-	libSystem, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
-	if err != nil {
-		return err
-	}
-	var newQueue func(label string, attr uintptr) uintptr
 	for _, f := range []struct {
 		lib  uintptr
 		name string
 		fn   any
 	}{
 		{services, "FSEventStreamCreate", &system.create},
-		{services, "FSEventStreamSetDispatchQueue", &system.setQueue},
+		{services, "FSEventStreamScheduleWithRunLoop", &system.schedule},
 		{services, "FSEventStreamStart", &system.start},
 		{services, "FSEventStreamStop", &system.stop},
 		{services, "FSEventStreamInvalidate", &system.invalidate},
@@ -85,7 +97,12 @@ var load = sync.OnceValue(func() error {
 		{foundation, "CFStringCreateWithCString", &system.newString},
 		{foundation, "CFArrayCreate", &system.newArray},
 		{foundation, "CFRelease", &system.release},
-		{libSystem, "dispatch_queue_create", &newQueue},
+		{foundation, "CFRunLoopGetCurrent", &system.currentLoop},
+		{foundation, "CFRunLoopRun", &system.runLoop},
+		{foundation, "CFRunLoopSourceCreate", &system.newSource},
+		{foundation, "CFRunLoopAddSource", &system.addSource},
+		{foundation, "CFRunLoopSourceSignal", &system.signal},
+		{foundation, "CFRunLoopWakeUp", &system.wake},
 	} {
 		sym, err := purego.Dlsym(f.lib, f.name)
 		if err != nil {
@@ -96,16 +113,53 @@ var load = sync.OnceValue(func() error {
 	if system.arrayRetains, err = purego.Dlsym(foundation, "kCFTypeArrayCallBacks"); err != nil {
 		return err
 	}
-	if system.queue = newQueue("dev.yldm.kaji.fsevents", 0); system.queue == 0 {
-		return errors.New("no dispatch queue")
+	mode, err := purego.Dlsym(foundation, "kCFRunLoopDefaultMode")
+	if err != nil {
+		return err
 	}
+	system.mode = **(**uintptr)(unsafe.Pointer(&mode))
 	// One callback serves every stream: purego never frees one.
 	system.callback = purego.NewCallback(received)
 	system.watchers = make(map[uintptr]*Watcher)
+	if system.source = system.newSource(0, 0, &sourceContext{perform: purego.NewCallback(doTodo)}); system.source == 0 {
+		return errors.New("no run loop source")
+	}
+	running := make(chan struct{})
+	go func() {
+		// The thread is never given back. A dispatch queue would need none, but calls from threads of the system. macOS lets no signal reach those, so Go waits forever for the ones it sent there when the daemon replaces its program (syscall.Exec).
+		runtime.LockOSThread()
+		system.loop = system.currentLoop()
+		system.addSource(system.loop, system.source, system.mode)
+		close(running)
+		system.runLoop()
+	}()
+	<-running
 	return nil
 })
 
-// received runs on a thread of the dispatch queue.
+// onLoop runs fn on the thread that also gets the events, and waits for it. The caller must hold no lock that received takes.
+func onLoop(fn func()) {
+	done := make(chan struct{})
+	system.todoMu.Lock()
+	system.todo = append(system.todo, func() { defer close(done); fn() })
+	system.todoMu.Unlock()
+	system.signal(system.source)
+	system.wake(system.loop)
+	<-done
+}
+
+// doTodo is called by the run loop after onLoop signalled its source.
+func doTodo(uintptr) {
+	system.todoMu.Lock()
+	todo := system.todo
+	system.todo = nil
+	system.todoMu.Unlock()
+	for _, fn := range todo {
+		fn()
+	}
+}
+
+// received is called by the run loop.
 func received(_, id uintptr, n uintptr, paths, flags, _ unsafe.Pointer) {
 	system.mu.Lock()
 	w := system.watchers[id]
@@ -117,7 +171,12 @@ func received(_, id uintptr, n uintptr, paths, flags, _ unsafe.Pointer) {
 }
 
 // startStream makes a stream that tells the watcher id of everything below folder.
-func startStream(id uintptr, folder string) (uintptr, error) {
+func startStream(id uintptr, folder string) (stream uintptr, err error) {
+	onLoop(func() { stream, err = startOnLoop(id, folder) })
+	return stream, err
+}
+
+func startOnLoop(id uintptr, folder string) (uintptr, error) {
 	path := system.newString(0, folder, utf8Encoding)
 	if path == 0 {
 		return 0, fmt.Errorf("fsevents: %q is not a path", folder)
@@ -132,7 +191,7 @@ func startStream(id uintptr, folder string) (uintptr, error) {
 	if stream == 0 {
 		return 0, errors.New("fsevents: no stream")
 	}
-	system.setQueue(stream, system.queue)
+	system.schedule(stream, system.loop, system.mode)
 	if !system.start(stream) {
 		system.invalidate(stream)
 		system.releaseStream(stream)
@@ -142,9 +201,11 @@ func startStream(id uintptr, folder string) (uintptr, error) {
 }
 
 func endStream(stream uintptr) {
-	system.stop(stream)
-	system.invalidate(stream)
-	system.releaseStream(stream)
+	onLoop(func() {
+		system.stop(stream)
+		system.invalidate(stream)
+		system.releaseStream(stream)
+	})
 }
 
 // realPath is the path under which the system reports events of dir: without links, and spelled as on the disk.
