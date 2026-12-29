@@ -107,49 +107,120 @@ func sessionGroupRank(g state.SessionCategory) int {
 	return slices.Index(state.SessionGroups, g)
 }
 
+type sessionRowKey struct {
+	serverID string
+	id       string
+}
+
 // build is what the filter leaves (tracked), by category and there the one that changed last first, or in the order it had while the list is held. Under a finger no row leaves: one that the filter no longer has stays until the finger is up.
 func (p *sessionsPage) build() []sessionRow {
 	p.sort.Get()
 	filter := p.filter.Get()
-	at := map[string]int{}
-	if filter == p.lastFilter && (p.touched || p.scrolled) {
-		for i, e := range p.last {
-			at[e.Key()] = i
-		}
-	}
 	entries := p.list.Entries.Get()
-	next := make([]sessionRow, 0, len(entries))
-	there := map[string]bool{}
-	for _, e := range entries {
-		_, shown := at[e.Key()]
-		if e.In(filter) || shown && p.touched {
-			next = append(next, sessionRow{SessionEntry: e, Group: state.CategoryOf(e.State)})
-			there[e.Key()] = true
-		}
-	}
-	if len(at) > 0 && p.touched {
-		for _, was := range p.last {
-			if !there[was.Key()] {
-				next = append(next, was)
+	holding := filter == p.lastFilter && (p.touched || p.scrolled) && len(p.last) > 0
+	var next []sessionRow
+	if !holding {
+		// Fast path (not held): 5-bucket counting scatter by sessionGroupRank in O(N), zero maps and zero key allocations.
+		var counts [5]int
+		total := 0
+		for i := range entries {
+			if entries[i].In(filter) {
+				counts[sessionGroupRank(state.CategoryOf(entries[i].State))]++
+				total++
 			}
 		}
-	}
-	slices.SortStableFunc(next, func(a, b sessionRow) int {
-		return cmp.Compare(sessionGroupRank(a.Group), sessionGroupRank(b.Group))
-	})
-	if len(at) > 0 {
-		rank := func(r sessionRow) int {
-			if i, ok := at[r.Key()]; ok {
-				return i
+		if total > 0 {
+			next = make([]sessionRow, total)
+			var off [5]int
+			sum := 0
+			for g := range counts {
+				off[g] = sum
+				sum += counts[g]
 			}
-			return len(p.last)
-		}
-		slices.SortStableFunc(next, func(a, b sessionRow) int { return cmp.Compare(rank(a), rank(b)) })
-		for i := range next {
-			if at, ok := at[next[i].Key()]; ok {
-				next[i].Group = p.last[at].Group
+			for i := range entries {
+				e := &entries[i]
+				if !e.In(filter) {
+					continue
+				}
+				grp := state.CategoryOf(e.State)
+				r := sessionGroupRank(grp)
+				next[off[r]] = sessionRow{SessionEntry: *e, Group: grp}
+				off[r]++
 			}
 		}
+	} else {
+		type heldKey struct {
+			idx   int
+			rank  int
+			group int
+		}
+		fallback := len(p.last)
+		at := make(map[sessionRowKey]int, len(p.last))
+		for i := range p.last {
+			e := &p.last[i]
+			at[sessionRowKey{serverID: e.ServerID, id: e.ID}] = i
+		}
+		raw := make([]sessionRow, 0, max(len(entries), len(p.last)))
+		keys := make([]heldKey, 0, max(len(entries), len(p.last)))
+		var there map[sessionRowKey]bool
+		if p.touched {
+			there = make(map[sessionRowKey]bool, len(entries))
+		}
+		for i := range entries {
+			e := &entries[i]
+			k := sessionRowKey{serverID: e.ServerID, id: e.ID}
+			pos, shown := at[k]
+			if e.In(filter) || shown && p.touched {
+				grp := state.CategoryOf(e.State)
+				rank := fallback
+				if shown {
+					rank = pos
+					grp = p.last[pos].Group
+				}
+				keys = append(keys, heldKey{idx: len(raw), rank: rank, group: sessionGroupRank(grp)})
+				raw = append(raw, sessionRow{SessionEntry: *e, Group: grp})
+				if there != nil {
+					there[k] = true
+				}
+			}
+		}
+		if p.touched {
+			for i := range p.last {
+				was := &p.last[i]
+				if !there[sessionRowKey{serverID: was.ServerID, id: was.ID}] {
+					keys = append(keys, heldKey{idx: len(raw), rank: i, group: sessionGroupRank(was.Group)})
+					raw = append(raw, *was)
+				}
+			}
+		}
+		if len(keys) > 1 {
+			slices.SortStableFunc(keys, func(a, b heldKey) int {
+				if a.rank != b.rank {
+					return cmp.Compare(a.rank, b.rank)
+				}
+				return cmp.Compare(a.group, b.group)
+			})
+			// Apply permutation in-place via cycle decomposition so we reuse raw without a second allocation.
+			for i := range keys {
+				if keys[i].idx < 0 || keys[i].idx == i {
+					keys[i].idx = -1
+					continue
+				}
+				tmp := raw[i]
+				dst := i
+				for {
+					src := keys[dst].idx
+					keys[dst].idx = -1
+					if src == i {
+						raw[dst] = tmp
+						break
+					}
+					raw[dst] = raw[src]
+					dst = src
+				}
+			}
+		}
+		next = raw
 	}
 	// A workspace with only one group already says the state on each row.
 	grouped := filter == state.SessionsActive || filter == state.SessionsAll

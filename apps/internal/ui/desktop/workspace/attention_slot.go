@@ -3,7 +3,6 @@ package workspace
 import (
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -335,11 +334,13 @@ func slotNextLine(cx *core.Scope, app *state.AppState, focused func() bool) core
 	}
 	next := core.NewMemo(cx, func() nextInfo {
 		id := app.Slot.Next.Get()
+		if id == "" {
+			return nextInfo{kind: state.AttentionIdle}
+		}
 		ws := app.Workspaces.Get()
 		for i := range ws {
 			if ws[i].ID == id {
-				kind, _, _ := state.WorkspaceAttention(ws[i], app.Sessions.Get(), time.Now())
-				return nextInfo{title: reviewdata.NonEmpty(ws[i].Title, ws[i].Branch), kind: kind}
+				return nextInfo{title: reviewdata.NonEmpty(ws[i].Title, ws[i].Branch), kind: app.WorkspaceAttentionKind(ws[i])}
 			}
 		}
 		return nextInfo{kind: state.AttentionIdle}

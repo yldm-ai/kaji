@@ -37,33 +37,54 @@ func (s *AppState) OpenProjects(tab string) {
 
 // WorkspaceSchedules are the schedules still to run that are bound to workspace wsID, by their own workspace or the session they prompt, soonest next run first and those without one last.
 func WorkspaceSchedules(schedules []protocol.Schedule, sessions []protocol.SessionSnapshot, wsID string) []protocol.Schedule {
-	if wsID == "" {
+	if wsID == "" || len(schedules) == 0 {
 		return nil
 	}
-	sessionWS := map[string]string{}
-	for _, a := range sessions {
-		sessionWS[a.ID] = a.WorkspaceID
+	var targets map[string]struct{}
+	for i := range schedules {
+		sc := &schedules[i]
+		if !sc.Completed && sc.WorkspaceID != wsID && sc.TargetSessionID != "" {
+			if targets == nil {
+				targets = make(map[string]struct{}, min(len(schedules), 16))
+			}
+			targets[sc.TargetSessionID] = struct{}{}
+		}
+	}
+	var sessionInWS map[string]bool
+	if len(targets) > 0 && len(sessions) > 0 {
+		for i := range sessions {
+			a := &sessions[i]
+			if _, want := targets[a.ID]; want {
+				if sessionInWS == nil {
+					sessionInWS = make(map[string]bool, len(targets))
+				}
+				sessionInWS[a.ID] = a.WorkspaceID == wsID
+			}
+		}
 	}
 	var out []protocol.Schedule
-	for _, sc := range schedules {
+	for i := range schedules {
+		sc := &schedules[i]
 		if sc.Completed {
 			continue
 		}
-		if sc.WorkspaceID == wsID || sc.TargetSessionID != "" && sessionWS[sc.TargetSessionID] == wsID {
-			out = append(out, sc)
+		if sc.WorkspaceID == wsID || (sc.TargetSessionID != "" && sessionInWS[sc.TargetSessionID]) {
+			out = append(out, *sc)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b protocol.Schedule) int {
-		switch {
-		case a.NextRunAt == nil && b.NextRunAt == nil:
-			return 0
-		case a.NextRunAt == nil:
-			return 1
-		case b.NextRunAt == nil:
-			return -1
-		}
-		return a.NextRunAt.Compare(*b.NextRunAt)
-	})
+	if len(out) > 1 {
+		slices.SortStableFunc(out, func(a, b protocol.Schedule) int {
+			switch {
+			case a.NextRunAt == nil && b.NextRunAt == nil:
+				return 0
+			case a.NextRunAt == nil:
+				return 1
+			case b.NextRunAt == nil:
+				return -1
+			}
+			return a.NextRunAt.Compare(*b.NextRunAt)
+		})
+	}
 	return out
 }
 

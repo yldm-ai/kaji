@@ -592,3 +592,19 @@ func EqualHomeSectionViews(a, b []HomeSectionView) bool {
 	}
 	return true
 }
+
+func EqualTaskEntry(a, b TaskEntry) bool {
+	return a.SessionID == b.SessionID &&
+		a.TranscriptID == b.TranscriptID &&
+		a.Title == b.Title &&
+		a.Kind == b.Kind &&
+		EqualTime(a.Updated, b.Updated) &&
+		a.Canceled == b.Canceled &&
+		a.Waiting == b.Waiting
+}
+
+func EqualTaskFamily(a, b TaskFamily) bool {
+	return EqualTaskEntry(a.Main, b.Main) &&
+		slices.EqualFunc(a.Working, b.Working, EqualTaskEntry) &&
+		slices.EqualFunc(a.Completed, b.Completed, EqualTaskEntry)
+}

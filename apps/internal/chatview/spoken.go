@@ -20,13 +20,111 @@ const (
 // webAddress is a URL written as text, which nobody wants to hear.
 var webAddress = regexp.MustCompile(`https?://\S*[^\s.,;:!?)\]。，、）]`)
 
+func isASCIISpokenSpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\v' || b == '\f' ||
+		b == '|' || b == '~' || b == '^' || b == '`'
+}
+
+func isASCIIAlnum(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+}
+
+// cleanSpokenLine strips URLs, drops inaudible symbols, collapses whitespace, and reports whether any letter or number remains.
+func cleanSpokenLine(line string) (string, bool) {
+	if strings.Contains(line, "://") {
+		line = webAddress.ReplaceAllString(line, " ")
+	}
+	// Zero-allocation fast path when line is already normalized ASCII.
+	if len(line) > 0 && !isASCIISpokenSpace(line[0]) && !isASCIISpokenSpace(line[len(line)-1]) {
+		clean := true
+		hasAlnum := false
+		prevSpace := false
+		for i := 0; i < len(line); i++ {
+			b := line[i]
+			if b >= utf8.RuneSelf {
+				clean = false
+				break
+			}
+			if b == ' ' {
+				if prevSpace {
+					clean = false
+					break
+				}
+				prevSpace = true
+			} else if isASCIISpokenSpace(b) {
+				clean = false
+				break
+			} else {
+				prevSpace = false
+				if isASCIIAlnum(b) {
+					hasAlnum = true
+				}
+			}
+		}
+		if clean {
+			return line, hasAlnum
+		}
+	}
+	var b strings.Builder
+	b.Grow(len(line))
+	hasAlnum := false
+	pendingSpace := false
+	wrote := false
+	for i := 0; i < len(line); {
+		c := line[i]
+		if c < utf8.RuneSelf {
+			i++
+			if isASCIISpokenSpace(c) {
+				if wrote {
+					pendingSpace = true
+				}
+				continue
+			}
+			if pendingSpace {
+				b.WriteByte(' ')
+				pendingSpace = false
+			}
+			b.WriteByte(c)
+			wrote = true
+			if isASCIIAlnum(c) {
+				hasAlnum = true
+			}
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(line[i:])
+		i += size
+		r = audible(r)
+		if r < 0 {
+			continue
+		}
+		if unicode.IsSpace(r) {
+			if wrote {
+				pendingSpace = true
+			}
+			continue
+		}
+		if pendingSpace {
+			b.WriteByte(' ')
+			pendingSpace = false
+		}
+		b.WriteRune(r)
+		wrote = true
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			hasAlnum = true
+		}
+	}
+	if !hasAlnum {
+		return "", false
+	}
+	return b.String(), true
+}
+
 // SpokenSentences is what a voice says of Markdown, sentence by sentence. Code blocks, diagrams, formulas, pictures, addresses and symbols without a sound are left out.
 func SpokenSentences(markdown string) []string {
 	var lines []string
 	add := func(line string) {
-		line = strings.Join(strings.Fields(strings.Map(audible, webAddress.ReplaceAllString(line, " "))), " ")
-		if strings.IndexFunc(line, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }) >= 0 {
-			lines = append(lines, line)
+		if cleaned, ok := cleanSpokenLine(line); ok {
+			lines = append(lines, cleaned)
 		}
 	}
 	var blocks func([]textview.Block)
@@ -114,6 +212,14 @@ func Spoken(markdown string) []string {
 
 // spokenText is the text of a line as it is said.
 func spokenText(content []textview.Inline) string {
+	if len(content) == 0 {
+		return ""
+	}
+	if len(content) == 1 {
+		if t, ok := content[0].(textview.Text); ok {
+			return t.Text
+		}
+	}
 	var b strings.Builder
 	var write func([]textview.Inline)
 	write = func(list []textview.Inline) {
@@ -206,7 +312,17 @@ func cut(text string, limit int) []string {
 // SpokenLanguage is the language to speak text in, as its script tells, or empty where it can be one of many.
 func SpokenLanguage(text string) string {
 	var kana, han, hangul, cyrillic, all int
-	for _, r := range text {
+	for i := 0; i < len(text); {
+		b := text[i]
+		if b < utf8.RuneSelf {
+			if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') {
+				all++
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(text[i:])
+		i += size
 		if !unicode.IsLetter(r) {
 			continue
 		}

@@ -19,9 +19,43 @@ const remoteProjectsAfter = 5 * time.Minute
 
 // projectsDue reports whether the projects of h are listed with its next poll.
 func (h RemoteHost) projectsDue(workspaces []protocol.Workspace, now time.Time) bool {
-	return h.ProjectsFetched.IsZero() || now.Sub(h.ProjectsFetched) >= remoteProjectsAfter || slices.ContainsFunc(workspaces, func(w protocol.Workspace) bool {
-		return w.ProjectID != "" && !slices.ContainsFunc(h.Projects, func(p protocol.Project) bool { return p.ID == w.ProjectID })
-	})
+	if h.ProjectsFetched.IsZero() || now.Sub(h.ProjectsFetched) >= remoteProjectsAfter {
+		return true
+	}
+	if len(workspaces) == 0 {
+		return false
+	}
+	if len(workspaces) > 8 && len(h.Projects) > 8 {
+		known := make(map[string]struct{}, len(h.Projects))
+		for i := range h.Projects {
+			known[h.Projects[i].ID] = struct{}{}
+		}
+		for i := range workspaces {
+			if pid := workspaces[i].ProjectID; pid != "" {
+				if _, ok := known[pid]; !ok {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for i := range workspaces {
+		pid := workspaces[i].ProjectID
+		if pid == "" {
+			continue
+		}
+		found := false
+		for j := range h.Projects {
+			if h.Projects[j].ID == pid {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return true
+		}
+	}
+	return false
 }
 
 // setRemoteProjects records the projects of a remote host.
@@ -89,21 +123,25 @@ func sameRepo(a, b protocol.Project) bool {
 
 // projectsOf are the projects of h as Home's project list shows them, the one worked on last first.
 func projectsOf(h RemoteHost) []HomeProject {
-	latest := map[string]time.Time{}
-	for _, w := range h.Workspaces {
+	latest := make(map[string]time.Time, len(h.Projects))
+	for i := range h.Workspaces {
+		w := &h.Workspaces[i]
 		if w.UpdatedAt.After(latest[w.ProjectID]) {
 			latest[w.ProjectID] = w.UpdatedAt
 		}
 	}
 	out := make([]HomeProject, 0, len(h.Projects))
-	for _, p := range h.Projects {
+	for i := range h.Projects {
+		p := h.Projects[i]
 		entry := HomeProject{Project: p, Branch: p.DefaultBranch, Latest: latest[p.ID], Host: h.Name}
 		entry.Project.ID = RemoteHostKey(h.ID, p.ID)
 		repo, _ := ParseRepoRef(p.RemoteURL)
 		entry.Owner, _, _ = strings.Cut(repo, "/")
 		out = append(out, entry)
 	}
-	slices.SortStableFunc(out, byActivity)
+	if len(out) > 1 {
+		slices.SortStableFunc(out, byActivity)
+	}
 	return out
 }
 
@@ -114,27 +152,137 @@ func byActivity(a, b HomeProject) int {
 // ProjectsElsewhereKey is the key of the group that ProjectsElsewhere is in a project list.
 const ProjectsElsewhereKey = "elsewhere"
 
+type repoBucketKey struct {
+	local bool
+	host  string
+	path  string
+}
+
+type repoPortEntry struct {
+	family string
+	port   string
+}
+
+func parsedRepoBucket(r gitremote.Remote) (repoBucketKey, repoPortEntry) {
+	if r.Local() {
+		return repoBucketKey{local: true, path: r.Path}, repoPortEntry{}
+	}
+	p := r.Path
+	if r.Host == "github.com" {
+		p = strings.ToLower(p)
+	}
+	fam := r.Scheme
+	switch fam {
+	case "http", "https":
+		fam = "http"
+	case "ssh", "git+ssh":
+		fam = "ssh"
+	}
+	port := r.Port
+	switch r.Scheme {
+	case "ssh", "git+ssh":
+		if port == "22" {
+			port = ""
+		}
+	case "http":
+		if port == "80" {
+			port = ""
+		}
+	case "https":
+		if port == "443" {
+			port = ""
+		}
+	case "git":
+		if port == "9418" {
+			port = ""
+		}
+	}
+	return repoBucketKey{host: r.Host, path: p}, repoPortEntry{family: fam, port: port}
+}
+
+type repoBucketVal struct {
+	first repoPortEntry
+	more  []repoPortEntry
+}
+
+func sameRepoBucket(v repoBucketVal, has bool, local bool, cand repoPortEntry) bool {
+	if !has {
+		return false
+	}
+	if local {
+		return true
+	}
+	if v.first.family != cand.family || v.first.port == cand.port {
+		return true
+	}
+	for _, s := range v.more {
+		if s.family != cand.family || s.port == cand.port {
+			return true
+		}
+	}
+	return false
+}
+
+func addRepoBucket(seen map[repoBucketKey]repoBucketVal, k repoBucketKey, pe repoPortEntry) {
+	if v, ok := seen[k]; ok {
+		v.more = append(v.more, pe)
+		seen[k] = v
+		return
+	}
+	seen[k] = repoBucketVal{first: pe}
+}
+
 // ProjectsElsewhere are the projects that query leaves of the other computers that answer and that this one has no clone of (tracked). A repository that several of them have is there once, from the computer that worked on it last. SetProject takes their IDs too.
 func (h *HomeState) ProjectsElsewhere(query string) []HomeProject {
 	host, b, here := h.app.ActiveHostID.Get(), h.dispatches.Get(), h.app.Projects.Get()
 	matcher := NewSearchMatcher(query)
-	var all []HomeProject
-	for _, r := range h.app.RemoteHosts() {
-		if r.Status != RemoteOffline {
-			all = append(all, projectsOf(r)...)
+	remotes := h.app.RemoteHosts()
+	total := 0
+	for i := range remotes {
+		if remotes[i].Status != RemoteOffline {
+			total += len(remotes[i].Projects)
 		}
 	}
-	slices.SortStableFunc(all, byActivity)
-	var out []HomeProject
-	for _, entry := range all {
-		p := entry.Project
-		if slices.ContainsFunc(here, func(x protocol.Project) bool { return sameRepo(x, p) }) || slices.ContainsFunc(out, func(x HomeProject) bool { return sameRepo(x.Project, p) }) {
-			continue
+	if total == 0 {
+		return nil
+	}
+	all := make([]HomeProject, 0, total)
+	for i := range remotes {
+		if remotes[i].Status != RemoteOffline {
+			all = append(all, projectsOf(remotes[i])...)
+		}
+	}
+	if len(all) > 1 {
+		slices.SortStableFunc(all, byActivity)
+	}
+	seenRepos := make(map[repoBucketKey]repoBucketVal, len(here)+len(all))
+	for i := range here {
+		if r, ok := gitremote.Parse(here[i].RemoteURL); ok {
+			k, pe := parsedRepoBucket(r)
+			addRepoBucket(seenRepos, k, pe)
+		}
+	}
+	out := make([]HomeProject, 0, len(all))
+	for i := range all {
+		entry := &all[i]
+		p := &entry.Project
+		r, parsed := gitremote.Parse(p.RemoteURL)
+		var bk repoBucketKey
+		var pe repoPortEntry
+		if parsed {
+			bk, pe = parsedRepoBucket(r)
+			v, has := seenRepos[bk]
+			if sameRepoBucket(v, has, bk.local, pe) {
+				continue
+			}
 		}
 		if !matcher.Matches4(p.Name, p.Path, p.RemoteURL, entry.Host) {
 			continue
 		}
-		out = append(out, entry)
+		if parsed {
+			addRepoBucket(seenRepos, bk, pe)
+		}
+		out = append(out, *entry)
 	}
 	for i := range out {
 		key := homeKey(host, &out[i].Project)

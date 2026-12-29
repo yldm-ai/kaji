@@ -1076,10 +1076,8 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 		var parts []string
 		if sc.TargetsSession() {
 			title := sc.TargetSessionID
-			for _, a := range app.Sessions.Get() {
-				if a.ID == sc.TargetSessionID {
-					title = a.Title
-				}
+			if a := app.Session(sc.TargetSessionID); a != nil {
+				title = a.Title
 			}
 			parts = append(parts, locales.SchedulesSession(cx)+": "+title)
 		} else if i := slices.IndexFunc(app.Bots.Bots.Get(), func(b protocol.Bot) bool { return b.ID == sc.BotID }); i >= 0 {
