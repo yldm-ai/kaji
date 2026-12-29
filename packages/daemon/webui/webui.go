@@ -3,7 +3,6 @@ package webui
 
 import (
 	"bytes"
-	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -18,6 +17,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/klauspost/compress/gzip"
 )
 
 // SameOriginMeta is the connection hint the daemon adds to index.html: the app it serves connects back to the daemon at the page's own origin.
@@ -42,6 +43,7 @@ var (
 var (
 	unixEpochTime    = time.Unix(0, 0)
 	missingAssetMeta = &cachedAssetMeta{}
+	gzipReaderPool   sync.Pool
 	copyBufPool      = sync.Pool{
 		New: func() any {
 			b := make([]byte, 32*1024)
@@ -492,14 +494,25 @@ func (s *assetServer) serveUnpacked(w http.ResponseWriter, r *http.Request, targ
 		return
 	}
 	defer f.Close()
-	unpacked, err := gzip.NewReader(f)
+	unpacked, _ := gzipReaderPool.Get().(*gzip.Reader)
+	if unpacked == nil {
+		unpacked, err = gzip.NewReader(f)
+	} else {
+		err = unpacked.Reset(f)
+	}
 	if err != nil {
 		http.Error(w, "read failed", http.StatusInternalServerError)
 		return
 	}
+	defer func() {
+		_ = unpacked.Close()
+		gzipReaderPool.Put(unpacked)
+	}()
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
-		_, _ = io.Copy(w, unpacked)
+		bufPtr := copyBufPool.Get().(*[]byte)
+		_, _ = io.CopyBuffer(w, unpacked, *bufPtr)
+		copyBufPool.Put(bufPtr)
 	}
 }
 

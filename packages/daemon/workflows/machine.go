@@ -5,7 +5,6 @@ package workflows
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -16,7 +15,10 @@ import (
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/google/uuid"
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -1017,158 +1019,10 @@ func outcomeOf(outputs map[string]any) string {
 	return protocol.WorkflowOutcomeOK
 }
 
-// parseFlatJSONObject fast-paths flat RFC 8259 JSON objects with unescaped string, number,
-// boolean, or null values without allocating a []byte copy or running encoding/json reflection.
-// Any nested object/array, backslash escape, or syntax edge case returns (nil, false) for json.Unmarshal fallback.
-func parseFlatJSONObject(s string) (map[string]any, bool) {
-	n := len(s)
-	i := 1
-	skipWS := func() {
-		for i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
-			i++
-		}
-	}
-	skipWS()
-	if i < n && s[i] == '}' {
-		i++
-		skipWS()
-		if i == n {
-			return map[string]any{}, true
-		}
-		return nil, false
-	}
-	out := make(map[string]any, 4)
-	for {
-		if i >= n || s[i] != '"' {
-			return nil, false
-		}
-		i++
-		kStart := i
-		for i < n && s[i] != '"' {
-			if s[i] == '\\' || s[i] < 0x20 {
-				return nil, false
-			}
-			i++
-		}
-		if i >= n {
-			return nil, false
-		}
-		key := s[kStart:i]
-		i++ // closing '"'
-		skipWS()
-		if i >= n || s[i] != ':' {
-			return nil, false
-		}
-		i++
-		skipWS()
-		if i >= n {
-			return nil, false
-		}
-		var val any
-		switch s[i] {
-		case '"':
-			i++
-			vStart := i
-			for i < n && s[i] != '"' {
-				if s[i] == '\\' || s[i] < 0x20 {
-					return nil, false
-				}
-				i++
-			}
-			if i >= n {
-				return nil, false
-			}
-			val = s[vStart:i]
-			i++
-		case 't':
-			if i+4 <= n && s[i:i+4] == "true" {
-				val = true
-				i += 4
-			} else {
-				return nil, false
-			}
-		case 'f':
-			if i+5 <= n && s[i:i+5] == "false" {
-				val = false
-				i += 5
-			} else {
-				return nil, false
-			}
-		case 'n':
-			if i+4 <= n && s[i:i+4] == "null" {
-				val = nil
-				i += 4
-			} else {
-				return nil, false
-			}
-		case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
-			numStart := i
-			if s[i] == '-' {
-				i++
-				if i >= n || s[i] < '0' || s[i] > '9' {
-					return nil, false
-				}
-			}
-			if s[i] == '0' {
-				i++
-				if i < n && s[i] >= '0' && s[i] <= '9' {
-					return nil, false
-				}
-			} else {
-				for i < n && s[i] >= '0' && s[i] <= '9' {
-					i++
-				}
-			}
-			if i < n && s[i] == '.' {
-				i++
-				if i >= n || s[i] < '0' || s[i] > '9' {
-					return nil, false
-				}
-				for i < n && s[i] >= '0' && s[i] <= '9' {
-					i++
-				}
-			}
-			if i < n && (s[i] == 'e' || s[i] == 'E') {
-				i++
-				if i < n && (s[i] == '+' || s[i] == '-') {
-					i++
-				}
-				if i >= n || s[i] < '0' || s[i] > '9' {
-					return nil, false
-				}
-				for i < n && s[i] >= '0' && s[i] <= '9' {
-					i++
-				}
-			}
-			f, err := strconv.ParseFloat(s[numStart:i], 64)
-			if err != nil {
-				return nil, false
-			}
-			val = f
-		default:
-			return nil, false
-		}
-		out[key] = val
-		skipWS()
-		if i >= n {
-			return nil, false
-		}
-		if s[i] == ',' {
-			i++
-			skipWS()
-			continue
-		}
-		if s[i] == '}' {
-			i++
-			skipWS()
-			if i == n {
-				return out, true
-			}
-			return nil, false
-		}
-		return nil, false
-	}
-}
+var workflowJSONUnmarshalOpts = jsonv2.JoinOptions(
+	jsonv1.DefaultOptionsV1(),
+	jsonv1.ReportErrorsWithLegacySemantics(false),
+)
 
 // extractJSONObject finds the structured result in a step's text output: the whole text, the last ```json fenced block, or the last balanced {...} object.
 func extractJSONObject(text string) map[string]any {
@@ -1181,19 +1035,11 @@ func extractJSONObject(text string) map[string]any {
 		if len(s) < 2 || s[0] != '{' || s[len(s)-1] != '}' {
 			return nil
 		}
-		// RFC 8259: a JSON object must begin with `}` (empty) or `"` (quoted key) after `{`.
-		k := 1
-		for k < len(s) && (s[k] == ' ' || s[k] == '\t' || s[k] == '\n' || s[k] == '\r') {
-			k++
-		}
-		if k >= len(s) || (s[k] != '"' && s[k] != '}') {
+		if !gjson.Valid(s) {
 			return nil
 		}
-		if m, ok := parseFlatJSONObject(s); ok {
-			return m
-		}
 		var m map[string]any
-		if json.Unmarshal([]byte(s), &m) == nil {
+		if jsonv2.Unmarshal([]byte(s), &m, workflowJSONUnmarshalOpts) == nil {
 			return m
 		}
 		return nil

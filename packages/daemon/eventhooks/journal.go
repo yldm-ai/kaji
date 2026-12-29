@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -74,7 +76,7 @@ func OpenJournal(path string, log *slog.Logger) *Journal {
 	for {
 		line, err := in.ReadBytes('\n')
 		var e journalEntry
-		if json.Unmarshal(line, &e) == nil && e.Stream != "" && e.Sequence > j.last {
+		if jsonv2.Unmarshal(line, &e, eventJSONUnmarshalOpts) == nil && e.Stream != "" && e.Sequence > j.last {
 			if j.stream == "" {
 				j.trimmed = e.Sequence - 1
 			}
@@ -99,7 +101,7 @@ func OpenJournal(path string, log *slog.Logger) *Journal {
 // Add keeps ev, which has its ID, time and server, and hands it to those who wait for it.
 func (j *Journal) Add(ev protocol.HookEvent) {
 	ev.Severity, ev.Summary = ev.Level(), ev.Describe()
-	body, err := json.Marshal(ev)
+	body, err := jsonv2.Marshal(ev, eventJSONMarshalOpts)
 	if err != nil {
 		j.log.Error("control events: keep an event", "event", ev.Type, "error", err)
 		return
@@ -116,7 +118,7 @@ func (j *Journal) Add(ev protocol.HookEvent) {
 	j.trimLocked(now)
 	if j.file == nil || j.lines >= 2*len(j.entries)+journalSkip {
 		j.rewriteLocked()
-	} else if line, err := json.Marshal(e); err != nil {
+	} else if line, err := jsonv2.Marshal(e, eventJSONMarshalOpts); err != nil {
 		j.log.Error("control events: keep an event", "event", ev.Type, "error", err)
 	} else if _, err := j.file.Write(append(line, '\n')); err != nil {
 		// The next event writes the whole file again.
@@ -142,9 +144,9 @@ func (j *Journal) trimLocked(now time.Time) {
 func (j *Journal) rewriteLocked() {
 	j.closeFileLocked()
 	var out bytes.Buffer
-	enc := json.NewEncoder(&out)
+	enc := jsontext.NewEncoder(&out, eventJSONMarshalOpts)
 	for _, e := range j.entries {
-		if err := enc.Encode(e); err != nil {
+		if err := jsonv2.MarshalEncode(enc, e); err != nil {
 			j.log.Warn("control events: write the journal", "error", err)
 			return
 		}
