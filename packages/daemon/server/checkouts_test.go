@@ -208,3 +208,30 @@ func TestWatcherReadsAgainstTheBaseOfTheWorkspace(t *testing.T) {
 		t.Fatalf("of a workspace on develop: %q, %v", st.BaseBranch, err)
 	}
 }
+
+// A computer on which one read takes seconds must not spend its time on the polls of a few large workspaces.
+func TestSlowReadsAreMadeLessOften(t *testing.T) {
+	for _, c := range []struct {
+		degraded bool
+		took     time.Duration
+		want     time.Duration
+	}{
+		{true, 0, watchDegradedPoll},
+		{true, 50 * time.Millisecond, watchDegradedPoll},
+		{true, 2 * time.Second, 40 * time.Second},
+		{true, 15 * time.Second, watchSlowRescan},
+		{false, 50 * time.Millisecond, watchHealthyRescan},
+		{false, 2 * time.Second, 40 * time.Second},
+	} {
+		if got := (&watchedRoot{degraded: c.degraded, readTook: c.took}).rescanAfter(); got != c.want {
+			t.Errorf("degraded %v, a read of %s: again after %s, want %s", c.degraded, c.took, got, c.want)
+		}
+	}
+
+	root := t.TempDir()
+	wr := &watchedRoot{root: root}
+	w := &workspaceWatcher{git: git.NewService(), roots: map[string]*watchedRoot{root: wr}, reads: make(chan struct{}, 1), readTimeout: watchReadTimeout, stop: make(chan struct{})}
+	if _, err := w.read(root); err != nil || wr.readTook <= 0 {
+		t.Fatalf("a read noted %s, %v", wr.readTook, err)
+	}
+}
