@@ -4,7 +4,9 @@ package cloud
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 	"time"
@@ -60,8 +62,34 @@ func (g GitHub) Administers(ctx context.Context, repo string) (bool, error) {
 }
 
 func (g GitHub) AddKey(ctx context.Context, repo, title, publicKey string) error {
-	_, err := g.gh(ctx, "repos/"+repo+"/keys", "-f", "title="+title, "-f", "key="+publicKey, "-F", "read_only=false")
+	out, err := g.gh(ctx, "repos/"+repo+"/keys", "-f", "title="+title, "-f", "key="+publicKey, "-F", "read_only=false")
+	if why := refusal(out); err != nil && why != "" {
+		return fmt.Errorf("%w: %s", err, why)
+	}
 	return err
+}
+
+// refusal returns the reasons in an answer of GitHub that turned a request down. gh prints only its headline as an error, such as "Validation Failed".
+func refusal(answer string) string {
+	var body struct {
+		Errors []json.RawMessage `json:"errors"`
+	}
+	if json.Unmarshal([]byte(answer), &body) != nil {
+		return ""
+	}
+	var why []string
+	for _, raw := range body.Errors {
+		var one struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(raw, &one) != nil {
+			_ = json.Unmarshal(raw, &one.Message) // some answers have plain texts
+		}
+		if one.Message != "" {
+			why = append(why, one.Message)
+		}
+	}
+	return strings.Join(why, "; ")
 }
 
 func (g GitHub) RemoveKey(ctx context.Context, repo, title string) error {
