@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"sync"
 	"time"
@@ -16,11 +15,13 @@ import (
 
 // Notify sends a fire-and-forget session message that has no correlated response.
 func (c *Client) Notify(ctx context.Context, msgType string, data any) error {
-	envBytes, err := encodeSessionFrame(msgType, "", data)
+	pb, envBytes, err := encodeSessionFramePooled(msgType, "", data)
 	if err != nil {
 		return err
 	}
-	return c.writeRaw(ctx, websocket.MessageText, envBytes)
+	err = c.writeRaw(ctx, websocket.MessageText, envBytes)
+	putPooledJSONBuf(pb)
+	return err
 }
 
 // --- Local speech models & voice session ---
@@ -280,7 +281,7 @@ func (c *Client) dropDictation(id string) {
 
 func (c *Client) dispatchDictationEvent(sm protocol.SessionMessage) {
 	var ev protocol.DictationStreamEvent
-	if json.Unmarshal(sm.Data, &ev) != nil {
+	if jsonUnmarshal(sm.Data, &ev) != nil {
 		return
 	}
 	c.mu.RLock()

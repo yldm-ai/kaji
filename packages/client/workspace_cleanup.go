@@ -2,7 +2,6 @@ package client
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -68,7 +67,7 @@ func (c *Client) ScanWorkspaceSpace(ctx context.Context, req protocol.WorkspaceS
 
 func (c *Client) dispatchSpaceProgress(sm protocol.SessionMessage) {
 	var ev protocol.WorkspaceSpaceProgress
-	if json.Unmarshal(sm.Data, &ev) != nil {
+	if jsonUnmarshal(sm.Data, &ev) != nil {
 		return
 	}
 	c.mu.RLock()

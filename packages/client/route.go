@@ -1,12 +1,15 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
 )
@@ -105,6 +108,61 @@ func failRoutes(routes []*RouteTransport, err error) {
 	}
 }
 
+// routeTextBytes marshals/unmarshals a JSON string directly to/from []byte
+// via encoding.TextAppender and jsontext.AppendUnquote, avoiding intermediate string
+// copies and double-allocations on escaped text frames.
+type routeTextBytes []byte
+
+func (b routeTextBytes) AppendText(dst []byte) ([]byte, error) {
+	return append(dst, b...), nil
+}
+
+func (b *routeTextBytes) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	val, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if val.Kind() == 'n' {
+		*b = nil
+		return nil
+	}
+	if val.Kind() != '"' {
+		return errors.New("expected JSON string")
+	}
+	if len(val) <= 2 {
+		*b = []byte{}
+		return nil
+	}
+	// Allocate len(val) capacity (not len(val)-2) so jsontext.AppendUnquote's
+	// internal slices.Grow never triggers a second allocation on escaped strings.
+	out := make([]byte, 0, len(val))
+	out, err = jsontext.AppendUnquote(out, val)
+	if err != nil {
+		if allow, _ := jsonv2.GetOption(dec.Options(), jsontext.AllowInvalidUTF8); allow {
+			// AppendUnquote still returns the decoded bytes with U+FFFD replacement on invalid UTF-8,
+			// but returns a SyntacticError for other syntax issues which ReadValue already rejected.
+			*b = out
+			return nil
+		}
+		return err
+	}
+	*b = out
+	return nil
+}
+
+type incomingRouteFrame struct {
+	RouteID string         `json:"routeId"`
+	Text    routeTextBytes `json:"text,omitempty"`
+	Binary  []byte         `json:"binary,omitempty"`
+	IsBin   bool           `json:"isBinary,omitempty"`
+}
+
+var incomingRouteFramePool = sync.Pool{
+	New: func() any {
+		return &incomingRouteFrame{}
+	},
+}
+
 func (c *Client) dispatchRoute(sm protocol.SessionMessage) {
 	if sm.Type == protocol.MsgHubRouteClosed {
 		var req protocol.HostRouteCloseRequest
@@ -124,19 +182,27 @@ func (c *Client) dispatchRoute(sm protocol.SessionMessage) {
 		}
 		return
 	}
-	var f protocol.HostRouteFrame
-	if jsonUnmarshal(sm.Data, &f) != nil {
+	f := incomingRouteFramePool.Get().(*incomingRouteFrame)
+	*f = incomingRouteFrame{}
+	if jsonUnmarshal(sm.Data, f) != nil {
+		*f = incomingRouteFrame{}
+		incomingRouteFramePool.Put(f)
 		return
 	}
+	routeID := f.RouteID
+	var fr routeFrame
+	if f.IsBin {
+		fr = routeFrame{typ: websocket.MessageBinary, data: f.Binary}
+	} else {
+		fr = routeFrame{typ: websocket.MessageText, data: []byte(f.Text)}
+	}
+	*f = incomingRouteFrame{}
+	incomingRouteFramePool.Put(f)
 	c.mu.RLock()
-	rt := c.routes[f.RouteID]
+	rt := c.routes[routeID]
 	c.mu.RUnlock()
 	if rt == nil {
 		return
-	}
-	fr := routeFrame{typ: websocket.MessageText, data: []byte(f.Text)}
-	if f.IsBin {
-		fr = routeFrame{typ: websocket.MessageBinary, data: f.Binary}
 	}
 	select {
 	case rt.in <- fr:
@@ -183,9 +249,16 @@ func (rt *RouteTransport) Read(ctx context.Context) (websocket.MessageType, []by
 	}
 }
 
+type outgoingRouteFrame struct {
+	RouteID string         `json:"routeId"`
+	Text    routeTextBytes `json:"text,omitempty"`
+	Binary  []byte         `json:"binary,omitempty"`
+	IsBin   bool           `json:"isBinary,omitempty"`
+}
+
 type outgoingRoutePayload struct {
-	Type string                  `json:"type"`
-	Data protocol.HostRouteFrame `json:"data"`
+	Type string             `json:"type"`
+	Data outgoingRouteFrame `json:"data"`
 }
 
 type outgoingRouteEnvelope struct {
@@ -193,21 +266,38 @@ type outgoingRouteEnvelope struct {
 	Payload outgoingRoutePayload  `json:"payload"`
 }
 
-func encodeRouteFrame(routeID string, typ websocket.MessageType, data []byte) ([]byte, error) {
-	env := outgoingRouteEnvelope{
-		Type: protocol.EnvelopeSession,
-		Payload: outgoingRoutePayload{
-			Type: protocol.MsgHubRouteFrame,
-			Data: protocol.HostRouteFrame{RouteID: routeID},
-		},
-	}
+func encodeRouteFramePooled(routeID string, typ websocket.MessageType, data []byte) (*pooledJSONBuf, []byte, error) {
+	pb := getPooledJSONBuf()
+	pb.routeEnv.Type = protocol.EnvelopeSession
+	pb.routeEnv.Payload.Type = protocol.MsgHubRouteFrame
 	if typ == websocket.MessageBinary {
-		env.Payload.Data.IsBin = true
-		env.Payload.Data.Binary = data
+		pb.routeEnv.Payload.Data = outgoingRouteFrame{
+			RouteID: routeID,
+			Binary:  data,
+			IsBin:   true,
+		}
 	} else {
-		env.Payload.Data.Text = string(data)
+		pb.routeEnv.Payload.Data = outgoingRouteFrame{
+			RouteID: routeID,
+			Text:    routeTextBytes(data),
+		}
 	}
-	return jsonMarshal(&env)
+	raw, err := pb.encode(&pb.routeEnv)
+	if err != nil {
+		putPooledJSONBuf(pb)
+		return nil, nil, err
+	}
+	return pb, raw, nil
+}
+
+func encodeRouteFrame(routeID string, typ websocket.MessageType, data []byte) ([]byte, error) {
+	pb, raw, err := encodeRouteFramePooled(routeID, typ, data)
+	if err != nil {
+		return nil, err
+	}
+	out := bytes.Clone(raw)
+	putPooledJSONBuf(pb)
+	return out, nil
 }
 
 func (rt *RouteTransport) Write(ctx context.Context, typ websocket.MessageType, data []byte) error {
@@ -218,11 +308,13 @@ func (rt *RouteTransport) Write(ctx context.Context, typ websocket.MessageType, 
 		return err
 	}
 	// Frames are fire-and-forget session messages (no request id); a failed write comes back as hub.route.closed.
-	envBytes, err := encodeRouteFrame(rt.routeID, typ, data)
+	pb, envBytes, err := encodeRouteFramePooled(rt.routeID, typ, data)
 	if err != nil {
 		return err
 	}
-	return rt.parent.writeRaw(ctx, websocket.MessageText, envBytes)
+	err = rt.parent.writeRaw(ctx, websocket.MessageText, envBytes)
+	putPooledJSONBuf(pb)
+	return err
 }
 
 func (rt *RouteTransport) Close(code websocket.StatusCode, reason string) error {

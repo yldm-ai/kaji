@@ -3,7 +3,6 @@ package client
 import (
 	"context"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -88,8 +87,8 @@ func (c *Client) OpenNetTunnel(ctx context.Context) (*NetTunnel, error) {
 	if err != nil {
 		return nil, err
 	}
-	payload, _ := json.Marshal(protocol.TunnelHelloPayload{Ticket: t.Ticket})
-	hello, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeTunnelHello, Payload: payload})
+	payload, _ := jsonMarshal(&protocol.TunnelHelloPayload{Ticket: t.Ticket})
+	hello, _ := jsonMarshal(&protocol.Envelope{Type: protocol.EnvelopeTunnelHello, Payload: payload})
 	if err := transport.Write(ctx, websocket.MessageText, hello); err != nil {
 		_ = transport.Close(websocket.StatusInternalError, "tunnel hello failed")
 		return nil, err

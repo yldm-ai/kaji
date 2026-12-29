@@ -10,7 +10,6 @@ package uilink
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +22,17 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
+)
+
+var (
+	uiJSONMarshalOpts   = jsonv1.DefaultOptionsV1()
+	uiJSONUnmarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsonv1.ReportErrorsWithLegacySemantics(false),
+	)
 )
 
 // DirectEnv marks a kaji command that the app runs, which must not ask the app again.
@@ -171,7 +181,7 @@ func handler(app App) http.Handler {
 	})
 	mux.HandleFunc("POST /command", func(w http.ResponseWriter, r *http.Request) {
 		var c Command
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest)).Decode(&c); err != nil {
+		if err := jsonv2.UnmarshalRead(http.MaxBytesReader(w, r.Body, maxRequest), &c, uiJSONUnmarshalOpts); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -187,7 +197,7 @@ func handler(app App) http.Handler {
 
 func answer(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(v)
+	_ = jsonv2.MarshalWrite(w, v, uiJSONMarshalOpts)
 }
 
 // Client asks the app with one process ID.
@@ -244,7 +254,7 @@ func (c *Client) Windows(ctx context.Context) ([]int, error) {
 		return nil, err
 	}
 	var out []int
-	return out, json.Unmarshal(data, &out)
+	return out, jsonv2.Unmarshal(data, &out, uiJSONUnmarshalOpts)
 }
 
 // Screenshot returns a PNG of a window.
@@ -259,12 +269,12 @@ func (c *Client) Tree(ctx context.Context, window int, values bool) ([]Element, 
 		return nil, err
 	}
 	var out []Element
-	return out, json.Unmarshal(data, &out)
+	return out, jsonv2.Unmarshal(data, &out, uiJSONUnmarshalOpts)
 }
 
 // Run has the app run a command.
 func (c *Client) Run(ctx context.Context, cmd Command) (Result, error) {
-	body, err := json.Marshal(cmd)
+	body, err := jsonv2.Marshal(&cmd, uiJSONMarshalOpts)
 	if err != nil {
 		return Result{}, err
 	}
@@ -273,5 +283,5 @@ func (c *Client) Run(ctx context.Context, cmd Command) (Result, error) {
 	if err != nil {
 		return res, err
 	}
-	return res, json.Unmarshal(data, &res)
+	return res, jsonv2.Unmarshal(data, &res, uiJSONUnmarshalOpts)
 }

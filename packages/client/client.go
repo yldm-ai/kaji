@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -117,6 +118,287 @@ func jsonMarshal(v any) ([]byte, error) {
 
 func jsonUnmarshal(data []byte, v any) error {
 	return jsonv2.Unmarshal(data, v, jsonUnmarshalOpts)
+}
+
+type pooledJSONBuf struct {
+	buf        bytes.Buffer
+	enc        *jsontext.Encoder
+	sessionEnv outgoingSessionEnvelope
+	rpcEnv     outgoingRPCSessionEnvelope
+	routeEnv   outgoingRouteEnvelope
+}
+
+var jsonEncPool = sync.Pool{
+	New: func() any {
+		p := &pooledJSONBuf{}
+		p.buf.Grow(1024)
+		p.enc = jsontext.NewEncoder(&p.buf, jsonMarshalOpts)
+		return p
+	},
+}
+
+func getPooledJSONBuf() *pooledJSONBuf {
+	return jsonEncPool.Get().(*pooledJSONBuf)
+}
+
+func (pb *pooledJSONBuf) encode(v any) ([]byte, error) {
+	pb.buf.Reset()
+	pb.enc.Reset(&pb.buf, jsonMarshalOpts)
+	if err := jsonv2.MarshalEncode(pb.enc, v); err != nil {
+		return nil, err
+	}
+	raw := pb.buf.Bytes()
+	if len(raw) > 0 && raw[len(raw)-1] == '\n' {
+		raw = raw[:len(raw)-1]
+	}
+	return raw, nil
+}
+
+func putPooledJSONBuf(pb *pooledJSONBuf) {
+	if pb == nil {
+		return
+	}
+	pb.sessionEnv.Payload.Data = nil
+	pb.rpcEnv.Payload.Data = nil
+	pb.routeEnv.Payload.Data = outgoingRouteFrame{}
+	if pb.buf.Cap() > 256*1024 {
+		return
+	}
+	jsonEncPool.Put(pb)
+}
+
+type eventScratch struct {
+	sessionDeleted struct {
+		SessionID string `json:"sessionId"`
+	}
+	fileUpdate     protocol.FileUpdatePayload
+	terminalUpdate protocol.TerminalInfo
+	checkoutStatus protocol.CheckoutStatusEvent
+	workspace      protocol.Workspace
+	sessionSnap    protocol.SessionSnapshot
+	streamEv       protocol.SessionStreamEvent
+	project        protocol.Project
+	label          protocol.WorkspaceLabel
+}
+
+var eventScratchPool = sync.Pool{
+	New: func() any {
+		return &eventScratch{}
+	},
+}
+
+// readLoopDecoder decodes incoming session envelopes in a single jsontext.Decoder pass,
+// decoding SessionStreamEvent payloads inline without double-scanning payload.data.
+type readLoopDecoder struct {
+	hasStreamHandler bool
+	envType          protocol.EnvelopeType
+	timestamp        int64
+	sm               protocol.SessionMessage
+	streamEv         protocol.SessionStreamEvent
+	decodedStream    bool
+	rpcID            uint64
+	hasRPCID         bool
+}
+
+func readJSONOptionalString(dec *jsontext.Decoder) (string, error) {
+	if dec.PeekKind() == 'n' {
+		_, err := dec.ReadToken()
+		return "", err
+	}
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return "", err
+	}
+	if tok.Kind() != '"' {
+		return "", errors.New("expected JSON string")
+	}
+	return tok.String(), nil
+}
+
+func (d *readLoopDecoder) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	if d.decodedStream {
+		d.streamEv = protocol.SessionStreamEvent{}
+		d.decodedStream = false
+	}
+	d.envType = ""
+	d.timestamp = 0
+	d.sm = protocol.SessionMessage{}
+	d.rpcID = 0
+	d.hasRPCID = false
+
+	if dec.PeekKind() == 'n' {
+		_, err := dec.ReadToken()
+		return err
+	}
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return err
+	}
+	if tok.Kind() != '{' {
+		return errors.New("expected JSON object")
+	}
+	for dec.PeekKind() != '}' {
+		kTok, err := dec.ReadToken()
+		if err != nil {
+			return err
+		}
+		key := kTok.String()
+		switch {
+		case key == "type" || strings.EqualFold(key, "type"):
+			if dec.PeekKind() == 'n' {
+				if _, err := dec.ReadToken(); err != nil {
+					return err
+				}
+				continue
+			}
+			vTok, err := dec.ReadToken()
+			if err != nil {
+				return err
+			}
+			if vTok.Kind() != '"' {
+				return errors.New("expected string for envelope type")
+			}
+			switch vTok.String() {
+			case string(protocol.EnvelopeSession):
+				d.envType = protocol.EnvelopeSession
+			case string(protocol.EnvelopePong):
+				d.envType = protocol.EnvelopePong
+			default:
+				d.envType = protocol.EnvelopeType(vTok.String())
+			}
+		case key == "payload" || strings.EqualFold(key, "payload"):
+			if err := d.decodePayload(dec); err != nil {
+				return err
+			}
+		case key == "timestamp" || strings.EqualFold(key, "timestamp"):
+			if err := jsonv2.UnmarshalDecode(dec, &d.timestamp); err != nil {
+				return err
+			}
+		default:
+			if err := dec.SkipValue(); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = dec.ReadToken()
+	return err
+}
+
+func (d *readLoopDecoder) decodePayload(dec *jsontext.Decoder) error {
+	if dec.PeekKind() == 'n' {
+		_, err := dec.ReadToken()
+		return err
+	}
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return err
+	}
+	if tok.Kind() != '{' {
+		return errors.New("expected JSON object for payload")
+	}
+	for dec.PeekKind() != '}' {
+		kTok, err := dec.ReadToken()
+		if err != nil {
+			return err
+		}
+		key := kTok.String()
+		switch {
+		case key == "type" || strings.EqualFold(key, "type"):
+			if dec.PeekKind() == 'n' {
+				if _, err := dec.ReadToken(); err != nil {
+					return err
+				}
+				continue
+			}
+			vTok, err := dec.ReadToken()
+			if err != nil {
+				return err
+			}
+			if vTok.Kind() != '"' {
+				return errors.New("expected string for payload type")
+			}
+			if vTok.String() == protocol.MsgSessionStreamEvent {
+				d.sm.Type = protocol.MsgSessionStreamEvent
+			} else {
+				d.sm.Type = vTok.String()
+			}
+		case key == "requestId" || strings.EqualFold(key, "requestId"):
+			s, err := readJSONOptionalString(dec)
+			if err != nil {
+				return err
+			}
+			d.sm.RequestID = s
+			if id, parsed := parseRPCRequestID(s); parsed {
+				d.rpcID, d.hasRPCID = id, true
+			} else {
+				d.rpcID, d.hasRPCID = 0, false
+			}
+		case key == "subscriptionId" || strings.EqualFold(key, "subscriptionId"):
+			s, err := readJSONOptionalString(dec)
+			if err != nil {
+				return err
+			}
+			d.sm.SubscriptionID = s
+		case key == "subscribe" || strings.EqualFold(key, "subscribe"):
+			if dec.PeekKind() == 'n' {
+				if _, err := dec.ReadToken(); err != nil {
+					return err
+				}
+				continue
+			}
+			vTok, err := dec.ReadToken()
+			if err != nil {
+				return err
+			}
+			k := vTok.Kind()
+			if k != 't' && k != 'f' {
+				return errors.New("expected bool for subscribe")
+			}
+			d.sm.Subscribe = vTok.Bool()
+		case key == "error" || strings.EqualFold(key, "error"):
+			s, err := readJSONOptionalString(dec)
+			if err != nil {
+				return err
+			}
+			d.sm.Error = s
+		case key == "code" || strings.EqualFold(key, "code"):
+			s, err := readJSONOptionalString(dec)
+			if err != nil {
+				return err
+			}
+			d.sm.Code = s
+		case key == "data" || strings.EqualFold(key, "data"):
+			if d.sm.Type == protocol.MsgSessionStreamEvent && !d.hasRPCID && d.sm.RequestID == "" {
+				if d.hasStreamHandler {
+					if d.decodedStream {
+						d.streamEv = protocol.SessionStreamEvent{}
+					}
+					if err := jsonv2.UnmarshalDecode(dec, &d.streamEv); err != nil {
+						d.streamEv = protocol.SessionStreamEvent{}
+						return err
+					}
+					d.decodedStream = true
+					d.sm.Data = nil
+				} else {
+					if err := dec.SkipValue(); err != nil {
+						return err
+					}
+				}
+				continue
+			}
+			val, err := dec.ReadValue()
+			if err != nil {
+				return err
+			}
+			d.sm.Data = json.RawMessage(val)
+		default:
+			if err := dec.SkipValue(); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = dec.ReadToken()
+	return err
 }
 
 // noCopyRaw captures raw JSON bytes by sub-slicing the input buffer without allocating a copy.
@@ -233,10 +515,9 @@ func normalizeSessionData(data any) any {
 	return data
 }
 
-// encodeSessionFrame encodes Envelope{Type: "session", Payload: SessionMessage{Type, RequestID, Data}}
-// in a single pass via go-json-experiment/json.
-func encodeSessionFrame(msgType, reqID string, data any) ([]byte, error) {
-	env := outgoingSessionEnvelope{
+func encodeSessionFramePooled(msgType, reqID string, data any) (*pooledJSONBuf, []byte, error) {
+	pb := getPooledJSONBuf()
+	pb.sessionEnv = outgoingSessionEnvelope{
 		Type: protocol.EnvelopeSession,
 		Payload: outgoingSessionPayload{
 			Type:      msgType,
@@ -244,12 +525,29 @@ func encodeSessionFrame(msgType, reqID string, data any) ([]byte, error) {
 			Data:      normalizeSessionData(data),
 		},
 	}
-	return jsonMarshal(&env)
+	raw, err := pb.encode(&pb.sessionEnv)
+	if err != nil {
+		putPooledJSONBuf(pb)
+		return nil, nil, err
+	}
+	return pb, raw, nil
 }
 
-// encodeSessionFrameID encodes a correlated RPC request frame using a numeric rpc-<base36> ID without string allocation.
-func encodeSessionFrameID(msgType string, reqID uint64, data any) ([]byte, error) {
-	env := outgoingRPCSessionEnvelope{
+// encodeSessionFrame encodes Envelope{Type: "session", Payload: SessionMessage{Type, RequestID, Data}}
+// in a single pass via go-json-experiment/json.
+func encodeSessionFrame(msgType, reqID string, data any) ([]byte, error) {
+	pb, raw, err := encodeSessionFramePooled(msgType, reqID, data)
+	if err != nil {
+		return nil, err
+	}
+	out := bytes.Clone(raw)
+	putPooledJSONBuf(pb)
+	return out, nil
+}
+
+func encodeSessionFrameIDPooled(msgType string, reqID uint64, data any) (*pooledJSONBuf, []byte, error) {
+	pb := getPooledJSONBuf()
+	pb.rpcEnv = outgoingRPCSessionEnvelope{
 		Type: protocol.EnvelopeSession,
 		Payload: outgoingRPCSessionPayload{
 			Type:      msgType,
@@ -257,7 +555,23 @@ func encodeSessionFrameID(msgType string, reqID uint64, data any) ([]byte, error
 			Data:      normalizeSessionData(data),
 		},
 	}
-	return jsonMarshal(&env)
+	raw, err := pb.encode(&pb.rpcEnv)
+	if err != nil {
+		putPooledJSONBuf(pb)
+		return nil, nil, err
+	}
+	return pb, raw, nil
+}
+
+// encodeSessionFrameID encodes a correlated RPC request frame using a numeric rpc-<base36> ID without string allocation.
+func encodeSessionFrameID(msgType string, reqID uint64, data any) ([]byte, error) {
+	pb, raw, err := encodeSessionFrameIDPooled(msgType, reqID, data)
+	if err != nil {
+		return nil, err
+	}
+	out := bytes.Clone(raw)
+	putPooledJSONBuf(pb)
+	return out, nil
 }
 
 // Idle reports whether no call waits for an answer.
@@ -296,6 +610,7 @@ type Client struct {
 	rpcTimers       []*time.Timer
 	nextReqID       atomic.Uint64
 	termSlots       map[uint8]*TerminalConn
+	termSlotFast    [256]atomic.Pointer[TerminalConn]
 	fileStreams     map[uint32]*pendingFileStream
 	rdStreams       map[uint32]*RemoteDesktopStream
 	nextStreamID    atomic.Uint32
@@ -467,8 +782,9 @@ func (c *Client) Close() error {
 	transport := c.transport
 	cancel := c.cancel
 	terms := make([]*TerminalConn, 0, len(c.termSlots))
-	for _, tc := range c.termSlots {
+	for slot, tc := range c.termSlots {
 		terms = append(terms, tc)
+		c.termSlotFast[slot].Store(nil)
 	}
 	c.termSlots = make(map[uint8]*TerminalConn)
 	c.pendingMu.Lock()
@@ -580,7 +896,7 @@ func (c *Client) pingLoop(ctx context.Context, live *liveness) {
 
 func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *liveness, infoCh chan<- protocol.ServerInfoPayload, errCh chan<- error) {
 	gotInfo := false
-	var streamEv protocol.SessionStreamEvent
+	var dec readLoopDecoder
 	readCtx := relay.WithReadProgress(ctx, live.heard)
 	for {
 		live.setReading(true)
@@ -601,8 +917,9 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 				c.activeTransport.Store(nil)
 			}
 			terms := make([]*TerminalConn, 0, len(c.termSlots))
-			for _, tc := range c.termSlots {
+			for slot, tc := range c.termSlots {
 				terms = append(terms, tc)
+				c.termSlotFast[slot].Store(nil)
 			}
 			c.termSlots = make(map[uint8]*TerminalConn)
 			c.pendingMu.Lock()
@@ -638,39 +955,45 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 			continue
 		}
 		if gotInfo {
-			sm, rpcID, hasRPCID, isSession, ok := decodeIncomingSessionEnvelope(data)
-			if !ok {
+			dec.hasStreamHandler = c.handlers.OnStreamEvent != nil
+			if jsonUnmarshal(data, &dec) != nil {
 				continue
 			}
-			if !isSession {
-				live.answeredBy(data)
+			if dec.envType != protocol.EnvelopeSession {
+				if dec.envType == protocol.EnvelopePong {
+					live.answered(dec.timestamp)
+				}
 				continue
 			}
-			if hasRPCID {
+			if dec.hasRPCID {
 				c.pendingMu.Lock()
-				p, found := c.pending[rpcID]
+				p, found := c.pending[dec.rpcID]
 				if found {
-					delete(c.pending, rpcID)
+					delete(c.pending, dec.rpcID)
 				}
 				c.pendingMu.Unlock()
 				if found {
-					p.deliver(sm)
+					p.deliver(dec.sm)
 					continue
 				}
 			}
-			if sm.Type == protocol.MsgSessionStreamEvent {
-				if c.handlers.OnStreamEvent != nil {
-					if jsonUnmarshal(sm.Data, &streamEv) == nil {
-						ev := streamEv
-						streamEv = protocol.SessionStreamEvent{}
+			if dec.sm.Type == protocol.MsgSessionStreamEvent {
+				if dec.decodedStream {
+					ev := dec.streamEv
+					dec.streamEv = protocol.SessionStreamEvent{}
+					c.handlers.OnStreamEvent(ev)
+				} else if c.handlers.OnStreamEvent != nil && len(dec.sm.Data) > 0 {
+					if jsonUnmarshal(dec.sm.Data, &dec.streamEv) == nil {
+						ev := dec.streamEv
+						dec.streamEv = protocol.SessionStreamEvent{}
 						c.handlers.OnStreamEvent(ev)
 					} else {
-						streamEv = protocol.SessionStreamEvent{}
+						dec.streamEv = protocol.SessionStreamEvent{}
 					}
 				}
 				continue
 			}
-			c.dispatchEvent(sm)
+			c.dispatchEvent(dec.sm)
 			continue
 		}
 		var env protocol.Envelope
@@ -758,9 +1081,12 @@ func (c *Client) dispatchBinary(raw []byte) {
 	slot := raw[1]
 	if op == protocol.TerminalOpOutput || op == protocol.TerminalOpReplayData {
 		payload := raw[2:len(raw):len(raw)]
-		c.mu.RLock()
-		tc := c.termSlots[slot]
-		c.mu.RUnlock()
+		tc := c.termSlotFast[slot].Load()
+		if tc == nil {
+			c.mu.RLock()
+			tc = c.termSlots[slot]
+			c.mu.RUnlock()
+		}
 		if tc != nil {
 			tc.push(payload)
 		}
@@ -775,52 +1101,78 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 		c.dispatchRoute(sm)
 	case protocol.MsgProjectUpdateEvent:
 		if c.handlers.OnProjectUpdate != nil {
-			var p protocol.Project
-			if jsonUnmarshal(sm.Data, &p) == nil {
+			s := eventScratchPool.Get().(*eventScratch)
+			err := jsonUnmarshal(sm.Data, &s.project)
+			p := s.project
+			s.project = protocol.Project{}
+			eventScratchPool.Put(s)
+			if err == nil {
 				c.handlers.OnProjectUpdate(p)
 			}
 		}
 	case protocol.MsgWorkspaceUpdateEvent:
 		if c.handlers.OnWorkspaceUpdate != nil {
-			var w protocol.Workspace
-			if jsonUnmarshal(sm.Data, &w) == nil {
+			s := eventScratchPool.Get().(*eventScratch)
+			err := jsonUnmarshal(sm.Data, &s.workspace)
+			w := s.workspace
+			s.workspace = protocol.Workspace{}
+			eventScratchPool.Put(s)
+			if err == nil {
 				c.handlers.OnWorkspaceUpdate(w)
 			}
 		}
 	case protocol.MsgLabelUpdateEvent:
 		if c.handlers.OnLabelUpdate != nil {
-			var l protocol.WorkspaceLabel
-			if jsonUnmarshal(sm.Data, &l) == nil {
+			s := eventScratchPool.Get().(*eventScratch)
+			err := jsonUnmarshal(sm.Data, &s.label)
+			l := s.label
+			s.label = protocol.WorkspaceLabel{}
+			eventScratchPool.Put(s)
+			if err == nil {
 				c.handlers.OnLabelUpdate(l)
 			}
 		}
 	case protocol.MsgSessionUpdateEvent:
 		if c.handlers.OnSessionUpdate != nil {
-			var a protocol.SessionSnapshot
-			if jsonUnmarshal(sm.Data, &a) == nil {
+			s := eventScratchPool.Get().(*eventScratch)
+			err := jsonUnmarshal(sm.Data, &s.sessionSnap)
+			a := s.sessionSnap
+			s.sessionSnap = protocol.SessionSnapshot{}
+			eventScratchPool.Put(s)
+			if err == nil {
 				c.handlers.OnSessionUpdate(a)
 			}
 		}
 	case protocol.MsgSessionDeletedEvent:
 		if c.handlers.OnSessionDeleted != nil {
-			var m struct {
-				SessionID string `json:"sessionId"`
-			}
-			if jsonUnmarshal(sm.Data, &m) == nil {
-				c.handlers.OnSessionDeleted(m.SessionID)
+			s := eventScratchPool.Get().(*eventScratch)
+			err := jsonUnmarshal(sm.Data, &s.sessionDeleted)
+			id := s.sessionDeleted.SessionID
+			s.sessionDeleted.SessionID = ""
+			eventScratchPool.Put(s)
+			if err == nil {
+				c.handlers.OnSessionDeleted(id)
 			}
 		}
 	case protocol.MsgSessionStreamEvent:
 		if c.handlers.OnStreamEvent != nil {
-			var ev protocol.SessionStreamEvent
-			if jsonUnmarshal(sm.Data, &ev) == nil {
+			s := eventScratchPool.Get().(*eventScratch)
+			err := jsonUnmarshal(sm.Data, &s.streamEv)
+			ev := s.streamEv
+			s.streamEv = protocol.SessionStreamEvent{}
+			eventScratchPool.Put(s)
+			if err == nil {
 				c.handlers.OnStreamEvent(ev)
 			}
 		}
 	case protocol.MsgTerminalUpdateEvent:
 		if c.handlers.OnTerminalUpdate != nil {
-			var ti protocol.TerminalInfo
-			if jsonUnmarshal(sm.Data, &ti) == nil {
+			s := eventScratchPool.Get().(*eventScratch)
+			err := jsonUnmarshal(sm.Data, &s.terminalUpdate)
+			ti := s.terminalUpdate
+			s.terminalUpdate = protocol.TerminalInfo{}
+			eventScratchPool.Put(s)
+			if err == nil {
 				c.handlers.OnTerminalUpdate(ti)
 			}
 		}
@@ -840,9 +1192,13 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 		}
 	case protocol.MsgCheckoutStatusEvent:
 		if c.handlers.OnCheckoutStatus != nil {
-			var ev protocol.CheckoutStatusEvent
-			if jsonUnmarshal(sm.Data, &ev) == nil {
-				c.handlers.OnCheckoutStatus(ev.Cwd, ev.Status)
+			s := eventScratchPool.Get().(*eventScratch)
+			err := jsonUnmarshal(sm.Data, &s.checkoutStatus)
+			cwd, st := s.checkoutStatus.Cwd, s.checkoutStatus.Status
+			s.checkoutStatus = protocol.CheckoutStatusEvent{}
+			eventScratchPool.Put(s)
+			if err == nil {
+				c.handlers.OnCheckoutStatus(cwd, st)
 			}
 		}
 	case protocol.MsgWorkflowUpdateEvent:
@@ -907,8 +1263,12 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 		}
 	case protocol.MsgFileUpdateEvent:
 		if c.handlers.OnFileUpdate != nil {
-			var ev protocol.FileUpdatePayload
-			if jsonUnmarshal(sm.Data, &ev) == nil {
+			s := eventScratchPool.Get().(*eventScratch)
+			err := jsonUnmarshal(sm.Data, &s.fileUpdate)
+			ev := s.fileUpdate
+			s.fileUpdate = protocol.FileUpdatePayload{}
+			eventScratchPool.Put(s)
+			if err == nil {
 				c.handlers.OnFileUpdate(ev)
 			}
 		}
@@ -1004,14 +1364,26 @@ func (c *Client) roundTrip(ctx context.Context, msgType string, req any) (protoc
 	return c.roundTripThen(ctx, msgType, req, nil)
 }
 
+func (c *Client) putRPCTimer(t *time.Timer) {
+	if t == nil {
+		return
+	}
+	c.pendingMu.Lock()
+	if len(c.rpcTimers) < 16 {
+		c.rpcTimers = append(c.rpcTimers, t)
+	}
+	c.pendingMu.Unlock()
+}
+
 // roundTripThen is roundTrip with a function that takes the reply on the read loop, for replies that belong in order with the frames around them. It must not wait.
 func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onReply func(protocol.SessionMessage)) (protocol.SessionMessage, error) {
 	_, hasDeadline := ctx.Deadline()
 	reqID := c.nextReqID.Add(1)
-	envBytes, err := encodeSessionFrameID(msgType, reqID, req)
+	pb, envBytes, err := encodeSessionFrameIDPooled(msgType, reqID, req)
 	if err != nil {
 		return protocol.SessionMessage{}, err
 	}
+	defer putPooledJSONBuf(pb)
 
 	p, _ := c.idleRPCs.Get().(*pendingRPC)
 	if p == nil {
@@ -1029,17 +1401,6 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 	}
 	c.pendingMu.Unlock()
 
-	putTimer := func(t *time.Timer) {
-		if t == nil {
-			return
-		}
-		c.pendingMu.Lock()
-		if len(c.rpcTimers) < 16 {
-			c.rpcTimers = append(c.rpcTimers, t)
-		}
-		c.pendingMu.Unlock()
-	}
-
 	if err := c.writeRaw(ctx, websocket.MessageText, envBytes); err != nil {
 		c.pendingMu.Lock()
 		_, stillPending := c.pending[reqID]
@@ -1049,7 +1410,7 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 			p.onReply = nil
 			c.idleRPCs.Put(p)
 		}
-		putTimer(timer)
+		c.putRPCTimer(timer)
 		// A request that is too large was refused here, and would be again over a new connection.
 		if ctx.Err() != nil || errors.As(err, new(tooLargeError)) {
 			return protocol.SessionMessage{}, err
@@ -1083,7 +1444,7 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 	select {
 	case resp, ok := <-p.ch:
 		timer.Stop()
-		putTimer(timer)
+		c.putRPCTimer(timer)
 		if !ok {
 			return protocol.SessionMessage{}, ErrConnectionLost
 		}
@@ -1095,12 +1456,12 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 		return resp, nil
 	case <-timer.C:
 		c.stopWaiting(reqID, p)
-		putTimer(timer)
+		c.putRPCTimer(timer)
 		return protocol.SessionMessage{}, context.DeadlineExceeded
 	case <-ctx.Done():
 		timer.Stop()
 		c.stopWaiting(reqID, p)
-		putTimer(timer)
+		c.putRPCTimer(timer)
 		return protocol.SessionMessage{}, ctx.Err()
 	}
 }
@@ -1321,7 +1682,7 @@ func (c *Client) WaitForQueuedMessage(ctx context.Context, sessionID, messageID 
 
 func (c *Client) FetchTimeline(ctx context.Context, req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {
 	var out protocol.FetchTimelineResponse
-	return out, c.Call(ctx, protocol.MsgFetchTimelineReq, req, &out)
+	return out, c.Call(ctx, protocol.MsgFetchTimelineReq, &req, &out)
 }
 
 func (c *Client) ResolvePermission(ctx context.Context, req protocol.PermissionResponseRequest) error {
@@ -1510,6 +1871,7 @@ type TerminalConn struct {
 	cond *sync.Cond // the queue, behind or closed changed
 	// queue is the output that was not read yet, of queued bytes. A reader that falls behind by more than terminalReadBacklog loses it and gets the screen again.
 	queue  [][]byte
+	head   int
 	queued int
 	behind bool
 	closed bool
@@ -1546,6 +1908,7 @@ func (t *TerminalConn) attached(sm protocol.SessionMessage) {
 	if !t.closed {
 		t.Info = info
 		t.client.termSlots[info.Slot] = t
+		t.client.termSlotFast[info.Slot].Store(t)
 	}
 }
 
@@ -1556,7 +1919,9 @@ func (t *TerminalConn) attachedAgain(sm protocol.SessionMessage) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.queue, t.queued, t.behind = [][]byte{[]byte(terminalReset)}, len(terminalReset), false
+	clear(t.queue[t.head:])
+	t.queue = append(t.queue[:0], []byte(terminalReset))
+	t.head, t.queued, t.behind = 0, len(terminalReset), false
 }
 
 // push queues output for the reader without waiting for it, as it runs on the connection's read loop.
@@ -1567,7 +1932,8 @@ func (t *TerminalConn) push(data []byte) {
 		return
 	}
 	if t.queued+len(data) > terminalReadBacklog {
-		t.queue, t.queued, t.behind = nil, 0, true
+		clear(t.queue[t.head:])
+		t.queue, t.head, t.queued, t.behind = t.queue[:0], 0, 0, true
 	} else {
 		t.queue = append(t.queue, data)
 		t.queued += len(data)
@@ -1579,13 +1945,24 @@ func (t *TerminalConn) push(data []byte) {
 func (t *TerminalConn) next() (data []byte, ok bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for len(t.queue) == 0 && !t.behind && !t.closed {
+	for t.head == len(t.queue) && !t.behind && !t.closed {
 		t.cond.Wait()
 	}
 	if t.closed || t.behind {
 		return nil, !t.closed
 	}
-	data, t.queue = t.queue[0], t.queue[1:]
+	data = t.queue[t.head]
+	t.queue[t.head] = nil
+	t.head++
+	if t.head == len(t.queue) {
+		t.queue = t.queue[:0]
+		t.head = 0
+	} else if t.head > 64 && t.head*2 >= len(t.queue) {
+		n := copy(t.queue, t.queue[t.head:])
+		clear(t.queue[n:])
+		t.queue = t.queue[:n]
+		t.head = 0
+	}
 	t.queued -= len(data)
 	return data, true
 }
@@ -1916,6 +2293,7 @@ func (t *TerminalConn) Close() error {
 	t.client.mu.Lock()
 	if cur, ok := t.client.termSlots[t.Info.Slot]; ok && cur == t {
 		delete(t.client.termSlots, t.Info.Slot)
+		t.client.termSlotFast[t.Info.Slot].Store(nil)
 	}
 	t.closeLocal()
 	t.client.mu.Unlock()

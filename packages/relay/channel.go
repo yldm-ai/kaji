@@ -166,12 +166,26 @@ func EncodePairingURL(offer protocol.PairingOffer) (string, error) {
 	if offer.Version == 0 {
 		offer.Version = 1
 	}
-	raw, err := json.Marshal(offer)
+	raw, err := json.Marshal(&offer)
 	if err != nil {
 		return "", err
 	}
 	// RawURLEncoding only emits [A-Za-z0-9_-], which never requires URL query escaping.
-	return "kaji://pair?offer=" + base64.RawURLEncoding.EncodeToString(raw), nil
+	const prefix = "kaji://pair?offer="
+	n := base64.RawURLEncoding.EncodedLen(len(raw))
+	var sb strings.Builder
+	sb.Grow(len(prefix) + n)
+	sb.WriteString(prefix)
+	var stack [1024]byte
+	if n <= len(stack) {
+		base64.RawURLEncoding.Encode(stack[:n], raw)
+		sb.Write(stack[:n])
+	} else {
+		dst := make([]byte, n)
+		base64.RawURLEncoding.Encode(dst, raw)
+		sb.Write(dst)
+	}
+	return sb.String(), nil
 }
 
 // DecodePairingURL parses a kaji://pair?... or paseo://pair?... pairing link or raw JSON offer.
@@ -187,25 +201,43 @@ func DecodePairingURL(input string) (protocol.PairingOffer, error) {
 		}
 		return offer, nil
 	}
-	u, err := url.Parse(input)
-	if err != nil {
-		return protocol.PairingOffer{}, fmt.Errorf("parse pairing URL: %w", err)
-	}
-	if u.Scheme != "kaji" && u.Scheme != "paseo" && u.Scheme != "https" {
-		return protocol.PairingOffer{}, fmt.Errorf("unsupported pairing scheme %q", u.Scheme)
-	}
-	encoded := u.Query().Get("offer")
-	if encoded == "" && strings.HasPrefix(u.Fragment, "offer=") {
-		encoded = strings.TrimPrefix(u.Fragment, "offer=")
+	var encoded string
+	if rest, ok := strings.CutPrefix(input, "kaji://pair?offer="); ok && !strings.ContainsAny(rest, "&#%+") {
+		encoded = rest
+	} else if rest, ok := strings.CutPrefix(input, "paseo://pair?offer="); ok && !strings.ContainsAny(rest, "&#%+") {
+		encoded = rest
+	} else {
+		u, err := url.Parse(input)
+		if err != nil {
+			return protocol.PairingOffer{}, fmt.Errorf("parse pairing URL: %w", err)
+		}
+		if u.Scheme != "kaji" && u.Scheme != "paseo" && u.Scheme != "https" {
+			return protocol.PairingOffer{}, fmt.Errorf("unsupported pairing scheme %q", u.Scheme)
+		}
+		encoded = u.Query().Get("offer")
+		if encoded == "" && strings.HasPrefix(u.Fragment, "offer=") {
+			encoded = strings.TrimPrefix(u.Fragment, "offer=")
+		}
 	}
 	if encoded == "" {
 		return protocol.PairingOffer{}, errors.New("missing offer query parameter")
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(encoded)
-	if err != nil {
-		raw, err = base64.StdEncoding.DecodeString(encoded)
+	var raw []byte
+	var srcStack, decStack [1024]byte
+	if len(encoded) <= len(srcStack) && base64.RawURLEncoding.DecodedLen(len(encoded)) <= len(decStack) {
+		nSrc := copy(srcStack[:], encoded)
+		if n, err := base64.RawURLEncoding.Decode(decStack[:], srcStack[:nSrc]); err == nil {
+			raw = decStack[:n]
+		}
+	}
+	if raw == nil {
+		var err error
+		raw, err = base64.RawURLEncoding.DecodeString(encoded)
 		if err != nil {
-			return protocol.PairingOffer{}, fmt.Errorf("decode pairing offer: %w", err)
+			raw, err = base64.StdEncoding.DecodeString(encoded)
+			if err != nil {
+				return protocol.PairingOffer{}, fmt.Errorf("decode pairing offer: %w", err)
+			}
 		}
 	}
 	var decoded struct {

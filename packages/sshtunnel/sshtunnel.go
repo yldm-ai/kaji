@@ -104,10 +104,62 @@ func (t Target) connectOptions(timeoutSeconds string) []string {
 	return t.appendConnectOptions(nil, timeoutSeconds, 0)
 }
 
+var connectTimeoutOpts = [...]string{
+	"",
+	"ConnectTimeout=1",
+	"ConnectTimeout=2",
+	"ConnectTimeout=3",
+	"ConnectTimeout=4",
+	"ConnectTimeout=5",
+	"ConnectTimeout=6",
+	"ConnectTimeout=7",
+	"ConnectTimeout=8",
+	"ConnectTimeout=9",
+	"ConnectTimeout=10",
+}
+
+func connectTimeoutOption(timeoutSeconds string) string {
+	switch timeoutSeconds {
+	case "1":
+		return connectTimeoutOpts[1]
+	case "2":
+		return connectTimeoutOpts[2]
+	case "3":
+		return connectTimeoutOpts[3]
+	case "4":
+		return connectTimeoutOpts[4]
+	case "5":
+		return connectTimeoutOpts[5]
+	case "6":
+		return connectTimeoutOpts[6]
+	case "7":
+		return connectTimeoutOpts[7]
+	case "8":
+		return connectTimeoutOpts[8]
+	case "9":
+		return connectTimeoutOpts[9]
+	case "10":
+		return connectTimeoutOpts[10]
+	default:
+		return "ConnectTimeout=" + timeoutSeconds
+	}
+}
+
+func quotedKeyOption(prefix, path string) string {
+	slashed := filepath.ToSlash(path)
+	var b strings.Builder
+	b.Grow(len(prefix) + len(slashed) + 2)
+	b.WriteString(prefix)
+	b.WriteByte('"')
+	b.WriteString(slashed)
+	b.WriteByte('"')
+	return b.String()
+}
+
 func (t Target) appendConnectOptions(opts []string, timeoutSeconds string, extraCap int) []string {
-	hostKeys := "accept-new"
+	hostKeys := "StrictHostKeyChecking=accept-new"
 	if t.KnownHostsFile != "" || t.refuseNewKeys {
-		hostKeys = "yes"
+		hostKeys = "StrictHostKeyChecking=yes"
 	}
 	need := 9 + extraCap
 	if t.KnownHostsFile != "" {
@@ -121,16 +173,16 @@ func (t Target) appendConnectOptions(opts []string, timeoutSeconds string, extra
 	opts = append(opts,
 		"-T",
 		"-o", "BatchMode=yes",
-		"-o", "ConnectTimeout="+timeoutSeconds,
-		"-o", "StrictHostKeyChecking="+hostKeys,
+		"-o", connectTimeoutOption(timeoutSeconds),
+		"-o", hostKeys,
 		"-o", "ClearAllForwardings=yes",
 	)
 	if t.KnownHostsFile != "" {
 		opts = append(opts,
-			"-o", "UserKnownHostsFile="+quoteKeyPath(t.KnownHostsFile),
+			"-o", quotedKeyOption("UserKnownHostsFile=", t.KnownHostsFile),
 			"-o", "GlobalKnownHostsFile=/dev/null",
 			"-o", "UpdateHostKeys=no",
-			"-o", "IdentityFile="+quoteKeyPath(t.IdentityFile),
+			"-o", quotedKeyOption("IdentityFile=", t.IdentityFile),
 			"-o", "IdentitiesOnly=yes",
 			"-o", "IdentityAgent=none",
 			"-o", "ForwardAgent=no",
@@ -174,7 +226,11 @@ func (t Target) forwardArgs(connectSeconds int) ([]string, error) {
 	if t.SSHPort != 0 {
 		args = append(args, "-p", strconv.Itoa(t.SSHPort))
 	}
-	return append(args, "-W", "127.0.0.1:"+strconv.Itoa(t.DaemonPort), t.Host), nil
+	forwardDest := "127.0.0.1:6767"
+	if t.DaemonPort != DefaultDaemonPort {
+		forwardDest = "127.0.0.1:" + strconv.Itoa(t.DaemonPort)
+	}
+	return append(args, "-W", forwardDest, t.Host), nil
 }
 
 // ParseURI reads an `ssh://[user@]host[:port][?daemonPort=N&identityFile=P&knownHostsFile=P]` target; a bare `[user@]host` is accepted too.

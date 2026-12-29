@@ -2,10 +2,10 @@ package client
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -27,14 +27,20 @@ var ErrSilent = errors.New("the computer stopped answering")
 
 // liveness knows how long a connection has brought nothing while the daemon owes an answer. A write to a computer that went to sleep or off the network still succeeds, and a read only fails minutes later.
 type liveness struct {
+	// sent counts the bytes written; atomic so every write stays lock-free.
+	sent atomic.Int64
+	// reading reports whether the read loop is waiting on the socket.
+	reading atomic.Bool
+	// watching is true while an unanswered ping or an active probe needs l.since kept fresh.
+	watching atomic.Bool
+
 	mu sync.Mutex
-	// sent counts the bytes written, and acked those that an answered ping proves received.
-	sent, acked int64
+	// acked counts the bytes that an answered ping proves received.
+	acked int64
 	// ping is the timestamp of the oldest unanswered ping, 0 when there is none, and pingEnd what was sent ahead of it.
 	ping, pingEnd int64
-	// since is when the wait for something to arrive began, and reading whether the read loop is waiting for it.
-	since   time.Time
-	reading bool
+	// since is when the wait for something to arrive began.
+	since time.Time
 	// probe is the timestamp of the ping of a check that Probe runs, 0 when none does, probeSince when the check was last asked for, and probeEnd what was sent ahead of its ping, -1 while that waits for the writes before it.
 	probe      int64
 	probeSince time.Time
@@ -46,9 +52,7 @@ type liveness struct {
 }
 
 func (l *liveness) wrote(n int) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.sent += int64(n)
+	l.sent.Add(int64(n))
 }
 
 // pinged records a ping about to be written. A later one does not restart the wait for the first.
@@ -56,7 +60,8 @@ func (l *liveness) pinged(timestamp int64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.ping == 0 {
-		l.ping, l.pingEnd, l.since = timestamp, l.sent, time.Now()
+		l.ping, l.pingEnd, l.since = timestamp, l.sent.Load(), time.Now()
+		l.watching.Store(true)
 	}
 }
 
@@ -70,6 +75,7 @@ func (l *liveness) answered(timestamp int64) {
 		l.probe = 0
 		close(l.probeDone)
 	}
+	l.watching.Store(l.ping != 0 || l.probe != 0)
 }
 
 // answeredBy records the answer to a ping when envelope data is one.
@@ -78,30 +84,40 @@ func (l *liveness) answeredBy(data []byte) {
 		Type      protocol.EnvelopeType `json:"type"`
 		Timestamp int64                 `json:"timestamp"`
 	}
-	if json.Unmarshal(data, &env) == nil && env.Type == protocol.EnvelopePong {
+	if jsonUnmarshal(data, &env) == nil && env.Type == protocol.EnvelopePong {
 		l.answered(env.Timestamp)
 	}
 }
 
 // heard starts the wait over, because something arrived or because the time that passed says nothing about the other side.
 func (l *liveness) heard() {
+	if !l.watching.Load() {
+		return
+	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	l.since = time.Now()
+	l.mu.Unlock()
 }
 
 // setReading says whether the read loop waits for the socket. What arrives while it is busy with a frame stays unread there, so that time does not count.
 func (l *liveness) setReading(on bool) {
+	l.reading.Store(on)
+	if !l.watching.Load() {
+		return
+	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.reading, l.since = on, time.Now()
+	l.since = time.Now()
+	l.mu.Unlock()
 }
 
 // silent reports whether the daemon had limit to answer, and the time that what was written ahead of the ping needs on a slow link.
 func (l *liveness) silent(limit time.Duration) bool {
+	if !l.watching.Load() || !l.reading.Load() {
+		return false
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.ping == 0 || !l.reading {
+	if l.ping == 0 || !l.reading.Load() {
 		return false
 	}
 	ahead := time.Duration(l.pingEnd-l.acked) * time.Second / slowestUplink
@@ -120,6 +136,7 @@ func (l *liveness) startProbe(timestamp int64) <-chan struct{} {
 		return nil
 	}
 	l.probe, l.probeEnd, l.probeDone = timestamp, -1, make(chan struct{})
+	l.watching.Store(true)
 	return l.probeDone
 }
 
@@ -138,7 +155,7 @@ func (l *liveness) probeSent(timestamp int64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.probe == timestamp {
-		l.probeEnd = l.sent
+		l.probeEnd = l.sent.Load()
 	}
 }
 
@@ -155,10 +172,10 @@ func (l *liveness) probed(timestamp int64, limit time.Duration) (over, failed bo
 	}
 	end := l.probeEnd
 	if end < 0 {
-		end = l.sent
+		end = l.sent.Load()
 	}
 	ahead := time.Duration(end-l.acked) * time.Second / slowestUplink
-	failed = l.reading && time.Since(since) > limit+ahead
+	failed = l.reading.Load() && time.Since(since) > limit+ahead
 	return failed, failed
 }
 
@@ -174,7 +191,7 @@ func (c *Client) Probe(limit time.Duration) (answered <-chan struct{}) {
 	}
 	// The write waits for those before it, which on a dead connection may never end.
 	go func() {
-		ping, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopePing, Timestamp: timestamp})
+		ping, _ := jsonMarshal(&protocol.Envelope{Type: protocol.EnvelopePing, Timestamp: timestamp})
 		c.writeMu.Lock()
 		defer c.writeMu.Unlock()
 		h.live.probeSent(timestamp)

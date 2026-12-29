@@ -2,7 +2,6 @@ package client
 
 import (
 	"context"
-	"encoding/json"
 	"sync"
 	"time"
 
@@ -61,7 +60,7 @@ func (c *Client) StartRemoteDesktop(ctx context.Context, req protocol.RemoteDesk
 		_ = s.Stop(ctx)
 	})
 	if err == nil && len(reply.Data) > 0 {
-		err = json.Unmarshal(reply.Data, &s.Info)
+		err = jsonUnmarshal(reply.Data, &s.Info)
 	}
 	if err != nil {
 		c.endRemoteDesktop(s.ID, err.Error())

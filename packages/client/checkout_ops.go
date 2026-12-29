@@ -19,7 +19,7 @@ type checkoutDiffSubscriptions struct {
 
 func (c *Client) dispatchCheckoutDiffUpdate(data json.RawMessage) {
 	var ev protocol.CheckoutDiffUpdate
-	if json.Unmarshal(data, &ev) != nil {
+	if jsonUnmarshal(data, &ev) != nil {
 		return
 	}
 	c.diffSubs.mu.Lock()
@@ -45,14 +45,14 @@ func checkoutOpError(resp protocol.CheckoutOpResponse) error {
 func rpcError(resp protocol.SessionMessage) error {
 	if protocol.IsKilnErrorCode(resp.Code) {
 		var ke protocol.KilnError
-		if len(resp.Data) > 0 && json.Unmarshal(resp.Data, &ke) == nil && ke.Code != "" {
+		if len(resp.Data) > 0 && jsonUnmarshal(resp.Data, &ke) == nil && ke.Code != "" {
 			return &ke
 		}
 		return &protocol.KilnError{Code: resp.Code, Message: resp.Error}
 	}
 	if protocol.IsGoogleWorkErrorCode(resp.Code) {
 		var ge protocol.GoogleWorkError
-		if len(resp.Data) > 0 && json.Unmarshal(resp.Data, &ge) == nil && ge.Code != "" {
+		if len(resp.Data) > 0 && jsonUnmarshal(resp.Data, &ge) == nil && ge.Code != "" {
 			return &ge
 		}
 		return &protocol.GoogleWorkError{Code: resp.Code, Message: resp.Error}
@@ -67,7 +67,7 @@ func rpcError(resp protocol.SessionMessage) error {
 		return deployError(&protocol.DeployError{Code: resp.Code, Message: resp.Error})
 	}
 	var ce protocol.CheckoutError
-	if len(resp.Data) > 0 && json.Unmarshal(resp.Data, &ce) == nil && ce.Code != "" {
+	if len(resp.Data) > 0 && jsonUnmarshal(resp.Data, &ce) == nil && ce.Code != "" {
 		return &ce
 	}
 	return errors.New(resp.Error)
