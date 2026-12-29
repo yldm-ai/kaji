@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestRunDeliveredSendsABuildOnce(t *testing.T) {
@@ -78,6 +80,69 @@ func TestRunDeliveredRefusesADamagedTransfer(t *testing.T) {
 	}
 	if _, err := RunDelivered(t.Context(), Target{Host: "locked-box"}, LocalBinary{Path: kaji}, "", "x", nil); err == nil {
 		t.Fatal("delivered to a host that refuses the login")
+	}
+}
+
+func TestRunDeliveredGivesUpOnASlowHost(t *testing.T) {
+	setupFakeSSH(t)
+	paceAfter = 0
+	t.Cleanup(func() { paceAfter = time.Minute })
+	path := filepath.Join(t.TempDir(), "kaji")
+	if err := os.WriteFile(path, make([]byte, 20e6), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	_, err := RunDelivered(ctx, Target{Host: "slow-box"}, LocalBinary{Path: path, SHA256: strings.Repeat("0", 64), Size: 20e6}, "", "slow", nil, "rollout")
+	if err == nil || !strings.Contains(err.Error(), "too slow for the build") {
+		t.Fatalf("error %v", err)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("it waited until the deadline")
+	}
+}
+
+// slowReader gives perSecond bytes each second.
+type slowReader int
+
+func (r slowReader) Read(p []byte) (int, error) {
+	time.Sleep(time.Second)
+	return min(len(p), int(r)), nil
+}
+
+func TestPaced(t *testing.T) {
+	const size = 180e6
+	for _, tc := range []struct {
+		name      string
+		perSecond int
+		// ends is when the transfer is given up, or 0 when it is not.
+		ends time.Duration
+	}{
+		{"hopeless", 22e3, time.Minute},
+		{"late by less than twice the time", 90e3, 0},
+		{"in time", 1e6, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 20*time.Minute)
+				defer cancel()
+				r, ctx, stop := paced(ctx, slowReader(tc.perSecond), size)
+				defer stop()
+				start, buf := time.Now(), make([]byte, 2e6)
+				// A slow transfer is judged by the pace it had for a while, not by how little time is left near the end.
+				for sent := 0; sent < size && ctx.Err() == nil && time.Since(start) < 5*time.Minute; {
+					n, _ := r.Read(buf)
+					sent += n
+				}
+				took := time.Since(start).Round(5 * time.Second)
+				if gaveUp := ctx.Err() != nil; gaveUp != (tc.ends > 0) || gaveUp && took != tc.ends {
+					t.Fatalf("ended after %s: %v", took, context.Cause(ctx))
+				}
+			})
+		})
+	}
+	if _, ctx, _ := paced(t.Context(), slowReader(1), size); ctx != t.Context() {
+		t.Fatal("a transfer without a deadline is judged")
 	}
 }
 

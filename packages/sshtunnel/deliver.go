@@ -7,10 +7,13 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 )
 
 //go:embed deliver.sh
@@ -43,9 +46,61 @@ func RunDelivered(ctx context.Context, t Target, bin LocalBinary, home, name str
 			return "", cmp.Or(err, ferr)
 		}
 		defer f.Close()
-		out, err = runDelivered(ctx, t, bin, home, name, "stdin", f, args)
+		build, sctx, stop := paced(ctx, f, bin.Size)
+		defer stop()
+		out, err = runDelivered(sctx, t, bin, home, name, "stdin", build, args)
 	}
 	return out, err
+}
+
+// paceAfter is how long a build is sent before its pace is judged.
+var paceAfter = time.Minute
+
+// paced returns r with a context that ends as soon as the size bytes of r would clearly not be read before the deadline of ctx, so that a host behind a slow connection does not hold up its caller until then. What ssh and the system buffer counts as sent, so the pace is judged again every second and only one that needs more than twice the time left ends the transfer.
+func paced(ctx context.Context, r io.Reader, size int64) (io.Reader, context.Context, context.CancelFunc) {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return r, ctx, func() {}
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	counted := &countingReader{r: r}
+	go func() {
+		start := time.Now()
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+			sent, took := counted.n.Load(), time.Since(start)
+			if sent >= size {
+				return
+			}
+			if took < paceAfter {
+				continue
+			}
+			rate := float64(sent) / took.Seconds()
+			if left := time.Until(deadline); float64(size-sent) > 2*rate*left.Seconds() {
+				cancel(fmt.Errorf("the connection is too slow for the build: %.0f KB/s, %d of %d MB sent after %s", rate/1000, sent/1e6, size/1e6, took.Round(time.Second)))
+				return
+			}
+		}
+	}()
+	return counted, ctx, func() { cancel(nil) }
+}
+
+// countingReader counts what is read from r.
+type countingReader struct {
+	r io.Reader
+	n atomic.Int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n.Add(int64(n))
+	return n, err
 }
 
 // runDelivered runs deliver.sh, followed by input on its standard input.
@@ -69,7 +124,7 @@ func runDelivered(ctx context.Context, t Target, bin LocalBinary, home, name, so
 	var out strings.Builder
 	stderr, err := runSSH(ctx, sshArgs, stdin, &out)
 	if ctx.Err() != nil {
-		return "", ctx.Err()
+		return "", context.Cause(ctx)
 	}
 	if err != nil {
 		for line := range strings.Lines(out.String()) {
