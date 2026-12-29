@@ -298,6 +298,70 @@ func asksOutside(script string, depth int) bool {
 	return found
 }
 
+// ghAPIValueFlags are the options of gh api that take the next word as their value.
+var ghAPIValueFlags = set("-X --method -f --raw-field -F --field --input -H --header -q --jq -t --template --hostname --cache -p --preview")
+
+// postsPullRequest reports a script with a gh api call that opens a pull request.
+func postsPullRequest(script string, depth int) bool {
+	if depth > maxActivityNesting {
+		return false
+	}
+	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(script), "")
+	if err != nil {
+		return false
+	}
+	found := false
+	syntax.Walk(f, func(n syntax.Node) bool {
+		call, ok := n.(*syntax.CallExpr)
+		if !ok || found {
+			return !found
+		}
+		args := make([]string, len(call.Args))
+		for i, w := range call.Args {
+			args[i] = literalWord(w)
+		}
+		if args = unwrapCommand(args); len(args) < 2 {
+			return true
+		}
+		name := path.Base(args[0])
+		if inner, ok := inlineScript(args[1:]); ok && shellCommands[name] {
+			found = postsPullRequest(inner, depth+1)
+		} else if name == "gh" && args[1] == "api" {
+			found = ghAPIPostsPull(args[2:])
+		}
+		return !found
+	})
+	return found
+}
+
+// ghAPIPostsPull reports the arguments of gh api that send something to the pull requests of a repository. gh sends a POST when it gets fields or a body and no method.
+func ghAPIPostsPull(args []string) bool {
+	pulls, sends, method := false, false, ""
+	for i := 0; i < len(args); i++ {
+		flag, value := args[i], ""
+		switch {
+		case !strings.HasPrefix(flag, "-") || flag == "-":
+			pulls = pulls || strings.HasSuffix(strings.TrimRight(flag, "/"), "/pulls")
+			continue
+		case ghAPIValueFlags[flag]:
+			if i++; i < len(args) {
+				value = args[i]
+			}
+		case strings.HasPrefix(flag, "--"):
+			flag, value, _ = strings.Cut(flag, "=")
+		case len(flag) > 2:
+			flag, value = flag[:2], strings.TrimPrefix(flag[2:], "=")
+		}
+		switch flag {
+		case "-X", "--method":
+			method = value
+		case "-f", "--raw-field", "-F", "--field", "--input":
+			sends = true
+		}
+	}
+	return pulls && (strings.EqualFold(method, "POST") || method == "" && sends)
+}
+
 // argvActivity is what one command does, "" when it says nothing about the script it is in.
 func argvActivity(args []string, depth int) protocol.ActivityKind {
 	args = unwrapCommand(args)
