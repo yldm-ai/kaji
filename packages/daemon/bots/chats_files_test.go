@@ -139,13 +139,25 @@ func TestTelegramSendsFiles(t *testing.T) {
 		t.Errorf("file = %v", m)
 	}
 
-	// Nothing outside of the outbox goes out, nor a saved secret.
-	answers <- "[soul](outbox/../SOUL.md) [link](outbox/link.md) [keys](outbox/keys.txt) [none](outbox/none.txt)"
-	tg.write(7, 7, "all of it")
-	if m := tg.answer(t); !strings.Contains(m["rich_message"], `"text":["soul (outbox/../SOUL.md) link keys none"]`) {
+	// Links are written as in any Markdown.
+	answers <- "[one](outbox/report%20v2.txt) ![two](outbox/chart.png \"Sales\") [three](<outbox/chart.png> 'Sales')"
+	tg.write(7, 7, "again")
+	if m := tg.answer(t); m["text"] != "one  three" {
 		t.Errorf("answer = %v", m)
 	}
-	if m := tg.answer(t); m["method"] != "sendMessage" || m["text"] != "Could not send link.md, keys.txt, none.txt." {
+	for _, name := range []string{"report v2.txt", "chart.png"} {
+		if m := tg.answer(t); m["file"] != name {
+			t.Errorf("file = %v, want %s", m, name)
+		}
+	}
+
+	// Nothing outside of the outbox goes out, nor a saved secret.
+	answers <- "[soul](outbox/../SOUL.md) [link](outbox/link.md) [keys](outbox/keys.txt) [none](outbox/none.txt) [up](outbox/%2e%2e/SOUL.md)"
+	tg.write(7, 7, "all of it")
+	if m := tg.answer(t); !strings.Contains(m["rich_message"], `"text":["soul (outbox/../SOUL.md) link keys none up"]`) {
+		t.Errorf("answer = %v", m)
+	}
+	if m := tg.answer(t); m["method"] != "sendMessage" || m["text"] != "Could not send link.md, keys.txt, none.txt, SOUL.md." {
 		t.Errorf("answer = %v", m)
 	}
 	tg.silent(t)
