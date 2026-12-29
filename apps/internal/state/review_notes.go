@@ -358,8 +358,11 @@ func (r *ReviewNotesState) change(op func(ctx context.Context, cl *client.Client
 
 // changeThen is change, and runs done on the UI thread with whether the daemon took it.
 func (r *ReviewNotesState) changeThen(op func(ctx context.Context, cl *client.Client, wsID string) (protocol.ReviewNotesUpdate, error), done func(ok bool)) {
-	cl := r.app.Client()
-	wsID := r.app.SelectedWorkspaceID.GetUntracked()
+	r.changeIn(r.app.Client(), r.app.SelectedWorkspaceID.GetUntracked(), op, done)
+}
+
+// changeIn is changeThen for the notes of workspace wsID on cl, also when the user has gone on to another one.
+func (r *ReviewNotesState) changeIn(cl *client.Client, wsID string, op func(ctx context.Context, cl *client.Client, wsID string) (protocol.ReviewNotesUpdate, error), done func(ok bool)) {
 	if cl == nil || wsID == "" {
 		done(false)
 		return
@@ -585,15 +588,17 @@ func (r *ReviewNotesState) PostAsPRReview(number int, done func()) {
 		done()
 		return
 	}
+	// The forge may answer after the user has opened another workspace or computer.
+	cl, wsID := app.Client(), app.SelectedWorkspaceID.GetUntracked()
 	app.SubmitPRReview(req, func(err error) {
 		defer done()
 		if err != nil {
 			return
 		}
 		app.NotifyInfo(locales.GitPRReviewPosted(app.Scope, len(req.Comments)))
-		r.change(func(ctx context.Context, cl *client.Client, wsID string) (protocol.ReviewNotesUpdate, error) {
+		r.changeIn(cl, wsID, func(ctx context.Context, cl *client.Client, wsID string) (protocol.ReviewNotesUpdate, error) {
 			return cl.DeleteReviewNotes(ctx, wsID, ids, false)
-		})
+		}, func(bool) {})
 	})
 }
 

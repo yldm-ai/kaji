@@ -123,8 +123,9 @@ func CompanyOperationsPhone(cx *core.Scope, app *state.AppState, game *state.Stu
 				query = strings.ToLower(strings.TrimSpace(d.Query.Get()))
 			}
 			for i, f := range d.Entries(current, selected) {
-				if query == "" || strings.Contains(strings.ToLower(f.Title+" "+f.Detail+" "+roomName(f.Room, 0)+" "+f.Lead), query) {
-					rows = append(rows, operationsRow(cx, d, game, i, f, roomName(f.Room, 0), find, show, saveDraft, off), phone.Hairline(cx, phone.Inset))
+				room := companydata.FindingRoom(cx, f, find, roomName)
+				if query == "" || strings.Contains(strings.ToLower(f.Title+" "+f.Detail+" "+room+" "+f.Lead), query) {
+					rows = append(rows, operationsRow(cx, d, game, i, f, room, find, show, saveDraft, off), phone.Hairline(cx, phone.Inset))
 				}
 			}
 			if len(rows) == 0 {

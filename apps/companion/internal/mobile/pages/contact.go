@@ -473,7 +473,7 @@ func (c workContact) tools(cx *core.Scope) core.Node {
 			if !here() {
 				return ""
 			}
-			return state.BrowserURLLabel(app.BrowserURL.Get())
+			return state.BrowserURLLabel(cx, app.BrowserURL.Get())
 		}),
 		core.Show{When: app.DeployAllowed, Then: func(cx *core.Scope) core.Node {
 			icon, _ := shellkit.PaneMeta(cx, state.PaneDeploy)

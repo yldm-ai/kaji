@@ -230,7 +230,7 @@ func TestReportsAfterAReconnect(t *testing.T) {
 			return []protocol.StudioReport{}, ""
 		})
 	}, func(cx *core.Scope, s *state.AppState) core.Node {
-		return operatingReports(cx, state.NewStudio(cx, s), func(id string, _ int) string { return id }, func(string) {})
+		return operatingReports(cx, state.NewStudio(cx, s), func(id string, _ int) string { return id }, func(string) protocol.BotItem { return protocol.BotItem{} }, func(string) {})
 	})
 	a.Press("id:studio-reports")
 	<-asked

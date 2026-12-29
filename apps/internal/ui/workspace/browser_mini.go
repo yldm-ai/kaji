@@ -40,14 +40,14 @@ func browserMini(cx *core.Scope, app *state.AppState, sessionID func() string) c
 			Children: []core.Node{
 				motion.Button{
 					TestID:    "browser-mini-open",
-					LabelFunc: func() string { return locales.BrowserMiniOpen(cx, tab().Label()) },
+					LabelFunc: func() string { return locales.BrowserMiniOpen(cx, tab().Label(cx)) },
 					OnPress:   func(core.PressEvent) { app.Browser.ShowWatched(core.Untracked(cx, sessionID)) },
 					Children: []core.Node{
 						core.View{
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(28), Padding: core.Edges{Left: 9, Right: 30}},
 							Children: []core.Node{
 								theme.Icon(lucide.Globe, 12, colors.Muted),
-								theme.Textf(func() string { return tab().Label() }, 11.5, ui.Medium, colors.Text),
+								theme.Textf(func() string { return tab().Label(cx) }, 11.5, ui.Medium, colors.Text),
 							},
 						},
 						// Where the system cannot render a page that is not on screen, the title says where the session is.

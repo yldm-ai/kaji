@@ -38,6 +38,7 @@ type surfaceDaemon struct {
 	files, watched map[string]string
 	fresh          int                 // requests that asked to look anew
 	cwds           map[string][]string // the folders each kind of request was about
+	workspaces     map[string]string   // the workspace the last request of each kind named
 	gone           string              // the repository of /folder that was deleted
 	// prompts are the messages sent, by session, and attached the names of what they carried.
 	prompts  map[string][]string
@@ -125,6 +126,7 @@ func (d *surfaceDaemon) Write(_ context.Context, kind websocket.MessageType, dat
 		SubscriptionID string `json:"subscriptionId"`
 		Fresh          bool   `json:"fresh"`
 		SessionID      string `json:"sessionId"`
+		WorkspaceID    string `json:"workspaceId"`
 		Text           string `json:"text"`
 		Attachments    []struct {
 			Name string `json:"name"`
@@ -216,8 +218,9 @@ func (d *surfaceDaemon) Write(_ context.Context, kind websocket.MessageType, dat
 	d.mu.Lock()
 	d.asked[sm.Type]++
 	if d.cwds == nil {
-		d.cwds = map[string][]string{}
+		d.cwds, d.workspaces = map[string][]string{}, map[string]string{}
 	}
+	d.workspaces[sm.Type] = req.WorkspaceID
 	d.cwds[sm.Type] = append(d.cwds[sm.Type], req.Cwd)
 	if req.Fresh {
 		d.fresh++
@@ -328,6 +331,13 @@ func (d *surfaceDaemon) lastCwd(kind string) string {
 		return all[len(all)-1]
 	}
 	return ""
+}
+
+// lastWorkspace is the ID of the workspace the last request of a kind named.
+func (d *surfaceDaemon) lastWorkspace(kind string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.workspaces[kind]
 }
 
 func (d *surfaceDaemon) isStarted() bool {

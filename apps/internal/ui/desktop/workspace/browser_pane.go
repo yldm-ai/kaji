@@ -111,7 +111,7 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 															motion.Button{
 																TestID: fmt.Sprintf("browser-tab-%d", core.Untracked(cx, item).Seq),
 																LabelFunc: func() string {
-																	label := item().Label()
+																	label := item().Label(cx)
 																	if item().Profile != "" {
 																		label += " · " + br.ProfileName(item().Profile)
 																	}
@@ -125,7 +125,7 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 																Children: []core.Node{
 																	theme.Icon(tabIcon, 12, colors.Muted),
 																	core.Text{
-																		ContentFunc: func() string { return item().Label() },
+																		ContentFunc: func() string { return item().Label(cx) },
 																		MaxLines:    1,
 																		Style:       core.Style{FontSize: 11.5, MaxWidth: core.Pt(180)},
 																		StyleFunc: func() core.Style {

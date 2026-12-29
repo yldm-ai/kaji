@@ -940,7 +940,7 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 			accountSummary[id] = a.summary(cx)
 		}
 	}
-	var runningLabel, queuedLabel, blockedLabel, turnsLabel, latencyLabel, failuresLabel string
+	var runningLabel, queuedLabel, blockedLabel, turnsLabel, latencyLabel, failuresLabel, tokensLabel string
 	if mode == 2 {
 		runningLabel = locales.StudioRunning(cx)
 		queuedLabel = locales.StudioQueuedTask(cx)
@@ -950,6 +950,7 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 		queuedLabel = locales.StudioQueuedTask(cx)
 		latencyLabel = locales.StudioWallLatency(cx)
 		failuresLabel = locales.StudioWallFailures(cx)
+		tokensLabel = locales.TurnLimitUnitTokens(cx)
 	}
 	type taskGroup struct {
 		name                                  string
@@ -1276,7 +1277,8 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 					} else {
 						slab = append(slab, "—"...)
 					}
-					slab = append(slab, " tokens"...)
+					slab = append(slab, ' ')
+					slab = append(slab, tokensLabel...)
 				}
 				sp.detail = wallStrSpan{off: dOff, end: int32(len(slab))}
 				if row.blocked {
@@ -1626,8 +1628,7 @@ func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) 
 			rows = append(rows, wallRow{
 				id:      it.ID,
 				title:   t.Title,
-				network: [4]string{depends, parent, "", t.Status},
-				state:   taskState(cx, t.Status),
+				network: [4]string{depends, parent, "", taskState(cx, t.Status)},
 				running: t.Status == "running",
 				blocked: t.Status == "blocked",
 			})
