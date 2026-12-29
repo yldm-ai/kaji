@@ -300,6 +300,11 @@ func (m *Manager) Prepare(ctx context.Context, host, repo string, say func(strin
 	}
 	name := gitHubRepo(repo)
 	open := name != "" && m.lacksRepo(n, name)
+	if name != "" && !open {
+		if err := m.tokenFor(ctx, n, name); err != nil {
+			return err
+		}
+	}
 	if layer == "" && !open {
 		return nil
 	}
