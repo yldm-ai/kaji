@@ -6408,7 +6408,7 @@ goalObjective:
 goalObjectiveExample:
   message: "测试全部通过，并且没有 lint 警告"
 goalMaxTurns:
-  message: "回合上限"
+  message: "轮数上限"
 goalMaxTokens:
   message: "token 上限"
 goalNoLimit:
