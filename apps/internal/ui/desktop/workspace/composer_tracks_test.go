@@ -77,3 +77,17 @@ func TestManyTasksScrollInTheirPanel(t *testing.T) {
 		t.Fatalf("the last task ends at %v, below the panel at %v", last, panel)
 	}
 }
+
+// An agent that drops all its tasks sends an empty list, which takes the place of the one before.
+func TestDroppedTasksAreGone(t *testing.T) {
+	list := func(sequence int64, todos ...protocol.TodoItem) protocol.TimelineRow {
+		return protocol.TimelineRow{Sequence: sequence, Item: protocol.TimelineItem{Type: protocol.TimelineTodo, Todos: todos}}
+	}
+	rows := []protocol.TimelineRow{list(1, protocol.TodoItem{ID: "1", Content: "Run the tests", Status: "pending"}), list(2)}
+	if got := latestTodos(rows); len(got) != 0 {
+		t.Errorf("%d tasks are left", len(got))
+	}
+	if got := latestTodos(rows[:1]); len(got) != 1 {
+		t.Errorf("%d tasks before that", len(got))
+	}
+}

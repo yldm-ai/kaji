@@ -100,7 +100,7 @@ func goalChip(cx *core.Scope, app *state.AppState, sessionID func() string) core
 							},
 							core.Text{
 								TestID:      "goal-chip-progress",
-								ContentFunc: func() string { return workspace.GoalProgress(cx, current(), now.Get()) },
+								ContentFunc: func() string { return workspace.GoalProgress(cx, current(), app.HostTime(now.Get())) },
 								Style:       core.Style{FontSize: 11.5},
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 							},

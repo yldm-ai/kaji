@@ -144,3 +144,27 @@ func TestOverviewLetsGoAfterAClick(t *testing.T) {
 		})
 	}
 }
+
+// TestOverviewSaysWhatItWaitsFor reads the rows that wait as a screen reader does, which the color of their dot tells nothing.
+func TestOverviewSaysWhatItWaitsFor(t *testing.T) {
+	projects, rows, sessions := seedSidebarBenchData(2, 1)
+	for i, reason := range []string{protocol.AttentionPermission, "question:one"} {
+		sessions[i].Status, sessions[i].TurnStartedAt = protocol.SessionStatusIdle, nil
+		sessions[i].AttentionRequired, sessions[i].AttentionReason, sessions[i].WorkspaceID = true, reason, rows[i].ID
+	}
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Projects.Set(projects)
+		s.Workspaces.Set(rows)
+		s.Sessions.Set(sessions)
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(310, 830), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
+	app.Settle()
+	for i, want := range []string{"Needs permission", "Has a question"} {
+		if got := app.Find("id:overview-decision-" + rows[i].ID).Props.Hint; got != want {
+			t.Errorf("row %d says %q, want %q", i, got, want)
+		}
+	}
+}

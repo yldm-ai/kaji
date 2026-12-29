@@ -56,7 +56,6 @@ func statusBar(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return nil
 	}
-	moreOpen := core.NewSignal(cx, false)
 	notice := func(cx *core.Scope, n workspace.WorkspaceNotice) core.Node {
 		switch n {
 		case workspace.NoticeUntrusted:
@@ -89,6 +88,8 @@ func statusBar(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return len(rest()) > 0 },
 						Then: func(cx *core.Scope) core.Node {
+							// The list's open state lives as long as the "+n", so that it does not open by itself in the next workspace with several notices.
+							moreOpen := core.NewSignal(cx, false)
 							return core.View{
 								Style: core.Style{Padding: core.Edges{Right: 10}, FlexShrink: core.NoShrink},
 								Children: []core.Node{

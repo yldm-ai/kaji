@@ -357,7 +357,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// notificationSoundOptions lists the system sound, the built-in sounds and the custom file in use, if any, then the entry that picks a file.
+// notificationSoundOptions lists the system sound, the built-in sounds and the custom file in use, if any, then the entry that picks a file. A browser says nothing about where a picked file is, so it has no such entry.
 func notificationSoundOptions(cx *core.Scope, current string) []ui.Option[string] {
 	opts := []ui.Option[string]{
 		{Value: protocol.NotificationSoundSystem, LabelFunc: func() string { return locales.NotifySoundSystem(cx) }},
@@ -367,6 +367,9 @@ func notificationSoundOptions(cx *core.Scope, current string) []ui.Option[string
 	}
 	if current != protocol.NotificationSoundSystem && !protocol.NotificationSoundIsBuiltin(current) {
 		opts = append(opts, ui.Option[string]{Value: current, Label: filepath.Base(current)})
+	}
+	if cx.Env().OS() == core.OSWeb {
+		return opts
 	}
 	return append(opts, ui.Option[string]{Value: settingsNotificationSoundFile, LabelFunc: func() string { return locales.NotifySoundFile(cx) }})
 }

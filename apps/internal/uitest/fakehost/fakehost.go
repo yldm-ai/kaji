@@ -26,6 +26,7 @@ type Host struct {
 	mu      sync.Mutex
 	answers map[string]func(json.RawMessage) (any, string)
 	asked   map[string][]json.RawMessage
+	pushes  []func(protocol.Envelope)
 }
 
 // App is a page connected to a Host.
@@ -57,6 +58,17 @@ func (h *Host) Got(kind string) []json.RawMessage {
 	return slices.Clone(h.asked[kind])
 }
 
+// Push sends v to the app as a message of type kind that nothing asked for.
+func (h *Host) Push(kind string, v any) {
+	data, _ := protocol.MarshalSessionPayload(v)
+	payload, _ := json.Marshal(protocol.SessionMessage{Type: kind, Data: data})
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, send := range h.pushes {
+		send(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: payload})
+	}
+}
+
 func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
@@ -67,6 +79,9 @@ func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
 		b, _ := json.Marshal(env)
 		_ = conn.Write(r.Context(), websocket.MessageText, b)
 	}
+	h.mu.Lock()
+	h.pushes = append(h.pushes, send)
+	h.mu.Unlock()
 	for {
 		_, raw, err := conn.Read(r.Context())
 		if err != nil {
@@ -139,4 +154,23 @@ func Start(t *testing.T, ready func(*Host), page func(*core.Scope, *state.AppSta
 	})
 	a.Settle()
 	return a
+}
+
+// RealTime starts the app's clock at the time it is.
+func RealTime() nsgotest.Option { return nsgotest.Clock(core.NewManualClock(time.Now())) }
+
+// SetClock puts the host's clock ahead of this computer's, which the app learns from a session that changes there. The app needs the real time for it, which RealTime gives.
+func (a *App) SetClock(ahead time.Duration) {
+	change := func(sequence int64) {
+		a.Host.Push(protocol.MsgSessionUpdateEvent, protocol.SessionSnapshot{ID: "clock", Sequence: sequence, UpdatedAt: time.Now().Add(ahead)})
+	}
+	change(1)
+	a.WaitUntil(5*time.Second, func() bool {
+		return core.Untracked(a.State.Scope, func() bool { return a.State.Session("clock") != nil })
+	})
+	change(2)
+	a.WaitUntil(5*time.Second, func() bool {
+		now := time.Now()
+		return core.Untracked(a.State.Scope, func() time.Time { return a.State.HostTime(now) }).Sub(now).Round(time.Minute) == ahead
+	})
 }

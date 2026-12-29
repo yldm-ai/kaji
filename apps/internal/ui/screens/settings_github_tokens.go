@@ -1,12 +1,15 @@
 package screens
 
 import (
+	"context"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -15,15 +18,17 @@ func settingsGitHubTokens(cx *core.Scope, app *state.AppState) core.Node {
 	label := core.NewSignal(cx, "")
 	value := core.NewSignal(cx, "")
 	adding := core.NewSignal(cx, false)
-	place := ""
-	reload := func() { app.ListGitHubTokens(func(v []protocol.GitHubTokenInfo) { list.Set(v) }) }
-	cx.Effect(func() {
-		_ = app.ActiveHostID.Get()
-		if place != app.ActiveHostID.GetUntracked() {
-			place = app.ActiveHostID.GetUntracked()
-			reload()
-		}
-	})
+	load := func(ctx context.Context, cl *client.Client) ([]protocol.GitHubTokenInfo, error) {
+		return cl.GitHubTokens(ctx)
+	}
+	reload := func() { hostRead(app, load, list.Set) }
+	hostLoad(cx, app, func() {
+		list.Set(nil)
+		// A token typed for one computer is not for the next.
+		label.Set("")
+		value.Set("")
+		adding.Set(false)
+	}, load, list.Set)
 	can := func() bool { return app.ServerInfo.Get().Access.Allows(protocol.PermDaemonManage) }
 	return motion.FormSection{TestID: "settings-github-token-pool", TitleFunc: func() string { return locales.GithubTokensTitle(cx) }, FooterFunc: func() string {
 		return locales.GithubTokensNote(cx)
