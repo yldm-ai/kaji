@@ -30,11 +30,16 @@ var rawReadBufPool = sync.Pool{
 }
 
 func readWSMessageTo(ctx context.Context, conn *websocket.Conn, buf []byte, initCap int) (websocket.MessageType, []byte, error) {
+	arrived, _ := ctx.Value(readProgressKey{}).(func())
+	return readWSMessageToWithProgress(ctx, conn, arrived, buf, initCap)
+}
+
+func readWSMessageToWithProgress(ctx context.Context, conn *websocket.Conn, arrived func(), buf []byte, initCap int) (websocket.MessageType, []byte, error) {
 	typ, r, err := conn.Reader(ctx)
 	if err != nil {
 		return 0, buf, err
 	}
-	if arrived, ok := ctx.Value(readProgressKey{}).(func()); ok {
+	if arrived != nil {
 		r = progressReader{r, arrived}
 	}
 	if cap(buf) < initCap {
@@ -141,10 +146,22 @@ func (r RawTransport) Close(code websocket.StatusCode, reason string) error {
 type SecureTransport struct {
 	conn     *websocket.Conn
 	ch       *SecureChannel
+	closeNow func()
 	writeMu  sync.Mutex
 	writeBuf []byte
 	readMu   sync.Mutex
 	readRaw  []byte
+}
+
+func (s *SecureTransport) closeOnCancel() {
+	_ = s.conn.CloseNow()
+}
+
+func (s *SecureTransport) cancelFn() func() {
+	if s.closeNow != nil {
+		return s.closeNow
+	}
+	return s.closeOnCancel
 }
 
 // HandshakeClient upgrades an existing WebSocket connection into an E2EE Noise NK SecureTransport
@@ -173,8 +190,9 @@ func HandshakeClient(ctx context.Context, conn *websocket.Conn, daemonStaticPub 
 		return nil, err
 	}
 	return &SecureTransport{
-		conn: conn,
-		ch:   NewNoiseSecureChannel(sendC, recvC),
+		conn:     conn,
+		ch:       NewNoiseSecureChannel(sendC, recvC),
+		closeNow: func() { _ = conn.CloseNow() },
 	}, nil
 }
 
@@ -203,14 +221,24 @@ func HandshakeServer(ctx context.Context, conn *websocket.Conn, staticKey KeyPai
 		return nil, err
 	}
 	return &SecureTransport{
-		conn: conn,
-		ch:   NewNoiseSecureChannel(sendC, recvC),
+		conn:     conn,
+		ch:       NewNoiseSecureChannel(sendC, recvC),
+		closeNow: func() { _ = conn.CloseNow() },
 	}, nil
 }
 
 func (s *SecureTransport) Write(ctx context.Context, typ websocket.MessageType, data []byte) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+
+	if ctx.Done() != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		stop := context.AfterFunc(ctx, s.cancelFn())
+		defer stop()
+	}
+	wctx := context.Background()
 
 	kind := FrameText
 	if typ == websocket.MessageBinary {
@@ -227,7 +255,13 @@ func (s *SecureTransport) Write(ctx context.Context, typ websocket.MessageType, 
 		if err != nil {
 			return err
 		}
-		return s.conn.Write(ctx, websocket.MessageBinary, sealed)
+		if err := s.conn.Write(wctx, websocket.MessageBinary, sealed); err != nil {
+			if cerr := ctx.Err(); cerr != nil {
+				return cerr
+			}
+			return err
+		}
+		return nil
 	}
 	for off := 0; off < total; off += MaxRecordChunkSize {
 		end := min(off+MaxRecordChunkSize, total)
@@ -247,7 +281,10 @@ func (s *SecureTransport) Write(ctx context.Context, typ websocket.MessageType, 
 		if err != nil {
 			return err
 		}
-		if err := s.conn.Write(ctx, websocket.MessageBinary, sealed); err != nil {
+		if err := s.conn.Write(wctx, websocket.MessageBinary, sealed); err != nil {
+			if cerr := ctx.Err(); cerr != nil {
+				return cerr
+			}
 			return err
 		}
 	}
@@ -258,6 +295,16 @@ func (s *SecureTransport) Read(ctx context.Context) (websocket.MessageType, []by
 	s.readMu.Lock()
 	defer s.readMu.Unlock()
 
+	arrived, _ := ctx.Value(readProgressKey{}).(func())
+	if ctx.Done() != nil {
+		if err := ctx.Err(); err != nil {
+			return 0, nil, err
+		}
+		stop := context.AfterFunc(ctx, s.cancelFn())
+		defer stop()
+	}
+	rctx := context.Background()
+
 	var (
 		assembled []byte
 		expected  uint32
@@ -265,13 +312,16 @@ func (s *SecureTransport) Read(ctx context.Context) (websocket.MessageType, []by
 		started   bool
 	)
 	for {
-		msgType, raw, err := readWSMessageTo(ctx, s.conn, s.readRaw, secureReadRawInitCap)
+		msgType, raw, err := readWSMessageToWithProgress(rctx, s.conn, arrived, s.readRaw, secureReadRawInitCap)
 		if cap(raw) <= maxRetainedTransportBuf {
 			s.readRaw = raw[:0]
 		} else {
 			s.readRaw = nil
 		}
 		if err != nil {
+			if cerr := ctx.Err(); cerr != nil {
+				return 0, nil, cerr
+			}
 			return 0, nil, err
 		}
 		if msgType != websocket.MessageBinary {

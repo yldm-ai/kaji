@@ -4,10 +4,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
-
-	"github.com/cloudflare/ahocorasick"
 )
 
 // Change request write-back and session PR follow-up messages: replying to and resolving review threads, submitting reviews, and the pull/merge requests linked to sessions from their output.
@@ -113,20 +110,15 @@ func parsePositiveInt32(s string) (int, bool) {
 	return int(n), true
 }
 
-var (
-	crPathHintPatterns = []string{"/pull/", "/pulls/", "/-/merge_requests/", "%"}
-	crPathHintMaxLen   = maxPatternLen(crPathHintPatterns)
-	crPathHintMatcher  = sync.OnceValue(func() *ahocorasick.Matcher {
-		return ahocorasick.NewStringMatcher(crPathHintPatterns)
-	})
-)
-
 // hasChangeRequestPathHint reports whether s could contain a recognized PR/MR route before running url.Parse.
 func hasChangeRequestPathHint(s string) bool {
 	if strings.IndexByte(s, '%') >= 0 {
 		return true
 	}
-	return strings.Contains(s, "/pull/") || strings.Contains(s, "/pulls/") || strings.Contains(s, "/-/merge_requests/")
+	if strings.Contains(s, "/pull") && (strings.Contains(s, "/pull/") || strings.Contains(s, "/pulls/")) {
+		return true
+	}
+	return strings.Contains(s, "/-/merge_requests/")
 }
 
 // ParseChangeRequestURL recognizes a change request web URL. The route decides the forge family; a cloud host must belong to that family, and a Gitea-family URL on a cloud host keeps the brand (codeberg, gitea).
@@ -213,7 +205,7 @@ func changeRequestFamily(forge string) string {
 
 // ExtractChangeRequestRefs finds change request URLs anywhere in text (session prose, command output, Markdown links), in order of first appearance and without duplicates.
 func ExtractChangeRequestRefs(text string) []ChangeRequestRef {
-	if !strings.Contains(text, "http") || !ahocorasickContainsString(crPathHintMatcher(), text, crPathHintMaxLen) {
+	if !strings.Contains(text, "http") || !hasChangeRequestPathHint(text) {
 		return nil
 	}
 	var refs []ChangeRequestRef

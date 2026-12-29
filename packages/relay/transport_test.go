@@ -195,3 +195,53 @@ func TestReadReportsAFrameWhileItArrives(t *testing.T) {
 		})
 	}
 }
+
+func TestSecureTransportContextCancel(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	kp, err := GenerateKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		if _, err := HandshakeServer(ctx, conn, kp); err != nil {
+			return
+		}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+
+	st, err := HandshakeClient(ctx, conn, kp.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	preCanceled, preCancel := context.WithCancel(ctx)
+	preCancel()
+	if err := st.Write(preCanceled, websocket.MessageText, []byte("skip")); err != context.Canceled {
+		t.Fatalf("Write(canceled) = %v, want context.Canceled", err)
+	}
+	if _, _, err := st.Read(preCanceled); err != context.Canceled {
+		t.Fatalf("Read(canceled) = %v, want context.Canceled", err)
+	}
+
+	readCtx, readCancel := context.WithCancel(ctx)
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		readCancel()
+	}()
+	if _, _, err := st.Read(readCtx); err != context.Canceled {
+		t.Fatalf("Read(in-flight cancel) = %v, want context.Canceled", err)
+	}
+}

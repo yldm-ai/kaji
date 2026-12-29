@@ -771,24 +771,31 @@ func (sc *searchNormScratch) foldString(s string) []byte {
 			continue
 		}
 		// Non-ASCII run (possibly starting with 1 ASCII base character before a combining mark).
+		// Coalesce short ASCII gaps (e.g., spaces between accented/CJK words) into the same
+		// NFKD/NFC/case-fold pass to avoid repeatedly re-initializing normalizer iterators.
 		start := i
 		if s[i] < utf8.RuneSelf {
 			i++
 		}
+		runEnd := i
+		asciiRun := 0
 		for i < len(s) {
 			if s[i] < utf8.RuneSelf {
-				// Stop before an ASCII byte that is not followed by a non-ASCII byte.
-				if i+1 == len(s) || s[i+1] < utf8.RuneSelf {
+				asciiRun++
+				i++
+				if asciiRun >= 16 && (i == len(s) || s[i] < utf8.RuneSelf) {
 					break
 				}
-				i++
 				continue
 			}
 			_, sz := utf8.DecodeRuneInString(s[i:])
 			i += sz
+			runEnd = i
+			asciiRun = 0
 		}
-		sc.iterNFKD.InitString(norm.NFKD, s[start:i])
-		seg := sc.finishFold(i - start)
+		i = runEnd
+		sc.iterNFKD.InitString(norm.NFKD, s[start:runEnd])
+		seg := sc.finishFold(runEnd - start)
 		out = append(out, seg...)
 	}
 	sc.folded = out
@@ -1182,7 +1189,6 @@ func SearchSnippet(text string, terms []string, maxRunes int) string {
 			from = make([]int32, 0, len(text))
 		}
 		var foldSc *searchNormScratch
-		var runeBuf [utf8.UTFMax]byte
 		space := true
 		for i := 0; i < len(text); {
 			c := text[i]
@@ -1221,8 +1227,8 @@ func SearchSnippet(text string, terms []string, maxRunes int) string {
 			if foldSc == nil {
 				foldSc = getSearchNormScratch()
 			}
-			n := utf8.EncodeRune(runeBuf[:], r)
-			p := foldSc.foldBytes(runeBuf[:n])
+			foldSc.iterNFKD.InitString(norm.NFKD, text[off:i])
+			p := foldSc.finishFold(sz)
 			if len(p) == 0 {
 				continue
 			}
