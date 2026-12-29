@@ -8,7 +8,7 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
   - `apps/ade`: The desktop app for macOS, Linux and the browser (the ADE). It opens the console, `apps/internal/ui/desktop`.
   - `apps/studio`: Kaji Studio, the 3D world with the same console inside, with its own bundle ID, `studio-v` tags and update feed. Only it has the shell of the world and the 3D scenes.
   - `apps/companion`: The app for iPhone and iPad for following and answering sessions away from the computer. It says which tabs and pages it shows and takes them from `apps/internal/ui/phone`. Terminals, scripts and file editing stay out of it.
-- `apps/internal`: What the clients share: `state`, the screens and controls in `ui`, `uitest` with the scenarios of the tests. Two layouts stand on them: `ui/desktop` for computers, and `ui/phone` for phones and tablets with its controls, pages and `shell`. It knows no client. `apps/internal/locales` and `apps/internal/assets` hold their texts and icons.
+- `apps/internal`: What the clients share: `state`, the screens and controls in `ui`, `uitest` with the scenarios of the tests. Two layouts stand on them: `ui/desktop` for computers, and `ui/phone` for phones and tablets with its controls, pages and `shell`. It knows no client. The texts, icons and sounds of the clients are here too, in `locales`, `assets` and `resources`: what lies directly below `apps` is a program or `tools`.
 - `apps/tools/kaji-stage`: A module of its own without private dependencies: the program that renders the preview of a 3D model.
 - `apps/cli`: Standalone `kaji` CLI and daemon runner (also bundled into desktop builds as `kaji-cli` via `apps/ade/nsgo.yaml`).
 - `apps/site`: Official Kaji website built with TanStack Start/Router/Query, Tailwind CSS v4, and Vite+ (`vp`).
@@ -17,6 +17,8 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
 - `packages/relay`: Embedded Tailscale node, AnyTLS client, end-to-end encryption and pairing offers.
 - `packages/client`: Go client SDK and WebSocket driver.
 - `packages/daemon`: Pure-Go self-hosted daemon and its subsystems.
+- `deploy`: How the daemon is installed as a service: `docker` for the image, `pve9` for the join kit.
+- `plugins`: The plugins that `packages/daemon/plugins/directory.yaml` offers. Installed daemons fetch both by their path on `main`, so neither moves.
 
 Imports go one way: `protocol` and `sshtunnel` import nothing else of Kaji, `relay` only `protocol`, `client` only these three, and `daemon` may import all four. The client is linked into phones and browsers, so only its tests may import the daemon. Inside the daemon, `server` puts the subsystems together and they do not import it (`rollout`, which starts one to check a build, does). What several subsystems need goes into `packages/daemon/internal/`.
 
