@@ -974,6 +974,10 @@ func (w *workspaceWatcher) read(root string) (protocol.CheckoutStatus, error) {
 	w.mu.Lock()
 	if wr := w.roots[root]; wr != nil {
 		wr.readTook = time.Since(start)
+		// The time of the next read was set by the read before this one. After a single slow one, such as a question to the forge, a quick one brings it forward again.
+		if next := time.Now().Add(wr.rescanAfter()); next.Before(wr.nextRefresh) {
+			wr.nextRefresh = next
+		}
 	}
 	w.mu.Unlock()
 	return st, err

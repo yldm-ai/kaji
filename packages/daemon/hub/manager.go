@@ -732,7 +732,8 @@ func appendFoldPathCaseNFD(dst []byte, p string, fold cases.Caser, midCache map[
 	return dst, true
 }
 
-func appendFoldPathNFD(dst []byte, p string) ([]byte, bool) {
+// appendFoldPathNFD appends the NFD form of p to dst when it differs from p, like appendFoldPathCaseNFD. It is made in buf first: appended to dst itself, a mark at the start of p would join the end of the path before it.
+func appendFoldPathNFD(dst []byte, p string, buf *[]byte) ([]byte, bool) {
 	firstNonASCII := -1
 	for i := 0; i < len(p); i++ {
 		if p[i] >= 0x80 {
@@ -743,12 +744,12 @@ func appendFoldPathNFD(dst []byte, p string) ([]byte, bool) {
 	if firstNonASCII < 0 {
 		return dst, false
 	}
-	off := len(dst)
-	dst = norm.NFD.AppendString(dst, p)
-	if string(dst[off:]) == p {
-		return dst[:off], false
+	b := norm.NFD.AppendString((*buf)[:0], p)
+	*buf = b
+	if string(b) == p {
+		return dst, false
 	}
-	return dst, true
+	return append(dst, b...), true
 }
 
 func appendFoldPathCase(dst []byte, p string) ([]byte, bool) {
@@ -896,7 +897,7 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 			case to.FoldsForm && to.FoldsCase:
 				slab, changed = appendFoldPathCaseNFD(slab, rel, scratch.fold, midCache, &scratch.buf1, &scratch.buf2, &scratch.buf3)
 			case to.FoldsForm:
-				slab, changed = appendFoldPathNFD(slab, rel)
+				slab, changed = appendFoldPathNFD(slab, rel, &scratch.buf1)
 			default:
 				slab, changed = appendFoldPathCase(slab, rel)
 			}

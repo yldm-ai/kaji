@@ -235,3 +235,29 @@ func TestSlowReadsAreMadeLessOften(t *testing.T) {
 		t.Fatalf("a read noted %s, %v", wr.readTook, err)
 	}
 }
+
+// One slow read, such as one that waits for the forge, must not keep a workspace without watches unread for a minute when the next read is quick again.
+func TestAQuickReadBringsTheNextOneForward(t *testing.T) {
+	root := t.TempDir()
+	wr := &watchedRoot{root: root, degraded: true, readTook: 3 * time.Second}
+	w := &workspaceWatcher{git: git.NewService(), roots: map[string]*watchedRoot{root: wr}, reads: make(chan struct{}, 1), readTimeout: watchReadTimeout, stop: make(chan struct{})}
+	read := func() {
+		t.Helper()
+		if _, err := w.read(root); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	wr.nextRefresh = time.Now().Add(wr.rescanAfter())
+	read()
+	if most := max(watchDegradedPoll, wr.readTook*watchReadShare); time.Until(wr.nextRefresh) > most {
+		t.Errorf("after a read of %s the next one is in %s, want %s at most", wr.readTook, time.Until(wr.nextRefresh), most)
+	}
+
+	soon := time.Now().Add(time.Second)
+	wr.nextRefresh = soon
+	read()
+	if !wr.nextRefresh.Equal(soon) {
+		t.Errorf("a read put off the next one by %s", wr.nextRefresh.Sub(soon))
+	}
+}
