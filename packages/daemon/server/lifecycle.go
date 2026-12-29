@@ -411,37 +411,19 @@ func redactLines(lines []string) []string {
 	return lines
 }
 
-// sessionCounts counts active (non-finished) and mid-turn running sessions in a single snapshot list pass.
+// sessionCounts counts active (non-finished) and mid-turn running sessions in a single zero-alloc pass.
 func (d *Daemon) sessionCounts() (active, running int) {
-	for _, a := range d.sessions.List("", false) {
-		if !protocol.SessionStateFinished(protocol.SessionHookState(a)) {
-			active++
-		}
-		if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
-			running++
-		}
-	}
-	return active, running
+	return d.sessions.SessionCounts()
 }
 
 // activeSessionCount counts the sessions that are not finished: at work, waiting or failed.
 func (d *Daemon) activeSessionCount() int {
-	n := 0
-	for _, a := range d.sessions.List("", false) {
-		if !protocol.SessionStateFinished(protocol.SessionHookState(a)) {
-			n++
-		}
-	}
-	return n
+	active, _ := d.sessions.SessionCounts()
+	return active
 }
 
 // runningSessionCount counts sessions mid-turn; SSH host setup will not replace a daemon while any are (Orca managed-server-update-check.ts).
 func (d *Daemon) runningSessionCount() int {
-	n := 0
-	for _, a := range d.sessions.List("", false) {
-		if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
-			n++
-		}
-	}
-	return n
+	_, running := d.sessions.SessionCounts()
+	return running
 }

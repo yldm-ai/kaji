@@ -4,7 +4,6 @@ package providers
 
 import (
 	"bytes"
-	"encoding/json"
 	"path"
 	"path/filepath"
 	"slices"
@@ -13,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -71,7 +71,6 @@ var (
 	codexMetaSourceBytes     = []byte(`"source"`)
 	codexMetaCwdBytes        = []byte(`"cwd"`)
 	codexMetaUserBytes       = []byte(`"user`)
-	codexSubagentBytes       = []byte(`"subagent"`)
 )
 
 // readCodexSessionMeta reads where a rollout file's thread runs and what the user asked first. byKaji is set for a thread Kaji started or another thread did, which nobody began in Codex.
@@ -94,43 +93,42 @@ func readCodexSessionMeta(path string) (cwd, title string, byKaji bool) {
 			!bytes.Contains(line, unicodeEscapeBytes) {
 			continue
 		}
-		var row struct {
-			Cwd     string `json:"cwd"`
-			Payload struct {
-				Type       string          `json:"type"`
-				Role       string          `json:"role"`
-				Cwd        string          `json:"cwd"`
-				Message    string          `json:"message"`
-				Content    json.RawMessage `json:"content"`
-				Originator string          `json:"originator"`
-				Source     json.RawMessage `json:"source"`
-			} `json:"payload"`
-		}
-		if json.Unmarshal(line, &row) != nil {
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) < 2 || trimmed[0] != '{' || trimmed[len(trimmed)-1] != '}' {
 			continue
 		}
-		p := row.Payload
-		if p.Originator == codexClientName || len(p.Source) > 0 && p.Source[0] == '{' && bytes.Contains(p.Source, codexSubagentBytes) {
-			return "", "", true
-		}
-		if cwd == "" {
-			cwd = row.Cwd
-		}
-		if cwd == "" {
-			cwd = p.Cwd
-		}
-		text := p.Message
-		if p.Type == "message" && p.Role == "user" {
-			text = extractCodexMessageContentRaw(p.Content)
-			// The model's copy also has the project's instructions and the environment as messages of the user.
-			if strings.HasPrefix(text, "# AGENTS.md") {
-				text = ""
+		if bytes.Contains(trimmed, codexMetaOriginatorBytes) || bytes.Contains(trimmed, unicodeEscapeBytes) {
+			if orig := gjson.GetBytes(trimmed, "payload.originator"); orig.Type == gjson.String && orig.Str == codexClientName {
+				return "", "", true
 			}
-		} else if p.Type != "user_message" {
-			text = ""
 		}
-		if title == "" {
-			title = firstAsk(text)
+		if bytes.Contains(trimmed, codexMetaSourceBytes) || bytes.Contains(trimmed, unicodeEscapeBytes) {
+			if src := gjson.GetBytes(trimmed, "payload.source"); src.IsObject() && strings.Contains(src.Raw, `"subagent"`) {
+				return "", "", true
+			}
+		}
+		if cwd == "" && (bytes.Contains(trimmed, codexMetaCwdBytes) || bytes.Contains(trimmed, unicodeEscapeBytes)) {
+			if c := gjson.GetBytes(trimmed, "cwd"); c.Type == gjson.String && c.Str != "" {
+				cwd = c.Str
+			} else if c := gjson.GetBytes(trimmed, "payload.cwd"); c.Type == gjson.String && c.Str != "" {
+				cwd = c.Str
+			}
+		}
+		if title == "" && (bytes.Contains(trimmed, codexMetaUserBytes) || bytes.Contains(trimmed, unicodeEscapeBytes)) {
+			pType := gjson.GetBytes(trimmed, "payload.type").Str
+			var text string
+			if pType == "message" && gjson.GetBytes(trimmed, "payload.role").Str == "user" {
+				text = extractTextBlocksResult(gjson.GetBytes(trimmed, "payload.content"), true)
+				// The model's copy also has the project's instructions and the environment as messages of the user.
+				if strings.HasPrefix(text, "# AGENTS.md") {
+					text = ""
+				}
+			} else if pType == "user_message" {
+				text = gjson.GetBytes(trimmed, "payload.message").Str
+			}
+			if text != "" {
+				title = firstAsk(text)
+			}
 		}
 	}
 	return withoutExtendedPrefix(cwd), title, false

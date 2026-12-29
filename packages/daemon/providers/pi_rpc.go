@@ -876,26 +876,24 @@ func readPiSessionMeta(path string) (cwd string, title string) {
 	}
 	defer f.Close()
 	lines := 0
-	for line := range stdiorpc.NewLineReader(f).Lines() {
+	for raw := range stdiorpc.NewLineReader(f).Lines() {
 		if lines++; lines > 20 {
 			break
 		}
-		var row map[string]any
-		if json.Unmarshal(line, &row) != nil {
+		line := bytes.TrimSpace(raw)
+		if len(line) < 2 || line[0] != '{' || line[len(line)-1] != '}' {
 			continue
 		}
 		if cwd == "" {
-			if c, _ := row["cwd"].(string); c != "" {
-				cwd = c
+			if c := gjson.GetBytes(line, "cwd"); c.Type == gjson.String && c.Str != "" {
+				cwd = c.Str
 			}
 		}
 		if title == "" {
-			if name, _ := row["name"].(string); name != "" {
-				title = name
-			} else if msg, ok := row["message"].(map[string]any); ok {
-				if role, _ := msg["role"].(string); role == "user" {
-					title = sessionTitle(strings.TrimSpace(stringifyToolContent(msg["content"])))
-				}
+			if name := gjson.GetBytes(line, "name"); name.Type == gjson.String && name.Str != "" {
+				title = name.Str
+			} else if gjson.GetBytes(line, "message.role").Str == "user" {
+				title = sessionTitle(strings.TrimSpace(extractTextBlocksResult(gjson.GetBytes(line, "message.content"), false)))
 			}
 		}
 		if cwd != "" && title != "" {
