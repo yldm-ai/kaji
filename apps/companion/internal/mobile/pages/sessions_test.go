@@ -29,10 +29,12 @@ func startSessions(t *testing.T, own, other []protocol.SessionSnapshot, opts ...
 func startSessionList(t *testing.T, workspace string, own, other []protocol.SessionSnapshot, opts ...nsgotest.Option) (*nsgotest.App, *state.AppState) {
 	t.Helper()
 	var s *state.AppState
+	var refused bool
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		cx.Effect(func() {
-			if s.ConnStatus.Get() != "connected" {
+			if at := s.ConnStatus.Get(); at != "connected" {
+				refused = refused || at == "error"
 				cx.Untrack(func() { s.ConnStatus.Set("connected") })
 			}
 		})
@@ -43,6 +45,8 @@ func startSessionList(t *testing.T, workspace string, own, other []protocol.Sess
 		s.RemoteSessions.Set(map[string]state.RemoteHost{"studio": {ID: "studio", Name: "Studio", ServerID: "srv-studio", Status: state.RemoteOnline, Sessions: other}})
 		return core.View{Style: phone.Fill, Children: []core.Node{PhoneSessions(cx, s, workspace)}}
 	}, append([]nsgotest.Option{nsgotest.Size(390, 844)}, opts...)...)
+	// What needs the host goes and comes back as the connection fails, which must not happen in the middle of a press.
+	app.WaitUntil(10*time.Second, func() bool { return refused })
 	app.Settle()
 	return app, s
 }

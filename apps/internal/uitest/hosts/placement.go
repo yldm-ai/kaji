@@ -194,8 +194,12 @@ func PhoneWorksInAProjectElsewhere(t *testing.T) {
 		t.Fatalf("the build server has %d projects, %v", len(projects), err)
 	}
 	for _, p := range projects {
-		if p.ID != project.ID && app.Exists("id:home-project-"+state.RemoteHostKey(link.ID, p.ID)) {
-			t.Errorf("%s is listed for the build server too", p.Name)
+		if p.ID == project.ID {
+			continue
+		}
+		// It is there until the app has read the projects of this computer.
+		if again := "id:home-project-" + state.RemoteHostKey(link.ID, p.ID); app.Exists(again) {
+			app.WaitUntil(10*time.Second, func() bool { return !app.Exists(again) })
 		}
 	}
 	app.Settle()
