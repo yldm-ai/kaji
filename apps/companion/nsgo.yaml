@@ -21,8 +21,6 @@ build:
 launch_screen:
   background: "#161412"
 
-resources: [../resources]
-
 i18n:
   dir: ../locales
   source: en

@@ -23,7 +23,7 @@ Imports go one way: `protocol` and `sshtunnel` import nothing else of Kaji, `rel
 ## Adding a Client
 
 - Name a client after what it is for (`ade`, `companion`), never after a platform or the brand: there will be several for phones, and all are Kaji.
-- Make `apps/<name>` with `main.go`, `nsgo.yaml` (`i18n.dir: ../locales`, `resources: [../resources]`, icons from `../assets`), and its shell in `apps/<name>/internal`. It needs no `go.mod`. The build, `make check`, the backend's rollout and `apps/clients_test.go` find it by themselves.
+- Make `apps/<name>` with `main.go`, `nsgo.yaml` (`i18n.dir: ../locales`, icons from `../assets`), a copy of `apps/resources`, and its shell in `apps/<name>/internal`. It needs no `go.mod`. The build, `make check`, the backend's rollout and `apps/clients_test.go` find it by themselves.
 - Code that a second client needs moves from `apps/<name>/internal` to `apps/internal`. Shared code never asks which client it runs in: the client passes what differs, as an option or a value that its root provides. For a client on computers that is a `desktop.Client`, as `apps/studio/internal/shell` has one.
 - A client's tests give `fixture` its root in their `TestMain`, and run the shared scenarios that this client shows.
 

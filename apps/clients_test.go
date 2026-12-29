@@ -4,6 +4,7 @@
 package apps
 
 import (
+	"bytes"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -42,8 +43,7 @@ func clients(t *testing.T) []client {
 			t.Fatal(err)
 		}
 		var project struct {
-			Build     struct{ Targets []string }
-			Resources []string
+			Build struct{ Targets []string }
 		}
 		if err := yaml.Unmarshal(data, &project); err != nil {
 			t.Fatal(err)
@@ -51,8 +51,21 @@ func clients(t *testing.T) []client {
 		if len(project.Build.Targets) == 0 {
 			t.Errorf("%s names no build targets, so nothing is checked for it", path)
 		}
-		if !slices.Contains(project.Resources, "../resources") {
-			t.Errorf("%s does not list ../resources, so the notifications of the client have no sounds", path)
+		// NSGo 0.8.0 ships only the resources beside a project and follows no link out of it, so every client has a copy.
+		if err := fs.WalkDir(os.DirFS("resources"), ".", func(name string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			want, err := os.ReadFile(filepath.Join("resources", name))
+			if err != nil {
+				return err
+			}
+			if got, err := os.ReadFile(filepath.Join(filepath.Dir(path), "resources", name)); err != nil || !bytes.Equal(got, want) {
+				t.Errorf("%s has not the same %s as apps/resources: %v", filepath.Dir(path), name, err)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
 		}
 		out = append(out, client{filepath.Dir(path), project.Build.Targets})
 	}
