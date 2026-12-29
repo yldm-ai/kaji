@@ -108,6 +108,18 @@ func readFile(f *zip.File) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+// verify reads every part to its end and reports the first damaged one, for a reader that takes what it gets of it.
+func (a *archive) verify() error {
+	for _, f := range a.zip.File {
+		_, bp, err := a.readFilePooled(f)
+		if err != nil {
+			return fmt.Errorf("%s: %w", f.Name, err)
+		}
+		releaseZipBuf(bp)
+	}
+	return nil
+}
+
 // readPooled reads a zip part into a pooled buffer for transient streaming scans.
 // Callers must invoke releaseZipBuf(bp) when finished and must not retain slices aliasing the returned buffer.
 func (a *archive) readPooled(name string) (data []byte, bp *[]byte, err error) {

@@ -83,7 +83,8 @@ func (s *xmlScanner) next() (kind xmlTokenKind, name []byte, attrs []xmlAttrPair
 		tt, raw := s.lex.Next()
 		switch tt {
 		case tparsexml.ErrorToken:
-			if err := s.lex.Err(); err != nil && err != io.EOF {
+			// Text that ends inside an element has lost the rest.
+			if err := s.lex.Err(); err != nil && err != io.EOF || s.depth > 0 {
 				s.err = errMalformedXML
 			}
 			return xmlEOF, nil, nil, nil
