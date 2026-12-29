@@ -67,7 +67,17 @@ func runFakeOpenCode2() {
 			}
 			reply(msg.ID, map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": true, "sessionCapabilities": caps}})
 		case "session/new":
-			reply(msg.ID, map[string]any{"sessionId": "ses_2"})
+			res := map[string]any{"sessionId": "ses_2"}
+			if os.Getenv("FAKE_ACP_MODES") != "" {
+				res["modes"] = map[string]any{
+					"currentModeId": "build",
+					"availableModes": []map[string]any{
+						{"id": "build", "name": "Build"},
+						{"id": "plan", "name": "Plan"},
+					},
+				}
+			}
+			reply(msg.ID, res)
 		case "session/resume":
 			reply(msg.ID, map[string]any{})
 		case "session/load":

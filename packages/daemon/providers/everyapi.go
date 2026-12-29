@@ -167,7 +167,7 @@ func everyAPISignedIn() bool {
 }
 
 // everyAPIProblem says why a launch through EveryAPI cannot work, nil for any other launch. found tells whether the launcher itself is installed.
-func (p *profileProvider) everyAPIProblem(found bool) error {
+func (p *profileProvider) everyAPIProblem(ctx context.Context, found bool) error {
 	tool := p.everyAPIToolStr
 	switch {
 	case tool == "":
@@ -179,11 +179,19 @@ func (p *profileProvider) everyAPIProblem(found bool) error {
 	case !everyAPISignedIn():
 		return errEveryAPISignedOut
 	}
-	if _, ok := lookupBinary(everyAPIPrograms[tool], ""); !ok {
+	bin, ok := lookupBinary(everyAPIPrograms[tool], "")
+	if !ok {
 		if err, known := everyAPIMissingToolErr[tool]; known {
 			return err
 		}
 		return fmt.Errorf("%s CLI not found on PATH; EveryAPI starts the installed one", everyAPIPrograms[tool])
+	}
+	if tool == "opencode" {
+		if version := probeBinaryVersion(ctx, bin); version != "" {
+			if major, ok := openCodeMajor(version); ok && major < 2 {
+				return openCodeOutdated(version)
+			}
+		}
 	}
 	return nil
 }

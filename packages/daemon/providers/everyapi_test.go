@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -718,5 +719,48 @@ func TestClaudeAndCodexFullAccessSkipLatePermissionPrompts(t *testing.T) {
 	inner, _ := resp["response"].(map[string]any)
 	if claudeAsked || inner["behavior"] != "allow" {
 		t.Fatalf("claude full-access control_request: asked=%v wrote=%+v", claudeAsked, wrote)
+	}
+}
+
+func TestEveryAPIOpenCodeRejectsVersion1(t *testing.T) {
+	dir := useEveryAPI(t, true)
+	bin := filepath.Join(dir, "opencode")
+	writeScript(t, bin, "#!/bin/sh\necho '1.19.5'\n")
+	v2 := filepath.Join(t.TempDir(), "opencode-v2")
+	writeScript(t, v2, "#!/bin/sh\necho 'opencode v2.5.1'\n")
+
+	r := everyAPIRegistry(t, map[string]protocol.ProviderUserConf{
+		"custom-opencode": {Extends: "opencode", Command: []string{v2}},
+	})
+	var snap protocol.ProviderSnapshotEntry
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		snap = everyAPISnapshot(t, r, protocol.EveryAPIOpenCodeProviderID)
+		if snap.Status == protocol.ProviderStatusUnavailable && strings.Contains(snap.Error, "OpenCode 1.19.5 is not supported") {
+			break
+		}
+	}
+	if snap.Status != protocol.ProviderStatusUnavailable || !strings.Contains(snap.Error, "OpenCode 1.19.5 is not supported") {
+		t.Fatalf("everyapi-opencode with 1.19.5 = status %s error %q", snap.Status, snap.Error)
+	}
+	// A custom profile naming its own OpenCode 2 command must not inherit the PATH binary's error.
+	custom := everyAPISnapshot(t, r, "custom-opencode")
+	if custom.Status != protocol.ProviderStatusReady || custom.Error != "" {
+		t.Fatalf("custom-opencode = status %s error %q", custom.Status, custom.Error)
+	}
+
+	// Upgrading the opencode binary on PATH makes everyapi-opencode ready without stale errors.
+	writeScript(t, bin, "#!/bin/sh\necho 'opencode v2.5.1'\n")
+	stamp := time.Now().Add(time.Minute)
+	if err := os.Chtimes(bin, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		snap = everyAPISnapshot(t, r, protocol.EveryAPIOpenCodeProviderID)
+		if snap.Status == protocol.ProviderStatusReady && snap.Error == "" {
+			break
+		}
+	}
+	if snap.Status != protocol.ProviderStatusReady || snap.Error != "" {
+		t.Fatalf("everyapi-opencode after upgrade = status %s error %q", snap.Status, snap.Error)
 	}
 }

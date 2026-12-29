@@ -493,15 +493,16 @@ func (s *Sender) sweepLocked(now time.Time, full bool) bool {
 	return true
 }
 
-// outdated reports whether ev, which could not be delivered yet, should give way: it got too old, is a summary and more events did, or a more urgent event is now waiting.
+// outdated reports whether ev, which could not be delivered yet, should give way: it got too old, is a summary and more events did, a fresh asking event is waiting, or a more urgent event is now waiting.
 func (s *Sender) outdated(ev protocol.HookEvent) bool {
 	now := time.Now()
 	if ev.Backlog == nil && ev.Stale(now) {
 		return true
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	closed := s.closed
 	if ev.Backlog != nil && slices.ContainsFunc(s.queue, func(ev protocol.HookEvent) bool { return ev.Stale(now) }) {
+		s.mu.Unlock()
 		return true
 	}
 	at := mostUrgent(len(s.queue), now, func(i int) *protocol.HookEvent {
@@ -510,7 +511,11 @@ func (s *Sender) outdated(ev protocol.HookEvent) bool {
 		}
 		return &s.queue[i]
 	})
-	return at > 0
+	s.mu.Unlock()
+	if at > 0 {
+		return true
+	}
+	return ev.Backlog != nil && s.asking != nil && !closed && s.asking.hasWaiting()
 }
 
 // dueLocked moves the event to send next to the front of the queue, or returns how long it takes until there is one. Those that let the others by come last.
