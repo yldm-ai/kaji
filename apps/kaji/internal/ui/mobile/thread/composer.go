@@ -53,6 +53,7 @@ type phoneComposer struct {
 	// text is the height of the draft.
 	text    *core.Signal[core.Points]
 	focused *core.Signal[bool]
+	trigger string
 	// tools is the room the open composer has for its choices.
 	tools *core.Signal[core.Points]
 	// width is the page's, which on a tablet is not the window's.
@@ -75,6 +76,19 @@ func newPhoneComposer(cx *core.Scope, t *phoneThread) *phoneComposer {
 	c := &phoneComposer{t: t, editor: &core.Ref{}, text: core.NewSignal(cx, composerLine), tools: core.NewSignal(cx, core.Points(0)), width: core.NewSignal(cx, cx.Env().Window().Width), focused: sheet(), steer: sheet(), adding: sheet(), choosing: sheet(), more: sheet(), later: sheet(), zone: core.NewSignal(cx, talkSend), talkDrop: &core.Ref{}, talkToEdit: &core.Ref{}}
 	c.reason = t.App.NewDraftReason(cx, c.denies)
 	return c
+}
+
+// The suggestion list only watches edits made while the field has focus.
+func (c *phoneComposer) insertTrigger() {
+	trigger := c.trigger
+	if trigger == "" {
+		return
+	}
+	c.trigger = ""
+	if draft := c.t.App.ComposerDraft.GetUntracked(); draft != "" && !strings.HasSuffix(draft, " ") && !strings.HasSuffix(draft, "\n") {
+		trigger = " " + trigger
+	}
+	c.editor.InsertText(trigger)
 }
 
 func (c *phoneComposer) blur() {
@@ -368,7 +382,7 @@ func (c *phoneComposer) field(cx *core.Scope, open func() bool) core.Node {
 	input := base.Input{TestID: "session-composer-input", Ref: c.editor, Value: app.ComposerDraft.Get, OnChange: app.UpdateComposerDraft, OnPaste: app.AttachPasted, Multiline: true, ContinueLists: true, SubmitBehavior: enter, OnSubmit: func(string) { c.deliver(cx) }, OnCompositionChange: c.whole.Composition,
 		LabelFunc: func() string { return locales.PhThreadMessage(cx) }, PlaceholderFunc: func() string { return c.placeholder(cx) },
 		Suggest: suggest, Role: core.RoleCombobox, Expanded: listed.Get,
-		OnFocus:             func() { c.focused.Set(true) },
+		OnFocus:             func() { c.focused.Set(true); c.insertTrigger() },
 		OnBlur:              func() { c.focused.Set(false) },
 		OnContentSizeChange: func(s core.Size) { c.text.Set(s.Height) },
 		Style:               core.Style{Padding: core.Edges{}, TextAlignVertical: core.TextAlignVerticalTop, MinWidth: core.Pt(0)}.Merge(phone.TypeComposer),
@@ -730,13 +744,24 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 			app.AttachBytes(f.Name, f.MIME, f.Data)
 		}
 	}
+	// The modal owns focus until its content leaves the tree. Give the editor the next turn, after the sheet restores focus.
+	var requested string
 	insert := func(trigger string) func() {
-		return leave(c.adding, func() {
-			c.editor.Focus()
-			if draft := app.ComposerDraft.GetUntracked(); draft != "" && !strings.HasSuffix(draft, " ") && !strings.HasSuffix(draft, "\n") {
-				trigger = " " + trigger
+		return leave(c.adding, func() { requested = trigger })
+	}
+	afterSheet := func() {
+		if requested == "" {
+			return
+		}
+		trigger := requested
+		requested = ""
+		cx.Post(func() {
+			c.trigger = trigger
+			if c.focused.GetUntracked() {
+				c.insertTrigger()
+			} else {
+				c.editor.Focus()
 			}
-			c.editor.InsertText(trigger)
 		})
 	}
 	attachFiles := func(files []core.File, err error) {
@@ -753,6 +778,7 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 	empty := func() bool { return !c.filled() }
 	return core.Group{
 		phone.Sheet{TestID: "composer-add-sheet", Open: c.adding.Get, OnClose: func() { c.adding.Set(false) }, Title: words(locales.ComposerAttach), NoTitle: true, Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
+			cx.Cleanup(afterSheet)
 			rows := []core.Node{phone.ActionRow{TestID: "composer-add-photo", Icon: lucide.Image, Text: words(locales.PhThreadPhoto), OnPress: leave(c.adding, func() {
 				cx.PickImages(core.PickOptions{Multiple: true, MaxDimension: 2048}, func(files []core.PickedFile) { attach(files...) })
 			})}}

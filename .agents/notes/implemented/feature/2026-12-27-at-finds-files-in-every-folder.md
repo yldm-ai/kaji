@@ -14,6 +14,7 @@ Status: implemented
 - Folders have the icon of a folder.
 - On the phone a file in the top folder has its name alone. A file further down also shows the path, so two files of the same name can be told apart.
 - The files of further folders come with their full path, as the search gives them, and work as a mention.
+- The phone inserts @ or / once the add sheet has closed and the editor has focus. Inserting while the sheet still owns focus left the mark in the draft without opening the suggestions.
 
 ## Alternatives considered
 
@@ -29,3 +30,4 @@ Status: implemented
 
 - `TestFileMentionsAnswerTheNextLetters` in `internal/ui/workspace`.
 - `TestKajiCompletionTriggers` types the name of a file two folders down and takes it.
+- `TestPhoneComposerInsertsTriggersAfterClosingTheSheet` covers both triggers from the phone's add sheet.

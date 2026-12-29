@@ -1,3 +1,3 @@
-### Workspaces and projects
+### Chat
 
-- On your phone, workspace history puts All first, hides redundant filters and lets you start a conversation when the list is empty.
+- Replies ending in a number now show the full answer on phone and desktop without reopening the conversation.

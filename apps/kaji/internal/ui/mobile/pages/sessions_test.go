@@ -266,12 +266,17 @@ func TestWorkspaceHistoryKeepsTheWayBackFromAnEmptyFilter(t *testing.T) {
 	if app.Exists("id:sessions-chips") {
 		t.Fatal("one state cannot narrow the list")
 	}
+	if app.Exists("id:sessions-group-running") {
+		t.Fatal("a single group repeats the state above the row")
+	}
 	own[1].WorkspaceID = "a"
 	app.Post(func() { s.Sessions.Set(own[:2]) })
 	app.Settle()
 	if app.Exists("id:sessions-chips-active") || app.Exists("id:sessions-chips-archived") {
 		t.Fatal("history offered an identical or empty filter")
 	}
+	app.Find("id:sessions-group-running")
+	app.Find("id:sessions-group-needs-input")
 	app.Press("id:sessions-chips-needs-input")
 	app.Settle()
 	app.Post(func() { s.Sessions.Set(own[:1]) })

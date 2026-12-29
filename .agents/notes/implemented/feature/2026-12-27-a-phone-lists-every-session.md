@@ -20,6 +20,8 @@ The "All sessions" page, opened from the header of Activity, has one row for eac
 - **Polling needs a viewer.** The page asks while it is on top and the app is in front, when a session leaves the lists the app follows, and when the user pulls.
 - **A session of a computer that only the center reaches is listed but does not open.** The phone has no connection to it, and says so.
 
+- A workspace history shows group headings only when it has more than one group. Its rows name the computer only when it is offline. The conversation leaves out the project name when the title already says it.
+
 ## Alternatives considered
 
 - **Replace the rows of Control**: one list less. Its rows carry missions, bots and the decision deck, which belong to a conversation and not to a session, and a list of all sessions would bury them.

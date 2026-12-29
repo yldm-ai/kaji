@@ -54,7 +54,6 @@ func PhoneSessions(cx *core.Scope, app *state.AppState, workspace string) core.N
 		p.list = state.NewWorkspaceSessionList(cx, app, workspace, func() bool {
 			return navigation.Of(app.Shell).PhoneTop().Page == navigation.PhoneSessions && cx.Env().Lifecycle() != core.LifecycleBackground
 		})
-		p.rows = core.NewMemoFunc(cx, p.build, slices.Equal[[]sessionRow])
 		title := func() string { return locales.PhSessionsAll(cx) }
 		var files core.Node
 		if workspace != "" {
@@ -82,6 +81,7 @@ func PhoneSessions(cx *core.Scope, app *state.AppState, workspace string) core.N
 				OnPress:  func() { app.OpenWorkspacePane(workspace, state.PaneEditor) },
 			}
 		}
+		p.rows = core.NewMemoFunc(cx, p.build, slices.Equal[[]sessionRow])
 		return core.View{TestID: "sessions-page", Style: phone.Fill, Children: []core.Node{
 			phone.PageHeader(cx, title, phone.Back(cx, app), files),
 			phone.OfflineBar(cx, app),
@@ -151,11 +151,13 @@ func (p *sessionsPage) build() []sessionRow {
 			}
 		}
 	}
-	// Under a single category its chip is the title.
-	if filter == state.SessionsActive || filter == state.SessionsAll {
-		for i := range next {
-			next[i].First = i == 0 || next[i].Group != next[i-1].Group
-		}
+	// A workspace with only one group already says the state on each row.
+	grouped := filter == state.SessionsActive || filter == state.SessionsAll
+	if grouped && p.workspace != nil {
+		grouped = slices.ContainsFunc(next, func(r sessionRow) bool { return r.Group != next[0].Group })
+	}
+	for i := range next {
+		next[i].First = grouped && (i == 0 || next[i].Group != next[i-1].Group)
 	}
 	p.last, p.lastFilter = next, filter
 	return next
@@ -305,6 +307,9 @@ func (p *sessionsPage) row(cx *core.Scope, item func() state.SessionEntry) core.
 		s := sessionStateText(cx, e.State)
 		if e.Offline {
 			return s + " · " + e.HostName + " · " + locales.HomeHostOffline(cx)
+		}
+		if p.workspace != nil {
+			return s
 		}
 		return s + " · " + e.HostName
 	}
