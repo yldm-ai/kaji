@@ -4,8 +4,8 @@
 package control
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/webui"
 )
@@ -394,111 +395,27 @@ func isSimpleHostPort(addr string) bool {
 	return true
 }
 
-// parseHealthFast parses flat JSON health payloads like {"status":"ok","serverId":"..."}
-// without reflection; returns handled=false on unexpected syntax so json.Unmarshal handles it.
+// parseHealthFast validates and extracts status/serverId from /health JSON payloads via gjson.
 func parseHealthFast(raw []byte, wantServerID string) (ok, handled bool) {
-	n := len(raw)
-	i := 0
-	for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
-		i++
+	if !gjson.ValidBytes(raw) {
+		return false, true
 	}
-	if i >= n || raw[i] != '{' {
-		return false, false
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return false, true
 	}
-	i++
-	var statusOK bool
-	serverIDMatch := wantServerID == ""
-	for {
-		for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
-			i++
-		}
-		if i >= n {
-			return false, false
-		}
-		if raw[i] == '}' {
-			i++
-			for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
-				i++
-			}
-			if i != n {
-				return false, false
-			}
-			return statusOK && serverIDMatch, true
-		}
-		if raw[i] != '"' {
-			return false, false
-		}
-		i++
-		kStart := i
-		for i < n && raw[i] != '"' {
-			if raw[i] == '\\' || raw[i] < 0x20 {
-				return false, false
-			}
-			i++
-		}
-		if i >= n {
-			return false, false
-		}
-		key := raw[kStart:i]
-		i++
-		for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
-			i++
-		}
-		if i >= n || raw[i] != ':' {
-			return false, false
-		}
-		i++
-		for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
-			i++
-		}
-		if i >= n {
-			return false, false
-		}
-		if raw[i] == '"' {
-			i++
-			vStart := i
-			for i < n && raw[i] != '"' {
-				if raw[i] == '\\' || raw[i] < 0x20 {
-					return false, false
-				}
-				i++
-			}
-			if i >= n {
-				return false, false
-			}
-			val := raw[vStart:i]
-			i++
-			switch string(key) {
-			case "status":
-				statusOK = string(val) == "ok"
-			case "serverId":
-				if wantServerID != "" {
-					serverIDMatch = string(val) == wantServerID
-				}
-			}
-		} else if raw[i] == '{' || raw[i] == '[' {
-			return false, false
-		} else {
-			// Skip simple scalar (number, bool, null) for unrelated fields.
-			if string(key) == "status" || string(key) == "serverId" {
-				return false, false
-			}
-			for i < n && raw[i] != ',' && raw[i] != '}' && raw[i] != ' ' && raw[i] != '\t' && raw[i] != '\n' && raw[i] != '\r' {
-				i++
-			}
-		}
-		for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
-			i++
-		}
-		if i < n && raw[i] == ',' {
-			i++
-			continue
-		}
-		if i < n && raw[i] == '}' {
-			continue
-		}
-		return false, false
+	status := gjson.GetBytes(trimmed, "status")
+	if status.Type != gjson.String || status.Str != "ok" {
+		return false, true
 	}
+	if wantServerID == "" {
+		return true, true
+	}
+	sid := gjson.GetBytes(trimmed, "serverId")
+	if sid.Type != gjson.String || sid.Str != wantServerID {
+		return false, true
+	}
+	return true, true
 }
 
 var emptyHeader = http.Header{}
@@ -562,15 +479,6 @@ func probeHealth(addr, serverID string, timeout time.Duration) bool {
 		copy(raw, buf[:n])
 		copy(raw[n:], rest)
 	}
-	if ok, handled := parseHealthFast(raw, serverID); handled {
-		return ok
-	}
-	var body struct {
-		Status   string `json:"status"`
-		ServerID string `json:"serverId"`
-	}
-	if err := json.Unmarshal(raw, &body); err != nil {
-		return false
-	}
-	return body.Status == "ok" && (serverID == "" || body.ServerID == serverID)
+	ok, _ := parseHealthFast(raw, serverID)
+	return ok
 }

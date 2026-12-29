@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -20,6 +19,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
@@ -336,9 +338,21 @@ func (m *Manager) PairingOffer(listenAddr string) protocol.PairingOffer {
 	}
 }
 
+var (
+	configJSONMarshalOpts = jsonv1.DefaultOptionsV1()
+	configJSONIndentOpts  = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsontext.WithIndent("  "),
+	)
+	configJSONUnmarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsonv1.ReportErrorsWithLegacySemantics(false),
+	)
+)
+
 // WritePID atomically publishes the running daemon's PID and bound address.
 func (m *Manager) WritePID(rec PIDRecord) error {
-	b, err := json.MarshalIndent(rec, "", "  ")
+	b, err := jsonv2.Marshal(&rec, configJSONIndentOpts)
 	if err != nil {
 		return err
 	}
@@ -352,7 +366,7 @@ func (m *Manager) ReadPID() (PIDRecord, error) {
 		return PIDRecord{}, err
 	}
 	var rec PIDRecord
-	if err := json.Unmarshal(b, &rec); err != nil {
+	if err := jsonv2.Unmarshal(b, &rec, configJSONUnmarshalOpts); err != nil {
 		return PIDRecord{}, err
 	}
 	return rec, nil
@@ -669,10 +683,11 @@ func (m *Manager) loadOrInitKeypair() error {
 		return err
 	}
 	m.keypair = kp
-	out, err := json.MarshalIndent(KeypairFile{
+	kf := KeypairFile{
 		PublicKey: relay.EncodeKeyBase64(kp.PublicKey),
 		SecretKey: relay.EncodeKeyBase64(kp.SecretKey),
-	}, "", "  ")
+	}
+	out, err := jsonv2.Marshal(&kf, configJSONIndentOpts)
 	if err != nil {
 		return err
 	}
@@ -681,7 +696,7 @@ func (m *Manager) loadOrInitKeypair() error {
 
 func parseKeypair(b []byte) (relay.KeyPair, error) {
 	var kf KeypairFile
-	if err := json.Unmarshal(b, &kf); err != nil {
+	if err := jsonv2.Unmarshal(b, &kf, configJSONUnmarshalOpts); err != nil {
 		return relay.KeyPair{}, err
 	}
 	sec, err := relay.DecodeKeyBase64(kf.SecretKey)

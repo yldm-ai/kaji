@@ -4,13 +4,13 @@ package rollout
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
@@ -65,7 +65,7 @@ func buildsOf(dir, version string) []Build {
 		}
 		data, err := os.ReadFile(path)
 		var b Build
-		if err == nil && json.Unmarshal(data, &b) == nil && b.Version == version {
+		if err == nil && jsonv2.Unmarshal(data, &b, rolloutJSONUnmarshalOpts) == nil && b.Version == version {
 			all = append(all, found{b, info.ModTime()})
 		}
 	}

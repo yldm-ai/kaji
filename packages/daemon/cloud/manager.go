@@ -8,7 +8,6 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -20,9 +19,19 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
+)
+
+var (
+	cloudJSONMarshalOpts   = jsonv1.DefaultOptionsV1()
+	cloudJSONUnmarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsonv1.ReportErrorsWithLegacySemantics(false),
+	)
 )
 
 const (
@@ -281,7 +290,7 @@ func (m *Manager) provider(spec protocol.CloudNodeSpec) (Provider, error) {
 		return nil, fmt.Errorf("there are no credentials for %s; run `kaji cloud login %s`", e.title(), e.Ref())
 	}
 	var credentials map[string]string
-	if err := json.Unmarshal([]byte(raw), &credentials); err != nil {
+	if err := jsonv2.Unmarshal([]byte(raw), &credentials, cloudJSONUnmarshalOpts); err != nil {
 		return nil, fmt.Errorf("the stored credentials for %s are damaged", e.title())
 	}
 	return m.o.Open(e.ID, credentials)
@@ -385,7 +394,7 @@ func (m *Manager) Login(ctx context.Context, req protocol.CloudLoginRequest) err
 			return fmt.Errorf("these credentials do not show the machine of node %s; use the account that it belongs to, or destroy the node first", rec.Node.ID)
 		}
 	}
-	b, err := json.Marshal(credentials)
+	b, err := jsonv2.Marshal(credentials, cloudJSONMarshalOpts)
 	if err != nil {
 		return err
 	}

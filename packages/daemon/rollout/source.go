@@ -5,7 +5,6 @@ package rollout
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +21,7 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/repository"
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/resources"
@@ -149,7 +149,7 @@ func (s Source) Load(commit string) (Build, error) {
 	if err != nil {
 		return b, err
 	}
-	return b, json.Unmarshal(data, &b)
+	return b, jsonv2.Unmarshal(data, &b, rolloutJSONUnmarshalOpts)
 }
 
 // usable reports whether a finished build can still be rolled out. Another commit may have been released under its version since.

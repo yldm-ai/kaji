@@ -5,7 +5,6 @@ package prompts
 import (
 	"bytes"
 	"embed"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +16,8 @@ import (
 	"strings"
 	"sync"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
@@ -363,6 +364,11 @@ func LoadRepo(dir string) ([]protocol.SavedPrompt, error) {
 	return clonePromptsWithCounts(out, nf, no, ns), joinedErr
 }
 
+var promptsJSONUnmarshalOpts = jsonv2.JoinOptions(
+	jsonv1.DefaultOptionsV1(),
+	jsonv1.ReportErrorsWithLegacySemantics(false),
+)
+
 // readConfigPrompts reads the top-level `prompts` list of kaji.yaml, or of paseo.json when kaji.yaml does not declare one, as worktree.Load reads the `worktree` section.
 func readConfigPrompts(dir string) ([]promptMeta, string, error) {
 	if b, err := realpath.ReadInRepository(dir, "kaji.yaml"); err == nil {
@@ -388,7 +394,7 @@ func readConfigPrompts(dir string) ([]promptMeta, string, error) {
 	var doc struct {
 		Prompts []promptMeta `json:"prompts"`
 	}
-	if err := json.Unmarshal(b, &doc); err != nil {
+	if err := jsonv2.Unmarshal(b, &doc, promptsJSONUnmarshalOpts); err != nil {
 		return nil, "paseo.json", fmt.Errorf("failed to parse paseo.json prompts: %w", err)
 	}
 	return doc.Prompts, "paseo.json", nil
@@ -412,8 +418,9 @@ func readPromptFiles(dir string) ([]promptFile, []cachedPromptFileSig, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	var out []promptFile
-	var sigs []cachedPromptFileSig
+	capHint := min(len(entries), maxRepoPromptFiles)
+	out := make([]promptFile, 0, capHint)
+	sigs := make([]cachedPromptFileSig, 0, capHint)
 	var errs []error
 	for _, e := range entries {
 		if len(out) >= maxRepoPromptFiles {
@@ -424,12 +431,17 @@ func readPromptFiles(dir string) ([]promptFile, []cachedPromptFileSig, error) {
 		}
 		fullPath := filepath.Join(root, e.Name())
 		source := RepoPromptsDir + "/" + e.Name()
-		sigs = append(sigs, cachedPromptFileSig{path: fullPath, sig: lstatSig(fullPath)})
+		sig := lstatSig(fullPath)
+		sigs = append(sigs, cachedPromptFileSig{path: fullPath, sig: sig})
+		if sig.exists && sig.size > maxPromptFileBytes {
+			errs = append(errs, fmt.Errorf("%s is larger than %d bytes", source, maxPromptFileBytes))
+			continue
+		}
 		f, err := os.Open(fullPath)
 		if err != nil {
 			continue
 		}
-		b, err := io.ReadAll(io.LimitReader(f, maxPromptFileBytes+1))
+		b, err := readBoundedPromptFile(f, sig.size)
 		f.Close()
 		if err != nil {
 			continue
@@ -441,6 +453,31 @@ func readPromptFiles(dir string) ([]promptFile, []cachedPromptFileSig, error) {
 		out = append(out, promptFile{name: strings.TrimSuffix(e.Name(), ".md"), source: source, content: b})
 	}
 	return out, sigs, errors.Join(errs...)
+}
+
+func readBoundedPromptFile(f *os.File, hint int64) ([]byte, error) {
+	capSize := 512
+	if hint > 0 && hint <= maxPromptFileBytes {
+		capSize = int(hint) + 1
+	}
+	b := make([]byte, 0, capSize)
+	for len(b) <= maxPromptFileBytes {
+		if len(b) == cap(b) {
+			nextCap := min(cap(b)*2, maxPromptFileBytes+1)
+			nb := make([]byte, len(b), nextCap)
+			copy(nb, b)
+			b = nb
+		}
+		n, err := f.Read(b[len(b):cap(b)])
+		b = b[:len(b)+n]
+		if err == io.EOF {
+			return b, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return b, nil
 }
 
 // fileFrontMatter is the front matter FormatFile writes: the prompt's metadata without its name, which is the file name, or its body, which follows.

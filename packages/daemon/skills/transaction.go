@@ -3,7 +3,6 @@
 package skills
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 )
 
@@ -82,7 +82,7 @@ func beginTransaction(stateDir string, roots []string, names []string) (*transac
 }
 
 func (t *transaction) write() error {
-	b, err := json.MarshalIndent(t.manifest, "", "  ")
+	b, err := jsonv2.Marshal(&t.manifest, skillsJSONIndentOpts)
 	if err != nil {
 		return err
 	}
@@ -154,7 +154,7 @@ func recoverTransactionsAt(root string) error {
 			continue
 		}
 		var m txnManifest
-		if json.Unmarshal(b, &m) != nil || m.Owner != txnOwner || m.Version != 1 {
+		if jsonv2.Unmarshal(b, &m, skillsJSONUnmarshalOpts) != nil || m.Owner != txnOwner || m.Version != 1 {
 			continue
 		}
 		t := &transaction{dir: dir, manifest: m}

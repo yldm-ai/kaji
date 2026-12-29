@@ -4,13 +4,13 @@ package rollout
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 )
 
@@ -37,7 +37,7 @@ func LoadPublication(dir string) (*Publication, error) {
 		return nil, err
 	}
 	var p Publication
-	if err := json.Unmarshal(data, &p); err != nil {
+	if err := jsonv2.Unmarshal(data, &p, rolloutJSONUnmarshalOpts); err != nil {
 		return nil, fmt.Errorf("%s: %w", publicationPath(dir), err)
 	}
 	return &p, nil

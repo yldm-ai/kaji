@@ -4,7 +4,6 @@
 package rolloutlog
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,7 +13,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
@@ -67,10 +68,21 @@ func Append(home, eventType string, r protocol.HookRollout) error {
 }
 
 func lastRunes(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return "…" + string(r[len(r)-n:])
+	if len(s) <= n {
+		return s
 	}
-	return s
+	if n <= 0 {
+		return "…"
+	}
+	pos := len(s)
+	for count := 0; count < n && pos > 0; count++ {
+		_, size := utf8.DecodeLastRuneInString(s[:pos])
+		pos -= size
+	}
+	if pos == 0 {
+		return s
+	}
+	return "…" + s[pos:]
 }
 
 // Read returns the events in home, the oldest first.
@@ -83,7 +95,7 @@ func Read(home string) ([]protocol.HookEvent, error) {
 		return nil, err
 	}
 	var events []protocol.HookEvent
-	if err := json.Unmarshal(data, &events); err != nil {
+	if err := jsonv2.Unmarshal(data, &events); err != nil {
 		return nil, fmt.Errorf("%s: %w", Path(home), err)
 	}
 	return events, nil

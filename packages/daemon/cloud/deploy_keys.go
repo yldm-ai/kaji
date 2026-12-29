@@ -4,13 +4,13 @@ package cloud
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
 	"time"
 
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 )
 
@@ -71,25 +71,33 @@ func (g GitHub) AddKey(ctx context.Context, repo, title, publicKey string) error
 
 // refusal returns the reasons in an answer of GitHub that turned a request down. gh prints only its headline as an error, such as "Validation Failed".
 func refusal(answer string) string {
-	var body struct {
-		Errors []json.RawMessage `json:"errors"`
-	}
-	if json.Unmarshal([]byte(answer), &body) != nil {
+	if !gjson.Valid(answer) {
 		return ""
 	}
-	var why []string
-	for _, raw := range body.Errors {
-		var one struct {
-			Message string `json:"message"`
-		}
-		if json.Unmarshal(raw, &one) != nil {
-			_ = json.Unmarshal(raw, &one.Message) // some answers have plain texts
-		}
-		if one.Message != "" {
-			why = append(why, one.Message)
-		}
+	errs := gjson.Get(answer, "errors")
+	if !errs.IsArray() {
+		return ""
 	}
-	return strings.Join(why, "; ")
+	var sb strings.Builder
+	errs.ForEach(func(_, item gjson.Result) bool {
+		var msg string
+		switch {
+		case item.IsObject():
+			if m := item.Get("message"); m.Type == gjson.String {
+				msg = m.Str
+			}
+		case item.Type == gjson.String:
+			msg = item.Str
+		}
+		if msg != "" {
+			if sb.Len() > 0 {
+				sb.WriteString("; ")
+			}
+			sb.WriteString(msg)
+		}
+		return true
+	})
+	return sb.String()
 }
 
 func (g GitHub) RemoveKey(ctx context.Context, repo, title string) error {
