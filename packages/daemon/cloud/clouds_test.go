@@ -151,7 +151,7 @@ func cloudCases(t *testing.T) []cloudCase {
 					case "AuthorizeSecurityGroupIngress":
 						return 400, `<Response><Errors><Error><Code>InvalidPermission.Duplicate</Code><Message>exists</Message></Error></Errors></Response>`
 					case "RunInstances":
-						f.has(body, encodedUserData, "ClientToken=kaji-node-"+testNode, "sg-new", "HttpTokens=required", "DeleteOnTermination=true", "VolumeSize=40")
+						f.has(body, encodedUserData, "ClientToken=kaji-node-"+testNode, "sg-new", "HttpTokens=required", "DeleteOnTermination=true", "VolumeSize=100")
 						f.created = true
 						return 200, `<RunInstancesResponse/>`
 					case "DescribeInstances":
@@ -192,7 +192,7 @@ func cloudCases(t *testing.T) []cloudCase {
 							sku("E2 Instance Core running in Americas", "h", "Preemptible", 1), sku("E2 Custom Instance Core running in Americas", "h", "OnDemand", 2),
 						}})
 					case action == "POST "+instances:
-						f.has(body, "#cloud-config", `"kaji-node":"`+testNode+`"`, `"autoDelete":true`, "block-project-ssh-keys", `"diskSizeGb":"40"`)
+						f.has(body, "#cloud-config", `"kaji-node":"`+testNode+`"`, `"autoDelete":true`, "block-project-ssh-keys", `"diskSizeGb":"100"`)
 						if f.created {
 							return 409, `{"error":{"code":409,"message":"exists"}}`
 						}
@@ -242,7 +242,7 @@ func cloudCases(t *testing.T) []cloudCase {
 						f.created = true
 						return 201, "{}"
 					case method == "PUT" && path == deployment:
-						f.has(body, encodedUserData, "ssh-ed25519 TEST", "Standard_D2s_v5", `"diskGB":{"value":40}`)
+						f.has(body, encodedUserData, "ssh-ed25519 TEST", "Standard_D2s_v5", `"diskGB":{"value":100}`)
 						return 201, `{"properties":{"provisioningState":"Succeeded"}}`
 					case !f.created:
 						return 404, `{"error":{"code":"ResourceGroupNotFound","message":"none"}}`
