@@ -73,15 +73,36 @@ func note(s string) span                   { return span{text: s, color: muted} 
 func command(s string) span                { return span{text: s, color: azure, bold: true} }
 func colored(c color.Color, s string) span { return span{text: s, color: c} }
 
+const welcomeSpaces = "                                                                "
+
+func padRightLabel(label string) string {
+	if len(label) >= labelWidth {
+		return label
+	}
+	return label + welcomeSpaces[:labelWidth-len(label)]
+}
+
 // labeled is a line of the status. The label is empty for a line that goes on with the one above.
 func labeled(label string, value ...span) []span {
-	return append([]span{note(fmt.Sprintf("%-*s", labelWidth, label))}, value...)
+	out := make([]span, 1+len(value))
+	out[0] = note(padRightLabel(label))
+	copy(out[1:], value)
+	return out
 }
 
 func render(w io.Writer, st Status, t terminal) {
 	paint := func(spans []span) string {
-		var line strings.Builder
+		est := 0
 		for _, s := range spans {
+			est += len(s.text) + 16
+		}
+		var line strings.Builder
+		line.Grow(est)
+		for _, s := range spans {
+			if !s.bold && s.color == nil {
+				line.WriteString(s.text)
+				continue
+			}
 			style := ansi.Style{}
 			if s.bold {
 				style = style.Bold()
@@ -89,51 +110,74 @@ func render(w io.Writer, st Status, t terminal) {
 			if s.color != nil {
 				style = style.ForegroundColor(t.colors.convert(s.color))
 			}
-			if len(style) == 0 {
-				line.WriteString(s.text)
-			} else {
-				line.WriteString(t.colors.apply(style, s.text))
-			}
+			line.WriteString(t.colors.apply(style, s.text))
 		}
 		return line.String()
 	}
-	var lines []string
+	type outLine struct {
+		text    string
+		preFits bool
+	}
+	lines := make([]outLine, 0, 24)
 	if t.rich {
-		lines = append(lines, "")
+		lines = append(lines, outLine{})
 	}
-	for _, line := range header(st, t, paint) {
-		lines = append(lines, margin+line)
+	hdr, hdrBannerCount := header(st, t, paint)
+	for i, line := range hdr {
+		lines = append(lines, outLine{text: margin + line, preFits: i < hdrBannerCount})
 	}
-	lines = append(lines, "")
+	lines = append(lines, outLine{})
 	choices := commandLines(commands(st.Providers), t)
 	// The lines around the status, with the space between the parts and the prompt that follows.
 	for _, line := range status(st, t, t.height-len(lines)-len(choices)-3) {
-		lines = append(lines, margin+paint(line))
+		lines = append(lines, outLine{text: margin + paint(line)})
 	}
-	lines = append(lines, "")
+	lines = append(lines, outLine{})
 	for _, line := range choices {
-		lines = append(lines, margin+paint(line))
+		lines = append(lines, outLine{text: margin + paint(line)})
 	}
 	if t.rich {
-		lines = append(lines, "")
+		lines = append(lines, outLine{})
 	}
+	var out strings.Builder
+	est := 0
 	for _, line := range lines {
-		if t.rich {
-			// A line that wraps would tear the banner apart.
-			line = ansi.Truncate(line, t.width, "…")
-		}
-		fmt.Fprintln(w, strings.TrimRight(line, " "))
+		est += len(line.text) + 1
 	}
+	out.Grow(est)
+	for _, line := range lines {
+		s := line.text
+		if t.rich && !line.preFits {
+			// A line that wraps would tear the banner apart.
+			s = ansi.Truncate(s, t.width, "…")
+		}
+		out.WriteString(strings.TrimRight(s, " "))
+		out.WriteByte('\n')
+	}
+	_, _ = io.WriteString(w, out.String())
 }
 
-// header has the banner, where there is room for it, and the version.
-func header(st Status, t terminal, paint func([]span) string) []string {
+// header has the banner, where there is room for it, and the version, along with how many leading lines are banner rows already sized to fit.
+func header(st Status, t terminal, paint func([]span) string) ([]string, int) {
 	if t.rich && t.height >= bannerHeight {
 		if banner := bannerLines(t.width-2*len(margin), t.colors); banner != nil {
-			return append(banner, paint([]span{plain(tagline), note("  " + st.Version)}))
+			out := make([]string, len(banner)+1)
+			copy(out, banner)
+			out[len(banner)] = paint([]span{plain(tagline), note("  " + st.Version)})
+			return out, len(banner)
 		}
 	}
-	return []string{paint([]span{{text: "Kaji", bold: true}, note(" " + st.Version)}), paint([]span{note(tagline)})}
+	return []string{paint([]span{{text: "Kaji", bold: true}, note(" " + st.Version)}), paint([]span{note(tagline)})}, 0
+}
+
+func welcomePadSpaces(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	if n <= len(welcomeSpaces) {
+		return welcomeSpaces[:n]
+	}
+	return strings.Repeat(" ", n)
 }
 
 func commandLines(commands [][2]string, t terminal) [][]span {
@@ -141,14 +185,14 @@ func commandLines(commands [][2]string, t terminal) [][]span {
 	for _, c := range commands {
 		width, words = max(width, len(c[0])), max(words, len(c[1]))
 	}
-	var lines [][]span
+	lines := make([][]span, 0, len(commands))
 	for _, c := range commands {
 		// A narrow window has no room for the explanations beside the commands.
 		if t.rich && t.width < len(margin)+width+3+words {
 			lines = append(lines, []span{command(c[0])}, []span{note(margin + c[1])})
 			continue
 		}
-		lines = append(lines, []span{command(c[0]), plain(strings.Repeat(" ", width-len(c[0])+3) + c[1])})
+		lines = append(lines, []span{command(c[0]), plain(welcomePadSpaces(width-len(c[0])+3) + c[1])})
 	}
 	return lines
 }
@@ -233,7 +277,7 @@ func hostLines(st Status, t terminal, room int) [][]span {
 	}
 	for _, host := range list {
 		name := hostName(host)
-		line := labeled("", plain(name+strings.Repeat(" ", names-ansi.StringWidth(name)+2)))
+		line := labeled("", plain(name+welcomePadSpaces(names-ansi.StringWidth(name)+2)))
 		if host.Online {
 			line = append(line, cpu(host, t)...)
 			line = append(line, plain(fmt.Sprintf("%3d running", host.Running)))
@@ -291,9 +335,15 @@ func hostFlow(list []Host, t terminal, room int) [][]span {
 
 func hostName(h Host) string { return ansi.Truncate(clean(h.Name), 18, "...") }
 
+var (
+	meterFilled = [meterWidth + 1]string{"", "━", "━━", "━━━", "━━━━", "━━━━━", "━━━━━━"}
+	meterEmpty  = [meterWidth + 1]string{" ", "─ ", "── ", "─── ", "──── ", "───── ", "────── "}
+)
+
 // cpu is always equally wide, so that what follows it stays in its column.
 func cpu(h Host, t terminal) []span {
-	spans := []span{note("CPU ")}
+	spans := make([]span, 0, 4)
+	spans = append(spans, note("CPU "))
 	percent, c := "   -", color.Color(green)
 	filled := 0
 	if h.CPU != nil {
@@ -304,7 +354,7 @@ func cpu(h Host, t terminal) []span {
 		}
 	}
 	if t.rich {
-		spans = append(spans, colored(c, strings.Repeat("━", filled)), note(strings.Repeat("─", meterWidth-filled)+" "))
+		spans = append(spans, colored(c, meterFilled[filled]), note(meterEmpty[meterWidth-filled]))
 	}
 	return append(spans, plain(percent))
 }
@@ -390,10 +440,31 @@ func fit(names []string, t terminal, taken int) string {
 
 // clean takes control sequences out of text that comes from elsewhere, such as the name of a host.
 func clean(s string) string {
+	cleanASCII := true
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 0x20 && c < 0x7f {
+			continue
+		}
+		if c < 0x20 || c == 0x7f {
+			cleanASCII = false
+			break
+		}
+		if c == 0xc2 && i+1 < len(s) && s[i+1] >= 0x80 && s[i+1] <= 0x9f {
+			cleanASCII = false
+			break
+		}
+	}
+	if cleanASCII {
+		return s
+	}
+	if strings.IndexByte(s, '\x1b') >= 0 || strings.IndexByte(s, 0xc2) >= 0 {
+		s = ansi.Strip(s)
+	}
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return -1
 		}
 		return r
-	}, ansi.Strip(s))
+	}, s)
 }

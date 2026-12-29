@@ -56,6 +56,103 @@ func FirstNonEmpty(vals ...string) string {
 	return ""
 }
 
+// AppendOneLine appends OneLine(s, max) directly to dst without allocating an intermediate string.
+func AppendOneLine(dst []byte, s string, max int) []byte {
+	if s == "" {
+		return dst
+	}
+	if len(s) <= max && s[0] != ' ' && s[len(s)-1] != ' ' {
+		clean := true
+		prevSpace := false
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if c >= utf8.RuneSelf || c < ' ' {
+				clean = false
+				break
+			}
+			if c == ' ' {
+				if prevSpace {
+					clean = false
+					break
+				}
+				prevSpace = true
+			} else {
+				prevSpace = false
+			}
+		}
+		if clean {
+			return append(dst, s...)
+		}
+	}
+	runes := 0
+	pendingSpace := false
+	started := false
+	i := 0
+	for i < len(s) {
+		c := s[i]
+		if c >= utf8.RuneSelf {
+			goto unicodeLoop
+		}
+		if c == ' ' || (c >= '\t' && c <= '\r') {
+			if started {
+				pendingSpace = true
+			}
+			i++
+			continue
+		}
+		if pendingSpace {
+			if runes >= max {
+				return append(dst, "…"...)
+			}
+			dst = append(dst, ' ')
+			runes++
+			pendingSpace = false
+		}
+		if runes >= max {
+			return append(dst, "…"...)
+		}
+		spanStart := i
+		rem := max - runes
+		limit := min(len(s), i+rem)
+		for i < limit {
+			ch := s[i]
+			if ch >= utf8.RuneSelf || ch == ' ' || (ch >= '\t' && ch <= '\r') {
+				break
+			}
+			i++
+		}
+		dst = append(dst, s[spanStart:i]...)
+		runes += i - spanStart
+		started = true
+	}
+	return dst
+
+unicodeLoop:
+	for _, r := range s[i:] {
+		if unicode.IsSpace(r) {
+			if started {
+				pendingSpace = true
+			}
+			continue
+		}
+		if pendingSpace {
+			if runes >= max {
+				return append(dst, "…"...)
+			}
+			dst = append(dst, ' ')
+			runes++
+			pendingSpace = false
+		}
+		if runes >= max {
+			return append(dst, "…"...)
+		}
+		dst = utf8.AppendRune(dst, r)
+		runes++
+		started = true
+	}
+	return dst
+}
+
 // OneLine is text on one line of at most max characters. Escape sequences stay in it: a request that somebody decides over shows them written out.
 func OneLine(s string, max int) string {
 	if s == "" {

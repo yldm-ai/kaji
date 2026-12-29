@@ -8,8 +8,10 @@ import (
 	"io"
 	"math"
 	"os"
-	"strings"
+	"strconv"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
@@ -49,31 +51,158 @@ func NewUsageCmd() *cobra.Command {
 	return cmd
 }
 
+var usageSnapshotBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 1024)
+		return &b
+	},
+}
+
+func runeCountFast(s string) int {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return utf8.RuneCountInString(s)
+		}
+	}
+	return len(s)
+}
+
+func appendLeftPadStr(dst []byte, s string, width int) []byte {
+	dst = append(dst, s...)
+	if pad := width - runeCountFast(s); pad > 0 {
+		dst = appendUsageSpaces(dst, pad)
+	}
+	return dst
+}
+
+func appendRightPadBytes(dst, val []byte, width int) []byte {
+	if pad := width - len(val); pad > 0 {
+		dst = appendUsageSpaces(dst, pad)
+	}
+	return append(dst, val...)
+}
+
+func appendRecordedCost(dst []byte, u *protocol.UsageSnapshot) []byte {
+	switch {
+	case !u.CostUnknown:
+		dst = append(dst, '$')
+		return strconv.AppendFloat(dst, u.CostUSD, 'f', 4, 64)
+	case u.CostUSD == 0:
+		return append(dst, "unknown"...)
+	default:
+		dst = append(dst, '$')
+		dst = strconv.AppendFloat(dst, u.CostUSD, 'f', 4, 64)
+		return append(dst, '+')
+	}
+}
+
+func appendTimeLeft(dst []byte, d time.Duration) []byte {
+	mins := int(math.Ceil(d.Minutes()))
+	switch days, hours, minutes := mins/(24*60), mins/60%24, mins%60; {
+	case days > 0:
+		dst = strconv.AppendInt(dst, int64(days), 10)
+		dst = append(dst, 'd')
+		dst = strconv.AppendInt(dst, int64(hours), 10)
+		return append(dst, 'h')
+	case hours > 0:
+		dst = strconv.AppendInt(dst, int64(hours), 10)
+		dst = append(dst, 'h')
+		dst = strconv.AppendInt(dst, int64(minutes), 10)
+		return append(dst, 'm')
+	default:
+		dst = strconv.AppendInt(dst, int64(minutes), 10)
+		return append(dst, 'm')
+	}
+}
+
 func writeUsage(w io.Writer, snaps []protocol.UsageSnapshot, now time.Time) {
-	for _, u := range snaps {
-		fmt.Fprintf(w, "%-14s %-11s %5.1f%%  %s  sessions=%d  %s\n", u.Label, u.Status, u.UsedPercent, recordedCost(u), u.Sessions, u.Plan)
+	bp := usageSnapshotBufPool.Get().(*[]byte)
+	buf := (*bp)[:0]
+	var numScratch [32]byte
+	var timeScratch [24]byte
+	for i := range snaps {
+		u := &snaps[i]
+		buf = appendLeftPadStr(buf, u.Label, 14)
+		buf = append(buf, ' ')
+		buf = appendLeftPadStr(buf, u.Status, 11)
+		buf = append(buf, ' ')
+		pct := strconv.AppendFloat(numScratch[:0], u.UsedPercent, 'f', 1, 64)
+		buf = appendRightPadBytes(buf, pct, 5)
+		buf = append(buf, "%  "...)
+		buf = appendRecordedCost(buf, u)
+		buf = append(buf, "  sessions="...)
+		buf = strconv.AppendInt(buf, int64(u.Sessions), 10)
+		buf = append(buf, "  "...)
+		buf = append(buf, u.Plan...)
+		buf = append(buf, '\n')
+
 		kept := false
-		for _, m := range u.Metrics {
-			if !isUsageWindow(m) {
+		for j := range u.Metrics {
+			m := &u.Metrics[j]
+			if !isUsageWindow(*m) {
 				continue
 			}
 			kept = kept || m.ResetAt != ""
-			share, reset := usageReset(m, now)
-			fmt.Fprintln(w, strings.TrimRight(fmt.Sprintf("  %-24s %6s  %s", m.Label, share, reset), " "))
+			lineStart := len(buf)
+			buf = append(buf, "  "...)
+			buf = appendLeftPadStr(buf, m.Label, 24)
+			buf = append(buf, ' ')
+			if m.ResetAt == "" {
+				share := append(strconv.AppendFloat(numScratch[:0], m.UsedPercent, 'f', 1, 64), '%')
+				buf = appendRightPadBytes(buf, share, 6)
+			} else if at, err := time.Parse(time.RFC3339, m.ResetAt); err != nil {
+				share := append(strconv.AppendFloat(numScratch[:0], m.UsedPercent, 'f', 1, 64), '%')
+				buf = appendRightPadBytes(buf, share, 6)
+				buf = append(buf, "  resets "...)
+				buf = append(buf, m.ResetAt...)
+			} else if !at.After(now) {
+				buf = appendUsageSpaces(buf, 5)
+				buf = append(buf, "-  reset at "...)
+				buf = at.Local().AppendFormat(buf, "2006-01-02 15:04")
+			} else {
+				share := append(strconv.AppendFloat(numScratch[:0], m.UsedPercent, 'f', 1, 64), '%')
+				buf = appendRightPadBytes(buf, share, 6)
+				buf = append(buf, "  resets in "...)
+				buf = appendTimeLeft(buf, at.Sub(now))
+				buf = append(buf, " ("...)
+				buf = at.Local().AppendFormat(buf, "2006-01-02 15:04")
+				buf = append(buf, ')')
+			}
+			for len(buf) > lineStart && buf[len(buf)-1] == ' ' {
+				buf = buf[:len(buf)-1]
+			}
+			buf = append(buf, '\n')
 		}
 		if u.Error == "" {
 			continue
 		}
-		reason := cmdutil.OneLine(u.Error, 200)
-		switch at := u.FetchedAt.Local().Format("2006-01-02 15:04"); {
+		at := u.FetchedAt.Local().AppendFormat(timeScratch[:0], "2006-01-02 15:04")
+		switch {
 		case u.Status != "error":
-			fmt.Fprintf(w, "  %s\n", reason)
+			buf = append(buf, "  "...)
+			buf = cmdutil.AppendOneLine(buf, u.Error, 200)
+			buf = append(buf, '\n')
 		case kept:
 			// The daemon keeps the windows of the last good reading, and its time, past a failed one.
-			fmt.Fprintf(w, "  reading failed: %s; the limits above were read at %s\n", reason, at)
+			buf = append(buf, "  reading failed: "...)
+			buf = cmdutil.AppendOneLine(buf, u.Error, 200)
+			buf = append(buf, "; the limits above were read at "...)
+			buf = append(buf, at...)
+			buf = append(buf, '\n')
 		default:
-			fmt.Fprintf(w, "  reading failed at %s: %s\n", at, reason)
+			buf = append(buf, "  reading failed at "...)
+			buf = append(buf, at...)
+			buf = append(buf, ": "...)
+			buf = cmdutil.AppendOneLine(buf, u.Error, 200)
+			buf = append(buf, '\n')
 		}
+	}
+	if len(buf) > 0 {
+		_, _ = w.Write(buf)
+	}
+	if cap(buf) <= 64*1024 {
+		*bp = buf[:0]
+		usageSnapshotBufPool.Put(bp)
 	}
 }
 

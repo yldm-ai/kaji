@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
@@ -158,10 +157,27 @@ func followEvents(ctx context.Context, path, cursor string, asJSON bool, out, lo
 			lineBuf = e.Event.Time.Local().AppendFormat(lineBuf[:0], "2006-01-02 15:04:05")
 			lineBuf = append(lineBuf, "  +"...)
 			lineBuf = append(lineBuf, d.Round(time.Millisecond).String()...)
-			lineBuf = fmt.Appendf(lineBuf, "  %-8s  ", strings.ToUpper(e.Event.Severity))
+			lineBuf = append(lineBuf, "  "...)
+			sev := e.Event.Severity
+			for i := 0; i < len(sev); i++ {
+				c := sev[i]
+				if c >= 'a' && c <= 'z' {
+					c -= 'a' - 'A'
+				}
+				lineBuf = append(lineBuf, c)
+			}
+			for pad := 8 - len(sev); pad > 0; pad-- {
+				lineBuf = append(lineBuf, ' ')
+			}
+			lineBuf = append(lineBuf, "  "...)
 			lineBuf = append(lineBuf, e.Event.Type...)
 			lineBuf = append(lineBuf, "  "...)
-			lineBuf = append(lineBuf, cmdutil.PlainText(cmdutil.OneLine(e.Event.Summary, 1000))...)
+			summaryStart := len(lineBuf)
+			lineBuf = cmdutil.AppendOneLine(lineBuf, e.Event.Summary, 1000)
+			if cmdutil.NeedsPlainTextBytes(lineBuf[summaryStart:]) {
+				plain := cmdutil.PlainText(string(lineBuf[summaryStart:]))
+				lineBuf = append(lineBuf[:summaryStart], plain...)
+			}
 			lineBuf = append(lineBuf, '\n')
 			_, err := out.Write(lineBuf)
 			return err

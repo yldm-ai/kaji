@@ -4,11 +4,13 @@ package cmdutil
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"io"
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"text/tabwriter"
@@ -375,6 +377,388 @@ func pickQuietFromGJSONObject(obj gjson.Result, isListElem bool) string {
 	return ""
 }
 
+type stdJSONMarshaler interface {
+	MarshalJSON() ([]byte, error)
+}
+
+var (
+	stdJSONMarshalerType  = reflect.TypeFor[stdJSONMarshaler]()
+	jsonv2MarshalerType   = reflect.TypeFor[jsonv2.Marshaler]()
+	jsonv2MarshalerToType = reflect.TypeFor[jsonv2.MarshalerTo]()
+	quietStructPlanCache  sync.Map // reflect.Type -> *quietStructPlan
+)
+
+type quietScalarKind uint8
+
+const (
+	quietScalarInvalid quietScalarKind = iota
+	quietScalarString
+	quietScalarInt
+	quietScalarUint
+)
+
+type quietFieldRef struct {
+	rank       int
+	index      int
+	nestedIdx  int // >= 0 when reading nested struct's "id" field
+	nestedPtr  bool
+	isPtr      bool
+	omitEmpty  bool
+	stringOnly bool
+	kind       quietScalarKind
+}
+
+type quietStructPlan struct {
+	fallback bool
+	hasLines bool
+	primary  []quietFieldRef // quietKeys + quietNestedRank in priority order
+	list     []quietFieldRef // quietListKeys in priority order
+	action   []quietFieldRef // quietActionRank in priority order
+}
+
+func hasCustomJSONMarshaler(t reflect.Type) bool {
+	if t.Implements(stdJSONMarshalerType) || t.Implements(jsonv2MarshalerType) || t.Implements(jsonv2MarshalerToType) {
+		return true
+	}
+	if t.Kind() != reflect.Pointer {
+		pt := reflect.PointerTo(t)
+		if pt.Implements(stdJSONMarshalerType) || pt.Implements(jsonv2MarshalerType) || pt.Implements(jsonv2MarshalerToType) {
+			return true
+		}
+	}
+	return false
+}
+
+func classifyQuietScalar(t reflect.Type) (quietScalarKind, bool) {
+	isPtr := false
+	if t.Kind() == reflect.Pointer {
+		isPtr = true
+		t = t.Elem()
+	}
+	if hasCustomJSONMarshaler(t) {
+		return quietScalarInvalid, false
+	}
+	switch t.Kind() {
+	case reflect.String:
+		return quietScalarString, isPtr
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return quietScalarInt, isPtr
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return quietScalarUint, isPtr
+	default:
+		return quietScalarInvalid, false
+	}
+}
+
+func parseQuietJSONTag(f reflect.StructField) (name string, omitEmpty bool, skip bool, unsupported bool) {
+	tag := f.Tag.Get("json")
+	if tag == "-" {
+		return "", false, true, false
+	}
+	name = f.Name
+	if tag == "" {
+		return name, false, false, false
+	}
+	parts := strings.Split(tag, ",")
+	if parts[0] != "" {
+		name = parts[0]
+	}
+	for _, opt := range parts[1:] {
+		switch opt {
+		case "omitempty", "omitzero":
+			omitEmpty = true
+		case "string", "inline", "unknown":
+			unsupported = true
+		}
+	}
+	return name, omitEmpty, false, unsupported
+}
+
+func findNestedIDField(t reflect.Type) (quietFieldRef, bool, bool) {
+	nestedPtr := false
+	if t.Kind() == reflect.Pointer {
+		nestedPtr = true
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct || hasCustomJSONMarshaler(t) {
+		return quietFieldRef{}, false, false
+	}
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if !f.IsExported() {
+			continue
+		}
+		if f.Anonymous {
+			return quietFieldRef{}, false, false
+		}
+		name, omitEmpty, skip, unsupported := parseQuietJSONTag(f)
+		if skip {
+			continue
+		}
+		if unsupported {
+			return quietFieldRef{}, false, false
+		}
+		if name != "id" {
+			continue
+		}
+		kind, isPtr := classifyQuietScalar(f.Type)
+		if kind == quietScalarInvalid {
+			return quietFieldRef{}, false, false
+		}
+		return quietFieldRef{
+			nestedIdx: i,
+			nestedPtr: nestedPtr,
+			isPtr:     isPtr,
+			omitEmpty: omitEmpty,
+			kind:      kind,
+		}, true, true
+	}
+	// Struct has no "id" field (cleanly absent, no fallback needed).
+	return quietFieldRef{}, false, true
+}
+
+func getQuietStructPlan(t reflect.Type) *quietStructPlan {
+	if cached, ok := quietStructPlanCache.Load(t); ok {
+		return cached.(*quietStructPlan)
+	}
+	plan := buildQuietStructPlan(t)
+	actual, _ := quietStructPlanCache.LoadOrStore(t, plan)
+	return actual.(*quietStructPlan)
+}
+
+func buildQuietStructPlan(t reflect.Type) *quietStructPlan {
+	plan := &quietStructPlan{}
+	if t.Kind() != reflect.Struct || hasCustomJSONMarshaler(t) {
+		plan.fallback = true
+		return plan
+	}
+	var primary, nested, list, action []quietFieldRef
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if !f.IsExported() {
+			continue
+		}
+		if f.Anonymous {
+			plan.fallback = true
+			return plan
+		}
+		name, omitEmpty, skip, unsupported := parseQuietJSONTag(f)
+		if skip {
+			continue
+		}
+		if unsupported {
+			plan.fallback = true
+			return plan
+		}
+		if name == "lines" {
+			plan.hasLines = true
+			continue
+		}
+		if rank, ok := quietKeyRank[name]; ok {
+			kind, isPtr := classifyQuietScalar(f.Type)
+			if kind == quietScalarInvalid {
+				plan.fallback = true
+				return plan
+			}
+			primary = append(primary, quietFieldRef{
+				rank:      rank,
+				index:     i,
+				nestedIdx: -1,
+				isPtr:     isPtr,
+				omitEmpty: omitEmpty,
+				kind:      kind,
+			})
+			continue
+		}
+		if rank, ok := quietNestedRank[name]; ok {
+			ref, found, supported := findNestedIDField(f.Type)
+			if !supported {
+				plan.fallback = true
+				return plan
+			}
+			if found {
+				ref.rank = len(quietKeys) + rank
+				ref.index = i
+				nested = append(nested, ref)
+			}
+			continue
+		}
+		if rank, ok := quietListKeyRank[name]; ok {
+			kind, isPtr := classifyQuietScalar(f.Type)
+			if kind == quietScalarInvalid {
+				plan.fallback = true
+				return plan
+			}
+			list = append(list, quietFieldRef{
+				rank:      rank,
+				index:     i,
+				nestedIdx: -1,
+				isPtr:     isPtr,
+				omitEmpty: omitEmpty,
+				kind:      kind,
+			})
+			continue
+		}
+		if rank, ok := quietActionRank[name]; ok {
+			kind, isPtr := classifyQuietScalar(f.Type)
+			if kind == quietScalarInvalid {
+				plan.fallback = true
+				return plan
+			}
+			if kind == quietScalarString {
+				action = append(action, quietFieldRef{
+					rank:       rank,
+					index:      i,
+					nestedIdx:  -1,
+					isPtr:      isPtr,
+					omitEmpty:  omitEmpty,
+					stringOnly: true,
+					kind:       kind,
+				})
+			}
+		}
+	}
+	slices.SortFunc(primary, func(a, b quietFieldRef) int { return cmp.Compare(a.rank, b.rank) })
+	slices.SortFunc(nested, func(a, b quietFieldRef) int { return cmp.Compare(a.rank, b.rank) })
+	slices.SortFunc(list, func(a, b quietFieldRef) int { return cmp.Compare(a.rank, b.rank) })
+	slices.SortFunc(action, func(a, b quietFieldRef) int { return cmp.Compare(a.rank, b.rank) })
+	plan.primary = append(primary, nested...)
+	plan.list = list
+	plan.action = action
+	return plan
+}
+
+func readQuietField(sv reflect.Value, ref quietFieldRef) (string, bool) {
+	fv := sv.Field(ref.index)
+	if ref.nestedIdx >= 0 {
+		if ref.nestedPtr {
+			if fv.IsNil() {
+				return "", false
+			}
+			fv = fv.Elem()
+		}
+		fv = fv.Field(ref.nestedIdx)
+	}
+	if ref.isPtr {
+		if fv.IsNil() {
+			return "", false
+		}
+		fv = fv.Elem()
+	}
+	switch ref.kind {
+	case quietScalarString:
+		s := fv.String()
+		if s == "" {
+			return "", false
+		}
+		return s, true
+	case quietScalarInt:
+		n := fv.Int()
+		if ref.omitEmpty && n == 0 {
+			return "", false
+		}
+		return strconv.FormatInt(n, 10), true
+	case quietScalarUint:
+		n := fv.Uint()
+		if ref.omitEmpty && n == 0 {
+			return "", false
+		}
+		return strconv.FormatUint(n, 10), true
+	default:
+		return "", false
+	}
+}
+
+func (p *quietStructPlan) extract(sv reflect.Value, isListElem bool) string {
+	var primary string
+	for _, ref := range p.primary {
+		if id, ok := readQuietField(sv, ref); ok {
+			primary = id
+			break
+		}
+	}
+	if isListElem {
+		if primary != "" && strings.TrimSpace(primary) != "" {
+			return primary
+		}
+		for _, ref := range p.list {
+			if id, ok := readQuietField(sv, ref); ok {
+				if strings.TrimSpace(id) != "" {
+					return id
+				}
+			}
+		}
+		return ""
+	}
+	if primary != "" {
+		return primary
+	}
+	for _, ref := range p.action {
+		if id, ok := readQuietField(sv, ref); ok {
+			return id
+		}
+	}
+	return ""
+}
+
+func quietIDsFast(v any) ([]string, bool) {
+	rv := reflect.ValueOf(v)
+	for rv.Kind() == reflect.Pointer {
+		if rv.IsNil() {
+			return nil, true
+		}
+		rv = rv.Elem()
+	}
+	switch rv.Kind() {
+	case reflect.Struct:
+		plan := getQuietStructPlan(rv.Type())
+		if plan.fallback || plan.hasLines {
+			return nil, false
+		}
+		if id := plan.extract(rv, false); id != "" {
+			return []string{id}, true
+		}
+		return nil, true
+	case reflect.Slice, reflect.Array:
+		n := rv.Len()
+		if n == 0 {
+			return nil, true
+		}
+		elemType := rv.Type().Elem()
+		elemPtr := false
+		if elemType.Kind() == reflect.Pointer {
+			elemPtr = true
+			elemType = elemType.Elem()
+		}
+		if elemType.Kind() != reflect.Struct {
+			return nil, false
+		}
+		plan := getQuietStructPlan(elemType)
+		if plan.fallback {
+			return nil, false
+		}
+		if len(plan.primary) == 0 && len(plan.list) == 0 {
+			return nil, true
+		}
+		out := make([]string, 0, n)
+		for i := 0; i < n; i++ {
+			el := rv.Index(i)
+			if elemPtr {
+				if el.IsNil() {
+					continue
+				}
+				el = el.Elem()
+			}
+			if id := plan.extract(el, true); id != "" {
+				out = append(out, id)
+			}
+		}
+		return out, true
+	default:
+		return nil, false
+	}
+}
+
 // quietIDs extracts the identifier of each result for --quiet output.
 func quietIDs(v any) []string {
 	if v == nil {
@@ -382,6 +766,9 @@ func quietIDs(v any) []string {
 	}
 	if ss, ok := v.([]string); ok {
 		return slices.Clone(ss)
+	}
+	if ids, ok := quietIDsFast(v); ok {
+		return ids
 	}
 	pe := jsonBufPool.Get().(*pooledJSONEncoder)
 	raw, err := pe.encode(v, jsonV1Opts)
@@ -425,12 +812,20 @@ func PrintTable(headers []string, rows [][]string) {
 	writeTable(os.Stdout, headers, rows)
 }
 
-var tableBufPool = sync.Pool{
-	New: func() any {
-		b := make([]byte, 0, 4096)
-		return &b
-	},
-}
+var (
+	tableBufPool = sync.Pool{
+		New: func() any {
+			b := make([]byte, 0, 4096)
+			return &b
+		},
+	}
+	tableWidthPool = sync.Pool{
+		New: func() any {
+			s := make([]int, 0, 512)
+			return &s
+		},
+	}
+)
 
 const tableSpaces = "                                                                "
 
@@ -449,46 +844,102 @@ func appendSpaces(dst []byte, n int) []byte {
 var terminalColumns = &runewidth.Condition{StrictEmojiNeutral: true}
 
 // Columns returns the terminal columns that s takes.
-func Columns(s string) int { return terminalColumns.StringWidth(s) }
+func Columns(s string) int {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x20 || c >= utf8.RuneSelf {
+			return terminalColumns.StringWidth(s)
+		}
+	}
+	return len(s)
+}
 
 // cellColumns returns the terminal columns s takes, whether s is pure ASCII, and false if s contains control bytes that require tabwriter's special handling (\t, \n, \v, \f, \xff).
 func cellColumns(s string) (width int, isASCII bool, ok bool) {
+	width, isASCII, ok, _ = cellScan(s, false)
+	return width, isASCII, ok
+}
+
+// cellScan scans s once for column width, ASCII-ness, tabwriter control bytes, and (when checkDrives is true) terminal-driving control characters.
+func cellScan(s string, checkDrives bool) (width int, isASCII bool, ok bool, dirty bool) {
 	ascii := true
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if c >= 0x20 && c < utf8.RuneSelf {
+		if c >= 0x20 && c < 0x7f {
 			continue
 		}
-		if c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == 0xff {
-			return 0, false, false
+		if c < 0x20 {
+			if checkDrives && c != '\n' && c != '\t' {
+				return 0, false, false, true
+			}
+			if c == '\t' || c == '\n' || c == '\v' || c == '\f' {
+				return 0, false, false, false
+			}
+			continue
 		}
-		if c >= utf8.RuneSelf {
-			ascii = false
+		if c == 0x7f {
+			if checkDrives {
+				return 0, false, false, true
+			}
+			continue
+		}
+		if c == 0xff {
+			return 0, false, false, false
+		}
+		ascii = false
+		if checkDrives && c == 0xc2 && i+1 < len(s) && s[i+1] >= 0x80 && s[i+1] <= 0x9f {
+			return 0, false, false, true
 		}
 	}
 	if ascii {
-		return len(s), true, true
+		return len(s), true, true, false
 	}
-	return terminalColumns.StringWidth(s), false, true
+	return terminalColumns.StringWidth(s), false, true, false
 }
 
-func hasTabwriterControl(s string) bool {
+func scanLastCell(s string, checkDrives bool) (ok bool, dirty bool) {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if c >= 0x20 && c < 0xff {
+		if c >= 0x20 && c < 0x7f {
 			continue
 		}
-		if c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == 0xff {
-			return true
+		if c < 0x20 {
+			if checkDrives && c != '\n' && c != '\t' {
+				return false, true
+			}
+			if c == '\t' || c == '\n' || c == '\v' || c == '\f' {
+				return false, false
+			}
+			continue
+		}
+		if c == 0x7f {
+			if checkDrives {
+				return false, true
+			}
+			continue
+		}
+		if c == 0xff {
+			return false, false
+		}
+		if checkDrives && c == 0xc2 && i+1 < len(s) && s[i+1] >= 0x80 && s[i+1] <= 0x9f {
+			return false, true
 		}
 	}
-	return false
+	return true, false
 }
 
 func writeTable(w io.Writer, headers []string, rows [][]string) {
-	rows = plainRows(rows)
-	if writeTableFast(w, headers, rows) {
+	ok, dirty := writeTableFast(w, headers, rows, true)
+	if ok {
 		return
+	}
+	if dirty {
+		rows = plainRows(rows)
+		if ok, _ = writeTableFast(w, headers, rows, false); ok {
+			return
+		}
+	} else {
+		rows = plainRows(rows)
 	}
 	writeTableTabwriter(w, headers, rows)
 }
@@ -515,7 +966,7 @@ func plainRows(rows [][]string) [][]string {
 	return rows
 }
 
-func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {
+func writeTableFast(w io.Writer, headers []string, rows [][]string, checkRowDrives bool) (bool, bool) {
 	cols := 0
 	if !FlagNoHeaders {
 		cols = len(headers)
@@ -529,7 +980,7 @@ func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {
 		for range rows {
 			_, _ = io.WriteString(w, "\n")
 		}
-		return true
+		return true, false
 	}
 	var widthsBuf [16]int
 	var widths []int
@@ -545,24 +996,51 @@ func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {
 	}
 	totalBytes := 0
 	// nonASCIIWidth caches width+1 for non-ASCII cells in padded columns (0..lastCol-1) so pass 2 avoids recomputing runewidth.StringWidth.
+	var nonASCIIStack [256]int
 	var nonASCIIWidth []int
-	scanRow := func(rowIdx int, cells []string) bool {
+	var pooledWidths *[]int
+	defer func() {
+		if pooledWidths != nil && cap(*pooledWidths) <= 65536 {
+			*pooledWidths = (*pooledWidths)[:0]
+			tableWidthPool.Put(pooledWidths)
+		}
+	}()
+	ensureNonASCII := func() {
+		if nonASCIIWidth != nil {
+			return
+		}
+		need := rowCount * lastCol
+		if need <= len(nonASCIIStack) {
+			nonASCIIWidth = nonASCIIStack[:need]
+			return
+		}
+		pooledWidths = tableWidthPool.Get().(*[]int)
+		s := *pooledWidths
+		if cap(s) < need {
+			s = make([]int, need)
+		} else {
+			s = s[:need]
+			clear(s)
+		}
+		*pooledWidths = s
+		nonASCIIWidth = s
+	}
+	scanRow := func(rowIdx int, cells []string, checkDrives bool) (bool, bool) {
 		for j, c := range cells {
 			if j == lastCol {
-				if hasTabwriterControl(c) {
-					return false
+				ok, dirty := scanLastCell(c, checkDrives)
+				if !ok {
+					return false, dirty
 				}
 				totalBytes += len(c)
 				continue
 			}
-			cw, ascii, ok := cellColumns(c)
+			cw, ascii, ok, dirty := cellScan(c, checkDrives)
 			if !ok {
-				return false
+				return false, dirty
 			}
 			if !ascii {
-				if nonASCIIWidth == nil {
-					nonASCIIWidth = make([]int, rowCount*lastCol)
-				}
+				ensureNonASCII()
 				nonASCIIWidth[rowIdx*lastCol+j] = cw + 1
 			}
 			if cw > widths[j] {
@@ -571,18 +1049,21 @@ func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {
 			totalBytes += len(c)
 		}
 		totalBytes += cols*2 + 1
-		return true
+		return true, false
 	}
 	rowIdx := 0
 	if !FlagNoHeaders {
-		if !scanRow(rowIdx, headers) {
-			return false
+		if ok, dirty := scanRow(rowIdx, headers, false); !ok {
+			return false, dirty
 		}
 		rowIdx++
 	}
 	for _, r := range rows {
-		if len(r) != cols || !scanRow(rowIdx, r) {
-			return false
+		if len(r) != cols {
+			return false, false
+		}
+		if ok, dirty := scanRow(rowIdx, r, checkRowDrives); !ok {
+			return false, dirty
 		}
 		rowIdx++
 	}
@@ -644,7 +1125,7 @@ func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {
 		*bp = buf[:0]
 		tableBufPool.Put(bp)
 	}
-	return true
+	return true, false
 }
 
 func writeTableTabwriter(w io.Writer, headers []string, rows [][]string) {
