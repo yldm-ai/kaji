@@ -159,10 +159,11 @@ func PinTree(ctx context.Context, cwd, ref, tree string) (string, error) {
 	args := []string{"commit-tree", tree, "-m", "kaji checkpoint"}
 	out, err := runGitEnv(ctx, cwd, snapshotIdentity, append(args, "-p", "HEAD")...)
 	if err != nil {
-		// Only a repository without a commit has no parent to name.
-		if _, headErr := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", "HEAD"); headErr != nil {
-			out, err = runGitEnv(ctx, cwd, snapshotIdentity, args...)
+		// While a branch gets another name, as that of a new workspace does during its first turn, HEAD names no commit for a moment. Only a repository without a commit has no parent to name.
+		if head, headErr := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", "HEAD"); headErr == nil {
+			args = append(args, "-p", strings.TrimSpace(head))
 		}
+		out, err = runGitEnv(ctx, cwd, snapshotIdentity, args...)
 	}
 	if err != nil {
 		return "", err
