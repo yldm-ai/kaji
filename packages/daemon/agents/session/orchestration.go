@@ -769,6 +769,7 @@ func removeSubID(m map[string][]string, key, id string) {
 	}
 }
 
+// A subscription is also saved under the lock: a save after it could follow the deletion of one that ended meanwhile, and the next daemon would report that end again.
 func (o *orchestration) putSubLocked(sub store.FinishSubscription) {
 	if prev, ok := o.subs[sub.ID]; ok {
 		if prev.ChildSessionID != sub.ChildSessionID {
@@ -810,8 +811,8 @@ func (m *Manager) SubscribeFinish(callerID, childID string) string {
 			sub.FollowingSince, sub.ReportedTurnID = nil, ""
 			m.stopFollowTimerLocked(id)
 			m.orch.putSubLocked(sub)
-			m.orch.mu.Unlock()
 			_ = m.store.SaveFinishSubscription(sub)
+			m.orch.mu.Unlock()
 			return id
 		}
 		if sub.CallerSessionID == callerID {
@@ -834,8 +835,8 @@ func (m *Manager) SubscribeFinish(callerID, childID string) string {
 		CreatedAt:       time.Now().UTC(),
 	}
 	m.orch.putSubLocked(sub)
-	m.orch.mu.Unlock()
 	_ = m.store.SaveFinishSubscription(sub)
+	m.orch.mu.Unlock()
 	return sub.ID
 }
 
@@ -990,18 +991,14 @@ func (m *Manager) markReported(child protocol.SessionSnapshot, callerID string) 
 // markTurnReported notes that callerID knows how childID's turn turnID ended or will hear it from the child.
 func (m *Manager) markTurnReported(childID, callerID, turnID string) {
 	m.orch.mu.Lock()
-	var changed []store.FinishSubscription
+	defer m.orch.mu.Unlock()
 	for _, id := range m.orch.subsByChild[childID] {
 		sub := m.orch.subs[id]
 		if sub.CallerSessionID == callerID {
 			sub.ReportedTurnID = turnID
 			m.orch.subs[id] = sub
-			changed = append(changed, sub)
+			_ = m.store.SaveFinishSubscription(sub)
 		}
-	}
-	m.orch.mu.Unlock()
-	for _, sub := range changed {
-		_ = m.store.SaveFinishSubscription(sub)
 	}
 }
 
@@ -1350,8 +1347,8 @@ func (m *Manager) startFollowing(sub store.FinishSubscription) {
 	}
 	cur.FollowingSince = &now
 	m.orch.subs[sub.ID] = cur
-	m.orch.mu.Unlock()
 	_ = m.store.SaveFinishSubscription(cur)
+	m.orch.mu.Unlock()
 	m.armFollowLimit(cur)
 }
 

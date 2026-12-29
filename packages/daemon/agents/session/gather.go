@@ -102,13 +102,11 @@ func (m *Manager) joinFinishGroup(callerID string, sessionIDs []string) (groupID
 		}
 		sub.GroupID = groupID
 		m.orch.putSubLocked(sub)
+		_ = m.store.SaveFinishSubscription(sub)
 		joined = append(joined, sub)
 		added[sub.ID] = !known
 	}
 	m.orch.mu.Unlock()
-	for _, sub := range joined {
-		_ = m.store.SaveFinishSubscription(sub)
-	}
 	return groupID, joined, added, left
 }
 
@@ -151,9 +149,13 @@ func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.S
 	cur.CostUnknown = cur.CostUnknown || unknown
 	m.orch.subs[cur.ID] = cur
 	m.stopFollowTimerLocked(cur.ID)
-	m.orch.mu.Unlock()
+	// Saved and logged before another child of the group sees that this one is done: that child then sends the message and deletes the group.
 	_ = m.store.SaveFinishSubscription(cur)
-	m.noteSwarmEnd(cur, child, n)
+	ev, logged := m.logSwarmEnd(cur, child, n)
+	m.orch.mu.Unlock()
+	if logged {
+		m.broadcastSwarm(ev, nil)
+	}
 	m.tellSwarm(cur.GroupID, cur.ChildSessionID)
 	if tellNow {
 		m.deliverNotice(cur, child, n)
