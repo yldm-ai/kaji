@@ -80,58 +80,107 @@ func (s *AppState) connectedHost(serverID string) (protocol.ConnectedHost, bool)
 // SessionRefCandidates lists the sessions the composer on screen can reference whose title or workspace matches query: this host's active sessions, then its archived ones, each most recently updated first, then, for queries of two or more characters, the sessions of connected hosts. The session on screen is left out.
 func (s *AppState) SessionRefCandidates(query string) []SessionRefCandidate {
 	q := strings.ToLower(strings.TrimSpace(query))
+	matcher := newLowerQueryMatcher(q)
+	hasQ := q != ""
 	selected := s.SelectedSessionID.GetUntracked()
-	titles := map[string]string{}
-	for _, w := range s.Workspaces.GetUntracked() {
-		titles[w.ID] = w.Title
+	workspaces := s.Workspaces.GetUntracked()
+	titles := make(map[string]string, len(workspaces))
+	for i := range workspaces {
+		titles[workspaces[i].ID] = workspaces[i].Title
 	}
-	matches := func(fields ...string) bool {
-		if q == "" {
-			return true
-		}
-		for _, f := range fields {
-			if strings.Contains(strings.ToLower(f), q) {
-				return true
-			}
-		}
-		return false
+	type sessKey struct {
+		idx  int
+		sec  int64
+		nsec int32
 	}
-	var active, archived []protocol.SessionSnapshot
-	for _, a := range s.Sessions.GetUntracked() {
-		if a.ID == selected || !matches(a.Title, titles[a.WorkspaceID]) {
+	sortNewest := func(keys []sessKey) {
+		if len(keys) > 1 {
+			slices.SortStableFunc(keys, func(a, b sessKey) int {
+				if a.sec != b.sec {
+					if b.sec < a.sec {
+						return -1
+					}
+					return 1
+				}
+				if a.nsec != b.nsec {
+					if b.nsec < a.nsec {
+						return -1
+					}
+					return 1
+				}
+				return 0
+			})
+		}
+	}
+	sessions := s.Sessions.GetUntracked()
+	var activeBuf, archivedBuf [64]sessKey
+	active := activeBuf[:0]
+	archived := archivedBuf[:0]
+	for i := range sessions {
+		a := &sessions[i]
+		if a.ID == selected {
 			continue
 		}
+		if hasQ && !matcher.matches(a.Title) && !matcher.matches(titles[a.WorkspaceID]) {
+			continue
+		}
+		k := sessKey{idx: i, sec: a.UpdatedAt.Unix(), nsec: int32(a.UpdatedAt.Nanosecond())}
 		if a.Archived {
-			archived = append(archived, a)
+			archived = append(archived, k)
 		} else {
-			active = append(active, a)
+			active = append(active, k)
 		}
 	}
-	newest := func(a, b protocol.SessionSnapshot) int { return b.UpdatedAt.Compare(a.UpdatedAt) }
-	slices.SortStableFunc(active, newest)
-	slices.SortStableFunc(archived, newest)
-	out := make([]SessionRefCandidate, 0, len(active)+len(archived))
-	for _, a := range append(active, archived...) {
-		out = append(out, SessionRefCandidate{Ref: a.ID, Title: a.Title, Detail: titles[a.WorkspaceID], Archived: a.Archived})
+	sortNewest(active)
+	want := min(len(active)+len(archived), sessionRefCandidatesMax)
+	out := make([]SessionRefCandidate, 0, want)
+	for _, k := range active {
+		if len(out) == sessionRefCandidatesMax {
+			break
+		}
+		a := &sessions[k.idx]
+		out = append(out, SessionRefCandidate{Ref: a.ID, Title: a.Title, Detail: titles[a.WorkspaceID], Archived: false})
+	}
+	if len(out) < sessionRefCandidatesMax && len(archived) > 0 {
+		sortNewest(archived)
+		for _, k := range archived {
+			if len(out) == sessionRefCandidatesMax {
+				break
+			}
+			a := &sessions[k.idx]
+			out = append(out, SessionRefCandidate{Ref: a.ID, Title: a.Title, Detail: titles[a.WorkspaceID], Archived: true})
+		}
 	}
 	if utf8.RuneCountInString(q) >= 2 {
 		s.refreshRemoteSessionRefs()
-		for _, h := range s.HubHosts.GetUntracked() {
-			list, ok := s.Chat.remoteRefs.hosts[h.ID]
-			if !ok || h.Disabled {
-				continue
-			}
-			remote := slices.Clone(list.sessions)
-			slices.SortStableFunc(remote, newest)
-			for _, a := range remote {
-				if matches(a.Title, list.name) {
+		if len(out) < sessionRefCandidatesMax {
+			var remoteBuf [64]sessKey
+			for _, h := range s.HubHosts.GetUntracked() {
+				if len(out) == sessionRefCandidatesMax {
+					break
+				}
+				list, ok := s.Chat.remoteRefs.hosts[h.ID]
+				if !ok || h.Disabled || len(list.sessions) == 0 {
+					continue
+				}
+				nameMatches := !hasQ || matcher.matches(list.name)
+				rKeys := remoteBuf[:0]
+				for i := range list.sessions {
+					a := &list.sessions[i]
+					if nameMatches || matcher.matches(a.Title) {
+						rKeys = append(rKeys, sessKey{idx: i, sec: a.UpdatedAt.Unix(), nsec: int32(a.UpdatedAt.Nanosecond())})
+					}
+				}
+				sortNewest(rKeys)
+				for _, k := range rKeys {
+					if len(out) == sessionRefCandidatesMax {
+						break
+					}
+					a := &list.sessions[k.idx]
 					out = append(out, SessionRefCandidate{Ref: protocol.SessionRef(list.serverID, a.ID), Title: a.Title, Detail: list.name, Archived: a.Archived, Remote: true})
 				}
 			}
 		}
-	}
-	if len(out) > sessionRefCandidatesMax {
-		out = out[:sessionRefCandidatesMax]
 	}
 	return out
 }
@@ -256,6 +305,12 @@ func (s *AppState) lookupRemoteSessionRef(serverID, sessionID, key string) {
 
 // attachMentionedSessions attaches the sessions the draft mentions with SessionMention, except those the user detached while their mention stays. An @ suggestion, a dropped session, Reference in prompt and a pasted session link all put the mention into the draft, so the draft's mentions are the one source of what is attached.
 func (s *AppState) attachMentionedSessions(draft string) {
+	if !strings.Contains(draft, "@session:") {
+		if len(s.Chat.removedSessionRefs) > 0 {
+			clear(s.Chat.removedSessionRefs)
+		}
+		return
+	}
 	present := map[string]bool{}
 	for _, m := range protocol.SessionRefTokenPattern.FindAllStringSubmatch(draft, -1) {
 		if serverID, sessionID, ok := s.normalizeSessionRef(m[1]); ok {
@@ -279,6 +334,9 @@ var sessionLinkInDraft = regexp.MustCompile(`(?:kaji|paseo)://h/[^\s/?#]+/sessio
 
 // rewriteSessionLinks turns the session links a draft edit brings in into @session mentions, which attach the sessions as chips. A link is rewritten once it is complete: followed by whitespace, or pasted whole at the end of the draft; one typed character by character waits for the space after it. Prompt links and links to hosts that are not connected stay as written.
 func (s *AppState) rewriteSessionLinks(prev, next string) string {
+	if !strings.Contains(next, "://h/") {
+		return next
+	}
 	locs := sessionLinkInDraft.FindAllStringIndex(next, -1)
 	for k := len(locs) - 1; k >= 0; k-- {
 		start, end := locs[k][0], locs[k][1]

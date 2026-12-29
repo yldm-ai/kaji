@@ -2250,6 +2250,15 @@ func (s *AppState) TimelineStreamCounters(sessionID string, rows []protocol.Time
 	return meta.applySeq, meta.promptSeq, meta.todoSeq, true
 }
 
+// TimelinePageCounter reports the latest streaming mutation and page-tool counters for sessionID when rows matches the last applyStreamEvent slice header.
+func (s *AppState) TimelinePageCounter(sessionID string, rows []protocol.TimelineRow) (applySeq, pageSeq uint64, ok bool) {
+	meta := s.timelineMeta[sessionID]
+	if meta == nil || meta.slicePtr != sliceHead(rows) || meta.sliceLen != len(rows) {
+		return 0, 0, false
+	}
+	return meta.applySeq, meta.pageSeq, true
+}
+
 // ActiveHostName names the active host: a paired or hub host by its name, the local daemon as Local (tracked).
 func (s *AppState) ActiveHostName() string {
 	id := s.ActiveHostID.Get()
@@ -4197,6 +4206,7 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 		affectsCheckpoint := rowAffectsTurnDiff(ev.Row)
 		affectsPrompts := rowAffectsPrompts(ev.Row)
 		affectsTodos := rowAffectsTodos(ev.Row)
+		affectsPages := rowAffectsPages(ev.Row)
 		changed := true
 		rowIdx := idx
 		switch {
@@ -4211,6 +4221,7 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 				if rowAffectsTodos(&rows[idx]) {
 					affectsTodos = true
 				}
+				affectsPages = true
 				rows = slices.Delete(rows, idx, idx+1)
 				rowIdx = idx
 			} else {
@@ -4226,6 +4237,9 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 			if rowAffectsTodos(&rows[idx]) {
 				affectsTodos = true
 			}
+			if idx < n-1 || rowAffectsPages(&rows[idx]) {
+				affectsPages = true
+			}
 			rows[idx] = *ev.Row
 		default:
 			if n == 0 || seq > rows[n-1].Sequence {
@@ -4233,6 +4247,7 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 				rowIdx = n
 			} else {
 				rows, rowIdx = s.placeLiveTimelineRowAt(rows, *ev.Row)
+				affectsPages = true
 			}
 			s.restoreCanceledPrompt(ev.SessionID, *ev.Row)
 		}
@@ -4247,7 +4262,7 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 			}
 			// The rows came from somewhere else since the last live one, such as a page read after a reconnect: nothing worked out from the ones before holds any longer.
 			if replaced := sig.GetUntracked(); meta.slicePtr != sliceHead(replaced) || meta.sliceLen != len(replaced) {
-				affectsCheckpoint, affectsPrompts, affectsTodos = true, true, true
+				affectsCheckpoint, affectsPrompts, affectsTodos, affectsPages = true, true, true, true
 			}
 			meta.applySeq++
 			if affectsCheckpoint {
@@ -4258,6 +4273,9 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 			}
 			if affectsTodos {
 				meta.todoSeq++
+			}
+			if affectsPages {
+				meta.pageSeq++
 			}
 			meta.slicePtr = sliceHead(rows)
 			meta.sliceLen = len(rows)

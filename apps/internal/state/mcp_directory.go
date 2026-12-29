@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -78,9 +77,6 @@ func (e McpInputError) Error() string {
 	return e.Name + " has no value"
 }
 
-// mcpInputMark finds what stands for an input, "{NAME}". The "${NAME}" of a secret is matched too, to be left alone.
-var mcpInputMark = regexp.MustCompile(`\$?\{[A-Za-z0-9_-]+\}`)
-
 // secretRef is what a config has in the place of a secret.
 func secretRef(name string) string { return "${" + name + "}" }
 
@@ -91,41 +87,119 @@ func namedSecret(value string) (string, bool) {
 	return name, ok && closed && protocol.ValidSecretName(name)
 }
 
+func isMcpMarkChar(c byte) bool {
+	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+}
+
 // fillMcpInputs puts values in the places of the inputs of c. A variable or header whose optional value is missing goes away. Registry texts and values must not add up to the name of a secret that neither the form nor a value shows.
 func fillMcpInputs(c protocol.McpServerConfig, inputs []protocol.McpDirectoryInput, values map[string]string) (protocol.McpServerConfig, error) {
 	_, allowed := protocol.ExpandMcpSecrets(c, nil)
+	inputIdx := make(map[string]int, len(inputs))
+	for i := range inputs {
+		if _, exists := inputIdx[inputs[i].Name]; !exists {
+			inputIdx[inputs[i].Name] = i
+		}
+	}
 	var err error
-	missing := func(s string) (names []protocol.McpDirectoryInput) {
-		for _, in := range inputs {
-			if values[in.Name] == "" && slices.Contains(mcpInputMark.FindAllString(s, -1), "{"+in.Name+"}") {
-				names = append(names, in)
-			}
+	// inspect scans s for unescaped `{NAME}` marks matching inputs in one pass without regex allocations.
+	inspect := func(s string) (anyMissing, anyRequired bool, firstIdx int) {
+		firstIdx = -1
+		if len(inputIdx) == 0 || strings.IndexByte(s, '{') < 0 {
+			return false, false, -1
 		}
-		return names
-	}
-	fill := func(s string) string {
-		if m := missing(s); len(m) > 0 && err == nil {
-			err = McpInputError{Name: m[0].Name}
-		}
-		return mcpInputMark.ReplaceAllStringFunc(s, func(mark string) string {
-			i := slices.IndexFunc(inputs, func(in protocol.McpDirectoryInput) bool { return mark == "{"+in.Name+"}" })
-			if i < 0 {
-				return mark
+		for i := 0; i < len(s); {
+			rel := strings.IndexByte(s[i:], '{')
+			if rel < 0 {
+				break
 			}
-			v := values[inputs[i].Name]
-			_, refs := protocol.ExpandMcpSecrets(protocol.McpServerConfig{URL: v}, nil)
-			allowed = append(allowed, refs...)
-			return v
-		})
-	}
-	fillMap := func(m map[string]string) map[string]string {
-		out := make(map[string]string, len(m))
-		for _, k := range slices.Sorted(maps.Keys(m)) {
-			absent := missing(m[k])
-			if len(absent) > 0 && !slices.ContainsFunc(absent, func(in protocol.McpDirectoryInput) bool { return in.Required }) {
+			pos := i + rel
+			j := pos + 1
+			for j < len(s) && isMcpMarkChar(s[j]) {
+				j++
+			}
+			if j == pos+1 || j >= len(s) || s[j] != '}' {
+				i = pos + 1
 				continue
 			}
-			out[k] = fill(m[k])
+			i = j + 1
+			if pos > 0 && s[pos-1] == '$' {
+				continue
+			}
+			name := s[pos+1 : j]
+			if idx, ok := inputIdx[name]; ok && values[name] == "" {
+				anyMissing = true
+				if inputs[idx].Required {
+					anyRequired = true
+				}
+				if firstIdx < 0 || idx < firstIdx {
+					firstIdx = idx
+				}
+			}
+		}
+		return anyMissing, anyRequired, firstIdx
+	}
+	fill := func(s string) string {
+		if len(inputIdx) == 0 || strings.IndexByte(s, '{') < 0 {
+			return s
+		}
+		if err == nil {
+			if _, _, idx := inspect(s); idx >= 0 {
+				err = McpInputError{Name: inputs[idx].Name}
+			}
+		}
+		var b strings.Builder
+		last := 0
+		for i := 0; i < len(s); {
+			rel := strings.IndexByte(s[i:], '{')
+			if rel < 0 {
+				break
+			}
+			pos := i + rel
+			j := pos + 1
+			for j < len(s) && isMcpMarkChar(s[j]) {
+				j++
+			}
+			if j == pos+1 || j >= len(s) || s[j] != '}' {
+				i = pos + 1
+				continue
+			}
+			i = j + 1
+			if pos > 0 && s[pos-1] == '$' {
+				continue
+			}
+			name := s[pos+1 : j]
+			if _, ok := inputIdx[name]; !ok {
+				continue
+			}
+			if last == 0 {
+				b.Grow(len(s))
+			}
+			b.WriteString(s[last:pos])
+			v := values[name]
+			if strings.Contains(v, "${") {
+				_, refs := protocol.ExpandMcpSecrets(protocol.McpServerConfig{URL: v}, nil)
+				allowed = append(allowed, refs...)
+			}
+			b.WriteString(v)
+			last = j + 1
+		}
+		if last == 0 {
+			return s
+		}
+		b.WriteString(s[last:])
+		return b.String()
+	}
+	fillMap := func(m map[string]string) map[string]string {
+		if len(m) == 0 {
+			return nil
+		}
+		out := make(map[string]string, len(m))
+		for _, k := range slices.Sorted(maps.Keys(m)) {
+			val := m[k]
+			if anyMissing, anyReq, _ := inspect(val); anyMissing && !anyReq {
+				continue
+			}
+			out[k] = fill(val)
 		}
 		if len(out) == 0 {
 			return nil
@@ -133,11 +207,11 @@ func fillMcpInputs(c protocol.McpServerConfig, inputs []protocol.McpDirectoryInp
 		return out
 	}
 	c.URL = fill(c.URL)
-	args := make([]string, len(c.Args))
-	for i, a := range c.Args {
-		args[i] = fill(a)
-	}
-	if len(args) > 0 {
+	if len(c.Args) > 0 {
+		args := make([]string, len(c.Args))
+		for i, a := range c.Args {
+			args[i] = fill(a)
+		}
 		c.Args = args
 	}
 	c.Env, c.Headers = fillMap(c.Env), fillMap(c.Headers)

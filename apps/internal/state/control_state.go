@@ -64,6 +64,8 @@ type controlRowIndex struct {
 	byKey         map[string]int
 	byLocalWS     map[string]int
 	byLocalMainWS map[string]int
+	byLocalStaff  map[string]int
+	byLocalBot    map[string]int
 	waiting       int
 }
 
@@ -93,9 +95,50 @@ func buildControlRowIndex(rows []ControlRow) *controlRowIndex {
 					ix.byLocalWS[wsID] = i
 				}
 			}
+			if r.Staff.ID != "" {
+				if ix.byLocalStaff == nil {
+					ix.byLocalStaff = make(map[string]int, min(len(rows), 32))
+				}
+				if prev, exists := ix.byLocalStaff[r.Staff.ID]; !exists || r.Kind < rows[prev].Kind {
+					ix.byLocalStaff[r.Staff.ID] = i
+				}
+			}
+			if r.Bot.ID != "" {
+				if ix.byLocalBot == nil {
+					ix.byLocalBot = make(map[string]int, min(len(rows), 32))
+				}
+				if prev, exists := ix.byLocalBot[r.Bot.ID]; !exists || r.Kind < rows[prev].Kind {
+					ix.byLocalBot[r.Bot.ID] = i
+				}
+			}
 		}
 	}
 	return ix
+}
+
+// LocalRowForEmployee returns the most urgent local ControlRow belonging to staffID or botID in O(1) using the memoized rowIndex (tracked).
+func (c *ControlState) LocalRowForEmployee(staffID, botID string) (ControlRow, bool) {
+	if staffID == "" && botID == "" {
+		return ControlRow{}, false
+	}
+	ix := c.rowIndex.Get()
+	best := -1
+	if staffID != "" && ix.byLocalStaff != nil {
+		if i, ok := ix.byLocalStaff[staffID]; ok {
+			best = i
+		}
+	}
+	if botID != "" && ix.byLocalBot != nil {
+		if i, ok := ix.byLocalBot[botID]; ok {
+			if best < 0 || ix.rows[i].Kind < ix.rows[best].Kind || (ix.rows[i].Kind == ix.rows[best].Kind && i < best) {
+				best = i
+			}
+		}
+	}
+	if best < 0 {
+		return ControlRow{}, false
+	}
+	return ix.rows[best], true
 }
 
 // HeldAnswer is a request that was answered and still shows what with.

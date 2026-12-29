@@ -282,27 +282,68 @@ func (sh *ShareInState) HostsByRecent() []HostEntry {
 // ShareSessions lists the active host's sessions a share can go to, those that need attention first, then the most recently active, filtered by query over their titles and workspaces (tracked).
 func (sh *ShareInState) ShareSessions(query string) []protocol.SessionSnapshot {
 	app := sh.app
-	wsTitles := map[string]string{}
-	for _, w := range app.Workspaces.Get() {
-		wsTitles[w.ID] = w.Title
+	workspaces := app.Workspaces.Get()
+	wsTitles := make(map[string]string, len(workspaces))
+	for i := range workspaces {
+		wsTitles[workspaces[i].ID] = workspaces[i].Title
 	}
 	q := strings.ToLower(strings.TrimSpace(query))
-	var out []protocol.SessionSnapshot
-	for _, a := range app.Sessions.Get() {
+	hasQ := q != ""
+	matcher := newLowerQueryMatcher(q)
+	sessions := app.Sessions.Get()
+	type shareKey struct {
+		idx  int
+		attn bool
+		sec  int64
+		nsec int32
+	}
+	var stack [128]shareKey
+	keys := stack[:0]
+	for i := range sessions {
+		a := &sessions[i]
 		if a.Archived || a.ParentSessionID != "" || a.SideChatOf != "" {
 			continue
 		}
-		if q != "" && !strings.Contains(strings.ToLower(a.Title), q) && !strings.Contains(strings.ToLower(wsTitles[a.WorkspaceID]), q) {
+		if hasQ && !matcher.matches(a.Title) && !matcher.matches(wsTitles[a.WorkspaceID]) {
 			continue
 		}
-		out = append(out, a)
+		keys = append(keys, shareKey{
+			idx:  i,
+			attn: a.AttentionRequired,
+			sec:  a.UpdatedAt.Unix(),
+			nsec: int32(a.UpdatedAt.Nanosecond()),
+		})
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].AttentionRequired != out[j].AttentionRequired {
-			return out[i].AttentionRequired
-		}
-		return out[i].UpdatedAt.After(out[j].UpdatedAt)
-	})
+	if len(keys) == 0 {
+		return nil
+	}
+	if len(keys) > 1 {
+		slices.SortStableFunc(keys, func(a, b shareKey) int {
+			if a.attn != b.attn {
+				if a.attn {
+					return -1
+				}
+				return 1
+			}
+			if a.sec != b.sec {
+				if b.sec < a.sec {
+					return -1
+				}
+				return 1
+			}
+			if a.nsec != b.nsec {
+				if b.nsec < a.nsec {
+					return -1
+				}
+				return 1
+			}
+			return 0
+		})
+	}
+	out := make([]protocol.SessionSnapshot, len(keys))
+	for i, k := range keys {
+		out[i] = sessions[k.idx]
+	}
 	return out
 }
 

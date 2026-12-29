@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -39,10 +38,35 @@ type PromptLink struct {
 	Hidden int
 }
 
-// hiddenPromptChars are characters a person reviewing a prompt cannot see but a model reads: controls, zero-width and joiner characters, bidi controls, variation selectors and the tag block (T3 Code HIDDEN_CHARACTERS).
-var hiddenPromptChars = regexp.MustCompile(`[\x{0000}-\x{0008}\x{000B}\x{000C}\x{000E}-\x{001F}\x{007F}-\x{009F}\x{00AD}\x{034F}\x{061C}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180B}-\x{180F}\x{200B}\x{200C}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}-\x{206F}\x{3164}\x{FE00}-\x{FE0D}\x{FEFF}\x{FFA0}\x{FFF0}-\x{FFFB}\x{1BCA0}-\x{1BCA3}\x{1D173}-\x{1D17A}\x{E0000}-\x{E0FFF}]`)
-
-var promptLineBreaks = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n")
+// isHiddenPromptRune matches characters a person reviewing a prompt cannot see but a model reads: controls, zero-width and joiner characters, bidi controls, variation selectors and the tag block (T3 Code HIDDEN_CHARACTERS).
+func isHiddenPromptRune(r rune) bool {
+	if r < 0x7F {
+		return r < 0x20 && r != '\t' && r != '\n' && r != '\r'
+	}
+	if r <= 0x9F {
+		return true
+	}
+	switch {
+	case r < 0x2000:
+		return r == 0x00AD || r == 0x034F || r == 0x061C ||
+			r == 0x115F || r == 0x1160 ||
+			r == 0x17B4 || r == 0x17B5 ||
+			(r >= 0x180B && r <= 0x180F)
+	case r <= 0x206F:
+		return r == 0x200B || r == 0x200C || r == 0x200E || r == 0x200F ||
+			(r >= 0x202A && r <= 0x202E) ||
+			(r >= 0x2060 && r <= 0x206F)
+	case r <= 0xFFFF:
+		return r == 0x3164 ||
+			(r >= 0xFE00 && r <= 0xFE0D) ||
+			r == 0xFEFF || r == 0xFFA0 ||
+			(r >= 0xFFF0 && r <= 0xFFFB)
+	default:
+		return (r >= 0x1BCA0 && r <= 0x1BCA3) ||
+			(r >= 0x1D173 && r <= 0x1D17A) ||
+			(r >= 0xE0000 && r <= 0xE0FFF)
+	}
+}
 
 func isEmojiPart(r rune) bool {
 	return (r >= 0x1F000 && r <= 0x1FAFF) || (r >= 0x2190 && r <= 0x2BFF) || r == 0xFE0F
@@ -50,27 +74,124 @@ func isEmojiPart(r rune) bool {
 
 // SanitizeLinkedPrompt strips the hidden characters of a linked prompt and reports how many it removed. A zero-width joiner stays only between two emoji parts, where it draws one emoji.
 func SanitizeLinkedPrompt(raw string) (text string, hidden int) {
-	cleaned := hiddenPromptChars.ReplaceAllStringFunc(promptLineBreaks.Replace(raw), func(m string) string {
-		hidden++
-		return ""
-	})
-	runes := []rune(cleaned)
+	// Zero-allocation fast path for clean printable ASCII prompts (with \n / \t).
+	clean := true
+	for i := 0; i < len(raw); i++ {
+		b := raw[i]
+		if b >= 0x7F || (b < 0x20 && b != '\t' && b != '\n') {
+			clean = false
+			break
+		}
+	}
+	if clean {
+		return strings.TrimSpace(raw), 0
+	}
 	var b strings.Builder
-	b.Grow(len(cleaned))
-	for i, r := range runes {
-		if r == '\u200D' && (i == 0 || i == len(runes)-1 || !isEmojiPart(runes[i-1]) || !isEmojiPart(runes[i+1])) {
+	b.Grow(len(raw))
+	prev := rune(-1)
+	for i := 0; i < len(raw); {
+		c := raw[i]
+		if c < utf8.RuneSelf {
+			if c == '\r' {
+				if i+1 < len(raw) && raw[i+1] == '\n' {
+					i += 2
+				} else {
+					i++
+				}
+				b.WriteByte('\n')
+				prev = '\n'
+				continue
+			}
+			if c < 0x20 && c != '\t' && c != '\n' || c == 0x7F {
+				hidden++
+				i++
+				continue
+			}
+			b.WriteByte(c)
+			prev = rune(c)
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(raw[i:])
+		i += size
+		if r == '\u2028' || r == '\u2029' {
+			b.WriteByte('\n')
+			prev = '\n'
+			continue
+		}
+		if isHiddenPromptRune(r) {
 			hidden++
 			continue
 		}
+		if r == '\u200D' {
+			// Match original 2-pass semantics: next neighbor is the next non-hidden rune after line-break normalization.
+			next := rune(-1)
+			for j := i; j < len(raw); {
+				if raw[j] < utf8.RuneSelf {
+					nc := raw[j]
+					if nc == '\r' {
+						next = '\n'
+						break
+					}
+					if nc < 0x20 && nc != '\t' && nc != '\n' || nc == 0x7F {
+						j++
+						continue
+					}
+					next = rune(nc)
+					break
+				}
+				nr, ns := utf8.DecodeRuneInString(raw[j:])
+				j += ns
+				if nr == '\u2028' || nr == '\u2029' {
+					next = '\n'
+					break
+				}
+				if isHiddenPromptRune(nr) {
+					continue
+				}
+				next = nr
+				break
+			}
+			if prev < 0 || next < 0 || !isEmojiPart(prev) || !isEmojiPart(next) {
+				hidden++
+				continue
+			}
+		}
 		b.WriteRune(r)
+		prev = r
 	}
 	return strings.TrimSpace(b.String()), hidden
 }
 
-var (
-	repoOwnerPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
-	repoNamePattern  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
-)
+func isASCIIAlnum(c byte) bool {
+	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+}
+
+func validRepoOwner(s string) bool {
+	if len(s) == 0 || len(s) > 39 || !isASCIIAlnum(s[0]) {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if !isASCIIAlnum(c) && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func validRepoName(s string) bool {
+	if len(s) == 0 || len(s) > 100 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !isASCIIAlnum(c) && c != '.' && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
+}
 
 // ParseRepoRef reads a repository as owner/name from "owner/name", a web URL such as https://github.com/owner/name/pull/3, or a git remote (https or scp-like ssh); ok is false for anything else.
 func ParseRepoRef(raw string) (string, bool) {
@@ -82,20 +203,44 @@ func ParseRepoRef(raw string) (string, bool) {
 			return "", false
 		}
 		path, exact = u.Path, false
-	} else if at, colon := strings.Index(raw, "@"), strings.Index(raw, ":"); at >= 0 && colon > at {
+	} else if at, colon := strings.IndexByte(raw, '@'), strings.IndexByte(raw, ':'); at >= 0 && colon > at {
 		path, exact = raw[colon+1:], false
 	}
-	var segs []string
-	for _, seg := range strings.Split(path, "/") {
-		if seg != "" {
-			segs = append(segs, seg)
+	// Extract first two non-empty slash segments without allocating a slice.
+	var owner, name string
+	count := 0
+	for i := 0; i < len(path); {
+		for i < len(path) && path[i] == '/' {
+			i++
+		}
+		if i >= len(path) {
+			break
+		}
+		start := i
+		for i < len(path) && path[i] != '/' {
+			i++
+		}
+		seg := path[start:i]
+		switch count {
+		case 0:
+			owner = seg
+		case 1:
+			name = seg
+		default:
+			if exact {
+				return "", false
+			}
+		}
+		count++
+		if !exact && count == 2 {
+			break
 		}
 	}
-	if len(segs) < 2 || (exact && len(segs) != 2) {
+	if count < 2 {
 		return "", false
 	}
-	owner, name := segs[0], strings.TrimSuffix(segs[1], ".git")
-	if !repoOwnerPattern.MatchString(owner) || !repoNamePattern.MatchString(name) {
+	name = strings.TrimSuffix(name, ".git")
+	if !validRepoOwner(owner) || !validRepoName(name) {
 		return "", false
 	}
 	return owner + "/" + name, true

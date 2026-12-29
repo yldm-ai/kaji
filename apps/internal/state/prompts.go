@@ -141,11 +141,20 @@ func (p *PromptsState) Find(name string) (protocol.SavedPrompt, bool) {
 
 // Candidates lists the prompts whose name or title matches query, for the composer's suggestions (tracked).
 func (p *PromptsState) Candidates(query string) []protocol.SavedPrompt {
+	list := p.List.Get()
+	if len(list) == 0 {
+		return nil
+	}
 	q := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(query, "/")))
+	if q == "" {
+		return slices.Clone(list)
+	}
+	matcher := newLowerQueryMatcher(q)
 	var out []protocol.SavedPrompt
-	for _, sp := range p.List.Get() {
-		if q == "" || strings.Contains(sp.Name, q) || strings.Contains(strings.ToLower(sp.Title), q) {
-			out = append(out, sp)
+	for i := range list {
+		sp := &list[i]
+		if strings.Contains(sp.Name, q) || matcher.matches(sp.Title) {
+			out = append(out, *sp)
 		}
 	}
 	return out
@@ -153,14 +162,52 @@ func (p *PromptsState) Candidates(query string) []protocol.SavedPrompt {
 
 // Recent lists up to n prompts saved on this host or in the repository, the latest saved first, for an empty conversation's suggestions (tracked). Repository prompts carry no save time, so they follow this host's in the list's order. Built-in prompts ship with Kaji and are left out; a built-in one edited into this host's copy counts.
 func (p *PromptsState) Recent(n int) []protocol.SavedPrompt {
-	var out []protocol.SavedPrompt
-	for _, sp := range p.List.Get() {
-		if sp.Scope != protocol.PromptScopeBuiltin {
-			out = append(out, sp)
+	if n <= 0 {
+		return nil
+	}
+	list := p.List.Get()
+	if len(list) == 0 {
+		return nil
+	}
+	type promptKey struct {
+		idx  int
+		sec  int64
+		nsec int32
+	}
+	var stack [64]promptKey
+	keys := stack[:0]
+	for i := range list {
+		if list[i].Scope != protocol.PromptScopeBuiltin {
+			t := list[i].UpdatedAt
+			keys = append(keys, promptKey{idx: i, sec: t.Unix(), nsec: int32(t.Nanosecond())})
 		}
 	}
-	slices.SortStableFunc(out, func(a, b protocol.SavedPrompt) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-	return out[:min(n, len(out))]
+	if len(keys) == 0 {
+		return nil
+	}
+	if len(keys) > 1 {
+		slices.SortStableFunc(keys, func(a, b promptKey) int {
+			if a.sec != b.sec {
+				if b.sec < a.sec {
+					return -1
+				}
+				return 1
+			}
+			if a.nsec != b.nsec {
+				if b.nsec < a.nsec {
+					return -1
+				}
+				return 1
+			}
+			return 0
+		})
+	}
+	take := min(n, len(keys))
+	out := make([]protocol.SavedPrompt, take)
+	for i := range take {
+		out[i] = list[keys[i].idx]
+	}
+	return out
 }
 
 // promptMention matches the token a composer suggestion inserts for a saved prompt, trailing space included, so a token still being typed is left alone; it is replaced as soon as it appears.
@@ -171,6 +218,9 @@ func PromptMention(name string) string { return "@prompt:" + name }
 
 // takeMention handles a saved prompt picked from the composer's suggestions: the pick arrives as a PromptMention token and a space, which marks where the prompt goes while the daemon renders it, leaves the draft at once and is replaced by the rendered prompt, after the form sheet when the prompt has fields. It returns the draft without the token.
 func (p *PromptsState) takeMention(draft string) string {
+	if !strings.Contains(draft, "@prompt:") {
+		return draft
+	}
 	loc := promptMention.FindStringSubmatchIndex(draft)
 	if loc == nil {
 		return draft
