@@ -42,6 +42,8 @@ func (e *BusyError) Error() string { return "busy: " + strings.Join(e.Reasons, "
 type Trial struct {
 	Binary string    `json:"binary"`
 	Until  time.Time `json:"until"`
+	// Boot is the bootID the build runs in.
+	Boot string `json:"boot,omitempty"`
 	// Previous is the binary to go back to, and Selection what was selected before.
 	Previous  string                     `json:"previous"`
 	Selection devrelease.DaemonSelection `json:"selection"`
@@ -81,13 +83,17 @@ func (r *Record) goBack(home string, cause error) (string, error) {
 	return t.Previous, errors.Join(devrelease.SaveDaemonSelection(home, t.Selection), r.save(home))
 }
 
-// Crashed is asked when a daemon starts anew. When the last one was on trial, it did not end on request, so the build failed: Crashed goes back and returns the binary to start instead, or "".
+// Crashed is asked when a daemon starts anew. When the last one was on trial, it did not end on request, so the build failed: Crashed goes back and returns the binary to start instead, or "". A restart of the computer ends every daemon and says nothing about the build, which stays on trial.
 func (r *Record) Crashed(home string) (string, error) {
 	if r.Trial == nil || r.Rollout == nil {
 		return "", nil
 	}
 	if time.Now().After(r.Trial.Until) {
 		return "", r.Settle(home)
+	}
+	if boot := bootID(); boot != "" && r.Trial.Boot != "" && boot != r.Trial.Boot {
+		r.Trial.Boot = boot
+		return "", r.save(home)
 	}
 	return r.goBack(home, fmt.Errorf("the daemon %s ended unexpectedly", r.Rollout.To))
 }
@@ -239,7 +245,7 @@ func (r *Replacer) replace(ctx context.Context, action string, target devrelease
 	}
 	// The daemon is closed, so from here on this process either becomes another one or ends.
 	r.mu.Lock()
-	r.record.Trial = &Trial{Binary: target.Binary, Until: time.Now().Add(trialPeriod), Previous: r.Target.Binary, Selection: selection}
+	r.record.Trial = &Trial{Binary: target.Binary, Until: time.Now().Add(trialPeriod), Boot: bootID(), Previous: r.Target.Binary, Selection: selection}
 	err = errors.Join(r.Select(r.Target, target), r.record.save(r.Home))
 	h := Handover{Listener: r.Listener, Addr: r.Addr, Scripts: r.Daemon.HandedScripts()}
 	if err == nil {
