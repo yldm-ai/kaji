@@ -302,7 +302,7 @@ func setupSection(cx *core.Scope, app *state.AppState) core.Node {
 											},
 										},
 									},
-									core.Show{
+									motion.Reveal{
 										When: func() bool { return open() && strings.TrimSpace(item().Log) != "" },
 										Then: func(cx *core.Scope) core.Node {
 											return core.View{

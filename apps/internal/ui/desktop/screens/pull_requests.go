@@ -523,8 +523,10 @@ func (p *pullsPage) description(cx *core.Scope, info func() protocol.PullRequest
 	body := func() string { return strings.TrimSpace(info().Body) }
 	long := core.NewMemo(cx, func() bool { return len(body()) > 420 || strings.Count(body(), "\n") > 7 })
 	return core.Show{When: func() bool { return body() != "" }, Then: func(cx *core.Scope) core.Node {
+		text := &core.Ref{}
+		motion.Fold(cx, text, open.Get)
 		return core.View{Style: core.Style{Gap: 6, AlignItems: core.AlignStretch}, Children: []core.Node{
-			core.View{TestID: "pull-detail-body", Style: core.Style{Overflow: core.Hidden}, StyleFunc: func() core.Style {
+			core.View{TestID: "pull-detail-body", Ref: text, Style: core.Style{Overflow: core.Hidden}, StyleFunc: func() core.Style {
 				if long.Get() && !open.Get() {
 					return core.Style{MaxHeight: core.Pt(150)}
 				}
@@ -681,7 +683,7 @@ func (p *pullsPage) checks(cx *core.Scope, it func() state.PullRequest) core.Nod
 				}
 				return locales.PullsExpand(cx)
 			}, expanded: open.Get, onPress: func() { open.Update(func(o bool) bool { return !o }) }}),
-			core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
+			motion.Reveal{When: open.Get, Then: func(cx *core.Scope) core.Node {
 				indexes := func() []int {
 					out := make([]int, len(list()))
 					for i := range out {

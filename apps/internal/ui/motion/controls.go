@@ -21,18 +21,10 @@ var Outline = core.Transition{
 	Properties: core.TransitionLayout | core.TransitionBackground,
 }
 
-// Button adds feedback to custom rows, tabs and cards while preserving base.Button's accessibility and gesture handling.
+// Button adds feedback to custom rows, tabs and cards while preserving base.Button's accessibility and gesture handling. What an Expanded one opens slides in by itself, as a Reveal or under a Fold.
 type Button base.Button
 
 func (b Button) Render(cx *core.Scope) core.Node {
-	if b.Expanded != nil {
-		if b.Ref == nil {
-			b.Ref = new(core.Ref)
-		}
-		expanded := core.NewMemo(cx, b.Expanded)
-		Reflow(cx, b.Ref, func() { expanded.Get() })
-		b.Expanded = expanded.Get
-	}
 	b.Style.Transition = Feedback
 	b.StyleFunc = hover(cx, b.Style, b.StyleFunc)
 	if b.Style.Active == nil && b.Style.Pressed == nil {

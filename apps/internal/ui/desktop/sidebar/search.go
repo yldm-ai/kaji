@@ -382,7 +382,9 @@ func sessionShortcuts(cx *core.Scope, app *state.AppState, pins *core.Persisted[
 			}, equalShortcutSessions)
 			label := func() string { return title(cx) }
 			return core.Show{When: func() bool { return len(items.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
-				return core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Top: 5, Bottom: 5}}, Children: []core.Node{
+				folds := &core.Ref{}
+				motion.Fold(cx, folds, func() bool { return !collapsed() })
+				return core.View{Ref: folds, Style: core.Style{Gap: 1, Padding: core.Edges{Top: 5, Bottom: 5}}, Children: []core.Node{
 					motion.Button{TestID: "sidebar-" + key, LabelFunc: label, Expanded: func() bool { return !collapsed() }, OnPress: func(core.PressEvent) { app.Shell.ToggleSection("sessions:" + key); limit.Set(3) },
 						Style:     core.Style{Direction: core.Row, Gap: 5, Height: core.Pt(25), AlignItems: core.AlignCenter, Padding: core.Symmetric(0, 7), CornerRadius: 6},
 						StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },

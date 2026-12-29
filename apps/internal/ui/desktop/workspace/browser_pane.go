@@ -340,7 +340,7 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 			},
 
 			// Orca Browser Design Mode Banner & Captured Element Inspector Card
-			core.Show{
+			motion.Reveal{
 				When: app.BrowserDesignMode.Get,
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{

@@ -300,7 +300,8 @@ func (s FormSection) Render(cx *core.Scope) core.Node {
 		return plainSection(cx, s)
 	}
 	colors := ui.ColorsOf(cx)
-	open := core.NewSignal(cx, true)
+	open, folds := core.NewSignal(cx, true), &core.Ref{}
+	Fold(cx, folds, open.Get)
 	title := func() string {
 		if s.TitleFunc != nil {
 			return s.TitleFunc()
@@ -336,7 +337,12 @@ func (s FormSection) Render(cx *core.Scope) core.Node {
 				}}
 		}})
 	}
-	body := []core.Node{core.View{Style: core.Style{Gap: 5, MinWidth: core.Pt(0)}.Merge(s.CardStyle), StyleFunc: s.CardStyleFunc, Children: s.Children}}
+	// Rows that a disclosure reveals are rows of the card like the others, with its gap between them.
+	card, rows := &core.Ref{}, make([]core.Node, len(s.Children))
+	for i, child := range s.Children {
+		rows[i] = Divided(card, child, func(row core.Node) core.Node { return row })
+	}
+	body := []core.Node{core.View{Ref: card, Style: core.Style{Gap: 5, MinWidth: core.Pt(0)}.Merge(s.CardStyle), StyleFunc: s.CardStyleFunc, Children: rows}}
 	if s.Footer != "" || s.FooterFunc != nil {
 		body = append(body, core.Text{Content: s.Footer, ContentFunc: s.FooterFunc, Style: core.Style{FontSize: 12, LineHeight: 16, Padding: core.Symmetric(0, 12)}, StyleFunc: theme.Colored(colors.Muted)})
 	}
@@ -346,7 +352,7 @@ func (s FormSection) Render(cx *core.Scope) core.Node {
 		}
 		return core.Style{}
 	}, Children: body})
-	return core.View{TestID: s.TestID, Style: core.Style{Gap: 6, MinWidth: core.Pt(0)}.Merge(s.Style), Children: children}
+	return core.View{TestID: s.TestID, Ref: folds, Style: core.Style{Gap: 6, MinWidth: core.Pt(0)}.Merge(s.Style), Children: children}
 }
 
 // Dial sets the current instrument inside the calibrated wheel shared by the Atelier and Clock tower.

@@ -440,4 +440,6 @@ func TestKajiWindowPartsByKey(t *testing.T)  { acceptance.WindowPartsByKey(t) }
 func TestKajiTerminalSplits(t *testing.T)    { acceptance.TerminalSplits(t) }
 func TestKajiTerminalLook(t *testing.T)      { acceptance.TerminalLook(t) }
 
+func TestKajiSlidesStayInTheirPlace(t *testing.T) { acceptance.SlidesStayInTheirPlace(t) }
+
 func TestKajiSiteShots(t *testing.T) { site.Shots(t) }

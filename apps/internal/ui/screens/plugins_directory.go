@@ -37,12 +37,6 @@ func pluginDirectory(cx *core.Scope, app *state.AppState, installing func() stri
 			open.Set(true)
 		})
 	}
-	shown := func() []protocol.PluginCatalogEntry {
-		if !open.Get() {
-			return nil
-		}
-		return entries.Get()
-	}
 	return core.Group{
 		settingItem(cx, app, "plugins.directory", motion.Button{
 			TestID:    "plugin-directory",
@@ -60,46 +54,48 @@ func pluginDirectory(cx *core.Scope, app *state.AppState, installing func() stri
 				},
 			}},
 		}),
-		core.Each(shown, func(e protocol.PluginCatalogEntry) string { return e.ID },
-			func(cx *core.Scope, item func() protocol.PluginCatalogEntry, _ func() int) core.Node {
-				id := item().ID
-				installed := func() bool {
-					return slices.ContainsFunc(app.Plugins.Get(), func(p protocol.PluginManifest) bool { return p.ID == id })
-				}
-				return motion.FormRow{
-					TestID:     "plugin-found-" + id,
-					TitleFunc:  func() string { return item().Name + " · " + item().Author },
-					DetailFunc: func() string { return item().Description },
-					Control: core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-						Children: []core.Node{
-							motion.IconButton{
-								TestID:    "plugin-found-code-" + id,
-								Icon:      lucide.ExternalLink,
-								Size:      26,
-								LabelFunc: func() string { return strings.TrimPrefix(item().Website, "https://") },
-								OnPress:   func() { cx.OpenURL(item().Website, nil) },
-							},
-							core.Show{
-								When: installed,
-								Then: func(cx *core.Scope) core.Node {
-									return motion.State{TestID: "plugin-found-installed-" + id, TextFunc: func() string { return locales.PluginsInstalledSection(cx) }}
+		motion.Reveal{When: open.Get, Then: func(cx *core.Scope) core.Node {
+			return core.Each(entries.Get, func(e protocol.PluginCatalogEntry) string { return e.ID },
+				func(cx *core.Scope, item func() protocol.PluginCatalogEntry, _ func() int) core.Node {
+					id := item().ID
+					installed := func() bool {
+						return slices.ContainsFunc(app.Plugins.Get(), func(p protocol.PluginManifest) bool { return p.ID == id })
+					}
+					return motion.FormRow{
+						TestID:     "plugin-found-" + id,
+						TitleFunc:  func() string { return item().Name + " · " + item().Author },
+						DetailFunc: func() string { return item().Description },
+						Control: core.View{
+							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+							Children: []core.Node{
+								motion.IconButton{
+									TestID:    "plugin-found-code-" + id,
+									Icon:      lucide.ExternalLink,
+									Size:      26,
+									LabelFunc: func() string { return strings.TrimPrefix(item().Website, "https://") },
+									OnPress:   func() { cx.OpenURL(item().Website, nil) },
 								},
-								Else: func(cx *core.Scope) core.Node {
-									return motion.Action{
-										TestID:   "plugin-found-install-" + id,
-										TextFunc: func() string { return locales.CliInstall(cx) },
-										Variant:  ui.ButtonOutline,
-										Size:     ui.SizeSmall,
-										Busy:     func() bool { return installing() == "listed "+id },
-										Disabled: func() bool { return installing() != "" },
-										OnPress:  func() { install(item()) },
-									}
+								core.Show{
+									When: installed,
+									Then: func(cx *core.Scope) core.Node {
+										return motion.State{TestID: "plugin-found-installed-" + id, TextFunc: func() string { return locales.PluginsInstalledSection(cx) }}
+									},
+									Else: func(cx *core.Scope) core.Node {
+										return motion.Action{
+											TestID:   "plugin-found-install-" + id,
+											TextFunc: func() string { return locales.CliInstall(cx) },
+											Variant:  ui.ButtonOutline,
+											Size:     ui.SizeSmall,
+											Busy:     func() bool { return installing() == "listed "+id },
+											Disabled: func() bool { return installing() != "" },
+											OnPress:  func() { install(item()) },
+										}
+									},
 								},
 							},
 						},
-					},
-				}
-			}),
+					}
+				})
+		}},
 	}
 }

@@ -71,22 +71,24 @@ func onSurface(cx *core.Scope, d ui.Dialog) ui.Dialog {
 	return d
 }
 
-// paletteOnSurface is onSurface for a palette, whose look NSGo takes only once: it is built again when the material changes.
+// paletteOnSurface is onSurface for a palette, whose own style goes over the material.
 func paletteOnSurface(cx *core.Scope, d CommandDialog) core.Node {
 	o := Overlays.Use(cx)
 	if o == nil || o.Sheet == nil {
 		return ui.CommandDialog(d)
 	}
-	sheet := small(cx)
-	return core.Dynamic(func(cx *core.Scope) core.Node {
+	sheet, own := small(cx), d.StyleFunc
+	d.StyleFunc = func() core.Style {
 		s := o.Sheet(cx)
 		if sheet() {
 			s = s.Merge(o.Corners)
 		}
-		palette := ui.CommandDialog(d)
-		palette.Style = s.Merge(d.Style)
-		return palette
-	})
+		if s = s.Merge(d.Style); own != nil {
+			s = s.Merge(own())
+		}
+		return s
+	}
+	return ui.CommandDialog(d)
 }
 
 // menuSheet is a menu's surface and what lies under it. The items keep clear of the screen's edges.

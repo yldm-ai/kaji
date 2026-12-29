@@ -132,7 +132,7 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 		}},
 		core.Show{When: func() bool { return review.Get() == nil }, Then: func(cx *core.Scope) core.Node {
 			return core.Group([]core.Node{
-				core.Show{When: func() bool { return d.Element.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+				motion.Reveal{When: func() bool { return d.Element.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 					return core.View{TestID: "design-selection", Style: core.Style{Direction: core.Row, Gap: 6, Padding: core.Symmetric(2, 12), AlignItems: core.AlignCenter},
 						Children: []core.Node{
 							theme.Icon(lucide.MousePointerClick, 14, colors.Muted),

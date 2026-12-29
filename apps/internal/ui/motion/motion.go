@@ -52,7 +52,7 @@ func Swap(cx *core.Scope, track func()) *core.AnimatedStyle {
 	}
 }
 
-// Reflow animates layout changes in ref and what they push or resize around it. Move surviving views only, since a disclosure can change in the same commit as navigation and a deletion transition would retain the previous screen over the new one.
+// Reflow animates layout changes in ref and what they push or resize around it. Every other change of the same moment lands at once, so ref belongs to the smallest container that stays and holds what comes, goes or takes another size. Move surviving views only, since a disclosure can change in the same commit as navigation and a deletion transition would retain the previous screen over the new one.
 func Reflow(cx *core.Scope, ref *core.Ref, track func()) {
 	onChange(cx, track, func() {
 		if ref == nil {
@@ -62,6 +62,12 @@ func Reflow(cx *core.Scope, ref *core.Ref, track func()) {
 			Update: &core.LayoutTransition{Curve: core.LayoutEaseInEaseOut, Duration: reflowDuration},
 		})
 	})
+}
+
+// Fold is Reflow for a container that open folds and unfolds, where a Reveal does not fit: a list of rows, or a view that takes another size itself.
+func Fold(cx *core.Scope, ref *core.Ref, open func() bool) {
+	unfolded := core.NewMemo(cx, open)
+	Reflow(cx, ref, func() { unfolded.Get() })
 }
 
 // Reveal is a Show for inline disclosures. Only a change of visibility moves its siblings.

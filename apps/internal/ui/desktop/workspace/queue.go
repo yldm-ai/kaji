@@ -54,8 +54,11 @@ func queueRow(cx *core.Scope, app *state.AppState, sessionID func() string, queu
 		},
 		Move: func(id, to string) { app.MoveQueuedMessage(owner, id, to) },
 	}
+	line := &core.Ref{}
+	motion.Fold(cx, line, expanded.Get)
 	return row.Drop(cx, core.View{
 		TestID: "queue-row-" + item().ID,
+		Ref:    line,
 		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, CornerRadius: 6},
 		Children: []core.Node{
 			row.Grip(cx, func() string { return locales.QueueOrder(cx) + " " + strconv.Itoa(index()+1) }, true),
