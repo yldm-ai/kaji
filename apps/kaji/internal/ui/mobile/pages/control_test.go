@@ -738,3 +738,21 @@ func TestControlMissionSaysWhatItsLeadDecided(t *testing.T) {
 		}
 	}
 }
+
+// What the user pastes or types with a capital finds the same as in small letters.
+func TestActivitySearchTakesCapitals(t *testing.T) {
+	r := startControl(t, []protocol.SessionSnapshot{
+		controlTalk("a", 10, func(a *protocol.SessionSnapshot) { a.LastUserText = "Look at the Parser" }),
+		controlTalk("b", 20, func(a *protocol.SessionSnapshot) { a.LastUserText = "Über die Preise" }),
+	})
+	r.Press("id:control-search")
+	r.Settle()
+	for query, want := range map[string]string{"parser": "a", "Parser": "a", "über": "b", "Über": "b"} {
+		r.Clear("id:control-search-field")
+		r.Type("id:control-search-field", query)
+		r.Settle()
+		if got := r.order(); len(got) != 1 || got[0] != want {
+			t.Errorf("%q finds %v, want %s", query, got, want)
+		}
+	}
+}
