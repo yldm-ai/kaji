@@ -6038,6 +6038,14 @@ skillsRepoProblemTooLarge:
   message: "It has too many or too large files"
 sessionIsArchived:
   message: This conversation is archived
+sessionArchivedMerged:
+  message: "This conversation is archived: pull request #{number} is merged"
+sessionArchivedFinished:
+  message: "This conversation is archived: it was finished"
+sessionNeedsYou:
+  message: "Waiting for you: {what}"
+sessionNeedsRechecked:
+  message: "{count, plural, one {Kaji asked once whether this still applies} other {Kaji asked # times whether this still applies}}"
 sessionDeleteTitle:
   message: "Delete \"{title}\" for good?"
 sessionDeleteDetail:

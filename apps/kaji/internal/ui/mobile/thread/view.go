@@ -327,6 +327,7 @@ func phoneNotices(cx *core.Scope, app *state.AppState) core.Node {
 		phoneParentNotice(cx, app),
 		phoneFolderNotice(cx, app),
 		phoneArchivedNotice(cx, app),
+		phoneNeedsNotice(cx, app),
 	}
 }
 

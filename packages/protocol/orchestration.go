@@ -44,6 +44,8 @@ const (
 	SessionMessageKindChecks = "checks"
 	// SessionMessageKindPolicy is the standing policy answering a routine ask of a session (RoutineAnswer); no session is the source.
 	SessionMessageKindPolicy = "policy"
+	// SessionMessageKindRecheck is the daemon asking a session whether it still needs what nobody answered (RecheckPrompt); it is no answer, and no session is the source.
+	SessionMessageKindRecheck = "recheck"
 )
 
 // Events carried by a session-notification source.

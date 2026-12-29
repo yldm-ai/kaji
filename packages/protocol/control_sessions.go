@@ -116,6 +116,8 @@ type ControlSessionReport struct {
 	// Error is why the last turn failed.
 	Error string        `json:"error,omitempty"`
 	Stuck *ControlStuck `json:"stuck,omitempty"`
+	// Recheck says how often the daemon asked the session whether it still needs what it waits for.
+	Recheck *SessionRecheck `json:"recheck,omitempty"`
 }
 
 // ControlNeed is one thing a session needs from somebody.
@@ -225,6 +227,9 @@ func (r *ControlSessionReport) Complete(now time.Time, progressAt *time.Time, ne
 	r.Stuck = nil
 	if len(r.Needs) > 0 && r.State != HookStateDone && r.State != HookStateFailed {
 		r.Stuck = NoAnswer(r.Needs[0].Since, now, needsAfter)
+		if r.Stuck != nil && r.Recheck != nil {
+			r.Stuck.Text += " " + r.Recheck.Text(now)
+		}
 	}
 	if r.Stuck == nil {
 		r.Stuck = NoProgress(r.State, r.reportedPhase(), len(r.Needs) > 0, progressAt, now, progressAfter)

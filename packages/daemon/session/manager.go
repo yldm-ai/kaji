@@ -740,7 +740,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		}
 	}
 	automation := la.automationOfLocked(src, req.SentFor, req.Automation, behind)
-	if m.stops.has(req.SessionID) && src != nil && (src.Kind == protocol.SessionMessageKindChecks || src.Kind == protocol.SessionMessageKindPolicy || src.Kind == protocol.SessionMessageKindPlugin) {
+	if m.stops.has(req.SessionID) && src != nil && (src.Kind == protocol.SessionMessageKindChecks || src.Kind == protocol.SessionMessageKindPolicy || src.Kind == protocol.SessionMessageKindRecheck || src.Kind == protocol.SessionMessageKindPlugin) {
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, ErrStopped
 	}
@@ -751,6 +751,10 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	if src != nil && src.Kind == protocol.SessionMessageKindPolicy && (!la.routineOnlyLocked() || m.turnsHeldLocked(la) || m.holdLocked(la, limitCfg, automation) != nil) {
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, errNothingRoutine
+	}
+	if src != nil && src.Kind == protocol.SessionMessageKindRecheck && (la.recheckSinceLocked() == nil || m.turnsHeldLocked(la) || m.holdLocked(la, limitCfg, automation) != nil) {
+		la.mu.Unlock()
+		return protocol.SessionSnapshot{}, errNothingToRecheck
 	}
 	if !queued {
 		if m.senderStoppedLocked(la, src, req.SentFor) {
@@ -2249,6 +2253,9 @@ func (m *Manager) archive(sessionID string, archived bool, source string) (proto
 		return snap, nil
 	}
 	back := la.snap.Archived && !archived
+	if back {
+		la.snap.Finish = &protocol.SessionFinish{At: time.Now().UTC(), Restored: true}
+	}
 	la.snap.Archived = archived
 	if archived {
 		la.snap.WaitingOn = nil

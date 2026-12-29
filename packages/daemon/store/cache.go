@@ -936,6 +936,10 @@ func cloneSessionProgress(p *protocol.SessionProgress) *protocol.SessionProgress
 		td := *cp.Todo
 		cp.Todo = &td
 	}
+	if cp.Recheck != nil {
+		r := *cp.Recheck
+		cp.Recheck = &r
+	}
 	return &cp
 }
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,6 +39,9 @@ func (d *Daemon) startSessionArchive() func() {
 			if err := d.archiveFinishedSessions(ctx, time.Now()); err != nil && ctx.Err() == nil {
 				d.logger().Warn("archive finished sessions", "error", err)
 			}
+			if err := d.recheckWaits(ctx, time.Now()); err != nil && ctx.Err() == nil {
+				d.logger().Warn("check old waits again", "error", err)
+			}
 			t.Reset(sessionArchiveInterval)
 		}
 	}()
@@ -47,27 +51,13 @@ func (d *Daemon) startSessionArchive() func() {
 	}
 }
 
-// archiveFinishedSessions archives the sessions that are done or closed for longer than archive_finished_after, and notes on the others whose time has passed which work keeps them.
+// archiveFinishedSessions archives the sessions that are done or closed for longer than archive_finished_after, and those whose pull requests are merged an hour after they are done while the merged rule of cleanup is on. On the others whose time has passed it notes which work keeps them.
 func (d *Daemon) archiveFinishedSessions(ctx context.Context, now time.Time) error {
 	delay, err := d.cfgMgr.Config().ArchiveFinishedDelay()
 	if err != nil {
 		return err
 	}
 	sessions := d.sessions.List("", false)
-	if delay == 0 {
-		for _, a := range sessions {
-			if a.Finish != nil && a.Finish.Kept != nil {
-				if err := d.sessions.KeepFinished(a.ID, a.Finish.At, nil); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	}
-	needed, err := d.sessionsInUse(sessions, now.Add(-delay))
-	if err != nil {
-		return err
-	}
 	list, err := d.store.ListWorkspaces(true)
 	if err != nil {
 		return err
@@ -76,27 +66,64 @@ func (d *Daemon) archiveFinishedSessions(ctx context.Context, now time.Time) err
 	for _, ws := range list {
 		workspaces[ws.ID] = ws
 	}
-	pulls := map[string]int{}
+	inUse := map[time.Duration]map[string]bool{}
+	used := func(after time.Duration) (map[string]bool, error) {
+		if out, ok := inUse[after]; ok {
+			return out, nil
+		}
+		out, err := d.sessionsInUse(sessions, now.Add(-after))
+		inUse[after] = out
+		return out, err
+	}
+	watched := map[string][]string{}
 	for _, w := range d.cr.watches.List("") {
-		number, _ := strconv.Atoi(path.Base(w.URL))
-		pulls[w.SessionID] = number
+		watched[w.SessionID] = append(watched[w.SessionID], w.URL)
 	}
 	seen := map[string]*protocol.SessionKept{}
+	left := map[string]string{}
 	for _, a := range sessions {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if a.Finish == nil || now.Sub(a.Finish.At) < delay {
+		if a.Finish == nil {
 			continue
 		}
 		ws, known := workspaces[a.WorkspaceID]
+		age := now.Sub(a.Finish.At)
+		var merged []protocol.SessionPRRef
+		if age >= cleanupGrace && !a.Finish.Restored && d.workspaceMergedRuleOn(ws) {
+			merged = d.workMerged(a)
+		}
+		after := delay
+		if len(merged) > 0 && (delay == 0 || cleanupGrace < delay) {
+			after = cleanupGrace
+		}
+		if after == 0 {
+			if a.Finish.Kept != nil {
+				if err := d.sessions.KeepFinished(a.ID, a.Finish.At, nil); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if age < after {
+			continue
+		}
+		needed, err := used(after)
+		if err != nil {
+			return err
+		}
 		var kept *protocol.SessionKept
-		skip := needed[a.ID] || !archivableSession(a) || known && !ws.Archived && (ws.Pinned || ws.SnoozedUntil != nil)
+		skip := needed[a.ID] || !archivableSession(a, len(merged) > 0) || known && !ws.Archived && (ws.Pinned || ws.SnoozedUntil != nil)
 		if !skip {
-			if number, watched := pulls[a.ID]; watched {
-				kept = &protocol.SessionKept{Cause: protocol.KeepOpenPR, PullRequest: number}
-			} else {
-				kept = d.sessionKept(ctx, a, ws, seen)
+			for _, url := range watched[a.ID] {
+				if !slices.ContainsFunc(merged, func(r protocol.SessionPRRef) bool { return r.URL == url }) {
+					number, _ := strconv.Atoi(path.Base(url))
+					kept = &protocol.SessionKept{Cause: protocol.KeepOpenPR, PullRequest: number}
+				}
+			}
+			if kept == nil {
+				kept = d.sessionKept(ctx, a, ws, merged, seen)
 			}
 			if ctx.Err() != nil {
 				// Git was interrupted, which says nothing about the work.
@@ -106,18 +133,123 @@ func (d *Daemon) archiveFinishedSessions(ctx context.Context, now time.Time) err
 		if skip || kept != nil {
 			err = d.sessions.KeepFinished(a.ID, a.Finish.At, kept)
 		} else {
-			_, err = d.sessions.ArchiveFinished(a.ID, a.Finish.At)
+			number := 0
+			if len(merged) > 0 {
+				number, _ = strconv.Atoi(path.Base(merged[len(merged)-1].URL))
+			}
+			var archived bool
+			archived, err = d.sessions.ArchiveFinished(a.ID, a.Finish.At, number)
+			if archived {
+				d.logger().Info("archived a finished session", "session", a.ID, "pr", number)
+			}
+			if archived && number > 0 && known {
+				left[ws.ID] = ws.Cwd
+			}
 		}
 		if err != nil {
 			d.logger().Warn("archive finished session", "session", a.ID, "error", err)
 		}
 	}
+	d.cleanUpAfterSessions(left, workspaces)
 	return nil
 }
 
-// archivableSession reports whether a finished session is one that is over once it is done. A side chat goes with the session it is beside, a goal is the user's to close, and bots, their groups and Studio hold on to their sessions between two pieces of work and would start a new one without its memory.
-func archivableSession(a protocol.SessionSnapshot) bool {
-	return a.SideChatOf == "" && a.Goal == nil && len(a.BackgroundWork) == 0 && a.Labels["kaji.bot_id"] == "" && a.Labels["kaji.bot_role"] == ""
+// workMerged returns the pull requests that session a opened when they prove its work to be done: at least one is merged, none is open, and the session did not stop in the middle of something. The merged ones come in the order they were opened.
+func (d *Daemon) workMerged(a protocol.SessionSnapshot) []protocol.SessionPRRef {
+	reported := ""
+	if p := a.Progress; p != nil {
+		if p.Phase != "" && p.Phase != protocol.PhaseDone {
+			return nil
+		}
+		reported = p.PullRequest
+	}
+	refs, err := d.store.ListSessionPRRefs(a.ID)
+	if err != nil {
+		return nil
+	}
+	if reported != "" && !slices.ContainsFunc(refs, func(r protocol.SessionPRRef) bool { return r.URL == reported }) {
+		// Its state is read in the background, for the next pass.
+		d.cr.followOpenedChangeRequest(a.ID, reported)
+		return nil
+	}
+	var merged []protocol.SessionPRRef
+	for _, r := range refs {
+		if r.Origin != protocol.SessionPRRefCreated && r.URL != reported {
+			continue
+		}
+		switch {
+		case r.Status == nil:
+			return nil
+		case strings.EqualFold(r.Status.State, "merged"):
+			merged = append(merged, r)
+		case !strings.EqualFold(r.Status.State, "closed"):
+			return nil
+		}
+	}
+	return merged
+}
+
+// cleanUpAfterSessions removes the worktrees that the last session just left, by the rules of a merge. left has their folders by workspace.
+func (d *Daemon) cleanUpAfterSessions(left map[string]string, workspaces map[string]protocol.Workspace) {
+	for _, a := range d.sessions.List("", false) {
+		delete(left, a.WorkspaceID)
+	}
+	for id, cwd := range left {
+		ws := workspaces[id]
+		if pr := cleanupStoredPR(ws); ws.Kind == protocol.WorkspaceKindWorktree && !ws.Archived && pr != nil && strings.EqualFold(pr.State, "merged") {
+			go d.cleanUpMerged(cwd, *pr)
+		}
+	}
+}
+
+// recheckMost is how many sessions one pass asks again, so that a host with many old waits does not start them all at once.
+const recheckMost = 3
+
+// recheckWaits asks the sessions that have waited for an answer for recheck_needs_after whether they still need one, and takes back the mark of a permission that is no longer asked for. Bots and what is pinned to a later time are left alone.
+func (d *Daemon) recheckWaits(ctx context.Context, now time.Time) error {
+	delay, err := d.cfgMgr.Config().RecheckNeedsDelay()
+	if err != nil {
+		return err
+	}
+	asked := 0
+	for _, a := range d.sessions.List("", false) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if expired, err := d.sessions.ExpireRequest(a.ID); err != nil {
+			d.logger().Warn("take back an old request", "session", a.ID, "error", err)
+		} else if expired {
+			d.logger().Info("took back a request that is no longer open", "session", a.ID)
+		}
+		if delay == 0 || asked >= recheckMost || a.SideChatOf != "" || a.Labels["kaji.bot_id"] != "" || a.Labels["kaji.bot_role"] != "" {
+			continue
+		}
+		if ws, ok, err := d.store.GetWorkspace(a.WorkspaceID); err == nil && ok && (ws.Archived || ws.SnoozedUntil != nil) {
+			continue
+		}
+		var merged []string
+		if refs, err := d.store.ListSessionPRRefs(a.ID); err == nil {
+			for _, r := range refs {
+				if r.Origin == protocol.SessionPRRefCreated && r.Status != nil && strings.EqualFold(r.Status.State, "merged") {
+					merged = append(merged, r.URL)
+				}
+			}
+		}
+		did, err := d.sessions.Recheck(a.ID, now, delay, merged)
+		if err != nil {
+			d.logger().Warn("check an old wait again", "session", a.ID, "error", err)
+		}
+		if did {
+			asked++
+			d.logger().Info("asked a session whether it still waits", "session", a.ID)
+		}
+	}
+	return nil
+}
+
+// archivableSession reports whether a finished session is one that is over once it is done. A side chat goes with the session it is beside, a goal is the user's to close, and bots, their groups and Studio hold on to their sessions between two pieces of work and would start a new one without its memory. merged says that its pull requests are merged: then what it left running ends with it.
+func archivableSession(a protocol.SessionSnapshot, merged bool) bool {
+	return a.SideChatOf == "" && a.Goal == nil && (merged || len(a.BackgroundWork) == 0) && a.Labels["kaji.bot_id"] == "" && a.Labels["kaji.bot_role"] == ""
 }
 
 // sessionsInUse are the sessions something will come back to: another session, a schedule, a workflow run or a side chat that was used after since.
@@ -155,8 +287,8 @@ func (d *Daemon) sessionsInUse(sessions []protocol.SessionSnapshot, since time.T
 	return out, nil
 }
 
-// sessionKept returns the work in the session's folders that is easy to forget once the session is archived, or nil. ws is its workspace, if it still exists; seen holds what was found in a folder already.
-func (d *Daemon) sessionKept(ctx context.Context, a protocol.SessionSnapshot, ws protocol.Workspace, seen map[string]*protocol.SessionKept) *protocol.SessionKept {
+// sessionKept returns the work in the session's folders that is easy to forget once the session is archived, or nil. ws is its workspace, if it still exists; merged are its merged pull requests, and seen holds what was found in a folder already.
+func (d *Daemon) sessionKept(ctx context.Context, a protocol.SessionSnapshot, ws protocol.Workspace, merged []protocol.SessionPRRef, seen map[string]*protocol.SessionKept) *protocol.SessionKept {
 	dirs := []string{a.Cwd}
 	if a.WorkFolder != "" && !samePath(a.WorkFolder, a.Cwd) {
 		dirs = append(dirs, a.WorkFolder)
@@ -172,12 +304,18 @@ func (d *Daemon) sessionKept(ctx context.Context, a protocol.SessionSnapshot, ws
 			continue
 		}
 		key := ws.ID + "\x00" + dir
+		for _, r := range merged {
+			key += "\x00" + r.URL
+		}
 		kept, ok := seen[key]
 		if !ok {
 			var base string
 			var pr *protocol.PullRequestInfo
 			if i == 0 && own {
 				base, pr = ws.BaseBranch, cleanupStoredPR(ws)
+			}
+			if pr == nil && len(merged) > 0 {
+				pr = d.mergedAt(ctx, dir, merged)
 			}
 			// A folder that went with its workspace has nothing left to look after.
 			gone := !isDir(dir) && (ws.ID == "" || ws.Archived)
@@ -188,6 +326,21 @@ func (d *Daemon) sessionKept(ctx context.Context, a protocol.SessionSnapshot, ws
 		}
 		if kept != nil {
 			return kept
+		}
+	}
+	return nil
+}
+
+// mergedAt returns the one of the merged pull requests whose last commit is checked out in dir, nil for none. A squash merge leaves such a commit in no branch.
+func (d *Daemon) mergedAt(ctx context.Context, dir string, merged []protocol.SessionPRRef) *protocol.PullRequestInfo {
+	if !isDir(dir) || !d.git.IsGitRepo(ctx, dir) {
+		return nil
+	}
+	head := d.cleanupGitState(ctx, dir, "", nil).Status.HeadSHA
+	for _, r := range merged {
+		if head != "" && r.Status.HeadSha == head {
+			number, _ := strconv.Atoi(path.Base(r.URL))
+			return &protocol.PullRequestInfo{Number: number, State: "merged", URL: r.URL, HeadSHA: head}
 		}
 	}
 	return nil

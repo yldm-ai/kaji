@@ -5875,6 +5875,14 @@ skillsRepoProblemTooLarge:
   message: "文件过多或过大"
 sessionIsArchived:
   message: 此对话已归档
+sessionArchivedMerged:
+  message: "此对话已归档：拉取请求 #{number} 已合并"
+sessionArchivedFinished:
+  message: "此对话已归档：工作已完成"
+sessionNeedsYou:
+  message: "等你处理：{what}"
+sessionNeedsRechecked:
+  message: "{count, plural, other {Kaji 已询问 # 次是否仍然需要}}"
 sessionDeleteTitle:
   message: "彻底删除“{title}”？"
 sessionDeleteDetail:

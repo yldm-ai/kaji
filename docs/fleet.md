@@ -132,9 +132,15 @@ A worktree stays when it has uncommitted changes, commits that are nowhere else 
 | `done`, `closed` | has nothing left to do, and is left out of the counts of active sessions |
 | `archived` | is out of the list; `kaji-cli search` still finds it |
 
-A session that has been done for 24 hours is archived. One with uncommitted changes, commits on no remote, an open pull request or an unmerged branch stays, and the list says why, as in `done, kept: 2 commits on no remote`. Pinned and snoozed workspaces, side chats, bots and sessions that a schedule or another session comes back to are left alone.
+A session whose own pull requests are merged is archived an hour after it is done, what it left running ends, and its worktree goes with the last session in it. It has to be over: a session with another pull request open, or one that stopped in the middle of its work or asks for something, stays. `auto_archive_on_merge` switches this off. Other finished sessions stay in the list unless `archive_finished_after` says after what time they are archived. One with uncommitted changes, commits on no remote, an open pull request or an unmerged branch stays, and the list says why, as in `done, kept: 2 commits on no remote`. Pinned and snoozed workspaces, side chats, bots and sessions that a schedule or another session comes back to are left alone.
 
 ```bash
 kaji-cli daemon config set archive_finished_after 3d    # another time; off for never
 kaji-cli session archive --undo <session-id>            # brings one back; so does a message to it
+```
+
+A session in `needs_input` without an open question or permission has said itself that it needs something. When nobody answers for 2 hours, the daemon asks it whether that still applies, and again after 4 and 8 more hours. The session then finishes, goes on, or says that it still needs it. The daemon approves nothing with this. When credentials are missing, or a turn failed because the sign-in was refused, it restarts the agent first, so that the agent reads them anew. After the third time the session waits for you. Open questions and permissions always do.
+
+```bash
+kaji-cli daemon config set recheck_needs_after 6h       # another first pause; off for never
 ```

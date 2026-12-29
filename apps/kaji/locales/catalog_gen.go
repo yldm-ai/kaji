@@ -653,6 +653,9 @@ var Parameters = map[string][]string{
 	"SkillsRepoChanges":                 {"files"},
 	"SkillsRepoOmitted":                 {"size"},
 	"SkillsRepoRemoveTitle":             {"name"},
+	"SessionArchivedMerged":             {"number"},
+	"SessionNeedsYou":                   {"what"},
+	"SessionNeedsRechecked":             {"count"},
 	"SessionDeleteTitle":                {"title"},
 	"SessionArchivedToast":              {"title"},
 	"HandOrder":                         {"name"},
@@ -1504,6 +1507,9 @@ type Translation struct {
 	SkillsRepoChanges                 func(files string) string
 	SkillsRepoOmitted                 func(size string) string
 	SkillsRepoRemoveTitle             func(name string) string
+	SessionArchivedMerged             func(number string) string
+	SessionNeedsYou                   func(what string) string
+	SessionNeedsRechecked             func(count int) string
 	SessionDeleteTitle                func(title string) string
 	SessionArchivedToast              func(title string) string
 	HandOrder                         func(name string) string
@@ -4335,6 +4341,7 @@ const (
 	textSkillsRepoProblemTwice
 	textSkillsRepoProblemTooLarge
 	textSessionIsArchived
+	textSessionArchivedFinished
 	textSessionDeleteDetail
 	textSessionRestore
 	textSessionNothingToArchive
@@ -8970,6 +8977,7 @@ var keyOfText = [numTexts]string{
 	"skillsRepoProblemTwice",
 	"skillsRepoProblemTooLarge",
 	"sessionIsArchived",
+	"sessionArchivedFinished",
 	"sessionDeleteDetail",
 	"sessionRestore",
 	"sessionNothingToArchive",
@@ -13603,6 +13611,7 @@ Changed on this host; remove it first to install it again
 Another skill of the repository has the same name
 It has too many or too large files
 This conversation is archived
+This conversation is archived: it was finished
 Its messages, checkpoints and pictures go. The files it changed stay as they are.
 Restore
 No session to archive
@@ -18236,6 +18245,7 @@ owner/repo またはアドレス
 リポジトリ内に同じ名前のスキルがもう一つあります
 ファイルが多すぎるか、大きすぎます
 この会話はアーカイブ済みです
+この会話はアーカイブ済みです：作業が完了しました
 メッセージ、チェックポイント、画像が削除されます。変更されたファイルはそのまま残ります。
 復元
 アーカイブするセッションがありません
@@ -22869,6 +22879,7 @@ Kaji 自带同名技能
 仓库中有另一个同名技能
 文件过多或过大
 此对话已归档
+此对话已归档：工作已完成
 它的消息、检查点和图片会被删除，它改过的文件保持不变。
 恢复
 没有可归档的会话
@@ -25592,6 +25603,9 @@ func init() {
 		i18n.MessageSpec{Key: "skillsRepoChanges", Params: []i18n.Param{{Name: "files", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "skillsRepoOmitted", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "skillsRepoRemoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionArchivedMerged", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionNeedsYou", Params: []i18n.Param{{Name: "what", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionNeedsRechecked", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "sessionDeleteTitle", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionArchivedToast", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "handOrder", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -27425,6 +27439,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SkillsRepoRemoveTitle != nil {
 		s.SkillsRepoRemoveTitle = t.SkillsRepoRemoveTitle
+	}
+	if t.SessionArchivedMerged != nil {
+		s.SessionArchivedMerged = t.SessionArchivedMerged
+	}
+	if t.SessionNeedsYou != nil {
+		s.SessionNeedsYou = t.SessionNeedsYou
+	}
+	if t.SessionNeedsRechecked != nil {
+		s.SessionNeedsRechecked = t.SessionNeedsRechecked
 	}
 	if t.SessionDeleteTitle != nil {
 		s.SessionDeleteTitle = t.SessionDeleteTitle
@@ -71057,6 +71080,175 @@ func SessionIsArchived(cx *core.Scope) string { return textFor(cx, textSessionIs
 
 // SessionIsArchived is the package's SessionIsArchived in the language of msgs.
 func (msgs Messages) SessionIsArchived() string { return msgs.text(textSessionIsArchived) }
+
+// SessionArchivedMerged says "This conversation is archived: pull request #{number} is merged"
+// in the language the app shows under cx.
+func SessionArchivedMerged(cx *core.Scope, number string) string {
+	return For(cx).SessionArchivedMerged(number)
+}
+
+// SessionArchivedMerged is the package's SessionArchivedMerged in the language of msgs.
+func (msgs Messages) SessionArchivedMerged(number string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionArchivedMerged(number))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionArchivedMerged", number); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SessionArchivedMerged; f != nil {
+					return f(number)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionArchivedMerged", number); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SessionArchivedMerged; f != nil {
+					return f(number)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This conversation is archived: pull request #" + msgs.arg(number) + " is merged"
+		case "ja":
+			return "この会話はアーカイブ済みです：プルリクエスト #" + number + " はマージされました"
+		case "zh-Hans":
+			return "此对话已归档：拉取请求 #" + number + " 已合并"
+		}
+	}
+}
+
+// SessionArchivedFinished says "This conversation is archived: it was finished"
+// in the language the app shows under cx.
+func SessionArchivedFinished(cx *core.Scope) string { return textFor(cx, textSessionArchivedFinished) }
+
+// SessionArchivedFinished is the package's SessionArchivedFinished in the language of msgs.
+func (msgs Messages) SessionArchivedFinished() string { return msgs.text(textSessionArchivedFinished) }
+
+// SessionNeedsYou says "Waiting for you: {what}"
+// in the language the app shows under cx.
+func SessionNeedsYou(cx *core.Scope, what string) string { return For(cx).SessionNeedsYou(what) }
+
+// SessionNeedsYou is the package's SessionNeedsYou in the language of msgs.
+func (msgs Messages) SessionNeedsYou(what string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionNeedsYou(what))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionNeedsYou", what); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SessionNeedsYou; f != nil {
+					return f(what)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionNeedsYou", what); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SessionNeedsYou; f != nil {
+					return f(what)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Waiting for you: " + msgs.arg(what)
+		case "ja":
+			return "対応待ち：" + what
+		case "zh-Hans":
+			return "等你处理：" + what
+		}
+	}
+}
+
+// SessionNeedsRechecked says "{count, plural, one {Kaji asked once whether this still applies} other {Kaji asked # times whether this still applies}}"
+// in the language the app shows under cx.
+func SessionNeedsRechecked(cx *core.Scope, count int) string {
+	return For(cx).SessionNeedsRechecked(count)
+}
+
+// SessionNeedsRechecked is the package's SessionNeedsRechecked in the language of msgs.
+func (msgs Messages) SessionNeedsRechecked(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionNeedsRechecked(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionNeedsRechecked", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SessionNeedsRechecked; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionNeedsRechecked", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SessionNeedsRechecked; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Kaji asked once whether this still applies")
+			default:
+				b.WriteString("Kaji asked ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" times whether this still applies")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("まだ必要かどうかを Kaji が ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 回確認しました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("Kaji 已询问 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 次是否仍然需要")
+			}
+			return b.String()
+		}
+	}
+}
 
 // SessionDeleteTitle says "Delete \"{title}\" for good?"
 // in the language the app shows under cx.
