@@ -30,6 +30,7 @@ type spaceTopCounter struct {
 	reclaimable bool
 	bytes       atomic.Int64
 	reclaim     atomic.Int64
+	_           [64]byte // prevent false sharing between adjacent top-level counters
 }
 
 // MeasureSpace walks dir and sums file sizes per top-level entry. Links are counted as links and never followed, so shared directories linked from the main checkout cost nothing. Directories named in git.RegenerableDirNames, at any depth, count as reclaimable. The walk stops at the budget or when ctx ends and then reports Partial.

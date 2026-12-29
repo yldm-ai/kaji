@@ -29,7 +29,10 @@ type installed struct {
 	id, name, system string
 	state            string
 	// key is its attached device's while it runs.
-	key string
+	key     string
+	reason  string
+	webURL  string
+	adbAddr string
 }
 
 // maker is one maker's simulators.
@@ -97,7 +100,15 @@ func (s *Simulators) read(ctx context.Context) []protocol.RemoteSimulator {
 	out := []protocol.RemoteSimulator{}
 	for i, m := range s.makers {
 		for _, sim := range found[i] {
-			one := protocol.RemoteSimulator{ID: m.prefix + sim.id, Name: sim.name, System: sim.system, State: sim.state}
+			one := protocol.RemoteSimulator{
+				ID:      m.prefix + sim.id,
+				Name:    sim.name,
+				System:  sim.system,
+				State:   sim.state,
+				Reason:  sim.reason,
+				WebURL:  sim.webURL,
+				ADBAddr: sim.adbAddr,
+			}
 			if sim.state == protocol.RemoteSimulatorOn {
 				one.DisplayID = s.attached.displayOf(sim.key)
 			}
@@ -137,6 +148,11 @@ func (s *Simulators) Set(ctx context.Context, req protocol.RemoteSimulatorSetReq
 		going, there = protocol.RemoteSimulatorStopping, protocol.RemoteSimulatorOff
 	}
 	switch {
+	case sim.State == protocol.RemoteSimulatorUnsupported:
+		if sim.Reason != "" {
+			return errors.New(sim.Reason)
+		}
+		return fmt.Errorf("%s is not supported on this computer", sim.Name)
 	case sim.State == going || sim.State == there:
 		return nil
 	case sim.State == protocol.RemoteSimulatorStarting:

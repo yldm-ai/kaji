@@ -28,7 +28,7 @@ func TestRedactorInPatternWithSpaceAndSpecialSecrets(t *testing.T) {
 		"trailing partial my secret tok",
 	}
 	for _, s := range samples {
-		want := r.redactSimple(s)
+		want := r.getReplacer().Replace(s)
 		if got := r.Redact(s); got != want {
 			t.Fatalf("Redact(%q) = %q, want %q", s, got, want)
 		}

@@ -53,6 +53,21 @@ func TestDeployKeysOfANode(t *testing.T) {
 	}
 }
 
+// TestRefusedDeployKeySaysWhy: "Validation Failed" alone does not tell that an organization turned deploy keys off.
+func TestRefusedDeployKeySaysWhy(t *testing.T) {
+	for _, answer := range []string{
+		`{"message":"Validation Failed","errors":[{"resource":"PublicKey","code":"custom","message":"Deploy keys are off"}],"status":"422"}`,
+		`{"message":"Validation Failed","errors":["Deploy keys are off"]}`,
+	} {
+		g := GitHub{Run: func(context.Context, ...string) (string, error) {
+			return answer, errors.New("gh: Validation Failed (HTTP 422)")
+		}}
+		if err := g.AddKey(t.Context(), "acme/app", "a", "k"); err == nil || err.Error() != "gh: Validation Failed (HTTP 422): Deploy keys are off" {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestGitHubRepo(t *testing.T) {
 	for address, want := range map[string]string{
 		"https://github.com/Acme/App.git":      "acme/app",

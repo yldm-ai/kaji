@@ -20,11 +20,17 @@ var sessionStates = []string{
 // sessionState is the session's state in the words the control center uses too.
 func sessionState(a protocol.SessionSnapshot) string { return protocol.SessionHookState(a) }
 
-// stateLabel is sessionState with the reason a finished session is kept, as in "done, kept: uncommitted changes".
+// stateLabel is sessionState with the reason a finished session is kept or was archived, as in "done, kept: uncommitted changes", and how often one that waits was asked whether it still has to.
 func stateLabel(a protocol.SessionSnapshot) string {
 	state := sessionState(a)
 	if a.Finish != nil && a.Finish.Kept != nil && !a.Archived {
 		state += ", kept: " + a.Finish.Kept.Text()
+	}
+	if why := a.Finish.ArchivedText(); why != "" && a.Archived {
+		state += ": " + why
+	}
+	if p := a.Progress; state == protocol.HookStateNeedsInput && p != nil && p.Recheck != nil {
+		state += fmt.Sprintf(", checked again %d of %d times", p.Recheck.Times, protocol.MaxSessionRechecks)
 	}
 	return state
 }

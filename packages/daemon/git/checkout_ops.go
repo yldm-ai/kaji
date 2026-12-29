@@ -885,12 +885,24 @@ func tailLogLines(log string, n int) (string, bool) {
 	maxBytes := max(checkLogTailBytes, checkLogTailBytes*n/checkLogTailLines)
 	log = strings.TrimRight(log, "\n")
 	truncated := false
-	lines := strings.Split(log, "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-		truncated = true
+	// Find the start of the last n lines by scanning backward for '\n' with zero allocations.
+	start := 0
+	end := len(log)
+	found := 0
+	for found < n {
+		idx := strings.LastIndexByte(log[:end], '\n')
+		if idx < 0 {
+			break
+		}
+		found++
+		if found == n {
+			start = idx + 1
+			truncated = true
+			break
+		}
+		end = idx
 	}
-	out := strings.Join(lines, "\n")
+	out := log[start:]
 	if len(out) > maxBytes {
 		out = out[len(out)-maxBytes:]
 		if i := strings.IndexByte(out, '\n'); i >= 0 {

@@ -144,7 +144,8 @@ func measureSpaceWalk(ctx context.Context, cancel context.CancelFunc, dir string
 		var (
 			localBytes   int64
 			localReclaim int64
-			subDirs      []subDirEntry
+			subStack     [16]subDirEntry
+			subDirs      = subStack[:0]
 			st           unix.Stat_t
 			iter         int
 			quota        int64
@@ -230,12 +231,13 @@ func measureSpaceWalk(ctx context.Context, cancel context.CancelFunc, dir string
 		if stopped {
 			return
 		}
+		canSpawn := depth <= 2 || len(subDirs) > 1
 		for _, sub := range subDirs {
 			if budgetHit.Load() || ctx.Err() != nil {
 				budgetHit.Store(true)
 				return
 			}
-			if depth <= 2 {
+			if canSpawn {
 				select {
 				case sem <- struct{}{}:
 					wg.Add(1)

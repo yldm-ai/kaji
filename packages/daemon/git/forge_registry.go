@@ -570,7 +570,9 @@ func (s *Service) SearchForgeItems(ctx context.Context, req protocol.ForgeSearch
 		return nil, errs[0]
 	}
 	q := strings.ToLower(strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(req.Query), "#!")))
+	qNum, qIsNum := 0, false
 	if n, err := strconv.Atoi(q); err == nil && n > 0 {
+		qNum, qIsNum = n, true
 		// The lists hold only the newest items, so an older one is asked for by its number.
 		listed := func(kind string) bool {
 			return slices.ContainsFunc(items, func(it ranked) bool { return it.item.Kind == kind && it.item.Number == n })
@@ -589,12 +591,13 @@ func (s *Service) SearchForgeItems(ctx context.Context, req protocol.ForgeSearch
 	}
 	filtered := items[:0]
 	for _, it := range items {
-		if q == "" || strings.Contains(strings.ToLower(it.item.Title), q) || fmt.Sprint(it.item.Number) == q {
+		if q == "" || (qIsNum && it.item.Number == qNum) || strings.Contains(strings.ToLower(it.item.Title), q) || (!qIsNum && fmt.Sprint(it.item.Number) == q) {
 			filtered = append(filtered, it)
 		}
 	}
 	sort.SliceStable(filtered, func(i, j int) bool {
-		ei, ej := fmt.Sprint(filtered[i].item.Number) == q, fmt.Sprint(filtered[j].item.Number) == q
+		ei := qIsNum && filtered[i].item.Number == qNum
+		ej := qIsNum && filtered[j].item.Number == qNum
 		if ei != ej {
 			return ei
 		}

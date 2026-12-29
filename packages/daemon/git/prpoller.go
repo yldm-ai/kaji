@@ -254,7 +254,8 @@ func (p *ChangeRequestPoller) run(ctx context.Context, e *pollEntry) {
 	// Rotate to the back so a key that keeps failing cannot take every turn after a quota reset.
 	for i, k := range p.order {
 		if k == e.key {
-			p.order = append(append(p.order[:i:i], p.order[i+1:]...), k)
+			copy(p.order[i:], p.order[i+1:])
+			p.order[len(p.order)-1] = k
 			break
 		}
 	}

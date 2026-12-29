@@ -191,6 +191,32 @@ func TestTheNextBuildRunsBesideARollout(t *testing.T) {
 	}
 }
 
+func TestPreparedBuildStopsWhenItsWatchStops(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	started := make(chan struct{})
+	r := &Runner{
+		Poll:  time.Hour,
+		Head:  func(context.Context) (string, error) { return "c1", nil },
+		Fetch: func(context.Context) error { return nil },
+		Build: func(ctx context.Context, _ string) (Build, error) {
+			close(started)
+			<-ctx.Done()
+			return Build{}, ctx.Err()
+		},
+	}
+	watch, stop := context.WithCancel(ctx)
+	done := make(chan preparedNext, 1)
+	go func() { done <- r.buildNext(ctx, watch, "c0", nil) }()
+	<-started
+	stop()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("prepared build did not stop with its watch")
+	}
+}
+
 // A build that is done when something newer is merged has passed minutes of checks. It goes out first, and the newer commit is built beside that.
 func TestAPreparedBuildGoesOutBeforeANewerCommit(t *testing.T) {
 	for name, c := range map[string]struct {

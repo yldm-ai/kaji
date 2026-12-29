@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,8 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unsafe"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -314,6 +315,7 @@ func (s *Service) collect(ctx context.Context, forceRefresh bool) []protocol.Usa
 
 	s.mu.RLock()
 	further := s.furtherAccounts
+	filter := s.pluginFilter
 	s.mu.RUnlock()
 	if further != nil {
 		for _, a := range further() {
@@ -327,9 +329,14 @@ func (s *Service) collect(ctx context.Context, forceRefresh bool) []protocol.Usa
 	}
 
 	var active []collector
-	for _, col := range collectors {
-		if s.isSourceEnabled(col.pluginID) {
-			active = append(active, col)
+	if filter == nil {
+		active = collectors
+	} else {
+		active = make([]collector, 0, len(collectors))
+		for _, col := range collectors {
+			if filter(col.pluginID) {
+				active = append(active, col)
+			}
 		}
 	}
 
@@ -414,13 +421,24 @@ type reading struct {
 // accountOf fingerprints credentials, so a reading can be told apart from one of another account without holding on to a secret. A renewed token counts as another account, which costs a kept reading but never shows a wrong one.
 func accountOf(credentials ...string) string {
 	var sum [sha256.Size]byte
-	if len(credentials) == 1 {
-		s := credentials[0]
-		if len(s) > 0 {
-			sum = sha256.Sum256(unsafe.Slice(unsafe.StringData(s), len(s)))
-		} else {
-			sum = sha256.Sum256(nil)
+	total := 0
+	for i, c := range credentials {
+		if i > 0 {
+			total++
 		}
+		total += len(c)
+	}
+	var stackBuf [256]byte
+	if total <= len(stackBuf) {
+		n := 0
+		for i, c := range credentials {
+			if i > 0 {
+				stackBuf[n] = 0
+				n++
+			}
+			n += copy(stackBuf[n:], c)
+		}
+		sum = sha256.Sum256(stackBuf[:n])
 	} else {
 		h := sha256.New()
 		var sep = [1]byte{0}
@@ -429,7 +447,7 @@ func accountOf(credentials ...string) string {
 				_, _ = h.Write(sep[:])
 			}
 			if len(c) > 0 {
-				_, _ = h.Write(unsafe.Slice(unsafe.StringData(c), len(c)))
+				_, _ = io.WriteString(h, c)
 			}
 		}
 		h.Sum(sum[:0])
@@ -470,7 +488,7 @@ func (s *Service) request(req *http.Request, r *reading, agg localAgg, out any) 
 		r.fail(agg, protocol.UsageErrorUnreachable, "The provider answered "+resp.Status)
 		return false
 	}
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+	if err := jsonv2.UnmarshalRead(resp.Body, out); err != nil {
 		r.fail(agg, protocol.UsageErrorUnreachable, "The provider sent an unreadable answer: "+err.Error())
 		return false
 	}
@@ -579,7 +597,7 @@ func (s *Service) askClaude(ctx context.Context, a Account, agg localAgg, force 
 			RateLimitTier    string `json:"rateLimitTier"`
 		} `json:"claudeAiOauth"`
 	}
-	if json.Unmarshal(credBytes, &cred) != nil || cred.ClaudeAiOauth.AccessToken == "" {
+	if jsonv2.Unmarshal(credBytes, &cred) != nil || cred.ClaudeAiOauth.AccessToken == "" {
 		return fallbackLocal(snap, agg, "", "Invalid Claude credentials")
 	}
 	if cred.ClaudeAiOauth.SubscriptionType != "" {
@@ -590,7 +608,7 @@ func (s *Service) askClaude(ctx context.Context, a Account, agg localAgg, force 
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.Claude, nil)
 	req.Header.Set("Authorization", "Bearer "+cred.ClaudeAiOauth.AccessToken)
 	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
-	var raw map[string]json.RawMessage
+	var raw claudeUsagePayload
 	if s.request(req, &snap, agg, &raw) {
 		snap.Status = "ok"
 		snap.headline(claudeMetrics(raw))
@@ -629,7 +647,7 @@ func (s *Service) readCodex(ctx context.Context, a Account, agg localAgg) readin
 			AccountID   string `json:"account_id"`
 		} `json:"tokens"`
 	}
-	if json.Unmarshal(b, &auth) != nil || auth.Tokens.AccessToken == "" {
+	if jsonv2.Unmarshal(b, &auth) != nil || auth.Tokens.AccessToken == "" {
 		snap.Status = "ok"
 		snap.Plan = "Codex authenticated"
 		snap.Metrics = localMetrics(agg)
@@ -910,14 +928,14 @@ func openCodeKey(path string) string {
 		return ""
 	}
 	var entries map[string]json.RawMessage
-	if json.Unmarshal(b, &entries) != nil {
+	if jsonv2.Unmarshal(b, &entries) != nil {
 		return ""
 	}
 	for _, id := range []string{"opencode-go", "opencode"} {
 		var entry struct {
 			Key string `json:"key"`
 		}
-		if json.Unmarshal(entries[id], &entry) == nil && strings.TrimSpace(entry.Key) != "" {
+		if jsonv2.Unmarshal(entries[id], &entry) == nil && strings.TrimSpace(entry.Key) != "" {
 			return strings.TrimSpace(entry.Key)
 		}
 	}
@@ -1082,9 +1100,9 @@ func (s *Service) probeZAI(ctx context.Context, agg localAgg) reading {
 
 // keychain reads a sign-in from the macOS keychain. The system may ask the user before it hands an item over, so an item that was refused is read again only when the user asked for a refresh.
 func (s *Service) keychain(ctx context.Context, service, account string, force bool) string {
-	s.mu.Lock()
+	s.mu.RLock()
 	blocked := s.keychainBlocked[service]
-	s.mu.Unlock()
+	s.mu.RUnlock()
 	if blocked && !force {
 		return ""
 	}
@@ -1171,7 +1189,7 @@ func readJSONTokenField(path string, keys ...string) string {
 	}
 	var m map[string]any
 	tok := ""
-	if json.Unmarshal(b, &m) == nil {
+	if jsonv2.Unmarshal(b, &m) == nil {
 		tok = findTokenInMap(m, keys...)
 	}
 	jsonTokenCacheMu.Lock()

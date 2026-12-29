@@ -5,18 +5,17 @@ package usage
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"math"
 	"os"
 	"os/exec"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"unsafe"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 	"github.com/yldm-ai/kaji/packages/daemon/msp"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -108,17 +107,25 @@ type optFloat64 struct {
 	set bool
 }
 
-func (o *optFloat64) UnmarshalJSON(b []byte) error {
-	if bytes.Equal(b, []byte("null")) {
-		o.val, o.set = 0, false
-		return nil
-	}
-	v, err := strconv.ParseFloat(unsafe.String(unsafe.SliceData(b), len(b)), 64)
+func (o *optFloat64) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	tok, err := dec.ReadToken()
 	if err != nil {
 		return err
 	}
-	o.val, o.set = v, true
-	return nil
+	switch tok.Kind() {
+	case 'n':
+		o.val, o.set = 0, false
+		return nil
+	case '0':
+		v, err := tok.Float()
+		if err != nil {
+			return err
+		}
+		o.val, o.set = v, true
+		return nil
+	default:
+		return errors.New("expected number or null")
+	}
 }
 
 type antigravityBucket struct {
@@ -196,469 +203,56 @@ var errAntigravityAPIKey = errors.New("Antigravity reports quota only for Google
 
 // parseAntigravityUsage maps agy's usage buckets to windows, as Paseo plugins/antigravity-provider/server/usage.ts does.
 func parseAntigravityUsage(out []byte) ([]protocol.UsageMetric, error) {
-	if windows, ok, err := parseAntigravityUsageFast(out); ok {
-		return windows, err
-	}
-	return parseAntigravityUsageSlow(out)
-}
-
-type agyScanner struct {
-	b   []byte
-	pos int
-}
-
-func (s *agyScanner) skipWS() {
-	b := s.b
-	i := s.pos
-	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\n' || b[i] == '\r') {
-		i++
-	}
-	s.pos = i
-}
-
-func (s *agyScanner) consume(c byte) bool {
-	s.skipWS()
-	if s.pos < len(s.b) && s.b[s.pos] == c {
-		s.pos++
-		return true
-	}
-	return false
-}
-
-// readPlainString reads a JSON string containing no backslash escapes as a zero-alloc slice view of s.b.
-func (s *agyScanner) readPlainString() (string, bool) {
-	s.skipWS()
-	b := s.b
-	i := s.pos
-	if i >= len(b) || b[i] != '"' {
-		return "", false
-	}
-	i++
-	start := i
-	for i < len(b) {
-		c := b[i]
-		if c == '"' {
-			s.pos = i + 1
-			if start == i {
-				return "", true
-			}
-			return unsafe.String(&b[start], i-start), true
-		}
-		if c == '\\' || c < 0x20 {
-			return "", false
-		}
-		i++
-	}
-	return "", false
-}
-
-func (s *agyScanner) readBool() (bool, bool) {
-	s.skipWS()
-	rem := s.b[s.pos:]
-	if len(rem) >= 4 && rem[0] == 't' && rem[1] == 'r' && rem[2] == 'u' && rem[3] == 'e' {
-		s.pos += 4
-		return true, true
-	}
-	if len(rem) >= 5 && rem[0] == 'f' && rem[1] == 'a' && rem[2] == 'l' && rem[3] == 's' && rem[4] == 'e' {
-		s.pos += 5
-		return false, true
-	}
-	return false, false
-}
-
-func (s *agyScanner) tryNull() bool {
-	s.skipWS()
-	rem := s.b[s.pos:]
-	if len(rem) >= 4 && rem[0] == 'n' && rem[1] == 'u' && rem[2] == 'l' && rem[3] == 'l' {
-		s.pos += 4
-		return true
-	}
-	return false
-}
-
-func (s *agyScanner) readFloat() (float64, bool) {
-	s.skipWS()
-	b := s.b
-	start := s.pos
-	i := start
-	if i < len(b) && b[i] == '-' {
-		i++
-	}
-	digits := 0
-	for i < len(b) && b[i] >= '0' && b[i] <= '9' {
-		i++
-		digits++
-	}
-	if digits == 0 {
-		return 0, false
-	}
-	if i < len(b) && b[i] == '.' {
-		i++
-		frac := 0
-		for i < len(b) && b[i] >= '0' && b[i] <= '9' {
-			i++
-			frac++
-		}
-		if frac == 0 {
-			return 0, false
-		}
-	}
-	if i < len(b) && (b[i] == 'e' || b[i] == 'E') {
-		i++
-		if i < len(b) && (b[i] == '+' || b[i] == '-') {
-			i++
-		}
-		exp := 0
-		for i < len(b) && b[i] >= '0' && b[i] <= '9' {
-			i++
-			exp++
-		}
-		if exp == 0 {
-			return 0, false
-		}
-	}
-	v, err := strconv.ParseFloat(unsafe.String(&b[start], i-start), 64)
-	if err != nil {
-		return 0, false
-	}
-	s.pos = i
-	return v, true
-}
-
-func (s *agyScanner) skipValue(depth int) bool {
-	if depth > 64 {
-		return false
-	}
-	s.skipWS()
-	if s.pos >= len(s.b) {
-		return false
-	}
-	switch s.b[s.pos] {
-	case '"':
-		_, ok := s.readPlainString()
-		return ok
-	case '{':
-		s.pos++
-		if s.consume('}') {
-			return true
-		}
-		for {
-			if _, ok := s.readPlainString(); !ok || !s.consume(':') || !s.skipValue(depth+1) {
-				return false
-			}
-			if s.consume(',') {
-				continue
-			}
-			return s.consume('}')
-		}
-	case '[':
-		s.pos++
-		if s.consume(']') {
-			return true
-		}
-		for {
-			if !s.skipValue(depth + 1) {
-				return false
-			}
-			if s.consume(',') {
-				continue
-			}
-			return s.consume(']')
-		}
-	case 't', 'f':
-		_, ok := s.readBool()
-		return ok
-	case 'n':
-		return s.tryNull()
-	default:
-		_, ok := s.readFloat()
-		return ok
-	}
-}
-
-func parseAntigravityUsageFast(out []byte) ([]protocol.UsageMetric, bool, error) {
-	sc := agyScanner{b: out}
-	if !sc.consume('{') {
-		return nil, false, nil
-	}
 	data := antigravityUsagePool.Get().(*antigravityUsage)
 	cmd := data.Command
+	data.Status = ""
+	data.Error = ""
+	data.Response = ""
 	if cmd == nil {
 		cmd = &antigravityCommand{}
 	}
+	cmd.Name = ""
 	for i := range cmd.Data.Groups {
 		cmd.Data.Groups[i].Name = ""
 		clear(cmd.Data.Groups[i].Buckets)
 		cmd.Data.Groups[i].Buckets = cmd.Data.Groups[i].Buckets[:0]
 	}
 	cmd.Data.Groups = cmd.Data.Groups[:0]
+	data.Command = nil
 	defer func() {
-		for i := range cmd.Data.Groups {
-			cmd.Data.Groups[i].Name = ""
-			clear(cmd.Data.Groups[i].Buckets)
-			cmd.Data.Groups[i].Buckets = cmd.Data.Groups[i].Buckets[:0]
+		if data.Command != nil {
+			cmd = data.Command
 		}
-		cmd.Data.Groups = cmd.Data.Groups[:0]
 		if cap(cmd.Data.Groups) <= 64 {
 			data.Command = cmd
 			antigravityUsagePool.Put(data)
 		}
 	}()
 
-	var status, errStr, respStr string
-	hasCommand := false
-	if !sc.consume('}') {
-		for {
-			key, ok := sc.readPlainString()
-			if !ok || !sc.consume(':') {
-				return nil, false, nil
-			}
-			switch key {
-			case "status":
-				v, ok := sc.readPlainString()
-				if !ok {
-					return nil, false, nil
-				}
-				status = v
-			case "error":
-				if !sc.tryNull() {
-					v, ok := sc.readPlainString()
-					if !ok {
-						return nil, false, nil
-					}
-					errStr = v
-				}
-			case "response":
-				if !sc.tryNull() {
-					v, ok := sc.readPlainString()
-					if !ok {
-						return nil, false, nil
-					}
-					respStr = v
-				}
-			case "command":
-				if !sc.tryNull() {
-					if !sc.consume('{') {
-						return nil, false, nil
-					}
-					hasCommand = true
-					if !sc.consume('}') {
-						for {
-							ck, ok := sc.readPlainString()
-							if !ok || !sc.consume(':') {
-								return nil, false, nil
-							}
-							if ck == "data" {
-								if !sc.tryNull() {
-									if !sc.consume('{') {
-										return nil, false, nil
-									}
-									if !sc.consume('}') {
-										for {
-											dk, ok := sc.readPlainString()
-											if !ok || !sc.consume(':') {
-												return nil, false, nil
-											}
-											if dk == "groups" {
-												if !sc.tryNull() {
-													if !sc.consume('[') {
-														return nil, false, nil
-													}
-													if !sc.consume(']') {
-														for {
-															if !sc.consume('{') {
-																return nil, false, nil
-															}
-															gi := len(cmd.Data.Groups)
-															if gi < cap(cmd.Data.Groups) {
-																cmd.Data.Groups = cmd.Data.Groups[:gi+1]
-																cmd.Data.Groups[gi].Name = ""
-																cmd.Data.Groups[gi].Buckets = cmd.Data.Groups[gi].Buckets[:0]
-															} else {
-																cmd.Data.Groups = append(cmd.Data.Groups, antigravityGroup{})
-															}
-															if !sc.consume('}') {
-																for {
-																	gk, ok := sc.readPlainString()
-																	if !ok || !sc.consume(':') {
-																		return nil, false, nil
-																	}
-																	switch gk {
-																	case "name":
-																		v, ok := sc.readPlainString()
-																		if !ok {
-																			return nil, false, nil
-																		}
-																		cmd.Data.Groups[gi].Name = v
-																	case "buckets":
-																		if !sc.tryNull() {
-																			if !sc.consume('[') {
-																				return nil, false, nil
-																			}
-																			if !sc.consume(']') {
-																				for {
-																					if !sc.consume('{') {
-																						return nil, false, nil
-																					}
-																					var bk antigravityBucket
-																					if !sc.consume('}') {
-																						for {
-																							bkKey, ok := sc.readPlainString()
-																							if !ok || !sc.consume(':') {
-																								return nil, false, nil
-																							}
-																							switch bkKey {
-																							case "id":
-																								v, ok := sc.readPlainString()
-																								if !ok {
-																									return nil, false, nil
-																								}
-																								bk.ID = v
-																							case "name":
-																								v, ok := sc.readPlainString()
-																								if !ok {
-																									return nil, false, nil
-																								}
-																								bk.Name = v
-																							case "window":
-																								v, ok := sc.readPlainString()
-																								if !ok {
-																									return nil, false, nil
-																								}
-																								bk.Window = v
-																							case "reset_time":
-																								if !sc.tryNull() {
-																									v, ok := sc.readPlainString()
-																									if !ok {
-																										return nil, false, nil
-																									}
-																									bk.ResetTime = v
-																								}
-																							case "remaining_fraction":
-																								if !sc.tryNull() {
-																									v, ok := sc.readFloat()
-																									if !ok {
-																										return nil, false, nil
-																									}
-																									bk.RemainingFraction = optFloat64{val: v, set: true}
-																								}
-																							case "disabled":
-																								v, ok := sc.readBool()
-																								if !ok {
-																									return nil, false, nil
-																								}
-																								bk.Disabled = v
-																							default:
-																								if !sc.skipValue(5) {
-																									return nil, false, nil
-																								}
-																							}
-																							if sc.consume(',') {
-																								continue
-																							}
-																							if !sc.consume('}') {
-																								return nil, false, nil
-																							}
-																							break
-																						}
-																					}
-																					cmd.Data.Groups[gi].Buckets = append(cmd.Data.Groups[gi].Buckets, bk)
-																					if sc.consume(',') {
-																						continue
-																					}
-																					if !sc.consume(']') {
-																						return nil, false, nil
-																					}
-																					break
-																				}
-																			}
-																		}
-																	default:
-																		if !sc.skipValue(4) {
-																			return nil, false, nil
-																		}
-																	}
-																	if sc.consume(',') {
-																		continue
-																	}
-																	if !sc.consume('}') {
-																		return nil, false, nil
-																	}
-																	break
-																}
-															}
-															if sc.consume(',') {
-																continue
-															}
-															if !sc.consume(']') {
-																return nil, false, nil
-															}
-															break
-														}
-													}
-												}
-											} else if !sc.skipValue(3) {
-												return nil, false, nil
-											}
-											if sc.consume(',') {
-												continue
-											}
-											if !sc.consume('}') {
-												return nil, false, nil
-											}
-											break
-										}
-									}
-								}
-							} else if !sc.skipValue(2) {
-								return nil, false, nil
-							}
-							if sc.consume(',') {
-								continue
-							}
-							if !sc.consume('}') {
-								return nil, false, nil
-							}
-							break
-						}
-					}
-				}
-			default:
-				if !sc.skipValue(1) {
-					return nil, false, nil
-				}
-			}
-			if sc.consume(',') {
-				continue
-			}
-			if !sc.consume('}') {
-				return nil, false, nil
-			}
-			break
-		}
+	// Pre-attach pooled cmd only when "command" appears; otherwise nil preserves exact missing-command error.
+	if bytes.Contains(out, []byte(`"command"`)) {
+		data.Command = cmd
 	}
-	sc.skipWS()
-	if sc.pos != len(sc.b) {
-		return nil, false, nil
+	if err := jsonv2.Unmarshal(out, data); err != nil {
+		return nil, errors.New("agy returned unreadable usage output")
 	}
-	if status != "SUCCESS" {
-		msg := errStr
+	if data.Status != "SUCCESS" {
+		msg := data.Error
 		if msg == "" {
-			msg = respStr
+			msg = data.Response
 		}
 		if msg == "" {
-			msg = "agy usage returned " + status
+			msg = "agy usage returned " + data.Status
 		}
 		if apiKeySignIn.MatchString(msg) {
-			return nil, true, errAntigravityAPIKey
+			return nil, errAntigravityAPIKey
 		}
-		return nil, true, errors.New(string([]byte(msg)))
+		return nil, errors.New(msg)
 	}
-	if !hasCommand {
-		return nil, true, errors.New("agy did not return usage data")
+	if data.Command == nil {
+		return nil, errors.New("agy did not return usage data")
 	}
-	windows, err := buildAntigravityMetrics(cmd.Data.Groups, true)
-	return windows, true, err
+	return buildAntigravityMetrics(data.Command.Data.Groups, false)
 }
 
 func buildAntigravityMetrics(groups []antigravityGroup, copySlices bool) ([]protocol.UsageMetric, error) {
@@ -776,61 +370,6 @@ func buildAntigravityMetrics(groups []antigravityGroup, copySlices bool) ([]prot
 	return windows, nil
 }
 
-func parseAntigravityUsageSlow(out []byte) ([]protocol.UsageMetric, error) {
-	data := antigravityUsagePool.Get().(*antigravityUsage)
-	cmd := data.Command
-	data.Status = ""
-	data.Error = ""
-	data.Response = ""
-	if cmd == nil {
-		cmd = &antigravityCommand{}
-	}
-	cmd.Name = ""
-	for i := range cmd.Data.Groups {
-		cmd.Data.Groups[i].Name = ""
-		clear(cmd.Data.Groups[i].Buckets)
-		cmd.Data.Groups[i].Buckets = cmd.Data.Groups[i].Buckets[:0]
-	}
-	cmd.Data.Groups = cmd.Data.Groups[:0]
-	data.Command = nil
-	defer func() {
-		if data.Command != nil {
-			cmd = data.Command
-		}
-		if cap(cmd.Data.Groups) <= 64 {
-			data.Command = cmd
-			antigravityUsagePool.Put(data)
-		}
-	}()
-
-	// Pre-attach cmd only when "command" appears with an object; otherwise nil check preserves exact missing-command error.
-	if bytes.Contains(out, []byte(`"command"`)) {
-		data.Command = cmd
-	}
-	if err := json.Unmarshal(out, data); err != nil {
-		return nil, errors.New("agy returned unreadable usage output")
-	}
-	if data.Status != "SUCCESS" {
-		msg := data.Error
-		if msg == "" {
-			msg = data.Response
-		}
-		if msg == "" {
-			msg = "agy usage returned " + data.Status
-		}
-		if apiKeySignIn.MatchString(msg) {
-			return nil, errAntigravityAPIKey
-		}
-		return nil, errors.New(msg)
-	}
-	if data.Command == nil || (data.Command.Name == "" && len(data.Command.Data.Groups) == 0 && !bytes.Contains(out, []byte(`"command":{`))) {
-		if data.Command == nil {
-			return nil, errors.New("agy did not return usage data")
-		}
-	}
-	return buildAntigravityMetrics(data.Command.Data.Groups, false)
-}
-
 func antigravityPeriod(trimmedWindow string) string {
 	switch {
 	case strings.EqualFold(trimmedWindow, "weekly"):
@@ -914,6 +453,17 @@ func (s *Service) askAntigravity(ctx context.Context, snap reading, agg localAgg
 }
 
 func (s *Service) cachedSnapshot(provider string) (protocol.UsageSnapshot, bool) {
+	s.mu.RLock()
+	if s.cachedIdx != nil {
+		if idx, ok := s.cachedIdx[provider]; ok && idx < len(s.cached) && s.cached[idx].Provider == provider {
+			snap := s.cached[idx]
+			s.mu.RUnlock()
+			return snap, true
+		}
+		s.mu.RUnlock()
+		return protocol.UsageSnapshot{}, false
+	}
+	s.mu.RUnlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if idx := s.findCachedIndexLocked(provider); idx >= 0 {
@@ -924,9 +474,9 @@ func (s *Service) cachedSnapshot(provider string) (protocol.UsageSnapshot, bool)
 
 // binary returns the configured executable for a CLI, or its name for a PATH lookup.
 func (s *Service) binary(name string) string {
-	s.mu.Lock()
+	s.mu.RLock()
 	lookup := s.binaries
-	s.mu.Unlock()
+	s.mu.RUnlock()
 	if lookup != nil {
 		if p := lookup(name); p != "" {
 			return p

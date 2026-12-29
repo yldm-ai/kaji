@@ -179,7 +179,7 @@ const (
 	NodeCredentialEveryAPI = "everyapi"
 	NodeCredentialGitHub   = "github"
 	NodeCredentialTool     = "tool"
-	// NodeCredentialGitHubToken lets a cloud node open pull requests. It is one token after another, each for an hour, as long as the node exists.
+	// NodeCredentialGitHubToken lets a cloud node open and merge pull requests, and push where it got no deploy key. It is one token after another, each for an hour, as long as the node exists.
 	NodeCredentialGitHubToken = "github_token"
 )
 

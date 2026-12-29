@@ -294,6 +294,8 @@ func TestRefusedComputerAsksForPairing(t *testing.T) {
 		s.ConnStatus.Set("error")
 		return PhoneSettingsDetail(cx, s, prefsui.SettingsHostPage+"a")
 	})
+	// The app first gets the time in which a computer that is there answers.
+	app.FastForward(20 * time.Second)
 	app.WaitFor("id:settings-host >> text:/does not answer/", time.Second)
 	app.Post(func() { s.RefusedHostID.Set("a") })
 	app.WaitFor("id:settings-host >> text:Pair studio again", time.Second)

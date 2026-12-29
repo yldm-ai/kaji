@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -35,17 +36,32 @@ func (s *Service) BranchProgress(ctx context.Context, cwd, baseBranch string) (b
 		return branch, out, nil
 	}
 	base, _ := s.comparisonBase(ctx, cwd, baseBranch)
-	count, err := runGit(ctx, cwd, "--no-optional-locks", "rev-list", "--count", base+"..HEAD")
-	if err != nil {
-		return branch, out, err
+	var (
+		count    string
+		countErr error
+		stat     string
+		statErr  error
+		wg       sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		count, countErr = runGit(ctx, cwd, "--no-optional-locks", "rev-list", "--count", base+"..HEAD")
+	}()
+	go func() {
+		defer wg.Done()
+		// Against the working tree, so that what is not committed yet counts as well.
+		stat, statErr = runGit(ctx, cwd, "--no-optional-locks", "diff", "--numstat", base)
+	}()
+	wg.Wait()
+	if countErr != nil {
+		return branch, out, countErr
 	}
 	if out.CommitsAhead, err = strconv.Atoi(strings.TrimSpace(count)); err != nil {
 		return branch, out, fmt.Errorf("git rev-list: %w", err)
 	}
-	// Against the working tree, so that what is not committed yet counts as well.
-	stat, err := runGit(ctx, cwd, "--no-optional-locks", "diff", "--numstat", base)
-	if err != nil {
-		return branch, out, err
+	if statErr != nil {
+		return branch, out, statErr
 	}
 	out.FilesChanged += strings.Count(stat, "\n")
 	if stat != "" && !strings.HasSuffix(stat, "\n") {

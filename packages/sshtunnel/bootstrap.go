@@ -428,431 +428,6 @@ func (r ProbeResult) BlockingWork() string {
 	return ""
 }
 
-func skipProbeJSONWS(s string, i int) int {
-	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n') {
-		i++
-	}
-	return i
-}
-
-func scanProbePlainString(s string, i int) (string, int, bool) {
-	if i >= len(s) || s[i] != '"' {
-		return "", i, false
-	}
-	i++
-	start := i
-	for i < len(s) {
-		c := s[i]
-		if c == '"' {
-			return s[start:i], i + 1, true
-		}
-		if c == '\\' || c < 0x20 {
-			return "", i, false
-		}
-		i++
-	}
-	return "", i, false
-}
-
-func scanProbeBool(s string, i int) (bool, int, bool) {
-	if i+4 <= len(s) && s[i:i+4] == "true" {
-		return true, i + 4, true
-	}
-	if i+5 <= len(s) && s[i:i+5] == "false" {
-		return false, i + 5, true
-	}
-	return false, i, false
-}
-
-func scanProbeInt(s string, i int) (int, int, bool) {
-	if i >= len(s) {
-		return 0, i, false
-	}
-	neg := false
-	if s[i] == '-' {
-		neg = true
-		i++
-	}
-	start := i
-	var u uint64
-	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
-		if u > (1<<62)/10 {
-			return 0, i, false
-		}
-		u = u*10 + uint64(s[i]-'0')
-		i++
-	}
-	if i == start || (i < len(s) && (s[i] == '.' || s[i] == 'e' || s[i] == 'E')) {
-		return 0, i, false
-	}
-	if neg {
-		return -int(u), i, true
-	}
-	return int(u), i, true
-}
-
-func skipProbeJSONValue(s string, i int) (int, bool) {
-	i = skipProbeJSONWS(s, i)
-	if i >= len(s) {
-		return i, false
-	}
-	switch s[i] {
-	case '"':
-		i++
-		for i < len(s) {
-			if s[i] == '"' {
-				return i + 1, true
-			}
-			if s[i] == '\\' {
-				i += 2
-				continue
-			}
-			if s[i] < 0x20 {
-				return i, false
-			}
-			i++
-		}
-		return i, false
-	case '{', '[':
-		depth := 0
-		inStr := false
-		for i < len(s) {
-			c := s[i]
-			if inStr {
-				if c == '\\' {
-					i += 2
-					continue
-				}
-				if c == '"' {
-					inStr = false
-				}
-				i++
-				continue
-			}
-			switch c {
-			case '"':
-				inStr = true
-			case '{', '[':
-				depth++
-			case '}', ']':
-				depth--
-				if depth == 0 {
-					return i + 1, true
-				}
-			}
-			i++
-		}
-		return i, false
-	case 't':
-		if i+4 <= len(s) && s[i:i+4] == "true" {
-			return i + 4, true
-		}
-		return i, false
-	case 'f':
-		if i+5 <= len(s) && s[i:i+5] == "false" {
-			return i + 5, true
-		}
-		return i, false
-	case 'n':
-		if i+4 <= len(s) && s[i:i+4] == "null" {
-			return i + 4, true
-		}
-		return i, false
-	default:
-		start := i
-		for i < len(s) && ((s[i] >= '0' && s[i] <= '9') || s[i] == '-' || s[i] == '+' || s[i] == '.' || s[i] == 'e' || s[i] == 'E') {
-			i++
-		}
-		return i, i > start
-	}
-}
-
-func parseProbeVersionFast(s string) (version string, ok bool) {
-	i := skipProbeJSONWS(s, 0)
-	if i >= len(s) || s[i] != '{' {
-		return "", false
-	}
-	i = skipProbeJSONWS(s, i+1)
-	if i < len(s) && s[i] == '}' {
-		return "", skipProbeJSONWS(s, i+1) == len(s)
-	}
-	for {
-		k, next, kok := scanProbePlainString(s, i)
-		if !kok {
-			return "", false
-		}
-		i = skipProbeJSONWS(s, next)
-		if i >= len(s) || s[i] != ':' {
-			return "", false
-		}
-		i = skipProbeJSONWS(s, i+1)
-		if k == "version" {
-			v, vnext, vok := scanProbePlainString(s, i)
-			if !vok {
-				return "", false
-			}
-			version = v
-			i = vnext
-		} else {
-			vnext, vok := skipProbeJSONValue(s, i)
-			if !vok {
-				return "", false
-			}
-			i = vnext
-		}
-		i = skipProbeJSONWS(s, i)
-		if i >= len(s) {
-			return "", false
-		}
-		if s[i] == ',' {
-			i = skipProbeJSONWS(s, i+1)
-			continue
-		}
-		if s[i] == '}' {
-			return version, skipProbeJSONWS(s, i+1) == len(s)
-		}
-		return "", false
-	}
-}
-
-func parseProbeStatusFast(s string, r *ProbeResult) bool {
-	i := skipProbeJSONWS(s, 0)
-	if i >= len(s) || s[i] != '{' {
-		return false
-	}
-	i = skipProbeJSONWS(s, i+1)
-	if i < len(s) && s[i] == '}' {
-		return skipProbeJSONWS(s, i+1) == len(s)
-	}
-	var running, healthy, serviceManaged, desktopManaged bool
-	var daemonVersion string
-	var runningSessions, terminals int
-	for {
-		k, next, kok := scanProbePlainString(s, i)
-		if !kok {
-			return false
-		}
-		i = skipProbeJSONWS(s, next)
-		if i >= len(s) || s[i] != ':' {
-			return false
-		}
-		i = skipProbeJSONWS(s, i+1)
-		switch k {
-		case "process":
-			if i >= len(s) || s[i] != '{' {
-				return false
-			}
-			i = skipProbeJSONWS(s, i+1)
-			if i < len(s) && s[i] == '}' {
-				i++
-			} else {
-				for {
-					pk, pnext, pok := scanProbePlainString(s, i)
-					if !pok {
-						return false
-					}
-					i = skipProbeJSONWS(s, pnext)
-					if i >= len(s) || s[i] != ':' {
-						return false
-					}
-					i = skipProbeJSONWS(s, i+1)
-					switch pk {
-					case "running":
-						running, i, pok = scanProbeBool(s, i)
-					case "healthy":
-						healthy, i, pok = scanProbeBool(s, i)
-					case "serviceManaged":
-						serviceManaged, i, pok = scanProbeBool(s, i)
-					case "desktopManaged":
-						desktopManaged, i, pok = scanProbeBool(s, i)
-					default:
-						i, pok = skipProbeJSONValue(s, i)
-					}
-					if !pok {
-						return false
-					}
-					i = skipProbeJSONWS(s, i)
-					if i >= len(s) {
-						return false
-					}
-					if s[i] == ',' {
-						i = skipProbeJSONWS(s, i+1)
-						continue
-					}
-					if s[i] == '}' {
-						i++
-						break
-					}
-					return false
-				}
-			}
-		case "rpc":
-			if i >= len(s) || s[i] != '{' {
-				return false
-			}
-			i = skipProbeJSONWS(s, i+1)
-			if i < len(s) && s[i] == '}' {
-				i++
-			} else {
-				for {
-					rk, rnext, rok := scanProbePlainString(s, i)
-					if !rok {
-						return false
-					}
-					i = skipProbeJSONWS(s, rnext)
-					if i >= len(s) || s[i] != ':' {
-						return false
-					}
-					i = skipProbeJSONWS(s, i+1)
-					switch rk {
-					case "version":
-						daemonVersion, i, rok = scanProbePlainString(s, i)
-					case "runningSessions":
-						runningSessions, i, rok = scanProbeInt(s, i)
-					case "terminals":
-						terminals, i, rok = scanProbeInt(s, i)
-					default:
-						i, rok = skipProbeJSONValue(s, i)
-					}
-					if !rok {
-						return false
-					}
-					i = skipProbeJSONWS(s, i)
-					if i >= len(s) {
-						return false
-					}
-					if s[i] == ',' {
-						i = skipProbeJSONWS(s, i+1)
-						continue
-					}
-					if s[i] == '}' {
-						i++
-						break
-					}
-					return false
-				}
-			}
-		default:
-			var vok bool
-			i, vok = skipProbeJSONValue(s, i)
-			if !vok {
-				return false
-			}
-		}
-		i = skipProbeJSONWS(s, i)
-		if i >= len(s) {
-			return false
-		}
-		if s[i] == ',' {
-			i = skipProbeJSONWS(s, i+1)
-			continue
-		}
-		if s[i] == '}' {
-			if skipProbeJSONWS(s, i+1) != len(s) {
-				return false
-			}
-			r.DaemonRunning = running
-			r.DaemonHealthy = healthy
-			r.ServiceManaged = serviceManaged
-			r.DesktopManaged = desktopManaged
-			r.DaemonVersion = daemonVersion
-			r.RunningSessions = runningSessions
-			r.Terminals = terminals
-			return true
-		}
-		return false
-	}
-}
-
-func parseProbeBusyFast(s string) (*BusyReport, bool) {
-	i := skipProbeJSONWS(s, 0)
-	if i >= len(s) || s[i] != '{' {
-		return nil, false
-	}
-	i = skipProbeJSONWS(s, i+1)
-	if i < len(s) && s[i] == '}' {
-		if skipProbeJSONWS(s, i+1) != len(s) {
-			return nil, false
-		}
-		return &BusyReport{}, true
-	}
-	var br BusyReport
-	for {
-		k, next, kok := scanProbePlainString(s, i)
-		if !kok {
-			return nil, false
-		}
-		i = skipProbeJSONWS(s, next)
-		if i >= len(s) || s[i] != ':' {
-			return nil, false
-		}
-		i = skipProbeJSONWS(s, i+1)
-		switch k {
-		case "busy":
-			var bok bool
-			br.Busy, i, bok = scanProbeBool(s, i)
-			if !bok {
-				return nil, false
-			}
-		case "reasons":
-			if i+4 <= len(s) && s[i:i+4] == "null" {
-				i += 4
-			} else {
-				if i >= len(s) || s[i] != '[' {
-					return nil, false
-				}
-				i = skipProbeJSONWS(s, i+1)
-				if i < len(s) && s[i] == ']' {
-					br.Reasons = []string{}
-					i++
-				} else {
-					for {
-						val, vnext, vok := scanProbePlainString(s, i)
-						if !vok {
-							return nil, false
-						}
-						br.Reasons = append(br.Reasons, val)
-						i = skipProbeJSONWS(s, vnext)
-						if i >= len(s) {
-							return nil, false
-						}
-						if s[i] == ',' {
-							i = skipProbeJSONWS(s, i+1)
-							continue
-						}
-						if s[i] == ']' {
-							i++
-							break
-						}
-						return nil, false
-					}
-				}
-			}
-		default:
-			var vok bool
-			i, vok = skipProbeJSONValue(s, i)
-			if !vok {
-				return nil, false
-			}
-		}
-		i = skipProbeJSONWS(s, i)
-		if i >= len(s) {
-			return nil, false
-		}
-		if s[i] == ',' {
-			i = skipProbeJSONWS(s, i+1)
-			continue
-		}
-		if s[i] == '}' {
-			if skipProbeJSONWS(s, i+1) != len(s) {
-				return nil, false
-			}
-			return &br, true
-		}
-		return nil, false
-	}
-}
-
 // ParseProbeOutput reads the marker-delimited probe output.
 func ParseProbeOutput(out string) (ProbeResult, error) {
 	const (
@@ -986,17 +561,11 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 	}
 	r.Platform = p
 	if v := sectionString(verSingle, &verBuf); v != "" {
-		if ver, ok := parseProbeVersionFast(v); ok {
-			if ver != "" {
-				r.Installed, r.Version = true, ver
-			}
-		} else {
-			var info struct {
-				Version string `json:"version"`
-			}
-			if json.Unmarshal([]byte(v), &info) == nil && info.Version != "" {
-				r.Installed, r.Version = true, info.Version
-			}
+		var info struct {
+			Version string `json:"version"`
+		}
+		if json.Unmarshal([]byte(v), &info) == nil && info.Version != "" {
+			r.Installed, r.Version = true, info.Version
 		}
 	}
 	if hasHome {
@@ -1007,39 +576,33 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 		r.SHA256 = strings.ToLower(strings.TrimSpace(shaLine))
 	}
 	if st := sectionString(statSingle, &statBuf); st != "" {
-		if !parseProbeStatusFast(st, &r) {
-			var status struct {
-				Process struct {
-					Running        bool `json:"running"`
-					Healthy        bool `json:"healthy"`
-					ServiceManaged bool `json:"serviceManaged"`
-					DesktopManaged bool `json:"desktopManaged"`
-				} `json:"process"`
-				RPC struct {
-					Version         string `json:"version"`
-					RunningSessions int    `json:"runningSessions"`
-					Terminals       int    `json:"terminals"`
-				} `json:"rpc"`
-			}
-			if json.Unmarshal([]byte(st), &status) == nil {
-				r.DaemonRunning = status.Process.Running
-				r.DaemonHealthy = status.Process.Healthy
-				r.ServiceManaged = status.Process.ServiceManaged
-				r.DesktopManaged = status.Process.DesktopManaged
-				r.DaemonVersion = status.RPC.Version
-				r.RunningSessions = status.RPC.RunningSessions
-				r.Terminals = status.RPC.Terminals
-			}
+		var status struct {
+			Process struct {
+				Running        bool `json:"running"`
+				Healthy        bool `json:"healthy"`
+				ServiceManaged bool `json:"serviceManaged"`
+				DesktopManaged bool `json:"desktopManaged"`
+			} `json:"process"`
+			RPC struct {
+				Version         string `json:"version"`
+				RunningSessions int    `json:"runningSessions"`
+				Terminals       int    `json:"terminals"`
+			} `json:"rpc"`
+		}
+		if json.Unmarshal([]byte(st), &status) == nil {
+			r.DaemonRunning = status.Process.Running
+			r.DaemonHealthy = status.Process.Healthy
+			r.ServiceManaged = status.Process.ServiceManaged
+			r.DesktopManaged = status.Process.DesktopManaged
+			r.DaemonVersion = status.RPC.Version
+			r.RunningSessions = status.RPC.RunningSessions
+			r.Terminals = status.RPC.Terminals
 		}
 	}
 	if b := sectionString(busySingle, &busyBuf); b != "" {
-		if busy, ok := parseProbeBusyFast(b); ok {
-			r.Busy = busy
-		} else {
-			var busy BusyReport
-			if json.Unmarshal([]byte(b), &busy) == nil {
-				r.Busy = &busy
-			}
+		var busy BusyReport
+		if json.Unmarshal([]byte(b), &busy) == nil {
+			r.Busy = &busy
 		}
 	}
 	return r, nil

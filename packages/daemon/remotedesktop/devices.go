@@ -2,11 +2,13 @@ package remotedesktop
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
+	"os"
 	"slices"
 	"strings"
 
@@ -30,8 +32,17 @@ type DeviceScreen interface {
 	Press(button string) error
 }
 
+// ADBDevice is a device that supports adb install and logcat for debuggable apps.
+type ADBDevice interface {
+	InstallAPK(ctx context.Context, apkPath string, replace bool) (string, error)
+	Logcat(ctx context.Context, req protocol.RemoteDeviceLogcatRequest) (string, error)
+}
+
 // deviceShotBytes is the largest PNG of a device that is sent. A message holds 16 MB, of which base64 takes a third.
 const deviceShotBytes = 10 << 20
+
+// maxDeviceAPKBytes bounds inline APK uploads sent over RPC.
+const maxDeviceAPKBytes = 128 << 20
 
 // attached returns the device display id and its screen while the remote desktop is on.
 func (s *Service) attached(id int) (protocol.RemoteDisplay, DeviceScreen, error) {
@@ -74,6 +85,63 @@ func (s *Service) DeviceShot(id int) (protocol.RemoteDeviceShot, error) {
 		return protocol.RemoteDeviceShot{}, err
 	}
 	return encodeShot(pic, deviceShotBytes)
+}
+
+// InstallDeviceAPK installs an APK on the Android device display id via adb.
+func (s *Service) InstallDeviceAPK(ctx context.Context, req protocol.RemoteDeviceInstallRequest) (protocol.RemoteDeviceInstallResponse, error) {
+	d, screen, err := s.attached(req.DisplayID)
+	if err != nil {
+		return protocol.RemoteDeviceInstallResponse{}, err
+	}
+	adbDev, ok := screen.(ADBDevice)
+	if !ok {
+		return protocol.RemoteDeviceInstallResponse{}, fmt.Errorf("%s does not support adb install", d.Name)
+	}
+	apkPath := strings.TrimSpace(req.APKPath)
+	if len(req.APKData) > 0 {
+		if len(req.APKData) > maxDeviceAPKBytes {
+			return protocol.RemoteDeviceInstallResponse{}, fmt.Errorf("APK exceeds %d MB upload limit", maxDeviceAPKBytes>>20)
+		}
+		tmp, err := os.CreateTemp("", "kaji-install-*.apk")
+		if err != nil {
+			return protocol.RemoteDeviceInstallResponse{}, err
+		}
+		tmpPath := tmp.Name()
+		defer os.Remove(tmpPath)
+		if _, err := tmp.Write(req.APKData); err != nil {
+			_ = tmp.Close()
+			return protocol.RemoteDeviceInstallResponse{}, err
+		}
+		if err := tmp.Close(); err != nil {
+			return protocol.RemoteDeviceInstallResponse{}, err
+		}
+		apkPath = tmpPath
+	}
+	if apkPath == "" {
+		return protocol.RemoteDeviceInstallResponse{}, errors.New("an APK file path or payload is required")
+	}
+	out, err := adbDev.InstallAPK(ctx, apkPath, req.Replace)
+	if err != nil {
+		return protocol.RemoteDeviceInstallResponse{}, err
+	}
+	return protocol.RemoteDeviceInstallResponse{Output: out}, nil
+}
+
+// DeviceLogcat reads or clears adb logcat for the Android device display id.
+func (s *Service) DeviceLogcat(ctx context.Context, req protocol.RemoteDeviceLogcatRequest) (protocol.RemoteDeviceLogcatResponse, error) {
+	d, screen, err := s.attached(req.DisplayID)
+	if err != nil {
+		return protocol.RemoteDeviceLogcatResponse{}, err
+	}
+	adbDev, ok := screen.(ADBDevice)
+	if !ok {
+		return protocol.RemoteDeviceLogcatResponse{}, fmt.Errorf("%s does not support adb logcat", d.Name)
+	}
+	out, err := adbDev.Logcat(ctx, req)
+	if err != nil {
+		return protocol.RemoteDeviceLogcatResponse{}, err
+	}
+	return protocol.RemoteDeviceLogcatResponse{Output: out}, nil
 }
 
 func encodeShot(pic image.Image, limit int) (protocol.RemoteDeviceShot, error) {

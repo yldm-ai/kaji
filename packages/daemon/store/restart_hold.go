@@ -38,6 +38,18 @@ func (s *Store) TakeRestartHeldSessions() ([]string, error) {
 	return ids, err
 }
 
+// TakeRestartHeldSession forgets the record of sessionID and reports whether there was one.
+func (s *Store) TakeRestartHeldSession(sessionID string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.Exec(`DELETE FROM restart_held_sessions WHERE session_id = ?`, sessionID)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // RestartHeldSessions returns the recorded sessions, oldest first.
 func (s *Store) RestartHeldSessions() ([]string, error) {
 	rows, err := s.roDB().Query(`SELECT session_id FROM restart_held_sessions ORDER BY held_at`)

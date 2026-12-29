@@ -321,7 +321,7 @@ func currentSession(list []protocol.SessionSnapshot, a protocol.SessionSnapshot)
 func (l *LiveState) target(server string) liveTarget {
 	s := l.app
 	for _, h := range s.RemoteSessions.GetUntracked() {
-		if h.ServerID != server || h.Status == RemoteOffline || server == s.ServerInfo.GetUntracked().ServerID {
+		if h.ServerID != server || !h.connected() || server == s.ServerInfo.GetUntracked().ServerID {
 			continue
 		}
 		return liveTarget{

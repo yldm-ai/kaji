@@ -411,6 +411,7 @@ func EqualBot(a, b protocol.Bot) bool {
 		a.PermissionMode == b.PermissionMode &&
 		a.Paused == b.Paused &&
 		a.IsPrimary == b.IsPrimary &&
+		a.HadPerson == b.HadPerson &&
 		a.DefaultAgent == b.DefaultAgent &&
 		a.TemplateID == b.TemplateID &&
 		a.Dir == b.Dir &&

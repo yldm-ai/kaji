@@ -19,6 +19,7 @@ import (
 	"unsafe"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/go-json-experiment/json/jsontext"
 	"github.com/nsgo-dev/nsgo-deployer"
 	"github.com/nsgo-dev/nsgo-deployer/platform/dockerhost"
 
@@ -181,11 +182,7 @@ func (m *mask) json(raw json.RawMessage) json.RawMessage {
 	if len(raw) == 0 {
 		return nil
 	}
-	ws, added := m.workspace(), m.addedRedactor()
-	if out, ok := maskJSONFast(ws, added, raw); ok {
-		return out
-	}
-	return maskJSONFallback(ws, added, raw)
+	return maskJSON(m.workspace(), m.addedRedactor(), raw)
 }
 
 func maskJSONFallback(ws, added *secrets.Redactor, raw json.RawMessage) json.RawMessage {
@@ -209,271 +206,108 @@ type maskJSONKV struct {
 }
 
 type maskJSONState struct {
-	out     []byte
-	valBuf  []byte
+	dec     jsontext.Decoder
+	enc     jsontext.Encoder
+	outBuf  bytes.Buffer
+	valBufs []bytes.Buffer
 	kvPool  []maskJSONKV
-	strPool []byte
 }
 
 var maskJSONPool = sync.Pool{
 	New: func() any {
-		return &maskJSONState{
-			out:     make([]byte, 0, 1024),
-			valBuf:  make([]byte, 0, 1024),
-			kvPool:  make([]maskJSONKV, 0, 32),
-			strPool: make([]byte, 0, 256),
+		st := &maskJSONState{
+			kvPool: make([]maskJSONKV, 0, 32),
 		}
+		st.outBuf.Grow(1024)
+		return st
 	},
 }
 
-const jsonHexDigits = "0123456789abcdef"
-
-var jsonSafeASCII = func() [256]bool {
-	var t [256]bool
-	for c := 0x20; c < 0x80; c++ {
-		t[c] = true
-	}
-	t['"'] = false
-	t['\\'] = false
-	t['<'] = false
-	t['>'] = false
-	t['&'] = false
-	return t
-}()
-
-func appendMaskedJSONString(dst []byte, s string) []byte {
-	dst = append(dst, '"')
-	start := 0
-	for i := 0; i < len(s); {
-		c := s[i]
-		if c < utf8.RuneSelf {
-			if jsonSafeASCII[c] {
-				i++
-				continue
-			}
-			if start < i {
-				dst = append(dst, s[start:i]...)
-			}
-			switch c {
-			case '"', '\\':
-				dst = append(dst, '\\', c)
-			case '\n':
-				dst = append(dst, '\\', 'n')
-			case '\r':
-				dst = append(dst, '\\', 'r')
-			case '\t':
-				dst = append(dst, '\\', 't')
-			default:
-				dst = append(dst, '\\', 'u', '0', '0', jsonHexDigits[c>>4], jsonHexDigits[c&0x0f])
-			}
-			i++
-			start = i
-			continue
-		}
-		r, size := utf8.DecodeRuneInString(s[i:])
-		if r == '\u2028' || r == '\u2029' {
-			if start < i {
-				dst = append(dst, s[start:i]...)
-			}
-			dst = append(dst, '\\', 'u', '2', '0', '2', jsonHexDigits[r&0x0f])
-			i += size
-			start = i
-			continue
-		}
-		i += size
-	}
-	if start < len(s) {
-		dst = append(dst, s[start:]...)
-	}
-	return append(dst, '"')
-}
-
-func skipJSONWS(b []byte, i int) int {
-	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\r' || b[i] == '\n') {
-		i++
-	}
-	return i
-}
-
-// scanFastMaskString scans an ASCII JSON string (plain or basic single-char escapes); falls back on \u or non-ASCII.
-func (st *maskJSONState) scanString(b []byte, i int) (s string, next int, ok bool) {
-	if i >= len(b) || b[i] != '"' {
-		return "", i, false
-	}
-	i++
-	start := i
-	escaped := false
-	for i < len(b) {
-		c := b[i]
-		if c == '"' {
-			if !escaped {
-				return unsafe.String(unsafe.SliceData(b[start:i]), i-start), i + 1, true
-			}
-			// Unescape into st.strPool.
-			base := len(st.strPool)
-			for j := start; j < i; j++ {
-				ch := b[j]
-				if ch != '\\' {
-					st.strPool = append(st.strPool, ch)
-					continue
-				}
-				j++
-				switch b[j] {
-				case '"', '\\', '/':
-					st.strPool = append(st.strPool, b[j])
-				case 'b':
-					st.strPool = append(st.strPool, '\b')
-				case 'f':
-					st.strPool = append(st.strPool, '\f')
-				case 'n':
-					st.strPool = append(st.strPool, '\n')
-				case 'r':
-					st.strPool = append(st.strPool, '\r')
-				case 't':
-					st.strPool = append(st.strPool, '\t')
-				default:
-					return "", i, false
-				}
-			}
-			sub := st.strPool[base:]
-			if len(sub) == 0 {
-				return "", i + 1, true
-			}
-			return unsafe.String(unsafe.SliceData(sub), len(sub)), i + 1, true
-		}
-		if c == '\\' {
-			if i+1 >= len(b) {
-				return "", i, false
-			}
-			switch b[i+1] {
-			case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
-				escaped = true
-				i += 2
-				continue
-			default:
-				return "", i, false
-			}
-		}
-		if c < 0x20 || c >= 0x80 {
-			return "", i, false
-		}
-		i++
-	}
-	return "", i, false
-}
-
-func scanJSONNumber(b []byte, i int) (int, bool) {
-	n := len(b)
-	if i < n && b[i] == '-' {
-		i++
-	}
-	if i >= n {
-		return i, false
-	}
-	if b[i] == '0' {
-		i++
-	} else if b[i] >= '1' && b[i] <= '9' {
-		i++
-		for i < n && b[i] >= '0' && b[i] <= '9' {
-			i++
-		}
-	} else {
-		return i, false
-	}
-	if i < n && b[i] == '.' {
-		i++
-		dStart := i
-		for i < n && b[i] >= '0' && b[i] <= '9' {
-			i++
-		}
-		if i == dStart {
-			return i, false
-		}
-	}
-	if i < n && (b[i] == 'e' || b[i] == 'E') {
-		i++
-		if i < n && (b[i] == '+' || b[i] == '-') {
-			i++
-		}
-		dStart := i
-		for i < n && b[i] >= '0' && b[i] <= '9' {
-			i++
-		}
-		if i == dStart {
-			return i, false
-		}
-	}
-	return i, true
-}
-
-func (st *maskJSONState) maskValueInto(dst []byte, ws, added *secrets.Redactor, raw []byte, i int, inValBuf bool) ([]byte, int, bool) {
-	i = skipJSONWS(raw, i)
-	if i >= len(raw) {
-		return dst, i, false
-	}
-	switch raw[i] {
+func (st *maskJSONState) maskValueTo(enc *jsontext.Encoder, ws, added *secrets.Redactor, depth int) error {
+	switch st.dec.PeekKind() {
 	case '"':
-		s, next, ok := st.scanString(raw, i)
-		if !ok {
-			return dst, i, false
+		tok, err := st.dec.ReadToken()
+		if err != nil {
+			return err
 		}
-		masked := redactAndPrint(ws, added, s, "\n\t")
-		return appendMaskedJSONString(dst, masked), next, true
+		return enc.WriteToken(jsontext.String(redactAndPrint(ws, added, tok.String(), "\n\t")))
+	case 'n', 't', 'f', '0':
+		val, err := st.dec.ReadValue()
+		if err != nil {
+			return err
+		}
+		return enc.WriteValue(val)
+	case '[':
+		if _, err := st.dec.ReadToken(); err != nil {
+			return err
+		}
+		if err := enc.WriteToken(jsontext.BeginArray); err != nil {
+			return err
+		}
+		for st.dec.PeekKind() != ']' {
+			if err := st.maskValueTo(enc, ws, added, depth); err != nil {
+				return err
+			}
+		}
+		if _, err := st.dec.ReadToken(); err != nil {
+			return err
+		}
+		return enc.WriteToken(jsontext.EndArray)
 	case '{':
-		i = skipJSONWS(raw, i+1)
-		if i < len(raw) && raw[i] == '}' {
-			return append(dst, '{', '}'), i + 1, true
+		if _, err := st.dec.ReadToken(); err != nil {
+			return err
 		}
+		if st.dec.PeekKind() == '}' {
+			if _, err := st.dec.ReadToken(); err != nil {
+				return err
+			}
+			if err := enc.WriteToken(jsontext.BeginObject); err != nil {
+				return err
+			}
+			return enc.WriteToken(jsontext.EndObject)
+		}
+		for len(st.valBufs) <= depth {
+			st.valBufs = append(st.valBufs, bytes.Buffer{})
+		}
+		vbuf := &st.valBufs[depth]
+		vbuf.Reset()
 		kvBase := len(st.kvPool)
-		if inValBuf {
-			st.valBuf = dst
-		}
-		valBase := len(st.valBuf)
-		for {
-			kRaw, next, ok := st.scanString(raw, i)
-			if !ok {
-				st.kvPool = st.kvPool[:kvBase]
-				st.valBuf = st.valBuf[:valBase]
-				return dst, i, false
-			}
-			kMasked := redactAndPrint(ws, added, kRaw, "\t")
-			i = skipJSONWS(raw, next)
-			if i >= len(raw) || raw[i] != ':' {
-				st.kvPool = st.kvPool[:kvBase]
-				st.valBuf = st.valBuf[:valBase]
-				return dst, i, false
-			}
-			vStart := len(st.valBuf)
-			var vok bool
-			st.valBuf, i, vok = st.maskValueInto(st.valBuf, ws, added, raw, i+1, true)
-			if !vok {
-				st.kvPool = st.kvPool[:kvBase]
-				st.valBuf = st.valBuf[:valBase]
-				return dst, i, false
-			}
-			vEnd := len(st.valBuf)
-			st.kvPool = append(st.kvPool, maskJSONKV{key: kMasked, start: vStart, end: vEnd})
-			i = skipJSONWS(raw, i)
-			if i >= len(raw) {
-				st.kvPool = st.kvPool[:kvBase]
-				st.valBuf = st.valBuf[:valBase]
-				return dst, i, false
-			}
-			if raw[i] == ',' {
-				i = skipJSONWS(raw, i+1)
-				continue
-			}
-			if raw[i] == '}' {
-				i++
-				break
-			}
+		defer func() {
+			clear(st.kvPool[kvBase:])
 			st.kvPool = st.kvPool[:kvBase]
-			st.valBuf = st.valBuf[:valBase]
-			return dst, i, false
+		}()
+		var subEnc jsontext.Encoder
+		for st.dec.PeekKind() != '}' {
+			ktok, err := st.dec.ReadToken()
+			if err != nil {
+				return err
+			}
+			kMasked := redactAndPrint(ws, added, ktok.String(), "\t")
+			vStart := vbuf.Len()
+			subEnc.Reset(vbuf,
+				jsontext.AllowDuplicateNames(true),
+				jsontext.EscapeForHTML(true),
+				jsontext.EscapeForJS(true),
+				jsontext.AllowInvalidUTF8(true),
+			)
+			if err := st.maskValueTo(&subEnc, ws, added, depth+1); err != nil {
+				return err
+			}
+			vb := vbuf.Bytes()
+			if len(vb) > vStart && vb[len(vb)-1] == '\n' {
+				vbuf.Truncate(len(vb) - 1)
+			}
+			st.kvPool = append(st.kvPool, maskJSONKV{
+				key:   kMasked,
+				start: vStart,
+				end:   vbuf.Len(),
+			})
+		}
+		if _, err := st.dec.ReadToken(); err != nil {
+			return err
 		}
 		entries := st.kvPool[kvBase:]
 		if len(entries) > 1 {
-			// Check if already strictly sorted (common case); otherwise stable-sort and keep last on duplicate keys.
 			sorted := true
 			for j := 1; j < len(entries); j++ {
 				if entries[j-1].key >= entries[j].key {
@@ -496,112 +330,60 @@ func (st *maskJSONState) maskValueInto(dst []byte, ws, added *secrets.Redactor, 
 				entries = entries[:w]
 			}
 		}
-		if !inValBuf {
-			dst = append(dst, '{')
-			for j, kv := range entries {
-				if j > 0 {
-					dst = append(dst, ',')
-				}
-				dst = appendMaskedJSONString(dst, kv.key)
-				dst = append(dst, ':')
-				dst = append(dst, st.valBuf[kv.start:kv.end]...)
-			}
-			dst = append(dst, '}')
-			st.kvPool = st.kvPool[:kvBase]
-			st.valBuf = st.valBuf[:valBase]
-			return dst, i, true
+		vb := vbuf.Bytes()
+		if err := enc.WriteToken(jsontext.BeginObject); err != nil {
+			return err
 		}
-		emitStart := len(st.valBuf)
-		st.valBuf = append(st.valBuf, '{')
-		for j, kv := range entries {
-			if j > 0 {
-				st.valBuf = append(st.valBuf, ',')
+		for _, kv := range entries {
+			if err := enc.WriteToken(jsontext.String(kv.key)); err != nil {
+				return err
 			}
-			st.valBuf = appendMaskedJSONString(st.valBuf, kv.key)
-			st.valBuf = append(st.valBuf, ':')
-			st.valBuf = append(st.valBuf, st.valBuf[kv.start:kv.end]...)
-		}
-		st.valBuf = append(st.valBuf, '}')
-		emitLen := len(st.valBuf) - emitStart
-		copy(st.valBuf[valBase:valBase+emitLen], st.valBuf[emitStart:])
-		st.valBuf = st.valBuf[:valBase+emitLen]
-		st.kvPool = st.kvPool[:kvBase]
-		return st.valBuf, i, true
-	case '[':
-		i = skipJSONWS(raw, i+1)
-		if i < len(raw) && raw[i] == ']' {
-			return append(dst, '[', ']'), i + 1, true
-		}
-		dst = append(dst, '[')
-		first := true
-		for {
-			if !first {
-				dst = append(dst, ',')
+			if err := enc.WriteValue(jsontext.Value(vb[kv.start:kv.end])); err != nil {
+				return err
 			}
-			first = false
-			var vok bool
-			dst, i, vok = st.maskValueInto(dst, ws, added, raw, i, inValBuf)
-			if !vok {
-				return dst, i, false
-			}
-			i = skipJSONWS(raw, i)
-			if i >= len(raw) {
-				return dst, i, false
-			}
-			if raw[i] == ',' {
-				i = skipJSONWS(raw, i+1)
-				continue
-			}
-			if raw[i] == ']' {
-				return append(dst, ']'), i + 1, true
-			}
-			return dst, i, false
 		}
-	case 't':
-		if i+4 <= len(raw) && string(raw[i:i+4]) == "true" {
-			return append(dst, "true"...), i + 4, true
-		}
-		return dst, i, false
-	case 'f':
-		if i+5 <= len(raw) && string(raw[i:i+5]) == "false" {
-			return append(dst, "false"...), i + 5, true
-		}
-		return dst, i, false
-	case 'n':
-		if i+4 <= len(raw) && string(raw[i:i+4]) == "null" {
-			return append(dst, "null"...), i + 4, true
-		}
-		return dst, i, false
+		return enc.WriteToken(jsontext.EndObject)
 	default:
-		end, ok := scanJSONNumber(raw, i)
-		if !ok {
-			return dst, i, false
-		}
-		return append(dst, raw[i:end]...), end, true
+		_, err := st.dec.ReadToken()
+		return err
 	}
 }
 
-func maskJSONFast(ws, added *secrets.Redactor, raw json.RawMessage) (json.RawMessage, bool) {
+func maskJSON(ws, added *secrets.Redactor, raw json.RawMessage) json.RawMessage {
 	st := maskJSONPool.Get().(*maskJSONState)
-	st.out = st.out[:0]
-	st.valBuf = st.valBuf[:0]
+	st.outBuf.Reset()
 	st.kvPool = st.kvPool[:0]
-	st.strPool = st.strPool[:0]
 	defer func() {
 		clear(st.kvPool[:cap(st.kvPool)])
-		if cap(st.out) <= 256<<10 && cap(st.valBuf) <= 256<<10 && cap(st.strPool) <= 64<<10 {
+		if st.outBuf.Cap() <= 256<<10 {
+			for i := range st.valBufs {
+				if st.valBufs[i].Cap() > 256<<10 {
+					st.valBufs[i] = bytes.Buffer{}
+				} else {
+					st.valBufs[i].Reset()
+				}
+			}
 			maskJSONPool.Put(st)
 		}
 	}()
-	out, next, ok := st.maskValueInto(st.out, ws, added, raw, 0, false)
-	st.out = out
-	if !ok {
-		return nil, false
+	st.dec.Reset(bytes.NewBuffer(raw),
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
+	st.enc.Reset(&st.outBuf,
+		jsontext.AllowDuplicateNames(true),
+		jsontext.EscapeForHTML(true),
+		jsontext.EscapeForJS(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
+	if err := st.maskValueTo(&st.enc, ws, added, 0); err != nil {
+		return nil
 	}
-	if skipJSONWS(raw, next) != len(raw) {
-		return nil, false
+	out := st.outBuf.Bytes()
+	if len(out) > 0 && out[len(out)-1] == '\n' {
+		out = out[:len(out)-1]
 	}
-	return bytes.Clone(out), true
+	return bytes.Clone(out)
 }
 
 func maskValue(ws, added *secrets.Redactor, v any) any {

@@ -42,13 +42,13 @@ type CloudPoolConfig struct {
 	Projects *[]string `yaml:"projects,omitempty"`
 	// GitHub is deploy_key, which gives each node a key of its own for each of its repositories, or off.
 	GitHub string `yaml:"github,omitempty"`
-	// GitHubApp is an app of the user, installed on the repositories of the nodes. With it a node also gets a token to open pull requests.
+	// GitHubApp is an app of the user, installed on the repositories of the nodes. With it a node also gets a token that may do what the app may: open pull requests, and with Contents: write merge them and push where a deploy key is refused.
 	GitHubApp CloudGitHubApp `yaml:"github_app,omitempty"`
 	// SetupFile is a shell script on the daemon's computer that runs on every new node before it takes work.
 	SetupFile string `yaml:"setup_file,omitempty"`
 }
 
-// CloudGitHubApp names a GitHub App with the permissions Pull requests: write and Contents: read. KeyFile is its private key on the daemon's computer.
+// CloudGitHubApp names a GitHub App with at least the permissions Pull requests: write and Contents: read. KeyFile is its private key on the daemon's computer.
 type CloudGitHubApp struct {
 	ID      int64  `yaml:"id,omitempty"`
 	KeyFile string `yaml:"key_file,omitempty"`

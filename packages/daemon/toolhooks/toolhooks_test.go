@@ -193,6 +193,10 @@ func TestTheEnvironmentOfACommand(t *testing.T) {
 	if want := []string{"PATH=/bin", "GIVEN=yes", "KAJI_TOOL=Edit", "KAJI_TOOL_KIND=edit", "KAJI_FILE=/w/a & b", "KAJI_FILES=/w/a & b\n/w/c"}; err != nil || !slices.Equal(env, want) {
 		t.Errorf("got %q, %v", env, err)
 	}
+	env, err = environment("linux", []string{"PATH=/process", "KEEP=yes"}, map[string]string{"PATH": "/session"}, edit())
+	if err != nil || !slices.Equal(env, []string{"KEEP=yes", "PATH=/session", "KAJI_TOOL=Edit", "KAJI_TOOL_KIND=edit", "KAJI_FILE=", "KAJI_FILES="}) {
+		t.Errorf("session environment does not override process environment: %q, %v", env, err)
+	}
 	env, err = environment("windows", nil, nil, edit("/w/a b", "/w/c"))
 	if err != nil || !slices.Contains(env, "KAJI_FILES=/w/a b;/w/c") || !slices.Contains(env, "NoDefaultCurrentDirectoryInExePath=1") {
 		t.Errorf("on Windows: %q, %v", env, err)

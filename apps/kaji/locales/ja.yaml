@@ -5875,6 +5875,14 @@ skillsRepoProblemTooLarge:
   message: "ファイルが多すぎるか、大きすぎます"
 sessionIsArchived:
   message: この会話はアーカイブ済みです
+sessionArchivedMerged:
+  message: "この会話はアーカイブ済みです：プルリクエスト #{number} はマージされました"
+sessionArchivedFinished:
+  message: "この会話はアーカイブ済みです：作業が完了しました"
+sessionNeedsYou:
+  message: "対応待ち：{what}"
+sessionNeedsRechecked:
+  message: "{count, plural, other {まだ必要かどうかを Kaji が # 回確認しました}}"
 sessionDeleteTitle:
   message: "「{title}」を完全に削除しますか？"
 sessionDeleteDetail:
@@ -7663,6 +7671,8 @@ remoteSimulatorShutDown:
   message: "終了"
 remoteSimulatorForeign:
   message: "Kaji が起動したものではないため、ほかで使用中かもしれません。"
+remoteSimulatorUnsupported:
+  message: "非対応"
 remoteOpenWindows:
   message: "開いているウィンドウ"
 remoteWindowsNone:
@@ -7689,6 +7699,28 @@ remoteDeviceVolumeUp:
   message: "音量を上げる"
 remoteDeviceVolumeDown:
   message: "音量を下げる"
+remoteDeviceInstallAPK:
+  message: "デバッグ可能 APK をインストール…"
+remoteDeviceInstallTitle:
+  message: "デバッグ可能 APK を選択"
+remoteDeviceInstalled:
+  message: "{file} をインストールしました"
+remoteDeviceLogcat:
+  message: "Logcat"
+remoteDeviceLogcatPackage:
+  message: "デバッグ可能パッケージ（任意）"
+remoteDeviceLogcatEmpty:
+  message: "ログ出力はありません。"
+remoteDeviceLogcatRefresh:
+  message: "更新"
+remoteDeviceLogcatClear:
+  message: "クリア"
+remoteDeviceLogcatCleared:
+  message: "デバイスの logcat をクリアしました。"
+remoteDeviceWebUICopy:
+  message: "Web UI の URL をコピー"
+remoteDeviceWebUICopied:
+  message: "{url} をコピーしました"
 remoteDesktopFit:
   message: "手前のウインドウをこの画面に合わせる"
 remoteDesktopKeyboard:
@@ -7841,6 +7873,16 @@ settingsRemoteDesktopRequest:
   message: "要求"
 settingsRemoteDesktopAsksOnHost:
   message: "要求は {host} に表示されます"
+settingsTinydroid:
+  message: "Tinydroid（Android）"
+settingsTinydroidMacOSUnsupported:
+  message: "macOS ではサポートされていません。Linux x86-64 ホストが必要です（1 台につき 1 デバイス、ADB ポート 5555）。"
+settingsTinydroidLinuxDetail:
+  message: "Linux x86-64 専用・1 台につき 1 デバイス・ADB 5555・Web UI"
+settingsTinydroidReady:
+  message: "準備完了"
+settingsTinydroidRunning:
+  message: "実行中"
 trayStopRemoteControl:
   message: "リモート操作を終了"
 paneDesign:
