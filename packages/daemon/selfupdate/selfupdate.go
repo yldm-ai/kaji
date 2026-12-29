@@ -196,7 +196,7 @@ func (r *Replacer) Start(action string, target devrelease.DaemonTarget, undo fun
 	return nil
 }
 
-// Replace makes this process run target. It returns only when that did not happen: with a *BusyError while the daemon runs work the change would cut short, else with what is wrong with target.
+// Replace makes this process run target. It returns only when that did not happen: with a *BusyError while the daemon runs work the change would cut short or the computer is too busy to check target, else with what is wrong with target.
 func (r *Replacer) Replace(ctx context.Context, action string, target devrelease.DaemonTarget) error {
 	if !r.change.TryLock() {
 		return &BusyError{Reasons: []string{"another replacement"}}
@@ -268,7 +268,7 @@ func GoBack(home string, h Handover, cause error) error {
 	return errors.Join(cause, err, Become(previous, h))
 }
 
-// rehearse lets binary check that it can work with the config and the database of home, while this daemon uses them, and returns its version.
+// rehearse lets binary check that it can work with the config and the database of home, while this daemon uses them, and returns its version. On a computer with too much to do for that it returns a *BusyError.
 func rehearse(ctx context.Context, home, binary string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, rehearseTimeout)
 	defer cancel()
@@ -276,6 +276,10 @@ func rehearse(ctx context.Context, home, binary string) (string, error) {
 	cmd := exec.CommandContext(ctx, binary, "daemon", "rehearse", "--home", home)
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		// A check that was cut off says nothing about the build, so it is made again later.
+		return "", &BusyError{Reasons: []string{fmt.Sprintf("the check of the new build was not done after %s", rehearseTimeout)}}
+	}
 	if err != nil {
 		if text := strings.TrimSpace(stderr.String()); text != "" {
 			err = fmt.Errorf("%w: %s", err, text)
