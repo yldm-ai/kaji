@@ -97,7 +97,7 @@ export class Server {
     });
   }
 
-  private env(): Promise<Env> {
+  env(): Promise<Env> {
     return this.harness.getWorker<Env>().getEnv();
   }
 
