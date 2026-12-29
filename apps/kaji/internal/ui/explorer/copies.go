@@ -1,7 +1,6 @@
 package explorer
 
 import (
-	"fmt"
 	"path"
 	"slices"
 	"strconv"
@@ -193,6 +192,11 @@ func equalFileCopies(a, b []state.FileCopy) bool {
 	return slices.EqualFunc(a, b, equalFileCopy)
 }
 
+type copyRowKey struct {
+	id    uint64
+	ended bool
+}
+
 // fileCopies shows what is on its way into the workspace on screen, and what did not arrive.
 func fileCopies(cx *core.Scope, app *state.AppState) core.Node {
 	here := core.NewMemoFunc(cx, func() []state.FileCopy {
@@ -210,7 +214,7 @@ func fileCopies(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return out
 	}, equalFileCopies)
-	return core.Each(here.Get, func(c state.FileCopy) string { return fmt.Sprint(c.ID, c.Ended) }, func(cx *core.Scope, c func() state.FileCopy, _ func() int) core.Node {
+	return core.EachFunc(here.Get, func(c state.FileCopy) copyRowKey { return copyRowKey{id: c.ID, ended: c.Ended} }, equalFileCopy, func(cx *core.Scope, c func() state.FileCopy, _ func() int) core.Node {
 		colors := ui.ColorsOf(cx)
 		card := core.View{
 			TestID: "explorer-copy",
