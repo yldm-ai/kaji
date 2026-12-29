@@ -13,27 +13,37 @@ import (
 
 // RowName is who works: a person or a bot by name, and a session by its task.
 func RowName(r state.ControlRow) string {
+	return RowNamePtr(&r)
+}
+
+// RowNamePtr is RowName taking a pointer to avoid copying large ControlRow values in hot loops.
+func RowNamePtr(r *state.ControlRow) string {
 	if r.Staff.Name != "" {
 		return r.Staff.Name
 	}
-	return cmp.Or(r.Bot.Name, taskOf(r))
+	return cmp.Or(r.Bot.Name, taskOfPtr(r))
 }
 
 // RowWork is what a person or a bot works on, "" for a session, whose name says it.
 func RowWork(r state.ControlRow) string {
+	return RowWorkPtr(&r)
+}
+
+// RowWorkPtr is RowWork taking a pointer to avoid copying large ControlRow values in hot loops.
+func RowWorkPtr(r *state.ControlRow) string {
 	if r.Staff.Name == "" && r.Bot.Name == "" {
 		return ""
 	}
-	work := taskOf(r)
+	work := taskOfPtr(r)
 	// The host names a direct bot session "Name (@handle)". The row already shows the name.
-	if r.Bot.Handle != "" && r.Mission.Title == "" && !r.Workspace.UserTitled() && RowName(r) == r.Bot.Name && work == r.Session.Title && work == r.Bot.Name+" (@"+r.Bot.Handle+")" {
+	if r.Bot.Handle != "" && r.Mission.Title == "" && !r.Workspace.UserTitled() && RowNamePtr(r) == r.Bot.Name && work == r.Session.Title && work == r.Bot.Name+" (@"+r.Bot.Handle+")" {
 		return "@" + r.Bot.Handle
 	}
 	return work
 }
 
-func taskOf(r state.ControlRow) string {
-	return cmp.Or(r.Mission.Title, SpaceWork(r.Workspace, r.Session), r.Workspace.ID, r.Mission.ID)
+func taskOfPtr(r *state.ControlRow) string {
+	return cmp.Or(r.Mission.Title, state.WorkTitle(r.Workspace, r.Session.Title), r.Workspace.ID, r.Mission.ID)
 }
 
 // SpaceWork names what is worked on in w: its title, or its session's while w still has the branch or folder it opened with as its title, which every conversation on that branch shares.
@@ -51,6 +61,11 @@ func SpaceName(app *state.AppState, w protocol.Workspace) string {
 
 // RowPlace is where the row's work is: its project, or the other computer it runs on (tracked).
 func RowPlace(app *state.AppState, r state.ControlRow) string {
+	return RowPlacePtr(app, &r)
+}
+
+// RowPlacePtr is RowPlace taking a pointer to avoid copying large ControlRow values in hot loops.
+func RowPlacePtr(app *state.AppState, r *state.ControlRow) string {
 	if r.HostID != "" {
 		return app.RemoteHostName(r.HostID)
 	}

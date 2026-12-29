@@ -872,6 +872,49 @@ func wallTabs(cx *core.Scope, mode, page *core.Signal[int], rows *core.Memo[[]wa
 	return core.View{Style: core.Style{Direction: core.Row, Gap: 6, Padding: core.Symmetric(10, 20), AlignItems: core.AlignCenter}, Children: tabs}
 }
 
+type wallStrSpan struct {
+	off, end int32
+}
+
+type wallRowSpanTriple struct {
+	title  wallStrSpan
+	detail wallStrSpan
+	value  wallStrSpan
+}
+
+type netOrderKey struct {
+	idx     int
+	sec     int64
+	nsec    int32
+	effSec  int64
+	effNsec int32
+}
+
+type netRowSpanSet struct {
+	net0   wallStrSpan
+	net1   wallStrSpan
+	net2   wallStrSpan
+	detail wallStrSpan
+	second wallStrSpan
+}
+
+type wallRowsScratch struct {
+	rows     []wallRow
+	slab     []byte
+	spans    []wallRowSpanTriple
+	netSpans []netRowSpanSet
+	netOrder []netOrderKey
+	byID     map[string]string
+}
+
+var wallRowsPool = sync.Pool{
+	New: func() any {
+		return &wallRowsScratch{
+			byID: make(map[string]string, 128),
+		}
+	},
+}
+
 func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(string) string, room func(string, int) string) []wallRow {
 	if mode == 5 {
 		return networkRows(cx, items, project, room)
@@ -913,14 +956,77 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 		total, done, running, blocked, queued int
 	}
 	type modelUsage struct {
-		name                    string
+		rawProv, rawMod         string
+		trimmedName             string
+		hasTrimmed              bool
 		count, tokens, failures int
 		ms                      int64
 		cost                    float64
 	}
-	var sb strings.Builder
-	var numBuf [32]byte
-	rows := make([]wallRow, 0, len(items))
+	sc := wallRowsPool.Get().(*wallRowsScratch)
+	defer func() {
+		clear(sc.rows)
+		sc.rows = sc.rows[:0]
+		sc.slab = sc.slab[:0]
+		sc.spans = sc.spans[:0]
+		wallRowsPool.Put(sc)
+	}()
+	rows := sc.rows[:0]
+	slab := sc.slab[:0]
+	spans := sc.spans[:0]
+	nBlocked := 0
+	writeRatio := func(a, b int) wallStrSpan {
+		off := int32(len(slab))
+		slab = strconv.AppendInt(slab, int64(a), 10)
+		slab = append(slab, " / "...)
+		slab = strconv.AppendInt(slab, int64(b), 10)
+		return wallStrSpan{off: off, end: int32(len(slab))}
+	}
+	writeModelName := func(u *modelUsage) {
+		if u.hasTrimmed {
+			slab = append(slab, u.trimmedName...)
+			return
+		}
+		if u.rawProv == "" {
+			slab = append(slab, strings.TrimSpace(u.rawMod)...)
+			return
+		}
+		if u.rawMod == "" {
+			slab = append(slab, strings.TrimSpace(u.rawProv)...)
+			return
+		}
+		lp := strings.TrimLeft(u.rawProv, " \t\n\v\f\r")
+		if lp == "" {
+			slab = append(slab, strings.TrimSpace(u.rawMod)...)
+			return
+		}
+		rm := strings.TrimRight(u.rawMod, " \t\n\v\f\r")
+		if rm == "" {
+			slab = append(slab, strings.TrimSpace(u.rawProv)...)
+			return
+		}
+		if lp[0] >= 0x80 || rm[len(rm)-1] >= 0x80 {
+			slab = append(slab, strings.TrimSpace(u.rawProv+" "+u.rawMod)...)
+			return
+		}
+		slab = append(slab, lp...)
+		slab = append(slab, ' ')
+		slab = append(slab, rm...)
+	}
+	modelNameStr := func(u *modelUsage) string {
+		if !u.hasTrimmed {
+			if u.rawProv == "" {
+				u.trimmedName = strings.TrimSpace(u.rawMod)
+			} else if u.rawMod == "" {
+				u.trimmedName = strings.TrimSpace(u.rawProv)
+			} else {
+				u.trimmedName = strings.TrimSpace(u.rawProv + " " + u.rawMod)
+			}
+			u.hasTrimmed = true
+		}
+		return u.trimmedName
+	}
+
 	for i := range items {
 		it := &items[i]
 		m := it.Studio
@@ -928,8 +1034,7 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 			continue
 		}
 		phaseLabel := companydata.StudioPhase(cx, *it)
-		title := project(m.ProjectID) + "  /  " + it.Title
-		row := wallRow{id: it.ID, title: title, state: phaseLabel, blocked: m.Phase == "stopped" || m.Evidence != nil && m.Evidence.Failure != ""}
+		baseBlocked := m.Phase == "stopped" || m.Evidence != nil && m.Evidence.Failure != ""
 		var groupBuf [8]taskGroup
 		groups := groupBuf[:0]
 		done, waiting := 0, 0
@@ -966,7 +1071,7 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 				case "running":
 					c.running++
 				case "blocked":
-					row.blocked = true
+					baseBlocked = true
 					c.blocked++
 				case "queued":
 					waiting++
@@ -976,84 +1081,141 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 		}
 		switch mode {
 		case 1:
-			row.second = accountSummary[m.ProjectID]
-			sb.Reset()
-			sb.Grow(len(m.Lead) + len(phaseLabel) + 48)
-			sb.WriteByte('#')
-			sb.Write(strconv.AppendInt(numBuf[:0], int64(it.Number), 10))
-			sb.WriteString("   ·   ")
-			sb.WriteString(m.Lead)
-			sb.WriteString("   ·   ")
-			sb.WriteString(phaseLabel)
-			sb.WriteString("   ·   ")
-			sb.Write(it.UpdatedAt.Local().AppendFormat(numBuf[:0], "01/02 15:04"))
+			row := wallRow{id: it.ID, state: phaseLabel, second: accountSummary[m.ProjectID], blocked: baseBlocked}
+			var sp wallRowSpanTriple
+			tOff := int32(len(slab))
+			slab = append(slab, project(m.ProjectID)...)
+			slab = append(slab, "  /  "...)
+			slab = append(slab, it.Title...)
+			sp.title = wallStrSpan{off: tOff, end: int32(len(slab))}
+
+			dOff := int32(len(slab))
+			slab = append(slab, '#')
+			slab = strconv.AppendInt(slab, int64(it.Number), 10)
+			slab = append(slab, "   ·   "...)
+			slab = append(slab, m.Lead...)
+			slab = append(slab, "   ·   "...)
+			slab = append(slab, phaseLabel...)
+			slab = append(slab, "   ·   "...)
+			slab = it.UpdatedAt.Local().AppendFormat(slab, "01/02 15:04")
 			if m.Evidence != nil {
-				sb.WriteString("   ·   +")
-				sb.Write(strconv.AppendInt(numBuf[:0], int64(m.Evidence.Diff.Additions), 10))
-				sb.WriteString("  −")
-				sb.Write(strconv.AppendInt(numBuf[:0], int64(m.Evidence.Diff.Deletions), 10))
+				slab = append(slab, "   ·   +"...)
+				slab = strconv.AppendInt(slab, int64(m.Evidence.Diff.Additions), 10)
+				slab = append(slab, "  −"...)
+				slab = strconv.AppendInt(slab, int64(m.Evidence.Diff.Deletions), 10)
 			}
-			row.detail = sb.String()
+			sp.detail = wallStrSpan{off: dOff, end: int32(len(slab))}
 			if len(m.Tasks) > 0 {
 				row.progress = float32(done) / float32(len(m.Tasks))
-				row.value = formatRatio(done, len(m.Tasks))
+				sp.value = writeRatio(done, len(m.Tasks))
 			} else {
 				row.value = room(m.Room, m.Level)
 			}
+			if row.blocked {
+				nBlocked++
+			}
 			rows = append(rows, row)
+			spans = append(spans, sp)
 		case 2:
+			projTitle := project(m.ProjectID)
 			if len(groups) == 0 {
-				row.title = room(m.Room, m.Level) + "  ·  " + title
-				row.detail = m.Lead + "   ·   " + phaseLabel
-				row.value = it.UpdatedAt.Local().Format("01/02 15:04")
+				row := wallRow{id: it.ID, state: phaseLabel, blocked: baseBlocked}
+				var sp wallRowSpanTriple
+				tOff := int32(len(slab))
+				slab = append(slab, room(m.Room, m.Level)...)
+				slab = append(slab, "  ·  "...)
+				slab = append(slab, projTitle...)
+				slab = append(slab, "  /  "...)
+				slab = append(slab, it.Title...)
+				sp.title = wallStrSpan{off: tOff, end: int32(len(slab))}
+
+				dOff := int32(len(slab))
+				slab = append(slab, m.Lead...)
+				slab = append(slab, "   ·   "...)
+				slab = append(slab, phaseLabel...)
+				sp.detail = wallStrSpan{off: dOff, end: int32(len(slab))}
+
+				vOff := int32(len(slab))
+				slab = it.UpdatedAt.Local().AppendFormat(slab, "01/02 15:04")
+				sp.value = wallStrSpan{off: vOff, end: int32(len(slab))}
+				if row.blocked {
+					nBlocked++
+				}
 				rows = append(rows, row)
+				spans = append(spans, sp)
 			}
 			for gi := range groups {
 				c := &groups[gi]
-				v := row
-				v.title = c.name + "  ·  " + title
-				v.blocked = c.blocked > 0
-				sb.Reset()
-				sb.Grow(len(runningLabel) + len(queuedLabel) + len(blockedLabel) + 32)
-				sb.WriteString(runningLabel)
-				sb.WriteByte(' ')
-				sb.Write(strconv.AppendInt(numBuf[:0], int64(c.running), 10))
-				sb.WriteString("    ·    ")
-				sb.WriteString(queuedLabel)
-				sb.WriteByte(' ')
-				sb.Write(strconv.AppendInt(numBuf[:0], int64(c.queued), 10))
-				sb.WriteString("    ·    ")
-				sb.WriteString(blockedLabel)
-				sb.WriteByte(' ')
-				sb.Write(strconv.AppendInt(numBuf[:0], int64(c.blocked), 10))
-				v.detail = sb.String()
-				v.value = formatRatio(c.done, c.total)
-				v.progress = float32(c.done) / float32(c.total)
-				rows = append(rows, v)
+				row := wallRow{id: it.ID, state: phaseLabel, blocked: c.blocked > 0, progress: float32(c.done) / float32(c.total)}
+				var sp wallRowSpanTriple
+				tOff := int32(len(slab))
+				slab = append(slab, c.name...)
+				slab = append(slab, "  ·  "...)
+				slab = append(slab, projTitle...)
+				slab = append(slab, "  /  "...)
+				slab = append(slab, it.Title...)
+				sp.title = wallStrSpan{off: tOff, end: int32(len(slab))}
+
+				dOff := int32(len(slab))
+				slab = append(slab, runningLabel...)
+				slab = append(slab, ' ')
+				slab = strconv.AppendInt(slab, int64(c.running), 10)
+				slab = append(slab, "    ·    "...)
+				slab = append(slab, queuedLabel...)
+				slab = append(slab, ' ')
+				slab = strconv.AppendInt(slab, int64(c.queued), 10)
+				slab = append(slab, "    ·    "...)
+				slab = append(slab, blockedLabel...)
+				slab = append(slab, ' ')
+				slab = strconv.AppendInt(slab, int64(c.blocked), 10)
+				sp.detail = wallStrSpan{off: dOff, end: int32(len(slab))}
+				sp.value = writeRatio(c.done, c.total)
+				if row.blocked {
+					nBlocked++
+				}
+				rows = append(rows, row)
+				spans = append(spans, sp)
 			}
 		case 3:
 			var usageBuf [8]modelUsage
 			models := usageBuf[:0]
 			for ci := range m.Charges {
 				ch := &m.Charges[ci]
-				var name string
-				if ch.Provider == "" {
-					name = strings.TrimSpace(ch.Model)
-				} else if ch.Model == "" {
-					name = strings.TrimSpace(ch.Provider)
-				} else {
-					name = strings.TrimSpace(ch.Provider + " " + ch.Model)
-				}
 				idx := -1
 				for mi := range models {
-					if models[mi].name == name {
+					if models[mi].rawProv == ch.Provider && models[mi].rawMod == ch.Model {
 						idx = mi
 						break
 					}
 				}
+				if idx < 0 && len(models) > 0 {
+					var cand string
+					if ch.Provider == "" {
+						cand = strings.TrimSpace(ch.Model)
+					} else if ch.Model == "" {
+						cand = strings.TrimSpace(ch.Provider)
+					} else if len(ch.Provider) > 0 && ch.Provider[0] != ' ' && ch.Model[len(ch.Model)-1] != ' ' {
+						for mi := range models {
+							if models[mi].rawProv == "" || models[mi].rawMod == "" || models[mi].hasTrimmed {
+								cand = strings.TrimSpace(ch.Provider + " " + ch.Model)
+								break
+							}
+						}
+					} else {
+						cand = strings.TrimSpace(ch.Provider + " " + ch.Model)
+					}
+					if cand != "" {
+						for mi := range models {
+							if modelNameStr(&models[mi]) == cand {
+								idx = mi
+								break
+							}
+						}
+					}
+				}
 				if idx < 0 {
 					idx = len(models)
-					models = append(models, modelUsage{name: name})
+					models = append(models, modelUsage{rawProv: ch.Provider, rawMod: ch.Model})
 				}
 				u := &models[idx]
 				u.count++
@@ -1064,60 +1226,97 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 					u.failures++
 				}
 			}
-			if len(models) == 0 {
-				models = append(models, modelUsage{name: m.Provider + " " + m.Model})
+			fallbackModel := len(models) == 0
+			if fallbackModel {
+				models = append(models, modelUsage{rawProv: m.Provider, rawMod: m.Model})
 			}
 			for mi := range models {
 				u := &models[mi]
-				v := row
-				v.title = u.name + "   ·   " + it.Title
-				v.value = "—"
+				row := wallRow{id: it.ID, state: phaseLabel, value: "—", blocked: baseBlocked || u.failures > 0}
+				var sp wallRowSpanTriple
+				tOff := int32(len(slab))
+				if fallbackModel {
+					slab = append(slab, m.Provider...)
+					slab = append(slab, ' ')
+					slab = append(slab, m.Model...)
+				} else {
+					writeModelName(u)
+				}
+				slab = append(slab, "   ·   "...)
+				slab = append(slab, it.Title...)
+				sp.title = wallStrSpan{off: tOff, end: int32(len(slab))}
+
 				if u.cost > 0 {
-					numBuf[0] = '$'
-					v.value = string(strconv.AppendFloat(numBuf[:1], u.cost, 'f', 4, 64))
+					vOff := int32(len(slab))
+					slab = append(slab, '$')
+					slab = strconv.AppendFloat(slab, u.cost, 'f', 4, 64)
+					sp.value = wallStrSpan{off: vOff, end: int32(len(slab))}
 				}
-				sb.Reset()
-				sb.Grow(len(turnsLabel) + len(queuedLabel) + len(latencyLabel) + len(failuresLabel) + 64)
-				sb.WriteString(turnsLabel)
-				sb.WriteByte(' ')
-				sb.Write(strconv.AppendInt(numBuf[:0], int64(u.count), 10))
-				sb.WriteString("   ·   ")
-				sb.WriteString(queuedLabel)
-				sb.WriteByte(' ')
-				sb.Write(strconv.AppendInt(numBuf[:0], int64(waiting), 10))
+
+				dOff := int32(len(slab))
+				slab = append(slab, turnsLabel...)
+				slab = append(slab, ' ')
+				slab = strconv.AppendInt(slab, int64(u.count), 10)
+				slab = append(slab, "   ·   "...)
+				slab = append(slab, queuedLabel...)
+				slab = append(slab, ' ')
+				slab = strconv.AppendInt(slab, int64(waiting), 10)
 				if u.count > 0 {
-					sb.WriteString("   ·   ")
-					sb.WriteString(latencyLabel)
-					sb.WriteByte(' ')
-					sb.Write(strconv.AppendFloat(numBuf[:0], float64(u.ms)/float64(u.count)/1000, 'f', 1, 64))
-					sb.WriteString("s   ·   ")
-					sb.WriteString(failuresLabel)
-					sb.WriteByte(' ')
-					sb.Write(strconv.AppendFloat(numBuf[:0], 100*float64(u.failures)/float64(u.count), 'f', 1, 64))
-					sb.WriteString("%   ·   ")
+					slab = append(slab, "   ·   "...)
+					slab = append(slab, latencyLabel...)
+					slab = append(slab, ' ')
+					slab = strconv.AppendFloat(slab, float64(u.ms)/float64(u.count)/1000, 'f', 1, 64)
+					slab = append(slab, "s   ·   "...)
+					slab = append(slab, failuresLabel...)
+					slab = append(slab, ' ')
+					slab = strconv.AppendFloat(slab, 100*float64(u.failures)/float64(u.count), 'f', 1, 64)
+					slab = append(slab, "%   ·   "...)
 					if u.tokens > 0 {
-						sb.Write(strconv.AppendInt(numBuf[:0], int64(u.tokens), 10))
+						slab = strconv.AppendInt(slab, int64(u.tokens), 10)
 					} else {
-						sb.WriteString("—")
+						slab = append(slab, "—"...)
 					}
-					sb.WriteString(" tokens")
+					slab = append(slab, " tokens"...)
 				}
-				v.detail = sb.String()
-				v.blocked = v.blocked || u.failures > 0
-				rows = append(rows, v)
+				sp.detail = wallStrSpan{off: dOff, end: int32(len(slab))}
+				if row.blocked {
+					nBlocked++
+				}
+				rows = append(rows, row)
+				spans = append(spans, sp)
 			}
 		}
 	}
-	slices.SortStableFunc(rows, func(a, b wallRow) int {
-		if a.blocked == b.blocked {
-			return 0
+	sc.rows = rows
+	sc.slab = slab
+	sc.spans = spans
+	if len(rows) == 0 {
+		return nil
+	}
+	buf := string(slab)
+	out := make([]wallRow, len(rows))
+	bPos, nPos := 0, nBlocked
+	for i := range rows {
+		row := rows[i]
+		sp := &spans[i]
+		if sp.title.end > sp.title.off {
+			row.title = buf[sp.title.off:sp.title.end]
 		}
-		if a.blocked {
-			return -1
+		if sp.detail.end > sp.detail.off {
+			row.detail = buf[sp.detail.off:sp.detail.end]
 		}
-		return 1
-	})
-	return rows
+		if sp.value.end > sp.value.off {
+			row.value = buf[sp.value.off:sp.value.end]
+		}
+		if row.blocked {
+			out[bPos] = row
+			bPos++
+		} else {
+			out[nPos] = row
+			nPos++
+		}
+	}
+	return out
 }
 
 // taskState names a planned task's status, which the board draws as it is stored.
@@ -1202,12 +1401,51 @@ func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) 
 		stage int
 	}
 	type stageHistory struct {
-		original protocol.BotItem
+		origIdx  int
+		origAt   time.Time
+		origPrev string
 		ledger   studioAccounts
 	}
-	list := companydata.OfficeItems(items, "")
-	if len(list) == 0 {
+	sc := wallRowsPool.Get().(*wallRowsScratch)
+	defer func() {
+		clear(sc.byID)
+		sc.netOrder = sc.netOrder[:0]
+		sc.netSpans = sc.netSpans[:0]
+		wallRowsPool.Put(sc)
+	}()
+	order := sc.netOrder[:0]
+	for i := range items {
+		it := &items[i]
+		if it.Studio == nil {
+			continue
+		}
+		sec, nsec := it.CreatedAt.Unix(), int32(it.CreatedAt.Nanosecond())
+		order = append(order, netOrderKey{idx: i, sec: sec, nsec: nsec, effSec: sec, effNsec: nsec})
+	}
+	sc.netOrder = order
+	if len(order) == 0 {
 		return nil
+	}
+	if len(order) > 1 {
+		// Establish OfficeItems order (CreatedAt DESC, ID DESC, idx ASC) first so tie-breaking matches.
+		slices.SortFunc(order, func(a, b netOrderKey) int {
+			if a.sec != b.sec {
+				if b.sec < a.sec {
+					return -1
+				}
+				return 1
+			}
+			if a.nsec != b.nsec {
+				if b.nsec < a.nsec {
+					return -1
+				}
+				return 1
+			}
+			if c := strings.Compare(items[b.idx].ID, items[a.idx].ID); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.idx, b.idx)
+		})
 	}
 	financeLabel := locales.StudioFinance(cx)
 	unknownCostLabel := locales.StudioUnknownCost(cx)
@@ -1220,12 +1458,14 @@ func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) 
 		return room(m.Room, m.Level)
 	}
 	var stages map[stageKey]stageHistory
-	byID := make(map[string]string, len(list))
-	estRows := len(list)
-	for i := range list {
-		it := &list[i]
+	byID := sc.byID
+	estRows := 0
+	for i := range order {
+		it := &items[order[i].idx]
 		m := it.Studio
-		estRows += len(m.Tasks)
+		if m.Phase != "returned" && m.Phase != "cancelled" {
+			estRows += 1 + len(m.Tasks)
+		}
 		byID[it.ID] = label(m)
 		if m.Cycle == "" {
 			continue
@@ -1234,26 +1474,51 @@ func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) 
 			stages = make(map[stageKey]stageHistory, 16)
 		}
 		key := stageKey{m.Cycle, m.Stage}
-		h := stages[key]
-		if h.original.ID == "" || it.CreatedAt.Before(h.original.CreatedAt) {
-			h.original = *it
+		h, exists := stages[key]
+		if !exists || it.CreatedAt.Before(h.origAt) {
+			h.origIdx = order[i].idx
+			h.origAt = it.CreatedAt
+			h.origPrev = m.Previous
 		}
 		h.ledger.recordPtr(it)
 		stages[key] = h
 	}
-	// Only the view's copy receives the original timestamp. Keep the live item's ID and revision history intact.
 	if stages != nil {
-		for i := range list {
-			if m := list[i].Studio; m.Cycle != "" {
-				list[i].CreatedAt = stages[stageKey{m.Cycle, m.Stage}].original.CreatedAt
+		for i := range order {
+			if m := items[order[i].idx].Studio; m.Cycle != "" {
+				at := stages[stageKey{m.Cycle, m.Stage}].origAt
+				order[i].effSec = at.Unix()
+				order[i].effNsec = int32(at.Nanosecond())
 			}
 		}
 	}
-	slices.SortStableFunc(list, func(a, b protocol.BotItem) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	if len(order) > 1 {
+		slices.SortStableFunc(order, func(a, b netOrderKey) int {
+			if a.effSec != b.effSec {
+				if a.effSec < b.effSec {
+					return -1
+				}
+				return 1
+			}
+			if a.effNsec != b.effNsec {
+				if a.effNsec < b.effNsec {
+					return -1
+				}
+				return 1
+			}
+			return 0
+		})
+	}
+	if estRows == 0 {
+		return nil
+	}
 	rows := make([]wallRow, 0, estRows)
+	spans := sc.netSpans[:0]
+	var slab strings.Builder
+	slab.Grow(estRows * 32)
 	var numBuf [32]byte
-	for i := range list {
-		it := &list[i]
+	for i := range order {
+		it := &items[order[i].idx]
 		m := it.Studio
 		if m.Phase == "returned" || m.Phase == "cancelled" {
 			continue
@@ -1262,7 +1527,7 @@ func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) 
 		previous := m.Previous
 		if m.Cycle != "" {
 			h := stages[stageKey{m.Cycle, m.Stage}]
-			previous, ledger = h.original.Studio.Previous, h.ledger
+			previous, ledger = h.origPrev, h.ledger
 		} else {
 			ledger.recordPtr(it)
 		}
@@ -1271,38 +1536,51 @@ func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) 
 			from = project(m.ProjectID)
 		}
 		target := label(m)
+		var targetSpan wallStrSpan
 		if m.Cycle != "" {
-			var tbuf [16]byte
-			p := tbuf[:0]
+			off := int32(slab.Len())
 			if m.Stage+1 < 10 {
-				p = append(p, '0')
+				slab.WriteByte('0')
 			}
-			p = strconv.AppendInt(p, int64(m.Stage+1), 10)
-			target = string(p) + "   " + target
+			slab.Write(strconv.AppendInt(numBuf[:0], int64(m.Stage+1), 10))
+			slab.WriteString("   ")
+			slab.WriteString(target)
+			targetSpan = wallStrSpan{off: off, end: int32(slab.Len())}
 		}
-		cost := "—"
+		var costSpan wallStrSpan
+		costStr := "—"
 		if ledger.turns > 0 {
+			off := int32(slab.Len())
 			numBuf[0] = '$'
-			costBytes := strconv.AppendFloat(numBuf[:1], ledger.usd, 'f', 3, 64)
+			slab.Write(strconv.AppendFloat(numBuf[:1], ledger.usd, 'f', 3, 64))
 			if ledger.unpriced > 0 {
-				cost = string(costBytes) + "   " + unknownCostLabel + " " + strconv.Itoa(ledger.unpriced)
-			} else {
-				cost = string(costBytes)
+				slab.WriteString("   ")
+				slab.WriteString(unknownCostLabel)
+				slab.WriteByte(' ')
+				slab.Write(strconv.AppendInt(numBuf[:0], int64(ledger.unpriced), 10))
 			}
+			costSpan = wallStrSpan{off: off, end: int32(slab.Len())}
+			costStr = ""
 		}
-		row := wallRow{
+		secOff := int32(slab.Len())
+		slab.WriteString(turnsLabel)
+		slab.WriteString("  ")
+		slab.Write(strconv.AppendInt(numBuf[:0], int64(ledger.turns), 10))
+		secSpan := wallStrSpan{off: secOff, end: int32(slab.Len())}
+
+		net3 := companydata.StudioPhase(cx, *it)
+		if it.Status == protocol.BotItemNeedsYou && m.Phase == "review" {
+			net3 = awaitingLabel
+		}
+		rows = append(rows, wallRow{
 			id:      it.ID,
 			title:   it.Title,
-			network: [4]string{from, target, m.Lead, companydata.StudioPhase(cx, *it)},
-			detail:  cost,
-			second:  turnsLabel + "  " + strconv.Itoa(ledger.turns),
+			network: [4]string{from, target, m.Lead, net3},
+			detail:  costStr,
 			blocked: companydata.OfficePriorityPtr(it) == 2,
 			running: it.Status == protocol.BotItemInProgress,
-		}
-		if it.Status == protocol.BotItemNeedsYou && m.Phase == "review" {
-			row.network[3] = awaitingLabel
-		}
-		rows = append(rows, row)
+		})
+		spans = append(spans, netRowSpanSet{net1: targetSpan, detail: costSpan, second: secSpan})
 		for j := range m.Tasks {
 			t := &m.Tasks[j]
 			who := t.EmployeeID
@@ -1313,23 +1591,67 @@ func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) 
 			if t.Lead > 0 && t.Lead <= len(m.Hires) && t.Lead != j+1 {
 				parent = m.Hires[t.Lead-1].Name
 			}
+			var depSpan wallStrSpan
 			depends := target
 			if len(t.DependsOn) > 0 {
-				depends = fmt.Sprint(t.DependsOn)
+				off := int32(slab.Len())
+				slab.WriteByte('[')
+				for di, d := range t.DependsOn {
+					if di > 0 {
+						slab.WriteByte(' ')
+					}
+					slab.Write(strconv.AppendInt(numBuf[:0], int64(d), 10))
+				}
+				slab.WriteByte(']')
+				depSpan = wallStrSpan{off: off, end: int32(slab.Len())}
+				depends = ""
+			} else if targetSpan.end > targetSpan.off {
+				depSpan = targetSpan
+				depends = ""
 			}
-			peer := ""
+			var peerSpan wallStrSpan
 			if t.Reviewer > 0 && t.Reviewer <= len(m.Hires) {
-				peer = "↔  " + m.Hires[t.Reviewer-1].Name
+				off := int32(slab.Len())
+				slab.WriteString("↔  ")
+				slab.WriteString(m.Hires[t.Reviewer-1].Name)
+				peerSpan = wallStrSpan{off: off, end: int32(slab.Len())}
 			}
+			n2Off := int32(slab.Len())
+			slab.WriteByte('#')
+			slab.Write(strconv.AppendInt(numBuf[:0], int64(j+1), 10))
+			slab.WriteString("   ")
+			slab.WriteString(who)
+			n2Span := wallStrSpan{off: n2Off, end: int32(slab.Len())}
+
 			rows = append(rows, wallRow{
 				id:      it.ID,
 				title:   t.Title,
-				network: [4]string{depends, parent, "#" + strconv.Itoa(j+1) + "   " + who, t.Status},
+				network: [4]string{depends, parent, "", t.Status},
 				state:   taskState(cx, t.Status),
-				second:  peer,
 				running: t.Status == "running",
 				blocked: t.Status == "blocked",
 			})
+			spans = append(spans, netRowSpanSet{net0: depSpan, net2: n2Span, second: peerSpan})
+		}
+	}
+	sc.netSpans = spans
+	buf := slab.String()
+	for i := range rows {
+		sp := &spans[i]
+		if sp.net0.end > sp.net0.off {
+			rows[i].network[0] = buf[sp.net0.off:sp.net0.end]
+		}
+		if sp.net1.end > sp.net1.off {
+			rows[i].network[1] = buf[sp.net1.off:sp.net1.end]
+		}
+		if sp.net2.end > sp.net2.off {
+			rows[i].network[2] = buf[sp.net2.off:sp.net2.end]
+		}
+		if sp.detail.end > sp.detail.off {
+			rows[i].detail = buf[sp.detail.off:sp.detail.end]
+		}
+		if sp.second.end > sp.second.off {
+			rows[i].second = buf[sp.second.off:sp.second.end]
 		}
 	}
 	return rows

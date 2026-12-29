@@ -252,3 +252,41 @@ func TestPass12ControlParity(t *testing.T) {
 		t.Fatal("expected aboveKeysEqual(v1, v3) == false")
 	}
 }
+
+func TestPass18ActivityFromParity(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	t.Cleanup(cx.Dispose)
+	app := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+	navigation.Mount(app)
+	cp := newControlPage(cx, app)
+
+	now := time.Date(2026, 12, 29, 15, 0, 0, 0, time.UTC)
+	rows := []state.ControlRow{
+		{Key: "wait-late", Status: protocol.TaskNeedsInput, Kind: state.AttentionPermission, At: now.Add(-1 * time.Minute)},
+		{Key: "wait-early", Status: protocol.TaskNeedsInput, Kind: state.AttentionQuestion, At: now.Add(-5 * time.Minute)},
+		{Key: "wait-carded", Status: protocol.TaskNeedsInput, Kind: state.AttentionPermission, At: now.Add(-10 * time.Minute)},
+		{Key: "archived", Status: protocol.TaskArchived, Kind: state.AttentionIdle, At: now},
+		{Key: "snoozed", Status: protocol.TaskDone, Kind: state.AttentionSnoozed, At: now},
+		{Key: "fail-1", Status: protocol.TaskFailed, Kind: state.AttentionFailed, At: now.Add(-2 * time.Minute)},
+		{Key: "unread-1", Status: protocol.TaskDone, Kind: state.AttentionReady, At: now.Add(-3 * time.Minute)},
+		{Key: "run-unpinned", Status: protocol.TaskRunning, Kind: state.AttentionWorking, At: now.Add(-4 * time.Minute)},
+		{Key: "run-pinned", Status: protocol.TaskRunning, Kind: state.AttentionWorking, Workspace: protocol.Workspace{Pinned: true}, At: now.Add(-6 * time.Minute)},
+		{Key: "done-old", Status: protocol.TaskDone, Kind: state.AttentionIdle, At: now.Add(-30 * time.Minute)},
+		{Key: "done-tie-1", Status: protocol.TaskDone, Kind: state.AttentionIdle, At: now.Add(-2 * time.Minute)},
+		{Key: "done-tie-2", Status: protocol.TaskDone, Kind: state.AttentionIdle, At: now.Add(-2 * time.Minute)},
+		{Key: "done-newest", Status: protocol.TaskDone, Kind: state.AttentionIdle, At: now.Add(-1 * time.Minute)},
+		{Key: "done-pinned", Status: protocol.TaskDone, Kind: state.AttentionIdle, Workspace: protocol.Workspace{Pinned: true}, At: now.Add(-2 * time.Minute)},
+	}
+	deck := []state.ControlRequest{{Key: "req-1", Row: "wait-carded"}}
+
+	want := cp.activity(state.ControlThreads(rows, state.ControlNow, deck))
+	got := cp.activityFrom(rows, deck)
+	if len(got) != len(want) {
+		t.Fatalf("len(activityFrom) = %d, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i].Key != want[i].Key {
+			t.Fatalf("activityFrom[%d].Key = %q, want %q", i, got[i].Key, want[i].Key)
+		}
+	}
+}

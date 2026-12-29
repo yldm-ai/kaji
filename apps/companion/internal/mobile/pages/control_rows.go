@@ -609,15 +609,23 @@ func (c *controlPage) matches() []state.ControlRow {
 		return out
 	}
 	fq := workspace.NewFoldQuery(query)
+	activeHost := phone.HostLine(c.cx, c.app, "", "", false)
+	activeHostMatched := fq.Matches(activeHost)
 	matchRow := func(r *state.ControlRow) bool {
-		return fq.Matches(phone.RowName(*r)) ||
-			fq.Matches(phone.RowWork(*r)) ||
+		if r.HostID == "" && activeHostMatched {
+			return true
+		}
+		if fq.Matches(phone.RowNamePtr(r)) ||
+			fq.Matches(phone.RowWorkPtr(r)) ||
 			fq.Matches(r.Session.Title) ||
 			fq.Matches(r.Session.ID) ||
-			fq.Matches(phone.RowPlace(c.app, *r)) ||
-			fq.Matches(phone.RowHost(c.cx, c.app, *r)) ||
-			fq.Matches(r.Session.LastUserText) ||
-			fq.Matches(r.Session.LastAssistantText)
+			fq.Matches(phone.RowPlacePtr(c.app, r)) {
+			return true
+		}
+		if r.HostID != "" && fq.Matches(phone.HostLine(c.cx, c.app, r.HostID, r.HostName, r.Offline)) {
+			return true
+		}
+		return fq.Matches(r.Session.LastUserText) || fq.Matches(r.Session.LastAssistantText)
 	}
 	var out []state.ControlRow
 	for i := range active {

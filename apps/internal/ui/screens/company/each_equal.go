@@ -191,6 +191,29 @@ func EqualHomeProjectGroup(a, b state.HomeProjectGroup) bool {
 		slices.EqualFunc(a.Items, b.Items, EqualHomeProject)
 }
 
+// EqualStudioEmployeePtr reports whether two optional StudioEmployee pointers hold identical values without reflection boxing.
+func EqualStudioEmployeePtr(a, b *protocol.StudioEmployee) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Level == b.Level &&
+		a.Upper == b.Upper &&
+		a.Provider == b.Provider &&
+		a.Model == b.Model &&
+		a.ID == b.ID &&
+		a.Name == b.Name &&
+		a.Room == b.Room &&
+		a.Skill == b.Skill &&
+		a.Seat == b.Seat &&
+		a.Look == b.Look &&
+		a.OffDuty == b.OffDuty &&
+		EqualTime(a.HiredAt, b.HiredAt) &&
+		EqualTime(a.UpdatedAt, b.UpdatedAt)
+}
+
 func equalControlEmployee(a, b ControlEmployee) bool {
 	if a.ID != b.ID ||
 		a.EmployeeID != b.EmployeeID ||
@@ -216,10 +239,8 @@ func equalControlEmployee(a, b ControlEmployee) bool {
 		len(a.Questions) != len(b.Questions) {
 		return false
 	}
-	if a.StaffRecord != b.StaffRecord {
-		if a.StaffRecord == nil || b.StaffRecord == nil || !reflect.DeepEqual(*a.StaffRecord, *b.StaffRecord) {
-			return false
-		}
+	if !EqualStudioEmployeePtr(a.StaffRecord, b.StaffRecord) {
+		return false
 	}
 	// Few people wait for an answer at once, and what they ask has many parts.
 	return (len(a.Permissions) == 0 || reflect.DeepEqual(a.Permissions, b.Permissions)) && (len(a.Questions) == 0 || reflect.DeepEqual(a.Questions, b.Questions))

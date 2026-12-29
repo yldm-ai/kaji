@@ -330,3 +330,42 @@ func BenchmarkOverviewRecent900(b *testing.B) {
 		b.Fatalf("got %d recent rows, want %d", len(sink), overviewRecent)
 	}
 }
+
+func TestPass18MatchingSessionsParity(t *testing.T) {
+	t0 := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	sections := []state.SidebarSection{
+		{
+			Key: "project:p1", Kind: "project",
+			Workspaces: []protocol.Workspace{{ID: "ws-1", Title: "Alpha"}},
+		},
+	}
+	sessions := []protocol.SessionSnapshot{
+		{ID: "s-title", WorkspaceID: "ws-1", Title: "Fix bottleneck in parser", LastUserText: "help", LastAssistantText: "done", UpdatedAt: t0.Add(-1 * time.Minute)},
+		{ID: "s-user", WorkspaceID: "ws-1", Title: "Refactor", LastUserText: "Investigate bottleneck in worker", LastAssistantText: "ok", UpdatedAt: t0.Add(-2 * time.Minute)},
+		{ID: "s-asst", WorkspaceID: "ws-1", Title: "Perf", LastUserText: "profile", LastAssistantText: "Found bottleneck in handler", UpdatedAt: t0.Add(-3 * time.Minute)},
+		{ID: "s-derived", WorkspaceID: "ws-1", Title: "  ", LastUserText: "bottleneck in cache", LastAssistantText: "fixed", UpdatedAt: t0.Add(-4 * time.Minute)},
+		{ID: "s-multi", WorkspaceID: "ws-1", Title: "Worker", LastUserText: "check bottleneck", LastAssistantText: "all green", UpdatedAt: t0.Add(-5 * time.Minute)},
+		{ID: "s-hidden", WorkspaceID: "ws-999", Title: "bottleneck", UpdatedAt: t0},
+		{ID: "s-arch", WorkspaceID: "ws-1", Title: "bottleneck", Archived: true, UpdatedAt: t0},
+	}
+	hits := matchingSessions("bottleneck", sections, sessions)
+	if len(hits) != 5 {
+		t.Fatalf("len(hits) = %d, want 5: %+v", len(hits), hits)
+	}
+	if hits[0].id != "s-title" || hits[0].excerpt != "" {
+		t.Errorf("hit[0] = %+v, want s-title with empty excerpt", hits[0])
+	}
+	if hits[1].id != "s-user" || hits[1].excerpt == "" {
+		t.Errorf("hit[1] = %+v, want s-user with excerpt", hits[1])
+	}
+	if hits[2].id != "s-asst" || hits[2].excerpt == "" {
+		t.Errorf("hit[2] = %+v, want s-asst with excerpt", hits[2])
+	}
+	if hits[3].id != "s-derived" || hits[3].excerpt != "" {
+		t.Errorf("hit[3] = %+v, want s-derived with empty excerpt (matched derived title)", hits[3])
+	}
+	multi := matchingSessions("worker bottleneck", sections, sessions)
+	if len(multi) != 2 || multi[0].id != "s-user" || multi[1].id != "s-multi" {
+		t.Fatalf("multi hits = %+v", multi)
+	}
+}
