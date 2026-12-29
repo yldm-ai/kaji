@@ -151,13 +151,13 @@ func TestWatchesDigestChangesAndStopOnMerge(t *testing.T) {
 	}
 	forge.set(func(s *protocol.ChangeRequestSnapshot) {
 		s.HeadSha = "bbb"
-		s.Checks = []protocol.ChangeRequestCheck{{ID: "c1", Name: "build", State: "passed"}}
+		s.Checks = []protocol.ChangeRequestCheck{{ID: "c1", Name: "build", State: "passed"}, {ID: "c2", Name: "deploy", State: "neutral"}, {ID: "c3", Name: "lint", State: "passed"}}
 		s.ChecksState = "passed"
 		s.State = "merged"
 	})
 	waitFor(t, "merge digest", func() bool { return len(box.get("session-a")) == 2 })
 	last := box.get("session-a")[1]
-	if !strings.Contains(last, "Checks passed on bbb.") || !strings.Contains(last, "Change request merged.") {
+	if !strings.Contains(last, `Checks passed on bbb: "build", "lint". Others may not have started.`) || !strings.Contains(last, "Change request merged.") {
 		t.Fatalf("merge digest:\n%s", last)
 	}
 	if len(box.get("session-b")) != 1 {
