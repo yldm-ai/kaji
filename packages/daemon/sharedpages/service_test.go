@@ -21,7 +21,11 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-const key = "kjp_key-of-the-test"
+const (
+	key = "kjp_key-of-the-test"
+	// otherKey belongs to somebody else on the same server.
+	otherKey = "kjp_another-key"
+)
 
 // fakeServer answers as apps/pages does.
 type fakeServer struct {
@@ -30,6 +34,9 @@ type fakeServer struct {
 	pages   []map[string]any
 	fail    string
 	deleted bool
+	// others are the pages of otherKey, and withdrawn says that the server takes key no longer.
+	others    []map[string]any
+	withdrawn bool
 }
 
 func newFakeServer(t *testing.T) *fakeServer {
@@ -39,7 +46,11 @@ func newFakeServer(t *testing.T) *fakeServer {
 			w.WriteHeader(status)
 			fmt.Fprintf(w, `{"error":{"code":%q,"message":"no: %s"}}`, code, code)
 		}
-		if r.Header.Get("Authorization") != "Bearer "+key {
+		if r.Header.Get("Authorization") == "Bearer "+otherKey && r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(map[string]any{"pages": f.others, "limits": map[string]any{"days": 90}})
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer "+key || f.withdrawn {
 			refuse(401, "unauthorized")
 			return
 		}
@@ -351,4 +362,61 @@ func TestThePagesServer(t *testing.T) {
 	if list, err := s.List(t.Context()); err != nil || list.Server != "" || len(list.Pages) != 0 {
 		t.Errorf("list = %+v, %v", list, err)
 	}
+}
+
+// With the key of somebody else the pages of this computer stay public, out of its reach.
+func TestAnotherKeyForTheSameServer(t *testing.T) {
+	change := func(s *sharedpages.Service, srv *fakeServer, forget bool) error {
+		return s.SetServer(t.Context(), protocol.SharedPageServerRequest{Address: srv.URL, Key: otherKey, Forget: forget})
+	}
+	shared := func(t *testing.T) (*sharedpages.Service, *fakeServer) {
+		s, srv := connected(t)
+		v := visual("<p>x</p>")
+		if _, err := s.Share(t.Context(), v, share(v)); err != nil {
+			t.Fatal(err)
+		}
+		return s, srv
+	}
+	t.Run("a page would be lost", func(t *testing.T) {
+		s, srv := shared(t)
+		if err := change(s, srv, false); !hasCode(err, protocol.SharedPageErrInUse) {
+			t.Fatalf("the key changed: %v", err)
+		}
+		if list, err := s.List(t.Context()); err != nil || len(list.Pages) != 1 {
+			t.Errorf("list = %+v, %v", list, err)
+		}
+		if err := change(s, srv, true); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Run("nothing is shared", func(t *testing.T) {
+		s, srv := connected(t)
+		if err := change(s, srv, false); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Run("the new key has the page too", func(t *testing.T) {
+		s, srv := shared(t)
+		srv.others = srv.pages
+		if err := change(s, srv, false); err != nil {
+			t.Fatal(err)
+		}
+		if list, err := s.List(t.Context()); err != nil || len(list.Pages) != 1 || list.Pages[0].Title != "A chart" {
+			t.Errorf("list = %+v, %v", list, err)
+		}
+	})
+	t.Run("the page is gone", func(t *testing.T) {
+		s, srv := shared(t)
+		srv.pages = nil
+		if err := change(s, srv, false); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Run("the old key was withdrawn", func(t *testing.T) {
+		s, srv := shared(t)
+		srv.withdrawn = true
+		if err := change(s, srv, false); err != nil {
+			t.Error(err)
+		}
+	})
 }

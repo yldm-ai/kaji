@@ -19,6 +19,13 @@ export async function count(env: Env, key: string, limit: Limit): Promise<number
   return row !== null && row.count > limit.most ? Math.max(1, row.until - at) : 0;
 }
 
+/** giveBack takes one off each counter again, for what turned out not to count. */
+export async function giveBack(env: Env, ...keys: string[]): Promise<void> {
+  await env.DB.batch(
+    keys.map((key) => env.DB.prepare("UPDATE counters SET count = count - 1 WHERE key = ? AND count > 0").bind(key)),
+  );
+}
+
 /** visitor names who sent the request without keeping the address. A network hands out whole /64 blocks of IPv6 addresses, so those count as one. */
 export async function visitor(env: Env, request: Request): Promise<string> {
   const ip = request.headers.get("cf-connecting-ip") ?? "";
