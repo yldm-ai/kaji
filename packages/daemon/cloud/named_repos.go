@@ -50,7 +50,7 @@ func NamedRepos(text string, owners []string) (out []string) {
 	return out
 }
 
-// OpenRepos gives a ready node access to repositories that work for it names, as owner/repo. It says nothing about those that the account of this computer does not administer: a text may name anything.
+// OpenRepos gives a ready node access to repositories that work for it names, as owner/repo. The token of the node is then for the owner of the first one that it can open. It says nothing about those that the account of this computer does not administer: a text may name anything.
 func (m *Manager) OpenRepos(ctx context.Context, host string, repos []string) error {
 	n := m.byHost(host)
 	if n == nil {
@@ -61,7 +61,11 @@ func (m *Manager) OpenRepos(ctx context.Context, host string, repos []string) er
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(n.step, cancel)()
+	first := ""
 	for _, repo := range repos {
+		if first == "" && hasRepo(m.record(n).DeployRepos, repo) {
+			first = repo
+		}
 		if !m.lacksRepo(n, repo) || time.Now().Before(n.refused[repo]) {
 			continue
 		}
@@ -85,6 +89,9 @@ func (m *Manager) OpenRepos(ctx context.Context, host string, repos []string) er
 		if err := m.giveRepo(ctx, n, target, repo); err != nil {
 			return err
 		}
+		if first == "" {
+			first = repo
+		}
 	}
-	return nil
+	return m.turnTokenTo(ctx, n, first)
 }

@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,6 +18,23 @@ import (
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
+// installedApp is a GitHub App that the account guild installed.
+type installedApp struct{}
+
+func (installedApp) Owners(context.Context, protocol.CloudGitHubApp) ([]string, error) {
+	return []string{"guild"}, nil
+}
+
+func (installedApp) FindAccess(_ context.Context, _ protocol.CloudGitHubApp, repos []string) (cloud.GitHubAccess, error) {
+	return cloud.GitHubAccess{Installation: 1, Login: "nodes[bot]", Repos: repos}, nil
+}
+
+func (installedApp) IssueToken(_ context.Context, _ protocol.CloudGitHubApp, access cloud.GitHubAccess) (cloud.GitHubToken, error) {
+	return cloud.GitHubToken{GitHubAccess: access, Value: "ghs_x", ExpiresAt: time.Now().Add(time.Hour)}, nil
+}
+
+func (installedApp) RevokeToken(context.Context, string) error { return nil }
+
 // TestWorkForACloudNodeOpensTheRepositoriesItNames sends work to a node in every way there is. The node has the key before it has the work, and only for work of somebody who may start some here.
 func TestWorkForACloudNodeOpensTheRepositoriesItNames(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
@@ -27,13 +45,17 @@ func TestWorkForACloudNodeOpensTheRepositoriesItNames(t *testing.T) {
 	}
 	here.cpu.Store(75)
 	accounts, provider := &credentialAccounts{have: map[string]string{}}, &fakeCloudProvider{}
-	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", MachineLoad: here.load, Cloud: &CloudOptions{
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("cloud_pool:\n    github_app:\n        id: 7\n        key_file: /key.pem\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0", MachineLoad: here.load, Cloud: &CloudOptions{
 		Open:        func(string, map[string]string) (cloud.Provider, error) { return provider, nil },
 		Installable: func(string) error { return nil },
 		Install:     func(context.Context, sshtunnel.Target, func(string)) error { return nil },
 		Run:         func(context.Context, sshtunnel.Target, string) (string, error) { return "ssh-ed25519 AAAA node\n", nil },
-		DeployKeys:  accounts,
-		HostURL:     func(string) string { return there.WSURL() },
+		DeployKeys:  accounts, GitHubTokens: installedApp{},
+		HostURL: func(string) string { return there.WSURL() },
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -92,6 +114,15 @@ func TestWorkForACloudNodeOpensTheRepositoriesItNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("a session here sends work", "acme/b-tool")
+
+	// No project here is of guild, but guild installed the app.
+	if err := (mcpRemoteHosts{d}).Call(ctx, node.HostID, protocol.MsgCreateWorkspaceReq, start("Push a branch to guild/a-app"), nil); err != nil {
+		t.Fatal(err)
+	}
+	check("the app is installed", "acme/b-tool", "guild/a-app")
+	accounts.mu.Lock()
+	maps.DeleteFunc(accounts.have, func(name, _ string) bool { return strings.HasPrefix(name, "guild/") })
+	accounts.mu.Unlock()
 
 	// Not the owner, but somebody who starts work here all the time.
 	phone := owner.phone(t, ctx, protocol.PresetOperator)

@@ -31,6 +31,10 @@ const (
 	// accessCheck is how often GitHub is asked whether the app may do something else than when the node got its token, which keeps the permissions it was made with.
 	accessCheck   = 5 * time.Minute
 	accessTimeout = time.Minute
+	// ownersTimeout leaves work that waits for its repositories time to get them.
+	ownersTimeout = 5 * time.Second
+	// ownersRetry is how long after a failure the installations are looked at again.
+	ownersRetry = 30 * time.Second
 )
 
 // GitHubAccess is what the user's GitHub App may do for a node.
@@ -61,7 +65,9 @@ func (e appRefusal) Error() string { return string(e) }
 
 // GitHubTokens issues tokens of the user's GitHub App, whose private key never leaves this computer.
 type GitHubTokens interface {
-	// FindAccess returns what the app may do in those of repos, named owner/repo, that belong to the installation of the first one with the app.
+	// Owners lists the accounts that have the app installed.
+	Owners(ctx context.Context, app protocol.CloudGitHubApp) ([]string, error)
+	// FindAccess returns what the app may do in those of repos, named owner/repo, that belong to one installation: that of the first repository which it can write to, or else open pull requests in.
 	FindAccess(ctx context.Context, app protocol.CloudGitHubApp, repos []string) (GitHubAccess, error)
 	IssueToken(ctx context.Context, app protocol.CloudGitHubApp, access GitHubAccess) (GitHubToken, error)
 	RevokeToken(ctx context.Context, token string) error
@@ -112,6 +118,30 @@ func (g GitHubApp) appClient(app protocol.CloudGitHubApp) (*github.Client, error
 	return g.client(signed)
 }
 
+func (g GitHubApp) Owners(ctx context.Context, app protocol.CloudGitHubApp) ([]string, error) {
+	client, err := g.appClient(app)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	opts := &github.ListOptions{PerPage: 100}
+	for {
+		page, resp, err := client.Apps.ListInstallations(ctx, opts)
+		if err != nil {
+			return nil, err
+		}
+		for _, at := range page {
+			if login := at.GetAccount().GetLogin(); login != "" && at.SuspendedAt == nil {
+				out = append(out, login)
+			}
+		}
+		if resp.NextPage == 0 {
+			return out, nil
+		}
+		opts.Page = resp.NextPage
+	}
+}
+
 func (g GitHubApp) FindAccess(ctx context.Context, app protocol.CloudGitHubApp, repos []string) (GitHubAccess, error) {
 	client, err := g.appClient(app)
 	if err != nil {
@@ -143,11 +173,10 @@ func (g GitHubApp) FindAccess(ctx context.Context, app protocol.CloudGitHubApp, 
 	if len(candidates) == 0 {
 		return GitHubAccess{}, appRefusal(fmt.Sprintf("the GitHub App %d is not installed on %s", app.ID, strings.Join(repos, ", ")))
 	}
-	// Prefer an installation that can write, then one covering more requested
-	// repositories. The order remains the tie-breaker when both are equivalent.
+	// The first repository is the one that work needs now. Only an installation that can do more there comes before its own, never one that merely has more of the repositories.
 	best := candidates[0]
 	for _, c := range candidates[1:] {
-		if betterInstallation(c.installation, len(c.repos), best.installation, len(best.repos)) {
+		if betterInstallation(c.installation, best.installation) {
 			best = c
 		}
 	}
@@ -166,7 +195,7 @@ func (g GitHubApp) FindAccess(ctx context.Context, app protocol.CloudGitHubApp, 
 	return out, nil
 }
 
-func betterInstallation(a *github.Installation, aRepos int, b *github.Installation, bRepos int) bool {
+func betterInstallation(a, b *github.Installation) bool {
 	aValid := a.GetPermissions().GetPullRequests() == "write" && a.GetPermissions().GetContents() != ""
 	bValid := b.GetPermissions().GetPullRequests() == "write" && b.GetPermissions().GetContents() != ""
 	if aValid != bValid {
@@ -174,10 +203,7 @@ func betterInstallation(a *github.Installation, aRepos int, b *github.Installati
 	}
 	aWrite := a.GetPermissions().GetContents() == "write"
 	bWrite := b.GetPermissions().GetContents() == "write"
-	if aWrite != bWrite {
-		return aWrite
-	}
-	return aRepos > bRepos
+	return aWrite && !bWrite
 }
 
 func (g GitHubApp) IssueToken(ctx context.Context, app protocol.CloudGitHubApp, access GitHubAccess) (GitHubToken, error) {
@@ -350,6 +376,32 @@ func tokenRepos(rec store.CloudNodeRecord) []string {
 		repos = append([]string{preferred}, slices.DeleteFunc(repos, func(repo string) bool { return strings.EqualFold(repo, preferred) })...)
 	}
 	return repos
+}
+
+// AppOwners lists the accounts that have the user's GitHub App installed, which is how the user names whose repositories nodes may work on.
+func (m *Manager) AppOwners(ctx context.Context) []string {
+	pool := m.o.Pool()
+	if pool.GitHub == protocol.CloudGitHubOff || pool.GitHubApp.ID == 0 || m.o.GitHubTokens == nil {
+		return nil
+	}
+	m.owners.Lock()
+	defer m.owners.Unlock()
+	if m.owners.app == pool.GitHubApp && time.Now().Before(m.owners.until) {
+		return m.owners.list
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ownersTimeout)
+	defer cancel()
+	list, err := m.o.GitHubTokens.Owners(ctx, pool.GitHubApp)
+	again := accessCheck
+	if err != nil {
+		again = ownersRetry
+		m.o.Logger.Warn("the installations of the GitHub App could not be looked at", "error", err)
+		if m.owners.app == pool.GitHubApp {
+			list = m.owners.list
+		}
+	}
+	m.owners.app, m.owners.list, m.owners.until = pool.GitHubApp, list, time.Now().Add(again)
+	return list
 }
 
 func sameGitHubOwner(a, b string) bool {

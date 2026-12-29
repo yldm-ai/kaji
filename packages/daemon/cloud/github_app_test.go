@@ -226,6 +226,69 @@ func TestTokenIsForTheRepositoryOfTheNode(t *testing.T) {
 	}
 }
 
+// TestTokenFollowsTheWork: the token goes to the owner that work names, also when the node has the repository already, and to the first one when it names several.
+func TestTokenFollowsTheWork(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() { w.pool.GitHubApp = protocol.CloudGitHubApp{ID: 7, KeyFile: "/key.pem"} })
+		n := order(t, m, protocol.CloudNodeSpec{Repo: testRepo, Image: "base", IdleMinutes: protocol.CloudIdleNever}, "")
+		pass(time.Minute)
+		step := func(want string, do func() error) {
+			t.Helper()
+			if err := do(); err != nil {
+				t.Fatal(err)
+			}
+			if issued := w.tokensIssued(); issued[len(issued)-1] != want {
+				t.Fatalf("tokens for %q, want %q last", issued, want)
+			}
+		}
+		open := func(repos ...string) func() error {
+			return func() error { return m.OpenRepos(t.Context(), n.HostID, repos) }
+		}
+		prepare := func(repo string) func() error {
+			return func() error { return m.Prepare(t.Context(), n.HostID, repo, func(string) {}) }
+		}
+		step("acme/app acme/lib", open("acme/lib"))
+		step("other/tool", open("other/tool"))
+		step("acme/app acme/lib", prepare(testRepo))
+		step("other/tool", open("other/tool", "acme/lib"))
+		step("acme/app acme/lib", open("acme/lib"))
+		step("other/tool", prepare("other/tool"))
+		step("other/web other/tool", open("other/web", "acme/new"))
+		before := len(w.tokensIssued())
+		step("other/web other/tool", open("other/web"))
+		if after := len(w.tokensIssued()); after != before {
+			t.Fatalf("%d needless tokens", after-before)
+		}
+	})
+}
+
+// TestAppOwners: the installations are asked for now and then, and an outage keeps the ones that are known.
+func TestAppOwners(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		check := func(want string, asked int) {
+			t.Helper()
+			got := strings.Join(m.AppOwners(t.Context()), " ")
+			defer w.lock()()
+			if got != want || w.ownersAsked != asked {
+				t.Fatalf("owners %q, asked %d times", got, w.ownersAsked)
+			}
+		}
+		check("", 0)
+		w.set(func() {
+			w.pool.GitHubApp, w.appErr = protocol.CloudGitHubApp{ID: 7, KeyFile: "/key.pem"}, errors.New("no answer")
+		})
+		check("", 1)
+		w.set(func() { w.appErr, w.appOwners = nil, []string{"acme"} })
+		check("", 1)
+		pass(time.Minute)
+		check("acme", 2)
+		check("acme", 2)
+		w.set(func() { w.appErr, w.appOwners = errors.New("no answer"), nil })
+		pass(6 * time.Minute)
+		check("acme", 3)
+	})
+}
+
 // TestGitPushesWithTheCurrentToken: Git reads the token each time, so sessions that are under way go on with the next one.
 func TestGitPushesWithTheCurrentToken(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -309,6 +372,14 @@ func TestGitHubAppToken(t *testing.T) {
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write([]byte(`{"token":"ghs_x","expires_at":"2030-01-01T00:00:00Z","repositories":[{"full_name":"Acme/App"}]}`))
 	}))
+	mux.HandleFunc("GET /app/installations", app(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "2" {
+			_, _ = w.Write([]byte(`[{"id":2,"account":{"login":"Other"}},{"id":4,"account":{"login":"gone"},"suspended_at":"2026-01-01T00:00:00Z"}]`))
+			return
+		}
+		w.Header().Set("Link", `<http://`+r.Host+`/app/installations?page=2>; rel="next"`)
+		_, _ = w.Write([]byte(`[{"id":1,"account":{"login":"acme"}}]`))
+	}))
 	mux.HandleFunc("DELETE /installation/token", func(w http.ResponseWriter, r *http.Request) {
 		revoked = r.Header.Get("Authorization")
 		w.WriteHeader(http.StatusNoContent)
@@ -331,6 +402,13 @@ func TestGitHubAppToken(t *testing.T) {
 	// What the user granted the app, but a node never administers.
 	if want := map[string]string{"contents": "write", "pull_requests": "write", "workflows": "write", "checks": "read"}; !slices.Equal(asked.Repositories, []string{"app", "lib"}) || !maps.Equal(asked.Permissions, want) {
 		t.Fatalf("asked for %+v", asked)
+	}
+	// More repositories elsewhere do not outweigh the one that work needs now.
+	if access, err := g.FindAccess(t.Context(), c, []string{"other/tool", "acme/app", "acme/lib"}); err != nil || access.Installation != 2 || !slices.Equal(access.Repos, []string{"other/tool"}) {
+		t.Fatalf("the requested repository lost: %+v, %v", access, err)
+	}
+	if owners, err := g.Owners(t.Context(), c); err != nil || !slices.Equal(owners, []string{"acme", "Other"}) {
+		t.Fatalf("owners %q, %v", owners, err)
 	}
 	permissionsByRepo["acme/read"] = `{"contents":"read","pull_requests":"write"}`
 	access, err = g.FindAccess(t.Context(), c, []string{"acme/read", "acme/lib"})

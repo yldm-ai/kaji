@@ -21,7 +21,7 @@ var carriesWork = map[string]bool{
 	protocol.MsgScheduleCreateReq: true, protocol.MsgGitCloneReq: true, protocol.MsgProjectImportReq: true,
 }
 
-// openNamedRepos gives a cloud node of this daemon access to the repositories that text names, before the node gets the work. They have to belong to an owner of whom this daemon has a project, and this computer's GitHub account has to administer them. The node itself has no way to ask, so an agent there cannot widen its access.
+// openNamedRepos gives a cloud node of this daemon access to the repositories that text names, before the node gets the work. They have to belong to an owner of whom this daemon has a project or who has the user's GitHub App installed, and this computer's GitHub account has to administer them. The node itself has no way to ask, so an agent there cannot widen its access.
 //
 // Callers make sure that whoever sent the work may start work on this daemon too (mayStartWork), where an agent has this computer's GitHub account anyway.
 //
@@ -36,7 +36,7 @@ func (d *Daemon) openNamedRepos(ctx context.Context, host, text string) {
 			owners = append(owners, owner)
 		}
 	}
-	repos := cloud.NamedRepos(text, owners)
+	repos := cloud.NamedRepos(text, append(owners, d.cloud.AppOwners(ctx)...))
 	if len(repos) == 0 {
 		return
 	}

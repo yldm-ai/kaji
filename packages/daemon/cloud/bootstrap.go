@@ -301,7 +301,7 @@ func (m *Manager) Prepare(ctx context.Context, host, repo string, say func(strin
 	name := gitHubRepo(repo)
 	open := name != "" && m.lacksRepo(n, name)
 	if layer == "" && !open {
-		return nil
+		return m.turnTokenTo(ctx, n, name)
 	}
 	target, err := nodeTarget(m.dir(rec.Node.ID), rec.Node.Address)
 	if err != nil {
@@ -320,6 +320,24 @@ func (m *Manager) Prepare(ctx context.Context, host, repo string, say func(strin
 		say("Getting access to " + name)
 		return m.giveRepo(ctx, n, target, repo)
 	}
+	return m.turnTokenTo(ctx, n, name)
+}
+
+// turnTokenTo has the node's token open repo, which the node has access to already, when the token is for another owner. The caller holds n.prepare.
+func (m *Manager) turnTokenTo(ctx context.Context, n *node, repo string) error {
+	rec := m.record(n)
+	if repo == "" || rec.Node.Phase != protocol.CloudNodeReady || !hasRepo(rec.DeployRepos, repo) || sameGitHubOwner(tokenRepos(rec)[0], repo) {
+		return nil
+	}
+	target, err := nodeTarget(m.dir(rec.Node.ID), rec.Node.Address)
+	if err != nil {
+		return err
+	}
+	if err := m.change(n, func(rec *store.CloudNodeRecord) { rec.TokenRepository = repo }); err != nil {
+		return err
+	}
+	n.accessRetry = time.Time{}
+	m.equip(ctx, n, target)
 	return nil
 }
 

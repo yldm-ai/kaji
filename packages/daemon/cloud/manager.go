@@ -142,6 +142,14 @@ type Manager struct {
 	waiting   map[string]time.Time
 	growing   bool
 	growWaits map[string]growWait
+
+	// owners are the accounts with the GitHub App, as they were last looked at.
+	owners struct {
+		sync.Mutex
+		app   protocol.CloudGitHubApp
+		list  []string
+		until time.Time
+	}
 }
 
 // growWait is why the pool creates nothing in an account until a time.
