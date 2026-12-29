@@ -23,7 +23,7 @@ func toolDiff(cx *core.Scope, app *state.AppState, detail func() *protocol.ToolC
 	after := core.NewMemo(cx, func() string { _, a, _ := reviewdata.ToolEdit(detail()); return a }).Get
 	lang := core.NewMemo(cx, func() string {
 		if d := detail(); d != nil {
-			return diffLanguageForPath(d.FilePath)
+			return DiffLanguageForPath(d.FilePath)
 		}
 		return ""
 	}).Get
