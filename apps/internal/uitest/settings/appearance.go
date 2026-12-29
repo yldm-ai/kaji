@@ -85,7 +85,7 @@ func ProviderCatalogVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
-	// The session configuration's mode and thinking submenus come from the provider snapshot.
+	// The mode in the session configuration and the thinking effort beside it come from the provider snapshot.
 	app.Press("id:composer-config")
 	app.Press("id:composer-mode")
 	app.WaitFor("id:composer-mode-plan", 3*time.Second)
@@ -94,11 +94,11 @@ func ProviderCatalogVisualAcceptance(t *testing.T) {
 	app.Press("id:composer-mode-plan")
 	app.WaitForGone("id:composer-mode-plan", 2*time.Second)
 	app.WaitFor("id:composer-config-face >> text:/Plan/", 3*time.Second)
-	app.Press("id:composer-config")
-	app.Press("id:composer-thinking")
-	app.WaitFor("id:composer-thinking-high", 3*time.Second)
-	app.Press("id:composer-thinking-high")
-	app.WaitForGone("id:composer-thinking-high", 2*time.Second)
+	app.Press("id:composer-effort")
+	app.WaitFor("id:composer-effort-high", 3*time.Second)
+	app.Press("id:composer-effort-high")
+	app.WaitForGone("id:composer-effort-high", 2*time.Second)
+	app.WaitFor("id:composer-effort >> text:High", 3*time.Second)
 
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
