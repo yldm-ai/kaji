@@ -587,3 +587,24 @@ func TestReadPathsWithBrokenText(t *testing.T) {
 		}
 	}
 }
+
+// TestReadPathsAndHandlersReadTheSame sends requests with a value of the wrong type, which the path check does not know and the handler passes over. Both must find the same folder in them, however often and wherever it is named.
+func TestReadPathsAndHandlersReadTheSame(t *testing.T) {
+	ctx, rt := newReadTest(t)
+	inside, _ := json.Marshal(rt.repo)
+	outside, _ := json.Marshal(rt.outside)
+	for _, c := range []struct{ name, data string }{
+		{"the folder outside first", `{"mode":"working_tree","cwd":` + string(outside) + `,"ignoreWhitespace":"yes","cwd":` + string(inside) + `}`},
+		{"the folder last", `{"mode":"working_tree","ignoreWhitespace":"yes","cwd":` + string(inside) + `}`},
+	} {
+		var diff protocol.CheckoutDiffResponse
+		if err := rt.viewer.Call(ctx, protocol.MsgCheckoutDiffReq, json.RawMessage(c.data), &diff); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		raw, _ := json.Marshal(diff)
+		if strings.Contains(string(raw), secretText) || !strings.Contains(string(raw), "linked.txt") {
+			t.Errorf("%s: the diff is not the one of the project: %s", c.name, raw)
+		}
+	}
+}
