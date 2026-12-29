@@ -235,7 +235,7 @@ func wantedProviders(rec store.CloudNodeRecord, pool protocol.CloudPool) []strin
 		return nil
 	}
 	return slices.DeleteFunc(slices.Clone(pool.Providers), func(id string) bool {
-		return rec.TokenQuotaUSD <= 0 && strings.HasPrefix(id, "everyapi-")
+		return rec.TokenQuotaUSD == 0 && strings.HasPrefix(id, "everyapi-")
 	})
 }
 
@@ -300,6 +300,11 @@ func (m *Manager) Prepare(ctx context.Context, host, repo string, say func(strin
 	}
 	name := gitHubRepo(repo)
 	open := name != "" && m.lacksRepo(n, name)
+	if name != "" && !open {
+		if err := m.tokenFor(ctx, n, name); err != nil {
+			return err
+		}
+	}
 	if layer == "" && !open {
 		return nil
 	}

@@ -14,6 +14,7 @@ import (
 // GoalDraft is the goal being set or changed in the open dialog. Typed is the composer's text it came from: it leaves the composer once the goal is set.
 type GoalDraft struct {
 	SessionID, Objective, Typed string
+	Check                       string
 	MaxTurns, BudgetTokens      int
 	Change                      bool
 }
@@ -25,7 +26,7 @@ func (s *AppState) OpenGoalDialog(sessionID, typed string) {
 		return
 	}
 	if g := a.Goal; g != nil {
-		s.Shell.GoalDraft.Set(GoalDraft{SessionID: sessionID, Objective: g.Objective, MaxTurns: g.MaxTurns, BudgetTokens: g.BudgetTokens, Change: true})
+		s.Shell.GoalDraft.Set(GoalDraft{SessionID: sessionID, Objective: g.Objective, Check: g.Check, MaxTurns: g.MaxTurns, BudgetTokens: g.BudgetTokens, Change: true})
 		return
 	}
 	if strings.HasPrefix(strings.TrimSpace(typed), "/") {
@@ -37,8 +38,14 @@ func (s *AppState) OpenGoalDialog(sessionID, typed string) {
 // LeaveGoalDialog closes the dialog and leaves the goal as it was.
 func (s *AppState) LeaveGoalDialog() { s.Shell.GoalDraft.Set(GoalDraft{}) }
 
+// GoalChecks reports whether a goal of the host's sessions can have a check, which runs a command there (tracked).
+func (s *AppState) GoalChecks() bool {
+	info := s.ServerInfo.Get()
+	return info.Features.GoalChecks && info.Access.Allows(protocol.PermWorkspaceWrite)
+}
+
 // SendGoal sets the goal of the open dialog or changes the one it was opened on, which goes on when it had stopped at its limit and has room again. The dialog closes once the host took it; done runs either way.
-func (s *AppState) SendGoal(objective string, maxTurns, budgetTokens int, done func()) {
+func (s *AppState) SendGoal(objective, check string, maxTurns, budgetTokens int, done func()) {
 	d := s.Shell.GoalDraft.GetUntracked()
 	a := core.Untracked(s.Scope, func() *protocol.SessionSnapshot { return s.Session(d.SessionID) })
 	cl := s.Client()
@@ -48,10 +55,13 @@ func (s *AppState) SendGoal(objective string, maxTurns, budgetTokens int, done f
 		return
 	}
 	call := func(ctx context.Context) (protocol.SessionSnapshot, error) {
-		return cl.SetSessionGoal(ctx, protocol.SessionGoalSetRequest{SessionID: d.SessionID, Objective: objective, MaxTurns: maxTurns, BudgetTokens: budgetTokens})
+		return cl.SetSessionGoal(ctx, protocol.SessionGoalSetRequest{SessionID: d.SessionID, Objective: objective, Check: check, MaxTurns: maxTurns, BudgetTokens: budgetTokens})
 	}
 	if d.Change {
 		req := protocol.SessionGoalUpdateRequest{SessionID: d.SessionID, Objective: &objective, MaxTurns: &maxTurns, BudgetTokens: &budgetTokens}
+		if check != d.Check {
+			req.Check = &check
+		}
 		if a.Goal != nil && a.Goal.Status == protocol.GoalBudgetLimited {
 			next := *a.Goal
 			next.MaxTurns, next.BudgetTokens = maxTurns, budgetTokens

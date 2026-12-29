@@ -6530,6 +6530,10 @@ goalTokenBudgetReached:
   message: Token budget reached. Raise it to resume.
 goalNoProgress:
   message: "{count, plural, one {No progress in # turn} other {No progress in # turns}}"
+goalCheck:
+  message: "Check: {command}"
+goalCheckFailed:
+  message: "{count, plural, one {Check failed: {command}} other {Check failed # times: {command}}}"
 goalResumesAt:
   message: "Resumes at {time}"
 goalPause:

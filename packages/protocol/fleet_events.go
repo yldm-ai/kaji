@@ -667,6 +667,9 @@ func (a *HookAuth) describe(eventType string, now time.Time, host string) string
 			out += " The computer gets no new work."
 		}
 		return out
+	case eventType == HookAuthQuotaUsed && a.LimitUSD <= 0:
+		// Kaji set no limit, so somebody did in the account.
+		return fmt.Sprintf("%s: %s has spent the quota it was given in the EveryAPI account. Sessions there fail and the computer gets no new work until you raise it there.", host, a.Name)
 	case eventType == HookAuthQuotaUsed:
 		return fmt.Sprintf("%s: %s has spent its %s USD. Sessions there fail and the computer gets no new work until you raise the quota in the EveryAPI account.", host, a.Name, FormatUSD(a.LimitUSD))
 	}

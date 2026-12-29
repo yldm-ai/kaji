@@ -432,7 +432,7 @@ func withoutPath(path, dir string) string {
 	return strings.Join(list, string(os.PathListSeparator))
 }
 
-// everyAPIQuotaUsed holds what the token that Kaji gave this computer could spend, once that is used up.
+// everyAPIQuotaUsed holds what the token that Kaji gave this computer could spend, once that is used up; below zero when only the account set a limit.
 var everyAPIQuotaUsed atomic.Uint64
 
 // SetEveryAPIQuotaUsed says that the token that Kaji gave this computer has spent its limit, or with 0 that it has not.
@@ -458,7 +458,10 @@ func (p *profileProvider) explainEveryAPIRefusal(err error) error {
 	if err == nil || p.everyAPIToolStr == "" || !strings.Contains(err.Error(), "everyapi auth login") && !strings.Contains(err.Error(), "invalid_access_token") || !everyAPITokenOfNode() {
 		return err
 	}
-	if limit := math.Float64frombits(everyAPIQuotaUsed.Load()); limit > 0 {
+	if limit := math.Float64frombits(everyAPIQuotaUsed.Load()); limit != 0 {
+		if limit < 0 {
+			return &refusedToken{everyAPIUsedUp + ": the token of this computer has spent the quota it was given in the EveryAPI account. Raise it there, or continue on another host.", err}
+		}
 		return &refusedToken{everyAPIUsedUp + ": the token of this computer has spent its " + protocol.FormatUSD(limit) + " USD. Raise it in the EveryAPI account, or continue on another host.", err}
 	}
 	return &refusedToken{everyAPIRefused + ": its quota is used up, or it was revoked or has expired. `kaji host credentials` on the control computer says which.", err}

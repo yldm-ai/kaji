@@ -28,12 +28,16 @@ func TestValidateCloudConfig(t *testing.T) {
 		"no region":         {"aws", CloudProviderConfig{Images: map[string]string{"go@": "ami-1"}}, false},
 		"regional stock":    {"aws", CloudProviderConfig{Images: map[string]string{CloudStockImage + "@eu-west-1": "ami-1"}}, false},
 		"no token":          {"aws", CloudProviderConfig{EveryAPIQuotaUSD: new(0.0)}, true},
-		"negative quota":    {"aws", CloudProviderConfig{EveryAPIQuotaUSD: new(-1.0)}, false},
+		"no limit":          {"aws", CloudProviderConfig{EveryAPIQuotaUSD: new(-1.0)}, true},
+		"negative quota":    {"aws", CloudProviderConfig{EveryAPIQuotaUSD: new(-2.0)}, false},
 		"layer named stock": {"gcp", CloudProviderConfig{Images: map[string]string{CloudStockImage: "x"}}, false},
 	} {
 		if err := ValidateCloudConfig(map[string]CloudProviderConfig{c.id: c.cfg}); (err == nil) != c.ok {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	if q := (CloudProviderConfig{}).EveryAPIQuota(); q != UnlimitedEveryAPIQuotaUSD {
+		t.Errorf("without a setting a node may spend %v", q)
 	}
 	c := CloudProviderConfig{Images: map[string]string{"go": "kaji-go", "go@ap-northeast-1": "ami-1", "base": "kaji-base"}}
 	if a, b := c.ImageFor("go", "ap-northeast-1"), c.ImageFor("go", "us-east-1"); a != "ami-1" || b != "kaji-go" {

@@ -4,10 +4,10 @@ import "testing"
 
 func TestNodeCredentialsConfig(t *testing.T) {
 	s, err := NodeCredentialsConfig{Repos: []string{"Acme/App", "acme/app"}}.Resolve()
-	if err != nil || s.Enabled || s.QuotaUSD != 50 || !s.DeployKeys || !s.InstallAgents || len(s.Repos) != 1 {
+	if err != nil || s.Enabled || s.QuotaUSD != UnlimitedEveryAPIQuotaUSD || !s.DeployKeys || !s.InstallAgents || len(s.Repos) != 1 {
 		t.Fatalf("defaults = %+v %v", s, err)
 	}
-	negative := -1.0
+	negative := -2.0
 	tool := NodeToolCredential{Name: "npm", Issue: "a", Revoke: "b", File: ".npmrc"}
 	with := func(change func(*NodeToolCredential)) NodeCredentialsConfig {
 		c := tool
@@ -28,5 +28,10 @@ func TestNodeCredentialsConfig(t *testing.T) {
 	}
 	if _, err := with(func(*NodeToolCredential) {}).Resolve(); err != nil {
 		t.Error(err)
+	}
+	for _, quota := range []float64{UnlimitedEveryAPIQuotaUSD, 0, 20} {
+		if s, err := (NodeCredentialsConfig{EveryAPIQuotaUSD: &quota}).Resolve(); err != nil || s.QuotaUSD != quota {
+			t.Errorf("a quota of %v = %v, %v", quota, s.QuotaUSD, err)
+		}
 	}
 }

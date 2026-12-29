@@ -14,6 +14,7 @@ A session ends its goal with a verdict of its own. Kaji only asked that the turn
 - **A check without a verdict is for a person at once**: it ran out of time, could not start, or its command cannot be found or run (exit codes 126 and 127). An agent that is asked to repair that changes the wrong thing.
 - **It has 10 minutes**, less than the 15 of an arena's check, because the messages of the user wait for it.
 - **An agent that goes on by itself outdates the check**, for example when a command it left in the background ends. The check is ended without a verdict and the goal goes on after that turn. A change of the objective or of the check does the same.
+- **The session reads as running tests while the check runs**, or as what else its command does, so no client needs a state of its own for it. The goal's card shows the command, how often it failed and the end of its output, and the divider of a reached goal says that the check passed.
 - **No agent replaces, resumes or clears a goal with a check** with `set_session_goal`. It may pause it, which ends no obligation.
 - **Setting or changing a check needs the permission of a terminal** (`workspace.write`). A client that may only send prompts can still set a goal without one.
 
@@ -29,8 +30,8 @@ A session ends its goal with a verdict of its own. Kaji only asked that the turn
 - An agent with a shell can still call `kaji session goal`, or weaken what the check runs. The directive tells it not to, and the changes show in the diff.
 - When the daemon closes during a check, the turn is left to the next daemon, which has the completion reported and checked again.
 - An older daemon would drop the check without a word, so the command refuses there (`GoalChecks` in the server's features).
-- The apps show the reason of a blocked goal, but do not set or show the check yet.
+- The dialog of a goal offers the check only where the user may run commands on a daemon that knows it. `/goal` in the composer sets a goal without one.
 
 ## Verification
 
-`goal_check_test.go` in the package `session` covers a check that fails and then passes, three failures, the count that starts over, checks without a verdict, Stop, a queued message, clearing and changing the goal, a turn the agent starts by itself and a daemon that closes. The one in `server` covers the folder and the permission, `TestGoalWithACheckIsTheUsers` the tool of the agents and `TestCLISessionNamesAgainstADaemon` the command.
+`goal_check_test.go` in the package `session` covers a check that fails and then passes, three failures, the count that starts over, checks without a verdict, Stop, a queued message, clearing and changing the goal, a turn the agent starts by itself and a daemon that closes. The one in `server` covers the folder and the permission, `TestGoalWithACheckIsTheUsers` the tool of the agents `TestCLISessionNamesAgainstADaemon` the command and `TestKajiGoalModeChip` the dialog, the card and the divider, and `TestKajiMobileGoalCheck` the phone.
