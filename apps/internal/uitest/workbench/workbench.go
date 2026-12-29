@@ -29,7 +29,7 @@ func start(t *testing.T, w, h core.Points, extra ...nsgotest.Option) (*nsgotest.
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return desktop.Root{App: st}
+		return desktop.Root{Client: desktop.ADE, App: st}
 	}, append([]nsgotest.Option{nsgotest.Size(w, h), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), fixture.EnglishStorage(nil)}, extra...)...)
 	app.WaitFor("id:ade-console", 5*time.Second)
 	return app, d, st
@@ -476,7 +476,7 @@ func NarrowWindow(t *testing.T) {
 	openDemo(t, app, d)
 	app.Press("id:explorer-file-main.go")
 	app.WaitFor("id:workbench-tools >> id:tab-editor", 5*time.Second)
-	app.Resize(desktop.WindowLimits.MinWidth, 700)
+	app.Resize(desktop.ADE.Limits.MinWidth, 700)
 	app.Settle()
 	app.Screenshot("workbench/12-narrow")
 	if app.Exists("id:desktop-tool-rail") || !app.Exists("id:ws-new-tab") {

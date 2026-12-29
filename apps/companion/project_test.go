@@ -3,9 +3,7 @@
 package main
 
 import (
-	"bytes"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -48,21 +46,5 @@ func TestProjectMatchesTheDesktop(t *testing.T) {
 	}
 	if phone.Version == "" || strings.Count(phone.Version, ".") != 2 || listing.AppStore.Version != phone.Version {
 		t.Errorf("nsgo.yaml has version %q and store/listing.yaml %q, want the same three numbers", phone.Version, listing.AppStore.Version)
-	}
-
-	// NSGo ships the resources beside each project and follows no link out of it, so the sounds of the notifications are here twice.
-	sounds, err := filepath.Glob("../ade/resources/sounds/*.wav")
-	if err != nil || len(sounds) == 0 {
-		t.Fatalf("no sounds: %v", err)
-	}
-	for _, path := range sounds {
-		want, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := os.ReadFile(filepath.Join("resources", "sounds", filepath.Base(path)))
-		if err != nil || !bytes.Equal(got, want) {
-			t.Errorf("the phone's %s is not the desktop's: %v", filepath.Base(path), err)
-		}
 	}
 }

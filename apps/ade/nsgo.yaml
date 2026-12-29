@@ -30,6 +30,8 @@ build:
   output: dist
   targets: [macos_arm64, linux_x64, linux_arm64, web]
 
+resources: [../resources]
+
 i18n:
   dir: ../locales
   source: en

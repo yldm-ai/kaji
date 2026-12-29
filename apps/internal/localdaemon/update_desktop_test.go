@@ -733,7 +733,7 @@ func TestEndingALateDaemon(t *testing.T) {
 		t.Cleanup(func() { _, _ = control.Stop(home, control.StopOptions{Timeout: 3 * time.Second, Force: true}) })
 		_, err := Launch(LaunchOptions{Home: home, Listen: "127.0.0.1:0", StartTimeout: time.Second})
 		var late *control.LateError
-		end := LateDaemon(err, home, false)
+		end := LateDaemon(err, home, "")
 		if !errors.As(err, &late) || end == nil {
 			t.Fatalf("a slow daemon gives %v", err)
 		}
@@ -750,7 +750,7 @@ func TestEndingALateDaemon(t *testing.T) {
 		}
 		late.End()
 	}
-	if LateDaemon(control.ErrGivenUp, "", false) != nil {
+	if LateDaemon(control.ErrGivenUp, "", "") != nil {
 		t.Error("a start that was given up names a daemon")
 	}
 }
