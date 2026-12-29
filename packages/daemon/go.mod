@@ -28,7 +28,6 @@ require (
 	github.com/chainguard-dev/git-urls v1.0.2
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/cli/go-gh/v2 v2.17.1
-	github.com/cloudflare/ahocorasick v0.0.0-20240916140611-054963ec9396
 	github.com/coder/websocket v1.8.17
 	github.com/coreos/go-systemd/v22 v22.8.0
 	github.com/creack/pty v1.1.25-0.20260601142114-9246436fffe8

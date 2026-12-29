@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -257,5 +258,24 @@ func TestRefusedNameIsNotRepeated(t *testing.T) {
 	err := ValidateSet(protocol.SecretSetRequest{Scope: protocol.SecretScopeDaemon, Name: "TOKEN=s3cr3t-value", Value: "a long value"})
 	if err == nil || strings.Contains(err.Error(), "s3cr3t") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+// An SSH key or a kubeconfig is a secret of some kilobytes, and the daemon keeps a redactor for every workspace that uses one.
+func TestRedactorOfTheLongestSecretStaysSmall(t *testing.T) {
+	b := make([]byte, protocol.MaxSecretValueBytes)
+	for i := range b {
+		b[i] = byte('!' + (i*i/7+i)%90)
+	}
+	long := string(b)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	r := NewRedactor(map[string]string{"KUBECONFIG": long})
+	runtime.ReadMemStats(&after)
+	if used := after.TotalAlloc - before.TotalAlloc; used > 32<<20 {
+		t.Fatalf("a redactor of one secret took %d MB", used>>20)
+	}
+	if got := r.Redact("a " + long + " b"); got != "a "+protocol.RedactedMarker("KUBECONFIG")+" b" {
+		t.Fatalf("redacted text = %.80q", got)
 	}
 }
