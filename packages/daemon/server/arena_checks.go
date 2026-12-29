@@ -184,6 +184,8 @@ func (c *arenaChecks) start(workspaceID string) {
 		}
 		started := time.Now()
 		code, output := schedule.RunCheck(ctx, ws.ArenaCheck.Command, ws.Cwd, c.d.workspaceProcessEnv(ws.ID, ws.Cwd), arenaCheckTimeout, arenaCheckOutput)
+		// The command has the workspace's secrets, and its output goes to every client.
+		output = c.d.secretRedactor(ws.ID).Redact(output)
 		if ctx.Err() != nil {
 			return
 		}
