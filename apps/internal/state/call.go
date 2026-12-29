@@ -292,7 +292,7 @@ func (c *CallState) follow(ev protocol.SessionStreamEvent) {
 		}
 		if reply && (c.reader.seq == 0 || c.reader.seq == row.Sequence) {
 			c.reader.seq, c.reader.text = row.Sequence, row.Item.Text
-			c.say(false)
+			c.say(!row.Item.Streaming)
 		}
 	}
 	switch ev.Type {
@@ -325,6 +325,10 @@ type CallSound interface {
 }
 
 func (c *CallState) openSound(cfg voice.Config) (CallSound, error) {
+	// iOS voice chat defaults to the receiver even when the call's speaker button is on.
+	if c.app.Scope.Env().OS() == core.OSIOS {
+		cfg.Route = voice.RouteSpeaker
+	}
 	if open := c.app.opts.OpenCallSound; open != nil {
 		return open(cfg)
 	}
@@ -407,7 +411,7 @@ func (l *callLine) open() {
 	}
 	f := sound.Format()
 	l.sound, l.rate, l.channels, l.echo = sound, f.SampleRate, f.Channels, !f.Processing.EchoCancellation
-	go l.voice.run(l.done)
+	go l.voice.run(l.ctx)
 	go l.listen()
 	if err := sound.Start(); err != nil {
 		l.fail(err)
@@ -609,12 +613,12 @@ func (l *callLine) converse(utterance <-chan []int16) error {
 	return err
 }
 
-func (l *callLine) synthesize(text string) ([]float32, error) {
+func (l *callLine) synthesize(parent context.Context, text string) ([]float32, error) {
 	cl := l.state.app.Client()
 	if cl == nil {
 		return nil, l.offline
 	}
-	ctx, cancel := context.WithTimeout(l.ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 	res, err := cl.SpeechSynthesize(ctx, protocol.SpeechSynthesizeRequest{Text: text, Site: protocol.SpeechSiteCall})
 	if err != nil {

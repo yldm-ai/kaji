@@ -14,7 +14,9 @@ A call is a cascade around the existing session, not a second agent. `state.Call
 - The daemon takes the credential from `everyapi auth credential` on its own computer, keeps it for five minutes, and asks again after a 401 or 403. The key never reaches the app.
 - `Spoken` is stored with a queued message. `spokenPrompt` adds a `<kaji-voice-call>` note for the agent only, which asks for short sentences without markup; the conversation shows the user's words alone.
 - What of a reply is spoken is decided by `chatview.SpokenSentences`, as for [reading a reply aloud](2026-12-26-read-aloud-where-you-are.md): code blocks, pictures and addresses are left out. A call refuses to read a reply aloud, which its microphone would take for the user's words.
-- Beginning to speak drops everything of the reply that is not played yet, speech that is still being synthesized included.
+- A complete message can be spoken before the turn ends. While text is growing, an explicit question mark, exclamation mark or CJK full stop can release the first sentence. The pause the reader adds to an unfinished line cannot. A dot can still become part of a file name or number.
+- With no audio buffered, the first sentence goes to synthesis alone. Once it can play, the next request can group several sentences. Interrupting a reply cancels the client's wait for the old synthesis so that the next answer can start.
+- On iOS, the call opens with the loudspeaker selected. The default voice chat route can play through the receiver even when the speaker button shows that sound is on.
 - The app shows the call button only when the host announces the feature `VoiceCall`. An older daemon would treat the unknown site as dictation and use another provider.
 - The call belongs to the app, not to the screen: it goes on while the user looks at another session, and ends with its session or its host.
 
@@ -32,6 +34,6 @@ A call is a cascade around the existing session, not a second agent. `state.Call
 - Every agent that Kaji runs can be called, with its tools, permissions and history, and the call is an ordinary part of the conversation afterwards.
 - An answer comes as fast as the agent writes its first sentence, about a second of synthesis on top. A coding agent that thinks first is slower than a speech-to-speech model.
 - Agents that cannot take a message during a turn are interrupted for it, as with any steered message.
-- Turns are found by loudness: 700 ms of quiet end an utterance, and a loud room can begin one. Names may be misspelled, which the note tells the agent.
+- A pause of 560 ms ends an utterance. Half a second to take a breath still belongs to it. A loud room can begin an utterance. Names may be misspelled, which the note tells the agent.
 - A device without echo cancellation needs a louder voice to talk over the agent.
 - A call sends the user's speech and the agent's replies to EveryAPI and is charged to the account that is signed in on the daemon's computer.
