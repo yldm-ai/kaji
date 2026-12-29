@@ -80,6 +80,20 @@ func TestPass9StateParity(t *testing.T) {
 	if depth["p1"] != 0 || depth["c1"] != 1 || depth["c2"] != 1 || children["p1"] != 2 || children["c1"] != 1 {
 		t.Fatalf("nested depth=%v children=%v", depth, children)
 	}
+	// What a folded parent hides: all levels, but no pinned or archived workspace, no other project's, and no endless round in a cycle.
+	hides := func(id string) []string {
+		var ids []string
+		for _, w := range NestedUnder(append(slices.Clone(nested), protocol.Workspace{ID: "pin", ParentWorkspaceID: "p1", Pinned: true}, protocol.Workspace{ID: "gone", ParentWorkspaceID: "p1", Archived: true}, protocol.Workspace{ID: "far", ParentWorkspaceID: "p1", ProjectID: "other"}), id) {
+			ids = append(ids, w.ID)
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	for id, want := range map[string][]string{"p1": {"c1", "c2", "g1"}, "c1": {"g1"}, "g1": nil, "cycA": {"cycB"}, "nowhere": nil} {
+		if got := hides(id); !slices.Equal(got, want) {
+			t.Errorf("a folded %s hides %v, want %v", id, got, want)
+		}
+	}
 
 	// 4. compareConcat & GroupResourceUsage parity.
 	for _, pair := range [][4]string{

@@ -398,6 +398,7 @@ type SidebarIndex struct {
 	scope             *core.Scope
 	app               *state.AppState
 	Now               *core.Signal[time.Time]
+	filled            *core.Signal[int] // counts the changes of entries
 	byWS              map[string]int
 	entries           []wsSummaryEntry
 	summarySigs       map[string]*keyedSig[WsSessionSummary]
@@ -423,6 +424,7 @@ func NewSidebarIndex(cx *core.Scope, app *state.AppState, order func() []string,
 		scope:       cx,
 		app:         app,
 		Now:         now,
+		filled:      core.NewSignal(cx, 0),
 		summarySigs: make(map[string]*keyedSig[WsSessionSummary], 64),
 		curPicked:   make(map[string]struct{}),
 		nextPicked:  make(map[string]struct{}),
@@ -439,6 +441,7 @@ func NewSidebarIndex(cx *core.Scope, app *state.AppState, order func() []string,
 	cx.Effect(func() {
 		all := app.Sessions.Get()
 		idx.byWS, idx.entries = fillSessionIndex(all, idx.byWS, idx.entries)
+		idx.filled.Set(idx.filled.GetUntracked() + 1)
 		for wsID, entry := range idx.summarySigs {
 			next := defaultWSSessionSummary
 			if i, ok := idx.byWS[wsID]; ok {
