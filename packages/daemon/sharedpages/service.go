@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -59,7 +60,7 @@ func (s *Service) server() (server, error) {
 	}
 	var srv server
 	if ok {
-		if err := json.Unmarshal([]byte(text), &srv); err != nil {
+		if err := jsonv2.Unmarshal([]byte(text), &srv, sharedPagesJSONOpts); err != nil {
 			return server{}, err
 		}
 	}
@@ -113,7 +114,7 @@ func (s *Service) SetServer(ctx context.Context, req protocol.SharedPageServerRe
 		err = s.vault.DeleteInternal(serverKey)
 	} else {
 		var b []byte
-		if b, err = json.Marshal(next); err == nil {
+		if b, err = jsonv2.Marshal(next, sharedPagesJSONOpts); err == nil {
 			err = s.vault.SetInternal(serverKey, string(b))
 		}
 	}
@@ -319,7 +320,7 @@ func passcodeJSON(passcode string) (json.RawMessage, error) {
 	if n := len(utf16.Encode([]rune(passcode))); n < protocol.MinSharedPagePasscode || n > 128 {
 		return nil, invalid("a passcode has 8 to 128 letters")
 	}
-	return json.Marshal(passcode)
+	return jsonv2.Marshal(passcode, sharedPagesJSONOpts)
 }
 
 func invalid(message string) error {

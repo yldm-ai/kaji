@@ -4,13 +4,24 @@ package devices
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+var (
+	devicesJSONOpts    = jsonv1.DefaultOptionsV1()
+	installedSimStates = map[string]string{
+		"Shutdown":      protocol.RemoteSimulatorOff,
+		"Booting":       protocol.RemoteSimulatorStarting,
+		"Booted":        protocol.RemoteSimulatorOn,
+		"Shutting Down": protocol.RemoteSimulatorStopping,
+	}
 )
 
 // iosMaker starts and shuts down simulators with simctl, which opens no window: Simulator.app only shows what runs anyway.
@@ -29,19 +40,19 @@ func parseInstalledSims(out []byte) []installed {
 	var listed struct {
 		Devices map[string][]bootedSim `json:"devices"`
 	}
-	if json.Unmarshal(out, &listed) != nil {
+	if jsonv2.Unmarshal(out, &listed, devicesJSONOpts) != nil {
 		return nil
 	}
-	states := map[string]string{"Shutdown": protocol.RemoteSimulatorOff, "Booting": protocol.RemoteSimulatorStarting, "Booted": protocol.RemoteSimulatorOn, "Shutting Down": protocol.RemoteSimulatorStopping}
 	var sims []installed
 	for runtime, list := range listed.Devices {
 		_, version, ok := strings.Cut(runtime, ".iOS-")
 		if !ok {
 			continue
 		}
+		system := "iOS " + strings.ReplaceAll(version, "-", ".")
 		for _, d := range list {
-			if state, ok := states[d.State]; ok {
-				sims = append(sims, installed{id: d.UDID, name: d.Name, system: "iOS " + strings.ReplaceAll(version, "-", "."), state: state, key: "ios:" + d.UDID})
+			if state, ok := installedSimStates[d.State]; ok {
+				sims = append(sims, installed{id: d.UDID, name: d.Name, system: system, state: state, key: "ios:" + d.UDID})
 			}
 		}
 	}

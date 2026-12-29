@@ -7,6 +7,7 @@ package iossim
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -17,10 +18,24 @@ import (
 	"sync"
 
 	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 	jsonv1 "github.com/go-json-experiment/json/v1"
 )
 
 var opJSONOpts = jsonv1.DefaultOptionsV1()
+
+type pooledOpEncoder struct {
+	buf bytes.Buffer
+	enc jsontext.Encoder
+}
+
+var opEncoderPool = sync.Pool{
+	New: func() any {
+		pe := &pooledOpEncoder{}
+		pe.buf.Grow(128)
+		return pe
+	},
+}
 
 // Kinds of Op.
 const (
@@ -121,12 +136,22 @@ func writePictureAnswer(w io.Writer, pic *image.RGBA) error {
 
 // Call sends op over rw and reads its answer; the picture is nil for all but OpCapture.
 func Call(w io.Writer, r *bufio.Reader, op Op) (*image.RGBA, error) {
-	line, err := jsonv2.Marshal(op, opJSONOpts)
-	if err != nil {
+	pe := opEncoderPool.Get().(*pooledOpEncoder)
+	pe.buf.Reset()
+	pe.enc.Reset(&pe.buf, opJSONOpts)
+	if err := jsonv2.MarshalEncode(&pe.enc, op, opJSONOpts); err != nil {
+		opEncoderPool.Put(pe)
 		return nil, err
 	}
-	if _, err := w.Write(append(line, '\n')); err != nil {
-		return nil, err
+	if pe.buf.Len() == 0 || pe.buf.Bytes()[pe.buf.Len()-1] != '\n' {
+		pe.buf.WriteByte('\n')
+	}
+	_, werr := w.Write(pe.buf.Bytes())
+	if pe.buf.Cap() <= 4096 {
+		opEncoderPool.Put(pe)
+	}
+	if werr != nil {
+		return nil, werr
 	}
 	var head [5]byte
 	if _, err := io.ReadFull(r, head[:]); err != nil {
@@ -200,9 +225,15 @@ type screen interface {
 // serve answers operations until in ends.
 func serve(in io.Reader, out io.Writer, s screen) error {
 	lines := bufio.NewScanner(in)
+	var (
+		br  bytes.Reader
+		dec jsontext.Decoder
+	)
 	for lines.Scan() {
 		var op Op
-		err := jsonv2.Unmarshal(lines.Bytes(), &op, opJSONOpts)
+		br.Reset(lines.Bytes())
+		dec.Reset(&br, opJSONOpts)
+		err := jsonv2.UnmarshalDecode(&dec, &op, opJSONOpts)
 		var pic *image.RGBA
 		if err == nil {
 			pic, err = s.do(op)

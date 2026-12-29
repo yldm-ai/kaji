@@ -359,10 +359,27 @@ func writePlainNode(b *strings.Builder, n ast.Node, src []byte) {
 
 // asMarkdown is text for a service that takes Markdown, with each line on a line of its own, and false when text has no formatting or something that the service would not show as it is meant. Pictures, HTML and links that are no web address are never sent as formatting: they would let an answer load a picture, call a person or put words into the mouth of whoever presses them.
 func asMarkdown(answer string, shows func(n ast.Node, src []byte) bool) (string, bool) {
+	md, _, _, ok := asMarkdownDoc(answer, shows)
+	return md, ok
+}
+
+// asMarkdownWithTitle formats answer as Markdown and extracts its firstWords title from the same parsed AST, avoiding a second goldmark parse.
+func asMarkdownWithTitle(answer string, shows func(n ast.Node, src []byte) bool, titleLimit int) (string, string, bool) {
+	md, doc, src, ok := asMarkdownDoc(answer, shows)
+	if !ok {
+		return "", "", false
+	}
+	return md, firstWordsFromDoc(doc, src, titleLimit), true
+}
+
+func asMarkdownDoc(answer string, shows func(n ast.Node, src []byte) bool) (string, ast.Node, []byte, bool) {
+	if !hasPossibleMarkdown(answer) {
+		return "", nil, nil, false
+	}
 	src := []byte(answer)
 	doc := markdown.Parse(text.NewReader(src))
 	if !formatted(doc) {
-		return "", false
+		return "", nil, nil, false
 	}
 	var b strings.Builder
 	last := 0
@@ -374,7 +391,11 @@ func asMarkdown(answer string, shows func(n ast.Node, src []byte) bool) (string,
 		switch n := n.(type) {
 		case *ast.Text:
 			if end := n.Segment.Stop; n.SoftLineBreak() && end >= last && end <= len(answer) {
-				b.WriteString(answer[last:end] + "  ")
+				if b.Cap() == 0 {
+					b.Grow(len(answer) + 16)
+				}
+				b.WriteString(answer[last:end])
+				b.WriteString("  ")
 				last = end
 			}
 		case *ast.Link:
@@ -391,9 +412,13 @@ func asMarkdown(answer string, shows func(n ast.Node, src []byte) bool) (string,
 		return ast.WalkContinue, nil
 	})
 	if err != nil {
-		return "", false
+		return "", nil, nil, false
 	}
-	return b.String() + answer[last:], true
+	if last == 0 {
+		return answer, doc, src, true
+	}
+	b.WriteString(answer[last:])
+	return b.String(), doc, src, true
 }
 
 var errNotShown = errors.New("not shown")
@@ -416,6 +441,10 @@ func dingtalkShows(n ast.Node, src []byte) bool {
 func firstWords(answer string, limit int) string {
 	src := []byte(answer)
 	doc := markdown.Parse(text.NewReader(src))
+	return firstWordsFromDoc(doc, src, limit)
+}
+
+func firstWordsFromDoc(doc ast.Node, src []byte, limit int) string {
 	for n := doc.FirstChild(); n != nil; n = n.NextSibling() {
 		if line := strings.Join(strings.Fields(plainText(n, src)), " "); line != "" {
 			return line[:unitsEnd(line, limit)]

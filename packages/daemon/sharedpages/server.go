@@ -15,8 +15,13 @@ import (
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+var sharedPagesJSONOpts = jsonv1.DefaultOptionsV1()
 
 const (
 	requestLimit = 90 * time.Second
@@ -81,13 +86,11 @@ func (s server) call(ctx context.Context, method, path string, in, out any) erro
 	var body io.Reader
 	if in != nil {
 		// A page is full of tags. Escaped for HTML each of their brackets takes six bytes, which made a large page more than the server takes.
-		var b bytes.Buffer
-		enc := json.NewEncoder(&b)
-		enc.SetEscapeHTML(false)
-		if err := enc.Encode(in); err != nil {
+		b, err := jsonv2.Marshal(in, sharedPagesJSONOpts, jsontext.EscapeForHTML(false))
+		if err != nil {
 			return err
 		}
-		body = bytes.NewReader(bytes.TrimSuffix(b.Bytes(), []byte("\n")))
+		body = bytes.NewReader(b)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, s.Address+path, body)
 	if err != nil {
@@ -113,7 +116,7 @@ func (s server) call(ctx context.Context, method, path string, in, out any) erro
 		return &protocol.SharedPageError{Code: protocol.SharedPageErrUnreachable, Message: fmt.Sprintf("the answer of the pages server %s broke off: %v", s.Address, err)}
 	}
 	if res.StatusCode/100 == 2 {
-		if json.Unmarshal(data, out) == nil {
+		if jsonv2.Unmarshal(data, out, sharedPagesJSONOpts) == nil {
 			return nil
 		}
 		return notAServer(s.Address)
@@ -124,7 +127,7 @@ func (s server) call(ctx context.Context, method, path string, in, out any) erro
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	switch json.Unmarshal(data, &failed); {
+	switch jsonv2.Unmarshal(data, &failed, sharedPagesJSONOpts); {
 	case failed.Error.Code == "" && res.StatusCode/100 == 5:
 		return &protocol.SharedPageError{Code: protocol.SharedPageErrUnreachable, Message: fmt.Sprintf("the pages server %s answered %s", s.Address, res.Status)}
 	case failed.Error.Code == "":

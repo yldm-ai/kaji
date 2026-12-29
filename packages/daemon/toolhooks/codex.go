@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -51,7 +52,9 @@ func CodexCommand(cli, when, file, sum string) string {
 func ServeCodex(ctx context.Context, when, file, sum string, in io.Reader, out, errOut io.Writer) int {
 	problem := func(text string) int {
 		// Codex passes this on as a warning and goes on.
-		_ = json.NewEncoder(out).Encode(map[string]string{"systemMessage": text})
+		_ = jsonv2.MarshalWrite(out, struct {
+			SystemMessage string `json:"systemMessage"`
+		}{SystemMessage: text}, hookJSONOpts)
 		return 0
 	}
 	unread := func(err error) int {
@@ -68,7 +71,7 @@ func ServeCodex(ctx context.Context, when, file, sum string, in io.Reader, out, 
 		err = fmt.Errorf("%s was changed", file)
 	}
 	if err == nil {
-		err = json.Unmarshal(raw, &session)
+		err = jsonv2.Unmarshal(raw, &session, hookJSONOpts)
 	}
 	if err != nil {
 		return unread(err)
@@ -80,7 +83,7 @@ func ServeCodex(ctx context.Context, when, file, sum string, in io.Reader, out, 
 		ID       string          `json:"tool_use_id"`
 		Response json.RawMessage `json:"tool_response"`
 	}
-	if err := json.NewDecoder(in).Decode(&call); err != nil {
+	if err := jsonv2.UnmarshalRead(in, &call, hookJSONOpts); err != nil {
 		return unread(err)
 	}
 	c := Call{SessionID: session.SessionID, Provider: session.Provider, Cwd: call.Cwd, Folder: session.Cwd, CallID: call.ID, Tool: call.Tool, Input: call.Input}
@@ -88,7 +91,7 @@ func ServeCodex(ctx context.Context, when, file, sum string, in io.Reader, out, 
 		files := patchedFiles(patch)
 		c.Input = map[string]any{"patch": patch, "files": files}
 	}
-	if json.Unmarshal(call.Response, &c.Output) != nil {
+	if jsonv2.Unmarshal(call.Response, &c.Output, hookJSONOpts) != nil {
 		c.Output = string(call.Response)
 	}
 	res := Run(ctx, session.Hooks, when, c)
@@ -103,13 +106,20 @@ func ServeCodex(ctx context.Context, when, file, sum string, in io.Reader, out, 
 	return 0
 }
 
+var patchFileHeaders = [...]string{"*** Add File: ", "*** Update File: ", "*** Move to: ", "*** Delete File: "}
+
 // patchedFiles returns the files that a patch of Codex names, in the shape of the edits of other agents.
 func patchedFiles(patch string) []any {
 	var out []any
 	for line := range strings.Lines(patch) {
-		for _, head := range []string{"*** Add File: ", "*** Update File: ", "*** Move to: ", "*** Delete File: "} {
-			if name, ok := strings.CutPrefix(strings.TrimRight(line, "\r\n"), head); ok {
+		if !strings.HasPrefix(line, "*** ") {
+			continue
+		}
+		trimmed := strings.TrimRight(line, "\r\n")
+		for _, head := range patchFileHeaders {
+			if name, ok := strings.CutPrefix(trimmed, head); ok {
 				out = append(out, map[string]any{"path": strings.TrimSpace(name)})
+				break
 			}
 		}
 	}

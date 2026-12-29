@@ -340,7 +340,7 @@ func (e *Error) dataText() string {
 		return ""
 	}
 	var text string
-	if json.Unmarshal(raw, &text) != nil {
+	if jsonv2.Unmarshal(raw, &text, lineMarshalOpts) != nil {
 		var buf bytes.Buffer
 		if json.Compact(&buf, raw) != nil {
 			return ""
@@ -380,9 +380,21 @@ func releaseLineEncoder(pe *pooledLineEncoder) {
 	}
 }
 
-var lineMarshalOpts = jsonv2.JoinOptions(
-	jsonv1.DefaultOptionsV1(),
-	jsontext.AllowDuplicateNames(true),
+var (
+	lineEncodeOpts = jsonv2.JoinOptions(
+		jsontext.AllowDuplicateNames(true),
+		jsontext.EscapeForHTML(true),
+		jsontext.EscapeForJS(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
+	wireDecodeOpts = jsonv2.JoinOptions(
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
+	lineMarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsontext.AllowDuplicateNames(true),
+	)
 )
 
 func encodeValue(enc *jsontext.Encoder, v any) error {
@@ -397,12 +409,7 @@ func encodeValue(enc *jsontext.Encoder, v any) error {
 
 func encodeRequest(pe *pooledLineEncoder, idNum uint64, hasID, stringID bool, method string, params any) error {
 	pe.buf.Reset()
-	pe.enc.Reset(&pe.buf,
-		jsontext.AllowDuplicateNames(true),
-		jsontext.EscapeForHTML(true),
-		jsontext.EscapeForJS(true),
-		jsontext.AllowInvalidUTF8(true),
-	)
+	pe.enc.Reset(&pe.buf, lineEncodeOpts)
 	if err := pe.enc.WriteToken(jsontext.BeginObject); err != nil {
 		return err
 	}
@@ -417,7 +424,11 @@ func encodeRequest(pe *pooledLineEncoder, idNum uint64, hasID, stringID bool, me
 			return err
 		}
 		if stringID {
-			if err := pe.enc.WriteToken(jsontext.String(strconv.FormatUint(idNum, 10))); err != nil {
+			var idBuf [24]byte
+			idBuf[0] = '"'
+			b := strconv.AppendUint(idBuf[:1], idNum, 10)
+			b = append(b, '"')
+			if err := pe.enc.WriteValue(b); err != nil {
 				return err
 			}
 		} else {
@@ -445,12 +456,7 @@ func encodeRequest(pe *pooledLineEncoder, idNum uint64, hasID, stringID bool, me
 
 func encodeResponse(pe *pooledLineEncoder, id jsonrpc2.ID, result any, rpcErr *jsonrpc2.Error) error {
 	pe.buf.Reset()
-	pe.enc.Reset(&pe.buf,
-		jsontext.AllowDuplicateNames(true),
-		jsontext.EscapeForHTML(true),
-		jsontext.EscapeForJS(true),
-		jsontext.AllowInvalidUTF8(true),
-	)
+	pe.enc.Reset(&pe.buf, lineEncodeOpts)
 	if err := pe.enc.WriteToken(jsontext.BeginObject); err != nil {
 		return err
 	}
@@ -588,6 +594,7 @@ func (a *readArena) allocNotif(method string, paramsRaw []byte, c *Conn) *Reques
 func (c *Conn) readLoop(br *bufio.Reader) {
 	var (
 		lineBuf []byte
+		wireBuf bytes.Buffer
 		dec     jsontext.Decoder
 		arena   readArena
 	)
@@ -599,7 +606,10 @@ func (c *Conn) readLoop(br *bufio.Reader) {
 	for {
 		line, err := readLine(br, &lineBuf)
 		if trimmed := trimASCIISpaceBytes(line); len(trimmed) > 0 {
-			c.dispatchLine(trimmed, &dec, &arena)
+			c.dispatchLine(trimmed, &wireBuf, &dec, &arena)
+			if wireBuf.Cap() > maxPooledLineBufCap {
+				wireBuf = bytes.Buffer{}
+			}
 		}
 		if err != nil {
 			c.mu.Lock()
@@ -630,11 +640,12 @@ type parsedWire struct {
 }
 
 func parseWireMessage(dec *jsontext.Decoder, data []byte, pw *parsedWire) error {
+	return parseWireMessageWithBuf(bytes.NewBuffer(data), dec, pw)
+}
+
+func parseWireMessageWithBuf(buf *bytes.Buffer, dec *jsontext.Decoder, pw *parsedWire) error {
 	*pw = parsedWire{}
-	dec.Reset(bytes.NewBuffer(data),
-		jsontext.AllowDuplicateNames(true),
-		jsontext.AllowInvalidUTF8(true),
-	)
+	dec.Reset(buf, wireDecodeOpts)
 	if dec.PeekKind() != '{' {
 		return errUnknownRPCMessage
 	}
@@ -668,7 +679,7 @@ func parseWireMessage(dec *jsontext.Decoder, data []byte, pw *parsedWire) error 
 				s := tok.String()
 				pw.idIsString = true
 				pw.idStr = s
-				if n, ok := parseUintBytes([]byte(s)); ok {
+				if n, err := strconv.ParseUint(s, 10, 64); err == nil {
 					pw.idHasNum = true
 					pw.idNum = n
 				}
@@ -743,7 +754,7 @@ func parseWireMessage(dec *jsontext.Decoder, data []byte, pw *parsedWire) error 
 	return nil
 }
 
-func (c *Conn) dispatchLine(trimmed []byte, dec *jsontext.Decoder, arena *readArena) {
+func (c *Conn) dispatchLine(trimmed []byte, wireBuf *bytes.Buffer, dec *jsontext.Decoder, arena *readArena) {
 	if trimmed[0] != '{' {
 		if c.opts.OnInvalidLine != nil {
 			c.opts.OnInvalidLine(bytes.Clone(trimmed), errUnknownRPCMessage)
@@ -751,8 +762,10 @@ func (c *Conn) dispatchLine(trimmed []byte, dec *jsontext.Decoder, arena *readAr
 		return
 	}
 
+	wireBuf.Reset()
+	wireBuf.Write(trimmed)
 	var pw parsedWire
-	if err := parseWireMessage(dec, trimmed, &pw); err != nil {
+	if err := parseWireMessageWithBuf(wireBuf, dec, &pw); err != nil {
 		if c.opts.OnInvalidLine != nil {
 			c.opts.OnInvalidLine(bytes.Clone(trimmed), err)
 		}
@@ -762,7 +775,7 @@ func (c *Conn) dispatchLine(trimmed []byte, dec *jsontext.Decoder, arena *readAr
 	var rpcErr *jsonrpc2.Error
 	if len(pw.errorRaw) > 0 && string(pw.errorRaw) != "null" {
 		var e jsonrpc2.Error
-		if err := json.Unmarshal(pw.errorRaw, &e); err != nil {
+		if err := jsonv2.Unmarshal(pw.errorRaw, &e, lineMarshalOpts); err != nil {
 			if c.opts.OnInvalidLine != nil {
 				c.opts.OnInvalidLine(bytes.Clone(trimmed), err)
 			}
