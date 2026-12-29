@@ -357,7 +357,7 @@ func WorkspacePreview(sessions []protocol.SessionSnapshot, wsID string) string {
 	return text
 }
 
-// FreezeLayout keeps rows where frozen had them while the sidebar holds its layout (FreezeReason), so rows do not jump under the pointer, the keyboard focus or a held mod (Cindy taskInboxPlacement freezeInboxLayout). Rows still show their fresh data; a row the user moved into the inbox's Snoozed or Done takes effect at once (Done at the top, Snoozed at the end); rows that are gone leave, and new rows wait until the freeze ends (PendingWhileFrozen counts them). Sections keep frozen's order, one only fresh has joins after the fresh section before it, and a section left without rows goes, except the inbox's Needs you, which always shows.
+// FreezeLayout keeps rows where frozen had them while the sidebar holds its layout (FreezeReason), so rows do not jump under the pointer, the keyboard focus or a held mod (Cindy taskInboxPlacement freezeInboxLayout). Rows still show their fresh data; a row the user moved into the inbox's Snoozed or Done takes effect at once (Done at the top, Snoozed at the end), and so does one the user gave another topic (after the row before it); rows that are gone leave, and new rows wait until the freeze ends (PendingWhileFrozen counts them). Sections keep frozen's order, one only fresh has joins after the fresh section before it, and a section left without rows goes, except the inbox's Needs you, which always shows.
 func FreezeLayout(fresh, frozen []SidebarSection) []SidebarSection {
 	totalFresh := 0
 	for i := range fresh {
@@ -393,7 +393,12 @@ func FreezeLayout(fresh, frozen []SidebarSection) []SidebarSection {
 		}
 	}
 	explicit := func(key string) bool { return key == "inbox:"+InboxSnoozed || key == "inbox:"+InboxDone }
+	// userTopic reports a row in a topic of the user's choice: nobody else puts one there or takes it out, so that it moved means that the user moved it.
+	userTopic := func(sec SidebarSection, w *protocol.Workspace) bool {
+		return sec.Kind == "topic" && w.TopicSource == protocol.TitleSourceUser
+	}
 	placed := make(map[string]struct{}, totalFresh)
+	left := map[string]struct{}{}
 	rows := make(map[string][]protocol.Workspace, secCap)
 	keys := make([]string, 0, secCap)
 	for i := range frozen {
@@ -406,7 +411,10 @@ func FreezeLayout(fresh, frozen []SidebarSection) []SidebarSection {
 		for j := range sec.Workspaces {
 			id := sec.Workspaces[j].ID
 			fm, ok := freshByID[id]
-			if !ok || (fm.secKey != sec.Key && explicit(fm.secKey)) {
+			if !ok || (fm.secKey != sec.Key && (explicit(fm.secKey) || userTopic(meta[fm.secKey], fm.ws))) {
+				if ok {
+					left[id] = struct{}{}
+				}
 				continue
 			}
 			dst = append(dst, *fm.ws)
@@ -428,6 +436,18 @@ func FreezeLayout(fresh, frozen []SidebarSection) []SidebarSection {
 	}
 	for i := range fresh {
 		sec := &fresh[i]
+		if sec.Kind == "topic" && len(left) > 0 {
+			at := 0
+			for j := range sec.Workspaces {
+				w := &sec.Workspaces[j]
+				if _, ok := left[w.ID]; ok {
+					rows[sec.Key] = slices.Insert(rows[sec.Key], at, *w)
+				}
+				if idx := slices.IndexFunc(rows[sec.Key], func(r protocol.Workspace) bool { return r.ID == w.ID }); idx >= 0 {
+					at = idx + 1
+				}
+			}
+		}
 		if !explicit(sec.Key) {
 			continue
 		}
