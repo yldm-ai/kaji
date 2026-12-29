@@ -57,7 +57,7 @@ func TestBrowserTabsComeBackAfterARestart(t *testing.T) {
 		if want := []string{user, session, narrow, remote}; !slices.Equal(ids, want) {
 			t.Fatalf("the tabs are %v, want %v", ids, want)
 		}
-		if tab, _ := b.Tab(user); tab.URL != "http://localhost:3000/orders" || tab.SourceURL != tab.URL || tab.Label() != "Orders" || tab.Loading {
+		if tab, _ := b.Tab(user); tab.URL != "http://localhost:3000/orders" || tab.SourceURL != tab.URL || tab.Label(s.Scope) != "Orders" || tab.Loading {
 			t.Errorf("the user's tab is %+v", tab)
 		}
 		if tab, _ := b.Tab(session); tab.URL != "https://example.com/docs" || !tab.BySession {

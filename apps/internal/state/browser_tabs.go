@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/browserauto"
+	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -50,15 +51,15 @@ type BrowserTab struct {
 }
 
 // Label is the tab's strip label: its title, else its host.
-func (t BrowserTab) Label() string {
+func (t BrowserTab) Label(cx *core.Scope) string {
 	if strings.TrimSpace(t.Title) != "" {
 		return t.Title
 	}
-	return BrowserURLLabel(t.URL)
+	return BrowserURLLabel(cx, t.URL)
 }
 
 // BrowserURLLabel shortens a URL for a tab strip.
-func BrowserURLLabel(rawURL string) string {
+func BrowserURLLabel(cx *core.Scope, rawURL string) string {
 	u, err := url.Parse(rawURL)
 	if err == nil && u.Host != "" {
 		return u.Host
@@ -67,7 +68,7 @@ func BrowserURLLabel(rawURL string) string {
 		return path.Base(u.Path)
 	}
 	if rawURL == "" || rawURL == "about:blank" {
-		return "New Tab"
+		return locales.BrowserNewTab(cx)
 	}
 	if r := []rune(rawURL); len(r) > 22 {
 		return string(r[:22]) + "…"

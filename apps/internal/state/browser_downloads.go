@@ -62,7 +62,7 @@ func (b *BrowserState) letsDownload(id string) bool {
 		b.given[id]++
 		cx := b.app.Scope
 		tab, _ := b.Tab(id)
-		b.app.Toasts.Show(ui.ToastContent{ID: "browser-files-" + id, Title: locales.BrowserDownloadsHeld(cx, BrowserURLLabel(tab.URL)), Action: locales.BrowserDownloadsAllow(cx),
+		b.app.Toasts.Show(ui.ToastContent{ID: "browser-files-" + id, Title: locales.BrowserDownloadsHeld(cx, BrowserURLLabel(cx, tab.URL)), Action: locales.BrowserDownloadsAllow(cx),
 			OnAction: func() { delete(b.given, id) },
 			// Turned down or gone, the next file asks again.
 			OnClose: func() {

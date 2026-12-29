@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func operatingReports(cx *core.Scope, game *state.StudioState, roomName func(string, int) string, open func(string)) core.Node {
+func operatingReports(cx *core.Scope, game *state.StudioState, roomName func(string, int) string, find func(string) protocol.BotItem, open func(string)) core.Node {
 	colors := ui.ColorsOf(cx)
 	lifetime := cx.Context()
 	page := core.NewSignal(cx, -1)
@@ -95,7 +95,7 @@ func operatingReports(cx *core.Scope, game *state.StudioState, roomName func(str
 		if report.Period == "morning" {
 			for _, f := range report.Minutes {
 				box.Children = append(box.Children, theme.Textf(func() string {
-					return roomName(f.Room, 0) + " · " + companydata.AgendaLabel(cx, f.Kind) + " · " + f.Title
+					return companydata.FindingRoom(cx, f, find, roomName) + " · " + companydata.AgendaLabel(cx, f.Kind) + " · " + f.Title
 				}, 13, ui.Regular, colors.Muted))
 			}
 		}

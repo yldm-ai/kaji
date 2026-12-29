@@ -40,6 +40,16 @@ func AgendaLabel(cx *core.Scope, kind string) string {
 	}
 }
 
+// FindingRoom names the room a finding came from as the floor of its mission does. What the scan of a project found is of the ground floor.
+func FindingRoom(cx *core.Scope, f protocol.StudioFinding, find func(string) protocol.BotItem, roomName func(string, int) string) string {
+	level := 0
+	// A mission stays on its floor, so a change of the others does not build the list again.
+	if m := core.Untracked(cx, func() protocol.BotItem { return find(f.ItemID) }).Studio; m != nil {
+		level = m.Level
+	}
+	return roomName(f.Room, level)
+}
+
 // OperationsRooms are the departments with a budget of their own.
 var OperationsRooms = []string{"product", "design", "engineering", "launch", "ops", "support", "data", "marketing", "meeting", "security"}
 
