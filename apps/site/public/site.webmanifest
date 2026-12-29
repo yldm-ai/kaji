@@ -4,8 +4,8 @@
   "description": "Run all your coding agents together.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#04112b",
-  "theme_color": "#04112b",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "icons": [
     {
       "src": "/favicon.svg",

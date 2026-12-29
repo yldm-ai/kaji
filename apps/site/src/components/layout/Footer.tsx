@@ -7,9 +7,9 @@ export function Footer() {
   const { t } = useSite();
   const link = "inline-flex min-h-9 items-center text-moon hover:text-white hover:underline underline-offset-4";
   return (
-    <footer className="bg-night-950 text-white">
-      <div className="wrap grid gap-10 border-t border-white/10 py-14 sm:grid-cols-[1fr_auto_auto] sm:gap-20">
-        <p className="flex items-center gap-2 self-start font-display text-xl font-semibold tracking-tight">
+    <footer className="bg-night text-white">
+      <div className="wrap grid gap-10 py-14 sm:grid-cols-[1fr_auto_auto] sm:gap-20">
+        <p className="flex items-center gap-2 self-start text-xl font-semibold tracking-tight">
           <KajiMark className="h-7 w-7" />
           Kaji
         </p>

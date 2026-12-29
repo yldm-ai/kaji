@@ -49,12 +49,12 @@ export function LanguageMenu() {
     >
       <summary
         aria-label={`${t.nav.language}: ${locale.name}`}
-        className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-full px-3 text-[0.9375rem] font-medium text-moon transition-colors hover:bg-white/10 hover:text-white [&::-webkit-details-marker]:hidden"
+        className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg px-3 text-[0.9375rem] font-medium text-ink-soft transition-colors hover:text-ink [&::-webkit-details-marker]:hidden"
       >
         <GlobeIcon className="size-[1.125rem]" />
         <span className="hidden sm:inline">{locale.name}</span>
       </summary>
-      <ul className="absolute right-0 z-20 mt-2 w-44 rounded-2xl bg-white p-1.5 text-ink shadow-day">
+      <ul className="absolute right-0 z-20 mt-2 w-44 rounded-xl bg-white p-1.5 text-ink shadow-menu">
         {LOCALES.map((item) => (
           <li key={item.code}>
             <Link
@@ -67,10 +67,10 @@ export function LanguageMenu() {
                 menu.current.open = false;
                 menu.current.querySelector("summary")?.focus();
               }}
-              className="flex min-h-10 items-center justify-between rounded-xl px-3 text-[0.9375rem] font-medium hover:bg-ice"
+              className="flex min-h-10 items-center justify-between rounded-lg px-3 text-[0.9375rem] font-medium hover:bg-mist"
             >
               {item.name}
-              {item.code === locale.code ? <CheckIcon className="size-4 text-royal" /> : null}
+              {item.code === locale.code ? <CheckIcon className="size-4 text-blue" /> : null}
             </Link>
           </li>
         ))}

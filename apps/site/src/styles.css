@@ -1,36 +1,31 @@
 @import "tailwindcss";
-@import "@fontsource-variable/outfit";
 @import "@fontsource-variable/figtree";
 
 @theme {
   --font-cjk:
     "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Noto Sans CJK SC", "Noto Sans SC", system-ui, sans-serif;
   --font-sans: "Figtree Variable", var(--font-cjk);
-  --font-display: "Outfit Variable", var(--font-cjk);
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 
-  --color-night-950: #04112b;
-  --color-night-700: #123a86;
-  --color-royal: #0540ad;
-  --color-royal-deep: #04338c;
-  --color-azure: #2c88f7;
-  --color-pale: #d0e6fe;
-  --color-ice: #ebf3fe;
-  --color-frost: #f3f8fe;
-  --color-ink: #002253;
-  --color-ink-soft: #44587a;
-  --color-line: #d5e2f3;
-  --color-star: #ffd88a;
-  --color-moon: #c9d8f0;
+  --color-ink: #14171d;
+  --color-ink-soft: #545c6a;
+  --color-line: #dce1ea;
+  --color-mist: #f4f6fa;
+  --color-tray: #dfe8fd;
+  --color-sky: #86aeff;
+  --color-blue: #2456d6;
+  --color-blue-deep: #1a43ad;
+  --color-night: #12151b;
+  --color-moon: #b3bbc9;
 
-  --shadow-frame: 0 30px 60px -20px rgb(0 24 74 / 0.45), 0 0 0 1px rgb(160 196 255 / 0.18);
-  --shadow-day: 0 24px 48px -20px rgb(0 34 83 / 0.28), 0 0 0 1px rgb(0 34 83 / 0.08);
+  --shadow-window: 0 24px 48px -24px rgb(18 32 74 / 0.5);
+  --shadow-menu: 0 12px 32px -12px rgb(18 32 74 / 0.3), 0 0 0 1px rgb(20 23 29 / 0.08);
 }
 
 @layer base {
   html {
     color-scheme: light;
-    background-color: var(--color-night-950);
+    background-color: #fff;
     scroll-behavior: smooth;
     scroll-padding-top: 5rem;
   }
@@ -48,8 +43,7 @@
   }
 
   :where(h1, h2, h3) {
-    font-family: var(--font-display);
-    letter-spacing: -0.02em;
+    letter-spacing: -0.03em;
     text-wrap: balance;
   }
 
@@ -73,7 +67,7 @@
   }
 
   :focus-visible {
-    outline: 3px solid var(--color-azure);
+    outline: 3px solid var(--color-blue);
     outline-offset: 3px;
   }
 
@@ -94,36 +88,13 @@
   }
 }
 
-/* Small tiles of dots repeated at different sizes read as an uneven star field without an image request. */
-@utility stars {
-  background-image:
-    radial-gradient(1.2px 1.2px at 32px 48px, #fff, transparent),
-    radial-gradient(1px 1px at 128px 156px, #cfe1ff, transparent),
-    radial-gradient(1.4px 1.4px at 212px 88px, #ffe6b0, transparent),
-    radial-gradient(1px 1px at 88px 232px, #fff, transparent),
-    radial-gradient(1px 1px at 290px 190px, #cfe1ff, transparent);
-  background-size:
-    317px 281px,
-    251px 307px,
-    419px 383px,
-    283px 349px,
-    367px 263px;
-}
-
-/* Keeps the compass away from the words that are set in front of it. */
-@utility clear-of-text {
-  mask-image: radial-gradient(ellipse 40rem 21rem at 50% 15rem, transparent 55%, #000 100%);
-}
-
-@keyframes compass-turn {
-  to {
-    transform: rotate(360deg);
+/* Follows the width, so that the eight characters up to the first break of the Japanese headline stay on one line. */
+@utility page-title {
+  font-size: clamp(2.125rem, 10.6vw, 4.5rem);
+  line-height: 1.06;
+  @media (width >= 64rem) {
+    font-size: clamp(4rem, 6vw, 5rem);
   }
-}
-
-@utility compass-turn {
-  transform-origin: center;
-  animation: compass-turn 240s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -26,7 +26,7 @@ export const Command = memo(function Command({ command, className = "" }: Comman
 
   return (
     <div
-      className={`flex min-w-0 items-center gap-2 rounded-2xl py-1 pr-1 pl-4 bg-frost ring-1 ring-line ring-inset ${className}`}
+      className={`flex min-w-0 items-center gap-2 rounded-lg py-1 pr-1 pl-4 bg-mist ring-1 ring-line ring-inset ${className}`}
     >
       <code
         tabIndex={0}
@@ -39,7 +39,7 @@ export const Command = memo(function Command({ command, className = "" }: Comman
         onClick={copy}
         aria-label={copied ? t.common.copied : t.common.copy}
         title={copied ? t.common.copied : t.common.copy}
-        className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-xl transition-colors hover:bg-pale"
+        className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-md transition-colors hover:bg-tray"
       >
         {copied ? <CheckIcon className="size-4" /> : <CopyIcon className="size-4" />}
       </button>

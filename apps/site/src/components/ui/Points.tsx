@@ -1,11 +1,8 @@
-import { CheckIcon } from "./icons";
-
 export function Points({ items }: { items: readonly string[] }) {
   return (
-    <ul className="mt-7 grid gap-3.5">
+    <ul className="mt-6 border-b border-line">
       {items.map((item) => (
-        <li key={item} className="flex gap-3 leading-relaxed">
-          <CheckIcon className="mt-1 size-[1.125rem] text-azure" />
+        <li key={item} className="border-t border-line py-3 leading-relaxed">
           {item}
         </li>
       ))}

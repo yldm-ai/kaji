@@ -15,7 +15,7 @@ function Mark({ value }: { value: boolean }) {
   const { t } = useSite();
   return value ? (
     <>
-      <CheckIcon className="size-5 text-royal" />
+      <CheckIcon className="size-5 text-blue" />
       <span className="sr-only">{t.agents.yes}</span>
     </>
   ) : (
@@ -44,7 +44,7 @@ function OptionalAgents({ agents }: { agents: OptionalAgent[] }) {
       {agents.map((agent) => (
         <li
           key={agent.id}
-          className="flex min-h-11 items-center gap-2.5 rounded-full bg-white px-4 font-medium ring-1 ring-line ring-inset"
+          className="flex min-h-11 items-center gap-2.5 rounded-lg bg-white px-4 font-medium ring-1 ring-line ring-inset"
         >
           {agent.mark ? <BrandMark id={agent.mark} className="size-5" /> : null}
           {agent.name}
@@ -79,7 +79,7 @@ export function AgentsPage() {
   return (
     <>
       <PageHeader title={t.agents.title}>
-        <p className="text-lg leading-relaxed text-moon sm:text-xl">{t.agents.lead}</p>
+        <p className="text-lg leading-relaxed text-ink-soft sm:text-xl">{t.agents.lead}</p>
       </PageHeader>
 
       <section className="bg-white py-16 sm:py-20">
@@ -89,7 +89,7 @@ export function AgentsPage() {
 
           <table className="mt-8 hidden w-full border-collapse text-left lg:table">
             <thead>
-              <tr className="border-b-2 border-ink/20 align-bottom text-[0.9375rem]">
+              <tr className="border-b border-ink align-bottom text-[0.9375rem]">
                 <th scope="col" className="py-3 pr-4 font-semibold">
                   {t.agents.columns.agent}
                 </th>
@@ -118,7 +118,7 @@ export function AgentsPage() {
 
           <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:hidden">
             {BUILT_IN_AGENTS.map((agent) => (
-              <li key={agent.id} className="rounded-2xl p-5 ring-1 ring-line ring-inset">
+              <li key={agent.id} className="rounded-xl p-5 ring-1 ring-line ring-inset">
                 <h3 className="font-sans text-lg tracking-normal">
                   <AgentName agent={agent} />
                 </h3>
@@ -139,7 +139,7 @@ export function AgentsPage() {
         </div>
       </section>
 
-      <section className="bg-ice py-16 sm:py-20">
+      <section className="bg-mist py-16 sm:py-20">
         <div className="wrap grid gap-14">
           <div>
             <h2 className="text-3xl font-semibold">{t.agents.plugins}</h2>

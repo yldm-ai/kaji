@@ -16,7 +16,7 @@ import {
 import { PlatformMark } from "../brand/PlatformMarks";
 import { PageHeader } from "../layout/PageHeader";
 import { useSite } from "../layout/SiteContext";
-import { pill } from "../ui/Button";
+import { button } from "../ui/Button";
 import { Command } from "../ui/Command";
 import { usePlatform } from "./usePlatform";
 
@@ -65,7 +65,7 @@ function Files({ product, platform }: { product: Product; platform: Platform }) 
           <a
             key={format}
             href={file?.browser_download_url ?? page}
-            className={`${pill(product === "kaji" && platform === "macos" ? "royal" : "ghost-day")} w-full`}
+            className={`${button(product === "kaji" && platform === "macos" ? "primary" : "quiet")} w-full`}
           >
             {t.download.formats[format]}
             <span className="text-[0.9375rem] font-normal tabular-nums opacity-80">
@@ -86,10 +86,10 @@ export function DownloadPage() {
   return (
     <>
       <PageHeader title={t.download.title}>
-        <p className="min-h-14 text-lg text-moon" aria-live="polite">
+        <p className="min-h-14 text-lg text-ink-soft" aria-live="polite">
           {release ? (
             <>
-              <a href={RELEASES_URL} className="font-semibold text-white underline-offset-4 hover:underline">
+              <a href={RELEASES_URL} className="font-semibold text-ink underline-offset-4 hover:underline">
                 {t.download.latest.replace("{version}", release.tag_name.replace(/^v/, ""))}
               </a>
               {release.published_at ? (
@@ -104,21 +104,21 @@ export function DownloadPage() {
         </p>
       </PageHeader>
 
-      <section className="bg-linear-to-b from-pale to-white pb-20">
-        <ul className="wrap relative -mt-14 grid gap-5 lg:grid-cols-2">
+      <section className="pt-12 pb-20 sm:pt-16">
+        <ul className="wrap grid gap-5 lg:grid-cols-2">
           {PLATFORMS.map((platform) => {
             const text = t.download[platform];
             const mine = platform === current;
             return (
               <li
                 key={platform}
-                className={`flex flex-col rounded-2xl bg-white p-7 shadow-day ${mine ? "outline-3 outline-azure" : ""}`}
+                className={`flex flex-col rounded-xl p-6 ring-inset sm:p-7 ${mine ? "ring-2 ring-blue" : "ring-1 ring-line"}`}
               >
                 <div className="flex items-center gap-3">
                   <PlatformMark id={platform} className="size-7" />
                   <h2 className="text-2xl font-semibold">{text.name}</h2>
                   {mine ? (
-                    <span className="ml-auto rounded-full bg-ice px-3 py-1 text-sm font-semibold text-royal">
+                    <span className="ml-auto rounded-md bg-tray px-2.5 py-1 text-sm font-semibold text-blue-deep">
                       {t.download.forYou}
                     </span>
                   ) : null}
@@ -165,7 +165,7 @@ export function DownloadPage() {
             <ul className="mt-5 flex flex-wrap gap-2.5">
               {CLI_FILES.map((file) => (
                 <li key={file.url}>
-                  <a href={file.url} className={pill("ghost-day", "md")}>
+                  <a href={file.url} className={button("quiet", "md")}>
                     <PlatformMark id={file.platform} className="size-4" />
                     {file.name}
                   </a>

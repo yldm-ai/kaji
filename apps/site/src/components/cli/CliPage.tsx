@@ -2,7 +2,7 @@ import { useDeferredValue, useId, useMemo, useRef, useState } from "react";
 import { CLI_GROUPS } from "../../data/cli";
 import { PageHeader } from "../layout/PageHeader";
 import { useSite } from "../layout/SiteContext";
-import { pill } from "../ui/Button";
+import { button } from "../ui/Button";
 import { Command } from "../ui/Command";
 import { SearchIcon } from "../ui/icons";
 
@@ -51,7 +51,7 @@ export function CliPage() {
   return (
     <>
       <PageHeader title={t.cli.title}>
-        <p className="text-lg leading-relaxed text-moon sm:text-xl">{t.cli.lead}</p>
+        <p className="text-lg leading-relaxed text-ink-soft sm:text-xl">{t.cli.lead}</p>
       </PageHeader>
 
       <div className="bg-white">
@@ -62,7 +62,7 @@ export function CliPage() {
                 <li key={group.id}>
                   <a
                     href={`#${group.id}`}
-                    className="flex min-h-10 items-center rounded-full px-4 font-medium text-ink-soft hover:bg-ice hover:text-ink"
+                    className="flex min-h-10 items-center rounded-lg px-3 font-medium text-ink-soft hover:bg-mist hover:text-ink"
                   >
                     {t.cli.groups[group.id]}
                   </a>
@@ -72,7 +72,7 @@ export function CliPage() {
           </nav>
 
           <div className="min-w-0">
-            <div className="relative -mt-8 flex items-center rounded-2xl bg-white shadow-day focus-within:outline-3 focus-within:outline-azure">
+            <div className="mt-12 flex items-center rounded-lg ring-1 ring-ink/20 ring-inset focus-within:outline-3 focus-within:outline-blue lg:mt-16">
               <label htmlFor={searchId} className="pl-5 text-ink-soft">
                 <SearchIcon />
                 <span className="sr-only">{t.cli.search}</span>
@@ -102,7 +102,7 @@ export function CliPage() {
                     setQuery("");
                     input.current?.focus();
                   }}
-                  className={`${pill("ghost-day", "md")} mt-5`}
+                  className={`${button("quiet", "md")} mt-5`}
                 >
                   {t.cli.clear}
                 </button>
