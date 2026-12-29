@@ -23,7 +23,7 @@ A daemon called Claude Code and Codex ready as soon as their program was install
 
 ## Consequences
 
-Until the first answer, shortly after a daemon starts, an agent without an account still counts as ready. The daemon starts two or three short processes more every ten minutes.
+Until the first answer, shortly after a daemon starts, an agent without an account still counts as ready. The daemon starts two or three short processes more every ten minutes. Pi is asked outside any project, so one whose only models come from an extension of a project counts as signed out.
 
 ## Verification
 

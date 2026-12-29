@@ -119,7 +119,9 @@ func TestSignInErrors(t *testing.T) {
 		`status 400: {"error":{"code":400,"message":"API key not valid. Please pass a valid API key."}}`: true,
 		`status 400: {"error":{"code":400,"message":"Unknown name \"tools\""}}`:                          false,
 		// Pi's, without a sign-in or a key for the model it starts on.
-		"pi prompt: No API key found for the selected model.": true,
+		"pi prompt: No API key found for the selected model.":                                                                    true,
+		"pi prompt: No model selected.\n\nUse /login to log into a provider via OAuth or API key. See:\n  /pi/docs/providers.md": true,
+		"No model selected": false,
 	} {
 		if got := IsSignInError(errors.New(text)); got != want {
 			t.Errorf("%q: %v", text, got)
