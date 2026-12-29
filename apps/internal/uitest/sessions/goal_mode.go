@@ -165,4 +165,41 @@ func GoalModeChip(t *testing.T) {
 	app.WaitForGone("id:goal-chip", 10*time.Second)
 	app.WaitUntil(5*time.Second, idle)
 	app.WaitUntil(3*time.Second, func() bool { return len(app.Query("id:goal-achieved")) == 2 })
+
+	// A goal with a check that fails goes back to the session twice and then waits for the user, who sees what the command printed. Without its check the same goal is reached.
+	app.Press("id:composer-send-options")
+	app.Press("id:composer-goal")
+	app.WaitFor("id:goal-dialog", 3*time.Second)
+	app.Type("id:goal-objective", "Make the lexer tests pass")
+	app.Type("id:goal-check", "echo lexer_test.go: want 3, got 2; exit 1")
+	app.Settle()
+	app.Screenshot("goal-mode/07-dialog-with-a-check")
+	app.Press("id:goal-start")
+	app.WaitForGone("id:goal-dialog", 5*time.Second)
+	app.WaitFor("id:tray-goal", 5*time.Second)
+	app.Press("id:tray-goal")
+	app.WaitUntil(30*time.Second, func() bool { return status() == "Goal blocked" })
+	if got := app.Find("id:goal-chip-check").Text; !strings.HasPrefix(got, "Check failed 3 times: echo") {
+		t.Fatalf("the check reads %q", got)
+	}
+	if got := app.Find("id:goal-chip-check-output").Text; got != "lexer_test.go: want 3, got 2" {
+		t.Fatalf("the output of the check reads %q", got)
+	}
+	app.Settle()
+	app.Screenshot("goal-mode/08-check-failed")
+	app.Press("id:goal-change")
+	app.WaitFor("id:goal-dialog", 3*time.Second)
+	app.Clear("id:goal-check")
+	app.Type("id:goal-check", "true")
+	app.Press("id:goal-start")
+	app.WaitForGone("id:goal-dialog", 5*time.Second)
+	app.Press("id:goal-resume")
+	app.WaitUntil(30*time.Second, func() bool { return len(app.Query("id:goal-achieved")) == 3 })
+	app.WaitUntil(5*time.Second, idle)
+	app.WaitUntil(3*time.Second, func() bool {
+		all := app.Query("id:goal-achieved-summary")
+		return len(all) > 0 && strings.HasSuffix(all[len(all)-1].Text, " · Check passed")
+	})
+	app.Settle()
+	app.Screenshot("goal-mode/09-check-passed")
 }

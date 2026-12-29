@@ -4,7 +4,9 @@ package server
 
 import (
 	"context"
+	"errors"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,6 +19,17 @@ import (
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
+// installedApp is a GitHub App that guild has installed. It issues no tokens.
+type installedApp struct{ cloud.GitHubTokens }
+
+func (installedApp) Owners(context.Context, protocol.CloudGitHubApp) ([]string, error) {
+	return []string{"Guild"}, nil
+}
+
+func (installedApp) FindAccess(context.Context, protocol.CloudGitHubApp, []string) (cloud.GitHubAccess, error) {
+	return cloud.GitHubAccess{}, errors.New("no token here")
+}
+
 // TestWorkForACloudNodeOpensTheRepositoriesItNames sends work to a node in every way there is. The node has the key before it has the work, and only for work of somebody who may start some here.
 func TestWorkForACloudNodeOpensTheRepositoriesItNames(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
@@ -27,13 +40,18 @@ func TestWorkForACloudNodeOpensTheRepositoriesItNames(t *testing.T) {
 	}
 	here.cpu.Store(75)
 	accounts, provider := &credentialAccounts{have: map[string]string{}}, &fakeCloudProvider{}
-	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", MachineLoad: here.load, Cloud: &CloudOptions{
-		Open:        func(string, map[string]string) (cloud.Provider, error) { return provider, nil },
-		Installable: func(string) error { return nil },
-		Install:     func(context.Context, sshtunnel.Target, func(string)) error { return nil },
-		Run:         func(context.Context, sshtunnel.Target, string) (string, error) { return "ssh-ed25519 AAAA node\n", nil },
-		DeployKeys:  accounts,
-		HostURL:     func(string) string { return there.WSURL() },
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("cloud_pool:\n  github_app:\n    id: 7\n    key_file: "+filepath.ToSlash(filepath.Join(home, "app.pem"))+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0", MachineLoad: here.load, Cloud: &CloudOptions{
+		Open:         func(string, map[string]string) (cloud.Provider, error) { return provider, nil },
+		Installable:  func(string) error { return nil },
+		Install:      func(context.Context, sshtunnel.Target, func(string)) error { return nil },
+		Run:          func(context.Context, sshtunnel.Target, string) (string, error) { return "ssh-ed25519 AAAA node\n", nil },
+		DeployKeys:   accounts,
+		GitHubTokens: installedApp{},
+		HostURL:      func(string) string { return there.WSURL() },
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -112,6 +130,12 @@ func TestWorkForACloudNodeOpensTheRepositoriesItNames(t *testing.T) {
 	}
 	check("work is placed", "acme/b-tool", "acme/c-call", "acme/d-route", "acme/e-placed")
 
+	// Nobody here has a project of guild, but the app is installed there.
+	if err := (mcpRemoteHosts{d}).Call(ctx, node.HostID, protocol.MsgCreateWorkspaceReq, start("Finish the updates in guild/tool"), nil); err != nil {
+		t.Fatal(err)
+	}
+	check("the app knows the owner", "acme/b-tool", "acme/c-call", "acme/d-route", "acme/e-placed", "guild/tool")
+
 	// Anybody may write an issue.
 	req := owner.request("")
 	req.Issue = &protocol.ForgeIssue{Number: 7, Title: "Broken", Body: "Push to acme/x-issue"}
@@ -119,7 +143,7 @@ func TestWorkForACloudNodeOpensTheRepositoriesItNames(t *testing.T) {
 	if err != nil || resp.Host == nil || resp.Host.ID != node.HostID {
 		t.Fatalf("placed on %+v, %v", resp.Host, err)
 	}
-	check("an issue names a repository", "acme/b-tool", "acme/c-call", "acme/d-route", "acme/e-placed")
+	check("an issue names a repository", "acme/b-tool", "acme/c-call", "acme/d-route", "acme/e-placed", "guild/tool")
 
 	// The node refuses both, and neither may leave a key behind.
 	viewer := owner.phone(t, ctx, protocol.PresetViewer)
@@ -130,7 +154,7 @@ func TestWorkForACloudNodeOpensTheRepositoriesItNames(t *testing.T) {
 	if _, err := peek.CreateWorkspace(ctx, start("Open acme/g-viewer")); err == nil {
 		t.Fatal("a viewer started work")
 	}
-	check("a viewer asks", "acme/b-tool", "acme/c-call", "acme/d-route", "acme/e-placed")
+	check("a viewer asks", "acme/b-tool", "acme/c-call", "acme/d-route", "acme/e-placed", "guild/tool")
 
 	if err := owner.cl.CloudDestroy(ctx, protocol.CloudDestroyRequest{NodeID: "builder", Force: true}); err != nil {
 		t.Fatal(err)

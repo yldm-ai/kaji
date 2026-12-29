@@ -8,7 +8,12 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// ownersAgain is how long the accounts that have the GitHub App are remembered.
+const ownersAgain = 5 * time.Minute
 
 // refusedAgain is how long a repository that a node may not have is not looked at again.
 const refusedAgain = 5 * time.Minute
@@ -50,7 +55,32 @@ func NamedRepos(text string, owners []string) (out []string) {
 	return out
 }
 
-// OpenRepos gives a ready node access to repositories that work for it names, as owner/repo. It says nothing about those that the account of this computer does not administer: a text may name anything.
+// AppOwners lists the accounts that the user's GitHub App is installed on. Installing it there says that nodes may work for them.
+func (m *Manager) AppOwners(ctx context.Context) []string {
+	pool := m.o.Pool()
+	if pool.GitHub == protocol.CloudGitHubOff || pool.GitHubApp.ID == 0 || m.o.GitHubTokens == nil {
+		return nil
+	}
+	m.ownersMu.Lock()
+	defer m.ownersMu.Unlock()
+	if m.ownersOf == pool.GitHubApp && time.Since(m.ownersAt) < ownersAgain {
+		return m.owners
+	}
+	ctx, cancel := context.WithTimeout(ctx, accessTimeout)
+	defer cancel()
+	owners, err := m.o.GitHubTokens.Owners(ctx, pool.GitHubApp)
+	if err != nil {
+		m.o.Logger.Warn("the installations of the GitHub App could not be listed", "error", err)
+		if m.ownersOf == pool.GitHubApp {
+			return m.owners // those of the last answer
+		}
+		return nil
+	}
+	m.owners, m.ownersOf, m.ownersAt = owners, pool.GitHubApp, time.Now()
+	return owners
+}
+
+// OpenRepos gives a ready node access to repositories that work for it names, as owner/repo. It says nothing about those that the account of this computer does not administer: a text may name anything. The node's token is for the owner of the first one that it opens.
 func (m *Manager) OpenRepos(ctx context.Context, host string, repos []string) error {
 	n := m.byHost(host)
 	if n == nil {
@@ -84,6 +114,11 @@ func (m *Manager) OpenRepos(ctx context.Context, host string, repos []string) er
 		}
 		if err := m.giveRepo(ctx, n, target, repo); err != nil {
 			return err
+		}
+	}
+	for _, repo := range repos {
+		if hasRepo(m.record(n).DeployRepos, repo) {
+			return m.tokenFor(ctx, n, repo)
 		}
 	}
 	return nil

@@ -106,6 +106,7 @@ func TestKajiMobilePairingAnswers(t *testing.T)           { mobile.MobilePairing
 func TestKajiMobileHostsTab(t *testing.T)                 { mobile.MobileHostsTab(t) }
 func TestKajiMobileAppIconMenu(t *testing.T)              { mobile.MobileAppIconMenu(t) }
 func TestKajiMobileTwoColumns(t *testing.T)               { mobile.MobileTwoColumns(t) }
+func TestKajiMobileGoalCheck(t *testing.T)                { mobile.MobileGoalCheck(t) }
 func TestKajiMobileChangesMessages(t *testing.T)          { mobile.MobileChangesMessages(t) }
 func TestKajiMobileHostSwitch(t *testing.T)               { mobile.MobileHostSwitch(t) }
 func TestKajiMobileFleetFromHeader(t *testing.T)          { mobile.MobileFleetFromHeader(t) }

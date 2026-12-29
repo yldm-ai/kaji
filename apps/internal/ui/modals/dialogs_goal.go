@@ -13,7 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/locales"
 )
 
-// goalDialog gives a session a goal with its limits, or changes them.
+// goalDialog gives a session a goal with its check and limits, or changes them.
 func goalDialog(cx *core.Scope, app *state.AppState) core.Node {
 	form := formdata.NewGoalForm(cx, app)
 	if s := sheetViews.Use(cx); s != nil {
@@ -37,6 +37,11 @@ func goalDialog(cx *core.Scope, app *state.AppState) core.Node {
 			Children: []core.Node{
 				formdata.ModalField(cx, func() string { return locales.GoalObjective(cx) }, "",
 					motion.Input{TestID: "goal-objective", Multiline: true, Value: form.Objective.Get, OnChange: form.Objective.Set, LabelFunc: func() string { return locales.GoalObjective(cx) }, PlaceholderFunc: func() string { return locales.GoalObjectiveExample(cx) }}),
+				core.Show{When: app.GoalChecks, Then: func(cx *core.Scope) core.Node {
+					label := func() string { return locales.ArenaCheck(cx) }
+					return formdata.ModalField(cx, label, "",
+						motion.Input{TestID: "goal-check", Value: form.Check.Get, OnChange: form.Check.Set, NoAutoCorrect: true, LabelFunc: label, PlaceholderFunc: func() string { return locales.ArenaCheckPlaceholder(cx) }, Invalid: func() bool { return !form.CheckValid() }, OnSubmit: func(string) { form.Send() }})
+				}},
 				core.View{Style: core.Style{Direction: core.Row, Gap: 12}, Children: []core.Node{
 					limit("goal-turns", func() string { return locales.GoalMaxTurns(cx) }, form.Turns, form.TurnsValid),
 					limit("goal-tokens", func() string { return locales.GoalMaxTokens(cx) }, form.Tokens, form.TokensValid),

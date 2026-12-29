@@ -14,7 +14,7 @@ A connected host whose key was deleted this way was in a similar trap: Kaji took
 - **Three steps**, as shares of the token's own quota: a quarter is `low`, a tenth `nearly_used`, nothing `used_up`. Each step down publishes one event, `auth.quota_low` or `auth.quota_used`. The step is saved in the record, so a restart repeats nothing.
 - **Placement leaves out** a host from `nearly_used` on. A tenth is kept for the sessions that already run there. Naming the host still works.
 - **The node is told** whether its quota is used up (`node.credentials.quota.request`), and its providers say so in the session's error. Before it was told, the error names a used-up quota as one of the reasons. The sign-in of a user is left out of this, since it can expire.
-- **No quota is raised, reset or issued anew.** It is the user's money. A token that exists is never replaced because its key is missing: the node gets the same key back if there is quota left, and nothing if there is none or if the account does not answer.
+- **No quota that the settings have is raised, reset or issued anew.** It is the user's money. Without one in the settings, which is the default, [the limit is taken off](../feature/2026-12-29-node-tokens-have-no-limit-of-their-own.md). A token that exists is never replaced because its key is missing: the node gets the same key back if there is quota left, and nothing if there is none or if the account does not answer.
 - **After the user raised a quota**, the issuer puts the deleted key back, over SSH on a cloud node, and only then lets placement choose the host again.
 
 ## Alternatives considered

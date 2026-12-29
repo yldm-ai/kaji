@@ -47,6 +47,12 @@ func (d *Daemon) newNodeCredentials() *nodecreds.Manager {
 			}
 			return d.cloud.RestoreToken(ctx, node, account.Key)
 		},
+		CloudLimit: func(node string) (float64, bool) {
+			if d.cloud == nil {
+				return 0, false
+			}
+			return d.cloud.TokenLimit(node)
+		},
 		Settings: func() protocol.NodeCredentials {
 			// Loading the config checked them already.
 			s, _ := d.cfgMgr.Config().NodeCredentials.Resolve()

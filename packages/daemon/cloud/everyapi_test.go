@@ -101,6 +101,57 @@ func TestEveryAPITokens(t *testing.T) {
 	}
 }
 
+func TestATokenWithoutALimit(t *testing.T) {
+	a := &account{names: []string{"laptop", "kaji-node-12"}}
+	fake := &fakeCloud{t: t, handle: func(string, *http.Request, string) (int, string) { return 200, `{"data":{"quota_per_unit":500000}}` }}
+	var changes []string
+	e := EveryAPI{HTTP: &http.Client{Transport: fake}, Run: func(ctx context.Context, args ...string) (string, error) {
+		if args[1] == "update" || args[1] == "enable" {
+			changes = append(changes, strings.Join(args, " "))
+			return "", nil
+		}
+		return a.run(ctx, args...)
+	}}
+	if _, err := e.Issue(t.Context(), "kaji-node-1", testAddress, protocol.UnlimitedEveryAPIQuotaUSD); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(a.created, "--unlimited") || slices.Contains(a.created, "--quota") || !slices.Contains(a.created, "--ip") || !slices.Contains(a.created, "--expires") {
+		t.Errorf("created with %v", a.created)
+	}
+	// Only the limit changes, and only one that the gateway marks as exhausted has to be enabled.
+	for _, usedUp := range []bool{false, true} {
+		if err := e.Unlimit(t.Context(), "kaji-node-1", usedUp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []string{"token update 3 --unlimited", "token update 3 --unlimited", "token enable 3"}; !slices.Equal(changes, want) {
+		t.Errorf("ran %q", changes)
+	}
+	if err := e.Unlimit(t.Context(), "gone", true); err == nil || len(changes) != 3 {
+		t.Errorf("a token that does not exist: %v, ran %q", err, changes)
+	}
+}
+
+func TestTheLimitOfACloudNodeFollowsTheSettings(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		n := order(t, m, protocol.CloudNodeSpec{}, "")
+		pass(time.Minute)
+		onlyNode(t, m, protocol.CloudNodeReady)
+		if limit, ok := m.TokenLimit(n.HostID); !ok || limit != protocol.UnlimitedEveryAPIQuotaUSD {
+			t.Errorf("without a setting: %v, %v", limit, ok)
+		}
+		w.set(func() {
+			w.config = map[string]protocol.CloudProviderConfig{n.Spec.Provider: {EveryAPIQuotaUSD: new(20.0)}}
+		})
+		if limit, ok := m.TokenLimit(n.HostID); !ok || limit != 20 {
+			t.Errorf("with a limit: %v, %v", limit, ok)
+		}
+		if _, ok := m.TokenLimit("cloud-other"); ok {
+			t.Error("a node that does not exist has a limit")
+		}
+	})
+}
+
 func TestEveryAPIKeyForms(t *testing.T) {
 	bare := accountKey("1")
 	for printed, want := range map[string]string{

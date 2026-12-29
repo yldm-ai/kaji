@@ -349,7 +349,7 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 	case protocol.TimelineGoalAchieved:
 		return phoneNote(cx, lucide.Goal, colors.Up, func() string {
 			if g := item().Goal; g != nil {
-				return locales.GoalAchieved(cx, g.Turns, phoneSpan(cx, time.Duration(g.DurationMs)*time.Millisecond)) + "\n" + g.Objective
+				return workspace.GoalAchieved(cx, g, phoneSpan(cx, time.Duration(g.DurationMs)*time.Millisecond)) + "\n" + g.Objective
 			}
 			return ""
 		})
