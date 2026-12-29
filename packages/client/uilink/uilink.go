@@ -315,15 +315,13 @@ func (c *Client) Tree(ctx context.Context, window int, values bool) ([]Element, 
 
 // Run has the app run a command.
 func (c *Client) Run(ctx context.Context, cmd Command) (Result, error) {
-	p := uiEncPool.Get().(*pooledUIEncoder)
-	body, err := p.encode(&cmd)
+	// Not from the pool: the transport may still read the body once the call has ended.
+	body, err := jsonv2.Marshal(&cmd, uiJSONMarshalOpts)
 	if err != nil {
-		putUIEncoder(p)
 		return Result{}, err
 	}
-	data, err := c.do(ctx, http.MethodPost, "/command", body)
-	putUIEncoder(p)
 	var res Result
+	data, err := c.do(ctx, http.MethodPost, "/command", body)
 	if err != nil {
 		return res, err
 	}
