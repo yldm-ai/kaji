@@ -78,7 +78,7 @@ func RootFor(cx *core.Scope, opts state.BootOptions, idiom core.Idiom) core.Node
 	if studio {
 		return Studio.Boot(cx, opts)
 	}
-	return desktop.RootWithOptions(cx, opts)
+	return desktop.RootWithOptions(cx, desktop.ADE, opts)
 }
 
 // RootOf is Root over app, for a test that needs its state.
@@ -89,7 +89,7 @@ func RootOf(cx *core.Scope, app *state.AppState) core.Node {
 	if studio {
 		return Studio.Of(cx, app)
 	}
-	return desktop.Root{App: app}
+	return desktop.Root{Client: desktop.ADE, App: app}
 }
 
 func handheld(idiom core.Idiom) bool {
@@ -251,7 +251,7 @@ func StartDesktopTestAppOn(t *testing.T, d *server.Daemon, opts state.BootOption
 	t.Helper()
 	opts.DaemonURL = d.WSURL()
 	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return desktop.RootWithOptions(cx, opts)
+		return desktop.RootWithOptions(cx, desktop.ADE, opts)
 	}, append([]nsgotest.Option{nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), EnglishStorage(nil)}, extra...)...)
 }
 

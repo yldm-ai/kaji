@@ -144,12 +144,20 @@ func (t OpenFileTab) LargeText() bool { return t.Binary && t.Kind == protocol.Fi
 // Office reports whether the tab shows an Office document. Its Content is then not the file's text but the edits made since Data was loaded (office.Edits), so that unsaved changes, Revert and conflicts work as they do for text.
 func (t OpenFileTab) Office() bool { return t.Binary && office.KindOf(t.Path) != "" }
 
+// Client is what an app states about itself to the state it shares with the others. The zero value is Kaji Desktop.
+type Client struct {
+	// Name tells the clients apart that share this computer's daemon (localdaemon.LaunchOptions.Client).
+	Name string
+	// OwnReleases is set for an app with releases apart from Kaji Desktop's, whose local builds it does not offer.
+	OwnReleases bool
+}
+
 // BootOptions configures how AppState initializes (used by both production main and nsgotest).
 type BootOptions struct {
 	BackendKey        updatekey.PublicKey
 	StudioKey         updatekey.PublicKey // signs the releases of Kaji Studio
 	LaunchStudio      bool                // Enter the office directly, including practice builds.
-	StudioApp         bool                // The independent Studio client shares the daemon but has its own release stream.
+	Client            Client              // the app that this is, Kaji Desktop unless it says otherwise
 	LocalRevision     string
 	LaunchSession     *SessionDeepLink
 	FurtherWindow     bool   // another window of the app is open, which keeps the browser tabs that come back after a restart
@@ -1162,7 +1170,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Translations = newTranslationsState(cx, s)
 	s.SuggestedReplies = newSuggestedRepliesState(cx, s)
 	s.initSessionSplit(cx)
-	if !opts.StudioApp {
+	if !opts.Client.OwnReleases {
 		s.initLocalUpdate(cx)
 	}
 	s.initCloudflare(cx)

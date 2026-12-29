@@ -17,7 +17,7 @@ const (
 
 // LaunchOptions configures Launch.
 type LaunchOptions struct {
-	Studio        bool
+	Client        string
 	Home          string
 	Listen        string
 	PreferManaged bool
@@ -31,7 +31,7 @@ type LaunchOptions struct {
 
 func Launch(LaunchOptions) (*Handle, error) { return nil, errUnsupported }
 
-func LateDaemon(error, string, bool) (end func()) { return nil }
+func LateDaemon(error, string, string) (end func()) { return nil }
 
 type Handle struct{}
 

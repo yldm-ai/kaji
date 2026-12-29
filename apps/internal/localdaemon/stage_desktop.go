@@ -10,7 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/kiln"
 )
 
-// LinkStage shows the daemon of h the renderer of films that comes with Kaji Studio. The daemon can be Kaji's, or a release it updated itself to, and neither has one beside it.
+// LinkStage shows the daemon of h the renderer of films, when this app comes with one, as Kaji Studio does. The daemon can be another client's, or a release it updated itself to, and neither has one beside it.
 func LinkStage(h *Handle) error {
 	cli := BundledCLI()
 	if cli == "" {
