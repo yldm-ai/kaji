@@ -101,7 +101,8 @@ func TestOpenCodeRunsTheVersion2BehindAnOldOne(t *testing.T) {
 	if err := writeProgram(first, "#!/bin/sh\necho 1.19.6\n"); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", old+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// Only the folders of the system beside them, as the computer may have a real OpenCode.
+	t.Setenv("PATH", old+":/usr/bin:/bin")
 	oc := NewOpenCodeProvider(protocol.ProviderUserConf{})
 	req := TurnRequest{Cwd: t.TempDir(), Prompt: "hi"}
 	if _, err := oc.RunTurn(context.Background(), req, newRecordingSink()); err == nil || !strings.Contains(err.Error(), "OpenCode 1.19.6 is not supported") {
@@ -110,7 +111,7 @@ func TestOpenCodeRunsTheVersion2BehindAnOldOne(t *testing.T) {
 	if err := os.Symlink(writeHelperWrapper(t, "opencode-v2"), second); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", old+string(os.PathListSeparator)+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PATH", old+":"+dir+":/usr/bin:/bin")
 	if res, err := oc.RunTurn(context.Background(), req, newRecordingSink()); err != nil || !strings.HasPrefix(res.LastText, "hi|") {
 		t.Fatalf("turn with version 2 behind it = %q, %v", res.LastText, err)
 	}
