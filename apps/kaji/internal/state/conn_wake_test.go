@@ -116,6 +116,19 @@ func TestDeadConnectionsAreReplacedAfterWake(t *testing.T) {
 	}
 }
 
+// A phone can resume before its network watcher has changed from offline. It still probes the old connection and reconnects.
+func TestPhoneResumesWhileNetworkStillReportsOffline(t *testing.T) {
+	d, _ := startPairingDaemon(t)
+	link := newSleepyLink(t, d)
+	s, app := startSavedPhone(t, "shown", HostEntry{ID: "shown", Name: "Studio", URL: link.url})
+	app.WaitUntil(20*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "connected" })
+	before := link.dials.Load()
+	link.sleep()
+	app.SetEnvironment(core.Environment{Lifecycle: core.LifecycleBackground, Network: &core.Network{Online: false}})
+	app.SetEnvironment(core.Environment{Network: &core.Network{Online: false}})
+	app.WaitUntil(15*time.Second, func() bool { return link.dials.Load() > before && s.ConnStatus.GetUntracked() == "connected" })
+}
+
 // Computers that wait for their next try are dialed at once.
 func TestWakeSkipsTheWaitForTheNextTry(t *testing.T) {
 	shown, shownDials, _ := deafHost(t, "127.0.0.1:0")

@@ -107,21 +107,25 @@ const probeLimit = 5 * time.Second
 // probeHeadStart is how long the connection there is may take to answer before another one is dialed beside it. A living one hardly ever needs that long.
 const probeHeadStart = 500 * time.Millisecond
 
-// checkAfterWake checks the connections whenever this computer wakes up or changes its network, and when the app comes back from the background, where a phone suspends it. A connection that died meanwhile would otherwise count as connected for up to 40 seconds.
+// checkAfterWake checks the connections whenever this computer wakes up or changes its network, and when the app comes back from the background, where a phone suspends it. A connection that died meanwhile would otherwise count as connected for up to 40 seconds. A phone's network flag can still say offline for the first foreground pass, so that pass probes anyway.
 func (s *AppState) checkAfterWake(cx *core.Scope) {
-	check := func() {
+	check := func(requireOnline bool) {
 		// Without a network nothing answers. The check runs once it is back, which it takes a moment to be after a sleep.
-		if cx.Env().Network().Online {
-			s.checkConnections()
+		if requireOnline && !cx.Env().Network().Online {
+			return
 		}
+		s.checkConnections()
 	}
-	cx.OnNetworkChange(func(core.Network) { check() })
+	cx.OnNetworkChange(func(core.Network) { check(true) })
 	wakes, hidden := 0, false
 	cx.Effect(func() {
 		n, hides := desktop.SystemWakes(cx), cx.Env().Lifecycle() == core.LifecycleBackground
 		cx.Untrack(func() {
-			if n != wakes || hidden && !hides {
-				check()
+			if hidden && !hides {
+				// On phones the network watcher may report its old offline value while the app is being resumed.
+				check(false)
+			} else if n != wakes {
+				check(true)
 			}
 			wakes, hidden = n, hides
 		})
