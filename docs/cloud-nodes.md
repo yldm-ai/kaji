@@ -15,7 +15,7 @@ kaji cloud destroy <node>
 - `kaji cloud create --repo owner/repo` creates a node now, `--exclusive` one that automatic placement keeps off, for heavy or untrusted work. If the pool does not cover it, the command shows its hourly price and asks. In a script, pass `--max-hourly "0.20 USD"`, or use `kaji cloud quote` and `kaji cloud approve`. Volcengine does not tell its price.
 - Google Cloud needs the Compute Engine and Cloud Billing APIs enabled in the project. Without the second one, prices are unknown.
 - At AWS and Google Cloud a node comes with EveryAPI, Claude Code, Codex, Antigravity, Pi, gh, git and the tools of the project's language; see [images](#images). `--repo` clones a repository there, and `--setup`, or `cloud_pool.setup_file` for every node, runs your shell script on the node before it takes work.
-- Each node with these tools gets an EveryAPI token of its own, made with the `everyapi` CLI that is signed in on the daemon's computer. The token works only from the node's address, spends at most 50 USD (`cloud.<provider>.everyapi_quota_usd`, 0 for none), ends after 90 days and is revoked with the node. Your account's sign-in never goes to a node.
+- Each node with these tools gets an EveryAPI token of its own, made with the `everyapi` CLI that is signed in on the daemon's computer. The token works only from the node's address, has no spending limit unless `cloud.<provider>.everyapi_quota_usd` sets one in US dollars (-1 for no limit, 0 for no token), ends after 90 days and is revoked with the node. Your account's sign-in never goes to a node.
 - A node takes work once at least one agent works on it (`cloud_pool.providers`, the four of EveryAPI by default), and is destroyed with the reason when none does. `kaji cloud list` shows what a ready node lacks.
 - For its GitHub repositories each node gets deploy keys of its own, which are removed with it. This needs `gh`, signed in on the daemon's computer with the right to administer them. A node gets them for the project of its work and for every repository that the work names, as `owner/repo` or by its address, if you have a project of the same owner on the daemon's computer. List private dependencies in `cloud_pool.projects`, which every node clones. Commits on a node carry the `user.name` and `user.email` of the daemon's computer, unless the setup script set others.
 - Nodes push with these keys. To let them open and merge pull requests too, and push where an organization has deploy keys turned off, [create a GitHub App](https://github.com/settings/apps/new) with the repository permissions Pull requests: write and Contents: write (Workflows: write lets a node push changes to workflows; Checks, Actions and Commit statuses: read let it follow its checks), install it on the repositories, and name it in `config.yaml` on the daemon's computer:
@@ -41,7 +41,7 @@ kaji daemon config set cloud.gcp.daily_budget_usd 50
 kaji daemon config set cloud.gcp.region europe-west4                         # default: asia-northeast1
 kaji daemon config set cloud.gcp.allowed_types '[e2-medium, n2-standard-8]'  # "*" allows every type
 kaji daemon config set cloud.gcp.image go                                    # for nodes whose project names no image
-kaji daemon config set cloud.gcp.everyapi_quota_usd 20                       # what the EveryAPI token of a node may spend
+kaji daemon config set cloud.gcp.everyapi_quota_usd 20                       # limits what the EveryAPI token of a node may spend; default: no limit
 ```
 
 ## Several cloud accounts

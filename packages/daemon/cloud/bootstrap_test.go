@@ -92,7 +92,7 @@ func TestProvidersThatANodeCannotHaveAreNotAskedFor(t *testing.T) {
 		image string
 		quota float64
 		want  int
-	}{{"base", 50, 2}, {"base", 0, 1}, {protocol.CloudStockImage, 0, 0}} {
+	}{{"base", 50, 2}, {"base", protocol.UnlimitedEveryAPIQuotaUSD, 2}, {"base", 0, 1}, {protocol.CloudStockImage, 0, 0}} {
 		rec := store.CloudNodeRecord{TokenQuotaUSD: c.quota}
 		rec.Node.Spec.Image = c.image
 		if got := wantedProviders(rec, pool); len(got) != c.want {

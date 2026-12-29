@@ -72,14 +72,14 @@ It does so after 3 minutes, and only if more than half of the computers of the f
 One command gives every connected host credentials of its own, now and whenever one joins. Run it once, on the [control computer](#the-control-computer), signed in there with `everyapi auth login` and `gh auth login`:
 
 ```sh
-kaji host credentials enable --quota 50 --repo owner/repo
+kaji host credentials enable --repo owner/repo               # --quota 50 limits each host to 50 USD in 30 days
 kaji host add --ssh user@server --bootstrap --service      # nothing to sign in to there
 kaji host credentials                                      # who has what, until when; --all also lists what was revoked
 kaji host credentials disable                              # revokes everything
 ```
 
-- **EveryAPI:** each host gets a token that spends at most the quota in 30 days and is then replaced. It can use models and cannot manage your account. The `everyapi` CLI and Claude Code are installed on a host that lacks them, unless `node_credentials.install_agents` is false.
-- **When a quota runs out:** the computer that issued the tokens, also those of [cloud nodes](cloud-nodes.md), looks every 5 minutes at what each has left, and every minute once one is low. At a quarter it sends `auth.quota_low`. From a tenth on, new sessions go to other hosts. At zero it sends `auth.quota_used`, and sessions on that host fail with "EveryAPI quota used up". Kaji never raises a quota and never replaces a used-up token before its 30 days are over. Raise it in your EveryAPI account, and the host gets its key back and takes work again.
+- **EveryAPI:** each host gets a token without a spending limit, which is replaced after 30 days. `--quota` (`node_credentials.everyapi_quota_usd`) sets a limit in US dollars for those 30 days, `-1` takes it off again and `0` gives no token. A token that was issued with a limit loses it within 5 minutes once the settings have none, and the host keeps its key. It can use models and cannot manage your account. The `everyapi` CLI and Claude Code are installed on a host that lacks them, unless `node_credentials.install_agents` is false.
+- **When a quota that you set runs out:** the computer that issued the tokens, also those of [cloud nodes](cloud-nodes.md), looks every 5 minutes at what each has left, and every minute once one is low. At a quarter it sends `auth.quota_low`. From a tenth on, new sessions go to other hosts. At zero it sends `auth.quota_used`, and sessions on that host fail with "EveryAPI quota used up". Kaji never raises a quota that the settings have and never replaces a used-up token before its 30 days are over. Raise it in your EveryAPI account, and the host gets its key back and takes work again.
 - **GitHub:** each host gets a deploy key per repository, for those named with `--repo` and for the projects it shares with this computer. The private key is made on the host and never leaves it. Hosts can clone and push but not open pull requests. Your `gh` account needs the right to administer the repositories.
 - **Anything else:** `node_credentials.tools` in `config.yaml` names a command that issues a credential, one that revokes it, and the file it goes to on the host. The commands get `KAJI_CREDENTIAL_NAME`, `KAJI_NODE_NAME` and `KAJI_EXPIRES_AT`:
 

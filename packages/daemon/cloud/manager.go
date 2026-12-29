@@ -950,7 +950,7 @@ func (m *Manager) bringUp(n *node) error {
 			m.event(protocol.HookCloudStepFailed, rec.Node, protocol.HookCloud{Step: step, Error: strings.Join(more, " ")})
 		}
 	}
-	if rec.TokenQuotaUSD > 0 && !rec.TokenDone {
+	if rec.TokenQuotaUSD != 0 && !rec.TokenDone {
 		if err := m.signIn(ctx, n, target); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -1234,6 +1234,17 @@ func (m *Manager) install(ctx context.Context, target sshtunnel.Target, layers .
 	// The account exists already, so what belongs to a user goes into its home folder.
 	_, err := m.o.Run(ctx, target, fileScript(provisionScript, `sudo KAJI_SEED="$HOME" bash "$f" install `+strings.Join(layers, " ")))
 	return err
+}
+
+// TokenLimit returns what the settings in force let the EveryAPI token of a cloud node spend; ok is false for a node that does not exist.
+func (m *Manager) TokenLimit(host string) (limit float64, ok bool) {
+	n := m.byHost(host)
+	if n == nil {
+		return 0, false
+	}
+	spec := m.record(n).Node.Spec
+	c, known := protocol.CloudAccountConfig(m.o.Config(), spec.Provider, spec.Account)
+	return c.EveryAPIQuota(), known
 }
 
 // tokenName names the EveryAPI token and the deploy keys of a node.

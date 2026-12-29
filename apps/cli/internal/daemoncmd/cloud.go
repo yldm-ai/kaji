@@ -472,7 +472,9 @@ func printCloudQuote(q protocol.CloudQuote) {
 		}
 		fmt.Printf("image:    %s\n", image)
 	}
-	if q.EveryAPIQuotaUSD > 0 {
+	if q.EveryAPIQuotaUSD == protocol.UnlimitedEveryAPIQuotaUSD {
+		fmt.Println("everyapi: a token of its own without a spending limit, revoked with the node")
+	} else if q.EveryAPIQuotaUSD > 0 {
 		fmt.Printf("everyapi: a token of its own that may spend %s, revoked with the node\n", formatUSD(q.EveryAPIQuotaUSD))
 	}
 	fmt.Printf("price:    %s\n", formatCloudPrice(q.Price))

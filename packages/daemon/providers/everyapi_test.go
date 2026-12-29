@@ -621,6 +621,10 @@ func TestARefusedTokenOfANodeIsNotCalledAnExpiredSession(t *testing.T) {
 	if text := err.Error(); !strings.HasPrefix(text, "EveryAPI quota used up: ") || !strings.Contains(text, "50 USD") || strings.Contains(text, "expired") || !IsRefusedError(text) || IsPassingError(text) || !errors.Is(err, refusal) {
 		t.Errorf("used up: %v", err)
 	}
+	SetEveryAPIQuotaUsed(protocol.UnlimitedEveryAPIQuotaUSD)
+	if text := p.explainEveryAPIRefusal(refusal).Error(); !strings.HasPrefix(text, "EveryAPI quota used up: ") || strings.Contains(text, "-1") {
+		t.Errorf("a limit of the account: %s", text)
+	}
 	SetEveryAPIQuotaUsed(0)
 	if text := p.explainEveryAPIRefusal(refusal).Error(); !strings.Contains(text, "quota is used up, or it was revoked") || !IsRefusedError(text) || IsPassingError(text) {
 		t.Errorf("not known yet: %s", text)

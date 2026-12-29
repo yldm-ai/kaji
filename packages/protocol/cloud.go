@@ -141,7 +141,7 @@ type CloudQuote struct {
 	Price CloudPrice    `json:"price"`
 	// ImageNote says why the node gets its image and what happens without one.
 	ImageNote string `json:"imageNote,omitempty"`
-	// EveryAPIQuotaUSD is what the node's own EveryAPI token may spend; 0 means that it gets none.
+	// EveryAPIQuotaUSD is what the node's own EveryAPI token may spend, or UnlimitedEveryAPIQuotaUSD; 0 means that it gets none.
 	EveryAPIQuotaUSD float64   `json:"everyapiQuotaUsd,omitempty"`
 	ExpiresAt        time.Time `json:"expiresAt"`
 	// Covered reports that the pool's allowlist and budget cover the node, so that nobody has to accept its price; NotCovered is why they do not.
