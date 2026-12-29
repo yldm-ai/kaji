@@ -3,6 +3,7 @@
 package phone
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -94,11 +95,23 @@ func MobileSpaces(t *testing.T) {
 	app.WaitFor("id:sidebar-section-project:billing >> text:2", 2*time.Second)
 	app.Press("id:sidebar-section-project:billing")
 	app.WaitFor(row("pages"), 2*time.Second)
+	// A folded parent says what waits under it, and its project counts that as before.
+	counted := app.Find("id:sidebar-section-project:kaji").Props.Label
 	app.Press("id:ws-tree-toggle-search")
 	app.WaitForGone(row("search-ui"), 2*time.Second)
 	app.WaitFor(row("search"), 2*time.Second)
+	app.WaitFor("id:ws-tree-waits-search", 2*time.Second)
+	if label := app.Find("id:ws-tree-toggle-search").Props.Label; !strings.HasSuffix(label, ", Waiting for usage limit reset") {
+		t.Errorf("the folded parent says %q, want what waits under it", label)
+	}
+	app.Settle()
+	app.Screenshot("spaces/folded")
+	if label := app.Find("id:sidebar-section-project:kaji").Props.Label; label != counted {
+		t.Errorf("with a folded parent the project says %q, before it said %q", label, counted)
+	}
 	app.Press("id:ws-tree-toggle-search")
 	app.WaitFor(row("search-ui"), 2*time.Second)
+	app.WaitForGone("id:ws-tree-waits-search", 2*time.Second)
 
 	// 4. A row's label filters the list and the line over it clears the filter.
 	app.Press("id:ws-label-pages-backend")

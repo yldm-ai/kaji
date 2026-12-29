@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -85,6 +86,27 @@ func workspaceHiddenByProvenance(w protocol.Workspace, sessions []protocol.Sessi
 
 // emptyNestedMap is a shared read-only empty map returned by NestWorkspaces for flat sections so callers checking Depth != nil keep exact semantics with zero allocations.
 var emptyNestedMap = map[string]int{}
+
+// NestedUnder returns the workspaces that a folded parentID hides in its project's group: those nested under it at any depth. Pinned and archived ones have their rows elsewhere.
+func NestedUnder(all []protocol.Workspace, parentID string) []protocol.Workspace {
+	var out []protocol.Workspace
+	under := map[string]bool{parentID: true}
+	i := slices.IndexFunc(all, func(w protocol.Workspace) bool { return w.ID == parentID })
+	if i < 0 {
+		return nil
+	}
+	project := all[i].ProjectID
+	for more := true; more; {
+		more = false
+		for _, w := range all {
+			if under[w.ParentWorkspaceID] && !under[w.ID] && !w.Pinned && !w.Archived && w.ProjectID == project {
+				under[w.ID], more = true, true
+				out = append(out, w)
+			}
+		}
+	}
+	return out
+}
 
 // NestWorkspaces orders list as a tree: each workspace follows its parent one level deeper, siblings keep their order in list, and a workspace whose parent is not in list stays at the top level. Rows under a parent that collapsed reports true for are left out. It returns the rows, each row's depth and each parent's number of nested workspaces in list.
 func NestWorkspaces(list []protocol.Workspace, collapsed func(parentID string) bool) ([]protocol.Workspace, map[string]int, map[string]int) {
