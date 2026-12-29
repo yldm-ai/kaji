@@ -678,6 +678,7 @@ var Parameters = map[string][]string{
 	"SavedPromptRepoError":              {"error_"},
 	"SavedPromptEditorEdit":             {"name"},
 	"SavedPromptSaved":                  {"name"},
+	"SavedPromptElsewhere":              {"host"},
 	"SavedPromptMissing":                {"fields"},
 	"SavedPromptDeleteTitle":            {"name"},
 	"SavedPromptResetTitle":             {"name"},
@@ -1534,6 +1535,7 @@ type Translation struct {
 	SavedPromptRepoError              func(error_ string) string
 	SavedPromptEditorEdit             func(name string) string
 	SavedPromptSaved                  func(name string) string
+	SavedPromptElsewhere              func(host string) string
 	SavedPromptMissing                func(fields string) string
 	SavedPromptDeleteTitle            func(name string) string
 	SavedPromptResetTitle             func(name string) string
@@ -25647,6 +25649,7 @@ func init() {
 		i18n.MessageSpec{Key: "savedPromptRepoError", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "savedPromptEditorEdit", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "savedPromptSaved", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "savedPromptElsewhere", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "savedPromptMissing", Params: []i18n.Param{{Name: "fields", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "savedPromptDeleteTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "savedPromptResetTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -27535,6 +27538,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SavedPromptSaved != nil {
 		s.SavedPromptSaved = t.SavedPromptSaved
+	}
+	if t.SavedPromptElsewhere != nil {
+		s.SavedPromptElsewhere = t.SavedPromptElsewhere
 	}
 	if t.SavedPromptMissing != nil {
 		s.SavedPromptMissing = t.SavedPromptMissing
@@ -73130,6 +73136,53 @@ func (msgs Messages) SavedPromptSaved(name string) string {
 			return name + " を保存しました"
 		case "zh-Hans":
 			return "已保存 " + name
+		}
+	}
+}
+
+// SavedPromptElsewhere says "This prompt belongs to {host}. Go back to that computer to save it."
+// in the language the app shows under cx.
+func SavedPromptElsewhere(cx *core.Scope, host string) string {
+	return For(cx).SavedPromptElsewhere(host)
+}
+
+// SavedPromptElsewhere is the package's SavedPromptElsewhere in the language of msgs.
+func (msgs Messages) SavedPromptElsewhere(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptElsewhere(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "savedPromptElsewhere", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SavedPromptElsewhere; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "savedPromptElsewhere", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SavedPromptElsewhere; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This prompt belongs to " + msgs.arg(host) + ". Go back to that computer to save it."
+		case "ja":
+			return "このプロンプトは " + host + " のものです。保存するには、そのコンピューターに戻ってください。"
+		case "zh-Hans":
+			return "这个提示词属于 " + host + "。切换回那台电脑后再保存。"
 		}
 	}
 }

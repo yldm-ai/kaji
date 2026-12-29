@@ -6300,6 +6300,8 @@ savedPromptProviderAny:
   message: Composer's choice
 savedPromptSaved:
   message: "Saved {name}"
+savedPromptElsewhere:
+  message: "This prompt belongs to {host}. Go back to that computer to save it."
 savedPromptInsert:
   message: Insert
 savedPromptRun:

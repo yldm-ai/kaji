@@ -125,8 +125,11 @@ func (f *UsageFleet) Refresh(force bool) {
 				return err
 			})
 			f.app.Scope.Post(func() {
+				_, counted := f.snapshots.GetUntracked()[src.ID]
 				switch {
 				case asked != f.asked:
+				case err != nil && counted:
+					// Cards goes on with what the computer said before.
 				case err != nil:
 					f.Unread.Set(append(slices.Clone(f.Unread.GetUntracked()), src.Name))
 				default:
