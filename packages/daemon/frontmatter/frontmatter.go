@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unicode"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
@@ -363,14 +364,24 @@ func mayBeInvalidYAMLValue(v []byte) bool {
 	return false
 }
 
-// quoteInvalidValues single-quotes the value of every top-level `key: value` line that is not valid YAML on its own, leaving indented lines (nested keys, block scalar content) untouched.
+// readable puts U+FFFD in place of the bytes that are no UTF-8, as in a file saved in an old encoding, and of control characters, neither of which YAML takes. Agents read such a file the same way. A NUL stays, as they refuse it too.
+func readable(front []byte) []byte {
+	return bytes.Map(func(r rune) rune {
+		if unicode.IsControl(r) && !strings.ContainsRune("\x00\t\n\r\u0085", r) {
+			return utf8.RuneError
+		}
+		return r
+	}, front)
+}
+
+// quoteInvalidValues makes front readable and single-quotes the value of every top-level `key: value` line that is not valid YAML on its own, leaving indented lines (nested keys, block scalar content) untouched.
 func quoteInvalidValues(front []byte) []byte {
 	b := quoteBufPool.Get().(*bytes.Buffer)
 	b.Reset()
 	if b.Cap() < len(front)+32 {
 		b.Grow(len(front) + 32)
 	}
-	rest := front
+	rest := readable(front)
 	var probe yaml.Node
 	for len(rest) > 0 {
 		var line []byte
