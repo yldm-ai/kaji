@@ -186,9 +186,7 @@ func (c *arenaChecks) start(workspaceID string) {
 			return
 		}
 		started := time.Now()
-		code, output, unfinished := schedule.RunCheck(ctx, ws.ArenaCheck.Command, ws.Cwd, c.d.workspaceProcessEnv(ws.ID, ws.Cwd), arenaCheckTimeout, arenaCheckOutput)
-		// The command has the workspace's secrets, and its output goes to every client.
-		output = c.d.secretRedactor(ws.ID).Redact(output)
+		code, output, unfinished := schedule.RunCheck(ctx, ws.ArenaCheck.Command, ws.Cwd, c.d.workspaceProcessEnv(ws.ID, ws.Cwd), arenaCheckTimeout, arenaCheckOutput, c.d.maskOutput(ws.ID))
 		if ctx.Err() != nil {
 			return
 		}
@@ -221,7 +219,7 @@ func mayCheck(client *wsClient, whose string) error {
 
 // runGoalCheck runs the check of a session's goal as an arena's runs.
 func (d *Daemon) runGoalCheck(ctx context.Context, snap protocol.SessionSnapshot, command string) session.GoalCheckResult {
-	code, output, unfinished := schedule.RunCheck(ctx, command, snap.Cwd, d.workspaceProcessEnv(snap.WorkspaceID, snap.Cwd), goalCheckTimeout, arenaCheckOutput)
+	code, output, unfinished := schedule.RunCheck(ctx, command, snap.Cwd, d.workspaceProcessEnv(snap.WorkspaceID, snap.Cwd), goalCheckTimeout, arenaCheckOutput, d.maskOutput(snap.WorkspaceID))
 	return session.GoalCheckResult{ExitCode: code, Output: output, Unfinished: unfinished}
 }
 

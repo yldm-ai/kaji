@@ -29,8 +29,8 @@ type WorkspaceOps interface {
 	FolderWorkspace(ctx context.Context, dir string) (string, error)
 	ArchiveWorkspace(ctx context.Context, workspaceID string) error
 	ProcessEnv(workspaceID, cwd string) map[string]string
-	// RedactOutput masks the workspace's secrets, which ProcessEnv injects, in a pre-run gate's output before it is stored or shown.
-	RedactOutput(workspaceID, text string) string
+	// RedactOutput masks the workspace's secrets, which ProcessEnv injects, in a pre-run gate's output before it is stored or shown. cut says that text lost its beginning (Mask).
+	RedactOutput(workspaceID, text string, cut bool) string
 }
 
 // ErrScheduleCompleted is returned when pausing, resuming or running a schedule that reached its end.
@@ -1341,8 +1341,10 @@ func (r *Runner) gate(sc protocol.Schedule, run protocol.ScheduleRun, ops Worksp
 		}
 	}
 	var env map[string]string
+	var mask Mask
 	if ops != nil {
 		env = ops.ProcessEnv(sc.WorkspaceID, sc.Cwd)
+		mask = func(text string, cut bool) string { return ops.RedactOutput(sc.WorkspaceID, text, cut) }
 	}
 	res, reason := runPreRun(r.ctx, *sc.PreRun, protocol.ScheduleHookInput{
 		ScheduleID: sc.ID,
@@ -1351,15 +1353,10 @@ func (r *Runner) gate(sc protocol.Schedule, run protocol.ScheduleRun, ops Worksp
 		FiredAt:    run.StartedAt.Format(time.RFC3339Nano),
 		WorkingDir: sc.Cwd,
 		Trigger:    run.Trigger,
-	}, sc.Cwd, env)
+	}, sc.Cwd, env, mask)
 	if r.ctx.Err() != nil {
 		// Daemon shutdown: the run stays "running" and is marked interrupted on the next start.
 		return
-	}
-	if ops != nil {
-		res.StdoutTail = ops.RedactOutput(sc.WorkspaceID, res.StdoutTail)
-		res.StderrTail = ops.RedactOutput(sc.WorkspaceID, res.StderrTail)
-		reason = ops.RedactOutput(sc.WorkspaceID, reason)
 	}
 	run.Hook = &res
 	if _, ok, err := r.load(sc.ID); err == nil && !ok {

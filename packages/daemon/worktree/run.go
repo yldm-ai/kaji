@@ -20,10 +20,11 @@ import (
 // MaxCommandOutputBytes caps each command's retained log; longer output keeps its head and tail (Paseo MAX_WORKTREE_SETUP_COMMAND_OUTPUT_BYTES).
 const MaxCommandOutputBytes = 64 * 1024
 
-const truncationMarker = "\n...<output truncated in the middle>...\n"
+// TruncationMarker stands for the middle that a long output lost.
+const TruncationMarker = "\n...<output truncated in the middle>...\n"
 
 const (
-	accAvailBytes = MaxCommandOutputBytes - len(truncationMarker)
+	accAvailBytes = MaxCommandOutputBytes - len(TruncationMarker)
 	accHeadBudget = accAvailBytes / 2
 	accTailBudget = accAvailBytes - accHeadBudget
 )
@@ -96,7 +97,14 @@ func Run(ctx context.Context, opts RunOptions) ([]CommandResult, error) {
 		res := runOne(ctx, command, opts.Cwd, env, i+1, len(opts.Commands), opts.OnEvent)
 		results = append(results, res)
 		if res.ExitCode == nil || *res.ExitCode != 0 {
-			reason := strings.TrimSpace(tailBytes(res.Output, 4096))
+			reason := tailBytes(res.Output, 4096)
+			if len(reason) < len(res.Output) {
+				// The cut may have left the end of a secret, which nothing would recognize any more, so the reason begins with a whole line.
+				if _, rest, whole := strings.Cut(reason, "\n"); whole {
+					reason = rest
+				}
+			}
+			reason = strings.TrimSpace(reason)
 			if ctx.Err() != nil {
 				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 					reason = "timed out"
@@ -180,7 +188,7 @@ type Accumulator struct {
 }
 
 func headTailBudgets(max int) (int, int) {
-	avail := max - len(truncationMarker)
+	avail := max - len(TruncationMarker)
 	if avail < 0 {
 		avail = 0
 	}
@@ -300,11 +308,11 @@ func (a *Accumulator) String() string {
 	} else {
 		p1 = p1[skip:]
 	}
-	total := len(a.head) + len(truncationMarker) + len(p1) + len(p2)
+	total := len(a.head) + len(TruncationMarker) + len(p1) + len(p2)
 	var sb strings.Builder
 	sb.Grow(total)
 	sb.Write(a.head)
-	sb.WriteString(truncationMarker)
+	sb.WriteString(TruncationMarker)
 	sb.Write(p1)
 	sb.Write(p2)
 	return sb.String()

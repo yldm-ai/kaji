@@ -435,29 +435,29 @@ func TestPermissionRequestSurvivesARestart(t *testing.T) {
 
 // A daemon that takes over a turn answers for full access as the one before it did: chosen while the turn ran, it holds for the turn; a turn that began in it asks only for what needs the user.
 func TestFullAccessChosenDuringATurnHoldsAcrossARestart(t *testing.T) {
-	for began, asks := range map[string]bool{protocol.SessionModeDefault: false, protocol.SessionModeFullAccess: true} {
-		t.Run(began, func(t *testing.T) {
-			f := newFixture(t)
-			a, err := f.cl.CreateSession(f.ctx, protocol.CreateSessionRequest{Cwd: f.cwd, Config: protocol.SessionConfig{Provider: "claude", Mode: began}, Prompt: "ask"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			pending := func(a protocol.SessionSnapshot) bool { return len(a.PendingPermissions) == 1 }
-			asked := f.await(a.ID, "the permission request", pending).PendingPermissions[0]
-			if _, err := f.cl.UpdateSession(f.ctx, protocol.UpdateSessionRequest{SessionID: a.ID, Mode: protocol.SessionModeFullAccess}); err != nil {
-				t.Fatal(err)
-			}
-			f.restart()
-			if asks {
-				f.await(a.ID, "the permission request after the restart", pending)
-				if err := f.cl.ResolvePermission(f.ctx, protocol.PermissionResponseRequest{SessionID: a.ID, PermissionID: asked.ID, Decision: protocol.PermissionAllowOnce}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			f.await(a.ID, "the turn to end", idle)
-			f.expect(a.ID, "user_message: ask", "assistant_message: answered allow")
-		})
+	f := newFixture(t)
+	a, err := f.cl.CreateSession(f.ctx, protocol.CreateSessionRequest{Cwd: f.cwd, Config: protocol.SessionConfig{Provider: "claude", Mode: protocol.SessionModeDefault}, Prompt: "ask"})
+	if err != nil {
+		t.Fatal(err)
 	}
+	f.await(a.ID, "the permission request", func(a protocol.SessionSnapshot) bool { return len(a.PendingPermissions) == 1 })
+	if _, err := f.cl.UpdateSession(f.ctx, protocol.UpdateSessionRequest{SessionID: a.ID, Mode: protocol.SessionModeFullAccess}); err != nil {
+		t.Fatal(err)
+	}
+	f.restart()
+	f.await(a.ID, "the turn to end", idle)
+	f.expect(a.ID, "user_message: ask", "assistant_message: answered allow")
+}
+
+// Nobody answers here, so the turn only ends when the provider allows what the agent still asks for.
+func TestATurnThatBeganInFullAccessDoesNotAsk(t *testing.T) {
+	f := newFixture(t)
+	a, err := f.cl.CreateSession(f.ctx, protocol.CreateSessionRequest{Cwd: f.cwd, Config: protocol.SessionConfig{Provider: "claude", Mode: protocol.SessionModeFullAccess}, Prompt: "ask"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.await(a.ID, "the turn to end", idle)
+	f.expect(a.ID, "user_message: ask", "assistant_message: answered allow")
 }
 
 func TestCancelAfterARestart(t *testing.T) {

@@ -268,7 +268,7 @@ func (w *fakeWorkspaces) ProcessEnv(string, string) map[string]string {
 	return map[string]string{"KAJI_RUN_WORKSPACE_ENV": "1"}
 }
 
-func (w *fakeWorkspaces) RedactOutput(_, text string) string { return text }
+func (w *fakeWorkspaces) RedactOutput(_, text string, _ bool) string { return text }
 
 func TestIsolatedRunUsesAndArchivesRunWorkspace(t *testing.T) {
 	f := newFixture(t)

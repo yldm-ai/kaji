@@ -35,7 +35,7 @@ apple:
     ITSAppUsesNonExemptEncryption: false
     # A voice call goes on while the phone is locked or shows another app. Nothing else plays or records in the background.
     UIBackgroundModes: [audio]
-    NSCameraUsageDescription: Scan the code your computer shows to pair with it.
+    NSCameraUsageDescription: Scan a code to pair with a computer or take a photo to attach to a message.
     NSMicrophoneUsageDescription: Dictate messages and talk to your agents and bots.
     NSSpeechRecognitionUsageDescription: Turn what you say into text.
     NSLocalNetworkUsageDescription: Connect to your computer on the same network.

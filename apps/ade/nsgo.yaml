@@ -51,7 +51,7 @@ web:
 
 apple:
   info:
-    NSCameraUsageDescription: Scan the code your computer shows to pair with it.
+    NSCameraUsageDescription: Scan a code to pair with a computer or take a photo to attach to a message.
     NSMicrophoneUsageDescription: Dictate messages and talk in your sessions.
     NSSpeechRecognitionUsageDescription: Turn what you say into text.
     NSLocalNetworkUsageDescription: Connect to your computer on the same network.

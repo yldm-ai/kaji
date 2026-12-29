@@ -84,6 +84,39 @@ func TestPhoneHeldMessageOutlivesTheTouch(t *testing.T) {
 	}
 }
 
+func TestPhoneDictationSurvivesOpeningTheComposer(t *testing.T) {
+	s := startPhone(t, core.Environment{Locale: "zh-Hans", Speech: true}, core.Size{Width: 414, Height: 896}, loginTurn(), PhoneView)
+	s.Press("id:composer-mic")
+	s.HearSpeech("今", false)
+	s.Settle()
+	if !s.state.VoiceRecording.GetUntracked() || !s.Exists("id:composer-mic") {
+		t.Fatal("the first partial result stopped dictation when the composer expanded")
+	}
+	const sentence = "今天下午开会"
+	s.HearSpeech(sentence, true)
+	s.Settle()
+	if got := s.Find("id:session-composer-input").Text; got != sentence {
+		t.Fatalf("got %q, want the complete sentence %q", got, sentence)
+	}
+	if s.state.VoiceRecording.GetUntracked() {
+		t.Fatal("dictation is still running after the final result")
+	}
+}
+
+func TestPhoneStopsDictationFromTheExpandedComposer(t *testing.T) {
+	s := startPhone(t, core.Environment{Locale: "en", Speech: true}, core.Size{Width: 390, Height: 844}, loginTurn(), PhoneView)
+	s.Press("id:composer-mic")
+	s.HearSpeech("check", false)
+	s.Settle()
+	s.HearSpeech("check the logs", false)
+	s.Settle()
+	s.Press("id:composer-mic")
+	s.Settle()
+	if s.state.VoiceRecording.GetUntracked() || s.state.ComposerDraft.GetUntracked() != "check the logs" {
+		t.Fatal("tapping the replacement microphone should stop dictation and keep the latest words in the draft")
+	}
+}
+
 // TestPhoneOpensTheVoiceConversation finds it beside what can be added to a message.
 func TestPhoneOpensTheVoiceConversation(t *testing.T) {
 	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 844}, loginTurn(), PhoneView)

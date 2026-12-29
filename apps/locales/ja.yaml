@@ -1,5 +1,5 @@
 NSCameraUsageDescription:
-  message: パソコンに表示されたコードを読み取ってペアリングします。
+  message: パソコンとのペアリング用コードの読み取りや、メッセージに添付する写真の撮影に使います。
 NSMicrophoneUsageDescription:
   message: メッセージの音声入力とセッションとの会話に使います。
 NSSpeechRecognitionUsageDescription:
