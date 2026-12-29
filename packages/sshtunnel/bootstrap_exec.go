@@ -207,12 +207,18 @@ func Bootstrap(ctx context.Context, opts BootstrapOptions, onEvent func(Bootstra
 	default:
 		progress("%s, kaji %s installed, daemon stopped", probe.Platform, probe.Version)
 	}
+	opts.Target = t
 	plan, err := PlanInstall(probe, opts)
 	if err != nil {
 		return probe, err
 	}
 	if plan.UpToDate {
-		return probe, finishBootstrap(ctx, t, opts.Version, onEvent)
+		err := finishBootstrap(ctx, t, opts.Version, onEvent)
+		var be *BootstrapError
+		if plan.OutOfReach != "" && errors.As(err, &be) && be.Code == ErrDaemonNotRunning {
+			be.Detail = fmt.Sprintf("the daemon listens on %s, and the tunnel ends at 127.0.0.1:%d", plan.OutOfReach, t.DaemonPort)
+		}
+		return probe, err
 	}
 	onEvent(BootstrapEvent{Kind: "installing", Message: opts.Version})
 	if plan.Source == SourceRelease {
@@ -226,7 +232,10 @@ func Bootstrap(ctx context.Context, opts BootstrapOptions, onEvent func(Bootstra
 		}
 		plan.Source = SourceStdin
 	}
-	command, err := installCommand(installArgs(plan, opts, t.DaemonPort))
+	if plan.OutOfReach != "" {
+		progress("The tunnel does not reach the address of the daemon, %s, so the daemon listens on %s from now on", plan.OutOfReach, plan.Listen)
+	}
+	command, err := installCommand(installArgs(plan, opts))
 	if err != nil {
 		return probe, err
 	}

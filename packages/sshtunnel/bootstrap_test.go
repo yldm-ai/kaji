@@ -50,14 +50,15 @@ func TestParseProbeOutputIgnoresBannersAndReadsStatus(t *testing.T) {
 		probeUname, "Linux x86_64",
 		probeVersion, `{"version":"0.1.0","os":"linux","arch":"amd64"}`, "",
 		probeSHA, "ABCDEF",
-		probeStatus, `{"process":{"running":true,"healthy":true,"serviceManaged":true},"rpc":{"version":"0.1.0","runningSessions":2,"terminals":1}}`, "",
+		probeStatus, `{"process":{"running":true,"healthy":true,"serviceManaged":true},"rpc":{"version":"0.1.0","runningSessions":2,"terminals":1,"listenAddr":"[::]:6767"}}`, "",
+		probeListen, `{"path":"listen_addr","set":true,"value":"0.0.0.0:6767"}`, "",
 		probeEnd,
 	}, "\n")
 	got, err := ParseProbeOutput(out)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ProbeResult{Uname: "Linux x86_64", Platform: Platform{"linux", "amd64"}, Installed: true, Version: "0.1.0", SHA256: "abcdef", DaemonRunning: true, DaemonHealthy: true, ServiceManaged: true, DaemonVersion: "0.1.0", RunningSessions: 2, Terminals: 1}
+	want := ProbeResult{Uname: "Linux x86_64", Platform: Platform{"linux", "amd64"}, Installed: true, Version: "0.1.0", SHA256: "abcdef", DaemonRunning: true, DaemonHealthy: true, ServiceManaged: true, DaemonVersion: "0.1.0", RunningSessions: 2, Terminals: 1, ListenAddr: "[::]:6767", ConfigListen: "0.0.0.0:6767"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v\nwant %+v", got, want)
 	}
@@ -220,13 +221,58 @@ func TestPlanInstallKeepsANewerHost(t *testing.T) {
 	}
 }
 
+func TestPlanInstallKeepsTheAddress(t *testing.T) {
+	linux := Platform{"linux", "amd64"}
+	for _, c := range []struct {
+		name            string
+		running, config string
+		stopped, fresh  bool
+		want, away      string
+	}{
+		{name: "a first setup", fresh: true, want: "127.0.0.1:7000"},
+		{name: "loopback", running: "127.0.0.1:7000", want: "127.0.0.1:7000"},
+		{name: "every address, by a flag", running: "[::]:7000", config: "127.0.0.1:6767", want: "[::]:7000"},
+		{name: "every address, by config.yaml", running: "[::]:7000", config: "0.0.0.0:7000"},
+		{name: "every address without IPv6", running: "0.0.0.0:7000", config: ":7000"},
+		{name: "loopback by a flag, while config.yaml has every address", running: "127.0.0.1:7000", config: "0.0.0.0:7000", want: "127.0.0.1:7000"},
+		{name: "loopback by config.yaml", running: "127.0.0.1:7000", config: "localhost:7000"},
+		{name: "another interface", running: "192.168.1.5:7000", config: "192.168.1.5:7000", want: "127.0.0.1:7000", away: "192.168.1.5:7000"},
+		{name: "every address at another port", running: "[::]:6767", want: "127.0.0.1:7000", away: "[::]:6767"},
+		{name: "only IPv6 loopback", running: "[::1]:7000", want: "127.0.0.1:7000", away: "[::1]:7000"},
+		{name: "a daemon that does not say", config: "0.0.0.0:7000", want: "127.0.0.1:7000"},
+		{name: "stopped, every address in config.yaml", stopped: true, config: "0.0.0.0:7000"},
+		{name: "stopped, nothing in config.yaml", stopped: true, want: "127.0.0.1:7000"},
+		{name: "stopped, another port in config.yaml", stopped: true, config: "0.0.0.0:6767", want: "127.0.0.1:7000", away: "0.0.0.0:6767"},
+	} {
+		host := ProbeResult{Platform: linux, ListenAddr: c.running, ConfigListen: c.config}
+		if !c.fresh {
+			host.Installed, host.Version = true, "0.1.0"
+			if !c.stopped {
+				host.DaemonRunning, host.DaemonHealthy, host.DaemonVersion = true, true, "0.1.0"
+			}
+		}
+		opts := BootstrapOptions{Target: Target{DaemonPort: 7000}, Version: "0.2.0", Local: &LocalBinary{Path: "/opt/kaji", Platform: linux, SHA256: "aa"}}
+		if p, err := PlanInstall(host, opts); err != nil || p.Listen != c.want || p.OutOfReach != c.away {
+			t.Errorf("%s: listen %q, out of reach %q, %v; want %q, %q", c.name, p.Listen, p.OutOfReach, err, c.want, c.away)
+		}
+		if c.away == "" || c.stopped {
+			continue
+		}
+		opts.UpdateFrom = "0.1.0"
+		var be *BootstrapError
+		if _, err := PlanInstall(host, opts); !errors.As(err, &be) || be.Code != ErrNotManaged {
+			t.Errorf("%s: an update by itself must leave the host alone: %v", c.name, err)
+		}
+	}
+}
+
 func TestInstallCommandQuotesArguments(t *testing.T) {
-	plan := InstallPlan{Source: SourceURL, URL: "https://dl.example.com/it's/kaji", Restart: true, Service: true}
-	got, err := installCommand(installArgs(plan, BootstrapOptions{Version: "0.1.0"}, 7000))
+	plan := InstallPlan{Source: SourceURL, URL: "https://dl.example.com/it's/kaji", Restart: true, Service: true, Listen: "127.0.0.1:7000"}
+	got, err := installCommand(installArgs(plan, BootstrapOptions{Version: "0.1.0"}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `bash -s -- 0.1.0 7000 url "https://dl.example.com/it's/kaji" '' 1 1 ''`
+	want := `bash -s -- 0.1.0 127.0.0.1:7000 url "https://dl.example.com/it's/kaji" '' 1 1 ''`
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}

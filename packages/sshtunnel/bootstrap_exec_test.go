@@ -188,12 +188,14 @@ case "$*" in
   "version --json") echo "{\"version\":\"$version\"}" ;;
   "daemon status --json")
     [ -f "$HOME/running" ] || exit 1
-    echo "{\"process\":{\"running\":true,\"healthy\":true},\"rpc\":{\"version\":\"$(cat "$HOME/running")\",\"runningSessions\":1}}" ;;
+    echo "{\"process\":{\"running\":true,\"healthy\":true},\"rpc\":{\"version\":\"$(cat "$HOME/running")\",\"listenAddr\":\"$(cat "$HOME/listen" 2>/dev/null)\",\"runningSessions\":1}}" ;;
+  "daemon config get listen_addr --json") cat "$HOME/config-listen" 2>/dev/null ;;
   "daemon busy --json") echo '{"busy":false,"detachedTurns":1}' ;;
   "daemon stop"*)
     case "$*" in *--when-idle*) [ ! -f "$HOME/busy" ] || { echo "Error: the daemon is busy: script dev" >&2; exit 1; } ;; esac
     rm -f "$HOME/running" ;;
-  "daemon start"*)
+  "daemon service install"* | "daemon start"*)
+    echo "$version $*" >> "$HOME/starts"
     [ "$version" != 0.9.1 ] || { echo "Error: no start" >&2; exit 1; }
     echo "$version" > "$HOME/running" ;;
 esac
@@ -242,6 +244,66 @@ func TestBootstrapUpdatesADaemonWithDetachedTurns(t *testing.T) {
 	}
 	check("update once it ended", update("0.9.2", "0.9.0"), "", "0.9.2", "0.9.2")
 	check("another version meanwhile", update("0.9.3", "0.9.0"), ErrNotManaged, "0.9.2", "0.9.2")
+}
+
+// TestBootstrapKeepsTheAddress updates a daemon that listens on every address, to a version that starts and to one that does not, so that the version before comes back.
+func TestBootstrapKeepsTheAddress(t *testing.T) {
+	for _, c := range []struct {
+		name, running, config, version string
+		service                        bool
+		want                           []string
+	}{
+		{name: "a flag", running: "[::]:6767", version: "0.9.2", want: []string{"0.9.2 daemon start --listen [::]:6767"}},
+		{name: "a service", running: "[::]:6767", version: "0.9.2", service: true, want: []string{"0.9.2 daemon service install --listen [::]:6767"}},
+		{name: "config.yaml", running: "[::]:6767", config: "0.0.0.0:6767", version: "0.9.2", want: []string{"0.9.2 daemon start"}},
+		{name: "a service and config.yaml", running: "[::]:6767", config: "0.0.0.0:6767", version: "0.9.2", service: true, want: []string{"0.9.2 daemon service install"}},
+		{name: "the way back", running: "[::]:6767", version: "0.9.1", want: []string{"0.9.1 daemon start --listen [::]:6767", "0.9.0 daemon start --listen [::]:6767"}},
+		{name: "one interface", running: "192.168.1.5:6767", version: "0.9.2", want: []string{"0.9.2 daemon start --listen 127.0.0.1:6767"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home, _ := setupFakeSSH(t)
+			write := func(path, text string) {
+				t.Helper()
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := filepath.Join(home, ".kaji", "server", "0.9.0", "kaji")
+			write(before, versionedKaji("0.9.0"))
+			write(filepath.Join(home, ".kaji", "bin", "README"), "")
+			if err := os.Symlink(before, filepath.Join(home, ".kaji", "bin", "kaji")); err != nil {
+				t.Fatal(err)
+			}
+			write(filepath.Join(home, "running"), "0.9.0")
+			write(filepath.Join(home, "listen"), c.running)
+			if c.config != "" {
+				write(filepath.Join(home, "config-listen"), `{"path":"listen_addr","set":true,"value":"`+c.config+`"}`)
+			}
+			build := filepath.Join(t.TempDir(), "kaji")
+			write(build, versionedKaji(c.version))
+			local, err := LocalCLI(build, c.version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			var said strings.Builder
+			_, err = Bootstrap(ctx, BootstrapOptions{Target: Target{Host: "build-box"}, Version: c.version, Service: c.service, Local: local}, func(ev BootstrapEvent) { said.WriteString(ev.Message + "\n") })
+			if (err != nil) != (c.version == "0.9.1") {
+				t.Fatalf("bootstrap: %v\n%s", err, &said)
+			}
+			got, _ := os.ReadFile(filepath.Join(home, "starts"))
+			if want := strings.Join(c.want, "\n") + "\n"; string(got) != want {
+				t.Errorf("started with\n%swant\n%s", got, want)
+			}
+			if moved := strings.Contains(said.String(), "does not reach the address of the daemon, "+c.running); moved != (c.name == "one interface") {
+				t.Errorf("setup said that the address changes: %v\n%s", moved, &said)
+			}
+		})
+	}
 }
 
 // TestCheckTunnelReadsWhatAnExitedSSHLeft dials an ssh client that answered and exited before the request was written.
