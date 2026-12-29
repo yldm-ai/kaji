@@ -45,10 +45,9 @@ func BenchmarkParseFastStreamEvent_StreamingRealistic(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if !parseFastStreamEvent(evData, &ev) {
-			if err := json.Unmarshal(evData, &ev); err != nil {
-				b.Fatal(err)
-			}
+		ev = protocol.SessionStreamEvent{}
+		if err := jsonUnmarshal(evData, &ev); err != nil {
+			b.Fatal(err)
 		}
 	}
 }
@@ -142,8 +141,8 @@ func TestParseFastStreamEventParityPass6(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got, want protocol.SessionStreamEvent
-		if !parseFastStreamEvent(raw, &got) {
-			t.Fatalf("case %d: expected fast path hit for %s", i, raw)
+		if err := jsonUnmarshal(raw, &got); err != nil {
+			t.Fatalf("case %d: jsonUnmarshal failed: %v", i, err)
 		}
 		if err := json.Unmarshal(raw, &want); err != nil {
 			t.Fatal(err)
@@ -154,9 +153,12 @@ func TestParseFastStreamEventParityPass6(t *testing.T) {
 			t.Fatalf("case %d mismatch:\ngot:  %s\nwant: %s", i, gotJSON, wantJSON)
 		}
 	}
-	// Verify \uXXXX escape cleanly falls back without error.
+	// Verify \uXXXX escape decodes cleanly.
 	var ev protocol.SessionStreamEvent
-	if parseFastStreamEvent([]byte(`{"type":"timeline","sessionId":"s","delta":"\u003cscript\u003e"}`), &ev) {
-		t.Fatal("expected unicode escape to fall back to encoding/json")
+	if err := jsonUnmarshal([]byte(`{"type":"timeline","sessionId":"s","delta":"\u003cscript\u003e"}`), &ev); err != nil {
+		t.Fatalf("unicode escape decode failed: %v", err)
+	}
+	if ev.Delta != "<script>" {
+		t.Fatalf("unicode escape delta = %q, want %q", ev.Delta, "<script>")
 	}
 }
