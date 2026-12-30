@@ -397,6 +397,69 @@ func (layout *officeLayout) allocateStaffWith(crews []Crew, models [][4]string, 
 	return out
 }
 
+func (layout *officeLayout) allocateStaffPtrs(crews []*Crew, models [][4]string, current string, shown [4]bool, player vec, limit int, dst []staffSlot) []staffSlot {
+	type candidate struct {
+		i    int
+		prio uint8
+		dist float32
+	}
+	var orderBuf [16]candidate
+	order := orderBuf[:0]
+	for i, c := range crews {
+		r, ok := layout.room(c.Room)
+		if !ok || c.Names == [4]string{} {
+			continue
+		}
+		var prio uint8
+		if c.Room != current {
+			prio |= 4
+		}
+		if !c.NeedsYou {
+			prio |= 2
+		}
+		if c.Phase != "building" {
+			prio |= 1
+		}
+		dx, dz := r.Center[0]-player.X, r.Center[1]-player.Z
+		order = append(order, candidate{i: i, prio: prio, dist: dx*dx + dz*dz})
+	}
+	for i := 1; i < len(order); i++ {
+		cur := order[i]
+		j := i - 1
+		for j >= 0 && (order[j].prio > cur.prio || (order[j].prio == cur.prio && order[j].dist > cur.dist)) {
+			order[j+1] = order[j]
+			j--
+		}
+		order[j+1] = cur
+	}
+	var next [len(staffModels)]int
+	out := dst[:0]
+	if cap(out) == 0 && len(order) > 0 && limit > 0 {
+		out = make([]staffSlot, 0, min(limit, len(order)*4))
+	}
+	for _, o := range order {
+		var cm [4]string
+		if len(models) > o.i {
+			cm = models[o.i]
+		} else {
+			cm = crewModelsPtr(crews[o.i])
+		}
+		isCurrent := crews[o.i].Room == current
+		for s, m := range cm {
+			if m == "" || (isCurrent && shown[s]) {
+				continue
+			}
+			if len(out) >= limit {
+				return out
+			}
+			k := modelIndex(m)
+			out = append(out, staffSlot{crew: o.i, seat: s, model: k, n: next[k]})
+			next[k]++
+		}
+	}
+	return out
+}
+
 // The articulated joints every character model has (cast.py Piece names).
 const (
 	jLegL = iota
@@ -485,14 +548,41 @@ func skinnedSeat(model string, t float32, n int) stance {
 
 type typingFrame struct {
 	key, headPitch, headYaw float32
+	cuffL, cuffR            [3]float32
+	slenderCuffL            [3]float32
+	slenderCuffR            [3]float32
+	headRot                 math3d.Quat
+	cuffLRot, cuffRRot      math3d.Quat
+	slenderCuffLRot         math3d.Quat
+	slenderCuffRRot         math3d.Quat
+	quatsReady              bool
 }
 
 func makeTypingFrame(t float32) typingFrame {
+	key := .05 * sin(9*t)
+	headPitch := .1 + .18 + typingNod*sin(2*math.Pi*typingGlance*t)
+	headYaw := .3 * sin(2*math.Pi*typingSweep*t)
 	return typingFrame{
-		key:       .05 * sin(9*t),
-		headPitch: .1 + .18 + typingNod*sin(2*math.Pi*typingGlance*t),
-		headYaw:   .3 * sin(2*math.Pi*typingSweep*t),
+		key:          key,
+		headPitch:    headPitch,
+		headYaw:      headYaw,
+		cuffL:        [3]float32{-.88 + key, 0, .09},
+		cuffR:        [3]float32{-.88 - key, 0, -.09},
+		slenderCuffL: [3]float32{-.75 + key, 0, .09},
+		slenderCuffR: [3]float32{-.75 - key, 0, -.09},
 	}
+}
+
+func (tf *typingFrame) ensureQuats() {
+	if tf.quatsReady {
+		return
+	}
+	tf.headRot = quatFromEulerFast(tf.headPitch, tf.headYaw, 0)
+	tf.cuffLRot = quatFromEulerFast(tf.cuffL[0], tf.cuffL[1], tf.cuffL[2])
+	tf.cuffRRot = quatFromEulerFast(tf.cuffR[0], tf.cuffR[1], tf.cuffR[2])
+	tf.slenderCuffLRot = quatFromEulerFast(tf.slenderCuffL[0], tf.slenderCuffL[1], tf.slenderCuffL[2])
+	tf.slenderCuffRRot = quatFromEulerFast(tf.slenderCuffR[0], tf.slenderCuffR[1], tf.slenderCuffR[2])
+	tf.quatsReady = true
 }
 
 // typing is sit_type: forearms on the desk, arms turned slightly inward, the hands tapping in turn and the head tipped toward the screen. The forearms stay just short of level so the hands land at desk height (0.70 to 0.80 m); perching models sit higher, so their arms hang lower.
@@ -1186,6 +1276,10 @@ func newRig(root *scene3d.Node) *rig {
 
 // Blend out the desk pose as the employee looks up to answer, then return to work as the camera leaves.
 func (s *stance) address(cr Crew, seat int, t, close float32) {
+	s.addressPtr(&cr, seat, t, close)
+}
+
+func (s *stance) addressPtr(cr *Crew, seat int, t, close float32) {
 	// A lead signals from across the floor, then lowers the hand to speak.
 	if seat == 0 && cr.NeedsYou && s.standing {
 		beat := smooth(math3d.Clamp((sin(3.3*t)-.1)*1.12, 0, 1))
@@ -1213,6 +1307,10 @@ func (s *stance) address(cr Crew, seat int, t, close float32) {
 }
 
 func (g *rig) apply(s stance) {
+	g.applyWithTyping(s, nil)
+}
+
+func (g *rig) applyWithTyping(s stance, tf *typingFrame) {
 	if !g.applied || g.lastPos != s.pos || g.root.Local.Pos != s.pos {
 		g.root.SetPosition(s.pos)
 		g.lastPos = s.pos
@@ -1229,7 +1327,36 @@ func (g *rig) apply(s stance) {
 			if g.applied && g.lastJoints[j] == a && n.Local.Rot == g.lastJointRot[j] {
 				continue
 			}
-			rot := quatFromEulerFast(a[0], a[1], a[2])
+			var rot math3d.Quat
+			matched := false
+			if tf != nil {
+				switch j {
+				case jHead:
+					if a[0] == tf.headPitch && a[1] == tf.headYaw && a[2] == 0 {
+						tf.ensureQuats()
+						rot, matched = tf.headRot, true
+					}
+				case jCuffL:
+					if a == tf.cuffL {
+						tf.ensureQuats()
+						rot, matched = tf.cuffLRot, true
+					} else if a == tf.slenderCuffL {
+						tf.ensureQuats()
+						rot, matched = tf.slenderCuffLRot, true
+					}
+				case jCuffR:
+					if a == tf.cuffR {
+						tf.ensureQuats()
+						rot, matched = tf.cuffRRot, true
+					} else if a == tf.slenderCuffR {
+						tf.ensureQuats()
+						rot, matched = tf.slenderCuffRRot, true
+					}
+				}
+			}
+			if !matched {
+				rot = quatFromEulerFast(a[0], a[1], a[2])
+			}
 			n.SetRotation(rot)
 			g.lastJoints[j] = a
 			g.lastJointRot[j] = rot
@@ -1441,6 +1568,42 @@ func officeCrewsPlan(f Floor, floorPlan *officeLayout, scratch *[13]Crew) []Crew
 	return crews
 }
 
+// officeCrewsPtrs returns pointers to each room's crew without copying all 12 Crew structs on the common full-hires path.
+func officeCrewsPtrs(f Floor, floorPlan *officeLayout, scratch *[13]Crew, ptrScratch *[13]*Crew) []*Crew {
+	if hires := f.ActiveHires(); hires < protocol.MaxStudioHires {
+		crews := officeCrewsPlan(f, floorPlan, scratch)
+		ptrs := ptrScratch[:0]
+		for i := range crews {
+			ptrs = append(ptrs, &crews[i])
+		}
+		return ptrs
+	}
+	ptrs := ptrScratch[:0]
+	found := -1
+	if f.Crews != nil {
+		for i := range f.Crews {
+			c := &f.Crews[i]
+			if c.Room == f.Room {
+				found = len(ptrs)
+				if c.Names == f.Names && c.Active == f.Active {
+					ptrs = append(ptrs, c)
+				} else {
+					scratch[0] = *c
+					scratch[0].Names, scratch[0].Active = f.Names, f.Active
+					ptrs = append(ptrs, &scratch[0])
+				}
+			} else {
+				ptrs = append(ptrs, c)
+			}
+		}
+	}
+	if found < 0 {
+		scratch[0] = Crew{Room: f.Room, Names: f.Names, Active: f.Active}
+		ptrs = append(ptrs, &scratch[0])
+	}
+	return ptrs
+}
+
 // vacate empties the seats from index from on.
 func vacate(c *Crew, from int) {
 	for n := from; n < len(c.Names); n++ {
@@ -1483,7 +1646,7 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 	c.last = w.elapsed
 	t := w.elapsed
 	floorPlan := w.storey()
-	crews := officeCrewsPlan(f, floorPlan, &s.crewScratch)
+	crews := officeCrewsPtrs(f, floorPlan, &s.crewScratch, &s.crewPtrScratch)
 	if f.Product != c.product {
 		clear(c.locations)
 		clear(c.trips)
@@ -1554,8 +1717,7 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 	c.spotTick++
 	tf := makeTypingFrame(t)
 	current := -1
-	for i := range crews {
-		cr := &crews[i]
+	for i, cr := range crews {
 		c.models[i] = [4]string{}
 		c.poseReady[i] = [4]bool{}
 		ri := roomIndices[i]
@@ -1727,14 +1889,14 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 				st = st.mix(speaker, smooth(w.closeup))
 			}
 			st.yaw += wrap(heading(st.pos, cam.Pos)-.32-st.yaw) * w.closeup
-			st.address(crews[current], n, t, w.closeup)
+			st.addressPtr(crews[current], n, t, w.closeup)
 		}
 		g := s.castRigs[k]
 		if g == nil {
 			g = c.rig(node)
 		}
 		g.look = crews[current].Looks[n]
-		g.apply(st)
+		g.applyWithTyping(st, &tf)
 		shown[n] = true
 		if shade := s.shades[n+1]; shade != nil {
 			if sp := (vec{X: st.pos.X, Y: .02, Z: st.pos.Z}); shade.Local.Pos != sp {
@@ -1750,7 +1912,7 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 	// Tier B: everyone else on the staff pool, hidden while a dialogue or portrait isolates the speaker.
 	var slots []staffSlot
 	if !f.Portrait && w.closeup <= .76 {
-		c.slotScratch = floorPlan.allocateStaffWith(crews, c.models, f.Room, shown, w.player, staffLimit, c.slotScratch[:0])
+		c.slotScratch = floorPlan.allocateStaffPtrs(crews, c.models, f.Room, shown, w.player, staffLimit, c.slotScratch[:0])
 		slots = c.slotScratch
 	}
 	// The engine skins every visible skinned model on the CPU each frame before it culls (game scenemodel renderer_skin.go poseSkinnedParts), so staff outside the view are hidden here instead of being left to the renderer's culling. Staff cast no shadow, so nothing on screen changes.
@@ -1808,7 +1970,7 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 			}
 			var st stance
 			if !c.poseReady[slot.crew][slot.seat] {
-				cr := &crews[slot.crew]
+				cr := crews[slot.crew]
 				ri := roomIndices[slot.crew]
 				r := &floorPlan.Rooms[ri]
 				var e *errand
@@ -1831,7 +1993,7 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 			}
 			actor.posedGen = posedGen
 			actor.lastSlot = slot
-			actor.rig.apply(st)
+			actor.rig.applyWithTyping(st, &tf)
 			if shade != nil {
 				if sp := (vec{X: st.pos.X, Y: .02, Z: st.pos.Z}); shade.Local.Pos != sp {
 					shade.SetPosition(sp)

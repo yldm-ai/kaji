@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/render3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scene3d"
+	"github.com/nsgo-dev/nsgo-game/pkg/sceneformat"
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 	"github.com/nsgo-dev/nsgo-game/pkg/world3d/csg"
 )
@@ -70,45 +71,90 @@ func (b *fittings) place(shape *render3d.Mesh, tint int, x, y, z, w, h, d, pitch
 	}
 	base := uint32(len(b.mesh.Positions))
 	nVerts := len(shape.Positions)
+	nIdx := len(shape.Indices)
 	if cap(b.mesh.Positions)-len(b.mesh.Positions) < nVerts {
 		b.mesh.Positions = slices.Grow(b.mesh.Positions, nVerts)
 		b.mesh.Normals = slices.Grow(b.mesh.Normals, nVerts)
 		b.colors = slices.Grow(b.colors, nVerts)
 	}
-	if cap(b.mesh.Indices)-len(b.mesh.Indices) < len(shape.Indices) {
-		b.mesh.Indices = slices.Grow(b.mesh.Indices, len(shape.Indices))
+	if cap(b.mesh.Indices)-len(b.mesh.Indices) < nIdx {
+		b.mesh.Indices = slices.Grow(b.mesh.Indices, nIdx)
 	}
+	vStart := len(b.mesh.Positions)
+	b.mesh.Positions = b.mesh.Positions[:vStart+nVerts]
+	b.mesh.Normals = b.mesh.Normals[:vStart+nVerts]
+	b.colors = b.colors[:vStart+nVerts]
+	dstPos := b.mesh.Positions[vStart : vStart+nVerts]
+	dstNrm := b.mesh.Normals[vStart : vStart+nVerts]
+	dstCol := b.colors[vStart : vStart+nVerts]
+	srcPos := shape.Positions
+	srcNrm := shape.Normals
 	color := linearTint(tint)
+	isUnitCube := shape == &b.cube && w > 0 && h > 0 && d > 0
 	if pitch == 0 && yaw == 0 && b.yaw == 0 && roll == 0 {
-		if shape == &b.cube && w > 0 && h > 0 && d > 0 {
-			for i, v := range shape.Positions {
-				b.mesh.Positions = append(b.mesh.Positions, vec{X: center.X + v.X*w, Y: center.Y + v.Y*h, Z: center.Z + v.Z*d})
-				b.mesh.Normals = append(b.mesh.Normals, shape.Normals[i])
-				b.colors = append(b.colors, color)
+		if isUnitCube {
+			for i, v := range srcPos {
+				dstPos[i] = vec{X: center.X + v.X*w, Y: center.Y + v.Y*h, Z: center.Z + v.Z*d}
+				dstNrm[i] = srcNrm[i]
+				dstCol[i] = color
 			}
 		} else {
 			invW, invH, invD := 1/w, 1/h, 1/d
-			for i, v := range shape.Positions {
-				n := shape.Normals[i]
-				b.mesh.Positions = append(b.mesh.Positions, vec{X: center.X + v.X*w, Y: center.Y + v.Y*h, Z: center.Z + v.Z*d})
-				b.mesh.Normals = append(b.mesh.Normals, vec{X: n.X * invW, Y: n.Y * invH, Z: n.Z * invD}.Norm())
-				b.colors = append(b.colors, color)
+			for i, v := range srcPos {
+				n := srcNrm[i]
+				dstPos[i] = vec{X: center.X + v.X*w, Y: center.Y + v.Y*h, Z: center.Z + v.Z*d}
+				dstNrm[i] = vec{X: n.X * invW, Y: n.Y * invH, Z: n.Z * invD}.Norm()
+				dstCol[i] = color
+			}
+		}
+	} else if pitch == 0 && roll == 0 {
+		sy64, cy64 := math.Sincos(float64(yaw + b.yaw))
+		sy, cy := float32(sy64), float32(cy64)
+		if isUnitCube {
+			for i, v := range srcPos {
+				px, py, pz := v.X*w, v.Y*h, v.Z*d
+				n := srcNrm[i]
+				dstPos[i] = vec{X: center.X + px*cy + pz*sy, Y: center.Y + py, Z: center.Z + pz*cy - px*sy}
+				dstNrm[i] = vec{X: n.X*cy + n.Z*sy, Y: n.Y, Z: n.Z*cy - n.X*sy}
+				dstCol[i] = color
+			}
+		} else {
+			invW, invH, invD := 1/w, 1/h, 1/d
+			for i, v := range srcPos {
+				px, py, pz := v.X*w, v.Y*h, v.Z*d
+				n := srcNrm[i]
+				nn := vec{X: n.X * invW, Y: n.Y * invH, Z: n.Z * invD}.Norm()
+				dstPos[i] = vec{X: center.X + px*cy + pz*sy, Y: center.Y + py, Z: center.Z + pz*cy - px*sy}
+				dstNrm[i] = vec{X: nn.X*cy + nn.Z*sy, Y: nn.Y, Z: nn.Z*cy - nn.X*sy}
+				dstCol[i] = color
 			}
 		}
 	} else {
 		invW, invH, invD := 1/w, 1/h, 1/d
 		q := math3d.QuatFromEuler(pitch, yaw+b.yaw, roll)
-		for i, v := range shape.Positions {
-			n := shape.Normals[i]
-			point := q.RotateVec3(vec{X: v.X * w, Y: v.Y * h, Z: v.Z * d})
-			normal := q.RotateVec3(vec{X: n.X * invW, Y: n.Y * invH, Z: n.Z * invD}.Norm())
-			b.mesh.Positions = append(b.mesh.Positions, center.Add(point))
-			b.mesh.Normals = append(b.mesh.Normals, normal)
-			b.colors = append(b.colors, color)
+		if isUnitCube {
+			for i, v := range srcPos {
+				point := q.RotateVec3(vec{X: v.X * w, Y: v.Y * h, Z: v.Z * d})
+				dstPos[i] = center.Add(point)
+				dstNrm[i] = q.RotateVec3(srcNrm[i])
+				dstCol[i] = color
+			}
+		} else {
+			for i, v := range srcPos {
+				n := srcNrm[i]
+				point := q.RotateVec3(vec{X: v.X * w, Y: v.Y * h, Z: v.Z * d})
+				normal := q.RotateVec3(vec{X: n.X * invW, Y: n.Y * invH, Z: n.Z * invD}.Norm())
+				dstPos[i] = center.Add(point)
+				dstNrm[i] = normal
+				dstCol[i] = color
+			}
 		}
 	}
-	for _, j := range shape.Indices {
-		b.mesh.Indices = append(b.mesh.Indices, base+j)
+	iStart := len(b.mesh.Indices)
+	b.mesh.Indices = b.mesh.Indices[:iStart+nIdx]
+	dstIdx := b.mesh.Indices[iStart : iStart+nIdx]
+	for i, j := range shape.Indices {
+		dstIdx[i] = base + j
 	}
 }
 
@@ -224,8 +270,19 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 	if err != nil {
 		return err
 	}
-	display, prewarmDisplays := finishSurfaces(scene, company)
+	// Pre-collect station display kinds so background display synthesis builds all room, prop,
+	// and station textures in one batch while refineOfficeMeshes and fittings run on the main thread.
+	var extraDisplays []string
+	b.countOnly = true
+	for _, room := range layout.Rooms {
+		for _, p := range b.stations(room) {
+			extraDisplays = append(extraDisplays, p.kind)
+		}
+	}
+	b.resetPart()
+	surfaces := startFinishSurfaces(scene, company, extraDisplays)
 	if err := refineOfficeMeshes(scene); err != nil {
+		_, _ = surfaces.apply()
 		return err
 	}
 	attachPart := func(parent *scene3d.Node, object, name string, buildFn func() []stationPanel) ([]stationPanel, error) {
@@ -265,6 +322,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 			return b.stations(room)
 		})
 		if err != nil {
+			_, _ = surfaces.apply()
 			return err
 		}
 		if len(panels) > 0 {
@@ -278,12 +336,14 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 				b.vocalBooth()
 				return nil
 			}); err != nil {
+				_, _ = surfaces.apply()
 				return err
 			}
 			if _, err := attachPart(root, key, "glass", func() []stationPanel {
 				b.box(0x78acc2, 2.54, 1.54, -.94, .018, 1.18, 1.94)
 				return nil
 			}); err != nil {
+				_, _ = surfaces.apply()
 				return err
 			}
 			glass := &scene.Drawables[len(scene.Drawables)-1].Parts[0].Material
@@ -295,15 +355,10 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 					b.boothDoor(idx)
 					return nil
 				}); err != nil {
+					_, _ = surfaces.apply()
 					return err
 				}
 			}
-		}
-	}
-	prewarmDisplays(panelKinds)
-	for _, group := range allPanels {
-		for _, panel := range group.panels {
-			panel.mountOn(scene, group.drawable, &b, display)
 		}
 	}
 	floor := scene.Objects["office_floor"]
@@ -386,6 +441,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 		}
 		return nil
 	}); err != nil {
+		_, _ = surfaces.apply()
 		return err
 	}
 	rooftopIndex := indexRooftopDrawables(scene)
@@ -393,6 +449,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 		b.rooftopsWith(scene, rooftopIndex)
 		return nil
 	}); err != nil {
+		_, _ = surfaces.apply()
 		return err
 	}
 	if _, err := attachPart(floor, "office_floor", "eaveRing", func() []stationPanel {
@@ -401,6 +458,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 		}
 		return nil
 	}); err != nil {
+		_, _ = surfaces.apply()
 		return err
 	}
 	if _, err := attachPart(floor, "office_floor", "eaveLift", func() []stationPanel {
@@ -411,6 +469,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 		}
 		return nil
 	}); err != nil {
+		_, _ = surfaces.apply()
 		return err
 	}
 	if _, err := attachPart(scene.Objects["office_ceiling"], "office_ceiling", "canopy", func() []stationPanel {
@@ -427,6 +486,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 		}
 		return nil
 	}); err != nil {
+		_, _ = surfaces.apply()
 		return err
 	}
 	for i := range 4 {
@@ -435,7 +495,15 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 			b.district(idx)
 			return nil
 		}); err != nil {
+			_, _ = surfaces.apply()
 			return err
+		}
+	}
+	display, prewarmDisplays := surfaces.apply()
+	prewarmDisplays(panelKinds)
+	for _, group := range allPanels {
+		for _, panel := range group.panels {
+			panel.mountOn(scene, group.drawable, &b, display)
 		}
 	}
 	return nil
@@ -780,15 +848,44 @@ func addFurnitureDistance(scene *scenemodel.Built, sources map[uint32]render3d.M
 	return nil
 }
 
+// deferShadeModels keeps models/shadow.glb on the first shade object so scenemodel.Build
+// parses and builds its 32 concentric rings once, while clearing the model path on all other
+// shade* copies so compactShadeDrawables can attach the single merged mesh directly without
+// creating and discarding 2,240+ throwaway nodes and drawables.
+func deferShadeModels(doc *sceneformat.SceneDoc) []string {
+	var deferred []string
+	keptTemplate := false
+	for li := range doc.Layers {
+		layer := &doc.Layers[li]
+		for oi := range layer.Objects {
+			o := &layer.Objects[oi]
+			if !strings.HasPrefix(o.ID, "shade") || o.Model != "models/shadow.glb" || len(o.Children) > 0 {
+				continue
+			}
+			if !keptTemplate {
+				keptTemplate = true
+				continue
+			}
+			o.Model = ""
+			deferred = append(deferred, o.ID)
+		}
+	}
+	return deferred
+}
+
 // compactSceneDrawables merges large sets of immutable static rigid drawables
 // (blob shadow concentric rings, office_ceiling slab grids, unnamed office_floor
 // skyline blocks, and static room parts) and prunes permanently hidden room
 // geometry after fitStorey/fitPromenade have finished reading per-node metadata.
 // This cuts Office scene drawables by ~75%, reducing setup, per-frame PrepareScene
 // CPU time, and GPU uniform buffer overhead with identical geometry and materials.
-func compactSceneDrawables(scene *scenemodel.Built, office bool) {
+func compactSceneDrawables(scene *scenemodel.Built, office bool, deferredShades ...[]string) {
 	if scene == nil || len(scene.Drawables) == 0 {
 		return
+	}
+	var extraShades []string
+	if len(deferredShades) > 0 {
+		extraShades = deferredShades[0]
 	}
 	removed := make([]bool, len(scene.Drawables))
 	removedCount := 0
@@ -797,7 +894,7 @@ func compactSceneDrawables(scene *scenemodel.Built, office bool) {
 
 	// 1. Merge each shade* object's 32 concentric alpha-blended rings into one shared
 	// vertex-colored mesh and material (2,272 -> 71 drawables in office; 160 -> 5 in campus).
-	removedCount += compactShadeDrawables(scene, removed, detachedNodes, &added)
+	removedCount += compactShadeDrawables(scene, extraShades, removed, detachedNodes, &added)
 
 	if office {
 		// 2. Merge static glTF office_ceiling drawables by (MaterialID, Shadow, UV layout) (1,845 -> 7 drawables).
@@ -841,7 +938,7 @@ func compactSceneDrawables(scene *scenemodel.Built, office bool) {
 		removedCount += compactRoomDrawables(scene, removed, detachedNodes, &added)
 	}
 
-	if removedCount == 0 {
+	if removedCount == 0 && len(added) == 0 {
 		return
 	}
 
@@ -1006,8 +1103,12 @@ func compactRoomDrawables(scene *scenemodel.Built, removed []bool, detached map[
 				merged.UV2s = make([]math3d.Vec2, 0, totalVerts)
 			}
 			for _, item := range list {
-				xform := relativeToAncestor(item.d.Node, root)
-				appendTransformedMesh(&merged, nil, &item.d.Parts[0].Mesh, xform, math3d.Vec4{}, false, k.hasUV, k.hasUV2)
+				if item.d.Node.Parent() == root {
+					appendTransformedMeshLocal(&merged, nil, &item.d.Parts[0].Mesh, item.d.Node.Local, math3d.Vec4{}, false, k.hasUV, k.hasUV2)
+				} else {
+					xform := relativeToAncestor(item.d.Node, root)
+					appendTransformedMesh(&merged, nil, &item.d.Parts[0].Mesh, xform, math3d.Vec4{}, false, k.hasUV, k.hasUV2)
+				}
 			}
 			node := scene3d.NewNode(fmt.Sprintf("merged_%s_%d", obj, ki))
 			node.Layer = k.layer
@@ -1076,7 +1177,7 @@ func relativeToAncestor(node, ancestor *scene3d.Node) math3d.Mat4 {
 	return m
 }
 
-func compactShadeDrawables(scene *scenemodel.Built, removed []bool, detached map[*scene3d.Node]bool, added *[]*scenemodel.Drawable) int {
+func compactShadeDrawables(scene *scenemodel.Built, deferredShades []string, removed []bool, detached map[*scene3d.Node]bool, added *[]*scenemodel.Drawable) int {
 	type indexedDrawable struct {
 		idx int
 		d   *scenemodel.Drawable
@@ -1210,6 +1311,32 @@ func compactShadeDrawables(scene *scenemodel.Built, removed []bool, detached map
 			}},
 		})
 	}
+	if templateBuilt {
+		for _, obj := range deferredShades {
+			root := scene.Objects[obj]
+			if root == nil {
+				continue
+			}
+			node := scene3d.NewNode("shade_merged")
+			node.Layer = mergedLayer
+			node.SetLocalBounds(mergedBounds)
+			if err := root.AddChild(node); err != nil {
+				continue
+			}
+			*added = append(*added, &scenemodel.Drawable{
+				Object: obj,
+				Node:   node,
+				Shadow: mergedShadow,
+				Parts: []scenemodel.Part{{
+					Mesh:         mergedMesh,
+					MeshID:       sharedMeshID,
+					MaterialID:   sharedMatID,
+					VertexColors: mergedColors,
+					Material:     mergedMat,
+				}},
+			})
+		}
+	}
 	return removedCount
 }
 
@@ -1291,13 +1418,12 @@ func mergeStaticChildDrawables(
 		}
 		for _, item := range list {
 			d := item.d
-			var xform math3d.Mat4
-			if allowNested {
-				xform = relativeToAncestor(d.Node, parent)
+			if allowNested && d.Node.Parent() != parent {
+				xform := relativeToAncestor(d.Node, parent)
+				appendTransformedMesh(&merged, nil, &d.Parts[0].Mesh, xform, math3d.Vec4{}, false, k.hasUV, k.hasUV2)
 			} else {
-				xform = d.Node.Local.ToMat4()
+				appendTransformedMeshLocal(&merged, nil, &d.Parts[0].Mesh, d.Node.Local, math3d.Vec4{}, false, k.hasUV, k.hasUV2)
 			}
-			appendTransformedMesh(&merged, nil, &d.Parts[0].Mesh, xform, math3d.Vec4{}, false, k.hasUV, k.hasUV2)
 		}
 		node := scene3d.NewNode(fmt.Sprintf("%s_%d", prefix, ki))
 		node.Layer = k.layer
@@ -1325,6 +1451,76 @@ func mergeStaticChildDrawables(
 		})
 	}
 	return removedCount
+}
+
+func appendTransformedMeshLocal(dst *render3d.Mesh, dstColors *[]math3d.Vec4, src *render3d.Mesh, local math3d.Transform, tint math3d.Vec4, writeColors, copyUV, copyUV2 bool) {
+	if local.Rot != math3d.QuatIdentity() || local.Scale.X <= 0 || local.Scale.Y <= 0 || local.Scale.Z <= 0 {
+		appendTransformedMesh(dst, dstColors, src, local.ToMat4(), tint, writeColors, copyUV, copyUV2)
+		return
+	}
+	base := uint32(len(dst.Positions))
+	nVerts := len(src.Positions)
+	vStart := len(dst.Positions)
+	if cap(dst.Positions)-vStart < nVerts {
+		dst.Positions = slices.Grow(dst.Positions, nVerts)
+		dst.Normals = slices.Grow(dst.Normals, nVerts)
+	}
+	dst.Positions = dst.Positions[:vStart+nVerts]
+	dst.Normals = dst.Normals[:vStart+nVerts]
+	dstPos := dst.Positions[vStart : vStart+nVerts]
+	dstNrm := dst.Normals[vStart : vStart+nVerts]
+	pos, sc := local.Pos, local.Scale
+	hasNormals := len(src.Normals) == nVerts
+	uniform := sc.X == sc.Y && sc.Y == sc.Z
+	invSX, invSY, invSZ := 1/sc.X, 1/sc.Y, 1/sc.Z
+	for i, v := range src.Positions {
+		dstPos[i] = vec{X: pos.X + v.X*sc.X, Y: pos.Y + v.Y*sc.Y, Z: pos.Z + v.Z*sc.Z}
+		if hasNormals {
+			n := src.Normals[i]
+			if !uniform {
+				// Axis-aligned normals (the common case for boxes) stay unchanged under positive non-uniform scale.
+				if !((n.X == 0 && n.Y == 0) || (n.Y == 0 && n.Z == 0) || (n.X == 0 && n.Z == 0)) {
+					n = vec{X: n.X * invSX, Y: n.Y * invSY, Z: n.Z * invSZ}
+					if n.LenSq() > 0 {
+						n = n.Norm()
+					}
+				} else if n.LenSq() > 0 && n.LenSq() != 1 {
+					n = n.Norm()
+				}
+			} else if n.LenSq() > 0 && n.LenSq() != 1 {
+				n = n.Norm()
+			}
+			dstNrm[i] = n
+		} else {
+			dstNrm[i] = vec{Y: 1}
+		}
+	}
+	if writeColors && dstColors != nil {
+		cStart := len(*dstColors)
+		if cap(*dstColors)-cStart < nVerts {
+			*dstColors = slices.Grow(*dstColors, nVerts)
+		}
+		*dstColors = (*dstColors)[:cStart+nVerts]
+		dc := (*dstColors)[cStart : cStart+nVerts]
+		for i := range dc {
+			dc[i] = tint
+		}
+	}
+	if copyUV {
+		dst.UVs = append(dst.UVs, src.UVs...)
+	}
+	if copyUV2 {
+		dst.UV2s = append(dst.UV2s, src.UV2s...)
+	}
+	iStart := len(dst.Indices)
+	if cap(dst.Indices)-iStart < len(src.Indices) {
+		dst.Indices = slices.Grow(dst.Indices, len(src.Indices))
+	}
+	dst.Indices = dst.Indices[:iStart+len(src.Indices)]
+	di := dst.Indices[iStart : iStart+len(src.Indices)]
+	for i, idx := range src.Indices {
+		di[i] = base + idx
+	}
 }
 
 func appendTransformedMesh(dst *render3d.Mesh, dstColors *[]math3d.Vec4, src *render3d.Mesh, xform math3d.Mat4, tint math3d.Vec4, writeColors, copyUV, copyUV2 bool) {
