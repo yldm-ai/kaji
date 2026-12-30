@@ -4,6 +4,8 @@ Status: implemented
 
 ## Problem
 
+> Note: The embedded `nsgo-cloudflare` console, device-keychain token storage, and `!js` split below have been superseded by Kaji's native daemon-backed Cloudflare Connected Service page, browser OAuth sign-in, and Cloudflare agent MCP tools in [browser OAuth for external providers](2026-12-30-browser-oauth-for-external-providers.md); the full-screen modal framing and optionality outside the main sidebar still hold.
+
 Someone who deploys from Kaji leaves it for Cloudflare's dashboard to look at a zone, a Worker or a bucket. `nsgo-cloudflare` has a whole console as one view. It belongs to a Cloudflare account and not to a computer, most users have no use for it, and its API token can change a company's domains.
 
 ## Decision

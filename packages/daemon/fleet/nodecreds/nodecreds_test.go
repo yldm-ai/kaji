@@ -156,7 +156,7 @@ func newWorld(t *testing.T) *world {
 	w.node = NewNode(NodeOptions{
 		Dir: filepath.Join(w.home, ".kaji", "node-credentials"), Home: w.home, EveryAPIFile: filepath.Join(w.home, ".config", "everyapi", "credentials.json"),
 		SignedInToGitHub: func(context.Context) bool { return w.signedIn }, Projects: func(context.Context) []string { return w.theirs },
-		Mask: func(_, v string) { w.masked = v }, Install: func(context.Context, string, string) error { return nil },
+		Mask: func(_, v string) { w.masked = v }, Install: func(context.Context, string, string) error { return nil }, Has: func(string) bool { return false },
 	})
 	w.m = NewManager(Options{
 		Store: w, Tokens: w, DeployKeys: w, Hosts: w, Self: "kaji-main", Node: NewNode(NodeOptions{Dir: t.TempDir()}), Left: func() bool { return false },
@@ -671,9 +671,18 @@ func TestEveryAgentComesToAHost(t *testing.T) {
 	if missing := prepare(); len(missing) != 1 || !strings.HasPrefix(missing[0], "pi could not be installed: no build") {
 		t.Errorf("missing %v", missing)
 	}
+	// Nothing is left to do or to complain about on a host that has them all.
+	w.node.o.Has = func(string) bool { return true }
+	w.node.more.last = map[string]time.Time{}
+	if missing := prepare(); len(missing) != 0 {
+		t.Errorf("missing %v", missing)
+	}
 	w.node.Close()
+	if len(changed) != 0 {
+		t.Error("the providers were looked at again although nothing came")
+	}
 	slices.Sort(asked)
-	if want := []string{"agy", "claude", "claude", "claude", "codex", "everyapi", "everyapi", "everyapi", "opencode", "pi"}; !slices.Equal(asked, want) {
+	if want := []string{"agy", "claude", "claude", "claude", "claude", "codex", "everyapi", "everyapi", "everyapi", "everyapi", "opencode", "pi"}; !slices.Equal(asked, want) {
 		t.Errorf("asked for %v, want %v", asked, want)
 	}
 }

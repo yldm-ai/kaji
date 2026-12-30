@@ -44,12 +44,7 @@ var Spaces = Tab{ID: navigation.MobileTabSpaces, Icon: lucide.FolderOpen, Text: 
 }}
 
 // Hosts is every computer with its live load.
-var Hosts = Tab{ID: navigation.MobileTabHosts, Icon: lucide.Server, Text: locales.SettingsHosts, Waits: func(app *state.AppState) int {
-	if app.Resources.Notice() != nil {
-		return 1
-	}
-	return 0
-}, Content: func(cx *core.Scope, app *state.AppState, _ *orderui.PhoneStudio) core.Node {
+var Hosts = Tab{ID: navigation.MobileTabHosts, Icon: lucide.Server, Text: locales.SettingsHosts, Content: func(cx *core.Scope, app *state.AppState, _ *orderui.PhoneStudio) core.Node {
 	return pages.PhoneHosts(cx, app)
 }}
 

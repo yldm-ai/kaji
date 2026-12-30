@@ -90,6 +90,7 @@ type EventHandlers struct {
 	OnBotSuggestionChanged  func(protocol.BotSuggestion)
 	OnKilnProgress          func(protocol.KilnProgressEvent)
 	OnGoogleWorkConnectDone func(protocol.GoogleWorkConnectDoneEvent)
+	OnProviderAuthChanged   func(protocol.ProviderAuthChangedEvent)
 }
 
 type pendingRPC struct {
@@ -1530,6 +1531,13 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 			var ev protocol.GoogleWorkConnectDoneEvent
 			if jsonUnmarshal(sm.Data, &ev) == nil {
 				c.handlers.OnGoogleWorkConnectDone(ev)
+			}
+		}
+	case protocol.MsgProviderAuthChangedEvent:
+		if c.handlers.OnProviderAuthChanged != nil {
+			var ev protocol.ProviderAuthChangedEvent
+			if jsonUnmarshal(sm.Data, &ev) == nil {
+				c.handlers.OnProviderAuthChanged(ev)
 			}
 		}
 	default:

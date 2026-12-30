@@ -100,7 +100,7 @@ func (t *Release) Link(ctx context.Context, b Build, platform string) (string, e
 	return t.link(ctx, rel, platform)
 }
 
-// Prune removes the drafts of older versions whose upload broke off and was not repeated because b came next. It keeps every release: other computers may run it, and its tag numbers the next one.
+// Prune removes the drafts of older versions whose upload broke off. One that is still to be published gets a new one when its turn comes. It keeps every release: other computers may run it, and its tag numbers the next one.
 func (t *Release) Prune(ctx context.Context, b Build) error {
 	return t.removeDrafts(ctx, func(tag string) bool {
 		return backendrelease.Version(tag) != "" && backendrelease.Newer(b.Version, strings.TrimPrefix(tag, "v"))

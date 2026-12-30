@@ -1337,13 +1337,13 @@ pressureCPUTitle:
 pressureStop:
   message: "停止"
 pressureHide:
-  message: "非表示"
+  message: "警告オプション"
 pressureHideUntilClear:
-  message: "解消するまで"
+  message: "警告を閉じる"
 pressureHideHour:
-  message: "1 時間"
+  message: "1 時間警告をオフ"
 pressureHideTomorrow:
-  message: "明日まで"
+  message: "明日まで警告をオフ"
 workflowsSubtitle:
   message: YAML ワークフローを作成・実行します。ステップ列のほか、遷移・ループ・承認ゲート・cron／フックトリガーを持つステートマシンにも対応します。
 workflowsSaved:
@@ -7727,6 +7727,14 @@ remoteDesktopVisibleAgain:
   message: "相手のコンピュータの画面が再び見えるようになりました。"
 remoteDesktopSimulators:
   message: "シミュレータ"
+remoteSimulatorsNone:
+  message: "このコンピュータにはシミュレータがインストールされていません。"
+remoteSimulatorsLoading:
+  message: "シミュレータを確認しています…"
+remoteSimulatorsNeedsRemoteDesktop:
+  message: "シミュレータを使うにはリモート操作をオンにしてください。"
+remoteSimulatorsInstallTinydroid:
+  message: "Tinydroid をインストール"
 remoteSimulatorShutDown:
   message: "終了"
 remoteSimulatorForeign:
@@ -9994,6 +10002,42 @@ phHostLinked:
   message: "{host} からリンク"
 phHostNoLoad:
   message: "オフラインの間は負荷を表示できません"
+phHostHighCPU:
+  message: "CPU 使用率が高い"
+phHostLowMemory:
+  message: "メモリ残量が少ない"
+phHostLowDisk:
+  message: "ディスク容量が少ない"
+phHostAlertOptions:
+  message: "警告オプション"
+phHostAlertOpen:
+  message: "ホストの詳細を開く"
+phHostAlertDismiss:
+  message: "警告を閉じる"
+phHostAlertMuteHour:
+  message: "1 時間警告をオフ"
+phHostAlertTurnOff:
+  message: "負荷の警告をオフにする"
+phHostHeavyTasks:
+  message: "負荷の高いタスク"
+phHostStatusFinishing:
+  message: "終了準備中"
+phHostTasksPaused:
+  message: "自動タスクを一時停止中"
+phHostTasksRestarting:
+  message: "再起動中"
+phHostTasksBusy:
+  message: "混雑中"
+phHostTasksNeedsUpdate:
+  message: "アップデートが必要"
+phHostTasksRestricted:
+  message: "指定されたタスクのみ"
+phHostTasksNotReady:
+  message: "自動タスクの準備未完了"
+phHostTasksNotLinked:
+  message: "現在のホストに未接続"
+phHostCapacity:
+  message: "使用容量"
 phNotifyOn:
   message: "通知はオンです"
 phNotifyOnDetail:
@@ -11236,6 +11280,108 @@ flowNoPlan:
   message: "タスク案がありません。再生成するか手動で作成してください。"
 flowAuto:
   message: "自動実行が有効です。作成後すぐに開始する場合があります。"
+providerAuthSectionTitle:
+  message: "連携済みアカウント"
+providerAuthSectionFooter:
+  message: "ブラウザでサインインして承認します。認証情報はコンピュータ側で暗号化して安全に保存されます。"
+providerAuthCloudflareSummary:
+  message: "DNS、ドメイン、Workers、Pages"
+providerAuthGitHubSummary:
+  message: "リポジトリ、プルリクエスト、Issue"
+providerAuthGoogleSummary:
+  message: "ドライブ、ドキュメント、Gmail、カレンダー"
+providerAuthLinearSummary:
+  message: "Issue とチームタスク"
+providerAuthConnected:
+  message: "接続済み"
+providerAuthNotConnected:
+  message: "未接続"
+providerAuthWaitingShort:
+  message: "ブラウザからの戻りを待機中…"
+providerAuthSignInTitle:
+  message: "{name} にサインイン"
+providerAuthSignInBody:
+  message: "ブラウザで {name} を開いて Kaji を承認してください。完了すると自動的に戻り、コンピュータが安全に保存します。"
+providerAuthConnectButton:
+  message: "{name} で接続"
+providerAuthOpenAgain:
+  message: "ブラウザをもう一度開く"
+providerAuthWaitingTitle:
+  message: "ブラウザでのサインインを待機中…"
+providerAuthWaitingBody:
+  message: "ブラウザで Kaji の承認を完了すると、自動的にこの画面に戻ります。"
+providerAuthStoredNote:
+  message: "認証情報はコンピュータに暗号化して保存されます。スマートフォンには生のトークンを残しません。"
+providerAuthSignedInBrowser:
+  message: "ブラウザでサインイン済み"
+providerAuthSignedInToken:
+  message: "API トークンで接続済み"
+providerAuthReconnect:
+  message: "ブラウザで再接続"
+providerAuthDisconnect:
+  message: "接続を解除"
+providerAuthOpenConsole:
+  message: "Cloudflare を開く"
+providerAuthAdvancedTitle:
+  message: "詳細設定：API トークンを使う"
+providerAuthAdvancedSubtitle:
+  message: "ブラウザでのサインインが使えない場合のみ"
+providerAuthAdvancedBody:
+  message: "{name} の個人用 API トークンを貼り付けます。コンピュータが検証して暗号化保存します。"
+providerAuthTokenPlaceholder:
+  message: "API トークンを貼り付け"
+providerAuthCreateTokenLink:
+  message: "ブラウザでトークンを作成"
+providerAuthSaveToken:
+  message: "トークンを保存"
+providerAuthClientIdLabel:
+  message: "OAuth アプリ ID"
+providerAuthClientIdHint:
+  message: "{name} の OAuth アプリ ID を一度入力すると、ブラウザでのワンタップ接続が使えます。"
+providerAuthOfflineHint:
+  message: "サインインするには、まずコンピュータに接続してください。"
+providerAuthConnectedCount:
+  message: "{count} 件接続済み"
+cloudflareServiceConnectedBody:
+  message: "Cloudflare のサインイン情報はコンピュータに暗号化保存されます。エージェントは認証情報を見ずにサイトやリソースを扱えます。"
+cloudflareServiceRefresh:
+  message: "更新"
+cloudflareServiceReconnect:
+  message: "再接続"
+cloudflareServiceAccountSection:
+  message: "アカウント"
+cloudflareServiceAgentsSection:
+  message: "エージェントができること"
+cloudflareServiceAgentsSubtitle:
+  message: "項目をタップすると、接続済みの Cloudflare アカウントでエージェントに依頼できます。"
+cloudflareServiceAskAgent:
+  message: "エージェントに依頼"
+cloudflareServiceZonesSection:
+  message: "ドメインと DNS"
+cloudflareServiceZonesEmpty:
+  message: "このアカウントにドメインはまだありません。"
+cloudflareServiceWorkersSection:
+  message: "Workers"
+cloudflareServiceWorkersEmpty:
+  message: "このアカウントにデプロイ済みの Workers はまだありません。"
+cloudflareServiceR2Section:
+  message: "R2 ストレージ"
+cloudflareServiceR2Empty:
+  message: "このアカウントに R2 バケットはまだありません。"
+cloudflareServiceD1Section:
+  message: "D1 データベース"
+cloudflareServiceD1Empty:
+  message: "このアカウントに D1 データベースはまだありません。"
+cloudflareServiceLoading:
+  message: "Cloudflare リソースを読み込み中…"
+cloudflareServiceStatusActive:
+  message: "有効"
+cloudflareServiceStatusPaused:
+  message: "一時停止"
+cloudflareServiceStatusPending:
+  message: "保留中"
+cloudflareServiceTablesCount:
+  message: "{count} テーブル"
 focusSearch:
   message: "検索"
 focusTeams:

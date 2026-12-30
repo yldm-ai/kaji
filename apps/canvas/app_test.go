@@ -35,6 +35,7 @@ func checkHandoff(t *testing.T, a *focused.Team, one, two, expected string) {
 	t.Helper()
 	const wait = 30 * time.Second
 	a.WaitFor("id:canvas-add-"+one, wait)
+	a.WaitFor("id:canvas-add-"+two, wait)
 	a.Press("id:canvas-add-" + one)
 	a.Press("id:canvas-add-" + two)
 	a.Press("id:canvas-link-" + one)

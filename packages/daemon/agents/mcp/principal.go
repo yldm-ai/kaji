@@ -190,6 +190,12 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"browser_save_download": protocol.PermWorkspaceWrite,
 	"browser_export":        protocol.PermWorkspaceWrite,
 
+	// Connected Cloudflare account. What a purge or an SQL statement does there cannot be taken back, and the API of the same account needs daemon.manage, so these need it too.
+	"cloudflare_status":      protocol.PermWorkspaceRead,
+	"cloudflare_dns_records": protocol.PermWorkspaceRead,
+	"cloudflare_purge_cache": protocol.PermDaemonManage,
+	"cloudflare_d1_query":    protocol.PermDaemonManage,
+
 	// Visuals. They are only registered for Kaji sessions, so outside principals never see them.
 	"render_visual": protocol.PermWorkspaceWrite,
 	"make_picture":  protocol.PermWorkspaceWrite,

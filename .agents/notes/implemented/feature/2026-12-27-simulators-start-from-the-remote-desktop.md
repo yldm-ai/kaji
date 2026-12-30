@@ -10,6 +10,7 @@ A running [iOS simulator](2026-12-26-ios-simulators-are-displays.md) or [Android
 
 The remote view has a menu of the simulators installed on the host. A press shows one and starts it first when it is off; the button of a running one shuts it down. `kaji simulator ls`, `start` and `stop` do the same.
 
+- **The menu is always there**: it shows while the app is connected to the host, even with nothing to list. It says that remote control is off and turns it on, that it is still looking, or that there is nothing. A Tinydroid that lacks its program or system image has a button under its row that opens how to get it.
 - **Only on a press**: nothing starts or shuts down a simulator by itself, neither when the view opens nor when it closes.
 - **Not somebody else's without a word**: the daemon remembers what it started. Shutting down any other is refused until the client confirms it, which the app asks for in a dialog and the command takes as `--foreign`. The rule is in the daemon, so a client that forgets to ask cannot break it.
 - **The switch of the remote desktop counts**: these requests run programs on the host, so they are refused while the remote desktop is off, and changing something needs the right to manage the daemon.
@@ -24,6 +25,9 @@ The remote view has a menu of the simulators installed on the host. A press show
 - **Killing an emulator that does not close**: it would lose the snapshot it is writing. The list says that it did not shut down instead.
 - **Remembering across a restart of the daemon what it started**: a simulator could have been shut down and started by somebody else meanwhile. After a restart Kaji asks once more.
 
+- **Showing the menu only when the list has something**: it takes no room on a host without simulators, but the list cannot be read while remote control is off, so from a phone nothing said where Tinydroid was or why it was missing.
+- **Installing Tinydroid from the button**: it would be one press instead of a download on the host, but Kaji would fetch and run third-party binaries and an Android image there. The [Tinydroid note](2026-12-29-tinydroid-android-device.md) leaves installing to the user.
+
 ## Consequences
 
 - A simulator that was started here and is still running after the daemon restarted counts as somebody else's.
@@ -32,4 +36,4 @@ The remote view has a menu of the simulators installed on the host. A press show
 
 ## Verification
 
-`packages/daemon/screen/devices` tests the lists, starting, shutting down, refusals and failures against a fake Xcode, a fake `adb` and virtual devices in a temporary folder, `packages/daemon/server` the requests and the switch, `apps/cli` the commands, and `TestRemoteDesktopStartsSimulators` the menu and the dialog.
+`packages/daemon/screen/devices` tests the lists, starting, shutting down, refusals and failures against a fake Xcode, a fake `adb` and virtual devices in a temporary folder, `packages/daemon/server` the requests and the switch, `apps/cli` the commands, and `TestRemoteDesktopStartsSimulators` the menu and the dialog, and `TestPhoneReachesTinydroidOnLinux` the way there on a phone from remote control switched off and a Tinydroid that is not installed yet.

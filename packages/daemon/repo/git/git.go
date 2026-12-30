@@ -41,6 +41,8 @@ type Service struct {
 	Home string
 	// GitHubToken returns the token of the daemon's own GitHub sign-in, "" when there is none. It is used where GitHub refuses the access the host has by itself (see withGitHubToken).
 	GitHubToken func(ctx context.Context) string
+	// LinearToken returns the token of the daemon's own Linear sign-in, "" when there is none.
+	LinearToken func(ctx context.Context) string
 	// GitHubURL replaces https://github.com (tests).
 	GitHubURL string
 	// WorktreeRoot returns the folder new worktrees go to, "" for beside their repository (see WorktreeDir).
@@ -1892,9 +1894,15 @@ var linearAPIURL = "https://api.linear.app/graphql"
 // ListLinearIssues reads the host's Linear task feed through the official GraphQL API.
 // The token is kept in the daemon environment so it never crosses the client RPC.
 func (s *Service) ListLinearIssues(ctx context.Context, state string, limit int) ([]protocol.ForgeIssue, error) {
-	token := strings.TrimSpace(os.Getenv("LINEAR_API_TOKEN"))
+	token := ""
+	if s.LinearToken != nil {
+		token = strings.TrimSpace(s.LinearToken(ctx))
+	}
 	if token == "" {
-		return nil, errors.New("LINEAR_API_TOKEN is not configured")
+		token = strings.TrimSpace(os.Getenv("LINEAR_API_TOKEN"))
+	}
+	if token == "" {
+		return nil, errors.New("Linear is not connected")
 	}
 	limit = pageLimit(limit, 30, 100)
 	query := `query($first:Int!){issues(first:$first,orderBy:updatedAt){nodes{identifier,title,description,url,updatedAt,creator{name},state{name,type},labels{nodes{name}}}}}`

@@ -15,7 +15,7 @@ A round through the phone and tablet app in the simulator left six points that d
 
 ## Decision
 
-- **One line on Control and Spaces, the whole on Hosts.** `PhonePressureLine` has the title, a chevron and the way to hide it. It opens Hosts, where `PhonePressure` names the processes with a Stop for each.
+- **One line on Control and Spaces, the whole on Hosts.** `PhonePressureLine` has the title, a chevron and the way to hide it. It opens Hosts, where `PhonePressure` names the processes with a Stop for each. *(Hosts presentation and dismissal were later refined in [quiet per-host load status on the phone](2026-12-30-quiet-phone-host-load-status.md).)*
 - **In two columns the computer stands under the title.** `TabHeader` asks `PhoneColumns`. It takes a line of 28 points under the title and its buttons, and its target reaches past it to 44.
 - **The demo has no address and no version.** Its host sends none, and the page of a computer leaves the address out for `HostTransportDemo`.
 - **The demo hands out its files**, as a computer does.

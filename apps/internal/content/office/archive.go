@@ -66,7 +66,6 @@ func openArchive(data []byte) (*archive, error) {
 		rawData: data,
 		zip:     zr,
 		files:   make(map[string]*zip.File, len(zr.File)),
-		parsed:  map[string]*etree.Document{},
 		rels:    map[string]map[string]link{},
 		changed: map[string]bool{},
 	}
@@ -156,8 +155,9 @@ func (a *archive) readFilePooled(f *zip.File) (data []byte, bp *[]byte, err erro
 					bp = zipBufPool.Get().(*[]byte)
 					buf := *bp
 					want := int(sz)
-					if cap(buf) < want {
-						buf = make([]byte, want)
+					// Reserve 1 extra byte past want so parse.NewInputBytes appends its NUL sentinel in place without reallocating.
+					if cap(buf) < want+1 {
+						buf = make([]byte, want, want+1)
 					} else {
 						buf = buf[:want]
 					}
@@ -209,6 +209,9 @@ func (a *archive) xml(name string) (*etree.Element, error) {
 		doc.WriteSettings.CanonicalAttrVal = true
 		if err := doc.ReadFromBytes(data); err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		if a.parsed == nil {
+			a.parsed = map[string]*etree.Document{}
 		}
 		a.parsed[name] = doc
 	}
@@ -392,7 +395,8 @@ func (a *archive) readLinksSlice(part string) (out []relEntry, ok bool) {
 	}
 	defer releaseZipBuf(bp)
 	baseDir := baseDirOf(part)
-	sc := newXMLScanner(data)
+	var sc xmlScanner
+	sc.init(data, bp != nil)
 	depth := 0
 	for {
 		kind, name, attrs, _ := sc.next()
@@ -436,7 +440,8 @@ func (a *archive) readLinks(part string) map[string]link {
 	defer releaseZipBuf(bp)
 	out := make(map[string]link, 4)
 	baseDir := baseDirOf(part)
-	sc := newXMLScanner(data)
+	var sc xmlScanner
+	sc.init(data, bp != nil)
 	depth := 0
 	for {
 		kind, name, attrs, _ := sc.next()

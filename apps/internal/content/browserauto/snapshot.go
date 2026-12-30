@@ -290,7 +290,7 @@ var (
 	)
 	jsonQuotePool = sync.Pool{
 		New: func() any {
-			q := &jsonQuoteBuf{}
+			q := &jsonQuoteBuf{raw: make([]byte, 0, 256)}
 			q.enc = jsontext.NewEncoder(&q.buf, snapshotJSONMarshalOpts)
 			return q
 		},
@@ -300,6 +300,7 @@ var (
 type jsonQuoteBuf struct {
 	buf bytes.Buffer
 	enc *jsontext.Encoder
+	raw []byte
 }
 
 // ParseSnapshot reads SnapshotScript's result (the JSON the web view returned) and renders it as Paseo's aria-yaml text.
@@ -410,7 +411,25 @@ func renderNodeTo(b *strings.Builder, qb *jsonQuoteBuf, n *snapshotNode, depth i
 	}
 }
 
+func needsLegacyJSONStringEscape(s string) bool {
+	for i := range len(s) {
+		c := s[i]
+		if c == '<' || c == '>' || c == '&' || c == 0xe2 {
+			return true
+		}
+	}
+	return false
+}
+
 func writeJSONString(b *strings.Builder, qb *jsonQuoteBuf, s string) {
+	if !needsLegacyJSONStringEscape(s) {
+		out, _ := jsontext.AppendQuote(qb.raw[:0], s)
+		if cap(out) <= 64<<10 {
+			qb.raw = out[:0]
+		}
+		b.Write(out)
+		return
+	}
 	qb.buf.Reset()
 	qb.enc.Reset(&qb.buf, snapshotJSONMarshalOpts)
 	_ = qb.enc.WriteToken(jsontext.String(s))

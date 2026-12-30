@@ -59,6 +59,8 @@ type ExtendedDeps struct {
 	Bots *bots.Service
 	// Prompts backs list_prompts and run_prompt; nil leaves them out.
 	Prompts *prompts.Library
+	// Cloudflare backs cloudflare_* tools using the daemon's sealed Cloudflare credential; nil leaves them out.
+	Cloudflare CloudflareService
 	// Pictures gives make_picture the service the user set up, with its key; nil leaves the tool out.
 	Pictures func() (picturemaker.Service, error)
 	// Reviews backs run_review and the reviewer's add_review_note and finish_review; nil leaves them out.
@@ -117,6 +119,7 @@ type sessionCacheKey struct {
 	hasBrowser     bool
 	hasComputer    bool
 	hasOps         bool
+	hasCloudflare  bool
 	makesPictures  bool
 	profiles       *profiles.Manager
 	workflows      *workflows.Engine
@@ -392,6 +395,7 @@ func (s *Server) staticSessionCacheKey(cfg protocol.DaemonConfig, principal *pro
 		hasBrowser:     s.deps.Browser != nil,
 		hasComputer:    s.deps.Computer != nil,
 		hasOps:         s.deps.Ops != nil,
+		hasCloudflare:  s.deps.Cloudflare != nil,
 		makesPictures:  s.deps.Pictures != nil && cfg.Pictures.Ready(),
 		profiles:       s.deps.Profiles,
 		workflows:      s.deps.Workflows,
@@ -661,6 +665,7 @@ func (s *Server) buildCatalog(callerID string, principal *protocol.AccessPrincip
 	s.registerTitleTools(c)
 	s.registerTerminalTools(c)
 	s.registerProviderTools(c)
+	s.registerCloudflareTools(c)
 	s.registerScheduleTools(c)
 	s.registerBoardTools(c)
 	s.registerBotTools(c)

@@ -1037,6 +1037,13 @@ var Parameters = map[string][]string{
 	"OverviewQueued":                    {"count"},
 	"OverviewShowAll":                   {"count"},
 	"PhUsageUnread":                     {"computers"},
+	"ProviderAuthSignInTitle":           {"name"},
+	"ProviderAuthSignInBody":            {"name"},
+	"ProviderAuthConnectButton":         {"name"},
+	"ProviderAuthAdvancedBody":          {"name"},
+	"ProviderAuthClientIdHint":          {"name"},
+	"ProviderAuthConnectedCount":        {"count"},
+	"CloudflareServiceTablesCount":      {"count"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -1908,6 +1915,13 @@ type Translation struct {
 	OverviewQueued                    func(count int) string
 	OverviewShowAll                   func(count int) string
 	PhUsageUnread                     func(computers string) string
+	ProviderAuthSignInTitle           func(name string) string
+	ProviderAuthSignInBody            func(name string) string
+	ProviderAuthConnectButton         func(name string) string
+	ProviderAuthAdvancedBody          func(name string) string
+	ProviderAuthClientIdHint          func(name string) string
+	ProviderAuthConnectedCount        func(count int) string
+	CloudflareServiceTablesCount      func(count int) string
 }
 
 var supplyMu sync.Mutex
@@ -5117,6 +5131,10 @@ const (
 	textRemoteDesktopPrivateLifted
 	textRemoteDesktopVisibleAgain
 	textRemoteDesktopSimulators
+	textRemoteSimulatorsNone
+	textRemoteSimulatorsLoading
+	textRemoteSimulatorsNeedsRemoteDesktop
+	textRemoteSimulatorsInstallTinydroid
 	textRemoteSimulatorShutDown
 	textRemoteSimulatorForeign
 	textRemoteSimulatorUnsupported
@@ -6198,6 +6216,24 @@ const (
 	textPhHostTerminals
 	textPhHostSettings
 	textPhHostNoLoad
+	textPhHostHighCPU
+	textPhHostLowMemory
+	textPhHostLowDisk
+	textPhHostAlertOptions
+	textPhHostAlertOpen
+	textPhHostAlertDismiss
+	textPhHostAlertMuteHour
+	textPhHostAlertTurnOff
+	textPhHostHeavyTasks
+	textPhHostStatusFinishing
+	textPhHostTasksPaused
+	textPhHostTasksRestarting
+	textPhHostTasksBusy
+	textPhHostTasksNeedsUpdate
+	textPhHostTasksRestricted
+	textPhHostTasksNotReady
+	textPhHostTasksNotLinked
+	textPhHostCapacity
 	textPhNotifyOn
 	textPhNotifyOnDetail
 	textPhNotifyOff
@@ -6619,6 +6655,50 @@ const (
 	textFlowTryAgain
 	textFlowNoPlan
 	textFlowAuto
+	textProviderAuthSectionTitle
+	textProviderAuthSectionFooter
+	textProviderAuthCloudflareSummary
+	textProviderAuthGitHubSummary
+	textProviderAuthGoogleSummary
+	textProviderAuthLinearSummary
+	textProviderAuthConnected
+	textProviderAuthNotConnected
+	textProviderAuthWaitingShort
+	textProviderAuthOpenAgain
+	textProviderAuthWaitingTitle
+	textProviderAuthWaitingBody
+	textProviderAuthStoredNote
+	textProviderAuthSignedInBrowser
+	textProviderAuthSignedInToken
+	textProviderAuthReconnect
+	textProviderAuthDisconnect
+	textProviderAuthOpenConsole
+	textProviderAuthAdvancedTitle
+	textProviderAuthAdvancedSubtitle
+	textProviderAuthTokenPlaceholder
+	textProviderAuthCreateTokenLink
+	textProviderAuthSaveToken
+	textProviderAuthClientIdLabel
+	textProviderAuthOfflineHint
+	textCloudflareServiceConnectedBody
+	textCloudflareServiceRefresh
+	textCloudflareServiceReconnect
+	textCloudflareServiceAccountSection
+	textCloudflareServiceAgentsSection
+	textCloudflareServiceAgentsSubtitle
+	textCloudflareServiceAskAgent
+	textCloudflareServiceZonesSection
+	textCloudflareServiceZonesEmpty
+	textCloudflareServiceWorkersSection
+	textCloudflareServiceWorkersEmpty
+	textCloudflareServiceR2Section
+	textCloudflareServiceR2Empty
+	textCloudflareServiceD1Section
+	textCloudflareServiceD1Empty
+	textCloudflareServiceLoading
+	textCloudflareServiceStatusActive
+	textCloudflareServiceStatusPaused
+	textCloudflareServiceStatusPending
 	textFocusSearch
 	textFocusTeams
 	textFocusMembers
@@ -9875,6 +9955,10 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopPrivateLifted",
 	"remoteDesktopVisibleAgain",
 	"remoteDesktopSimulators",
+	"remoteSimulatorsNone",
+	"remoteSimulatorsLoading",
+	"remoteSimulatorsNeedsRemoteDesktop",
+	"remoteSimulatorsInstallTinydroid",
 	"remoteSimulatorShutDown",
 	"remoteSimulatorForeign",
 	"remoteSimulatorUnsupported",
@@ -10956,6 +11040,24 @@ var keyOfText = [numTexts]string{
 	"phHostTerminals",
 	"phHostSettings",
 	"phHostNoLoad",
+	"phHostHighCPU",
+	"phHostLowMemory",
+	"phHostLowDisk",
+	"phHostAlertOptions",
+	"phHostAlertOpen",
+	"phHostAlertDismiss",
+	"phHostAlertMuteHour",
+	"phHostAlertTurnOff",
+	"phHostHeavyTasks",
+	"phHostStatusFinishing",
+	"phHostTasksPaused",
+	"phHostTasksRestarting",
+	"phHostTasksBusy",
+	"phHostTasksNeedsUpdate",
+	"phHostTasksRestricted",
+	"phHostTasksNotReady",
+	"phHostTasksNotLinked",
+	"phHostCapacity",
 	"phNotifyOn",
 	"phNotifyOnDetail",
 	"phNotifyOff",
@@ -11377,6 +11479,50 @@ var keyOfText = [numTexts]string{
 	"flowTryAgain",
 	"flowNoPlan",
 	"flowAuto",
+	"providerAuthSectionTitle",
+	"providerAuthSectionFooter",
+	"providerAuthCloudflareSummary",
+	"providerAuthGitHubSummary",
+	"providerAuthGoogleSummary",
+	"providerAuthLinearSummary",
+	"providerAuthConnected",
+	"providerAuthNotConnected",
+	"providerAuthWaitingShort",
+	"providerAuthOpenAgain",
+	"providerAuthWaitingTitle",
+	"providerAuthWaitingBody",
+	"providerAuthStoredNote",
+	"providerAuthSignedInBrowser",
+	"providerAuthSignedInToken",
+	"providerAuthReconnect",
+	"providerAuthDisconnect",
+	"providerAuthOpenConsole",
+	"providerAuthAdvancedTitle",
+	"providerAuthAdvancedSubtitle",
+	"providerAuthTokenPlaceholder",
+	"providerAuthCreateTokenLink",
+	"providerAuthSaveToken",
+	"providerAuthClientIdLabel",
+	"providerAuthOfflineHint",
+	"cloudflareServiceConnectedBody",
+	"cloudflareServiceRefresh",
+	"cloudflareServiceReconnect",
+	"cloudflareServiceAccountSection",
+	"cloudflareServiceAgentsSection",
+	"cloudflareServiceAgentsSubtitle",
+	"cloudflareServiceAskAgent",
+	"cloudflareServiceZonesSection",
+	"cloudflareServiceZonesEmpty",
+	"cloudflareServiceWorkersSection",
+	"cloudflareServiceWorkersEmpty",
+	"cloudflareServiceR2Section",
+	"cloudflareServiceR2Empty",
+	"cloudflareServiceD1Section",
+	"cloudflareServiceD1Empty",
+	"cloudflareServiceLoading",
+	"cloudflareServiceStatusActive",
+	"cloudflareServiceStatusPaused",
+	"cloudflareServiceStatusPending",
 	"focusSearch",
 	"focusTeams",
 	"focusMembers",
@@ -11970,10 +12116,10 @@ Memory is slowing sessions down
 Almost out of disk space
 Machine overloaded
 Stop
-Hide
-Until it clears
-For 1 hour
-Until tomorrow
+Warning options
+Dismiss warning
+Mute warnings for 1 hour
+Mute warnings until tomorrow
 Author and run YAML workflows, as step lists or state machines with transitions, loops, approval gates, cron and hook triggers.
 Saved Workflows
 No workflows saved yet. Load a sample or write your own YAML.
@@ -14631,6 +14777,10 @@ That computer can't hide its screen.
 Someone at the computer made its screen visible again.
 The computer's screen is visible again.
 Simulators
+No simulators are installed on this host.
+Looking for simulators…
+Turn on remote control to use simulators.
+Install Tinydroid
 Shut down
 Kaji didn't start this one, so something else may be using it.
 Unsupported
@@ -15712,6 +15862,24 @@ Workers
 Terminals
 Connection settings
 No load while it is offline
+High CPU
+Low memory
+Low disk space
+Warning options
+Open host details
+Dismiss warning
+Mute warnings for 1 hour
+Turn off load warnings
+Heavy tasks
+Finishing up
+Paused for automatic tasks
+Restarting
+Busy
+Update needed
+Only selected tasks
+Not ready for automatic tasks
+Not connected to current host
+Capacity
 Notifications are on
 This device tells you when a session needs you, while Kaji runs.
 Notifications are paused
@@ -16133,6 +16301,50 @@ Generate plan
 Try again
 No task list was returned. Try again or create a task manually.
 Auto-run is on. New tasks may start immediately.
+Connected accounts
+Sign in through your browser. Your computer encrypts and stores credentials securely.
+DNS, domains, Workers, and Pages
+Repositories, pull requests, and issues
+Drive, Docs, Gmail, and Calendar
+Issues and team tasks
+Connected
+Not connected
+Waiting for browser…
+Open browser again
+Waiting for browser sign-in…
+Finish approving Kaji in your browser and you will come right back here.
+Stored encrypted on your computer. Your phone never keeps raw tokens.
+Signed in via browser
+Connected with API token
+Reconnect in browser
+Disconnect
+Open Cloudflare
+Advanced: Use an API token
+Only if browser sign-in is unavailable
+Paste API token
+Create a token in browser
+Save token
+OAuth app ID
+Connect to your computer first to sign in.
+Your Cloudflare sign-in stays encrypted on your computer. Agents can inspect your sites and run actions without ever seeing your credentials.
+Refresh
+Reconnect
+Account
+What agents can do
+Tap any action to start an agent task using your connected Cloudflare account.
+Ask agent
+Domains & DNS
+No domains found in this account yet.
+Workers
+No Workers deployed in this account yet.
+R2 Storage
+No R2 buckets found in this account yet.
+D1 Databases
+No D1 databases found in this account yet.
+Loading your Cloudflare resources…
+Active
+Paused
+Pending
 Search
 Teams
 Members
@@ -16726,10 +16938,10 @@ CPU
 ディスク容量がほぼありません
 マシンが過負荷です
 停止
-非表示
-解消するまで
-1 時間
-明日まで
+警告オプション
+警告を閉じる
+1 時間警告をオフ
+明日まで警告をオフ
 YAML ワークフローを作成・実行します。ステップ列のほか、遷移・ループ・承認ゲート・cron／フックトリガーを持つステートマシンにも対応します。
 保存済みワークフロー
 保存済みのワークフローがありません。サンプルを読み込むか YAML を入力してください。
@@ -19387,6 +19599,10 @@ URL をコピー
 コンピュータの前にいる人が画面を再び表示しました。
 相手のコンピュータの画面が再び見えるようになりました。
 シミュレータ
+このコンピュータにはシミュレータがインストールされていません。
+シミュレータを確認しています…
+シミュレータを使うにはリモート操作をオンにしてください。
+Tinydroid をインストール
 終了
 Kaji が起動したものではないため、ほかで使用中かもしれません。
 非対応
@@ -20468,6 +20684,24 @@ Kaji が動いているコンピューターを追加すると、負荷を確認
 ターミナル
 接続の設定
 オフラインの間は負荷を表示できません
+CPU 使用率が高い
+メモリ残量が少ない
+ディスク容量が少ない
+警告オプション
+ホストの詳細を開く
+警告を閉じる
+1 時間警告をオフ
+負荷の警告をオフにする
+負荷の高いタスク
+終了準備中
+自動タスクを一時停止中
+再起動中
+混雑中
+アップデートが必要
+指定されたタスクのみ
+自動タスクの準備未完了
+現在のホストに未接続
+使用容量
 通知はオンです
 Kaji の実行中、セッションがあなたを必要とするとこのデバイスで知らせます。
 通知は一時停止中です
@@ -20889,6 +21123,50 @@ AI で分割
 再生成
 タスク案がありません。再生成するか手動で作成してください。
 自動実行が有効です。作成後すぐに開始する場合があります。
+連携済みアカウント
+ブラウザでサインインして承認します。認証情報はコンピュータ側で暗号化して安全に保存されます。
+DNS、ドメイン、Workers、Pages
+リポジトリ、プルリクエスト、Issue
+ドライブ、ドキュメント、Gmail、カレンダー
+Issue とチームタスク
+接続済み
+未接続
+ブラウザからの戻りを待機中…
+ブラウザをもう一度開く
+ブラウザでのサインインを待機中…
+ブラウザで Kaji の承認を完了すると、自動的にこの画面に戻ります。
+認証情報はコンピュータに暗号化して保存されます。スマートフォンには生のトークンを残しません。
+ブラウザでサインイン済み
+API トークンで接続済み
+ブラウザで再接続
+接続を解除
+Cloudflare を開く
+詳細設定：API トークンを使う
+ブラウザでのサインインが使えない場合のみ
+API トークンを貼り付け
+ブラウザでトークンを作成
+トークンを保存
+OAuth アプリ ID
+サインインするには、まずコンピュータに接続してください。
+Cloudflare のサインイン情報はコンピュータに暗号化保存されます。エージェントは認証情報を見ずにサイトやリソースを扱えます。
+更新
+再接続
+アカウント
+エージェントができること
+項目をタップすると、接続済みの Cloudflare アカウントでエージェントに依頼できます。
+エージェントに依頼
+ドメインと DNS
+このアカウントにドメインはまだありません。
+Workers
+このアカウントにデプロイ済みの Workers はまだありません。
+R2 ストレージ
+このアカウントに R2 バケットはまだありません。
+D1 データベース
+このアカウントに D1 データベースはまだありません。
+Cloudflare リソースを読み込み中…
+有効
+一時停止
+保留中
 検索
 チーム
 メンバー
@@ -21482,10 +21760,10 @@ CPU
 磁盘空间即将耗尽
 机器负载过高
 停止
-隐藏
-直到恢复
-1 小时
-直到明天
+提醒选项
+关闭提醒
+1 小时内不再提醒
+明天前不再提醒
 编写并运行 YAML 工作流：既可以是步骤列表，也可以是带状态转换、循环、人工审批闸门以及 cron／钩子触发的状态机。
 已保存工作流
 暂无已保存工作流，请加载示例或自行编写 YAML。
@@ -24143,6 +24421,10 @@ Webhook 地址
 有人在那台电脑前取消了遮挡。
 那台电脑的屏幕已恢复显示。
 模拟器
+此电脑未安装模拟器。
+正在查找模拟器…
+打开远程控制后才能使用模拟器。
+安装 Tinydroid
 关机
 它不是由 Kaji 启动的，可能正被其他程序使用。
 不支持
@@ -25224,6 +25506,24 @@ Dock 图标
 终端
 连接设置
 离线时无法显示负载
+CPU 占用较高
+内存紧张
+磁盘空间不足
+提醒选项
+查看主机详情
+关闭提醒
+1 小时内不再提醒
+关闭负载提醒
+高占用任务
+收尾中
+已暂停自动任务
+正在重启
+当前较忙
+需要更新
+仅接收指定任务
+暂不可自动分配
+未连接到当前主机
+容量占用
 通知已开启
 Kaji 运行时，会话需要你就会在此设备上通知。
 通知已暂停
@@ -25645,6 +25945,50 @@ AI 拆解
 重新生成
 未收到任务清单，请重新生成或手动创建。
 自动执行已开启，新建任务可能立即启动。
+已连接的账号
+通过系统浏览器登录授权，凭据由你的电脑加密安全保存。
+DNS、域名、Workers 与 Pages
+代码仓库、Pull Request 与议题
+云端硬盘、文档、Gmail 与日历
+议题与团队任务
+已连接
+未连接
+等待浏览器返回…
+重新打开浏览器
+正在等待浏览器完成登录…
+请在浏览器中确认授权 Kaji，完成后会自动返回这里。
+凭据仅加密保存在你的电脑上，手机端不会保存原始令牌。
+已通过浏览器登录
+已通过 API 令牌连接
+在浏览器中重新连接
+断开连接
+打开 Cloudflare
+高级：使用 API 令牌
+仅在无法使用浏览器登录时使用
+粘贴 API 令牌
+在浏览器中创建令牌
+保存令牌
+OAuth 应用 ID
+请先连接到你的电脑再登录。
+你的 Cloudflare 登录信息加密保存在你的电脑上。智能体可以查看站点并执行操作，而无需接触你的凭证。
+刷新
+重新连接
+账号
+智能体可执行的操作
+轻点任意操作，即可使用已连接的 Cloudflare 账号让智能体协助处理。
+让智能体处理
+域名与 DNS
+此账号中暂无域名。
+Workers
+此账号中暂无已部署的 Workers。
+R2 存储
+此账号中暂无 R2 存储桶。
+D1 数据库
+此账号中暂无 D1 数据库。
+正在加载 Cloudflare 资源…
+正常
+已暂停
+等待生效
 搜索
 团队
 成员
@@ -26631,6 +26975,13 @@ func init() {
 		i18n.MessageSpec{Key: "overviewQueued", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "overviewShowAll", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phUsageUnread", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerAuthSignInTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerAuthSignInBody", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerAuthConnectButton", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerAuthAdvancedBody", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerAuthClientIdHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerAuthConnectedCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "cloudflareServiceTablesCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 	)
 }
 
@@ -29252,6 +29603,27 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhUsageUnread != nil {
 		s.PhUsageUnread = t.PhUsageUnread
+	}
+	if t.ProviderAuthSignInTitle != nil {
+		s.ProviderAuthSignInTitle = t.ProviderAuthSignInTitle
+	}
+	if t.ProviderAuthSignInBody != nil {
+		s.ProviderAuthSignInBody = t.ProviderAuthSignInBody
+	}
+	if t.ProviderAuthConnectButton != nil {
+		s.ProviderAuthConnectButton = t.ProviderAuthConnectButton
+	}
+	if t.ProviderAuthAdvancedBody != nil {
+		s.ProviderAuthAdvancedBody = t.ProviderAuthAdvancedBody
+	}
+	if t.ProviderAuthClientIdHint != nil {
+		s.ProviderAuthClientIdHint = t.ProviderAuthClientIdHint
+	}
+	if t.ProviderAuthConnectedCount != nil {
+		s.ProviderAuthConnectedCount = t.ProviderAuthConnectedCount
+	}
+	if t.CloudflareServiceTablesCount != nil {
+		s.CloudflareServiceTablesCount = t.CloudflareServiceTablesCount
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -39882,28 +40254,28 @@ func PressureStop(cx *core.Scope) string { return textFor(cx, textPressureStop) 
 // PressureStop is the package's PressureStop in the language of msgs.
 func (msgs Messages) PressureStop() string { return msgs.text(textPressureStop) }
 
-// PressureHide says "Hide"
+// PressureHide says "Warning options"
 // in the language the app shows under cx.
 func PressureHide(cx *core.Scope) string { return textFor(cx, textPressureHide) }
 
 // PressureHide is the package's PressureHide in the language of msgs.
 func (msgs Messages) PressureHide() string { return msgs.text(textPressureHide) }
 
-// PressureHideUntilClear says "Until it clears"
+// PressureHideUntilClear says "Dismiss warning"
 // in the language the app shows under cx.
 func PressureHideUntilClear(cx *core.Scope) string { return textFor(cx, textPressureHideUntilClear) }
 
 // PressureHideUntilClear is the package's PressureHideUntilClear in the language of msgs.
 func (msgs Messages) PressureHideUntilClear() string { return msgs.text(textPressureHideUntilClear) }
 
-// PressureHideHour says "For 1 hour"
+// PressureHideHour says "Mute warnings for 1 hour"
 // in the language the app shows under cx.
 func PressureHideHour(cx *core.Scope) string { return textFor(cx, textPressureHideHour) }
 
 // PressureHideHour is the package's PressureHideHour in the language of msgs.
 func (msgs Messages) PressureHideHour() string { return msgs.text(textPressureHideHour) }
 
-// PressureHideTomorrow says "Until tomorrow"
+// PressureHideTomorrow says "Mute warnings until tomorrow"
 // in the language the app shows under cx.
 func PressureHideTomorrow(cx *core.Scope) string { return textFor(cx, textPressureHideTomorrow) }
 
@@ -86247,6 +86619,42 @@ func RemoteDesktopSimulators(cx *core.Scope) string { return textFor(cx, textRem
 // RemoteDesktopSimulators is the package's RemoteDesktopSimulators in the language of msgs.
 func (msgs Messages) RemoteDesktopSimulators() string { return msgs.text(textRemoteDesktopSimulators) }
 
+// RemoteSimulatorsNone says "No simulators are installed on this host."
+// in the language the app shows under cx.
+func RemoteSimulatorsNone(cx *core.Scope) string { return textFor(cx, textRemoteSimulatorsNone) }
+
+// RemoteSimulatorsNone is the package's RemoteSimulatorsNone in the language of msgs.
+func (msgs Messages) RemoteSimulatorsNone() string { return msgs.text(textRemoteSimulatorsNone) }
+
+// RemoteSimulatorsLoading says "Looking for simulators…"
+// in the language the app shows under cx.
+func RemoteSimulatorsLoading(cx *core.Scope) string { return textFor(cx, textRemoteSimulatorsLoading) }
+
+// RemoteSimulatorsLoading is the package's RemoteSimulatorsLoading in the language of msgs.
+func (msgs Messages) RemoteSimulatorsLoading() string { return msgs.text(textRemoteSimulatorsLoading) }
+
+// RemoteSimulatorsNeedsRemoteDesktop says "Turn on remote control to use simulators."
+// in the language the app shows under cx.
+func RemoteSimulatorsNeedsRemoteDesktop(cx *core.Scope) string {
+	return textFor(cx, textRemoteSimulatorsNeedsRemoteDesktop)
+}
+
+// RemoteSimulatorsNeedsRemoteDesktop is the package's RemoteSimulatorsNeedsRemoteDesktop in the language of msgs.
+func (msgs Messages) RemoteSimulatorsNeedsRemoteDesktop() string {
+	return msgs.text(textRemoteSimulatorsNeedsRemoteDesktop)
+}
+
+// RemoteSimulatorsInstallTinydroid says "Install Tinydroid"
+// in the language the app shows under cx.
+func RemoteSimulatorsInstallTinydroid(cx *core.Scope) string {
+	return textFor(cx, textRemoteSimulatorsInstallTinydroid)
+}
+
+// RemoteSimulatorsInstallTinydroid is the package's RemoteSimulatorsInstallTinydroid in the language of msgs.
+func (msgs Messages) RemoteSimulatorsInstallTinydroid() string {
+	return msgs.text(textRemoteSimulatorsInstallTinydroid)
+}
+
 // RemoteSimulatorShutDown says "Shut down"
 // in the language the app shows under cx.
 func RemoteSimulatorShutDown(cx *core.Scope) string { return textFor(cx, textRemoteSimulatorShutDown) }
@@ -97883,6 +98291,132 @@ func PhHostNoLoad(cx *core.Scope) string { return textFor(cx, textPhHostNoLoad) 
 // PhHostNoLoad is the package's PhHostNoLoad in the language of msgs.
 func (msgs Messages) PhHostNoLoad() string { return msgs.text(textPhHostNoLoad) }
 
+// PhHostHighCPU says "High CPU"
+// in the language the app shows under cx.
+func PhHostHighCPU(cx *core.Scope) string { return textFor(cx, textPhHostHighCPU) }
+
+// PhHostHighCPU is the package's PhHostHighCPU in the language of msgs.
+func (msgs Messages) PhHostHighCPU() string { return msgs.text(textPhHostHighCPU) }
+
+// PhHostLowMemory says "Low memory"
+// in the language the app shows under cx.
+func PhHostLowMemory(cx *core.Scope) string { return textFor(cx, textPhHostLowMemory) }
+
+// PhHostLowMemory is the package's PhHostLowMemory in the language of msgs.
+func (msgs Messages) PhHostLowMemory() string { return msgs.text(textPhHostLowMemory) }
+
+// PhHostLowDisk says "Low disk space"
+// in the language the app shows under cx.
+func PhHostLowDisk(cx *core.Scope) string { return textFor(cx, textPhHostLowDisk) }
+
+// PhHostLowDisk is the package's PhHostLowDisk in the language of msgs.
+func (msgs Messages) PhHostLowDisk() string { return msgs.text(textPhHostLowDisk) }
+
+// PhHostAlertOptions says "Warning options"
+// in the language the app shows under cx.
+func PhHostAlertOptions(cx *core.Scope) string { return textFor(cx, textPhHostAlertOptions) }
+
+// PhHostAlertOptions is the package's PhHostAlertOptions in the language of msgs.
+func (msgs Messages) PhHostAlertOptions() string { return msgs.text(textPhHostAlertOptions) }
+
+// PhHostAlertOpen says "Open host details"
+// in the language the app shows under cx.
+func PhHostAlertOpen(cx *core.Scope) string { return textFor(cx, textPhHostAlertOpen) }
+
+// PhHostAlertOpen is the package's PhHostAlertOpen in the language of msgs.
+func (msgs Messages) PhHostAlertOpen() string { return msgs.text(textPhHostAlertOpen) }
+
+// PhHostAlertDismiss says "Dismiss warning"
+// in the language the app shows under cx.
+func PhHostAlertDismiss(cx *core.Scope) string { return textFor(cx, textPhHostAlertDismiss) }
+
+// PhHostAlertDismiss is the package's PhHostAlertDismiss in the language of msgs.
+func (msgs Messages) PhHostAlertDismiss() string { return msgs.text(textPhHostAlertDismiss) }
+
+// PhHostAlertMuteHour says "Mute warnings for 1 hour"
+// in the language the app shows under cx.
+func PhHostAlertMuteHour(cx *core.Scope) string { return textFor(cx, textPhHostAlertMuteHour) }
+
+// PhHostAlertMuteHour is the package's PhHostAlertMuteHour in the language of msgs.
+func (msgs Messages) PhHostAlertMuteHour() string { return msgs.text(textPhHostAlertMuteHour) }
+
+// PhHostAlertTurnOff says "Turn off load warnings"
+// in the language the app shows under cx.
+func PhHostAlertTurnOff(cx *core.Scope) string { return textFor(cx, textPhHostAlertTurnOff) }
+
+// PhHostAlertTurnOff is the package's PhHostAlertTurnOff in the language of msgs.
+func (msgs Messages) PhHostAlertTurnOff() string { return msgs.text(textPhHostAlertTurnOff) }
+
+// PhHostHeavyTasks says "Heavy tasks"
+// in the language the app shows under cx.
+func PhHostHeavyTasks(cx *core.Scope) string { return textFor(cx, textPhHostHeavyTasks) }
+
+// PhHostHeavyTasks is the package's PhHostHeavyTasks in the language of msgs.
+func (msgs Messages) PhHostHeavyTasks() string { return msgs.text(textPhHostHeavyTasks) }
+
+// PhHostStatusFinishing says "Finishing up"
+// in the language the app shows under cx.
+func PhHostStatusFinishing(cx *core.Scope) string { return textFor(cx, textPhHostStatusFinishing) }
+
+// PhHostStatusFinishing is the package's PhHostStatusFinishing in the language of msgs.
+func (msgs Messages) PhHostStatusFinishing() string { return msgs.text(textPhHostStatusFinishing) }
+
+// PhHostTasksPaused says "Paused for automatic tasks"
+// in the language the app shows under cx.
+func PhHostTasksPaused(cx *core.Scope) string { return textFor(cx, textPhHostTasksPaused) }
+
+// PhHostTasksPaused is the package's PhHostTasksPaused in the language of msgs.
+func (msgs Messages) PhHostTasksPaused() string { return msgs.text(textPhHostTasksPaused) }
+
+// PhHostTasksRestarting says "Restarting"
+// in the language the app shows under cx.
+func PhHostTasksRestarting(cx *core.Scope) string { return textFor(cx, textPhHostTasksRestarting) }
+
+// PhHostTasksRestarting is the package's PhHostTasksRestarting in the language of msgs.
+func (msgs Messages) PhHostTasksRestarting() string { return msgs.text(textPhHostTasksRestarting) }
+
+// PhHostTasksBusy says "Busy"
+// in the language the app shows under cx.
+func PhHostTasksBusy(cx *core.Scope) string { return textFor(cx, textPhHostTasksBusy) }
+
+// PhHostTasksBusy is the package's PhHostTasksBusy in the language of msgs.
+func (msgs Messages) PhHostTasksBusy() string { return msgs.text(textPhHostTasksBusy) }
+
+// PhHostTasksNeedsUpdate says "Update needed"
+// in the language the app shows under cx.
+func PhHostTasksNeedsUpdate(cx *core.Scope) string { return textFor(cx, textPhHostTasksNeedsUpdate) }
+
+// PhHostTasksNeedsUpdate is the package's PhHostTasksNeedsUpdate in the language of msgs.
+func (msgs Messages) PhHostTasksNeedsUpdate() string { return msgs.text(textPhHostTasksNeedsUpdate) }
+
+// PhHostTasksRestricted says "Only selected tasks"
+// in the language the app shows under cx.
+func PhHostTasksRestricted(cx *core.Scope) string { return textFor(cx, textPhHostTasksRestricted) }
+
+// PhHostTasksRestricted is the package's PhHostTasksRestricted in the language of msgs.
+func (msgs Messages) PhHostTasksRestricted() string { return msgs.text(textPhHostTasksRestricted) }
+
+// PhHostTasksNotReady says "Not ready for automatic tasks"
+// in the language the app shows under cx.
+func PhHostTasksNotReady(cx *core.Scope) string { return textFor(cx, textPhHostTasksNotReady) }
+
+// PhHostTasksNotReady is the package's PhHostTasksNotReady in the language of msgs.
+func (msgs Messages) PhHostTasksNotReady() string { return msgs.text(textPhHostTasksNotReady) }
+
+// PhHostTasksNotLinked says "Not connected to current host"
+// in the language the app shows under cx.
+func PhHostTasksNotLinked(cx *core.Scope) string { return textFor(cx, textPhHostTasksNotLinked) }
+
+// PhHostTasksNotLinked is the package's PhHostTasksNotLinked in the language of msgs.
+func (msgs Messages) PhHostTasksNotLinked() string { return msgs.text(textPhHostTasksNotLinked) }
+
+// PhHostCapacity says "Capacity"
+// in the language the app shows under cx.
+func PhHostCapacity(cx *core.Scope) string { return textFor(cx, textPhHostCapacity) }
+
+// PhHostCapacity is the package's PhHostCapacity in the language of msgs.
+func (msgs Messages) PhHostCapacity() string { return msgs.text(textPhHostCapacity) }
+
 // PhNotifyOn says "Notifications are on"
 // in the language the app shows under cx.
 func PhNotifyOn(cx *core.Scope) string { return textFor(cx, textPhNotifyOn) }
@@ -108730,6 +109264,783 @@ func FlowAuto(cx *core.Scope) string { return textFor(cx, textFlowAuto) }
 
 // FlowAuto is the package's FlowAuto in the language of msgs.
 func (msgs Messages) FlowAuto() string { return msgs.text(textFlowAuto) }
+
+// ProviderAuthSectionTitle says "Connected accounts"
+// in the language the app shows under cx.
+func ProviderAuthSectionTitle(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthSectionTitle)
+}
+
+// ProviderAuthSectionTitle is the package's ProviderAuthSectionTitle in the language of msgs.
+func (msgs Messages) ProviderAuthSectionTitle() string {
+	return msgs.text(textProviderAuthSectionTitle)
+}
+
+// ProviderAuthSectionFooter says "Sign in through your browser. Your computer encrypts and stores credentials securely."
+// in the language the app shows under cx.
+func ProviderAuthSectionFooter(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthSectionFooter)
+}
+
+// ProviderAuthSectionFooter is the package's ProviderAuthSectionFooter in the language of msgs.
+func (msgs Messages) ProviderAuthSectionFooter() string {
+	return msgs.text(textProviderAuthSectionFooter)
+}
+
+// ProviderAuthCloudflareSummary says "DNS, domains, Workers, and Pages"
+// in the language the app shows under cx.
+func ProviderAuthCloudflareSummary(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthCloudflareSummary)
+}
+
+// ProviderAuthCloudflareSummary is the package's ProviderAuthCloudflareSummary in the language of msgs.
+func (msgs Messages) ProviderAuthCloudflareSummary() string {
+	return msgs.text(textProviderAuthCloudflareSummary)
+}
+
+// ProviderAuthGitHubSummary says "Repositories, pull requests, and issues"
+// in the language the app shows under cx.
+func ProviderAuthGitHubSummary(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthGitHubSummary)
+}
+
+// ProviderAuthGitHubSummary is the package's ProviderAuthGitHubSummary in the language of msgs.
+func (msgs Messages) ProviderAuthGitHubSummary() string {
+	return msgs.text(textProviderAuthGitHubSummary)
+}
+
+// ProviderAuthGoogleSummary says "Drive, Docs, Gmail, and Calendar"
+// in the language the app shows under cx.
+func ProviderAuthGoogleSummary(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthGoogleSummary)
+}
+
+// ProviderAuthGoogleSummary is the package's ProviderAuthGoogleSummary in the language of msgs.
+func (msgs Messages) ProviderAuthGoogleSummary() string {
+	return msgs.text(textProviderAuthGoogleSummary)
+}
+
+// ProviderAuthLinearSummary says "Issues and team tasks"
+// in the language the app shows under cx.
+func ProviderAuthLinearSummary(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthLinearSummary)
+}
+
+// ProviderAuthLinearSummary is the package's ProviderAuthLinearSummary in the language of msgs.
+func (msgs Messages) ProviderAuthLinearSummary() string {
+	return msgs.text(textProviderAuthLinearSummary)
+}
+
+// ProviderAuthConnected says "Connected"
+// in the language the app shows under cx.
+func ProviderAuthConnected(cx *core.Scope) string { return textFor(cx, textProviderAuthConnected) }
+
+// ProviderAuthConnected is the package's ProviderAuthConnected in the language of msgs.
+func (msgs Messages) ProviderAuthConnected() string { return msgs.text(textProviderAuthConnected) }
+
+// ProviderAuthNotConnected says "Not connected"
+// in the language the app shows under cx.
+func ProviderAuthNotConnected(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthNotConnected)
+}
+
+// ProviderAuthNotConnected is the package's ProviderAuthNotConnected in the language of msgs.
+func (msgs Messages) ProviderAuthNotConnected() string {
+	return msgs.text(textProviderAuthNotConnected)
+}
+
+// ProviderAuthWaitingShort says "Waiting for browser…"
+// in the language the app shows under cx.
+func ProviderAuthWaitingShort(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthWaitingShort)
+}
+
+// ProviderAuthWaitingShort is the package's ProviderAuthWaitingShort in the language of msgs.
+func (msgs Messages) ProviderAuthWaitingShort() string {
+	return msgs.text(textProviderAuthWaitingShort)
+}
+
+// ProviderAuthSignInTitle says "Sign in to {name}"
+// in the language the app shows under cx.
+func ProviderAuthSignInTitle(cx *core.Scope, name string) string {
+	return For(cx).ProviderAuthSignInTitle(name)
+}
+
+// ProviderAuthSignInTitle is the package's ProviderAuthSignInTitle in the language of msgs.
+func (msgs Messages) ProviderAuthSignInTitle(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderAuthSignInTitle(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerAuthSignInTitle", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderAuthSignInTitle; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerAuthSignInTitle", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderAuthSignInTitle; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Sign in to " + msgs.arg(name)
+		case "ja":
+			return name + " にサインイン"
+		case "zh-Hans":
+			return "登录 " + name
+		}
+	}
+}
+
+// ProviderAuthSignInBody says "Open {name} in your browser to approve Kaji. You will return here automatically, and your computer stores your sign-in securely."
+// in the language the app shows under cx.
+func ProviderAuthSignInBody(cx *core.Scope, name string) string {
+	return For(cx).ProviderAuthSignInBody(name)
+}
+
+// ProviderAuthSignInBody is the package's ProviderAuthSignInBody in the language of msgs.
+func (msgs Messages) ProviderAuthSignInBody(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderAuthSignInBody(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerAuthSignInBody", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderAuthSignInBody; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerAuthSignInBody", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderAuthSignInBody; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Open " + msgs.arg(name) + " in your browser to approve Kaji. You will return here automatically, and your computer stores your sign-in securely."
+		case "ja":
+			return "ブラウザで " + name + " を開いて Kaji を承認してください。完了すると自動的に戻り、コンピュータが安全に保存します。"
+		case "zh-Hans":
+			return "在浏览器中打开 " + name + " 授权 Kaji，完成后会自动返回，并由你的电脑安全保存登录状态。"
+		}
+	}
+}
+
+// ProviderAuthConnectButton says "Connect with {name}"
+// in the language the app shows under cx.
+func ProviderAuthConnectButton(cx *core.Scope, name string) string {
+	return For(cx).ProviderAuthConnectButton(name)
+}
+
+// ProviderAuthConnectButton is the package's ProviderAuthConnectButton in the language of msgs.
+func (msgs Messages) ProviderAuthConnectButton(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderAuthConnectButton(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerAuthConnectButton", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderAuthConnectButton; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerAuthConnectButton", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderAuthConnectButton; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Connect with " + msgs.arg(name)
+		case "ja":
+			return name + " で接続"
+		case "zh-Hans":
+			return "使用 " + name + " 连接"
+		}
+	}
+}
+
+// ProviderAuthOpenAgain says "Open browser again"
+// in the language the app shows under cx.
+func ProviderAuthOpenAgain(cx *core.Scope) string { return textFor(cx, textProviderAuthOpenAgain) }
+
+// ProviderAuthOpenAgain is the package's ProviderAuthOpenAgain in the language of msgs.
+func (msgs Messages) ProviderAuthOpenAgain() string { return msgs.text(textProviderAuthOpenAgain) }
+
+// ProviderAuthWaitingTitle says "Waiting for browser sign-in…"
+// in the language the app shows under cx.
+func ProviderAuthWaitingTitle(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthWaitingTitle)
+}
+
+// ProviderAuthWaitingTitle is the package's ProviderAuthWaitingTitle in the language of msgs.
+func (msgs Messages) ProviderAuthWaitingTitle() string {
+	return msgs.text(textProviderAuthWaitingTitle)
+}
+
+// ProviderAuthWaitingBody says "Finish approving Kaji in your browser and you will come right back here."
+// in the language the app shows under cx.
+func ProviderAuthWaitingBody(cx *core.Scope) string { return textFor(cx, textProviderAuthWaitingBody) }
+
+// ProviderAuthWaitingBody is the package's ProviderAuthWaitingBody in the language of msgs.
+func (msgs Messages) ProviderAuthWaitingBody() string { return msgs.text(textProviderAuthWaitingBody) }
+
+// ProviderAuthStoredNote says "Stored encrypted on your computer. Your phone never keeps raw tokens."
+// in the language the app shows under cx.
+func ProviderAuthStoredNote(cx *core.Scope) string { return textFor(cx, textProviderAuthStoredNote) }
+
+// ProviderAuthStoredNote is the package's ProviderAuthStoredNote in the language of msgs.
+func (msgs Messages) ProviderAuthStoredNote() string { return msgs.text(textProviderAuthStoredNote) }
+
+// ProviderAuthSignedInBrowser says "Signed in via browser"
+// in the language the app shows under cx.
+func ProviderAuthSignedInBrowser(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthSignedInBrowser)
+}
+
+// ProviderAuthSignedInBrowser is the package's ProviderAuthSignedInBrowser in the language of msgs.
+func (msgs Messages) ProviderAuthSignedInBrowser() string {
+	return msgs.text(textProviderAuthSignedInBrowser)
+}
+
+// ProviderAuthSignedInToken says "Connected with API token"
+// in the language the app shows under cx.
+func ProviderAuthSignedInToken(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthSignedInToken)
+}
+
+// ProviderAuthSignedInToken is the package's ProviderAuthSignedInToken in the language of msgs.
+func (msgs Messages) ProviderAuthSignedInToken() string {
+	return msgs.text(textProviderAuthSignedInToken)
+}
+
+// ProviderAuthReconnect says "Reconnect in browser"
+// in the language the app shows under cx.
+func ProviderAuthReconnect(cx *core.Scope) string { return textFor(cx, textProviderAuthReconnect) }
+
+// ProviderAuthReconnect is the package's ProviderAuthReconnect in the language of msgs.
+func (msgs Messages) ProviderAuthReconnect() string { return msgs.text(textProviderAuthReconnect) }
+
+// ProviderAuthDisconnect says "Disconnect"
+// in the language the app shows under cx.
+func ProviderAuthDisconnect(cx *core.Scope) string { return textFor(cx, textProviderAuthDisconnect) }
+
+// ProviderAuthDisconnect is the package's ProviderAuthDisconnect in the language of msgs.
+func (msgs Messages) ProviderAuthDisconnect() string { return msgs.text(textProviderAuthDisconnect) }
+
+// ProviderAuthOpenConsole says "Open Cloudflare"
+// in the language the app shows under cx.
+func ProviderAuthOpenConsole(cx *core.Scope) string { return textFor(cx, textProviderAuthOpenConsole) }
+
+// ProviderAuthOpenConsole is the package's ProviderAuthOpenConsole in the language of msgs.
+func (msgs Messages) ProviderAuthOpenConsole() string { return msgs.text(textProviderAuthOpenConsole) }
+
+// ProviderAuthAdvancedTitle says "Advanced: Use an API token"
+// in the language the app shows under cx.
+func ProviderAuthAdvancedTitle(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthAdvancedTitle)
+}
+
+// ProviderAuthAdvancedTitle is the package's ProviderAuthAdvancedTitle in the language of msgs.
+func (msgs Messages) ProviderAuthAdvancedTitle() string {
+	return msgs.text(textProviderAuthAdvancedTitle)
+}
+
+// ProviderAuthAdvancedSubtitle says "Only if browser sign-in is unavailable"
+// in the language the app shows under cx.
+func ProviderAuthAdvancedSubtitle(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthAdvancedSubtitle)
+}
+
+// ProviderAuthAdvancedSubtitle is the package's ProviderAuthAdvancedSubtitle in the language of msgs.
+func (msgs Messages) ProviderAuthAdvancedSubtitle() string {
+	return msgs.text(textProviderAuthAdvancedSubtitle)
+}
+
+// ProviderAuthAdvancedBody says "Paste a personal API token from {name}. Your computer verifies, encrypts, and stores it securely."
+// in the language the app shows under cx.
+func ProviderAuthAdvancedBody(cx *core.Scope, name string) string {
+	return For(cx).ProviderAuthAdvancedBody(name)
+}
+
+// ProviderAuthAdvancedBody is the package's ProviderAuthAdvancedBody in the language of msgs.
+func (msgs Messages) ProviderAuthAdvancedBody(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderAuthAdvancedBody(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerAuthAdvancedBody", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderAuthAdvancedBody; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerAuthAdvancedBody", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderAuthAdvancedBody; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Paste a personal API token from " + msgs.arg(name) + ". Your computer verifies, encrypts, and stores it securely."
+		case "ja":
+			return name + " の個人用 API トークンを貼り付けます。コンピュータが検証して暗号化保存します。"
+		case "zh-Hans":
+			return "粘贴来自 " + name + " 的个人 API 令牌。你的电脑会验证并加密保存它。"
+		}
+	}
+}
+
+// ProviderAuthTokenPlaceholder says "Paste API token"
+// in the language the app shows under cx.
+func ProviderAuthTokenPlaceholder(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthTokenPlaceholder)
+}
+
+// ProviderAuthTokenPlaceholder is the package's ProviderAuthTokenPlaceholder in the language of msgs.
+func (msgs Messages) ProviderAuthTokenPlaceholder() string {
+	return msgs.text(textProviderAuthTokenPlaceholder)
+}
+
+// ProviderAuthCreateTokenLink says "Create a token in browser"
+// in the language the app shows under cx.
+func ProviderAuthCreateTokenLink(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthCreateTokenLink)
+}
+
+// ProviderAuthCreateTokenLink is the package's ProviderAuthCreateTokenLink in the language of msgs.
+func (msgs Messages) ProviderAuthCreateTokenLink() string {
+	return msgs.text(textProviderAuthCreateTokenLink)
+}
+
+// ProviderAuthSaveToken says "Save token"
+// in the language the app shows under cx.
+func ProviderAuthSaveToken(cx *core.Scope) string { return textFor(cx, textProviderAuthSaveToken) }
+
+// ProviderAuthSaveToken is the package's ProviderAuthSaveToken in the language of msgs.
+func (msgs Messages) ProviderAuthSaveToken() string { return msgs.text(textProviderAuthSaveToken) }
+
+// ProviderAuthClientIdLabel says "OAuth app ID"
+// in the language the app shows under cx.
+func ProviderAuthClientIdLabel(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthClientIdLabel)
+}
+
+// ProviderAuthClientIdLabel is the package's ProviderAuthClientIdLabel in the language of msgs.
+func (msgs Messages) ProviderAuthClientIdLabel() string {
+	return msgs.text(textProviderAuthClientIdLabel)
+}
+
+// ProviderAuthClientIdHint says "Enter your {name} OAuth app ID once to enable one-tap browser sign-in on your computer."
+// in the language the app shows under cx.
+func ProviderAuthClientIdHint(cx *core.Scope, name string) string {
+	return For(cx).ProviderAuthClientIdHint(name)
+}
+
+// ProviderAuthClientIdHint is the package's ProviderAuthClientIdHint in the language of msgs.
+func (msgs Messages) ProviderAuthClientIdHint(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderAuthClientIdHint(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerAuthClientIdHint", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderAuthClientIdHint; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerAuthClientIdHint", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderAuthClientIdHint; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Enter your " + msgs.arg(name) + " OAuth app ID once to enable one-tap browser sign-in on your computer."
+		case "ja":
+			return name + " の OAuth アプリ ID を一度入力すると、ブラウザでのワンタップ接続が使えます。"
+		case "zh-Hans":
+			return "填写一次 " + name + " 的 OAuth 应用 ID，即可在电脑上启用一键浏览器登录。"
+		}
+	}
+}
+
+// ProviderAuthOfflineHint says "Connect to your computer first to sign in."
+// in the language the app shows under cx.
+func ProviderAuthOfflineHint(cx *core.Scope) string { return textFor(cx, textProviderAuthOfflineHint) }
+
+// ProviderAuthOfflineHint is the package's ProviderAuthOfflineHint in the language of msgs.
+func (msgs Messages) ProviderAuthOfflineHint() string { return msgs.text(textProviderAuthOfflineHint) }
+
+// ProviderAuthConnectedCount says "{count} connected"
+// in the language the app shows under cx.
+func ProviderAuthConnectedCount(cx *core.Scope, count int) string {
+	return For(cx).ProviderAuthConnectedCount(count)
+}
+
+// ProviderAuthConnectedCount is the package's ProviderAuthConnectedCount in the language of msgs.
+func (msgs Messages) ProviderAuthConnectedCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderAuthConnectedCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerAuthConnectedCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderAuthConnectedCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerAuthConnectedCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderAuthConnectedCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(i18n.FormatNumber("en", float64(count))) + " connected"
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + " 件接続済み"
+		case "zh-Hans":
+			return "已连接 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 项"
+		}
+	}
+}
+
+// CloudflareServiceConnectedBody says "Your Cloudflare sign-in stays encrypted on your computer. Agents can inspect your sites and run actions without ever seeing your credentials."
+// in the language the app shows under cx.
+func CloudflareServiceConnectedBody(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceConnectedBody)
+}
+
+// CloudflareServiceConnectedBody is the package's CloudflareServiceConnectedBody in the language of msgs.
+func (msgs Messages) CloudflareServiceConnectedBody() string {
+	return msgs.text(textCloudflareServiceConnectedBody)
+}
+
+// CloudflareServiceRefresh says "Refresh"
+// in the language the app shows under cx.
+func CloudflareServiceRefresh(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceRefresh)
+}
+
+// CloudflareServiceRefresh is the package's CloudflareServiceRefresh in the language of msgs.
+func (msgs Messages) CloudflareServiceRefresh() string {
+	return msgs.text(textCloudflareServiceRefresh)
+}
+
+// CloudflareServiceReconnect says "Reconnect"
+// in the language the app shows under cx.
+func CloudflareServiceReconnect(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceReconnect)
+}
+
+// CloudflareServiceReconnect is the package's CloudflareServiceReconnect in the language of msgs.
+func (msgs Messages) CloudflareServiceReconnect() string {
+	return msgs.text(textCloudflareServiceReconnect)
+}
+
+// CloudflareServiceAccountSection says "Account"
+// in the language the app shows under cx.
+func CloudflareServiceAccountSection(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceAccountSection)
+}
+
+// CloudflareServiceAccountSection is the package's CloudflareServiceAccountSection in the language of msgs.
+func (msgs Messages) CloudflareServiceAccountSection() string {
+	return msgs.text(textCloudflareServiceAccountSection)
+}
+
+// CloudflareServiceAgentsSection says "What agents can do"
+// in the language the app shows under cx.
+func CloudflareServiceAgentsSection(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceAgentsSection)
+}
+
+// CloudflareServiceAgentsSection is the package's CloudflareServiceAgentsSection in the language of msgs.
+func (msgs Messages) CloudflareServiceAgentsSection() string {
+	return msgs.text(textCloudflareServiceAgentsSection)
+}
+
+// CloudflareServiceAgentsSubtitle says "Tap any action to start an agent task using your connected Cloudflare account."
+// in the language the app shows under cx.
+func CloudflareServiceAgentsSubtitle(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceAgentsSubtitle)
+}
+
+// CloudflareServiceAgentsSubtitle is the package's CloudflareServiceAgentsSubtitle in the language of msgs.
+func (msgs Messages) CloudflareServiceAgentsSubtitle() string {
+	return msgs.text(textCloudflareServiceAgentsSubtitle)
+}
+
+// CloudflareServiceAskAgent says "Ask agent"
+// in the language the app shows under cx.
+func CloudflareServiceAskAgent(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceAskAgent)
+}
+
+// CloudflareServiceAskAgent is the package's CloudflareServiceAskAgent in the language of msgs.
+func (msgs Messages) CloudflareServiceAskAgent() string {
+	return msgs.text(textCloudflareServiceAskAgent)
+}
+
+// CloudflareServiceZonesSection says "Domains & DNS"
+// in the language the app shows under cx.
+func CloudflareServiceZonesSection(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceZonesSection)
+}
+
+// CloudflareServiceZonesSection is the package's CloudflareServiceZonesSection in the language of msgs.
+func (msgs Messages) CloudflareServiceZonesSection() string {
+	return msgs.text(textCloudflareServiceZonesSection)
+}
+
+// CloudflareServiceZonesEmpty says "No domains found in this account yet."
+// in the language the app shows under cx.
+func CloudflareServiceZonesEmpty(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceZonesEmpty)
+}
+
+// CloudflareServiceZonesEmpty is the package's CloudflareServiceZonesEmpty in the language of msgs.
+func (msgs Messages) CloudflareServiceZonesEmpty() string {
+	return msgs.text(textCloudflareServiceZonesEmpty)
+}
+
+// CloudflareServiceWorkersSection says "Workers"
+// in the language the app shows under cx.
+func CloudflareServiceWorkersSection(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceWorkersSection)
+}
+
+// CloudflareServiceWorkersSection is the package's CloudflareServiceWorkersSection in the language of msgs.
+func (msgs Messages) CloudflareServiceWorkersSection() string {
+	return msgs.text(textCloudflareServiceWorkersSection)
+}
+
+// CloudflareServiceWorkersEmpty says "No Workers deployed in this account yet."
+// in the language the app shows under cx.
+func CloudflareServiceWorkersEmpty(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceWorkersEmpty)
+}
+
+// CloudflareServiceWorkersEmpty is the package's CloudflareServiceWorkersEmpty in the language of msgs.
+func (msgs Messages) CloudflareServiceWorkersEmpty() string {
+	return msgs.text(textCloudflareServiceWorkersEmpty)
+}
+
+// CloudflareServiceR2Section says "R2 Storage"
+// in the language the app shows under cx.
+func CloudflareServiceR2Section(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceR2Section)
+}
+
+// CloudflareServiceR2Section is the package's CloudflareServiceR2Section in the language of msgs.
+func (msgs Messages) CloudflareServiceR2Section() string {
+	return msgs.text(textCloudflareServiceR2Section)
+}
+
+// CloudflareServiceR2Empty says "No R2 buckets found in this account yet."
+// in the language the app shows under cx.
+func CloudflareServiceR2Empty(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceR2Empty)
+}
+
+// CloudflareServiceR2Empty is the package's CloudflareServiceR2Empty in the language of msgs.
+func (msgs Messages) CloudflareServiceR2Empty() string {
+	return msgs.text(textCloudflareServiceR2Empty)
+}
+
+// CloudflareServiceD1Section says "D1 Databases"
+// in the language the app shows under cx.
+func CloudflareServiceD1Section(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceD1Section)
+}
+
+// CloudflareServiceD1Section is the package's CloudflareServiceD1Section in the language of msgs.
+func (msgs Messages) CloudflareServiceD1Section() string {
+	return msgs.text(textCloudflareServiceD1Section)
+}
+
+// CloudflareServiceD1Empty says "No D1 databases found in this account yet."
+// in the language the app shows under cx.
+func CloudflareServiceD1Empty(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceD1Empty)
+}
+
+// CloudflareServiceD1Empty is the package's CloudflareServiceD1Empty in the language of msgs.
+func (msgs Messages) CloudflareServiceD1Empty() string {
+	return msgs.text(textCloudflareServiceD1Empty)
+}
+
+// CloudflareServiceLoading says "Loading your Cloudflare resources…"
+// in the language the app shows under cx.
+func CloudflareServiceLoading(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceLoading)
+}
+
+// CloudflareServiceLoading is the package's CloudflareServiceLoading in the language of msgs.
+func (msgs Messages) CloudflareServiceLoading() string {
+	return msgs.text(textCloudflareServiceLoading)
+}
+
+// CloudflareServiceStatusActive says "Active"
+// in the language the app shows under cx.
+func CloudflareServiceStatusActive(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceStatusActive)
+}
+
+// CloudflareServiceStatusActive is the package's CloudflareServiceStatusActive in the language of msgs.
+func (msgs Messages) CloudflareServiceStatusActive() string {
+	return msgs.text(textCloudflareServiceStatusActive)
+}
+
+// CloudflareServiceStatusPaused says "Paused"
+// in the language the app shows under cx.
+func CloudflareServiceStatusPaused(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceStatusPaused)
+}
+
+// CloudflareServiceStatusPaused is the package's CloudflareServiceStatusPaused in the language of msgs.
+func (msgs Messages) CloudflareServiceStatusPaused() string {
+	return msgs.text(textCloudflareServiceStatusPaused)
+}
+
+// CloudflareServiceStatusPending says "Pending"
+// in the language the app shows under cx.
+func CloudflareServiceStatusPending(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceStatusPending)
+}
+
+// CloudflareServiceStatusPending is the package's CloudflareServiceStatusPending in the language of msgs.
+func (msgs Messages) CloudflareServiceStatusPending() string {
+	return msgs.text(textCloudflareServiceStatusPending)
+}
+
+// CloudflareServiceTablesCount says "{count} tables"
+// in the language the app shows under cx.
+func CloudflareServiceTablesCount(cx *core.Scope, count int) string {
+	return For(cx).CloudflareServiceTablesCount(count)
+}
+
+// CloudflareServiceTablesCount is the package's CloudflareServiceTablesCount in the language of msgs.
+func (msgs Messages) CloudflareServiceTablesCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CloudflareServiceTablesCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "cloudflareServiceTablesCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].CloudflareServiceTablesCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "cloudflareServiceTablesCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].CloudflareServiceTablesCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(i18n.FormatNumber("en", float64(count))) + " tables"
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + " テーブル"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 张表"
+		}
+	}
+}
 
 // FocusSearch says "Search"
 // in the language the app shows under cx.

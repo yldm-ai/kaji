@@ -401,7 +401,7 @@ func BenchmarkControlMissionsThreadsAndLookup_300(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
-			got := ControlThreads(rows, ControlNow, nil)
+			got := ControlThreads(rows, ControlActive, nil)
 			if len(got) != 300 {
 				b.Fatalf("len=%d", len(got))
 			}

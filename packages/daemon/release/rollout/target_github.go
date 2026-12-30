@@ -18,6 +18,7 @@ import (
 	"github.com/cli/go-gh/v2/pkg/repository"
 	"github.com/google/go-github/v94/github"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"golang.org/x/sync/errgroup"
 )
 
 // gitHub keeps each build in a prerelease of its own, in a repository that does not have the releases of Kaji (see Release for the one that has). Its tag does not start with "v", and it is never the latest release, so neither the release workflows nor any updater takes it for an official release.
@@ -140,16 +141,27 @@ func (t *gitHub) publish(ctx context.Context, b Build) (*github.RepositoryReleas
 
 var errIncomplete = errors.New("the release is not complete after the upload")
 
+// uploadsAtOnce is how many files of a release are sent beside each other. One after the other, the 1.5 GB of a release took up to 10 minutes, as long as the next rollout.
+const uploadsAtOnce = 4
+
 // create makes the draft req, uploads files to it by name and publishes it as a prerelease.
 func (t *gitHub) create(ctx context.Context, req github.CreateReleaseRequest, files map[string]string) error {
 	draft, _, err := t.client.Repositories.CreateRelease(ctx, t.owner, t.repo, req)
 	if err != nil {
 		return err
 	}
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(uploadsAtOnce)
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		if err := t.attach(ctx, draft.ID, files[name], name); err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
+		g.Go(func() error {
+			if err := t.attach(gctx, draft.ID, files[name], name); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return err
 	}
 	_, _, err = t.client.Repositories.UpdateRelease(ctx, t.owner, t.repo, draft.ID, github.UpdateReleaseRequest{Draft: new(false), Prerelease: new(true), MakeLatest: new("false")})
 	return err

@@ -76,6 +76,18 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleGitHubTokenRPC(c, sm)
 	}, protocol.MsgGitHubTokenListReq, protocol.MsgGitHubTokenAddReq, protocol.MsgGitHubTokenRemoveReq)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleProviderAuthRPC(ctx, c, sm)
+	},
+		protocol.MsgProviderAuthListReq,
+		protocol.MsgProviderAuthStartReq,
+		protocol.MsgProviderAuthCompleteReq,
+		protocol.MsgProviderAuthCancelReq,
+		protocol.MsgProviderAuthSaveTokenReq,
+		protocol.MsgProviderAuthDisconnectReq,
+		protocol.MsgProviderAuthProxyReq,
+		protocol.MsgProviderAuthCloudflareOverviewReq,
+	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleToolHooksRPC(c, sm)
 	},

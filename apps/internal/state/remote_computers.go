@@ -346,6 +346,6 @@ func (r *RemoteDesktopState) leaveComputer() {
 	r.videoFailed = nil
 	r.Windows.List.Set(nil)
 	r.Windows.Known.Set(false)
-	r.Simulators.List.Set(nil)
+	r.Simulators.reset()
 	r.startTouch()
 }

@@ -770,6 +770,8 @@ type DaemonConfig struct {
 	Placement PlacementConfig `json:"placement" yaml:"placement,omitempty"`
 	// Projects says where imported repositories go and how the daemon signs in to GitHub for them.
 	Projects ProjectsConfig `json:"projects" yaml:"projects,omitempty"`
+	// ProviderOAuth holds optional public OAuth client IDs for external account connections (Cloudflare, GitHub, Google, Linear).
+	ProviderOAuth ProviderOAuthConfig `json:"providerOAuth,omitempty" yaml:"provider_oauth,omitempty"`
 	// Proxy is how the daemon and what it starts reach the internet.
 	Proxy ProxyConfig `json:"proxy" yaml:"proxy,omitempty"`
 	// Pictures is the service that makes pictures for sessions.

@@ -28,17 +28,20 @@ const (
 
 // How long a dismissed host pressure notice stays hidden (T3 Code hostPressureDismissals).
 const (
+	PressureHideDismiss    = "dismiss"
 	PressureHideUntilClear = "clear"
 	PressureHideHour       = "hour"
 	PressureHideTomorrow   = "tomorrow"
 )
 
-// PressureDismissal hides one pressure episode on this device. A different kind or a new episode (another Since) shows the notice again.
+// PressureDismissal hides host load warnings on this device.
+// Stay keeps warnings dismissed across subsequent episodes and kind changes; a non-zero Until mutes all episodes until that time; otherwise only the matching Kind and Since episode is hidden.
 type PressureDismissal struct {
-	Kind  string    `json:"kind"`
-	Since time.Time `json:"since"`
-	// Until is when the notice returns while the episode lasts; zero keeps it hidden until the episode clears.
-	Until time.Time `json:"until"`
+	Kind  string    `json:"kind,omitempty"`
+	Since time.Time `json:"since,omitzero"`
+	// Until is when the notice returns; zero with Stay keeps it hidden until re-enabled, and zero without Stay hides only the matching episode.
+	Until time.Time `json:"until,omitzero"`
+	Stay  bool      `json:"stay,omitempty"`
 }
 
 // HostMachine is a saved host's machine status as the Hosts settings list shows it.
@@ -52,8 +55,9 @@ type HostMachine struct {
 type ResourcesState struct {
 	app *AppState
 
-	Pressure  *core.Signal[*protocol.HostPressure]
-	Dismissal *core.Persisted[PressureDismissal]
+	Pressure       *core.Signal[*protocol.HostPressure]
+	Dismissal      *core.Persisted[PressureDismissal]
+	HostDismissals *core.Persisted[map[string]PressureDismissal]
 
 	UsageTab *core.Signal[string]
 	// History is the Usage screen's History tab.
@@ -74,8 +78,9 @@ type ResourcesState struct {
 func newResourcesState(cx *core.Scope, app *AppState) *ResourcesState {
 	return &ResourcesState{
 		app:         app,
-		Pressure:    core.NewSignal(cx, (*protocol.HostPressure)(nil)),
-		Dismissal:   core.NewPersisted(cx, "kaji.hostPressureDismissal", PressureDismissal{}, core.PersistOptions{}),
+		Pressure:       core.NewSignal(cx, (*protocol.HostPressure)(nil)),
+		Dismissal:      core.NewPersisted(cx, "kaji.hostPressureDismissal", PressureDismissal{}, core.PersistOptions{}),
+		HostDismissals: core.NewPersisted(cx, "kaji.hostLoadDismissals", map[string]PressureDismissal{}, core.PersistOptions{}),
 		UsageTab:    core.NewSignal(cx, UsageTabQuotas),
 		History:     newUsageHistoryState(cx, app),
 		Fleet:       newUsageFleet(cx, app),
@@ -89,16 +94,39 @@ func newResourcesState(cx *core.Scope, app *AppState) *ResourcesState {
 
 // PressureDismissed reports whether d hides p at now.
 func PressureDismissed(d PressureDismissal, p *protocol.HostPressure, now time.Time) bool {
-	if p == nil || d.Kind != p.Kind || !d.Since.Equal(p.Since) {
+	if p == nil {
 		return false
 	}
-	return d.Until.IsZero() || now.Before(d.Until)
+	if d.Stay {
+		return true
+	}
+	if !d.Until.IsZero() {
+		return now.Before(d.Until)
+	}
+	return d.Kind != "" && d.Kind == p.Kind && d.Since.Equal(p.Since)
 }
 
-// NewPressureDismissal hides p for the chosen span starting at now; tomorrow means the next local midnight.
+// HostLoadDismissed reports whether a host's dismissal hides load warnings at now, even without a live HostPressure episode.
+func HostLoadDismissed(d PressureDismissal, p *protocol.HostPressure, now time.Time) bool {
+	if d.Stay {
+		return true
+	}
+	if !d.Until.IsZero() {
+		return now.Before(d.Until)
+	}
+	return p != nil && PressureDismissed(d, p, now)
+}
+
+// NewPressureDismissal builds a dismissal for the chosen span starting at now; tomorrow means the next local midnight.
+// p may be nil for sticky or timed dismissals.
 func NewPressureDismissal(p *protocol.HostPressure, span string, now time.Time) PressureDismissal {
-	d := PressureDismissal{Kind: p.Kind, Since: p.Since}
+	var d PressureDismissal
+	if p != nil {
+		d.Kind, d.Since = p.Kind, p.Since
+	}
 	switch span {
+	case PressureHideDismiss:
+		d.Stay = true
 	case PressureHideHour:
 		d.Until = now.Add(time.Hour)
 	case PressureHideTomorrow:
@@ -108,24 +136,108 @@ func NewPressureDismissal(p *protocol.HostPressure, span string, now time.Time) 
 	return d
 }
 
-// Notice returns the pressure notice the sidebar shows, nil when the host is fine or the user hid this episode. Reactive; while pressure lasts the daemon pushes it every sample, which re-evaluates a timed dismissal.
+// Notice returns the pressure notice the sidebar shows, nil when the host is fine or the user hid it. Reactive; while pressure lasts the daemon pushes it every sample, which re-evaluates a timed dismissal.
 func (r *ResourcesState) Notice() *protocol.HostPressure {
 	p := r.Pressure.Get()
-	if p == nil || PressureDismissed(r.Dismissal.Get(), p, time.Now()) {
+	if p == nil {
 		return nil
+	}
+	now := time.Now()
+	if PressureDismissed(r.Dismissal.Get(), p, now) {
+		return nil
+	}
+	if active := r.app.ActiveHostID.Get(); active != "" {
+		if d, ok := r.HostDismissals.Get()[active]; ok && PressureDismissed(d, p, now) {
+			return nil
+		}
 	}
 	return p
 }
 
-// DismissNotice hides the current pressure episode on this device.
-func (r *ResourcesState) DismissNotice(span string) {
-	p := r.Pressure.GetUntracked()
-	if p == nil {
+// HostDismissed reports whether load warnings for hostID are dismissed on this device (tracked).
+func (r *ResourcesState) HostDismissed(hostID string) bool {
+	now := time.Now()
+	active := r.app.ActiveHostID.Get()
+	var p *protocol.HostPressure
+	if hostID == "" || hostID == active {
+		p = r.Pressure.Get()
+		if HostLoadDismissed(r.Dismissal.Get(), p, now) {
+			return true
+		}
+	}
+	if hostID == "" {
+		hostID = active
+	}
+	if hostID == "" {
+		return false
+	}
+	d, ok := r.HostDismissals.Get()[hostID]
+	return ok && HostLoadDismissed(d, p, now)
+}
+
+// DismissHost hides load warnings for hostID on this device for span (PressureHideDismiss stays dismissed).
+func (r *ResourcesState) DismissHost(hostID, span string) {
+	if r == nil {
 		return
 	}
-	if err := r.Dismissal.Set(NewPressureDismissal(p, span, time.Now())); err != nil {
-		r.app.NotifyError(err.Error())
+	active := ""
+	if r.app != nil && r.app.ActiveHostID != nil {
+		active = r.app.ActiveHostID.GetUntracked()
 	}
+	if hostID == "" {
+		hostID = active
+	}
+	var p *protocol.HostPressure
+	if hostID == "" || hostID == active {
+		p = r.Pressure.GetUntracked()
+	}
+	if p == nil && span == PressureHideUntilClear {
+		span = PressureHideDismiss
+	}
+	d := NewPressureDismissal(p, span, time.Now())
+	if hostID != "" {
+		next := make(map[string]PressureDismissal, len(r.HostDismissals.GetUntracked())+1)
+		for k, v := range r.HostDismissals.GetUntracked() {
+			next[k] = v
+		}
+		next[hostID] = d
+		if err := r.HostDismissals.Set(next); err != nil {
+			r.app.NotifyError(err.Error())
+		}
+	}
+	if hostID == "" || hostID == active {
+		if err := r.Dismissal.Set(d); err != nil {
+			r.app.NotifyError(err.Error())
+		}
+	}
+}
+
+// ClearHostDismissals clears saved load warning dismissals on this device.
+func (r *ResourcesState) ClearHostDismissals() {
+	if r == nil {
+		return
+	}
+	if r.Dismissal != nil {
+		_ = r.Dismissal.Set(PressureDismissal{})
+	}
+	if r.HostDismissals != nil {
+		_ = r.HostDismissals.Set(map[string]PressureDismissal{})
+	}
+}
+
+// DismissNotice hides the current pressure warning on this device.
+func (r *ResourcesState) DismissNotice(span string) {
+	if r == nil {
+		return
+	}
+	if r.Pressure.GetUntracked() == nil && span == PressureHideUntilClear {
+		return
+	}
+	active := ""
+	if r.app != nil && r.app.ActiveHostID != nil {
+		active = r.app.ActiveHostID.GetUntracked()
+	}
+	r.DismissHost(active, span)
 }
 
 // applyPressureEvent stores a host.pressure push (runs on the UI goroutine).
@@ -439,6 +551,17 @@ func FormatBytes(n uint64) string { return protocol.FormatBytes(n) }
 
 // SetHostPressureWarnings turns the active daemon's host pressure sampler on or off through its config.
 func (s *AppState) SetHostPressureWarnings(on bool) {
+	if s.Resources != nil {
+		if on {
+			s.Resources.ClearHostDismissals()
+		} else {
+			active := ""
+			if s.ActiveHostID != nil {
+				active = s.ActiveHostID.GetUntracked()
+			}
+			s.Resources.DismissHost(active, PressureHideDismiss)
+		}
+	}
 	if s.Client() == nil {
 		return
 	}

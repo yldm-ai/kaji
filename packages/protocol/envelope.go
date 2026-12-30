@@ -279,6 +279,8 @@ type ServerFeatures struct {
 	ProviderFallback bool `json:"providerFallback,omitempty"`
 	// HandOrder advertises prompt.order.request and bot.order.request.
 	HandOrder bool `json:"handOrder,omitempty"`
+	// ProviderOAuth advertises the provider_auth.* browser OAuth, daemon token storage, and Cloudflare proxy RPCs.
+	ProviderOAuth bool `json:"providerOAuth,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

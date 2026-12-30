@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -30,6 +32,27 @@ func TestPressureDismissal(t *testing.T) {
 	if !PressureDismissed(hour, episode, now.Add(59*time.Minute)) || PressureDismissed(hour, episode, now.Add(time.Hour)) {
 		t.Fatal("an hour's dismissal ends after an hour")
 	}
+	// A timed mute stays active even when the daemon reports a fresh episode or a different resource kind.
+	if !PressureDismissed(hour, next, now.Add(30*time.Minute)) || !PressureDismissed(hour, other, now.Add(30*time.Minute)) {
+		t.Fatal("a timed mute must not pop back up on a new episode or kind before it expires")
+	}
+
+	// Sticky dismiss stays dismissed across new episodes, different resource kinds, and restarts.
+	dismiss := NewPressureDismissal(episode, PressureHideDismiss, now)
+	if !dismiss.Stay || !PressureDismissed(dismiss, episode, now.Add(72*time.Hour)) || !PressureDismissed(dismiss, next, now.Add(72*time.Hour)) || !PressureDismissed(dismiss, other, now.Add(72*time.Hour)) {
+		t.Fatal("dismiss must stay dismissed across subsequent episodes and resource kinds")
+	}
+	if !HostLoadDismissed(dismiss, nil, now.Add(72*time.Hour)) {
+		t.Fatal("sticky dismiss must keep host warnings hidden even without an active HostPressure episode")
+	}
+	bDismiss, err := json.Marshal(dismiss)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restoredDismiss PressureDismissal
+	if err := json.Unmarshal(bDismiss, &restoredDismiss); err != nil || !PressureDismissed(restoredDismiss, next, now.Add(72*time.Hour)) {
+		t.Fatalf("restored sticky dismissal %+v no longer stays dismissed: %v", restoredDismiss, err)
+	}
 
 	tomorrow := NewPressureDismissal(episode, PressureHideTomorrow, now)
 	if want := time.Date(2026, 12, 4, 0, 0, 0, 0, loc); !tomorrow.Until.Equal(want) {
@@ -47,6 +70,63 @@ func TestPressureDismissal(t *testing.T) {
 	}
 	if PressureDismissed(PressureDismissal{}, nil, now) {
 		t.Fatal("no pressure is never dismissed")
+	}
+}
+
+func TestPerHostDismissalStaysDismissed(t *testing.T) {
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{SkipFirstRun: true})
+		return core.View{}
+	})
+	t0 := time.Now().Add(-time.Minute)
+	app.Post(func() {
+		s.ActiveHostID.Set("studio")
+		s.Resources.Pressure.Set(&protocol.HostPressure{Kind: protocol.PressureCPU, Since: t0})
+	})
+	app.Settle()
+
+	if core.Untracked(s.Scope, s.Resources.Notice) == nil {
+		t.Fatal("expected active notice before dismissal")
+	}
+	if core.Untracked(s.Scope, func() bool { return s.Resources.HostDismissed("studio") }) {
+		t.Fatal("studio should not be dismissed yet")
+	}
+
+	// Dismissing studio hides it and leaves other hosts untouched.
+	app.Post(func() { s.Resources.DismissHost("studio", PressureHideDismiss) })
+	app.Settle()
+	if core.Untracked(s.Scope, s.Resources.Notice) != nil {
+		t.Fatal("notice still shown after dismissing studio")
+	}
+	if !core.Untracked(s.Scope, func() bool { return s.Resources.HostDismissed("studio") }) {
+		t.Fatal("studio should be dismissed")
+	}
+	if core.Untracked(s.Scope, func() bool { return s.Resources.HostDismissed("build") }) {
+		t.Fatal("dismissing studio must not dismiss build")
+	}
+
+	// A new pressure episode (different Since) or different resource kind must NOT pop studio back up.
+	app.Post(func() {
+		s.Resources.Pressure.Set(&protocol.HostPressure{Kind: protocol.PressureMemory, Since: t0.Add(2 * time.Minute)})
+	})
+	app.Settle()
+	if core.Untracked(s.Scope, s.Resources.Notice) != nil || !core.Untracked(s.Scope, func() bool { return s.Resources.HostDismissed("studio") }) {
+		t.Fatal("dismissed host warning popped back up on a new pressure event")
+	}
+
+	// Dismissing a linked host works without any active HostPressure on it.
+	app.Post(func() { s.Resources.DismissHost("build", PressureHideDismiss) })
+	app.Settle()
+	if !core.Untracked(s.Scope, func() bool { return s.Resources.HostDismissed("build") }) {
+		t.Fatal("build should stay dismissed")
+	}
+
+	// Re-enabling warnings clears saved dismissals.
+	app.Post(func() { s.Resources.ClearHostDismissals() })
+	app.Settle()
+	if core.Untracked(s.Scope, s.Resources.Notice) == nil {
+		t.Fatal("expected notice to return after clearing dismissals")
 	}
 }
 

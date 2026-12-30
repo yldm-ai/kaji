@@ -102,7 +102,7 @@ The daemon removes what Kaji leaves on the disk and nothing needs any more: ever
 | daemon builds and downloads other than the current and the previous one | | always |
 | worktrees and branches of merged pull requests | `auto_archive_on_merge` | on |
 | worktrees of workspaces archived this many days ago, on a low disk an hour ago | `gc.archived_worktree_days` | 7 |
-| the least recently used part of the Go build and test cache (wherever `GOCACHE` or `go env -w` puts it) and of the golangci-lint cache, when one is larger than this or than a quarter of its disk; on a disk below the reserve, recent entries over the limit are cut too | `gc.build_cache_max_gb` | 20 |
+| the least recently used part of the Go build and test cache (wherever `GOCACHE` or `go env -w` puts it) and of the golangci-lint cache, when one is larger than this or than a quarter of its disk; what a running build may have read stays, also on a disk below the reserve | `gc.build_cache_max_gb` | 20 |
 | temporary files that Kaji and Go builds left behind this many hours ago | `gc.temp_hours` | 24 |
 
 ```bash

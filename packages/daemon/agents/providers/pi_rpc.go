@@ -20,6 +20,7 @@ import (
 	"time"
 
 	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/toolhooks"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/stdiorpc"
@@ -231,7 +232,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	}
 
 	sendJSON := func(v any) error {
-		b, err := jsonv2.Marshal(v, jsonv2Compat)
+		b, err := jsonv2.Marshal(v, jsonv1.DefaultOptionsV1())
 		if err != nil {
 			return err
 		}

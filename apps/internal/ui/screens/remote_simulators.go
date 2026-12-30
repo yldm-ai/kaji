@@ -15,8 +15,11 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+const tinydroidGuide = "https://github.com/sgelas/tinydroid#get-it"
+
 // remoteSimulators is the menu of the simulators installed on the host: a press shows one, starting it first, and the button of a running one shuts it down.
-func remoteSimulators(cx *core.Scope, rd *state.RemoteDesktopState) core.Node {
+func remoteSimulators(cx *core.Scope, app *state.AppState) core.Node {
+	rd := app.RemoteDesktop
 	sims := rd.Simulators
 	open := core.NewSignal(cx, false)
 	// leaving is the one to confirm, as something else may be using it.
@@ -27,6 +30,13 @@ func remoteSimulators(cx *core.Scope, rd *state.RemoteDesktopState) core.Node {
 			cx.Untrack(sims.Load)
 		}
 	})
+	// listed is nothing while remote control is off, as the host then refuses what was listed before.
+	listed := func() []protocol.RemoteSimulator {
+		if !remoteSimulatorsEnabled(app) {
+			return nil
+		}
+		return sims.List.Get()
+	}
 	shutDown := func(sim protocol.RemoteSimulator) {
 		open.Set(false)
 		if sim.Started {
@@ -36,7 +46,7 @@ func remoteSimulators(cx *core.Scope, rd *state.RemoteDesktopState) core.Node {
 		leaving.Set(&sim)
 	}
 	return core.Show{
-		When: func() bool { return len(sims.List.Get()) > 0 },
+		When: rd.Connected,
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{Children: []core.Node{
 				motion.Menu{
@@ -52,9 +62,14 @@ func remoteSimulators(cx *core.Scope, rd *state.RemoteDesktopState) core.Node {
 							sims.Load()
 						}
 					},
-					Children: []core.Node{core.Each(sims.List.Get, func(sim protocol.RemoteSimulator) string { return sim.ID }, func(cx *core.Scope, sim func() protocol.RemoteSimulator, _ func() int) core.Node {
-						return remoteSimulatorItem(cx, rd, sim, shutDown)
-					})},
+					Children: []core.Node{
+						core.Show{When: func() bool { return len(listed()) == 0 }, Then: func(cx *core.Scope) core.Node {
+							return remoteSimulatorsEmpty(cx, app)
+						}},
+						core.Each(listed, func(sim protocol.RemoteSimulator) string { return sim.ID }, func(cx *core.Scope, sim func() protocol.RemoteSimulator, _ func() int) core.Node {
+							return remoteSimulatorItem(cx, rd, sim, shutDown)
+						}),
+					},
 				},
 				motion.AlertDialog{
 					TestID: "remote-simulator-foreign",
@@ -83,6 +98,42 @@ func remoteSimulators(cx *core.Scope, rd *state.RemoteDesktopState) core.Node {
 					},
 				},
 			}}
+		},
+	}
+}
+
+// remoteSimulatorsEnabled reports whether remote control, which simulators need, is on (tracked).
+func remoteSimulatorsEnabled(app *state.AppState) bool {
+	if st := app.RemoteDesktop.Status.Get(); st != nil {
+		return st.Enabled
+	}
+	return app.DaemonConfig.Get().RemoteDesktop
+}
+
+// remoteSimulatorsEmpty is what the menu says when it has no simulator to offer, and how to get one.
+func remoteSimulatorsEmpty(cx *core.Scope, app *state.AppState) core.Node {
+	rd := app.RemoteDesktop
+	off := func() bool { return !remoteSimulatorsEnabled(app) }
+	return core.View{
+		TestID: "remote-simulators-empty",
+		Style:  core.Style{Padding: core.Edges{Left: 12, Right: 12, Top: 10, Bottom: 10}, Gap: 8},
+		Children: []core.Node{
+			core.Text{
+				TestID: "remote-simulators-empty-text",
+				ContentFunc: func() string {
+					switch {
+					case off():
+						return locales.RemoteSimulatorsNeedsRemoteDesktop(cx)
+					case !rd.Simulators.Loaded.Get():
+						return locales.RemoteSimulatorsLoading(cx)
+					}
+					return locales.RemoteSimulatorsNone(cx)
+				},
+				Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted),
+			},
+			core.Show{When: off, Then: func(cx *core.Scope) core.Node {
+				return motion.Action{TestID: "remote-simulators-enable", TextFunc: func() string { return locales.RemoteDesktopEnable(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { rd.SetEnabled(true) }}
+			}},
 		},
 	}
 }
@@ -146,6 +197,20 @@ func remoteSimulatorItem(cx *core.Scope, rd *state.RemoteDesktopState, sim func(
 					Style:  core.Style{Padding: core.Edges{Left: 12, Right: 12, Bottom: 6}},
 					Children: []core.Node{
 						core.Text{ContentFunc: reason, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(muted)},
+					},
+				}
+			},
+		},
+		core.Show{
+			When: func() bool {
+				code := sim().ReasonCode
+				return unsupported() && (code == protocol.RemoteSimulatorNoProgram || code == protocol.RemoteSimulatorNoImage)
+			},
+			Then: func(cx *core.Scope) core.Node {
+				return core.View{
+					Style: core.Style{Padding: core.Edges{Left: 12, Right: 12, Bottom: 8}, AlignItems: core.AlignStart},
+					Children: []core.Node{
+						motion.Action{TestID: id + "-install", Icon: lucide.ExternalLink, TextFunc: func() string { return locales.RemoteSimulatorsInstallTinydroid(cx) }, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { cx.OpenURL(tinydroidGuide, nil) }},
 					},
 				}
 			},

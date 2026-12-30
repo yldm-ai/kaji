@@ -34,7 +34,7 @@ func PressureHideItems(cx *core.Scope, app *state.AppState, chosen func()) []cor
 		}}
 	}
 	return []core.Node{
-		item(state.PressureHideUntilClear, "host-pressure-hide-clear", func() string { return locales.PressureHideUntilClear(cx) }),
+		item(state.PressureHideDismiss, "host-pressure-hide-clear", func() string { return locales.PressureHideUntilClear(cx) }),
 		item(state.PressureHideHour, "host-pressure-hide-hour", func() string { return locales.PressureHideHour(cx) }),
 		item(state.PressureHideTomorrow, "host-pressure-hide-tomorrow", func() string { return locales.PressureHideTomorrow(cx) }),
 	}

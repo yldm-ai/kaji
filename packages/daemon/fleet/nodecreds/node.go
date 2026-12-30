@@ -119,6 +119,8 @@ type NodeOptions struct {
 	QuotaUsed func(limitUSD float64)
 	// Install runs the installer of a program unless it is there.
 	Install func(ctx context.Context, program, command string) error
+	// Has reports whether a program is on the PATH.
+	Has func(program string) bool
 }
 
 // Node keeps the credentials that this computer was given. It never replaces what its user set up.
@@ -159,6 +161,9 @@ const everyAPIEntry = ""
 func NewNode(o NodeOptions) *Node {
 	if o.Install == nil {
 		o.Install = installProgram
+	}
+	if o.Has == nil {
+		o.Has = func(program string) bool { _, err := exec.LookPath(program); return err == nil }
 	}
 	n := &Node{o: o, more: moreInstalls{last: map[string]time.Time{}, failed: map[string]string{}}}
 	n.ctx, n.cancel = context.WithCancel(context.Background())
@@ -590,6 +595,9 @@ func (n *Node) installMore() (failed []string) {
 	defer n.moreMu.Unlock()
 	var due []agentInstall
 	for _, a := range moreAgents {
+		if n.o.Has(a.program) {
+			continue
+		}
 		if text := n.more.failed[a.program]; text != "" {
 			failed = append(failed, text)
 		}
@@ -602,6 +610,7 @@ func (n *Node) installMore() (failed []string) {
 	}
 	n.more.running = true
 	n.wg.Go(func() {
+		installed := false
 		for _, a := range due {
 			if n.ctx.Err() != nil {
 				break
@@ -615,12 +624,13 @@ func (n *Node) installMore() (failed []string) {
 			if err != nil {
 				n.more.failed[a.program] = couldNotInstall(a.program, err)
 			}
+			installed = installed || err == nil
 			n.moreMu.Unlock()
 		}
 		n.moreMu.Lock()
 		n.more.running = false
 		n.moreMu.Unlock()
-		if n.ctx.Err() == nil && n.o.Changed != nil {
+		if installed && n.ctx.Err() == nil && n.o.Changed != nil {
 			n.o.Changed()
 		}
 	})

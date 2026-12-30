@@ -475,3 +475,16 @@ func TestEscapedCharactersOfCells(t *testing.T) {
 		}
 	}
 }
+
+func TestExcelSerialToTimeParity(t *testing.T) {
+	samples := []float64{0, 1, 59, 60, 61, 62, 25569, 45000, 45001, 45002.5, 60000, 100000, 2958465, 2958466}
+	for _, use1904 := range []bool{false, true} {
+		for _, n := range samples {
+			got, err1 := excelSerialToTime(n, use1904)
+			want, err2 := excelize.ExcelDateToTime(n, use1904)
+			if (err1 != nil) != (err2 != nil) || !got.Equal(want) {
+				t.Errorf("excelSerialToTime(%v, %v) = (%v, %v), want (%v, %v)", n, use1904, got, err1, want, err2)
+			}
+		}
+	}
+}

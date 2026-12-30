@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
-	"net/http"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -173,9 +172,7 @@ type BootOptions struct {
 	SkipFirstRun      bool             // never open onboarding or the what's-new sheet (tests and secondary windows)
 	Tailnet           *tailnet.Node    // a secondary window shares the first window's node: two nodes cannot run on one saved identity
 	CacheViewedFiles  bool             // keep viewed files for offline reading on a desktop build too; phones always do
-	ConversationsDir  string           // where a desktop build keeps the lists and the last messages of each computer too, "" for nowhere (PhoneCopyState)
-	Cloudflare        *CloudflareLogin // a secondary window shares the first window's, so signing out in one signs out in all
-	CloudflareHTTP    *http.Client     // sends the requests to Cloudflare, for tests that answer them in the process
+	ConversationsDir  string        // where a desktop build keeps the lists and the last messages of each computer too, "" for nowhere (PhoneCopyState)
 	// OpenCallSound stands in for the microphone and the speakers of voice calls, for tests on a platform, where nsgotest opens the real ones.
 	OpenCallSound func(voice.Config) (CallSound, error)
 	Host          *HostEntry // the host to connect to first, when that is not this computer: a secondary window opens on the first window's
@@ -658,6 +655,8 @@ type AppState struct {
 
 	// Cloudflare is the page with the Cloudflare console, nil where the build has none: every entry asks
 	Cloudflare *CloudflareState
+	// ProviderAuth tracks daemon-stored OAuth and fallback credentials for Cloudflare, GitHub, Google, and Linear.
+	ProviderAuth *ProviderAuthState
 
 	// Workspace cleanup (Fleet > Cleanup)
 	Cleanup *WorkspaceCleanupState
@@ -1267,6 +1266,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	if !opts.Client.OwnReleases {
 		s.initLocalUpdate(cx)
 	}
+	s.ProviderAuth = newProviderAuthState(cx, s)
 	s.initCloudflare(cx)
 	s.initLocalVoice(cx)
 	s.Call = newCallState(cx, s)
@@ -1885,6 +1885,9 @@ func (s *AppState) newHostClient(host HostEntry, dialURL string, dialer func(con
 		OnGoogleWorkConnectDone: func(ev protocol.GoogleWorkConnectDoneEvent) {
 			s.dispatchGoogleWorkConnectDone(ev)
 		},
+		OnProviderAuthChanged: func(ev protocol.ProviderAuthChangedEvent) {
+			s.Scope.Post(func() { s.ProviderAuth.ApplyChanged(ev) })
+		},
 		OnBrowserCommand: func(cmd protocol.BrowserCommand) {
 			s.Scope.Post(func() {
 				cp := cmd
@@ -2104,6 +2107,7 @@ func (s *AppState) refreshAll(done func()) {
 	s.loadRunningScripts(cl)
 	s.loadWaitingTerminals(cl)
 	s.loadSubagents(cl)
+	s.ProviderAuth.Refresh()
 	go func() {
 		// What the app cannot do without has its own time each, so that one slow answer does not take it from the others.
 		dirCtx, dirCancel := context.WithTimeout(context.Background(), s.directoryLimit)

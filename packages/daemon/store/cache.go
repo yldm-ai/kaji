@@ -238,6 +238,17 @@ type storeCache struct {
 	connectedHostsGen   uint64
 	connectedHostsValid bool
 	connectedHosts      []protocol.ConnectedHost
+
+	// Incremental task records cache keyed by serverID -> taskID.
+	taskRecordsGen      uint64
+	taskRecordsValid    bool
+	taskRecordsByServer map[string]map[string]cachedTaskRecord
+	taskRecordsMaxRev   map[string]int64
+}
+
+type cachedTaskRecord struct {
+	rec protocol.TaskRecord
+	rev int64
 }
 
 type cachedProfile struct {
@@ -1304,6 +1315,10 @@ func (c *storeCache) clearAll() {
 	c.connectedHostsGen++
 	c.connectedHostsValid = false
 	c.connectedHosts = nil
+	c.taskRecordsGen++
+	c.taskRecordsValid = false
+	c.taskRecordsByServer = nil
+	c.taskRecordsMaxRev = nil
 }
 
 func cloneProject(p protocol.Project) protocol.Project {
@@ -3780,7 +3795,7 @@ func (s *Store) prepareHotStmts() error {
 	prep(w, &ps.upsertSessionPRRef, `INSERT INTO session_pr_refs(session_id, url, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(session_id, url) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.deleteSessionPRRefs, `DELETE FROM session_pr_refs WHERE session_id = ?`)
 	prep(w, &ps.upsertRule, `INSERT INTO rules(id, project_id, data, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, data=excluded.data`)
-	prep(w, &ps.saveTaskRecord, `INSERT INTO task_records(server_id, id, session_id, rev, data) VALUES (?1, ?2, ?3, max(?4, (SELECT coalesce(max(rev), 0) + 1 FROM task_records WHERE server_id = ?1)), ?5) ON CONFLICT(server_id, id) DO UPDATE SET session_id=excluded.session_id, rev=excluded.rev, data=excluded.data`)
+	prep(w, &ps.saveTaskRecord, `INSERT INTO task_records(server_id, id, session_id, rev, data) VALUES (?1, ?2, ?3, max(?4, (SELECT coalesce(max(rev), 0) + 1 FROM task_records WHERE server_id = ?1)), ?5) ON CONFLICT(server_id, id) DO UPDATE SET session_id=excluded.session_id, rev=excluded.rev, data=excluded.data RETURNING rev`)
 	prep(w, &ps.replaceTaskCopy, `UPDATE task_records SET data = ? WHERE server_id = ? AND id = ?`)
 	prep(w, &ps.selectTaskData, `SELECT data FROM task_records WHERE server_id = ? AND id = ?`)
 	prep(w, &ps.selectTaskAcceptBatch64, `SELECT id, data FROM task_records WHERE server_id = ? AND id IN (`+strings.TrimSuffix(strings.Repeat(`?,`, 64), `,`)+`) AND instr(data, '"acceptance"') > 0`)
@@ -4928,5 +4943,211 @@ func (c *storeCache) invalidateConnectedHosts() {
 	c.connectedHostsGen++
 	c.connectedHostsValid = false
 	c.connectedHosts = nil
+	c.mu.Unlock()
+}
+
+func cloneTaskRecord(r protocol.TaskRecord) protocol.TaskRecord {
+	if r.Progress != nil {
+		cp := *r.Progress
+		r.Progress = &cp
+	}
+	if r.Needs != nil {
+		r.Needs = slices.Clone(r.Needs)
+	}
+	if r.PullRequests != nil {
+		prs := slices.Clone(r.PullRequests)
+		for i := range prs {
+			if prs[i].Rollout != nil {
+				cp := *prs[i].Rollout
+				prs[i].Rollout = &cp
+			}
+		}
+		r.PullRequests = prs
+	}
+	if r.Acceptance != nil {
+		cp := *r.Acceptance
+		r.Acceptance = &cp
+	}
+	if r.FinishedAt != nil {
+		r.FinishedAt = cloneTimePtr(r.FinishedAt)
+	}
+	if r.History != nil {
+		r.History = slices.Clone(r.History)
+	}
+	return r
+}
+
+func (c *storeCache) getAllTaskRecords() ([]protocol.TaskRecord, bool, uint64) {
+	c.mu.RLock()
+	gen := c.taskRecordsGen
+	if !c.taskRecordsValid {
+		c.mu.RUnlock()
+		return nil, false, gen
+	}
+	total := 0
+	for _, byID := range c.taskRecordsByServer {
+		total += len(byID)
+	}
+	out := make([]protocol.TaskRecord, 0, total)
+	for _, byID := range c.taskRecordsByServer {
+		for _, entry := range byID {
+			out = append(out, cloneTaskRecord(entry.rec))
+		}
+	}
+	c.mu.RUnlock()
+	return out, true, gen
+}
+
+func (c *storeCache) getOwnTaskRecords(serverID string) ([]protocol.TaskRecord, bool) {
+	c.mu.RLock()
+	if !c.taskRecordsValid {
+		c.mu.RUnlock()
+		return nil, false
+	}
+	byID := c.taskRecordsByServer[serverID]
+	out := make([]protocol.TaskRecord, 0, len(byID))
+	for _, entry := range byID {
+		out = append(out, cloneTaskRecord(entry.rec))
+	}
+	c.mu.RUnlock()
+	return out, true
+}
+
+func (c *storeCache) getTaskRecord(serverID, id string) (protocol.TaskRecord, bool, bool) {
+	c.mu.RLock()
+	if !c.taskRecordsValid {
+		c.mu.RUnlock()
+		return protocol.TaskRecord{}, false, false
+	}
+	entry, ok := c.taskRecordsByServer[serverID][id]
+	if !ok {
+		c.mu.RUnlock()
+		return protocol.TaskRecord{}, false, true
+	}
+	rec := cloneTaskRecord(entry.rec)
+	c.mu.RUnlock()
+	return rec, true, true
+}
+
+func (c *storeCache) getTaskRecordOfSession(serverID, sessionID string) (protocol.TaskRecord, bool, bool) {
+	c.mu.RLock()
+	if !c.taskRecordsValid {
+		c.mu.RUnlock()
+		return protocol.TaskRecord{}, false, false
+	}
+	var best cachedTaskRecord
+	var found bool
+	for _, entry := range c.taskRecordsByServer[serverID] {
+		if entry.rec.SessionID == sessionID && (!found || entry.rev > best.rev) {
+			best = entry
+			found = true
+		}
+	}
+	if !found {
+		c.mu.RUnlock()
+		return protocol.TaskRecord{}, false, true
+	}
+	rec := cloneTaskRecord(best.rec)
+	c.mu.RUnlock()
+	return rec, true, true
+}
+
+func (c *storeCache) getTaskRevision(serverID string) (int64, bool) {
+	c.mu.RLock()
+	if !c.taskRecordsValid {
+		c.mu.RUnlock()
+		return 0, false
+	}
+	rev := c.taskRecordsMaxRev[serverID]
+	c.mu.RUnlock()
+	return rev, true
+}
+
+func (c *storeCache) setAllTaskRecords(gen uint64, records []protocol.TaskRecord, revs []int64) {
+	byServer := make(map[string]map[string]cachedTaskRecord)
+	maxRev := make(map[string]int64)
+	for i := range records {
+		rec := cloneTaskRecord(records[i])
+		rev := revs[i]
+		m := byServer[rec.ServerID]
+		if m == nil {
+			m = make(map[string]cachedTaskRecord)
+			byServer[rec.ServerID] = m
+		}
+		m[rec.ID] = cachedTaskRecord{rec: rec, rev: rev}
+		if rev > maxRev[rec.ServerID] {
+			maxRev[rec.ServerID] = rev
+		}
+	}
+	c.mu.Lock()
+	if c.taskRecordsGen == gen {
+		c.taskRecordsByServer = byServer
+		c.taskRecordsMaxRev = maxRev
+		c.taskRecordsValid = true
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) upsertTaskRecord(serverID string, r protocol.TaskRecord, rev int64) {
+	c.mu.Lock()
+	c.taskRecordsGen++
+	if c.taskRecordsValid {
+		if c.taskRecordsByServer == nil {
+			c.taskRecordsByServer = make(map[string]map[string]cachedTaskRecord)
+		}
+		m := c.taskRecordsByServer[serverID]
+		if m == nil {
+			m = make(map[string]cachedTaskRecord)
+			c.taskRecordsByServer[serverID] = m
+		}
+		m[r.ID] = cachedTaskRecord{rec: cloneTaskRecord(r), rev: rev}
+		if c.taskRecordsMaxRev == nil {
+			c.taskRecordsMaxRev = make(map[string]int64)
+		}
+		if rev > c.taskRecordsMaxRev[serverID] {
+			c.taskRecordsMaxRev[serverID] = rev
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) upsertTaskRecords(serverID string, records []protocol.TaskRecord, revs []int64) {
+	c.mu.Lock()
+	c.taskRecordsGen++
+	if c.taskRecordsValid {
+		if c.taskRecordsByServer == nil {
+			c.taskRecordsByServer = make(map[string]map[string]cachedTaskRecord)
+		}
+		m := c.taskRecordsByServer[serverID]
+		if m == nil {
+			m = make(map[string]cachedTaskRecord, len(records))
+			c.taskRecordsByServer[serverID] = m
+		}
+		if c.taskRecordsMaxRev == nil {
+			c.taskRecordsMaxRev = make(map[string]int64)
+		}
+		maxRev := c.taskRecordsMaxRev[serverID]
+		for i := range records {
+			m[records[i].ID] = cachedTaskRecord{rec: cloneTaskRecord(records[i]), rev: revs[i]}
+			if revs[i] > maxRev {
+				maxRev = revs[i]
+			}
+		}
+		c.taskRecordsMaxRev[serverID] = maxRev
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) replaceTaskRecordCopy(serverID string, r protocol.TaskRecord) {
+	c.mu.Lock()
+	c.taskRecordsGen++
+	if c.taskRecordsValid {
+		if m := c.taskRecordsByServer[serverID]; m != nil {
+			if existing, ok := m[r.ID]; ok {
+				existing.rec = cloneTaskRecord(r)
+				m[r.ID] = existing
+			}
+		}
+	}
 	c.mu.Unlock()
 }
