@@ -37,6 +37,7 @@ const (
 	ErrReleaseUnavailable   BootstrapErrorCode = "release_unavailable"
 	ErrNoDownloader         BootstrapErrorCode = "no_downloader"
 	ErrDownloadFailed       BootstrapErrorCode = "download_failed"
+	ErrTransferIncomplete   BootstrapErrorCode = "transfer_incomplete"
 	ErrChecksumMismatch     BootstrapErrorCode = "checksum_mismatch"
 	ErrInstallFailed        BootstrapErrorCode = "install_failed"
 	ErrStopFailed           BootstrapErrorCode = "stop_failed"
@@ -77,6 +78,7 @@ var bootstrapErrorText = map[BootstrapErrorCode]string{
 	ErrReleaseUnavailable:   "could not get the official kaji release for the host (check this machine's connection, or set remote_install.url_template in config.yaml)",
 	ErrNoDownloader:         "the host cannot download kaji",
 	ErrDownloadFailed:       "downloading kaji on the host failed",
+	ErrTransferIncomplete:   "the build is not on the host yet",
 	ErrChecksumMismatch:     "the kaji binary failed its checksum",
 	ErrInstallFailed:        "installing kaji on the host failed",
 	ErrStopFailed:           "the daemon running on the host did not stop",

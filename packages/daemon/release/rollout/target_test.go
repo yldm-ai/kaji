@@ -4,6 +4,8 @@ package rollout
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -40,6 +42,49 @@ func download(t *testing.T, target Target, b Build) (string, error) {
 	p := b.Binaries[platform]
 	return sshtunnel.RunDelivered(t.Context(), sshtunnel.Target{Host: "box"}, sshtunnel.LocalBinary{Path: "gone", SHA256: p.SHA256, Size: p.Size}, "", b.name(platform),
 		func(ctx context.Context) (string, error) { return target.Link(ctx, b, platform) }, "apply")
+}
+
+// A host that is slow to download gets the rest of the build over SSH, but not the host of a canary, which shows that the published files work.
+func TestASlowDownloadIsFinishedOverSSH(t *testing.T) {
+	for _, orSSH := range []bool{true, false} {
+		tools, home := t.TempDir(), t.TempDir()
+		for name, script := range map[string]string{
+			"ssh":   "#!/bin/sh\nfor c; do :; done\nexec /bin/sh -c \"$c\"\n",
+			"sleep": "#!/bin/sh\n",
+			// It brings the first half and then nothing more.
+			"curl": "#!/bin/sh\ncat >/dev/null\nfor a; do [ \"$last\" = -o ] && out=$a; last=$a; done\n[ -s \"$out\" ] || head -c 50000 \"$BUILD\" >\"$out\"\nexit 28\n",
+		} {
+			if err := os.WriteFile(filepath.Join(tools, name), []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		content := []byte("#!/bin/sh\necho \"ran $*\"\nexit 0\n" + strings.Repeat("0123456789abcdef", 6_000))
+		build := filepath.Join(t.TempDir(), "kaji")
+		if err := os.WriteFile(build, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("BUILD", build)
+		t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+		t.Setenv("HOME", home)
+		t.Setenv("KAJI_HOME", "")
+		sum := sha256.Sum256(content)
+		bin := sshtunnel.LocalBinary{Path: build, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(content))}
+		link := func(context.Context) (string, error) { return "https://example.com/kaji", nil }
+		out, err := deliver(t.Context(), sshtunnel.Target{Host: "box"}, bin, "", "build", link, orSSH, []string{"apply"})
+		if orSSH {
+			if err != nil || !strings.HasSuffix(out, " apply\n") {
+				t.Errorf("%q, %v", out, err)
+			}
+			continue
+		}
+		var be *sshtunnel.BootstrapError
+		if !errors.As(err, &be) || be.Code != sshtunnel.ErrTransferIncomplete {
+			t.Errorf("a canary: %q, %v", out, err)
+		}
+		if left, _ := filepath.Glob(filepath.Join(home, ".kaji", "daemon-builds", ".partial-*")); len(left) != 1 {
+			t.Errorf("the next try has %v to go on from", left)
+		}
+	}
 }
 
 // bucket is an S3 server with one bucket.
