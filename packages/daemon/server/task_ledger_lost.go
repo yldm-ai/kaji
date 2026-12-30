@@ -91,7 +91,7 @@ func (l *taskLedger) endLost(r protocol.TaskRecord, why string) (protocol.TaskRe
 			if len(r.Needs) > 0 && r.Needs[0].Text != "" {
 				why += "; it waited for: " + r.Needs[0].Text
 			}
-			if r.Outcome = protocol.TaskFailed; taskMerged(r) {
+			if r.Outcome = protocol.TaskFailed; r.Merged() {
 				r.Outcome = protocol.TaskDone
 			} else {
 				r.Failure = protocol.TaskSummary(why)
@@ -109,18 +109,6 @@ func (l *taskLedger) endLost(r protocol.TaskRecord, why string) (protocol.TaskRe
 	}
 	r.UpdatedAt = now
 	return r, l.d.store.ReplaceTaskCopy(r)
-}
-
-// taskMerged reports whether the pull requests of a task prove that its work is done.
-func taskMerged(r *protocol.TaskRecord) bool {
-	merged := false
-	for _, p := range r.PullRequests {
-		if p.State != "merged" && p.State != "closed" {
-			return false
-		}
-		merged = merged || p.State == "merged"
-	}
-	return merged
 }
 
 // archiveLost puts away the task named by id when its host is out of reach, and reports whether it was one for this. A task that ended on a host that may come back is left to that host, which has the record.

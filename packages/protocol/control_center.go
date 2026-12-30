@@ -471,6 +471,8 @@ type ControlLedger struct {
 	// OutOfReach counts the tasks that wait for an answer on a host that is offline.
 	OutOfReach int `json:"outOfReach,omitempty"`
 	Total      int `json:"total"`
+	// Board sums up the task board; nil from an older version.
+	Board *TaskBoardSummary `json:"board,omitempty"`
 	// Hosts says how current the records of each connected host are.
 	Hosts []TaskHost `json:"hosts"`
 }

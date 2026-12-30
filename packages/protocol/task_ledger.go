@@ -42,6 +42,7 @@ const (
 
 // Statuses of a task.
 const (
+	TaskPlanned    = "planned"     // it is on the task board, and no session was given it yet
 	TaskQueued     = "queued"      // no turn has started yet, or no host was found yet
 	TaskRunning    = "running"     // it works, or goes on by itself once something else ends
 	TaskNeedsInput = "needs-input" // a permission or question waits for an answer, or it came to a stop and goes on only when someone says so
@@ -51,7 +52,7 @@ const (
 )
 
 // TaskStatuses lists every status in the order of the lifecycle.
-var TaskStatuses = []string{TaskQueued, TaskRunning, TaskNeedsInput, TaskDone, TaskFailed, TaskArchived}
+var TaskStatuses = []string{TaskPlanned, TaskQueued, TaskRunning, TaskNeedsInput, TaskDone, TaskFailed, TaskArchived}
 
 // TaskStatusEnded reports whether nothing more is expected of a task with the status.
 func TaskStatusEnded(status string) bool {
@@ -201,6 +202,10 @@ const (
 	TaskEventAccepted   = "task.accepted"
 	TaskEventRejected   = "task.rejected"
 	TaskEventArchived   = "task.archived"
+	TaskEventCreated    = "task.created"   // it was written on the task board
+	TaskEventMoved      = "task.moved"     // somebody moved it to another column
+	TaskEventEvidence   = "task.evidence"  // somebody added evidence for its acceptance
+	TaskEventLinked     = "task.linked"    // a session that existed was given the task
 	TaskEventHostLost   = "task.host_lost" // the task was ended for its host, which is gone or does not answer
 )
 
@@ -238,6 +243,12 @@ type TaskRecord struct {
 	Needs        []TaskNeed        `json:"needs,omitempty"`
 	PullRequests []TaskPullRequest `json:"pullRequests,omitempty"`
 	Acceptance   *TaskAcceptance   `json:"acceptance,omitempty"`
+	// Card is where the task stands on the task board; nil for one that ended before there was a board.
+	Card *TaskCard `json:"card,omitempty"`
+	// Blocked is what stops the task, as its session reported it.
+	Blocked string `json:"blocked,omitempty"`
+	// MergedInto is the ID of the task that the session of this one was given to (task.link.request). The record is only kept to find that one.
+	MergedInto string `json:"mergedInto,omitempty"`
 	// Failure is why the task failed.
 	Failure string `json:"failure,omitempty"`
 	// ContinuedOn is the serverId of the daemon that has the task now, on the record of the one it was sent or moved from.
@@ -277,6 +288,7 @@ func (r *TaskRecord) SetStatus(status, eventType, detail string, at time.Time) b
 	if status != TaskRunning {
 		r.Phase = ""
 	}
+	r.followStatus(at)
 	r.AddEvent(TaskEvent{At: at, Type: eventType, Status: status, Detail: detail})
 	return true
 }
@@ -370,6 +382,8 @@ type TaskAcceptRequest struct {
 	Status string `json:"status"` // TaskAccepted or TaskRejected
 	By     string `json:"by"`
 	Note   string `json:"note,omitempty"`
+	// Evidence shows that the task is done. An accepted task moves to Done on the task board once it has some, and stays in review without.
+	Evidence []TaskEvidence `json:"evidence,omitempty"`
 	// ServerID is set between daemons: the record of that daemon is meant, and the request is not passed on.
 	ServerID string `json:"serverId,omitempty"`
 }
@@ -385,7 +399,9 @@ func (r *TaskAcceptRequest) Normalize() error {
 	case r.By == "":
 		return errors.New("an acceptance check needs the name of who did it")
 	}
-	return nil
+	var err error
+	r.Evidence, err = normalizeEvidence(r.Evidence)
+	return err
 }
 
 // TaskArchiveRequest puts away the record of a task that ended without a session, such as one that no host had room for, or of one whose host is out of reach.

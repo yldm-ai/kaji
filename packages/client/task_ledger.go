@@ -27,6 +27,34 @@ func (c *Client) ArchiveTask(ctx context.Context, id string) (protocol.TaskRecor
 	return out, err
 }
 
+// TaskBoard reads the task board. The daemon then sends task.changed after each change of it.
+func (c *Client) TaskBoard(ctx context.Context, req protocol.TaskBoardRequest) (protocol.TaskBoard, error) {
+	var out protocol.TaskBoard
+	err := c.Call(ctx, protocol.MsgTaskBoardReq, req, &out)
+	return out, err
+}
+
+// CreateTask puts a task on the board that no session works on yet.
+func (c *Client) CreateTask(ctx context.Context, req protocol.TaskCreateRequest) (protocol.TaskRecord, error) {
+	var out protocol.TaskRecord
+	err := c.Call(ctx, protocol.MsgTaskCreateReq, req, &out)
+	return out, err
+}
+
+// UpdateTask edits or moves a task of the board.
+func (c *Client) UpdateTask(ctx context.Context, req protocol.TaskUpdateRequest) (protocol.TaskRecord, error) {
+	var out protocol.TaskRecord
+	err := c.Call(ctx, protocol.MsgTaskUpdateReq, req, &out)
+	return out, err
+}
+
+// LinkTask has a session that exists work on a task of the board.
+func (c *Client) LinkTask(ctx context.Context, req protocol.TaskLinkRequest) (protocol.TaskRecord, error) {
+	var out protocol.TaskRecord
+	err := c.Call(ctx, protocol.MsgTaskLinkReq, req, &out)
+	return out, err
+}
+
 // AcceptTask records the outcome of an acceptance check.
 func (c *Client) AcceptTask(ctx context.Context, req protocol.TaskAcceptRequest) (protocol.TaskRecord, error) {
 	var out protocol.TaskRecord

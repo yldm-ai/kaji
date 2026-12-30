@@ -162,6 +162,8 @@ type ServerFeatures struct {
 	ControlPages bool `json:"controlPages,omitempty"`
 	// TaskLedger advertises the task.* requests.
 	TaskLedger bool `json:"taskLedger,omitempty"`
+	// TaskBoard advertises the task board: task.board, task.create, task.update and task.link.
+	TaskBoard bool `json:"taskBoard,omitempty"`
 	// RemoteDesktop advertises the remote_desktop.* requests and frames.
 	RemoteDesktop bool `json:"remoteDesktop,omitempty"`
 	// RemoteDesktopVideo advertises remote_desktop.video.request and the remote_desktop_video_hello socket.

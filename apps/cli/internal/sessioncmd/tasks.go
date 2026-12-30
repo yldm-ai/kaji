@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/user"
 	"strings"
 	"time"
 
@@ -23,10 +22,11 @@ import (
 func NewTasksCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "tasks",
-		Short: "Look up every task given out on any connected host",
-		Long:  "Every daemon keeps a record of each task that was given to one of its sessions, and copies the records of its connected hosts (kaji hub). The records stay after a session is archived or deleted, a daemon restarts or a host goes away.",
+		Short: "The task board, and every task given out on any connected host",
+		Long:  "Every daemon keeps a record of each task that was given to one of its sessions, and copies the records of its connected hosts (kaji hub). The records stay after a session is archived or deleted, a daemon restarts or a host goes away. The task board (kaji tasks board) shows them in five columns, along with tasks that no session works on yet.",
 	}
 	cmd.AddCommand(newTasksListCmd(), newTasksShowCmd(), newTasksCheckCmd("accept", protocol.TaskAccepted, "Record that a task passed its acceptance check"), newTasksCheckCmd("reject", protocol.TaskRejected, "Record that a task did not pass its acceptance check"), newTasksArchiveCmd())
+	cmd.AddCommand(newTaskBoardCmds()...)
 	return cmd
 }
 
@@ -162,31 +162,32 @@ func newTasksShowCmd() *cobra.Command {
 
 func newTasksCheckCmd(name, status, short string) *cobra.Command {
 	var by, note string
+	var evidence evidenceFlags
 	cmd := &cobra.Command{
 		Use:   name + " ID",
 		Short: short,
-		Long:  short + ". It replaces the outcome of an earlier check; the history keeps both. The host of the task has to be online, unless it is no longer connected at all.",
+		Long:  short + ". An accepted task moves to Done on the board once it has evidence, and a rejected one back to To Do. It replaces the outcome of an earlier check; the history keeps both. The host of the task has to be online, unless it is no longer connected at all.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return withTaskLedger(func(ctx context.Context, cl *client.Client) error {
-				if by == "" {
-					by = cmdutil.ResolveCallerSessionID(ctx, cl)
+				by, err := taskActor(ctx, cl, by)
+				if err != nil {
+					return err
 				}
-				if by == "" {
-					u, err := user.Current()
-					if err != nil {
-						return fmt.Errorf("say who did the check with --by: %w", err)
-					}
-					by = u.Username
-				}
-				t, err := cl.AcceptTask(ctx, protocol.TaskAcceptRequest{ID: args[0], Status: status, By: by, Note: note})
+				t, err := cl.AcceptTask(ctx, protocol.TaskAcceptRequest{ID: args[0], Status: status, By: by, Note: note, Evidence: evidence.list()})
 				if err != nil {
 					return err
 				}
 				cmdutil.PrintOutputIDs(t, []string{t.ID}, func() { fmt.Printf("Task %s is %s by %s.\n", t.ID, t.Acceptance.Status, t.Acceptance.By) })
+				if status == protocol.TaskAccepted && t.Card != nil && !t.HasEvidence() {
+					fmt.Fprintf(os.Stderr, "It is not in Done: that needs evidence. kaji tasks move %s done --evidence \"what was checked and what it showed\"\n", t.ID)
+				}
 				return nil
 			})
 		},
+	}
+	if status == protocol.TaskAccepted {
+		evidence.bind(cmd)
 	}
 	cmd.Flags().StringVar(&by, "by", "", "Who did the check (default: the calling session, else the user of this computer)")
 	cmd.Flags().StringVar(&note, "note", "", "What was checked or found")
@@ -312,6 +313,17 @@ func printTask(t protocol.TaskRecord) {
 	line("Prompt", t.Prompt)
 	line("Status", taskState(t))
 	line("Failure", t.Failure)
+	if c := t.Card; c != nil {
+		line("Column", protocol.TaskColumnName(c.Column))
+		line("Description", c.Body)
+		line("Planned for", c.Host)
+		for _, i := range c.Issues {
+			line("Issue", i)
+		}
+	}
+	if t.Attention() == protocol.TaskAttentionBlocked {
+		line("Blocked", t.AttentionText())
+	}
 	if p := t.Progress; p != nil {
 		done := fmt.Sprint(p.Done)
 		if p.Total > 0 {
@@ -345,6 +357,11 @@ func printTask(t protocol.TaskRecord) {
 		}
 	}
 	line("Acceptance", accepted)
+	if t.Card != nil {
+		for _, e := range t.Card.Evidence {
+			line("Evidence", strings.TrimSpace(fmt.Sprintf("%s %s (%s, %s)", e.Text, e.URL, cmp.Or(e.By, "unknown"), taskTime(e.At))))
+		}
+	}
 	line("Created", taskTime(t.CreatedAt))
 	line("Updated", taskTime(t.UpdatedAt))
 	if t.FinishedAt != nil {

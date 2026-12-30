@@ -703,6 +703,9 @@ func (d *ControlDigest) describe() string {
 	}
 	if l := d.TaskLedger; l != nil && l.Total > 0 {
 		out += fmt.Sprintf(" %d of %d tasks in the task ledger have not ended.", l.Open(), l.Total)
+		if l.Board != nil {
+			out += l.Board.describe()
+		}
 	}
 	return out + d.waiting() + d.failures()
 }

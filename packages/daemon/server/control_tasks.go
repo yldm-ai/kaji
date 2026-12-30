@@ -402,7 +402,13 @@ func (c *controlCenter) register(ctx context.Context, client *wsClient, req prot
 	}
 	switch {
 	case req.SessionID != "":
-		res.Task, err = c.bindTask(ctx, key, req)
+		if res.Task, err = c.bindTask(ctx, key, req); err == nil {
+			if id := c.d.tasks.plannedAs(key); id != "" {
+				if _, lerr := c.d.tasks.link(ctx, protocol.TaskLinkRequest{ID: id, SessionID: req.SessionID}); lerr != nil {
+					c.d.logger().Warn("control center: link the session of a task", "task", key, "error", lerr)
+				}
+			}
+		}
 	case req.Workspace != nil:
 		if !known {
 			t = store.ControlTask{Key: key, RegisteredAt: time.Now().UTC()}
@@ -415,6 +421,8 @@ func (c *controlCenter) register(ctx context.Context, client *wsClient, req prot
 		ws.CreatedBy = workspaceCreator(client)
 		labels := c.d.tasks.taskLabels(ws)
 		labels[protocol.LabelTaskKey] = key
+		// A task that was written on the board under this key is the one that starts.
+		labels[protocol.LabelTaskID] = cmp.Or(c.d.tasks.plannedAs(key), labels[protocol.LabelTaskID])
 		labelTask(&ws, labels)
 		t.Pending = &store.ControlTaskCreation{Request: ws, CreatedBy: ws.CreatedBy, Title: req.Title, ETA: req.ETA}
 		res.Task, err = c.startTask(ctx, client, t)

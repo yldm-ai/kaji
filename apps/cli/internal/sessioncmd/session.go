@@ -76,6 +76,7 @@ type runOptions struct {
 	promptFile                                  string
 	waitTimeout, outputSchema                   string
 	idempotencyKey                              string
+	task                                        string
 	placement                                   placementFlags
 }
 
@@ -206,6 +207,16 @@ func NewRunCmd() *cobra.Command {
 				return err
 			}
 			defer func() { cl.close() }()
+			if o.task != "" {
+				id, err := runTaskLabel(ctx, cl.Client, o.task)
+				if err != nil {
+					return err
+				}
+				if labels == nil {
+					labels = map[string]string{}
+				}
+				labels[protocol.LabelTaskID] = id
+			}
 
 			timeout := cmdutil.WorktreeTimeout
 			if placed {
@@ -486,6 +497,7 @@ func NewRunCmd() *cobra.Command {
 	f.StringVar(&o.promptFile, "prompt-file", "", promptFileHelp)
 	f.StringArrayVar(&o.env, "env", nil, "Environment variable KEY=VALUE for the session process (repeatable)")
 	f.StringArrayVar(&o.labels, "label", nil, "Label key=value (repeatable)")
+	f.StringVar(&o.task, "task", "", "Work on this task of the board (kaji tasks board), which moves with the session from then on")
 	o.placement.bind(f)
 	f.StringVar(&o.waitTimeout, "wait-timeout", "", "Maximum time to wait (e.g. 30s, 5m, 1h). Default: no limit")
 	f.StringVar(&o.outputSchema, "output-schema", "", "Print only JSON matching this schema file path or inline JSON schema")

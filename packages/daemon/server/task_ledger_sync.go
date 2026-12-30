@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/coder/websocket"
 
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -198,6 +197,9 @@ func (l *taskLedger) pull(ctx context.Context, cli *client.Client, serverID stri
 		if err := l.d.store.CopyTaskRecords(serverID, page.Records, page.Revisions); err != nil {
 			return err
 		}
+		if len(page.Records) > 0 {
+			l.announceBoard()
+		}
 		if !page.More || len(page.Revisions) == 0 {
 			return nil
 		}
@@ -223,23 +225,8 @@ func (l *taskLedger) syncPage(c *wsClient, req protocol.TaskSyncRequest) (res pr
 func (l *taskLedger) announce() {
 	l.syncMu.Lock()
 	defer l.syncMu.Unlock()
-	if len(l.watchers) == 0 {
-		return
-	}
-	msg, err := marshalSessionEvent(protocol.MsgTasksChangedEvent, struct{}{})
-	if err != nil {
-		return
-	}
-	for c := range l.watchers {
-		c.mu.Lock()
-		gone := c.closed
-		c.mu.Unlock()
-		if gone {
-			delete(l.watchers, c)
-			continue
-		}
-		c.enqueue(websocket.MessageText, msg)
-	}
+	tellTasksChanged(l.watchers)
+	tellTasksChanged(l.boardWatchers)
 }
 
 func errTaskNotFound(id string) error { return fmt.Errorf("no task %q in the ledger", id) }
@@ -276,6 +263,7 @@ func (l *taskLedger) all() ([]protocol.TaskRecord, []protocol.TaskHost, error) {
 		}
 	}
 	now := time.Now()
+	records = slices.DeleteFunc(records, func(r protocol.TaskRecord) bool { return r.MergedInto != "" })
 	records = mergeTaskRecords(records)
 	needKeys := false
 	for i := range records {
@@ -289,6 +277,10 @@ func (l *taskLedger) all() ([]protocol.TaskRecord, []protocol.TaskHost, error) {
 			r.HostName = h.Name
 		}
 		r.HostOffline = !known || !h.Online
+		if r.Card == nil && !protocol.TaskStatusEnded(r.Status) && boardable(r) {
+			// Its host runs a version without a board.
+			r.PutOnBoard(r.UpdatedAt)
+		}
 		if r.Key == "" {
 			needKeys = true
 		}
@@ -346,6 +338,7 @@ func mergeTaskRecords(records []protocol.TaskRecord) []protocol.TaskRecord {
 		if w.Acceptance == nil {
 			w.Acceptance = r.Acceptance
 		}
+		mergeCards(w, r)
 		if r.CreatedAt.Before(w.CreatedAt) {
 			w.CreatedAt = r.CreatedAt
 		}
@@ -357,6 +350,29 @@ func mergeTaskRecords(records []protocol.TaskRecord) []protocol.TaskRecord {
 		}
 	}
 	return out
+}
+
+// taskServers are the serverIds of the hosts named by want.
+func taskServers(names []string, hosts []protocol.TaskHost, records []protocol.TaskRecord) (map[string]bool, error) {
+	servers := map[string]bool{}
+	for _, want := range names {
+		known := false
+		for _, h := range hosts {
+			if strings.EqualFold(h.Name, want) || h.ServerID != "" && h.ServerID == want || h.HostID != "" && h.HostID == want {
+				known, servers[h.ServerID] = true, true
+			}
+		}
+		// Records outlive the connection to their host.
+		for _, r := range records {
+			if r.ServerID == want || strings.EqualFold(r.HostName, want) {
+				known, servers[taskServer(r)] = true, true
+			}
+		}
+		if !known {
+			return nil, fmt.Errorf("no host %q is connected or has a task in the ledger", want)
+		}
+	}
+	return servers, nil
 }
 
 func (l *taskLedger) list(req protocol.TaskListRequest) (protocol.TaskListResponse, error) {
@@ -377,23 +393,9 @@ func (l *taskLedger) list(req protocol.TaskListRequest) (protocol.TaskListRespon
 		return res, err
 	}
 	res.Hosts = hosts
-	servers := map[string]bool{}
-	for _, want := range req.Hosts {
-		known := false
-		for _, h := range hosts {
-			if strings.EqualFold(h.Name, want) || h.ServerID != "" && h.ServerID == want || h.HostID != "" && h.HostID == want {
-				known, servers[h.ServerID] = true, true
-			}
-		}
-		// Records outlive the connection to their host.
-		for _, r := range records {
-			if r.ServerID == want || strings.EqualFold(r.HostName, want) {
-				known, servers[cmp.Or(r.ContinuedOn, r.ServerID)] = true, true
-			}
-		}
-		if !known {
-			return res, fmt.Errorf("no host %q is connected or has a task in the ledger", want)
-		}
+	servers, err := taskServers(req.Hosts, hosts, records)
+	if err != nil {
+		return res, err
 	}
 	for _, r := range records {
 		if len(req.Statuses) > 0 && len(req.Hosts) == 0 && r.OutOfReach() && slices.Contains(req.Statuses, r.Status) && (req.Since == nil || !r.UpdatedAt.Before(*req.Since)) {
@@ -421,7 +423,7 @@ func (l *taskLedger) summary(now time.Time) *protocol.ControlLedger {
 		l.d.logger().Warn("task ledger: read records", "error", err)
 		return nil
 	}
-	out := &protocol.ControlLedger{Tasks: []protocol.TaskRecord{}, Counts: map[string]int{}, Total: len(records), Hosts: hosts}
+	out := &protocol.ControlLedger{Tasks: []protocol.TaskRecord{}, Counts: map[string]int{}, Total: len(records), Board: protocol.NewTaskBoardSummary(records), Hosts: hosts}
 	var ended []protocol.TaskRecord
 	for _, r := range records {
 		if r.OutOfReach() {
@@ -431,7 +433,7 @@ func (l *taskLedger) summary(now time.Time) *protocol.ControlLedger {
 		}
 		r.History = nil
 		switch {
-		case !protocol.TaskStatusEnded(r.Status):
+		case !protocol.TaskStatusEnded(r.Status) && r.Status != protocol.TaskPlanned:
 			out.Tasks = append(out.Tasks, r)
 		case r.FinishedAt != nil && now.Sub(*r.FinishedAt) <= controlFinishedFor:
 			ended = append(ended, r)
@@ -448,7 +450,7 @@ func ledgerNews(l *protocol.ControlLedger) *protocol.ControlLedger {
 	if l == nil {
 		return nil
 	}
-	out := &protocol.ControlLedger{}
+	out := &protocol.ControlLedger{Board: l.Board}
 	for _, r := range l.Tasks {
 		if !protocol.TaskStatusEnded(r.Status) {
 			out.Tasks = append(out.Tasks, protocol.TaskRecord{ID: r.ID, ServerID: r.ServerID, Status: r.Status})
@@ -465,6 +467,11 @@ func withoutTaskContent(records []protocol.TaskRecord) {
 	for i := range records {
 		r := &records[i]
 		r.Prompt, r.Worktree, r.Failure, r.Checkpoint = "", "", "", ""
+		r.Blocked = ""
+		if r.Card != nil {
+			// The card is shared with the cache.
+			r.Card = &protocol.TaskCard{Column: r.Card.Column, Order: r.Card.Order, MovedAt: r.Card.MovedAt}
+		}
 		if r.Progress != nil {
 			r.Progress.Step = ""
 		}
@@ -510,6 +517,17 @@ func (l *taskLedger) get(ref string) (protocol.TaskRecord, error) {
 		}
 		return protocol.TaskRecord{}, fmt.Errorf("%q means %d tasks: %s", ref, len(found), strings.Join(names, ", "))
 	}
+	// A task that was linked to another one is found under its old ID too.
+	own, err := l.d.store.TaskRecords()
+	if err != nil {
+		return protocol.TaskRecord{}, err
+	}
+	if i := slices.IndexFunc(own, func(r protocol.TaskRecord) bool { return r.ID == ref && r.MergedInto != "" && r.MergedInto != ref }); i >= 0 {
+		into := own[i].MergedInto
+		if j := slices.IndexFunc(records, func(r protocol.TaskRecord) bool { return r.ID == into }); j >= 0 {
+			return records[j], nil
+		}
+	}
 	return protocol.TaskRecord{}, errTaskNotFound(ref)
 }
 
@@ -532,6 +550,8 @@ func (l *taskLedger) accept(ctx context.Context, req protocol.TaskAcceptRequest)
 			detail += ": " + req.Note
 		}
 		r.AddEvent(protocol.TaskEvent{At: now, Type: typ, Detail: detail})
+		r.AddEvidence(req.Evidence, req.By, now)
+		r.FollowAcceptance(now)
 		return nil
 	})
 }
@@ -554,7 +574,7 @@ func (l *taskLedger) archive(ctx context.Context, req protocol.TaskArchiveReques
 			return nil
 		case r.SessionID != "":
 			return fmt.Errorf("the task has the session %s; archive that one", r.SessionID)
-		case !protocol.TaskStatusEnded(r.Status):
+		case !protocol.TaskStatusEnded(r.Status) && r.Status != protocol.TaskPlanned:
 			return fmt.Errorf("the task has not ended, it is %s", r.Status)
 		}
 		r.SetStatus(protocol.TaskArchived, protocol.TaskEventArchived, "", now)
@@ -606,6 +626,9 @@ func (d *Daemon) handleTaskRPC(ctx context.Context, client *wsClient, sm protoco
 	var err error
 	if sm.Type != protocol.MsgTaskSyncReq && !client.permissions().has(protocol.PermWorkspaceRead) {
 		err = errors.New("the task ledger needs the workspace.read permission")
+	}
+	if d.handleTaskBoardRPC(ctx, client, sm, err) {
+		return true
 	}
 	switch {
 	case err != nil:
