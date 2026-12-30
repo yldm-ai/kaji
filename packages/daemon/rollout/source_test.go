@@ -450,7 +450,8 @@ func TestStage(t *testing.T) {
 	if err := s.Check(t.Context(), head); err != nil {
 		t.Errorf("check: %v", err)
 	}
-	version, built, err := devrelease.BuildPlatforms(t.Context(), s.repo(), head, t.TempDir(), devrelease.PlatformBuild{Platforms: []string{hostPlatform}, Procs: 2})
+	out := t.TempDir()
+	version, built, err := devrelease.BuildPlatforms(t.Context(), s.repo(), head, out, devrelease.PlatformBuild{Platforms: []string{hostPlatform}, Procs: 2, MacKey: filepath.Join(out, devrelease.MacKeyFile)})
 	if err != nil || !strings.HasPrefix(version, "0.2.0.") || len(built) != 1 {
 		t.Errorf("build: version %q, %v, %v", version, built, err)
 	}
