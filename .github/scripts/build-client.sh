@@ -6,7 +6,7 @@
 #
 # It takes from the environment:
 #   NSGO_UPDATES_KEY                  signs the list by which installed apps update themselves; without it the keychain gives it, as dev.yldm.kaji.nsgo-updates
-#   NSGO_NOTARY_KEY, NSGO_NOTARY_KEY_ID, NSGO_NOTARY_ISSUER    the App Store Connect API key, or
+#   NSGO_NOTARY_KEY, NSGO_NOTARY_KEY_ID, NSGO_NOTARY_ISSUER    the App Store Connect API key; what is missing comes from NSGO_APP_STORE_KEY, NSGO_APP_STORE_KEY_ID and NSGO_APP_STORE_ISSUER, then from ~/.appstoreconnect/private_keys/AuthKey_<ID>.p8 and, for the issuer, from the keychain as dev.yldm.kaji.notary-issuer, or
 #   KAJI_NOTARY_PROFILE               a profile that `xcrun notarytool store-credentials` made
 #   SENTRY_DSN                        where the desktop app sends reports of crashes; may be missing
 set -euo pipefail
@@ -22,8 +22,24 @@ identity=$(security find-identity -v -p codesigning | sed -nE "s/^.* ([0-9A-F]{4
 notarize=()
 if [[ -n "${KAJI_NOTARY_PROFILE:-}" ]]; then
   notarize=(-notarize "$KAJI_NOTARY_PROFILE")
-elif [[ -z "${NSGO_NOTARY_KEY:-}" || -z "${NSGO_NOTARY_KEY_ID:-}" || -z "${NSGO_NOTARY_ISSUER:-}" ]]; then
-  fail "Apple's notary needs KAJI_NOTARY_PROFILE, or NSGO_NOTARY_KEY, NSGO_NOTARY_KEY_ID and NSGO_NOTARY_ISSUER."
+else
+  key=${NSGO_NOTARY_KEY:-}
+  key_id=${NSGO_NOTARY_KEY_ID:-}
+  # A key and an ID of different keys do not fit together, so both come from one place.
+  if [[ -z "$key$key_id" ]]; then key=${NSGO_APP_STORE_KEY:-} key_id=${NSGO_APP_STORE_KEY_ID:-}; fi
+  if [[ -z "$key" ]]; then
+    # Apple's own tools look for keys in this folder.
+    keys=("$HOME/.appstoreconnect/private_keys"/AuthKey_${key_id:-*}.p8)
+    [[ -f "${keys[0]}" ]] || fail "Apple's notary needs KAJI_NOTARY_PROFILE, NSGO_NOTARY_KEY or ${keys[0]}."
+    (( ${#keys[@]} == 1 )) || fail "$HOME/.appstoreconnect/private_keys has several keys, so NSGO_NOTARY_KEY_ID has to name the one for Apple's notary."
+    key=${keys[0]}
+  fi
+  if [[ -z "$key_id" && "$key" =~ AuthKey_([A-Z0-9]+)\.p8$ ]]; then key_id=${BASH_REMATCH[1]}; fi
+  [[ -n "$key_id" ]] || fail "Apple's notary needs the ID of the key in NSGO_NOTARY_KEY_ID."
+  issuer=${NSGO_NOTARY_ISSUER:-${NSGO_APP_STORE_ISSUER:-}}
+  if [[ -z "$issuer" ]]; then issuer=$(security find-generic-password -s dev.yldm.kaji.notary-issuer -a Kaji -w 2>/dev/null) || true; fi
+  [[ -n "$issuer" ]] || fail "Apple's notary needs the issuer of the key $key_id, in NSGO_NOTARY_ISSUER or in the keychain as dev.yldm.kaji.notary-issuer."
+  export NSGO_NOTARY_KEY="$key" NSGO_NOTARY_KEY_ID="$key_id" NSGO_NOTARY_ISSUER="$issuer"
 fi
 if [[ -z "${NSGO_UPDATES_KEY:-}" ]]; then
   NSGO_UPDATES_KEY=$(security find-generic-password -s dev.yldm.kaji.nsgo-updates -a Kaji -w 2>/dev/null) || true

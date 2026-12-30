@@ -33,7 +33,7 @@ func newRolloutDesktopCmd(parentDir *string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "desktop",
 		Short: "Build the desktop app, Studio, Muse and Ops on this Mac for each release",
-		Long:  "Build the clients for computers from the commit of the newest release of Kaji, on this Mac: test, sign, notarize and publish the desktop app into that release, and Studio, Muse and Ops into their own feeds. `kaji rollout watch` does it by itself on a Mac when it signs releases, so these commands are for another Mac or for another try. It needs the key in NSGO_UPDATES_KEY, the Developer ID certificate in a keychain that is open, an App Store Connect key in NSGO_NOTARY_KEY, NSGO_NOTARY_KEY_ID and NSGO_NOTARY_ISSUER or a profile of notarytool in KAJI_NOTARY_PROFILE, the sign-in of gh, and access to the private modules of the apps.",
+		Long:  "Build the clients for computers from the commit of the newest release of Kaji, on this Mac: test, sign, notarize and publish the desktop app into that release, and Studio, Muse and Ops into their own feeds. `kaji rollout watch` does it by itself on a Mac when it signs releases, so these commands are for another Mac or for another try. It needs the key in NSGO_UPDATES_KEY, the Developer ID certificate in a keychain that is open, an App Store Connect key in ~/.appstoreconnect/private_keys with its issuer in the keychain as dev.yldm.kaji.notary-issuer (or NSGO_NOTARY_KEY, NSGO_NOTARY_KEY_ID and NSGO_NOTARY_ISSUER, or a profile of notarytool in KAJI_NOTARY_PROFILE), the sign-in of gh, and access to the private modules of the apps.",
 	}
 	common := func(c *cobra.Command) *cobra.Command {
 		c.Flags().StringVar(&f.repo, "repo", ".", "A Kaji checkout, whose remote \"origin\" is followed, or the URL of the repository")
