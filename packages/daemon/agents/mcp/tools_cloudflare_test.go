@@ -104,13 +104,25 @@ func TestCloudflareTools(t *testing.T) {
 		t.Fatalf("unexpected cloudflare_d1_query result: %+v", d1Out)
 	}
 
-	// Read-only principal can inspect Cloudflare status and DNS, but cannot purge cache or run D1 SQL.
-	readOnly := connectPrincipal(t, srv, protocol.AccessPrincipal{
-		ID:          "reader",
-		Permissions: []protocol.DaemonPermission{protocol.PermWorkspaceRead},
-	})
-	call(t, readOnly, "cloudflare_status", map[string]any{}, &ov)
-	if msg := callErr(t, readOnly, "cloudflare_purge_cache", map[string]any{"zone": "example.com", "everything": true}); !strings.Contains(msg, "unknown tool") && !strings.Contains(msg, "permission denied") {
-		t.Fatalf("expected read-only principal to be denied cloudflare_purge_cache, got %q", msg)
+	// Whoever is let in to work on the workspaces reads the account, and changes nothing in it.
+	for _, preset := range []protocol.AccessPreset{protocol.PresetViewer, protocol.PresetOperator} {
+		perms, err := protocol.PresetPermissions(preset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		guest := connectPrincipal(t, srv, protocol.AccessPrincipal{ID: string(preset), Permissions: perms})
+		call(t, guest, "cloudflare_status", map[string]any{}, &ov)
+		stub.lastPurge, stub.lastSQL = false, ""
+		for tool, args := range map[string]map[string]any{
+			"cloudflare_purge_cache": {"zone": "example.com", "everything": true},
+			"cloudflare_d1_query":    {"database": "prod-db", "sql": "DROP TABLE users"},
+		} {
+			if msg := callErr(t, guest, tool, args); !strings.Contains(msg, "unknown tool") && !strings.Contains(msg, "permission denied") {
+				t.Errorf("%s calls %s: %q", preset, tool, msg)
+			}
+		}
+		if stub.lastPurge || stub.lastSQL != "" {
+			t.Errorf("a call of the %s reached Cloudflare", preset)
+		}
 	}
 }

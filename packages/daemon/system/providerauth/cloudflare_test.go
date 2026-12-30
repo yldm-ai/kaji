@@ -163,6 +163,15 @@ func TestCloudflareOverviewAndAgentActions(t *testing.T) {
 		t.Fatalf("expected files payload, got %+v", purgedPayload)
 	}
 
+	// Without URLs it does not empty the cache of the whole domain unless that was asked for.
+	purgedPayload = nil
+	if _, err := svc.CloudflarePurgeCache(ctx, "kaji.dev", false, []string{" "}); err == nil || purgedPayload != nil {
+		t.Fatalf("a purge that names nothing: err %v, payload %+v", err, purgedPayload)
+	}
+	if purged, err = svc.CloudflarePurgeCache(ctx, "kaji.dev", true, nil); err != nil || !purged.PurgedAll || purgedPayload["purge_everything"] != true {
+		t.Fatalf("a purge of everything: %+v, %v, payload %+v", purged, err, purgedPayload)
+	}
+
 	qres, err := svc.CloudflareQueryD1(ctx, "", "kaji-prod", "SELECT name FROM sqlite_master WHERE type='table'")
 	if err != nil {
 		t.Fatalf("CloudflareQueryD1: %v", err)
