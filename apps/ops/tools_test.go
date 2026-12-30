@@ -25,6 +25,10 @@ func TestOpsKeepsDispatchDraft(t *testing.T) {
 		focused.Open(a.App, tool)
 	}
 	a.WaitFor("id:home-dispatch-input", wait)
+	a.WaitFor("id:home-dispatch-bar >> text:payments", wait)
+	if a.Exists("id:home-carry") {
+		t.Fatal("typing was split between the unassigned and project drafts")
+	}
 	if got := a.Find("id:home-dispatch-input").Text; got != draft {
 		t.Fatalf("draft after switching tools = %q", got)
 	}

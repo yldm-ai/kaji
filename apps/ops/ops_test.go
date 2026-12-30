@@ -18,6 +18,12 @@ func TestFocusedOps(t *testing.T) {
 	a.WaitFor("id:settings-nodes", wait)
 	a.Press("id:ops-refresh")
 	a.WaitFor("id:focus-workspace-"+a.Workspace.ID, wait)
+	const load = "id:settings-node-local-load-value"
+	a.WaitFor(load, wait)
+	a.Settle()
+	if width := a.Find(load).WindowFrame().Size.Width; width < 80 {
+		t.Fatalf("load width %v cannot fit three digits and two decimals", width)
+	}
 	a.Screenshot("ops")
 	a.Type("id:focus-search", a.Workspace.Cwd)
 	a.WaitFor("id:focus-workspace-"+a.Workspace.ID, wait)

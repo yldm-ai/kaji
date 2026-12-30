@@ -520,3 +520,41 @@ func TestHomeProjectsOfOtherComputers(t *testing.T) {
 		t.Error("work can go to a computer that does not answer")
 	}
 }
+
+func TestDispatchTypingBeforeProjectList(t *testing.T) {
+	for _, existing := range []string{"empty", "draft", "attachment"} {
+		t.Run(existing, func(t *testing.T) {
+			h := dispatchHome(t, mapBackend{})
+			projects := h.app.Projects.GetUntracked()
+			switch existing {
+			case "draft":
+				h.SetDraft("Prior task")
+			case "attachment":
+				h.addAttachment(homeKey("local", h.Project()), protocol.SessionAttachment{Name: "notes.md", Path: "/a/notes.md"})
+			}
+
+			h.app.Projects.Set(nil)
+			h.SetDispatchDraft("Review")
+			h.app.Projects.Set(projects)
+			switch existing {
+			case "empty":
+				if h.Draft() != "Review" || h.HasUnassigned() {
+					t.Fatalf("draft at project arrival = %q", h.Draft())
+				}
+				h.SetDispatchDraft(h.Draft() + " this")
+				h.app.Projects.Set([]protocol.Project{projects[1], projects[0]})
+				if h.Draft() != "Review this" {
+					t.Fatalf("draft after list update = %q", h.Draft())
+				}
+			case "draft":
+				if h.Draft() != "Prior task" || !h.HasUnassigned() {
+					t.Fatal("combined separate tasks without confirmation")
+				}
+			case "attachment":
+				if h.Draft() != "" || len(h.Attachments()) != 1 || !h.HasUnassigned() {
+					t.Fatal("combined a task with an unrelated attachment")
+				}
+			}
+		})
+	}
+}

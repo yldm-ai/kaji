@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/system/applog"
+	"github.com/yldm-ai/kaji/apps/internal/system/uiserver"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
@@ -20,11 +21,12 @@ func Run(c Client, width, height core.Points) {
 	}
 	nsgo.Run(func(cx *core.Scope) {
 		applog.Start()
+		uiserver.Start(cx)
 		native.SetMainWindowFrame(cx, state.SavedWindowFrame(cx))
 		nsgo.SetMainView(cx, func(cx *core.Scope) core.Node {
 			return RootWithOptions(cx, c, state.BootOptions{AutoStartLocal: true, DaemonURL: os.Getenv("KAJI_DAEMON_URL")})
 		})
-	}, nsgo.WindowSize(width, height), nsgo.WindowConstraints(c.Limits))
+	}, nsgo.WindowSize(width, height), nsgo.WindowTitleBar(core.TitleBarHidden, c.TitleBarHeight), nsgo.WindowConstraints(c.Limits))
 }
 
 // Views keeps the product navigation in the title bar. Opening a destination keeps a way back to its originating view.
