@@ -375,7 +375,8 @@ func matchesSignInErrorText(s string) bool {
 				return true
 			}
 		case 'u':
-			if hasFoldWordAt(s, i, "unauthorized") {
+			// The second is the help that Pi adds when it has no model to use.
+			if hasFoldWordAt(s, i, "unauthorized") || hasFoldPrefixAt(s, i, "use /login to log into a provider") {
 				return true
 			}
 		}
