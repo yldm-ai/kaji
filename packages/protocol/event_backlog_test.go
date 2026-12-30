@@ -16,14 +16,31 @@ func TestStaleEvents(t *testing.T) {
 		"old":             {HookEvent{Type: HookSessionIdle, Time: old}, true},
 		"without a time":  {HookEvent{Type: HookSessionIdle}, false},
 		"summary":         {HookEvent{Type: HookEventsBacklog, Time: old}, false},
-		"failed turn":     {HookEvent{Type: HookSessionFailed, Time: old}, false},
-		"failed checks":   {HookEvent{Type: HookPRChecksFailed, Time: old}, false},
-		"failed rollout":  {HookEvent{Type: HookRolloutHostFailed, Time: old}, false},
-		"failed worker":   {HookEvent{Type: HookSwarmWorkerFinished, Time: old, Swarm: &HookSwarm{Outcome: SwarmTaskFailed}}, false},
+		"failed turn":     {HookEvent{Type: HookSessionFailed, Time: old}, true},
+		"question":        {HookEvent{Type: HookSessionQuestion, Time: old}, true},
 		"finished worker": {HookEvent{Type: HookSwarmWorkerFinished, Time: old, Swarm: &HookSwarm{Outcome: SwarmTaskFinished}}, true},
 	} {
 		if got := tc.ev.Stale(now); got != tc.want {
 			t.Errorf("%s: stale = %v", name, got)
+		}
+	}
+}
+
+// The summary of old events has the severity of the worst of them, so that a reader who only looks at errors sees it, but is not important itself.
+func TestBacklogSeverity(t *testing.T) {
+	b := &HookBacklog{}
+	ev := HookEvent{Type: HookEventsBacklog, Backlog: b}
+	for _, step := range []struct {
+		add  HookEvent
+		want string
+	}{
+		{HookEvent{Type: HookSessionProgress}, SeverityInfo},
+		{HookEvent{Type: HookSessionQuestion}, SeverityWarning},
+		{HookEvent{Type: HookEventsBacklog, Backlog: &HookBacklog{Count: 2, Severity: SeverityError}}, SeverityError},
+		{HookEvent{Type: HookSessionIdle}, SeverityError},
+	} {
+		if b.Add(&step.add); ev.Level() != step.want || ev.Important() {
+			t.Errorf("after %s: %s, important %v", step.add.Type, ev.Level(), ev.Important())
 		}
 	}
 }

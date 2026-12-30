@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -394,7 +395,8 @@ func (c *controlCenter) stoppedLocked(h *controlHost, now time.Time) {
 		delete(h.stopped, id)
 		c.stateRev++
 		if s, ok := h.sessions[id]; ok {
-			c.sendLocked(h, protocol.HookEvent{ID: uuid.NewString(), Time: now.UTC(), Type: protocol.HookSessionQuestion, Session: &s.HookSession, State: s.State, NeedsInputSince: &since})
+			// Not now, which stoppedAtOnceLocked puts ahead: the question would seem to come after its answer.
+			c.sendLocked(h, protocol.HookEvent{ID: uuid.NewString(), Time: time.Now().UTC(), Type: protocol.HookSessionQuestion, Session: &s.HookSession, State: s.State, NeedsInputSince: &since})
 		}
 	}
 }
@@ -1092,6 +1094,8 @@ func (c *controlCenter) watching(h *controlHost, cli *client.Client, res protoco
 	first := h.epoch == ""
 	switch {
 	case first:
+	case res.Resumed && slices.ContainsFunc(res.Missed, func(ce protocol.ControlEvent) bool { return ce.Event.Stale(time.Now()) }):
+		c.longAwayLocked(h, res)
 	case res.Resumed:
 		for _, ce := range res.Missed {
 			c.applyLocked(h, ce)
@@ -1121,6 +1125,16 @@ func (c *controlCenter) watching(h *controlHost, cli *client.Client, res protoco
 	for _, ce := range pending {
 		c.applyLocked(h, ce)
 	}
+}
+
+// longAwayLocked applies the answer of a host whose link was down for longer than an event is worth telling, such as a laptop that slept: what its sessions and its machine are like now is news, and each step on the way there is not. A question that is still open is thus told as a new event, with the time it was asked.
+func (c *controlCenter) longAwayLocked(h *controlHost, res protocol.ControlWatchResponse) {
+	for _, ce := range res.Missed {
+		if !strings.HasPrefix(ce.Event.Type, "session.") && ce.Event.Type != protocol.HookHostPressure {
+			c.applyLocked(h, ce)
+		}
+	}
+	c.reconcileLocked(h, res)
 }
 
 func (c *controlCenter) reconcileLocked(h *controlHost, res protocol.ControlWatchResponse) {
@@ -1197,6 +1211,10 @@ func (c *controlCenter) linkEvent(hostID string, data json.RawMessage) {
 	var ce protocol.ControlEvent
 	if unmarshalWireJSON(data, &ce) != nil {
 		return
+	}
+	if ce.Event.Stale(time.Now()) {
+		// It just happened, so the clock of the host is behind. By that clock all its events would be old.
+		ce.Event.Time = time.Now().UTC()
 	}
 	defer c.takeMerges()
 	c.mu.Lock()

@@ -174,3 +174,44 @@ func TestAnswerReachesTheReaderOverARestart(t *testing.T) {
 	}
 	read(protocol.HookSessionResolved, id)
 }
+
+// A laptop that slept for a day tells what its sessions wait for now, at once and with the time they asked, and nothing of what was asked and answered in between.
+func TestHostThatWasAwayForADayTellsWhatIsNow(t *testing.T) {
+	b := newFilterBench(t, "[session.question, session.failed, host.pressure]")
+	b.state("open", protocol.HookStateRunning, nil)
+	b.state("answered", protocol.HookStateRunning, nil)
+	b.c.mu.Lock()
+	epoch, seq := b.h.epoch, b.h.seq
+	b.h.ready = false // as hostsChanged leaves it when the link is back
+	b.c.mu.Unlock()
+	old := time.Now().UTC().Add(-25 * time.Hour).Truncate(time.Second)
+	res := protocol.ControlWatchResponse{Epoch: epoch, Resumed: true, Sessions: []protocol.ControlSession{
+		{HookSession: protocol.HookSession{ID: "open"}, State: protocol.HookStateNeedsInput, NeedsInputSince: &old, Requests: []protocol.ControlNeed{ask("q1", "Which color?", old)}},
+		{HookSession: protocol.HookSession{ID: "answered"}, State: protocol.HookStateRunning},
+	}}
+	miss := func(ev protocol.HookEvent) {
+		seq++
+		ev.ID, ev.Time = "missed", old
+		res.Missed = append(res.Missed, protocol.ControlEvent{Epoch: epoch, Sequence: seq, Event: ev})
+	}
+	for _, id := range []string{"open", "answered"} {
+		who := protocol.HookSession{ID: id}
+		miss(protocol.HookEvent{Type: protocol.HookSessionState, Session: &who, State: protocol.HookStateNeedsInput, PreviousState: protocol.HookStateRunning, NeedsInputSince: &old, Needs: []protocol.ControlNeed{ask("q-"+id, "Which color?", old)}})
+	}
+	who := protocol.HookSession{ID: "answered"}
+	miss(protocol.HookEvent{Type: protocol.HookSessionFailed, Session: &who, State: protocol.HookStateRunning})
+	miss(protocol.HookEvent{Type: protocol.HookSessionState, Session: &who, State: protocol.HookStateRunning, PreviousState: protocol.HookStateNeedsInput})
+	miss(protocol.HookEvent{Type: protocol.HookHostPressure, Host: &protocol.HookHost{Level: protocol.PressureSevere}})
+	res.Sequence = seq
+	b.c.watching(b.h, b.h.cli, res)
+	ev := b.want("the link is back", "session.question open")[0]
+	if time.Since(ev.Time) > time.Minute || ev.NeedsInputSince == nil || !ev.NeedsInputSince.Equal(old) || len(ev.Needs) != 1 || ev.Needs[0].AgeSeconds < 25*3600 {
+		t.Errorf("question = %+v", ev)
+	}
+	b.c.mu.Lock()
+	at := b.h.seq
+	b.c.mu.Unlock()
+	if at != seq {
+		t.Errorf("goes on after %d, want %d", at, seq)
+	}
+}

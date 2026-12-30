@@ -11,7 +11,7 @@ import (
 // HookEventsBacklog stands for the events that were not delivered within StaleEventAge. It is sent with any choice of events and has no switch.
 const HookEventsBacklog = "events.backlog"
 
-// StaleEventAge is how old an event may be and still be delivered by itself. An older one is news to nobody and is only counted, unless it is a warning or worse, or tells the end of one.
+// StaleEventAge is how old an event may be and still be delivered by itself. An older one is news to nobody and is only counted, whatever its severity. Only what a session still waits for is told however late (eventhooks.expired).
 const StaleEventAge = 30 * time.Minute
 
 // HookBacklog counts the events that were left out because they were too old.
@@ -22,12 +22,17 @@ type HookBacklog struct {
 	// From and To are when the first and the last of them happened.
 	From time.Time `json:"from"`
 	To   time.Time `json:"to"`
+	// Severity is that of the most severe of them.
+	Severity string `json:"severity,omitempty"`
 }
 
 // Add counts ev, or what ev counts when it is a backlog itself.
 func (b *HookBacklog) Add(ev *HookEvent) {
 	if b.Types == nil {
 		b.Types = make(map[string]int, 4)
+	}
+	if level := ev.Level(); b.Severity == "" || SeverityRank(level) > SeverityRank(b.Severity) {
+		b.Severity = level
 	}
 	if ev.Backlog == nil {
 		if b.Count == 0 || ev.Time.Before(b.From) {
@@ -71,7 +76,7 @@ func (b *HookBacklog) describe() string {
 	return fmt.Sprintf("%s from %s to %s UTC could not be delivered in time and are left out: %s. `kaji control status` shows how things are now.", what, b.From.UTC().Format(layout), b.To.UTC().Format(layout), strings.Join(types, ", "))
 }
 
-// Failure reports whether ev says that something failed, which has to be heard of however late.
+// Failure reports whether ev says that something failed.
 func (ev *HookEvent) Failure() bool {
 	switch {
 	case strings.HasSuffix(ev.Type, ".failed"), strings.HasSuffix(ev.Type, "_failed"), ev.Type == HookDaemonConfigError, ev.Type == HookSessionPromptCut:
@@ -97,7 +102,7 @@ func (ev *HookEvent) Asks() bool {
 
 // Stale reports whether ev is too old at now to be delivered by itself.
 func (ev *HookEvent) Stale(now time.Time) bool {
-	return !ev.Time.IsZero() && now.Sub(ev.Time) > StaleEventAge && ev.Type != HookEventsBacklog && !ev.Important()
+	return !ev.Time.IsZero() && now.Sub(ev.Time) > StaleEventAge && ev.Type != HookEventsBacklog
 }
 
 // EventLatency sums up how long events took from when they happened until the receiver had them, for the last ones delivered.

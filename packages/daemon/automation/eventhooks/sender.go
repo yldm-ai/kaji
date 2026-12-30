@@ -44,7 +44,7 @@ const (
 	maxRetryDelay = 15 * time.Second
 	// maxUrgentDelay is maxRetryDelay for important events and those that ask for somebody.
 	maxUrgentDelay = 2 * time.Second
-	// maxRefusedDelay is the longest wait before an important event is tried again that the receiver refused.
+	// maxRefusedDelay is the longest wait before an important event is tried again that the receiver refused. For a new question it is maxRetryDelay.
 	maxRefusedDelay = 5 * time.Minute
 	// backlogSettle is how long a new summary of old events waits for more of them: a host whose link is back sends what it has at once.
 	backlogSettle = time.Second
@@ -75,7 +75,7 @@ type cachedUnixSec struct {
 	str string
 }
 
-// Sender posts events in three lanes that do not wait for each other: what asks for somebody (protocol.HookEvent.Asks), what else is important (protocol.HookEvent.Important), and the rest. Each lane has numbers of its own and sends one event at a time, the most severe of those that wait first (mostUrgent). An event that fails is retried before the next one of its lane is sent, but one that is important, or that the receiver took without an answer, lets the others by. What is not delivered when the daemon stops waits in a file for its next start. What is not important is counted in one summary when it gets older than protocol.StaleEventAge or too much waits. Important events are given up only after maxAge.
+// Sender posts events in three lanes that do not wait for each other: what asks for somebody (protocol.HookEvent.Asks), what else is important (protocol.HookEvent.Important), and the rest. Each lane has numbers of its own and sends one event at a time, the most severe of those that wait first (mostUrgent). An event that fails is retried before the next one of its lane is sent, but one that is important, or that the receiver took without an answer, lets the others by. What is not delivered when the daemon stops waits in a file for its next start. What gets older than protocol.StaleEventAge is counted in one summary, except what a session still waits for (expired), and so is what is not important when too much waits.
 type Sender struct {
 	serverID string
 	config   func() protocol.EventWebhookConfig
@@ -100,6 +100,8 @@ type Sender struct {
 	// passed has the events of queue that let the others by, by ID, and accepted counts the events that the receiver took.
 	passed   map[string]*passedBy
 	accepted int
+	// folded counts the old events of an asking or urgent lane until the summary of the parent takes them in.
+	folded *protocol.HookBacklog
 	// onDisk says that file has events, so it has to follow the queue.
 	onDisk      bool
 	deliveredAt time.Time
@@ -184,6 +186,8 @@ type delivery struct {
 	important bool
 	// at is when the event happened; an unreachable receiver is tried until it is too long ago.
 	at time.Time
+	// renew returns the body as it is to be sent now; nil when it does not change.
+	renew func() []byte
 	// outdated reports whether the event should no longer be sent as it is; nil never does.
 	outdated func() bool
 }
@@ -194,24 +198,27 @@ func New(serverID, file string, read func() protocol.EventWebhookConfig, log *sl
 }
 
 func newSender(serverID, file string, read func() protocol.EventWebhookConfig, log *slog.Logger, size int, retryDelay time.Duration) *Sender {
-	s := newLane(serverID, file, read, log, size, retryDelay, maxRetryDelay)
-	s.asking = newLane(serverID, besideFile(file, "-asking"), read, log, size, retryDelay, maxUrgentDelay)
-	s.urgent = newLane(serverID, besideFile(file, "-urgent"), read, log, size, retryDelay, maxUrgentDelay)
-	s.asking.parent, s.urgent.parent = s, s
+	s := newLane(nil, serverID, file, read, log, size, retryDelay, maxRetryDelay)
+	s.asking = newLane(s, serverID, besideFile(file, "-asking"), read, log, size, retryDelay, maxUrgentDelay)
+	s.urgent = newLane(s, serverID, besideFile(file, "-urgent"), read, log, size, retryDelay, maxUrgentDelay)
+	// Only now, since they look at each other.
+	for _, l := range s.lanes() {
+		go l.run()
+	}
 	return s
 }
 
-func newLane(serverID, file string, read func() protocol.EventWebhookConfig, log *slog.Logger, size int, retryDelay, maxDelay time.Duration) *Sender {
+// newLane returns a lane that does not run yet, beside parent unless it is the parent itself.
+func newLane(parent *Sender, serverID, file string, read func() protocol.EventWebhookConfig, log *slog.Logger, size int, retryDelay, maxDelay time.Duration) *Sender {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Sender{
-		serverID: serverID, file: file, config: read, log: log, size: size, retryDelay: retryDelay, maxDelay: maxDelay, passed: map[string]*passedBy{},
+		parent: parent, serverID: serverID, file: file, config: read, log: log, size: size, retryDelay: retryDelay, maxDelay: maxDelay, passed: map[string]*passedBy{},
 		// A redirect would turn the POST into a GET without the event, so it counts as a failure.
 		client: &http.Client{Timeout: attemptTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		wake:   make(chan struct{}, 1), closing: make(chan struct{}), ctx: ctx, cancel: cancel, done: make(chan struct{}),
 	}
 	s.numbers.load(s.numbersFile(), log)
 	s.load()
-	go s.run()
 	return s
 }
 
@@ -235,6 +242,14 @@ func (s *Sender) load() {
 	seenBacklogs := map[string]struct{}{}
 	queue := s.queue[:0]
 	for _, ev := range s.queue {
+		if ev.Backlog != nil && s.parent != nil {
+			// It was folded when the parent had closed already.
+			if s.folded == nil {
+				s.folded = &protocol.HookBacklog{}
+			}
+			s.folded.Add(&ev)
+			continue
+		}
 		if ev.Backlog != nil {
 			hasBacklog = true
 			key := backlogKey(ev)
@@ -457,28 +472,66 @@ func (s *Sender) Close(grace time.Duration) {
 	s.cancel()
 }
 
-// sweepLocked replaces the waiting events that are too old, or with full all that are not important, with one summary at the end of the queue, which takes in an earlier one, and reports whether there were any. The event being sent stays.
-func (s *Sender) sweepLocked(now time.Time, full bool) bool {
-	out := func(ev protocol.HookEvent) bool {
-		return ev.Stale(now) || full && ev.Backlog == nil && !ev.Important()
+// sweepLocked takes the waiting events that are too old (expired), or with full all that are not important, out of the queue, where a summary counts them. The event being sent stays.
+func (s *Sender) sweepLocked(now time.Time, full bool) {
+	old := s.expiredLocked(now)
+	if old == nil && !full {
+		return
 	}
+	s.foldLocked(now, func(i int) bool {
+		return old[i] || full && s.queue[i].Backlog == nil && !s.queue[i].Important()
+	})
+}
+
+func (s *Sender) expiredLocked(now time.Time) map[int]bool {
+	return expired(len(s.queue), now, func(i int) (*protocol.HookEvent, bool) { return &s.queue[i], false })
+}
+
+// foldLocked takes the waiting events that out names out of the queue and counts them.
+func (s *Sender) foldLocked(now time.Time, out func(i int) bool) {
 	first := 0
 	if s.sending {
 		first = 1
 	}
-	if !slices.ContainsFunc(s.queue[first:], out) {
-		return false
-	}
-	backlog, summarized := &protocol.HookBacklog{}, false
-	queue := slices.Clone(s.queue[:first])
-	for _, ev := range s.queue[first:] {
-		if ev.Backlog == nil && !out(ev) {
-			queue = append(queue, ev)
+	backlog, queue := &protocol.HookBacklog{}, make([]protocol.HookEvent, 0, len(s.queue)+1)
+	for i := range s.queue {
+		if i < first || !out(i) {
+			queue = append(queue, s.queue[i])
 			continue
 		}
-		summarized = summarized || ev.Backlog != nil
-		backlog.Add(&ev)
-		delete(s.passed, ev.ID)
+		backlog.Add(&s.queue[i])
+		delete(s.passed, s.queue[i].ID)
+	}
+	if backlog.Count == 0 {
+		return
+	}
+	s.queue = queue
+	if s.parent == nil {
+		s.sumUpLocked(backlog, now)
+		return
+	}
+	// The lock of the parent is taken before this one, so next hands it over.
+	if s.folded != nil {
+		backlog.Add(&protocol.HookEvent{Type: protocol.HookEventsBacklog, Backlog: s.folded})
+	}
+	s.folded = backlog
+	if s.onDisk {
+		s.saveLocked()
+	}
+}
+
+// sumUpLocked puts one summary at the end of the queue, which counts backlog and what an earlier one counts that still waits.
+func (s *Sender) sumUpLocked(backlog *protocol.HookBacklog, now time.Time) {
+	summarized := false
+	queue := make([]protocol.HookEvent, 0, len(s.queue)+1)
+	for i := range s.queue {
+		if s.queue[i].Backlog == nil || s.sending && i == 0 {
+			queue = append(queue, s.queue[i])
+			continue
+		}
+		summarized = true
+		backlog.Add(&s.queue[i])
+		delete(s.passed, s.queue[i].ID)
 	}
 	// A new ID each time: the receiver may have an earlier summary although its answer got lost.
 	sum := protocol.HookEvent{ID: uuid.NewString(), Type: protocol.HookEventsBacklog, Time: now.UTC(), ServerID: s.serverID, Backlog: backlog}
@@ -490,18 +543,42 @@ func (s *Sender) sweepLocked(now time.Time, full bool) bool {
 	if s.onDisk {
 		s.saveLocked()
 	}
-	return true
+}
+
+// handOver passes what this lane folded to the summary of the parent, or keeps a summary itself when the parent is closed.
+func (s *Sender) handOver(backlog *protocol.HookBacklog) {
+	p := s.parent
+	p.mu.Lock()
+	if !p.closed {
+		p.sumUpLocked(backlog, time.Now())
+		p.mu.Unlock()
+		s.wakeParent()
+		return
+	}
+	p.mu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sumUpLocked(backlog, time.Now())
+}
+
+// overtakenLocked counts the events that ev, which was just delivered, makes superfluous: those of its session that the receiver did not take, or that were too old to go first.
+func (s *Sender) overtakenLocked(ev *protocol.HookEvent) {
+	if !ofWait(ev) {
+		return
+	}
+	now := time.Now()
+	s.foldLocked(now, func(i int) bool {
+		o := &s.queue[i]
+		return (s.passed[o.ID] != nil || o.Stale(now)) && ofWait(o) && o.Condition() == ev.Condition() && o.Time.Before(ev.Time) && covers(ev, o)
+	})
 }
 
 // outdated reports whether ev, which could not be delivered yet, should give way: it got too old, is a summary and more events did, a fresh asking event is waiting, or a more urgent event is now waiting.
 func (s *Sender) outdated(ev protocol.HookEvent) bool {
 	now := time.Now()
-	if ev.Backlog == nil && ev.Stale(now) {
-		return true
-	}
 	s.mu.Lock()
 	closed := s.closed
-	if ev.Backlog != nil && slices.ContainsFunc(s.queue, func(ev protocol.HookEvent) bool { return ev.Stale(now) }) {
+	if old := s.expiredLocked(now); old[0] || ev.Backlog != nil && len(old) > 0 {
 		s.mu.Unlock()
 		return true
 	}
@@ -551,7 +628,7 @@ func (s *Sender) numberLocked() {
 	}
 }
 
-// passBy lets the others by the event being sent, which got no answer or, when it is important, was refused. It returns false for one to give up: it is too old, or it is not important and the receiver took others after maxTries of its attempts.
+// passBy lets the others by the event being sent, which got no answer or, when it is important, was refused. It returns false for one to give up: it is too old, or the receiver took others after maxTries of its attempts and it is not important, or old and never answered.
 func (s *Sender) passBy(err error) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -565,17 +642,20 @@ func (s *Sender) passBy(err error) bool {
 	if s.accepted > p.accepted {
 		p.refused++
 	}
-	if time.Since(ev.Time) > maxAge || p.refused >= maxTries && !ev.Important() {
+	_, unanswered := errors.AsType[unansweredError](err)
+	// A receiver that takes long to answer has the event, and would get the same old one all day.
+	if time.Since(ev.Time) > maxAge || p.refused >= maxTries && (!ev.Important() || unanswered && ev.Stale(time.Now())) {
 		return false
 	}
 	longest := maxRetryDelay
-	if _, unanswered := errors.AsType[unansweredError](err); !unanswered {
+	if !unanswered && (!ev.Asks() || ev.Stale(time.Now())) {
 		longest = maxRefusedDelay
 	}
 	p.due, p.accepted = time.Now().Add(min(s.retryDelay<<min(p.tries, 10), longest)), s.accepted
 	p.tries++
 	s.sending = false
 	s.saveLocked()
+	defer s.wakeParent()
 	return true
 }
 
@@ -586,6 +666,14 @@ func (s *Sender) next() (protocol.HookEvent, bool) {
 		closed := s.closed
 		if len(s.queue) > 0 {
 			s.sweepLocked(time.Now(), false)
+		}
+		if folded := s.folded; folded != nil {
+			s.folded = nil
+			s.mu.Unlock()
+			s.handOver(folded)
+			continue
+		}
+		if len(s.queue) > 0 {
 			if wait := s.dueLocked(time.Now()); wait > 0 {
 				s.mu.Unlock()
 				if closed {
@@ -645,9 +733,18 @@ func (s *Sender) run() {
 			return
 		}
 		important := ev.Important()
-		body, err := marshalEventJSON(&ev)
+		sent := aged(ev, time.Now())
+		body, err := marshalEventJSON(&sent)
+		var renew func() []byte
+		if len(ev.Needs) > 0 {
+			renew = func() []byte {
+				sent := aged(ev, time.Now())
+				b, _ := marshalEventJSON(&sent)
+				return b
+			}
+		}
 		if err == nil {
-			err = s.deliver(delivery{id: ev.ID, eventType: ev.Type, severity: ev.Severity, body: body, important: important, at: ev.Time, outdated: func() bool { return s.outdated(ev) }})
+			err = s.deliver(delivery{id: ev.ID, eventType: ev.Type, severity: ev.Severity, body: body, renew: renew, important: important, at: ev.Time, outdated: func() bool { return s.outdated(ev) }})
 		}
 		if errors.Is(err, errOutdated) {
 			s.mu.Lock()
@@ -675,6 +772,9 @@ func (s *Sender) run() {
 		delete(s.passed, ev.ID)
 		s.queue[0] = protocol.HookEvent{}
 		s.queue, s.sending = s.queue[1:], false
+		if err == nil {
+			s.overtakenLocked(&ev)
+		}
 		if s.onDisk {
 			s.saveLocked()
 		}
@@ -683,10 +783,11 @@ func (s *Sender) run() {
 	}
 }
 
+// hasWaiting reports whether an event waits that did not let the others by.
 func (s *Sender) hasWaiting() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.queue) > 0
+	return len(s.queue) > len(s.passed)
 }
 
 func (s *Sender) wakeParent() {
@@ -781,6 +882,9 @@ func (s *Sender) deliver(d delivery) error {
 		}
 		if d.outdated != nil && d.outdated() {
 			return errOutdated
+		}
+		if d.renew != nil {
+			d.body = d.renew()
 		}
 	}
 }

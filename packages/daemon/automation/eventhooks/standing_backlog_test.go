@@ -19,7 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// A reader that is a day of warnings and errors behind hears of what happens now before all of them, and loses none.
+// A reader that is a day behind hears of what happens now before the questions that are still open, and the failures of that day are counted.
 func TestNewEventsPassADayOfWarnings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
 	r := openReceiver(t, path, "")
@@ -40,6 +40,7 @@ func TestNewEventsPassADayOfWarnings(t *testing.T) {
 	}
 	const old = 100
 	for i := range old {
+		// Every other one is a question.
 		at := now.Add(-25*time.Hour + time.Duration(i)*10*time.Minute)
 		if i%2 == 0 {
 			put(failure(fmt.Sprint("old", i), at))
@@ -62,7 +63,7 @@ func TestNewEventsPassADayOfWarnings(t *testing.T) {
 	if err := f.Poll(now, func(e FollowedEvent) error { got = append(got, e.Event.ID); return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != old+2 || got[3] != "new failure" || got[4] != "new question" {
+	if len(got) != old/2+3 || got[3] != "new failure" || got[4] != "new question" {
 		t.Fatalf("got %d events, %q", len(got), got[:min(len(got), 8)])
 	}
 }
@@ -86,7 +87,7 @@ func TestFollowerStopsWhileItAwaitsTheReader(t *testing.T) {
 	}
 }
 
-// Behind a receiver that is slow with each event, a new failure is sent before the ones of yesterday.
+// Behind a receiver that is slow with each event, a new failure is sent before the questions of yesterday.
 func TestSenderSendsNewEventsBeforeOldOnes(t *testing.T) {
 	held, release := make(chan struct{}, 1), make(chan struct{})
 	url, got := receiver(t, func(n int) int {
@@ -99,10 +100,11 @@ func TestSenderSendsNewEventsBeforeOldOnes(t *testing.T) {
 	s := testSender(t, protocol.EventWebhookConfig{URL: url}, t.Output(), 100)
 	old := time.Now().Add(-23 * time.Hour)
 	for i := range 5 {
-		s.Emit(failure(fmt.Sprint("old", i), old.Add(time.Duration(i)*time.Minute)))
+		at := old.Add(time.Duration(i) * time.Minute)
+		s.Emit(wait(fmt.Sprint("old", i), protocol.HookSessionQuestion, fmt.Sprint("session", i), at, at))
 	}
 	<-held
-	s.Emit(failure("new", time.Now()))
+	s.Emit(wait("new", protocol.HookSessionQuestion, "new", time.Now(), time.Now()))
 	close(release)
 	var ids []string
 	for range 6 {
@@ -113,8 +115,8 @@ func TestSenderSendsNewEventsBeforeOldOnes(t *testing.T) {
 	}
 }
 
-// A new event that is no warning takes turns with the old warnings, so neither waits for all of the other. What is too old for that is still counted.
-func TestNewEventsTakeTurnsWithOldWarnings(t *testing.T) {
+// A new event that is no warning takes turns with the old questions, so neither waits for all of the other. What is too old for that is still counted.
+func TestNewEventsTakeTurnsWithOldQuestions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
 	r := openReceiver(t, path, "")
 	f := openFollower(t, path)
@@ -128,7 +130,8 @@ func TestNewEventsTakeTurnsWithOldWarnings(t *testing.T) {
 	}
 	old := now.Add(-25 * time.Hour)
 	for i := range 50 {
-		put(failure(fmt.Sprint("old", i), old.Add(time.Duration(i)*time.Minute)))
+		at := old.Add(time.Duration(i) * time.Minute)
+		put(wait(fmt.Sprint("old", i), protocol.HookSessionQuestion, fmt.Sprint("session", i), at, at))
 	}
 	put(progress("expired", old))
 	for i := range 3 {
@@ -172,7 +175,7 @@ func TestNewEventsTakeTurnsWithOldWarnings(t *testing.T) {
 	}
 }
 
-// A 32-hour backlog on the same host, session or pull request does not pull old condition events ahead of fresh ones, and old backlog summaries fold into one instead of stealing turns from fresh events.
+// A 32-hour backlog on the same host, session or pull request does not pull old condition events ahead of fresh ones, and all of it is one summary.
 func TestFreshEventsPass32HourSameConditionBacklog(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
 	r := openReceiver(t, path, "")
@@ -197,7 +200,6 @@ func TestFreshEventsPass32HourSameConditionBacklog(t *testing.T) {
 	}
 
 	old := now.Add(-32 * time.Hour)
-	var oldPressures, oldLinks, oldWaits, oldChecks []string
 	for i := range 20 {
 		at := old.Add(time.Duration(i) * time.Hour)
 		pID := fmt.Sprintf("old-pressure-%02d", i)
@@ -208,7 +210,6 @@ func TestFreshEventsPass32HourSameConditionBacklog(t *testing.T) {
 			level = protocol.PressureNone
 		}
 		put(sameHostPressure(pID, level, protocol.PressureDisk, at))
-		oldPressures = append(oldPressures, pID)
 
 		lTyp := protocol.HookHostOffline
 		if i%2 == 1 {
@@ -216,7 +217,6 @@ func TestFreshEventsPass32HourSameConditionBacklog(t *testing.T) {
 		}
 		lID := fmt.Sprintf("old-link-%02d", i)
 		put(protocol.HookEvent{ID: lID, Type: lTyp, Time: at.Add(time.Minute), ServerID: "srv-a"})
-		oldLinks = append(oldLinks, lID)
 
 		wTyp := protocol.HookSessionQuestion
 		if i%2 == 1 {
@@ -224,7 +224,6 @@ func TestFreshEventsPass32HourSameConditionBacklog(t *testing.T) {
 		}
 		wID := fmt.Sprintf("old-wait-%02d", i)
 		put(sameSessionWait(wID, wTyp, at.Add(2*time.Minute)))
-		oldWaits = append(oldWaits, wID)
 
 		cTyp := protocol.HookPRChecksFailed
 		if i%2 == 1 {
@@ -232,7 +231,6 @@ func TestFreshEventsPass32HourSameConditionBacklog(t *testing.T) {
 		}
 		cID := fmt.Sprintf("old-checks-%02d", i)
 		put(samePRChecks(cID, cTyp, at.Add(3*time.Minute)))
-		oldChecks = append(oldChecks, cID)
 	}
 	for i := range 5 {
 		at := old.Add(time.Duration(i) * time.Hour)
@@ -289,39 +287,13 @@ func TestFreshEventsPass32HourSameConditionBacklog(t *testing.T) {
 	if !slices.Equal(got[:len(wantFresh)], wantFresh) {
 		t.Fatalf("first %d events = %q\nwant %q", len(wantFresh), got[:len(wantFresh)], wantFresh)
 	}
-	// After the fresh important events, one old important event goes out, and then fresh-idle takes its turn without being blocked by the old summaries.
-	if got[len(wantFresh)+1] != "fresh-idle" {
-		t.Fatalf("got[%d] = %q, want fresh-idle (around %q)", len(wantFresh)+1, got[len(wantFresh)+1], got[len(wantFresh):len(wantFresh)+4])
-	}
-	if finalBacklog == nil || finalBacklog.Count != 20 || got[len(got)-1] != "backlog(20)" {
-		t.Fatalf("final backlog = %+v, last = %q", finalBacklog, got[len(got)-1])
-	}
-	// Every old condition family kept its chronological order and lost nothing.
-	filter := func(prefix string) (out []string) {
-		for _, id := range got {
-			if len(id) >= len(prefix) && id[:len(prefix)] == prefix {
-				out = append(out, id)
-			}
-		}
-		return out
-	}
-	for name, tc := range map[string]struct {
-		prefix string
-		want   []string
-	}{
-		"pressure": {"old-pressure-", oldPressures},
-		"link":     {"old-link-", oldLinks},
-		"wait":     {"old-wait-", oldWaits},
-		"checks":   {"old-checks-", oldChecks},
-	} {
-		if have := filter(tc.prefix); !slices.Equal(have, tc.want) {
-			t.Errorf("%s order = %q\nwant %q", name, have, tc.want)
-		}
+	if want := []string{"backlog(100)", "fresh-idle"}; !slices.Equal(got[len(wantFresh):], want) || finalBacklog.Severity != protocol.SeverityCritical {
+		t.Fatalf("then %q, want %q; summary %+v", got[len(wantFresh):], want, finalBacklog)
 	}
 }
 
-// In the sender, a fresh event on the same condition passes a 32-hour backlog on that host or session.
-func TestSenderFreshEventPasses32HourSameConditionBacklog(t *testing.T) {
+// In the sender, a fresh event on the same condition passes a day of backlog on that host or session, which is counted.
+func TestSenderFreshEventPassesSameConditionBacklog(t *testing.T) {
 	held, release := make(chan struct{}, 2), make(chan struct{})
 	got := make(chan received, 100)
 	var heldCount atomic.Int32
@@ -329,7 +301,7 @@ func TestSenderFreshEventPasses32HourSameConditionBacklog(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		rec := received{header: r.Header, body: body}
 		_ = json.Unmarshal(body, &rec.ev)
-		if heldCount.Add(1) <= 2 {
+		if heldCount.Add(1) == 1 {
 			held <- struct{}{}
 			<-release
 		}
@@ -339,7 +311,7 @@ func TestSenderFreshEventPasses32HourSameConditionBacklog(t *testing.T) {
 	t.Cleanup(srv.Close)
 	s := testSender(t, protocol.EventWebhookConfig{URL: srv.URL}, t.Output(), 100)
 	now := time.Now().UTC()
-	old := now.Add(-32 * time.Hour)
+	old := now.Add(-23 * time.Hour)
 	for i := range 6 {
 		at := old.Add(time.Duration(i) * time.Hour)
 		s.Emit(protocol.HookEvent{
@@ -357,7 +329,6 @@ func TestSenderFreshEventPasses32HourSameConditionBacklog(t *testing.T) {
 			Session:  &protocol.HookSession{ID: "sess-1"},
 		})
 	}
-	<-held
 	<-held
 	s.Emit(protocol.HookEvent{
 		ID:       "fresh-pressure-warn",
@@ -381,21 +352,20 @@ func TestSenderFreshEventPasses32HourSameConditionBacklog(t *testing.T) {
 		Session:  &protocol.HookSession{ID: "sess-1"},
 	})
 	close(release)
-	var pressureOrder, waitOrder []string
-	for range 15 {
+	var singles []string
+	counted := 0
+	for !slices.Contains(singles, "fresh-pressure-crit") || !slices.Contains(singles, "fresh-wait") || counted < 11 {
 		ev := next(t, got).ev
-		switch ev.Type {
-		case protocol.HookHostPressure:
-			pressureOrder = append(pressureOrder, ev.ID)
-		case protocol.HookSessionQuestion:
-			waitOrder = append(waitOrder, ev.ID)
+		if ev.Backlog != nil {
+			counted += ev.Backlog.Count
+			continue
 		}
+		singles = append(singles, ev.ID)
 	}
-	if len(pressureOrder) != 8 || pressureOrder[1] != "fresh-pressure-warn" || pressureOrder[2] != "fresh-pressure-crit" {
-		t.Errorf("pressure order = %q", pressureOrder)
-	}
-	if len(waitOrder) != 7 || waitOrder[1] != "fresh-wait" {
-		t.Errorf("wait order = %q", waitOrder)
+	// One old question was under way before the session asked again.
+	slices.Sort(singles)
+	if want := []string{"fresh-pressure-crit", "fresh-pressure-warn", "fresh-wait"}; len(singles) != 4 || !slices.Equal(singles[:3], want) || counted != 11 {
+		t.Errorf("got %q and %d counted, want %q and 11", singles, counted, want)
 	}
 }
 
@@ -412,18 +382,18 @@ func TestSenderBackoffYieldsToFreshEvent(t *testing.T) {
 	t.Cleanup(func() { s.Close(0) })
 
 	now := time.Now().UTC()
-	s.Emit(failure("old-failure", now.Add(-20*time.Hour)))
+	s.Emit(wait("old-question", protocol.HookSessionQuestion, "old", now.Add(-20*time.Hour), now.Add(-20*time.Hour)))
 	waitUntil(t, func() bool { return s.Delivery().Error != "" })
 
-	s.Emit(failure("fresh-failure", now))
+	s.Emit(wait("fresh-question", protocol.HookSessionQuestion, "fresh", now, now))
 	mu.Lock()
 	cfg.URL = url
 	mu.Unlock()
 
 	first := next(t, got).ev.ID
 	second := next(t, got).ev.ID
-	if first != "fresh-failure" || second != "old-failure" {
-		t.Fatalf("got %q then %q, want fresh-failure then old-failure", first, second)
+	if first != "fresh-question" || second != "old-question" {
+		t.Fatalf("got %q then %q, want fresh-question then old-question", first, second)
 	}
 }
 

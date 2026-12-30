@@ -139,7 +139,7 @@ func TestFollowerSumsUpOldEvents(t *testing.T) {
 	post(r, string(failed), nil)
 	post(r, event("new", 4, time.Now()), nil)
 	ids, backlog := poll(t, f)
-	if !slices.Equal(ids, []string{"failed", "new"}) || backlog == nil || backlog.Count != 3 || backlog.Types[protocol.HookSessionIdle] != 3 || !backlog.From.Equal(old) || !backlog.To.Equal(old.Add(2*time.Minute)) {
+	if !slices.Equal(ids, []string{"new"}) || backlog == nil || backlog.Count != 4 || backlog.Types[protocol.HookSessionFailed] != 1 || backlog.Types[protocol.HookSessionIdle] != 3 || !backlog.From.Equal(old) || !backlog.To.Equal(old.Add(2*time.Minute)) {
 		t.Fatalf("got %q, %+v", ids, backlog)
 	}
 	f.Close()
@@ -148,7 +148,7 @@ func TestFollowerSumsUpOldEvents(t *testing.T) {
 	}
 }
 
-// Events that got old while the receiver was away, or came old from a host, arrive as one summary, over a restart too. Failures arrive themselves.
+// Events that got old while the receiver was away, or came old from a host, arrive as one summary, over a restart too, and failures with them.
 func TestSenderSumsUpOldEvents(t *testing.T) {
 	url, got := receiver(t, func(int) int { return 200 })
 	cfg := protocol.EventWebhookConfig{URL: "http://127.0.0.1:1/", Events: []string{protocol.HookSessionIdle, protocol.HookSessionFailed}}
@@ -173,7 +173,7 @@ func TestSenderSumsUpOldEvents(t *testing.T) {
 	s.Emit(protocol.HookEvent{ID: "new", Type: protocol.HookSessionIdle, Time: time.Now()})
 	var ids []string
 	count, summaries := 0, 0
-	for end := time.After(5 * time.Second); count < 25 || len(ids) < 2; {
+	for end := time.After(5 * time.Second); count < 26 || len(ids) < 1; {
 		select {
 		case r := <-got:
 			if b := r.ev.Backlog; b != nil {
@@ -190,12 +190,12 @@ func TestSenderSumsUpOldEvents(t *testing.T) {
 		}
 	}
 	slices.Sort(ids)
-	// The second summary is of what came after the first was on its way.
-	if !slices.Equal(ids, []string{"failed", "new"}) || count != 25 || summaries > 2 {
+	// Another summary is of what came after one was on its way.
+	if !slices.Equal(ids, []string{"new"}) || count != 26 || summaries > 3 {
 		t.Errorf("got %q and %d in %d summaries", ids, count, summaries)
 	}
 	waitUntil(t, func() bool { return s.Delivery().Waiting == 0 })
-	if l := s.Delivery().Latency; l == nil || l.Count != 2 || l.MaxMillis < time.Hour.Milliseconds() {
+	if l := s.Delivery().Latency; l == nil || l.Count != 1 || l.MaxMillis > time.Minute.Milliseconds() {
 		t.Errorf("latency = %+v", l)
 	}
 }

@@ -22,9 +22,9 @@ func SeverityRank(severity string) int {
 	return slices.Index(Severities, SeverityInfo)
 }
 
-// Important reports whether ev is a warning or worse, or tells the end of one (Condition). Such an event is never summed up, left out for its age or dropped from a full queue.
+// Important reports whether ev is a warning or worse, or tells the end of one (Condition). Such an event is not dropped from a full queue. Its age counts as that of any other (HookEvent.Stale), and a summary of old events is never important, whatever it counts.
 func (ev *HookEvent) Important() bool {
-	return ev.Condition() != "" || SeverityRank(ev.Level()) >= SeverityRank(SeverityWarning)
+	return ev.Type != HookEventsBacklog && (ev.Condition() != "" || SeverityRank(ev.Level()) >= SeverityRank(SeverityWarning))
 }
 
 // Condition names what ev tells the beginning, a change or the end of: a session waits, a host is offline or short of something, a pull request has conflicts. Events with the same one keep their order, or what is over would seem to go on. It is empty for an event that stands for itself.
@@ -65,6 +65,11 @@ func (ev *HookEvent) Condition() string {
 // Level is the severity of ev by what it says. Severity has it on events that were sent.
 func (ev *HookEvent) Level() string {
 	switch ev.Type {
+	case HookEventsBacklog:
+		if ev.Backlog != nil && SeverityRank(ev.Backlog.Severity) > SeverityRank(SeverityInfo) {
+			return ev.Backlog.Severity
+		}
+		return SeverityInfo
 	case HookSessionStarted, HookSessionFinished, HookSessionProgress:
 		return SeverityDebug
 	case HookSessionState:

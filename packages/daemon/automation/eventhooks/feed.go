@@ -24,6 +24,8 @@ type Feed struct {
 	lines []followedLine
 	// at is the position after lines.
 	at protocol.ControlEventsRequest
+	// more says that the control computer has later events already.
+	more bool
 }
 
 // Run reads until ctx ends.
@@ -61,16 +63,16 @@ func (f *Feed) take(res protocol.ControlEventsResponse) {
 		at := protocol.ControlEventsRequest{Stream: res.Stream, After: e.Sequence, Since: e.At}
 		f.lines = append(f.lines, followedLine{head: head, body: e.Event, at: &at})
 	}
-	f.at = protocol.ControlEventsRequest{Stream: res.Stream, After: res.After, Since: res.At}
+	f.at, f.more = protocol.ControlEventsRequest{Stream: res.Stream, After: res.After, Since: res.At}, res.More
 }
 
-// read returns the events since the last call, and the position after them.
-func (f *Feed) read() ([]followedLine, protocol.ControlEventsRequest) {
+// read returns the events since the last call, the position after them, and whether there are later ones already.
+func (f *Feed) read() ([]followedLine, protocol.ControlEventsRequest, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	lines := f.lines
 	f.lines = nil
-	return lines, f.at
+	return lines, f.at, f.more
 }
 
 // OpenFeedFollower is OpenFollower for the events that feed reads, which has to be run after that.

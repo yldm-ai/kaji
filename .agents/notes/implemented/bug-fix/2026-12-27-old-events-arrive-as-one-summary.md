@@ -8,6 +8,8 @@ A manager was told of events from 02:xx in the night hours later, some of them m
 
 The sender could cause the same by itself. It kept [each event for a day](2026-12-26-webhook-events-survive-restarts.md), and a host whose link came back sent up to 1024 missed events, so a long outage ended in a flood of old news.
 
+The exemption of warnings below was withdrawn by [old events are not replayed](2026-12-30-old-events-are-not-replayed.md).
+
 ## Decision
 
 - **An event is worth sending by itself for 30 minutes** (`protocol.StaleEventAge`). Older ones are counted in one `events.backlog` with their types and times. The state of things is in `kaji control status` and the digest, which a manager reads after a gap anyway.
