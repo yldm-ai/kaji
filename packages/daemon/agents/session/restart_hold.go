@@ -4,6 +4,7 @@ package session
 
 import (
 	"log"
+	"log/slog"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -65,6 +66,38 @@ func (m *Manager) promptsMoving() bool {
 		}
 	}
 	return false
+}
+
+// closeTurnWait bounds how long WaitForCutTurns waits. Whoever replaces the daemon or stops it waits only for so long as well.
+const closeTurnWait = 3 * time.Second
+
+// beginRun marks a turn or a compaction as at work in this daemon until the returned func is called, after its end was written down.
+func (m *Manager) beginRun() func() {
+	m.running.Add(1)
+	return func() { m.running.Add(-1) }
+}
+
+// CutTurnsForClose ends the turns that would otherwise end only with the process, which tells nobody what they used or where their agent was. Those are the turns whose agent runs in the daemon, because no worker could be started, and does not end with its provider. A turn whose agent has not got its prompt yet is left alone: the next daemon sends the prompt again. Call it after CaptureRunningForRestart and after the workers were let go, whose turns go on.
+func (m *Manager) CutTurnsForClose() {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, la := range m.sessions {
+		la.mu.Lock()
+		if id := la.snap.ActiveTurnID; id != "" && la.promptedTurnID == id && la.cancelTurn != nil && la.snap.Labels[resumeOnStartupLabel] == "true" {
+			la.cancelTurn()
+		}
+		la.mu.Unlock()
+	}
+}
+
+// WaitForCutTurns returns once every turn that ended with the closing daemon wrote down what it used and left behind, or after closeTurnWait. Call it before the store closes.
+func (m *Manager) WaitForCutTurns() {
+	for deadline := time.Now().Add(closeTurnWait); m.running.Load() > 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			slog.Warn("turns did not end with the daemon, so what they used is not known", "turns", m.running.Load())
+			return
+		}
+	}
 }
 
 // TurnsHeld reports whether a restart hold is in effect or the daemon closes.

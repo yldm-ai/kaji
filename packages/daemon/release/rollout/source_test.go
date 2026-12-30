@@ -117,6 +117,17 @@ func TestSourceFollowsAndBuildsABranch(t *testing.T) {
 	}
 }
 
+// A package that moved or went away would silently be tested in one part at the end.
+func TestSplitNamesPackagesThatExist(t *testing.T) {
+	for pkg := range split {
+		dir, ok := strings.CutPrefix(pkg, "github.com/yldm-ai/kaji/")
+		tests, err := filepath.Glob(filepath.Join("../../../..", dir, "*_test.go"))
+		if !ok || err != nil || len(tests) == 0 {
+			t.Errorf("%s has no tests here", pkg)
+		}
+	}
+}
+
 func TestCheckRunsTheTestsOfACommit(t *testing.T) {
 	origin, run := newOrigin(t)
 	t.Setenv("KAJI_HOME", "/the/real/home")
