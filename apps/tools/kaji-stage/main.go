@@ -38,7 +38,7 @@ func (p *stagePNGBufferPool) Put(b *png.EncoderBuffer) {
 
 var (
 	stagePNGEncoder = png.Encoder{
-		CompressionLevel: png.DefaultCompression,
+		CompressionLevel: png.BestSpeed,
 		BufferPool:       &stagePNGBufferPool{},
 	}
 	stageBufioPool = sync.Pool{
@@ -200,18 +200,21 @@ func score() audio.Composition {
 }
 
 func drawBackdrop(p *core.Drawing) {
-	p.Ops = slices.Grow(p.Ops, 84)
+	p.Ops = slices.Grow(p.Ops, 96)
 	p.SetFillGradient(turntableBGGrad).FillRect(0, 0, 640, 360)
 	p.SetFillColor(turntableGold).FillRect(28, 27, 4, 13)
 	p.SetFillColor(turntableTitleText).FillText("KAJI   /   DESIGN", 41, 38, turntableTitleFont)
 	p.SetFillColor(turntableSubText).FillText("TURNTABLE", 540, 38, turntableSubFont)
+	// Batch the 73 disjoint scale ticks into a single path fill instead of 73 FillRect calls.
+	p.BeginPath()
 	for i := 0; i <= 72; i++ {
 		h := float32(3)
 		if i%9 == 0 {
 			h = 9
 		}
-		p.FillRect(28+float32(i)*8, 332-h, 1, h)
+		p.Rect(28+float32(i)*8, 332-h, 1, h)
 	}
+	p.Fill()
 }
 
 func degreeLabel(deg int) string {

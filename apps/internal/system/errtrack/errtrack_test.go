@@ -218,6 +218,50 @@ func TestParseObjCTruncatesToInnermostMaxFrames(t *testing.T) {
 	}
 }
 
+func TestTraceLineParsersParityWithRegexp(t *testing.T) {
+	goCases := []string{
+		"\t/Users/mika/main.go:3 +0x1",
+		"\tC:\\Users\\mika\\main.go:12 +0x1d",
+		"\t/x/other.go:1",
+		"\t/dir with +0x1a/file.go:42 +0xdeadbeef",
+		"\t/dir with +0x1a/file.go:42",
+		"\t:12",
+		"\tfoo.go:",
+		"\tfoo.go:12 +0x",
+		"\tfoo.go:12 +0x1G",
+		"\tfoo.go:12 +0x1 +0x2",
+		" /no/tab.go:1",
+		"",
+	}
+	for _, line := range goCases {
+		m := goFile().FindStringSubmatch(line)
+		file, num, ok := parseGoFileLine(line)
+		if ok != (m != nil) || (ok && (file != m[1] || num != m[2])) {
+			t.Errorf("parseGoFileLine(%q) = (%q, %q, %v), regexp = %v", line, file, num, ok, m)
+		}
+	}
+
+	objcCases := []string{
+		"0   CoreFoundation   0x00000001891c4 __exceptionPreprocess + 176",
+		"1   AppKit View   0x0000000189 -[NSView setFrame:] + 42",
+		"12  libobjc 0xbad + 1   0x0000000189 objc_msgSend + 99",
+		"3   Foo   0x1234 fn + bar + 10",
+		"0   \tBad   0x1234 fn + 1",
+		"0   AppKit   0xGGGG fn + 1",
+		"0   AppKit   0x1234 fn + abc",
+		"0   AppKit   0x1234 + 1",
+		"AppKit 0x1234 fn + 1",
+		"",
+	}
+	for _, line := range objcCases {
+		m := objcFrame().FindStringSubmatch(line)
+		idx, mod, fn, ok := parseObjCFrameLine(line)
+		if ok != (m != nil) || (ok && (idx != m[1] || mod != m[2] || fn != m[3])) {
+			t.Errorf("parseObjCFrameLine(%q) = (%q, %q, %q, %v), regexp = %v", line, idx, mod, fn, ok, m)
+		}
+	}
+}
+
 func TestFailure(t *testing.T) {
 	f := newFakeSentry(t)
 	app.start(f.dsn, "0.1.0.12", 1, nil)

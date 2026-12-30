@@ -193,7 +193,8 @@ func (d *Document) scanPresentation(part string, links map[string]link) ([]strin
 		return nil, err
 	}
 	defer releaseZipBuf(bp)
-	sc := newXMLScanner(data)
+	var sc xmlScanner
+	sc.init(data, bp != nil)
 	var targets []string
 	depth := 0
 	sawRoot := false
@@ -446,7 +447,8 @@ func (d *Document) scanSlideInner(part string, links map[string]link, rels []rel
 		return nil, err
 	}
 	defer releaseZipBuf(bp)
-	sc := newXMLScanner(data)
+	var sc xmlScanner
+	sc.init(data, bp != nil)
 	s := &slide{prose: &prose{doc: d, part: part, shared: shared}, links: links, relSlice: rels}
 	var blkBuf [24]Block
 	out := blkBuf[:0]

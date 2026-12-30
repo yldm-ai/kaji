@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"io"
 	"runtime"
 	"slices"
 	"strings"
@@ -70,6 +71,7 @@ var (
 			return &b
 		},
 	}
+	macAxisSpans = buildAxisSpans(Canvas, macContent)
 )
 
 // Static rounded-corner alpha masks cached once per process so Export derives Mac and Rounded
@@ -623,7 +625,10 @@ func deriveMacFromMasterInto(dst, master *image.RGBA, mask []uint8) {
 	const margin = (Canvas - macContent) / 2
 	clear(dst.Pix)
 	srcSide := master.Rect.Dx()
-	spans := buildAxisSpans(srcSide, macContent)
+	spans := macAxisSpans
+	if srcSide != Canvas {
+		spans = buildAxisSpans(srcSide, macContent)
+	}
 	fullW := uint32(macContent)
 	totalArea := uint64(srcSide) * uint64(srcSide)
 	// Fixed-point reciprocal avoids 4 slow 64-bit divisions per pixel; exact for all sums <= 255*1024*1024.
@@ -933,6 +938,8 @@ func rgbaToNRGBAInPlace(m *image.RGBA) *image.NRGBA {
 
 func encodePNG(m image.Image) ([]byte, error) {
 	var buf bytes.Buffer
+	b := m.Bounds()
+	buf.Grow(min(max(b.Dx()*b.Dy()/2, 4096), 256<<10))
 	if err := fastPNGEncoder.Encode(&buf, m); err != nil {
 		return nil, err
 	}
@@ -947,11 +954,26 @@ func encodeOpaquePNG(name string, m *image.RGBA) ([]byte, error) {
 }
 
 func encodeICNS(jobs []rasterJob, idxs []int) ([]byte, error) {
-	set := icns.IconSet{Icons: make([]*icns.Icon, len(macIcons))}
+	icons := make([]*icns.Icon, len(macIcons))
 	for i, kind := range macIcons {
-		set.Icons[i] = &icns.Icon{Type: kind, Image: jobs[idxs[i]].nrgba}
+		icons[i] = &icns.Icon{Type: kind, Image: jobs[idxs[i]].nrgba}
 	}
+	// Pre-encode each icns.Icon in parallel; Icon.WriteTo caches its PNG payload so IconSet.WriteTo reuses it directly.
+	errs := make([]error, len(icons))
+	var sizes [8]int64
+	runParallel(len(icons), func(i int) {
+		sizes[i], errs[i] = icons[i].WriteTo(io.Discard)
+	})
+	var total int64 = 8
+	for i, err := range errs {
+		if err != nil {
+			return nil, err
+		}
+		total += sizes[i]
+	}
+	set := icns.IconSet{Icons: icons}
 	var buf bytes.Buffer
+	buf.Grow(int(total))
 	if _, err := set.WriteTo(&buf); err != nil {
 		return nil, err
 	}
@@ -964,6 +986,7 @@ func encodeICO(jobs []rasterJob, idxs []int) ([]byte, error) {
 		images[i] = jobs[idx].nrgba
 	}
 	var buf bytes.Buffer
+	buf.Grow(32 << 10)
 	if err := goico.EncodeAll(&buf, images); err != nil {
 		return nil, err
 	}
