@@ -5,6 +5,8 @@ package git
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -89,5 +91,89 @@ func TestSalvageBundleRefusesWhatItWouldLose(t *testing.T) {
 				t.Fatal("the bundle claims to have everything")
 			}
 		})
+	}
+}
+
+// submoduleTree returns a linked worktree with a submodule, whose repository no main checkout has.
+func submoduleTree(t *testing.T) (r remoteRepo, tree, sub string) {
+	t.Helper()
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	r = newRemoteRepo(t)
+	lib, work := filepath.Join(r.root, "lib.git"), filepath.Join(r.root, "lib")
+	r.gitIn(r.root, "init", "-q", "--bare", "-b", "main", lib)
+	r.gitIn(r.root, "clone", "-q", lib, work)
+	r.writeIn(work, "lib.txt", "one\n")
+	r.gitIn(work, "add", ".")
+	r.gitIn(work, "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-q", "-m", "lib")
+	r.gitIn(work, "push", "-q", "origin", "HEAD:main")
+	tree, _ = r.branchOff("feat", "main")
+	r.gitIn(tree, "submodule", "add", "-q", "-b", "main", lib, "lib")
+	r.gitIn(tree, "commit", "-q", "-m", "use lib")
+	r.gitIn(tree, "push", "-q", "origin", "feat")
+	sub = filepath.Join(tree, "lib")
+	r.gitIn(sub, "config", "user.name", "a")
+	r.gitIn(sub, "config", "user.email", "a@example.com")
+	return r, tree, sub
+}
+
+// TestUnsavedWorkOfSubmodules: git status of the repository around a submodule is clean while the submodule has work that is nowhere else.
+func TestUnsavedWorkOfSubmodules(t *testing.T) {
+	r, tree, sub := submoduleTree(t)
+	check := func(name string, want ...string) {
+		t.Helper()
+		got, err := r.svc.UnsavedWork(r.ctx, tree, r.dir)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: %q %v, want %q", name, got, err, want)
+		}
+	}
+	check("a pushed submodule")
+	r.writeIn(sub, "lib.txt", "two\n")
+	r.gitIn(sub, "commit", "-q", "-am", "two")
+	r.gitIn(tree, "commit", "-q", "-am", "use the new lib")
+	r.gitIn(tree, "push", "-q", "origin", "feat")
+	check("a commit of the submodule that only its superproject pushed", "unsaved work of the submodule lib")
+	if err := r.svc.SalvageBundle(r.ctx, []string{r.dir, tree}, filepath.Join(r.root, "work.bundle")); err == nil {
+		t.Error("the bundle claims to have the submodule")
+	}
+	r.gitIn(sub, "push", "-q", "origin", "HEAD:main")
+	check("a pushed commit")
+	r.gitIn(tree, "config", "submodule.lib.ignore", "all")
+	r.writeIn(sub, "lib.txt", "three\n")
+	check("a change that git status was told to ignore", "unsaved work of the submodule lib")
+}
+
+// TestSalvageStateChangesWithTheWork: an archive is complete as long as the state is the one from before it was packed.
+func TestSalvageStateChangesWithTheWork(t *testing.T) {
+	r, tree, sub := submoduleTree(t)
+	state := func() string {
+		t.Helper()
+		var b strings.Builder
+		if err := r.svc.SalvageState(r.ctx, []string{r.dir, tree}, &b); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	r.writeIn(tree, "a.txt", "one\n")
+	last := state()
+	if state() != last {
+		t.Error("looking changed the state")
+	}
+	for _, c := range []struct {
+		name string
+		do   func()
+	}{
+		{"a changed file", func() { r.writeIn(tree, "a.txt", "two\n") }},
+		{"a staged file", func() { r.gitIn(tree, "add", "a.txt") }},
+		{"a stash", func() { r.gitIn(tree, "stash", "-q") }},
+		{"a commit", func() { r.gitIn(tree, "commit", "-q", "--allow-empty", "-m", "empty") }},
+		{"a branch", func() { r.git("branch", "other") }},
+		{"a file of a submodule", func() { r.writeIn(sub, "new.txt", "new\n") }},
+	} {
+		c.do()
+		now := state()
+		if now == last {
+			t.Errorf("%s does not change the state", c.name)
+		}
+		last = now
 	}
 }

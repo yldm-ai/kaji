@@ -280,7 +280,7 @@ func TestCloudActivityOfTheHomeFolder(t *testing.T) {
 
 // TestCloudRequestsThatChangeNeedManage: tokens with less than the right to manage the daemon can read about nodes at most.
 func TestCloudRequestsThatChangeNeedManage(t *testing.T) {
-	for _, msg := range []string{protocol.MsgCloudLoginReq, protocol.MsgCloudLogoutReq, protocol.MsgCloudQuoteReq, protocol.MsgCloudApproveReq, protocol.MsgCloudDestroyReq, protocol.MsgCloudSalvageReq} {
+	for _, msg := range []string{protocol.MsgCloudLoginReq, protocol.MsgCloudLogoutReq, protocol.MsgCloudQuoteReq, protocol.MsgCloudApproveReq, protocol.MsgCloudDestroyReq, protocol.MsgCloudSalvageReq, protocol.MsgCloudSalvageStateReq} {
 		if got := inboundPermissions[msg]; len(got) != 1 || got[0] != protocol.PermDaemonManage {
 			t.Errorf("%s needs %v", msg, got)
 		}
