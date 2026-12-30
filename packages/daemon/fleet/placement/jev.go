@@ -8,32 +8,26 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
 
 const (
-	// JevOpenRouterSecretName is the exact internal Kaji secret provisioned by
-	// Muse. Its value is never returned in an error, result, or log message.
-	JevOpenRouterSecretName = "OpenClaw openrouter API Key"
-	jevOpenRouterURL        = "https://openrouter.ai/api/v1/chat/completions"
-	jevResponseLimit        = 64 << 10
+	jevEveryAPIURL   = "https://api.everyapi.ai/v1/chat/completions"
+	jevDefaultModel  = "jev-latest"
+	jevResponseLimit = 64 << 10
 )
 
-// InternalSecretSource is the daemon-only read path for encrypted internal
-// secrets. It intentionally has no list or plaintext-reporting operation.
-type InternalSecretSource interface {
-	GetInternal(name string) (value string, present bool, err error)
-}
-
-// JevClient asks OpenRouter for an advisory task tier. It is never on the
+// JevClient asks EveryAPI Jev for an advisory task tier. It is never on the
 // capacity or budget decision path: callers must provide and retain a rule
 // fallback when Decide returns an error.
 type JevClient struct {
-	Secrets  InternalSecretSource
-	HTTP     *http.Client
-	Endpoint string
-	Model    string
+	HTTP        *http.Client
+	Endpoint    string
+	Model       string
+	TokenSource func() (string, error)
 }
 
 // JevResult is safe to pass to placement telemetry. It contains no prompt or
@@ -41,6 +35,10 @@ type JevClient struct {
 type JevResult struct {
 	Decision JevDecision
 	Source   string // "jev" or "rules"
+}
+
+type jevCredentials struct {
+	RelayKey string `json:"relay_key"`
 }
 
 type jevRequest struct {
@@ -81,28 +79,27 @@ type jevResponse struct {
 }
 
 // Decide asks Jev within the hard deadline. On any failure the caller gets an
-// error and must use fallback; no error includes the secret or response body.
+// error and must use fallback; no error includes the credential or response.
 func (c JevClient) Decide(ctx context.Context, task string, fallback TaskTier) (JevResult, error) {
 	start := time.Now()
 	result := JevResult{Decision: JevDecision{Tier: fallback}, Source: "rules"}
-	if c.Secrets == nil {
-		return result, errors.New("jev: no secret source")
+	tokenSource := c.TokenSource
+	if tokenSource == nil {
+		tokenSource = everyAPIRelayKey
 	}
-	key, ok, err := c.Secrets.GetInternal(JevOpenRouterSecretName)
-	if err != nil {
-		return result, errors.New("jev: could not read OpenRouter credential")
+	key, err := tokenSource()
+	if err != nil || strings.TrimSpace(key) == "" {
+		return result, errors.New("jev: EveryAPI credential is unavailable")
 	}
-	if !ok || strings.TrimSpace(key) == "" {
-		return result, errors.New("jev: OpenRouter credential is not provisioned")
-	}
-	if strings.TrimSpace(c.Model) == "" {
-		return result, errors.New("jev: no model configured")
+	model := strings.TrimSpace(c.Model)
+	if model == "" {
+		model = jevDefaultModel
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, JevDecisionTimeout)
 	defer cancel()
 	body, err := json.Marshal(jevRequest{
-		Model: c.Model,
+		Model: model,
 		Messages: []jevMessage{
 			{Role: "system", Content: "Classify the task as light, standard, or heavy. Return only the requested JSON. Do not decide placement, budgets, caps, or providers."},
 			{Role: "user", Content: task},
@@ -138,15 +135,14 @@ func (c JevClient) Decide(ctx context.Context, task string, fallback TaskTier) (
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return result, fmt.Errorf("jev: request failed after %s", time.Since(start).Round(time.Millisecond))
+		return result, fmt.Errorf("jev: EveryAPI request failed after %s", time.Since(start).Round(time.Millisecond))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return result, fmt.Errorf("jev: OpenRouter returned status %d", resp.StatusCode)
+		return result, fmt.Errorf("jev: EveryAPI returned status %d", resp.StatusCode)
 	}
-	limited := io.LimitReader(resp.Body, jevResponseLimit)
 	var response jevResponse
-	if err := json.NewDecoder(limited).Decode(&response); err != nil || len(response.Choices) == 0 {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, jevResponseLimit)).Decode(&response); err != nil || len(response.Choices) == 0 {
 		return result, errors.New("jev: invalid decision response")
 	}
 	var decision struct {
@@ -165,7 +161,32 @@ func (c JevClient) Decide(ctx context.Context, task string, fallback TaskTier) (
 
 func endpointOrDefault(endpoint string) string {
 	if strings.TrimSpace(endpoint) == "" {
-		return jevOpenRouterURL
+		return jevEveryAPIURL
 	}
 	return endpoint
+}
+
+// everyAPIRelayKey reads only the relay key from the CLI's local credential
+// file. It never logs or returns the key as an error.
+func everyAPIRelayKey() (string, error) {
+	path := os.Getenv("EVERYAPI_CREDENTIALS")
+	if path == "" {
+		configDir, err := os.UserConfigDir()
+		if err != nil {
+			return "", err
+		}
+		path = filepath.Join(configDir, "everyapi", "credentials.json")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	var credentials jevCredentials
+	if err := json.Unmarshal(data, &credentials); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(credentials.RelayKey) == "" {
+		return "", errors.New("relay key missing")
+	}
+	return credentials.RelayKey, nil
 }
