@@ -67,7 +67,7 @@ func (f Fleet) Platforms(ctx context.Context, hosts []protocol.ConnectedHost) []
 			case err == nil:
 				known[n.ID()] = res.Platform.String()
 			case errors.As(err, &be) && be.Code == sshtunnel.ErrUnsupportedPlatform:
-				// Such as Windows: it takes no builds (see undelivered).
+				// Such as Windows without WSL: it takes no builds (see undelivered).
 				delete(known, n.ID())
 				return nil
 			}

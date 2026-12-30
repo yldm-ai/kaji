@@ -326,7 +326,11 @@ func PlatformFromUname(uname string) (Platform, error) {
 		p.Arch = "arm64"
 	}
 	if p.OS == "" || p.Arch == "" {
-		return Platform{}, &BootstrapError{Code: ErrUnsupportedPlatform, Detail: strings.TrimSpace(uname)}
+		detail := strings.TrimSpace(uname)
+		if strings.HasPrefix(first, "MINGW") || strings.HasPrefix(first, "MSYS") || strings.HasPrefix(first, "CYGWIN") {
+			detail += "; Kaji runs in WSL on Windows, and no WSL distribution was found for this SSH user"
+		}
+		return Platform{}, &BootstrapError{Code: ErrUnsupportedPlatform, Detail: detail}
 	}
 	return p, nil
 }

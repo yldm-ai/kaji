@@ -18,15 +18,20 @@ import (
 	"strings"
 )
 
-// runSSH runs the system ssh client; its stderr is kept (bounded) for failure classification.
-func runSSH(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) (string, error) {
+// enterWSL has a script run in the WSL distribution of a Windows computer, where its daemon is.
+//
+//go:embed enter_wsl.sh
+var enterWSL string
+
+// runSSH runs the system ssh client with a command that reads a shell script, and what the script itself reads, from stdin. On a Windows computer the script runs in WSL. The stderr of ssh is kept (bounded) for failure classification.
+func runSSH(ctx context.Context, args []string, script io.Reader, stdout io.Writer) (string, error) {
 	bin, err := lookPathSSH()
 	if err != nil {
 		return "", errors.New("ssh client not found on PATH")
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
 	var stderr limitedBuffer
-	cmd.Stdin = stdin
+	cmd.Stdin = io.MultiReader(strings.NewReader(enterWSL), script)
 	cmd.Stdout = stdout
 	cmd.Stderr = &stderr
 	err = cmd.Run()
