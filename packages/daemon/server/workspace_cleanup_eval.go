@@ -55,6 +55,8 @@ type cleanupMode struct {
 	archivedDays int
 	// lowDisk is garbage collection on a disk that is short of space, where an archived workspace only waits for cleanupGrace.
 	lowDisk bool
+	// programs asks for leftProgramsEnd and not for the worktree: the sessions there count as over, also when their work keeps them in the list, and whether another workspace uses the folder is found out in any case.
+	programs bool
 	// now is the time the run goes by, zero for the present.
 	now time.Time
 }
@@ -153,6 +155,19 @@ func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, sour
 		return keep(protocol.KeepRecentlyActive)
 	}
 	return v
+}
+
+// leftProgramsEnd reports whether the programs end that sessions left running which are over. They do when the worktree can go, and also when only the work in it keeps it, as nobody may ever come back for that. They go on while somebody still has a use for the worktree, such as a user who snoozed it or another workspace.
+func leftProgramsEnd(in cleanupInput, v cleanupVerdict) bool {
+	if in.shared {
+		return false
+	}
+	switch v.keep {
+	case "", protocol.KeepProcessRunning,
+		protocol.KeepUncommitted, protocol.KeepUnpushed, protocol.KeepUnmerged, protocol.KeepLocalFiles, protocol.KeepNestedRepository, protocol.KeepOpenPR, protocol.KeepGitUnknown:
+		return true
+	}
+	return false
 }
 
 // matchCleanupRule returns the first rule that matches, in the order merged, finished schedule run, finished arena lane, finished swarm worker, finished sessions, inactivity; without a match it says why: waiting for the inactivity rule, already archived, or no rule.
