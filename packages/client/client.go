@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -248,7 +249,7 @@ var eventScratchPool = sync.Pool{
 }
 
 // readLoopDecoder decodes incoming session envelopes in a single jsontext.Decoder pass,
-// decoding SessionStreamEvent payloads inline without double-scanning payload.data.
+// decoding SessionStreamEvent and HostRouteFrame payloads inline without double-scanning payload.data.
 type readLoopDecoder struct {
 	hasStreamHandler bool
 	envType          protocol.EnvelopeType
@@ -256,6 +257,8 @@ type readLoopDecoder struct {
 	sm               protocol.SessionMessage
 	streamEv         protocol.SessionStreamEvent
 	decodedStream    bool
+	routeFrame       incomingRouteFrame
+	decodedRoute     bool
 	rpcID            uint64
 	hasRPCID         bool
 	rawRequestID     []byte
@@ -336,6 +339,10 @@ func (d *readLoopDecoder) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if d.decodedStream {
 		d.streamEv = protocol.SessionStreamEvent{}
 		d.decodedStream = false
+	}
+	if d.decodedRoute {
+		d.routeFrame = incomingRouteFrame{}
+		d.decodedRoute = false
 	}
 	d.envType = ""
 	d.timestamp = 0
@@ -587,23 +594,37 @@ func (d *readLoopDecoder) decodePayload(dec *jsontext.Decoder) error {
 			}
 			d.sm.Code = s
 		case 7:
-			if d.sm.Type == protocol.MsgSessionStreamEvent && !d.hasRPCID && d.sm.RequestID == "" {
-				if d.hasStreamHandler {
-					if d.decodedStream {
-						d.streamEv = protocol.SessionStreamEvent{}
+			if !d.hasRPCID && d.sm.RequestID == "" {
+				if d.sm.Type == protocol.MsgSessionStreamEvent {
+					if d.hasStreamHandler {
+						if d.decodedStream {
+							d.streamEv = protocol.SessionStreamEvent{}
+						}
+						if err := jsonv2.UnmarshalDecode(dec, &d.streamEv); err != nil {
+							d.streamEv = protocol.SessionStreamEvent{}
+							return err
+						}
+						d.decodedStream = true
+						d.sm.Data = nil
+					} else {
+						if err := dec.SkipValue(); err != nil {
+							return err
+						}
 					}
-					if err := jsonv2.UnmarshalDecode(dec, &d.streamEv); err != nil {
-						d.streamEv = protocol.SessionStreamEvent{}
-						return err
-					}
-					d.decodedStream = true
-					d.sm.Data = nil
-				} else {
-					if err := dec.SkipValue(); err != nil {
-						return err
-					}
+					continue
 				}
-				continue
+				if d.sm.Type == protocol.MsgHubRouteFrame {
+					if d.decodedRoute {
+						d.routeFrame = incomingRouteFrame{}
+					}
+					if err := d.routeFrame.UnmarshalJSONFrom(dec); err != nil {
+						d.routeFrame = incomingRouteFrame{}
+						return err
+					}
+					d.decodedRoute = true
+					d.sm.Data = nil
+					continue
+				}
 			}
 			val, err := dec.ReadValue()
 			if err != nil {
@@ -1142,6 +1163,7 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 				if dec.decodedStream {
 					ev := dec.streamEv
 					dec.streamEv = protocol.SessionStreamEvent{}
+					dec.decodedStream = false
 					c.handlers.OnStreamEvent(ev)
 				} else if c.handlers.OnStreamEvent != nil && len(dec.sm.Data) > 0 {
 					if jsonUnmarshal(dec.sm.Data, &dec.streamEv) == nil {
@@ -1152,6 +1174,15 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 						dec.streamEv = protocol.SessionStreamEvent{}
 					}
 				}
+				continue
+			}
+			if dec.sm.Type == protocol.MsgHubRouteFrame && dec.decodedRoute {
+				c.deliverRouteFrame(&dec.routeFrame)
+				dec.routeFrame.routeIDBytes = nil
+				dec.routeFrame.Text = nil
+				dec.routeFrame.Binary = nil
+				dec.routeFrame.IsBin = false
+				dec.decodedRoute = false
 				continue
 			}
 			c.dispatchEvent(dec.sm)
@@ -2158,7 +2189,16 @@ func (t *TerminalConn) Read(p []byte) (int, error) {
 }
 
 func (t *TerminalConn) Write(p []byte) (int, error) {
-	frame := protocol.EncodeTerminalFrame(protocol.TerminalOpInput, t.Info.Slot, p)
+	var stackBuf [2 + 256]byte
+	var frame []byte
+	if len(p) <= 256 {
+		stackBuf[0] = byte(protocol.TerminalOpInput)
+		stackBuf[1] = t.Info.Slot
+		copy(stackBuf[2:], p)
+		frame = stackBuf[:2+len(p)]
+	} else {
+		frame = protocol.EncodeTerminalFrame(protocol.TerminalOpInput, t.Info.Slot, p)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := t.client.writeRaw(ctx, websocket.MessageBinary, frame); err != nil {
@@ -2286,18 +2326,22 @@ func (c *Client) uploadFrom(ctx context.Context, begin protocol.FileBeginMeta, r
 		}
 		return nil, err
 	}
-	buf := make([]byte, min(begin.Size, protocol.FileTransferChunkSize))
+	chunkSize := min(begin.Size, protocol.FileTransferChunkSize)
+	frame := make([]byte, 5+chunkSize)
+	frame[0] = byte(protocol.FileOpChunk)
+	binary.BigEndian.PutUint32(frame[1:5], sid)
+	payloadBuf := frame[5:]
 	for off := int64(0); off < begin.Size; {
 		select {
 		case frame, ok := <-fs.ch:
 			return answer(frame, ok)
 		default:
 		}
-		n, err := io.ReadFull(r, buf[:min(begin.Size-off, int64(len(buf)))])
+		n, err := io.ReadFull(r, payloadBuf[:min(begin.Size-off, int64(len(payloadBuf)))])
 		if err != nil {
 			return giveUp(err)
 		}
-		if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpChunk, sid, buf[:n])); err != nil {
+		if err := c.writeRaw(ctx, websocket.MessageBinary, frame[:5+n]); err != nil {
 			return giveUp(err)
 		}
 		if off += int64(n); sent != nil {

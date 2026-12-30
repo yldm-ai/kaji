@@ -249,58 +249,67 @@ func trimASCIISpace(b []byte) []byte {
 	return b[start:end]
 }
 
+var (
+	sshGHostnamePrefix = []byte("hostname ")
+	sshGUserPrefix     = []byte("user ")
+	sshGPortPrefix     = []byte("port ")
+)
+
+// forEachSSHGValue calls fn with the trimmed value of every line in out whose keyword matches prefix
+// (allowing optional leading spaces or tabs).
+func forEachSSHGValue(out, prefix []byte, fn func([]byte)) {
+	pos := 0
+	for pos < len(out) {
+		idx := bytes.Index(out[pos:], prefix)
+		if idx < 0 {
+			break
+		}
+		at := pos + idx
+		// Verify prefix sits at start of line (possibly preceded only by spaces/tabs).
+		atLineStart := true
+		for j := at - 1; j >= 0 && out[j] != '\n'; j-- {
+			if out[j] != ' ' && out[j] != '\t' {
+				atLineStart = false
+				break
+			}
+		}
+		valStart := at + len(prefix)
+		if atLineStart {
+			nl := bytes.IndexByte(out[valStart:], '\n')
+			var valEnd int
+			if nl >= 0 {
+				valEnd = valStart + nl
+				pos = valEnd + 1
+			} else {
+				valEnd = len(out)
+				pos = len(out)
+			}
+			if valEnd > valStart {
+				fn(trimASCIISpace(out[valStart:valEnd]))
+			}
+			continue
+		}
+		pos = valStart
+	}
+}
+
 // parseSSHG reads the hostname, user and port of `ssh -G` output, one lowercase "keyword value" pair per line.
 func parseSSHG(out []byte) ConfigHost {
 	var h ConfigHost
-	for len(out) > 0 {
-		first := out[0]
-		nl := bytes.IndexByte(out, '\n')
-		var line []byte
-		if nl >= 0 {
-			line = out[:nl]
-			out = out[nl+1:]
-		} else {
-			line = out
-			out = nil
-		}
-		switch first {
-		case 'h':
-			if len(line) > 9 && string(line[:9]) == "hostname " {
-				h.HostName = string(trimASCIISpace(line[9:]))
-			}
-		case 'u':
-			if len(line) > 5 && string(line[:5]) == "user " {
-				h.User = string(trimASCIISpace(line[5:]))
-			}
-		case 'p':
-			if len(line) > 5 && string(line[:5]) == "port " {
-				if n, ok := parsePortBytes(trimASCIISpace(line[5:])); ok {
-					h.Port = n
-				}
-			}
-		case ' ', '\t':
-			line = trimASCIISpace(line)
-			if len(line) < 6 {
-				continue
-			}
-			switch line[0] {
-			case 'h':
-				if len(line) > 9 && string(line[:9]) == "hostname " {
-					h.HostName = string(trimASCIISpace(line[9:]))
-				}
-			case 'u':
-				if len(line) > 5 && string(line[:5]) == "user " {
-					h.User = string(trimASCIISpace(line[5:]))
-				}
-			case 'p':
-				if len(line) > 5 && string(line[:5]) == "port " {
-					if n, ok := parsePortBytes(trimASCIISpace(line[5:])); ok {
-						h.Port = n
-					}
-				}
-			}
-		}
+	var hostBytes, userBytes []byte
+	forEachSSHGValue(out, sshGHostnamePrefix, func(v []byte) { hostBytes = v })
+	if len(hostBytes) > 0 {
+		h.HostName = string(hostBytes)
 	}
+	forEachSSHGValue(out, sshGUserPrefix, func(v []byte) { userBytes = v })
+	if len(userBytes) > 0 {
+		h.User = string(userBytes)
+	}
+	forEachSSHGValue(out, sshGPortPrefix, func(v []byte) {
+		if n, ok := parsePortBytes(v); ok {
+			h.Port = n
+		}
+	})
 	return h
 }
 

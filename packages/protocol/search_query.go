@@ -731,9 +731,15 @@ func putSearchNormScratch(sc *searchNormScratch) {
 	searchNormPool.Put(sc)
 }
 
+type snippetCheckpoint struct {
+	normPos int
+	textPos int
+	space   bool
+}
+
 type snippetScratch struct {
-	norm []byte
-	from []int32
+	norm        []byte
+	checkpoints []snippetCheckpoint
 }
 
 var snippetScratchPool = sync.Pool{
@@ -744,10 +750,31 @@ func putSnippetScratch(sc *snippetScratch) {
 	if cap(sc.norm) > maxPooledSearchBytes {
 		sc.norm = nil
 	}
-	if cap(sc.from) > maxPooledSearchBytes/2 {
-		sc.from = nil
+	if cap(sc.checkpoints) > 2048 {
+		sc.checkpoints = nil
 	}
 	snippetScratchPool.Put(sc)
+}
+
+// searchASCIIFold maps non-space ASCII bytes to their lowercase byte, and maps ASCII
+// whitespace plus all non-ASCII bytes (>= 0x80) to 0.
+var searchASCIIFold = func() [256]byte {
+	var t [256]byte
+	for c := 1; c < utf8.RuneSelf; c++ {
+		if isASCIISpace(byte(c)) {
+			continue
+		}
+		if c >= 'A' && c <= 'Z' {
+			t[c] = byte(c + ('a' - 'A'))
+		} else {
+			t[c] = byte(c)
+		}
+	}
+	return t
+}()
+
+func isCaselessCJKOrKana(r rune) bool {
+	return (r >= 0x3040 && r <= 0x30FF) || (r >= 0x4E00 && r <= 0x9FFF) || (r >= 0xAC00 && r <= 0xD7AF)
 }
 
 // foldString runs NFKD -> strip folded combining marks -> NFC -> Unicode case fold
@@ -813,6 +840,7 @@ func (sc *searchNormScratch) finishFold(sizeHint int) []byte {
 		clean = make([]byte, 0, sizeHint+16)
 	}
 	hasNonASCII := false
+	hasCasedNonASCII := false
 	for !sc.iterNFKD.Done() {
 		seg := sc.iterNFKD.Next()
 		for i := 0; i < len(seg); {
@@ -825,6 +853,9 @@ func (sc *searchNormScratch) finishFold(sizeHint int) []byte {
 			r, sz := utf8.DecodeRune(seg[i:])
 			if !isFoldedMark(r) {
 				hasNonASCII = true
+				if !hasCasedNonASCII && !isCaselessCJKOrKana(r) {
+					hasCasedNonASCII = true
+				}
 				clean = append(clean, seg[i:i+sz]...)
 			}
 			i += sz
@@ -839,16 +870,30 @@ func (sc *searchNormScratch) finishFold(sizeHint int) []byte {
 		}
 		return clean
 	}
-	nfc := sc.nfc[:0]
-	if cap(nfc) < len(clean) {
-		nfc = make([]byte, 0, len(clean))
+	var src []byte
+	if norm.NFC.QuickSpan(clean) == len(clean) {
+		src = clean
+	} else {
+		nfc := sc.nfc[:0]
+		if cap(nfc) < len(clean) {
+			nfc = make([]byte, 0, len(clean))
+		}
+		sc.iterNFC.Init(norm.NFC, clean)
+		for !sc.iterNFC.Done() {
+			nfc = append(nfc, sc.iterNFC.Next()...)
+		}
+		sc.nfc = nfc
+		src = nfc
 	}
-	sc.iterNFC.Init(norm.NFC, clean)
-	for !sc.iterNFC.Done() {
-		nfc = append(nfc, sc.iterNFC.Next()...)
+	if !hasCasedNonASCII {
+		for i, c := range src {
+			if c >= 'A' && c <= 'Z' {
+				src[i] = c + ('a' - 'A')
+			}
+		}
+		return src
 	}
-	sc.nfc = nfc
-	return sc.caseFoldIntoScratch(nfc)
+	return sc.caseFoldIntoScratch(src)
 }
 
 func (sc *searchNormScratch) caseFoldIntoScratch(src []byte) []byte {
@@ -1178,83 +1223,186 @@ func NormalizeSearchText(s string) string {
 func SearchSnippet(text string, terms []string, maxRunes int) string {
 	at := -1
 	if len(terms) > 0 && len(text) > 0 {
-		// Normalize rune by rune into pooled buffers, remembering where each normalized byte came from, so a match maps back to the original text.
+		maxTermLen := 0
+		hasEmptyTerm := false
+		for _, t := range terms {
+			if len(t) == 0 {
+				hasEmptyTerm = true
+			} else if len(t) > maxTermLen {
+				maxTermLen = len(t)
+			}
+		}
+		// Normalize in bounded chunks into pooled normBuf with sparse (normPos, textPos, space)
+		// checkpoints so we avoid writing an int32 offset per byte and can stop early once the
+		// earliest possible match is confirmed.
 		sn := snippetScratchPool.Get().(*snippetScratch)
 		normBuf := sn.norm[:0]
-		if cap(normBuf) < len(text) {
-			normBuf = make([]byte, 0, len(text))
+		if cap(normBuf) < min(len(text)+16, 4096) {
+			normBuf = make([]byte, 0, min(len(text)+16, 4096))
 		}
-		from := sn.from[:0]
-		if cap(from) < len(text) {
-			from = make([]int32, 0, len(text))
-		}
+		checkpoints := sn.checkpoints[:0]
 		var foldSc *searchNormScratch
 		space := true
+		bestNormIdx := -1
+		const chunkTarget = 512
+		var sepBuf [64]byte
+
 		for i := 0; i < len(text); {
-			c := text[i]
-			if c < utf8.RuneSelf {
-				off := int32(i)
-				i++
-				if isASCIISpace(c) {
-					if space {
+			checkpoints = append(checkpoints, snippetCheckpoint{normPos: len(normBuf), textPos: i, space: space})
+			prevNormLen := len(normBuf)
+			chunkEnd := min(i+chunkTarget, len(text))
+			// Ensure room for at least chunkEnd-i bytes so the inner ASCII loop writes directly.
+			if cap(normBuf)-len(normBuf) < chunkEnd-i+16 {
+				need := max(cap(normBuf)*2, len(normBuf)+chunkEnd-i+64)
+				nb := make([]byte, len(normBuf), need)
+				copy(nb, normBuf)
+				normBuf = nb
+			}
+			for i < chunkEnd {
+				c := text[i]
+				if b := searchASCIIFold[c]; b != 0 {
+					space = false
+					normBuf = append(normBuf, b)
+					i++
+					for i < chunkEnd {
+						if nb := searchASCIIFold[text[i]]; nb != 0 {
+							normBuf = append(normBuf, nb)
+							i++
+						} else {
+							break
+						}
+					}
+					continue
+				}
+				if c < utf8.RuneSelf {
+					i++
+					if c == 0 {
+						space = false
+						normBuf = append(normBuf, 0)
 						continue
 					}
-					space = true
-					normBuf = append(normBuf, ' ')
-					from = append(from, off)
+					if !space {
+						space = true
+						normBuf = append(normBuf, ' ')
+					}
+					continue
+				}
+				off := i
+				r, sz := utf8.DecodeRuneInString(text[i:])
+				i += sz
+				if unicode.IsSpace(r) {
+					if !space {
+						space = true
+						normBuf = append(normBuf, ' ')
+					}
+					continue
+				}
+				if foldSc == nil {
+					foldSc = getSearchNormScratch()
+				}
+				foldSc.iterNFKD.InitString(norm.NFKD, text[off:i])
+				p := foldSc.finishFold(sz)
+				if len(p) == 0 {
 					continue
 				}
 				space = false
-				if c >= 'A' && c <= 'Z' {
-					c += 'a' - 'A'
-				}
-				normBuf = append(normBuf, c)
-				from = append(from, off)
-				continue
+				normBuf = append(normBuf, p...)
 			}
-			off := int32(i)
-			r, sz := utf8.DecodeRuneInString(text[i:])
-			i += sz
-			if unicode.IsSpace(r) {
-				if space {
+			if len(normBuf) > prevNormLen {
+				if hasEmptyTerm {
+					bestNormIdx = 0
+					break
+				}
+				scanStart := max(0, prevNormLen-maxTermLen+1)
+				window := normBuf[scanStart:]
+				for _, t := range terms {
+					sep := append(sepBuf[:0], t...)
+					if idx := bytes.Index(window, sep); idx >= 0 {
+						abs := scanStart + idx
+						if bestNormIdx < 0 || abs < bestNormIdx {
+							bestNormIdx = abs
+						}
+					}
+				}
+				if bestNormIdx >= 0 && len(normBuf) >= bestNormIdx+maxTermLen {
+					break
+				}
+			}
+		}
+
+		if bestNormIdx >= 0 {
+			// Find the latest checkpoint with normPos <= bestNormIdx and replay at most one chunk
+			// to recover the exact original byte offset in text.
+			cp := checkpoints[0]
+			for k := len(checkpoints) - 1; k >= 0; k-- {
+				if checkpoints[k].normPos <= bestNormIdx {
+					cp = checkpoints[k]
+					break
+				}
+			}
+			nPos := cp.normPos
+			sp := cp.space
+			for i := cp.textPos; i < len(text); {
+				c := text[i]
+				if c < utf8.RuneSelf {
+					off := i
+					i++
+					if isASCIISpace(c) {
+						if sp {
+							continue
+						}
+						sp = true
+						if nPos == bestNormIdx {
+							at = off
+							break
+						}
+						nPos++
+						continue
+					}
+					sp = false
+					if nPos == bestNormIdx {
+						at = off
+						break
+					}
+					nPos++
 					continue
 				}
-				space = true
-				normBuf = append(normBuf, ' ')
-				from = append(from, off)
-				continue
-			}
-			if foldSc == nil {
-				foldSc = getSearchNormScratch()
-			}
-			foldSc.iterNFKD.InitString(norm.NFKD, text[off:i])
-			p := foldSc.finishFold(sz)
-			if len(p) == 0 {
-				continue
-			}
-			space = false
-			normBuf = append(normBuf, p...)
-			for range len(p) {
-				from = append(from, off)
+				off := i
+				r, sz := utf8.DecodeRuneInString(text[i:])
+				i += sz
+				if unicode.IsSpace(r) {
+					if sp {
+						continue
+					}
+					sp = true
+					if nPos == bestNormIdx {
+						at = off
+						break
+					}
+					nPos++
+					continue
+				}
+				if foldSc == nil {
+					foldSc = getSearchNormScratch()
+				}
+				foldSc.iterNFKD.InitString(norm.NFKD, text[off:i])
+				p := foldSc.finishFold(sz)
+				if len(p) == 0 {
+					continue
+				}
+				sp = false
+				if bestNormIdx < nPos+len(p) {
+					at = off
+					break
+				}
+				nPos += len(p)
 			}
 		}
 		if foldSc != nil {
 			putSearchNormScratch(foldSc)
 		}
-		if len(normBuf) > 0 {
-			var sepBuf [64]byte
-			for _, t := range terms {
-				sep := append(sepBuf[:0], t...)
-				if idx := bytes.Index(normBuf, sep); idx >= 0 {
-					orig := int(from[idx])
-					if at < 0 || orig < at {
-						at = orig
-					}
-				}
-			}
-		}
 		sn.norm = normBuf
-		sn.from = from
+		sn.checkpoints = checkpoints
 		putSnippetScratch(sn)
 	}
 

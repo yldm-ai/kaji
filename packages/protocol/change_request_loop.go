@@ -115,10 +115,12 @@ func hasChangeRequestPathHint(s string) bool {
 	if strings.IndexByte(s, '%') >= 0 {
 		return true
 	}
-	if strings.Contains(s, "/pull") && (strings.Contains(s, "/pull/") || strings.Contains(s, "/pulls/")) {
+	// Search for rarer interior bytes ("ull" / 'q') before leading '/' so URL-heavy text
+	// does not trigger repeated slash hits and Rabin-Karp fallback in strings.Index.
+	if strings.Contains(s, "ull") && (strings.Contains(s, "/pull/") || strings.Contains(s, "/pulls/")) {
 		return true
 	}
-	return strings.Contains(s, "/-/merge_requests/")
+	return strings.IndexByte(s, 'q') >= 0 && strings.Contains(s, "/-/merge_requests/")
 }
 
 // ParseChangeRequestURL recognizes a change request web URL. The route decides the forge family; a cloud host must belong to that family, and a Gitea-family URL on a cloud host keeps the brand (codeberg, gitea).
