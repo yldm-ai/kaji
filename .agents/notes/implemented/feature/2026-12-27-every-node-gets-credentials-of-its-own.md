@@ -8,7 +8,7 @@ A cloud node came with an EveryAPI token and deploy keys, while a computer added
 
 ## Decision
 
-- **One daemon issues for the fleet.** `kaji host credentials enable` is the one approval, on the computer that is signed in to EveryAPI and `gh`. `packages/daemon/nodecreds` holds both halves: `Manager` on the issuer, `Node` on every daemon. A node takes credentials from one issuer. That is the [control computer](../architecture/2026-12-27-one-control-computer.md), and a node lets a new one take the place of the former.
+- **One daemon issues for the fleet.** `kaji host credentials enable` is the one approval, on the computer that is signed in to EveryAPI and `gh`. `packages/daemon/fleet/nodecreds` holds both halves: `Manager` on the issuer, `Node` on every daemon. A node takes credentials from one issuer. That is the [control computer](../architecture/2026-12-27-one-control-computer.md), and a node lets a new one take the place of the former.
 - **State decides, not events.** Each minute, and after a change of the hosts, the manager compares hosts, settings and record, then issues what is missing and revokes what has no owner. A restart, a failed call or a removal on another computer therefore needs no case of its own.
 - **The record comes first.** A row in `node_credentials` is saved before the credential exists and kept after it ends, without its value. When creating fails and cannot be undone, the row stays until revoking works.
 - **EveryAPI:** a token per node for 30 days, [without a limit unless one is set](2026-12-29-node-tokens-have-no-limit-of-their-own.md). It lasts 37 days, so sessions that started with it can end after the next one arrived. It has no address limit, unlike that of a cloud node, since the address of a home computer changes.
@@ -41,7 +41,7 @@ A cloud node came with an EveryAPI token and deploy keys, while a computer added
 
 ## Verification
 
-- `packages/daemon/nodecreds/nodecreds_test.go` covers issue, renewal, expiry, removal, failures of each side, the limit on repeats, the user's own sign-ins, and git itself with an `ssh` that reports its key.
+- `packages/daemon/fleet/nodecreds/nodecreds_test.go` covers issue, renewal, expiry, removal, failures of each side, the limit on repeats, the user's own sign-ins, and git itself with an `ssh` that reports its key.
 - `TestJoiningTheFleetBringsCredentialsAndLeavingEndsThem` in `packages/daemon/server` runs three daemons, where the computer joins and leaves through one that does not issue.
 - By hand on 2026-12-27, with two daemons of the built CLI on one Linux computer and an empty home folder for the node: a real deploy key for `yldm-ai/kaji` was issued, the node cloned and pushed a branch with it, and the key was gone 2 to 4 seconds after `kaji host rm` and after turning it off. The real `everyapi` CLI issued and revoked tokens at a local stand-in for the gateway, and a turn of `everyapi-claude` ran with one.
 - Not run: a token of the real gateway, a node at a real cloud, and macOS.

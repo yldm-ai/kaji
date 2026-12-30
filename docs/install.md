@@ -65,7 +65,7 @@ go tool nsgo build -target web -installers=false -output /tmp/web apps/ade
 kaji daemon run --web-ui-dir /tmp/web/Kaji-<version>-web
 ```
 
-The [Docker image](../docker/Dockerfile) builds the app and has it in its command. `kaji daemon web-ui` says what the daemon serves. Serving the app changes neither the address the daemon listens on nor who may connect: by default only the computer itself can open `http://127.0.0.1:6767/`. From another computer, forward the port with `ssh -L 6767:127.0.0.1:6767 <server>`. If you open the daemon to a network with `listen_addr`, set a password with `kaji daemon set-password` first; `kaji daemon set-password --remove` removes it.
+The [Docker image](../deploy/docker/Dockerfile) builds the app and has it in its command. `kaji daemon web-ui` says what the daemon serves. Serving the app changes neither the address the daemon listens on nor who may connect: by default only the computer itself can open `http://127.0.0.1:6767/`. From another computer, forward the port with `ssh -L 6767:127.0.0.1:6767 <server>`. If you open the daemon to a network with `listen_addr`, set a password with `kaji daemon set-password` first; `kaji daemon set-password --remove` removes it.
 
 ## Updates
 

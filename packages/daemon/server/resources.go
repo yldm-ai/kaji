@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/yldm-ai/kaji/packages/daemon/providers"
-	"github.com/yldm-ai/kaji/packages/daemon/resources"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/system/resources"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

@@ -32,5 +32,5 @@ The owner can give a chat a project (see 2026-12-28-a-chat-for-a-project), but t
 
 ## Verification
 
-- `packages/daemon/bots/group_chat_test.go` writes as a person in a group, in a topic and alone through the local server that answers as Telegram, and starts workers with other projects, folders, links and `..`, with and without a project, for another bot, and from a worker, and looks at who hears the report.
-- `packages/daemon/mcp/group_chat_test.go` calls the tools over MCP for a session that becomes one of a group while the connection is open.
+- `packages/daemon/automation/bots/group_chat_test.go` writes as a person in a group, in a topic and alone through the local server that answers as Telegram, and starts workers with other projects, folders, links and `..`, with and without a project, for another bot, and from a worker, and looks at who hears the report.
+- `packages/daemon/agents/mcp/group_chat_test.go` calls the tools over MCP for a session that becomes one of a group while the connection is open.

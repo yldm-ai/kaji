@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
-	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
+	"github.com/yldm-ai/kaji/packages/daemon/screen/remotedesktop"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )

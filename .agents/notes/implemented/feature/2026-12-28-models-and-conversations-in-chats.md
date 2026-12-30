@@ -28,4 +28,4 @@ In a chat, `/new` was a one-way street: the conversation before stayed in Kaji, 
 
 ## Verification
 
-- `packages/daemon/bots/chat_commands_test.go` writes to a bot through the local server that answers as Telegram: the list of models, one name that fits and several, the next conversation, a change by the owner, the rule for everybody, going back and forth between conversations, an archived one, one of another person, and one from when the bot could do more.
+- `packages/daemon/automation/bots/chat_commands_test.go` writes to a bot through the local server that answers as Telegram: the list of models, one name that fits and several, the next conversation, a change by the owner, the rule for everybody, going back and forth between conversations, an archived one, one of another person, and one from when the bot could do more.

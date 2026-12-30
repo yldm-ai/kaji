@@ -10,8 +10,8 @@ import (
 	"time"
 
 	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/eventhooks"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
-	"github.com/yldm-ai/kaji/packages/daemon/eventhooks"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )

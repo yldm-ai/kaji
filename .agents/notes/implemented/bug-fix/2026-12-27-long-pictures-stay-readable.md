@@ -27,4 +27,4 @@ The measures follow alma (`desktop-native/internal/app/d1_image_slices.go`, MIT)
 
 ## Verification
 
-- `TestPictureParts` and `TestLongPicturesComeInParts` in `packages/daemon/providers`, the second one for each agent's own message format.
+- `TestPictureParts` and `TestLongPicturesComeInParts` in `packages/daemon/agents/providers`, the second one for each agent's own message format.

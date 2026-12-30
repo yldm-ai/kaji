@@ -17,7 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	ade "github.com/yldm-ai/kaji/apps/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/internal/uiserver"
-	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )

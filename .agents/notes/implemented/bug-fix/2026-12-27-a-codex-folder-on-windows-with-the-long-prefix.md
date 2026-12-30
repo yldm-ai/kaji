@@ -8,7 +8,7 @@ The list of a folder's Codex sessions compares the folder that Codex wrote into 
 
 ## Decision
 
-`ListProviderSessions` in `packages/daemon/providers/codex.go` reads the folder without the prefix, also in its form for network shares (`\\?\UNC\server\share` is `\\server\share`). The session then also shows and imports with the plain folder.
+`ListProviderSessions` in `packages/daemon/agents/providers/codex.go` reads the folder without the prefix, also in its form for network shares (`\\?\UNC\server\share` is `\\server\share`). The session then also shows and imports with the plain folder.
 
 ## Alternatives considered
 

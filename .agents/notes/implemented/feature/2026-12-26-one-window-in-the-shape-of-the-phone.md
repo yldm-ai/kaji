@@ -31,6 +31,6 @@ The remote desktop shows a whole display on the phone. A laptop's screen is abou
 
 ## Verification
 
-- `TestStreamOfAFittedWindow`, `TestOneFittedWindowAtATime`, `TestStartWithoutAWindowToFit` and `TestFitSize` in `packages/daemon/remotedesktop`.
+- `TestStreamOfAFittedWindow`, `TestOneFittedWindowAtATime`, `TestStartWithoutAWindowToFit` and `TestFitSize` in `packages/daemon/screen/remotedesktop`.
 - `TestFitARealWindow` fits windows of TextEdit and Finder on a Mac and finds both back in their places. It moves real windows, so it runs only with `KAJI_FIT_WINDOW_TEST=1`.
 - The scenario `TestRemoteDesktopFitsAWindow` on a phone: the picture gets the phone's shape, a tap lands in the window, the display comes back, and a computer without a window in front says so.

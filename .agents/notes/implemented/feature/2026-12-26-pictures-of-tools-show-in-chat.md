@@ -27,5 +27,5 @@ A tool that returned a picture, such as a browser's screenshot, showed as text o
 
 ## Verification
 
-- `TestToolPicture*` in `packages/daemon/providers` and `packages/daemon/session`, `TestToolPictureDownload` in `packages/daemon/server`, `TestToolPictureSize` in `internal/ui/workspace`.
+- `TestToolPicture*` in `packages/daemon/agents/providers` and `packages/daemon/agents/session`, `TestToolPictureDownload` in `packages/daemon/server`, `TestToolPictureSize` in `internal/ui/workspace`.
 - The scenario `TestKajiToolPictures` on a desktop and a phone.

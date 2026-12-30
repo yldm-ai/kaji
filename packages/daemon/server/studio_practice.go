@@ -8,8 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agentworker"
-	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/agentworker"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

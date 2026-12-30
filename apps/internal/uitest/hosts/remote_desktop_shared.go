@@ -21,7 +21,7 @@ import (
 	"github.com/shirou/gopsutil/v4/process"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
-	"github.com/yldm-ai/kaji/packages/daemon/remotevideo"
+	"github.com/yldm-ai/kaji/packages/daemon/screen/remotevideo"
 )
 
 const videoWorkerEnv = "KAJI_TEST_VIDEO_WORKER"

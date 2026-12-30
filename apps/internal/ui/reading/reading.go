@@ -25,7 +25,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/packages/daemon/frontmatter"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/frontmatter"
 )
 
 const (

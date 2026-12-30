@@ -26,4 +26,4 @@ The notifications `permission_prompt`, `elicitation_dialog` and `elicitation_url
 
 ## Verification
 
-The tests of `packages/daemon/terminal/agenthooks`, of the tracker in `packages/daemon/terminal` and of `kaji hooks` in `apps/cli/internal/automationcmd`. What the events mean is taken from Claude Code's hooks reference (2.1.358).
+The tests of `packages/daemon/workspace/terminal/agenthooks`, of the tracker in `packages/daemon/workspace/terminal` and of `kaji hooks` in `apps/cli/internal/automationcmd`. What the events mean is taken from Claude Code's hooks reference (2.1.358).

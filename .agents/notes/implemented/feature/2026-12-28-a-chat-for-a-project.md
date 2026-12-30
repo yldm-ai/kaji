@@ -28,7 +28,7 @@ A bot answered every chat from its own folder with the same instructions. A grou
 
 ## Verification
 
-- `packages/daemon/bots/chat_setup_test.go` sends messages and files through the local server that answers as Telegram, before, with and without a project, and tries wrong settings, a topic, a saved secret and an outbox that leads out of the project.
+- `packages/daemon/automation/bots/chat_setup_test.go` sends messages and files through the local server that answers as Telegram, before, with and without a project, and tries wrong settings, a topic, a saved secret and an outbox that leads out of the project.
 - `TestKajiPluginChats` sets both in Kaji Desktop and waits for the answer from the project.
-- `packages/daemon/server/project_chat_secrets_test.go` looks for a secret of the project in what the daemon says of such a session, and `packages/daemon/secrets/unreadable_test.go` covers projects without a workspace and with a damaged one.
+- `packages/daemon/server/project_chat_secrets_test.go` looks for a secret of the project in what the daemon says of such a session, and `packages/daemon/system/secrets/unreadable_test.go` covers projects without a workspace and with a damaged one.
 - No account of a chat service was used.

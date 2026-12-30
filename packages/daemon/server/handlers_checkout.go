@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/git"
-	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/git"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/gitremote"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

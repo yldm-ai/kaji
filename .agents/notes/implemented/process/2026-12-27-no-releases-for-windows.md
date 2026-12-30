@@ -33,4 +33,4 @@ The Go code keeps its `_windows.go` files and `runtime.GOOS` branches. Nothing b
 
 ## Verification
 
-`carry-desktop_test.sh` carries from a latest release that still has the Windows files and expects only those of macOS, with an `install.sh` that does not name Windows. `TestRelease` in `packages/daemon/rollout` expects the same of a release that `kaji rollout` makes. Neither runs `backend-release.yml`, which only a release does.
+`carry-desktop_test.sh` carries from a latest release that still has the Windows files and expects only those of macOS, with an `install.sh` that does not name Windows. `TestRelease` in `packages/daemon/release/rollout` expects the same of a release that `kaji rollout` makes. Neither runs `backend-release.yml`, which only a release does.

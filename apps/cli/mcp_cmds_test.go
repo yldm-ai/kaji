@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm-ai/kaji/packages/daemon/mcp/signintest"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/mcp/signintest"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

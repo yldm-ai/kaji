@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-- **The daemon moves the entry to the trash of its own computer**, and the question before it says so, with the name of the computer when it is another one. On a Mac the system does it (`NSFileManager trashItemAtURL`), which knows the trash of each volume. On Linux `packages/daemon/trash` follows the trash specification of freedesktop.org, so the file manager of a desktop lists the entry and can put it back.
+- **The daemon moves the entry to the trash of its own computer**, and the question before it says so, with the name of the computer when it is another one. On a Mac the system does it (`NSFileManager trashItemAtURL`), which knows the trash of each volume. On Linux `packages/daemon/internal/trash` follows the trash specification of freedesktop.org, so the file manager of a desktop lists the entry and can put it back.
 - **Undo follows right after**, in the notice and with Command+Z or Ctrl+Z, as for an archived workspace. The daemon remembers the last 200 entries until it ends. Restoring never takes the place of something that is there by now.
 - **Nothing is deleted instead.** An entry that cannot go to the trash stays, and the question comes again with the reason, this time about deleting it for good. `kaji file delete` stops with the reason and names `--permanent`.
 - **An entry is renamed, never copied.** On Linux another file system uses the trash at its own top folder.
@@ -29,4 +29,4 @@ Status: implemented
 
 ## Verification
 
-`packages/daemon/trash` covers names that are taken, folders, links, a missing parent folder and restoring, `packages/daemon/files` the root, Kaji's own database and an entry the trash does not take, `TestCLIDeleteLinkToFolder` the command, and the file list part of `TestKajiAcceptPanes` deleting with Undo.
+`packages/daemon/internal/trash` covers names that are taken, folders, links, a missing parent folder and restoring, `packages/daemon/workspace/files` the root, Kaji's own database and an entry the trash does not take, `TestCLIDeleteLinkToFolder` the command, and the file list part of `TestKajiAcceptPanes` deleting with Undo.

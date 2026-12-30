@@ -20,7 +20,7 @@ import (
 	"github.com/shirou/gopsutil/v4/process"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
-	"github.com/yldm-ai/kaji/packages/daemon/service"
+	"github.com/yldm-ai/kaji/packages/daemon/system/service"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

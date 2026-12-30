@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/speech"
+	"github.com/yldm-ai/kaji/packages/daemon/media/speech"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

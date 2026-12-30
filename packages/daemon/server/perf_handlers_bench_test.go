@@ -13,18 +13,18 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/yldm-ai/kaji/packages/daemon/session"
-	"github.com/yldm-ai/kaji/packages/daemon/bots"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/bots"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
-	"github.com/yldm-ai/kaji/packages/daemon/files"
-	"github.com/yldm-ai/kaji/packages/daemon/git"
-	"github.com/yldm-ai/kaji/packages/daemon/hub"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/plugins"
-	"github.com/yldm-ai/kaji/packages/daemon/power"
-	"github.com/yldm-ai/kaji/packages/daemon/providers"
-	"github.com/yldm-ai/kaji/packages/daemon/secrets"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/git"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
-	"github.com/yldm-ai/kaji/packages/daemon/terminal"
+	"github.com/yldm-ai/kaji/packages/daemon/system/power"
+	"github.com/yldm-ai/kaji/packages/daemon/system/secrets"
+	"github.com/yldm-ai/kaji/packages/daemon/workspace/files"
+	"github.com/yldm-ai/kaji/packages/daemon/workspace/terminal"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -64,10 +64,10 @@ func newHandlerBenchDaemon(b *testing.B) *Daemon {
 	}
 	d.registry.Store(prov)
 	d.bots = bots.NewService(bots.Deps{
-		HomeDir: home,
-		Store:   st,
+		HomeDir:  home,
+		Store:    st,
 		Sessions: am,
-		Config:  cfgMgr.Config,
+		Config:   cfgMgr.Config,
 	})
 	return d
 }

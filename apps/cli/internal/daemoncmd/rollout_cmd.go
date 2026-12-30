@@ -18,11 +18,11 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
-	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
-	"github.com/yldm-ai/kaji/packages/daemon/rollout"
-	"github.com/yldm-ai/kaji/packages/daemon/rolloutlog"
+	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/rollout"
+	"github.com/yldm-ai/kaji/packages/daemon/release/rolloutlog"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
-	"github.com/yldm-ai/kaji/packages/daemon/gc"
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/system/gc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

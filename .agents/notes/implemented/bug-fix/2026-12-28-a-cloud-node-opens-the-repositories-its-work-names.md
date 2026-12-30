@@ -37,7 +37,7 @@ Sessions on cloud nodes could not clone a private repository, and `gh auth statu
 
 ## Verification
 
-- `named_repos_test.go` in `packages/daemon/cloud` covers what counts as a repository, and a node without one from its first work through renewal to its removal. `TestGitHubSignInScript` runs the script in a real shell with a `gh` that answers in each way.
+- `named_repos_test.go` in `packages/daemon/fleet/cloud` covers what counts as a repository, and a node without one from its first work through renewal to its removal. `TestGitHubSignInScript` runs the script in a real shell with a `gh` that answers in each way.
 - `TestWorkForACloudNodeOpensTheRepositoriesItNames` in `packages/daemon/server` sends work from a session, through a passed-on request, through a routed session and through placement, and checks an issue and a device that may only read.
 - `TestLongWorkKeepsItsToken` runs work for three hours, two of them without an answer of the node's daemon. It fails without the change.
 - `gh` 2.106 was asked while signed out (exit code 4) and with a made-up token (HTTP 401).

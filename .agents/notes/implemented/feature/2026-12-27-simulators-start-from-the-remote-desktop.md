@@ -32,4 +32,4 @@ The remote view has a menu of the simulators installed on the host. A press show
 
 ## Verification
 
-`packages/daemon/devices` tests the lists, starting, shutting down, refusals and failures against a fake Xcode, a fake `adb` and virtual devices in a temporary folder, `packages/daemon/server` the requests and the switch, `apps/cli` the commands, and `TestRemoteDesktopStartsSimulators` the menu and the dialog.
+`packages/daemon/screen/devices` tests the lists, starting, shutting down, refusals and failures against a fake Xcode, a fake `adb` and virtual devices in a temporary folder, `packages/daemon/server` the requests and the switch, `apps/cli` the commands, and `TestRemoteDesktopStartsSimulators` the menu and the dialog.

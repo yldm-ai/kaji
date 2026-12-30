@@ -10,7 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/packages/daemon/githubauth/githubtest"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/githubauth/githubtest"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
 

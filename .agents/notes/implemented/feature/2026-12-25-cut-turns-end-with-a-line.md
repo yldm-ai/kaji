@@ -8,7 +8,7 @@ A turn that someone stopped left its running commands marked as running. A turn 
 
 ## Decision
 
-Both turns settle their open rows and close with a row of the type `turn_interrupted` (`packages/daemon/session/turn_end.go`). `Interrupted` holds the reason, `stopped` or `daemon_exit`, and `TurnDurationMs` how long the turn had run.
+Both turns settle their open rows and close with a row of the type `turn_interrupted` (`packages/daemon/agents/session/turn_end.go`). `Interrupted` holds the reason, `stopped` or `daemon_exit`, and `TurnDurationMs` how long the turn had run.
 
 - `settleOpenRows` marks unfinished tool calls as canceled and ends streaming rows. A stalled turn is settled the same way and closes with its error as before.
 - `settleCutTurn` runs when a daemon starts, for a turn that was active and that no worker goes on with. The session then asks for attention.

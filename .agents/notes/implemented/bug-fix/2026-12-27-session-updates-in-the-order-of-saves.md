@@ -8,7 +8,7 @@ A session is changed and saved under its own lock, and announced after that lock
 
 ## Decision
 
-- **One queue per session** (`updateOrder` in `packages/daemon/session`): updates and the deletion are sent one after the other. The goroutine that sends also sends what others add meanwhile, so no lock is held while a listener runs, and a listener may change the session.
+- **One queue per session** (`updateOrder` in `packages/daemon/agents/session`): updates and the deletion are sent one after the other. The goroutine that sends also sends what others add meanwhile, so no lock is held while a listener runs, and a listener may change the session.
 - **`Sequence` decides**: it numbers the saves, and a record saved later holds every earlier change. An update with a lower number than one already announced is dropped. Changes that are not saved keep the number and go out as they come.
 - **Nothing follows a deletion**, unless a session with the same ID is created again.
 

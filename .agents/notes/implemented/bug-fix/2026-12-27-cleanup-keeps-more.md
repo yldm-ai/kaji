@@ -26,4 +26,4 @@ A worktree with a dev server that was forgotten stays until the server ends; `ka
 
 ## Verification required
 
-`TestCleanupKeeps...` in `packages/daemon/server`, `TestRemoveWorktreeKeepsChangesGitSkips`, `TestNestedRepositoriesCountACloneItself`, `TestDeleteLandedBranch...` in `packages/daemon/git` and the temporary folders in `packages/daemon/gc`.
+`TestCleanupKeeps...` in `packages/daemon/server`, `TestRemoveWorktreeKeepsChangesGitSkips`, `TestNestedRepositoriesCountACloneItself`, `TestDeleteLandedBranch...` in `packages/daemon/repo/git` and the temporary folders in `packages/daemon/system/gc`.

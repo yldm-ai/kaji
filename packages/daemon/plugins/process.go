@@ -23,7 +23,7 @@ import (
 	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
-	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

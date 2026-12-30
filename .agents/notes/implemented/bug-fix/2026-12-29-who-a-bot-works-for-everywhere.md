@@ -36,7 +36,7 @@ The second half of Alma's postmortem was a local port that trusted whoever reach
 
 ## Verification
 
-- `packages/daemon/bots/reach_test.go` has two people write to a bot alone through the local server that answers as Telegram, and to the Slack app: workers in another project, the alert, `/threads` and `/continue` with the other's conversation, and the switch while a conversation is open. It also settles rules from before, removes the first person, and lets others in after them.
+- `packages/daemon/automation/bots/reach_test.go` has two people write to a bot alone through the local server that answers as Telegram, and to the Slack app: workers in another project, the alert, `/threads` and `/continue` with the other's conversation, and the switch while a conversation is open. It also settles rules from before, removes the first person, and lets others in after them.
 - `TestLocalAddressesNeedTheirCredential` calls each address of a started agent without a credential and with that of another session.
 - `TestWorkerSocketIsForItsUser` looks at the mode of a terminal's socket under an open umask.
 - `TestKajiAcceptBots` turns the switch on for a second person.

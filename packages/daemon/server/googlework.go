@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/googlework"
-	"github.com/yldm-ai/kaji/packages/daemon/secrets"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/googlework"
+	"github.com/yldm-ai/kaji/packages/daemon/system/secrets"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/oauth2"
 	"google.golang.org/api/googleapi"

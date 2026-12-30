@@ -30,6 +30,6 @@ Agents write Markdown. Telegram showed it as it was written, with `##`, `**` and
 
 ## Verification
 
-- `packages/daemon/chatapp/markdown_test.go` compares the blocks for Telegram and the text for Discord, among them pictures, mentions and buttons that must stay words, and a long code block cut into parts.
+- `packages/daemon/automation/chatapp/markdown_test.go` compares the blocks for Telegram and the text for Discord, among them pictures, mentions and buttons that must stay words, and a long code block cut into parts.
 - `TestTelegramShowsFormatting` asks a bot in a group against the local server that answers as Telegram, and once more while that server refuses formatting.
 - No account of either service was used, so how the apps draw the messages was not looked at.

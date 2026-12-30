@@ -6,7 +6,7 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
-	"github.com/yldm-ai/kaji/packages/daemon/devices/iossim"
+	"github.com/yldm-ai/kaji/packages/daemon/screen/devices/iossim"
 )
 
 // NewIOSSimulatorCmd operates the screen of one iOS simulator; the daemon starts it.

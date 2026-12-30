@@ -11,8 +11,8 @@ import (
 
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/eventhooks"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
-	"github.com/yldm-ai/kaji/packages/daemon/eventhooks"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

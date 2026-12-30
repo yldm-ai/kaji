@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/cloud"
-	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
-	"github.com/yldm-ai/kaji/packages/daemon/rollout"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/cloud"
+	"github.com/yldm-ai/kaji/packages/daemon/release/rollout"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/gitremote"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )

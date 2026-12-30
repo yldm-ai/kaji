@@ -8,7 +8,7 @@ A daemon that closed went on starting turns. The end of one turn took the next p
 
 ## Decision
 
-`Daemon.Close` calls `HoldTurnsForClose` (`packages/daemon/session/restart_hold.go`) before `CaptureRunningForRestart`. From then on every prompt waits in its session's queue, as it does under the hold of an update restart, but nothing releases this hold. The call returns once each prompt that was on its way is in a queue or on the timeline, or after five seconds.
+`Daemon.Close` calls `HoldTurnsForClose` (`packages/daemon/agents/session/restart_hold.go`) before `CaptureRunningForRestart`. From then on every prompt waits in its session's queue, as it does under the hold of an update restart, but nothing releases this hold. The call returns once each prompt that was on its way is in a queue or on the timeline, or after five seconds.
 
 - `beginStart` counts the prompts on their way, and `handover` marks one between the queue and its turn. A new path that takes a prompt off a queue must be covered by one of the two.
 - A session that waits for its worker's past events notes only in memory that it holds prompts. The closing daemon writes that to the store.

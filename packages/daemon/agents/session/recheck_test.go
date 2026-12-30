@@ -1,0 +1,141 @@
+//go:build !js
+
+package session
+
+import (
+	"errors"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// endedAgentProvider counts how often the agent of a session is ended.
+type endedAgentProvider struct {
+	*scriptedProvider
+	closed atomic.Int32
+}
+
+func (p *endedAgentProvider) CloseSession(string) { p.closed.Add(1) }
+
+func (p *endedAgentProvider) ID() string { return "closing" }
+
+func recheckBench(t *testing.T) (*Manager, *endedAgentProvider, func(needs ...protocol.SessionNeed) protocol.SessionSnapshot) {
+	t.Helper()
+	mgr, sp, _ := newOrchestrationManager(t)
+	p := &endedAgentProvider{scriptedProvider: sp}
+	mgr.getRegistry().Register(p)
+	return mgr, p, func(needs ...protocol.SessionNeed) protocol.SessionSnapshot {
+		t.Helper()
+		a, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "closing"}, Prompt: "work"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitSettled(t, mgr, a.ID)
+		if len(needs) > 0 {
+			if _, err := mgr.ReportProgress(protocol.SessionProgressReport{SessionID: a.ID, Phase: protocol.PhaseBlocked, Needs: needs}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		a, _ = mgr.Get(a.ID)
+		return a
+	}
+}
+
+func TestRecheckAsksASessionThatStillWaits(t *testing.T) {
+	mgr, p, start := recheckBench(t)
+	a := start(protocol.SessionNeed{Kind: protocol.NeedApproval, Text: "May I run the deploy again?"})
+	recheck := func(after time.Duration) bool {
+		t.Helper()
+		did, err := mgr.Recheck(a.ID, time.Now().Add(after), 2*time.Hour, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitSettled(t, mgr, a.ID)
+		return did
+	}
+	if recheck(time.Hour) {
+		t.Fatal("asked before the time has passed")
+	}
+	if !recheck(3*time.Hour) || p.closed.Load() != 0 {
+		t.Fatalf("not asked, or the agent ended %d times for an approval", p.closed.Load())
+	}
+	reqs := p.requestsFor(a.ID)
+	if last := reqs[len(reqs)-1].Prompt; !strings.Contains(last, "May I run the deploy again?") || !strings.Contains(last, `kind="recheck"`) {
+		t.Fatalf("prompt: %s", last)
+	}
+	// A turn that says nothing about the need leaves the session waiting.
+	got, _ := mgr.Get(a.ID)
+	if protocol.SessionHookState(got) != protocol.HookStateNeedsInput || got.Progress.Recheck == nil || got.Progress.Recheck.Times != 1 {
+		t.Fatalf("after a recheck: %s, %+v", protocol.SessionHookState(got), got.Progress)
+	}
+	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: a.ID, Text: "yes"}); err != nil {
+		t.Fatal(err)
+	}
+	waitSettled(t, mgr, a.ID)
+	if got, _ = mgr.Get(a.ID); protocol.SessionHookState(got) != protocol.HookStateDone || recheck(1000*time.Hour) {
+		t.Fatalf("after an answer: %s", protocol.SessionHookState(got))
+	}
+}
+
+func TestRecheckRestartsAnAgentWithoutCredentials(t *testing.T) {
+	mgr, p, start := recheckBench(t)
+	a := start(protocol.SessionNeed{Kind: protocol.NeedCredentials, Text: "write access"})
+	if did, err := mgr.Recheck(a.ID, time.Now().Add(3*time.Hour), 2*time.Hour, nil); !did || err != nil || p.closed.Load() != 1 {
+		t.Fatalf("did = %v, %v, ended %d times", did, err, p.closed.Load())
+	}
+	if got := waitSettled(t, mgr, a.ID); got.Progress.Recheck == nil || !got.Progress.Recheck.Restarted {
+		t.Errorf("the restart is not noted: %+v", got.Progress)
+	}
+
+	// So is one whose turn failed because the sign-in was refused, but not one that failed for another reason.
+	for text, want := range map[string]bool{"401 Unauthorized: token expired": true, "the file is too large": false} {
+		b := start()
+		p.failWith(b.ID, &providers.SignInError{Message: text})
+		if !want {
+			p.failWith(b.ID, errors.New(text))
+		}
+		if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: b.ID, Text: "go on"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := waitSettled(t, mgr, b.ID); got.Status != protocol.SessionStatusError {
+			t.Fatalf("%s: %+v", text, got)
+		}
+		p.failWith(b.ID, nil)
+		if did, err := mgr.Recheck(b.ID, time.Now().Add(3*time.Hour), 2*time.Hour, nil); did != want || err != nil {
+			t.Errorf("%s: rechecked = %v, %v", text, did, err)
+		}
+		if got := waitSettled(t, mgr, b.ID); want && got.Status != protocol.SessionStatusIdle {
+			t.Errorf("%s: after the recheck %s", text, got.Status)
+		}
+	}
+}
+
+// An open question is a real one, and a mark without one is taken back.
+func TestOpenRequestsAreNotRechecked(t *testing.T) {
+	mgr, _, start := recheckBench(t)
+	a := start(protocol.SessionNeed{Kind: protocol.NeedInput, Text: "the name"})
+	la, _ := mgr.lookup(a.ID)
+	now := time.Now().UTC()
+	la.mu.Lock()
+	la.snap.PendingQuestions = []protocol.SessionQuestionRequest{{ID: "q", SessionID: a.ID, CreatedAt: now}}
+	la.snap.AttentionRequired, la.snap.AttentionReason, la.snap.AttentionTimestamp = true, "permission", &now
+	la.mu.Unlock()
+	did, err := mgr.Recheck(a.ID, now.Add(1000*time.Hour), 2*time.Hour, nil)
+	expired, err2 := mgr.ExpireRequest(a.ID)
+	if did || expired || err != nil || err2 != nil {
+		t.Fatalf("an open question: rechecked = %v, taken back = %v, %v, %v", did, expired, err, err2)
+	}
+	la.mu.Lock()
+	la.snap.PendingQuestions, la.snap.Progress = nil, nil
+	la.mu.Unlock()
+	if expired, err := mgr.ExpireRequest(a.ID); !expired || err != nil {
+		t.Fatalf("taken back = %v, %v", expired, err)
+	}
+	if got, _ := mgr.Get(a.ID); protocol.SessionHookState(got) != protocol.HookStateDone || got.Finish == nil {
+		t.Errorf("state %s, %+v", protocol.SessionHookState(got), got.Finish)
+	}
+}

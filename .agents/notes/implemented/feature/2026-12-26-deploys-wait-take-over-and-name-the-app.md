@@ -30,4 +30,4 @@ Status: implemented
 
 ## Verification
 
-`TestDeployTakeOver` and `TestDeployErrorsCrossTheWire` in `packages/daemon/server`, `TestTargetNamesTheApp`, `TestArgoCDTarget`, `TestCloseWaitsForAPlan`, `TestStoppedApplySaysWhatMayStillRun` and `TestApplyHistoryIsBounded` in `packages/daemon/deploy`, `TestDeployCLIChanges` in `apps/cli`, and `TestKajiAcceptDeployTakeOver` in the app.
+`TestDeployTakeOver` and `TestDeployErrorsCrossTheWire` in `packages/daemon/server`, `TestTargetNamesTheApp`, `TestArgoCDTarget`, `TestCloseWaitsForAPlan`, `TestStoppedApplySaysWhatMayStillRun` and `TestApplyHistoryIsBounded` in `packages/daemon/workspace/deploy`, `TestDeployCLIChanges` in `apps/cli`, and `TestKajiAcceptDeployTakeOver` in the app.

@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/schedule"
-	"github.com/yldm-ai/kaji/packages/daemon/session"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/schedule"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

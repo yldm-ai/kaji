@@ -17,7 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/toolcmd"
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/selfupdate"
+	"github.com/yldm-ai/kaji/packages/daemon/release/selfupdate"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

@@ -26,5 +26,5 @@ A workspace can span further folders, but the header, Changes and Git showed onl
 
 ## Verification
 
-- `TestRepositoriesOf` in `packages/daemon/git`, `TestRepositoryOfAFurtherFolder` in `apps/internal/state`.
+- `TestRepositoriesOf` in `packages/daemon/repo/git`, `TestRepositoryOfAFurtherFolder` in `apps/internal/state`.
 - `TestKajiFurtherRepositories`, `TestKajiFolderRepositories` and `TestKajiSwitchRepository`.
