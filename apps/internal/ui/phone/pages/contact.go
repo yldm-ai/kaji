@@ -546,6 +546,69 @@ func (c workContact) settings(cx *core.Scope, moving, model, mode *core.Signal[b
 	}}
 }
 
+// earlierEmployeeOrders selects up to limit closed studio items for empID excluding currentMissionID, ordered by UpdatedAt DESC with OfficeItems tie-breaking (CreatedAt DESC, ID DESC, index ASC).
+func earlierEmployeeOrders(items []protocol.BotItem, empID, currentMissionID string, limit int) []protocol.BotItem {
+	if empID == "" || limit <= 0 || len(items) == 0 {
+		return nil
+	}
+	var topBuf [8]int
+	var top []int
+	if limit <= len(topBuf) {
+		top = topBuf[:0]
+	} else {
+		top = make([]int, 0, limit)
+	}
+	better := func(aIdx, bIdx int) bool {
+		a, b := &items[aIdx], &items[bIdx]
+		if !a.UpdatedAt.Equal(b.UpdatedAt) {
+			return a.UpdatedAt.After(b.UpdatedAt)
+		}
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			return a.CreatedAt.After(b.CreatedAt)
+		}
+		if a.ID != b.ID {
+			return a.ID > b.ID
+		}
+		return aIdx < bIdx
+	}
+	for i := range items {
+		it := &items[i]
+		if it.Studio == nil || it.ID == currentMissionID || it.Status != protocol.BotItemClosed {
+			continue
+		}
+		belongs := false
+		for seat := 0; seat <= len(it.Studio.Hires); seat++ {
+			if it.StudioEmployeeID(seat) == empID {
+				belongs = true
+				break
+			}
+		}
+		if !belongs {
+			continue
+		}
+		pos := len(top)
+		for pos > 0 && better(i, top[pos-1]) {
+			pos--
+		}
+		if pos >= limit {
+			continue
+		}
+		if len(top) < limit {
+			top = append(top, 0)
+		}
+		copy(top[pos+1:], top[pos:])
+		top[pos] = i
+	}
+	if len(top) == 0 {
+		return nil
+	}
+	out := make([]protocol.BotItem, len(top))
+	for i, idx := range top {
+		out[i] = items[idx]
+	}
+	return out
+}
+
 // earlier are the orders they finished, the latest first.
 func (c workContact) earlier(cx *core.Scope) core.Node {
 	list := core.NewMemoFunc(cx, func() []protocol.BotItem {
@@ -553,20 +616,7 @@ func (c workContact) earlier(cx *core.Scope) core.Node {
 		if id == "" {
 			return nil
 		}
-		current := c.row().Mission.ID
-		out := slices.DeleteFunc(slices.Clone(companydata.OfficeItems(c.orders.Items(), "")), func(it protocol.BotItem) bool {
-			if it.ID == current || it.Status != protocol.BotItemClosed {
-				return true
-			}
-			for seat := 0; seat <= len(it.Studio.Hires); seat++ {
-				if it.StudioEmployeeID(seat) == id {
-					return false
-				}
-			}
-			return true
-		})
-		slices.SortStableFunc(out, func(a, b protocol.BotItem) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-		return out[:min(len(out), workEarlier)]
+		return earlierEmployeeOrders(c.orders.Items(), id, c.row().Mission.ID, workEarlier)
 	}, nil).Get
 	return core.Show{When: func() bool { return len(list()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.Group{

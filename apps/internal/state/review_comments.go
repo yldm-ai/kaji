@@ -204,14 +204,21 @@ func (r *ReviewNotesState) PRTimeline() *protocol.PRTimeline {
 
 // Threads are the checkout's change request's review threads (tracked).
 func (r *ReviewNotesState) Threads() []protocol.PRThread {
+	if r.threads != nil {
+		return r.threads.Get()
+	}
 	return PRThreads(r.PRTimeline())
 }
 
 // UnresolvedThreads counts the checkout's change request's review threads still open (tracked).
 func (r *ReviewNotesState) UnresolvedThreads() int {
+	if r.unresolvedThreads != nil {
+		return r.unresolvedThreads.Get()
+	}
 	n := 0
-	for _, th := range r.Threads() {
-		if !th.IsResolved {
+	threads := r.Threads()
+	for i := range threads {
+		if !threads[i].IsResolved {
 			n++
 		}
 	}

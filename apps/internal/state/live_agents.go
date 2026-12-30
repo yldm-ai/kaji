@@ -14,6 +14,7 @@ type liveSessionsScratch struct {
 	wsFlags map[string]uint8
 	liveIdx map[string]int
 	at      map[string]int
+	wsOwner map[string]int
 }
 
 var liveSessionsScratchPool = sync.Pool{
@@ -22,6 +23,7 @@ var liveSessionsScratchPool = sync.Pool{
 			wsFlags: make(map[string]uint8, 32),
 			liveIdx: make(map[string]int, 128),
 			at:      make(map[string]int, 32),
+			wsOwner: make(map[string]int, 32),
 		}
 	},
 }
@@ -90,6 +92,9 @@ func liveSessionsOf(serverID string, workspaces []protocol.Workspace, sessions [
 		}
 		if len(at) > 0 {
 			clear(at)
+		}
+		if len(sc.wsOwner) > 0 {
+			clear(sc.wsOwner)
 		}
 		liveSessionsScratchPool.Put(sc)
 	}()
@@ -221,23 +226,79 @@ func liveSessionsOf(serverID string, workspaces []protocol.Workspace, sessions [
 			}
 		}
 	}
-	nameByWork(out, workspaces)
+	nameByWorkWith(out, workspaces, sc.wsOwner)
 	return out
 }
 
 // nameByWork gives each conversation the name it has in the app's own lists, its workspace's. Several of one workspace keep their titles, which tell them apart, and so does a session under one that asks.
 func nameByWork(list []liveSession, workspaces []protocol.Workspace) {
-	for i := range list {
-		a := &list[i]
-		if a.Asker.ID != a.ID && a.Kind.NeedsUser() || slices.ContainsFunc(list, func(b liveSession) bool { return b.ID != a.ID && b.WorkspaceID == a.WorkspaceID }) {
-			continue
+	if len(list) == 0 || len(workspaces) == 0 {
+		return
+	}
+	sc := liveSessionsScratchPool.Get().(*liveSessionsScratch)
+	defer func() {
+		if len(sc.wsOwner) > 0 {
+			clear(sc.wsOwner)
+		}
+		liveSessionsScratchPool.Put(sc)
+	}()
+	nameByWorkWith(list, workspaces, sc.wsOwner)
+}
+
+func nameByWorkWith(list []liveSession, workspaces []protocol.Workspace, wsOwner map[string]int) {
+	if len(list) == 0 || len(workspaces) == 0 {
+		return
+	}
+	if len(list) == 1 {
+		a := &list[0]
+		if a.Asker.ID != a.ID && a.Kind.NeedsUser() {
+			return
 		}
 		for j := range workspaces {
 			if w := &workspaces[j]; w.ID == a.WorkspaceID {
 				if t := strings.TrimSpace(WorkTitle(*w, a.Title)); t != "" {
 					a.Title = clipRunes(t, liveTitleRunes)
 				}
-				break
+				return
+			}
+		}
+		return
+	}
+	// Track the sole session index per workspace; -2 marks a workspace with multiple distinct sessions.
+	for i := range list {
+		wsID := list[i].WorkspaceID
+		if prev, seen := wsOwner[wsID]; !seen {
+			wsOwner[wsID] = i
+		} else if prev >= 0 && list[prev].ID != list[i].ID {
+			wsOwner[wsID] = -2
+		}
+	}
+	remaining := 0
+	for i := range list {
+		a := &list[i]
+		if owner := wsOwner[a.WorkspaceID]; owner != i {
+			continue
+		}
+		if a.Asker.ID != a.ID && a.Kind.NeedsUser() {
+			wsOwner[a.WorkspaceID] = -1
+			continue
+		}
+		remaining++
+	}
+	if remaining == 0 {
+		return
+	}
+	for j := range workspaces {
+		w := &workspaces[j]
+		if idx, ok := wsOwner[w.ID]; ok && idx >= 0 {
+			a := &list[idx]
+			if t := strings.TrimSpace(WorkTitle(*w, a.Title)); t != "" {
+				a.Title = clipRunes(t, liveTitleRunes)
+			}
+			wsOwner[w.ID] = -1
+			remaining--
+			if remaining == 0 {
+				return
 			}
 		}
 	}
@@ -389,13 +450,76 @@ func sameList(a, b []protocol.SessionSnapshot) bool {
 
 // sortLive orders conversations as sortRanked orders workspaces: by urgency, the longest waiting first, and among the working the latest started first.
 func sortLive(list []liveSession) {
-	slices.SortStableFunc(list, func(a, b liveSession) int {
-		if a.Kind != b.Kind {
-			return int(a.Kind) - int(b.Kind)
+	n := len(list)
+	if n <= 1 {
+		return
+	}
+	type liveSortKey struct {
+		idx  int
+		kind AttentionKind
+		sec  int64
+		nsec int32
+	}
+	var stackBuf [64]liveSortKey
+	var keys []liveSortKey
+	if n <= len(stackBuf) {
+		keys = stackBuf[:n]
+	} else {
+		keys = make([]liveSortKey, n)
+	}
+	for i := range list {
+		t := list[i].Since
+		keys[i] = liveSortKey{idx: i, kind: list[i].Kind, sec: t.Unix(), nsec: int32(t.Nanosecond())}
+	}
+	slices.SortStableFunc(keys, func(a, b liveSortKey) int {
+		if a.kind != b.kind {
+			return int(a.kind) - int(b.kind)
 		}
-		if a.Kind.NeedsUser() {
-			return a.Since.Compare(b.Since)
+		if a.kind.NeedsUser() {
+			if a.sec != b.sec {
+				if a.sec < b.sec {
+					return -1
+				}
+				return 1
+			}
+			if a.nsec != b.nsec {
+				if a.nsec < b.nsec {
+					return -1
+				}
+				return 1
+			}
+			return 0
 		}
-		return b.Since.Compare(a.Since)
+		if a.sec != b.sec {
+			if b.sec < a.sec {
+				return -1
+			}
+			return 1
+		}
+		if a.nsec != b.nsec {
+			if b.nsec < a.nsec {
+				return -1
+			}
+			return 1
+		}
+		return 0
 	})
+	for i := range keys {
+		if keys[i].idx < 0 || keys[i].idx == i {
+			keys[i].idx = -1
+			continue
+		}
+		tmp := list[i]
+		dst := i
+		for {
+			src := keys[dst].idx
+			keys[dst].idx = -1
+			if src == i {
+				list[dst] = tmp
+				break
+			}
+			list[dst] = list[src]
+			dst = src
+		}
+	}
 }

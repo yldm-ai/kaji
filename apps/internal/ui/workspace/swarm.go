@@ -96,14 +96,44 @@ func swarmStateRank(s string) int {
 
 // SwarmTasks are the tasks of a swarm as a reader looks for them: at work, waiting in the order they get their turn, done.
 func SwarmTasks(sw protocol.SwarmInfo) []protocol.SwarmTaskState {
-	out := slices.Clone(sw.Tasks)
-	slices.SortStableFunc(out, func(a, b protocol.SwarmTaskState) int {
-		c := cmp.Compare(swarmStateRank(a.State), swarmStateRank(b.State))
-		if c == 0 && a.State == protocol.SwarmStateWaiting {
-			c = cmp.Compare(b.Priority, a.Priority)
+	n := len(sw.Tasks)
+	if n == 0 {
+		return nil
+	}
+	if n == 1 {
+		return []protocol.SwarmTaskState{sw.Tasks[0]}
+	}
+	var nRun, nWait int
+	for i := range sw.Tasks {
+		switch sw.Tasks[i].State {
+		case protocol.SwarmStateWaiting:
+			nWait++
+		case protocol.SwarmStateDone:
+		default:
+			nRun++
 		}
-		return c
-	})
+	}
+	out := make([]protocol.SwarmTaskState, n)
+	pRun, pWait, pDone := 0, nRun, nRun+nWait
+	for i := range sw.Tasks {
+		t := sw.Tasks[i]
+		switch t.State {
+		case protocol.SwarmStateWaiting:
+			out[pWait] = t
+			pWait++
+		case protocol.SwarmStateDone:
+			out[pDone] = t
+			pDone++
+		default:
+			out[pRun] = t
+			pRun++
+		}
+	}
+	if nWait > 1 {
+		slices.SortStableFunc(out[nRun:nRun+nWait], func(a, b protocol.SwarmTaskState) int {
+			return cmp.Compare(b.Priority, a.Priority)
+		})
+	}
 	return out
 }
 

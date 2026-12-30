@@ -144,6 +144,10 @@ const (
 
 // groupOrders sorts missions into the sections. The order of a section follows when work was ordered, or accepted, and not its progress, so that a row does not move under a finger.
 func groupOrders(items []protocol.BotItem) (out [orderGroups][]protocol.BotItem) {
+	n := len(items)
+	if n == 0 {
+		return out
+	}
 	var replaced map[string]struct{}
 	for i := range items {
 		st := items[i].Studio
@@ -154,6 +158,14 @@ func groupOrders(items []protocol.BotItem) (out [orderGroups][]protocol.BotItem)
 			replaced[st.Previous] = struct{}{}
 		}
 	}
+	var groupBuf [256]uint8
+	var groups []uint8
+	if n <= len(groupBuf) {
+		groups = groupBuf[:n]
+	} else {
+		groups = make([]uint8, n)
+	}
+	var counts [orderGroups]int
 	for i := range items {
 		it := &items[i]
 		phase, group := it.Studio.Phase, ordersQueued
@@ -163,8 +175,12 @@ func groupOrders(items []protocol.BotItem) (out [orderGroups][]protocol.BotItem)
 		case it.Status == protocol.BotItemClosed, phase == "cancelled", phase == "returned":
 			group = ordersClosed
 		case phase == "stopped":
-			if _, ok := replaced[it.ID]; ok {
-				group = ordersClosed
+			if replaced != nil {
+				if _, ok := replaced[it.ID]; ok {
+					group = ordersClosed
+				} else {
+					group = ordersStopped
+				}
 			} else {
 				group = ordersStopped
 			}
@@ -175,14 +191,89 @@ func groupOrders(items []protocol.BotItem) (out [orderGroups][]protocol.BotItem)
 		case it.Status == protocol.BotItemInProgress:
 			group = ordersWorking
 		}
-		out[group] = append(out[group], *it)
+		groups[i] = uint8(group)
+		counts[group]++
 	}
-	slices.Reverse(out[ordersNeedYou])
-	slices.Reverse(out[ordersQueued])
-	for _, g := range []orderGroup{ordersAccepted, ordersClosed} {
-		if len(out[g]) > 1 {
-			slices.SortStableFunc(out[g], func(a, b protocol.BotItem) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	// Allocate one flat output slab carved across all non-empty buckets.
+	slab := make([]protocol.BotItem, n)
+	off := 0
+	for g := range orderGroups {
+		c := counts[g]
+		if c > 0 {
+			out[g] = slab[off : off+c : off+c]
+			off += c
 		}
+	}
+	type orderTimeKey struct {
+		idx  int
+		sec  int64
+		nsec int32
+	}
+	var sortBuf [256]orderTimeKey
+	nSort := counts[ordersAccepted] + counts[ordersClosed]
+	var sortSlab []orderTimeKey
+	if nSort <= len(sortBuf) {
+		sortSlab = sortBuf[:nSort]
+	} else {
+		sortSlab = make([]orderTimeKey, nSort)
+	}
+	accKeys := sortSlab[:0:counts[ordersAccepted]]
+	clsKeys := sortSlab[counts[ordersAccepted]:counts[ordersAccepted]:nSort]
+
+	// Fill ordersNeedYou and ordersQueued directly in reverse order to avoid post-pass slice reversal swaps.
+	posNeed := counts[ordersNeedYou]
+	posWork := 0
+	posStop := 0
+	posQueue := counts[ordersQueued]
+	for i := range items {
+		switch orderGroup(groups[i]) {
+		case ordersNeedYou:
+			posNeed--
+			out[ordersNeedYou][posNeed] = items[i]
+		case ordersWorking:
+			out[ordersWorking][posWork] = items[i]
+			posWork++
+		case ordersStopped:
+			out[ordersStopped][posStop] = items[i]
+			posStop++
+		case ordersQueued:
+			posQueue--
+			out[ordersQueued][posQueue] = items[i]
+		case ordersAccepted:
+			t := items[i].UpdatedAt
+			accKeys = append(accKeys, orderTimeKey{idx: i, sec: t.Unix(), nsec: int32(t.Nanosecond())})
+		case ordersClosed:
+			t := items[i].UpdatedAt
+			clsKeys = append(clsKeys, orderTimeKey{idx: i, sec: t.Unix(), nsec: int32(t.Nanosecond())})
+		}
+	}
+	sortDesc := func(keys []orderTimeKey, dst []protocol.BotItem) {
+		if len(keys) > 1 {
+			slices.SortStableFunc(keys, func(a, b orderTimeKey) int {
+				if a.sec != b.sec {
+					if b.sec < a.sec {
+						return -1
+					}
+					return 1
+				}
+				if a.nsec != b.nsec {
+					if b.nsec < a.nsec {
+						return -1
+					}
+					return 1
+				}
+				return 0
+			})
+		}
+		for i, k := range keys {
+			dst[i] = items[k.idx]
+		}
+	}
+	if len(accKeys) > 0 {
+		sortDesc(accKeys, out[ordersAccepted])
+	}
+	if len(clsKeys) > 0 {
+		sortDesc(clsKeys, out[ordersClosed])
 	}
 	return out
 }
