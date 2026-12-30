@@ -70,6 +70,8 @@ type GitHubTokens interface {
 	// FindAccess returns what the app may do in those of repos, named owner/repo, that belong to the installation of the first one with the app.
 	FindAccess(ctx context.Context, app protocol.CloudGitHubApp, repos []string) (GitHubAccess, error)
 	IssueToken(ctx context.Context, app protocol.CloudGitHubApp, access GitHubAccess) (GitHubToken, error)
+	// ReadToken issues a token that only reads the contents of repos, which belong to one owner.
+	ReadToken(ctx context.Context, app protocol.CloudGitHubApp, repos []string) (GitHubToken, error)
 	RevokeToken(ctx context.Context, token string) error
 }
 
@@ -359,6 +361,13 @@ func (m *Manager) equip(ctx context.Context, n *node, target sshtunnel.Target) {
 			notes = append(notes, "The node cannot "+cannot+": "+err.Error()+".")
 		}
 	}
+	if err := m.renewReads(ctx, n, target); err != nil {
+		m.o.Logger.Warn("cloud node without access to repositories to read", "node", m.record(n).Node.ID, "error", err)
+		n.accessRetry = time.Now().Add(accessRetry)
+		if lacks := n.unread(time.Now()); len(lacks) > 0 {
+			notes = append(notes, "The node cannot read "+strings.Join(lacks, ", ")+": "+err.Error()+".")
+		}
+	}
 	if len(notes) > 0 {
 		n.accessRetry = time.Now().Add(accessRetry)
 	}
@@ -603,6 +612,12 @@ func (m *Manager) endGitHubToken(ctx context.Context, n *node) {
 		}
 		n.gitHub = GitHubToken{}
 	}
+	for _, owner := range slices.Sorted(maps.Keys(n.reads)) {
+		if err := m.o.GitHubTokens.RevokeToken(ctx, n.reads[owner].Value); err != nil {
+			m.o.Logger.Warn("a GitHub token of a cloud node ends by itself", "node", rec.Node.ID, "at", n.reads[owner].ExpiresAt, "error", err)
+		}
+	}
+	n.reads, n.readFor, n.readSet = nil, "", ""
 	if rec.TokenRepos == "" {
 		return
 	}

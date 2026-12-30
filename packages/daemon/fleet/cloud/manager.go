@@ -195,6 +195,9 @@ type node struct {
 	gitHub      GitHubToken
 	gitHubFor   string
 	gitHubLacks []string
+	// reads has the token of each owner for the repositories of cloud_pool.read_repos, readFor lists these, and readSet those that Git on the node asks the tokens for.
+	reads            map[string]GitHubToken
+	readFor, readSet string
 	// gitHubChecked is when the permissions of the app were last looked at, and ownGitHub whether somebody signed in to GitHub on the node.
 	gitHubChecked time.Time
 	ownGitHub     bool

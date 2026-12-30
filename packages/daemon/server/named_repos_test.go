@@ -26,6 +26,10 @@ func (installedApp) Owners(context.Context, protocol.CloudGitHubApp) ([]string, 
 	return []string{"Guild"}, nil
 }
 
+func (installedApp) ReadToken(context.Context, protocol.CloudGitHubApp, []string) (cloud.GitHubToken, error) {
+	return cloud.GitHubToken{}, errors.New("not in this test")
+}
+
 func (installedApp) FindAccess(context.Context, protocol.CloudGitHubApp, []string) (cloud.GitHubAccess, error) {
 	return cloud.GitHubAccess{}, errors.New("no token here")
 }
