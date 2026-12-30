@@ -149,7 +149,17 @@ func matchesKnowledgeSummary(item protocol.KnowledgeSummary, q string) bool {
 
 // GetKnowledge fetches a full knowledge entry including its body by ID or by (Kind, Scope, ProjectID, Key).
 func (s *Store) GetKnowledge(req protocol.KnowledgeGetRequest) (protocol.KnowledgeEntry, bool, error) {
-	return queryKnowledgeEntry(s.roDB(), req.ID, req.Kind, req.Scope, req.ProjectID, req.Key, false)
+	entry, ok, err := queryKnowledgeEntry(s.roDB(), req.ID, req.Kind, req.Scope, req.ProjectID, req.Key, false)
+	if err != nil || ok || strings.TrimSpace(req.ID) != "" || strings.TrimSpace(req.Scope) != "" || strings.TrimSpace(req.ProjectID) == "" {
+		return entry, ok, err
+	}
+	// The index of a project's session also names the entries of the host and the global ones by their key.
+	for _, scope := range []string{protocol.KnowledgeScopeHost, protocol.KnowledgeScopeGlobal} {
+		if entry, ok, err = queryKnowledgeEntry(s.roDB(), "", req.Kind, scope, "", req.Key, false); err != nil || ok {
+			break
+		}
+	}
+	return entry, ok, err
 }
 
 type knowledgeRowQuerier interface {

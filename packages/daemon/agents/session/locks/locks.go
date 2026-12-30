@@ -256,7 +256,8 @@ func (t *Table) validateTTL(ttlSeconds int) error {
 	if ttlSeconds < 0 {
 		return errors.New("ttlSeconds must not be negative")
 	}
-	if ttlSeconds > 0 && time.Duration(ttlSeconds)*time.Second > t.deps.MaxLeaseTTL {
+	// Compared in seconds: a huge number would overflow a Duration and pass as a negative one.
+	if int64(ttlSeconds) > int64(t.deps.MaxLeaseTTL/time.Second) {
 		return fmt.Errorf("ttlSeconds exceeds maximum lease duration (%s)", t.deps.MaxLeaseTTL)
 	}
 	return nil
@@ -466,7 +467,7 @@ func (t *Table) acquire(key string, fresh lock, req protocol.SessionLockRequest)
 	return res, l.copy(), nil
 }
 
-// Renew extends the lease of a lock currently held by the session and resets its idle timer.
+// Renew extends the lease of a lock currently held by the session and resets its idle timer. Without a TTL the lease keeps its length, and a lock without a lease stays without one.
 func (t *Table) Renew(ctx context.Context, req protocol.SessionLockRequest) (protocol.SessionLockRenewResult, error) {
 	if req.SessionID == "" {
 		return protocol.SessionLockRenewResult{}, errors.New("locks belong to sessions: sessionId is required to renew a lock")
@@ -497,12 +498,11 @@ func (t *Table) Renew(ctx context.Context, req protocol.SessionLockRequest) (pro
 			if ttl <= 0 && l.Holder.LeaseSeconds > 0 {
 				ttl = time.Duration(l.Holder.LeaseSeconds) * time.Second
 			}
-			if ttl <= 0 {
-				ttl = t.deps.IdleLimit
+			if ttl > 0 {
+				exp := now.Add(ttl)
+				l.Holder.LeaseSeconds = int(ttl / time.Second)
+				l.Holder.ExpiresAt = &exp
 			}
-			exp := now.Add(ttl)
-			l.Holder.LeaseSeconds = int(ttl / time.Second)
-			l.Holder.ExpiresAt = &exp
 			l.idleSince = time.Time{}
 			if reason != "" {
 				l.Holder.Reason = reason
@@ -688,6 +688,9 @@ func (t *Table) sweep(now time.Time) {
 			t.promoteLocked(key, l)
 		case !known:
 			// Remote host temporarily unreachable; wait for reconnect or explicit TTL expiry.
+		case l.Holder.Untold && !t.draining:
+			// Its host was out of reach when the lock became its own.
+			t.grantedLocked(key, l)
 		case working(snap) || len(l.Queue) == 0:
 			l.idleSince = time.Time{}
 		case l.idleSince.IsZero():
@@ -883,12 +886,23 @@ func (t *Table) drain() {
 		}
 		t.mu.Unlock()
 		err := t.deliver(n)
+		later := false
+		if err != nil && n.granted != "" && !t.isLocalServer(n.serverID) {
+			// The host may be out of reach for a moment only: the session keeps its turn, and sweep tells it once the host answers.
+			_, active, known := t.sessionState(context.Background(), n.serverID, n.sessionID)
+			if later = !known; active {
+				err = t.deliver(n)
+			}
+		}
 		t.mu.Lock()
 		if err != nil {
 			t.deps.Logf("locks: tell %s about %s: %v", n.sessionID, n.name, err)
 		}
 		l := t.locks[n.granted]
 		if n.granted == "" || l == nil || !t.sameClaim(l.Holder, n.serverID, n.sessionID) {
+			continue
+		}
+		if later {
 			continue
 		}
 		if err != nil {

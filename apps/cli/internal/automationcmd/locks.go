@@ -186,10 +186,13 @@ func newLockRenewCmd() *cobra.Command {
 					renewed = []string{res.Lock.Name}
 				}
 				cmdutil.PrintOutputIDs(res, renewed, func() {
-					if res.Renewed {
-						fmt.Printf("Renewed %s (expires in %s)\n", res.Lock.Name, lockExpiryLabel(res.Lock.Holder))
-					} else {
+					switch {
+					case !res.Renewed:
 						fmt.Printf("You do not hold the lock on %s\n", res.Lock.Name)
+					case res.Lock.Holder.ExpiresAt == nil:
+						fmt.Printf("Renewed %s\n", res.Lock.Name)
+					default:
+						fmt.Printf("Renewed %s (expires in %s)\n", res.Lock.Name, lockExpiryLabel(res.Lock.Holder))
 					}
 				})
 				if !res.Renewed {

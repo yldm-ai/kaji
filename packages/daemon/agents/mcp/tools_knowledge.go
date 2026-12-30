@@ -121,19 +121,35 @@ func (s *Server) registerKnowledgeTools(c *catalog) {
 		} else if scope == protocol.KnowledgeScopeProject && projectID == "" && c.caller != "" {
 			projectID = s.callerProjectID(c.caller)
 		}
-		if err := authorizeMCPKnowledgeWrite(ctx, scope); err != nil {
+		p, _, err := c.livePrincipal()
+		if err != nil {
 			return nil, nil, err
+		}
+		if err := authorizeMCPKnowledgeWrite(p, scope); err != nil {
+			return nil, nil, err
+		}
+		if in.ID != "" {
+			if old, ok, err := s.st.GetKnowledge(protocol.KnowledgeGetRequest{ID: in.ID}); err != nil {
+				return nil, nil, err
+			} else if ok {
+				if err := authorizeMCPKnowledgeWrite(p, old.Scope); err != nil {
+					return nil, nil, err
+				}
+			}
 		}
 		if projectID != "" {
 			if _, ok, err := s.st.GetProject(projectID); err != nil || !ok {
 				return nil, nil, cmp.Or(err, fmt.Errorf("project %q not found", projectID))
 			}
 		}
-		title, summary, body := in.Title, in.Summary, in.Body
+		title, summary, body, tags := in.Title, in.Summary, in.Body, slices.Clone(in.Tags)
 		if c.caller != "" && s.sessions != nil {
 			title = s.sessions.RedactForSession(c.caller, title)
 			summary = s.sessions.RedactForSession(c.caller, summary)
 			body = s.sessions.RedactForSession(c.caller, body)
+			for i := range tags {
+				tags[i] = s.sessions.RedactForSession(c.caller, tags[i])
+			}
 		}
 		entry := protocol.KnowledgeEntry{
 			ID:        in.ID,
@@ -144,9 +160,9 @@ func (s *Server) registerKnowledgeTools(c *catalog) {
 			Title:     title,
 			Summary:   summary,
 			Body:      body,
-			Tags:      in.Tags,
+			Tags:      tags,
 		}
-		if p := PrincipalFrom(ctx); p != nil && p.ID != protocol.OwnerPrincipalID {
+		if p.ID != "" && p.ID != protocol.OwnerPrincipalID {
 			entry.AuthorID = p.ID
 			entry.Author = cmp.Or(p.Name, p.ID)
 		}
@@ -191,7 +207,11 @@ func (s *Server) registerKnowledgeTools(c *catalog) {
 			scope = existing.Scope
 		}
 		if scope != "" {
-			if err := authorizeMCPKnowledgeWrite(ctx, scope); err != nil {
+			p, _, err := c.livePrincipal()
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := authorizeMCPKnowledgeWrite(p, scope); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -239,9 +259,9 @@ func (s *Server) callerProjectID(sessionID string) string {
 	return ""
 }
 
-func authorizeMCPKnowledgeWrite(ctx context.Context, scope string) error {
-	p := PrincipalFrom(ctx)
-	if p == nil || p.ID == protocol.OwnerPrincipalID {
+// authorizeMCPKnowledgeWrite checks p, which is the zero value for the daemon's own sessions, as livePrincipal returns it.
+func authorizeMCPKnowledgeWrite(p protocol.AccessPrincipal, scope string) error {
+	if p.ID == "" || p.ID == protocol.OwnerPrincipalID {
 		return nil
 	}
 	if scope != protocol.KnowledgeScopeProject && !slices.Contains(p.Permissions, protocol.PermDaemonManage) {

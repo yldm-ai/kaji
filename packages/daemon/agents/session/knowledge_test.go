@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -36,6 +37,17 @@ func TestBuildKnowledgeIndexBlockBoundedAndLightweight(t *testing.T) {
 	}
 	if !strings.Contains(block, "more entries") {
 		t.Fatalf("expected overflow notice when truncated:\n%s", block)
+	}
+}
+
+// TestKnowledgeIndexCutsBetweenCharacters cuts the only line at every place of a character of three bytes.
+func TestKnowledgeIndexCutsBetweenCharacters(t *testing.T) {
+	entry := protocol.KnowledgeSummary{ID: "know-1", Kind: protocol.KnowledgeKindRule, Scope: protocol.KnowledgeScopeHost, Key: "k", Title: strings.Repeat("规", 200), Version: 1}
+	for limit := 500; limit < 503; limit++ {
+		block := buildKnowledgeIndexBlock([]protocol.KnowledgeSummary{entry}, limit)
+		if !utf8.ValidString(block) || !strings.Contains(block, "规…\n") || len(block) > limit {
+			t.Errorf("limit %d: %d bytes, %q", limit, len(block), block)
+		}
 	}
 }
 

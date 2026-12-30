@@ -153,3 +153,46 @@ func TestHubGlobalProjectAndDeviceLocksAcrossHosts(t *testing.T) {
 		t.Fatalf("worker must fail closed when hub is unreachable, got: %v", err)
 	}
 }
+
+// TestLockOfARemovedHost removes the computer of a lock's holder from the fleet: nobody is left there who could release it.
+func TestLockOfARemovedHost(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	control, a, b := newControlledHosts(t, ctx)
+	session := func(h *placedHost) string {
+		t.Helper()
+		snap, err := h.cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: h.project.Path, Config: protocol.SessionConfig{Provider: "demo"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snap.ID
+	}
+	sa, sb := session(a), session(b)
+	if res, err := a.cl.AcquireSessionLock(ctx, protocol.SessionLockRequest{SessionID: sa, Resource: "deploy"}); err != nil || !res.Acquired {
+		t.Fatalf("alpha acquire: %+v, %v", res, err)
+	}
+
+	// The control computer asks another one for a lock only while the two disagree about the role.
+	cli, _, err := control.conn.links.Client(b.ServerID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := cli.AcquireSessionLock(ctx, protocol.SessionLockRequest{ServerID: b.ServerID(), SessionID: sb, Resource: "deploy"}); err == nil {
+		t.Errorf("a computer that is not the control computer gave out a lock: %+v", res)
+	}
+
+	if _, _, known := control.remoteLockSessionState(ctx, a.ServerID(), sa); !known {
+		t.Fatal("the holder's computer does not answer")
+	}
+	host, ok := control.conn.links.Resolve(a.ServerID())
+	if !ok {
+		t.Fatal("the holder's computer is not in the fleet")
+	}
+	if err := control.store.DeleteConnectedHost(host.ID); err != nil {
+		t.Fatal(err)
+	}
+	control.conn.links.Sync()
+	if _, active, known := control.remoteLockSessionState(ctx, a.ServerID(), sa); active || !known {
+		t.Errorf("a session of a removed computer: active %v, known %v", active, known)
+	}
+}

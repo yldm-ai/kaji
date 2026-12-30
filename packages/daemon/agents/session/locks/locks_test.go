@@ -6,10 +6,12 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"math"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -462,4 +464,80 @@ func TestCrossHostCanonicalProjectLocks(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatalf("remote grant not delivered: %v", notices)
+}
+
+func TestRenewKeepsALockWithoutALease(t *testing.T) {
+	r := newRig("a")
+	tb := r.table(t)
+	acquire(t, tb, protocol.SessionLockRequest{SessionID: "a", Resource: "deploy"})
+	res, err := tb.Renew(t.Context(), protocol.SessionLockRequest{SessionID: "a", Resource: "deploy", Reason: "still at it"})
+	if err != nil || !res.Renewed || res.Lock.Holder.Reason != "still at it" {
+		t.Fatalf("renew: %+v, %v", res, err)
+	}
+	r.set("a", func(s *protocol.SessionSnapshot) { s.Status = protocol.SessionStatusRunning })
+	tb.sweep(time.Now().Add(time.Hour))
+	if got := holderOf(tb, "deploy"); got != "a" || res.Lock.Holder.ExpiresAt != nil {
+		t.Fatalf("a renewal took the lock from its working holder: holder %q, lease until %v", got, res.Lock.Holder.ExpiresAt)
+	}
+}
+
+func TestLeaseLongerThanTheLimit(t *testing.T) {
+	r := newRig("a")
+	tb := r.table(t)
+	for _, ttl := range []int{int(DefaultMaxLeaseTTL/time.Second) + 1, int(math.MaxInt64 / int64(time.Second) * 3 / 2)} {
+		if res, err := tb.Acquire(t.Context(), protocol.SessionLockRequest{SessionID: "a", Resource: "deploy", TTLSeconds: ttl}); err == nil {
+			t.Errorf("a lease of %d seconds was granted until %v", ttl, res.Lock.Holder.ExpiresAt)
+		}
+	}
+	if res := acquire(t, tb, protocol.SessionLockRequest{SessionID: "a", Resource: "deploy", TTLSeconds: int(DefaultMaxLeaseTTL / time.Second)}); !res.Acquired {
+		t.Fatalf("the longest lease: %+v", res)
+	}
+}
+
+// TestGrantWaitsForAHostOutOfReach lets the host of the next session drop out just as the lock becomes that session's own.
+func TestGrantWaitsForAHostOutOfReach(t *testing.T) {
+	r := newRig("a", "c")
+	tb := r.table(t)
+	var away atomic.Bool
+	tb.deps.LocalServerID = "control"
+	tb.deps.SessionRemote = func(_ context.Context, _, id string) (protocol.SessionSnapshot, bool, bool) {
+		return protocol.SessionSnapshot{ID: id, Status: protocol.SessionStatusIdle}, !away.Load(), !away.Load()
+	}
+	tb.deps.DeliverRemote = func(_ context.Context, _, id, event, name, _ string) error {
+		if away.Load() {
+			return errors.New("connected host is not online")
+		}
+		return tb.deps.Deliver(id, event, name, "")
+	}
+	acquire(t, tb, protocol.SessionLockRequest{SessionID: "a", Resource: "deploy"})
+	acquire(t, tb, protocol.SessionLockRequest{ServerID: "far", SessionID: "b", Resource: "deploy"})
+	acquire(t, tb, protocol.SessionLockRequest{SessionID: "c", Resource: "deploy"})
+	away.Store(true)
+	if _, err := tb.Release(t.Context(), protocol.SessionLockRequest{SessionID: "a", Resource: "deploy"}); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		tb.mu.Lock()
+		done := !tb.draining
+		tb.mu.Unlock()
+		if done {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the message is still being sent")
+		}
+	}
+	tb.sweep(time.Now())
+	if got := holderOf(tb, "deploy"); got != "b" {
+		t.Fatalf("the session lost its turn to %q while its host was out of reach", got)
+	}
+	away.Store(false)
+	tb.sweep(time.Now())
+	r.waitSent(t, "b lock-granted deploy")
+	// Told once, also by the checks that follow.
+	tb.sweep(time.Now())
+	r.waitSent(t, "b lock-granted deploy")
+	if name, waits := tb.WaitingFor("far", "b"); waits {
+		t.Errorf("the session still counts as waiting for %s", name)
+	}
 }

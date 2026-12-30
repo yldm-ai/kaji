@@ -73,7 +73,7 @@ func buildKnowledgeIndexBlock(entries []protocol.KnowledgeSummary, maxBytes int)
 				// Always include at least a truncated summary of the first entry if maxBytes is very small.
 				avail := maxBytes - b.Len() - len(footer) - overflowReserve
 				if avail > 16 && len(line) > avail {
-					line = line[:avail-2] + "…\n"
+					line = strings.ToValidUTF8(line[:avail-2], "") + "…\n"
 					b.WriteString(line)
 					included++
 				}
