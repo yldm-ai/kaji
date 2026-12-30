@@ -116,7 +116,7 @@ func readFrame(r io.Reader) (byte, []byte, error) {
 const workerExitGrace = 5 * time.Second
 
 // RunWorker runs a detached PTY owner process listening on opts.SocketPath.
-// The PTY and child shell survive parent daemon restarts until the shell exits or frameKill is received.
+// The PTY and child shell survive parent daemon restarts until the shell exits, frameKill is received, or no daemon can find the worker any more (workerFiles).
 func RunWorker(opts WorkerOptions) error {
 	if opts.SocketPath == "" {
 		return errors.New("socket path is required")
@@ -135,7 +135,12 @@ func RunWorker(opts WorkerOptions) error {
 		updateWorkerMeta(opts.MetaPath, func(meta *workerMeta) { meta.ShellPID = proc.PID })
 	}
 
-	ln, err := net.Listen("unix", opts.SocketPath)
+	// Opened before a daemon can connect, after which the home may go at any time.
+	files, filesErr := openWorkerFiles(opts.SocketPath, opts.MetaPath)
+	if filesErr == nil {
+		defer files.Close()
+	}
+	ln, err := listenWorker(opts.SocketPath)
 	if err != nil {
 		_ = proc.Kill()
 		_ = proc.RW.Close()
@@ -148,12 +153,6 @@ func RunWorker(opts WorkerOptions) error {
 			_ = os.Remove(opts.MetaPath)
 		}
 	}()
-	// Whoever connects types into the shell, and the folder may be /tmp.
-	if err := os.Chmod(opts.SocketPath, 0o600); err != nil {
-		_ = proc.Kill()
-		_ = proc.RW.Close()
-		return err
-	}
 
 	var (
 		mu         sync.Mutex
@@ -218,11 +217,13 @@ func RunWorker(opts WorkerOptions) error {
 		var codeBuf [4]byte
 		binary.BigEndian.PutUint32(codeBuf[:], uint32(code))
 		sendToConn(c, frameExit, codeBuf[:])
+		mu.Lock()
 		_ = ln.Close()
+		mu.Unlock()
 	}()
 
 	// Accept manager attach/re-attach connections over the Unix socket.
-	go func() {
+	accept := func(ln net.Listener) {
 		for {
 			conn, aerr := ln.Accept()
 			if aerr != nil {
@@ -305,7 +306,32 @@ func RunWorker(opts WorkerOptions) error {
 				}
 			}(conn)
 		}
-	}()
+	}
+	go accept(ln)
+
+	if filesErr == nil {
+		go files.watch(done, func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return activeConn != nil
+		}, func() {
+			mu.Lock()
+			defer mu.Unlock()
+			if exited {
+				return
+			}
+			// Its file is gone already, and closing it must not remove the next one.
+			ln.SetUnlinkOnClose(false)
+			_ = ln.Close()
+			if next, err := listenWorker(opts.SocketPath); err == nil {
+				ln = next
+				go accept(next)
+			}
+		}, func() {
+			_ = proc.Kill()
+			_ = proc.RW.Close()
+		})
+	}
 
 	<-done
 	return nil

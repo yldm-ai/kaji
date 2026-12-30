@@ -41,6 +41,9 @@ func TestPTYWorkerHelperProcess(t *testing.T) {
 	if os.Getenv("KAJI_PTY_TEST_DELAY") == "1" {
 		time.Sleep(3200 * time.Millisecond)
 	}
+	if d, err := time.ParseDuration(os.Getenv("KAJI_PTY_TEST_CHECK")); err == nil {
+		workerCheckInterval = d
+	}
 	if err := RunWorker(opts); err != nil {
 		os.Exit(1)
 	}
