@@ -588,6 +588,9 @@ type AppState struct {
 	BrowserDesignMode    *core.Signal[bool]
 	BrowserSelectedPicks *core.Signal[[]BrowserElementPick]
 
+	// automationNotices are the hosts of the automations that notifications told of, by the ID of the notification.
+	automationNotices map[string]string
+
 	// Attention, presence & notifications (see attention.go)
 	NotificationPrefsPref *core.Persisted[string] // JSON protocol.NotificationPreferences
 	NotificationSound     *core.Persisted[bool]

@@ -5,12 +5,14 @@ package state
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -230,4 +232,139 @@ func TestBackgroundHostBotsAndBoardStatus(t *testing.T) {
 		}
 		return false
 	})
+}
+
+// A daemon can be linked to a computer that the app has a session to as well. The list of that link is not read again, and must not take the notification of a session that still waits.
+func TestNoticeStaysForAComputerReachedTwoWays(t *testing.T) {
+	app, s := startNoticeApp(t, 0, false)
+	waiting := protocol.SessionSnapshot{ID: "a", WorkspaceID: "w", AttentionRequired: true, AttentionReason: protocol.AttentionPermission}
+	direct := RemoteHost{ID: "build", Name: "Build", ServerID: "srv-build", Sessions: []protocol.SessionSnapshot{waiting}}
+	link := RemoteHost{ID: "link", Name: "Build", ServerID: "srv-build", Hub: true, Sessions: []protocol.SessionSnapshot{{ID: "a", WorkspaceID: "w"}}}
+	s.RemoteSessions.Set(map[string]RemoteHost{"build": direct, "link": link})
+	app.Settle()
+	s.handleSessionAttentionOn("build", attention("a", protocol.AttentionPermission))
+	app.Settle()
+	direct.Workspaces = []protocol.Workspace{{ID: "w", Title: "Release"}}
+	s.RemoteSessions.Set(map[string]RemoteHost{"build": direct, "link": link})
+	app.Settle()
+	if ids := noticeIDs(app.Notifications); !slices.Equal(ids, []string{"session:a"}) {
+		t.Fatalf("while the session waits, the notifications are %v", ids)
+	}
+	waiting.AttentionRequired = false
+	direct.Sessions = []protocol.SessionSnapshot{waiting}
+	s.RemoteSessions.Set(map[string]RemoteHost{"build": direct, "link": link})
+	app.Settle()
+	if ids := noticeIDs(app.Notifications); len(ids) != 0 {
+		t.Fatalf("once it was answered, the notifications are %v", ids)
+	}
+}
+
+// startTwoComputers runs the app on one daemon with a session to another, "build", and returns their owners.
+func startTwoComputers(t *testing.T) (s *AppState, app *nsgotest.App, here, build *client.Client) {
+	t.Helper()
+	activeDaemon, here := startPairingDaemon(t)
+	buildDaemon, build := startPairingDaemon(t)
+	s, app = startDesktopMultiHost(t, activeDaemon.WSURL(), HostEntry{ID: "build", Name: "BuildBox", URL: buildDaemon.WSURL()})
+	app.WaitUntil(20*time.Second, func() bool {
+		return s.ConnStatus.GetUntracked() == "connected" && s.answers("build")
+	})
+	return s, app, here, build
+}
+
+// The session goes on waiting when the user looks at another computer, and so does its notification.
+func TestNoticeStaysWhenTheUserGoesToAnotherComputer(t *testing.T) {
+	app, s := startNoticeApp(t, 0, false)
+	s.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "w", AttentionRequired: true, AttentionReason: protocol.AttentionPermission}})
+	app.Settle()
+	s.handleSessionAttention(attention("a", protocol.AttentionPermission))
+	app.Settle()
+	s.Scope.Batch(func() {
+		left := RemoteHost{ID: "here", Name: "Here", ServerID: "srv-here", Sessions: s.Sessions.GetUntracked()}
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "b", WorkspaceID: "v"}})
+		s.RemoteSessions.Set(map[string]RemoteHost{"here": left})
+	})
+	app.Settle()
+	if ids := noticeIDs(app.Notifications); !slices.Equal(ids, []string{"session:a"}) {
+		t.Fatalf("on the other computer the notifications are %v", ids)
+	}
+	s.RemoteSessions.Set(map[string]RemoteHost{"here": {ID: "here", Name: "Here", ServerID: "srv-here", Sessions: []protocol.SessionSnapshot{{ID: "a", WorkspaceID: "w"}}}})
+	app.Settle()
+	if ids := noticeIDs(app.Notifications); len(ids) != 0 {
+		t.Fatalf("once it was answered there, the notifications are %v", ids)
+	}
+}
+
+// A schedule that failed on another computer is looked for there.
+func TestAutomationNoticeOpensItsComputer(t *testing.T) {
+	s, app, _, _ := startTwoComputers(t)
+	app.Post(func() {
+		s.handleAutomationAttentionOn("build", protocol.AutomationAttentionEvent{Kind: protocol.AutomationSchedule, ID: "nightly", Name: "Nightly", Reason: protocol.AttentionError, ShouldNotify: true})
+	})
+	opened := false
+	app.Post(func() {
+		s.OpenNotificationTarget(protocol.AutomationNotificationID(protocol.AutomationSchedule, "nightly"), func() { opened = true })
+	})
+	app.WaitUntil(20*time.Second, func() bool { return opened })
+	if host, nav := s.ActiveHostID.GetUntracked(), s.ActiveNav.GetUntracked(); host != "build" || nav != NavAutomations {
+		t.Fatalf("the notification opened %q on %q", nav, host)
+	}
+}
+
+// The app may be started by a press on the notification of a terminal, before the computer of the terminal has answered.
+func TestPressedTerminalWaitsForItsComputer(t *testing.T) {
+	s, app, _, _ := startTwoComputers(t)
+	app.Post(func() { s.WatchPendingSessionLinks(s.Scope) })
+	app.Post(func() {
+		// Nothing listens there, so that the test says when the computer answers.
+		s.Hosts.Set(append(slices.Clone(s.Hosts.GetUntracked()), HostEntry{ID: "late", Name: "Late", URL: "ws://127.0.0.1:1"}))
+		s.SyncBackgroundHosts()
+	})
+	lists := 0
+	app.Post(func() {
+		lists = s.sessionLists
+		s.OpenNotificationTarget(protocol.TerminalNotificationID("w-late", "t"), func() {})
+	})
+	app.WaitUntil(20*time.Second, func() bool { return s.sessionLists > lists })
+	// Any news of a computer looks for the terminal again.
+	app.Post(func() { s.upsertRemoteWorkspace("build", protocol.Workspace{ID: "other", Title: "Other"}) })
+	app.Settle()
+	if s.Lifecycle.pressed.GetUntracked() == nil {
+		t.Fatal("the press was given up before the computer had answered")
+	}
+	app.Post(func() {
+		next := cloneRemoteHosts(s.RemoteSessions.GetUntracked())
+		next["late"] = RemoteHost{ID: "late", Name: "Late", ServerID: "srv-late", Workspaces: []protocol.Workspace{{ID: "w-late"}}}
+		s.RemoteSessions.Set(next)
+	})
+	app.WaitUntil(20*time.Second, func() bool { return s.ActiveHostID.GetUntracked() == "late" })
+}
+
+// A move that the computer refuses takes back what it did, and nothing that came after it.
+func TestFailedMoveKeepsANewerOne(t *testing.T) {
+	s, app, _, _ := startTwoComputers(t)
+	column := func(id string) protocol.WorkspaceBoardStatus {
+		for _, w := range s.RemoteSessions.GetUntracked()["build"].Workspaces {
+			if w.ID == id {
+				return w.BoardStatus
+			}
+		}
+		return ""
+	}
+	put := func(id string, status protocol.WorkspaceBoardStatus) {
+		s.upsertRemoteWorkspace("build", protocol.Workspace{ID: id, Title: id, BoardStatus: status, Sequence: 1})
+	}
+	app.Post(func() {
+		put("moved", protocol.BoardTodo)
+		put("left", protocol.BoardTodo)
+		s.SetHostWorkspaceBoardStatus("build", "moved", protocol.BoardInReview)
+		s.SetHostWorkspaceBoardStatus("build", "left", protocol.BoardInReview)
+		put("moved", protocol.BoardDone)
+	})
+	app.WaitUntil(20*time.Second, func() bool { return column("left") == protocol.BoardTodo })
+	app.WaitUntil(20*time.Second, func() bool { return column("moved") != protocol.BoardInReview })
+	time.Sleep(500 * time.Millisecond)
+	app.Settle()
+	if got := column("moved"); got != protocol.BoardDone {
+		t.Fatalf("the refused move put the workspace into %q", got)
+	}
 }

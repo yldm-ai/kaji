@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -247,6 +248,31 @@ func TestVisibleRemoteHostsPrefersSessions(t *testing.T) {
 	hosts["hub-studio"] = link
 	if shown := visibleRemoteHosts(hosts, "srv-me"); len(shown) != 2 || shown[1].ID != "studio" {
 		t.Fatalf("a host that is out of reach shows once: %+v", shown)
+	}
+}
+
+// A computer that was saved by its address and by pairing is one computer, whose sessions and usage count once.
+func TestComputerSavedTwiceShowsOnce(t *testing.T) {
+	hosts := map[string]RemoteHost{
+		"host-lan":  {ID: "host-lan", Name: "Studio", ServerID: "srv-studio"},
+		"studio":    {ID: "studio", Name: "Studio", ServerID: "srv-studio"},
+		"new":       {ID: "new", Name: "New"},
+		"other-new": {ID: "other-new", Name: "Other"},
+	}
+	shown := func() (ids []string) {
+		for _, h := range visibleRemoteHosts(hosts, "srv-me") {
+			ids = append(ids, h.ID)
+		}
+		return ids
+	}
+	if ids := shown(); !slices.Equal(ids, []string{"new", "other-new", "host-lan"}) {
+		t.Fatalf("saved twice, it shows as %v", ids)
+	}
+	lan := hosts["host-lan"]
+	lan.Status = RemoteOffline
+	hosts["host-lan"] = lan
+	if ids := shown(); !slices.Equal(ids, []string{"new", "other-new", "studio"}) {
+		t.Fatalf("with one way out of reach it shows as %v", ids)
 	}
 }
 

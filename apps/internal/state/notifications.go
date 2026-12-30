@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -128,7 +129,8 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 					if prev.gen == gen {
 						continue
 					}
-					if prev.kind != "" {
+					// The app may have gone to another computer, and the session goes on waiting on this one.
+					if prev.kind != "" && !s.waitsElsewhere(id) {
 						retired = append(retired, protocol.SessionNotificationID(id))
 					}
 					delete(liveSessions, id)
@@ -164,7 +166,8 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 	// Retire notifications for background/remote hosts when their sessions clear attention.
 	liveRemote := make(map[string]string)
 	cx.Effect(func() {
-		remotes := s.RemoteSessions.Get()
+		// The way to a computer that does not show keeps an old list, which says nothing about what waits now.
+		remotes := s.RemoteHosts()
 		cx.Untrack(func() {
 			next := make(map[string]string)
 			var retired []string
@@ -178,10 +181,7 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 					if was := liveRemote[a.ID]; was != "" && was != kind {
 						retired = append(retired, protocol.SessionNotificationID(a.ID))
 					}
-					// Keep the strongest attention if the same session appears via both direct and hub entries.
-					if prev, ok := next[a.ID]; !ok || (prev == "" && kind != "") {
-						next[a.ID] = kind
-					}
+					next[a.ID] = kind
 				}
 			}
 			for id, was := range liveRemote {
@@ -204,6 +204,12 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 			}
 		})
 	})
+}
+
+// waitsElsewhere reports whether session id waits for the user on a computer besides the active one.
+func (s *AppState) waitsElsewhere(id string) bool {
+	h, ok := s.remoteHostOf(id)
+	return ok && slices.ContainsFunc(h.Sessions, func(a protocol.SessionSnapshot) bool { return a.ID == id && a.AttentionRequired && !a.Archived })
 }
 
 // initBadge keeps the count on the app's icon (the Dock's on macOS) at the number of workspaces and terminals that wait on the user to act and of workflow runs that wait for an approval (HomeState.WaitingCount), setting it only when the number changes.
