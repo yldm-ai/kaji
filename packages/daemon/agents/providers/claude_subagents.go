@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/yldm-ai/kaji/packages/daemon/agents/frontmatter"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
@@ -90,7 +92,10 @@ func scanClaudeSubagents(dir, plugin string, read func(file string) ([]byte, err
 		if err != nil {
 			return nil
 		}
-		fields, _, _ := frontmatter.Fields(content)
+		fields, _, err := frontmatter.Fields(content)
+		if plugin == "" {
+			tellSubagentFault(filepath.Join(dir, filepath.FromSlash(p)), err)
+		}
 		name, description := fields["name"], fields["description"]
 		if plugin != "" {
 			parts := []string{plugin}
@@ -109,6 +114,20 @@ func scanClaudeSubagents(dir, plugin string, read func(file string) ([]byte, err
 	})
 	slices.SortStableFunc(out, func(a, b protocol.SubagentDefinition) int { return strings.Compare(a.Name, b.Name) })
 	return out
+}
+
+// subagentFaults are the files of subagents whose header does not parse, with what the log says of each.
+var subagentFaults sync.Map
+
+// tellSubagentFault logs that the header of file does not parse, once for each fault, as the subagents are listed again and again.
+func tellSubagentFault(file string, err error) {
+	if err == nil {
+		subagentFaults.Delete(file)
+		return
+	}
+	if told, _ := subagentFaults.Swap(file, err.Error()); told != err.Error() {
+		slog.Warn("a subagent is left out, as the header of its file does not parse", "file", file, "error", err)
+	}
 }
 
 type claudePlugin struct{ name, dir string }

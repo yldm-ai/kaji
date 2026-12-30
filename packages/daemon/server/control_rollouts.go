@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,8 +36,6 @@ const (
 	rolloutQueueSize = 1024
 )
 
-var errNoComparison = errors.New("GitHub could not compare the versions a moment ago")
-
 // controlRollouts follows versions of Kaji to the hosts of a control center. A host gets one from `kaji rollout`, by updating itself, with the desktop app or by hand, and only the first reports it. So the center also looks at the version each host runs, and asks GitHub what is in it: a higher number does not say that a version has all that a lower one had.
 type controlRollouts struct {
 	c    *controlCenter
@@ -59,8 +59,14 @@ type controlRollouts struct {
 	release   seenVersion
 	nextCheck time.Time
 	ranges    map[string]commitRange
-	// unknown holds until when a comparison that failed is not asked for again.
-	unknown map[string]time.Time
+	// unknown holds the comparisons that failed.
+	unknown map[string]failedComparison
+}
+
+// failedComparison is why GitHub did not compare two versions, and until when it is not asked again.
+type failedComparison struct {
+	until time.Time
+	err   error
 }
 
 // rolloutState is what the center remembers across restarts, which rollouts cause.
@@ -106,7 +112,7 @@ type rolloutHostView struct {
 func newControlRollouts(c *controlCenter) *controlRollouts {
 	t := &controlRollouts{
 		c: c, file: filepath.Join(c.d.cfgMgr.HomeDir(), "control-rollouts.json"), wake: make(chan struct{}, 1), settle: rolloutSettle,
-		changed: map[string]seenVersion{}, ranges: map[string]commitRange{}, unknown: map[string]time.Time{},
+		changed: map[string]seenVersion{}, ranges: map[string]commitRange{}, unknown: map[string]failedComparison{},
 	}
 	t.compare = t.compareCommits
 	if BuildChannel() == ChannelRelease {
@@ -219,7 +225,7 @@ func (t *controlRollouts) heard(ctx context.Context, hosts []rolloutHostView, h 
 	r := *h.ev.Rollout
 	if r.Version != "" && r.Commit != "" {
 		if len(t.state.Commits) >= rolloutKeepOnes {
-			clear(t.state.Commits)
+			t.forgetCommits(hosts)
 		}
 		t.state.Commits[r.Version] = r.Commit
 	}
@@ -448,14 +454,14 @@ func (t *controlRollouts) place(ctx context.Context, r protocol.HookRollout, hos
 func (t *controlRollouts) placeHost(ctx context.Context, r protocol.HookRollout, h rolloutHostView, n protocol.RolloutHost, known bool) protocol.RolloutHost {
 	version := cmp.Or(t.state.Versions[h.serverID], h.version)
 	out := protocol.RolloutHost{ServerID: h.serverID, Name: h.name, Version: version, Offline: !h.online}
-	has, sure := t.has(ctx, r, version)
+	has, err := t.has(ctx, r, version)
 	switch {
 	case has:
 		out.State = protocol.RolloutHostLive
 	case known && (n.State == protocol.RolloutHostWaiting || n.State == protocol.RolloutHostSkipped || n.State == protocol.RolloutHostFailed):
 		out.State, out.Reason, out.RolledBack = n.State, n.Reason, n.RolledBack
-	case !sure:
-		out.State, out.Reason = protocol.RolloutHostUnknown, "what its version includes could not be found out"
+	case err != nil:
+		out.State, out.Reason = protocol.RolloutHostUnknown, fmt.Sprintf("what its version includes could not be found out: %v", err)
 	case !h.online:
 		out.State, out.Reason = protocol.RolloutHostWaiting, "it is offline"
 	default:
@@ -464,17 +470,31 @@ func (t *controlRollouts) placeHost(ctx context.Context, r protocol.HookRollout,
 	return out
 }
 
-// has reports whether version includes the commit of r, and whether that is known.
-func (t *controlRollouts) has(ctx context.Context, r protocol.HookRollout, version string) (has, sure bool) {
+// forgetCommits drops the commits of the versions that no host runs, which nobody would tell again.
+func (t *controlRollouts) forgetCommits(hosts []rolloutHostView) {
+	needed := map[string]bool{}
+	for _, versions := range []map[string]string{t.state.Versions, t.state.Failed} {
+		for _, v := range versions {
+			needed[v] = true
+		}
+	}
+	for _, h := range hosts {
+		needed[h.version] = true
+	}
+	maps.DeleteFunc(t.state.Commits, func(version, _ string) bool { return !needed[version] })
+}
+
+// has reports whether version includes the commit of r. The error says why that is not known.
+func (t *controlRollouts) has(ctx context.Context, r protocol.HookRollout, version string) (bool, error) {
 	if version == "" {
-		return false, false
+		return false, errors.New("its version is not known")
 	}
 	if version == r.Version {
-		return true, true
+		return true, nil
 	}
 	base := cmp.Or(r.Commit, t.ref(r.Version))
 	diff, err := t.between(ctx, r.Repository, base, t.ref(version))
-	return err == nil && !diff.behind, err == nil
+	return err == nil && !diff.behind, err
 }
 
 // ref names the commit of version for GitHub, or is empty when nobody said what a development build was built from.
@@ -487,7 +507,10 @@ func (t *controlRollouts) ref(version string) string {
 
 // between returns what head has and base has not. Commits do not change, so each answer is kept.
 func (t *controlRollouts) between(ctx context.Context, repo, base, head string) (commitRange, error) {
-	if repo == "" || base == "" || head == "" {
+	if repo == "" {
+		return commitRange{}, errors.New("the rollout names no repository on GitHub")
+	}
+	if base == "" || head == "" {
 		return commitRange{}, errors.New("the commit of the version is not known")
 	}
 	if base == head {
@@ -497,15 +520,15 @@ func (t *controlRollouts) between(ctx context.Context, repo, base, head string) 
 	if r, ok := t.ranges[key]; ok {
 		return r, nil
 	}
-	if time.Now().Before(t.unknown[key]) {
-		return commitRange{}, errNoComparison
+	if failed := t.unknown[key]; time.Now().Before(failed.until) {
+		return commitRange{}, failed.err
 	}
 	ctx, cancel := context.WithTimeout(ctx, gitHubTimeout)
 	defer cancel()
 	r, err := t.compare(ctx, repo, base, head)
 	if err != nil {
 		// The tag of a release that is still being uploaded comes later.
-		t.unknown[key] = time.Now().Add(rolloutAskAgain)
+		t.unknown[key] = failedComparison{until: time.Now().Add(rolloutAskAgain), err: err}
 		return r, err
 	}
 	delete(t.unknown, key)

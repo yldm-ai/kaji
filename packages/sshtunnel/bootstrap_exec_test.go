@@ -188,14 +188,14 @@ case "$*" in
   "version --json") echo "{\"version\":\"$version\"}" ;;
   "daemon status --json")
     [ -f "$HOME/running" ] || exit 1
-    echo "{\"process\":{\"running\":true,\"healthy\":true},\"rpc\":{\"version\":\"$(cat "$HOME/running")\",\"listenAddr\":\"$(cat "$HOME/listen" 2>/dev/null)\",\"runningSessions\":1}}" ;;
+    echo "{\"process\":{\"running\":true,\"healthy\":true$(cat "$HOME/web" 2>/dev/null)},\"rpc\":{\"version\":\"$(cat "$HOME/running")\",\"listenAddr\":\"$(cat "$HOME/listen" 2>/dev/null)\",\"runningSessions\":1}}" ;;
   "daemon config get listen_addr --json") cat "$HOME/config-listen" 2>/dev/null ;;
   "daemon busy --json") echo '{"busy":false,"detachedTurns":1}' ;;
   "daemon stop"*)
     case "$*" in *--when-idle*) [ ! -f "$HOME/busy" ] || { echo "Error: the daemon is busy: script dev" >&2; exit 1; } ;; esac
     rm -f "$HOME/running" ;;
   "daemon service install"* | "daemon start"*)
-    echo "$version $*" >> "$HOME/starts"
+    echo "$version $*${KAJI_WEB_UI_ENABLED:+ web=$KAJI_WEB_UI_ENABLED}${KAJI_WEB_UI_DIR:+ dir=$KAJI_WEB_UI_DIR}" >> "$HOME/starts"
     [ "$version" != 0.9.1 ] || { echo "Error: no start" >&2; exit 1; }
     echo "$version" > "$HOME/running" ;;
 esac
@@ -244,6 +244,60 @@ func TestBootstrapUpdatesADaemonWithDetachedTurns(t *testing.T) {
 	}
 	check("update once it ended", update("0.9.2", "0.9.0"), "", "0.9.2", "0.9.2")
 	check("another version meanwhile", update("0.9.3", "0.9.0"), ErrNotManaged, "0.9.2", "0.9.2")
+}
+
+// TestBootstrapKeepsTheWebApp updates a daemon that serves the web app because of a flag, which config.yaml knows nothing of.
+func TestBootstrapKeepsTheWebApp(t *testing.T) {
+	for _, c := range []struct {
+		name, web, version string
+		service            bool
+		want               []string
+	}{
+		{name: "--web-ui", web: `,"webUI":true,"webUIDir":""`, version: "0.9.2", want: []string{"0.9.2 daemon start web=true"}},
+		{name: "--web-ui-dir", web: `,"webUI":false,"webUIDir":"/srv/my web"`, version: "0.9.2", want: []string{"0.9.2 daemon start dir=/srv/my web"}},
+		{name: "the way back", web: `,"webUI":true`, version: "0.9.1", want: []string{"0.9.1 daemon start web=true", "0.9.0 daemon start web=true"}},
+		{name: "neither", version: "0.9.2", want: []string{"0.9.2 daemon start"}},
+		{name: "a service", web: `,"webUI":true`, version: "0.9.2", service: true, want: []string{"0.9.2 daemon service install"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home, _ := setupFakeSSH(t)
+			t.Setenv("KAJI_WEB_UI_ENABLED", "")
+			t.Setenv("KAJI_WEB_UI_DIR", "")
+			before := filepath.Join(home, ".kaji", "server", "0.9.0", "kaji")
+			for _, dir := range []string{filepath.Dir(before), filepath.Join(home, ".kaji", "bin")} {
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			build := filepath.Join(t.TempDir(), "kaji")
+			for path, text := range map[string]string{
+				before: versionedKaji("0.9.0"), build: versionedKaji(c.version),
+				filepath.Join(home, "running"): "0.9.0", filepath.Join(home, "listen"): "127.0.0.1:6767",
+				filepath.Join(home, "config-listen"): `{"path":"listen_addr","set":true,"value":"127.0.0.1:6767"}`,
+				filepath.Join(home, "web"):           c.web,
+			} {
+				if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Symlink(before, filepath.Join(home, ".kaji", "bin", "kaji")); err != nil {
+				t.Fatal(err)
+			}
+			local, err := LocalCLI(build, c.version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if _, err := Bootstrap(ctx, BootstrapOptions{Target: Target{Host: "build-box"}, Version: c.version, Service: c.service, Local: local}, func(BootstrapEvent) {}); (err != nil) != (c.version == "0.9.1") {
+				t.Fatal(err)
+			}
+			got, _ := os.ReadFile(filepath.Join(home, "starts"))
+			if want := strings.Join(c.want, "\n") + "\n"; string(got) != want {
+				t.Errorf("started with\n%swant\n%s", got, want)
+			}
+		})
+	}
 }
 
 // TestBootstrapKeepsTheAddress updates a daemon that listens on every address, to a version that starts and to one that does not, so that the version before comes back.
