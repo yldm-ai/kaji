@@ -257,12 +257,12 @@ From the merge to every host, the control center says how far a version of Kaji 
 | Event | Sent when |
 | --- | --- |
 | `rollout.build_started`, `rollout.build_failed` | `kaji rollout` starts to build what was merged, or that fails, with the `error` |
-| `release.published` | the version is out as an official release, whoever published it |
+| `release.published` | the version was promoted from canary to release, whoever did it; a canary does not send it |
 | `rollout.host_rolled` | a host runs another version, whether a rollout, its own update, the desktop app or a person brought it; `host` has the `version` and the `previousVersion` |
 | `rollout.host_failed` | a host could not update itself, or went back to the version before (`host.rolledBack`), with the `error` |
 | `rollout.waiting` | some hosts are busy or out of reach and get the version later |
 | `rollout.done` | every host that takes builds from the rollout has the version |
-| `rollout.failed` | a host failed or went back, with the `error`; the hosts after it keep their version |
+| `rollout.failed` | a canary did not pass on its cloud computer, so nothing was released, or a host failed or went back, with the `error`; the hosts after it keep their version |
 
 `rollout` has a `summary` in plain sentences, the `version`, the `commit`, the `pullRequests` it brings, and `hosts` with the `state` of each: `live`, `behind`, `waiting`, `skipped`, `failed` or `unknown`. **`liveEverywhere` is true once each of them has these pull requests.** A higher number does not prove that, since a release can be built from an older commit. The control center therefore compares the commits at GitHub, for which it needs to be [signed in](#pull-requests), and names what a host lost in `lostPullRequests`.
 

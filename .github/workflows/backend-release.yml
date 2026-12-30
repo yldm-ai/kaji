@@ -1,4 +1,6 @@
 name: Publish desktop release
+# Publishes a canary. `kaji rollout promote <version>` tries it on a new cloud host and makes it the release.
+#
 # release-on-main.yml, which is started by hand, tags main and starts this workflow on the tag. A pushed tag does not start it, so a GitHub release made by hand stays as it is. For a tag that exists: `gh workflow run backend-release.yml --ref <tag>`.
 #
 # The repository variable KAJI_DESKTOP_TARGETS lists the desktop apps a release builds. It is macos_arm64,linux_x64,linux_arm64, all at once, see .github/scripts/carry-desktop.sh. Without it a release builds only the commands for macOS and Linux and carries over the desktop files of the release before it.
@@ -8,7 +10,7 @@ on:
 permissions:
   contents: read
 
-# One release at a time, so an older one never finishes last and becomes the latest. A waiting release gives way to a newer one, which contains it.
+# One release at a time, so the versions come out in order. A waiting release gives way to a newer one, which contains it.
 concurrency:
   group: desktop-release
   cancel-in-progress: false
@@ -199,14 +201,9 @@ jobs:
             esac
             if [[ -f "$file" ]]; then assets+=("$file"); fi
           done
-          # An older release that is started again must not take the place of a newer one, which daemons and apps already update to.
-          latest=true
-          current=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft or .prerelease | not) | .tag_name | select(test("^v[0-9]"))' | sort -V | tail -1)
-          if [[ "$(printf '%s\n%s\n' "$current" "$GITHUB_REF_NAME" | sort -V | tail -1)" != "$GITHUB_REF_NAME" ]]; then
-            echo "::warning::$current is newer, so $GITHUB_REF_NAME is not published as the latest release."
-            latest=false
-          fi
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME · $(date -u +%F)" --verify-tag "--latest=$latest" --generate-notes ${notes[@]+"${notes[@]}"} "${assets[@]}"
+          # Every version is a canary first. No updater, installer or website takes a prerelease, and only an acceptance on a new cloud host makes it the release.
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME · $(date -u +%F)" --verify-tag --prerelease --latest=false --generate-notes ${notes[@]+"${notes[@]}"} "${assets[@]}"
+          echo "$GITHUB_REF_NAME is out as a canary. Try it on a new cloud host and make it the release: \`kaji rollout promote ${GITHUB_REF_NAME#v}\`" >> "$GITHUB_STEP_SUMMARY"
       - name: Remove the signing keychain and the notary key
         if: always() && steps.macos.outputs.keychain != ''
         env:

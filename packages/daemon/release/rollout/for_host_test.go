@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
-// A host gets the build that a rollout made here, because the release of a version comes after the nodes or never.
+// A host gets the build that a rollout made here, because it may be one that nobody can download.
 func TestForHostTakesTheBuildOfARollout(t *testing.T) {
 	const version = "0.2.0.1-dev.1"
 	home, linux := t.TempDir(), sshtunnel.Platform{OS: "linux", Arch: "amd64"}

@@ -33,7 +33,7 @@ type Target interface {
 	Prune(ctx context.Context, b Build) error
 }
 
-// Promoter is a Target for everybody else. The nodes receive the build from this computer over SSH, and it is only uploaded and offered after it worked on them.
+// Promoter is a Target for everybody else, with the two release channels: Upload publishes a build as a canary, and Promote makes it a release once it was accepted (see Runner.release). Only then do the nodes get it.
 type Promoter interface {
 	// Complete adds to b what everybody else needs and no node does. It leaves b as it is.
 	Complete(ctx context.Context, b Build) (Build, error)

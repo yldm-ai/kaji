@@ -285,7 +285,7 @@ func newerRelease(version, newest string) bool {
 	return backendrelease.Version("v"+version) != "" && (newest == "" || backendrelease.Newer(version, newest))
 }
 
-// releaseVersion returns the version to release commit as, by the rules of the release workflow. That one counts from the tags at GitHub, which come after the nodes and leave versions out, so a number that a node was offered here is used up as well.
+// releaseVersion returns the version to release commit as, by the rules of the release workflow. That one counts from the tags at GitHub, so a number that was given out here and has no tag there is used up as well.
 func (s Source) releaseVersion(ctx context.Context, commit string) (string, error) {
 	out, err := script(ctx, s.repo(), commit, "next-version.sh", nil, commit)
 	if err != nil {
@@ -426,7 +426,7 @@ func (s Source) onceMore(ctx context.Context, commit string, work func(Source) e
 	return work(s)
 }
 
-// complete returns b with the platforms no node has and, with a key, the signed index: what a release needs for everybody else. The nodes never wait for it. b itself and its files stay as they are, because the nodes may still be getting them.
+// complete returns b with the platforms no node has and, with a key, the signed index: what a release needs for everybody else. b itself and its files stay as they are, because the nodes may still be getting them.
 func (s Source) complete(ctx context.Context, b Build) (Build, error) {
 	missing := slices.DeleteFunc(slices.Clone(protocol.RolloutPlatforms), func(p string) bool { _, ok := b.Binaries[p]; return ok })
 	if len(missing) == 0 && (s.Key == nil || b.Index != "") {
@@ -854,8 +854,8 @@ func (s Source) prune(keep string) {
 		return
 	}
 	var uploads []string
-	for _, b := range pub.unreleased() {
-		uploads = append(uploads, s.buildName(b.Commit))
+	if pub != nil && pub.Released == nil {
+		uploads = append(uploads, s.buildName(pub.Build.Commit))
 	}
 	entries, _ := os.ReadDir(filepath.Join(s.Dir, "builds"))
 	type old struct {

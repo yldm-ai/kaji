@@ -21,7 +21,7 @@ import (
 // DirIn returns where the rollouts of home are kept unless `kaji rollout --dir` names another place.
 func DirIn(home string) string { return filepath.Join(home, "rollouts") }
 
-// ForHost returns the source of the CLI of version for hosts that are set up over SSH: the build that a rollout made on this computer, and else the official release. A rolled-out release reaches GitHub after the nodes, and never when it failed on one of them, so the daemon that sets up a host may run a version that nobody can download. It is nil when version is no release and was not built here.
+// ForHost returns the source of the CLI of version for hosts that are set up over SSH: the build that a rollout made on this computer, and else the official release. The daemon that sets up a host may run a development build, which nobody can download, and what is here already needs no download. It is nil when version is no release and was not built here.
 func ForHost(home, version string) func(context.Context, sshtunnel.Platform) (*sshtunnel.LocalBinary, error) {
 	release := backendrelease.ForHost(home, version)
 	home, err := config.ResolveHomeDir(home)

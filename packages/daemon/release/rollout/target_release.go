@@ -16,11 +16,13 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/repository"
 	"github.com/google/go-github/v94/github"
+	"github.com/nsgo-dev/nsgo/updater/updatekey"
 	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Release publishes each build as the next official release of Kaji, with the files that backend-release.yml gives one. It is uploaded after the build worked on the nodes, and until all of it is there it is a prerelease, which no updater, installer or website takes for the latest release.
+// Release publishes each build as the next official release of Kaji, with the files that backend-release.yml gives one. It is a canary first: a prerelease, which no updater, installer or website takes for the latest release. Promote makes it a release.
 type Release struct {
 	*gitHub
 	// key is nil when the releases are not signed. Daemons then do not update themselves to them.
@@ -81,6 +83,48 @@ func newRelease(source string, needKey bool) (*Release, error) {
 	return &Release{gitHub: gh, key: &key}, nil
 }
 
+// ReleaseChannels returns the channels of Kaji for versions that are published already. It signs nothing, so it needs no key.
+func ReleaseChannels() (*Release, error) {
+	return newRelease("https://"+gitHubHost+"/"+backendrelease.Repository, false)
+}
+
+// Channels finds a published canary and makes it a release.
+type Channels interface {
+	Canary(ctx context.Context, version string) (Build, error)
+	Promote(ctx context.Context, b Build) error
+}
+
+// PromoteCanary tries the published canary of version with accept and makes it a release when it passed. It reports the end with tell, like a rollout does.
+func PromoteCanary(ctx context.Context, t Channels, version string, accept func(context.Context, Build, func(Acceptance)) Acceptance, log func(string, ...any), tell func(string, protocol.HookRollout)) (Acceptance, error) {
+	b, err := t.Canary(ctx, version)
+	if err != nil {
+		return Acceptance{}, err
+	}
+	ev := protocol.HookRollout{Repository: backendrelease.Repository, Commit: b.Commit, Version: version, URL: "https://" + gitHubHost + "/" + backendrelease.Repository + "/releases/tag/" + b.releaseTag()}
+	seen := 0
+	a := accept(ctx, b, func(a Acceptance) {
+		for _, c := range a.Checks[min(seen, len(a.Checks)):] {
+			log("%s", c)
+		}
+		seen = len(a.Checks)
+	})
+	if err = ctx.Err(); err != nil {
+		return a, err
+	}
+	if !a.Accepts(version) {
+		err = errors.New("the canary was not accepted: " + a.Failure())
+	} else if err = t.Promote(ctx, b); err != nil {
+		err = fmt.Errorf("the canary was accepted, but could not become a release: %w", err)
+	}
+	if err != nil {
+		ev.Error = err.Error()
+		tell(protocol.HookRolloutFailed, ev)
+		return a, err
+	}
+	tell(protocol.HookReleasePublished, ev)
+	return a, nil
+}
+
 func (b Build) releaseTag() string { return "v" + b.Version }
 
 func (t *Release) Complete(ctx context.Context, b Build) (Build, error) {
@@ -128,6 +172,49 @@ func (t *Release) removeDrafts(ctx context.Context, match func(tag string) bool)
 		}
 	}
 	return failed
+}
+
+// Canary returns the build of version as it is in the canary channel, whoever published it. Its files are only at GitHub.
+func (t *Release) Canary(ctx context.Context, version string) (Build, error) {
+	b := Build{Version: version, Binaries: map[string]devrelease.PlatformBinary{}}
+	if backendrelease.Version(b.releaseTag()) == "" {
+		return b, fmt.Errorf("%q is not the version of a release, such as 0.2.4.112", version)
+	}
+	rel, resp, err := t.client.Repositories.GetReleaseByTag(ctx, t.owner, t.repo, b.releaseTag())
+	switch {
+	case resp != nil && resp.StatusCode == http.StatusNotFound:
+		return b, fmt.Errorf("%s is not published", b.releaseTag())
+	case err != nil:
+		return b, err
+	case !rel.GetPrerelease():
+		return b, fmt.Errorf("%s is a release already", b.releaseTag())
+	}
+	if !slices.ContainsFunc(rel.Assets, func(a *github.ReleaseAsset) bool {
+		return a.GetName() == backendrelease.Index && a.GetState() == "uploaded"
+	}) {
+		return b, fmt.Errorf("%s is not signed, so no daemon could update itself to it", b.releaseTag())
+	}
+	for _, platform := range protocol.RolloutPlatforms {
+		a := asset(rel, platform)
+		sum, ok := strings.CutPrefix(a.GetDigest(), "sha256:")
+		if a == nil || !ok {
+			return b, fmt.Errorf("%s has no complete command for %s", b.releaseTag(), platform)
+		}
+		b.Binaries[platform] = devrelease.PlatformBinary{SHA256: sum, Size: int64(a.GetSize())}
+	}
+	key, err := updatekey.ParsePublic(backendrelease.PublicKey)
+	if err != nil {
+		return b, err
+	}
+	if signed, err := backendrelease.Check(ctx, key, version); err != nil {
+		return b, fmt.Errorf("the signature of %s: %w", b.releaseTag(), err)
+	} else if signed.SHA256 != b.Binaries[hostPlatform].SHA256 {
+		return b, fmt.Errorf("the command of %s for %s is not the one that was signed", b.releaseTag(), hostPlatform)
+	}
+	if b.Commit, _, err = t.client.Repositories.GetCommitSHA1(ctx, t.owner, t.repo, b.releaseTag(), ""); err != nil {
+		return b, fmt.Errorf("find the commit of %s: %w", b.releaseTag(), err)
+	}
+	return b, nil
 }
 
 // publish returns the release of b and creates it as a prerelease when it is not there.

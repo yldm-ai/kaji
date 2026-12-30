@@ -283,6 +283,18 @@ func TestIndependentReleaseChannels(t *testing.T) {
 	if publish := desktop.Jobs["publish"]; desktop.Jobs["clients"].Uses != clientTests || fmt.Sprint(publish.Needs) != "clients" || !strings.Contains(publish.Env["DESKTOP_TARGETS"], "needs.clients.result == 'success'") {
 		t.Error("backend-release.yml builds the desktop app without its tests")
 	}
+	// Whatever builds a version of Kaji publishes a canary. Only `kaji rollout` makes it a release, after it was accepted.
+	for _, name := range []string{"backend-release.yml", "release-on-main.yml", "desktop-update.yml"} {
+		data, err := os.ReadFile("../.github/workflows/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.Lines(string(data)) {
+			if strings.Contains(line, "gh release edit") || strings.Contains(line, "gh release create") && !strings.Contains(line, " --prerelease --latest=false ") {
+				t.Errorf("%s publishes past the canary channel: %s", name, strings.TrimSpace(line))
+			}
+		}
+	}
 	// Installed apps update themselves to what this one builds.
 	desktop.Jobs = nil
 	read("../.github/workflows/desktop-update.yml", &desktop)

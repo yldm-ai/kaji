@@ -1,6 +1,6 @@
 //go:build !js && !ios && !android
 
-// Package rollout follows a branch and rolls the daemon of every new commit out to all nodes: it waits until the merges pause, builds the CLI on this computer for the platforms of the nodes, uploads it when a Target is set, brings it to one node after the other and lets the daemon there replace itself (package selfupdate). It needs git and Go, but no CI. The build can become an official release on the way (see RolloutRelease in package protocol).
+// Package rollout follows a branch and rolls the daemon of every new commit out to all nodes: it waits until the merges pause, builds the CLI on this computer for the platforms of the nodes, uploads it when a Target is set, brings it to one node after the other and lets the daemon there replace itself (package selfupdate). It needs git and Go, but no CI. The build can become an official release on the way (see RolloutRelease in package protocol), for which it is a canary first.
 package rollout
 
 import (
@@ -24,6 +24,7 @@ import (
 const (
 	PhaseBuilding  = "building"
 	PhaseUploading = "uploading"
+	PhaseCanary    = "canary" // the build is out as a canary and is tried on a new cloud host
 	PhaseRolling   = "rolling"
 	PhaseWaiting   = "waiting" // some nodes are busy or out of reach; they are tried again
 	PhaseDone      = "done"
@@ -105,6 +106,11 @@ func (ro *Rollout) reached() bool {
 	return !slices.ContainsFunc(ro.Nodes, func(n NodeState) bool { return n.Outcome == Current && n.Version != ro.Version })
 }
 
+// unfinished reports whether the build is not ready for the nodes yet.
+func (ro *Rollout) unfinished() bool {
+	return ro.Phase == PhaseBuilding || ro.Phase == PhaseUploading || ro.Phase == PhaseCanary
+}
+
 // NodeState is the last result of a node.
 type NodeState struct {
 	ID   string `json:"id"`
@@ -130,8 +136,10 @@ type Runner struct {
 	// CanPrepare reports whether the host has enough headroom to speculatively build the next merge while rolling out the current one. Nil defaults to true.
 	CanPrepare func(ctx context.Context) bool
 	Nodes      func(ctx context.Context) ([]Node, error)
-	// Target gets each build before the first node does. A Promoter gets it after it worked on the nodes, beside the next rollouts. It is nil when builds only go to the nodes, over SSH.
+	// Target gets each build before the first node does. A Promoter gets it as a canary, and the nodes get it once Accept passed it and it is a release. It is nil when builds only go to the nodes, over SSH.
 	Target Target
+	// Accept tries a canary on a new cloud host and tells note how far it is (see the function Accept). Without it no canary becomes a release.
+	Accept func(ctx context.Context, b Build, note func(Acceptance)) Acceptance
 	Log    func(format string, args ...any)
 	// Changes lists what was merged between two commits (see Source.Changes), and Repository names the GitHub repository they are in. Tell reports an event (see package rolloutlog). All may be empty.
 	Changes    func(ctx context.Context, from, to string) ([]protocol.RolloutPullRequest, int, error)
@@ -145,11 +153,8 @@ type Runner struct {
 	next time.Time
 	// uploadAt is when an upload that failed is tried again.
 	uploadAt time.Time
-	// publisher is nil unless Target is a Promoter, and offered is the version it got last.
-	publisher *publisher
 	// ahead are the nodes that the pass over all nodes did not get to yet.
-	ahead   []Node
-	offered string
+	ahead []Node
 	// unproven is the version of which was logged that no node has proven it.
 	unproven string
 	// watching is set in a watch, which builds the next version while the nodes get this one. prepared is how that build went, and seenPending keeps what buildNext saw so the wait cap does not reset when roll finishes.
@@ -210,15 +215,7 @@ func (r *Runner) Watch(ctx context.Context) error {
 	if r.state, err = LoadState(r.Dir); err != nil {
 		return err
 	}
-	if r.publisher, err = r.newPublisher(); err != nil {
-		return err
-	}
 	r.watching = true
-	if r.publisher != nil {
-		var published sync.WaitGroup
-		published.Go(func() { r.publisher.run(ctx) })
-		defer published.Wait()
-	}
 	tick := time.NewTicker(r.Poll)
 	defer tick.Stop()
 	for {
@@ -233,13 +230,10 @@ func (r *Runner) Watch(ctx context.Context) error {
 	}
 }
 
-// Now rolls out the newest commit once and returns how it went. It publishes the build before it returns, but a failure of that is only logged: the next watch tries it again.
+// Now rolls out the newest commit once and returns how it went.
 func (r *Runner) Now(ctx context.Context) (Rollout, error) {
 	var err error
 	if r.state, err = LoadState(r.Dir); err != nil {
-		return Rollout{}, err
-	}
-	if r.publisher, err = r.newPublisher(); err != nil {
 		return Rollout{}, err
 	}
 	if r.state.Head, err = r.Head(ctx); err != nil {
@@ -249,9 +243,6 @@ func (r *Runner) Now(ctx context.Context) (Rollout, error) {
 	r.state.Pending = &Pending{Commit: r.state.Head, Since: now, Changed: now}
 	if err := r.start(ctx, r.state.Pending.Commit); err != nil {
 		return Rollout{}, err
-	}
-	if r.publisher != nil {
-		r.publisher.publishAll(ctx)
 	}
 	return *r.state.Rollout, nil
 }
@@ -272,7 +263,7 @@ func (r *Runner) step(ctx context.Context) error {
 		}
 		if p.RetryAt != nil && time.Now().Before(*p.RetryAt) {
 			// Waiting on retry backoff for this pending commit; still let a previously built rollout finish reaching waiting nodes.
-			if ro := r.state.Rollout; ro == nil || ro.Phase == PhaseBuilding || ro.Phase == PhaseUploading || (ro.Phase == PhaseWaiting && ro.Version == "" && ro.Commit == p.Commit) {
+			if ro := r.state.Rollout; ro == nil || ro.unfinished() || (ro.Phase == PhaseWaiting && ro.Version == "" && ro.Commit == p.Commit) {
 				return err
 			}
 		} else {
@@ -287,7 +278,7 @@ func (r *Runner) step(ctx context.Context) error {
 				return errors.Join(err, r.start(ctx, p.Commit))
 			}
 			// That can take long, so the nodes get the last build meanwhile. One that was not finished is not for them.
-			if ro := r.state.Rollout; ro == nil || ro.Phase == PhaseBuilding || ro.Phase == PhaseUploading || (ro.Phase == PhaseWaiting && ro.Version == "" && ro.Commit == p.Commit) {
+			if ro := r.state.Rollout; ro == nil || ro.unfinished() || (ro.Phase == PhaseWaiting && ro.Version == "" && ro.Commit == p.Commit) {
 				return err
 			}
 		}
@@ -448,7 +439,7 @@ func (r *Runner) start(ctx context.Context, commit string) error {
 		r.state.Live = last.Commit
 	}
 	// An upload or transient check retry, or a watch stopped while building, goes on with what was reported.
-	again := last != nil && last.Commit == commit && (last.Phase == PhaseBuilding || last.Phase == PhaseUploading || (last.Phase == PhaseWaiting && last.Version == ""))
+	again := last != nil && last.Commit == commit && (last.unfinished() || (last.Phase == PhaseWaiting && last.Version == ""))
 	if again {
 		ro.StartedAt, ro.Told = last.StartedAt, last.Told
 	}
@@ -515,13 +506,20 @@ func (r *Runner) start(ctx context.Context, commit string) error {
 			}
 		}
 		r.built(commit)
-		return r.fail(ro, "build: "+err.Error(), nil)
+		return r.fail(ro, protocol.HookRolloutBuildFailed, "build: "+err.Error(), nil)
 	}
 	ro.Version = build.Version
 	if _, last := r.Target.(Promoter); r.Target != nil && !last {
 		if err := r.upload(ctx, build); err != nil {
 			return err
 		}
+	}
+	if ok, err := r.release(ctx, build); !ok {
+		if err == nil {
+			r.built(commit)
+			err = r.save()
+		}
+		return err
 	}
 	r.built(commit)
 	ro.Phase = PhaseRolling
@@ -565,21 +563,20 @@ func (r *Runner) resume(ctx context.Context) error {
 		return nil
 	}
 	if err != nil {
-		return r.fail(r.state.Rollout, "build: "+err.Error(), nil)
+		return r.fail(r.state.Rollout, protocol.HookRolloutBuildFailed, "build: "+err.Error(), nil)
 	}
 	r.state.Rollout.Version = build.Version
+	if ok, err := r.release(ctx, build); !ok {
+		return err
+	}
 	return r.roll(ctx, build)
 }
 
-// fail ends the rollout because of node, or because of the build when that is nil.
-func (r *Runner) fail(ro *Rollout, why string, node *NodeState) error {
+// fail ends the rollout and reports it as event. node is the one that failed, or nil when no node had a part in it.
+func (r *Runner) fail(ro *Rollout, event, why string, node *NodeState) error {
 	now := time.Now()
 	ro.Phase, ro.Error, ro.FinishedAt = PhaseFailed, why, &now
 	r.Log("the rollout of %s failed and is not tried again before the next merge or `kaji rollout now`: %s", short(ro.Commit), why)
-	event := protocol.HookRolloutBuildFailed
-	if node != nil {
-		event = protocol.HookRolloutFailed
-	}
 	r.tell(event, ro, func(ev *protocol.HookRollout) {
 		ev.Error = strings.TrimPrefix(why, "build: ")
 		if node != nil {
@@ -655,7 +652,7 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 		waiting = waiting || res.Outcome == Waiting
 	}
 	if failed != nil {
-		return r.fail(ro, failed.Name+": "+failed.Detail, failed)
+		return r.fail(ro, protocol.HookRolloutFailed, failed.Name+": "+failed.Detail, failed)
 	}
 	if err := r.save(); err != nil {
 		return err
@@ -664,7 +661,6 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 		r.unproven = build.Version
 		r.Log("no computer has run %s and passed its watch yet, so it goes to one at a time", build.Version)
 	}
-	r.promote(build)
 	if waiting {
 		r.next = time.Now().Add(r.Retry)
 		ro.Phase = PhaseWaiting
@@ -795,18 +791,6 @@ func (r *Runner) buildNext(ctx, watch context.Context, current string, next *Pen
 		case <-tick.C:
 		}
 	}
-}
-
-// promote hands the build over to become an official release once it works on a node and failed on none. Nodes that are busy or out of reach do not hold it back: their daemons update themselves to it.
-func (r *Runner) promote(build Build) {
-	works := slices.ContainsFunc(r.state.Rollout.Nodes, func(n NodeState) bool {
-		return (n.Outcome == Rolled || n.Outcome == Current) && n.Version == build.Version
-	})
-	if r.publisher == nil || !works || r.offered == build.Version {
-		return
-	}
-	r.offered = build.Version
-	r.publisher.offer(build)
 }
 
 // Describe says in a few words what happened to a node.

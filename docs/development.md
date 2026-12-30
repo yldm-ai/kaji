@@ -44,16 +44,46 @@ gh workflow run ci.yml --ref <branch>      # backend, CLI, Docker image and stag
 gh workflow run site.yml --ref <branch>    # website; with -f deploy=true on main it is also deployed
 ```
 
+### Canary and release
+
+A version of Kaji is in one of exactly two channels:
+
+| Channel | On GitHub | Who gets it |
+| --- | --- | --- |
+| **canary** | the prerelease `vX.Y.Z.BUILD`, with all files | one new cloud computer that tries it |
+| **release** | the same files, no longer a prerelease and marked as the latest | your hosts, then every daemon with automatic updates |
+
+Every new version starts as a canary. It becomes the release only when a cloud computer that was made for it passes all of these checks:
+
+1. **cloud host**: the control computer makes a new cloud computer, within the budget of the pool.
+2. **install**: it downloads the canary from GitHub, checks its SHA-256, and its daemon runs that version.
+3. **hosts online**: the new computer is online, and as many other hosts as before.
+4. **providers**: at least one agent is ready, and every one that was ready before the canary.
+5. **session**: an agent answers a real question in a new session.
+6. **hook**: the event that this session ended reaches the control center.
+
+The cloud computer is removed afterwards, whatever came out. When a check fails, nothing is promoted and no host is touched: the version stays a canary, `kaji rollout status` shows the check and its reason, and the control center sends `rollout.failed`. The next merge brings the next canary.
+
+`kaji rollout` does all of it by itself. For a canary of the GitHub workflow, run it by hand on a computer that is connected to the control computer:
+
+```sh
+kaji rollout promote 0.2.4.112   # try this canary, and make it the release when it passes
+```
+
+The control computer needs a cloud account and a [pool](control-center.md) whose budget covers one more computer. Kaji never agrees to costs above it: without it the check fails. Development builds, which go to your own hosts over SSH, R2 or a fork, are no versions of Kaji and are in no channel.
+
+### Ways to a new version
+
 New versions reach daemons in one of two ways, and somebody starts both. The desktop app [follows them by itself](#the-desktop-app-follows-the-daemon):
 
 - **A local build** goes to your own computers with [`kaji rollout`](#rolling-out-merges-without-ci). It builds on your computer and can upload the build to a Cloudflare R2 bucket, from which the hosts download it. No GitHub workflow runs.
-- **A GitHub release** goes to everybody. Start it by hand:
+- **A GitHub release** goes to everybody once it is promoted. Start its canary by hand:
 
   ```sh
   gh workflow run release-on-main.yml
   ```
 
-  It tags the newest commit of `main` and starts `backend-release.yml` on the tag to build, sign, notarize and publish it. Releases are published one at a time and in order. Standalone daemons that run an official release [replace themselves](install.md#standalone-daemons) with the new version.
+  It tags the newest commit of `main` and starts `backend-release.yml` on the tag to build, sign, notarize and publish it as a canary. Then `kaji rollout promote` tries and releases it. Canaries are published one at a time and in order. Standalone daemons that run an official release [replace themselves](install.md#standalone-daemons) with the new version.
 
 A release builds the `kaji-cli` commands for macOS and Linux. With the repository variable `KAJI_DESKTOP_TARGETS` it builds the desktop app for macOS and Linux as well, and installed apps then offer the new version:
 
@@ -72,7 +102,7 @@ It is all of them or none, because the signed list of a release names the packag
 
 ### The desktop app follows the daemon
 
-When a `v*` release becomes a full release, as every rollout with `--target release` does, `desktop-update.yml` builds the desktop app of the same commit and number on GitHub. It tests, signs and notarizes it, puts it into that release and the latest one, and later releases carry it on. One run goes at a time and only the newest one waits, so several merges become one app. Installed apps look every hour, and on a Mac they restart into the new version by themselves while nobody is there.
+When a canary is promoted to the release, as every rollout with `--target release` does once it passed, `desktop-update.yml` builds the desktop app of the same commit and number on GitHub. It tests, signs and notarizes it, puts it into that release and the latest one, and later releases carry it on. One run goes at a time and only the newest one waits, so several merges become one app. Installed apps look every hour, and on a Mac they restart into the new version by themselves while nobody is there.
 
 ```sh
 gh run list --workflow desktop-update.yml                     # what was built
@@ -163,9 +193,9 @@ kaji rollout status                    # the last rollout and what each host run
 1. It starts on the newest commit once nothing was merged for `--quiet-period` (default 1 minute), or after `--max-wait` (default 5 minutes) even if merges keep coming. While the computer is very busy or tests run in an iOS simulator, a build waits up to 10 minutes more, however many merges come meanwhile. While the disk is full, it waits until there is room. `kaji rollout status` says what it waits for.
 2. It builds the `kaji` command for the platforms that this computer and your hosts have, and starts the one for this computer in an empty home. A commit that does not build or start reaches no host. A build that becomes a release of Kaji also has to pass `go vet` and the tests of the backend and the CLI, which run at the same time in a separate clone with an empty home. They are left out when nothing they reach changed since they last passed, for example when a merge only changes the desktop app. `kaji rollout watch` logs how long the builds and the tests took. Neither starts while the disk has less than 12 GB free (`--min-free`): the rollout waits and says so in its log.
 3. When you chose R2 or a repository for development builds as the target (see below), it uploads the build, because the hosts download it from there. An upload that fails is tried again every minute, and no host is touched before it worked.
-4. It gives the build to one host after the other, the local daemon first, until one has run it and stayed healthy for 30 seconds (`--soak`). Then all other hosts that you added over SSH get it at the same time. The daemon there replaces itself as described for [standalone daemons](install.md#standalone-daemons). While every host is busy or out of reach, nothing goes out, and the log says so.
-5. When a daemon does not start, crashes or stops answering, its host goes back to the previous version, and the rollout stops. The remaining hosts keep what they have until the next merge or `kaji rollout now`. A host that already has the build keeps it.
-6. A build that becomes a release of Kaji is uploaded to GitHub now, after it worked on the hosts. The Mac and Linux platforms that no host has are built only then. The next merge does not wait for that.
+4. A build that becomes a release of Kaji is uploaded to GitHub as a [canary](#canary-and-release) and tried on a new cloud computer. Only when it passes, it becomes the release, and the hosts get it. When it fails, the rollout stops here. Merges wait meanwhile and share the next build. An upload that fails is tried again every minute.
+5. It gives the build to one host after the other, the local daemon first, until one has run it and stayed healthy for 30 seconds (`--soak`). Then all other hosts that you added over SSH get it at the same time. The daemon there replaces itself as described for [standalone daemons](install.md#standalone-daemons). While every host is busy or out of reach, nothing goes out, and the log says so.
+6. When a daemon does not start, crashes or stops answering, its host goes back to the previous version, and the rollout stops. The remaining hosts keep what they have until the next merge or `kaji rollout now`. A host that already has the build keeps it. A version that was released stays released; `gh release edit vN --prerelease` makes it a canary again by hand.
 
 A host that is busy or out of reach is tried again every minute. Kaji is found in `~/.kaji/bin`, as a service, on the `PATH` or in `~/.local/bin`, and the home of the daemon that runs there is used. On a Windows computer whose SSH server starts Git Bash, all of this happens in WSL: in a running distribution with `~/.kaji`, or else in the default one. Hosts that were not added over SSH, have no Kaji, are managed by the desktop app or are pinned with `kaji daemon swap` (unless you pass `--replace-pinned`) are left alone; `kaji rollout status` says why. Desktop apps are not built.
 
@@ -190,8 +220,8 @@ kaji rollout now --repo ~/src/kaji --target release
 ```
 
 - **R2**: the credentials are read from the environment or from the profile `AWS_PROFILE` names, never from Kaji's configuration. The builds are in the folder `kaji-rollout`, or `rollout.r2.prefix`.
-- **GitHub**: it uses the sign-in of `gh`, or `GH_TOKEN`. When you follow `yldm-ai/kaji`, each build is its next release, as described under Release, but the signing key is optional. **Without `NSGO_UPDATES_KEY` the release is the latest one and yet not signed**: your hosts get it from the computer that runs the rollout, other daemons report an update that they cannot install, and a computer that runs it cannot install Kaji over SSH on a host of another platform. When you follow a fork, or `rollout.github.repo` names another repository, each build is a development build there, in a prerelease with a tag that starts with `kaji-rollout-`.
-- **Release**: the build gets the next version number, such as `v0.2.0.171`, and is signed like a release of the workflow. The hosts receive it over SSH from the computer that built it, not from GitHub. Once at least one host runs it and none failed, it is uploaded, first as a prerelease `vX.Y.Z.BUILD`, which no updater sees, and becomes the latest release when all files are there. From then on **every daemon with automatic updates installs it**, also those of other users and the hosts that were busy or out of reach. The upload runs in the background: while it is slow or GitHub is out of reach, the hosts still get every merge, and it is tried again until it works. Versions that were replaced in the meantime are left out on GitHub. A build that fails on a host is never uploaded. A number that a host was offered is not used again. It needs a Mac or Linux computer, `gh`, write access to `yldm-ai/kaji` and the signing key. The desktop installer is that of the release before, and the commands for macOS are not signed with a Developer ID, so macOS may ask for permissions again.
+- **GitHub**: it uses the sign-in of `gh`, or `GH_TOKEN`. When you follow `yldm-ai/kaji`, each build is its next release, as described under Release, but the signing key is optional. **Without `NSGO_UPDATES_KEY` the release is the latest one and yet not signed**: your hosts get it from the computer that runs the rollout, other daemons report an update that they cannot install, and a computer that runs it cannot install Kaji over SSH on a host of another platform. `kaji rollout promote` refuses a canary that is not signed. When you follow a fork, or `rollout.github.repo` names another repository, each build is a development build there, in a prerelease with a tag that starts with `kaji-rollout-`.
+- **Release**: the build gets the next version number, such as `v0.2.0.171`, and is signed like a release of the workflow. It is uploaded as a canary, which no updater sees, and becomes the latest release when it [passes on a new cloud computer](#canary-and-release). From then on **every daemon with automatic updates installs it**, also those of other users and the hosts that were busy or out of reach. Your hosts receive it over SSH from the computer that built it. A canary that fails stays a prerelease, and its number is not used again. It needs a Mac or Linux computer, `gh`, write access to `yldm-ai/kaji`, the signing key and a control computer that can make cloud computers. The desktop installer is that of the release before, and the commands for macOS are not signed with a Developer ID, so macOS may ask for permissions again.
 - With R2, or with GitHub for development builds, the hosts need `curl` or `wget` and no credentials: `kaji rollout` tells each host over SSH to download the build, with a link that expires. The host runs only a file with the SHA-256 it was told over SSH, so write access to the bucket or the release is not enough to change what it runs.
 - The local daemon takes the build from the disk. The newest three builds stay at the target, and nothing else there is removed. Official releases all stay.
 
