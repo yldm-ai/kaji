@@ -17,6 +17,7 @@ var Client = ade.Client{
 	Limits:       core.WindowConstraints{MinWidth: 600},
 	Theme:        theme.CampusTheme,
 	Layout:       world,
+	World:        true,
 	CompanySetup: true,
 }
 

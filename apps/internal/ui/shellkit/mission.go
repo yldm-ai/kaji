@@ -4,12 +4,19 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 )
 
-// Heading is what a full-screen sheet of app says at its top: Kaji Studio's MissionHeading, or in Kaji Desktop a line of text, since the sheet's title names it already.
+// Plain reports whether the sheets of app name themselves in a line of text, as everywhere but in Kaji Studio's world.
+func Plain(cx *core.Scope, app *state.AppState) bool {
+	flat := motion.Flat.Use(cx)
+	return app.Workbench() || flat != nil && flat()
+}
+
+// Heading is what a full-screen sheet of app says at its top: Kaji Studio's MissionHeading, or in the other clients a line of text, since the sheet's title names it already.
 func Heading(cx *core.Scope, app *state.AppState, id string, icon func() *core.SVG, title, objective func() string) core.Node {
-	if app.Workbench() {
+	if Plain(cx, app) {
 		return core.Text{TestID: id, ContentFunc: objective, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.NoShrink}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)}
 	}
 	return MissionHeading(id, icon, title, objective)
