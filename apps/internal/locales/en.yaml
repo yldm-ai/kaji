@@ -11415,3 +11415,77 @@ flowNoPlan:
   message: "No task list was returned. Try again or create a task manually."
 flowAuto:
   message: "Auto-run is on. New tasks may start immediately."
+providerAuthSectionTitle:
+  message: "Connected accounts"
+providerAuthSectionFooter:
+  message: "Sign in through your browser. Your computer encrypts and stores credentials securely."
+providerAuthCloudflareSummary:
+  message: "DNS, domains, Workers, and Pages"
+providerAuthGitHubSummary:
+  message: "Repositories, pull requests, and issues"
+providerAuthGoogleSummary:
+  message: "Drive, Docs, Gmail, and Calendar"
+providerAuthLinearSummary:
+  message: "Issues and team tasks"
+providerAuthConnected:
+  message: "Connected"
+providerAuthNotConnected:
+  message: "Not connected"
+providerAuthWaitingShort:
+  message: "Waiting for browser…"
+providerAuthSignInTitle:
+  message: "Sign in to {name}"
+  placeholders:
+    name: {type: String}
+providerAuthSignInBody:
+  message: "Open {name} in your browser to approve Kaji. You will return here automatically, and your computer stores your sign-in securely."
+  placeholders:
+    name: {type: String}
+providerAuthConnectButton:
+  message: "Connect with {name}"
+  placeholders:
+    name: {type: String}
+providerAuthOpenAgain:
+  message: "Open browser again"
+providerAuthWaitingTitle:
+  message: "Waiting for browser sign-in…"
+providerAuthWaitingBody:
+  message: "Finish approving Kaji in your browser and you will come right back here."
+providerAuthStoredNote:
+  message: "Stored encrypted on your computer. Your phone never keeps raw tokens."
+providerAuthSignedInBrowser:
+  message: "Signed in via browser"
+providerAuthSignedInToken:
+  message: "Connected with API token"
+providerAuthReconnect:
+  message: "Reconnect in browser"
+providerAuthDisconnect:
+  message: "Disconnect"
+providerAuthOpenConsole:
+  message: "Open Cloudflare"
+providerAuthAdvancedTitle:
+  message: "Advanced: Use an API token"
+providerAuthAdvancedSubtitle:
+  message: "Only if browser sign-in is unavailable"
+providerAuthAdvancedBody:
+  message: "Paste a personal API token from {name}. Your computer verifies, encrypts, and stores it securely."
+  placeholders:
+    name: {type: String}
+providerAuthTokenPlaceholder:
+  message: "Paste API token"
+providerAuthCreateTokenLink:
+  message: "Create a token in browser"
+providerAuthSaveToken:
+  message: "Save token"
+providerAuthClientIdLabel:
+  message: "OAuth app ID"
+providerAuthClientIdHint:
+  message: "Enter your {name} OAuth app ID once to enable one-tap browser sign-in on your computer."
+  placeholders:
+    name: {type: String}
+providerAuthOfflineHint:
+  message: "Connect to your computer first to sign in."
+providerAuthConnectedCount:
+  message: "{count} connected"
+  placeholders:
+    count: {type: int}

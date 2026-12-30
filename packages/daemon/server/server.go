@@ -68,6 +68,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/screen/remotevideo"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/daemon/system/power"
+	"github.com/yldm-ai/kaji/packages/daemon/system/providerauth"
 	"github.com/yldm-ai/kaji/packages/daemon/system/resources"
 	"github.com/yldm-ai/kaji/packages/daemon/system/secrets"
 	"github.com/yldm-ai/kaji/packages/daemon/workspace/deploy"
@@ -144,6 +145,8 @@ type Options struct {
 	DeployTarget func(workspaceID, target string) deployer.Target
 	// GitHub replaces the GitHub that the daemon signs in to (tests).
 	GitHub *GitHubOptions
+	// ProviderAuth replaces external OAuth endpoints (tests).
+	ProviderAuth *ProviderAuthOptions
 	// McpDirectory replaces the registry that the daemon searches for MCP servers (tests).
 	McpDirectory mcpdirectory.Client
 	// PluginDirectoryURL replaces the address of the plugin directory (tests).
@@ -301,10 +304,11 @@ type Daemon struct {
 	kiln       kilnState
 	gitHost    *githost.Service
 	deploys    *deploy.Service
-	googlework googleWorkState
-	mcpSignIns mcpSignIns
-	pulls      *pullRequestEvents
-	imports    *projectImports
+	googlework   googleWorkState
+	mcpSignIns   mcpSignIns
+	pulls        *pullRequestEvents
+	imports      *projectImports
+	providerAuth *providerauth.Service
 
 	dirSyncOnce sync.Once
 	dirSync     *directorySync
@@ -538,6 +542,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
 	d.git.WorktreeRoot, d.git.BranchPrefix, d.git.Base = d.worktreeRoot, d.branchPrefix, d.baseBranch
 	d.imports = d.newProjectImports()
+	d.providerAuth = d.newProviderAuth()
 	d.pulls = &pullRequestEvents{d: d, remotes: make(map[string]string)}
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
 	d.awake = d.newKeepAwake(opts.SleepAssertion)
@@ -1018,6 +1023,9 @@ func (d *Daemon) Close() {
 	d.deploys.Close()
 	d.googlework.closeAll()
 	d.imports.close()
+	if d.providerAuth != nil {
+		d.providerAuth.Cancel("")
+	}
 	if d.tunnels != nil {
 		d.tunnels.CloseAll()
 	}
@@ -1683,6 +1691,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Kiln:                     true,
 			GoogleWork:               true,
 			ProjectImport:            true,
+			ProviderOAuth:            true,
 			RepositorySkills:         true,
 			ModelFacts:               true,
 			ModelPictures:            true,

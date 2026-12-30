@@ -70,8 +70,19 @@ func WatchLinks(cx *core.Scope, app *state.AppState) {
 func OpenLinks(cx *core.Scope, app *state.AppState, front func()) {
 	desktop.OnOpenLinks(cx, func(links []string) {
 		front()
+		var regular []string
+		for _, u := range links {
+			if cb, ok := state.ParseOAuthCallbackLink(u); ok {
+				app.ProviderAuth.CompleteOAuthCallback(*cb)
+				continue
+			}
+			regular = append(regular, u)
+		}
+		if len(regular) == 0 {
+			return
+		}
 		app.Cloudflare.Leave(func() {
-			for _, u := range links {
+			for _, u := range regular {
 				openLink(cx, app, u)
 			}
 		})

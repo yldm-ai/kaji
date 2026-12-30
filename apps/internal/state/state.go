@@ -656,6 +656,8 @@ type AppState struct {
 
 	// Cloudflare is the page with the Cloudflare console, nil where the build has none: every entry asks
 	Cloudflare *CloudflareState
+	// ProviderAuth tracks daemon-stored OAuth and fallback credentials for Cloudflare, GitHub, Google, and Linear.
+	ProviderAuth *ProviderAuthState
 
 	// Workspace cleanup (Fleet > Cleanup)
 	Cleanup *WorkspaceCleanupState
@@ -1265,6 +1267,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	if !opts.Client.OwnReleases {
 		s.initLocalUpdate(cx)
 	}
+	s.ProviderAuth = newProviderAuthState(cx, s)
 	s.initCloudflare(cx)
 	s.initLocalVoice(cx)
 	s.Call = newCallState(cx, s)
@@ -1886,6 +1889,9 @@ func (s *AppState) newHostClient(host HostEntry, dialURL string, dialer func(con
 		OnGoogleWorkConnectDone: func(ev protocol.GoogleWorkConnectDoneEvent) {
 			s.dispatchGoogleWorkConnectDone(ev)
 		},
+		OnProviderAuthChanged: func(ev protocol.ProviderAuthChangedEvent) {
+			s.Scope.Post(func() { s.ProviderAuth.ApplyChanged(ev) })
+		},
 		OnBrowserCommand: func(cmd protocol.BrowserCommand) {
 			s.Scope.Post(func() {
 				cp := cmd
@@ -2105,6 +2111,7 @@ func (s *AppState) refreshAll(done func()) {
 	s.loadRunningScripts(cl)
 	s.loadWaitingTerminals(cl)
 	s.loadSubagents(cl)
+	s.ProviderAuth.Refresh()
 	go func() {
 		// What the app cannot do without has its own time each, so that one slow answer does not take it from the others.
 		dirCtx, dirCancel := context.WithTimeout(context.Background(), s.directoryLimit)

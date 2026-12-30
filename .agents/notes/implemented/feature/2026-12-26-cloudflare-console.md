@@ -4,6 +4,8 @@ Status: implemented
 
 ## Problem
 
+> Note: Sign-in and daemon-sealed token storage for Cloudflare (alongside GitHub, Google, and Linear) are partly superseded by [browser OAuth for external providers](2026-12-30-browser-oauth-for-external-providers.md); the console modal framing, optionality, and unsaved-work leaving rules below still hold.
+
 Someone who deploys from Kaji leaves it for Cloudflare's dashboard to look at a zone, a Worker or a bucket. `nsgo-cloudflare` has a whole console as one view. It belongs to a Cloudflare account and not to a computer, most users have no use for it, and its API token can change a company's domains.
 
 ## Decision

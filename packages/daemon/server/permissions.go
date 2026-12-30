@@ -678,6 +678,15 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgGitHubTokenRemoveReq:   reqDaemonManage,
 	protocol.MsgProjectImportReq:       reqWorkspaceManage,
 	protocol.MsgProjectSyncReq:         reqWorkspaceManage,
+
+	// External provider browser OAuth & daemon-stored credentials
+	protocol.MsgProviderAuthListReq:       reqDaemonRead,
+	protocol.MsgProviderAuthStartReq:      reqDaemonManage,
+	protocol.MsgProviderAuthCompleteReq:   reqDaemonManage,
+	protocol.MsgProviderAuthCancelReq:     reqDaemonManage,
+	protocol.MsgProviderAuthSaveTokenReq:  reqDaemonManage,
+	protocol.MsgProviderAuthDisconnectReq: reqDaemonManage,
+	protocol.MsgProviderAuthProxyReq:      reqDaemonManage,
 }
 
 var outboundPermissions = map[string]permissionRequirement{
@@ -738,6 +747,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgWorkspaceSpaceProgressEvent:   reqWorkspaceRead,
 	protocol.MsgKilnProgressEvent:             reqWorkspaceRead,
 	protocol.MsgGoogleWorkConnectDoneEvent:    reqWorkspaceRead,
+	protocol.MsgProviderAuthChangedEvent:      reqDaemonRead,
 	hookActivityEvent:                         reqWorkspaceRead,
 }
 

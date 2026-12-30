@@ -11,7 +11,9 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/internal/ui/providerauth"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // CloudflareView covers the app while the Cloudflare page is open: the sign-in, or the console of the account signed in to. In a modal of its own Escape and back go through the console's pages before they close it, and no computer has to be connected.
@@ -64,6 +66,29 @@ func cloudflarePage(cx *core.Scope, app *state.AppState) core.Node {
 			return core.Dynamic(func(cx *core.Scope) core.Node {
 				ses := login.Session.Get()
 				if ses == nil {
+					if app.ProviderAuth != nil && login.Config.HTTPClient == nil {
+						return providerauth.ConnectView(cx, providerauth.ConnectProps{
+							Provider: protocol.ProviderAuthCloudflare,
+							Status:   func() protocol.ProviderAuthStatus { return app.ProviderAuth.StatusOf(protocol.ProviderAuthCloudflare) },
+							Busy:     func() bool { return app.ProviderAuth.BusyProvider.Get() == protocol.ProviderAuthCloudflare },
+							Pending:  func() bool { return app.ProviderAuth.PendingProvider.Get() == protocol.ProviderAuthCloudflare },
+							Error:    func() string { return app.ProviderAuth.ErrorOf(protocol.ProviderAuthCloudflare) },
+							Offline:  func() bool { return !app.Connected() },
+							OnConnect: func(clientID string) {
+								app.ProviderAuth.StartOAuth(protocol.ProviderAuthCloudflare, clientID, nil)
+							},
+							OnCancel: func() {
+								app.ProviderAuth.CancelOAuth(protocol.ProviderAuthCloudflare)
+							},
+							OnSaveToken: func(token string) {
+								app.ProviderAuth.SaveToken(protocol.ProviderAuthCloudflare, token, nil)
+							},
+							OnDisconnect: func() {
+								c.SignOut()
+							},
+							TestID: "cloudflare-sign-in",
+						})
+					}
 					return console.SignIn{Name: "Kaji", Config: login.Config, Done: login.SignedIn, TokenOnly: true, TestID: "cloudflare-sign-in"}
 				}
 				return console.View{Session: ses, Selected: c.Service, Account: c.Account, Back: c.Close, TestID: "cloudflare-console", Footer: []core.Node{
@@ -92,8 +117,14 @@ func cloudflareHeader(cx *core.Scope, app *state.AppState) core.Node {
 
 // settingsCloudflare is the page's row in Settings > Integrations.
 func settingsCloudflare(cx *core.Scope, app *state.AppState) core.Node {
+	val := func() string {
+		if app.ProviderAuth != nil {
+			return providerauth.ProviderStatusSummary(cx, app.ProviderAuth.StatusOf(protocol.ProviderAuthCloudflare))
+		}
+		return ""
+	}
 	return motion.FormSection{Children: []core.Node{
-		settingItem(cx, app, "integrations.cloudflare", motion.FormRow{TestID: "settings-cloudflare", Icon: lucide.Cloud, Title: "Cloudflare", OnPress: app.Cloudflare.Show}),
+		settingItem(cx, app, "integrations.cloudflare", motion.FormRow{TestID: "settings-cloudflare", Icon: lucide.Cloud, Title: "Cloudflare", Value: val, OnPress: app.Cloudflare.Show}),
 	}}
 }
 

@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo-cloudflare/session"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // cloudflareSecret names the API token in the device's keychain, the only place it is kept.
@@ -23,6 +24,7 @@ type CloudflareState struct {
 	// Service and Account are the IDs of the service and the account the console shows, kept for the next time.
 	Service, Account *core.Signal[string]
 
+	app    *AppState
 	leaver CloudflareLeaver
 }
 
@@ -40,16 +42,52 @@ func (s *AppState) initCloudflare(cx *core.Scope) {
 	}
 	service := core.NewPersisted(cx, "kaji.cloudflare.service", "", core.PersistOptions{})
 	account := core.NewPersisted(cx, "kaji.cloudflare.account", "", core.PersistOptions{})
-	c := &CloudflareState{Login: login, Open: core.NewSignal(cx, false), Service: core.NewSignal(cx, service.GetUntracked()), Account: core.NewSignal(cx, account.GetUntracked())}
+	c := &CloudflareState{Login: login, Open: core.NewSignal(cx, false), Service: core.NewSignal(cx, service.GetUntracked()), Account: core.NewSignal(cx, account.GetUntracked()), app: s}
 	// A place that could not be saved costs a click the next time.
 	cx.Effect(func() { _ = service.Set(c.Service.Get()) })
 	cx.Effect(func() { _ = account.Set(c.Account.Get()) })
+	if s.ProviderAuth != nil {
+		s.ProviderAuth.onCloudflare = c.syncDaemonStatus
+	}
 	s.Cloudflare = c
 }
 
-// Show opens the page. The keychain is read the first time, not as the app starts: it may ask the user, who may never use this page.
+// syncDaemonStatus keeps the Cloudflare console's session aligned with the daemon's
+// securely stored Cloudflare OAuth/token credential whenever no test HTTP client overrides it.
+func (c *CloudflareState) syncDaemonStatus(st protocol.ProviderAuthStatus) {
+	if c == nil || c.app == nil || c.app.opts.CloudflareHTTP != nil {
+		return
+	}
+	if !st.Connected {
+		if c.Login.daemonBacked {
+			c.Login.daemonBacked = false
+			c.Login.Session.Set(nil)
+		}
+		return
+	}
+	if c.Login.daemonBacked && c.Login.Session.GetUntracked() != nil {
+		return
+	}
+	// Use a placeholder token locally; daemonCloudflareTransport replaces Authorization on the daemon using the sealed token.
+	cfg := c.Login.Config
+	cfg.HTTPClient = c.app.ProviderAuth.CloudflareProxyClient()
+	c.Login.daemonBacked = true
+	c.Login.Notice.Set("")
+	c.Login.Loading.Set(false)
+	c.Login.Session.Set(session.New(session.Credentials{Token: "daemon-managed"}, cfg))
+}
+
+// Show opens the page. When connected to a daemon that supports ProviderOAuth,
+// credentials are read from and stored securely on the daemon; otherwise falls back to keychain.
 func (c *CloudflareState) Show() {
-	c.Login.restore()
+	if c.app != nil && c.app.opts.CloudflareHTTP == nil && c.app.ProviderAuth != nil && c.app.ProviderAuth.Supported() {
+		c.app.ProviderAuth.Refresh()
+		if st := c.app.ProviderAuth.StatusOf(protocol.ProviderAuthCloudflare); st.Connected {
+			c.syncDaemonStatus(st)
+		}
+	} else {
+		c.Login.restore()
+	}
 	c.Open.Set(true)
 }
 
@@ -89,9 +127,13 @@ func (c *CloudflareState) Close() {
 // Showing reports whether the page shows (tracked).
 func (c *CloudflareState) Showing() bool { return c != nil && c.Open.Get() }
 
-// SignOut forgets the token, on every window, and the account of this one.
+// SignOut forgets the token on the daemon and any legacy keychain copy, and clears the selected account.
 func (c *CloudflareState) SignOut() {
 	c.Account.Set("")
+	c.Login.daemonBacked = false
+	if c.app != nil && c.app.ProviderAuth != nil && c.app.ProviderAuth.Supported() {
+		c.app.ProviderAuth.Disconnect(protocol.ProviderAuthCloudflare, nil)
+	}
 	c.Login.signOut()
 }
 
@@ -110,8 +152,9 @@ type CloudflareLogin struct {
 	// Config is every session's, also that of a token on trial.
 	Config session.Config
 
-	scope    *core.Scope
-	keychain keychain
+	scope        *core.Scope
+	keychain     keychain
+	daemonBacked bool
 	// read says that the keychain was asked for the token, and asked closes once the last thing asked of it is done.
 	read  bool
 	asked chan struct{}

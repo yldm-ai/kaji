@@ -1037,6 +1037,12 @@ var Parameters = map[string][]string{
 	"OverviewQueued":                    {"count"},
 	"OverviewShowAll":                   {"count"},
 	"PhUsageUnread":                     {"computers"},
+	"ProviderAuthSignInTitle":           {"name"},
+	"ProviderAuthSignInBody":            {"name"},
+	"ProviderAuthConnectButton":         {"name"},
+	"ProviderAuthAdvancedBody":          {"name"},
+	"ProviderAuthClientIdHint":          {"name"},
+	"ProviderAuthConnectedCount":        {"count"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -1908,6 +1914,12 @@ type Translation struct {
 	OverviewQueued                    func(count int) string
 	OverviewShowAll                   func(count int) string
 	PhUsageUnread                     func(computers string) string
+	ProviderAuthSignInTitle           func(name string) string
+	ProviderAuthSignInBody            func(name string) string
+	ProviderAuthConnectButton         func(name string) string
+	ProviderAuthAdvancedBody          func(name string) string
+	ProviderAuthClientIdHint          func(name string) string
+	ProviderAuthConnectedCount        func(count int) string
 }
 
 var supplyMu sync.Mutex
@@ -6619,6 +6631,31 @@ const (
 	textFlowTryAgain
 	textFlowNoPlan
 	textFlowAuto
+	textProviderAuthSectionTitle
+	textProviderAuthSectionFooter
+	textProviderAuthCloudflareSummary
+	textProviderAuthGitHubSummary
+	textProviderAuthGoogleSummary
+	textProviderAuthLinearSummary
+	textProviderAuthConnected
+	textProviderAuthNotConnected
+	textProviderAuthWaitingShort
+	textProviderAuthOpenAgain
+	textProviderAuthWaitingTitle
+	textProviderAuthWaitingBody
+	textProviderAuthStoredNote
+	textProviderAuthSignedInBrowser
+	textProviderAuthSignedInToken
+	textProviderAuthReconnect
+	textProviderAuthDisconnect
+	textProviderAuthOpenConsole
+	textProviderAuthAdvancedTitle
+	textProviderAuthAdvancedSubtitle
+	textProviderAuthTokenPlaceholder
+	textProviderAuthCreateTokenLink
+	textProviderAuthSaveToken
+	textProviderAuthClientIdLabel
+	textProviderAuthOfflineHint
 	numTexts
 )
 
@@ -11328,6 +11365,31 @@ var keyOfText = [numTexts]string{
 	"flowTryAgain",
 	"flowNoPlan",
 	"flowAuto",
+	"providerAuthSectionTitle",
+	"providerAuthSectionFooter",
+	"providerAuthCloudflareSummary",
+	"providerAuthGitHubSummary",
+	"providerAuthGoogleSummary",
+	"providerAuthLinearSummary",
+	"providerAuthConnected",
+	"providerAuthNotConnected",
+	"providerAuthWaitingShort",
+	"providerAuthOpenAgain",
+	"providerAuthWaitingTitle",
+	"providerAuthWaitingBody",
+	"providerAuthStoredNote",
+	"providerAuthSignedInBrowser",
+	"providerAuthSignedInToken",
+	"providerAuthReconnect",
+	"providerAuthDisconnect",
+	"providerAuthOpenConsole",
+	"providerAuthAdvancedTitle",
+	"providerAuthAdvancedSubtitle",
+	"providerAuthTokenPlaceholder",
+	"providerAuthCreateTokenLink",
+	"providerAuthSaveToken",
+	"providerAuthClientIdLabel",
+	"providerAuthOfflineHint",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -16035,6 +16097,31 @@ Generate plan
 Try again
 No task list was returned. Try again or create a task manually.
 Auto-run is on. New tasks may start immediately.
+Connected accounts
+Sign in through your browser. Your computer encrypts and stores credentials securely.
+DNS, domains, Workers, and Pages
+Repositories, pull requests, and issues
+Drive, Docs, Gmail, and Calendar
+Issues and team tasks
+Connected
+Not connected
+Waiting for browser…
+Open browser again
+Waiting for browser sign-in…
+Finish approving Kaji in your browser and you will come right back here.
+Stored encrypted on your computer. Your phone never keeps raw tokens.
+Signed in via browser
+Connected with API token
+Reconnect in browser
+Disconnect
+Open Cloudflare
+Advanced: Use an API token
+Only if browser sign-in is unavailable
+Paste API token
+Create a token in browser
+Save token
+OAuth app ID
+Connect to your computer first to sign in.
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -20742,6 +20829,31 @@ AI で分割
 再生成
 タスク案がありません。再生成するか手動で作成してください。
 自動実行が有効です。作成後すぐに開始する場合があります。
+連携済みアカウント
+ブラウザでサインインして承認します。認証情報はコンピュータ側で暗号化して安全に保存されます。
+DNS、ドメイン、Workers、Pages
+リポジトリ、プルリクエスト、Issue
+ドライブ、ドキュメント、Gmail、カレンダー
+Issue とチームタスク
+接続済み
+未接続
+ブラウザからの戻りを待機中…
+ブラウザをもう一度開く
+ブラウザでのサインインを待機中…
+ブラウザで Kaji の承認を完了すると、自動的にこの画面に戻ります。
+認証情報はコンピュータに暗号化して保存されます。スマートフォンには生のトークンを残しません。
+ブラウザでサインイン済み
+API トークンで接続済み
+ブラウザで再接続
+接続を解除
+Cloudflare を開く
+詳細設定：API トークンを使う
+ブラウザでのサインインが使えない場合のみ
+API トークンを貼り付け
+ブラウザでトークンを作成
+トークンを保存
+OAuth アプリ ID
+サインインするには、まずコンピュータに接続してください。
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -25449,6 +25561,31 @@ AI 拆解
 重新生成
 未收到任务清单，请重新生成或手动创建。
 自动执行已开启，新建任务可能立即启动。
+已连接的账号
+通过系统浏览器登录授权，凭据由你的电脑加密安全保存。
+DNS、域名、Workers 与 Pages
+代码仓库、Pull Request 与议题
+云端硬盘、文档、Gmail 与日历
+议题与团队任务
+已连接
+未连接
+等待浏览器返回…
+重新打开浏览器
+正在等待浏览器完成登录…
+请在浏览器中确认授权 Kaji，完成后会自动返回这里。
+凭据仅加密保存在你的电脑上，手机端不会保存原始令牌。
+已通过浏览器登录
+已通过 API 令牌连接
+在浏览器中重新连接
+断开连接
+打开 Cloudflare
+高级：使用 API 令牌
+仅在无法使用浏览器登录时使用
+粘贴 API 令牌
+在浏览器中创建令牌
+保存令牌
+OAuth 应用 ID
+请先连接到你的电脑再登录。
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -26386,6 +26523,12 @@ func init() {
 		i18n.MessageSpec{Key: "overviewQueued", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "overviewShowAll", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phUsageUnread", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerAuthSignInTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerAuthSignInBody", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerAuthConnectButton", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerAuthAdvancedBody", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerAuthClientIdHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerAuthConnectedCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 	)
 }
 
@@ -29007,6 +29150,24 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhUsageUnread != nil {
 		s.PhUsageUnread = t.PhUsageUnread
+	}
+	if t.ProviderAuthSignInTitle != nil {
+		s.ProviderAuthSignInTitle = t.ProviderAuthSignInTitle
+	}
+	if t.ProviderAuthSignInBody != nil {
+		s.ProviderAuthSignInBody = t.ProviderAuthSignInBody
+	}
+	if t.ProviderAuthConnectButton != nil {
+		s.ProviderAuthConnectButton = t.ProviderAuthConnectButton
+	}
+	if t.ProviderAuthAdvancedBody != nil {
+		s.ProviderAuthAdvancedBody = t.ProviderAuthAdvancedBody
+	}
+	if t.ProviderAuthClientIdHint != nil {
+		s.ProviderAuthClientIdHint = t.ProviderAuthClientIdHint
+	}
+	if t.ProviderAuthConnectedCount != nil {
+		s.ProviderAuthConnectedCount = t.ProviderAuthConnectedCount
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -108485,6 +108646,527 @@ func FlowAuto(cx *core.Scope) string { return textFor(cx, textFlowAuto) }
 
 // FlowAuto is the package's FlowAuto in the language of msgs.
 func (msgs Messages) FlowAuto() string { return msgs.text(textFlowAuto) }
+
+// ProviderAuthSectionTitle says "Connected accounts"
+// in the language the app shows under cx.
+func ProviderAuthSectionTitle(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthSectionTitle)
+}
+
+// ProviderAuthSectionTitle is the package's ProviderAuthSectionTitle in the language of msgs.
+func (msgs Messages) ProviderAuthSectionTitle() string {
+	return msgs.text(textProviderAuthSectionTitle)
+}
+
+// ProviderAuthSectionFooter says "Sign in through your browser. Your computer encrypts and stores credentials securely."
+// in the language the app shows under cx.
+func ProviderAuthSectionFooter(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthSectionFooter)
+}
+
+// ProviderAuthSectionFooter is the package's ProviderAuthSectionFooter in the language of msgs.
+func (msgs Messages) ProviderAuthSectionFooter() string {
+	return msgs.text(textProviderAuthSectionFooter)
+}
+
+// ProviderAuthCloudflareSummary says "DNS, domains, Workers, and Pages"
+// in the language the app shows under cx.
+func ProviderAuthCloudflareSummary(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthCloudflareSummary)
+}
+
+// ProviderAuthCloudflareSummary is the package's ProviderAuthCloudflareSummary in the language of msgs.
+func (msgs Messages) ProviderAuthCloudflareSummary() string {
+	return msgs.text(textProviderAuthCloudflareSummary)
+}
+
+// ProviderAuthGitHubSummary says "Repositories, pull requests, and issues"
+// in the language the app shows under cx.
+func ProviderAuthGitHubSummary(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthGitHubSummary)
+}
+
+// ProviderAuthGitHubSummary is the package's ProviderAuthGitHubSummary in the language of msgs.
+func (msgs Messages) ProviderAuthGitHubSummary() string {
+	return msgs.text(textProviderAuthGitHubSummary)
+}
+
+// ProviderAuthGoogleSummary says "Drive, Docs, Gmail, and Calendar"
+// in the language the app shows under cx.
+func ProviderAuthGoogleSummary(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthGoogleSummary)
+}
+
+// ProviderAuthGoogleSummary is the package's ProviderAuthGoogleSummary in the language of msgs.
+func (msgs Messages) ProviderAuthGoogleSummary() string {
+	return msgs.text(textProviderAuthGoogleSummary)
+}
+
+// ProviderAuthLinearSummary says "Issues and team tasks"
+// in the language the app shows under cx.
+func ProviderAuthLinearSummary(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthLinearSummary)
+}
+
+// ProviderAuthLinearSummary is the package's ProviderAuthLinearSummary in the language of msgs.
+func (msgs Messages) ProviderAuthLinearSummary() string {
+	return msgs.text(textProviderAuthLinearSummary)
+}
+
+// ProviderAuthConnected says "Connected"
+// in the language the app shows under cx.
+func ProviderAuthConnected(cx *core.Scope) string { return textFor(cx, textProviderAuthConnected) }
+
+// ProviderAuthConnected is the package's ProviderAuthConnected in the language of msgs.
+func (msgs Messages) ProviderAuthConnected() string { return msgs.text(textProviderAuthConnected) }
+
+// ProviderAuthNotConnected says "Not connected"
+// in the language the app shows under cx.
+func ProviderAuthNotConnected(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthNotConnected)
+}
+
+// ProviderAuthNotConnected is the package's ProviderAuthNotConnected in the language of msgs.
+func (msgs Messages) ProviderAuthNotConnected() string {
+	return msgs.text(textProviderAuthNotConnected)
+}
+
+// ProviderAuthWaitingShort says "Waiting for browser…"
+// in the language the app shows under cx.
+func ProviderAuthWaitingShort(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthWaitingShort)
+}
+
+// ProviderAuthWaitingShort is the package's ProviderAuthWaitingShort in the language of msgs.
+func (msgs Messages) ProviderAuthWaitingShort() string {
+	return msgs.text(textProviderAuthWaitingShort)
+}
+
+// ProviderAuthSignInTitle says "Sign in to {name}"
+// in the language the app shows under cx.
+func ProviderAuthSignInTitle(cx *core.Scope, name string) string {
+	return For(cx).ProviderAuthSignInTitle(name)
+}
+
+// ProviderAuthSignInTitle is the package's ProviderAuthSignInTitle in the language of msgs.
+func (msgs Messages) ProviderAuthSignInTitle(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderAuthSignInTitle(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerAuthSignInTitle", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderAuthSignInTitle; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerAuthSignInTitle", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderAuthSignInTitle; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Sign in to " + msgs.arg(name)
+		case "ja":
+			return name + " にサインイン"
+		case "zh-Hans":
+			return "登录 " + name
+		}
+	}
+}
+
+// ProviderAuthSignInBody says "Open {name} in your browser to approve Kaji. You will return here automatically, and your computer stores your sign-in securely."
+// in the language the app shows under cx.
+func ProviderAuthSignInBody(cx *core.Scope, name string) string {
+	return For(cx).ProviderAuthSignInBody(name)
+}
+
+// ProviderAuthSignInBody is the package's ProviderAuthSignInBody in the language of msgs.
+func (msgs Messages) ProviderAuthSignInBody(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderAuthSignInBody(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerAuthSignInBody", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderAuthSignInBody; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerAuthSignInBody", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderAuthSignInBody; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Open " + msgs.arg(name) + " in your browser to approve Kaji. You will return here automatically, and your computer stores your sign-in securely."
+		case "ja":
+			return "ブラウザで " + name + " を開いて Kaji を承認してください。完了すると自動的に戻り、コンピュータが安全に保存します。"
+		case "zh-Hans":
+			return "在浏览器中打开 " + name + " 授权 Kaji，完成后会自动返回，并由你的电脑安全保存登录状态。"
+		}
+	}
+}
+
+// ProviderAuthConnectButton says "Connect with {name}"
+// in the language the app shows under cx.
+func ProviderAuthConnectButton(cx *core.Scope, name string) string {
+	return For(cx).ProviderAuthConnectButton(name)
+}
+
+// ProviderAuthConnectButton is the package's ProviderAuthConnectButton in the language of msgs.
+func (msgs Messages) ProviderAuthConnectButton(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderAuthConnectButton(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerAuthConnectButton", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderAuthConnectButton; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerAuthConnectButton", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderAuthConnectButton; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Connect with " + msgs.arg(name)
+		case "ja":
+			return name + " で接続"
+		case "zh-Hans":
+			return "使用 " + name + " 连接"
+		}
+	}
+}
+
+// ProviderAuthOpenAgain says "Open browser again"
+// in the language the app shows under cx.
+func ProviderAuthOpenAgain(cx *core.Scope) string { return textFor(cx, textProviderAuthOpenAgain) }
+
+// ProviderAuthOpenAgain is the package's ProviderAuthOpenAgain in the language of msgs.
+func (msgs Messages) ProviderAuthOpenAgain() string { return msgs.text(textProviderAuthOpenAgain) }
+
+// ProviderAuthWaitingTitle says "Waiting for browser sign-in…"
+// in the language the app shows under cx.
+func ProviderAuthWaitingTitle(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthWaitingTitle)
+}
+
+// ProviderAuthWaitingTitle is the package's ProviderAuthWaitingTitle in the language of msgs.
+func (msgs Messages) ProviderAuthWaitingTitle() string {
+	return msgs.text(textProviderAuthWaitingTitle)
+}
+
+// ProviderAuthWaitingBody says "Finish approving Kaji in your browser and you will come right back here."
+// in the language the app shows under cx.
+func ProviderAuthWaitingBody(cx *core.Scope) string { return textFor(cx, textProviderAuthWaitingBody) }
+
+// ProviderAuthWaitingBody is the package's ProviderAuthWaitingBody in the language of msgs.
+func (msgs Messages) ProviderAuthWaitingBody() string { return msgs.text(textProviderAuthWaitingBody) }
+
+// ProviderAuthStoredNote says "Stored encrypted on your computer. Your phone never keeps raw tokens."
+// in the language the app shows under cx.
+func ProviderAuthStoredNote(cx *core.Scope) string { return textFor(cx, textProviderAuthStoredNote) }
+
+// ProviderAuthStoredNote is the package's ProviderAuthStoredNote in the language of msgs.
+func (msgs Messages) ProviderAuthStoredNote() string { return msgs.text(textProviderAuthStoredNote) }
+
+// ProviderAuthSignedInBrowser says "Signed in via browser"
+// in the language the app shows under cx.
+func ProviderAuthSignedInBrowser(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthSignedInBrowser)
+}
+
+// ProviderAuthSignedInBrowser is the package's ProviderAuthSignedInBrowser in the language of msgs.
+func (msgs Messages) ProviderAuthSignedInBrowser() string {
+	return msgs.text(textProviderAuthSignedInBrowser)
+}
+
+// ProviderAuthSignedInToken says "Connected with API token"
+// in the language the app shows under cx.
+func ProviderAuthSignedInToken(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthSignedInToken)
+}
+
+// ProviderAuthSignedInToken is the package's ProviderAuthSignedInToken in the language of msgs.
+func (msgs Messages) ProviderAuthSignedInToken() string {
+	return msgs.text(textProviderAuthSignedInToken)
+}
+
+// ProviderAuthReconnect says "Reconnect in browser"
+// in the language the app shows under cx.
+func ProviderAuthReconnect(cx *core.Scope) string { return textFor(cx, textProviderAuthReconnect) }
+
+// ProviderAuthReconnect is the package's ProviderAuthReconnect in the language of msgs.
+func (msgs Messages) ProviderAuthReconnect() string { return msgs.text(textProviderAuthReconnect) }
+
+// ProviderAuthDisconnect says "Disconnect"
+// in the language the app shows under cx.
+func ProviderAuthDisconnect(cx *core.Scope) string { return textFor(cx, textProviderAuthDisconnect) }
+
+// ProviderAuthDisconnect is the package's ProviderAuthDisconnect in the language of msgs.
+func (msgs Messages) ProviderAuthDisconnect() string { return msgs.text(textProviderAuthDisconnect) }
+
+// ProviderAuthOpenConsole says "Open Cloudflare"
+// in the language the app shows under cx.
+func ProviderAuthOpenConsole(cx *core.Scope) string { return textFor(cx, textProviderAuthOpenConsole) }
+
+// ProviderAuthOpenConsole is the package's ProviderAuthOpenConsole in the language of msgs.
+func (msgs Messages) ProviderAuthOpenConsole() string { return msgs.text(textProviderAuthOpenConsole) }
+
+// ProviderAuthAdvancedTitle says "Advanced: Use an API token"
+// in the language the app shows under cx.
+func ProviderAuthAdvancedTitle(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthAdvancedTitle)
+}
+
+// ProviderAuthAdvancedTitle is the package's ProviderAuthAdvancedTitle in the language of msgs.
+func (msgs Messages) ProviderAuthAdvancedTitle() string {
+	return msgs.text(textProviderAuthAdvancedTitle)
+}
+
+// ProviderAuthAdvancedSubtitle says "Only if browser sign-in is unavailable"
+// in the language the app shows under cx.
+func ProviderAuthAdvancedSubtitle(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthAdvancedSubtitle)
+}
+
+// ProviderAuthAdvancedSubtitle is the package's ProviderAuthAdvancedSubtitle in the language of msgs.
+func (msgs Messages) ProviderAuthAdvancedSubtitle() string {
+	return msgs.text(textProviderAuthAdvancedSubtitle)
+}
+
+// ProviderAuthAdvancedBody says "Paste a personal API token from {name}. Your computer verifies, encrypts, and stores it securely."
+// in the language the app shows under cx.
+func ProviderAuthAdvancedBody(cx *core.Scope, name string) string {
+	return For(cx).ProviderAuthAdvancedBody(name)
+}
+
+// ProviderAuthAdvancedBody is the package's ProviderAuthAdvancedBody in the language of msgs.
+func (msgs Messages) ProviderAuthAdvancedBody(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderAuthAdvancedBody(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerAuthAdvancedBody", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderAuthAdvancedBody; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerAuthAdvancedBody", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderAuthAdvancedBody; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Paste a personal API token from " + msgs.arg(name) + ". Your computer verifies, encrypts, and stores it securely."
+		case "ja":
+			return name + " の個人用 API トークンを貼り付けます。コンピュータが検証して暗号化保存します。"
+		case "zh-Hans":
+			return "粘贴来自 " + name + " 的个人 API 令牌。你的电脑会验证并加密保存它。"
+		}
+	}
+}
+
+// ProviderAuthTokenPlaceholder says "Paste API token"
+// in the language the app shows under cx.
+func ProviderAuthTokenPlaceholder(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthTokenPlaceholder)
+}
+
+// ProviderAuthTokenPlaceholder is the package's ProviderAuthTokenPlaceholder in the language of msgs.
+func (msgs Messages) ProviderAuthTokenPlaceholder() string {
+	return msgs.text(textProviderAuthTokenPlaceholder)
+}
+
+// ProviderAuthCreateTokenLink says "Create a token in browser"
+// in the language the app shows under cx.
+func ProviderAuthCreateTokenLink(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthCreateTokenLink)
+}
+
+// ProviderAuthCreateTokenLink is the package's ProviderAuthCreateTokenLink in the language of msgs.
+func (msgs Messages) ProviderAuthCreateTokenLink() string {
+	return msgs.text(textProviderAuthCreateTokenLink)
+}
+
+// ProviderAuthSaveToken says "Save token"
+// in the language the app shows under cx.
+func ProviderAuthSaveToken(cx *core.Scope) string { return textFor(cx, textProviderAuthSaveToken) }
+
+// ProviderAuthSaveToken is the package's ProviderAuthSaveToken in the language of msgs.
+func (msgs Messages) ProviderAuthSaveToken() string { return msgs.text(textProviderAuthSaveToken) }
+
+// ProviderAuthClientIdLabel says "OAuth app ID"
+// in the language the app shows under cx.
+func ProviderAuthClientIdLabel(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthClientIdLabel)
+}
+
+// ProviderAuthClientIdLabel is the package's ProviderAuthClientIdLabel in the language of msgs.
+func (msgs Messages) ProviderAuthClientIdLabel() string {
+	return msgs.text(textProviderAuthClientIdLabel)
+}
+
+// ProviderAuthClientIdHint says "Enter your {name} OAuth app ID once to enable one-tap browser sign-in on your computer."
+// in the language the app shows under cx.
+func ProviderAuthClientIdHint(cx *core.Scope, name string) string {
+	return For(cx).ProviderAuthClientIdHint(name)
+}
+
+// ProviderAuthClientIdHint is the package's ProviderAuthClientIdHint in the language of msgs.
+func (msgs Messages) ProviderAuthClientIdHint(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderAuthClientIdHint(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerAuthClientIdHint", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderAuthClientIdHint; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerAuthClientIdHint", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderAuthClientIdHint; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Enter your " + msgs.arg(name) + " OAuth app ID once to enable one-tap browser sign-in on your computer."
+		case "ja":
+			return name + " の OAuth アプリ ID を一度入力すると、ブラウザでのワンタップ接続が使えます。"
+		case "zh-Hans":
+			return "填写一次 " + name + " 的 OAuth 应用 ID，即可在电脑上启用一键浏览器登录。"
+		}
+	}
+}
+
+// ProviderAuthOfflineHint says "Connect to your computer first to sign in."
+// in the language the app shows under cx.
+func ProviderAuthOfflineHint(cx *core.Scope) string { return textFor(cx, textProviderAuthOfflineHint) }
+
+// ProviderAuthOfflineHint is the package's ProviderAuthOfflineHint in the language of msgs.
+func (msgs Messages) ProviderAuthOfflineHint() string { return msgs.text(textProviderAuthOfflineHint) }
+
+// ProviderAuthConnectedCount says "{count} connected"
+// in the language the app shows under cx.
+func ProviderAuthConnectedCount(cx *core.Scope, count int) string {
+	return For(cx).ProviderAuthConnectedCount(count)
+}
+
+// ProviderAuthConnectedCount is the package's ProviderAuthConnectedCount in the language of msgs.
+func (msgs Messages) ProviderAuthConnectedCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderAuthConnectedCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerAuthConnectedCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderAuthConnectedCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerAuthConnectedCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderAuthConnectedCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(i18n.FormatNumber("en", float64(count))) + " connected"
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + " 件接続済み"
+		case "zh-Hans":
+			return "已连接 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 项"
+		}
+	}
+}
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {
