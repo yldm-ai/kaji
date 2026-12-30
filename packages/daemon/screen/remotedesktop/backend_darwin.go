@@ -3,10 +3,15 @@
 package remotedesktop
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"image"
+	"image/draw"
+	"image/png"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -15,10 +20,16 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// NewBackend returns macOS's backend: robotgo's pure-Go CoreGraphics bindings for capture and input, and the two CoreGraphics calls they lack (the Screen Recording grant and drag events) through purego, so the daemon still builds without cgo.
-func NewBackend() Backend { return &macBackend{} }
+// NewBackend returns macOS's backend: robotgo's pure-Go CoreGraphics bindings for capture and input, and the two CoreGraphics calls they lack (the Screen Recording grant and drag events) through purego, so the daemon still builds without cgo. kajiCLI is the kaji executable a new process of which is asked for the Screen Recording grant; empty is none.
+func NewBackend(kajiCLI string) Backend {
+	b := &macBackend{}
+	if kajiCLI != "" {
+		b.newProcess.ask = func() bool { return askScreenGrant(kajiCLI) }
+	}
+	return b
+}
 
-type macBackend struct{}
+type macBackend struct{ newProcess screenGrant }
 
 // openSettingsTimeout bounds opening System Settings, which returns before its window shows.
 const openSettingsTimeout = 10 * time.Second
@@ -72,16 +83,57 @@ func (*macBackend) Displays() []protocol.RemoteDisplay {
 	return out
 }
 
-func (*macBackend) Capture(d protocol.RemoteDisplay) (*image.RGBA, error) {
+func (b *macBackend) Capture(d protocol.RemoteDisplay) (*image.RGBA, error) {
+	if ScreenPermission() == protocol.RemoteDesktopPermDenied && b.newProcess.Granted() {
+		return captureInNewProcess(d)
+	}
 	// The rectangle is the display's own, in points from its corner.
 	return darwin.Capture(0, 0, d.Width, d.Height, d.ID)
 }
 
 func (*macBackend) Cursor() (int, int) { return darwin.Location() }
 
-func (*macBackend) Permissions() (string, string) {
-	screen, input := protocol.RemoteDesktopPermDenied, protocol.RemoteDesktopPermDenied
+// captureInNewProcess takes the picture with macOS's own tool, for a daemon that may record the screen but was refused before: its own captures stay without the windows until it starts anew.
+func captureInNewProcess(d protocol.RemoteDisplay) (*image.RGBA, error) {
+	dir, err := os.MkdirTemp("", "kaji-screen-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "screen.png")
+	ctx, cancel := context.WithTimeout(context.Background(), screenGrantTimeout)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, "/usr/sbin/screencapture", "-x", "-t", "png", fmt.Sprintf("-R%d,%d,%d,%d", d.X, d.Y, d.Width, d.Height), path).CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("take a picture of the screen: %w: %s", err, bytes.TrimSpace(out))
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("take a picture of the screen: %w", err)
+	}
+	defer f.Close()
+	pic, err := png.Decode(f)
+	if err != nil {
+		return nil, fmt.Errorf("take a picture of the screen: %w", err)
+	}
+	if rgba, ok := pic.(*image.RGBA); ok {
+		return rgba, nil
+	}
+	rgba := image.NewRGBA(image.Rect(0, 0, pic.Bounds().Dx(), pic.Bounds().Dy()))
+	draw.Draw(rgba, rgba.Bounds(), pic, pic.Bounds().Min, draw.Src)
+	return rgba, nil
+}
+
+// ScreenPermission is what macOS says to this process about recording the screen, a protocol.RemoteDesktopPerm value.
+func ScreenPermission() string {
 	if loadCG() && cg.preflight() {
+		return protocol.RemoteDesktopPermGranted
+	}
+	return protocol.RemoteDesktopPermDenied
+}
+
+func (b *macBackend) Permissions() (string, string) {
+	screen, input := ScreenPermission(), protocol.RemoteDesktopPermDenied
+	if screen == protocol.RemoteDesktopPermDenied && b.newProcess.Granted() {
 		screen = protocol.RemoteDesktopPermGranted
 	}
 	if darwin.CheckAccess(false) {

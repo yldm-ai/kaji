@@ -10,7 +10,7 @@ import (
 )
 
 // NewBackend returns Windows's backend, robotgo's pure-Go Win32 bindings. Windows asks for no grant, but captures nothing while the session is locked or on the secure desktop.
-func NewBackend() Backend { return winBackend{} }
+func NewBackend(string) Backend { return winBackend{} }
 
 type winBackend struct{}
 
