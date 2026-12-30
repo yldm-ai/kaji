@@ -17,7 +17,7 @@ import (
 )
 
 // NodesDashboard shows every daemon the app knows as a live card.
-func NodesDashboard(cx *core.Scope, app *state.AppState) core.Node {
+func NodesDashboard(cx *core.Scope, app *state.AppState, hasActivityList bool) core.Node {
 	app.Nodes.Watch(cx, func() bool { return true })
 	cx.Cleanup(app.Nodes.Dismiss)
 	colors := ui.ColorsOf(cx)
@@ -43,7 +43,7 @@ func NodesDashboard(cx *core.Scope, app *state.AppState) core.Node {
 			}},
 			core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
 				core.Each(app.Nodes.List, func(n state.Node) string { return n.ID }, func(cx *core.Scope, item func() state.Node, _ func() int) core.Node {
-					return nodeCard(cx, app, item, compact)
+					return nodeCard(cx, app, item, compact, hasActivityList)
 				}),
 			}},
 			nodeConfirmDialog(cx, app, false), nodeConfirmDialog(cx, app, true),
@@ -52,7 +52,7 @@ func NodesDashboard(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // nodeCard is one daemon: its name and state, the live charts of its machine, and what it runs. A daemon out of reach is only its first lines.
-func nodeCard(cx *core.Scope, app *state.AppState, item func() state.Node, compact bool) core.Node {
+func nodeCard(cx *core.Scope, app *state.AppState, item func() state.Node, compact, hasActivityList bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	id := "settings-node-" + core.Untracked(cx, item).ID
 	style := core.Style{Gap: 12, Padding: core.All(14), CornerRadius: 12, BorderWidth: 1}
@@ -101,7 +101,14 @@ func nodeCard(cx *core.Scope, app *state.AppState, item func() state.Node, compa
 		}},
 		core.Show{When: func() bool { return item().Status != nil }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: id + "-runs", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 14, RowGap: 4}, Children: []core.Node{
-				nodeCount(cx, lucide.MessagesSquare, func() string { return hostview.Sessions(cx, item()) }),
+				nodeCount(cx, lucide.MessagesSquare, func() string {
+					// A turn that waits for approval still occupies a slot on the daemon. The activity list already separates those tasks from running work on this host.
+					n := item()
+					if hasActivityList && !n.Hub && n.ID == app.ActiveHostID.Get() && n.Status != nil {
+						return locales.NodeSessions(cx, n.Status.Sessions)
+					}
+					return hostview.Sessions(cx, n)
+				}),
 				nodeCount(cx, lucide.Cpu, func() string {
 					if st := item().Status; st != nil && st.Workers != nil {
 						return locales.NodeWorkers(cx, *st.Workers)

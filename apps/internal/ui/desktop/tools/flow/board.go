@@ -104,7 +104,9 @@ func (f *flow) overview(cx *core.Scope) core.Node {
 					}, Else: func(cx *core.Scope) core.Node {
 						return theme.Textf(func() string { return locales.FlowTasks(cx) }, 18, ui.Semibold, colors.Text)
 					}},
-					theme.Textf(func() string { return strconv.Itoa(len(filtered.Get())) }, 14, ui.Medium, colors.Muted),
+					core.Show{When: func() bool { return !publishing() }, Then: func(cx *core.Scope) core.Node {
+						return theme.Textf(func() string { return strconv.Itoa(len(filtered.Get())) }, 14, ui.Medium, colors.Muted)
+					}},
 					core.View{Style: ui.FillRest},
 					motion.Input{TestID: "flow-search", Value: f.query.Get, OnChange: f.query.Set, PlaceholderFunc: search, LabelFunc: search, Style: core.Style{Width: core.Pt(210), Height: core.Pt(32)}},
 					core.Show{When: f.canPlan, Then: func(cx *core.Scope) core.Node {
@@ -112,7 +114,7 @@ func (f *flow) overview(cx *core.Scope) core.Node {
 					}},
 					motion.Action{TestID: "flow-new", TextFunc: func() string { return locales.FlowNew(cx) }, Icon: lucide.Plus, Variant: ui.ButtonPrimary, Disabled: func() bool { return !ready() }, OnPress: func() { f.form.Set(&protocol.BoardCard{BoardID: f.board().ID}) }},
 				}},
-				core.Show{When: func() bool { return q.Get() != "" && len(filtered.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
+				core.Show{When: func() bool { return !publishing() && q.Get() != "" && len(filtered.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
 					return center(theme.Textf(func() string { return locales.FlowNoMatch(cx) }, 15, ui.Medium, colors.Muted))
 				}, Else: func(cx *core.Scope) core.Node {
 					return core.Show{When: publishing, Then: func(cx *core.Scope) core.Node { return f.agenda(cx, filtered.Get) }, Else: func(*core.Scope) core.Node {

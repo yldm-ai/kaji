@@ -6,6 +6,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/desktop"
+	"github.com/yldm-ai/kaji/apps/internal/ui/desktop/focus"
 	"github.com/yldm-ai/kaji/apps/internal/ui/desktop/tools/automation"
 	"github.com/yldm-ai/kaji/apps/internal/ui/desktop/tools/ops"
 	"github.com/yldm-ai/kaji/apps/internal/ui/desktop/tools/pilot"
@@ -17,8 +18,9 @@ var Client = desktop.Client{
 	Title:  "Kaji Ops", Theme: theme.DesktopTheme, TitleBarHeight: desktop.TitleBarHeight,
 	Limits: core.WindowConstraints{MinWidth: 880, MinHeight: 640},
 	Layout: func(cx *core.Scope, app *state.AppState) desktop.Surface {
+		query := focus.WorkspaceQuery(cx, app)
 		return desktop.Views(cx, app, "Ops", 0, []*desktop.Tool{
-			{ID: "ops", Icon: lucide.Activity, Title: locales.FocusComputers, Home: state.NavFleet, Page: ops.Page},
+			{ID: "ops", Icon: lucide.Activity, Title: locales.FocusComputers, Home: state.NavFleet, Page: func(cx *core.Scope, a *state.AppState) core.Node { return ops.Page(cx, a, query) }},
 			{ID: "automation", Icon: lucide.Workflow, Title: locales.NavAutomations, Home: state.NavAutomations, Page: automation.Page},
 			{ID: "pilot", Icon: lucide.Zap, Title: locales.QuickTask, Home: state.NavHome, Page: pilot.Page, BackgroundTasks: true},
 		})

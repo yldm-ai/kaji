@@ -17,6 +17,7 @@ func Page(cx *core.Scope, a *state.AppState) core.Node {
 	local := core.NewSignal(cx, true)
 	colors := ui.ColorsOf(cx)
 	choosing := core.NewSignal(cx, false)
+	query := focus.WorkspaceQuery(cx, a)
 	reviewing := func() bool { return a.SelectedWorkspace() != nil && !choosing.Get() }
 	choose := func(id string) {
 		cx.Batch(func() {
@@ -50,7 +51,7 @@ func Page(cx *core.Scope, a *state.AppState) core.Node {
 					focus.Bar(theme.Textf(func() string { return locales.FocusChooseWorkspace(cx) }, 18, ui.Semibold, colors.Text), core.View{Style: ui.FillRest}, core.Show{When: choosing.Get, Then: func(cx *core.Scope) core.Node {
 						return motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, OnPress: func() { choosing.Set(false) }}
 					}}),
-					focus.Workspaces(cx, a, choose),
+					focus.Workspaces(cx, a, query, choose),
 				}}
 			}}
 		}, Else: func(cx *core.Scope) core.Node { return screens.PullRequestsScreen(cx, a) }},

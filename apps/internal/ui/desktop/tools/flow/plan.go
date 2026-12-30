@@ -95,7 +95,7 @@ func (f *flow) planner(cx *core.Scope) core.Node {
 				})
 				return
 			}
-			f.query.Set("")
+			f.clearFilters()
 			f.planning.Set(false)
 		}
 		proposals := func() bool { return len(tasks.Get()) > 0 }

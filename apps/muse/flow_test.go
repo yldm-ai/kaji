@@ -322,6 +322,20 @@ func TestMusePublishing(t *testing.T) {
 	a.WaitFor("id:publication-"+card.ID+" >> text:Newsletter", wait)
 	a.Settle()
 	a.Screenshot("publishing/plan")
+	a.WaitFor("id:pub-filter", wait)
+	filter := func(option string) {
+		a.Press("id:pub-filter")
+		a.WaitFor("id:pub-"+option, wait)
+		a.Press("id:pub-" + option)
+		a.Settle()
+	}
+	filter("due")
+	a.WaitForGone("id:publication-"+card.ID, wait)
+	if a.Enabled("id:pub-export") {
+		t.Fatal("can export an empty selection")
+	}
+	filter("planned")
+	a.WaitFor("id:publication-"+card.ID, wait)
 	focused.Open(a.App, "inbox")
 	focused.Open(a.App, "flow")
 	a.WaitFor("id:publication-"+card.ID, wait)
@@ -349,6 +363,7 @@ func TestMusePublishing(t *testing.T) {
 	a.Screenshot("publishing/results")
 	a.Press("id:pub-save")
 	a.WaitFor("id:publication-"+card.ID+" >> text:Published", wait)
+	a.WaitFor("id:publication-"+card.ID+" >> text:/Views +1200 +Conversions +42/", wait)
 	res, err := a.Client.ListBoardCards(t.Context(), boards[0].ID)
 	if err != nil || len(res.Cards) != 1 {
 		t.Fatalf("cards: %+v, %v", res, err)
@@ -368,4 +383,68 @@ func TestMusePublishing(t *testing.T) {
 	if err != nil || len(res.Cards) != 1 || res.Cards[0].Publication != nil {
 		t.Fatalf("clear plan: %+v %v", res, err)
 	}
+	filter("draft")
+	a.WaitFor("id:publication-"+card.ID, wait)
+	filter("all")
+}
+
+func TestMusePublicationReport(t *testing.T) {
+	a := focused.Start(t, shell.Client, "flow", false)
+	const wait = 15 * time.Second
+	boards, err := a.Client.ListBoards(t.Context(), a.Workspace.ProjectID)
+	if err != nil || len(boards) == 0 {
+		t.Fatalf("boards: %v", err)
+	}
+	add := func(title string, p protocol.BoardPublication) string {
+		t.Helper()
+		card, err := a.Client.UpsertBoardCard(t.Context(), protocol.BoardCard{BoardID: boards[0].ID, Title: title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.Client.EditPublication(t.Context(), card, &p); err != nil {
+			t.Fatal(err)
+		}
+		return "id:publication-" + card.ID
+	}
+	first := add("April recap", protocol.BoardPublication{Channel: "Newsletter", LiveURL: "https://example.org/news", Views: "1200", Conversions: "0"})
+	second := add("April video", protocol.BoardPublication{Channel: "Video", LiveURL: "https://example.org/video", Views: "300", Conversions: "5"})
+	late := add("April digest", protocol.BoardPublication{Channel: "Newsletter", PlannedAt: "2020-04-01T00:00:00Z"})
+	a.WaitFor("id:publishing", wait)
+	a.Press("id:publishing")
+	a.WaitFor(late+" >> text:Due", wait)
+	a.WaitFor("id:pub-totals", wait)
+	a.WaitFor("text:Views  1500     Conversions  5", wait)
+	a.Press("id:pub-filter")
+	a.WaitFor("id:pub-published", wait)
+	a.Press("id:pub-published")
+	a.WaitForGone(late, wait)
+	a.WaitFor(second, wait)
+	a.Type("id:flow-search", "newsletter")
+	a.WaitForGone(second, wait)
+	a.WaitFor(first, wait)
+	a.WaitFor(first+" >> text:/Views +1200 +Conversions +0/", wait)
+	a.WaitForGone("id:pub-totals", wait)
+	a.Settle()
+	a.Screenshot("publishing/filtered")
+	switch nsgotest.Target() {
+	case "", "macos", "windows", "linux":
+		path := filepath.Join(t.TempDir(), "report.csv")
+		a.SaveFile = func(nsgotest.FileSave) string { return path }
+		a.Press("id:pub-export")
+		a.WaitUntil(wait, func() bool {
+			data, err := os.ReadFile(path)
+			return err == nil && strings.Contains(string(data), "April recap")
+		})
+		data, err := os.ReadFile(path)
+		if err != nil || len(a.Saves) != 1 || a.Saves[0].MIME != "text/csv" || strings.Contains(string(data), "April video") || strings.Contains(string(data), "April digest") || !strings.Contains(string(data), ",1200,0,") {
+			t.Fatalf("invalid filtered export: %v, %q", err, data)
+		}
+	}
+	a.Press("id:flow-new")
+	a.WaitFor("id:board-card-title", wait)
+	a.Type("id:board-card-title", "May campaign")
+	a.Type("id:board-card-prompt", "Outline the launch")
+	a.Press("id:board-card-save")
+	a.WaitFor("text:May campaign", wait)
+	a.WaitFor(late, wait)
 }

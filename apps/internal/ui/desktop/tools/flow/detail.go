@@ -62,7 +62,7 @@ func (f *flow) cardForm(cx *core.Scope) core.Node {
 					return
 				}
 				f.Boards.EditCard(card, done)
-			}, func() { f.query.Set(""); close() }),
+			}, func() { f.clearFilters(); close() }),
 		}}
 	}}
 }

@@ -36,6 +36,7 @@ func checkNote(t *testing.T, a *focused.Team, live bool) {
 	t.Helper()
 	const wait = 30 * time.Second
 	a.WaitFor("id:focus-workspace-"+a.Workspace.ID, wait)
+	a.Type("id:focus-search", "payments")
 	a.Press("id:focus-workspace-" + a.Workspace.ID)
 	a.WaitFor("id:diff-file-README.md >> id:diff-viewer", wait)
 	a.Key("c")
@@ -60,4 +61,11 @@ func checkNote(t *testing.T, a *focused.Team, live bool) {
 	a.WaitFor("id:review-choose >> text:payments", wait)
 	a.Press("id:review-choose")
 	a.WaitFor("id:focus-workspace-"+a.Workspace.ID, wait)
+	if !live {
+		a.Settle()
+		a.Screenshot("review-return")
+	}
+	if a.Find("id:focus-search").Text != "payments" {
+		t.Fatal("review lost the workspace filter")
+	}
 }

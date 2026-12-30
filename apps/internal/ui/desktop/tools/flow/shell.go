@@ -29,14 +29,20 @@ func NewBoard(cx *core.Scope) *Board {
 type flow struct {
 	*Board
 	*state.AppState
-	query, focus *core.Signal[string]
-	form         *core.Signal[*protocol.BoardCard]
-	planning     *core.Signal[bool]
-	editing      *core.Signal[*protocol.BoardCard]
+	query, focus      *core.Signal[string]
+	publicationFilter *core.Signal[int]
+	form              *core.Signal[*protocol.BoardCard]
+	planning          *core.Signal[bool]
+	editing           *core.Signal[*protocol.BoardCard]
 }
 
 func (f *flow) board() protocol.Board       { bd, _ := f.Boards.Current(); return bd }
 func (f *flow) cards() []protocol.BoardCard { return f.Boards.Cards(f.board().ID) }
+func (f *flow) clearFilters() {
+	f.query.Set("")
+	f.publicationFilter.Set(allPublications)
+}
+
 func (f *flow) back() {
 	f.focus.Set("")
 	f.ActiveNav.Set(state.NavFleet)
@@ -44,7 +50,7 @@ func (f *flow) back() {
 }
 func (b *Board) Page(cx *core.Scope, app *state.AppState) core.Node {
 	motion.Flat.Provide(cx, func() bool { return true })
-	f := &flow{AppState: app, Board: b, editing: core.NewSignal[*protocol.BoardCard](cx, nil), query: core.NewSignal(cx, ""), focus: core.NewSignal(cx, ""), form: core.NewSignal[*protocol.BoardCard](cx, nil), planning: core.NewSignal(cx, false)}
+	f := &flow{AppState: app, Board: b, editing: core.NewSignal[*protocol.BoardCard](cx, nil), query: core.NewSignal(cx, ""), publicationFilter: core.NewSignal(cx, allPublications), focus: core.NewSignal(cx, ""), form: core.NewSignal[*protocol.BoardCard](cx, nil), planning: core.NewSignal(cx, false)}
 	boards := app.Boards
 	cx.Effect(func() {
 		if id := app.SelectedProjID.Get(); id != "" && id != boards.ProjectID.GetUntracked() {
@@ -65,7 +71,7 @@ func (b *Board) Page(cx *core.Scope, app *state.AppState) core.Node {
 		_ = app.ActiveHostID.Get()
 		cx.Untrack(func() {
 			f.focus.Set("")
-			f.query.Set("")
+			f.clearFilters()
 			f.form.Set(nil)
 			f.editing.Set(nil)
 			f.planning.Set(false)
