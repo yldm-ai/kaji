@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/repo/githubauth"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/githubauth/githubtest"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/daemon/system/providerauth"
@@ -290,13 +289,10 @@ func TestConnectedAccountsSignInToGitHub(t *testing.T) {
 // With the client ID of Kaji's own app in the build, neither dialog asks for one, and an own app still wins.
 func TestTheGitHubAppOfTheBuildNeedsNoSetup(t *testing.T) {
 	t.Setenv("KAJI_GITHUB_CLIENT_ID", "")
-	before := githubauth.DefaultClientID
-	githubauth.DefaultClientID = githubtest.ClientID
-	t.Cleanup(func() { githubauth.DefaultClientID = before })
 	gh := githubtest.New(t)
 	d, err := server.Start(server.Options{
 		HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0",
-		GitHub: &server.GitHubOptions{WebURL: gh.URL, APIURL: gh.APIURL()},
+		GitHub: &server.GitHubOptions{WebURL: gh.URL, APIURL: gh.APIURL(), ClientID: githubtest.ClientID},
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -13,7 +13,7 @@ A project was a folder that had to exist on the host first. Cloning one asked fo
 ### Sign-in
 
 - **OAuth device flow** in `packages/daemon/repo/githubauth`: the daemon shows a code, and the user enters it on any device. The daemon needs no open port, no callback address and no client secret.
-- **The client ID comes from the build or from the user.** `githubauth.DefaultClientID` in the source is empty until the OAuth app of Kaji is registered. Without it the dialog and `kaji project github login --client-id` ask for one, and the daemon keeps it as `projects.github_client_id` in its configuration.
+- **The client ID comes from the build or from the user.** `githubauth.DefaultClientID` in the source is the OAuth app of Kaji on github.com. A GitHub at another address has none, so the dialog and `kaji project github login --client-id` ask for one, and the daemon keeps it as `projects.github_client_id` in its configuration.
 - **The scope is `repo`**, the smallest OAuth scope that reads private repositories. It grants writing as well.
 
 ### Where the token goes
@@ -54,7 +54,7 @@ A project was a folder that had to exist on the host first. Cloning one asked fo
 ## Consequences
 
 - A host without git credentials can import, fetch, pull and push private GitHub repositories.
-- **A build without `DefaultClientID` asks each user for an OAuth app.** Kaji has to register one before a release offers sign-in without setup.
+- **Every build signs in as the OAuth app `kaji` of the organization `yldm-ai`.** Its owners can end that sign-in for everybody.
 - Pull request and issue functions still need `gh` on the host.
 - A sync brings only what was pushed.
 - Git LFS files are not fetched with the token when a pull is integrated.

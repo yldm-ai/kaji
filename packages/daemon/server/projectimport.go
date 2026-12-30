@@ -24,6 +24,8 @@ import (
 // GitHubOptions replaces GitHub (tests).
 type GitHubOptions struct {
 	WebURL, APIURL string
+	// ClientID takes the place of githubauth.DefaultClientID, which only github.com knows.
+	ClientID string
 }
 
 // projectImports is the daemon's GitHub sign-in and the imports that run.
