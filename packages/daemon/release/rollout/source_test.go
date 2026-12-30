@@ -907,7 +907,12 @@ func TestOriginOfACheckout(t *testing.T) {
 
 func TestPruneKeepsTheNewestBuilds(t *testing.T) {
 	s := Source{Dir: t.TempDir()}
-	for i, name := range []string{"e", "d", "c", "b", "a"} {
+	// The upload of d is under way and c waits for it. That of e is done.
+	pub := Publication{Build: Build{Commit: "d"}, Waiting: []Build{{Commit: "c"}}}
+	if err := devrelease.WriteJSON(publicationPath(s.Dir), pub); err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"f", "e", "d", "c", "b", "a"} {
 		if err := os.MkdirAll(s.buildDir(name), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -916,13 +921,13 @@ func TestPruneKeepsTheNewestBuilds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s.prune("e")
+	s.prune("f")
 	entries, _ := os.ReadDir(filepath.Join(s.Dir, "builds"))
 	var left []string
 	for _, e := range entries {
 		left = append(left, e.Name())
 	}
-	if strings.Join(left, " ") != "a b e" {
+	if strings.Join(left, " ") != "a b c d f" {
 		t.Fatalf("left %v", left)
 	}
 }

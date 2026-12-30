@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/google/go-github/v94/github"
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
 	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -430,7 +432,7 @@ func (s *slowTarget) Promote(_ context.Context, b Build) error {
 	return nil
 }
 
-// TestASlowUploadHoldsNothingBack covers that the nodes get every merge while an upload hangs, that the newest build is the next one published, and that a restart goes on with the upload.
+// TestASlowUploadHoldsNothingBack covers that the nodes get every merge while an upload hangs, that every build that the nodes ran is published in turn, and that a restart loses none of them.
 func TestASlowUploadHoldsNothingBack(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()
@@ -459,19 +461,94 @@ func TestASlowUploadHoldsNothingBack(t *testing.T) {
 					t.Fatalf("%s waits for an upload: %+v, the node has %s", commit, ro, node.has)
 				}
 			}
-			if pub := publication(t, dir); fmt.Sprint(target.started) != "[c1]" || pub.Build.Commit != "c1" || pub.Released != nil {
+			if pub := publication(t, dir); fmt.Sprint(target.started) != "[c1]" || pub.Build.Commit != "c1" || pub.Released != nil || len(pub.Waiting) != 2 {
 				t.Fatalf("uploads %v, publication %+v", target.started, pub)
 			}
 		})
-		// The restart asks for c3 again and leaves c2 out, which is not wanted any more.
+		// The restart offers c3 again, which waits already.
 		watch(func() {
 			pause(10 * time.Second)
 			close(target.gate)
 			pause(10 * time.Second)
 		})
-		if pub := publication(t, dir); fmt.Sprint(target.promoted) != "[c1 c3]" || pub.Build.Commit != "c3" || pub.Released == nil || pub.Error != "" {
+		if pub := publication(t, dir); fmt.Sprint(target.promoted) != "[c1 c2 c3]" || pub.Build.Commit != "c3" || pub.Released == nil || pub.Error != "" || pub.Since != "c2" || len(pub.Waiting) != 0 {
 			t.Fatalf("published %v, publication %+v", target.promoted, pub)
 		}
+	})
+}
+
+// pickyTarget cannot take some commits.
+type pickyTarget struct {
+	fakeTarget
+	sync.Mutex
+	refuses  map[string]bool
+	promoted []string
+}
+
+func (p *pickyTarget) Upload(_ context.Context, b Build) error {
+	p.Lock()
+	defer p.Unlock()
+	if p.refuses[b.Commit] {
+		return errors.New("refused")
+	}
+	return nil
+}
+
+func (p *pickyTarget) Complete(_ context.Context, b Build) (Build, error) { return b, nil }
+
+func (p *pickyTarget) Promote(_ context.Context, b Build) error {
+	p.Lock()
+	defer p.Unlock()
+	p.promoted = append(p.promoted, b.Commit)
+	return nil
+}
+
+// allow lets it take commit from now on.
+func (p *pickyTarget) allow(commit string) {
+	p.Lock()
+	defer p.Unlock()
+	delete(p.refuses, commit)
+}
+
+func (p *pickyTarget) released() string {
+	p.Lock()
+	defer p.Unlock()
+	return fmt.Sprint(p.promoted)
+}
+
+// TestAFailedUploadHoldsNoOtherBack covers a build whose upload fails for a while, and one whose files are gone.
+func TestAFailedUploadHoldsNoOtherBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir, target := t.TempDir(), &pickyTarget{refuses: map[string]bool{"c1": true, "c2": true}}
+		r := (&fixture{}).runner(t, dir)
+		r.Target = target
+		p, err := r.newPublisher()
+		if err != nil {
+			t.Fatal(err)
+		}
+		lost := map[string]devrelease.PlatformBinary{"linux/amd64": {Path: filepath.Join(dir, "gone")}}
+		for _, b := range []Build{{Commit: "c1", Version: "1"}, {Commit: "c2", Version: "2", Binaries: lost}, {Commit: "c3", Version: "3"}, {Commit: "c3", Version: "3"}} {
+			p.offer(b)
+		}
+		if pub := publication(t, dir); len(pub.unreleased()) != 3 {
+			t.Fatalf("not everything is on the disk: %+v", pub)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		var running sync.WaitGroup
+		running.Go(func() { p.run(ctx) })
+		time.Sleep(10 * r.Retry)
+		synctest.Wait()
+		if pub := publication(t, dir); target.released() != "[c3]" || len(pub.unreleased()) != 1 || pub.unreleased()[0].Commit != "c1" {
+			t.Fatalf("published %v, publication %+v", target.released(), pub)
+		}
+		target.allow("c1")
+		time.Sleep(2 * r.Retry)
+		synctest.Wait()
+		if pub := publication(t, dir); target.released() != "[c3 c1]" || pub.Released == nil || len(pub.unreleased()) != 0 {
+			t.Fatalf("published %v, publication %+v", target.released(), pub)
+		}
+		cancel()
+		running.Wait()
 	})
 }
 

@@ -312,10 +312,17 @@ func printRollout(ro rollout.Rollout, pub *rollout.Publication) {
 	case pub == nil:
 	case pub.Released != nil:
 		fmt.Printf("Released: %s, %s\n", pub.Build.Version, pub.Released.Local().Format(time.DateTime))
+	case pub.Gone:
+		fmt.Printf("Upload:   %s is not released, because its files are gone\n", pub.Build.Version)
 	case pub.Error != "":
 		fmt.Printf("Upload:   %s failed and is tried again: %s\n", pub.Build.Version, pub.Error)
 	default:
 		fmt.Printf("Upload:   %s is under way\n", pub.Build.Version)
+	}
+	if pub != nil {
+		for _, b := range pub.Waiting {
+			fmt.Printf("Upload:   %s waits for its turn\n", b.Version)
+		}
 	}
 	if ro.Error != "" {
 		fmt.Println("Error:    " + ro.Error)
