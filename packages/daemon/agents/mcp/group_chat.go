@@ -3,12 +3,228 @@
 package mcp
 
 import (
-	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
+	"sync"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/daemon/automation/bots"
 )
+
+var mcpJSONCompatOpts = jsonv1.DefaultOptionsV1()
+
+type groupScopeFields struct {
+	BotID       string `json:"botId"`
+	GroupID     string `json:"groupId"`
+	WorkspaceID string `json:"workspaceId"`
+	Cwd         string `json:"cwd"`
+}
+
+type groupStringField struct {
+	found     bool
+	index     []int
+	singleIdx int
+	isPtr     bool
+}
+
+type groupScopeSpec struct {
+	useJSON     bool
+	botID       groupStringField
+	groupID     groupStringField
+	workspaceID groupStringField
+	cwd         groupStringField
+}
+
+var groupScopeCache sync.Map // map[reflect.Type]*groupScopeSpec
+
+func lookupGroupScopeSpec(t reflect.Type) *groupScopeSpec {
+	if v, ok := groupScopeCache.Load(t); ok {
+		return v.(*groupScopeSpec)
+	}
+	spec := computeGroupScopeSpec(t)
+	groupScopeCache.Store(t, spec)
+	return spec
+}
+
+func computeGroupScopeSpec(t reflect.Type) *groupScopeSpec {
+	if t == nil {
+		return &groupScopeSpec{}
+	}
+	if t.Implements(jsonMarshalerType) || (t.Kind() != reflect.Pointer && reflect.PointerTo(t).Implements(jsonMarshalerType)) {
+		return &groupScopeSpec{useJSON: true}
+	}
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+		if t.Implements(jsonMarshalerType) {
+			return &groupScopeSpec{useJSON: true}
+		}
+	}
+	if t.Kind() != reflect.Struct {
+		return &groupScopeSpec{useJSON: true}
+	}
+	spec := &groupScopeSpec{}
+	var walk func(st reflect.Type, prefix []int) bool
+	walk = func(st reflect.Type, prefix []int) bool {
+		for i := 0; i < st.NumField(); i++ {
+			f := st.Field(i)
+			if !f.IsExported() && !f.Anonymous {
+				continue
+			}
+			tag := f.Tag.Get("json")
+			if tag == "-" {
+				continue
+			}
+			name, _, _ := strings.Cut(tag, ",")
+			if f.Anonymous && name == "" {
+				ft := f.Type
+				if ft.Kind() == reflect.Pointer {
+					spec.useJSON = true
+					return false
+				}
+				if ft.Kind() == reflect.Struct {
+					idx := append(append([]int(nil), prefix...), i)
+					if !walk(ft, idx) {
+						return false
+					}
+					continue
+				}
+			}
+			jsonName := name
+			if jsonName == "" {
+				jsonName = f.Name
+			}
+			var dst *groupStringField
+			switch {
+			case strings.EqualFold(jsonName, "botId"):
+				dst = &spec.botID
+			case strings.EqualFold(jsonName, "groupId"):
+				dst = &spec.groupID
+			case strings.EqualFold(jsonName, "workspaceId"):
+				dst = &spec.workspaceID
+			case strings.EqualFold(jsonName, "cwd"):
+				dst = &spec.cwd
+			default:
+				continue
+			}
+			if dst.found {
+				// Duplicate/ambiguous field name: fall back to JSON to match encoding/json precedence.
+				spec.useJSON = true
+				return false
+			}
+			idx := append(append([]int(nil), prefix...), i)
+			singleIdx := -1
+			if len(idx) == 1 {
+				singleIdx = idx[0]
+			}
+			switch {
+			case f.Type.Kind() == reflect.String:
+				*dst = groupStringField{found: true, index: idx, singleIdx: singleIdx}
+			case f.Type.Kind() == reflect.Pointer && f.Type.Elem().Kind() == reflect.String:
+				*dst = groupStringField{found: true, index: idx, singleIdx: singleIdx, isPtr: true}
+			default:
+				spec.useJSON = true
+				return false
+			}
+		}
+		return true
+	}
+	walk(t, nil)
+	return spec
+}
+
+func readGroupStringField(v reflect.Value, f groupStringField) string {
+	if !f.found {
+		return ""
+	}
+	var fv reflect.Value
+	if f.singleIdx >= 0 {
+		fv = v.Field(f.singleIdx)
+	} else {
+		fv = v.FieldByIndex(f.index)
+	}
+	if f.isPtr {
+		if fv.IsNil() {
+			return ""
+		}
+		return fv.Elem().String()
+	}
+	return fv.String()
+}
+
+func extractGroupScopeFields(args any) (groupScopeFields, error) {
+	if args == nil {
+		return groupScopeFields{}, nil
+	}
+	if m, ok := args.(map[string]any); ok {
+		var in groupScopeFields
+		var seen uint8
+		fallback := false
+		for k, val := range m {
+			var dst *string
+			var bit uint8
+			switch {
+			case k == "botId" || strings.EqualFold(k, "botId"):
+				dst, bit = &in.BotID, 1<<0
+			case k == "groupId" || strings.EqualFold(k, "groupId"):
+				dst, bit = &in.GroupID, 1<<1
+			case k == "workspaceId" || strings.EqualFold(k, "workspaceId"):
+				dst, bit = &in.WorkspaceID, 1<<2
+			case k == "cwd" || strings.EqualFold(k, "cwd"):
+				dst, bit = &in.Cwd, 1<<3
+			default:
+				continue
+			}
+			if seen&bit != 0 {
+				fallback = true
+				break
+			}
+			seen |= bit
+			if val == nil {
+				continue
+			}
+			s, ok := val.(string)
+			if !ok {
+				fallback = true
+				break
+			}
+			*dst = s
+		}
+		if !fallback {
+			return in, nil
+		}
+	} else {
+		spec := lookupGroupScopeSpec(reflect.TypeOf(args))
+		if !spec.useJSON {
+			if !spec.botID.found && !spec.groupID.found && !spec.workspaceID.found && !spec.cwd.found {
+				return groupScopeFields{}, nil
+			}
+			v := reflect.ValueOf(args)
+			if v.Kind() == reflect.Pointer {
+				if v.IsNil() {
+					return groupScopeFields{}, nil
+				}
+				v = v.Elem()
+			}
+			return groupScopeFields{
+				BotID:       readGroupStringField(v, spec.botID),
+				GroupID:     readGroupStringField(v, spec.groupID),
+				WorkspaceID: readGroupStringField(v, spec.workspaceID),
+				Cwd:         readGroupStringField(v, spec.cwd),
+			}, nil
+		}
+	}
+	raw, err := jsonv2.Marshal(args, mcpJSONCompatOpts)
+	if err != nil {
+		return groupScopeFields{}, err
+	}
+	var in groupScopeFields
+	if err := jsonv2.Unmarshal(raw, &in, mcpJSONCompatOpts); err != nil {
+		return groupScopeFields{}, err
+	}
+	return in, nil
+}
 
 // groupChatTools are the tools of a session that works for a group of a chat service, or for a person whom the owner keeps to the chat, besides those of the browser. They act on its own conversation, its own bot or its own folder. Every other tool is refused, also one that is added later, because these people may not reach the other projects, sessions and automations of the owner.
 //
@@ -44,17 +260,8 @@ func (c *catalog) keepInGroup(tool string, args any) error {
 	if !groupChatTools[tool] && !strings.HasPrefix(tool, "browser_") {
 		return errGroupTool
 	}
-	raw, err := json.Marshal(args)
+	in, err := extractGroupScopeFields(args)
 	if err != nil {
-		return err
-	}
-	var in struct {
-		BotID       string `json:"botId"`
-		GroupID     string `json:"groupId"`
-		WorkspaceID string `json:"workspaceId"`
-		Cwd         string `json:"cwd"`
-	}
-	if err := json.Unmarshal(raw, &in); err != nil {
 		return err
 	}
 	if id := strings.TrimSpace(in.BotID); id != "" && id != snap.Labels["kaji.bot_id"] {

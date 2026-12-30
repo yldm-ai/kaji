@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 
@@ -97,7 +96,7 @@ func (d *Daemon) handleResourcesSessionRPC(ctx context.Context, client *wsClient
 		d.sendSessionReply(client, protocol.MsgResourcesSnapshotResp, sm.RequestID, snap, err)
 	case protocol.MsgResourcesEndReq:
 		var req protocol.ResourcesEndRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgResourcesEndResp, sm.RequestID, nil, err)
 			return true
 		}

@@ -5,7 +5,6 @@ package server
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -93,7 +92,14 @@ func (d *Daemon) handleTerminalActivity(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var report protocol.TerminalActivityReport
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&report); err != nil || report.TerminalID == "" || report.Token == "" {
+	pb := getWireJSONBuf()
+	_, readErr := pb.buf.ReadFrom(http.MaxBytesReader(w, r.Body, 4096))
+	var uerr error
+	if readErr == nil {
+		uerr = unmarshalWireJSON(pb.buf.Bytes(), &report)
+	}
+	putWireJSONBuf(pb)
+	if readErr != nil || uerr != nil || report.TerminalID == "" || report.Token == "" {
 		http.Error(w, "invalid terminal activity report", http.StatusBadRequest)
 		return
 	}

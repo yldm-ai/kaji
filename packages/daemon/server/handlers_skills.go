@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -19,7 +18,7 @@ func (d *Daemon) handleSkillsSessionRPC(ctx context.Context, client *wsClient, s
 
 	case protocol.MsgAgentSkillsSaveReq:
 		var req protocol.AgentSkillsSaveRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgAgentSkillsSaveResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -45,7 +44,7 @@ func (d *Daemon) handleSkillsSessionRPC(ctx context.Context, client *wsClient, s
 	case protocol.MsgRepositorySkillReviewReq:
 		var req protocol.RepositorySkillReviewRequest
 		var res protocol.RepositorySkillReview
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			res, err = d.skills.ReviewRepository(ctx, req)
 		}
@@ -55,7 +54,7 @@ func (d *Daemon) handleSkillsSessionRPC(ctx context.Context, client *wsClient, s
 	case protocol.MsgRepositorySkillAddReq:
 		var req protocol.RepositorySkillAddRequest
 		var res protocol.RepositorySkillsResponse
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			res.Skills, err = d.skills.AddFromRepository(ctx, req)
 		}
@@ -68,7 +67,7 @@ func (d *Daemon) handleSkillsSessionRPC(ctx context.Context, client *wsClient, s
 	case protocol.MsgRepositorySkillRemoveReq:
 		var req protocol.RepositorySkillRemoveRequest
 		var res protocol.RepositorySkillsResponse
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			res.Skills, err = d.skills.RemoveRepositorySkill(req.Name)
 		}

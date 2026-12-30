@@ -35,7 +35,7 @@ func (d *Daemon) sessionPreferencesRaw() (json.RawMessage, error) {
 		return raw, nil
 	}
 	d.preferencesMu.Unlock()
-	b, err := json.Marshal(prefs)
+	b, err := marshalWireJSON(prefs)
 	if err != nil {
 		return nil, err
 	}
@@ -63,12 +63,12 @@ func (d *Daemon) sessionPreferences(change *protocol.SessionPreferenceChange) (p
 			return prefs, err
 		}
 		if found {
-			if err := json.Unmarshal([]byte(data), &prefs); err != nil {
+			if err := unmarshalWireJSON([]byte(data), &prefs); err != nil {
 				return protocol.SessionPreferences{}, err
 			}
 			prefs = prefs.DropUnchosenModes()
 			d.preferencesCached = prefs
-			if encoded, merr := json.Marshal(prefs); merr == nil {
+			if encoded, merr := marshalWireJSON(prefs); merr == nil {
 				d.preferencesRaw = json.RawMessage(encoded)
 			}
 			d.preferencesStored = true
@@ -103,7 +103,7 @@ func (d *Daemon) sessionPreferences(change *protocol.SessionPreferenceChange) (p
 	next := prefs.With(*change)
 	next.Revision++
 	next.ModesChosen = true
-	encoded, err := json.Marshal(next)
+	encoded, err := marshalWireJSON(next)
 	if err != nil {
 		return prefs, err
 	}

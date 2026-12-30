@@ -6,16 +6,19 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/nsgo-dev/nsgo-agio/agent/builtin"
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -51,9 +54,11 @@ type kajiList struct {
 	models map[string]kajiListed
 }
 
+var kajiJSONDeterministicOpts = jsonv1.DefaultOptionsV1()
+
 // key names the service with whom the user is to it, as a list may hold the user's own models and prices.
 func (s kajiService) key() string {
-	raw, _ := json.Marshal([]any{s.api, s.baseURL, s.apiKey, s.headers})
+	raw, _ := jsonv2.Marshal([]any{s.api, s.baseURL, s.apiKey, s.headers}, kajiJSONDeterministicOpts)
 	return string(raw)
 }
 
@@ -148,131 +153,469 @@ func (s kajiService) fetchList(ctx context.Context) ([]kajiListed, error) {
 
 // parseKajiList reads a model list as OpenAI and Anthropic give it, or a bare array of the same entries.
 func parseKajiList(raw []byte) ([]kajiListed, error) {
-	var entries []json.RawMessage
-	var err error
-	if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
-		err = json.Unmarshal(raw, &entries)
-	} else {
-		var list struct {
-			Data []json.RawMessage `json:"data"`
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || !gjson.ValidBytes(trimmed) {
+		return nil, errors.New("invalid JSON in model list")
+	}
+	root := gjson.ParseBytes(trimmed)
+	var arr gjson.Result
+	switch {
+	case trimmed[0] == '[':
+		arr = root
+	case trimmed[0] == '{':
+		data := root.Get("data")
+		if !data.Exists() || data.Type == gjson.Null {
+			return nil, nil
 		}
-		err = json.Unmarshal(raw, &list)
-		entries = list.Data
+		if !data.IsArray() {
+			return nil, errors.New("model list data field is not an array")
+		}
+		arr = data
+	default:
+		return nil, errors.New("model list must be a JSON object or array")
 	}
-	if err != nil {
-		return nil, err
-	}
+
 	var out []kajiListed
-	for _, entry := range entries {
-		var m struct {
-			ID          string `json:"id"`
-			DisplayName string `json:"display_name"`
+	var parseErr error
+	arr.ForEach(func(_, entry gjson.Result) bool {
+		if entry.Type == gjson.Null {
+			return true
 		}
-		if err := json.Unmarshal(entry, &m); err != nil {
-			return nil, err
+		if !entry.IsObject() {
+			parseErr = errors.New("model list entry is not an object")
+			return false
 		}
-		if m.ID == "" {
-			continue
+		listed, ok, err := parseKajiModelEntry(entry)
+		if err != nil {
+			parseErr = err
+			return false
 		}
-		listed := kajiListed{id: m.ID, label: cmp.Or(m.DisplayName, m.ID)}
-		listed.describe(entry)
-		out = append(out, listed)
+		if ok {
+			out = append(out, listed)
+		}
+		return true
+	})
+	if parseErr != nil {
+		return nil, parseErr
 	}
 	return out, nil
 }
 
-// kajiPrices are the names services give the prices of a model. A price is a number or a number in quotes.
-type kajiPrices struct {
-	Prompt      json.Number `json:"prompt"` // OpenRouter
-	Completion  json.Number `json:"completion"`
-	Input       json.Number `json:"input"` // Vercel, Together
-	Output      json.Number `json:"output"`
-	InputTokens json.Number `json:"input_tokens"` // DeepInfra
-	OutTokens   json.Number `json:"output_tokens"`
-	CacheRead   json.Number `json:"input_cache_read"` // OpenRouter, Vercel
-	CacheWrite  json.Number `json:"input_cache_write"`
-	CachedInput json.Number `json:"cached_input"`      // Together
-	CacheTokens json.Number `json:"cache_read_tokens"` // DeepInfra
+func parseKajiInt64(v gjson.Result) (int64, bool) {
+	if v.Type != gjson.Number || strings.ContainsAny(v.Raw, ".eE") {
+		return 0, false
+	}
+	return v.Int(), true
 }
 
-// describe reads what the entry of a model tells beside its name. Each service has its own words for it, and one that uses them for something else only leaves the model less known.
-func (m *kajiListed) describe(entry json.RawMessage) {
-	var d struct {
-		MaxInputTokens   int64           `json:"max_input_tokens"`   // Anthropic
-		ContextLength    int64           `json:"context_length"`     // OpenRouter, Together
-		ContextWindow    int64           `json:"context_window"`     // Groq, Vercel
-		MaxContextLength int64           `json:"max_context_length"` // Mistral
-		MaxModelLen      int64           `json:"max_model_len"`      // vLLM
-		Pricing          json.RawMessage `json:"pricing"`
-		Metadata         struct {
-			ContextLength int64           `json:"context_length"`
-			Pricing       json.RawMessage `json:"pricing"`
-		} `json:"metadata"` // DeepInfra
+func parseKajiStringSliceHasImage(v gjson.Result) (hasAny, hasImage, valid bool) {
+	if !v.IsArray() {
+		return false, false, false
 	}
-	_ = json.Unmarshal(entry, &d)
-	m.pictures = kajiListedPictures(entry)
-	m.window = max(0, cmp.Or(d.MaxInputTokens, d.ContextLength, d.ContextWindow, d.MaxContextLength, d.MaxModelLen, d.Metadata.ContextLength))
-	pricing := d.Pricing
-	if len(pricing) == 0 {
-		pricing = d.Metadata.Pricing
-	}
-	m.price = kajiListedPrice(pricing)
-}
-
-// kajiListedPictures reads whether a model in a service's list takes pictures, nil when it does not tell.
-func kajiListedPictures(entry json.RawMessage) *bool {
-	var anthropic struct {
-		Capabilities struct {
-			ImageInput struct {
-				Supported *bool `json:"supported"`
-			} `json:"image_input"`
-		} `json:"capabilities"`
-	}
-	var mistral struct {
-		Capabilities struct {
-			Vision *bool `json:"vision"`
-		} `json:"capabilities"`
-	}
-	var openRouter struct {
-		Architecture struct {
-			Input []string `json:"input_modalities"`
-		} `json:"architecture"`
-	}
-	var vercel struct {
-		Modalities struct {
-			Input []string `json:"input"`
-		} `json:"modalities"`
-	}
-	// Each reads its own words, so that another service's meaning of one of them spoils no other.
-	for _, words := range []any{&anthropic, &mistral, &openRouter, &vercel} {
-		_ = json.Unmarshal(entry, words)
-	}
-	if told := cmp.Or(anthropic.Capabilities.ImageInput.Supported, mistral.Capabilities.Vision); told != nil {
-		return told
-	}
-	for _, kinds := range [][]string{openRouter.Architecture.Input, vercel.Modalities.Input} {
-		if len(kinds) > 0 {
-			return new(slices.Contains(kinds, "image"))
+	valid = true
+	v.ForEach(func(_, elem gjson.Result) bool {
+		if elem.Type == gjson.Null {
+			hasAny = true
+			return true
 		}
-	}
-	return nil
+		if elem.Type != gjson.String {
+			valid = false
+			return false
+		}
+		hasAny = true
+		if elem.Str == "image" {
+			hasImage = true
+		}
+		return true
+	})
+	return hasAny, hasImage, valid
 }
 
-// kajiListedPrice reads the prices of a model in a service's list, nil when they do not tell what its tokens cost.
-func kajiListedPrice(raw json.RawMessage) *builtin.ModelPricing {
-	var p struct {
-		kajiPrices
-		// Overrides are the prices OpenRouter gives for long prompts, and the tiers those of Vercel.
-		Overrides []struct {
-			kajiPrices
-			Min int64 `json:"min_prompt_tokens"`
-		} `json:"overrides"`
-		InputTiers      []kajiPriceTier `json:"input_tiers"`
-		OutputTiers     []kajiPriceTier `json:"output_tiers"`
-		CacheReadTiers  []kajiPriceTier `json:"input_cache_read_tiers"`
-		CacheWriteTiers []kajiPriceTier `json:"input_cache_write_tiers"`
+func parseKajiModelEntry(entry gjson.Result) (kajiListed, bool, error) {
+	var (
+		id, displayName    string
+		maxInputTokens     int64
+		contextLength      int64
+		contextWindow      int64
+		maxContextLength   int64
+		maxModelLen        int64
+		metaContextLength  int64
+		pricingRes         gjson.Result
+		metaPricingRes     gjson.Result
+		anthropicSupported *bool
+		mistralVision      *bool
+		openRouterHasAny   bool
+		openRouterHasImage bool
+		vercelHasAny       bool
+		vercelHasImage     bool
+		entryErr           error
+	)
+	entry.ForEach(func(k, v gjson.Result) bool {
+		switch k.Str {
+		case "id":
+			if v.Type == gjson.String {
+				id = v.Str
+			} else if v.Type != gjson.Null {
+				entryErr = errors.New("model id is not a string")
+				return false
+			}
+		case "display_name":
+			if v.Type == gjson.String {
+				displayName = v.Str
+			} else if v.Type != gjson.Null {
+				entryErr = errors.New("model display_name is not a string")
+				return false
+			}
+		case "max_input_tokens":
+			if n, ok := parseKajiInt64(v); ok {
+				maxInputTokens = n
+			}
+		case "context_length":
+			if n, ok := parseKajiInt64(v); ok {
+				contextLength = n
+			}
+		case "context_window":
+			if n, ok := parseKajiInt64(v); ok {
+				contextWindow = n
+			}
+		case "max_context_length":
+			if n, ok := parseKajiInt64(v); ok {
+				maxContextLength = n
+			}
+		case "max_model_len":
+			if n, ok := parseKajiInt64(v); ok {
+				maxModelLen = n
+			}
+		case "pricing":
+			pricingRes = v
+		case "metadata":
+			if v.IsObject() {
+				v.ForEach(func(mk, mv gjson.Result) bool {
+					switch mk.Str {
+					case "context_length":
+						if n, ok := parseKajiInt64(mv); ok {
+							metaContextLength = n
+						}
+					case "pricing":
+						metaPricingRes = mv
+					}
+					return true
+				})
+			}
+		case "capabilities":
+			if v.IsObject() {
+				v.ForEach(func(ck, cv gjson.Result) bool {
+					switch ck.Str {
+					case "image_input":
+						if cv.IsObject() {
+							if sup := cv.Get("supported"); sup.Type == gjson.True || sup.Type == gjson.False {
+								b := sup.Bool()
+								anthropicSupported = &b
+							}
+						}
+					case "vision":
+						if cv.Type == gjson.True || cv.Type == gjson.False {
+							b := cv.Bool()
+							mistralVision = &b
+						}
+					}
+					return true
+				})
+			}
+		case "architecture":
+			if v.IsObject() {
+				if in := v.Get("input_modalities"); in.IsArray() {
+					if any, img, ok := parseKajiStringSliceHasImage(in); ok && any {
+						openRouterHasAny = true
+						openRouterHasImage = img
+					}
+				}
+			}
+		case "modalities":
+			if v.IsObject() {
+				if in := v.Get("input"); in.IsArray() {
+					if any, img, ok := parseKajiStringSliceHasImage(in); ok && any {
+						vercelHasAny = true
+						vercelHasImage = img
+					}
+				}
+			}
+		}
+		return true
+	})
+	if entryErr != nil {
+		return kajiListed{}, false, entryErr
 	}
-	if len(raw) == 0 || json.Unmarshal(raw, &p) != nil {
+	if id == "" {
+		return kajiListed{}, false, nil
+	}
+	idCopy := strings.Clone(id)
+	labelCopy := idCopy
+	if displayName != "" {
+		labelCopy = strings.Clone(displayName)
+	}
+	var pictures *bool
+	if told := cmp.Or(anthropicSupported, mistralVision); told != nil {
+		pictures = told
+	} else if openRouterHasAny {
+		b := openRouterHasImage
+		pictures = &b
+	} else if vercelHasAny {
+		b := vercelHasImage
+		pictures = &b
+	}
+	window := max(0, cmp.Or(maxInputTokens, contextLength, contextWindow, maxContextLength, maxModelLen, metaContextLength))
+	pricing := pricingRes
+	if !pricing.Exists() || pricing.Type == gjson.Null {
+		pricing = metaPricingRes
+	}
+	return kajiListed{
+		id:       idCopy,
+		label:    labelCopy,
+		window:   window,
+		price:    parseKajiPricing(pricing),
+		pictures: pictures,
+	}, true, nil
+}
+
+const (
+	priceUnset uint8 = iota
+	priceValid
+	priceInvalid
+)
+
+type kajiPriceField struct {
+	val   float64
+	state uint8
+}
+
+// kajiPrices are the parsed numeric price fields of a model. A price in JSON is a number or a number in quotes.
+type kajiPrices struct {
+	prompt     kajiPriceField
+	completion kajiPriceField
+	input      kajiPriceField
+	output     kajiPriceField
+	inTok      kajiPriceField
+	outTok     kajiPriceField
+	cacheRead  kajiPriceField
+	cacheWrite kajiPriceField
+	cachedIn   kajiPriceField
+	cacheTok   kajiPriceField
+}
+
+func parseKajiNumValue(v gjson.Result) (f kajiPriceField, badType bool) {
+	switch v.Type {
+	case gjson.Null:
+		return kajiPriceField{}, false
+	case gjson.Number:
+		return kajiPriceField{val: v.Num, state: priceValid}, false
+	case gjson.String:
+		if v.Str == "" {
+			return kajiPriceField{}, false
+		}
+		n, err := strconv.ParseFloat(v.Str, 64)
+		if err != nil {
+			return kajiPriceField{state: priceInvalid}, false
+		}
+		return kajiPriceField{val: n, state: priceValid}, false
+	default:
+		return kajiPriceField{}, true
+	}
+}
+
+func (p *kajiPrices) readField(key string, v gjson.Result) bool {
+	var dst *kajiPriceField
+	switch key {
+	case "prompt":
+		dst = &p.prompt
+	case "completion":
+		dst = &p.completion
+	case "input":
+		dst = &p.input
+	case "output":
+		dst = &p.output
+	case "input_tokens":
+		dst = &p.inTok
+	case "output_tokens":
+		dst = &p.outTok
+	case "input_cache_read":
+		dst = &p.cacheRead
+	case "input_cache_write":
+		dst = &p.cacheWrite
+	case "cached_input":
+		dst = &p.cachedIn
+	case "cache_read_tokens":
+		dst = &p.cacheTok
+	default:
+		return true
+	}
+	f, bad := parseKajiNumValue(v)
+	if bad {
+		return false
+	}
+	if f.state != priceUnset {
+		*dst = f
+	}
+	return true
+}
+
+func parseKajiSecondTier(arr gjson.Result) (cost kajiPriceField, minTokens int64, hasSecond bool, valid bool) {
+	if arr.Type == gjson.Null {
+		return kajiPriceField{}, 0, false, true
+	}
+	if !arr.IsArray() {
+		return kajiPriceField{}, 0, false, false
+	}
+	idx := 0
+	valid = true
+	arr.ForEach(func(_, elem gjson.Result) bool {
+		if elem.Type == gjson.Null {
+			idx++
+			return true
+		}
+		if !elem.IsObject() {
+			valid = false
+			return false
+		}
+		if idx == 1 {
+			hasSecond = true
+			elem.ForEach(func(k, v gjson.Result) bool {
+				switch k.Str {
+				case "cost":
+					f, bad := parseKajiNumValue(v)
+					if bad {
+						valid = false
+						return false
+					}
+					if f.state != priceUnset {
+						cost = f
+					}
+				case "min":
+					if v.Type == gjson.Null {
+						return true
+					}
+					n, ok := parseKajiInt64(v)
+					if !ok {
+						valid = false
+						return false
+					}
+					minTokens = n
+				}
+				return true
+			})
+		}
+		idx++
+		return valid
+	})
+	return cost, minTokens, hasSecond, valid
+}
+
+// parseKajiPricing reads the prices of a model in a service's list, nil when they do not tell what its tokens cost.
+func parseKajiPricing(raw gjson.Result) *builtin.ModelPricing {
+	if !raw.IsObject() {
+		return nil
+	}
+	var (
+		p            kajiPrices
+		tierLong     kajiPrices
+		tierAbove    int64
+		hasOverride  bool
+		overrideLong kajiPrices
+		overrideMin  int64
+		valid        = true
+	)
+	raw.ForEach(func(k, v gjson.Result) bool {
+		switch k.Str {
+		case "overrides":
+			if v.Type == gjson.Null {
+				return true
+			}
+			if !v.IsArray() {
+				valid = false
+				return false
+			}
+			first := true
+			v.ForEach(func(_, elem gjson.Result) bool {
+				if !first {
+					return true
+				}
+				first = false
+				if elem.Type == gjson.Null {
+					hasOverride = true
+					return true
+				}
+				if !elem.IsObject() {
+					valid = false
+					return false
+				}
+				hasOverride = true
+				elem.ForEach(func(okKey, ov gjson.Result) bool {
+					if okKey.Str == "min_prompt_tokens" {
+						if ov.Type == gjson.Null {
+							return true
+						}
+						n, ok := parseKajiInt64(ov)
+						if !ok {
+							valid = false
+							return false
+						}
+						overrideMin = n
+						return true
+					}
+					if !overrideLong.readField(okKey.Str, ov) {
+						valid = false
+						return false
+					}
+					return true
+				})
+				return valid
+			})
+		case "input_tiers":
+			c, m, hs, ok := parseKajiSecondTier(v)
+			if !ok {
+				valid = false
+				return false
+			}
+			if hs {
+				tierLong.input = c
+				tierAbove = m
+			}
+		case "output_tiers":
+			c, _, hs, ok := parseKajiSecondTier(v)
+			if !ok {
+				valid = false
+				return false
+			}
+			if hs {
+				tierLong.output = c
+			}
+		case "input_cache_read_tiers":
+			c, _, hs, ok := parseKajiSecondTier(v)
+			if !ok {
+				valid = false
+				return false
+			}
+			if hs {
+				tierLong.cacheRead = c
+			}
+		case "input_cache_write_tiers":
+			c, _, hs, ok := parseKajiSecondTier(v)
+			if !ok {
+				valid = false
+				return false
+			}
+			if hs {
+				tierLong.cacheWrite = c
+			}
+		default:
+			if !p.readField(k.Str, v) {
+				valid = false
+				return false
+			}
+		}
+		return valid
+	})
+	if !valid {
 		return nil
 	}
 	in, out, read, write, ok := p.rates()
@@ -280,13 +623,9 @@ func kajiListedPrice(raw json.RawMessage) *builtin.ModelPricing {
 		return nil
 	}
 	price := &builtin.ModelPricing{Input: in, Output: out, CachedRead: read, CacheWrite: write}
-	long := kajiPrices{Input: kajiSecondTier(p.InputTiers), Output: kajiSecondTier(p.OutputTiers), CacheRead: kajiSecondTier(p.CacheReadTiers), CacheWrite: kajiSecondTier(p.CacheWriteTiers)}
-	var above int64
-	if len(p.InputTiers) > 1 {
-		above = p.InputTiers[1].Min
-	}
-	if len(p.Overrides) > 0 {
-		long, above = p.Overrides[0].kajiPrices, p.Overrides[0].Min
+	long, above := tierLong, tierAbove
+	if hasOverride {
+		long, above = overrideLong, overrideMin
 	}
 	if in, out, read, write, ok := long.rates(); ok && above > 0 {
 		price.LongContextThreshold, price.LongInput, price.LongOutput, price.LongCachedRead, price.LongCacheWrite = above, in, out, read, write
@@ -294,36 +633,39 @@ func kajiListedPrice(raw json.RawMessage) *builtin.ModelPricing {
 	return price
 }
 
-type kajiPriceTier struct {
-	Cost json.Number `json:"cost"`
-	Min  int64       `json:"min"`
-}
-
-func kajiSecondTier(tiers []kajiPriceTier) json.Number {
-	if len(tiers) < 2 {
-		return ""
+func firstPriceField(a, b, c kajiPriceField) kajiPriceField {
+	if a.state != priceUnset {
+		return a
 	}
-	return tiers[1].Cost
+	if b.state != priceUnset {
+		return b
+	}
+	return c
 }
 
 // rates returns the prices in USD for a million tokens. ok is false when input or output has none.
 func (p kajiPrices) rates() (in, out, read, write float64, ok bool) {
-	in, inErr := cmp.Or(p.Prompt, p.Input, p.InputTokens).Float64()
-	out, outErr := cmp.Or(p.Completion, p.Output, p.OutTokens).Float64()
+	inF := firstPriceField(p.prompt, p.input, p.inTok)
+	outF := firstPriceField(p.completion, p.output, p.outTok)
 	// A router tells -1 for a price that depends on the model it picks.
-	if inErr != nil || outErr != nil || in < 0 || out < 0 {
+	if inF.state != priceValid || outF.state != priceValid || inF.val < 0 || outF.val < 0 {
 		return 0, 0, 0, 0, false
 	}
+	in, out = inF.val, outF.val
 	// Together lists zeros for a model it does not sell by the token. OpenRouter's free ones really are.
 	if in == 0 && out == 0 {
-		return 0, 0, 0, 0, p.Prompt != ""
+		return 0, 0, 0, 0, p.prompt.state != priceUnset
 	}
 	scale := 1.0
 	if max(in, out) < kajiPerToken {
 		scale = 1e6
 	}
-	read, _ = cmp.Or(p.CacheRead, p.CachedInput, p.CacheTokens).Float64()
-	write, _ = p.CacheWrite.Float64()
+	if rf := firstPriceField(p.cacheRead, p.cachedIn, p.cacheTok); rf.state == priceValid {
+		read = rf.val
+	}
+	if p.cacheWrite.state == priceValid {
+		write = p.cacheWrite.val
+	}
 	return in * scale, out * scale, cmp.Or(max(0, read), in) * scale, cmp.Or(max(0, write), in) * scale, true
 }
 

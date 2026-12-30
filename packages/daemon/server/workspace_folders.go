@@ -3,7 +3,6 @@
 package server
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -19,7 +18,7 @@ func (d *Daemon) handleWorkspaceFoldersRPC(client *wsClient, sm protocol.Session
 		return false
 	}
 	var req protocol.WorkspaceFoldersRequest
-	err := json.Unmarshal(sm.Data, &req)
+	err := unmarshalWireJSON(sm.Data, &req)
 	var ws protocol.Workspace
 	if err == nil {
 		ws, err = d.setWorkspaceFolders(req)

@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -216,7 +217,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			_ = msg.Reply(res, nil)
 		}
 		var params map[string]any
-		_ = json.Unmarshal(msg.Params, &params)
+		_ = jsonv2.Unmarshal(msg.Params, &params, jsonv2Compat)
 
 		switch msg.Method {
 		case "item/commandExecution/requestApproval":
@@ -420,17 +421,22 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 
 	handleNotification := func(msg *stdiorpc.Request) {
-		// The threads of sub-agents report here too. They are not this turn, which goes on when they end; only their tokens and the files they ask to change count.
-		r := gjson.GetBytes(msg.Params, "threadId")
-		resMu.Lock()
-		own := r.Type != gjson.String || r.Str == "" || threadID == "" || r.Str == threadID
-		resMu.Unlock()
-		if !own && msg.Method != "thread/tokenUsage/updated" && msg.Method != "item/started" {
-			return
-		}
-		// Fast gjson path for high-frequency token streaming deltas.
 		switch msg.Method {
+		case "thread/tokenUsage/updated":
+			resMu.Lock()
+			u, ok := tokens.observe(msg.Params, threadID, turnID)
+			if ok {
+				result.Usage = &u
+			}
+			resMu.Unlock()
+			if ok {
+				sink.OnUsage(u)
+			}
+			return
 		case "item/agentMessage/delta":
+			if !codexNotifOwned(msg.Params, &resMu, &threadID) {
+				return
+			}
 			if delta, ok := extractCodexDelta(msg.Params); ok {
 				if delta != "" {
 					streamed = true
@@ -441,37 +447,8 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				}
 				return
 			}
-		case "item/reasoning/summaryTextDelta":
-			if delta, ok := extractCodexDelta(msg.Params); ok {
-				if delta != "" {
-					sink.OnReasoningDelta(delta)
-				}
-				return
-			}
-		}
-		var params map[string]any
-		_ = json.Unmarshal(msg.Params, &params)
-		switch msg.Method {
-		case "thread/started":
-			if th, ok := params["thread"].(map[string]any); ok {
-				if tid := firstString(th, "id"); tid != "" {
-					resMu.Lock()
-					if threadID == "" {
-						threadID = tid
-						result.Persistence = &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: tid}
-					}
-					resMu.Unlock()
-				}
-			}
-		case "turn/started":
-			if tn, ok := params["turn"].(map[string]any); ok {
-				if id := firstString(tn, "id"); id != "" {
-					resMu.Lock()
-					turnID = id
-					resMu.Unlock()
-				}
-			}
-		case "item/agentMessage/delta":
+			var params map[string]any
+			_ = jsonv2.Unmarshal(msg.Params, &params, jsonv2Compat)
 			if delta := firstString(params, "delta", "text"); delta != "" {
 				streamed = true
 				sink.OnAssistantDelta(delta)
@@ -479,10 +456,88 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				lastText.WriteString(delta)
 				resMu.Unlock()
 			}
+			return
 		case "item/reasoning/summaryTextDelta":
+			if !codexNotifOwned(msg.Params, &resMu, &threadID) {
+				return
+			}
+			if delta, ok := extractCodexDelta(msg.Params); ok {
+				if delta != "" {
+					sink.OnReasoningDelta(delta)
+				}
+				return
+			}
+			var params map[string]any
+			_ = jsonv2.Unmarshal(msg.Params, &params, jsonv2Compat)
 			if delta := firstString(params, "delta", "text"); delta != "" {
 				sink.OnReasoningDelta(delta)
 			}
+			return
+		case "thread/compacted":
+			if !codexNotifOwned(msg.Params, &resMu, &threadID) {
+				return
+			}
+			if compact != nil {
+				signalDone(nil)
+			} else {
+				ownCompaction(msg.Method)
+			}
+			return
+		case "thread/started":
+			if !codexNotifOwned(msg.Params, &resMu, &threadID) {
+				return
+			}
+			if tid := gjson.GetBytes(msg.Params, "thread.id"); tid.Type == gjson.String && tid.Str != "" {
+				resMu.Lock()
+				if threadID == "" {
+					threadID = strings.Clone(tid.Str)
+					result.Persistence = &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: threadID}
+				}
+				resMu.Unlock()
+			}
+			return
+		case "turn/started":
+			if !codexNotifOwned(msg.Params, &resMu, &threadID) {
+				return
+			}
+			if id := gjson.GetBytes(msg.Params, "turn.id"); id.Type == gjson.String && id.Str != "" {
+				resMu.Lock()
+				turnID = strings.Clone(id.Str)
+				resMu.Unlock()
+			}
+			return
+		case "mcpServer/startupStatus/updated":
+			if !codexNotifOwned(msg.Params, &resMu, &threadID) {
+				return
+			}
+			if st := gjson.GetBytes(msg.Params, "status"); st.Type == gjson.String && st.Str == "failed" {
+				name := gjson.GetBytes(msg.Params, "name")
+				errStr := gjson.GetBytes(msg.Params, "error")
+				var n, e string
+				if name.Type == gjson.String {
+					n = strings.Clone(name.Str)
+				}
+				if errStr.Type == gjson.String {
+					e = strings.Clone(errStr.Str)
+				}
+				reportMcpFailure(sink, req, n, e)
+			}
+			return
+		case "item/started", "item/completed", "turn/plan/updated", "account/rateLimits/updated", "hook/completed", "turn/completed", "error":
+			// Handled below after checking thread ownership and decoding params.
+		default:
+			// Ignore high-frequency unhandled notifications (e.g. commandExecution/outputDelta,
+			// fileChange/outputDelta, rawResponseItem/completed) without JSON unmarshaling.
+			return
+		}
+
+		own := codexNotifOwned(msg.Params, &resMu, &threadID)
+		if !own && msg.Method != "item/started" {
+			return
+		}
+		var params map[string]any
+		_ = jsonv2.Unmarshal(msg.Params, &params, jsonv2Compat)
+		switch msg.Method {
 		case "item/started", "item/completed":
 			item, _ := params["item"].(map[string]any)
 			if item == nil {
@@ -559,10 +614,6 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 					sink.OnTodos(todos)
 				}
 			}
-		case "mcpServer/startupStatus/updated":
-			if firstString(params, "status") == "failed" {
-				reportMcpFailure(sink, req, firstString(params, "name"), firstString(params, "error"))
-			}
 		case "account/rateLimits/updated":
 			if obs, ok := readCodexRateLimitUsage(params["rateLimits"]); ok {
 				observeUsage(sink, obs)
@@ -570,22 +621,6 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		case "hook/completed":
 			for _, p := range codexHookProblems(params) {
 				sink.OnNotice("warning", p)
-			}
-		case "thread/compacted":
-			if compact != nil {
-				signalDone(nil)
-			} else {
-				ownCompaction(msg.Method)
-			}
-		case "thread/tokenUsage/updated":
-			resMu.Lock()
-			u, ok := tokens.observe(msg.Params, threadID, turnID)
-			if ok {
-				result.Usage = &u
-			}
-			resMu.Unlock()
-			if ok {
-				sink.OnUsage(u)
 			}
 		case "turn/completed":
 			if tn, ok := params["turn"].(map[string]any); ok {
@@ -732,7 +767,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		} `json:"thread"`
 		ThreadID string `json:"threadId"`
 	}
-	_ = json.Unmarshal(threadRaw, &threadResp)
+	_ = jsonv2.Unmarshal(threadRaw, &threadResp, jsonv2Compat)
 	tid := threadResp.Thread.ID
 	if tid == "" {
 		tid = threadResp.ThreadID
@@ -778,7 +813,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			ID string `json:"id"`
 		} `json:"turn"`
 	}
-	_ = json.Unmarshal(turnRaw, &turnResp)
+	_ = jsonv2.Unmarshal(turnRaw, &turnResp, jsonv2Compat)
 	if turnResp.Turn.ID != "" {
 		resMu.Lock()
 		turnID = turnResp.Turn.ID
@@ -897,9 +932,20 @@ func codexDeveloperInstructions(ctx context.Context, call func(context.Context, 
 	}
 	// An app-server that cannot read its configuration still gets Kaji's instructions.
 	if raw, err := call(ctx, "config/read", map[string]any{"cwd": req.Cwd, "includeLayers": false}); err == nil {
-		_ = json.Unmarshal(raw, &resp)
+		_ = jsonv2.Unmarshal(raw, &resp, jsonv2Compat)
 	}
 	return strings.TrimSpace(resp.Config.DeveloperInstructions + "\n\n" + req.SystemPrompt)
+}
+
+func codexNotifOwned(params json.RawMessage, mu *sync.Mutex, threadID *string) bool {
+	r := gjson.GetBytes(params, "threadId")
+	if r.Type != gjson.String || r.Str == "" {
+		return true
+	}
+	mu.Lock()
+	tid := *threadID
+	mu.Unlock()
+	return tid == "" || r.Str == tid
 }
 
 // extractCodexDelta extracts the "delta" (preferred) or "text" string field from a
@@ -995,91 +1041,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 		if len(trimmed) == 0 {
 			continue
 		}
-		var ev map[string]any
-		err := json.Unmarshal(trimmed, &ev)
-		if err != nil && banner {
-			continue
-		}
-		banner = false
-		if err != nil {
-			line := string(trimmed)
-			sink.OnAssistantDelta(line + "\n")
-			lastText.WriteString(line)
-			lastText.WriteByte('\n')
-			continue
-		}
-		if tid, _ := ev["thread_id"].(string); tid != "" {
-			result.Persistence = &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: tid}
-		}
-		typ, _ := ev["type"].(string)
-		switch typ {
-		case "item.completed", "item.updated", "item.started":
-			item, _ := ev["item"].(map[string]any)
-			itype, _ := item["type"].(string)
-			id, _ := item["id"].(string)
-			if name, status, detail, ok := codexToolItem(item); ok {
-				if typ == "item.completed" {
-					detail.Pictures = req.Pictures.keepCodex(item)
-				}
-				if !seenTools[id] {
-					seenTools[id] = true
-					sink.OnToolCallStart(id, name, detail)
-				}
-				if typ == "item.completed" {
-					sink.OnToolCallUpdate(id, status, detail)
-				}
-				continue
-			}
-			switch itype {
-			case "reasoning":
-				if txt, _ := item["text"].(string); txt != "" && typ == "item.completed" {
-					sink.OnReasoningDelta(txt)
-				}
-			case "agent_message":
-				if txt, _ := item["text"].(string); txt != "" && typ == "item.completed" {
-					sink.OnAssistantDelta(txt)
-					lastText.Reset()
-					lastText.WriteString(txt)
-				}
-			case "todo_list":
-				if items, ok := item["items"].([]any); ok {
-					var todos []protocol.TodoItem
-					for idx, rawItem := range items {
-						if m, ok := rawItem.(map[string]any); ok {
-							txt, _ := m["text"].(string)
-							done, _ := m["completed"].(bool)
-							st := "pending"
-							if done {
-								st = "completed"
-							}
-							todos = append(todos, protocol.TodoItem{ID: fmt.Sprintf("todo-%d", idx), Content: txt, Status: st})
-						}
-					}
-					if len(todos) > 0 {
-						sink.OnTodos(todos)
-					}
-				}
-			}
-		case "error":
-			lastError = firstString(ev, "message")
-		case "turn.failed":
-			cause, _ := ev["error"].(map[string]any)
-			failure = cmp.Or(firstString(cause, "message"), lastError, "Codex could not finish the turn")
-		case "turn.completed":
-			if u, ok := ev["usage"].(map[string]any); ok {
-				usage := protocol.SessionUsage{}
-				cached, _ := u["cached_input_tokens"].(float64)
-				usage.CachedInputTokens = int(cached)
-				if v, ok := u["input_tokens"].(float64); ok {
-					usage.InputTokens = max(0, int(v-cached))
-				}
-				if v, ok := u["output_tokens"].(float64); ok {
-					usage.OutputTokens = int(v)
-				}
-				result.Usage = &usage
-				sink.OnUsage(usage)
-			}
-		}
+		handleCodexExecLine(trimmed, &banner, &result, &lastText, &failure, &lastError, seenTools, req.Pictures, sink)
 	}
 	result.LastText = lastText.String()
 	if readErr := lines.Err(); readErr != nil {
@@ -1096,6 +1058,152 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 		return result, fmt.Errorf("codex exited with error: %s", msg)
 	}
 	return result, nil
+}
+
+func handleCodexExecLine(
+	trimmed []byte,
+	banner *bool,
+	result *TurnResult,
+	lastText *strings.Builder,
+	failure *string,
+	lastError *string,
+	seenTools map[string]bool,
+	pictures PictureStore,
+	sink EventSink,
+) {
+	if len(trimmed) == 0 || !gjson.ValidBytes(trimmed) || (trimmed[0] != '{' && !bytes.Equal(trimmed, []byte("null"))) {
+		if *banner {
+			return
+		}
+		*banner = false
+		line := string(trimmed)
+		sink.OnAssistantDelta(line + "\n")
+		lastText.WriteString(line)
+		lastText.WriteByte('\n')
+		return
+	}
+	*banner = false
+	if trimmed[0] != '{' {
+		return
+	}
+	if tid := gjson.GetBytes(trimmed, "thread_id"); tid.Type == gjson.String && tid.Str != "" {
+		result.Persistence = &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: strings.Clone(tid.Str)}
+	}
+	typRes := gjson.GetBytes(trimmed, "type")
+	if typRes.Type != gjson.String {
+		return
+	}
+	typ := typRes.Str
+	switch typ {
+	case "item.completed", "item.updated", "item.started":
+		itemRes := gjson.GetBytes(trimmed, "item")
+		if !itemRes.IsObject() {
+			return
+		}
+		itypeRes := itemRes.Get("type")
+		var itype string
+		if itypeRes.Type == gjson.String {
+			itype = itypeRes.Str
+		}
+		switch itype {
+		case "reasoning":
+			if typ == "item.completed" {
+				if txt := itemRes.Get("text"); txt.Type == gjson.String && txt.Str != "" {
+					sink.OnReasoningDelta(strings.Clone(txt.Str))
+				}
+			}
+			return
+		case "agent_message":
+			if typ == "item.completed" {
+				if txt := itemRes.Get("text"); txt.Type == gjson.String && txt.Str != "" {
+					s := strings.Clone(txt.Str)
+					sink.OnAssistantDelta(s)
+					lastText.Reset()
+					lastText.WriteString(s)
+				}
+			}
+			return
+		case "todo_list":
+			if items := itemRes.Get("items"); items.IsArray() {
+				var todos []protocol.TodoItem
+				idx := 0
+				items.ForEach(func(_, rawItem gjson.Result) bool {
+					if rawItem.IsObject() {
+						var txt string
+						if t := rawItem.Get("text"); t.Type == gjson.String {
+							txt = strings.Clone(t.Str)
+						}
+						st := "pending"
+						if rawItem.Get("completed").Type == gjson.True {
+							st = "completed"
+						}
+						todos = append(todos, protocol.TodoItem{ID: fmt.Sprintf("todo-%d", idx), Content: txt, Status: st})
+					}
+					idx++
+					return true
+				})
+				if len(todos) > 0 {
+					sink.OnTodos(todos)
+				}
+			}
+			return
+		}
+		var item map[string]any
+		if jsonv2.Unmarshal([]byte(itemRes.Raw), &item, jsonv2Compat) != nil || item == nil {
+			return
+		}
+		id, _ := item["id"].(string)
+		if name, status, detail, ok := codexToolItem(item); ok {
+			if typ == "item.completed" {
+				detail.Pictures = pictures.keepCodex(item)
+			}
+			if !seenTools[id] {
+				seenTools[id] = true
+				sink.OnToolCallStart(id, name, detail)
+			}
+			if typ == "item.completed" {
+				sink.OnToolCallUpdate(id, status, detail)
+			}
+		}
+	case "error":
+		if msg := gjson.GetBytes(trimmed, "message"); msg.Type == gjson.String {
+			*lastError = strings.Clone(msg.Str)
+		}
+	case "turn.failed":
+		var causeMsg string
+		if msg := gjson.GetBytes(trimmed, "error.message"); msg.Type == gjson.String {
+			causeMsg = strings.Clone(msg.Str)
+		}
+		*failure = cmp.Or(causeMsg, *lastError, "Codex could not finish the turn")
+	case "turn.completed":
+		if u := gjson.GetBytes(trimmed, "usage"); u.IsObject() {
+			var usage protocol.SessionUsage
+			var cached float64
+			var inputVal float64
+			var hasInput bool
+			u.ForEach(func(k, v gjson.Result) bool {
+				if v.Type != gjson.Number {
+					return true
+				}
+				switch k.Str {
+				case "cached_input_tokens":
+					cached = v.Num
+				case "input_tokens":
+					inputVal = v.Num
+					hasInput = true
+				case "output_tokens":
+					usage.OutputTokens = int(v.Num)
+				}
+				return true
+			})
+			usage.CachedInputTokens = int(cached)
+			if hasInput {
+				usage.InputTokens = max(0, int(inputVal-cached))
+			}
+			result.Usage = &usage
+			sink.OnUsage(usage)
+		}
+	}
 }
 
 // codexClientName is how Kaji introduces itself to Codex, which notes it in the files of the threads it starts.

@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -360,7 +359,7 @@ func (d *Daemon) handleLockSessionRPC(ctx context.Context, client *wsClient, sm 
 		list, err := d.listLocks(ctx, viaLink)
 		d.sendSessionReply(client, protocol.MsgSessionLockListResp, sm.RequestID, list, err)
 	case protocol.MsgSessionLockAcquireReq:
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		var res protocol.SessionLockAcquireResult
 		if err == nil {
 			res, err = d.acquireLock(ctx, req, viaLink)
@@ -368,14 +367,14 @@ func (d *Daemon) handleLockSessionRPC(ctx context.Context, client *wsClient, sm 
 		d.sendSessionReply(client, protocol.MsgSessionLockAcquireResp, sm.RequestID, res, err)
 	case protocol.MsgSessionLockReleaseReq:
 		// A request that does not parse must not pass for the user's release, which names no session.
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		var res protocol.SessionLockReleaseResult
 		if err == nil {
 			res, err = d.releaseLock(ctx, req, viaLink)
 		}
 		d.sendSessionReply(client, protocol.MsgSessionLockReleaseResp, sm.RequestID, res, err)
 	case protocol.MsgSessionLockRenewReq:
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		var res protocol.SessionLockRenewResult
 		if err == nil {
 			res, err = d.renewLock(ctx, req, viaLink)
@@ -383,7 +382,7 @@ func (d *Daemon) handleLockSessionRPC(ctx context.Context, client *wsClient, sm 
 		d.sendSessionReply(client, protocol.MsgSessionLockRenewResp, sm.RequestID, res, err)
 	case protocol.MsgSessionLockNotifyReq:
 		var notify protocol.SessionLockNotifyRequest
-		err := json.Unmarshal(sm.Data, &notify)
+		err := unmarshalWireJSON(sm.Data, &notify)
 		if err == nil {
 			d.workerLockWaits.clear(notify.SessionID)
 			err = d.sessions.NotifyLock(notify.SessionID, notify.Event, notify.Name, notify.Text)
@@ -391,7 +390,7 @@ func (d *Daemon) handleLockSessionRPC(ctx context.Context, client *wsClient, sm 
 		d.sendSessionReply(client, protocol.MsgSessionLockNotifyResp, sm.RequestID, struct{}{}, err)
 	case protocol.MsgSessionLockDropReq:
 		var drop protocol.SessionLockDropRequest
-		err := json.Unmarshal(sm.Data, &drop)
+		err := unmarshalWireJSON(sm.Data, &drop)
 		if err == nil && drop.SessionID != "" {
 			d.locks.DropRemote(drop.ServerID, drop.SessionID)
 		}

@@ -3,7 +3,6 @@
 package server
 
 import (
-	"encoding/json"
 	"fmt"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -12,7 +11,7 @@ import (
 // handleRuleProposalRPC takes the rules a session proposed off it once the user decided about them. The rules themselves live with the client.
 func (d *Daemon) handleRuleProposalRPC(client *wsClient, sm protocol.SessionMessage) bool {
 	var req protocol.SessionRuleProposalResolveRequest
-	if err := json.Unmarshal(sm.Data, &req); err != nil {
+	if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 		d.sendSessionReply(client, protocol.MsgSessionRuleProposalResolveResp, sm.RequestID, nil, err)
 		return true
 	}
@@ -24,7 +23,7 @@ func (d *Daemon) handleRuleProposalRPC(client *wsClient, sm protocol.SessionMess
 // handleSkillProposalRPC installs or declines the skill a session proposed. A skill reaches every later session of the host, so installing one asks for the permission to manage it.
 func (d *Daemon) handleSkillProposalRPC(client *wsClient, sm protocol.SessionMessage) bool {
 	var req protocol.SessionSkillProposalResolveRequest
-	err := json.Unmarshal(sm.Data, &req)
+	err := unmarshalWireJSON(sm.Data, &req)
 	if err == nil && req.Install && !client.permissions().has(protocol.PermDaemonManage) {
 		err = fmt.Errorf("permission denied: installing a skill requires %s", protocol.PermDaemonManage)
 	}

@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/yldm-ai/kaji/packages/daemon/repo/review"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -15,7 +14,7 @@ func (d *Daemon) handleReviewRPC(ctx context.Context, client *wsClient, sm proto
 	switch sm.Type {
 	case protocol.MsgReviewRunReq:
 		var req protocol.ReviewRunRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgReviewRunResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -23,7 +22,7 @@ func (d *Daemon) handleReviewRPC(ctx context.Context, client *wsClient, sm proto
 		d.sendSessionReply(client, protocol.MsgReviewRunResp, sm.RequestID, resp, err)
 	case protocol.MsgReviewListReq:
 		var req protocol.ReviewListRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgReviewListResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -31,7 +30,7 @@ func (d *Daemon) handleReviewRPC(ctx context.Context, client *wsClient, sm proto
 		d.sendSessionReply(client, protocol.MsgReviewListResp, sm.RequestID, protocol.ReviewListResponse{Runs: runs}, err)
 	case protocol.MsgReviewChecksReq:
 		var req protocol.ReviewChecksRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgReviewChecksResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -43,7 +42,7 @@ func (d *Daemon) handleReviewRPC(ctx context.Context, client *wsClient, sm proto
 		d.sendSessionReply(client, protocol.MsgReviewChecksResp, sm.RequestID, resp, err)
 	case protocol.MsgReviewSendReq:
 		var req protocol.ReviewRunTarget
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgReviewSendResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -51,7 +50,7 @@ func (d *Daemon) handleReviewRPC(ctx context.Context, client *wsClient, sm proto
 		d.sendSessionReply(client, protocol.MsgReviewSendResp, sm.RequestID, run, err)
 	case protocol.MsgReviewAckReq:
 		var req protocol.ReviewRunTarget
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgReviewAckResp, sm.RequestID, nil, err)
 			return true
 		}

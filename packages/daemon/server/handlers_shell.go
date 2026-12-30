@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -32,7 +31,7 @@ func (d *Daemon) handleWorkspaceShellRPC(ctx context.Context, client *wsClient, 
 	case protocol.MsgProjectSuggestReq:
 		var req protocol.ProjectSuggestionsRequest
 		if len(sm.Data) > 0 {
-			if err := json.Unmarshal(sm.Data, &req); err != nil {
+			if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 				d.sendSessionReply(client, protocol.MsgProjectSuggestResp, sm.RequestID, nil, err)
 				return true
 			}
@@ -43,7 +42,7 @@ func (d *Daemon) handleWorkspaceShellRPC(ctx context.Context, client *wsClient, 
 
 	case protocol.MsgProjectCreateDirReq:
 		var req protocol.ProjectCreateDirectoryRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgProjectCreateDirResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -53,7 +52,7 @@ func (d *Daemon) handleWorkspaceShellRPC(ctx context.Context, client *wsClient, 
 
 	case protocol.MsgProjectIconReq:
 		var req protocol.ProjectIconRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgProjectIconResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -63,7 +62,7 @@ func (d *Daemon) handleWorkspaceShellRPC(ctx context.Context, client *wsClient, 
 
 	case protocol.MsgProjectSetupSuggestReq:
 		var req protocol.ProjectSetupSuggestRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgProjectSetupSuggestResp, sm.RequestID, nil, err)
 			return true
 		}

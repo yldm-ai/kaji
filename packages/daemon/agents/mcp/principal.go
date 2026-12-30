@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -503,14 +504,14 @@ func extractCwd(args any) (cwd string, present bool, err error) {
 		}
 		return s, true, nil
 	}
-	raw, err := json.Marshal(args)
+	raw, err := jsonv2.Marshal(args, mcpJSONCompatOpts)
 	if err != nil {
 		return "", false, err
 	}
 	var in struct {
 		Cwd *string `json:"cwd"`
 	}
-	if err := json.Unmarshal(raw, &in); err != nil {
+	if err := jsonv2.Unmarshal(raw, &in, mcpJSONCompatOpts); err != nil {
 		return "", false, err
 	}
 	if in.Cwd == nil {

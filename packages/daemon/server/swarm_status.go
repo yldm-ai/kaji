@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -19,14 +18,14 @@ func (d *Daemon) handleSwarmRPC(ctx context.Context, client *wsClient, sm protoc
 		var req protocol.SwarmEventsRequest
 		var res protocol.SwarmEventsResponse
 		// A filter that does not parse must not pass for no filter.
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			res.Events, err = d.sessions.SwarmEvents(req)
 		}
 		d.sendSessionReply(client, protocol.MsgSwarmEventsResp, sm.RequestID, res, err)
 	case protocol.MsgSwarmEndReq:
 		var req protocol.SwarmEndRequest
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			err = d.sessions.EndSwarm(req.SwarmID)
 		}
@@ -34,7 +33,7 @@ func (d *Daemon) handleSwarmRPC(ctx context.Context, client *wsClient, sm protoc
 	case protocol.MsgSwarmMessageReq:
 		var req protocol.SwarmMessageRequest
 		var res session.SwarmDelivery
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			if len(req.To) == 0 {
 				req.To = []string{protocol.SwarmAll}

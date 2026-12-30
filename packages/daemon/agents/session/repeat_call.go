@@ -16,6 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -223,7 +224,7 @@ func (sc *repeatHashScratch) hashAny(v any) {
 		}
 	default:
 		sc.hdr[0] = 'X'
-		b, _ := json.Marshal(v)
+		b, _ := jsonv2.Marshal(v, goalJSONCompatOpts)
 		binary.LittleEndian.PutUint64(sc.hdr[1:9], uint64(len(b)))
 		_, _ = sc.h.Write(sc.hdr[:9])
 		_, _ = sc.h.Write(b)

@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"path/filepath"
@@ -37,7 +36,7 @@ func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient,
 	switch sm.Type {
 	case protocol.MsgMetadataCommitMessageReq:
 		var req protocol.MetadataCommitMessageRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgMetadataCommitMessageResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -52,7 +51,7 @@ func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgMetadataPullRequestReq:
 		var req protocol.MetadataPullRequestRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgMetadataPullRequestResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -67,7 +66,7 @@ func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgMetadataPlanBoardReq:
 		var req protocol.PlanBoardRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgMetadataPlanBoardResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -83,7 +82,7 @@ func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient,
 		return true
 	case protocol.MsgMetadataImprovePromptReq:
 		var req protocol.MetadataImprovePromptRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgMetadataImprovePromptResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -98,7 +97,7 @@ func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgMetadataTranslateReq:
 		var req protocol.MetadataTranslateRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgMetadataTranslateResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -113,7 +112,7 @@ func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgMetadataSuggestRepliesReq:
 		var req protocol.MetadataSuggestRepliesRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgMetadataSuggestRepliesResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -127,7 +126,7 @@ func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgCheckoutDiffRankReq:
 		var req protocol.CheckoutDiffRankRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgCheckoutDiffRankResp, sm.RequestID, nil, err)
 			return true
 		}

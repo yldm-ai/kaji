@@ -261,9 +261,9 @@ type Daemon struct {
 	browserWaiters map[string]chan protocol.BrowserCommandResult
 	browserTools   *browsertools.Broker
 
-	prLatchMu   sync.Mutex
-	openPRLatch map[string]string
-	cr          *changeRequestRuntime
+	prLatchMu       sync.Mutex
+	openPRLatch     map[string]string
+	cr              *changeRequestRuntime
 	locks           *locks.Table
 	workerLockWaits workerLockWaits
 	canvases        *canvas.Boards // pictures painted by swarms
@@ -307,9 +307,9 @@ type Daemon struct {
 	// reviewNotesMu serializes the read-modify-write of diff review notes across clients.
 	reviewNotesMu sync.Mutex
 
-	kiln       kilnState
-	gitHost    *githost.Service
-	deploys    *deploy.Service
+	kiln         kilnState
+	gitHost      *githost.Service
+	deploys      *deploy.Service
 	googlework   googleWorkState
 	mcpSignIns   mcpSignIns
 	pulls        *pullRequestEvents
@@ -2081,7 +2081,7 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 	sendAdded := func(path string, err error) {
 		var result []byte
 		if err == nil {
-			result, err = json.Marshal(protocol.FileAddResult{Path: path})
+			result, err = marshalWireJSON(protocol.FileAddResult{Path: path})
 		}
 		if err != nil {
 			sendErr(err.Error())
@@ -2092,7 +2092,7 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 	switch frame.Opcode {
 	case protocol.FileOpBegin:
 		var meta protocol.FileBeginMeta
-		if err := json.Unmarshal(frame.Payload, &meta); err != nil {
+		if err := unmarshalWireJSON(frame.Payload, &meta); err != nil {
 			sendErr("invalid file transfer metadata")
 			return
 		}
@@ -2243,7 +2243,7 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 			return
 		}
 		if up.meta.Save {
-			result, err := json.Marshal(d.files.SaveBytes(up.meta.Cwd, up.meta.Path, up.buf, up.meta.ExpectedRevision))
+			result, err := marshalWireJSON(d.files.SaveBytes(up.meta.Cwd, up.meta.Path, up.buf, up.meta.ExpectedRevision))
 			if err != nil {
 				sendErr(err.Error())
 				return
@@ -2269,7 +2269,7 @@ func (d *Daemon) sendFile(client *wsClient, streamID uint32, meta protocol.FileB
 		send(protocol.FileOpError, []byte(err.Error()))
 		return
 	}
-	begin, _ := json.Marshal(protocol.FileBeginMeta{Cwd: meta.Cwd, Path: meta.Path, Size: size, Offset: meta.Offset, Length: meta.Length, Direction: "download"})
+	begin, _ := marshalWireJSON(protocol.FileBeginMeta{Cwd: meta.Cwd, Path: meta.Path, Size: size, Offset: meta.Offset, Length: meta.Length, Direction: "download"})
 	send(protocol.FileOpBegin, begin)
 	for off := 0; off < len(data); off += protocol.FileTransferChunkSize {
 		if !client.waitOutboundBelow(protocol.MaxOutboundBufferBytes / 2) {
@@ -2296,7 +2296,7 @@ var builtinSlashCommands = []protocol.SlashCommand{
 }
 
 var rawJSONBuiltinSlashCommands = func() json.RawMessage {
-	b, _ := json.Marshal(builtinSlashCommands)
+	b, _ := marshalWireJSON(builtinSlashCommands)
 	return json.RawMessage(b)
 }()
 

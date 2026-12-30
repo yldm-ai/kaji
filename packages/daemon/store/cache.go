@@ -54,6 +54,12 @@ type storeCache struct {
 	rulesValid bool
 	rules      []protocol.StoredRule
 
+	// Knowledge entries caches (invalidated on SetKnowledge and DeleteKnowledge).
+	knowledgeGen         uint64
+	knowledgeActiveValid bool
+	knowledgeActive      []cachedKnowledgeSummary
+	knowledgeByID        map[string]protocol.KnowledgeEntry
+
 	// Parsed workspace caches (deep-cloned on read via cloneWorkspace; invalidated on any workspace write/delete).
 	workspacesParsed       map[string]protocol.Workspace
 	wsProjectID            map[string]string
@@ -1234,6 +1240,10 @@ func (c *storeCache) clearAll() {
 	c.rulesGen++
 	c.rulesValid = false
 	c.rules = nil
+	c.knowledgeGen++
+	c.knowledgeActiveValid = false
+	c.knowledgeActive = nil
+	clear(c.knowledgeByID)
 	clear(c.workspacesParsed)
 	clear(c.wsProjectID)
 	c.wsListGen++
@@ -1482,6 +1492,10 @@ func (c *storeCache) deleteProject(id string) {
 	c.rulesGen++
 	c.rulesValid = false
 	c.rules = nil
+	c.knowledgeGen++
+	c.knowledgeActiveValid = false
+	c.knowledgeActive = nil
+	clear(c.knowledgeByID)
 	c.mcpServersGen++
 	delete(c.mcpServersByScope, mcpScopeKey{scope: protocol.SecretScopeProject, scopeID: id})
 	c.secretsGen++
@@ -1575,6 +1589,10 @@ func (c *storeCache) invalidateRules() {
 	c.rulesGen++
 	c.rulesValid = false
 	c.rules = nil
+	c.knowledgeGen++
+	c.knowledgeActiveValid = false
+	c.knowledgeActive = nil
+	clear(c.knowledgeByID)
 	c.mu.Unlock()
 }
 
@@ -3656,6 +3674,7 @@ type preparedStmts struct {
 	upsertSessionImport         *sql.Stmt
 	upsertMirror                *sql.Stmt
 	upsertParkedSession         *sql.Stmt
+	upsertKnowledge             *sql.Stmt
 
 	// Reader statements (on s.roDB(), safe for concurrent use)
 	getProject              *sql.Stmt
@@ -3762,6 +3781,8 @@ type preparedStmts struct {
 	getScheduleRun          *sql.Stmt
 	listMirrors             *sql.Stmt
 	listPromptUses          *sql.Stmt
+	listKnowledgeActive     *sql.Stmt
+	getKnowledgeByIDActive  *sql.Stmt
 }
 
 func (s *Store) prepareHotStmts() error {
@@ -3860,6 +3881,7 @@ func (s *Store) prepareHotStmts() error {
 	prep(w, &ps.upsertSessionImport, `INSERT INTO session_imports(copy_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(copy_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertMirror, `INSERT INTO mirrors(id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertParkedSession, `INSERT INTO session_parked_sessions(session_id, provider, parked_seq, parked_at, persistence_json) VALUES (?, ?, ?, ?, ?) ON CONFLICT(session_id, provider) DO UPDATE SET parked_seq=excluded.parked_seq, parked_at=excluded.parked_at, persistence_json=excluded.persistence_json`)
+	prep(w, &ps.upsertKnowledge, `INSERT INTO knowledge_entries(id, kind, scope, project_id, key, title, summary, body, tags_json, version, author_id, author, created_at, updated_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, scope=excluded.scope, project_id=excluded.project_id, key=excluded.key, title=excluded.title, summary=excluded.summary, body=excluded.body, tags_json=excluded.tags_json, version=excluded.version, author_id=excluded.author_id, author=excluded.author, created_at=excluded.created_at, updated_at=excluded.updated_at, deleted=0`)
 
 	// Reader statements
 	prep(r, &ps.getProject, `SELECT data FROM projects WHERE id = ?`)
@@ -3965,6 +3987,8 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.getScheduleRun, `SELECT data FROM schedule_runs WHERE id = ?`)
 	prep(r, &ps.listMirrors, `SELECT id, data FROM mirrors ORDER BY rowid`)
 	prep(r, &ps.listPromptUses, `SELECT data FROM prompt_uses WHERE prompt = ?1 AND (?2 = '' OR scope = '' OR (scope = ?2 AND repository = ?3)) ORDER BY at DESC, rowid DESC`)
+	prep(r, &ps.listKnowledgeActive, `SELECT id, kind, scope, project_id, key, title, summary, tags_json, version, author_id, author, updated_at, deleted FROM knowledge_entries WHERE deleted = 0 ORDER BY updated_at DESC, id ASC`)
+	prep(r, &ps.getKnowledgeByIDActive, `SELECT id, kind, scope, project_id, key, title, summary, body, tags_json, version, author_id, author, created_at, updated_at, deleted FROM knowledge_entries WHERE id = ? AND deleted = 0`)
 	if s.searchFTS {
 		prep(r, &ps.searchTextFTSSingleTerm, `
 			SELECT s.session_id, s.seq, s.kind, s.ts
@@ -4012,6 +4036,7 @@ func (ps *preparedStmts) closeReadStmts() {
 		ps.listLabels, ps.listProfiles, ps.getPluginSettings, ps.listFleetMembers, ps.listConnectedHosts,
 		ps.getReviewRunByID, ps.getReviewRunByReviewer, ps.getRestack, ps.listPendingRestacks,
 		ps.listSessionMoves, ps.getSessionImport, ps.getStoreMeta, ps.getScheduleRun, ps.listMirrors, ps.listPromptUses,
+		ps.listKnowledgeActive, ps.getKnowledgeByIDActive,
 	} {
 		if st != nil {
 			_ = st.Close()
@@ -4045,6 +4070,7 @@ func (ps *preparedStmts) closeWriteStmts() {
 		ps.upsertReviewNote, ps.deleteReviewNotesWS, ps.upsertLaunchConfig, ps.deleteLaunchConfig, ps.updatePrincipal,
 		ps.upsertLabel, ps.upsertProfile, ps.deleteProfile, ps.upsertPluginSettings,
 		ps.upsertReviewRun, ps.upsertRestack, ps.upsertSessionMove, ps.upsertSessionImport, ps.upsertMirror, ps.upsertParkedSession,
+		ps.upsertKnowledge,
 	} {
 		if st != nil {
 			_ = st.Close()
@@ -5172,5 +5198,83 @@ func (c *storeCache) replaceTaskRecordCopy(serverID string, r protocol.TaskRecor
 			}
 		}
 	}
+	c.mu.Unlock()
+}
+
+type cachedKnowledgeSummary struct {
+	summary      protocol.KnowledgeSummary
+	keyLower     string
+	titleLower   string
+	summaryLower string
+}
+
+const maxKnowledgeByIDCacheEntries = 512
+
+func cloneKnowledgeSummary(src protocol.KnowledgeSummary) protocol.KnowledgeSummary {
+	if len(src.Tags) > 0 {
+		src.Tags = slices.Clone(src.Tags)
+	}
+	return src
+}
+
+func cloneKnowledgeEntry(src protocol.KnowledgeEntry) protocol.KnowledgeEntry {
+	if len(src.Tags) > 0 {
+		src.Tags = slices.Clone(src.Tags)
+	}
+	return src
+}
+
+func (c *storeCache) getKnowledgeActive() ([]cachedKnowledgeSummary, bool, uint64) {
+	c.mu.RLock()
+	gen := c.knowledgeGen
+	if c.knowledgeActiveValid {
+		list := c.knowledgeActive
+		c.mu.RUnlock()
+		return list, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setKnowledgeActive(gen uint64, list []cachedKnowledgeSummary) {
+	c.mu.Lock()
+	if c.knowledgeGen == gen {
+		c.knowledgeActive = list
+		c.knowledgeActiveValid = true
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getKnowledgeByID(id string) (protocol.KnowledgeEntry, bool, uint64) {
+	c.mu.RLock()
+	gen := c.knowledgeGen
+	if entry, ok := c.knowledgeByID[id]; ok {
+		cloned := cloneKnowledgeEntry(entry)
+		c.mu.RUnlock()
+		return cloned, true, gen
+	}
+	c.mu.RUnlock()
+	return protocol.KnowledgeEntry{}, false, gen
+}
+
+func (c *storeCache) setKnowledgeByID(id string, gen uint64, entry protocol.KnowledgeEntry) {
+	c.mu.Lock()
+	if c.knowledgeGen == gen {
+		if c.knowledgeByID == nil {
+			c.knowledgeByID = make(map[string]protocol.KnowledgeEntry, 16)
+		} else if len(c.knowledgeByID) >= maxKnowledgeByIDCacheEntries {
+			clear(c.knowledgeByID)
+		}
+		c.knowledgeByID[id] = cloneKnowledgeEntry(entry)
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateKnowledge() {
+	c.mu.Lock()
+	c.knowledgeGen++
+	c.knowledgeActiveValid = false
+	c.knowledgeActive = nil
+	clear(c.knowledgeByID)
 	c.mu.Unlock()
 }

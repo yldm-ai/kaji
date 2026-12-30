@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -874,6 +873,8 @@ func (d *Daemon) dispatchTerminalAttention(info protocol.TerminalInfo, reason st
 	}
 }
 
+var rawHTTPJSONOK = []byte("{\"ok\":true}\n")
+
 // handleHookActivity receives terminal/session activity notifications from `kaji hooks <session> <event>`.
 func (d *Daemon) handleHookActivity(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -886,7 +887,14 @@ func (d *Daemon) handleHookActivity(w http.ResponseWriter, r *http.Request) {
 		Event      string `json:"event"`
 		State      string `json:"state"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	pb := getWireJSONBuf()
+	_, readErr := pb.buf.ReadFrom(r.Body)
+	var uerr error
+	if readErr == nil {
+		uerr = unmarshalWireJSON(pb.buf.Bytes(), &body)
+	}
+	putWireJSONBuf(pb)
+	if readErr != nil || uerr != nil {
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return
 	}
@@ -894,5 +902,5 @@ func (d *Daemon) handleHookActivity(w http.ResponseWriter, r *http.Request) {
 	d.handleTerminalHookActivity(body.TerminalID, body.Provider, body.Event, body.State)
 	d.dispatchWorkflowHook(body.Event, "", map[string]string{"provider": body.Provider, "terminalId": body.TerminalID, "state": body.State})
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	_, _ = w.Write(rawHTTPJSONOK)
 }

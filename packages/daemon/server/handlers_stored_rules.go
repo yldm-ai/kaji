@@ -4,7 +4,6 @@ package server
 
 import (
 	"cmp"
-	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -20,14 +19,14 @@ func (d *Daemon) handleStoredRulesRPC(client *wsClient, sm protocol.SessionMessa
 		d.sendSessionReply(client, protocol.MsgRuleListResp, sm.RequestID, protocol.RuleListResponse{Rules: list}, err)
 	case protocol.MsgRuleSaveReq:
 		var req protocol.RuleSaveRequest
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			req.Rule, err = d.saveRuleChecked(client, req.Rule, req.ExpectedVersion)
 		}
 		d.sendSessionReply(client, protocol.MsgRuleSaveResp, sm.RequestID, protocol.RuleSaveResponse{Rule: req.Rule}, err)
 	case protocol.MsgRuleDeleteReq:
 		var req protocol.RuleDeleteRequest
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			err = d.deleteRuleChecked(client, req.ID, req.ExpectedVersion)
 		}
