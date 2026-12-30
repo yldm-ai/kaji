@@ -27,6 +27,7 @@ import (
 	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/gitbin"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/crypto/ssh"
 )
@@ -34,6 +35,9 @@ import (
 const (
 	installTimeout = 5 * time.Minute
 	gitTimeout     = 30 * time.Second
+	// moreInstallTimeout is for each of moreAgents, which nothing waits for, and moreInstallAgain spaces the tries of one that failed, since each can download hundreds of megabytes.
+	moreInstallTimeout = 15 * time.Minute
+	moreInstallAgain   = time.Hour
 )
 
 const gitHubKnownHost = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"
@@ -59,11 +63,41 @@ fi
 exec ssh "$@"
 `
 
-// agentInstalls are the programs a session through EveryAPI needs, with their publishers' installers for one user.
-var agentInstalls = []struct{ program, command string }{
+type agentInstall struct{ program, command string }
+
+// agentInstalls are the programs that sessions through EveryAPI need at least, with their publishers' installers for one user. A host has them before it gets its credentials.
+var agentInstalls = []agentInstall{
 	{"everyapi", "curl -fsSL https://dl.everyapi.ai/install.sh | bash"},
 	{"claude", "curl -fsSL https://claude.ai/install.sh | bash"},
 }
+
+// moreAgents are the other programs that EveryAPI starts for the providers of Kaji. They come in the background, as together they are too large to hold up the credentials. All go to folders that toolpath.Augment has on the PATH, and none edits a shell profile where that can be avoided.
+// Note: see .agents/notes/implemented/bug-fix/2026-12-30-a-connected-host-gets-every-agent.md.
+var moreAgents = []agentInstall{
+	{"codex", "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh"},
+	{"agy", "curl -fsSL https://antigravity.google/cli/install.sh | bash"},
+	{"pi", installPi},
+	{"opencode", "curl -fsSL https://opencode.ai/install | bash -s -- --no-modify-path"},
+}
+
+// installPi takes the build of Pi with its own runtime, as cloud images do: its publisher's installer needs Node.js and npm. Pi reads its themes from the folder of the program.
+const installPi = `set -e
+case "$(uname -s)" in Linux) os=linux ;; Darwin) os=darwin ;; *) echo "there is no build of Pi for $(uname -s)"; exit 1 ;; esac
+case "$(uname -m)" in x86_64 | amd64) arch=x64 ;; aarch64 | arm64) arch=arm64 ;; *) echo "there is no build of Pi for $(uname -m)"; exit 1 ;; esac
+file=pi-$os-$arch.tar.gz
+from=https://github.com/earendil-works/pi/releases/latest/download
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+cd "$dir"
+curl -fsSL -o "$file" "$from/$file"
+curl -fsSL -o sums "$from/SHA256SUMS"
+awk -v file="$file" '$2 == file' sums >sum
+[ -s sum ] || { echo "$file has no published checksum"; exit 1; }
+if command -v sha256sum >/dev/null; then sha256sum -c sum; else shasum -a 256 -c sum; fi
+mkdir -p "$HOME/.local/lib" "$HOME/.local/bin"
+tar -xzf "$file" -C "$HOME/.local/lib" pi
+ln -sf ../lib/pi/pi "$HOME/.local/bin/pi"
+`
 
 // NodeOptions connect a Node to its computer.
 type NodeOptions struct {
@@ -91,6 +125,20 @@ type NodeOptions struct {
 type Node struct {
 	o  NodeOptions
 	mu sync.Mutex
+
+	// The installation of moreAgents, which goes on without mu and ends with the node.
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+	moreMu sync.Mutex
+	more   moreInstalls
+}
+
+type moreInstalls struct {
+	running, closed bool
+	// last is when each program was tried, and failed why it is still missing.
+	last   map[string]time.Time
+	failed map[string]string
 }
 
 // held is what Kaji put on this computer. Hashes tell it from what the user put in its place.
@@ -112,7 +160,8 @@ func NewNode(o NodeOptions) *Node {
 	if o.Install == nil {
 		o.Install = installProgram
 	}
-	n := &Node{o: o}
+	n := &Node{o: o, more: moreInstalls{last: map[string]time.Time{}, failed: map[string]string{}}}
+	n.ctx, n.cancel = context.WithCancel(context.Background())
 	if h, err := n.load(); err == nil {
 		if h.EveryAPI != "" {
 			n.maskKey(h)
@@ -312,15 +361,17 @@ func (n *Node) Prepare(ctx context.Context, req protocol.NodePrepareRequest) (pr
 		}
 	}
 	slices.Sort(resp.HasFiles)
-	if req.EveryAPI && req.Agents && !own {
+	// Also where the user signed in to EveryAPI: that brings no agent, and without one the providers stay unavailable.
+	if req.EveryAPI && req.Agents {
 		for _, a := range agentInstalls {
 			installCtx, cancel := context.WithTimeout(ctx, installTimeout)
 			err := n.o.Install(installCtx, a.program, a.command)
 			cancel()
 			if err != nil {
-				resp.Missing = append(resp.Missing, a.program+" could not be installed: "+err.Error())
+				resp.Missing = append(resp.Missing, couldNotInstall(a.program, err))
 			}
 		}
+		resp.Missing = append(resp.Missing, n.installMore()...)
 	}
 	if resp.OwnGitHub {
 		// The user signed in after Kaji did. Its own access reaches more, so nothing of Kaji's stays in its way.
@@ -529,11 +580,68 @@ func (n *Node) Clear(ctx context.Context, issuer string) error {
 	return err
 }
 
+func couldNotInstall(program string, err error) string {
+	return program + " could not be installed: " + err.Error()
+}
+
+// installMore has the moreAgents installed that are missing, unless that is going on, and returns what failed the last time.
+func (n *Node) installMore() (failed []string) {
+	n.moreMu.Lock()
+	defer n.moreMu.Unlock()
+	var due []agentInstall
+	for _, a := range moreAgents {
+		if text := n.more.failed[a.program]; text != "" {
+			failed = append(failed, text)
+		}
+		if last, tried := n.more.last[a.program]; !tried || time.Since(last) >= moreInstallAgain {
+			due = append(due, a)
+		}
+	}
+	if len(due) == 0 || n.more.running || n.more.closed {
+		return failed
+	}
+	n.more.running = true
+	n.wg.Go(func() {
+		for _, a := range due {
+			if n.ctx.Err() != nil {
+				break
+			}
+			ctx, cancel := context.WithTimeout(n.ctx, moreInstallTimeout)
+			err := n.o.Install(ctx, a.program, a.command)
+			cancel()
+			n.moreMu.Lock()
+			n.more.last[a.program] = time.Now()
+			delete(n.more.failed, a.program)
+			if err != nil {
+				n.more.failed[a.program] = couldNotInstall(a.program, err)
+			}
+			n.moreMu.Unlock()
+		}
+		n.moreMu.Lock()
+		n.more.running = false
+		n.moreMu.Unlock()
+		if n.ctx.Err() == nil && n.o.Changed != nil {
+			n.o.Changed()
+		}
+	})
+	return failed
+}
+
+// Close stops an installation in the background and waits for its end.
+func (n *Node) Close() {
+	n.moreMu.Lock()
+	n.more.closed = true
+	n.moreMu.Unlock()
+	n.cancel()
+	n.wg.Wait()
+}
+
 func installProgram(ctx context.Context, program, command string) error {
 	if _, err := exec.LookPath(program); err == nil {
 		return nil
 	}
 	cmd := exec.CommandContext(ctx, "bash", "-o", "pipefail", "-c", command)
+	procgroup.KillOnCancel(cmd)
 	cmd.WaitDelay = time.Second
 	out := &gitbin.Messages{}
 	cmd.Stdout, cmd.Stderr = out, out

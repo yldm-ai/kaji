@@ -195,6 +195,9 @@ func (c PlacementConfig) Effective(cores int, memoryTotal uint64) PlacementConfi
 	return c
 }
 
+// PlacementReopenDisk is how far above its minimum the free disk space must be before a machine at work that reached the minimum accepts work again, as a factor of it.
+const PlacementReopenDisk = 1.2
+
 // ParseHostLabels reads labels written as key=value in a comma-separated list. An empty list gives nil.
 func ParseHostLabels(list string) (labels map[string]string, err error) {
 	for rest := list; rest != ""; {
