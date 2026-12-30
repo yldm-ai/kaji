@@ -16,7 +16,7 @@ export interface BuiltInAgent {
   note?: keyof Messages["agents"]["notes"];
 }
 
-// Checked against packages/daemon/providers. Update both together.
+// Checked against packages/daemon/agents/providers. Update both together.
 export const BUILT_IN_AGENTS: BuiltInAgent[] = [
   {
     id: "claude",
@@ -128,7 +128,7 @@ export const PLUGIN_AGENTS: OptionalAgent[] = [
   { id: "hoplite", name: "Hoplite" },
 ];
 
-/** Entries of the Agent Client Protocol catalogue in packages/daemon/providers/acp_catalog.go that are neither built in nor a plugin. */
+/** Entries of the Agent Client Protocol catalogue in packages/daemon/agents/providers/acp_catalog.go that are neither built in nor a plugin. */
 export const PRESET_AGENTS: OptionalAgent[] = [
   { id: "agoragentic-acp", name: "Agoragentic" },
   { id: "amp-acp", name: "Amp", mark: "amp" },

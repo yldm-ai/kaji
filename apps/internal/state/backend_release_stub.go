@@ -7,7 +7,7 @@ import (
 	"errors"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm-ai/kaji/apps/internal/localdaemon"
+	"github.com/yldm-ai/kaji/apps/internal/system/localdaemon"
 )
 
 func (*AppState) WatchBackendReleases(*core.Scope)  {}

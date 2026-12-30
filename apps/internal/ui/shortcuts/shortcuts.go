@@ -6,8 +6,8 @@ import (
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // Label names action id in the app's language.

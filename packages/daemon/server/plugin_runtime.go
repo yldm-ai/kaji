@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/tunnels"
 	"github.com/yldm-ai/kaji/packages/daemon/plugins"
-	"github.com/yldm-ai/kaji/packages/daemon/session"
-	"github.com/yldm-ai/kaji/packages/daemon/tunnels"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/git"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

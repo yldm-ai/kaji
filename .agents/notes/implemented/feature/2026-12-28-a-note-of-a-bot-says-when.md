@@ -26,4 +26,4 @@ A bot adds what it should remember to `MEMORY.md`, a group to `SHARED_MEMORY.md`
 
 ## Verification
 
-`TestNotesSayWhenTheyWereTakenDown` and `TestPromptSaysFromWhichDayNotesCount` in `packages/daemon/bots`.
+`TestNotesSayWhenTheyWereTakenDown` and `TestPromptSaysFromWhichDayNotesCount` in `packages/daemon/automation/bots`.

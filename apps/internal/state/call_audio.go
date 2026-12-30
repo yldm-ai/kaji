@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/clipperhouse/uax29/v2/sentences"
-	"github.com/yldm-ai/kaji/apps/internal/chatview"
+	"github.com/yldm-ai/kaji/apps/internal/content/chatview"
 )
 
 // Levels are the root mean square of a piece of sound. Speech begins above the first and is over below the second. Without echo cancellation the speakers reach the microphone, so talking over the agent takes a level of its own.
@@ -186,17 +186,26 @@ func newCallVoice(synthesize func(context.Context, string) ([]float32, error), f
 	return &callVoice{synthesize: synthesize, failed: failed, wake: make(chan struct{}, 1)}
 }
 
-func (v *callVoice) say(words string) {
+// say returns the first caption when it starts a new queue.
+func (v *callVoice) say(words string) (preview string) {
 	if !strings.ContainsFunc(words, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }) {
-		return
+		return ""
 	}
 	v.mu.Lock()
+	if !v.busy && v.waiting == "" && len(v.clips) == 0 {
+		// Invalidate pending UI ticks even if synthesis finishes before the next tick.
+		v.turn++
+		if it := sentences.FromString(words); it.Next() {
+			preview = strings.TrimSpace(it.Value())
+		}
+	}
 	v.waiting += words
 	v.mu.Unlock()
 	select {
 	case v.wake <- struct{}{}:
 	default:
 	}
+	return preview
 }
 
 // hush stops speaking at once.
@@ -204,6 +213,7 @@ func (v *callVoice) hush() {
 	v.mu.Lock()
 	v.waiting, v.clips, v.level = "", nil, 0
 	v.turn++
+	v.busy = false
 	if v.cancel != nil {
 		v.cancel()
 	}
@@ -297,17 +307,31 @@ func (v *callVoice) render(buf []float32, channels int) int {
 
 // now tells the words being spoken with their level, and whether more is to come or being spoken.
 func (v *callVoice) now() (words string, level float32, active bool) {
+	words, level, phase, _ := v.snapshot()
+	return words, level, phase == CallSpeaking
+}
+
+// snapshot distinguishes queued work from audible speech without raising the microphone threshold during synthesis.
+func (v *callVoice) snapshot() (words string, level float32, phase CallPhase, turn int) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if len(v.clips) > 0 {
-		return v.clips[0].words, v.level, true
+		return v.clips[0].words, v.level, CallSpeaking, v.turn
 	}
-	return "", 0, false
+	if v.busy || v.waiting != "" {
+		return "", 0, CallPreparing, v.turn
+	}
+	return "", 0, CallListening, v.turn
+}
+
+func (v *callVoice) current(turn int) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return turn == v.turn
 }
 
 // idle reports that nothing is spoken, synthesized or waiting.
 func (v *callVoice) idle() bool {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return !v.busy && v.waiting == "" && len(v.clips) == 0
+	_, _, phase, _ := v.snapshot()
+	return phase == CallListening
 }

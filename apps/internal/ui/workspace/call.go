@@ -7,10 +7,10 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -60,6 +60,10 @@ func CallStatus(cx *core.Scope, app *state.AppState, size core.Points) core.Node
 		switch call.Phase() {
 		case state.CallConnecting:
 			return locales.CallConnecting(cx)
+		case state.CallTranscribing:
+			return locales.VoiceStateTranscribing(cx)
+		case state.CallPreparing:
+			return locales.CallPreparing(cx)
 		case state.CallThinking:
 			return locales.VoiceStateThinking(cx)
 		case state.CallSpeaking:
@@ -84,7 +88,7 @@ func CallFace(cx *core.Scope, app *state.AppState, avatar core.Points) core.Node
 	return motion.Button{
 		TestID:    "call-interrupt",
 		LabelFunc: func() string { return locales.CallInterrupt(cx) },
-		Disabled:  func() bool { return call.Phase() != state.CallSpeaking },
+		Disabled:  func() bool { p := call.Phase(); return p != state.CallPreparing && p != state.CallSpeaking },
 		OnPress:   func(core.PressEvent) { call.Interrupt() },
 		Style:     core.Style{Width: core.Pt(stage), Height: core.Pt(stage), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: stage / 2, FlexShrink: core.NoShrink},
 		Children: []core.Node{
@@ -111,9 +115,15 @@ func CallKeys(cx *core.Scope, app *state.AppState, size, gap core.Points) core.N
 	call := app.Call
 	return core.View{Style: core.Style{Direction: core.Row, Gap: gap}, Children: []core.Node{
 		callToggle(cx, "call-speaker", size, call.SpeakerOff.Get, lucide.Volume2, lucide.VolumeX, locales.CallSpeakerOff, locales.CallSpeakerOn, call.ToggleSpeaker),
-		callToggle(cx, "call-mic", size, call.MicOff.Get, lucide.Mic, lucide.MicOff, locales.CallMicOff, locales.CallMicOn, call.ToggleMic),
+		CallMic(cx, app, "call-mic", size),
 		CallHangUp(cx, app, "call-hang-up", size),
 	}}
+}
+
+// CallMic controls the same microphone from the full call and the phone bar.
+func CallMic(cx *core.Scope, app *state.AppState, testID string, size core.Points) core.Node {
+	call := app.Call
+	return callToggle(cx, testID, size, call.MicOff.Get, lucide.Mic, lucide.MicOff, locales.CallMicOff, locales.CallMicOn, call.ToggleMic)
 }
 
 // CallHangUp is the red key that ends the call.

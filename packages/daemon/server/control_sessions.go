@@ -15,9 +15,9 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/yldm-ai/kaji/packages/daemon/git"
-	"github.com/yldm-ai/kaji/packages/daemon/hub"
-	"github.com/yldm-ai/kaji/packages/daemon/repowatch"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/hub"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/git"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/repowatch"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

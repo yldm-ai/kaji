@@ -8,7 +8,7 @@ A bot answers from a session that it uses again for the next message, as long as
 
 ## Decision
 
-`usesModelOf` in `packages/daemon/bots/service.go` decides whether a session still runs as its bot is set. It accepts the provider and model of the session, and also those it had before a fallback, which the fallback keeps in the labels `kaji.provider_fallback_from` and `kaji.provider_fallback_from_model`. The conversation therefore goes on where it is, on the provider that took over, as it does in every other session.
+`usesModelOf` in `packages/daemon/automation/bots/service.go` decides whether a session still runs as its bot is set. It accepts the provider and model of the session, and also those it had before a fallback, which the fallback keeps in the labels `kaji.provider_fallback_from` and `kaji.provider_fallback_from_model`. The conversation therefore goes on where it is, on the provider that took over, as it does in every other session.
 
 ## Alternatives considered
 
@@ -23,4 +23,4 @@ A bot answers from a session that it uses again for the next message, as long as
 
 ## Verification
 
-`packages/daemon/bots/provider_fallback_test.go` runs a limited provider and its backup on a real session manager, in a chat and in a group.
+`packages/daemon/automation/bots/provider_fallback_test.go` runs a limited provider and its backup on a real session manager, in a chat and in a group.

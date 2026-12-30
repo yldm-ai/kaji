@@ -8,9 +8,9 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/internal/windowshot"
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/system/windowshot"
 )
 
 // windowPictureTimeout bounds macOS's own capture, which waits for the window server and takes well over ten seconds on a busy computer.

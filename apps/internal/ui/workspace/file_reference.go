@@ -8,11 +8,11 @@ import (
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/yldm-ai/kaji/apps/internal/chatview"
+	"github.com/yldm-ai/kaji/apps/internal/content/chatview"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace/reviewdata"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // referenceAction is something to do with a file a text refers to. The menu of a link in the text is the platform's own and the one of a reference's button is NSGo's, so both are made from these.

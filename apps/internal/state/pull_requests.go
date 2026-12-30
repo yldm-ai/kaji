@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -85,44 +85,105 @@ func (p PullRequest) ShortRepository() string {
 
 // Block is why the change request cannot be merged now. Checks that still run do not hold it back unless the forge says so.
 func (p PullRequest) Block() PullBlock {
-	pr := p.Info
-	status := strings.ToUpper(pr.MergeStateStatus)
-	st := NewPRState(&pr)
-	switch {
-	case !st.Open():
+	pr := &p.Info
+	open := pr.State == "open" || pr.State == "draft"
+	if pr.Number == 0 || !open {
 		return PullBlockClosed
-	case p.Conflicts():
+	}
+	if p.Conflicts() {
 		return PullBlockConflict
-	case st.Draft || status == "DRAFT" || status == "DRAFT_STATUS":
+	}
+	s := pr.MergeStateStatus
+	if pr.Draft || pr.State == "draft" || strings.EqualFold(s, "DRAFT") || strings.EqualFold(s, "DRAFT_STATUS") {
 		return PullBlockDraft
-	case pr.ReviewDecision == "changes_requested" || status == "REQUESTED_CHANGES":
+	}
+	if pr.ReviewDecision == "changes_requested" || strings.EqualFold(s, "REQUESTED_CHANGES") {
 		return PullBlockChanges
-	case pr.ReviewDecision == "review_required" || status == "NOT_APPROVED":
+	}
+	if pr.ReviewDecision == "review_required" || strings.EqualFold(s, "NOT_APPROVED") {
 		return PullBlockReview
-	case st.ChecksFailed > 0:
-		return PullBlockChecks
-	case status == "BEHIND" || status == "NEED_REBASE":
+	}
+	for i := range pr.Checks {
+		switch pr.Checks[i].Conclusion {
+		case "failure", "cancelled", "timed_out", "action_required", "startup_failure":
+			return PullBlockChecks
+		}
+	}
+	if strings.EqualFold(s, "BEHIND") || strings.EqualFold(s, "NEED_REBASE") {
 		return PullBlockBehind
 	}
-	switch status {
-	case "CLEAN", "HAS_HOOKS", "UNSTABLE", "MERGEABLE", "CAN_BE_MERGED":
-		return PullBlockNone
-	case "", "UNKNOWN", "UNCHECKED", "CHECKING", "PREPARING":
-		if pr.Mergeable != nil && status == "" {
+	switch len(s) {
+	case 0:
+		if pr.Mergeable != nil {
 			return PullBlockNone // Gitea says no more than this
 		}
 		return PullBlockUnknown
+	case 5:
+		if strings.EqualFold(s, "CLEAN") {
+			return PullBlockNone
+		}
+	case 7:
+		if strings.EqualFold(s, "UNKNOWN") {
+			return PullBlockUnknown
+		}
+	case 8:
+		if strings.EqualFold(s, "UNSTABLE") {
+			return PullBlockNone
+		}
+		if strings.EqualFold(s, "CHECKING") {
+			return PullBlockUnknown
+		}
+	case 9:
+		if strings.EqualFold(s, "HAS_HOOKS") || strings.EqualFold(s, "MERGEABLE") {
+			return PullBlockNone
+		}
+		if strings.EqualFold(s, "UNCHECKED") || strings.EqualFold(s, "PREPARING") {
+			return PullBlockUnknown
+		}
+	case 13:
+		if strings.EqualFold(s, "CAN_BE_MERGED") {
+			return PullBlockNone
+		}
 	}
 	return PullBlockForge
 }
 
 // Conflicts reports a head that does not merge into its base.
 func (p PullRequest) Conflicts() bool {
-	switch strings.ToUpper(p.Info.MergeStateStatus) {
-	case "DIRTY", "CONFLICT", "CANNOT_BE_MERGED":
-		return true
-	case "", "UNKNOWN", "CLEAN", "UNSTABLE", "BLOCKED", "BEHIND", "HAS_HOOKS":
+	s := p.Info.MergeStateStatus
+	switch len(s) {
+	case 0:
 		return p.Info.Mergeable != nil && !*p.Info.Mergeable
+	case 5:
+		if strings.EqualFold(s, "DIRTY") {
+			return true
+		}
+		if strings.EqualFold(s, "CLEAN") {
+			return p.Info.Mergeable != nil && !*p.Info.Mergeable
+		}
+	case 6:
+		if strings.EqualFold(s, "BEHIND") {
+			return p.Info.Mergeable != nil && !*p.Info.Mergeable
+		}
+	case 7:
+		if strings.EqualFold(s, "UNKNOWN") || strings.EqualFold(s, "BLOCKED") {
+			return p.Info.Mergeable != nil && !*p.Info.Mergeable
+		}
+	case 8:
+		if strings.EqualFold(s, "CONFLICT") {
+			return true
+		}
+		if strings.EqualFold(s, "UNSTABLE") {
+			return p.Info.Mergeable != nil && !*p.Info.Mergeable
+		}
+	case 9:
+		if strings.EqualFold(s, "HAS_HOOKS") {
+			return p.Info.Mergeable != nil && !*p.Info.Mergeable
+		}
+	case 16:
+		if strings.EqualFold(s, "CANNOT_BE_MERGED") {
+			return true
+		}
 	}
 	return false
 }
@@ -151,7 +212,20 @@ func (p PullRequest) matches(query string) bool {
 		return own.URL == ref.URL
 	}
 	m := NewSearchMatcher(query)
-	return m.Empty() || m.Matches(strings.Join([]string{p.Info.Title, p.Repository, "#" + strconv.Itoa(p.Info.Number), p.Info.Author, p.Info.HeadBranch}, " "))
+	return p.matchesMatcher(&m)
+}
+
+func (p *PullRequest) matchesMatcher(m *SearchMatcher) bool {
+	if m.Empty() {
+		return true
+	}
+	st := m.newState()
+	if st.feed(p.Info.Title) || st.feed(p.Repository) || st.feed(p.Info.Author) || st.feed(p.Info.HeadBranch) {
+		return true
+	}
+	var numBuf [24]byte
+	numBuf[0] = '#'
+	return st.feed(string(strconv.AppendInt(numBuf[:1], int64(p.Info.Number), 10)))
 }
 
 // PullDetail is what is read of the selected change request beyond its row.
@@ -435,10 +509,24 @@ func newPullRequest(src pullSource, pr protocol.PullRequestInfo) PullRequest {
 }
 
 func (p *PullsState) repositories(items []PullRequest) []string {
+	if len(items) == 0 {
+		return nil
+	}
 	var out []string
-	for _, it := range items {
-		if !slices.Contains(out, it.Repository) {
-			out = append(out, it.Repository)
+	if len(items) > 8 {
+		seen := make(map[string]struct{}, min(len(items), 32))
+		for i := range items {
+			r := items[i].Repository
+			if _, ok := seen[r]; !ok {
+				seen[r] = struct{}{}
+				out = append(out, r)
+			}
+		}
+	} else {
+		for i := range items {
+			if !slices.Contains(out, items[i].Repository) {
+				out = append(out, items[i].Repository)
+			}
 		}
 	}
 	slices.Sort(out)
@@ -448,11 +536,61 @@ func (p *PullsState) repositories(items []PullRequest) []string {
 // Repositories are the repositories with open change requests, by name (tracked).
 func (p *PullsState) Repositories() []string { return p.repositories(p.Items.Get()) }
 
+// PullCounts holds the open change request counts for every filter view.
+type PullCounts struct {
+	All       int
+	Mergeable int
+	Conflict  int
+	Stale     int
+}
+
+// For returns the count for filter f.
+func (c PullCounts) For(f PullFilter) int {
+	switch f {
+	case PullsMergeable:
+		return c.Mergeable
+	case PullsConflict:
+		return c.Conflict
+	case PullsStale:
+		return c.Stale
+	}
+	return c.All
+}
+
+// Counts computes all four filter counts in a single pass over the open change requests (tracked).
+func (p *PullsState) Counts() PullCounts {
+	now := p.app.Scope.Now()
+	items := p.Items.Get()
+	var c PullCounts
+	for i := range items {
+		it := &items[i]
+		if it.Opened {
+			continue
+		}
+		c.All++
+		switch it.Block() {
+		case PullBlockNone:
+			c.Mergeable++
+		case PullBlockConflict:
+			c.Conflict++
+		default:
+			if it.Conflicts() {
+				c.Conflict++
+			}
+		}
+		if it.Stale(now) {
+			c.Stale++
+		}
+	}
+	return c
+}
+
 // Count is how many of the open change requests filter shows, without those that Open added (tracked).
 func (p *PullsState) Count(filter PullFilter) int {
 	now, n := p.app.Scope.Now(), 0
-	for _, it := range p.Items.Get() {
-		if !it.Opened && it.In(filter, now) {
+	items := p.Items.Get()
+	for i := range items {
+		if !items[i].Opened && items[i].In(filter, now) {
 			n++
 		}
 	}
@@ -462,11 +600,38 @@ func (p *PullsState) Count(filter PullFilter) int {
 // Shown are the rows the filters leave (tracked).
 func (p *PullsState) Shown() []PullRequest {
 	filter, repo, query, now := p.Filter.Get(), p.Repository.Get(), p.Query.Get(), p.app.Scope.Now()
-	var out []PullRequest
-	for _, it := range p.Items.Get() {
-		if it.In(filter, now) && (repo == "" || it.Repository == repo) && it.matches(query) {
-			out = append(out, it)
+	items := p.Items.Get()
+	if len(items) == 0 {
+		return nil
+	}
+	var (
+		isURL   bool
+		refURL  string
+		matcher SearchMatcher
+	)
+	if query != "" {
+		if ref, ok := protocol.ParseChangeRequestURL(query); ok {
+			isURL = true
+			refURL = ref.URL
+		} else {
+			matcher = NewSearchMatcher(query)
 		}
+	}
+	var out []PullRequest
+	for i := range items {
+		it := &items[i]
+		if !it.In(filter, now) || (repo != "" && it.Repository != repo) {
+			continue
+		}
+		if isURL {
+			own, _ := protocol.ParseChangeRequestURL(it.Info.URL)
+			if own.URL != refURL {
+				continue
+			}
+		} else if !it.matchesMatcher(&matcher) {
+			continue
+		}
+		out = append(out, *it)
 	}
 	return out
 }
@@ -645,19 +810,28 @@ func (p *PullsState) Sessions(it PullRequest) []protocol.SessionSnapshot {
 		return nil
 	}
 	refs := p.app.SessionPRRefs.Get()
+	if len(refs) == 0 {
+		return nil
+	}
+	sessions := p.app.Sessions.Get()
 	var opened, named []protocol.SessionSnapshot
-	for _, s := range p.app.Sessions.Get() {
+	for i := range sessions {
+		s := &sessions[i]
 		if s.Archived || s.SideChatOf != "" {
 			continue
 		}
-		for _, r := range refs[s.ID] {
+		srefs := refs[s.ID]
+		if len(srefs) == 0 {
+			continue
+		}
+		for _, r := range srefs {
 			if r.URL != ref.URL {
 				continue
 			}
 			if r.Origin == protocol.SessionPRRefCreated {
-				opened = append(opened, s)
+				opened = append(opened, *s)
 			} else {
-				named = append(named, s)
+				named = append(named, *s)
 			}
 			break
 		}

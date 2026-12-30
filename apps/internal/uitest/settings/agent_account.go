@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // AgentAccount: a second account of Claude Code is added from its settings, which then open on the new account, with its folder and how to sign in to it. Removing it leaves the folder. Kaji's own agent gets another model service the same way, whose form starts empty.

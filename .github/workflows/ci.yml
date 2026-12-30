@@ -34,8 +34,8 @@ jobs:
       - run: .github/scripts/carry-desktop_test.sh
       - run: .github/scripts/finish-desktop_test.sh
       - run: .github/scripts/dev-version_test.sh
-      - run: shellcheck packages/daemon/cloud/images/*.sh
-      - run: packages/daemon/cloud/images/build_test.sh
+      - run: shellcheck packages/daemon/fleet/cloud/images/*.sh
+      - run: packages/daemon/fleet/cloud/images/build_test.sh
       - run: shellcheck deploy/pve9/*.sh
       - run: deploy/pve9/render_test.sh
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -76,8 +76,8 @@ jobs:
           go list ./packages/{protocol,sshtunnel,relay,client,daemon}/... ./apps/cli/... > "$RUNNER_TEMP/packages"
           case "$PART" in
             server) mapfile -t packages < <(grep -E '/daemon/server$' "$RUNNER_TEMP/packages") ;;
-            releases) mapfile -t packages < <(grep -E '/daemon/(devrelease|rollout|git)$' "$RUNNER_TEMP/packages") ;;
-            rest) mapfile -t packages < <(grep -vE '/daemon/(server|devrelease|rollout|git)$' "$RUNNER_TEMP/packages") ;;
+            releases) mapfile -t packages < <(grep -E '/daemon/(release/devrelease|release/rollout|repo/git)$' "$RUNNER_TEMP/packages") ;;
+            rest) mapfile -t packages < <(grep -vE '/daemon/(server|release/devrelease|release/rollout|repo/git)$' "$RUNNER_TEMP/packages") ;;
           esac
           go vet "${packages[@]}"
           go test -timeout 15m "${packages[@]}"
@@ -102,7 +102,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - run: docker build -f docker/Dockerfile -t kaji .
+      - run: docker build -f deploy/docker/Dockerfile -t kaji .
       - name: Serve the web UI from the image
         run: |
           docker run -d --name kaji -e KAJI_PASSWORD=ci -p 6767:6767 kaji
@@ -128,6 +128,9 @@ jobs:
           go work edit -dropuse=./apps
           go vet ./apps/tools/kaji-stage/...
           go test ./apps/tools/kaji-stage/...
+      # Only a Mac can say whether macOS accepts the signature that local builds of the CLI get.
+      - name: Check the signature of local builds with codesign
+        run: go test -count=1 -run 'Mac|AnotherKey' ./packages/daemon/release/devrelease
 
   desktop:
     name: Desktop with local voice

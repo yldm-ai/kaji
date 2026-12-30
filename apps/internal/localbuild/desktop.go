@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
-	"github.com/yldm-ai/kaji/packages/daemon/control"
-	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/system/control"
 )
 
 type Manager struct {

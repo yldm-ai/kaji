@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/bots"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/bots"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )

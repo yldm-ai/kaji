@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/git"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

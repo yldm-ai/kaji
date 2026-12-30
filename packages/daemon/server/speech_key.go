@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/yldm-ai/kaji/packages/daemon/speech"
+	"github.com/yldm-ai/kaji/packages/daemon/media/speech"
 )
 
 // speechKeySecret is the sealed key of the speech service, a speech.Key.

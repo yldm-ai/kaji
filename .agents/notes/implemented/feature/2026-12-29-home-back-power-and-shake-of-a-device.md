@@ -26,4 +26,4 @@ The menu and `kaji simulator press` have Home, Back, Recents, Power and Shake.
 
 ## Verification
 
-`packages/daemon/devices` tests the buttons of a phone, an emulator and a simulator and what each sends to a fake `adb` and a fake Xcode, `packages/daemon/remotedesktop` the refusal, `apps/cli` the command, and `TestRemoteDesktopStartsSimulators` and `TestRemoteDesktopShowsDevice` the menu.
+`packages/daemon/screen/devices` tests the buttons of a phone, an emulator and a simulator and what each sends to a fake `adb` and a fake Xcode, `packages/daemon/screen/remotedesktop` the refusal, `apps/cli` the command, and `TestRemoteDesktopStartsSimulators` and `TestRemoteDesktopShowsDevice` the menu.

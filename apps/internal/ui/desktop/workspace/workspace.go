@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/design"
 	"github.com/yldm-ai/kaji/apps/internal/ui/explorer"
@@ -16,7 +17,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // View renders the main Workspace surface of a wide window: the header, one status bar, the optional workspace tab row, the pane with an optional side-by-side split and the toggleable Explorer (a panel, or a sheet while ExplorerSheet), and the composer dock under them. The compact layout has pages of its own (PhoneView, PhonePane).

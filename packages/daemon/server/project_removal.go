@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/yldm-ai/kaji/packages/daemon/schedule"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/schedule"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

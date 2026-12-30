@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/git"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -227,6 +227,12 @@ func TestSlowReadsAreMadeLessOften(t *testing.T) {
 			t.Errorf("degraded %v, a read of %s: again after %s, want %s", c.degraded, c.took, got, c.want)
 		}
 	}
+	if got := (&watchedRoot{rescan: watchTreeRescan}).rescanAfter(); got != watchTreeRescan {
+		t.Errorf("a tree that the system watches: again after %s, want %s", got, watchTreeRescan)
+	}
+	if got := (&watchedRoot{rescan: watchTreeRescan, degraded: true}).rescanAfter(); got != watchDegradedPoll {
+		t.Errorf("a tree whose watch failed: again after %s, want %s", got, watchDegradedPoll)
+	}
 
 	root := t.TempDir()
 	wr := &watchedRoot{root: root}
@@ -260,4 +266,132 @@ func TestAQuickReadBringsTheNextOneForward(t *testing.T) {
 	if !wr.nextRefresh.Equal(soon) {
 		t.Errorf("a read put off the next one by %s", wr.nextRefresh.Sub(soon))
 	}
+}
+
+// countingGit puts a git on the PATH that notes its arguments, and returns what was asked since the last call.
+func countingGit(t *testing.T) (asked func() []string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the counting git is a shell script")
+	}
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	log := filepath.Join(bin, "log")
+	if err := os.WriteFile(filepath.Join(bin, "git"), fmt.Appendf(nil, "#!/bin/sh\necho \"$*\" >> '%s'\nexec '%s' \"$@\"\n", log, real), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return func() []string {
+		b, _ := os.ReadFile(log)
+		_ = os.Remove(log)
+		return strings.FieldsFunc(string(b), func(r rune) bool { return r == '\n' })
+	}
+}
+
+// The app lists the workspaces of other computers every few seconds. Those in which nothing happened must not start git each time, and those in which something did must not be told as they were.
+func TestListOfUnchangedWorkspacesStartsNoGit(t *testing.T) {
+	repo := initRepo(t)
+	runGitCmd(t, repo, "remote", "add", "origin", "https://example.com/a/b.git")
+	asked := countingGit(t)
+	var rec statusRecorder
+	d := &Daemon{git: git.NewService()}
+	w, err := newWorkspaceWatcher(d.git, rec.record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	d.watcher = w
+	list := func() protocol.CheckoutStatus {
+		t.Helper()
+		ws := []protocol.Workspace{{ID: "w", Cwd: repo}}
+		d.readCheckouts(t.Context(), ws)
+		if ws[0].CheckoutStatus == nil {
+			t.Fatal("no status")
+		}
+		return *ws[0].CheckoutStatus
+	}
+	settled := func() {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			if _, ok := w.Unchanged(repo, ""); ok {
+				return
+			}
+		}
+		t.Fatal("the watcher never knew the status")
+	}
+
+	if st := list(); st.Dirty || !st.HasOrigin {
+		t.Fatalf("a workspace that is not watched: %+v", st)
+	}
+	w.Watch(repo)
+	waitForCanary(t, w, repo)
+	if w.opensFiles {
+		t.Skip("the watch of this computer opens files")
+	}
+	settled()
+	asked()
+	for range 3 {
+		if st := list(); st.Dirty || !st.HasOrigin || st.Cwd != repo {
+			t.Fatalf("an unchanged workspace: %+v", st)
+		}
+	}
+	if got := asked(); len(got) != 0 {
+		t.Errorf("three lists of an unchanged workspace ran %q", got)
+	}
+
+	if err := os.WriteFile(filepath.Join(repo, "new.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec.waitFor(t, repo, func(st protocol.CheckoutStatus) bool { return st.Dirty })
+	settled()
+	if st := list(); st.Untracked != 1 {
+		t.Errorf("after a new file: %+v", st)
+	}
+	// Without waiting for the watcher.
+	runGitCmd(t, repo, "add", ".")
+	if st := list(); st.StagedCount != 1 {
+		t.Errorf("right after git add: %+v", st)
+	}
+	runGitCmd(t, repo, "commit", "-qm", "second")
+	if st := list(); st.Dirty {
+		t.Errorf("right after a commit: %+v", st)
+	}
+
+	if _, ok := w.Unchanged(repo, "develop"); ok {
+		t.Error("a status against another base was taken")
+	}
+}
+
+// A push or fetch in a linked worktree moves a remote branch in the folder of the main checkout, maybe in a folder that did not exist before or is called like a build.
+func TestWatcherSeesRemoteBranchesMove(t *testing.T) {
+	repo := initRepo(t)
+	runGitCmd(t, repo, "remote", "add", "origin", "https://example.com/a/b.git")
+	runGitCmd(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+	tree := filepath.Join(t.TempDir(), "task")
+	runGitCmd(t, repo, "worktree", "add", "-q", "-b", "build/x", tree)
+	var rec statusRecorder
+	w, err := newWorkspaceWatcher(git.NewService(), rec.record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.Watch(tree)
+	waitForCanary(t, w, tree)
+	if w.opensFiles {
+		t.Skip("the watch of this computer opens files")
+	}
+	push := func() { runGitCmd(t, repo, "update-ref", "refs/remotes/origin/build/x", "refs/heads/build/x") }
+	push()
+	runGitCmd(t, tree, "branch", "-q", "--set-upstream-to=origin/build/x")
+	rec.waitFor(t, tree, func(st protocol.CheckoutStatus) bool { return st.Upstream != "" && st.Ahead == 0 })
+	runGitCmd(t, tree, "commit", "-q", "--allow-empty", "-m", "work")
+	rec.waitFor(t, tree, func(st protocol.CheckoutStatus) bool { return st.Ahead == 1 })
+	rec.mu.Lock()
+	rec.got = nil
+	rec.mu.Unlock()
+	push()
+	rec.waitFor(t, tree, func(st protocol.CheckoutStatus) bool { return st.Upstream != "" && st.Ahead == 0 })
 }

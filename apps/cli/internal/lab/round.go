@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

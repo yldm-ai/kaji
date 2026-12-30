@@ -18,7 +18,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/yldm-ai/kaji/packages/daemon/chatapp"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/chatapp"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

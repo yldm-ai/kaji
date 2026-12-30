@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm-ai/kaji/packages/daemon/bots"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/bots"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

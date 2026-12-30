@@ -51,8 +51,8 @@ func clients(t *testing.T) []client {
 		if len(project.Build.Targets) == 0 {
 			t.Errorf("%s names no build targets, so nothing is checked for it", path)
 		}
-		if !slices.Contains(project.Resources, "../resources") {
-			t.Errorf("%s does not list ../resources, so the notifications of the client have no sounds", path)
+		if !slices.Contains(project.Resources, "../internal/resources") {
+			t.Errorf("%s does not list ../internal/resources, so the notifications of the client have no sounds", path)
 		}
 		out = append(out, client{filepath.Dir(path), project.Build.Targets})
 	}
@@ -70,7 +70,8 @@ func in(pkg, parent string) bool {
 // left lists what a client must not link although Go lets it, with everything below.
 var left = map[string][]string{
 	// The office is in Kaji Studio and on the phone.
-	"ade": {shared + "ui/office"},
+	"ade":    {shared + "ui/office", shared + "ui/phone"},
+	"studio": {shared + "ui/phone"},
 	// The phone has no console and no editor.
 	"companion": {shared + "ui/desktop"},
 }
@@ -126,6 +127,23 @@ func choosesLayout(pkg string) bool {
 	return rest == "" && name != "internal" || rest == "internal/shell"
 }
 
+// TestSharedCodeIsGrouped keeps a new package from landing beside the groups of apps/internal. localbuild cannot move into system: installed apps recognize a checkout of Kaji by its path.
+func TestSharedCodeIsGrouped(t *testing.T) {
+	groups := []string{"assets", "changelog", "content", "localbuild", "locales", "resources", "state", "system", "ui", "uitest"}
+	entries, err := os.ReadDir("internal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() && !slices.Contains(groups, entry.Name()) {
+			t.Errorf("apps/internal/%s belongs into one of %v", entry.Name(), groups)
+		}
+	}
+	if _, err := os.Stat("internal/localbuild/desktop.go"); err != nil {
+		t.Errorf("installed apps recognize a checkout of Kaji by this file: %v", err)
+	}
+}
+
 // TestImportBoundaries checks what Go's own rule for internal packages leaves open. That one keeps the packages of a client from all others and from the shared code. This parses the files of every platform.
 func TestImportBoundaries(t *testing.T) {
 	seen := map[string]bool{}
@@ -148,7 +166,7 @@ func TestImportBoundaries(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		test := strings.HasSuffix(path, "_test.go") || in(pkg, shared+"uitest") || in(pkg, module+"/companion/internal/uitest") || in(pkg, module+"/studio/internal/uitest")
+		test := strings.HasSuffix(path, "_test.go") || in(pkg, shared+"uitest") || in(pkg, module+"/studio/internal/uitest")
 		for _, spec := range file.Imports {
 			imported, err := strconv.Unquote(spec.Path.Value)
 			if err != nil {
@@ -161,8 +179,13 @@ func TestImportBoundaries(t *testing.T) {
 			// The console is a whole layout. A client chooses it in its main package or its shell, and nothing else may bring it along.
 			case !test && in(imported, shared+"ui/desktop") && !in(pkg, shared+"ui/desktop") && !choosesLayout(pkg):
 				t.Errorf("%s imports the console %s, which only the main package or the shell of a client may choose", path, imported)
+			// The parts of the phone are for the clients that are apps for phones, and only such a client starts their shell.
+			case !test && in(imported, shared+"ui/phone") && in(pkg, module+"/internal") && !in(pkg, shared+"ui/phone"):
+				t.Errorf("%s imports %s, which would bring the phone into every client", path, imported)
+			case !test && in(imported, shared+"ui/phone/shell") && !choosesLayout(pkg):
+				t.Errorf("%s imports %s, which only the main package or the shell of a client may choose", path, imported)
 			// The root mounts the dialogs and the views of a remote machine that the desktop has too. The shell under it routes to pages of the phone only.
-			case !test && pkg == module+"/companion/internal/mobile" && filepath.Base(path) != "root.go" && slices.Contains([]string{"screens", "sidebar", "workspace", "modals"}, strings.TrimPrefix(imported, shared+"ui/")):
+			case !test && pkg == shared+"ui/phone/shell" && filepath.Base(path) != "root.go" && slices.Contains([]string{"screens", "sidebar", "workspace", "modals"}, strings.TrimPrefix(imported, shared+"ui/")):
 				t.Errorf("%s must route to a page of the phone, got %s", path, imported)
 			}
 			for name, layouts := range map[string][]string{
@@ -179,7 +202,7 @@ func TestImportBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, pkg := range []string{"cli", "tools/kaji-stage", "internal/ui/approot", "internal/ui/hostview", "internal/ui/desktop/workspace", "companion/internal/mobile"} {
+	for _, pkg := range []string{"cli", "tools/kaji-stage", "internal/ui/approot", "internal/ui/hostview", "internal/ui/desktop/workspace", "internal/ui/phone/shell"} {
 		if !seen[module+"/"+pkg] {
 			t.Errorf("found no files of %s, so its rule checks nothing", pkg)
 		}

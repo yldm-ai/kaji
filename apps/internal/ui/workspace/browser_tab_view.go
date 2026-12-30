@@ -6,11 +6,11 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/apps/internal/browserauto"
+	"github.com/yldm-ai/kaji/apps/internal/content/browserauto"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // What a page without a background of its own is drawn on, as in a browser: white, or nearly black for a page in the dark scheme, whose text is light.

@@ -8,7 +8,7 @@ A model can get stuck on one tool call: the same input, the same result, again a
 
 ## Decision
 
-`repeatGuard` in `packages/daemon/session/repeat_call.go` watches the finished calls of a turn and stops the turn when `turn_repeat_calls` of them in a row (20 by default, 0 for off) have the same tool, input, status and result.
+`repeatGuard` in `packages/daemon/agents/session/repeat_call.go` watches the finished calls of a turn and stops the turn when `turn_repeat_calls` of them in a row (20 by default, 0 for off) have the same tool, input, status and result.
 
 - **Only what Kaji knows in full counts.** A provider that reports a tool without its arguments or without its result cannot be told apart from one that does something new each time. Such a call resets the count, as does any other call in between.
 - **Tools that may well repeat never stop a turn**: those that wait or look for a change (`sleep`, `BashOutput`, `wait_for_session`, anything named status, logs or queue), and those that act on a page, a screen or a terminal, since the picture they return is not part of the result Kaji keeps.

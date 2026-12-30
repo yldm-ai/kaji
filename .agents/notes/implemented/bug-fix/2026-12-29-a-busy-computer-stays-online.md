@@ -6,7 +6,7 @@ Status: implemented
 
 A cloud node at AWS was reported offline many times a day while its agents built. It was looked at while that happened, on 2026-12-29:
 
-- It is a `t3.large` in the credit mode `standard`, which [Kaji asks for](../../../../packages/daemon/cloud/aws.go) so that a quote holds. Its CPU credits were used up. Over five seconds the hypervisor withheld 70% of the CPU time that programs wanted, which left 0.6 of its 2 cores.
+- It is a `t3.large` in the credit mode `standard`, which [Kaji asks for](../../../../packages/daemon/fleet/cloud/aws.go) so that a quote holds. Its CPU credits were used up. Over five seconds the hypervisor withheld 70% of the CPU time that programs wanted, which left 0.6 of its 2 cores.
 - `kaji.slice`, with all agents, and `app.slice`, with the daemon, had the same CPU weight of 100. The daemon's programs were waiting for the CPU 77% of the time.
 - A daemon that took over from an older one needed 30 seconds until it listened. A host counts as offline after 15.
 - On other distributions it is worse. The user's systemd gets the CPU controller on Ubuntu 24.04, but not on Oracle Linux 9, where the weight of a slice does nothing. [The note on the slice](../architecture/2026-12-27-agents-have-a-slice-of-their-own.md) took it for granted.
@@ -15,13 +15,13 @@ A cloud node at AWS was reported offline many times a day while its agents built
 
 ## Decision
 
-- **Agents have a CPU quota**: all cores but one, or three quarters of a computer with fewer than four (`agentsQuota` in `packages/daemon/agentworker/cpu_linux.go`). It is the `CPUQuota` of `kaji-agents.slice`.
+- **Agents have a CPU quota**: all cores but one, or three quarters of a computer with fewer than four (`agentsQuota` in `packages/daemon/agents/agentworker/cpu_linux.go`). It is the `CPUQuota` of `kaji-agents.slice`.
 - **The daemon goes first**: `kaji.slice` gets a `CPUWeight` of 20 against the 100 of the user's services. The quota alone does not help a throttled machine, whose cores are not all there, and the weight does. It has to be on `kaji.slice`, as systemd puts `kaji-agents.slice` into it and a weight counts among siblings.
 - **The daemon sets both at run time**, when it starts a worker or finds one that runs, so a node has them with its next update. What an administrator set stays.
 - **Without the CPU controller the agents stay off one core** (`spareCore`), on computers with four cores or more. Any user may do that to their own processes, and what they start inherits it.
 - **Workers run at nice 10**, a tenth of the weight of a normal process, in place of 5. This is all there is on macOS and on small computers without the controller.
 - **Placement counts the CPU that a machine does not get.** `HostLoad.cpuStolenPercent` is the highest smoothed share of stolen time, which fades with a time constant of 30 minutes. The free slots are counted from what is left, so a throttled `t3.large` takes work again some 15 minutes after its build.
-- **A host that does not answer in time but takes TCP connections is `busy`** (`packages/daemon/hub/busy.go`). Its kernel answers when its daemon cannot. One that refuses, or takes no connection, is offline at once as before. A busy host has 30 seconds for a connection in place of 10, gets no placed work, shows as "Not answering" on the status page, and is not reported as offline.
+- **A host that does not answer in time but takes TCP connections is `busy`** (`packages/daemon/fleet/hub/busy.go`). Its kernel answers when its daemon cannot. One that refuses, or takes no connection, is offline at once as before. A busy host has 30 seconds for a connection in place of 10, gets no placed work, shows as "Not answering" on the status page, and is not reported as offline.
 - **Busy ends after 5 minutes** (`linkBusyLimit`). A daemon that hangs looks the same and needs somebody to look at it.
 
 ## Alternatives considered

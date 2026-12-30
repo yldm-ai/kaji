@@ -42,4 +42,4 @@ A manager that relies on the webhook of the [control center](../feature/2026-12-
 
 ## Verification
 
-`sender_test.go` in `packages/daemon/eventhooks` has a receiver that comes back only after a restart. `control_push_test.go` in `packages/daemon/server` ends a session on a host while the center is down, and covers the center's own sessions, the disk, a read at the end of a turn and a sample of each type. `conflict_test.go` in `packages/daemon/repowatch` covers conflicts.
+`sender_test.go` in `packages/daemon/automation/eventhooks` has a receiver that comes back only after a restart. `control_push_test.go` in `packages/daemon/server` ends a session on a host while the center is down, and covers the center's own sessions, the disk, a read at the end of a turn and a sample of each type. `conflict_test.go` in `packages/daemon/repo/repowatch` covers conflicts.

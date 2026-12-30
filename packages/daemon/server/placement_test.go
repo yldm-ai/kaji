@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/placement"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/placement"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -362,6 +362,36 @@ func TestPlacementSaysWhyAHostCouldNotClone(t *testing.T) {
 	st, err := here.cl.PlacementStatus(ctx)
 	if want := " was passed over: could not clone the project: "; err != nil || !strings.Contains(resp.PlacedBecause, want) || st.Last == nil || st.Last.Why != resp.PlacedBecause || strings.Contains(st.Last.Why, "\n") {
 		t.Errorf("placed because %q; the status has %+v, %v", resp.PlacedBecause, st.Last, err)
+	}
+}
+
+func TestPlacementRefusesMissingRequiredToolBeforeReserving(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	here, _, _ := newPlacedHosts(t, ctx, 8)
+	res, err := here.reserve(ctx, protocol.HostReserveRequest{
+		RemoteURL:     "file:///not-used-for-a-tool-check",
+		RequiredTools: []string{"kaji-placement-tool-that-is-not-installed"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ID != "" || res.Reason != protocol.PlacementNoTools {
+		t.Fatalf("reservation %+v; want missing-tool refusal", res)
+	}
+}
+
+func TestPlacementRefusesMissingKubeconfigBeforeReserving(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	here, _, _ := newPlacedHosts(t, ctx, 8)
+	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing-config"))
+	res, err := here.reserve(ctx, protocol.HostReserveRequest{RequireKubeconfig: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ID != "" || res.Reason != protocol.PlacementNoKubeconfig {
+		t.Fatalf("reservation %+v; want missing-kubeconfig refusal", res)
 	}
 }
 

@@ -19,11 +19,11 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
-	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/daemontest"
-	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/webui"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
-	"github.com/yldm-ai/kaji/packages/daemon/webui"
+	"github.com/yldm-ai/kaji/packages/daemon/system/control"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )

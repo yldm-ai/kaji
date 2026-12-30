@@ -109,12 +109,13 @@ func (ix *idIndex) findWorkspace(list []protocol.Workspace, id string) int {
 	return -1
 }
 
-// timelineStreamMeta tracks streaming mutations applied via applyStreamEvent so derived memos (like DiffReview.Turns, Prompts, and composer todos) can skip full-slice rescans on unrelated text tokens while still recomputing on any direct Signal.Set or relevant mutation. UI goroutine only.
+// timelineStreamMeta tracks streaming mutations applied via applyStreamEvent so derived memos (like DiffReview.Turns, Prompts, composer todos, and TurnPages) can skip full-slice rescans on unrelated text tokens while still recomputing on any direct Signal.Set or relevant mutation. UI goroutine only.
 type timelineStreamMeta struct {
 	applySeq      uint64
 	checkpointSeq uint64
 	promptSeq     uint64
 	todoSeq       uint64
+	pageSeq       uint64
 	slicePtr      *protocol.TimelineRow
 	sliceLen      int
 }
@@ -132,6 +133,15 @@ func rowAffectsPrompts(r *protocol.TimelineRow) bool {
 
 func rowAffectsTodos(r *protocol.TimelineRow) bool {
 	return r != nil && r.Item.Type == protocol.TimelineTodo
+}
+
+func rowAffectsPages(r *protocol.TimelineRow) bool {
+	if r == nil || r.Item.Type != protocol.TimelineToolCall || r.Item.Detail == nil {
+		return false
+	}
+	return r.Item.Detail.Type == protocol.ToolDetailFetch ||
+		strings.HasSuffix(r.Item.ToolName, "browser_navigate") ||
+		strings.HasSuffix(r.Item.ToolName, "browser_new_tab")
 }
 
 // idxSpan stores head and tail indices of a flat intrusive linked list in a single map value (halving map allocations and hash lookups).

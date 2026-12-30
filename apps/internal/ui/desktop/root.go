@@ -9,8 +9,9 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater"
-	"github.com/yldm-ai/kaji/apps/internal/appicon"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/system/appicon"
 	"github.com/yldm-ai/kaji/apps/internal/ui/approot"
 	deskworkspace "github.com/yldm-ai/kaji/apps/internal/ui/desktop/workspace"
 	"github.com/yldm-ai/kaji/apps/internal/ui/modals"
@@ -20,7 +21,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // RootWithOptions builds the adapted root of a client for both its executable and UI tests.

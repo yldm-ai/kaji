@@ -106,12 +106,20 @@ func (c *controlCenter) askedMoreLocked(h *controlHost, last protocol.ControlSes
 }
 
 // waitingSince is since when s waits for an answer, also when it came to a stop and the webhook was told so.
-func (h *controlHost) waitingSince(s protocol.ControlSession) *time.Time {
-	if at := s.WaitingSince(); at != nil {
-		return at
+func (h *controlHost) waitingSince(s protocol.ControlSession) (time.Time, bool) {
+	switch s.State {
+	case protocol.HookStateNeedsInput:
+		if s.NeedsInputSince != nil {
+			return *s.NeedsInputSince, true
+		}
+	case protocol.HookStateRunning, protocol.HookStateWaiting:
+		if s.Progress != nil && len(s.Progress.Needs) > 0 {
+			return s.Progress.Needs[0].Since, true
+		}
+	case protocol.HookStateWaitingInput:
+		if w, ok := h.told[s.ID]; ok && w.State == s.State {
+			return w.Since, true
+		}
 	}
-	if w, ok := h.told[s.ID]; ok && s.State == protocol.HookStateWaitingInput && w.State == s.State {
-		return &w.Since
-	}
-	return nil
+	return time.Time{}, false
 }

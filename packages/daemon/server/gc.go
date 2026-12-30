@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
-	"github.com/yldm-ai/kaji/packages/daemon/resources"
-	"github.com/yldm-ai/kaji/packages/daemon/worktree"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/worktree"
+	"github.com/yldm-ai/kaji/packages/daemon/system/resources"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -33,6 +33,8 @@ const (
 	// gcCapTick is how often a pause between builds is looked for in which a cache can be cut down to its limit, and gcCapInterval spaces the times that this is done, as it reads the whole cache.
 	gcCapTick     = 5 * time.Second
 	gcCapInterval = time.Minute
+	// gcCapBuildingInterval replaces it while a build runs, when only the entries older than gc.CacheGrace can go.
+	gcCapBuildingInterval = 5 * time.Minute
 )
 
 var errGCRunning = errors.New("a garbage collection is already in progress")

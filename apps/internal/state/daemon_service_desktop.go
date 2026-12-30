@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm-ai/kaji/apps/internal/localdaemon"
+	"github.com/yldm-ai/kaji/apps/internal/system/localdaemon"
 )
 
 // DaemonServiceStatus describes the user service that can run the local daemon (Cindy apps/host plist and systemd unit).

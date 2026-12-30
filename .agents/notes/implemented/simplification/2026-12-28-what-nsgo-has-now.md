@@ -23,10 +23,10 @@ Kaji carried code of its own for things NSGo could not do when that code was wri
 ## Consequences
 
 - Pressing Escape in a terminal whose program has ended goes to the app, as it does outside a terminal.
-- These stay until NSGo has more: the line of one point at the top of the control page (`Scroll.AnchorContent` follows its first view even while it rests at the top, nsgo#6858), the download of a daemon with its progress in `packages/daemon/backendrelease`, and the measured heights of a diff, which are tuned for long files.
+- These stay until NSGo has more: the line of one point at the top of the control page (`Scroll.AnchorContent` follows its first view even while it rests at the top, nsgo#6858), the download of a daemon with its progress in `packages/daemon/release/backendrelease`, and the measured heights of a diff, which are tuned for long files.
 
 ## Verification
 
 - `TestGlobalKeysLeaveTheFocusedTerminalItsKeys` in `apps/internal/ui/shortcuts` presses Control+D, Control+J, Control+W and Escape in a focused terminal, also after the app's keys were bound again.
-- `TestTabletWithAKeyboardLearnsTheNewKeys` in `apps/companion/internal/mobile` covers a tablet with and without a keyboard.
+- `TestTabletWithAKeyboardLearnsTheNewKeys` in `apps/internal/ui/phone/shell` covers a tablet with and without a keyboard.
 - `TestKajiComposerSubmenuSurvivesProviderRefresh` keeps the submenus open while the list of agents is refreshed, and the scenario of the terminal dock presses Alt+F12 inside the terminal.

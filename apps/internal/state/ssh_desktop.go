@@ -5,9 +5,9 @@ package state
 import (
 	"context"
 
-	"github.com/yldm-ai/kaji/apps/internal/localdaemon"
-	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
+	"github.com/yldm-ai/kaji/apps/internal/system/localdaemon"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 

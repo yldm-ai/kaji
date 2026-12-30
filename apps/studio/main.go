@@ -9,10 +9,10 @@ import (
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
-	"github.com/yldm-ai/kaji/apps/internal/applog"
+	_ "github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/internal/uiserver"
-	_ "github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/system/applog"
+	"github.com/yldm-ai/kaji/apps/internal/system/uiserver"
 	"github.com/yldm-ai/kaji/apps/studio/internal/shell"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )

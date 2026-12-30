@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
-	"github.com/yldm-ai/kaji/packages/daemon/proxyenv"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/proxyenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

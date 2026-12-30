@@ -6,22 +6,53 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/apps/internal/chatview"
+	"github.com/yldm-ai/kaji/apps/internal/content/chatview"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // NewTurnPages follows the web pages a session opened in the turn that its reply item ended.
 func NewTurnPages(cx *core.Scope, app *state.AppState, sessionID func() string, item func() protocol.TimelineRow) func() []string {
+	var (
+		cachedSession string
+		cachedSeq     int64
+		cachedApply   uint64
+		cachedPageSeq uint64
+		cachedPages   []string
+		hasCached     bool
+	)
 	return core.NewMemoFunc(cx, func() []string {
 		row := item()
 		if row.Item.TurnDurationMs == 0 {
+			hasCached = false
+			cachedPages = nil
 			return nil
 		}
-		return chatview.TurnPages(app.TimelineSignal(sessionID()).Get(), row.Sequence)
+		id := sessionID()
+		rows := app.TimelineSignal(id).Get()
+		// O(1) fast path for streaming tail updates via applyStreamEvent that do not affect web-page tool calls.
+		if hasCached && id == cachedSession && row.Sequence == cachedSeq {
+			if applySeq, pageSeq, ok := app.TimelinePageCounter(id, rows); ok && applySeq != cachedApply && pageSeq == cachedPageSeq {
+				cachedApply = applySeq
+				return cachedPages
+			}
+		}
+		pages := chatview.TurnPages(rows, row.Sequence)
+		cachedSession = id
+		cachedSeq = row.Sequence
+		cachedPages = pages
+		hasCached = true
+		if applySeq, pageSeq, ok := app.TimelinePageCounter(id, rows); ok {
+			cachedApply = applySeq
+			cachedPageSeq = pageSeq
+		} else {
+			cachedApply = 0
+			cachedPageSeq = 0
+		}
+		return pages
 	}, slices.Equal[[]string]).Get
 }
 

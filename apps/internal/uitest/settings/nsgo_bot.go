@@ -11,7 +11,7 @@ import (
 
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
-	"github.com/yldm-ai/kaji/packages/daemon/providers/nsgobottest"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/providers/nsgobottest"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

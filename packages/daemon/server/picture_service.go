@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/yldm-ai/kaji/packages/daemon/picturemaker"
+	"github.com/yldm-ai/kaji/packages/daemon/media/picturemaker"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

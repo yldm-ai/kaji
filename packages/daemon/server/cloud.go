@@ -8,15 +8,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/cloud"
-	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
-	"github.com/yldm-ai/kaji/packages/daemon/rollout"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/cloud"
+	"github.com/yldm-ai/kaji/packages/daemon/release/rollout"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/gitremote"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
@@ -28,6 +29,7 @@ type CloudOptions struct {
 	Install     func(ctx context.Context, t sshtunnel.Target, progress func(string)) error
 	Run         func(ctx context.Context, t sshtunnel.Target, script string) (string, error)
 	Tokens      cloud.Tokens
+	Fetch       func(ctx context.Context, t sshtunnel.Target, path string, w io.Writer) error
 	DeployKeys  cloud.DeployKeys
 	// GitHubTokens may be nil: then nodes get none.
 	GitHubTokens cloud.GitHubTokens
@@ -38,9 +40,9 @@ type CloudOptions struct {
 // startCloud takes up the cloud nodes of this daemon.
 func (d *Daemon) startCloud() error {
 	o := cloud.Options{
-		Store: d.store, Secrets: d.secrets, Hosts: cloudHosts{d}, Dir: filepath.Join(d.cfgMgr.HomeDir(), "cloud"), Logger: d.logger(),
+		Store: d.store, Secrets: d.secrets, Hosts: cloudHosts{d}, Dir: filepath.Join(d.cfgMgr.HomeDir(), "cloud"), SalvageDir: filepath.Join(d.cfgMgr.HomeDir(), "cloud-salvage"), Logger: d.logger(),
 		Tokens: cloud.NewEveryAPI(), DeployKeys: cloud.NewGitHub(), GitHubTokens: cloud.GitHubApp{}, GitIdentity: cloud.GitIdentity, Ledger: d.nodeCreds, Project: d.cloudProject, Pool: d.cloudPool,
-		Open: cloud.Open, Installable: d.cloudInstallable, Install: d.cloudInstall, Run: sshtunnel.Run,
+		Open: cloud.Open, Installable: d.cloudInstallable, Install: d.cloudInstall, Run: sshtunnel.Run, Fetch: sshtunnel.ReadFile,
 		Config:       func() map[string]protocol.CloudProviderConfig { return d.cfgMgr.Config().Cloud },
 		OnChange:     func() { d.broadcastSessionEvent(protocol.MsgCloudNodesChanged, struct{}{}) },
 		OnEvent:      d.hostEvents.cloudEvent,
@@ -49,7 +51,7 @@ func (d *Daemon) startCloud() error {
 	}
 	if t := d.opts.Cloud; t != nil {
 		// Without tokens and keys of its own a test gets none: the real ones would be created in the account of whoever runs it.
-		o.Open, o.Installable, o.Install, o.Run, o.Tokens, o.DeployKeys = t.Open, t.Installable, t.Install, t.Run, t.Tokens, t.DeployKeys
+		o.Open, o.Installable, o.Install, o.Run, o.Fetch, o.Tokens, o.DeployKeys = t.Open, t.Installable, t.Install, t.Run, t.Fetch, t.Tokens, t.DeployKeys
 		o.GitHubTokens, o.GitIdentity = t.GitHubTokens, nil
 	}
 	d.cloud = cloud.NewManager(o)
@@ -198,6 +200,8 @@ func (d *Daemon) handleCloudRPC(ctx context.Context, client *wsClient, sm protoc
 		serve(protocol.MsgCloudDestroyResp, &req, func() (any, error) { return nil, d.cloud.Destroy(ctx, req) })
 	case protocol.MsgCloudActivityReq:
 		serve(protocol.MsgCloudActivityResp, nil, func() (any, error) { return d.cloudActivity(ctx) })
+	case protocol.MsgCloudSalvageReq:
+		serve(protocol.MsgCloudSalvageResp, nil, func() (any, error) { return d.cloudSalvage(ctx) })
 	default:
 		return false
 	}
@@ -245,7 +249,10 @@ func (d *Daemon) cloudActivity(ctx context.Context) (protocol.CloudActivity, err
 	if len(a.Working) > 0 {
 		return a, nil
 	}
-	a.Unsaved, err = d.unsavedWork(ctx)
+	places, err := d.unsavedPlaces(ctx)
+	for _, p := range places {
+		a.Unsaved = append(a.Unsaved, p.what)
+	}
 	return a, err
 }
 
@@ -292,8 +299,8 @@ func realPath(path string) string {
 	return filepath.Clean(path)
 }
 
-// unsavedWork lists the checkouts of all projects and workspaces, the worktrees that agents made themselves included, whose content exists nowhere else. The home folder is no project, even when a session ran in it: only the repositories in it count, not its loose files and the folders of tools.
-func (d *Daemon) unsavedWork(ctx context.Context) ([]string, error) {
+// unsavedPlaces lists the checkouts of all projects and workspaces, the worktrees that agents made themselves included, whose content exists nowhere else. The home folder is no project, even when a session ran in it: only the repositories in it count, not its loose files and the folders of tools.
+func (d *Daemon) unsavedPlaces(ctx context.Context) ([]unsavedPlace, error) {
 	projects, err := d.store.ListProjects()
 	if err != nil {
 		return nil, err
@@ -302,7 +309,7 @@ func (d *Daemon) unsavedWork(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []string
+	var out []unsavedPlace
 	seen := map[string]bool{}
 	home, _ := os.UserHomeDir()
 	home = realPath(home)
@@ -327,15 +334,21 @@ func (d *Daemon) unsavedWork(ctx context.Context) ([]string, error) {
 			if rel, err := filepath.Rel(home, real); err == nil && toolDirs[strings.Split(rel, string(filepath.Separator))[0]] {
 				return
 			}
-			out = append(out, "files in "+dir+", which is not a Git repository")
+			out = append(out, unsavedPlace{what: "files in " + dir + ", which is not a Git repository", dir: dir})
 			return
 		}
 		trees, err := d.git.ListWorktrees(ctx, dir)
 		if err != nil || len(trees) == 0 {
-			out = append(out, "unknown changes in "+dir)
+			out = append(out, unsavedPlace{what: "unknown changes in " + dir, dir: dir})
 			return
 		}
 		// Git lists the main checkout first.
+		var paths []string
+		for _, tree := range trees {
+			if _, err := os.Stat(tree.Path); err == nil || tree == trees[0] {
+				paths = append(paths, tree.Path)
+			}
+		}
 		for _, tree := range trees {
 			if tree != trees[0] && seen[tree.Path] {
 				continue
@@ -349,7 +362,7 @@ func (d *Daemon) unsavedWork(ctx context.Context) ([]string, error) {
 				work = []string{"unknown changes"}
 			}
 			for _, w := range work {
-				out = append(out, w+" in "+tree.Path)
+				out = append(out, unsavedPlace{what: w + " in " + tree.Path, dir: tree.Path, trees: paths})
 			}
 		}
 	}

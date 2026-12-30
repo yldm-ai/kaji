@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm-ai/kaji/apps/internal/studioapp"
+	"github.com/yldm-ai/kaji/apps/internal/system/studioapp"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
 )
@@ -39,7 +39,7 @@ func TestStudioProject(t *testing.T) {
 		t.Fatalf("Desktop opens %q but Studio handles %v", studioapp.URL, cfg.Schemes)
 	}
 	// Kaji and Studio share the catalogs. A message appName there would name both of them alike in Finder, the Dock and the menus of Linux.
-	catalogs, err := filepath.Glob("../locales/*.yaml")
+	catalogs, err := filepath.Glob("../internal/locales/*.yaml")
 	if err != nil || len(catalogs) < 3 {
 		t.Fatalf("no catalogs: %v", err)
 	}

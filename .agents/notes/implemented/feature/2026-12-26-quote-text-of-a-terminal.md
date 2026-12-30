@@ -25,4 +25,4 @@ Asking about an error in a terminal meant copying it and pasting it into the mes
 
 ## Verification
 
-`file_quotes_test.go` in `internal/state` covers the attachment and an older daemon, and `context_attachments_test.go` in `packages/daemon/providers` the prompt. `TestKajiTerminalQuotes` quotes in the app.
+`file_quotes_test.go` in `internal/state` covers the attachment and an older daemon, and `context_attachments_test.go` in `packages/daemon/agents/providers` the prompt. `TestKajiTerminalQuotes` quotes in the app.

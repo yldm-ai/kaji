@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/files"
-	"github.com/yldm-ai/kaji/packages/daemon/worktree"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/worktree"
+	"github.com/yldm-ai/kaji/packages/daemon/workspace/files"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

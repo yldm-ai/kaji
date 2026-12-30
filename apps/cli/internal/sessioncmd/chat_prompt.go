@@ -144,7 +144,7 @@ func (c *chat) questionPrompt(q protocol.SessionQuestionRequest) *chatPrompt {
 	}
 	if q.Kind == planQuestion {
 		// A plan is as long as it needs to be, so it goes where the terminal scrolls.
-		c.print(c.styles.title.Render(chatText(cmp.Or(q.Title, "Plan"))) + "\n" + c.markdown.render(q.PlanText))
+		c.print(c.styles.title.Render(chatText(cmp.Or(q.Title, "Plan"))) + "\n" + c.ensureMarkdown().render(q.PlanText))
 		out.title, out.own = "Go on with this plan?", true
 		out.choices = []chatChoice{
 			{label: "Approve", answer: func() tea.Cmd { return send(protocol.QuestionAnswerRequest{Approved: true}) }},

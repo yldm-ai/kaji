@@ -19,7 +19,7 @@ A permitted person can approve in a chat what a session asks for (see `../featur
 
 ## Decision
 
-- What is not understood completely is left to Kaji. `SessionPermissionRequest.Whole` is set only by a provider that knows this kind of request in full, and a chat decides nothing without it. `packages/daemon/providers/whole_call.go` lists the calls with every field that they can have: the command, edit, write, read, fetch and search of Claude Code, the command of Kaji's own agent and of Codex, and the shell of an ACP agent. A command of Muse counts when its words have no spaces. The agent must also be able to allow it once. A new tool, a new field, the tools of servers and of Kaji itself, changes of files by Codex and ACP agents, and leaving plan mode wait in Kaji.
+- What is not understood completely is left to Kaji. `SessionPermissionRequest.Whole` is set only by a provider that knows this kind of request in full, and a chat decides nothing without it. `packages/daemon/agents/providers/whole_call.go` lists the calls with every field that they can have: the command, edit, write, read, fetch and search of Claude Code, the command of Kaji's own agent and of Codex, and the shell of an ACP agent. A command of Muse counts when its words have no spaces. The agent must also be able to allow it once. A new tool, a new field, the tools of servers and of Kaji itself, changes of files by Codex and ACP agents, and leaving plan mode wait in Kaji.
 - The same holds for letters. A chat shows ASCII, Latin, Chinese, Japanese and Korean letters, common punctuation and pictures. A permission with a Cyrillic or Greek letter waits in Kaji, because many look like Latin ones; a question may have them in words of their own. More than three line breaks or 40 spaces in a row, and what Feishu would format in a plain message, are left to Kaji too.
 - Only the command itself is not shown twice, and only the description of a command is left out. The name of the tool is short and plain, and stands in code marks where the service shows Markdown.
 - Questions are checked as a whole before the first one is shown, stand in a block of code, and each passes the masking of secrets.
@@ -39,5 +39,5 @@ A permitted person can approve in a chat what a session asks for (see `../featur
 
 ## Verification
 
-- The tests in `packages/daemon/bots/chat_approvals_test.go` and `packages/daemon/session/one_answer_test.go` fail with the code before. `whole_call_test.go`, `acp_permission_test.go`, `codex_events_test.go` and `muse_test.go` in `packages/daemon/providers` say which requests a chat may decide.
+- The tests in `packages/daemon/automation/bots/chat_approvals_test.go` and `packages/daemon/agents/session/one_answer_test.go` fail with the code before. `whole_call_test.go`, `acp_permission_test.go`, `codex_events_test.go` and `muse_test.go` in `packages/daemon/agents/providers` say which requests a chat may decide.
 - No account of a chat service was used.

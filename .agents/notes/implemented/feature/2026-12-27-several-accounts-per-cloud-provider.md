@@ -38,4 +38,4 @@ A user can have several accounts at one provider, each with credits of its own, 
 
 ## Verification
 
-`accounts_test.go` in `packages/daemon/cloud` covers separate credentials, regions and budgets, an account that leaves the configuration, the spread over accounts, an account that fails, and one that reaches its budget. `TestGCPStopsAndStarts` runs the new calls against a fake API. `cloud_pool_test.go` and `cloud_config_test.go` in `packages/protocol` cover the settings, and `TestCLICloudAccounts` in `apps/cli` the commands. Nothing was run at a real cloud.
+`accounts_test.go` in `packages/daemon/fleet/cloud` covers separate credentials, regions and budgets, an account that leaves the configuration, the spread over accounts, an account that fails, and one that reaches its budget. `TestGCPStopsAndStarts` runs the new calls against a fake API. `cloud_pool_test.go` and `cloud_config_test.go` in `packages/protocol` cover the settings, and `TestCLICloudAccounts` in `apps/cli` the commands. Nothing was run at a real cloud.

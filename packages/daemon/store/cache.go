@@ -2574,6 +2574,17 @@ func (c *storeCache) getWorkflowList() ([]protocol.WorkflowSpec, [][]byte, bool,
 	}
 	out := make([]protocol.WorkflowSpec, n)
 	var rawByIdx [][]byte
+	totalSteps := 0
+	for i := range c.workflowList {
+		if !c.workflowList[i].hasRaw {
+			totalSteps += len(c.workflowList[i].wf.Steps)
+		}
+	}
+	var stepSlab []protocol.WorkflowStep
+	if totalSteps > 0 {
+		stepSlab = make([]protocol.WorkflowStep, totalSteps)
+	}
+	stepOff := 0
 	for i := range c.workflowList {
 		if c.workflowList[i].hasRaw {
 			if rawByIdx == nil {
@@ -2581,7 +2592,45 @@ func (c *storeCache) getWorkflowList() ([]protocol.WorkflowSpec, [][]byte, bool,
 			}
 			rawByIdx[i] = c.workflowList[i].raw
 		} else {
-			out[i] = cloneLinearWorkflow(c.workflowList[i].wf)
+			wf := c.workflowList[i].wf
+			if wf.Variables != nil {
+				wf.Variables = maps.Clone(wf.Variables)
+			}
+			if wf.Values != nil {
+				wf.Values = maps.Clone(wf.Values)
+			}
+			if wf.Steps != nil {
+				if len(wf.Steps) == 0 {
+					wf.Steps = []protocol.WorkflowStep{}
+				} else {
+					dst := stepSlab[stepOff : stepOff+len(wf.Steps) : stepOff+len(wf.Steps)]
+					stepOff += len(wf.Steps)
+					copy(dst, wf.Steps)
+					for j := range dst {
+						st := &dst[j]
+						if st.Choices != nil {
+							st.Choices = slices.Clone(st.Choices)
+						}
+						if st.Then != nil {
+							st.Then = cloneWorkflowSteps(st.Then)
+						}
+						if st.Else != nil {
+							st.Else = cloneWorkflowSteps(st.Else)
+						}
+						if st.Branches != nil {
+							st.Branches = cloneWorkflowSteps(st.Branches)
+						}
+						if st.Env != nil {
+							st.Env = maps.Clone(st.Env)
+						}
+						if st.Outputs != nil {
+							st.Outputs = slices.Clone(st.Outputs)
+						}
+					}
+					wf.Steps = dst
+				}
+			}
+			out[i] = wf
 		}
 	}
 	c.mu.RUnlock()
@@ -2634,7 +2683,11 @@ func cloneBoardCard(c protocol.BoardCard) protocol.BoardCard {
 		c.FinishedAt = cloneTimePtr(c.FinishedAt)
 	}
 	if c.Issue != nil {
-		c.Issue = new(*c.Issue)
+		iss := *c.Issue
+		if iss.ClosingSince != nil {
+			iss.ClosingSince = cloneTimePtr(iss.ClosingSince)
+		}
+		c.Issue = &iss
 	}
 	return c
 }
@@ -2644,8 +2697,69 @@ func cloneBoardCards(src []protocol.BoardCard) []protocol.BoardCard {
 		return nil
 	}
 	out := make([]protocol.BoardCard, len(src))
-	for i := range src {
-		out[i] = cloneBoardCard(src[i])
+	copy(out, src)
+	var nTimes, nIssues, nAtts int
+	for i := range out {
+		c := &out[i]
+		if c.StartedAt != nil {
+			nTimes++
+		}
+		if c.FinishedAt != nil {
+			nTimes++
+		}
+		if c.Issue != nil {
+			nIssues++
+			if c.Issue.ClosingSince != nil {
+				nTimes++
+			}
+		}
+		nAtts += len(c.Attachments)
+	}
+	var timeSlab []time.Time
+	if nTimes > 0 {
+		timeSlab = make([]time.Time, nTimes)
+	}
+	var issueSlab []protocol.BoardCardIssue
+	if nIssues > 0 {
+		issueSlab = make([]protocol.BoardCardIssue, nIssues)
+	}
+	var attSlab []protocol.SessionAttachment
+	if nAtts > 0 {
+		attSlab = make([]protocol.SessionAttachment, nAtts)
+	}
+	ti, ii, ai := 0, 0, 0
+	for i := range out {
+		c := &out[i]
+		if c.Attachments != nil {
+			if len(c.Attachments) == 0 {
+				c.Attachments = []protocol.SessionAttachment{}
+			} else {
+				dst := attSlab[ai : ai+len(c.Attachments) : ai+len(c.Attachments)]
+				copy(dst, c.Attachments)
+				c.Attachments = dst
+				ai += len(c.Attachments)
+			}
+		}
+		if c.StartedAt != nil {
+			timeSlab[ti] = *c.StartedAt
+			c.StartedAt = &timeSlab[ti]
+			ti++
+		}
+		if c.FinishedAt != nil {
+			timeSlab[ti] = *c.FinishedAt
+			c.FinishedAt = &timeSlab[ti]
+			ti++
+		}
+		if c.Issue != nil {
+			issueSlab[ii] = *c.Issue
+			if issueSlab[ii].ClosingSince != nil {
+				timeSlab[ti] = *issueSlab[ii].ClosingSince
+				issueSlab[ii].ClosingSince = &timeSlab[ti]
+				ti++
+			}
+			c.Issue = &issueSlab[ii]
+			ii++
+		}
 	}
 	return out
 }
@@ -4322,8 +4436,63 @@ func cloneSavedPrompts(src []protocol.SavedPrompt) []protocol.SavedPrompt {
 		return nil
 	}
 	out := make([]protocol.SavedPrompt, len(src))
-	for i := range src {
-		out[i] = cloneSavedPrompt(src[i])
+	copy(out, src)
+	var nFields, nOpts, nShadows int
+	for i := range out {
+		p := &out[i]
+		nFields += len(p.Fields)
+		nShadows += len(p.Shadows)
+		for j := range p.Fields {
+			nOpts += len(p.Fields[j].Options)
+		}
+	}
+	var fieldSlab []protocol.PromptField
+	if nFields > 0 {
+		fieldSlab = make([]protocol.PromptField, nFields)
+	}
+	var optSlab []string
+	if nOpts > 0 {
+		optSlab = make([]string, nOpts)
+	}
+	var shadowSlab []protocol.PromptScope
+	if nShadows > 0 {
+		shadowSlab = make([]protocol.PromptScope, nShadows)
+	}
+	fi, oi, si := 0, 0, 0
+	for i := range out {
+		p := &out[i]
+		if p.Fields != nil {
+			if len(p.Fields) == 0 {
+				p.Fields = []protocol.PromptField{}
+			} else {
+				dst := fieldSlab[fi : fi+len(p.Fields) : fi+len(p.Fields)]
+				fi += len(p.Fields)
+				copy(dst, p.Fields)
+				for j := range dst {
+					if dst[j].Options != nil {
+						if len(dst[j].Options) == 0 {
+							dst[j].Options = []string{}
+						} else {
+							opts := optSlab[oi : oi+len(dst[j].Options) : oi+len(dst[j].Options)]
+							copy(opts, dst[j].Options)
+							dst[j].Options = opts
+							oi += len(opts)
+						}
+					}
+				}
+				p.Fields = dst
+			}
+		}
+		if p.Shadows != nil {
+			if len(p.Shadows) == 0 {
+				p.Shadows = []protocol.PromptScope{}
+			} else {
+				sh := shadowSlab[si : si+len(p.Shadows) : si+len(p.Shadows)]
+				copy(sh, p.Shadows)
+				p.Shadows = sh
+				si += len(sh)
+			}
+		}
 	}
 	return out
 }
@@ -4641,6 +4810,20 @@ func (c *storeCache) getFleetMembers() (map[string]protocol.FleetMember, bool, u
 		}
 		c.mu.RUnlock()
 		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+// getFleetMembersReadOnly returns the cached immutable map directly without cloning.
+// Callers must never mutate the returned map.
+func (c *storeCache) getFleetMembersReadOnly() (map[string]protocol.FleetMember, bool, uint64) {
+	c.mu.RLock()
+	gen := c.fleetMembersGen
+	if c.fleetMembersValid {
+		m := c.fleetMembers
+		c.mu.RUnlock()
+		return m, true, gen
 	}
 	c.mu.RUnlock()
 	return nil, false, gen

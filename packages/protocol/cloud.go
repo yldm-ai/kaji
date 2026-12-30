@@ -22,6 +22,9 @@ const (
 	// MsgCloudActivityReq asks the daemon on a node whether it still works on something or holds work that exists nowhere else.
 	MsgCloudActivityReq  = "cloud.activity.get.request"
 	MsgCloudActivityResp = "cloud.activity.get.response"
+	// MsgCloudSalvageReq makes the daemon on a node pack its unsaved work into a file, which the node's owner copies before it destroys the machine.
+	MsgCloudSalvageReq  = "cloud.salvage.create.request"
+	MsgCloudSalvageResp = "cloud.salvage.create.response"
 	// MsgCloudNodesChanged tells clients to read the status again.
 	MsgCloudNodesChanged = "cloud.nodes.changed"
 )
@@ -40,6 +43,9 @@ const (
 	// CloudNodeFailed is a node that did not come up. Its machine is already destroyed; the record keeps the reason until it is dismissed with a destroy request.
 	CloudNodeFailed CloudNodePhase = "failed"
 )
+
+// MaxCloudSalvageBytes bounds the packed unsaved work of a node.
+const MaxCloudSalvageBytes = 8 << 30
 
 // CloudIdleNever as IdleMinutes keeps a node until someone destroys it.
 const CloudIdleNever = -1
@@ -220,4 +226,11 @@ type CloudActivity struct {
 	Unsaved []string `json:"unsaved,omitempty"`
 	// QuietSeconds is how long ago a session last changed, by the node's own clock.
 	QuietSeconds int64 `json:"quietSeconds"`
+}
+
+// CloudSalvage is a node's answer to MsgCloudSalvageReq: a gzipped tar archive on the node with all of its unsaved work.
+type CloudSalvage struct {
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
 }

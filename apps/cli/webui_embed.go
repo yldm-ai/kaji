@@ -7,7 +7,7 @@ import (
 	"io/fs"
 )
 
-// webuiAssets is the NSGo web build copied into apps/cli/webui before building with -tags webui (see docker/Dockerfile).
+// webuiAssets is the NSGo web build copied into apps/cli/webui before building with -tags webui (see deploy/docker/Dockerfile).
 //
 //go:embed all:webui
 var webuiAssets embed.FS

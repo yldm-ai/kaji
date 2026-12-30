@@ -57,7 +57,7 @@ func BenchmarkCutToolOutput_128KB(b *testing.B) {
 func BenchmarkGlanceablePermission(b *testing.B) {
 	safeSnap := SessionSnapshot{
 		PendingPermissions: []SessionPermissionRequest{
-			{ID: "p-1", ToolName: "Bash", Command: "go test -v ./packages/daemon/session/..."},
+			{ID: "p-1", ToolName: "Bash", Command: "go test -v ./packages/daemon/agents/session/..."},
 		},
 	}
 	riskySnap := SessionSnapshot{

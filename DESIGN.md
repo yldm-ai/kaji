@@ -4,9 +4,9 @@ name: Kaji phone client
 description: "A message app whose contacts work for you. Warm near-black or cream ground, surfaces lifted by colour instead of shadow, bars and controls on glass over them, an ink for the action that moves work forward, and orange for one thing only: this waits for you. People are round portraits, agents are square tiles."
 ---
 
-# Kaji phone client
+# Kaji on phones
 
-The design system of the phone's app (`apps/companion`). Its parts are in `apps/companion/internal/phone` and its colours in `apps/internal/ui/theme/phone.go`; a page uses them and never its own sizes, colours or type styles. The desktop layout and its scene keep the theme they have.
+The design system of the apps for phones and tablets, of which `apps/companion` is the first. Its parts are in `apps/internal/ui/phone` and its colours in `apps/internal/ui/phone/palette/theme.go`; a page uses them and never its own sizes, colours or type styles. The desktop layout and its scene keep the theme they have.
 
 The language follows a customer-messaging inbox: warm ground, charcoal ink, one orange. No logo, name, copy or typeface of another product is used; text is in the system font.
 

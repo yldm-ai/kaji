@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/schedule"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/schedule"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )

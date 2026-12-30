@@ -263,18 +263,21 @@ func ParseHostTaints(list string) (taints []string, err error) {
 const (
 	PlacementOff = "off" // PlacementConfig.Disabled
 	// PlacementControlOnly is a host with HostRoleControl.
-	PlacementControlOnly = "control_only"
-	PlacementDraining    = "draining" // the daemon is about to be replaced
-	PlacementSessions    = "sessions"
-	PlacementCPU         = "cpu"
-	PlacementMemory      = "memory"
-	PlacementDisk        = "disk"
-	PlacementNoSlot      = "no_slot" // below every cap, but one more session does not fit
-	PlacementOffline     = "offline"
-	PlacementOutdated    = "outdated" // the daemon predates placement
-	PlacementNoAnswer    = "no_answer"
-	PlacementNoAgents    = "no_agents" // no provider is ready
-	PlacementNoGit       = "no_git"    // without git the host can neither clone a project nor make a worktree
+	PlacementControlOnly  = "control_only"
+	PlacementDraining     = "draining" // the daemon is about to be replaced
+	PlacementSessions     = "sessions"
+	PlacementCPU          = "cpu"
+	PlacementMemory       = "memory"
+	PlacementDisk         = "disk"
+	PlacementNoSlot       = "no_slot" // below every cap, but one more session does not fit
+	PlacementOffline      = "offline"
+	PlacementOutdated     = "outdated" // the daemon predates placement
+	PlacementNoAnswer     = "no_answer"
+	PlacementNoAgents     = "no_agents"      // no provider is ready
+	PlacementNoGit        = "no_git"         // without git the host can neither clone a project nor make a worktree
+	PlacementNoRepoAccess = "no_repo_access" // the host cannot read the repository needed by the work
+	PlacementNoTools      = "no_tools"       // one or more tools required by the work are missing
+	PlacementNoKubeconfig = "no_kubeconfig"  // the work needs Kubernetes credentials the host does not have
 	// These depend on the work, so no host has them for all of it.
 	PlacementNoProject  = "no_project"
 	PlacementNoProvider = "no_provider"
@@ -342,6 +345,9 @@ type HostReserveRequest struct {
 	ChangeRequest int `json:"changeRequest,omitempty"`
 	// Provider is the provider the session needs, or empty.
 	Provider string `json:"provider,omitempty"`
+	// RequiredTools are executables the session will use on the host, such as kubectl.
+	RequiredTools     []string `json:"requiredTools,omitempty"`
+	RequireKubeconfig bool     `json:"requireKubeconfig,omitempty"`
 	HostRules
 }
 
@@ -358,6 +364,9 @@ type HostReserveResponse struct {
 type PlacementRequest struct {
 	// Provider is the provider the workspace is for, when the request has no InitialSession that names it.
 	Provider string `json:"provider,omitempty"`
+	// RequiredTools are executables the session will use on the host, such as kubectl.
+	RequiredTools     []string `json:"requiredTools,omitempty"`
+	RequireKubeconfig bool     `json:"requireKubeconfig,omitempty"`
 	HostRules
 }
 
@@ -483,6 +492,12 @@ func PlacementReasonText(reason string, load *HostLoad, rules HostRules) string 
 		return "its daemon is too old; update it"
 	case PlacementNoProject:
 		return "does not have the project"
+	case PlacementNoRepoAccess:
+		return "cannot access the repository needed by the work"
+	case PlacementNoTools:
+		return "is missing a tool required by the work"
+	case PlacementNoKubeconfig:
+		return "has no kubeconfig for the work"
 	case PlacementNoGit:
 		return "git is not installed, so it cannot get a project"
 	case PlacementNoProvider:

@@ -19,7 +19,7 @@ The filters of the phone's Control tab came from what needs the user: "Needs you
 - **The archive comes from the ledger** (`task.list` with the status `archived`), of the active daemon for all hosts it is linked to, and of each other host the app is connected to. It is read again a second after the number of live sessions changes, and when the list is pulled down. A host that does not answer keeps what it said last.
 - **`ControlState.Archive` is not part of `Rows`.** The readers of `Rows` (the tab's dot, contacts, the deck) mean work that goes on.
 - **A row of a host that is away keeps its last known status**, and says "Offline" beside the host.
-- **Each row says its status, its host and its session's ID**, a card of the deck too.
+- **Each row shows its host, time and session ID, and draws its status word only where nothing else on the row or filter already says it.** Running and done rows, unread failures, pending requests and deck cards omit the redundant status word (and running rows omit the generic "Working" fallback when no specific activity is known), while quiet states such as paused goals, read failures and archived rows keep their status word under Active, All and search. Assistive labels still announce every row's status, host and session ID.
 
 A row still is a conversation, as a workspace, an order or a bot is, and shows the session that is most urgent in it. Each archived session has a row of its own. [All sessions](2026-12-27-a-phone-lists-every-session.md) has a row for every session. Its categories come from `protocol.SessionHookState` too, and in the same way, so a session has the same status on both pages.
 
@@ -49,4 +49,4 @@ A row still is a conversation, as a workspace, an order or a bot is, and shows t
 
 The phone tests cover the Active default (running plus needs-input, its count and labels across locales), queued work, matching workspace IDs on different computers and opening an archived session before the live directory has seen it. The history test opens the file browser from that same workspace.
 
-`TestControlCountsAddUp` in `apps/internal/state` has a row of every kind and compares each number with the rows under its filter. `control_archive_test.go` there covers hosts, moved tasks and hosts that do not answer. `TestControlRowsSayTheirStatus` and `TestControlCountsStayWhileTheHostIsAway` in `apps/companion/internal/mobile/pages` read the filters and the rows on the page.
+`TestControlCountsAddUp` in `apps/internal/state` has a row of every kind and compares each number with the rows under its filter. `control_archive_test.go` there covers hosts, moved tasks and hosts that do not answer. `TestControlRowsSayTheirStatus` and `TestControlCountsStayWhileTheHostIsAway` in `apps/internal/ui/phone/pages` read the filters and the rows on the page.

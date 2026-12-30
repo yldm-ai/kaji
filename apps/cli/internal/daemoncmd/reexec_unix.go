@@ -4,10 +4,11 @@ package daemoncmd
 
 import (
 	"os"
-	"syscall"
+
+	"github.com/yldm-ai/kaji/packages/daemon/release/selfupdate"
 )
 
 // reexecDaemon replaces this process with a fresh copy of itself (same arguments, environment and log descriptors), keeping the PID a supervisor or the desktop app tracks.
 func reexecDaemon(exe string) error {
-	return syscall.Exec(exe, os.Args, os.Environ())
+	return selfupdate.Exec(exe, os.Args, os.Environ())
 }

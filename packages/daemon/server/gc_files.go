@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
-	"github.com/yldm-ai/kaji/packages/daemon/gc"
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/system/gc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -38,11 +38,13 @@ func (d *Daemon) gcBuilding(ctx context.Context) bool {
 
 // cacheWatch remembers when the build caches were last cut down to their limit (Daemon.capCaches).
 type cacheWatch struct {
-	// tried is when it was last begun, and settled when it last ended without a build at work.
+	// tried is when it was last begun in a pause, and settled when it last ended without a build at work.
 	tried, settled time.Time
+	// building is when it was last done while a build ran. It is apart from tried, so that it does not hold back the next pause.
+	building time.Time
 }
 
-// capCaches cuts the build caches down to their limit as soon as no build runs, if anything was added to them since the last time. It is asked every few seconds, so that it finds the short time between two builds of a busy host and also sees what a build added that nobody saw run.
+// capCaches cuts the build caches down to their limit if anything was added to them since they were last there: as soon as no build runs, and every gcCapBuildingInterval while one does, which keeps what a build may be reading. It is asked every few seconds, so that it finds the short time between two builds of a busy host and also sees what a build added that nobody saw run.
 func (d *Daemon) capCaches(ctx context.Context, w *cacheWatch, now time.Time) error {
 	if cfg := d.cfgMgr.Config().GC; !cfg.Auto || cfg.BuildCacheMaxGB <= 0 || now.Sub(w.tried) < gcCapInterval {
 		return nil
@@ -60,11 +62,19 @@ func (d *Daemon) capCaches(ctx context.Context, w *cacheWatch, now time.Time) er
 		d.gc.caches = caches
 		d.gc.mu.Unlock()
 	}
-	if !slices.ContainsFunc(caches, func(dir string) bool { return gc.CacheChangedSince(dir, w.settled) }) || d.gcBuilding(ctx) {
+	if !slices.ContainsFunc(caches, func(dir string) bool { return gc.CacheChangedSince(dir, w.settled) }) {
+		return nil
+	}
+	building := d.gcBuilding(ctx)
+	if building && now.Sub(w.building) < gcCapBuildingInterval {
 		return nil
 	}
 	if _, err := d.collectGarbage(ctx, protocol.GCTriggerUpkeep, false); err != nil {
 		return err
+	}
+	if building {
+		w.building = time.Now()
+		return nil
 	}
 	w.tried = time.Now()
 	// A build that started meanwhile kept what it may read, and adds more.

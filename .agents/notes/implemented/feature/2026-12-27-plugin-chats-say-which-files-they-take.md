@@ -27,5 +27,5 @@ The plugin of a chat service had to save every file before it told Kaji about th
 ## Verification required
 
 - `TestPluginChatFetchesFilesWhenTheyAreRead` and `TestPluginChatNamesTheFilesItTakes` in `packages/daemon/plugins`, with a real plugin process.
-- `TestPluginChatSaysWhyAFileStaysHere` in `packages/daemon/bots`.
+- `TestPluginChatSaysWhyAFileStaysHere` in `packages/daemon/automation/bots`.
 - No real chat service was used.

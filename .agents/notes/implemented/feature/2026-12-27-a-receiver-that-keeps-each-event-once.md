@@ -32,4 +32,4 @@ The [webhook of the control center](../bug-fix/2026-12-26-webhook-events-survive
 
 ## Verification
 
-`TestControlEventsReachTheReceiverOnce` in `packages/daemon/server` causes each event at its source, reads it from the file of a receiver, replays all of them after a restart of the receiver, restarts the daemon while the receiver is away, and checks that IDs are unique and that no number is missing. `receiver_test.go` in `packages/daemon/eventhooks` covers cut lines, a moved file, signatures and the numbers after a crash.
+`TestControlEventsReachTheReceiverOnce` in `packages/daemon/server` causes each event at its source, reads it from the file of a receiver, replays all of them after a restart of the receiver, restarts the daemon while the receiver is away, and checks that IDs are unique and that no number is missing. `receiver_test.go` in `packages/daemon/automation/eventhooks` covers cut lines, a moved file, signatures and the numbers after a crash.

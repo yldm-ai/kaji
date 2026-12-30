@@ -27,4 +27,4 @@ Asking about a part of a file, such as one step of a plan a session wrote, meant
 
 ## Verification
 
-`file_quotes_test.go` in `internal/state` covers the lines, the cases without them and an older daemon. `context_attachments_test.go` in `packages/daemon/providers` covers the prompt. `TestKajiFileQuotes` quotes from the document and the source in the app.
+`file_quotes_test.go` in `internal/state` covers the lines, the cases without them and an older daemon. `context_attachments_test.go` in `packages/daemon/agents/providers` covers the prompt. `TestKajiFileQuotes` quotes from the document and the source in the app.

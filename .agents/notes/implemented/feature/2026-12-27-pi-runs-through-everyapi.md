@@ -28,6 +28,6 @@ Small tasks should go to a cheap model such as DeepSeek through EveryAPI, and Pi
 
 ## Verification
 
-- `TestEveryAPIPiTurn` and `TestEveryAPIPiCatalogHasOnlyItsOwnModels` in `packages/daemon/providers` use a stand-in that refuses `--model` as the real CLI does.
+- `TestEveryAPIPiTurn` and `TestEveryAPIPiCatalogHasOnlyItsOwnModels` in `packages/daemon/agents/providers` use a stand-in that refuses `--model` as the real CLI does.
 - By hand on 2026-12-27 on macOS, with Pi 1.12.0 and EveryAPI CLI 3.46.3: a daemon of the built CLI ran a task that wrote a file with `deepseek-v4-flash`, and a second message in the same session was answered from the first. The gateway's log lists the requests under that model.
 - Not run: Windows and Linux.

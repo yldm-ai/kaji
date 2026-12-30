@@ -103,8 +103,29 @@ func PhoneBotCall(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("voice-call/phone-bar")
+	app.Press("id:call-bar-mic")
+	app.Settle()
+	if !sound.Muted() {
+		t.Fatal("the call bar did not mute the microphone")
+	}
+	app.Screenshot("voice-call/phone-bar-muted")
+	if bar, tab := app.Find("id:call-bar").WindowFrame(), app.Find("id:bot-tab-memory").WindowFrame(); bar.Origin.Y+bar.Size.Height > tab.Origin.Y {
+		t.Fatalf("call bar %+v covers the bot tabs at %+v", bar, tab)
+	}
+	app.Press("id:bot-tab-memory")
+	app.WaitFor("id:bot-memory-tab", 5*time.Second)
+	app.Press("id:bot-tab-home")
+	app.WaitFor("id:bot-chat-input", 5*time.Second)
 	app.Press("id:call-return")
 	app.WaitFor("id:call-page", 5*time.Second)
+	if !sound.Muted() {
+		t.Fatal("returning to the call unmuted the microphone")
+	}
+	app.Press("id:call-mic")
+	app.Settle()
+	if sound.Muted() {
+		t.Fatal("the full call did not unmute the microphone")
+	}
 
 	// 5. What the bot asks is answered in the call. The demo agent asks before it publishes.
 	app.WaitUntil(20*time.Second, func() bool { return fixture.SessionAttention(t, cl, home).Status == protocol.SessionStatusIdle })

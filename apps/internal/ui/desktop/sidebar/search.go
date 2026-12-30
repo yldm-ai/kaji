@@ -12,11 +12,11 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -447,7 +447,7 @@ func sessionShortcuts(cx *core.Scope, app *state.AppState, pins *core.Persisted[
 		grouped := core.NewMemoFunc(cx, func() [shortcutGroupCount][]shortcutSession {
 			return groupShortcutSessions(rows(), pinned.Get())
 		}, equalShortcutGroups)
-		group := func(slot int, key string, title func(*core.Scope) string, icon func() *core.SVG) core.Node {
+		group := func(slot int, key string, title func(*core.Scope) string) core.Node {
 			collapsed := func() bool { return app.Shell.SectionCollapsed("sessions:" + key) }
 			limit := core.NewSignal(cx, 3)
 			items := core.NewMemoFunc(cx, func() []shortcutSession {
@@ -462,15 +462,14 @@ func sessionShortcuts(cx *core.Scope, app *state.AppState, pins *core.Persisted[
 						Style:     core.Style{Direction: core.Row, Gap: 5, Height: core.Pt(25), AlignItems: core.AlignCenter, Padding: core.Symmetric(0, 7), CornerRadius: 6},
 						StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
 						Children: []core.Node{
-							theme.Icon(icon, 13, colors.Muted), theme.Textf(label, 11.5, ui.Semibold, colors.Muted),
-							theme.Textf(func() string { return strconv.Itoa(len(items.Get())) }, 11, ui.Medium, colors.Faint),
-							core.View{Style: core.Style{FlexGrow: 1}},
-							core.Icon{SVGFunc: func() *core.SVG {
+							theme.IconOf(func() *core.SVG {
 								if collapsed() {
 									return lucide.ChevronRight()
 								}
 								return lucide.ChevronDown()
-							}, Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)}, StyleFunc: theme.Colored(colors.Muted)},
+							}, 12, colors.Faint),
+							theme.Textf(label, 12, ui.Medium, colors.Muted),
+							theme.Textf(func() string { return strconv.Itoa(len(items.Get())) }, 11, ui.Medium, colors.Faint),
 						}},
 					core.Show{When: func() bool { return !collapsed() }, Then: func(cx *core.Scope) core.Node {
 						return core.Group{
@@ -491,10 +490,10 @@ func sessionShortcuts(cx *core.Scope, app *state.AppState, pins *core.Persisted[
 			}}
 		}
 		return core.Group{
-			group(shortcutGroupAttention, "attention", locales.SessionStatusAttention, lucide.Inbox),
-			group(shortcutGroupPinned, "pinned", locales.ShellPinned, lucide.Pin),
-			group(shortcutGroupRunning, "running", locales.SessionStatusRunning, lucide.Activity),
-			group(shortcutGroupRecent, "recent", locales.PaletteRecent, lucide.Clock3),
+			group(shortcutGroupAttention, "attention", locales.SessionStatusAttention),
+			group(shortcutGroupPinned, "pinned", locales.ShellPinned),
+			group(shortcutGroupRunning, "running", locales.SessionStatusRunning),
+			group(shortcutGroupRecent, "recent", locales.PaletteRecent),
 		}
 	}}
 }
@@ -557,16 +556,23 @@ func shortcutRow(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]ses
 			core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 				return core.Style{Background: theme.StateBucketDot(item().bucket, cx.Dark(), colors.Faint())}
 			}},
-			core.Text{ContentFunc: func() string { return item().caption() }, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: ui.Medium, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
+			// The workspace owns the selection fill. Its session stays recognizable even in the shortcuts above it.
+			core.Text{ContentFunc: func() string { return item().caption() }, MaxLines: 1, Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: func() core.Style {
+				if active() {
+					ink := colors.Accent()
+					if theme.Contrast(ink, theme.SidebarSurface(cx)) < 4.5 {
+						ink = colors.Text()
+					}
+					return core.Style{Color: ink, FontWeight: ui.Semibold}
+				}
+				return core.Style{Color: colors.Text()}
+			}},
 		}}
 	body := core.View{
 		Style:        core.Style{Direction: core.Row, Height: core.Pt(30), AlignItems: core.AlignCenter, CornerRadius: 7, Padding: core.Edges{Right: 4}},
 		OnMouseEnter: func(core.MouseEvent) { hovered.Set(true) },
 		OnMouseLeave: func(core.MouseEvent) { hovered.Set(false) },
 		StyleFunc: func() core.Style {
-			if active() {
-				return core.Style{Background: colors.Now().Selection}
-			}
 			if hovered.Get() || open.Get() {
 				return core.Style{Background: colors.Hover()}
 			}

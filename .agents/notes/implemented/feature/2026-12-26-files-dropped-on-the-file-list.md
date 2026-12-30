@@ -30,4 +30,4 @@ A file from this computer could be attached to a message, but not put into the w
 
 ## Verification
 
-`add_test.go` in `packages/daemon/files` covers names, links and files that end early, `TestClientAddsFiles` the transfer, `TestFileCopies`, `TestFileCopyLimits` and `TestDroppedPath` what the app reads and how it tries again, `TestFileDropNamesTheFolder` where a drop goes, and `TestKajiExplorerDropFiles` the panel.
+`add_test.go` in `packages/daemon/workspace/files` covers names, links and files that end early, `TestClientAddsFiles` the transfer, `TestFileCopies`, `TestFileCopyLimits` and `TestDroppedPath` what the app reads and how it tries again, `TestFileDropNamesTheFolder` where a drop goes, and `TestKajiExplorerDropFiles` the panel.

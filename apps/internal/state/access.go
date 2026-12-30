@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yldm-ai/kaji/apps/internal/localdaemon"
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
+	"github.com/yldm-ai/kaji/apps/internal/system/localdaemon"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )

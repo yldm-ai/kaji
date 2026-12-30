@@ -113,7 +113,8 @@ func TestReplyReaderSpeaksCompleteChineseBeforeTurnEnd(t *testing.T) {
 func TestCallSpeaksFinalRowBeforeTurnEnds(t *testing.T) {
 	cx := core.NewRoot(core.RootOptions{})
 	v := newCallVoice(nil, nil)
-	c := &CallState{line: &callLine{session: "active", voice: v}, SpeakerOff: core.NewSignal(cx, false)}
+	c := newCallState(cx, &AppState{Scope: cx, ActiveHostID: core.NewSignal(cx, "")})
+	c.line = &callLine{session: "active", voice: v}
 	row := protocol.TimelineRow{Sequence: 1, Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "明白", Streaming: true}}
 	ev := protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: "active", Row: &row}
 	c.follow(ev)
@@ -125,16 +126,74 @@ func TestCallSpeaksFinalRowBeforeTurnEnds(t *testing.T) {
 	if got := strings.TrimSpace(v.waiting); got != "明白。" {
 		t.Fatalf("complete message waiting for turn completion: %q", got)
 	}
+	c.connected.Set(true)
+	if c.Phase() != CallPreparing {
+		t.Fatal("caller cannot interrupt before the first audio tick")
+	}
+	if got := c.Caption.GetUntracked(); got != "明白。" {
+		t.Fatalf("missing caption before synthesis: %q", got)
+	}
 	queued := v.waiting
 	c.follow(protocol.SessionStreamEvent{SessionID: ev.SessionID, Type: protocol.StreamTurnCompleted})
 	if v.waiting != queued {
 		t.Fatal("turn completion repeated the reply")
 	}
+
+	_, turn, ctx := v.take(t.Context())
+	if _, _, phase, _ := v.snapshot(); phase != CallPreparing {
+		t.Fatalf("synthesis phase = %v", phase)
+	}
+	c.Interrupt()
+	if ctx.Err() == nil || !v.idle() || v.current(turn) {
+		t.Fatal("interrupted synthesis still active")
+	}
+	c.follow(ev)
+	if !v.idle() {
+		t.Fatal("interrupted row replayed")
+	}
+	c.ToggleSpeaker()
+	row.Sequence++
+	row.Item.Text = "只看字幕。"
+	c.follow(ev)
+	if got := c.Caption.GetUntracked(); got != row.Item.Text || !v.idle() {
+		t.Fatalf("silent reply: %q, idle %v", got, v.idle())
+	}
+	c.ToggleSpeaker()
+	c.follow(ev)
+	if !v.idle() {
+		t.Fatal("unmuting replayed silent captions")
+	}
+	row.Sequence++
+	row.Item.Text = "下一句。"
+	c.follow(ev)
+	if v.idle() || c.Caption.GetUntracked() != row.Item.Text {
+		t.Fatal("new reply did not resume after unmuting")
+	}
+}
+
+func TestCallTranscriptBelongsToLatestUtterance(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{})
+	c := newCallState(cx, &AppState{Scope: cx, ActiveHostID: core.NewSignal(cx, "")})
+	c.connected.Set(true)
+	c.utteranceID = 2
+	c.pending.Set(CallTranscribing)
+	c.transcript(2, "new", false)
+	c.transcript(1, "old", true)
+	if c.Caption.GetUntracked() != "new" || c.Phase() != CallTranscribing {
+		t.Fatal("late final transcript overwrote the current utterance")
+	}
+	c.transcript(2, "newest", true)
+	c.transcript(2, "new", false)
+	if c.Caption.GetUntracked() != "newest" || c.Phase() != CallThinking {
+		t.Fatal("late partial transcript overwrote the final transcript")
+	}
 }
 
 func TestCallStartsWithOneSentence(t *testing.T) {
 	v := newCallVoice(nil, nil)
-	v.say("好的。 这里是后面的内容。 ")
+	if preview := v.say("好的。 这里是后面的内容。 "); preview != "好的。" {
+		t.Fatalf("caption ran ahead of the first audio clip: %q", preview)
+	}
 	first, _, _ := v.take(t.Context())
 	defer v.hush()
 	if first != "好的。" {

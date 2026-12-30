@@ -35,4 +35,4 @@ The control center [reads repositories every 30 seconds](2026-12-26-pull-request
 
 ## Verification
 
-`deliver_test.go` in `packages/daemon/repowatch` covers each event, repeated and late deliveries, a lost one, a restart, and that GitHub is not asked while nothing is delivered. `github_hook_test.go` in `packages/daemon/server` posts signed and forged deliveries to the open port and follows them to the control center's webhook. `TestGitHubHookNeedsASecret` covers the config.
+`deliver_test.go` in `packages/daemon/repo/repowatch` covers each event, repeated and late deliveries, a lost one, a restart, and that GitHub is not asked while nothing is delivered. `github_hook_test.go` in `packages/daemon/server` posts signed and forged deliveries to the open port and follows them to the control center's webhook. `TestGitHubHookNeedsASecret` covers the config.

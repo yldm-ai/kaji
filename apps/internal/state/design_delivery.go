@@ -11,7 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/yldm-ai/kaji/apps/internal/design"
+	"github.com/yldm-ai/kaji/apps/internal/content/design"
 )
 
 type DesignCheck struct{ State, Change, Target, Step, Result, Evidence string }

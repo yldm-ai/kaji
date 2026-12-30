@@ -4,8 +4,8 @@ import (
 	"net/url"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // WebLinkMenu is the menu of a link in a text (textview.View.LinkMenu): for a web page the browsers it can open in, the one a press uses first, and the built-in items for the rest. The menu is made as the text renders, which must not depend on what it reads.

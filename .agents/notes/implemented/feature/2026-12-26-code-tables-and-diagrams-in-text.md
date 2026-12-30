@@ -27,5 +27,5 @@ A reply on the desktop showed its code in one color and without a way to copy a 
 
 ## Verification
 
-- `TestTextCopiesAndOpensItsBlocks` and `TestDocumentShowsItsFrontMatter` in `internal/ui/reading`, `TestOrderedKeepsTheOrder` in `packages/daemon/frontmatter`.
+- `TestTextCopiesAndOpensItsBlocks` and `TestDocumentShowsItsFrontMatter` in `internal/ui/reading`, `TestOrderedKeepsTheOrder` in `packages/daemon/agents/frontmatter`.
 - The scenario `TestKajiCodeInReplies` on the desktop and on a phone.

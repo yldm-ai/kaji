@@ -36,7 +36,7 @@ test:
 	go test ./packages/client/...
 	go test ./packages/daemon/...
 	go test ./apps/cli/...
-	go test -timeout 30m $(CLIENTS:%=./%/...) ./apps ./apps/internal/... ./apps/locales/...
+	go test -timeout 30m $(CLIENTS:%=./%/...) ./apps ./apps/internal/... ./apps/internal/locales/...
 
 test-app:
 	for client in $(CLIENTS); do go tool nsgo test -timeout 30m $$client || exit 1; done
@@ -56,7 +56,7 @@ build-phone:
 build-phone-store: PHONE = $(shell .github/scripts/phone-version.sh)
 build-phone-store:
 	$(if $(PHONE),,$(error .github/scripts/phone-version.sh gave no version))
-	go tool nsgo build -channel store -target ios -version "$(word 1,$(PHONE))" -build-number "$(word 2,$(PHONE))" -ldflags "-X github.com/yldm-ai/kaji/apps/internal/localdaemon.backendVersion=$(word 3,$(PHONE)) -X $(SERVER).Version=$(word 3,$(PHONE))" apps/companion
+	go tool nsgo build -channel store -target ios -version "$(word 1,$(PHONE))" -build-number "$(word 2,$(PHONE))" -ldflags "-X github.com/yldm-ai/kaji/apps/internal/system/localdaemon.backendVersion=$(word 3,$(PHONE)) -X $(SERVER).Version=$(word 3,$(PHONE))" apps/companion
 
 cli:
 	go build -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" -o bin/kaji ./apps/cli

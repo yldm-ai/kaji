@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/yldm-ai/kaji/packages/daemon/power"
-	"github.com/yldm-ai/kaji/packages/daemon/session"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
+	"github.com/yldm-ai/kaji/packages/daemon/system/power"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

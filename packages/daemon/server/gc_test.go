@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/gc"
+	"github.com/yldm-ai/kaji/packages/daemon/system/gc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -615,6 +615,32 @@ func TestCachesAreCappedBetweenBuilds(t *testing.T) {
 	b.configure(t, func(c *protocol.GCConfig) { c.Auto = false })
 	before := cacheBytes(t, b.cache)
 	step(before/block, "switched off")
+}
+
+// A host that always builds has no pause, and what is older than gc.CacheGrace must not wait for the upkeep.
+func TestCachesAreCappedWhileBuildsRun(t *testing.T) {
+	const block = 4096
+	b, building := capBench(t, 4*block)
+	building.Store(true)
+	for i := range 6 {
+		b.cacheEntry(t, i, block, 3)
+	}
+	for i := 6; i < 9; i++ {
+		b.cacheEntry(t, i, block, 0)
+	}
+	now := time.Now()
+	for _, step := range []struct {
+		since time.Duration
+		want  int64
+	}{{gcCapBuildingInterval - time.Second, 9}, {gcCapBuildingInterval, 4}} {
+		w := cacheWatch{building: now.Add(-step.since)}
+		if err := b.d.capCaches(b.ctx, &w, now); err != nil {
+			t.Fatal(err)
+		}
+		if got := cacheBytes(t, b.cache) / block; got != step.want {
+			t.Fatalf("%v after the last time: %d entries, want %d", step.since, got, step.want)
+		}
+	}
 }
 
 // Sources that differ each time, as those of many branches do, fill a cache with entries that nothing uses again.
