@@ -324,6 +324,8 @@ type HostLoad struct {
 	Caps PlacementConfig `json:"caps"`
 	// Slots is how many more sessions fit into what the machine has left now of its caps, whatever uses the rest. Caps.MaxSessions is only its upper limit. It is 0 for a machine that does not accept work and nil from a daemon that predates it.
 	Slots *int `json:"slots,omitempty"`
+	// NearCap is PlacementCPU or PlacementMemory while that is so close to its cap that the machine has no slot, whatever a session takes.
+	NearCap string `json:"nearCap,omitempty"`
 	// Score is the share of its caps that the machine uses, by the cap that is closest: 1 is full. More processes at work or waiting than there are cores raise it to their number per core. New work goes to the lowest score among the machines with a free slot.
 	Score     float64 `json:"score"`
 	Accepting bool    `json:"accepting"`
@@ -567,7 +569,14 @@ func appendSlotShortage(prefix string, l *HostLoad) string {
 	}
 	var buf [256]byte
 	b := append(buf[:0], prefix...)
-	b = append(b, ": what is left below its caps is too little for one more session ("...)
+	switch l.NearCap {
+	case PlacementCPU:
+		b = append(b, ": its CPU is too close to its cap for new work ("...)
+	case PlacementMemory:
+		b = append(b, ": its memory is too close to its cap for new work ("...)
+	default:
+		b = append(b, ": what is left below its caps is too little for one more session ("...)
+	}
 	first := true
 	if l.CPUPercent != nil {
 		b = append(b, "CPU "...)

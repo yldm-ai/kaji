@@ -45,6 +45,9 @@ type Offer struct {
 // noCapacityError is a refusal because the zone has no machine left. The provider keeps nothing of the request.
 type noCapacityError struct{ error }
 
+// typeRefusedError is a refusal of the machine type for this account, which holds in every zone, while another type may be allowed.
+type typeRefusedError struct{ error }
+
 // Machine is a machine that exists at a provider.
 type Machine struct {
 	// Address is the public address, empty until there is one.

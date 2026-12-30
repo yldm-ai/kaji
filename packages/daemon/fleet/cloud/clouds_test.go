@@ -768,6 +768,9 @@ func TestFullZoneIsNoOtherRefusal(t *testing.T) {
 					t.Fatal(err)
 				}
 				err = p.Create(t.Context(), Request{NodeID: testNode, Spec: spec, Arch: amd64, Image: c.image, UserData: testUserData, PublicKey: "ssh-ed25519 TEST"})
+				if refused := tc.code == "UnauthorizedOperation"; errors.As(err, new(typeRefusedError)) != refused {
+					t.Fatalf("type refused = %v, want %v: %v", !refused, refused, err)
+				}
 				if err == nil || errors.As(err, new(noCapacityError)) != tc.full {
 					t.Fatalf("full = %v, want %v: %v", !tc.full, tc.full, err)
 				}

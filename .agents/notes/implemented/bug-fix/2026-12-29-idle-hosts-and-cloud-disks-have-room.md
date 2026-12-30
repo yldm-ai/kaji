@@ -16,7 +16,7 @@ The fleet could not be reached from where this was worked on. The disk numbers a
 ## Decision
 
 - **A new cloud node has a disk of 100 GB** (`protocol.DefaultCloudDiskGB`), in the pool and outside it. The disk counts in the budget as before. What [garbage collection](../feature/2026-12-26-garbage-collection.md) frees on a low disk is in its own note.
-- **An idle host has a slot when half a session's memory is free below its cap.** The estimate of 2 GB is generous, the memory above the cap is free too, and waiting would free nothing on a host where nothing runs. The CPU, the disk and the load average count as before, and a second session needs its full share.
+- **An idle host has a slot when half a session's memory is free below its cap.** The estimate of 2 GB is generous, the memory above the cap is free too, and waiting would free nothing on a host where nothing runs. The CPU counts as before, [the disk by the same rule](2026-12-30-work-keeps-a-distance-to-the-caps.md), and a second session needs its full share.
 - **An idle host reopens at its memory cap**, since only sessions that come and go need a margin. With sessions the margin is room for two of them, and at most the 10 points from before.
 - **The default memory cap keeps at most 8 GB free**, so it is 85% up to 53 GB, 87% with 64 GB and 93% with 128 GB. A configured cap is used as it is.
 - **The cache of ZFS above its minimum counts as available memory** on Linux.

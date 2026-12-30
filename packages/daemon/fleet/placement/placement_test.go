@@ -78,8 +78,8 @@ func TestMemoryCapOfALargeMachine(t *testing.T) {
 	if got := (protocol.PlacementConfig{MaxMemoryPercent: 70}).Effective(8, 128<<30).MaxMemoryPercent; got != 70 {
 		t.Errorf("a configured cap became %d%%", got)
 	}
-	// 14 GB are free, which the share of a small machine would have kept.
-	if l := NewGauge().Load(machine(20, 128, 10, 89, 1, 3), protocol.PlacementConfig{}); !l.Accepting || *l.Slots != 2 {
+	// 17 GB are free, which the share of a small machine would have kept.
+	if l := NewGauge().Load(machine(20, 128, 10, 87, 1, 3), protocol.PlacementConfig{}); !l.Accepting || *l.Slots != 3 {
 		t.Errorf("%q with %d slots", l.Reason, *l.Slots)
 	}
 }
@@ -99,14 +99,14 @@ func TestGaugeReopensOnlyClearlyBelowTheCap(t *testing.T) {
 		{"a share of the memory", 16, 1, .1, []step{{84, true}, {85, false}, {84, false}, {83.8, false}, {83.7, true}, {84, true}}},
 		{"ten points at most", 16, 1, 1, []step{{78, true}, {85, false}, {78, false}, {76, false}, {75, true}, {78, true}}},
 		{"room for two sessions", 128, 1, 2, []step{{83, true}, {85, false}, {83, false}, {82, false}, {81.8, true}, {83, true}}},
-		{"nothing runs here", 16, 0, 2, []step{{76, true}, {85, false}, {76, true}, {85, false}, {80, false}, {78, true}}},
+		{"nothing runs here", 16, 0, 2, []step{{76, true}, {85, false}, {76, true}, {85, false}, {84, true}}},
 	} {
 		g := NewGauge()
 		for i, s := range tc.steps {
 			r := idle()
 			r.MemoryTotal, r.MemoryPercent, r.Running = tc.gb<<30, &s.memory, tc.running
-			if l := g.Load(r, protocol.PlacementConfig{MaxMemoryPercent: 85, SessionMemoryGB: tc.session}); l.Accepting != s.want {
-				t.Errorf("%s, step %d at %v%%: accepting %v (%s), want %v", tc.name, i, s.memory, l.Accepting, l.Reason, s.want)
+			if l := g.Load(r, protocol.PlacementConfig{MaxMemoryPercent: 85, SessionMemoryGB: tc.session}); (l.Reason != protocol.PlacementMemory) != s.want {
+				t.Errorf("%s, step %d at %v%%: closed by %q, want open %v", tc.name, i, s.memory, l.Reason, s.want)
 			}
 		}
 	}
@@ -371,6 +371,27 @@ func TestFreeSlotsComeFromTheLoadNow(t *testing.T) {
 	} {
 		if l := NewGauge().Load(tc.r, tc.cfg); l.Slots == nil || *l.Slots != tc.slots {
 			t.Errorf("%s: %v free slots, want %d", tc.name, *l.Slots, tc.slots)
+		}
+	}
+	// The hosts of 2026-12-30, when work went to pve3 beside an idle cloud node.
+	for _, tc := range []struct {
+		name  string
+		r     Reading
+		disk  float64
+		slots int
+	}{
+		{"pve3, at 91% of its memory cap", machine(20, 62, 36, 79, 8, 2), 20, 0},
+		{"the same without sessions", machine(20, 62, 36, 79, 8, 0), 20, 0},
+		{"pve3 with memory to spare", machine(20, 62, 36, 70, 8, 2), 20, 5},
+		{"a CPU at 91% of its cap", machine(24, 64, 73, 40, 8, 2), 200, 0},
+		{"the idle cloud node with 1.6 GB of disk to spare", machine(2, 8, 4, 11, 0, 0), 11.59, 1},
+		{"the same with a session", machine(2, 8, 4, 11, 0, 1), 11.59, 0},
+		{"an idle node without room for half a session", machine(2, 8, 4, 11, 0, 0), 10.9, 0},
+		{"an idle node without its reserve", machine(4, 16, 1, 6, 0, 0), 2, 0},
+	} {
+		tc.r.DiskFree = ptr(uint64(tc.disk * (1 << 30)))
+		if l := NewGauge().Load(tc.r, protocol.PlacementConfig{}); *l.Slots != tc.slots || l.Accepting != (tc.slots > 0) {
+			t.Errorf("%s: %d free slots, accepting %v (%s), want %d", tc.name, *l.Slots, l.Accepting, l.Reason, tc.slots)
 		}
 	}
 	full := machine(8, 64, 5, 10, 1, 0)
