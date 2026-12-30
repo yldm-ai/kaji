@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -37,7 +38,7 @@ func ownSlice(pid int, sessionID string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), sliceTimeout)
 	defer cancel()
-	conn, err := systemd.NewUserConnectionContext(ctx)
+	conn, err := userConn(ctx)
 	if err != nil {
 		return err
 	}
@@ -73,18 +74,48 @@ func ownSlice(pid int, sessionID string) error {
 
 // userSystemd reports whether the user's programs have a systemd that can be asked. The library would start a message bus where there is none.
 func userSystemd() bool {
-	if _, err := os.Stat("/run/systemd/system"); err != nil {
-		return false
+	return exists("/run/systemd/system") && (userBus() || exists(systemdSocket()))
+}
+
+// userBus reports whether the user has a message bus. Debian and Ubuntu have one only with the package dbus-user-session, which a minimal server lacks.
+func userBus() bool {
+	return os.Getenv("DBUS_SESSION_BUS_ADDRESS") != "" || exists(runtimeFile("bus"))
+}
+
+// systemdSocket is where the user's systemd listens itself, as systemctl uses it.
+func systemdSocket() string { return runtimeFile("systemd/private") }
+
+// runtimeFile returns the path of a file in the runtime directory of the user, or nothing when there is none.
+func runtimeFile(name string) string {
+	dir := os.Getenv("XDG_RUNTIME_DIR")
+	if dir == "" {
+		return ""
 	}
-	if os.Getenv("DBUS_SESSION_BUS_ADDRESS") != "" {
-		return true
-	}
-	runtime := os.Getenv("XDG_RUNTIME_DIR")
-	if runtime == "" {
-		return false
-	}
-	_, err := os.Stat(filepath.Join(runtime, "bus"))
+	return filepath.Join(dir, name)
+}
+
+func exists(file string) bool {
+	_, err := os.Stat(file)
 	return err == nil
+}
+
+// userConn connects to the user's systemd, over the message bus or, where the user has none, directly.
+func userConn(ctx context.Context) (*systemd.Conn, error) {
+	if userBus() {
+		return systemd.NewUserConnectionContext(ctx)
+	}
+	return systemd.NewConnection(func() (*dbus.Conn, error) {
+		conn, err := dbus.Dial("unix:path="+dbus.EscapeBusAddressValue(systemdSocket()), dbus.WithContext(ctx))
+		if err != nil {
+			return nil, err
+		}
+		// There is no bus that wants a Hello.
+		if err := conn.Auth([]dbus.Auth{dbus.AuthExternal(strconv.Itoa(os.Getuid()))}); err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+		return conn, nil
+	})
 }
 
 // withChildren returns pid and every process below it: a worker that a previous daemon started has its agent already.

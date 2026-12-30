@@ -225,6 +225,9 @@ func (h *Host) count(c *client, pid int) {
 		if err := capCPU(pid); err != nil {
 			log.Printf("session %s: the CPU of its worker (pid %d) is not limited: %v", c.sessionID, pid, err)
 		}
+		if err := capMemory(pid); err != nil {
+			log.Printf("session %s: the memory of its worker (pid %d) is not limited: %v", c.sessionID, pid, err)
+		}
 	}
 	c.countIn(cgroupOf(pid))
 }
