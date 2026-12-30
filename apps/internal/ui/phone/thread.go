@@ -150,6 +150,10 @@ func (r ThreadRow) line(cx *core.Scope, hold func()) core.Node {
 		return r.Project()
 	}
 	named := core.NewMemo(cx, func() bool { return project() != "" }).Get
+	hasPreview := core.NewMemo(cx, func() bool { return r.Preview != nil && r.Preview() != "" }).Get
+	hasSecond := core.NewMemo(cx, func() bool {
+		return named() || hasPreview() || tone() == ToneQueued || tone() == ToneUnread
+	}).Get
 	lines := core.NewMemo(cx, func() int {
 		if r.Lines == nil {
 			return 1
@@ -158,6 +162,12 @@ func (r ThreadRow) line(cx *core.Scope, hold func()) core.Node {
 	}).Get
 	preview := core.Dynamic(func(*core.Scope) core.Node {
 		n := lines()
+		if !hasPreview() {
+			if named() {
+				return Label(project, TypeBody.Merge(Grow).Merge(core.Style{FontWeight: ui.Medium}), colors.Muted, 1)
+			}
+			return core.View{Style: Grow}
+		}
 		line := Label(r.Preview, TypeBody.Merge(Grow), says, n)
 		if !named() {
 			return line
@@ -196,12 +206,14 @@ func (r ThreadRow) line(cx *core.Scope, hold func()) core.Node {
 				return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 			}, Children: []core.Node{
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 7}, Children: append(first, when)},
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 8}, StyleFunc: func() core.Style {
-					if acts() {
-						return core.Style{Padding: core.Edges{Right: 76}}
-					}
-					return core.Style{}
-				}, Children: second},
+				core.Show{When: hasSecond, Then: func(*core.Scope) core.Node {
+					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 8}, StyleFunc: func() core.Style {
+						if acts() {
+							return core.Style{Padding: core.Edges{Right: 76}}
+						}
+						return core.Style{}
+					}, Children: second}
+				}},
 				core.Show{When: func() bool { return r.Status != nil }, Then: func(*core.Scope) core.Node {
 					return core.View{Style: core.Style{Padding: core.Edges{Top: 2}}, StyleFunc: func() core.Style {
 						if acts() {

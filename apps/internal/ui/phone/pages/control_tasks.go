@@ -23,8 +23,8 @@ func (c *controlPage) taskRow(cx *core.Scope, item func() state.HomeDispatch, _ 
 	stopped := core.NewMemo(cx, func() bool { return !h.Running(key) }).Get
 	status := func() string { return strings.ReplaceAll(companydata.DispatchStatus(cx, h, item()), "\n", " · ") }
 	title := func() string { return strings.Join(strings.Fields(item().Text), " ") }
-	// It has no session yet, and so no ID.
-	line := phone.StatusLine{TestID: "control-status-" + key, Status: func() string { return h.DispatchStatus(item()) }, Host: func() string { return phone.RowHost(cx, c.app, state.ControlRow{}) }, ID: func() string { return "" }}
+	// It has no session yet, and so no ID; the avatar badge and dispatch preview already show its status.
+	line := phone.StatusLine{TestID: "control-status-" + key, Status: func() string { return h.DispatchStatus(item()) }, Host: func() string { return phone.RowHost(cx, c.app, state.ControlRow{}) }, ID: func() string { return "" }, ShowStatus: func() bool { return false }}
 	return phone.ThreadRow{TestID: "control-task-" + key,
 		LabelFunc: func() string { return phone.Spoken(title(), item().ProjectName, line.Spoken(cx), status()) },
 		Avatar: phone.TileAvatar{Project: func() string { return cmp.Or(item().ProjectID, item().ProjectName) }, Provider: func() string { return item().Provider }, Extends: func() string { return c.app.ProviderExtends(item().Provider) }, Badge: func() phone.Badge {
