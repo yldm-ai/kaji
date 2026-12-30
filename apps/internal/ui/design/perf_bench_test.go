@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/apps/internal/logo"
+	"github.com/yldm-ai/kaji/apps/internal/content/logo"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

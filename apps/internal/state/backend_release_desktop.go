@@ -11,7 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/updater"
-	"github.com/yldm-ai/kaji/apps/internal/localdaemon"
+	"github.com/yldm-ai/kaji/apps/internal/system/localdaemon"
 	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
 )

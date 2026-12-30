@@ -8,7 +8,7 @@ Kaji on a phone shows what happens on the user's computer. Without a paired comp
 
 ## Decision
 
-`internal/demohost` is a computer that exists only in the app. It speaks the daemon's protocol over a transport within the process, so every page works unchanged. It has two projects and four sessions: one asks for permission, one asks a question, one works and one is done. Replies come from fixed words in the three languages of the app; no agent runs, no file is touched and nothing leaves the phone.
+`internal/system/demohost` is a computer that exists only in the app. It speaks the daemon's protocol over a transport within the process, so every page works unchanged. It has two projects and four sessions: one asks for permission, one asks a question, one works and one is done. Replies come from fixed words in the three languages of the app; no agent runs, no file is touched and nothing leaves the phone.
 
 It is offered on the page without a computer, as long as none is saved. While it is open, a bar on every tab says so and leaves it with one tap, and the first line of each session says that it is part of a demo. Leaving it or pairing a computer removes it with all it showed.
 
@@ -24,4 +24,4 @@ A new request the phone sends has to be answered by the demo too, or its page st
 
 ## Verification
 
-`TestDemoAnswers`, `TestDemoChanges` and `TestDemoWords` in `internal/demohost`, `TestDemoStartsAndLeavesNothing` and `TestPairingEndsTheDemo` in `internal/state`, and `TestDemoIsNamedAndLeftWithOneTap` on the page. `TestKajiMobileDemo` opens every page with the demo and fails when one shows a refusal.
+`TestDemoAnswers`, `TestDemoChanges` and `TestDemoWords` in `internal/system/demohost`, `TestDemoStartsAndLeavesNothing` and `TestPairingEndsTheDemo` in `internal/state`, and `TestDemoIsNamedAndLeftWithOneTap` on the page. `TestKajiMobileDemo` opens every page with the demo and fails when one shows a refusal.

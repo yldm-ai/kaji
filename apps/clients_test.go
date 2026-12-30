@@ -127,6 +127,23 @@ func choosesLayout(pkg string) bool {
 	return rest == "" && name != "internal" || rest == "internal/shell"
 }
 
+// TestSharedCodeIsGrouped keeps a new package from landing beside the groups of apps/internal. localbuild cannot move into system: installed apps recognize a checkout of Kaji by its path.
+func TestSharedCodeIsGrouped(t *testing.T) {
+	groups := []string{"assets", "changelog", "content", "localbuild", "locales", "resources", "state", "system", "ui", "uitest"}
+	entries, err := os.ReadDir("internal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() && !slices.Contains(groups, entry.Name()) {
+			t.Errorf("apps/internal/%s belongs into one of %v", entry.Name(), groups)
+		}
+	}
+	if _, err := os.Stat("internal/localbuild/desktop.go"); err != nil {
+		t.Errorf("installed apps recognize a checkout of Kaji by this file: %v", err)
+	}
+}
+
 // TestImportBoundaries checks what Go's own rule for internal packages leaves open. That one keeps the packages of a client from all others and from the shared code. This parses the files of every platform.
 func TestImportBoundaries(t *testing.T) {
 	seen := map[string]bool{}

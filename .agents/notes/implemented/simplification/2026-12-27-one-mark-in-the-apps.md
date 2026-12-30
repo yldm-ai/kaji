@@ -28,5 +28,5 @@ Kaji had two marks. macOS, iOS, Android and the web app wore the wing, while the
 
 ## Verification
 
-- `TestChoices` in `apps/internal/appicon` covers a stored `classic`.
+- `TestChoices` in `apps/internal/system/appicon` covers a stored `classic`.
 - `TestKajiBrandMark` shows the marks inside the app in both appearances.

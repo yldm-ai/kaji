@@ -8,7 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
-	"github.com/yldm-ai/kaji/apps/internal/studioapp"
+	"github.com/yldm-ai/kaji/apps/internal/system/studioapp"
 )
 
 // StudioAppPhase is how far getting Kaji Studio is.

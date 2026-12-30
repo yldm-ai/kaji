@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/apps/internal/errtrack"
+	"github.com/yldm-ai/kaji/apps/internal/system/errtrack"
 )
 
 // SettingsCrashReports: crash reports are off until the user turns them on, the switch turns them off again, and errtrack.EnvVar holds them off.

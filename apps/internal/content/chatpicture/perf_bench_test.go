@@ -15,7 +15,7 @@ func benchMessages() []Message {
 		msgs = append(msgs,
 			Message{
 				User: true,
-				Text: "  Can you review `apps/internal/chatpicture` & check whether <script> tags or \"quotes\" break layout?\nAlso verify edge cases.  ",
+				Text: "  Can you review `apps/internal/content/chatpicture` & check whether <script> tags or \"quotes\" break layout?\nAlso verify edge cases.  ",
 			},
 			Message{
 				Text: "## Review Notes\n\nHere is a summary of findings:\n\n- **Security**: CSP blocks remote assets & inline scripts.\n- **Tables**:\n\n| File | Role | Status |\n|---|---|---|\n| `page.go` | HTML builder | OK |\n| `trim.go` | PNG crop | Needs tuning |\n\n```go\nfunc check(x, y int) bool {\n\treturn x < y && y > 0\n}\n```\n\n> Keep output deterministic and compact.\n",

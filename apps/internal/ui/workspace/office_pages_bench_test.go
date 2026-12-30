@@ -9,7 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/apps/internal/office"
+	"github.com/yldm-ai/kaji/apps/internal/content/office"
 )
 
 // BenchmarkOfficePagesScroll200 measures scrolling a 200-block mixed office document in office-pages.
