@@ -27,7 +27,7 @@ func NewWorkspaceCreationProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(repo) })
+	t.Cleanup(func() { fixture.RemoveProject(repo) })
 	_ = os.WriteFile(filepath.Join(repo, "main.go"), []byte("package main\n"), 0o644)
 	for _, args := range [][]string{{"init", "-b", "main"}, {"add", "."}, {"-c", "user.name=Demo", "-c", "user.email=demo@example.com", "commit", "-m", "init"}} {
 		fixture.RunGitT(t, repo, args...)

@@ -406,3 +406,11 @@ func InitRepoWithOrigin(t testing.TB, origin, worktree, userName, userEmail stri
 		t.Fatal(cerr)
 	}
 }
+
+// RemoveProject removes the repository of a scenario and the worktrees of its workspaces, which the daemon makes beside it.
+func RemoveProject(repo string) {
+	worktrees, _ := filepath.Glob(repo + "-wt-*")
+	for _, dir := range append(worktrees, repo) {
+		_ = os.RemoveAll(dir)
+	}
+}
