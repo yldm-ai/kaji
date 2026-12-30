@@ -15,13 +15,13 @@ A daemon that takes over a home points `~/.local/bin/kaji` at the binary it runs
 - **`kaji daemon link-cli`** does the same on request, and also creates the command.
 - **One line**: `kaji daemon status` and `kaji --version` name one version. When the daemon has another one, a single line has both and the command that makes them one. `kaji --version` writes that line to standard error.
 - **Cleanup** (`PruneVersions`) keeps the build that the link names.
-- **Signatures**: `BuildPlatforms` signs the Mac builds ad hoc when it runs on a Mac. Go signs only arm64 builds, and an unsigned amd64 one was reported killed with exit code 137. This must happen before the hash is taken: the PID record, the delivery over SSH and the forwarding all recognize a build by its hash, so a host must never sign it again.
+- **Signatures**: `BuildPlatforms` signs the Mac builds, [with a key of the computer that builds](2026-12-30-mac-builds-keep-one-identity.md). Go signs only arm64 builds, and an unsigned amd64 one was reported killed with exit code 137. This must happen before the hash is taken: the PID record, the delivery over SSH and the forwarding all recognize a build by its hash, so a host must never sign it again.
 
 ## Alternatives considered
 
 - **Let development builds forward too**: it needs no link. A developer could then no longer run a build of their own, and a shell without the right `KAJI_HOME` would still not find the daemon's build.
 - **Refresh the link in `kaji rollout apply`**: it runs on every host of a rollout. Updates from a release, swaps, rollbacks and restarts do not pass through it.
-- **Sign on each host when the link is refreshed**: it would also cover builds made on Linux. The file is the one the daemon runs, and its hash would change.
+- **Sign on each host when the link is refreshed**: the file is the one the daemon runs, and its hash would change.
 
 ## Consequences
 
@@ -30,7 +30,6 @@ A daemon that takes over a home points `~/.local/bin/kaji` at the binary it runs
 - A `kaji` in `~/.local/bin` that the desktop app linked to its own CLI is replaced as well when the daemon is a service. Settings then offers to install it again, which lasts until the next start of the daemon.
 - A build of one's own in `~/.local/bin/kaji` does not survive a daemon start. It has to be called by its path.
 - A daemon that goes back to a version from before this change leaves the link at the newer build.
-- Builds made on Linux carry no signature for amd64 Macs.
 - Windows keeps the forwarding only.
 
 ## Verification
