@@ -95,6 +95,7 @@ var completionByteFreqRank = [128]uint8{
 type foldQuery struct {
 	q                  string
 	ascii              bool
+	unicodeFold        bool // the query has an i or a k, the only ASCII letters that strings.ToLower makes of others: U+0130 and U+212A
 	anchorOff          int
 	anchorLo, anchorHi byte
 }
@@ -109,6 +110,7 @@ func NewFoldQuery(lowerQuery string) foldQuery {
 		return fq
 	}
 	fq.ascii = true
+	fq.unicodeFold = strings.ContainsAny(lowerQuery, "ik")
 	bestOff := 0
 	bestRank := uint8(255)
 	for i := 0; i < len(lowerQuery); i++ {
@@ -137,11 +139,11 @@ func (fq foldQuery) Matches(s string) bool {
 	if n == 0 {
 		return true
 	}
+	if !fq.ascii || fq.unicodeFold && !IsASCIIString(s) {
+		return strings.Contains(strings.ToLower(s), fq.q)
+	}
 	if len(s) < n {
 		return false
-	}
-	if !fq.ascii {
-		return strings.Contains(strings.ToLower(s), fq.q)
 	}
 	off := fq.anchorOff
 	aLo, aHi := fq.anchorLo, fq.anchorHi

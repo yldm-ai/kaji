@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/apps/internal/state"
@@ -170,6 +171,23 @@ func TestSlashCommandText(t *testing.T) {
 	for name, want := range map[string]string{"review": "/review", "/compact": "/compact"} {
 		if got := slashCommandText(name); got != want {
 			t.Errorf("slashCommandText(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// strings.ToLower turns two letters outside ASCII into ASCII ones, the dotted capital I of Turkish and the Kelvin sign, so an ASCII query finds them too.
+func TestFoldQueryFindsLettersThatBecomeASCII(t *testing.T) {
+	for _, tc := range []struct{ query, text string }{
+		{"izmir", "\u0130zmir raporu"},
+		{"rapor", "\u0130zmir RAPORU"},
+		{"diyar", "D\u0130YAR"},
+		{"kde", "\u212aDE key"},
+		{"ok", "o\u212a"},
+		{"izmir", "Ankara \u0130stanbul"},
+		{"s", "\u017f"},
+	} {
+		if got, want := NewFoldQuery(tc.query).Matches(tc.text), strings.Contains(strings.ToLower(tc.text), tc.query); got != want {
+			t.Errorf("%q in %q = %v, want %v", tc.query, tc.text, got, want)
 		}
 	}
 }
