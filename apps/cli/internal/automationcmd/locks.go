@@ -152,7 +152,7 @@ func newLockAcquireCmd() *cobra.Command {
 	}
 	cmdutil.SessionFlag(cmd, &sessionID, "Session that takes the lock (default: $KAJI_SESSION_ID)")
 	cmd.Flags().StringVar(&device, "device", "", "Test device, emulator, or simulator to lock exclusively")
-	cmd.Flags().StringVar(&deviceHost, "host", "", "Host name or server ID owning --device (default: this host)")
+	cmd.Flags().StringVar(&deviceHost, "device-host", "", "Host name or server ID owning --device (default: this host)")
 	cmd.Flags().StringVar(&cwd, "cwd", "", "Folder in the repository to lock (default: the current folder)")
 	cmd.Flags().StringVar(&reason, "reason", "", "What the lock is needed for")
 	cmd.Flags().BoolVar(&noWait, "no-wait", false, "Do not join the queue when another session holds the lock")
@@ -201,7 +201,7 @@ func newLockRenewCmd() *cobra.Command {
 	}
 	cmdutil.SessionFlag(cmd, &sessionID, "Session that holds the lock (default: $KAJI_SESSION_ID)")
 	cmd.Flags().StringVar(&device, "device", "", "Test device, emulator, or simulator to renew")
-	cmd.Flags().StringVar(&deviceHost, "host", "", "Host name or server ID owning --device (default: this host)")
+	cmd.Flags().StringVar(&deviceHost, "device-host", "", "Host name or server ID owning --device (default: this host)")
 	cmd.Flags().StringVar(&cwd, "cwd", "", "Folder in the repository (default: the current folder)")
 	cmd.Flags().StringVar(&reason, "reason", "", "Updated reason for holding the lock")
 	cmd.Flags().IntVar(&ttlSeconds, "ttl", 0, "New lease duration in seconds")
@@ -250,7 +250,7 @@ func newLockReleaseCmd() *cobra.Command {
 	}
 	cmdutil.SessionFlag(cmd, &sessionID, "Session that gives up the lock (default: $KAJI_SESSION_ID)")
 	cmd.Flags().StringVar(&device, "device", "", "Test device, emulator, or simulator to release")
-	cmd.Flags().StringVar(&deviceHost, "host", "", "Host name or server ID owning --device (default: this host)")
+	cmd.Flags().StringVar(&deviceHost, "device-host", "", "Host name or server ID owning --device (default: this host)")
 	cmd.Flags().StringVar(&cwd, "cwd", "", "Folder in the repository (default: the current folder)")
 	cmd.Flags().BoolVar(&force, "force", false, "Take the lock from whoever holds it and tell that session")
 	cmd.MarkFlagsMutuallyExclusive("session", "force")
