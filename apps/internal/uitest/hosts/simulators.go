@@ -300,3 +300,80 @@ func TinydroidPageOpensWhereItRuns(t *testing.T) {
 		})
 	}
 }
+
+// PhoneReachesTinydroidOnLinux starts the Linux host's Tinydroid from the phone remote view,
+// sends a tap to its screen, and shuts it down again. The screenshots cover the Liquid Glass
+// simulator picker and the live device view.
+func PhoneReachesTinydroidOnLinux(t *testing.T) {
+	sims := &fakeSimulatorHost{list: []protocol.RemoteSimulator{
+		{ID: "tinydroid:default", Name: "Tinydroid", System: "Android 11 (API 30)", State: protocol.RemoteSimulatorOff},
+	}}
+	screen := &fakeHostScreen{}
+	d, err := server.Start(server.Options{
+		HomeDir:              t.TempDir(),
+		ListenAddr:           "127.0.0.1:0",
+		RemoteDesktopBackend: screen,
+		RemoteDesktopDevices: sims,
+		RemoteSimulators:     sims,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	cl := fixture.DialTestDaemon(t, d)
+	cfg, err := cl.GetDaemonConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.RemoteDesktop = true
+	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	env := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}
+	var app *state.AppState
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return fixture.RootOf(cx, app)
+	}, nsgotest.Size(390, 844), nsgotest.Idiom(env.Idiom), nsgotest.Environment(env), fixture.EnglishStorage(nil))
+
+	ui.WaitUntil(10*time.Second, func() bool {
+		return app.Client() != nil && app.Client().ServerInfo().OS == "linux"
+	})
+	ui.WaitUntil(10*time.Second, app.RemoteDesktop.Supported)
+	ui.Post(app.RemoteDesktop.Show)
+	ui.WaitFor("id:remote-desktop-frame", 10*time.Second)
+	ui.WaitFor("id:remote-desktop-simulators", 5*time.Second)
+	ui.Press("id:remote-desktop-simulators")
+	ui.WaitFor("id:remote-simulator-tinydroid-default", 5*time.Second)
+	ui.Settle()
+	shotBothThemes(t, ui, app, ui, "tinydroid-phone/menu")
+
+	ui.Press("id:remote-simulator-tinydroid-default")
+	ui.WaitUntil(10*time.Second, func() bool {
+		s := app.RemoteDesktop.FrameSize.GetUntracked()
+		return s.Height > s.Width
+	})
+	ui.WaitFor("id:remote-desktop-frame", 5*time.Second)
+	ui.Settle()
+	shotBothThemes(t, ui, app, ui, "tinydroid-phone/live")
+
+	if len(ui.QueryMounted("id:remote-desktop-screen")) == 0 {
+		t.Fatal("Tinydroid did not reach the phone screen surface")
+	}
+	ui.PressAt("id:remote-desktop-screen", centerOf(ui, "id:remote-desktop-screen"))
+	screen.waitInput(t, ui, "click left 1")
+
+	ui.Press("id:remote-desktop-simulators")
+	ui.WaitFor("id:remote-simulator-tinydroid-default-off", 5*time.Second)
+	ui.Press("id:remote-simulator-tinydroid-default-off")
+	ui.WaitUntil(10*time.Second, func() bool {
+		for _, sim := range sims.List(t.Context()) {
+			return sim.State == protocol.RemoteSimulatorOff
+		}
+		return false
+	})
+	if got := sims.told(); !slices.Equal(got, []string{"start tinydroid:default", "stop tinydroid:default"}) {
+		t.Fatalf("the Linux host was told %q", got)
+	}
+}
