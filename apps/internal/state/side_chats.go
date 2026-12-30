@@ -125,31 +125,33 @@ func (s *AppState) StartSideTask(parentID, prompt string, allowChanges bool) {
 
 // sideChatRequest asks for a side chat beside parentID, under the ID of the same question when its answer got lost.
 func (s *AppState) sideChatRequest(parentID, prompt string, attachments []protocol.SessionAttachment, allowChanges bool) protocol.SideChatCreateRequest {
-	if last, ok := s.unansweredSideChats[parentID]; ok && last.AllowChanges == allowChanges && last.Prompt == prompt && slices.Equal(last.Attachments, attachments) {
+	if last, ok := s.unansweredSideChats[s.Chat.SessionDraftKey(parentID)]; ok && last.AllowChanges == allowChanges && last.Prompt == prompt && slices.Equal(last.Attachments, attachments) {
 		return last
 	}
 	return protocol.SideChatCreateRequest{ParentSessionID: parentID, Prompt: prompt, AllowChanges: allowChanges, Attachments: attachments, ClientMessageID: newClientMessageID()}
 }
 
 // noteSideChatAnswer remembers req when err leaves open whether its side chat exists, and forgets it once that is known.
-func (s *AppState) noteSideChatAnswer(req protocol.SideChatCreateRequest, err error) {
+func (s *AppState) noteSideChatAnswer(key string, req protocol.SideChatCreateRequest, err error) {
 	if outboxRetryable(err) {
 		if s.unansweredSideChats == nil {
 			s.unansweredSideChats = map[string]protocol.SideChatCreateRequest{}
 		}
-		s.unansweredSideChats[req.ParentSessionID] = req
-	} else if s.unansweredSideChats[req.ParentSessionID].ClientMessageID == req.ClientMessageID {
-		delete(s.unansweredSideChats, req.ParentSessionID)
+		s.unansweredSideChats[key] = req
+	} else if s.unansweredSideChats[key].ClientMessageID == req.ClientMessageID {
+		delete(s.unansweredSideChats, key)
 	}
 }
 
 // startSideChat is StartSideChat with opening in the field of the side chat.
 func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol.SessionAttachment, opening string, allowChanges bool) {
 	prompt = strings.TrimSpace(prompt)
+	host := s.ActiveHostID.GetUntracked()
+	key := s.Chat.SessionDraftKey(parentID)
 	restore := func(err error) {
 		s.NotifyError(err.Error())
 		if prompt != "" || len(attachments) > 0 {
-			s.Chat.RestoreDraft(s.Chat.SessionDraftKey(parentID), strings.TrimSpace("/side "+prompt), attachments)
+			s.Chat.RestoreDraft(key, strings.TrimSpace("/side "+prompt), attachments)
 		}
 	}
 	cl := s.Client()
@@ -164,16 +166,19 @@ func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol
 		side, err := cl.CreateSideChat(ctx, req)
 		s.Scope.Post(func() {
 			if prompt != "" {
-				s.noteSideChatAnswer(req, err)
+				s.noteSideChatAnswer(key, req, err)
 			}
 			if err != nil {
 				restore(err)
 				return
 			}
-			s.upsertSession(side)
 			if opening != "" {
-				s.SetSideChatText(side.ID, opening)
+				s.setSideChatDraft(sideChatDraftKey(host, side.ID), opening)
 			}
+			if host != s.ActiveHostID.GetUntracked() {
+				return
+			}
+			s.upsertSession(side)
 			// Starting one can take a while, and the user may read another conversation by now.
 			if s.sideChatParent() == parentID {
 				s.OpenSideChat(side.ID)
@@ -256,51 +261,56 @@ func (s *AppState) DeleteSession(id string) {
 }
 
 // sideChatDraftKey is where the next message to side chat id waits, among the answers to questions.
-func sideChatDraftKey(id string) string { return "side-chat:" + id }
+func sideChatDraftKey(host, id string) string { return hostDraftKey(host, "side-chat:"+id) }
 
 // SideChatText is what is written for the next message to side chat id (tracked). It stays while another one is open or the pane is closed.
 func (s *AppState) SideChatText(id string) string {
-	return s.QuestionAnswers.Get()[sideChatDraftKey(id)].Notes
+	return s.QuestionAnswers.Get()[sideChatDraftKey(s.ActiveHostID.Get(), id)].Notes
 }
 
 // SetSideChatText keeps text as what is written for the next message to side chat id.
 func (s *AppState) SetSideChatText(id, text string) {
+	s.setSideChatDraft(sideChatDraftKey(s.ActiveHostID.GetUntracked(), id), text)
+}
+
+func (s *AppState) setSideChatDraft(key, text string) {
 	next := maps.Clone(s.QuestionAnswers.GetUntracked())
 	if next == nil {
 		next = map[string]QuestionAnswer{}
 	}
 	if text == "" {
-		delete(next, sideChatDraftKey(id))
+		delete(next, key)
 	} else {
-		next[sideChatDraftKey(id)] = QuestionAnswer{Notes: text}
+		next[key] = QuestionAnswer{Notes: text}
 	}
 	s.QuestionAnswers.Set(next)
 }
 
 // SideChatFiles are the files that go with the next message to side chat id (tracked).
 func (s *AppState) SideChatFiles(id string) []protocol.SessionAttachment {
-	return s.QuestionAttachments(sideChatDraftKey(id), "")
+	return s.QuestionAttachments(sideChatDraftKey(s.ActiveHostID.Get(), id), "")
 }
 
 // AttachSideChatFiles adds files to the next message to side chat id.
 func (s *AppState) AttachSideChatFiles(id string, files []core.File) {
-	s.AttachQuestionFiles(id, sideChatDraftKey(id), "", files)
+	s.AttachQuestionFiles(id, sideChatDraftKey(s.ActiveHostID.GetUntracked(), id), "", files)
 }
 
 // AttachSideChatPasted adds the pictures and files of a paste to the next message to side chat id.
 func (s *AppState) AttachSideChatPasted(id string, p core.PasteEvent) {
-	s.AttachQuestionPasted(id, sideChatDraftKey(id), "", p)
+	s.AttachQuestionPasted(id, sideChatDraftKey(s.ActiveHostID.GetUntracked(), id), "", p)
 }
 
 // RemoveSideChatFile takes the file at path out of the next message to side chat id.
 func (s *AppState) RemoveSideChatFile(id, path string) {
-	s.RemoveQuestionAttachment(sideChatDraftKey(id), "", path)
+	s.RemoveQuestionAttachment(sideChatDraftKey(s.ActiveHostID.GetUntracked(), id), "", path)
 }
 
 // SendSideChatPrompt sends what is written for side chat id with its files. Both come back when they do not arrive.
 func (s *AppState) SendSideChatPrompt(id string) {
-	text := strings.TrimSpace(s.QuestionAnswers.GetUntracked()[sideChatDraftKey(id)].Notes)
-	files := s.QuestionDraftAttachments(sideChatDraftKey(id))[""]
+	key := sideChatDraftKey(s.ActiveHostID.GetUntracked(), id)
+	text := strings.TrimSpace(s.QuestionAnswers.GetUntracked()[key].Notes)
+	files := s.QuestionDraftAttachments(key)[""]
 	if id == "" || text == "" && len(files) == 0 {
 		return
 	}
@@ -309,7 +319,7 @@ func (s *AppState) SendSideChatPrompt(id string) {
 		s.NotifyError(locales.DaemonNotConnected(s.Scope))
 		return
 	}
-	s.sendBeside(cl, id, text, files, s.takeQuestionDraft(sideChatDraftKey(id)))
+	s.sendBeside(cl, id, text, files, s.takeQuestionDraft(key))
 }
 
 // SendQuickFollowUp sends text as the next message to session id of the quick task panel, whose field is its own. restore gets the text back when it does not arrive.
@@ -329,6 +339,7 @@ func (s *AppState) SendQuickFollowUp(id, text string, restore func(string)) {
 
 // sendBeside sends a message to session id, which shows beside the main conversation. restore runs when it does not arrive.
 func (s *AppState) sendBeside(cl *client.Client, id, text string, files []protocol.SessionAttachment, restore func()) {
+	host := s.ActiveHostID.GetUntracked()
 	req := protocol.SendSessionMessageRequest{SessionID: id, Text: text, Attachments: files, ClientMessageID: newClientMessageID()}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -340,7 +351,9 @@ func (s *AppState) sendBeside(cl *client.Client, id, text string, files []protoc
 				restore()
 				return
 			}
-			s.upsertSession(ag)
+			if host == s.ActiveHostID.GetUntracked() {
+				s.upsertSession(ag)
+			}
 		})
 	}()
 }
@@ -351,6 +364,7 @@ func (s *AppState) AllowSideChatChanges(id string, allow bool) {
 	if cl == nil || id == "" {
 		return
 	}
+	host := s.ActiveHostID.GetUntracked()
 	readOnly := !allow
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -359,6 +373,9 @@ func (s *AppState) AllowSideChatChanges(id string, allow bool) {
 		s.Scope.Post(func() {
 			if err != nil {
 				s.NotifyError(err.Error())
+				return
+			}
+			if host != s.ActiveHostID.GetUntracked() {
 				return
 			}
 			s.upsertSession(a)

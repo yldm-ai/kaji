@@ -9,15 +9,14 @@ import (
 // Client is what a client for computers states about itself. The window, its menus, the tray, notifications and links are the same for all of them (Root).
 type Client struct {
 	state.Client
-	Title           string // of the window, after the name of what it shows
-	Limits          core.WindowConstraints
-	TitleBarHeight  core.Points
-	Theme           func(variant string) *core.Theme
-	Layout          func(*core.Scope, *state.AppState) Surface
-	BackgroundTasks bool // hide the quick panel after dispatch and leave the result with the session
-	Workbench       bool // the pages are laid out as an editor's (AppState.UseWorkbench)
-	CompanySetup    bool // the first run asks about the user's company, as soon as the host says whether it has one
-	News            bool // a new section of the changelog opens "What's new" by itself
+	Title          string // of the window, after the name of what it shows
+	Limits         core.WindowConstraints
+	TitleBarHeight core.Points
+	Theme          func(variant string) *core.Theme
+	Layout         func(*core.Scope, *state.AppState) Surface
+	Workbench      bool // the pages are laid out as an editor's (AppState.UseWorkbench)
+	CompanySetup   bool // the first run asks about the user's company, as soon as the host says whether it has one
+	News           bool // a new section of the changelog opens "What's new" by itself
 }
 
 // minWidth keeps the task list and two 280-point panes visible. Files and Ports move into the sheet when the panel no longer fits.

@@ -33,6 +33,7 @@ func RootWithOptions(cx *core.Scope, client Client, opts state.BootOptions) core
 
 // Surface connects the product's content to the window's menus, notifications and overlays.
 type Surface struct {
+	BackgroundTasks  func() bool // Hide the quick panel after dispatch when the current page tracks the result.
 	Content, Overlay core.Node
 	Reveal           func()
 	Visible          func() bool
@@ -152,7 +153,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			screens.RemoteControlDot(cx, app)
 		}
 		pet.Run(cx, app, reveal)
-		screens.QuickTask(cx, app, r.Client.BackgroundTasks, func(cx *core.Scope, panel screens.QuickPanel) core.Node { return modals.QuickPrompt(cx, app, panel) }, func(show func()) { showing(show)() })
+		screens.QuickTask(cx, app, surface.BackgroundTasks, func(cx *core.Scope, panel screens.QuickPanel) core.Node { return modals.QuickPrompt(cx, app, panel) }, func(show func()) { showing(show)() })
 		screens.WindowPicture(cx, app)
 		tray := desktop.NewTray(cx, desktop.TrayOptions{
 			Tooltip: core.App().Name,

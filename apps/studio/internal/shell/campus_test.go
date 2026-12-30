@@ -42,3 +42,14 @@ func TestCampusStudioCrestFollowsCompanyKind(t *testing.T) {
 		}
 	}
 }
+
+func TestNewPartyUsesTheCompanySizeAfterReset(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{})
+	p := newParty(cx)
+	p.game = &state.StudioState{Profile: core.NewSignalFunc(cx, protocol.StudioProfile{Hires: 6, Seats: 2}, nil)}
+	p.seats.Set(4)
+	p.reset()
+	if n := core.Untracked(cx, p.seatCount); n != 2 {
+		t.Fatalf("new order kept the previous team's size %d", n)
+	}
+}

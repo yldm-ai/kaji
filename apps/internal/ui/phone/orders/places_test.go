@@ -61,3 +61,25 @@ func TestAnotherPartOfOperationsStartsAtItsTop(t *testing.T) {
 		t.Errorf("the library opens %v down", y)
 	}
 }
+
+func TestMeetingOnlyClosesItsOriginalDraft(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{})
+	w := &WorkCompose{To: core.NewSignal(cx, WorkTo{Key: WorkAll}), All: core.NewSignal(cx, "brief")}
+	if !w.sameMeeting(0, "brief") {
+		t.Fatal("unchanged meeting is no longer current")
+	}
+	w.All.Set("new instructions")
+	if w.sameMeeting(0, "brief") {
+		t.Fatal("late meeting closed newer instructions")
+	}
+	w.All.Set("brief")
+	w.To.Set(WorkAgent("codex"))
+	if w.sameMeeting(0, "brief") {
+		t.Fatal("late meeting closed another recipient")
+	}
+	w.To.Set(WorkTo{Key: WorkAll})
+	w.generation++
+	if w.sameMeeting(0, "brief") {
+		t.Fatal("late meeting closed a reopened composer")
+	}
+}

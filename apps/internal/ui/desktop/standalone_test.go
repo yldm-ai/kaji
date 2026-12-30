@@ -47,6 +47,37 @@ func TestStandaloneConsole(t *testing.T) {
 	}
 }
 
+func TestToolLeavesForDestination(t *testing.T) {
+	var a *state.AppState
+	var surface Surface
+	client := ADE
+	client.Layout = func(cx *core.Scope, app *state.AppState) Surface {
+		surface = standalone(cx, app)
+		return surface
+	}
+	view := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		a = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		return Root{Client: client, App: a}
+	}, nsgotest.Size(940, 700), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	const wait = 5 * time.Second
+	view.WaitFor("id:workbench-views", wait)
+	view.Press("id:workbench-views")
+	view.WaitFor("id:tool-open-chat", wait)
+	view.Press("id:tool-open-chat")
+	view.WaitFor("id:tool-page-chat", wait)
+	view.Post(func() {
+		a.ActiveNav.Set(state.NavProjects)
+		surface.Reveal()
+	})
+	view.WaitFor("id:ade-console", wait)
+	var nav state.NavSection
+	view.Post(func() { nav = a.ActiveNav.GetUntracked() })
+	view.Settle()
+	if nav != state.NavProjects || view.Exists("id:tool-page-chat") {
+		t.Fatalf("external navigation left the tool open or changed destination %q", nav)
+	}
+}
+
 func TestGetKajiStudio(t *testing.T) {
 	var a *state.AppState
 	var installed atomic.Bool

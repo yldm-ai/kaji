@@ -195,3 +195,31 @@ func TestCardChangedWhileTheBoardsLoadStaysChanged(t *testing.T) {
 		t.Fatalf("%d boards still load", n)
 	}
 }
+
+func TestSideChatCreationStaysOnTheRequestingHost(t *testing.T) {
+	for _, outcome := range []string{"success", "failure"} {
+		t.Run(outcome, func(t *testing.T) {
+			app, s, d := startSurfaceApp(t)
+			const kind = protocol.MsgSessionSideChatCreateReq
+			if outcome == "success" {
+				d.reply(kind, protocol.SideChatCreateResponse{Session: protocol.SessionSnapshot{ID: "side", WorkspaceID: "a", SideChatOf: "session-a"}})
+			} else {
+				d.fail("cannot create", kind)
+			}
+			s.SelectWorkspace("a")
+			app.Settle()
+			key := s.Chat.SessionDraftKey("session-a")
+			files := []protocol.SessionAttachment{{Name: "plan.md", Path: "plan.md", Type: "file"}}
+			answerAfter(app, d, kind, func() { s.StartSideChat("session-a", "inspect", files) }, func() { s.ActiveHostID.Set("other") })
+			if s.sessionUntracked("side") != nil || s.SideChatID.GetUntracked() != "" {
+				t.Fatal("a late side chat opened or appeared on a different host")
+			}
+			if got := s.Chat.Draft(s.Chat.SessionDraftKey("session-a")); got.Text != "" || len(got.Attachments) != 0 {
+				t.Fatal("the question reached another host's composer")
+			}
+			if got := s.Chat.Draft(key); outcome == "failure" && (got.Text != "/side inspect" || !slices.Equal(got.Attachments, files)) {
+				t.Fatalf("original draft = %+v", got)
+			}
+		})
+	}
+}

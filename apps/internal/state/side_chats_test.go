@@ -122,11 +122,15 @@ func TestSideChatRetryKeepsOnlyMatchingPermissions(t *testing.T) {
 	if !req.AllowChanges {
 		t.Fatal("explicit write access lost")
 	}
-	s.unansweredSideChats = map[string]protocol.SideChatCreateRequest{"se-main": req}
+	s.noteSideChatAnswer(s.Chat.SessionDraftKey("se-main"), req, errNotConnected)
 	if same := s.sideChatRequest("se-main", "inspect", nil, true); same.ClientMessageID != req.ClientMessageID {
 		t.Fatal("retry created a second request")
 	}
 	if safer := s.sideChatRequest("se-main", "inspect", nil, false); safer.AllowChanges || safer.ClientMessageID == req.ClientMessageID {
 		t.Fatal("retry inherited broader permissions")
+	}
+	s.ActiveHostID.Set("other")
+	if other := s.sideChatRequest("se-main", "inspect", nil, true); other.ClientMessageID == req.ClientMessageID {
+		t.Fatal("a different host inherited the retry")
 	}
 }
