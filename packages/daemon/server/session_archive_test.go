@@ -238,15 +238,21 @@ func TestArchiveFinishedAfterOverTheWire(t *testing.T) {
 	cl := dialTestClient(t, t.Context(), client.Options{URL: d.WSURL()}, client.EventHandlers{})
 	cfg := d.cfgMgr.Config()
 	cfg.ArchiveFinishedAfter = "3d"
-	if got, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil || got.ArchiveFinishedAfter != "3d" {
-		t.Fatalf("set: %q, %v", got.ArchiveFinishedAfter, err)
+	cfg.ArchiveFailedAfter = "4h"
+	if got, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil || got.ArchiveFinishedAfter != "3d" || got.ArchiveFailedAfter != "4h" {
+		t.Fatalf("set: finished=%q failed=%q, %v", got.ArchiveFinishedAfter, got.ArchiveFailedAfter, err)
 	}
 	cfg.ArchiveFinishedAfter = "-1h"
 	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err == nil || !strings.Contains(err.Error(), "archive_finished_after") {
-		t.Fatalf("a negative time: %v", err)
+		t.Fatalf("a negative finished time: %v", err)
 	}
-	if got := d.cfgMgr.Config().ArchiveFinishedAfter; got != "3d" {
-		t.Fatalf("after a refused change: %q", got)
+	cfg.ArchiveFinishedAfter = "3d"
+	cfg.ArchiveFailedAfter = "-1h"
+	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err == nil || !strings.Contains(err.Error(), "archive_failed_after") {
+		t.Fatalf("a negative failed time: %v", err)
+	}
+	if got := d.cfgMgr.Config(); got.ArchiveFinishedAfter != "3d" || got.ArchiveFailedAfter != "4h" {
+		t.Fatalf("after refused changes: finished=%q failed=%q", got.ArchiveFinishedAfter, got.ArchiveFailedAfter)
 	}
 }
 

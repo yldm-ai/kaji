@@ -115,13 +115,13 @@ func SessionStateFinished(state string) bool {
 }
 
 // SessionOver reports whether nothing goes on in the session any more, so that the daemon may put it away after a time: it is done or closed, or it failed and nothing brings it back. A failed session still counts as active, since somebody may want to look at it.
+// For failed sessions, HookStateFailed hides Progress.Needs and recheck skips SessionStatusError (except sign-in errors, handled separately), so stale needs or proposals do not keep a failed session from finishing.
 func SessionOver(a SessionSnapshot) bool {
 	state := SessionHookState(a)
 	if state != HookStateFailed {
 		return SessionStateFinished(state)
 	}
-	asks := a.Progress.NeedsSince() != nil || a.MoveProposal != nil || a.SkillProposal != nil || len(a.RuleProposals) > 0
-	return !asks && !SessionWorking(a) && len(a.LaterMessages) == 0
+	return !SessionWorking(a) && len(a.LaterMessages) == 0
 }
 
 // SessionFinish says since when a session is done, closed or failed (SessionOver). It goes once the session has something to do again.
@@ -181,7 +181,10 @@ func (k SessionKept) Text() string {
 // DefaultArchiveFinishedAfter applies while archive_finished_after is empty.
 const DefaultArchiveFinishedAfter = 24 * time.Hour
 
-// ArchiveFinishedDelay is how long a session stays done or failed before the daemon archives it, 0 for never.
+// DefaultArchiveFailedAfter applies while archive_failed_after is empty.
+const DefaultArchiveFailedAfter = 2 * time.Hour
+
+// ArchiveFinishedDelay is how long a session stays done or closed before the daemon archives it, 0 for never.
 func (c DaemonConfig) ArchiveFinishedDelay() (time.Duration, error) {
 	switch raw := strings.ToLower(strings.TrimSpace(c.ArchiveFinishedAfter)); raw {
 	case "":
@@ -195,6 +198,30 @@ func (c DaemonConfig) ArchiveFinishedDelay() (time.Duration, error) {
 		}
 		if d < 0 {
 			return 0, errors.New("archive_finished_after must be a time such as 24h or 3d, or off")
+		}
+		return d, nil
+	}
+}
+
+// ArchiveFailedDelay is how long a failed session stays before the daemon archives it, 0 for never.
+// When archive_failed_after is empty it follows archive_finished_after: 0 when that is off, and otherwise the shorter of DefaultArchiveFailedAfter and archive_finished_after.
+func (c DaemonConfig) ArchiveFailedDelay() (time.Duration, error) {
+	switch raw := strings.ToLower(strings.TrimSpace(c.ArchiveFailedAfter)); raw {
+	case "":
+		finished, err := c.ArchiveFinishedDelay()
+		if err != nil || finished == 0 {
+			return 0, err
+		}
+		return min(DefaultArchiveFailedAfter, finished), nil
+	case "off", "false", "0":
+		return 0, nil
+	default:
+		d, err := ParseDuration(raw)
+		if err != nil {
+			return 0, fmt.Errorf("archive_failed_after: %w", err)
+		}
+		if d < 0 {
+			return 0, errors.New("archive_failed_after must be a time such as 2h or 30m, or off")
 		}
 		return d, nil
 	}

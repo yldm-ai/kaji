@@ -269,9 +269,13 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		return nil, err
 	}
 	for _, a := range existing {
-		if a.Finish == nil && a.LastSequence > 0 && !a.Archived && protocol.SessionOver(a) {
+		if a.Finish == nil && (a.LastSequence > 0 || a.Status == protocol.SessionStatusError) && !a.Archived && protocol.SessionOver(a) {
 			// The daemon that saved it did not note when it finished; its last change is the closest there is.
-			a.Finish = &protocol.SessionFinish{At: a.UpdatedAt}
+			at := a.UpdatedAt
+			if at.IsZero() {
+				at = a.CreatedAt
+			}
+			a.Finish = &protocol.SessionFinish{At: at}
 		}
 		live, resumes := m.survivingSession(&a)
 		cutTurnID := ""

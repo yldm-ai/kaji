@@ -108,6 +108,28 @@ func TestEvaluateCleanupRules(t *testing.T) {
 		{name: "hand-picked dirty worktree deleted anyway", in: base(func(in *cleanupInput) { in.git.Dirty = true; in.localFiles = risky }), mode: cleanupMode{manual: true, force: true}, action: protocol.CleanupDelete, reason: protocol.CleanupReasonManual},
 		{name: "force never overrides a running session", in: base(func(in *cleanupInput) { in.sessionRunning = true }), mode: cleanupMode{manual: true, force: true}, action: protocol.CleanupKeep, reason: protocol.CleanupReasonManual, keep: protocol.KeepSessionRunning},
 		{name: "force never overrides a running schedule run", in: base(func(in *cleanupInput) { in.scheduleRun = protocol.ScheduleRunRunning }), mode: cleanupMode{manual: true, force: true}, action: protocol.CleanupKeep, reason: protocol.CleanupReasonManual, keep: protocol.KeepScheduleRunning},
+		{name: "failed finished dirty worktree with snapshot ready", in: base(func(in *cleanupInput) { in.finished, in.failedFinished, in.failedSnapshotReady, in.git.Dirty = true, true, true, true }), rules: all, action: protocol.CleanupDelete, reason: protocol.CleanupReasonFinished},
+		{name: "failed finished dirty worktree without snapshot ready", in: base(func(in *cleanupInput) { in.finished, in.failedFinished, in.git.Dirty = true, true, true }), rules: all, action: protocol.CleanupKeep, reason: protocol.CleanupReasonFinished, keep: protocol.KeepUncommitted},
+		{name: "failed finished unpushed commits on named branch", in: base(func(in *cleanupInput) { in.finished, in.failedFinished, in.git.Unpushed = true, true, 2 }), rules: all, action: protocol.CleanupDelete, reason: protocol.CleanupReasonFinished},
+		{name: "failed finished detached head with snapshot ready", in: base(func(in *cleanupInput) {
+			in.finished, in.failedFinished, in.detachedHead, in.failedSnapshotReady, in.git.Unpushed = true, true, true, true, 2
+		}), rules: all, action: protocol.CleanupDelete, reason: protocol.CleanupReasonFinished},
+		{name: "failed finished detached head without snapshot ready", in: base(func(in *cleanupInput) {
+			in.finished, in.failedFinished, in.detachedHead, in.git.Unpushed = true, true, true, 2
+		}), rules: all, action: protocol.CleanupKeep, reason: protocol.CleanupReasonFinished, keep: protocol.KeepUnpushed},
+		{name: "failed dispatched worktree skips risky local files", in: base(func(in *cleanupInput) {
+			in.finished, in.failedFinished, in.failedDispatched, in.localFiles = true, true, true, risky
+		}), rules: all, action: protocol.CleanupDelete, reason: protocol.CleanupReasonFinished},
+		{name: "failed interactive worktree keeps risky local files", in: base(func(in *cleanupInput) {
+			in.finished, in.failedFinished, in.localFiles = true, true, risky
+		}), rules: all, action: protocol.CleanupKeep, reason: protocol.CleanupReasonFinished, keep: protocol.KeepLocalFiles},
+		{name: "failed worktree keeps risky nested repository", in: base(func(in *cleanupInput) {
+			in.finished, in.failedFinished, in.failedDispatched, in.failedSnapshotReady, in.git.Dirty = true, true, true, true, true
+			in.nested = &protocol.NestedRepositories{Unsaved: []string{"sub"}}
+		}), rules: all, action: protocol.CleanupKeep, reason: protocol.CleanupReasonFinished, keep: protocol.KeepNestedRepository},
+		{name: "failed worktree keeps open pull request", in: base(func(in *cleanupInput) {
+			in.finished, in.failedFinished, in.failedDispatched, in.git.PRState = true, true, true, "open"
+		}), rules: all, action: protocol.CleanupKeep, reason: protocol.CleanupReasonFinished, keep: protocol.KeepOpenPR},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

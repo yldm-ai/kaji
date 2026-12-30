@@ -38,7 +38,7 @@ The daemon reclaims a session a day after it is over: it archives the session, e
 - Where the system hides the environment of a process, as macOS does for some programs, one that detached itself goes on and keeps the worktree. The test of it runs on Linux only.
 - A worktree that only ignored files keep has no session in the list any more. The workspace is still there, and the cleanup preview names the files.
 
-Related: [finished sessions leave the list](2026-12-26-finished-sessions-leave-the-list.md) owns the states and what is left alone, [old waits are checked again](2026-12-29-old-waits-are-checked-again.md) the sessions with merged pull requests, and [a merge removes the worktree](2026-12-27-a-merge-removes-the-worktree.md) the removal.
+Related: [finished sessions leave the list](2026-12-26-finished-sessions-leave-the-list.md) owns the states and what is left alone, [old waits are checked again](2026-12-29-old-waits-are-checked-again.md) the sessions with merged pull requests, [a merge removes the worktree](2026-12-27-a-merge-removes-the-worktree.md) the removal, and [failed sessions are reclaimed sooner with worktree snapshots](../bug-fix/2026-12-30-failed-sessions-reclaimed-with-snapshots.md) updates the policy for failed sessions and dirty worktrees.
 
 ## Verification
 

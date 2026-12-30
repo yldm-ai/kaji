@@ -1,0 +1,46 @@
+# Agent Note: Failed sessions are reclaimed sooner with worktree snapshots
+
+Status: implemented
+
+## Problem
+
+Failed sessions continued to stay in the active list and on the phone's `Failed` counter indefinitely, leaving their worktrees on disk:
+
+1. **Dirty or unpushed failed worktrees stayed forever**: `archiveFinishedSessions` ran `sessionKept` on failed sessions identically to `done` sessions. Any failed session that edited files or committed locally before failing received `KeepUncommitted`, `KeepUnpushed`, or `KeepUnmerged` and never left `Failed`.
+2. **24-hour delay and 10-minute startup delay**: failed sessions waited for `archive_finished_after` (24 hours), and `startSessionArchive` waited 10 minutes after daemon startup before its first pass, so frequent daemon rollouts kept resetting the timer.
+3. **Stale `Progress.Needs` or proposals deadlocked failed sessions**: `protocol.SessionHookState` returns `HookStateFailed` for `SessionStatusError` (hiding `Progress.Needs`), `recheck` skips `SessionStatusError` (other than sign-in errors), and `protocol.SessionOver` returned `false` when `Progress.Needs` or proposals were present.
+4. **Zero-sequence failed sessions skipped on startup backfill**: `session.Manager` only backfilled `Finish` on startup when `LastSequence > 0`, skipping sessions that failed before emitting any timeline entry.
+5. **Ignored generated files blocked dispatched worktree cleanup**: under the default `keep_when: any_local_files`, gitignored build or generated files in dispatched worktrees blocked cleanup even after the session was archived.
+
+## Decision
+
+Failed sessions are reclaimed on a shorter schedule and their dirty worktrees are snapshotted into the main repository before removal, extending and partially superseding [sessions that are over are reclaimed](../feature/2026-12-29-over-sessions-are-reclaimed.md):
+
+- **Separate failed reclaim delay (`archive_failed_after`)**: `DaemonConfig.ArchiveFailedDelay()` defaults to `DefaultArchiveFailedAfter` (2 hours), capped by `ArchiveFinishedDelay()` when shorter, and disabled (`0`) when `archive_finished_after` is `off` unless `archive_failed_after` is set explicitly. `done` and `closed` sessions keep the 24-hour default and all existing `sessionKept` protections.
+- **Failed sessions leave `Failed` unless a PR is open or sign-in rechecks remain**: in `archiveFinishedSessions`, failed sessions are only held back for active use (`sessionsInUse`, pinned/snoozed workspace, non-archivable session), pending sign-in rechecks (`session.SignInRecheckPending`), or open/draft pull requests (`watched` or `failedSessionOpenPR`). Uncommitted, unpushed, or unmerged git state no longer keeps a failed session in the `Failed` list.
+- **Snapshot before worktree removal**: in `workspace_cleanup.go`, when removing a worktree whose last session failed and was auto-archived (`cleanupWSRuntime.failedFinished`), `pinReclaimedWorktreeSnapshot` records tracked modifications and untracked non-ignored files with `git.PinSnapshot` under `refs/kaji/reclaimed/<workspaceID>` in the main repository's shared git object database before running `git worktree remove --force`. Unmerged named branches stay intact in `refs/heads/<branch>` via `DeleteLandedBranch`. If `HiddenChanges` (`--skip-worktree`) exist or cannot be read, or if `PinSnapshot` fails, the worktree is kept (`KeepUncommitted`).
+- **Dispatched vs. interactive local files**: for dispatched failed worktrees (`protocol.SessionDispatched`), `KeepLocalFiles` is skipped so gitignored generated/build outputs do not strand automated worktrees. Interactive (non-dispatched) failed worktrees still enforce `KeepLocalFiles` (for example `.env`), archiving the session while keeping the worktree. `KeepNestedRepository` (including dirty submodules), `KeepOpenPR`, `KeepPinned`, `KeepPlanned`, `KeepSharedWorktree`, `KeepSessionRunning`, `KeepTerminalRunning`, `KeepSetupRunning`, `KeepScheduleRunning`, `KeepProcessRunning`, and `KeepGitUnknown` remain enforced for all workspaces.
+- **No deadlock on stale needs/proposals and zero-sequence startup backfill**: `protocol.SessionOver` no longer blocks `HookStateFailed` on `Progress.Needs` or proposals; `session.Manager` startup backfill includes `SessionStatusError` even when `LastSequence == 0`.
+- **Immediate startup archive pass**: `startSessionArchive` runs `archiveFinishedSessions` right after `reconcileStaleWaits` at daemon startup so overdue failed or done sessions are reclaimed promptly across restarts and upgrades.
+
+## Alternatives considered
+
+- **Force-delete failed worktrees without snapshotting**: simpler, but permanently loses uncommitted edits when a session fails partway through a change. Pinning `refs/kaji/reclaimed/<workspaceID>` preserves full recoverability in git while freeing the working tree directory and build artifacts.
+- **Keep `sessionKept` for failed sessions and only shorten the delay**: avoids snapshot code, but leaves every dirty or unpushed failed session stuck in `Failed` forever on worker hosts, which is the primary failure mode.
+- **Skip `KeepLocalFiles` for all failed worktrees**: simpler than checking `SessionDispatched`, but risks deleting interactive users' gitignored `.env` or local credential files in a worktree where a session happened to fail.
+- **Wait 10 minutes after startup before running `archiveFinishedSessions`**: keeps startup quiet, but hosts with frequent daemon rollouts never reclaim overdue failed sessions before the next restart.
+
+## Consequences
+
+- Overdue failed sessions drop out of the `Failed` counter on the phone, desktop, CLI, and control center within 2 hours of failing (and immediately on startup/upgrade for already-overdue sessions).
+- Reclaimed dirty or detached failed worktrees remain recoverable from the main repository via `refs/kaji/reclaimed/<workspaceID>`, and unmerged branches remain in `refs/heads/<branch>`.
+- `refs/kaji/reclaimed/*` refs accumulate in the main repository's git refs until pruned manually or by a future ref-pruning rule, though they share the repository's object store and occupy far less disk than full worktrees with build artifacts.
+- Interactive failed worktrees containing gitignored files or any worktree containing a dirty nested repository or `--skip-worktree` file remain on disk while their failed session is still archived out of `Failed`.
+
+Related: partially supersedes [sessions that are over are reclaimed](../feature/2026-12-29-over-sessions-are-reclaimed.md); builds on [finished sessions leave the list](../feature/2026-12-26-finished-sessions-leave-the-list.md) and [ghost waiting_input reconciliation and phone display](2026-12-30-ghost-waiting-input-reconciliation-and-phone-display.md).
+
+## Verification
+
+- `packages/protocol`: `TestSessionOver`, `TestArchiveFailedDelay`.
+- `packages/daemon/server`: `TestOverSessionsAreReclaimed`, `TestFailedSessionReclaimSnapshotsWorktreeAndPreservesBranch`, `TestArchiveFailedAfterOffAndSignInRecheck`, `TestStartupBackfillsAndReclaimsZeroSequenceFailedSession`, `TestArchiveFinishedAfterOverTheWire`, `TestEvaluateCleanupRules`.
+- Live verification on the host daemon upgrading to the built binary and confirming an overdue dirty failed session (`se-9ee31ea7`) is archived (`failed` count drops to 0), its worktree is removed, and its uncommitted edits and unmerged branch are preserved in the main repository.

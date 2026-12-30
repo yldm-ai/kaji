@@ -34,6 +34,9 @@ func (d *Daemon) startSessionArchive() func() {
 		if err := d.reconcileStaleWaits(ctx, time.Now()); err != nil && ctx.Err() == nil {
 			d.logger().Warn("reconcile stale waits on startup", "error", err)
 		}
+		if err := d.archiveFinishedSessions(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			d.logger().Warn("archive finished sessions on startup", "error", err)
+		}
 		t := time.NewTimer(sessionArchiveStartupDelay)
 		defer t.Stop()
 		for {
@@ -57,9 +60,18 @@ func (d *Daemon) startSessionArchive() func() {
 	}
 }
 
-// archiveFinishedSessions archives the sessions that are done, closed or failed for longer than archive_finished_after, and those whose pull requests are merged an hour after they are done while the merged rule of cleanup is on. On the others whose time has passed it notes which work keeps them. The worktree goes with the last session in it.
+// archiveFinishedSessions archives the sessions that are done or closed for longer than archive_finished_after, failed sessions after archive_failed_after, and those whose pull requests are merged an hour after they are done while the merged rule of cleanup is on. On done sessions whose time has passed it notes which work keeps them; failed sessions only wait for open pull requests or pending sign-in rechecks, while worktree cleanup snapshots any uncommitted work before removing the folder. The worktree goes with the last session in it.
 func (d *Daemon) archiveFinishedSessions(ctx context.Context, now time.Time) error {
-	delay, err := d.cfgMgr.Config().ArchiveFinishedDelay()
+	cfg := d.cfgMgr.Config()
+	delay, err := cfg.ArchiveFinishedDelay()
+	if err != nil {
+		return err
+	}
+	failedDelay, err := cfg.ArchiveFailedDelay()
+	if err != nil {
+		return err
+	}
+	recheckDelay, err := cfg.RecheckNeedsDelay()
 	if err != nil {
 		return err
 	}
@@ -100,8 +112,12 @@ func (d *Daemon) archiveFinishedSessions(ctx context.Context, now time.Time) err
 		if age >= cleanupGrace && !a.Finish.Restored && d.workspaceMergedRuleOn(ws) {
 			merged = d.workMerged(a)
 		}
+		isFailed := protocol.SessionHookState(a) == protocol.HookStateFailed
 		after := delay
-		if len(merged) > 0 && (delay == 0 || cleanupGrace < delay) {
+		if isFailed {
+			after = failedDelay
+		}
+		if len(merged) > 0 && (after == 0 || cleanupGrace < after) {
 			after = cleanupGrace
 		}
 		if after == 0 {
@@ -120,7 +136,7 @@ func (d *Daemon) archiveFinishedSessions(ctx context.Context, now time.Time) err
 			return err
 		}
 		var kept *protocol.SessionKept
-		skip := needed[a.ID] || !archivableSession(a) || known && !ws.Archived && (ws.Pinned || ws.SnoozedUntil != nil)
+		skip := needed[a.ID] || !archivableSession(a) || (known && !ws.Archived && (ws.Pinned || ws.SnoozedUntil != nil)) || (isFailed && session.SignInRecheckPending(a, recheckDelay))
 		if !skip {
 			for _, url := range watched[a.ID] {
 				if !slices.ContainsFunc(merged, func(r protocol.SessionPRRef) bool { return r.URL == url }) {
@@ -129,7 +145,11 @@ func (d *Daemon) archiveFinishedSessions(ctx context.Context, now time.Time) err
 				}
 			}
 			if kept == nil {
-				kept = d.sessionKept(ctx, a, ws, merged, seen)
+				if isFailed {
+					kept = d.failedSessionOpenPR(a, ws, merged)
+				} else {
+					kept = d.sessionKept(ctx, a, ws, merged, seen)
+				}
 			}
 			if ctx.Err() != nil {
 				// Git was interrupted, which says nothing about the work.
@@ -146,7 +166,7 @@ func (d *Daemon) archiveFinishedSessions(ctx context.Context, now time.Time) err
 			var archived bool
 			archived, err = d.sessions.ArchiveFinished(a.ID, a.Finish.At, number)
 			if archived {
-				d.logger().Info("archived a finished session", "session", a.ID, "pr", number)
+				d.logger().Info("archived a finished session", "session", a.ID, "pr", number, "failed", isFailed)
 			}
 			if archived && number > 0 && known {
 				left[ws.ID] = ws.Cwd
@@ -157,8 +177,36 @@ func (d *Daemon) archiveFinishedSessions(ctx context.Context, now time.Time) err
 		}
 	}
 	d.cleanUpAfterSessions(left, workspaces)
-	if delay > 0 {
+	if delay > 0 || failedDelay > 0 {
 		return d.cleanUpFinished(ctx, now)
+	}
+	return nil
+}
+
+// failedSessionOpenPR returns KeepOpenPR when a failed session has an open or draft pull request on its workspace checkout or among the PRs it created.
+func (d *Daemon) failedSessionOpenPR(a protocol.SessionSnapshot, ws protocol.Workspace, merged []protocol.SessionPRRef) *protocol.SessionKept {
+	if pr := cleanupStoredPR(ws); pr != nil && ws.ID != "" && samePath(a.Cwd, ws.Cwd) {
+		switch strings.ToLower(pr.State) {
+		case "open", "draft":
+			return &protocol.SessionKept{Cause: protocol.KeepOpenPR, PullRequest: pr.Number}
+		}
+	}
+	refs, err := d.store.ListSessionPRRefs(a.ID)
+	if err != nil {
+		return nil
+	}
+	for _, r := range refs {
+		if r.Origin != protocol.SessionPRRefCreated || r.Status == nil {
+			continue
+		}
+		if slices.ContainsFunc(merged, func(m protocol.SessionPRRef) bool { return m.URL == r.URL }) {
+			continue
+		}
+		switch strings.ToLower(r.Status.State) {
+		case "open", "draft":
+			number, _ := strconv.Atoi(path.Base(r.URL))
+			return &protocol.SessionKept{Cause: protocol.KeepOpenPR, PullRequest: number}
+		}
 	}
 	return nil
 }
