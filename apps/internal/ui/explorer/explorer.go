@@ -231,7 +231,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 
 	connected := core.NewMemo(cx, func() bool { return app.ConnStatus.Get() == "connected" })
 	cx.Effect(func() {
-		if !connected.Get() {
+		if !app.Connected() {
 			return
 		}
 		cx.Untrack(func() {

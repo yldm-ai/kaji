@@ -23,7 +23,7 @@ func agentUpdates(cx *core.Scope, app *state.AppState) core.Node {
 		return strings.Join(out, ", ")
 	}
 	cx.Effect(func() {
-		if app.ConnStatus.Get() == "connected" {
+		if app.Connected() {
 			cx.Untrack(app.CheckProviderUpdates)
 		}
 	})

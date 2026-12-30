@@ -58,7 +58,7 @@ func (c *ControlState) initArchive(cx *core.Scope) {
 		return n
 	})
 	cx.Effect(func() {
-		if !s.SinglePane.Get() || s.ConnStatus.Get() != "connected" {
+		if !s.SinglePane.Get() || !s.Connected() {
 			return
 		}
 		live.Get()

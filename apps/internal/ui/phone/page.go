@@ -364,8 +364,8 @@ func Column(id string, children ...core.Node) core.Scroll {
 	}}
 }
 
-// Online reports whether the host answers (tracked). Everything that sends is disabled while it does not.
-func Online(app *state.AppState) bool { return app.ConnStatus.Get() == "connected" }
+// Online reports whether the host answers (tracked, also for each new connection). Everything that sends is disabled while it does not.
+func Online(app *state.AppState) bool { return app.Connected() }
 
 // OfflineBar says that the host does not answer and since when, and dials it again. It leaves the app the time to get a lost connection back by itself. What the page showed last stays readable under it.
 func OfflineBar(cx *core.Scope, app *state.AppState) core.Node {

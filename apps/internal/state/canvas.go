@@ -64,7 +64,7 @@ func (s *AppState) NewCanvasView(cx *core.Scope) *CanvasView {
 		}
 	}
 	cx.Effect(func() {
-		id, up := session.Get(), s.ConnStatus.Get() == "connected"
+		id, up := session.Get(), s.Connected()
 		cx.Untrack(func() {
 			leave()
 			if id != v.sessionID {

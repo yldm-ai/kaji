@@ -164,7 +164,10 @@ func TestPhoneCommitWaitsForTheConnection(t *testing.T) {
 	}
 	online("connected")
 	s.WaitUntil(5*time.Second, func() bool { return host.count(kind) == 2 })
-	host.release(kind, 1, protocol.CommitDiffResponse{Sha: sha, Subject: "Read once", Patch: goFile("a.go").Patch})
+	// Another connection takes the place of that one while the app shows connected all along.
+	s.Post(func() { s.state.ConnGen.Update(func(n uint64) uint64 { return n + 1 }) })
+	s.WaitUntil(5*time.Second, func() bool { return host.count(kind) == 3 })
+	host.release(kind, 2, protocol.CommitDiffResponse{Sha: sha, Subject: "Read once", Patch: goFile("a.go").Patch})
 	s.WaitFor("text:Read once", 5*time.Second)
 }
 

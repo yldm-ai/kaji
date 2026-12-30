@@ -79,7 +79,7 @@ func onHostChange(cx *core.Scope, app *state.AppState, forget func()) {
 func hostLoad[T any](cx *core.Scope, app *state.AppState, forget func(), load func(context.Context, *client.Client) (T, error), show func(T)) {
 	was := app.ActiveHostID.GetUntracked()
 	cx.Effect(func() {
-		host, connected := app.ActiveHostID.Get(), app.ConnStatus.Get() == "connected"
+		host, connected := app.ActiveHostID.Get(), app.Connected()
 		cx.Untrack(func() {
 			if host != was {
 				was = host

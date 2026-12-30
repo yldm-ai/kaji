@@ -12,6 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // sleepyLink is a way to a daemon whose connections go dead without a sign, as they do while a computer sleeps. Those made afterwards work.
@@ -191,6 +192,39 @@ func TestSilentHotSwapAfterMinimizeNeverDropsConnStatus(t *testing.T) {
 	if shownDropped.Load() || unreachable.Load() {
 		t.Fatal("hot-swap flashed connecting or offline")
 	}
+}
+
+// A canvas on screen goes on after its connection was replaced without a sign: the daemon drew only for the connection before.
+func TestCanvasGoesOnAfterSilentHotSwap(t *testing.T) {
+	d, owner := startPairingDaemon(t)
+	made, err := owner.CreateWorkspace(t.Context(), protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Studio", InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Lead"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.SendMessage(t.Context(), protocol.SendSessionMessageRequest{SessionID: made.Session.ID, Text: "Paint a small sunset with a swarm"}); err != nil {
+		t.Fatal(err)
+	}
+	link := newSleepyLink(t, d)
+	s, app := startSavedPhone(t, "shown", HostEntry{ID: "shown", Name: "Studio", URL: link.url})
+	app.WaitUntil(20*time.Second, func() bool {
+		return s.ConnStatus.GetUntracked() == "connected" && len(s.Workspaces.GetUntracked()) > 0
+	})
+	var v *CanvasView
+	app.Post(func() {
+		s.SelectedWorkspaceID.Set(made.Workspace.ID)
+		v = s.NewCanvasView(s.Scope)
+	})
+	app.WaitUntil(60*time.Second, func() bool { return v.Ready.GetUntracked() })
+
+	gen := s.ConnGen.GetUntracked()
+	app.SetEnvironment(core.Environment{Lifecycle: core.LifecycleBackground})
+	link.sleep()
+	app.Settle()
+	// Only the whole picture, which opens every watch, makes the view ready.
+	app.Post(func() { v.Ready.Set(false) })
+	app.SetEnvironment(core.Environment{})
+	app.WaitUntil(15*time.Second, func() bool { return s.ConnGen.GetUntracked() > gen })
+	app.WaitUntil(10*time.Second, func() bool { return v.Ready.GetUntracked() })
 }
 
 // A dial that was left hanging while the phone was suspended in the background is replaced immediately on reopen instead of waiting for the 10-second connect timeout.
