@@ -44,7 +44,7 @@ func startAcceptFleetEnv(t *testing.T, width, height core.Points) *acceptFleetEn
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(repo) })
+	t.Cleanup(func() { fixture.RemoveProject(repo) })
 	fixture.RunGitT(t, repo, "init", "-b", "main")
 	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("# Payments service\n"), 0o644); err != nil {
 		t.Fatal(err)
