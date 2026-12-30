@@ -501,7 +501,10 @@ func (r *Runner) start(ctx context.Context, commit string) error {
 				p.WaitReason = fmt.Sprintf("retry %d in %s after %s", p.Retries, delay.Round(time.Second), rerr.summary())
 				ro.Phase, ro.Error = PhaseWaiting, "build: "+err.Error()
 				r.Log("the rollout build of %s failed transiently and will retry in %s (attempt %d): %s", short(commit), delay.Round(time.Second), p.Retries, rerr.summary())
-				r.tellWaiting(ro, p.WaitReason)
+				// The other tries differ only in their number and in the load that the host had.
+				if p.Retries == 1 {
+					r.tellWaiting(ro, p.WaitReason)
+				}
 				return r.save()
 			}
 		}

@@ -25,6 +25,8 @@ One fault held good commits back: the cache of test programs was trimmed before 
 
 A package is skipped when nothing in its key changed. The key covers the packages that it imports, also those that only its tests import, with every file in their folders and in those below them that hold no package, and all files that belong to no package, such as `.github/scripts` and `apps/ade/nsgo.yaml`. A test that reads or compiles files of a package that it does not import has to name its own package in `wholeTreeTestPkgs` (`packages/daemon/release/rollout/check.go`), as `devrelease` does. On 2026-12-28 no other test needs it.
 
+Which folders hold a package, and which of these have tests, is in every key. A test of the layout, such as `packages/daemon/layout_test.go`, therefore runs again when a package is added, moved or removed, without being named anywhere. Of 120 commits, 2 changed that, and each such commit runs everything once.
+
 ## Alternatives considered
 
 - **Groups of four again**: four computers would still get an unproven build when the first one is busy.

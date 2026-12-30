@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -658,7 +659,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 	}()
 	// A test that fails now and then must not keep a release from everybody until the next merge. Under host pressure, pause to let load settle before repeating; if it still fails, return a retryable error so the runner retries with backoff instead of abandoning the rollout. Its package is not remembered as passed, so the next commit runs it again.
 	for _, r := range again {
-		// Before the wait, which a newer commit ends without another result.
+		// Before the wait, so that the log says what it is for.
 		s.log("%s: the tests of %s failed and are repeated: %v", short(commit), r.pkg, r.first)
 	}
 	for _, r := range again {
@@ -890,13 +891,15 @@ func testBinaryKey(baseHash []byte, pkg string, infos map[string]listPkgInfo, sr
 	return hex.EncodeToString(sum.Sum(nil))
 }
 
-// classifyTreeFiles partitions non-package files into repo-level shared files (which can affect any test reading outside its package, such as .github/scripts/* or the desktop app's nsgo.yaml) and per-package data subtrees (such as testdata/** inside a package directory).
+// classifyTreeFiles partitions non-package files into repo-level shared files (which can affect any test reading outside its package, such as .github/scripts/* or the desktop app's nsgo.yaml) and per-package data subtrees (such as testdata/** inside a package directory). Which directories hold packages, and which of these have tests, counts as shared as well: some tests look at the layout of the repository, and it seldom changes.
 func classifyTreeFiles(blobByPath map[string]string, pkgDirs map[string]bool) (sharedHash []byte, pkgDataFiles map[string][]string) {
 	pkgDataFiles = map[string][]string{}
 	var shared []string
+	withTests := map[string]bool{}
 	for name := range blobByPath {
 		dir := path.Dir(name)
 		if pkgDirs[dir] {
+			withTests[dir] = withTests[dir] || strings.HasSuffix(name, "_test.go")
 			continue
 		}
 		owner := ""
@@ -917,6 +920,9 @@ func classifyTreeFiles(blobByPath map[string]string, pkgDirs map[string]bool) (s
 	for _, f := range shared {
 		_, _ = io.WriteString(sum, blobByPath[f])
 		_, _ = io.WriteString(sum, "\n")
+	}
+	for _, dir := range slices.Sorted(maps.Keys(withTests)) {
+		_, _ = fmt.Fprintf(sum, "package:%s:%t\x00", dir, withTests[dir])
 	}
 	for dir := range pkgDataFiles {
 		slices.Sort(pkgDataFiles[dir])

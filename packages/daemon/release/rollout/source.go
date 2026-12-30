@@ -132,7 +132,7 @@ func (s Source) pressureActive(ctx context.Context) (resources.PressureAssessmen
 	return p, p.Active()
 }
 
-// waitForPressureSettle pauses up to maxWait while host CPU/memory pressure is active before retrying a failed test, returning noRoomError if a newer commit supersedes this one.
+// waitForPressureSettle pauses up to maxWait while host CPU/memory pressure is active before retrying a failed test. A newer commit does not end it: the check is nearly over, and without its result nothing would go out while commits keep coming.
 func (s Source) waitForPressureSettle(ctx context.Context, commit string, maxWait time.Duration) error {
 	p, active := s.pressureActive(ctx)
 	if !active || maxWait <= 0 {
@@ -155,10 +155,7 @@ func (s Source) waitForPressureSettle(ctx context.Context, commit string, maxWai
 			return noRoomError{reason: p.Reason, cause: ctx.Err()}
 		case <-time.After(wait):
 		}
-		if head, err := s.Head(ctx); err == nil && head != commit {
-			return noRoomError{reason: p.Reason, cause: errOutdated}
-		}
-		p, active = s.pressureActive(ctx)
+		_, active = s.pressureActive(ctx)
 		if !active {
 			s.log("host pressure settled for %s; retrying failed checks", short(commit))
 			return nil
@@ -486,7 +483,7 @@ func (s Source) complete(ctx context.Context, b Build) (Build, error) {
 // spacePoll is how often a build or a check that waits for free space looks again.
 var spacePoll = 30 * time.Second
 
-// checkSpaceWait is how long a check that began waits for free space. It holds the rollout up, and what it wrote is not free before it ends.
+// checkSpaceWait is how long a build or a check that began waits for free space. It holds the rollout up, and what a check wrote is not free before it ends.
 var checkSpaceWait = 10 * time.Minute
 
 // errOutdated ends the wait of a check when a newer commit was merged.
@@ -689,8 +686,10 @@ func (s Source) waitForSpace(ctx context.Context, commit string) error {
 	return s.waitUntil(ctx, commit, func() error { return s.diskFull(s.space) }, func() bool { return false })
 }
 
-// waitToBuild is waitForSpace for a new build, which gives way to other work on a busy host as well. What has begun does not: it would hold everything up for longer, and find the host busy with its own tests.
+// waitToBuild is waitForSpace for a new build, which gives way to other work on a busy host as well. What has begun does not: it would hold everything up for longer, and find the host busy with its own tests. The runner found room just before, so that a wait here is for a disk that filled up since. It ends like that of a check.
 func (s Source) waitToBuild(ctx context.Context, commit string) error {
+	ctx, cancel := context.WithTimeout(ctx, checkSpaceWait)
+	defer cancel()
 	var allTheSame string
 	err := s.waitUntil(ctx, commit, func() (err error) {
 		if err := s.diskFull(s.space); err != nil {

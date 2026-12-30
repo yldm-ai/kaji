@@ -384,6 +384,56 @@ func TestABusyHostHoldsBuildsBackOnlySoLong(t *testing.T) {
 	})
 }
 
+// The disk can fill up between the look of the runner and the build. The watch goes on then, says what it waits for, and builds what is the newest commit once there is room.
+func TestADiskThatFillsUpAsABuildBeginsDoesNotHoldTheWatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		var full, freed atomic.Bool
+		s := Source{Dir: dir, MinFree: 12e9, Log: t.Logf,
+			free: func(string) (int64, error) {
+				if full.Load() && !freed.Load() {
+					return 5e9, nil
+				}
+				return 50e9, nil
+			},
+			hostState:  func(context.Context) resources.HostState { return resources.HostState{} },
+			simRunning: func(context.Context) (string, bool) { return "", false },
+		}
+		f := &fixture{head: "c0", nodes: []Node{rolled()}, start: time.Now()}
+		r := f.runner(t, dir)
+		r.Quiet, r.Limit, r.Room, r.CanPrepare = 0, 0, s.Room, s.CanPrepare
+		build := r.Build
+		r.Build = func(ctx context.Context, commit string) (Build, error) {
+			if commit != "c0" {
+				full.Store(true)
+				if err := s.waitToBuild(ctx, commit); err != nil {
+					return Build{}, err
+				}
+			}
+			return build(ctx, commit)
+		}
+		watchWith(t, r, func() {
+			pause(time.Second)
+			handoff.Lock()
+			f.head = "c1"
+			handoff.Unlock()
+			pause(20 * time.Minute)
+			if st := state(t, dir); st.Pending == nil || st.Pending.Commit != "c1" || !strings.Contains(st.Pending.WaitReason, "12.0 GB free") {
+				t.Errorf("after 20 minutes: pending %+v", st.Pending)
+			}
+			handoff.Lock()
+			f.head = "c2"
+			handoff.Unlock()
+			pause(time.Minute)
+			freed.Store(true)
+			pause(5 * time.Minute)
+			if got := fmt.Sprint(f.builds); got != "[c2]" {
+				t.Errorf("built %s, want [c2]", got)
+			}
+		})
+	})
+}
+
 // The tests of a check keep the host busy themselves, so a check that began does not wait for that.
 func TestACheckDoesNotWaitForABusyHost(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -667,5 +717,47 @@ func TestCheckUnderHostPressureBacksOffAndReturnsRetryableError(t *testing.T) {
 	// The wait may end with a newer commit, so the log names the failure before it.
 	if before, _, _ := strings.Cut(allLogs, "waits before retrying failed checks"); !strings.Contains(before, "packages/daemon/flaky failed and are repeated") || !strings.Contains(before, "TestAlwaysFails") {
 		t.Errorf("the failure is not logged before the wait:\n%s", allLogs)
+	}
+}
+
+// A check that is nearly over ends although a newer commit is on the branch: a watch would begin again at every merge, and `kaji rollout now` would build the same commit without an end.
+func TestACheckUnderHostPressureEndsAlthoughANewerCommitCame(t *testing.T) {
+	oldBackoff, oldSettle := checkRetryBackoff, checkRetrySettleWait
+	checkRetryBackoff, checkRetrySettleWait = 10*time.Millisecond, 30*time.Millisecond
+	t.Cleanup(func() { checkRetryBackoff, checkRetrySettleWait = oldBackoff, oldSettle })
+
+	origin, run := newOrigin(t)
+	write := func(name, content string) string {
+		t.Helper()
+		p := filepath.Join(origin, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(content), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+		run("add", ".")
+		run("commit", "--quiet", "-m", name)
+		return run("rev-parse", "HEAD")
+	}
+	write("go.work", "go 1.27\n\nuse (\n\t./apps/cli\n\t./apps/kaji\n\t./packages/daemon\n)\n")
+	write("packages/daemon/go.mod", "module github.com/yldm-ai/kaji/packages/daemon\n\ngo 1.27\n")
+	marker := filepath.Join(t.TempDir(), "failed-once")
+	commit := write("packages/daemon/flaky/flaky_test.go", fmt.Sprintf("package flaky\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestFailsOnce(t *testing.T) {\n\tif _, err := os.Stat(%q); err != nil {\n\t\t_ = os.WriteFile(%q, nil, 0o600)\n\t\tt.Fatal(\"boom under load\")\n\t}\n}\n", marker, marker))
+	write("newer.txt", "newer\n")
+
+	load := 16.0
+	s := Source{
+		URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts"), Log: t.Logf,
+		hostState: func(context.Context) resources.HostState { return resources.HostState{Cores: 10, Load1: &load} },
+	}
+	if _, err := s.Head(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Check(t.Context(), commit); err != nil {
+		t.Fatalf("the test passes when it is repeated, but the check says: %v", err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("the test did not run")
 	}
 }
