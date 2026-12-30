@@ -18,7 +18,7 @@ No push starts a release. `.github/workflows/release-on-main.yml` and `.github/w
 
 A pushed `v*` tag starts nothing either. A GitHub release made by hand creates such a tag, and the workflow would build for it and then fail, because the release exists.
 
-No test decides whether the workflow publishes a release: `backend-release.yml` must not run `go test` or wait for another workflow's result. `.github/workflows/ci.yml` holds the tests and starts only by hand: `gh workflow run ci.yml --ref <branch>`. Authors run the tests of what they change before they merge. `kaji rollout` does run tests before it publishes a release, because `rollout watch` releases without anybody choosing the commit.
+No test decides whether the workflow publishes the commands and the daemon. The clients are different since 2026-12-30: they [ship only after their tests](2026-12-30-clients-ship-only-after-their-tests.md), and a release whose desktop app fails them has the installers of the one before. `.github/workflows/ci.yml` holds the tests and starts only by hand: `gh workflow run ci.yml --ref <branch>`. Authors run the tests of what they change before they merge. `kaji rollout` does run tests before it publishes a release, because `rollout watch` releases without anybody choosing the commit.
 
 What still stops a release are checks of the release itself: the secrets are set, the version is new and is raised when `MinProtocolVersion` is, the macOS signature and notarization are valid, the command reports its version, and the update manifest is signed. An installed app or daemon could not update to a release that fails one of these, or older ones would be cut off by it.
 
@@ -38,4 +38,4 @@ What still stops a release are checks of the release itself: the secrets are set
 
 ## Verification
 
-`release-on-main.yml` and `backend-release.yml` have no trigger but `workflow_dispatch`, and contain no `go test` and no job that needs one of another workflow.
+`release-on-main.yml` and `backend-release.yml` have no trigger but `workflow_dispatch`, and the job that publishes runs also when the tests of the clients fail.

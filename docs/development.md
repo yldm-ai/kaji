@@ -70,6 +70,12 @@ nsgo sign updates -o nsgo-update.yaml -app dev.yldm.kaji -version 0.2.1.120 linu
 
 It is all of them or none, because the signed list of a release names the packages of all. When they are not built, the installers of the release before are attached to the new release again, so downloads and the update check of installed apps go on working.
 
+**A client is released only from a commit whose client tests passed.** The daemon and the commands do not wait for them.
+
+- The release above tests the desktop app first when it builds one. If the tests fail, it carries the installers of the release before and says so in a warning.
+- `gh workflow run studio-release.yml -f client=<name>` releases one of the other apps for the Mac. It runs their tests, unless they have passed for the commit already, and publishes nothing when they fail. To release several, run CI on `main` first and start them on the same commit.
+- `make build-phone-store` refuses a commit without a pass. Before you build another client for release on your own computer, ask the same script: `.github/scripts/clients-passed.sh HEAD ade shared`.
+
 When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
 
 A change that raises `MinProtocolVersion` shuts out the apps, tools and daemons of earlier releases, so it also needs a new MAJOR.MINOR.PATCH in `apps/ade/nsgo.yaml` and `apps/companion/nsgo.yaml`; the release is refused otherwise. Standalone daemons do not install such a release by themselves. Install it on all your devices together.
