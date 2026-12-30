@@ -24,8 +24,10 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 - **Only Kaji Desktop is numbered together with the daemon** (`localdaemon.BundledVersion`). Every other client has numbers of its own, and says which daemon it goes with only when its build was told (`backendVersion`).
 
 - **Each focused client supplies its home page.** The shared window in `apps/internal/ui/desktop/focus` accepts a title, icon, destination and page constructor. Following a notification, opening a workspace or going to settings leaves a way back to that page. Pilot supplies a default system key through its client options. The other apps leave that key free.
-- **A canvas keeps positions and links on this computer, separately for each daemon.** Session identifiers name the nodes. A link alone starts no work. The user can put the preview of the last finished reply into another session’s draft and review it before sending. Moving a card or removing a link changes no session.
-- **A bot step in a linear workflow keeps two identifiers.** The workflow records its workspace and bot. The engine checks the workspace and resolves project membership and permissions for each run, even after a team changes. A missing bot cannot silently become a demo session. The server advertises `workflowBots` and manual workflows run only after a separate action.
+- **A canvas keeps positions and links on this computer, separately for each daemon.** Session identifiers name the nodes. A link alone starts no work. Passing a reply reads the most recent finished answer from the timeline. It keeps the line breaks and any unsent draft in the other session. The user can review both before sending. Moving a card or removing a link changes no session.
+- **A bot step in a linear workflow keeps two identifiers.** The workflow records its workspace and bot. The engine checks the workspace and resolves project membership and permissions for each run, even after a team changes. The editor keeps an unfinished workflow on this computer under the server identifier. A missing bot cannot silently become a demo session. The server advertises `workflowBots` and manual workflows run only after a separate action.
+
+- **Each standalone Mac client has its own update feed.** The manual Studio workflow builds one selected app. The directory names its bundle suffix, version tags and feed. Publishing one app leaves the other version counters and the latest Desktop release alone. The app keeps its updater off outside the direct distribution channel. A configured feed does not imply a signed installer exists yet.
 
 ## Alternatives considered
 
@@ -46,7 +48,9 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 
 ## Verification
 
-Seeing an outgoing message proves only that the client sent it. With `KAJI_LIVE_CODEX_GUI=1` and `KAJI_LIVE_CODEX_HOME` pointing to a signed-in Codex home, the `TestLive` cases in Flow and the eight focused clients use a real account and may incur charges. Run only those packages and cases. The daemon and checkout are temporary. Most task tests commit a random release identifier to that checkout and ask the agent to read it without putting the answer in the prompt. Review checks the requested edit on disk, Chat checks both replies in the window, and Inbox opens an actual failed turn.
+`TestIndependentReleaseChannels` compares the macOS apps with the manual workflow and checks each feed. `.github/scripts/next-version_test.sh` tags the same commit for each app and checks that another release of the commit gets no number for that app.
+
+Seeing an outgoing message proves only that the client sent it. With `KAJI_LIVE_CODEX_GUI=1` and `KAJI_LIVE_CODEX_HOME` pointing to a signed-in Codex home, the `TestLive` cases in Coordinator, Flow and the eight focused clients use a real account and may incur charges. Run only those packages and cases. The daemon and checkout are temporary. Most task tests commit a random release identifier to that checkout and ask the agent to read it without putting the answer in the prompt. Review checks the requested edit on disk, Chat checks both replies in the window, and Inbox opens an actual failed turn. In Coordinator the main conversation must report the identifier after the user returns one of two sibling results. Studio also needs `KAJI_STUDIO_LIVE_CODEX=1` for its delivery test.
 
 Each of the eight focused applications has a `TestFocused` scenario against an isolated daemon and Git repository. `TestTeamWorkflowBot` runs a workflow, removes the bot from the project team and checks that the next run fails without creating a session.
 

@@ -13,6 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/coordinator/internal/shell"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -137,4 +138,61 @@ func TestCoordinateTasks(t *testing.T) {
 	app.Key("enter")
 	app.WaitFor("id:session-conversation >> text:Plan the next release >> nth=0", wait)
 	app.WaitForGone("id:session-composer >> id:composer-context-attachment-side_chat_result", wait)
+}
+
+func TestLiveCoordinateTasks(t *testing.T) {
+	a := focused.Live(t, shell.Client)
+	prompt, value := a.FileChallenge(t)
+	main := a.StartTask(t, "Coordinate release", "Reply only Ready for review. Do not use tools.")
+	a.WaitForReply(t, "Ready for review")
+	const wait = 20 * time.Second
+	a.WaitUntil(wait, func() bool { return a.Exists("id:coord-welcome") || a.Exists("id:coord-choose") })
+	if !a.Exists("id:coord-new-side") || !a.Enabled("id:coord-new-side") {
+		if a.Exists("id:coord-welcome") {
+			a.Press("id:coord-welcome")
+		} else {
+			a.Press("id:coord-choose")
+		}
+		open := "id:coord-open-" + main.ID
+		a.WaitFor(open, wait)
+		a.Press(open)
+	}
+	a.WaitFor("id:session-composer-input", wait)
+	const draft = "Reply with just the release identifier from the attached side chat result. Do not use tools."
+	a.Type("id:session-composer", draft)
+	assign := func(task, answer string) protocol.SessionSnapshot {
+		t.Helper()
+		a.Press("id:coord-new-side")
+		a.WaitFor("id:coord-task", wait)
+		a.Type("id:coord-task", task)
+		a.Press("id:coord-task-submit")
+		side := a.WaitForReply(t, answer)
+		if side.SideChatOf != main.ID || side.ParentSessionID != main.ID || !side.ReadOnly {
+			t.Fatal("expected a read-only sibling under the main task")
+		}
+		a.WaitFor("id:coord-side-"+side.ID, wait)
+		return side
+	}
+	first := assign(prompt, value)
+	second := assign("What is 47 times 83? Return only the four digits. Do not use tools.", "3901")
+	if second.ID == first.ID {
+		t.Fatal("reused first task")
+	}
+	a.Press("id:coord-side-" + first.ID)
+	a.WaitFor("id:session-conversation >> text:"+value+" >> nth=0", wait)
+	a.WaitUntil(wait, func() bool { return a.Enabled("id:coord-return") })
+	a.Press("id:coord-return")
+	a.WaitFor("id:session-composer >> id:composer-context-attachment-side_chat_result", wait)
+	a.WaitUntil(wait, func() bool { return a.Find("id:session-composer-input").Text == draft })
+	a.Press("id:session-composer >> id:session-composer-send")
+	a.WaitUntil(150*time.Second, func() bool {
+		s, err := a.Client.GetSession(t.Context(), main.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.LastError != "" {
+			t.Fatal(s.LastError)
+		}
+		return strings.Contains(s.LastAssistantText, value)
+	})
 }

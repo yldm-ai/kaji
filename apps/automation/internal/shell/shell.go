@@ -3,6 +3,11 @@ package shell
 import (
 	"cmp"
 	"context"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -14,10 +19,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
-	"slices"
-	"strconv"
-	"strings"
-	"time"
 )
 
 var Client = focus.Client("Automation", lucide.Workflow, state.NavAutomations, page)
@@ -48,14 +49,38 @@ func spec(name string, ws protocol.Workspace, steps []step) protocol.WorkflowSpe
 	return w
 }
 
+type workflowDraft struct {
+	Workspace, Name string
+	Steps           []step
+}
+
 func page(cx *core.Scope, a *state.AppState) core.Node {
+	host := core.NewMemo(cx, func() string { return a.ServerInfo.Get().ServerID })
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		id := host.Get()
+		if id == "" {
+			return core.Group{}
+		}
+		return editor(cx, a, id)
+	})
+}
+
+func editor(cx *core.Scope, a *state.AppState, host string) core.Node {
 	c := ui.ColorsOf(cx)
 	edit := core.NewSignal(cx, true)
 	saving := core.NewSignal(cx, false)
-	wsID := core.NewSignal(cx, a.SelectedWorkspaceID.GetUntracked())
-	name := core.NewSignal(cx, "")
-	nodes := core.NewSignalFunc(cx, []step{{Key: 1}}, slices.Equal[[]step])
-	next := 1
+	storage := core.NewPersisted(cx, "kaji.automation.draft."+host, workflowDraft{}, core.PersistOptions{})
+	initial := storage.GetUntracked()
+	if len(initial.Steps) == 0 {
+		initial = workflowDraft{Workspace: a.SelectedWorkspaceID.GetUntracked(), Steps: []step{{Key: 1}}}
+	}
+	wsID := core.NewSignal(cx, initial.Workspace)
+	name := core.NewSignal(cx, initial.Name)
+	nodes := core.NewSignalFunc(cx, initial.Steps, slices.Equal[[]step])
+	next := 0
+	for _, v := range initial.Steps {
+		next = max(next, v.Key)
+	}
 	available := func() []protocol.Workspace {
 		var out []protocol.Workspace
 		for _, w := range a.Workspaces.Get() {
@@ -77,6 +102,34 @@ func page(cx *core.Scope, a *state.AppState) core.Node {
 		}
 		return protocol.Workspace{}
 	}
+	// Save edits locally without writing on every keystroke. Leaving the builder flushes the last edit.
+	var timer *time.Timer
+	var pending workflowDraft
+	flush := func() {
+		if timer == nil {
+			return
+		}
+		timer.Stop()
+		timer = nil
+		if err := storage.Set(pending); err != nil {
+			a.NotifyError(err.Error())
+		}
+	}
+	cx.Cleanup(flush)
+	cx.Effect(func() {
+		draft := workflowDraft{Workspace: wsID.Get(), Name: name.Get(), Steps: nodes.Get()}
+		if draft.Name == initial.Name && draft.Workspace == initial.Workspace && slices.Equal(draft.Steps, initial.Steps) {
+			return
+		}
+		initial = draft
+		if draft.Workspace == "" {
+			draft.Workspace = current().ID
+		}
+		pending = draft
+		if timer == nil {
+			timer = time.AfterFunc(300*time.Millisecond, func() { cx.Post(flush) })
+		}
+	})
 	bots := func() []protocol.Bot { return a.Bots.ProjectBots(current().ProjectID) }
 	// Let the daemon resolve the project lead at execution, even when the roster is still loading.
 	target := func(v step) string { return cmp.Or(v.Bot, protocol.PrimaryBotTarget) }
@@ -146,9 +199,17 @@ func page(cx *core.Scope, a *state.AppState) core.Node {
 				if name.GetUntracked() != submittedName || !slices.Equal(submittedSteps, nodes.GetUntracked()) || wsID.GetUntracked() != submittedWorkspace {
 					return
 				}
-				name.Set("")
+				if timer != nil {
+					timer.Stop()
+					timer = nil
+				}
 				next++
-				nodes.Set([]step{{Key: next}})
+				initial = workflowDraft{Workspace: submittedWorkspace, Steps: []step{{Key: next}}}
+				if err := storage.Set(workflowDraft{}); err != nil {
+					a.NotifyError(err.Error())
+				}
+				name.Set("")
+				nodes.Set(initial.Steps)
 				a.AutomationsTab.Set(state.AutomationsWorkflows)
 				edit.Set(false)
 			})

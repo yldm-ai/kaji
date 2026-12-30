@@ -34,6 +34,13 @@ func runApproval(t *testing.T, a *focused.Team, prompt, expected string) {
 	a.Type("id:step-2-text", "Ready for review?")
 	a.Press("id:step-2-up")
 	a.Press("id:step-2-down")
+	a.Press("id:focus-settings")
+	a.WaitForGone("id:automation-name", wait)
+	a.Press("id:focus-back")
+	a.WaitFor("id:automation-name", wait)
+	if a.Find("id:automation-name").Text != "Delivery check" || !a.Exists("id:step-2-text") || a.Find("id:step-1-text").Text != prompt || a.Find("id:step-2-text").Text != "Ready for review?" {
+		t.Fatal("lost workflow draft on return from settings")
+	}
 	a.WaitUntil(wait, func() bool { return a.Enabled("id:automation-save") })
 	if expected == "" {
 		a.Screenshot("automation")
@@ -67,4 +74,11 @@ func runApproval(t *testing.T, a *focused.Team, prompt, expected string) {
 	})
 	a.Press("id:automations-tab-schedules")
 	a.WaitFor("id:automations-tab-workflows", wait)
+	a.Press("id:focus-settings")
+	a.WaitForGone("id:automation-build", wait)
+	a.Press("id:focus-back")
+	a.WaitFor("id:automation-name", wait)
+	if a.Find("id:automation-name").Text != "" || a.Exists("id:step-2-text") {
+		t.Fatal("saved workflow was restored as an unsent draft")
+	}
 }

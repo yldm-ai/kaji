@@ -640,6 +640,7 @@ func StudioLiveCodex(t *testing.T) {
 	if os.Getenv("KAJI_STUDIO_LIVE_CODEX") != "1" {
 		t.Skip("set KAJI_STUDIO_LIVE_CODEX=1 to run a live project delivery")
 	}
+	fixture.LiveCodex(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
 	defer cancel()
 	dir := filepath.Join(t.TempDir(), "calendar")

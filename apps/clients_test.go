@@ -218,3 +218,62 @@ func TestImportBoundaries(t *testing.T) {
 		}
 	}
 }
+
+// Each app can be released on a commit that already shipped another app. Check the workflow and the update destination together.
+func TestIndependentReleaseChannels(t *testing.T) {
+	var workflow struct {
+		On struct {
+			Dispatch struct {
+				Inputs struct{ Client struct{ Options []string } }
+			} `yaml:"workflow_dispatch"`
+		}
+	}
+	read := func(path string, v any) {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = yaml.Unmarshal(data, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read("../.github/workflows/studio-release.yml", &workflow)
+	options := workflow.On.Dispatch.Inputs.Client.Options
+	var signer struct{ Updates struct{ Key string } }
+	read("studio/nsgo.yaml", &signer)
+	if signer.Updates.Key == "" {
+		t.Fatal("Studio needs a signing key for the shared release job")
+	}
+	var expected []string
+	for _, c := range clients(t) {
+		if c.dir == "ade" || !slices.Contains(c.targets, "macos_arm64") {
+			continue
+		}
+		expected = append(expected, c.dir)
+		var cfg struct {
+			ID      string
+			Release struct {
+				GitHub string
+				Prefix string `yaml:"tag_prefix"`
+			}
+			Updates struct {
+				Feed, Key, Channel string
+				Automatic          bool
+				Downloads          bool `yaml:"automatic_downloads"`
+			}
+		}
+		read(filepath.Join(c.dir, "nsgo.yaml"), &cfg)
+		if cfg.ID != "ai.yldm.kaji."+c.dir || cfg.Release.GitHub != "yldm-ai/kaji" || cfg.Release.Prefix != c.dir+"-v" {
+			t.Errorf("%s lacks its own bundle ID or release prefix", c.dir)
+		}
+		if cfg.Updates.Feed != "https://github.com/yldm-ai/kaji/releases/download/"+c.dir+"-feed/" || cfg.Updates.Key != signer.Updates.Key || cfg.Updates.Channel != "none" || !cfg.Updates.Automatic || !cfg.Updates.Downloads {
+			t.Errorf("%s must use its own signed feed only for distribution builds", c.dir)
+		}
+	}
+	slices.Sort(options)
+	slices.Sort(expected)
+	if !slices.Equal(options, expected) {
+		t.Fatalf("release choices: %v, want %v", options, expected)
+	}
+}

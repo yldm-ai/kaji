@@ -42,6 +42,19 @@ func Main(m *testing.M) {
 	})
 }
 
+// LiveCodex uses an explicitly selected login only for the duration of a live test. The test daemon and home remain isolated.
+func LiveCodex(t *testing.T) {
+	t.Helper()
+	if os.Getenv("KAJI_LIVE_CODEX_GUI") != "1" {
+		t.Skip("set KAJI_LIVE_CODEX_GUI=1 to exercise a signed-in Codex CLI")
+	}
+	dir := os.Getenv("KAJI_LIVE_CODEX_HOME")
+	if !filepath.IsAbs(dir) {
+		t.Fatal("set KAJI_LIVE_CODEX_HOME to the absolute path of the signed-in Codex home")
+	}
+	t.Setenv("CODEX_HOME", dir)
+}
+
 // standInAgents keeps the test daemons from the agents installed on this computer. One that a daemon asked for its version still writes into the home of a test while that is removed. The tests that a user starts for a real agent need it, and a phone has none.
 func standInAgents() (remove func(), err error) {
 	if runtime.GOOS == "ios" || runtime.GOOS == "android" || os.Getenv("KAJI_LIVE_CODEX_GUI") == "1" || os.Getenv("KAJI_LIVE_CLAUDE_GUI") == "1" {

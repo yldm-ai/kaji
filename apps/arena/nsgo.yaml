@@ -1,8 +1,18 @@
 name: Kaji Arena
 id: ai.yldm.kaji.arena
 version: 0.1.0.0
+
+release:
+  github: yldm-ai/kaji
+  tag_prefix: arena-v
+
 updates:
+  feed: https://github.com/yldm-ai/kaji/releases/download/arena-feed/
+  key: SUvqPpqpvhbNxiAKmYWZdGJYH9K/3a7UjOMj7kJYuSw=
   channel: none
+  automatic: true
+  automatic_downloads: true
+
 icon:
   apple: ../internal/assets/AppIcon.icns
   png: ../internal/assets/Icon.png
