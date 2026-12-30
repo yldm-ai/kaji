@@ -171,14 +171,7 @@ func (n sshNode) Roll(ctx context.Context, b Build, retry, watch bool) Result {
 		}
 	}
 	localBin := sshtunnel.LocalBinary{Path: bin.Path, Platform: probe.Platform, Version: b.Version, SHA256: bin.SHA256, Size: bin.Size}
-	out, err := sshtunnel.RunDelivered(ctx, n.target, localBin, probe.Home, b.name(platform), link, args...)
-	if err != nil && opportunisticLink {
-		// If the host cannot reach the published release URL (for example no outbound internet), fall back to resumable SSH delivery.
-		var be *sshtunnel.BootstrapError
-		if errors.As(err, &be) && be.Code == sshtunnel.ErrDownloadFailed {
-			out, err = sshtunnel.RunDelivered(ctx, n.target, localBin, probe.Home, b.name(platform), nil, args...)
-		}
-	}
+	out, err := deliver(ctx, n.target, localBin, probe.Home, b.name(platform), link, opportunisticLink, args)
 	if err != nil {
 		return undelivered(err)
 	}
@@ -193,6 +186,17 @@ func (n sshNode) Roll(ctx context.Context, b Build, retry, watch bool) Result {
 		res.Detail += transfer
 	}
 	return res
+}
+
+// deliver runs the build on the host, which downloads it from link when it has none yet. With orSSH the host receives it over SSH when the download does not bring it.
+func deliver(ctx context.Context, t sshtunnel.Target, bin sshtunnel.LocalBinary, home, name string, link sshtunnel.Link, orSSH bool, args []string) (string, error) {
+	out, err := sshtunnel.RunDelivered(ctx, t, bin, home, name, link, args...)
+	var be *sshtunnel.BootstrapError
+	if orSSH && errors.As(err, &be) && (be.Code == sshtunnel.ErrDownloadFailed || be.Code == sshtunnel.ErrTransferIncomplete) {
+		// The host may not reach the published release (for example no outbound internet), or only over a slow connection. SSH goes on from what it has and compresses the rest to about a third, so the build arrives before the next one replaces it.
+		return sshtunnel.RunDelivered(ctx, t, bin, home, name, nil, args...)
+	}
+	return out, err
 }
 
 // deliveryProgress keeps the path chosen by deliver.sh visible in rollout

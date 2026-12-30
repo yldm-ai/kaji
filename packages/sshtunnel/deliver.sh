@@ -43,15 +43,18 @@ main() {
 		fi
 	elif [ "$source" = "url" ]; then
 		mkdir -p "$dir" || fail install_failed "cannot create $dir"
-		tmp="$builds/.receiving.$$"
-		trap 'rm -f "$tmp"' EXIT
+		clean_partials "$builds" "$partial"
 		IFS= read -r url || fail download_failed "no address"
 		if [ -n "$(proxy_setting url)" ]; then
 			echo "PROGRESS downloading build via host proxy"
 			# In a subshell, because the proxy counts for the download alone: a daemon that the build starts would keep it after it is taken out of the settings.
 			if ! failed=$(use_proxy && download); then
+				case "$failed" in "ERROR transfer_incomplete "*)
+					printf '%s\n' "$failed"
+					exit 1
+					;;
+				esac
 				# Such as one that asks for its password, which the daemon keeps where this script cannot read it.
-				rm -f "$tmp"
 				echo "PROGRESS downloading build directly from signed URL"
 				(download >/dev/null) || {
 					printf '%s\n' "$failed"
@@ -66,10 +69,13 @@ main() {
 			fi
 			download
 		fi
-		have=$(sha256 "$tmp")
-		[ "$have" = "$want" ] || fail checksum_mismatch "got $have, want $want"
+		have=$(sha256 "$partial")
+		if [ "$have" != "$want" ]; then
+			rm -f "$partial"
+			fail checksum_mismatch "got $have, want $want"
+		fi
 		# A daemon that cleans up during a long transfer may have removed the empty directory.
-		mkdir -p "$dir" && chmod 700 "$tmp" && mv -f "$tmp" "$bin" || fail install_failed "cannot move $tmp"
+		mkdir -p "$dir" && chmod 700 "$partial" && mv -f "$partial" "$bin" || fail install_failed "cannot move $partial"
 		clean_partials "$builds" ""
 	else
 		mkdir -p "$dir" || fail install_failed "cannot create $dir"
@@ -131,21 +137,55 @@ file_size() {
 	fi
 }
 
-# download fetches $url to $tmp. Its messages leave the address out.
+# download_time is how many seconds one download may take. It ends by itself before the computer that asked for it gives up: that one cannot end it, and the next try would download beside it.
+download_time=300
+
+# download fetches $url to $partial, from where an earlier try or a transfer over SSH stopped. What arrived stays for the next try when the time is over. Its messages leave the address out.
 download() {
+	before=$(file_size "$partial")
+	if [ "$before" -gt 0 ]; then
+		sleep 2
+		[ "$(file_size "$partial")" = "$before" ] || fail install_failed "another download of this build is under way"
+	fi
 	if command -v curl >/dev/null 2>&1; then
-		# --continue-at makes a retry resume a partial signed asset instead of starting over.
-		# A curl before 7.71 ends at once with an option it does not know.
-		again=
-		curl --retry-all-errors --version >/dev/null 2>&1 && again=--retry-all-errors
-		# With --retry, curl 8.14 of macOS ends with status 0 when the server refuses.
-		err=$(printf 'url = "%s"\n' "$url" | curl -fsSL --globoff --retry 5 $again --continue-at - --connect-timeout 15 --speed-limit 1000 --speed-time 30 --max-filesize "$size" -o "$tmp" --config - 2>&1) && [ -s "$tmp" ] || fail download_failed "$(printf '%s' "$err" | tr '\n' ' ')"
+		tool=curl
 	elif wget --version >/dev/null 2>&1; then
-		printf '%s\n' "$url" | wget -q -T 30 -O "$tmp" -i - 2>/dev/null || fail download_failed "wget ended with status $?"
+		tool=wget
 	else
 		# The wget of BusyBox takes an address only as an argument.
 		fail no_downloader "neither curl nor GNU wget is installed"
 	fi
+	began=$SECONDS err="" try=0
+	while [ "$(file_size "$partial")" -lt "$size" ]; do
+		left=$((download_time - SECONDS + began))
+		[ "$try" -lt 5 ] && [ "$left" -gt 0 ] || break
+		[ "$try" -eq 0 ] || sleep "$try"
+		try=$((try + 1))
+		at=$(file_size "$partial")
+		if [ "$tool" = curl ]; then
+			# Its own --retry would drop what the try before it fetched.
+			err=$(printf 'url = "%s"\n' "$url" | curl -fsSL --globoff --continue-at - --connect-timeout 15 --speed-limit 1000 --speed-time 30 --max-time "$left" --max-filesize "$size" -o "$partial" --config - 2>&1)
+			status=$?
+			# The server cannot send a part of the file.
+			[ "$status" -ne 33 ] || rm -f "$partial"
+		else
+			limit=
+			command -v timeout >/dev/null 2>&1 && limit="timeout $left"
+			printf '%s\n' "$url" | $limit wget -q -c -t 1 -T 30 -O "$partial" -i - 2>/dev/null
+			status=$?
+			err="wget ended with status $status"
+		fi
+		# With a refusal comes a page about it, not the start of the build.
+		case "$tool$status" in
+		curl22 | wget8) [ "$at" -gt 0 ] || rm -f "$partial" ;;
+		esac
+		[ "$status" -ne 0 ] || break
+	done
+	now=$(file_size "$partial")
+	if [ "$now" -gt "$before" ] && [ "$now" -lt "$size" ] && [ "${status:-0}" -ne 0 ]; then
+		fail transfer_incomplete "the host downloaded $((now / 1000000)) of $((size / 1000000)) MB so far; the next try goes on from there"
+	fi
+	[ "${status:-0}" -eq 0 ] && [ "$now" -gt 0 ] || fail download_failed "$(printf '%s' "$err" | tr '\n' ' ')"
 }
 
 # proxy_setting prints a setting of the proxy in the config of the daemon, or nothing.

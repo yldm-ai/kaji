@@ -3,6 +3,7 @@
 package sshtunnel
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,7 +14,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -302,6 +305,74 @@ func deliverThrough(t *testing.T, tool, config, script string) (string, error) {
 	sum := sha256.Sum256(content)
 	bin := LocalBinary{Path: filepath.Join(t.TempDir(), "gone"), SHA256: hex.EncodeToString(sum[:]), Size: int64(len(content))}
 	return RunDelivered(t.Context(), Target{Host: "box"}, bin, "", "build", func(context.Context) (string, error) { return "https://builds.example/kaji", nil }, "apply")
+}
+
+// A host whose connection is too slow for one try gets the build over several, each from where the last one stopped.
+func TestASlowDownloadGoesOnWhereItStopped(t *testing.T) {
+	was := deliverScript
+	deliverScript = strings.Replace(was, "download_time=300", "download_time=2", 1)
+	t.Cleanup(func() { deliverScript = was })
+	if deliverScript == was {
+		t.Fatal("deliver.sh has another download_time")
+	}
+	content := []byte("#!/bin/sh\necho \"ran $*\"\nexit 0\n" + strings.Repeat("0123456789abcdef", 20_000))
+	sum := sha256.Sum256(content)
+	bin := LocalBinary{Path: filepath.Join(t.TempDir(), "gone"), SHA256: hex.EncodeToString(sum[:]), Size: int64(len(content))}
+	for _, tool := range []string{"curl", "wget"} {
+		t.Run(tool, func(t *testing.T) {
+			if _, err := exec.LookPath(tool); err != nil {
+				t.Skip(tool + " not installed")
+			}
+			var mu sync.Mutex
+			var from []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				from = append(from, r.Header.Get("Range"))
+				mu.Unlock()
+				http.ServeContent(slowWriter{w}, r, "kaji", time.Time{}, bytes.NewReader(content))
+			}))
+			defer srv.Close()
+			home, _ := setupFakeSSH(t)
+			onlyTools(t, tool, "timeout", "sleep")
+			link := func(context.Context) (string, error) { return srv.URL + "/kaji", nil }
+			for try := 1; ; try++ {
+				out, err := RunDelivered(t.Context(), Target{Host: "box"}, bin, "", "build", link, "apply")
+				var be *BootstrapError
+				if errors.As(err, &be) && be.Code == ErrTransferIncomplete && try < 6 {
+					continue
+				}
+				if err != nil || !strings.HasSuffix(out, " apply\n") || try == 1 {
+					t.Fatalf("try %d: %q, %v", try, out, err)
+				}
+				break
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(from) < 2 || from[0] != "" || slices.Contains(from[1:], "") {
+				t.Errorf("the tries asked for %q", from)
+			}
+			if left, _ := filepath.Glob(filepath.Join(home, ".kaji", "daemon-builds", ".partial-*")); len(left) != 0 {
+				t.Errorf("left behind: %v", left)
+			}
+		})
+	}
+}
+
+// slowWriter sends about 100 KB in a second.
+type slowWriter struct{ http.ResponseWriter }
+
+func (w slowWriter) Write(p []byte) (int, error) {
+	n := 0
+	for part := range slices.Chunk(p, 5_000) {
+		m, err := w.ResponseWriter.Write(part)
+		n += m
+		if err != nil {
+			return n, err
+		}
+		w.ResponseWriter.(http.Flusher).Flush()
+		time.Sleep(50 * time.Millisecond)
+	}
+	return n, nil
 }
 
 // The password of a proxy is not in the config, so the proxy refuses the host. The host downloaded without it before.
