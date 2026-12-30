@@ -37,10 +37,13 @@ const (
 	linkMaxBackoff     = 30 * time.Second
 	// linkLost is after how many attempts in a row a host counts as away and not as restarting.
 	linkLost = 5
-	// linkQuickRetryMinUptime is how long a link must have been online to redial immediately on a drop without a brief pause.
+)
+
+var (
+	// linkQuickRetryMinUptime is how long a link must have been online to redial immediately on a drop. A shorter connection counts as an attempt that failed.
 	linkQuickRetryMinUptime = 5 * time.Second
-	// linkFlapPause prevents tight reconnect loops when a host drops shortly after connecting.
-	linkFlapPause = 250 * time.Millisecond
+	// linkRetryStep is by how much the pause grows with each attempt that failed.
+	linkRetryStep = time.Second
 )
 
 // linkIdle is how long a link that was opened for a call stays open after the last one.
@@ -440,6 +443,17 @@ func (m *LinkManager) Reconnecting(id string) bool {
 func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 	// away counts the attempts in a row that found nobody, which those that found a busy host are not.
 	attempt, away := 0, 0
+	// brief is set while the last connection there was did not last.
+	brief := false
+	// dropped marks a host as away that drops its connections, and waits. It reports false when the link has ended.
+	dropped := func(reason error) bool {
+		l.lost(ctx, fmt.Errorf("connection lost: %w", reason))
+		m.notify()
+		if away == linkLost {
+			m.lost(l.config().ServerID)
+		}
+		return l.waitBackoff(ctx, attempt)
+	}
 	for ctx.Err() == nil {
 		limit := linkConnectTimeout
 		// A busy host stays one until an attempt says otherwise.
@@ -487,9 +501,21 @@ func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 			<-ctx.Done()
 			return
 		}
-		attempt, away = 0, 0
 		connectedAt := time.Now()
-		now := connectedAt.UTC()
+		if brief && away >= linkLost && !l.temporary() && !lasts(ctx, disconnected) {
+			// The host counts as away because it drops every connection. Calling it online for a moment each time would report it as back and as gone again without end.
+			_ = cli.Close()
+			if ctx.Err() != nil {
+				return
+			}
+			attempt++
+			away++
+			if !dropped(reason) {
+				return
+			}
+			continue
+		}
+		now := time.Now().UTC()
 		info := cli.ServerInfo()
 		l.mu.Lock()
 		l.cli = cli
@@ -499,7 +525,7 @@ func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 		l.reconnecting = false
 		l.version = info.Version
 		l.lastSeen = &now
-		l.latency = time.Since(start).Milliseconds()
+		l.latency = connectedAt.Sub(start).Milliseconds()
 		l.mu.Unlock()
 		l.once.Do(func() { close(l.settled) })
 		m.notify()
@@ -517,6 +543,9 @@ func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 			m.drop(l)
 			return
 		}
+		if brief = time.Since(connectedAt) < linkQuickRetryMinUptime; !brief {
+			attempt, away = 0, 0
+		}
 		if ranOutOfTime(reason) {
 			attempt++
 			if !l.lost(ctx, fmt.Errorf("connection lost: %w", reason)) {
@@ -528,22 +557,40 @@ func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 			}
 			continue
 		}
-		// Give a previously online standing link one immediate reconnect before marking it offline, so a single transient socket or SSH drop does not flash offline.
+		if brief {
+			attempt++
+			away++
+		}
+		if away >= linkLost {
+			if !dropped(reason) {
+				return
+			}
+			continue
+		}
+		// Give a previously online standing link an immediate reconnect before marking it offline, so a single transient socket or SSH drop does not flash offline.
 		l.mu.Lock()
 		l.status = LinkConnecting
 		l.err = ""
 		l.reconnecting = true
 		l.mu.Unlock()
 		m.notify()
-		if time.Since(connectedAt) < linkQuickRetryMinUptime {
-			t := time.NewTimer(linkFlapPause)
-			select {
-			case <-ctx.Done():
-				t.Stop()
-				return
-			case <-t.C:
-			}
+		if brief && !l.waitBackoff(ctx, attempt) {
+			return
 		}
+	}
+}
+
+// lasts waits until a new connection has been up for linkQuickRetryMinUptime, and reports false when it is lost before.
+func lasts(ctx context.Context, disconnected <-chan struct{}) bool {
+	t := time.NewTimer(linkQuickRetryMinUptime)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-disconnected:
+		return false
+	case <-t.C:
+		return true
 	}
 }
 
@@ -569,7 +616,7 @@ func (m *LinkManager) serve(ctx context.Context, l *hostLink, disconnected <-cha
 }
 
 func (l *hostLink) waitBackoff(ctx context.Context, attempt int) bool {
-	delay := time.Duration(attempt) * time.Second
+	delay := time.Duration(attempt) * linkRetryStep
 	if delay > linkMaxBackoff {
 		delay = linkMaxBackoff
 	}
