@@ -929,7 +929,7 @@ func (d *Daemon) recreateWorktree(ctx context.Context, ws protocol.Workspace) er
 	if isDir(ws.Cwd) {
 		err = d.git.RestorePartialWorktree(ctx, source, branch, ws.BaseBranch, ws.Cwd)
 	} else {
-		_ = d.git.PruneWorktrees(ctx, source)
+		_ = d.git.ForgetWorktree(ctx, source, ws.Cwd)
 		_, err = d.git.CreateWorktree(ctx, source, branch, ws.BaseBranch, ws.Cwd)
 	}
 	if err != nil {
