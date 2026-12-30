@@ -5,7 +5,7 @@ app_store:
   app_id: "6852615400"
   platform: ios
   # The version in ../nsgo.yaml, which a test compares.
-  version: 0.2.3
+  version: 0.2.4
   primary_category: DEVELOPER_TOOLS
   secondary_category: PRODUCTIVITY
   release_type: manual
