@@ -36,7 +36,7 @@ func BenchmarkPass10ValidateBrowserCommand_Navigate(b *testing.B) {
 
 func BenchmarkPass10NodeCredentialsResolve(b *testing.B) {
 	cfg := NodeCredentialsConfig{
-		Enabled: true,
+		Enabled: new(true),
 		GitHub:  CloudGitHubDeployKey,
 		Repos:   []string{"yldm-ai/kaji", "yldm-ai/nsgo", "yldm-ai/relay"},
 		Tools: []NodeToolCredential{

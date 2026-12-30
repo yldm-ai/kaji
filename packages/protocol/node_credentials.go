@@ -22,10 +22,10 @@ const (
 	MsgNodeCredentialsClearResp = "node.credentials.clear.response"
 )
 
-// NodeCredentialsConfig makes this daemon issue credentials of their own to all its connected hosts. It is only set in config.yaml: it spends money and gives access to repositories.
+// NodeCredentialsConfig says which credentials of their own this daemon issues to its connected hosts. It is only set in config.yaml: it spends money and gives access to repositories.
 type NodeCredentialsConfig struct {
-	// Enabled is the one approval for all nodes, those that join later included. Turning it off revokes what was issued.
-	Enabled bool `yaml:"enabled,omitempty"`
+	// Enabled is the one approval for all nodes, those that join later included. Without a value they get what EveryAPI needs and nothing else, see NodeCredentials.Automatic. Turning it off revokes what was issued.
+	Enabled *bool `yaml:"enabled,omitempty"`
 	// EveryAPIQuotaUSD is what one node may spend in 30 days; 0 gives nodes no token. UnlimitedEveryAPIQuotaUSD, or no value, sets no limit.
 	EveryAPIQuotaUSD *float64 `yaml:"everyapi_quota_usd,omitempty"`
 	// GitHub is deploy_key, the default, or off.
@@ -51,7 +51,9 @@ type NodeToolCredential struct {
 
 // NodeCredentials are the settings in force.
 type NodeCredentials struct {
-	Enabled       bool
+	Enabled bool
+	// Automatic means that nobody chose: nodes get the programs and a token of EveryAPI while this computer has an account there, but no access to repositories and no other tools.
+	Automatic     bool
 	QuotaUSD      float64
 	DeployKeys    bool
 	Repos         []string
@@ -107,7 +109,7 @@ func isNodeToolName(s string) bool {
 
 // Resolve checks the settings and fills in the defaults.
 func (c NodeCredentialsConfig) Resolve() (NodeCredentials, error) {
-	out := NodeCredentials{Enabled: c.Enabled, QuotaUSD: UnlimitedEveryAPIQuotaUSD, DeployKeys: c.GitHub != CloudGitHubOff, InstallAgents: c.InstallAgents == nil || *c.InstallAgents, Tools: c.Tools}
+	out := NodeCredentials{Enabled: c.Enabled == nil || *c.Enabled, Automatic: c.Enabled == nil, QuotaUSD: UnlimitedEveryAPIQuotaUSD, DeployKeys: c.GitHub != CloudGitHubOff, InstallAgents: c.InstallAgents == nil || *c.InstallAgents, Tools: c.Tools}
 	var err error
 	if c.EveryAPIQuotaUSD != nil {
 		out.QuotaUSD = *c.EveryAPIQuotaUSD
@@ -219,13 +221,17 @@ type NodeCredentialState struct {
 	// Own lists what the node has from its user and Kaji leaves alone: everyapi or github.
 	Own []string `json:"own,omitempty"`
 	// Missing says what the node could not be given and why.
-	Missing   []string  `json:"missing,omitempty"`
+	Missing []string `json:"missing,omitempty"`
+	// Ready means that the node itself found its agent through EveryAPI ready for sessions. An older one does not say.
+	Ready     bool      `json:"ready,omitempty"`
 	CheckedAt time.Time `json:"checkedAt"`
 }
 
 // NodeCredentialList is the answer to MsgNodeCredentialsListReq, the newest credential first.
 type NodeCredentialList struct {
-	Enabled     bool                  `json:"enabled"`
+	Enabled bool `json:"enabled"`
+	// Automatic is that of NodeCredentials.
+	Automatic   bool                  `json:"automatic,omitempty"`
 	Nodes       []NodeCredentialState `json:"nodes"`
 	Credentials []NodeCredential      `json:"credentials"`
 }
@@ -237,6 +243,8 @@ type NodePrepareRequest struct {
 	EveryAPI bool     `json:"everyapi,omitempty"`
 	Agents   bool     `json:"agents,omitempty"`
 	Repos    []string `json:"repos,omitempty"`
+	// Verify asks whether sessions through EveryAPI can start there now.
+	Verify bool `json:"verify,omitempty"`
 }
 
 // NodePrepareResponse says what the node has.
@@ -252,8 +260,10 @@ type NodePrepareResponse struct {
 	Projects []string `json:"projects,omitempty"`
 	// Keys are the public keys of the repositories asked for.
 	Keys map[string]string `json:"keys,omitempty"`
-	// Missing says what could not be installed.
+	// Missing says what could not be installed, and with Verify also why sessions through EveryAPI cannot start.
 	Missing []string `json:"missing,omitempty"`
+	// Ready answers Verify.
+	Ready bool `json:"ready,omitempty"`
 }
 
 // NodeInstallRequest carries secrets. It only goes over a link that nobody can read.

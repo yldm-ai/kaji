@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
@@ -25,7 +27,9 @@ import (
 
 // NodeCredentialOptions replace the accounts that credentials come from and the computer they go to (tests).
 type NodeCredentialOptions struct {
-	Tokens     nodecreds.Tokens
+	Tokens nodecreds.Tokens
+	// Account is that of nodecreds.Options.
+	Account    func(ctx context.Context) error
 	DeployKeys cloud.DeployKeys
 	Quotas     nodecreds.Quotas
 	Node       nodecreds.NodeOptions
@@ -37,12 +41,13 @@ func (d *Daemon) newNodeCredentials() *nodecreds.Manager {
 		Dir: filepath.Join(d.cfgMgr.HomeDir(), "node-credentials"), Home: home, EveryAPIFile: providers.EveryAPICredentials(),
 		SignedInToGitHub: d.signedInToGitHub, Projects: d.projectRemotes, Mask: d.secrets.Mask, Changed: d.credentialsChanged,
 		Control: func() string { return d.conn.fleet.Control() }, QuotaUsed: providers.SetEveryAPIQuotaUsed,
+		Verify: d.everyAPIReady,
 	}
 	account := cloud.NewEveryAPI()
 	o := nodecreds.Options{
 		Store: d.store, Tokens: account, DeployKeys: cloud.NewGitHub(), RunTool: runNodeTool, Hosts: credentialHosts{d}, Projects: d.projectRemotes,
 		Self: d.cfgMgr.ServerID(), Logger: d.logger(), OnCredential: d.hostEvents.nodeCredential, OnQuota: d.hostEvents.nodeQuota,
-		Quotas: account,
+		Quotas: account, Account: account.Account,
 		RestoreCloud: func(ctx context.Context, node string) error {
 			if d.cloud == nil {
 				return errors.New("this daemon manages no cloud nodes")
@@ -58,7 +63,10 @@ func (d *Daemon) newNodeCredentials() *nodecreds.Manager {
 		Settings: func() protocol.NodeCredentials {
 			// Loading the config checked them already.
 			s, _ := d.cfgMgr.Config().NodeCredentials.Resolve()
-			s.Enabled = s.Enabled && !d.opts.StudioPractice
+			if d.opts.StudioPractice || s.Automatic && testing.Testing() && d.opts.NodeCredentials == nil {
+				// A test that did not ask for credentials must not spend the account of whoever runs it.
+				s.Enabled, s.Automatic = false, false
+			}
 			return s
 		},
 		Paused: func() bool { return !d.isControl() },
@@ -76,9 +84,9 @@ func (d *Daemon) newNodeCredentials() *nodecreds.Manager {
 		},
 	}
 	if t := d.opts.NodeCredentials; t != nil {
-		o.Tokens, o.DeployKeys, o.Quotas = t.Tokens, t.DeployKeys, t.Quotas
+		o.Tokens, o.Account, o.DeployKeys, o.Quotas = t.Tokens, t.Account, t.DeployKeys, t.Quotas
 		node.Home, node.EveryAPIFile, node.SignedInToGitHub, node.Install = t.Node.Home, t.Node.EveryAPIFile, t.Node.SignedInToGitHub, t.Node.Install
-		node.QuotaUsed = t.Node.QuotaUsed
+		node.QuotaUsed, node.Verify = t.Node.QuotaUsed, t.Node.Verify
 	} else if d.opts.Cloud != nil {
 		// A test with clouds of its own must not reach the accounts of whoever runs it.
 		o.Tokens, o.DeployKeys, o.Quotas = nil, d.opts.Cloud.DeployKeys, nil
@@ -143,6 +151,19 @@ func (d *Daemon) credentialsChanged() {
 			}
 		}
 	}()
+}
+
+// everyAPIReady has Claude Code through EveryAPI, which every node gets first, looked at anew and returns why no session can start with it.
+func (d *Daemon) everyAPIReady(ctx context.Context) error {
+	// Its error is in the snapshot.
+	snap, _ := d.providers().Refresh(ctx, protocol.EveryAPIClaudeProviderID)
+	switch {
+	case snap.Status != protocol.ProviderStatusReady:
+		return errors.New(cmp.Or(snap.Error, "its provider is "+string(snap.Status)))
+	case snap.CatalogError != "":
+		return errors.New(snap.CatalogError)
+	}
+	return nil
 }
 
 // maxCredential is how much a command may print as a credential, which goes to the node as a file.

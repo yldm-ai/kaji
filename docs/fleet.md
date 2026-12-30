@@ -74,13 +74,15 @@ It does so after 3 minutes, and only if more than half of the computers of the f
 
 ## Credentials for connected hosts
 
-One command gives every connected host credentials of its own, now and whenever one joins. Run it once, on the [control computer](#the-control-computer), signed in there with `everyapi auth login` and `gh auth login`:
+A computer that joins the fleet needs no sign-in to EveryAPI. While the [control computer](#the-control-computer) is signed in (`everyapi auth login`), each host gets the EveryAPI CLI, its agents and a token of its own within a few minutes, and then checks that Claude Code through EveryAPI is ready. `kaji host credentials` says so, or what is missing.
+
+Access to repositories takes one command more, run once on the control computer, signed in there with `gh auth login` too:
 
 ```sh
 kaji host credentials enable --repo owner/repo               # --quota 50 limits each host to 50 USD in 30 days
 kaji host add --ssh user@server --bootstrap --service      # nothing to sign in to there
-kaji host credentials                                      # who has what, until when; --all also lists what was revoked
-kaji host credentials disable                              # revokes everything
+kaji host credentials                                      # who has what, until when, and which host is ready; --all also lists what was revoked
+kaji host credentials disable                              # revokes everything, and hosts that join get nothing
 ```
 
 - **EveryAPI:** each host gets a token without a spending limit, which is replaced after 30 days. `--quota` (`node_credentials.everyapi_quota_usd`) sets a limit in US dollars for those 30 days, `-1` takes it off again and `0` gives no token. A token that was issued with a limit loses it within 5 minutes once the settings have none, and the host keeps its key. It can use models and cannot manage your account. A host that lacks the `everyapi` CLI, Claude Code, Codex, Antigravity, Pi or OpenCode gets them installed for the user of its daemon, about 1.5 GB in all, also when somebody signed in to EveryAPI there. The last four follow in the background, and `kaji host credentials` says what failed. This computer gets Pi alone, if it lacks it. `node_credentials.install_agents: false` on this computer installs none.

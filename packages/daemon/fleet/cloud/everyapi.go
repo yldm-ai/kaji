@@ -89,6 +89,12 @@ func (e EveryAPI) find(ctx context.Context, name string) ([]string, error) {
 	return ids[name], err
 }
 
+// Account returns why this computer cannot issue tokens. A computer that only has the key of a node is not signed in to an account.
+func (e EveryAPI) Account(ctx context.Context) error {
+	_, err := e.ids(ctx)
+	return err
+}
+
 // ids returns the IDs of all tokens by their name.
 func (e EveryAPI) ids(ctx context.Context) (map[string][]string, error) {
 	out, err := e.Run(ctx, "token", "list")

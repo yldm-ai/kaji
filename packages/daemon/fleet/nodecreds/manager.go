@@ -39,6 +39,10 @@ const (
 	maxIssues = 3
 
 	cloudPrefix = "cloud-"
+
+	turnedOff = "node credentials were turned off"
+	// noSessions begins what a node says when its agent is not ready.
+	noSessions = "sessions through EveryAPI: "
 )
 
 // Store keeps the record of every credential.
@@ -68,8 +72,10 @@ type Hosts interface {
 
 // Options are what the manager works with. Tokens and DeployKeys may be nil, and then nodes get none.
 type Options struct {
-	Store      Store
-	Tokens     Tokens
+	Store  Store
+	Tokens Tokens
+	// Account returns why the EveryAPI account of this computer cannot issue tokens. Without a choice of the user's, nodes are left alone then; it may be nil.
+	Account    func(ctx context.Context) error
 	DeployKeys cloud.DeployKeys
 	// Quotas watches what the tokens have left; it may be nil.
 	Quotas Quotas
@@ -196,6 +202,24 @@ func (m *Manager) node(key string) *nodeState {
 	return n
 }
 
+// settings are those in force. Without a choice of the user's a node gets what EveryAPI needs and nothing that opens a repository or another service. Whoever turned it off before there was a default keeps it off.
+// Note: see .agents/notes/implemented/bug-fix/2026-12-30-a-host-that-joins-gets-everyapi-by-itself.md.
+func (m *Manager) settings() (protocol.NodeCredentials, error) {
+	s := m.o.Settings()
+	if !s.Automatic {
+		return s, nil
+	}
+	s.DeployKeys, s.Tools = false, nil
+	list, err := m.o.Store.ListNodeCredentials()
+	if err != nil {
+		return s, err
+	}
+	if s.QuotaUSD == 0 || slices.ContainsFunc(list, func(c protocol.NodeCredential) bool { return c.Reason == turnedOff }) {
+		s.Enabled, s.Automatic = false, false
+	}
+	return s, nil
+}
+
 func (m *Manager) round() {
 	if m.o.Left() {
 		if err := m.o.Node.Clear(m.ctx, ""); err != nil {
@@ -207,7 +231,11 @@ func (m *Manager) round() {
 		m.o.Logger.Warn("list hosts for their credentials", "error", err)
 		return
 	}
-	s := m.o.Settings()
+	s, err := m.settings()
+	if err != nil {
+		m.o.Logger.Warn("read the credentials of nodes", "error", err)
+		return
+	}
 	m.sweep(hosts, s)
 	// Also while nothing is issued: cloud nodes have tokens either way.
 	m.watchQuotas(hosts)
@@ -223,7 +251,7 @@ func (m *Manager) round() {
 		return
 	}
 	// The issuer is no host of its own list. It gets Pi alone, which its sign-in in EveryAPI is enough for.
-	if s.InstallAgents && s.QuotaUSD != 0 && m.o.Node != nil {
+	if !s.Automatic && s.InstallAgents && s.QuotaUSD != 0 && m.o.Node != nil {
 		for _, problem := range m.o.Node.installMore([]agentInstall{piInstall}) {
 			m.o.Logger.Debug("an agent is missing on this computer", "error", problem)
 		}
@@ -270,7 +298,7 @@ func (m *Manager) ended(c protocol.NodeCredential, s protocol.NodeCredentials, h
 	case !slices.Contains(hosts, c.Node):
 		return "the node was removed"
 	case !s.Enabled:
-		return "node credentials were turned off"
+		return turnedOff
 	case now.After(c.ExpiresAt):
 		return "it expired"
 	case c.Kind == protocol.NodeCredentialEveryAPI && s.QuotaUSD == 0, c.Kind == protocol.NodeCredentialGitHub && !s.DeployKeys,
@@ -454,8 +482,8 @@ func (m *Manager) Release(ctx context.Context, host string) {
 // Prepare gives a node access to a repository before work for it goes there.
 func (m *Manager) Prepare(ctx context.Context, host, address string) error {
 	repo := cloud.SpelledRepo(address)
-	if s := m.o.Settings(); m.o.Paused != nil && m.o.Paused() || !s.Enabled || !s.DeployKeys || repo == "" || strings.HasPrefix(host, cloudPrefix) {
-		return nil
+	if s, err := m.settings(); err != nil || m.o.Paused != nil && m.o.Paused() || !s.Enabled || !s.DeployKeys || repo == "" || strings.HasPrefix(host, cloudPrefix) {
+		return err
 	}
 	hosts, err := m.o.Hosts.List()
 	if err != nil {
@@ -524,6 +552,20 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 	if err != nil || !slices.ContainsFunc(hosts, func(o protocol.ConnectedHost) bool { return o.ID == h.ID && nodeKey(o) == key }) {
 		return err
 	}
+	s, err := m.settings()
+	if err != nil {
+		return err
+	}
+	if s.Automatic && m.o.Account != nil {
+		accountCtx, cancel := context.WithTimeout(ctx, issueTimeout)
+		err := m.o.Account(accountCtx)
+		cancel()
+		if err != nil {
+			// Not everybody uses EveryAPI, so nothing is installed for it either, and this is no problem to warn of.
+			st.Missing = append(st.Missing, "EveryAPI: the control computer cannot issue a token: "+err.Error())
+			return nil
+		}
+	}
 	switch {
 	case !m.o.Hosts.Supports(h.ID):
 		lacks("credentials", errors.New("its Kaji is too old to take them: update it there first"))
@@ -532,13 +574,14 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 		lacks("credentials", errors.New("the link to it is not encrypted: connect it over SSH, wss:// or Tailscale"))
 		return errors.Join(problems...)
 	}
-	s := m.o.Settings()
 	isCloud := strings.HasPrefix(key, cloudPrefix)
 	list, err := m.live(key)
 	if err != nil {
 		return err
 	}
 	req := protocol.NodePrepareRequest{Issuer: m.o.Self, EveryAPI: !isCloud && s.QuotaUSD != 0, Agents: s.InstallAgents}
+	// Before work goes to a repository nobody waits for that.
+	req.Verify = req.EveryAPI && repo == ""
 	if !isCloud && s.DeployKeys {
 		for _, r := range s.Repos {
 			req.Repos = addRepo(req.Repos, r)
@@ -562,7 +605,7 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 		lacks("credentials", err)
 		return errors.Join(problems...)
 	}
-	st.Missing = append(st.Missing, have.Missing...)
+	st.Missing, st.Ready = append(st.Missing, have.Missing...), have.Ready
 	if have.OwnEveryAPI && !isCloud {
 		st.Own = append(st.Own, protocol.NodeCredentialEveryAPI)
 	}
@@ -579,7 +622,7 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 			}
 		}
 		if len(req.Repos) > asked {
-			req.EveryAPI = false
+			req.EveryAPI, req.Verify = false, false
 			if err := call(protocol.MsgNodeCredentialsPrepareReq, req, &have); err != nil {
 				lacks("credentials", err)
 				return errors.Join(problems...)
@@ -757,12 +800,29 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 			}
 		}
 	}
+	if install.EveryAPI != nil && repo == "" {
+		// A token on its disk is no proof that the node can work with it.
+		var now protocol.NodePrepareResponse
+		if e := call(protocol.MsgNodeCredentialsPrepareReq, protocol.NodePrepareRequest{Issuer: m.o.Self, Verify: true}, &now); e != nil {
+			lacks("credentials", e)
+		} else {
+			// The first look was at the key that this one replaces.
+			st.Missing = slices.DeleteFunc(st.Missing, func(text string) bool { return strings.HasPrefix(text, noSessions) })
+			st.Missing, st.Ready = append(st.Missing, now.Missing...), now.Ready
+			m.o.Logger.Info("a node has its EveryAPI token", "host", h.Name, "ready", now.Ready, "missing", now.Missing)
+		}
+	}
 	return errors.Join(append(problems, err)...)
 }
 
 // List returns the record and what the last look at each node found.
 func (m *Manager) List() (protocol.NodeCredentialList, error) {
-	out := protocol.NodeCredentialList{Enabled: m.o.Settings().Enabled, Nodes: []protocol.NodeCredentialState{}, Credentials: []protocol.NodeCredential{}}
+	out := protocol.NodeCredentialList{Nodes: []protocol.NodeCredentialState{}, Credentials: []protocol.NodeCredential{}}
+	s, err := m.settings()
+	if err != nil {
+		return out, err
+	}
+	out.Enabled, out.Automatic = s.Enabled, s.Automatic
 	list, err := m.o.Store.ListNodeCredentials()
 	out.Credentials = append(out.Credentials, list...)
 	m.mu.Lock()

@@ -233,3 +233,35 @@ func TestPlacementLeavesOutAComputerWithoutQuota(t *testing.T) {
 		t.Error("the node was not told")
 	}
 }
+
+// TestAComputerThatJoinsIsReadyForEveryAPI starts both daemons without any setting, as a new fleet does.
+func TestAComputerThatJoinsIsReadyForEveryAPI(t *testing.T) {
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	accounts := &credentialAccounts{have: map[string]string{}}
+	homes := [2]string{t.TempDir(), t.TempDir()}
+	var all [2]*fleetDaemon
+	for i := range all {
+		file := filepath.Join(homes[i], "everyapi.json")
+		f := newFleetDaemon(t)
+		f.credentials = &NodeCredentialOptions{Node: nodecreds.NodeOptions{
+			Home: homes[i], EveryAPIFile: file,
+			SignedInToGitHub: func(context.Context) bool { return false },
+			Install:          func(context.Context, string, string) error { return nil },
+			Verify:           func(context.Context) error { _, err := os.Stat(file); return err },
+		}}
+		if i == 0 {
+			f.credentials.Tokens, f.credentials.DeployKeys = accounts, accounts
+			f.credentials.Account = func(context.Context) error { return nil }
+		}
+		all[i] = f.start(t)
+	}
+	all[0].add(t, "pc", all[1])
+	waitFor(t, 90*time.Second, "the new computer to be ready", func() bool {
+		list, err := all[0].cl.NodeCredentials(t.Context())
+		return err == nil && list.Automatic && len(list.Nodes) == 1 && list.Nodes[0].Ready
+	})
+	// One token and no key for a repository.
+	if n := accounts.count(); n != 1 {
+		t.Errorf("%d credentials were issued", n)
+	}
+}

@@ -27,7 +27,7 @@ The folders were not the cause: [the daemon completes its PATH](2026-12-26-the-d
 
 - A host that joins downloads about 1.3 GB more, and so does each host of an existing fleet once it runs this version. This includes laptops. `node_credentials.install_agents: false` on the control computer turns it off for all hosts, also for `everyapi` and `claude`.
 - The host needs this version itself: the list is in its daemon, not in that of the issuer. One that cannot update stays as it is.
-- A fleet without `kaji host credentials enable` still gets nothing installed.
+- A fleet without `kaji host credentials enable` gets them too, [while its control computer has an EveryAPI account](2026-12-30-a-host-that-joins-gets-everyapi-by-itself.md).
 - The installer of Antigravity adds a line for `~/.local/bin` to the shell profiles. It has no option against that.
 - On Windows without bash the installers fail and are listed as missing, as those of `everyapi` and `claude` were before.
 
