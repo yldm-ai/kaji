@@ -146,12 +146,12 @@ func TestDamagedSlidesAreNamed(t *testing.T) {
 	page := func(root, text string) string {
 		return `<p:` + root + ` ` + ns + `><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>` + text + `</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:` + root + `>`
 	}
-	const slides, notes, links = "ppt/slides/slide1.xml", "ppt/notesSlides/notesSlide1.xml", "ppt/_rels/presentation.xml.rels"
+	const slides, notes, links, slideLinks = "ppt/slides/slide1.xml", "ppt/notesSlides/notesSlide1.xml", "ppt/_rels/presentation.xml.rels", "ppt/slides/_rels/slide1.xml.rels"
 	for _, count := range []int{2, 5} {
 		var ids, rels strings.Builder
 		parts := []string{
 			"_rels/.rels", relsHead + `<Relationship Id="rId1" Type="` + relType + `officeDocument" Target="/ppt/presentation.xml"/></Relationships>`,
-			"ppt/slides/_rels/slide1.xml.rels", relsHead + `<Relationship Id="n" Type="` + relType + `notesSlide" Target="../notesSlides/notesSlide1.xml"/></Relationships>`,
+			slideLinks, relsHead + `<Relationship Id="n" Type="` + relType + `notesSlide" Target="../notesSlides/notesSlide1.xml"/></Relationships>`,
 			notes, page("notes", "said"),
 		}
 		for i := 1; i <= count; i++ {
@@ -161,10 +161,11 @@ func TestDamagedSlidesAreNamed(t *testing.T) {
 		}
 		parts = append(parts, "ppt/presentation.xml", `<p:presentation `+ns+`><p:sldIdLst>`+ids.String()+`</p:sldIdLst></p:presentation>`, links, relsHead+rels.String()+`</Relationships>`)
 		for damaged, want := range map[string]string{
-			"":     "slide shown notes said",
-			slides: "slide [slide]",
-			notes:  "slide shown notes [object]",
-			links:  "slide [slide]",
+			"":         "slide shown notes said",
+			slides:     "slide [slide]",
+			notes:      "slide shown notes [object]",
+			links:      "slide [slide]",
+			slideLinks: "slide shown [object]",
 		} {
 			data := repack(t, pack(t, parts...), func(name, content string) (string, string) {
 				if name == damaged {

@@ -61,6 +61,17 @@ func TestABusyHostIsNotAway(t *testing.T) {
 	}
 }
 
+// While a host that never answers is tried again, its status still says why the last attempt failed.
+func TestALinkThatIsTriedAgainSaysWhy(t *testing.T) {
+	l := &hostLink{cfg: protocol.ConnectedHost{ID: "h", URL: "nonsense"}, settled: make(chan struct{})}
+	l.lost(t.Context(), errors.New("no answer in time"))
+	l.again()
+	m := &LinkManager{links: map[string]*hostLink{"h": l}}
+	if h := m.Overlay([]protocol.ConnectedHost{{ID: "h"}})[0]; h.Status != LinkConnecting || h.Error != "no answer in time" {
+		t.Errorf("status %q, error %q", h.Status, h.Error)
+	}
+}
+
 func TestSSHThatIsNotGreetedRanOutOfTime(t *testing.T) {
 	for detail, want := range map[string]bool{
 		"Connection timed out during banner exchange":                  true,

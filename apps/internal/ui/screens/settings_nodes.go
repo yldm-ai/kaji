@@ -76,7 +76,12 @@ func nodeCard(cx *core.Scope, app *state.AppState, item func() state.Node, compa
 				return nodeText(func() string { return locales.NodeAppBehind(cx, item().Behind) }, func() core.Color { return theme.StatusWarning(cx.Dark()) }, 3, 16)
 			}},
 			core.Show{When: func() bool { return item().Error != "" }, Then: func(cx *core.Scope) core.Node {
-				return nodeText(func() string { return item().Error }, func() core.Color { return theme.StatusDanger(cx.Dark()) }, 3, 16)
+				return nodeText(func() string { return item().Error }, func() core.Color {
+					if item().Phase == state.NodeFailed {
+						return theme.StatusDanger(cx.Dark())
+					}
+					return colors.Muted()
+				}, 3, 16)
 			}},
 		}},
 		core.Show{When: func() bool { return item().Machine != nil }, Then: func(cx *core.Scope) core.Node {
