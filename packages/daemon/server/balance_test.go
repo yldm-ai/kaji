@@ -45,9 +45,9 @@ func strainedHosts(t *testing.T, ctx context.Context) (here, there *placedHost, 
 	relieveMinTurn, balanceHold = 0, time.Minute
 	t.Cleanup(func() { relieveMinTurn, balanceHold = minTurn, hold })
 	here, there, _ = newPlacedHosts(t, ctx, 4)
-	for _, h := range []*placedHost{here, there} {
-		h.providers().Register(worker{providers.NewMockProvider()})
-	}
+	register := func(h *placedHost) { h.providers().Register(worker{providers.NewMockProvider()}) }
+	register(here)
+	register(there)
 	there.link(t, ctx, "Laptop", here)
 	here.cpu.Store(5)
 	there.cpu.Store(40)
@@ -72,6 +72,7 @@ func strainedHosts(t *testing.T, ctx context.Context) (here, there *placedHost, 
 	})
 	// Lower than its load, which is quicker than waiting for the smoothed reading to rise.
 	here.setPlacement(t, ctx, func(c *protocol.PlacementConfig) { c.MaxCPUPercent = 1 })
+	register(here) // a new configuration comes with a new registry
 	waitFor(t, 20*time.Second, "the first host to be overloaded", func() bool {
 		here.conn.placer.Refresh(ctx)
 		st := here.conn.placer.Status(ctx)
