@@ -65,6 +65,22 @@ func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient,
 		d.sendSessionReply(client, protocol.MsgMetadataPullRequestResp, sm.RequestID, protocol.MetadataPullRequestResponse{Title: pr.Title, Body: pr.Body}, nil)
 		return true
 
+	case protocol.MsgMetadataPlanBoardReq:
+		var req protocol.PlanBoardRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgMetadataPlanBoardResp, sm.RequestID, nil, err)
+			return true
+		}
+		project, ok, err := d.store.GetProject(req.ProjectID)
+		if err == nil && !ok {
+			err = fmt.Errorf("project %q not found", req.ProjectID)
+		}
+		var plan protocol.BoardPlan
+		if err == nil {
+			plan, err = d.metadataService().PlanBoard(ctx, project.Path, req.Goal, d.metadataSelectionForCwd(project.Path))
+		}
+		d.sendSessionReply(client, protocol.MsgMetadataPlanBoardResp, sm.RequestID, plan, err)
+		return true
 	case protocol.MsgMetadataImprovePromptReq:
 		var req protocol.MetadataImprovePromptRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {

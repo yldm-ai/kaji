@@ -624,6 +624,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgMetadataCommitMessageReq,
 		protocol.MsgMetadataPullRequestReq,
+		protocol.MsgMetadataPlanBoardReq,
 		protocol.MsgMetadataImprovePromptReq,
 		protocol.MsgMetadataTranslateReq,
 		protocol.MsgMetadataSuggestRepliesReq,

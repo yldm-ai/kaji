@@ -40,6 +40,8 @@ func (metadataFakeProvider) ListProviderSessions(context.Context, string) ([]pro
 func (metadataFakeProvider) RunTurn(_ context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	reply := "Done."
 	switch {
+	case strings.Contains(req.Prompt, "<delivery-goal>"):
+		reply = `{"tasks":[{"title":"Greeting","prompt":"Implement and test greeting."},{"title":"Usage","prompt":"Document the new greeting."}]}`
 	case strings.Contains(req.Prompt, "Return JSON only with a single field 'message'."):
 		reply = `{"message":"Expand readme usage notes"}`
 	case strings.Contains(req.Prompt, "Write a pull request title and body"):
@@ -193,6 +195,17 @@ func TestMetadataGenerationDaemonFlows(t *testing.T) {
 		t.Fatalf("GenerateCommitMessage = %q, %v", msg, err)
 	}
 
+	project, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: wt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := cl.PlanBoard(ctx, project.ID, "Greeting and usage")
+	if err != nil || len(plan) != 2 || plan[1].Title != "Usage" {
+		t.Fatalf("PlanBoard = %+v, %v", plan, err)
+	}
+	if _, err := cl.PlanBoard(ctx, project.ID, " "); err == nil {
+		t.Fatal("blank goal accepted")
+	}
 	improved, err := cl.ImprovePrompt(ctx, wt, "readme needs more usage, @README.md")
 	if err != nil || improved != "Expand the usage notes in @README.md." {
 		t.Fatalf("ImprovePrompt = %q, %v", improved, err)

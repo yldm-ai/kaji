@@ -516,3 +516,8 @@ func tabContextMenu(cx *core.Scope, trigger core.Node, testID string, kept func(
 	}
 	return ui.ContextMenu{Trigger: trigger, Children: append(items, extra...)}
 }
+
+// ChangesPane renders the selected workspace's repository review without the editor's tabs.
+func ChangesPane(cx *core.Scope, app *state.AppState) core.Node {
+	return toolPane(cx, app, state.PaneDiff)
+}

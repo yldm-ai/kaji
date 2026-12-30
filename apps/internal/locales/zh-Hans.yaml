@@ -11089,3 +11089,51 @@ coordinatorSearchAll:
   message: "搜索工作区和聊天"
 coordinatorLabel:
   message: "为任务命名"
+flowTasks:
+  message: "任务"
+flowNew:
+  message: "新建任务"
+flowSearch:
+  message: "搜索任务"
+flowAttention:
+  message: "等我确认"
+flowReview:
+  message: "验收中"
+flowDevelop:
+  message: "开发中"
+flowDone:
+  message: "已完成"
+flowTodo:
+  message: "待处理"
+flowProjects:
+  message: "添加项目"
+flowReturn:
+  message: "返回看板"
+flowAccept:
+  message: "验收完成"
+flowSummary:
+  message: "执行结果"
+flowFailed:
+  message: "执行失败"
+flowChanges:
+  message: "代码更改"
+flowPlan:
+  message: "AI 拆解"
+flowProposals:
+  message: "建议任务"
+flowCreateSelected:
+  message: "创建所选任务"
+flowGoal:
+  message: "这次要交付什么？"
+flowNoMatch:
+  message: "没有匹配的任务"
+flowBoard:
+  message: "看板"
+flowRunPlan:
+  message: "生成计划"
+flowTryAgain:
+  message: "重新生成"
+flowNoPlan:
+  message: "未收到任务清单，请重新生成或手动创建。"
+flowAuto:
+  message: "自动执行已开启，新建任务可能立即启动。"

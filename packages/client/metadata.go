@@ -56,3 +56,10 @@ func (c *Client) SuggestReplies(ctx context.Context, sessionID string) ([]string
 	err := c.Call(ctx, protocol.MsgMetadataSuggestRepliesReq, protocol.MetadataSuggestRepliesRequest{SessionID: sessionID}, &out)
 	return out.Replies, err
 }
+
+// PlanBoard proposes tasks without adding any to the board.
+func (c *Client) PlanBoard(ctx context.Context, projectID, goal string) ([]protocol.PlannedTask, error) {
+	var plan protocol.BoardPlan
+	err := c.Call(ctx, protocol.MsgMetadataPlanBoardReq, protocol.PlanBoardRequest{ProjectID: projectID, Goal: goal}, &plan)
+	return plan.Tasks, err
+}
