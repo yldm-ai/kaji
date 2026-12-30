@@ -478,6 +478,41 @@ func TestGarbageCollectionUpkeepSchedule(t *testing.T) {
 	}
 }
 
+// The upkeep once cut the build cache again and again while the work directories of killed builds held twice as much.
+func TestDeadGoBuildsGoBeforeTheCache(t *testing.T) {
+	b := newGCBench(t)
+	there := func(path string) bool { _, err := os.Stat(path); return err == nil }
+	entry := b.cacheEntry(t, 1, 4096, 100)
+	dead := b.file(t, filepath.Join(b.tmp, "go-build1", "x"), 3000, 4)
+	stay := []string{
+		entry,
+		b.file(t, filepath.Join(b.tmp, "go-build2", "x"), 3000, 2),
+		b.file(t, filepath.Join(b.tmp, "kaji-check-1", "log"), 3000, 48),
+	}
+	// The disk is low for as long as the dead build is there.
+	b.d.opts.GCDiskFree = func(string) uint64 {
+		if there(dead) {
+			return 1 << 30
+		}
+		return 100 << 30
+	}
+	b.configure(t, func(c *protocol.GCConfig) { c.TempHours = 0 })
+	plan, err := b.d.collectGarbage(b.ctx, protocol.GCTriggerUpkeep, true)
+	if err != nil || len(gcPaths(plan.Items)[protocol.GCTemp]) != 0 {
+		t.Fatalf("0 hours keep temporary files: %+v, %v", plan, err)
+	}
+	b.configure(t, func(c *protocol.GCConfig) { c.TempHours = 24 })
+	rep, err := b.d.collectGarbage(b.ctx, protocol.GCTriggerUpkeep, false)
+	if err != nil || len(rep.Errors) > 0 || len(rep.Items) != 1 || rep.Items[0].Path != filepath.Dir(dead) {
+		t.Fatalf("report = %+v, %v", rep, err)
+	}
+	for _, path := range stay {
+		if !there(path) {
+			t.Errorf("%s is gone", path)
+		}
+	}
+}
+
 // A cache can be on a disk of its own, by a link or by GOCACHE.
 func TestGarbageCollectionOnALowCacheDisk(t *testing.T) {
 	b := newGCBench(t)

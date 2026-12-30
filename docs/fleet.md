@@ -104,6 +104,7 @@ The daemon removes what Kaji leaves on the disk and nothing needs any more: ever
 | worktrees of workspaces archived this many days ago, on a low disk an hour ago | `gc.archived_worktree_days` | 7 |
 | the least recently used part of the Go build and test cache (wherever `GOCACHE` or `go env -w` puts it) and of the golangci-lint cache, when one is larger than this or than a quarter of its disk; what a running build may have read stays, also on a disk below the reserve | `gc.build_cache_max_gb` | 20 |
 | temporary files that Kaji and Go builds left behind this many hours ago | `gc.temp_hours` | 24 |
+| of these the `go-build` directories of killed builds, 3 hours after the last change in them | `gc.temp_hours`, when it is less than 3 | |
 
 ```bash
 kaji-cli gc --dry-run                                  # what would go, and which worktrees stay and why
@@ -117,7 +118,7 @@ kaji-cli daemon config set gc.auto false               # only on request
 
 When a pull request is merged, the daemon archives its workspace with the sessions in it and removes the worktree and the branch, usually within a minute and without waiting for the schedule. While a session or a terminal is at work there it waits until an hour after that. When unsaved work keeps the worktree, `kaji-cli daemon status` and the event `worktree.cleanup` say which, and the worktree goes by itself about an hour after the work is dealt with. `kaji-cli daemon config set auto_archive_on_merge false` switches this off.
 
-A worktree stays when it has uncommitted changes, commits that are nowhere else or were made after the merge, ignored files that only exist there, an open pull request, or a session, terminal or setup at work, when its workspace is pinned, and when workspace cleanup is off for its project. Its branch stays unless its work is in the base branch. A build that a process still runs from stays too, and so does a newer one that the daemon may be about to switch to. On a low disk the caches shrink below their limit until half as much again as that is free, the least recently used entries first. While a build runs, what was used in the last two hours only goes as far as a cache is over its limit. Otherwise they always keep what was used in the last two hours, so a host that builds a lot within that time has larger caches than the limit, and `kaji-cli gc --dry-run` says by how much.
+A worktree stays when it has uncommitted changes, commits that are nowhere else or were made after the merge, ignored files that only exist there, an open pull request, or a session, terminal or setup at work, when its workspace is pinned, and when workspace cleanup is off for its project. Its branch stays unless its work is in the base branch. A build that a process still runs from stays too, and so does a newer one that the daemon may be about to switch to. On a low disk the `go-build` directories go first. Then the caches shrink below their limit until half as much again as that is free, the least recently used entries first. While a build runs, what was used in the last two hours only goes as far as a cache is over its limit. Otherwise they always keep what was used in the last two hours, so a host that builds a lot within that time has larger caches than the limit, and `kaji-cli gc --dry-run` says by how much.
 
 ## Finished sessions
 

@@ -34,7 +34,7 @@ type GCConfig struct {
 	ArchivedWorktreeDays int `yaml:"archived_worktree_days"`
 	// BuildCacheMaxGB is the size each build and test cache is cut down to; 0 leaves them alone, also when the disk is low.
 	BuildCacheMaxGB float64 `yaml:"build_cache_max_gb"`
-	// TempHours is the age from which temporary files left by Kaji and by Go builds go; 0 keeps them.
+	// TempHours is the age from which temporary files left by Kaji go, and the most that those left by Go builds wait; 0 keeps both.
 	TempHours int `yaml:"temp_hours"`
 }
 

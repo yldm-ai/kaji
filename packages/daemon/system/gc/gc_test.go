@@ -256,7 +256,7 @@ func TestPruneCacheDoesNotFollowLinks(t *testing.T) {
 
 func TestPruneTemp(t *testing.T) {
 	now := time.Now()
-	old := now.Add(-48 * time.Hour)
+	old, hours := now.Add(-48*time.Hour), now.Add(-GoBuildAge-time.Minute)
 	tmp, builds := t.TempDir(), t.TempDir()
 	t.Setenv("TMPDIR", tmp)
 	t.Setenv("TMP", tmp)
@@ -270,6 +270,7 @@ func TestPruneTemp(t *testing.T) {
 	}
 	want := []string{
 		dir(tmp, "go-build123456", old),
+		dir(tmp, "go-build5", hours),
 		dir(tmp, "kaji-snapshot-1", old),
 		write(t, filepath.Join(tmp, "kaji-task-1.patch"), 10, old),
 		dir(builds, ".package-daemon-1", old),
@@ -282,6 +283,9 @@ func TestPruneTemp(t *testing.T) {
 		dir(tmp, "kaji-check-results", old),
 		write(t, filepath.Join(tmp, "kaji-task-parser.patch"), 10, old),
 		dir(tmp, "go-build77", now),
+		dir(tmp, "go-build78", now.Add(-GoBuildAge+time.Minute)),
+		// Only the work directories of Go go so soon.
+		dir(tmp, "kaji-snapshot-2", hours),
 		write(t, filepath.Join(tmp, "kaji-task-2.patch"), 10, now),
 		// Files that a session, a worker or the user may still need.
 		write(t, filepath.Join(tmp, "kaji-mcp-1.json"), 10, old),
@@ -298,7 +302,7 @@ func TestPruneTemp(t *testing.T) {
 		return []fs.FileInfo{info}, err
 	}
 	for _, dryRun := range []bool{true, false} {
-		items, err := PruneTemp(context.Background(), TempPlaces(builds), 24*time.Hour, now, inUse, dryRun)
+		items, err := PruneTemp(context.Background(), TempPlaces(builds, 24*time.Hour), now, inUse, dryRun)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -321,6 +325,45 @@ func TestPruneTemp(t *testing.T) {
 	for _, path := range stays {
 		if gone(path) {
 			t.Errorf("%s is gone", path)
+		}
+	}
+}
+
+// A build that was killed can leave a child behind that still writes to one of its files.
+func TestPruneTempKeepsWhatIsOpen(t *testing.T) {
+	if _, err := exec.LookPath("lsof"); err != nil && runtime.GOOS != "linux" {
+		t.Skip("it cannot be found out without lsof")
+	}
+	tmp, now := t.TempDir(), time.Now()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("GOTMPDIR", "")
+	old := now.Add(-48 * time.Hour)
+	for _, name := range []string{"go-build1", "go-build2"} {
+		write(t, filepath.Join(tmp, name, "b001", "out"), 5000, old)
+		touch(t, filepath.Join(tmp, name, "b001"), old)
+		touch(t, filepath.Join(tmp, name), old)
+	}
+	f, err := os.Open(filepath.Join(tmp, "go-build1", "b001", "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	none := func(string) ([]fs.FileInfo, error) { return nil, nil }
+	for _, want := range []string{"go-build2", "go-build1"} {
+		items, err := PruneTemp(t.Context(), GoBuildPlaces(24*time.Hour), now, none, false)
+		if err != nil || len(items) != 1 || filepath.Base(items[0].Path) != want {
+			t.Fatalf("it removed %v, %v; want %s", items, err, want)
+		}
+		_ = f.Close()
+	}
+}
+
+func TestGoBuildsWaitNoLongerThanTheRest(t *testing.T) {
+	for age, want := range map[time.Duration]time.Duration{24 * time.Hour: GoBuildAge, time.Hour: time.Hour} {
+		for _, place := range GoBuildPlaces(age) {
+			if place.Age != want {
+				t.Errorf("with %s for temporary files they wait for %s, want %s", age, place.Age, want)
+			}
 		}
 	}
 }
