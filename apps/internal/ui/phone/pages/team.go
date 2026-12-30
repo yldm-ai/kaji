@@ -388,12 +388,18 @@ func (t workTeam) line(cx *core.Scope, e companydata.ControlEmployee) teamLine {
 
 // open goes to e's conversation when there is one, else to the page about them.
 func (t workTeam) open(e companydata.ControlEmployee) {
-	switch r, ok := t.row(e); {
+	r, ok := t.row(e)
+	// A bot's own conversation is on its page: its workspace is not one the phone shows, so opening it as
+	// work lands on Activity. The page keeps the tab it had, which a tap in Team must not.
+	if e.BotID != "" && (e.StaffRecord == nil || botNamed(t.app, e.BotID).HomeSessionID == cmp.Or(r.Session.ID, e.SessionID, "none")) {
+		t.app.Bots.ActiveTab.Set(state.BotTabMessages)
+		t.app.Bots.SelectBot(e.BotID)
+		return
+	}
+	switch {
 	case ok && (r.Session.ID != "" || r.Workspace.ID != ""):
 		t.app.Control.Open(r)
 	case e.SessionID != "" && t.app.OpenSession(e.SessionID):
-	case e.StaffRecord == nil && e.BotID != "":
-		t.app.Bots.SelectBot(e.BotID)
 	default:
 		navigation.Of(t.app.Shell).OpenContact(e.ID)
 	}
