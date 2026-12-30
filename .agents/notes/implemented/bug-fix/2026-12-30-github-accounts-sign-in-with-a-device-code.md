@@ -1,0 +1,32 @@
+# Agent Note: Connected accounts sign in to GitHub with a device code
+
+Status: implemented
+
+## Problem
+
+[Browser OAuth for external providers](../feature/2026-12-30-browser-oauth-for-external-providers.md) sent GitHub through the web flow with PKCE and no secret. GitHub requires `client_secret` for the exchange of the code, with `code_verifier` too, so the user approved Kaji and then got an error. The stand-in GitHub of the tests accepted the exchange, which hid it.
+
+## Decision
+
+GitHub on the Connected accounts page uses the daemon's one GitHub sign-in, `packages/daemon/repo/githubauth`, with its device flow. `providerauth` has no web flow for GitHub.
+
+- `providerauth.Options.GitHub` is that service. It keeps the token; `providerauth` keeps only a token the user pasted. A sign-in that has just succeeded deletes the pasted one, because a pasted token wins in `git.GitHubToken`.
+- `ProviderAuthStartResponse.Device` and `ProviderAuthStatus.Device` carry the code. No callback follows: `githubauth.Options.OnChanged` leads to `provider_auth.changed`.
+- The client must send `showsDeviceCode`. Without it the daemon refuses with the advice to update, because an older app would open GitHub's page and never show the code. A newer app refuses the web flow of an older daemon for the same reason.
+- The page shows the code first and opens the browser when the user asks for it, with the code on the clipboard. Pasting a token stays under Advanced.
+- Both dialogs share one client ID: `projects.github_client_id`, then `provider_oauth.github_client_id`, `KAJI_GITHUB_CLIENT_ID` and `githubauth.DefaultClientID`. One the user enters is kept only after GitHub took it, since the field disappears once there is an ID.
+- Client IDs are public. Those of Kaji's own apps belong in the source, in `githubauth.DefaultClientID` and the defaults of `providerauth`, where every kind of build has them.
+
+## Alternatives considered
+
+- **Ship the client secret in the app**: keeps the return to the app by itself. Anyone can read it from the binary, and then it is no secret.
+- **Exchange the code on a server of Kaji**: keeps the secret and the return to the app. Sign-in would depend on a service that sees every token, while the daemon needs nobody else today.
+- **Set the client IDs with the linker in each release**: keeps them out of the source. Five build paths would each have to pass them, and one that forgets does so silently.
+
+## Consequences
+
+- Connecting GitHub needs no secret and works from any device. The user types or pastes a code, and goes back to Kaji by hand.
+- Connected accounts and Add project always agree on who is signed in.
+- No OAuth app of Kaji is registered yet, so each user still enters the client ID of an app of their own. Linear and Cloudflare exchange a code with PKCE and no secret, according to their documentation.
+- `githubtest` and the tests of `providerauth` refuse an exchange without `client_secret`, except for a device code.
+- No sign-in against github.com has been made with it.

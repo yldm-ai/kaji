@@ -13,23 +13,23 @@ import (
 // Provider OAuth RPC and push event message types.
 // No message returned by the daemon ever carries a secret token.
 const (
-	MsgProviderAuthListReq        = "provider_auth.list.request"
-	MsgProviderAuthListResp       = "provider_auth.list.response"
-	MsgProviderAuthStartReq       = "provider_auth.start.request"
-	MsgProviderAuthStartResp      = "provider_auth.start.response"
-	MsgProviderAuthCompleteReq    = "provider_auth.complete.request"
-	MsgProviderAuthCompleteResp   = "provider_auth.complete.response"
-	MsgProviderAuthCancelReq      = "provider_auth.cancel.request"
-	MsgProviderAuthCancelResp     = "provider_auth.cancel.response"
-	MsgProviderAuthSaveTokenReq   = "provider_auth.save_token.request"
-	MsgProviderAuthSaveTokenResp  = "provider_auth.save_token.response"
-	MsgProviderAuthDisconnectReq  = "provider_auth.disconnect.request"
-	MsgProviderAuthDisconnectResp = "provider_auth.disconnect.response"
-	MsgProviderAuthProxyReq              = "provider_auth.proxy.request"
-	MsgProviderAuthProxyResp             = "provider_auth.proxy.response"
+	MsgProviderAuthListReq                = "provider_auth.list.request"
+	MsgProviderAuthListResp               = "provider_auth.list.response"
+	MsgProviderAuthStartReq               = "provider_auth.start.request"
+	MsgProviderAuthStartResp              = "provider_auth.start.response"
+	MsgProviderAuthCompleteReq            = "provider_auth.complete.request"
+	MsgProviderAuthCompleteResp           = "provider_auth.complete.response"
+	MsgProviderAuthCancelReq              = "provider_auth.cancel.request"
+	MsgProviderAuthCancelResp             = "provider_auth.cancel.response"
+	MsgProviderAuthSaveTokenReq           = "provider_auth.save_token.request"
+	MsgProviderAuthSaveTokenResp          = "provider_auth.save_token.response"
+	MsgProviderAuthDisconnectReq          = "provider_auth.disconnect.request"
+	MsgProviderAuthDisconnectResp         = "provider_auth.disconnect.response"
+	MsgProviderAuthProxyReq               = "provider_auth.proxy.request"
+	MsgProviderAuthProxyResp              = "provider_auth.proxy.response"
 	MsgProviderAuthCloudflareOverviewReq  = "provider_auth.cloudflare_overview.request"
 	MsgProviderAuthCloudflareOverviewResp = "provider_auth.cloudflare_overview.response"
-	MsgProviderAuthChangedEvent          = "provider_auth.changed"
+	MsgProviderAuthChangedEvent           = "provider_auth.changed"
 )
 
 // ProviderAuthID identifies an external service signed in via the daemon.
@@ -124,6 +124,8 @@ type ProviderAuthStatus struct {
 	ConnectedAt  time.Time `json:"connectedAt,omitempty"`
 	Error        string    `json:"error,omitempty"`
 	TokenHelpURL string    `json:"tokenHelpUrl,omitempty"`
+	// Device is the code the user enters in the browser while a sign-in with a device code waits.
+	Device *GitHubDeviceCode `json:"device,omitempty"`
 }
 
 // ProviderAuthListResponse returns the status of every supported provider.
@@ -137,15 +139,19 @@ type ProviderAuthStartRequest struct {
 	RedirectURI string `json:"redirectUri,omitempty"`
 	// ClientID optionally supplies a public OAuth app client ID when the daemon has none configured yet.
 	ClientID string `json:"clientId,omitempty"`
+	// ShowsDeviceCode says that the client can show ProviderAuthStartResponse.Device. GitHub signs in only that way.
+	ShowsDeviceCode bool `json:"showsDeviceCode,omitempty"`
 }
 
-// ProviderAuthStartResponse gives the client the browser authorization URL to open.
+// ProviderAuthStartResponse gives the client the browser authorization URL to open, or the code to show in Device.
 type ProviderAuthStartResponse struct {
 	Provider     string    `json:"provider"`
 	AuthorizeURL string    `json:"authorizeUrl"`
 	State        string    `json:"state"`
 	RedirectURI  string    `json:"redirectUri"`
 	ExpiresAt    time.Time `json:"expiresAt"`
+	// Device is set for a provider that signs in with a device code. No callback follows: the daemon reports the end with ProviderAuthChangedEvent.
+	Device *GitHubDeviceCode `json:"device,omitempty"`
 }
 
 // ProviderAuthCompleteRequest finishes an in-flight OAuth flow using the deep-link callback parameters.

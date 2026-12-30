@@ -11518,6 +11518,10 @@ providerAuthSignInBody:
   message: "Open {name} in your browser to approve Kaji. You will return here automatically, and your computer stores your sign-in securely."
   placeholders:
     name: {type: String}
+providerAuthCodeBody:
+  message: "{name} asks for a short code on its page. Kaji shows it to you and copies it. Your computer stores your sign-in securely."
+  placeholders:
+    name: {type: String}
 providerAuthConnectButton:
   message: "Connect with {name}"
   placeholders:

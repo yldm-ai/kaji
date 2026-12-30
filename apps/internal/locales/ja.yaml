@@ -11328,6 +11328,8 @@ providerAuthSignInTitle:
   message: "{name} にサインイン"
 providerAuthSignInBody:
   message: "ブラウザで {name} を開いて Kaji を承認してください。完了すると自動的に戻り、コンピュータが安全に保存します。"
+providerAuthCodeBody:
+  message: "{name} のページで短いコードの入力が求められます。Kaji がコードを表示してコピーします。サインイン情報はコンピュータが安全に保存します。"
 providerAuthConnectButton:
   message: "{name} で接続"
 providerAuthOpenAgain:

@@ -13,7 +13,7 @@ A project was a folder that had to exist on the host first. Cloning one asked fo
 ### Sign-in
 
 - **OAuth device flow** in `packages/daemon/repo/githubauth`: the daemon shows a code, and the user enters it on any device. The daemon needs no open port, no callback address and no client secret.
-- **The client ID comes from the build or from the user.** `githubauth.DefaultClientID` is empty in the source and is set by a release with `-X`. Without it the dialog and `kaji project github login --client-id` ask for one, and the daemon keeps it as `projects.github_client_id` in its configuration.
+- **The client ID comes from the build or from the user.** `githubauth.DefaultClientID` in the source is empty until the OAuth app of Kaji is registered. Without it the dialog and `kaji project github login --client-id` ask for one, and the daemon keeps it as `projects.github_client_id` in its configuration.
 - **The scope is `repo`**, the smallest OAuth scope that reads private repositories. It grants writing as well.
 
 ### Where the token goes

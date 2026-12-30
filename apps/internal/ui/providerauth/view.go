@@ -389,6 +389,9 @@ func ConnectView(cx *core.Scope, p ConnectProps) core.Node {
 		}
 		return strings.TrimSpace(status().Error)
 	}
+	device := func() *protocol.GitHubDeviceCode { return status().Device }
+	// GitHub signs in with a code that the user enters there, so nothing comes back from the browser.
+	byCode := id == protocol.ProviderAuthGitHub
 	openURL := func(raw string) {
 		if strings.TrimSpace(raw) == "" {
 			return
@@ -470,7 +473,8 @@ func ConnectView(cx *core.Scope, p ConnectProps) core.Node {
 		},
 		Children: []core.Node{
 			core.Show{
-				When: func() bool { return status().Connected },
+				// Signing in again shows its code in place of the account.
+				When: func() bool { return status().Connected && device() == nil },
 				Then: func(cx *core.Scope) core.Node {
 					accountLabel := func() string {
 						if acct := strings.TrimSpace(status().Account); acct != "" {
@@ -573,9 +577,14 @@ func ConnectView(cx *core.Scope, p ConnectProps) core.Node {
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 									},
 									core.Text{
-										ContentFunc: func() string { return locales.ProviderAuthSignInBody(cx, name()) },
-										Style:       typeBody,
-										StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+										ContentFunc: func() string {
+											if byCode {
+												return locales.ProviderAuthCodeBody(cx, name())
+											}
+											return locales.ProviderAuthSignInBody(cx, name())
+										},
+										Style:     typeBody,
+										StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 									},
 								},
 							},
@@ -601,16 +610,27 @@ func ConnectView(cx *core.Scope, p ConnectProps) core.Node {
 												Style:           core.Style{MinHeight: core.Pt(44), FontFamily: ui.Mono, FontSize: 14}.Merge(rounded(10)),
 											},
 											core.Text{
-												ContentFunc: func() string { return locales.ProviderAuthClientIdHint(cx, name()) },
-												Style:       typeMeta,
-												StyleFunc:   func() core.Style { return core.Style{Color: colors.Faint()} },
+												ContentFunc: func() string {
+													if byCode {
+														return locales.ShellGithubClientIdHint(cx)
+													}
+													return locales.ProviderAuthClientIdHint(cx, name())
+												},
+												Style:     typeMeta,
+												StyleFunc: func() core.Style { return core.Style{Color: colors.Faint()} },
 											},
 										},
 									}
 								},
 							},
 							core.Show{
-								When: isPending,
+								When: func() bool { return device() != nil },
+								Then: func(cx *core.Scope) core.Node {
+									return deviceCode(cx, p, device, isOffline, openURL)
+								},
+							},
+							core.Show{
+								When: func() bool { return isPending() && device() == nil },
 								Then: func(cx *core.Scope) core.Node {
 									return core.View{
 										TestID: p.TestID + "-waiting",
@@ -658,8 +678,15 @@ func ConnectView(cx *core.Scope, p ConnectProps) core.Node {
 										},
 									}
 								},
-								Else: func(cx *core.Scope) core.Node {
-									return primaryButton(cx, p.TestID+"-connect", lucide.ExternalLink, func() string { return locales.ProviderAuthConnectButton(cx, name()) }, isBusy, func() bool { return !canConnect() }, func() {
+							},
+							core.Show{
+								When: func() bool { return !isPending() },
+								Then: func(cx *core.Scope) core.Node {
+									icon := lucide.ExternalLink
+									if byCode {
+										icon = lucide.LogIn
+									}
+									return primaryButton(cx, p.TestID+"-connect", icon, func() string { return locales.ProviderAuthConnectButton(cx, name()) }, isBusy, func() bool { return !canConnect() }, func() {
 										if p.OnConnect != nil {
 											p.OnConnect(strings.TrimSpace(clientIDDraft.GetUntracked()))
 										}
@@ -843,6 +870,66 @@ func ConnectView(cx *core.Scope, p ConnectProps) core.Node {
 	}
 }
 
+// deviceCode shows the code of a sign-in that waits, and takes it to the page that asks for it.
+func deviceCode(cx *core.Scope, p ConnectProps, device func() *protocol.GitHubDeviceCode, isOffline func() bool, openURL func(string)) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		TestID: p.TestID + "-device",
+		Style:  core.Style{Gap: 12},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{AlignItems: core.AlignCenter, Gap: 10, Padding: core.All(16)}.Merge(rounded(12)),
+				StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Inset()}
+				},
+				Children: []core.Node{
+					core.Text{
+						ContentFunc: func() string { return locales.ShellGithubCode(cx) },
+						Style:       typeMeta,
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+					},
+					core.Text{
+						TestID: p.TestID + "-device-code",
+						ContentFunc: func() string {
+							if d := device(); d != nil {
+								return d.UserCode
+							}
+							return ""
+						},
+						Selectable: core.SelectableOn,
+						Style:      core.Style{FontSize: 28, LineHeight: 36, FontFamily: ui.Mono, FontWeight: ui.Semibold},
+						StyleFunc:  func() core.Style { return core.Style{Color: colors.Text()} },
+					},
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+						Children: []core.Node{
+							ui.Spinner{Size: 14, LineWidth: 2, Tint: colors.Accent},
+							core.Text{
+								ContentFunc: func() string { return locales.ShellGithubWaiting(cx) },
+								Style:       typeMeta,
+								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+							},
+						},
+					},
+				},
+			},
+			primaryButton(cx, p.TestID+"-device-open", lucide.ExternalLink, func() string { return locales.ShellGithubCopyOpen(cx) }, nil, isOffline, func() {
+				d := core.Untracked(cx, device)
+				if d == nil {
+					return
+				}
+				cx.SetClipboard(d.UserCode)
+				openURL(d.VerificationURL)
+			}),
+			secondaryButton(cx, p.TestID+"-cancel", nil, func() string { return locales.ShellGithubCancel(cx) }, false, nil, nil, func() {
+				if p.OnCancel != nil {
+					p.OnCancel()
+				}
+			}),
+		},
+	}
+}
+
 // AccountsListView renders the plain-language Connected Accounts list for phone Settings / Integrations.
 func AccountsListView(cx *core.Scope, p AccountsListProps) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -993,8 +1080,8 @@ func AccountsListView(cx *core.Scope, p AccountsListProps) core.Node {
 
 	if !p.ShowHeader {
 		return core.View{
-			TestID: p.TestID,
-			Style:  core.Style{Width: core.Pct(100)},
+			TestID:   p.TestID,
+			Style:    core.Style{Width: core.Pct(100)},
 			Children: []core.Node{section},
 		}
 	}

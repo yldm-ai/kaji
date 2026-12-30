@@ -38,8 +38,12 @@ type projectImports struct {
 func (d *Daemon) newProjectImports() *projectImports {
 	o := githubauth.Options{
 		Store:    internalSecretStore{svc: d.secrets},
-		ClientID: func() string { return d.cfgMgr.Config().Projects.GitHubClientID },
-		Log:      d.logger(),
+		ClientID: d.gitHubClientID,
+		OnChanged: func(signedIn bool) {
+			d.providerAuth.GitHubChanged(signedIn)
+			d.busyChanged()
+		},
+		Log: d.logger(),
 	}
 	if g := d.opts.GitHub; g != nil {
 		o.WebURL, o.APIURL = g.WebURL, g.APIURL
@@ -160,12 +164,17 @@ func (d *Daemon) startGitHubSignIn(ctx context.Context, req protocol.GitHubConne
 	if d.restartHeld() {
 		return protocol.GitHubDeviceCode{}, errRestartHold
 	}
+	code, err := d.imports.github.StartWith(ctx, req.ClientID)
+	if err != nil {
+		return code, err
+	}
+	// Kept only now that GitHub took it: a mistyped one would hide the field to correct it.
 	if id := strings.TrimSpace(req.ClientID); id != "" {
 		if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.Projects.GitHubClientID = id }); err != nil {
-			return protocol.GitHubDeviceCode{}, err
+			d.logger().Warn("the client ID of the GitHub app was not kept", "err", err)
 		}
 	}
-	return d.imports.github.Start(ctx)
+	return code, nil
 }
 
 // importProject makes a repository a project of this host, cloned into a folder of the daemon's choice unless the host has it.
