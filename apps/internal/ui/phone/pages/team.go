@@ -56,11 +56,7 @@ type teamRoom struct {
 // PhoneTeam is the Team tab: the company's orders, groups and operations, and its people and bots by department.
 func PhoneTeam(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) core.Node {
 	t := workTeam{app: app, desk: s.Control, orders: s.Orders}
-	return t.projectsPage(cx)
-}
-
-func (t workTeam) page(cx *core.Scope) core.Node {
-	return t.projectsPage(cx)
+	return phone.TabPage(cx, t.page)
 }
 
 // projectTeamSummary is the small, repo scoped summary shown on the Team landing page.
@@ -125,7 +121,8 @@ func (t workTeam) projectSummaries() []projectTeamSummary {
 	return out
 }
 
-func (t workTeam) projectsPage(cx *core.Scope) core.Node {
+// projects are the cards of the company's projects, which lead to the work in each.
+func (t workTeam) projects(cx *core.Scope) core.Node {
 	app := t.app
 	colors := phone.ColorsOf(cx)
 	cx.Effect(func() {
@@ -150,67 +147,62 @@ func (t workTeam) projectsPage(cx *core.Scope) core.Node {
 		app.Home.SetProject(id)
 		navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneTeamDetail, teamProjectPrefix+id)
 	}
-	importOrganization := func() {
-		app.Shell.TeamImportOpen.Set(true)
+	return core.Group{
+		core.Show{
+			When: func() bool { return len(projects()) == 0 },
+			Then: func(cx *core.Scope) core.Node {
+				return phone.EmptyList(cx, lucide.FolderGit2,
+					func() string { return "No projects yet" },
+					phone.Label(func() string { return "Add a project to give every session, task, chat, and operation a clear home." }, phone.TypeBody, colors.Muted, 3),
+					phone.Button{TestID: "team-projects-add", Kind: phone.Primary, Icon: lucide.GitBranch, Text: func() string { return "Import from GitHub" }, OnPress: t.importOrganization})
+			},
+		},
+		core.Show{
+			When: func() bool { return len(projects()) > 0 },
+			Then: func(cx *core.Scope) core.Node {
+				return core.View{
+					TestID: "team-projects",
+					Style:  core.Style{Gap: 12, Padding: core.Edges{Top: 8, Left: phone.Inset, Right: phone.Inset, Bottom: 24}},
+					Children: []core.Node{
+						phone.Label(func() string { return "Projects" }, phone.TypeSection, colors.Text, 1),
+						core.EachFunc(projects, func(p projectTeamSummary) string { return p.Project.ID }, func(a, b projectTeamSummary) bool {
+							return a.Project.ID == b.Project.ID && a.Sessions == b.Sessions && a.Tasks == b.Tasks && a.Chat == b.Chat && a.Operations == b.Operations
+						}, func(cx *core.Scope, item func() projectTeamSummary, _ func() int) core.Node {
+							id := item().Project.ID
+							name := func() string { return cmp.Or(item().Project.Name, item().Project.ID) }
+							path := func() string { return item().Project.Path }
+							count := func(n int, label string) string {
+								if n == 0 {
+									return "No " + label
+								}
+								return strconv.Itoa(n) + " " + label
+							}
+							return base.Button{
+								TestID: "team-project-" + id, LabelFunc: func() string { return name() }, OnPress: func(core.PressEvent) { openProject(id) },
+								Style: core.Style{Width: core.Pct(100), Padding: core.All(16), Gap: 12}.Merge(colors.GlassSurface(phone.RadiusGlass, true)),
+								Children: []core.Node{
+									core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
+										core.View{Style: core.Style{Width: core.Pt(44), Height: core.Pt(44), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.Merge(phone.Rounded(14)), StyleFunc: func() core.Style { return core.Style{Background: theme.IdentityFill(theme.DeriveIdentityName(id))} }, Children: []core.Node{phone.Label(func() string { return phone.Initial(name()) }, core.Style{FontSize: 18, FontWeight: ui.Bold}, func() core.Color { return core.RGB(0xffffff) }, 1)}},
+										core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{phone.Label(name, phone.TypeName, colors.Text, 1), phone.Label(path, phone.TypeMono, colors.Faint, 1)}},
+										theme.IconOf(lucide.ChevronRight, 20, colors.Muted),
+									}},
+									core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
+										projectMetric(cx, "sessions", lucide.MessagesSquare, count(item().Sessions, "sessions"), colors),
+										projectMetric(cx, "tasks", lucide.ListTodo, count(item().Tasks, "tasks"), colors),
+										projectMetric(cx, "chat", lucide.MessageCircleMore, count(item().Chat, "chat"), colors),
+										projectMetric(cx, "ops", lucide.ChartNoAxesColumn, count(item().Operations, "ops"), colors),
+									},
+									}},
+							}
+						}),
+					},
+				}
+			},
+		},
 	}
-	return phone.TabPage(cx, func(cx *core.Scope) core.Node {
-		list := phone.KeepOffset(cx, phone.Column("team-project-list",
-			core.Show{
-				When: func() bool { return len(projects()) == 0 },
-				Then: func(cx *core.Scope) core.Node {
-					return phone.EmptyList(cx, lucide.FolderGit2,
-						func() string { return "No projects yet" },
-						phone.Label(func() string { return "Add a project to give every session, task, chat, and operation a clear home." }, phone.TypeBody, colors.Muted, 3),
-						phone.Button{TestID: "team-projects-add", Kind: phone.Primary, Icon: lucide.GitBranch, Text: func() string { return "Import from GitHub" }, OnPress: importOrganization})
-				},
-			},
-			core.Show{
-				When: func() bool { return len(projects()) > 0 },
-				Then: func(cx *core.Scope) core.Node {
-					return core.View{
-						TestID: "team-projects",
-						Style:  core.Style{Gap: 12, Padding: core.Edges{Top: 8, Left: phone.Inset, Right: phone.Inset, Bottom: 24}},
-						Children: []core.Node{
-							phone.Label(func() string { return "Projects" }, phone.TypeSection, colors.Text, 1),
-							core.EachFunc(projects, func(p projectTeamSummary) string { return p.Project.ID }, func(a, b projectTeamSummary) bool {
-								return a.Project.ID == b.Project.ID && a.Sessions == b.Sessions && a.Tasks == b.Tasks && a.Chat == b.Chat && a.Operations == b.Operations
-							}, func(cx *core.Scope, item func() projectTeamSummary, _ func() int) core.Node {
-								id := item().Project.ID
-								name := func() string { return cmp.Or(item().Project.Name, item().Project.ID) }
-								path := func() string { return item().Project.Path }
-								count := func(n int, label string) string {
-									if n == 0 {
-										return "No " + label
-									}
-									return strconv.Itoa(n) + " " + label
-								}
-								return base.Button{
-									TestID: "team-project-" + id, LabelFunc: func() string { return name() }, OnPress: func(core.PressEvent) { openProject(id) },
-									Style: core.Style{Width: core.Pct(100), Padding: core.All(16), Gap: 12}.Merge(colors.GlassSurface(phone.RadiusGlass, true)),
-									Children: []core.Node{
-										core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
-											core.View{Style: core.Style{Width: core.Pt(44), Height: core.Pt(44), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.Merge(phone.Rounded(14)), StyleFunc: func() core.Style { return core.Style{Background: theme.IdentityFill(theme.DeriveIdentityName(id))} }, Children: []core.Node{phone.Label(func() string { return phone.Initial(name()) }, core.Style{FontSize: 18, FontWeight: ui.Bold}, func() core.Color { return core.RGB(0xffffff) }, 1)}},
-											core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{phone.Label(name, phone.TypeName, colors.Text, 1), phone.Label(path, phone.TypeMono, colors.Faint, 1)}},
-											theme.IconOf(lucide.ChevronRight, 20, colors.Muted),
-										}},
-										core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
-											projectMetric(cx, "sessions", lucide.MessagesSquare, count(item().Sessions, "sessions"), colors),
-											projectMetric(cx, "tasks", lucide.ListTodo, count(item().Tasks, "tasks"), colors),
-											projectMetric(cx, "chat", lucide.MessageCircleMore, count(item().Chat, "chat"), colors),
-											projectMetric(cx, "ops", lucide.ChartNoAxesColumn, count(item().Operations, "ops"), colors),
-										},
-										}},
-								}
-							}),
-						},
-					}
-				},
-			},
-		))
-		list.OnRefresh = func() { app.RefreshAll() }
-		return core.View{TestID: "team-surface", Style: phone.Fill, Children: []core.Node{phone.TabHeader(cx, app, func() string { return locales.PhoneTeam(cx) }, phone.IconButton{TestID: "team-projects-add-header", Icon: lucide.GitBranch, Tint: colors.Text, Label: func() string { return "Import from GitHub" }, OnPress: importOrganization}), phone.UnderBar(cx, list, phone.Barred(app), func() bool { return false })}}
-	})
 }
+
+func (t workTeam) importOrganization() { t.app.Shell.TeamImportOpen.Set(true) }
 
 func projectMetric(cx *core.Scope, id string, icon phone.Icon, text string, colors phone.Colors) core.Node {
 	return core.View{TestID: "team-project-metric-" + id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Edges{Top: 6, Right: 9, Bottom: 6, Left: 9}, CornerRadius: 10}, StyleFunc: func() core.Style { return core.Style{Background: colors.Surface2()} }, Children: []core.Node{theme.IconOf(icon, 15, colors.Muted), phone.Label(func() string { return text }, phone.TypeMeta, colors.Muted, 1)}}
@@ -361,8 +353,8 @@ func (t workTeam) projectDetail(cx *core.Scope, id string) core.Node {
 	}
 }
 
-// page is kept as the single entry point used by the Team tab; the old people and bot pages remain available from their direct routes.
-func (t workTeam) legacyPage(cx *core.Scope) core.Node {
+// page has the projects first, and below them the company: its orders, groups and operations, and its people and bots by department, which nothing else on the phone leads to.
+func (t workTeam) page(cx *core.Scope) core.Node {
 	app := t.app
 	searching, query := core.NewSignal(cx, false), core.NewSignal(cx, "")
 	search := func(on bool) {
@@ -377,6 +369,7 @@ func (t workTeam) legacyPage(cx *core.Scope) core.Node {
 		})
 	}).Get
 	list := phone.KeepOffset(cx, phone.Column("team-list",
+		core.Show{When: func() bool { return !searching.Get() }, Then: t.projects},
 		core.Show{When: func() bool { return !searching.Get() && app.Bots.PrimaryBot() != nil }, Then: t.primary},
 		core.Show{When: func() bool { return !searching.Get() }, Then: t.tiles},
 		core.Show{When: func() bool {
@@ -397,12 +390,14 @@ func (t workTeam) legacyPage(cx *core.Scope) core.Node {
 		}},
 	))
 	list.OnRefresh = func() {
+		app.RefreshAll()
 		app.Bots.Refresh()
 		t.desk.Deps.Game.Refresh()
 	}
 	return core.View{TestID: "team-surface", Style: phone.Fill, Children: []core.Node{
 		phone.TabHeader(cx, app, func() string { return locales.PhoneTeam(cx) },
 			phone.IconButton{TestID: "team-search", Icon: lucide.Search, Tint: phone.ColorsOf(cx).Text, Label: find, OnPress: func() { search(!searching.GetUntracked()) }},
+			phone.IconButton{TestID: "team-projects-add-header", Icon: lucide.GitBranch, Tint: phone.ColorsOf(cx).Text, Label: func() string { return "Import from GitHub" }, OnPress: t.importOrganization},
 			t.add(cx)),
 		core.Show{When: searching.Get, Then: func(cx *core.Scope) core.Node {
 			return phone.FilterField(cx, "team-search-field", query.Get, query.Set, find, func() { search(false) })
