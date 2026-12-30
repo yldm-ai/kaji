@@ -16,7 +16,7 @@ import (
 
 const (
 	jevEveryAPIURL   = "https://api.everyapi.ai/v1/systemone"
-	jevDefaultModel  = "jev-preview"
+	jevDefaultModel  = "jev-latest"
 	jevResponseLimit = 64 << 10
 )
 

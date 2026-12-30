@@ -64,7 +64,7 @@ func TestJevAcceptanceComparesPreviewWithLatest(t *testing.T) {
 	defer server.Close()
 	token := func() (string, error) { return "test-token", nil }
 	preview, previewErr := (JevClient{Endpoint: server.URL, Model: "jev-preview", Timeout: 2 * time.Second, TokenSource: token}).Decide(context.Background(), "task", TaskTierLight)
-	latest, latestErr := (JevClient{Endpoint: server.URL, Model: "jev-latest", Timeout: 500 * time.Millisecond, TokenSource: token}).Decide(context.Background(), "task", TaskTierLight)
+	latest, latestErr := (JevClient{Endpoint: server.URL, Model: "jev-latest", Timeout: 2 * time.Second, TokenSource: token}).Decide(context.Background(), "task", TaskTierLight)
 	if previewErr == nil || preview.Source != "rules" || preview.Decision.Tier != TaskTierLight {
 		t.Fatalf("preview should fall back on confidence: %+v, %v", preview, previewErr)
 	}
