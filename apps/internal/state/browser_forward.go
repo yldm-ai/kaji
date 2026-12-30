@@ -290,7 +290,7 @@ func (b *BrowserState) relisten() {
 		if r.relisten() {
 			return false
 		}
-		b.app.NotifyError(locales.SignInPortTaken(b.app.Scope, strconv.Itoa(r.port)))
+		b.app.NotifyError(locales.SignInPortTaken(b.app.Scope, strconv.Itoa(r.local)))
 		return true
 	})
 	open := map[*browserForward]bool{}

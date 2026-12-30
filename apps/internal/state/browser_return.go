@@ -22,8 +22,9 @@ type SignInLink struct {
 	URL string
 	// Site is the page's host, Computer the name of the computer the program waits on.
 	Site, Computer string
-	Port           int
-	host, dest     string
+	// Port is the port on this device, the only one the page returns to, and port the program's on the computer, which has the same number.
+	Port, port int
+	host, dest string
 }
 
 // signInReturn is the port that one opened SignInLink returns to.
@@ -63,7 +64,7 @@ func (s *AppState) signInLink(rawURL string) (SignInLink, bool) {
 	if !ok || host == "" || !s.ServerInfo.GetUntracked().Access.Allows(protocol.PermTunnelManage) {
 		return SignInLink{}, false
 	}
-	return SignInLink{URL: rawURL, Site: page.Hostname(), Computer: s.dialed.GetUntracked().Name, Port: port, host: host, dest: dest}, true
+	return SignInLink{URL: rawURL, Site: page.Hostname(), Computer: s.dialed.GetUntracked().Name, Port: port, port: port, host: host, dest: dest}, true
 }
 
 // ReturnsToComputer reports whether OpenWebLink asks where to open rawURL, as its page returns to a program on the connected computer.
@@ -104,7 +105,7 @@ func (b *BrowserState) openReturn(link SignInLink) (*signInReturn, error) {
 	var f *browserForward
 	// The same sign-in begun again takes the place of the one before and keeps its listener: a closed one can answer for a moment longer, while a program this device starts still holds it, and the port would look taken.
 	b.returns = slices.DeleteFunc(b.returns, func(r *signInReturn) bool {
-		if r.port != link.Port || r.host != link.host || r.dest != link.dest {
+		if r.local != link.Port || r.host != link.host || r.dest != link.dest {
 			return false
 		}
 		r.stop()
@@ -112,12 +113,12 @@ func (b *BrowserState) openReturn(link SignInLink) (*signInReturn, error) {
 		return true
 	})
 	if f == nil {
-		b.endReturns(func(r *signInReturn) bool { return r.port == link.Port })
+		b.endReturns(func(r *signInReturn) bool { return r.local == link.Port })
 		ln, err := listenExact(link.dest, link.Port)
 		if err != nil {
 			return nil, err
 		}
-		f = &browserForward{app: b.app, host: link.host, dest: link.dest, port: link.Port, local: link.Port, listener: ln}
+		f = &browserForward{app: b.app, host: link.host, dest: link.dest, port: link.port, local: link.Port, listener: ln}
 		f.ctx, f.cancel = context.WithCancel(context.Background())
 		go f.serve(ln)
 	}
