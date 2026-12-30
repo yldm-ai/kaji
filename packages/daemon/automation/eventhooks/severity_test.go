@@ -127,7 +127,23 @@ func TestImportantEventsAreNeverLost(t *testing.T) {
 	url = srv.URL
 	s = start()
 	defer s.Close(0)
-	waitUntil(t, func() bool { return s.Delivery().Waiting == 0 })
+	attempts := func() (n int) {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, tries := range refused {
+			n += tries
+		}
+		return n
+	}
+	// Each of about 150 attempts is written to a disk that others may keep busy, so what counts is that they go on.
+	for last, at := -1, time.Now(); s.Delivery().Waiting > 0; time.Sleep(5 * time.Millisecond) {
+		if n := attempts(); n != last {
+			last, at = n, time.Now()
+		}
+		if time.Since(at) > 10*time.Second {
+			t.Fatalf("%d events still wait and none was sent for 10 seconds", s.Delivery().Waiting)
+		}
+	}
 	counted, single := 0, 0
 	for _, l := range lines(t, path) {
 		ev := eventOf(t, l)

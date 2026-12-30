@@ -139,7 +139,9 @@ type Options struct {
 	OnCredential func(issued bool, c protocol.NodeCredential)
 	// OnAlert reports that the day's cost of an account of the pool passed cloud_pool.daily_alert_usd.
 	OnAlert func(protocol.HookCloud)
-	Logger  *slog.Logger
+	// PollInterval is how often a node that starts is looked at; 0 is every 5 seconds.
+	PollInterval time.Duration
+	Logger       *slog.Logger
 }
 
 // Manager owns the cloud nodes of a daemon. One goroutine drives each node from its request to the destruction of its machine, and takes up where it was after a restart.
@@ -217,6 +219,7 @@ var errDestroying = errors.New("the node is being destroyed")
 
 // NewManager returns a manager that does nothing until Start.
 func NewManager(o Options) *Manager {
+	o.PollInterval = cmp.Or(o.PollInterval, pollInterval)
 	if o.Config == nil {
 		o.Config = func() map[string]protocol.CloudProviderConfig { return nil }
 	}
@@ -1213,7 +1216,7 @@ func (m *Manager) leaveZone(ctx context.Context, n *node, p Provider) error {
 		if err == nil && machine == nil {
 			return m.nextZone(n)
 		}
-		if sleep(ctx, pollInterval) != nil {
+		if sleep(ctx, m.o.PollInterval) != nil {
 			return cmp.Or(err, errors.New("what was made in a zone without machines is still being removed"))
 		}
 	}
@@ -1271,7 +1274,7 @@ func (m *Manager) boot(ctx context.Context, n *node, p Provider) error {
 				return err
 			}
 		}
-		if address == "" && sleep(ctx, pollInterval) != nil {
+		if address == "" && sleep(ctx, m.o.PollInterval) != nil {
 			return late()
 		}
 	}
@@ -1301,7 +1304,7 @@ func (m *Manager) boot(ctx context.Context, n *node, p Provider) error {
 		if ctx.Err() == nil {
 			last = err
 		}
-		if sleep(ctx, pollInterval) != nil {
+		if sleep(ctx, m.o.PollInterval) != nil {
 			return late()
 		}
 	}
@@ -1316,7 +1319,7 @@ func (m *Manager) boot(ctx context.Context, n *node, p Provider) error {
 			return fmt.Errorf("the machine does not use its whole disk: %w", err)
 		}
 		last = err
-		if sleep(ctx, pollInterval) != nil {
+		if sleep(ctx, m.o.PollInterval) != nil {
 			return late()
 		}
 	}
@@ -1480,7 +1483,7 @@ func (m *Manager) link(ctx context.Context, id string) error {
 		if err == nil {
 			return nil
 		}
-		if sleep(ctx, pollInterval) != nil {
+		if sleep(ctx, m.o.PollInterval) != nil {
 			return err
 		}
 	}

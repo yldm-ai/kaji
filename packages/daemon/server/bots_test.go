@@ -226,8 +226,7 @@ func testNativeSwarm(t *testing.T, interrupt bool) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
+	ctx := t.Context()
 	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
 	if err := cl.Connect(ctx); err != nil {
 		t.Fatal(err)
@@ -259,11 +258,30 @@ func testNativeSwarm(t *testing.T, interrupt bool) {
 		t.Fatal("missing order")
 		return protocol.BotItem{}
 	}
+	// An order takes dozens of Git commands, so a busy computer needs long for it. What must not happen is that it stops moving.
+	wait := func(what string, done func(protocol.BotItem) bool) {
+		t.Helper()
+		var last protocol.BotItem
+		var moved time.Time
+		for {
+			item := current()
+			if done(item) {
+				return
+			}
+			if moved.IsZero() || !item.UpdatedAt.Equal(last.UpdatedAt) {
+				last, moved = item, time.Now()
+			}
+			if time.Since(moved) > 20*time.Second {
+				t.Fatalf("the order stands still before %s: %+v", what, last.Studio)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
 	var release sync.Once
 	unblock := func() { release.Do(func() { close(p.release) }) }
 	defer unblock()
-	waitFor(t, 12*time.Second, "concurrent member turns", func() bool {
-		if item := current(); item.Status != protocol.BotItemInProgress {
+	wait("concurrent member turns", func(item protocol.BotItem) bool {
+		if item.Status != protocol.BotItemInProgress {
 			t.Fatal(item.WaitReason)
 		}
 		return len(p.started) == 2
@@ -273,7 +291,8 @@ func testNativeSwarm(t *testing.T, interrupt bool) {
 		t.Fatal("shared checkout")
 	}
 	unblock()
-	waitFor(t, 12*time.Second, "swarm review", func() bool { return current().Status != protocol.BotItemInProgress })
+	reviewed := func(item protocol.BotItem) bool { return item.Status != protocol.BotItemInProgress }
+	wait("swarm review", reviewed)
 	result := current()
 	if interrupt {
 		if result.Studio.Phase != "stopped" || result.Studio.Tasks[0].PeerReview == "" {
@@ -282,7 +301,7 @@ func testNativeSwarm(t *testing.T, interrupt bool) {
 		if _, err := cl.StudioControl(ctx, protocol.StudioControl{ItemID: it.ID, UpdatedAt: result.UpdatedAt, Action: "resume"}); err != nil {
 			t.Fatal(err)
 		}
-		waitFor(t, 12*time.Second, "resumed review", func() bool { return current().Status != protocol.BotItemInProgress })
+		wait("resumed review", reviewed)
 		result = current()
 		if len(p.started) != 0 {
 			t.Fatal("replayed completed work")

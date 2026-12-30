@@ -69,6 +69,23 @@ func startAskingHost(t *testing.T, stubborn bool) (center, host *Daemon, p *aski
 	return center, host, p, events
 }
 
+// tickOften has the control center look around several times a second instead of every five seconds, for a test that waits for one look after another.
+func tickOften(t *testing.T, d *Daemon) {
+	stop, done := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() { close(stop); <-done })
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			case now := <-time.After(200 * time.Millisecond):
+				d.control.tick(now)
+			}
+		}
+	}()
+}
+
 func dispatch(t *testing.T, d *Daemon, prompt string, by protocol.WorkspaceProvenance) string {
 	t.Helper()
 	labels := map[string]string{protocol.LabelDispatchedBy: protocol.TaskDispatcher{Kind: string(by)}.Label()}
@@ -84,7 +101,8 @@ func about(id string) func(protocol.HookEvent) bool {
 }
 
 func TestRoutineAsksAreAnswered(t *testing.T) {
-	_, host, p, events := startAskingHost(t, false)
+	center, host, p, events := startAskingHost(t, false)
+	tickOften(t, center)
 	for _, c := range []struct{ prompt, told string }{
 		{"say:The redirect is fixed and all tests pass.\n\nShould I push the branch and open a PR?", protocol.RoutineAnswer},
 		{"form:Should I push the branch and open a PR?", "Yes"},
@@ -137,6 +155,7 @@ func TestRealDecisionsEscalate(t *testing.T) {
 
 func TestRoutineAsksThatStayOpen(t *testing.T) {
 	center, host, p, events := startAskingHost(t, true)
+	tickOften(t, center)
 	const ask = "say:Should I push?"
 
 	// A person reads the reply of a session they started in the app.
@@ -147,13 +166,25 @@ func TestRoutineAsksThatStayOpen(t *testing.T) {
 
 	// One that asks again and again is left to a person.
 	id = dispatch(t, host, ask, protocol.ProvenanceCLI)
-	for range routineAnswersMost {
-		if ev := nextControlEvent(t, events, "an answer", about(id)); ev.Type != protocol.HookSessionAnswered {
+	// A question does not wait for the events before it to be delivered, so what counts is the wait that each event is about.
+	var answered []time.Time
+	var asked time.Time
+	for range routineAnswersMost + 1 {
+		ev := nextControlEvent(t, events, "the answers and the question", about(id))
+		if ev.NeedsInputSince == nil {
+			t.Fatalf("event %+v", ev)
+		}
+		switch ev.Type {
+		case protocol.HookSessionAnswered:
+			answered = append(answered, *ev.NeedsInputSince)
+		case protocol.HookSessionQuestion:
+			asked = *ev.NeedsInputSince
+		default:
 			t.Fatalf("event %+v", ev)
 		}
 	}
-	if ev := nextControlEvent(t, events, "the question", about(id)); ev.Type != protocol.HookSessionQuestion {
-		t.Fatalf("after %d answers: %+v", routineAnswersMost, ev)
+	if len(answered) != routineAnswersMost || slices.ContainsFunc(answered, func(at time.Time) bool { return !at.Before(asked) }) {
+		t.Fatalf("a person is asked about the wait since %v, and answered were those since %v", asked, answered)
 	}
 
 	if _, err := center.cfgMgr.SetConfigValue("control_center.auto_answer", "off"); err != nil {
@@ -174,6 +205,7 @@ func TestRoutineAsksThatStayOpen(t *testing.T) {
 // The need that a session reports is answered by a message, and so is one on the control center's own computer.
 func TestReportedRoutineNeedIsAnswered(t *testing.T) {
 	center, cl, events := startControlCenter(t, "[session.question, session.auto_answered]")
+	tickOften(t, center)
 	id := dispatch(t, center, "hello", protocol.ProvenanceCLI)
 	waitFor(t, 20*time.Second, "the turn to end", func() bool {
 		s, ok := center.sessions.Get(id)

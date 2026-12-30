@@ -150,12 +150,13 @@ func TestControlEventsReachTheReceiverOnce(t *testing.T) {
 		mock := providers.NewMockProvider()
 		mock.StepDelay = time.Millisecond
 		d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{mock}, GCBuildCaches: []string{cache}, ResourceThresholds: &full, Cloud: &CloudOptions{
-			Open:        func(string, map[string]string) (cloud.Provider, error) { return &nodeProvider, nil },
-			Installable: func(string) error { return nil },
-			Install:     func(context.Context, sshtunnel.Target, func(string)) error { return nil },
-			Run:         func(context.Context, sshtunnel.Target, string) (string, error) { return "", nil },
-			Tokens:      fakeNodeTokens{},
-			HostURL:     func(string) string { return machine.WSURL() },
+			PollInterval: 50 * time.Millisecond,
+			Open:         func(string, map[string]string) (cloud.Provider, error) { return &nodeProvider, nil },
+			Installable:  func(string) error { return nil },
+			Install:      func(context.Context, sshtunnel.Target, func(string)) error { return nil },
+			Run:          func(context.Context, sshtunnel.Target, string) (string, error) { return "", nil },
+			Tokens:       fakeNodeTokens{},
+			HostURL:      func(string) string { return machine.WSURL() },
 		}})
 		if err != nil {
 			t.Fatal(err)

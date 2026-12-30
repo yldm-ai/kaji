@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -325,10 +326,15 @@ func TestADaemonReplacesItselfBesideRunningWork(t *testing.T) {
 	})
 	go watch(func() error {
 		c, err := net.Dial("tcp", started.ListenAddr)
-		if err == nil {
-			_ = c.Close()
+		if err != nil {
+			return err
 		}
-		return err
+		defer c.Close()
+		// It waits until a daemon took the connection, whatever comes of it. While one hands over to the next nobody does, and the system holds only 128 for them.
+		_ = c.SetDeadline(time.Now().Add(30 * time.Second))
+		_, _ = io.WriteString(c, "GET /health HTTP/1.0\r\n\r\n")
+		_, _ = c.Read(make([]byte, 1))
+		return nil
 	})
 	if r := s.roll(protocol.DaemonDeploy, v2); r.State != protocol.RolloutDone || r.From != "0.1.0.0" || r.To != "0.2.0.0" {
 		t.Fatalf("rollout %+v", r)
@@ -372,11 +378,17 @@ func TestADaemonReplacesItselfBesideRunningWork(t *testing.T) {
 	if inst, ok, err := control.Find(s.home); ok || err != nil {
 		t.Fatalf("found %+v after the daemon stopped, %v", inst, err)
 	}
-	ln, err := net.Listen("tcp", started.ListenAddr)
-	if err != nil {
-		t.Fatalf("the address is still taken after the daemon stopped: %v", err)
+	// The system gives the address back a fraction of a millisecond after the process counts as gone. Whoever holds it longer is a process that was left behind.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		ln, err := net.Listen("tcp", started.ListenAddr)
+		if err == nil {
+			_ = ln.Close()
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the address is still taken after the daemon stopped: %v", err)
+		}
 	}
-	_ = ln.Close()
 }
 
 // One that whoever started it left behind updated itself for hours and collected the caches that builds were using.

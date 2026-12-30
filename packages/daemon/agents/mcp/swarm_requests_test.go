@@ -230,6 +230,8 @@ func newSwarmBench(t *testing.T, cores int, hosts ...*farMachine) *swarmBench {
 	}
 	b.am.SetSwarmRetryDelay(20 * time.Millisecond)
 	dir, origin := t.TempDir(), t.TempDir()
+	// As a daemon does when it stops: a turn that goes on when the test ends would still write checkpoints into the repository while it is removed.
+	t.Cleanup(b.am.CloseCheckpoints)
 	for _, args := range [][]string{{"-C", origin, "init", "-q", "--bare"}, {"-C", dir, "init", "-q"}, {"-C", dir, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "base"}, {"-C", dir, "remote", "add", "origin", origin}, {"-C", dir, "push", "-q", "origin", "HEAD:refs/heads/main"}} {
 		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
 			t.Fatalf("%v: %s", args, out)

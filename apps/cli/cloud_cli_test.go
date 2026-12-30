@@ -50,9 +50,10 @@ func TestCLICloudCreatesNothingWithoutAnAcceptedPrice(t *testing.T) {
 	provider := &bootingCloud{}
 	home := t.TempDir()
 	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0", Cloud: &server.CloudOptions{
-		Open:        func(string, map[string]string) (cloud.Provider, error) { return provider, nil },
-		Installable: func(string) error { return nil },
-		Install:     func(context.Context, sshtunnel.Target, func(string)) error { return nil },
+		PollInterval: 50 * time.Millisecond,
+		Open:         func(string, map[string]string) (cloud.Provider, error) { return provider, nil },
+		Installable:  func(string) error { return nil },
+		Install:      func(context.Context, sshtunnel.Target, func(string)) error { return nil },
 		Run: func(context.Context, sshtunnel.Target, string) (string, error) {
 			return "", errors.New("connection refused")
 		},
@@ -139,9 +140,11 @@ func TestCLICloudCreatesNothingWithoutAnAcceptedPrice(t *testing.T) {
 			}
 		}
 	}
-	wait("the node does not boot", func(st protocol.CloudStatus) bool {
+	// Until the provider has listed a machine once, one that is destroyed keeps its node: the machine may still show up.
+	boots := func(st protocol.CloudStatus) bool {
 		return len(st.Nodes) == 1 && st.Nodes[0].Phase == protocol.CloudNodeBooting && st.Nodes[0].Address != ""
-	})
+	}
+	wait("the node does not boot", boots)
 	if out, err := run("cloud", "destroy", "builder"); err != nil {
 		t.Fatalf("destroy: %v %s", err, out)
 	}
@@ -177,6 +180,7 @@ func TestCLICloudCreatesNothingWithoutAnAcceptedPrice(t *testing.T) {
 	if err != nil || json.Unmarshal([]byte(out), &pool) != nil || !pool.Enabled || pool.Budget.HourlyUSD < 0.0832 || len(pool.Settings) == 0 {
 		t.Fatalf("pool: %v %s", err, out)
 	}
+	wait("the pooled node does not boot", boots)
 	if out, err := run("cloud", "destroy", "pooled"); err != nil {
 		t.Fatalf("destroy: %v %s", err, out)
 	}
@@ -198,6 +202,7 @@ func TestCLICloudAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0", Cloud: &server.CloudOptions{
+		PollInterval: 50 * time.Millisecond,
 		Open: func(_ string, credentials map[string]string) (cloud.Provider, error) {
 			if credentials["accessKeyId"] != "work-id" {
 				return nil, errors.New("the credentials of another account")

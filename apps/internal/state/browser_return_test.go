@@ -86,25 +86,21 @@ func TestSignInReturnsToTheComputer(t *testing.T) {
 		if l := phone.SignInLink.GetUntracked(); l == nil || l.Site != "auth.example.com" || l.Computer != "Studio" || l.Port != port {
 			t.Fatalf("the user is asked about %+v", l)
 		}
+		// The phone and the computer are one machine here, where the program cannot have the phone's port.
+		app.Post(func() {
+			link := *phone.SignInLink.GetUntracked()
+			link.port = listens
+			phone.SignInLink.Set(&link)
+		})
+		app.Settle()
 	}
 	choose := func(inKaji bool) {
 		t.Helper()
-		app.Post(func() {
-			phone.OpenSignIn(inKaji)
-			// The phone and the computer are one machine here, where the program cannot have the phone's port.
-			if len(phone.Browser.returns) == 1 {
-				phone.Browser.returns[0].port = listens
-			}
-		})
+		app.Post(func() { phone.OpenSignIn(inKaji) })
 		app.Settle()
 		if n := len(phone.Browser.returns); n != 1 {
 			t.Fatalf("%d ports are open", n)
 		}
-	}
-	again := func() {
-		// openReturn looks for the port as the link names it.
-		app.Post(func() { phone.Browser.returns[0].port = port })
-		app.Settle()
 	}
 
 	press()
@@ -136,7 +132,6 @@ func TestSignInReturnsToTheComputer(t *testing.T) {
 	var held *os.File
 	app.Post(func() { held, _ = phone.Browser.returns[0].listener.(*net.TCPListener).File() }) // Windows makes no copy.
 	app.Settle()
-	again()
 	press()
 	choose(false)
 	if held != nil {

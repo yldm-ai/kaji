@@ -92,6 +92,33 @@ func TestControlCenterTellsTheEndAfterALostLink(t *testing.T) {
 	b.want("the link is back", "session.resolved a", "session.question b", "session.resolved c")
 }
 
+// A routine ask that came while the link of the host was down is answered like any other, so nobody is asked first.
+func TestRoutineAskFromALostLinkIsHeldBack(t *testing.T) {
+	start := time.Now().UTC().Truncate(time.Second)
+	who := protocol.HookSession{ID: "a", Dispatched: true}
+	said := &protocol.SessionProgress{Phase: protocol.PhaseBlocked, Needs: []protocol.SessionNeed{{Kind: protocol.NeedApproval, Text: "Should I push?", Since: start, Routine: true}}}
+	now := protocol.ControlSession{HookSession: who, State: protocol.HookStateNeedsInput, NeedsInputSince: &start, Progress: said}
+	for name, res := range map[string]protocol.ControlWatchResponse{
+		"its events":   {Epoch: "one", Sequence: 2, Resumed: true, Sessions: []protocol.ControlSession{now}, Missed: []protocol.ControlEvent{{Epoch: "one", Sequence: 2, Event: protocol.HookEvent{Type: protocol.HookSessionState, Session: &who, State: now.State, PreviousState: protocol.HookStateRunning, NeedsInputSince: &start, Needs: now.AllNeeds(), Progress: said}}}},
+		"its sessions": {Epoch: "two", Sequence: 1, Sessions: []protocol.ControlSession{now}},
+	} {
+		t.Run("from "+name, func(t *testing.T) {
+			b := newFilterBench(t, "[session.question]")
+			b.host(protocol.HookEvent{Type: protocol.HookSessionState, Session: &who, State: protocol.HookStateRunning})
+			b.c.mu.Lock()
+			b.h.ready = false // as hostsChanged leaves it when the link is back
+			b.c.mu.Unlock()
+			b.c.watching(b.h, b.h.cli, res)
+			b.want("the link is back")
+			b.c.mu.Lock()
+			defer b.c.mu.Unlock()
+			if !b.c.answersLocked(b.h, b.c.config(), b.h.sessions["a"], time.Now()) {
+				t.Error("the center does not answer it either")
+			}
+		})
+	}
+}
+
 // The end of a wait that a restart of the control center interrupts is told too, by a real daemon and to a real reader.
 func TestAnswerReachesTheReaderOverARestart(t *testing.T) {
 	recv := newReceiverBench(t)

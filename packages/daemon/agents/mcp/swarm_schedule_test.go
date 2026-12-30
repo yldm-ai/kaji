@@ -91,6 +91,8 @@ func TestSwarmGrowsAndShrinksWithWorkAndLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
+	// As a daemon does when it stops: a turn that goes on when the test ends would still write checkpoints into the repository while it is removed.
+	t.Cleanup(am.CloseCheckpoints)
 	for _, args := range [][]string{{"init", "-q"}, {"-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "base"}} {
 		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
 			t.Fatalf("%s", out)
@@ -131,12 +133,18 @@ func TestSwarmGrowsAndShrinksWithWorkAndLoad(t *testing.T) {
 	}
 	settle := func(what string, want int) {
 		t.Helper()
-		deadline := time.Now().Add(20 * time.Second)
-		for g.at() != want {
-			if time.Now().After(deadline) {
-				t.Fatalf("%s: %d workers run, want %d", what, g.at(), want)
+		// Every worker that ends or starts takes a few Git commands, so the time counts from the last one that did.
+		for last, at := -1, time.Now(); ; time.Sleep(5 * time.Millisecond) {
+			n := g.at()
+			if n == want {
+				break
 			}
-			time.Sleep(5 * time.Millisecond)
+			if n != last {
+				last, at = n, time.Now()
+			}
+			if time.Since(at) > 20*time.Second {
+				t.Fatalf("%s: %d workers run, want %d", what, n, want)
+			}
 		}
 		// Nothing more starts over several looks at the hosts.
 		time.Sleep(150 * time.Millisecond)

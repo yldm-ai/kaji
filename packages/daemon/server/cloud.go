@@ -35,6 +35,8 @@ type CloudOptions struct {
 	GitHubTokens cloud.GitHubTokens
 	// HostURL replaces the address under which a node is registered.
 	HostURL func(url string) string
+	// PollInterval is cloud.Options.PollInterval.
+	PollInterval time.Duration
 }
 
 // startCloud takes up the cloud nodes of this daemon.
@@ -52,7 +54,7 @@ func (d *Daemon) startCloud() error {
 	if t := d.opts.Cloud; t != nil {
 		// Without tokens and keys of its own a test gets none: the real ones would be created in the account of whoever runs it.
 		o.Open, o.Installable, o.Install, o.Run, o.Fetch, o.Tokens, o.DeployKeys = t.Open, t.Installable, t.Install, t.Run, t.Fetch, t.Tokens, t.DeployKeys
-		o.GitHubTokens, o.GitIdentity = t.GitHubTokens, nil
+		o.GitHubTokens, o.GitIdentity, o.PollInterval = t.GitHubTokens, nil, t.PollInterval
 	}
 	d.cloud = cloud.NewManager(o)
 	return d.cloud.Start()
