@@ -17,7 +17,7 @@ git cat-file -e "$sha:$project/nsgo.yaml" 2>/dev/null || project=apps/kaji
 prefix=v
 case ${2:-} in
   ''|ade) ;;
-  studio|coordinator|flow|arena|automation|canvas|chat|inbox|ops|pilot|review)
+  studio)
     project="apps/$2"
     prefix="$2-v"
     ;;

@@ -47,6 +47,7 @@ func (p *party) reset() {
 	p.captain.Set("")
 	p.brief.Set("")
 	p.report.Set("")
+	p.seats.Set(0)
 	p.phase.Set(0)
 	p.writing.Set(false)
 	p.index.Set(0)
@@ -122,9 +123,8 @@ func (j *journey) seal() {
 	starter := protocol.BotCreateRequest{Name: "Mira", Provider: "demo", Purpose: locales.SkyContract(j.cx), PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff}
 	order := protocol.StudioOrder{Room: "product", BotID: p.captain.GetUntracked(), ProjectID: p.project.GetUntracked(), Seats: core.Untracked(j.cx, p.seatCount), Brief: brief}
 	p.game.Dispatch(order, starter, func(it protocol.BotItem) {
-		// Dispatch runs on the host. A late response must not move the player
-		// away from a new conversation or replace a second draft.
-		if p.project.GetUntracked() != order.ProjectID || p.captain.GetUntracked() != order.BotID || strings.TrimSpace(p.brief.GetUntracked()) != brief {
+		// Dispatch runs on the host. A late response must not move the player away from a new conversation or replace a second draft.
+		if p.project.GetUntracked() != order.ProjectID || p.captain.GetUntracked() != order.BotID || strings.TrimSpace(p.brief.GetUntracked()) != brief || core.Untracked(j.cx, p.seatCount) != order.Seats {
 			return
 		}
 		p.report.Set(it.ID)

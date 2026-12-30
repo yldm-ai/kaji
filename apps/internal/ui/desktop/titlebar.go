@@ -20,7 +20,7 @@ const TitleBarHeight core.Points = 48
 func barHeight(cx *core.Scope) core.Points { return max(TitleBarHeight, desktop.TitleBar(cx).Top) }
 
 // Workspace actions share the native title bar. Search stays one click away on every page.
-func titleBar(cx *core.Scope, app *state.AppState) core.Node {
+func titleBar(cx *core.Scope, app *state.AppState, picker core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	toggle := func(id string, icon func() *core.SVG, label func(*core.Scope) string, shortcut string, on func() bool, flip func()) core.Node {
 		return motion.IconButton{TestID: id, Icon: icon, Size: 28, IconSize: 16, LabelFunc: func() string { return label(cx) }, Tooltip: shortcuts.Tooltip(cx, app, shortcut), Selected: on, OnPress: flip}
@@ -57,6 +57,7 @@ func titleBar(cx *core.Scope, app *state.AppState) core.Node {
 					return toggle("btn-toggle-sidebar", lucide.PanelLeft, locales.SidebarToggle, "sidebar.toggle.left", app.DesktopTasksShown, app.ToggleTasks)
 				}},
 				shellkit.HistoryButtons(cx, app),
+				picker,
 			}},
 			core.Show{When: inWorkspace, Then: func(cx *core.Scope) core.Node {
 				return core.Group{

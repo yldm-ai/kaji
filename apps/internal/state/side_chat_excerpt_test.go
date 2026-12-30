@@ -32,11 +32,17 @@ func TestASideChatOpensWithTheSelectionQuoted(t *testing.T) {
 // A file attached to a side chat goes with its next message, also without words, and comes back when the message does not arrive.
 func TestASideChatMessageCarriesItsFiles(t *testing.T) {
 	s, d, q := newResendTest(t)
-	s.QuestionAnswers = core.NewSignalFunc(s.Scope, map[string]QuestionAnswer{sideChatDraftKey("se-2"): {Notes: " "}}, nil)
-	s.QuestionDrafts = core.NewSignalFunc(s.Scope, questionDraftMap{sideChatDraftKey("se-2"): {"": {{Type: "image", Name: "a.png", Path: ".kaji/uploads/a.png", Data: "preview"}}}}, nil)
+	s.QuestionAnswers = core.NewSignalFunc(s.Scope, map[string]QuestionAnswer{sideChatDraftKey(s.ActiveHostID.GetUntracked(), "se-2"): {Notes: " "}}, nil)
+	s.QuestionDrafts = core.NewSignalFunc(s.Scope, questionDraftMap{sideChatDraftKey(s.ActiveHostID.GetUntracked(), "se-2"): {"": {{Type: "image", Name: "a.png", Path: ".kaji/uploads/a.png", Data: "preview"}}}}, nil)
 	files := func() int {
 		return len(core.Untracked(s.Scope, func() []protocol.SessionAttachment { return s.SideChatFiles("se-2") }))
 	}
+	host := s.ActiveHostID.GetUntracked()
+	s.ActiveHostID.Set("other")
+	if files() != 0 {
+		t.Fatal("a side chat on another host shows the original attachment")
+	}
+	s.ActiveHostID.Set(host)
 	s.SendSideChatPrompt("se-2")
 	var sent protocol.SendSessionMessageRequest
 	sm := d.request(t, protocol.MsgSendSessionMsgReq, &sent)

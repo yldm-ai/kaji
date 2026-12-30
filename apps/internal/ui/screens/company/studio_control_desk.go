@@ -56,7 +56,7 @@ type ControlDesk struct {
 	sendInlineCommand  func(ControlEmployee)
 	SendGlobalDispatch func()
 	SendBroadcast      func(summonMeeting bool)
-	// broadcastEnded learns whether the host took a broadcast's text, once for each of those it went to. It may be nil.
+	// BroadcastEnded reports one result for the recipients together. With no recipients it keeps the draft until the meeting accepts it.
 	BroadcastEnded func(text string, taken bool)
 	// dispatch gives order to its room in the chosen project, and runs sent once the host has it.
 	Dispatch func(order protocol.StudioOrder, beamKind string, sent func())
@@ -239,8 +239,10 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 		}
 		d.BroadcastText.Set("")
 		var ended func(bool)
-		if d.BroadcastEnded != nil {
-			ended = func(taken bool) { d.BroadcastEnded(text, taken) }
+		var result broadcastResult
+		if done := d.BroadcastEnded; done != nil {
+			result.done = func(taken bool) { done(text, taken) }
+			ended = result.finish
 		}
 		sent := 0
 		seenMission := map[string]bool{}
@@ -277,14 +279,17 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 			// No active room yet — dispatch to the meeting room as an all-hands kickoff.
 			deps.EmitBeam("@ceo", "meeting", -1, "broadcast")
 			accepted := func() { taken(d.BroadcastText, text) }
-			if ended != nil {
-				ended(false)
-				accepted = func() { ended(true) }
+			if result.done != nil {
+				result.done(false)
+				accepted = func() { result.done(true) }
 			} else {
 				d.BroadcastText.Set(text)
 			}
 			d.Dispatch(protocol.StudioOrder{Room: "meeting", Level: level, Brief: text}, "broadcast", accepted)
 			return
+		}
+		if result.done != nil {
+			result.expect(sent)
 		}
 		deps.App.NotifyInfo(locales.StudioControlBroadcastSent(cx))
 	}
@@ -681,5 +686,29 @@ func (d *ControlDesk) DispatchTarget(cx *core.Scope) core.Node {
 		LabelFunc:    label,
 		Trigger:      ui.Button{Icon: lucide.Compass, TextFunc: label, Variant: ui.ButtonOutline, Size: ui.SizeSmall},
 		Children:     items,
+	}
+}
+
+// Some commands fail synchronously, before the roster has been fully visited.
+type broadcastResult struct {
+	total, replies int
+	failed         bool
+	done           func(bool)
+}
+
+func (b *broadcastResult) finish(ok bool) {
+	b.replies++
+	b.failed = b.failed || !ok
+	b.report()
+}
+
+func (b *broadcastResult) expect(total int) {
+	b.total = total
+	b.report()
+}
+
+func (b *broadcastResult) report() {
+	if b.total > 0 && b.replies == b.total {
+		b.done(!b.failed)
 	}
 }

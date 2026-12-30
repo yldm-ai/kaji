@@ -18,7 +18,7 @@ func Workspaces(cx *core.Scope, a *state.AppState, choose func(string)) core.Nod
 	list := func() []protocol.Workspace {
 		var rows []protocol.Workspace
 		for _, w := range a.Workspaces.Get() {
-			if !w.Archived && Matches(w.Title+" "+w.Branch, q.Get()) {
+			if !w.Archived && Matches(w.Title+" "+w.Branch+" "+w.Cwd, q.Get()) {
 				rows = append(rows, w)
 			}
 		}

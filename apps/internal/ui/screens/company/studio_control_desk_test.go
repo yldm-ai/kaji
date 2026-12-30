@@ -89,9 +89,15 @@ func (d *ControlDesk) employee(t *testing.T, id string) ControlEmployee {
 // TestBroadcastReachesEveryMission sends one text to two missions at once.
 func TestBroadcastReachesEveryMission(t *testing.T) {
 	r, d := startControlDesk(t, "")
+	var replies []bool
+	d.BroadcastEnded = func(text string, ok bool) { replies = append(replies, text == "Ship on Friday" && ok) }
 	d.BroadcastText.Set("Ship on Friday")
 	d.SendBroadcast(false)
 	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgStudioControlReq)) == 2 })
+	r.WaitUntil(5*time.Second, func() bool { return len(replies) != 0 })
+	if !slices.Equal(replies, []bool{true}) {
+		t.Fatalf("delivery reports = %v", replies)
+	}
 	seen := map[string]bool{}
 	for _, raw := range r.Host.Got(protocol.MsgStudioControlReq) {
 		var req protocol.StudioControl
@@ -423,5 +429,21 @@ func TestRosterPrefersTheMissionCreatedLast(t *testing.T) {
 	got := BuildControlRoster(staff, items, nil, nil, OfficeFloors{}, protocol.StudioFloors, now)
 	if len(got) != 1 || got[0].MissionID != "m-newer-created" {
 		t.Fatalf("got %+v, want MissionID=m-newer-created", got)
+	}
+}
+
+func TestBroadcastNeedsEveryRecipient(t *testing.T) {
+	for _, outcomes := range [][]bool{{false, true}, {true, false}, {true, true}, {false, false}} {
+		var results []bool
+		b := broadcastResult{done: func(ok bool) { results = append(results, ok) }}
+		b.finish(outcomes[0])
+		b.expect(2)
+		if len(results) != 0 {
+			t.Fatal("announced delivery before the last reply")
+		}
+		b.finish(outcomes[1])
+		if len(results) != 1 || results[0] != (outcomes[0] && outcomes[1]) {
+			t.Fatalf("replies %v produced %v", outcomes, results)
+		}
 	}
 }

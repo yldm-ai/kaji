@@ -68,7 +68,8 @@ type WorkCompose struct {
 	Finding, Projects, Branches, Hosts, Checking, Options *core.Signal[bool]
 	Text                                                  *core.Ref
 	// whole waits for the word the keyboard composes before the text goes.
-	whole phone.WholeDraft
+	whole      phone.WholeDraft
+	generation uint64
 }
 
 func (w *WorkCompose) Close() { navigation.Of(w.App.Shell).ComposeOpen.Set(false) }
@@ -104,6 +105,7 @@ func (w *WorkCompose) KeepUnsent(cx *core.Scope) {
 
 // begin fills the page in as it opens: who target names, else who still has a text, else who was written to last.
 func (w *WorkCompose) Begin(cx *core.Scope, target navigation.ComposeTarget) {
+	w.generation++
 	h := w.App.Home
 	ordering := w.Form.Ordering.Get()
 	if ordering || target.BotID != "" || target.Staff != "" || target.Provider != "" {
@@ -533,6 +535,9 @@ func (w *WorkCompose) setProject(id string) {
 // choose has the work go to t. The text on the page stays, and one that waited for t takes the place it came from.
 func (w *WorkCompose) Choose(cx *core.Scope, t WorkTo) {
 	from := w.To.Get()
+	if from.Key != t.Key {
+		w.generation++
+	}
 	typed, project := "", w.project()
 	if from.Key != "" {
 		typed = w.Read(from)
@@ -748,18 +753,23 @@ func (w *WorkCompose) send(cx *core.Scope) {
 	}
 }
 
+func (w *WorkCompose) sameMeeting(generation uint64, text string) bool {
+	return generation == w.generation && w.To.GetUntracked().Key == WorkAll && strings.TrimSpace(w.All.GetUntracked()) == text
+}
+
 // meet calls everyone into the meeting room, about the text when there is one.
 func (w *WorkCompose) meet(cx *core.Scope) {
+	generation := w.generation
 	text, level := strings.TrimSpace(w.All.GetUntracked()), 0
 	if !w.Desk.AllFloors.GetUntracked() {
 		level = w.Desk.Deps.FloorIndex.GetUntracked()
 	}
 	cx.PlayHaptic(core.HapticLight)
 	w.Desk.Dispatch(protocol.StudioOrder{Room: "meeting", Level: level, Brief: cmp.Or(text, locales.PhoneMeeting(cx))}, "broadcast", func() {
-		if strings.TrimSpace(w.All.GetUntracked()) == text {
+		if !cx.Disposed() && w.sameMeeting(generation, text) {
 			w.All.Set("")
+			w.Close()
 		}
-		w.Close()
 	})
 }
 

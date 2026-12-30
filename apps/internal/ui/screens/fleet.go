@@ -577,16 +577,24 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+func arenaDiffSummary(cx *core.Scope, st *protocol.CheckoutStatus) string {
+	switch {
+	case st == nil || st.GitMissing || !st.IsGitRepo:
+		return locales.CleanupKeepGitUnknown(cx)
+	case st.Additions > 0 || st.Deletions > 0:
+		return fmt.Sprintf("+%d -%d", st.Additions, st.Deletions)
+	case st.Dirty:
+		return locales.ShellUncommitted(cx)
+	default:
+		return locales.CleanupGitClean(cx)
+	}
+}
+
 // ArenaLaneCard is one lane of an arena; its title, diff and branch follow the workspace as its session works.
 func ArenaLaneCard(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, compact func() bool, adopt func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	w := item()
-	diffSummary := func() string {
-		if st := item().CheckoutStatus; st != nil && (st.Additions > 0 || st.Deletions > 0) {
-			return fmt.Sprintf("+%d -%d", st.Additions, st.Deletions)
-		}
-		return locales.CleanupGitClean(cx)
-	}
+	diffSummary := func() string { return arenaDiffSummary(cx, item().CheckoutStatus) }
 	return core.View{
 		TestID: "arena-lane-" + w.ID,
 		Style:  core.Style{FlexGrow: 1, MinWidth: core.Pt(240), Gap: 8},
