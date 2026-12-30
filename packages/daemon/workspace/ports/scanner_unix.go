@@ -105,6 +105,10 @@ func scanPlatform(ctx context.Context, hints []WorkspaceHint) ([]protocol.Listen
 			}
 		}
 		cwds := resolvePIDCwds(tctx, pidSet)
+		if err := tctx.Err(); err != nil {
+			// The same goes for the folders: a port without one looks like the port of no workspace.
+			return nil, fmt.Errorf("read where the listening programs run: %w", err)
+		}
 		assignWorkspaces(ports, cwds, hints)
 	}
 	return SortAndDedupe(ports), nil
