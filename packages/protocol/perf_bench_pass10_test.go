@@ -207,6 +207,7 @@ func TestPass10PlacementReasonTextParity(t *testing.T) {
 	}
 	l2 := *l
 	l2.Load1 = &load1
+	l2.CPUFromLoad = true
 	if got, want := PlacementReasonText(PlacementNoSlot, &l2, rulesLabel), "has no free slot: its load average is 16 on 8 cores"; got != want {
 		t.Errorf("load average:\n got %q\nwant %q", got, want)
 	}

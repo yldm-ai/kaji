@@ -267,6 +267,7 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 	caps.Labels, caps.Taints = g.hostLabelsLocked(cfg)
 	l := protocol.HostLoad{
 		Cores:         r.Cores,
+		CPUFromLoad:   r.CPUFromLoad,
 		Load1:         r.Load1,
 		MemoryPercent: r.MemoryPercent,
 		DiskFree:      r.DiskFree,

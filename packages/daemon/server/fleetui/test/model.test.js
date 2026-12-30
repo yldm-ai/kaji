@@ -212,7 +212,8 @@ test("a daemon that counts its slots is taken at its word", () => {
   for (const [over, slots, title, detail] of [
     [{ slots: 3 }, 3, "Room for 3 more sessions", "Closest limit: memory at 30%, limit 85%"],
     [{ ...big, slots: 6, cpuPercent: 50 }, 6, "Room for about 6 more sessions", "Limited by CPU at 50%, limit 80%"],
-    [{ ...big, slots: 0, cpuPercent: 45, load1: 47 }, 0, "No free slots", "Limited by a load average of 47 on 20 cores"],
+    [{ ...big, slots: 0, cpuPercent: 45, load1: 47, cpuFromLoad: true }, 0, "No free slots", "Limited by a load average of 47 on 20 cores"],
+    [{ ...big, slots: 7, cpuPercent: 45, memoryPercent: 40, load1: 47, score: 45 / 80 }, 7, "Room for about 7 more sessions", "Limited by CPU at 45%, limit 80%"],
     [{ ...big, slots: 1, diskFree: 13 * GB }, 1, "Room for about 1 more session", "Limited by 13 GB of disk free, of which 10 GB stay free"],
   ]) {
     const p = placed(over);
@@ -221,7 +222,7 @@ test("a daemon that counts its slots is taken at its word", () => {
 });
 
 test("a host without a free slot says what limits it and is no reason to look", () => {
-  const h = one(node({ reason: "no_slot", load: load({ cores: 10, slots: 0, load1: 48, accepting: false }) }));
+  const h = one(node({ reason: "no_slot", load: load({ cores: 10, slots: 0, load1: 48, cpuFromLoad: true, accepting: false }) }));
   assert.deepEqual([h.placement.kind, h.placement.title, h.placement.detail, h.placement.slots, h.attention, h.stateLabel], ["blocked", "No free slots", "Limited by a load average of 48 on 10 cores", 0, false, "Online"]);
   for (const t of Object.values(words)) assert.equal(one(node({ reason: "no_slot", load: null }), t).placement.detail, t.reasons.no_slot);
 });

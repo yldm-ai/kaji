@@ -297,6 +297,8 @@ type HostLoad struct {
 	Cores int `json:"cores"`
 	// CPUPercent is the busy share of all cores, smoothed over some seconds. Only where that is unknown is it the one-minute load average per core, which may be above 100.
 	CPUPercent *float64 `json:"cpuPercent"`
+	// CPUFromLoad reports that CPUPercent came from Load1 because measured CPU was unavailable.
+	CPUFromLoad bool `json:"cpuFromLoad,omitempty"`
 	// CPUStolenPercent is the share of its cores that the machine lately did not get from the computer or cloud it runs on. It fades within about half an hour, as CPU credits take that long to come back.
 	CPUStolenPercent *float64 `json:"cpuStolenPercent,omitempty"`
 	// Load1 is the one-minute load average, nil where the system keeps none or the daemon does not tell.
@@ -332,6 +334,13 @@ func (l *HostLoad) LoadPerCore() float64 {
 		return 0
 	}
 	return *l.Load1 / float64(l.Cores)
+}
+
+// LoadLimited reports whether a high one-minute load average limits this host:
+// when CPU came from load average, measured CPU is absent, or an older daemon scored the host by load average.
+func (l *HostLoad) LoadLimited() bool {
+	q := l.LoadPerCore()
+	return q > 1 && (l.CPUFromLoad || l.CPUPercent == nil || l.Score >= q-1e-6)
 }
 
 // HostReserveRequest describes the work a host is asked to keep room for.
@@ -514,7 +523,7 @@ func PlacementReasonText(reason string, load *HostLoad, rules HostRules) string 
 
 // appendSlotShortage appends the readings that leave no room for one more session onto prefix.
 func appendSlotShortage(prefix string, l *HostLoad) string {
-	if l.LoadPerCore() > 1 {
+	if l.LoadLimited() {
 		var buf [96]byte
 		b := append(buf[:0], prefix...)
 		b = append(b, ": its load average is "...)
