@@ -25,6 +25,11 @@ func startCloudflareApp(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App, *
 	return app, st
 }
 
+// hostSaysSignedOut waits for the answer of the host, which the page asks each time it opens. The host of the test has no account, so what seedConnectedCloudflare says holds only after it.
+func hostSaysSignedOut(app *nsgotest.App) {
+	app.WaitFor("id:cloudflare-page >> id:cloudflare-sign-in-connect", 5*time.Second)
+}
+
 func seedConnectedCloudflare(app *nsgotest.App, st *state.AppState) {
 	app.Post(func() {
 		st.ProviderAuth.ApplyChanged(protocol.ProviderAuthChangedEvent{
@@ -99,6 +104,8 @@ func Cloudflare(t *testing.T) {
 	app.Post(func() { st.OpenSetting("integrations.cloudflare") })
 	app.WaitFor("id:settings-item-integrations.cloudflare >> id:settings-cloudflare", 5*time.Second)
 	app.Press("id:settings-cloudflare")
+	hostSaysSignedOut(app)
+	seedConnectedCloudflare(app, st)
 	app.WaitFor("id:cloudflare-service", 5*time.Second)
 	app.Press("id:cloudflare-sign-out")
 	app.WaitFor("id:cloudflare-sign-in-connect", 5*time.Second)
@@ -142,8 +149,9 @@ func CloudflareLeaving(t *testing.T) {
 func CloudflareUnsaved(t *testing.T) {
 	app, st := startCloudflareApp(t, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, TitleBar: core.Edges{Top: 28, Left: 72}}), nsgotest.Size(1280, 820))
 	app.WaitFor("id:home-surface", 5*time.Second)
-	seedConnectedCloudflare(app, st)
 	app.Post(st.Cloudflare.Show)
+	hostSaysSignedOut(app)
+	seedConnectedCloudflare(app, st)
 	app.WaitFor("id:cloudflare-service", 5*time.Second)
 	app.ChooseMenu("File", "New workspace")
 	app.WaitForGone("id:cloudflare-page", 3*time.Second)
