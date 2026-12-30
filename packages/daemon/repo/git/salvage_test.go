@@ -142,6 +142,77 @@ func TestUnsavedWorkOfSubmodules(t *testing.T) {
 	check("a change that git status was told to ignore", "unsaved work of the submodule lib")
 }
 
+// TestWorktreeWithSubmodules: git removes a worktree with a submodule only by force, which takes the repository of the submodule away. Kaji removes it once all of the work in there is somewhere else.
+func TestWorktreeWithSubmodules(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		prepare func(r remoteRepo, tree, sub string)
+		unsaved []string
+		refused string
+	}{
+		{"pushed", func(remoteRepo, string, string) {}, nil, ""},
+		{"a commit that only the superproject pushed", func(r remoteRepo, tree, sub string) {
+			r.writeIn(sub, "lib.txt", "two\n")
+			r.gitIn(sub, "commit", "-q", "-am", "two")
+			r.gitIn(tree, "commit", "-q", "-am", "use the new lib")
+			r.gitIn(tree, "push", "-q", "origin", "feat")
+		}, []string{"lib"}, "lib"},
+		{"a stash", func(r remoteRepo, _, sub string) {
+			r.writeIn(sub, "lib.txt", "two\n")
+			r.gitIn(sub, "stash", "-q")
+		}, []string{"lib"}, "lib"},
+		{"a branch that is not checked out", func(r remoteRepo, _, sub string) {
+			r.gitIn(sub, "checkout", "-q", "-b", "more")
+			r.gitIn(sub, "commit", "-q", "--allow-empty", "-m", "more")
+			r.gitIn(sub, "checkout", "-q", "main")
+		}, []string{"lib"}, "lib"},
+		{"a repository in an ignored folder of it", func(r remoteRepo, _, sub string) {
+			exclude, err := runGit(r.ctx, sub, "rev-parse", "--git-path", "info/exclude")
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, strings.TrimSpace(exclude), "deps/\n")
+			r.gitIn(sub, "init", "-q", "-b", "main", "deps/inner")
+			r.gitIn(filepath.Join(sub, "deps", "inner"), "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-q", "--allow-empty", "-m", "inner")
+		}, []string{"lib/deps/inner"}, "lib/deps/inner"},
+		{"a new file beside it", func(r remoteRepo, tree, _ string) {
+			r.writeIn(tree, "new.txt", "new\n")
+		}, nil, "modified or untracked"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, tree, sub := submoduleTree(t)
+			c.prepare(r, tree, sub)
+			if got := r.svc.NestedRepositories(r.ctx, tree); !slices.Equal(got.Unsaved, c.unsaved) || len(got.Unreadable) > 0 || got.Unknown {
+				t.Errorf("NestedRepositories = %+v, want %q", got, c.unsaved)
+			}
+			hidden := slices.DeleteFunc(slices.Clone(c.unsaved), func(rel string) bool { return rel == "lib" })
+			if got := r.svc.HiddenRepositories(r.ctx, tree); !slices.Equal(got.Unsaved, hidden) {
+				t.Errorf("HiddenRepositories = %+v, want %q", got, hidden)
+			}
+			atRisk := r.svc.AtRiskLocalFiles(r.ctx, tree, r.dir)
+			for _, rel := range c.unsaved {
+				if !slices.Contains(atRisk.Unsaved, rel+"/") {
+					t.Errorf("the files at risk %v do not name %s", atRisk.Unsaved, rel)
+				}
+			}
+			err := r.svc.RemoveWorktree(r.ctx, r.dir, tree, false)
+			_, stat := os.Stat(sub)
+			if c.refused == "" {
+				if err != nil || stat == nil {
+					t.Fatalf("RemoveWorktree = %v, the submodule: %v", err, stat)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.refused) || stat != nil {
+				t.Fatalf("RemoveWorktree = %v, the submodule: %v; want an error that names %s", err, stat, c.refused)
+			}
+			if err := r.svc.RemoveWorktree(r.ctx, r.dir, tree, true); err != nil {
+				t.Errorf("the forced removal = %v", err)
+			}
+		})
+	}
+}
+
 // TestSalvageStateChangesWithTheWork: an archive is complete as long as the state is the one from before it was packed.
 func TestSalvageStateChangesWithTheWork(t *testing.T) {
 	r, tree, sub := submoduleTree(t)

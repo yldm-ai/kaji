@@ -1465,6 +1465,12 @@ func (s *Service) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir stri
 	}
 	// git looks for new files the way git status does, so a user who has it leave them out would lose them.
 	args := []string{"-c", "status.showUntrackedFiles=normal", "worktree", "remove"}
+	if !force {
+		if force, err = s.submodulesMayGo(ctx, repoRoot, worktreeDir); err != nil {
+			restoreSharedLinks(links)
+			return err
+		}
+	}
 	if force {
 		args = append(args, "--force")
 	}
@@ -1482,6 +1488,29 @@ func (s *Service) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir stri
 		return err
 	}
 	return nil
+}
+
+// submodulesMayGo reports whether the worktree at worktreeDir has submodules, for which git removes it only by force, and fails when it has the changes for which git would refuse any other worktree. The work inside the submodules was looked for before.
+func (s *Service) submodulesMayGo(ctx context.Context, repoRoot, worktreeDir string) (bool, error) {
+	if !filepath.IsAbs(worktreeDir) {
+		worktreeDir = filepath.Join(repoRoot, worktreeDir)
+	}
+	// git also takes the last part of a worktree's path as its name. It answers for one that is not there.
+	if _, err := os.Stat(worktreeDir); err != nil {
+		return false, nil
+	}
+	subs, err := submodules(ctx, worktreeDir)
+	if err != nil || len(subs) == 0 {
+		return false, nil
+	}
+	status, err := runGit(ctx, worktreeDir, "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
+	if err != nil {
+		return false, err
+	}
+	if strings.TrimSpace(status) != "" {
+		return false, fmt.Errorf("worktree %s contains modified or untracked files, use force to delete it", filepath.Base(worktreeDir))
+	}
+	return true, nil
 }
 
 // refuseLosingWorkGitIgnores fails when the worktree at worktreeDir has work that git removes without a word: commits of a detached HEAD that no branch or tag holds, with the reflog that still names them, repositories inside it, and changed files it was told to skip.

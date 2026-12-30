@@ -9,8 +9,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -18,59 +20,79 @@ import (
 // maxNestedDirectories bounds the search for repositories inside a worktree. A large node_modules has some ten thousand directories.
 const maxNestedDirectories = 250_000
 
-// NestedRepositories looks for repositories in the untracked and gitignored folders of worktreeDir whose work would be lost with it. git takes a gitignored folder away with a worktree without a word, even when it holds a repository, so the names of the folders say nothing here: a clone in vendor counts like any other.
+// NestedRepositories looks for repositories inside worktreeDir whose work would be lost with it: those in its untracked and gitignored folders, and its submodules, as git status of the worktree is clean once it has the commit of a submodule, whether or not that was pushed. git takes a gitignored folder away with a worktree without a word, even when it holds a repository, so the names of the folders say nothing here: a clone in vendor counts like any other.
 func (s *Service) NestedRepositories(ctx context.Context, worktreeDir string) protocol.NestedRepositories {
 	return s.nestedRepositories(ctx, worktreeDir, maxNestedDirectories)
 }
 
+// HiddenRepositories is NestedRepositories without the submodules themselves, which UnsavedWork names. It does look into their ignored folders.
+func (s *Service) HiddenRepositories(ctx context.Context, worktreeDir string) protocol.NestedRepositories {
+	found, complete := repositoriesInside(ctx, worktreeDir, maxNestedDirectories)
+	found = slices.DeleteFunc(found, func(r insideRepository) bool { return r.submodule })
+	return judgeRepositories(ctx, worktreeDir, found, complete)
+}
+
 func (s *Service) nestedRepositories(ctx context.Context, worktreeDir string, maxDirs int) protocol.NestedRepositories {
-	found, complete := findRepositories(ctx, worktreeDir, maxDirs)
+	found, complete := repositoriesInside(ctx, worktreeDir, maxDirs)
+	return judgeRepositories(ctx, worktreeDir, found, complete)
+}
+
+// insideRepository is a repository at rel, relative to the worktree around it. A submodule has its repository in the one of the worktree, with which it goes.
+type insideRepository struct {
+	rel       string
+	submodule bool
+}
+
+// repositoriesInside lists the repositories of worktreeDir that may have work of their own. complete is false when something could not be searched.
+func repositoriesInside(ctx context.Context, worktreeDir string, maxDirs int) (out []insideRepository, complete bool) {
+	hidden, complete := findRepositories(ctx, worktreeDir, maxDirs)
+	for _, rel := range hidden {
+		out = append(out, insideRepository{rel: rel})
+	}
 	if _, own := directNestedLayout(worktreeDir); own {
 		// A clone in place of a worktree, as a plugin may make one: its other branches and its stashes go with it too.
-		found = append(found, ".")
+		out = append(out, insideRepository{rel: "."})
 	}
+	subs, err := submodules(ctx, worktreeDir)
+	if err != nil {
+		return out, false
+	}
+	for _, sub := range subs {
+		out = append(out, insideRepository{rel: sub, submodule: true})
+		inside, all := repositoriesInside(ctx, filepath.Join(worktreeDir, sub), maxDirs)
+		complete = complete && all
+		for _, r := range inside {
+			if r.rel != "." {
+				out = append(out, insideRepository{rel: filepath.Join(sub, r.rel), submodule: r.submodule})
+			}
+		}
+	}
+	return out, complete
+}
+
+func judgeRepositories(ctx context.Context, worktreeDir string, found []insideRepository, complete bool) protocol.NestedRepositories {
 	out := protocol.NestedRepositories{Unknown: !complete}
 	if len(found) == 0 {
 		return out
 	}
 	root := realPath(worktreeDir)
-	if len(found) == 1 {
-		switch repositoryWork(ctx, root, filepath.Join(worktreeDir, found[0]), false) {
-		case verdictUnsaved:
-			out.Unsaved = append(out.Unsaved, filepath.ToSlash(found[0]))
-		case verdictUnknown:
-			out.Unreadable = append(out.Unreadable, filepath.ToSlash(found[0]))
-		}
-		return out
-	}
 	verdicts := make([]verdict, len(found))
-	workers := min(len(found), 4)
 	var wg sync.WaitGroup
-	var idxMu sync.Mutex
-	nextIdx := 0
-	wg.Add(workers)
-	for range workers {
-		go func() {
-			defer wg.Done()
-			for {
-				idxMu.Lock()
-				i := nextIdx
-				nextIdx++
-				idxMu.Unlock()
-				if i >= len(found) {
-					return
-				}
-				verdicts[i] = repositoryWork(ctx, root, filepath.Join(worktreeDir, found[i]), false)
+	var next atomic.Int64
+	for range min(len(found), 4) {
+		wg.Go(func() {
+			for i := int(next.Add(1)) - 1; i < len(found); i = int(next.Add(1)) - 1 {
+				verdicts[i] = repositoryWork(ctx, root, filepath.Join(worktreeDir, found[i].rel), found[i].submodule)
 			}
-		}()
+		})
 	}
 	wg.Wait()
-	for i, rel := range found {
+	for i, r := range found {
 		switch verdicts[i] {
 		case verdictUnsaved:
-			out.Unsaved = append(out.Unsaved, filepath.ToSlash(rel))
+			out.Unsaved = append(out.Unsaved, filepath.ToSlash(r.rel))
 		case verdictUnknown:
-			out.Unreadable = append(out.Unreadable, filepath.ToSlash(rel))
+			out.Unreadable = append(out.Unreadable, filepath.ToSlash(r.rel))
 		}
 	}
 	return out
