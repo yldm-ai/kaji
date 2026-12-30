@@ -16,7 +16,7 @@ import (
 
 const (
 	jevEveryAPIURL   = "https://api.everyapi.ai/v1/systemone"
-	jevDefaultModel  = "jev-latest"
+	jevDefaultModel  = "jev-preview"
 	jevResponseLimit = 64 << 10
 )
 
@@ -27,6 +27,7 @@ type JevClient struct {
 	HTTP        *http.Client
 	Endpoint    string
 	Model       string
+	Timeout     time.Duration
 	TokenSource func() (string, error)
 }
 
@@ -82,7 +83,11 @@ func (c JevClient) Decide(ctx context.Context, task string, fallback TaskTier) (
 		model = jevDefaultModel
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, JevDecisionTimeout)
+	timeout := c.Timeout
+	if timeout <= 0 {
+		timeout = JevDecisionTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	body, err := json.Marshal(jevRequest{
 		Model: model,

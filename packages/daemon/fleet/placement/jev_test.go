@@ -3,10 +3,12 @@ package placement
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestJevClientUsesEveryAPISystemOneAndTypedDecision(t *testing.T) {
@@ -41,6 +43,33 @@ func TestJevClientFallsBackWithoutEveryAPICredential(t *testing.T) {
 	res, err := (JevClient{TokenSource: func() (string, error) { return "", errMissingCredential{} }}).Decide(context.Background(), "task", TaskTierLight)
 	if err == nil || res.Source != "rules" || res.Decision.Tier != TaskTierLight {
 		t.Fatalf("result = %+v, err = %v", res, err)
+	}
+}
+
+func TestJevAcceptanceComparesPreviewWithLatest(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Model string `json:"model"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatal(err)
+		}
+		confidence := 0.68
+		if req.Model == "jev-latest" {
+			confidence = 0.98
+		}
+		_, _ = w.Write([]byte(`{"answers":{"tier":{"type":"choice","choice":"standard","confidence":` +
+			fmt.Sprintf("%.2f", confidence) + `}}}`))
+	}))
+	defer server.Close()
+	token := func() (string, error) { return "test-token", nil }
+	preview, previewErr := (JevClient{Endpoint: server.URL, Model: "jev-preview", Timeout: 2 * time.Second, TokenSource: token}).Decide(context.Background(), "task", TaskTierLight)
+	latest, latestErr := (JevClient{Endpoint: server.URL, Model: "jev-latest", Timeout: 500 * time.Millisecond, TokenSource: token}).Decide(context.Background(), "task", TaskTierLight)
+	if previewErr == nil || preview.Source != "rules" || preview.Decision.Tier != TaskTierLight {
+		t.Fatalf("preview should fall back on confidence: %+v, %v", preview, previewErr)
+	}
+	if latestErr != nil || latest.Source != "jev" || latest.Decision.Tier != TaskTierStandard || latest.Decision.Confidence != 0.98 {
+		t.Fatalf("latest should be accepted: %+v, %v", latest, latestErr)
 	}
 }
 

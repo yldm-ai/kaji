@@ -15,9 +15,10 @@ const (
 const (
 	// JevTargetLatency is the target for a cached/remote Jev classification.
 	JevTargetLatency = 70 * time.Millisecond
-	// JevDecisionTimeout is the hard upper bound. Placement must use rules after
-	// this deadline and must never wait for an agent session or another model.
-	JevDecisionTimeout = 500 * time.Millisecond
+	// JevDecisionTimeout is the hard upper bound for the selected Jev preview
+	// route. Placement must use rules after this deadline and must never wait
+	// for an agent session or another model.
+	JevDecisionTimeout = 2 * time.Second
 	// JevMinimumConfidence rejects an ambiguous classification in favor of rules.
 	JevMinimumConfidence = 0.75
 )
