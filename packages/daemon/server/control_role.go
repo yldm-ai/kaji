@@ -182,7 +182,7 @@ func (d *Daemon) placeByControl(ctx context.Context, c *wsClient, req protocol.C
 	if err != nil {
 		return resp, errControlAway
 	}
-	ask := protocol.PlacementPlaceRequest{ServerID: d.cfgMgr.ServerID(), Workspace: req, Want: job.want, Hosts: d.knownHosts(), Pushed: job.pushed(), OpenRepos: req.OpenRepos}
+	ask := protocol.PlacementPlaceRequest{ServerID: d.cfgMgr.ServerID(), Workspace: req, Want: job.want, Hosts: d.knownHosts(), Pushed: job.pushed(), OpenRepos: req.OpenRepos, TierDecision: job.tier}
 	ask.Workspace.IdempotencyKey = job.key
 	if job.key == "" {
 		ask.Workspace.IdempotencyKey = newPlacementKey()
@@ -324,7 +324,14 @@ func (d *Daemon) placeForKeyed(ctx context.Context, c *wsClient, ask protocol.Pl
 		return res, err
 	}
 	if !ok {
-		job := &placeJob{want: ask.Want, movable: true, askedBy: append(slices.Clone(ask.Hosts), ask.ServerID, d.cfgMgr.ServerID()), pushed: func() bool { return ask.Pushed }, key: receiptKey, say: d.placementNews(d.tellPlacement(c, true, req.IdempotencyKey))}
+		tier := ask.TierDecision
+		if ask.Want.Tier == "" && tier == nil {
+			tc := d.taskTier(ctx, req)
+			ask.Want.Tier, tier = tc.Tier, tc.Telemetry()
+		} else if tier != nil {
+			d.tiers.RecordObserved(tier)
+		}
+		job := &placeJob{want: ask.Want, movable: true, tier: tier, askedBy: append(slices.Clone(ask.Hosts), ask.ServerID, d.cfgMgr.ServerID()), pushed: func() bool { return ask.Pushed }, key: receiptKey, say: d.placementNews(d.tellPlacement(c, true, req.IdempotencyKey))}
 		if s := req.InitialSession; s != nil {
 			job.task = s.Labels[protocol.LabelTaskID]
 		}

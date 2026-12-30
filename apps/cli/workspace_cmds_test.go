@@ -46,6 +46,9 @@ func startCLIDaemonWith(t *testing.T, opts server.Options) cliDaemon {
 	if opts.HomeDir == "" {
 		opts.HomeDir = t.TempDir()
 	}
+	if opts.TierClassifier == nil {
+		t.Setenv("EVERYAPI_CREDENTIALS", filepath.Join(opts.HomeDir, "everyapi-disabled.json"))
+	}
 	opts.ListenAddr = "127.0.0.1:0"
 	d, err := server.Start(opts)
 	if err != nil {

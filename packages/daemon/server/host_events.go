@@ -509,10 +509,10 @@ func (w *placementWork) queued(reasons []string) {
 	}
 }
 
-func (w *placementWork) chosen(host, why string) {
+func (w *placementWork) chosen(host, why string, tier *protocol.PlacementTierTelemetry) {
 	w.f.mu.Lock()
 	defer w.f.mu.Unlock()
-	w.ChosenHost, w.Why = host, why
+	w.ChosenHost, w.Why, w.Tier = host, why, tier
 }
 
 // done reports how the search for a host ended. When the client is gone, the host that was chosen still counts: the client asks for the work again under the same key, and gets it from there.

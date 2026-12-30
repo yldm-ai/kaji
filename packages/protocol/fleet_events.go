@@ -91,11 +91,12 @@ type HookPlacement struct {
 	QueuedAt *time.Time `json:"queuedAt,omitempty"`
 	Reasons  []string   `json:"reasons,omitempty"`
 	// ChosenHost is the name of the host that got the work, and Why the reason for it.
-	ChosenHost  string `json:"chosenHost,omitempty"`
-	Why         string `json:"why,omitempty"`
-	SessionID   string `json:"sessionId,omitempty"`
-	WorkspaceID string `json:"workspaceId,omitempty"`
-	Error       string `json:"error,omitempty"`
+	ChosenHost  string                  `json:"chosenHost,omitempty"`
+	Why         string                  `json:"why,omitempty"`
+	Tier        *PlacementTierTelemetry `json:"tier,omitempty"`
+	SessionID   string                  `json:"sessionId,omitempty"`
+	WorkspaceID string                  `json:"workspaceId,omitempty"`
+	Error       string                  `json:"error,omitempty"`
 }
 
 // HookProvider is an agent on a host.

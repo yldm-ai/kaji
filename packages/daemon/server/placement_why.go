@@ -34,6 +34,11 @@ func (d *Daemon) placementStatus(ctx context.Context) protocol.PlacementStatus {
 func (d *Daemon) ownPlacementStatus(ctx context.Context) protocol.PlacementStatus {
 	st := d.conn.placer.Status(ctx)
 	st.Why, st.Last = whyNext(st), d.conn.lastPlaced.Load()
+	if d.tiers != nil {
+		if stats := d.tiers.Stats(); stats.Total > 0 {
+			st.TierStats = &stats
+		}
+	}
 	if !d.isControl() {
 		_, h, err := d.controlLink()
 		st.Control = &protocol.PlacementControl{ServerID: d.conn.fleet.Control(), Name: h.Name, Online: err == nil}

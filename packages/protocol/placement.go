@@ -446,6 +446,8 @@ type PlacementStatus struct {
 	Last *PlacementDecision `json:"last,omitempty"`
 	// Control is the computer that places new work, nil for a daemon without other hosts.
 	Control *PlacementControl `json:"control,omitempty"`
+	// TierStats summarizes task tier classification outcomes on this daemon (no prompts or credentials).
+	TierStats *PlacementTierStats `json:"tierStats,omitempty"`
 }
 
 // PlacementControl is the control computer as the daemon that answers sees it.
@@ -467,6 +469,8 @@ type PlacementPlaceRequest struct {
 	Pushed bool `json:"pushed,omitempty"`
 	// OpenRepos is CreateWorkspaceRequest.OpenRepos.
 	OpenRepos bool `json:"openRepos,omitempty"`
+	// TierDecision carries the asking daemon's tier classification telemetry (no prompt or credential) so the control computer can include it in the placement reason and status without reclassifying.
+	TierDecision *PlacementTierTelemetry `json:"tierDecision,omitempty"`
 }
 
 // PlacementRelieveRequest lists the serverIds of the hosts with room, the best first.
@@ -500,6 +504,34 @@ type PlacementDecision struct {
 	Host string    `json:"host"`
 	// Why names the hosts that were passed over too, in one line.
 	Why string `json:"why"`
+	// Tier records the tier classification telemetry (no prompt or credential).
+	Tier *PlacementTierTelemetry `json:"tier,omitempty"`
+}
+
+// PlacementTierTelemetry describes how a task's tier was classified for placement.
+// It never contains the prompt or any credential.
+type PlacementTierTelemetry struct {
+	Tier       TaskTier `json:"tier"`
+	RuleTier   TaskTier `json:"ruleTier,omitempty"`
+	Source     string   `json:"source"` // "jev" or "rules"
+	Confidence float64  `json:"confidence,omitempty"`
+	LatencyMs  int64    `json:"latencyMs"`
+	Cached     bool     `json:"cached,omitempty"`
+	Ambiguous  bool     `json:"ambiguous,omitempty"`
+	Fallback   string   `json:"fallback,omitempty"`
+	Reason     string   `json:"reason,omitempty"`
+}
+
+// PlacementTierStats aggregates task tier classification outcomes since daemon startup.
+type PlacementTierStats struct {
+	Total             int64            `json:"total"`
+	RulesDirect       int64            `json:"rulesDirect"`
+	JevAccepted       int64            `json:"jevAccepted"`
+	JevChangedTier    int64            `json:"jevChangedTier"`
+	JevConfirmedTier  int64            `json:"jevConfirmedTier"`
+	JevCacheHits      int64            `json:"jevCacheHits"`
+	JevFallbacks      int64            `json:"jevFallbacks"`
+	FallbacksByReason map[string]int64 `json:"fallbacksByReason,omitempty"`
 }
 
 // PlacementReasonText says in plain words why a host gets no work, with the numbers behind it as far as load has them. rules are those of the work, or none.

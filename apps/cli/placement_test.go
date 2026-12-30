@@ -44,7 +44,7 @@ func TestCLIRunOnTheLeastLoadedHost(t *testing.T) {
 		t.Fatalf("cluster load: %+v", st)
 	}
 	out, err := runCLI(t, "--host", d.Addr(), "cluster", "load")
-	if err != nil || !strings.Contains(out, "no: CPU is 95% used") || !strings.Contains(out, "0 running, ") || !strings.Contains(out, "95% / 80%") || !strings.Contains(out, "0 / 4") || !strings.Contains(out, "FREE SLOTS") || !strings.Contains(out, "Next: Build Server at ") {
+	if err != nil || !strings.Contains(out, "no: CPU is 95% used") || !strings.Contains(out, "0 running, ") || !strings.Contains(out, "95% / 80%") || !strings.Contains(out, "0 / 3") || !strings.Contains(out, "FREE SLOTS") || !strings.Contains(out, "Next: Build Server at ") {
 		t.Errorf("the table is\n%s%v", out, err)
 	}
 
