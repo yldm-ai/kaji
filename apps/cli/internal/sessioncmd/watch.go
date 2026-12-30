@@ -274,28 +274,82 @@ func fetchAllTimeline(ctx context.Context, cl *client.Client, sessionID string) 
 	}
 }
 
+func normalizeTimelineFilter(filter string) string {
+	filter = strings.TrimSpace(filter)
+	if filter == "" {
+		return ""
+	}
+	for i := 0; i < len(filter); i++ {
+		c := filter[i]
+		if (c >= 'A' && c <= 'Z') || c >= 0x80 {
+			return strings.ToLower(filter)
+		}
+	}
+	return filter
+}
+
 // selectRows applies --since, --filter and --tail to persisted rows.
 func selectRows(rows []protocol.TimelineRow, since time.Time, filter string, tail int) []protocol.TimelineRow {
-	normFilter := strings.ToLower(strings.TrimSpace(filter))
-	if since.IsZero() && normFilter == "" {
+	normFilter := normalizeTimelineFilter(filter)
+	hasSince := !since.IsZero()
+	if !hasSince && normFilter == "" {
 		if tail >= 0 && len(rows) > tail {
 			return rows[len(rows)-tail:]
 		}
 		return rows
 	}
-	var out []protocol.TimelineRow
+	if tail == 0 || len(rows) == 0 {
+		return nil
+	}
+	var stackIdx [256]int
+	if tail > 0 {
+		// Scan backward and stop as soon as we have tail matches, avoiding repeated TimelineRow slice-growth copies.
+		var revIdx []int
+		if tail <= len(stackIdx) {
+			revIdx = stackIdx[:0]
+		} else {
+			revIdx = make([]int, 0, min(tail, len(rows)))
+		}
+		for i := len(rows) - 1; i >= 0; i-- {
+			r := &rows[i]
+			if hasSince && r.Timestamp.Before(since) {
+				continue
+			}
+			if normFilter != "" && !matchesNormalizedTimelineFilter(&r.Item, normFilter) {
+				continue
+			}
+			revIdx = append(revIdx, i)
+			if len(revIdx) == tail {
+				break
+			}
+		}
+		if len(revIdx) == 0 {
+			return nil
+		}
+		out := make([]protocol.TimelineRow, len(revIdx))
+		for i := range revIdx {
+			out[i] = rows[revIdx[len(revIdx)-1-i]]
+		}
+		return out
+	}
+	// No tail limit: collect matching indices first so out is allocated once at exact capacity.
+	idx := stackIdx[:0]
 	for i := range rows {
 		r := &rows[i]
-		if !since.IsZero() && r.Timestamp.Before(since) {
+		if hasSince && r.Timestamp.Before(since) {
 			continue
 		}
 		if normFilter != "" && !matchesNormalizedTimelineFilter(&r.Item, normFilter) {
 			continue
 		}
-		out = append(out, *r)
+		idx = append(idx, i)
 	}
-	if tail >= 0 && len(out) > tail {
-		out = out[len(out)-tail:]
+	if len(idx) == 0 {
+		return nil
+	}
+	out := make([]protocol.TimelineRow, len(idx))
+	for i, rowIdx := range idx {
+		out[i] = rows[rowIdx]
 	}
 	return out
 }

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"text/tabwriter"
+	"unicode"
 	"unicode/utf8"
 
 	jsonv2 "github.com/go-json-experiment/json"
@@ -187,6 +188,361 @@ func writeOutput(w io.Writer, v any, human func()) {
 	human()
 }
 
+type yamlKV struct {
+	key string
+	val *yaml.Node
+}
+
+type yamlBuildArena struct {
+	br    bytes.Reader
+	dec   *jsontext.Decoder
+	nodes []yaml.Node
+	ptrs  []*yaml.Node
+}
+
+var yamlArenaPool = sync.Pool{
+	New: func() any {
+		return &yamlBuildArena{
+			nodes: make([]yaml.Node, 0, 256),
+			ptrs:  make([]*yaml.Node, 0, 256),
+		}
+	},
+}
+
+func (a *yamlBuildArena) allocNode(n yaml.Node) *yaml.Node {
+	a.nodes = append(a.nodes, n)
+	return &a.nodes[len(a.nodes)-1]
+}
+
+func (a *yamlBuildArena) allocPtrs(src []*yaml.Node) []*yaml.Node {
+	if len(src) == 0 {
+		return nil
+	}
+	start := len(a.ptrs)
+	a.ptrs = append(a.ptrs, src...)
+	return a.ptrs[start:len(a.ptrs):len(a.ptrs)]
+}
+
+func (a *yamlBuildArena) reset() {
+	clear(a.nodes)
+	a.nodes = a.nodes[:0]
+	clear(a.ptrs)
+	a.ptrs = a.ptrs[:0]
+}
+
+// isYAMLOldBool matches go.yaml.in/yaml/v3's isOldBool so string scalars preserve YAML 1.1 quoting parity.
+func isYAMLOldBool(s string) bool {
+	switch s {
+	case "y", "Y", "yes", "Yes", "YES", "on", "On", "ON",
+		"n", "N", "no", "No", "NO", "off", "Off", "OFF":
+		return true
+	default:
+		return false
+	}
+}
+
+// isYAMLBase60Float matches go.yaml.in/yaml/v3's base60float regex: ^[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+(?:\.[0-9_]*)?$
+func isYAMLBase60Float(s string) bool {
+	if len(s) < 3 {
+		return false
+	}
+	c := s[0]
+	if !(c == '+' || c == '-' || (c >= '0' && c <= '9')) || strings.IndexByte(s, ':') < 0 {
+		return false
+	}
+	i := 0
+	if c == '+' || c == '-' {
+		i++
+		if i >= len(s) {
+			return false
+		}
+	}
+	if s[i] < '0' || s[i] > '9' {
+		return false
+	}
+	i++
+	for i < len(s) && ((s[i] >= '0' && s[i] <= '9') || s[i] == '_') {
+		i++
+	}
+	colons := 0
+	for i < len(s) && s[i] == ':' {
+		i++
+		if i >= len(s) {
+			return false
+		}
+		d1 := s[i]
+		if d1 < '0' || d1 > '9' {
+			return false
+		}
+		i++
+		if i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			if d1 > '5' {
+				return false
+			}
+			i++
+		}
+		colons++
+	}
+	if colons == 0 {
+		return false
+	}
+	if i < len(s) && s[i] == '.' {
+		i++
+		for i < len(s) && ((s[i] >= '0' && s[i] <= '9') || s[i] == '_') {
+			i++
+		}
+	}
+	return i == len(s)
+}
+
+func isASCIILetter(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func isASCIIDigit(c byte) bool {
+	return c >= '0' && c <= '9'
+}
+
+// yamlKeyCompare implements go.yaml.in/yaml/v3's keyList.Less string ordering with a zero-allocation ASCII fast path.
+func yamlKeyCompare(a, b string) int {
+	if a == b {
+		return 0
+	}
+	digits := false
+	minLen := min(len(a), len(b))
+	for i := 0; i < minLen; i++ {
+		ca, cb := a[i], b[i]
+		if ca >= utf8.RuneSelf || cb >= utf8.RuneSelf {
+			return yamlKeyCompareUnicode(a, b)
+		}
+		if ca == cb {
+			digits = isASCIIDigit(ca)
+			continue
+		}
+		al := isASCIILetter(ca)
+		bl := isASCIILetter(cb)
+		if al && bl {
+			if ca < cb {
+				return -1
+			}
+			return 1
+		}
+		if al || bl {
+			if digits {
+				if al {
+					return -1
+				}
+				return 1
+			}
+			if bl {
+				return -1
+			}
+			return 1
+		}
+		var ai, bi int
+		var an, bn int64
+		if ca == '0' || cb == '0' {
+			for j := i - 1; j >= 0 && isASCIIDigit(a[j]); j-- {
+				if a[j] != '0' {
+					an = 1
+					bn = 1
+					break
+				}
+			}
+		}
+		for ai = i; ai < len(a); ai++ {
+			if a[ai] >= utf8.RuneSelf {
+				return yamlKeyCompareUnicode(a, b)
+			}
+			if !isASCIIDigit(a[ai]) {
+				break
+			}
+			an = an*10 + int64(a[ai]-'0')
+		}
+		for bi = i; bi < len(b); bi++ {
+			if b[bi] >= utf8.RuneSelf {
+				return yamlKeyCompareUnicode(a, b)
+			}
+			if !isASCIIDigit(b[bi]) {
+				break
+			}
+			bn = bn*10 + int64(b[bi]-'0')
+		}
+		if an != bn {
+			return cmp.Compare(an, bn)
+		}
+		if ai != bi {
+			return cmp.Compare(ai, bi)
+		}
+		return cmp.Compare(ca, cb)
+	}
+	if len(a) == len(b) {
+		return 0
+	}
+	// Check if remaining bytes of the longer string contain non-ASCII that changes rune length? No: rune length of a prefix is always strictly less than the longer string.
+	return cmp.Compare(len(a), len(b))
+}
+
+func yamlKeyCompareUnicode(a, b string) int {
+	ar, br := []rune(a), []rune(b)
+	digits := false
+	for i := 0; i < len(ar) && i < len(br); i++ {
+		if ar[i] == br[i] {
+			digits = unicode.IsDigit(ar[i])
+			continue
+		}
+		al := unicode.IsLetter(ar[i])
+		bl := unicode.IsLetter(br[i])
+		if al && bl {
+			return cmp.Compare(ar[i], br[i])
+		}
+		if al || bl {
+			if digits {
+				if al {
+					return -1
+				}
+				return 1
+			}
+			if bl {
+				return -1
+			}
+			return 1
+		}
+		var ai, bi int
+		var an, bn int64
+		if ar[i] == '0' || br[i] == '0' {
+			for j := i - 1; j >= 0 && unicode.IsDigit(ar[j]); j-- {
+				if ar[j] != '0' {
+					an = 1
+					bn = 1
+					break
+				}
+			}
+		}
+		for ai = i; ai < len(ar) && unicode.IsDigit(ar[ai]); ai++ {
+			an = an*10 + int64(ar[ai]-'0')
+		}
+		for bi = i; bi < len(br) && unicode.IsDigit(br[bi]); bi++ {
+			bn = bn*10 + int64(br[bi]-'0')
+		}
+		if an != bn {
+			return cmp.Compare(an, bn)
+		}
+		if ai != bi {
+			return cmp.Compare(ai, bi)
+		}
+		return cmp.Compare(ar[i], br[i])
+	}
+	return cmp.Compare(len(ar), len(br))
+}
+
+func (a *yamlBuildArena) stringNode(s string) *yaml.Node {
+	if !utf8.ValidString(s) {
+		return a.allocNode(yaml.Node{Kind: yaml.ScalarNode, Value: s})
+	}
+	if strings.IndexByte(s, '\n') >= 0 {
+		return a.allocNode(yaml.Node{Kind: yaml.ScalarNode, Style: yaml.LiteralStyle, Value: s})
+	}
+	if isYAMLOldBool(s) || isYAMLBase60Float(s) {
+		return a.allocNode(yaml.Node{Kind: yaml.ScalarNode, Style: yaml.DoubleQuotedStyle, Value: s})
+	}
+	return a.allocNode(yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: s})
+}
+
+// decodeYAMLNode reads one JSON value from dec directly into a yaml.Node tree, matching yaml.Marshal on decoded map[string]any/[]any while preserving whole numbers as integers.
+func (a *yamlBuildArena) decodeYAMLNode(dec *jsontext.Decoder) (*yaml.Node, error) {
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return nil, err
+	}
+	switch tok.Kind() {
+	case '{':
+		var kvsBuf [16]yamlKV
+		kvs := kvsBuf[:0]
+		for dec.PeekKind() != '}' {
+			kTok, err := dec.ReadToken()
+			if err != nil {
+				return nil, err
+			}
+			key := kTok.String()
+			val, err := a.decodeYAMLNode(dec)
+			if err != nil {
+				return nil, err
+			}
+			kvs = append(kvs, yamlKV{key: key, val: val})
+		}
+		if _, err := dec.ReadToken(); err != nil {
+			return nil, err
+		}
+		if len(kvs) > 1 {
+			// Stable sort preserves last-wins semantics if duplicate keys appear.
+			slices.SortStableFunc(kvs, func(x, y yamlKV) int {
+				return yamlKeyCompare(x.key, y.key)
+			})
+			// Deduplicate identical keys keeping the last value (matching map[string]any).
+			w := 0
+			for i := 0; i < len(kvs); i++ {
+				if i+1 < len(kvs) && kvs[i].key == kvs[i+1].key {
+					continue
+				}
+				kvs[w] = kvs[i]
+				w++
+			}
+			kvs = kvs[:w]
+		}
+		var ptrBuf [32]*yaml.Node
+		ptrs := ptrBuf[:0]
+		if need := len(kvs) * 2; need > len(ptrBuf) {
+			ptrs = make([]*yaml.Node, 0, need)
+		}
+		for _, kv := range kvs {
+			ptrs = append(ptrs, a.stringNode(kv.key), kv.val)
+		}
+		return a.allocNode(yaml.Node{
+			Kind:    yaml.MappingNode,
+			Content: a.allocPtrs(ptrs),
+		}), nil
+	case '[':
+		var ptrBuf [16]*yaml.Node
+		ptrs := ptrBuf[:0]
+		for dec.PeekKind() != ']' {
+			val, err := a.decodeYAMLNode(dec)
+			if err != nil {
+				return nil, err
+			}
+			ptrs = append(ptrs, val)
+		}
+		if _, err := dec.ReadToken(); err != nil {
+			return nil, err
+		}
+		return a.allocNode(yaml.Node{
+			Kind:    yaml.SequenceNode,
+			Content: a.allocPtrs(ptrs),
+		}), nil
+	case '"':
+		return a.stringNode(tok.String()), nil
+	case 't':
+		return a.allocNode(yaml.Node{Kind: yaml.ScalarNode, Value: "true"}), nil
+	case 'f':
+		return a.allocNode(yaml.Node{Kind: yaml.ScalarNode, Value: "false"}), nil
+	case 'n':
+		return a.allocNode(yaml.Node{Kind: yaml.ScalarNode, Value: "null"}), nil
+	case '0':
+		if n, err := tok.Int(); err == nil {
+			return a.allocNode(yaml.Node{Kind: yaml.ScalarNode, Value: strconv.FormatInt(n, 10)}), nil
+		}
+		if n, err := tok.Uint(); err == nil {
+			return a.allocNode(yaml.Node{Kind: yaml.ScalarNode, Value: strconv.FormatUint(n, 10)}), nil
+		}
+		if f, err := tok.Float(); err == nil {
+			return a.allocNode(yaml.Node{Kind: yaml.ScalarNode, Value: strconv.FormatFloat(f, 'g', -1, 64)}), nil
+		}
+		return a.stringNode(tok.String()), nil
+	default:
+		return nil, fmt.Errorf("unexpected JSON token kind %q", tok.Kind())
+	}
+}
+
 // ToYAML renders through JSON first so YAML keys match the protocol's json tags.
 func ToYAML(v any) ([]byte, error) {
 	pe := jsonBufPool.Get().(*pooledJSONEncoder)
@@ -197,75 +553,41 @@ func ToYAML(v any) ([]byte, error) {
 		}
 		return nil, err
 	}
-	dec := jsontext.NewDecoder(bytes.NewReader(raw))
-	generic, err := decodeYAMLValue(dec)
+	arena := yamlArenaPool.Get().(*yamlBuildArena)
+	arena.reset()
+	arena.br.Reset(raw)
+	if arena.dec == nil {
+		arena.dec = jsontext.NewDecoder(&arena.br)
+	} else {
+		arena.dec.Reset(&arena.br)
+	}
+	root, err := arena.decodeYAMLNode(arena.dec)
+	rawLen := len(raw)
 	if pe.buf.Cap() <= 1<<20 {
 		jsonBufPool.Put(pe)
 	}
 	if err != nil {
+		arena.reset()
+		if cap(arena.nodes) <= 65536 && cap(arena.ptrs) <= 131072 {
+			yamlArenaPool.Put(arena)
+		}
 		return nil, err
 	}
-	return yaml.Marshal(generic)
-}
-
-// decodeYAMLValue reads one JSON value from dec into plain Go values, preserving whole numbers as integers so YAML does not format large counts in scientific notation.
-func decodeYAMLValue(dec *jsontext.Decoder) (any, error) {
-	tok, err := dec.ReadToken()
+	var out bytes.Buffer
+	out.Grow(rawLen)
+	enc := yaml.NewEncoder(&out)
+	err = enc.Encode(root)
+	if closeErr := enc.Close(); err == nil {
+		err = closeErr
+	}
+	arena.reset()
+	if cap(arena.nodes) <= 65536 && cap(arena.ptrs) <= 131072 {
+		yamlArenaPool.Put(arena)
+	}
 	if err != nil {
 		return nil, err
 	}
-	switch tok.Kind() {
-	case '{':
-		m := make(map[string]any)
-		for dec.PeekKind() != '}' {
-			kTok, err := dec.ReadToken()
-			if err != nil {
-				return nil, err
-			}
-			key := kTok.String()
-			val, err := decodeYAMLValue(dec)
-			if err != nil {
-				return nil, err
-			}
-			m[key] = val
-		}
-		if _, err := dec.ReadToken(); err != nil {
-			return nil, err
-		}
-		return m, nil
-	case '[':
-		s := make([]any, 0)
-		for dec.PeekKind() != ']' {
-			val, err := decodeYAMLValue(dec)
-			if err != nil {
-				return nil, err
-			}
-			s = append(s, val)
-		}
-		if _, err := dec.ReadToken(); err != nil {
-			return nil, err
-		}
-		return s, nil
-	case '"':
-		return tok.String(), nil
-	case 't', 'f':
-		return tok.Bool(), nil
-	case 'n':
-		return nil, nil
-	case '0':
-		if n, err := tok.Int(); err == nil {
-			return n, nil
-		}
-		if n, err := tok.Uint(); err == nil {
-			return n, nil
-		}
-		if f, err := tok.Float(); err == nil {
-			return f, nil
-		}
-		return tok.String(), nil
-	default:
-		return nil, fmt.Errorf("unexpected JSON token kind %q", tok.Kind())
-	}
+	return out.Bytes(), nil
 }
 
 // quietKeys are the fields that identify a result, the most specific first: a script's ID names it, its workspace only says where it runs.
