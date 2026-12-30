@@ -145,6 +145,9 @@ func (s *Server) accessToken(w http.ResponseWriter, r *http.Request) {
 	outcome := s.outcome
 	s.mu.Unlock()
 	switch {
+	// The web flow needs the app's secret, with PKCE too. Only a device code goes without.
+	case r.FormValue("grant_type") != "urn:ietf:params:oauth:grant-type:device_code" && r.FormValue("client_secret") == "":
+		reply(w, map[string]any{"error": "incorrect_client_credentials", "error_description": "The client_id and/or client_secret passed are incorrect."})
 	case r.FormValue("client_id") != ClientID || r.FormValue("device_code") != "device-1":
 		reply(w, map[string]any{"error": "incorrect_device_code"})
 	case outcome == "unavailable":

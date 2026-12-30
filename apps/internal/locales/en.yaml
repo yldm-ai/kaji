@@ -8151,9 +8151,11 @@ remoteDesktopDotBy:
 remoteComputersChoose:
   message: "Choose a computer"
 remoteComputersNone:
-  message: "None of your computers has a screen to show right now"
-remoteComputersMore:
-  message: "{count, plural, one {# more is offline or has no screen} other {# more are offline or have no screen}}"
+  message: "None of your computers is online right now"
+remoteComputersOffline:
+  message: "Offline: {names}"
+remoteComputerNoScreen:
+  message: "Online, no screen or simulator"
 remoteComputerReady:
   message: "Ready"
 remoteComputerChecking:
@@ -11548,6 +11550,10 @@ providerAuthSignInTitle:
     name: {type: String}
 providerAuthSignInBody:
   message: "Open {name} in your browser to approve Kaji. You will return here automatically, and your computer stores your sign-in securely."
+  placeholders:
+    name: {type: String}
+providerAuthCodeBody:
+  message: "{name} asks for a short code on its page. Kaji shows it to you and copies it. Your computer stores your sign-in securely."
   placeholders:
     name: {type: String}
 providerAuthConnectButton:

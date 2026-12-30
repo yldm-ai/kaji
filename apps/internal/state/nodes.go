@@ -259,7 +259,7 @@ func (n *NodesState) List() []Node {
 	}
 	for i := range hosts {
 		h := hosts[i]
-		name := nodeDisplayName(h, active, info.Hostname, locales.SettingsToolGroupComputer(s.Scope))
+		name := nodeDisplayName(h, active, ServerName(info), locales.SettingsToolGroupComputer(s.Scope))
 		node := Node{ID: h.ID, Name: name}
 		var f nodeFacts
 		f.updating, f.updateFailed = s.hostUpdateState(h)

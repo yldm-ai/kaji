@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/daemon/automation/googlework"
@@ -21,23 +22,29 @@ type ProviderAuthOptions struct {
 	HTTPClient *http.Client
 }
 
+// gitHubClientID is the OAuth app for every GitHub sign-in of this daemon. Both dialogs keep one the user enters in Projects.
+func (d *Daemon) gitHubClientID() string {
+	cfg := d.cfgMgr.Config()
+	for _, id := range []string{cfg.Projects.GitHubClientID, cfg.ProviderOAuth.GitHubClientID, os.Getenv("KAJI_GITHUB_CLIENT_ID"), githubauth.DefaultClientID} {
+		if id = strings.TrimSpace(id); id != "" {
+			return id
+		}
+	}
+	return ""
+}
+
 func (d *Daemon) newProviderAuth() *providerauth.Service {
 	opts := providerauth.Options{
-		Store: internalSecretStore{svc: d.secrets},
-		Mask:  d.secrets.Mask,
+		Store:  internalSecretStore{svc: d.secrets},
+		GitHub: d.imports.github,
+		Mask:   d.secrets.Mask,
 		ClientID: func(provider string) string {
 			cfg := d.cfgMgr.Config()
 			switch provider {
 			case protocol.ProviderAuthCloudflare:
 				return strings.TrimSpace(cfg.ProviderOAuth.CloudflareClientID)
 			case protocol.ProviderAuthGitHub:
-				if cid := strings.TrimSpace(cfg.ProviderOAuth.GitHubClientID); cid != "" {
-					return cid
-				}
-				if cid := strings.TrimSpace(cfg.Projects.GitHubClientID); cid != "" {
-					return cid
-				}
-				return strings.TrimSpace(githubauth.DefaultClientID)
+				return d.gitHubClientID()
 			case protocol.ProviderAuthGoogle:
 				if cid := strings.TrimSpace(cfg.ProviderOAuth.GoogleClientID); cid != "" {
 					return cid
@@ -70,7 +77,7 @@ func (d *Daemon) newProviderAuth() *providerauth.Service {
 				case protocol.ProviderAuthCloudflare:
 					cfg.ProviderOAuth.CloudflareClientID = clientID
 				case protocol.ProviderAuthGitHub:
-					cfg.ProviderOAuth.GitHubClientID = clientID
+					cfg.Projects.GitHubClientID = clientID
 				case protocol.ProviderAuthGoogle:
 					cfg.ProviderOAuth.GoogleClientID = clientID
 				case protocol.ProviderAuthLinear:
@@ -81,16 +88,6 @@ func (d *Daemon) newProviderAuth() *providerauth.Service {
 		},
 		ExternalStatus: func(provider string) (bool, string, string) {
 			switch provider {
-			case protocol.ProviderAuthGitHub:
-				if d.imports != nil && d.imports.github != nil {
-					if st, err := d.imports.github.Status(); err == nil && st.Connected {
-						login := st.Login
-						if login != "" && !strings.HasPrefix(login, "@") {
-							login = "@" + login
-						}
-						return true, login, protocol.ProviderAuthMethodOAuth
-					}
-				}
 			case protocol.ProviderAuthGoogle:
 				if acct, err := googlework.Load(d.googleWorkStore()); err == nil && acct.Email != "" {
 					return true, acct.Email, protocol.ProviderAuthMethodOAuth
@@ -101,9 +98,7 @@ func (d *Daemon) newProviderAuth() *providerauth.Service {
 		OnDisconnect: func(provider string) error {
 			switch provider {
 			case protocol.ProviderAuthGitHub:
-				if d.imports != nil && d.imports.github != nil {
-					return d.imports.github.Disconnect()
-				}
+				return d.imports.github.Disconnect()
 			case protocol.ProviderAuthGoogle:
 				if d.googlework.closeAll() {
 					d.busyChanged()
@@ -166,7 +161,7 @@ func (d *Daemon) handleProviderAuthRPC(ctx context.Context, client *wsClient, sm
 		err := decode(&req)
 		var resp protocol.ProviderAuthStartResponse
 		if err == nil {
-			resp, err = d.providerAuth.Start(req)
+			resp, err = d.providerAuth.Start(ctx, req)
 		}
 		d.sendSessionReply(client, protocol.MsgProviderAuthStartResp, sm.RequestID, resp, err)
 		if err == nil {

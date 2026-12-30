@@ -28,11 +28,10 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Default OAuth public client IDs can be supplied at build time with -ldflags -X
-// or overridden in DaemonConfig.ProviderOAuth or environment variables.
+// Default OAuth public client IDs. They are no secrets and belong here once Kaji's apps are registered;
+// DaemonConfig.ProviderOAuth and environment variables override them. GitHub's is githubauth.DefaultClientID.
 var (
 	DefaultCloudflareClientID = ""
-	DefaultGitHubClientID     = ""
 	DefaultGoogleClientID     = ""
 	DefaultLinearClientID     = ""
 )
@@ -52,6 +51,7 @@ var (
 	ErrInvalidState    = errors.New("sign-in session expired or did not match; start connecting again")
 	ErrInvalidToken    = errors.New("the token was not accepted by the provider")
 	ErrInvalidProxy    = errors.New("invalid provider proxy request")
+	ErrNoDeviceCode    = errors.New("this version of the Kaji app cannot show the code that GitHub asks for: update the app, or sign in to GitHub from Add project")
 )
 
 // Store persists encrypted JSON blobs in the daemon's internal secret store.
@@ -69,9 +69,19 @@ type ProviderEndpoints struct {
 	UserInfoURL string
 }
 
+// DeviceSignIn signs in to GitHub with a device code and keeps the token itself. GitHub's web flow is no
+// alternative: it refuses to exchange a code without the app's secret, also with PKCE, and a released app has none.
+type DeviceSignIn interface {
+	StartWith(ctx context.Context, clientID string) (protocol.GitHubDeviceCode, error)
+	Cancel() bool
+	Status() (protocol.GitHubStatus, error)
+}
+
 // Options configures the daemon's provider OAuth service.
 type Options struct {
 	Store Store
+	// GitHub is the daemon's one GitHub sign-in. Whoever makes it calls GitHubChanged when it changes.
+	GitHub DeviceSignIn
 	// Mask registers stored secrets with the daemon's log/output redactor.
 	Mask func(name, value string)
 	// ClientID returns the configured non-secret OAuth client ID for provider.
@@ -80,7 +90,7 @@ type Options struct {
 	ClientSecret func(provider string) string
 	// SaveClientID persists a non-secret client ID supplied during Start when none was configured yet.
 	SaveClientID func(provider, clientID string) error
-	// ExternalStatus optionally reports an existing legacy daemon connection (for example githubauth or googlework).
+	// ExternalStatus optionally reports an existing legacy daemon connection (for example googlework).
 	ExternalStatus func(provider string) (connected bool, account string, method string)
 	// OnDisconnect optionally clears legacy daemon credentials when the user disconnects a provider.
 	OnDisconnect func(provider string) error
@@ -123,13 +133,8 @@ var providerDefs = map[string]providerDef{
 	protocol.ProviderAuthGitHub: {
 		ID:           protocol.ProviderAuthGitHub,
 		Name:         "GitHub",
-		AuthURL:      "https://github.com/login/oauth/authorize",
-		TokenURL:     "https://github.com/login/oauth/access_token",
 		APIURL:       "https://api.github.com",
-		Scopes:       []string{"repo", "read:user"},
 		TokenHelpURL: "https://github.com/settings/tokens",
-		EnvClientID:  "KAJI_GITHUB_CLIENT_ID",
-		DefaultCID:   &DefaultGitHubClientID,
 	},
 	protocol.ProviderAuthGoogle: {
 		ID:           protocol.ProviderAuthGoogle,
@@ -367,6 +372,17 @@ func (s *Service) Status(provider string) (protocol.ProviderAuthStatus, error) {
 	st.Error = s.lastErr[def.ID]
 	s.mu.Unlock()
 
+	var github protocol.GitHubStatus
+	if def.ID == protocol.ProviderAuthGitHub && s.opts.GitHub != nil {
+		if github, err = s.opts.GitHub.Status(); err != nil {
+			return protocol.ProviderAuthStatus{}, err
+		}
+		st.Pending, st.Device = github.Pending != nil, github.Pending
+		if st.Error == "" {
+			st.Error = github.Error
+		}
+	}
+
 	cred, ok, err := s.load(def.ID)
 	if err != nil {
 		return protocol.ProviderAuthStatus{}, err
@@ -378,7 +394,15 @@ func (s *Service) Status(provider string) (protocol.ProviderAuthStatus, error) {
 		st.HasRefresh = cred.RefreshToken != ""
 		st.ExpiresAt = cred.ExpiresAt
 		st.ConnectedAt = cred.ConnectedAt
-		st.Error = ""
+		// Why signing in again to a connected GitHub did not finish still counts.
+		st.Error = github.Error
+		return st, nil
+	}
+	if github.Connected {
+		st.Connected, st.Method, st.Error = true, protocol.ProviderAuthMethodOAuth, github.Error
+		if github.Login != "" {
+			st.Account = "@" + github.Login
+		}
 		return st, nil
 	}
 	if s.opts.ExternalStatus != nil {
@@ -392,11 +416,14 @@ func (s *Service) Status(provider string) (protocol.ProviderAuthStatus, error) {
 	return st, nil
 }
 
-// Start begins a system-browser OAuth 2.0 + PKCE authorization flow and returns the authorize URL.
-func (s *Service) Start(req protocol.ProviderAuthStartRequest) (protocol.ProviderAuthStartResponse, error) {
+// Start begins a system-browser OAuth 2.0 + PKCE authorization flow and returns the authorize URL, or for GitHub the code to enter there.
+func (s *Service) Start(ctx context.Context, req protocol.ProviderAuthStartRequest) (protocol.ProviderAuthStartResponse, error) {
 	def, err := s.defFor(req.Provider)
 	if err != nil {
 		return protocol.ProviderAuthStartResponse{}, err
+	}
+	if def.ID == protocol.ProviderAuthGitHub {
+		return s.startGitHub(ctx, def, req)
 	}
 	redirectURI, err := protocol.ValidateProviderAuthRedirectURI(req.RedirectURI)
 	if err != nil {
@@ -470,8 +497,51 @@ func (s *Service) Start(req protocol.ProviderAuthStartRequest) (protocol.Provide
 	}, nil
 }
 
+func (s *Service) startGitHub(ctx context.Context, def providerDef, req protocol.ProviderAuthStartRequest) (protocol.ProviderAuthStartResponse, error) {
+	if s.opts.GitHub == nil {
+		return protocol.ProviderAuthStartResponse{}, errors.New("GitHub sign-in is unavailable")
+	}
+	if !req.ShowsDeviceCode {
+		return protocol.ProviderAuthStartResponse{}, ErrNoDeviceCode
+	}
+	cid := s.resolveClientID(def, req.ClientID)
+	if cid == "" {
+		return protocol.ProviderAuthStartResponse{}, fmt.Errorf("%w: %s", ErrNoClientID, def.Name)
+	}
+	s.setError(def.ID, "")
+	code, err := s.opts.GitHub.StartWith(ctx, cid)
+	if err != nil {
+		return protocol.ProviderAuthStartResponse{}, err
+	}
+	// Kept only now that GitHub took it: a mistyped one would hide the field to correct it.
+	if strings.TrimSpace(req.ClientID) != "" && s.opts.SaveClientID != nil {
+		if err := s.opts.SaveClientID(def.ID, cid); err != nil {
+			s.opts.Log.Warn("failed to save OAuth client ID", "provider", def.ID, "err", err)
+		}
+	}
+	return protocol.ProviderAuthStartResponse{Provider: def.ID, AuthorizeURL: code.VerificationURL, ExpiresAt: code.ExpiresAt, Device: &code}, nil
+}
+
+// GitHubChanged tells the clients that Options.GitHub changed. A sign-in that has just succeeded takes the place of a pasted token.
+func (s *Service) GitHubChanged(signedIn bool) {
+	if signedIn && s.opts.Store != nil {
+		if err := s.opts.Store.Delete(secretKeyPrefix + protocol.ProviderAuthGitHub); err != nil {
+			s.opts.Log.Warn("the pasted GitHub token was not removed", "err", err)
+		}
+	}
+	st, err := s.Status(protocol.ProviderAuthGitHub)
+	if err != nil {
+		s.opts.Log.Warn("the GitHub sign-in cannot be read", "err", err)
+		return
+	}
+	s.notifyChanged(st)
+}
+
 // Cancel aborts a pending browser OAuth flow for provider (or all providers when empty).
 func (s *Service) Cancel(provider string) {
+	if id := strings.TrimSpace(strings.ToLower(provider)); s.opts.GitHub != nil && (id == "" || id == protocol.ProviderAuthGitHub) {
+		s.opts.GitHub.Cancel()
+	}
 	var changed []string
 	s.mu.Lock()
 	if strings.TrimSpace(provider) == "" {

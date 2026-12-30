@@ -53,3 +53,31 @@ func TestComputersListsTheFleetOnce(t *testing.T) {
 	})
 	app.Settle()
 }
+
+// A saved computer gets the name it has in its fleet once it answers, and keeps one that the user gave it.
+func TestAComputerIsNamedAsInItsFleet(t *testing.T) {
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
+		return core.View{}
+	})
+	app.Post(func() {
+		s.Hosts.Set([]HostEntry{
+			{ID: "address", Name: "100.64.0.7", URL: "ws://100.64.0.7:6767/ws"},
+			{ID: "container", Name: "842f574b78da", URL: "ws://100.64.0.8:6767/ws"},
+			{ID: "system", Name: "Mac", URL: "ws://100.64.0.9:6767/ws"},
+			{ID: "given", Name: "Study", URL: "ws://100.64.0.10:6767/ws"},
+		})
+		for _, h := range s.Hosts.GetUntracked() {
+			s.nameHost(h, protocol.ServerInfoPayload{Name: "mac-studio", Hostname: "Mac"})
+		}
+		var got []string
+		for _, h := range s.Hosts.GetUntracked() {
+			got = append(got, h.Name)
+		}
+		if want := []string{"mac-studio", "mac-studio", "mac-studio", "Study"}; !slices.Equal(got, want) {
+			t.Errorf("the computers are called %q, not %q", got, want)
+		}
+	})
+	app.Settle()
+}

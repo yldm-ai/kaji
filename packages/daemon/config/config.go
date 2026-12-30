@@ -100,6 +100,9 @@ func ResolveHomeDir(override string) (string, error) {
 	return filepath.Join(home, ".kaji"), nil
 }
 
+// goos is the operating system whose defaults a config gets. Tests change it.
+var goos = runtime.GOOS
+
 // DefaultConfig returns the initial host settings.
 func DefaultConfig() protocol.DaemonConfig {
 	return protocol.DaemonConfig{
@@ -125,7 +128,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		AutoUpdate:           protocol.AutoUpdateConfig{Enabled: true},
 		GC:                   protocol.DefaultGCConfig(),
 		AutoArchiveMerge:     true,
-		RemoteDesktop:        protocol.RemoteDesktopByDefault(runtime.GOOS),
+		RemoteDesktop:        protocol.RemoteDesktopByDefault(goos),
 		Schedules: protocol.SchedulesConfig{
 			MaxConcurrentRuns: protocol.DefaultScheduleMaxConcurrentRuns,
 			StallMinutes:      protocol.DefaultScheduleStallMinutes,
@@ -410,7 +413,7 @@ func (m *Manager) loadOrInitConfig() error {
 	if errors.Is(err, os.ErrNotExist) {
 		m.config.KajiToolGroupsVersion = protocol.KajiToolGroupsLayoutVersion
 		protocol.MigrateMergedCleanup(&m.config)
-		protocol.MigrateRemoteDesktop(&m.config, runtime.GOOS)
+		protocol.MigrateRemoteDesktop(&m.config, goos)
 		return m.saveConfigLocked(m.config)
 	}
 	if err != nil {
@@ -470,7 +473,7 @@ func (m *Manager) loadOrInitConfig() error {
 	m.agentRef = ref
 	m.configSig = statFile(path)
 	m.renamed = renamed
-	groups, merged, desktop := protocol.MigrateKajiToolGroups(&cfg), protocol.MigrateMergedCleanup(&cfg), protocol.MigrateRemoteDesktop(&cfg, runtime.GOOS)
+	groups, merged, desktop := protocol.MigrateKajiToolGroups(&cfg), protocol.MigrateMergedCleanup(&cfg), protocol.MigrateRemoteDesktop(&cfg, goos)
 	if (groups || merged || desktop || ref == "" && (len(cfg.Providers) != 0 || len(cfg.CustomACP) != 0)) && !renamed {
 		if err := m.saveConfigLocked(cfg); err != nil {
 			return fmt.Errorf("migrate %s: %w", path, err)

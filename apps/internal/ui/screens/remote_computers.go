@@ -1,6 +1,8 @@
 package screens
 
 import (
+	"strings"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -125,7 +127,7 @@ func remoteComputerRow(cx *core.Scope, c func() state.RemoteComputer, press func
 	}
 }
 
-// remoteConnectable are the computers whose screens can be asked for.
+// remoteConnectable are the computers in reach.
 func remoteConnectable(cx *core.Scope, app *state.AppState) func() []state.RemoteComputer {
 	return core.NewMemoFunc(cx, func() []state.RemoteComputer {
 		var out []state.RemoteComputer
@@ -138,20 +140,20 @@ func remoteConnectable(cx *core.Scope, app *state.AppState) func() []state.Remot
 	}, nil).Get
 }
 
-// remoteComputersRest says how many computers the list leaves out, so that nobody looks for one in vain.
+// remoteComputersRest names the computers that are out of reach, apart from the others, so that nobody looks for one in vain.
 func remoteComputersRest(cx *core.Scope, app *state.AppState, color func() core.Color) core.Node {
-	rest := func() int {
-		n := 0
+	offline := func() string {
+		var names []string
 		for _, c := range app.RemoteDesktop.Computers.List() {
 			if !c.Connectable() {
-				n++
+				names = append(names, hostview.Name(c.Host))
 			}
 		}
-		return n
+		return strings.Join(names, ", ")
 	}
-	return core.Show{When: func() bool { return rest() > 0 }, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool { return offline() != "" }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "remote-computers-rest", Style: core.Style{Padding: core.Symmetric(8, 16)}, Children: []core.Node{
-			theme.Textf(func() string { return locales.RemoteComputersMore(cx, rest()) }, 12, ui.Regular, color),
+			theme.Textf(func() string { return locales.RemoteComputersOffline(cx, offline()) }, 12, ui.Regular, color),
 		}}
 	}}
 }
@@ -166,8 +168,13 @@ func remoteComputerWords(cx *core.Scope, c state.RemoteComputer) string {
 		words = locales.RemoteComputerReady(cx)
 	case state.RemoteComputerOff:
 		words = locales.RemoteComputerOff(cx)
+		if c.Simulators {
+			words = locales.RemoteDesktopSimulators(cx) + " · " + words
+		}
 	case state.RemoteComputerSimulators:
 		words = locales.RemoteDesktopSimulators(cx)
+	case state.RemoteComputerNoScreen:
+		words = locales.RemoteComputerNoScreen(cx)
 	case state.RemoteComputerNeedsGrant:
 		words = locales.RemoteComputerNeedsGrant(cx)
 	default:

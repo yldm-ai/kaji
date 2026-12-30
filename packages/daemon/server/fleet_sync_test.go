@@ -162,6 +162,23 @@ func TestAddingAHostOnceMeshesTheFleet(t *testing.T) {
 }
 
 // Hosts that were added before daemons shared them spread too, which is how an existing fleet gets its mesh.
+// A phone that pairs with a computer calls it what its fleet does, not what its system does.
+func TestAComputerSaysItsNameInTheFleet(t *testing.T) {
+	d := startFleet(t, 2)
+	if name := d[1].cl.ServerInfo().Name; name != "" {
+		t.Fatalf("a computer in no fleet is called %q", name)
+	}
+	d[0].add(t, "mac-studio", d[1])
+	wantMesh(t, d...)
+	waitFor(t, 20*time.Second, "the name in the fleet", func() bool { return d[1].fleetName() == "mac-studio" })
+	if name := dialTestClient(t, t.Context(), client.Options{URL: d[1].WSURL()}, client.EventHandlers{}).ServerInfo().Name; name != "mac-studio" {
+		t.Errorf("the connection says %q", name)
+	}
+	if name := d[1].pairingOffer().Hostname; name != "mac-studio" {
+		t.Errorf("the pairing says %q", name)
+	}
+}
+
 func TestFleetOfAnEarlierVersionMeshes(t *testing.T) {
 	b, c := newFleetDaemon(t).start(t), newFleetDaemon(t).start(t)
 	a := newFleetDaemon(t)

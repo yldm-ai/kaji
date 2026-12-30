@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/githubauth/githubtest"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/daemon/system/providerauth"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -96,9 +97,7 @@ func TestDaemonProviderOAuthFlowAndProxy(t *testing.T) {
 					APIURL:   srv.URL + "/cf/api",
 				},
 				protocol.ProviderAuthGitHub: {
-					AuthURL:  srv.URL + "/gh/auth",
-					TokenURL: srv.URL + "/gh/token",
-					APIURL:   srv.URL + "/gh",
+					APIURL: srv.URL + "/gh",
 				},
 			},
 		},
@@ -229,5 +228,60 @@ func TestDaemonProviderOAuthFlowAndProxy(t *testing.T) {
 		Path:     "accounts",
 	}); err == nil {
 		t.Fatal("expected Cloudflare proxy to fail after disconnect")
+	}
+}
+
+// Connected accounts and Add project share one GitHub sign-in, and a client ID that GitHub refuses is not kept.
+func TestConnectedAccountsSignInToGitHub(t *testing.T) {
+	gh := githubtest.New(t)
+	gh.AddRepo("acme/shop", "The web store")
+	d, err := server.Start(server.Options{
+		HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0",
+		GitHub: &server.GitHubOptions{WebURL: gh.URL, APIURL: gh.APIURL()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	changed := make(chan protocol.ProviderAuthStatus, 16)
+	cl := client.New(client.Options{URL: d.WSURL(), ClientID: "github-accounts-test"}, client.EventHandlers{
+		OnProviderAuthChanged: func(ev protocol.ProviderAuthChangedEvent) { changed <- ev.Status },
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	req := protocol.ProviderAuthStartRequest{Provider: protocol.ProviderAuthGitHub, ClientID: "mistyped", ShowsDeviceCode: true}
+	if _, err := cl.ProviderAuthStart(ctx, req); err == nil || !strings.Contains(err.Error(), "device flow is enabled") {
+		t.Fatalf("with a wrong client ID: %v", err)
+	}
+	if st, err := cl.GitHubStatus(ctx); err != nil || st.ClientID != "" {
+		t.Fatalf("the wrong client ID was kept: %+v, %v", st, err)
+	}
+	req.ClientID = githubtest.ClientID
+	start, err := cl.ProviderAuthStart(ctx, req)
+	if err != nil || start.Device == nil || start.Device.UserCode != githubtest.UserCode {
+		t.Fatalf("start: %+v, %v", start, err)
+	}
+	gh.Approve()
+	for st := (protocol.ProviderAuthStatus{}); !st.Connected; {
+		select {
+		case st = <-changed:
+			if strings.Contains(st.Error, githubtest.Token) {
+				t.Fatal("an event carries the token")
+			}
+		case <-ctx.Done():
+			t.Fatal("the end of the sign-in was not reported")
+		}
+	}
+	st, err := cl.GitHubStatus(ctx)
+	if err != nil || !st.Connected || st.Login != githubtest.Login || st.ClientID != githubtest.ClientID {
+		t.Fatalf("Add project: %+v, %v", st, err)
+	}
+	if repos, err := cl.GitHubRepos(ctx, protocol.GitHubRepoListRequest{}); err != nil || repos.Total != 1 {
+		t.Fatalf("repositories: %+v, %v", repos, err)
 	}
 }

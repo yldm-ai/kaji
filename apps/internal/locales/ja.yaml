@@ -7910,9 +7910,11 @@ remoteDesktopDotBy:
 remoteComputersChoose:
   message: "コンピュータを選択"
 remoteComputersNone:
-  message: "今、画面を表示できるコンピュータはありません"
-remoteComputersMore:
-  message: "ほか {count} 台はオフラインか画面がありません"
+  message: "今、オンラインのコンピュータはありません"
+remoteComputersOffline:
+  message: "オフライン: {names}"
+remoteComputerNoScreen:
+  message: "オンライン（画面もシミュレータもありません）"
 remoteComputerReady:
   message: "操作できます"
 remoteComputerChecking:
@@ -11360,6 +11362,8 @@ providerAuthSignInTitle:
   message: "{name} にサインイン"
 providerAuthSignInBody:
   message: "ブラウザで {name} を開いて Kaji を承認してください。完了すると自動的に戻り、コンピュータが安全に保存します。"
+providerAuthCodeBody:
+  message: "{name} のページで短いコードの入力が求められます。Kaji がコードを表示してコピーします。サインイン情報はコンピュータが安全に保存します。"
 providerAuthConnectButton:
   message: "{name} で接続"
 providerAuthOpenAgain:

@@ -842,7 +842,7 @@ var Parameters = map[string][]string{
 	"RemoteDesktopClipboardSkipped":     {"size", "limit"},
 	"RemoteDesktopScreenLabel":          {"name"},
 	"RemoteDesktopDotBy":                {"name"},
-	"RemoteComputersMore":               {"count"},
+	"RemoteComputersOffline":            {"names"},
 	"RemoteComputerAway":                {"host"},
 	"RemoteDesktopBeingControlledBy":    {"name"},
 	"ComputerAppUse":                    {"app"},
@@ -1045,6 +1045,7 @@ var Parameters = map[string][]string{
 	"PhUsageUnread":                     {"computers"},
 	"ProviderAuthSignInTitle":           {"name"},
 	"ProviderAuthSignInBody":            {"name"},
+	"ProviderAuthCodeBody":              {"name"},
 	"ProviderAuthConnectButton":         {"name"},
 	"ProviderAuthAdvancedBody":          {"name"},
 	"ProviderAuthClientIdHint":          {"name"},
@@ -1726,7 +1727,7 @@ type Translation struct {
 	RemoteDesktopClipboardSkipped     func(size string, limit string) string
 	RemoteDesktopScreenLabel          func(name string) string
 	RemoteDesktopDotBy                func(name string) string
-	RemoteComputersMore               func(count int) string
+	RemoteComputersOffline            func(names string) string
 	RemoteComputerAway                func(host string) string
 	RemoteDesktopBeingControlledBy    func(name string) string
 	ComputerAppUse                    func(app string) string
@@ -1929,6 +1930,7 @@ type Translation struct {
 	PhUsageUnread                     func(computers string) string
 	ProviderAuthSignInTitle           func(name string) string
 	ProviderAuthSignInBody            func(name string) string
+	ProviderAuthCodeBody              func(name string) string
 	ProviderAuthConnectButton         func(name string) string
 	ProviderAuthAdvancedBody          func(name string) string
 	ProviderAuthClientIdHint          func(name string) string
@@ -5223,6 +5225,7 @@ const (
 	textRemoteDesktopDot
 	textRemoteComputersChoose
 	textRemoteComputersNone
+	textRemoteComputerNoScreen
 	textRemoteComputerReady
 	textRemoteComputerChecking
 	textRemoteComputerOff
@@ -10070,6 +10073,7 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopDot",
 	"remoteComputersChoose",
 	"remoteComputersNone",
+	"remoteComputerNoScreen",
 	"remoteComputerReady",
 	"remoteComputerChecking",
 	"remoteComputerOff",
@@ -14914,7 +14918,8 @@ The computer has not allowed screen recording or control yet
 Type text to send
 Being controlled remotely
 Choose a computer
-None of your computers has a screen to show right now
+None of your computers is online right now
+Online, no screen or simulator
 Ready
 Checking…
 Remote control is off
@@ -19759,7 +19764,8 @@ Web UI の URL をコピー
 送信するテキストを入力
 リモート操作中
 コンピュータを選択
-今、画面を表示できるコンピュータはありません
+今、オンラインのコンピュータはありません
+オンライン（画面もシミュレータもありません）
 操作できます
 確認中…
 リモート操作はオフです
@@ -24604,7 +24610,8 @@ Logcat
 输入要发送的文字
 正在被远程控制
 选择电脑
-现在没有可以显示屏幕的电脑
+现在没有在线的电脑
+在线，没有屏幕或模拟器
 可以控制
 正在检查…
 远程控制已关闭
@@ -26907,7 +26914,7 @@ func init() {
 		i18n.MessageSpec{Key: "remoteDesktopClipboardSkipped", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopScreenLabel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopDotBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "remoteComputersMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "remoteComputersOffline", Params: []i18n.Param{{Name: "names", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteComputerAway", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopBeingControlledBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "computerAppUse", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
@@ -27110,6 +27117,7 @@ func init() {
 		i18n.MessageSpec{Key: "phUsageUnread", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthSignInTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthSignInBody", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerAuthCodeBody", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthConnectButton", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthAdvancedBody", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthClientIdHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -29152,8 +29160,8 @@ func Supply(lang string, t Translation) {
 	if t.RemoteDesktopDotBy != nil {
 		s.RemoteDesktopDotBy = t.RemoteDesktopDotBy
 	}
-	if t.RemoteComputersMore != nil {
-		s.RemoteComputersMore = t.RemoteComputersMore
+	if t.RemoteComputersOffline != nil {
+		s.RemoteComputersOffline = t.RemoteComputersOffline
 	}
 	if t.RemoteComputerAway != nil {
 		s.RemoteComputerAway = t.RemoteComputerAway
@@ -29760,6 +29768,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ProviderAuthSignInBody != nil {
 		s.ProviderAuthSignInBody = t.ProviderAuthSignInBody
+	}
+	if t.ProviderAuthCodeBody != nil {
+		s.ProviderAuthCodeBody = t.ProviderAuthCodeBody
 	}
 	if t.ProviderAuthConnectButton != nil {
 		s.ProviderAuthConnectButton = t.ProviderAuthConnectButton
@@ -87995,66 +88006,66 @@ func RemoteComputersChoose(cx *core.Scope) string { return textFor(cx, textRemot
 // RemoteComputersChoose is the package's RemoteComputersChoose in the language of msgs.
 func (msgs Messages) RemoteComputersChoose() string { return msgs.text(textRemoteComputersChoose) }
 
-// RemoteComputersNone says "None of your computers has a screen to show right now"
+// RemoteComputersNone says "None of your computers is online right now"
 // in the language the app shows under cx.
 func RemoteComputersNone(cx *core.Scope) string { return textFor(cx, textRemoteComputersNone) }
 
 // RemoteComputersNone is the package's RemoteComputersNone in the language of msgs.
 func (msgs Messages) RemoteComputersNone() string { return msgs.text(textRemoteComputersNone) }
 
-// RemoteComputersMore says "{count, plural, one {# more is offline or has no screen} other {# more are offline or have no screen}}"
+// RemoteComputersOffline says "Offline: {names}"
 // in the language the app shows under cx.
-func RemoteComputersMore(cx *core.Scope, count int) string { return For(cx).RemoteComputersMore(count) }
+func RemoteComputersOffline(cx *core.Scope, names string) string {
+	return For(cx).RemoteComputersOffline(names)
+}
 
-// RemoteComputersMore is the package's RemoteComputersMore in the language of msgs.
-func (msgs Messages) RemoteComputersMore(count int) string {
+// RemoteComputersOffline is the package's RemoteComputersOffline in the language of msgs.
+func (msgs Messages) RemoteComputersOffline(names string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteComputersMore(count))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteComputersOffline(names))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteComputersMore", count); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteComputersOffline", names); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].RemoteComputersMore; f != nil {
-					return f(count)
+				if f := (*s)[lang].RemoteComputersOffline; f != nil {
+					return f(names)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteComputersMore", count); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteComputersOffline", names); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].RemoteComputersMore; f != nil {
-					return f(count)
+				if f := (*s)[Source].RemoteComputersOffline; f != nil {
+					return f(names)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			var b strings.Builder
-			switch i18n.Cardinal("en", float64(count)) {
-			case i18n.One:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" more is offline or has no screen")
-			default:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" more are offline or have no screen")
-			}
-			return b.String()
+			return "Offline: " + msgs.arg(names)
 		case "ja":
-			return "ほか " + i18n.FormatNumber("ja", float64(count)) + " 台はオフラインか画面がありません"
+			return "オフライン: " + names
 		case "zh-Hans":
-			return "另有 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 台离线或没有屏幕"
+			return "离线：" + names
 		}
 	}
 }
+
+// RemoteComputerNoScreen says "Online, no screen or simulator"
+// in the language the app shows under cx.
+func RemoteComputerNoScreen(cx *core.Scope) string { return textFor(cx, textRemoteComputerNoScreen) }
+
+// RemoteComputerNoScreen is the package's RemoteComputerNoScreen in the language of msgs.
+func (msgs Messages) RemoteComputerNoScreen() string { return msgs.text(textRemoteComputerNoScreen) }
 
 // RemoteComputerReady says "Ready"
 // in the language the app shows under cx.
@@ -110089,6 +110100,53 @@ func (msgs Messages) ProviderAuthSignInBody(name string) string {
 			return "ブラウザで " + name + " を開いて Kaji を承認してください。完了すると自動的に戻り、コンピュータが安全に保存します。"
 		case "zh-Hans":
 			return "在浏览器中打开 " + name + " 授权 Kaji，完成后会自动返回，并由你的电脑安全保存登录状态。"
+		}
+	}
+}
+
+// ProviderAuthCodeBody says "{name} asks for a short code on its page. Kaji shows it to you and copies it. Your computer stores your sign-in securely."
+// in the language the app shows under cx.
+func ProviderAuthCodeBody(cx *core.Scope, name string) string {
+	return For(cx).ProviderAuthCodeBody(name)
+}
+
+// ProviderAuthCodeBody is the package's ProviderAuthCodeBody in the language of msgs.
+func (msgs Messages) ProviderAuthCodeBody(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderAuthCodeBody(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerAuthCodeBody", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderAuthCodeBody; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerAuthCodeBody", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderAuthCodeBody; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " asks for a short code on its page. Kaji shows it to you and copies it. Your computer stores your sign-in securely."
+		case "ja":
+			return name + " のページで短いコードの入力が求められます。Kaji がコードを表示してコピーします。サインイン情報はコンピュータが安全に保存します。"
+		case "zh-Hans":
+			return name + " 的页面会要求输入一段短代码。Kaji 会显示并复制这段代码，登录状态由你的电脑安全保存。"
 		}
 	}
 }

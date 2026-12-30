@@ -159,6 +159,54 @@ func TestPhoneOAuthConnectAndCollapsedFallback(t *testing.T) {
 	}
 }
 
+var gitHubCode = &protocol.GitHubDeviceCode{UserCode: "KAJI-1234", VerificationURL: "https://github.com/login/device"}
+
+// TestGitHubShowsItsCode has the code of a sign-in on the page before the browser opens, also while an account is connected.
+func TestGitHubShowsItsCode(t *testing.T) {
+	var status *core.Signal[protocol.ProviderAuthStatus]
+	opened, canceled := "", 0
+	signedOut := protocol.ProviderAuthStatus{Provider: protocol.ProviderAuthGitHub, Name: "GitHub", OAuthReady: true}
+	waiting := signedOut
+	waiting.Pending, waiting.Device = true, gitHubCode
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		phoneTheme(cx, false)
+		status = core.NewSignal(cx, signedOut)
+		return ConnectView(cx, ConnectProps{
+			Provider: protocol.ProviderAuthGitHub, Status: status.Get, TestID: "github",
+			OnConnect:   func(string) { status.Set(waiting) },
+			OnCancel:    func() { canceled++ },
+			OnSaveToken: func(string) {},
+			OnOpenLink:  func(url string) { opened = url },
+		})
+	}, nsgotest.Environment(phoneEnv()), nsgotest.Size(390, 844))
+	app.WaitFor("id:github-connect", 2*time.Second)
+	if app.Exists("id:github-token-input") {
+		t.Fatal("the token field is not behind Advanced")
+	}
+	app.Press("id:github-connect")
+	app.WaitFor("id:github-device-code", 2*time.Second)
+	if app.Exists("id:github-waiting") || app.Exists("id:github-connect") || opened != "" {
+		t.Fatalf("the code does not stand alone, opened %q", opened)
+	}
+	app.Press("id:github-device-open")
+	app.Settle()
+	if opened != gitHubCode.VerificationURL {
+		t.Fatalf("opened %q", opened)
+	}
+	app.Press("id:github-cancel")
+	app.Settle()
+	if canceled != 1 {
+		t.Fatalf("canceled %d times", canceled)
+	}
+	connected := signedOut
+	connected.Connected, connected.Account = true, "@mona"
+	app.Post(func() { status.Set(connected) })
+	app.WaitFor("id:github-connected", 2*time.Second)
+	connected.Pending, connected.Device = true, gitHubCode
+	app.Post(func() { status.Set(connected) })
+	app.WaitFor("id:github-device-code", 2*time.Second)
+}
+
 // TestPhoneAccountsListSelection verifies that tapping Cloudflare, GitHub, Google, or Linear
 // in Connected Accounts routes to that provider.
 func TestPhoneAccountsListSelection(t *testing.T) {
@@ -292,6 +340,27 @@ func TestRenderPhoneScreenshots(t *testing.T) {
 		app.WaitFor("id:cloudflare-sign-in-waiting", 2*time.Second)
 		capture(t, app, "phone-05-cloudflare-waiting", false)
 	})
+
+	for _, dark := range []bool{false, true} {
+		name := "phone-09-github-code"
+		if dark {
+			name += "-dark"
+		}
+		t.Run(name, func(t *testing.T) {
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				phoneTheme(cx, dark)
+				return ConnectView(cx, ConnectProps{
+					Provider: protocol.ProviderAuthGitHub, ShowHeader: true, OnBack: func() {},
+					OnConnect: func(string) {}, OnCancel: func() {}, OnSaveToken: func(string) {},
+					Status: func() protocol.ProviderAuthStatus {
+						return protocol.ProviderAuthStatus{Provider: protocol.ProviderAuthGitHub, Name: "GitHub", OAuthReady: true, Pending: true, Device: gitHubCode}
+					},
+					TestID: "github-sign-in",
+				})
+			}, nsgotest.Environment(phoneEnv()), nsgotest.Size(390, 844))
+			capture(t, app, name, dark)
+		})
+	}
 
 	t.Run("github-connected-dark", func(t *testing.T) {
 		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {

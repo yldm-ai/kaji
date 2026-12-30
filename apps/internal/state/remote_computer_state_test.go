@@ -26,8 +26,29 @@ func TestRemoteComputerState(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
-		if listed := (RemoteComputer{State: got}).Connectable(); listed != (c.want != RemoteComputerNoScreen) {
-			t.Errorf("%s: listed %v", c.name, listed)
+		if listed := (RemoteComputer{State: got}).Connectable(); !listed {
+			t.Errorf("%s is in reach and not listed", c.name)
+		}
+	}
+	if (RemoteComputer{State: RemoteComputerOffline}).Connectable() {
+		t.Error("a computer out of reach is offered")
+	}
+}
+
+// A server whose remote control is off still says that simulators are all it has.
+func TestOnlySimulators(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		st   *protocol.RemoteDesktopStatus
+		want bool
+	}{
+		{"no answer", nil, false},
+		{"a Mac with simulators", &protocol.RemoteDesktopStatus{Supported: true, Simulators: true}, false},
+		{"a server with Tinydroid that is off", &protocol.RemoteDesktopStatus{Simulators: true}, true},
+		{"a server", &protocol.RemoteDesktopStatus{Enabled: true}, false},
+	} {
+		if got := onlySimulators(c.st); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 }

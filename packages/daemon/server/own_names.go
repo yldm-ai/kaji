@@ -33,6 +33,19 @@ func (o *ownNames) get() []string {
 	return o.names
 }
 
+// fleetName is what this computer is called in the list of hosts that its fleet shares, "" when it is in none.
+func (d *Daemon) fleetName() string {
+	members, err := d.store.FleetMembersReadOnly()
+	if err != nil {
+		return ""
+	}
+	self := members[d.cfgMgr.ServerID()]
+	if self.Left() {
+		return ""
+	}
+	return strings.TrimSpace(self.Name)
+}
+
 func namesOf(hosts ...string) []string {
 	var out []string
 	for _, host := range hosts {
