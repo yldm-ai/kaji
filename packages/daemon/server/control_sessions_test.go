@@ -77,8 +77,11 @@ func TestControlCenterAsksForAReportedNeedOnce(t *testing.T) {
 	if ev.State != protocol.HookStateRunning || ev.Progress == nil || ev.Progress.Needs[0].Text != "a key" || ev.NeedsInputSince == nil {
 		t.Errorf("event = %+v", ev)
 	}
-	b.host(protocol.HookEvent{Type: protocol.HookSessionState, Session: &protocol.HookSession{ID: "a"}, State: protocol.HookStateNeedsInput, NeedsInputSince: &since, Progress: needs})
-	b.want("the same need once the session stopped")
+	b.host(protocol.HookEvent{Type: protocol.HookSessionState, Session: &protocol.HookSession{ID: "a"}, State: protocol.HookStateNeedsInput, NeedsInputSince: &since, Needs: b.h.sessions["a"].AllNeeds(), Progress: needs})
+	ev = b.want("the same need once the session stopped", "session.question a")[0]
+	if ev.State != protocol.HookStateNeedsInput || ev.NeedsInputSince == nil || !ev.NeedsInputSince.Equal(since) || len(ev.Needs) != 1 || ev.Needs[0].Text != "a key" {
+		t.Errorf("event = %+v", ev)
+	}
 	b.check(since.Add(10 * time.Minute))
 	b.want("after 10 minutes", "session.stuck a")
 	if w := b.c.status(t.Context()).NeedsInput; len(w) != 1 || len(w[0].Needs) != 1 {
