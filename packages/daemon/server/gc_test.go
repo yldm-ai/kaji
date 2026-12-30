@@ -255,6 +255,46 @@ func TestGarbageCollectionOnALowDisk(t *testing.T) {
 	}
 }
 
+// A host that keeps more free than the default is closed for work well above gc.low_disk_gb, so it has to collect there.
+func TestGarbageCollectionFollowsThePlacementReserve(t *testing.T) {
+	b := newGCBench(t)
+	entries := []string{b.cacheEntry(t, 1, 4096, 300), b.cacheEntry(t, 2, 4096, 200)}
+	b.free = 22 << 30
+	low := func() bool { return b.d.gcDiskLow(b.d.gcConfig()) }
+	set := func(key string, v any) {
+		t.Helper()
+		if _, err := b.d.cfgMgr.SetConfigValue(key, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if low() {
+		t.Fatal("22 GB are enough by default")
+	}
+	set("placement.min_free_disk_gb", 25)
+	if !low() {
+		t.Fatal("22 GB of 25 are low")
+	}
+	if rep, err := b.d.collectGarbage(b.ctx, protocol.GCTriggerLowDisk, true); err != nil || len(rep.Items) != 1 || rep.Items[0].Files != len(entries) {
+		t.Fatalf("report = %+v, %v", rep, err)
+	}
+	// It goes on until a host at work is open again.
+	for free, want := range map[uint64]bool{29: true, 30: false} {
+		if b.free = free << 30; low() != want {
+			t.Errorf("%d GB: low = %v", free, !want)
+		}
+	}
+	b.free = 22 << 30
+	set("placement.role", protocol.HostRoleControl)
+	if low() {
+		t.Error("a control computer takes no placed work, so its reserve does not count")
+	}
+	set("placement.role", "")
+	set("gc.low_disk_gb", 0)
+	if low() {
+		t.Error("0 switches the check off")
+	}
+}
+
 func TestGarbageCollectionSettings(t *testing.T) {
 	b := newGCBench(t)
 	if got := b.d.cfgMgr.Config().GC; got != protocol.DefaultGCConfig() {
@@ -637,6 +677,37 @@ func TestCachesAreCappedBetweenBuilds(t *testing.T) {
 	b.configure(t, func(c *protocol.GCConfig) { c.Auto = false })
 	before := cacheBytes(t, b.cache)
 	step(before/block, "switched off")
+}
+
+// A cache that grows again just after a cap is checked must not wait a full minute for enforcement.
+func TestCachesAreRecappedAfterRegrowth(t *testing.T) {
+	const block = 4096
+	b, building := capBench(t, 4*block)
+	now := time.Now()
+	for i := range 6 {
+		path := b.cacheEntry(t, i, block, 3)
+		at := now.Add(-3 * time.Hour)
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var w cacheWatch
+	if err := b.d.capCaches(b.ctx, &w, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := cacheBytes(t, b.cache); got != 4*block {
+		t.Fatalf("initial cap left %d bytes, want %d", got, 4*block)
+	}
+	for i := 6; i < 8; i++ {
+		b.cacheEntry(t, i, block, 0)
+	}
+	building.Store(false)
+	if err := b.d.capCaches(b.ctx, &w, now.Add(gcCapTick)); err != nil {
+		t.Fatal(err)
+	}
+	if got := cacheBytes(t, b.cache); got != 4*block {
+		t.Fatalf("regrowth was not recapped promptly: %d bytes, want %d", got, 4*block)
+	}
 }
 
 // A host that always builds has no pause, and what is older than gc.CacheGrace must not wait for the upkeep.

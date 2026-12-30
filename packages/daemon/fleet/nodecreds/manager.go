@@ -142,6 +142,9 @@ func (m *Manager) Close() {
 	m.mu.Unlock()
 	m.cancel()
 	m.wg.Wait()
+	if m.o.Node != nil {
+		m.o.Node.Close()
+	}
 }
 
 // Wake starts a round soon. It never blocks.

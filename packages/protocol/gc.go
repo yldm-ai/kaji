@@ -28,7 +28,7 @@ type GCConfig struct {
 	Auto bool `yaml:"auto"`
 	// IntervalHours is the time between two scheduled collections of everything. Daemon builds and build caches are looked at more often.
 	IntervalHours int `yaml:"interval_hours"`
-	// LowDiskGB collects at once when a disk that Kaji uses has less free space than this; 0 never does.
+	// LowDiskGB collects at once when a disk that Kaji uses has less free space than this, or than 1.2 times the reserve of placement (PlacementReopenDisk) if that is more; 0 never does.
 	LowDiskGB int `yaml:"low_disk_gb"`
 	// ArchivedWorktreeDays is how long the worktree of an archived workspace stays after the last activity there; 0 keeps all.
 	ArchivedWorktreeDays int `yaml:"archived_worktree_days"`
