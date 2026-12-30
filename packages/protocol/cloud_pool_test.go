@@ -89,10 +89,10 @@ func TestCloudPoolOverrides(t *testing.T) {
 	}
 }
 
-// TestCloudPoolTypesDecide: a usual machine type outside the pool's list does not stop the pool.
+// TestCloudPoolTypesDecide: a usual machine type outside the pool's list does not stop the pool. All that are approved here are small, so it takes the one with the most memory.
 func TestCloudPoolTypesDecide(t *testing.T) {
 	p, _, err := readCloudPool(t, "types: {t3.small: 0.03, m7i.large: 0.13}\n").Resolve(nil)
-	if err != nil || p.Accounts[0].DefaultType != "t3.small" {
+	if err != nil || p.Accounts[0].DefaultType != "m7i.large" {
 		t.Fatalf("accounts = %+v, %v", p.Accounts, err)
 	}
 }
@@ -265,5 +265,51 @@ func TestCloudPoolEmptyListIsAChoice(t *testing.T) {
 	}
 	if len(p.Providers) != 0 {
 		t.Fatalf("pool = %+v", p)
+	}
+}
+
+func TestCloudTypeCores(t *testing.T) {
+	for name, want := range map[string]int{
+		"t3.small": 2, "t3.large": 2, "c7i.xlarge": 4, "c7i.2xlarge": 8, "m7i.metal-24xl": 0,
+		"e2-small": 2, "e2-medium": 2, "e2-standard-2": 2, "n2-highcpu-16": 16, "c4-standard-4-lssd": 4, "n2-custom-6-8192": 6, "e2-custom": 0,
+		"Standard_B2als_v2": 2, "Standard_D4s_v5": 4, "Standard_DC16as_v5": 16,
+	} {
+		if got := CloudTypeCores(name); got != want {
+			t.Errorf("%s: %d cores, want %d", name, got, want)
+		}
+	}
+	for provider, d := range cloudPoolDefaults {
+		if CloudTypeCores(d.machineType) < 4 {
+			t.Errorf("the default type of %s is too small for builds: %s", provider, d.machineType)
+		}
+		if _, ok := d.types[d.machineType]; !ok {
+			t.Errorf("the pool may not create the default type of %s", provider)
+		}
+		for name := range d.types {
+			if CloudTypeCores(name) == 0 {
+				t.Errorf("the cores of %s are unknown", name)
+			}
+		}
+	}
+}
+
+// TestPoolPrefersFourCores: without the default type the pool takes the cheapest approved one that can build, and a small one only when it is chosen or nothing else is approved.
+func TestPoolPrefersFourCores(t *testing.T) {
+	for config, c := range map[string]struct {
+		cloud CloudProviderConfig
+		want  string
+	}{
+		"types: {Standard_B2als_v2: 0.04, Standard_B4als_v2: 0.15, Standard_D8s_v5: 0.4}": {want: "Standard_B4als_v2"},
+		"types: {Standard_B2als_v2: 0.04, Standard_B2ms: 0.09}":                           {want: "Standard_B2ms"},
+		"enabled: true":   {cloud: CloudProviderConfig{AllowedTypes: []string{"Standard_B2s", "Standard_D4as_v5"}}, want: "Standard_D4as_v5"},
+		"provider: azure": {cloud: CloudProviderConfig{InstanceType: "Standard_B2ms"}, want: "Standard_B2ms"},
+	} {
+		p, _, err := readCloudPool(t, config).Resolve(map[string]CloudProviderConfig{"azure": c.cloud})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a, ok := p.Account("azure"); !ok || a.DefaultType != c.want {
+			t.Errorf("%s: %+v, want %s", config, a, c.want)
+		}
 	}
 }

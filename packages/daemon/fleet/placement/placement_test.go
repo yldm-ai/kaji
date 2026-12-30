@@ -32,10 +32,13 @@ func TestCapsDefaultToTheMachine(t *testing.T) {
 		cores  int
 		memory uint64
 		want   int
-	}{{8, 32 << 30, 8}, {16, 8 << 30, 4}, {4, 1 << 30, 1}, {0, 0, 1}, {6, 0, 6}} {
+	}{{8, 32 << 30, 8}, {16, 8 << 30, 4}, {4, 16 << 30, 4}, {4, 1 << 30, 1}, {2, 8 << 30, 1}, {1, 0, 1}, {0, 0, 1}, {6, 0, 6}} {
 		if got := (protocol.PlacementConfig{}).Effective(tc.cores, tc.memory); got.MaxSessions != tc.want || got.MaxCPUPercent != 80 || got.MaxMemoryPercent != 85 || got.MinFreeDiskGB != 10 {
 			t.Errorf("%d cores, %d bytes: %+v, want %d sessions", tc.cores, tc.memory, got, tc.want)
 		}
+	}
+	if got := (protocol.PlacementConfig{MaxSessions: 2}).Effective(2, 8<<30); got.MaxSessions != 2 {
+		t.Errorf("configured for two sessions: %+v", got)
 	}
 }
 
@@ -316,12 +319,16 @@ func TestCompareBreaksTies(t *testing.T) {
 	load := func(score float64, slots *int, running int) *protocol.HostLoad {
 		return &protocol.HostLoad{Score: score, Slots: slots, Running: running}
 	}
+	cores := func(n int, l *protocol.HostLoad) *protocol.HostLoad { l.Cores = n; return l }
 	for _, tc := range []struct {
 		name string
 		a, b *protocol.HostLoad
 		by   Advantage
 	}{
 		{"room before a lower load", load(.7, new(6), 5), load(.65, new(0), 0), AdvantageRoom},
+		{"four cores before two that are idle", cores(4, load(.6, new(1), 1)), cores(2, load(0, new(1), 0)), AdvantageCores},
+		{"two cores with room before four without", cores(2, load(.1, new(1), 0)), cores(4, load(.6, new(0), 3)), AdvantageRoom},
+		{"unknown cores are not small", load(.2, new(1), 0), cores(4, load(.6, new(1), 0)), AdvantageLoad},
 		{"load before slots", load(.2, new(3), 1), load(.6, new(9), 0), AdvantageLoad},
 		{"slots within a percent", load(.204, new(8), 1), load(.201, new(3), 0), AdvantageSlots},
 		{"sessions", load(.2, new(3), 0), load(.2, new(3), 1), AdvantageSessions},

@@ -109,15 +109,15 @@ var catalog = []catalogEntry{
 		{Name: "clientSecret", Label: "Client secret", Env: "AZURE_CLIENT_SECRET"},
 		{Name: "subscriptionId", Label: "Subscription ID", Env: "AZURE_SUBSCRIPTION_ID"},
 	}}},
-	{open: newAliyun, CloudProvider: protocol.CloudProvider{ID: "aliyun", Name: "Alibaba Cloud", Region: "cn-hangzhou", InstanceType: "ecs.g7.large", Requires: []string{"subnet", "securityGroup"}, Fields: []protocol.CloudCredentialField{
+	{open: newAliyun, CloudProvider: protocol.CloudProvider{ID: "aliyun", Name: "Alibaba Cloud", Region: "cn-hangzhou", InstanceType: "ecs.g7.xlarge", Requires: []string{"subnet", "securityGroup"}, Fields: []protocol.CloudCredentialField{
 		{Name: "accessKeyId", Label: "AccessKey ID", Env: "ALIBABA_CLOUD_ACCESS_KEY_ID"},
 		{Name: "accessKeySecret", Label: "AccessKey secret", Env: "ALIBABA_CLOUD_ACCESS_KEY_SECRET"},
 	}}},
-	{open: newTencent, CloudProvider: protocol.CloudProvider{ID: "tencent", Name: "Tencent Cloud", Region: "ap-guangzhou", InstanceType: "S5.MEDIUM8", Requires: []string{"securityGroup"}, Fields: []protocol.CloudCredentialField{
+	{open: newTencent, CloudProvider: protocol.CloudProvider{ID: "tencent", Name: "Tencent Cloud", Region: "ap-guangzhou", InstanceType: "S5.LARGE16", Requires: []string{"securityGroup"}, Fields: []protocol.CloudCredentialField{
 		{Name: "secretId", Label: "SecretId", Env: "TENCENTCLOUD_SECRET_ID"},
 		{Name: "secretKey", Label: "SecretKey", Env: "TENCENTCLOUD_SECRET_KEY"},
 	}}},
-	{open: newVolcengine, CloudProvider: protocol.CloudProvider{ID: "volcengine", Name: "Volcengine", Region: "cn-beijing", InstanceType: "ecs.g3i.large", Requires: []string{"subnet", "securityGroup"}, Fields: []protocol.CloudCredentialField{
+	{open: newVolcengine, CloudProvider: protocol.CloudProvider{ID: "volcengine", Name: "Volcengine", Region: "cn-beijing", InstanceType: "ecs.g3i.xlarge", Requires: []string{"subnet", "securityGroup"}, Fields: []protocol.CloudCredentialField{
 		{Name: "accessKeyId", Label: "Access key ID", Env: "VOLCENGINE_ACCESS_KEY"},
 		{Name: "secretAccessKey", Label: "Secret access key", Env: "VOLCENGINE_SECRET_KEY"},
 	}}},

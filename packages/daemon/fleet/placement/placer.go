@@ -250,6 +250,7 @@ type Advantage string
 
 const (
 	AdvantageRoom     Advantage = "room"     // it has a free slot and the other has none
+	AdvantageCores    Advantage = "cores"    // it has the cores for builds and the other is small
 	AdvantageLoad     Advantage = "load"     // it uses less of its limits
 	AdvantageSlots    Advantage = "slots"    // as loaded, with more free slots
 	AdvantageSessions Advantage = "sessions" // as loaded and as roomy, with fewer sessions
@@ -264,6 +265,12 @@ func Compare(a, b *protocol.HostLoad) (order int, by Advantage) {
 		}
 		return 1, AdvantageRoom
 	}
+	if small(a) != small(b) {
+		if small(b) {
+			return -1, AdvantageCores
+		}
+		return 1, AdvantageCores
+	}
 	if c := cmp.Compare(math.Round(100*a.Score), math.Round(100*b.Score)); c != 0 {
 		return c, AdvantageLoad
 	}
@@ -275,6 +282,9 @@ func Compare(a, b *protocol.HostLoad) (order int, by Advantage) {
 	}
 	return 0, AdvantageNone
 }
+
+// small reports a host that builds take too long on, so that it gets what the larger ones have no room for. Without a count of cores nothing is known against it.
+func small(l *protocol.HostLoad) bool { return l.Cores > 0 && l.Cores <= protocol.SmallHostCores }
 
 // slots is the number of free slots. A daemon that predates them and accepts work counts as having one, since nothing more is known.
 func slots(l *protocol.HostLoad) int {

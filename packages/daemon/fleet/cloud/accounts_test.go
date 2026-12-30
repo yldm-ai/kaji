@@ -138,7 +138,7 @@ func poolOf(t *testing.T, fn func(t *testing.T, w *world, m *Manager)) {
 	bubble(t, func(t *testing.T, w *world, m *Manager) {
 		w.set(func() {
 			w.config = twoGCP(30, 30)
-			w.pool = protocol.CloudPoolConfig{Enabled: true, Accounts: []string{"gcp/work", "gcp/private", "aws"}, SessionsPerNode: new(1), Types: map[string]float64{protocol.DefaultAWSInstanceType: 0.25, "e2-standard-2": 0.25}}
+			w.pool = protocol.CloudPoolConfig{Enabled: true, Accounts: []string{"gcp/work", "gcp/private", "aws"}, SessionsPerNode: new(1), Types: map[string]float64{protocol.DefaultAWSInstanceType: 0.25, protocol.DefaultGCPInstanceType: 0.25}}
 		})
 		for _, ref := range []string{"gcp/work", "gcp/private", "aws"} {
 			if err := loginAt(t, m, ref); err != nil {
@@ -225,12 +225,12 @@ func TestPoolSpreadsOverAccounts(t *testing.T) {
 			t.Fatalf("nodes in %q", got)
 		}
 		for _, n := range nodesOf(t, m) {
-			if want := map[string]string{"gcp": "e2-standard-2", "aws": protocol.DefaultAWSInstanceType}[n.Spec.Provider]; n.Spec.InstanceType != want || n.Spec.Account == "work" && n.Spec.Region != "europe-west4" {
+			if want := map[string]string{"gcp": protocol.DefaultGCPInstanceType, "aws": protocol.DefaultAWSInstanceType}[n.Spec.Provider]; n.Spec.InstanceType != want || n.Spec.Account == "work" && n.Spec.Region != "europe-west4" {
 				t.Errorf("node = %+v", n.Spec)
 			}
 		}
 		// Without a provider the pool chooses, among the accounts that have the machine type. The node in gcp/work is the older one and has cost more.
-		for machineType, want := range map[string]string{protocol.DefaultAWSInstanceType: "aws", "e2-standard-2": "gcp/private"} {
+		for machineType, want := range map[string]string{protocol.DefaultAWSInstanceType: "aws", protocol.DefaultGCPInstanceType: "gcp/private"} {
 			q, err := m.Quote(t.Context(), protocol.CloudQuoteRequest{Spec: protocol.CloudNodeSpec{InstanceType: machineType}})
 			if err != nil || !q.Covered || q.Spec.AccountRef() != want {
 				t.Errorf("%s: %+v, %v", machineType, q, err)

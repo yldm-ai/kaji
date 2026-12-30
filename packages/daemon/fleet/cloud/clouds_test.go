@@ -185,7 +185,7 @@ func cloudCases(t *testing.T) []cloudCase {
 		{
 			provider: "gcp", credentials: map[string]string{"serviceAccount": gcpKey(t)},
 			arch: amd64, image: "projects/ubuntu-os-cloud/global/images/family/ubuntu-2404-lts-amd64", zone: "us-central1-a", zones: "us-central1-b", spec: protocol.CloudNodeSpec{Region: "us-central1"},
-			price: protocol.CloudPrice{Known: true, Hourly: 0.09, Currency: "USD"}, deleted: "kaji-node-" + testNode,
+			price: protocol.CloudPrice{Known: true, Hourly: 0.18, Currency: "USD"}, deleted: "kaji-node-" + testNode,
 			fake: func(f *fakeCloud) func(string, *http.Request, string) (int, string) {
 				sku := func(description, unit, usage string, nanos int) obj {
 					return obj{"description": description, "category": obj{"usageType": usage}, "serviceRegions": []string{"us-central1"}, "pricingInfo": []obj{
@@ -197,7 +197,7 @@ func cloudCases(t *testing.T) []cloudCase {
 					case r.URL.Host == "oauth2.googleapis.com":
 						return 200, `{"access_token":"t","token_type":"Bearer","expires_in":3600}`
 					case strings.HasSuffix(action, "/aggregated/machineTypes"):
-						machine := obj{"machineTypes": []obj{{"name": "e2-standard-2", "guestCpus": 2, "memoryMb": 8192}}}
+						machine := obj{"machineTypes": []obj{{"name": "e2-standard-4", "guestCpus": 4, "memoryMb": 16384}}}
 						return 200, jsonOf(obj{"items": obj{"zones/us-central1-b": machine, "zones/us-central1-a": machine, "zones/us-central10-a": machine, "zones/europe-west1-b": machine}})
 					case strings.HasSuffix(action, "/skus"):
 						return 200, jsonOf(obj{"skus": []obj{
@@ -228,7 +228,7 @@ func cloudCases(t *testing.T) []cloudCase {
 		},
 		{
 			provider: "azure", credentials: map[string]string{"tenantId": "11111111-1111-1111-1111-111111111111", "clientId": "c", "clientSecret": "s", "subscriptionId": "sub"},
-			arch: amd64, image: "server", price: protocol.CloudPrice{Known: true, Hourly: 0.096, Currency: "USD"}, disk: 128, zones: azureZones, deleted: "kaji-node-" + testNode,
+			arch: amd64, image: "server", price: protocol.CloudPrice{Known: true, Hourly: 0.192, Currency: "USD"}, disk: 128, zones: azureZones, deleted: "kaji-node-" + testNode,
 			fake: func(f *fakeCloud) func(string, *http.Request, string) (int, string) {
 				group := "/subscriptions/sub/resourcegroups/kaji-node-" + testNode
 				deployment := group + "/providers/Microsoft.Resources/deployments/kaji"
@@ -247,7 +247,7 @@ func cloudCases(t *testing.T) []cloudCase {
 						item := func(product, sku string, price float64) obj {
 							return obj{"currencyCode": "USD", "unitOfMeasure": "1 Hour", "productName": product, "skuName": sku, "retailPrice": price}
 						}
-						return 200, jsonOf(obj{"Items": []obj{item("Dsv5 Series Windows", "D2s v5", 0.188), item("Dsv5 Series Cloud Services", "D2s v5", 0.188), item("Dsv5 Series", "D2s v5 Spot", 0.02), item("Dsv5 Series", "D2s v5", 0.096)}})
+						return 200, jsonOf(obj{"Items": []obj{item("Dsv5 Series Windows", "D4s v5", 0.376), item("Dsv5 Series Cloud Services", "D4s v5", 0.376), item("Dsv5 Series", "D4s v5 Spot", 0.02), item("Dsv5 Series", "D4s v5", 0.192)}})
 					case method == "HEAD":
 						return 404, ""
 					case method == "PUT" && path == group:
@@ -255,7 +255,7 @@ func cloudCases(t *testing.T) []cloudCase {
 						f.created = true
 						return 201, "{}"
 					case method == "PUT" && path == deployment:
-						f.has(body, encodedUserData, "ssh-ed25519 TEST", "Standard_D2s_v5", `"diskGB":{"value":128}`)
+						f.has(body, encodedUserData, "ssh-ed25519 TEST", "Standard_D4s_v5", `"diskGB":{"value":128}`)
 						return 201, `{"properties":{"provisioningState":"Succeeded"}}`
 					case !f.created:
 						return 404, `{"error":{"code":"ResourceGroupNotFound","message":"none"}}`

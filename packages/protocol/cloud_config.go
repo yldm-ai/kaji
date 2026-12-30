@@ -40,10 +40,11 @@ const (
 	// DefaultAWSInstanceType has eight vCPUs, which gives compile-heavy work room to use the Go toolchain in parallel without a setting for each node.
 	DefaultAWSInstanceType = "c7i.2xlarge"
 	DefaultGCPRegion       = "asia-northeast1"
-	DefaultGCPInstanceType = "e2-standard-2"
+	// The other defaults have four, the least for work that builds; see SmallHostCores.
+	DefaultGCPInstanceType = "e2-standard-4"
 
 	DefaultAzureRegion       = "eastus"
-	DefaultAzureInstanceType = "Standard_D2s_v5"
+	DefaultAzureInstanceType = "Standard_D4s_v5"
 )
 
 // CloudProviderIDs are the providers that DaemonConfig.Cloud can hold.
