@@ -246,7 +246,12 @@ func (c *ControlState) count() map[ControlFilter]int {
 	add(ControlArchived, len(c.Archive.Get()))
 	if h := c.app.Home; h != nil {
 		for _, d := range h.Dispatches() {
-			add(ControlStatus(h.DispatchStatus(d)), 1)
+			status := ControlStatus(h.DispatchStatus(d))
+			add(status, 1)
+			// One that could not be made waits for the user to try again or discard it, which the filter the page opens with must not hide.
+			if status == ControlFailed {
+				counts[ControlActive]++
+			}
 		}
 	}
 	return counts

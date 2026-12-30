@@ -241,6 +241,48 @@ func BotMessageRows(app *state.AppState, b protocol.Bot) []protocol.TimelineRow 
 	})
 }
 
+// botPagesWithoutMessage is how many older pages in a row FillBotMessages reads that hold only work.
+const botPagesWithoutMessage = 20
+
+// FillBotMessages reads older pages of bot's conversation while shown and its messages are fewer than the page shows, as the newest page can hold nothing but work. It ends at the start of the conversation, and after botPagesWithoutMessage pages without a message. A page that could not be read is asked for again only over another connection.
+func FillBotMessages(cx *core.Scope, app *state.AppState, bot func() protocol.Bot, shown func() bool) {
+	type page struct {
+		session string
+		conn    uint64
+		first   int64
+	}
+	var asked page
+	var had, empty int
+	cx.Effect(func() {
+		b := bot()
+		if b.HomeSessionID == "" || !shown() || !app.Connected() {
+			return
+		}
+		view := app.TimelineView(b.HomeSessionID)
+		rows := app.TimelineSignal(b.HomeSessionID).Get()
+		if !view.Loaded.Get() || !view.HasOlder.Get() || view.LoadingOlder.Get() || len(rows) == 0 {
+			return
+		}
+		next := page{b.HomeSessionID, app.ConnGen.Get(), rows[0].Sequence}
+		if next.session != asked.session {
+			had, empty = 0, 0
+		}
+		n := len(BotMessageRows(app, b))
+		if n >= BotMessagesShown || next == asked {
+			return
+		}
+		if n > had {
+			empty = 0
+		}
+		if empty == botPagesWithoutMessage {
+			return
+		}
+		asked, had = next, n
+		empty++
+		cx.Untrack(func() { app.LoadOlderTimeline(b.HomeSessionID) })
+	})
+}
+
 // BotActivityRows is the work the bot did between messages.
 func BotActivityRows(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
 	return slices.DeleteFunc(slices.Clone(BotRows(app, b)), func(r protocol.TimelineRow) bool {

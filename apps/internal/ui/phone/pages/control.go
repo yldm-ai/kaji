@@ -185,17 +185,16 @@ func (c *controlPage) wanted() controlView {
 	return v
 }
 
-// tasks are the new conversations without a workspace under filter f.
+// tasks are the new conversations without a workspace under filter f. ControlActive has them all, as ControlState counts them: one that failed waits for the user.
 func (c *controlPage) tasks(f state.ControlFilter) []state.HomeDispatch {
 	h := c.app.Home
 	all := h.Dispatches()
-	if len(all) == 0 || f == state.ControlAll {
+	if len(all) == 0 || f == state.ControlAll || f == state.ControlActive {
 		return all
 	}
 	var out []state.HomeDispatch
 	for i := range all {
-		s := state.ControlStatus(h.DispatchStatus(all[i]))
-		if f == s || f == state.ControlActive && (s == state.ControlRunning || s == state.ControlWaiting) {
+		if f == state.ControlStatus(h.DispatchStatus(all[i])) {
 			out = append(out, all[i])
 		}
 	}

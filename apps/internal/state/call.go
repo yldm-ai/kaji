@@ -70,6 +70,8 @@ type CallState struct {
 	// reader and read follow the replies: rows up to read are not read aloud (any more).
 	reader replyReader
 	read   int64
+	// heard is the newest row the call was told of, so that a page brings each reply once.
+	heard int64
 }
 
 func newCallState(cx *core.Scope, app *AppState) *CallState {
@@ -218,6 +220,7 @@ func (c *CallState) Start(sessionID string) {
 	if rows := s.TimelineSignal(sessionID).GetUntracked(); len(rows) > 0 {
 		c.read = rows[len(rows)-1].Sequence
 	}
+	c.heard = c.read
 	s.Scope.Batch(func() {
 		c.MicOff.Set(false)
 		c.SpeakerOff.Set(false)
@@ -287,7 +290,8 @@ func (c *CallState) follow(ev protocol.SessionStreamEvent) {
 	if !c.active() || ev.SessionID != c.line.session {
 		return
 	}
-	if row := ev.Row; row != nil && !row.Retired && row.Sequence > c.read {
+	if row := ev.Row; row != nil && !row.Retired && row.Sequence > c.read && !c.app.timelineBehind(ev.SessionID, row.Sequence) {
+		c.heard = max(c.heard, row.Sequence)
 		reply := row.Item.Type == protocol.TimelineAssistantMessage && row.Item.Limit == nil
 		if row.Sequence > c.reader.seq {
 			// Whatever comes after a message ends it.
@@ -302,6 +306,25 @@ func (c *CallState) follow(ev protocol.SessionStreamEvent) {
 	switch ev.Type {
 	case protocol.StreamTurnCompleted, protocol.StreamTurnFailed, protocol.StreamTurnCanceled:
 		c.say(true)
+	}
+}
+
+// missed reads what a page brings that the stream did not, because the connection was away.
+func (c *CallState) missed(sessionID string, rows []protocol.TimelineRow) {
+	if !c.active() || sessionID != c.line.session {
+		return
+	}
+	for i := range rows {
+		if seq := rows[i].Sequence; seq > c.heard || seq == c.reader.seq {
+			c.follow(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: sessionID, Row: &rows[i]})
+		}
+	}
+}
+
+// known tells the call on sessionID that its conversation was read for the first time, up to end: those replies are older than the call.
+func (c *CallState) known(sessionID string, end int64) {
+	if c.active() && sessionID == c.line.session {
+		c.heard = max(c.heard, end)
 	}
 }
 

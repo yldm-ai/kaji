@@ -56,6 +56,7 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 		}
 		return screens.LastOf(botLines(rows), screens.BotMessagesShown)
 	}, nil)
+	screens.FillBotMessages(cx, app, selected, func() bool { return app.Bots.ActiveTab.Get() == state.BotTabMessages && !confirms.NewChat.Get() })
 	session := func() *protocol.SessionSnapshot { return app.Bots.BotHomeSession(selected()) }
 	request := sessionRequest(cx, app, func() []state.ControlRequest {
 		if ag := session(); ag != nil {

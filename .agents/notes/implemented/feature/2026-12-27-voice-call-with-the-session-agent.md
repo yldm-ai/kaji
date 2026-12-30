@@ -18,6 +18,7 @@ A call is a cascade around the existing session, not a second agent. `state.Call
 - With no audio buffered, the first sentence goes to synthesis alone. Once it can play, the next request can group several sentences. Interrupting a reply cancels the client's wait for the old synthesis so that the next answer can start.
 - The call shows the first complete words while audio is being prepared. With sound off it keeps showing new sentences without requesting speech. The caller can interrupt during preparation, and a delayed playback update from before the interruption cannot restore the caption. A new utterance takes ownership of the transcript as soon as the caller starts speaking.
 - The phone bar and the full call share the microphone switch. Returning to the call leaves the microphone as it was.
+- Replies that the agent wrote while the connection was away are not in the event stream. The page that brings the conversation up to date hands them to the call, which reads each once. A live row that comes before that page waits for it, so that the replies keep their order.
 - On iOS, the call opens with the loudspeaker selected. The default voice chat route can play through the receiver even when the speaker button shows that sound is on.
 - The app shows the call button only when the host announces the feature `VoiceCall`. An older daemon would treat the unknown site as dictation and use another provider.
 - The call belongs to the app, not to the screen: it goes on while the user looks at another session, and ends with its session or its host.

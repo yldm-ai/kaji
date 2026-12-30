@@ -442,6 +442,11 @@ func (s *AppState) installTimelineTail(cl *client.Client, sessionID string, resp
 	view.HasOlder.Set(resp.HasOlder)
 	view.Loaded.Set(true)
 	view.Status.Set(TimelineSynced)
+	if prev != nil {
+		s.Call.missed(sessionID, resp.Rows)
+	} else {
+		s.Call.known(sessionID, end)
+	}
 	// A jump to a message of a chat that was not read yet waits for its rows.
 	s.continueJump(sessionID)
 	if len(rows) > len(resp.Rows) {
@@ -470,6 +475,19 @@ func (s *AppState) applyTimelinePage(sessionID string, resp protocol.FetchTimeli
 		w.unsettledFrom = firstUnsettledSeq(rows)
 	}
 	t.mu.Unlock()
+	s.Call.missed(sessionID, resp.Rows)
+}
+
+// timelineBehind reports whether rows before the live row seq are still missing, which the catch-up brings together with it.
+func (s *AppState) timelineBehind(sessionID string, seq int64) bool {
+	t := s.tsync
+	if t == nil {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	w := t.windows[sessionID]
+	return w != nil && seq > w.endSeq
 }
 
 // noteLiveTimelineRow tracks coverage for a live row after it was applied, and schedules a catch-up when the row reveals a gap or an epoch this chat has not seen. Runs on the UI thread.

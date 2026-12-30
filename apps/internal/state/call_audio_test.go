@@ -316,3 +316,56 @@ func TestCallInterruptionReleasesNextReply(t *testing.T) {
 		v.hush()
 	}
 }
+
+// The connection drops during a call. The replies that the agent wrote meanwhile are read aloud once each after it is back, in their order, and a live reply waits for those before it.
+func TestCallReadsWhatItMissedWhileAway(t *testing.T) {
+	s := newSessionSplitTestState(t)
+	const id = "se-impl"
+	row := func(seq int64, kind protocol.TimelineItemType, text string) protocol.TimelineRow {
+		return protocol.TimelineRow{SessionID: id, Epoch: 1, Sequence: seq, Item: protocol.TimelineItem{Type: kind, Text: text}}
+	}
+	page := func(rows ...protocol.TimelineRow) protocol.FetchTimelineResponse {
+		return protocol.FetchTimelineResponse{SessionID: id, Epoch: 1, Rows: rows, EndCursor: &protocol.TimelineCursor{Epoch: 1, Seq: rows[len(rows)-1].Sequence}}
+	}
+	live := func(r protocol.TimelineRow) {
+		s.applyStreamEvent(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: id, Row: &r})
+	}
+	v := newCallVoice(nil, nil)
+	said := func() string {
+		out := strings.TrimSpace(v.waiting)
+		v.waiting = ""
+		return out
+	}
+
+	s.Call = newCallState(s.Scope, s)
+	s.Call.line = &callLine{session: id, voice: v}
+	// What the conversation held when the call began is not read.
+	s.installTimelineTail(nil, id, page(row(1, protocol.TimelineUserMessage, "Hi"), row(2, protocol.TimelineAssistantMessage, "Old answer.")))
+	live(row(3, protocol.TimelineAssistantMessage, "First."))
+	if got := said(); got != "First." {
+		t.Fatalf("live reply = %q", got)
+	}
+
+	// Rows 4 to 6 were written while the connection was away, and 7 comes live before the page with them.
+	missed := []protocol.TimelineRow{row(4, protocol.TimelineAssistantMessage, "Second."), row(5, protocol.TimelineToolCall, ""), row(6, protocol.TimelineAssistantMessage, "Third.")}
+	last := row(7, protocol.TimelineAssistantMessage, "Fourth.")
+	live(last)
+	if got := said(); got != "" {
+		t.Fatalf("read before the replies that came first: %q", got)
+	}
+	s.applyTimelinePage(id, page(append(missed, last)...))
+	if got := said(); got != "Second. Third. Fourth." {
+		t.Fatalf("after the connection was back = %q", got)
+	}
+	// A page may bring rows again that were read.
+	s.applyTimelinePage(id, page(append(missed, last)...))
+	live(last)
+	if got := said(); got != "" {
+		t.Fatalf("read again: %q", got)
+	}
+	// A page that starts the conversation over, after a long absence, does so too.
+	s.installTimelineTail(nil, id, page(last, row(8, protocol.TimelineAssistantMessage, "Fifth.")))
+	if got := said(); got != "Fifth." {
+		t.Fatalf("after a new tail = %q", got)
+	}
+}

@@ -710,6 +710,12 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 	bot := app.Bots.SelectedBotID.GetUntracked()
 	chatPrompt := screens.BotChatDraft(cx, app, bot)
 	pendingNewChat := core.NewSignal(cx, false)
+	screens.FillBotMessages(cx, app, func() protocol.Bot {
+		if b := app.Bots.SelectedBot(); b != nil {
+			return *b
+		}
+		return protocol.Bot{}
+	}, func() bool { return !pendingNewChat.Get() })
 	workerOpen := core.NewSignal(cx, false)
 	workerPrompt := screens.BotWorkerDraft(cx, app)
 	workerProject := core.NewSignal(cx, "")

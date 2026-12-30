@@ -389,6 +389,26 @@ type sectionKey struct {
 	archived, nested bool
 }
 
+// sectionsWith keeps the workspaces of secs that keep reports, and the sections that still have one.
+func sectionsWith(secs []state.SidebarSection, keep func(protocol.Workspace) bool) []state.SidebarSection {
+	out := make([]state.SidebarSection, 0, len(secs))
+	for _, sec := range secs {
+		var matched []protocol.Workspace
+		for _, w := range sec.Workspaces {
+			if keep(w) {
+				matched = append(matched, w)
+			}
+		}
+		if len(matched) == 0 {
+			continue
+		}
+		cp := sec
+		cp.Workspaces = matched
+		out = append(out, cp)
+	}
+	return out
+}
+
 // phoneWorkspaces is the concrete Workspaces view: live status at a glance, project cards, recent tasks for one-tap open, and card-wrapped project/computer sections.
 func phoneWorkspaces(
 	cx *core.Scope,
@@ -416,38 +436,23 @@ func phoneWorkspaces(
 		return sh.SidebarCursorRow()
 	})
 	idx := sidebar.NewSidebarIndex(cx, app, func() []string { return nil }, cursor.Get)
+	// inProject is the list before the status filter, which chooses from what the pills count.
+	inProject := core.NewMemoFunc(cx, func() []state.SidebarSection {
+		pf := projectFilter.Get()
+		if app.ShowArchived.Get() || pf == "" {
+			return baseSections.Get()
+		}
+		return sectionsWith(baseSections.Get(), func(w protocol.Workspace) bool { return w.ProjectID == pf })
+	}, sidebar.SidebarSectionsEqual)
+	statusOf := func(w protocol.Workspace) spaceStatus {
+		return statusOfKind(sidebar.KindFromSummaryNow(w, idx.SummarySnapshot(w.ID)), w.Archived, sh.IsCompleted(w.ID))
+	}
 	sections := core.NewMemoFunc(cx, func() []state.SidebarSection {
-		secs := baseSections.Get()
-		if app.ShowArchived.Get() {
-			return secs
+		sf := statusFilter.Get()
+		if app.ShowArchived.Get() || sf == spaceStatusAll {
+			return inProject.Get()
 		}
-		pf, sf := projectFilter.Get(), statusFilter.Get()
-		if pf == "" && sf == spaceStatusAll {
-			return secs
-		}
-		out := make([]state.SidebarSection, 0, len(secs))
-		for _, sec := range secs {
-			var matched []protocol.Workspace
-			for _, w := range sec.Workspaces {
-				if pf != "" && w.ProjectID != pf {
-					continue
-				}
-				if sf != spaceStatusAll {
-					kind := sidebar.KindFromSummaryNow(w, idx.SummarySnapshot(w.ID))
-					if statusOfKind(kind, w.Archived, sh.IsCompleted(w.ID)) != sf {
-						continue
-					}
-				}
-				matched = append(matched, w)
-			}
-			if len(matched) == 0 {
-				continue
-			}
-			cp := sec
-			cp.Workspaces = matched
-			out = append(out, cp)
-		}
-		return out
+		return sectionsWith(inProject.Get(), func(w protocol.Workspace) bool { return statusOf(w) == sf })
 	}, sidebar.SidebarSectionsEqual)
 	order := core.NewMemoFunc(cx, func() []string {
 		var ids []string
@@ -462,11 +467,19 @@ func phoneWorkspaces(
 		return ids
 	}, slices.Equal)
 	baseHosts := sidebar.HoldHosts(cx, app, app.FleetHosts)
-	hosts := core.NewMemoFunc(cx, func() []state.HostGroup {
+	// The project filter names one of the active host's projects.
+	hostsInProject := func() []state.HostGroup {
 		if app.ShowArchived.Get() || projectFilter.Get() != "" {
 			return nil
 		}
-		hs := baseHosts()
+		return baseHosts()
+	}
+	hostStatusOf := func(hw state.HostWorkspace) spaceStatus {
+		kind, _ := app.HostWorkspaceAttention(hw)
+		return statusOfKind(kind, false, false)
+	}
+	hosts := core.NewMemoFunc(cx, func() []state.HostGroup {
+		hs := hostsInProject()
 		sf := statusFilter.Get()
 		if sf == spaceStatusAll {
 			return hs
@@ -475,8 +488,7 @@ func phoneWorkspaces(
 		for _, h := range hs {
 			var matched []state.HostWorkspace
 			for _, hw := range h.Workspaces {
-				kind, _ := app.HostWorkspaceAttention(hw)
-				if statusOfKind(kind, false, false) == sf {
+				if hostStatusOf(hw) == sf {
 					matched = append(matched, hw)
 				}
 			}
@@ -490,6 +502,27 @@ func phoneWorkspaces(
 		return out
 	}, func(a, b []state.HostGroup) bool {
 		return slices.EqualFunc(a, b, sidebar.EqualHostGroup)
+	})
+	counts := core.NewMemo(cx, func() glanceCounts {
+		var c glanceCounts
+		if app.ShowArchived.Get() {
+			return c
+		}
+		seen := map[string]bool{}
+		for _, sec := range inProject.Get() {
+			for _, w := range sec.Workspaces {
+				if !seen[w.ID] {
+					seen[w.ID] = true
+					c.add(statusOf(w))
+				}
+			}
+		}
+		for _, h := range hostsInProject() {
+			for _, hw := range h.Workspaces {
+				c.add(hostStatusOf(hw))
+			}
+		}
+		return c
 	})
 	l := phoneList{order: order.Get, cursor: cursor.Get, selecting: selecting, swipes: &ui.SwipeActionsGroup{}, leave: func() { app.SidebarOpen.Set(false) }, idx: idx}
 	// A finger, a phone's keyboard or a narrow desktop window holds the list still as the sidebar does.
@@ -542,7 +575,7 @@ func phoneWorkspaces(
 	}
 	page = hand.Scrolls(page)
 	topFilters := core.Group{
-		phoneStatusGlance(cx, app, idx, statusFilter),
+		phoneStatusGlance(cx, app, counts.Get, statusFilter),
 		phoneProjectFilter(cx, app, projectFilter),
 		phoneLabelFilter(cx, app),
 	}
@@ -1340,7 +1373,9 @@ func phoneEmpty(cx *core.Scope, app *state.AppState, statusFilter *core.Signal[s
 	narrowed := func() bool {
 		return app.SidebarFilter.Get() != "" || app.SelectedLabelID.Get() != "" || len(app.Shell.HiddenProvenance.Get()) > 0 || statusFilter.Get() != spaceStatusAll || projectFilter.Get() != ""
 	}
-	return core.Show{When: func() bool { return app.ShowArchived.Get() || narrowed() && (len(app.Workspaces.Get()) > 0 || len(app.FleetHosts("")) > 0) }, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool {
+		return app.ShowArchived.Get() || narrowed() && (len(app.Workspaces.Get()) > 0 || len(app.FleetHosts("")) > 0)
+	}, Then: func(cx *core.Scope) core.Node {
 		return phone.EmptyList(cx, lucide.Layers, func() string {
 			if narrowed() {
 				return locales.TerminalFindNoMatches(cx)
