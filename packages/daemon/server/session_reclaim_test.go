@@ -412,6 +412,67 @@ func TestFailedSessionReclaimSnapshotsWorktreeAndPreservesBranch(t *testing.T) {
 	}
 }
 
+// A failed session that is taken back has its uncommitted work again, and a snapshot that does not fit any more is not lost to the next one.
+func TestReclaimedWorkComesBack(t *testing.T) {
+	b := newMergeBench(t)
+	d := b.d
+	ws := b.worktree("feat/comes-back")
+	writeFile(t, ws.Cwd, "gone.txt", "committed\n")
+	gitCmd(t, ws.Cwd, "add", "gone.txt")
+	gitCmd(t, ws.Cwd, "commit", "-m", "work")
+	reclaim := func(edit string) {
+		t.Helper()
+		writeFile(t, ws.Cwd, "app.txt", edit)
+		failedIn(t, d, ws.Cwd, func(r *protocol.CreateSessionRequest) { r.WorkspaceID = ws.ID })
+		archivePass(t, d, 3*time.Hour)
+		if isDir(ws.Cwd) {
+			t.Fatal("the worktree is still there")
+		}
+	}
+	restore := func() {
+		t.Helper()
+		if _, err := d.restoreWorkspaceRecovery(t.Context(), ws.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pinned := func() string {
+		return strings.TrimSpace(gitCmd(t, b.repo, "for-each-ref", "--format=%(refname)", "refs/kaji/reclaimed"))
+	}
+
+	writeFile(t, ws.Cwd, "new.txt", "untracked\n")
+	if err := os.Remove(filepath.Join(ws.Cwd, "gone.txt")); err != nil {
+		t.Fatal(err)
+	}
+	reclaim("first\n")
+	restore()
+	if got := gitCmd(t, ws.Cwd, "status", "--porcelain"); got != " M app.txt\n D gone.txt\n?? new.txt\n" {
+		t.Fatalf("after taking it back git says:\n%s", got)
+	}
+	if got := gitCmd(t, ws.Cwd, "diff", "app.txt"); !strings.Contains(got, "+first") {
+		t.Fatalf("the edit is not back:\n%s", got)
+	}
+	if got := pinned(); got != "" {
+		t.Fatalf("work that is back is still pinned: %s", got)
+	}
+
+	// The branch moves while the worktree is away: the old files would undo the new commit.
+	reclaim("second\n")
+	first := strings.TrimSpace(gitCmd(t, b.repo, "rev-parse", reclaimedSnapshotRef(ws.ID)))
+	gitCmd(t, b.repo, "update-ref", "refs/heads/feat/comes-back", "refs/heads/main")
+	restore()
+	if got := gitCmd(t, ws.Cwd, "status", "--porcelain"); got != "" {
+		t.Fatalf("files of another commit were put back:\n%s", got)
+	}
+	reclaim("third\n")
+	kept := reclaimedSnapshotRef(ws.ID) + "-" + first[:12]
+	if got := gitCmd(t, b.repo, "show", kept+":app.txt"); got != "second\n" {
+		t.Errorf("the earlier snapshot has %q", got)
+	}
+	if got := gitCmd(t, b.repo, "show", reclaimedSnapshotRef(ws.ID)+":app.txt"); got != "third\n" {
+		t.Errorf("the newest snapshot has %q", got)
+	}
+}
+
 func TestArchiveFailedAfterOffAndSignInRecheck(t *testing.T) {
 	b := newMergeBench(t)
 	d := b.d

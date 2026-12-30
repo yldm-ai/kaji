@@ -950,6 +950,9 @@ func (d *Daemon) recreateWorktree(ctx context.Context, ws protocol.Workspace) er
 	} else {
 		_ = d.git.ForgetWorktree(ctx, source, ws.Cwd)
 		_, err = d.git.CreateWorktree(ctx, source, branch, ws.BaseBranch, ws.Cwd)
+		if err == nil {
+			d.returnReclaimedWork(ctx, ws)
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("restore worktree: %w", err)
@@ -958,6 +961,17 @@ func (d *Daemon) recreateWorktree(ctx context.Context, ws protocol.Workspace) er
 		d.watcher.Watch(ws.Cwd)
 	}
 	return nil
+}
+
+// returnReclaimedWork puts the uncommitted work of a failed session back into its new worktree. Work that does not fit there stays pinned, and the worktree is of use without it.
+func (d *Daemon) returnReclaimedWork(ctx context.Context, ws protocol.Workspace) {
+	ref := reclaimedSnapshotRef(ws.ID)
+	returned, err := git.ReturnSnapshot(ctx, ws.Cwd, ref)
+	if err != nil {
+		d.logger().Warn("the work of a reclaimed worktree stays pinned", "workspace", ws.ID, "ref", ref, "err", err)
+	} else if returned {
+		d.logger().Info("put back the work of a reclaimed worktree", "workspace", ws.ID)
+	}
 }
 
 // unarchiveWorkspaceRecord makes ws active again together with the sessions archived with it. Recreating the worktree and restoring the sessions takes a while, so only its own fields go onto the record as it is now, and a workspace archived or restored since ws was read stays as it is.

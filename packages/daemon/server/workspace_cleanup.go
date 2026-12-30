@@ -817,6 +817,10 @@ func reclaimedSnapshotRef(workspaceID string) string {
 // pinReclaimedWorktreeSnapshot records the worktree's tracked and untracked changes in a commit pinned in the main repository before the worktree directory is removed.
 func (d *Daemon) pinReclaimedWorktreeSnapshot(ctx context.Context, ws protocol.Workspace) (string, string, error) {
 	ref := reclaimedSnapshotRef(ws.ID)
+	// An earlier snapshot is still there when its work could not be put back, and nothing else has that work.
+	if err := git.KeepRef(ctx, ws.Cwd, ref); err != nil {
+		return ref, "", err
+	}
 	sha, err := git.PinSnapshot(ctx, ws.Cwd, ref)
 	if err != nil {
 		return ref, "", err

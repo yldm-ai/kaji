@@ -188,6 +188,42 @@ func RestoreSnapshot(ctx context.Context, cwd, ref string) error {
 	return err
 }
 
+// ErrSnapshotMoved is that a worktree is not at the commit its snapshot was taken on.
+var ErrSnapshotMoved = errors.New("the worktree is at another commit than its snapshot")
+
+// ReturnSnapshot gives the freshly checked out worktree at cwd the files that the snapshot ref holds, deletions included, and then removes the ref. It reports false when there is no such snapshot, and fails with ErrSnapshotMoved on another commit, where the files would undo what was committed in between.
+func ReturnSnapshot(ctx context.Context, cwd, ref string) (bool, error) {
+	ctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
+	if !objectExists(ctx, cwd, ref) {
+		return false, nil
+	}
+	commits, err := runGit(ctx, cwd, "rev-parse", "HEAD", ref+"^")
+	if err != nil {
+		return false, err
+	}
+	if at := strings.Fields(commits); len(at) != 2 || at[0] != at[1] {
+		return false, ErrSnapshotMoved
+	}
+	if _, err := runGit(ctx, cwd, "restore", "--source="+ref, "--worktree", "--no-overlay", "--", "."); err != nil {
+		return false, err
+	}
+	return true, DeleteRefs(ctx, cwd, ref)
+}
+
+// KeepRef gives what ref points to a second name that ends in its commit, so that pinning something else under ref loses nothing. Without such a ref it does nothing.
+func KeepRef(ctx context.Context, cwd, ref string) error {
+	out, err := runGit(ctx, cwd, "for-each-ref", "--format=%(objectname)", ref)
+	if err != nil {
+		return err
+	}
+	sha := strings.TrimSpace(out)
+	if sha == "" {
+		return nil
+	}
+	return PinRef(ctx, cwd, ref+"-"+sha[:12], sha)
+}
+
 // RestorePreview says what RestoreSnapshot would write below cwd right now and how many files the snapshot lacks, which it leaves alone. ok is false when the repository no longer holds the snapshot.
 func RestorePreview(ctx context.Context, cwd, ref string) (preview protocol.RewindPreview, ok bool, err error) {
 	if !objectExists(ctx, cwd, ref) {
