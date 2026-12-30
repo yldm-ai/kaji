@@ -270,6 +270,17 @@ func RemoteDesktopFromDesktop(t *testing.T) {
 	ui.WaitFor("text:Controlling", 5*time.Second)
 	ui.Settle()
 	shotBothThemes(t, ui, app, ui, "remote-desktop-live-desktop")
+	if fixture.Headless() {
+		// The buttons of a Mac window lie over the start of the bar, except in full screen.
+		ui.SetWindowEnvironment("", func(env *core.Environment) { env.TitleBar = core.Edges{Top: 28, Left: 78} })
+		if at := ui.Find("id:remote-desktop-close").WindowFrame().Origin.X; at < 78 {
+			t.Fatalf("the close button starts at %v, below the window's own buttons", at)
+		}
+		ui.SetWindowEnvironment("", func(env *core.Environment) { env.FullScreen, env.TitleBar = true, core.Edges{} })
+		if at := ui.Find("id:remote-desktop-close").WindowFrame().Origin.X; at >= 78 {
+			t.Fatalf("full screen keeps the room of the window's own buttons: the close button starts at %v", at)
+		}
+	}
 
 	// The picture fills the area centered, so its middle is the display's middle.
 	ui.HoverAt("id:remote-desktop-screen", centerOf(ui, "id:remote-desktop-screen"))
