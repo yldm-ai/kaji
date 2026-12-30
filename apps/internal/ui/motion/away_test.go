@@ -44,3 +44,34 @@ func TestScenesRestWhileAway(t *testing.T) {
 		}
 	}
 }
+
+func TestOfficeOpensWhileAway(t *testing.T) {
+	var opening *core.Signal[bool]
+	steps := 0
+	loop := &gameloop.Loop{Rate: 60, Update: func(time.Duration) { steps++ }}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		opening = core.NewSignal(cx, true)
+		StopAfterOpening(cx, loop, opening.Get)
+		loop.Run(cx)
+		return core.View{}
+	}, nsgotest.Size(200, 200))
+	app.SetIdleTime(10 * time.Minute)
+	app.Advance(stopAfter + time.Second)
+	before := steps
+	app.Advance(time.Second)
+	if steps == before {
+		t.Fatal("idle pause froze the office before its first frame")
+	}
+	app.Post(func() { opening.Set(false) })
+	app.Advance(time.Second)
+	before = steps
+	app.Advance(time.Second)
+	if steps != before || !loop.Paused {
+		t.Fatal("office kept running after opening on an idle computer")
+	}
+	app.SetIdleTime(0)
+	app.Advance(2 * time.Second)
+	if steps == before || loop.Paused {
+		t.Fatal("office did not resume on input")
+	}
+}
