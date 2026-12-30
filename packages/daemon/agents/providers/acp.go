@@ -45,7 +45,7 @@ type ACPProviderSpec struct {
 	InstallCommand string
 	Source         string
 	Models         []protocol.AgentModelDefinition
-	// ForceJSONRPC selects ACP JSON-RPC regardless of argv (plugin-registered ACP providers).
+	// ForceJSONRPC selects ACP JSON-RPC whatever the arguments are, for the agents of plugins and those the user adds.
 	ForceJSONRPC bool
 	// Vendor names the agent whose own tool calls and notifications Kaji translates (see acpVendors); empty keeps the generic mapping. It is a name rather than functions because worker processes build the provider from this spec.
 	Vendor string
@@ -135,11 +135,9 @@ func (p *ACPProvider) launch(l LaunchOverride) (bin string, args []string, env [
 	return bin, args, env, ok
 }
 
-func (p *ACPProvider) usesJSONRPC() bool {
-	if p.spec.ForceJSONRPC {
-		return true
-	}
-	return acpArgsUseJSONRPC(p.spec.Args)
+// usesJSONRPC reports whether a run with these arguments speaks ACP. The command of a profile always does.
+func (p *ACPProvider) usesJSONRPC(args []string, launch LaunchOverride) bool {
+	return p.spec.ForceJSONRPC || len(launch.Command) > 0 || acpArgsUseJSONRPC(args)
 }
 
 func acpArgsUseJSONRPC(args []string) bool {
@@ -157,7 +155,7 @@ func (p *ACPProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSi
 	if !ok {
 		return TurnResult{}, fmt.Errorf("%s CLI (%s) not found on PATH", p.spec.Label, p.spec.Command)
 	}
-	if acpArgsUseJSONRPC(args) || len(req.Launch.Command) > 0 {
+	if p.usesJSONRPC(args, req.Launch) {
 		return p.runACPTurn(ctx, bin, args, env, req, sink)
 	}
 	return p.runStreamingCLITurn(ctx, bin, args, env, req, sink)

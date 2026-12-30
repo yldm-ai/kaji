@@ -383,6 +383,8 @@ func NewRegistryWithSessions(cfg protocol.DaemonConfig, home string, host Sessio
 			Args:        args,
 			Env:         custom.Env,
 			Source:      "custom",
+			// The user says that it speaks ACP, so its arguments need not.
+			ForceJSONRPC: true,
 		}, conf), conf))
 	}
 
