@@ -276,6 +276,36 @@ func TestControlDeck(t *testing.T) {
 	}
 }
 
+// A bot that waits for an answer: its card opens the session that asks wherever it is tapped, and an answer opens nothing.
+func TestControlCardOpensTheSessionThatAsks(t *testing.T) {
+	other := controlTalk("a", 1)
+	asks := controlTalk("a", 10, func(a *protocol.SessionSnapshot) {
+		a.ID = "session-bot"
+		a.PendingQuestions = []protocol.SessionQuestionRequest{{ID: "ask", SessionID: a.ID, CreatedAt: a.UpdatedAt, Questions: []protocol.SessionQuestionItem{{Question: "Which database should the bot use?", Options: []protocol.SessionQuestionOption{{Label: "SQLite"}, {Label: "Postgres"}}}}}}
+	})
+	start := func() (*controlRig, string) {
+		r := startControl(t, []protocol.SessionSnapshot{asks})
+		r.set(func() { r.s.Sessions.Set([]protocol.SessionSnapshot{other, asks}) })
+		r.Advance(state.CardGuard)
+		return r, "id:control-card-" + r.s.Control.Deck.Get()[0].Key
+	}
+	for _, part := range []string{"text:Which database should the bot use?", "id:request-head"} {
+		r, card := start()
+		r.Press(card + " >> " + part)
+		r.wantOpened("a tap on "+part, "a")
+		if got := r.s.SelectedSessionID.Get(); got != asks.ID {
+			t.Errorf("a tap on %s opened the session %q, want %q", part, got, asks.ID)
+		}
+	}
+	// The space between the parts belongs to the card too.
+	r, card := start()
+	r.PressAt(card+" >> id:request-card", core.Point{X: 6, Y: 6})
+	r.wantOpened("a tap on the edge of the card", "a")
+	r, card = start()
+	r.Press(card + " >> id:request-option-0")
+	r.wantOpened("an answer", "")
+}
+
 func TestControlStackedCardThatMovedTakesNoTap(t *testing.T) {
 	one, two := controlTalk("a", 10, controlAsks(controlLong)), controlTalk("b", 5, controlAsks(controlLong))
 	r := startControl(t, []protocol.SessionSnapshot{one, two})

@@ -56,7 +56,7 @@ type RequestCard struct {
 	Status core.Node
 	// Note stands under a permission's command.
 	Note core.Node
-	// OnOpen shows the request in full: its conversation, or its order.
+	// OnOpen shows the request in full: its conversation, or its order. In the deck a tap anywhere but on an answer does it.
 	OnOpen func()
 }
 
@@ -274,7 +274,12 @@ func (r RequestCard) Render(cx *core.Scope) core.Node {
 	if r.Status != nil {
 		head = append(head, r.Status)
 	}
-	return core.View{TestID: r.TestID + "-card", Role: core.RoleGroup, LabelFunc: func() string { return RequestKind(cx, r.Request) }, Style: core.Style{Padding: pad, Gap: 12}.Merge(Rounded(RadiusDeck)), StyleFunc: theme.Filled(c.colors.Surface), Children: append(head, body...)}
+	card := core.View{TestID: r.TestID + "-card", Role: core.RoleGroup, LabelFunc: func() string { return RequestKind(cx, r.Request) }, Style: core.Style{Padding: pad, Gap: 12}.Merge(Rounded(RadiusDeck)), StyleFunc: theme.Filled(c.colors.Surface), Children: append(head, body...)}
+	if r.Place == InDeck && r.OnOpen != nil {
+		// All of the card but its buttons opens what asks, as a row of the list does. The head is the button that a screen reader names.
+		card.OnPress = func(core.PressEvent) { c.guarded(r.OnOpen)() }
+	}
+	return card
 }
 
 // guard has the card ignore taps for a moment, as what is under the finger has just changed.

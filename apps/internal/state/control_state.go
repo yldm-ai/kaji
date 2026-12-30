@@ -474,6 +474,24 @@ func (c *ControlState) Open(r ControlRow) {
 	}
 }
 
+// OpenRequest opens the conversation of the session that asks req, whose row is r. Several sessions may share a row, and the row may be gone from the list while its card still shows.
+func (c *ControlState) OpenRequest(req ControlRequest, r ControlRow) {
+	s, asks := c.app, req.Card.Session
+	switch {
+	case asks.ID == "":
+		c.Open(r)
+	case req.Card.HostID != "":
+		s.openOnRemoteHost(req.Card.HostID, asks.WorkspaceID, func(ws string) {
+			// The host may list its workspaces before this session.
+			if !s.OpenSession(asks.ID) {
+				s.OpenAttention(ws)
+			}
+		})
+	case !s.OpenSession(asks.ID):
+		c.Open(r)
+	}
+}
+
 // Contact is the ID of row r's contact page (ShellUIState.OpenContact): its person's, or its workspace's.
 func (r ControlRow) Contact() string {
 	if r.Staff.ID != "" {
