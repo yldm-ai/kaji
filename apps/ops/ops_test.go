@@ -35,6 +35,9 @@ func TestFocusedOps(t *testing.T) {
 	a.Screenshot("deploy")
 	a.Press("id:focus-back")
 	a.WaitFor("id:ops-refresh", wait)
+	if a.Find("id:focus-search").Text != a.Workspace.Cwd {
+		t.Fatal("deployment lost the workspace filter")
+	}
 }
 
 func TestOpsAttention(t *testing.T) {
@@ -42,6 +45,10 @@ func TestOpsAttention(t *testing.T) {
 	const wait = 20 * time.Second
 	row := "id:ops-task-" + a.Second.ID
 	a.WaitFor(row, wait)
+	a.WaitFor(row+" >> text:/Needs me/", wait)
+	a.WaitFor("text:Running   0", wait)
+	a.WaitFor("text:Needs me   1", wait)
+	a.WaitFor("id:settings-node-local-runs >> text:/^[0-9]+ sessions?$/", wait)
 	a.Settle()
 	a.Screenshot("ops-attention")
 	a.Press(row)

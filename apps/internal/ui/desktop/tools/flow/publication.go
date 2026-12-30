@@ -1,7 +1,9 @@
 package flow
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/csv"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,6 +42,8 @@ const (
 	planned = iota
 	unscheduled
 	published
+	dueNow
+	allPublications
 )
 
 // A task can be finished long before publication. Only a recorded live link moves it into results.
@@ -51,6 +55,29 @@ func publicationGroup(p *protocol.BoardPublication) int {
 		return unscheduled
 	default:
 		return planned
+	}
+}
+
+func publicationStatus(p *protocol.BoardPublication, now time.Time) int {
+	g := publicationGroup(p)
+	if g == planned && !plannedTime(p).After(now) {
+		return dueNow
+	}
+	return g
+}
+
+func statusLabel(cx *core.Scope, status int) string {
+	switch status {
+	case published:
+		return locales.PubPublished(cx)
+	case unscheduled:
+		return locales.PubDraft(cx)
+	case planned:
+		return locales.PubScheduled(cx)
+	case dueNow:
+		return locales.PubDue(cx)
+	default:
+		return locales.SearchScopeAll(cx)
 	}
 }
 
@@ -68,20 +95,42 @@ func agendaOrder(a, b protocol.BoardCard) int {
 func (f *flow) agenda(cx *core.Scope, cards func() []protocol.BoardCard) core.Node {
 	colors := ui.ColorsOf(cx)
 	now := usageview.MinuteClock(cx)
+	filter := f.publicationFilter
 	ordered := core.NewMemoFunc(cx, func() []protocol.BoardCard {
 		list := slices.Clone(cards())
+		if selected := filter.Get(); selected != allPublications {
+			list = slices.DeleteFunc(list, func(c protocol.BoardCard) bool {
+				return publicationStatus(c.Publication, now.Get()) != selected
+			})
+		}
 		slices.SortStableFunc(list, agendaOrder)
 		return list
 	}, equalCards)
 	return core.View{Style: ui.FillRest, Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, Padding: core.Symmetric(8, 24), Gap: 16}, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 22), Gap: 12}, Children: []core.Node{
+			motion.Select[int]{
+				TestID: "pub-filter", Value: filter.Get, OnChange: filter.Set, LabelFunc: func() string { return locales.DaemonStatus(cx) },
+				Style: core.Style{Width: core.Pt(148)},
+				OptionsFunc: func() []ui.Option[int] {
+					return []ui.Option[int]{
+						{Value: allPublications, Label: statusLabel(cx, allPublications), TestID: "pub-all"},
+						{Value: dueNow, Label: statusLabel(cx, dueNow), TestID: "pub-due"},
+						{Value: planned, Label: statusLabel(cx, planned), TestID: "pub-planned"},
+						{Value: unscheduled, Label: statusLabel(cx, unscheduled), TestID: "pub-draft"},
+						{Value: published, Label: statusLabel(cx, published), TestID: "pub-published"},
+					}
+				},
+			},
+			motion.Badge{TextFunc: func() string { return strconv.Itoa(len(ordered.Get())) }},
 			theme.Textf(func() string { return locales.PubLocal(cx) }, 12, ui.Regular, colors.Muted),
 			core.View{Style: ui.FillRest},
-			theme.Textf(func() string {
+			core.Text{TestID: "pub-totals", MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: ui.Medium}, StyleFunc: theme.Colored(colors.Text), ContentFunc: func() string {
+				reports := 0
 				var views, conversions uint64
 				var sawViews, sawConversions bool
 				for _, c := range ordered.Get() {
-					if p := c.Publication; p != nil && p.LiveURL != "" {
+					if p := c.Publication; p != nil && p.LiveURL != "" && (p.Views != "" || p.Conversions != "") {
+						reports++
 						if p.Views != "" {
 							v, _ := strconv.ParseUint(p.Views, 10, 53)
 							views += v
@@ -94,6 +143,9 @@ func (f *flow) agenda(cx *core.Scope, cards func() []protocol.BoardCard) core.No
 						}
 					}
 				}
+				if reports < 2 {
+					return ""
+				}
 				var totals []string
 				if sawViews {
 					totals = append(totals, locales.PubViews(cx)+"  "+strconv.FormatUint(views, 10))
@@ -102,11 +154,19 @@ func (f *flow) agenda(cx *core.Scope, cards func() []protocol.BoardCard) core.No
 					totals = append(totals, locales.PubConversions(cx)+"  "+strconv.FormatUint(conversions, 10))
 				}
 				return strings.Join(totals, "     ")
-			}, 13, ui.Medium, colors.Text),
+			}},
+			motion.Action{TestID: "pub-export", Icon: lucide.Download, Size: ui.SizeSmall, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.DataFileExport(cx) + " (CSV)" }, Disabled: func() bool { return len(ordered.Get()) == 0 }, OnPress: func() {
+				f.exportPublications(cx, ordered.Get(), now.Get())
+			}},
 		}},
 		divider(cx),
 		core.Show{When: func() bool { return len(ordered.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
-			return center(theme.Textf(func() string { return locales.PubEmpty(cx) }, 14, ui.Regular, colors.Muted))
+			return center(theme.Textf(func() string {
+				if filter.Get() != allPublications || strings.TrimSpace(f.query.Get()) != "" {
+					return locales.FlowNoMatch(cx)
+				}
+				return locales.PubEmpty(cx)
+			}, 14, ui.Regular, colors.Muted))
 		}, Else: func(cx *core.Scope) core.Node {
 			return core.Scroll{Style: ui.FillRest, Children: []core.Node{
 				core.EachFunc(ordered.Get, func(c protocol.BoardCard) string { return c.ID }, state.EqualBoardCard, func(cx *core.Scope, card func() protocol.BoardCard, _ func() int) core.Node {
@@ -120,22 +180,9 @@ func (f *flow) agenda(cx *core.Scope, cards func() []protocol.BoardCard) core.No
 func (f *flow) publicationRow(cx *core.Scope, card func() protocol.BoardCard, now func() time.Time) core.Node {
 	colors := ui.ColorsOf(cx)
 	plan := func() *protocol.BoardPublication { return card().Publication }
-	due := func() bool { return publicationGroup(plan()) == planned && !plannedTime(plan()).After(now()) }
-	status := func() string {
-		switch publicationGroup(plan()) {
-		case published:
-			return locales.PubPublished(cx)
-		case unscheduled:
-			return locales.PubDraft(cx)
-		default:
-			if due() {
-				return locales.PubDue(cx)
-			}
-			return locales.PubScheduled(cx)
-		}
-	}
+	status := func() string { return statusLabel(cx, publicationStatus(plan(), now())) }
 	tone := func() core.Color {
-		if due() {
+		if publicationStatus(plan(), now()) == dueNow {
 			return colors.Danger()
 		}
 		if plan() == nil {
@@ -196,6 +243,47 @@ func (f *flow) publicationRow(cx *core.Scope, card func() protocol.BoardCard, no
 		}},
 		divider(cx),
 	}}
+}
+
+func (f *flow) exportPublications(cx *core.Scope, cards []protocol.BoardCard, now time.Time) {
+	header := [9]string{locales.BoardCardTitle(cx), locales.DaemonStatus(cx), locales.PubChannel(cx), locales.PubTime(cx), locales.PubAssets(cx), locales.PubLive(cx), locales.PubViews(cx), locales.PubConversions(cx), locales.PubNotes(cx)}
+	data, err := publicationCSV(cards, header, func(p *protocol.BoardPublication) string { return statusLabel(cx, publicationStatus(p, now)) })
+	if err != nil {
+		f.NotifyError(err.Error())
+		return
+	}
+	cx.SaveFile(core.SaveOptions{Name: "publications-" + now.Format("2006-01-02") + ".csv", MIME: "text/csv", Data: data}, func(_ bool, _ string, err error) {
+		if err != nil && !cx.Disposed() {
+			f.NotifyError(err.Error())
+		}
+	})
+}
+
+func publicationCSV(cards []protocol.BoardCard, header [9]string, status func(*protocol.BoardPublication) string) ([]byte, error) {
+	var out bytes.Buffer
+	out.WriteString("\ufeff")
+	w := csv.NewWriter(&out)
+	if err := w.Write(header[:]); err != nil {
+		return nil, err
+	}
+	for _, card := range cards {
+		row := [9]string{card.Title, status(card.Publication)}
+		if p := card.Publication; p != nil {
+			row[2], row[3], row[4], row[5] = p.Channel, localPlan(p), p.Assets, p.LiveURL
+			row[6], row[7], row[8] = p.Views, p.Conversions, p.Notes
+		}
+		// CSV quoting alone does not keep a spreadsheet from evaluating a task title or a note.
+		for i, field := range row {
+			if text := strings.TrimSpace(field); text != "" && strings.IndexByte("=+-@", text[0]) >= 0 {
+				row[i] = "'" + field
+			}
+		}
+		if err := w.Write(row[:]); err != nil {
+			return nil, err
+		}
+	}
+	w.Flush()
+	return out.Bytes(), w.Error()
 }
 
 func (f *flow) publicationForm(cx *core.Scope) core.Node {

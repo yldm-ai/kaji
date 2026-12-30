@@ -1005,7 +1005,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 		hostIdx = settingsdata.NewHostListIndex(cx, app)
 	}
 	return core.Group{
-		settingItem(cx, app, "hosts.nodes", NodesDashboard(cx, app)),
+		settingItem(cx, app, "hosts.nodes", NodesDashboard(cx, app, false)),
 		motion.FormSection{
 			TitleFunc: sectionTitle(cx, locales.SettingsHosts),
 			Children: []core.Node{

@@ -12,9 +12,18 @@ import (
 	"strings"
 )
 
-// Workspaces keeps the selection with the active host. Follow-up actions use the checkout and permissions of the workspace the user opened.
-func Workspaces(cx *core.Scope, a *state.AppState, choose func(string)) core.Node {
+// WorkspaceQuery outlives the picker while its destination is open. Paths from one host must not filter another host.
+func WorkspaceQuery(cx *core.Scope, a *state.AppState) *core.Signal[string] {
 	q := core.NewSignal(cx, "")
+	cx.Effect(func() {
+		_ = a.ActiveHostID.Get()
+		q.Set("")
+	})
+	return q
+}
+
+// Workspaces keeps the selection with the active host. Follow-up actions use the checkout and permissions of the workspace the user opened.
+func Workspaces(cx *core.Scope, a *state.AppState, q *core.Signal[string], choose func(string)) core.Node {
 	list := func() []protocol.Workspace {
 		var rows []protocol.Workspace
 		for _, w := range a.Workspaces.Get() {
