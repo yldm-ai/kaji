@@ -1,6 +1,6 @@
 # Live acceptance of the remaining gaps
 
-Updated: 2026-12-30, 08:00 UTC (17:00 JST). The first check of the same day, 05:12 to 05:29 UTC, is kept below. The open items are also in issue #1851.
+Updated: 2026-12-30, 07:45 UTC (16:45 JST). The first check of the same day, 05:12 to 05:29 UTC, is kept below. The open items are also in issue #1851.
 
 - **PASS**: seen working live, within the limits named in the row.
 - **FAIL**: checked or reported live, and it does not hold.
