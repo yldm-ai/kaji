@@ -3,6 +3,7 @@
 package projectcmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -83,6 +84,8 @@ type importResult struct {
 
 // importSeveral imports repos, those of org when it is set, and all that the sign-in reaches there when repos is empty.
 func importSeveral(org string, repos []string, proto string) error {
+	// Where GitHub says that a listed repository is cloned from.
+	address := map[string]string{}
 	if org != "" {
 		if strings.Contains(org, "/") {
 			return fmt.Errorf("--org is the name of an organization, not %q", org)
@@ -106,6 +109,9 @@ func importSeveral(org string, repos []string, proto string) error {
 			resp, err := cl.GitHubRepos(ctx, protocol.GitHubRepoListRequest{Owner: org, Limit: 5000})
 			for _, r := range ofOwner(resp.Repos, org) {
 				repos = append(repos, r.FullName)
+				if proto == "https" {
+					address[r.FullName] = r.CloneURL
+				}
 			}
 			return err
 		}); err != nil {
@@ -122,7 +128,7 @@ func importSeveral(org string, repos []string, proto string) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			resp, err := cl.ImportProject(ctx, protocol.ProjectImportRequest{Repo: repo, Protocol: proto})
+			resp, err := cl.ImportProject(ctx, protocol.ProjectImportRequest{Repo: cmp.Or(address[repo], repo), Protocol: proto})
 			if err != nil {
 				failed++
 				results = append(results, importResult{Repo: repo, Error: err.Error()})
