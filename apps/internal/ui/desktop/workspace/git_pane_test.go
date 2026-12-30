@@ -126,6 +126,8 @@ func TestBranchNameOutlivesARefusal(t *testing.T) {
 		s.Type("id:"+input, name)
 		// The page itself says which of its loads the host refused.
 		s.state.Toasts.DismissAll()
+		// The same reason told again takes the place of a toast that is still leaving.
+		s.Advance(time.Second)
 		s.Settle()
 		before := len(s.Query("text:refused"))
 		s.Submit("id:" + input)

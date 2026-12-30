@@ -47,6 +47,8 @@ func TestNewEntryKeepsToItsWorkspace(t *testing.T) {
 	s.selectWorkspace("w")
 	name()
 	s.state.Toasts.DismissAll()
+	// The same reason told again takes the place of a toast that is still leaving.
+	s.Advance(time.Second)
 	s.Settle()
 	before := len(s.Query("text:refused"))
 	s.Submit("id:explorer-new-file-input")

@@ -146,7 +146,7 @@ esac
 	app.ScrollIntoView("id:hub-host-row-Backup Server >> label:Delete")
 	fixture.ExpireToasts(app)
 	app.Press("id:hub-host-row-Backup Server >> label:Delete")
-	app.WaitFor("text:tunnel.manage", 5*time.Second)
+	app.WaitFor("text:have permission to change settings on Build Server", 5*time.Second)
 	fixture.ExpireToasts(app)
 
 	// A computer is forgotten only once the question is answered, and one reached over SSH was never paired.

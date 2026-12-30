@@ -42,6 +42,15 @@ func AcceptSettings(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	cl := fixture.DialTestDaemon(t, d)
+	// Remote desktop is on by default on Macs and Windows only.
+	defaults, err := cl.GetDaemonConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defaults.RemoteDesktop = false
+	if _, err := cl.SetDaemonConfig(t.Context(), defaults); err != nil {
+		t.Fatal(err)
+	}
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true, InitialAppearance: "light"})

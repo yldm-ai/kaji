@@ -104,20 +104,6 @@ func StudioTeam(t *testing.T) {
 	}
 }
 
-// StudioFloors exercises the two product slots against a real local demo host.
-func waitStudioReady(app *nsgotest.App) {
-	// Native waits do not tick the game clock. Advance the opening fade before interacting with the floor.
-	if !fixture.Headless() {
-		for range 24 {
-			if !app.Exists("id:studio-loading") {
-				break
-			}
-			app.Advance(time.Second / 3)
-		}
-	}
-	app.WaitForGone("id:studio-loading", 5*time.Second)
-}
-
 func StudioPractice(t *testing.T) {
 	fixture.InStudio(t)
 	for _, practice := range []bool{false, true} {
@@ -141,7 +127,7 @@ func StudioPractice(t *testing.T) {
 				return fixture.Root(cx, state.BootOptions{LocalHomeDir: opts.HomeDir, DaemonURL: d.WSURL(), LaunchStudio: true, SkipFirstRun: true})
 			}, options...)
 			app.WaitFor("id:studio-map", 10*time.Second)
-			waitStudioReady(app)
+			fixture.WaitOfficeOpen(app)
 			if practice {
 				app.WaitUntil(55*time.Second, func() bool {
 					op, err := host.StudioOperations(t.Context())
@@ -202,7 +188,7 @@ func studioCycle(t *testing.T, managed, strategy bool) {
 	app.WaitFor("id:nav-studio", 6*time.Second)
 	app.Press("id:nav-studio")
 	app.WaitFor("id:studio-map", 6*time.Second)
-	waitStudioReady(app)
+	fixture.WaitOfficeOpen(app)
 
 	app.Press("id:studio-map")
 	app.Press("id:studio-room-product")
@@ -406,6 +392,7 @@ func studioCycle(t *testing.T, managed, strategy bool) {
 	app.Press("id:studio-wall-prev")
 }
 
+// StudioFloors exercises the two product slots against a real local demo host.
 func StudioFloors(t *testing.T) {
 	fixture.InStudio(t)
 	opts := []nsgotest.Option{fixture.FocusingViews()}
@@ -417,7 +404,7 @@ func StudioFloors(t *testing.T) {
 	app.WaitFor("id:nav-studio", 6*time.Second)
 	app.Press("id:nav-studio")
 	app.WaitFor("id:studio-map", 6*time.Second)
-	waitStudioReady(app)
+	fixture.WaitOfficeOpen(app)
 	// People in the scene are buttons, until the live board covers the office.
 	const receptionist = "id:studio-person-lobby-0"
 	app.WaitFor(receptionist, 4*time.Second)
@@ -685,7 +672,7 @@ func StudioAtrium(t *testing.T) {
 	app.WaitFor("id:nav-studio", 15*time.Second)
 	app.Press("id:nav-studio")
 	app.WaitFor("id:studio-floor", 15*time.Second)
-	waitStudioReady(app)
+	fixture.WaitOfficeOpen(app)
 	app.Advance(850 * time.Millisecond)
 	app.Key("-")
 	app.Advance(1800 * time.Millisecond)
@@ -725,7 +712,7 @@ func StudioGame(t *testing.T) {
 	app.WaitFor("id:studio-floor", 5*time.Second)
 	app.Advance(1200 * time.Millisecond)
 	// The opening overlay covers the HUD until the scene has loaded and faded in, so a press on the camera button would land on it.
-	waitStudioReady(app)
+	fixture.WaitOfficeOpen(app)
 	app.Screenshot("studio/product")
 	app.Press("id:studio-camera")
 	app.WaitFor("id:studio-surface >> text:/Overhead/", 3*time.Second)
@@ -866,7 +853,7 @@ func StudioGame(t *testing.T) {
 	app.Press("id:nav-studio")
 	app.WaitFor("id:studio-interact", 5*time.Second)
 	// The office loads its scene again on the way back, under the opening overlay.
-	waitStudioReady(app)
+	fixture.WaitOfficeOpen(app)
 	app.Press("id:studio-interact")
 	app.WaitFor("id:studio-npc-2", 5*time.Second)
 	app.Press("id:studio-npc-2")
@@ -889,7 +876,7 @@ func StudioDecisions(t *testing.T) {
 	app.WaitFor("id:nav-studio", 6*time.Second)
 	app.Press("id:nav-studio")
 	app.WaitFor("id:studio-floor", 6*time.Second)
-	waitStudioReady(app)
+	fixture.WaitOfficeOpen(app)
 	app.Press("id:studio-map")
 	app.Press("id:studio-room-lobby")
 	app.Press("id:studio-close")
@@ -942,7 +929,7 @@ func StudioOffice(t *testing.T) {
 	app.WaitFor("id:nav-studio", 6*time.Second)
 	app.Press("id:nav-studio")
 	app.WaitFor("id:studio-floor", 5*time.Second)
-	waitStudioReady(app)
+	fixture.WaitOfficeOpen(app)
 	app.Advance(1200 * time.Millisecond)
 	// Walk room to room along the corridors, photographing each phase.
 	visit := func(room string) {
@@ -1237,7 +1224,7 @@ func Campus(t *testing.T) {
 		t.Fatal("campus navigation visible in office")
 	}
 	// The floor map button sits under the opening overlay until the scene has loaded and faded in.
-	waitStudioReady(app)
+	fixture.WaitOfficeOpen(app)
 	app.Press("id:studio-map")
 	app.WaitFor("id:studio-room-design", 5*time.Second)
 	app.Press("id:studio-close")
@@ -1445,7 +1432,7 @@ func StudioSmallCompany(t *testing.T) {
 	app.WaitFor("id:nav-studio", 6*time.Second)
 	app.Press("id:nav-studio")
 	app.WaitFor("id:studio-map", 6*time.Second)
-	waitStudioReady(app)
+	fixture.WaitOfficeOpen(app)
 
 	app.Press("id:studio-map")
 	app.WaitFor("id:studio-room-product >> text:/Demo center/", 4*time.Second)
@@ -1695,7 +1682,7 @@ func CampusGate(t *testing.T) {
 	app.Press("id:travel-product")
 	app.WaitFor("id:studio-floor", 15*time.Second)
 	app.Advance(time.Second)
-	waitStudioReady(app)
+	fixture.WaitOfficeOpen(app)
 	app.Screenshot("ground/office")
 	app.Press("id:studio-exit")
 	for range 24 {
