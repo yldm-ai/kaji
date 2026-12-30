@@ -120,7 +120,9 @@ make release-desktop TAG=v0.2.4.112             # only the desktop app, for one 
 The Mac needs, beside what the release target needs:
 
 - the Developer ID certificate of Kaji's team, in a keychain that is open for the process
-- `KAJI_NOTARY_PROFILE`, a profile that `xcrun notarytool store-credentials` made, or an App Store Connect key in `NSGO_NOTARY_KEY`, `NSGO_NOTARY_KEY_ID` and `NSGO_NOTARY_ISSUER`
+- the App Store Connect key for Apple's notary, as `~/.appstoreconnect/private_keys/AuthKey_<ID>.p8`, where it is found by itself. If several keys are there, `NSGO_NOTARY_KEY_ID` names the one
+- the issuer of that key, once in the keychain: `security add-generic-password -s dev.yldm.kaji.notary-issuer -a Kaji -w <issuer>`. App Store Connect shows it under Users and Access, Integrations
+- instead of these two, `NSGO_NOTARY_KEY`, `NSGO_NOTARY_KEY_ID` and `NSGO_NOTARY_ISSUER`, or `KAJI_NOTARY_PROFILE` with a profile that `xcrun notarytool store-credentials` made
 - access to the private modules `nsgo-voice` and `nsgo-office`, as for the phone app
 - `SENTRY_DSN`, if the desktop app is to report crashes
 

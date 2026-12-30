@@ -4,8 +4,8 @@ set -euo pipefail
 scripts=$(cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-mkdir -p "$dir/bin" "$dir/repo"/{.github/scripts,apps/ade,apps/studio}
-export DATA="$dir" PATH="$dir/bin:$PATH" GITHUB_REPOSITORY=yldm-ai/kaji PUBLISH_PAUSE=0
+mkdir -p "$dir/bin" "$dir/home" "$dir/repo"/{.github/scripts,apps/ade,apps/studio}
+export DATA="$dir" HOME="$dir/home" PATH="$dir/bin:$PATH" GITHUB_REPOSITORY=yldm-ai/kaji PUBLISH_PAUSE=0
 cp "$scripts"/{build-client,publish-client,backend-version}.sh "$dir/repo/.github/scripts/"
 cd "$dir/repo"
 printf 'name: Kaji\nversion: 0.2.0.0\n' > apps/ade/nsgo.yaml
@@ -27,7 +27,11 @@ tool() { cat > "$dir/bin/$1"; chmod +x "$dir/bin/$1"; }
 tool uname <<< $'#!/bin/sh\necho Darwin'
 tool security <<'K'
 #!/bin/sh
-if [ "$1" = find-identity ]; then cat "$DATA/identities"; else cat "$DATA/keychain" 2>/dev/null; fi
+case "$*" in
+  find-identity*) cat "$DATA/identities" ;;
+  *notary-issuer*) cat "$DATA/issuer" 2>/dev/null ;;
+  *) cat "$DATA/keychain" 2>/dev/null ;;
+esac
 K
 tool sleep <<< $'#!/bin/sh\n'
 tool xcrun <<< $'#!/bin/sh\necho "xcrun $*" >> "$DATA/calls"'
@@ -44,6 +48,7 @@ cat > "$3" <<'N'
 #!/usr/bin/env bash
 set -eu
 echo "nsgo $*" >> "$DATA/calls"
+echo "${NSGO_NOTARY_KEY:-} ${NSGO_NOTARY_KEY_ID:-} ${NSGO_NOTARY_ISSUER:-}" > "$DATA/notary"
 [[ "$1" == build ]] || exit 0
 if [[ -s "$DATA/broken" ]]; then sed -i.old 1d "$DATA/broken"; exit 1; fi
 while (( $# > 1 )); do if [[ "$1" == -version ]]; then version=$2; fi; shift; done
@@ -69,6 +74,7 @@ esac
 G
 
 export SIGNED_BY=LXCL4Z68GU LATEST=v0.2.4.114 BEHIND=v0.2.4.114
+unset KAJI_NOTARY_PROFILE NSGO_APP_STORE_KEY NSGO_APP_STORE_KEY_ID NSGO_APP_STORE_ISSUER
 export NSGO_UPDATES_KEY=key NSGO_NOTARY_KEY=k NSGO_NOTARY_KEY_ID=i NSGO_NOTARY_ISSUER=s
 good='  2) 2222222222222222222222222222222222222222 "Developer ID Application: Us (LXCL4Z68GU)"'
 cat > "$dir/identities" <<I
@@ -89,7 +95,29 @@ publish=.github/scripts/publish-client.sh
 
 $build --check
 NSGO_NOTARY_KEY='' KAJI_NOTARY_PROFILE=kaji $build --check
-refused "Apple's notary needs" env NSGO_NOTARY_ISSUER= $build --check
+
+# Without variables the notary gets the key in Apple's folder and the issuer in the keychain.
+notary=(env -u NSGO_NOTARY_KEY -u NSGO_NOTARY_KEY_ID -u NSGO_NOTARY_ISSUER)
+keys=$HOME/.appstoreconnect/private_keys
+notarized() { if [[ "$(cat "$dir/notary")" != "$1" ]]; then echo "the notary got \"$(cat "$dir/notary")\", not \"$1\"" >&2; exit 1; fi; }
+refused "Apple's notary needs KAJI_NOTARY_PROFILE" "${notary[@]}" $build --check
+mkdir -p "$keys"
+echo key > "$keys/AuthKey_AAA111.p8"
+refused 'needs the issuer of the key AAA111' "${notary[@]}" $build --check
+echo keychain-issuer > "$dir/issuer"
+"${notary[@]}" $build studio 0.1.1.100 > "$dir/out" 2>&1 || { cat "$dir/out" >&2; exit 1; }
+notarized "$keys/AuthKey_AAA111.p8 AAA111 keychain-issuer"
+echo key > "$keys/AuthKey_BBB222.p8"
+refused 'has several keys' "${notary[@]}" $build --check
+refused 'AuthKey_CCC333.p8' "${notary[@]}" NSGO_NOTARY_KEY_ID=CCC333 $build --check
+"${notary[@]}" NSGO_NOTARY_KEY_ID=BBB222 $build studio 0.1.1.100 > "$dir/out" 2>&1 || { cat "$dir/out" >&2; exit 1; }
+notarized "$keys/AuthKey_BBB222.p8 BBB222 keychain-issuer"
+"${notary[@]}" NSGO_APP_STORE_KEY=a NSGO_APP_STORE_KEY_ID=b NSGO_APP_STORE_ISSUER=c $build studio 0.1.1.100 > "$dir/out" 2>&1 || { cat "$dir/out" >&2; exit 1; }
+notarized 'a b c'
+refused 'needs the ID of the key' "${notary[@]}" NSGO_NOTARY_KEY=/some/key.p8 $build --check
+$build studio 0.1.1.100 > "$dir/out" 2>&1 || { cat "$dir/out" >&2; exit 1; }
+notarized 'k i s'
+
 refused 'the keychain has the key for updates' env NSGO_UPDATES_KEY= $build --check
 echo key > "$dir/keychain"
 NSGO_UPDATES_KEY='' $build --check

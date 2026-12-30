@@ -7,9 +7,8 @@
 #
 # `kaji rollout` does this by itself after each release, for the other clients too. This is for one release by hand.
 #
-# The keychain of this Mac holds the Developer ID certificate and, as dev.yldm.kaji.nsgo-updates, the key that signs updates. The environment gives the rest, see build-client.sh for the notary:
+# The keychain of this Mac holds the Developer ID certificate and, as dev.yldm.kaji.nsgo-updates, the key that signs updates. The key for Apple's notary comes from its usual folder or the environment, see build-client.sh. The environment gives the rest:
 #
-#   NSGO_NOTARY_KEY, NSGO_NOTARY_KEY_ID, NSGO_NOTARY_ISSUER   the App Store Connect key that notarizes: its file, its ID and its issuer
 #   SENTRY_DSN   where crash reports go, or "" for a build that reports none
 #   WORK         a folder with 15 GB of room, by default a temporary one
 #   TEST_ON      a command that runs its arguments on another computer in the same folder, such as rbuild: the tests wait in real time, which a Mac that builds exceeds
