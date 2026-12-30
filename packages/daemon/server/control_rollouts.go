@@ -235,6 +235,11 @@ func (t *controlRollouts) heard(ctx context.Context, hosts []rolloutHostView, h 
 		t.state.Commits[r.Version] = r.Commit
 	}
 	about := h.from
+	if h.ev.Type == protocol.HookRolloutWaiting && r.Version == "" {
+		// Its build is tried again, so it is not on its way to the hosts yet.
+		t.emit(h.from, h.ev, r)
+		return
+	}
 	switch h.ev.Type {
 	case protocol.HookRolloutBuildStarted, protocol.HookRolloutBuildFailed:
 		t.emit(h.from, h.ev, r)

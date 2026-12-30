@@ -326,6 +326,40 @@ func TestCheckReusesUnchangedTestBinaries(t *testing.T) {
 	}
 }
 
+// A test that looks at the packages of the repository runs again when one is added, although nothing of its own changed.
+func TestCheckRunsTestsOfTheLayoutAgainForANewPackage(t *testing.T) {
+	origin, run := newOrigin(t)
+	commit := func(name, content string) string {
+		t.Helper()
+		p := filepath.Join(origin, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(content), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+		run("add", ".")
+		run("commit", "--quiet", "-m", name)
+		return run("rev-parse", "HEAD")
+	}
+	commit("go.work", "go 1.27\n\nuse (\n\t./apps/cli\n\t./apps/kaji\n\t./packages/daemon\n)\n")
+	commit("packages/daemon/go.mod", "module github.com/yldm-ai/kaji/packages/daemon\n\ngo 1.27\n")
+	commit("packages/daemon/group/a/a.go", "package a\n")
+	grouped := commit("packages/daemon/layout_test.go", "package daemon\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestLayout(t *testing.T) {\n\tentries, err := os.ReadDir(\".\")\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tfor _, entry := range entries {\n\t\tif entry.IsDir() && entry.Name() != \"group\" {\n\t\t\tt.Errorf(\"%s belongs into the group\", entry.Name())\n\t\t}\n\t}\n}\n")
+	beside := commit("packages/daemon/beside/b.go", "package beside\n")
+
+	s := Source{URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts"), Log: t.Logf}
+	if _, err := s.Head(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Check(t.Context(), grouped); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Check(t.Context(), beside); err == nil || !strings.Contains(err.Error(), "beside belongs into the group") {
+		t.Fatalf("a package beside the groups: %v", err)
+	}
+}
+
 // What passed is only remembered for a package when it passed at once, and with the build tags it was compiled with.
 func TestCheckRemembersOnlyWhatPassedAtOnce(t *testing.T) {
 	origin, run := newOrigin(t)

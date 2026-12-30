@@ -179,6 +179,33 @@ func TestAnUploadThatIsTriedAgainIsToldOnce(t *testing.T) {
 	})
 }
 
+// A test that fails on a busy host is tried again without an end, which is one piece of news.
+func TestABuildThatIsTriedAgainIsToldOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tries := 0
+		f := &fixture{head: "c0", nodes: []Node{rolled()}}
+		told := &toldEvents{}
+		r := told.runner(f.runner(t, t.TempDir()))
+		r.Build = func(context.Context, string) (Build, error) {
+			tries++
+			return Build{}, retryableBuildError{reason: fmt.Sprintf("check x failed under host pressure (load %d)", 30+tries), cause: errors.New("FAIL"), loadSensitive: true}
+		}
+		watchWith(t, r, func() {
+			pause(time.Second)
+			f.head = "c1"
+			pause(time.Hour)
+			told.want(t, "the check fails for an hour", protocol.HookRolloutBuildStarted, protocol.HookRolloutWaiting)
+			if tries < 5 {
+				t.Errorf("%d tries in an hour", tries)
+			}
+			// A newer commit is news again.
+			f.head = "c2"
+			pause(time.Hour)
+			told.want(t, "the next commit fails too", protocol.HookRolloutBuildStarted, protocol.HookRolloutWaiting)
+		})
+	})
+}
+
 type brokenTarget struct{ fakeTarget }
 
 func (*brokenTarget) Upload(context.Context, Build) error { return errors.New("no route") }

@@ -174,6 +174,25 @@ func TestControlCenterCompletesWhatARolloutTells(t *testing.T) {
 	}
 }
 
+// A build that is tried again has no version yet, so the one before stays the one on its way to the hosts.
+func TestControlCenterKeepsTheVersionWhileABuildIsTriedAgain(t *testing.T) {
+	const v1 = "0.2.0.1"
+	b := newRolloutBench(t, "c1", "c2")
+	r := protocol.HookRollout{Repository: "acme/app", Commit: "c1", Version: v1}
+	b.hear(protocol.HookRolloutDone, r)
+	b.run(v1, v1, 0)
+	b.want("the first rollout", protocol.HookRolloutDone)
+	b.hear(protocol.HookRolloutBuildStarted, protocol.HookRollout{Repository: "acme/app", Commit: "c2"})
+	b.hear(protocol.HookRolloutWaiting, protocol.HookRollout{Repository: "acme/app", Commit: "c2", Error: "retry 1 in 1m0s"})
+	b.run(v1, v1, time.Second)
+	if ev := b.want("a build that is tried again", protocol.HookRolloutBuildStarted, protocol.HookRolloutWaiting)[1].Rollout; !strings.Contains(ev.Summary, "retry 1 in 1m0s") || len(ev.Hosts) != 0 {
+		t.Errorf("event = %+v", ev)
+	}
+	if cur := b.r.current(); cur == nil || cur.Version != v1 || !cur.LiveEverywhere {
+		t.Errorf("current = %+v", cur)
+	}
+}
+
 // The commits of the versions that hosts run outlive the many versions that came after them.
 func TestControlCenterKeepsTheCommitsOfItsHosts(t *testing.T) {
 	const old = "0.2.0.1-dev.1"
