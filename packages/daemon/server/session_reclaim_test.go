@@ -473,6 +473,36 @@ func TestReclaimedWorkComesBack(t *testing.T) {
 	}
 }
 
+// Undoing the archiving of a reclaimed session, or writing to it, brings its worktree back first, so that the agent does not work in a folder that is gone.
+func TestAReclaimedSessionComesBackWithItsWorktree(t *testing.T) {
+	b := newMergeBench(t)
+	d := b.d
+	for name, back := range map[string]func(id string) error{
+		"undo": func(id string) error { _, err := b.cl.ArchiveSession(t.Context(), id, false); return err },
+		"message": func(id string) error {
+			_, err := b.cl.SendMessage(t.Context(), protocol.SendSessionMessageRequest{SessionID: id, Text: "go on"})
+			return err
+		},
+	} {
+		ws := b.worktree("feat/" + name)
+		writeFile(t, ws.Cwd, "app.txt", name+"\n")
+		a := failedIn(t, d, ws.Cwd, func(r *protocol.CreateSessionRequest) { r.WorkspaceID = ws.ID })
+		archivePass(t, d, 3*time.Hour)
+		if isDir(ws.Cwd) {
+			t.Fatalf("%s: the worktree is still there", name)
+		}
+		if err := back(a.ID); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got, _ := d.sessions.Get(a.ID); got.Archived || b.now(ws.ID).Archived {
+			t.Errorf("%s: session archived = %v, workspace archived = %v", name, got.Archived, b.now(ws.ID).Archived)
+		}
+		if got, err := os.ReadFile(filepath.Join(ws.Cwd, "app.txt")); err != nil || string(got) != name+"\n" {
+			t.Errorf("%s: the edit reads %q, %v", name, got, err)
+		}
+	}
+}
+
 func TestArchiveFailedAfterOffAndSignInRecheck(t *testing.T) {
 	b := newMergeBench(t)
 	d := b.d

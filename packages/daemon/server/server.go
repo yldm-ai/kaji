@@ -593,6 +593,7 @@ func Start(opts Options) (*Daemon, error) {
 	am.SetWorktreeLister(d.git.ListWorktrees)
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
 	am.SetAgentIdleRelease(func() time.Duration { return cfgMgr.Config().AgentIdleRelease() })
+	am.SetComeBack(func(a protocol.SessionSnapshot) { d.returnWorkspace(context.Background(), a) })
 	am.SetDisabledSkills(func(cwd string) []string { return d.profiles.SkillNames(cwd, cfgMgr.Config().DisabledSkills) })
 	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
 	am.SetLimitConfig(cfgMgr.Config)
@@ -2661,6 +2662,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Archived  bool   `json:"archived"`
 		}
 		_ = unmarshalWireJSON(sm.Data, &req)
+		if a, ok := d.sessions.Get(req.SessionID); ok && a.Archived && !req.Archived {
+			d.returnWorkspace(ctx, a)
+		}
 		ag, err := d.sessions.Archive(req.SessionID, req.Archived)
 		d.sendSessionReply(client, protocol.MsgArchiveSessionResp, sm.RequestID, ag, err)
 
