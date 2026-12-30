@@ -27,6 +27,7 @@ Status: implemented
 ## Consequences
 
 - A long command without output, such as a build, is shown as quiet after ten minutes although it works.
+- The watchdog looks once a minute, so the mark comes up to a minute late.
 - Workspaces from before this version have no issue, so their issues offer a start as before.
 - The lead only sees issues of workspaces the client knows. `kaji` asks one daemon, so it does not mention work on another host.
 - With an older Kaji on the other computer the end has no turn. A turn that was waited for is then recognized by the wait alone.
@@ -34,3 +35,5 @@ Status: implemented
 ## Verification
 
 `follow_elsewhere_test.go` in `server` runs two daemons with a link that can be cut, and the one in `session` covers a restart and a usage limit. `quiet_test.go` in `session` covers the mark. `placement_test.go` and `issue_prompt_test.go` in `server` cover the issue, and the scenarios `SessionActivity` and `IssueWork` what the apps show.
+
+By hand, two daemons of this branch ran on one computer, one linked to the other. A lead with a real model ended its turn and was woken with the result of its child on the other daemon, also after its own daemon had been stopped meanwhile. `kaji ls` showed a hanging turn as "quiet for 11m0s". Two physical computers were not tried.
