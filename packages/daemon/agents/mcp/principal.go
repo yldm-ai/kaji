@@ -92,9 +92,9 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"knowledge_get":    protocol.PermWorkspaceRead,
 	"knowledge_set":    protocol.PermWorkspaceWrite,
 	"knowledge_delete": protocol.PermWorkspaceWrite,
-	"list_providers":       protocol.PermWorkspaceRead,
-	"list_models":          protocol.PermWorkspaceRead,
-	"inspect_provider":     protocol.PermWorkspaceRead,
+	"list_providers":   protocol.PermWorkspaceRead,
+	"list_models":      protocol.PermWorkspaceRead,
+	"inspect_provider": protocol.PermWorkspaceRead,
 
 	// Workspaces, scripts and terminals. Terminal input runs arbitrary shell commands outside any session's approvals, so it needs workspace.manage.
 	"list_workspaces":        protocol.PermWorkspaceRead,
@@ -201,7 +201,10 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"cloudflare_purge_cache": protocol.PermDaemonManage,
 	"cloudflare_d1_query":    protocol.PermDaemonManage,
 
-	// Visuals. They are only registered for Kaji sessions, so outside principals never see them.
+	"browser_hand_over":     protocol.PermWorkspaceWrite,
+	"browser_wait_for_user": protocol.PermWorkspaceRead,
+
+	// Visuals. render_visual is only registered for Kaji sessions, so outside principals never see it.
 	"render_visual": protocol.PermWorkspaceWrite,
 	"make_picture":  protocol.PermWorkspaceWrite,
 }

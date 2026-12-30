@@ -49,6 +49,7 @@ func phoneBrowserPage(cx *core.Scope, app *state.AppState) core.Node {
 			}), nil)
 		}},
 		b.address(cx),
+		workspace.BrowserControl(cx, app, b.ActiveID),
 		core.View{Style: phone.Fill, Children: []core.Node{
 			// The pages stay behind the start page, hidden but in their full size, as a session may drive a tab that nobody looks at.
 			core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}, StyleFunc: func() core.Style {
@@ -152,6 +153,9 @@ func (b *phoneBrowser) sheets(cx *core.Scope) core.Node {
 	}
 	return phone.Sheet{TestID: "browser-menu", Open: b.menu.Get, OnClose: func() { b.menu.Set(false) }, Title: reviewdata.Saying(cx, locales.PaneBrowser), NoTitle: true, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 		return core.Group{
+			core.Show{When: func() bool { return br.CanTakeOver(b.ActiveID()) }, Then: func(cx *core.Scope) core.Node {
+				return row("browser-take-over", lucide.Hand, func(cx *core.Scope) string { return locales.BrowserControlTake(cx) }, nil, func() { br.TakeOver(core.Untracked(cx, b.ActiveID)) })
+			}},
 			phone.Actions(cx, row("browser-copy-url", lucide.Copy, locales.ExplorerCopyURL, b.Empty, func() { cx.SetClipboard(app.BrowserURL.GetUntracked()) })),
 			core.Show{When: func() bool { t, ok := b.ActiveTab(); return ok && t.ViewportW > 0 && t.ViewportH > 0 }, Then: func(cx *core.Scope) core.Node {
 				return row("browser-viewport-reset", lucide.Minimize2, locales.BrowserViewportReset, nil, func() { br.SetViewport(core.Untracked(cx, b.ActiveID), 0, 0) })

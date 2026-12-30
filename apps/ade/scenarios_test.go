@@ -241,6 +241,29 @@ func TestKajiBrowserAutomationLivePage(t *testing.T)       { hosts.BrowserAutoma
 func TestKajiBrowserLinks(t *testing.T)                    { hosts.BrowserLinks(t) }
 func TestKajiBrowserMiniView(t *testing.T)                 { hosts.BrowserMiniView(t) }
 func TestKajiBrowserSessionFiles(t *testing.T)             { hosts.BrowserSessionFiles(t) }
+func TestKajiBrowserControl(t *testing.T)                  { hosts.BrowserControl(t) }
+
+func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
+	mobile.MobileAllScreensVisualAcceptance(t)
+}
+func TestKajiMobileContactOrganize(t *testing.T)          { mobile.MobileContactOrganizeAcceptance(t) }
+func TestKajiMobileContactFinds(t *testing.T)             { mobile.MobileContactFinds(t) }
+func TestKajiShareInVisualAcceptance(t *testing.T)        { mobile.ShareInVisualAcceptance(t) }
+func TestKajiOutboxSendsInOrderOnReconnect(t *testing.T)  { mobile.OutboxSendsInOrderOnReconnect(t) }
+func TestKajiShareSheetWaitsForSwitchedHost(t *testing.T) { mobile.ShareSheetWaitsForSwitchedHost(t) }
+func TestKajiCompactMobileLayout(t *testing.T)            { mobile.CompactMobileLayout(t) }
+func TestKajiMobileShell(t *testing.T)                    { mobile.MobileShell(t) }
+func TestKajiMobileNewTask(t *testing.T)                  { mobile.MobileNewTask(t) }
+func TestKajiMobileSpaces(t *testing.T)                   { mobile.MobileSpaces(t) }
+func TestKajiMobileSpacesViews(t *testing.T)              { mobile.MobileSpacesViews(t) }
+func TestKajiMobileSettingsPages(t *testing.T)            { mobile.MobileSettingsPages(t) }
+func TestKajiMobileLiveActivitySettings(t *testing.T)     { mobile.MobileLiveActivitySettings(t) }
+func TestKajiMobilePairingAnswers(t *testing.T)           { mobile.MobilePairingAnswers(t) }
+func TestKajiMobileHostsTab(t *testing.T)                 { mobile.MobileHostsTab(t) }
+func TestKajiMobileAppIconMenu(t *testing.T)              { mobile.MobileAppIconMenu(t) }
+func TestKajiMobileTwoColumns(t *testing.T)               { mobile.MobileTwoColumns(t) }
+func TestKajiMobileChangesMessages(t *testing.T)          { mobile.MobileChangesMessages(t) }
+func TestKajiMobileHostSwitch(t *testing.T)               { mobile.MobileHostSwitch(t) }
 
 func TestKajiTaskFamily(t *testing.T)             { navigation.TaskFamily(t) }
 func TestKajiChildApprovalsInParent(t *testing.T) { navigation.ChildApprovalsInParent(t) }

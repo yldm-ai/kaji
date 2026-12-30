@@ -50,6 +50,17 @@ func browserMini(cx *core.Scope, app *state.AppState, sessionID func() string) c
 								theme.Textf(func() string { return tab().Label(cx) }, 11.5, ui.Medium, colors.Text),
 							},
 						},
+						core.Show{When: func() bool { h, ok := app.Browser.Hold(tab().ID); return ok && h.Kind != state.BrowserHoldTaken }, Then: func(cx *core.Scope) core.Node {
+							return core.View{TestID: "browser-mini-needs-you", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Left: 9, Right: 9, Bottom: 7}}, Children: []core.Node{
+								theme.Icon(lucide.Hand, 12, colors.Accent),
+								theme.Textf(func() string {
+									if h, _ := app.Browser.Hold(tab().ID); h.Kind == state.BrowserHoldPayment {
+										return locales.BrowserPayTitle(cx, h.Payment.Host)
+									}
+									return locales.BrowserControlAskedTitle(cx)
+								}, 11.5, ui.Semibold, colors.Accent),
+							}}
+						}},
 						// Where the system cannot render a page that is not on screen, the title says where the session is.
 						core.Show{When: func() bool { return len(picture.Get()) > 0 }, Then: func(*core.Scope) core.Node {
 							return core.Image{

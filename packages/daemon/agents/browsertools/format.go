@@ -295,8 +295,24 @@ func summarizeSuccess(r *protocol.BrowserAutomationResult) string {
 		return "Saved the download as " + strings.Join(r.FilePaths, ", ") + " (" + strconv.FormatInt(r.FileBytes, 10) + " bytes)."
 	case protocol.BrowserCmdWait:
 		return "Browser wait matched " + r.Matched + "."
+	case protocol.BrowserCmdHandOver, protocol.BrowserCmdWaitForUser:
+		return summarizeOutcome(r.Outcome)
 	}
 	return "Browser " + r.Command + " complete."
+}
+
+func summarizeOutcome(outcome string) string {
+	switch outcome {
+	case protocol.BrowserUserWaiting:
+		return "The user has not answered yet. Call browser_wait_for_user again, and leave the tab alone until then."
+	case protocol.BrowserUserDone:
+		return "The user gave the tab back. The page may have changed: take a new browser snapshot before you go on."
+	case protocol.BrowserUserDeclined:
+		return "The user declined. Do not try the same step again or another way around it; go on without it or ask in the conversation."
+	case protocol.BrowserUserApproved:
+		return "The user approved this payment once. Repeat the same command now, and only once. If the price or the page changed, Kaji asks again."
+	}
+	return "Nothing in this tab waits for the user."
 }
 
 func writeLogsHeader(b *strings.Builder, c, n int) {

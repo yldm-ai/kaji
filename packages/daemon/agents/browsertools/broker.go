@@ -81,6 +81,10 @@ func commandBit(cmd string) uint32 {
 		return 1 << 24
 	case protocol.BrowserCmdTakeDownload:
 		return 1 << 25
+	case protocol.BrowserCmdHandOver:
+		return 1 << 26
+	case protocol.BrowserCmdWaitForUser:
+		return 1 << 27
 	default:
 		return 0
 	}
@@ -567,7 +571,7 @@ func (b *Broker) drop(reqID string) bool {
 func onlyReads(command string) bool {
 	switch command {
 	case protocol.BrowserCmdListTabs, protocol.BrowserCmdSnapshot, protocol.BrowserCmdWait, protocol.BrowserCmdScreenshot, protocol.BrowserCmdLogs, protocol.BrowserCmdRead,
-		protocol.BrowserCmdDownloads, protocol.BrowserCmdTakeDownload:
+		protocol.BrowserCmdDownloads, protocol.BrowserCmdTakeDownload, protocol.BrowserCmdWaitForUser:
 		return true
 	}
 	return false

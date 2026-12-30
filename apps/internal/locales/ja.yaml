@@ -5695,6 +5695,32 @@ browserSessionTab:
   message: セッションが開いたタブ
 browserMiniOpen:
   message: "{page}：ブラウザーで開く"
+browserControlTake:
+  message: "引き継ぐ"
+browserControlTaken:
+  message: "あなたが操作中"
+browserControlTakenDetail:
+  message: "返すまで、セッションはこのページを見ることも操作することもできません。"
+browserControlGiveBack:
+  message: "返す"
+browserControlAskedTitle:
+  message: "ブラウザーで操作が必要です"
+browserControlDone:
+  message: "完了"
+browserControlDecline:
+  message: "拒否"
+browserPayTitle:
+  message: "{site} での支払いを許可しますか？"
+browserPayPress:
+  message: "セッションが「{button}」を押そうとしています。"
+browserPayStep:
+  message: "セッションが支払いのあるページを操作しようとしています。"
+browserPayAmount:
+  message: "ページの金額は {amount} です。"
+browserPayNoAmount:
+  message: "金額をページで確認してください。"
+browserPayApprove:
+  message: "今回のみ許可"
 browserViewportReset:
   message: ビューポートをリセット
 linkOpenInKaji:

@@ -39,6 +39,7 @@ A session is one managed conversation with a coding agent, with an ID such as `s
 - `run_workflow` `{ workflow_id, cwd?, variables? }` starts a saved workflow run.
 - `browser_navigate`, `browser_evaluate`, `browser_click`, `browser_type` drive the Kaji in-app browser pane. `browser_read` returns a page as Markdown, and `browser_dialog` decides how its next confirm or prompt is answered. `browser_export` saves a picture of the whole page into the session's folder; `browser_downloads` lists the files the page gave, and `browser_save_download` puts one there.
 - `render_visual` `{ title, html, height?, replaces? }` shows a self-contained HTML visual in your chat above your reply.
+- `browser_hand_over` `{ browserId, reason }` gives the tab to the user for a sign-in, a password, a one-time code, a CAPTCHA or card details; never ask for those in the chat. `browser_wait_for_user` `{ browserId }` waits for them, also after `browser_user_control` (the user took the tab over) and `browser_approval_required` (a step would pay). After an approval repeat the same command once; after a refusal leave it.
 
 Keep the `sessionId` returned by `create_session`; every later call needs it.
 
