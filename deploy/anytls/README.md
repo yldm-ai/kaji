@@ -49,7 +49,7 @@ Three things guard the way: the certificate's fingerprint in the link, the AnyTL
 
 4. **On the control computer**, run the smoke test below up to step 2 of it.
 
-5. **On the computer, as the Kaji user**, make a pairing link, which works once. Paste the line of `link.txt` when the command waits for it:
+5. **On the computer, as the Kaji user**, make a pairing link, which works once and gives full control of the computer (`--preset operator` gives less). Paste the line of `link.txt` when the command waits for it:
 
    ```sh
    kaji-cli daemon pair --anytls -

@@ -496,13 +496,20 @@ func (d *Daemon) applyGrants(p protocol.AccessPrincipal) []*wsClient {
 	return live
 }
 
-// endNarrowed ends what p may no longer do.
+// endNarrowed ends what p may no longer do, and tells its live sessions which rights they have now.
 func (d *Daemon) endNarrowed(p protocol.AccessPrincipal, live []*wsClient) {
 	if !slices.Contains(p.Permissions, protocol.PermTunnelManage) {
 		d.revokePrincipalTunnels(p.ID)
 	}
 	for _, c := range live {
 		d.endLostGrants(c)
+		c.mu.Lock()
+		version := c.sessionProtocol
+		c.mu.Unlock()
+		// Before its first server_info a client takes none for a change, and that one has the new rights anyway. Clients that predate this ignore a second one.
+		if version != 0 {
+			d.sendServerInfo(c, version)
+		}
 	}
 }
 

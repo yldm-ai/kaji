@@ -418,6 +418,7 @@ type wsClient struct {
 	fileSubs         map[string]func()         // file.subscribe subscription ID -> unsubscribe
 	clientsSub       bool                      // observes daemon.clients.changed
 	clientsSubAll    bool                      // observation includes CLI/MCP sessions
+	sessionProtocol  int                       // what its hello agreed on; 0 until it got the server_info
 }
 
 type outboundFrame struct {
@@ -1614,6 +1615,7 @@ func (c *wsClient) close() {
 func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 	host, _ := os.Hostname()
 	client.mu.Lock()
+	client.sessionProtocol = sessionProtocol
 	principalID := client.principalID
 	perms := client.perms.list()
 	client.mu.Unlock()

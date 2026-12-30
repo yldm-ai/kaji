@@ -87,6 +87,11 @@ func TestUserErrorTranslatesDaemonPermissionDenials(t *testing.T) {
 	if got := userErr("sales.csv: permission denied"); got != "sales.csv: permission denied" {
 		t.Fatalf("filesystem error was rewritten to %q", got)
 	}
+	// Neither is what a shell says of a file it may not run.
+	const shell = "Setup failed: zsh:1: permission denied: ./scripts/setup.sh"
+	if got := userErr(shell); got != shell {
+		t.Fatalf("the error of a shell was rewritten to %q", got)
+	}
 	if got := userErr("connection refused"); got != "connection refused" {
 		t.Fatalf("ordinary error was rewritten to %q", got)
 	}

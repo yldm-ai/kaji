@@ -46,6 +46,7 @@ type Options struct {
 // EventHandlers receives asynchronous server push events.
 type EventHandlers struct {
 	OnServerInfo      func(protocol.ServerInfoPayload)
+	OnAccess          func(protocol.ServerInfoPayload) // the daemon gave this connection other rights; the payload is ServerInfo with them
 	OnProjectUpdate   func(protocol.Project)
 	OnWorkspaceUpdate func(protocol.Workspace)
 	OnLabelUpdate     func(protocol.WorkspaceLabel)
@@ -1109,6 +1110,22 @@ func (c *Client) Connect(ctx context.Context) error {
 	}
 }
 
+// takeStatus takes the rights that the daemon gave this connection after it began, from another server_info.
+func (c *Client) takeStatus(data []byte) {
+	var env protocol.Envelope
+	var now protocol.ServerInfoPayload
+	if jsonUnmarshal(data, &env) != nil || jsonUnmarshal(env.Payload, &now) != nil || now.Status != "server_info" {
+		return
+	}
+	c.mu.Lock()
+	c.info.Access = now.Access
+	info := c.info
+	c.mu.Unlock()
+	if c.handlers.OnAccess != nil {
+		c.handlers.OnAccess(info)
+	}
+}
+
 func (c *Client) ServerInfo() protocol.ServerInfoPayload {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -1305,8 +1322,11 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 				continue
 			}
 			if dec.envType != protocol.EnvelopeSession {
-				if dec.envType == protocol.EnvelopePong {
+				switch dec.envType {
+				case protocol.EnvelopePong:
 					live.answered(dec.timestamp)
+				case protocol.EnvelopeStatus:
+					c.takeStatus(data)
 				}
 				continue
 			}

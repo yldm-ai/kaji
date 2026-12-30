@@ -700,6 +700,8 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	endpoint := core.NewSignal(cx, "")
+	// What the invitation allows, which the dialog says beside it: whoever opens the link has these rights.
+	granted := core.NewSignal(cx, protocol.AccessPreset(""))
 	// Mint a single-use invitation only on demand. Ignore late replies after a close, reopen or host switch.
 	var generation uint64
 	cx.Effect(func() {
@@ -739,6 +741,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 					app.NotifyError(err.Error())
 					return
 				}
+				granted.Set(protocol.PresetFor(inv.Invitation.Permissions))
 				app.PairingOffer.Set(&inv.Offer)
 				app.PairingLink.Set(inv.Link)
 			})
@@ -758,7 +761,14 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 	caption := func() string {
 		if o := app.PairingOffer.Get(); o != nil {
-			return locales.PairDeviceHost(cx, o.Hostname)
+			host := locales.PairDeviceHost(cx, o.Hostname)
+			switch granted.Get() {
+			case protocol.PresetOwner:
+				return host + "\n" + locales.AccessPresetOwner(cx) + ": " + locales.AccessPresetOwnerDesc(cx)
+			case protocol.PresetOperator:
+				return host + "\n" + locales.AccessPresetOperator(cx) + ": " + locales.AccessPresetOperatorDesc(cx)
+			}
+			return host
 		}
 		if tailnet.Supported && app.ActiveHostID.Get() == "local" && endpoint.Get() == "" {
 			return locales.TailnetWaiting(cx)
