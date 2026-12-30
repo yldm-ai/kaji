@@ -13,6 +13,9 @@ import (
 // recheckRestarted is the event of a recheck that restarted the agent first.
 const recheckRestarted = "agent-restarted"
 
+// StaleWaitingInputAfter is how long an idle waiting_input session with no open question, permission or reported need may sit before reconciliation settles it to done or archived.
+const StaleWaitingInputAfter = 24 * time.Hour
+
 var errNothingToRecheck = errors.New("the session does not wait for an answer that can be checked again")
 
 // signInRefused reports whether the last turn failed because the agent's sign-in was refused.
@@ -89,6 +92,75 @@ func (m *Manager) ExpireRequest(sessionID string) (bool, error) {
 	}
 	la.snap = saved
 	la.mu.Unlock()
+	m.broadcastUpdate(saved)
+	return true, nil
+}
+
+// ReconcileStaleWaitingInput settles an idle waiting_input session with no open question, permission, reported need, proposal, queued message or paused goal after it has sat unchanged for after.
+// Sessions with a stale cut-turn error or limit stop reconcile to done; unused sessions without a message (LastSequence == 0) archive when archiveUnused is true.
+func (m *Manager) ReconcileStaleWaitingInput(sessionID string, now time.Time, after time.Duration, archiveUnused bool) (bool, error) {
+	la, ok := m.lookup(sessionID)
+	if !ok {
+		return false, nil
+	}
+	la.mu.Lock()
+	a := la.snap
+	if la.deleted || a.Archived || a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing ||
+		protocol.SessionNeedsInput(a) || a.Progress.NeedsSince() != nil || protocol.SessionWorking(a) || len(a.LaterMessages) > 0 ||
+		a.MoveProposal != nil || a.SkillProposal != nil || len(a.RuleProposals) > 0 || len(a.QueuedMessages) > 0 ||
+		(a.Goal != nil && (a.Goal.Status == protocol.GoalPaused || a.Goal.Status == protocol.GoalBlocked || a.Goal.Status == protocol.GoalBudgetLimited)) ||
+		protocol.SessionHookState(a) != protocol.HookStateWaitingInput {
+		la.mu.Unlock()
+		return false, nil
+	}
+	ref := a.UpdatedAt
+	if ref.IsZero() {
+		ref = a.CreatedAt
+	}
+	if after > 0 && (ref.IsZero() || now.Sub(ref) < after) {
+		la.mu.Unlock()
+		return false, nil
+	}
+	if ref.IsZero() {
+		ref = now.UTC()
+	}
+	archived := false
+	switch {
+	case a.LastError != "" || (a.Limits != nil && a.Limits.Stop != nil):
+		a.LastError = ""
+		if a.Limits != nil && a.Limits.Stop != nil {
+			lim := *a.Limits
+			lim.Stop = nil
+			a.Limits = &lim
+		}
+		if a.AttentionRequired && a.AttentionReason == protocol.AttentionError {
+			a.AttentionRequired, a.AttentionReason, a.AttentionTimestamp = false, "", nil
+		}
+		if a.Finish == nil && a.LastSequence > 0 && protocol.SessionOver(a) {
+			a.Finish = &protocol.SessionFinish{At: ref}
+		}
+	case a.LastSequence == 0 && archiveUnused:
+		a.Archived = true
+		a.AttentionRequired, a.AttentionReason, a.AttentionTimestamp = false, "", nil
+		a.Finish = &protocol.SessionFinish{At: ref, AutoArchived: true}
+		archived = true
+	default:
+		la.mu.Unlock()
+		return false, nil
+	}
+	saved, err := m.store.SaveSession(a)
+	if err != nil {
+		la.mu.Unlock()
+		return false, err
+	}
+	la.snap = saved
+	if archived {
+		la.parked = true
+	}
+	la.mu.Unlock()
+	if archived {
+		m.releaseIdleRuntime(saved)
+	}
 	m.broadcastUpdate(saved)
 	return true, nil
 }

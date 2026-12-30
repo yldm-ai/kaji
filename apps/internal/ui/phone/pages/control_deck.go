@@ -66,6 +66,13 @@ func (c *controlPage) card(cx *core.Scope, item func() state.ControlRequest, _ f
 		Avatar: phone.RowAvatar(cx, c.app, controlPlain(row), phone.AvatarDeck, c.colors.Surface),
 		Name:   func() string { return phone.RowName(row()) },
 		Work:   func() string { return phone.RowWork(row()) },
+		Time: func() string {
+			at := req.Since
+			if at.IsZero() {
+				at = row().At
+			}
+			return controlWhen(cx, at, c.clock.Get())
+		},
 		Status: phone.StatusLine{TestID: "control-status-" + req.Key, Status: func() string { return protocol.TaskNeedsInput }, Host: func() string { return phone.RowHost(cx, c.app, row()) }, ID: func() string { return cmp.Or(req.Card.Session.ID, row().Session.ID) }, ShowStatus: func() bool { return false }},
 		Queue: core.Show{When: func() bool { return len(queue()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return c.queue(cx, queue, next)

@@ -34,6 +34,24 @@ func TestSessionHookStateBetweenTurns(t *testing.T) {
 	}{
 		"finished":                  {func(*SessionSnapshot) {}, HookStateDone},
 		"never got a message":       {func(a *SessionSnapshot) { a.LastSequence = 0 }, HookStateWaitingInput},
+		"bot home without a message": {func(a *SessionSnapshot) {
+			a.LastSequence = 0
+			a.Labels = map[string]string{"kaji.bot_handle": "kaji", "kaji.bot_role": "home"}
+		}, HookStateDone},
+		"bot group without a message": {func(a *SessionSnapshot) {
+			a.LastSequence = 0
+			a.Labels = map[string]string{"kaji.bot_role": "group"}
+		}, HookStateDone},
+		"bot home with pending question": {func(a *SessionSnapshot) {
+			a.LastSequence = 0
+			a.Labels = map[string]string{"kaji.bot_handle": "kaji", "kaji.bot_role": "home"}
+			a.PendingQuestions = []SessionQuestionRequest{{ID: "q1"}}
+		}, HookStateNeedsInput},
+		"bot home with queued message": {func(a *SessionSnapshot) {
+			a.LastSequence = 0
+			a.Labels = map[string]string{"kaji.bot_handle": "kaji", "kaji.bot_role": "home"}
+			a.QueuedMessages = make([]QueuedMessage, 1)
+		}, HookStateWaitingInput},
 		"closed without a message":  {func(a *SessionSnapshot) { a.LastSequence, a.Status = 0, SessionStatusClosed }, HookStateClosed},
 		"paused goal":               {func(a *SessionSnapshot) { a.Goal = &SessionGoal{Status: GoalPaused} }, HookStateWaitingInput},
 		"blocked goal":              {func(a *SessionSnapshot) { a.Goal = &SessionGoal{Status: GoalBlocked} }, HookStateWaitingInput},

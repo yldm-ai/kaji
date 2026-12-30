@@ -212,7 +212,7 @@ func TestControlBellAndPressure(t *testing.T) {
 		s.Workspaces.Set([]protocol.Workspace{{ID: "a", Title: "Fix auth"}, {ID: "b", Title: "Relay"}})
 		s.Sessions.Set([]protocol.SessionSnapshot{
 			{ID: "sa", WorkspaceID: "a", Provider: "claude", Status: protocol.SessionStatusIdle, UpdatedAt: time.Now(), PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p", ToolName: "Bash"}}},
-			{ID: "sb", WorkspaceID: "b", Provider: "claude", Status: protocol.SessionStatusIdle, UpdatedAt: time.Now()},
+			{ID: "sb", WorkspaceID: "b", Provider: "claude", Status: protocol.SessionStatusRunning, UpdatedAt: time.Now()},
 		})
 		s.Resources.Pressure.Set(&protocol.HostPressure{Kind: protocol.PressureMemory, Heaviest: []protocol.ResourceUsage{{ID: "x", Kind: "terminal", Name: "npm run dev", MemoryBytes: 6 << 30}}})
 		return PhoneControl(cx, s, nil)

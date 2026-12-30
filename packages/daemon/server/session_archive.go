@@ -31,6 +31,9 @@ func (d *Daemon) startSessionArchive() func() {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		if err := d.reconcileStaleWaits(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			d.logger().Warn("reconcile stale waits on startup", "error", err)
+		}
 		t := time.NewTimer(sessionArchiveStartupDelay)
 		defer t.Stop()
 		for {
@@ -272,14 +275,41 @@ func (d *Daemon) cleanUpFinished(ctx context.Context, now time.Time) error {
 // recheckMost is how many sessions one pass asks again, so that a host with many old waits does not start them all at once.
 const recheckMost = 3
 
-// recheckWaits asks the sessions that have waited for an answer for recheck_needs_after whether they still need one, and takes back the mark of a permission that is no longer asked for. Bots and what is pinned to a later time are left alone.
-func (d *Daemon) recheckWaits(ctx context.Context, now time.Time) error {
-	delay, err := d.cfgMgr.Config().RecheckNeedsDelay()
+// reconcileStaleWaits clears expired permission marks with no open requests and settles stale waiting_input sessions that have no pending question or active need.
+func (d *Daemon) reconcileStaleWaits(ctx context.Context, now time.Time) error {
+	staleAfter, err := d.cfgMgr.Config().ArchiveFinishedDelay()
 	if err != nil {
 		return err
 	}
-	asked := 0
-	for _, a := range d.sessions.List("", false) {
+	if staleAfter <= 0 {
+		staleAfter = session.StaleWaitingInputAfter
+	}
+	sessions := d.sessions.List("", false)
+	var (
+		loadedUsage bool
+		workspaces  map[string]protocol.Workspace
+		inUse       map[string]bool
+	)
+	loadUsage := func() error {
+		if loadedUsage {
+			return nil
+		}
+		list, err := d.store.ListWorkspaces(true)
+		if err != nil {
+			return err
+		}
+		workspaces = make(map[string]protocol.Workspace, len(list))
+		for _, ws := range list {
+			workspaces[ws.ID] = ws
+		}
+		inUse, err = d.sessionsInUse(sessions, now.Add(-staleAfter))
+		if err != nil {
+			return err
+		}
+		loadedUsage = true
+		return nil
+	}
+	for _, a := range sessions {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -287,8 +317,54 @@ func (d *Daemon) recheckWaits(ctx context.Context, now time.Time) error {
 			d.logger().Warn("take back an old request", "session", a.ID, "error", err)
 		} else if expired {
 			d.logger().Info("took back a request that is no longer open", "session", a.ID)
+			if updated, ok := d.sessions.Get(a.ID); ok {
+				a = updated
+			}
 		}
-		if delay == 0 || asked >= recheckMost || a.SideChatOf != "" || a.Labels["kaji.bot_id"] != "" || a.Labels["kaji.bot_role"] != "" {
+		if protocol.SessionHookState(a) != protocol.HookStateWaitingInput {
+			continue
+		}
+		archiveUnused := false
+		if a.LastSequence == 0 && archivableSession(a) {
+			ref := a.UpdatedAt
+			if ref.IsZero() {
+				ref = a.CreatedAt
+			}
+			if !ref.IsZero() && now.Sub(ref) >= staleAfter {
+				if err := loadUsage(); err != nil {
+					return err
+				}
+				ws, known := workspaces[a.WorkspaceID]
+				archiveUnused = !inUse[a.ID] && (!known || ws.Archived || (!ws.Pinned && ws.SnoozedUntil == nil))
+			}
+		}
+		if settled, err := d.sessions.ReconcileStaleWaitingInput(a.ID, now, staleAfter, archiveUnused); err != nil {
+			d.logger().Warn("reconcile stale waiting_input session", "session", a.ID, "error", err)
+		} else if settled {
+			d.logger().Info("reconciled stale waiting_input session", "session", a.ID)
+		}
+	}
+	return nil
+}
+
+// recheckWaits asks the sessions that have waited for an answer for recheck_needs_after whether they still need one, and takes back the mark of a permission that is no longer asked for. Bots and what is pinned to a later time are left alone.
+func (d *Daemon) recheckWaits(ctx context.Context, now time.Time) error {
+	if err := d.reconcileStaleWaits(ctx, now); err != nil {
+		return err
+	}
+	delay, err := d.cfgMgr.Config().RecheckNeedsDelay()
+	if err != nil {
+		return err
+	}
+	if delay == 0 {
+		return nil
+	}
+	asked := 0
+	for _, a := range d.sessions.List("", false) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if asked >= recheckMost || a.SideChatOf != "" || a.Labels["kaji.bot_id"] != "" || a.Labels["kaji.bot_role"] != "" {
 			continue
 		}
 		if ws, ok, err := d.store.GetWorkspace(a.WorkspaceID); err == nil && ok && (ws.Archived || ws.SnoozedUntil != nil) {
