@@ -254,6 +254,10 @@ func newControlRegisterCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			tier, err := placement.size(on == onAuto)
+			if err != nil {
+				return err
+			}
 			if err := cmdutil.CheckPRNumber(cmd.Flags(), prNumber); err != nil {
 				return err
 			}
@@ -294,7 +298,7 @@ func newControlRegisterCmd() *cobra.Command {
 						return err
 					}
 					if on != "" {
-						if ws.Placement, err = placementRequest(cl, cfg.Provider, rules); err != nil {
+						if ws.Placement, err = placementRequest(cl, cfg.Provider, rules, tier); err != nil {
 							return err
 						}
 					}

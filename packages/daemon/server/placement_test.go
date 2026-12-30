@@ -450,11 +450,11 @@ func TestWhyPlaced(t *testing.T) {
 	st := protocol.PlacementStatus{Hosts: []protocol.PlacementHost{{ID: "macbook-pro"}, {ID: "macbook-air"}, {ID: "oracle"}, {ID: "pve3", Name: "pve3", Load: &pve3.Load, Reason: protocol.PlacementNoSlot}, {ID: "nas", Name: "nas", Reason: protocol.PlacementOffline}}}
 	ready := []placement.Candidate{oracle, air, pro}
 	const busy = "; macbook-pro at 85% of its limits (CPU 68%) is more loaded; pve3 takes no work: has no free slot: its load average is 47 on 20 cores; nas takes no work: offline"
-	if got, want := whyPlaced(oracle, ready, st, nil, protocol.HostRules{}), "oracle at 20% of its limits (memory 17%) with 3 free slots; macbook-air at 64% of its limits (CPU 51%) is more loaded"+busy; got != want {
+	if got, want := whyPlaced(oracle, ready, st, nil, protocol.HostRules{}, protocol.TaskTierStandard), "oracle at 20% of its limits (memory 17%) with 3 free slots; macbook-air at 64% of its limits (CPU 51%) is more loaded"+busy; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	passed := passedOver(st, map[string]string{"oracle": protocol.PlacementNoProject}, map[string]error{"oracle": errors.New("API rate limit\nexceeded")}, protocol.HostRules{})
-	if got, want := whyPlaced(air, ready, st, passed, protocol.HostRules{}), "macbook-air at 64% of its limits (CPU 51%) with 2 free slots; oracle at 20% of its limits (memory 17%) was passed over: could not clone the project: API rate limit exceeded"+busy; got != want {
+	if got, want := whyPlaced(air, ready, st, passed, protocol.HostRules{}, protocol.TaskTierStandard), "macbook-air at 64% of its limits (CPU 51%) with 2 free slots; oracle at 20% of its limits (memory 17%) was passed over: could not clone the project: API rate limit exceeded"+busy; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	if got, want := whyNext(protocol.PlacementStatus{Hosts: st.Hosts[4:]}), "no host takes new work (nas: offline)"; got != want {

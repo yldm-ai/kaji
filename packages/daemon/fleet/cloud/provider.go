@@ -86,7 +86,7 @@ const (
 )
 
 // gcpAllowedTypes may be created at Google Cloud unless the configuration names others.
-var gcpAllowedTypes = []string{"e2-small", "e2-medium", "e2-standard-2", "e2-standard-4", "n2-standard-2", "n2-standard-4"}
+var gcpAllowedTypes = []string{"e2-small", "e2-medium", "e2-standard-2", "e2-standard-4", "e2-standard-8", "n2-standard-2", "n2-standard-4"}
 
 type catalogEntry struct {
 	protocol.CloudProvider

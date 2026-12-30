@@ -10,14 +10,14 @@ The daemon handles a placement request in this order:
 2. Apply `PlacementConfig.Effective` to derive CPU, memory, disk, and session caps.
 3. Calculate free slots from measured resources, running sessions, reservations, and starting sessions.
 4. Filter offline, stale, cordoned, tainted, incompatible, and capability-incomplete hosts.
-5. Order the remaining hosts by load, free slots, running sessions, then deterministic round-robin tie state.
-6. Atomically reserve capacity. If none fits, persist the request and grow the approved cloud pool.
+5. Take the tier of the work from the request, `kaji.yaml` or fixed words of the prompt (`placement.RuleTier`). Order the remaining hosts by how their cores suit the tier, load, free slots, running sessions, then deterministic round-robin tie state. A host that is too small counts as having room only when the pool cannot make a larger node.
+6. Atomically reserve capacity. If none fits, persist the request and grow the approved cloud pool by a node of that tier.
 
 This path must not call an agent session, start a provider turn, wait for a prompt, or call an LLM. A healthy implementation should complete the local decision in milliseconds; cloud API latency is asynchronous work after the decision and never blocks sizing correctness.
 
 ## Autoscaling
 
-Queued demand invokes the cloud pool using configured preference, defaulting to GCP, then Azure, then AWS. Growth is serialized and budget checked. Provider offers return alternate zones; a capacity failure cleans up the failed attempt and retries the next zone. A node is not considered capacity until it is ready, joined, and visible to placement.
+Queued demand invokes the cloud pool using configured preference, defaulting to GCP, then Azure, then AWS, and for light work to Azure, then GCP, then AWS. Growth is serialized and budget checked. Provider offers return alternate zones; a capacity failure cleans up the failed attempt and retries the next zone. A node is not considered capacity until it is ready, joined, and visible to placement.
 
 ## Optional task classification with TypeSafe Jev
 

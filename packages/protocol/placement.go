@@ -48,13 +48,16 @@ const (
 	DefaultPlacementSessionDiskGB   = 2.0
 	// SmallHostCores is the most cores of a machine that is too small for builds: it runs one session at once unless its configuration says otherwise, and gets placed work only while no larger host has room.
 	SmallHostCores = 2
+	// A machine with up to StandardHostCores runs at most StandardHostSessions at once, unless its configuration says otherwise.
+	StandardHostCores    = 4
+	StandardHostSessions = 3
 )
 
 // PlacementConfig caps what automatic placement may start on this machine, so that the other work on it keeps its share. It does not limit what a user starts on this host by choosing it. A zero cap means its default.
 type PlacementConfig struct {
 	// Disabled keeps automatically placed work off this machine.
 	Disabled bool `json:"disabled,omitempty" yaml:"disabled,omitempty"`
-	// MaxSessions is how many sessions may run at once, however idle the machine is; 0 allows one per core, at most one per 2 GB of memory, and one in all with SmallHostCores or fewer. How many can start now depends on what else runs on the machine, see HostLoad.Slots.
+	// MaxSessions is how many sessions may run at once, however idle the machine is; 0 allows one per core, at most one per 2 GB of memory, one in all with SmallHostCores or fewer, and StandardHostSessions with up to StandardHostCores. How many can start now depends on what else runs on the machine, see HostLoad.Slots.
 	MaxSessions int `json:"maxSessions,omitempty" yaml:"max_sessions,omitempty"`
 	// MaxCPUPercent and MaxMemoryPercent are how busy the whole machine may be, whatever keeps it busy.
 	MaxCPUPercent    int `json:"maxCpuPercent,omitempty" yaml:"max_cpu_percent,omitempty"`
@@ -153,8 +156,11 @@ func (p PlacementChange) Apply(c PlacementConfig) (PlacementConfig, error) {
 func (c PlacementConfig) Effective(cores int, memoryTotal uint64) PlacementConfig {
 	if c.MaxSessions <= 0 {
 		c.MaxSessions = max(cores, 1)
-		if cores <= SmallHostCores {
+		switch {
+		case cores <= SmallHostCores:
 			c.MaxSessions = 1
+		case cores <= StandardHostCores:
+			c.MaxSessions = min(cores, StandardHostSessions)
 		}
 		if memoryTotal > 0 {
 			c.MaxSessions = max(min(c.MaxSessions, int(memoryTotal/(DefaultPlacementSessionMemoryGB*(1<<30)))), 1)
@@ -384,6 +390,8 @@ type HostReserveRequest struct {
 	// RequiredTools are executables the session will use on the host, such as kubectl.
 	RequiredTools     []string `json:"requiredTools,omitempty"`
 	RequireKubeconfig bool     `json:"requireKubeconfig,omitempty"`
+	// Tier is how large a machine the work needs; empty leaves it to the rules of the daemon.
+	Tier TaskTier `json:"tier,omitempty"`
 	HostRules
 }
 
@@ -403,6 +411,8 @@ type PlacementRequest struct {
 	// RequiredTools are executables the session will use on the host, such as kubectl.
 	RequiredTools     []string `json:"requiredTools,omitempty"`
 	RequireKubeconfig bool     `json:"requireKubeconfig,omitempty"`
+	// Tier is how large a machine the work needs; empty leaves it to the rules of the daemon.
+	Tier TaskTier `json:"tier,omitempty"`
 	HostRules
 }
 

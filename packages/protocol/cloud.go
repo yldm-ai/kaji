@@ -103,14 +103,16 @@ type CloudCredentialField struct {
 type CloudNodeSpec struct {
 	Provider string `json:"provider"`
 	// Account is the named account of the provider that pays for the node; empty is the default one.
-	Account       string `json:"account,omitempty"`
-	Name          string `json:"name,omitempty"`
-	Region        string `json:"region,omitempty"`
-	Zone          string `json:"zone,omitempty"`
-	InstanceType  string `json:"instanceType,omitempty"`
-	DiskGB        int    `json:"diskGb,omitempty"`
-	Subnet        string `json:"subnet,omitempty"`
-	SecurityGroup string `json:"securityGroup,omitempty"`
+	Account      string `json:"account,omitempty"`
+	Name         string `json:"name,omitempty"`
+	Region       string `json:"region,omitempty"`
+	Zone         string `json:"zone,omitempty"`
+	InstanceType string `json:"instanceType,omitempty"`
+	// Tier is the work the node is for. It chooses the machine type and the disk that are left out, and follows from the type when it is left out itself.
+	Tier          TaskTier `json:"tier,omitempty"`
+	DiskGB        int      `json:"diskGb,omitempty"`
+	Subnet        string   `json:"subnet,omitempty"`
+	SecurityGroup string   `json:"securityGroup,omitempty"`
 	// Image is an image layer of CloudProvider.Images. Empty takes the one of the project, then the provider's default.
 	Image string `json:"image,omitempty"`
 	// Project is the ID, name or folder of the daemon's project whose kaji.yaml and files choose the image; empty looks for the project of Repo.
@@ -153,6 +155,7 @@ type CloudQuote struct {
 	// EveryAPIQuotaUSD is what the node's own EveryAPI token may spend, or UnlimitedEveryAPIQuotaUSD; 0 means that it gets none.
 	EveryAPIQuotaUSD float64   `json:"everyapiQuotaUsd,omitempty"`
 	ExpiresAt        time.Time `json:"expiresAt"`
+	CloudSessionCost
 	// Covered reports that the pool's allowlist and budget cover the node, so that nobody has to accept its price; NotCovered is why they do not.
 	Covered    bool   `json:"covered,omitempty"`
 	NotCovered string `json:"notCovered,omitempty"`
@@ -212,6 +215,15 @@ type CloudNode struct {
 	ReadyAt   *time.Time `json:"readyAt,omitempty"`
 	// IdleSince is when the node was last seen working; nil while it works.
 	IdleSince *time.Time `json:"idleSince,omitempty"`
+	CloudSessionCost
+}
+
+// CloudSessionCost is what one session on a node costs while the node is as full as it is meant to be.
+type CloudSessionCost struct {
+	// Sessions is how many sessions the node is meant for.
+	Sessions int `json:"sessions,omitempty"`
+	// SessionHourlyUSD is the machine, its disk and its address per hour, divided by Sessions; 0 when the price is not known in US dollars.
+	SessionHourlyUSD float64 `json:"sessionHourlyUsd,omitempty"`
 }
 
 // CloudStatus is everything the daemon knows about cloud nodes.

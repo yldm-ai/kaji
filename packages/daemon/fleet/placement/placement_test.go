@@ -32,7 +32,7 @@ func TestCapsDefaultToTheMachine(t *testing.T) {
 		cores  int
 		memory uint64
 		want   int
-	}{{8, 32 << 30, 8}, {16, 8 << 30, 4}, {4, 16 << 30, 4}, {4, 1 << 30, 1}, {2, 8 << 30, 1}, {1, 0, 1}, {0, 0, 1}, {6, 0, 6}} {
+	}{{8, 32 << 30, 8}, {16, 8 << 30, 4}, {4, 16 << 30, 3}, {3, 16 << 30, 3}, {4, 1 << 30, 1}, {2, 8 << 30, 1}, {1, 0, 1}, {0, 0, 1}, {6, 0, 6}} {
 		if got := (protocol.PlacementConfig{}).Effective(tc.cores, tc.memory); got.MaxSessions != tc.want || got.MaxCPUPercent != 80 || got.MaxMemoryPercent != 85 || got.MinFreeDiskGB != 10 {
 			t.Errorf("%d cores, %d bytes: %+v, want %d sessions", tc.cores, tc.memory, got, tc.want)
 		}
@@ -374,7 +374,7 @@ func TestFreeSlotsComeFromTheLoadNow(t *testing.T) {
 		{"lighter sessions by the config", machine(4, 24, 0, 17, .2, 0), protocol.PlacementConfig{SessionCores: .5, MaxSessions: 9}, 6},
 		{"one idle core", machine(1, 2, 5, 40, .1, 0), protocol.PlacementConfig{}, 1},
 		{"two cores, at half of the CPU limit", machine(2, 4, 40, 40, 1, 0), protocol.PlacementConfig{}, 1},
-		{"unknown readings leave the cap", Reading{Cores: 4, Running: 1}, protocol.PlacementConfig{}, 3},
+		{"unknown readings leave the cap", Reading{Cores: 4, Running: 1}, protocol.PlacementConfig{}, 2},
 	} {
 		if l := NewGauge().Load(tc.r, tc.cfg); l.Slots == nil || *l.Slots != tc.slots {
 			t.Errorf("%s: %v free slots, want %d", tc.name, *l.Slots, tc.slots)
@@ -407,16 +407,16 @@ func TestFreeSlotsComeFromTheLoadNow(t *testing.T) {
 		t.Errorf("3 GB above the disk minimum leave %d slots", *l.Slots)
 	}
 	// Reserved work is not in the readings yet.
-	g := NewGauge()
+	g, four := NewGauge(), protocol.PlacementConfig{MaxSessions: 4}
 	for want := 2; want >= 0; want-- {
-		if _, l := g.Reserve(machine(4, 24, 3, 17, .2, 0), protocol.PlacementConfig{}); *l.Slots != want {
+		if _, l := g.Reserve(machine(4, 24, 3, 17, .2, 0), four); *l.Slots != want {
 			t.Errorf("%d slots after a reservation, want %d", *l.Slots, want)
 		}
 	}
-	if l := g.Load(machine(4, 24, 3, 17, .2, 0), protocol.PlacementConfig{}); *l.Slots != 0 {
+	if l := g.Load(machine(4, 24, 3, 17, .2, 0), four); *l.Slots != 0 {
 		t.Errorf("%d slots beside three reservations", *l.Slots)
 	}
-	if id, l := g.Reserve(machine(4, 24, 3, 17, .2, 0), protocol.PlacementConfig{}); id != "" || l.Reason != protocol.PlacementNoSlot {
+	if id, l := g.Reserve(machine(4, 24, 3, 17, .2, 0), four); id != "" || l.Reason != protocol.PlacementNoSlot {
 		t.Errorf("a fourth reservation %q for three slots, %+v", id, l)
 	}
 }

@@ -12,7 +12,7 @@ kaji cloud destroy <node>
 
 - Every [account](#several-cloud-accounts) has its own daily budget, 30 USD per UTC day by default (`daily_budget_usd`), and `kaji cloud list` shows what each one spends. A node you approve yourself has to fit into it for whole days. The budget counts list prices; traffic, what agents use at EveryAPI, and nodes without a price in USD are not in it. Disks and addresses count at AWS, Google Cloud and Azure only.
 - With the pool enabled, the daemon creates nodes by itself from what the budget has left, up to `cloud_pool.hourly_cap_usd` (3) per hour in all accounts together, and shares them between sessions. When the budget is used up it destroys idle nodes, and stops the others until the next day. `kaji cloud pool` shows every setting with its source, and `kaji daemon config set cloud.aws.daily_budget_usd 10` changes one. Without `cloud_pool.accounts` the pool uses Google Cloud, Azure and AWS, each once you signed in to it with `kaji cloud login`, and leaves out one of which `cloud_pool.types` names no machine. To keep a provider that you signed in to out of the pool, list the others: `kaji daemon config set cloud_pool.accounts '[gcp]'`.
-- New nodes go to Google Cloud first, then to Azure, then to AWS: the next provider gets one when the one before has no budget, credentials or machine. `kaji daemon config set cloud_pool.prefer '[azure, gcp]'` changes the order; providers that are not in it come last. With `'[]'` the account with the most budget left goes first, whatever its provider.
+- New nodes go to Google Cloud first, then to Azure, then to AWS, and those for [light work](#machine-size) to Azure first: the next provider gets one when the one before has no budget, credentials or machine. `kaji daemon config set cloud_pool.prefer '[azure, gcp]'` changes the order; providers that are not in it come last. With `'[]'` the account with the most budget left goes first, whatever its provider.
 - When a zone has no machine of the type left, the node is created in the next zone of the region, and only after the last one at the next provider. A zone or subnet that you choose is the only one tried. At AWS the credentials need `ec2:DescribeInstanceTypeOfferings` for that; without it only the zone that AWS chooses is tried.
 - When a provider has none of the machine type in any zone, or its credentials may not create it, the pool asks the next provider, and then tries the other types of `cloud_pool.types` that cost no more, from 0.08 USD per hour. List only one type of a provider to keep to it.
 - `kaji cloud create --repo owner/repo` creates a node now, `--exclusive` one that automatic placement keeps off, for heavy or untrusted work. If the pool does not cover it, the command shows its hourly price and asks. In a script, pass `--max-hourly "0.20 USD"`, or use `kaji cloud quote` and `kaji cloud approve`. Volcengine does not tell its price.
@@ -40,7 +40,7 @@ kaji cloud destroy <node>
   ```
 
   Git and `go build` on each node then read them over https with a token of its own that can write nothing. It works beside the token of `gh`, for several owners at once, and is replaced and revoked in the same way. Nodes that exist already get it within minutes. Every session on every node can read these repositories.
-- A pool node's default disk is sized for its compile load: 40 GB for Ubuntu, the image tools and the free-space reserve, plus 30 GB per `cloud_pool.sessions_per_node` session, and never less than 100 GB, which is also the size at the default of two sessions. `kaji cloud create --disk` and `cloud_pool.disk_gb` override it for new nodes; at AWS, Google Cloud and Azure its price counts against the budget. Azure bills disks by fixed sizes, so a node there gets the next one: 128 GB for 100. Cloud-init expands the root filesystem to the provisioned volume before the node is ready, including when an image was built on a smaller root disk. The daemon checks that, grows the file system itself if it is too small, and gives up the node when that fails; its log has the size and the free space of each new node (`cloud node disk`).
+- The default disk of a standard node is sized for its compile load: 40 GB for Ubuntu, the image tools and the free-space reserve, plus 30 GB per `cloud_pool.sessions_per_node` session, and never less than 100 GB, which is also the size at the default of two sessions. A light node has 100 GB and a heavy one at least 160. `kaji cloud create --disk` and `cloud_pool.disk_gb` override it for new nodes; at AWS, Google Cloud and Azure its price counts against the budget. Azure bills disks by fixed sizes, so a node there gets the next one: 128 GB for 100, and 256 GB for 160. Cloud-init expands the root filesystem to the provisioned volume before the node is ready, including when an image was built on a smaller root disk. The daemon checks that, grows the file system itself if it is too small, and gives up the node when that fails; its log has the size and the free space of each new node (`cloud node disk`).
 - A disk is not enlarged later. A `cloud_pool.disk_gb` in `config.yaml` is used as it is, also below 100 GB; `kaji cloud pool` shows whether the size comes from there. A node of the pool whose disk is full takes no new work. It is replaced: once it was idle for `cloud_pool.idle_destroy`, its unsaved work is copied as described below and the node destroyed, and waiting work gets a new one.
 - A node stays while it runs a session, script or terminal, has an active schedule, or was idle for less than two hours and holds changes, commits or stashes that exist nowhere else. Its session history is destroyed with it.
 - Unsaved work ends up on the daemon's computer: after two idle hours, or the node's idle time if that is longer or a node of the pool has a full disk, the daemon copies it to `~/.kaji/cloud-salvage/<node>-<time>.tar.gz`, checks the copy and then destroys the node. Nothing is pushed, and nothing deletes the archives. `README.txt` in one says how to get the work back: commits, uncommitted files and stashes are in a Git bundle for `git fetch`, and what no bundle can hold is there as a copy of its folder. When the copy fails, for example because it is larger than 8 GB, the node stays, `kaji cloud list` says why, and a `cloud.step_failed` event tells you once. The daemon tries again after half an hour, and then less and less often, up to every six hours. Files that Git ignores, such as `.env`, are not copied out of a repository, but a repository inside an ignored folder is, when it has work of its own.
@@ -60,33 +60,55 @@ kaji daemon config set cloud.gcp.everyapi_quota_usd 20                       # l
 
 ## Machine size
 
-A node has at least 4 cores by default, because agents build and test. With 2 cores it runs one session at a time and suits light work, such as documents, reviews or small scripts.
+A node is made for one of three tiers of work. Light and heavy work name themselves or are recognized by fixed rules; everything else is standard.
 
-| Machine | Cores, memory | Machine per hour | With disk and address | Per day | Sessions | Per session and hour |
-| --- | --- | --- | --- | --- | --- | --- |
-| Google Cloud `e2-standard-2` | 2, 8 GB | 0.086 | 0.109 | 2.61 | 1 | 0.109 |
-| **Google Cloud `e2-standard-4`** | 4, 16 GB | 0.172 | 0.195 | 4.68 | 2 | 0.097 |
-| Azure `Standard_D2s_v5` | 2, 8 GB | 0.096 | 0.114 | 2.74 | 1 | 0.114 |
-| **Azure `Standard_D4s_v5`** | 4, 16 GB | 0.192 | 0.210 | 5.04 | 2 | 0.105 |
-| Azure `Standard_D4as_v5` | 4, 16 GB | 0.172 | 0.190 | 4.56 | 2 | 0.095 |
-| AWS `c7i.large` | 2, 4 GB | 0.112 | 0.131 | 3.13 | 1 | 0.131 |
-| AWS `c7i.xlarge` | 4, 8 GB | 0.225 | 0.243 | 5.83 | 2 | 0.121 |
-| **AWS `c7i.2xlarge`** | 8, 16 GB | 0.449 | 0.468 | 11.22 | 2 | 0.234 |
+| Tier | Machine | Cores, memory | Disk | Machine per hour | With disk and address | Per day | Sessions | Per session and hour |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| light | **Azure `Standard_B2als_v2`** | 2, 4 GB | 100 GB | 0.038 | 0.056 | 1.34 | 1 | 0.056 |
+| light | Google Cloud `e2-standard-2` | 2, 8 GB | 100 GB | 0.086 | 0.109 | 2.61 | 1 | 0.109 |
+| light | AWS `t3.medium` | 2, 4 GB | 100 GB | 0.054 | 0.073 | 1.74 | 1 | 0.073 |
+| standard | **Google Cloud `e2-standard-4`** | 4, 16 GB | 100 GB | 0.172 | 0.195 | 4.68 | 2 | 0.097 |
+| standard | Azure `Standard_D4s_v5` | 4, 16 GB | 100 GB | 0.192 | 0.210 | 5.04 | 2 | 0.105 |
+| standard | AWS `m7i.xlarge` | 4, 16 GB | 100 GB | 0.260 | 0.279 | 6.69 | 2 | 0.139 |
+| heavy | **Google Cloud `e2-standard-8`** | 8, 32 GB | 160 GB | 0.344 | 0.377 | 9.06 | 2 | 0.189 |
+| heavy | Azure `Standard_D8s_v5` | 8, 32 GB | 160 GB | 0.384 | 0.415 | 9.97 | 2 | 0.208 |
+| heavy | AWS `c7i.2xlarge` | 8, 16 GB | 160 GB | 0.449 | 0.475 | 11.41 | 2 | 0.238 |
 
-Prices are the list prices in US dollars that the pool counts with, for its default regions and a disk of 100 GB (128 GB at Azure). The defaults are bold. The sessions are those that the pool creates a node for (`cloud_pool.sessions_per_node`); a node with free cores and memory takes more.
+Prices are the list prices in US dollars that the pool counts with, for its default regions. Azure bills 128 GB for a disk of 100 and 256 GB for one of 160. The provider that is asked first is bold. The sessions are those that the pool makes a node for: one on a light node, `cloud_pool.sessions_per_node` (2) on a standard one, and two on a heavy one. A standard node with free cores and memory takes a third, which costs less for each. `kaji cloud pool` shows this table for your own settings, `kaji cloud quote` the cost of a session on one node, and `kaji cloud list` that of each node.
 
-- **`instance_type`, `allowed_types` and `cloud_pool.types` in your `config.yaml` win over the defaults.** `kaji cloud pool` shows where the machine type comes from. To use 4 cores where another type is set: `kaji daemon config set cloud.gcp.instance_type e2-standard-4`. If you have a list in `cloud_pool.types`, the type has to be in it.
-- When the usual type of an account is not among the approved ones, the pool takes the cheapest approved one with at least 4 cores. Only if there is none does it take one with 2, then the most expensive, as the cheap ones have too little memory. A type with 2 cores also comes last when the provider refuses the others.
-- Automatic placement uses hosts with 2 cores or fewer only while no larger one has room. Kaji does not know in advance whether work is light. To keep everything else off such a host, give it a taint and let light work tolerate it:
+The tier of work is, in this order:
 
-  ```sh
-  kaji daemon config set placement.taints light        # on the small host
-  kaji run --on auto --toleration light "Fix the typos in the README"
+1. `kaji run --on auto --tier light|standard|heavy`, `kaji control register --on auto --tier`, or `tier` of the MCP tool `create_session`
+2. `cloud.tier` in the project's `kaji.yaml`
+3. heavy when the prompt asks for a full or release build, the whole test suite, cross-compiling, an image or installer, benchmarks, load or end-to-end tests, or an emulator
+4. light when a short prompt is about typos, wording, documentation, translations or summaries, and mentions no building, testing, bugs or features
+5. standard
+
+```yaml
+# kaji.yaml
+cloud:
+  tier: heavy
+```
+
+The rules run on the daemon and send the prompt nowhere. The answer of `kaji run` and the log say when work was light or heavy, and why.
+
+- **Hosts:** light work goes to hosts with 1 or 2 cores first, and leaves larger ones free. Standard work needs more than 2 cores, and heavy work 8. While only smaller hosts have room, the work waits for a new node of its size, for up to 30 minutes. If the pool is off, or has no such machine, budget or credentials, the work starts on the smaller host at once.
+- **Providers:** light work goes to Azure first, then to Google Cloud and AWS, unless you set `cloud_pool.prefer`. The other tiers use the usual order.
+- **When a machine cannot be had:** light and heavy work get a standard node when no account has their own type. Each tier waits for its own nodes: a small one on its way is no room for a build.
+- **`instance_type`, `allowed_types`, `cloud_pool.types` and `cloud_pool.disk_gb` in your `config.yaml` win over the defaults.** `instance_type` is the machine for standard work. If you have a list in `cloud_pool.types`, only types in it are used, so add those of the tiers. Every type there with 8 or more cores serves heavy work, the cheapest first after the default one. Name other types with `tiers`:
+
+  ```yaml
+  cloud_pool:
+    types: {e2-standard-4: 0.172, n2-standard-8: 0.50, n2-standard-2: 0.125}
+    tiers:
+      light: [n2-standard-2]
+      heavy: [n2-standard-8]
   ```
 
-  Do not do this with nodes that the pool makes: work without the toleration would wait while the pool goes on making nodes that it may not use.
+- When the usual type of an account is not among the approved ones, standard work gets the cheapest approved one with at least 4 cores. Only if there is none does it get one with 2, then the most expensive, as the cheap ones have too little memory. A type with 2 cores also comes last when the provider refuses the others.
+- `kaji cloud create --tier heavy` makes a node of a tier yourself; `--type` and `--disk` go first. The disk follows the size of the machine.
 - `kaji daemon config set placement.max_sessions 2` on a small host lets it run two sessions again.
-- Four cores use twice as much of a provider's core quota. When it is used up, the pool goes on with the next provider.
+- Larger machines use more of a provider's core quota. When it is used up, the pool goes on with the next provider.
 
 ## Azure
 
@@ -102,7 +124,7 @@ kaji cloud quote azure                                     # checks the credenti
 ```
 
 - A new role can take some minutes to work. The client secret ends after a year. Repeat the second `az` command before that, or the daemon can no longer destroy its nodes there.
-- New subscriptions, also those with credits, may use only a few cores. Ask for more under Quotas in the portal: a `Standard_D4s_v5` needs 4 of the family Dsv5.
+- New subscriptions, also those with credits, may use only a few cores. Ask for more under Quotas in the portal: a `Standard_D4s_v5` needs 4 of the family Dsv5, and a `Standard_B2als_v2` 2 of the family Basv2.
 - Nodes are in `eastus` unless `cloud.azure.region` names another region. The prices in `cloud_pool.types` are for `eastus`, so set your own for a dearer region. That list replaces the types of all providers.
 - A stopped node keeps its disk and its address, and both go on costing money. Each node has a resource group `kaji-node-<id>`, which is deleted with it.
 - Kaji counts list prices and does not know how much credit is left. When credits end, Azure bills the subscription or turns it off.
