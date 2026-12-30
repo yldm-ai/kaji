@@ -33,6 +33,7 @@ jobs:
       - run: .github/scripts/phone-accepted_test.sh
       - run: .github/scripts/backend-version_test.sh
       - run: .github/scripts/carry-desktop_test.sh
+      - run: .github/scripts/attach-desktop_test.sh
       - run: .github/scripts/clients-passed_test.sh
       - run: .github/scripts/finish-desktop_test.sh
       - run: .github/scripts/dev-version_test.sh
@@ -133,6 +134,12 @@ jobs:
       # Only a Mac can say whether macOS accepts the signature that local builds of the CLI get.
       - name: Check the signature of local builds with codesign
         run: go test -count=1 -run 'Mac|AnotherKey' ./packages/daemon/release/devrelease
+      # It updates a small signed app twice. The second version crashes, and the watcher puts the first back.
+      - name: Update an app and bring it back, without the private desktop dependency
+        run: |
+          go work use ./apps
+          (cd apps && go mod edit -droprequire github.com/nsgo-dev/nsgo-voice -droprequire github.com/oneo-dev/nsgo-office)
+          go test -count=1 -v ./apps/internal/system/appupdate
 
   clients:
     name: Test

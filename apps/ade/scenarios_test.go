@@ -188,6 +188,12 @@ func TestSessionComputerUseShowsInTheDot(t *testing.T)  { hosts.SessionComputerU
 func TestKajiSessionHostMigrationVisualAcceptance(t *testing.T) {
 	hosts.SessionHostMigrationVisualAcceptance(t)
 }
+func TestKajiAppUpdatesWhileNobodyIsThere(t *testing.T) { hosts.AppUpdatesWhileNobodyIsThere(t) }
+
+func TestKajiAppUpdateNowOrNotAtAll(t *testing.T) { hosts.AppUpdateNowOrNotAtAll(t) }
+
+func TestKajiAppUpdateWorked(t *testing.T) { hosts.AppUpdateWorked(t) }
+
 func TestKajiDaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 	hosts.DaemonUpdateIdleGateVisualAcceptance(t)
 }

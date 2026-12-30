@@ -256,6 +256,7 @@ func TestIndependentReleaseChannels(t *testing.T) {
 	var desktop struct {
 		Jobs map[string]struct {
 			Needs any
+			If    string
 			Uses  string
 			Env   map[string]string
 		}
@@ -263,6 +264,12 @@ func TestIndependentReleaseChannels(t *testing.T) {
 	read("../.github/workflows/backend-release.yml", &desktop)
 	if publish := desktop.Jobs["publish"]; desktop.Jobs["clients"].Uses != clientTests || fmt.Sprint(publish.Needs) != "clients" || !strings.Contains(publish.Env["DESKTOP_TARGETS"], "needs.clients.result == 'success'") {
 		t.Error("backend-release.yml builds the desktop app without its tests")
+	}
+	// Installed apps update themselves to what this one builds.
+	desktop.Jobs = nil
+	read("../.github/workflows/desktop-update.yml", &desktop)
+	if publish := desktop.Jobs["publish"]; desktop.Jobs["clients"].Uses != clientTests || !strings.Contains(fmt.Sprint(publish.Needs), "clients") || !strings.Contains(publish.If, "(needs.plan.outputs.tested == 'yes' || needs.clients.result == 'success')") {
+		t.Error("desktop-update.yml publishes the desktop app without its tests")
 	}
 	var signer struct{ Updates struct{ Key string } }
 	read("studio/nsgo.yaml", &signer)

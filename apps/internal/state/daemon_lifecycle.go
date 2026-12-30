@@ -70,12 +70,21 @@ type DaemonLifecycle struct {
 	keep   bool
 	manage bool
 	own    bool
+	// restarting is set while the app restarts into an update, which leaves the daemon and its sessions running.
+	restarting bool
 }
 
+// prefs returns the preferences as they hold now: an app that restarts into an update keeps its daemon whatever the user chose for a quit.
 func (lc *DaemonLifecycle) prefs() (keep, manage, own bool) {
 	lc.prefMu.Lock()
 	defer lc.prefMu.Unlock()
-	return lc.keep, lc.manage, lc.own
+	return lc.keep || lc.restarting, lc.manage, lc.own
+}
+
+func (lc *DaemonLifecycle) setRestarting(on bool) {
+	lc.prefMu.Lock()
+	defer lc.prefMu.Unlock()
+	lc.restarting = on
 }
 
 func newDaemonLifecycle(cx *core.Scope) *DaemonLifecycle {

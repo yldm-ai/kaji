@@ -233,17 +233,17 @@ func elsewhereShown(app *state.AppState) bool {
 	return app.Lifecycle.Elsewhere.Get() != "" && app.ActiveHostID.Get() == "local"
 }
 
-// notices is a dotted bell beside the host switcher while the host has something to say (its daemon holds the computer awake, it runs short of memory, disk or CPU, the local daemon has an update pending, or the app shows another daemon than this computer's), opening them as a list; nothing while it has none. Its color is the most pressing notice's.
+// notices is a dotted bell beside the host switcher while the host has something to say (its daemon holds the computer awake, it runs short of memory, disk or CPU, the local daemon or the app itself has an update pending, or the app shows another daemon than this computer's), opening them as a list; nothing while it has none. Its color is the most pressing notice's.
 func notices(cx *core.Scope, app *state.AppState) core.Node {
 	tone := func() core.Color {
-		if hostview.PressureShown(app) || sidebar.UpdateShown(app) || elsewhereShown(app) {
+		if hostview.PressureShown(app) || sidebar.UpdateShown(app) || appUpdateShown(app) || elsewhereShown(app) {
 			return theme.StatusWarning(cx.Dark())
 		}
 		return theme.DotWarning(cx.Dark())
 	}
 	return core.Show{
 		When: func() bool {
-			return keepAwakeShown(app) || hostview.PressureShown(app) || sidebar.UpdateShown(app) || elsewhereShown(app)
+			return keepAwakeShown(app) || hostview.PressureShown(app) || sidebar.UpdateShown(app) || appUpdateShown(app) || elsewhereShown(app)
 		},
 		Then: func(cx *core.Scope) core.Node {
 			// The list's open state lives as long as the bell: a bell that hides (its notices cleared, or the host disconnected) and comes back starts closed instead of opening the list by itself, after an Escape that found nothing to close while it was gone.
@@ -271,6 +271,7 @@ func notices(cx *core.Scope, app *state.AppState) core.Node {
 					keepAwakeIndicator(cx, app, func() { open.Set(false) }),
 					hostPressureNotice(cx, app, func() { open.Set(false) }),
 					daemonUpdateNotice(cx, app, func() { open.Set(false) }),
+					appUpdateNotice(cx, app, func() { open.Set(false) }),
 				},
 			})
 		},

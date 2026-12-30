@@ -161,6 +161,7 @@ type BootOptions struct {
 	LaunchStudio      bool                // Enter the office directly, including practice builds.
 	Client            Client              // the app that this is, Kaji Desktop unless it says otherwise
 	LocalRevision     string
+	AppUpdates        AppUpdater // installs updates of the app by itself and brings it back when one fails; nil leaves them for the next quit
 	LaunchSession     *SessionDeepLink
 	FurtherWindow     bool   // another window of the app is open, which keeps the browser tabs that come back after a restart
 	DaemonURL         string // if set, connects directly without spawning an embedded daemon
@@ -198,6 +199,9 @@ type AppState struct {
 
 	// Lifecycle controls the local daemon process, its logs and the CLI install.
 	Lifecycle *DaemonLifecycle
+
+	// AppUpdate is the update of the app itself.
+	AppUpdate *AppUpdateState
 
 	// Preferences (persisted via NSGo Storage)
 	DockIcon *core.Persisted[string]
@@ -1271,6 +1275,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.initCloudflare(cx)
 	s.initLocalVoice(cx)
 	s.Call = newCallState(cx, s)
+	s.AppUpdate = newAppUpdateState(s)
 	s.Talk = newHoldTalk(cx, s)
 	if opts.Tailnet == nil {
 		s.Live = newLiveState(cx, s)

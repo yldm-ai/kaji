@@ -138,8 +138,9 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			app.Cloudflare.Leave(func() { app.OpenPaths(paths) })
 		})
 
-		// Background update checks once a day while automatic checks are on (Sparkle and WinSparkle keep their own schedule).
+		// Background update checks while automatic checks are on, as often as updates.interval of the client's nsgo.yaml says.
 		updater.CheckDaily(cx)
+		app.AppUpdate.Watch(cx)
 		app.WatchBackendReleases(cx)
 		app.WatchHostDaemon(cx)
 	}

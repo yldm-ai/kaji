@@ -1,0 +1,59 @@
+name: Import the macOS signing certificate and the notary key
+description: Puts the Developer ID certificate into a keychain of its own, and the App Store Connect key into a file. The job removes both when it ends, whatever happened.
+inputs:
+  certificate:
+    description: The Developer ID certificate and its key, a .p12 file in base64
+    required: true
+  certificate-password:
+    description: The password of the certificate
+    required: true
+  notary-key:
+    description: The App Store Connect API key that notarizes, a .p8 file in base64
+    required: true
+outputs:
+  keychain:
+    description: The keychain to delete
+    value: ${{ steps.import.outputs.keychain }}
+  notary-key:
+    description: The file with the notary key, to delete
+    value: ${{ steps.import.outputs.notary-key }}
+  identity:
+    description: The fingerprint of the certificate. codesign refuses a name that several certificates share.
+    value: ${{ steps.import.outputs.identity }}
+  authority:
+    description: The name of the certificate
+    value: ${{ steps.import.outputs.authority }}
+runs:
+  using: composite
+  steps:
+    - id: import
+      shell: bash
+      env:
+        MACOS_CERTIFICATE: ${{ inputs.certificate }}
+        MACOS_CERTIFICATE_PASSWORD: ${{ inputs.certificate-password }}
+        APPSTORE_API_KEY_P8: ${{ inputs.notary-key }}
+      run: |
+        set -euo pipefail
+        : "${MACOS_CERTIFICATE:?}" "${MACOS_CERTIFICATE_PASSWORD:?}" "${APPSTORE_API_KEY_P8:?}"
+        keychain="$RUNNER_TEMP/signing.keychain-db"
+        key="$RUNNER_TEMP/notary-key.p8"
+        echo "keychain=$keychain" >> "$GITHUB_OUTPUT"
+        echo "notary-key=$key" >> "$GITHUB_OUTPUT"
+        password=$(openssl rand -base64 24)
+        security create-keychain -p "$password" "$keychain"
+        security set-keychain-settings -lut 21600 "$keychain"
+        security unlock-keychain -p "$password" "$keychain"
+        printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+        security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+        rm "$RUNNER_TEMP/certificate.p12"
+        security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+        # shellcheck disable=SC2046 # one argument per keychain path
+        security list-keychains -d user -s "$keychain" $(security list-keychains -d user | xargs)
+        read -r fingerprint authority < <(security find-identity -v -p codesigning "$keychain" | sed -nE 's/^.* ([0-9A-F]{40}) "(Developer ID Application: [^"]+)".*/\1 \2/p' | head -1) || true
+        if [[ -z "$fingerprint" ]]; then
+          echo "::error::MACOS_CERTIFICATE holds no Developer ID Application identity."
+          exit 1
+        fi
+        echo "identity=$fingerprint" >> "$GITHUB_OUTPUT"
+        echo "authority=$authority" >> "$GITHUB_OUTPUT"
+        (umask 077 && printf '%s' "$APPSTORE_API_KEY_P8" | base64 --decode > "$key")
