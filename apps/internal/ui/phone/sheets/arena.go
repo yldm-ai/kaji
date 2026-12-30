@@ -23,8 +23,6 @@ func ArenaSheet(cx *core.Scope, app *state.AppState, f formdata.ArenaForm) core.
 		return out
 	}
 	providers := func() []ui.Option[string] {
-		// The list is read untracked in the dialog, where a press asks for it.
-		app.Providers.Get()
 		var out []ui.Option[string]
 		for _, p := range f.Providers() {
 			label := p.Label
@@ -65,7 +63,7 @@ func ArenaSheet(cx *core.Scope, app *state.AppState, f formdata.ArenaForm) core.
 		}),
 		phone.ActionRow{TestID: "btn-arena-add-slot", Icon: lucide.Plus, Text: func() string { return locales.ArenaAddSlot(cx) }, Disabled: func() bool { return len(f.Slots()) >= 4 }, OnPress: f.Add},
 		sheetEnd(phone.Button{TestID: "arena-launch-submit", Kind: phone.Primary, Text: func() string { return locales.ArenaLaunchBtn(cx) }, Disabled: func() bool {
-			return strings.TrimSpace(f.Prompt.Get()) == "" || f.Base.Get() == "" || !phone.Online(app)
+			return f.Unavailable() || strings.TrimSpace(f.Prompt.Get()) == "" || f.Base.Get() == "" || !phone.Online(app)
 		}, OnPress: f.Launch}),
 	}}
 }
