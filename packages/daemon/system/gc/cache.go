@@ -107,6 +107,18 @@ type CacheResult struct {
 
 // PruneCache removes the entries of the Go build cache in dir that were not used for the longest time, until it holds at most limit bytes and at least free bytes went. While a build runs, everything it may have read stays (see graceOf), even if the cache then remains larger or the disk low: a build that loses an entry fails. When building says that none runs, the limit holds whatever the age of the entries, and for free only those used within QuietGrace stay, until a build starts; a nil building counts as one that runs. No more goes than is asked for, so the newest entries are there for the next build. It only touches files that are named like cache entries, so a directory that is no cache loses nothing. An entry that is missing is built again.
 func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Time, building BuildingFunc, dryRun bool) (CacheResult, error) {
+	return pruneCache(ctx, dir, limit, free, now, building, dryRun, false)
+}
+
+// PruneCacheUnderPressure trims a cache to its hard limit while a disk is
+// below its reserve. Only cache buckets with an open file are protected. A
+// recent mtime is not treated as proof that an entry is in use: Go can leave
+// many gigabytes looking recent while a host builds continuously.
+func PruneCacheUnderPressure(ctx context.Context, dir string, limit, free int64, now time.Time, building BuildingFunc, dryRun bool) (CacheResult, error) {
+	return pruneCache(ctx, dir, limit, free, now, building, dryRun, true)
+}
+
+func pruneCache(ctx context.Context, dir string, limit, free int64, now time.Time, building BuildingFunc, dryRun, pressure bool) (CacheResult, error) {
 	var res CacheResult
 	// Bytes by age in steps. A cache can have millions of entries, so they are not kept.
 	ages := map[int]int64{}
@@ -124,6 +136,10 @@ func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 		return res, nil
 	}
 	quiet, grace := false, CacheGrace
+	open := map[string]bool(nil)
+	if pressure {
+		open = openIn(ctx, dir)
+	}
 	ask := func() {
 		since, running := building()
 		quiet, grace = !running, graceOf(since, now)
@@ -137,6 +153,9 @@ func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 	for _, age := range slices.Backward(slices.Sorted(maps.Keys(ages))) {
 		target := goal
 		switch {
+		case pressure:
+			// In pressure mode the hard limit is enforced. Open buckets are
+			// skipped during the removal pass below.
 		case time.Duration(age)*ageStep >= grace:
 		case !quiet:
 			target = 0
@@ -155,6 +174,9 @@ func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 	}
 	var errs []error
 	err = walkCache(ctx, dir, func(path string, info fs.FileInfo, size int64) error {
+		if open[filepath.Base(filepath.Dir(path))] {
+			return nil
+		}
 		age := ageSteps(info, now)
 		if age < cutoff || age == cutoff && rest <= 0 {
 			return nil
@@ -163,7 +185,7 @@ func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 			ask()
 			asked = time.Now()
 		}
-		if !quiet && time.Duration(age)*ageStep < grace {
+		if !pressure && !quiet && time.Duration(age)*ageStep < grace {
 			res.Short += size
 			return nil
 		}

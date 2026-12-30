@@ -530,11 +530,11 @@ func TestGarbageCollectionOnALowCacheDisk(t *testing.T) {
 	}
 }
 
-// A cache over its limit once lost what a running build had read as soon as the disk was low.
-func TestALowDiskKeepsTheCacheOfABuild(t *testing.T) {
+// Normal upkeep keeps what a running build may still read.
+func TestCacheCapKeepsRecentEntriesOfABuild(t *testing.T) {
 	const block = 4096
 	b, building := capBench(t, block)
-	b.free = 1 << 30
+	b.free = 100 << 30
 	for i, hours := range []int{0, 3, 0} {
 		b.cacheEntry(t, i, block, hours)
 	}
@@ -549,6 +549,33 @@ func TestALowDiskKeepsTheCacheOfABuild(t *testing.T) {
 		if got := cacheBytes(t, b.cache) / block; got != step.left {
 			t.Fatalf("building %v: %d entries are left, want %d", step.building, got, step.left)
 		}
+	}
+}
+
+// Low-disk cleanup must not leave a continuously used cache above its cap just
+// because its mtimes are recent. An open cache entry is the protection that
+// survives forced cleanup; the other entries are reclaimable.
+func TestLowDiskForcesCacheCapWithoutDeletingOpenEntry(t *testing.T) {
+	const block = 4096
+	b, building := capBench(t, block)
+	b.free = 1 << 30
+	openPath := b.cacheEntry(t, 0, block, 0)
+	b.cacheEntry(t, 1, block, 0)
+	b.cacheEntry(t, 2, block, 0)
+	f, err := os.Open(openPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	building.Store(true)
+	if rep, err := b.d.collectGarbage(b.ctx, protocol.GCTriggerLowDisk, false); err != nil || len(rep.Errors) > 0 {
+		t.Fatalf("report = %+v, err = %v", rep, err)
+	}
+	if _, err := os.Stat(openPath); err != nil {
+		t.Fatalf("open cache entry was removed: %v", err)
+	}
+	if got := cacheBytes(t, b.cache); got != block {
+		t.Fatalf("forced cleanup left %d bytes, want %d", got, block)
 	}
 }
 
