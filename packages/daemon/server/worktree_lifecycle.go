@@ -591,10 +591,29 @@ func (d *Daemon) archiveWorkspaceContents(ws protocol.Workspace, removeWorktree,
 		return ws, errors.New("workspace not found")
 	}
 	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+	d.unwatchWorkspaceIfUnused(saved)
 	if removeWorktree && saved.OwnsWorktree() {
 		d.startWorktreeRemoval(saved, force)
 	}
 	return saved, nil
+}
+
+// unwatchWorkspaceIfUnused stops watching ws.Cwd once archived if no other active workspace still uses the same directory.
+func (d *Daemon) unwatchWorkspaceIfUnused(ws protocol.Workspace) {
+	if d.watcher == nil || ws.Cwd == "" {
+		return
+	}
+	active, err := d.store.ListWorkspaces(false)
+	if err != nil {
+		return
+	}
+	target := absRootFast(ws.Cwd)
+	for _, other := range active {
+		if other.ID != ws.ID && absRootFast(other.Cwd) == target {
+			return
+		}
+	}
+	d.watcher.Unwatch(ws.Cwd)
 }
 
 // startWorktreeRemoval runs teardown then removes the worktree directory in the background, unless another active workspace still uses the directory. The workspace records why when the directory stays (WorktreeRemovalError).

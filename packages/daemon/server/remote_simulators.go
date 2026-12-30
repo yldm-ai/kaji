@@ -5,10 +5,12 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/screen/remotedesktop"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -64,6 +66,9 @@ func (d *Daemon) handleRemoteSimulatorRPC(ctx context.Context, client *wsClient,
 	if change {
 		var req protocol.RemoteSimulatorSetRequest
 		err := json.Unmarshal(sm.Data, &req)
+		if err == nil && req.On {
+			err = d.simulatorStartBlocked()
+		}
 		if err == nil {
 			err = d.simulators.Set(ctx, req)
 		}
@@ -74,6 +79,25 @@ func (d *Daemon) handleRemoteSimulatorRPC(ctx context.Context, client *wsClient,
 	}
 	d.sendSessionReply(client, reply, sm.RequestID, protocol.RemoteSimulatorList{Simulators: d.simulators.List(ctx)}, nil)
 	return true
+}
+
+// simulatorStartBlocked refuses to boot or start a simulator while a rollout build is running or host pressure is severe.
+func (d *Daemon) simulatorStartBlocked() error {
+	if active, ok := devrelease.ActiveRolloutInHome(d.cfgMgr.HomeDir()); ok {
+		desc := "a rollout build is running"
+		if active.Version != "" {
+			desc = fmt.Sprintf("rollout build %s is running", active.Version)
+		} else if len(active.Commit) >= 8 {
+			desc = fmt.Sprintf("rollout build for %s is running", active.Commit[:8])
+		}
+		return fmt.Errorf("cannot start simulator while %s (pid %d); try again once it finishes", desc, active.PID)
+	}
+	if d.resources != nil {
+		if p := d.resources.Pressure(); p != nil && p.Severity == protocol.PressureSevere {
+			return fmt.Errorf("cannot start simulator while host %s pressure is severe; wait for load to drop", p.Kind)
+		}
+	}
+	return nil
 }
 
 // handleRemoteDeviceRPC operates an attached device: buttons, screenshots, adb install and adb logcat.

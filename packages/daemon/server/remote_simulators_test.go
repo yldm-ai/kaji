@@ -6,10 +6,13 @@ import (
 	"context"
 	"errors"
 	"image"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/screen/remotedesktop"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -67,6 +70,58 @@ func TestRemoteSimulatorsOverTheSocket(t *testing.T) {
 	}
 	if _, err := cl.SetRemoteSimulator(t.Context(), protocol.RemoteSimulatorSetRequest{ID: "ios:none"}); err == nil {
 		t.Fatal("an error of the simulators was lost")
+	}
+}
+
+func TestRemoteSimulatorStartBlockedDuringActiveRolloutBuild(t *testing.T) {
+	home := t.TempDir()
+	sims := &oneSimulator{}
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: &fakeScreen{}, RemoteSimulators: sims})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	cfg, err := cl.GetDaemonConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.RemoteDesktop = true
+	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	unmark, err := devrelease.MarkRolloutBuild(filepath.Join(home, "rollouts"), devrelease.ActiveRollout{
+		PID:     os.Getpid(),
+		Version: "0.2.4.105",
+		Stage:   "build",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unmark()
+
+	// Starting a simulator while a rollout build runs is refused with a plain reason.
+	if _, err := cl.SetRemoteSimulator(t.Context(), protocol.RemoteSimulatorSetRequest{ID: "ios:P", On: true}); err == nil || !strings.Contains(err.Error(), "rollout build 0.2.4.105 is running") {
+		t.Fatalf("start during rollout = %v, want rollout build backpressure error", err)
+	}
+	if len(sims.asked) != 0 {
+		t.Fatalf("simulator backend called while rollout active: %+v", sims.asked)
+	}
+
+	// Stopping a simulator is still allowed during a rollout build.
+	if _, err := cl.SetRemoteSimulator(t.Context(), protocol.RemoteSimulatorSetRequest{ID: "ios:P", On: false}); err != nil {
+		t.Fatalf("stop during rollout failed: %v", err)
+	}
+
+	// Once the rollout marker is removed, starting succeeds again.
+	unmark()
+	if _, err := cl.SetRemoteSimulator(t.Context(), protocol.RemoteSimulatorSetRequest{ID: "ios:P", On: true}); err != nil {
+		t.Fatalf("start after rollout finished failed: %v", err)
 	}
 }
 

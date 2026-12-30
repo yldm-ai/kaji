@@ -69,7 +69,7 @@ func NewRolloutCmd() *cobra.Command {
 		}
 		return withRunner(cmd.Context(), "kaji rollout watch", f, func(ctx context.Context, r *rollout.Runner) error { return r.Watch(ctx) })
 	}})
-	watch.Flags().DurationVar(&f.quiet, "quiet-period", rollout.DefaultQuiet, "Wait until nothing was merged for this long (0 rolls out immediately)")
+	watch.Flags().DurationVar(&f.quiet, "quiet-period", rollout.DefaultQuiet, "Wait until nothing was merged for this long so rapid merges coalesce into one build (0 rolls out immediately)")
 	watch.Flags().DurationVar(&f.limit, "max-wait", rollout.DefaultLimit, "Roll out after this long although merges keep coming")
 	watch.Flags().DurationVar(&f.poll, "poll", rollout.DefaultPoll, "How often to look at the branch")
 
@@ -129,6 +129,9 @@ func NewRolloutCmd() *cobra.Command {
 			}
 			if p := st.Pending; p != nil {
 				fmt.Printf("Next:     %.8s, merged %s ago\n", p.Commit, time.Since(p.Changed).Round(time.Second))
+				if p.WaitReason != "" {
+					fmt.Printf("Waiting:  %s\n", p.WaitReason)
+				}
 			}
 			if st.Rollout != nil {
 				printRollout(*st.Rollout, pub)
@@ -285,6 +288,7 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 		Build:      src.Build,
 		Before:     src.Before,
 		Room:       src.Room,
+		CanPrepare: src.CanPrepare,
 		Target:     target,
 		Changes:    src.Changes,
 		Repository: src.Repository(),
