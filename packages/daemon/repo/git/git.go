@@ -1902,7 +1902,7 @@ func (s *Service) ListLinearIssues(ctx context.Context, state string, limit int)
 		token = strings.TrimSpace(os.Getenv("LINEAR_API_TOKEN"))
 	}
 	if token == "" {
-		return nil, errors.New("Linear is not connected")
+		return nil, errors.New("Linear is not connected: sign in to it under Settings > Integrations, or set LINEAR_API_TOKEN for the daemon")
 	}
 	limit = pageLimit(limit, 30, 100)
 	query := `query($first:Int!){issues(first:$first,orderBy:updatedAt){nodes{identifier,title,description,url,updatedAt,creator{name},state{name,type},labels{nodes{name}}}}}`
