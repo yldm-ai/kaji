@@ -52,6 +52,9 @@ func TeamImportSheet(cx *core.Scope, app *state.AppState, f formdata.TeamImportF
 			}
 			return g.Problem()
 		}),
+		core.Show{When: g.CanRetry, Then: func(cx *core.Scope) core.Node {
+			return sheetEnd(phone.Button{TestID: "team-import-retry", Text: func() string { return locales.PhSettingsRetry(cx) }, OnPress: g.Retry})
+		}},
 	}}
 }
 
@@ -65,7 +68,9 @@ func organizationStep(cx *core.Scope, f formdata.TeamImportForm, colors phone.Co
 				phone.Hairline(cx, phone.Inset),
 			}
 		}),
-		core.Show{When: func() bool { return f.Github.Repos().Loaded && len(f.Organizations()) == 0 }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool {
+			return f.Github.Repos().Loaded && f.Github.Repos().Err == nil && len(f.Organizations()) == 0
+		}, Then: func(cx *core.Scope) core.Node {
 			return phone.Label(func() string { return locales.TeamImportNone(cx) }, phone.TypeBody, colors.Muted, 2)
 		}},
 	}

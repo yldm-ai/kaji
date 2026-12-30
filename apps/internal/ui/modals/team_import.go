@@ -123,13 +123,33 @@ func teamImportDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		busy.Set(true)
 		errText.Set("")
-		var failed []string
+		host := app.ActiveHostID.GetUntracked()
+		var failed, reasons []string
+		fail := func(repo protocol.ForgeRepoSummary, reason string) {
+			failed = append(failed, repo.FullName)
+			if reason != "" && !slices.Contains(reasons, reason) {
+				reasons = append(reasons, reason)
+			}
+		}
 		var next func()
 		next = func() {
+			// The rest belongs to the computer that the import began on.
+			if app.ActiveHostID.GetUntracked() != host {
+				for _, repo := range repos {
+					fail(repo, locales.DaemonNotConnected(cx))
+				}
+				repos = nil
+			}
 			if len(repos) == 0 {
 				busy.Set(false)
 				if len(failed) > 0 {
-					errText.Set(locales.TeamImportFailed(cx, len(failed), strings.Join(failed, ", ")))
+					// The next try takes only what is missing.
+					left := make(map[string]bool, len(failed))
+					for _, name := range failed {
+						left[name] = true
+					}
+					selected.Set(left)
+					errText.Set(strings.Join(append([]string{locales.TeamImportFailed(cx, len(failed), strings.Join(failed, ", "))}, reasons...), "\n"))
 					return
 				}
 				app.RefreshAll()
@@ -141,7 +161,7 @@ func teamImportDialog(cx *core.Scope, app *state.AppState) core.Node {
 			address := cmp.Or(repo.CloneURL, repo.FullName)
 			app.Shell.ImportProject(address, func() bool { return open.GetUntracked() }, func(err error) {
 				if err != nil {
-					failed = append(failed, repo.FullName)
+					fail(repo, err.Error())
 				}
 				next()
 			})
@@ -200,6 +220,9 @@ func teamImportBody(cx *core.Scope, app *state.AppState, f formdata.TeamImportFo
 			return teamImportSelection(cx, f, colors)
 		}),
 		core.Show{When: func() bool { return g.Problem() != "" }, Then: func(cx *core.Scope) core.Node { return theme.Textf(g.Problem, 12, ui.Regular, colors.Danger) }},
+		core.Show{When: g.CanRetry, Then: func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{motion.Action{TestID: "team-import-retry", TextFunc: func() string { return locales.PhSettingsRetry(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: g.Retry}}}
+		}},
 		core.Show{When: func() bool { return f.Error() != "" }, Then: func(cx *core.Scope) core.Node { return theme.Textf(f.Error, 12, ui.Regular, colors.Danger) }},
 	}}
 }
@@ -221,7 +244,9 @@ func teamImportSelection(cx *core.Scope, f formdata.TeamImportForm, colors ui.Co
 				name := core.Untracked(cx, org)
 				return motion.Button{TestID: "team-import-org-" + name, LabelFunc: org, OnPress: func(core.PressEvent) { f.Choose(name) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(10, 12), CornerRadius: 10, BorderWidth: 1}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} }, Children: []core.Node{core.Text{ContentFunc: org, Style: core.Style{FontSize: 14}, StyleFunc: theme.Colored(colors.Text)}, theme.Icon(lucide.ChevronRight, 16, colors.Muted)}}
 			})),
-			core.Show{When: func() bool { return f.Github.Repos().Loaded && len(f.Organizations()) == 0 }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool {
+				return f.Github.Repos().Loaded && f.Github.Repos().Err == nil && len(f.Organizations()) == 0
+			}, Then: func(cx *core.Scope) core.Node {
 				return theme.Textf(func() string { return locales.TeamImportNone(cx) }, 12.5, ui.Regular, colors.Muted)
 			}},
 		}}
