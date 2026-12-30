@@ -62,6 +62,8 @@ type ProviderAuthState struct {
 	OpenProvider *core.Signal[string]
 
 	pendingCallback *OAuthCallbackLink
+	// changes counts what changed about each provider, so that a list asked for before does not bring back its old status. starts counts the sign-ins started and cancelled, so that the answer to a cancelled one is not shown. Both belong to the UI goroutine.
+	changes, starts map[string]int
 	onCloudflare    func(protocol.ProviderAuthStatus)
 }
 
@@ -83,6 +85,8 @@ func newProviderAuthState(cx *core.Scope, app *AppState) *ProviderAuthState {
 		PendingProvider: core.NewSignal(cx, ""),
 		Errors:          core.NewSignalFunc(cx, map[string]string{}, nil),
 		OpenProvider:    core.NewSignal(cx, ""),
+		changes:         map[string]int{},
+		starts:          map[string]int{},
 	}
 }
 
@@ -127,6 +131,7 @@ func (p *ProviderAuthState) setError(provider, msg string) {
 }
 
 func (p *ProviderAuthState) upsertStatus(st protocol.ProviderAuthStatus) {
+	p.changes[st.Provider]++
 	cur := append([]protocol.ProviderAuthStatus(nil), p.Providers.GetUntracked()...)
 	replaced := false
 	for i := range cur {
@@ -162,6 +167,18 @@ func (p *ProviderAuthState) ApplyChanged(ev protocol.ProviderAuthChangedEvent) {
 	p.upsertStatus(ev.Status)
 }
 
+func (p *ProviderAuthState) changesNow() map[string]int { return maps.Clone(p.changes) }
+
+// adopt takes over list, which the daemon was asked for when the changes stood at before. A provider that changed since keeps its status.
+func (p *ProviderAuthState) adopt(list []protocol.ProviderAuthStatus, before map[string]int) {
+	for i := range list {
+		if id := list[i].Provider; p.changes[id] != before[id] {
+			list[i] = p.StatusOf(id)
+		}
+	}
+	p.Providers.Set(list)
+}
+
 // Refresh loads all provider statuses from the active daemon.
 func (p *ProviderAuthState) Refresh() {
 	if p == nil {
@@ -172,6 +189,7 @@ func (p *ProviderAuthState) Refresh() {
 		return
 	}
 	p.Loading.Set(true)
+	before := p.changesNow()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -185,7 +203,8 @@ func (p *ProviderAuthState) Refresh() {
 				return
 			}
 			if len(list) > 0 {
-				p.Providers.Set(list)
+				p.adopt(list, before)
+				list = p.Providers.GetUntracked()
 				for _, st := range list {
 					if st.Provider == protocol.ProviderAuthCloudflare && p.onCloudflare != nil {
 						p.onCloudflare(st)
@@ -214,6 +233,8 @@ func (p *ProviderAuthState) StartOAuth(provider, clientID string, done func(erro
 	}
 	p.BusyProvider.Set(id)
 	p.setError(id, "")
+	p.starts[id]++
+	start := p.starts[id]
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -239,6 +260,13 @@ func (p *ProviderAuthState) StartOAuth(provider, clientID string, done func(erro
 				}
 				return
 			}
+			if resp.Device != nil && p.starts[id] != start {
+				// Cancelled or started again since: the daemon said so already, and this code is no longer the one to enter.
+				if done != nil {
+					done(nil)
+				}
+				return
+			}
 			if resp.Device != nil {
 				st := p.StatusOf(id)
 				st.Pending, st.Device, st.Error = true, resp.Device, ""
@@ -260,6 +288,7 @@ func (p *ProviderAuthState) StartOAuth(provider, clientID string, done func(erro
 // CancelOAuth cancels an in-flight OAuth browser flow.
 func (p *ProviderAuthState) CancelOAuth(provider string) {
 	id := strings.TrimSpace(strings.ToLower(provider))
+	p.starts[id]++
 	if p.PendingProvider.GetUntracked() == id {
 		p.PendingProvider.Set("")
 	}
