@@ -125,4 +125,22 @@ git commit -qm 'refactor: move it back'
 day=9
 commit 1.0.0.0 'feat(studio): add a room'
 [[ $("$script" HEAD studio) == 0.1.1.100 ]]
+# Each independently signed app can ship the same commit without consuming another app's version.
+for client in coordinator flow arena automation canvas chat inbox ops pilot review; do
+  mkdir -p "apps/$client"
+  printf 'version: 0.1.0.0\n' > "apps/$client/nsgo.yaml"
+done
+commit 1.0.0.0
+for client in coordinator flow arena automation canvas chat inbox ops pilot review; do
+  [[ $("$script" HEAD "$client") == 0.1.0.100 ]]
+  git tag "$client-v0.1.0.100"
+  [[ -z $("$script" HEAD "$client") ]]
+done
+if "$script" HEAD unknown >/dev/null 2>&1; then
+  echo "an unknown app must not get a Desktop version" >&2
+  exit 1
+fi
+commit 1.0.0.0
+[[ $("$script" HEAD canvas) == 0.1.0.101 ]]
+[[ $("$script" HEAD studio) == 0.1.1.100 ]]
 echo ok

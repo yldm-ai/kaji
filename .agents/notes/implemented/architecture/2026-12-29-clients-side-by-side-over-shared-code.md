@@ -27,6 +27,8 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 - **A canvas keeps positions and links on this computer, separately for each daemon.** Session identifiers name the nodes. A link alone starts no work. The user can put the preview of the last finished reply into another session’s draft and review it before sending. Moving a card or removing a link changes no session.
 - **A bot step in a linear workflow keeps two identifiers.** The workflow records its workspace and bot. The engine checks the workspace and resolves project membership and permissions for each run, even after a team changes. A missing bot cannot silently become a demo session. The server advertises `workflowBots` and manual workflows run only after a separate action.
 
+- **Each standalone Mac client has its own update feed.** The manual Studio workflow builds one selected app. The directory names its bundle suffix, version tags and feed. Publishing one app leaves the other version counters and the latest Desktop release alone. The app keeps its updater off outside the direct distribution channel. A configured feed does not imply a signed installer exists yet.
+
 ## Alternatives considered
 
 - **A module per client**: each would carry a `go.mod` of 380 lines and its `go.sum`, and every new version of NSGo would change all of them. It separates no versions, since `go.work` chooses one for all.
@@ -45,6 +47,8 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 - A branch from before the move gets its changes to moved files by Git's rename detection. New files that it added to a moved directory, and imports of `apps/internal` in them, need the new path.
 
 ## Verification
+
+`TestIndependentReleaseChannels` compares the macOS apps with the manual workflow and checks each feed. `.github/scripts/next-version_test.sh` tags the same commit for each app and checks that another release of the commit gets no number for that app.
 
 Seeing an outgoing message proves only that the client sent it. With `KAJI_LIVE_CODEX_GUI=1` and `KAJI_LIVE_CODEX_HOME` pointing to a signed-in Codex home, the `TestLive` cases in Flow and the eight focused clients use a real account and may incur charges. Run only those packages and cases. The daemon and checkout are temporary. Most task tests commit a random release identifier to that checkout and ask the agent to read it without putting the answer in the prompt. Review checks the requested edit on disk, Chat checks both replies in the window, and Inbox opens an actual failed turn.
 

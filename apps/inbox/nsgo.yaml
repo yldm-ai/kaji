@@ -1,8 +1,18 @@
 name: Kaji Inbox
 id: ai.yldm.kaji.inbox
 version: 0.1.0.0
+
+release:
+  github: yldm-ai/kaji
+  tag_prefix: inbox-v
+
 updates:
+  feed: https://github.com/yldm-ai/kaji/releases/download/inbox-feed/
+  key: SUvqPpqpvhbNxiAKmYWZdGJYH9K/3a7UjOMj7kJYuSw=
   channel: none
+  automatic: true
+  automatic_downloads: true
+
 icon:
   apple: ../internal/assets/AppIcon.icns
   png: ../internal/assets/Icon.png
