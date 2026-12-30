@@ -194,3 +194,61 @@ func RemoteDesktopPicksComputer(t *testing.T) {
 	ui.Press("id:remote-desktop-close")
 	ui.WaitForGone("id:remote-desktop", 5*time.Second)
 }
+
+// RemoteDesktopTellsComputersApart is a fleet with two computers of one name: the list gives the address of each, and that of no other.
+func RemoteDesktopTellsComputersApart(t *testing.T) {
+	ui, d, app := startAppOnScreen(t, core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}, 390, 844, &fakeHostScreen{})
+	owner := fixture.DialTestDaemon(t, d)
+	addresses := map[string]string{}
+	for range 2 {
+		other, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: &fakeHostScreen{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { other.Close() })
+		if _, err := owner.AddHubHost(t.Context(), protocol.ConnectedHost{Name: "Studio", URL: other.WSURL()}); err != nil {
+			t.Fatal(err)
+		}
+		address, _, _ := state.URLHost(other.WSURL())
+		addresses[other.ServerID()] = address
+	}
+	ui.WaitUntil(30*time.Second, func() bool { return len(app.Computers()) == 3 })
+	ui.Post(app.RemoteDesktop.Show)
+	for id, address := range addresses {
+		ui.WaitFor("id:remote-computer-"+id, 30*time.Second)
+		if label := ui.Find("id:remote-computer-" + id).Props.Label; !strings.HasPrefix(label, "Studio, "+address+" · ") {
+			t.Errorf("the computer at %s is called %q", address, label)
+		}
+	}
+	if label := ui.Find("id:remote-computer-" + d.ServerID()).Props.Label; strings.Contains(label, "127.0.0.1") {
+		t.Errorf("the only computer of its name is called %q", label)
+	}
+}
+
+// RemoteDesktopRefusesDevice is a device that may not manage the computer: the view says so for its screen and its simulators, and offers nothing that the computer would refuse.
+func RemoteDesktopRefusesDevice(t *testing.T) {
+	ui, d, app := startAppOnScreen(t, core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}, 390, 844, &fakeHostScreen{})
+	setRemoteDesktop(t, d, false)
+	ui.WaitUntil(10*time.Second, app.RemoteDesktop.Supported)
+	permissions, err := protocol.PresetPermissions(protocol.PresetOperator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ui.Post(func() {
+		info := app.ServerInfo.GetUntracked()
+		info.Access = &protocol.SessionAccess{Permissions: permissions}
+		app.ServerInfo.Set(info)
+	})
+	for _, show := range []func(){app.RemoteDesktop.Show, app.RemoteDesktop.ShowSimulators} {
+		ui.Post(show)
+		ui.WaitFor("text:This device may not control this computer", 10*time.Second)
+		ui.WaitFor("text:make this device an owner", 5*time.Second)
+		for _, id := range []string{"id:remote-desktop-enable", "id:remote-desktop-grant", "id:remote-simulator-list"} {
+			if ui.Exists(id) {
+				t.Errorf("%s is offered", id)
+			}
+		}
+		ui.Post(app.RemoteDesktop.Close)
+		ui.WaitForGone("id:remote-desktop-notice", 5*time.Second)
+	}
+}
