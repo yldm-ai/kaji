@@ -23,7 +23,12 @@ import (
 func TestMain(m *testing.M) { fixture.Main(m) }
 
 func TestFlowDelivery(t *testing.T) {
-	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	// Let the permission request reach the board instead of approving low-risk commands automatically.
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("auto_approve: off\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
 	}

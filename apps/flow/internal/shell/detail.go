@@ -111,8 +111,39 @@ func (f *flow) detail(cx *core.Scope) core.Node {
 		core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Row}, Children: []core.Node{
 			core.Scroll{Style: core.Style{Width: core.Pt(320), FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} }, Children: []core.Node{
 				core.View{Style: core.Style{Padding: core.All(18), Gap: 15}, Children: []core.Node{
-					theme.Textf(func() string { return locales.BoardCardPrompt(cx) }, 13, ui.Semibold, colors.Muted),
-					theme.Textf(func() string { return protocol.BoardCardRunPrompt(card()) }, 14, ui.Regular, colors.Text),
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						c := card()
+						status := laneOf(c, f.Session(c.SessionID))
+						for _, l := range lanes {
+							if l.id == status {
+								return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
+									theme.Icon(l.icon, 16, func() core.Color { return l.color }),
+									theme.Textf(func() string { return l.label(cx) }, 14, ui.Semibold, colors.Text),
+								}}
+							}
+						}
+						return core.Group{}
+					}),
+					core.Show{When: linked, Then: func(cx *core.Scope) core.Node {
+						branch := func() string {
+							if ws := f.SelectedWorkspace(); ws != nil {
+								return ws.Branch
+							}
+							return ""
+						}
+						return core.Show{When: func() bool { return branch() != "" }, Then: func(cx *core.Scope) core.Node {
+							return core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
+								theme.Icon(lucide.GitBranch, 15, colors.Muted),
+								core.Text{ContentFunc: branch, MaxLines: 2, Style: core.Style{FontSize: 13, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Muted)},
+							}}
+						}}
+					}},
+					core.Show{When: func() bool { return diff() || !linked() }, Then: func(cx *core.Scope) core.Node {
+						return core.Group{
+							theme.Textf(func() string { return locales.BoardCardPrompt(cx) }, 13, ui.Semibold, colors.Muted),
+							theme.Textf(func() string { return protocol.BoardCardRunPrompt(card()) }, 14, ui.Regular, colors.Text),
+						}
+					}},
 					core.Show{When: func() bool { return card().Error != "" }, Then: func(cx *core.Scope) core.Node {
 						return theme.Textf(func() string { return card().Error }, 13, ui.Medium, colors.Danger)
 					}},
@@ -133,8 +164,12 @@ func (f *flow) detail(cx *core.Scope) core.Node {
 						label := func() string { return locales.BoardCardSendBackPlaceholder(cx) }
 						return core.Group{
 							divider(cx),
-							theme.Textf(func() string { return locales.FlowSummary(cx) }, 13, ui.Semibold, colors.Muted),
-							core.Text{ContentFunc: func() string { return protocol.PlainMarkdown(card().LastMessage) }, MaxLines: 8, Style: core.Style{FontSize: 13, LineHeight: 19}, StyleFunc: theme.Colored(colors.Text)},
+							core.Show{When: diff, Then: func(cx *core.Scope) core.Node {
+								return core.Group{
+									theme.Textf(func() string { return locales.FlowSummary(cx) }, 13, ui.Semibold, colors.Muted),
+									core.Text{ContentFunc: func() string { return protocol.PlainMarkdown(card().LastMessage) }, MaxLines: 8, Style: core.Style{FontSize: 13, LineHeight: 19}, StyleFunc: theme.Colored(colors.Text)},
+								}
+							}},
 							motion.Input{TestID: "flow-feedback", Value: feedback.Get, OnChange: feedback.Set, PlaceholderFunc: label, LabelFunc: label, Disabled: busy.Get},
 							motion.Action{TestID: "flow-revise", TextFunc: func() string { return locales.BoardCardSendBack(cx) }, Icon: lucide.Undo2, Variant: ui.ButtonOutline, Disabled: func() bool { return busy.Get() || strings.TrimSpace(feedback.Get()) == "" || card().SessionID == "" }, OnPress: send},
 							core.Show{When: func() bool { return f.board().ClosesIssue(card()) }, Then: func(cx *core.Scope) core.Node {
@@ -151,7 +186,9 @@ func (f *flow) detail(cx *core.Scope) core.Node {
 							}, Then: func(cx *core.Scope) core.Node {
 								return theme.Textf(func() string { return locales.BoardArchiveOnAccept(cx) }, 12, ui.Medium, colors.Accent)
 							}},
-							motion.Action{TestID: "flow-accept", TextFunc: func() string { return locales.FlowAccept(cx) }, Icon: lucide.Check, Variant: ui.ButtonPrimary, Disabled: func() bool { return busy.Get() || strings.TrimSpace(feedback.Get()) != "" || laneOf(card()) == waiting }, OnPress: func() { f.Boards.Accept(card().ID) }},
+							motion.Action{TestID: "flow-accept", TextFunc: func() string { return locales.FlowAccept(cx) }, Icon: lucide.Check, Variant: ui.ButtonPrimary, Disabled: func() bool {
+								return busy.Get() || strings.TrimSpace(feedback.Get()) != "" || laneOf(card(), f.Session(card().SessionID)) == waiting
+							}, OnPress: func() { f.Boards.Accept(card().ID) }},
 						}
 					}},
 					core.Show{When: linked, Then: func(cx *core.Scope) core.Node { return workspace.PrimaryAction(cx, f.AppState) }},

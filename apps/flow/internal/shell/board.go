@@ -34,7 +34,10 @@ var lanes = []lane{
 }
 
 // A request for input is a view of the current session. It never rewrites a card's status.
-func laneOf(c protocol.BoardCard) string {
+func laneOf(c protocol.BoardCard, session *protocol.SessionSnapshot) string {
+	if session != nil {
+		c.NeedsYou = protocol.SessionNeedsInput(*session)
+	}
 	if c.Status != protocol.BoardDone && (c.NeedsYou || c.Error != "") {
 		return waiting
 	}
@@ -119,7 +122,7 @@ func (f *flow) column(cx *core.Scope, l lane, cards func() []protocol.BoardCard)
 	list := core.NewMemoFunc(cx, func() []protocol.BoardCard {
 		var result []protocol.BoardCard
 		for _, c := range cards() {
-			if laneOf(c) == l.id {
+			if laneOf(c, f.Session(c.SessionID)) == l.id {
 				result = append(result, c)
 			}
 		}
