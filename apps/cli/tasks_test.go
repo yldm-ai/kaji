@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -132,6 +133,21 @@ func TestCLITaskBoard(t *testing.T) {
 	cliFails(t, addr, "not a web address", "tasks", "move", task.ID, "done", "--evidence-url", "shot.png")
 	if got := cliJSON[protocol.TaskRecord](t, addr, "tasks", "accept", task.ID, "--evidence", "It said hello", "--by", "QA"); got.Card.Column != protocol.TaskColumnDone || got.Card.Evidence[0].By != "QA" {
 		t.Errorf("accepted %+v", got.Card)
+	}
+	// Without --json too, as nothing but a program reads it.
+	out, err := runCLI(t, "--host", addr, "tasks", "export")
+	if err != nil {
+		t.Fatalf("%s%v", out, err)
+	}
+	var export protocol.TaskExport
+	if err := json.Unmarshal([]byte(out), &export); err != nil {
+		t.Fatalf("%v in\n%s", err, out)
+	}
+	if export.Schema != protocol.TaskExportSchema || len(export.Tasks) != 1 || export.Tasks[0].ID != task.ID || export.Tasks[0].State != protocol.TaskStateDone || len(export.Tasks[0].Evidence) != 1 {
+		t.Errorf("exported %+v", export)
+	}
+	if again := cliJSON[protocol.TaskExport](t, addr, "tasks", "export"); again.Revision != export.Revision {
+		t.Errorf("--json exports another revision")
 	}
 	if out, err := runCLI(t, "--host", addr, "tasks", "show", task.ID); err != nil || !strings.Contains(out, "It said hello") || !strings.Contains(out, "Column:") {
 		t.Errorf("the record is\n%s%v", out, err)

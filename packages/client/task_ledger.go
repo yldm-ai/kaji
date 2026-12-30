@@ -34,6 +34,13 @@ func (c *Client) TaskBoard(ctx context.Context, req protocol.TaskBoardRequest) (
 	return out, err
 }
 
+// ExportTasks reads the whole task board in the stable format of protocol.TaskExport.
+func (c *Client) ExportTasks(ctx context.Context) (protocol.TaskExport, error) {
+	var out protocol.TaskExport
+	err := c.Call(ctx, protocol.MsgTaskExportReq, protocol.TaskExportRequest{}, &out)
+	return out, err
+}
+
 // CreateTask puts a task on the board that no session works on yet.
 func (c *Client) CreateTask(ctx context.Context, req protocol.TaskCreateRequest) (protocol.TaskRecord, error) {
 	var out protocol.TaskRecord
