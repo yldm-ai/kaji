@@ -162,11 +162,11 @@ func TestPass6ScreensParity(t *testing.T) {
 	}
 	b := a
 	b.Metrics = append([]protocol.UsageMetric(nil), a.Metrics...)
-	if !equalUsageSnapshot(a, b) {
+	if !state.EqualUsageSnapshot(a, b) {
 		t.Fatalf("expected equalUsageSnapshot(a, b) == true")
 	}
 	b.Metrics[0].UsedPercent = 43
-	if equalUsageSnapshot(a, b) {
+	if state.EqualUsageSnapshot(a, b) {
 		t.Fatalf("expected equalUsageSnapshot(a, b) == false after metric change")
 	}
 }

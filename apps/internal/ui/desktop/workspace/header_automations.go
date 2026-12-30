@@ -60,7 +60,7 @@ func headerAutomations(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				Style: core.Style{Padding: core.All(6), Gap: 2, MinWidth: core.Pt(300)},
 				Children: []core.Node{
-					core.EachFunc(schedules.Get, func(sc protocol.Schedule) string { return sc.ID }, equalSchedule,
+					core.EachFunc(schedules.Get, func(sc protocol.Schedule) string { return sc.ID }, state.EqualSchedule,
 						func(cx *core.Scope, item func() protocol.Schedule, _ func() int) core.Node {
 							return headerAutomationRow(cx, app, item)
 						}),

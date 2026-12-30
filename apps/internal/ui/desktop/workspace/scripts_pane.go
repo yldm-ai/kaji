@@ -158,7 +158,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 											k += sc.StartedAt.Format(time.RFC3339Nano)
 										}
 										return k
-									}, workspace.EqualScriptStatus,
+									}, state.EqualScriptStatus,
 										func(cx *core.Scope, item func() protocol.ScriptStatus, _ func() int) core.Node {
 											instance := item()
 											hidden := core.NewSignal(cx, false)

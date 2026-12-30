@@ -45,7 +45,7 @@ func HoldHosts(cx *core.Scope, app *state.AppState, list func(filter string) []s
 		var shown []state.HostGroup
 		shown, held = holdHosts(fresh, held)
 		return shown
-	}, func(a, b []state.HostGroup) bool { return slices.EqualFunc(a, b, EqualHostGroup) }).Get
+	}, func(a, b []state.HostGroup) bool { return slices.EqualFunc(a, b, state.EqualHostGroup) }).Get
 }
 
 // holdHosts gives fresh the order of held. The second result is held with the hosts that came since, and with the workspaces of those that had none to show, whose first list is not new, only loaded late.

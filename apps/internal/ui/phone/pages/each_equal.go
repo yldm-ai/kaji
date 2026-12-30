@@ -3,11 +3,11 @@ package pages
 import (
 	"slices"
 
-	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
+	"github.com/yldm-ai/kaji/apps/internal/state"
 )
 
 func equalBotLine(a, b botLine) bool {
-	return screens.EqualTimelineRow(a.Row, b.Row) && slices.EqualFunc(a.Work, b.Work, screens.EqualTimelineRow)
+	return state.EqualTimelineRow(a.Row, b.Row) && slices.EqualFunc(a.Work, b.Work, state.EqualTimelineRow)
 }
 
 func equalTeamRoom(a, b teamRoom) bool {

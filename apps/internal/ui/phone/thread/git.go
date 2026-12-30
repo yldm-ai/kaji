@@ -145,9 +145,7 @@ func checkOrder(st string) int {
 }
 
 func equalCIChecks(a, b []protocol.CICheck) bool {
-	return slices.EqualFunc(a, b, func(x, y protocol.CICheck) bool {
-		return x.Name == y.Name && x.Status == y.Status && x.Conclusion == y.Conclusion && x.URL == y.URL && slices.Equal(x.Traits, y.Traits)
-	})
+	return slices.EqualFunc(a, b, state.EqualCICheck)
 }
 
 // checks lists the pull request's checks, the failed ones first. A failed one opens what it printed, another its page.

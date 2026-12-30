@@ -414,7 +414,7 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 	closeTabs := func(id, side string) {
 		app.CloseSessionTabs(idsOf(workspaceSessions.GetUntracked().visible), id, side)
 	}
-	tabs := core.EachFunc(visible, func(a protocol.SessionSnapshot) string { return a.ID }, workspace.EqualSessionSnapshot,
+	tabs := core.EachFunc(visible, func(a protocol.SessionSnapshot) string { return a.ID }, state.EqualSessionSnapshot,
 		func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 			id := core.Untracked(cx, item).ID
 			selected := func() bool { return isSelectedSession(id) }
@@ -521,7 +521,7 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 func restoreSessionMenu(cx *core.Scope, app *state.AppState, closed func() []protocol.SessionSnapshot) core.Node {
 	return core.Show{When: func() bool { return len(closed()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		open := core.NewSignal(cx, false)
-		items := core.EachFunc(closed, func(a protocol.SessionSnapshot) string { return a.ID }, workspace.EqualSessionSnapshot,
+		items := core.EachFunc(closed, func(a protocol.SessionSnapshot) string { return a.ID }, state.EqualSessionSnapshot,
 			func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 				return motion.MenuItem{TestID: "session-tab-restore-" + item().ID, TextFunc: func() string { return tabTitle(item()) }, OnSelect: func() {
 					open.Set(false)

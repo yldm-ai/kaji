@@ -11,7 +11,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/shortcuts"
-	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -80,7 +79,7 @@ func headerRun(cx *core.Scope, app *state.AppState) core.Node {
 					return lucide.Play()
 				}, nil, nil),
 				Children: []core.Node{
-					core.EachFunc(scripts, func(st protocol.ScriptStatus) string { return fmt.Sprint(st.ScriptID, st.Running) }, workspace.EqualScriptStatus, func(cx *core.Scope, item func() protocol.ScriptStatus, _ func() int) core.Node {
+					core.EachFunc(scripts, func(st protocol.ScriptStatus) string { return fmt.Sprint(st.ScriptID, st.Running) }, state.EqualScriptStatus, func(cx *core.Scope, item func() protocol.ScriptStatus, _ func() int) core.Node {
 						st := core.Untracked(cx, item)
 						text, icon := locales.ScriptsRunNamed, lucide.Play
 						if st.Running {

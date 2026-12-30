@@ -265,7 +265,7 @@ func subagentTranscript(cx *core.Scope, app *state.AppState, ref state.SubagentR
 					core.View{
 						Style: core.Style{Gap: 10, Padding: core.Edges{Right: 6}},
 						Children: []core.Node{
-							core.EachFunc(rows, func(r protocol.TimelineRow) int64 { return r.Sequence }, reviewdata.EqualTimelineRow,
+							core.EachFunc(rows, func(r protocol.TimelineRow) int64 { return r.Sequence }, state.EqualTimelineRow,
 								func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
 									return SubagentTimelineRow(cx, app, item)
 								}),

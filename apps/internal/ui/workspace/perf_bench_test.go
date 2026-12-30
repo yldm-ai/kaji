@@ -350,7 +350,7 @@ func TestPass8WorkspaceParity(t *testing.T) {
 		{{Note: &n1}, {Thread: &th1}},
 	}
 	for i, p := range pairs {
-		if got, want := EqualReviewComment(p[0], p[1]), reflect.DeepEqual(p[0], p[1]); got != want {
+		if got, want := state.EqualReviewComment(p[0], p[1]), reflect.DeepEqual(p[0], p[1]); got != want {
 			t.Errorf("EqualReviewComment pair %d = %v, want %v", i, got, want)
 		}
 	}

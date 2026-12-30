@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -23,11 +22,11 @@ func TestEqualScreensTypes(t *testing.T) {
 	}
 	sec2 := sec1
 	sec2.Rows = append([]state.HomeRow(nil), sec1.Rows...)
-	if !equalHomeSectionView(sec1, sec2) {
+	if !state.EqualHomeSectionView(sec1, sec2) {
 		t.Fatal("expected equal HomeSectionView")
 	}
 	sec2.Rows[0].Session.Status = protocol.SessionStatusIdle
-	if equalHomeSectionView(sec1, sec2) {
+	if state.EqualHomeSectionView(sec1, sec2) {
 		t.Fatal("expected nested Session.Status change to be detected")
 	}
 
@@ -39,7 +38,7 @@ func TestEqualScreensTypes(t *testing.T) {
 	}
 	c2 := c1
 	c2.Requests = []state.ControlRequest{{Key: "req-1", Row: "workspace:ws-1", Since: now.Add(time.Second)}}
-	if screens.EqualControlRow(c1, c2) {
+	if state.EqualControlRow(c1, c2) {
 		t.Fatal("expected ControlRow.Requests change to be detected")
 	}
 }

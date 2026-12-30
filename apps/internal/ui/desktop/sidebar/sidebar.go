@@ -274,7 +274,7 @@ func (v View) list(cx *core.Scope) core.Node {
 										return core.Show{When: func() bool { return !app.Home.Starting() }, Then: func(cx *core.Scope) core.Node { return emptyList(cx, app) }}
 									},
 									Else: func(cx *core.Scope) core.Node {
-										return core.EachFunc(sections.Get, func(sec state.SidebarSection) string { return sec.Key }, sidebar.EqualSidebarSection,
+										return core.EachFunc(sections.Get, func(sec state.SidebarSection) string { return sec.Key }, state.EqualSidebarSection,
 											func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
 												return sidebarSection(cx, app, item, lv)
 											})
@@ -1058,7 +1058,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	if app.Workbench() {
 		lv.qualifiers = core.NewMemoFunc(cx, func() map[string]string { return checkoutQualifiers(rows()) }, maps.Equal).Get
 	}
-	var list core.Node = motion.Near[protocol.Workspace, string]{Items: rows, Key: func(w protocol.Workspace) string { return w.ID }, Equal: sidebar.EqualWorkspace, Height: rowHeight, Gap: 2,
+	var list core.Node = motion.Near[protocol.Workspace, string]{Items: rows, Key: func(w protocol.Workspace) string { return w.ID }, Equal: state.EqualWorkspace, Height: rowHeight, Gap: 2,
 		Row: func(cx *core.Scope, w func() protocol.Workspace) core.Node {
 			var nest func() sidebar.TreeSlot
 			if nested {
@@ -1218,7 +1218,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 
 // The sidebar shares one index between expanded projects. Keep the workspace rows and their keyboard order even for empty checkouts.
 func projectConversations(cx *core.Scope, app *state.AppState, item func() state.SidebarSection, lv listView) core.Node {
-	return core.EachFunc(func() []protocol.Workspace { return item().Workspaces }, func(w protocol.Workspace) string { return w.ID }, sidebar.EqualWorkspace, func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node {
+	return core.EachFunc(func() []protocol.Workspace { return item().Workspaces }, func(w protocol.Workspace) string { return w.ID }, state.EqualWorkspace, func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node {
 		id := w().ID
 		all := func() []shortcutSession { return lv.threads()[id] }
 		expanded := core.NewSignal(cx, false)

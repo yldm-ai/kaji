@@ -15,8 +15,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/reading"
-	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
-	companydata "github.com/yldm-ai/kaji/apps/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/internal/ui/usageview"
@@ -227,54 +225,11 @@ func (p *pullsPage) empty(cx *core.Scope) core.Node {
 	})
 }
 
-func equalBoolPtr(a, b *bool) bool {
-	if a == b {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return *a == *b
-}
-
-func equalCICheck(a, b protocol.CICheck) bool {
-	return a.Name == b.Name &&
-		a.Status == b.Status &&
-		a.Conclusion == b.Conclusion &&
-		a.URL == b.URL &&
-		slices.Equal(a.Traits, b.Traits)
-}
-
-func equalPullRequestInfo(a, b protocol.PullRequestInfo) bool {
-	return a.Number == b.Number &&
-		a.Title == b.Title &&
-		a.Body == b.Body &&
-		a.State == b.State &&
-		a.URL == b.URL &&
-		a.Author == b.Author &&
-		a.HeadBranch == b.HeadBranch &&
-		a.BaseBranch == b.BaseBranch &&
-		a.Draft == b.Draft &&
-		equalBoolPtr(a.Mergeable, b.Mergeable) &&
-		a.MergeStateStatus == b.MergeStateStatus &&
-		a.AutoMerge == b.AutoMerge &&
-		slices.EqualFunc(a.Checks, b.Checks, equalCICheck) &&
-		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt) &&
-		screens.EqualTimePtr(a.MergedAt, b.MergedAt) &&
-		a.HeadSHA == b.HeadSHA &&
-		a.Forge == b.Forge &&
-		a.ProjectPath == b.ProjectPath &&
-		a.ReviewDecision == b.ReviewDecision &&
-		a.Additions == b.Additions &&
-		a.Deletions == b.Deletions &&
-		a.ChangedFiles == b.ChangedFiles
-}
-
 func samePull(a, b state.PullRequest) bool {
 	return a.ProjectID == b.ProjectID &&
 		a.Cwd == b.Cwd &&
 		a.Repository == b.Repository &&
-		equalPullRequestInfo(a.Info, b.Info) &&
+		state.EqualPullRequestPtr(&a.Info, &b.Info) &&
 		a.Opened == b.Opened
 }
 
@@ -603,7 +558,7 @@ func (p *pullsPage) belongings(cx *core.Scope, it func() state.PullRequest) core
 			}
 			return about
 		}, end: func() string { return it().ShortRepository() }, onPress: func() { p.open(cx, core.Untracked(cx, it).Info.URL) }}),
-		core.EachFunc(sessions, func(s protocol.SessionSnapshot) string { return s.ID }, workspace.EqualSessionSnapshot, func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
+		core.EachFunc(sessions, func(s protocol.SessionSnapshot) string { return s.ID }, state.EqualSessionSnapshot, func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 			id := item().ID
 			waits := func() bool { return protocol.SessionNeedsInput(item()) }
 			return core.View{Children: []core.Node{line(), core.Show{When: waits, Then: func(cx *core.Scope) core.Node {

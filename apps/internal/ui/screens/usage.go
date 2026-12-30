@@ -191,7 +191,7 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 					return core.View{
 						Style: core.Style{Gap: 12},
 						Children: []core.Node{
-							core.EachFunc(app.UsageSnapshots.Get, func(u protocol.UsageSnapshot) string { return u.Provider }, equalUsageSnapshot,
+							core.EachFunc(app.UsageSnapshots.Get, func(u protocol.UsageSnapshot) string { return u.Provider }, state.EqualUsageSnapshot,
 								func(cx *core.Scope, item func() protocol.UsageSnapshot, _ func() int) core.Node {
 									return usageCardWith(cx, app, colors, compact.Get, item, now.Get)
 								}),

@@ -150,7 +150,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, dock bool) core.Node {
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 								Children: []core.Node{
-									core.EachFunc(func() []state.TerminalTab { return terminalTabs(app) }, terminalTabKey, equalTerminalTab,
+									core.EachFunc(func() []state.TerminalTab { return terminalTabs(app) }, terminalTabKey, state.EqualTerminalTab,
 										func(cx *core.Scope, item func() state.TerminalTab, _ func() int) core.Node {
 											closeTab := func() {
 												if d := app.TerminalDesk.GetUntracked(); d != nil {
@@ -182,7 +182,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, dock bool) core.Node {
 													return core.Style{Color: colors.Muted()}
 												},
 												Children: []core.Node{
-													core.EachFunc(func() []protocol.TerminalInfo { return item().Terminals }, func(t protocol.TerminalInfo) string { return t.ID }, shared.EqualTerminalInfo,
+													core.EachFunc(func() []protocol.TerminalInfo { return item().Terminals }, func(t protocol.TerminalInfo) string { return t.ID }, state.EqualTerminalInfo,
 														func(cx *core.Scope, t func() protocol.TerminalInfo, _ func() int) core.Node {
 															return shared.TerminalActivityDot(cx, t)
 														}),

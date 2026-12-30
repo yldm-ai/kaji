@@ -165,7 +165,7 @@ func toolGroupNode(cx *core.Scope, app *state.AppState, sessionID func() string,
 					return nestedRows(cx, core.View{
 						Style: core.Style{Gap: 8},
 						Children: []core.Node{
-							core.EachFunc(func() []*protocol.TimelineRow { return item().Calls }, func(r *protocol.TimelineRow) int64 { return r.Sequence }, reviewdata.EqualShownRow,
+							core.EachFunc(func() []*protocol.TimelineRow { return item().Calls }, func(r *protocol.TimelineRow) int64 { return r.Sequence }, state.EqualShownRow,
 								func(cx *core.Scope, row func() *protocol.TimelineRow, _ func() int) core.Node {
 									return TimelineRowNode(cx, app, sessionID, func() protocol.TimelineRow { return *row() }, conv, refs)
 								}),
@@ -224,7 +224,7 @@ func chatOutlineRail(cx *core.Scope, prompts func() []protocol.TimelineRow, jump
 					core.View{
 						Style: core.Style{Gap: 2, Padding: core.Symmetric(4, 2)},
 						Children: []core.Node{
-							core.EachFunc(prompts, func(r protocol.TimelineRow) int64 { return r.Sequence }, reviewdata.EqualTimelineRow,
+							core.EachFunc(prompts, func(r protocol.TimelineRow) int64 { return r.Sequence }, state.EqualTimelineRow,
 								func(cx *core.Scope, row func() protocol.TimelineRow, _ func() int) core.Node {
 									preview := func() string { return PromptPreview(row().Item.Text) }
 									return ui.Tooltip{

@@ -97,7 +97,6 @@ func BenchmarkControlPhoneRosterUpdate100(b *testing.B) {
 }
 
 func TestPass12ControlEmployeeEqualParity(t *testing.T) {
-	fieldcheck.EveryField(t, equalStudioEmployeePtr)
 	fieldcheck.EveryField(t, equalControlEmployee)
 
 	now := time.Now().UTC().Truncate(time.Second)

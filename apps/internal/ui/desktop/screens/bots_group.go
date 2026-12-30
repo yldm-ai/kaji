@@ -335,7 +335,7 @@ func botGroupChatTab(
 									core.Text{ContentFunc: func() string { return locales.BotsGroupMentionAll(cx) }, Style: core.Style{FontSize: 11.5, FontWeight: core.FontWeightSemibold}},
 								},
 							},
-							core.EachFunc(members.Get, func(b protocol.Bot) string { return b.ID }, screens.EqualBot,
+							core.EachFunc(members.Get, func(b protocol.Bot) string { return b.ID }, state.EqualBot,
 								func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 									b0 := item()
 									isLead := func() bool {
@@ -417,7 +417,7 @@ func botGroupChatTab(
 									return core.View{
 										Style: core.Style{Gap: 10},
 										Children: []core.Node{
-											core.EachFunc(app.Bots.GroupMessages.Get, func(m protocol.BotGroupMessage) string { return m.ID }, screens.EqualBotGroupMessage,
+											core.EachFunc(app.Bots.GroupMessages.Get, func(m protocol.BotGroupMessage) string { return m.ID }, state.EqualBotGroupMessage,
 												func(cx *core.Scope, item func() protocol.BotGroupMessage, _ func() int) core.Node {
 													m0 := item()
 													if m0.SenderType == "system" {
@@ -633,7 +633,7 @@ func botGroupChatTab(
 										TestID: "bot-group-live-turns",
 										Style:  core.Style{Gap: 10},
 										Children: []core.Node{
-											core.EachFunc(activeSessions.Get, func(ag protocol.SessionSnapshot) string { return ag.ID }, screens.EqualSessionSnapshot,
+											core.EachFunc(activeSessions.Get, func(ag protocol.SessionSnapshot) string { return ag.ID }, state.EqualSessionSnapshot,
 												func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 													ag0 := item()
 													return core.View{
@@ -693,7 +693,7 @@ func botGroupChatTab(
 																		Style: core.Style{Gap: 6},
 																		Children: []core.Node{
 																			core.EachFunc(func() []protocol.SessionPermissionRequest { return item().PendingPermissions },
-																				func(p protocol.SessionPermissionRequest) string { return p.ID }, screens.EqualPermissionRequest,
+																				func(p protocol.SessionPermissionRequest) string { return p.ID }, state.EqualPermissionRequest,
 																				func(cx *core.Scope, pItem func() protocol.SessionPermissionRequest, index func() int) core.Node {
 																					guarded := state.GuardCard(cx, func() string { return strconv.Itoa(index()) })
 																					p0 := pItem()
@@ -763,7 +763,7 @@ func botGroupChatTab(
 																			core.EachFunc(func() []protocol.TimelineItem {
 																				_, tools := screens.LatestTurnStream(app, item().ID)
 																				return tools
-																			}, func(ti protocol.TimelineItem) string { return ti.ID }, screens.EqualTimelineItem,
+																			}, func(ti protocol.TimelineItem) string { return ti.ID }, state.EqualTimelineItem,
 																				func(cx *core.Scope, ti func() protocol.TimelineItem, _ func() int) core.Node {
 																					return core.View{
 																						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 8), CornerRadius: 6, BorderWidth: 1},
@@ -844,7 +844,7 @@ func botGroupChatTab(
 											core.View{
 												Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
 												Children: []core.Node{
-													core.EachFunc(members.Get, func(b protocol.Bot) string { return b.ID }, screens.EqualBot,
+													core.EachFunc(members.Get, func(b protocol.Bot) string { return b.ID }, state.EqualBot,
 														func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 															b0 := item()
 															return motion.Action{
@@ -1051,7 +1051,7 @@ func botGroupWorkTab(cx *core.Scope, app *state.AppState) core.Node {
 					return core.View{
 						Style: core.Style{Gap: 10},
 						Children: []core.Node{
-							core.EachFunc(app.Bots.GroupItems.Get, func(it protocol.BotItem) string { return it.ID }, screens.EqualBotItem,
+							core.EachFunc(app.Bots.GroupItems.Get, func(it protocol.BotItem) string { return it.ID }, state.EqualBotItem,
 								func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
 									it0 := item()
 									replyDraft := core.NewSignal(cx, "")
@@ -1443,7 +1443,7 @@ func botGroupSettingsTab(
 					core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8},
 						Children: []core.Node{
-							core.EachFunc(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, screens.EqualBot,
+							core.EachFunc(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, state.EqualBot,
 								func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 									b0 := item()
 									inGroup := func() bool {

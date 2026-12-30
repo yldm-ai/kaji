@@ -17,7 +17,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/portraits"
 	companydata "github.com/yldm-ai/kaji/apps/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -404,7 +403,7 @@ func ordersList(cx *core.Scope, p OrdersPage, leave func()) core.Node {
 	colors := phone.ColorsOf(cx)
 	groups := core.NewMemoFunc(cx, func() [orderGroups][]protocol.BotItem { return groupOrders(companydata.OfficeItems(p.Items(), "")) }, func(a, b [orderGroups][]protocol.BotItem) bool {
 		for i := range a {
-			if !slices.EqualFunc(a[i], b[i], workspace.EqualBotItem) {
+			if !slices.EqualFunc(a[i], b[i], state.EqualBotItem) {
 				return false
 			}
 		}
@@ -474,7 +473,7 @@ func ordersList(cx *core.Scope, p OrdersPage, leave func()) core.Node {
 		return core.Show{When: func() bool { return len(groups()[group]) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.Group{
 				phone.SectionHeader(cx, func() string { return label(cx) }, func() string { return strconv.Itoa(len(groups()[group])) }),
-				core.View{Children: []core.Node{core.EachFunc(func() []protocol.BotItem { return groups()[group] }, func(it protocol.BotItem) string { return it.ID }, workspace.EqualBotItem, row(group))}},
+				core.View{Children: []core.Node{core.EachFunc(func() []protocol.BotItem { return groups()[group] }, func(it protocol.BotItem) string { return it.ID }, state.EqualBotItem, row(group))}},
 			}
 		}}
 	}

@@ -2,7 +2,6 @@ package thread
 
 import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
-	"github.com/yldm-ai/kaji/apps/internal/ui/workspace/reviewdata"
 
 	"slices"
 	"strconv"
@@ -10,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
+	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -47,7 +47,7 @@ func (t *phoneThread) ownSheet(cx *core.Scope) core.Node {
 	return phone.Sheet{TestID: "thread-own", Open: t.owned.Get, OnClose: func() { t.owned.Set(false) }, Title: func() string { return locales.PhThreadYourMessages(cx) }, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 		at := t.reading()
 		return core.View{Children: []core.Node{
-			core.EachFunc(t.own, func(r protocol.TimelineRow) int64 { return r.Sequence }, reviewdata.EqualTimelineRow, func(cx *core.Scope, row func() protocol.TimelineRow, _ func() int) core.Node {
+			core.EachFunc(t.own, func(r protocol.TimelineRow) int64 { return r.Sequence }, state.EqualTimelineRow, func(cx *core.Scope, row func() protocol.TimelineRow, _ func() int) core.Node {
 				seq := core.Untracked(cx, row).Sequence
 				return core.Group{
 					phone.ActionRow{TestID: "thread-own-" + strconv.FormatInt(seq, 10), Text: func() string { return workspace.PromptPreview(row().Item.Text) }, Value: func() string { return workspace.MessageWhen(cx, t.App, row().Timestamp) }, ValueWhole: true, Checked: func() bool { return seq == at }, OnPress: func() {

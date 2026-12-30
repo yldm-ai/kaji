@@ -51,7 +51,7 @@ func phoneDispatchRecords(cx *core.Scope, h *state.HomeState) core.Node {
 	colors := phone.ColorsOf(cx)
 	return core.Show{When: func() bool { return len(h.Dispatches()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.Scroll{Behavior: phone.Typing, TestID: "home-dispatch-records", Style: core.Style{MaxHeight: core.Pt(210), FlexShrink: core.Shrink(1)}, Children: []core.Node{core.View{Children: []core.Node{
-			core.EachFunc(h.Dispatches, func(r state.HomeDispatch) string { return r.Key }, companydata.EqualHomeDispatch, func(cx *core.Scope, item func() state.HomeDispatch, _ func() int) core.Node {
+			core.EachFunc(h.Dispatches, func(r state.HomeDispatch) string { return r.Key }, state.EqualHomeDispatch, func(cx *core.Scope, item func() state.HomeDispatch, _ func() int) core.Node {
 				key := item().Key
 				confirm := core.NewSignal(cx, false)
 				unavailable := func() bool { return !h.CanDispatch(item()) }
@@ -156,7 +156,7 @@ func phoneProjectPicker(cx *core.Scope, app *state.AppState, open *core.Signal[b
 		core.Show{When: func() bool { return len(groups.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
 			return phone.Label(func() string { return locales.HomeNoProjects(cx) }, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(12, phone.Inset)}), colors.Muted, 2)
 		}},
-		core.View{Children: []core.Node{core.EachFunc(groups.Get, func(g state.HomeProjectGroup) string { return g.Key }, companydata.EqualHomeProjectGroup, func(cx *core.Scope, group func() state.HomeProjectGroup, index func() int) core.Node {
+		core.View{Children: []core.Node{core.EachFunc(groups.Get, func(g state.HomeProjectGroup) string { return g.Key }, state.EqualHomeProjectGroup, func(cx *core.Scope, group func() state.HomeProjectGroup, index func() int) core.Node {
 			return phoneProjectGroup(cx, app, group, index, groups.Get, w.picked, choose)
 		})}},
 		phone.Hairline(cx, 0),
@@ -194,7 +194,7 @@ func phoneProjectGroup(cx *core.Scope, app *state.AppState, group func() state.H
 				return core.Group{move("home-up-", lucide.ChevronUp, locales.QueueUp, -1), move("home-down-", lucide.ChevronDown, locales.QueueDown, 1)}
 			}},
 		}},
-		core.View{Children: []core.Node{core.EachFunc(func() []state.HomeProject { return group().Items }, func(e state.HomeProject) string { return e.Project.ID }, companydata.EqualHomeProject, func(cx *core.Scope, item func() state.HomeProject, _ func() int) core.Node {
+		core.View{Children: []core.Node{core.EachFunc(func() []state.HomeProject { return group().Items }, func(e state.HomeProject) string { return e.Project.ID }, state.EqualHomeProject, func(cx *core.Scope, item func() state.HomeProject, _ func() int) core.Node {
 			return core.Group{phoneProjectRow(cx, app, item, picked, choose), phone.Hairline(cx, 50)}
 		})}},
 	}}

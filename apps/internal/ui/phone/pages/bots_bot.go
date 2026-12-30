@@ -92,7 +92,7 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 		core.Show{When: func() bool { return len(app.Bots.Suggestions.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "bot-suggestions-section", Children: []core.Node{
 				phone.SectionHeader(cx, func() string { return locales.BotsLookAroundTitle(cx) }, nil),
-				core.View{Children: []core.Node{core.EachFunc(app.Bots.Suggestions.Get, func(s protocol.BotSuggestion) string { return s.ID }, screens.EqualBotSuggestion, func(cx *core.Scope, item func() protocol.BotSuggestion, _ func() int) core.Node {
+				core.View{Children: []core.Node{core.EachFunc(app.Bots.Suggestions.Get, func(s protocol.BotSuggestion) string { return s.ID }, state.EqualBotSuggestion, func(cx *core.Scope, item func() protocol.BotSuggestion, _ func() int) core.Node {
 					return botSuggestion(cx, app, item)
 				})}},
 			}}
@@ -100,7 +100,7 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 		core.Show{When: func() bool { return len(workers.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "bot-active-workers", Children: []core.Node{
 				phone.SectionHeader(cx, func() string { return locales.BotsActiveWorkers(cx) }, func() string { return strconv.Itoa(len(workers.Get())) }),
-				core.View{Children: []core.Node{core.EachFunc(workers.Get, func(a protocol.SessionSnapshot) string { return a.ID }, screens.EqualSessionSnapshot, func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
+				core.View{Children: []core.Node{core.EachFunc(workers.Get, func(a protocol.SessionSnapshot) string { return a.ID }, state.EqualSessionSnapshot, func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 					return phone.Lined(cx, phone.Row{
 						TestID: "bot-worker-row-" + item().ID,
 						Avatar: orderui.BotAvatar(app, selected, 0, func() phone.Badge { return sessionBadge(item()) }),
@@ -129,7 +129,7 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 		core.Show{When: func() bool { return len(needsYou.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "bot-needs-you-section", Children: []core.Node{
 				phone.SectionHeader(cx, func() string { return locales.BotsNeedsYou(cx) }, func() string { return strconv.Itoa(len(needsYou.Get())) }),
-				core.View{Children: []core.Node{core.EachFunc(needsYou.Get, func(it protocol.BotItem) string { return it.ID }, screens.EqualBotItem, func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
+				core.View{Children: []core.Node{core.EachFunc(needsYou.Get, func(it protocol.BotItem) string { return it.ID }, state.EqualBotItem, func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
 					return botItemRow(cx, app, item, "bot-item-", sheet)
 				})}},
 			}}
@@ -161,7 +161,7 @@ func botPhoneActivity(cx *core.Scope, app *state.AppState, selected func() proto
 		core.Show{When: func() bool { return len(workers.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "bot-activity-workers", Children: []core.Node{
 				phone.SectionHeader(cx, func() string { return locales.BotsActiveWorkers(cx) }, func() string { return strconv.Itoa(len(workers.Get())) }),
-				core.View{Children: []core.Node{core.EachFunc(workers.Get, func(a protocol.SessionSnapshot) string { return a.ID }, screens.EqualSessionSnapshot, func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
+				core.View{Children: []core.Node{core.EachFunc(workers.Get, func(a protocol.SessionSnapshot) string { return a.ID }, state.EqualSessionSnapshot, func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 					return phone.Lined(cx, phone.Row{
 						TestID:  "bot-activity-worker-" + item().ID,
 						Title:   func() string { return item().Title },
@@ -282,7 +282,7 @@ func sessionCard(app *state.AppState, id string, request func() []state.ControlR
 
 // sessionCardTo is sessionCard whose conversation opens by open.
 func sessionCardTo(app *state.AppState, id string, request func() []state.ControlRequest, open func(sessionID string)) core.Node {
-	return core.EachFunc(request, func(r state.ControlRequest) string { return r.Key }, screens.EqualControlRequest, func(cx *core.Scope, r func() state.ControlRequest, _ func() int) core.Node {
+	return core.EachFunc(request, func(r state.ControlRequest) string { return r.Key }, state.EqualControlRequest, func(cx *core.Scope, r func() state.ControlRequest, _ func() int) core.Node {
 		req := core.Untracked(cx, r)
 		return phone.RequestCard{App: app, Request: req, Place: phone.InThread, TestID: id, OnOpen: func() { open(req.Card.Session.ID) }}
 	})
@@ -461,7 +461,7 @@ func botItemSections(cx *core.Scope, app *state.AppState, items func() []protoco
 		kids = append(kids, core.Show{When: func() bool { return len(in.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Children: []core.Node{
 				phone.SectionHeader(cx, func() string { return screens.BotGroupItemStatusLabel(cx, status) }, func() string { return strconv.Itoa(len(in.Get())) }),
-				core.View{Children: []core.Node{core.EachFunc(in.Get, func(it protocol.BotItem) string { return it.ID }, screens.EqualBotItem, func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
+				core.View{Children: []core.Node{core.EachFunc(in.Get, func(it protocol.BotItem) string { return it.ID }, state.EqualBotItem, func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
 					return botItemRow(cx, app, item, prefix, sheet)
 				})}},
 			}}
@@ -616,7 +616,7 @@ func botItemDetail(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 		}, phone.TypeMeta, colors.Faint, 2),
 		text(func() string { return strings.TrimSpace(item().WaitReason) }, colors.Waiting),
 		text(func() string { return protocol.PlainMarkdown(item().Summary) }, colors.Muted),
-		core.EachFunc(func() []protocol.BotItemComment { return item().Comments }, func(c protocol.BotItemComment) string { return c.ID }, screens.EqualBotItemComment, func(cx *core.Scope, c func() protocol.BotItemComment, _ func() int) core.Node {
+		core.EachFunc(func() []protocol.BotItemComment { return item().Comments }, func(c protocol.BotItemComment) string { return c.ID }, state.EqualBotItemComment, func(cx *core.Scope, c func() protocol.BotItemComment, _ func() int) core.Node {
 			return core.View{Style: core.Style{Padding: core.Edges{Top: 6}}, Children: []core.Node{
 				phone.Label(func() string { return c().AuthorName }, phone.TypeSection, colors.Faint, 1),
 				phone.Label(func() string { return c().Body }, phone.TypeBody, colors.Text, 0),
@@ -669,7 +669,7 @@ func botItemDetail(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 		core.Show{When: func() bool { return live() && len(others.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Children: []core.Node{
 				phone.SectionHeader(cx, func() string { return strings.TrimRight(locales.BotsHandOffSelect(cx), ".") }, nil),
-				core.View{Children: []core.Node{core.EachFunc(others.Get, func(b protocol.Bot) string { return b.ID }, screens.EqualBot, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
+				core.View{Children: []core.Node{core.EachFunc(others.Get, func(b protocol.Bot) string { return b.ID }, state.EqualBot, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
 					return core.Group{phone.ActionRow{TestID: prefix + "handoff-" + id + "-" + b().Handle, Leading: orderui.BotAvatar(app, b, phone.AvatarQueue, nil), Text: func() string { return b().Name }, Value: func() string { return "@" + b().Handle }, Disabled: offline, OnPress: act(func() { app.Bots.ReassignItem(id, "bot", b().ID, "") })}, phone.Hairline(cx, 50)}
 				})}},
 			}}

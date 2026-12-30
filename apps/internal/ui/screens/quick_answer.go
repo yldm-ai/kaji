@@ -86,7 +86,7 @@ func quickAnswer(cx *core.Scope, app *state.AppState, ref *core.Ref, open func(t
 					core.Show{When: func() bool { return len(rows.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
 						return quickQuestion(cx, func() string { return h.QuickAnswer().Text })
 					}},
-					core.EachFunc(rows.Get, func(r protocol.TimelineRow) int64 { return r.Sequence }, reviewdata.EqualTimelineRow,
+					core.EachFunc(rows.Get, func(r protocol.TimelineRow) int64 { return r.Sequence }, state.EqualTimelineRow,
 						func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
 							return quickAnswerRow(cx, app, item, open)
 						}),

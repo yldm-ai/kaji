@@ -11,31 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone/navigation"
 	companydata "github.com/yldm-ai/kaji/apps/internal/ui/screens/company"
-	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
-	"github.com/yldm-ai/kaji/packages/protocol"
 )
-
-func equalStudioEmployeePtr(a, b *protocol.StudioEmployee) bool {
-	if a == b {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return a.Level == b.Level &&
-		a.Upper == b.Upper &&
-		a.Provider == b.Provider &&
-		a.Model == b.Model &&
-		a.ID == b.ID &&
-		a.Name == b.Name &&
-		a.Room == b.Room &&
-		a.Skill == b.Skill &&
-		a.Seat == b.Seat &&
-		a.Look == b.Look &&
-		a.OffDuty == b.OffDuty &&
-		companydata.EqualTime(a.HiredAt, b.HiredAt) &&
-		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt)
-}
 
 func equalControlEmployee(a, b companydata.ControlEmployee) bool {
 	return a.ID == b.ID &&
@@ -58,9 +34,9 @@ func equalControlEmployee(a, b companydata.ControlEmployee) bool {
 		a.MissionStatus == b.MissionStatus &&
 		a.MissionCheck == b.MissionCheck &&
 		a.SpokenFor == b.SpokenFor &&
-		equalStudioEmployeePtr(a.StaffRecord, b.StaffRecord) &&
-		slices.EqualFunc(a.Permissions, b.Permissions, workspace.EqualPermissionRequest) &&
-		slices.EqualFunc(a.Questions, b.Questions, workspace.EqualQuestionRequest)
+		state.EqualStudioEmployeePtr(a.StaffRecord, b.StaffRecord) &&
+		slices.EqualFunc(a.Permissions, b.Permissions, state.EqualPermissionRequest) &&
+		slices.EqualFunc(a.Questions, b.Questions, state.EqualQuestionRequest)
 }
 
 func equalControlEmployees(a, b []companydata.ControlEmployee) bool {

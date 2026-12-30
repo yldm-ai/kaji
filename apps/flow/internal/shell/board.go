@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
+	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
@@ -106,7 +107,7 @@ func (f *flow) overview(cx *core.Scope) core.Node {
 }
 
 func equalCards(a, b []protocol.BoardCard) bool {
-	return slices.EqualFunc(a, b, screens.EqualBoardCard)
+	return slices.EqualFunc(a, b, state.EqualBoardCard)
 }
 
 func center(nodes ...core.Node) core.Node {
@@ -136,7 +137,7 @@ func (f *flow) column(cx *core.Scope, l lane, cards func() []protocol.BoardCard)
 		}},
 		core.Scroll{Style: ui.FillRest, Children: []core.Node{
 			core.View{Style: core.Style{Gap: 9}, Children: []core.Node{
-				core.EachFunc(list.Get, func(c protocol.BoardCard) string { return c.ID }, screens.EqualBoardCard, func(cx *core.Scope, item func() protocol.BoardCard, _ func() int) core.Node { return f.card(cx, item) }),
+				core.EachFunc(list.Get, func(c protocol.BoardCard) string { return c.ID }, state.EqualBoardCard, func(cx *core.Scope, item func() protocol.BoardCard, _ func() int) core.Node { return f.card(cx, item) }),
 			}},
 		}},
 	}}

@@ -291,7 +291,7 @@ func (f *phoneFiles) folder(cx *core.Scope) core.Node {
 		}, func(place string) string { return place }, func(cx *core.Scope, place func() string, _ func() int) core.Node {
 			at := core.Untracked(cx, place)
 			files := phone.Column("explorer-files",
-				core.EachFunc(list, func(e protocol.FileEntry) string { return e.Path }, workspace.EqualFileEntry, func(cx *core.Scope, e func() protocol.FileEntry, _ func() int) core.Node { return f.row(cx, e) }),
+				core.EachFunc(list, func(e protocol.FileEntry) string { return e.Path }, state.EqualFileEntry, func(cx *core.Scope, e func() protocol.FileEntry, _ func() int) core.Node { return f.row(cx, e) }),
 				core.Show{When: func() bool {
 					q := strings.TrimSpace(f.query.Get())
 					return q != "" && f.answered.Get() == q && len(f.found.Get()) == 0
@@ -420,7 +420,7 @@ func (f *phoneFiles) file(cx *core.Scope) core.Node {
 		}}},
 		phone.OfflineBar(cx, app),
 		core.Show{When: func() bool { return len(app.OpenFiles.Get()) > 1 }, Then: func(cx *core.Scope) core.Node {
-			return phoneStrip(cx, "editor-tabs", core.EachFunc(app.OpenFiles.Get, func(t state.OpenFileTab) string { return t.Path }, workspace.EqualOpenFileTab, func(cx *core.Scope, t func() state.OpenFileTab, _ func() int) core.Node {
+			return phoneStrip(cx, "editor-tabs", core.EachFunc(app.OpenFiles.Get, func(t state.OpenFileTab) string { return t.Path }, state.EqualOpenFileTab, func(cx *core.Scope, t func() state.OpenFileTab, _ func() int) core.Node {
 				at := core.Untracked(cx, t).Path
 				return stripTab{TestID: "editor-tab-" + path.Base(at), Text: func() string { return path.Base(at) }, Label: func() string { return at }, On: func() bool { return app.OpenFilePath.Get() == at }, OnPress: func() { app.SwitchOpenFile(at) }}
 			}), phone.IconButton{TestID: "editor-tab-close", Icon: lucide.X, Size: 19, Label: reviewdata.Saying(cx, locales.ShellCloseTab), OnPress: func() { app.Shell.RequestCloseFiles([]string{app.OpenFilePath.GetUntracked()}) }})

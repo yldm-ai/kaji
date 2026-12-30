@@ -23,8 +23,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone/navigation"
 	orderui "github.com/yldm-ai/kaji/apps/internal/ui/phone/orders"
 	"github.com/yldm-ai/kaji/apps/internal/ui/portraits"
-	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
-	companydata "github.com/yldm-ai/kaji/apps/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -681,12 +679,12 @@ func (c *controlPage) list(cx *core.Scope) core.Node {
 		// Anchored content stays where it is when something comes above it. At the top that is this line, so that a card which comes there shows. A Scroll should not anchor while it rests at the top: https://github.com/nsgo-dev/nsgo/issues/6858
 		core.View{Style: core.Style{Height: core.Pt(1)}},
 		core.Show{When: func() bool { return len(c.view().Near) > 0 }, Then: c.strip},
-		core.EachFunc(func() []state.ControlRequest { return c.view().cards() }, c.cardKey, screens.EqualControlRequest, c.card),
+		core.EachFunc(func() []state.ControlRequest { return c.view().cards() }, c.cardKey, state.EqualControlRequest, c.card),
 		core.Each(func() []state.AutomationAlert { return c.view().Alerts }, state.AutomationAlert.Key, c.alert),
 		core.Show{When: func() bool { return c.view().Pressure }, Then: func(cx *core.Scope) core.Node { return PhonePressureLine(cx, app) }},
-		core.EachFunc(func() []state.HomeDispatch { return c.view().Tasks }, func(t state.HomeDispatch) string { return t.Key }, companydata.EqualHomeDispatch, c.taskRow),
+		core.EachFunc(func() []state.HomeDispatch { return c.view().Tasks }, func(t state.HomeDispatch) string { return t.Key }, state.EqualHomeDispatch, c.taskRow),
 		core.View{TestID: "control-threads", Ref: c.threads, Children: []core.Node{
-			motion.Near[state.ControlRow, string]{Items: func() []state.ControlRow { return c.view().Rows }, Key: func(r state.ControlRow) string { return r.Key }, Equal: screens.EqualControlRow, Height: 72, Row: c.thread},
+			motion.Near[state.ControlRow, string]{Items: func() []state.ControlRow { return c.view().Rows }, Key: func(r state.ControlRow) string { return r.Key }, Equal: state.EqualControlRow, Height: 72, Row: c.thread},
 		}},
 		core.Show{When: func() bool { return c.view().More > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{AlignItems: core.AlignCenter, Padding: core.Symmetric(6, phone.Inset)}, Children: []core.Node{

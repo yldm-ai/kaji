@@ -4,7 +4,7 @@ import (
 	"slices"
 
 	"github.com/yldm-ai/kaji/apps/internal/content/chatview"
-	"github.com/yldm-ai/kaji/apps/internal/ui/workspace/reviewdata"
+	"github.com/yldm-ai/kaji/apps/internal/state"
 )
 
 func EqualStep(a, b chatview.Step) bool {
@@ -14,5 +14,5 @@ func EqualStep(a, b chatview.Step) bool {
 	if len(a.Rows) == 0 || &a.Rows[0] == &b.Rows[0] {
 		return true
 	}
-	return slices.EqualFunc(a.Rows, b.Rows, reviewdata.EqualTimelineRow)
+	return slices.EqualFunc(a.Rows, b.Rows, state.EqualTimelineRow)
 }
