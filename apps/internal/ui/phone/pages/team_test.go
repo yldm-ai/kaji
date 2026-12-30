@@ -114,3 +114,13 @@ func TestTeamProjectIcons(t *testing.T) {
 	})
 	detail.WaitFor("id:team-project-detail-icon-web", 5*time.Second)
 }
+
+// The card of a project is a surface as other cards are: on glass its path could not be read.
+func TestTeamProjectCardIsOpaque(t *testing.T) {
+	r := startPhoneHost(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlWorks)}, nil, PhoneTeam)
+	r.WaitFor("id:team-project-kaji", 5*time.Second)
+	style := r.Find("id:team-project-kaji").Style
+	if _, _, _, a := style.Background.Components(); style.Glass != core.GlassNone || a != 1 {
+		t.Errorf("the card has the glass %v on the background %v", style.Glass, style.Background)
+	}
+}

@@ -163,7 +163,7 @@ func (t workTeam) projects(cx *core.Scope) core.Node {
 							path := func() string { return item().Project.Path }
 							return base.Button{
 								TestID: "team-project-" + id, LabelFunc: func() string { return name() }, OnPress: func(core.PressEvent) { openProject(id) },
-								Style: core.Style{Width: core.Pct(100), Padding: core.All(16), Gap: 12}.Merge(colors.GlassSurface(phone.RadiusGlass, true)),
+								Style: core.Style{Width: core.Pct(100), Padding: core.All(16), Gap: 12}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: theme.Filled(colors.Surface),
 								Children: []core.Node{
 									core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
 										teamProjectIcon(cx, app, "team-project", id, name, 44, 14),
