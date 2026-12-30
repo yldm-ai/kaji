@@ -142,6 +142,7 @@ func appendJSONString(dst []byte, s string) []byte {
 	return append(dst, '"')
 }
 
+// appendUsageHistoryFast writes h as marshalWireJSON does. It names every field of the rows itself, so a new one has to be added here; TestUsageHistoryReplyKeepsEveryField fails until it is.
 func appendUsageHistoryFast(dst []byte, h *protocol.UsageHistory) []byte {
 	dst = append(dst, `{"rows":`...)
 	if h.Rows == nil {
@@ -169,6 +170,18 @@ func appendUsageHistoryFast(dst []byte, h *protocol.UsageHistory) []byte {
 			if r.Project != "" {
 				dst = append(dst, `,"project":`...)
 				dst = appendJSONString(dst, r.Project)
+			}
+			if r.Workdir != "" {
+				dst = append(dst, `,"workdir":`...)
+				dst = appendJSONString(dst, r.Workdir)
+			}
+			if r.ServerID != "" {
+				dst = append(dst, `,"serverId":`...)
+				dst = appendJSONString(dst, r.ServerID)
+			}
+			if r.ServerName != "" {
+				dst = append(dst, `,"serverName":`...)
+				dst = appendJSONString(dst, r.ServerName)
 			}
 			dst = append(dst, `,"turns":`...)
 			dst = strconv.AppendInt(dst, int64(r.Turns), 10)
