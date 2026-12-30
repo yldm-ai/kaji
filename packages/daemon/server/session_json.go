@@ -5,8 +5,10 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"strconv"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
@@ -57,6 +59,148 @@ var wireJSONEncPool = sync.Pool{
 		p.enc = jsontext.NewEncoder(&p.buf, wireJSONOpts)
 		return p
 	},
+}
+
+const hexDigits = "0123456789abcdef"
+
+var safeJSONByte = [128]bool{
+	' ': true, '!': true, '#': true, '$': true, '%': true, '\'': true,
+	'(': true, ')': true, '*': true, '+': true, ',': true, '-': true, '.': true, '/': true,
+	'0': true, '1': true, '2': true, '3': true, '4': true, '5': true, '6': true, '7': true, '8': true, '9': true,
+	':': true, ';': true, '=': true, '?': true, '@': true,
+	'A': true, 'B': true, 'C': true, 'D': true, 'E': true, 'F': true, 'G': true, 'H': true,
+	'I': true, 'J': true, 'K': true, 'L': true, 'M': true, 'N': true, 'O': true, 'P': true,
+	'Q': true, 'R': true, 'S': true, 'T': true, 'U': true, 'V': true, 'W': true, 'X': true,
+	'Y': true, 'Z': true, '[': true, ']': true, '^': true, '_': true, '`': true,
+	'a': true, 'b': true, 'c': true, 'd': true, 'e': true, 'f': true, 'g': true, 'h': true,
+	'i': true, 'j': true, 'k': true, 'l': true, 'm': true, 'n': true, 'o': true, 'p': true,
+	'q': true, 'r': true, 's': true, 't': true, 'u': true, 'v': true, 'w': true, 'x': true,
+	'y': true, 'z': true, '{': true, '|': true, '}': true, '~': true, 0x7f: true,
+}
+
+func appendJSONString(dst []byte, s string) []byte {
+	dst = append(dst, '"')
+	start := 0
+	for i := 0; i < len(s); {
+		b := s[i]
+		if b < utf8.RuneSelf {
+			if safeJSONByte[b] {
+				i++
+				continue
+			}
+			if start < i {
+				dst = append(dst, s[start:i]...)
+			}
+			switch b {
+			case '\\', '"':
+				dst = append(dst, '\\', b)
+			case '\b':
+				dst = append(dst, '\\', 'b')
+			case '\f':
+				dst = append(dst, '\\', 'f')
+			case '\n':
+				dst = append(dst, '\\', 'n')
+			case '\r':
+				dst = append(dst, '\\', 'r')
+			case '\t':
+				dst = append(dst, '\\', 't')
+			default:
+				dst = append(dst, '\\', 'u', '0', '0', hexDigits[b>>4], hexDigits[b&0xf])
+			}
+			i++
+			start = i
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			if start < i {
+				dst = append(dst, s[start:i]...)
+			}
+			dst = append(dst, "\ufffd"...)
+			i += size
+			start = i
+			continue
+		}
+		if r == '\u2028' || r == '\u2029' {
+			if start < i {
+				dst = append(dst, s[start:i]...)
+			}
+			if r == '\u2028' {
+				dst = append(dst, `\u2028`...)
+			} else {
+				dst = append(dst, `\u2029`...)
+			}
+			i += size
+			start = i
+			continue
+		}
+		i += size
+	}
+	if start < len(s) {
+		dst = append(dst, s[start:]...)
+	}
+	return append(dst, '"')
+}
+
+func appendUsageHistoryFast(dst []byte, h *protocol.UsageHistory) []byte {
+	dst = append(dst, `{"rows":`...)
+	if h.Rows == nil {
+		dst = append(dst, "null"...)
+	} else {
+		dst = append(dst, '[')
+		for i := range h.Rows {
+			if i > 0 {
+				dst = append(dst, ',')
+			}
+			r := &h.Rows[i]
+			dst = append(dst, `{"start":`...)
+			dst = append(dst, '"')
+			dst = r.Start.AppendFormat(dst, time.RFC3339Nano)
+			dst = append(dst, `","provider":`...)
+			dst = appendJSONString(dst, r.Provider)
+			if r.Model != "" {
+				dst = append(dst, `,"model":`...)
+				dst = appendJSONString(dst, r.Model)
+			}
+			if r.ProjectID != "" {
+				dst = append(dst, `,"projectId":`...)
+				dst = appendJSONString(dst, r.ProjectID)
+			}
+			if r.Project != "" {
+				dst = append(dst, `,"project":`...)
+				dst = appendJSONString(dst, r.Project)
+			}
+			dst = append(dst, `,"turns":`...)
+			dst = strconv.AppendInt(dst, int64(r.Turns), 10)
+			if r.InputTokens != 0 {
+				dst = append(dst, `,"inputTokens":`...)
+				dst = strconv.AppendInt(dst, r.InputTokens, 10)
+			}
+			if r.CachedInputTokens != 0 {
+				dst = append(dst, `,"cachedInputTokens":`...)
+				dst = strconv.AppendInt(dst, r.CachedInputTokens, 10)
+			}
+			if r.OutputTokens != 0 {
+				dst = append(dst, `,"outputTokens":`...)
+				dst = strconv.AppendInt(dst, r.OutputTokens, 10)
+			}
+			if r.CostUSD != 0 {
+				dst = append(dst, `,"costUsd":`...)
+				dst = strconv.AppendFloat(dst, r.CostUSD, 'f', -1, 64)
+			}
+			if r.CostUnknown {
+				dst = append(dst, `,"costUnknown":true`...)
+			}
+			dst = append(dst, '}')
+		}
+		dst = append(dst, ']')
+	}
+	if h.Since != nil {
+		dst = append(dst, `,"since":"`...)
+		dst = h.Since.AppendFormat(dst, time.RFC3339Nano)
+		dst = append(dst, '"')
+	}
+	return append(dst, '}')
 }
 
 func getWireJSONBuf() *wireJSONBuf {
@@ -245,6 +389,26 @@ func marshalSessionEvent(eventType string, data any) ([]byte, error) {
 }
 
 func marshalSessionReply(respType, reqID, errText, code string, hasData bool, data any) ([]byte, error) {
+	if h, ok := data.(protocol.UsageHistory); ok && hasData {
+		out := make([]byte, 0, 64+len(respType)+len(reqID)+len(h.Rows)*160)
+		out = append(out, `{"type":"session","payload":{"type":`...)
+		out = appendJSONString(out, respType)
+		if reqID != "" {
+			out = append(out, `,"requestId":`...)
+			out = appendJSONString(out, reqID)
+		}
+		if errText != "" {
+			out = append(out, `,"error":`...)
+			out = appendJSONString(out, errText)
+		}
+		if code != "" {
+			out = append(out, `,"code":`...)
+			out = appendJSONString(out, code)
+		}
+		out = append(out, `,"data":`...)
+		out = appendUsageHistoryFast(out, &h)
+		return append(out, `}}`...), nil
+	}
 	pb := getWireJSONBuf()
 	defer putWireJSONBuf(pb)
 	enc := pb.enc

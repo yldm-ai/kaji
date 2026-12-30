@@ -314,32 +314,28 @@ var clientsFlushPool = sync.Pool{
 
 func encodeClientsChangedFrame(frameBuf *wireJSONBuf, estSize int, first jsontext.Value, hasFirst bool, part1, part2 []jsontext.Value) []byte {
 	frameBuf.resetFor(estSize)
-	enc := frameBuf.enc
-	enc.Reset(&frameBuf.buf, wireJSONOpts)
-	_ = enc.WriteToken(jsontext.BeginObject)
-	_ = enc.WriteToken(jsontext.String("type"))
-	_ = enc.WriteToken(jsontext.String(string(protocol.EnvelopeSession)))
-	_ = enc.WriteToken(jsontext.String("payload"))
-	_ = enc.WriteToken(jsontext.BeginObject)
-	_ = enc.WriteToken(jsontext.String("type"))
-	_ = enc.WriteToken(jsontext.String(protocol.MsgDaemonClientsChanged))
-	_ = enc.WriteToken(jsontext.String("data"))
-	_ = enc.WriteToken(jsontext.BeginObject)
-	_ = enc.WriteToken(jsontext.String("sessions"))
-	_ = enc.WriteToken(jsontext.BeginArray)
+	buf := &frameBuf.buf
+	buf.WriteString(`{"type":"session","payload":{"type":"`)
+	buf.WriteString(protocol.MsgDaemonClientsChanged)
+	buf.WriteString(`","data":{"sessions":[`)
+	firstValue := true
+	appendValue := func(v jsontext.Value) {
+		if !firstValue {
+			buf.WriteByte(',')
+		}
+		buf.Write(v)
+		firstValue = false
+	}
 	if hasFirst {
-		_ = enc.WriteValue(first)
+		appendValue(first)
 	}
 	for _, v := range part1 {
-		_ = enc.WriteValue(v)
+		appendValue(v)
 	}
 	for _, v := range part2 {
-		_ = enc.WriteValue(v)
+		appendValue(v)
 	}
-	_ = enc.WriteToken(jsontext.EndArray)
-	_ = enc.WriteToken(jsontext.EndObject)
-	_ = enc.WriteToken(jsontext.EndObject)
-	_ = enc.WriteToken(jsontext.EndObject)
+	buf.WriteString(`]}}}`)
 	return frameBuf.cloneBytes()
 }
 
