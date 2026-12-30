@@ -68,7 +68,7 @@ func Page(cx *core.Scope, a *state.AppState) core.Node {
 						return m.Name
 					}
 					return ""
-				}, screens.BotHomeTab)
+				}, func(cx *core.Scope, a *state.AppState) core.Node { return screens.BotPage(screens.BotHomeTab(cx, a)) })
 			})
 		}, Else: func(cx *core.Scope) core.Node {
 			return focus.Empty(cx, func() string { return locales.FocusChooseChat(cx) }, motion.Action{TestID: "chat-start", Icon: lucide.UserPlus, TextFunc: func() string { return locales.BotsNewBot(cx) }, OnPress: func() { b.OpenNewBot("templates") }})

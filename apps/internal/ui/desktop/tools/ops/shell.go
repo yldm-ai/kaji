@@ -30,7 +30,7 @@ func Page(cx *core.Scope, a *state.AppState) core.Node {
 		focus.Bar(theme.Icon(lucide.Rocket, 16, colors.Accent), theme.Textf(func() string { return locales.PaneDeploy(cx) }, 15, ui.Semibold, colors.Text)),
 		focus.Workspaces(cx, a, func(id string) { a.SelectWorkspace(id); a.ShowPane(state.PaneDeploy) }),
 	}}, core.Scroll{Style: ui.FillRest, Children: []core.Node{
-		focus.Bar(theme.Textf(func() string { return locales.FocusComputers(cx) }, 18, ui.Semibold, colors.Text), core.View{Style: ui.FillRest}, motion.Badge{TextFunc: func() string { return locales.FocusRunning(cx) + "   " + running() }}, motion.IconButton{TestID: "ops-refresh", Icon: lucide.RefreshCw, Size: 26, LabelFunc: func() string { return locales.PullsRefresh(cx) }, OnPress: a.Nodes.Refresh}),
+		focus.Bar(theme.Textf(func() string { return locales.FocusComputers(cx) }, 18, ui.Semibold, colors.Text), core.View{Style: ui.FillRest}, motion.Badge{TextFunc: func() string { return locales.FocusRunning(cx) + "   " + running() }}, motion.IconButton{TestID: "ops-refresh", Icon: lucide.RefreshCw, Size: 26, LabelFunc: func() string { return locales.UsageRefresh(cx) }, OnPress: a.Nodes.Refresh}),
 		core.View{Style: core.Style{Padding: core.Symmetric(0, 16), Gap: 14}, Children: []core.Node{
 			screens.NodesDashboard(cx, a),
 		}},
