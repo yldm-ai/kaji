@@ -31,21 +31,24 @@ type desktopTool struct {
 	page  func(*core.Scope, *state.AppState) core.Node
 }
 
-var desktopTools = []*desktopTool{
-	{"coordinator", lucide.MessagesSquare, locales.CoordinatorMain, state.NavWorkspace, coordinator.Page},
-	{"chat", lucide.UsersRound, locales.StudioTeam, state.NavBotHub, chat.Page},
-	{"inbox", lucide.Inbox, locales.StudioDeskInbox, state.NavHome, inbox.Page},
-	{"pilot", lucide.Zap, locales.QuickTask, state.NavHome, pilot.Page},
-	{"flow", lucide.Kanban, locales.FlowBoard, state.NavFleet, flow.Page},
-	{"canvas", lucide.Network, locales.PaneCanvas, state.NavHome, canvas.Page},
-	{"arena", lucide.Trophy, locales.FleetLaunchArena, state.NavFleet, arena.Page},
-	{"review", lucide.GitPullRequest, locales.ShipReview, state.NavPulls, review.Page},
-	{"automation", lucide.Workflow, locales.NavAutomations, state.NavAutomations, automation.Page},
-	{"ops", lucide.Activity, locales.FocusComputers, state.NavFleet, ops.Page},
+func newToolWindow(cx *core.Scope) *toolWindow {
+	return &toolWindow{active: core.NewSignal[*desktopTool](cx, nil), tools: []*desktopTool{
+		{"chat", lucide.UsersRound, locales.StudioTeam, state.NavBotHub, chat.Page},
+		{"coordinator", lucide.MessagesSquare, locales.CoordinatorMain, state.NavWorkspace, coordinator.Page},
+		{"inbox", lucide.Inbox, locales.StudioDeskInbox, state.NavHome, inbox.Page},
+		{"pilot", lucide.Zap, locales.QuickTask, state.NavHome, pilot.Page},
+		{"flow", lucide.Kanban, locales.FlowBoard, state.NavFleet, flow.Reviews{}.Page},
+		{"canvas", lucide.Network, locales.PaneCanvas, state.NavHome, canvas.Page},
+		{"arena", lucide.Trophy, locales.FleetLaunchArena, state.NavFleet, arena.Page},
+		{"review", lucide.GitPullRequest, locales.ShipReview, state.NavPulls, review.Page},
+		{"automation", lucide.Workflow, locales.NavAutomations, state.NavAutomations, automation.Page},
+		{"ops", lucide.Activity, locales.FocusComputers, state.NavFleet, ops.Page},
+	}}
 }
 
 // The picker belongs to this window. All tools use the same connection and selection.
 type toolWindow struct {
+	tools  []*desktopTool
 	active *core.Signal[*desktopTool]
 	before state.NavSection
 }
@@ -57,14 +60,14 @@ func (w *toolWindow) menu(cx *core.Scope, app *state.AppState, current *desktopT
 		if current != nil {
 			return current.title(cx)
 		}
-		return locales.WorkspaceTools(cx)
+		return locales.MenuView(cx)
 	}
-	icon := lucide.LayoutGrid
+	icon := lucide.LayoutDashboard
 	if current != nil {
 		icon = current.icon
 	}
 	var rows []core.Node
-	for _, tool := range desktopTools {
+	for _, tool := range w.tools {
 		if tool.id == "flow" || tool.id == "automation" {
 			rows = append(rows, ui.MenuSeparator{})
 		}
@@ -84,7 +87,7 @@ func (w *toolWindow) menu(cx *core.Scope, app *state.AppState, current *desktopT
 		})
 	}
 	return motion.Menu{
-		TestID: "workbench-tools", LabelFunc: title, Open: open.Get,
+		TestID: "workbench-views", LabelFunc: title, Open: open.Get,
 		OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 		Face: motion.MenuFace{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 5, Height: core.Pt(28), Padding: core.Symmetric(0, 6), CornerRadius: 6},

@@ -16,8 +16,11 @@ type reviewDraft struct {
 	sending *core.Signal[bool]
 }
 
+// Reviews retains unsent feedback across visits within one Desktop window.
+type Reviews map[reviewKey]reviewDraft
+
 type flow struct {
-	reviews map[reviewKey]reviewDraft
+	reviews Reviews
 	*state.AppState
 	query, focus *core.Signal[string]
 	form         *core.Signal[*protocol.BoardCard]
@@ -31,9 +34,9 @@ func (f *flow) back() {
 	f.ActiveNav.Set(state.NavFleet)
 	f.ActivePane.Set(state.PaneChat)
 }
-func Page(cx *core.Scope, app *state.AppState) core.Node {
+func (reviews Reviews) Page(cx *core.Scope, app *state.AppState) core.Node {
 	motion.Flat.Provide(cx, func() bool { return true })
-	f := &flow{AppState: app, reviews: make(map[reviewKey]reviewDraft), query: core.NewSignal(cx, ""), focus: core.NewSignal(cx, ""), form: core.NewSignal[*protocol.BoardCard](cx, nil), planning: core.NewSignal(cx, false)}
+	f := &flow{AppState: app, reviews: reviews, query: core.NewSignal(cx, ""), focus: core.NewSignal(cx, ""), form: core.NewSignal[*protocol.BoardCard](cx, nil), planning: core.NewSignal(cx, false)}
 	boards := app.Boards
 	cx.Effect(func() {
 		if id := app.SelectedProjID.Get(); id != "" {

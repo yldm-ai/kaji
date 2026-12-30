@@ -170,8 +170,8 @@ func (a *Team) StartTask(t *testing.T, title, prompt string) protocol.SessionSna
 // Open takes the same route through the Desktop title bar for every tool.
 func Open(app *nsgotest.App, tool string) {
 	const wait = 15 * time.Second
-	app.WaitFor("id:workbench-tools", wait)
-	app.Press("id:workbench-tools")
+	app.WaitFor("id:workbench-views", wait)
+	app.Press("id:workbench-views")
 	app.WaitFor("id:tool-open-"+tool, wait)
 	app.Press("id:tool-open-" + tool)
 	app.WaitFor("id:tool-page-"+tool, wait)

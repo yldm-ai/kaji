@@ -140,6 +140,8 @@ func TestFlowDelivery(t *testing.T) {
 	app.Type("id:flow-feedback", "Verify the status code")
 	app.WaitUntil(wait, func() bool { return !app.Enabled("id:flow-accept") })
 	app.Press("id:flow-back")
+	focused.Open(app, "chat")
+	focused.Open(app, "flow")
 	app.WaitFor("id:flow-open-"+second.ID, wait)
 	app.Press("id:flow-open-" + second.ID)
 	app.WaitFor("id:flow-feedback", wait)

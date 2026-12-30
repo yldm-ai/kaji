@@ -27,7 +27,7 @@ func standalone(cx *core.Scope, app *state.AppState) Surface {
 	})
 	app.Shell.LaunchStudio = app.StudioApp.Launch
 	visible := func() bool { return true }
-	tools := &toolWindow{active: core.NewSignal[*desktopTool](cx, nil)}
+	tools := newToolWindow(cx)
 	return Surface{
 		Content: core.Dynamic(func(cx *core.Scope) core.Node {
 			current := tools.active.Get()
@@ -43,7 +43,11 @@ func standalone(cx *core.Scope, app *state.AppState) Surface {
 			current := tools.active.GetUntracked()
 			return current != nil && current.id == "pilot"
 		},
-		Overlay: core.Group{}, Visible: visible, Reveal: func() {},
+		Overlay: core.Group{}, Visible: visible, Reveal: func() {
+			if app.ActiveNav.GetUntracked() != state.NavSettings {
+				tools.active.Set(nil)
+			}
+		},
 		BannerHeight: func() core.Points { return barHeight(cx) - desktop.TitleBar(cx).Top },
 		OpenDesk: func(nav state.NavSection) {
 			if nav == state.NavStudio {

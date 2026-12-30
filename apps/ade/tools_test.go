@@ -24,5 +24,9 @@ func TestDesktopToolsShareDraft(t *testing.T) {
 	}
 	a.Press("id:tool-close")
 	a.WaitFor("id:ade-console", wait)
-	a.WaitFor("id:workbench-tools", wait)
+	a.WaitFor("id:workbench-views", wait)
+	a.Press("id:workbench-views")
+	a.WaitFor("id:tool-open-chat", wait)
+	a.Settle()
+	a.Screenshot("desktop-tools/menu")
 }
