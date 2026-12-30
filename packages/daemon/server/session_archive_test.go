@@ -373,3 +373,26 @@ func TestGhostWaitingInputBotHomeAndStaleReconcile(t *testing.T) {
 		return true
 	})
 }
+
+// With archive_finished_after off the daemon puts no session away, an unused one neither.
+func TestUnusedSessionsStayWhenArchivingIsOff(t *testing.T) {
+	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	unused, err := d.sessions.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		after    string
+		archived bool
+	}{{"off", false}, {"24h", true}} {
+		if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.ArchiveFinishedAfter = step.after }); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.reconcileStaleWaits(t.Context(), time.Now().Add(1000*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := d.sessions.Get(unused.ID); got.Archived != step.archived {
+			t.Fatalf("archive_finished_after %s: archived = %v", step.after, got.Archived)
+		}
+	}
+}

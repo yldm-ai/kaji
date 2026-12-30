@@ -4,7 +4,9 @@ package session
 
 import (
 	"errors"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -196,5 +198,83 @@ func TestReconcileStaleWaitingInput(t *testing.T) {
 	}
 	if got, _ := mgr.Get(asked.ID); protocol.SessionHookState(got) != protocol.HookStateNeedsInput {
 		t.Errorf("reported need state changed to %s", protocol.SessionHookState(got))
+	}
+}
+
+// archivedIDs are lifecycle hooks that remember which sessions were archived.
+type archivedIDs struct {
+	*fakeHooks
+	mu  sync.Mutex
+	ids []string
+}
+
+func (h *archivedIDs) Archived(snap protocol.SessionSnapshot) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.ids = append(h.ids, snap.ID)
+}
+
+// A session that the daemon puts away was not used, so it keeps its place in the lists, and plugins hear that it was archived as they do of every other session.
+func TestReconciledSessionsAreArchivedLikeOthers(t *testing.T) {
+	mgr, _, start := recheckBench(t)
+	hooks := &archivedIDs{fakeHooks: &fakeHooks{}}
+	mgr.SetLifecycleHooks(hooks)
+	now := time.Now().UTC()
+	old := now.Add(-25 * time.Hour)
+	unused, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "closing"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut := start()
+	for id, lastError := range map[string]string{unused.ID: "", cut.ID: protocol.TurnCutByExitText} {
+		la, _ := mgr.lookup(id)
+		la.mu.Lock()
+		la.snap.UpdatedAt, la.snap.LastError, la.snap.Finish = old, lastError, nil
+		la.mu.Unlock()
+		if settled, err := mgr.ReconcileStaleWaitingInput(id, now, StaleWaitingInputAfter, true); !settled || err != nil {
+			t.Fatalf("%s: settled = %v, %v", id, settled, err)
+		}
+		if got, _ := mgr.Get(id); !got.UpdatedAt.Equal(old) {
+			t.Errorf("%s: updated at %s, but nobody used it since %s", id, got.UpdatedAt, old)
+		}
+	}
+	hooks.mu.Lock()
+	defer hooks.mu.Unlock()
+	if !slices.Equal(hooks.ids, []string{unused.ID}) {
+		t.Errorf("hooks heard of %v, want only the archived %s", hooks.ids, unused.ID)
+	}
+}
+
+// A goal that a limit holds goes on when the user raises the limit, however long that takes.
+func TestReconcileLeavesAGoalThatALimitHolds(t *testing.T) {
+	mgr, p, start := recheckBench(t)
+	now := time.Now().UTC()
+	a := start()
+	one, five := 1.0, 5.0
+	la, _ := mgr.lookup(a.ID)
+	la.mu.Lock()
+	la.snap.Goal = &protocol.SessionGoal{Objective: "make it green", Status: protocol.GoalActive}
+	la.snap.Limits = &protocol.SessionLimits{MaxCostUSD: &one, CostUsedUSD: 1, Stop: &protocol.TurnLimit{StopID: "lim-1", Kind: protocol.LimitCostCap}}
+	la.snap.UpdatedAt, la.snap.Finish = now.Add(-25*time.Hour), nil
+	la.mu.Unlock()
+	if got, _ := mgr.Get(a.ID); protocol.SessionHookState(got) != protocol.HookStateWaitingInput {
+		t.Fatalf("a goal that a limit holds: state = %s", protocol.SessionHookState(got))
+	}
+	settled, err := mgr.ReconcileStaleWaitingInput(a.ID, now, StaleWaitingInputAfter, true)
+	got, _ := mgr.Get(a.ID)
+	if settled || err != nil || got.Limits.Stop == nil {
+		t.Errorf("settled = %v, %v; stop %+v", settled, err, got.Limits.Stop)
+	}
+	asked := len(p.requestsFor(a.ID))
+	if _, err := mgr.SetLimits(protocol.SessionLimitsSetRequest{SessionID: a.ID, MaxCostUSD: &five}, ""); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); len(p.requestsFor(a.ID)) == asked; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the goal does not go on after the limit was raised")
+		}
+	}
+	if _, err := mgr.ClearGoal(a.ID); err != nil {
+		t.Fatal(err)
 	}
 }

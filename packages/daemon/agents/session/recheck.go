@@ -96,8 +96,8 @@ func (m *Manager) ExpireRequest(sessionID string) (bool, error) {
 	return true, nil
 }
 
-// ReconcileStaleWaitingInput settles an idle waiting_input session with no open question, permission, reported need, proposal, queued message or paused goal after it has sat unchanged for after.
-// Sessions with a stale cut-turn error or limit stop reconcile to done; unused sessions without a message (LastSequence == 0) archive when archiveUnused is true.
+// ReconcileStaleWaitingInput settles an idle waiting_input session with no open question, permission, reported need, proposal, queued message or unfinished goal after it has sat unchanged for after.
+// Sessions with a stale cut-turn error or limit stop reconcile to done; unused sessions without a message (LastSequence == 0) archive when archiveUnused is true. Nobody used the session, so its UpdatedAt stays.
 func (m *Manager) ReconcileStaleWaitingInput(sessionID string, now time.Time, after time.Duration, archiveUnused bool) (bool, error) {
 	la, ok := m.lookup(sessionID)
 	if !ok {
@@ -105,10 +105,11 @@ func (m *Manager) ReconcileStaleWaitingInput(sessionID string, now time.Time, af
 	}
 	la.mu.Lock()
 	a := la.snap
-	if la.deleted || a.Archived || a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing ||
+	if la.deleted || la.rewinding || a.Archived || a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing ||
 		protocol.SessionNeedsInput(a) || a.Progress.NeedsSince() != nil || protocol.SessionWorking(a) || len(a.LaterMessages) > 0 ||
 		a.MoveProposal != nil || a.SkillProposal != nil || len(a.RuleProposals) > 0 || len(a.QueuedMessages) > 0 ||
-		(a.Goal != nil && (a.Goal.Status == protocol.GoalPaused || a.Goal.Status == protocol.GoalBlocked || a.Goal.Status == protocol.GoalBudgetLimited)) ||
+		// An active goal that a limit holds goes on once the limit is raised, which only its stop tells.
+		(a.Goal != nil && a.Goal.Status != protocol.GoalComplete) ||
 		protocol.SessionHookState(a) != protocol.HookStateWaitingInput {
 		la.mu.Unlock()
 		return false, nil
@@ -148,7 +149,7 @@ func (m *Manager) ReconcileStaleWaitingInput(sessionID string, now time.Time, af
 		la.mu.Unlock()
 		return false, nil
 	}
-	saved, err := m.store.SaveSession(a)
+	saved, err := m.store.SaveFinishedSession(a)
 	if err != nil {
 		la.mu.Unlock()
 		return false, err
@@ -159,8 +160,9 @@ func (m *Manager) ReconcileStaleWaitingInput(sessionID string, now time.Time, af
 	}
 	la.mu.Unlock()
 	if archived {
-		m.releaseIdleRuntime(saved)
+		m.afterArchiveChange(saved)
+	} else {
+		m.broadcastUpdate(saved)
 	}
-	m.broadcastUpdate(saved)
 	return true, nil
 }

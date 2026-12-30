@@ -281,7 +281,9 @@ func (d *Daemon) reconcileStaleWaits(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	if staleAfter <= 0 {
+	// With archive_finished_after off nothing is put away, and only what is stale is cleared.
+	archives := staleAfter > 0
+	if !archives {
 		staleAfter = session.StaleWaitingInputAfter
 	}
 	sessions := d.sessions.List("", false)
@@ -325,7 +327,7 @@ func (d *Daemon) reconcileStaleWaits(ctx context.Context, now time.Time) error {
 			continue
 		}
 		archiveUnused := false
-		if a.LastSequence == 0 && archivableSession(a) {
+		if archives && a.LastSequence == 0 && archivableSession(a) {
 			ref := a.UpdatedAt
 			if ref.IsZero() {
 				ref = a.CreatedAt
