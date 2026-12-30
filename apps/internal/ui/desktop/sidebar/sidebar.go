@@ -481,7 +481,7 @@ func workbenchDestinations(cx *core.Scope, app *state.AppState, dismiss func()) 
 				}},
 			}},
 			row("nav-pulls", lucide.GitPullRequest, locales.PullsTitle, "", state.NavPulls),
-			row("nav-tasks", lucide.SquareKanban, locales.TaskBoardTitle, "", state.NavTasks),
+			row("nav-task-board", lucide.SquareKanban, locales.TaskBoardTitle, "", state.NavTasks),
 			row("nav-projects", lucide.FolderGit2, locales.NavProjects, "", state.NavProjects),
 			row("nav-fleet", lucide.LayoutGrid, locales.NavFleet, "nav.fleet", state.NavFleet),
 			row("nav-automations", lucide.Timer, locales.NavAutomations, "", state.NavAutomations),

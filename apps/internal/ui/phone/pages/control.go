@@ -599,7 +599,12 @@ func (c *controlPage) render(cx *core.Scope) core.Node {
 		core.Show{When: c.searching.Get, Then: func(cx *core.Scope) core.Node {
 			return phone.FilterField(cx, "control-search-field", c.query.Get, c.query.Set, func() string { return locales.SidebarSearch(cx) }, func() { c.search(false) })
 		}, Else: func(cx *core.Scope) core.Node {
-			return core.Show{When: func() bool { return len(c.view().Chips) > 0 }, Then: c.chips}
+			return core.Show{When: c.filterLine, Then: func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{
+					core.View{Style: phone.Grow, Children: []core.Node{core.Show{When: func() bool { return len(c.view().Chips) > 0 }, Then: c.chips}}},
+					core.Show{When: c.app.TaskBoard.Has, Then: c.taskBoard},
+				}}
+			}}
 		}},
 		c.list(cx),
 		c.laterMenu(cx),
@@ -611,10 +616,17 @@ func (c *controlPage) header(cx *core.Scope) core.Node {
 	return phone.TabHeader(cx, c.app, func() string { return locales.TabControl(cx) },
 		phone.IconButton{TestID: "control-search", Icon: lucide.Search, Label: func() string { return locales.SidebarSearch(cx) }, Tint: c.colors.Text, OnPress: func() { c.search(!c.searching.GetUntracked()) }},
 		phone.IconButton{TestID: "control-sessions", Icon: lucide.ListTree, Label: func() string { return locales.PhSessionsAll(cx) }, Tint: c.colors.Text, OnPress: func() { navigation.Of(c.app.Shell).OpenSessions() }},
-		core.Show{When: c.app.TaskBoard.Has, Then: func(cx *core.Scope) core.Node {
-			return phone.IconButton{TestID: "control-tasks", Icon: lucide.SquareKanban, Label: func() string { return locales.TaskBoardTitle(cx) }, Tint: c.colors.Text, OnPress: func() { navigation.Of(c.app.Shell).OpenPhoneDetail(navigation.PhoneTasks, "") }}
-		}},
 		c.bell(cx))
+}
+
+// filterLine reports whether something stands between the header and the list: the filters, or the way to the task board at their end.
+func (c *controlPage) filterLine() bool { return len(c.view().Chips) > 0 || c.app.TaskBoard.Has() }
+
+// taskBoard opens the task board. The header has no room for a fifth key on a narrow phone.
+func (c *controlPage) taskBoard(cx *core.Scope) core.Node {
+	return core.View{Style: core.Style{Padding: core.Edges{Right: 8}}, Children: []core.Node{
+		phone.IconButton{TestID: "control-tasks", Icon: lucide.SquareKanban, Label: func() string { return locales.TaskBoardTitle(cx) }, Tint: c.colors.Text, OnPress: func() { navigation.Of(c.app.Shell).OpenPhoneDetail(navigation.PhoneTasks, "") }},
+	}}
 }
 
 // bell opens what notifies the user. While this device does not, the bell is crossed out and says so.
@@ -723,7 +735,7 @@ func (c *controlPage) list(cx *core.Scope) core.Node {
 		app.RefreshAllThen(done)
 		app.Control.LoadArchive()
 	}
-	return phone.UnderBar(cx, page, phone.Barred(app), c.searching.Get, func() bool { return len(c.view().Chips) > 0 })
+	return phone.UnderBar(cx, page, phone.Barred(app), c.searching.Get, c.filterLine)
 }
 
 // empty stands in for a list with nothing in it.
