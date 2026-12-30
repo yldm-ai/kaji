@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -124,6 +125,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		AutoUpdate:           protocol.AutoUpdateConfig{Enabled: true},
 		GC:                   protocol.DefaultGCConfig(),
 		AutoArchiveMerge:     true,
+		RemoteDesktop:        protocol.RemoteDesktopByDefault(runtime.GOOS),
 		Schedules: protocol.SchedulesConfig{
 			MaxConcurrentRuns: protocol.DefaultScheduleMaxConcurrentRuns,
 			StallMinutes:      protocol.DefaultScheduleStallMinutes,
@@ -221,8 +223,9 @@ func (m *Manager) UpdateConfig(fn func(*protocol.DaemonConfig)) (protocol.Daemon
 	next := m.config
 	next.Providers = maps.Clone(m.config.Providers)
 	fn(&next)
-	// The group layout marker is daemon-owned; a client replacing the whole config never carries it.
+	// The markers are daemon-owned; a client replacing the whole config never carries them.
 	next.KajiToolGroupsVersion, next.MergedCleanupVersion = m.config.KajiToolGroupsVersion, m.config.MergedCleanupVersion
+	next.RemoteDesktopVersion = m.config.RemoteDesktopVersion
 	if next.ListenAddr == "" {
 		next.ListenAddr = "127.0.0.1:6767"
 	}
@@ -407,6 +410,7 @@ func (m *Manager) loadOrInitConfig() error {
 	if errors.Is(err, os.ErrNotExist) {
 		m.config.KajiToolGroupsVersion = protocol.KajiToolGroupsLayoutVersion
 		protocol.MigrateMergedCleanup(&m.config)
+		protocol.MigrateRemoteDesktop(&m.config, runtime.GOOS)
 		return m.saveConfigLocked(m.config)
 	}
 	if err != nil {
@@ -466,8 +470,8 @@ func (m *Manager) loadOrInitConfig() error {
 	m.agentRef = ref
 	m.configSig = statFile(path)
 	m.renamed = renamed
-	groups, merged := protocol.MigrateKajiToolGroups(&cfg), protocol.MigrateMergedCleanup(&cfg)
-	if (groups || merged || ref == "" && (len(cfg.Providers) != 0 || len(cfg.CustomACP) != 0)) && !renamed {
+	groups, merged, desktop := protocol.MigrateKajiToolGroups(&cfg), protocol.MigrateMergedCleanup(&cfg), protocol.MigrateRemoteDesktop(&cfg, runtime.GOOS)
+	if (groups || merged || desktop || ref == "" && (len(cfg.Providers) != 0 || len(cfg.CustomACP) != 0)) && !renamed {
 		if err := m.saveConfigLocked(cfg); err != nil {
 			return fmt.Errorf("migrate %s: %w", path, err)
 		}

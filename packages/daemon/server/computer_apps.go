@@ -130,5 +130,6 @@ func (d *Daemon) forgetComputerApp(id string) error {
 func (d *Daemon) remoteDesktopStatus() protocol.RemoteDesktopStatus {
 	st := d.remoteDesktop.Status()
 	st.Apps = d.cfgMgr.Config().ComputerUseApps
+	st.Simulators = !st.Supported && d.canSimulate()
 	return st
 }

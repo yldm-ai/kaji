@@ -88,6 +88,7 @@ func TestRemoteDesktopOverTheSocket(t *testing.T) {
 		t.Fatal("feature not advertised")
 	}
 
+	setRemoteDesktop(t, host, false)
 	st, err := phone.RemoteDesktopStatus(ctx)
 	if err != nil || !st.Supported || st.Enabled || len(st.Displays) != 1 {
 		t.Fatalf("status %+v %v", st, err)

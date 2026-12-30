@@ -5,6 +5,9 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"sync"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/screen/remotedesktop"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -15,6 +18,33 @@ type RemoteSimulators interface {
 	List(ctx context.Context) []protocol.RemoteSimulator
 	// Set returns once the change is under way.
 	Set(ctx context.Context, req protocol.RemoteSimulatorSetRequest) error
+}
+
+// simulatorsKnownFor is how long the daemon remembers whether there is a simulator to run. Phones ask every ten seconds while they list the computers.
+const simulatorsKnownFor = time.Minute
+
+// simulatorsKnown is what canSimulate found last.
+type simulatorsKnown struct {
+	mu  sync.Mutex
+	at  time.Time
+	any bool
+}
+
+// canSimulate reports whether this computer has a simulator or emulator that it can run.
+func (d *Daemon) canSimulate() bool {
+	if d.simulators == nil {
+		return false
+	}
+	k := &d.simulatorsKnown
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.at.IsZero() || time.Since(k.at) > simulatorsKnownFor {
+		k.any = slices.ContainsFunc(d.simulators.List(context.Background()), func(s protocol.RemoteSimulator) bool {
+			return s.State != protocol.RemoteSimulatorUnsupported
+		})
+		k.at = time.Now()
+	}
+	return k.any
 }
 
 // handleRemoteSimulatorRPC serves the requests for simulators. They run programs on this computer for the remote desktop, so its switch counts for them too.

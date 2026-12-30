@@ -208,7 +208,8 @@ type Daemon struct {
 	remoteDesktop *remotedesktop.Service
 	computerApps  computerApps
 	// simulators are the installed simulators and emulators, nil where there is no remote desktop to show them.
-	simulators RemoteSimulators
+	simulators      RemoteSimulators
+	simulatorsKnown simulatorsKnown
 	// remoteVideo serves a video session on a stream until ctx ends, nil where this daemon cannot; its tickets are apart from the tunnels'.
 	remoteVideo        func(ctx context.Context, stream io.ReadWriteCloser) error
 	videoHost          *remotevideo.Host // runs remoteVideo's workers, nil where something else serves it

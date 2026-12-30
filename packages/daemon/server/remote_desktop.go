@@ -100,7 +100,10 @@ func (c daemonComputerTools) ControlText(a remotedesktop.Controller, number int,
 func (d *Daemon) handleRemoteDesktopSessionRPC(client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgRemoteDesktopStatusReq:
-		d.sendSessionReply(client, protocol.MsgRemoteDesktopStatusResp, sm.RequestID, d.remoteDesktopStatus(), nil)
+		// Looking for simulators may run programs, which the client's other messages do not wait for.
+		go func() {
+			d.sendSessionReply(client, protocol.MsgRemoteDesktopStatusResp, sm.RequestID, d.remoteDesktopStatus(), nil)
+		}()
 	case protocol.MsgRemoteDesktopPermissionsReq:
 		// Older clients send no payload and mean every missing grant.
 		var req protocol.RemoteDesktopPermissionsRequest

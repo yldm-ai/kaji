@@ -103,12 +103,16 @@ func TestSimulatorCommands(t *testing.T) {
 		cmdutil.FlagFormat, cmdutil.FlagJSONOut = cmdutil.FormatTable, false
 		return runCLI(t, append([]string{"--host", d.Addr(), "simulator"}, args...)...)
 	}
-	if _, err := run("ls"); err == nil || !strings.Contains(err.Error(), "turned off") {
-		t.Fatalf("with remote desktop off: %v", err)
-	}
 	cfg, err := d.cl.GetDaemonConfig(t.Context())
 	if err != nil {
 		t.Fatal(err)
+	}
+	cfg.RemoteDesktop = false
+	if _, err := d.cl.SetDaemonConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run("ls"); err == nil || !strings.Contains(err.Error(), "turned off") {
+		t.Fatalf("with remote desktop off: %v", err)
 	}
 	cfg.RemoteDesktop = true
 	if _, err := d.cl.SetDaemonConfig(t.Context(), cfg); err != nil {

@@ -117,6 +117,8 @@ type RemoteDesktopStatus struct {
 	InputPermission  string                 `json:"inputPermission"`
 	Displays         []RemoteDisplay        `json:"displays,omitempty"`
 	Sessions         []RemoteDesktopSession `json:"sessions,omitempty"`
+	// Simulators is set on a computer that is not Supported but has a simulator or emulator it can run, whose screen a client can see all the same. It is told while Enabled is off too.
+	Simulators bool `json:"simulators,omitempty"`
 	// KnowsApps is set where the daemon can tell which app a session would act in, which DaemonConfig.ComputerUseAsks needs.
 	KnowsApps bool `json:"knowsApps,omitempty"`
 	// CanLockAgain is set where the daemon can lock the computer, which DaemonConfig.RemoteDesktopStaysUnlocked keeps it from.

@@ -76,6 +76,7 @@ func TestRemoteDesktopVideoCarriesTheSession(t *testing.T) {
 	if !c.ServerInfo().Features.RemoteDesktopVideo {
 		t.Fatal("feature not advertised")
 	}
+	setRemoteDesktop(t, c, false)
 	if _, err := c.OpenRemoteDesktopVideo(t.Context()); err == nil {
 		t.Fatal("opened while remote desktop is off")
 	}
