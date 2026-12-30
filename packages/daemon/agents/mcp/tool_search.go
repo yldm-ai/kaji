@@ -16,9 +16,18 @@ import (
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/google/jsonschema-go/jsonschema"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+var (
+	mcpJSONMarshalOpts   = jsonv1.DefaultOptionsV1()
+	mcpJSONUnmarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsonv1.ReportErrorsWithLegacySemantics(false),
+	)
 )
 
 // Deferred tool exposure (T3 Code apps/server/src/mcp/McpToolExposure.ts): a session whose provider policy is in deferred mode starts with the orchestration group plus tool_search and tool_call. tool_search loads whole groups into the session, which makes the go-sdk server send notifications/tools/list_changed; tool_call reaches a deferred tool for clients that ignore that notification.
@@ -102,7 +111,7 @@ func getCachedToolSchema[In any]() *cachedToolSchema {
 	if err != nil {
 		panic(fmt.Sprintf("resolve schema for %v: %v", t, err))
 	}
-	raw, err := json.Marshal(s)
+	raw, err := jsonv2.Marshal(s, mcpJSONMarshalOpts)
 	if err != nil {
 		panic(fmt.Sprintf("marshal schema for %v: %v", t, err))
 	}
@@ -139,7 +148,7 @@ func addToolFast[In any](srv *sdkmcp.Server, t *sdkmcp.Tool, h sdkmcp.ToolHandle
 				input = json.RawMessage(`{}`)
 			}
 			var v any
-			if err := json.Unmarshal(input, &v); err != nil {
+			if err := jsonv2.Unmarshal(input, &v, mcpJSONUnmarshalOpts); err != nil {
 				return errorResult(fmt.Errorf(`validating "arguments": %v`, err)), nil
 			}
 			if v == nil {
@@ -150,7 +159,7 @@ func addToolFast[In any](srv *sdkmcp.Server, t *sdkmcp.Tool, h sdkmcp.ToolHandle
 					return errorResult(fmt.Errorf(`validating "arguments": %v`, err)), nil
 				}
 				var err error
-				input, err = json.Marshal(v)
+				input, err = jsonv2.Marshal(v, mcpJSONMarshalOpts)
 				if err != nil {
 					return errorResult(fmt.Errorf(`validating "arguments": %v`, err)), nil
 				}
@@ -159,7 +168,7 @@ func addToolFast[In any](srv *sdkmcp.Server, t *sdkmcp.Tool, h sdkmcp.ToolHandle
 				return errorResult(fmt.Errorf(`validating "arguments": %v`, err)), nil
 			}
 			if len(input) > 0 {
-				if err := json.Unmarshal(input, &in); err != nil {
+				if err := jsonv2.Unmarshal(input, &in, mcpJSONUnmarshalOpts); err != nil {
 					return errorResult(err), nil
 				}
 			}
@@ -205,7 +214,7 @@ func checkArguments[In any](args json.RawMessage) error {
 		return nil
 	}
 	given := map[string]any{}
-	if err := json.Unmarshal(args, &given); err != nil {
+	if err := jsonv2.Unmarshal(args, &given, mcpJSONUnmarshalOpts); err != nil {
 		return err
 	}
 	return cs.resolved.Validate(given)
@@ -229,12 +238,12 @@ func getDeferredToolMeta[In any](group string, t *sdkmcp.Tool) *deferredToolMeta
 		nameLower: strings.ToLower(name),
 		descLower: strings.ToLower(desc),
 		buildJSON: func() []byte {
-			b, _ := json.Marshal(toolMatch{
+			b, _ := jsonv2.Marshal(toolMatch{
 				Name:        name,
 				Description: desc,
 				Group:       group,
 				InputSchema: getCachedToolSchema[In]().raw,
-			})
+			}, mcpJSONMarshalOpts)
 			return b
 		},
 	}
@@ -274,13 +283,13 @@ func deferTool[In any](group string, t *sdkmcp.Tool, h sdkmcp.ToolHandlerFor[In,
 					args = json.RawMessage("{}")
 				}
 				given := map[string]any{}
-				if err := json.Unmarshal(args, &given); err != nil {
+				if err := jsonv2.Unmarshal(args, &given, mcpJSONUnmarshalOpts); err != nil {
 					return errorResult(fmt.Errorf("arguments for %s: %w", t.Name, err))
 				}
 				if err := cs.resolved.Validate(given); err != nil {
 					return errorResult(fmt.Errorf("arguments for %s: %w", t.Name, err))
 				}
-				if err := json.Unmarshal(args, &in); err != nil {
+				if err := jsonv2.Unmarshal(args, &in, mcpJSONUnmarshalOpts); err != nil {
 					return errorResult(fmt.Errorf("arguments for %s: %w", t.Name, err))
 				}
 			}
@@ -408,7 +417,7 @@ func searchTermsInto(out []string, query string) []string {
 }
 
 func compactJSONTextResult(v any) *sdkmcp.CallToolResult {
-	b, _ := json.Marshal(v)
+	b, _ := jsonv2.Marshal(v, mcpJSONMarshalOpts)
 	return &sdkmcp.CallToolResult{
 		Content: []sdkmcp.Content{
 			&sdkmcp.TextContent{Text: string(b)},

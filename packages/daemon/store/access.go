@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -55,14 +54,15 @@ func HashSecret(secret string) string {
 
 // CreateInvitation stores an invitation keyed by the digest of its secret token.
 func (s *Store) CreateInvitation(inv protocol.PairingInvitation, token string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	b, err := json.Marshal(inv)
+	pb, b, err := encodePooledJSON(&inv)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	_, err = s.db.Exec(`INSERT INTO access_invitations(id, token_hash, data, expires_at) VALUES (?, ?, ?, ?)`,
-		inv.ID, HashSecret(token), string(b), inv.ExpiresAt.UnixNano())
+		inv.ID, HashSecret(token), bytesToString(b), inv.ExpiresAt.UnixNano())
 	return err
 }
 
@@ -80,7 +80,7 @@ func (s *Store) ListInvitations(now time.Time) ([]protocol.PairingInvitation, er
 			return nil, err
 		}
 		var inv protocol.PairingInvitation
-		if err := json.Unmarshal(raw, &inv); err != nil {
+		if err := unmarshalStoreJSON(raw, &inv); err != nil {
 			return nil, err
 		}
 		out = append(out, inv)
@@ -120,7 +120,7 @@ func (s *Store) RedeemInvitation(token string, principal protocol.AccessPrincipa
 		return principal, err
 	}
 	var inv protocol.PairingInvitation
-	if err := json.Unmarshal([]byte(raw), &inv); err != nil {
+	if err := unmarshalStoreJSONString(raw, &inv); err != nil {
 		return principal, err
 	}
 	res, err := tx.Exec(`UPDATE access_invitations SET used_at = ? WHERE id = ? AND used_at IS NULL`, now.UnixNano(), id)
@@ -136,11 +136,12 @@ func (s *Store) RedeemInvitation(token string, principal protocol.AccessPrincipa
 	if principal.Name == "" {
 		principal.Name = inv.Label
 	}
-	b, err := json.Marshal(principal)
+	pb, b, err := encodePooledJSON(&principal)
 	if err != nil {
 		return principal, err
 	}
-	if _, err := tx.Exec(`INSERT INTO access_principals(id, data, created_at) VALUES (?, ?, ?)`, principal.ID, string(b), now.UnixNano()); err != nil {
+	defer putPooledJSON(pb)
+	if _, err := tx.Exec(`INSERT INTO access_principals(id, data, created_at) VALUES (?, ?, ?)`, principal.ID, bytesToString(b), now.UnixNano()); err != nil {
 		return principal, err
 	}
 	if _, err := tx.Exec(`INSERT INTO access_credentials(token_hash, principal_id, created_at) VALUES (?, ?, ?)`, HashSecret(credential), principal.ID, now.UnixNano()); err != nil {
@@ -157,19 +158,20 @@ func (s *Store) RedeemInvitation(token string, principal protocol.AccessPrincipa
 
 // CreatePrincipal stores a principal issued directly (an outside MCP client) together with its bearer credential.
 func (s *Store) CreatePrincipal(principal protocol.AccessPrincipal, credential string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	principal.Online = false
-	b, err := json.Marshal(principal)
+	pb, b, err := encodePooledJSON(&principal)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(`INSERT INTO access_principals(id, data, created_at) VALUES (?, ?, ?)`, principal.ID, string(b), principal.CreatedAt.UnixNano()); err != nil {
+	if _, err := tx.Exec(`INSERT INTO access_principals(id, data, created_at) VALUES (?, ?, ?)`, principal.ID, bytesToString(b), principal.CreatedAt.UnixNano()); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`INSERT INTO access_credentials(token_hash, principal_id, created_at) VALUES (?, ?, ?)`, HashSecret(credential), principal.ID, principal.CreatedAt.UnixNano()); err != nil {

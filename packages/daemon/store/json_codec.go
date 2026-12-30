@@ -107,6 +107,10 @@ func unmarshalStoreJSON(data []byte, dst any) error {
 	return jsonv2.Unmarshal(data, dst, storeJSONUnmarshalOptions)
 }
 
+func unmarshalStoreJSONLegacy(data []byte, dst any) error {
+	return jsonv2.Unmarshal(data, dst, storeJSONMarshalOptions)
+}
+
 var storeJSONDecScratchPool = sync.Pool{
 	New: func() any {
 		b := make([]byte, 0, 1024)

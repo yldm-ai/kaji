@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/toolhooks"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/stdiorpc"
@@ -139,13 +140,10 @@ type piRPCResponse struct {
 
 // disposition is what Pi says became of a prompt: "started", or "handled" when a command of an extension answered it and no run follows. It is empty for other answers, before Pi 0.99 and in OMP.
 func (r piRPCResponse) disposition() string {
-	var data struct {
-		Disposition string `json:"disposition"`
-	}
-	if r.Command != "prompt" || len(r.Data) == 0 || json.Unmarshal(r.Data, &data) != nil {
+	if r.Command != "prompt" || len(r.Data) == 0 || !gjson.ValidBytes(r.Data) {
 		return ""
 	}
-	return data.Disposition
+	return gjson.GetBytes(r.Data, "disposition").Str
 }
 
 func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
@@ -233,7 +231,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	}
 
 	sendJSON := func(v any) error {
-		b, err := json.Marshal(v)
+		b, err := jsonv2.Marshal(v, jsonv2Compat)
 		if err != nil {
 			return err
 		}
@@ -348,7 +346,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 					continue
 				case piFrameResponse:
 					var resp piRPCResponse
-					if json.Unmarshal(line, &resp) == nil && resp.ID != "" {
+					if jsonv2.Unmarshal(line, &resp, jsonv2Compat) == nil && resp.ID != "" {
 						settles = settles || resp.disposition() == "started"
 						pendingMu.Lock()
 						ch := pending[resp.ID]
@@ -361,13 +359,13 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 				}
 			}
 			var raw map[string]any
-			if err := json.Unmarshal(line, &raw); err != nil {
+			if err := jsonv2.Unmarshal(line, &raw, jsonv2Compat); err != nil {
 				continue
 			}
 			typ, _ := raw["type"].(string)
 			if typ == "response" {
 				var resp piRPCResponse
-				if json.Unmarshal(line, &resp) == nil && resp.ID != "" {
+				if jsonv2.Unmarshal(line, &resp, jsonv2Compat) == nil && resp.ID != "" {
 					settles = settles || resp.disposition() == "started"
 					pendingMu.Lock()
 					ch := pending[resp.ID]
@@ -545,7 +543,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			SessionID   string `json:"sessionId"`
 			SessionFile string `json:"sessionFile"`
 		}
-		if json.Unmarshal(stResp.Data, &st) == nil {
+		if jsonv2.Unmarshal(stResp.Data, &st, jsonv2Compat) == nil {
 			sid := st.SessionFile
 			if sid == "" {
 				sid = st.SessionID

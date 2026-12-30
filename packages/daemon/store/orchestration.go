@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -291,16 +290,17 @@ func (s *Store) DeleteSessionLaunchConfig(sessionID string) error {
 
 // SaveFinishSubscription inserts or replaces a finish subscription.
 func (s *Store) SaveFinishSubscription(sub FinishSubscription) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	b, err := json.Marshal(sub)
+	pb, raw, err := encodePooledJSON(&sub)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	_, err = s.db.Exec(`
 		INSERT INTO finish_subscriptions(id, caller_session_id, child_session_id, data, updated_at) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET caller_session_id=excluded.caller_session_id, child_session_id=excluded.child_session_id, data=excluded.data, updated_at=excluded.updated_at
-	`, sub.ID, sub.CallerSessionID, sub.ChildSessionID, string(b), time.Now().UTC().UnixNano())
+	`, sub.ID, sub.CallerSessionID, sub.ChildSessionID, bytesToString(raw), time.Now().UTC().UnixNano())
 	return err
 }
 
@@ -311,6 +311,8 @@ func (s *Store) ListFinishSubscriptions() ([]FinishSubscription, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	var out []FinishSubscription
 	for rows.Next() {
 		var id, raw string
@@ -318,7 +320,7 @@ func (s *Store) ListFinishSubscriptions() ([]FinishSubscription, error) {
 			return nil, err
 		}
 		var sub FinishSubscription
-		if err := json.Unmarshal([]byte(raw), &sub); err != nil {
+		if err := unmarshalStoreJSONStringWith(bp, raw, &sub); err != nil {
 			s.tellUnreadable("finish_subscriptions", id, err)
 			continue
 		}
@@ -337,13 +339,14 @@ func (s *Store) DeleteFinishSubscription(id string) error {
 
 // SaveRemoteSubagent inserts or replaces a subagent on another host.
 func (s *Store) SaveRemoteSubagent(r RemoteSubagent) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	b, err := json.Marshal(r)
+	pb, raw, err := encodePooledJSON(&r)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`INSERT INTO remote_subagents(ref, data) VALUES (?, ?) ON CONFLICT(ref) DO UPDATE SET data=excluded.data`, r.Ref(), string(b))
+	defer putPooledJSON(pb)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err = s.db.Exec(`INSERT INTO remote_subagents(ref, data) VALUES (?, ?) ON CONFLICT(ref) DO UPDATE SET data=excluded.data`, r.Ref(), bytesToString(raw))
 	return err
 }
 
@@ -354,6 +357,8 @@ func (s *Store) ListRemoteSubagents() ([]RemoteSubagent, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	var out []RemoteSubagent
 	for rows.Next() {
 		var ref, raw string
@@ -361,8 +366,10 @@ func (s *Store) ListRemoteSubagents() ([]RemoteSubagent, error) {
 			return nil, err
 		}
 		var r RemoteSubagent
-		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+		if err := unmarshalStoreJSONStringWith(bp, raw, &r); err != nil {
 			s.tellUnreadable("remote_subagents", ref, err)
+			r = RemoteSubagent{}
+			_ = unmarshalStoreJSONLegacy([]byte(raw), &r)
 			var ok bool
 			// The host stops it only for the session that started it.
 			if r.ServerID, r.SessionID, ok = protocol.ParseSessionRef(ref); !ok || r.StopWantedAt == nil || r.LeadSessionID == "" {
@@ -384,13 +391,14 @@ func (s *Store) DeleteRemoteSubagent(ref string) error {
 
 // SaveSwarm inserts or replaces a swarm.
 func (s *Store) SaveSwarm(sw Swarm) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	b, err := json.Marshal(sw)
+	pb, raw, err := encodePooledJSON(&sw)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`INSERT INTO swarms(id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data`, sw.ID, string(b))
+	defer putPooledJSON(pb)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err = s.db.Exec(`INSERT INTO swarms(id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data`, sw.ID, bytesToString(raw))
 	return err
 }
 
@@ -401,6 +409,8 @@ func (s *Store) ListSwarms() ([]Swarm, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	var out []Swarm
 	for rows.Next() {
 		var id, raw string
@@ -408,7 +418,7 @@ func (s *Store) ListSwarms() ([]Swarm, error) {
 			return nil, err
 		}
 		var sw Swarm
-		if err := json.Unmarshal([]byte(raw), &sw); err != nil {
+		if err := unmarshalStoreJSONStringWith(bp, raw, &sw); err != nil {
 			s.tellUnreadable("swarms", id, err)
 			continue
 		}
@@ -453,16 +463,17 @@ func (s *Store) DeleteCanvas(sessionID string) error {
 
 // SaveParentQuestion inserts or replaces an open ask_parent question.
 func (s *Store) SaveParentQuestion(q ParentQuestion) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	b, err := json.Marshal(q)
+	pb, raw, err := encodePooledJSON(&q)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	_, err = s.db.Exec(`
 		INSERT INTO parent_questions(id, asker_session_id, parent_session_id, data, updated_at) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET asker_session_id=excluded.asker_session_id, parent_session_id=excluded.parent_session_id, data=excluded.data, updated_at=excluded.updated_at
-	`, q.ID, q.AskerSessionID, q.ParentSessionID, string(b), time.Now().UTC().UnixNano())
+	`, q.ID, q.AskerSessionID, q.ParentSessionID, bytesToString(raw), time.Now().UTC().UnixNano())
 	return err
 }
 
@@ -473,6 +484,8 @@ func (s *Store) ListParentQuestions() ([]ParentQuestion, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	var out []ParentQuestion
 	for rows.Next() {
 		var id, raw string
@@ -480,7 +493,7 @@ func (s *Store) ListParentQuestions() ([]ParentQuestion, error) {
 			return nil, err
 		}
 		var q ParentQuestion
-		if err := json.Unmarshal([]byte(raw), &q); err != nil {
+		if err := unmarshalStoreJSONStringWith(bp, raw, &q); err != nil {
 			s.tellUnreadable("parent_questions", id, err)
 			continue
 		}

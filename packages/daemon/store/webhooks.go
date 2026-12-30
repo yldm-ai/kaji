@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -263,23 +262,27 @@ func (s *Store) AddWebhookLog(endpointID string, d protocol.HookDelivery) error 
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if err == nil && json.Unmarshal([]byte(raw), &last) == nil && last.Result == d.Result && last.Reason == d.Reason && !last.Test {
+		if err == nil && unmarshalStoreJSONString(raw, &last) == nil && last.Result == d.Result && last.Reason == d.Reason && !last.Test {
 			d.Count = max(last.Count, 1) + 1
-			b, err := json.Marshal(d)
+			pb, b, err := encodePooledJSON(&d)
 			if err != nil {
 				return err
 			}
-			if _, err := tx.Exec(`UPDATE webhook_log SET at = ?, data = ? WHERE seq = ?`, d.ReceivedAt.UnixNano(), string(b), seq); err != nil {
+			_, err = tx.Exec(`UPDATE webhook_log SET at = ?, data = ? WHERE seq = ?`, d.ReceivedAt.UnixNano(), bytesToString(b), seq)
+			putPooledJSON(pb)
+			if err != nil {
 				return err
 			}
 			return tx.Commit()
 		}
 	}
-	b, err := json.Marshal(d)
+	pb, b, err := encodePooledJSON(&d)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`INSERT INTO webhook_log(endpoint_id, at, data) VALUES (?, ?, ?)`, endpointID, d.ReceivedAt.UnixNano(), string(b)); err != nil {
+	_, err = tx.Exec(`INSERT INTO webhook_log(endpoint_id, at, data) VALUES (?, ?, ?)`, endpointID, d.ReceivedAt.UnixNano(), bytesToString(b))
+	putPooledJSON(pb)
+	if err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM webhook_log WHERE endpoint_id = ? AND seq NOT IN (SELECT seq FROM webhook_log WHERE endpoint_id = ? ORDER BY seq DESC LIMIT ?)`, endpointID, endpointID, webhookLogKeep); err != nil {
@@ -295,6 +298,8 @@ func (s *Store) WebhookLog(endpointID string, now time.Time) ([]protocol.HookDel
 		return nil, err
 	}
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	out := []protocol.HookDelivery{}
 	for rows.Next() {
 		var seq int64
@@ -303,7 +308,7 @@ func (s *Store) WebhookLog(endpointID string, now time.Time) ([]protocol.HookDel
 			return nil, err
 		}
 		var d protocol.HookDelivery
-		if err := json.Unmarshal([]byte(raw), &d); err != nil {
+		if err := unmarshalStoreJSONStringWith(bp, raw, &d); err != nil {
 			return nil, err
 		}
 		d.ID = seq
@@ -353,10 +358,11 @@ func (s *Store) MarkWebhookDelivery(endpointID string, at time.Time) error {
 
 // EnqueueScheduleTrigger appends an event to the schedule's queue unless it already holds limit events; it reports whether the event was queued.
 func (s *Store) EnqueueScheduleTrigger(scheduleID string, t protocol.ScheduleRunTrigger, limit int) (bool, error) {
-	b, err := json.Marshal(t)
+	pb, b, err := encodePooledJSON(&t)
 	if err != nil {
 		return false, err
 	}
+	defer putPooledJSON(pb)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var n int
@@ -366,7 +372,7 @@ func (s *Store) EnqueueScheduleTrigger(scheduleID string, t protocol.ScheduleRun
 	if n >= limit {
 		return false, nil
 	}
-	_, err = s.db.Exec(`INSERT INTO schedule_trigger_queue(schedule_id, data) VALUES (?, ?)`, scheduleID, string(b))
+	_, err = s.db.Exec(`INSERT INTO schedule_trigger_queue(schedule_id, data) VALUES (?, ?)`, scheduleID, bytesToString(b))
 	return err == nil, err
 }
 
@@ -387,7 +393,7 @@ func (s *Store) PopScheduleTrigger(scheduleID string) (protocol.ScheduleRunTrigg
 		return protocol.ScheduleRunTrigger{}, false, err
 	}
 	var t protocol.ScheduleRunTrigger
-	return t, true, json.Unmarshal([]byte(raw), &t)
+	return t, true, unmarshalStoreJSONString(raw, &t)
 }
 
 // HasScheduleTriggers reports whether the schedule has queued events.

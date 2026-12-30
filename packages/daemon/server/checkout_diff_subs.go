@@ -5,8 +5,9 @@ package server
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
+	"encoding/binary"
 	"errors"
+	"hash"
 	"maps"
 	"path/filepath"
 	"sync"
@@ -59,11 +60,127 @@ func diffKeyFor(req protocol.CheckoutDiffSubscribeRequest) diffRequestKey {
 	}
 }
 
+type diffHashScratch struct {
+	h   hash.Hash
+	buf [4096]byte
+	sum [sha256.Size]byte
+	len int
+}
+
+var diffHashPool = sync.Pool{
+	New: func() any {
+		return &diffHashScratch{h: sha256.New()}
+	},
+}
+
+func (s *diffHashScratch) flush() {
+	if s.len > 0 {
+		_, _ = s.h.Write(s.buf[:s.len])
+		s.len = 0
+	}
+}
+
+func (s *diffHashScratch) writeByte(b byte) {
+	if s.len == len(s.buf) {
+		s.flush()
+	}
+	s.buf[s.len] = b
+	s.len++
+}
+
+func (s *diffHashScratch) writeBool(v bool) {
+	if v {
+		s.writeByte(1)
+	} else {
+		s.writeByte(0)
+	}
+}
+
+func (s *diffHashScratch) writeUint64(v uint64) {
+	if s.len+8 > len(s.buf) {
+		s.flush()
+	}
+	binary.LittleEndian.PutUint64(s.buf[s.len:], v)
+	s.len += 8
+}
+
+func (s *diffHashScratch) writeString(str string) {
+	s.writeUint64(uint64(len(str)))
+	for len(str) > 0 {
+		if s.len == len(s.buf) {
+			s.flush()
+		}
+		n := copy(s.buf[s.len:], str)
+		s.len += n
+		str = str[n:]
+	}
+}
+
 func diffSignature(resp protocol.CheckoutDiffResponse) [sha256.Size]byte {
-	h := sha256.New()
-	_ = json.NewEncoder(h).Encode(resp)
-	var sum [sha256.Size]byte
-	h.Sum(sum[:0])
+	s := diffHashPool.Get().(*diffHashScratch)
+	s.h.Reset()
+	s.len = 0
+
+	s.writeString(resp.Cwd)
+	s.writeString(string(resp.Mode))
+	s.writeBool(resp.Truncated)
+	s.writeString(resp.Problem)
+	if resp.Files == nil {
+		s.writeByte(0)
+	} else {
+		s.writeByte(1)
+		s.writeUint64(uint64(len(resp.Files)))
+		for i := range resp.Files {
+			f := &resp.Files[i]
+			s.writeString(f.Path)
+			s.writeString(f.OldPath)
+			s.writeString(f.Status)
+			var flags byte
+			if f.Staged {
+				flags |= 1 << 0
+			}
+			if f.Binary {
+				flags |= 1 << 1
+			}
+			if f.TooLarge {
+				flags |= 1 << 2
+			}
+			if f.Generated {
+				flags |= 1 << 3
+			}
+			if f.Deferred {
+				flags |= 1 << 4
+			}
+			s.writeByte(flags)
+			s.writeUint64(uint64(f.Additions))
+			s.writeUint64(uint64(f.Deletions))
+			s.writeString(f.OldContent)
+			s.writeString(f.NewContent)
+			s.writeString(f.Patch)
+			s.writeString(f.GeneratedReason)
+			s.writeString(f.OldBlob)
+			s.writeString(f.NewBlob)
+		}
+	}
+	if resp.Error == nil {
+		s.writeByte(0)
+	} else {
+		s.writeByte(1)
+		e := resp.Error
+		s.writeString(string(e.Code))
+		s.writeString(e.Message)
+		s.writeString(string(e.Operation))
+		s.writeString(e.Output)
+		s.writeBool(e.OutputTruncated)
+		s.writeUint64(uint64(len(e.ConflictFiles)))
+		for _, cf := range e.ConflictFiles {
+			s.writeString(cf)
+		}
+	}
+	s.flush()
+	s.h.Sum(s.sum[:0])
+	sum := s.sum
+	diffHashPool.Put(s)
 	return sum
 }
 

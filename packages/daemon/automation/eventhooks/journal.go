@@ -144,6 +144,7 @@ func (j *Journal) trimLocked(now time.Time) {
 func (j *Journal) rewriteLocked() {
 	j.closeFileLocked()
 	var out bytes.Buffer
+	out.Grow(j.bytes + len(j.entries)*128)
 	enc := jsontext.NewEncoder(&out, eventJSONMarshalOpts)
 	for _, e := range j.entries {
 		if err := jsonv2.MarshalEncode(enc, e); err != nil {

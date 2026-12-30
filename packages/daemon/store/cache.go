@@ -70,9 +70,12 @@ type storeCache struct {
 	wsListAllUnreadable    []UnreadableRow
 
 	// Parsed session caches (deep-cloned on read when flat; raw JSON fallback for complex fields).
-	agentsByID   map[string]cachedAgent
-	agentListGen uint64
-	agentLists   map[agentListKey]cachedAgentList
+	agentsByID        map[string]cachedAgent
+	agentListGen      uint64
+	agentLists        map[agentListKey]cachedAgentList
+	sessionUsageGen   uint64
+	sessionUsageValid bool
+	sessionUsage      map[string]SessionUsageSummary
 
 	// Lightweight metadata caches for indexing fast paths.
 	wsMeta    map[string]wsTitleMeta
@@ -1228,6 +1231,8 @@ func (c *storeCache) clearAll() {
 	clear(c.agentsByID)
 	c.agentListGen++
 	clear(c.agentLists)
+	c.sessionUsageValid = false
+	c.sessionUsage = nil
 	clear(c.wsMeta)
 	clear(c.agentMeta)
 	clear(c.timelineMaxSeq)
@@ -1863,6 +1868,29 @@ func (c *storeCache) setAgentList(workspaceID string, includeArchived bool, gen 
 			clear(c.agentLists)
 		}
 		c.agentLists[key] = entry
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getSessionUsageSummary() (map[string]SessionUsageSummary, bool, uint64) {
+	c.mu.RLock()
+	gen := c.agentListGen
+	if c.sessionUsageValid && c.sessionUsageGen == gen {
+		out := maps.Clone(c.sessionUsage)
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setSessionUsageSummary(gen uint64, summary map[string]SessionUsageSummary) {
+	cloned := maps.Clone(summary)
+	c.mu.Lock()
+	if c.agentListGen == gen {
+		c.sessionUsage = cloned
+		c.sessionUsageGen = gen
+		c.sessionUsageValid = true
 	}
 	c.mu.Unlock()
 }

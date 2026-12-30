@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -525,7 +524,7 @@ func (s *Store) getBotItem(db *sql.DB, id string) (protocol.BotItem, bool, error
 		if entry, ok, g := s.cache.getBotItem(id); ok {
 			if entry.hasRaw {
 				var item protocol.BotItem
-				if err := json.Unmarshal(entry.raw, &item); err != nil {
+				if err := unmarshalStoreJSON(entry.raw, &item); err != nil {
 					return protocol.BotItem{}, false, err
 				}
 				return item, true, nil
@@ -551,7 +550,7 @@ func (s *Store) getBotItem(db *sql.DB, id string) (protocol.BotItem, bool, error
 		return protocol.BotItem{}, false, err
 	}
 	var item protocol.BotItem
-	if err := json.Unmarshal(raw, &item); err != nil {
+	if err := unmarshalStoreJSON(raw, &item); err != nil {
 		return protocol.BotItem{}, false, err
 	}
 	if s.cache != nil {
@@ -567,7 +566,7 @@ func (s *Store) ListBotItems(req protocol.BotItemListRequest) ([]protocol.BotIte
 			if rawByIdx != nil {
 				for i, raw := range rawByIdx {
 					if raw != nil {
-						if err := json.Unmarshal(raw, &out[i]); err != nil {
+						if err := unmarshalStoreJSON(raw, &out[i]); err != nil {
 							return nil, err
 						}
 					}
@@ -623,7 +622,7 @@ func (s *Store) ListBotItems(req protocol.BotItemListRequest) ([]protocol.BotIte
 			return nil, err
 		}
 		var item protocol.BotItem
-		if err := json.Unmarshal(raw, &item); err != nil {
+		if err := unmarshalStoreJSON(raw, &item); err != nil {
 			s.tellUnreadable("bot_items", string(id), err)
 			continue
 		}
@@ -709,7 +708,7 @@ func (s *Store) GetBotSuggestion(id string) (protocol.BotSuggestion, bool, error
 		return protocol.BotSuggestion{}, false, err
 	}
 	var sug protocol.BotSuggestion
-	if err := json.Unmarshal(raw, &sug); err != nil {
+	if err := unmarshalStoreJSON(raw, &sug); err != nil {
 		return protocol.BotSuggestion{}, false, err
 	}
 	if s.cache != nil {
@@ -755,7 +754,7 @@ func (s *Store) ListBotSuggestions(botID string, includeResolved bool) ([]protoc
 			return nil, err
 		}
 		var sug protocol.BotSuggestion
-		if err := json.Unmarshal(raw, &sug); err != nil {
+		if err := unmarshalStoreJSON(raw, &sug); err != nil {
 			s.tellUnreadable("bot_suggestions", string(id), err)
 			continue
 		}
@@ -805,7 +804,7 @@ func (s *Store) ProjectTeam(projectID string) (protocol.BotGroup, error) {
 		return protocol.BotGroup{}, err
 	}
 	var g protocol.BotGroup
-	if err := json.Unmarshal(raw, &g); err != nil {
+	if err := unmarshalStoreJSON(raw, &g); err != nil {
 		return protocol.BotGroup{}, err
 	}
 	if len(g.MemberBotIDs) == 0 {
@@ -830,14 +829,15 @@ func (s *Store) saveBotGroupLocked(g protocol.BotGroup) (protocol.BotGroup, erro
 		g.CreatedAt = now
 	}
 	g.UpdatedAt = now
-	raw, err := json.Marshal(g)
+	pb, raw, err := encodePooledJSON(&g)
 	if err != nil {
 		return g, err
 	}
+	defer putPooledJSON(pb)
 	_, err = s.db.Exec(
 		`INSERT INTO bot_groups(id, name, data, updated_at) VALUES(?,?,?,?)
 		 ON CONFLICT(id) DO UPDATE SET name=excluded.name, data=excluded.data, updated_at=excluded.updated_at`,
-		g.ID, g.Name, string(raw), now.UnixNano(),
+		g.ID, g.Name, bytesToString(raw), now.UnixNano(),
 	)
 	return g, err
 }
@@ -856,7 +856,7 @@ func (s *Store) getBotGroup(db *sql.DB, id string) (protocol.BotGroup, bool, err
 		return protocol.BotGroup{}, false, err
 	}
 	var g protocol.BotGroup
-	if err := json.Unmarshal(raw, &g); err != nil {
+	if err := unmarshalStoreJSON(raw, &g); err != nil {
 		return protocol.BotGroup{}, false, err
 	}
 	return g, true, nil
@@ -875,7 +875,7 @@ func (s *Store) ListBotGroups() ([]protocol.BotGroup, error) {
 			return nil, err
 		}
 		var g protocol.BotGroup
-		if err := json.Unmarshal(raw, &g); err != nil {
+		if err := unmarshalStoreJSON(raw, &g); err != nil {
 			s.tellUnreadable("bot_groups", string(id), err)
 			continue
 		}
@@ -907,13 +907,14 @@ func (s *Store) AppendBotGroupMessage(msg protocol.BotGroupMessage) (protocol.Bo
 	if msg.CreatedAt.IsZero() {
 		msg.CreatedAt = time.Now().UTC()
 	}
-	raw, err := json.Marshal(msg)
+	pb, raw, err := encodePooledJSON(&msg)
 	if err != nil {
 		return msg, err
 	}
+	defer putPooledJSON(pb)
 	_, err = s.db.Exec(
 		`INSERT INTO bot_group_messages(id, group_id, data, created_at) VALUES(?,?,?,?)`,
-		msg.ID, msg.GroupID, string(raw), msg.CreatedAt.UnixNano(),
+		msg.ID, msg.GroupID, bytesToString(raw), msg.CreatedAt.UnixNano(),
 	)
 	return msg, err
 }
@@ -937,7 +938,7 @@ func (s *Store) ListBotGroupMessages(groupID string, limit int) ([]protocol.BotG
 			return nil, err
 		}
 		var m protocol.BotGroupMessage
-		if err := json.Unmarshal(raw, &m); err != nil {
+		if err := unmarshalStoreJSON(raw, &m); err != nil {
 			s.tellUnreadable("bot_group_messages", string(id), err)
 			continue
 		}
@@ -956,7 +957,7 @@ func (s *Store) GetBotGroupMessage(id string) (protocol.BotGroupMessage, bool, e
 		return protocol.BotGroupMessage{}, false, err
 	}
 	var m protocol.BotGroupMessage
-	if err := json.Unmarshal(raw, &m); err != nil {
+	if err := unmarshalStoreJSON(raw, &m); err != nil {
 		return protocol.BotGroupMessage{}, false, err
 	}
 	return m, true, nil
@@ -1027,7 +1028,7 @@ func (s *Store) ListBotAccessRules(botID string) ([]protocol.BotAccessRule, erro
 			return nil, err
 		}
 		var r protocol.BotAccessRule
-		if err := json.Unmarshal(raw, &r); err != nil {
+		if err := unmarshalStoreJSON(raw, &r); err != nil {
 			s.tellUnreadable("bot_access_rules", string(id), err)
 			continue
 		}
@@ -1177,7 +1178,7 @@ func (s *Store) UpdateBotConnector(id string, change func(*protocol.BotConnector
 		return false, err
 	}
 	var conn protocol.BotConnector
-	if err := json.Unmarshal(raw, &conn); err != nil {
+	if err := unmarshalStoreJSON(raw, &conn); err != nil {
 		return false, err
 	}
 	if !change(&conn) {
@@ -1229,7 +1230,7 @@ func (s *Store) GetBotConnector(id string) (protocol.BotConnector, string, bool,
 		return protocol.BotConnector{}, "", false, err
 	}
 	var c protocol.BotConnector
-	if err := json.Unmarshal(raw, &c); err != nil {
+	if err := unmarshalStoreJSON(raw, &c); err != nil {
 		return protocol.BotConnector{}, "", false, err
 	}
 	if s.cache != nil {
@@ -1267,7 +1268,7 @@ func (s *Store) ListBotConnectors(botID string) ([]protocol.BotConnector, error)
 			return nil, err
 		}
 		var c protocol.BotConnector
-		if err := json.Unmarshal(raw, &c); err != nil {
+		if err := unmarshalStoreJSON(raw, &c); err != nil {
 			s.tellUnreadable("bot_connectors", string(id), err)
 			continue
 		}
@@ -1341,7 +1342,7 @@ func (s *Store) getBotChatLocked(address string) (BotChat, bool, error) {
 		return BotChat{}, false, err
 	}
 	var c BotChat
-	if err := json.Unmarshal(raw, &c); err != nil {
+	if err := unmarshalStoreJSON(raw, &c); err != nil {
 		return BotChat{}, false, err
 	}
 	return c, true, nil
@@ -1425,7 +1426,7 @@ func (s *Store) ListBotChats(connectorID string, limit int) ([]BotChat, error) {
 			return nil, err
 		}
 		var c BotChat
-		if err := json.Unmarshal(raw, &c); err != nil {
+		if err := unmarshalStoreJSON(raw, &c); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -1467,7 +1468,7 @@ func (s *Store) GetBotChat(address string) (BotChat, bool, error) {
 		return BotChat{}, false, err
 	}
 	var c BotChat
-	if err := json.Unmarshal(raw, &c); err != nil {
+	if err := unmarshalStoreJSON(raw, &c); err != nil {
 		return BotChat{}, false, err
 	}
 	if s.cache != nil {
@@ -1477,14 +1478,15 @@ func (s *Store) GetBotChat(address string) (BotChat, bool, error) {
 }
 
 func (s *Store) SaveStudioReport(report protocol.StudioReport) error {
-	raw, err := json.Marshal(report)
+	pb, raw, err := encodePooledJSON(&report)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
 	key := report.At.Format("2006-01-02") + "/" + map[string]string{"morning": "09", "evening": "18", "week": "19"}[report.Period]
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err = s.db.Exec("INSERT INTO studio_reports(id,data) VALUES(?,?) ON CONFLICT(id) DO NOTHING", key, string(raw))
+	_, err = s.db.Exec("INSERT INTO studio_reports(id,data) VALUES(?,?) ON CONFLICT(id) DO NOTHING", key, bytesToString(raw))
 	return err
 }
 
@@ -1501,7 +1503,7 @@ func (s *Store) StudioReports() ([]protocol.StudioReport, error) {
 			return nil, err
 		}
 		var r protocol.StudioReport
-		if err := json.Unmarshal(raw, &r); err != nil {
+		if err := unmarshalStoreJSON(raw, &r); err != nil {
 			return nil, err
 		}
 		reports = append(reports, r)
@@ -1522,7 +1524,7 @@ func (s *Store) StudioStaff() ([]protocol.StudioEmployee, error) {
 			return nil, err
 		}
 		var employee protocol.StudioEmployee
-		if err := json.Unmarshal(raw, &employee); err != nil {
+		if err := unmarshalStoreJSON(raw, &employee); err != nil {
 			return nil, err
 		}
 		staff = append(staff, employee)
@@ -1546,9 +1548,12 @@ func (s *Store) SaveStudioEmployees(staff []protocol.StudioEmployee) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, employee := range staff {
-		raw, err := json.Marshal(employee)
-		if err != nil {
+	pb := getPooledJSONBuf()
+	defer putPooledJSON(pb)
+	for i := range staff {
+		employee := &staff[i]
+		pb.buf.Reset()
+		if _, _, err := pb.encode(employee); err != nil {
 			return err
 		}
 		// The unique seat key includes the storey. Keep unqualified legacy keys for headquarters and the canonical room ID in the JSON payload.
@@ -1556,7 +1561,7 @@ func (s *Store) SaveStudioEmployees(staff []protocol.StudioEmployee) error {
 		if employee.Upper {
 			roomKey = strconv.Itoa(employee.Level+1) + "/" + roomKey
 		}
-		if _, err := tx.Exec("INSERT INTO studio_employees(id,room,seat,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET room=excluded.room, seat=excluded.seat, data=excluded.data", employee.ID, roomKey, employee.Seat, raw); err != nil {
+		if _, err := tx.Exec("INSERT INTO studio_employees(id,room,seat,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET room=excluded.room, seat=excluded.seat, data=excluded.data", employee.ID, roomKey, employee.Seat, pb.buf.Bytes()); err != nil {
 			return err
 		}
 	}
@@ -1581,16 +1586,17 @@ func (s *Store) StudioAccount(id string, out any) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(data, out)
+	return unmarshalStoreJSON(data, out)
 }
 
 func (s *Store) SaveStudioAccount(id string, v any) error {
-	data, err := json.Marshal(v)
+	pb, data, err := encodePooledJSON(v)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err = s.db.Exec("INSERT INTO studio_accounts(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data", id, string(data))
+	_, err = s.db.Exec("INSERT INTO studio_accounts(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data", id, bytesToString(data))
 	return err
 }

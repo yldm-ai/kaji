@@ -4,7 +4,6 @@ package eventhooks
 
 import (
 	"context"
-	"encoding/json"
 	"sync"
 	"time"
 
@@ -55,8 +54,8 @@ func (f *Feed) take(res protocol.ControlEventsResponse) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, e := range res.Events {
-		var head eventHead
-		if json.Unmarshal(e.Event, &head) != nil || head.ID == "" {
+		head, ok := parseEventHeadBytes(e.Event)
+		if !ok {
 			continue
 		}
 		at := protocol.ControlEventsRequest{Stream: res.Stream, After: e.Sequence, Since: e.At}
