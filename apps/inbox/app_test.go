@@ -22,9 +22,10 @@ func TestFocusedInbox(t *testing.T) {
 	a.Screenshot("inbox")
 	a.Press("text:Release checks")
 	a.WaitFor("id:perm-allow-once", wait)
-	// The session history can replace the initial permission row on opening.
-	a.Settle()
-	a.Advance(2 * state.CardGuard)
+	a.Advance(state.CardGuard)
+	if a.Exists("id:compact-explorer-sheet") {
+		t.Fatal("the file sheet covers the permission request")
+	}
 	a.Press("id:perm-allow-once")
 	a.WaitForGone("id:permission-card", wait)
 	a.Press("id:focus-back")
