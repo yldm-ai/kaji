@@ -25,7 +25,7 @@ func TestGitHubConnectsWithACodeOfTheHost(t *testing.T) {
 		s = NewAppState(cx, BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		return core.View{}
 	})
-	app.WaitUntil(30*time.Second, func() bool { return s.ServerInfo.GetUntracked().Features.ProviderOAuth })
+	app.WaitUntil(30*time.Second, func() bool { return s.Client() != nil && s.ServerInfo.GetUntracked().Features.ProviderOAuth })
 	status := func() protocol.ProviderAuthStatus {
 		for _, st := range s.ProviderAuth.Providers.GetUntracked() {
 			if st.Provider == protocol.ProviderAuthGitHub {

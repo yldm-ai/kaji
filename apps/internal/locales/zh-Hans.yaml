@@ -7019,7 +7019,7 @@ botsLookAroundDone:
 botsLookAroundTitle:
   message: 巡检发现的建议
 botsLookAroundEmpty:
-  message: 暂无待处理建议，点击「巡检建议」进行只读扫描。
+  message: 暂无待处理建议。
 botsSuggestionAccept:
   message: 采纳
 botsSuggestionDismiss:

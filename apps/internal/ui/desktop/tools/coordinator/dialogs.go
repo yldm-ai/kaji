@@ -90,7 +90,7 @@ func (d *desk) picker(cx *core.Scope) core.Node {
 					if w.Archived {
 						continue
 					}
-					name := cmp.Or(w.Title, w.Branch, w.Cwd)
+					name := d.WorkspaceChoice(w)
 					if match(name, query.Get()) {
 						result = append(result, choice{workspace: w.ID, title: name + " · " + locales.CoordinatorNewMain(cx)})
 					}

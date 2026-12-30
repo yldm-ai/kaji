@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	deskworkspace "github.com/yldm-ai/kaji/apps/internal/ui/desktop/workspace"
 	"github.com/yldm-ai/kaji/apps/internal/ui/handorder"
 	formdata "github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
@@ -149,14 +150,7 @@ func projectTeamHub(cx *core.Scope, app *state.AppState) core.Node {
 			if team := app.Bots.ProjectTeam(id); team != nil {
 				out[i].chat = len(team.MemberBotIDs)
 			}
-			for _, schedule := range app.Schedules.Get() {
-				for _, workspace := range app.Workspaces.Get() {
-					if schedule.WorkspaceID == workspace.ID && workspace.ProjectID == id {
-						out[i].operations++
-						break
-					}
-				}
-			}
+			out[i].operations = len(app.ProjectSchedules(id))
 		}
 		return out
 	}, func(a, b []summary) bool {
@@ -634,37 +628,42 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, confirmDeleteID *co
 			},
 
 			// Tab Content
-			core.Scroll{
-				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
-				Children: []core.Node{
-					core.View{
-						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Gap: 20, Padding: core.Edges{Top: 20, Right: 24, Bottom: 72, Left: 24}},
-						Children: []core.Node{
-							core.Show{
-								When: func() bool {
-									return app.Bots.ActiveTab.Get() == state.BotTabMessages || app.Bots.ActiveTab.Get() == state.BotTabHome
-								},
-								Then: func(cx *core.Scope) core.Node { return BotHomeTab(cx, app) },
-							},
-							core.Show{
-								When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabActivity },
-								Then: func(cx *core.Scope) core.Node { return BotActivityTab(cx, app) },
-							},
-							core.Show{
-								When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabItems },
-								Then: func(cx *core.Scope) core.Node { return botItemsTab(cx, app) },
-							},
-							core.Show{
-								When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabMemory },
-								Then: func(cx *core.Scope) core.Node { return botMemoryTab(cx, app, memory) },
-							},
-							core.Show{
-								When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabAccess },
-								Then: func(cx *core.Scope) core.Node { return botAccessTab(cx, app) },
-							},
-						},
+			BotPage(
+				core.Show{
+					When: func() bool {
+						return app.Bots.ActiveTab.Get() == state.BotTabMessages || app.Bots.ActiveTab.Get() == state.BotTabHome
 					},
+					Then: func(cx *core.Scope) core.Node { return BotHomeTab(cx, app) },
 				},
+				core.Show{
+					When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabActivity },
+					Then: func(cx *core.Scope) core.Node { return BotActivityTab(cx, app) },
+				},
+				core.Show{
+					When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabItems },
+					Then: func(cx *core.Scope) core.Node { return botItemsTab(cx, app) },
+				},
+				core.Show{
+					When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabMemory },
+					Then: func(cx *core.Scope) core.Node { return botMemoryTab(cx, app, memory) },
+				},
+				core.Show{
+					When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabAccess },
+					Then: func(cx *core.Scope) core.Node { return botAccessTab(cx, app) },
+				},
+			),
+		},
+	}
+}
+
+// BotPage is the column that shows sections of a bot. They scroll together: in a column without a scroll they would shrink, down to nothing for the conversation, which scrolls by itself.
+func BotPage(sections ...core.Node) core.Node {
+	return core.Scroll{
+		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+		Children: []core.Node{
+			core.View{
+				Style:    core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Gap: 20, Padding: core.Edges{Top: 20, Right: 24, Bottom: 72, Left: 24}},
+				Children: sections,
 			},
 		},
 	}
@@ -787,6 +786,22 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 			return ag.PendingPermissions
 		}
 		return nil
+	}, nil)
+
+	homeQuestions := core.NewMemoFunc(cx, func() []state.SlotCard {
+		b := app.Bots.SelectedBot()
+		if b == nil {
+			return nil
+		}
+		ag := app.Bots.BotHomeSession(*b)
+		if ag == nil {
+			return nil
+		}
+		var out []state.SlotCard
+		for _, q := range ag.PendingQuestions {
+			out = append(out, state.SlotCard{Origin: app.ActiveHostID.Get(), Key: "question:" + q.ID, Kind: state.SlotQuestion, Session: *ag, Question: q, Since: q.CreatedAt})
+		}
+		return out
 	}, nil)
 
 	workers := core.NewMemoFunc(cx, func() []protocol.SessionSnapshot {
@@ -962,6 +977,14 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 													}
 												},
 											},
+											core.EachFunc(homeQuestions.Get, func(c state.SlotCard) string { return c.Key }, state.EqualSlotCard, func(cx *core.Scope, card func() state.SlotCard, _ func() int) core.Node {
+												return core.View{
+													TestID:    "bot-home-question",
+													Style:     core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 6},
+													StyleFunc: func() core.Style { return core.Style{Background: colors.Surface(), BorderColor: colors.Accent()} },
+													Children:  []core.Node{deskworkspace.AttentionCard(cx, app, core.Untracked(cx, card))},
+												}
+											}),
 											core.Show{
 												When: func() bool { return len(homeMessages.Get()) > 0 },
 												Then: func(cx *core.Scope) core.Node {

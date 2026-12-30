@@ -522,6 +522,8 @@ func (s *Service) startGitHub(ctx context.Context, def providerDef, req protocol
 		if err := s.opts.SaveClientID(def.ID, cid); err != nil {
 			s.opts.Log.Warn("failed to save OAuth client ID", "provider", def.ID, "err", err)
 		}
+		// The clients heard of the code before the ID was kept, and may have cancelled by now.
+		s.GitHubChanged(false)
 	}
 	return protocol.ProviderAuthStartResponse{Provider: def.ID, AuthorizeURL: code.VerificationURL, ExpiresAt: code.ExpiresAt, Device: &code}, nil
 }

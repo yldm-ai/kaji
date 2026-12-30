@@ -361,17 +361,22 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																TitleFunc: func() string { return item().Name },
 																DetailFunc: func() string {
 																	w := item()
-																	trig := w.Trigger
-																	if trig == "" {
-																		trig = "manual"
-																	}
-																	if w.Paused {
-																		trig += " · " + locales.SchedulesStatusPaused(cx)
-																	}
+																	steps := locales.PhThreadSteps(cx, len(w.Steps))
 																	if len(w.States) > 0 {
-																		return fmt.Sprintf("%s · %s · %s", locales.WorkflowsStatesCount(cx, len(w.States)), trig, w.Description)
+																		steps = locales.WorkflowsStatesCount(cx, len(w.States))
 																	}
-																	return fmt.Sprintf("%s · %s · %s", locales.PhThreadSteps(cx, len(w.Steps)), trig, w.Description)
+																	trigger := w.Trigger
+																	if trigger == "" || trigger == "manual" {
+																		trigger = locales.MetadataManual(cx)
+																	}
+																	parts := []string{steps, trigger}
+																	if w.Paused {
+																		parts = append(parts, locales.SchedulesStatusPaused(cx))
+																	}
+																	if w.Description != "" {
+																		parts = append(parts, w.Description)
+																	}
+																	return strings.Join(parts, " · ")
 																},
 																Control: motion.Under{Node: core.View{
 																	Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
@@ -479,7 +484,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																							return motion.Badge{TextFunc: func() string { return item().CurrentState }, Variant: ui.BadgeAccent}
 																						},
 																					},
-																					motion.Badge{TextFunc: func() string { return item().Status }},
+																					motion.Badge{TextFunc: func() string { return workflowStatus(cx, item().Status) }},
 																					core.Show{
 																						When: func() bool {
 																							st := item().Status
@@ -623,7 +628,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																						if out != "" {
 																							return fmt.Sprintf("%s (%s): %s", name, st.Kind, out)
 																						}
-																						return fmt.Sprintf("%s (%s) · %s", name, st.Kind, st.Status)
+																						return fmt.Sprintf("%s (%s) · %s", name, st.Kind, workflowStatus(cx, st.Status))
 																					}, 12, ui.Regular, colors.Muted),
 																				},
 																			}
@@ -655,6 +660,23 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			},
 		},
 	}
+}
+
+// workflowStatus says how a run or one of its steps stands.
+func workflowStatus(cx *core.Scope, status string) string {
+	switch status {
+	case "running":
+		return locales.SubagentStatusRunning(cx)
+	case "waiting", "waiting_gate":
+		return locales.SubagentStatusAwaitingApproval(cx)
+	case "completed":
+		return locales.SubagentStatusCompleted(cx)
+	case "failed":
+		return locales.SubagentStatusFailed(cx)
+	case "canceled":
+		return locales.SubagentStatusCanceled(cx)
+	}
+	return status
 }
 
 // runFooter summarizes a finished run: its terminal reason or error, then its published outputs.

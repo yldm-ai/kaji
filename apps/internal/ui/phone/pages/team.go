@@ -106,17 +106,7 @@ func (t workTeam) projectSummaries() []projectTeamSummary {
 		if team := app.Bots.ProjectTeam(id); team != nil {
 			out[i].Chat = len(team.MemberBotIDs)
 		}
-		for _, schedule := range app.Schedules.Get() {
-			if schedule.WorkspaceID == "" {
-				continue
-			}
-			for _, workspace := range app.Workspaces.Get() {
-				if workspace.ID == schedule.WorkspaceID && workspace.ProjectID == id {
-					out[i].Operations++
-					break
-				}
-			}
-		}
+		out[i].Operations = len(app.ProjectSchedules(id))
 	}
 	return out
 }
@@ -250,30 +240,8 @@ func (t workTeam) projectDetail(cx *core.Scope, id string) core.Node {
 		}
 		return 0
 	}
-	opsCount := func() int {
-		n := 0
-		for _, sc := range app.Schedules.Get() {
-			for _, w := range workspaces() {
-				if sc.WorkspaceID == w.ID {
-					n++
-					break
-				}
-			}
-		}
-		return n
-	}
-	operations := func() []protocol.Schedule {
-		var out []protocol.Schedule
-		for _, sc := range app.Schedules.Get() {
-			for _, w := range workspaces() {
-				if sc.WorkspaceID == w.ID {
-					out = append(out, sc)
-					break
-				}
-			}
-		}
-		return out
-	}
+	operations := func() []protocol.Schedule { return app.ProjectSchedules(id) }
+	opsCount := func() int { return len(operations()) }
 	openWorkspace := func(wsID string) { app.SelectWorkspace(wsID) }
 	newTask := func() {
 		app.Home.SetProject(id)

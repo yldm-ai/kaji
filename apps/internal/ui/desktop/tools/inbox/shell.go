@@ -42,7 +42,7 @@ func Page(cx *core.Scope, a *state.AppState) core.Node {
 	}
 	rail := core.View{Style: core.Style{Padding: core.All(12), Gap: 6}, Children: []core.Node{chip(state.SessionsAll, locales.FocusAll), chip(state.SessionsNeedsInput, locales.FocusRequests), chip(state.SessionsFailed, locales.FocusErrors)}}
 	return focus.Split(cx, rail, core.View{Style: ui.FillRest, Children: []core.Node{
-		focus.Bar(focus.Search(cx, q), motion.IconButton{TestID: "inbox-refresh", Icon: lucide.RefreshCw, LabelFunc: func() string { return locales.PullsRefresh(cx) }, OnPress: func() { l.Refresh(nil) }}),
+		focus.Bar(focus.Search(cx, q), motion.IconButton{TestID: "inbox-refresh", Icon: lucide.RefreshCw, LabelFunc: func() string { return locales.UsageRefresh(cx) }, OnPress: func() { l.Refresh(nil) }}),
 		core.Show{When: func() bool { return len(rows()) == 0 }, Then: func(cx *core.Scope) core.Node {
 			return focus.Empty(cx, func() string {
 				if q.Get() != "" || filter.Get() != state.SessionsAll {

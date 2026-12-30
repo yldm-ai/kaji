@@ -245,7 +245,7 @@ func editor(cx *core.Scope, a *state.AppState, host string) core.Node {
 					motion.Select[string]{TestID: "automation-workspace", OptionsFunc: func() []ui.Option[string] {
 						var out []ui.Option[string]
 						for _, w := range available() {
-							out = append(out, ui.Option[string]{Value: w.ID, Label: cmp.Or(w.Title, w.Branch, w.Cwd)})
+							out = append(out, ui.Option[string]{Value: w.ID, Label: a.WorkspaceChoice(w)})
 						}
 						return out
 					}, Value: func() string { return current().ID }, OnChange: wsID.Set, LabelFunc: func() string { return locales.FocusChooseWorkspace(cx) }, Style: core.Style{Width: core.Pt(240)}},

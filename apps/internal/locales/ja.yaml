@@ -7019,7 +7019,7 @@ botsLookAroundDone:
 botsLookAroundTitle:
   message: Look Around の提案
 botsLookAroundEmpty:
-  message: 提案はまだありません。Look Around を実行して次のアクションをスキャンできます。
+  message: 提案はまだありません。
 botsSuggestionAccept:
   message: 採用
 botsSuggestionDismiss:
