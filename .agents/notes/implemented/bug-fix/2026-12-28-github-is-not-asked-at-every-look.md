@@ -12,7 +12,7 @@ Status: implemented
 
 ## Decision
 
-- **A status that is read again and again takes the forge's last answer** (`WatchStatus`, used by the watcher and the list; `packages/daemon/git/forge_reuse.go`). It asks when HEAD moved since the answer or the answer is old. "No pull request" is an answer too. The poller's answers count, so the watcher asks itself only where the poller does not, as on GitLab.
+- **A status that is read again and again takes the forge's last answer** (`WatchStatus`, used by the watcher and the list; `packages/daemon/repo/git/forge_reuse.go`). It asks when HEAD moved since the answer or the answer is old. "No pull request" is an answer too. The poller's answers count, so the watcher asks itself only where the poller does not, as on GitLab.
 - **After a lookup that failed it waits a minute**, and after a rate limit all checkouts do. What was known stays.
 - **The poller asks less, the longer nothing happened** (`pollInterval`): HEAD did not move and the answer stayed the same. Without an open pull request that is 100 seconds, 5 minutes after half an hour, and 15 minutes after two hours. An open one goes from 20 to 100 seconds after two hours.
 - **All lookups for one list have 5 seconds together** (`checkoutForgeWait`). The list then comes with what is known, and the rest follows with the poller.
@@ -33,4 +33,4 @@ Whoever asks for the status of one checkout, or changes it in Kaji, still gets a
 
 ## Verification
 
-- `packages/daemon/git/forge_reuse_test.go` counts the calls of a fake `gh`; `TestReadCheckoutsDoNotWaitForTheForge` lists 24 workspaces with one that never answers.
+- `packages/daemon/repo/git/forge_reuse_test.go` counts the calls of a fake `gh`; `TestReadCheckoutsDoNotWaitForTheForge` lists 24 workspaces with one that never answers.

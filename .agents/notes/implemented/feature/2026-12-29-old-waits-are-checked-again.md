@@ -39,4 +39,4 @@ Sessions that were done stayed as well. A merge removes the worktree with its se
 
 ## Verification
 
-`session_recheck_test.go` in `packages/protocol` covers the pauses and the message, `recheck_test.go` in `packages/daemon/session` the restart and what is left alone, and `session_merged_test.go` in `packages/daemon/server` the proof, the reasons to stay and the worktree. `TestAReopenedPullRequestKeepsItsSession` in the same package and `TestAPullRequestOpenedWithGhAPIIsTheSessionsOwn` in `packages/daemon/session` cover which pull requests count.
+`session_recheck_test.go` in `packages/protocol` covers the pauses and the message, `recheck_test.go` in `packages/daemon/agents/session` the restart and what is left alone, and `session_merged_test.go` in `packages/daemon/server` the proof, the reasons to stay and the worktree. `TestAReopenedPullRequestKeepsItsSession` in the same package and `TestAPullRequestOpenedWithGhAPIIsTheSessionsOwn` in `packages/daemon/agents/session` cover which pull requests count.

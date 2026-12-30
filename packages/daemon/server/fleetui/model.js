@@ -102,7 +102,7 @@ export function recovery(reason, load, t) {
   return number(limit) > 0 ? t.clears(t[reason], reopenAt(limit) + "%") : "";
 }
 
-// blockedBy says why a host gets no work, with the numbers behind it. A host that reached a cap stays closed until it is clearly below it (reopenPercent, reopenShare and reopenDisk of packages/daemon/placement/gauge.go), so its reading may be fine again.
+// blockedBy says why a host gets no work, with the numbers behind it. A host that reached a cap stays closed until it is clearly below it (reopenPercent, reopenShare and reopenDisk of packages/daemon/fleet/placement/gauge.go), so its reading may be fine again.
 export function blockedBy(reason, l, t) {
   const caps = l?.caps ?? {};
   const share = (value, limit, name) => {
@@ -129,7 +129,7 @@ const isDown = n => n.state === "offline" || n.state === "failed";
 // A host that is about to restart, was turned off or tainted on purpose, or has no free slot for the moment takes no tasks, but nothing is wrong with it.
 const calmReasons = new Set(["off", "draining", "taint", "no_slot"]);
 
-// room says how many more sessions fit now and which limit is closest. A session limit alone promises slots that a busy machine does not have, so the share of the closest limit that is left counts for the sessions too. It is an estimate: nobody knows what the next session will need. A daemon that counts its slots itself (freeSlots of packages/daemon/placement/gauge.go) is taken at its word. One that does not has room for one at least.
+// room says how many more sessions fit now and which limit is closest. A session limit alone promises slots that a busy machine does not have, so the share of the closest limit that is left counts for the sessions too. It is an estimate: nobody knows what the next session will need. A daemon that counts its slots itself (freeSlots of packages/daemon/fleet/placement/gauge.go) is taken at its word. One that does not has room for one at least.
 export function room(l, t) {
   const caps = l?.caps ?? {}, max = caps.maxSessions, taken = running(l ?? {}) + (number(l?.queued) ?? 0), limits = [];
   const limit = (value, cap, text) => number(value) !== null && cap > 0 && limits.push({ share: value / cap, text });

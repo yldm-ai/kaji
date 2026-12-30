@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-On one host every session of `everyapi-codex` failed within a second with `prepare codex: read bundled Codex model metadata ...: exit status 1`. `/usr/local/bin/codex` there is an unrelated script that wants an `OPENAI_API_KEY`, and the real Codex CLI is in `~/.local/bin`, which [the daemon appends to its PATH](2026-12-26-the-daemon-completes-its-path.md). The [shim](../../../../packages/daemon/providers/everyapi.go) took the first program of that name. EveryAPI drops what the program prints, so the error named neither the program nor the cause, and the provider was shown as ready.
+On one host every session of `everyapi-codex` failed within a second with `prepare codex: read bundled Codex model metadata ...: exit status 1`. `/usr/local/bin/codex` there is an unrelated script that wants an `OPENAI_API_KEY`, and the real Codex CLI is in `~/.local/bin`, which [the daemon appends to its PATH](2026-12-26-the-daemon-completes-its-path.md). The [shim](../../../../packages/daemon/agents/providers/everyapi.go) took the first program of that name. EveryAPI drops what the program prints, so the error named neither the program nor the cause, and the provider was shown as ready.
 
 Whoever manages the work did not always learn the reason either: `session.state` with `failed` had none, `session.failed` had none when the control center found the failure out after a lost link, a host that is offline lost it in the digest, and the summary of the digest only counted failures.
 

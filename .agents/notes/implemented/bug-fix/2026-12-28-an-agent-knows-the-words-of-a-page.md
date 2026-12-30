@@ -23,4 +23,4 @@ A mark helps a model to tell who speaks. It is no barrier: permissions still dec
 
 ## Verification
 
-`TestAPageCannotEndItsMark` and `TestSummarizeAllCommandsAndParity` in `packages/daemon/browsertools`.
+`TestAPageCannotEndItsMark` and `TestSummarizeAllCommandsAndParity` in `packages/daemon/agents/browsertools`.

@@ -29,5 +29,5 @@ A user who changes computers, or wants a copy outside this one, had only copies 
 
 ## Verification
 
-- `packages/daemon/datafile`: moving to another computer with and without `--moved`, undo and undo again, what is in the file, and refused files (wrong password, cut off, newer, entries that do not belong in it).
+- `packages/daemon/system/datafile`: moving to another computer with and without `--moved`, undo and undo again, what is in the file, and refused files (wrong password, cut off, newer, entries that do not belong in it).
 - `TestCLIDaemonDataFile` runs the commands around real daemons.

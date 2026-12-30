@@ -23,7 +23,7 @@ Kaji carried code of its own for things NSGo could not do when that code was wri
 ## Consequences
 
 - Pressing Escape in a terminal whose program has ended goes to the app, as it does outside a terminal.
-- These stay until NSGo has more: the line of one point at the top of the control page (`Scroll.AnchorContent` follows its first view even while it rests at the top, nsgo#6858), the download of a daemon with its progress in `packages/daemon/backendrelease`, and the measured heights of a diff, which are tuned for long files.
+- These stay until NSGo has more: the line of one point at the top of the control page (`Scroll.AnchorContent` follows its first view even while it rests at the top, nsgo#6858), the download of a daemon with its progress in `packages/daemon/release/backendrelease`, and the measured heights of a diff, which are tuned for long files.
 
 ## Verification
 

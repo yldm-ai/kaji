@@ -17,9 +17,9 @@ import (
 	"github.com/google/go-github/v94/github"
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
-	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
-	"github.com/yldm-ai/kaji/packages/daemon/rolloutlog"
+	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/rolloutlog"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

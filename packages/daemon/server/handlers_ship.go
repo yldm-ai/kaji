@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/prompts"
-	"github.com/yldm-ai/kaji/packages/daemon/session"
-	"github.com/yldm-ai/kaji/packages/daemon/worktree"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/prompts"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

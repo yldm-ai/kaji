@@ -11,7 +11,7 @@ Dispatching work to Codex with "model 5.6" failed in two ways, both seen on 2026
 
 ## Decision
 
-`packages/daemon/providers/codex_models.go` chooses the model once the app server of the turn runs.
+`packages/daemon/agents/providers/codex_models.go` chooses the model once the app server of the turn runs.
 
 - A name that is not written like a full ID (`gpt-<version>-<variant>`) is looked up in `model/list` of that app server: first as an ID, also in the spelling of a label ("GPT 5.6 Sol"), then as a family, of which the first listed model runs.
 - When the service refuses the picked model before it did anything, the turn starts again in a new app server with the next model of the family, and a notice says so. `TurnResult.Model` names the model that answered. A compaction does the same, as it runs on the model of the session too.

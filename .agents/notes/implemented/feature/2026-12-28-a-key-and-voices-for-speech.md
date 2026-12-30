@@ -29,5 +29,5 @@ The speech service had fields for its addresses, but its key came only from an e
 
 ## Verification
 
-- `TestEnteredKey` and `TestVoices` in `packages/daemon/speech`, `TestSpeechKeyStaysOnTheHost` in `packages/daemon/server`, the scenario `TestKajiSpeechKeyAndVoices`.
+- `TestEnteredKey` and `TestVoices` in `packages/daemon/media/speech`, `TestSpeechKeyStaysOnTheHost` in `packages/daemon/server`, the scenario `TestKajiSpeechKeyAndVoices`.
 - Not tried: a real speech service.

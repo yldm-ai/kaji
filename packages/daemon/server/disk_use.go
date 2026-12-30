@@ -12,8 +12,8 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/yldm-ai/kaji/packages/daemon/resources"
-	"github.com/yldm-ai/kaji/packages/daemon/worktree"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/worktree"
+	"github.com/yldm-ai/kaji/packages/daemon/system/resources"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

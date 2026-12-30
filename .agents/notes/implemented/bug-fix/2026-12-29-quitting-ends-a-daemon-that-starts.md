@@ -31,4 +31,4 @@ A daemon is meant to stay in two cases only: the user turned on that sessions ke
 - `TestQuittingEndsADaemonThatStarts` in `apps/internal/state/local_start_test.go`, with the setting off and on; without the change the daemon still runs when the app has gone.
 - `TestQuittingGivesUpAReplacement` in `apps/internal/localdaemon/update_desktop_test.go`, alone and with the other product running.
 - `TestQuittingEndsADaemonThatIsLate` and `TestEndingALateDaemon` for a start that took too long.
-- `TestStartGivesUp` and `TestStartEndsALateDaemon` in `packages/daemon/control/control_test.go`, with a program that ignores the request to end.
+- `TestStartGivesUp` and `TestStartEndsALateDaemon` in `packages/daemon/system/control/control_test.go`, with a program that ignores the request to end.

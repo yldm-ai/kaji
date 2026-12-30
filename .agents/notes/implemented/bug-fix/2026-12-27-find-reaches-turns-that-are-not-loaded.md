@@ -26,4 +26,4 @@ A chat opens with its latest turns and reads older ones as the reader scrolls to
 
 ## Verification
 
-`history_pages_test.go` in `packages/daemon/session`, `timeline_find_test.go` in `apps/internal/state` and the scenario `TestKajiFindInOlderTurns`.
+`history_pages_test.go` in `packages/daemon/agents/session`, `timeline_find_test.go` in `apps/internal/state` and the scenario `TestKajiFindInOlderTurns`.

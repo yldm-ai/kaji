@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

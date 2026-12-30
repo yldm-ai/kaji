@@ -10,8 +10,8 @@ Two short LaunchAgents that ran the same loop for 8 seconds beside each other on
 
 ## Decision
 
-- **`ProcessType` is `Interactive`** in `RenderPlist` (`packages/daemon/service/service.go`), so launchd runs the daemon like a program that somebody started.
-- **Installed services get it too**: `RaisePriority` (`packages/daemon/service/priority.go`) adds the key to the definition when a daemon started by the service begins to serve. It changes only a definition that `RenderPlist` wrote for the daemon's own home, and leaves one that already names a type.
+- **`ProcessType` is `Interactive`** in `RenderPlist` (`packages/daemon/system/service/service.go`), so launchd runs the daemon like a program that somebody started.
+- **Installed services get it too**: `RaisePriority` (`packages/daemon/system/service/priority.go`) adds the key to the definition when a daemon started by the service begins to serve. It changes only a definition that `RenderPlist` wrote for the daemon's own home, and leaves one that already names a type.
 
 ## Alternatives considered
 
@@ -27,5 +27,5 @@ Two short LaunchAgents that ran the same loop for 8 seconds beside each other on
 
 ## Verification
 
-- `TestAnOlderDefinitionGetsTheProcessType` and `TestRaisePriorityLeavesTheServiceOfAnotherHome` in `packages/daemon/service/priority_test.go`; the golden definition in `testdata/daemon.plist`.
+- `TestAnOlderDefinitionGetsTheProcessType` and `TestRaisePriorityLeavesTheServiceOfAnotherHome` in `packages/daemon/system/service/priority_test.go`; the golden definition in `testdata/daemon.plist`.
 - `ps -o pri` of the two LaunchAgents and of their children, as described above.

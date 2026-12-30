@@ -22,4 +22,4 @@ A turn with a chosen level makes one more short request to the harness. A sessio
 
 ## Verification required
 
-`TestPiSaysWhatItDidNotTake` in `packages/daemon/providers` runs seven turns against a Pi that refuses, lowers and takes what is asked.
+`TestPiSaysWhatItDidNotTake` in `packages/daemon/agents/providers` runs seven turns against a Pi that refuses, lowers and takes what is asked.

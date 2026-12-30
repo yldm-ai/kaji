@@ -36,6 +36,6 @@ A bot answers in Telegram, Discord, Feishu, Lark and DingTalk. Whoever uses anot
 ## Verification required
 
 - `packages/daemon/plugins/chats_test.go` runs a plugin process: a file outside its directory, a symlink, a flood in one chat, a reload in the middle, and switching off and removing.
-- `packages/daemon/bots/chat_plugins_test.go` runs real sessions: a chat that nobody allowed, the same ID from another plugin, names and IDs that try to write instructions, a removed plugin that comes back under its ID, and floods.
+- `packages/daemon/automation/bots/chat_plugins_test.go` runs real sessions: a chat that nobody allowed, the same ID from another plugin, names and IDs that try to write instructions, a removed plugin that comes back under its ID, and floods.
 - `TestBotPluginConnector` does the same steps with the command line.
 - No plugin for a real service was tried.

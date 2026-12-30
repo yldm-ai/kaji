@@ -9,7 +9,7 @@ Many company proxies open encrypted connections and sign them again with a certi
 ## Decision
 
 - `proxy.ca_file` in config.yaml, and Settings > Daemon, name a PEM file on the host. It counts without a proxy as well, since some networks inspect connections without one.
-- `packages/daemon/proxyenv` puts the variables over the daemon's environment, like those of the proxy. `NODE_EXTRA_CA_CERTS` names the file itself, because Node adds it to its own certificates. OpenSSL, Go, curl, Python's requests and git take a file in place of the system's certificates, so `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE` and `GIT_SSL_CAINFO` name `trusted-certificates.pem` in the daemon's home, which holds the system's and the extra ones. Windows keeps no such file of its own; there `CODEX_CA_CERTIFICATE` is set for Codex, which adds it as well, and the other programs go on asking Windows.
+- `packages/daemon/internal/proxyenv` puts the variables over the daemon's environment, like those of the proxy. `NODE_EXTRA_CA_CERTS` names the file itself, because Node adds it to its own certificates. OpenSSL, Go, curl, Python's requests and git take a file in place of the system's certificates, so `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE` and `GIT_SSL_CAINFO` name `trusted-certificates.pem` in the daemon's home, which holds the system's and the extra ones. Windows keeps no such file of its own; there `CODEX_CA_CERTIFICATE` is set for Codex, which adds it as well, and the other programs go on asking Windows.
 - **Settings copies the certificates** into `own-certificates.pem` in the daemon's home and sets that path. Programs read the file whenever they start, and a file in a project could be changed by an agent that may write nothing outside of it. A path in config.yaml is used as it is, because whoever writes there can change everything.
 - Only certificates are copied from the file. A key next to them stays where it is.
 - A file without a certificate is refused when it is set. One that disappears later does not keep other settings from being saved.
@@ -30,5 +30,5 @@ Many company proxies open encrypted connections and sign them again with a certi
 
 ## Verification
 
-- `TestTrust` in `packages/daemon/proxyenv` covers the variables, the bundle, files that are refused and a server whose certificate only the file has. `TestOwnCertificates` in `packages/daemon/server` covers the setting, an older client and the copy, a chosen file that changes afterwards and one that is gone.
+- `TestTrust` in `packages/daemon/internal/proxyenv` covers the variables, the bundle, files that are refused and a server whose certificate only the file has. `TestOwnCertificates` in `packages/daemon/server` covers the setting, an older client and the copy, a chosen file that changes afterwards and one that is gone.
 - The scenario `TestKajiAcceptSettings` enters a file and sees the row name the restart.

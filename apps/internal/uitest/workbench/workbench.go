@@ -109,9 +109,10 @@ func Workbench(t *testing.T) {
 	app.Press("id:sidebar-options")
 	app.WaitFor("id:sidebar-show-filter", 3*time.Second)
 	for _, id := range []string{"sidebar-group-project", "sidebar-group-status", "sidebar-group-timeline", "sidebar-group-topic", "sidebar-fold-projects"} {
-		if app.Exists("id:" + id) {
-			t.Fatalf("the options repeat a control from the grouping strip: %s", id)
-		}
+		app.WaitFor("id:"+id, 3*time.Second)
+	}
+	if app.Exists("id:workbench-group-project") || app.Exists("id:sidebar-quick-fold") {
+		t.Fatal("the list repeats its menu controls")
 	}
 	app.Key("escape")
 	app.WaitForGone("id:sidebar-show-filter", 3*time.Second)
@@ -162,7 +163,7 @@ func Workbench(t *testing.T) {
 	app.Press("id:sidebar-filter-clear")
 	app.WaitFor(workspace, 3*time.Second)
 	for _, group := range []string{state.SidebarGroupStatus, state.SidebarGroupTimeline, state.SidebarGroupProject} {
-		app.Press("id:workbench-group-" + group)
+		fixture.SidebarOption(app, "sidebar-group-"+group)
 		fixture.WaitState(t, app, 3*time.Second, func() bool { return st.Shell.GroupingNow() == group })
 	}
 	app.WaitFor(workspace, 3*time.Second)

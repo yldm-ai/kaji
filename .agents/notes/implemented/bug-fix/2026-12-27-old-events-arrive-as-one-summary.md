@@ -35,4 +35,4 @@ What asks for somebody goes before the summary and the rest, see [questions pass
 
 ## Verification
 
-`follower_test.go` in `packages/daemon/eventhooks` restarts both sides, replaces the file, fails an output and has an outage of the receiver over a restart of the sender. `TestControlEventReachesTheReaderOnce` in `packages/daemon/server` sends an event from a daemon through the receiver to a reader within 5 seconds, and restarts both.
+`follower_test.go` in `packages/daemon/automation/eventhooks` restarts both sides, replaces the file, fails an output and has an outage of the receiver over a restart of the sender. `TestControlEventReachesTheReaderOnce` in `packages/daemon/server` sends an event from a daemon through the receiver to a reader within 5 seconds, and restarts both.

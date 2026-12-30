@@ -98,11 +98,23 @@ func interfaceSize(t *testing.T, studio bool) {
 
 	choose("3")
 	fixture.LeaveSettings(app)
-	// Kaji Studio's widest button has room beside its text, the four tabs of Kaji Desktop share the width of the list.
-	buttons, inset := []string{"workbench-group-" + state.SidebarGroupProject, "workbench-group-" + state.SidebarGroupStatus, "workbench-group-" + state.SidebarGroupTimeline, "workbench-group-" + state.SidebarGroupTopic}, core.Points(2)
-	if studio {
-		buttons, inset = []string{"sidebar-empty-demo"}, 6
+	// The largest text size still leaves room for the filter and actions.
+	if !studio {
+		app.WaitFor("id:sidebar-options", 3*time.Second)
+		app.Settle()
+		app.Screenshot(fixture.ShotName("interface-size/desktop-16-list"))
+		header := app.Find("id:sidebar-header").WindowFrame()
+		x := header.Origin.X
+		for _, id := range []string{"sidebar-overview-open", "sidebar-filter", "sidebar-options", "sidebar-new"} {
+			b := app.Find("id:" + id).WindowFrame()
+			if b.Origin.X < x-.5 || b.Size.Width < 20 || b.Origin.X+b.Size.Width > header.Origin.X+header.Size.Width+.5 {
+				t.Errorf("%s overlaps or falls out of the header at 16 points: %v in %v", id, b, header)
+			}
+			x = b.Origin.X + b.Size.Width
+		}
+		return
 	}
+	buttons, inset := []string{"sidebar-empty-demo"}, core.Points(6)
 	app.WaitFor("id:"+buttons[0], 3*time.Second)
 	app.Settle()
 	app.Screenshot(fixture.ShotName("interface-size/desktop-16-list"))

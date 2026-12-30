@@ -33,4 +33,4 @@ A node [starts with the tools and an EveryAPI token](2026-12-26-cloud-nodes-star
 
 ## Verification
 
-`bootstrap_test.go` and `deploy_keys_test.go` in `packages/daemon/cloud` cover the keys and their removal, the SSH wrapper, a node without a provider, what is not asked for, an exclusive node and work for a second repository. Nothing was run at a real cloud.
+`bootstrap_test.go` and `deploy_keys_test.go` in `packages/daemon/fleet/cloud` cover the keys and their removal, the SSH wrapper, a node without a provider, what is not asked for, an exclusive node and work for a second repository. Nothing was run at a real cloud.

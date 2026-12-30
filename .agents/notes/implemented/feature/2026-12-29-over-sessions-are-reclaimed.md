@@ -39,4 +39,4 @@ Related: [finished sessions leave the list](2026-12-26-finished-sessions-leave-t
 
 ## Verification
 
-`TestSessionOver` in `packages/protocol` covers which failed sessions are over, `TestEndLeftBehind` in `packages/daemon/resources` which programs end. `TestOverSessionsAreReclaimed` and `TestReclaimCanBeSwitchedOff` in `packages/daemon/server` run the pass over real worktrees with failed and done sessions, unsaved changes, a session at work beside them, and a workspace that is taken back.
+`TestSessionOver` in `packages/protocol` covers which failed sessions are over, `TestEndLeftBehind` in `packages/daemon/system/resources` which programs end. `TestOverSessionsAreReclaimed` and `TestReclaimCanBeSwitchedOff` in `packages/daemon/server` run the pass over real worktrees with failed and done sessions, unsaved changes, a session at work beside them, and a workspace that is taken back.

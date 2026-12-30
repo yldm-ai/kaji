@@ -30,4 +30,4 @@ Many hosted MCP servers give no key to paste and ask for an OAuth sign-in instea
 
 ## Verification
 
-- `packages/daemon/mcp/signintest` is a server with a sign-in for tests. `TestSignInToMcpServer` goes through refusal, sign-in, a session's calls, early expiry, the end of a sign-in, signing out and a changed address, and looks for the token in what clients and sessions get, and has a project turn the server off. `TestHangingSignInHoldsUpNoOtherServer` lets one service hang. `TestCLIManagesSharedMcpServers` covers the commands and `TestKajiSharedMcpServers` the settings page.
+- `packages/daemon/agents/mcp/signintest` is a server with a sign-in for tests. `TestSignInToMcpServer` goes through refusal, sign-in, a session's calls, early expiry, the end of a sign-in, signing out and a changed address, and looks for the token in what clients and sessions get, and has a project turn the server off. `TestHangingSignInHoldsUpNoOtherServer` lets one service hang. `TestCLIManagesSharedMcpServers` covers the commands and `TestKajiSharedMcpServers` the settings page.

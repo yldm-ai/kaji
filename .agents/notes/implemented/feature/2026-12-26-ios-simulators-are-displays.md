@@ -31,4 +31,4 @@ On a Mac with Xcode, every booted iOS simulator is one more device display, with
 
 ## Verification
 
-`packages/daemon/devices` tests the list, the gestures, the keys, idle stop and a process that dies against a fake Xcode, and `iossim` tests the format, the four orientations and the points. On an iPhone 18 Pro simulator with iOS 27 on a Mac reached only over SSH, a swipe opened Spotlight, typed text arrived, a scroll moved the list, turning gave a 2622x1206 picture and a held finger opened the home screen's edit mode. A 1206x2622 picture took about 35 ms.
+`packages/daemon/screen/devices` tests the list, the gestures, the keys, idle stop and a process that dies against a fake Xcode, and `iossim` tests the format, the four orientations and the points. On an iPhone 18 Pro simulator with iOS 27 on a Mac reached only over SSH, a swipe opened Spotlight, typed text arrived, a scroll moved the list, turning gave a 2622x1206 picture and a held finger opened the home screen's edit mode. A 1206x2622 picture took about 35 ms.

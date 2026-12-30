@@ -12,7 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo-remote/host"
 	"github.com/nsgo-dev/nsgo-remote/server"
 	"github.com/spf13/cobra"
-	"github.com/yldm-ai/kaji/packages/daemon/remotevideo"
+	"github.com/yldm-ai/kaji/packages/daemon/screen/remotevideo"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

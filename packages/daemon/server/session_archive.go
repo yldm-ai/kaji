@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/resources"
-	"github.com/yldm-ai/kaji/packages/daemon/session"
-	"github.com/yldm-ai/kaji/packages/daemon/workflows"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/workflows"
+	"github.com/yldm-ai/kaji/packages/daemon/system/resources"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

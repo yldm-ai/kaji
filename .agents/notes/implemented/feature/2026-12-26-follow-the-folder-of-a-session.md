@@ -27,4 +27,4 @@ A session is asked to do its work in a worktree of its own, or decides to. From 
 
 ## Verification
 
-`work_folder_test.go` in `packages/daemon/session` covers which calls count, the way back and a removed worktree. `session_folder_test.go` in `internal/state` covers when the notice shows. `TestKajiSessionFolder` runs it in the app against a daemon.
+`work_folder_test.go` in `packages/daemon/agents/session` covers which calls count, the way back and a removed worktree. `session_folder_test.go` in `internal/state` covers when the notice shows. `TestKajiSessionFolder` runs it in the app against a daemon.

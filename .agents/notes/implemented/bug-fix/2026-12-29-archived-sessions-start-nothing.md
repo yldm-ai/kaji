@@ -8,7 +8,7 @@ A prompt can wait in a session's queue for the end of a restart hold or for the 
 
 ## Decision
 
-`resumeHeld` (`packages/daemon/session/restart_hold.go`) and `resumeAutomation` (`packages/daemon/session/day_budget.go`) skip an archived session and leave in place what says that it waits: the row in `restart_held_sessions`, or the stop of kind `protocol.LimitDay`. The prompt stays in the queue.
+`resumeHeld` (`packages/daemon/agents/session/restart_hold.go`) and `resumeAutomation` (`packages/daemon/agents/session/day_budget.go`) skip an archived session and leave in place what says that it waits: the row in `restart_held_sessions`, or the stop of kind `protocol.LimitDay`. The prompt stays in the queue.
 
 What waits behind a running turn, a compaction or a rewind stays in the queue as well when that ends in an archived session. `liveSession.parked` says so (`queueParkedLocked`): archiving sets it, and the session is recorded in `restart_held_sessions` where its queue would have run. Whoever speaks to the archived session clears it (`arriveLocked`), and so does sending a queued message now, so a conversation that goes on in an archived session works as before, with everything in its queue. The next daemon does not know whether somebody spoke, so an archived session starts out parked there.
 
@@ -30,4 +30,4 @@ When `Manager.archive` or `Manager.Reload` brings a session back, `resumeUnarchi
 
 ## Verification
 
-`TestTheEndOfATurnStartsNothingInAnArchivedSession`, `TestAnArchivedSessionThatIsSpokenToRunsItsQueue`, `TestATurnThatOutlivesTheDaemonStartsNothingInAnArchivedSession`, `TestOtherEndsStartNothingInAnArchivedSession`, `TestRestartHoldStartsNothingInAnArchivedSession`, `TestReloadOfAnArchivedSessionStartsTheHeldPrompt`, `TestRestartHoldOutlivesAnUndoneArchive` and `TestTheNextDayLeavesArchivedSessionsAlone` in `packages/daemon/session`.
+`TestTheEndOfATurnStartsNothingInAnArchivedSession`, `TestAnArchivedSessionThatIsSpokenToRunsItsQueue`, `TestATurnThatOutlivesTheDaemonStartsNothingInAnArchivedSession`, `TestOtherEndsStartNothingInAnArchivedSession`, `TestRestartHoldStartsNothingInAnArchivedSession`, `TestReloadOfAnArchivedSessionStartsTheHeldPrompt`, `TestRestartHoldOutlivesAnUndoneArchive` and `TestTheNextDayLeavesArchivedSessionsAlone` in `packages/daemon/agents/session`.

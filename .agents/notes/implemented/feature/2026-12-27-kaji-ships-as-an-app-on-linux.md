@@ -28,4 +28,4 @@ A release had the desktop app for macOS only. NSGo builds the app for Linux as w
 
 ## Verification
 
-`carry-desktop_test.sh` carries from a release without Linux files, with them, with a missing one and with a wrong one. `TestRelease` in `packages/daemon/rollout` does it through `kaji rollout`. `finish-desktop_test.sh` runs the finished script as a Mac, a Linux desktop with and without Debian packages, and a server. The workflows run only for a release.
+`carry-desktop_test.sh` carries from a release without Linux files, with them, with a missing one and with a wrong one. `TestRelease` in `packages/daemon/release/rollout` does it through `kaji rollout`. `finish-desktop_test.sh` runs the finished script as a Mac, a Linux desktop with and without Debian packages, and a server. The workflows run only for a release.

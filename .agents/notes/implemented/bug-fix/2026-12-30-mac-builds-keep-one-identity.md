@@ -8,7 +8,7 @@ macOS asks before a program may reach the local network, and remembers the answe
 
 ## Decision
 
-The computer that builds signs `kaji-cli` for Macs with a key and a self-made certificate of its own, in `packages/daemon/devrelease/macsign.go`.
+The computer that builds signs `kaji-cli` for Macs with a key and a self-made certificate of its own, in `packages/daemon/release/devrelease/macsign.go`.
 
 - **The identity** is the designated requirement `identifier "dev.yldm.kaji.kaji-cli.local" and certificate leaf = H"…"`, as `codesign` writes it for such a certificate. Every build with the same key fulfills it, and nobody without the key can.
 - **The key** is `mac-signing.pem` in the Kaji home, with mode 0600, made at the first build. A file that cannot be read stops the build instead of being replaced, because a new key makes every Mac ask again.

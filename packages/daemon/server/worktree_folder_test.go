@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/githubauth/githubtest"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/githubauth/githubtest"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

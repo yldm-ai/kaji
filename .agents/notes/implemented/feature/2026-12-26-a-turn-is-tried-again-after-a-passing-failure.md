@@ -8,7 +8,7 @@ Agents repeat a failed model request for a minute or so and then give up. An ove
 
 ## Decision
 
-`runProviderTurn` in `packages/daemon/session/turn_retry.go` runs the provider's turn again after a passing failure: up to `turn_retries` times in a row (5 by default, 0 for off), after 15 s, 30 s, 1, 2 and then 4 minutes.
+`runProviderTurn` in `packages/daemon/agents/session/turn_retry.go` runs the provider's turn again after a passing failure: up to `turn_retries` times in a row (5 by default, 0 for off), after 15 s, 30 s, 1, 2 and then 4 minutes.
 
 - **The retry is part of the turn.** The session stays running, so its goal, queue, schedule, parent session, webhooks and attention need no rule of their own, Stop ends the wait like any turn, and older clients show a working session. The wait shows as the activity "waiting" and does not count as a stall. It does count toward a turn's time limit.
 - **What passes is an allow list** (`IsPassingError`): 408, 429, 500, 502 to 504 and 520 to 529, and texts of an overloaded service, a broken connection or a missing network. A status decides over the wording. A refused connection is not on the list, since that is a proxy that does not run or a wrong address.

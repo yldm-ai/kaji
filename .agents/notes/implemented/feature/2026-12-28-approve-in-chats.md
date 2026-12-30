@@ -29,5 +29,5 @@ When a session of a bot asked for approval, the chat only said that this waits i
 
 ## Verification
 
-- `packages/daemon/bots/chat_approvals_test.go` lets a real session ask through the local server that answers as Telegram: two requests one after another, the person who asked but may not decide, a wrong code, a code from another chat, a code used twice, a stopped turn, requests that only Kaji decides, a bot without the switch, and three questions.
+- `packages/daemon/automation/bots/chat_approvals_test.go` lets a real session ask through the local server that answers as Telegram: two requests one after another, the person who asked but may not decide, a wrong code, a code from another chat, a code used twice, a stopped turn, requests that only Kaji decides, a bot without the switch, and three questions.
 - No account of a chat service was used.

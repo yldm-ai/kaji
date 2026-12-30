@@ -27,4 +27,4 @@ The sessions a schedule starts had a provider, a model, a mode and a thinking le
 
 ## Verification
 
-`packages/daemon/schedule` tests a run from a profile, a deleted one and a session that exists, `TestCLIScheduleChecksWhatItRuns` the commands and `TestKajiAcceptAutomations` the form.
+`packages/daemon/automation/schedule` tests a run from a profile, a deleted one and a session that exists, `TestCLIScheduleChecksWhatItRuns` the commands and `TestKajiAcceptAutomations` the form.

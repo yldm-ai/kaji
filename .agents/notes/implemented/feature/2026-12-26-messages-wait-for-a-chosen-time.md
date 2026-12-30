@@ -31,4 +31,4 @@ Send's menu offers "Send later" with the times that Snooze offers and a custom o
 
 ## Verification
 
-`packages/daemon/session` tests sending at the chosen time, now, after a restart and after unarchiving, and the reason kept when a message cannot be sent. `TestCLISessionLater` covers the command, and `TestKajiSendLater` the menu, the custom time, the tray, editing, withdrawing with a way back and sending now. `TestPhoneSendsAMessageLater` does the same on a phone.
+`packages/daemon/agents/session` tests sending at the chosen time, now, after a restart and after unarchiving, and the reason kept when a message cannot be sent. `TestCLISessionLater` covers the command, and `TestKajiSendLater` the menu, the custom time, the tray, editing, withdrawing with a way back and sending now. `TestPhoneSendsAMessageLater` does the same on a phone.

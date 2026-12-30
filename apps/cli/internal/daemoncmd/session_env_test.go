@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/yldm-ai/kaji/packages/daemon/session"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
 )
 
 func TestDaemonLeavesTheSessionItWasStartedFrom(t *testing.T) {

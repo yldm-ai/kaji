@@ -5,7 +5,7 @@ package state
 import (
 	"testing"
 
-	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
 )
 
 func TestRestoreIgnoresSupersededDaemons(t *testing.T) {

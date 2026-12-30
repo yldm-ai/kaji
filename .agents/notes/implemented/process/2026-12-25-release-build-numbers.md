@@ -12,7 +12,7 @@ This order is what the releases of Kaji and of three other repositories show. It
 
 `.github/scripts/next-version.sh` gives the first release of a MAJOR.MINOR.PATCH the BUILD 100, and goes on to 100 from a lower one. From 100 to 999 the order as text is the order by number.
 
-Tags keep their four numbers. Every published daemon and command reads the newest release from its tag and accepts only four numbers without leading zeros (`Version` in `packages/daemon/backendrelease/manifest.go`), so 100 is an ordinary BUILD to it.
+Tags keep their four numbers. Every published daemon and command reads the newest release from its tag and accepts only four numbers without leading zeros (`Version` in `packages/daemon/release/backendrelease/manifest.go`), so 100 is an ordinary BUILD to it.
 
 The title of a release adds the UTC day it was published, as in "v0.2.0.101 · 2026-12-25". Nothing reads the title; the version is only in the tag.
 

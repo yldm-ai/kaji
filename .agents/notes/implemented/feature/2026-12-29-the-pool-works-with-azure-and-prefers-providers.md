@@ -37,4 +37,4 @@ A node could be created at Azure by hand, but the pool could not use it: it did 
 
 ## Verification
 
-`TestCloudPoolPrefer` and `TestCloudBilledDiskGB` in `packages/protocol`, and `TestPoolPrefersProviders`, `TestStoppedAzureNodeKeepsItsAddress` and `TestAzureStopsAndStarts` in `packages/daemon/cloud`, run against fakes. The default prices were compared with Azure's public price list on 2026-12-29, and the names in the role with its documentation. **Nothing was run in an Azure subscription**: there were no credentials. The first use has to confirm the role, the template, a stop with a start, and the removal of the group.
+`TestCloudPoolPrefer` and `TestCloudBilledDiskGB` in `packages/protocol`, and `TestPoolPrefersProviders`, `TestStoppedAzureNodeKeepsItsAddress` and `TestAzureStopsAndStarts` in `packages/daemon/fleet/cloud`, run against fakes. The default prices were compared with Azure's public price list on 2026-12-29, and the names in the role with its documentation. **Nothing was run in an Azure subscription**: there were no credentials. The first use has to confirm the role, the template, a stop with a start, and the removal of the group.

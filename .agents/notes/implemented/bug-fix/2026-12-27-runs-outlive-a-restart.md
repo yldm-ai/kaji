@@ -12,7 +12,7 @@ A session goes on by itself in two cases: it stopped at a usage limit and contin
 
 ## Decision
 
-**`Manager.GoesOn` and `Manager.WaitForWork` say what the end of the work is** (`packages/daemon/session/goes_on.go`). They look through the wait for a reset and the gap of a restart. Schedules and both kinds of workflow use them at the start of the daemon and while they wait. `StopWork` ends a turn or the wait for a reset, so a run that reaches its time limit leaves nothing behind that starts later.
+**`Manager.GoesOn` and `Manager.WaitForWork` say what the end of the work is** (`packages/daemon/agents/session/goes_on.go`). They look through the wait for a reset and the gap of a restart. Schedules and both kinds of workflow use them at the start of the daemon and while they wait. `StopWork` ends a turn or the wait for a reset, so a run that reaches its time limit leaves nothing behind that starts later.
 
 **A turn that a closing daemon cuts is left as it is** (`leaveCutTurn`). The session stays at work in the database, as it does when its agent runs in a worker process of its own. The next daemon ends the turn and starts the next one. Nobody hears of an end in between. A turn that somebody stops while the daemon closes is over, and is not continued.
 

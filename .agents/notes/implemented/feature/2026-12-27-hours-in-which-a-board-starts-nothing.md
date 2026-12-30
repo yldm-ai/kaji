@@ -30,4 +30,4 @@ A board has pause hours (`BoardAutoRun.Pause`), written as `14-18, 22:30-6` and 
 
 ## Verification
 
-`packages/protocol` tests what is read and when a pause ends, `packages/daemon/boards` that nothing starts within the hours, that a card started by hand does, that clients are told and that older requests keep the hours, `TestBoardEditCLI` the command and `TestKajiAcceptFleetHome` the field and the header.
+`packages/protocol` tests what is read and when a pause ends, `packages/daemon/automation/boards` that nothing starts within the hours, that a card started by hand does, that clients are told and that older requests keep the hours, `TestBoardEditCLI` the command and `TestKajiAcceptFleetHome` the field and the header.

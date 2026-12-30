@@ -19,7 +19,7 @@ A shared MCP server had to be typed in: its command with the right version, or i
 
 ## Alternatives considered
 
-- **The Go types of the registry** (`github.com/modelcontextprotocol/registry`): the module is the whole registry service, 29 MB, and its requirements would raise the versions of modules the daemon shares. The few fields Kaji reads are declared in `packages/daemon/mcpdirectory`. The official Go SDK for MCP has no client for the registry.
+- **The Go types of the registry** (`github.com/modelcontextprotocol/registry`): the module is the whole registry service, 29 MB, and its requirements would raise the versions of modules the daemon shares. The few fields Kaji reads are declared in `packages/daemon/agents/mcpdirectory`. The official Go SDK for MCP has no client for the registry.
 - **The app asks the registry itself**: then the host's proxy would not count, and an app in a browser may not ask it at all.
 - **A list of servers chosen by Kaji**: it would age, and Kaji would vouch for them.
 - **Adding a server with one press**: the command of a stranger would run before anybody read it.
@@ -33,6 +33,6 @@ A shared MCP server had to be typed in: its command with the right version, or i
 
 ## Verification
 
-- `packages/daemon/mcpdirectory` against a local registry: what a search sends, an answer that hangs, is huge or redirects, the options of each kind of entry, and a list of entries that must have none.
+- `packages/daemon/agents/mcpdirectory` against a local registry: what a search sends, an answer that hangs, is huge or redirects, the options of each kind of entry, and a list of entries that must have none.
 - `TestDirectoryServerGetsItsValues` and `TestValuesDoNotAddUpToASecret` in `apps/internal/state` go from an option through the form's text to the config.
 - `TestKajiMcpDirectory` searches in Settings, leaves the form incomplete, then completes it and sees the server work with a key from the secret store.

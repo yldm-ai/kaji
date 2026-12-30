@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
-	"github.com/yldm-ai/kaji/packages/daemon/kiln"
+	"github.com/yldm-ai/kaji/packages/daemon/media/kiln"
 )
 
 // LinkStage shows the daemon of h the renderer of films, when this app comes with one, as Kaji Studio does. The daemon can be another client's, or a release it updated itself to, and neither has one beside it.
