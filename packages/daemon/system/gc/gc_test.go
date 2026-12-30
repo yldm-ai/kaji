@@ -150,6 +150,42 @@ func TestPruneCacheForceCutsRecentEntriesWhileBuilding(t *testing.T) {
 	}
 }
 
+// A low disk once took the standard library from a release that was compiling, though the cache was far below its limit.
+func TestPruneCacheForceKeepsWhatABuildUsesWithinTheLimit(t *testing.T) {
+	now := time.Now()
+	const block = 4096
+	for _, c := range []struct {
+		name     string
+		limit    int64
+		building func() bool
+		goes     int
+		short    int64
+	}{
+		{"within the limit", 10 * block, func() bool { return true }, 1, 3 * block},
+		{"over the limit", 2 * block, func() bool { return true }, 2, 2 * block},
+		{"nothing builds", 10 * block, func() bool { return false }, 3, block},
+	} {
+		dir := t.TempDir()
+		var entries []string
+		for i, minutes := range []int{180, 60, 30, 0} {
+			entries = append(entries, write(t, entry(dir, i, "-d"), block, now.Add(-time.Duration(minutes)*time.Minute)))
+		}
+		plan, err := PruneCacheForce(context.Background(), dir, c.limit, 4*block, now, c.building, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := PruneCacheForce(context.Background(), dir, c.limit, 4*block, now, c.building, false)
+		if err != nil || res != plan || res.Files != c.goes || res.Short != c.short {
+			t.Errorf("%s: %+v, %v; the dry run said %+v", c.name, res, err, plan)
+		}
+		for i, path := range entries {
+			if gone(path) != (i < c.goes) {
+				t.Errorf("%s: entry %d gone = %v", c.name, i, gone(path))
+			}
+		}
+	}
+}
+
 func cacheSize(t *testing.T, dir string) int64 {
 	t.Helper()
 	res, err := PruneCache(context.Background(), dir, 1<<60, 0, time.Now(), nil, true)
