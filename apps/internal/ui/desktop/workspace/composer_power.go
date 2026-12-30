@@ -8,11 +8,11 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // Composer power tools (T3 Code): Send's ▾ with the stash, the floating Quote button over a selected response, and the chips of quoted responses and files, review comments and session references.

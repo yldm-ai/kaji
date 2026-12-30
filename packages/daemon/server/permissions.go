@@ -541,6 +541,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgCloudQuoteReq:                   reqDaemonManage,
 	protocol.MsgCloudApproveReq:                 reqDaemonManage,
 	protocol.MsgCloudDestroyReq:                 reqDaemonManage,
+	protocol.MsgCloudSalvageReq:                 reqDaemonManage,
 	protocol.MsgNodeCredentialsListReq:          reqDaemonRead,
 	protocol.MsgNodeCredentialsPrepareReq:       reqDaemonManage,
 	protocol.MsgNodeCredentialsInstallReq:       reqDaemonManage,

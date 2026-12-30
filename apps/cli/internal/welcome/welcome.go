@@ -4,12 +4,15 @@
 package welcome
 
 import (
+	"bytes"
 	"fmt"
 	"image/color"
 	"io"
 	"net"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
@@ -76,6 +79,22 @@ func colored(c color.Color, s string) span { return span{text: s, color: c} }
 const welcomeSpaces = "                                                                "
 
 func padRightLabel(label string) string {
+	switch label {
+	case "":
+		return "           "
+	case "Daemon":
+		return "Daemon     "
+	case "Start it":
+		return "Start it   "
+	case "At login":
+		return "At login   "
+	case "Check it":
+		return "Check it   "
+	case "Hosts":
+		return "Hosts      "
+	case "Providers":
+		return "Providers  "
+	}
 	if len(label) >= labelWidth {
 		return label
 	}
@@ -90,84 +109,216 @@ func labeled(label string, value ...span) []span {
 	return out
 }
 
-func render(w io.Writer, st Status, t terminal) {
-	paint := func(spans []span) string {
-		est := 0
-		for _, s := range spans {
-			est += len(s.text) + 16
-		}
-		var line strings.Builder
-		line.Grow(est)
-		for _, s := range spans {
-			if !s.bold && s.color == nil {
-				line.WriteString(s.text)
-				continue
-			}
-			style := ansi.Style{}
-			if s.bold {
-				style = style.Bold()
-			}
-			if s.color != nil {
-				style = style.ForegroundColor(t.colors.convert(s.color))
-			}
-			line.WriteString(t.colors.apply(style, s.text))
-		}
-		return line.String()
-	}
-	type outLine struct {
-		text    string
-		preFits bool
-	}
-	lines := make([]outLine, 0, 24)
-	if t.rich {
-		lines = append(lines, outLine{})
-	}
-	hdr, hdrBannerCount := header(st, t, paint)
-	for i, line := range hdr {
-		lines = append(lines, outLine{text: margin + line, preFits: i < hdrBannerCount})
-	}
-	lines = append(lines, outLine{})
-	choices := commandLines(commands(st.Providers), t)
-	// The lines around the status, with the space between the parts and the prompt that follows.
-	for _, line := range status(st, t, t.height-len(lines)-len(choices)-3) {
-		lines = append(lines, outLine{text: margin + paint(line)})
-	}
-	lines = append(lines, outLine{})
-	for _, line := range choices {
-		lines = append(lines, outLine{text: margin + paint(line)})
-	}
-	if t.rich {
-		lines = append(lines, outLine{})
-	}
-	var out strings.Builder
-	est := 0
-	for _, line := range lines {
-		est += len(line.text) + 1
-	}
-	out.Grow(est)
-	for _, line := range lines {
-		s := line.text
-		if t.rich && !line.preFits {
-			// A line that wraps would tear the banner apart.
-			s = ansi.Truncate(s, t.width, "…")
-		}
-		out.WriteString(strings.TrimRight(s, " "))
-		out.WriteByte('\n')
-	}
-	_, _ = io.WriteString(w, out.String())
+// spanWrap holds pre-rendered ANSI prefix/suffix extracted from ansi.Style.Styled for one palette+style.
+type spanWrap struct {
+	pre string
+	suf string
 }
 
-// header has the banner, where there is room for it, and the version, along with how many leading lines are banner rows already sized to fit.
-func header(st Status, t terminal, paint func([]span) string) ([]string, int) {
-	if t.rich && t.height >= bannerHeight {
-		if banner := bannerLines(t.width-2*len(margin), t.colors); banner != nil {
-			out := make([]string, len(banner)+1)
-			copy(out, banner)
-			out[len(banner)] = paint([]span{plain(tagline), note("  " + st.Version)})
-			return out, len(banner)
+type paletteStyleCache struct {
+	once      sync.Once
+	bold      spanWrap
+	muted     spanWrap
+	azureBold spanWrap
+	green     spanWrap
+	amber     spanWrap
+}
+
+var welcomeStyleCache [4]paletteStyleCache
+
+func buildSpanWrap(p palette, c color.Color, bold bool) spanWrap {
+	if p == noColor {
+		return spanWrap{}
+	}
+	style := ansi.Style{}
+	if bold {
+		style = style.Bold()
+	}
+	if c != nil {
+		style = style.ForegroundColor(p.convert(c))
+	}
+	const sentinel = "\x00"
+	rendered := p.apply(style, sentinel)
+	if pre, suf, ok := strings.Cut(rendered, sentinel); ok {
+		return spanWrap{pre: pre, suf: suf}
+	}
+	return spanWrap{}
+}
+
+func getPaletteStyles(p palette) *paletteStyleCache {
+	if p < 0 || int(p) >= len(welcomeStyleCache) {
+		return nil
+	}
+	c := &welcomeStyleCache[p]
+	c.once.Do(func() {
+		c.bold = buildSpanWrap(p, nil, true)
+		c.muted = buildSpanWrap(p, muted, false)
+		c.azureBold = buildSpanWrap(p, azure, true)
+		c.green = buildSpanWrap(p, green, false)
+		c.amber = buildSpanWrap(p, amber, false)
+	})
+	return c
+}
+
+func writeStyledSpan(b *bytes.Buffer, p palette, ps *paletteStyleCache, s span) {
+	if s.text == "" {
+		return
+	}
+	if (!s.bold && s.color == nil) || p == noColor {
+		b.WriteString(s.text)
+		return
+	}
+	if ps != nil {
+		var w spanWrap
+		switch {
+		case s.bold && s.color == nil:
+			w = ps.bold
+		case !s.bold && s.color == muted:
+			w = ps.muted
+		case s.bold && s.color == azure:
+			w = ps.azureBold
+		case !s.bold && s.color == green:
+			w = ps.green
+		case !s.bold && s.color == amber:
+			w = ps.amber
+		default:
+			w = buildSpanWrap(p, s.color, s.bold)
+		}
+		b.WriteString(w.pre)
+		b.WriteString(s.text)
+		b.WriteString(w.suf)
+		return
+	}
+	style := ansi.Style{}
+	if s.bold {
+		style = style.Bold()
+	}
+	if s.color != nil {
+		style = style.ForegroundColor(p.convert(s.color))
+	}
+	b.WriteString(p.apply(style, s.text))
+}
+
+func spanColumns(s string) int {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] >= 0x7f {
+			return ansi.StringWidth(s)
 		}
 	}
-	return []string{paint([]span{{text: "Kaji", bold: true}, note(" " + st.Version)}), paint([]span{note(tagline)})}, 0
+	return len(s)
+}
+
+func writeTrimmedLine(out *bytes.Buffer, s string) {
+	end := len(s)
+	for end > 0 && s[end-1] == ' ' {
+		end--
+	}
+	out.WriteString(s[:end])
+	out.WriteByte('\n')
+}
+
+func writeTrimmedBytes(out *bytes.Buffer, b []byte) {
+	end := len(b)
+	for end > 0 && b[end-1] == ' ' {
+		end--
+	}
+	out.Write(b[:end])
+	out.WriteByte('\n')
+}
+
+type welcomeRenderBufs struct {
+	out  bytes.Buffer
+	line bytes.Buffer
+}
+
+var welcomeOutBufPool = sync.Pool{
+	New: func() any {
+		b := &welcomeRenderBufs{}
+		b.out.Grow(4096)
+		b.line.Grow(256)
+		return b
+	},
+}
+
+func render(w io.Writer, st Status, t terminal) {
+	ps := getPaletteStyles(t.colors)
+	paintInto := func(dst *bytes.Buffer, spans []span) int {
+		dst.Reset()
+		dst.WriteString(margin)
+		vis := len(margin)
+		for _, s := range spans {
+			if s.text == "" {
+				continue
+			}
+			vis += spanColumns(s.text)
+			writeStyledSpan(dst, t.colors, ps, s)
+		}
+		return vis
+	}
+
+	var banner []string
+	if t.rich && t.height >= bannerHeight {
+		banner = bannerLines(t.width-2*len(margin), t.colors)
+	}
+	headerLines := 2
+	if banner != nil {
+		headerLines = len(banner) + 1
+	}
+	leading := 0
+	if t.rich {
+		leading = 1
+	}
+	choices := commandLines(commands(st.Providers), t)
+	// The lines around the status, with the space between the parts and the prompt that follows.
+	statusLines := status(st, t, t.height-(leading+headerLines+1)-len(choices)-3)
+
+	bufs := welcomeOutBufPool.Get().(*welcomeRenderBufs)
+	out := &bufs.out
+	lineBuf := &bufs.line
+	out.Reset()
+	defer func() {
+		if out.Cap() <= 64*1024 && lineBuf.Cap() <= 8*1024 {
+			out.Reset()
+			lineBuf.Reset()
+			welcomeOutBufPool.Put(bufs)
+		}
+	}()
+
+	emitSpans := func(spans []span) {
+		vis := paintInto(lineBuf, spans)
+		if t.rich && vis > t.width {
+			// A line that wraps would tear the banner apart.
+			writeTrimmedLine(out, ansi.Truncate(lineBuf.String(), t.width, "…"))
+			return
+		}
+		writeTrimmedBytes(out, lineBuf.Bytes())
+	}
+
+	if t.rich {
+		out.WriteByte('\n')
+	}
+	if banner != nil {
+		for _, bLine := range banner {
+			out.WriteString(margin)
+			writeTrimmedLine(out, bLine)
+		}
+		emitSpans([]span{plain(tagline), note("  " + st.Version)})
+	} else {
+		emitSpans([]span{{text: "Kaji", bold: true}, note(" " + st.Version)})
+		emitSpans([]span{note(tagline)})
+	}
+	out.WriteByte('\n')
+	for _, line := range statusLines {
+		emitSpans(line)
+	}
+	out.WriteByte('\n')
+	for _, line := range choices {
+		emitSpans(line)
+	}
+	if t.rich {
+		out.WriteByte('\n')
+	}
+	_, _ = w.Write(out.Bytes())
 }
 
 func welcomePadSpaces(n int) string {
@@ -192,7 +343,7 @@ func commandLines(commands [][2]string, t terminal) [][]span {
 			lines = append(lines, []span{command(c[0])}, []span{note(margin + c[1])})
 			continue
 		}
-		lines = append(lines, []span{command(c[0]), plain(welcomePadSpaces(width-len(c[0])+3) + c[1])})
+		lines = append(lines, []span{command(c[0]), plain(welcomePadSpaces(width - len(c[0]) + 3)), plain(c[1])})
 	}
 	return lines
 }
@@ -250,44 +401,107 @@ func where(st Status) string {
 	return "at " + address
 }
 
+func formatRunningCol(n int) string {
+	var buf [32]byte
+	digits := strconv.AppendInt(buf[:0], int64(n), 10)
+	var out [32]byte
+	p := 0
+	for pad := 3 - len(digits); pad > 0; pad-- {
+		out[p] = ' '
+		p++
+	}
+	p += copy(out[p:], digits)
+	p += copy(out[p:], " running")
+	return string(out[:p])
+}
+
+func formatCPUPercent(pct float64) string {
+	rounded := int(pct + 0.5)
+	if pct < 0 {
+		rounded = int(pct - 0.5)
+	}
+	var buf [16]byte
+	digits := strconv.AppendInt(buf[:0], int64(rounded), 10)
+	var out [16]byte
+	p := 0
+	for pad := 3 - len(digits); pad > 0; pad-- {
+		out[p] = ' '
+		p++
+	}
+	p += copy(out[p:], digits)
+	out[p] = '%'
+	return string(out[:p+1])
+}
+
 func hostLines(st Status, t terminal, room int) [][]span {
 	h := st.Hosts
 	if h == nil {
 		return [][]span{labeled("Hosts", plain("no answer yet"), note("  kaji cluster load asks again"))}
 	}
-	online := fmt.Sprintf("%d online", h.Online)
+	var hdrBuf [96]byte
+	hb := hdrBuf[:0]
+	hb = strconv.AppendInt(hb, int64(h.Online), 10)
 	if h.Online != h.Total {
-		online = fmt.Sprintf("%d of %d online", h.Online, h.Total)
+		hb = append(hb, " of "...)
+		hb = strconv.AppendInt(hb, int64(h.Total), 10)
 	}
-	sessions := fmt.Sprintf(", %d sessions running", h.Running)
+	hb = append(hb, " online, "...)
+	hb = strconv.AppendInt(hb, int64(h.Running), 10)
 	if h.Running == 1 {
-		sessions = ", 1 session running"
+		hb = append(hb, " session running"...)
+	} else {
+		hb = append(hb, " sessions running"...)
 	}
-	lines := [][]span{labeled("Hosts", plain(online+sessions))}
+	firstLine := make([]span, 0, 3)
+	firstLine = append(firstLine, note(padRightLabel("Hosts")), plain(string(hb)))
 	if h.Next == "" {
-		lines[0] = append(lines[0], colored(amber, ", none has room"))
+		firstLine = append(firstLine, colored(amber, ", none has room"))
 	}
 	list := h.List
 	if t.rich && (t.width < tableWidth || len(list) > room-1) {
-		return append(lines, hostFlow(list, t, max(1, room-1))...)
+		flow := hostFlow(list, t, max(1, room-1))
+		lines := make([][]span, 1+len(flow))
+		lines[0] = firstLine
+		copy(lines[1:], flow)
+		return lines
+	}
+	var nameStack [16]string
+	var widthStack [16]int
+	var hostNames []string
+	var hostWidths []int
+	if len(list) <= len(nameStack) {
+		hostNames = nameStack[:len(list)]
+		hostWidths = widthStack[:len(list)]
+	} else {
+		hostNames = make([]string, len(list))
+		hostWidths = make([]int, len(list))
 	}
 	names := 0
-	for _, host := range list {
-		names = max(names, ansi.StringWidth(hostName(host)))
-	}
-	for _, host := range list {
+	for i, host := range list {
 		name := hostName(host)
-		line := labeled("", plain(name+welcomePadSpaces(names-ansi.StringWidth(name)+2)))
+		w := spanColumns(name)
+		hostNames[i] = name
+		hostWidths[i] = w
+		if w > names {
+			names = w
+		}
+	}
+	lines := make([][]span, 1, 1+len(list))
+	lines[0] = firstLine
+	for i, host := range list {
+		name := hostNames[i]
+		line := make([]span, 0, 10)
+		line = append(line, note(padRightLabel("")), plain(name), plain(welcomePadSpaces(names-hostWidths[i]+2)))
 		if host.Online {
-			line = append(line, cpu(host, t)...)
-			line = append(line, plain(fmt.Sprintf("%3d running", host.Running)))
+			line = appendCPU(line, host, t)
+			line = append(line, plain(formatRunningCol(host.Running)))
 		}
 		if words, c := hostNote(host, st.Remote); words != "" {
-			gap := "  "
-			if !host.Online {
-				gap = ""
+			if host.Online {
+				line = append(line, colored(c, "  "+words))
+			} else {
+				line = append(line, colored(c, words))
 			}
-			line = append(line, colored(c, gap+words))
 		}
 		lines = append(lines, line)
 	}
@@ -333,69 +547,100 @@ func hostFlow(list []Host, t terminal, room int) [][]span {
 	return lines
 }
 
-func hostName(h Host) string { return ansi.Truncate(clean(h.Name), 18, "...") }
+func hostName(h Host) string {
+	s := clean(h.Name)
+	if len(s) <= 18 && spanColumns(s) <= 18 {
+		return s
+	}
+	return ansi.Truncate(s, 18, "...")
+}
 
 var (
 	meterFilled = [meterWidth + 1]string{"", "━", "━━", "━━━", "━━━━", "━━━━━", "━━━━━━"}
 	meterEmpty  = [meterWidth + 1]string{" ", "─ ", "── ", "─── ", "──── ", "───── ", "────── "}
 )
 
-// cpu is always equally wide, so that what follows it stays in its column.
-func cpu(h Host, t terminal) []span {
-	spans := make([]span, 0, 4)
-	spans = append(spans, note("CPU "))
+// appendCPU appends the fixed-width CPU column spans to dst.
+func appendCPU(dst []span, h Host, t terminal) []span {
+	dst = append(dst, note("CPU "))
 	percent, c := "   -", color.Color(green)
 	filled := 0
 	if h.CPU != nil {
-		percent = fmt.Sprintf("%3.0f%%", *h.CPU)
+		percent = formatCPUPercent(*h.CPU)
 		filled = min(meterWidth, max(0, int(*h.CPU*meterWidth/100+0.5)))
 		if *h.CPU >= 80 {
 			c = amber
 		}
 	}
 	if t.rich {
-		spans = append(spans, colored(c, meterFilled[filled]), note(meterEmpty[meterWidth-filled]))
+		dst = append(dst, colored(c, meterFilled[filled]), note(meterEmpty[meterWidth-filled]))
 	}
-	return append(spans, plain(percent))
+	return append(dst, plain(percent))
 }
 
 // hostNote says what is special about a host.
 func hostNote(h Host, remote bool) (string, color.Color) {
-	var words []string
 	c := color.Color(muted)
+	var reason string
 	switch h.Reason {
 	case "":
 	case protocol.PlacementOffline:
-		words = append(words, "offline")
+		reason = "offline"
 	case protocol.PlacementNoAnswer:
-		words = append(words, "no answer")
+		reason = "no answer"
 	case protocol.PlacementOutdated:
-		words = append(words, "needs an update")
+		reason = "needs an update"
 	case protocol.PlacementSessions:
-		words = append(words, "sessions full")
+		reason = "sessions full"
 	case protocol.PlacementCPU:
-		words = append(words, "CPU full")
+		reason = "CPU full"
 	case protocol.PlacementMemory:
-		words = append(words, "memory full")
+		reason = "memory full"
 	case protocol.PlacementDisk:
-		words = append(words, "disk full")
+		reason = "disk full"
 	case protocol.PlacementNoSlot:
-		words = append(words, "no free slot")
+		reason = "no free slot"
 	case protocol.PlacementDraining:
-		words = append(words, "restarting")
+		reason = "restarting"
 	default:
-		words = append(words, "takes no work")
+		reason = "takes no work"
 	}
 	if h.Reason != "" {
 		c = amber
 	}
+	var w1, w2, w3 string
+	n := 0
+	add := func(w string) {
+		switch n {
+		case 0:
+			w1 = w
+		case 1:
+			w2 = w
+		case 2:
+			w3 = w
+		}
+		n++
+	}
+	if reason != "" {
+		add(reason)
+	}
 	if h.Next {
-		words, c = append(words, "next in line"), green
+		add("next in line")
+		c = green
 	}
 	if h.Own && !remote {
-		words = append(words, "this computer")
+		add("this computer")
 	}
-	return strings.Join(words, ", "), c
+	switch n {
+	case 0:
+		return "", c
+	case 1:
+		return w1, c
+	case 2:
+		return w1 + ", " + w2, c
+	default:
+		return w1 + ", " + w2 + ", " + w3, c
+	}
 }
 
 func providerLines(p *Providers, t terminal) [][]span {
@@ -406,11 +651,11 @@ func providerLines(p *Providers, t terminal) [][]span {
 	if len(p.Ready) == 0 {
 		lines = append(lines, labeled("Providers", colored(amber, "none ready"), note(" to work, see "), command("kaji provider ls")))
 	} else {
-		count := fmt.Sprintf("%d ready", len(p.Ready))
+		count := strconv.Itoa(len(p.Ready)) + " ready"
 		lines = append(lines, labeled("Providers", plain(count), note("  "+fit(p.Ready, t, len(count)+2))))
 	}
 	if len(p.Failing) > 0 {
-		count := fmt.Sprintf("%d failing", len(p.Failing))
+		count := strconv.Itoa(len(p.Failing)) + " failing"
 		const help = "kaji provider ls"
 		lines = append(lines, labeled("", colored(amber, count), note("  "+fit(p.Failing, t, len(count)+len(help)+4)+"  "), command(help)))
 	}
@@ -419,23 +664,41 @@ func providerLines(p *Providers, t terminal) [][]span {
 
 // fit joins as many names as have room beside the taken columns and counts the rest.
 func fit(names []string, t terminal, taken int) string {
-	room := t.width - len(margin) - labelWidth - taken
-	line := ""
-	for i, name := range names {
-		next := clean(name)
-		if i > 0 {
-			next = line + ", " + next
-		}
-		rest := ""
-		if n := len(names) - i - 1; n > 0 {
-			rest = fmt.Sprintf(" +%d", n)
-		}
-		if t.rich && i > 0 && ansi.StringWidth(next+rest) > room {
-			return fmt.Sprintf("%s +%d", line, len(names)-i)
-		}
-		line = next
+	if len(names) == 0 {
+		return ""
 	}
-	return line
+	room := t.width - len(margin) - labelWidth - taken
+	var b strings.Builder
+	est := len(names) * 12
+	b.Grow(est)
+	used := 0
+	for i, name := range names {
+		c := clean(name)
+		cw := spanColumns(c)
+		sep := 0
+		if i > 0 {
+			sep = 2
+		}
+		restWidth := 0
+		if rem := len(names) - i - 1; rem > 0 {
+			// " +" + decimal digits
+			restWidth = 2 + 1
+			for x := rem; x >= 10; x /= 10 {
+				restWidth++
+			}
+		}
+		if t.rich && i > 0 && used+sep+cw+restWidth > room {
+			b.WriteString(" +")
+			b.WriteString(strconv.Itoa(len(names) - i))
+			return b.String()
+		}
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(c)
+		used += sep + cw
+	}
+	return b.String()
 }
 
 // clean takes control sequences out of text that comes from elsewhere, such as the name of a host.

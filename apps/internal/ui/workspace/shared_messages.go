@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // EverySecond is the time, which goes on while cx lives (tracked).

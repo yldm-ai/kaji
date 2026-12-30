@@ -190,38 +190,17 @@ func (d *Daemon) workspaceSession(workspaceID, sessionID string) (*protocol.Sess
 		}
 		return &ag, nil
 	}
-	list := d.sessions.List(workspaceID, false)
-	bestIdx := -1
-	bestRunning := false
-	for i := range list {
-		a := &list[i]
-		if a.Archived || a.Status == protocol.SessionStatusClosed || a.ParentSessionID != "" {
-			continue
-		}
-		running := a.Status == protocol.SessionStatusRunning
-		if bestIdx < 0 ||
-			(running && !bestRunning) ||
-			(running == bestRunning && a.UpdatedAt.After(list[bestIdx].UpdatedAt)) {
-			bestIdx = i
-			bestRunning = running
-		}
-	}
-	if bestIdx < 0 {
+	best, ok := d.sessions.SelectWorkspaceSession(workspaceID)
+	if !ok {
 		return nil, nil
 	}
-	best := list[bestIdx]
 	return &best, nil
 }
 
 // workspaceBusySession returns a session of the workspace that is running a turn or has prompts queued, or nil when all are idle.
 func (d *Daemon) workspaceBusySession(workspaceID string) *protocol.SessionSnapshot {
-	for _, a := range d.sessions.List(workspaceID, false) {
-		if a.Archived || a.Status == protocol.SessionStatusClosed {
-			continue
-		}
-		if a.Status == protocol.SessionStatusRunning || len(a.QueuedMessages) > 0 {
-			return &a
-		}
+	if busy, ok := d.sessions.WorkspaceBusySession(workspaceID); ok {
+		return &busy
 	}
 	return nil
 }

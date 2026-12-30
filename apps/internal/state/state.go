@@ -31,8 +31,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/demohost"
 	"github.com/yldm-ai/kaji/apps/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/internal/localdaemon"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/office"
-	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
@@ -285,6 +285,7 @@ type AppState struct {
 	ConnStatus   *core.Signal[string]    // "connected" | "connecting" | "disconnected" | "error"
 	LostAt       *core.Signal[time.Time] // when the connection dropped, zero while it holds (watchLost)
 	regaining    *core.Signal[bool]      // a drop or a start is recent enough to say nothing about the host (regain)
+	silent       *core.Signal[bool]      // a drop around background/resume keeps showing as connected during silentGrace
 	// days counts the midnights since the app started.
 	days      *core.Signal[int]
 	ConnGen   *core.Signal[uint64] // monotonic counter incremented on every successful connect
@@ -711,6 +712,9 @@ type AppState struct {
 	localDaemon    *localdaemon.Handle
 	reconnectSeq   uint64
 	retrySeq       uint64        // the dial whose next try waits for its time, while it equals reconnectSeq
+	dialInBG       bool          // current dial ran while the app was in the background and may be frozen by suspension; guarded by mu
+	inBG           atomic.Bool   // whether the app lifecycle is currently LifecycleBackground
+	resumedWall    atomic.Int64  // wall unix nanos when the app last left LifecycleBackground, for fast reconnect backoff
 	directoryLimit time.Duration // how long the directory and the workspaces may each take to arrive in a refresh
 	refreshRetry   refreshRetry
 	listedFrom     *client.Client // the connection whose first sessions and workspaces are in (UI goroutine)
@@ -719,6 +723,8 @@ type AppState struct {
 	launchedURL    string         // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
 	shownDial      uint64         // the dial the connection's status is about (UI goroutine)
 	regainStop     func() bool    // ends the timer of regaining (UI goroutine)
+	silentStop     func() bool    // ends the timer of silent (UI goroutine)
+	resumedAt      time.Time      // Scope.Now when the app last left LifecycleBackground (UI goroutine)
 	connStopped    bool           // the last dial failed and is not tried again by itself (UI goroutine)
 	// unansweredSideChats holds, by parent session, the last question whose answer got lost, since its side chat may exist. The question is back in the composer then, and goes out under the same ID when it is sent again unchanged (UI goroutine).
 	unansweredSideChats map[string]protocol.SideChatCreateRequest
@@ -839,6 +845,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ConnStatus:           core.NewSignal(cx, "connecting"),
 		LostAt:               core.NewSignalFunc(cx, time.Time{}, time.Time.Equal),
 		regaining:            core.NewSignal(cx, false),
+		silent:               core.NewSignal(cx, false),
 		days:                 core.NewSignal(cx, 0),
 		ConnGen:              core.NewSignal(cx, uint64(0)),
 		ConnError:            core.NewSignal(cx, ""),
@@ -1459,12 +1466,20 @@ func (s *AppState) dialHost(host HostEntry, attempt int, after uint64) {
 	}
 	s.reconnectSeq++
 	seq := s.reconnectSeq
+	s.dialInBG = s.inBG.Load()
 	if s.repairing != nil && *s.repairing != host {
 		s.repairing = nil
 	}
 	old := s.client
 	s.client = nil
 	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if s.reconnectSeq == seq {
+			s.dialInBG = false
+		}
+		s.mu.Unlock()
+	}()
 	if old != nil {
 		_ = old.Close()
 	}
@@ -1576,6 +1591,98 @@ func (s *AppState) dialHost(host HostEntry, attempt int, after uint64) {
 		return
 	}
 
+	cl := s.newHostClient(host, dialURL, s.dialerFor(host, noLAN), func(err error) {
+		s.handleHostDisconnect(host, seq, err)
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	err := cl.Connect(ctx)
+	cancel()
+	s.upgradeHost(host, cl, err)
+	if err != nil {
+		var mismatch *protocol.ProtocolMismatchError
+		refusedID := ""
+		refused := !errors.As(err, &mismatch) && helloRefused(err)
+		if !host.IsLocal && host.Transport != HostTransportSSH && refused {
+			refusedID = host.ID
+		}
+		// The computer keeps the pairing it had when it does not take the new code, and an SSH host the password it had.
+		restore := (refusedID != "" || host.Transport == HostTransportSSH && refused) && s.abandonPairing(host, seq)
+		cause := s.sshFailure(host, err)
+		stop := dialNeedsUser(host, err, cause)
+		s.Scope.Post(func() {
+			if s.shownDial != seq {
+				return
+			}
+			help := cmp.Or(s.protocolHelp(host, err), s.hostNameHelp(err), s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
+			s.connFailed(seq, help, dialReason(cause), attempt, !stop)
+			s.RefusedHostID.Set(refusedID)
+			if refusedID != "" && !restore {
+				s.PhoneCopy.forget(refusedID)
+			}
+			if refusedID != "" {
+				s.pairedByLink = ""
+			}
+			s.sshJoinFailed(host, help, err, cause)
+			s.offerSSHSetup(host)
+			if !refused && entryGivesUp(attempt, err) {
+				s.enterElsewhere(host)
+			}
+			if saved, ok := s.savedHost(host.ID); restore && ok && saved != host {
+				go s.ConnectHost(saved)
+			}
+		})
+		if !restore && !stop {
+			s.scheduleReconnect(host, seq, attempt+1)
+		}
+		return
+	}
+	s.subscribeSessionEvents(cl)
+
+	s.mu.Lock()
+	if s.closed || s.reconnectSeq != seq {
+		s.mu.Unlock()
+		_ = cl.Close()
+		return
+	}
+	s.client = cl
+	s.clientHostID = host.ID
+	s.dialInBG = false
+	s.mu.Unlock()
+	s.Browser.registerBrowserHost(cl)
+	// Do not wait for the periodic presence loop: the daemon should know this device is back on the first connection.
+	s.writeHeartbeat()
+
+	// Before the connected status lets a waiting daemon update go ahead, find out whether it still applies to the daemon that answers now.
+	var ld *localdaemon.Handle
+	if host.IsLocal {
+		if h := s.localHandle(); h != nil && h.Refresh() == nil {
+			ld = h
+		}
+	}
+	s.Scope.Post(func() {
+		s.commitHostConnect(host, cl, seq)
+	})
+	if host.IsLocal {
+		if ld != nil {
+			mode, pid, current := string(ld.Mode()), ld.PID(), ld.PendingUpdate() == nil
+			s.Scope.Post(func() {
+				s.Lifecycle.Mode.Set(mode)
+				s.Lifecycle.PID.Set(pid)
+				if up := s.Lifecycle.Updates.Current.GetUntracked(); current && up.release == nil && up.Phase == UpdateWaiting {
+					s.Lifecycle.Updates.Current.Set(DaemonUpdate{})
+				}
+			})
+		}
+		s.RefreshDaemonStatus()
+	}
+	s.sendHeartbeat()
+	s.RefreshAll()
+	s.afterHostConnected(cl)
+}
+
+// newHostClient constructs a daemon client for the active host with all domain event handlers wired to s.
+func (s *AppState) newHostClient(host HostEntry, dialURL string, dialer func(context.Context) (relay.Transport, error), onDisconnect func(error)) *client.Client {
 	// What the host still sent when the app left it is not put among the lists of the next one.
 	onHost := func(fn func()) {
 		s.Scope.Post(func() {
@@ -1589,7 +1696,7 @@ func (s *AppState) dialHost(host HostEntry, attempt int, after uint64) {
 		URL:        dialURL,
 		ClientType: protocol.ClientDesktop,
 		AuthToken:  s.authTokenFor(host, dialURL),
-		Dialer:     s.dialerFor(host, noLAN),
+		Dialer:     dialer,
 		ClientName: deviceName(),
 		Platform:   runtime.GOOS,
 		Language:   s.shownLanguage,
@@ -1762,123 +1869,128 @@ func (s *AppState) dialHost(host HostEntry, attempt int, after uint64) {
 		OnBrowserAutomation: func(req protocol.BrowserAutomationRequest) {
 			s.Scope.Post(func() { s.Browser.handleAutomation(req) })
 		},
-		OnDisconnect: func(err error) {
-			s.Scope.Post(func() {
-				// The host the app leaves hangs up after the next one is dialed.
-				if s.shownDial != seq {
-					return
-				}
-				s.ConnStatus.Set("disconnected")
-				if err != nil {
-					s.ConnError.Set(err.Error())
-				}
-			})
-			s.scheduleReconnect(host, seq, 1)
-		},
+		OnDisconnect: onDisconnect,
 	})
+	return cl
+}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	err := cl.Connect(ctx)
-	cancel()
-	s.upgradeHost(host, cl, err)
-	if err != nil {
-		var mismatch *protocol.ProtocolMismatchError
-		refusedID := ""
-		refused := !errors.As(err, &mismatch) && helloRefused(err)
-		if !host.IsLocal && host.Transport != HostTransportSSH && refused {
-			refusedID = host.ID
+func (s *AppState) handleHostDisconnect(host HostEntry, seq uint64, err error) {
+	s.Scope.Post(func() {
+		// The host the app leaves hangs up after the next one is dialed.
+		if s.shownDial != seq {
+			return
 		}
-		// The computer keeps the pairing it had when it does not take the new code, and an SSH host the password it had.
-		restore := (refusedID != "" || host.Transport == HostTransportSSH && refused) && s.abandonPairing(host, seq)
-		cause := s.sshFailure(host, err)
-		stop := dialNeedsUser(host, err, cause)
-		s.Scope.Post(func() {
-			if s.shownDial != seq {
-				return
-			}
-			help := cmp.Or(s.protocolHelp(host, err), s.hostNameHelp(err), s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
-			s.connFailed(seq, help, dialReason(cause), attempt, !stop)
-			s.RefusedHostID.Set(refusedID)
-			if refusedID != "" && !restore {
-				s.PhoneCopy.forget(refusedID)
-			}
-			if refusedID != "" {
-				s.pairedByLink = ""
-			}
-			s.sshJoinFailed(host, help, err, cause)
-			s.offerSSHSetup(host)
-			if !refused && entryGivesUp(attempt, err) {
-				s.enterElsewhere(host)
-			}
-			if saved, ok := s.savedHost(host.ID); restore && ok && saved != host {
-				go s.ConnectHost(saved)
-			}
-		})
-		if !restore && !stop {
-			s.scheduleReconnect(host, seq, attempt+1)
+		s.ConnStatus.Set("disconnected")
+		if err != nil {
+			s.ConnError.Set(err.Error())
 		}
+	})
+	s.scheduleReconnect(host, seq, 1)
+}
+
+func (s *AppState) commitHostConnect(host HostEntry, cl *client.Client, seq uint64) {
+	if s.Client() != cl {
 		return
 	}
+	if seq > s.shownDial {
+		s.shownDial = seq
+	}
+	s.connStopped = false
+	// A computer that is only linked to another one is not saved, so the next start could not dial it.
+	if _, saved := s.savedHost(host.ID); saved && s.lastHost != nil && !host.IsLocal && s.lastHost.GetUntracked() != host.ID {
+		_ = s.lastHost.Set(host.ID)
+	}
+	s.newConnection()
+	s.Chat.connectPreferences(cl)
+	s.ConnStatus.Set("connected")
+	s.ConnError.Set("")
+	s.ConnHelp.Set("")
+	s.RefusedHostID.Set("")
+	if s.pairedByLink == host.ID {
+		s.pairedByLink = ""
+		s.NotifyInfo(locales.HostPairedFromLink(s.Scope))
+	}
+	s.ConnGen.Set(s.ConnGen.GetUntracked() + 1)
+	s.sshJoinConnected(host.ID)
+	s.resubscribeOpenFiles()
+	s.loadSelection()
+	// From here, as the chats opened on this host are only known once the app has turned to it.
+	go s.restoreTimelineSync(cl)
+}
+
+// replaceHost connects over an already-dialed replacement transport and swaps it into place without dropping ConnStatus through "connecting" or "disconnected".
+func (s *AppState) replaceHost(host HostEntry, old *client.Client, transport relay.Transport, answered <-chan struct{}) {
+	dialURL, err := s.resolveDialURL(host)
+	if err != nil {
+		_ = transport.Close(1000, "not needed")
+		return
+	}
+	var swapMu sync.Mutex
+	var swapped, dropped bool
+	var newSeq uint64
+	dialed := false
+	cl := s.newHostClient(host, dialURL, func(context.Context) (relay.Transport, error) {
+		if dialed {
+			return nil, errors.New("replacement transport already used")
+		}
+		dialed = true
+		return transport, nil
+	}, func(err error) {
+		swapMu.Lock()
+		if !swapped {
+			dropped = true
+			swapMu.Unlock()
+			return
+		}
+		seq := newSeq
+		swapMu.Unlock()
+		s.handleHostDisconnect(host, seq, err)
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	err = cl.Connect(ctx)
+	cancel()
+	if err != nil {
+		_ = cl.Close()
+		return
+	}
+	s.upgradeHost(host, cl, nil)
 	s.subscribeSessionEvents(cl)
+	select {
+	case <-answered:
+		_ = cl.Close()
+		return
+	default:
+	}
 
 	s.mu.Lock()
-	if s.closed || s.reconnectSeq != seq {
+	swapMu.Lock()
+	if s.closed || s.client != old || s.clientHostID != host.ID || dropped {
+		swapMu.Unlock()
 		s.mu.Unlock()
 		_ = cl.Close()
 		return
 	}
+	s.reconnectSeq++
+	newSeq = s.reconnectSeq
+	swapped = true
 	s.client = cl
 	s.clientHostID = host.ID
+	s.retrySeq = 0
+	s.dialInBG = false
 	s.mu.Unlock()
-	s.Browser.registerBrowserHost(cl)
-	// Do not wait for the periodic presence loop: the daemon should know this device is back on the first connection.
-	s.writeHeartbeat()
-
-	// Before the connected status lets a waiting daemon update go ahead, find out whether it still applies to the daemon that answers now.
-	var ld *localdaemon.Handle
-	if host.IsLocal {
-		if h := s.localHandle(); h != nil && h.Refresh() == nil {
-			ld = h
-		}
-	}
+	// Enqueue the UI commit before releasing swapMu so shownDial is updated to newSeq before any OnDisconnect from cl can observe it.
 	s.Scope.Post(func() {
 		if s.Client() != cl {
 			return
 		}
-		// A computer that is only linked to another one is not saved, so the next start could not dial it.
-		if _, saved := s.savedHost(host.ID); saved && s.lastHost != nil && !host.IsLocal && s.lastHost.GetUntracked() != host.ID {
-			_ = s.lastHost.Set(host.ID)
-		}
-		s.newConnection()
-		s.Chat.connectPreferences(cl)
-		s.ConnStatus.Set("connected")
-		s.ConnError.Set("")
-		s.ConnHelp.Set("")
-		s.RefusedHostID.Set("")
-		if s.pairedByLink == host.ID {
-			s.pairedByLink = ""
-			s.NotifyInfo(locales.HostPairedFromLink(s.Scope))
-		}
-		s.ConnGen.Set(s.ConnGen.GetUntracked() + 1)
-		s.sshJoinConnected(host.ID)
-		s.resubscribeOpenFiles()
-		s.loadSelection()
-		// From here, as the chats opened on this host are only known once the app has turned to it.
-		go s.restoreTimelineSync(cl)
+		s.ConnLog.add(s.Scope.WallTime(), "replaced connection")
+		s.commitHostConnect(host, cl, newSeq)
 	})
-	if host.IsLocal {
-		if ld != nil {
-			mode, pid, current := string(ld.Mode()), ld.PID(), ld.PendingUpdate() == nil
-			s.Scope.Post(func() {
-				s.Lifecycle.Mode.Set(mode)
-				s.Lifecycle.PID.Set(pid)
-				if up := s.Lifecycle.Updates.Current.GetUntracked(); current && up.release == nil && up.Phase == UpdateWaiting {
-					s.Lifecycle.Updates.Current.Set(DaemonUpdate{})
-				}
-			})
-		}
-		s.RefreshDaemonStatus()
-	}
+	swapMu.Unlock()
+
+	_ = old.Close()
+	s.Browser.registerBrowserHost(cl)
+	s.writeHeartbeat()
 	s.sendHeartbeat()
 	s.RefreshAll()
 	s.afterHostConnected(cl)
@@ -1889,16 +2001,27 @@ func (s *AppState) scheduleReconnect(host HostEntry, seq uint64, attempt int) {
 	if host.IsLocal || host.ID == "local" {
 		maxBackoff = 5 * time.Second
 	}
-	shift := min(max(attempt-1, 0), 4)
-	base := time.Duration(1<<shift) * time.Second
-	if base > maxBackoff {
-		base = maxBackoff
+	var delay time.Duration
+	if attempt != 1 || !s.justResumedWall() {
+		shift := min(max(attempt-1, 0), 4)
+		base := time.Duration(1<<shift) * time.Second
+		if base > maxBackoff {
+			base = maxBackoff
+		}
+		// Equal jitter in [base/2, base] matching Paseo's reconnect backoff.
+		delay = base/2 + time.Duration(rand.Int64N(int64(base/2)+1))
 	}
-	// Equal jitter in [base/2, base] matching Paseo's reconnect backoff.
-	delay := base/2 + time.Duration(rand.Int64N(int64(base/2)+1))
 	s.mu.Lock()
+	if s.closed || s.reconnectSeq != seq {
+		s.mu.Unlock()
+		return
+	}
 	s.retrySeq = max(s.retrySeq, seq)
 	s.mu.Unlock()
+	if delay == 0 {
+		go s.dialHost(host, attempt, seq)
+		return
+	}
 	time.AfterFunc(delay, func() { s.dialHost(host, attempt, seq) })
 }
 

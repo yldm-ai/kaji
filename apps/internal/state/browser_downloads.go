@@ -16,7 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 )
 
 // BrowserDownload is a file a page of the browser gave to the app to keep. Nothing opens it.

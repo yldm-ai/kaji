@@ -2,8 +2,8 @@ package forms
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // CopyDaemonDiagnostics copies the daemon's redacted diagnostics.request report (process, config, sessions, providers, tools, log tail).

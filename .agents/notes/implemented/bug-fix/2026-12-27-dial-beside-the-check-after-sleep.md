@@ -8,7 +8,7 @@ A connection that dies while a phone or a computer sleeps gives no sign. On the 
 
 ## Decision
 
-The check keeps its five seconds, but has a head start of half a second only. When no answer has come by then, another connection is dialed beside it, and the first one ready wins: an answer ends the dial, and a finished dial replaces the old connection at once. The new connection is handed to the next ordinary dial (`dialerFor`), so signing in, the subscriptions and the state of the page go the way they always do.
+The check keeps its five seconds, but has a head start of half a second only. When no answer has come by then, another connection is dialed beside it, and the first one ready wins: an answer ends the dial, and a finished dial replaces the old connection at once. For the active host, `replaceHost` finishes signing in and subscribing over the new transport before swapping the client in place so `ConnStatus` never drops through `"connecting"` (see [Phone resumes silently without reconnect or offline flash](./2026-12-30-phone-resumes-silently-without-reconnect-flash.md)). Background host sessions hand the ready transport to their next ordinary dial (`dialerFor`).
 
 Only the answer to the question asked after the return counts. What was sent before the sleep and arrives after it keeps the connection from being called silent, but does not end the check.
 

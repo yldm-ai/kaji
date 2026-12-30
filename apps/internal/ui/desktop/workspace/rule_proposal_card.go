@@ -4,11 +4,11 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // ruleProposalCard is the attention slot's card of a rule that a session offers for the project's later sessions: the user reviews it in the rule dialog, where it can be edited and adopted, or declines it here.

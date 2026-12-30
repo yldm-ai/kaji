@@ -5,13 +5,13 @@ package main
 import (
 	"testing"
 
-	mobile "github.com/yldm-ai/kaji/apps/companion/internal/uitest"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/acceptance"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/automation"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/chat"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/gitops"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/hosts"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/navigation"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/phone"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/sessions"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/settings"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/workspaces"
@@ -88,37 +88,37 @@ func TestKajiLinkedHostsPhone(t *testing.T)              { hosts.LinkedHostsPhon
 func TestKajiLinkedHostNewSessionPhone(t *testing.T)     { hosts.LinkedHostNewSessionPhone(t) }
 
 func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
-	mobile.MobileAllScreensVisualAcceptance(t)
+	phone.MobileAllScreensVisualAcceptance(t)
 }
-func TestKajiMobileContactOrganize(t *testing.T)          { mobile.MobileContactOrganizeAcceptance(t) }
-func TestKajiMobileContactFinds(t *testing.T)             { mobile.MobileContactFinds(t) }
-func TestKajiShareInVisualAcceptance(t *testing.T)        { mobile.ShareInVisualAcceptance(t) }
-func TestKajiOutboxSendsInOrderOnReconnect(t *testing.T)  { mobile.OutboxSendsInOrderOnReconnect(t) }
-func TestKajiShareSheetWaitsForSwitchedHost(t *testing.T) { mobile.ShareSheetWaitsForSwitchedHost(t) }
-func TestKajiCompactMobileLayout(t *testing.T)            { mobile.CompactMobileLayout(t) }
-func TestKajiMobileShell(t *testing.T)                    { mobile.MobileShell(t) }
-func TestKajiMobileNewTask(t *testing.T)                  { mobile.MobileNewTask(t) }
-func TestKajiMobileSpaces(t *testing.T)                   { mobile.MobileSpaces(t) }
-func TestKajiMobileSpacesViews(t *testing.T)              { mobile.MobileSpacesViews(t) }
-func TestKajiMobileSettingsPages(t *testing.T)            { mobile.MobileSettingsPages(t) }
-func TestKajiMobileLiveActivitySettings(t *testing.T)     { mobile.MobileLiveActivitySettings(t) }
-func TestKajiMobilePairingAnswers(t *testing.T)           { mobile.MobilePairingAnswers(t) }
-func TestKajiMobileHostsTab(t *testing.T)                 { mobile.MobileHostsTab(t) }
-func TestKajiMobileAppIconMenu(t *testing.T)              { mobile.MobileAppIconMenu(t) }
-func TestKajiMobileTwoColumns(t *testing.T)               { mobile.MobileTwoColumns(t) }
-func TestKajiMobileGoalCheck(t *testing.T)                { mobile.MobileGoalCheck(t) }
-func TestKajiMobileChangesMessages(t *testing.T)          { mobile.MobileChangesMessages(t) }
-func TestKajiMobileHostSwitch(t *testing.T)               { mobile.MobileHostSwitch(t) }
-func TestKajiMobileFleetFromHeader(t *testing.T)          { mobile.MobileFleetFromHeader(t) }
-func TestKajiMobileOfflineConversation(t *testing.T)      { mobile.MobileOfflineConversation(t) }
+func TestKajiMobileContactOrganize(t *testing.T)          { phone.MobileContactOrganizeAcceptance(t) }
+func TestKajiMobileContactFinds(t *testing.T)             { phone.MobileContactFinds(t) }
+func TestKajiShareInVisualAcceptance(t *testing.T)        { phone.ShareInVisualAcceptance(t) }
+func TestKajiOutboxSendsInOrderOnReconnect(t *testing.T)  { phone.OutboxSendsInOrderOnReconnect(t) }
+func TestKajiShareSheetWaitsForSwitchedHost(t *testing.T) { phone.ShareSheetWaitsForSwitchedHost(t) }
+func TestKajiCompactMobileLayout(t *testing.T)            { phone.CompactMobileLayout(t) }
+func TestKajiMobileShell(t *testing.T)                    { phone.MobileShell(t) }
+func TestKajiMobileNewTask(t *testing.T)                  { phone.MobileNewTask(t) }
+func TestKajiMobileSpaces(t *testing.T)                   { phone.MobileSpaces(t) }
+func TestKajiMobileSpacesViews(t *testing.T)              { phone.MobileSpacesViews(t) }
+func TestKajiMobileSettingsPages(t *testing.T)            { phone.MobileSettingsPages(t) }
+func TestKajiMobileLiveActivitySettings(t *testing.T)     { phone.MobileLiveActivitySettings(t) }
+func TestKajiMobilePairingAnswers(t *testing.T)           { phone.MobilePairingAnswers(t) }
+func TestKajiMobileHostsTab(t *testing.T)                 { phone.MobileHostsTab(t) }
+func TestKajiMobileAppIconMenu(t *testing.T)              { phone.MobileAppIconMenu(t) }
+func TestKajiMobileTwoColumns(t *testing.T)               { phone.MobileTwoColumns(t) }
+func TestKajiMobileGoalCheck(t *testing.T)                { phone.MobileGoalCheck(t) }
+func TestKajiMobileChangesMessages(t *testing.T)          { phone.MobileChangesMessages(t) }
+func TestKajiMobileHostSwitch(t *testing.T)               { phone.MobileHostSwitch(t) }
+func TestKajiMobileFleetFromHeader(t *testing.T)          { phone.MobileFleetFromHeader(t) }
+func TestKajiMobileOfflineConversation(t *testing.T)      { phone.MobileOfflineConversation(t) }
 
 func TestKajiHomeRecovery(t *testing.T) { navigation.HomeRecovery(t) }
 func TestKajiHomeCompact(t *testing.T)  { navigation.HomeCompact(t) }
 func TestKajiBackGestureKeepsSessionRunningOnPhone(t *testing.T) {
 	navigation.BackGestureKeepsSessionRunningOnPhone(t)
 }
-func TestKajiMobileWaitingSessions(t *testing.T) { mobile.MobileWaitingSessions(t) }
-func TestKajiMobileSessionActivity(t *testing.T) { mobile.MobileSessionActivity(t) }
+func TestKajiMobileWaitingSessions(t *testing.T) { phone.MobileWaitingSessions(t) }
+func TestKajiMobileSessionActivity(t *testing.T) { phone.MobileSessionActivity(t) }
 
 func TestKajiReadableColors(t *testing.T)             { settings.ReadableColors(t) }
 func TestKajiFirstRunOnPhone(t *testing.T)            { settings.FirstRunOnPhone(t) }
@@ -145,20 +145,20 @@ func TestKajiPhoneSwarm(t *testing.T) { sessions.PhoneSwarm(t) }
 
 func TestKajiTurnEnds(t *testing.T) { chat.TurnEnds(t) }
 
-func TestKajiComposerSlidesOpen(t *testing.T) { mobile.ComposerSlidesOpen(t) }
+func TestKajiComposerSlidesOpen(t *testing.T) { phone.ComposerSlidesOpen(t) }
 
 func TestKajiAgentPriceOnPhone(t *testing.T) { settings.KajiAgentPriceOnPhone(t) }
 
 func TestKajiDisplaySleepPhone(t *testing.T) { navigation.DisplaySleepPhone(t) }
-func TestKajiMobileControlRoom(t *testing.T) { mobile.MobileControlRoom(t) }
-func TestKajiStudioMobile(t *testing.T)      { mobile.StudioMobile(t) }
-func TestKajiMobileWork(t *testing.T)        { mobile.MobileWork(t) }
-func TestKajiApprovedActions(t *testing.T)   { mobile.ApprovedActions(t) }
-func TestKajiMobileDemo(t *testing.T)        { mobile.MobileDemo(t) }
-func TestKajiMobileComesBack(t *testing.T)   { mobile.MobileComesBack(t) }
-func TestKajiMobileNotify(t *testing.T)      { mobile.MobileNotificationsPage(t) }
-func TestKajiMobileHistory(t *testing.T)     { mobile.MobileWorkspaceHistory(t) }
-func TestKajiMobileSessions(t *testing.T)    { mobile.MobileSessions(t) }
-func TestKajiCampusPairing(t *testing.T)     { mobile.CampusPairing(t) }
-func TestKajiMobilePairAgain(t *testing.T)   { mobile.MobilePairAgain(t) }
+func TestKajiMobileControlRoom(t *testing.T) { phone.MobileControlRoom(t) }
+func TestKajiStudioMobile(t *testing.T)      { phone.StudioMobile(t) }
+func TestKajiMobileWork(t *testing.T)        { phone.MobileWork(t) }
+func TestKajiApprovedActions(t *testing.T)   { phone.ApprovedActions(t) }
+func TestKajiMobileDemo(t *testing.T)        { phone.MobileDemo(t) }
+func TestKajiMobileComesBack(t *testing.T)   { phone.MobileComesBack(t) }
+func TestKajiMobileNotify(t *testing.T)      { phone.MobileNotificationsPage(t) }
+func TestKajiMobileHistory(t *testing.T)     { phone.MobileWorkspaceHistory(t) }
+func TestKajiMobileSessions(t *testing.T)    { phone.MobileSessions(t) }
+func TestKajiCampusPairing(t *testing.T)     { phone.CampusPairing(t) }
+func TestKajiMobilePairAgain(t *testing.T)   { phone.MobilePairAgain(t) }
 func TestKajiCampusLandscape(t *testing.T)   { navigation.CampusLandscape(t) }

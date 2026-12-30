@@ -1,0 +1,37 @@
+# Agent Note: Unsaved work does not keep a cloud node for good
+
+Status: implemented
+
+## Problem
+
+An idle cloud node with one uncommitted file, unpushed commit or stash was never destroyed. The rule in [the daemon owns cloud nodes](../feature/2026-12-26-daemon-owns-cloud-nodes.md) protects work that exists nowhere else, but nobody had to act on it: the node only said "Kept for work that exists nowhere else" in `kaji cloud list` and went on costing money. Agents leave such files behind all the time. A `c7i.2xlarge` in Tokyo is 0.4494 USD per hour, about 10.79 USD per day, before its disk.
+
+## Decision
+
+The owner copies the unsaved work to its own computer, checks the copy, and then destroys the node. `packages/daemon/cloud/salvage.go` does this for the owner, `packages/daemon/server/cloud_salvage.go` packs on the node.
+
+- **Two idle hours, or the node's idle time if that is longer** (`unsavedIdle`). A session with uncommitted files often waits for an answer, so this is more than the 30 minutes of a node without unsaved work. `--idle never` still keeps a node for good.
+- **The node is held first**, as before every destruction. Then `cloud.salvage.create.request` packs everything into one archive, the owner reads it over the SSH access it has, and compares size and SHA-256. The hold ends by itself after two minutes, so the owner holds and asks again after the copy, and a session that changed since the start keeps the node.
+- **A repository is a Git bundle**: all branches, and below `refs/kaji/salvage` each worktree's commit, its uncommitted and untracked files, what is staged, and every stash, without what a remote has. Files that Git ignores are left out, as they never counted as unsaved work.
+- **What a bundle cannot hold is copied as whole folders**: LFS content, submodules, repositories inside a checkout, files that Git was told to skip, and folders that are no repository. If the folders do not have all of it either, because the object store lies elsewhere, packing fails.
+- **A failure keeps the node.** The reason is in its detail, `cloud.step_failed` is sent once, and it is tried again every 30 minutes. A node whose daemon does not know the request yet fails in the same way until it is updated.
+- **Archives are at most 8 GB** and are in `cloud-salvage` in the daemon's home, readable by its user only. The path is in the log and in `cloud.salvaged` of the `cloud.destroyed` event. Nothing deletes them.
+
+## Alternatives considered
+
+- **Push to a branch of the remote**: the work would be where the team looks for it, with no file to care for. A push publishes what nobody has looked at, uncommitted files with secrets included, and in a public repository to everyone. It also does nothing for folders without a remote, or when the node may not push.
+- **Stop the machine instead of destroying it**: AWS and Google Cloud can, and nothing has to be copied. The disk of 100 GB goes on costing about 10 USD per month for each node, and the work stays out of reach until somebody starts it.
+- **Destroy after a longer time without a copy**: simple, and most leftovers are worthless. The daemon cannot tell which are not.
+- **Ask an agent on the node to commit and push**: it knows what the files are for. It costs tokens, can fail in many ways, and the machine runs on meanwhile.
+
+## Consequences
+
+- An idle node costs at most about two hours more for unsaved work, as long as the copy succeeds.
+- The copies use disk space on the owner's computer until someone deletes them.
+- `kaji cloud destroy` without `--force` still refuses a node with unsaved work, and a node stopped for the budget keeps its work until it runs again.
+
+## Verification
+
+- `packages/daemon/cloud/salvage_test.go` covers the time limit, a damaged or partial copy, work that starts during the copy, and the retry.
+- `packages/daemon/git/salvage_test.go` restores a bundle into a fresh clone; `TestCloudSalvage` in `packages/daemon/server` unpacks what a real daemon packed.
+- No run has used a real cloud account.

@@ -51,6 +51,8 @@ type CloudNodeRecord struct {
 	TokenPush string `json:"tokenPush,omitempty"`
 	// Failure is why the node did not come up or was lost; it stays when the machine is gone.
 	Failure string `json:"failure,omitempty"`
+	// Salvaged is the archive on this computer with the unsaved work of a node that is being destroyed.
+	Salvaged string `json:"salvaged,omitempty"`
 	// CheckedAt is the last answer about the node's activity.
 	CheckedAt time.Time `json:"checkedAt,omitzero"`
 }

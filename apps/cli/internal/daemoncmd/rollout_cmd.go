@@ -20,6 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/rollout"
 	"github.com/yldm-ai/kaji/packages/daemon/rolloutlog"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -230,7 +231,7 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	if err := rollout.Sweep(dir); err != nil {
 		log("what an earlier rollout left could not be removed: %v", err)
 	}
-	src := rollout.Source{URL: url, Branch: f.branch, Dir: dir, Log: log, MinFree: f.minFree * 1e9}
+	src := rollout.Source{URL: url, Branch: f.branch, Dir: dir, Log: log, MinFree: f.minFree * 1e9, MacKey: filepath.Join(mgr.HomeDir(), devrelease.MacKeyFile)}
 	cloud := &rollout.CloudNodes{Dir: dir, Log: log}
 	// The hosts are read again each time, so that new ones take part.
 	listHosts := func(ctx context.Context) (hosts []protocol.ConnectedHost, self string, err error) {

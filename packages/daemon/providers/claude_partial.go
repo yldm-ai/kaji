@@ -185,6 +185,7 @@ const (
 	claudeEvMessageStart
 	claudeEvBlockStart
 	claudeEvBlockDelta
+	claudeEvIgnored
 )
 
 var (
@@ -221,6 +222,8 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 		blockIndex    int
 		msgID         string
 		blockKind     string
+		toolID        string
+		toolName      string
 		deltaText     string
 		deltaThinking string
 		deltaInput    string
@@ -235,6 +238,9 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 				eventKind = claudeEvBlockStart
 			case "message_start":
 				eventKind = claudeEvMessageStart
+			case "content_block_stop", "message_delta", "message_stop", "ping":
+				eventKind = claudeEvIgnored
+				return false
 			default:
 				return false
 			}
@@ -261,9 +267,20 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 			}
 		case "content_block":
 			if eVal.IsObject() {
-				if bt := eVal.Get("type"); bt.Type == gjson.String {
-					blockKind = bt.Str
-				}
+				eVal.ForEach(func(bk, bv gjson.Result) bool {
+					if bv.Type != gjson.String {
+						return true
+					}
+					switch bk.Str {
+					case "type":
+						blockKind = bv.Str
+					case "id":
+						toolID = bv.Str
+					case "name":
+						toolName = bv.Str
+					}
+					return true
+				})
 			}
 		case "message":
 			if eVal.IsObject() {
@@ -276,9 +293,6 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 	})
 	if eventKind == claudeEvNone {
 		return false
-	}
-	if eventKind == claudeEvBlockStart && blockKind == "tool_use" {
-		return false // the call's id and name are in the block
 	}
 
 	s.spoke = true
@@ -298,6 +312,9 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 			}
 		}
 	}
+	if eventKind == claudeEvIgnored {
+		return true
+	}
 	if !bytes.Contains(trimmed, claudeParentToolUseNull) && bytes.Contains(trimmed, claudeParentToolUseKey) {
 		if pt := gjson.GetBytes(trimmed, "parent_tool_use_id"); pt.Type == gjson.String && pt.Str != "" {
 			return true
@@ -308,13 +325,19 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 		s.live.dropTools(s.currentTurn())
 		s.live.start(detachSmallString(msgID, len(ev.Raw)))
 	case claudeEvBlockStart:
-		if blockKind != "text" && blockKind != "thinking" {
+		if blockKind != "text" && blockKind != "thinking" && blockKind != "tool_use" {
 			return true
 		}
 		if turn := s.activeTurn(); turn == nil || turn.compacting {
 			return true
 		}
-		s.live.blocks = append(s.live.blocks, &claudeLiveBlock{index: blockIndex, kind: strings.Clone(blockKind)})
+		if blockKind == "tool_use" {
+			s.live.startTool(blockIndex, detachSmallString(toolID, len(ev.Raw)), detachSmallString(toolName, len(ev.Raw)))
+			return true
+		}
+		blk := &claudeLiveBlock{index: blockIndex, kind: strings.Clone(blockKind)}
+		blk.text.Grow(256)
+		s.live.blocks = append(s.live.blocks, blk)
 	case claudeEvBlockDelta:
 		turn := s.currentTurn()
 		if deltaInput != "" {

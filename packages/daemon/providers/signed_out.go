@@ -90,3 +90,23 @@ func (c *ClaudeProvider) signedOut(ctx context.Context, launch LaunchOverride) b
 	start := bytes.IndexByte(out, '{')
 	return start >= 0 && json.NewDecoder(bytes.NewReader(out[start:])).Decode(&answer) == nil && answer.LoggedIn != nil && !*answer.LoggedIn
 }
+
+// signedOut asks Pi for the models it has a sign-in or a key for. Without one it still starts, and only the first prompt fails. OMP is not asked, as it was not seen to answer this way.
+func (p *PiRPCProvider) signedOut(ctx context.Context, launch LaunchOverride) bool {
+	if p.spec.ID != "pi" {
+		return false
+	}
+	probe, err := p.startProbe(ctx, "", launch)
+	if err != nil {
+		return false
+	}
+	defer probe.close()
+	raw, err := probe.call(ctx, "get_available_models")
+	if err != nil {
+		return false
+	}
+	var data struct {
+		Models *[]piModel `json:"models"`
+	}
+	return json.Unmarshal(raw, &data) == nil && data.Models != nil && len(*data.Models) == 0
+}
