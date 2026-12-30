@@ -274,6 +274,12 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[sc
 	}
 }
 
+// GroupConversation binds the group composer, mentions and replies without the administration tabs.
+func GroupConversation(cx *core.Scope, app *state.AppState) core.Node {
+	page := screens.NewBotGroupPage(cx, app, app.Bots.SelectedGroupID.GetUntracked())
+	return botGroupChatTab(cx, app, page.Draft, page.ReplyTo, page.Members, page.Active, page.Mention, page.Send)
+}
+
 func botGroupChatTab(
 	cx *core.Scope,
 	app *state.AppState,

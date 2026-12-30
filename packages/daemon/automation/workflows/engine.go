@@ -30,9 +30,10 @@ import (
 // Engine compiles and executes Paseo/Kaji YAML workflows (session, shell, condition, parallel, delay, gate steps)
 // with {{var}} / ${{steps.<id>.output}} template interpolation, cron triggers, and SQLite run persistence.
 type Engine struct {
-	store    *store.Store
-	sessions *session.Manager
-	onUpdate func(protocol.WorkflowRun)
+	projectBot func(string, string) (protocol.SessionConfig, error)
+	store      *store.Store
+	sessions   *session.Manager
+	onUpdate   func(protocol.WorkflowRun)
 	// unreadRuns is for tellUnreadRuns.
 	unreadRuns sync.Once
 
@@ -780,7 +781,7 @@ func (e *Engine) ResolveGateWithNote(runID, choice, note, actor string) error {
 func WaitingSession(run protocol.WorkflowRun) string {
 	for i := len(run.Steps) - 1; i >= 0; i-- {
 		st := run.Steps[i]
-		if st.Status == "running" && st.Kind == "session" && st.FinishedAt == nil {
+		if st.Status == "running" && sessionStep(st.Kind) && st.FinishedAt == nil {
 			return st.SessionID
 		}
 	}
@@ -884,9 +885,35 @@ func (e *Engine) waitDayBudget(ctx context.Context, run protocol.WorkflowRun, st
 	return err == nil
 }
 
+// SetProjectBot installs the daemon’s team resolver. Resolve for every run, never cache a bot's permissions in a workflow.
+func (e *Engine) SetProjectBot(resolve func(string, string) (protocol.SessionConfig, error)) {
+	e.mu.Lock()
+	e.projectBot = resolve
+	e.mu.Unlock()
+}
+
+func (e *Engine) botSession(step protocol.WorkflowStep, cwd string) (protocol.SessionConfig, error) {
+	e.mu.Lock()
+	resolve := e.projectBot
+	e.mu.Unlock()
+	if resolve == nil || step.BotID == "" || step.WorkspaceID == "" || strings.TrimSpace(step.Prompt) == "" {
+		return protocol.SessionConfig{}, errors.New("bot step requires a bot, workspace and prompt")
+	}
+	ws, ok, err := e.store.GetWorkspace(step.WorkspaceID)
+	if err != nil {
+		return protocol.SessionConfig{}, err
+	}
+	if !ok || ws.Archived || ws.ProjectID == "" || ws.Cwd != cwd || cwd == "" {
+		return protocol.SessionConfig{}, errors.New("bot step must run in its project workspace")
+	}
+	return resolve(step.BotID, ws.ProjectID)
+}
+
+func sessionStep(kind string) bool { return kind == "session" || kind == "bot" }
+
 // startsSession reports whether a step, or one inside it, starts a session.
 func startsSession(step protocol.WorkflowStep) bool {
-	return step.Kind == "session" || slices.ContainsFunc(slices.Concat(step.Then, step.Else, step.Branches), startsSession)
+	return sessionStep(step.Kind) || slices.ContainsFunc(slices.Concat(step.Then, step.Else, step.Branches), startsSession)
 }
 
 // RecoverStepRuns takes up the linear runs the previous daemon left running: a run waiting for a session that goes on (see session.Manager.GoesOn) waits on, a run between two steps continues with the next one, and any other fails, since repeating a step that was cut short may not be safe. The owner calls it once, together with RecoverMachineRuns.
@@ -947,7 +974,7 @@ func (e *Engine) failRun(run protocol.WorkflowRun, reason error) {
 func (e *Engine) resumableStep(run protocol.WorkflowRun) (int, bool) {
 	for i, st := range run.Steps {
 		switch {
-		case st.Status == "running" && st.Kind == "session" && st.SessionID != "":
+		case st.Status == "running" && sessionStep(st.Kind) && st.SessionID != "":
 			return i, e.sessions.GoesOn(st.SessionID)
 		case st.Status == "pending":
 			// Every step before it is settled and it has not started.
@@ -1209,25 +1236,29 @@ func (e *Engine) runStep(
 		sr.ExitCode = 0
 		return finish("completed", nil)
 
-	case "session":
+	case "session", "bot":
 		if sessionID == "" {
 			prompt := interpolate(step.Prompt, vars, outputs, exitCodes)
-			prov := step.Provider
-			if prov == "" {
-				prov = "demo"
+			cfg := protocol.SessionConfig{Provider: step.Provider, Model: step.Model, Mode: step.Mode}
+			workspaceID := ""
+			if step.Kind == "bot" {
+				resolved, err := e.botSession(step, cwd)
+				if err != nil {
+					return finish("failed", err)
+				}
+				cfg = resolved
+				workspaceID = step.WorkspaceID
+			} else if cfg.Provider == "" {
+				cfg.Provider = "demo"
 			}
 			automation, _ := ctx.Value(automationKey{}).(string)
-			ag, err := e.sessions.Create(protocol.CreateSessionRequest{
-				Cwd: cwd,
-				Config: protocol.SessionConfig{
-					Provider: prov,
-					Model:    step.Model,
-					Mode:     step.Mode,
-					Title:    "Workflow · " + step.Name,
-					Labels:   map[string]string{LabelWorkflowState: step.ID, protocol.LabelAutomation: automation},
-				},
-				Prompt: prompt,
-			})
+			cfg.Title = "Workflow · " + step.Name
+			if cfg.Labels == nil {
+				cfg.Labels = make(map[string]string)
+			}
+			cfg.Labels[LabelWorkflowState] = step.ID
+			cfg.Labels[protocol.LabelAutomation] = automation
+			ag, err := e.sessions.Create(protocol.CreateSessionRequest{Cwd: cwd, WorkspaceID: workspaceID, Config: cfg, Prompt: prompt})
 			if err != nil {
 				return finish("failed", err)
 			}

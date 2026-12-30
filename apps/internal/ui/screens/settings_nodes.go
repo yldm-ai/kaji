@@ -16,8 +16,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// settingsNodes shows every daemon the app knows as a live card.
-func settingsNodes(cx *core.Scope, app *state.AppState) core.Node {
+// NodesDashboard shows every daemon the app knows as a live card.
+func NodesDashboard(cx *core.Scope, app *state.AppState) core.Node {
 	app.Nodes.Watch(cx, func() bool { return true })
 	cx.Cleanup(app.Nodes.Dismiss)
 	colors := ui.ColorsOf(cx)
