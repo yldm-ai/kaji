@@ -3,9 +3,11 @@
 package providers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -223,6 +225,46 @@ func (st *acpSessionState) applyConfigOptions(raw json.RawMessage) {
 	}
 	if jsonv2.Unmarshal(raw, &payload, jsonv2Compat) == nil && payload.ConfigOptions != nil {
 		st.ConfigOptions = payload.ConfigOptions
+		if opt := st.selectOption("model"); opt != nil && !st.ModelsFromSession {
+			st.CurrentModelID = opt.CurrentValue
+		}
+	}
+}
+
+const (
+	// acpModelsWait bounds the wait for models that an agent sends after it opened the session.
+	acpModelsWait = 10 * time.Second
+	acpModelsPoll = 20 * time.Millisecond
+)
+
+// settledModels returns the state of a session once its models are those of the launch. ended is closed when the agent is gone.
+// Note: see .agents/notes/implemented/bug-fix/2026-12-30-opencode-waits-for-the-models-of-everyapi.md.
+func (p *ACPProvider) settledModels(ctx context.Context, launch LaunchOverride, model string, ended <-chan struct{}, current func() acpSessionState) (acpSessionState, error) {
+	st := current()
+	if p.awaitModels == nil {
+		return st, nil
+	}
+	deadline := time.Now().Add(acpModelsWait)
+	tick := time.NewTicker(acpModelsPoll)
+	defer tick.Stop()
+	for late := false; ; {
+		// An agent without a list of models has nothing to wait for.
+		opt := st.selectOption("model")
+		if opt == nil {
+			return st, nil
+		}
+		if ready, err := p.awaitModels(launch, model, opt, late); ready || err != nil || late {
+			return st, err
+		}
+		select {
+		case <-tick.C:
+			late = time.Now().After(deadline)
+		case <-ended:
+			late = true
+		case <-ctx.Done():
+			return st, ctx.Err()
+		}
+		st = current()
 	}
 }
 
@@ -476,6 +518,7 @@ func (p *ACPProvider) FetchCatalogIn(ctx context.Context, launch LaunchOverride,
 	}
 	var cmdMu sync.Mutex
 	var cmds []protocol.SlashCommand
+	var updated json.RawMessage // the last config_option_update
 	gotCommands := make(chan struct{}, 1)
 	rpc, err := startStdioRPC(ctx, bin, args, dir, env, func(method string, params json.RawMessage) {
 		if method != "session/update" {
@@ -486,7 +529,21 @@ func (p *ACPProvider) FetchCatalogIn(ctx context.Context, launch LaunchOverride,
 				SessionUpdate string `json:"sessionUpdate"`
 			} `json:"update"`
 		}
-		if jsonv2.Unmarshal(params, &head, jsonv2Compat) != nil || head.Update.SessionUpdate != "available_commands_update" {
+		if jsonv2.Unmarshal(params, &head, jsonv2Compat) != nil {
+			return
+		}
+		if head.Update.SessionUpdate == "config_option_update" {
+			var update struct {
+				Update json.RawMessage `json:"update"`
+			}
+			if jsonv2.Unmarshal(params, &update, jsonv2Compat) == nil {
+				cmdMu.Lock()
+				updated = bytes.Clone(update.Update)
+				cmdMu.Unlock()
+			}
+			return
+		}
+		if head.Update.SessionUpdate != "available_commands_update" {
 			return
 		}
 		cmdMu.Lock()
@@ -517,7 +574,27 @@ func (p *ACPProvider) FetchCatalogIn(ctx context.Context, launch LaunchOverride,
 	if err != nil {
 		return ProviderCatalog{}, err
 	}
-	st := parseACPSessionState(p.spec.ID, raw)
+	opened := parseACPSessionState(p.spec.ID, raw)
+	st, err := p.settledModels(ctx, launch, "", nil, func() acpSessionState {
+		cmdMu.Lock()
+		defer cmdMu.Unlock()
+		st := opened
+		if now := parseACPSessionState(p.spec.ID, updated); len(now.Models) > 0 && !st.ModelsFromSession {
+			st.Models, st.CurrentModelID, st.ConfigOptions = now.Models, now.CurrentModelID, now.ConfigOptions
+		}
+		return st
+	})
+	if err != nil {
+		return ProviderCatalog{}, err
+	}
+	if opt := st.selectOption("model"); opt != nil && p.chooseModel != nil {
+		if id := p.chooseModel(launch, opt); id != "" {
+			st.Models = slices.Clone(st.Models)
+			for i := range st.Models {
+				st.Models[i].IsDefault = st.Models[i].ID == id
+			}
+		}
+	}
 	// Commands usually follow session/new as a notification; wait briefly for them.
 	select {
 	case <-gotCommands:

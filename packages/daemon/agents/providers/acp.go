@@ -60,6 +60,10 @@ type ACPProvider struct {
 	conf          protocol.ProviderUserConf
 	vendor        acpVendor
 	defaultModels []protocol.AgentModelDefinition
+	// awaitModels is set for an agent that answers session/new before it has read all its models and sends the rest in a config_option_update. It gets the options so far and whether time is up, and says whether to go on, or why the session cannot be used.
+	awaitModels func(launch LaunchOverride, model string, opt *acpConfigOption, late bool) (ready bool, err error)
+	// chooseModel names the model of a turn for which nobody chose one; "" leaves it to the agent.
+	chooseModel func(launch LaunchOverride, opt *acpConfigOption) string
 
 	cmdMu        sync.Mutex
 	lastCommands []protocol.SlashCommand
@@ -373,10 +377,25 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 				stateMu.Unlock()
 			}
 		}
-		stateMu.Lock()
-		snapshot := state
-		stateMu.Unlock()
-		for _, step := range acpSelectionCalls(&snapshot, providerSessionID, req) {
+		snapshot, err := p.settledModels(ctx, req.Launch, req.Model, conn.Drained(), func() acpSessionState {
+			stateMu.Lock()
+			defer stateMu.Unlock()
+			return state
+		})
+		if err != nil {
+			stop()
+			return result, err
+		}
+		selection := req
+		if opt := snapshot.selectOption("model"); opt != nil && p.chooseModel != nil {
+			switch {
+			case req.Model == "" || req.Model == "default":
+				selection.Model = p.chooseModel(req.Launch, opt)
+			case !opt.hasValue(req.Model):
+				sink.OnNotice("warning", fmt.Sprintf("%s does not offer the model %s and uses %s", p.spec.Label, req.Model, opt.CurrentValue))
+			}
+		}
+		for _, step := range acpSelectionCalls(&snapshot, providerSessionID, selection) {
 			apply(step)
 		}
 		// Each model has levels of its own and starts with one of them, so the level comes after the model.
