@@ -417,7 +417,10 @@ func (r *ReviewNotesState) Draft() (ReviewDraft, bool) {
 
 // SetDraft keeps n as the comment being written in the selected workspace's checkout.
 func (r *ReviewNotesState) SetDraft(n protocol.ReviewNote) {
-	r.setDraft(r.app.CheckoutID(), &ReviewDraft{Note: n})
+	checkout := r.app.CheckoutID()
+	current := r.drafts.GetUntracked()[checkout]
+	// Editing or moving the pending comment must not start a second write before the first finishes.
+	r.setDraft(checkout, &ReviewDraft{Note: n, Saving: current.Saving && current.Note.ID == n.ID})
 }
 
 // DropDraft gives up the comment being written in the selected workspace's checkout.
@@ -458,7 +461,7 @@ func (r *ReviewNotesState) SaveDraft() {
 		switch cur, open := r.drafts.GetUntracked()[checkout]; {
 		case !open || cur.Note.ID != d.Note.ID:
 			// Given up or replaced meanwhile.
-		case ok && cur.Note.Body == d.Note.Body:
+		case ok && cur.Note == d.Note:
 			r.setDraft(checkout, nil)
 		default:
 			// Not saved, or written on meanwhile.

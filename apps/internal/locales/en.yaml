@@ -11825,6 +11825,8 @@ pubNew:
   message: "Plan publication"
 pubEdit:
   message: "Edit publication"
+pubConflict:
+  message: "This plan changed elsewhere. Reloading discards your draft."
 pubLocal:
   message: "Record only · no automatic posting"
 opsActivity:

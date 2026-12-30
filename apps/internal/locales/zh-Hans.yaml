@@ -11535,6 +11535,8 @@ pubNew:
   message: "安排发布"
 pubEdit:
   message: "编辑发布记录"
+pubConflict:
+  message: "这条排期已在别处修改。重新加载会丢弃当前草稿。"
 pubLocal:
   message: "仅记录排期，不会自动发布"
 opsActivity:

@@ -11620,6 +11620,8 @@ pubNew:
   message: "公開を計画"
 pubEdit:
   message: "公開記録を編集"
+pubConflict:
+  message: "別の画面で予定が変更されました。再読み込みすると下書きが破棄されます。"
 pubLocal:
   message: "記録のみ · 自動投稿なし"
 opsActivity:

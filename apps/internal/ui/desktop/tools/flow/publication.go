@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/csv"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -191,7 +192,14 @@ func (f *flow) publicationRow(cx *core.Scope, card func() protocol.BoardCard, no
 		return colors.Accent()
 	}
 	title := func() string { return card().Title }
+	hasDraft := func() bool {
+		c := card()
+		return f.plans.Get()[reviewKey{f.ActiveHostID.Get(), c.BoardID, c.ID}] != nil
+	}
 	edit := func() string {
+		if hasDraft() {
+			return locales.HomeDraft(cx)
+		}
 		if plan() == nil {
 			return locales.PubNew(cx)
 		}
@@ -219,8 +227,8 @@ func (f *flow) publicationRow(cx *core.Scope, card func() protocol.BoardCard, no
 				}},
 				theme.Textf(func() string {
 					p := plan()
-					if p == nil {
-						return locales.PubNew(cx)
+					if hasDraft() || p == nil {
+						return edit()
 					}
 					var results []string
 					if p.Views != "" {
@@ -286,37 +294,137 @@ func publicationCSV(cards []protocol.BoardCard, header [9]string, status func(*p
 	return out.Bytes(), w.Error()
 }
 
+// Keep incomplete input, including a partially typed local time, out of the published record.
+type publicationDraft struct {
+	base                                                   *protocol.BoardPublication
+	channel, when, assets, link, views, conversions, notes *core.Signal[string]
+	busy, saved                                            *core.Signal[bool]
+}
+
+func (b *Board) setPlan(key reviewKey, draft *publicationDraft) {
+	plans := b.plans.GetUntracked()
+	if plans[key] == draft {
+		return
+	}
+	next := maps.Clone(plans)
+	if draft == nil {
+		delete(next, key)
+	} else {
+		next[key] = draft
+	}
+	b.plans.Set(next)
+}
+
+func newPublicationDraft(cx *core.Scope, p *protocol.BoardPublication) *publicationDraft {
+	var initial protocol.BoardPublication
+	if p != nil {
+		initial = *p
+	}
+	return &publicationDraft{
+		base:    p,
+		channel: core.NewSignal(cx, initial.Channel), when: core.NewSignal(cx, localPlan(p)),
+		assets: core.NewSignal(cx, initial.Assets), link: core.NewSignal(cx, initial.LiveURL),
+		views: core.NewSignal(cx, initial.Views), conversions: core.NewSignal(cx, initial.Conversions),
+		notes: core.NewSignal(cx, initial.Notes), busy: core.NewSignal(cx, false), saved: core.NewSignal(cx, false),
+	}
+}
+
+func (d *publicationDraft) dirty() bool {
+	var p protocol.BoardPublication
+	if d.base != nil {
+		p = *d.base
+	}
+	return d.channel.Get() != p.Channel || d.when.Get() != localPlan(d.base) || d.assets.Get() != p.Assets || d.link.Get() != p.LiveURL || d.views.Get() != p.Views || d.conversions.Get() != p.Conversions || d.notes.Get() != p.Notes
+}
+
+// Merge independent edits only. The dispatcher still compares the latest snapshot under its lock.
+func mergePublication(base, mine, latest *protocol.BoardPublication) (*protocol.BoardPublication, bool) {
+	if state.EqualPtr(base, latest) || state.EqualPtr(mine, latest) {
+		return mine, true
+	}
+	if base == nil || mine == nil || latest == nil {
+		return nil, false
+	}
+	// A new URL and measurements for the previous URL do not belong together.
+	if mine.LiveURL != latest.LiveURL && (mine.LiveURL != base.LiveURL && (latest.Views != base.Views || latest.Conversions != base.Conversions) ||
+		latest.LiveURL != base.LiveURL && (mine.Views != base.Views || mine.Conversions != base.Conversions)) {
+		return nil, false
+	}
+	out := *mine
+	merge := func(field *string, original, remote string) bool {
+		if *field == original {
+			*field = remote
+		}
+		return remote == original || remote == *field
+	}
+	if !merge(&out.Channel, base.Channel, latest.Channel) ||
+		!merge(&out.PlannedAt, base.PlannedAt, latest.PlannedAt) ||
+		!merge(&out.Assets, base.Assets, latest.Assets) ||
+		!merge(&out.LiveURL, base.LiveURL, latest.LiveURL) ||
+		!merge(&out.Views, base.Views, latest.Views) ||
+		!merge(&out.Conversions, base.Conversions, latest.Conversions) ||
+		!merge(&out.Notes, base.Notes, latest.Notes) {
+		return nil, false
+	}
+	return &out, true
+}
+
 func (f *flow) publicationForm(cx *core.Scope) core.Node {
 	open := func() bool { return f.editing.Get() != nil }
-	return core.Show{When: open, Then: func(cx *core.Scope) core.Node {
-		card := *f.editing.Get()
-		colors := ui.ColorsOf(cx)
-		draft := protocol.BoardPublication{}
-		if card.Publication != nil {
-			draft = *card.Publication
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		selected := f.editing.Get()
+		if selected == nil {
+			return core.Group{}
 		}
-		busy, confirm := core.NewSignal(cx, false), core.NewSignal(cx, false)
+		card := *selected
+		key := reviewKey{f.ActiveHostID.GetUntracked(), card.BoardID, card.ID}
+		colors := ui.ColorsOf(cx)
+		draft := f.plans.GetUntracked()[key]
+		if draft == nil {
+			draft = newPublicationDraft(f.Scope, card.Publication)
+		}
+		busy := draft.busy
+		channel, when, assets, link := draft.channel, draft.when, draft.assets, draft.link
+		views, conversions, notes := draft.views, draft.conversions, draft.notes
+		confirm, conflict := core.NewSignal(cx, false), core.NewSignal(cx, false)
 		problem := core.NewSignal(cx, "")
-		channel := core.NewSignal(cx, draft.Channel)
-		when := core.NewSignal(cx, localPlan(card.Publication))
-		assets := core.NewSignal(cx, draft.Assets)
-		link := core.NewSignal(cx, draft.LiveURL)
-		views := core.NewSignal(cx, draft.Views)
-		conversions := core.NewSignal(cx, draft.Conversions)
-		notes := core.NewSignal(cx, draft.Notes)
 		close := func() { f.editing.Set(nil) }
+		cx.Effect(func() {
+			if draft.saved.Get() {
+				close()
+			}
+		})
+		latest := func() *protocol.BoardCard {
+			if f.ActiveHostID.GetUntracked() == key.host && f.board().ID == key.board {
+				for _, c := range f.cards() {
+					if c.ID == key.card {
+						return &c
+					}
+				}
+			}
+			return nil
+		}
 		submit := func(next *protocol.BoardPublication) {
-			if busy.GetUntracked() || card.BoardID != f.board().ID {
+			if busy.GetUntracked() {
 				return
 			}
+			current := latest()
+			if current == nil {
+				conflict.Set(true)
+				return
+			}
+			merged, ok := mergePublication(draft.base, next, current.Publication)
+			if !ok {
+				conflict.Set(true)
+				return
+			}
+			f.setPlan(key, draft)
 			busy.Set(true)
-			f.Boards.EditPublication(card, next, func(ok bool) {
-				if cx.Disposed() {
-					return
-				}
+			f.Boards.EditPublication(*current, merged, func(ok bool) {
 				busy.Set(false)
 				if ok {
-					close()
+					f.setPlan(key, nil)
+					draft.saved.Set(true)
 				}
 			})
 		}
@@ -329,8 +437,8 @@ func (f *flow) publicationForm(cx *core.Scope) core.Node {
 					return
 				}
 				p.PlannedAt = t.UTC().Format(time.RFC3339)
-				if raw == localPlan(card.Publication) {
-					p.PlannedAt = draft.PlannedAt
+				if draft.base != nil && raw == localPlan(draft.base) {
+					p.PlannedAt = draft.base.PlannedAt
 				}
 			}
 			for _, url := range strings.Split(p.Assets+"\n"+p.LiveURL, "\n") {
@@ -361,7 +469,17 @@ func (f *flow) publicationForm(cx *core.Scope) core.Node {
 			}
 			return core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 5}, Children: []core.Node{
 				theme.Textf(name, 13, ui.Medium, colors.Text),
-				motion.Input{TestID: "pub-" + id, Value: v.Get, OnChange: func(s string) { v.Set(s); problem.Set(""); confirm.Set(false) }, Disabled: busy.Get, Multiline: multi, LabelFunc: name, PlaceholderFunc: func() string { return hint }, Style: core.Style{Height: core.Pt(height)}},
+				motion.Input{TestID: "pub-" + id, Value: v.Get, OnChange: func(s string) {
+					v.Set(s)
+					problem.Set("")
+					confirm.Set(false)
+					conflict.Set(false)
+					if draft.dirty() {
+						f.setPlan(key, draft)
+					} else {
+						f.setPlan(key, nil)
+					}
+				}, Disabled: busy.Get, Multiline: multi, LabelFunc: name, PlaceholderFunc: func() string { return hint }, Style: core.Style{Height: core.Pt(height)}},
 			}}
 		}
 		row := func(nodes ...core.Node) core.Node {
@@ -381,6 +499,9 @@ func (f *flow) publicationForm(cx *core.Scope) core.Node {
 					row(field("notes", locales.PubNotes, notes, true, "")),
 				}},
 			}},
+			core.Show{When: conflict.Get, Then: func(cx *core.Scope) core.Node {
+				return theme.Textf(func() string { return locales.PubConflict(cx) }, 13, ui.Medium, colors.Danger)
+			}},
 			core.Show{When: func() bool { return problem.Get() != "" }, Then: func(cx *core.Scope) core.Node { return theme.Textf(problem.Get, 13, ui.Medium, colors.Danger) }},
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
 				core.Show{When: func() bool { return card.Publication != nil }, Then: func(cx *core.Scope) core.Node {
@@ -398,11 +519,26 @@ func (f *flow) publicationForm(cx *core.Scope) core.Node {
 					}}
 				}},
 				core.View{Style: ui.FillRest},
-				motion.Action{TestID: "pub-cancel", Variant: ui.ButtonOutline, Disabled: busy.Get, TextFunc: func() string { return locales.ActionCancel(cx) }, OnPress: close},
+				motion.Action{TestID: "pub-cancel", Variant: ui.ButtonOutline, Disabled: busy.Get, TextFunc: func() string {
+					if conflict.Get() {
+						return locales.FileReload(cx)
+					}
+					if draft.dirty() {
+						return locales.ShellDiscard(cx)
+					}
+					return locales.ActionCancel(cx)
+				}, OnPress: func() {
+					f.setPlan(key, nil)
+					if conflict.GetUntracked() {
+						f.editing.Set(latest())
+						return
+					}
+					close()
+				}},
 				motion.Action{TestID: "pub-save", Variant: ui.ButtonPrimary, Disabled: func() bool {
-					return busy.Get() || strings.TrimSpace(channel.Get()) == "" || f.ConnStatus.Get() != "connected"
+					return busy.Get() || conflict.Get() || strings.TrimSpace(channel.Get()) == "" || f.ConnStatus.Get() != "connected"
 				}, TextFunc: func() string { return locales.ActionSave(cx) }, OnPress: save},
 			}},
 		}}
-	}}
+	})
 }
