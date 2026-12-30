@@ -18753,9 +18753,9 @@ Kaji を閉じてもセッションが動き続けます
 閉じる
 今すぐデーモンを再起動しますか？
 今すぐ再起動すると次の作業が止まります:
-
-
-
+席を外している間、または終了時にインストールします。セッションは動き続けます。
+通話、ブラウザーの操作、未保存の変更が終わるまで待ちます。
+新しいバージョンで再起動しています…
 Cloudflare に未保存の内容があります
 デーモンを残して終了
 Kaji ホーム
@@ -23607,9 +23607,9 @@ Pull Request
 关闭
 立即重启守护进程？
 立即重启会停止以下工作：
-
-
-
+会在你离开时或退出应用时安装，会话继续运行。
+等通话、浏览器操作或未保存的改动结束后再安装。
+正在重启并切换到新版本…
 Cloudflare 有未保存的内容
 保留守护进程并退出
 Kaji 主目录
@@ -67332,6 +67332,10 @@ func (msgs Messages) AppUpdateReady(name string, version string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(name) + " " + msgs.arg(version) + " is ready"
+		case "ja":
+			return name + " " + version + " の準備ができました"
+		case "zh-Hans":
+			return name + " " + version + " 已就绪"
 		}
 	}
 }
@@ -67396,6 +67400,10 @@ func (msgs Messages) AppUpdateDone(name string, version string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(name) + " was updated to " + msgs.arg(version)
+		case "ja":
+			return name + " を " + version + " に更新しました"
+		case "zh-Hans":
+			return name + " 已更新到 " + version
 		}
 	}
 }
@@ -67439,6 +67447,10 @@ func (msgs Messages) AppUpdateFailed(name string, version string) string {
 		switch lang {
 		case "", "en":
 			return "The update to " + msgs.arg(name) + " " + msgs.arg(version) + " did not work"
+		case "ja":
+			return name + " の " + version + " への更新に失敗しました"
+		case "zh-Hans":
+			return name + " 更新到 " + version + " 失败"
 		}
 	}
 }
@@ -67480,6 +67492,10 @@ func (msgs Messages) AppUpdateKept(version string) string {
 		switch lang {
 		case "", "en":
 			return "You are on " + msgs.arg(version) + ". The next version is tried by itself."
+		case "ja":
+			return "現在は " + version + " のままです。次のバージョンは自動で試します。"
+		case "zh-Hans":
+			return "当前仍是 " + version + "，下个版本会自动再试。"
 		}
 	}
 }

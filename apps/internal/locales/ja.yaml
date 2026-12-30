@@ -5279,6 +5279,20 @@ daemonUpdateConfirmTitle:
   message: "今すぐデーモンを再起動しますか？"
 daemonUpdateConfirmStops:
   message: "今すぐ再起動すると次の作業が止まります:"
+appUpdateReady:
+  message: "{name} {version} の準備ができました"
+appUpdateWhenAway:
+  message: "席を外している間、または終了時にインストールします。セッションは動き続けます。"
+appUpdateInUse:
+  message: "通話、ブラウザーの操作、未保存の変更が終わるまで待ちます。"
+appUpdateRestarting:
+  message: "新しいバージョンで再起動しています…"
+appUpdateDone:
+  message: "{name} を {version} に更新しました"
+appUpdateFailed:
+  message: "{name} の {version} への更新に失敗しました"
+appUpdateKept:
+  message: "現在は {version} のままです。次のバージョンは自動で試します。"
 quitGuardSessionsRunning:
   message: "{count} 個のセッションが実行中"
 quitGuardDeploysRunning:
