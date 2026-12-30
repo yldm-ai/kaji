@@ -97,7 +97,7 @@ func hasPossibleMarkdown(s string) bool {
 		if i < n && s[i] != '\n' {
 			c := s[i]
 			switch c {
-			case '#', '>', '-', '+', '*', '=', '_', '`', '~', '\t', '[', ']', '<', '|':
+			case '#', '>', '-', '+', '*', '=', '_', '`', '~', '\t', '[', ']', '<', '|', ':':
 				return true
 			}
 			if c >= '0' && c <= '9' {
