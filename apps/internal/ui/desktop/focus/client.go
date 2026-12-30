@@ -18,7 +18,8 @@ import (
 	"strings"
 )
 
-func Run(c desktop.Client) {
+// Run starts c against the daemon of this computer, in a window of the given size until the user has chosen another.
+func Run(c desktop.Client, width, height core.Points) {
 	if sshtunnel.AnswerSSH() {
 		return
 	}
@@ -28,7 +29,12 @@ func Run(c desktop.Client) {
 		nsgo.SetMainView(cx, func(cx *core.Scope) core.Node {
 			return desktop.RootWithOptions(cx, c, state.BootOptions{AutoStartLocal: true, DaemonURL: os.Getenv("KAJI_DAEMON_URL")})
 		})
-	}, nsgo.WindowSize(1200, 800), nsgo.WindowConstraints(c.Limits))
+	}, nsgo.WindowSize(width, height), nsgo.WindowConstraints(c.Limits))
+}
+
+// Surface is a layout that fills the window with content and has nothing to reveal.
+func Surface(a *state.AppState, content core.Node) desktop.Surface {
+	return desktop.Surface{Content: content, Overlay: core.Group{}, Visible: func() bool { return true }, Reveal: func() {}, BannerHeight: func() core.Points { return 0 }, OpenDesk: a.ActiveNav.Set}
 }
 
 func Client(title string, icon func() *core.SVG, home state.NavSection, page func(*core.Scope, *state.AppState) core.Node) desktop.Client {
@@ -53,6 +59,6 @@ func Client(title string, icon func() *core.SVG, home state.NavSection, page fun
 				}},
 			}}
 			content := core.View{TestID: "client-" + id, Style: ui.FillRest, StyleFunc: theme.Filled(colors.Surface), Children: []core.Node{bar, core.Show{When: atHome, Then: func(cx *core.Scope) core.Node { return page(cx, a) }, Else: func(cx *core.Scope) core.Node { return desktop.Destination(cx, a) }}}}
-			return desktop.Surface{Content: content, Overlay: core.Group{}, Visible: func() bool { return true }, Reveal: func() {}, BannerHeight: func() core.Points { return 0 }, OpenDesk: a.ActiveNav.Set}
+			return Surface(a, content)
 		}}
 }

@@ -126,21 +126,7 @@ func settingsBoardWorkspace(cx *core.Scope, app *state.AppState, item func() pro
 
 // settingsArenas are the prompts that several sessions work on side by side, each with its workspaces, newest first (tracked).
 func settingsArenas(app *state.AppState) []screens.ArenaGroupView {
-	var out []screens.ArenaGroupView
-	at := map[string]int{}
-	for _, w := range app.Workspaces.Get() {
-		if w.Archived || w.ArenaGroupID == "" {
-			continue
-		}
-		i, ok := at[w.ArenaGroupID]
-		if !ok {
-			i = len(out)
-			at[w.ArenaGroupID] = i
-			out = append(out, screens.ArenaGroupView{GroupID: w.ArenaGroupID, Prompt: w.ArenaPrompt})
-		}
-		out[i].Lanes = append(out[i].Lanes, w)
-	}
-	return out
+	return screens.ArenaGroups(app.Workspaces.Get())
 }
 
 // PhoneArenaCount is how many prompts are being compared (tracked).
