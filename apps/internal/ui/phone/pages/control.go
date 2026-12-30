@@ -181,7 +181,7 @@ func (c *controlPage) wanted() controlView {
 			}
 		}
 	}
-	if !busy && filter == state.ControlNow && counts[state.ControlArchived] == 0 && len(v.Rows)+len(v.Tasks)+len(v.Deck)+len(v.Alerts) == 0 && phone.Online(c.app) {
+	if !busy && filter == state.ControlNow && counts[state.ControlArchived] == 0 && len(v.Rows)+len(v.Tasks)+len(v.Deck)+len(v.Alerts) == 0 && c.app.ShownStatus() == "connected" {
 		v.Near = c.near()
 	}
 	return v
@@ -901,7 +901,7 @@ func (c *controlPage) empty(cx *core.Scope) core.Node {
 					return locales.PhSpaceArchived(cx) + " · " + strconv.Itoa(app.Control.Counts()[state.ControlArchived])
 				}, func() { app.Control.Filter.Set(state.ControlArchived) }),
 			}}
-		case !phone.Online(app):
+		case app.ShownStatus() != "connected":
 			return phone.Unreached(cx, app)
 		case len(app.Projects.Get()) == 0 && len(app.Providers.Get()) > 0:
 			// Without a project there is nowhere to start anything.

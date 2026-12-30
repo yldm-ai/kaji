@@ -44,7 +44,7 @@ func Starting(cx *core.Scope, app *state.AppState, tint func() core.Color) core.
 // ConnProblem says why the active host does not answer, or "" while it is connected or being dialed (tracked).
 func ConnProblem(cx *core.Scope, app *state.AppState) string {
 	switch {
-	case app.ConnStatus.Get() != "error":
+	case app.ConnStatus.Get() != "error" || app.SilentResuming():
 		return ""
 	case app.ActiveHostNeedsPairing():
 		return cmp.Or(app.ConnHelp.Get(), locales.PhonePairNeeded(cx, app.ActiveHostName()))

@@ -783,7 +783,16 @@ func (s *AppState) hostUnreached(id string) {
 	if h, ok := s.RemoteSessions.GetUntracked()[id]; !ok || h.Hub || h.Status == RemoteOffline {
 		return
 	}
-	s.updateRemoteHost(id, func(h *RemoteHost) { h.lose(s.Scope.Now()) })
+	s.updateRemoteHost(id, func(h *RemoteHost) {
+		if s.inBG.Load() {
+			if h.Lost.IsZero() {
+				h.Lost = s.Scope.Now()
+			}
+			h.Status, h.listing = RemoteStale, false
+			return
+		}
+		h.lose(s.Scope.Now())
+	})
 }
 
 // hostReached records that saved host id answers its background session, whose lists are still on their way.

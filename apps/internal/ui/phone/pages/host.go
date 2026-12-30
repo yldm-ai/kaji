@@ -115,7 +115,7 @@ func hostAction(cx *core.Scope, app *state.AppState, node func() state.Node) cor
 		return core.View{Style: core.Style{Margin: core.Edges{Top: 14}}, Children: []core.Node{b}}
 	}
 	return core.Show{When: current, Then: func(cx *core.Scope) core.Node {
-		return core.Show{When: func() bool { return phone.Online(app) }, Then: func(cx *core.Scope) core.Node {
+		return core.Show{When: func() bool { return app.ShownStatus() == "connected" }, Then: func(cx *core.Scope) core.Node {
 			return button(phone.Button{TestID: "host-start", Kind: phone.Primary, Icon: lucide.SquarePen, Text: func() string { return locales.PhHostStart(cx) }, OnPress: func() {
 				app.Home.SendTo(core.Untracked(cx, node).ServerID)
 				navigation.Of(app.Shell).OpenCompose(navigation.ComposeTarget{})

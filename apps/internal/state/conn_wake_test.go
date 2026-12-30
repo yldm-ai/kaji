@@ -152,3 +152,141 @@ func TestWakeSkipsTheWaitForTheNextTry(t *testing.T) {
 	app.SetEnvironment(core.Environment{Network: &core.Network{Online: true}})
 	app.WaitUntil(3*time.Second, func() bool { return shownDials.Load() > a && otherDials.Load() > b })
 }
+
+// A silently dead connection replaced after minimize and reopen swaps in the fresh socket without ever dropping ConnStatus or flashing connecting/offline.
+func TestSilentHotSwapAfterMinimizeNeverDropsConnStatus(t *testing.T) {
+	d, _ := startPairingDaemon(t)
+	link := newSleepyLink(t, d)
+	s, app := startSavedPhone(t, "shown", HostEntry{ID: "shown", Name: "Studio", URL: link.url})
+	app.WaitUntil(20*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "connected" })
+
+	var dropped, shownDropped, unreachable atomic.Bool
+	app.Post(func() {
+		s.Scope.Effect(func() {
+			if s.ConnStatus.Get() != "connected" {
+				dropped.Store(true)
+			}
+			if s.ShownStatus() != "connected" {
+				shownDropped.Store(true)
+			}
+			if s.Unreachable() {
+				unreachable.Store(true)
+			}
+		})
+	})
+	app.Settle()
+
+	beforeDials := link.dials.Load()
+	beforeGen := s.ConnGen.GetUntracked()
+	app.SetEnvironment(core.Environment{Lifecycle: core.LifecycleBackground})
+	link.sleep()
+	app.FastForward(time.Hour)
+	app.SetEnvironment(core.Environment{})
+	app.WaitUntil(15*time.Second, func() bool {
+		return link.dials.Load() > beforeDials && s.ConnGen.GetUntracked() > beforeGen && s.ConnStatus.GetUntracked() == "connected"
+	})
+	if dropped.Load() {
+		t.Fatal("hot-swap dropped ConnStatus out of connected")
+	}
+	if shownDropped.Load() || unreachable.Load() {
+		t.Fatal("hot-swap flashed connecting or offline")
+	}
+}
+
+// A dial that was left hanging while the phone was suspended in the background is replaced immediately on reopen instead of waiting for the 10-second connect timeout.
+func TestFrozenBackgroundDialRedialsImmediatelyOnReopen(t *testing.T) {
+	d, _ := startPairingDaemon(t)
+	to, err := url.Parse(d.WSURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+
+	var dials atomic.Int64
+	hangNext := new(atomic.Bool)
+	hung := make(chan struct{}, 1)
+	releaseHung := make(chan struct{})
+	t.Cleanup(func() { close(releaseHung) })
+
+	go func() {
+		for {
+			near, err := l.Accept()
+			if err != nil {
+				return
+			}
+			dials.Add(1)
+			if hangNext.CompareAndSwap(true, false) {
+				select {
+				case hung <- struct{}{}:
+				default:
+				}
+				go func(c net.Conn) {
+					<-releaseHung
+					_ = c.Close()
+				}(near)
+				continue
+			}
+			far, err := net.Dial("tcp", to.Host)
+			if err != nil {
+				_ = near.Close()
+				continue
+			}
+			pass := func(dst, src net.Conn) {
+				buf := make([]byte, 32<<10)
+				for {
+					n, err := src.Read(buf)
+					if err != nil {
+						_ = dst.Close()
+						return
+					}
+					if _, err := dst.Write(buf[:n]); err != nil {
+						_ = src.Close()
+						return
+					}
+				}
+			}
+			go pass(near, far)
+			go pass(far, near)
+		}
+	}()
+
+	s, app := startSavedPhone(t, "shown", HostEntry{ID: "shown", Name: "Studio", URL: "ws://" + l.Addr().String() + "/ws"})
+	app.WaitUntil(20*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "connected" })
+
+	var flashed atomic.Bool
+	app.Post(func() {
+		s.Scope.Effect(func() {
+			if s.ShownStatus() != "connected" || s.Unreachable() {
+				flashed.Store(true)
+			}
+		})
+	})
+	app.Settle()
+
+	genBefore := s.ConnGen.GetUntracked()
+	app.SetEnvironment(core.Environment{Lifecycle: core.LifecycleBackground})
+	app.Settle()
+	hangNext.Store(true)
+	s.Client().Drop()
+	select {
+	case <-hung:
+	case <-time.After(5 * time.Second):
+		t.Fatal("background dial never entered hanging state")
+	}
+
+	reopened := time.Now()
+	app.SetEnvironment(core.Environment{})
+	app.WaitUntil(3*time.Second, func() bool {
+		return s.ConnGen.GetUntracked() > genBefore && s.ConnStatus.GetUntracked() == "connected"
+	})
+	if took := time.Since(reopened); took > 3*time.Second {
+		t.Fatalf("reopen waited for frozen background dial: %v", took)
+	}
+	if flashed.Load() {
+		t.Fatal("frozen background dial flashed connecting or offline on reopen")
+	}
+}

@@ -49,7 +49,7 @@ func timelineSyncStatus(cx *core.Scope, app *state.AppState, sessionID func() st
 		if v == nil {
 			return state.TimelineSynced
 		}
-		if c := app.ConnStatus.Get(); c != "connected" && c != "" {
+		if c := app.ShownStatus(); c != "connected" && c != "" {
 			return "reconnecting"
 		}
 		return v.Status.Get()

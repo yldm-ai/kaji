@@ -325,6 +325,9 @@ func (s *AppState) initRemoteSessions(cx *core.Scope) {
 
 // markStaleRemoteHosts marks the polled hosts whose last list grew too old, and those offline whose connection did not come back.
 func (s *AppState) markStaleRemoteHosts(now time.Time) {
+	if s.inBG.Load() {
+		return
+	}
 	cur := s.RemoteSessions.GetUntracked()
 	var next map[string]RemoteHost
 	for id, h := range cur {

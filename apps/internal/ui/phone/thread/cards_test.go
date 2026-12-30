@@ -325,3 +325,27 @@ func TestPhoneSyncStatusFits(t *testing.T) {
 		})
 	}
 }
+
+// TestPhoneSyncStatusSkipsBriefUpdating ensures a quick post-resume catch-up does not flash the "Updating messages" pill, while a slow catch-up still shows it.
+func TestPhoneSyncStatusSkipsBriefUpdating(t *testing.T) {
+	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 844}, loginTurn(), PhoneView)
+	s.Post(func() { s.state.TimelineView("a").Status.Set(state.TimelineUpdating) })
+	s.Settle()
+	s.FastForward(200 * time.Millisecond)
+	if s.Exists("id:timeline-sync-status") {
+		t.Fatal("brief updating flashed timeline-sync-status")
+	}
+	s.Post(func() { s.state.TimelineView("a").Status.Set(state.TimelineSynced) })
+	s.Settle()
+	s.FastForward(time.Second)
+	if s.Exists("id:timeline-sync-status") {
+		t.Fatal("sync status appeared after catch-up finished")
+	}
+	// A slow catch-up still shows the indicator after the grace window.
+	s.Post(func() { s.state.TimelineView("a").Status.Set(state.TimelineUpdating) })
+	s.Settle()
+	s.FastForward(600 * time.Millisecond)
+	if !s.Exists("id:timeline-sync-status") {
+		t.Fatal("slow catch-up did not show timeline-sync-status")
+	}
+}

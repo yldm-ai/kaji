@@ -207,9 +207,10 @@ func hostScope(cx *core.Scope, app *state.AppState, room func() core.Points, und
 		face.Height, face.Padding, face.MaxWidth = core.Pt(28), core.Edges{Right: 6}, core.Pct(100)
 		label, slop = core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, core.Edges{Top: 4, Bottom: 12}
 	}
+	online := func() bool { return app.ShownStatus() == "connected" }
 	words := func() string {
 		switch {
-		case Online(app):
+		case online():
 			return locales.PhComputersOnline(cx, strconv.Itoa(app.OnlineComputers()))
 		case app.ShownStatus() == "connecting":
 			return locales.PhSettingsConnecting(cx)
@@ -221,7 +222,7 @@ func hostScope(cx *core.Scope, app *state.AppState, room func() core.Points, und
 		OnPress: func(core.PressEvent) { navigation.Of(app.Shell).SelectMobileTab(navigation.MobileTabHosts) },
 		HitSlop: slop, Style: face, StyleFunc: Pressed(cx), Children: []core.Node{
 			core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 3.5, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
-				if Online(app) {
+				if online() {
 					return core.Style{Background: colors.Up()}
 				}
 				return core.Style{Background: colors.Faint()}
@@ -229,7 +230,7 @@ func hostScope(cx *core.Scope, app *state.AppState, room func() core.Points, und
 			core.Show{When: named, Then: func(*core.Scope) core.Node {
 				return Label(words, TypeScope.Merge(label), colors.Muted, 1)
 			}, Else: func(cx *core.Scope) core.Node {
-				return core.Show{When: func() bool { return Online(app) }, Then: func(*core.Scope) core.Node {
+				return core.Show{When: online, Then: func(*core.Scope) core.Node {
 					return core.Text{TestID: "home-host-online", ContentFunc: func() string { return strconv.Itoa(app.OnlineComputers()) }, NoFontScaling: true, MaxLines: 1, Style: TypeScope.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: theme.Colored(colors.Muted)}
 				}}
 			}},
