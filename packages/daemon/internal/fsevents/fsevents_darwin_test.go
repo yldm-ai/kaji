@@ -286,3 +286,47 @@ func TestOneStreamForATree(t *testing.T) {
 		t.Fatalf("removed twice: %v", err)
 	}
 }
+
+// A volume that does not answer holds up whoever asks for a folder on it, and must not hold up the events of the others.
+func TestAFolderThatDoesNotAnswerHoldsUpNoEvents(t *testing.T) {
+	if !Prompt() {
+		t.Skip("FSEvents answers late on this computer")
+	}
+	stuck, dir := t.TempDir(), t.TempDir()
+	real, err := realPath(stuck)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked, release := make(chan struct{}, 1), make(chan struct{})
+	defer close(release)
+	w, err := newWatcher(func(name string) (os.FileInfo, error) {
+		if name == real {
+			select {
+			case asked <- struct{}{}:
+			default:
+			}
+			<-release
+		}
+		return os.Lstat(name)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	for _, folder := range []string{stuck, dir} {
+		if err := w.Add(folder); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for late, waits := time.After(10*time.Second), true; waits; {
+		select {
+		case <-asked:
+			waits = false
+		case <-w.Events:
+		case <-late:
+			t.Fatal("nobody looked after the folder")
+		}
+	}
+	write(t, filepath.Join(dir, "a.txt"))
+	next(t, w, filepath.Join(dir, "a.txt"), fsnotify.Create)
+}

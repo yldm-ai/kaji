@@ -164,7 +164,62 @@ func TestWorkspaceWatcherObservesNestedEdits(t *testing.T) {
 }
 
 // onlyFsnotify keeps a watcher from changing to FSEvents.
-func onlyFsnotify() (folderWatcher, <-chan fsnotify.Event, <-chan error) { return nil, nil, nil }
+var onlyFsnotify betterWatcher
+
+// A system whose better watcher is late at the start of the daemon is tried again. The roots that were polled until then are watched from there on, and what changed while the watchers changed is seen.
+func TestWorkspaceWatcherTriesTheBetterOneAgain(t *testing.T) {
+	repo := initRepo(t)
+	if err := os.MkdirAll(filepath.Join(repo, "sub", "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	inTime := make(chan struct{})
+	better := func(again bool) (folderWatcher, <-chan fsnotify.Event, <-chan error) {
+		select {
+		case <-inTime:
+		default:
+			return nil, nil, nil
+		}
+		next, err := fsnotify.NewWatcher()
+		if err != nil || !again {
+			t.Errorf("again %v: %v", again, err)
+			return nil, nil, nil
+		}
+		return next, next.Events, next.Errors
+	}
+	var rec statusRecorder
+	w, err := startWorkspaceWatcher(git.NewService(), rec.record, better, 20*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.mu.Lock()
+	w.budget = 1
+	w.mu.Unlock()
+	w.Watch(repo)
+	waitFor(t, 10*time.Second, "the root is polled", func() bool { return w.isDegraded(repo) })
+	close(inTime)
+	waitFor(t, 10*time.Second, "the root is watched", func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		wr := w.roots[repo]
+		return wr.ready && !wr.degraded && wr.canary == ""
+	})
+	if err := os.WriteFile(filepath.Join(repo, "sub", "deep", "new.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec.waitFor(t, repo, func(st protocol.CheckoutStatus) bool { return st.Untracked > 0 })
+	if left, _ := filepath.Glob(filepath.Join(repo, ".git", git.WatchCanaryPrefix+"*")); len(left) > 0 {
+		t.Errorf("left behind: %q", left)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if again := w.roots[repo].rescan; again != watchTreeRescan {
+		t.Errorf("the root is read again after %s", again)
+	}
+	if used := w.roots[repo].entries; w.used != used || used < 4 {
+		t.Errorf("%d entries are used, the root has %d", w.used, used)
+	}
+}
 
 // With kqueue a watch opens the files of its folder, and closing kaji.db drops the daemon's locks on it.
 func TestWorkspaceWatcherLeavesTheOwnDatabaseAlone(t *testing.T) {
@@ -182,7 +237,7 @@ func TestWorkspaceWatcherLeavesTheOwnDatabaseAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	w, err := startWorkspaceWatcher(git.NewService(), func(string, protocol.CheckoutStatus) {}, onlyFsnotify)
+	w, err := startWorkspaceWatcher(git.NewService(), func(string, protocol.CheckoutStatus) {}, onlyFsnotify, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,7 +471,7 @@ func TestWorkspaceWatcherSharesOneBudget(t *testing.T) {
 	if watchCountsFiles {
 		cost += dirs * perDir
 	}
-	w, err := startWorkspaceWatcher(git.NewService(), nil, onlyFsnotify)
+	w, err := startWorkspaceWatcher(git.NewService(), nil, onlyFsnotify, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
