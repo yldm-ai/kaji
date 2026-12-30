@@ -31,4 +31,4 @@ All with `GOWORK=off` in `packages/daemon`. The first two lines ran on `8b96a3df
 
 - `./automation/eventhooks`, `./fleet/placement`, `./repo/githubauth`: pass.
 - `./server`, six tests for placement, overload relief and fresh questions: pass.
-- `./system/providerauth`: pass.
+- `./system/providerauth`, `./fleet/cloud`, `./release/rollout`: pass.
