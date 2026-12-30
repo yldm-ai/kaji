@@ -22,6 +22,22 @@ Evidence: source review of `packages/daemon/fleet/placement`, `packages/daemon/s
 | P3 | Cost and idle reclaim | Pool nodes are destroyed after idle timeout, stopped when budget is exhausted when the provider supports pausing, and protected from reclaim while working or holding unsaved work. | cloud manager idle/budget paths and cloud-pool tests. | Live-check idle timestamps, provider state, hourly cost, and destroy/stop events. |
 | P3 | Explainability | Placement reasons include plain-language host status, measured values/caps, slot counts, passed-over hosts, and the last decision. | `PlacementReasonText`, `whyNext`, `whyPlaced`, and reason-text tests. | Capture the live `Why` and `Last.Why` fields for the named hosts; avoid adding opaque reason codes without text. |
 
+## Owner architecture: deterministic sizing and autoscaling
+
+The placement decision must remain daemon code with a millisecond-scale bounded path. The critical sequence is:
+
+1. Read the latest local/remote host snapshot.
+2. Compute effective CPU, memory, disk, and session caps with `PlacementConfig.Effective`.
+3. Compute truthful free slots with `Gauge.freeSlots`, including reservations and starting work.
+4. Filter capabilities and host rules, then order eligible hosts with `Placer.Compare` plus the fairness tie-breaker.
+5. Reserve atomically, or enqueue and ask `Manager.Grow` for the next approved cloud provider.
+
+No agent session, prompt, provider turn, or LLM request belongs in this sequence. The current implementation follows that rule: placement calls local daemon state and cached provider snapshots, while cloud growth uses configured GCP → Azure → AWS preference, budgets, and zone fallback. The existing tie-rotation fix is part of this architecture because fairness is a deterministic daemon decision, not a classifier decision.
+
+Task classification is optional and off the critical path. If a future request is ambiguous, an asynchronous classifier may return a short-lived, keyed result such as resource class or required capability. The daemon must use a versioned cache with a strict deadline; on cache miss, timeout, malformed output, quota failure, or disagreement, it must use the deterministic rule classifier. Classification may refine requirements but may not override capacity, safety, cordon, capability, budget, or provider-order rules. Autoscaling starts from the rule result immediately and never waits for an LLM.
+
+Required observability for this contract: decision duration, whether rules or a cached classification supplied requirements, cache age, fallback reason, selected host/provider, and the plain-language placement reason. These fields must not include prompts, credentials, or private session content.
+
 ## Implemented in this PR
 
 Exact-load ties now rotate after the host whose reservation was most recently observed. This leaves materially less-loaded hosts first, preserves source order before any placement, and prevents a source-first host from becoming a pile-up point when hosts are equally idle.
