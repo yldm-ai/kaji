@@ -812,6 +812,8 @@ func TestEndedScriptLeavesItsReusedPIDAlone(t *testing.T) {
 	go func() { _ = other.Wait(); close(died) }()
 	t.Cleanup(func() { _ = other.Process.Kill(); <-died })
 	rs := m.running["ws:once"]
+	// The system gives the number to another program only once the whole group is gone, which the manager may see up to a second after the end.
+	waitFor(t, 10*time.Second, func() bool { rs.mu.Lock(); defer rs.mu.Unlock(); return rs.groupGone })
 	rs.mu.Lock()
 	rs.status.PID = other.Process.Pid
 	rs.mu.Unlock()

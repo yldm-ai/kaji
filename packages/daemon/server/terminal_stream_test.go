@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -239,20 +240,29 @@ func TestTerminalStreamOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var printed atomic.Int64
+	if _, _, _, err := d.terminals.Attach(info.ID, "count", terminal.Subscriber{OnOutput: func(_ uint8, data []byte) { printed.Add(int64(len(data))) }}); err != nil {
+		t.Fatal(err)
+	}
+	// A terminal hands over a kilobyte at a time, so on a busy computer megabytes take longer than any wait here should. The time counts from the last output.
 	waitFor := func(what string, cond func() bool) {
 		t.Helper()
-		for deadline := time.Now().Add(20 * time.Second); !cond(); time.Sleep(10 * time.Millisecond) {
+		seen, deadline := int64(-1), time.Time{}
+		for ; !cond(); time.Sleep(10 * time.Millisecond) {
+			if n := printed.Load(); n != seen {
+				seen, deadline = n, time.Now().Add(20*time.Second)
+			}
 			if time.Now().After(deadline) {
 				t.Fatalf("no %s", what)
 			}
 		}
 	}
-	run := func(command, printed string) {
+	run := func(command, want string) {
 		t.Helper()
 		if err := d.terminals.WriteInput(info.ID, []byte(command+"\r")); err != nil {
 			t.Fatal(err)
 		}
-		waitFor(printed, func() bool { out, _ := d.terminals.Capture(info.ID); return strings.Contains(out, printed) })
+		waitFor(want, func() bool { out, _ := d.terminals.Capture(info.ID); return strings.Contains(out, want) })
 	}
 	run("echo before-$((40+2))", "before-42")
 

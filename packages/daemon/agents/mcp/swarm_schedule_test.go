@@ -133,12 +133,18 @@ func TestSwarmGrowsAndShrinksWithWorkAndLoad(t *testing.T) {
 	}
 	settle := func(what string, want int) {
 		t.Helper()
-		deadline := time.Now().Add(20 * time.Second)
-		for g.at() != want {
-			if time.Now().After(deadline) {
-				t.Fatalf("%s: %d workers run, want %d", what, g.at(), want)
+		// Every worker that ends or starts takes a few Git commands, so the time counts from the last one that did.
+		for last, at := -1, time.Now(); ; time.Sleep(5 * time.Millisecond) {
+			n := g.at()
+			if n == want {
+				break
 			}
-			time.Sleep(5 * time.Millisecond)
+			if n != last {
+				last, at = n, time.Now()
+			}
+			if time.Since(at) > 20*time.Second {
+				t.Fatalf("%s: %d workers run, want %d", what, n, want)
+			}
 		}
 		// Nothing more starts over several looks at the hosts.
 		time.Sleep(150 * time.Millisecond)
