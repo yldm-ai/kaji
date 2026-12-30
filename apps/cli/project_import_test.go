@@ -50,6 +50,19 @@ func TestCLIImportsAndSyncsAProject(t *testing.T) {
 		t.Fatalf("ls: %+v", list)
 	}
 
+	// One of an organization that cannot be cloned does not keep the others from it.
+	gh.AddGitRepo(t, "acme/ledger", "Accounts")
+	gh.AddRepo("acme/empty", "")
+	if repos := cliJSON[[]protocol.ForgeRepoSummary](t, addr, "project", "repos", "--org", "ACME", "--refresh"); len(repos) != 3 {
+		t.Fatalf("repos of the organization: %+v", repos)
+	}
+	cliFails(t, addr, "1 of 3 repositories were not imported", "project", "import", "--org", "acme", "--all")
+	if list := cliJSON[[]protocol.Project](t, addr, "project", "ls"); len(list) != 2 {
+		t.Fatalf("ls after the organization: %+v", list)
+	}
+	cliFails(t, addr, "does not belong to acme", "project", "import", "--org", "acme", "mona/notes")
+	cliFails(t, addr, "--all needs --org", "project", "import", "--all")
+
 	cliFails(t, addr, "no access", "project", "sync", imported.Project.ID, "--to", "Build Server")
 	runCLICapture(t, addr, "project", "github", "login", "--client-id", githubtest.ClientID, "--on", "Build Server")
 	synced := cliJSON[protocol.ProjectSyncResponse](t, addr, "project", "sync", imported.Project.ID, "--to", "Build Server")

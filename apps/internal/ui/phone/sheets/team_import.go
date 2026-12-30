@@ -37,10 +37,11 @@ func TeamImportSheet(cx *core.Scope, app *state.AppState, f formdata.TeamImportF
 			),
 		}
 	}, func(cx *core.Scope) core.Node {
-		if f.Organization.Get() == "" {
+		return core.Show{When: func() bool { return f.Organization.Get() == "" }, Then: func(cx *core.Scope) core.Node {
 			return organizationStep(cx, f, colors)
-		}
-		return repositoryStep(cx, f, colors)
+		}, Else: func(cx *core.Scope) core.Node {
+			return repositoryStep(cx, f, colors)
+		}}
 	})
 	return phone.Sheet{TestID: "team-import-dialog", Open: app.Shell.TeamImportOpen.Get, OnClose: f.Close, Title: func() string { return "Import organization" }, Children: []core.Node{
 		body,

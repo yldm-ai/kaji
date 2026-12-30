@@ -21,7 +21,7 @@ import (
 func teamImportDialog(cx *core.Scope, app *state.AppState) core.Node {
 	open := app.Shell.TeamImportOpen
 	github := newGitHubImport(cx, app, open.Get)
-	organization := core.NewSignal(cx, "")
+	organization := github.Owner
 	selected := core.NewSignalFunc(cx, map[string]bool(nil), nil)
 	busy := core.NewSignal(cx, false)
 	errText := core.NewSignal(cx, "")
@@ -40,6 +40,14 @@ func teamImportDialog(cx *core.Scope, app *state.AppState) core.Node {
 	})
 
 	organizations := func() []string {
+		// The daemon counts all repositories, of which the list has only the last ones. An older one does not tell.
+		if owners := github.Repos().Owners; len(owners) > 0 {
+			out := make([]string, len(owners))
+			for i, o := range owners {
+				out[i] = o.Login
+			}
+			return out
+		}
 		seen := make(map[string]bool)
 		var out []string
 		for _, repo := range github.Repos().Repos {
@@ -196,55 +204,65 @@ func teamImportBody(cx *core.Scope, app *state.AppState, f formdata.TeamImportFo
 	}}
 }
 
+// teamImportSelection shows the organizations until one is chosen, and then its repositories.
 func teamImportSelection(cx *core.Scope, f formdata.TeamImportForm, colors ui.Colors) core.Node {
-	if f.Organization.Get() == "" {
+	// The dialog keeps its height while the list changes.
+	list := func(rows ...core.Node) core.Node {
+		return core.Scroll{StyleFunc: func() core.Style {
+			return core.Style{Height: core.Pt(min(320, max(96, cx.Env().Window().Height-360))), MinHeight: core.Pt(0)}
+		}, Children: []core.Node{core.View{Style: core.Style{Gap: 8}, Children: rows}}}
+	}
+	organizations := func(cx *core.Scope) core.Node {
 		return core.View{TestID: "team-import-organizations", Style: core.Style{Gap: 8}, Children: []core.Node{
 			theme.Textf(func() string { return "Choose an organization" }, 15, ui.Semibold, colors.Text),
 			theme.Textf(func() string { return "Repositories you can access are grouped by organization." }, 12.5, ui.Regular, colors.Muted),
 			core.Show{When: func() bool { return !f.Github.Repos().Loaded }, Then: func(cx *core.Scope) core.Node { return ui.Spinner{Size: 18, Tint: colors.Muted} }},
-			core.Each(f.Organizations, func(org string) string { return org }, func(cx *core.Scope, org func() string, _ func() int) core.Node {
+			list(core.Each(f.Organizations, func(org string) string { return org }, func(cx *core.Scope, org func() string, _ func() int) core.Node {
 				name := core.Untracked(cx, org)
 				return motion.Button{TestID: "team-import-org-" + name, LabelFunc: org, OnPress: func(core.PressEvent) { f.Choose(name) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(10, 12), CornerRadius: 10, BorderWidth: 1}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} }, Children: []core.Node{core.Text{ContentFunc: org, Style: core.Style{FontSize: 14}, StyleFunc: theme.Colored(colors.Text)}, theme.Icon(lucide.ChevronRight, 16, colors.Muted)}}
-			}),
+			})),
 			core.Show{When: func() bool { return f.Github.Repos().Loaded && len(f.Organizations()) == 0 }, Then: func(cx *core.Scope) core.Node {
 				return theme.Textf(func() string { return "No organizations were found for this GitHub account." }, 12.5, ui.Regular, colors.Muted)
 			}},
 		}}
 	}
-	return core.View{TestID: "team-import-repositories", Style: core.Style{Gap: 8}, Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-			motion.IconButton{TestID: "team-import-org-back", Icon: lucide.ArrowLeft, Size: 28, LabelFunc: func() string { return "Back to organizations" }, OnPress: f.Back},
-			theme.Textf(func() string { return f.Organization.Get() }, 15, ui.Semibold, colors.Text),
-		}},
-		theme.Textf(func() string { return "Select the repositories to make into project teams." }, 12.5, ui.Regular, colors.Muted),
-		core.Each(f.Repositories, func(repo protocol.ForgeRepoSummary) string { return repo.FullName }, func(cx *core.Scope, repo func() protocol.ForgeRepoSummary, _ func() int) core.Node {
-			r := core.Untracked(cx, repo)
-			chosen := func() bool {
-				return slices.ContainsFunc(f.Selected(), func(item protocol.ForgeRepoSummary) bool { return item.FullName == r.FullName })
-			}
-			return base.Button{
-				TestID:    "team-import-repo-" + r.FullName,
-				LabelFunc: func() string { return r.FullName },
-				Selected:  chosen,
-				OnPress:   func(core.PressEvent) { f.Toggle(r) },
-				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 10), CornerRadius: 8, BorderWidth: 1},
-				StyleFunc: func() core.Style {
-					if chosen() {
-						return core.Style{Background: colors.Inset(), BorderColor: colors.Accent()}
-					}
-					return core.Style{BorderColor: colors.Line()}
-				},
-				Children: []core.Node{
-					theme.Icon(lucide.GitBranch, 14, colors.Muted),
-					core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
-						core.Text{ContentFunc: func() string { return r.FullName }, Style: core.Style{FontSize: 13}, StyleFunc: theme.Colored(colors.Text)},
-						core.Show{When: func() bool { return r.Description != "" }, Then: func(cx *core.Scope) core.Node {
-							return core.Text{ContentFunc: func() string { return r.Description }, MaxLines: 1, Style: core.Style{FontSize: 11}, StyleFunc: theme.Colored(colors.Faint)}
+	repositories := func(cx *core.Scope) core.Node {
+		return core.View{TestID: "team-import-repositories", Style: core.Style{Gap: 8}, Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
+				motion.IconButton{TestID: "team-import-org-back", Icon: lucide.ArrowLeft, Size: 28, LabelFunc: func() string { return "Back to organizations" }, OnPress: f.Back},
+				theme.Textf(func() string { return f.Organization.Get() }, 15, ui.Semibold, colors.Text),
+			}},
+			theme.Textf(func() string { return "Select the repositories to make into project teams." }, 12.5, ui.Regular, colors.Muted),
+			list(core.Each(f.Repositories, func(repo protocol.ForgeRepoSummary) string { return repo.FullName }, func(cx *core.Scope, repo func() protocol.ForgeRepoSummary, _ func() int) core.Node {
+				r := core.Untracked(cx, repo)
+				chosen := func() bool {
+					return slices.ContainsFunc(f.Selected(), func(item protocol.ForgeRepoSummary) bool { return item.FullName == r.FullName })
+				}
+				return base.Button{
+					TestID:    "team-import-repo-" + r.FullName,
+					LabelFunc: func() string { return r.FullName },
+					Selected:  chosen,
+					OnPress:   func(core.PressEvent) { f.Toggle(r) },
+					Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 10), CornerRadius: 8, BorderWidth: 1},
+					StyleFunc: func() core.Style {
+						if chosen() {
+							return core.Style{Background: colors.Inset(), BorderColor: colors.Accent()}
+						}
+						return core.Style{BorderColor: colors.Line()}
+					},
+					Children: []core.Node{
+						theme.Icon(lucide.GitBranch, 14, colors.Muted),
+						core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+							core.Text{ContentFunc: func() string { return r.FullName }, Style: core.Style{FontSize: 13}, StyleFunc: theme.Colored(colors.Text)},
+							core.Show{When: func() bool { return r.Description != "" }, Then: func(cx *core.Scope) core.Node {
+								return core.Text{ContentFunc: func() string { return r.Description }, MaxLines: 1, Style: core.Style{FontSize: 11}, StyleFunc: theme.Colored(colors.Faint)}
+							}},
 						}},
-					}},
-					core.Show{When: chosen, Then: func(cx *core.Scope) core.Node { return theme.Icon(lucide.Check, 16, colors.Accent) }},
-				},
-			}
-		}),
-	}}
+						core.Show{When: chosen, Then: func(cx *core.Scope) core.Node { return theme.Icon(lucide.Check, 16, colors.Accent) }},
+					},
+				}
+			})),
+		}}
+	}
+	return core.Show{When: func() bool { return f.Organization.Get() == "" }, Then: organizations, Else: repositories}
 }

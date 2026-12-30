@@ -55,6 +55,8 @@ type GitHubConnectStartRequest struct {
 // GitHubRepoListRequest asks for the repositories the signed-in user can reach, the last pushed first. Every word of Query has to be in the full name or the description.
 type GitHubRepoListRequest struct {
 	Query string `json:"query,omitempty"`
+	// Owner keeps the repositories of one organization or user.
+	Owner string `json:"owner,omitempty"`
 	Limit int    `json:"limit,omitempty"`
 	// Refresh asks GitHub again instead of answering from the list of the last minute.
 	Refresh bool `json:"refresh,omitempty"`
@@ -64,6 +66,14 @@ type GitHubRepoListResponse struct {
 	Repos []ForgeRepoSummary `json:"repos"`
 	// Total is how many repositories match, also beyond Limit.
 	Total int `json:"total"`
+	// Owners are the organizations and users with a repository in reach, by name, whatever Query and Owner leave of them. Older daemons do not send them.
+	Owners []GitHubRepoOwner `json:"owners,omitempty"`
+}
+
+// GitHubRepoOwner is an organization or user with how many of its repositories the signed-in user can reach.
+type GitHubRepoOwner struct {
+	Login string `json:"login"`
+	Repos int    `json:"repos"`
 }
 
 // ProjectImportRequest makes a repository (owner/repo on GitHub, or any address git understands) a project. The daemon chooses its folder below ProjectsConfig.Root.

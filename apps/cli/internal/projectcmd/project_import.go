@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,17 +26,37 @@ func addProjectImportCommands(cmd *cobra.Command) {
 }
 
 func newImportCmd() *cobra.Command {
-	var proto string
+	var proto, org string
+	var all bool
 	cmd := &cobra.Command{
-		Use:   "import <owner/repo|url>",
-		Short: "Clone a repository into a folder the daemon chooses and register it as a project",
+		Use:   "import <owner/repo|url>...",
+		Short: "Clone repositories into folders the daemon chooses and register them as projects",
 		Long: `Clone a repository into a folder the daemon chooses and register it as a project.
 
-It goes to <root>/<host>/<owner>/<repo>, where root is projects in the Kaji home unless projects.root in config.yaml names another folder. A repository that is a project already is not cloned again. The clone uses the access git and gh have on the daemon's computer, and the daemon's GitHub sign-in (kaji project github login) where that is refused.`,
-		Args: cobra.ExactArgs(1),
+It goes to <root>/<host>/<owner>/<repo>, where root is projects in the Kaji home unless projects.root in config.yaml names another folder. A repository that is a project already is not cloned again. The clone uses the access git and gh have on the daemon's computer, and the daemon's GitHub sign-in (kaji project github login) where that is refused.
+
+With --org the names are repositories of that GitHub organization, and --all takes every one that the daemon's GitHub sign-in reaches there. Several are cloned one after the other. One that fails does not keep the others from it, and the command then ends with an error.`,
+		Example: `  kaji project import acme/shop
+  kaji project repos --org acme
+  kaji project import --org acme shop ledger
+  kaji project import --org acme --all`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			switch {
+			case all && org == "":
+				return errors.New("--all needs --org")
+			case all && len(args) > 0:
+				return errors.New("name repositories or use --all, not both")
+			case !all && len(args) == 0:
+				return errors.New("name a repository, or use --org with --all")
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if proto != "https" && proto != "ssh" {
 				return fmt.Errorf("--protocol is https or ssh, not %q", proto)
+			}
+			if org != "" || len(args) > 1 {
+				return importSeveral(org, args, proto)
 			}
 			return cmdutil.WithClient(cloneTimeout, func(ctx context.Context, cl *client.Client) error {
 				resp, err := cl.ImportProject(ctx, protocol.ProjectImportRequest{Repo: args[0], Protocol: proto})
@@ -48,7 +69,92 @@ It goes to <root>/<host>/<owner>/<repo>, where root is projects in the Kaji home
 		},
 	}
 	cmd.Flags().StringVar(&proto, "protocol", "https", "How to reach owner/repo: https or ssh")
+	cmd.Flags().StringVar(&org, "org", "", "GitHub organization or user the repositories belong to")
+	cmd.Flags().BoolVar(&all, "all", false, "Import every repository of --org")
 	return cmd
+}
+
+// importResult is how the import of one of several repositories ended.
+type importResult struct {
+	Repo string `json:"repo"`
+	*protocol.ProjectImportResponse
+	Error string `json:"error,omitempty"`
+}
+
+// importSeveral imports repos, those of org when it is set, and all that the sign-in reaches there when repos is empty.
+func importSeveral(org string, repos []string, proto string) error {
+	if org != "" {
+		if strings.Contains(org, "/") {
+			return fmt.Errorf("--org is the name of an organization, not %q", org)
+		}
+		var names []string
+		for _, repo := range repos {
+			owner, name, full := strings.Cut(repo, "/")
+			if full && !strings.EqualFold(owner, org) {
+				return fmt.Errorf("%s does not belong to %s", repo, org)
+			}
+			if !full {
+				name = repo
+			}
+			names = append(names, org+"/"+name)
+		}
+		repos = names
+	}
+	if len(repos) == 0 {
+		if err := cmdutil.WithClient(time.Minute, func(ctx context.Context, cl *client.Client) error {
+			// The daemon lists at most 5000 repositories.
+			resp, err := cl.GitHubRepos(ctx, protocol.GitHubRepoListRequest{Owner: org, Limit: 5000})
+			for _, r := range ofOwner(resp.Repos, org) {
+				repos = append(repos, r.FullName)
+			}
+			return err
+		}); err != nil {
+			return err
+		}
+		if len(repos) == 0 {
+			return fmt.Errorf("the daemon's GitHub sign-in reaches no repository of %s; an organization may have to approve the OAuth app first", org)
+		}
+	}
+	var results []importResult
+	failed := 0
+	err := cmdutil.WithClient(time.Duration(len(repos))*cloneTimeout, func(ctx context.Context, cl *client.Client) error {
+		for _, repo := range repos {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			resp, err := cl.ImportProject(ctx, protocol.ProjectImportRequest{Repo: repo, Protocol: proto})
+			if err != nil {
+				failed++
+				results = append(results, importResult{Repo: repo, Error: err.Error()})
+				fmt.Fprintf(os.Stderr, "%s: %v\n", repo, err)
+				continue
+			}
+			results = append(results, importResult{Repo: repo, ProjectImportResponse: &resp})
+		}
+		return nil
+	})
+	cmdutil.PrintOutput(results, func() {
+		for _, r := range results {
+			if r.ProjectImportResponse != nil {
+				fmt.Println(importLine(*r.ProjectImportResponse, ""))
+			}
+		}
+	})
+	if err == nil && failed > 0 {
+		err = fmt.Errorf("%d of %d repositories were not imported", failed, len(repos))
+	}
+	return err
+}
+
+// ofOwner keeps the repositories of owner, which an older daemon does not do.
+func ofOwner(repos []protocol.ForgeRepoSummary, owner string) []protocol.ForgeRepoSummary {
+	if owner == "" {
+		return repos
+	}
+	return slices.DeleteFunc(repos, func(r protocol.ForgeRepoSummary) bool {
+		login, _, _ := strings.Cut(r.FullName, "/")
+		return !strings.EqualFold(login, owner)
+	})
 }
 
 func importLine(resp protocol.ProjectImportResponse, on string) string {
@@ -87,15 +193,17 @@ The host clones from the project's origin with its own access, and gets no sign-
 func newReposCmd() *cobra.Command {
 	var limit int
 	var refresh bool
+	var org string
 	cmd := &cobra.Command{
 		Use:   "repos [words]",
 		Short: "List or search the GitHub repositories you can import",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(time.Minute, func(ctx context.Context, cl *client.Client) error {
-				resp, err := cl.GitHubRepos(ctx, protocol.GitHubRepoListRequest{Query: strings.Join(args, " "), Limit: limit, Refresh: refresh})
+				resp, err := cl.GitHubRepos(ctx, protocol.GitHubRepoListRequest{Query: strings.Join(args, " "), Owner: org, Limit: limit, Refresh: refresh})
 				if err != nil {
 					return err
 				}
+				resp.Repos = ofOwner(resp.Repos, org)
 				cmdutil.PrintOutput(resp.Repos, func() {
 					rows := make([][]string, len(resp.Repos))
 					for i, r := range resp.Repos {
@@ -115,6 +223,7 @@ func newReposCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().IntVar(&limit, "limit", 50, "How many repositories to list")
+	cmd.Flags().StringVar(&org, "org", "", "Only the repositories of this organization or user")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "Ask GitHub again, not the list of the last minute")
 	return cmd
 }

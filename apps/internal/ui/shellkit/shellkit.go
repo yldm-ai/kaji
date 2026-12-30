@@ -200,22 +200,24 @@ func RepoField(cx *core.Scope, app *state.AppState, value *core.Signal[string], 
 type GitHubRepos struct {
 	Repos []protocol.ForgeRepoSummary
 	Total int
-	Err   error
+	// Owners are the organizations and users to choose from.
+	Owners []protocol.GitHubRepoOwner
+	Err    error
 	// Loaded is set once the host answered.
 	Loaded bool
 }
 
-// SearchGitHubRepos searches the repositories of the host's GitHub sign-in as query is typed, while on. Without a query it lists those pushed to last. again repeats the last search.
-func SearchGitHubRepos(cx *core.Scope, app *state.AppState, query func() string, on func() bool) (repos func() GitHubRepos, again func()) {
+// SearchGitHubRepos searches the repositories of the host's GitHub sign-in as query is typed, while on. An owner lists all of one organization, however many. Without a query it lists those pushed to last. again repeats the last search.
+func SearchGitHubRepos(cx *core.Scope, app *state.AppState, query, owner func() string, on func() bool) (repos func() GitHubRepos, again func()) {
 	found := core.NewSignalFunc(cx, GitHubRepos{}, nil)
 	repeats := core.NewSignal(cx, 0)
 	type search struct {
-		text string
-		on   bool
+		text, owner string
+		on          bool
 	}
 	searching := false
 	debounce(cx, func() search {
-		q := strings.TrimSpace(query())
+		q, of := strings.TrimSpace(query()), owner()
 		// Another host has another sign-in.
 		app.ActiveHostID.Get()
 		repeats.Get()
@@ -223,7 +225,7 @@ func SearchGitHubRepos(cx *core.Scope, app *state.AppState, query func() string,
 			found.Set(GitHubRepos{})
 			return search{}
 		}
-		return search{q, true}
+		return search{q, of, true}
 	}, 250*time.Millisecond, func(q search) (GitHubRepos, error) {
 		cl := app.Client()
 		if cl == nil || !q.on {
@@ -231,8 +233,12 @@ func SearchGitHubRepos(cx *core.Scope, app *state.AppState, query func() string,
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		resp, err := cl.GitHubRepos(ctx, protocol.GitHubRepoListRequest{Query: q.text, Limit: 50})
-		return GitHubRepos{Repos: resp.Repos, Total: resp.Total, Err: err, Loaded: true}, nil
+		limit := 50
+		if q.owner != "" {
+			limit = 5000 // as many as the daemon reads from GitHub
+		}
+		resp, err := cl.GitHubRepos(ctx, protocol.GitHubRepoListRequest{Query: q.text, Owner: q.owner, Limit: limit})
+		return GitHubRepos{Repos: resp.Repos, Total: resp.Total, Owners: resp.Owners, Err: err, Loaded: true}, nil
 	}, func(_ search, v GitHubRepos) {
 		if searching {
 			found.Set(v)

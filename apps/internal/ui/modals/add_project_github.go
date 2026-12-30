@@ -21,12 +21,13 @@ func newGitHubImport(cx *core.Scope, app *state.AppState, open ...func() bool) *
 		ClientID: core.NewSignal(cx, ""),
 		Query:    core.NewSignal(cx, ""),
 		Chose:    core.NewSignal(cx, ""),
+		Owner:    core.NewSignal(cx, ""),
 	}
 	if len(open) > 0 {
 		g.Open = open[0]
 	}
 	// Only a sign-in that begins or ends searches again: each error below reads the status anew, which would otherwise repeat the search that failed.
-	g.Repos, g.SearchAgain = shellkit.SearchGitHubRepos(cx, app, g.Query.Get, core.NewMemo(cx, func() bool { return g.Showing() && g.Status.Get().Connected }).Get)
+	g.Repos, g.SearchAgain = shellkit.SearchGitHubRepos(cx, app, g.Query.Get, g.Owner.Get, core.NewMemo(cx, func() bool { return g.Showing() && g.Status.Get().Connected }).Get)
 	cx.Effect(func() {
 		showing := g.Showing()
 		app.ActiveHostID.Get()
