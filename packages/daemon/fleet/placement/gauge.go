@@ -28,8 +28,6 @@ const (
 	reopenPercent = 10
 	// reopenShare takes the place of reopenPercent for a cap so low that nothing is that far below it.
 	reopenShare = 0.5
-	// reopenDisk is the same for the free disk space, as a factor of the minimum.
-	reopenDisk = 1.2
 	// reopenSessions bounds reopenPercent for the memory of a machine at work: with room for so many sessions it is clear, however small a share of its memory that is.
 	reopenSessions = 2
 	// idleSessionShare is how much of the memory and the disk space a session is expected to take must be free for the first one on a machine. The expectation is generous, and nothing else would ever free the rest there.
@@ -337,7 +335,7 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 	if l.DiskFree != nil {
 		least := float64(caps.MinFreeDiskGB) * (1 << 30)
 		free := float64(*l.DiskFree)
-		reopen := least * reopenDisk
+		reopen := least * protocol.PlacementReopenDisk
 		if l.Running+l.Reserved == 0 {
 			// As for the memory: no session ends here that would free the margin.
 			reopen = least

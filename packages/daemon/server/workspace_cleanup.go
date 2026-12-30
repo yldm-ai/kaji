@@ -491,7 +491,7 @@ func (d *Daemon) evaluateWorkspace(ctx context.Context, cc cleanupContext, ws pr
 		in.finished, in.shared = true, in.shared || used || err != nil
 	}
 	if mode.gc {
-		mode.lowDisk = d.gcLowAt(d.cfgMgr.Config().GC, ws.Cwd)
+		mode.lowDisk = d.gcLowAt(d.gcConfig(), ws.Cwd)
 	}
 	v := evaluateCleanup(in, rules, source, now, mode)
 	if v.action == protocol.CleanupDelete && !mode.force {

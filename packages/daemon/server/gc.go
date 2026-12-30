@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,9 +31,8 @@ const (
 	gcUpkeepInterval = 30 * time.Minute
 	// gcLowDiskUpkeep replaces it while a disk is low: builds that run fill the space that a collection freed within half an hour.
 	gcLowDiskUpkeep = 10 * time.Minute
-	// gcCapTick is how often a pause between builds is looked for in which a cache can be cut down to its limit, and gcCapInterval spaces the times that this is done, as it reads the whole cache.
-	gcCapTick     = 5 * time.Second
-	gcCapInterval = time.Minute
+	// gcCapTick is how often a pause between builds is looked for in which a cache can be cut down to its limit.
+	gcCapTick = 5 * time.Second
 	// gcCapBuildingInterval replaces it while a build runs, when only the entries older than gc.CacheGrace can go.
 	gcCapBuildingInterval = 5 * time.Minute
 )
@@ -113,7 +113,7 @@ func (d *Daemon) gcStatus() protocol.GCStatus {
 	return st
 }
 
-// StartGC collects by itself until ctx or the daemon ends: every gc.interval_hours, and at once when a disk has less than gc.low_disk_gb left. In between, after a new version took over and when builds have ended that filled a cache, it only looks at daemon builds and caches. The process that serves a home calls it; a daemon that is only started, as in tests, leaves the caches of the computer alone.
+// StartGC collects by itself until ctx or the daemon ends: every gc.interval_hours, and at once when a disk has less left than gc.low_disk_gb or what placement needs (gcConfig). In between, after a new version took over and when builds have ended that filled a cache, it only looks at daemon builds and caches. The process that serves a home calls it; a daemon that is only started, as in tests, leaves the caches of the computer alone.
 func (d *Daemon) StartGC(ctx context.Context) {
 	started := time.Now()
 	d.gc.mu.Lock()
@@ -151,7 +151,7 @@ func (d *Daemon) StartGC(ctx context.Context) {
 				return
 			case <-tick.C:
 			}
-			now, cfg := time.Now(), d.cfgMgr.Config().GC
+			now, cfg := time.Now(), d.gcConfig()
 			if now.Sub(started) < gcStartupDelay {
 				continue
 			}
@@ -242,6 +242,17 @@ func (d *Daemon) gcDiskTotal(dir string) uint64 {
 	return total
 }
 
+// gcConfig is the gc section of the config, with a low disk that begins no lower than where placement takes the host back. Below that a host with a large min_free_disk_gb would get no work and free nothing either.
+func (d *Daemon) gcConfig() protocol.GCConfig {
+	cfg := d.cfgMgr.Config()
+	gc, placed := cfg.GC, cfg.Placement
+	if gc.LowDiskGB > 0 && !placed.Disabled && placed.Role != protocol.HostRoleControl {
+		reserve := placed.Effective(0, 0).MinFreeDiskGB
+		gc.LowDiskGB = max(gc.LowDiskGB, int(math.Ceil(float64(reserve)*protocol.PlacementReopenDisk)))
+	}
+	return gc
+}
+
 // gcLowAt reports whether the disk that holds dir is short of space.
 func (d *Daemon) gcLowAt(cfg protocol.GCConfig, dir string) bool {
 	free, ok := d.gcDiskFree(dir)
@@ -302,7 +313,7 @@ func (d *Daemon) collectGarbage(ctx context.Context, trigger string, dryRun bool
 	defer cancel()
 	defer context.AfterFunc(g.stopped, cancel)()
 
-	cfg, home := d.cfgMgr.Config().GC, d.cfgMgr.HomeDir()
+	cfg, home := d.gcConfig(), d.cfgMgr.HomeDir()
 	rep := protocol.GCReport{Trigger: trigger, DryRun: dryRun, StartedAt: time.Now().UTC(), Items: []protocol.GCItem{}}
 	rep.DiskFreeBefore, _ = d.gcDiskFree(home)
 	add := func(items []protocol.GCItem, err error) {

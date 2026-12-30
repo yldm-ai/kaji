@@ -32,7 +32,7 @@ type NodeCredentialsConfig struct {
 	GitHub string `yaml:"github,omitempty"`
 	// Repos are GitHub repositories, as owner/repo, that every node may read and push to. A node also gets access to the projects it shares with this daemon.
 	Repos []string `yaml:"repos,omitempty"`
-	// InstallAgents installs the EveryAPI CLI and Claude Code on a node that lacks them and gets a token. It is on unless set to false.
+	// InstallAgents installs the EveryAPI CLI and the agents it starts for Kaji on a node that lacks them, unless QuotaUSD is 0. It is on unless set to false.
 	InstallAgents *bool `yaml:"install_agents,omitempty"`
 	// Tools issue the credentials of anything else.
 	Tools []NodeToolCredential `yaml:"tools,omitempty"`

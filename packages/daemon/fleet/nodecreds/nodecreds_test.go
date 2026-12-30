@@ -156,7 +156,7 @@ func newWorld(t *testing.T) *world {
 	w.node = NewNode(NodeOptions{
 		Dir: filepath.Join(w.home, ".kaji", "node-credentials"), Home: w.home, EveryAPIFile: filepath.Join(w.home, ".config", "everyapi", "credentials.json"),
 		SignedInToGitHub: func(context.Context) bool { return w.signedIn }, Projects: func(context.Context) []string { return w.theirs },
-		Mask: func(_, v string) { w.masked = v }, Install: func(context.Context, string, string) error { return nil },
+		Mask: func(_, v string) { w.masked = v }, Install: func(context.Context, string, string) error { return nil }, Has: func(string) bool { return false },
 	})
 	w.m = NewManager(Options{
 		Store: w, Tokens: w, DeployKeys: w, Hosts: w, Self: "kaji-main", Node: NewNode(NodeOptions{Dir: t.TempDir()}), Left: func() bool { return false },
@@ -176,6 +176,7 @@ func newWorld(t *testing.T) *world {
 		},
 		Logger: slog.New(slog.DiscardHandler),
 	})
+	t.Cleanup(w.node.Close)
 	return w
 }
 
@@ -621,5 +622,107 @@ func TestAnInterruptedInstallGoesOn(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(w.node.path(tool)); string(b) != "mine" {
 		t.Errorf("the file of the user = %q", b)
+	}
+}
+
+// A host whose user signed in to EveryAPI needs the agents as well, and the large ones hold nothing up.
+func TestEveryAgentComesToAHost(t *testing.T) {
+	w := newWorld(t)
+	var mu sync.Mutex
+	var asked []string
+	gate, changed := make(chan struct{}), make(chan struct{}, 8)
+	w.node.o.Changed = func() { changed <- struct{}{} }
+	w.node.o.Install = func(ctx context.Context, program, _ string) error {
+		if !slices.ContainsFunc(agentInstalls, func(a agentInstall) bool { return a.program == program }) {
+			select {
+			case <-gate:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, program)
+		if program == "pi" {
+			return errors.New("no build")
+		}
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(w.node.o.EveryAPIFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(w.node.o.EveryAPIFile, []byte(`{"access_token":"theirs","relay_key":"sk-theirs"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prepare := func() []string {
+		t.Helper()
+		resp, err := w.node.Prepare(t.Context(), protocol.NodePrepareRequest{Issuer: "kaji-main", EveryAPI: true, Agents: true})
+		if err != nil || !resp.OwnEveryAPI {
+			t.Fatalf("answer = %+v, %v", resp, err)
+		}
+		return resp.Missing
+	}
+	// The second question comes while the installers still run and starts none of its own.
+	if a, b := prepare(), prepare(); len(a)+len(b) != 0 {
+		t.Fatalf("missing %v and %v", a, b)
+	}
+	close(gate)
+	<-changed
+	if missing := prepare(); len(missing) != 1 || !strings.HasPrefix(missing[0], "pi could not be installed: no build") {
+		t.Errorf("missing %v", missing)
+	}
+	// Nothing is left to do or to complain about on a host that has them all.
+	w.node.o.Has = func(string) bool { return true }
+	w.node.more.last = map[string]time.Time{}
+	if missing := prepare(); len(missing) != 0 {
+		t.Errorf("missing %v", missing)
+	}
+	w.node.Close()
+	if len(changed) != 0 {
+		t.Error("the providers were looked at again although nothing came")
+	}
+	slices.Sort(asked)
+	if want := []string{"agy", "claude", "claude", "claude", "claude", "codex", "everyapi", "everyapi", "everyapi", "everyapi", "opencode", "pi"}; !slices.Equal(asked, want) {
+		t.Errorf("asked for %v, want %v", asked, want)
+	}
+}
+
+func TestClosingANodeEndsItsInstallers(t *testing.T) {
+	w := newWorld(t)
+	started := make(chan struct{}, len(moreAgents))
+	w.node.o.Install = func(ctx context.Context, program, _ string) error {
+		if program != moreAgents[0].program {
+			return nil
+		}
+		started <- struct{}{}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	req := protocol.NodePrepareRequest{Issuer: "kaji-main", EveryAPI: true, Agents: true}
+	if _, err := w.node.Prepare(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	w.node.Close()
+	if _, err := w.node.Prepare(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	w.node.Close()
+	if len(started) != 0 {
+		t.Error("a closed node installs again")
+	}
+}
+
+func TestNoAgentsAreInstalledWhenThatIsOff(t *testing.T) {
+	w := newWorld(t)
+	w.settings.InstallAgents = false
+	w.node.o.Install = func(_ context.Context, program, _ string) error {
+		t.Errorf("%s was installed", program)
+		return nil
+	}
+	w.round()
+	w.node.Close()
+	if w.key() == "" {
+		t.Error("the node got no token")
 	}
 }
