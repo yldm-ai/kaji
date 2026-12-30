@@ -315,22 +315,6 @@ func parseSSPorts(data []byte) []protocol.ListeningPort {
 	return res
 }
 
-func parsePortFromAddr(addr string) int {
-	// Handles "*:3000", "127.0.0.1:8080", "[::1]:5173", "127.0.0.1:3000 (LISTEN)"
-	if sp := strings.IndexByte(addr, ' '); sp > 0 {
-		addr = addr[:sp]
-	}
-	colon := strings.LastIndexByte(addr, ':')
-	if colon < 0 || colon+1 >= len(addr) {
-		return 0
-	}
-	p, err := strconv.Atoi(addr[colon+1:])
-	if err != nil || p <= 0 || p > 65535 {
-		return 0
-	}
-	return p
-}
-
 func resolvePIDCwds(ctx context.Context, pidSet map[int]struct{}) map[int]string {
 	cwds := make(map[int]string, len(pidSet))
 	if len(pidSet) == 0 {

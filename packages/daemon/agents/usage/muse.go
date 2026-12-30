@@ -462,14 +462,6 @@ func antigravityPeriod(trimmedWindow string) string {
 	}
 }
 
-func antigravityShortLabel(includeGroup bool, group, window string) string {
-	period := antigravityPeriod(strings.TrimSpace(window))
-	if includeGroup && group != "" {
-		return group + " " + period
-	}
-	return period
-}
-
 func antigravityDuration(window string) int64 {
 	w := strings.TrimSpace(window)
 	switch {

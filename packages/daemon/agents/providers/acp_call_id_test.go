@@ -4,6 +4,7 @@ package providers
 
 import (
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -19,8 +20,14 @@ func TestCallWithoutIDDoesNotRepeatItsTitle(t *testing.T) {
 	seen, calls := map[string]bool{}, map[string]*ACPToolCall{}
 	p := &ACPProvider{}
 	var last strings.Builder
-	p.handleACPUpdate(raw("in_progress"), sink, &last, seen, calls, nil)
-	p.handleACPUpdate(raw(string(protocol.ToolCallCompleted)), sink, &last, seen, calls, nil)
+	var mu sync.Mutex
+	var state acpSessionState
+	var usage protocol.SessionUsage
+	update := func(status string) {
+		p.handleACPSessionNotification(raw(status), sink, &last, seen, calls, nil, "", &mu, &state, &usage, false, nil)
+	}
+	update("in_progress")
+	update(string(protocol.ToolCallCompleted))
 	if len(sink.calls) != 1 || sink.calls[0] != "tool "+acpCallID(title) || strings.Contains(sink.calls[0], "tok-") {
 		t.Fatalf("one call without an ID is shown as %q", sink.calls)
 	}

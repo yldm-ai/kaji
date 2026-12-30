@@ -683,10 +683,6 @@ type parsedWire struct {
 	errorRaw  []byte
 }
 
-func parseWireMessage(dec *jsontext.Decoder, data []byte, pw *parsedWire) error {
-	return parseWireMessageWithBuf(bytes.NewBuffer(data), dec, pw)
-}
-
 func parseWireMessageWithBuf(buf *bytes.Buffer, dec *jsontext.Decoder, pw *parsedWire) error {
 	*pw = parsedWire{}
 	dec.Reset(buf, wireDecodeOpts)

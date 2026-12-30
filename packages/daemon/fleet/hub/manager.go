@@ -1957,12 +1957,6 @@ var hashWorkerPool = sync.Pool{
 	},
 }
 
-func fileSHA256(path string) (string, error) {
-	w := hashWorkerPool.Get().(*hashWorker)
-	defer hashWorkerPool.Put(w)
-	return fileSHA256With(path, w, nil)
-}
-
 func fileSHA256With(path string, w *hashWorker, arena *stringArena) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {

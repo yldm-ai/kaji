@@ -214,13 +214,6 @@ func extractBlockTextRaw(raw json.RawMessage) string {
 	return extractTextBlocksResult(gjson.ParseBytes(raw), false)
 }
 
-func extractCodexMessageContentRaw(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return ""
-	}
-	return extractTextBlocksResult(gjson.ParseBytes(raw), true)
-}
-
 // claudeCompaction is the line a compaction leaves in the conversation, read from the compact_boundary row that Claude Code wrote about it.
 func claudeCompaction(row []byte) protocol.TimelineItem {
 	var ev map[string]any
@@ -948,24 +941,6 @@ func extractBlockText(v any) string {
 			}
 		}
 		return strings.Join(parts, "\n")
-	}
-	return ""
-}
-
-func extractCodexMessageContent(v any) string {
-	switch c := v.(type) {
-	case string:
-		return strings.TrimSpace(c)
-	case []any:
-		var parts []string
-		for _, elem := range c {
-			if m, ok := elem.(map[string]any); ok {
-				if t := strings.TrimSpace(firstString(m, "text", "input_text", "output_text")); t != "" {
-					parts = append(parts, t)
-				}
-			}
-		}
-		return strings.TrimSpace(strings.Join(parts, "\n"))
 	}
 	return ""
 }

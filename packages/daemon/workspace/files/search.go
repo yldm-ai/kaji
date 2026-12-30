@@ -923,10 +923,6 @@ func rankCachedEntry(q string, qHasSlash bool, qMask uint64, item *cachedWalkEnt
 	return r, true
 }
 
-func rankPath(q, rel string) (rankedEntry, bool) {
-	return rankPathLower(q, asciiLowerString(rel))
-}
-
 func rankPathLower(q, lower string) (rankedEntry, bool) {
 	r := rankedEntry{segmentIndex: noMatch, offset: noMatch, fuzzy: noMatch}
 	offset := strings.Index(lower, q)

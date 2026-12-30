@@ -1919,15 +1919,6 @@ func (c *storeCache) setAgent(a protocol.SessionSnapshot, raw []byte) {
 	c.mu.Unlock()
 }
 
-func (c *storeCache) cacheAgentRead(gen uint64, a protocol.SessionSnapshot, raw []byte) {
-	entry := makeCachedAgent(a, raw)
-	c.mu.Lock()
-	if c.agentListGen == gen {
-		c.storeAgentLocked(a, entry)
-	}
-	c.mu.Unlock()
-}
-
 func (c *storeCache) cacheAgentReadString(gen uint64, a protocol.SessionSnapshot, raw string) {
 	entry := makeCachedAgentString(a, raw)
 	c.mu.Lock()
@@ -2583,15 +2574,6 @@ func (c *storeCache) getWorkflow(id string) (cachedWorkflow, bool, uint64) {
 		entry.wf = cloneLinearWorkflow(entry.wf)
 	}
 	return entry, true, gen
-}
-
-func (c *storeCache) cacheWorkflowRead(gen uint64, wf protocol.WorkflowSpec, raw []byte) {
-	entry := makeCachedWorkflow(wf, raw)
-	c.mu.Lock()
-	if c.workflowGen == gen {
-		c.workflowsByID[wf.ID] = entry
-	}
-	c.mu.Unlock()
 }
 
 func (c *storeCache) cacheWorkflowReadString(gen uint64, wf protocol.WorkflowSpec, raw string) {
@@ -4455,24 +4437,6 @@ func (c *storeCache) invalidateControlTasks() {
 var _ = time.Time{}
 
 // --- Pass 12 caches (saved_prompts, review_notes, session_launch_configs) ---
-
-func cloneSavedPrompt(p protocol.SavedPrompt) protocol.SavedPrompt {
-	if p.Fields != nil {
-		fields := make([]protocol.PromptField, len(p.Fields))
-		for i := range p.Fields {
-			f := p.Fields[i]
-			if f.Options != nil {
-				f.Options = slices.Clone(f.Options)
-			}
-			fields[i] = f
-		}
-		p.Fields = fields
-	}
-	if p.Shadows != nil {
-		p.Shadows = slices.Clone(p.Shadows)
-	}
-	return p
-}
 
 func cloneSavedPrompts(src []protocol.SavedPrompt) []protocol.SavedPrompt {
 	if src == nil {

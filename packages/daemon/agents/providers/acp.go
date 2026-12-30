@@ -471,17 +471,6 @@ func writeBuilderString2x(b *strings.Builder, s string) {
 	b.WriteString(s)
 }
 
-func writeBuilderBytes2x(b *strings.Builder, p []byte) {
-	if b.Cap()-b.Len() < len(p) {
-		if b.Cap() == 0 {
-			b.Grow(max(len(p), 512))
-		} else {
-			b.Grow(len(p))
-		}
-	}
-	b.Write(p)
-}
-
 type acpContentText struct {
 	Text string
 }
@@ -789,88 +778,6 @@ func acpCallID(title string) string {
 	}
 	sum := sha256.Sum256([]byte(title))
 	return "call-" + hex.EncodeToString(sum[:8])
-}
-
-func (p *ACPProvider) handleACPUpdate(raw json.RawMessage, sink EventSink, lastText *strings.Builder, seenTools map[string]bool, toolCalls map[string]*ACPToolCall, mcpNames []string) {
-	var params struct {
-		Update map[string]any `json:"update"`
-	}
-	if json.Unmarshal(raw, &params) != nil || params.Update == nil {
-		return
-	}
-	u := params.Update
-	kind, _ := u["sessionUpdate"].(string)
-	switch kind {
-	case "agent_message_chunk":
-		if content, ok := u["content"].(map[string]any); ok {
-			if txt, _ := content["text"].(string); txt != "" {
-				sink.OnAssistantDelta(txt)
-				lastText.WriteString(txt)
-			}
-		}
-	case "agent_thought_chunk":
-		if content, ok := u["content"].(map[string]any); ok {
-			if txt, _ := content["text"].(string); txt != "" {
-				sink.OnReasoningDelta(txt)
-			}
-		}
-	case "tool_call", "tool_call_update":
-		callID, _ := u["toolCallId"].(string)
-		title, _ := u["title"].(string)
-		statusStr, _ := u["status"].(string)
-		rawInput, _ := u["rawInput"].(map[string]any)
-		detail := normalizeToolDetail(title, rawInput)
-		if out, _ := u["rawOutput"].(string); out != "" {
-			detail.Output = out
-		}
-		if callID == "" {
-			callID = acpCallID(title)
-		}
-		name := title
-		if p.vendor.toolCall != nil {
-			prev := toolCalls[callID]
-			call := mergeACPToolCall(u, prev)
-			call.MCPServers = mcpNames
-			toolCalls[callID] = &call
-			if n, d := p.vendor.toolCall(call, prev); d != nil {
-				detail = d
-				if n != "" {
-					name = n
-				}
-			}
-		}
-		if !seenTools[callID] {
-			seenTools[callID] = true
-			sink.OnToolCallStart(callID, name, detail)
-		}
-		switch statusStr {
-		case "completed":
-			sink.OnToolCallUpdate(callID, protocol.ToolCallCompleted, detail)
-		case "failed":
-			sink.OnToolCallUpdate(callID, protocol.ToolCallFailed, detail)
-		}
-	case "plan":
-		if entries, ok := u["entries"].([]any); ok {
-			var todos []protocol.TodoItem
-			for idx, rawEntry := range entries {
-				if m, ok := rawEntry.(map[string]any); ok {
-					content, _ := m["content"].(string)
-					status, _ := m["status"].(string)
-					if status == "" {
-						status = "pending"
-					}
-					todos = append(todos, protocol.TodoItem{
-						ID:      fmt.Sprintf("acp-plan-%d", idx),
-						Content: content,
-						Status:  status,
-					})
-				}
-			}
-			if len(todos) > 0 {
-				sink.OnTodos(todos)
-			}
-		}
-	}
 }
 
 // acpResumeMethods lists the calls that reopen a session, in order: session/resume when the agent advertises it, since it does not replay the history, then session/load.

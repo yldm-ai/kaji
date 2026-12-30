@@ -855,20 +855,6 @@ func (sh *structHasher) hashValue(v reflect.Value, omitempty bool) {
 	}
 }
 
-func computeFingerprint[T any](sh *structHasher, v *T) valueFingerprint {
-	switch x := any(v).(type) {
-	case *protocol.Project:
-		return sh.hashProject(x)
-	case *protocol.Workspace:
-		return sh.hashWorkspace(x)
-	case *protocol.SessionSnapshot:
-		return sh.hashSessionSnapshot(x)
-	}
-	sh.reset()
-	sh.hashValue(reflect.ValueOf(v).Elem(), false)
-	return sh.sum()
-}
-
 // reconcile replaces the set's contents with current, assigning new sequences to changed or new values and tombstones to vanished ones.
 func reconcile[T any](ds *directorySync, set *versionedSet[T], current []T, id func(*T) string, hash func(*structHasher, *T) valueFingerprint) {
 	sh := structHasherPool.Get().(*structHasher)

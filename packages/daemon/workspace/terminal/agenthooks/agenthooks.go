@@ -567,14 +567,6 @@ func rawSliceFromInput(raw []byte, dec *jsontext.Decoder, val jsontext.Value, sl
 	return json.RawMessage((*slab)[off:len(*slab):len(*slab)])
 }
 
-func parseObject(raw []byte) (*object, error) {
-	o := &object{}
-	if err := parseObjectInto(raw, o); err != nil {
-		return nil, err
-	}
-	return o, nil
-}
-
 func parseObjectInto(raw []byte, o *object) error {
 	o.reset()
 	if len(bytes.TrimSpace(raw)) == 0 {
@@ -729,11 +721,6 @@ func (o *object) writeTo(enc *jsontext.Encoder) error {
 		}
 	}
 	return enc.WriteToken(jsontext.EndObject)
-}
-
-func (o *object) encodeIndented(buf *bytes.Buffer) error {
-	enc := jsontext.NewEncoder(buf, hookIndentOpts)
-	return o.writeTo(enc)
 }
 
 func (o *object) encodeIndentedWith(pe *pooledHookEncoder) error {
