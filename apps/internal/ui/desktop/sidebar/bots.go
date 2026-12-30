@@ -88,11 +88,11 @@ func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func()) c
 							return core.View{
 								Style: core.Style{Gap: 2},
 								Children: []core.Node{
-									core.EachFunc(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, equalBot,
+									core.EachFunc(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, state.EqualBot,
 										func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 											return handorder.Bot(cx, app, "sidebar-bots", item, core.Style{}, func() core.Node { return botSidebarRow(cx, app, item, onDismiss) })
 										}),
-									core.EachFunc(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID }, equalBotGroup,
+									core.EachFunc(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID }, state.EqualBotGroup,
 										func(cx *core.Scope, item func() protocol.BotGroup, _ func() int) core.Node {
 											return botGroupSidebarRow(cx, app, item, onDismiss)
 										}),

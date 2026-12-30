@@ -8,7 +8,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -59,7 +58,7 @@ func sessionQueueDrawer(cx *core.Scope, app *state.AppState, sessionID func() st
 								Children: []core.Node{
 									core.EachFunc(queued, func(q protocol.QueuedMessage) string {
 										return app.ActiveHostID.Get() + ":" + sessionID() + ":" + q.ID
-									}, workspace.EqualQueuedMessage, func(cx *core.Scope, item func() protocol.QueuedMessage, index func() int) core.Node {
+									}, state.EqualQueuedMessage, func(cx *core.Scope, item func() protocol.QueuedMessage, index func() int) core.Node {
 										return queueRow(cx, app, sessionID, queued, item, index)
 									}),
 								},

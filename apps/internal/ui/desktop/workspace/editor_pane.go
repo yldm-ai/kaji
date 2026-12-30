@@ -67,7 +67,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return len(app.OpenFiles.Get()) > 0 },
 										Then: func(cx *core.Scope) core.Node {
-											return core.EachFunc(app.OpenFiles.Get, func(t state.OpenFileTab) string { return t.Path }, workspace.EqualOpenFileTab,
+											return core.EachFunc(app.OpenFiles.Get, func(t state.OpenFileTab) string { return t.Path }, state.EqualOpenFileTab,
 												func(cx *core.Scope, item func() state.OpenFileTab, _ func() int) core.Node {
 													tabPath := core.Untracked(cx, item).Path
 													active := func() bool { return isOpenFile(tabPath) }

@@ -11,7 +11,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
-	companydata "github.com/yldm-ai/kaji/apps/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	uiworkspace "github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -94,7 +93,7 @@ func equalScheduleRunTriggerPtr(a, b *protocol.ScheduleRunTrigger) bool {
 		a.Sender == b.Sender &&
 		a.HeadSha == b.HeadSha &&
 		a.URL == b.URL &&
-		companydata.EqualTime(a.ReceivedAt, b.ReceivedAt) &&
+		state.EqualTime(a.ReceivedAt, b.ReceivedAt) &&
 		maps.Equal(a.Payload, b.Payload)
 }
 
@@ -105,8 +104,8 @@ func equalScheduleRun(a, b protocol.ScheduleRun) bool {
 		a.Status == b.Status &&
 		a.Summary == b.Summary &&
 		a.Error == b.Error &&
-		companydata.EqualTime(a.StartedAt, b.StartedAt) &&
-		EqualTimePtr(a.FinishedAt, b.FinishedAt) &&
+		state.EqualTime(a.StartedAt, b.StartedAt) &&
+		state.EqualTimePtr(a.FinishedAt, b.FinishedAt) &&
 		a.WorkspaceID == b.WorkspaceID &&
 		a.Manual == b.Manual &&
 		equalScheduleHookResultPtr(a.Hook, b.Hook) &&

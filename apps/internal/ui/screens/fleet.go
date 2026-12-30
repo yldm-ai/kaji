@@ -146,7 +146,7 @@ func EffectiveBoardStatusWith(app *state.AppState, ws protocol.Workspace, stats 
 }
 
 func fleetWorkspacesEqual(a, b []protocol.Workspace) bool {
-	return slices.EqualFunc(a, b, EqualWorkspace)
+	return slices.EqualFunc(a, b, state.EqualWorkspace)
 }
 
 func arenaGroupsEqual(a, b []ArenaGroupView) bool {
@@ -545,7 +545,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 															core.View{
 																Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 10},
 																Children: []core.Node{
-																	core.EachFunc(func() []protocol.Workspace { return item().Lanes }, func(w protocol.Workspace) string { return w.ID }, EqualWorkspace,
+																	core.EachFunc(func() []protocol.Workspace { return item().Lanes }, func(w protocol.Workspace) string { return w.ID }, state.EqualWorkspace,
 																		func(cx *core.Scope, wItem func() protocol.Workspace, _ func() int) core.Node {
 																			return ArenaLaneCard(cx, app, wItem, isCompact.Get, func() { app.AdoptArenaWinner(wItem().ID, true) })
 																		}),
@@ -762,7 +762,7 @@ func fleetActiveLanes(cx *core.Scope, app *state.AppState, listFn func() []proto
 					return core.Style{Gap: 8}
 				},
 				Children: []core.Node{
-					core.EachFunc(listFn, func(w protocol.Workspace) string { return w.ID }, EqualWorkspace,
+					core.EachFunc(listFn, func(w protocol.Workspace) string { return w.ID }, state.EqualWorkspace,
 						func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
 							return fleetWorkspaceRow(cx, app, item, rowStatsFor, compact)
 						}),

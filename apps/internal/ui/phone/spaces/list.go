@@ -501,7 +501,7 @@ func phoneWorkspaces(
 		}
 		return out
 	}, func(a, b []state.HostGroup) bool {
-		return slices.EqualFunc(a, b, sidebar.EqualHostGroup)
+		return slices.EqualFunc(a, b, state.EqualHostGroup)
 	})
 	counts := core.NewMemo(cx, func() glanceCounts {
 		var c glanceCounts
@@ -558,7 +558,7 @@ func phoneWorkspaces(
 				key := func(sec state.SidebarSection) sectionKey {
 					return sectionKey{sec.Key, app.ShowArchived.Get(), sec.Depth != nil}
 				}
-				return core.EachFunc(sections.Get, key, sidebar.EqualSidebarSection, func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
+				return core.EachFunc(sections.Get, key, state.EqualSidebarSection, func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
 					return phoneSection(cx, app, item, l)
 				})
 			}},
@@ -620,7 +620,7 @@ func phoneSection(cx *core.Scope, app *state.AppState, item func() state.Sidebar
 					Style:     core.Style{Margin: core.Symmetric(0, phone.Inset), Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusCard)),
 					StyleFunc: theme.Filled(colors.Surface),
 					Children: []core.Node{
-						motion.Near[protocol.Workspace, string]{Items: func() []protocol.Workspace { return item().Workspaces }, Key: func(w protocol.Workspace) string { return w.ID }, Equal: sidebar.EqualWorkspace, Height: phoneRowHeight, Row: func(cx *core.Scope, w func() protocol.Workspace) core.Node {
+						motion.Near[protocol.Workspace, string]{Items: func() []protocol.Workspace { return item().Workspaces }, Key: func(w protocol.Workspace) string { return w.ID }, Equal: state.EqualWorkspace, Height: phoneRowHeight, Row: func(cx *core.Scope, w func() protocol.Workspace) core.Node {
 							slot := func() sidebar.TreeSlot { return sidebar.TreeSlot{} }
 							if nested {
 								slot = func() sidebar.TreeSlot {
@@ -1115,7 +1115,7 @@ func phoneOtherHosts(cx *core.Scope, app *state.AppState, hosts func() []state.H
 			core.Show{When: hasLocal, Then: func(cx *core.Scope) core.Node {
 				return phone.SectionHeader(cx, func() string { return locales.PhSpaceOtherComputers(cx) }, func() string { return strconv.Itoa(len(hosts())) })
 			}},
-			core.EachFunc(hosts, func(h state.HostGroup) string { return h.ID }, sidebar.EqualHostGroup, func(cx *core.Scope, item func() state.HostGroup, _ func() int) core.Node {
+			core.EachFunc(hosts, func(h state.HostGroup) string { return h.ID }, state.EqualHostGroup, func(cx *core.Scope, item func() state.HostGroup, _ func() int) core.Node {
 				id := item().ID
 				return core.View{TestID: "sidebar-host-" + id, Style: core.Style{Margin: core.Edges{Bottom: 6}}, Children: []core.Node{
 					phoneHostHead(cx, app, item),
@@ -1241,7 +1241,7 @@ func phoneHostRows(cx *core.Scope, app *state.AppState, host func() state.HostGr
 	colors := phone.ColorsOf(cx)
 	now := idx.Now
 	return motion.Near[state.HostWorkspace, string]{
-		Items: func() []state.HostWorkspace { return host().Workspaces }, Key: func(hw state.HostWorkspace) string { return hw.Workspace.ID }, Equal: sidebar.EqualHostWorkspace, Height: phoneRowHeight,
+		Items: func() []state.HostWorkspace { return host().Workspaces }, Key: func(hw state.HostWorkspace) string { return hw.Workspace.ID }, Equal: state.EqualHostWorkspace, Height: phoneRowHeight,
 		Row: func(cx *core.Scope, item func() state.HostWorkspace) core.Node {
 			key := item().HostID + "-" + item().Workspace.ID
 			canMirror := func() bool { return app.Mirror.CanMirror(item().ServerID) }

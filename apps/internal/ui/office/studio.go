@@ -324,7 +324,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 		return protocol.BotItem{}
 	}
 	// Keep the mounted controls when a different session or milestone refreshes during a press.
-	current := core.NewMemoFunc(cx, func() protocol.BotItem { return find(milestone.Get()) }, screens.EqualBotItem).Get
+	current := core.NewMemoFunc(cx, func() protocol.BotItem { return find(milestone.Get()) }, state.EqualBotItem).Get
 	wingIndex := core.NewSignal(cx, -1)
 	overview := core.NewSignal(cx, false)
 	wingRoom := core.NewSignal(cx, 0)

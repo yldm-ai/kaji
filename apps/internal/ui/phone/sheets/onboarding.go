@@ -9,7 +9,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone/palette"
-	companydata "github.com/yldm-ai/kaji/apps/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -83,7 +82,7 @@ func onboardingProject(cx *core.Scope, app *state.AppState) core.Node {
 		core.Show{When: func() bool { return len(app.Projects.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
 			return sheetPart(phone.Label(func() string { return locales.ProjectsEmpty(cx) }, phone.TypeBody, phone.ColorsOf(cx).Muted, 0))
 		}},
-		core.EachFunc(app.Projects.Get, func(p protocol.Project) string { return p.ID }, companydata.EqualProject, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
+		core.EachFunc(app.Projects.Get, func(p protocol.Project) string { return p.ID }, state.EqualProject, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
 			id := core.Untracked(cx, item).ID
 			return core.Group{
 				phone.ActionRow{TestID: "onboarding-project-" + id, Icon: lucide.Folder, Text: func() string { return item().Name }, Checked: func() bool { p := app.Home.Project(); return p != nil && p.ID == id }, OnPress: func() { app.Home.SetProject(id) }},

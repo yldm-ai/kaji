@@ -54,7 +54,7 @@ func (t *phoneThread) slotCards(cx *core.Scope) core.Node {
 		}
 		return out
 	}, nil)
-	return core.EachFunc(cards.Get, func(c state.SlotCard) string { return c.Key }, equalSlotCard, func(cx *core.Scope, card func() state.SlotCard, _ func() int) core.Node {
+	return core.EachFunc(cards.Get, func(c state.SlotCard) string { return c.Key }, state.EqualSlotCard, func(cx *core.Scope, card func() state.SlotCard, _ func() int) core.Node {
 		c := core.Untracked(cx, card)
 		switch c.Kind {
 		case state.SlotTurnLimit:

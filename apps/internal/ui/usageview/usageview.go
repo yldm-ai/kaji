@@ -446,25 +446,6 @@ func groupPinned(windows []state.PinnedUsageWindow) []pinnedGroup {
 	return groups
 }
 
-func equalUsageSnapshot(a, b protocol.UsageSnapshot) bool {
-	return a.Provider == b.Provider &&
-		a.Label == b.Label &&
-		a.Status == b.Status &&
-		a.Plan == b.Plan &&
-		a.UsedPercent == b.UsedPercent &&
-		a.CostUSD == b.CostUSD &&
-		a.CostUnknown == b.CostUnknown &&
-		a.AccountCost == b.AccountCost &&
-		a.InputTokens == b.InputTokens &&
-		a.OutputToken == b.OutputToken &&
-		a.Sessions == b.Sessions &&
-		a.ResetAt == b.ResetAt &&
-		a.Error == b.Error &&
-		a.ErrorCode == b.ErrorCode &&
-		(a.FetchedAt == b.FetchedAt || a.FetchedAt.Equal(b.FetchedAt)) &&
-		slices.Equal(a.Metrics, b.Metrics)
-}
-
 // EqualPinnedWindow reports whether two PinnedUsageWindow values are identical.
 func EqualPinnedWindow(a, b state.PinnedUsageWindow) bool {
 	return equalPinnedWindow(a, b)
@@ -477,13 +458,13 @@ func equalPinnedWindow(a, b state.PinnedUsageWindow) bool {
 		a.Label == b.Label &&
 		a.ShortLabel == b.ShortLabel &&
 		a.Metric == b.Metric &&
-		equalUsageSnapshot(a.Snapshot, b.Snapshot)
+		state.EqualUsageSnapshot(a.Snapshot, b.Snapshot)
 }
 
 func equalPinnedGroup(a, b pinnedGroup) bool {
 	return a.provider == b.provider &&
 		a.label == b.label &&
-		equalUsageSnapshot(a.snapshot, b.snapshot) &&
+		state.EqualUsageSnapshot(a.snapshot, b.snapshot) &&
 		slices.EqualFunc(a.windows, b.windows, equalPinnedWindow)
 }
 

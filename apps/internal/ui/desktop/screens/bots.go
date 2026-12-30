@@ -235,7 +235,7 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 									return core.Style{}
 								},
 								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 16}, Children: []core.Node{
-									core.EachFunc(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, screens.EqualBot,
+									core.EachFunc(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, state.EqualBot,
 										func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 											b0 := item()
 											glow := core.Style{CornerRadius: 28, Hover: &core.Style{Background: core.RGBA(0x52decc, .12)}, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x52decc, .24), core.Transparent)}}
@@ -291,7 +291,7 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
 								theme.Textf(func() string { return locales.BotsGroupsHeading(cx) }, 15, ui.Semibold, colors.Accent),
-								core.EachFunc(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID }, screens.EqualBotGroup,
+								core.EachFunc(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID }, state.EqualBotGroup,
 									func(cx *core.Scope, item func() protocol.BotGroup, _ func() int) core.Node {
 										g0 := item()
 										return motion.Button{
@@ -880,7 +880,7 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 														TestID: "bot-home-permissions",
 														Style:  core.Style{Gap: 6},
 														Children: []core.Node{
-															core.EachFunc(homePendingPerms.Get, func(p protocol.SessionPermissionRequest) string { return p.ID }, screens.EqualPermissionRequest,
+															core.EachFunc(homePendingPerms.Get, func(p protocol.SessionPermissionRequest) string { return p.ID }, state.EqualPermissionRequest,
 																func(cx *core.Scope, item func() protocol.SessionPermissionRequest, index func() int) core.Node {
 																	guarded := state.GuardCard(cx, func() string { return strconv.Itoa(index()) })
 																	p0 := item()
@@ -963,7 +963,7 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																OnLayout: conversation.grown,
 																Style:    core.Style{Gap: 12, Width: core.Pct(100), MinWidth: core.Pt(0), Padding: core.Edges{Right: 4}},
 																Children: []core.Node{
-																	core.EachFunc(homeMessages.Get, func(r protocol.TimelineRow) string { return fmt.Sprintf("%d-%s", r.Sequence, r.Item.ID) }, screens.EqualTimelineRow,
+																	core.EachFunc(homeMessages.Get, func(r protocol.TimelineRow) string { return fmt.Sprintf("%d-%s", r.Sequence, r.Item.ID) }, state.EqualTimelineRow,
 																		func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
 																			r0 := item()
 																			switch r0.Item.Type {
@@ -1187,7 +1187,7 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 										Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold},
 										StyleFunc:   theme.Colored(colors.Muted),
 									},
-									core.EachFunc(workers.Get, func(a protocol.SessionSnapshot) string { return a.ID }, screens.EqualSessionSnapshot,
+									core.EachFunc(workers.Get, func(a protocol.SessionSnapshot) string { return a.ID }, state.EqualSessionSnapshot,
 										func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 											ag0 := item()
 											return motion.Button{
@@ -1240,7 +1240,7 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{
 								Style: core.Style{Gap: 8},
 								Children: []core.Node{
-									core.EachFunc(needsYou.Get, func(it protocol.BotItem) string { return it.ID }, screens.EqualBotItem,
+									core.EachFunc(needsYou.Get, func(it protocol.BotItem) string { return it.ID }, state.EqualBotItem,
 										func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
 											return botItemCard(cx, app, item, true)
 										}),
@@ -1274,7 +1274,7 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{
 								Style: core.Style{Gap: 8},
 								Children: []core.Node{
-									core.EachFunc(app.Bots.Suggestions.Get, func(s protocol.BotSuggestion) string { return s.ID }, screens.EqualBotSuggestion,
+									core.EachFunc(app.Bots.Suggestions.Get, func(s protocol.BotSuggestion) string { return s.ID }, state.EqualBotSuggestion,
 										func(cx *core.Scope, item func() protocol.BotSuggestion, _ func() int) core.Node {
 											sug := item()
 											return core.View{
@@ -1352,7 +1352,7 @@ func BotActivityTab(cx *core.Scope, app *state.AppState) core.Node {
 			}},
 			core.Show{When: func() bool { return len(rows.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "bot-activity-feed", Style: core.Style{Gap: 6}, Children: []core.Node{
-					core.EachFunc(rows.Get, func(r protocol.TimelineRow) string { return fmt.Sprintf("%d-%s", r.Sequence, r.Item.ID) }, screens.EqualTimelineRow, func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
+					core.EachFunc(rows.Get, func(r protocol.TimelineRow) string { return fmt.Sprintf("%d-%s", r.Sequence, r.Item.ID) }, state.EqualTimelineRow, func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
 						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(7, 9), CornerRadius: 7, BorderWidth: 1}, StyleFunc: func() core.Style { return core.Style{Background: colors.Surface(), BorderColor: colors.Line()} }, Children: []core.Node{
 							theme.Icon(lucide.Wrench, 12, colors.Muted),
 							core.Text{ContentFunc: func() string { return protocol.ToolLabel(item().Item.ToolName) }, MaxLines: 1, Style: core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexGrow: 1, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Muted)},
@@ -1396,7 +1396,7 @@ func botItemsTab(cx *core.Scope, app *state.AppState) core.Node {
 							Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold},
 							StyleFunc:   theme.Colored(colors.Muted),
 						},
-						core.EachFunc(filtered.Get, func(it protocol.BotItem) string { return it.ID }, screens.EqualBotItem,
+						core.EachFunc(filtered.Get, func(it protocol.BotItem) string { return it.ID }, state.EqualBotItem,
 							func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
 								return botItemCard(cx, app, item, status == protocol.BotItemNeedsYou)
 							}),
@@ -1591,7 +1591,7 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 							return core.Style{BorderColors: core.EdgeColors{Left: colors.Line()}}
 						},
 						Children: []core.Node{
-							core.EachFunc(func() []protocol.BotItemComment { return item().Comments }, func(c protocol.BotItemComment) string { return c.ID }, screens.EqualBotItemComment,
+							core.EachFunc(func() []protocol.BotItemComment { return item().Comments }, func(c protocol.BotItemComment) string { return c.ID }, state.EqualBotItemComment,
 								func(cx *core.Scope, ci func() protocol.BotItemComment, _ func() int) core.Node {
 									c := ci()
 									return core.Text{
@@ -2163,7 +2163,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
-					core.EachFunc(app.Bots.Connectors.Get, func(c protocol.BotConnector) string { return c.ID }, screens.EqualBotConnector,
+					core.EachFunc(app.Bots.Connectors.Get, func(c protocol.BotConnector) string { return c.ID }, state.EqualBotConnector,
 						func(cx *core.Scope, item func() protocol.BotConnector, _ func() int) core.Node {
 							c0 := item()
 							connChecked, connPressed, connFailed := screens.PressedSwitch(cx, func() bool { return item().Enabled })
@@ -2367,7 +2367,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{
 								Style: core.Style{Gap: 6},
 								Children: []core.Node{
-									core.EachFunc(app.Bots.AccessRules.Get, func(r protocol.BotAccessRule) string { return r.ID }, screens.EqualBotAccessRule,
+									core.EachFunc(app.Bots.AccessRules.Get, func(r protocol.BotAccessRule) string { return r.ID }, state.EqualBotAccessRule,
 										func(cx *core.Scope, item func() protocol.BotAccessRule, _ func() int) core.Node {
 											r := item()
 											return core.View{

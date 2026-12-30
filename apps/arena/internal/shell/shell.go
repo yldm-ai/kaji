@@ -1,6 +1,8 @@
 package shell
 
 import (
+	"slices"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -12,7 +14,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
-	"slices"
 )
 
 var Client = focus.Client("Arena", lucide.Trophy, state.NavFleet, page)
@@ -29,7 +30,7 @@ func page(cx *core.Scope, a *state.AppState) core.Node {
 			core.EachFunc(list, func(g screens.ArenaGroupView) string { return g.GroupID }, screens.EqualArenaGroupView, func(cx *core.Scope, g func() screens.ArenaGroupView, _ func() int) core.Node {
 				return core.View{Style: core.Style{Margin: core.All(16), Padding: core.All(18), Gap: 16, CornerRadius: 14}, StyleFunc: theme.Filled(colors.Inset), Children: []core.Node{
 					theme.Textf(func() string { return g().Prompt }, 16, ui.Semibold, colors.Text),
-					core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 12}, Children: []core.Node{core.EachFunc(func() []protocol.Workspace { return g().Lanes }, func(w protocol.Workspace) string { return w.ID }, screens.EqualWorkspace, func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
+					core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 12}, Children: []core.Node{core.EachFunc(func() []protocol.Workspace { return g().Lanes }, func(w protocol.Workspace) string { return w.ID }, state.EqualWorkspace, func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
 						confirm := core.NewSignal(cx, false)
 						reply := func() string {
 							for _, s := range a.Sessions.Get() {

@@ -8,7 +8,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 )
 
 // outboxDrawer lists the composer's messages waiting for their host to connect, oldest first, each with Cancel (Alma's outbox per computer). They go out in this order once the host is back.
@@ -36,7 +35,7 @@ func outboxDrawer(cx *core.Scope, app *state.AppState) core.Node {
 							theme.Textf(func() string { return locales.OutboxWaiting(cx) }, 12, ui.Medium, colors.Muted),
 						},
 					},
-					core.EachFunc(app.Outbox.ForComposer, func(e state.OutboxEntry) string { return e.ID }, workspace.EqualOutboxEntry,
+					core.EachFunc(app.Outbox.ForComposer, func(e state.OutboxEntry) string { return e.ID }, state.EqualOutboxEntry,
 						func(cx *core.Scope, item func() state.OutboxEntry, _ func() int) core.Node {
 							return core.View{
 								TestID: "outbox-entry",

@@ -14,7 +14,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/mcpview"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
-	companydata "github.com/yldm-ai/kaji/apps/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/internal/ui/secretsview"
 	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
@@ -66,7 +65,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 		if a == nil || b == nil {
 			return false
 		}
-		return companydata.EqualProject(*a, *b)
+		return state.EqualProject(*a, *b)
 	})
 
 	isCompact := core.NewMemo(cx, func() bool { return Pages.Use(cx) != nil })
@@ -239,7 +238,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 														}
 														return core.Style{}
 													}, Children: []core.Node{
-														core.EachFunc(app.Projects.Get, func(p protocol.Project) string { return p.ID }, companydata.EqualProject, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
+														core.EachFunc(app.Projects.Get, func(p protocol.Project) string { return p.ID }, state.EqualProject, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
 															selected := func() bool { return app.SelectedProjID.Get() == item().ID }
 															return motion.Button{TestID: "projects-row-" + item().ID, LabelFunc: func() string { return item().Name }, Selected: selected, OnPress: func(core.PressEvent) {
 																app.SelectedProjID.Set(item().ID)

@@ -11,7 +11,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -68,7 +67,7 @@ func laterDrawer(cx *core.Scope, app *state.AppState, sessionID func() string, w
 			Children: []core.Node{core.View{
 				Style: core.Style{Gap: 4},
 				Children: []core.Node{
-					core.EachFunc(waiting, func(m protocol.LaterMessage) string { return sessionID() + ":" + m.ID }, workspace.EqualLaterMessage,
+					core.EachFunc(waiting, func(m protocol.LaterMessage) string { return sessionID() + ":" + m.ID }, state.EqualLaterMessage,
 						func(cx *core.Scope, item func() protocol.LaterMessage, _ func() int) core.Node {
 							return laterRow(cx, app, core.Untracked(cx, sessionID), item)
 						}),

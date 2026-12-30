@@ -21,7 +21,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone/navigation"
 	orderui "github.com/yldm-ai/kaji/apps/internal/ui/phone/orders"
 	"github.com/yldm-ai/kaji/apps/internal/ui/portraits"
-	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
 	companydata "github.com/yldm-ai/kaji/apps/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -317,14 +316,14 @@ func (t workTeam) projectDetail(cx *core.Scope, id string) core.Node {
 								core.Show{When: func() bool { return len(workspaces()) == 0 }, Then: func(cx *core.Scope) core.Node {
 									return phone.Label(func() string { return "No sessions in this project yet." }, phone.TypeBody, colors.Muted, 2)
 								}},
-								core.EachFunc(workspaces, func(w protocol.Workspace) string { return w.ID }, screens.EqualWorkspace, func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
+								core.EachFunc(workspaces, func(w protocol.Workspace) string { return w.ID }, state.EqualWorkspace, func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
 									return phone.ActionRow{TestID: "team-project-session-" + item().ID, Icon: lucide.MessageSquare, Text: func() string { return cmp.Or(item().Title, item().Branch, "Untitled session") }, OnPress: func() { openWorkspace(item().ID) }}
 								}),
 							}},
 							core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 								phone.Label(func() string { return locales.FlowTasks(cx) }, phone.TypeSection, colors.Text, 1),
 								phone.Label(func() string { return strconv.Itoa(cardCount()) + " open tasks in this project." }, phone.TypeBody, colors.Muted, 2),
-								core.EachFunc(cards, func(c protocol.BoardCard) string { return c.ID }, screens.EqualBoardCard, func(cx *core.Scope, item func() protocol.BoardCard, _ func() int) core.Node {
+								core.EachFunc(cards, func(c protocol.BoardCard) string { return c.ID }, state.EqualBoardCard, func(cx *core.Scope, item func() protocol.BoardCard, _ func() int) core.Node {
 									return phone.ActionRow{TestID: "team-project-task-" + item().ID, Icon: lucide.ListTodo, Text: func() string { return cmp.Or(item().Title, item().Prompt, "Untitled task") }, OnPress: func() { app.Boards.Show(item()) }}
 								}),
 								phone.Button{TestID: "team-project-new-task-" + id, Kind: phone.Primary, Icon: lucide.Plus, Text: func() string { return locales.PhWorkNewTask(cx) }, OnPress: newTask},
@@ -770,7 +769,7 @@ func (t workTeam) groups(cx *core.Scope) core.Node {
 	add := func() string { return locales.PhWorkNewGroup(cx) }
 	away := func() bool { return !phone.Online(app) }
 	list := phone.Column("team-group-list",
-		core.EachFunc(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID }, screens.EqualBotGroup, func(cx *core.Scope, g func() protocol.BotGroup, _ func() int) core.Node {
+		core.EachFunc(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID }, state.EqualBotGroup, func(cx *core.Scope, g func() protocol.BotGroup, _ func() int) core.Node {
 			active := core.NewMemoFunc(cx, func() []protocol.SessionSnapshot { return app.Bots.GroupActiveSessions(g().ID) }, nil).Get
 			members := func() []protocol.Bot {
 				var out []protocol.Bot

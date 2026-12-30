@@ -117,7 +117,7 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 		cards := core.NewMemoFunc(cx, func() []protocol.BoardCard {
 			return boards.ColumnCards(c.Status)
 		}, func(a, b []protocol.BoardCard) bool {
-			return slices.EqualFunc(a, b, EqualBoardCard)
+			return slices.EqualFunc(a, b, state.EqualBoardCard)
 		}).Get
 		items := core.NewMemoFunc(cx, func() []protocol.Workspace {
 			return columnWorkspaces.Get()[colIdx]
@@ -233,11 +233,11 @@ func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c FleetBoardColum
 								return BoardCardForm(cx, app, protocol.BoardCard{}, app.Boards.AddCard, func() { adding.Set(false) })
 							},
 						},
-						core.EachFunc(cards, func(card protocol.BoardCard) string { return card.ID }, EqualBoardCard,
+						core.EachFunc(cards, func(card protocol.BoardCard) string { return card.ID }, state.EqualBoardCard,
 							func(cx *core.Scope, item func() protocol.BoardCard, _ func() int) core.Node {
 								return BoardCardView(cx, app, item, prev, next)
 							}),
-						core.EachFunc(items, func(w protocol.Workspace) string { return w.ID }, EqualWorkspace,
+						core.EachFunc(items, func(w protocol.Workspace) string { return w.ID }, state.EqualWorkspace,
 							func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
 								return fleetWorkspaceKanbanCard(cx, app, item, prev, next)
 							}),

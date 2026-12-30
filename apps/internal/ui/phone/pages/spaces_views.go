@@ -93,11 +93,11 @@ func settingsBoardColumn(cx *core.Scope, app *state.AppState, c screens.FleetBoa
 		core.Show{When: func() bool { return !canAdd() && len(cards()) == 0 && len(items()) == 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "kanban-empty", Children: []core.Node{phone.EmptyList(cx, lucide.Kanban, func() string { return locales.PhControlNothing(cx) })}}
 		}},
-		core.EachFunc(cards, func(card protocol.BoardCard) string { return card.ID }, screens.EqualBoardCard, func(cx *core.Scope, item func() protocol.BoardCard, _ func() int) core.Node {
+		core.EachFunc(cards, func(card protocol.BoardCard) string { return card.ID }, state.EqualBoardCard, func(cx *core.Scope, item func() protocol.BoardCard, _ func() int) core.Node {
 			return phone.Pad(0, screens.BoardCardView(cx, app, item, prev, next))
 		}),
 		core.Show{When: func() bool { return len(items()) > 0 }, Then: func(cx *core.Scope) core.Node {
-			return settingsCard(cx, core.EachFunc(items, func(w protocol.Workspace) string { return w.ID }, screens.EqualWorkspace, func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
+			return settingsCard(cx, core.EachFunc(items, func(w protocol.Workspace) string { return w.ID }, state.EqualWorkspace, func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
 				return settingsBoardWorkspace(cx, app, item, prev, next)
 			}))
 		}},
@@ -144,7 +144,7 @@ func PhoneArenas(cx *core.Scope, app *state.AppState) core.Node {
 			core.EachFunc(groups.Get, func(g screens.ArenaGroupView) string { return g.GroupID }, screens.EqualArenaGroupView, func(cx *core.Scope, group func() screens.ArenaGroupView, _ func() int) core.Node {
 				return core.View{TestID: "arena-group-" + group().GroupID, Children: []core.Node{
 					core.Text{Role: core.RoleHeader, ContentFunc: func() string { return cmp.Or(group().Prompt, locales.PhSpaceCompare(cx)) }, MaxLines: 3, Style: phone.TypeBody.Merge(core.Style{FontWeight: ui.Medium, Margin: core.Edges{Top: 20, Bottom: 8}, Padding: core.Symmetric(0, 2*phone.Inset)}), StyleFunc: theme.Colored(colors.Text)},
-					phone.Card(cx, "", core.EachFunc(func() []protocol.Workspace { return group().Lanes }, func(w protocol.Workspace) string { return w.ID }, screens.EqualWorkspace, func(cx *core.Scope, lane func() protocol.Workspace, _ func() int) core.Node {
+					phone.Card(cx, "", core.EachFunc(func() []protocol.Workspace { return group().Lanes }, func(w protocol.Workspace) string { return w.ID }, state.EqualWorkspace, func(cx *core.Scope, lane func() protocol.Workspace, _ func() int) core.Node {
 						return settingsArenaLane(cx, app, lane)
 					})),
 				}}

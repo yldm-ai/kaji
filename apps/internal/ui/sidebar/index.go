@@ -701,7 +701,7 @@ func provenanceTextFrom(cx *core.Scope, w protocol.Workspace, idx sessionIndex) 
 }
 
 func SidebarSectionsEqual(a, b []state.SidebarSection) bool {
-	return slices.EqualFunc(a, b, EqualSidebarSection)
+	return slices.EqualFunc(a, b, state.EqualSidebarSection)
 }
 
 func kindFromSummary(w protocol.Workspace, st WsSessionSummary, now time.Time) state.AttentionKind {

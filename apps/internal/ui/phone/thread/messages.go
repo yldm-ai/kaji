@@ -667,7 +667,7 @@ func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core
 		}
 	}
 	return core.Show{When: func() bool { return item().Live }, Then: func(cx *core.Scope) core.Node {
-		call := core.NewMemoFunc(cx, func() protocol.TimelineRow { r, _ := chatview.CurrentCall(item().Steps); return r }, reviewdata.EqualTimelineRow).Get
+		call := core.NewMemoFunc(cx, func() protocol.TimelineRow { r, _ := chatview.CurrentCall(item().Steps); return r }, state.EqualTimelineRow).Get
 		title := func() string {
 			if d := call().Item.Detail; d != nil && reviewdata.ToolSummary(d) != "" {
 				return reviewui.OneLine(reviewdata.ToolSummary(d))
@@ -733,7 +733,7 @@ func (t *phoneThread) allowed(cx *core.Scope, item func() chatview.PhoneEntry) c
 		}},
 		core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "thread-allowed-list", Style: core.Style{Gap: 10, Padding: core.Edges{Top: 4, Left: 27}}, Children: []core.Node{
-				core.EachFunc(func() []*protocol.TimelineRow { return item().Steps }, func(r *protocol.TimelineRow) int64 { return r.Sequence }, reviewdata.EqualShownRow, func(cx *core.Scope, row func() *protocol.TimelineRow, _ func() int) core.Node {
+				core.EachFunc(func() []*protocol.TimelineRow { return item().Steps }, func(r *protocol.TimelineRow) int64 { return r.Sequence }, state.EqualShownRow, func(cx *core.Scope, row func() *protocol.TimelineRow, _ func() int) core.Node {
 					return t.message(cx, func() protocol.TimelineRow { return *row() })
 				}),
 			}}

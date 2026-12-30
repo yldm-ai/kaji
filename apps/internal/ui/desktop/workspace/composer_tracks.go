@@ -139,7 +139,7 @@ func newComposerTracks(cx *core.Scope, app *state.AppState, timeline func() []pr
 		}
 		return nil
 	}, func(a, b []protocol.SessionSnapshot) bool {
-		return slices.EqualFunc(a, b, workspace.EqualSessionSnapshot)
+		return slices.EqualFunc(a, b, state.EqualSessionSnapshot)
 	}).Get
 	sideChats := core.NewMemoFunc(cx, func() []protocol.SessionSnapshot {
 		if ag := app.SelectedSession(); ag != nil && workspace.StandaloneChat.Use(cx) == nil {
@@ -147,12 +147,12 @@ func newComposerTracks(cx *core.Scope, app *state.AppState, timeline func() []pr
 		}
 		return nil
 	}, func(a, b []protocol.SessionSnapshot) bool {
-		return slices.EqualFunc(a, b, workspace.EqualSessionSnapshot)
+		return slices.EqualFunc(a, b, state.EqualSessionSnapshot)
 	}).Get
 	providerSubs := core.NewMemoFunc(cx, func() []protocol.ProviderSubagent {
 		return workspace.VisibleProviderSubagents(app.SelectedSession())
 	}, func(a, b []protocol.ProviderSubagent) bool {
-		return slices.EqualFunc(a, b, workspace.EqualProviderSubagent)
+		return slices.EqualFunc(a, b, state.EqualProviderSubagent)
 	}).Get
 	return &composerTrackSet{
 		app:   app,
@@ -439,7 +439,7 @@ func backgroundWorkPanel(cx *core.Scope, app *state.AppState, items func() []pro
 					core.View{
 						Style: core.Style{Gap: 8},
 						Children: []core.Node{
-							core.EachFunc(items, func(it protocol.BackgroundWorkItem) string { return it.ID + it.StopToken }, workspace.EqualBackgroundWorkItem,
+							core.EachFunc(items, func(it protocol.BackgroundWorkItem) string { return it.ID + it.StopToken }, state.EqualBackgroundWorkItem,
 								func(cx *core.Scope, item func() protocol.BackgroundWorkItem, _ func() int) core.Node {
 									it := item()
 									title := reviewdata.NonEmpty(it.Description, it.Command, workspace.BackgroundKindLabel(cx, it.Kind))
@@ -598,7 +598,7 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 					core.View{
 						Style: core.Style{Gap: 8},
 						Children: []core.Node{
-							core.EachFunc(children, func(a protocol.SessionSnapshot) string { return a.ID }, workspace.EqualSessionSnapshot,
+							core.EachFunc(children, func(a protocol.SessionSnapshot) string { return a.ID }, state.EqualSessionSnapshot,
 								func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 									id := item().ID
 									return core.View{
@@ -625,7 +625,7 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 										)},
 									}
 								}),
-							core.EachFunc(providerSubs, func(s protocol.ProviderSubagent) string { return s.ID }, workspace.EqualProviderSubagent,
+							core.EachFunc(providerSubs, func(s protocol.ProviderSubagent) string { return s.ID }, state.EqualProviderSubagent,
 								func(cx *core.Scope, item func() protocol.ProviderSubagent, _ func() int) core.Node {
 									sub := item()
 									return core.View{

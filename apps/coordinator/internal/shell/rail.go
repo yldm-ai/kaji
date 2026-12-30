@@ -11,7 +11,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -83,7 +82,7 @@ func (d *desk) sidebar(cx *core.Scope) core.Node {
 		}},
 		core.Scroll{Style: ui.FillRest, Children: []core.Node{
 			core.View{Style: core.Style{Gap: 3}, Children: []core.Node{
-				core.EachFunc(sides, func(a protocol.SessionSnapshot) string { return a.ID }, workspace.EqualSessionSnapshot, func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
+				core.EachFunc(sides, func(a protocol.SessionSnapshot) string { return a.ID }, state.EqualSessionSnapshot, func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 					id := item().ID
 					return row(cx, "coord-side-"+id, func() string { return cmp.Or(item().Title, locales.CoordinatorNewSide(cx)) }, lucide.MessageSquare, func() bool { return d.SelectedSessionID.Get() == id && !d.settings() }, func() { d.show(id) },
 						activity(cx, item))

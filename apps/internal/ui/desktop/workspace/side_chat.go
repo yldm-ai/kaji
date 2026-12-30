@@ -12,7 +12,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
-	"github.com/yldm-ai/kaji/apps/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -118,7 +117,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 											return theme.Textf(func() string { return locales.SideChatEmpty(cx) }, 12.5, ui.Regular, colors.Muted)
 										},
 									},
-									core.EachFunc(rows.Get, func(r protocol.TimelineRow) int64 { return r.Sequence }, reviewdata.EqualTimelineRow,
+									core.EachFunc(rows.Get, func(r protocol.TimelineRow) int64 { return r.Sequence }, state.EqualTimelineRow,
 										func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
 											return sideChatRow(cx, app, item)
 										}),
@@ -293,7 +292,7 @@ func sideChatsPanel(cx *core.Scope, app *state.AppState, sideChats func() []prot
 					core.View{
 						Style: core.Style{Gap: 8},
 						Children: []core.Node{
-							core.EachFunc(sideChats, func(a protocol.SessionSnapshot) string { return a.ID }, workspace.EqualSessionSnapshot,
+							core.EachFunc(sideChats, func(a protocol.SessionSnapshot) string { return a.ID }, state.EqualSessionSnapshot,
 								func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 									id := item().ID
 									return motion.Button{

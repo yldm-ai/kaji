@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -25,7 +24,7 @@ func equalSwarmBudget(a, b protocol.SwarmBudget) bool {
 		a.CostUnknown == b.CostUnknown &&
 		a.Minutes == b.Minutes &&
 		a.MaxMinutes == b.MaxMinutes &&
-		reviewdata.EqualPtr(a.Stop, b.Stop)
+		state.EqualPtr(a.Stop, b.Stop)
 }
 
 func EqualSwarm(a, b protocol.SwarmInfo) bool {
@@ -39,7 +38,7 @@ func EqualSwarm(a, b protocol.SwarmInfo) bool {
 
 func equalSwarmMessage(a, b protocol.SwarmMessage) bool {
 	return a.ID == b.ID &&
-		reviewdata.EqualTime(a.At, b.At) &&
+		state.EqualTime(a.At, b.At) &&
 		a.From == b.From &&
 		slices.Equal(a.To, b.To) &&
 		a.Text == b.Text
@@ -147,7 +146,7 @@ func EqualSwarmTask(a, b protocol.SwarmTaskState) bool {
 		a.Reason == b.Reason &&
 		a.Cause == b.Cause &&
 		a.Retries == b.Retries &&
-		equalTimePtr(a.NotBefore, b.NotBefore)
+		state.EqualTimePtr(a.NotBefore, b.NotBefore)
 }
 
 func SwarmTaskIcon(t protocol.SwarmTaskState) *core.SVG {

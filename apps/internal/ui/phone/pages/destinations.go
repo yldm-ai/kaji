@@ -50,7 +50,7 @@ var destinationLook = screens.PageLook{
 	},
 	Projects: func(cx *core.Scope, app *state.AppState) core.Node {
 		detailOpen := app.Shell.DetailOpen
-		return phone.Column("archive-shelf", core.EachFunc(app.Projects.Get, func(p protocol.Project) string { return p.ID }, companydata.EqualProject, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
+		return phone.Column("archive-shelf", core.EachFunc(app.Projects.Get, func(p protocol.Project) string { return p.ID }, state.EqualProject, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
 			return phone.Lined(cx, phone.Row{
 				TestID: "projects-row-" + item().ID,
 				Avatar: phone.Avatar{Name: func() string { return item().Name }, Logo: lucide.Folder},

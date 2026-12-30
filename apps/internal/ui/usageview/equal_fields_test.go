@@ -11,7 +11,6 @@ func TestEqualityLooksAtEveryField(t *testing.T) {
 	fieldcheck.EveryField(t, equalPinnedGroup)
 	fieldcheck.EveryField(t, equalPinnedWindow)
 	fieldcheck.EveryField(t, equalResourceGroup)
-	fieldcheck.EveryField(t, equalUsageSnapshot)
 	fieldcheck.EveryField(t, equalHistoryBar)
 	fieldcheck.EveryField(t, equalHistoryMonth)
 }

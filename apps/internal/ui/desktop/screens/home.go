@@ -375,7 +375,7 @@ func homeList(cx *core.Scope, app *state.AppState) core.Node {
 								return motion.Action{TestID: "home-show-new", Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string { return locales.HomeNewWhileFrozen(cx, h.PendingWhileFrozen()) }, OnPress: func() { h.Freeze(state.FreezePointer|state.FreezeFocus, false); h.FocusDispatch.Set(true) }}
 							}},
 							homeAlerts(cx, app),
-							core.EachFunc(h.Sections.Get, func(s state.HomeSectionView) string { return s.Key }, equalHomeSectionView, func(cx *core.Scope, sec func() state.HomeSectionView, _ func() int) core.Node {
+							core.EachFunc(h.Sections.Get, func(s state.HomeSectionView) string { return s.Key }, state.EqualHomeSectionView, func(cx *core.Scope, sec func() state.HomeSectionView, _ func() int) core.Node {
 								return homeSection(cx, app, sec, projectNames.Get, isSelected, snoozeOpen)
 							}),
 						},
@@ -609,7 +609,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 			}, func(w state.WaitingTerminal) string { return w.Terminal.ID }, state.EqualWaitingTerminal, func(cx *core.Scope, w func() state.WaitingTerminal, _ func() int) core.Node {
 				return homeTerminalRow(cx, app, w)
 			}),
-			core.EachFunc(func() []state.HomeRow { return sec().Rows }, func(r state.HomeRow) string { return r.Key }, equalHomeRow, func(cx *core.Scope, row func() state.HomeRow, _ func() int) core.Node {
+			core.EachFunc(func() []state.HomeRow { return sec().Rows }, func(r state.HomeRow) string { return r.Key }, state.EqualHomeRow, func(cx *core.Scope, row func() state.HomeRow, _ func() int) core.Node {
 				motion.Fold(cx, section, func() bool { return h.Expanded(row().Key) })
 				return homeRow(cx, app, row, projectNames, isSelected, snoozeOpen)
 			}),
@@ -1076,7 +1076,7 @@ func homeDetail(cx *core.Scope, app *state.AppState) core.Node {
 												return []state.SlotCard{r.Card}
 											}
 											return nil
-										}, func(c state.SlotCard) string { return c.Key }, screens.EqualSlotCard, func(cx *core.Scope, card func() state.SlotCard, _ func() int) core.Node {
+										}, func(c state.SlotCard) string { return c.Key }, state.EqualSlotCard, func(cx *core.Scope, card func() state.SlotCard, _ func() int) core.Node {
 											return core.View{
 												TestID:    "home-detail-card",
 												Style:     core.Style{Padding: core.All(12), CornerRadius: 10, BorderWidth: 1, Gap: 8},

@@ -128,7 +128,7 @@ func projectsArchived(cx *core.Scope, app *state.AppState) core.Node {
 								Children: []core.Node{
 									motion.FormSection{
 										Children: []core.Node{
-											motion.Near[protocol.Workspace, string]{Items: archived.Get, Key: func(w protocol.Workspace) string { return w.ID }, Equal: EqualWorkspace, Height: 56, Lined: true,
+											motion.Near[protocol.Workspace, string]{Items: archived.Get, Key: func(w protocol.Workspace) string { return w.ID }, Equal: state.EqualWorkspace, Height: 56, Lined: true,
 												Row: func(cx *core.Scope, item func() protocol.Workspace) core.Node {
 													id := item().ID
 													return motion.FormRow{

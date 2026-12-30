@@ -27,7 +27,7 @@ func otherHostWorkspaces(cx *core.Scope, app *state.AppState, onDismiss func()) 
 				TestID: "sidebar-other-hosts",
 				Style:  core.Style{Gap: 2, Margin: core.Edges{Top: 12}},
 				Children: []core.Node{
-					core.EachFunc(hosts, func(h state.HostGroup) string { return h.ID }, sidebar.EqualHostGroup,
+					core.EachFunc(hosts, func(h state.HostGroup) string { return h.ID }, state.EqualHostGroup,
 						func(cx *core.Scope, item func() state.HostGroup, _ func() int) core.Node {
 							return otherHost(cx, app, item, onDismiss)
 						}),
@@ -108,7 +108,7 @@ func otherHost(cx *core.Scope, app *state.AppState, item func() state.HostGroup,
 				},
 			},
 			core.Show{When: func() bool { return !folded() }, Then: func(cx *core.Scope) core.Node {
-				return motion.Near[state.HostWorkspace, string]{Items: func() []state.HostWorkspace { return item().Workspaces }, Key: func(hw state.HostWorkspace) string { return hw.Workspace.ID }, Equal: sidebar.EqualHostWorkspace, Height: rowHeight, Gap: 2,
+				return motion.Near[state.HostWorkspace, string]{Items: func() []state.HostWorkspace { return item().Workspaces }, Key: func(hw state.HostWorkspace) string { return hw.Workspace.ID }, Equal: state.EqualHostWorkspace, Height: rowHeight, Gap: 2,
 					Row: func(cx *core.Scope, hw func() state.HostWorkspace) core.Node {
 						return otherHostRow(cx, app, hw, onDismiss)
 					}}
