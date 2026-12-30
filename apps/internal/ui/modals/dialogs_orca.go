@@ -125,11 +125,12 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 	})
 
 	// The demo agent is opt-in. Opening a real project must never manufacture a provider.
+	sample := func() bool {
+		active := app.SelectedSession()
+		return active != nil && active.Provider == "demo" && active.WorkspaceID != "" && active.WorkspaceID == selectedWSID.Get()
+	}
 	availableProviders := func() []protocol.ProviderSnapshotEntry {
-		allowDemo := app.Chat.Preferences.Get().Provider == "demo"
-		if active := app.SelectedSession(); active != nil && active.Provider == "demo" && active.WorkspaceID == selectedWSID.Get() {
-			allowDemo = true
-		}
+		allowDemo := sample() || app.Chat.Preferences.Get().Provider == "demo"
 		var out []protocol.ProviderSnapshotEntry
 		for _, p := range app.Providers.Get() {
 			if p.Enabled && p.Status == protocol.ProviderStatusReady && (p.Provider != "demo" || allowDemo) {
@@ -160,6 +161,9 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 			return
 		}
 		preferred := app.DefaultNewSessionProvider()
+		if sample() {
+			preferred = "demo"
+		}
 		p := providers[0]
 		for _, entry := range providers {
 			if entry.Provider == preferred {
