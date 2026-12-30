@@ -47,7 +47,7 @@ func TestEventSeverity(t *testing.T) {
 		}
 		tc.ev.Time = time.Now().Add(-5 * time.Hour)
 		ends := slices.Contains([]string{HookSessionResolved, HookHostPressure, HookHostOnline}, tc.ev.Type)
-		if important := ends || slices.Contains([]string{SeverityWarning, SeverityError, SeverityCritical}, tc.want); important != tc.ev.Important() || important && tc.ev.Stale(time.Now()) {
+		if important := ends || slices.Contains([]string{SeverityWarning, SeverityError, SeverityCritical}, tc.want); important != tc.ev.Important() || tc.ev.Stale(time.Now()) != (tc.ev.Type != HookEventsBacklog) {
 			t.Errorf("%s %s: important %v, stale %v", tc.ev.Type, tc.ev.State, tc.ev.Important(), tc.ev.Stale(time.Now()))
 		}
 	}

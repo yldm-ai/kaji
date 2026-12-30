@@ -15,6 +15,8 @@ A manager was reported to get control events about 25 hours late, although [ques
 
 This does not explain the report. On its hosts, 3041 events had taken 0.02 s to the receiver in the middle and 1693 s at most, and no `kaji control follow` was found running. Most likely, which is not proven, somebody read the file of a receiver that the control had moved away from: see [one control computer](../architecture/2026-12-27-one-control-computer.md), and [readers follow the control computer](2026-12-29-readers-follow-the-control-computer.md) for what prevents it. This note is about a lag that the reproduction shows and that a slow reader would meet.
 
+Order alone did not end the reports: the old events still came, one by one. Since [old events are not replayed](2026-12-30-old-events-are-not-replayed.md) only open questions are still told when they are old, and the rules below about old important events apply to those.
+
 ## Decision
 
 - **Important events that are over 30 minutes old (`protocol.StaleEventAge`) go after the important ones that are not**, in the sender and in the reader (`mostUrgent`). Within each group the severity decides, and `HookEvent.Condition` ordering stays within each age group (`freshConds` and `oldConds`) so an old event never inherits the fresh-tier rank of a newer one. Nothing is left out or summed up: the old ones follow as soon as nothing new waits.

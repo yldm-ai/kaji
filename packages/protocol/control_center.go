@@ -333,7 +333,9 @@ type ControlEventsResponse struct {
 	After    int64     `json:"after"`
 	At       time.Time `json:"at"`
 	// Missed says that events after the request's position are no longer kept.
-	Missed bool                  `json:"missed,omitempty"`
+	Missed bool `json:"missed,omitempty"`
+	// More says that the answer was cut at its size, so that later events, which may end what these tell, are there already.
+	More   bool                  `json:"more,omitempty"`
 	Events []ControlJournalEvent `json:"events,omitempty"`
 }
 

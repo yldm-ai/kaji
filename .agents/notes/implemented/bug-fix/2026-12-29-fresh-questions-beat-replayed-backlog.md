@@ -6,6 +6,8 @@ Status: implemented
 
 A control webhook could restore the same `events.backlog` summary more than once after a restart. The normal lane was allowed to post a restored summary immediately, racing the asking lane, so a fresh `needs_input` question could arrive at Muse after replayed backlog noise.
 
+What was replayed besides the summaries is the subject of [old events are not replayed](2026-12-30-old-events-are-not-replayed.md).
+
 ## Decision
 
 - Deduplicate restored backlog summaries by their server, count, time range and per-type counts before the sender starts.

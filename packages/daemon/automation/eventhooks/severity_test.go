@@ -83,7 +83,7 @@ func eventOf(t *testing.T, line string) (ev protocol.HookEvent) {
 	return ev
 }
 
-// Neither a full queue, nor their age, nor a restart, nor a receiver that refuses them costs an important event. The rest is counted.
+// Neither a full queue, nor a restart, nor a receiver that refuses them costs an important event that is not old. The rest is counted.
 func TestImportantEventsAreNeverLost(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
 	r := openReceiver(t, path, "")
@@ -117,10 +117,14 @@ func TestImportantEventsAreNeverLost(t *testing.T) {
 		if i%2 == 0 {
 			at = time.Now().UTC()
 		}
+		recent := at
+		if i%2 != 0 {
+			recent = time.Now().UTC().Add(-10 * time.Minute)
+		}
 		failed, asks := fmt.Sprint("failed", i), fmt.Sprint("asks", i)
 		s.Emit(progress(fmt.Sprint("progress", i), at))
-		s.Emit(failure(failed, at))
-		s.Emit(question(asks, at))
+		s.Emit(failure(failed, recent))
+		s.Emit(question(asks, recent))
 		want[failed], want[asks] = true, true
 	}
 	s.Close(0)
@@ -199,7 +203,7 @@ func TestTheEndOfAWaitKeepsItsPlace(t *testing.T) {
 	}
 }
 
-// A host that is back is not reported before it is reported offline, nor left out for its age while that is sent.
+// A host that is back is not reported before it is reported offline, nor instead of it.
 func TestTheEndOfAnOutageFollowsItsBeginning(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
 	r := openReceiver(t, path, "")
@@ -212,7 +216,7 @@ func TestTheEndOfAnOutageFollowsItsBeginning(t *testing.T) {
 		return newSender("srv", file, func() protocol.EventWebhookConfig { return cfg }, quiet, 5, time.Millisecond)
 	}
 	s := start()
-	old := time.Now().UTC().Add(-5 * time.Hour)
+	old := time.Now().UTC().Add(-20 * time.Minute)
 	for i, typ := range []string{protocol.HookHostOffline, protocol.HookHostOnline, protocol.HookHostOffline, protocol.HookHostOnline} {
 		s.Emit(protocol.HookEvent{ID: fmt.Sprint(typ, i), Type: typ, Time: old.Add(time.Duration(i) * time.Minute), ServerID: "b"})
 	}
@@ -256,7 +260,7 @@ func TestFollowerHandsOnTheMostSevereFirst(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"critical critical", "error failure", "warning question", "error old failure", "debug progress", "warning old warning", "info backlog of 1"}; !slices.Equal(got, want) {
+	if want := []string{"critical critical", "error failure", "warning question", "error backlog of 3", "debug progress"}; !slices.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }

@@ -244,6 +244,7 @@ func (j *Journal) readLocked(req protocol.ControlEventsRequest) protocol.Control
 	size := 0
 	for _, e := range j.entries[first:] {
 		if size += len(e.Body); size > journalBatch && len(res.Events) > 0 {
+			res.More = true
 			res.After, res.At = res.Events[len(res.Events)-1].Sequence, res.Events[len(res.Events)-1].At
 			break
 		}
