@@ -29,8 +29,8 @@ func InteractionMotion(t *testing.T) {
 		app.Screenshot("motion-pane")
 	} else {
 		frame := app.Animated("id:primary-pane-host")
-		if frame.Opacity <= 0.72 || frame.Opacity >= 1 || frame.Transform.TranslateY <= 0 {
-			t.Fatalf("missing pane transition: opacity=%v y=%v", frame.Opacity, frame.Transform.TranslateY)
+		if frame.Opacity <= 0.72 || frame.Opacity >= 1 || frame.Transform.TranslateY != 0 {
+			t.Fatalf("the pane should fade in and stay in place: opacity=%v y=%v", frame.Opacity, frame.Transform.TranslateY)
 		}
 	}
 	fixture.ShowDocument(app, "chat")

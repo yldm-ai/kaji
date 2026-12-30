@@ -2366,6 +2366,15 @@ func (s *AppState) SelectedSessionArchived() bool {
 	return ws == nil || !ws.Archived
 }
 
+// WorkspaceChoice names w in a list of workspaces of several projects, where the title alone is often just "main" (tracked).
+func (s *AppState) WorkspaceChoice(w protocol.Workspace) string {
+	name := cmp.Or(w.Title, w.Branch, w.Cwd)
+	if project := s.ProjectName(w.ProjectID); project != "" && !strings.Contains(name, project) {
+		return project + " · " + name
+	}
+	return name
+}
+
 // ProjectName returns the name of project id on the active host, "" for none (tracked).
 func (s *AppState) ProjectName(id string) string {
 	if id == "" {

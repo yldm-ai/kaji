@@ -69,6 +69,9 @@ func runApproval(t *testing.T, a *focused.Team, prompt, expected string) {
 		runs, err := a.Client.ListWorkflowRuns(ctx, list[0].ID, 1)
 		return err == nil && len(runs) == 1 && runs[0].Status == "completed" && runs[0].PendingGate == nil
 	})
+	// The page says it in the words of the user, not in those of the protocol.
+	a.WaitFor("text:Completed", wait)
+	a.WaitFor("text:Manual", wait)
 	a.Press("id:automations-tab-schedules")
 	a.WaitFor("id:automations-tab-workflows", wait)
 	a.Press("id:focus-settings")
