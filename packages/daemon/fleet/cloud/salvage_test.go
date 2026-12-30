@@ -53,6 +53,41 @@ func TestUnsavedWorkIsCopiedBeforeTheNodeGoes(t *testing.T) {
 	})
 }
 
+// TestFailedCopiesAreRetriedLessAndLess: each attempt can move gigabytes, so the pause grows while the reason stays, and starts anew with another reason or after a session.
+func TestFailedCopiesAreRetriedLessAndLess(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		order(t, m, protocol.CloudNodeSpec{}, "")
+		var tries []time.Time
+		w.set(func() {
+			w.activity, w.packed, w.fetched, w.quiet = onlyThere, "the work", "the wokr", 1<<30
+			w.onFetch = func() { tries = append(tries, time.Now()) }
+		})
+		check := func(name string, wait time.Duration, want ...time.Duration) {
+			t.Helper()
+			pass(wait)
+			var got []time.Duration
+			for i := 1; i < len(tries); i++ {
+				got = append(got, tries[i].Sub(tries[i-1]).Round(10*time.Minute))
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%s: pauses = %v, want %v", name, got, want)
+			}
+			tries = tries[max(len(tries)-1, 0):]
+		}
+		const half = 30 * time.Minute
+		check("the same reason", unsavedIdle+18*time.Hour, half, 2*half, 4*half, 8*half, 12*half)
+		w.set(func() { w.fetched = "the work and more" })
+		check("another reason", 4*time.Hour, 12*half, half, 2*half)
+		// The next attempt is due when the node has been idle for long enough again.
+		w.set(func() { w.quiet = 0 })
+		pass(2 * time.Minute)
+		w.set(func() { w.quiet = 1 << 30 })
+		tries = nil
+		check("after a session", unsavedIdle+2*time.Hour, half, 2*half)
+		onlyNode(t, m, protocol.CloudNodeReady)
+	})
+}
+
 // TestNodeStaysUntilItsWorkIsCopied: whatever goes wrong with the copy, the machine with the only original is not destroyed.
 func TestNodeStaysUntilItsWorkIsCopied(t *testing.T) {
 	for name, spoil := range map[string]func(w *world){

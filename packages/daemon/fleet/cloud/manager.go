@@ -200,9 +200,10 @@ type node struct {
 	ownGitHub     bool
 	identified    bool
 	accessRetry   time.Time
-	// salvageAt is when the unsaved work may be copied again after salvageErr. Only watch uses them.
-	salvageAt  time.Time
-	salvageErr string
+	// salvageAt is when the unsaved work may be copied again after salvageErr, and salvagePause how long that is after the attempt. Only watch uses them.
+	salvageAt    time.Time
+	salvagePause time.Duration
+	salvageErr   string
 	// androidRetry is when Tinydroid may be installed again after a failure. Only the goroutine that drives the node uses it.
 	androidRetry time.Time
 	// refused has the repositories that the node may not have, and until when that is taken for granted.
@@ -1550,11 +1551,12 @@ const diskFull = "its disk is full, so it takes no new work"
 // observe updates the idle time of a node with what it answered, and destroys the node when it is due.
 func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 	now := time.Now().UTC()
-	due, unsaved := false, len(a.Unsaved) > 0
+	due, unsaved, ran := false, len(a.Unsaved) > 0, false
 	err := m.change(n, func(rec *store.CloudNodeRecord) {
 		stale := now.Sub(rec.CheckedAt) > staleCheck
 		rec.CheckedAt, rec.Node.Detail = now, ""
 		if len(a.Working) > 0 {
+			ran = true
 			rec.Node.IdleSince, rec.Node.Detail = nil, "Working: "+strings.Join(a.Working, ", ")
 			if a.DiskFull {
 				rec.Node.Detail += "; " + diskFull
@@ -1564,7 +1566,7 @@ func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 		if rec.Node.IdleSince == nil || stale {
 			rec.Node.IdleSince = &now
 		} else if last := now.Add(-time.Duration(a.QuietSeconds) * time.Second); last.After(*rec.Node.IdleSince) {
-			rec.Node.IdleSince = &last // something ran between two checks
+			rec.Node.IdleSince, ran = &last, true // something ran between two checks
 		}
 		limit := time.Duration(rec.Node.Spec.IdleMinutes) * time.Minute
 		if unsaved {
@@ -1589,7 +1591,10 @@ func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 		return
 	}
 	if !unsaved {
-		n.salvageAt, n.salvageErr = time.Time{}, ""
+		n.salvageErr = ""
+	}
+	if !unsaved || ran {
+		n.salvageAt, n.salvagePause = time.Time{}, 0
 	}
 	if !due {
 		return

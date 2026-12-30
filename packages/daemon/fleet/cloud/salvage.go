@@ -21,10 +21,11 @@ import (
 const (
 	// unsavedIdle is how long a node with unsaved work is idle at least before that is copied here and the node destroyed. It is longer than for a node without, so that somebody can come back to a session that waits for an answer.
 	unsavedIdle = 2 * time.Hour
-	// salvageRetry is the wait after a copy that failed.
-	salvageRetry = 30 * time.Minute
-	packTimeout  = 15 * time.Minute
-	fetchTimeout = 30 * time.Minute
+	// salvageRetry is the wait after a copy that failed. It doubles up to salvageRetryMax while the reason stays the same, since each attempt can move gigabytes.
+	salvageRetry    = 30 * time.Minute
+	salvageRetryMax = 6 * time.Hour
+	packTimeout     = 15 * time.Minute
+	fetchTimeout    = 30 * time.Minute
 	// stateTimeout is less than the time for which a node holds new work.
 	stateTimeout = time.Minute
 )
@@ -50,7 +51,12 @@ func (m *Manager) salvage(n *node) {
 	}
 	m.release(n)
 	m.o.Logger.Warn("unsaved work of an idle cloud node could not be copied, the node is kept", "node", id, "error", err)
-	n.salvageAt = time.Now().Add(salvageRetry)
+	if n.salvagePause == 0 || err.Error() != n.salvageErr {
+		n.salvagePause = salvageRetry
+	} else {
+		n.salvagePause = min(2*n.salvagePause, salvageRetryMax)
+	}
+	n.salvageAt = time.Now().Add(n.salvagePause)
 	if n.salvageErr == "" {
 		// Once, not at each attempt: somebody has to look at it, since the node goes on costing money.
 		m.event(protocol.HookCloudStepFailed, m.record(n).Node, protocol.HookCloud{Step: "copy the unsaved work", Error: err.Error(), CostUSD: m.costOf(id)})

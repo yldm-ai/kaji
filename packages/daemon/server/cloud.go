@@ -305,7 +305,7 @@ func realPath(path string) string {
 	return filepath.Clean(path)
 }
 
-// unsavedPlaces lists the checkouts of all projects and workspaces, the worktrees that agents made themselves included, whose content exists nowhere else. The home folder is no project, even when a session ran in it: only the repositories in it count, not its loose files and the folders of tools.
+// unsavedPlaces lists the checkouts of all projects and workspaces, the worktrees that agents made themselves and the repositories in folders that Git ignores included, whose content exists nowhere else. The home folder is no project, even when a session ran in it: only the repositories in it count, not its loose files and the folders of tools.
 func (d *Daemon) unsavedPlaces(ctx context.Context) ([]unsavedPlace, error) {
 	projects, err := d.store.ListProjects()
 	if err != nil {
@@ -369,6 +369,27 @@ func (d *Daemon) unsavedPlaces(ctx context.Context) ([]unsavedPlace, error) {
 			}
 			for _, w := range work {
 				out = append(out, unsavedPlace{what: w + " in " + tree.Path, dir: tree.Path, trees: paths})
+			}
+			if tree.Bare {
+				continue
+			}
+			nested := d.git.NestedRepositories(ctx, tree.Path)
+			if nested.Unknown {
+				out = append(out, unsavedPlace{what: "folders that could not be searched for repositories in " + tree.Path, dir: tree.Path, unsearched: true})
+			}
+			for _, rel := range nested.Unsaved {
+				inside := filepath.Join(tree.Path, filepath.FromSlash(rel))
+				// The worktrees of this repository answer for themselves.
+				if !slices.ContainsFunc(paths, func(p string) bool { return samePath(p, inside) }) {
+					check(inside)
+				}
+			}
+			for _, rel := range nested.Unreadable {
+				inside := filepath.Join(tree.Path, filepath.FromSlash(rel))
+				if !slices.ContainsFunc(paths, func(p string) bool { return samePath(p, inside) }) && !seen[inside] {
+					seen[inside] = true
+					out = append(out, unsavedPlace{what: "unknown changes in " + inside, dir: inside})
+				}
 			}
 		}
 	}
