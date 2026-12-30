@@ -13,4 +13,5 @@ func TestEqualityLooksAtEveryField(t *testing.T) {
 	fieldcheck.EveryField(t, equalScheduleHookResultPtr)
 	fieldcheck.EveryField(t, equalScheduleRun)
 	fieldcheck.EveryField(t, equalScheduleRunTriggerPtr)
+	fieldcheck.EveryField(t, equalUsageCard)
 }

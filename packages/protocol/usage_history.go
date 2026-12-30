@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -33,14 +34,19 @@ func (r UsageHistoryRequest) Validate() error {
 	return nil
 }
 
-// UsageHistoryRow is what the turns of one provider, model and project used in the period that begins at Start. The token counts are those of SessionUsage.
+// UsageHistoryRow is what the turns of one provider, model, project and workdir used in the period that begins at Start. The token counts are those of SessionUsage.
 type UsageHistoryRow struct {
 	Start    time.Time `json:"start"`
 	Provider string    `json:"provider"`
 	Model    string    `json:"model,omitempty"`
 	// ProjectID and Project are empty for sessions outside a project. Project is the project's name when the turn ended, so it outlives the project.
-	ProjectID         string  `json:"projectId,omitempty"`
-	Project           string  `json:"project,omitempty"`
+	ProjectID string `json:"projectId,omitempty"`
+	Project   string `json:"project,omitempty"`
+	// Workdir is the session's working directory when the turn ended, if recorded.
+	Workdir string `json:"workdir,omitempty"`
+	// ServerID and ServerName optionally identify the host that recorded this row when aggregating across a fleet.
+	ServerID          string  `json:"serverId,omitempty"`
+	ServerName        string  `json:"serverName,omitempty"`
 	Turns             int     `json:"turns"`
 	InputTokens       int64   `json:"inputTokens,omitempty"`
 	CachedInputTokens int64   `json:"cachedInputTokens,omitempty"`
@@ -56,6 +62,17 @@ type UsageHistory struct {
 	Since *time.Time        `json:"since,omitempty"`
 }
 
+// UsageHistoryHours returns the beginnings of the last n hours in now's time zone, this hour included, oldest first.
+func UsageHistoryHours(now time.Time, n int) []time.Time {
+	y, m, d := now.Date()
+	base := time.Date(y, m, d, now.Hour(), 0, 0, 0, now.Location())
+	starts := make([]time.Time, n)
+	for i := range starts {
+		starts[i] = base.Add(time.Duration(i-n+1) * time.Hour)
+	}
+	return starts
+}
+
 // UsageHistoryDays are the midnights in now's time zone that begin the last n days, today included, oldest first.
 func UsageHistoryDays(now time.Time, n int) []time.Time {
 	y, m, d := now.Date()
@@ -64,6 +81,26 @@ func UsageHistoryDays(now time.Time, n int) []time.Time {
 		starts[i] = time.Date(y, m, d-n+1+i, 0, 0, 0, 0, now.Location())
 	}
 	return starts
+}
+
+// UsageHistoryRange returns daily midnights covering [from, to] inclusive in from's time zone.
+func UsageHistoryRange(from, to time.Time) ([]time.Time, error) {
+	loc := from.Location()
+	fy, fm, fd := from.Date()
+	ty, tm, td := to.In(loc).Date()
+	start := time.Date(fy, fm, fd, 0, 0, 0, 0, loc)
+	end := time.Date(ty, tm, td, 0, 0, 0, 0, loc)
+	if end.Before(start) {
+		return nil, errors.New("end date must be on or after start date")
+	}
+	var starts []time.Time
+	for cur := start; !cur.After(end); cur = cur.AddDate(0, 0, 1) {
+		starts = append(starts, cur)
+		if len(starts) > MaxUsageHistoryPeriods {
+			return nil, errors.New("date range exceeds maximum 400 periods")
+		}
+	}
+	return starts, nil
 }
 
 // usageHistoryMonths is how far back UsageHistoryMonths reaches: ten years, longer than any daemon has recorded.
@@ -77,6 +114,64 @@ func UsageHistoryMonths(now time.Time) []time.Time {
 		starts[i] = time.Date(y, m-usageHistoryMonths+1+time.Month(i), 1, 0, 0, 0, 0, now.Location())
 	}
 	return starts
+}
+
+// UsageHistoryFilter narrows UsageHistory rows by provider, model, project, workdir, and/or server.
+// Empty fields match every row.
+type UsageHistoryFilter struct {
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Project  string `json:"project,omitempty"`
+	Workdir  string `json:"workdir,omitempty"`
+	Server   string `json:"server,omitempty"`
+}
+
+// Empty reports whether f imposes no filter criteria.
+func (f UsageHistoryFilter) Empty() bool {
+	return f.Provider == "" && f.Model == "" && f.Project == "" && f.Workdir == "" && f.Server == ""
+}
+
+// Match reports whether r satisfies every non-empty criterion in f.
+func (f UsageHistoryFilter) Match(r UsageHistoryRow) bool {
+	if f.Provider != "" && !strings.EqualFold(r.Provider, f.Provider) {
+		return false
+	}
+	if f.Model != "" {
+		if prov, mod, ok := strings.Cut(f.Model, "\x00"); ok {
+			if !strings.EqualFold(r.Provider, prov) || !strings.EqualFold(r.Model, mod) {
+				return false
+			}
+		} else {
+			full := r.Provider + "/" + cmp.Or(r.Model, "default")
+			if !strings.EqualFold(r.Model, f.Model) && !strings.EqualFold(cmp.Or(r.Model, "default"), f.Model) && !strings.EqualFold(full, f.Model) {
+				return false
+			}
+		}
+	}
+	if f.Project != "" && r.ProjectID != f.Project && !strings.EqualFold(r.Project, f.Project) {
+		return false
+	}
+	if f.Workdir != "" && r.Workdir != f.Workdir {
+		return false
+	}
+	if f.Server != "" && r.ServerID != f.Server && !strings.EqualFold(r.ServerName, f.Server) {
+		return false
+	}
+	return true
+}
+
+// Filter returns a UsageHistory containing only rows matching f, preserving Since.
+func (h UsageHistory) Filter(f UsageHistoryFilter) UsageHistory {
+	if f.Empty() {
+		return h
+	}
+	rows := make([]UsageHistoryRow, 0, len(h.Rows))
+	for _, r := range h.Rows {
+		if f.Match(r) {
+			rows = append(rows, r)
+		}
+	}
+	return UsageHistory{Rows: rows, Since: h.Since}
 }
 
 // UsageTotal sums the rows of a UsageHistory that share Key.
@@ -124,5 +219,12 @@ func (h UsageHistory) Totals(key func(UsageHistoryRow) string) []UsageTotal {
 func SortUsageTotals(totals []UsageTotal) {
 	slices.SortStableFunc(totals, func(a, b UsageTotal) int {
 		return cmp.Or(cmp.Compare(b.Tokens(), a.Tokens()), cmp.Compare(b.CostUSD, a.CostUSD))
+	})
+}
+
+// SortUsageTotalsByCost puts the highest recorded spend first, then the most tokens.
+func SortUsageTotalsByCost(totals []UsageTotal) {
+	slices.SortStableFunc(totals, func(a, b UsageTotal) int {
+		return cmp.Or(cmp.Compare(b.CostUSD, a.CostUSD), cmp.Compare(b.Tokens(), a.Tokens()))
 	})
 }

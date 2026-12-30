@@ -22,7 +22,7 @@ type historyMonth struct {
 
 // isHistoryYear reports whether v's days are too many for a bar each, so they show as a calendar.
 func isHistoryYear(v *state.UsageHistoryView) bool {
-	return v != nil && !v.Months && len(v.Starts) >= historyYear
+	return v != nil && !v.Months && !v.Hourly && len(v.Starts) >= historyYear
 }
 
 // historyWeeks puts the days into weeks that begin on firstDay, 0 for Sunday.
@@ -113,7 +113,7 @@ var historyLevelAlpha = [...]float32{1: .3, 2: .5, 3: .75, 4: 1}
 func historyCalendar(cx *core.Scope, h *state.UsageHistoryState) core.Node {
 	colors := ui.ColorsOf(cx)
 	weeks := core.NewMemoFunc(cx, func() []historyWeek {
-		return historyWeeks(historyBars(h.View.Get()), i18n.Regional(cx).FirstDayOfWeek)
+		return historyWeeks(historyBarsWithMetric(h.FilteredView(), h.Metric.Get()), i18n.Regional(cx).FirstDayOfWeek)
 	}, equalHistoryWeeks)
 	months := core.NewMemoFunc(cx, func() []historyMonth { return historyMonths(weeks.Get()) }, equalHistoryMonths)
 	column := core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 2}

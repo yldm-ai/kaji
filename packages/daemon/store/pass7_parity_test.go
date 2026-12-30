@@ -46,6 +46,7 @@ func TestPass7UsageHistoryParity_LogVsUniformSQLVsStreamSQL(t *testing.T) {
 			WorkspaceID: "w1",
 			Provider:    fmt.Sprintf("prov-%d", i%4),
 			Model:       fmt.Sprintf("model-%02d", i),
+			Workdir:     fmt.Sprintf("/repo/alpha/wt-%d", i%3),
 			EndedAt:     day1.Add(time.Duration(20-i) * time.Minute),
 			Usage:       protocol.SessionUsage{InputTokens: 100 + i*10, CachedInputTokens: 50, OutputTokens: 25 + i},
 			CostUSD:     0.125 * float64(i+1),
@@ -61,6 +62,7 @@ func TestPass7UsageHistoryParity_LogVsUniformSQLVsStreamSQL(t *testing.T) {
 		WorkspaceID: "w2",
 		Provider:    "claude",
 		Model:       "opus",
+		Workdir:     "/repo/beta",
 		EndedAt:     day0.Add(2 * time.Hour),
 		Usage:       protocol.SessionUsage{InputTokens: 500, CachedInputTokens: 100, OutputTokens: 80},
 		CostUSD:     0.5,
@@ -105,7 +107,7 @@ func TestPass7UsageHistoryParity_LogVsUniformSQLVsStreamSQL(t *testing.T) {
 		for i := range want.Rows {
 			g, w := got.Rows[i], want.Rows[i]
 			if !g.Start.Equal(w.Start) || g.Provider != w.Provider || g.Model != w.Model ||
-				g.ProjectID != w.ProjectID || g.Project != w.Project || g.Turns != w.Turns ||
+				g.ProjectID != w.ProjectID || g.Project != w.Project || g.Workdir != w.Workdir || g.Turns != w.Turns ||
 				g.InputTokens != w.InputTokens || g.CachedInputTokens != w.CachedInputTokens ||
 				g.OutputTokens != w.OutputTokens || g.CostUnknown != w.CostUnknown || math.Abs(g.CostUSD-w.CostUSD) > 1e-12 {
 				t.Fatalf("%s: row %d mismatch:\n got: %+v\nwant: %+v", label, i, g, w)
@@ -164,6 +166,7 @@ func TestPass7UsageHistoryParity_LogVsUniformSQLVsStreamSQL(t *testing.T) {
 		WorkspaceID: "w2",
 		Provider:    "claude",
 		Model:       "opus",
+		Workdir:     "/repo/beta",
 		EndedAt:     day0.Add(5 * time.Minute),
 		Usage:       protocol.SessionUsage{InputTokens: 10, OutputTokens: 5},
 		CostUSD:     0.125,

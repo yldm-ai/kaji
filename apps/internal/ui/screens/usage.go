@@ -24,7 +24,7 @@ func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 	cx.Effect(func() {
 		if app.UsageOpen.Get() {
-			cx.Untrack(func() { app.RefreshUsage(false) })
+			cx.Untrack(func() { app.Resources.RefreshTab(false) })
 		}
 	})
 	return usageDialog(cx, app, func() { RefreshUsage(app) })
@@ -35,8 +35,21 @@ func RefreshUsage(app *state.AppState) {
 	app.Resources.RefreshTab(true)
 }
 
+func usageDialogHostLabel(cx *core.Scope, app *state.AppState) string {
+	host := app.Resources.Fleet.Shown()
+	if host == state.UsageAllHosts {
+		return locales.PhUsageAllComputers(cx)
+	}
+	if host != "" {
+		if h, ok := app.RemoteHost(host); ok && h.Name != "" {
+			return h.Name
+		}
+	}
+	return app.ActiveHostName()
+}
+
 func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node {
-	tab := app.Resources.UsageTab
+	tab, fleet := app.Resources.UsageTab, app.Resources.Fleet
 	// A closed dialog follows no window and keeps its last size, with which it fades out.
 	var lastWidth core.Points
 	lastMaxH := core.Points(240)
@@ -44,7 +57,7 @@ func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node 
 		if app.UsageOpen.Get() {
 			lastWidth = 0
 			if w := cx.Env().Window().Width; w > 0 {
-				lastWidth = min(820, w-40)
+				lastWidth = min(880, w-40)
 			}
 		}
 		return lastWidth
@@ -55,12 +68,20 @@ func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node 
 		}
 		return lastMaxH
 	})
+	hasRemoteHosts := core.NewMemo(cx, func() bool {
+		for _, h := range app.RemoteHosts() {
+			if h.Status != state.RemoteOffline {
+				return true
+			}
+		}
+		return false
+	})
 	return motion.Dialog{
 		TestID:       "usage-modal",
 		Open:         app.UsageOpen.Get,
 		OnOpenChange: func(open bool, _ base.Reason) { app.UsageOpen.Set(open) },
 		TitleFunc:    func() string { return locales.UsageTitle(cx) },
-		// Wider than a dialog's default, for the quota cards.
+		// Wider than a dialog's default, for the quota cards and history filter bar.
 		StyleFunc: func() core.Style {
 			if w := dialogWidth.Get(); w > 0 {
 				return core.Style{Width: core.Pt(w)}
@@ -80,10 +101,10 @@ func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node 
 						case state.UsageTabHistory:
 							label = locales.UsageTabHistory(cx)
 						}
-						return app.ActiveHostName() + "  ·  " + label
+						return usageDialogHostLabel(cx, app) + "  ·  " + label
 					}),
 					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
+						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 						Children: []core.Node{
 							motion.Tabs[string]{
 								TestID: "usage-tabs",
@@ -97,12 +118,41 @@ func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node 
 								Value:    tab.Get,
 								OnChange: tab.Set,
 							},
-							motion.IconButton{
-								TestID:    "usage-refresh-btn",
-								Icon:      lucide.RefreshCw,
-								Size:      28,
-								LabelFunc: func() string { return locales.UsageRefresh(cx) },
-								OnPress:   refresh,
+							core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+								Children: []core.Node{
+									core.Show{
+										When: hasRemoteHosts.Get,
+										Then: func(cx *core.Scope) core.Node {
+											return motion.Select[string]{
+												TestID:    "usage-host-select",
+												LabelFunc: func() string { return locales.SharedPagesServer(cx) },
+												Style:     core.Style{MinWidth: core.Pt(160)},
+												Value:     fleet.Shown,
+												OnChange:  fleet.SetHost,
+												OptionsFunc: func() []ui.Option[string] {
+													opts := []ui.Option[string]{
+														{Value: state.UsageAllHosts, Label: locales.PhUsageAllComputers(cx)},
+														{Value: "", Label: app.ActiveHostName()},
+													}
+													for _, h := range app.RemoteHosts() {
+														if h.Status != state.RemoteOffline {
+															opts = append(opts, ui.Option[string]{Value: h.ID, Label: h.Name})
+														}
+													}
+													return opts
+												},
+											}
+										},
+									},
+									motion.IconButton{
+										TestID:    "usage-refresh-btn",
+										Icon:      lucide.RefreshCw,
+										Size:      28,
+										LabelFunc: func() string { return locales.UsageRefresh(cx) },
+										OnPress:   refresh,
+									},
+								},
 							},
 						},
 					},
@@ -130,11 +180,19 @@ func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node 
 	}
 }
 
+func equalUsageCard(a, b state.UsageCard) bool {
+	return a.Key == b.Key && a.Here == b.Here && slices.Equal(a.Hosts, b.Hosts) && state.EqualUsageSnapshot(a.UsageSnapshot, b.UsageSnapshot)
+}
+
 // usageQuotas is the Quotas tab: provider quota windows, token totals and recorded spend.
 func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 	colors, compact := ui.ColorsOf(cx), compactMemo(cx)
 	now := usageview.MinuteClock(cx)
 	app.KeepUsageFresh(cx, now)
+	fleet := app.Resources.Fleet
+	cards := core.NewMemoFunc(cx, fleet.Cards, func(a, b []state.UsageCard) bool {
+		return slices.EqualFunc(a, b, equalUsageCard)
+	})
 	type usageTotals struct {
 		sessions int
 		tokens   int64
@@ -142,7 +200,8 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 		empty    bool
 	}
 	totals := core.NewMemo(cx, func() usageTotals {
-		snaps := app.UsageSnapshots.Get()
+		cs := cards.Get()
+		snaps := state.CardSnapshots(cs)
 		t := usageTotals{empty: len(snaps) == 0, cost: usageview.SnapshotCost(snaps...)}
 		for i := range snaps {
 			s := &snaps[i]
@@ -184,16 +243,16 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 							TextFunc: func() string { return locales.UsageRefresh(cx) },
 							Variant:  ui.ButtonPrimary,
 							Size:     ui.SizeSmall,
-							OnPress:  func() { app.RefreshUsage(true) },
+							OnPress:  func() { app.Resources.RefreshTab(true) },
 						})
 				},
 				Else: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style: core.Style{Gap: 12},
 						Children: []core.Node{
-							core.EachFunc(app.UsageSnapshots.Get, func(u protocol.UsageSnapshot) string { return u.Provider }, state.EqualUsageSnapshot,
-								func(cx *core.Scope, item func() protocol.UsageSnapshot, _ func() int) core.Node {
-									return usageCardWith(cx, app, colors, compact.Get, item, now.Get)
+							core.EachFunc(cards.Get, func(u state.UsageCard) string { return u.Key }, equalUsageCard,
+								func(cx *core.Scope, item func() state.UsageCard, _ func() int) core.Node {
+									return usageCardWith(cx, app, colors, compact.Get, func() protocol.UsageSnapshot { return item().UsageSnapshot }, now.Get)
 								}),
 						},
 					}
