@@ -113,11 +113,13 @@ type chat struct {
 	prompt  *chatPrompt
 	settled map[string]bool // questions this chat answered, which the host may still list for a moment
 
-	width, height int
-	dark, colors  bool // colors: the terminal's background is known, or it did not say
-	profile       colorprofile.Profile
-	styles        chatStyles
-	markdown      *chatMarkdown
+	width, height  int
+	dark, colors   bool // colors: the terminal's background is known, or it did not say
+	profile        colorprofile.Profile
+	styles         chatStyles
+	markdown       *chatMarkdown
+	windowTitleRaw string
+	windowTitle    string
 
 	unsure   map[string]string // the ID of each message that failed, by its text: the host may or may not have got it
 	notice   string

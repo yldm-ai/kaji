@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/term"
@@ -69,7 +70,7 @@ func drives(r rune) bool { return r != '\n' && r != '\t' && unicode.IsControl(r)
 func firstDriveIndex(s string) int {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if c >= 0x20 && c < 0x7f {
+		if c >= 0x20 && c != 0x7f && c != 0xc2 {
 			continue
 		}
 		if c < 0x20 {
@@ -82,7 +83,7 @@ func firstDriveIndex(s string) int {
 			return i
 		}
 		// Unicode C1 control characters U+0080..U+009F are UTF-8 encoded as 0xC2 0x80..0x9F.
-		if c == 0xc2 && i+1 < len(s) && s[i+1] >= 0x80 && s[i+1] <= 0x9f {
+		if i+1 < len(s) && s[i+1] >= 0x80 && s[i+1] <= 0x9f {
 			return i
 		}
 	}
@@ -97,7 +98,7 @@ func hasDrives(s string) bool {
 func NeedsPlainTextBytes(b []byte) bool {
 	for i := 0; i < len(b); i++ {
 		c := b[i]
-		if c >= 0x20 && c < 0x7f {
+		if c >= 0x20 && c != 0x7f && c != 0xc2 {
 			continue
 		}
 		if c < 0x20 {
@@ -109,7 +110,7 @@ func NeedsPlainTextBytes(b []byte) bool {
 		if c == 0x7f {
 			return true
 		}
-		if c == 0xc2 && i+1 < len(b) && b[i+1] >= 0x80 && b[i+1] <= 0x9f {
+		if i+1 < len(b) && b[i+1] >= 0x80 && b[i+1] <= 0x9f {
 			return true
 		}
 	}
@@ -195,6 +196,27 @@ func stripDrivesFrom(s string, first int, keepSGR bool) string {
 				if (c >= 0x20 && c < 0x7f) || c == '\n' || c == '\t' {
 					i++
 					continue
+				}
+				// Valid 3-byte BMP UTF-8 sequences (excluding 0xE0 overlongs and 0xED surrogates) cannot be control characters or escape sequences.
+				if c >= 0xE1 && c <= 0xEF && c != 0xED && i+2 < len(s) && s[i+1]&0xc0 == 0x80 && s[i+2]&0xc0 == 0x80 {
+					i += 3
+					continue
+				}
+				// Valid 2-byte UTF-8 sequences >= U+00A0 (excluding C1 controls U+0080..U+009F = 0xC2 0x80..0x9F).
+				if c == 0xC2 && i+1 < len(s) && s[i+1] >= 0xA0 && s[i+1] <= 0xBF {
+					i += 2
+					continue
+				}
+				if c >= 0xC3 && c <= 0xDF && i+1 < len(s) && s[i+1]&0xc0 == 0x80 {
+					i += 2
+					continue
+				}
+				// Valid 4-byte UTF-8 sequences (e.g. emoji) cannot be control characters or escape sequences.
+				if c >= 0xF0 && c <= 0xF4 {
+					if r, sz := utf8.DecodeRuneInString(s[i:]); r != utf8.RuneError {
+						i += sz
+						continue
+					}
 				}
 				break
 			}

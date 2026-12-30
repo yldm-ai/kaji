@@ -316,6 +316,80 @@ func appendTaggedInt64(dst []byte, tag byte, v int64) []byte {
 	return binary.LittleEndian.AppendUint64(dst, uint64(v))
 }
 
+func hashTaggedStr(h1, h2 *maphash.Hash, tag byte, s string) {
+	if s == "" {
+		return
+	}
+	var hdr [5]byte
+	hdr[0] = tag
+	binary.LittleEndian.PutUint32(hdr[1:], uint32(len(s)))
+	_, _ = h1.Write(hdr[:])
+	_, _ = h2.Write(hdr[:])
+	_, _ = h1.WriteString(s)
+	_, _ = h2.WriteString(s)
+}
+
+func hashTaggedInt64(h1, h2 *maphash.Hash, tag byte, v int64) {
+	if v == 0 {
+		return
+	}
+	var hdr [9]byte
+	hdr[0] = tag
+	binary.LittleEndian.PutUint64(hdr[1:], uint64(v))
+	_, _ = h1.Write(hdr[:])
+	_, _ = h2.Write(hdr[:])
+}
+
+func digestTimelineItemFastStream(item *protocol.TimelineItem) renderedDigest {
+	var h1, h2 maphash.Hash
+	h1.SetSeed(digestSeed1)
+	h2.SetSeed(digestSeed2)
+	_ = h1.WriteByte(0x01)
+	_ = h2.WriteByte(0x01)
+	hashTaggedStr(&h1, &h2, 1, string(item.Type))
+	hashTaggedStr(&h1, &h2, 2, item.ID)
+	hashTaggedStr(&h1, &h2, 3, item.TurnID)
+	hashTaggedStr(&h1, &h2, 4, item.ProviderMessageID)
+	hashTaggedStr(&h1, &h2, 5, item.Text)
+	hashTaggedStr(&h1, &h2, 6, item.CallID)
+	hashTaggedStr(&h1, &h2, 7, item.ToolName)
+	hashTaggedStr(&h1, &h2, 8, string(item.ToolStatus))
+	hashTaggedStr(&h1, &h2, 9, item.ErrorCode)
+	if item.Repeat != nil {
+		_ = h1.WriteByte(10)
+		_ = h2.WriteByte(10)
+		hashTaggedStr(&h1, &h2, 11, item.Repeat.Tool)
+		hashTaggedInt64(&h1, &h2, 12, int64(item.Repeat.Calls))
+	}
+	hashTaggedStr(&h1, &h2, 13, item.Severity)
+	if item.Handover != nil {
+		_ = h1.WriteByte(14)
+		_ = h2.WriteByte(14)
+		hashTaggedStr(&h1, &h2, 15, item.Handover.FromModel)
+		hashTaggedStr(&h1, &h2, 16, item.Handover.ToModel)
+		hashTaggedStr(&h1, &h2, 17, item.Handover.Error)
+	}
+	hashTaggedStr(&h1, &h2, 18, item.FromProvider)
+	hashTaggedStr(&h1, &h2, 19, item.ToProvider)
+	hashTaggedInt64(&h1, &h2, 20, item.TurnDurationMs)
+	hashTaggedInt64(&h1, &h2, 21, int64(item.TurnToolCalls))
+	hashTaggedStr(&h1, &h2, 22, item.TurnModel)
+	if item.Streaming {
+		_ = h1.WriteByte(23)
+		_ = h2.WriteByte(23)
+	}
+	hashTaggedStr(&h1, &h2, 24, item.PluginID)
+	hashTaggedStr(&h1, &h2, 25, item.Title)
+	hashTaggedStr(&h1, &h2, 26, item.VisualID)
+	hashTaggedInt64(&h1, &h2, 27, int64(item.VisualHeight))
+	hashTaggedStr(&h1, &h2, 28, item.Interrupted)
+	return renderedDigest{
+		h1: h1.Sum64(),
+		h2: h2.Sum64(),
+		n:  -1,
+	}
+}
+
 // digestTimelineItemFast hashes item's fields directly (ignoring CheckpointRef, EndCheckpointRef, and TurnDiff) when none of the rare/complex nested fields are populated, avoiding JSON serialization purely for deduplication.
 func digestTimelineItemFast(item *protocol.TimelineItem) (renderedDigest, bool) {
 	if len(item.Attachments) != 0 ||
@@ -336,6 +410,10 @@ func digestTimelineItemFast(item *protocol.TimelineItem) (renderedDigest, bool) 
 		item.Restack != nil ||
 		item.Asked != nil {
 		return renderedDigest{}, false
+	}
+	// Stream directly into maphash.Hash when fields could overflow the stack buffer, avoiding heap allocation on large texts.
+	if len(item.Text)+len(item.Title)+len(item.ID)+len(item.TurnID)+len(item.ProviderMessageID)+len(item.ErrorCode) > 360 {
+		return digestTimelineItemFastStream(item), true
 	}
 	var stack [512]byte
 	buf := stack[:0]

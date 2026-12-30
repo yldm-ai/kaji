@@ -393,13 +393,14 @@ func (c *chat) tool(item *protocol.TimelineItem) string {
 		lineEst += len(lines) * (len(c.styles.dimPre) + len(c.styles.dimSuf) + 64)
 	}
 	lineBuf.Grow(lineEst)
-	// Mark is 1 cell ("●"); when label and target are plain ASCII and fit within w, skip ansi.Truncate.
-	visLen := 2 + len(label)
+	// Mark is 1 cell ("●"); when label and target are plain ASCII, handle non-truncated and target-truncated headers without ansi.Truncate.
+	prefixCols := 2 + len(label)
 	if targetClean != "" {
-		visLen += 2 + len(targetClean)
+		prefixCols += 2
 	}
-	needsTrunc := visLen > w || !isPlainASCII(label) || !isPlainASCII(targetClean)
-	if !needsTrunc {
+	visLen := prefixCols + len(targetClean)
+	asciiOK := isPlainASCII(label) && isPlainASCII(targetClean)
+	if asciiOK && visLen <= w {
 		lineBuf.WriteString(mark)
 		lineBuf.WriteByte(' ')
 		writeStyledSingleLine(&lineBuf, c.styles.titlePre, c.styles.titleSuf, label, c.styles.title)
@@ -407,6 +408,15 @@ func (c *chat) tool(item *protocol.TimelineItem) string {
 			lineBuf.WriteString("  ")
 			lineBuf.WriteString(targetClean)
 		}
+	} else if asciiOK && targetClean != "" && prefixCols < w {
+		lineBuf.WriteString(mark)
+		lineBuf.WriteByte(' ')
+		writeStyledSingleLine(&lineBuf, c.styles.titlePre, c.styles.titleSuf, label, c.styles.title)
+		lineBuf.WriteString("  ")
+		if keep := w - 1 - prefixCols; keep > 0 {
+			lineBuf.WriteString(targetClean[:keep])
+		}
+		lineBuf.WriteString("…")
 	} else {
 		var hdr strings.Builder
 		hdr.Grow(len(mark) + 1 + len(c.styles.titlePre) + len(label) + len(c.styles.titleSuf) + 2 + len(targetClean))
@@ -425,6 +435,14 @@ func (c *chat) tool(item *protocol.TimelineItem) string {
 			lineBuf.WriteString(c.styles.dimPre)
 			lineBuf.WriteString("  ")
 			lineBuf.WriteString(l)
+			lineBuf.WriteString(c.styles.dimSuf)
+			continue
+		}
+		if w >= 3 && isPlainASCII(l) {
+			lineBuf.WriteString(c.styles.dimPre)
+			lineBuf.WriteString("  ")
+			lineBuf.WriteString(l[:w-3])
+			lineBuf.WriteString("…")
 			lineBuf.WriteString(c.styles.dimSuf)
 			continue
 		}
@@ -576,7 +594,8 @@ func (c *chat) View() tea.View {
 		box = c.styles.accent.Render("› ") + strings.Repeat("•", min(n, c.width-3))
 		cursor = tea.NewCursor(2+min(n, c.width-3), 0)
 	}
-	st := c.status()
+	var stBuf [384]byte
+	stBytes, stNewlines := c.appendStatus(stBuf[:0])
 	var aboveBuf [4]string
 	above := aboveBuf[:0]
 	if p := c.promptView(); p != "" {
@@ -595,25 +614,65 @@ func (c *chat) View() tea.View {
 		rest = strings.Join(above, "\n")
 	}
 	// Height of strings.Join([]string{box, st}, "\n") is (count(box,'\n')+1) + (count(st,'\n')+1).
-	used := strings.Count(box, "\n") + strings.Count(st, "\n") + 3
+	used := strings.Count(box, "\n") + stNewlines + 3
 	if rest != "" {
 		used += strings.Count(rest, "\n") + 1
 	}
-	live := c.liveView(c.height - used - 1)
+	room := max(1, c.height-used-1)
+	var partsBuf [8]string
+	parts := c.liveParts(partsBuf[:0])
+	var live string
+	directParts := false
+	liveBytes := 0
+	liveNewlines := 0
+	if len(parts) == 1 {
+		live = lastLines(parts[0], room)
+		liveBytes = len(live)
+		if live != "" {
+			liveNewlines = strings.Count(live, "\n")
+		}
+	} else if len(parts) > 1 {
+		totalNewlines := (len(parts) - 1) * 2
+		totalBytes := (len(parts) - 1) * 2
+		for _, p := range parts {
+			totalNewlines += strings.Count(p, "\n")
+			totalBytes += len(p)
+		}
+		if totalNewlines+1 <= room {
+			directParts = true
+			liveBytes = totalBytes
+			liveNewlines = totalNewlines
+		} else {
+			live = lastLines(strings.Join(parts, "\n\n"), room)
+			liveBytes = len(live)
+			if live != "" {
+				liveNewlines = strings.Count(live, "\n")
+			}
+		}
+	}
 	var b strings.Builder
-	est := len(box) + 1 + len(st)
-	if live != "" {
-		est += len(live) + 2
+	est := len(box) + 1 + len(stBytes)
+	if directParts || live != "" {
+		est += liveBytes + 2
 	}
 	if rest != "" {
 		est += len(rest) + 1
 	}
 	b.Grow(est)
 	topLines := 0
-	if live != "" {
+	if directParts {
+		for i, p := range parts {
+			if i > 0 {
+				b.WriteString("\n\n")
+			}
+			b.WriteString(p)
+		}
+		b.WriteString("\n\n")
+		topLines += liveNewlines + 2
+	} else if live != "" {
 		b.WriteString(live)
 		b.WriteString("\n\n")
-		topLines += strings.Count(live, "\n") + 2
+		topLines += liveNewlines + 2
 	}
 	if rest != "" {
 		b.WriteString(rest)
@@ -622,7 +681,7 @@ func (c *chat) View() tea.View {
 	}
 	b.WriteString(box)
 	b.WriteByte('\n')
-	b.WriteString(st)
+	b.Write(stBytes)
 	v := tea.NewView(b.String())
 	if cursor != nil {
 		if topLines > 0 {
@@ -630,7 +689,12 @@ func (c *chat) View() tea.View {
 		}
 		v.Cursor = cursor
 	}
-	v.WindowTitle = chatText(cmdutil.OneLine(cmp.Or(c.session.Title, "Kaji"), 80))
+	rawTitle := cmp.Or(c.session.Title, "Kaji")
+	if rawTitle != c.windowTitleRaw {
+		c.windowTitleRaw = rawTitle
+		c.windowTitle = chatText(cmdutil.OneLine(rawTitle, 80))
+	}
+	v.WindowTitle = c.windowTitle
 	return v
 }
 
@@ -638,15 +702,7 @@ func (c *chat) secret() bool {
 	return c.prompt != nil && c.prompt.question != nil && c.prompt.item < len(c.prompt.question.Questions) && c.prompt.question.Questions[c.prompt.item].Secret
 }
 
-// liveView is what the session works on, the end of it when there is more than room for it.
-func (c *chat) liveView(room int) string {
-	if len(c.live) == 0 {
-		return ""
-	}
-	var parts []string
-	if len(c.live) > 1 {
-		parts = make([]string, 0, len(c.live))
-	}
+func (c *chat) liveParts(dst []string) []string {
 	for _, r := range c.live {
 		var s string
 		switch r.item.Type {
@@ -667,16 +723,27 @@ func (c *chat) liveView(room int) string {
 			s = c.render(r)
 		}
 		if s != "" {
-			if len(c.live) == 1 {
-				return lastLines(s, max(1, room))
-			}
-			parts = append(parts, s)
+			dst = append(dst, s)
 		}
 	}
-	if len(parts) == 0 {
+	return dst
+}
+
+// liveView is what the session works on, the end of it when there is more than room for it.
+func (c *chat) liveView(room int) string {
+	if len(c.live) == 0 {
 		return ""
 	}
-	return lastLines(strings.Join(parts, "\n\n"), max(1, room))
+	var partsBuf [8]string
+	parts := c.liveParts(partsBuf[:0])
+	switch len(parts) {
+	case 0:
+		return ""
+	case 1:
+		return lastLines(parts[0], max(1, room))
+	default:
+		return lastLines(strings.Join(parts, "\n\n"), max(1, room))
+	}
 }
 
 func lastLines(s string, n int) string {
@@ -784,6 +851,12 @@ func appendInt64(dst []byte, v int64) []byte {
 
 // status is the line below the message box: what the session does and which keys count now.
 func (c *chat) status() string {
+	var buf [384]byte
+	out, _ := c.appendStatus(buf[:0])
+	return string(out)
+}
+
+func (c *chat) appendStatus(dst []byte) ([]byte, int) {
 	modelOrProv := chatText(cmp.Or(c.session.Model, c.session.Provider))
 	mode := chatText(c.session.Mode)
 	running := c.session.Status == protocol.SessionStatusRunning
@@ -853,14 +926,14 @@ func (c *chat) status() string {
 	}
 	// Fast path: raw fits within c.width (measuring display columns: "·" is 2 UTF-8 bytes / 1 col, "↑"/"↓" are 3 bytes / 1 col).
 	if rawFitsSingleLine(raw, c.width) {
-		var b strings.Builder
-		b.Grow(len(c.styles.dimPre) + len(raw) + len(c.styles.dimSuf))
-		b.WriteString(c.styles.dimPre)
-		b.Write(raw)
-		b.WriteString(c.styles.dimSuf)
-		return b.String()
+		dst = append(dst, c.styles.dimPre...)
+		dst = append(dst, raw...)
+		dst = append(dst, c.styles.dimSuf...)
+		return dst, 0
 	}
-	return renderStyledSingleLine(c.styles.dimPre, c.styles.dimSuf, truncateFast(string(raw), c.width, "…"), c.styles.dim)
+	rendered := renderStyledSingleLine(c.styles.dimPre, c.styles.dimSuf, truncateFast(string(raw), c.width, "…"), c.styles.dim)
+	dst = append(dst, rendered...)
+	return dst, strings.Count(rendered, "\n")
 }
 
 // rawFitsSingleLine reports whether raw is a non-empty single-line string whose terminal width is at most width, handling ASCII plus the 1-cell symbols used in status ("·", "↑", "↓").

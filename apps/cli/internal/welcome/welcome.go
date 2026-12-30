@@ -343,10 +343,10 @@ func (lw *welcomeLineWriter) styled2(c color.Color, bold bool, a, b string) {
 	lw.lineBuf.WriteString(w.suf)
 }
 
-func (lw *welcomeLineWriter) note(s string)          { lw.styled(muted, false, s) }
-func (lw *welcomeLineWriter) note2(a, b string)      { lw.styled2(muted, false, a, b) }
-func (lw *welcomeLineWriter) bold(s string)          { lw.styled(nil, true, s) }
-func (lw *welcomeLineWriter) command(s string)       { lw.styled(azure, true, s) }
+func (lw *welcomeLineWriter) note(s string)                   { lw.styled(muted, false, s) }
+func (lw *welcomeLineWriter) note2(a, b string)               { lw.styled2(muted, false, a, b) }
+func (lw *welcomeLineWriter) bold(s string)                   { lw.styled(nil, true, s) }
+func (lw *welcomeLineWriter) command(s string)                { lw.styled(azure, true, s) }
 func (lw *welcomeLineWriter) colored(c color.Color, s string) { lw.styled(c, false, s) }
 func (lw *welcomeLineWriter) sign(c color.Color, s string) {
 	if !lw.t.rich {
@@ -906,14 +906,14 @@ func clean(s string) string {
 	cleanASCII := true
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if c >= 0x20 && c < 0x7f {
+		if c >= 0x20 && c != 0x7f && c != 0xc2 {
 			continue
 		}
 		if c < 0x20 || c == 0x7f {
 			cleanASCII = false
 			break
 		}
-		if c == 0xc2 && i+1 < len(s) && s[i+1] >= 0x80 && s[i+1] <= 0x9f {
+		if i+1 < len(s) && s[i+1] >= 0x80 && s[i+1] <= 0x9f {
 			cleanASCII = false
 			break
 		}

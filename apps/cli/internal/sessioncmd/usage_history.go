@@ -21,13 +21,19 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-type dayKeyEntry struct {
-	code uint32
-	str  string
+type localIntervalEntry struct {
+	startUnix int64
+	endUnix   int64
+	loc       *time.Location
+	code      uint32
+	str       string
 }
 
 var (
-	dayKeyCache       [64]atomic.Pointer[dayKeyEntry]
+	dayKeyCache       [64]atomic.Pointer[localIntervalEntry]
+	lastDayInterval   atomic.Pointer[localIntervalEntry]
+	hourKeyCache      [64]atomic.Pointer[localIntervalEntry]
+	lastHourInterval  atomic.Pointer[localIntervalEntry]
 	usageTableBufPool = sync.Pool{
 		New: func() any {
 			b := make([]byte, 0, 2048)
@@ -36,26 +42,90 @@ var (
 	}
 )
 
+func localIntervalBounds(local time.Time, spanSec int64) (int64, int64) {
+	u := local.Unix()
+	_, off := local.Zone()
+	localSec := u + int64(off)
+	rem := localSec % spanSec
+	if rem < 0 {
+		rem += spanSec
+	}
+	start := u - rem
+	end := start + spanSec
+	zStart, zEnd := local.ZoneBounds()
+	if !zStart.IsZero() {
+		if zs := zStart.Unix(); zs > start {
+			start = zs
+		}
+	}
+	if !zEnd.IsZero() {
+		if ze := zEnd.Unix(); ze < end {
+			end = ze
+		}
+	}
+	return start, end
+}
+
 func formatLocalDateOnly(t time.Time) string {
-	local := t.Local()
+	loc := time.Local
+	u := t.Unix()
+	if e := lastDayInterval.Load(); e != nil && e.loc == loc && u >= e.startUnix && u < e.endUnix {
+		return e.str
+	}
+	local := t.In(loc)
 	y, m, d := local.Date()
 	if y < 0 || y > 9999 {
 		return local.Format(time.DateOnly)
 	}
 	code := uint32(y*372 + int(m)*31 + d)
 	slot := &dayKeyCache[code&63]
-	if e := slot.Load(); e != nil && e.code == code {
+	if e := slot.Load(); e != nil && e.code == code && e.loc == loc && u >= e.startUnix && u < e.endUnix {
+		lastDayInterval.Store(e)
 		return e.str
 	}
 	var buf [16]byte
 	s := string(local.AppendFormat(buf[:0], time.DateOnly))
-	slot.Store(&dayKeyEntry{code: code, str: s})
+	start, end := localIntervalBounds(local, 86400)
+	e := &localIntervalEntry{startUnix: start, endUnix: end, loc: loc, code: code, str: s}
+	slot.Store(e)
+	if u >= start && u < end {
+		lastDayInterval.Store(e)
+	}
+	return s
+}
+
+func formatLocalHourOnly(t time.Time) string {
+	loc := time.Local
+	u := t.Unix()
+	if e := lastHourInterval.Load(); e != nil && e.loc == loc && u >= e.startUnix && u < e.endUnix {
+		return e.str
+	}
+	local := t.In(loc)
+	y, m, d := local.Date()
+	if y < 0 || y > 9999 {
+		return local.Format("2006-01-02 15:00")
+	}
+	h := local.Hour()
+	code := uint32((y*372+int(m)*31+d)*24 + h)
+	slot := &hourKeyCache[code&63]
+	if e := slot.Load(); e != nil && e.code == code && e.loc == loc && u >= e.startUnix && u < e.endUnix {
+		lastHourInterval.Store(e)
+		return e.str
+	}
+	var buf [20]byte
+	s := string(local.AppendFormat(buf[:0], "2006-01-02 15:00"))
+	start, end := localIntervalBounds(local, 3600)
+	e := &localIntervalEntry{startUnix: start, endUnix: end, loc: loc, code: code, str: s}
+	slot.Store(e)
+	if u >= start && u < end {
+		lastHourInterval.Store(e)
+	}
 	return s
 }
 
 // usageHistoryKeys name the groups of kaji usage history --by.
 var usageHistoryKeys = map[string]func(protocol.UsageHistoryRow) string{
-	"hour":     func(r protocol.UsageHistoryRow) string { return r.Start.Local().Format("2006-01-02 15:00") },
+	"hour":     func(r protocol.UsageHistoryRow) string { return formatLocalHourOnly(r.Start) },
 	"day":      func(r protocol.UsageHistoryRow) string { return formatLocalDateOnly(r.Start) },
 	"month":    func(r protocol.UsageHistoryRow) string { return formatLocalDateOnly(r.Start)[:len("2006-01")] },
 	"provider": func(r protocol.UsageHistoryRow) string { return r.Provider },
