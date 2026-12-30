@@ -375,6 +375,8 @@ type QueuedMessage struct {
 	TurnStallMinutes *int `json:"turnStallMinutes,omitempty"`
 	// Spoken is SendSessionMessageRequest.Spoken.
 	Spoken bool `json:"spoken,omitempty"`
+	// GoOn is SendSessionMessageRequest.GoOn.
+	GoOn bool `json:"goOn,omitempty"`
 	// SentFor is SendSessionMessageRequest.SentFor.
 	SentFor string `json:"sentFor,omitempty"`
 	// Automation is SendSessionMessageRequest.Automation.

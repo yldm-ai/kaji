@@ -110,6 +110,9 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	if s := row.Item.SubagentStop(); s != nil {
 		return remoteStopRow(cx, *s)
 	}
+	if row.Item.GoOn {
+		return wentOnRow(cx)
+	}
 	if a := row.Item.ChatAnswer; a != nil {
 		return chatAnswerRow(cx, *a)
 	}

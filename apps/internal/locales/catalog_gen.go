@@ -4620,6 +4620,7 @@ const (
 	textUsageLimitResumeNow
 	textUsageLimitDetails
 	textUsageLimitResumed
+	textWentOn
 	textGoalStatusActive
 	textGoalStatusPaused
 	textGoalStatusBlocked
@@ -9501,6 +9502,7 @@ var keyOfText = [numTexts]string{
 	"usageLimitResumeNow",
 	"usageLimitDetails",
 	"usageLimitResumed",
+	"wentOn",
 	"goalStatusActive",
 	"goalStatusPaused",
 	"goalStatusBlocked",
@@ -14380,6 +14382,7 @@ Resume at reset
 Resume now
 Details
 Usage restored, continued automatically
+Went on after an interruption
 Goal
 Goal paused
 Goal blocked
@@ -19259,6 +19262,7 @@ Kaji が予期せず終了したため、このターンは完了していませ
 今すぐ再開
 詳細
 使用量が回復したため自動で再開しました
+中断後に再開しました
 ゴール
 ゴール一時停止中
 ゴールが停止しています
@@ -24138,6 +24142,7 @@ Kaji 意外退出，这一轮没有做完
 立即继续
 详情
 用量已恢复，已自动继续
+中断后已继续
 目标
 目标已暂停
 目标受阻
@@ -77190,6 +77195,13 @@ func UsageLimitResumed(cx *core.Scope) string { return textFor(cx, textUsageLimi
 
 // UsageLimitResumed is the package's UsageLimitResumed in the language of msgs.
 func (msgs Messages) UsageLimitResumed() string { return msgs.text(textUsageLimitResumed) }
+
+// WentOn says "Went on after an interruption"
+// in the language the app shows under cx.
+func WentOn(cx *core.Scope) string { return textFor(cx, textWentOn) }
+
+// WentOn is the package's WentOn in the language of msgs.
+func (msgs Messages) WentOn() string { return msgs.text(textWentOn) }
 
 // GoalStatusActive says "Goal"
 // in the language the app shows under cx.

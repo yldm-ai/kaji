@@ -206,6 +206,7 @@ func EqualQueuedMessage(a, b protocol.QueuedMessage) bool {
 		EqualPtr(a.Source, b.Source) &&
 		EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes) &&
 		a.Spoken == b.Spoken &&
+		a.GoOn == b.GoOn &&
 		a.SentFor == b.SentFor &&
 		a.Automation == b.Automation
 }
@@ -1144,6 +1145,7 @@ func EqualTimelineItem(a, b protocol.TimelineItem) bool {
 		a.TurnModel == b.TurnModel &&
 		EqualPtr(a.TurnUsage, b.TurnUsage) &&
 		a.Streaming == b.Streaming &&
+		a.GoOn == b.GoOn &&
 		a.PluginID == b.PluginID &&
 		a.Title == b.Title &&
 		equalAnyMap(a.PluginData, b.PluginData) &&

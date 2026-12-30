@@ -329,6 +329,9 @@ func (c *chat) render(r *chatRow) string {
 	wrap := func(s string) string { return ansi.Wrap(s, c.textWidth(), "") }
 	switch r.item.Type {
 	case protocol.TimelineUserMessage:
+		if r.item.GoOn {
+			return c.styles.dim.Render(ansi.Truncate("Went on after an interruption", c.textWidth(), "…"))
+		}
 		for _, a := range r.item.Attachments {
 			text = strings.TrimSpace(text + "\n[" + chatText(cmp.Or(a.Name, a.Path)) + "]")
 		}

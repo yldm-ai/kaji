@@ -540,6 +540,7 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 		m.addScalar(23, u.ContextWindowUsed != 0)
 	}
 	m.addScalar(9, item.Streaming)
+	m.addScalar(4, item.GoOn)
 	m.addStr(8, item.PluginID, false)
 	m.addStr(5, item.Title, false)
 	if len(item.PluginData) > 0 {

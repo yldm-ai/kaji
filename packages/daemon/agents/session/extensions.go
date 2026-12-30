@@ -149,6 +149,7 @@ func (m *Manager) promoteQueued(sessionID, callerID, messageID string) (protocol
 		TurnStallMinutes: sent.TurnStallMinutes,
 		Spoken:           sent.Spoken,
 		SentFor:          sent.SentFor,
+		GoOn:             sent.GoOn,
 		Automation:       sent.Automation,
 	}, sent.ClientMessageID, sent.Source, true)
 }
@@ -209,7 +210,7 @@ func (m *Manager) ResumeRecoveredSessions(resumePrompt string) int {
 
 	failed := map[string]error{}
 	for id, turnID := range cutTurns {
-		req := protocol.SendSessionMessageRequest{SessionID: id, Text: resumePrompt, TurnStallMinutes: stallMinutes[id], SentFor: protocol.SentForDaemon}
+		req := protocol.SendSessionMessageRequest{SessionID: id, Text: resumePrompt, TurnStallMinutes: stallMinutes[id], SentFor: protocol.SentForDaemon, GoOn: true}
 		if directive, ok := m.goOnWithGoalTurn(id, turnID); ok && directive != "" {
 			req.Text = directive
 		}
@@ -222,9 +223,10 @@ func (m *Manager) ResumeRecoveredSessions(resumePrompt string) int {
 						m.broadcastRetired(la, []protocol.TimelineRow{row})
 					}
 				}
-				req.Text = row.Item.Text
+				req.Text, req.GoOn = row.Item.Text, row.Item.GoOn
 			} else {
 				// The message of another session or a plugin stays where it is shown.
+				req.GoOn = false
 				req.Text = "Daemon restarted before you received this message:\n\n" + row.Item.Detail.Output
 			}
 			req.Attachments = row.Item.Attachments

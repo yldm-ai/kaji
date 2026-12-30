@@ -876,7 +876,7 @@ func Prompts(rows []protocol.TimelineRow) []protocol.TimelineRow {
 	count := 0
 	for i := range rows {
 		r := &rows[i]
-		if r.Item.Type == protocol.TimelineUserMessage && hasNonSpace(r.Item.Text) {
+		if r.Item.Type == protocol.TimelineUserMessage && !r.Item.GoOn && hasNonSpace(r.Item.Text) {
 			count++
 		}
 	}
@@ -886,7 +886,7 @@ func Prompts(rows []protocol.TimelineRow) []protocol.TimelineRow {
 	out := make([]protocol.TimelineRow, 0, count)
 	for i := range rows {
 		r := &rows[i]
-		if r.Item.Type == protocol.TimelineUserMessage && hasNonSpace(r.Item.Text) {
+		if r.Item.Type == protocol.TimelineUserMessage && !r.Item.GoOn && hasNonSpace(r.Item.Text) {
 			out = append(out, *r)
 		}
 	}

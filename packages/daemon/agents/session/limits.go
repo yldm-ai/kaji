@@ -581,7 +581,7 @@ func (m *Manager) resumeAfterLimit(sessionID, callerID string, continueTurn bool
 		return err
 	}
 	if continueTurn {
-		_, err := m.SendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: limitContinuePrompt, TurnStallMinutes: snap.TurnStallMinutes, SentFor: protocol.SentForDaemon})
+		_, err := m.SendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: limitContinuePrompt, TurnStallMinutes: snap.TurnStallMinutes, SentFor: protocol.SentForDaemon, GoOn: true})
 		return err
 	}
 	m.continueGoal(sessionID)

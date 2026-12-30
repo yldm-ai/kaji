@@ -927,6 +927,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 			TurnStallMinutes: req.TurnStallMinutes,
 			Spoken:           req.Spoken,
 			SentFor:          req.SentFor,
+			GoOn:             req.GoOn,
 			Automation:       automation,
 		}
 		if isCompactionSource(src) {
@@ -964,7 +965,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		return m.startCompactionLocked(la, req.Text, src.Event, stopped)
 	}
 
-	if src == nil && protocol.IsDefaultSessionTitle(la.snap.Title) && !la.snap.UserTitled() {
+	if src == nil && !req.GoOn && protocol.IsDefaultSessionTitle(la.snap.Title) && !la.snap.UserTitled() {
 		la.snap.Title = promptTitle(req.Text, req.Attachments)
 	}
 	turnID := "turn-" + uuid.NewString()[:8]
@@ -997,7 +998,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	la.snap.TurnStartedAt = new(time.Now().UTC())
 	la.snap.LastError = ""
 	la.resumeProgressLocked(src, req.Text)
-	if preview := protocol.PreviewText(req.Text); src == nil && preview != "" {
+	if preview := protocol.PreviewText(req.Text); src == nil && !req.GoOn && preview != "" {
 		la.snap.LastUserText = preview
 	}
 	la.snap.AttentionRequired = false
@@ -1025,6 +1026,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		Text:          req.Text,
 		Attachments:   req.Attachments,
 		CheckpointRef: cpRef,
+		GoOn:          req.GoOn && src == nil,
 	}
 	in := turnInput{text: req.Text, attachments: req.Attachments, source: source}
 	switch {
@@ -1133,6 +1135,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 		TurnStallMinutes: req.TurnStallMinutes,
 		Spoken:           req.Spoken,
 		SentFor:          req.SentFor,
+		GoOn:             req.GoOn,
 		Automation:       la.automationOfLocked(src, req.SentFor, req.Automation, behind),
 	}
 	if la.steerCh == nil || len(la.steerCh) == cap(la.steerCh) || len(req.Attachments) > 0 {
@@ -2198,6 +2201,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			TurnStallMinutes: nextQueued.TurnStallMinutes,
 			Spoken:           nextQueued.Spoken,
 			SentFor:          nextQueued.SentFor,
+			GoOn:             nextQueued.GoOn,
 			Automation:       nextQueued.Automation,
 		}, nextQueued.ClientMessageID, nextQueued.Source, true)
 		delivered()

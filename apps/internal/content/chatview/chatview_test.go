@@ -174,6 +174,19 @@ func TestProjectSplitsGroupsAtTurnIDs(t *testing.T) {
 	}
 }
 
+// What the daemon said to let a session go on is none of the user's prompts.
+func TestPromptsOfTheDaemonAreNotTheUsers(t *testing.T) {
+	again := user(3, "Continue where you left off.")
+	again.Item.GoOn = true
+	rows := []protocol.TimelineRow{user(1, "first"), reply(2, "ok"), again}
+	if got := SentMessages(rows); len(got) != 1 || got[0] != "first" {
+		t.Errorf("Up recalls %q", got)
+	}
+	if got := Prompts(rows); len(got) != 1 || got[0].Sequence != 1 {
+		t.Errorf("the outline lists %+v", got)
+	}
+}
+
 func TestRecallWalksSentMessagesFromEmptyComposer(t *testing.T) {
 	rows := []protocol.TimelineRow{user(1, "first"), reply(2, "ok"), user(3, "second"), user(4, "  ")}
 	sent := func() []string { return SentMessages(rows) }

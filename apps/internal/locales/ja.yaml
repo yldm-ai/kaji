@@ -6407,6 +6407,8 @@ usageLimitDetails:
   message: 詳細
 usageLimitResumed:
   message: 使用量が回復したため自動で再開しました
+wentOn:
+  message: 中断後に再開しました
 goalStatusActive:
   message: ゴール
 goalStatusPaused:

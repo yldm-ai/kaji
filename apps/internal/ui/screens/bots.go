@@ -216,7 +216,7 @@ func filterBotRows(rows []protocol.TimelineRow, includeMessages, includeTools bo
 	n := 0
 	for i := range rows {
 		r := &rows[i]
-		if r.Retired {
+		if r.Retired || r.Item.GoOn {
 			continue
 		}
 		switch r.Item.Type {
@@ -236,7 +236,7 @@ func filterBotRows(rows []protocol.TimelineRow, includeMessages, includeTools bo
 	msgs := make([]protocol.TimelineRow, 0, n)
 	for i := range rows {
 		r := &rows[i]
-		if r.Retired {
+		if r.Retired || r.Item.GoOn {
 			continue
 		}
 		switch r.Item.Type {

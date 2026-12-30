@@ -6586,6 +6586,8 @@ usageLimitDetails:
   message: Details
 usageLimitResumed:
   message: Usage restored, continued automatically
+wentOn:
+  message: Went on after an interruption
 goalStatusActive:
   message: Goal
 goalStatusPaused:

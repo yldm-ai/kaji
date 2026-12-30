@@ -132,6 +132,9 @@ func appendTimelineText(dst []byte, item *protocol.TimelineItem) []byte {
 	text := strings.TrimSpace(item.Text)
 	switch item.Type {
 	case protocol.TimelineUserMessage:
+		if item.GoOn {
+			return append(dst, "[Went on]"...)
+		}
 		dst = append(dst, "[User] "...)
 		return append(dst, text...)
 	case protocol.TimelineAssistantMessage:
@@ -368,6 +371,9 @@ func digestTimelineItemFast(item *protocol.TimelineItem) (renderedDigest, bool) 
 	buf = appendTaggedStr(buf, 22, item.TurnModel)
 	if item.Streaming {
 		buf = append(buf, 23)
+	}
+	if item.GoOn {
+		buf = append(buf, 29)
 	}
 	buf = appendTaggedStr(buf, 24, item.PluginID)
 	buf = appendTaggedStr(buf, 25, item.Title)
