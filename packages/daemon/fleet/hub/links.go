@@ -790,7 +790,7 @@ func (m *LinkManager) hostStatus(h protocol.ConnectedHost) string {
 	if l == nil && !known {
 		return h.Status
 	}
-	if l == nil || known && l.opening() {
+	if known && seen.Online || l == nil || known && l.opening() {
 		if seen.Online {
 			return LinkOnline
 		}
@@ -819,7 +819,7 @@ func (m *LinkManager) Overlay(hosts []protocol.ConnectedHost) []protocol.Connect
 		if l == nil && !known {
 			continue
 		}
-		if l == nil || known && l.opening() {
+		if known && seen.Online || l == nil || known && l.opening() {
 			out[i].Status = LinkOffline
 			if seen.Online {
 				out[i].Status = LinkOnline

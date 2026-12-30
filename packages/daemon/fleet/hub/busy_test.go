@@ -72,6 +72,24 @@ func TestALinkThatIsTriedAgainSaysWhy(t *testing.T) {
 	}
 }
 
+func TestControlReportKeepsAHostOnlineAfterItsLocalDialFails(t *testing.T) {
+	l := &hostLink{
+		cfg:      protocol.ConnectedHost{ID: "control", ServerID: "control"},
+		serverID: "control",
+		status:   LinkOffline,
+		settled:  make(chan struct{}),
+	}
+	m := &LinkManager{
+		links:    map[string]*hostLink{"control": l},
+		reported: map[string]protocol.FleetMember{"control": {ServerID: "control", Online: true, Version: "1.2.3"}},
+	}
+
+	h := m.Overlay([]protocol.ConnectedHost{{ID: "control", ServerID: "control", Status: LinkOffline}})[0]
+	if h.Status != LinkOnline || h.Version != "1.2.3" {
+		t.Fatalf("host after the control report: %+v, want online at version 1.2.3", h)
+	}
+}
+
 func TestSSHThatIsNotGreetedRanOutOfTime(t *testing.T) {
 	for detail, want := range map[string]bool{
 		"Connection timed out during banner exchange":                  true,
