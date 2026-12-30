@@ -1,4 +1,4 @@
-.PHONY: dev dev-web dev-phone build-phone build-phone-store test test-app check build cli changelog verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy pages-check pages-test
+.PHONY: dev dev-web dev-phone build-phone build-phone-store test test-app check build cli changelog verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy pages-check pages-test vulnerabilities
 
 # A shell may still point Go at a temporary directory on an unmounted volume.
 ifeq ($(origin GOTMPDIR),environment)
@@ -112,3 +112,7 @@ pages-check:
 
 pages-test:
 	pnpm --dir apps/pages test
+
+# Known vulnerabilities in every go.mod and pnpm-lock.yaml, from the OSV database. It only reads these files, so it needs no private modules. What it leaves out is in .github/osv-scanner.toml.
+vulnerabilities:
+	go run github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.8.1 scan source --recursive --no-call-analysis=all --config .github/osv-scanner.toml .
