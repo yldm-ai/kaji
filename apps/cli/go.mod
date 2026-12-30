@@ -18,8 +18,8 @@ require (
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261229180742-040da6fcd472
-	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261229185725-7e8d1b59cac0
-	github.com/nsgo-dev/nsgo-remote v0.0.0-20261229191200-92511df1abd3
+	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261230053809-826c42bc8f35
+	github.com/nsgo-dev/nsgo-remote v0.0.0-20261230024538-a2a79dbe885d
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/spf13/cobra v1.10.2

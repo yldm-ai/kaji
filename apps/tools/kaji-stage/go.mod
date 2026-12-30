@@ -24,9 +24,9 @@ require (
 	github.com/mewkiz/flac v1.0.14 // indirect
 	github.com/mewkiz/pkg v0.0.0-20250417130911-3f050ff8c56d // indirect
 	github.com/mewpkg/term v0.0.0-20241026122259-37a80af23985 // indirect
-	github.com/nsgo-dev/headless-kiln/apps/kiln v0.1.1-0.20261229162213-f9c9a6cfb871 // indirect
-	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261229230137-eeaab33cf10e // indirect
-	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261229185725-7e8d1b59cac0 // indirect
+	github.com/nsgo-dev/headless-kiln/apps/kiln v0.1.1-0.20261230072507-bd11510d3e9b // indirect
+	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261230062601-4bd4d98e91c7 // indirect
+	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261230053809-826c42bc8f35 // indirect
 	github.com/stretchr/objx v0.5.3 // indirect
 	github.com/thesyncim/gopus v0.2.11 // indirect
 	github.com/udhos/gwob v1.1.0 // indirect
