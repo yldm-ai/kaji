@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -52,14 +54,14 @@ func TestRunnerSurfacesPlainWaitReasonAndSkipsPrepareUnderPressure(t *testing.T)
 			pause(time.Second)
 
 			mu.Lock()
-			roomErr = noRoomError{reason: "iOS simulator test (YldmKeyboardTestHost) is running"}
+			roomErr = noRoomError{reason: "host memory pressure is severe (0.5 GB available of 16.0 GB)"}
 			f.head = "c1"
 			mu.Unlock()
 			pause(time.Minute)
 
 			st := state(t, dir)
-			if st.Pending == nil || st.Pending.Commit != "c1" || !strings.Contains(st.Pending.WaitReason, "YldmKeyboardTestHost") {
-				t.Fatalf("pending = %+v, want WaitReason naming YldmKeyboardTestHost", st.Pending)
+			if st.Pending == nil || st.Pending.Commit != "c1" || !strings.Contains(st.Pending.WaitReason, "memory pressure is severe") {
+				t.Fatalf("pending = %+v, want WaitReason for memory pressure", st.Pending)
 			}
 
 			// Reason changes to CPU pressure: state and log update with the new plain reason.
@@ -88,8 +90,8 @@ func TestRunnerSurfacesPlainWaitReasonAndSkipsPrepareUnderPressure(t *testing.T)
 		mu.Lock()
 		allLogs := strings.Join(logged, "\n")
 		mu.Unlock()
-		if !strings.Contains(allLogs, "c1 waits: iOS simulator test (YldmKeyboardTestHost) is running") {
-			t.Errorf("missing simulator wait log:\n%s", allLogs)
+		if !strings.Contains(allLogs, "c1 waits: host memory pressure is severe") {
+			t.Errorf("missing memory wait log:\n%s", allLogs)
 		}
 		if !strings.Contains(allLogs, "c1 waits: host CPU pressure is severe") {
 			t.Errorf("missing CPU wait log:\n%s", allLogs)
@@ -195,16 +197,13 @@ func TestABuildThatWaitedForRoomDoesNotWaitForASlowNode(t *testing.T) {
 	}
 }
 
-func TestSourceBackpressureBlocksSimulatorAndSevereHostPressure(t *testing.T) {
+func TestSourceBackpressureBlocksSevereHostPressure(t *testing.T) {
 	dir := t.TempDir()
 	okLoad := 2.0
 	warnLoad := 18.0
 	severeLoad := 45.0
 
-	var (
-		loadVal = okLoad
-		simMsg  = ""
-	)
+	loadVal := okLoad
 	s := Source{
 		Dir:     dir,
 		MinFree: 12e9,
@@ -212,9 +211,6 @@ func TestSourceBackpressureBlocksSimulatorAndSevereHostPressure(t *testing.T) {
 		hostState: func(context.Context) resources.HostState {
 			v := loadVal
 			return resources.HostState{Cores: 10, Load1: &v}
-		},
-		simRunning: func(context.Context) (string, bool) {
-			return simMsg, simMsg != ""
 		},
 	}
 
@@ -249,16 +245,52 @@ func TestSourceBackpressureBlocksSimulatorAndSevereHostPressure(t *testing.T) {
 	if got := s.effectiveProcs(t.Context(), 10); got != 2 {
 		t.Fatalf("severe load effectiveProcs = %d, want 2", got)
 	}
+}
 
-	// Simulator test running: blocks even when CPU load is healthy.
-	loadVal = okLoad
-	simMsg = "iOS simulator test (YldmKeyboardTestHost) is running"
-	err = s.Room(t.Context(), "abc12345")
-	if !noRoom(err) || !strings.Contains(err.Error(), "YldmKeyboardTestHost") {
-		t.Fatalf("simulator running Room = %v, want noRoomError naming YldmKeyboardTestHost", err)
+// A build uses no simulator, so one that somebody else works with does not hold it back, however long it runs.
+func TestARolloutDoesNotWaitForASimulator(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("a process gets the name of a link only on Linux")
 	}
-	if s.CanPrepare(t.Context()) {
-		t.Fatal("running simulator test should disable CanPrepare")
+	bin := t.TempDir()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	xcrun := filepath.Join(bin, "xcrun")
+	// The shell runs the file simctl until its input ends, and looks like "xcrun simctl launch" meanwhile.
+	if err := errors.Join(os.Symlink(sh, xcrun), os.WriteFile(filepath.Join(bin, "simctl"), []byte("read -r line\n"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(xcrun, "simctl", "launch", "booted", "dev.yldm.kaji.companion")
+	cmd.Dir = bin
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = in.Close(); _ = cmd.Wait() })
+	if _, running := resources.RunningSimulatorTest(t.Context()); !running {
+		t.Fatal("the simulator workload is not seen")
+	}
+
+	load := 2.0
+	var logged []string
+	s := Source{Dir: t.TempDir(), MinFree: 12e9,
+		free:      func(string) (int64, error) { return 50e9, nil },
+		hostState: func(context.Context) resources.HostState { return resources.HostState{Cores: 10, Load1: &load} },
+		Log:       func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) },
+	}
+	if err := s.Room(t.Context(), "abc12345"); err != nil {
+		t.Fatalf("the watcher waits: %v", err)
+	}
+	if err := s.waitToBuild(t.Context(), "abc12345"); err != nil || len(logged) != 0 {
+		t.Fatalf("the build waits: %v, logged %q", err, logged)
+	}
+	if !s.CanPrepare(t.Context()) {
+		t.Error("the next build is not prepared beside a simulator")
 	}
 }
 
@@ -270,7 +302,6 @@ func TestABusyHostHoldsBuildsBackOnlySoLong(t *testing.T) {
 			mu     sync.Mutex
 			load   = 361.0
 			free   = int64(50e9)
-			sim    string
 			logged []string
 		)
 		set := func(change func()) {
@@ -293,11 +324,6 @@ func TestABusyHostHoldsBuildsBackOnlySoLong(t *testing.T) {
 				load++ // no two looks find the same load
 				v := load
 				return resources.HostState{Cores: 10, Load1: &v}
-			},
-			simRunning: func(context.Context) (string, bool) {
-				mu.Lock()
-				defer mu.Unlock()
-				return sim, sim != ""
 			},
 		}
 		f := &fixture{head: "c0", nodes: []Node{rolled()}, start: time.Now()}
@@ -365,8 +391,6 @@ func TestABusyHostHoldsBuildsBackOnlySoLong(t *testing.T) {
 			pause(time.Minute)
 			built("once the disk has room", "[c3 c4]")
 
-			// Tests in a simulator that never end hold a build back as long as a busy processor does.
-			set(func() { load, sim = -1e6, "iOS simulator test (YldmKeyboardTestHost) is running" })
 			merge("c5", 9*time.Minute)
 			built("c5 after 9 minutes", "[c3 c4]")
 			pause(2 * time.Minute)
@@ -374,10 +398,10 @@ func TestABusyHostHoldsBuildsBackOnlySoLong(t *testing.T) {
 
 			// An idle host ends the wait, and the next one begins anew.
 			merge("c6", 5*time.Minute)
-			set(func() { sim = "" })
+			set(func() { load = -1e6 })
 			pause(time.Minute)
 			built("on an idle host", "[c3 c4 c5 c6]")
-			set(func() { sim = "xcodebuild is running" })
+			set(func() { load = 361 })
 			merge("c7", 9*time.Minute)
 			built("c7 after 9 minutes", "[c3 c4 c5 c6]")
 		})
@@ -396,8 +420,7 @@ func TestADiskThatFillsUpAsABuildBeginsDoesNotHoldTheWatch(t *testing.T) {
 				}
 				return 50e9, nil
 			},
-			hostState:  func(context.Context) resources.HostState { return resources.HostState{} },
-			simRunning: func(context.Context) (string, bool) { return "", false },
+			hostState: func(context.Context) resources.HostState { return resources.HostState{} },
 		}
 		f := &fixture{head: "c0", nodes: []Node{rolled()}, start: time.Now()}
 		r := f.runner(t, dir)
@@ -439,9 +462,8 @@ func TestACheckDoesNotWaitForABusyHost(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		load := 400.0
 		s := Source{Dir: t.TempDir(), MinFree: 12e9,
-			free:       func(string) (int64, error) { return 50e9, nil },
-			hostState:  func(context.Context) resources.HostState { return resources.HostState{Cores: 10, Load1: &load} },
-			simRunning: func(context.Context) (string, bool) { return "xcodebuild is running", true },
+			free:      func(string) (int64, error) { return 50e9, nil },
+			hostState: func(context.Context) resources.HostState { return resources.HostState{Cores: 10, Load1: &load} },
 		}
 		began := time.Now()
 		if err := errors.Join(s.waitToCheck(t.Context(), "abc", t.TempDir()), s.waitForSpace(t.Context(), "abc")); err != nil || time.Since(began) != 0 {

@@ -67,11 +67,9 @@ type Source struct {
 	free func(dir string) (int64, error)
 	// hostState overrides live host load/memory sampling when non-nil (for tests).
 	hostState func(context.Context) resources.HostState
-	// simRunning overrides live simulator/Xcode test detection when non-nil (for tests).
-	simRunning func(context.Context) (string, bool)
 	// memory is what the commands of a build and of its check share; nil means devrelease.SharedBudget.
 	memory *devrelease.Budget
-	// BuildSlots caps concurrent heavy builds across processes on this machine (for example server rollout and iOS simulator/TestFlight builds). Nil runs without cross-process coordination.
+	// BuildSlots caps concurrent heavy builds across processes on this machine (for example server rollout and iOS store builds). Nil runs without cross-process coordination.
 	BuildSlots *devrelease.BuildSlotPool
 }
 
@@ -101,16 +99,6 @@ func (s Source) readHostState(ctx context.Context) resources.HostState {
 		return resources.HostState{Cores: max(1, runtime.NumCPU())}
 	}
 	return resources.ReadHostState(ctx, "")
-}
-
-func (s Source) runningSimulatorTest(ctx context.Context) (string, bool) {
-	if s.simRunning != nil {
-		return s.simRunning(ctx)
-	}
-	if testing.Testing() {
-		return "", false
-	}
-	return resources.RunningSimulatorTest(ctx)
 }
 
 // effectiveProcs is how many of maxProcs the work of a rollout uses beside what else keeps the host busy: devrelease.MinBuildProcs at least, so that a build which was let through on a busy host gets done.
@@ -489,7 +477,7 @@ var checkSpaceWait = 10 * time.Minute
 // errOutdated ends the wait of a check when a newer commit was merged.
 var errOutdated = errors.New("a newer commit was merged")
 
-// noRoomError says that the host cannot start or continue a build right now (low disk, severe CPU/memory pressure, or an active simulator test). cause is set when a wait for it ended.
+// noRoomError says that the host cannot start or continue a build right now (low disk or severe CPU/memory pressure). cause is set when a wait for it ended.
 type noRoomError struct {
 	min int64
 	// kind stays the same while the numbers in reason change. It is empty when the reason has none.
@@ -507,7 +495,7 @@ func (e noRoomError) Error() string {
 
 func (e noRoomError) Unwrap() error { return e.cause }
 
-// noRoom reports whether err only says that the host was temporarily unable to build (disk, pressure, or simulator test), which is no verdict about the commit.
+// noRoom reports whether err only says that the host was temporarily unable to build (disk or pressure), which is no verdict about the commit.
 func noRoom(err error) bool { return errors.As(err, new(noRoomError)) }
 
 // defaultCheckFailureRetries is how many runner-level backoff retries a compiled test failure gets even when host load did not read as elevated.
@@ -600,11 +588,8 @@ func (s Source) diskFull(space func() (int64, bool)) error {
 	return noRoomError{min: s.MinFree, kind: protocol.PressureDisk, reason: fmt.Sprintf("the disk has %.1f GB free, and a build starts from %.1f GB on", float64(left)/1e9, float64(s.MinFree)/1e9)}
 }
 
-// hostBusy returns an error while a simulator/Xcode test runs or the CPU or memory pressure of the host is severe.
+// hostBusy returns an error while the CPU or memory pressure of the host is severe. Simulators and Xcode count only by the load they cause: a build uses none of them, and runs beside them.
 func (s Source) hostBusy(ctx context.Context) error {
-	if reason, running := s.runningSimulatorTest(ctx); running {
-		return noRoomError{reason: reason}
-	}
 	if s.hostState != nil || !testing.Testing() {
 		if p := resources.AssessPressure(s.readHostState(ctx), resources.DefaultThresholds()); p.Severe() {
 			return noRoomError{kind: p.Kind, reason: p.Reason}
@@ -652,7 +637,7 @@ func (s Source) giveWay(ctx context.Context) (allTheSame string, err error) {
 	return "", busy
 }
 
-// Room returns an error while the host cannot start a build of commit (low disk space, severe host pressure, or a running simulator/Xcode test). A build that exists already needs none.
+// Room returns an error while the host cannot start a build of commit (low disk space or severe host pressure). A build that exists already needs none.
 func (s Source) Room(ctx context.Context, commit string) error {
 	if s.diskFull(s.space) == nil && s.hostBusy(ctx) == nil {
 		_ = os.Remove(s.busyPath())
