@@ -56,15 +56,18 @@ func (d *Document) loadSlides(edits Edits) error {
 	for i, target := range targets {
 		d.Blocks = append(d.Blocks, Block{Slide: i + 1})
 		if len(edits) == 0 {
-			sLinks := d.pkg.readLinksSlice(target)
+			sLinks, linked := d.pkg.readLinksSlice(target)
 			blocks, err := d.scanSlideWithRelSlice(target, sLinks, shared)
 			if err != nil {
 				d.Blocks = append(d.Blocks, Block{Other: "slide"})
 				continue
 			}
 			d.Blocks = append(d.Blocks, blocks...)
+			if !linked {
+				d.Blocks = append(d.Blocks, unlinked)
+			}
 			if notesPart := findRelKindSlice(sLinks, "notesSlide"); notesPart != "" {
-				nLinks := d.pkg.readLinksSlice(notesPart)
+				nLinks, _ := d.pkg.readLinksSlice(notesPart)
 				if notes := failedAsBlock(d.scanSlideWithRelSlice(notesPart, nLinks, shared)); len(notes) > 0 {
 					d.Blocks = append(d.Blocks, Block{Notes: true})
 					d.Blocks = append(d.Blocks, notes...)
@@ -79,6 +82,9 @@ func (d *Document) loadSlides(edits Edits) error {
 			continue
 		}
 		d.Blocks = append(d.Blocks, blocks...)
+		if _, linked := d.pkg.readLinksSlice(target); !linked {
+			d.Blocks = append(d.Blocks, unlinked)
+		}
 		if notesPart := d.pkg.linked(target, "notesSlide"); notesPart != "" {
 			if notes := failedAsBlock(d.loadSlidePart(notesPart, edits, shared)); len(notes) > 0 {
 				d.Blocks = append(d.Blocks, Block{Notes: true})
@@ -89,6 +95,9 @@ func (d *Document) loadSlides(edits Edits) error {
 	shared.finalizeArena()
 	return nil
 }
+
+// unlinked stands for the notes and pictures of a slide whose links are damaged, as only those tell where they are.
+var unlinked = Block{Other: "object"}
 
 // failedAsBlock is the blocks of a notes page, or one that says that something is not shown when the page cannot be read.
 func failedAsBlock(blocks []Block, err error) []Block {
@@ -112,6 +121,8 @@ func (d *Document) loadSlidesParallel(targets []string) {
 		blocks []Block
 		notes  []Block
 		failed bool
+		// unlinked is whether the links of the slide could not be read.
+		unlinked bool
 	}
 	n := len(targets)
 	results := make([]slideResult, n)
@@ -144,15 +155,15 @@ func (d *Document) loadSlidesParallel(targets []string) {
 			}
 			for i := lo; i < hi; i++ {
 				target := targets[i]
-				sLinks := d.pkg.readLinksSlice(target)
+				sLinks, linked := d.pkg.readLinksSlice(target)
 				blocks, err := d.scanSlideWithRelSlice(target, sLinks, shared)
 				if err != nil {
 					results[i].failed = true
 					continue
 				}
-				results[i].blocks = blocks
+				results[i].blocks, results[i].unlinked = blocks, !linked
 				if notesPart := findRelKindSlice(sLinks, "notesSlide"); notesPart != "" {
-					nLinks := d.pkg.readLinksSlice(notesPart)
+					nLinks, _ := d.pkg.readLinksSlice(notesPart)
 					results[i].notes = failedAsBlock(d.scanSlideWithRelSlice(notesPart, nLinks, shared))
 				}
 			}
@@ -180,6 +191,9 @@ func (d *Document) loadSlidesParallel(targets []string) {
 			continue
 		}
 		d.Blocks = append(d.Blocks, results[i].blocks...)
+		if results[i].unlinked {
+			d.Blocks = append(d.Blocks, unlinked)
+		}
 		if len(results[i].notes) > 0 {
 			d.Blocks = append(d.Blocks, Block{Notes: true})
 			d.Blocks = append(d.Blocks, results[i].notes...)

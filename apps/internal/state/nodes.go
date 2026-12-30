@@ -65,7 +65,7 @@ type Node struct {
 	Versions *protocol.DaemonVersions
 	// CanManage is whether the app may replace the daemon.
 	CanManage bool
-	// Error says why the phase is NodeFailed, "" when the app does not know.
+	// Error says why the phase is NodeFailed, or why a linked daemon could not be reached so far, "" when the app does not know.
 	Error string
 }
 
@@ -132,6 +132,8 @@ type nodeFacts struct {
 	updateError  string
 	updateFailed bool
 	linkError    string
+	// linkTrouble is why the last attempt of a link failed that is still being tried.
+	linkTrouble string
 }
 
 // nodeDisplayName keeps an address out of a host title. The active daemon's
@@ -156,9 +158,9 @@ func nodePhase(f nodeFacts, r nodeReading, answered bool) (NodePhase, string) {
 	case f.linkError != "":
 		return NodeFailed, f.linkError
 	case !f.reachable && f.connecting:
-		return NodeChecking, ""
+		return NodeChecking, f.linkTrouble
 	case !f.reachable:
-		return NodeOffline, ""
+		return NodeOffline, f.linkTrouble
 	case r.err != "":
 		return NodeFailed, r.err
 	case r.status != nil && r.status.Draining:
@@ -293,6 +295,7 @@ func (n *NodesState) List() []Node {
 		if h.Status == "error" {
 			f.linkError = cmp.Or(h.Error, h.Status)
 		} else if !f.reachable {
+			f.linkTrouble = h.Error
 			// A link that just dropped has regainGrace to come back, as a session of the app's own has.
 			rh, ok := remote[h.ID]
 			f.reachable = ok && rh.Hub && rh.Status != RemoteOffline

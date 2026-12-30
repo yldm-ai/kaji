@@ -437,6 +437,13 @@ func (m *LinkManager) Reconnecting(id string) bool {
 	return l.reconnecting
 }
 
+// again marks that l is being connected. The reason why the last attempt failed stays until one succeeds: a host that never answers is connecting for most of the time.
+func (l *hostLink) again() {
+	l.mu.Lock()
+	l.status = LinkConnecting
+	l.mu.Unlock()
+}
+
 func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 	// away counts the attempts in a row that found nobody, which those that found a busy host are not.
 	attempt, away := 0, 0
@@ -446,7 +453,7 @@ func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 		if l.busy() {
 			limit = busyConnectTimeout
 		} else {
-			l.set(LinkConnecting, "")
+			l.again()
 			m.notify()
 		}
 		disconnected := make(chan struct{})

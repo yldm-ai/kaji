@@ -11,7 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// The phone's Hosts page lists saved and linked daemons once each, and tells one that is offline from one whose link failed.
+// The phone's Hosts page lists saved and linked daemons once each, tells one that is offline from one whose link failed, and says why for both.
 func TestPhoneNodes(t *testing.T) {
 	app, s := startHosts(t, []state.HostEntry{{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}}, func(cx *core.Scope, s *state.AppState) core.Node {
 		s.SettingsSection.Set(state.SettingsHosts)
@@ -29,6 +29,7 @@ func TestPhoneNodes(t *testing.T) {
 		"id:settings-node-a >> text:Offline",
 		"id:settings-node-b >> text:Offline",
 		"id:settings-node-b >> text:/v0.1.0/",
+		"id:settings-node-b >> text:/connection lost/",
 		"id:settings-node-c >> text:Failed",
 		"id:settings-node-c >> text:/serverId changed/",
 	} {

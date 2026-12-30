@@ -27,6 +27,9 @@ func TestNodePhase(t *testing.T) {
 		{"gone while it updates", nodeFacts{updating: true}, nodeReading{}, false, NodeUpdating, ""},
 		{"update failed", nodeFacts{reachable: true, updateFailed: true, updateError: "no space"}, ok, true, NodeFailed, "no space"},
 		{"answers with an error", nodeFacts{reachable: true}, nodeReading{err: "refused"}, true, NodeFailed, "refused"},
+		{"link is tried again", nodeFacts{connecting: true, linkTrouble: "no answer"}, nodeReading{}, false, NodeChecking, "no answer"},
+		{"link does not come back", nodeFacts{linkTrouble: "no answer"}, nodeReading{}, false, NodeOffline, "no answer"},
+		{"link is back", nodeFacts{reachable: true, linkTrouble: "no answer"}, ok, true, NodeActive, ""},
 		{"link gave up", nodeFacts{linkError: "another identity"}, nodeReading{}, false, NodeFailed, "another identity"},
 	} {
 		if got, err := nodePhase(tc.facts, tc.reading, tc.answered); got != tc.want || err != tc.err {
