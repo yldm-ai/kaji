@@ -96,3 +96,47 @@ func TestNodeStaysUntilItsWorkIsCopied(t *testing.T) {
 		})
 	}
 }
+
+// TestFullNodeOfThePoolIsReplacedSooner: a node without disk space takes no work, so its unsaved work is copied after the usual idle time, and waiting work gets a new node.
+func TestFullNodeOfThePoolIsReplacedSooner(t *testing.T) {
+	poolBubble(t, func(t *testing.T, w *world, m *Manager) {
+		old := poolNode(t, m)
+		full := onlyThere
+		full.DiskFull = true
+		w.set(func() {
+			w.activity, w.packed, w.fetched = full, "the work", "the work"
+			w.activity.Working = []string{"1 turn"}
+		})
+		pass(3 * time.Hour)
+		if n := onlyNode(t, m, protocol.CloudNodeReady); !strings.Contains(n.Detail, "1 turn") || !strings.Contains(n.Detail, diskFull) {
+			t.Fatalf("a full node at work: %+v", n)
+		}
+		w.set(func() { w.activity.Working = nil })
+		pass(25 * time.Minute)
+		if n := onlyNode(t, m, protocol.CloudNodeReady); !strings.Contains(n.Detail, diskFull) || len(salvaged(t, m)) != 0 {
+			t.Fatalf("it went too early: %+v", n)
+		}
+		pass(10 * time.Minute)
+		if nodes := nodesOf(t, m); len(nodes) != 0 || len(salvaged(t, m)) != 1 {
+			t.Fatalf("nodes = %+v, files = %v", nodes, salvaged(t, m))
+		}
+		w.set(func() { w.activity = protocol.CloudActivity{} })
+		growFor(t, m, "work")
+		if n := onlyNode(t, m, protocol.CloudNodeReady); n.ID == old.ID || n.Spec.DiskGB != protocol.DefaultCloudDiskGB {
+			t.Fatalf("replacement = %+v", n)
+		}
+	})
+}
+
+// TestFullNodeOfTheUserKeepsItsTime: only the pool makes a new node by itself.
+func TestFullNodeOfTheUserKeepsItsTime(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		order(t, m, protocol.CloudNodeSpec{}, "")
+		w.set(func() {
+			w.activity, w.packed, w.fetched = onlyThere, "the work", "the work"
+			w.activity.DiskFull = true
+		})
+		pass(unsavedIdle - time.Minute)
+		onlyNode(t, m, protocol.CloudNodeReady)
+	})
+}

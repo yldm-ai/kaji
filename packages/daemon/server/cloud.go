@@ -231,6 +231,7 @@ func (d *Daemon) cloudActivity(ctx context.Context) (protocol.CloudActivity, err
 	add(busy.Terminals, "terminal", "terminals")
 	add(len(d.scripts.Running()), "script", "scripts")
 	load := d.hostLoad(ctx)
+	a.DiskFull = load.Reason == protocol.PlacementDisk
 	add(load.Queued, "queued message or run", "queued messages or runs")
 	add(load.Reserved, "session about to start", "sessions about to start")
 	schedules, err := d.store.ListSchedules()

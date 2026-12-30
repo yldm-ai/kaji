@@ -229,6 +229,8 @@ type CloudActivity struct {
 	Unsaved []string `json:"unsaved,omitempty"`
 	// QuietSeconds is how long ago a session last changed, by the node's own clock.
 	QuietSeconds int64 `json:"quietSeconds"`
+	// DiskFull reports less free disk space than placement keeps, so that the node takes no work. A daemon that predates it leaves it out.
+	DiskFull bool `json:"diskFull,omitempty"`
 }
 
 // CloudSalvage is a node's answer to MsgCloudSalvageReq: a gzipped tar archive on the node with all of its unsaved work.

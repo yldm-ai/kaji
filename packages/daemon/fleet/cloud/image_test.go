@@ -155,15 +155,15 @@ func TestNodeWithoutAnImageGetsItsTools(t *testing.T) {
 		}
 		pass(time.Second)
 		onlyNode(t, m, protocol.CloudNodeReady)
-		if len(w.scripts) != 5 || !strings.Contains(w.scripts[1], ` install base go </dev/null`) || !strings.Contains(w.scripts[1], `sudo KAJI_SEED="$HOME"`) {
+		if len(w.scripts) != 6 || !strings.Contains(w.scripts[2], ` install base go </dev/null`) || !strings.Contains(w.scripts[2], `sudo KAJI_SEED="$HOME"`) {
 			t.Fatalf("%d scripts: %.200q", len(w.scripts), w.scripts)
 		}
 		if got := w.tokens[tokenName(n.ID)]; got != testAddress+" -1" {
 			t.Fatalf("token = %q", got)
 		}
 		sealed := wrap(base64.StdEncoding.EncodeToString([]byte(`{"api_base":"https://gateway.example","relay_key":"` + testKey + `"}`)))
-		if !strings.Contains(w.scripts[3], sealed) {
-			t.Errorf("the node did not get its token: %s", w.scripts[3])
+		if !strings.Contains(w.scripts[4], sealed) {
+			t.Errorf("the node did not get its token: %s", w.scripts[4])
 		}
 		if strings.Contains(w.userData, testKey) || strings.Contains(w.userData, sealed) {
 			t.Error("the token is in the user data")
@@ -250,7 +250,7 @@ func TestTokenProblems(t *testing.T) {
 			}
 			pass(time.Second)
 			onlyNode(t, m, protocol.CloudNodeReady)
-			if len(w.tokens) != 0 || len(w.scripts) != 4 {
+			if len(w.tokens) != 0 || len(w.scripts) != 5 {
 				t.Fatalf("tokens %v, %d scripts", w.tokens, len(w.scripts))
 			}
 		})

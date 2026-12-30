@@ -152,9 +152,9 @@ const (
 	cloudDiskPerSessionGB = 30
 )
 
-// CloudDiskGBForSessions returns the default root disk for a pool node. The base covers Ubuntu, the image tools, and the free-space reserve; each session gets room for its checkout, compiler work files, and a share of the build cache.
+// CloudDiskGBForSessions returns the default root disk for a pool node, never less than DefaultCloudDiskGB: the build cache, the clone and an Android device take the same room for one session as for two. The base covers Ubuntu, the image tools, and the free-space reserve; each session gets room for its checkout, compiler work files, and a share of the build cache.
 func CloudDiskGBForSessions(sessions int) int {
-	return cloudDiskBaseGB + max(sessions, 1)*cloudDiskPerSessionGB
+	return max(cloudDiskBaseGB+sessions*cloudDiskPerSessionGB, DefaultCloudDiskGB)
 }
 
 func defaultCloudPool() CloudPool {
