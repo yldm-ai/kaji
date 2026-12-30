@@ -562,6 +562,9 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgSessionLockListReq,
 		protocol.MsgSessionLockAcquireReq,
 		protocol.MsgSessionLockReleaseReq,
+		protocol.MsgSessionLockRenewReq,
+		protocol.MsgSessionLockNotifyReq,
+		protocol.MsgSessionLockDropReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleForgeSessionRPC(ctx, c, sm)

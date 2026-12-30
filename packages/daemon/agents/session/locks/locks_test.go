@@ -295,3 +295,171 @@ func TestLocksSurviveARestart(t *testing.T) {
 		}
 	}
 }
+
+func TestDeviceLocksAndLeaseRenewalAndExpiry(t *testing.T) {
+	r := newRig("a", "b")
+	tb := r.table(t)
+	res := acquire(t, tb, protocol.SessionLockRequest{
+		SessionID:  "a",
+		Device:     "Pixel-8",
+		DeviceHost: "srv-alpha",
+		Reason:     "android e2e",
+		TTLSeconds: 60,
+	})
+	if !res.Acquired || res.Lock.Kind != protocol.SessionLockKindDevice || res.Lock.Key != "device:srv-alpha:pixel-8" || res.Lock.Holder.ExpiresAt == nil {
+		t.Fatalf("device acquire: %+v", res)
+	}
+	// Same device on a different host does not collide.
+	otherHost := acquire(t, tb, protocol.SessionLockRequest{
+		SessionID:  "b",
+		Device:     "pixel-8",
+		DeviceHost: "srv-beta",
+	})
+	if !otherHost.Acquired || otherHost.Lock.Key != "device:srv-beta:pixel-8" {
+		t.Fatalf("different host device should not collide: %+v", otherHost)
+	}
+	// Release beta device so b can wait on alpha device.
+	if _, err := tb.Release(t.Context(), protocol.SessionLockRequest{SessionID: "b", Device: "pixel-8", DeviceHost: "srv-beta"}); err != nil {
+		t.Fatal(err)
+	}
+	// Renew extends expiry.
+	origExp := *res.Lock.Holder.ExpiresAt
+	renewed, err := tb.Renew(t.Context(), protocol.SessionLockRequest{
+		SessionID:  "a",
+		Device:     "pixel-8",
+		DeviceHost: "srv-alpha",
+		TTLSeconds: 300,
+		Reason:     "android e2e extended",
+	})
+	if err != nil || !renewed.Renewed || renewed.Lock.Holder.ExpiresAt == nil || !renewed.Lock.Holder.ExpiresAt.After(origExp) {
+		t.Fatalf("renew: %+v %v", renewed, err)
+	}
+	// Non-holder renew returns Renewed=false.
+	denied, err := tb.Renew(t.Context(), protocol.SessionLockRequest{
+		SessionID:  "b",
+		Device:     "pixel-8",
+		DeviceHost: "srv-alpha",
+		TTLSeconds: 60,
+	})
+	if err != nil || denied.Renewed {
+		t.Fatalf("non-holder renew should fail: %+v %v", denied, err)
+	}
+	// Queue b, then expire a's lease via sweep.
+	waitRes := acquire(t, tb, protocol.SessionLockRequest{
+		SessionID:  "b",
+		Device:     "pixel-8",
+		DeviceHost: "srv-alpha",
+		TTLSeconds: 90,
+	})
+	if waitRes.Acquired || waitRes.Position != 1 {
+		t.Fatalf("wait device: %+v", waitRes)
+	}
+	tb.sweep(renewed.Lock.Holder.ExpiresAt.Add(time.Second))
+	r.waitSent(t, "a lock-lost Pixel-8", "b lock-granted Pixel-8")
+	if got := holderOf(tb, "Pixel-8"); got != "b" {
+		t.Fatalf("holder after lease expiry = %q, want b", got)
+	}
+	// Even with empty queue, explicit TTL expiry releases the lock.
+	list := tb.List()
+	if len(list) != 1 || list[0].Holder.ExpiresAt == nil {
+		t.Fatalf("promoted holder should have lease expiry: %+v", list)
+	}
+	tb.sweep(list[0].Holder.ExpiresAt.Add(time.Second))
+	if list := tb.List(); len(list) != 0 {
+		t.Fatalf("expired lease with empty queue should be cleared: %+v", list)
+	}
+}
+
+func TestCrossHostCanonicalProjectLocks(t *testing.T) {
+	var mu sync.Mutex
+	saved := map[string][]byte{}
+	remoteSessions := map[string]protocol.SessionSnapshot{
+		"srv-a:s1": {ID: "s1", Title: "Alpha S1", Status: protocol.SessionStatusIdle},
+		"srv-b:s1": {ID: "s1", Title: "Beta S1", Status: protocol.SessionStatusIdle},
+	}
+	var notices []string
+	tb := New(Deps{
+		LocalServerID:   "srv-control",
+		LocalServerName: "Control",
+		Scope:           func() string { return protocol.SessionLockScopeHub },
+		Load:            func() (map[string][]byte, error) { return maps.Clone(saved), nil },
+		Save: func(k string, d []byte) error {
+			mu.Lock()
+			defer mu.Unlock()
+			saved[k] = d
+			return nil
+		},
+		Delete: func(k string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			delete(saved, k)
+			return nil
+		},
+		Session: func(string) (protocol.SessionSnapshot, bool) { return protocol.SessionSnapshot{}, false },
+		SessionRemote: func(_ context.Context, serverID, sessionID string) (protocol.SessionSnapshot, bool, bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			s, ok := remoteSessions[serverID+":"+sessionID]
+			return s, ok && !s.Archived && s.Status != protocol.SessionStatusClosed, true
+		},
+		Deliver: func(string, string, string, string) error { return nil },
+		DeliverRemote: func(_ context.Context, serverID, sessionID, event, name, _ string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			notices = append(notices, serverID+":"+sessionID+" "+event+" "+name)
+			return nil
+		},
+		RepoCanonical: func(_ context.Context, _, _, repoURL string) (string, string, string, bool) {
+			if strings.Contains(repoURL, "yldm-ai/kaji") {
+				return "project:github.com/yldm-ai/kaji", "kaji", "github.com/yldm-ai/kaji", true
+			}
+			return "", "", "", false
+		},
+		RepoRoot:      func(context.Context, string) (string, bool) { return "", false },
+		SweepInterval: time.Hour,
+	})
+	if err := tb.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Close)
+
+	// Same session ID ("s1") on two different hosts must be treated as distinct claims.
+	r1 := acquire(t, tb, protocol.SessionLockRequest{
+		ServerID:   "srv-a",
+		ServerName: "Alpha",
+		SessionID:  "s1",
+		RepoURL:    "git@github.com:yldm-ai/kaji.git",
+		Reason:     "merge on alpha",
+	})
+	if !r1.Acquired || r1.Lock.Scope != protocol.SessionLockScopeHub || r1.Lock.Kind != protocol.SessionLockKindProject {
+		t.Fatalf("alpha acquire: %+v", r1)
+	}
+	r2 := acquire(t, tb, protocol.SessionLockRequest{
+		ServerID:   "srv-b",
+		ServerName: "Beta",
+		SessionID:  "s1",
+		RepoURL:    "https://github.com/yldm-ai/kaji",
+		Reason:     "merge on beta",
+	})
+	if r2.Acquired || r2.Position != 1 || r2.Lock.Holder.ServerID != "srv-a" {
+		t.Fatalf("beta should queue behind alpha: %+v", r2)
+	}
+	if _, err := tb.Release(t.Context(), protocol.SessionLockRequest{
+		ServerID:  "srv-a",
+		SessionID: "s1",
+		RepoURL:   "git@github.com:yldm-ai/kaji.git",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		got := slices.Clone(notices)
+		mu.Unlock()
+		if slices.Equal(got, []string{"srv-b:s1 lock-granted kaji"}) {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("remote grant not delivered: %v", notices)
+}

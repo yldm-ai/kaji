@@ -286,6 +286,8 @@ type ServerFeatures struct {
 	HandOrder bool `json:"handOrder,omitempty"`
 	// ProviderOAuth advertises the provider_auth.* browser OAuth, daemon token storage, and Cloudflare proxy RPCs.
 	ProviderOAuth bool `json:"providerOAuth,omitempty"`
+	// HubLocks advertises fleet-wide project and test-device locks coordinated by the control computer, including lease renewal.
+	HubLocks bool `json:"hubLocks,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.
