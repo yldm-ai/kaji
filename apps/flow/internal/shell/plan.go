@@ -23,7 +23,7 @@ func (f *flow) canPlan() bool {
 
 func (f *flow) planner(cx *core.Scope) core.Node {
 	return core.Show{When: f.planning.Get, Then: func(cx *core.Scope) core.Node {
-		board, client := f.board(), f.Client()
+		board := f.board()
 		goal := core.NewSignal(cx, "")
 		busy := core.NewSignal(cx, false)
 		saving := core.NewSignal(cx, false)
@@ -32,12 +32,16 @@ func (f *flow) planner(cx *core.Scope) core.Node {
 		message := core.NewSignal(cx, "")
 		ctx, cancel := context.WithCancel(context.Background())
 		cx.Cleanup(cancel)
-		current := func() bool {
-			return ctx.Err() == nil && client != nil && client == f.Client() && board.ID == f.board().ID
-		}
+		// Each request takes the connection of its time, because a restart of the daemon replaces it while the dialog is open.
+		current := func() bool { return ctx.Err() == nil && board.ID == f.board().ID }
 		generate := func() {
 			text := strings.TrimSpace(goal.GetUntracked())
 			if !current() || text == "" || busy.GetUntracked() {
+				return
+			}
+			client := f.Client()
+			if client == nil {
+				message.Set(locales.DaemonNotConnected(cx))
 				return
 			}
 			busy.Set(true)
