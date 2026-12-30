@@ -331,7 +331,11 @@ func AcceptBots(t *testing.T) {
 		return false
 	})
 	app.WaitForGone("id:bot-item-close-"+planned.ID, 5*time.Second)
-	app.Press("id:bot-item-delete-" + planned.ID)
+	// Closing moves the item to the last group, under the Look Around toast on smaller windows.
+	fixture.ExpireToasts(app)
+	remove := "id:bot-item-delete-" + planned.ID
+	app.ScrollIntoView(remove)
+	app.Press(remove)
 	app.WaitForGone("id:bot-item-"+planned.ID, 5*time.Second)
 	acceptBotsWait(t, app, "item deleted", func(ctx context.Context) bool {
 		return !slices.ContainsFunc(acceptBotItems(t, cl, prBot.ID), func(it protocol.BotItem) bool { return it.ID == planned.ID })
