@@ -134,11 +134,11 @@ func TestGlassStyle(t *testing.T) {
 		{"Increase Contrast", contrast, false, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var s core.Style
+			var s, card core.Style
 			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 				cx.SetTheme(palette.PhoneTheme(""))
 				colors := ColorsOf(cx)
-				return core.View{StyleFunc: func() core.Style { s = GlassStyle(cx, colors); return s }}
+				return core.View{StyleFunc: func() core.Style { s, card = GlassStyle(cx, colors), GlassCard(cx, colors); return s }}
 			}, nsgotest.Environment(tc.env))
 			app.Settle()
 			if got := s.GlassEffect == core.GlassRegular; got != tc.glass {
@@ -146,6 +146,9 @@ func TestGlassStyle(t *testing.T) {
 			}
 			if got := len(s.BackdropFilters) > 0; got != tc.blur {
 				t.Errorf("blur: %v", got)
+			}
+			if len(card.BackdropFilters) > 0 || card.GlassEffect != s.GlassEffect || card.Background != s.Background {
+				t.Errorf("a card is on another glass: %+v", card)
 			}
 			if _, _, _, a := s.Background.Components(); (a == 1) != tc.opaque {
 				t.Errorf("background %v", s.Background)

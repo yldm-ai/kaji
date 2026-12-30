@@ -50,7 +50,7 @@ func PhoneHostPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 			core.Show{When: gone, Then: func(cx *core.Scope) core.Node {
 				return phone.Empty(cx, "host-gone", lucide.ServerOff, func() string { return locales.PhHostGone(cx) }, func() string { return locales.PhHostGoneDetail(cx) })
 			}, Else: func(cx *core.Scope) core.Node {
-				list := phone.Column("host-page-list", hostStatus(cx, app, node), hostCharts(cx, node), hostTasks(cx, node), hostWork(cx, node))
+				list := phone.Column("host-page-list", hostStatus(cx, app, node), hostCharts(cx, node), hostDisks(cx, node), hostWork(cx, node), hostTasks(cx, node))
 				list.OnRefresh = app.Nodes.Refresh
 				return phone.UnderBar(cx, list)
 			}},
@@ -77,7 +77,7 @@ func hostStatus(cx *core.Scope, app *state.AppState, node func() state.Node) cor
 			return phone.Label(text, phone.TypeMeta, tint, 0)
 		}}
 	}
-	return phone.Panel(cx, "host-status",
+	return phone.GlassPanel(cx, "host-status",
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
 			core.View{Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), CornerRadius: 5, FlexShrink: core.NoShrink}, StyleFunc: theme.Filled(tint)},
 			phone.Label(words, phone.TypeName.Merge(phone.Grow), colors.Text, 2),
@@ -141,7 +141,7 @@ func hostCharts(cx *core.Scope, node func() state.Node) core.Node {
 	return core.Show{When: func() bool { return node().Machine != nil }, Then: func(cx *core.Scope) core.Node {
 		var charts []core.Node
 		for _, r := range hostview.Metrics {
-			charts = append(charts, phone.Panel(cx, "", phone.LoadChart{
+			charts = append(charts, phone.LoadChart{
 				TestID:   "host-chart-" + r.ID,
 				Label:    func() string { return r.Label(cx) },
 				Value:    func() string { return r.Last(node()) },
@@ -150,9 +150,9 @@ func hostCharts(cx *core.Scope, node func() state.Node) core.Node {
 				Top:      func() float64 { return r.Read(node()).Top },
 				Capacity: state.NodeHistory,
 				Tone:     func() phone.LoadTone { return loadTones[r.Read(node()).Level()] },
-			}))
+			})
 		}
-		return core.Group{phone.CardTitle(cx, func() string { return locales.PhHostLastMinute(cx) }), core.View{Style: core.Style{Gap: 10}, Children: charts}}
+		return core.Group{phone.CardTitle(cx, func() string { return locales.PhHostLastMinute(cx) }), phone.GlassPanel(cx, "host-load", core.View{Style: core.Style{Gap: 18}, Children: charts})}
 	}}
 }
 
@@ -170,7 +170,7 @@ func hostTasks(cx *core.Scope, node func() state.Node) core.Node {
 		count := func(id string, icon phone.Icon, label func(*core.Scope) string, value func() string) core.Node {
 			return hostFact{TestID: id, Icon: icon, Text: func() string { return label(cx) }, Value: value}
 		}
-		return core.Group{phone.CardTitle(cx, func() string { return locales.PhHostTasks(cx) }), phone.Card(cx, "host-tasks",
+		return core.Group{phone.CardTitle(cx, func() string { return locales.PhHostTasks(cx) }), phone.GlassRows(cx, "host-tasks",
 			hostFact{TestID: "host-tasks-state", Icon: lucide.Route, Text: words, Value: func() string { return hostview.FreeSlots(cx, load()) }},
 			core.Show{When: func() bool { _, ok := placementLoad(node()); return ok }, Then: func(cx *core.Scope) core.Node {
 				return core.Group{
@@ -201,21 +201,8 @@ func hostTasks(cx *core.Scope, node func() state.Node) core.Node {
 	}}
 }
 
-// hostWork is what the computer holds now: its sessions, the processes they run in, its terminals and its disks.
-func hostWork(cx *core.Scope, node func() state.Node) core.Node {
-	row := func(id string, icon phone.Icon, text, value func(protocol.DaemonStatus) string) core.Node {
-		status := func(of func(protocol.DaemonStatus) string) func() string {
-			return func() string {
-				if st := node().Status; st != nil && of != nil {
-					return of(*st)
-				}
-				return ""
-			}
-		}
-		return core.Show{When: func() bool { return status(text)() != "" }, Then: func(*core.Scope) core.Node {
-			return hostFact{TestID: id, Icon: icon, Text: status(text), Value: status(value)}
-		}}
-	}
+// hostDisks shows how full each disk is, with its path where there are several.
+func hostDisks(cx *core.Scope, node func() state.Node) core.Node {
 	disks := func() []protocol.DiskStatus {
 		m := node().Machine
 		if m == nil {
@@ -230,36 +217,53 @@ func hostWork(cx *core.Scope, node func() state.Node) core.Node {
 		}
 		return out
 	}
-	return core.Show{When: func() bool { return node().Status != nil }, Then: func(cx *core.Scope) core.Node {
-		return core.View{Style: core.Style{Margin: core.Edges{Top: 18}}, Children: []core.Node{phone.Card(cx, "host-work",
-			row("host-sessions", lucide.MessagesSquare, func(st protocol.DaemonStatus) string { return locales.NodeSessions(cx, st.Sessions) }, func(st protocol.DaemonStatus) string {
-				if st.RunningSessions == 0 {
-					return ""
-				}
-				return locales.NodeRunning(cx, strconv.Itoa(st.RunningSessions))
-			}),
-			row("host-workers", lucide.Cpu, func(st protocol.DaemonStatus) string {
-				if st.Workers == nil {
-					return ""
-				}
-				return locales.NodeWorkers(cx, *st.Workers)
-			}, nil),
-			row("host-terminals", lucide.SquareTerminal, func(st protocol.DaemonStatus) string { return locales.NodeTerminals(cx, st.Terminals) }, nil),
+	return core.Show{When: func() bool { return len(disks()) > 0 }, Then: func(cx *core.Scope) core.Node {
+		return hostBelow(phone.GlassPanel(cx, "host-disks", core.View{Style: core.Style{Gap: 18}, Children: []core.Node{
 			core.Each(disks, func(d protocol.DiskStatus) string { return d.Role + "\x00" + d.Path }, func(cx *core.Scope, disk func() protocol.DiskStatus, _ func() int) core.Node {
-				return core.Group{hostFact{TestID: "host-disk-" + disk().Role, Icon: lucide.HardDrive, Text: func() string { return locales.PhHostDisk(cx) },
-					Value: func() string {
-						return locales.NodeMemoryOf(cx, state.FormatBytes(disk().Free), state.FormatBytes(disk().Total))
-					},
-					// Only one of several needs to say which it is.
-					Detail: func() string {
-						if len(disks()) < 2 {
-							return ""
-						}
-						return disk().Path
-					}}, phone.Hairline(cx, phone.LabelEdge)}
+				// A meter grows along a row.
+				return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{diskMeter(cx, "host-disk-"+core.Untracked(cx, disk).Role, func() string {
+					if len(disks()) < 2 {
+						return locales.PhHostStorage(cx)
+					}
+					return locales.PhHostStorage(cx) + " · " + disk().Path
+				}, func() (protocol.DiskStatus, bool) { return disk(), true }, func(d protocol.DiskStatus) string {
+					return locales.PhHostFree(cx, state.FormatBytes(d.Free)) + " · " + locales.NodeMemoryOf(cx, state.FormatBytes(d.Total-min(d.Free, d.Total)), state.FormatBytes(d.Total))
+				})}}
 			}),
-		)}}
+		}}))
 	}}
+}
+
+// hostWork counts what the computer holds now: its sessions, the processes they run in and its terminals.
+func hostWork(cx *core.Scope, node func() state.Node) core.Node {
+	return core.Show{When: func() bool { return node().Status != nil }, Then: func(cx *core.Scope) core.Node {
+		stat := func(id string, label func(*core.Scope) string, count func(protocol.DaemonStatus) int) core.Node {
+			return phone.Stat{TestID: id, Label: func() string { return label(cx) }, Value: func() string {
+				if st := node().Status; st != nil {
+					return strconv.Itoa(count(*st))
+				}
+				return ""
+			}}
+		}
+		return hostBelow(phone.GlassPanel(cx, "host-work", core.View{Style: core.Style{Direction: core.Row, Gap: 12}, Children: []core.Node{
+			stat("host-sessions", locales.NavSessions, func(st protocol.DaemonStatus) int { return st.Sessions }),
+			stat("host-running", locales.PhHostRunning, func(st protocol.DaemonStatus) int { return st.RunningSessions }),
+			core.Show{When: func() bool { st := node().Status; return st != nil && st.Workers != nil }, Then: func(*core.Scope) core.Node {
+				return stat("host-workers", locales.PhHostWorkers, func(st protocol.DaemonStatus) int {
+					if st.Workers == nil {
+						return 0
+					}
+					return *st.Workers
+				})
+			}},
+			stat("host-terminals", locales.PhHostTerminals, func(st protocol.DaemonStatus) int { return st.Terminals }),
+		}}))
+	}}
+}
+
+// hostBelow keeps card apart from the one above it.
+func hostBelow(card core.Node) core.Node {
+	return core.View{Style: core.Style{Margin: core.Edges{Top: 12}}, Children: []core.Node{card}}
 }
 
 // hostFact is a row of a card that only tells something, laid out as a phone.ActionRow.
@@ -267,8 +271,6 @@ type hostFact struct {
 	TestID      string
 	Icon        phone.Icon
 	Text, Value func() string
-	// Detail is a faint line under both.
-	Detail func() string
 }
 
 // Edge is where the row's text starts.
@@ -283,19 +285,10 @@ func (f hostFact) Render(cx *core.Scope) core.Node {
 			return phone.Label(f.Value, phone.TypeBody.Merge(core.Style{FontVariant: core.FontTabularNums, FlexShrink: core.Shrink(1)}), colors.Muted, 0)
 		}})
 	}
-	body := []core.Node{core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignBaseline, Gap: 10}, Children: line}}
-	if f.Detail != nil {
-		body = append(body, core.Show{When: func() bool { return f.Detail() != "" }, Then: func(*core.Scope) core.Node {
-			t := phone.Label(f.Detail, phone.TypeMeta, colors.Faint, 1)
-			// The end of a path names what it leads to.
-			t.EllipsizeMode = core.EllipsizeHead
-			return t
-		}})
-	}
-	return core.View{TestID: f.TestID, Role: core.RoleText, LabelFunc: func() string { return phone.Spoken(f.Text(), phone.Told(f.Value), phone.Told(f.Detail)) },
+	return core.View{TestID: f.TestID, Role: core.RoleText, LabelFunc: func() string { return phone.Spoken(f.Text(), phone.Told(f.Value)) },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(8, phone.Inset)},
 		Children: []core.Node{
 			core.View{Style: core.Style{Width: core.Pt(21), FlexShrink: core.NoShrink}, Children: []core.Node{theme.IconOf(f.Icon, 21, colors.Muted)}},
-			core.View{Style: phone.Grow, Children: body},
+			core.View{Style: phone.Grow, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignBaseline, Gap: 10}, Children: line}}},
 		}}
 }

@@ -49,3 +49,25 @@ func TestReadings(t *testing.T) {
 		t.Errorf("share = %v, want half of the cores", got)
 	}
 }
+
+// A disk stands out by the space that is left on it, not by its share, so a large one that is nearly full is still fine.
+func TestDiskUse(t *testing.T) {
+	const gib = 1 << 30
+	for _, tc := range []struct {
+		free, total uint64
+		share       float64
+		want        Level
+	}{
+		{0, 0, -1, Fine},
+		{250 * gib, 1000 * gib, .75, Fine},
+		{10 * gib, 1000 * gib, .99, Fine},
+		{4 * gib, 100 * gib, .96, High},
+		{0, 100 * gib, 1, Critical},
+		{200 * gib, 100 * gib, 0, Fine},
+	} {
+		r := DiskUse(protocol.DiskStatus{Free: tc.free, Total: tc.total})
+		if got := r.Share(); got != tc.share || r.Level() != tc.want {
+			t.Errorf("%d of %d bytes free: share %v at level %d, want %v at %d", tc.free, tc.total, got, r.Level(), tc.share, tc.want)
+		}
+	}
+}

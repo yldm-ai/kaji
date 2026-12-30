@@ -9972,8 +9972,14 @@ phHostQueued:
   message: "排队中"
 phHostRunning:
   message: "运行中"
-phHostDisk:
-  message: "磁盘剩余"
+phHostStorage:
+  message: "磁盘"
+phHostFree:
+  message: "剩余 {free}"
+phHostWorkers:
+  message: "工作进程"
+phHostTerminals:
+  message: "终端"
 phHostSettings:
   message: "连接设置"
 phHostLinked:

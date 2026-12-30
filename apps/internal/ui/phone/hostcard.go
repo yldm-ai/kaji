@@ -38,7 +38,10 @@ func (c LoadCard) Render(cx *core.Scope) core.Node {
 	if label == nil {
 		label = func() string { return Spoken(c.Name(), Told(c.Status), Told(c.Detail)) }
 	}
-	name := []core.Node{Label(c.Name, TypeName.Merge(core.Style{LineHeight: 22, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Text, 1)}
+	name := []core.Node{
+		core.View{Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), CornerRadius: 5, FlexShrink: core.NoShrink, Margin: core.Edges{Right: 4}}, StyleFunc: theme.Filled(tint)},
+		Label(c.Name, TypeName.Merge(core.Style{LineHeight: 22, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Text, 1),
+	}
 	if c.Current != nil {
 		name = append(name, core.Show{When: c.Current, Then: func(*core.Scope) core.Node {
 			return core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{theme.Icon(lucide.Check, 17, colors.AccentText)}}
@@ -50,16 +53,10 @@ func (c LoadCard) Render(cx *core.Scope) core.Node {
 		}}
 	}
 	kids := []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
-		core.View{Style: core.Style{Width: core.Pt(40), Height: core.Pt(40), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}.Merge(Rounded(RadiusBox)), StyleFunc: theme.Filled(colors.Raised), Children: []core.Node{
-			theme.Icon(lucide.Monitor, 21, colors.Text),
-			// The ring in the card's color cuts the dot out of the tile.
-			core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(-4), Bottom: core.Pt(-4), Width: core.Pt(15), Height: core.Pt(15), CornerRadius: 7.5, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(colors.Surface), Children: []core.Node{
-				core.View{Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), CornerRadius: 5}, StyleFunc: theme.Filled(tint)},
-			}},
-		}},
-		core.View{Style: Grow, Children: []core.Node{
+		core.View{Style: Grow.Merge(core.Style{Gap: 2}), Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: name},
-			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap}, Children: []core.Node{words(c.Status, tint), words(c.Detail, colors.Faint)}},
+			// The words stand under the name, not under its dot.
+			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Margin: core.Edges{Left: 20}}, Children: []core.Node{words(c.Status, tint), words(c.Detail, colors.Faint)}},
 		}},
 		core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{Push(cx)}},
 	}}}
@@ -75,8 +72,8 @@ func (c LoadCard) Render(cx *core.Scope) core.Node {
 	}
 	kids = append(kids, c.Foot...)
 	return base.Button{TestID: c.TestID, LabelFunc: label, Selected: c.Current, OnPress: func(core.PressEvent) { c.OnPress() },
-		Style:     core.Style{Padding: core.All(14), Gap: 14, MinHeight: core.Pt(68)}.Merge(Rounded(RadiusCard)),
-		StyleFunc: func() core.Style { return Pressed(cx)().Merge(core.Style{Background: colors.Surface()}) },
+		Style:     core.Style{Padding: core.All(16), Gap: 14, MinHeight: core.Pt(68)}.Merge(Rounded(RadiusGlass)),
+		StyleFunc: func() core.Style { return Pressed(cx)().Merge(GlassCard(cx, colors)) },
 		Children:  kids}
 }
 

@@ -209,6 +209,18 @@ func Panel(cx *core.Scope, id string, children ...core.Node) core.Node {
 	return core.View{TestID: id, Style: core.Style{Margin: core.Symmetric(0, Inset), Padding: core.All(14)}.Merge(Rounded(RadiusCard)), StyleFunc: theme.Filled(ColorsOf(cx).Surface), Children: children}
 }
 
+// GlassPanel is Panel on GlassCard.
+func GlassPanel(cx *core.Scope, id string, children ...core.Node) core.Node {
+	colors := ColorsOf(cx)
+	return core.View{TestID: id, Style: core.Style{Margin: core.Symmetric(0, Inset), Padding: core.All(16)}.Merge(Rounded(RadiusGlass)), StyleFunc: func() core.Style { return GlassCard(cx, colors) }, Children: children}
+}
+
+// GlassRows is Card on GlassCard.
+func GlassRows(cx *core.Scope, id string, rows ...core.Node) core.Node {
+	colors := ColorsOf(cx)
+	return core.View{TestID: id, Style: core.Style{Margin: core.Symmetric(0, Inset), Overflow: core.Hidden}.Merge(Rounded(RadiusGlass)), StyleFunc: func() core.Style { return GlassCard(cx, colors) }, Children: []core.Node{Actions(cx, rows...)}}
+}
+
 // Lined is row and the hairline under it.
 func Lined(cx *core.Scope, row core.Node) core.Node { return core.Group{row, Hairline(cx, TextEdge)} }
 

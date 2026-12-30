@@ -32,7 +32,7 @@ func LoadColor(cx *core.Scope, tone LoadTone) core.Color {
 
 const (
 	meterTrack  core.Points = 6
-	chartHeight core.Points = 96
+	chartHeight core.Points = 56
 	// noReading stands where a number will.
 	noReading = "–"
 )
@@ -162,12 +162,12 @@ func suffixed(id, part string) string {
 	return id + part
 }
 
-// LoadChart is a reading with its history, as wide as the page's column: the number now, and under it a line from zero to Top whose newest point is at the right edge.
+// LoadChart is a reading with its history in one row: its name, the number now and a note at the left, and at the right a line from zero to Top whose newest point is at the edge. Charts under each other line up.
 type LoadChart struct {
 	TestID string
 	Label  func() string
 	Value  func() string
-	// Note stands faint at the right end of the number's line, or under the number when both do not fit.
+	// Note stands faint under the number.
 	Note   func() string
 	Values func() []float64
 	// Top is the reading at the chart's upper edge. A higher one is drawn there.
@@ -192,24 +192,39 @@ func (c LoadChart) Render(cx *core.Scope) core.Node {
 		}
 		return c.Value()
 	}
-	number := Label(value, core.Style{FontSize: 28, LineHeight: 34, FontWeight: ui.Semibold, FontVariant: core.FontTabularNums, FlexShrink: core.NoShrink}, func() core.Color {
+	number := Label(value, core.Style{FontSize: 24, LineHeight: 30, FontWeight: ui.Semibold, FontVariant: core.FontTabularNums}, func() core.Color {
 		if empty() {
 			return colors.Faint()
 		}
 		return colors.Text()
 	}, 1)
-	head := []core.Node{number}
+	words := []core.Node{loadLabel(cx, loadName(cx, c.Label), tone), number}
 	if c.Note != nil {
-		head = append(head, Label(c.Note, TypeMeta.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), TextAlign: core.TextAlignEnd}), colors.Faint, 0))
+		words = append(words, Label(c.Note, core.Style{FontSize: 12, LineHeight: 16, FontVariant: core.FontTabularNums}, colors.Faint, 2))
 	}
-	return core.View{TestID: c.TestID, Role: core.RoleImage, LabelFunc: func() string { return Spoken(c.Label(), value(), Told(c.Note)) }, Children: []core.Node{
-		loadLabel(cx, loadName(cx, c.Label), tone),
-		core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignBaseline, Gap: 10, RowGap: 0}, Children: head},
-		core.Canvas{ElementsHidden: true, Style: core.Style{Width: core.Pct(100), Height: core.Pt(chartHeight), Margin: core.Edges{Top: 8}}, Draw: func(d *core.Drawing, size core.Size) {
+	return core.View{TestID: c.TestID, Role: core.RoleImage, LabelFunc: func() string { return Spoken(c.Label(), value(), Told(c.Note)) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 16}, Children: []core.Node{
+		core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: words},
+		core.Canvas{ElementsHidden: true, Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Height: core.Pt(chartHeight)}, Draw: func(d *core.Drawing, size core.Size) {
 			var ptsBuf [64]core.Point
 			drawLoad(d, size, appendLoadPoints(ptsBuf[:0], c.Values(), c.Top(), c.Capacity, size), LoadColor(cx, tone()), colors.Surface3())
 		}},
 	}}
+}
+
+// Stat is a count over its name. Several share a row, each as wide as the others.
+type Stat struct {
+	TestID string
+	Label  func() string
+	Value  func() string
+}
+
+func (s Stat) Render(cx *core.Scope) core.Node {
+	colors := ColorsOf(cx)
+	number := Label(s.Value, core.Style{FontSize: 24, LineHeight: 30, FontWeight: ui.Semibold, FontVariant: core.FontTabularNums}, colors.Text, 1)
+	name := loadName(cx, s.Label)
+	fitted(&number)
+	fitted(&name)
+	return core.View{TestID: s.TestID, Role: core.RoleText, LabelFunc: func() string { return Spoken(s.Label(), s.Value()) }, Style: Grow, Children: []core.Node{number, name}}
 }
 
 // chartDot is the radius of the newest reading's dot, which the chart keeps free at its sides and top.
