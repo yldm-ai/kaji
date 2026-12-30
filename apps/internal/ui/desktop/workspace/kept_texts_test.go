@@ -83,15 +83,24 @@ func TestReviewNoteStaysUntilTheHostHasIt(t *testing.T) {
 	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgReviewNoteUpsertReq) == 2 })
 	host.release(protocol.MsgReviewNoteUpsertReq, 1, protocol.ReviewNotesUpdate{WorkspaceID: "w"})
 	s.WaitForGone("id:diff-comment-input", 3*time.Second)
-	var sent [2]protocol.ReviewNoteUpsertRequest
+	checkReviewSaves(t, host, file.Path, file.Path)
+}
+
+func checkReviewSaves(t *testing.T, host *recordingHost, original, destination string) {
+	t.Helper()
 	host.mu.Lock()
-	for i, raw := range host.calls[protocol.MsgReviewNoteUpsertReq] {
-		if err := json.Unmarshal(raw, &sent[i]); err != nil {
-			t.Error(err)
+	defer host.mu.Unlock()
+	calls := host.calls[protocol.MsgReviewNoteUpsertReq]
+	var sent [2]protocol.ReviewNoteUpsertRequest
+	if len(calls) != len(sent) {
+		t.Fatalf("got %d saves, want two", len(calls))
+	}
+	for i, raw := range calls {
+		if err := json.Unmarshal(raw, &sent[i]); err != nil || len(sent[i].Notes) != 1 {
+			t.Fatalf("invalid save %d: %s (%v)", i, raw, err)
 		}
 	}
-	host.mu.Unlock()
-	if a, b := sent[0].Notes[0], sent[1].Notes[0]; a.ID == "" || a.ID != b.ID || b.Body != "Say why" {
+	if a, b := sent[0].Notes[0], sent[1].Notes[0]; a.ID == "" || a.ID != b.ID || a.File != original || b.File != destination || b.Body != "Say why" {
 		t.Errorf("the host was asked to save %+v and then %+v", a, b)
 	}
 }
@@ -224,4 +233,41 @@ func TestSuggestedPullRequestTextKeepsWhatWasTyped(t *testing.T) {
 	if got := s.Find("id:git-pr-title").Text; got != "Fix the login" {
 		t.Errorf("the title typed meanwhile became %q", got)
 	}
+}
+
+func TestReviewNoteMovesWhileSaving(t *testing.T) {
+	var away *core.Signal[bool]
+	file := protocol.CheckoutDiffFile{Path: "main.go", Status: "modified", OldContent: "one\ntwo\n", NewContent: "one\nTWO\n"}
+	other := file
+	other.Path = "other.go"
+	s, host := startLive(t, leavable(state.PaneDiff, &away), func(h *recordingHost) {
+		h.answer(protocol.MsgCheckoutDiffSubscribeReq, protocol.CheckoutDiffSubscribeResponse{SubscriptionID: "live", Diff: protocol.CheckoutDiffResponse{Files: []protocol.CheckoutDiffFile{file, other}}})
+		h.hold(protocol.MsgReviewNoteUpsertReq)
+	})
+	s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{Cwd: "/work", IsGitRepo: true, Branch: "fix", Dirty: true})
+	s.WaitUntil(3*time.Second, func() bool { return len(s.state.DiffFiles.GetUntracked()) == 2 })
+	s.Settle()
+	s.Key("c")
+	s.WaitFor("id:diff-comment-input", 3*time.Second)
+	s.Type("id:diff-comment-input", "Say why")
+	s.Press("id:diff-comment-save")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgReviewNoteUpsertReq) == 1 })
+	s.Post(func() { s.state.SelectedDiffPath.Set(other.Path) })
+	s.Settle()
+	s.Press("id:btn-diff-add-comment")
+	s.Settle()
+	if d, _ := s.state.ReviewNotes.Draft(); !d.Saving {
+		t.Error("moving the draft released the first save")
+	}
+	host.release(protocol.MsgReviewNoteUpsertReq, 0, protocol.ReviewNotesUpdate{WorkspaceID: "w"})
+	s.WaitUntil(3*time.Second, func() bool { d, _ := s.state.ReviewNotes.Draft(); return !d.Saving })
+	d, ok := s.state.ReviewNotes.Draft()
+	if !ok || d.Note.File != "other.go" || d.Note.Body != "Say why" {
+		t.Fatalf("reply for the original location cleared the new one: %+v", d)
+	}
+	s.Press("id:diff-comment-save")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgReviewNoteUpsertReq) == 2 })
+	host.release(protocol.MsgReviewNoteUpsertReq, 1, protocol.ReviewNotesUpdate{WorkspaceID: "w"})
+	s.WaitForGone("id:diff-comment-input", 3*time.Second)
+	checkReviewSaves(t, host, file.Path, other.Path)
 }

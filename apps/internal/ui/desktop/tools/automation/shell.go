@@ -78,6 +78,7 @@ func editor(cx *core.Scope, a *state.AppState, host string) core.Node {
 	saving := core.NewSignal(cx, false)
 	storage := core.NewPersisted(cx, "kaji.automation.draft."+host, workflowDraft{}, core.PersistOptions{})
 	initial := storage.GetUntracked()
+	hasDraft := len(initial.Steps) != 0
 	if len(initial.Steps) == 0 {
 		initial = workflowDraft{Workspace: a.SelectedWorkspaceID.GetUntracked(), Steps: []step{{Key: 1}}}
 	}
@@ -125,13 +126,20 @@ func editor(cx *core.Scope, a *state.AppState, host string) core.Node {
 	cx.Cleanup(flush)
 	cx.Effect(func() {
 		draft := workflowDraft{Workspace: wsID.Get(), Name: name.Get(), Steps: nodes.Get()}
-		if draft.Name == initial.Name && draft.Workspace == initial.Workspace && slices.Equal(draft.Steps, initial.Steps) {
+		changed := draft.Name != initial.Name || draft.Workspace != initial.Workspace || !slices.Equal(draft.Steps, initial.Steps)
+		// Pin the sole destination once editing begins, even if the host sends its workspace list late.
+		if draft.Workspace == "" && (changed || hasDraft) {
+			if id := current().ID; id != "" {
+				draft.Workspace = id
+				changed = true
+				wsID.Set(id)
+			}
+		}
+		if !changed {
 			return
 		}
+		hasDraft = true
 		initial = draft
-		if draft.Workspace == "" {
-			draft.Workspace = current().ID
-		}
 		pending = draft
 		if timer == nil {
 			timer = time.AfterFunc(300*time.Millisecond, func() { cx.Post(flush) })
@@ -170,6 +178,7 @@ func editor(cx *core.Scope, a *state.AppState, host string) core.Node {
 			timer = nil
 		}
 		next++
+		hasDraft = false
 		initial = workflowDraft{Workspace: wsID.GetUntracked(), Steps: []step{{Key: next}}}
 		if err := storage.Set(workflowDraft{}); err != nil {
 			a.NotifyError(err.Error())

@@ -16,14 +16,15 @@ type reviewDraft struct {
 	sending *core.Signal[bool]
 }
 
-// Board keeps the chosen view and unsent review feedback across visits within one Muse window.
+// Board keeps the chosen view and unsent edits across visits within one Muse window.
 type Board struct {
 	reviews    map[reviewKey]reviewDraft
+	plans      *core.Signal[map[reviewKey]*publicationDraft]
 	publishing *core.Signal[bool]
 }
 
 func NewBoard(cx *core.Scope) *Board {
-	return &Board{reviews: make(map[reviewKey]reviewDraft), publishing: core.NewSignal(cx, false)}
+	return &Board{plans: core.NewSignalFunc(cx, make(map[reviewKey]*publicationDraft), nil), reviews: make(map[reviewKey]reviewDraft), publishing: core.NewSignal(cx, false)}
 }
 
 type flow struct {

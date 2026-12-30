@@ -3,6 +3,7 @@
 package main
 
 import (
+	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
 	"github.com/yldm-ai/kaji/apps/ops/internal/shell"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -80,5 +81,40 @@ func runApproval(t *testing.T, a *focused.Team, prompt, expected string) {
 	a.WaitFor("id:automation-name", wait)
 	if a.Find("id:automation-name").Text != "" || a.Exists("id:step-2-text") {
 		t.Fatal("saved workflow was restored as an unsent draft")
+	}
+}
+
+func TestAutomationKeepsChosenWorkspace(t *testing.T) {
+	a := focused.Start(t, shell.Client, "automation", false)
+	const wait = 15 * time.Second
+	a.WaitFor("id:automation-name", wait)
+	a.Type("id:automation-name", "Release workflow")
+	a.Type("id:step-1-text", "Summarize changes")
+	a.WaitUntil(wait, func() bool { return a.Enabled("id:automation-save") })
+	repo := t.TempDir()
+	fixture.RunGitT(t, repo, "init", "-b", "main")
+	fixture.RunGitT(t, repo, "commit", "--allow-empty", "-m", "Initial")
+	project, err := a.Client.CreateProject(t.Context(), protocol.CreateProjectRequest{Name: "Reports", Path: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = a.Client.CreateWorkspace(t.Context(), protocol.CreateWorkspaceRequest{ProjectID: project.ID, Cwd: repo, Title: "Second checkout"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Press("id:automation-workspace")
+	a.WaitFor("text:/Second checkout/", wait)
+	a.Key("escape")
+	a.WaitForGone("text:/Second checkout/", wait)
+	a.Settle()
+	a.Screenshot("automation/target")
+	if !a.Enabled("id:automation-save") {
+		t.Fatal("adding another workspace unbound the draft from the first")
+	}
+	a.Press("id:automation-save")
+	a.WaitFor("id:automations-surface", wait)
+	list, err := a.Client.ListWorkflows(t.Context())
+	if err != nil || len(list) != 1 || len(list[0].Steps) != 1 || list[0].Steps[0].WorkspaceID != a.Workspace.ID {
+		t.Fatalf("workflow changed its destination: %+v, %v", list, err)
 	}
 }

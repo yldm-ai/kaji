@@ -6834,6 +6834,7 @@ const (
 	textPubCopy
 	textPubNew
 	textPubEdit
+	textPubConflict
 	textPubLocal
 	textOpsActivity
 	textTaskBoardTitle
@@ -11750,6 +11751,7 @@ var keyOfText = [numTexts]string{
 	"pubCopy",
 	"pubNew",
 	"pubEdit",
+	"pubConflict",
 	"pubLocal",
 	"opsActivity",
 	"taskBoardTitle",
@@ -16664,6 +16666,7 @@ Search tasks or channels
 Copy publication link
 Plan publication
 Edit publication
+This plan changed elsewhere. Reloading discards your draft.
 Record only · no automatic posting
 Active tasks
 Task board
@@ -21578,6 +21581,7 @@ Cloudflare リソースを読み込み中…
 公開先リンクをコピー
 公開を計画
 公開記録を編集
+別の画面で予定が変更されました。再読み込みすると下書きが破棄されます。
 記録のみ · 自動投稿なし
 実行中のタスク
 タスクボード
@@ -26492,6 +26496,7 @@ Pull Request
 复制已发布链接
 安排发布
 编辑发布记录
+这条排期已在别处修改。重新加载会丢弃当前草稿。
 仅记录排期，不会自动发布
 进行中的任务
 任务看板
@@ -112030,6 +112035,13 @@ func PubEdit(cx *core.Scope) string { return textFor(cx, textPubEdit) }
 
 // PubEdit is the package's PubEdit in the language of msgs.
 func (msgs Messages) PubEdit() string { return msgs.text(textPubEdit) }
+
+// PubConflict says "This plan changed elsewhere. Reloading discards your draft."
+// in the language the app shows under cx.
+func PubConflict(cx *core.Scope) string { return textFor(cx, textPubConflict) }
+
+// PubConflict is the package's PubConflict in the language of msgs.
+func (msgs Messages) PubConflict() string { return msgs.text(textPubConflict) }
 
 // PubLocal says "Record only · no automatic posting"
 // in the language the app shows under cx.

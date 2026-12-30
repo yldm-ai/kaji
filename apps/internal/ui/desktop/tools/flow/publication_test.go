@@ -44,3 +44,35 @@ func TestPublicationCSV(t *testing.T) {
 		t.Fatalf("unexpected CSV: %q", records)
 	}
 }
+
+func TestPublicationMerge(t *testing.T) {
+	base := protocol.BoardPublication{Channel: "Weekly", LiveURL: "https://example.org/a", Views: "15"}
+	mine, theirs := base, base
+	mine.Notes = "Keep the chart"
+	theirs.Views = "21"
+	got, ok := mergePublication(&base, &mine, &theirs)
+	if !ok || got.Views != "21" || got.Notes != mine.Notes || mine.Views != "15" || theirs.Notes != "" {
+		t.Fatalf("lost independent changes: %+v", got)
+	}
+	theirs.Notes = "Remove the chart"
+	if _, ok := mergePublication(&base, &mine, &theirs); ok {
+		t.Fatal("overwrote a competing edit")
+	}
+	mine.Notes = theirs.Notes
+	if _, ok := mergePublication(&base, &mine, &theirs); !ok {
+		t.Fatal("identical edits conflicted")
+	}
+	mine.LiveURL = "https://example.org/b"
+	if _, ok := mergePublication(&base, &mine, &theirs); ok {
+		t.Fatal("attributed measurements to a different publication")
+	}
+	if _, ok := mergePublication(&base, nil, &theirs); ok {
+		t.Fatal("deleted an updated plan")
+	}
+	if _, ok := mergePublication(&base, &mine, nil); ok {
+		t.Fatal("restored a deleted plan")
+	}
+	if _, ok := mergePublication(nil, &mine, &theirs); ok {
+		t.Fatal("replaced a newly created plan")
+	}
+}

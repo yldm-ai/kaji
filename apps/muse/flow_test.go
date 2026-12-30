@@ -448,3 +448,128 @@ func TestMusePublicationReport(t *testing.T) {
 	a.WaitFor("text:May campaign", wait)
 	a.WaitFor(late, wait)
 }
+
+func TestMusePublicationDraft(t *testing.T) {
+	a := focused.Start(t, shell.Client, "flow", false)
+	const wait = 15 * time.Second
+	boards, err := a.Client.ListBoards(t.Context(), a.Workspace.ProjectID)
+	if err != nil || len(boards) == 0 {
+		t.Fatalf("boards: %v", err)
+	}
+	add := func(title string) protocol.BoardCard {
+		t.Helper()
+		card, err := a.Client.UpsertBoardCard(t.Context(), protocol.BoardCard{BoardID: boards[0].ID, Title: title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return card
+	}
+	first, second := add("May newsletter"), add("June newsletter")
+	a.WaitFor("id:flow-card-"+second.ID, wait)
+	a.Press("id:publishing")
+	open := func(card protocol.BoardCard) {
+		a.WaitFor("id:publication-"+card.ID, wait)
+		a.Press("id:publication-" + card.ID)
+		a.WaitFor("id:pub-channel", wait)
+	}
+	open(first)
+	a.Type("id:pub-channel", "Newsletter")
+	a.Type("id:pub-time", "2031-05-")
+	a.Type("id:pub-notes", "Check the launch date")
+	a.Key("escape")
+	a.WaitForGone("id:pub-dialog", wait)
+	a.Settle()
+	a.Screenshot("publishing/plans")
+	a.WaitFor("id:publication-"+first.ID+" >> text:Draft", wait)
+	open(second)
+	if a.Find("id:pub-notes").Text != "" {
+		t.Fatal("a draft reached another card")
+	}
+	a.Press("id:pub-cancel")
+	a.WaitForGone("id:pub-dialog", wait)
+	focused.Open(a.App, "inbox")
+	focused.Open(a.App, "flow")
+	open(first)
+	a.Settle()
+	a.Screenshot("publishing/recovered")
+	if a.Find("id:pub-channel").Text != "Newsletter" || a.Find("id:pub-time").Text != "2031-05-" || a.Find("id:pub-notes").Text != "Check the launch date" {
+		t.Fatal("closing the editor lost an unfinished publication")
+	}
+	a.Press("id:pub-cancel")
+	a.WaitForGone("id:pub-dialog", wait)
+	a.WaitForGone("id:publication-"+first.ID+" >> text:Draft", wait)
+	open(first)
+	if a.Find("id:pub-channel").Text != "" || a.Find("id:pub-notes").Text != "" {
+		t.Fatal("explicitly discarded draft was restored")
+	}
+}
+
+func TestMuseConcurrentPublication(t *testing.T) {
+	a := focused.Start(t, shell.Client, "flow", false)
+	const wait = 15 * time.Second
+	ctx := t.Context()
+	boards, err := a.Client.ListBoards(ctx, a.Workspace.ProjectID)
+	if err != nil || len(boards) == 0 {
+		t.Fatalf("boards: %v", err)
+	}
+	card, err := a.Client.UpsertBoardCard(ctx, protocol.BoardCard{BoardID: boards[0].ID, Title: "May newsletter"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := "id:publication-" + card.ID
+	edit := func(channel, notes string) {
+		t.Helper()
+		card, err = a.Client.EditPublication(ctx, card, &protocol.BoardPublication{Channel: channel, Notes: notes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.WaitFor(row+" >> text:"+channel, wait)
+	}
+	open := func() {
+		t.Helper()
+		a.Press(row)
+		a.WaitFor("id:pub-notes", wait)
+	}
+	leave := func() {
+		a.Key("escape")
+		a.WaitForGone("id:pub-dialog", wait)
+	}
+	a.WaitFor("id:flow-card-"+card.ID, wait)
+	a.Press("id:publishing")
+	edit("Weekly", "")
+	open()
+	a.Type("id:pub-notes", "Recheck links")
+	leave()
+	edit("Monthly", "")
+	open()
+	a.Press("id:pub-save")
+	a.WaitForGone("id:pub-dialog", wait)
+	list, err := a.Client.ListBoardCards(ctx, boards[0].ID)
+	if err != nil || len(list.Cards) != 1 {
+		t.Fatalf("cards: %v", err)
+	}
+	card = list.Cards[0]
+	if p := card.Publication; p == nil || p.Channel != "Monthly" || p.Notes != "Recheck links" {
+		t.Fatalf("lost independent edit: %+v", p)
+	}
+	open()
+	a.Clear("id:pub-notes")
+	a.Type("id:pub-notes", "Plan next issue")
+	leave()
+	edit("Digest", "Approved for publication")
+	open()
+	a.Press("id:pub-save")
+	a.WaitFor("id:pub-cancel >> text:Reload", wait)
+	if a.Enabled("id:pub-save") || a.Find("id:pub-notes").Text != "Plan next issue" {
+		t.Fatal("the conflict did not protect the draft")
+	}
+	a.Settle()
+	a.Screenshot("publishing/conflict")
+	a.Press("id:pub-cancel")
+	a.WaitUntil(wait, func() bool {
+		return a.Exists("id:pub-notes") && a.Find("id:pub-notes").Text == "Approved for publication"
+	})
+	if a.Find("id:pub-channel").Text != "Digest" {
+		t.Fatal("reload lost the latest channel")
+	}
+}
