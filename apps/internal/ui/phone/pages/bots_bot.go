@@ -31,7 +31,11 @@ func botPhonePage(cx *core.Scope, app *state.AppState, bot func() protocol.Bot, 
 	soul, memory := screens.BotMemoryDrafts(cx, func() *protocol.BotMemorySnapshot { return app.Bots.MemoryOf(bot().ID) })
 	return core.View{Style: phone.Fill, Children: []core.Node{
 		botPhoneTabs(cx, app, bot),
+		tab(state.BotTabMessages, func(cx *core.Scope) core.Node { return botPhoneHome(cx, app, bot, confirms) }),
+		// Home is retained for older callers that selected the former tab value;
+		// the visible tab strip uses Messages and Activity.
 		tab(state.BotTabHome, func(cx *core.Scope) core.Node { return botPhoneHome(cx, app, bot, confirms) }),
+		tab(state.BotTabActivity, func(cx *core.Scope) core.Node { return botPhoneActivity(cx, app, bot) }),
 		tab(state.BotTabItems, func(cx *core.Scope) core.Node { return botPhoneItems(cx, app) }),
 		tab(state.BotTabMemory, func(cx *core.Scope) core.Node { return botPhoneMemory(cx, app, bot, soul, memory) }),
 		tab(state.BotTabAccess, func(cx *core.Scope) core.Node { return botPhoneAccess(cx, app) }),
@@ -46,7 +50,11 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 		if confirms.NewChat.Get() {
 			return nil
 		}
-		return screens.LastOf(botLines(screens.BotRows(app, selected())), screens.BotMessagesShown)
+		rows := screens.BotMessageRows(app, selected())
+		if app.Bots.ActiveTab.Get() == state.BotTabHome {
+			rows = screens.BotRows(app, selected())
+		}
+		return screens.LastOf(botLines(rows), screens.BotMessagesShown)
 	}, nil)
 	session := func() *protocol.SessionSnapshot { return app.Bots.BotHomeSession(selected()) }
 	request := sessionRequest(cx, app, func() []state.ControlRequest {
@@ -134,6 +142,46 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 		botItemSheetOf(cx, app, sheet, app.Bots.Items.Get, "bot-item-"),
 		phone.Foot(cx, &follow.end, func(cx *core.Scope) core.Node { follow.covered(cx); return follow.list(list) }, phone.Composer{TestID: "bot-chat-input", SendID: "bot-chat-send-btn", Value: draft.Get, OnChange: draft.Set, OnSend: send, Placeholder: func() string { return locales.PhoneMessage(cx, selected().Name) }, SendLabel: func() string { return locales.BotsSendChat(cx) }, Disabled: func() bool { return !phone.Online(app) }}),
 	}
+}
+
+// botPhoneActivity is the bot's tool activity, kept in its own tab so the
+// conversation remains a readable stream of messages.
+func botPhoneActivity(cx *core.Scope, app *state.AppState, selected func() protocol.Bot) core.Node {
+	rows := core.NewMemoFunc(cx, func() []botLine {
+		return screens.LastOf(botLines(screens.BotActivityRows(app, selected())), screens.BotMessagesShown)
+	}, nil)
+	workers := core.NewMemoFunc(cx, func() []protocol.SessionSnapshot {
+		b := selected()
+		if b.ID == "" {
+			return nil
+		}
+		return app.Bots.BotWorkers(b.ID)
+	}, nil)
+	return phone.Column("bot-activity-tab",
+		core.Show{When: func() bool { return len(workers.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+			return core.View{TestID: "bot-activity-workers", Children: []core.Node{
+				phone.SectionHeader(cx, func() string { return locales.BotsActiveWorkers(cx) }, func() string { return strconv.Itoa(len(workers.Get())) }),
+				core.View{Children: []core.Node{core.EachFunc(workers.Get, func(a protocol.SessionSnapshot) string { return a.ID }, screens.EqualSessionSnapshot, func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
+					return phone.Lined(cx, phone.Row{
+						TestID:  "bot-activity-worker-" + item().ID,
+						Title:   func() string { return item().Title },
+						Detail:  func() string { return screens.BotSessionStatusLabel(cx, item().Status) },
+						OnPress: func() { app.OpenSession(item().ID) },
+					})
+				})}},
+			}}
+		}},
+		core.Show{When: func() bool { return len(rows.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+			return core.View{TestID: "bot-activity-feed", Style: core.Style{Gap: 14, Padding: core.Edges{Top: 14, Right: phone.Inset, Bottom: 4, Left: phone.Inset}}, Children: []core.Node{
+				core.EachFunc(rows.Get, botLine.key, equalBotLine, func(cx *core.Scope, item func() botLine, _ func() int) core.Node {
+					return threadui.WorkLine(cx, "bot-activity-work", func() []protocol.TimelineRow { return item().Work })
+				}),
+			}}
+		}},
+		core.Show{When: func() bool { return len(rows.Get()) == 0 && len(workers.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
+			return phone.Empty(cx, "bot-activity-empty", lucide.Activity, func() string { return selected().Name }, func() string { return locales.BotsActivityEmpty(cx) })
+		}},
+	)
 }
 
 // botFollow keeps a conversation at its newest message, as a chat does, until the reader scrolls up in it.

@@ -426,12 +426,12 @@ func PhoneUsageOfEveryComputer(t *testing.T) {
 	})
 	shows := func(text string) {
 		t.Helper()
-		app.WaitFor("id:usage-history-totals >> text:"+text, 20*time.Second)
+		app.WaitFor(`id:usage-history-totals >> text:"`+text+`"`, 20*time.Second)
 	}
 	app.Post(func() { st.UsageOpen.Set(true) })
 	app.WaitFor("id:usage-host-all", 10*time.Second)
 	app.WaitFor("id:usage-card-demo", 20*time.Second)
-	app.WaitFor("id:usage-totals >> text:3", 20*time.Second)
+	app.WaitFor(`id:usage-totals >> text:"3"`, 20*time.Second)
 	app.WaitFor("id:usage-card-claude >> text:Not signed in on any computer", 20*time.Second)
 	app.Settle()
 	app.Screenshot("fleet-usage/quotas")

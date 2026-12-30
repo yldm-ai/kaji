@@ -201,12 +201,16 @@ func TestBotPageLooksLikeAConversation(t *testing.T) {
 		r.WaitFor("id:bot-chat-input", 5*time.Second)
 		r.s.TimelineSignal("session-a").Set(rows)
 		r.Settle()
-		if n := len(r.Query("id:bot-home-work")); n != 1 {
-			t.Fatalf("%s: %d rows of work, want one", tag, n)
+		if r.Exists("id:bot-home-work") {
+			t.Fatalf("%s: the Messages tab still shows activity", tag)
 		}
-		if tag == "en" && !r.Exists("id:bot-home-work >> text:Changed 1 file, searched once") {
-			t.Fatal("the row does not say what was done")
+		r.Post(func() { r.s.Bots.ActiveTab.Set(state.BotTabActivity) })
+		r.WaitFor("id:bot-activity-feed", 5*time.Second)
+		if tag == "en" && !r.Exists("id:bot-activity-work >> text:Changed 1 file, searched once") {
+			t.Fatal("the Activity tab does not say what was done")
 		}
+		r.Post(func() { r.s.Bots.ActiveTab.Set(state.BotTabMessages) })
+		r.WaitFor("id:bot-chat-input", 5*time.Second)
 		box := r.Find("id:bot-chat-input-box")
 		rest := box.WindowFrame()
 		if rest.Size.Height != 46 || box.Style.CornerRadius != 23 {

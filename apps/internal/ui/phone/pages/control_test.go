@@ -416,7 +416,7 @@ func TestControlQuietAndBusy(t *testing.T) {
 	r.wantOrder("before anything is typed", r.order()...)
 }
 
-// Each row says which status it has, on which host it is and which session it shows, and the archive comes after what goes on.
+// Each row keeps its host, time and session ID while omitting redundant status words (such as Running and generic Working), and still announces its status for assistive technology.
 func TestControlRowsSayTheirStatus(t *testing.T) {
 	put := func(a *protocol.SessionSnapshot) { a.Archived = true }
 	sessions := []protocol.SessionSnapshot{
@@ -434,14 +434,32 @@ func TestControlRowsSayTheirStatus(t *testing.T) {
 	r.Press("id:control-chips-all")
 	r.Settle()
 	r.wantCounts("at first", map[string]string{"all": "40", "running": "2", "waiting": "1", "done": "1", "failed": "1", "archived": "35"})
-	for row, want := range map[string][]string{
-		"workspace:a": {"Done", "Studio", "session-a"}, "workspace:b": {"Running", "Studio", "session-b"}, "workspace:c": {"Failed", "Studio", "session-c"},
-		"workspace:d": {"Needs input", "Studio", "session-d"}, "workspace:mini:m": {"Running", "Mini", "session-m"}, "archived:session-old-00": {"Archived", "Studio", "session-old-00"},
+	for row, check := range map[string]struct {
+		spoken []string
+		shown  []string
+		hidden []string
+	}{
+		"workspace:a":             {spoken: []string{"Done", "Studio", "session-a"}, shown: []string{"Studio", "session-a"}, hidden: []string{"Done"}},
+		"workspace:b":             {spoken: []string{"Running", "Studio", "session-b"}, shown: []string{"Studio", "session-b"}, hidden: []string{"Running", "Working"}},
+		"workspace:c":             {spoken: []string{"Failed", "Studio", "session-c"}, shown: []string{"Studio", "session-c"}, hidden: []string{"Failed"}},
+		"workspace:d":             {spoken: []string{"Needs input", "Studio", "session-d"}, shown: []string{"Needs input", "Studio", "session-d"}},
+		"workspace:mini:m":        {spoken: []string{"Running", "Mini", "session-m"}, shown: []string{"Mini", "session-m"}, hidden: []string{"Running", "Working"}},
+		"archived:session-old-00": {spoken: []string{"Archived", "Studio", "session-old-00"}, shown: []string{"Archived", "Studio", "session-old-00"}},
 	} {
 		label := r.Find("id:control-row-" + row).Props.Label
-		for _, w := range want {
-			if !strings.Contains(label, w) || !r.Exists("id:control-status-"+row+" >> text:"+w) {
-				t.Errorf("row %s reads %q and does not show %q", row, label, w)
+		for _, w := range check.spoken {
+			if !strings.Contains(label, w) {
+				t.Errorf("row %s reads %q, want %q", row, label, w)
+			}
+		}
+		for _, w := range check.shown {
+			if !r.Exists("id:control-status-" + row + " >> text:" + w) {
+				t.Errorf("row %s does not show %q in its status line", row, w)
+			}
+		}
+		for _, w := range check.hidden {
+			if r.Exists("id:control-row-" + row + " >> text:" + w) {
+				t.Errorf("row %s unexpectedly shows redundant %q", row, w)
 			}
 		}
 	}
@@ -451,6 +469,9 @@ func TestControlRowsSayTheirStatus(t *testing.T) {
 	r.Press("id:control-chips-archived")
 	r.Settle()
 	r.wantOrder("under Archived no other")
+	if r.Exists("id:control-status-archived:session-old-00 >> text:Archived") {
+		t.Fatal("archived filter repeats Archived on every row")
+	}
 	r.Press("id:control-archive-more")
 	r.Settle()
 	if r.Exists("id:control-archive-more") {
@@ -458,6 +479,51 @@ func TestControlRowsSayTheirStatus(t *testing.T) {
 	}
 	r.Press("id:control-row-archived:session-old-01")
 	r.wantOpened("an archived session", "old-01")
+}
+
+// Running rows in Activity keep their host, time and specific tool activity without repeating Running or generic Working; deck cards omit Needs input.
+func TestActivityOmitsRedundantRunningAndWorkingLabels(t *testing.T) {
+	now := time.Now()
+	ask := controlTalk("ask", 5, controlAsks("go test ./..."))
+	idleWork := controlTalk("work", 10, controlWorks)
+	idleWork.UpdatedAt = now.Add(-10 * time.Minute)
+	toolWork := controlTalk("tool", 15, controlWorks)
+	toolWork.UpdatedAt = now.Add(-15 * time.Minute)
+	r := startControl(t, []protocol.SessionSnapshot{ask, idleWork, toolWork})
+	r.set(func() {
+		r.s.Hosts.Set([]state.HostEntry{{ID: r.s.ActiveHostID.Get(), Name: "Studio"}})
+		r.s.TimelineSignal("session-tool").Set([]protocol.TimelineRow{{
+			Item: protocol.TimelineItem{Type: protocol.TimelineToolCall, Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "go test ./..."}},
+		}})
+	})
+	deckKey := r.s.Control.Deck.Get()[0].Key
+	if r.Exists("id:control-status-" + deckKey + " >> text:Needs input") {
+		t.Fatal("deck card repeats Needs input")
+	}
+	if !r.Exists("id:control-status-" + deckKey + " >> text:Studio") {
+		t.Fatal("deck card lost its host")
+	}
+	for _, id := range []string{"workspace:work", "workspace:tool"} {
+		if r.Exists("id:control-status-" + id + " >> text:Running") {
+			t.Errorf("%s repeats Running in status line", id)
+		}
+		if r.Exists("id:control-row-" + id + " >> text:Working") {
+			t.Errorf("%s shows redundant Working", id)
+		}
+		if !r.Exists("id:control-status-" + id + " >> text:Studio") {
+			t.Errorf("%s lost its host", id)
+		}
+	}
+	if r.Exists("id:control-row-workspace:work >> text:Running") {
+		t.Error("workspace:work repeats Running")
+	}
+	wantTime := fmt.Sprintf("%d:%02d", idleWork.UpdatedAt.Local().Hour(), idleWork.UpdatedAt.Local().Minute())
+	if !r.Exists("id:control-row-workspace:work >> text:" + wantTime) {
+		t.Errorf("running row lost its time %q", wantTime)
+	}
+	if !r.Exists("id:control-row-workspace:tool >> text:Running go test ./...") {
+		t.Error("running row lost its specific tool activity")
+	}
 }
 
 func TestControlWhileTheHostIsAway(t *testing.T) {

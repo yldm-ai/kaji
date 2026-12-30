@@ -2,8 +2,8 @@ package orders
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -41,7 +41,7 @@ type WorkTo struct {
 func WorkAgent(provider string) WorkTo { return WorkTo{Key: "session-" + provider, Provider: provider} }
 
 func workRoom(room string, level int) WorkTo {
-	return WorkTo{Key: fmt.Sprintf("room-%d-%s", level+1, room), Room: room, Level: level}
+	return WorkTo{Key: "room-" + strconv.Itoa(level+1) + "-" + room, Room: room, Level: level}
 }
 
 // order reports whether the work becomes a mission of the company.
@@ -184,26 +184,72 @@ func (w *WorkCompose) Begin(cx *core.Scope, target navigation.ComposeTarget) {
 
 // line puts who is not in the line yet after those who are, so that nobody moves under a finger: the chosen one in front, the recent ones, the people with the least busy first, the providers, and everyone last.
 func (w *WorkCompose) Line() {
-	keys := slices.DeleteFunc(slices.Clone(w.Lined.Get()), func(key string) bool { return key == WorkAll })
-	if key := w.To.Get().Key; key != "" && key != WorkAll && !slices.Contains(keys, key) {
-		keys = append([]string{key}, keys...)
+	lined := w.Lined.Get()
+	recents := w.Recents.Get()
+	recentRank := make(map[string]int, len(recents))
+	for i, k := range recents {
+		if _, exists := recentRank[k]; !exists {
+			recentRank[k] = i
+		}
 	}
-	recent := func(t WorkTo) int {
-		if i := slices.Index(w.Recents.Get(), t.Key); i >= 0 {
+	rankOf := func(k string) int {
+		if i, ok := recentRank[k]; ok {
 			return i
 		}
 		return workRecents
 	}
 	// A department shows once it was written to.
-	rooms := slices.DeleteFunc(append(w.departments(), WorkTo{Key: workAuto}), func(t WorkTo) bool { return recent(t) == workRecents })
-	people, sessions := w.People(), w.Sessions()
-	known := slices.Concat(rooms, people, sessions)
-	if w.BotsLead() {
-		known = slices.Concat(sessions, rooms, people)
+	depts := w.departments()
+	var rooms []WorkTo
+	for _, d := range depts {
+		if _, ok := recentRank[d.Key]; ok {
+			rooms = append(rooms, d)
+		}
 	}
-	slices.SortStableFunc(known, func(a, b WorkTo) int { return cmp.Compare(recent(a), recent(b)) })
+	if _, ok := recentRank[workAuto]; ok {
+		rooms = append(rooms, WorkTo{Key: workAuto})
+	}
+	people, sessions := w.People(), w.Sessions()
+	known := make([]WorkTo, 0, len(rooms)+len(people)+len(sessions))
+	if w.BotsLead() {
+		known = append(known, sessions...)
+		known = append(known, rooms...)
+		known = append(known, people...)
+	} else {
+		known = append(known, rooms...)
+		known = append(known, people...)
+		known = append(known, sessions...)
+	}
+	if len(recents) > 0 && len(known) > 1 {
+		slices.SortStableFunc(known, func(a, b WorkTo) int { return cmp.Compare(rankOf(a.Key), rankOf(b.Key)) })
+	}
+
+	keys := make([]string, 0, len(lined)+len(known)+2)
+	seen := make(map[string]struct{}, len(lined)+len(known)+2)
+	toKey := w.To.Get().Key
+	toAlreadyLined := false
+	for _, k := range lined {
+		if k == WorkAll {
+			continue
+		}
+		if k == toKey {
+			toAlreadyLined = true
+		}
+	}
+	if toKey != "" && toKey != WorkAll && !toAlreadyLined {
+		keys = append(keys, toKey)
+		seen[toKey] = struct{}{}
+	}
+	for _, k := range lined {
+		if k == WorkAll {
+			continue
+		}
+		keys = append(keys, k)
+		seen[k] = struct{}{}
+	}
 	for _, t := range known {
-		if !slices.Contains(keys, t.Key) {
+		if _, ok := seen[t.Key]; !ok {
+			seen[t.Key] = struct{}{}
 			keys = append(keys, t.Key)
 		}
 	}
@@ -277,24 +323,43 @@ func (w *WorkCompose) Sessions() []WorkTo {
 
 // people are the company's staff and bots, the least busy first (tracked).
 func (w *WorkCompose) People() []WorkTo {
-	list := slices.DeleteFunc(slices.Clone(w.Desk.Now()), func(e companydata.ControlEmployee) bool {
-		return e.Standalone || w.App.Bots.BotSessions() && e.StaffRecord == nil && e.BotID != ""
-	})
-	busy := func(e companydata.ControlEmployee) int {
+	now := w.Desk.Now()
+	if len(now) == 0 {
+		return nil
+	}
+	botSessions := w.App.Bots.BotSessions()
+	type personKey struct {
+		idx  int
+		busy uint8
+	}
+	var stack [128]personKey
+	keys := stack[:0]
+	for i := range now {
+		e := &now[i]
+		if e.Standalone || botSessions && e.StaffRecord == nil && e.BotID != "" {
+			continue
+		}
+		var b uint8
 		switch {
 		case e.OffDuty:
-			return 3
+			b = 3
 		case e.Status == companydata.CtrlWorking || e.Status == companydata.CtrlThinking:
-			return 1
+			b = 1
 		case e.Status == companydata.CtrlAttention || e.Status == companydata.CtrlError:
-			return 2
+			b = 2
 		}
-		return 0
+		keys = append(keys, personKey{idx: i, busy: b})
 	}
-	slices.SortStableFunc(list, func(a, b companydata.ControlEmployee) int { return cmp.Compare(busy(a), busy(b)) })
-	out := make([]WorkTo, len(list))
-	for i, e := range list {
-		out[i] = WorkTo{Key: "staff-" + e.ID, Staff: e.ID}
+	if len(keys) == 0 {
+		return nil
+	}
+	if len(keys) > 1 {
+		slices.SortStableFunc(keys, func(a, b personKey) int { return cmp.Compare(a.busy, b.busy) })
+	}
+	out := make([]WorkTo, len(keys))
+	for i, k := range keys {
+		id := now[k.idx].ID
+		out[i] = WorkTo{Key: "staff-" + id, Staff: id}
 	}
 	return out
 }
@@ -343,15 +408,34 @@ func WorkFace(e companydata.ControlEmployee) string {
 	return portraits.LeadFace(e.Room, e.Name)
 }
 
-func (w *WorkCompose) item(cx *core.Scope, t WorkTo) phone.StripItem {
-	out := phone.StripItem{ID: t.Key, Name: w.name(cx, t)}
+func (w *WorkCompose) itemWith(cx *core.Scope, t WorkTo, byID map[string]companydata.ControlEmployee) phone.StripItem {
+	var name string
+	switch {
+	case t.BotID != "":
+		name = w.bot(t.BotID).Name
+	case t.Provider != "":
+		if p := w.App.ProviderByID(t.Provider); p != nil {
+			name = cmp.Or(p.Label, p.Provider)
+		} else {
+			name = t.Provider
+		}
+	case t.Staff != "":
+		name = byID[t.Staff].Name
+	case t.Room != "":
+		name = w.Desk.Place(t.Room, t.Level)
+	case t.Key == workAuto:
+		name = locales.StudioControlAutoRoom(cx)
+	default:
+		name = locales.PhoneEveryone(cx)
+	}
+	out := phone.StripItem{ID: t.Key, Name: name}
 	switch {
 	case t.BotID != "":
 		out.Face = portraits.BotFace(w.App, w.bot(t.BotID))
 	case t.Provider != "":
 		out.Provider, out.Extends = t.Provider, w.App.ProviderExtends(t.Provider)
 	case t.Staff != "":
-		out.Face = WorkFace(w.Desk.ByID()[t.Staff])
+		out.Face = WorkFace(byID[t.Staff])
 	case t.Room != "":
 		out.Icon = companydata.StationIcon(w.Desk.Deps.Kind(), t.Room, t.Level)
 	case t.Key == workAuto:
@@ -360,6 +444,10 @@ func (w *WorkCompose) item(cx *core.Scope, t WorkTo) phone.StripItem {
 		out.Icon = lucide.UsersRound
 	}
 	return out
+}
+
+func (w *WorkCompose) item(cx *core.Scope, t WorkTo) phone.StripItem {
+	return w.itemWith(cx, t, w.Desk.ByID())
 }
 
 // workProvider is what runs e, "" while nobody knows (tracked).
@@ -374,20 +462,24 @@ func workProvider(app *state.AppState, e companydata.ControlEmployee) string {
 
 // strip are the recipients in line, with the chosen one in front when it is not among them (tracked).
 func (w *WorkCompose) strip(cx *core.Scope) []phone.StripItem {
-	known := map[string]WorkTo{}
-	for _, t := range w.everyone() {
+	all := w.everyone()
+	known := make(map[string]WorkTo, len(all)+1)
+	for _, t := range all {
 		known[t.Key] = t
 	}
 	to := w.To.Get()
 	known[to.Key] = to
 	keys := w.Lined.Get()
+	byID := w.Desk.ByID()
+	out := make([]phone.StripItem, 0, len(keys)+1)
 	if to.Key != "" && !slices.Contains(keys, to.Key) {
-		keys = append([]string{to.Key}, keys...)
+		if to.Staff == "" || byID[to.Staff].ID != "" {
+			out = append(out, w.itemWith(cx, to, byID))
+		}
 	}
-	var out []phone.StripItem
 	for _, key := range keys {
-		if t, ok := known[key]; ok && (t.Staff == "" || w.Desk.ByID()[t.Staff].ID != "") {
-			out = append(out, w.item(cx, t))
+		if t, ok := known[key]; ok && (t.Staff == "" || byID[t.Staff].ID != "") {
+			out = append(out, w.itemWith(cx, t, byID))
 		}
 	}
 	return out
@@ -629,7 +721,7 @@ func (w *WorkCompose) send(cx *core.Scope) {
 		app.Home.SetDraft("")
 		w.sent(cx)
 		w.Close()
-		app.Bots.ActiveTab.Set(state.BotTabHome)
+		app.Bots.ActiveTab.Set(state.BotTabMessages)
 		app.Bots.SelectBot(to.BotID)
 		app.Bots.ChatWithOptions(to.BotID, text, true)
 	case to.Key == WorkAll:

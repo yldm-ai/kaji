@@ -47,7 +47,7 @@ type PictureShow struct {
 
 // IsPicture reports whether att is an image.
 func IsPicture(att protocol.SessionAttachment) bool {
-	return att.Type == "image" || strings.HasPrefix(strings.ToLower(att.MimeType), "image/")
+	return att.Type == "image" || (len(att.MimeType) >= 6 && strings.EqualFold(att.MimeType[:6], "image/"))
 }
 
 // ModelBlindToPictures names the composer's model when attachments hold a picture that it is known not to take and that no other model describes for it, "" otherwise (tracked).
@@ -147,20 +147,59 @@ func (s *AppState) conversationPictures(sessionID string) []Picture {
 		return nil
 	}
 	cwd := s.PictureDirectory(sessionID)
-	var out []Picture
+	rows := s.TimelineSignal(sessionID).GetUntracked()
+	var (
+		out      []Picture
+		seenID   map[[2]string]struct{}
+		seenURL  map[string]struct{}
+		seenPath map[string]struct{}
+		rawData  []int
+	)
 	add := func(p Picture) {
-		if !slices.ContainsFunc(out, p.same) {
-			out = append(out, p)
+		switch {
+		case p.ID != "":
+			k := [2]string{p.SessionID, p.ID}
+			if seenID == nil {
+				seenID = make(map[[2]string]struct{}, 8)
+			} else if _, dup := seenID[k]; dup {
+				return
+			}
+			seenID[k] = struct{}{}
+		case p.URL != "":
+			if seenURL == nil {
+				seenURL = make(map[string]struct{}, 8)
+			} else if _, dup := seenURL[p.URL]; dup {
+				return
+			}
+			seenURL[p.URL] = struct{}{}
+		case p.Path != "":
+			if seenPath == nil {
+				seenPath = make(map[string]struct{}, 8)
+			} else if _, dup := seenPath[p.Path]; dup {
+				return
+			}
+			seenPath[p.Path] = struct{}{}
+		default:
+			for _, idx := range rawData {
+				if slices.Equal(out[idx].Data, p.Data) {
+					return
+				}
+			}
+			rawData = append(rawData, len(out))
 		}
+		out = append(out, p)
 	}
-	for _, row := range s.TimelineSignal(sessionID).GetUntracked() {
-		for _, att := range row.Item.Attachments {
-			if IsPicture(att) {
-				add(AttachedPicture(att, cwd))
+	for i := range rows {
+		row := &rows[i]
+		for j := range row.Item.Attachments {
+			if IsPicture(row.Item.Attachments[j]) {
+				add(AttachedPicture(row.Item.Attachments[j], cwd))
 			}
 		}
-		for _, p := range ToolPictures(row) {
-			add(p)
+		if row.Item.Type == protocol.TimelineToolCall && row.Item.Detail != nil {
+			for _, p := range ToolPictures(*row) {
+				add(p)
+			}
 		}
 		if row.Item.Type == protocol.TimelineAssistantMessage {
 			for _, img := range chatview.Images(row.Item.Text) {

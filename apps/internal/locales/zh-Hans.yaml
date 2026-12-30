@@ -6951,7 +6951,11 @@ botsEmptyTitle:
 botsEmptyBody:
   message: 创建拥有独立 Soul、Memory、工作项、只读巡检建议和外部连接器的机器人。
 botsTabHome:
-  message: 主页
+  message: 消息
+botsTabMessages:
+  message: 消息
+botsTabActivity:
+  message: 活动
 botsTabItems:
   message: 工作项
 botsTabMemory:
@@ -7196,6 +7200,8 @@ botsAccessNamePlaceholder:
   message: 显示名称
 botsHomeSessionTitle:
   message: 机器人实时对话
+botsActivityEmpty:
+  message: 暂无活动。
 botsNewChat:
   message: 新对话
 botsSpawnWorker:

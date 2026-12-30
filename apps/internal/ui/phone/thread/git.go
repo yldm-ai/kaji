@@ -133,15 +133,37 @@ func (g *phoneGit) branch(cx *core.Scope) core.Node {
 		}}
 }
 
+func checkOrder(st string) int {
+	switch st {
+	case "failure":
+		return 0
+	case "pending":
+		return 1
+	default:
+		return 2
+	}
+}
+
+func equalCIChecks(a, b []protocol.CICheck) bool {
+	return slices.EqualFunc(a, b, func(x, y protocol.CICheck) bool {
+		return x.Name == y.Name && x.Status == y.Status && x.Conclusion == y.Conclusion && x.URL == y.URL && slices.Equal(x.Traits, y.Traits)
+	})
+}
+
 // checks lists the pull request's checks, the failed ones first. A failed one opens what it printed, another its page.
 func (g *phoneGit) checks(cx *core.Scope) core.Node {
 	colors := g.colors
 	list := core.NewMemoFunc(cx, func() []protocol.CICheck {
-		order := map[string]int{"failure": 0, "pending": 1, "success": 2}
-		out := slices.Clone(g.request().Checks)
-		slices.SortStableFunc(out, func(a, b protocol.CICheck) int { return order[state.CheckState(a)] - order[state.CheckState(b)] })
+		checks := g.request().Checks
+		if len(checks) <= 1 {
+			return checks
+		}
+		out := slices.Clone(checks)
+		slices.SortStableFunc(out, func(a, b protocol.CICheck) int {
+			return checkOrder(state.CheckState(a)) - checkOrder(state.CheckState(b))
+		})
 		return out
-	}, nil).Get
+	}, equalCIChecks).Get
 	return core.Show{When: func() bool { return len(list()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "git-pr-checks", Children: []core.Node{
 			phone.SectionHeader(cx, reviewdata.Saying(cx, locales.GitPRChecks), func() string { return strconv.Itoa(len(list())) }),

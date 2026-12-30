@@ -48,29 +48,40 @@ func HostLine(cx *core.Scope, app *state.AppState, id, name string, away bool) s
 type StatusLine struct {
 	TestID           string
 	Status, Host, ID func() string
+	// ShowStatus reports whether the status label is drawn beside Host; nil draws it whenever Status is set. Spoken always includes Status for assistive technology.
+	ShowStatus func() bool
 }
 
 // Spoken is the line for assistive technology.
 func (l StatusLine) Spoken(cx *core.Scope) string {
-	return Spoken(StatusLabel(cx, l.Status()), strings.ReplaceAll(l.Host(), " · ", ", "), l.ID())
+	var status string
+	if l.Status != nil {
+		status = StatusLabel(cx, l.Status())
+	}
+	return Spoken(status, strings.ReplaceAll(l.Host(), " · ", ", "), l.ID())
 }
 
 func (l StatusLine) Render(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
+	showStatus := func() bool {
+		return l.Status != nil && (l.ShowStatus == nil || l.ShowStatus())
+	}
 	return core.View{TestID: l.TestID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: []core.Node{
-		Label(func() string { return StatusLabel(cx, l.Status()) }, TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink, FontWeight: ui.Semibold}), func() core.Color {
-			switch l.Status() {
-			case protocol.TaskRunning:
-				return colors.Up()
-			case protocol.TaskNeedsInput:
-				return colors.Waiting()
-			case protocol.TaskFailed:
-				return colors.Danger()
-			case protocol.TaskArchived:
-				return colors.Faint()
-			}
-			return colors.Muted()
-		}, 1),
+		core.Show{When: showStatus, Then: func(*core.Scope) core.Node {
+			return Label(func() string { return StatusLabel(cx, l.Status()) }, TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink, FontWeight: ui.Semibold}), func() core.Color {
+				switch l.Status() {
+				case protocol.TaskRunning:
+					return colors.Up()
+				case protocol.TaskNeedsInput:
+					return colors.Waiting()
+				case protocol.TaskFailed:
+					return colors.Danger()
+				case protocol.TaskArchived:
+					return colors.Faint()
+				}
+				return colors.Muted()
+			}, 1)
+		}},
 		Label(l.Host, TypeMeta.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Muted, 1),
 		core.Show{When: func() bool { return l.ID() != "" }, Then: func(*core.Scope) core.Node {
 			return Label(l.ID, TypeMonoLine.Merge(core.Style{LineHeight: 18, FlexShrink: core.NoShrink}), colors.Faint, 1)
