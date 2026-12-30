@@ -3,6 +3,7 @@
 package main
 
 import (
+	"github.com/yldm-ai/kaji/apps/muse/internal/shell"
 	"strings"
 	"testing"
 	"time"
@@ -13,12 +14,12 @@ import (
 )
 
 func TestFocusedCanvas(t *testing.T) {
-	a := focused.Start(t, "canvas", false)
+	a := focused.Start(t, shell.Client, "canvas", false)
 	checkHandoff(t, a, a.First.ID, a.Second.ID, "")
 }
 
 func TestLiveCanvasHandoff(t *testing.T) {
-	a := focused.Live(t, "canvas")
+	a := focused.Live(t, shell.Client, "canvas")
 	prompt, answer := a.FileChallenge(t)
 	src := a.StartTask(t, "Read release ID", prompt)
 	dst := a.StartTask(t, "Draft release announcement", "Reply only Ready for ID. Do not use tools.")

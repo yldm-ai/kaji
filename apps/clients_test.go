@@ -117,6 +117,16 @@ func TestClientsLinkOnlyTheirOwn(t *testing.T) {
 				if c.dir != "studio" {
 					forbidden = append(forbidden, "github.com/yldm-ai/kaji-assets/runtime/studio", "github.com/yldm-ai/kaji-assets/runtime/city")
 				}
+				if c.dir != "muse" {
+					for _, page := range []string{"coordinator", "chat", "inbox", "flow", "canvas"} {
+						forbidden = append(forbidden, shared+"ui/desktop/tools/"+page)
+					}
+				}
+				if c.dir != "ops" {
+					for _, page := range []string{"ops", "automation", "pilot"} {
+						forbidden = append(forbidden, shared+"ui/desktop/tools/"+page)
+					}
+				}
 				for pkg := range strings.FieldsSeq(string(out)) {
 					for _, layout := range layouts {
 						if in(pkg, shared+layout) && !slices.Contains(allowed, layout) {
@@ -226,8 +236,11 @@ const clientTests = "./.github/workflows/clients.yml"
 // Each app can be released on a commit that already shipped another app. Check the workflow and the update destination together.
 func TestIndependentReleaseChannels(t *testing.T) {
 	var workflow struct {
-		Env  map[string]string
-		On   map[string]any
+		On struct {
+			Dispatch struct {
+				Inputs struct{ Client struct{ Options []string } }
+			} `yaml:"workflow_dispatch"`
+		}
 		Jobs map[string]struct {
 			Needs any
 			If    string
@@ -245,18 +258,15 @@ func TestIndependentReleaseChannels(t *testing.T) {
 		}
 	}
 	read("../.github/workflows/studio-release.yml", &workflow)
-	if dispatch, ok := workflow.On["workflow_dispatch"]; !ok || dispatch != nil || workflow.Env["CLIENT"] != "studio" {
-		t.Fatal("the manual release must publish Studio only")
-	}
 	var products []string
 	for _, c := range clients(t) {
 		products = append(products, c.dir)
 	}
 	slices.Sort(products)
-	if !slices.Equal(products, []string{"ade", "companion", "studio"}) {
-		t.Fatalf("expected Desktop, Companion and Studio, got %v", products)
+	if !slices.Equal(products, []string{"ade", "companion", "muse", "ops", "studio"}) {
+		t.Fatalf("expected Desktop, Companion, Muse, Ops and Studio, got %v", products)
 	}
-	options := []string{workflow.Env["CLIENT"]}
+	options := workflow.On.Dispatch.Inputs.Client.Options
 	// A client goes out only when its tests passed for this commit, and the daemon also when they failed.
 	if needs := fmt.Sprint(workflow.Jobs["publish"].Needs); workflow.Jobs["clients"].Uses != clientTests || !strings.Contains(needs, "clients") || !strings.Contains(workflow.Jobs["publish"].If, "needs.clients.result == 'success'") {
 		t.Error("studio-release.yml publishes a client without its tests")

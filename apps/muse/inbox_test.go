@@ -5,13 +5,14 @@ package main
 import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
+	"github.com/yldm-ai/kaji/apps/muse/internal/shell"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"testing"
 	"time"
 )
 
 func TestFocusedInbox(t *testing.T) {
-	a := focused.Start(t, "inbox", true)
+	a := focused.Start(t, shell.Client, "inbox", true)
 	const wait = 15 * time.Second
 	a.WaitFor("id:inbox-needs-input", wait)
 	a.Press("id:inbox-needs-input")
@@ -34,7 +35,7 @@ func TestFocusedInbox(t *testing.T) {
 }
 
 func TestLiveFailedSession(t *testing.T) {
-	a := focused.Live(t, "inbox")
+	a := focused.Live(t, shell.Client, "inbox")
 	const title = "Check release metadata"
 	session, err := a.Client.CreateSession(t.Context(), protocol.CreateSessionRequest{WorkspaceID: a.Workspace.ID, Cwd: a.Workspace.Cwd, Config: protocol.SessionConfig{Title: title, Provider: "codex", Model: "kaji-acceptance-unavailable-model"}, Prompt: "Reply only OK. Do not use tools."})
 	if err != nil {

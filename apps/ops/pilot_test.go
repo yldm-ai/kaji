@@ -8,12 +8,13 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
+	"github.com/yldm-ai/kaji/apps/ops/internal/shell"
 	"testing"
 	"time"
 )
 
 func TestFocusedPilot(t *testing.T) {
-	a := focused.Start(t, "pilot", false)
+	a := focused.Start(t, shell.Client, "pilot", false)
 	const wait = 15 * time.Second
 	a.WaitFor("id:pilot-session-"+a.First.ID, wait)
 	a.WaitFor("id:home-dispatch-bar >> text:payments", wait)
@@ -65,7 +66,7 @@ func TestFocusedPilot(t *testing.T) {
 }
 
 func TestLiveProjectDispatch(t *testing.T) {
-	a := focused.Live(t, "pilot")
+	a := focused.Live(t, shell.Client, "pilot")
 	prompt, value := a.FileChallenge(t)
 	const wait = 30 * time.Second
 	a.WaitFor("id:home-dispatch-bar >> text:payments", wait)
@@ -90,7 +91,7 @@ func TestFocusedPilotInterruptedDispatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := focused.Restore(t, "pilot", map[string]string{"kaji.home.dispatch": string(raw)})
+	a := focused.Restore(t, shell.Client, "pilot", map[string]string{"kaji.home.dispatch": string(raw)})
 	a.WaitFor("id:home-retry-interrupted", 15*time.Second)
 	a.Settle()
 	a.Screenshot("interrupted")

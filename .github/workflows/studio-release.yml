@@ -1,18 +1,25 @@
-name: Publish Kaji Studio
+name: Publish a standalone Kaji client
 on:
   workflow_dispatch:
+    inputs:
+      client:
+        description: macOS app to sign and publish
+        type: choice
+        required: true
+        default: studio
+        options: [studio, muse, ops]
 
 permissions:
   contents: read
 
 # One release at a time, so an older one never finishes last and becomes the latest. A waiting release gives way to a newer one, which contains it.
 concurrency:
-  group: studio-release
+  group: ${{ inputs.client }}-release
   cancel-in-progress: false
 
 # git waits forever for a download that stopped. With these it fails after 30 seconds below 1 kB/s, and actions/checkout then tries again.
 env:
-  CLIENT: studio
+  CLIENT: ${{ inputs.client }}
   GIT_HTTP_LOW_SPEED_LIMIT: 1000
   GIT_HTTP_LOW_SPEED_TIME: 30
 
@@ -37,7 +44,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          part=studio
+          part=others
+          if [[ "$CLIENT" == studio ]]; then part=studio; fi
           echo "parts=[\"$part\", \"shared\"]" >> "$GITHUB_OUTPUT"
           if .github/scripts/clients-passed.sh "$GITHUB_SHA" "$part" shared; then echo "passed=true" >> "$GITHUB_OUTPUT"; fi
 
@@ -133,7 +141,7 @@ jobs:
           "$RUNNER_TEMP/nsgo" build -channel direct -version "$CLIENT_VERSION" -sign "$IDENTITY" -target macos_arm64 -ldflags "$KAJI_LDFLAGS" "apps/$CLIENT"
           "$RUNNER_TEMP/nsgo" publish preflight updates -target macos_arm64 -channel direct -version "$CLIENT_VERSION" "apps/$CLIENT"
       - name: Verify the app and publish only to its own feed
-        working-directory: apps/studio/dist
+        working-directory: apps/${{ inputs.client }}/dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

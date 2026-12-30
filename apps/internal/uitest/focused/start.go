@@ -1,6 +1,6 @@
 //go:build !js
 
-// Package focused exercises Desktop tools with a local team and repository.
+// Package focused exercises desktop clients with a local team and repository.
 package focused
 
 import (
@@ -29,25 +29,25 @@ type Team struct {
 	First, Second protocol.SessionSnapshot
 }
 
-func Start(t *testing.T, tool string, ask bool) *Team {
+func Start(t *testing.T, client desktop.Client, tool string, ask bool) *Team {
 	t.Helper()
-	return start(t, tool, ask, false, nil)
+	return start(t, client, tool, ask, false, nil)
 }
 
 // Live uses an explicitly selected local Codex account. Never fall back to the offline provider.
-func Live(t *testing.T, tool string) *Team {
+func Live(t *testing.T, client desktop.Client, tool string) *Team {
 	t.Helper()
 	fixture.LiveCodex(t)
-	return start(t, tool, false, true, nil)
+	return start(t, client, tool, false, true, nil)
 }
 
 // Restore starts from stored work without dispatching unrelated tasks.
-func Restore(t *testing.T, tool string, storage map[string]string) *Team {
+func Restore(t *testing.T, client desktop.Client, tool string, storage map[string]string) *Team {
 	t.Helper()
-	return start(t, tool, false, false, storage)
+	return start(t, client, tool, false, false, storage)
 }
 
-func start(t *testing.T, tool string, ask, live bool, storage map[string]string) *Team {
+func start(t *testing.T, client desktop.Client, tool string, ask, live bool, storage map[string]string) *Team {
 	t.Helper()
 	home := t.TempDir()
 	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("auto_approve: off\n"), 0600); err != nil {
@@ -115,10 +115,12 @@ func start(t *testing.T, tool string, ask, live bool, storage map[string]string)
 		t.Fatal(err)
 	}
 	view := func(cx *core.Scope) core.Node {
-		return desktop.RootWithOptions(cx, desktop.ADE, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return desktop.RootWithOptions(cx, client, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 	}
 	app := nsgotest.StartApp(t, func(root *core.Scope) { root.SetMainView(view) }, nsgotest.Size(1200, 800), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{Locale: "en", OS: core.OSMacOS, Idiom: core.IdiomDesktop}), fixture.EnglishStorage(storage))
-	Open(app, tool)
+	if tool != "" {
+		Open(app, tool)
+	}
 	return &Team{app, cl, bot, group, res.Workspace, first, second}
 }
 
@@ -168,11 +170,13 @@ func (a *Team) StartTask(t *testing.T, title, prompt string) protocol.SessionSna
 	return s
 }
 
-// Open takes the same route through the Desktop title bar for every tool.
+// Open uses the product tabs or the console view menu.
 func Open(app *nsgotest.App, tool string) {
 	const wait = 15 * time.Second
-	app.WaitFor("id:workbench-views", wait)
-	app.Press("id:workbench-views")
+	app.WaitUntil(wait, func() bool { return app.Exists("id:workbench-views") || app.Exists("id:client-views") })
+	if app.Exists("id:workbench-views") {
+		app.Press("id:workbench-views")
+	}
 	app.WaitFor("id:tool-open-"+tool, wait)
 	app.Press("id:tool-open-" + tool)
 	app.WaitFor("id:tool-page-"+tool, wait)

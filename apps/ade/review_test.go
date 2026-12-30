@@ -3,6 +3,7 @@
 package main
 
 import (
+	"github.com/yldm-ai/kaji/apps/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
 	"os"
 	"path/filepath"
@@ -12,7 +13,7 @@ import (
 )
 
 func TestFocusedReview(t *testing.T) {
-	a := focused.Start(t, "review", false)
+	a := focused.Start(t, desktop.ADE, "review", false)
 
 	if err := os.WriteFile(filepath.Join(a.Workspace.Cwd, "README.md"), []byte("# Payments\n\nVerify the build before release.\n"), 0644); err != nil {
 		t.Fatal(err)
@@ -21,7 +22,7 @@ func TestFocusedReview(t *testing.T) {
 }
 
 func TestLiveReviewChange(t *testing.T) {
-	a := focused.Live(t, "review")
+	a := focused.Live(t, desktop.ADE, "review")
 	a.StartTask(t, "Document supported versions", "In README.md append one line containing exactly: Supported versions: 4 and 5. Only edit this file. Do not commit. Reply with Versions updated after editing.")
 	a.WaitForReply(t, "Versions updated")
 	data, err := os.ReadFile(filepath.Join(a.Workspace.Cwd, "README.md"))

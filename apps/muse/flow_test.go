@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"github.com/yldm-ai/kaji/apps/muse/internal/shell"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,7 +78,7 @@ func TestFlowDelivery(t *testing.T) {
 	}
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return desktop.RootWithOptions(cx, desktop.ADE, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		return desktop.RootWithOptions(cx, shell.Client, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{Locale: "en"}), fixture.EnglishStorage(nil))
 	focused.Open(app, "flow")
 
@@ -206,8 +207,8 @@ func TestPlannerWorksAfterReconnect(t *testing.T) {
 	}
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		st = state.NewAppState(cx, state.BootOptions{Client: desktop.ADE.Client, DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return desktop.Root{Client: desktop.ADE, App: st}
+		st = state.NewAppState(cx, state.BootOptions{Client: shell.Client.Client, DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return desktop.Root{Client: shell.Client, App: st}
 	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{Locale: "en"}), fixture.EnglishStorage(nil))
 	focused.Open(app, "flow")
 
@@ -233,7 +234,7 @@ func TestPlannerWorksAfterReconnect(t *testing.T) {
 }
 
 func TestLiveFlowDelivery(t *testing.T) {
-	a := focused.Live(t, "flow")
+	a := focused.Live(t, shell.Client, "flow")
 	prompt, value := a.FileChallenge(t)
 	ctx := t.Context()
 	boards, err := a.Client.ListBoards(ctx, a.Workspace.ProjectID)

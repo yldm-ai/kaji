@@ -234,6 +234,10 @@ func (m nodeMetric) render(cx *core.Scope) core.Node {
 	}
 	// The number keeps its width as it changes, so the chart beside it stands still.
 	number.Style.Width = core.Pt(62)
+	if m.Metric.ID == "load" {
+		// The one-minute load can reach three digits before the decimal point.
+		number.Style.Width = core.Pt(86)
+	}
 	chart.Style.FlexGrow, chart.Style.FlexBasis, chart.Style.MinWidth = 1, core.Pt(0), core.Pt(0)
 	return core.View{TestID: m.ID, Style: style, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{label, note}},

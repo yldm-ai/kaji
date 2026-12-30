@@ -41,7 +41,7 @@ func standalone(cx *core.Scope, app *state.AppState) Surface {
 		}),
 		BackgroundTasks: func() bool {
 			current := tools.active.GetUntracked()
-			return current != nil && current.id == "pilot"
+			return current != nil && current.BackgroundTasks
 		},
 		Overlay: core.Group{}, Visible: visible, Reveal: func() {
 			if app.ActiveNav.GetUntracked() != state.NavSettings {

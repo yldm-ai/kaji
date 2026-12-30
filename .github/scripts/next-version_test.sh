@@ -125,15 +125,26 @@ git commit -qm 'refactor: move it back'
 day=9
 commit 1.0.0.0 'feat(studio): add a room'
 [[ $("$script" HEAD studio) == 0.1.1.100 ]]
-# Desktop tools must never consume a release number, even with an old manifest.
-for client in coordinator flow arena automation canvas chat inbox ops pilot review; do
+# Muse and Ops can ship independently on the same commit.
+for client in muse ops; do
   mkdir -p "apps/$client"
   printf 'version: 0.1.0.0\n' > "apps/$client/nsgo.yaml"
 done
 commit 1.0.0.0
-for client in coordinator flow arena automation canvas chat inbox ops pilot review; do
+for client in muse ops; do
+  [[ $("$script" HEAD "$client") == 0.1.0.100 ]]
+  git tag "$client-v0.1.0.100"
+  [[ -z $("$script" HEAD "$client") ]]
+done
+# Individual views must never consume a release number, even with an old manifest.
+for client in coordinator flow arena automation canvas chat inbox pilot review; do
+  mkdir -p "apps/$client"
+  printf 'version: 0.1.0.0\n' > "apps/$client/nsgo.yaml"
+done
+commit 1.0.0.0
+for client in coordinator flow arena automation canvas chat inbox pilot review; do
   if "$script" HEAD "$client" >/dev/null 2>&1; then
-    echo "$client is part of Desktop" >&2
+    echo "$client is a view, not a release" >&2
     exit 1
   fi
 done

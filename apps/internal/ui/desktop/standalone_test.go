@@ -62,9 +62,9 @@ func TestToolLeavesForDestination(t *testing.T) {
 	const wait = 5 * time.Second
 	view.WaitFor("id:workbench-views", wait)
 	view.Press("id:workbench-views")
-	view.WaitFor("id:tool-open-chat", wait)
-	view.Press("id:tool-open-chat")
-	view.WaitFor("id:tool-page-chat", wait)
+	view.WaitFor("id:tool-open-review", wait)
+	view.Press("id:tool-open-review")
+	view.WaitFor("id:tool-page-review", wait)
 	view.Post(func() {
 		a.ActiveNav.Set(state.NavProjects)
 		surface.Reveal()
@@ -73,7 +73,7 @@ func TestToolLeavesForDestination(t *testing.T) {
 	var nav state.NavSection
 	view.Post(func() { nav = a.ActiveNav.GetUntracked() })
 	view.Settle()
-	if nav != state.NavProjects || view.Exists("id:tool-page-chat") {
+	if nav != state.NavProjects || view.Exists("id:tool-page-review") {
 		t.Fatalf("external navigation left the tool open or changed destination %q", nav)
 	}
 }

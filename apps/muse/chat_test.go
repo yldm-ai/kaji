@@ -4,13 +4,14 @@ package main
 
 import (
 	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
+	"github.com/yldm-ai/kaji/apps/muse/internal/shell"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestFocusedChat(t *testing.T) {
-	a := focused.Start(t, "chat", false)
+	a := focused.Start(t, shell.Client, "chat", false)
 	const wait = 15 * time.Second
 	a.WaitFor("id:chat-bot-"+a.Bot.ID, wait)
 	a.Press("id:chat-bot-" + a.Bot.ID)
@@ -30,7 +31,7 @@ func TestFocusedChat(t *testing.T) {
 }
 
 func TestLiveDirectAndGroup(t *testing.T) {
-	a := focused.Live(t, "chat")
+	a := focused.Live(t, shell.Client, "chat")
 	const wait = 30 * time.Second
 	a.WaitFor("id:chat-bot-"+a.Bot.ID, wait)
 	a.Press("id:chat-bot-" + a.Bot.ID)

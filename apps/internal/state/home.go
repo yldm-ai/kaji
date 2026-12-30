@@ -726,8 +726,9 @@ type HomeState struct {
 	interaction    uint64
 	directoryReady *core.Signal[bool]
 	// answered is set once the active host answered, or refused, the first reading of its lists: until then empty lists say nothing about it.
-	answered           *core.Signal[bool]
-	pendingNewTaskHost string
+	answered             *core.Signal[bool]
+	pendingNewTaskHost   string
+	awaitingDraftProject bool
 	// project is the project picked in the dispatch bar ("" follows the most recently active one); pendingProject the folder of a project to pick once the host lists it.
 	project        *core.Signal[string]
 	pendingProject *core.Signal[string]
@@ -831,6 +832,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 			if host != lastHost {
 				h.pendingNewTaskHost = ""
 				lastHost = host
+				h.awaitingDraftProject = false
 				h.pendingProject.Set("")
 				h.SetProject("")
 			}
@@ -982,6 +984,10 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 			s.Bots.ProjectTeam(p.ID)
 		}
 		cx.Untrack(func() {
+			if p != nil && h.awaitingDraftProject {
+				h.awaitingDraftProject = false
+				h.carryUnassigned(false)
+			}
 			if !h.worktreeChosen && p != nil {
 				h.Worktree.Set(s.ProjectWorktreePreference(p.Path))
 			}

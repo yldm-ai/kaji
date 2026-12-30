@@ -126,6 +126,12 @@ func (h *HomeState) Draft() string {
 	return h.dispatches.Get().Drafts[homeKey(h.app.ActiveHostID.Get(), p)]
 }
 
+// SetDispatchDraft keeps desktop input together if the first project list arrives between keystrokes, even while another tab is open.
+func (h *HomeState) SetDispatchDraft(text string) {
+	h.SetDraft(text)
+	h.awaitingDraftProject = text != "" && core.Untracked(h.app.Scope, h.Project) == nil
+}
+
 func (h *HomeState) SetDraft(text string) {
 	p := core.Untracked(h.app.Scope, h.Project)
 	host := h.app.ActiveHostID.GetUntracked()

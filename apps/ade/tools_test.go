@@ -3,30 +3,26 @@
 package main
 
 import (
+	"github.com/yldm-ai/kaji/apps/internal/ui/desktop"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
 	"testing"
 	"time"
-
-	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
 )
 
-func TestDesktopToolsShareDraft(t *testing.T) {
-	a := focused.Start(t, "pilot", false)
+func TestDevelopmentViews(t *testing.T) {
+	a := focused.Start(t, desktop.ADE, "", false)
 	const wait = 10 * time.Second
-	const draft = "Review the release notes"
-	a.WaitFor("id:home-dispatch", wait)
-	a.Type("id:home-dispatch", draft)
-	for _, tool := range []string{"inbox", "chat", "coordinator", "flow", "canvas", "arena", "review", "automation", "ops", "pilot"} {
-		focused.Open(a.App, tool)
-	}
-	a.WaitFor("id:home-dispatch-input", wait)
-	if got := a.Find("id:home-dispatch-input").Text; got != draft {
-		t.Fatalf("draft after switching tools = %q", got)
-	}
-	a.Press("id:tool-close")
 	a.WaitFor("id:ade-console", wait)
-	a.WaitFor("id:workbench-views", wait)
 	a.Press("id:workbench-views")
-	a.WaitFor("id:tool-open-chat", wait)
+	a.WaitFor("id:tool-open-arena", wait)
+	if a.Exists("id:tool-open-chat") || a.Exists("id:tool-open-ops") {
+		t.Fatal("Desktop also offers another app's views")
+	}
 	a.Settle()
 	a.Screenshot("desktop-tools/menu")
+	a.Press("id:tool-open-arena")
+	a.WaitFor("id:tool-page-arena", wait)
+	focused.Open(a.App, "review")
+	a.Press("id:tool-close")
+	a.WaitFor("id:ade-console", wait)
 }

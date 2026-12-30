@@ -4,17 +4,18 @@ package main
 
 import (
 	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
+	"github.com/yldm-ai/kaji/apps/ops/internal/shell"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"testing"
 	"time"
 )
 
 func TestFocusedAutomation(t *testing.T) {
-	runApproval(t, focused.Start(t, "automation", false), "Review the build notes", "")
+	runApproval(t, focused.Start(t, shell.Client, "automation", false), "Review the build notes", "")
 }
 
 func TestLiveProjectWorkflow(t *testing.T) {
-	a := focused.Live(t, "automation")
+	a := focused.Live(t, shell.Client, "automation")
 	prompt, value := a.FileChallenge(t)
 	runApproval(t, a, prompt, value)
 }
