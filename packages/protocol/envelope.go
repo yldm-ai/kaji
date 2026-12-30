@@ -243,6 +243,7 @@ type ServerFeatures struct {
 	WorkspaceFolders bool `json:"workspaceFolders,omitempty"`
 	// TerminalQuotes means the daemon gives the session the text of an AttachmentTerminalQuote.
 	TerminalQuotes bool `json:"terminalQuotes,omitempty"`
+	BoardPlanning  bool `json:"boardPlanning,omitempty"`
 	// ImprovePrompts advertises session.metadata.improve_prompt.request.
 	ImprovePrompts bool `json:"improvePrompts,omitempty"`
 	// StartRepository advertises checkout.init.request.

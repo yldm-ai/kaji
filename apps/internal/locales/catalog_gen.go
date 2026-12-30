@@ -6595,6 +6595,30 @@ const (
 	textCoordinatorArchive
 	textCoordinatorSearchAll
 	textCoordinatorLabel
+	textFlowTasks
+	textFlowNew
+	textFlowSearch
+	textFlowAttention
+	textFlowReview
+	textFlowDevelop
+	textFlowDone
+	textFlowTodo
+	textFlowProjects
+	textFlowReturn
+	textFlowAccept
+	textFlowSummary
+	textFlowFailed
+	textFlowChanges
+	textFlowPlan
+	textFlowProposals
+	textFlowCreateSelected
+	textFlowGoal
+	textFlowNoMatch
+	textFlowBoard
+	textFlowRunPlan
+	textFlowTryAgain
+	textFlowNoPlan
+	textFlowAuto
 	numTexts
 )
 
@@ -11280,6 +11304,30 @@ var keyOfText = [numTexts]string{
 	"coordinatorArchive",
 	"coordinatorSearchAll",
 	"coordinatorLabel",
+	"flowTasks",
+	"flowNew",
+	"flowSearch",
+	"flowAttention",
+	"flowReview",
+	"flowDevelop",
+	"flowDone",
+	"flowTodo",
+	"flowProjects",
+	"flowReturn",
+	"flowAccept",
+	"flowSummary",
+	"flowFailed",
+	"flowChanges",
+	"flowPlan",
+	"flowProposals",
+	"flowCreateSelected",
+	"flowGoal",
+	"flowNoMatch",
+	"flowBoard",
+	"flowRunPlan",
+	"flowTryAgain",
+	"flowNoPlan",
+	"flowAuto",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -15963,6 +16011,30 @@ New main chat
 Archive side chat
 Search workspaces and chats
 Choose a task name
+Tasks
+New task
+Search tasks
+Needs me
+Review
+In progress
+Done
+Backlog
+Add project
+Back to board
+Mark done
+Result
+Failed
+Changes
+Plan with AI
+Proposed tasks
+Create selected tasks
+What do you want to deliver?
+No matching tasks
+Board
+Generate plan
+Try again
+No task list was returned. Try again or create a task manually.
+Auto-run is on. New tasks may start immediately.
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -20646,6 +20718,30 @@ CI チェックが失敗しました
 サイドチャットをアーカイブ
 ワークスペースとチャットを検索
 タスク名を入力
+タスク
+タスクを作成
+タスクを検索
+確認待ち
+レビュー
+開発中
+完了
+未着手
+プロジェクトを追加
+ボードに戻る
+完了にする
+実行結果
+失敗
+変更
+AI で分割
+タスク案
+選択したタスクを作成
+何を実現しますか？
+該当するタスクはありません
+ボード
+計画を作成
+再生成
+タスク案がありません。再生成するか手動で作成してください。
+自動実行が有効です。作成後すぐに開始する場合があります。
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -25329,6 +25425,30 @@ CI 检查未通过
 归档旁聊
 搜索工作区和聊天
 为任务命名
+任务
+新建任务
+搜索任务
+等我确认
+验收中
+开发中
+已完成
+待处理
+添加项目
+返回看板
+验收完成
+执行结果
+执行失败
+代码更改
+AI 拆解
+建议任务
+创建所选任务
+这次要交付什么？
+没有匹配的任务
+看板
+生成计划
+重新生成
+未收到任务清单，请重新生成或手动创建。
+自动执行已开启，新建任务可能立即启动。
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -108197,6 +108317,174 @@ func CoordinatorLabel(cx *core.Scope) string { return textFor(cx, textCoordinato
 
 // CoordinatorLabel is the package's CoordinatorLabel in the language of msgs.
 func (msgs Messages) CoordinatorLabel() string { return msgs.text(textCoordinatorLabel) }
+
+// FlowTasks says "Tasks"
+// in the language the app shows under cx.
+func FlowTasks(cx *core.Scope) string { return textFor(cx, textFlowTasks) }
+
+// FlowTasks is the package's FlowTasks in the language of msgs.
+func (msgs Messages) FlowTasks() string { return msgs.text(textFlowTasks) }
+
+// FlowNew says "New task"
+// in the language the app shows under cx.
+func FlowNew(cx *core.Scope) string { return textFor(cx, textFlowNew) }
+
+// FlowNew is the package's FlowNew in the language of msgs.
+func (msgs Messages) FlowNew() string { return msgs.text(textFlowNew) }
+
+// FlowSearch says "Search tasks"
+// in the language the app shows under cx.
+func FlowSearch(cx *core.Scope) string { return textFor(cx, textFlowSearch) }
+
+// FlowSearch is the package's FlowSearch in the language of msgs.
+func (msgs Messages) FlowSearch() string { return msgs.text(textFlowSearch) }
+
+// FlowAttention says "Needs me"
+// in the language the app shows under cx.
+func FlowAttention(cx *core.Scope) string { return textFor(cx, textFlowAttention) }
+
+// FlowAttention is the package's FlowAttention in the language of msgs.
+func (msgs Messages) FlowAttention() string { return msgs.text(textFlowAttention) }
+
+// FlowReview says "Review"
+// in the language the app shows under cx.
+func FlowReview(cx *core.Scope) string { return textFor(cx, textFlowReview) }
+
+// FlowReview is the package's FlowReview in the language of msgs.
+func (msgs Messages) FlowReview() string { return msgs.text(textFlowReview) }
+
+// FlowDevelop says "In progress"
+// in the language the app shows under cx.
+func FlowDevelop(cx *core.Scope) string { return textFor(cx, textFlowDevelop) }
+
+// FlowDevelop is the package's FlowDevelop in the language of msgs.
+func (msgs Messages) FlowDevelop() string { return msgs.text(textFlowDevelop) }
+
+// FlowDone says "Done"
+// in the language the app shows under cx.
+func FlowDone(cx *core.Scope) string { return textFor(cx, textFlowDone) }
+
+// FlowDone is the package's FlowDone in the language of msgs.
+func (msgs Messages) FlowDone() string { return msgs.text(textFlowDone) }
+
+// FlowTodo says "Backlog"
+// in the language the app shows under cx.
+func FlowTodo(cx *core.Scope) string { return textFor(cx, textFlowTodo) }
+
+// FlowTodo is the package's FlowTodo in the language of msgs.
+func (msgs Messages) FlowTodo() string { return msgs.text(textFlowTodo) }
+
+// FlowProjects says "Add project"
+// in the language the app shows under cx.
+func FlowProjects(cx *core.Scope) string { return textFor(cx, textFlowProjects) }
+
+// FlowProjects is the package's FlowProjects in the language of msgs.
+func (msgs Messages) FlowProjects() string { return msgs.text(textFlowProjects) }
+
+// FlowReturn says "Back to board"
+// in the language the app shows under cx.
+func FlowReturn(cx *core.Scope) string { return textFor(cx, textFlowReturn) }
+
+// FlowReturn is the package's FlowReturn in the language of msgs.
+func (msgs Messages) FlowReturn() string { return msgs.text(textFlowReturn) }
+
+// FlowAccept says "Mark done"
+// in the language the app shows under cx.
+func FlowAccept(cx *core.Scope) string { return textFor(cx, textFlowAccept) }
+
+// FlowAccept is the package's FlowAccept in the language of msgs.
+func (msgs Messages) FlowAccept() string { return msgs.text(textFlowAccept) }
+
+// FlowSummary says "Result"
+// in the language the app shows under cx.
+func FlowSummary(cx *core.Scope) string { return textFor(cx, textFlowSummary) }
+
+// FlowSummary is the package's FlowSummary in the language of msgs.
+func (msgs Messages) FlowSummary() string { return msgs.text(textFlowSummary) }
+
+// FlowFailed says "Failed"
+// in the language the app shows under cx.
+func FlowFailed(cx *core.Scope) string { return textFor(cx, textFlowFailed) }
+
+// FlowFailed is the package's FlowFailed in the language of msgs.
+func (msgs Messages) FlowFailed() string { return msgs.text(textFlowFailed) }
+
+// FlowChanges says "Changes"
+// in the language the app shows under cx.
+func FlowChanges(cx *core.Scope) string { return textFor(cx, textFlowChanges) }
+
+// FlowChanges is the package's FlowChanges in the language of msgs.
+func (msgs Messages) FlowChanges() string { return msgs.text(textFlowChanges) }
+
+// FlowPlan says "Plan with AI"
+// in the language the app shows under cx.
+func FlowPlan(cx *core.Scope) string { return textFor(cx, textFlowPlan) }
+
+// FlowPlan is the package's FlowPlan in the language of msgs.
+func (msgs Messages) FlowPlan() string { return msgs.text(textFlowPlan) }
+
+// FlowProposals says "Proposed tasks"
+// in the language the app shows under cx.
+func FlowProposals(cx *core.Scope) string { return textFor(cx, textFlowProposals) }
+
+// FlowProposals is the package's FlowProposals in the language of msgs.
+func (msgs Messages) FlowProposals() string { return msgs.text(textFlowProposals) }
+
+// FlowCreateSelected says "Create selected tasks"
+// in the language the app shows under cx.
+func FlowCreateSelected(cx *core.Scope) string { return textFor(cx, textFlowCreateSelected) }
+
+// FlowCreateSelected is the package's FlowCreateSelected in the language of msgs.
+func (msgs Messages) FlowCreateSelected() string { return msgs.text(textFlowCreateSelected) }
+
+// FlowGoal says "What do you want to deliver?"
+// in the language the app shows under cx.
+func FlowGoal(cx *core.Scope) string { return textFor(cx, textFlowGoal) }
+
+// FlowGoal is the package's FlowGoal in the language of msgs.
+func (msgs Messages) FlowGoal() string { return msgs.text(textFlowGoal) }
+
+// FlowNoMatch says "No matching tasks"
+// in the language the app shows under cx.
+func FlowNoMatch(cx *core.Scope) string { return textFor(cx, textFlowNoMatch) }
+
+// FlowNoMatch is the package's FlowNoMatch in the language of msgs.
+func (msgs Messages) FlowNoMatch() string { return msgs.text(textFlowNoMatch) }
+
+// FlowBoard says "Board"
+// in the language the app shows under cx.
+func FlowBoard(cx *core.Scope) string { return textFor(cx, textFlowBoard) }
+
+// FlowBoard is the package's FlowBoard in the language of msgs.
+func (msgs Messages) FlowBoard() string { return msgs.text(textFlowBoard) }
+
+// FlowRunPlan says "Generate plan"
+// in the language the app shows under cx.
+func FlowRunPlan(cx *core.Scope) string { return textFor(cx, textFlowRunPlan) }
+
+// FlowRunPlan is the package's FlowRunPlan in the language of msgs.
+func (msgs Messages) FlowRunPlan() string { return msgs.text(textFlowRunPlan) }
+
+// FlowTryAgain says "Try again"
+// in the language the app shows under cx.
+func FlowTryAgain(cx *core.Scope) string { return textFor(cx, textFlowTryAgain) }
+
+// FlowTryAgain is the package's FlowTryAgain in the language of msgs.
+func (msgs Messages) FlowTryAgain() string { return msgs.text(textFlowTryAgain) }
+
+// FlowNoPlan says "No task list was returned. Try again or create a task manually."
+// in the language the app shows under cx.
+func FlowNoPlan(cx *core.Scope) string { return textFor(cx, textFlowNoPlan) }
+
+// FlowNoPlan is the package's FlowNoPlan in the language of msgs.
+func (msgs Messages) FlowNoPlan() string { return msgs.text(textFlowNoPlan) }
+
+// FlowAuto says "Auto-run is on. New tasks may start immediately."
+// in the language the app shows under cx.
+func FlowAuto(cx *core.Scope) string { return textFor(cx, textFlowAuto) }
+
+// FlowAuto is the package's FlowAuto in the language of msgs.
+func (msgs Messages) FlowAuto() string { return msgs.text(textFlowAuto) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

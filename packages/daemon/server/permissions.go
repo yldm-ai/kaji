@@ -200,6 +200,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgMetadataCommitMessageReq: reqWorkspaceWrite,
 	protocol.MsgMetadataPullRequestReq:   reqWorkspaceWrite,
 	// Improving a prompt costs what a short message to a session does.
+	protocol.MsgMetadataPlanBoardReq:     reqWorkspaceWrite,
 	protocol.MsgMetadataImprovePromptReq: reqWorkspaceWrite,
 	// A translation runs the metadata model too, and costs what a short message to the session does.
 	protocol.MsgMetadataTranslateReq: reqWorkspaceWrite,

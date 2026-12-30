@@ -11367,3 +11367,51 @@ coordinatorSearchAll:
   message: "Search workspaces and chats"
 coordinatorLabel:
   message: "Choose a task name"
+flowTasks:
+  message: "Tasks"
+flowNew:
+  message: "New task"
+flowSearch:
+  message: "Search tasks"
+flowAttention:
+  message: "Needs me"
+flowReview:
+  message: "Review"
+flowDevelop:
+  message: "In progress"
+flowDone:
+  message: "Done"
+flowTodo:
+  message: "Backlog"
+flowProjects:
+  message: "Add project"
+flowReturn:
+  message: "Back to board"
+flowAccept:
+  message: "Mark done"
+flowSummary:
+  message: "Result"
+flowFailed:
+  message: "Failed"
+flowChanges:
+  message: "Changes"
+flowPlan:
+  message: "Plan with AI"
+flowProposals:
+  message: "Proposed tasks"
+flowCreateSelected:
+  message: "Create selected tasks"
+flowGoal:
+  message: "What do you want to deliver?"
+flowNoMatch:
+  message: "No matching tasks"
+flowBoard:
+  message: "Board"
+flowRunPlan:
+  message: "Generate plan"
+flowTryAgain:
+  message: "Try again"
+flowNoPlan:
+  message: "No task list was returned. Try again or create a task manually."
+flowAuto:
+  message: "Auto-run is on. New tasks may start immediately."

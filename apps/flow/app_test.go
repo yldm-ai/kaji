@@ -1,0 +1,171 @@
+//go:build !js
+
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/flow/internal/shell"
+	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+func TestMain(m *testing.M) { fixture.Main(m) }
+
+func TestFlowDelivery(t *testing.T) {
+	// Let the permission request reach the board instead of approving low-risk commands automatically.
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("auto_approve: off\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cl.Close() })
+
+	repo := filepath.Join(t.TempDir(), "payments")
+	if err := os.Mkdir(repo, 0755); err != nil {
+		t.Fatal(err)
+	}
+	fixture.RunGitT(t, repo, "init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("# Payments service\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fixture.RunGitT(t, repo, "add", "-A")
+	fixture.RunGitT(t, repo, "commit", "-m", "initial")
+	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo, Name: "payments"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	boards, err := cl.ListBoards(ctx, proj.ID)
+	if err != nil || len(boards) != 1 {
+		t.Fatalf("default board: %+v %v", boards, err)
+	}
+	board := boards[0]
+	board.Provider, board.Model = "demo", "kaji-fast"
+	if board, err = cl.UpsertBoard(ctx, board); err != nil {
+		t.Fatal(err)
+	}
+	cardNamed := func(title string) (protocol.BoardCard, bool) {
+		res, err := cl.ListBoardCards(ctx, board.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range res.Cards {
+			if c.Title == title {
+				return c, true
+			}
+		}
+		return protocol.BoardCard{}, false
+	}
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{Locale: "en"}), fixture.EnglishStorage(nil))
+
+	const wait = 8 * time.Second
+	app.WaitFor("id:flow-new", wait)
+	app.WaitUntil(wait, func() bool { return app.Enabled("id:flow-new") })
+	app.Press("id:flow-new")
+	app.WaitFor("id:board-card-form", wait)
+	const title = "Add a health check endpoint"
+	app.Type("id:board-card-title", title)
+	app.Type("id:board-card-prompt", "Add a /healthz endpoint that reports the build version")
+	app.Press("id:board-card-save")
+	app.WaitForGone("id:board-card-form", wait)
+	var first protocol.BoardCard
+	app.WaitUntil(wait, func() bool { var ok bool; first, ok = cardNamed(title); return ok })
+	app.WaitFor("id:flow-lane-todo >> id:flow-card-"+first.ID, wait)
+	add := func(title, prompt string) protocol.BoardCard {
+		t.Helper()
+		c, err := cl.UpsertBoardCard(ctx, protocol.BoardCard{BoardID: board.ID, Title: title, Prompt: prompt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		app.WaitFor("id:flow-card-"+c.ID, wait)
+		return c
+	}
+	second := add("Document the config flags", "Document every config flag in the README")
+	app.Settle()
+	app.Screenshot("flow/backlog")
+	app.Type("id:flow-search", "healthz")
+	app.WaitForGone("id:flow-card-"+second.ID, wait)
+	app.Press("id:flow-open-" + first.ID)
+	app.WaitFor("id:board-card-save", wait)
+	app.Press("id:board-card-save")
+	app.WaitFor("id:flow-card-"+second.ID, wait)
+	run := func(c protocol.BoardCard) protocol.BoardCard {
+		t.Helper()
+		app.Press("id:flow-start-" + c.ID)
+		var result protocol.BoardCard
+		app.WaitUntil(35*time.Second, func() bool { result, _ = cardNamed(c.Title); return result.Status == protocol.BoardInReview })
+		if result.WorkspaceID == "" || result.SessionID == "" || result.LastMessage == "" {
+			t.Fatalf("missing execution result for %s", c.Title)
+		}
+		app.WaitFor("id:flow-lane-in_review >> id:flow-card-"+c.ID, wait)
+		return result
+	}
+	first = run(first)
+	second = run(second)
+	if first.SessionID == second.SessionID || first.WorkspaceID == second.WorkspaceID {
+		t.Fatal("tasks shared a session or workspace")
+	}
+	app.Press("id:flow-open-" + first.ID)
+	app.WaitFor("id:session-conversation >> text:/Analysis for/ >> nth=0", wait)
+	app.WaitFor("id:flow-changes", wait)
+	app.Settle()
+	app.Screenshot("flow/detail")
+	app.Press("id:flow-changes")
+	app.WaitFor("id:pane-diff", wait)
+	app.Press("id:flow-changes")
+	app.WaitFor("id:session-composer", wait)
+	app.Type("id:flow-feedback", "Verify the status code")
+	app.WaitUntil(wait, func() bool { return !app.Enabled("id:flow-accept") })
+	app.Press("id:flow-revise")
+	app.WaitUntil(30*time.Second, func() bool {
+		c, _ := cardNamed(title)
+		return c.Status == protocol.BoardInReview && c.SessionID == first.SessionID && strings.Contains(c.LastMessage, "Verify the status code")
+	})
+	app.WaitFor("id:flow-accept", wait)
+	app.Press("id:flow-accept")
+	app.WaitUntil(wait, func() bool { c, _ := cardNamed(title); return c.Status == protocol.BoardDone })
+	app.Press("id:flow-back")
+	app.WaitFor("id:flow-lane-done >> id:flow-card-"+first.ID, wait)
+	app.WaitFor("id:flow-lane-in_review >> id:flow-card-"+second.ID, wait)
+	add("Normalize invoice totals", "Keep the same rounding rule across currencies")
+	add("Retry interrupted transfers", "Cover duplicate transfers in integration tests")
+	pending := add("Verify release scripts", "Run shell verification with permission")
+	app.Press("id:flow-start-" + pending.ID)
+	app.WaitFor("id:flow-lane-attention >> id:flow-card-"+pending.ID, 30*time.Second)
+	app.Settle()
+	app.Screenshot("flow/delivery")
+	app.Press("id:flow-open-" + pending.ID)
+	app.WaitFor("id:attention-slot >> id:perm-allow-once", wait)
+	app.Advance(state.CardGuard)
+	app.Press("id:perm-allow-once")
+	app.WaitForGone("id:permission-card", wait)
+	app.Press("id:flow-back")
+	app.WaitFor("id:flow-lane-in_review >> id:flow-card-"+pending.ID, 30*time.Second)
+	app.Press("id:flow-plan")
+	app.WaitFor("id:flow-goal", wait)
+	app.Key("escape")
+	app.WaitForGone("id:flow-planner", wait)
+}

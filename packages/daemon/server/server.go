@@ -1710,6 +1710,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			FileQuotes:               true,
 			TerminalQuotes:           true,
 			WorkspaceFolders:         true,
+			BoardPlanning:            true,
 			ImprovePrompts:           true,
 			StartRepository:          true,
 			TranslateReplies:         true,

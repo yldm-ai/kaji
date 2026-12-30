@@ -106,3 +106,22 @@ type MetadataSuggestRepliesRequest struct {
 type MetadataSuggestRepliesResponse struct {
 	Replies []string `json:"replies,omitempty"`
 }
+
+const (
+	MsgMetadataPlanBoardReq  = "board.metadata.plan.request"
+	MsgMetadataPlanBoardResp = "board.metadata.plan.response"
+)
+
+type PlanBoardRequest struct {
+	ProjectID string `json:"projectId"`
+	Goal      string `json:"goal"`
+}
+
+// PlannedTask contains only text. The model cannot set permissions, link a workspace or start a task.
+type PlannedTask struct {
+	Title  string `json:"title"`
+	Prompt string `json:"prompt"`
+}
+type BoardPlan struct {
+	Tasks []PlannedTask `json:"tasks"`
+}

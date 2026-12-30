@@ -11188,3 +11188,51 @@ coordinatorSearchAll:
   message: "ワークスペースとチャットを検索"
 coordinatorLabel:
   message: "タスク名を入力"
+flowTasks:
+  message: "タスク"
+flowNew:
+  message: "タスクを作成"
+flowSearch:
+  message: "タスクを検索"
+flowAttention:
+  message: "確認待ち"
+flowReview:
+  message: "レビュー"
+flowDevelop:
+  message: "開発中"
+flowDone:
+  message: "完了"
+flowTodo:
+  message: "未着手"
+flowProjects:
+  message: "プロジェクトを追加"
+flowReturn:
+  message: "ボードに戻る"
+flowAccept:
+  message: "完了にする"
+flowSummary:
+  message: "実行結果"
+flowFailed:
+  message: "失敗"
+flowChanges:
+  message: "変更"
+flowPlan:
+  message: "AI で分割"
+flowProposals:
+  message: "タスク案"
+flowCreateSelected:
+  message: "選択したタスクを作成"
+flowGoal:
+  message: "何を実現しますか？"
+flowNoMatch:
+  message: "該当するタスクはありません"
+flowBoard:
+  message: "ボード"
+flowRunPlan:
+  message: "計画を作成"
+flowTryAgain:
+  message: "再生成"
+flowNoPlan:
+  message: "タスク案がありません。再生成するか手動で作成してください。"
+flowAuto:
+  message: "自動実行が有効です。作成後すぐに開始する場合があります。"
