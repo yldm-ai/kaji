@@ -23,15 +23,17 @@ import (
 
 const tagline = "Coding agents on all your computers"
 
-// commands are the few that matter at the start, and the one that lists the rest. The first names a provider, because kaji run without one uses the demo agent.
-func commands(p *Providers) [][2]string {
-	provider := "claude"
+const defaultProviderCommand = `kaji run --provider claude "fix the bug"`
+
+// buildCommands fills the fixed 5 starter commands on the stack without allocating when using the default provider.
+func buildCommands(p *Providers) [5][2]string {
+	first := defaultProviderCommand
 	// A longer name would push the explanations out of the window.
-	if p != nil && p.Use != "" && len(p.Use) <= 20 {
-		provider = p.Use
+	if p != nil && p.Use != "" && p.Use != "claude" && len(p.Use) <= 20 {
+		first = "kaji run --provider " + p.Use + ` "fix the bug"`
 	}
-	return [][2]string{
-		{"kaji run --provider " + provider + ` "fix the bug"`, "Give an agent a task"},
+	return [5][2]string{
+		{first, "Give an agent a task"},
 		{"kaji ls", "See your sessions"},
 		{"kaji attach <session>", "Chat with it here"},
 		{"kaji control status", "See what needs you"},
@@ -73,7 +75,6 @@ type span struct {
 
 func plain(s string) span                  { return span{text: s} }
 func note(s string) span                   { return span{text: s, color: muted} }
-func command(s string) span                { return span{text: s, color: azure, bold: true} }
 func colored(c color.Color, s string) span { return span{text: s, color: c} }
 
 const welcomeSpaces = "                                                                "
@@ -240,21 +241,143 @@ var welcomeOutBufPool = sync.Pool{
 	},
 }
 
+type welcomeLineWriter struct {
+	out     *bytes.Buffer
+	lineBuf *bytes.Buffer
+	t       terminal
+	ps      *paletteStyleCache
+	vis     int
+}
+
+func (lw *welcomeLineWriter) start() {
+	lw.lineBuf.Reset()
+	lw.lineBuf.WriteString(margin)
+	lw.vis = len(margin)
+}
+
+func (lw *welcomeLineWriter) finish() {
+	if lw.t.rich && lw.vis > lw.t.width {
+		// A line that wraps would tear the banner apart.
+		writeTrimmedLine(lw.out, ansi.Truncate(lw.lineBuf.String(), lw.t.width, "…"))
+		return
+	}
+	writeTrimmedBytes(lw.out, lw.lineBuf.Bytes())
+}
+
+func (lw *welcomeLineWriter) wrapFor(c color.Color, bold bool) spanWrap {
+	if lw.t.colors == noColor {
+		return spanWrap{}
+	}
+	if lw.ps != nil {
+		switch {
+		case bold && c == nil:
+			return lw.ps.bold
+		case !bold && c == muted:
+			return lw.ps.muted
+		case bold && c == azure:
+			return lw.ps.azureBold
+		case !bold && c == green:
+			return lw.ps.green
+		case !bold && c == amber:
+			return lw.ps.amber
+		}
+	}
+	return buildSpanWrap(lw.t.colors, c, bold)
+}
+
+func (lw *welcomeLineWriter) label(name string) {
+	lw.start()
+	lbl := padRightLabel(name)
+	lw.vis += len(lbl)
+	w := lw.wrapFor(muted, false)
+	lw.lineBuf.WriteString(w.pre)
+	lw.lineBuf.WriteString(lbl)
+	lw.lineBuf.WriteString(w.suf)
+}
+
+func (lw *welcomeLineWriter) plain(s string) {
+	if s == "" {
+		return
+	}
+	lw.vis += spanColumns(s)
+	lw.lineBuf.WriteString(s)
+}
+
+func (lw *welcomeLineWriter) plainASCIIBytes(b []byte) {
+	if len(b) == 0 {
+		return
+	}
+	lw.vis += len(b)
+	lw.lineBuf.Write(b)
+}
+
+func (lw *welcomeLineWriter) plainStrBytes(a string, b []byte) {
+	if a == "" && len(b) == 0 {
+		return
+	}
+	lw.vis += spanColumns(a) + spanColumnsBytes(b)
+	lw.lineBuf.WriteString(a)
+	lw.lineBuf.Write(b)
+}
+
+func (lw *welcomeLineWriter) styled(c color.Color, bold bool, s string) {
+	if s == "" {
+		return
+	}
+	lw.vis += spanColumns(s)
+	w := lw.wrapFor(c, bold)
+	lw.lineBuf.WriteString(w.pre)
+	lw.lineBuf.WriteString(s)
+	lw.lineBuf.WriteString(w.suf)
+}
+
+func (lw *welcomeLineWriter) styled2(c color.Color, bold bool, a, b string) {
+	if a == "" && b == "" {
+		return
+	}
+	lw.vis += spanColumns(a) + spanColumns(b)
+	w := lw.wrapFor(c, bold)
+	lw.lineBuf.WriteString(w.pre)
+	lw.lineBuf.WriteString(a)
+	lw.lineBuf.WriteString(b)
+	lw.lineBuf.WriteString(w.suf)
+}
+
+func (lw *welcomeLineWriter) note(s string)          { lw.styled(muted, false, s) }
+func (lw *welcomeLineWriter) note2(a, b string)      { lw.styled2(muted, false, a, b) }
+func (lw *welcomeLineWriter) bold(s string)          { lw.styled(nil, true, s) }
+func (lw *welcomeLineWriter) command(s string)       { lw.styled(azure, true, s) }
+func (lw *welcomeLineWriter) colored(c color.Color, s string) { lw.styled(c, false, s) }
+func (lw *welcomeLineWriter) sign(c color.Color, s string) {
+	if !lw.t.rich {
+		return
+	}
+	lw.styled2(c, false, s, " ")
+}
+
+func (lw *welcomeLineWriter) emitSpans(spans []span) {
+	lw.start()
+	for _, s := range spans {
+		if s.text == "" {
+			continue
+		}
+		lw.vis += spanColumns(s.text)
+		writeStyledSpan(lw.lineBuf, lw.t.colors, lw.ps, s)
+	}
+	lw.finish()
+}
+
+func spanColumnsBytes(b []byte) int {
+	for i := 0; i < len(b); i++ {
+		if b[i] < 0x20 || b[i] >= 0x7f {
+			return ansi.StringWidth(string(b))
+		}
+	}
+	return len(b)
+}
+
 func render(w io.Writer, st Status, t terminal) {
 	ps := getPaletteStyles(t.colors)
-	paintInto := func(dst *bytes.Buffer, spans []span) int {
-		dst.Reset()
-		dst.WriteString(margin)
-		vis := len(margin)
-		for _, s := range spans {
-			if s.text == "" {
-				continue
-			}
-			vis += spanColumns(s.text)
-			writeStyledSpan(dst, t.colors, ps, s)
-		}
-		return vis
-	}
 
 	var banner []string
 	if t.rich && t.height >= bannerHeight {
@@ -268,9 +391,19 @@ func render(w io.Writer, st Status, t terminal) {
 	if t.rich {
 		leading = 1
 	}
-	choices := commandLines(commands(st.Providers), t)
+	cmds := buildCommands(st.Providers)
+	cmdWidth, cmdWords := 0, 0
+	for i := range cmds {
+		cmdWidth = max(cmdWidth, len(cmds[i][0]))
+		cmdWords = max(cmdWords, len(cmds[i][1]))
+	}
+	narrowCmds := t.rich && t.width < len(margin)+cmdWidth+3+cmdWords
+	choiceLineCount := len(cmds)
+	if narrowCmds {
+		choiceLineCount *= 2
+	}
 	// The lines around the status, with the space between the parts and the prompt that follows.
-	statusLines := status(st, t, t.height-(leading+headerLines+1)-len(choices)-3)
+	statusRoom := t.height - (leading + headerLines + 1) - choiceLineCount - 3
 
 	bufs := welcomeOutBufPool.Get().(*welcomeRenderBufs)
 	out := &bufs.out
@@ -284,15 +417,7 @@ func render(w io.Writer, st Status, t terminal) {
 		}
 	}()
 
-	emitSpans := func(spans []span) {
-		vis := paintInto(lineBuf, spans)
-		if t.rich && vis > t.width {
-			// A line that wraps would tear the banner apart.
-			writeTrimmedLine(out, ansi.Truncate(lineBuf.String(), t.width, "…"))
-			return
-		}
-		writeTrimmedBytes(out, lineBuf.Bytes())
-	}
+	lw := welcomeLineWriter{out: out, lineBuf: lineBuf, t: t, ps: ps}
 
 	if t.rich {
 		out.WriteByte('\n')
@@ -302,18 +427,37 @@ func render(w io.Writer, st Status, t terminal) {
 			out.WriteString(margin)
 			writeTrimmedLine(out, bLine)
 		}
-		emitSpans([]span{plain(tagline), note("  " + st.Version)})
+		lw.start()
+		lw.plain(tagline)
+		lw.note2("  ", st.Version)
+		lw.finish()
 	} else {
-		emitSpans([]span{{text: "Kaji", bold: true}, note(" " + st.Version)})
-		emitSpans([]span{note(tagline)})
+		lw.start()
+		lw.bold("Kaji")
+		lw.note2(" ", st.Version)
+		lw.finish()
+		lw.start()
+		lw.note(tagline)
+		lw.finish()
 	}
 	out.WriteByte('\n')
-	for _, line := range statusLines {
-		emitSpans(line)
-	}
+	emitStatus(&lw, st, statusRoom)
 	out.WriteByte('\n')
-	for _, line := range choices {
-		emitSpans(line)
+	for i := range cmds {
+		if narrowCmds {
+			lw.start()
+			lw.command(cmds[i][0])
+			lw.finish()
+			lw.start()
+			lw.note2(margin, cmds[i][1])
+			lw.finish()
+			continue
+		}
+		lw.start()
+		lw.command(cmds[i][0])
+		lw.plain(welcomePadSpaces(cmdWidth - len(cmds[i][0]) + 3))
+		lw.plain(cmds[i][1])
+		lw.finish()
 	}
 	if t.rich {
 		out.WriteByte('\n')
@@ -331,112 +475,114 @@ func welcomePadSpaces(n int) string {
 	return strings.Repeat(" ", n)
 }
 
-func commandLines(commands [][2]string, t terminal) [][]span {
-	width, words := 0, 0
-	for _, c := range commands {
-		width, words = max(width, len(c[0])), max(words, len(c[1]))
+func providerLineCount(p *Providers) int {
+	if p == nil {
+		return 1
 	}
-	lines := make([][]span, 0, len(commands))
-	for _, c := range commands {
-		// A narrow window has no room for the explanations beside the commands.
-		if t.rich && t.width < len(margin)+width+3+words {
-			lines = append(lines, []span{command(c[0])}, []span{note(margin + c[1])})
-			continue
-		}
-		lines = append(lines, []span{command(c[0]), plain(welcomePadSpaces(width - len(c[0]) + 3)), plain(c[1])})
+	if len(p.Failing) > 0 {
+		return 2
 	}
-	return lines
+	return 1
 }
 
-// status puts the state into words, in about room lines if the terminal is that low.
-func status(st Status, t terminal, room int) [][]span {
-	sign := func(c color.Color, s string) span {
-		if !t.rich {
-			return span{}
-		}
-		return colored(c, s+" ")
+// appendWhere appends " on port <port>" or " at <address>" to dst without allocating when clean.
+func appendWhere(dst []byte, st Status) []byte {
+	if st.Address == "" {
+		return dst
 	}
-	at := ""
-	if st.Address != "" {
-		at = " " + where(st)
-	}
-	var lines [][]span
-	switch st.Daemon {
-	case daemonStopped:
-		return append(lines,
-			labeled("Daemon", sign(amber, "○"), plain("not running")),
-			labeled("Start it", command("kaji daemon start")),
-			labeled("At login", command("kaji daemon service install")),
-		)
-	case daemonSilent:
-		return append(lines,
-			labeled("Daemon", sign(amber, "●"), plain("does not answer"+at)),
-			labeled("Check it", command("kaji status")),
-		)
-	case daemonUnreachable:
-		return append(lines,
-			labeled("Daemon", sign(amber, "●"), plain("cannot be reached"+at)),
-			labeled("", plain(clean(st.Problem))),
-			labeled("Check it", command("kaji status")),
-		)
-	}
-	running := labeled("Daemon", sign(green, "●"), plain("running"+at))
-	if st.DaemonVersion != "" && st.DaemonVersion != st.Version {
-		running = append(running, colored(amber, ", with version "+clean(st.DaemonVersion)))
-	}
-	lines = append(lines, running)
-	providers := providerLines(st.Providers, t)
-	lines = append(lines, hostLines(st, t, room-len(lines)-len(providers))...)
-	return append(lines, providers...)
-}
-
-// where says how the daemon is reached. A daemon that listens on every address has none to name.
-func where(st Status) string {
 	address := clean(st.Address)
 	if host, port, err := net.SplitHostPort(address); err == nil && !st.Remote {
 		if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
-			return "on port " + port
+			dst = append(dst, " on port "...)
+			return append(dst, port...)
 		}
 	}
-	return "at " + address
+	dst = append(dst, " at "...)
+	return append(dst, address...)
 }
 
-func formatRunningCol(n int) string {
+// emitStatus writes the daemon, host, and provider status lines directly via lw.
+func emitStatus(lw *welcomeLineWriter, st Status, room int) {
+	var atBuf [128]byte
+	at := appendWhere(atBuf[:0], st)
+	switch st.Daemon {
+	case daemonStopped:
+		lw.label("Daemon")
+		lw.sign(amber, "○")
+		lw.plain("not running")
+		lw.finish()
+		lw.label("Start it")
+		lw.command("kaji daemon start")
+		lw.finish()
+		lw.label("At login")
+		lw.command("kaji daemon service install")
+		lw.finish()
+		return
+	case daemonSilent:
+		lw.label("Daemon")
+		lw.sign(amber, "●")
+		lw.plainStrBytes("does not answer", at)
+		lw.finish()
+		lw.label("Check it")
+		lw.command("kaji status")
+		lw.finish()
+		return
+	case daemonUnreachable:
+		lw.label("Daemon")
+		lw.sign(amber, "●")
+		lw.plainStrBytes("cannot be reached", at)
+		lw.finish()
+		lw.label("")
+		lw.plain(clean(st.Problem))
+		lw.finish()
+		lw.label("Check it")
+		lw.command("kaji status")
+		lw.finish()
+		return
+	}
+	lw.label("Daemon")
+	lw.sign(green, "●")
+	lw.plainStrBytes("running", at)
+	if st.DaemonVersion != "" && st.DaemonVersion != st.Version {
+		lw.styled2(amber, false, ", with version ", clean(st.DaemonVersion))
+	}
+	lw.finish()
+	emitHostLines(lw, st, room-1-providerLineCount(st.Providers))
+	emitProviderLines(lw, st.Providers)
+}
+
+func appendRunningCol(dst []byte, n int) []byte {
 	var buf [32]byte
 	digits := strconv.AppendInt(buf[:0], int64(n), 10)
-	var out [32]byte
-	p := 0
 	for pad := 3 - len(digits); pad > 0; pad-- {
-		out[p] = ' '
-		p++
+		dst = append(dst, ' ')
 	}
-	p += copy(out[p:], digits)
-	p += copy(out[p:], " running")
-	return string(out[:p])
+	dst = append(dst, digits...)
+	return append(dst, " running"...)
 }
 
-func formatCPUPercent(pct float64) string {
+func appendCPUPercent(dst []byte, pct float64) []byte {
 	rounded := int(pct + 0.5)
 	if pct < 0 {
 		rounded = int(pct - 0.5)
 	}
 	var buf [16]byte
 	digits := strconv.AppendInt(buf[:0], int64(rounded), 10)
-	var out [16]byte
-	p := 0
 	for pad := 3 - len(digits); pad > 0; pad-- {
-		out[p] = ' '
-		p++
+		dst = append(dst, ' ')
 	}
-	p += copy(out[p:], digits)
-	out[p] = '%'
-	return string(out[:p+1])
+	dst = append(dst, digits...)
+	return append(dst, '%')
 }
 
-func hostLines(st Status, t terminal, room int) [][]span {
+func emitHostLines(lw *welcomeLineWriter, st Status, room int) {
 	h := st.Hosts
 	if h == nil {
-		return [][]span{labeled("Hosts", plain("no answer yet"), note("  kaji cluster load asks again"))}
+		lw.label("Hosts")
+		lw.plain("no answer yet")
+		lw.note("  kaji cluster load asks again")
+		lw.finish()
+		return
 	}
 	var hdrBuf [96]byte
 	hb := hdrBuf[:0]
@@ -452,18 +598,19 @@ func hostLines(st Status, t terminal, room int) [][]span {
 	} else {
 		hb = append(hb, " sessions running"...)
 	}
-	firstLine := make([]span, 0, 3)
-	firstLine = append(firstLine, note(padRightLabel("Hosts")), plain(string(hb)))
+	lw.label("Hosts")
+	lw.plainASCIIBytes(hb)
 	if h.Next == "" {
-		firstLine = append(firstLine, colored(amber, ", none has room"))
+		lw.colored(amber, ", none has room")
 	}
+	lw.finish()
+
 	list := h.List
-	if t.rich && (t.width < tableWidth || len(list) > room-1) {
-		flow := hostFlow(list, t, max(1, room-1))
-		lines := make([][]span, 1+len(flow))
-		lines[0] = firstLine
-		copy(lines[1:], flow)
-		return lines
+	if lw.t.rich && (lw.t.width < tableWidth || len(list) > room-1) {
+		for _, line := range hostFlow(list, lw.t, max(1, room-1)) {
+			lw.emitSpans(line)
+		}
+		return
 	}
 	var nameStack [16]string
 	var widthStack [16]int
@@ -477,8 +624,8 @@ func hostLines(st Status, t terminal, room int) [][]span {
 		hostWidths = make([]int, len(list))
 	}
 	names := 0
-	for i, host := range list {
-		name := hostName(host)
+	for i := range list {
+		name := hostName(list[i])
 		w := spanColumns(name)
 		hostNames[i] = name
 		hostWidths[i] = w
@@ -486,26 +633,70 @@ func hostLines(st Status, t terminal, room int) [][]span {
 			names = w
 		}
 	}
-	lines := make([][]span, 1, 1+len(list))
-	lines[0] = firstLine
-	for i, host := range list {
-		name := hostNames[i]
-		line := make([]span, 0, 10)
-		line = append(line, note(padRightLabel("")), plain(name), plain(welcomePadSpaces(names-hostWidths[i]+2)))
+	var cpuBuf [16]byte
+	var runBuf [32]byte
+	for i := range list {
+		host := list[i]
+		lw.label("")
+		lw.plain(hostNames[i])
+		lw.plain(welcomePadSpaces(names - hostWidths[i] + 2))
 		if host.Online {
-			line = appendCPU(line, host, t)
-			line = append(line, plain(formatRunningCol(host.Running)))
-		}
-		if words, c := hostNote(host, st.Remote); words != "" {
-			if host.Online {
-				line = append(line, colored(c, "  "+words))
-			} else {
-				line = append(line, colored(c, words))
+			lw.note("CPU ")
+			c := color.Color(green)
+			filled := 0
+			var pctBytes []byte
+			if host.CPU != nil {
+				pctBytes = appendCPUPercent(cpuBuf[:0], *host.CPU)
+				filled = min(meterWidth, max(0, int(*host.CPU*meterWidth/100+0.5)))
+				if *host.CPU >= 80 {
+					c = amber
+				}
 			}
+			if lw.t.rich {
+				if filled > 0 {
+					w := lw.wrapFor(c, false)
+					lw.vis += filled
+					lw.lineBuf.WriteString(w.pre)
+					lw.lineBuf.WriteString(meterFilled[filled])
+					lw.lineBuf.WriteString(w.suf)
+				}
+				rem := meterWidth - filled
+				w := lw.wrapFor(muted, false)
+				lw.vis += rem + 1
+				lw.lineBuf.WriteString(w.pre)
+				lw.lineBuf.WriteString(meterEmpty[rem])
+				lw.lineBuf.WriteString(w.suf)
+			}
+			if host.CPU != nil {
+				lw.plainASCIIBytes(pctBytes)
+			} else {
+				lw.plain("   -")
+			}
+			lw.plainASCIIBytes(appendRunningCol(runBuf[:0], host.Running))
 		}
-		lines = append(lines, line)
+		if w1, w2, w3, n, c := hostNoteParts(host, st.Remote); n > 0 {
+			w := lw.wrapFor(c, false)
+			lw.lineBuf.WriteString(w.pre)
+			if host.Online {
+				lw.lineBuf.WriteString("  ")
+				lw.vis += 2
+			}
+			lw.lineBuf.WriteString(w1)
+			lw.vis += len(w1)
+			if n >= 2 {
+				lw.lineBuf.WriteString(", ")
+				lw.lineBuf.WriteString(w2)
+				lw.vis += 2 + len(w2)
+			}
+			if n >= 3 {
+				lw.lineBuf.WriteString(", ")
+				lw.lineBuf.WriteString(w3)
+				lw.vis += 2 + len(w3)
+			}
+			lw.lineBuf.WriteString(w.suf)
+		}
+		lw.finish()
 	}
-	return lines
 }
 
 // hostFlow names the hosts one after the other in at most room lines, for a window that is too low or too narrow for a table.
@@ -560,27 +751,9 @@ var (
 	meterEmpty  = [meterWidth + 1]string{" ", "─ ", "── ", "─── ", "──── ", "───── ", "────── "}
 )
 
-// appendCPU appends the fixed-width CPU column spans to dst.
-func appendCPU(dst []span, h Host, t terminal) []span {
-	dst = append(dst, note("CPU "))
-	percent, c := "   -", color.Color(green)
-	filled := 0
-	if h.CPU != nil {
-		percent = formatCPUPercent(*h.CPU)
-		filled = min(meterWidth, max(0, int(*h.CPU*meterWidth/100+0.5)))
-		if *h.CPU >= 80 {
-			c = amber
-		}
-	}
-	if t.rich {
-		dst = append(dst, colored(c, meterFilled[filled]), note(meterEmpty[meterWidth-filled]))
-	}
-	return append(dst, plain(percent))
-}
-
-// hostNote says what is special about a host.
-func hostNote(h Host, remote bool) (string, color.Color) {
-	c := color.Color(muted)
+// hostNoteParts returns the note parts for a host without concatenating into a temporary string.
+func hostNoteParts(h Host, remote bool) (w1, w2, w3 string, n int, c color.Color) {
+	c = color.Color(muted)
 	var reason string
 	switch h.Reason {
 	case "":
@@ -608,8 +781,6 @@ func hostNote(h Host, remote bool) (string, color.Color) {
 	if h.Reason != "" {
 		c = amber
 	}
-	var w1, w2, w3 string
-	n := 0
 	add := func(w string) {
 		switch n {
 		case 0:
@@ -631,6 +802,12 @@ func hostNote(h Host, remote bool) (string, color.Color) {
 	if h.Own && !remote {
 		add("this computer")
 	}
+	return w1, w2, w3, n, c
+}
+
+// hostNote says what is special about a host.
+func hostNote(h Host, remote bool) (string, color.Color) {
+	w1, w2, w3, n, c := hostNoteParts(h, remote)
 	switch n {
 	case 0:
 		return "", c
@@ -643,35 +820,54 @@ func hostNote(h Host, remote bool) (string, color.Color) {
 	}
 }
 
-func providerLines(p *Providers, t terminal) [][]span {
+func emitProviderLines(lw *welcomeLineWriter, p *Providers) {
 	if p == nil {
-		return [][]span{labeled("Providers", plain("no answer yet"), note("  kaji provider ls asks again"))}
+		lw.label("Providers")
+		lw.plain("no answer yet")
+		lw.note("  kaji provider ls asks again")
+		lw.finish()
+		return
 	}
-	var lines [][]span
+	var countBuf [32]byte
 	if len(p.Ready) == 0 {
-		lines = append(lines, labeled("Providers", colored(amber, "none ready"), note(" to work, see "), command("kaji provider ls")))
+		lw.label("Providers")
+		lw.colored(amber, "none ready")
+		lw.note(" to work, see ")
+		lw.command("kaji provider ls")
+		lw.finish()
 	} else {
-		count := strconv.Itoa(len(p.Ready)) + " ready"
-		lines = append(lines, labeled("Providers", plain(count), note("  "+fit(p.Ready, t, len(count)+2))))
+		cb := strconv.AppendInt(countBuf[:0], int64(len(p.Ready)), 10)
+		cb = append(cb, " ready"...)
+		lw.label("Providers")
+		lw.plainASCIIBytes(cb)
+		lw.writeNoteFit("  ", "", p.Ready, len(cb)+2)
+		lw.finish()
 	}
 	if len(p.Failing) > 0 {
-		count := strconv.Itoa(len(p.Failing)) + " failing"
+		cb := strconv.AppendInt(countBuf[:0], int64(len(p.Failing)), 10)
+		cb = append(cb, " failing"...)
 		const help = "kaji provider ls"
-		lines = append(lines, labeled("", colored(amber, count), note("  "+fit(p.Failing, t, len(count)+len(help)+4)+"  "), command(help)))
+		lw.label("")
+		w := lw.wrapFor(amber, false)
+		lw.vis += len(cb)
+		lw.lineBuf.WriteString(w.pre)
+		lw.lineBuf.Write(cb)
+		lw.lineBuf.WriteString(w.suf)
+		lw.writeNoteFit("  ", "  ", p.Failing, len(cb)+len(help)+4)
+		lw.command(help)
+		lw.finish()
 	}
-	return lines
 }
 
-// fit joins as many names as have room beside the taken columns and counts the rest.
-func fit(names []string, t terminal, taken int) string {
-	if len(names) == 0 {
-		return ""
-	}
-	room := t.width - len(margin) - labelWidth - taken
-	var b strings.Builder
-	est := len(names) * 12
-	b.Grow(est)
+// writeNoteFit writes prefix + fit(names, t, taken) + suffix styled as muted directly into lw.lineBuf without allocating.
+func (lw *welcomeLineWriter) writeNoteFit(prefix, suffix string, names []string, taken int) {
+	w := lw.wrapFor(muted, false)
+	lw.lineBuf.WriteString(w.pre)
+	lw.lineBuf.WriteString(prefix)
+	lw.vis += len(prefix)
+	room := lw.t.width - len(margin) - labelWidth - taken
 	used := 0
+	var remBuf [16]byte
 	for i, name := range names {
 		c := clean(name)
 		cw := spanColumns(c)
@@ -681,24 +877,28 @@ func fit(names []string, t terminal, taken int) string {
 		}
 		restWidth := 0
 		if rem := len(names) - i - 1; rem > 0 {
-			// " +" + decimal digits
-			restWidth = 2 + 1
+			restWidth = 3
 			for x := rem; x >= 10; x /= 10 {
 				restWidth++
 			}
 		}
-		if t.rich && i > 0 && used+sep+cw+restWidth > room {
-			b.WriteString(" +")
-			b.WriteString(strconv.Itoa(len(names) - i))
-			return b.String()
+		if lw.t.rich && i > 0 && used+sep+cw+restWidth > room {
+			rb := append(remBuf[:0], " +"...)
+			rb = strconv.AppendInt(rb, int64(len(names)-i), 10)
+			lw.lineBuf.Write(rb)
+			lw.vis += len(rb)
+			break
 		}
 		if i > 0 {
-			b.WriteString(", ")
+			lw.lineBuf.WriteString(", ")
 		}
-		b.WriteString(c)
+		lw.lineBuf.WriteString(c)
 		used += sep + cw
+		lw.vis += sep + cw
 	}
-	return b.String()
+	lw.lineBuf.WriteString(suffix)
+	lw.vis += len(suffix)
+	lw.lineBuf.WriteString(w.suf)
 }
 
 // clean takes control sequences out of text that comes from elsewhere, such as the name of a host.

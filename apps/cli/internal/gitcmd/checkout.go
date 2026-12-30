@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -297,13 +298,28 @@ func optionalPRNumber(args []string) (int, error) {
 	return n, nil
 }
 
+var diffBufPool = sync.Pool{
+	New: func() any {
+		return &bytes.Buffer{}
+	},
+}
+
 func printDiffFiles(files []protocol.CheckoutDiffFile, truncated bool) {
 	writeDiffFiles(os.Stdout, files, truncated)
 }
 
 func writeDiffFiles(w io.Writer, files []protocol.CheckoutDiffFile, truncated bool) {
-	var buf bytes.Buffer
-	buf.Grow(len(files)*64 + 64)
+	buf := diffBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	if need := len(files)*64 + 64; buf.Cap() < need {
+		buf.Grow(need)
+	}
+	defer func() {
+		if buf.Cap() <= 256*1024 {
+			buf.Reset()
+			diffBufPool.Put(buf)
+		}
+	}()
 	var numBuf [24]byte
 	for i := range files {
 		f := &files[i]
@@ -332,9 +348,7 @@ func writeDiffFiles(w io.Writer, files []protocol.CheckoutDiffFile, truncated bo
 		if f.Staged {
 			buf.WriteString(" (staged)")
 		}
-		if note := diffFileNote(*f); note != "" {
-			buf.WriteString(note)
-		}
+		appendDiffFileNote(buf, f)
 		buf.WriteByte('\n')
 	}
 	if truncated {
@@ -343,25 +357,36 @@ func writeDiffFiles(w io.Writer, files []protocol.CheckoutDiffFile, truncated bo
 	_, _ = w.Write(buf.Bytes())
 }
 
-// diffFileNote says why a file's contents are missing or matter less, or is empty.
-func diffFileNote(f protocol.CheckoutDiffFile) string {
-	generated := "generated"
-	if f.GeneratedReason != "" {
-		generated += ": " + f.GeneratedReason
-	}
+func appendDiffFileNote(buf *bytes.Buffer, f *protocol.CheckoutDiffFile) {
 	switch {
 	case f.Binary:
-		return " (binary)"
+		buf.WriteString(" (binary)")
 	case f.TooLarge:
-		return " (too large)"
+		buf.WriteString(" (too large)")
 	case f.Deferred && f.Generated:
-		return " (" + generated + ", not loaded)"
+		buf.WriteString(" (generated")
+		if f.GeneratedReason != "" {
+			buf.WriteString(": ")
+			buf.WriteString(f.GeneratedReason)
+		}
+		buf.WriteString(", not loaded)")
 	case f.Deferred:
-		return " (not loaded)"
+		buf.WriteString(" (not loaded)")
 	case f.Generated:
-		return " (" + generated + ")"
+		buf.WriteString(" (generated")
+		if f.GeneratedReason != "" {
+			buf.WriteString(": ")
+			buf.WriteString(f.GeneratedReason)
+		}
+		buf.WriteByte(')')
 	}
-	return ""
+}
+
+// diffFileNote says why a file's contents are missing or matter less, or is empty.
+func diffFileNote(f protocol.CheckoutDiffFile) string {
+	var buf bytes.Buffer
+	appendDiffFileNote(&buf, &f)
+	return buf.String()
 }
 
 func printDiffPatches(files []protocol.CheckoutDiffFile) {
@@ -373,8 +398,17 @@ func writeDiffPatches(w io.Writer, files []protocol.CheckoutDiffFile) {
 	for i := range files {
 		est += len(files[i].Patch) + len(files[i].NewContent) + 64
 	}
-	var buf bytes.Buffer
-	buf.Grow(min(est, 256*1024))
+	buf := diffBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	if need := min(est, 256*1024); buf.Cap() < need {
+		buf.Grow(need)
+	}
+	defer func() {
+		if buf.Cap() <= 256*1024 {
+			buf.Reset()
+			diffBufPool.Put(buf)
+		}
+	}()
 	flush := func() {
 		if buf.Len() > 0 {
 			_, _ = w.Write(buf.Bytes())
@@ -413,7 +447,7 @@ func writeDiffPatches(w io.Writer, files []protocol.CheckoutDiffFile) {
 			buf.WriteString(f.Status)
 			buf.WriteString(" file ")
 			buf.WriteString(f.Path)
-			buf.WriteString(diffFileNote(*f))
+			appendDiffFileNote(buf, f)
 			buf.WriteByte('\n')
 		}
 		if buf.Len() >= 64*1024 {

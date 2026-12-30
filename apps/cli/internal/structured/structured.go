@@ -4,7 +4,6 @@ package structured
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -71,7 +70,8 @@ var (
 	schemaCacheRing [schemaCacheSlots]*Schema
 	schemaCacheNext int
 
-	extractJSONOpts = jsonv2.JoinOptions(
+	structuredJSONV1Opts = jsonv1.DefaultOptionsV1()
+	extractJSONOpts      = jsonv2.JoinOptions(
 		jsontext.AllowDuplicateNames(true),
 		jsontext.AllowInvalidUTF8(true),
 	)
@@ -103,14 +103,14 @@ func ParseSchema(source []byte) (*Schema, error) {
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		if !jsontext.Value(source).IsValid() {
 			var dummy any
-			if err := jsonv2.Unmarshal(source, &dummy, jsonv1.DefaultOptionsV1()); err != nil {
+			if err := jsonv2.Unmarshal(source, &dummy, structuredJSONV1Opts); err != nil {
 				return nil, fmt.Errorf("parse output schema JSON: %w", err)
 			}
 		}
 		return nil, errors.New("output schema must be a JSON object")
 	}
 	var js jsonschema.Schema
-	if err := jsonv2.Unmarshal(source, &js, jsonv1.DefaultOptionsV1()); err != nil {
+	if err := jsonv2.Unmarshal(source, &js, structuredJSONV1Opts); err != nil {
 		if !jsontext.Value(source).IsValid() {
 			return nil, fmt.Errorf("parse output schema JSON: %w", err)
 		}
@@ -138,8 +138,15 @@ func (s *Schema) Validate(value any) []string {
 	if err == nil {
 		return nil
 	}
+	msg := err.Error()
+	if strings.IndexByte(msg, '\n') < 0 {
+		if trimmed := strings.TrimSpace(msg); trimmed != "" {
+			return []string{trimmed}
+		}
+		return nil
+	}
 	var out []string
-	for _, line := range strings.Split(err.Error(), "\n") {
+	for line := range strings.SplitSeq(msg, "\n") {
 		if line = strings.TrimSpace(line); line != "" {
 			out = append(out, line)
 		}
@@ -204,7 +211,7 @@ func retryPrompt(basePrompt string, errs []string) string {
 }
 
 // Generate runs the prompt/validate/re-prompt loop and returns the first conforming JSON value as the session wrote it, since decoding would round large numbers.
-func Generate(ctx context.Context, caller Caller, prompt string, schema *Schema, maxRetries int) (json.RawMessage, error) {
+func Generate(ctx context.Context, caller Caller, prompt string, schema *Schema, maxRetries int) (jsontext.Value, error) {
 	if maxRetries < 0 {
 		maxRetries = 0
 	}
@@ -220,7 +227,7 @@ func Generate(ctx context.Context, caller Caller, prompt string, schema *Schema,
 			return nil, err
 		}
 		lastResponse = resp
-		var raw json.RawMessage
+		var raw jsontext.Value
 		var parsed any
 		extracted := ExtractJSON(resp)
 		sc.sr.Reset(extracted)
@@ -231,9 +238,9 @@ func Generate(ctx context.Context, caller Caller, prompt string, schema *Schema,
 		}
 		val, err := sc.dec.ReadValue()
 		if err == nil {
-			err = jsonv2.Unmarshal(val, &parsed, jsonv1.DefaultOptionsV1())
+			err = jsonv2.Unmarshal(val, &parsed, structuredJSONV1Opts)
 			if err == nil {
-				raw = json.RawMessage(slices.Clone(val))
+				raw = jsontext.Value(slices.Clone(val))
 			}
 		}
 		if err != nil {

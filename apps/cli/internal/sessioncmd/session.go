@@ -522,50 +522,81 @@ func filterSessions(list []protocol.SessionSnapshot, activeWorkspaces map[string
 	if o.cwd != "" {
 		cleanRoot, winRoot = normalizeRootPath(o.cwd)
 	}
+	// Flatten labelFilter once outside the per-session loop to avoid initializing a map iterator for every session.
+	type labelKV struct{ k, v string }
+	var singleLabelK, singleLabelV string
+	var labelPairsBuf [4]labelKV
+	var labelPairs []labelKV
+	switch len(labelFilter) {
+	case 0:
+	case 1:
+		for k, v := range labelFilter {
+			singleLabelK, singleLabelV = k, v
+		}
+	default:
+		if len(labelFilter) <= len(labelPairsBuf) {
+			labelPairs = labelPairsBuf[:0]
+		} else {
+			labelPairs = make([]labelKV, 0, len(labelFilter))
+		}
+		for k, v := range labelFilter {
+			labelPairs = append(labelPairs, labelKV{k: k, v: v})
+		}
+	}
 	type rankedIdx struct {
 		idx       int
 		rank      int
 		createdAt time.Time
 	}
-	matched := make([]rankedIdx, 0, len(list))
+	var matchStack [512]rankedIdx
+	var matched []rankedIdx
+	if len(list) <= len(matchStack) {
+		matched = matchStack[:0]
+	} else {
+		matched = make([]rankedIdx, 0, len(list))
+	}
+	checkActive := !o.global && !o.all && activeWorkspaces != nil
+	hasLabel1 := len(labelFilter) == 1
+	hasLabels := len(labelPairs) > 0
 	for i := range list {
 		a := &list[i]
 		if !o.all && a.Archived {
 			continue
 		}
-		if !o.global && !o.all && activeWorkspaces != nil && !activeWorkspaces[a.WorkspaceID] {
+		if checkActive && !activeWorkspaces[a.WorkspaceID] {
 			continue
 		}
 		if o.thinking != "" && a.ThinkingOption != o.thinking {
 			continue
 		}
-		var state string
-		if o.status != "" {
-			state = protocol.SessionHookState(*a)
-			if state != o.status {
+		if hasLabel1 {
+			if a.Labels[singleLabelK] != singleLabelV {
+				continue
+			}
+		} else if hasLabels {
+			match := true
+			for _, kv := range labelPairs {
+				if a.Labels[kv.k] != kv.v {
+					match = false
+					break
+				}
+			}
+			if !match {
 				continue
 			}
 		}
 		if cleanRoot != "" && !isSameOrDescendantClean(cleanRoot, winRoot, a.Cwd) {
 			continue
 		}
-		match := true
-		for k, v := range labelFilter {
-			if a.Labels[k] != v {
-				match = false
-				break
-			}
+		state := protocol.SessionHookState(*a)
+		if o.status != "" && state != o.status {
+			continue
 		}
-		if match {
-			if state == "" {
-				state = protocol.SessionHookState(*a)
-			}
-			matched = append(matched, rankedIdx{
-				idx:       i,
-				rank:      sessionStateRank(state),
-				createdAt: a.CreatedAt,
-			})
-		}
+		matched = append(matched, rankedIdx{
+			idx:       i,
+			rank:      sessionStateRank(state),
+			createdAt: a.CreatedAt,
+		})
 	}
 	if len(matched) == 0 {
 		return nil
@@ -591,11 +622,47 @@ func normalizeRootPath(root string) (string, bool) {
 	return filepath.Clean(root), win
 }
 
+// isCleanSlashPath reports whether p is already canonical under Unix filepath.Clean (non-empty, no "//", no trailing "/" unless "/", and no "." or ".." path segments).
+func isCleanSlashPath(p string) bool {
+	n := len(p)
+	if n == 0 {
+		return false
+	}
+	if n == 1 {
+		return p[0] != '.'
+	}
+	if p[n-1] == '/' {
+		return false
+	}
+	segStart := 0
+	for i := 0; i <= n; i++ {
+		if i < n && p[i] != '/' {
+			continue
+		}
+		segLen := i - segStart
+		if segLen == 0 {
+			if i > 0 {
+				return false // "//"
+			}
+		} else if segLen == 1 && p[segStart] == '.' {
+			return false
+		} else if segLen == 2 && p[segStart] == '.' && p[segStart+1] == '.' {
+			return false
+		}
+		segStart = i + 1
+	}
+	return true
+}
+
 func isSameOrDescendantClean(cleanRoot string, winRoot bool, path string) bool {
 	if winRoot {
-		path = strings.ReplaceAll(path, `\`, "/")
+		if strings.IndexByte(path, '\\') >= 0 {
+			path = strings.ReplaceAll(path, `\`, "/")
+		}
+		path = filepath.Clean(path)
+	} else if filepath.Separator != '/' || !isCleanSlashPath(path) {
+		path = filepath.Clean(path)
 	}
-	path = filepath.Clean(path)
 	if cleanRoot == path {
 		return true
 	}
@@ -607,6 +674,10 @@ func isSameOrDescendantClean(cleanRoot string, winRoot bool, path string) bool {
 		if len(path) > len(cleanRoot) && path[len(cleanRoot)] == filepath.Separator {
 			return true
 		}
+	}
+	// Two clean absolute Unix paths cannot have a non-".." relative path unless path starts with cleanRoot/.
+	if !winRoot && filepath.Separator == '/' && len(cleanRoot) > 0 && cleanRoot[0] == '/' && len(path) > 0 && path[0] == '/' {
+		return false
 	}
 	rel, err := filepath.Rel(cleanRoot, path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))

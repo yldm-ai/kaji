@@ -146,20 +146,56 @@ type workspaceTopic struct {
 	WorkspaceIDs []string `json:"workspaceIds"`
 }
 
+func compareLowerASCII(a, b string) int {
+	n := min(len(a), len(b))
+	for i := 0; i < n; i++ {
+		ca, cb := a[i], b[i]
+		if ca >= 0x80 || cb >= 0x80 {
+			return strings.Compare(strings.ToLower(a), strings.ToLower(b))
+		}
+		if ca >= 'A' && ca <= 'Z' {
+			ca += 'a' - 'A'
+		}
+		if cb >= 'A' && cb <= 'Z' {
+			cb += 'a' - 'A'
+		}
+		if ca != cb {
+			if ca < cb {
+				return -1
+			}
+			return 1
+		}
+	}
+	if len(a) < len(b) {
+		return -1
+	}
+	if len(a) > len(b) {
+		return 1
+	}
+	return 0
+}
+
 func workspaceTopics(workspaces []protocol.Workspace) []workspaceTopic {
 	topics := []workspaceTopic{}
-	for _, w := range workspaces {
+	var index map[string]int
+	for i := range workspaces {
+		w := &workspaces[i]
 		if w.Topic == "" {
 			continue
 		}
-		i := slices.IndexFunc(topics, func(t workspaceTopic) bool { return t.Topic == w.Topic })
-		if i < 0 {
-			i, topics = len(topics), append(topics, workspaceTopic{Topic: w.Topic})
+		if index == nil {
+			index = make(map[string]int, min(len(workspaces), 32))
 		}
-		topics[i].WorkspaceIDs = append(topics[i].WorkspaceIDs, w.ID)
+		idx, ok := index[w.Topic]
+		if !ok {
+			idx = len(topics)
+			index[w.Topic] = idx
+			topics = append(topics, workspaceTopic{Topic: w.Topic})
+		}
+		topics[idx].WorkspaceIDs = append(topics[idx].WorkspaceIDs, w.ID)
 	}
 	slices.SortFunc(topics, func(a, b workspaceTopic) int {
-		return strings.Compare(strings.ToLower(a.Topic), strings.ToLower(b.Topic))
+		return compareLowerASCII(a.Topic, b.Topic)
 	})
 	return topics
 }

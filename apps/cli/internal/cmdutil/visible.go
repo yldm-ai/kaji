@@ -26,6 +26,15 @@ func appendVisibleCodepoint(dst []byte, r rune) []byte {
 	return append(dst, '>')
 }
 
+// isFastGraphic reports true for common contiguous BMP graphic ranges (CJK Unified Ideographs, Hiragana, Katakana, Hangul Syllables) to avoid binary-searching unicode.GraphicRanges on every CJK rune.
+func isFastGraphic(r rune) bool {
+	return (r >= 0x4E00 && r <= 0x9FFF) ||
+		(r >= 0x3041 && r <= 0x3096) ||
+		(r >= 0x30A1 && r <= 0x30FA) ||
+		(r >= 0xAC00 && r <= 0xD7A3) ||
+		(r >= 0xFF01 && r <= 0xFF60)
+}
+
 // Visible writes out as <U+XXXX> what a terminal would act on or not show, apart from line breaks. It is for text that somebody decides over, where nothing may hide a part of it.
 func Visible(s string) string {
 	firstBad := -1
@@ -55,7 +64,7 @@ func Visible(s string) string {
 				break
 			}
 			r, size := utf8.DecodeRuneInString(s[i:])
-			if !unicode.IsGraphic(r) {
+			if !isFastGraphic(r) && !unicode.IsGraphic(r) {
 				firstBad = i
 				break
 			}
@@ -80,7 +89,7 @@ func Visible(s string) string {
 		r, size := rune(c), 1
 		if c >= utf8.RuneSelf {
 			r, size = utf8.DecodeRuneInString(rest[i:])
-			if unicode.IsGraphic(r) {
+			if isFastGraphic(r) || unicode.IsGraphic(r) {
 				i += size
 				continue
 			}
