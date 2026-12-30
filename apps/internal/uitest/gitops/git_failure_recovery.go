@@ -70,7 +70,16 @@ func GitFailureRecovery(t *testing.T) {
 	app.WaitFor("id:attention-header >> text:Git", 3*time.Second)
 	app.WaitFor("id:git-recovery-card >> "+"text:"+locales.In("en").GitRecoveryCommitHook(), 3*time.Second)
 	app.WaitFor("id:git-recovery-card >> text:1 issue found", 3*time.Second)
-	app.Type("id:git-recovery-instruction", "Keep the greeting text unchanged")
+	app.Settle()
+	card := app.Find("id:git-recovery-card").WindowFrame()
+	field := app.Find("id:git-recovery-instruction").WindowFrame()
+	send := app.Find("id:git-recovery-send").WindowFrame()
+	if field.Size.Width < card.Size.Width/2 || send.Origin.X+send.Size.Width > card.Origin.X+card.Size.Width+1 {
+		t.Fatalf("recovery controls do not fit the card: card=%v field=%v send=%v", card, field, send)
+	}
+	const instruction = "Keep the greeting text unchanged"
+	app.Type("id:git-recovery-instruction", instruction)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:git-recovery-instruction").Text == instruction })
 	app.Settle()
 	app.Screenshot("git-failure-recovery/commit-hook-card")
 
@@ -87,7 +96,7 @@ func GitFailureRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		raw, _ := json.Marshal(resp.Rows)
-		return strings.Contains(string(raw), "Fix the failed git commit") && strings.Contains(string(raw), "Keep the greeting text unchanged") && strings.Contains(string(raw), "lint: 1 issue found")
+		return strings.Contains(string(raw), "Fix the failed git commit") && strings.Contains(string(raw), instruction) && strings.Contains(string(raw), "lint: 1 issue found")
 	}) {
 		t.Fatalf("session %s did not receive the recovery prompt", session.ID)
 	}

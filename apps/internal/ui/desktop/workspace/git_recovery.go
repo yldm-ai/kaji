@@ -82,21 +82,21 @@ func gitRecoveryCard(cx *core.Scope, app *state.AppState) core.Node {
 					}
 				},
 			},
+			motion.Input{
+				TestID:          "git-recovery-instruction",
+				Value:           rec.Instruction.Get,
+				OnChange:        rec.Instruction.Set,
+				OnSubmit:        func(string) { rec.Send() },
+				PlaceholderFunc: func() string { return locales.GitRecoveryInstruction(cx) },
+				LabelFunc:       func() string { return locales.GitRecoveryInstruction(cx) },
+				Style:           core.Style{Width: core.Pct(100), Height: core.Pt(30)},
+			},
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 				Children: []core.Node{
-					motion.Input{
-						TestID:          "git-recovery-instruction",
-						Value:           rec.Instruction.Get,
-						OnChange:        rec.Instruction.Set,
-						OnSubmit:        func(string) { rec.Send() },
-						PlaceholderFunc: func() string { return locales.GitRecoveryInstruction(cx) },
-						LabelFunc:       func() string { return locales.GitRecoveryInstruction(cx) },
-						Style:           core.Style{FlexGrow: 1, Height: core.Pt(28)},
-					},
 					motion.Select[string]{
 						TestID:    "git-recovery-target",
-						Style:     core.Style{Width: core.Pt(150), Height: core.Pt(28), FontSize: 12},
+						Style:     core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Width: core.Pt(0), Height: core.Pt(28), FontSize: 12},
 						LabelFunc: func() string { return locales.GitRecoveryTarget(cx) },
 						Value:     rec.EffectiveTarget,
 						OnChange:  rec.Target.Set,
