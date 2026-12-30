@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	jevEveryAPIURL   = "https://api.everyapi.ai/v1/chat/completions"
+	jevEveryAPIURL   = "https://api.everyapi.ai/v1/systemone"
 	jevDefaultModel  = "jev-latest"
 	jevResponseLimit = 64 << 10
 )
@@ -42,40 +42,26 @@ type jevCredentials struct {
 }
 
 type jevRequest struct {
-	Model          string       `json:"model"`
-	Messages       []jevMessage `json:"messages"`
-	Temperature    float64      `json:"temperature"`
-	MaxTokens      int          `json:"max_tokens"`
-	ResponseFormat jevFormat    `json:"response_format"`
-	Provider       jevProvider  `json:"provider"`
+	Model     string                 `json:"model"`
+	State     string                 `json:"state"`
+	Questions map[string]jevQuestion `json:"questions"`
 }
 
-type jevMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
-}
-
-type jevFormat struct {
-	Type       string        `json:"type"`
-	JSONSchema jevJSONSchema `json:"json_schema"`
-}
-
-type jevJSONSchema struct {
-	Name   string         `json:"name"`
-	Strict bool           `json:"strict"`
-	Schema map[string]any `json:"schema"`
-}
-
-type jevProvider struct {
-	RequireParameters bool `json:"require_parameters"`
+type jevQuestion struct {
+	Type         string         `json:"type"`
+	Instructions string         `json:"instructions"`
+	Criteria     map[string]any `json:"criteria"`
 }
 
 type jevResponse struct {
-	Choices []struct {
-		Message struct {
-			Content string `json:"content"`
-		} `json:"message"`
-	} `json:"choices"`
+	Answers map[string]json.RawMessage `json:"answers"`
+}
+
+type jevChoiceAnswer struct {
+	Type          string             `json:"type"`
+	Choice        string             `json:"choice"`
+	Probabilities map[string]float64 `json:"probabilities"`
+	Confidence    float64            `json:"confidence"`
 }
 
 // Decide asks Jev within the hard deadline. On any failure the caller gets an
@@ -100,25 +86,18 @@ func (c JevClient) Decide(ctx context.Context, task string, fallback TaskTier) (
 	defer cancel()
 	body, err := json.Marshal(jevRequest{
 		Model: model,
-		Messages: []jevMessage{
-			{Role: "system", Content: "Classify the task as light, standard, or heavy. Return only the requested JSON. Do not decide placement, budgets, caps, or providers."},
-			{Role: "user", Content: task},
-		},
-		Temperature: 0,
-		MaxTokens:   32,
-		ResponseFormat: jevFormat{Type: "json_schema", JSONSchema: jevJSONSchema{
-			Name: "jev_task_tier", Strict: true,
-			Schema: map[string]any{
-				"type":                 "object",
-				"additionalProperties": false,
-				"properties": map[string]any{
-					"tier":       map[string]any{"type": "string", "enum": []string{"light", "standard", "heavy"}},
-					"confidence": map[string]any{"type": "number", "minimum": 0, "maximum": 1},
+		State: task,
+		Questions: map[string]jevQuestion{
+			"tier": {
+				Type:         "choice",
+				Instructions: "Choose the task tier. Do not decide placement, budgets, caps, or providers.",
+				Criteria: map[string]any{
+					"light":    nil,
+					"standard": nil,
+					"heavy":    nil,
 				},
-				"required": []string{"tier", "confidence"},
 			},
-		}},
-		Provider: jevProvider{RequireParameters: true},
+		},
 	})
 	if err != nil {
 		return result, errors.New("jev: could not encode request")
@@ -142,17 +121,18 @@ func (c JevClient) Decide(ctx context.Context, task string, fallback TaskTier) (
 		return result, fmt.Errorf("jev: EveryAPI returned status %d", resp.StatusCode)
 	}
 	var response jevResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, jevResponseLimit)).Decode(&response); err != nil || len(response.Choices) == 0 {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, jevResponseLimit)).Decode(&response); err != nil {
 		return result, errors.New("jev: invalid decision response")
 	}
-	var decision struct {
-		Tier       TaskTier `json:"tier"`
-		Confidence float64  `json:"confidence"`
+	raw, ok := response.Answers["tier"]
+	if !ok {
+		return result, errors.New("jev: decision response omitted tier")
 	}
-	if err := json.Unmarshal([]byte(response.Choices[0].Message.Content), &decision); err != nil {
-		return result, errors.New("jev: decision was not valid JSON")
+	var answer jevChoiceAnswer
+	if err := json.Unmarshal(raw, &answer); err != nil || answer.Type != "choice" {
+		return result, errors.New("jev: decision answer was not a choice")
 	}
-	d := JevDecision{Tier: decision.Tier, Confidence: decision.Confidence, Latency: time.Since(start)}
+	d := JevDecision{Tier: TaskTier(answer.Choice), Confidence: answer.Confidence, Latency: time.Since(start)}
 	if !AcceptJevDecision(d) {
 		return result, errors.New("jev: decision was low-confidence, invalid, or too slow")
 	}
