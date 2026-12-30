@@ -8,7 +8,7 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 
 ## Decision
 
-- **A client is a directory below `apps`** with a `main` package, an `nsgo.yaml` and an `internal` of its own: `apps/ade`, `apps/studio`, `apps/companion`, `apps/coordinator`, `apps/flow`. Go closes that `internal` to the other clients and to the shared code, also in tests.
+- **A client is a directory below `apps`** with a `main` package, an `nsgo.yaml` and an `internal` of its own: `apps/ade`, `apps/studio`, `apps/companion`, `apps/coordinator`, `apps/flow`, `apps/canvas`, `apps/chat`, `apps/pilot`, `apps/arena`, `apps/inbox`, `apps/ops`, `apps/automation` and `apps/review`. Go closes that `internal` to the other clients and to the shared code, also in tests.
 - **Shared code is `apps/internal`**, and so are the texts, icons and sounds of the clients (`locales`, `assets`, `resources`), so that everything else below `apps` is a program or `tools`. It knows no client. What two clients use lies here, such as the desktop's console, which Kaji and Studio open, and the office, which Studio and the phone show.
 - **Below `apps/internal` a package lies in a group**: `state`, `ui`, `uitest`, `content` for what works on chats, documents, pictures and web pages without a user interface, and `system` for the computer the app runs on and its daemon. `localbuild` stays beside them, because installed apps recognize a checkout of Kaji by `apps/internal/localbuild/desktop.go`. `TestSharedCodeIsGrouped` refuses others.
 - **All clients are one Go module, `apps/go.mod`.** The CLI and `apps/tools/kaji-stage` stay modules of their own, because a server builds them without the clients' private modules.
@@ -22,6 +22,10 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 - **Phones have the same split as computers.** `apps/internal/ui/phone` holds the controls, the navigation, the pages and the shell, and a client is a value of `shell.Client` in it: its tabs in their order, its theme, and pages of its own by their route. The first tab is where the app starts and where back leads, and whatever leads to a tab that the client leaves out opens the first one. A page that the navigation does not know lies over any other, so a client adds one without a change to the shared code. `apps/companion` is that value and its `main`.
 - **Any number of clients share the computer's daemon.** Each holds a lock with its name in the daemon's home, and the last one that quits decides whether the daemon stops. Kaji Desktop and Studio keep `desktop.lock` and `studio.lock`, which their earlier releases look for. Every other client holds `client-<name>.lock`.
 - **Only Kaji Desktop is numbered together with the daemon** (`localdaemon.BundledVersion`). Every other client has numbers of its own, and says which daemon it goes with only when its build was told (`backendVersion`).
+
+- **Each focused client supplies its home page.** The shared window in `apps/internal/ui/desktop/focus` accepts a title, icon, destination and page constructor. Following a notification, opening a workspace or going to settings leaves a way back to that page. Pilot supplies a default system key through its client options. The other apps leave that key free.
+- **A canvas keeps positions and links on this computer, separately for each daemon.** Session identifiers name the nodes. A link alone starts no work. The user can put the preview of the last finished reply into another session’s draft and review it before sending. Moving a card or removing a link changes no session.
+- **A bot step in a linear workflow keeps two identifiers.** The workflow records its workspace and bot. The engine checks the workspace and resolves project membership and permissions for each run, even after a team changes. A missing bot cannot silently become a demo session. The server advertises `workflowBots` and manual workflows run only after a separate action.
 
 ## Alternatives considered
 
@@ -41,5 +45,7 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 - A branch from before the move gets its changes to moved files by Git's rename detection. New files that it added to a moved directory, and imports of `apps/internal` in them, need the new path.
 
 ## Verification
+
+Each of the eight focused applications has a `TestFocused` scenario against an isolated daemon and Git repository. `TestTeamWorkflowBot` runs a workflow, removes the bot from the project team and checks that the next run fails without creating a session.
 
 `TestClientsLinkOnlyTheirOwn` looks at everything that each client links for each of its targets. `TestAClientChoosesItsTabsAndPages` starts a client for phones with one common tab, a tab and a page of its own and a replaced page. `TestImportBoundaries` checks what Go leaves open: the CLI and the tools import no shared code of the clients, nothing shared brings the console or the phone's layout along, and `approot` and `hostview` know no layout. `TestRolloutOfClientsInOneModule` checks and builds a commit in which nothing names one of the clients. `TestCoordinateTasks` opens two tasks from the same main chat, checks their permissions against the daemon and brings one result back to the draft. `TestFlowDelivery` follows two worktrees through a review and a revision. `TestMetadataGenerationDaemonFlows` checks the planning request and `TestBoardPlanLimits` checks which suggestions the daemon accepts.

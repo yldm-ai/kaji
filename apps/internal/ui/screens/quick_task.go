@@ -24,8 +24,8 @@ type QuickPanel struct {
 	Open       func(sessionID string)
 }
 
-// QuickTask registers the key of state.ActionQuickTask with the operating system and opens the panel it shows over any app: Home's dispatch bar, with the same draft, project and settings. Once a task was sent the panel shows its answer and takes further questions, and leaves the window as it is; a task of several sessions has no single answer and hides the panel. A task that could not start brings the panel back with the reason and Retry. The key of a saved prompt opens the panel with prompt, the prompt's form, instead of the dispatch bar. reveal brings the window to the front, clear of what covers it.
-func QuickTask(cx *core.Scope, app *state.AppState, prompt func(*core.Scope, QuickPanel) core.Node, reveal func(show func())) {
+// QuickTask registers the key of state.ActionQuickTask with the operating system and opens the panel it shows over any app: Home's dispatch bar, with the same draft, project and settings. In background mode the panel hides on dispatch. Otherwise, once a task was sent the panel shows its answer and takes further questions, and leaves the window as it is; a task of several sessions has no single answer and hides the panel. A task that could not start brings the panel back with the reason and Retry. The key of a saved prompt opens the panel with prompt, the prompt's form, instead of the dispatch bar. reveal brings the window to the front, clear of what covers it.
+func QuickTask(cx *core.Scope, app *state.AppState, background bool, prompt func(*core.Scope, QuickPanel) core.Node, reveal func(show func())) {
 	h, sh := app.Home, app.Shell
 	ref, answerRef := &core.Ref{}, &core.Ref{}
 	answering := core.NewMemo(cx, func() bool { return h.QuickAnswer().Key != "" })
@@ -106,6 +106,9 @@ func QuickTask(cx *core.Scope, app *state.AppState, prompt func(*core.Scope, Qui
 										return
 									}
 									started.Set(append(slices.Clone(started.GetUntracked()), key))
+									if background {
+										h.CloseQuickAnswer()
+									}
 									if core.Untracked(pcx, h.QuickAnswer).Key != key {
 										panel.Hide()
 									}

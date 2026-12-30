@@ -83,6 +83,11 @@ func pages(cx *core.Scope, app *state.AppState, testID string, sheet, details, m
 	}
 }
 
+// Destination shows a full workspace or settings page reached from a focused client.
+func Destination(cx *core.Scope, app *state.AppState) core.Node {
+	return pages(cx, app, "focus-destination", func() bool { return true }, func() bool { return false }, func() bool { return false })
+}
+
 // explorerSheet reports whether the window has no room for the files beside the workspace, next to the points that taken says its own bars and lists use. It reserves 300 points for the conversation and 280 for each side of a split. A temporary sheet must never replace the user's desktop preference.
 func explorerSheet(cx *core.Scope, app *state.AppState, taken func() core.Points) func() bool {
 	shown := core.NewMemo(cx, func() bool {

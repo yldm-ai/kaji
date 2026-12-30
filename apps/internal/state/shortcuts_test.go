@@ -87,6 +87,32 @@ func TestShortcutScopeAllows(t *testing.T) {
 	}
 }
 
+func TestSystemShortcutUsesClientDefault(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Storage: core.NewStore(mapBackend{}), Post: func(func()) {}})
+	defer cx.Dispose()
+	sh := &ShellUIState{app: &AppState{Scope: cx}, ShortcutOverrides: core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{})}
+	const key = "mod+shift+space"
+	if sh.ShortcutCombo(ActionQuickTask) != "" {
+		t.Fatal("all desktop apps claimed the key")
+	}
+	sh.app.opts.Client.QuickTaskKey = key
+	if sh.ShortcutCombo(ActionQuickTask) != key {
+		t.Fatal("missing default")
+	}
+	sh.SetShortcut(ActionQuickTask, "")
+	if sh.ShortcutCombo(ActionQuickTask) != "" {
+		t.Fatal("disabled key reappeared")
+	}
+	sh.ResetShortcut(ActionQuickTask)
+	if sh.ShortcutCombo(ActionQuickTask) != key {
+		t.Fatal("reset did not restore default")
+	}
+	sh.SetShortcut("theme.cycle", key)
+	if sh.ShortcutCombo(ActionQuickTask) != "" {
+		t.Fatal("an explicit assignment must take precedence")
+	}
+}
+
 func TestShortcutConflictFollowsScopes(t *testing.T) {
 	cx := core.NewRoot(core.RootOptions{Storage: core.NewStore(mapBackend{}), Post: func(func()) {}})
 	sh := &ShellUIState{app: &AppState{Scope: cx}, ShortcutOverrides: core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{})}

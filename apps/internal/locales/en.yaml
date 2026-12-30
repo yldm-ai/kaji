@@ -11415,3 +11415,101 @@ flowNoPlan:
   message: "No task list was returned. Try again or create a task manually."
 flowAuto:
   message: "Auto-run is on. New tasks may start immediately."
+focusSearch:
+  message: "Search"
+focusTeams:
+  message: "Teams"
+focusMembers:
+  message: "Members"
+focusChooseChat:
+  message: "Choose a conversation"
+focusClear:
+  message: "No requests or errors"
+focusRequests:
+  message: "Requests"
+focusErrors:
+  message: "Errors"
+focusReply:
+  message: "Open a request to respond"
+focusLocal:
+  message: "Local changes"
+focusPulls:
+  message: "Pull requests"
+focusChooseWorkspace:
+  message: "Choose a workspace"
+focusComputers:
+  message: "Computers"
+focusRunning:
+  message: "Running"
+focusCompare:
+  message: "Compare independent implementations"
+focusRecent:
+  message: "Recent sessions"
+focusGlobalKey:
+  message: "Global shortcut"
+focusTaken:
+  message: "Shortcut unavailable. Change it in Settings."
+focusQuick:
+  message: "Open quick task"
+focusBuilder:
+  message: "Workflow builder"
+focusSchedules:
+  message: "Schedules and runs"
+focusName:
+  message: "Workflow name"
+focusAddStep:
+  message: "Add step"
+focusInstructions:
+  message: "Instructions"
+focusApproval:
+  message: "Approval"
+focusSave:
+  message: "Save workflow"
+focusEarlier:
+  message: "Move earlier"
+focusLater:
+  message: "Move later"
+focusRemove:
+  message: "Remove"
+focusLink:
+  message: "Link sessions"
+focusPass:
+  message: "Pass context"
+focusUnlink:
+  message: "Remove link"
+focusReset:
+  message: "Reset view"
+focusTarget:
+  message: "Choose a destination"
+focusOpen:
+  message: "Open conversation"
+focusNoReply:
+  message: "No reply available yet"
+focusNewSession:
+  message: "New session"
+focusPlace:
+  message: "Select sessions to place them on the canvas"
+focusZoomIn:
+  message: "Zoom in"
+focusZoomOut:
+  message: "Zoom out"
+focusAdd:
+  message: "Add to canvas"
+focusIdle:
+  message: "No active sessions"
+focusLatest:
+  message: "Last reply"
+focusPrevious:
+  message: "Use previous output"
+focusResetDraft:
+  message: "Reset draft"
+focusAll:
+  message: "All"
+focusBackground:
+  message: "Background tasks"
+focusSession:
+  message: "Session"
+focusStart:
+  message: "Start a task"
+focusNoSessions:
+  message: "No sessions yet"

@@ -150,6 +150,8 @@ type Client struct {
 	Name string
 	// OwnReleases is set for an app with releases apart from Kaji Desktop's, whose local builds it does not offer.
 	OwnReleases bool
+	// QuickTaskKey is the default before the user assigns or disables the system shortcut.
+	QuickTaskKey string
 }
 
 // BootOptions configures how AppState initializes (used by both production main and nsgotest).

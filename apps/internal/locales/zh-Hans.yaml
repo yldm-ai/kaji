@@ -11151,3 +11151,101 @@ flowNoPlan:
   message: "未收到任务清单，请重新生成或手动创建。"
 flowAuto:
   message: "自动执行已开启，新建任务可能立即启动。"
+focusSearch:
+  message: "搜索"
+focusTeams:
+  message: "团队"
+focusMembers:
+  message: "成员"
+focusChooseChat:
+  message: "选择对话"
+focusClear:
+  message: "没有待处理的请求或异常"
+focusRequests:
+  message: "请求"
+focusErrors:
+  message: "异常"
+focusReply:
+  message: "选择一条请求来处理"
+focusLocal:
+  message: "本地更改"
+focusPulls:
+  message: "拉取请求"
+focusChooseWorkspace:
+  message: "选择工作区"
+focusComputers:
+  message: "主机"
+focusRunning:
+  message: "运行中"
+focusCompare:
+  message: "对比多个独立实现"
+focusRecent:
+  message: "最近会话"
+focusGlobalKey:
+  message: "全局快捷键"
+focusTaken:
+  message: "快捷键不可用，请在设置里更改。"
+focusQuick:
+  message: "唤起快捷任务"
+focusBuilder:
+  message: "流程编排"
+focusSchedules:
+  message: "定时任务与运行记录"
+focusName:
+  message: "流程名称"
+focusAddStep:
+  message: "添加步骤"
+focusInstructions:
+  message: "执行指令"
+focusApproval:
+  message: "人工确认"
+focusSave:
+  message: "保存流程"
+focusEarlier:
+  message: "向前移动"
+focusLater:
+  message: "向后移动"
+focusRemove:
+  message: "移除"
+focusLink:
+  message: "连接会话"
+focusPass:
+  message: "传递上下文"
+focusUnlink:
+  message: "断开连接"
+focusReset:
+  message: "重置视图"
+focusTarget:
+  message: "选择接收会话"
+focusOpen:
+  message: "打开会话"
+focusNoReply:
+  message: "尚无可用回复"
+focusNewSession:
+  message: "新建会话"
+focusPlace:
+  message: "选择会话放到画布上"
+focusZoomIn:
+  message: "放大"
+focusZoomOut:
+  message: "缩小"
+focusAdd:
+  message: "添加到画布"
+focusIdle:
+  message: "暂无活跃会话"
+focusLatest:
+  message: "最新回复"
+focusPrevious:
+  message: "引用上一步结果"
+focusResetDraft:
+  message: "重置草稿"
+focusAll:
+  message: "全部"
+focusBackground:
+  message: "后台任务"
+focusSession:
+  message: "会话"
+focusStart:
+  message: "发起任务"
+focusNoSessions:
+  message: "暂无会话"

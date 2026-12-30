@@ -11236,3 +11236,101 @@ flowNoPlan:
   message: "タスク案がありません。再生成するか手動で作成してください。"
 flowAuto:
   message: "自動実行が有効です。作成後すぐに開始する場合があります。"
+focusSearch:
+  message: "検索"
+focusTeams:
+  message: "チーム"
+focusMembers:
+  message: "メンバー"
+focusChooseChat:
+  message: "会話を選択"
+focusClear:
+  message: "リクエストやエラーはありません"
+focusRequests:
+  message: "リクエスト"
+focusErrors:
+  message: "エラー"
+focusReply:
+  message: "リクエストを選択して対応"
+focusLocal:
+  message: "ローカルの変更"
+focusPulls:
+  message: "プルリクエスト"
+focusChooseWorkspace:
+  message: "ワークスペースを選択"
+focusComputers:
+  message: "コンピュータ"
+focusRunning:
+  message: "実行中"
+focusCompare:
+  message: "複数の実装を比較"
+focusRecent:
+  message: "最近のセッション"
+focusGlobalKey:
+  message: "グローバルショートカット"
+focusTaken:
+  message: "ショートカットを設定で変更してください。"
+focusQuick:
+  message: "クイックタスクを開く"
+focusBuilder:
+  message: "ワークフローの作成"
+focusSchedules:
+  message: "スケジュールと実行履歴"
+focusName:
+  message: "ワークフロー名"
+focusAddStep:
+  message: "ステップを追加"
+focusInstructions:
+  message: "指示"
+focusApproval:
+  message: "承認"
+focusSave:
+  message: "ワークフローを保存"
+focusEarlier:
+  message: "前へ移動"
+focusLater:
+  message: "後へ移動"
+focusRemove:
+  message: "削除"
+focusLink:
+  message: "セッションをつなぐ"
+focusPass:
+  message: "コンテキストを渡す"
+focusUnlink:
+  message: "接続を解除"
+focusReset:
+  message: "表示をリセット"
+focusTarget:
+  message: "渡し先を選択"
+focusOpen:
+  message: "会話を開く"
+focusNoReply:
+  message: "まだ返信がありません"
+focusNewSession:
+  message: "新しいセッション"
+focusPlace:
+  message: "セッションを選んでキャンバスに配置"
+focusZoomIn:
+  message: "拡大"
+focusZoomOut:
+  message: "縮小"
+focusAdd:
+  message: "キャンバスに追加"
+focusIdle:
+  message: "実行中のセッションはありません"
+focusLatest:
+  message: "最新の返信"
+focusPrevious:
+  message: "前の出力を使用"
+focusResetDraft:
+  message: "下書きをリセット"
+focusAll:
+  message: "すべて"
+focusBackground:
+  message: "バックグラウンドタスク"
+focusSession:
+  message: "セッション"
+focusStart:
+  message: "タスクを開始"
+focusNoSessions:
+  message: "セッションはまだありません"

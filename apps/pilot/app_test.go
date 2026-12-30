@@ -1,0 +1,68 @@
+//go:build !js
+
+package main
+
+import (
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
+	"github.com/yldm-ai/kaji/apps/pilot/internal/shell"
+	"testing"
+	"time"
+)
+
+func TestMain(m *testing.M) { fixture.Main(m) }
+
+func TestFocusedPilot(t *testing.T) {
+	a := focused.Start(t, shell.Client, false)
+	const wait = 15 * time.Second
+	a.WaitFor("id:pilot-session-"+a.First.ID, wait)
+	a.Type("id:home-dispatch", "Review the release notes")
+	a.Screenshot("pilot")
+	if fixture.Headless() {
+		a.HotKey("mod+shift+space")
+	} else {
+		a.Press("id:pilot-quick")
+	}
+	var panel *nsgotest.Surface
+	for _, surface := range a.Surfaces() {
+		if c := surface.Config(); c.Kind == nsgotest.SurfacePanel && c.Width == 720 && c.Height == 520 {
+			panel = surface
+			break
+		}
+	}
+	if panel == nil {
+		t.Fatal("missing task panel")
+	}
+	panel.WaitFor("id:quick-task >> id:home-dispatch-input", wait)
+	if got := panel.Find("id:home-dispatch-input").Text; got != "Review the release notes" {
+		t.Fatalf("panel draft: %q", got)
+	}
+	panel.Press("id:home-dispatch >> role:button >> text:Dispatch")
+	a.WaitUntil(wait, func() bool {
+		for _, e := range panel.Window() {
+			if e.Action == nsgotest.WindowHide {
+				return true
+			}
+		}
+		return false
+	})
+	if !fixture.Poll(wait, func() bool {
+		list, err := a.Client.ListSessions(t.Context(), "", false)
+		if err != nil {
+			return false
+		}
+		for _, s := range list {
+			if s.ID != a.First.ID && s.ID != a.Second.ID && s.LastAssistantText != "" {
+				return true
+			}
+		}
+		return false
+	}) {
+		t.Fatal("the quick task did not complete in the background")
+	}
+	a.Press("id:pilot-session-" + a.First.ID)
+	a.WaitFor("id:focus-back", wait)
+	a.Press("id:focus-back")
+	a.WaitFor("id:home-dispatch", wait)
+}

@@ -226,6 +226,9 @@ func (sh *ShellUIState) ShortcutCombo(id string) string {
 		}
 	}
 	a, _ := ShortcutActionByID(id)
+	if id == ActionQuickTask && sh.app != nil && sh.app.opts.Client.QuickTaskKey != "" {
+		a.Default = sh.app.opts.Client.QuickTaskKey
+	}
 	if len(overrides) == 0 || a.Default == "" {
 		return a.Default
 	}
@@ -286,6 +289,9 @@ func (sh *ShellUIState) SetShortcut(id, combo string) {
 		next := make(map[string]string, len(cur)+1)
 		for k, v := range cur {
 			next[k] = v
+		}
+		if id == ActionQuickTask && sh.app != nil && sh.app.opts.Client.QuickTaskKey != "" {
+			a.Default = sh.app.opts.Client.QuickTaskKey
 		}
 		if combo == a.Default {
 			delete(next, id)
