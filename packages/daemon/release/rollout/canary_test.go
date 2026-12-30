@@ -25,6 +25,9 @@ type testFleet struct {
 
 	notCovered, failedNode, lostHost, oldVersion, wrongAnswer, silent bool
 
+	// pool is a node of the cloud pool that is offline once the canary runs, and removed the ID of a host that is gone by then.
+	pool    bool
+	removed string
 	install []Result
 	broken  []string // agents that the canary breaks
 	noAgent bool
@@ -32,6 +35,12 @@ type testFleet struct {
 
 func (f *testFleet) Status(context.Context) (protocol.ControlStatus, error) {
 	st := protocol.ControlStatus{Hosts: []protocol.ControlHost{{Name: "control", Online: true}, {HostID: "mini", Name: "mini", Online: !f.lostHost || f.runs != "0.2.0.171"}, {HostID: "laptop", Name: "laptop"}}}
+	if f.pool {
+		st.Hosts = append(st.Hosts, protocol.ControlHost{HostID: "cloud-p1", Name: "gcp-p1", Online: f.runs != "0.2.0.171"})
+	}
+	if f.runs == "0.2.0.171" {
+		st.Hosts = slices.DeleteFunc(st.Hosts, func(h protocol.ControlHost) bool { return h.HostID != "" && h.HostID == f.removed })
+	}
 	for _, n := range f.nodes {
 		st.Hosts = append(st.Hosts, protocol.ControlHost{HostID: n.HostID, Name: n.Spec.Name, Online: true, Version: f.runs})
 	}
@@ -129,6 +138,7 @@ func TestACanaryIsTriedOnANewCloudHost(t *testing.T) {
 		"passes":                      {},
 		"the node is busy at first":   {fleet: testFleet{install: []Result{{Outcome: Waiting, Detail: "busy"}, {Outcome: Rolled}}}},
 		"a leftover node goes":        {fleet: testFleet{nodes: []protocol.CloudNode{leftover, users}}},
+		"an idle node is destroyed":   {fleet: testFleet{pool: true, removed: "cloud-p1"}},
 		"no budget":                   {testFleet{notCovered: true}, CheckHost, "the pool is off", true},
 		"the machine does not come":   {testFleet{failedNode: true}, CheckHost, "no capacity", false},
 		"no agent on the node":        {testFleet{noAgent: true}, CheckHost, "no agent works", false},
@@ -137,6 +147,8 @@ func TestACanaryIsTriedOnANewCloudHost(t *testing.T) {
 		"the node is out of reach":    {testFleet{install: slices.Repeat([]Result{{Outcome: Waiting, Detail: "no route"}}, 1000)}, CheckInstall, "no route", false},
 		"another version runs there":  {testFleet{oldVersion: true}, CheckOnline, "runs 0.2.0.170", false},
 		"a host goes offline":         {testFleet{lostHost: true}, CheckOnline, "missing mini", false},
+		"a cloud node goes offline":   {testFleet{pool: true}, CheckOnline, "missing gcp-p1", false},
+		"a host is removed":           {testFleet{removed: "mini"}, CheckOnline, "missing mini", false},
 		"an agent stops working":      {testFleet{broken: []string{"everyapi-codex"}}, CheckProviders, "everyapi-codex (error crashed)", false},
 		"the session answers nothing": {testFleet{wrongAnswer: true}, CheckSession, "I cannot", false},
 		"the event does not arrive":   {testFleet{silent: true}, CheckHook, "told of no end of se-1", false},
