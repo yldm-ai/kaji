@@ -214,3 +214,68 @@ func TestRolloutWatchDefaultsAndFlagValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestRolloutStatusSurfacesWaitAndRetryReason(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	retryAt := now.Add(2 * time.Minute)
+	st := rollout.State{
+		Head: "6f85f9c123456789012345678901234567890123",
+		Pending: &rollout.Pending{
+			Commit:     "6f85f9c123456789012345678901234567890123",
+			Since:      now.Add(-3 * time.Minute),
+			Changed:    now.Add(-2 * time.Minute),
+			WaitReason: "retry 1 in 2m0s after check github.com/yldm-ai/kaji/apps/cli failed under host pressure",
+			RetryAt:    &retryAt,
+			Retries:    1,
+		},
+		Rollout: &rollout.Rollout{
+			Commit:    "6f85f9c123456789012345678901234567890123",
+			Phase:     rollout.PhaseWaiting,
+			Error:     "build: go test apps/cli: TestCLIRunOnTheLeastLoadedHost",
+			StartedAt: now.Add(-2 * time.Minute),
+		},
+	}
+	if err := devrelease.WriteJSON(filepath.Join(dir, "state.json"), st); err != nil {
+		t.Fatal(err)
+	}
+
+	origStdout := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	cmd := NewRolloutCmd()
+	cmd.SetArgs([]string{"status", "--dir", dir})
+	execErr := cmd.Execute()
+	_ = w.Close()
+	os.Stdout = origStdout
+	if execErr != nil {
+		t.Fatalf("status execute: %v", execErr)
+	}
+	var buf strings.Builder
+	b := make([]byte, 4096)
+	for {
+		n, rerr := r.Read(b)
+		if n > 0 {
+			buf.Write(b[:n])
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	_ = r.Close()
+	out := buf.String()
+	for _, want := range []string{
+		"Next:     6f85f9c1",
+		"Waiting:  retry 1 in 2m0s after check github.com/yldm-ai/kaji/apps/cli failed under host pressure",
+		"Retry:    attempt 2 in ",
+		"Rollout:  (6f85f9c1), waiting",
+		"Error:    build: go test apps/cli: TestCLIRunOnTheLeastLoadedHost",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("status output missing %q:\n%s", want, out)
+		}
+	}
+}

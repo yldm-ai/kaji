@@ -100,6 +100,15 @@ func (t *Release) Link(ctx context.Context, b Build, platform string) (string, e
 	return t.link(ctx, rel, platform)
 }
 
+// PublishedLink returns a signed download URL if b's release is already uploaded on GitHub, or "" without uploading when it is not published yet.
+func (t *Release) PublishedLink(ctx context.Context, b Build, platform string) (string, error) {
+	rel, err := t.find(ctx, b.releaseTag(), b)
+	if err != nil || rel == nil || rel.Draft {
+		return "", err
+	}
+	return t.link(ctx, rel, platform)
+}
+
 // Prune removes the drafts of older versions whose upload broke off. One that is still to be published gets a new one when its turn comes. It keeps every release: other computers may run it, and its tag numbers the next one.
 func (t *Release) Prune(ctx context.Context, b Build) error {
 	return t.removeDrafts(ctx, func(tag string) bool {

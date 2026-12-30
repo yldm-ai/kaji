@@ -98,6 +98,12 @@ func runKept(cmd *exec.Cmd, answer *gitbin.Answer) error {
 // testBinCacheLimit bounds the persistent compiled-test cache on the rollout host. A cache larger than this no longer pays back its disk use often enough to keep.
 var testBinCacheLimit int64 = 2 << 30
 
+// checkRetryBackoff and checkRetrySettleWait pace in-check retries when host pressure is elevated so load-sensitive tests do not immediately re-fail in the same spike.
+var (
+	checkRetryBackoff    = 15 * time.Second
+	checkRetrySettleWait = time.Minute
+)
+
 // Check vets and tests the backend and the CLI of a fetched commit as the job "backend" of ci.yml does. The tests run in a clone, because some look at the history, and with an empty home, so that they cannot reach the Kaji, the sign-ins and the settings of the person who runs the rollout.
 //
 // A commit whose files are those of the last one that passed, apart from the ones that tested leaves out, passes without another run; about half of the merges change the desktop app only. For all others, go vet runs on every package and each package whose own code, transitive dependencies, package data files, or repo-level shared files changed compiles and runs in full; unchanged packages whose content-addressed pass key already succeeded are skipped. What was compiled is reused, for which -trimpath keeps the directory of the clone out of the key.
@@ -433,9 +439,10 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 
 	// again holds what failed once, to be repeated when nothing else of the check runs.
 	type repeat struct {
-		pkg   string
-		first error
-		run   func() error
+		pkg            string
+		first          error
+		run            func() error
+		pressureReason string
 	}
 	var (
 		mu              sync.Mutex
@@ -612,8 +619,17 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 					return nil // something else ended the check
 				}
 				defer giveBack()
+				prePressure, preActive := s.pressureActive(ctx)
 				began := time.Now()
 				err = test()
+				var pressureReason string
+				if err != nil {
+					if postPressure, postActive := s.pressureActive(ctx); postActive {
+						pressureReason = postPressure.Reason
+					} else if preActive {
+						pressureReason = prePressure.Reason
+					}
+				}
 				mu.Lock()
 				defer mu.Unlock()
 				if d := time.Since(began); d > longest {
@@ -622,7 +638,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 				pkgRemaining[pkg]--
 				if err != nil {
 					pkgFailedShards[pkg]++
-					again = append(again, repeat{pkg: pkg, first: err, run: test})
+					again = append(again, repeat{pkg: pkg, first: err, run: test, pressureReason: pressureReason})
 				} else if pkgRemaining[pkg] == 0 && pkgFailedShards[pkg] == 0 && passKey != "" {
 					_ = saveTestPass(passDir, passKey)
 				}
@@ -640,10 +656,25 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 			pruneTestBins(cacheDir, activeKeys, testBinCacheLimit)
 		}
 	}()
-	// A test that fails now and then must not keep a release from everybody until the next merge. One that fails twice in a row does. Its package is not remembered as passed, so the next commit runs it again.
+	// A test that fails now and then must not keep a release from everybody until the next merge. Under host pressure, pause to let load settle before repeating; if it still fails, return a retryable error so the runner retries with backoff instead of abandoning the rollout. Its package is not remembered as passed, so the next commit runs it again.
 	for _, r := range again {
 		if ctx.Err() != nil {
 			break
+		}
+		retryPressure := r.pressureReason
+		if p, active := s.pressureActive(ctx); active {
+			if retryPressure == "" {
+				retryPressure = p.Reason
+			}
+			if err := s.waitForPressureSettle(ctx, commit, checkRetrySettleWait); err != nil {
+				fail(err)
+				break
+			}
+		} else if retryPressure != "" && checkRetryBackoff > 0 {
+			select {
+			case <-ctx.Done():
+			case <-time.After(checkRetryBackoff):
+			}
 		}
 		giveBack, err := takeTest()
 		if err != nil {
@@ -652,7 +683,28 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 		err = r.run()
 		giveBack()
 		if err != nil {
-			return err
+			if p, active := s.pressureActive(ctx); active && retryPressure == "" {
+				retryPressure = p.Reason
+			}
+			if retryPressure != "" {
+				return retryableBuildError{
+					reason:        fmt.Sprintf("check %s failed under host pressure (%s): %s", r.pkg, retryPressure, firstLine(err.Error())),
+					cause:         err,
+					loadSensitive: true,
+				}
+			}
+			if isLoadSensitiveFailure(err) {
+				return retryableBuildError{
+					reason:        fmt.Sprintf("check %s timed out or was interrupted: %s", r.pkg, firstLine(err.Error())),
+					cause:         err,
+					loadSensitive: true,
+				}
+			}
+			return retryableBuildError{
+				reason:     fmt.Sprintf("check %s failed: %s", r.pkg, firstLine(err.Error())),
+				cause:      err,
+				maxRetries: defaultCheckFailureRetries,
+			}
 		}
 		s.log("the tests of %s failed once and passed when they were repeated: %v", r.pkg, r.first)
 	}

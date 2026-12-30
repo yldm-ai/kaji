@@ -396,3 +396,215 @@ func TestCheckReusesPersistentCheckoutAcrossCommits(t *testing.T) {
 		t.Fatalf("ephemeral .check-* left behind: %v", left)
 	}
 }
+
+func TestRunnerRetriesLoadSensitiveBuildFailureWithBackoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir, node := t.TempDir(), rolled()
+		f := &fixture{head: "c0", nodes: []Node{node}, start: time.Now()}
+		r := f.runner(t, dir)
+		r.Poll, r.Quiet, r.Limit, r.Retry = 10*time.Second, 20*time.Second, time.Minute, time.Minute
+
+		var (
+			mu       sync.Mutex
+			attempts int
+			failFor  = 2
+			logged   []string
+		)
+		build := r.Build
+		r.Build = func(ctx context.Context, commit string) (Build, error) {
+			mu.Lock()
+			attempts++
+			n := attempts
+			limit := failFor
+			mu.Unlock()
+			if n <= limit {
+				return Build{}, fmt.Errorf("check the commit: %w", retryableBuildError{
+					reason:        "check github.com/yldm-ai/kaji/apps/cli failed under host pressure (host CPU pressure is severe (load 34.0 on 10 cores)): TestCLIRunOnTheLeastLoadedHost",
+					cause:         errors.New("go test github.com/yldm-ai/kaji/apps/cli: --- FAIL: TestCLIRunOnTheLeastLoadedHost"),
+					loadSensitive: true,
+				})
+			}
+			return build(ctx, commit)
+		}
+		r.Log = func(format string, args ...any) {
+			mu.Lock()
+			logged = append(logged, fmt.Sprintf(format, args...))
+			mu.Unlock()
+		}
+
+		watchWith(t, r, func() {
+			pause(time.Second)
+			f.head = "c1"
+			// First attempt fails after Quiet (20s), schedules retry 1 in 1m.
+			pause(35 * time.Second)
+
+			st := state(t, dir)
+			if st.Rollout == nil || st.Rollout.Phase != PhaseWaiting {
+				t.Fatalf("after 1st load-sensitive failure: rollout = %+v, want PhaseWaiting", st.Rollout)
+			}
+			if st.Pending == nil || st.Pending.Commit != "c1" || st.Pending.Retries != 1 || st.Pending.RetryAt == nil {
+				t.Fatalf("after 1st failure: pending = %+v, want retries=1 with RetryAt", st.Pending)
+			}
+			if !strings.Contains(st.Pending.WaitReason, "TestCLIRunOnTheLeastLoadedHost") || !strings.Contains(st.Pending.WaitReason, "retry 1 in 1m") {
+				t.Fatalf("WaitReason = %q, want exact test name and retry backoff", st.Pending.WaitReason)
+			}
+
+			// During 1m backoff, no retry runs yet.
+			pause(30 * time.Second)
+			mu.Lock()
+			gotAttempts := attempts
+			mu.Unlock()
+			if gotAttempts != 1 {
+				t.Fatalf("retried too early during 1m backoff: attempts = %d", gotAttempts)
+			}
+
+			// After 1m backoff passes, 2nd attempt runs and fails, scheduling retry 2 in 2m.
+			pause(45 * time.Second)
+			st = state(t, dir)
+			if st.Pending == nil || st.Pending.Retries != 2 || !strings.Contains(st.Pending.WaitReason, "retry 2 in 2m") {
+				t.Fatalf("after 2nd failure: pending = %+v, want retries=2 with 2m backoff", st.Pending)
+			}
+
+			// After 2m backoff passes, 3rd attempt succeeds and completes rollout without needing another merge!
+			pause(2*time.Minute + 20*time.Second)
+			st = state(t, dir)
+			if st.Pending != nil || st.Rollout == nil || st.Rollout.Commit != "c1" || st.Rollout.Phase != PhaseDone {
+				t.Fatalf("after 3rd attempt recovery: state = %+v", st)
+			}
+		})
+
+		mu.Lock()
+		allLogs := strings.Join(logged, "\n")
+		mu.Unlock()
+		if !strings.Contains(allLogs, "failed transiently and will retry in 1m") || !strings.Contains(allLogs, "failed transiently and will retry in 2m") {
+			t.Errorf("missing backoff retry logs:\n%s", allLogs)
+		}
+	})
+
+	// A newer merge arriving during retry backoff coalesces cleanly and resets backoff.
+	synctest.Test(t, func(t *testing.T) {
+		dir, node := t.TempDir(), rolled()
+		f := &fixture{head: "c0", nodes: []Node{node}, start: time.Now()}
+		r := f.runner(t, dir)
+		r.Poll, r.Quiet, r.Limit, r.Retry = 10*time.Second, 20*time.Second, time.Minute, 5*time.Minute
+		build := r.Build
+		r.Build = func(ctx context.Context, commit string) (Build, error) {
+			if commit == "c1" {
+				return Build{}, retryableBuildError{
+					reason:        "check apps/cli failed under host pressure",
+					cause:         errors.New("go test apps/cli: timed out"),
+					loadSensitive: true,
+				}
+			}
+			return build(ctx, commit)
+		}
+		watchWith(t, r, func() {
+			pause(time.Second)
+			f.head = "c1"
+			pause(35 * time.Second)
+			st := state(t, dir)
+			if st.Pending == nil || st.Pending.Retries != 1 || st.Pending.RetryAt == nil {
+				t.Fatalf("expected c1 in backoff: %+v", st.Pending)
+			}
+			// Newer commit c2 arrives during the 5m backoff: resets retry backoff and rolls out after Quiet (20s).
+			f.head = "c2"
+			pause(45 * time.Second)
+			st = state(t, dir)
+			if st.Pending != nil || st.Rollout == nil || st.Rollout.Commit != "c2" || st.Rollout.Phase != PhaseDone {
+				t.Fatalf("expected newer commit c2 to coalesce and succeed: %+v", st)
+			}
+		})
+	})
+
+	// Bounded non-load-sensitive check failure retries up to maxRetries then marks PhaseFailed.
+	synctest.Test(t, func(t *testing.T) {
+		dir, node := t.TempDir(), rolled()
+		f := &fixture{head: "c0", nodes: []Node{node}, start: time.Now()}
+		r := f.runner(t, dir)
+		r.Poll, r.Quiet, r.Limit, r.Retry = 10*time.Second, 20*time.Second, time.Minute, 30*time.Second
+		var attempts atomic.Int32
+		r.Build = func(context.Context, string) (Build, error) {
+			attempts.Add(1)
+			return Build{}, retryableBuildError{
+				reason:     "check pkg/x failed: TestBroken",
+				cause:      errors.New("go test pkg/x: FAIL TestBroken"),
+				maxRetries: 2,
+			}
+		}
+		watchWith(t, r, func() {
+			pause(time.Second)
+			f.head = "c1"
+			// Attempt 1 -> 30s backoff -> attempt 2 -> 1m backoff -> attempt 3 -> PhaseFailed.
+			pause(3 * time.Minute)
+			st := state(t, dir)
+			if got := attempts.Load(); got != 3 {
+				t.Fatalf("attempts = %d, want 3 (1 initial + 2 retries)", got)
+			}
+			if st.Pending != nil || st.Rollout == nil || st.Rollout.Phase != PhaseFailed {
+				t.Fatalf("after exhausting bounded retries: state = %+v", st)
+			}
+		})
+	})
+}
+
+func TestCheckUnderHostPressureBacksOffAndReturnsRetryableError(t *testing.T) {
+	oldBackoff, oldSettle := checkRetryBackoff, checkRetrySettleWait
+	checkRetryBackoff, checkRetrySettleWait = 10*time.Millisecond, 30*time.Millisecond
+	t.Cleanup(func() { checkRetryBackoff, checkRetrySettleWait = oldBackoff, oldSettle })
+
+	origin, run := newOrigin(t)
+	write := func(name, content string) string {
+		t.Helper()
+		p := filepath.Join(origin, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(content), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+		run("add", ".")
+		run("commit", "--quiet", "-m", name)
+		return run("rev-parse", "HEAD")
+	}
+	write("go.work", "go 1.27\n\nuse (\n\t./apps/cli\n\t./apps/kaji\n\t./packages/daemon\n)\n")
+	write("packages/daemon/go.mod", "module github.com/yldm-ai/kaji/packages/daemon\n\ngo 1.27\n")
+	commit := write("packages/daemon/flaky/flaky_test.go", "package flaky\n\nimport \"testing\"\n\nfunc TestAlwaysFails(t *testing.T) { t.Fatal(\"boom under load\") }\n")
+
+	warnLoad := 16.0
+	var logged []string
+	var logMu sync.Mutex
+	s := Source{
+		URL:    origin,
+		Branch: "main",
+		Dir:    filepath.Join(t.TempDir(), "rollouts"),
+		hostState: func(context.Context) resources.HostState {
+			v := warnLoad
+			return resources.HostState{Cores: 10, Load1: &v}
+		},
+		Log: func(format string, args ...any) {
+			logMu.Lock()
+			logged = append(logged, fmt.Sprintf(format, args...))
+			logMu.Unlock()
+		},
+	}
+	if _, err := s.Head(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	err := s.Check(t.Context(), commit)
+	if err == nil {
+		t.Fatal("expected check error")
+	}
+	rerr, ok := asRetryableBuild(err)
+	if !ok || !rerr.loadSensitive || rerr.maxRetries != 0 {
+		t.Fatalf("expected loadSensitive retryableBuildError, got ok=%v rerr=%+v err=%v", ok, rerr, err)
+	}
+	if !strings.Contains(rerr.summary(), "host pressure") || !strings.Contains(rerr.summary(), "packages/daemon/flaky") {
+		t.Fatalf("unexpected retryable summary: %q", rerr.summary())
+	}
+	logMu.Lock()
+	allLogs := strings.Join(logged, "\n")
+	logMu.Unlock()
+	if !strings.Contains(allLogs, "waits before retrying failed checks") {
+		t.Errorf("expected pressure settle backoff log, got:\n%s", allLogs)
+	}
+}

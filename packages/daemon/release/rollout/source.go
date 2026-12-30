@@ -122,6 +122,48 @@ func (s Source) effectiveProcs(ctx context.Context, maxProcs int) int {
 	return max(min(devrelease.MinBuildProcs, maxProcs), resources.BuildParallelism(maxProcs, s.readHostState(ctx), resources.DefaultThresholds()))
 }
 
+func (s Source) pressureActive(ctx context.Context) (resources.PressureAssessment, bool) {
+	if s.hostState == nil && testing.Testing() {
+		return resources.PressureAssessment{}, false
+	}
+	p := resources.AssessPressure(s.readHostState(ctx), resources.DefaultThresholds())
+	return p, p.Active()
+}
+
+// waitForPressureSettle pauses up to maxWait while host CPU/memory pressure is active before retrying a failed test, returning noRoomError if a newer commit supersedes this one.
+func (s Source) waitForPressureSettle(ctx context.Context, commit string, maxWait time.Duration) error {
+	p, active := s.pressureActive(ctx)
+	if !active || maxWait <= 0 {
+		return ctx.Err()
+	}
+	s.log("%s waits before retrying failed checks: %s", short(commit), p.Reason)
+	deadline := time.Now().Add(maxWait)
+	poll := min(spacePoll, checkRetryBackoff)
+	if poll <= 0 {
+		poll = 50 * time.Millisecond
+	}
+	for {
+		rem := time.Until(deadline)
+		if rem <= 0 {
+			return ctx.Err()
+		}
+		wait := min(poll, rem)
+		select {
+		case <-ctx.Done():
+			return noRoomError{reason: p.Reason, cause: ctx.Err()}
+		case <-time.After(wait):
+		}
+		if head, err := s.Head(ctx); err == nil && head != commit {
+			return noRoomError{reason: p.Reason, cause: errOutdated}
+		}
+		p, active = s.pressureActive(ctx)
+		if !active {
+			s.log("host pressure settled for %s; retrying failed checks", short(commit))
+			return nil
+		}
+	}
+}
+
 // CanPrepare reports whether the host has headroom to speculatively build the next merge while rolling out the current one.
 func (s Source) CanPrepare(ctx context.Context) bool {
 	if s.diskFull(s.space) != nil || s.hostBusy(ctx) != nil {
@@ -450,6 +492,79 @@ func (e noRoomError) Unwrap() error { return e.cause }
 
 // noRoom reports whether err only says that the host was temporarily unable to build (disk, pressure, or simulator test), which is no verdict about the commit.
 func noRoom(err error) bool { return errors.As(err, new(noRoomError)) }
+
+// defaultCheckFailureRetries is how many runner-level backoff retries a compiled test failure gets even when host load did not read as elevated.
+const defaultCheckFailureRetries = 3
+
+// retryableBuildError marks a build or check failure that the rollout runner should retry with backoff instead of abandoning the commit until the next merge.
+type retryableBuildError struct {
+	reason        string
+	cause         error
+	loadSensitive bool
+	maxRetries    int
+}
+
+func (e retryableBuildError) Error() string {
+	if e.cause != nil {
+		return e.cause.Error()
+	}
+	return e.reason
+}
+
+func (e retryableBuildError) Unwrap() error { return e.cause }
+
+func (e retryableBuildError) summary() string {
+	if e.reason != "" {
+		return e.reason
+	}
+	if e.cause != nil {
+		return firstLine(e.cause.Error())
+	}
+	return "transient check failure"
+}
+
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = strings.TrimSpace(s[:i])
+	}
+	if len(s) > 220 {
+		s = s[:220] + "..."
+	}
+	return s
+}
+
+// isLoadSensitiveFailure reports whether err matches load starvation, test/RPC timeouts, OOM kills, or lost Go cache entries.
+func isLoadSensitiveFailure(err error) bool {
+	if err == nil {
+		return false
+	}
+	text := strings.ToLower(err.Error())
+	return strings.Contains(text, killed) ||
+		strings.Contains(text, "test timed out") ||
+		strings.Contains(text, "timed out waiting for") ||
+		strings.Contains(text, "context deadline exceeded") ||
+		lostCache(err.Error())
+}
+
+// asRetryableBuild unwraps a retryableBuildError or classifies load-sensitive failures (timeouts, OOM kills, lost cache) as retryable with backoff.
+func asRetryableBuild(err error) (retryableBuildError, bool) {
+	if err == nil {
+		return retryableBuildError{}, false
+	}
+	var rerr retryableBuildError
+	if errors.As(err, &rerr) {
+		return rerr, true
+	}
+	if isLoadSensitiveFailure(err) {
+		return retryableBuildError{
+			reason:        "load-sensitive build/check failure: " + firstLine(err.Error()),
+			cause:         err,
+			loadSensitive: true,
+		}, true
+	}
+	return retryableBuildError{}, false
+}
 
 // waitKind names what a build waits for. A wait is logged again when that changes, and not whenever the load does.
 func waitKind(err error) string {
