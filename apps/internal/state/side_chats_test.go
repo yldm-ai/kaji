@@ -115,3 +115,18 @@ func TestCompactWithoutSessionStaysInComposer(t *testing.T) {
 		t.Fatalf("draft = %q, want the command kept", got)
 	}
 }
+
+func TestSideChatRetryKeepsOnlyMatchingPermissions(t *testing.T) {
+	s := newSideChatTestState(t)
+	req := s.sideChatRequest("se-main", "inspect", nil, true)
+	if !req.AllowChanges {
+		t.Fatal("explicit write access lost")
+	}
+	s.unansweredSideChats = map[string]protocol.SideChatCreateRequest{"se-main": req}
+	if same := s.sideChatRequest("se-main", "inspect", nil, true); same.ClientMessageID != req.ClientMessageID {
+		t.Fatal("retry created a second request")
+	}
+	if safer := s.sideChatRequest("se-main", "inspect", nil, false); safer.AllowChanges || safer.ClientMessageID == req.ClientMessageID {
+		t.Fatal("retry inherited broader permissions")
+	}
+}

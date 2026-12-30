@@ -11148,3 +11148,29 @@ phUsageUnread:
   message: "{computers}は応答がないため含まれていません。"
 phUsageSignedOut:
   message: "どのコンピューターでもサインインしていません"
+coordinatorMain:
+  message: "メインチャット"
+coordinatorNewSide:
+  message: "新しいサイドチャット"
+coordinatorReturn:
+  message: "メインに戻す"
+coordinatorChoose:
+  message: "メインチャットを選択"
+coordinatorStart:
+  message: "メインチャットを開始"
+coordinatorSearch:
+  message: "サイドチャットを検索"
+coordinatorChooseWorkspace:
+  message: "ワークスペースを選択"
+coordinatorEmpty:
+  message: "何を作りますか？"
+coordinatorSidePrompt:
+  message: "このチャットに何を任せますか？"
+coordinatorNewMain:
+  message: "新しいメインチャット"
+coordinatorArchive:
+  message: "サイドチャットをアーカイブ"
+coordinatorSearchAll:
+  message: "ワークスペースとチャットを検索"
+coordinatorLabel:
+  message: "タスク名を入力"

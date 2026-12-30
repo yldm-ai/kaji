@@ -1,0 +1,48 @@
+name: Kaji Coordinator
+id: ai.yldm.kaji.coordinator
+version: 0.1.0.0
+updates:
+  channel: none
+icon:
+  apple: ../internal/assets/AppIcon.icns
+  png: ../internal/assets/Icon.png
+  linux: ../internal/assets/IconDesktop.png
+build:
+  output: dist
+  targets: [macos_arm64, linux_x64, linux_arm64]
+resources: [../internal/resources]
+i18n:
+  dir: ../internal/locales
+  source: en
+  coverage: off
+commands:
+  - name: kaji-cli
+    package: github.com/yldm-ai/kaji/apps/cli
+apple:
+  info:
+    NSCameraUsageDescription: Scan a code to pair with a computer or take a photo to attach to a message.
+    NSMicrophoneUsageDescription: Dictate messages and talk in your sessions.
+    NSSpeechRecognitionUsageDescription: Turn what you say into text.
+    NSLocalNetworkUsageDescription: Connect to your computer on the same network.
+    NSPhotoLibraryAddUsageDescription: Save pictures from your sessions to your photos.
+    # The browser shows a paired computer's web servers over plain HTTP, from a port the app forwards on this device's loopback address.
+    NSAppTransportSecurity:
+      NSAllowsLocalNetworking: true
+
+linux:
+  # Distributions without Debian packages take the AppImage.
+  packages: [deb, appimage]
+  summary: Coordinate development tasks in parallel chats
+  license: LicenseRef-proprietary
+  categories: [Development]
+  desktop:
+    Keywords: chat;development;tasks;
+  # NSGo names GTK 4 and WebKitGTK 6 itself. Without these the app starts too, but has no repositories, sound and video, 3D pictures or file dialogs, and shows Chinese and Japanese as boxes on a system with no font for them.
+  recommends:
+    deb: [git, gstreamer1.0-plugins-good, gstreamer1.0-libav, libegl1, libgles2, libgl1-mesa-dri, xdg-desktop-portal-gtk, fonts-noto-cjk]
+
+licenses:
+  allow:
+    - modernc.org/memory
+    - modernc.org/sqlite
+    - github.com/segmentio/asm

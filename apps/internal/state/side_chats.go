@@ -110,20 +110,25 @@ func (s *AppState) AskAboutInSideChat(excerpt string) {
 	if excerpt != "" {
 		excerpt = "> " + strings.ReplaceAll(excerpt, "\n", "\n> ") + "\n\n"
 	}
-	s.startSideChat(parent, "", nil, excerpt)
+	s.startSideChat(parent, "", nil, excerpt, false)
 }
 
 // StartSideChat creates a side chat beside parentID, sending prompt when it is not empty, and opens it in the side pane while that conversation is still on screen. A question that fails to start goes back into the parent's composer as a /side command, ready to send again.
 func (s *AppState) StartSideChat(parentID, prompt string, attachments []protocol.SessionAttachment) {
-	s.startSideChat(parentID, prompt, attachments, "")
+	s.startSideChat(parentID, prompt, attachments, "", false)
+}
+
+// StartSideTask applies the user's permission choice before the side chat receives its first instruction.
+func (s *AppState) StartSideTask(parentID, prompt string, allowChanges bool) {
+	s.startSideChat(parentID, prompt, nil, "", allowChanges)
 }
 
 // sideChatRequest asks for a side chat beside parentID, under the ID of the same question when its answer got lost.
-func (s *AppState) sideChatRequest(parentID, prompt string, attachments []protocol.SessionAttachment) protocol.SideChatCreateRequest {
-	if last, ok := s.unansweredSideChats[parentID]; ok && last.Prompt == prompt && slices.Equal(last.Attachments, attachments) {
+func (s *AppState) sideChatRequest(parentID, prompt string, attachments []protocol.SessionAttachment, allowChanges bool) protocol.SideChatCreateRequest {
+	if last, ok := s.unansweredSideChats[parentID]; ok && last.AllowChanges == allowChanges && last.Prompt == prompt && slices.Equal(last.Attachments, attachments) {
 		return last
 	}
-	return protocol.SideChatCreateRequest{ParentSessionID: parentID, Prompt: prompt, Attachments: attachments, ClientMessageID: newClientMessageID()}
+	return protocol.SideChatCreateRequest{ParentSessionID: parentID, Prompt: prompt, AllowChanges: allowChanges, Attachments: attachments, ClientMessageID: newClientMessageID()}
 }
 
 // noteSideChatAnswer remembers req when err leaves open whether its side chat exists, and forgets it once that is known.
@@ -139,7 +144,7 @@ func (s *AppState) noteSideChatAnswer(req protocol.SideChatCreateRequest, err er
 }
 
 // startSideChat is StartSideChat with opening in the field of the side chat.
-func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol.SessionAttachment, opening string) {
+func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol.SessionAttachment, opening string, allowChanges bool) {
 	prompt = strings.TrimSpace(prompt)
 	restore := func(err error) {
 		s.NotifyError(err.Error())
@@ -152,7 +157,7 @@ func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol
 		restore(errors.New("Not connected to a daemon"))
 		return
 	}
-	req := s.sideChatRequest(parentID, prompt, attachments)
+	req := s.sideChatRequest(parentID, prompt, attachments, allowChanges)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), sideChatRequestTimeout)
 		defer cancel()

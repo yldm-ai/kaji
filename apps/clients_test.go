@@ -70,8 +70,9 @@ func in(pkg, parent string) bool {
 // left lists what a client must not link although Go lets it, with everything below.
 var left = map[string][]string{
 	// The office is in Kaji Studio and on the phone.
-	"ade":    {shared + "ui/office", shared + "ui/phone"},
-	"studio": {shared + "ui/phone"},
+	"coordinator": {shared + "ui/office", shared + "ui/phone"},
+	"ade":         {shared + "ui/office", shared + "ui/phone"},
+	"studio":      {shared + "ui/phone"},
 	// The phone has no console and no editor.
 	"companion": {shared + "ui/desktop"},
 }

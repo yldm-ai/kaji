@@ -92,7 +92,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 	metrics := core.NewMemo(cx, func() string { return turnMetrics(cx, itemFn().Item) })
 	hasDuration := core.NewMemo(cx, func() bool { return itemFn().Item.TurnDurationMs > 0 }).Get
 	var styles textview.Styles
-	if app.Workbench() {
+	if plainMessages(cx, app) {
 		styles = textview.Styles{textview.PartParagraph: core.Style{FontSize: 15, LineHeight: 24}}
 	}
 	return core.Group{
@@ -171,8 +171,8 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 }
 
 func replySpeaker(cx *core.Scope, app *state.AppState, sessionID func() string) core.Node {
-	if app.Workbench() {
-		// The session tab already names the conversation. Identify the agent that owns it here.
+	if plainMessages(cx, app) {
+		// The navigation already names the conversation. Identify the agent that owns it here.
 		colors := ui.ColorsOf(cx)
 		provider := core.NewMemo(cx, func() string {
 			if a := app.Session(sessionID()); a != nil {

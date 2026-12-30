@@ -6574,6 +6574,19 @@ const (
 	textOverviewBack
 	textPhUsageAllComputers
 	textPhUsageSignedOut
+	textCoordinatorMain
+	textCoordinatorNewSide
+	textCoordinatorReturn
+	textCoordinatorChoose
+	textCoordinatorStart
+	textCoordinatorSearch
+	textCoordinatorChooseWorkspace
+	textCoordinatorEmpty
+	textCoordinatorSidePrompt
+	textCoordinatorNewMain
+	textCoordinatorArchive
+	textCoordinatorSearchAll
+	textCoordinatorLabel
 	numTexts
 )
 
@@ -11240,6 +11253,19 @@ var keyOfText = [numTexts]string{
 	"overviewBack",
 	"phUsageAllComputers",
 	"phUsageSignedOut",
+	"coordinatorMain",
+	"coordinatorNewSide",
+	"coordinatorReturn",
+	"coordinatorChoose",
+	"coordinatorStart",
+	"coordinatorSearch",
+	"coordinatorChooseWorkspace",
+	"coordinatorEmpty",
+	"coordinatorSidePrompt",
+	"coordinatorNewMain",
+	"coordinatorArchive",
+	"coordinatorSearchAll",
+	"coordinatorLabel",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -15904,6 +15930,19 @@ All tasks
 Back to the overview
 All computers
 Not signed in on any computer
+Main chat
+New side chat
+Bring to main chat
+Choose main chat
+Start a main chat
+Search side chats
+Choose a workspace
+What are we building?
+What should this side chat work on?
+New main chat
+Archive side chat
+Search workspaces and chats
+Choose a task name
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -20568,6 +20607,19 @@ CI チェックが失敗しました
 概要に戻る
 すべてのコンピューター
 どのコンピューターでもサインインしていません
+メインチャット
+新しいサイドチャット
+メインに戻す
+メインチャットを選択
+メインチャットを開始
+サイドチャットを検索
+ワークスペースを選択
+何を作りますか？
+このチャットに何を任せますか？
+新しいメインチャット
+サイドチャットをアーカイブ
+ワークスペースとチャットを検索
+タスク名を入力
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -25232,6 +25284,19 @@ CI 检查未通过
 返回总览
 全部电脑
 全部电脑上都未登录
+主聊天
+新旁聊
+带回主聊天
+选择主聊天
+开始主聊天
+搜索旁聊
+选择工作区
+这次要做什么？
+把哪件事交给这个旁聊？
+新建主聊天
+归档旁聊
+搜索工作区和聊天
+为任务命名
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -107914,6 +107979,101 @@ func PhUsageSignedOut(cx *core.Scope) string { return textFor(cx, textPhUsageSig
 
 // PhUsageSignedOut is the package's PhUsageSignedOut in the language of msgs.
 func (msgs Messages) PhUsageSignedOut() string { return msgs.text(textPhUsageSignedOut) }
+
+// CoordinatorMain says "Main chat"
+// in the language the app shows under cx.
+func CoordinatorMain(cx *core.Scope) string { return textFor(cx, textCoordinatorMain) }
+
+// CoordinatorMain is the package's CoordinatorMain in the language of msgs.
+func (msgs Messages) CoordinatorMain() string { return msgs.text(textCoordinatorMain) }
+
+// CoordinatorNewSide says "New side chat"
+// in the language the app shows under cx.
+func CoordinatorNewSide(cx *core.Scope) string { return textFor(cx, textCoordinatorNewSide) }
+
+// CoordinatorNewSide is the package's CoordinatorNewSide in the language of msgs.
+func (msgs Messages) CoordinatorNewSide() string { return msgs.text(textCoordinatorNewSide) }
+
+// CoordinatorReturn says "Bring to main chat"
+// in the language the app shows under cx.
+func CoordinatorReturn(cx *core.Scope) string { return textFor(cx, textCoordinatorReturn) }
+
+// CoordinatorReturn is the package's CoordinatorReturn in the language of msgs.
+func (msgs Messages) CoordinatorReturn() string { return msgs.text(textCoordinatorReturn) }
+
+// CoordinatorChoose says "Choose main chat"
+// in the language the app shows under cx.
+func CoordinatorChoose(cx *core.Scope) string { return textFor(cx, textCoordinatorChoose) }
+
+// CoordinatorChoose is the package's CoordinatorChoose in the language of msgs.
+func (msgs Messages) CoordinatorChoose() string { return msgs.text(textCoordinatorChoose) }
+
+// CoordinatorStart says "Start a main chat"
+// in the language the app shows under cx.
+func CoordinatorStart(cx *core.Scope) string { return textFor(cx, textCoordinatorStart) }
+
+// CoordinatorStart is the package's CoordinatorStart in the language of msgs.
+func (msgs Messages) CoordinatorStart() string { return msgs.text(textCoordinatorStart) }
+
+// CoordinatorSearch says "Search side chats"
+// in the language the app shows under cx.
+func CoordinatorSearch(cx *core.Scope) string { return textFor(cx, textCoordinatorSearch) }
+
+// CoordinatorSearch is the package's CoordinatorSearch in the language of msgs.
+func (msgs Messages) CoordinatorSearch() string { return msgs.text(textCoordinatorSearch) }
+
+// CoordinatorChooseWorkspace says "Choose a workspace"
+// in the language the app shows under cx.
+func CoordinatorChooseWorkspace(cx *core.Scope) string {
+	return textFor(cx, textCoordinatorChooseWorkspace)
+}
+
+// CoordinatorChooseWorkspace is the package's CoordinatorChooseWorkspace in the language of msgs.
+func (msgs Messages) CoordinatorChooseWorkspace() string {
+	return msgs.text(textCoordinatorChooseWorkspace)
+}
+
+// CoordinatorEmpty says "What are we building?"
+// in the language the app shows under cx.
+func CoordinatorEmpty(cx *core.Scope) string { return textFor(cx, textCoordinatorEmpty) }
+
+// CoordinatorEmpty is the package's CoordinatorEmpty in the language of msgs.
+func (msgs Messages) CoordinatorEmpty() string { return msgs.text(textCoordinatorEmpty) }
+
+// CoordinatorSidePrompt says "What should this side chat work on?"
+// in the language the app shows under cx.
+func CoordinatorSidePrompt(cx *core.Scope) string { return textFor(cx, textCoordinatorSidePrompt) }
+
+// CoordinatorSidePrompt is the package's CoordinatorSidePrompt in the language of msgs.
+func (msgs Messages) CoordinatorSidePrompt() string { return msgs.text(textCoordinatorSidePrompt) }
+
+// CoordinatorNewMain says "New main chat"
+// in the language the app shows under cx.
+func CoordinatorNewMain(cx *core.Scope) string { return textFor(cx, textCoordinatorNewMain) }
+
+// CoordinatorNewMain is the package's CoordinatorNewMain in the language of msgs.
+func (msgs Messages) CoordinatorNewMain() string { return msgs.text(textCoordinatorNewMain) }
+
+// CoordinatorArchive says "Archive side chat"
+// in the language the app shows under cx.
+func CoordinatorArchive(cx *core.Scope) string { return textFor(cx, textCoordinatorArchive) }
+
+// CoordinatorArchive is the package's CoordinatorArchive in the language of msgs.
+func (msgs Messages) CoordinatorArchive() string { return msgs.text(textCoordinatorArchive) }
+
+// CoordinatorSearchAll says "Search workspaces and chats"
+// in the language the app shows under cx.
+func CoordinatorSearchAll(cx *core.Scope) string { return textFor(cx, textCoordinatorSearchAll) }
+
+// CoordinatorSearchAll is the package's CoordinatorSearchAll in the language of msgs.
+func (msgs Messages) CoordinatorSearchAll() string { return msgs.text(textCoordinatorSearchAll) }
+
+// CoordinatorLabel says "Choose a task name"
+// in the language the app shows under cx.
+func CoordinatorLabel(cx *core.Scope) string { return textFor(cx, textCoordinatorLabel) }
+
+// CoordinatorLabel is the package's CoordinatorLabel in the language of msgs.
+func (msgs Messages) CoordinatorLabel() string { return msgs.text(textCoordinatorLabel) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

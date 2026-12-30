@@ -11327,3 +11327,29 @@ phUsageUnread:
   message: "Without {computers}, not answering."
 phUsageSignedOut:
   message: "Not signed in on any computer"
+coordinatorMain:
+  message: "Main chat"
+coordinatorNewSide:
+  message: "New side chat"
+coordinatorReturn:
+  message: "Bring to main chat"
+coordinatorChoose:
+  message: "Choose main chat"
+coordinatorStart:
+  message: "Start a main chat"
+coordinatorSearch:
+  message: "Search side chats"
+coordinatorChooseWorkspace:
+  message: "Choose a workspace"
+coordinatorEmpty:
+  message: "What are we building?"
+coordinatorSidePrompt:
+  message: "What should this side chat work on?"
+coordinatorNewMain:
+  message: "New main chat"
+coordinatorArchive:
+  message: "Archive side chat"
+coordinatorSearchAll:
+  message: "Search workspaces and chats"
+coordinatorLabel:
+  message: "Choose a task name"

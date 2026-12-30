@@ -11063,3 +11063,29 @@ phUsageUnread:
   message: "不含没有响应的 {computers}。"
 phUsageSignedOut:
   message: "全部电脑上都未登录"
+coordinatorMain:
+  message: "主聊天"
+coordinatorNewSide:
+  message: "新旁聊"
+coordinatorReturn:
+  message: "带回主聊天"
+coordinatorChoose:
+  message: "选择主聊天"
+coordinatorStart:
+  message: "开始主聊天"
+coordinatorSearch:
+  message: "搜索旁聊"
+coordinatorChooseWorkspace:
+  message: "选择工作区"
+coordinatorEmpty:
+  message: "这次要做什么？"
+coordinatorSidePrompt:
+  message: "把哪件事交给这个旁聊？"
+coordinatorNewMain:
+  message: "新建主聊天"
+coordinatorArchive:
+  message: "归档旁聊"
+coordinatorSearchAll:
+  message: "搜索工作区和聊天"
+coordinatorLabel:
+  message: "为任务命名"

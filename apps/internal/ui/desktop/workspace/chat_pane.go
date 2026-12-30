@@ -25,7 +25,10 @@ import (
 func chatPane(cx *core.Scope, app *state.AppState, conversation *workspace.SessionConversation) core.Node {
 	colors := ui.ColorsOf(cx)
 	dropActive := core.NewSignal(cx, false)
-	empty := func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }
+	empty := workspace.StandaloneChat.Use(cx)
+	if empty == nil {
+		empty = func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }
+	}
 	width := app.Chat.ColumnWidth(760)
 	transcript := func(cx *core.Scope) core.Node {
 		return conversation.Viewport(cx, "session-conversation", width, empty, func() bool { return true })
@@ -647,4 +650,25 @@ func archivedConversations(cx *core.Scope, app *state.AppState) core.Node {
 			}),
 		}}
 	}}
+}
+
+// ConversationColumn presents the shared transcript and composer without the workbench's pane controls.
+func ConversationColumn(cx *core.Scope, app *state.AppState, empty func(*core.Scope) core.Node) core.Node {
+	workspace.StandaloneChat.Provide(cx, empty)
+	conv := chat.NewConversationState(cx)
+	conversation := workspace.NewSessionConversation(cx, app, app.SelectedSessionID.Get, conv)
+	visible := func() bool { return app.ActiveNav.Get() != state.NavSettings }
+	conversation.Reading.Follow(cx, "main", visible)
+	conversation.FollowPromptKeys(cx, state.ChatPaneMain)
+	workspace.TranslateArrivals(cx, conversation, nil)
+	room := core.NewSignal(cx, core.Points(0))
+	return core.View{Style: ui.FillRest, OnLayout: func(b core.Bounds) { room.Set(b.Size.Height) }, Children: []core.Node{
+		chatPane(cx, app, conversation),
+		ComposerDock(cx, app, conv, visible, visible, room.Get),
+	}}
+}
+
+// SideChatChanges controls write access for the selected side chat.
+func SideChatChanges(cx *core.Scope, app *state.AppState) core.Node {
+	return allowChanges(cx, app, app.SelectedSession)
 }
