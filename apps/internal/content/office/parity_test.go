@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/xuri/excelize/v2"
 )
@@ -486,5 +487,79 @@ func TestExcelSerialToTimeParity(t *testing.T) {
 				t.Errorf("excelSerialToTime(%v, %v) = (%v, %v), want (%v, %v)", n, use1904, got, err1, want, err2)
 			}
 		}
+	}
+}
+
+func TestPass21CleanAndDifferenceParity(t *testing.T) {
+	refClean := func(s string) string {
+		s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+		return strings.Map(func(r rune) rune {
+			if r < ' ' && r != '\n' && r != '\t' || r == 0xFFFE || r == 0xFFFF || r == utf8.RuneError {
+				return -1
+			}
+			return r
+		}, s)
+	}
+	for _, s := range []string{
+		"",
+		"plain ASCII text\nwith\ttabs",
+		"line1\r\nline2\rline3\r\n",
+		"ctrl\x00\x01\x0b\x1fend",
+		"utf8 日本語 🎉 ok",
+		"bad\xffutf8\xef\xbf\xbd\xef\xbf\xbe\xef\xbf\xbfok",
+	} {
+		if got, want := clean(s), refClean(s); got != want {
+			t.Errorf("clean(%q) = %q, want %q", s, got, want)
+		}
+	}
+
+	refDiff := func(old, next string) (from, to int, added string) {
+		for from < len(old) && from < len(next) {
+			a, n := utf8.DecodeRuneInString(old[from:])
+			b, m := utf8.DecodeRuneInString(next[from:])
+			if a != b || n != m {
+				break
+			}
+			from += n
+		}
+		to = len(old)
+		end := len(next)
+		for to > from && end > from {
+			a, n := utf8.DecodeLastRuneInString(old[from:to])
+			b, m := utf8.DecodeLastRuneInString(next[from:end])
+			if a != b || n != m {
+				break
+			}
+			to -= n
+			end -= m
+		}
+		return from, to, next[from:end]
+	}
+	pairs := [][2]string{
+		{"", ""},
+		{"same", "same"},
+		{"hello world", "hello brave world"},
+		{"é", "è"},
+		{"aé", "bé"},
+		{"é", "©"},
+		{"日本語テスト", "日本語新しいテスト"},
+		{"prefix\xc3", "prefix\xc3\xa9"},
+		{"ab", "a\x80"},
+	}
+	for _, p := range pairs {
+		gf, gt, ga := difference(p[0], p[1])
+		wf, wt, wa := refDiff(p[0], p[1])
+		if gf != wf || gt != wt || ga != wa {
+			t.Errorf("difference(%q, %q) = (%d,%d,%q), want (%d,%d,%q)", p[0], p[1], gf, gt, ga, wf, wt, wa)
+		}
+	}
+}
+
+func TestPass21EditsTrailingGarbageRejected(t *testing.T) {
+	if _, err := ParseEdits(`{"Sheet1!A1":"ok"} trailing`); err == nil {
+		t.Fatal("expected error for trailing JSON garbage")
+	}
+	if got, err := ParseEdits(`{"Sheet1!A1":"ok"}   `); err != nil || got["Sheet1!A1"] != "ok" {
+		t.Fatalf("ParseEdits with trailing whitespace = (%v, %v)", got, err)
 	}
 }

@@ -122,7 +122,7 @@ func (s *xmlScanner) next() (kind xmlTokenKind, name []byte, attrs []xmlAttrPair
 			}
 			continue
 		case tparsexml.DOCTYPEToken:
-			if !bytes.HasSuffix(raw, []byte(">")) {
+			if len(raw) == 0 || raw[len(raw)-1] != '>' {
 				return s.fail()
 			}
 			continue
@@ -139,7 +139,7 @@ func (s *xmlScanner) next() (kind xmlTokenKind, name []byte, attrs []xmlAttrPair
 			continue
 		case tparsexml.EndTagToken:
 			tname := s.lex.Text()
-			if len(tname) == 0 || !bytes.HasSuffix(raw, []byte(">")) {
+			if len(tname) == 0 || len(raw) == 0 || raw[len(raw)-1] != '>' {
 				return s.fail()
 			}
 			s.depth--

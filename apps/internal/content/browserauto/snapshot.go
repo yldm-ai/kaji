@@ -3,7 +3,9 @@ package browserauto
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 
@@ -295,6 +297,13 @@ var (
 			return q
 		},
 	}
+	jsonDecodePool = sync.Pool{
+		New: func() any {
+			d := &jsonDecodeBuf{}
+			d.dec = jsontext.NewDecoder(&d.sr, snapshotJSONUnmarshalOpts)
+			return d
+		},
+	}
 )
 
 type jsonQuoteBuf struct {
@@ -303,10 +312,35 @@ type jsonQuoteBuf struct {
 	raw []byte
 }
 
+type jsonDecodeBuf struct {
+	sr  strings.Reader
+	dec *jsontext.Decoder
+}
+
+func unmarshalJSONString(s string, dst any) error {
+	db := jsonDecodePool.Get().(*jsonDecodeBuf)
+	db.sr.Reset(s)
+	db.dec.Reset(&db.sr, snapshotJSONUnmarshalOpts)
+	defer func() {
+		db.sr.Reset("")
+		jsonDecodePool.Put(db)
+	}()
+	if err := jsonv2.UnmarshalDecode(db.dec, dst); err != nil {
+		return err
+	}
+	if _, err := db.dec.ReadToken(); err != io.EOF {
+		if err == nil {
+			return errors.New("unexpected trailing JSON data")
+		}
+		return err
+	}
+	return nil
+}
+
 // ParseSnapshot reads SnapshotScript's result (the JSON the web view returned) and renders it as Paseo's aria-yaml text.
 func ParseSnapshot(resultJSON string) (Snapshot, error) {
 	var raw rawSnapshot
-	if err := jsonv2.UnmarshalRead(strings.NewReader(resultJSON), &raw, snapshotJSONUnmarshalOpts); err != nil {
+	if err := unmarshalJSONString(resultJSON, &raw); err != nil {
 		return Snapshot{}, fmt.Errorf("parse snapshot: %w", err)
 	}
 	if raw.Marker != snapshotMarker {

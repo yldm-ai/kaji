@@ -61,6 +61,27 @@ var (
 		core.GradientStop{Offset: 0.6, Color: core.RGB(0x253e59)},
 		core.GradientStop{Offset: 1, Color: core.RGB(0x101c33)},
 	)
+	turntableBackdrop = func() core.Drawing {
+		var d core.Drawing
+		d.Ops = slices.Grow(d.Ops, 96)
+		d.SetFillGradient(turntableBGGrad).FillRect(0, 0, 640, 360)
+		d.SetFillColor(turntableGold).FillRect(28, 27, 4, 13)
+		d.SetFillColor(turntableTitleText).FillText("KAJI   /   DESIGN", 41, 38, turntableTitleFont)
+		d.SetFillColor(turntableSubText).FillText("TURNTABLE", 540, 38, turntableSubFont)
+		// Batch the 73 disjoint scale ticks into a single path fill instead of 73 FillRect calls.
+		d.BeginPath()
+		for i := 0; i <= 72; i++ {
+			h := float32(3)
+			if i%9 == 0 {
+				h = 9
+			}
+			d.Rect(28+float32(i)*8, 332-h, 1, h)
+		}
+		d.Fill()
+		return d
+	}()
+	bar0Chord    = []int{48, 55, 62, 64}
+	bar1Chord    = []int{43, 55, 59, 62}
 	degreeLabels = func() [361]string {
 		var out [361]string
 		for i := range out {
@@ -187,12 +208,12 @@ func score() audio.Composition {
 	return audio.Composition{Tempo: 120, Bars: 2, Duration: 4 * time.Second, FadeOut: 600 * time.Millisecond, Tracks: []*audio.Track{pad, keys},
 		Compose: func(s *audio.Sheet, b audio.Bar) {
 			if b.Index == 0 {
-				s.Chord(pad, 0, 4, []int{48, 55, 62, 64}, 0.45)
+				s.Chord(pad, 0, 4, bar0Chord, 0.45)
 				s.Note(keys, 0, 1, 67, 0.7)
 				s.Note(keys, 1.5, 1, 74, 0.5)
 				s.Note(keys, 2, 1.5, 76, 0.6)
 			} else {
-				s.Chord(pad, 0, 3, []int{43, 55, 59, 62}, 0.4)
+				s.Chord(pad, 0, 3, bar1Chord, 0.4)
 				s.Note(keys, 0, 1.5, 71, 0.6)
 				s.Note(keys, 1, 2, 67, 0.5)
 			}
@@ -200,21 +221,7 @@ func score() audio.Composition {
 }
 
 func drawBackdrop(p *core.Drawing) {
-	p.Ops = slices.Grow(p.Ops, 96)
-	p.SetFillGradient(turntableBGGrad).FillRect(0, 0, 640, 360)
-	p.SetFillColor(turntableGold).FillRect(28, 27, 4, 13)
-	p.SetFillColor(turntableTitleText).FillText("KAJI   /   DESIGN", 41, 38, turntableTitleFont)
-	p.SetFillColor(turntableSubText).FillText("TURNTABLE", 540, 38, turntableSubFont)
-	// Batch the 73 disjoint scale ticks into a single path fill instead of 73 FillRect calls.
-	p.BeginPath()
-	for i := 0; i <= 72; i++ {
-		h := float32(3)
-		if i%9 == 0 {
-			h = 9
-		}
-		p.Rect(28+float32(i)*8, 332-h, 1, h)
-	}
-	p.Fill()
+	p.Ops = append(p.Ops, turntableBackdrop.Ops...)
 }
 
 func degreeLabel(deg int) string {

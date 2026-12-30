@@ -1,7 +1,7 @@
 package browserauto
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -27,16 +27,14 @@ type Page struct {
 	Truncated bool   `json:"truncated"`
 }
 
-// ReadScript copies what the page shows into plain HTML with full addresses, without scripts, styles, hidden elements and pictures that are inline data. It takes the ref's element when given, else the main content, or with whole all of the page. The page itself is not changed.
-func ReadScript(resolveExpr string, whole bool) string {
-	elementExpr := "null"
-	if resolveExpr != "" {
-		elementExpr = resolveExpr
-	}
-	return fmt.Sprintf(`(() => {
-  const wanted = %s;
-  if (%t && (!wanted || !wanted.isConnected)) return { ok: false };
-  const whole = %t;
+const (
+	readScriptPart1 = `(() => {
+  const wanted = `
+	readScriptPart2 = `;
+  if (`
+	readScriptPart3 = ` && (!wanted || !wanted.isConnected)) return { ok: false };
+  const whole = `
+	readScriptPart4 = `;
   const plain = document.implementation.createHTMLDocument('');
   const skipped = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG', 'CANVAS', 'HEAD', 'LINK', 'META', 'OBJECT', 'EMBED', 'AUDIO', 'VIDEO']);
   const around = 'nav, aside, footer, [role="navigation"], [role="complementary"], [role="contentinfo"], [role="search"]';
@@ -51,7 +49,8 @@ func ReadScript(resolveExpr string, whole bool) string {
   // A page that names no main content is read without what stands around it.
   const drop = !root && !whole;
   root = root || document.body;
-  let left = %d, truncated = false;
+  let left = `
+	readScriptPart5 = `, truncated = false;
   const address = (value, base) => { try { const u = new URL(value, base); return /^(https?|mailto|tel|file):$/.test(u.protocol) ? u.href : ''; } catch (e) { return ''; } };
   const copyAll = (nodes, into) => { for (const n of nodes) copy(n, into); };
   const copy = (node, into) => {
@@ -90,7 +89,31 @@ func ReadScript(resolveExpr string, whole bool) string {
   const holder = plain.createElement('div');
   if (root) copy(root, holder);
   return { ok: true, url: location.href, title: document.title, html: holder.innerHTML, truncated };
-})()`, elementExpr, resolveExpr != "", whole, maxPageChars)
+})()`
+)
+
+// ReadScript copies what the page shows into plain HTML with full addresses, without scripts, styles, hidden elements and pictures that are inline data. It takes the ref's element when given, else the main content, or with whole all of the page. The page itself is not changed.
+func ReadScript(resolveExpr string, whole bool) string {
+	hasRef := "false"
+	elementExpr := "null"
+	if resolveExpr != "" {
+		hasRef = "true"
+		elementExpr = resolveExpr
+	}
+	var numBuf [24]byte
+	var b strings.Builder
+	b.Grow(len(readScriptPart1) + len(elementExpr) + len(readScriptPart2) + len(hasRef) +
+		len(readScriptPart3) + 5 + len(readScriptPart4) + 12 + len(readScriptPart5))
+	b.WriteString(readScriptPart1)
+	b.WriteString(elementExpr)
+	b.WriteString(readScriptPart2)
+	b.WriteString(hasRef)
+	b.WriteString(readScriptPart3)
+	b.Write(strconv.AppendBool(numBuf[:0], whole))
+	b.WriteString(readScriptPart4)
+	b.Write(strconv.AppendInt(numBuf[:0], maxPageChars, 10))
+	b.WriteString(readScriptPart5)
+	return b.String()
 }
 
 var markdownConverterPool = sync.Pool{

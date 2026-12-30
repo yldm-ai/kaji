@@ -158,6 +158,7 @@ func renameColumns(formula string, renamed map[string]map[string]string) string 
 		return formula
 	}
 	var out strings.Builder
+	out.Grow(len(formula))
 	quoted := false
 	for i := 0; i < len(formula); {
 		start := i
@@ -165,12 +166,14 @@ func renameColumns(formula string, renamed map[string]map[string]string) string 
 			i++
 		}
 		if i > start {
-			names := renamed[strings.ToLower(formula[start:i])]
-			out.WriteString(formula[start:i])
-			if names != nil && !quoted && i < len(formula) && formula[i] == '[' {
-				end := closing(formula, i)
-				renameInBrackets(&out, formula[i:end], names)
-				i = end
+			ident := formula[start:i]
+			out.WriteString(ident)
+			if !quoted && i < len(formula) && formula[i] == '[' {
+				if names := renamed[strings.ToLower(ident)]; names != nil {
+					end := closing(formula, i)
+					renameInBrackets(&out, formula[i:end], names)
+					i = end
+				}
 			}
 			continue
 		}
@@ -232,7 +235,11 @@ func renameInBrackets(out *strings.Builder, ref string, names map[string]string)
 }
 
 func unescapeColumn(s string) string {
+	if strings.IndexByte(s, '\'') < 0 {
+		return s
+	}
 	var out strings.Builder
+	out.Grow(len(s))
 	for i := 0; i < len(s); i++ {
 		if s[i] == '\'' && i+1 < len(s) {
 			i++

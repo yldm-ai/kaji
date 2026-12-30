@@ -1,7 +1,9 @@
 package demohost
 
 import (
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -68,29 +70,40 @@ type Session struct {
 `
 )
 
-// changes are what the session that fixes the login has changed so far.
-func changes() []protocol.CheckoutDiffFile {
+var demoChanges = sync.OnceValue(func() []protocol.CheckoutDiffFile {
 	files := []protocol.CheckoutDiffFile{
 		{Path: "session.go", Status: "modified", Patch: loginPatch, OldContent: loginHead, NewContent: loginHead},
 		{Path: "session_test.go", Status: "added", Patch: testPatch},
 	}
 	for i := range files {
 		f := &files[i]
+		var oldB, newB strings.Builder
+		oldB.Grow(len(f.OldContent) + len(f.Patch))
+		newB.Grow(len(f.NewContent) + len(f.Patch))
+		oldB.WriteString(f.OldContent)
+		newB.WriteString(f.NewContent)
 		for line := range strings.Lines(f.Patch) {
 			switch line[0] {
 			case '+':
 				f.Additions++
-				f.NewContent += line[1:]
+				newB.WriteString(line[1:])
 			case '-':
 				f.Deletions++
-				f.OldContent += line[1:]
+				oldB.WriteString(line[1:])
 			case ' ':
-				f.OldContent += line[1:]
-				f.NewContent += line[1:]
+				oldB.WriteString(line[1:])
+				newB.WriteString(line[1:])
 			}
 		}
+		f.OldContent = oldB.String()
+		f.NewContent = newB.String()
 	}
 	return files
+})
+
+// changes are what the session that fixes the login has changed so far.
+func changes() []protocol.CheckoutDiffFile {
+	return slices.Clone(demoChanges())
 }
 
 func checkout(cwd, branch string) protocol.CheckoutStatus {
@@ -98,7 +111,7 @@ func checkout(cwd, branch string) protocol.CheckoutStatus {
 	if branch == "main" {
 		return st
 	}
-	for _, f := range changes() {
+	for _, f := range demoChanges() {
 		st.Dirty = true
 		st.ChangedFiles++
 		st.Additions += f.Additions

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 	jsonv2 "github.com/go-json-experiment/json"
@@ -259,7 +260,7 @@ func say(text string) []step {
 	var steps []step
 	at := -1
 	for i, r := range text {
-		end := i + len(string(r))
+		end := i + utf8.RuneLen(r)
 		if last := end == len(text); !last && !strings.ContainsRune(".。,，、\n", r) {
 			continue
 		}
@@ -379,11 +380,21 @@ func (r refusal) Error() string { return string(r) }
 func asks(kind string) bool {
 	kind = strings.TrimSuffix(strings.TrimSuffix(kind, ".request"), "_request")
 	last := kind[strings.LastIndexByte(kind, '.')+1:]
-	return strings.HasPrefix(last, "get_") || strings.HasPrefix(last, "list_") || strings.HasPrefix(kind, "fetch_") || slices.Contains(readers, last)
+	if strings.HasPrefix(last, "get_") || strings.HasPrefix(last, "list_") || strings.HasPrefix(kind, "fetch_") {
+		return true
+	}
+	_, ok := readers[last]
+	return ok
 }
 
 // readers are how the names of requests end that only read.
-var readers = []string{"list", "get", "status", "read", "search", "messages", "snapshot", "history", "templates", "operations", "staff", "reports", "standings", "runs", "running", "branches", "commits", "info", "logs", "activity", "files", "brief", "runtime", "recent", "suggestions", "checks", "accounts", "events"}
+var readers = map[string]struct{}{
+	"list": {}, "get": {}, "status": {}, "read": {}, "search": {}, "messages": {}, "snapshot": {},
+	"history": {}, "templates": {}, "operations": {}, "staff": {}, "reports": {}, "standings": {},
+	"runs": {}, "running": {}, "branches": {}, "commits": {}, "info": {}, "logs": {}, "activity": {},
+	"files": {}, "brief": {}, "runtime": {}, "recent": {}, "suggestions": {}, "checks": {},
+	"accounts": {}, "events": {},
+}
 
 // running is how many sessions work and wait for nobody.
 func (h *Host) running() (n int) {
@@ -608,6 +619,7 @@ type conn struct {
 
 	mu    sync.Mutex
 	queue []frame
+	head  int
 	ready chan struct{}
 }
 
@@ -638,9 +650,14 @@ func (c *conn) session(m protocol.SessionMessage, data any) {
 func (c *conn) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
 	for {
 		c.mu.Lock()
-		if len(c.queue) > 0 {
-			f := c.queue[0]
-			c.queue = c.queue[1:]
+		if c.head < len(c.queue) {
+			f := c.queue[c.head]
+			c.queue[c.head] = frame{}
+			c.head++
+			if c.head == len(c.queue) {
+				c.queue = c.queue[:0]
+				c.head = 0
+			}
 			c.mu.Unlock()
 			return f.kind, f.data, nil
 		}

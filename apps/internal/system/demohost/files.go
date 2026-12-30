@@ -4,6 +4,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -74,33 +75,54 @@ func Save(path string, events []Event) error {
 	},
 }
 
-// filesIn are the files of the workspace in cwd, sorted by name, and how Git marks those that changed.
-func filesIn(cwd string) (all []file, marks map[string]string) {
-	project, fixes := strings.CutSuffix(strings.TrimPrefix(cwd, root), "-fix-login")
-	all, marks = slices.Clone(projectFiles[project]), map[string]string{}
-	if project == "calendar" {
-		for _, c := range changes() {
-			switch {
-			case !fixes && c.OldContent != "":
-				all = append(all, file{c.Path, c.OldContent})
-			case fixes:
-				all = append(all, file{c.Path, c.NewContent})
-				if marks[c.Path] = "M"; c.OldContent == "" {
-					marks[c.Path] = "?"
+type workspaceSnapshot struct {
+	all   []file
+	marks map[string]string
+}
+
+var workspaceFilesCache = sync.OnceValue(func() map[string]workspaceSnapshot {
+	build := func(project string, fixes bool) workspaceSnapshot {
+		all := slices.Clone(projectFiles[project])
+		marks := map[string]string{}
+		if project == "calendar" {
+			for _, c := range demoChanges() {
+				switch {
+				case !fixes && c.OldContent != "":
+					all = append(all, file{c.Path, c.OldContent})
+				case fixes:
+					all = append(all, file{c.Path, c.NewContent})
+					if marks[c.Path] = "M"; c.OldContent == "" {
+						marks[c.Path] = "?"
+					}
 				}
 			}
 		}
+		slices.SortFunc(all, func(a, b file) int { return strings.Compare(a.path, b.path) })
+		return workspaceSnapshot{all: all, marks: marks}
 	}
-	slices.SortFunc(all, func(a, b file) int { return strings.Compare(a.path, b.path) })
-	return all, marks
+	return map[string]workspaceSnapshot{
+		"calendar":           build("calendar", false),
+		"calendar-fix-login": build("calendar", true),
+		"shop":               build("shop", false),
+		"shop-fix-login":     build("shop", true),
+	}
+})
+
+// filesIn are the files of the workspace in cwd, sorted by name, and how Git marks those that changed.
+func filesIn(cwd string) (all []file, marks map[string]string) {
+	if snap, ok := workspaceFilesCache()[strings.TrimPrefix(cwd, root)]; ok {
+		return snap.all, snap.marks
+	}
+	return nil, nil
 }
 
 // list is every file whose name has query in it. The projects have no folders.
 func (h *Host) list(cwd, query string) []protocol.FileEntry {
 	all, marks := filesIn(cwd)
-	out := []protocol.FileEntry{}
+	out := make([]protocol.FileEntry, 0, len(all))
+	lowerQuery := strings.ToLower(query)
 	for _, f := range all {
-		if strings.Contains(strings.ToLower(f.path), strings.ToLower(query)) {
+		if lowerQuery == "" || strings.Contains(strings.ToLower(f.path), lowerQuery) {
 			out = append(out, protocol.FileEntry{Name: f.path, Path: f.path, Size: int64(len(f.text)), GitState: marks[f.path], ModTime: h.started})
 		}
 	}
@@ -109,11 +131,13 @@ func (h *Host) list(cwd, query string) []protocol.FileEntry {
 
 func (h *Host) read(cwd, rel string) (protocol.FileReadResponse, bool) {
 	all, _ := filesIn(cwd)
-	i := slices.IndexFunc(all, func(f file) bool { return f.path == path.Clean(rel) })
-	if i < 0 {
-		return protocol.FileReadResponse{}, false
+	cleanRel := path.Clean(rel)
+	for _, f := range all {
+		if f.path == cleanRel {
+			return protocol.FileReadResponse{Path: f.path, Content: f.text, Size: int64(len(f.text)), Kind: "text", Revision: "demo", ModifiedAt: h.started.Format(time.RFC3339Nano)}, true
+		}
 	}
-	return protocol.FileReadResponse{Path: all[i].path, Content: all[i].text, Size: int64(len(all[i].text)), Kind: "text", Revision: "demo", ModifiedAt: h.started.Format(time.RFC3339Nano)}, true
+	return protocol.FileReadResponse{}, false
 }
 
 // version is what the app watches a file by. None changes here.

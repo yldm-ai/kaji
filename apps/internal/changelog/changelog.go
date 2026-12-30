@@ -97,6 +97,84 @@ func flushBody(doc string, cur *Release, hasSec *bool, sec *Section, bodyStart, 
 	*bodyStart, *bodyEnd, *bodyHasCR = -1, -1, false
 }
 
+func isRegexASCIIWS(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'
+}
+
+// matchFenceOpen matches `^\s*(`{3,}|~{3,})` without regexp overhead.
+func matchFenceOpen(line string) string {
+	i := 0
+	for i < len(line) && isRegexASCIIWS(line[i]) {
+		i++
+	}
+	if i+3 > len(line) {
+		return ""
+	}
+	ch := line[i]
+	if ch != '`' && ch != '~' {
+		return ""
+	}
+	start := i
+	for i < len(line) && line[i] == ch {
+		i++
+	}
+	if i-start < 3 {
+		return ""
+	}
+	return line[start:i]
+}
+
+// splitDashedDate matches `^(.*?)\s+[-–—]\s+(.+)$` without regexp overhead.
+func splitDashedDate(h string) (left, right string, ok bool) {
+	n := len(h)
+	for i := 0; i < n; {
+		if !isRegexASCIIWS(h[i]) {
+			i++
+			continue
+		}
+		wsStart := i
+		for i < n && isRegexASCIIWS(h[i]) {
+			i++
+		}
+		if i >= n {
+			break
+		}
+		dashEnd := -1
+		if h[i] == '-' {
+			dashEnd = i + 1
+		} else if i+3 <= n && h[i] == 0xe2 && h[i+1] == 0x80 && (h[i+2] == 0x93 || h[i+2] == 0x94) {
+			dashEnd = i + 3
+		}
+		if dashEnd < 0 || dashEnd >= n || !isRegexASCIIWS(h[dashEnd]) {
+			continue
+		}
+		k := dashEnd + 1
+		for k < n && isRegexASCIIWS(h[k]) {
+			k++
+		}
+		if k < n {
+			return h[:wsStart], strings.TrimSpace(h[k:]), true
+		}
+	}
+	return "", "", false
+}
+
+// splitParenDate matches `^(.*?)\s*\((.+)\)$` when h ends with ')'.
+func splitParenDate(h string) (left, right string, ok bool) {
+	if len(h) < 3 || h[len(h)-1] != ')' {
+		return "", "", false
+	}
+	open := strings.IndexByte(h, '(')
+	if open < 0 || open+1 >= len(h)-1 {
+		return "", "", false
+	}
+	leftEnd := open
+	for leftEnd > 0 && isRegexASCIIWS(h[leftEnd-1]) {
+		leftEnd--
+	}
+	return h[:leftEnd], strings.TrimSpace(h[open+1 : len(h)-1]), true
+}
+
 func headingMatch(line string, level int) (string, bool) {
 	i := 0
 	for i < 3 && i < len(line) && line[i] == ' ' {
@@ -175,13 +253,13 @@ func parseDoc(doc string, startInRelease bool) []Release {
 				bodyHasCR = true
 			}
 		} else {
-			// Fast pre-check: plain body lines cannot open a fence or heading, skipping regexp matching.
+			// Fast pre-check: plain body lines cannot open a fence or heading.
 			handled := false
 			if len(line) > 0 {
 				c0 := line[0]
 				if c0 == '`' || c0 == '~' || ((c0 == ' ' || c0 == '\t' || c0 == '\f' || c0 == '\r') && (strings.IndexByte(line, '`') >= 0 || strings.IndexByte(line, '~') >= 0)) {
-					if m := fenceOpen().FindStringSubmatch(line); m != nil {
-						fence = m[1]
+					if f := matchFenceOpen(line); f != "" {
+						fence = f
 						if bodyStart < 0 {
 							bodyStart = lineStart
 						}
@@ -243,12 +321,10 @@ func splitHeading(h string) (version, date string) {
 	if strings.Contains(h, "](") {
 		h = strings.TrimSpace(markdownLink().ReplaceAllString(h, "$1"))
 	}
-	if m := dashedDate().FindStringSubmatch(h); m != nil {
-		h, date = m[1], strings.TrimSpace(m[2])
-	} else if strings.HasSuffix(h, ")") {
-		if m := parenDate().FindStringSubmatch(h); m != nil {
-			h, date = m[1], strings.TrimSpace(m[2])
-		}
+	if left, right, ok := splitDashedDate(h); ok {
+		h, date = left, right
+	} else if left, right, ok := splitParenDate(h); ok {
+		h, date = left, right
 	}
 	h = strings.TrimSpace(h)
 	h = strings.TrimSuffix(strings.TrimPrefix(h, "["), "]")

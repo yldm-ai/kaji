@@ -38,12 +38,28 @@ func TestPick(t *testing.T) {
 func TestFileName(t *testing.T) {
 	at := time.Date(2026, 12, 26, 9, 5, 3, 0, time.UTC)
 	for app, want := range map[string]string{
-		"Safari":     "Safari 2026-12-26 09.05.03.png",
-		"AC/DC: Pro": "AC-DC- Pro 2026-12-26 09.05.03.png",
-		"":           "Window 2026-12-26 09.05.03.png",
+		"Safari":        "Safari 2026-12-26 09.05.03.png",
+		"AC/DC: Pro":    "AC-DC- Pro 2026-12-26 09.05.03.png",
+		"  \x01A\\B\t ": "-A-B- 2026-12-26 09.05.03.png",
+		"日本語 App":       "日本語 App 2026-12-26 09.05.03.png",
+		"bad\xffutf8":   "bad\ufffdutf8 2026-12-26 09.05.03.png",
+		"":              "Window 2026-12-26 09.05.03.png",
 	} {
 		if got := (Picture{App: app}).FileName(at); got != want {
 			t.Errorf("FileName of %q = %q, want %q", app, got, want)
 		}
+	}
+}
+
+func BenchmarkFileName(b *testing.B) {
+	at := time.Date(2026, 12, 26, 9, 5, 3, 0, time.UTC)
+	pic := Picture{App: "Google Chrome: Work/Main"}
+	b.ReportAllocs()
+	var sink string
+	for range b.N {
+		sink = pic.FileName(at)
+	}
+	if sink == "" {
+		b.Fatal("empty")
 	}
 }

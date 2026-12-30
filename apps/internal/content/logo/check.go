@@ -124,9 +124,11 @@ func (c Concept) Check() Concept {
 	if !c.Drawn() {
 		return c
 	}
-	masterSrc := c.Master()
 	bgSrc := c.AndroidBackground()
 	fgSrc := c.document("", c.foreground)
+	// When neither layer uses blend modes, composite foreground over opaque background directly
+	// to avoid a redundant third 512x512 SVG rasterization of Master.
+	needMaster := containsFoldASCII(c.foreground, "blend") || containsFoldASCII(c.background, "blend")
 
 	var (
 		master     *image.RGBA
@@ -137,17 +139,28 @@ func (c Concept) Check() Concept {
 		fgErr      error
 		wg         sync.WaitGroup
 	)
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
+	if needMaster {
+		masterSrc := c.Master()
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			background, bgErr = svg.Rasterize(bgSrc, probe, probe)
+		}()
+		go func() {
+			defer wg.Done()
+			foreground, fgErr = svg.Rasterize(fgSrc, probe, probe)
+		}()
+		master, masterErr = svg.Rasterize(masterSrc, probe, probe)
+		wg.Wait()
+	} else {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			foreground, fgErr = svg.Rasterize(fgSrc, probe, probe)
+		}()
 		background, bgErr = svg.Rasterize(bgSrc, probe, probe)
-	}()
-	go func() {
-		defer wg.Done()
-		foreground, fgErr = svg.Rasterize(fgSrc, probe, probe)
-	}()
-	master, masterErr = svg.Rasterize(masterSrc, probe, probe)
-	wg.Wait()
+		wg.Wait()
+	}
 
 	if masterErr != nil {
 		c.report(Broken, masterErr.Error())
@@ -199,11 +212,95 @@ func (c Concept) Check() Concept {
 		c.report(OutsideSafe, "")
 	}
 	if bgOpaque {
-		if visibleDownsampled(master, background, 16, minVisible) < minVisible {
+		var vis int
+		if master != nil {
+			vis = visibleDownsampled(master, background, 16, minVisible)
+		} else {
+			vis = visibleDownsampledComposite(background, foreground, 16, minVisible)
+		}
+		if vis < minVisible {
 			c.report(Faint, "")
 		}
 	}
 	return c
+}
+
+// visibleDownsampledComposite counts pixels at side x side where SrcOver(foreground, opaque background)
+// contrasts with background, skipping empty foreground blocks without touching background pixels.
+func visibleDownsampledComposite(background, foreground *image.RGBA, side, limit int) int {
+	block := probe / side
+	area := uint32(block * block)
+	half := area / 2
+	rowBytes := block * 4
+	bp, fp := background.Pix, foreground.Pix
+	bStride, fStride := background.Stride, foreground.Stride
+	count := 0
+	for by := range side {
+		y0 := by * block
+		for bx := range side {
+			x0 := bx * block
+			hasFG := false
+			for dy := range block {
+				fOff := (y0+dy)*fStride + x0*4
+				fRow := fp[fOff : fOff+rowBytes]
+				for off := 3; off < len(fRow); off += 4 {
+					if fRow[off] != 0 {
+						hasFG = true
+						break
+					}
+				}
+				if hasFG {
+					break
+				}
+			}
+			if !hasFG {
+				continue
+			}
+			var mr, mg, mb, br, bg, bb uint32
+			for dy := range block {
+				bOff := (y0+dy)*bStride + x0*4
+				fOff := (y0+dy)*fStride + x0*4
+				bRow := bp[bOff : bOff+rowBytes]
+				fRow := fp[fOff : fOff+rowBytes]
+				for off := 0; off < rowBytes; off += 4 {
+					b0 := uint32(bRow[off])
+					b1 := uint32(bRow[off+1])
+					b2 := uint32(bRow[off+2])
+					br += b0
+					bg += b1
+					bb += b2
+					fa := fRow[off+3]
+					switch fa {
+					case 0:
+						mr += b0
+						mg += b1
+						mb += b2
+					case 255:
+						mr += uint32(fRow[off])
+						mg += uint32(fRow[off+1])
+						mb += uint32(fRow[off+2])
+					default:
+						inv := uint32(255 - fa)
+						mr += uint32(fRow[off]) + (b0*inv+127)/255
+						mg += uint32(fRow[off+1]) + (b1*inv+127)/255
+						mb += uint32(fRow[off+2]) + (b2*inv+127)/255
+					}
+				}
+			}
+			if mr == br && mg == bg && mb == bb {
+				continue
+			}
+			a := 0.2126*srgbLinearLUT[(mr+half)/area] + 0.7152*srgbLinearLUT[(mg+half)/area] + 0.0722*srgbLinearLUT[(mb+half)/area]
+			b := 0.2126*srgbLinearLUT[(br+half)/area] + 0.7152*srgbLinearLUT[(bg+half)/area] + 0.0722*srgbLinearLUT[(bb+half)/area]
+			if (max(a, b)+0.05)/(min(a, b)+0.05) >= minContrast {
+				count++
+				if limit > 0 && count >= limit {
+					return count
+				}
+			}
+		}
+	}
+	return count
 }
 
 // visibleDownsampled counts pixels at side x side where master contrasts with background (stopping once limit is reached),

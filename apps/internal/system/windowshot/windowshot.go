@@ -2,9 +2,10 @@
 package windowshot
 
 import (
+	"bytes"
 	"errors"
-	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // ErrNoWindow says that no window is in front that a picture can be taken of: there is none, or it keeps itself out of pictures.
@@ -18,16 +19,53 @@ type Picture struct {
 
 // FileName names a picture taken at t after its app, so two pictures do not share a file.
 func (p Picture) FileName(t time.Time) string {
-	app := strings.TrimSpace(strings.Map(func(r rune) rune {
-		if r < ' ' || strings.ContainsRune(`/\:`, r) {
-			return '-'
-		}
-		return r
-	}, p.App))
-	if app == "" {
-		app = "Window"
+	var stackBuf [128]byte
+	var appBuf []byte
+	if len(p.App)+32 <= len(stackBuf) {
+		appBuf = stackBuf[:0]
+	} else {
+		appBuf = make([]byte, 0, len(p.App)+32)
 	}
-	return app + " " + t.Format("2006-01-02 15.04.05") + ".png"
+	for i := 0; i < len(p.App); {
+		c := p.App[i]
+		if c < utf8.RuneSelf {
+			if c < ' ' || c == '/' || c == '\\' || c == ':' {
+				appBuf = append(appBuf, '-')
+			} else {
+				appBuf = append(appBuf, c)
+			}
+			i++
+			continue
+		}
+		r, sz := utf8.DecodeRuneInString(p.App[i:])
+		if r == utf8.RuneError && sz == 1 {
+			appBuf = utf8.AppendRune(appBuf, r)
+		} else {
+			appBuf = append(appBuf, p.App[i:i+sz]...)
+		}
+		i += sz
+	}
+	trimmed := bytes.TrimSpace(appBuf)
+	var outBuf [128]byte
+	var out []byte
+	need := len(trimmed) + 1 + len("2006-01-02 15.04.05") + len(".png")
+	if len(trimmed) == 0 {
+		need += len("Window")
+	}
+	if need <= len(outBuf) {
+		out = outBuf[:0]
+	} else {
+		out = make([]byte, 0, need)
+	}
+	if len(trimmed) == 0 {
+		out = append(out, "Window"...)
+	} else {
+		out = append(out, trimmed...)
+	}
+	out = append(out, ' ')
+	out = t.AppendFormat(out, "2006-01-02 15.04.05")
+	out = append(out, ".png"...)
+	return string(out)
 }
 
 // onScreen is a window the system shows.

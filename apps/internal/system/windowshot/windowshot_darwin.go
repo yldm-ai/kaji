@@ -27,10 +27,46 @@ const (
 	sharingStateOff = 0
 )
 
+type windowObjCCache struct {
+	clsNSAutoreleasePool objc.Class
+	clsNSString          objc.Class
+
+	selNew                  objc.SEL
+	selDrain                objc.SEL
+	selRelease              objc.SEL
+	selRetain               objc.SEL
+	selStringWithUTF8String objc.SEL
+	selCount                objc.SEL
+	selObjectAtIndex        objc.SEL
+	selObjectForKey         objc.SEL
+	selIntValue             objc.SEL
+	selDoubleValue          objc.SEL
+	selUTF8String           objc.SEL
+
+	keyBounds       objc.ID
+	keyNumber       objc.ID
+	keyOwnerPID     objc.ID
+	keyLayer        objc.ID
+	keySharingState objc.ID
+	keyOwnerName    objc.ID
+	keyWidth        objc.ID
+	keyHeight       objc.ID
+
+	sendID0     func(objc.ID, objc.SEL) objc.ID
+	sendID1ID   func(objc.ID, objc.SEL, objc.ID) objc.ID
+	sendID1Uint func(objc.ID, objc.SEL, uint) objc.ID
+	sendID1Str  func(objc.ID, objc.SEL, string) objc.ID
+	sendUint0   func(objc.ID, objc.SEL) uint
+	sendInt32_0 func(objc.ID, objc.SEL) int32
+	sendFloat0  func(objc.ID, objc.SEL) float64
+	sendStr0    func(objc.ID, objc.SEL) string
+}
+
 var (
 	loadOnce    sync.Once
 	loadErr     error
 	listWindows func(options, relativeTo uint32) objc.ID
+	woc         windowObjCCache
 )
 
 func load() error {
@@ -44,6 +80,51 @@ func load() error {
 			return
 		}
 		purego.RegisterLibFunc(&listWindows, lib, "CGWindowListCopyWindowInfo")
+
+		libobjc, err := purego.Dlopen("/usr/lib/libobjc.A.dylib", purego.RTLD_GLOBAL|purego.RTLD_NOW)
+		if err != nil {
+			loadErr = err
+			return
+		}
+		msgSendSym, err := purego.Dlsym(libobjc, "objc_msgSend")
+		if err != nil {
+			loadErr = err
+			return
+		}
+		purego.RegisterFunc(&woc.sendID0, msgSendSym)
+		purego.RegisterFunc(&woc.sendID1ID, msgSendSym)
+		purego.RegisterFunc(&woc.sendID1Uint, msgSendSym)
+		purego.RegisterFunc(&woc.sendID1Str, msgSendSym)
+		purego.RegisterFunc(&woc.sendUint0, msgSendSym)
+		purego.RegisterFunc(&woc.sendInt32_0, msgSendSym)
+		purego.RegisterFunc(&woc.sendFloat0, msgSendSym)
+		purego.RegisterFunc(&woc.sendStr0, msgSendSym)
+
+		woc.clsNSAutoreleasePool = objc.GetClass("NSAutoreleasePool")
+		woc.clsNSString = objc.GetClass("NSString")
+		woc.selNew = objc.RegisterName("new")
+		woc.selDrain = objc.RegisterName("drain")
+		woc.selRelease = objc.RegisterName("release")
+		woc.selRetain = objc.RegisterName("retain")
+		woc.selStringWithUTF8String = objc.RegisterName("stringWithUTF8String:")
+		woc.selCount = objc.RegisterName("count")
+		woc.selObjectAtIndex = objc.RegisterName("objectAtIndex:")
+		woc.selObjectForKey = objc.RegisterName("objectForKey:")
+		woc.selIntValue = objc.RegisterName("intValue")
+		woc.selDoubleValue = objc.RegisterName("doubleValue")
+		woc.selUTF8String = objc.RegisterName("UTF8String")
+
+		retainKey := func(s string) objc.ID {
+			return woc.sendID0(woc.sendID1Str(objc.ID(woc.clsNSString), woc.selStringWithUTF8String, s), woc.selRetain)
+		}
+		woc.keyBounds = retainKey("kCGWindowBounds")
+		woc.keyNumber = retainKey("kCGWindowNumber")
+		woc.keyOwnerPID = retainKey("kCGWindowOwnerPID")
+		woc.keyLayer = retainKey("kCGWindowLayer")
+		woc.keySharingState = retainKey("kCGWindowSharingState")
+		woc.keyOwnerName = retainKey("kCGWindowOwnerName")
+		woc.keyWidth = retainKey("Width")
+		woc.keyHeight = retainKey("Height")
 	})
 	return loadErr
 }
@@ -55,33 +136,46 @@ func windows() ([]onScreen, error) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	sel := objc.RegisterName
-	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
-	defer pool.Send(sel("drain"))
+	c := &woc
+	pool := c.sendID0(objc.ID(c.clsNSAutoreleasePool), c.selNew)
+	defer c.sendID0(pool, c.selDrain)
 	list := listWindows(onScreenOnly|withoutDesktop, 0)
 	if list == 0 {
 		return nil, errors.New("macOS did not list the windows")
 	}
-	defer list.Send(sel("release"))
-	class := objc.ID(objc.GetClass("NSString"))
-	field := func(d objc.ID, key string) objc.ID {
-		return d.Send(sel("objectForKey:"), class.Send(sel("stringWithUTF8String:"), key))
-	}
-	number := func(d objc.ID, key string) int {
-		return int(objc.Send[int32](field(d, key), sel("intValue")))
-	}
-	var out []onScreen
-	for i := range objc.Send[uint](list, sel("count")) {
-		d := list.Send(sel("objectAtIndex:"), i)
-		frame := field(d, "kCGWindowBounds")
-		w := onScreen{
-			number: number(d, "kCGWindowNumber"), pid: number(d, "kCGWindowOwnerPID"), layer: number(d, "kCGWindowLayer"),
-			width:   objc.Send[float64](field(frame, "Width"), sel("doubleValue")),
-			height:  objc.Send[float64](field(frame, "Height"), sel("doubleValue")),
-			private: number(d, "kCGWindowSharingState") == sharingStateOff,
+	defer c.sendID0(list, c.selRelease)
+	intField := func(d, key objc.ID) int {
+		v := c.sendID1ID(d, c.selObjectForKey, key)
+		if v == 0 {
+			return 0
 		}
-		if name := field(d, "kCGWindowOwnerName"); name != 0 {
-			w.app = objc.Send[string](name, sel("UTF8String"))
+		return int(c.sendInt32_0(v, c.selIntValue))
+	}
+	floatField := func(d, key objc.ID) float64 {
+		if d == 0 {
+			return 0
+		}
+		v := c.sendID1ID(d, c.selObjectForKey, key)
+		if v == 0 {
+			return 0
+		}
+		return c.sendFloat0(v, c.selDoubleValue)
+	}
+	count := c.sendUint0(list, c.selCount)
+	out := make([]onScreen, 0, count)
+	for i := range count {
+		d := c.sendID1Uint(list, c.selObjectAtIndex, i)
+		frame := c.sendID1ID(d, c.selObjectForKey, c.keyBounds)
+		w := onScreen{
+			number:  intField(d, c.keyNumber),
+			pid:     intField(d, c.keyOwnerPID),
+			layer:   intField(d, c.keyLayer),
+			width:   floatField(frame, c.keyWidth),
+			height:  floatField(frame, c.keyHeight),
+			private: intField(d, c.keySharingState) == sharingStateOff,
+		}
+		if name := c.sendID1ID(d, c.selObjectForKey, c.keyOwnerName); name != 0 {
+			w.app = c.sendStr0(name, c.selUTF8String)
 		}
 		out = append(out, w)
 	}

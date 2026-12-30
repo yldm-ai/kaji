@@ -105,25 +105,48 @@ func copySheet(book *excelize.File, sheet *xls.WorkSheet, styles map[string]int)
 	if err != nil {
 		return err
 	}
-	widths := map[int]int{}
-	for _, row := range sheet.Rows() {
+	rows := sheet.Rows()
+	var widths [256]int
+	var hasWidth [256]bool
+	maxCol := 0
+	for _, row := range rows {
 		for _, col := range row.Cols() {
-			widths[col] = max(widths[col], utf8.RuneCountInString(row.ColExact(col))+2)
+			if col >= 0 && col < len(widths) {
+				w := utf8.RuneCountInString(row.ColExact(col)) + 2
+				if !hasWidth[col] || w > widths[col] {
+					widths[col] = w
+					hasWidth[col] = true
+				}
+			}
+			if col > maxCol {
+				maxCol = col
+			}
 		}
 	}
 	for col := range 256 {
-		if w, ok := widths[col]; ok {
-			if err := out.SetColWidth(col+1, col+1, float64(min(max(w, minColumn), maxColumn))); err != nil {
+		if hasWidth[col] {
+			if err := out.SetColWidth(col+1, col+1, float64(min(max(widths[col], minColumn), maxColumn))); err != nil {
 				return err
 			}
 		}
 	}
-	for _, row := range sheet.Rows() {
+	var cells []any
+	if maxCol >= 0 {
+		cells = make([]any, 0, maxCol+1)
+	}
+	var cellBuf [16]byte
+	for _, row := range rows {
 		cols := row.Cols()
 		if len(cols) == 0 {
 			continue
 		}
-		cells := make([]any, cols[len(cols)-1]+1)
+		need := cols[len(cols)-1] + 1
+		if cap(cells) < need {
+			cells = make([]any, need)
+		} else {
+			cells = cells[:need]
+			clear(cells)
+		}
 		for _, col := range cols {
 			// A cell that a merged one covers shows the other's value.
 			if row.ColExact(col) == "" {
@@ -133,23 +156,14 @@ func copySheet(book *excelize.File, sheet *xls.WorkSheet, styles map[string]int)
 				return err
 			}
 		}
-		at, err := excelize.CoordinatesToCellName(1, row.Index()+1)
-		if err != nil {
-			return err
-		}
+		at := string(appendCellName(cellBuf[:0], 1, row.Index()+1))
 		if err := out.SetRow(at, cells); err != nil {
 			return err
 		}
 	}
 	for _, m := range sheet.MergedCells() {
-		from, err := excelize.CoordinatesToCellName(m.FirstCol+1, m.FirstRow+1)
-		if err != nil {
-			return err
-		}
-		to, err := excelize.CoordinatesToCellName(m.LastCol+1, m.LastRow+1)
-		if err != nil {
-			return err
-		}
+		from := string(appendCellName(cellBuf[:0], m.FirstCol+1, m.FirstRow+1))
+		to := string(appendCellName(cellBuf[:0], m.LastCol+1, m.LastRow+1))
 		if err := out.MergeCell(from, to); err != nil {
 			return err
 		}

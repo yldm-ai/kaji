@@ -5,6 +5,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo-stage/audio"
@@ -26,6 +27,28 @@ func TestDegreeLabelAndWritePNG(t *testing.T) {
 	fi, err := os.Stat(out)
 	if err != nil || fi.Size() == 0 {
 		t.Fatalf("cover.png not written: %v", err)
+	}
+}
+
+func TestDrawBackdropParity(t *testing.T) {
+	var got core.Drawing
+	drawBackdrop(&got)
+	var want core.Drawing
+	want.SetFillGradient(turntableBGGrad).FillRect(0, 0, 640, 360)
+	want.SetFillColor(turntableGold).FillRect(28, 27, 4, 13)
+	want.SetFillColor(turntableTitleText).FillText("KAJI   /   DESIGN", 41, 38, turntableTitleFont)
+	want.SetFillColor(turntableSubText).FillText("TURNTABLE", 540, 38, turntableSubFont)
+	want.BeginPath()
+	for i := 0; i <= 72; i++ {
+		h := float32(3)
+		if i%9 == 0 {
+			h = 9
+		}
+		want.Rect(28+float32(i)*8, 332-h, 1, h)
+	}
+	want.Fill()
+	if !reflect.DeepEqual(got.Ops, want.Ops) {
+		t.Fatalf("drawBackdrop ops mismatch: got %d ops, want %d ops", len(got.Ops), len(want.Ops))
 	}
 }
 
