@@ -3,6 +3,8 @@
 package pages
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -55,6 +57,7 @@ func TestHostOnline(t *testing.T) {
 		{state.Node{Phase: state.NodeActive}, true},
 		{state.Node{Phase: state.NodeDraining}, true},
 		{state.Node{Phase: state.NodeChecking}, false},
+		{state.Node{Phase: state.NodeChecking, Reachable: true}, true},
 		{state.Node{Phase: state.NodeOffline}, false},
 		{state.Node{Phase: state.NodeFailed}, false},
 		// It answered, and only its update went wrong.
@@ -63,6 +66,24 @@ func TestHostOnline(t *testing.T) {
 		if got := hostOnline(tc.node); got != tc.want {
 			t.Errorf("%s with status %v counts as online: %v", tc.node.Phase, tc.node.Status != nil, got)
 		}
+	}
+}
+
+func TestHostsTabCountsTheWholeLiveFleetBeforeDetailReads(t *testing.T) {
+	app, s := startHostPage(t, []state.HostEntry{{ID: "entry", Name: "entry", URL: "ws://192.168.1.20:6767/ws"}}, PhoneHosts)
+	app.Post(func() {
+		s.ActiveHostID.Set("entry")
+		s.ConnStatus.Set("connected")
+		s.ServerInfo.Set(protocol.ServerInfoPayload{ServerID: "server-entry"})
+		hubs := make([]protocol.ConnectedHost, 10)
+		for i := range hubs {
+			hubs[i] = protocol.ConnectedHost{ID: "host-" + strconv.Itoa(i), Name: "host", ServerID: "server-" + strconv.Itoa(i), Status: "online"}
+		}
+		s.HubHosts.Set(hubs)
+	})
+	app.Settle()
+	if !slices.Contains(app.Texts(), "11 of 11 online") {
+		t.Fatalf("host count = %v", app.Texts())
 	}
 }
 
