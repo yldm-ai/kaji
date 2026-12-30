@@ -1,6 +1,6 @@
 {
-  "ui": "d2bba53598e7515da65fedd82d85b86de1973e60",
-  "commit": "c1c1260bdd9367717d296c50472e9897751781b3",
+  "ui": "4454d978577aac072904f10799546fb97a7143fa",
+  "commit": "ebb3d99b66794e8a58f08987059f49762ada8150",
   "device": "iPhone 18 Pro, iOS 27.0",
   "date": "2026-12-31",
   "checks": [
@@ -11,8 +11,7 @@
         "#1907",
         "#1946",
         "#1964",
-        "4c71b679f",
-        "#1982"
+        "b1fd539f0"
       ],
       "steps": [
         "Opened Team: the cards of the projects can be read, calendar has the icon of its folder and counts its one schedule",
@@ -35,23 +34,39 @@
       ]
     },
     {
+      "what": "Team imports an organization from GitHub",
+      "changes": [
+        "14f12f945"
+      ],
+      "steps": [
+        "Pressed Import from GitHub in Team: the sheet opened and asks to sign in with GitHub",
+        "Pressed beside it: it closed. Its explanation touches the edge of the screen, which a later change repairs. The message about a repository that failed needs a real organization and is left to its tests"
+      ],
+      "result": "PASS",
+      "screenshots": [
+        "import.webp"
+      ]
+    },
+    {
       "what": "Activity opens on Active and shows as waiting only what waits",
       "changes": [
         "#1914",
-        "#1938"
+        "#1938",
+        "6d06fbc65"
       ],
       "steps": [
         "Opened Activity: Active is chosen with 3, and the tab has the badge 3",
         "Looked for the session nobody wrote to: it is only under All, and not as waiting",
         "Pressed a waiting card: its conversation opened",
-        "Allowed one command and answered one question: both left the waiting ones and the badge went down, and the app went on"
+        "Allowed one command, and answered a question of the other computer: both left the waiting ones, the badge went from 3 to 1, and the app went on",
+        "Sent a task to the other computer: its question arrived as a notification while this one was open"
       ],
       "result": "PASS",
       "screenshots": [
         "activity.webp",
         "activity-all.webp",
         "card-open.webp",
-        "answered.webp"
+        "activity-after.webp"
       ]
     },
     {
@@ -159,8 +174,7 @@
       "what": "A session and the user share a page in the browser",
       "changes": [
         "#1890",
-        "c1c1260bd",
-        "#1982"
+        "cda154e9a"
       ],
       "steps": [
         "The session handed the page over: the page and a notification say why. Pressed Done: the session heard it",
@@ -177,12 +191,14 @@
     {
       "what": "A payment needs the user each time",
       "changes": [
-        "#1890"
+        "#1890",
+        "d9a1db390"
       ],
       "steps": [
-        "The session pressed Pay $42.10 on a page made for the test: it did not run, and the page asks",
+        "The session pressed \"Pay $42.10, see details\" on a page made for the test: it did not run, and the page asks",
         "Pressed Decline: nothing was paid",
-        "Pressed Allow once: it was paid once, and the next press asked again"
+        "Pressed Allow once: it was paid once, and the next press asked again",
+        "Of the same change, the last day of a range the user chooses in Usage was not tried here; its tests cover it"
       ],
       "result": "PASS",
       "screenshots": [
@@ -194,7 +210,8 @@
       "what": "GitHub signs in with a code",
       "changes": [
         "#1910",
-        "#1946"
+        "#1946",
+        "e0b14fbd0"
       ],
       "steps": [
         "Opened Connected accounts, then GitHub",
@@ -226,8 +243,7 @@
     {
       "what": "A computer keeps the name that was typed",
       "changes": [
-        "1a0bc6622",
-        "#1982"
+        "8a16b0ea5"
       ],
       "steps": [
         "Opened a computer in the settings and typed Studio as its name: the keyboard did not change it",
@@ -304,6 +320,12 @@
         "90283e7c1"
       ],
       "why": "It is about the scene of Kaji Studio, which the phone does not show."
+    },
+    {
+      "changes": [
+        "f8babbe88"
+      ],
+      "why": "It is about updates of the desktop app. The phone is updated by the App Store."
     }
   ]
 }
