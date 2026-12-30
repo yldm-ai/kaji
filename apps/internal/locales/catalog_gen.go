@@ -5117,6 +5117,10 @@ const (
 	textRemoteDesktopPrivateLifted
 	textRemoteDesktopVisibleAgain
 	textRemoteDesktopSimulators
+	textRemoteSimulatorsNone
+	textRemoteSimulatorsLoading
+	textRemoteSimulatorsNeedsRemoteDesktop
+	textRemoteSimulatorsInstallTinydroid
 	textRemoteSimulatorShutDown
 	textRemoteSimulatorForeign
 	textRemoteSimulatorUnsupported
@@ -9893,6 +9897,10 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopPrivateLifted",
 	"remoteDesktopVisibleAgain",
 	"remoteDesktopSimulators",
+	"remoteSimulatorsNone",
+	"remoteSimulatorsLoading",
+	"remoteSimulatorsNeedsRemoteDesktop",
+	"remoteSimulatorsInstallTinydroid",
 	"remoteSimulatorShutDown",
 	"remoteSimulatorForeign",
 	"remoteSimulatorUnsupported",
@@ -14667,6 +14675,10 @@ That computer can't hide its screen.
 Someone at the computer made its screen visible again.
 The computer's screen is visible again.
 Simulators
+No simulators are installed on this host.
+Looking for simulators…
+Turn on remote control to use simulators.
+Install Tinydroid
 Shut down
 Kaji didn't start this one, so something else may be using it.
 Unsupported
@@ -19441,6 +19453,10 @@ URL をコピー
 コンピュータの前にいる人が画面を再び表示しました。
 相手のコンピュータの画面が再び見えるようになりました。
 シミュレータ
+このコンピュータにはシミュレータがインストールされていません。
+シミュレータを確認しています…
+シミュレータを使うにはリモート操作をオンにしてください。
+Tinydroid をインストール
 終了
 Kaji が起動したものではないため、ほかで使用中かもしれません。
 非対応
@@ -24215,6 +24231,10 @@ Webhook 地址
 有人在那台电脑前取消了遮挡。
 那台电脑的屏幕已恢复显示。
 模拟器
+此电脑未安装模拟器。
+正在查找模拟器…
+打开远程控制后才能使用模拟器。
+安装 Tinydroid
 关机
 它不是由 Kaji 启动的，可能正被其他程序使用。
 不支持
@@ -86336,6 +86356,42 @@ func RemoteDesktopSimulators(cx *core.Scope) string { return textFor(cx, textRem
 
 // RemoteDesktopSimulators is the package's RemoteDesktopSimulators in the language of msgs.
 func (msgs Messages) RemoteDesktopSimulators() string { return msgs.text(textRemoteDesktopSimulators) }
+
+// RemoteSimulatorsNone says "No simulators are installed on this host."
+// in the language the app shows under cx.
+func RemoteSimulatorsNone(cx *core.Scope) string { return textFor(cx, textRemoteSimulatorsNone) }
+
+// RemoteSimulatorsNone is the package's RemoteSimulatorsNone in the language of msgs.
+func (msgs Messages) RemoteSimulatorsNone() string { return msgs.text(textRemoteSimulatorsNone) }
+
+// RemoteSimulatorsLoading says "Looking for simulators…"
+// in the language the app shows under cx.
+func RemoteSimulatorsLoading(cx *core.Scope) string { return textFor(cx, textRemoteSimulatorsLoading) }
+
+// RemoteSimulatorsLoading is the package's RemoteSimulatorsLoading in the language of msgs.
+func (msgs Messages) RemoteSimulatorsLoading() string { return msgs.text(textRemoteSimulatorsLoading) }
+
+// RemoteSimulatorsNeedsRemoteDesktop says "Turn on remote control to use simulators."
+// in the language the app shows under cx.
+func RemoteSimulatorsNeedsRemoteDesktop(cx *core.Scope) string {
+	return textFor(cx, textRemoteSimulatorsNeedsRemoteDesktop)
+}
+
+// RemoteSimulatorsNeedsRemoteDesktop is the package's RemoteSimulatorsNeedsRemoteDesktop in the language of msgs.
+func (msgs Messages) RemoteSimulatorsNeedsRemoteDesktop() string {
+	return msgs.text(textRemoteSimulatorsNeedsRemoteDesktop)
+}
+
+// RemoteSimulatorsInstallTinydroid says "Install Tinydroid"
+// in the language the app shows under cx.
+func RemoteSimulatorsInstallTinydroid(cx *core.Scope) string {
+	return textFor(cx, textRemoteSimulatorsInstallTinydroid)
+}
+
+// RemoteSimulatorsInstallTinydroid is the package's RemoteSimulatorsInstallTinydroid in the language of msgs.
+func (msgs Messages) RemoteSimulatorsInstallTinydroid() string {
+	return msgs.text(textRemoteSimulatorsInstallTinydroid)
+}
 
 // RemoteSimulatorShutDown says "Shut down"
 // in the language the app shows under cx.

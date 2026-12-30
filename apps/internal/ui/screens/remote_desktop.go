@@ -109,7 +109,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, FlexShrink: core.NoShrink}, Children: []core.Node{
 							remoteDisplays(cx, rd),
 							remoteWindows(cx, rd),
-							remoteSimulators(cx, rd),
+							remoteSimulators(cx, app),
 							remoteDevice(cx, rd),
 							core.Show{
 								When: func() bool {
