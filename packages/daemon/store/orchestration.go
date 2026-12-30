@@ -26,6 +26,10 @@ type FinishSubscription struct {
 	FollowingSince *time.Time `json:"followingSince,omitempty"`
 	// ReportedTurnID is the child's turn that already messaged the caller directly, so its end needs no notice.
 	ReportedTurnID string `json:"reportedTurnId,omitempty"`
+	// LaterTurnID is the turn after which a child on another host said that it goes on by itself later. The caller was told so, and still hears how it ends when that is called off.
+	LaterTurnID string `json:"laterTurnId,omitempty"`
+	// ToldPermissions are the permission requests of the child that the caller was told about.
+	ToldPermissions []string `json:"toldPermissions,omitempty"`
 	// GroupID joins the subscriptions of one caller that are reported together once every one of them is Done; Report is what the message will say about this child.
 	GroupID   string    `json:"groupId,omitempty"`
 	Done      bool      `json:"done,omitempty"`

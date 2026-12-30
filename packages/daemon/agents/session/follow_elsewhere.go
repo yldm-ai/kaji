@@ -44,6 +44,8 @@ func (m *Manager) FollowElsewhere(callerID, ref string) {
 				return
 			}
 			old = append(old, id)
+			// What it was told about still waits for an answer.
+			sub.ToldPermissions = cur.ToldPermissions
 		}
 	}
 	// A new one takes the place of the last, whose open question may be answered with the end of the work before.
@@ -57,6 +59,13 @@ func (m *Manager) FollowElsewhere(callerID, ref string) {
 	}
 	_ = m.store.SaveFinishSubscription(sub)
 	m.followRemote(sub)
+}
+
+// FollowsElsewhere reports whether callerID is to hear of the end of its subagent ref by itself, not in the message about a swarm.
+func (m *Manager) FollowsElsewhere(callerID, ref string) bool {
+	return slices.ContainsFunc(m.FinishSubscriptions(callerID), func(sub store.FinishSubscription) bool {
+		return sub.ChildSessionID == ref && sub.Remote != nil && !sub.Done && sub.GroupID == ""
+	})
 }
 
 // unfollowElsewhere ends what callerID would hear about its subagent ref, except in the message about a swarm.
@@ -86,19 +95,31 @@ func (m *Manager) WaitedElsewhere(callerID, turnID, ref string, res protocol.Wai
 	m.withdrawNotice(callerID, ref, func(src protocol.SessionMessageSource) bool { return src.TurnID == "" && src.RequestID == "" })
 }
 
-// FollowPlaced has callerID hear of the end of a session of this host that was started for it with its first prompt. That may have ended by now.
+// FollowPlaced has callerID hear of the end of a session of this host that was started for it with its first prompt. That may have ended by now, or wait for a permission.
 func (m *Manager) FollowPlaced(callerID, childID string) {
 	id := m.SubscribeFinish(callerID, childID)
 	child, ok := m.Get(childID)
-	if id == "" || !ok || protocol.SessionWorking(child) || len(child.QueuedMessages) > 0 || child.LastSequence == 0 {
+	if id == "" || !ok {
+		return
+	}
+	for _, p := range child.PendingPermissions {
+		m.notifyFinishPermission(child, p)
+	}
+	if protocol.SessionWorking(child) || len(child.QueuedMessages) > 0 || child.LastSequence == 0 {
+		return
+	}
+	subs := m.subsForChild(childID)
+	i := slices.IndexFunc(subs, func(s store.FinishSubscription) bool { return s.ID == id })
+	if i < 0 {
+		return
+	}
+	if child.Status == protocol.SessionStatusError && child.UsageLimit.WaitingForReset() {
+		m.followToReset(subs[i], child, "")
 		return
 	}
 	n := finishNotice{reason: "finished", event: protocol.SessionNotificationFinished}
 	if child.Status == protocol.SessionStatusError {
 		n = finishNotice{reason: "errored", event: protocol.SessionNotificationErrored}
 	}
-	i := slices.IndexFunc(m.subsForChild(childID), func(s store.FinishSubscription) bool { return s.ID == id })
-	if i >= 0 {
-		m.endSubscription(m.subsForChild(childID)[i], child, n, "")
-	}
+	m.endSubscription(subs[i], child, n, "")
 }

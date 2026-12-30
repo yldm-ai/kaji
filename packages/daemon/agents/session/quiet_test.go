@@ -84,3 +84,20 @@ func TestATurnThatAsksIsNotQuiet(t *testing.T) {
 		t.Fatal("quiet while it waits for the user")
 	}
 }
+
+// Neither is a turn that waits for another session with Kaji's own tool.
+func TestATurnThatWaitsForASessionIsNotQuiet(t *testing.T) {
+	mgr := newStallTestManager(t, newStallProvider(false), 0)
+	mgr.stall.quiet = 40 * time.Millisecond
+	ag := createStallSession(t, mgr)
+	send(t, mgr, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "hang for a session"})
+	waitFor(t, "the tool to run", func() bool { snap, _ := mgr.Get(ag.ID); return snap.Activity == protocol.ActivityWaiting })
+	time.Sleep(200 * time.Millisecond)
+	if snap, _ := mgr.Get(ag.ID); snap.QuietSince != nil || protocol.SessionActivity(snap) != protocol.ActivityWaiting {
+		t.Errorf("quiet since %v, activity %q", snap.QuietSince, protocol.SessionActivity(snap))
+	}
+	if err := mgr.Abort(ag.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnFinished(t, mgr, ag.ID)
+}

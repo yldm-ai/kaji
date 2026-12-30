@@ -4,6 +4,7 @@ package session
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -192,9 +193,17 @@ func (m *Manager) noteTurnProgress(sessionID string) {
 	}
 }
 
+// waitsInKaji reports whether a tool of Kaji's own runs in the turn whose work is to wait: for another session, a lock or the user.
+func (m *Manager) waitsInKaji(sessionID, turnID string) bool {
+	return slices.ContainsFunc(m.inFlightToolRows(sessionID, turnID), func(r protocol.TimelineRow) bool {
+		tool, own := strings.CutPrefix(r.Item.ToolName, "mcp__"+KajiMCPServerName+"__")
+		return own && (tool == "wait_for_session" || tool == "acquire_lock" || tool == "browser_wait_for_user" || tool == "browser_hand_over")
+	})
+}
+
 // noteQuiet marks the turn as quiet once it has given no sign of life for protocol.QuietAfter, and takes the mark off again while the turn has something to wait for. idle leaves out the time the computer slept.
 func (m *Manager) noteQuiet(w *turnWatchdog, idle time.Duration, seq uint64, paused bool) {
-	quiet := !paused && idle >= orDefault(m.stall.quiet, protocol.QuietAfter)
+	quiet := !paused && idle >= orDefault(m.stall.quiet, protocol.QuietAfter) && !m.waitsInKaji(w.sessionID, w.turnID)
 	if quiet == (w.quietSince.Load() != nil) {
 		return
 	}

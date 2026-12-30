@@ -889,11 +889,18 @@ func (m *Manager) dropSubscription(id string) {
 
 func (m *Manager) forgetSubscription(id string) (groupID string) {
 	m.orch.mu.Lock()
-	groupID, childID := m.orch.subs[id].GroupID, m.orch.subs[id].ChildSessionID
+	sub := m.orch.subs[id]
+	groupID, childID := sub.GroupID, sub.ChildSessionID
 	m.orch.deleteSubLocked(id)
 	m.stopFollowTimerLocked(id)
 	m.orch.mu.Unlock()
 	_ = m.store.DeleteFinishSubscription(id)
+	if sub.Remote != nil {
+		// Nobody looks any more whether they are answered.
+		for _, request := range sub.ToldPermissions {
+			m.withdrawNotice(sub.CallerSessionID, childID, func(src protocol.SessionMessageSource) bool { return src.RequestID == request })
+		}
+	}
 	m.tellSwarm(groupID, childID)
 	return groupID
 }
@@ -1176,11 +1183,41 @@ func (m *Manager) notifyFinishPermission(child protocol.SessionSnapshot, req pro
 		if !m.permissionPending(child.ID, req.ID) {
 			break
 		}
-		r := req
-		m.deliverNotice(sub, child, finishNotice{reason: "needs permission", event: protocol.SessionNotificationPermissionRequired, permission: &r})
+		m.tellPermission(sub, child, req)
 	}
 	if !m.permissionPending(child.ID, req.ID) {
 		m.withdrawPermissionNotice(child.ID, req.ID)
+	}
+}
+
+// tellPermission tells the caller of sub once about a permission request of child.
+func (m *Manager) tellPermission(sub store.FinishSubscription, child protocol.SessionSnapshot, req protocol.SessionPermissionRequest) {
+	news := false
+	m.editToldPermissions(sub.ID, func(told []string) []string {
+		if news = !slices.Contains(told, req.ID); news {
+			return append(told, req.ID)
+		}
+		return told
+	})
+	if news {
+		m.deliverNotice(sub, child, finishNotice{reason: "needs permission", event: protocol.SessionNotificationPermissionRequired, permission: &req})
+	}
+}
+
+func (m *Manager) editToldPermissions(subID string, edit func(told []string) []string) {
+	m.orch.mu.Lock()
+	sub, ok := m.orch.subs[subID]
+	if !ok {
+		m.orch.mu.Unlock()
+		return
+	}
+	was := len(sub.ToldPermissions)
+	sub.ToldPermissions = edit(slices.Clone(sub.ToldPermissions))
+	changed := len(sub.ToldPermissions) != was
+	m.orch.subs[subID] = sub
+	m.orch.mu.Unlock()
+	if changed {
+		_ = m.store.SaveFinishSubscription(sub)
 	}
 }
 

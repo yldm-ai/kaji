@@ -437,8 +437,9 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 	r := *sub.Remote
 	child := protocol.SessionSnapshot{ID: sub.ChildSessionID, Title: r.Title}
 	reached := time.Now()
-	told := map[string]bool{}
 	toldLater := false
+	// last is the end of a turn that the host has told of once.
+	var last *protocol.WaitForFinishResponse
 	for {
 		before, ok := m.stillFollowed(sub)
 		if !ok {
@@ -472,6 +473,11 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 		cancel()
 		if sub, ok = m.stillFollowed(sub); !ok {
 			return
+		}
+		lost := err != nil && last != nil
+		if lost {
+			// The host went away, or closed the session, right after that end, which is the latest news of it.
+			res, err = *last, nil
 		}
 		if err != nil {
 			switch {
@@ -510,17 +516,16 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 				return ok
 			})
 		}
-		for id := range told {
+		for _, id := range sub.ToldPermissions {
 			if !slices.ContainsFunc(child.PendingPermissions, func(p protocol.SessionPermissionRequest) bool { return p.ID == id }) {
-				delete(told, id)
+				m.editToldPermissions(sub.ID, func(told []string) []string {
+					return slices.DeleteFunc(told, func(t string) bool { return t == id })
+				})
 				m.withdrawPermissionNotice(child.ID, id)
 			}
 		}
 		for _, p := range child.PendingPermissions {
-			if !told[p.ID] {
-				told[p.ID] = true
-				m.deliverNotice(sub, child, finishNotice{reason: "needs permission", event: protocol.SessionNotificationPermissionRequired, permission: &p})
-			}
+			m.tellPermission(sub, child, p)
 		}
 		if !sameAttempt(before, sub) {
 			// The scheduler paused it or let it go on while the question was open, so the answer may be about the time before.
@@ -548,6 +553,7 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 			// It failed before and is idle without an error now, so a turn somebody else asked for already ended well.
 		}
 		if res.TimedOut || working {
+			last = nil
 			if sub.Pausing != nil && time.Since(*sub.Pausing) > swarmPausePatience {
 				m.keepSwarmWorker(sub.ChildSessionID)
 			}
@@ -557,18 +563,29 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 			continue
 		}
 		if res.Canceled && m.requeuePaused(sub, "") {
+			last = nil
 			continue
 		}
+		if !lost && (last == nil || last.TurnID != res.TurnID) {
+			// Between a turn and the next message of its queue a session reads as idle, so its host is asked once more.
+			last = &res
+			last.SwarmMessages = nil
+			time.Sleep(m.orch.remotePoll / 5)
+			continue
+		}
+		last = nil
 		if sub.GroupID == "" {
+			if child.Archived {
+				m.endSubscription(sub, child, finishNotice{reason: "was closed on " + r.HostName, event: protocol.SessionNotificationClosed}, "")
+				return
+			}
 			if reason := goesOnLater(child); reason != "" {
 				// It goes on by itself, and its real end is the news.
-				if !toldLater {
-					toldLater = true
+				if !toldLater && sub.LaterTurnID == "" {
 					m.deliverTurnNotice(sub, child, finishNotice{reason: reason, turnID: res.TurnID, event: protocol.SessionNotificationFinished, lastReply: res.LastMessage, resumes: true})
-					if res.TurnID != "" {
-						m.markTurnReported(sub.ChildSessionID, sub.CallerSessionID, res.TurnID)
-					}
 				}
+				toldLater = true
+				m.noteLaterTurn(sub.ID, res.TurnID)
 				time.Sleep(m.orch.remotePoll)
 				continue
 			}
@@ -588,13 +605,32 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 			if res.Canceled {
 				n.reason, n.event = "was canceled", protocol.SessionNotificationErrored
 			}
-			m.endSubscription(sub, child, n, res.TurnID)
+			turnID := res.TurnID
+			if turnID == sub.LaterTurnID {
+				// The caller knows this turn as one after which the child goes on, and now it does not.
+				turnID = ""
+			}
+			m.endSubscription(sub, child, n, turnID)
 			return
 		}
 		n.work = m.bringBack(r, sub.Branch)
 		m.endSubscription(sub, child, n, "")
 		return
 	}
+}
+
+// noteLaterTurn notes that the child of a subscription goes on by itself after turnID.
+func (m *Manager) noteLaterTurn(subID, turnID string) {
+	m.orch.mu.Lock()
+	sub, ok := m.orch.subs[subID]
+	if !ok || turnID == "" || sub.LaterTurnID == turnID {
+		m.orch.mu.Unlock()
+		return
+	}
+	sub.LaterTurnID = turnID
+	m.orch.subs[subID] = sub
+	m.orch.mu.Unlock()
+	_ = m.store.SaveFinishSubscription(sub)
 }
 
 // lostHostWork says that the host of a remote child is gone and where the work of a swarm worker would be.

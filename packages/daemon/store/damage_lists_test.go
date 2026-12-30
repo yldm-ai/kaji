@@ -100,3 +100,27 @@ func TestAStopOutlivesADamagedRecord(t *testing.T) {
 		t.Errorf("the stop is %+v", got)
 	}
 }
+
+// A subscription of an older daemon lacks fields and one of a newer daemon has more. Both are read, and what this daemon knows of them is kept.
+func TestFinishSubscriptionOfAnotherVersion(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.db.Exec(`INSERT INTO finish_subscriptions(id, caller_session_id, child_session_id, data, updated_at) VALUES
+		('old', 'lead', 'far/a', '{"id":"old","callerSessionId":"lead","childSessionId":"far/a","reportedTurnId":"t1","createdAt":"2026-12-30T10:00:00Z","remote":{"serverId":"far","sessionId":"a"}}', 1),
+		('new', 'lead', 'far/b', '{"id":"new","callerSessionId":"lead","childSessionId":"far/b","laterTurnId":"t2","toldPermissions":["p1"],"notKnownYet":{"a":[1]},"createdAt":"2026-12-30T10:00:00Z","remote":{"serverId":"far","sessionId":"b"}}', 2)`); err != nil {
+		t.Fatal(err)
+	}
+	subs, err := st.ListFinishSubscriptions()
+	if err != nil || len(subs) != 2 {
+		t.Fatalf("%d subscriptions, %v", len(subs), err)
+	}
+	if s := subs[0]; s.ReportedTurnID != "t1" || s.LaterTurnID != "" || s.ToldPermissions != nil || s.Remote == nil {
+		t.Errorf("the older one: %+v", s)
+	}
+	if s := subs[1]; s.LaterTurnID != "t2" || len(s.ToldPermissions) != 1 || s.Remote == nil || s.Remote.SessionID != "b" {
+		t.Errorf("the newer one: %+v", s)
+	}
+}
