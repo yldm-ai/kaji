@@ -159,7 +159,7 @@ func newWorld(t *testing.T) *world {
 		Mask: func(_, v string) { w.masked = v }, Install: func(context.Context, string, string) error { return nil }, Has: func(string) bool { return false },
 	})
 	w.m = NewManager(Options{
-		Store: w, Tokens: w, DeployKeys: w, Hosts: w, Self: "kaji-main", Node: NewNode(NodeOptions{Dir: t.TempDir()}), Left: func() bool { return false },
+		Store: w, Tokens: w, DeployKeys: w, Hosts: w, Self: "kaji-main", Node: NewNode(NodeOptions{Dir: t.TempDir(), Has: func(string) bool { return true }}), Left: func() bool { return false },
 		Settings:   func() protocol.NodeCredentials { w.mu.Lock(); defer w.mu.Unlock(); return w.settings },
 		Projects:   func(context.Context) []string { return w.mine },
 		CloudNodes: func() ([]string, error) { return w.clouds, nil },
@@ -724,5 +724,35 @@ func TestNoAgentsAreInstalledWhenThatIsOff(t *testing.T) {
 	w.node.Close()
 	if w.key() == "" {
 		t.Error("the node got no token")
+	}
+}
+
+// The computer that issues the credentials is in no list of hosts, and Pi is missing there as well.
+func TestTheIssuerGetsPi(t *testing.T) {
+	for name, c := range map[string]struct {
+		has, off bool
+		want     []string
+	}{
+		"missing": {want: []string{"pi"}},
+		"there":   {has: true},
+		"is off":  {off: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.settings.InstallAgents = !c.off
+			var asked []string
+			w.m.o.Node.o.Has = func(string) bool { return c.has }
+			w.m.o.Node.o.Install = func(_ context.Context, program, _ string) error {
+				asked = append(asked, program)
+				return nil
+			}
+			w.round()
+			w.m.o.Node.wg.Wait()
+			w.round() // it was tried within the hour
+			w.m.o.Node.Close()
+			if !slices.Equal(asked, c.want) {
+				t.Errorf("installed %v, want %v", asked, c.want)
+			}
+		})
 	}
 }

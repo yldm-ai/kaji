@@ -73,9 +73,11 @@ func (p *profileProvider) Compact(ctx context.Context, req CompactRequest, sink 
 	if p.conf.Disabled {
 		return TurnResult{}, fmt.Errorf("provider %q is disabled in settings", p.id)
 	}
-	req.Launch = p.launch
 	req.Options = MergeProviderOptions(p.conf.Options, req.Options)
-	res, err := c.Compact(ctx, req, sink)
+	res, err := p.withAccount(ctx, func(launch LaunchOverride) (TurnResult, error) {
+		req.Launch = launch
+		return c.Compact(ctx, req, sink)
+	})
 	if res.Persistence != nil {
 		res.Persistence.Provider = p.id
 	}
