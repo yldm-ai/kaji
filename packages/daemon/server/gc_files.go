@@ -120,8 +120,12 @@ func collectFiles(ctx context.Context, home string, cfg protocol.GCConfig, onlyG
 	return items, errors.Join(err, tempErr)
 }
 
-func collectCache(ctx context.Context, dir string, limit, free int64, building gc.BuildingFunc, dryRun bool) ([]protocol.GCItem, error) {
-	res, err := gc.PruneCache(ctx, dir, limit, free, time.Now(), building, dryRun)
+func collectCache(ctx context.Context, dir string, limit, free int64, building gc.BuildingFunc, dryRun, pressure bool) ([]protocol.GCItem, error) {
+	prune := gc.PruneCache
+	if pressure {
+		prune = gc.PruneCacheUnderPressure
+	}
+	res, err := prune(ctx, dir, limit, free, time.Now(), building, dryRun)
 	if res.Files == 0 {
 		return nil, err
 	}

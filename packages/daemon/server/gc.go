@@ -130,9 +130,6 @@ func (d *Daemon) StartGC(ctx context.Context) {
 			case <-d.gc.stopped.Done():
 				return
 			case now := <-tick.C:
-				if now.Sub(started) < gcStartupDelay {
-					continue
-				}
 				if err := d.capCaches(ctx, &w, now); err != nil && ctx.Err() == nil && !errors.Is(err, errGCRunning) {
 					d.logger().Warn("cut down build caches", "err", err)
 				}
@@ -152,7 +149,9 @@ func (d *Daemon) StartGC(ctx context.Context) {
 			case <-tick.C:
 			}
 			now, cfg := time.Now(), d.gcConfig()
-			if now.Sub(started) < gcStartupDelay {
+			// A low disk is an emergency condition: do not make it wait for
+			// the normal startup settling period before forced cleanup starts.
+			if now.Sub(started) < gcStartupDelay && !d.gcDiskLow(cfg) {
 				continue
 			}
 			if now.Sub(lastMerged) >= mergedRetry && !d.isSevereCPUMemPressure() {
@@ -366,7 +365,7 @@ func (d *Daemon) collectGarbage(ctx context.Context, trigger string, dryRun bool
 					short -= rep.FreedBytes
 				}
 			}
-			add(collectCache(ctx, dir, cacheLimit(cfg.BuildCacheMaxGB, d.gcDiskTotal(dir)), short, func() (time.Time, bool) { return d.gcBuilding(ctx) }, dryRun))
+			add(collectCache(ctx, dir, cacheLimit(cfg.BuildCacheMaxGB, d.gcDiskTotal(dir)), short, func() (time.Time, bool) { return d.gcBuilding(ctx) }, dryRun, short > 0))
 		}
 	}
 	rep.DiskFree, _ = d.gcDiskFree(home)
