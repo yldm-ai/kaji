@@ -56,6 +56,8 @@ type Options struct {
 	// ClientID is the OAuth app to sign in with. Without one, github.com has DefaultClientID.
 	ClientID func() string
 	Log      *slog.Logger
+	// Mask registers a token with the daemon's redactor of logs and output.
+	Mask func(name, value string)
 	// OnChanged is called after a sign-in began, ended or was removed; signedIn is set when one has just succeeded.
 	OnChanged func(signedIn bool)
 	// WebURL and APIURL replace GitHub (tests).
@@ -98,7 +100,21 @@ func New(o Options) *Service {
 		o.Log = slog.Default()
 	}
 	o.WebURL = strings.TrimSuffix(o.WebURL, "/")
-	return &Service{opts: o}
+	s := &Service{opts: o}
+	if v, err := s.load(); err == nil && v != nil {
+		s.mask(v.Token)
+	}
+	return s
+}
+
+func (s *Service) mask(t *oauth2.Token) {
+	if s.opts.Mask == nil {
+		return
+	}
+	s.opts.Mask("GITHUB_OAUTH_TOKEN", t.AccessToken)
+	if t.RefreshToken != "" {
+		s.opts.Mask("GITHUB_OAUTH_REFRESH_TOKEN", t.RefreshToken)
+	}
 }
 
 // WebURL is the address that the token is for.
@@ -162,7 +178,11 @@ func (s *Service) save(v stored) error {
 	if err != nil {
 		return err
 	}
-	return s.opts.Store.Set(secretKey, string(b))
+	if err := s.opts.Store.Set(secretKey, string(b)); err != nil {
+		return err
+	}
+	s.mask(v.Token)
+	return nil
 }
 
 func (s *Service) Status() (protocol.GitHubStatus, error) {

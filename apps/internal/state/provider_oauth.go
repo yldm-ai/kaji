@@ -8,10 +8,12 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -61,7 +63,9 @@ type ProviderAuthState struct {
 	// OpenProvider opens the provider detail sheet/page on phone or desktop when non-empty.
 	OpenProvider *core.Signal[string]
 
+	// pendingCallback waits for a connection. callbackSent says that it went out over one that was lost, so the daemon may have it.
 	pendingCallback *OAuthCallbackLink
+	callbackSent    bool
 	// changes counts what changed about each provider, so that a list asked for before does not bring back its old status. starts counts the sign-ins started and cancelled, so that the answer to a cancelled one is not shown. Both belong to the UI goroutine.
 	changes, starts map[string]int
 	onCloudflare    func(protocol.ProviderAuthStatus)
@@ -212,8 +216,14 @@ func (p *ProviderAuthState) Refresh() {
 				}
 			}
 			if cb := p.pendingCallback; cb != nil {
-				p.pendingCallback = nil
-				p.CompleteOAuthCallback(*cb)
+				sent := p.callbackSent
+				p.pendingCallback, p.callbackSent = nil, false
+				// The daemon forgets a sign-in as soon as its answer arrives, and a code works once.
+				if !sent || slices.ContainsFunc(list, func(st protocol.ProviderAuthStatus) bool {
+					return st.Pending && (cb.Provider == "" || cb.Provider == st.Provider)
+				}) {
+					p.CompleteOAuthCallback(*cb)
+				}
 			}
 		})
 	}()
@@ -339,6 +349,14 @@ func (p *ProviderAuthState) CompleteOAuthCallback(link OAuthCallbackLink) {
 		})
 		p.app.Scope.Post(func() {
 			p.BusyProvider.Set("")
+			if errors.Is(err, client.ErrConnectionLost) {
+				// A phone that comes back from the browser finds its connection dead. Refresh, which every new connection runs, sends the answer again.
+				p.pendingCallback, p.callbackSent = &link, true
+				if now := p.app.Client(); now != nil && now != cl {
+					p.Refresh()
+				}
+				return
+			}
 			if err != nil {
 				if target != "" {
 					p.setError(target, err.Error())

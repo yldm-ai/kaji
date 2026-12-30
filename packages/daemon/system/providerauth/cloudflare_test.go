@@ -5,8 +5,10 @@ package providerauth
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -178,5 +180,48 @@ func TestCloudflareOverviewAndAgentActions(t *testing.T) {
 	}
 	if !qres.Success || len(qres.Rows) != 1 || !strings.Contains(d1SQL, "sqlite_master") {
 		t.Fatalf("unexpected D1 query result: %+v sql=%q", qres, d1SQL)
+	}
+}
+
+// TestCloudflareBeyondTheFirstPage looks up a domain that the overview does not list, and all of its records.
+func TestCloudflareBeyondTheFirstPage(t *testing.T) {
+	const records = 230
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var result any = []any{}
+		info := map[string]any{}
+		switch r.URL.Path {
+		case "/user":
+			result = map[string]any{"email": "owner@example.com"}
+		case "/accounts":
+			result = []map[string]any{{"id": "acct-1", "name": "First"}, {"id": "acct-2", "name": "Second"}}
+		case "/zones":
+			if r.URL.Query().Get("name") == "far.example" {
+				result = []map[string]any{{"id": "zone-far", "name": "far.example"}}
+			}
+		case "/zones/zone-far/dns_records":
+			page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+			page = max(page, 1)
+			list := []map[string]any{}
+			for i := (page - 1) * 100; i < min(page*100, records); i++ {
+				list = append(list, map[string]any{"id": fmt.Sprint("rec-", i), "type": "A"})
+			}
+			result, info = list, map[string]any{"page": page, "per_page": 100, "total_pages": 3, "total_count": records}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": result, "result_info": info})
+	}))
+	t.Cleanup(srv.Close)
+	svc := New(Options{Store: newMemStore(), HTTPClient: srv.Client(), Endpoints: map[string]ProviderEndpoints{protocol.ProviderAuthCloudflare: {APIURL: srv.URL}}})
+	if err := svc.save(storedCredential{Provider: protocol.ProviderAuthCloudflare, Method: protocol.ProviderAuthMethodToken, AccessToken: "tok"}); err != nil {
+		t.Fatal(err)
+	}
+	zone, got, err := svc.CloudflareListDNSRecords(t.Context(), "Far.example")
+	if err != nil || zone != "far.example" {
+		t.Fatalf("zone %q, %v", zone, err)
+	}
+	if len(got) != records || got[records-1].ID != fmt.Sprint("rec-", records-1) {
+		t.Errorf("%d records, want %d", len(got), records)
+	}
+	if _, _, err := svc.CloudflareListDNSRecords(t.Context(), "unknown.example"); err == nil || !strings.Contains(err.Error(), "was not found") {
+		t.Errorf("an unknown domain: %v", err)
 	}
 }
