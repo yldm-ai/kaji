@@ -34,6 +34,7 @@ type rolloutFlags struct {
 	soak                    time.Duration
 	replacePinned           bool
 	minFree                 int64
+	maxBuilds               int
 	version, sha256, commit string
 	retry, watch            bool
 }
@@ -54,6 +55,7 @@ func NewRolloutCmd() *cobra.Command {
 		c.Flags().StringSliceVar(&f.platforms, "platforms", nil, "What to build for the hosts, such as linux/amd64,darwin/arm64 (default: rollout.platforms in config.yaml, or the platforms this computer and the hosts have, and Linux while the cloud pool is on)")
 		c.Flags().DurationVar(&f.soak, "soak", 30*time.Second, "How long a new daemon has to stay healthy before the next host gets it")
 		c.Flags().Int64Var(&f.minFree, "min-free", rollout.DefaultMinFree, "How many GB the disk needs before a build and its tests start; below that they wait (0 never waits)")
+		c.Flags().IntVar(&f.maxBuilds, "max-builds", 0, "Maximum heavy rollout, simulator, and client builds running at once on this host (default: rollout.maxConcurrentBuilds, KAJI_MAX_CONCURRENT_BUILDS, or 1)")
 		c.Flags().BoolVar(&f.replacePinned, "replace-pinned", false, "Also replace a build that was selected with `kaji daemon swap`")
 		return c
 	}
@@ -182,7 +184,7 @@ func NewRolloutCmd() *cobra.Command {
 		})
 	}}
 
-	cmd.AddCommand(watch, now, status, apply, cloudNodes)
+	cmd.AddCommand(watch, now, status, newRolloutPhoneCmd(&f.dir), apply, cloudNodes)
 	return cmd
 }
 
@@ -201,6 +203,9 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	}
 	if f.minFree < 0 {
 		return errors.New("--min-free must not be negative")
+	}
+	if f.maxBuilds < 0 {
+		return errors.New("--max-builds must not be negative")
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -241,7 +246,12 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	if err := rollout.Sweep(dir); err != nil {
 		log("what an earlier rollout left could not be removed: %v", err)
 	}
-	src := rollout.Source{URL: url, Branch: f.branch, Dir: dir, Log: log, MinFree: f.minFree * 1e9, MacKey: filepath.Join(mgr.HomeDir(), devrelease.MacKeyFile)}
+	maxBuilds := f.maxBuilds
+	if maxBuilds == 0 {
+		maxBuilds = cfg.MaxConcurrentBuilds
+	}
+	slots := devrelease.NewBuildSlotPool(devrelease.BuildSlotDir(mgr.HomeDir()), maxBuilds)
+	src := rollout.Source{URL: url, Branch: f.branch, Dir: dir, Log: log, MinFree: f.minFree * 1e9, MacKey: filepath.Join(mgr.HomeDir(), devrelease.MacKeyFile), BuildSlots: slots}
 	cloud := &rollout.CloudNodes{Dir: dir, Log: log}
 	// The hosts are read again each time, so that new ones take part.
 	listHosts := func(ctx context.Context) (hosts []protocol.ConnectedHost, self string, err error) {

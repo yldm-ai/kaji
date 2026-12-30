@@ -59,6 +59,16 @@ type HookRollout struct {
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 	// Nodes are what `kaji rollout` did on each of its nodes, in that order. Only the end of a rollout has them; Hosts says more about where the version is live.
 	Nodes []HookRolloutNode `json:"nodes,omitempty"`
+	// Client identifies a client rollout (for example "ios") rather than a server daemon rollout.
+	Client string `json:"client,omitempty"`
+	// BuildNumber is the monotonic store build number of a client rollout.
+	BuildNumber int `json:"buildNumber,omitempty"`
+	// ProcessingState is the App Store Connect build processing state (for example "VALID").
+	ProcessingState string `json:"processingState,omitempty"`
+	// TestFlightState is the TestFlight distribution state (for example "IN_BETA_TESTING").
+	TestFlightState string `json:"testFlightState,omitempty"`
+	// DryRun reports that the rollout stopped after its gates without building or uploading a store package.
+	DryRun bool `json:"dryRun,omitempty"`
 }
 
 // RolloutPullRequest is a merged pull request.
@@ -90,6 +100,11 @@ func RolloutReached(hosts []RolloutHost) bool {
 
 // Describe sets LiveEverywhere and Summary for an event of type eventType.
 func (r *HookRollout) Describe(eventType string) {
+	if r.Client != "" {
+		r.LiveEverywhere = false
+		r.Summary = r.describeClient(eventType)
+		return
+	}
 	r.LiveEverywhere = RolloutReached(r.Hosts)
 	what := r.what()
 	host := RolloutHost{Name: "A host"}
@@ -153,6 +168,55 @@ func (r *HookRollout) what() string {
 		return r.Commit[:min(len(r.Commit), 8)]
 	}
 	return "the newest commit"
+}
+
+func (r *HookRollout) describeClient(eventType string) string {
+	label := r.Client + " client"
+	if strings.EqualFold(r.Client, "ios") {
+		label = "iOS phone client"
+	}
+	what := r.what()
+	if r.BuildNumber > 0 && !strings.Contains(what, fmt.Sprintf("(%d)", r.BuildNumber)) {
+		if r.Version != "" {
+			what = fmt.Sprintf("%s (%d)", r.Version, r.BuildNumber)
+		} else {
+			what = fmt.Sprintf("build %d", r.BuildNumber)
+		}
+	}
+	var states []string
+	if r.ProcessingState != "" {
+		states = append(states, r.ProcessingState)
+	}
+	if r.TestFlightState != "" {
+		states = append(states, r.TestFlightState)
+	}
+	stateSuffix := ""
+	if len(states) > 0 {
+		stateSuffix = " (" + strings.Join(states, ", ") + ")"
+	}
+	switch eventType {
+	case HookRolloutBuildStarted:
+		if r.DryRun {
+			return "Checking " + label + " " + what + with(r.PullRequests) + " (dry run)."
+		}
+		return "Building " + label + " " + what + with(r.PullRequests) + "."
+	case HookRolloutBuildFailed:
+		return "The " + label + " rollout of " + what + " stopped before upload" + with(r.PullRequests) + "." + because(r.Error)
+	case HookReleasePublished, HookRolloutDone:
+		if r.DryRun {
+			return "Dry run passed for " + label + " " + what + with(r.PullRequests) + "; upload skipped."
+		}
+		if len(states) > 0 {
+			return label + " " + what + " is on TestFlight" + stateSuffix + with(r.PullRequests) + "."
+		}
+		return "The " + label + " rollout of " + what + with(r.PullRequests) + " is done."
+	case HookRolloutWaiting:
+		return label + " " + what + with(r.PullRequests) + " waits." + because(r.Error)
+	case HookRolloutFailed:
+		return "The " + label + " rollout of " + what + with(r.PullRequests) + " failed" + stateSuffix + "." + because(r.Error)
+	default:
+		return label + " " + what + stateSuffix + with(r.PullRequests) + "." + because(r.Error)
+	}
 }
 
 // reach says on how many hosts the version is live, and what is with the others.
