@@ -138,6 +138,63 @@ func TestRunnerSurfacesPlainWaitReasonAndSkipsPrepareUnderPressure(t *testing.T)
 	})
 }
 
+// A commit that waited for room when the nodes were asked again does not wait for a slow one of them as well once there is room, however busy the host is. After a try that failed under the load, and for what is merged later, the host needs headroom.
+func TestABuildThatWaitedForRoomDoesNotWaitForASlowNode(t *testing.T) {
+	for _, fails := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			dir := t.TempDir()
+			f := &fixture{head: "c0", start: time.Now()}
+			r := f.runner(t, dir)
+			r.Quiet, r.Limit = 0, 0
+			var full, asked atomic.Bool
+			r.Room = func(_ context.Context, commit string) error {
+				// A build that exists needs none.
+				if commit == "c2" && full.Load() {
+					return noRoomError{min: 12e9}
+				}
+				return nil
+			}
+			r.CanPrepare = func(context.Context) bool { return false }
+			var tries atomic.Int32
+			build := r.Build
+			r.Build = func(ctx context.Context, commit string) (Build, error) {
+				if commit == "c2" && tries.Add(1) == 1 && fails {
+					return Build{}, retryableBuildError{reason: "a test timed out", loadSensitive: true}
+				}
+				return build(ctx, commit)
+			}
+			release := make(chan struct{})
+			f.nodes = []Node{&slowNode{fakeNode: fakeNode{id: "a"}, roll: func() {
+				if full.Load() {
+					asked.Store(true)
+					<-release
+				}
+			}}}
+			watchWith(t, r, func() {
+				pause(time.Second)
+				f.head = "c1"
+				pause(time.Minute)
+				full.Store(true)
+				f.head = "c2"
+				pause(10 * time.Minute)
+				if !asked.Load() || tries.Load() != 0 {
+					t.Fatalf("the node was asked: %t, builds of c2 without room: %d", asked.Load(), tries.Load())
+				}
+				full.Store(false)
+				pause(5 * time.Minute)
+				if tries.Load() != 1 {
+					t.Errorf("c2 was built %d times beside the node, not once", tries.Load())
+				}
+				close(release)
+				pause(5 * time.Minute)
+				if st := state(t, dir); st.Rollout == nil || st.Rollout.Commit != "c2" || st.Rollout.Phase != PhaseDone || st.Pending != nil {
+					t.Errorf("rollout %+v, pending %+v", st.Rollout, st.Pending)
+				}
+			})
+		})
+	}
+}
+
 func TestSourceBackpressureBlocksSimulatorAndSevereHostPressure(t *testing.T) {
 	dir := t.TempDir()
 	okLoad := 2.0
