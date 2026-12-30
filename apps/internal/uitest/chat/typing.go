@@ -60,11 +60,10 @@ func TypingGoesToTheComposer(t *testing.T) {
 
 	app.Press("id:nav-home")
 	app.WaitFor("id:home-dispatch-input", 5*time.Second)
-	// Home gives its field the keyboard; a press on a button that has it leaves nothing with it.
-	if nsgotest.Target() != "linux" { // where any press outside the field takes it from there
-		app.Focus("id:nav-home")
-	}
-	app.Press("id:nav-home")
+	// Hiding the focused search field leaves nothing with the keyboard. A click on Home can leave a button focused, which keeps its own keys.
+	app.Focus("id:sidebar-filter")
+	app.Key("mod+b")
+	app.WaitForGone("id:left-sidebar", 3*time.Second)
 	if _, focused := typed("home-dispatch"); focused {
 		t.Fatal("the task field has the keyboard before anything is typed")
 	}

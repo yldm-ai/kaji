@@ -231,7 +231,7 @@ func LogsWithoutADaemon(t *testing.T) {
 	if got := app.Find("id:daemon-logs-text").Text; got != "level=INFO msg=\"daemon started\"\nlevel=ERROR msg=\"open database: disk is full\"" {
 		t.Fatalf("the log reads %q", got)
 	}
-	if got := st.Lifecycle.LogPath.GetUntracked(); got != log {
+	if got := fixture.ReadState(app, st.Lifecycle.LogPath.GetUntracked); got != log {
 		t.Fatalf("the log is said to be %s", got)
 	}
 	app.WaitFor("id:daemon-logs-reveal", 3*time.Second)
