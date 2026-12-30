@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -170,6 +171,51 @@ func TestControlCenterCompletesWhatARolloutTells(t *testing.T) {
 	b.run(v2, v2, time.Hour)
 	if got := b.want("a failure", protocol.HookRolloutFailed)[0].Rollout; !slices.Equal(states(got.Hosts), []string{"behind", "failed"}) || !strings.Contains(got.Summary, "it hangs") {
 		t.Errorf("event = %+v", got)
+	}
+}
+
+// The commits of the versions that hosts run outlive the many versions that came after them.
+func TestControlCenterKeepsTheCommitsOfItsHosts(t *testing.T) {
+	const old = "0.2.0.1-dev.1"
+	b := newRolloutBench(t, "c1", "c2")
+	b.run(old, old, 0)
+	b.r.state.Commits[old] = "c1"
+	for i := range rolloutKeepOnes {
+		b.r.state.Commits[fmt.Sprintf("0.1.0.%d", i)] = "c0"
+	}
+	r := protocol.HookRollout{Repository: "acme/app", Commit: "c2", Version: "0.2.0.2"}
+	b.hear(protocol.HookRolloutBuildStarted, r)
+	b.run(old, old, time.Second)
+	b.want("a rollout", protocol.HookRolloutBuildStarted)
+	if h := b.r.placeHost(t.Context(), r, rolloutHostView{serverID: "srv-h", name: "h", version: old, online: true}, protocol.RolloutHost{}, false); h.State != protocol.RolloutHostBehind {
+		t.Errorf("host = %+v", h)
+	}
+	if len(b.r.state.Commits) != 2 {
+		t.Errorf("%d commits are kept", len(b.r.state.Commits))
+	}
+}
+
+// A host whose version cannot be compared says what is in the way, also while GitHub is not asked again.
+func TestControlCenterSaysWhyAVersionIsUnknown(t *testing.T) {
+	b := newRolloutBench(t)
+	b.r.compare = func(context.Context, string, string, string) (commitRange, error) {
+		b.asked++
+		return commitRange{}, errors.New("not signed in to GitHub")
+	}
+	r := protocol.HookRollout{Repository: "acme/app", Commit: "c2", Version: "0.2.0.2"}
+	b.r.state.Commits["0.2.0.1"] = "c1"
+	for range 2 {
+		h := b.r.placeHost(t.Context(), r, rolloutHostView{serverID: "srv-x", name: "x", version: "0.2.0.1", online: true}, protocol.RolloutHost{}, false)
+		if h.State != protocol.RolloutHostUnknown || !strings.Contains(h.Reason, "not signed in to GitHub") {
+			t.Errorf("host = %+v", h)
+		}
+	}
+	h := b.r.placeHost(t.Context(), r, rolloutHostView{serverID: "srv-y", name: "y", version: "0.2.0.0-dev.3", online: true}, protocol.RolloutHost{}, false)
+	if h.State != protocol.RolloutHostUnknown || !strings.Contains(h.Reason, "the commit of the version is not known") {
+		t.Errorf("host = %+v", h)
+	}
+	if b.asked != 1 {
+		t.Errorf("GitHub was asked %d times", b.asked)
 	}
 }
 

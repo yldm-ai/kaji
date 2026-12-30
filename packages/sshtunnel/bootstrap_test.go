@@ -272,7 +272,7 @@ func TestInstallCommandQuotesArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `bash -s -- 0.1.0 127.0.0.1:7000 url "https://dl.example.com/it's/kaji" '' 1 1 ''`
+	want := `bash -s -- 0.1.0 127.0.0.1:7000 url "https://dl.example.com/it's/kaji" '' 1 1 '' 0 ''`
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}

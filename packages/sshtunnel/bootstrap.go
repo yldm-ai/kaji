@@ -412,8 +412,11 @@ type ProbeResult struct {
 	DesktopManaged bool   `json:"desktopManaged"`
 	DaemonVersion  string `json:"daemonVersion,omitempty"`
 	// ListenAddr is where the running daemon listens, and ConfigListen the listen_addr of the host's config.yaml. Both are empty when the host did not say.
-	ListenAddr      string `json:"listenAddr,omitempty"`
-	ConfigListen    string `json:"configListen,omitempty"`
+	ListenAddr   string `json:"listenAddr,omitempty"`
+	ConfigListen string `json:"configListen,omitempty"`
+	// WebUI says that the running daemon was started with --web-ui, and WebUIDir is the folder of --web-ui-dir. An older kaji on the host does not tell.
+	WebUI           bool   `json:"webUI,omitempty"`
+	WebUIDir        string `json:"webUIDir,omitempty"`
 	RunningSessions int    `json:"runningSessions"`
 	Terminals       int    `json:"terminals"`
 	// Busy is the daemon's own report of the work a restart would cut short, from `kaji daemon busy --json`; nil when it gave none.
@@ -601,6 +604,7 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 			r.DaemonHealthy = sc.status.Process.Healthy
 			r.ServiceManaged = sc.status.Process.ServiceManaged
 			r.DesktopManaged = sc.status.Process.DesktopManaged
+			r.WebUI, r.WebUIDir = sc.status.Process.WebUI, sc.status.Process.WebUIDir
 			r.DaemonVersion = sc.status.RPC.Version
 			r.ListenAddr = sc.status.RPC.ListenAddr
 			r.RunningSessions = sc.status.RPC.RunningSessions
@@ -634,10 +638,12 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 
 type probeStatusJSON struct {
 	Process struct {
-		Running        bool `json:"running"`
-		Healthy        bool `json:"healthy"`
-		ServiceManaged bool `json:"serviceManaged"`
-		DesktopManaged bool `json:"desktopManaged"`
+		Running        bool   `json:"running"`
+		Healthy        bool   `json:"healthy"`
+		ServiceManaged bool   `json:"serviceManaged"`
+		DesktopManaged bool   `json:"desktopManaged"`
+		WebUI          bool   `json:"webUI"`
+		WebUIDir       string `json:"webUIDir"`
 	} `json:"process"`
 	RPC struct {
 		Version         string `json:"version"`
@@ -765,6 +771,9 @@ type InstallPlan struct {
 	Listen string
 	// OutOfReach is the address the daemon listened on before when the tunnel does not end there.
 	OutOfReach string
+	// WebUI and WebUIDir have the daemon serve the web app as the one before did because of its flags. A service has none, and what config.yaml says applies anyway.
+	WebUI    bool
+	WebUIDir string
 }
 
 // planListen decides where the daemon listens. Setup never widens who can reach it: it keeps the address of the daemon that runs, or for one that is stopped that of config.yaml, and otherwise takes the loopback address where the tunnel ends. An address that config.yaml has as well is left to it, so that a later change there still counts.
@@ -834,6 +843,9 @@ func PlanInstall(probe ProbeResult, opts BootstrapOptions) (InstallPlan, error) 
 	if restart && probe.DaemonVersion != opts.Version {
 		plan.RollBackTo = probe.DaemonVersion
 	}
+	if probe.DaemonRunning && !service {
+		plan.WebUI, plan.WebUIDir = probe.WebUI, probe.WebUIDir
+	}
 	switch {
 	case sameBinary:
 		plan.Source = SourceNone
@@ -872,7 +884,7 @@ func installArgs(plan InstallPlan, opts BootstrapOptions) []string {
 	if plan.Restart && plan.Force {
 		restart = "force"
 	}
-	return []string{opts.Version, plan.Listen, string(plan.Source), arg1, arg2, flag(plan.Service), restart, plan.RollBackTo}
+	return []string{opts.Version, plan.Listen, string(plan.Source), arg1, arg2, flag(plan.Service), restart, plan.RollBackTo, flag(plan.WebUI), plan.WebUIDir}
 }
 
 // isPlainPOSIXWord reports whether s is non-empty and consists only of characters that syntax.Quote(..., syntax.LangPOSIX) leaves unquoted.
