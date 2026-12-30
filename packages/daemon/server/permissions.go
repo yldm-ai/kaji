@@ -677,9 +677,11 @@ var inboundPermissions = map[string]permissionRequirement{
 
 	// Project import and the daemon's GitHub sign-in
 	protocol.MsgGitHubStatusReq:        reqWorkspaceRead,
-	protocol.MsgGitHubConnectStartReq:  reqDaemonManage,
-	protocol.MsgGitHubConnectCancelReq: reqDaemonManage,
-	protocol.MsgGitHubDisconnectReq:    reqDaemonManage,
+	// GitHub sign-in here supports importing projects. It is a workspace action,
+	// so paired operators must be able to use it without host-wide daemon.manage.
+	protocol.MsgGitHubConnectStartReq:  reqWorkspaceManage,
+	protocol.MsgGitHubConnectCancelReq: reqWorkspaceManage,
+	protocol.MsgGitHubDisconnectReq:    reqWorkspaceManage,
 	protocol.MsgGitHubRepoListReq:      reqWorkspaceRead,
 	protocol.MsgGitHubTokenListReq:     reqDaemonManage,
 	protocol.MsgGitHubTokenAddReq:      reqDaemonManage,

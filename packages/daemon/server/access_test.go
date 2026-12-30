@@ -84,6 +84,16 @@ func TestSessionPermissionChecks(t *testing.T) {
 	if viewer.allowsInbound(protocol.MsgCreateSessionReq) || viewer.allowsInbound(protocol.MsgFileWriteReq) || viewer.allowsInbound(protocol.MsgDaemonConfigSetReq) {
 		t.Fatal("viewer must not write or manage")
 	}
+	operatorPerms, _ := protocol.PresetPermissions(protocol.PresetOperator)
+	operator := newSessionPermissions(operatorPerms)
+	for _, request := range []string{protocol.MsgGitHubConnectStartReq, protocol.MsgGitHubConnectCancelReq, protocol.MsgGitHubDisconnectReq, protocol.MsgProjectImportReq} {
+		if !operator.allowsInbound(request) {
+			t.Fatalf("operator must be able to import repositories through %s", request)
+		}
+	}
+	if operator.allowsInbound(protocol.MsgGitHubTokenAddReq) {
+		t.Fatal("operator must not manage host-wide GitHub tokens")
+	}
 	if viewer.allowsInbound("future.unclassified.request") {
 		t.Fatal("unclassified requests must be owner-only")
 	}
