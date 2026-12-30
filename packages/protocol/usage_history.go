@@ -83,7 +83,7 @@ func UsageHistoryDays(now time.Time, n int) []time.Time {
 	return starts
 }
 
-// UsageHistoryRange returns daily midnights covering [from, to] inclusive in from's time zone.
+// UsageHistoryRange returns daily midnights covering [from, to] inclusive in from's time zone. One period of a request stays free for what came after the range.
 func UsageHistoryRange(from, to time.Time) ([]time.Time, error) {
 	loc := from.Location()
 	fy, fm, fd := from.Date()
@@ -96,8 +96,8 @@ func UsageHistoryRange(from, to time.Time) ([]time.Time, error) {
 	var starts []time.Time
 	for cur := start; !cur.After(end); cur = cur.AddDate(0, 0, 1) {
 		starts = append(starts, cur)
-		if len(starts) > MaxUsageHistoryPeriods {
-			return nil, errors.New("date range exceeds maximum 400 periods")
+		if len(starts) >= MaxUsageHistoryPeriods {
+			return nil, errors.New("date range exceeds maximum 399 days")
 		}
 	}
 	return starts, nil

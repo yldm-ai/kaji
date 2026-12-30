@@ -44,6 +44,9 @@ var (
 		`|\b(pagar|comprar|paga ora|acquista|payer|acheter|bezahlen|zahlungspflichtig|jetzt kaufen|kaufen|kostenpflichtig|betalen|kopen|zapłać|kup teraz)\b|realizar (el )?pedido|finalizar (la )?compra|passer (la )?commande|valider (la )?commande|effettua (l')?ordine|оплатить|купить|оформить заказ`)
 	// notPay are labels that hold one of these words and only lead somewhere or choose how to pay.
 	notPay = regexp.MustCompile(`(?i)\b(history|methods?|options?|settings|help|details|faq|policy|receipts?)\b|支付方式|付款方式|支付设置|付款设置|支付宝账|记录|記錄|历史|歷史|支払い方法|支払方法|履歴|결제 ?수단|내역`)
+	// surelyPay are labels that pay whatever else they say, as "Pay $20.00, see details" does.
+	surelyPay = regexp.MustCompile(`(?i)\bpay now\b|^pay with\b|\bpay\W{0,3}([a-z]{2,3}\s?)?[$€£¥￥₩₹₽]?\s?\d|\bbuy (it )?now\b|\bplace (your |my |the |an )?(order|bid)\b|\b(confirm|agree|order|book|subscribe|review) (and|&) pay\b` +
+		`|(立即|确认|確認)(支付|付款|购买|購買)|(支付|付款)\s?[¥￥$]\s?\d|提交订单|提交訂單|注文を確定|購入を確定|今すぐ購入`)
 	// commitWords finish something, which on a page that takes payments is the payment.
 	commitWords = regexp.MustCompile(`(?i)\b(confirm|complete|submit|finish|place|subscribe|donate|order|book|purchase|buy|start|agree|authori[sz]e|approve)\b|确认|確認|提交|完成|确定|確定|订阅|訂閱|申し込|登録|확인|완료|confirmar|confirmer|valider|bestätigen|abschicken|bestellen|conferma|подтвердить`)
 	// nextWords go on, which beside card fields can be what sends them.
@@ -51,7 +54,9 @@ var (
 	payPath   = regexp.MustCompile(`(?i)(^|[/._-])(checkout|payments?|pay|cashier|billing)([/._-]|$)`)
 )
 
-func labelPays(label string) bool { return payWords.MatchString(label) && !notPay.MatchString(label) }
+func labelPays(label string) bool {
+	return surelyPay.MatchString(label) || payWords.MatchString(label) && !notPay.MatchString(label)
+}
 
 // PaymentOf judges whether acting on the control of f in the page at pageURL would pay. script is for a script of a session, which can press everything in the page.
 //
