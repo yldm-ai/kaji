@@ -178,3 +178,42 @@ func (d *Daemon) ensureVoiceSession(req protocol.VoiceSessionEnsureRequest) (pro
 		},
 	})
 }
+
+// handleSpeechRPC serves the speech service: its status, key and voices, and whole recordings and texts. Streaming dictation is handleSpeechStreamRPC's.
+func (d *Daemon) handleSpeechRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
+	switch sm.Type {
+	case protocol.MsgSpeechStatusReq:
+		d.sendSessionReply(client, protocol.MsgSpeechStatusResp, sm.RequestID, d.speech.Status(), nil)
+		return true
+
+	case protocol.MsgSpeechKeySetReq:
+		var req protocol.SpeechKeySetRequest
+		_ = unmarshalWireJSON(sm.Data, &req)
+		err := d.setSpeechKey(req.Key)
+		d.sendSessionReply(client, protocol.MsgSpeechKeySetResp, sm.RequestID, d.speech.Status(), err)
+		return true
+
+	case protocol.MsgSpeechVoicesReq:
+		voices, err := d.speech.Voices(ctx)
+		if err != nil {
+			err = errors.New(d.secretRedactor("").Redact(err.Error()))
+		}
+		d.sendSessionReply(client, protocol.MsgSpeechVoicesResp, sm.RequestID, voices, err)
+		return true
+
+	case protocol.MsgSpeechTranscribeReq:
+		var req protocol.SpeechTranscribeRequest
+		_ = unmarshalWireJSON(sm.Data, &req)
+		res, err := d.speech.Transcribe(ctx, req)
+		d.sendSessionReply(client, protocol.MsgSpeechTranscribeResp, sm.RequestID, res, err)
+		return true
+
+	case protocol.MsgSpeechSynthesizeReq:
+		var req protocol.SpeechSynthesizeRequest
+		_ = unmarshalWireJSON(sm.Data, &req)
+		res, err := d.speech.Synthesize(ctx, req)
+		d.sendSessionReply(client, protocol.MsgSpeechSynthesizeResp, sm.RequestID, res, err)
+		return true
+	}
+	return false
+}

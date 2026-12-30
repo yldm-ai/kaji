@@ -6,11 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// handleForgeSessionRPC serves forge-neutral RPCs: forge detection, issue/change-request search and lookup for composer attachments, auto-merge, review thread replies and resolution, review submission, and the change requests linked to sessions.
+// handleForgeSessionRPC serves forge-neutral RPCs: forge detection, change-request lists and checks, repository search, clones, issue/change-request search and lookup for composer attachments, auto-merge, review thread replies and resolution, review submission, and the change requests linked to sessions.
 func (d *Daemon) handleForgeSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgForgeInfoReq:
@@ -103,6 +105,58 @@ func (d *Daemon) handleForgeSessionRPC(ctx context.Context, client *wsClient, sm
 		}
 		refs, err := d.cr.listSessionPRRefs(req.SessionID)
 		d.sendSessionReply(client, protocol.MsgSessionPRRefListResp, sm.RequestID, refs, err)
+		return true
+
+	case protocol.MsgForgePRListReq:
+		var req struct {
+			Cwd   string `json:"cwd"`
+			State string `json:"state"`
+		}
+		_ = unmarshalWireJSON(sm.Data, &req)
+		prs, err := d.git.ListPRs(ctx, req.Cwd, req.State, 0)
+		d.sendSessionReply(client, protocol.MsgForgePRListResp, sm.RequestID, prs, err)
+		return true
+
+	case protocol.MsgForgePRChecksReq:
+		var req struct {
+			Cwd    string `json:"cwd"`
+			Number int    `json:"number"`
+		}
+		_ = unmarshalWireJSON(sm.Data, &req)
+		pr, err := d.git.ChangeRequestChecks(ctx, req.Cwd, req.Number)
+		d.sendSessionReply(client, protocol.MsgForgePRChecksResp, sm.RequestID, pr, err)
+		return true
+
+	case protocol.MsgForgeRepoSearchReq:
+		var req struct {
+			Query string `json:"query"`
+			Limit int    `json:"limit"`
+		}
+		_ = unmarshalWireJSON(sm.Data, &req)
+		repos, err := d.git.SearchGitHubRepos(ctx, req.Query, req.Limit)
+		d.sendSessionReply(client, protocol.MsgForgeRepoSearchResp, sm.RequestID, repos, err)
+		return true
+
+	case protocol.MsgGitCloneReq:
+		var req struct {
+			Repo      string `json:"repo"`
+			TargetDir string `json:"targetDir"`
+			Protocol  string `json:"protocol"`
+		}
+		_ = unmarshalWireJSON(sm.Data, &req)
+		dir, err := d.git.CloneRepo(ctx, req.Repo, expandHome(strings.TrimSpace(req.TargetDir)), req.Protocol)
+		var proj *protocol.Project
+		if err == nil {
+			if p, perr := d.createProject(ctx, protocol.CreateProjectRequest{Path: dir}); perr == nil {
+				proj = &p
+			} else {
+				err = fmt.Errorf("cloned into %s, but it could not be added as a project: %w", dir, perr)
+			}
+		}
+		d.sendSessionReply(client, protocol.MsgGitCloneResp, sm.RequestID, map[string]any{
+			"path":    dir,
+			"project": proj,
+		}, err)
 		return true
 	}
 	return false

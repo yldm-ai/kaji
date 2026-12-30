@@ -398,7 +398,7 @@ func (d *Daemon) applyTerminalCreateHook(ctx context.Context, req protocol.Creat
 	return &next, nil
 }
 
-// handlePluginRuntimeRPC serves plugin runtime RPCs: logs, reload, managed sources, updates, RPC subscriptions, the global switch, and timeline cards.
+// handlePluginRuntimeRPC serves plugin runtime RPCs: settings, calls and commands, logs, reload, managed sources, updates, RPC subscriptions, the global switch, and timeline cards.
 func (d *Daemon) handlePluginRuntimeRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgPluginLogsReq:
@@ -501,6 +501,54 @@ func (d *Daemon) handlePluginRuntimeRPC(ctx context.Context, client *wsClient, s
 		}
 		row, err := d.sessions.AppendPluginTimeline(req)
 		d.sendSessionReply(client, protocol.MsgSessionTimelineAppendResp, sm.RequestID, row, err)
+		return true
+
+	case protocol.MsgPluginSettingsGetReq:
+		var req struct {
+			PluginID string `json:"pluginId"`
+		}
+		_ = unmarshalWireJSON(sm.Data, &req)
+		vals, err := d.plugins.GetSettings(req.PluginID)
+		d.sendSessionReply(client, protocol.MsgPluginSettingsGetResp, sm.RequestID, vals, err)
+		return true
+
+	case protocol.MsgPluginSettingsSetReq:
+		var req struct {
+			PluginID string         `json:"pluginId"`
+			Values   map[string]any `json:"values"`
+		}
+		_ = unmarshalWireJSON(sm.Data, &req)
+		err := d.plugins.SaveSettings(req.PluginID, req.Values)
+		if err == nil {
+			d.plugins.SettingsChanged(req.PluginID)
+		}
+		if err == nil && req.PluginID == "cloudflared-tunnel" {
+			if bp, _ := req.Values["binaryPath"].(string); bp != "" {
+				d.tunnels.SetBinaryPath("cloudflared", bp)
+			}
+		}
+		d.sendSessionReply(client, protocol.MsgPluginSettingsSetResp, sm.RequestID, rawJSONSavedTrue, err)
+		return true
+
+	case protocol.MsgPluginInvokeReq:
+		var req struct {
+			PluginID string         `json:"pluginId"`
+			Method   string         `json:"method"`
+			Params   map[string]any `json:"params"`
+		}
+		_ = unmarshalWireJSON(sm.Data, &req)
+		res, err := d.plugins.InvokeContext(ctx, req.PluginID, req.Method, req.Params)
+		d.sendSessionReply(client, protocol.MsgPluginInvokeResp, sm.RequestID, res, err)
+		return true
+
+	case protocol.MsgPluginExecCommandReq:
+		var req protocol.PluginExecCommandRequest
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgPluginExecCommandResp, sm.RequestID, nil, err)
+			return true
+		}
+		res, err := d.plugins.ExecuteCommand(ctx, req.Command, req.Args, req.Cwd)
+		d.sendSessionReply(client, protocol.MsgPluginExecCommandResp, sm.RequestID, res, err)
 		return true
 	}
 	return false

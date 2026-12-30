@@ -5,9 +5,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
-// Forge-neutral session messages. The older checkout.forge.* list/check messages in extensions.go route through the same forge resolver, so they work for every forge listed in ForgeDefinitions.
+// Forge-neutral session messages. The older checkout.forge.* list/check messages in this file route through the same forge resolver, so they work for every forge listed in ForgeDefinitions.
 const (
 	MsgForgeInfoReq       = "checkout.forge.info.request"
 	MsgForgeInfoResp      = "checkout.forge.info.response"
@@ -19,6 +20,17 @@ const (
 	MsgForgeItemResp      = "checkout.forge.item.response"
 	MsgForgeAutoMergeReq  = "checkout.forge.pr.auto_merge.request"
 	MsgForgeAutoMergeResp = "checkout.forge.pr.auto_merge.response"
+)
+
+const (
+	MsgForgePRListReq      = "checkout.forge.pr.list.request"
+	MsgForgePRListResp     = "checkout.forge.pr.list.response"
+	MsgForgePRChecksReq    = "checkout.forge.pr.checks.request"
+	MsgForgePRChecksResp   = "checkout.forge.pr.checks.response"
+	MsgForgeRepoSearchReq  = "forge.repo.search.request"
+	MsgForgeRepoSearchResp = "forge.repo.search.response"
+	MsgGitCloneReq         = "git.clone.request"
+	MsgGitCloneResp        = "git.clone.response"
 )
 
 // Attachment types for forge items attached to a prompt.
@@ -383,4 +395,18 @@ type ForgeAutoMergeRequest struct {
 	Number  int    `json:"number"`
 	Method  string `json:"method,omitempty"` // "merge" | "squash" | "rebase"; default "squash"
 	Enabled bool   `json:"enabled"`
+}
+
+// GitCloneTimeout bounds a clone on the host. Whoever asks for one waits a little longer, to hear how it ended.
+const GitCloneTimeout = 30 * time.Minute
+
+type ForgeRepoSummary struct {
+	FullName      string `json:"fullName"`
+	Description   string `json:"description,omitempty"`
+	CloneURL      string `json:"cloneUrl"`
+	HTMLURL       string `json:"htmlUrl"`
+	DefaultBranch string `json:"defaultBranch,omitempty"`
+	Private       bool   `json:"private,omitempty"`
+	Stars         int    `json:"stars,omitempty"`
+	UpdatedAt     string `json:"updatedAt,omitempty"`
 }

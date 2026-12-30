@@ -210,6 +210,32 @@ func (d *Daemon) handleTunnelExposureRPC(_ context.Context, client *wsClient, sm
 		closed := d.tunnels.Close(serviceTunnelID(req.WorkspaceID, req.ScriptID))
 		d.sendSessionReply(client, protocol.MsgScriptTunnelCloseResp, sm.RequestID, rawJSONBool(rawJSONClosedTrue, rawJSONClosedFalse, closed), nil)
 		return true
+
+	case protocol.MsgTunnelStatusReq:
+		d.sendSessionReply(client, protocol.MsgTunnelStatusResp, sm.RequestID, d.tunnels.Status(), nil)
+		return true
+
+	case protocol.MsgTunnelStartReq:
+		var req struct {
+			Provider  string `json:"provider"`
+			LocalAddr string `json:"localAddr"`
+		}
+		_ = unmarshalWireJSON(sm.Data, &req)
+		if req.LocalAddr == "" {
+			req.LocalAddr = "http://" + d.listenAddr
+		}
+		st, err := d.tunnels.Start(req.Provider, req.LocalAddr)
+		d.sendSessionReply(client, protocol.MsgTunnelStartResp, sm.RequestID, st, err)
+		return true
+
+	case protocol.MsgTunnelStopReq:
+		var req struct {
+			Provider string `json:"provider"`
+		}
+		_ = unmarshalWireJSON(sm.Data, &req)
+		err := d.tunnels.Stop(req.Provider)
+		d.sendSessionReply(client, protocol.MsgTunnelStopResp, sm.RequestID, rawJSONStoppedTrue, err)
+		return true
 	}
 	return false
 }

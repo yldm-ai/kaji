@@ -271,3 +271,38 @@ func (r *mergedReader) fetchBase(ctx context.Context, ws protocol.Workspace) {
 		r.d.logger().Info("the base branch of a merged pull request was not fetched", "workspace", ws.ID, "branch", base, "err", err)
 	}
 }
+
+// maybeAutoArchiveMergedPR implements Paseo's auto-archive-on-merge latch, the real-time half of the workspace cleanup merged rule: remember the URL of an open PR per checkout, and when that same PR is later seen merged, hand off to autoArchiveIfSafe, which re-reads the checkout and archives only when it is safe.
+func (d *Daemon) maybeAutoArchiveMergedPR(cwd string, status protocol.CheckoutStatus) {
+	on := d.mergedCleanupRuleOn()
+	d.prLatchMu.Lock()
+	if d.openPRLatch == nil {
+		d.openPRLatch = make(map[string]string)
+	}
+	if !on {
+		delete(d.openPRLatch, cwd)
+		d.prLatchMu.Unlock()
+		return
+	}
+	pr := status.PullRequest
+	state := ""
+	if pr != nil {
+		state = strings.ToLower(strings.TrimSpace(pr.State))
+	}
+	if state != "merged" {
+		if state == "open" && pr.URL != "" {
+			d.openPRLatch[cwd] = pr.URL
+		} else {
+			delete(d.openPRLatch, cwd)
+		}
+		d.prLatchMu.Unlock()
+		return
+	}
+	latched := d.openPRLatch[cwd]
+	delete(d.openPRLatch, cwd)
+	d.prLatchMu.Unlock()
+	if latched == "" || latched != pr.URL {
+		return
+	}
+	go d.autoArchiveIfSafe(cwd, pr.URL)
+}

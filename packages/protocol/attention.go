@@ -35,6 +35,15 @@ const (
 	MsgAutomationAttentionEvent = "automation_attention_required"
 )
 
+const (
+	MsgAutomationSeenReq  = "automation.seen.request"
+	MsgAutomationSeenResp = "automation.seen.response"
+
+	// automation.alerts lists the AutomationAlerts of the daemon.
+	MsgAutomationAlertsReq  = "automation.alerts.request"
+	MsgAutomationAlertsResp = "automation.alerts.response"
+)
+
 // Attention reasons carried by SessionSnapshot.AttentionReason. Permission and question prompts keep their historical "permission:<tool>" and "question:<kind>" forms; AttentionKind folds them into AttentionPermission.
 const (
 	AttentionFinished   = "finished"

@@ -31,6 +31,13 @@ const (
 	MsgProviderAccountAddResp  = "provider.account.add.response"
 )
 
+const (
+	MsgProviderCheckUpdatesReq  = "provider.updates.check.request"
+	MsgProviderCheckUpdatesResp = "provider.updates.check.response"
+	MsgProviderInstallReq       = "provider.install.request"
+	MsgProviderInstallResp      = "provider.install.response"
+)
+
 // ProviderProfileModel is a model entry declared in a provider profile (`models` / `additional_models`).
 type ProviderProfileModel struct {
 	ID              string                          `json:"id" yaml:"id"`

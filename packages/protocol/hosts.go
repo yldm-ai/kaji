@@ -1,6 +1,11 @@
 package protocol
 
-import "time"
+import (
+	"cmp"
+	"fmt"
+	"strings"
+	"time"
+)
 
 // Connected clients (Paseo daemon.clients / connectedClients; daemon.clients.list itself is MsgDaemonClientsListReq in access.go), connected-host links and routed sessions (Paseo hosts.*), per-port tunnel exposures (Paseo tunnel.*), and the TCP network tunnel (Paseo network.tunnel.*).
 const (
@@ -37,6 +42,17 @@ const (
 	MsgScriptTunnelCloseResp   = "workspace.script.tunnel.close.response"
 	MsgNetTunnelTicketReq      = "network.tunnel.create_ticket.request"
 	MsgNetTunnelTicketResp     = "network.tunnel.create_ticket.response"
+)
+
+const (
+	MsgHubHostsReq    = "hub.hosts.list.request"
+	MsgHubHostsResp   = "hub.hosts.list.response"
+	MsgHubAddHostReq  = "hub.hosts.add.request"
+	MsgHubAddHostResp = "hub.hosts.add.response"
+	MsgHubRemoveReq   = "hub.hosts.remove.request"
+	MsgHubRemoveResp  = "hub.hosts.remove.response"
+	MsgHubProbeReq    = "hub.hosts.probe.request"
+	MsgHubProbeResp   = "hub.hosts.probe.response"
 )
 
 // EnvelopeTunnelHello is the first frame of a socket that carries a multiplexed TCP network tunnel instead of a session; it redeems a single-use ticket.
@@ -270,4 +286,50 @@ type TailnetStatus struct {
 	ControlURL string `json:"controlUrl,omitempty"`
 	AuthURL    string `json:"authUrl,omitempty"`
 	IP         string `json:"ip,omitempty"`
+}
+
+type ConnectedHost struct {
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	URL           string     `json:"url"`
+	AuthToken     string     `json:"authToken,omitempty"`
+	Status        string     `json:"status"` // "online" | "offline" | "unknown" | "connecting" | "error" | "disabled" | "busy", which is on but does not answer in time
+	ServerID      string     `json:"serverId,omitempty"`
+	Version       string     `json:"version,omitempty"`
+	SessionsCount int        `json:"sessionsCount,omitempty"`
+	LatencyMs     int64      `json:"latencyMs,omitempty"`
+	LastSeenAt    *time.Time `json:"lastSeenAt,omitempty"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	Disabled      bool       `json:"disabled,omitempty"` // opt out of the persistent daemon link
+	Error         string     `json:"error,omitempty"`    // last link error (identity mismatch, auth, unreachable)
+	// FromFleet marks a host that another daemon told this one about, not a user.
+	FromFleet bool `json:"fromFleet,omitempty"`
+	// EntryAddresses and EntryKey are where a paired device can enter the fleet by this host instead, see FleetMember.
+	EntryAddresses string `json:"entryAddresses,omitempty"`
+	EntryKey       string `json:"entryKey,omitempty"`
+}
+
+// FindConnectedHost returns the host that ref means: its ID or server ID, or its name in any case. A name that several hosts share is an error, since a guess could send files or a session to the wrong computer.
+func FindConnectedHost(hosts []ConnectedHost, ref string) (ConnectedHost, error) {
+	ref = strings.TrimSpace(ref)
+	var named []ConnectedHost
+	for _, h := range hosts {
+		if ref != "" && (h.ID == ref || h.ServerID == ref) {
+			return h, nil
+		}
+		if strings.EqualFold(h.Name, ref) {
+			named = append(named, h)
+		}
+	}
+	switch {
+	case ref == "" || len(named) == 0:
+		return ConnectedHost{}, fmt.Errorf("connected host %q not found", ref)
+	case len(named) == 1:
+		return named[0], nil
+	}
+	ids := make([]string, len(named))
+	for i, h := range named {
+		ids[i] = cmp.Or(h.ID, h.ServerID)
+	}
+	return ConnectedHost{}, fmt.Errorf("%d connected hosts are called %q, use an ID: %s", len(named), ref, strings.Join(ids, ", "))
 }

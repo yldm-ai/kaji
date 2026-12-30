@@ -31,6 +31,17 @@ const (
 	MsgSessionTimelineAppendResp = "session.timeline.append.response"
 )
 
+const (
+	MsgPluginSettingsGetReq  = "plugin.settings.get.request"
+	MsgPluginSettingsGetResp = "plugin.settings.get.response"
+	MsgPluginSettingsSetReq  = "plugin.settings.set.request"
+	MsgPluginSettingsSetResp = "plugin.settings.set.response"
+	MsgPluginInvokeReq       = "plugin.invoke.request"
+	MsgPluginInvokeResp      = "plugin.invoke.response"
+	MsgPluginExecCommandReq  = "plugins.exec_command.request"
+	MsgPluginExecCommandResp = "plugins.exec_command.response"
+)
+
 // Plugin process states reported in PluginManifest.Status.
 const (
 	PluginStatusRunning  = "running"
@@ -270,4 +281,19 @@ type SessionTimelineAppendRequest struct {
 	Title     string         `json:"title,omitempty"`
 	Text      string         `json:"text,omitempty"`
 	Data      map[string]any `json:"data,omitempty"`
+}
+
+type PluginExecCommandRequest struct {
+	Command string `json:"command"`
+	Args    string `json:"args,omitempty"`
+	Cwd     string `json:"cwd,omitempty"`
+}
+
+type PluginCommandResult struct {
+	PluginID string `json:"pluginId"`
+	Command  string `json:"command"`
+	Stdout   string `json:"stdout,omitempty"`
+	Stderr   string `json:"stderr,omitempty"`
+	Prompt   string `json:"prompt,omitempty"`
+	ExitCode int    `json:"exitCode"`
 }
