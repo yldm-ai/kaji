@@ -51,7 +51,7 @@ func SettingsHostRow(cx *core.Scope, app *state.AppState, idx *settingsdata.Host
 	colors := phone.ColorsOf(cx)
 	hostID := core.Untracked(cx, item).ID
 	current := func() bool { return idx.IsActive(hostID) }
-	name := core.NewMemo(cx, func() string { return hostview.Name(item()) }).Get
+	name := core.NewMemo(cx, func() string { return hostview.Name(cx, item()) }).Get
 	hostState := idx.StateFor(cx, hostID)
 	words := core.NewMemo(cx, func() string {
 		h := item()

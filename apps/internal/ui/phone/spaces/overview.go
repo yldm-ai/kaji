@@ -450,9 +450,11 @@ func phoneProjectsOverview(cx *core.Scope, app *state.AppState, idx *sidebar.Sid
 		completed := sh.CompletedSet()
 		idx.TrackSummaries()
 		now := time.Now()
+		// A card counts what the list shows of its project, since a tap on it opens just that.
+		hidden := sh.HiddenWorkspaces()
 		for i := range workspaces {
 			w := &workspaces[i]
-			if w.Archived || w.ProjectID == "" {
+			if w.Archived || w.ProjectID == "" || hidden(*w) {
 				continue
 			}
 			slot, ok := byID[w.ProjectID]

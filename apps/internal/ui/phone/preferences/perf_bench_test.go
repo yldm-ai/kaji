@@ -85,7 +85,7 @@ func TestPass6HostAddressParity(t *testing.T) {
 		dups := idx.DupNames.Get()
 		for _, h := range hosts {
 			var got string
-			if _, ok := dups[hostview.Name(h)]; ok {
+			if _, ok := dups[hostview.Name(s.Scope, h)]; ok {
 				got = SettingsHostAddressFrom(h)
 			}
 			want := hostview.Address(s, h)

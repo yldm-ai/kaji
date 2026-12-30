@@ -3,13 +3,40 @@ package hostview
 import (
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestNameNeverUsesAnIPAddressAsTitle(t *testing.T) {
-	if got := Name(state.HostEntry{Name: "100.90.223.104", URL: "ws://100.90.223.104:6767/ws"}); got != "Computer" {
-		t.Fatalf("address title = %q, want Computer", got)
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	t.Cleanup(cx.Dispose)
+	host := state.HostEntry{Name: "100.90.223.104", URL: "ws://100.90.223.104:6767/ws"}
+	for lang, want := range map[string]string{"en": "Computer", "ja": "コンピューター", "zh-Hans": "电脑"} {
+		cx.SetLocale(lang)
+		if got := Name(cx, host); got != want {
+			t.Errorf("%s: address title = %q, want %q", lang, got, want)
+		}
+	}
+}
+
+// A label tells two computers without a name apart by their addresses, each of them once.
+func TestLabelOfComputersWithoutAName(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	t.Cleanup(cx.Dispose)
+	s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
+	ip := state.HostEntry{ID: "a", Name: "100.64.0.1", URL: "ws://100.64.0.1:6767/ws"}
+	container := state.HostEntry{ID: "b", Name: "0a1b2c3d4e5f", URL: "ws://100.64.0.2:6767/ws"}
+	s.Hosts.Set([]state.HostEntry{ip})
+	if got := Label(s, ip); got != "100.64.0.1" {
+		t.Errorf("the only one: %q", got)
+	}
+	s.Hosts.Set([]state.HostEntry{ip, container})
+	if got := Label(s, ip); got != "100.64.0.1:6767" {
+		t.Errorf("an address as the name: %q", got)
+	}
+	if got := Label(s, container); got != "0a1b2c3d4e5f · 100.64.0.2:6767" {
+		t.Errorf("a container: %q", got)
 	}
 }
 

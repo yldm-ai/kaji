@@ -131,6 +131,40 @@ func TestPerHostDismissalStaysDismissed(t *testing.T) {
 	}
 }
 
+// What the user hides is the warning of one computer. Another one still warns once it is the current one.
+func TestDismissalStaysWithItsComputer(t *testing.T) {
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{SkipFirstRun: true})
+		return core.View{}
+	})
+	since := time.Now().Add(-time.Minute)
+	warns := func(host string) (notice, dismissed bool) {
+		app.Post(func() {
+			s.ActiveHostID.Set(host)
+			s.Resources.Pressure.Set(&protocol.HostPressure{Kind: protocol.PressureCPU, Since: since})
+		})
+		app.Settle()
+		return core.Untracked(s.Scope, s.Resources.Notice) != nil, core.Untracked(s.Scope, func() bool { return s.Resources.HostDismissed(host) })
+	}
+	for _, span := range []string{PressureHideDismiss, PressureHideTomorrow, PressureHideUntilClear} {
+		app.Post(s.Resources.ClearHostDismissals)
+		if notice, dismissed := warns("studio"); !notice || dismissed {
+			t.Fatalf("%s: studio before: notice %v, dismissed %v", span, notice, dismissed)
+		}
+		app.Post(func() { s.Resources.DismissNotice(span) })
+		if notice, dismissed := warns("studio"); notice || !dismissed {
+			t.Errorf("%s: studio after: notice %v, dismissed %v", span, notice, dismissed)
+		}
+		if notice, dismissed := warns("build"); !notice || dismissed {
+			t.Errorf("%s: build, which nobody hid: notice %v, dismissed %v", span, notice, dismissed)
+		}
+		if notice, dismissed := warns("studio"); notice || !dismissed {
+			t.Errorf("%s: back on studio: notice %v, dismissed %v", span, notice, dismissed)
+		}
+	}
+}
+
 func TestGroupResourceUsage(t *testing.T) {
 	projects := []protocol.Project{{ID: "p1", Name: "acme-shop"}}
 	workspaces := []protocol.Workspace{

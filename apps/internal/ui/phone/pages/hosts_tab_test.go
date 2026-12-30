@@ -69,6 +69,23 @@ func TestCurrentTailscaleHostUsesDaemonNameAsTitle(t *testing.T) {
 	}
 }
 
+// Containers without a name of their own all have the same title, so each says its address.
+func TestComputersWithoutANameSayTheirAddress(t *testing.T) {
+	app, _ := startHostPage(t, []state.HostEntry{
+		{ID: "one", Name: "0a1b2c3d4e5f", URL: "ws://100.64.0.1:6767/ws", Transport: protocol.SessionTransportTailscale},
+		{ID: "two", Name: "100.64.0.2", URL: "ws://100.64.0.2:6767/ws", Transport: protocol.SessionTransportTailscale},
+		{ID: "named", Name: "studio", URL: "ws://100.64.0.3:6767/ws", Transport: protocol.SessionTransportTailscale},
+	}, PhoneHosts)
+	for id, address := range map[string]string{"one": "100.64.0.1:6767", "two": "100.64.0.2:6767"} {
+		if !app.Exists("id:host-card-"+id+" >> text:Computer") || !app.Exists("id:host-card-"+id+" >> text:/"+address+"/") {
+			t.Errorf("%s does not say its address: %v", id, app.Texts())
+		}
+	}
+	if app.Exists("id:host-card-named >> text:/100\\.64/") {
+		t.Errorf("a computer with a name of its own says its address: %v", app.Texts())
+	}
+}
+
 func TestHostsTabCountsTheWholeLiveFleetBeforeDetailReads(t *testing.T) {
 	app, s := startHostPage(t, []state.HostEntry{{ID: "entry", Name: "entry", URL: "ws://192.168.1.20:6767/ws"}}, PhoneHosts)
 	app.Post(func() {

@@ -116,13 +116,14 @@ func BenchmarkVia_50Hosts(b *testing.B) {
 }
 
 func BenchmarkName_50Hosts(b *testing.B) {
+	_, cx := newBenchHostApp(b)
 	hosts := makeBenchHosts(50, false)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
 		n := 0
 		for i := range hosts {
-			if Name(hosts[i]) != "" {
+			if Name(cx, hosts[i]) != "" {
 				n++
 			}
 		}
@@ -212,7 +213,7 @@ func TestPass1HostviewParity(t *testing.T) {
 	if got := Address(s, state.HostEntry{ID: "ext", Name: "laptop", URL: "wss://other.example.com:9000/ws"}); got != "other.example.com:9000" {
 		t.Fatalf("Address(synthetic dup) = %q", got)
 	}
-	if got := Name(hosts[3]); got != "Computer" {
+	if got := Name(cx, hosts[3]); got != "Computer" {
 		t.Fatalf("Name(container+ipv6) = %q, want Computer", got)
 	}
 

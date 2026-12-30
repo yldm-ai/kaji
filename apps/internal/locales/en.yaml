@@ -75,6 +75,8 @@ gitInstall:
   message: "Install Git"
 hostLocal:
   message: Local
+hostUnnamed:
+  message: Computer
 hostConnected:
   message: Connected
 hostConnecting:

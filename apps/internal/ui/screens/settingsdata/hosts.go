@@ -57,7 +57,7 @@ func NewHostListIndex(cx *core.Scope, app *state.AppState) *HostListIndex {
 		seen := make(map[string]bool, len(hosts))
 		var dups map[string]struct{}
 		for _, h := range hosts {
-			name := hostview.Name(h)
+			name := hostview.Name(cx, h)
 			if seen[name] {
 				if dups == nil {
 					dups = make(map[string]struct{}, 4)
