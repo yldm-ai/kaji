@@ -3,6 +3,7 @@
 package gc
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io/fs"
@@ -488,6 +489,60 @@ func TestBuilding(t *testing.T) {
 	cancel()
 	if since, running := Building(ctx); !running || !since.IsZero() {
 		t.Error("an unanswered question counts as a build")
+	}
+}
+
+// A development server that "go tool" or "go run" started runs for hours after its build.
+func TestAProgramThatGoRunsIsNoBuild(t *testing.T) {
+	for _, c := range []struct {
+		args string
+		want bool
+	}{
+		{"go run .", true}, {"go tool nsgo dev", true}, {"go -C apps run ./ade", true}, {"go -C=apps tool nsgo", true},
+		{"go build ./...", false}, {"go test -run tool", false}, {"go -C tool build", false}, {"go -C run", false}, {"go", false}, {"", false},
+	} {
+		if got := runsProgram(strings.Fields(c.args)); got != c.want {
+			t.Errorf("%q: %v", c.args, got)
+		}
+	}
+
+	gobin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("no go command")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nimport (\n\t\"fmt\"\n\t\"io\"\n\t\"os\"\n)\n\nfunc main() {\n\tfmt.Println(\"runs\")\n\t_, _ = io.Copy(io.Discard, os.Stdin)\n}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(gobin, "run", "main.go")
+	cmd.Dir, cmd.Stderr = dir, os.Stderr
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = in.Close()
+		_ = cmd.Wait()
+	}()
+	p, err := process.NewProcess(int32(cmd.Process.Pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if onlyWaits(t.Context(), p) {
+		t.Error("it counted as built before it could be")
+	}
+	if line, err := bufio.NewReader(out).ReadString('\n'); err != nil {
+		t.Fatalf("the program said %q: %v", line, err)
+	}
+	if !onlyWaits(t.Context(), p) {
+		t.Error("a program that runs counts as a build")
 	}
 }
 
