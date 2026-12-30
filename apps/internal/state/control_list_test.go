@@ -453,3 +453,20 @@ func TestMissionOfSession(t *testing.T) {
 		}
 	}
 }
+
+func TestControlRowIndexTakesTheLocalRowThatNeedsMost(t *testing.T) {
+	// Verify LocalRowForEmployee matches linear scan semantics.
+	rows := []ControlRow{
+		{Key: "r1", HostID: "remote-1", Staff: protocol.StudioEmployee{ID: "emp-1"}, Kind: AttentionPermission},
+		{Key: "r2", Staff: protocol.StudioEmployee{ID: "emp-1"}, Kind: AttentionWorking},
+		{Key: "r3", Bot: protocol.Bot{ID: "bot-1"}, Kind: AttentionPermission},
+		{Key: "r4", Staff: protocol.StudioEmployee{ID: "emp-1"}, Kind: AttentionReady},
+	}
+	ix := buildControlRowIndex(rows)
+	if got := ix.byLocalStaff["emp-1"]; got != 3 {
+		t.Fatalf("byLocalStaff[emp-1] = %d, want 3 (AttentionReady < AttentionWorking)", got)
+	}
+	if got := ix.byLocalBot["bot-1"]; got != 2 {
+		t.Fatalf("byLocalBot[bot-1] = %d, want 2", got)
+	}
+}

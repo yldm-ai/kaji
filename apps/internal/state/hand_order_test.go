@@ -1,6 +1,7 @@
 package state
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"testing"
@@ -64,5 +65,20 @@ func TestALateListKeepsTheOrderOfTheBots(t *testing.T) {
 	loading()()
 	if got := shown(); !slices.Equal(got, []string{"a", "b", "c"}) {
 		t.Fatalf("a later list: %v", got)
+	}
+}
+
+func TestPlaceBotsNumbersTheOnesInTheList(t *testing.T) {
+	bots := make([]protocol.Bot, 12)
+	ids := make([]string, 10)
+	for i := range bots {
+		bots[i] = protocol.Bot{ID: fmt.Sprintf("b-%02d", i)}
+	}
+	for i := range ids {
+		ids[i] = fmt.Sprintf("b-%02d", 9-i)
+	}
+	placeBots(bots, ids)
+	if bots[9].Order != 1 || bots[0].Order != 10 || bots[10].Order != 0 {
+		t.Fatalf("placeBots orders: b9=%d b0=%d b10=%d", bots[9].Order, bots[0].Order, bots[10].Order)
 	}
 }

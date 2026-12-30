@@ -258,3 +258,23 @@ func TestAnOpenedPullStaysAndIsNotCounted(t *testing.T) {
 		}
 	})
 }
+
+func TestPullCountsAgreeWithEachFilter(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	defer cx.Dispose()
+	app := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+	app.SinglePane.Set(true)
+	now := cx.Now()
+	yes, no := true, false
+	app.Pulls.Items.Set([]PullRequest{
+		{Repository: "a/1", Info: protocol.PullRequestInfo{Number: 1, State: "open", Mergeable: &yes, MergeStateStatus: "CLEAN", UpdatedAt: now}},
+		{Repository: "a/2", Info: protocol.PullRequestInfo{Number: 2, State: "open", Mergeable: &no, MergeStateStatus: "DIRTY", UpdatedAt: now.Add(-10 * 24 * time.Hour)}},
+		{Repository: "a/3", Opened: true, Info: protocol.PullRequestInfo{Number: 3, State: "open", Mergeable: &yes, MergeStateStatus: "CLEAN", UpdatedAt: now}},
+	})
+	counts := app.Pulls.Counts()
+	for _, f := range PullFilters {
+		if got, want := counts.For(f), app.Pulls.Count(f); got != want {
+			t.Errorf("Counts().For(%s) = %d, want %d", f, got, want)
+		}
+	}
+}

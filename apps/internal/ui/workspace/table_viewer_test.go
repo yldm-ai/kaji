@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mattn/go-runewidth"
 	"github.com/nsgo-dev/nsgo/base/datatable"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -53,6 +54,15 @@ func TestTableSelectsASearchMatch(t *testing.T) {
 		app.Key("mod+c")
 		if app.Clipboard != c.want {
 			t.Errorf("line %d, column %d selects %q, want %q", c.line, c.column, app.Clipboard, c.want)
+		}
+	}
+}
+
+func TestCellDisplayWidthAgreesWithRunewidth(t *testing.T) {
+	// cellDisplayWidth parity vs runewidth.StringWidth.
+	for _, s := range []string{"", "regular-ascii 123", "tab\there", "日本語", "café", "emoji 🚀"} {
+		if got, want := CellDisplayWidth(s), runewidth.StringWidth(s); got != want {
+			t.Errorf("cellDisplayWidth(%q) = %d, want %d", s, got, want)
 		}
 	}
 }

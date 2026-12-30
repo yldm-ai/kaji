@@ -100,3 +100,19 @@ func TestBrowserTabsComeBackAfterARestart(t *testing.T) {
 		}
 	})
 }
+
+func TestSavedTabsLeaveOutArchivedWorkspacesAndPasswords(t *testing.T) {
+	// tabsToSave archived workspace filtering & userinfo stripping.
+	tabs := []BrowserTab{
+		{ID: "t1", WorkspaceID: "w1", URL: "https://user:pass@example.com/path"},
+		{ID: "t2", WorkspaceID: "w-arch", URL: "https://archived.example.com/"},
+		{ID: "t3", WorkspaceID: "w1", URL: "file:///repo/index.html"},
+	}
+	saved := tabsToSave(tabs, map[string]string{"w1": "t1"}, map[string]string{"t3": "/repo"}, []protocol.Workspace{
+		{ID: "w1"},
+		{ID: "w-arch", Archived: true},
+	})
+	if len(saved) != 2 || saved[0].URL != "https://example.com/path" || !saved[0].Shown || saved[1].Folder != "/repo" {
+		t.Fatalf("tabsToSave = %+v", saved)
+	}
+}

@@ -3,6 +3,7 @@
 package state
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -81,5 +82,26 @@ func TestMergeWaitingTerminals(t *testing.T) {
 	}
 	if want := []string{"still", "asked-since"}; !slices.Equal(ids, want) {
 		t.Errorf("merged %v, want %v", ids, want)
+	}
+}
+
+func TestWaitingTerminalsLeaveOutArchivedWorkspaces(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	defer cx.Dispose()
+	app := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+	workspaces := make([]protocol.Workspace, 30)
+	for i := range workspaces {
+		workspaces[i] = protocol.Workspace{ID: fmt.Sprintf("ws-%02d", i), Title: fmt.Sprintf("WS %02d", i), Archived: i == 25}
+	}
+	terms := []protocol.TerminalInfo{
+		{ID: "t1", WorkspaceID: "ws-28", Active: true, Activity: &protocol.TerminalActivity{AttentionReason: protocol.TerminalAttentionNeedsInput}},
+		{ID: "t2", WorkspaceID: "ws-25", Active: true, Activity: &protocol.TerminalActivity{AttentionReason: protocol.TerminalAttentionNeedsInput}}, // archived -> skipped
+		{ID: "t3", WorkspaceID: "ws-03", Active: true, Activity: &protocol.TerminalActivity{AttentionReason: protocol.TerminalAttentionNeedsInput}},
+	}
+	app.Workspaces.Set(workspaces)
+	app.waitingTerminals.Set(terms)
+	got := app.Home.WaitingTerminals()
+	if len(got) != 2 || got[0].Terminal.ID != "t1" || got[1].Terminal.ID != "t3" {
+		t.Fatalf("WaitingTerminals = %+v", got)
 	}
 }

@@ -83,3 +83,20 @@ func TestMergeSessions(t *testing.T) {
 		t.Fatalf("updated at %v", got[0].Updated)
 	}
 }
+
+func TestMergeSessionsKeepsOneIDOfTwoHosts(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	// mergeSessions composite key and deterministic order.
+	merged := mergeSessions([]sessionSource{
+		{serverID: "srv-a", name: "Alpha", sessions: []protocol.SessionSnapshot{
+			{ID: "s1", Title: "One", UpdatedAt: now},
+			{ID: "s2", Title: "Two", UpdatedAt: now.Add(time.Minute)},
+		}},
+		{serverID: "srv-b", name: "Beta", sessions: []protocol.SessionSnapshot{
+			{ID: "s1", Title: "SameID", UpdatedAt: now},
+		}},
+	})
+	if len(merged) != 3 || merged[0].ID != "s2" || merged[1].ServerID != "srv-a" || merged[2].ServerID != "srv-b" {
+		t.Fatalf("mergeSessions = %+v", merged)
+	}
+}

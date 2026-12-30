@@ -9,7 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func TestPass21GroupOrdersParity(t *testing.T) {
+func TestGroupOrdersSortsAndMovesAReplacedAttempt(t *testing.T) {
 	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 	items := []protocol.BotItem{
 		{ID: "need-1", Status: protocol.BotItemNeedsYou, UpdatedAt: now, Studio: &protocol.StudioMission{Phase: "review"}},

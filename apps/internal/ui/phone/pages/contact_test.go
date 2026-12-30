@@ -9,7 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func TestPass21EarlierEmployeeOrdersParity(t *testing.T) {
+func TestEarlierEmployeeOrdersAreTheNewestClosedOnes(t *testing.T) {
 	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 	items := []protocol.BotItem{
 		{ID: "cur", BotID: "emp-1", Status: protocol.BotItemClosed, UpdatedAt: now, Studio: &protocol.StudioMission{Phase: "review"}},

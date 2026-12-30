@@ -2,6 +2,7 @@ package state
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -170,6 +171,38 @@ func TestFormatBytes(t *testing.T) {
 	for n, want := range cases {
 		if got := FormatBytes(n); got != want {
 			t.Errorf("FormatBytes(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+func TestCompareConcatAgreesWithTheJoinedNames(t *testing.T) {
+	for _, pair := range [][4]string{
+		{"ab", "c", "a", "bc"},
+		{"a", "b", "a", "c"},
+		{"", "xyz", "xy", "z"},
+		{"alpha", "", "alpha", "1"},
+	} {
+		got := compareConcat(pair[0], pair[1], pair[2], pair[3])
+		want := strings.Compare(pair[0]+pair[1], pair[2]+pair[3])
+		if got != want {
+			t.Errorf("compareConcat(%q+%q, %q+%q) = %d, want %d", pair[0], pair[1], pair[2], pair[3], got, want)
+		}
+	}
+}
+
+func TestResourceGroupsPutProcessesWithoutAProjectLast(t *testing.T) {
+	projs := []protocol.Project{{ID: "p1", Name: "Alpha"}, {ID: "p2", Name: "Beta"}}
+	wss := []protocol.Workspace{{ID: "w1", ProjectID: "p1", Title: "One"}, {ID: "w2", ProjectID: "p2", Title: "Two"}}
+	usage := []protocol.ResourceUsage{
+		{ID: "u1", WorkspaceID: "w1", Name: "proc-b", MemoryBytes: 100, CPUPercent: 10},
+		{ID: "u2", WorkspaceID: "w1", Name: "proc-a", MemoryBytes: 200, CPUPercent: 5},
+		{ID: "u3", WorkspaceID: "w2", Name: "proc-c", MemoryBytes: 300, CPUPercent: 50},
+		{ID: "u4", WorkspaceID: "orphan", Name: "proc-x", MemoryBytes: 999, CPUPercent: 99},
+	}
+	for _, sortBy := range []string{ResourceSortMemory, ResourceSortCPU, ResourceSortName} {
+		groups := GroupResourceUsage(usage, wss, projs, sortBy)
+		if len(groups) != 3 || groups[2].Key != "" {
+			t.Fatalf("sort=%s: groups=%+v, expected 3 groups with orphan last", sortBy, groups)
 		}
 	}
 }

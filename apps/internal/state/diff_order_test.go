@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -68,5 +69,43 @@ func TestDiffRankFilesAndHash(t *testing.T) {
 	changed[0].Additions++
 	if DiffOrderHash(files) == DiffOrderHash(changed) {
 		t.Fatal("the hash must change with the stats")
+	}
+}
+
+func TestDiffOrderIsTheSameForFilesInAnyOrder(t *testing.T) {
+	files := []protocol.CheckoutDiffFile{
+		{Path: "b/two.go", Status: "modified", Additions: 10, Deletions: 2},
+		{Path: "b/two.go", Status: "modified", Additions: 2, Deletions: 1},
+		{Path: "a/gen.pb.go", Status: "modified", Additions: 50, Deletions: 0, Generated: true},
+		{Path: "a/one.go", Status: "added", Additions: 5, Deletions: 0},
+		{Path: "c/three.go", Status: "deleted", Additions: 0, Deletions: 8},
+	}
+	// Order-independence of DiffOrderHash.
+	rev := slices.Clone(files)
+	slices.Reverse(rev)
+	h1, h2 := DiffOrderHash(files), DiffOrderHash(rev)
+	if h1 != h2 || len(h1) != 40 {
+		t.Fatalf("DiffOrderHash mismatch: %q vs %q", h1, h2)
+	}
+	// OrderedPaths places ranked non-generated first, then tree-ordered non-generated, then generated last.
+	got := OrderedPaths(files, []string{"a/gen.pb.go", "c/three.go", "missing.go"})
+	want := []string{"c/three.go", "a/one.go", "b/two.go", "a/gen.pb.go"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("OrderedPaths = %v, want %v", got, want)
+	}
+	// PendingOrder detects identical effective order vs changed order.
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	defer cx.Dispose()
+	app := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+	app.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Cwd: "/repo"}})
+	app.SelectedWorkspaceID.Set("ws-1")
+	scope := app.DiffReview.RankScope()
+	app.DiffReview.StoreRanking(scope, h1, []string{"c/three.go"}, false)
+	if pending := app.DiffReview.PendingOrder(files); !slices.Equal(pending, []string{"c/three.go"}) {
+		t.Fatalf("PendingOrder = %v, want [c/three.go]", pending)
+	}
+	app.DiffReview.ApplyPending()
+	if pending := app.DiffReview.PendingOrder(files); pending != nil {
+		t.Fatalf("PendingOrder after apply = %v, want nil", pending)
 	}
 }

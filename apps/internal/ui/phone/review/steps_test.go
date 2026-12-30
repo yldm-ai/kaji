@@ -3,6 +3,7 @@
 package review
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -26,5 +27,19 @@ func TestStepNamesTheFileOfAWindowsComputer(t *testing.T) {
 	}
 	if got, _ := StepDetail(two); got != "main.go, cart.go" {
 		t.Errorf("the step names the files %q", got)
+	}
+}
+
+func TestTailLinesAgreesWithSplitAndJoin(t *testing.T) {
+	refTail := func(s string, n int) string {
+		all := strings.Split(s, "\n")
+		return strings.Join(all[max(0, len(all)-n):], "\n")
+	}
+	for _, s := range []string{"", "one", "a\nb", "a\nb\nc\nd\ne", "a\nb\nc\nd\n", strings.Repeat("line\n", 15)} {
+		for _, n := range []int{1, 2, 3, 5, 12} {
+			if gotT, wantT := TailLines(s, n), refTail(s, n); gotT != wantT {
+				t.Errorf("tailLines(%q, %d) = %q, want %q", s, n, gotT, wantT)
+			}
+		}
 	}
 }

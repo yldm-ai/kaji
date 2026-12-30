@@ -3,6 +3,7 @@
 package thread
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -42,4 +43,28 @@ func TestPhoneStepFollowsItsCall(t *testing.T) {
 		timeline.Set(rows)
 	})
 	s.WaitFor(page+"text:/all tests passed/", 3*time.Second)
+}
+
+func TestChunksOfAgreesWithSplitAndJoin(t *testing.T) {
+	refChunks := func(s string, n int) []string {
+		all := strings.Split(s, "\n")
+		var out []string
+		for len(all) > n {
+			out, all = append(out, strings.Join(all[:n], "\n")), all[n:]
+		}
+		return append(out, strings.Join(all, "\n"))
+	}
+	for _, s := range []string{"", "one", "a\nb", "a\nb\nc\nd\ne", "a\nb\nc\nd\n", strings.Repeat("line\n", 15)} {
+		for _, n := range []int{1, 2, 3, 5, 12} {
+			gotC, wantC := chunksOf(s, n), refChunks(s, n)
+			if len(gotC) != len(wantC) {
+				t.Fatalf("chunksOf(%q, %d) len=%d, want %d", s, n, len(gotC), len(wantC))
+			}
+			for i := range gotC {
+				if gotC[i] != wantC[i] {
+					t.Errorf("chunksOf(%q, %d)[%d] = %q, want %q", s, n, i, gotC[i], wantC[i])
+				}
+			}
+		}
+	}
 }
