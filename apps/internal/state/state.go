@@ -149,6 +149,8 @@ type Client struct {
 	Name string
 	// OwnReleases is set for an app with releases apart from Kaji Desktop's, whose local builds it does not offer.
 	OwnReleases bool
+	// QuickTaskKey is the default before the user assigns or disables the system shortcut.
+	QuickTaskKey string
 }
 
 // BootOptions configures how AppState initializes (used by both production main and nsgotest).
@@ -1461,11 +1463,8 @@ func connectionHostsMatch(current, requested HostEntry) bool {
 	return hostKey(current) == hostKey(requested)
 }
 
-// canReuseHost reports whether a request can keep the live client instead of starting another dial.
+// canReuseHost reports whether a request can keep the live client instead of starting another dial. It asks the client and not the state on screen, as dials are asked for on goroutines of their own.
 func (s *AppState) canReuseHost(host HostEntry) bool {
-	if s.ConnStatus.GetUntracked() != "connected" {
-		return false
-	}
 	s.mu.Lock()
 	cl, current, repairing := s.client, s.clientHost, s.repairing
 	s.mu.Unlock()
@@ -1476,7 +1475,7 @@ func (s *AppState) canReuseHost(host HostEntry) bool {
 		return true
 	}
 	// A session link can describe the same daemon through a different host entry. The live server identity is authoritative in that case.
-	return current.ID != host.ID && host.ServerID != "" && host.ServerID == s.ServerInfo.GetUntracked().ServerID
+	return current.ID != host.ID && host.ServerID != "" && host.ServerID == cl.ServerInfo().ServerID
 }
 
 // ConnectHost connects to the given daemon host (over the embedded Tailscale node with Noise NK encryption when it was paired that way) and hydrates initial state, automatically reconnecting with jittered exponential backoff on drop.

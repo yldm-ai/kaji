@@ -236,16 +236,30 @@ func (f *phoneFiles) folder(cx *core.Scope) core.Node {
 		if f.query.Get() != "" {
 			return f.found.Get()
 		}
-		out := slices.Clone(f.entries.Get()[f.dir.Get()])
-		slices.SortStableFunc(out, func(a, b protocol.FileEntry) int {
-			switch {
-			case a.IsDir == b.IsDir:
-				return 0
-			case a.IsDir:
-				return -1
+		raw := f.entries.Get()[f.dir.Get()]
+		if len(raw) <= 1 {
+			return raw
+		}
+		nDirs := 0
+		for i := range raw {
+			if raw[i].IsDir {
+				nDirs++
 			}
-			return 1
-		})
+		}
+		if nDirs == 0 || nDirs == len(raw) {
+			return raw
+		}
+		out := make([]protocol.FileEntry, len(raw))
+		pDir, pFile := 0, nDirs
+		for i := range raw {
+			if raw[i].IsDir {
+				out[pDir] = raw[i]
+				pDir++
+			} else {
+				out[pFile] = raw[i]
+				pFile++
+			}
+		}
 		return out
 	}, nil).Get
 	return core.View{TestID: "right-explorer", Style: phone.Fill, Children: []core.Node{

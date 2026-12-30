@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -115,20 +114,21 @@ func (s *Store) GetPlacementReceipt(key string) (r PlacementReceipt, ok bool, er
 	if err != nil {
 		return r, false, err
 	}
-	return r, true, json.Unmarshal([]byte(raw), &r)
+	return r, true, unmarshalStoreJSONString(raw, &r)
 }
 
 func (s *Store) SavePlacementReceipt(key string, r PlacementReceipt) error {
-	b, err := json.Marshal(r)
+	pb, b, err := encodePooledJSON(&r)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err = s.db.Exec(`
 		INSERT INTO placement_receipts(key, data, updated_at) VALUES (?, ?, ?)
 		ON CONFLICT(key) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
-	`, key, string(b), time.Now().UnixNano())
+	`, key, bytesToString(b), time.Now().UnixNano())
 	return err
 }
 
@@ -143,21 +143,22 @@ func (s *Store) GetCreationReceipt(identity string) (CreationReceipt, bool, erro
 		return CreationReceipt{}, false, err
 	}
 	r := CreationReceipt{Fingerprint: fp, InFlight: protocol.CreationStage(inFlight)}
-	return r, true, json.Unmarshal(raw, &r.Snapshot)
+	return r, true, unmarshalStoreJSON(raw, &r.Snapshot)
 }
 
 func (s *Store) SaveCreationReceipt(identity string, r CreationReceipt) error {
-	b, err := json.Marshal(r.Snapshot)
+	pb, b, err := encodePooledJSON(&r.Snapshot)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err = s.db.Exec(`
 		INSERT INTO creation_receipts(identity, fingerprint, in_flight, snapshot, updated_at)
 		VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(identity) DO UPDATE SET fingerprint=excluded.fingerprint, in_flight=excluded.in_flight, snapshot=excluded.snapshot, updated_at=excluded.updated_at
-	`, identity, r.Fingerprint, string(r.InFlight), string(b), time.Now().UnixNano())
+	`, identity, r.Fingerprint, string(r.InFlight), bytesToString(b), time.Now().UnixNano())
 	return err
 }
 

@@ -104,6 +104,9 @@ func TestArenaNeedsAWorktreeForEachLane(t *testing.T) {
 
 func TestArenaRerunStartsTheFailedLanes(t *testing.T) {
 	cl, repo := arenaDaemon(t)
+	if _, err := cl.LaunchArena(t.Context(), arenaRequest(repo, "demo", "  ")); err == nil || !strings.Contains(err.Error(), "lane 2: provider required") {
+		t.Fatalf("missing provider must not create demo sessions: %v", err)
+	}
 	if _, err := cl.LaunchArena(t.Context(), arenaRequest(repo, "demo", "nosuch")); err == nil || !strings.Contains(err.Error(), `lane 2: unknown provider "nosuch"`) {
 		t.Fatalf("launch with an unknown provider: %v", err)
 	}

@@ -157,3 +157,117 @@ func TestCopyTaskRecordsBatchAcceptanceAndDuplicates(t *testing.T) {
 		t.Fatalf("idx 10 dup = title=%q acc=%+v err=%v; want v3-dup + in-batch", r.Title, r.Acceptance, err)
 	}
 }
+
+func TestTaskRecordsIncrementalCacheParityAndIsolation(t *testing.T) {
+	home := t.TempDir()
+	st, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	var limit int64
+	if err := st.db.QueryRow(`PRAGMA journal_size_limit`).Scan(&limit); err != nil {
+		t.Fatal(err)
+	}
+	if limit != 67108864 {
+		t.Fatalf("journal_size_limit = %d, want 67108864", limit)
+	}
+
+	now := time.Now().UTC().Truncate(time.Second)
+	rec1 := protocol.TaskRecord{
+		ServerID:  "own",
+		ID:        "tk-1",
+		SessionID: "se-shared",
+		Title:     "first",
+		Status:    protocol.TaskRunning,
+		Progress:  &protocol.TaskProgress{Done: 1, Total: 3, Step: "step1"},
+		PullRequests: []protocol.TaskPullRequest{{
+			URL:     "https://example.com/pr/1",
+			Number:  1,
+			Rollout: &protocol.TaskRollout{Version: "0.1.0", SeenAt: now},
+		}},
+		History: []protocol.TaskEvent{{At: now, Type: "session.state", Status: protocol.TaskRunning}},
+	}
+	if err := st.SaveTaskRecord(rec1); err != nil {
+		t.Fatal(err)
+	}
+
+	// Warm the cache via TaskRecords().
+	all, err := st.TaskRecords()
+	if err != nil || len(all) != 1 {
+		t.Fatalf("TaskRecords cold = %d, %v", len(all), err)
+	}
+
+	// Mutate caller's returned slices/pointers to ensure isolation.
+	all[0].Progress.Step = "mutated"
+	all[0].PullRequests[0].Rollout.Version = "9.9.9"
+	all[0].History[0].Type = "mutated"
+
+	got, ok, err := st.TaskRecord("own", "tk-1")
+	if err != nil || !ok {
+		t.Fatalf("TaskRecord warm = %v, %v", ok, err)
+	}
+	if got.Progress.Step != "step1" || got.PullRequests[0].Rollout.Version != "0.1.0" || got.History[0].Type != "session.state" {
+		t.Fatalf("cache corrupted by caller mutation: %+v", got)
+	}
+
+	// Save a second task on the same session; incremental cache update must advance rev and win TaskRecordOfSession.
+	rec2 := protocol.TaskRecord{
+		ServerID:  "own",
+		ID:        "tk-2",
+		SessionID: "se-shared",
+		Title:     "second",
+		Status:    protocol.TaskDone,
+	}
+	if err := st.SaveTaskRecord(rec2); err != nil {
+		t.Fatal(err)
+	}
+	bySess, ok, err := st.TaskRecordOfSession("own", "se-shared")
+	if err != nil || !ok || bySess.ID != "tk-2" {
+		t.Fatalf("TaskRecordOfSession warm = %+v, ok=%v, err=%v; want tk-2", bySess, ok, err)
+	}
+
+	// Copy remote task and then ReplaceTaskCopy without changing revision.
+	remote := protocol.TaskRecord{
+		ServerID:  "peer-1",
+		ID:        "tk-r1",
+		SessionID: "se-r1",
+		Title:     "remote v1",
+		Status:    protocol.TaskDone,
+	}
+	if err := st.CopyTaskRecords("peer-1", []protocol.TaskRecord{remote}, []int64{42}); err != nil {
+		t.Fatal(err)
+	}
+	if rev, err := st.TaskRevision("peer-1"); err != nil || rev != 42 {
+		t.Fatalf("TaskRevision warm = %d, %v; want 42", rev, err)
+	}
+	remote.Acceptance = &protocol.TaskAcceptance{Status: protocol.TaskAccepted, By: "tester", At: now}
+	if err := st.ReplaceTaskCopy(remote); err != nil {
+		t.Fatal(err)
+	}
+	if r, ok, err := st.TaskRecord("peer-1", "tk-r1"); err != nil || !ok || r.Acceptance == nil || r.Acceptance.By != "tester" {
+		t.Fatalf("ReplaceTaskCopy warm = %+v, ok=%v, err=%v", r, ok, err)
+	}
+	if rev, err := st.TaskRevision("peer-1"); err != nil || rev != 42 {
+		t.Fatalf("TaskRevision after ReplaceTaskCopy = %d, %v; want 42", rev, err)
+	}
+	if own, err := st.OwnTaskRecords("own"); err != nil || len(own) != 2 {
+		t.Fatalf("OwnTaskRecords warm = %d, %v; want 2", len(own), err)
+	}
+
+	// Re-open cold and confirm full parity with SQLite.
+	st.Close()
+	st2, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st2.Close()
+	coldAll, err := st2.TaskRecords()
+	if err != nil || len(coldAll) != 3 {
+		t.Fatalf("cold TaskRecords after reopen = %d, %v; want 3", len(coldAll), err)
+	}
+	if r, ok, err := st2.TaskRecord("peer-1", "tk-r1"); err != nil || !ok || r.Acceptance == nil || r.Acceptance.By != "tester" {
+		t.Fatalf("cold TaskRecord after reopen = %+v, ok=%v, err=%v", r, ok, err)
+	}
+}

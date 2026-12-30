@@ -366,42 +366,24 @@ func KindOf(p string, generated bool) Kind {
 	return KindCode
 }
 
-type rankedFile struct {
-	path    string
-	lines   int32
-	origIdx int32
-	slash   int32
-	end     int32
-}
-
-func (f rankedFile) base() string {
-	if f.end == 0 {
-		return path.Base(f.path)
-	}
-	return f.path[f.slash+1 : f.end]
-}
-
-func (f rankedFile) dir() string {
-	if f.end == 0 {
-		return path.Dir(f.path)
-	}
-	if f.slash < 0 {
-		return ""
-	}
-	return f.path[:f.slash]
-}
-
 type fileSplitMeta struct {
 	slash int32
 	end   int32
 	tier  uint8
 }
 
+// rankKey is pointer-free and 8 bytes wide so per-tier sorting avoids GC write barriers
+// and keeps 8 entries per cache line instead of 2.
+type rankKey struct {
+	lines   int32
+	origIdx int32
+}
+
 const maxPooledHeuristicFiles = 8192
 
 type heuristicScratch struct {
 	meta   []fileSplitMeta
-	ranked []rankedFile
+	keys   []rankKey
 	links  []int32
 	paired []bool
 	byStem map[string]int32
@@ -414,15 +396,14 @@ var heuristicScratchPool = sync.Pool{
 }
 
 func putHeuristicScratch(sc *heuristicScratch, n int) {
-	clear(sc.ranked[:n])
 	if sc.byStem != nil {
 		clear(sc.byStem)
 	}
 	if cap(sc.meta) > maxPooledHeuristicFiles {
 		sc.meta = nil
 	}
-	if cap(sc.ranked) > maxPooledHeuristicFiles {
-		sc.ranked = nil
+	if cap(sc.keys) > maxPooledHeuristicFiles {
+		sc.keys = nil
 	}
 	if cap(sc.links) > 4*maxPooledHeuristicFiles {
 		sc.links = nil
@@ -434,6 +415,23 @@ func putHeuristicScratch(sc *heuristicScratch, n int) {
 		sc.byStem = nil
 	}
 	heuristicScratchPool.Put(sc)
+}
+
+func fileBaseWithMeta(p string, m fileSplitMeta) string {
+	if m.end == 0 {
+		return path.Base(p)
+	}
+	return p[m.slash+1 : m.end]
+}
+
+func fileDirWithMeta(p string, m fileSplitMeta) string {
+	if m.end == 0 {
+		return path.Dir(p)
+	}
+	if m.slash < 0 {
+		return ""
+	}
+	return p[:m.slash]
 }
 
 // Heuristic orders files by tier; within a tier the larger change comes first, then the path. Each test follows the source file it covers when that file changed too.
@@ -474,38 +472,42 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 		off += tierCounts[t]
 	}
 
-	if cap(sc.ranked) < n {
-		sc.ranked = make([]rankedFile, n)
+	if cap(sc.keys) < n {
+		sc.keys = make([]rankKey, n)
 	} else {
-		sc.ranked = sc.ranked[:n]
+		sc.keys = sc.keys[:n]
 	}
-	ranked := sc.ranked
+	keys := sc.keys
 	for i, f := range files {
-		m := meta[i]
-		pos := tierWrite[m.tier]
-		tierWrite[m.tier] = pos + 1
-		ranked[pos] = rankedFile{
-			path:    f.Path,
+		t := meta[i].tier
+		pos := tierWrite[t]
+		tierWrite[t] = pos + 1
+		keys[pos] = rankKey{
 			lines:   int32(f.Additions + f.Deletions),
 			origIdx: int32(i),
-			slash:   m.slash,
-			end:     m.end,
 		}
 	}
 	// Sort each tier bucket independently using total order (lines desc, path asc, origIdx asc).
-	cmpBucket := func(a, b rankedFile) int {
+	cmpBucket := func(a, b rankKey) int {
 		if a.lines != b.lines {
-			return cmp.Compare(b.lines, a.lines)
+			if a.lines > b.lines {
+				return -1
+			}
+			return 1
 		}
-		if a.path != b.path {
-			return cmp.Compare(a.path, b.path)
+		ap, bp := files[a.origIdx].Path, files[b.origIdx].Path
+		if ap < bp {
+			return -1
+		}
+		if ap > bp {
+			return 1
 		}
 		return cmp.Compare(a.origIdx, b.origIdx)
 	}
 	for t := range numTiers {
 		if tierCounts[t] > 1 {
 			s := tierStart[t]
-			slices.SortFunc(ranked[s:s+tierCounts[t]], cmpBucket)
+			slices.SortFunc(keys[s:s+tierCounts[t]], cmpBucket)
 		}
 	}
 
@@ -513,14 +515,14 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 	testCount := tierCounts[tierTest]
 	if testCount == 0 || sourceCount == 0 {
 		out := make([]string, n)
-		for i := range ranked {
-			out[i] = ranked[i].path
+		for i := range keys {
+			out[i] = files[keys[i].origIdx].Path
 		}
 		putHeuristicScratch(sc, n)
 		return out
 	}
 
-	// Because ranked is bucketed by ascending tier:
+	// Because keys is bucketed by ascending tier:
 	//   [0, sourceCount)                      = tierEntry, tierSource, tierInterface
 	//   [sourceCount, sourceCount+testCount)  = tierTest
 	//   [sourceCount+testCount, n)            = tierDocs, tierGenerated
@@ -546,7 +548,8 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 	}
 	byStem := sc.byStem
 	for i := range sourceCount {
-		stem, _ := splitStemExt(ranked[i].base())
+		idx := keys[i].origIdx
+		stem, _ := splitStemExt(fileBaseWithMeta(files[idx].Path, meta[idx]))
 		if first, exists := byStem[stem]; !exists {
 			byStem[stem] = int32(i)
 			baseTail[i] = int32(i)
@@ -567,23 +570,28 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 	testEnd := sourceCount + testCount
 	anyPaired := false
 	for i := sourceCount; i < testEnd; i++ {
-		f := ranked[i]
-		subjStem, subjExt := testSubjectParts(f.base())
+		idx := keys[i].origIdx
+		p := files[idx].Path
+		m := meta[idx]
+		subjStem, subjExt := testSubjectParts(fileBaseWithMeta(p, m))
 		first, ok := byStem[subjStem]
 		if !ok {
 			continue
 		}
-		fDir := f.dir()
+		fDir := fileDirWithMeta(p, m)
 		srcIdx := -1
 		for cur := int(first) + 1; cur != 0; cur = int(sameStemNext[cur-1]) {
 			cand := cur - 1
-			if pathExt(ranked[cand].base()) != subjExt {
+			cIdx := keys[cand].origIdx
+			cp := files[cIdx].Path
+			cm := meta[cIdx]
+			if pathExt(fileBaseWithMeta(cp, cm)) != subjExt {
 				continue
 			}
 			if srcIdx < 0 {
 				srcIdx = cand
 			}
-			if ranked[cand].dir() == fDir {
+			if fileDirWithMeta(cp, cm) == fDir {
 				srcIdx = cand
 				break
 			}
@@ -605,8 +613,8 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 
 	if !anyPaired {
 		out := make([]string, n)
-		for i := range ranked {
-			out[i] = ranked[i].path
+		for i := range keys {
+			out[i] = files[keys[i].origIdx].Path
 		}
 		putHeuristicScratch(sc, n)
 		return out
@@ -614,18 +622,18 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 
 	out := make([]string, 0, n)
 	for i := range sourceCount {
-		out = append(out, ranked[i].path)
+		out = append(out, files[keys[i].origIdx].Path)
 		for cur := head[i]; cur != 0; cur = next[int(cur)-1-sourceCount] {
-			out = append(out, ranked[cur-1].path)
+			out = append(out, files[keys[cur-1].origIdx].Path)
 		}
 	}
 	for i := sourceCount; i < testEnd; i++ {
 		if !paired[i-sourceCount] {
-			out = append(out, ranked[i].path)
+			out = append(out, files[keys[i].origIdx].Path)
 		}
 	}
 	for i := testEnd; i < n; i++ {
-		out = append(out, ranked[i].path)
+		out = append(out, files[keys[i].origIdx].Path)
 	}
 	putHeuristicScratch(sc, n)
 	return out

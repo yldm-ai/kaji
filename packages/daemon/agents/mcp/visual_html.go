@@ -43,6 +43,7 @@ var (
 	refreshBytes    = []byte("refresh")
 	stylesheetBytes = []byte("stylesheet")
 	atImportBytes   = []byte("@import")
+	urlParenBytes   = []byte("url(")
 	styleAttrBytes  = []byte("style")
 )
 
@@ -411,6 +412,10 @@ func (in *visualInliner) cssBytes(sheet []byte) ([]byte, bool, error) {
 	if len(sheet) == 0 {
 		return nil, false, nil
 	}
+	// A CSS sheet without url(, @import, or backslash escapes cannot reference any external or local resource.
+	if !containsFoldASCIIBytes(sheet, urlParenBytes) && !containsFoldASCIIBytes(sheet, atImportBytes) && bytes.IndexByte(sheet, '\\') < 0 {
+		return nil, false, nil
+	}
 	inp := parse.NewInputBytes(sheet)
 	defer inp.Restore()
 	lex := css.NewLexer(inp)
@@ -552,7 +557,10 @@ func visualFileType(name string, data []byte) string {
 // localFilePath resolves an address naming a local file (a relative or absolute path, or a file: URL) to an absolute path; remote, data: and other URLs are not local.
 func localFilePath(src, cwd string) (string, bool) {
 	s := strings.TrimSpace(src)
-	if s == "" || strings.HasPrefix(s, "//") {
+	if s == "" || s[0] == '#' || strings.HasPrefix(s, "//") {
+		return "", false
+	}
+	if strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "data:") {
 		return "", false
 	}
 	var p string

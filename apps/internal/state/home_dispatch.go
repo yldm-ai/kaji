@@ -99,7 +99,26 @@ func homeKey(host string, p *protocol.Project) string {
 	if p == nil {
 		return hostDraftKey(host, "home:unassigned")
 	}
-	return hostDraftKey(host, "home:"+p.ID+"\x00"+p.Path)
+	n := len("home:") + len(p.ID) + 1 + len(p.Path)
+	if host != "" {
+		n += len(host) + 1
+	}
+	var stack [160]byte
+	var buf []byte
+	if n <= len(stack) {
+		buf = stack[:0]
+	} else {
+		buf = make([]byte, 0, n)
+	}
+	if host != "" {
+		buf = append(buf, host...)
+		buf = append(buf, '/')
+	}
+	buf = append(buf, "home:"...)
+	buf = append(buf, p.ID...)
+	buf = append(buf, 0)
+	buf = append(buf, p.Path...)
+	return string(buf)
 }
 
 func (h *HomeState) Draft() string {

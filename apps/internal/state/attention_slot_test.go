@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -258,5 +259,30 @@ func TestPickQuestionDigitAdvancesThroughSingleChoices(t *testing.T) {
 	}
 	if app.PickQuestionDigit(protocol.SessionQuestionRequest{ID: "plan", Kind: QuestionKindPlan}, 1) {
 		t.Fatal("a plan has no options")
+	}
+}
+
+// A new session at the front of the list moves the others. A session that this one started in another workspace still shows here what it asks for after that.
+func TestAttentionSlotFollowsMovedSessions(t *testing.T) {
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
+		return core.View{}
+	})
+	child := protocol.SessionSnapshot{ID: "child", WorkspaceID: "branch", ParentSessionID: "lead", Sequence: 1}
+	s.Sessions.Set([]protocol.SessionSnapshot{{ID: "lead", WorkspaceID: "ws", Sequence: 1}, child})
+	s.SelectedWorkspaceID.Set("ws")
+	s.SelectedSessionID.Set("lead")
+	app.Settle()
+	if cards := s.Slot.Cards.Get(); len(cards) != 0 {
+		t.Fatalf("nothing waits yet, got %+v", cards)
+	}
+	s.upsertSession(protocol.SessionSnapshot{ID: "new", WorkspaceID: "other", Sequence: 1})
+	app.Settle()
+	child.Sequence, child.PendingPermissions = 2, []protocol.SessionPermissionRequest{{ID: "p"}}
+	s.upsertSession(child)
+	app.Settle()
+	if cards := s.Slot.Cards.Get(); len(cards) != 1 || cards[0].Permission.ID != "p" {
+		t.Fatalf("the request of the child is not shown: %+v", cards)
 	}
 }

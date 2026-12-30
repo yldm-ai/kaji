@@ -27,16 +27,47 @@ const earlierShown = 3
 
 // finishedOrders are the orders person did before the one of mission, the latest last.
 func finishedOrders(items []protocol.BotItem, person, mission string) []protocol.BotItem {
-	if person == "" {
+	if person == "" || len(items) == 0 {
 		return nil
 	}
-	var out []protocol.BotItem
-	for _, it := range items {
+	type orderKey struct {
+		idx  int
+		sec  int64
+		nsec int32
+	}
+	var keyBuf [64]orderKey
+	keys := keyBuf[:0]
+	for i := range items {
+		it := &items[i]
 		if it.Studio != nil && it.Status == protocol.BotItemClosed && it.ID != mission && it.StudioEmployeeID(0) == person {
-			out = append(out, it)
+			t := it.UpdatedAt
+			keys = append(keys, orderKey{idx: i, sec: t.Unix(), nsec: int32(t.Nanosecond())})
 		}
 	}
-	slices.SortStableFunc(out, func(a, b protocol.BotItem) int { return a.UpdatedAt.Compare(b.UpdatedAt) })
+	if len(keys) == 0 {
+		return nil
+	}
+	if len(keys) > 1 {
+		slices.SortStableFunc(keys, func(a, b orderKey) int {
+			if a.sec != b.sec {
+				if a.sec < b.sec {
+					return -1
+				}
+				return 1
+			}
+			if a.nsec != b.nsec {
+				if a.nsec < b.nsec {
+					return -1
+				}
+				return 1
+			}
+			return 0
+		})
+	}
+	out := make([]protocol.BotItem, len(keys))
+	for i, k := range keys {
+		out[i] = items[k.idx]
+	}
 	return out
 }
 

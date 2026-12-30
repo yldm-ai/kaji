@@ -6677,6 +6677,55 @@ const (
 	textCloudflareServiceStatusActive
 	textCloudflareServiceStatusPaused
 	textCloudflareServiceStatusPending
+	textFocusSearch
+	textFocusTeams
+	textFocusMembers
+	textFocusChooseChat
+	textFocusClear
+	textFocusRequests
+	textFocusErrors
+	textFocusReply
+	textFocusLocal
+	textFocusPulls
+	textFocusChooseWorkspace
+	textFocusComputers
+	textFocusRunning
+	textFocusCompare
+	textFocusRecent
+	textFocusGlobalKey
+	textFocusTaken
+	textFocusQuick
+	textFocusBuilder
+	textFocusSchedules
+	textFocusName
+	textFocusAddStep
+	textFocusInstructions
+	textFocusApproval
+	textFocusSave
+	textFocusEarlier
+	textFocusLater
+	textFocusRemove
+	textFocusLink
+	textFocusPass
+	textFocusUnlink
+	textFocusReset
+	textFocusTarget
+	textFocusOpen
+	textFocusNoReply
+	textFocusNewSession
+	textFocusPlace
+	textFocusZoomIn
+	textFocusZoomOut
+	textFocusAdd
+	textFocusIdle
+	textFocusLatest
+	textFocusPrevious
+	textFocusResetDraft
+	textFocusAll
+	textFocusBackground
+	textFocusSession
+	textFocusStart
+	textFocusNoSessions
 	numTexts
 )
 
@@ -11430,6 +11479,55 @@ var keyOfText = [numTexts]string{
 	"cloudflareServiceStatusActive",
 	"cloudflareServiceStatusPaused",
 	"cloudflareServiceStatusPending",
+	"focusSearch",
+	"focusTeams",
+	"focusMembers",
+	"focusChooseChat",
+	"focusClear",
+	"focusRequests",
+	"focusErrors",
+	"focusReply",
+	"focusLocal",
+	"focusPulls",
+	"focusChooseWorkspace",
+	"focusComputers",
+	"focusRunning",
+	"focusCompare",
+	"focusRecent",
+	"focusGlobalKey",
+	"focusTaken",
+	"focusQuick",
+	"focusBuilder",
+	"focusSchedules",
+	"focusName",
+	"focusAddStep",
+	"focusInstructions",
+	"focusApproval",
+	"focusSave",
+	"focusEarlier",
+	"focusLater",
+	"focusRemove",
+	"focusLink",
+	"focusPass",
+	"focusUnlink",
+	"focusReset",
+	"focusTarget",
+	"focusOpen",
+	"focusNoReply",
+	"focusNewSession",
+	"focusPlace",
+	"focusZoomIn",
+	"focusZoomOut",
+	"focusAdd",
+	"focusIdle",
+	"focusLatest",
+	"focusPrevious",
+	"focusResetDraft",
+	"focusAll",
+	"focusBackground",
+	"focusSession",
+	"focusStart",
+	"focusNoSessions",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -16181,6 +16279,55 @@ Loading your Cloudflare resources…
 Active
 Paused
 Pending
+Search
+Teams
+Members
+Choose a conversation
+No requests or errors
+Requests
+Errors
+Open a request to respond
+Local changes
+Pull requests
+Choose a workspace
+Computers
+Running
+Compare independent implementations
+Recent sessions
+Global shortcut
+Shortcut unavailable. Change it in Settings.
+Open quick task
+Workflow builder
+Schedules and runs
+Workflow name
+Add step
+Instructions
+Approval
+Save workflow
+Move earlier
+Move later
+Remove
+Link sessions
+Pass context
+Remove link
+Reset view
+Choose a destination
+Open conversation
+No reply available yet
+New session
+Select sessions to place them on the canvas
+Zoom in
+Zoom out
+Add to canvas
+No active sessions
+Last reply
+Use previous output
+Reset draft
+All
+Background tasks
+Session
+Start a task
+No sessions yet
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -20932,6 +21079,55 @@ Cloudflare リソースを読み込み中…
 有効
 一時停止
 保留中
+検索
+チーム
+メンバー
+会話を選択
+リクエストやエラーはありません
+リクエスト
+エラー
+リクエストを選択して対応
+ローカルの変更
+プルリクエスト
+ワークスペースを選択
+コンピュータ
+実行中
+複数の実装を比較
+最近のセッション
+グローバルショートカット
+ショートカットを設定で変更してください。
+クイックタスクを開く
+ワークフローの作成
+スケジュールと実行履歴
+ワークフロー名
+ステップを追加
+指示
+承認
+ワークフローを保存
+前へ移動
+後へ移動
+削除
+セッションをつなぐ
+コンテキストを渡す
+接続を解除
+表示をリセット
+渡し先を選択
+会話を開く
+まだ返信がありません
+新しいセッション
+セッションを選んでキャンバスに配置
+拡大
+縮小
+キャンバスに追加
+実行中のセッションはありません
+最新の返信
+前の出力を使用
+下書きをリセット
+すべて
+バックグラウンドタスク
+セッション
+タスクを開始
+セッションはまだありません
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -25683,6 +25879,55 @@ D1 数据库
 正常
 已暂停
 等待生效
+搜索
+团队
+成员
+选择对话
+没有待处理的请求或异常
+请求
+异常
+选择一条请求来处理
+本地更改
+Pull Request
+选择工作区
+主机
+运行中
+对比多个独立实现
+最近会话
+全局快捷键
+快捷键不可用，请在设置里更改。
+唤起快捷任务
+流程编排
+定时任务与运行记录
+流程名称
+添加步骤
+执行指令
+人工确认
+保存流程
+向前移动
+向后移动
+移除
+连接会话
+传递上下文
+断开连接
+重置视图
+选择接收会话
+打开会话
+尚无可用回复
+新建会话
+选择会话放到画布上
+放大
+缩小
+添加到画布
+暂无活跃会话
+最新回复
+引用上一步结果
+重置草稿
+全部
+后台任务
+会话
+发起任务
+暂无会话
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -109524,6 +109769,349 @@ func (msgs Messages) CloudflareServiceTablesCount(count int) string {
 		}
 	}
 }
+
+// FocusSearch says "Search"
+// in the language the app shows under cx.
+func FocusSearch(cx *core.Scope) string { return textFor(cx, textFocusSearch) }
+
+// FocusSearch is the package's FocusSearch in the language of msgs.
+func (msgs Messages) FocusSearch() string { return msgs.text(textFocusSearch) }
+
+// FocusTeams says "Teams"
+// in the language the app shows under cx.
+func FocusTeams(cx *core.Scope) string { return textFor(cx, textFocusTeams) }
+
+// FocusTeams is the package's FocusTeams in the language of msgs.
+func (msgs Messages) FocusTeams() string { return msgs.text(textFocusTeams) }
+
+// FocusMembers says "Members"
+// in the language the app shows under cx.
+func FocusMembers(cx *core.Scope) string { return textFor(cx, textFocusMembers) }
+
+// FocusMembers is the package's FocusMembers in the language of msgs.
+func (msgs Messages) FocusMembers() string { return msgs.text(textFocusMembers) }
+
+// FocusChooseChat says "Choose a conversation"
+// in the language the app shows under cx.
+func FocusChooseChat(cx *core.Scope) string { return textFor(cx, textFocusChooseChat) }
+
+// FocusChooseChat is the package's FocusChooseChat in the language of msgs.
+func (msgs Messages) FocusChooseChat() string { return msgs.text(textFocusChooseChat) }
+
+// FocusClear says "No requests or errors"
+// in the language the app shows under cx.
+func FocusClear(cx *core.Scope) string { return textFor(cx, textFocusClear) }
+
+// FocusClear is the package's FocusClear in the language of msgs.
+func (msgs Messages) FocusClear() string { return msgs.text(textFocusClear) }
+
+// FocusRequests says "Requests"
+// in the language the app shows under cx.
+func FocusRequests(cx *core.Scope) string { return textFor(cx, textFocusRequests) }
+
+// FocusRequests is the package's FocusRequests in the language of msgs.
+func (msgs Messages) FocusRequests() string { return msgs.text(textFocusRequests) }
+
+// FocusErrors says "Errors"
+// in the language the app shows under cx.
+func FocusErrors(cx *core.Scope) string { return textFor(cx, textFocusErrors) }
+
+// FocusErrors is the package's FocusErrors in the language of msgs.
+func (msgs Messages) FocusErrors() string { return msgs.text(textFocusErrors) }
+
+// FocusReply says "Open a request to respond"
+// in the language the app shows under cx.
+func FocusReply(cx *core.Scope) string { return textFor(cx, textFocusReply) }
+
+// FocusReply is the package's FocusReply in the language of msgs.
+func (msgs Messages) FocusReply() string { return msgs.text(textFocusReply) }
+
+// FocusLocal says "Local changes"
+// in the language the app shows under cx.
+func FocusLocal(cx *core.Scope) string { return textFor(cx, textFocusLocal) }
+
+// FocusLocal is the package's FocusLocal in the language of msgs.
+func (msgs Messages) FocusLocal() string { return msgs.text(textFocusLocal) }
+
+// FocusPulls says "Pull requests"
+// in the language the app shows under cx.
+func FocusPulls(cx *core.Scope) string { return textFor(cx, textFocusPulls) }
+
+// FocusPulls is the package's FocusPulls in the language of msgs.
+func (msgs Messages) FocusPulls() string { return msgs.text(textFocusPulls) }
+
+// FocusChooseWorkspace says "Choose a workspace"
+// in the language the app shows under cx.
+func FocusChooseWorkspace(cx *core.Scope) string { return textFor(cx, textFocusChooseWorkspace) }
+
+// FocusChooseWorkspace is the package's FocusChooseWorkspace in the language of msgs.
+func (msgs Messages) FocusChooseWorkspace() string { return msgs.text(textFocusChooseWorkspace) }
+
+// FocusComputers says "Computers"
+// in the language the app shows under cx.
+func FocusComputers(cx *core.Scope) string { return textFor(cx, textFocusComputers) }
+
+// FocusComputers is the package's FocusComputers in the language of msgs.
+func (msgs Messages) FocusComputers() string { return msgs.text(textFocusComputers) }
+
+// FocusRunning says "Running"
+// in the language the app shows under cx.
+func FocusRunning(cx *core.Scope) string { return textFor(cx, textFocusRunning) }
+
+// FocusRunning is the package's FocusRunning in the language of msgs.
+func (msgs Messages) FocusRunning() string { return msgs.text(textFocusRunning) }
+
+// FocusCompare says "Compare independent implementations"
+// in the language the app shows under cx.
+func FocusCompare(cx *core.Scope) string { return textFor(cx, textFocusCompare) }
+
+// FocusCompare is the package's FocusCompare in the language of msgs.
+func (msgs Messages) FocusCompare() string { return msgs.text(textFocusCompare) }
+
+// FocusRecent says "Recent sessions"
+// in the language the app shows under cx.
+func FocusRecent(cx *core.Scope) string { return textFor(cx, textFocusRecent) }
+
+// FocusRecent is the package's FocusRecent in the language of msgs.
+func (msgs Messages) FocusRecent() string { return msgs.text(textFocusRecent) }
+
+// FocusGlobalKey says "Global shortcut"
+// in the language the app shows under cx.
+func FocusGlobalKey(cx *core.Scope) string { return textFor(cx, textFocusGlobalKey) }
+
+// FocusGlobalKey is the package's FocusGlobalKey in the language of msgs.
+func (msgs Messages) FocusGlobalKey() string { return msgs.text(textFocusGlobalKey) }
+
+// FocusTaken says "Shortcut unavailable. Change it in Settings."
+// in the language the app shows under cx.
+func FocusTaken(cx *core.Scope) string { return textFor(cx, textFocusTaken) }
+
+// FocusTaken is the package's FocusTaken in the language of msgs.
+func (msgs Messages) FocusTaken() string { return msgs.text(textFocusTaken) }
+
+// FocusQuick says "Open quick task"
+// in the language the app shows under cx.
+func FocusQuick(cx *core.Scope) string { return textFor(cx, textFocusQuick) }
+
+// FocusQuick is the package's FocusQuick in the language of msgs.
+func (msgs Messages) FocusQuick() string { return msgs.text(textFocusQuick) }
+
+// FocusBuilder says "Workflow builder"
+// in the language the app shows under cx.
+func FocusBuilder(cx *core.Scope) string { return textFor(cx, textFocusBuilder) }
+
+// FocusBuilder is the package's FocusBuilder in the language of msgs.
+func (msgs Messages) FocusBuilder() string { return msgs.text(textFocusBuilder) }
+
+// FocusSchedules says "Schedules and runs"
+// in the language the app shows under cx.
+func FocusSchedules(cx *core.Scope) string { return textFor(cx, textFocusSchedules) }
+
+// FocusSchedules is the package's FocusSchedules in the language of msgs.
+func (msgs Messages) FocusSchedules() string { return msgs.text(textFocusSchedules) }
+
+// FocusName says "Workflow name"
+// in the language the app shows under cx.
+func FocusName(cx *core.Scope) string { return textFor(cx, textFocusName) }
+
+// FocusName is the package's FocusName in the language of msgs.
+func (msgs Messages) FocusName() string { return msgs.text(textFocusName) }
+
+// FocusAddStep says "Add step"
+// in the language the app shows under cx.
+func FocusAddStep(cx *core.Scope) string { return textFor(cx, textFocusAddStep) }
+
+// FocusAddStep is the package's FocusAddStep in the language of msgs.
+func (msgs Messages) FocusAddStep() string { return msgs.text(textFocusAddStep) }
+
+// FocusInstructions says "Instructions"
+// in the language the app shows under cx.
+func FocusInstructions(cx *core.Scope) string { return textFor(cx, textFocusInstructions) }
+
+// FocusInstructions is the package's FocusInstructions in the language of msgs.
+func (msgs Messages) FocusInstructions() string { return msgs.text(textFocusInstructions) }
+
+// FocusApproval says "Approval"
+// in the language the app shows under cx.
+func FocusApproval(cx *core.Scope) string { return textFor(cx, textFocusApproval) }
+
+// FocusApproval is the package's FocusApproval in the language of msgs.
+func (msgs Messages) FocusApproval() string { return msgs.text(textFocusApproval) }
+
+// FocusSave says "Save workflow"
+// in the language the app shows under cx.
+func FocusSave(cx *core.Scope) string { return textFor(cx, textFocusSave) }
+
+// FocusSave is the package's FocusSave in the language of msgs.
+func (msgs Messages) FocusSave() string { return msgs.text(textFocusSave) }
+
+// FocusEarlier says "Move earlier"
+// in the language the app shows under cx.
+func FocusEarlier(cx *core.Scope) string { return textFor(cx, textFocusEarlier) }
+
+// FocusEarlier is the package's FocusEarlier in the language of msgs.
+func (msgs Messages) FocusEarlier() string { return msgs.text(textFocusEarlier) }
+
+// FocusLater says "Move later"
+// in the language the app shows under cx.
+func FocusLater(cx *core.Scope) string { return textFor(cx, textFocusLater) }
+
+// FocusLater is the package's FocusLater in the language of msgs.
+func (msgs Messages) FocusLater() string { return msgs.text(textFocusLater) }
+
+// FocusRemove says "Remove"
+// in the language the app shows under cx.
+func FocusRemove(cx *core.Scope) string { return textFor(cx, textFocusRemove) }
+
+// FocusRemove is the package's FocusRemove in the language of msgs.
+func (msgs Messages) FocusRemove() string { return msgs.text(textFocusRemove) }
+
+// FocusLink says "Link sessions"
+// in the language the app shows under cx.
+func FocusLink(cx *core.Scope) string { return textFor(cx, textFocusLink) }
+
+// FocusLink is the package's FocusLink in the language of msgs.
+func (msgs Messages) FocusLink() string { return msgs.text(textFocusLink) }
+
+// FocusPass says "Pass context"
+// in the language the app shows under cx.
+func FocusPass(cx *core.Scope) string { return textFor(cx, textFocusPass) }
+
+// FocusPass is the package's FocusPass in the language of msgs.
+func (msgs Messages) FocusPass() string { return msgs.text(textFocusPass) }
+
+// FocusUnlink says "Remove link"
+// in the language the app shows under cx.
+func FocusUnlink(cx *core.Scope) string { return textFor(cx, textFocusUnlink) }
+
+// FocusUnlink is the package's FocusUnlink in the language of msgs.
+func (msgs Messages) FocusUnlink() string { return msgs.text(textFocusUnlink) }
+
+// FocusReset says "Reset view"
+// in the language the app shows under cx.
+func FocusReset(cx *core.Scope) string { return textFor(cx, textFocusReset) }
+
+// FocusReset is the package's FocusReset in the language of msgs.
+func (msgs Messages) FocusReset() string { return msgs.text(textFocusReset) }
+
+// FocusTarget says "Choose a destination"
+// in the language the app shows under cx.
+func FocusTarget(cx *core.Scope) string { return textFor(cx, textFocusTarget) }
+
+// FocusTarget is the package's FocusTarget in the language of msgs.
+func (msgs Messages) FocusTarget() string { return msgs.text(textFocusTarget) }
+
+// FocusOpen says "Open conversation"
+// in the language the app shows under cx.
+func FocusOpen(cx *core.Scope) string { return textFor(cx, textFocusOpen) }
+
+// FocusOpen is the package's FocusOpen in the language of msgs.
+func (msgs Messages) FocusOpen() string { return msgs.text(textFocusOpen) }
+
+// FocusNoReply says "No reply available yet"
+// in the language the app shows under cx.
+func FocusNoReply(cx *core.Scope) string { return textFor(cx, textFocusNoReply) }
+
+// FocusNoReply is the package's FocusNoReply in the language of msgs.
+func (msgs Messages) FocusNoReply() string { return msgs.text(textFocusNoReply) }
+
+// FocusNewSession says "New session"
+// in the language the app shows under cx.
+func FocusNewSession(cx *core.Scope) string { return textFor(cx, textFocusNewSession) }
+
+// FocusNewSession is the package's FocusNewSession in the language of msgs.
+func (msgs Messages) FocusNewSession() string { return msgs.text(textFocusNewSession) }
+
+// FocusPlace says "Select sessions to place them on the canvas"
+// in the language the app shows under cx.
+func FocusPlace(cx *core.Scope) string { return textFor(cx, textFocusPlace) }
+
+// FocusPlace is the package's FocusPlace in the language of msgs.
+func (msgs Messages) FocusPlace() string { return msgs.text(textFocusPlace) }
+
+// FocusZoomIn says "Zoom in"
+// in the language the app shows under cx.
+func FocusZoomIn(cx *core.Scope) string { return textFor(cx, textFocusZoomIn) }
+
+// FocusZoomIn is the package's FocusZoomIn in the language of msgs.
+func (msgs Messages) FocusZoomIn() string { return msgs.text(textFocusZoomIn) }
+
+// FocusZoomOut says "Zoom out"
+// in the language the app shows under cx.
+func FocusZoomOut(cx *core.Scope) string { return textFor(cx, textFocusZoomOut) }
+
+// FocusZoomOut is the package's FocusZoomOut in the language of msgs.
+func (msgs Messages) FocusZoomOut() string { return msgs.text(textFocusZoomOut) }
+
+// FocusAdd says "Add to canvas"
+// in the language the app shows under cx.
+func FocusAdd(cx *core.Scope) string { return textFor(cx, textFocusAdd) }
+
+// FocusAdd is the package's FocusAdd in the language of msgs.
+func (msgs Messages) FocusAdd() string { return msgs.text(textFocusAdd) }
+
+// FocusIdle says "No active sessions"
+// in the language the app shows under cx.
+func FocusIdle(cx *core.Scope) string { return textFor(cx, textFocusIdle) }
+
+// FocusIdle is the package's FocusIdle in the language of msgs.
+func (msgs Messages) FocusIdle() string { return msgs.text(textFocusIdle) }
+
+// FocusLatest says "Last reply"
+// in the language the app shows under cx.
+func FocusLatest(cx *core.Scope) string { return textFor(cx, textFocusLatest) }
+
+// FocusLatest is the package's FocusLatest in the language of msgs.
+func (msgs Messages) FocusLatest() string { return msgs.text(textFocusLatest) }
+
+// FocusPrevious says "Use previous output"
+// in the language the app shows under cx.
+func FocusPrevious(cx *core.Scope) string { return textFor(cx, textFocusPrevious) }
+
+// FocusPrevious is the package's FocusPrevious in the language of msgs.
+func (msgs Messages) FocusPrevious() string { return msgs.text(textFocusPrevious) }
+
+// FocusResetDraft says "Reset draft"
+// in the language the app shows under cx.
+func FocusResetDraft(cx *core.Scope) string { return textFor(cx, textFocusResetDraft) }
+
+// FocusResetDraft is the package's FocusResetDraft in the language of msgs.
+func (msgs Messages) FocusResetDraft() string { return msgs.text(textFocusResetDraft) }
+
+// FocusAll says "All"
+// in the language the app shows under cx.
+func FocusAll(cx *core.Scope) string { return textFor(cx, textFocusAll) }
+
+// FocusAll is the package's FocusAll in the language of msgs.
+func (msgs Messages) FocusAll() string { return msgs.text(textFocusAll) }
+
+// FocusBackground says "Background tasks"
+// in the language the app shows under cx.
+func FocusBackground(cx *core.Scope) string { return textFor(cx, textFocusBackground) }
+
+// FocusBackground is the package's FocusBackground in the language of msgs.
+func (msgs Messages) FocusBackground() string { return msgs.text(textFocusBackground) }
+
+// FocusSession says "Session"
+// in the language the app shows under cx.
+func FocusSession(cx *core.Scope) string { return textFor(cx, textFocusSession) }
+
+// FocusSession is the package's FocusSession in the language of msgs.
+func (msgs Messages) FocusSession() string { return msgs.text(textFocusSession) }
+
+// FocusStart says "Start a task"
+// in the language the app shows under cx.
+func FocusStart(cx *core.Scope) string { return textFor(cx, textFocusStart) }
+
+// FocusStart is the package's FocusStart in the language of msgs.
+func (msgs Messages) FocusStart() string { return msgs.text(textFocusStart) }
+
+// FocusNoSessions says "No sessions yet"
+// in the language the app shows under cx.
+func FocusNoSessions(cx *core.Scope) string { return textFor(cx, textFocusNoSessions) }
+
+// FocusNoSessions is the package's FocusNoSessions in the language of msgs.
+func (msgs Messages) FocusNoSessions() string { return msgs.text(textFocusNoSessions) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

@@ -99,6 +99,8 @@ func TestPass10MarkdownFastPathParity(t *testing.T) {
 		"#### H4 heading\n\n| Col A | Col B | Col C |\n|---|--:|---|\n| hello   | 42 | |\n| 日本語 | 7 | x |",
 		"```md\n#### inside fence\n| a | b |\n|---|---|\n```\n",
 		"Just a &amp; entity and plain text",
+		"Name\n:--\nKaji",
+		"Name\n  :-:\nKaji",
 	}
 	for _, s := range samples {
 		// Verify telegramBlocks fast path matches full goldmark parse.

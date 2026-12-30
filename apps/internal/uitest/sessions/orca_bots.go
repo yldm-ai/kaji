@@ -822,9 +822,7 @@ func CompleteCoverageVisualAudit(t *testing.T) {
 // real read-only LLM Look Around, and signed GitHub/Slack/Linear connectors).
 // Opt-in via KAJI_LIVE_CODEX_GUI=1 so CI stays offline and deterministic.
 func BotsRealCodexLiveGUI(t *testing.T) {
-	if os.Getenv("KAJI_LIVE_CODEX_GUI") != "1" {
-		t.Skip("set KAJI_LIVE_CODEX_GUI=1 to run live Codex macOS GUI acceptance")
-	}
+	fixture.LiveCodex(t)
 	d, err := server.Start(server.Options{
 		HomeDir:    t.TempDir(),
 		ListenAddr: "127.0.0.1:0",
@@ -1142,11 +1140,9 @@ func BotGroupChatVisual(t *testing.T) {
 }
 
 // BotGroupChatLiveCodex verifies real Codex multi-bot group chat including autonomous Bot-to-Bot @mention handoff.
-// Run with: KAJI_LIVE_CODEX_GUI=1 NSGO_TEST_TARGET=macos go test -tags nsgotest -v -run TestKajiBotGroupChatLiveCodex ./apps/ade
+// Run with: KAJI_LIVE_CODEX_GUI=1 KAJI_LIVE_CODEX_HOME="$HOME/.codex" NSGO_TEST_TARGET=macos go test -tags nsgotest -v -run TestKajiBotGroupChatLiveCodex ./apps/ade
 func BotGroupChatLiveCodex(t *testing.T) {
-	if os.Getenv("KAJI_LIVE_CODEX_GUI") != "1" {
-		t.Skip("set KAJI_LIVE_CODEX_GUI=1 to run live Codex multi-bot group chat test")
-	}
+	fixture.LiveCodex(t)
 	if _, err := exec.LookPath("codex"); err != nil {
 		t.Skip("codex CLI not installed")
 	}
@@ -1318,11 +1314,9 @@ func PrimaryBotVisual(t *testing.T) {
 
 // PrimaryBotLiveCodexCreatesGroup verifies with real Codex that a single Primary Bot
 // can autonomously create specialist bots, create a multi-bot group chat, and kick off live discussion.
-// Run with: KAJI_LIVE_CODEX_GUI=1 NSGO_TEST_TARGET=macos go test -tags nsgotest -v -run TestKajiPrimaryBotLiveCodexCreatesGroup ./apps/ade
+// Run with: KAJI_LIVE_CODEX_GUI=1 KAJI_LIVE_CODEX_HOME="$HOME/.codex" NSGO_TEST_TARGET=macos go test -tags nsgotest -v -run TestKajiPrimaryBotLiveCodexCreatesGroup ./apps/ade
 func PrimaryBotLiveCodexCreatesGroup(t *testing.T) {
-	if os.Getenv("KAJI_LIVE_CODEX_GUI") != "1" {
-		t.Skip("set KAJI_LIVE_CODEX_GUI=1 to run live Codex primary bot orchestration test")
-	}
+	fixture.LiveCodex(t)
 	if _, err := exec.LookPath("codex"); err != nil {
 		t.Skip("codex CLI not installed")
 	}

@@ -206,7 +206,12 @@ func hostCard(cx *core.Scope, app *state.AppState, item func() state.Node) core.
 		Meters:     nodes, HasMeters: load,
 		Foot: []core.Node{
 			core.Show{When: func() bool { return trouble() != "" }, Then: func(*core.Scope) core.Node {
-				return phone.Label(trouble, phone.TypeMeta, colors.Danger, 2)
+				return phone.Label(trouble, phone.TypeMeta, func() core.Color {
+					if item().Phase == state.NodeFailed {
+						return colors.Danger()
+					}
+					return colors.Muted()
+				}, 2)
 			}},
 			phone.Facts(cx, phone.Fact{Icon: lucide.MessagesSquare, Text: sessions}, phone.Fact{Icon: lucide.Route, Text: held}),
 		},

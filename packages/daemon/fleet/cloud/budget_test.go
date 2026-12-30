@@ -183,7 +183,7 @@ func TestAllowedTypesAndConfiguredDefaults(t *testing.T) {
 			return m.Quote(t.Context(), protocol.CloudQuoteRequest{Spec: spec})
 		}
 		q, err := quote(atGCP)
-		if err != nil || q.Spec.Region != "asia-northeast1" || q.Spec.InstanceType != "e2-standard-2" || q.Spec.Image != "base" || !strings.Contains(q.ImageNote, "plain Ubuntu") {
+		if err != nil || q.Spec.Region != "asia-northeast1" || q.Spec.InstanceType != protocol.DefaultGCPInstanceType || q.Spec.Image != "base" || !strings.Contains(q.ImageNote, "plain Ubuntu") {
 			t.Fatalf("defaults = %+v %v", q.Spec, err)
 		}
 		big := atGCP

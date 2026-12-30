@@ -13,8 +13,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/cloud"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/nodecreds"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/gitremote"
@@ -93,11 +95,15 @@ func (h credentialHosts) List() ([]protocol.ConnectedHost, error) { return h.d.l
 
 func (h credentialHosts) Supports(id string) bool {
 	cli, _, err := h.d.conn.links.Client(id)
-	return err == nil && cli.ServerInfo().Features.NodeCredentials
+	return err != nil || cli.ServerInfo().Features.NodeCredentials
 }
 
 func (h credentialHosts) Call(ctx context.Context, id, msgType string, req, out any) error {
-	return h.d.conn.links.Call(ctx, id, msgType, req, out)
+	err := h.d.conn.links.Call(ctx, id, msgType, req, out)
+	if errors.Is(err, hub.ErrHostNotConnected) || errors.Is(err, client.ErrConnectionLost) {
+		return fmt.Errorf("%w: %w", nodecreds.ErrUnreachable, err)
+	}
+	return err
 }
 
 // signedInToGitHub reports whether the user gave this computer access to GitHub, with gh or in Kaji.

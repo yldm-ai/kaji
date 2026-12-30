@@ -145,6 +145,15 @@ exit 1
 	}
 }
 
+// The arguments of a server are a list for Muse, also when a server that is shared by a workspace has none.
+func TestMuseGetsAListOfArguments(t *testing.T) {
+	shared, _ := protocol.ExpandMcpSecrets(protocol.McpServerConfig{Type: "stdio", Command: "docs"}, nil)
+	raw, err := json.Marshal(museMCPServers(map[string]protocol.McpServerConfig{"docs": shared}))
+	if err != nil || !strings.Contains(string(raw), `"args":[]`) {
+		t.Fatalf("Muse gets %s, err = %v", raw, err)
+	}
+}
+
 // Only ".." itself leaves the workspace, not every name that begins with it.
 func TestACPPathsThatBeginWithDots(t *testing.T) {
 	cwd := t.TempDir()

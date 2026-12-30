@@ -205,7 +205,7 @@ func museMCPServers(servers map[string]protocol.McpServerConfig) map[string]any 
 	out := make(map[string]any, len(servers))
 	for id, s := range servers {
 		if s.Type == "stdio" || (s.Type == "" && s.Command != "") {
-			out[id] = map[string]any{"transport": "stdio", "command": s.Command, "args": s.Args, "env": s.Env, "framing": "lineDelimitedJson"}
+			out[id] = map[string]any{"transport": "stdio", "command": s.Command, "args": append([]string{}, s.Args...), "env": s.Env, "framing": "lineDelimitedJson"}
 			continue
 		}
 		out[id] = map[string]any{"transport": "streamableHttp", "url": s.URL, "headers": s.Headers}

@@ -421,22 +421,24 @@ const UsagePlanLocalHistory = "Local history"
 // --- Workflows Engine ---
 
 type WorkflowStep struct {
-	ID        string            `json:"id" yaml:"id"`
-	Name      string            `json:"name,omitempty" yaml:"name,omitempty"`
-	Kind      string            `json:"kind" yaml:"kind"` // "session" | "shell" | "condition" | "parallel" | "delay" | "gate"
-	Provider  string            `json:"provider,omitempty" yaml:"provider,omitempty"`
-	Model     string            `json:"model,omitempty" yaml:"model,omitempty"`
-	Mode      string            `json:"mode,omitempty" yaml:"mode,omitempty"`
-	Prompt    string            `json:"prompt,omitempty" yaml:"prompt,omitempty"`
-	Command   string            `json:"command,omitempty" yaml:"command,omitempty"`
-	Cwd       string            `json:"cwd,omitempty" yaml:"cwd,omitempty"`
-	Condition string            `json:"condition,omitempty" yaml:"condition,omitempty"` // simple expression e.g. "{{steps.check.exitCode}} == 0"
-	Choices   GateChoices       `json:"choices,omitempty" yaml:"choices,omitempty"`     // for kind == "gate"
-	Then      []WorkflowStep    `json:"then,omitempty" yaml:"then,omitempty"`
-	Else      []WorkflowStep    `json:"else,omitempty" yaml:"else,omitempty"`
-	Branches  []WorkflowStep    `json:"branches,omitempty" yaml:"branches,omitempty"`
-	TimeoutS  int               `json:"timeoutSeconds,omitempty" yaml:"timeout_seconds,omitempty"`
-	Env       map[string]string `json:"env,omitempty" yaml:"env,omitempty"`
+	BotID       string            `json:"botId,omitempty" yaml:"bot_id,omitempty"`
+	WorkspaceID string            `json:"workspaceId,omitempty" yaml:"workspace_id,omitempty"`
+	ID          string            `json:"id" yaml:"id"`
+	Name        string            `json:"name,omitempty" yaml:"name,omitempty"`
+	Kind        string            `json:"kind" yaml:"kind"` // "session" | "bot" | "shell" | "condition" | "parallel" | "delay" | "gate"
+	Provider    string            `json:"provider,omitempty" yaml:"provider,omitempty"`
+	Model       string            `json:"model,omitempty" yaml:"model,omitempty"`
+	Mode        string            `json:"mode,omitempty" yaml:"mode,omitempty"`
+	Prompt      string            `json:"prompt,omitempty" yaml:"prompt,omitempty"`
+	Command     string            `json:"command,omitempty" yaml:"command,omitempty"`
+	Cwd         string            `json:"cwd,omitempty" yaml:"cwd,omitempty"`
+	Condition   string            `json:"condition,omitempty" yaml:"condition,omitempty"` // simple expression e.g. "{{steps.check.exitCode}} == 0"
+	Choices     GateChoices       `json:"choices,omitempty" yaml:"choices,omitempty"`     // for kind == "gate"
+	Then        []WorkflowStep    `json:"then,omitempty" yaml:"then,omitempty"`
+	Else        []WorkflowStep    `json:"else,omitempty" yaml:"else,omitempty"`
+	Branches    []WorkflowStep    `json:"branches,omitempty" yaml:"branches,omitempty"`
+	TimeoutS    int               `json:"timeoutSeconds,omitempty" yaml:"timeout_seconds,omitempty"`
+	Env         map[string]string `json:"env,omitempty" yaml:"env,omitempty"`
 
 	WorkflowStateFields `yaml:",inline"`
 }

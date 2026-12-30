@@ -35,6 +35,27 @@ func TestTextOfOthersDrivesNoTerminal(t *testing.T) {
 	}
 }
 
+// TestTitlesGoWhole takes titles with characters that hold the byte 0x9c, which alone ends a string: 本 is e6 9c ac, ✳ e2 9c b3, and 眼 e7 9c bc.
+func TestTitlesGoWhole(t *testing.T) {
+	for in, want := range map[string]string{
+		"a\x1b]0;✳ Rename\ab":                  "ab",
+		"a\x1b]0;日本語 – ~/資料\x1b\\b":            "ab",
+		"a\x1b]2;本本\u009cb":                    "ab",
+		"a\x1b_眼\ab\x1b\\c":                    "ac",
+		"a\x1b]0;本\x18b":                       "ab",
+		"a\x1b]0;本\x1b[2Kb":                    "ab",
+		"a\x1b]0;本 and no end":                 "a",
+		"本\x1b]0;x\u009c本\x1b]8;;http://a\ab本": "本本b本",
+	} {
+		if got := PlainText(in); got != want {
+			t.Errorf("text %q became %q, want %q", in, got, want)
+		}
+		if got := colorsOnly(in); got != want {
+			t.Errorf("output %q became %q, want %q", in, got, want)
+		}
+	}
+}
+
 // TestTablesDriveNoTerminal keeps the caller's rows as they are.
 func TestTablesDriveNoTerminal(t *testing.T) {
 	rows := [][]string{{"1", "plain"}, {"2", hostile}}

@@ -440,7 +440,10 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 	}
 	// Checked before any lane exists: a lane without a session could not be started with a corrected provider under the same key.
 	for i, slot := range req.Slots {
-		slot.Provider = nonEmptyStr(strings.TrimSpace(slot.Provider), "demo")
+		slot.Provider = strings.TrimSpace(slot.Provider)
+		if slot.Provider == "" {
+			return protocol.ArenaLaunchResponse{}, fmt.Errorf("arena lane %d: provider required", i+1)
+		}
 		if _, ok := d.providers().Get(slot.Provider); !ok {
 			return protocol.ArenaLaunchResponse{}, fmt.Errorf("arena lane %d: unknown provider %q", i+1, slot.Provider)
 		}
@@ -461,9 +464,6 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 
 	for i, slot := range req.Slots {
 		prov := strings.TrimSpace(slot.Provider)
-		if prov == "" {
-			prov = "demo"
-		}
 		label := strings.TrimSpace(slot.Label)
 		if label == "" {
 			if slot.Model != "" {

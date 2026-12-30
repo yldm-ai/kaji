@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -217,7 +218,7 @@ func (m *Manager) SessionCreateBefore(ctx context.Context, req SessionCreateHook
 			continue
 		}
 		var next SessionCreateHookRequest
-		if err := json.Unmarshal(out, &next); err != nil {
+		if err := jsonv2.Unmarshal(out, &next, pluginJSONUnmarshalOpts); err != nil {
 			return req, hookFailure(h.id(), HookSessionCreateBefore, fmt.Errorf("invalid result: %w", err))
 		}
 		next.Cwd = req.Cwd
@@ -280,7 +281,7 @@ func (m *Manager) SessionOpenBefore(ctx context.Context, req SessionOpenRequest)
 			continue
 		}
 		var next SessionOpenRequest
-		if err := json.Unmarshal(out, &next); err != nil {
+		if err := jsonv2.Unmarshal(out, &next, pluginJSONUnmarshalOpts); err != nil {
 			return SessionLaunch{}, hookFailure(h.id(), HookSessionOpenBefore, fmt.Errorf("invalid result: %w", err))
 		}
 		if next.Env != nil {
@@ -355,7 +356,7 @@ func (m *Manager) TerminalCreateBefore(ctx context.Context, req TerminalCreateRe
 			continue
 		}
 		var next TerminalCreateRequest
-		if err := json.Unmarshal(out, &next); err != nil {
+		if err := jsonv2.Unmarshal(out, &next, pluginJSONUnmarshalOpts); err != nil {
 			return req, hookFailure(h.id(), HookTerminalCreateBefore, fmt.Errorf("invalid result: %w", err))
 		}
 		if next.Env != nil {
@@ -394,7 +395,7 @@ func (m *Manager) CommandRunBefore(ctx context.Context, req CommandRunRequest) (
 			continue
 		}
 		var next CommandRunRequest
-		if err := json.Unmarshal(out, &next); err != nil {
+		if err := jsonv2.Unmarshal(out, &next, pluginJSONUnmarshalOpts); err != nil {
 			return req, hookFailure(h.id(), HookCommandRunBefore, fmt.Errorf("invalid result: %w", err))
 		}
 		if next.Env != nil {
@@ -489,7 +490,7 @@ func (m *Manager) WorktreeCreateBefore(ctx context.Context, req WorktreeCreateRe
 			continue
 		}
 		var next WorktreeCreateRequest
-		if err := json.Unmarshal(out, &next); err != nil {
+		if err := jsonv2.Unmarshal(out, &next, pluginJSONUnmarshalOpts); err != nil {
 			return req, hookFailure(h.id(), HookWorktreeCreateBefore, fmt.Errorf("invalid result: %w", err))
 		}
 		next.RepoRoot = req.RepoRoot
@@ -555,7 +556,7 @@ func (m *Manager) WorktreeManagerCreate(ctx context.Context, req WorktreeCreateR
 		var res struct {
 			Path string `json:"path"`
 		}
-		_ = json.Unmarshal(out, &res)
+		_ = jsonv2.Unmarshal(out, &res, pluginJSONUnmarshalOpts)
 		if res.Path == "" {
 			res.Path = req.Path
 		}
@@ -597,7 +598,7 @@ func (m *Manager) WorktreeManagerRemove(ctx context.Context, pluginID string, re
 	var res struct {
 		Declined bool `json:"declined"`
 	}
-	if json.Unmarshal(t, &res) == nil && res.Declined {
+	if jsonv2.Unmarshal(t, &res, pluginJSONUnmarshalOpts) == nil && res.Declined {
 		return false, nil
 	}
 	return true, nil

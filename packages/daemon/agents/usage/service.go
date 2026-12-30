@@ -513,20 +513,16 @@ func (s *Service) aggregateLocalAgentUsage() map[string]localAgg {
 	if s.store == nil {
 		return res
 	}
-	sessions, err := s.store.ListSessions("", true)
+	summary, err := s.store.SessionUsageSummary()
 	if err != nil {
 		return res
 	}
-	for i := range sessions {
-		a := &sessions[i]
-		agg := res[a.Provider]
-		agg.sessions++
-		if a.Usage != nil {
-			agg.cost += a.Usage.TotalCostUSD
-			agg.costUnknown = agg.costUnknown || a.Usage.CostUnknown
+	for provider, u := range summary {
+		res[provider] = localAgg{
+			cost:        u.CostUSD,
+			sessions:    u.Sessions,
+			costUnknown: u.CostUnknown,
 		}
-		agg.costUnknown = agg.costUnknown || a.Limits != nil && a.Limits.CostUnknown
-		res[a.Provider] = agg
 	}
 	tokens, err := s.store.UsageTokens()
 	if err != nil {

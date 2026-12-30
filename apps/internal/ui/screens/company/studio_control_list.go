@@ -132,87 +132,13 @@ func (e ControlEmployee) Resumable() bool {
 	return e.HasMission && !e.SpokenFor && (e.MissionPhase == "stopped" || e.MissionPhase == "queue-error" || e.Status == CtrlError)
 }
 
-func containsFoldLower(s, lowerQ string) bool {
-	if len(lowerQ) == 0 {
-		return true
-	}
-	if len(s) < len(lowerQ) {
-		return false
-	}
-	for i := 0; i < len(lowerQ); i++ {
-		if lowerQ[i] >= 0x80 {
-			return strings.Contains(strings.ToLower(s), lowerQ)
-		}
-	}
-	lo := lowerQ[0]
-	hi := lo
-	if lo >= 'a' && lo <= 'z' {
-		hi = lo - ('a' - 'A')
-	}
-	n := len(lowerQ)
-	limit := len(s) - n
-	for i := 0; i <= limit; {
-		rem := s[i : limit+1]
-		var idx int
-		if lo == hi {
-			idx = strings.IndexByte(rem, lo)
-		} else {
-			iLo := strings.IndexByte(rem, lo)
-			switch {
-			case iLo == 0:
-				idx = 0
-			case iLo > 0:
-				if iHi := strings.IndexByte(rem[:iLo], hi); iHi >= 0 {
-					idx = iHi
-				} else {
-					idx = iLo
-				}
-			default:
-				idx = strings.IndexByte(rem, hi)
-			}
-		}
-		if idx < 0 {
-			return false
-		}
-		i += idx
-		matched := true
-		for j := 1; j < n; j++ {
-			c := s[i+j]
-			if c >= 'A' && c <= 'Z' {
-				c += 'a' - 'A'
-			}
-			if c != lowerQ[j] {
-				matched = false
-				break
-			}
-		}
-		if matched {
-			return true
-		}
-		i++
-	}
-	return false
-}
-
 // MatchControl reports whether e answers a search for query in its name, role, department or task.
 func MatchControl(e ControlEmployee, department, query string) bool {
-	q := strings.TrimSpace(query)
-	if q == "" {
-		return true
-	}
-	hasUpperOrNonASCII := false
-	for i := 0; i < len(q); i++ {
-		c := q[i]
-		if c >= 0x80 || (c >= 'A' && c <= 'Z') {
-			hasUpperOrNonASCII = true
-			break
+	query = strings.ToLower(strings.TrimSpace(query))
+	for _, s := range []string{e.Name, e.Role, department, e.TaskLabel} {
+		if strings.Contains(strings.ToLower(s), query) {
+			return true
 		}
 	}
-	if hasUpperOrNonASCII {
-		q = strings.ToLower(q)
-	}
-	return containsFoldLower(e.Name, q) ||
-		containsFoldLower(e.Role, q) ||
-		containsFoldLower(department, q) ||
-		containsFoldLower(e.TaskLabel, q)
+	return false
 }

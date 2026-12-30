@@ -67,6 +67,7 @@ func TestAsMarkdown(t *testing.T) {
 		{"word of code", "run `ls -l`", "run `ls -l`", "run `ls -l`"},
 		{"word of code with a star", "run `ls *`", "run `ls *`", nothing},
 		{"table", "| a |\n|---|\n| b |", "| a |\n|---|\n| b |", nothing},
+		{"table of one column", "Name\n:--\nKaji", "Name\n:--\nKaji", nothing},
 		{"struck", "~~a~~", "~~a~~", nothing},
 		{"link", "[a](https://example.com)", "[a](https://example.com)", "[a](https://example.com)"},
 		{"link into an app", "**a** [b](dtmd://dingtalkclient/sendMessage?content=yes)", nothing, nothing},

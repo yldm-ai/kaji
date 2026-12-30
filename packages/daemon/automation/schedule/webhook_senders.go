@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"math"
@@ -18,6 +17,9 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -386,11 +388,10 @@ func WebhookChallenge(preset string, ev protocol.ScheduleRunTrigger, payload []b
 	if preset != protocol.WebhookPresetSlack || ev.Event != slackVerificationEvent {
 		return ""
 	}
-	var body struct {
-		Challenge string `json:"challenge"`
+	if !gjson.ValidBytes(payload) {
+		return ""
 	}
-	_ = json.Unmarshal(payload, &body)
-	return body.Challenge
+	return gjson.GetBytes(payload, "challenge").Str
 }
 
 // defaultTestEvents are the events a test delivery names when the trigger accepts every event.
@@ -446,7 +447,7 @@ func WebhookTestDelivery(preset, secret, event, id string, now time.Time) (http.
 	default:
 		doc = map[string]any{"id": id, "type": name}
 	}
-	payload, err := json.Marshal(doc)
+	payload, err := jsonv2.Marshal(doc, jsonv1.DefaultOptionsV1())
 	if err != nil {
 		panic(err)
 	}

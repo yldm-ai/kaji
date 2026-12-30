@@ -67,6 +67,18 @@ func (b *BotsState) ApplyOrder(ids []string) {
 
 // placeBots gives each bot of list its place in ids.
 func placeBots(list []protocol.Bot, ids []string) {
+	if len(list) > 4 && len(ids) > 8 {
+		pos := make(map[string]int, len(ids))
+		for i, id := range ids {
+			if _, exists := pos[id]; !exists {
+				pos[id] = i + 1
+			}
+		}
+		for i := range list {
+			list[i].Order = pos[list[i].ID]
+		}
+		return
+	}
 	for i := range list {
 		list[i].Order = slices.Index(ids, list[i].ID) + 1
 	}
@@ -92,8 +104,14 @@ func (p *PromptsState) Move(name, to string) {
 		return
 	}
 	list := slices.Clone(p.List.GetUntracked())
+	rank := make(map[string]int, len(next))
+	for i, n := range next {
+		if _, exists := rank[n]; !exists {
+			rank[n] = i + 1
+		}
+	}
 	slices.SortStableFunc(list, func(a, b protocol.SavedPrompt) int {
-		return slices.Index(next, a.Name) - slices.Index(next, b.Name)
+		return rank[a.Name] - rank[b.Name]
 	})
 	// A list asked for before the move has the old order.
 	p.listGen++

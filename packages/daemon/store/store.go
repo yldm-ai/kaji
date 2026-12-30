@@ -159,7 +159,7 @@ func openDatabase(homeDir string) (*Store, error) {
 	db.SetMaxIdleConns(1)
 	db.SetConnMaxIdleTime(0)
 	db.SetConnMaxLifetime(0)
-	if _, err := db.Exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-65536; PRAGMA mmap_size=268435456;`); err != nil {
+	if _, err := db.Exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-65536; PRAGMA mmap_size=268435456; PRAGMA journal_size_limit=67108864;`); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("sqlite pragmas: %w", err)
 	}
@@ -1305,6 +1305,78 @@ func ReadStoppedSessions(homeDir string) ([]protocol.SessionSnapshot, error) {
 		err = fmt.Errorf("the record of session %s cannot be read", unreadable[0].ID)
 	}
 	return sessions, err
+}
+
+// SessionUsageSummary holds per-provider session counts and accumulated cost across all sessions.
+type SessionUsageSummary struct {
+	Sessions    int
+	CostUSD     float64
+	CostUnknown bool
+}
+
+// SessionUsageSummary aggregates per-provider session counts and costs without cloning full SessionSnapshots.
+func (s *Store) SessionUsageSummary() (map[string]SessionUsageSummary, error) {
+	var gen uint64
+	if s.cache != nil {
+		if summary, ok, g := s.cache.getSessionUsageSummary(); ok {
+			return summary, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listAgentsAll != nil {
+		rows, err = s.stmts.listAgentsAll.Query()
+	} else {
+		rows, err = s.roDB().Query(`SELECT rowid, data FROM sessions ORDER BY updated_at DESC`)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
+	res := make(map[string]SessionUsageSummary, 8)
+	var rowid int64
+	var raw string
+	scanArgs := []any{&rowid, &raw}
+	type sessionUsageRow struct {
+		Provider string `json:"provider"`
+		Usage    *struct {
+			TotalCostUSD float64 `json:"totalCostUsd"`
+			CostUnknown  bool    `json:"costUnknown"`
+		} `json:"usage"`
+		Limits *struct {
+			CostUnknown bool `json:"costUnknown"`
+		} `json:"limits"`
+	}
+	for rows.Next() {
+		if err := rows.Scan(scanArgs...); err != nil {
+			return nil, err
+		}
+		var item sessionUsageRow
+		if err := unmarshalStoreJSONStringWith(bp, raw, &item); err != nil {
+			continue
+		}
+		agg := res[item.Provider]
+		agg.Sessions++
+		if item.Usage != nil {
+			agg.CostUSD += item.Usage.TotalCostUSD
+			agg.CostUnknown = agg.CostUnknown || item.Usage.CostUnknown
+		}
+		agg.CostUnknown = agg.CostUnknown || (item.Limits != nil && item.Limits.CostUnknown)
+		res[item.Provider] = agg
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setSessionUsageSummary(gen, res)
+	}
+	return res, nil
 }
 
 // ListSessions lists the sessions, without those whose record cannot be read.

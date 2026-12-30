@@ -151,7 +151,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			screens.RemoteControlDot(cx, app)
 		}
 		pet.Run(cx, app, reveal)
-		screens.QuickTask(cx, app, func(cx *core.Scope, panel screens.QuickPanel) core.Node { return modals.QuickPrompt(cx, app, panel) }, func(show func()) { showing(show)() })
+		screens.QuickTask(cx, app, r.Client.BackgroundTasks, func(cx *core.Scope, panel screens.QuickPanel) core.Node { return modals.QuickPrompt(cx, app, panel) }, func(show func()) { showing(show)() })
 		screens.WindowPicture(cx, app)
 		tray := desktop.NewTray(cx, desktop.TrayOptions{
 			Tooltip: core.App().Name,

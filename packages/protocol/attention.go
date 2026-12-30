@@ -628,78 +628,194 @@ func trimASCIISpaceString(s string) string {
 	return s[start:end]
 }
 
+const (
+	mdClassPlain uint8 = iota
+	mdClassSpace
+	mdClassNL
+	mdClassOtherWS
+	mdClassMD
+	mdClassNonASCII
+)
+
+var mdScanClass = func() [256]uint8 {
+	var t [256]uint8
+	t[' '] = mdClassSpace
+	t['\n'] = mdClassNL
+	t['\t'] = mdClassOtherWS
+	t['\v'] = mdClassOtherWS
+	t['\f'] = mdClassOtherWS
+	t['\r'] = mdClassOtherWS
+	for _, c := range []byte("`~!#[>*_<") {
+		t[c] = mdClassMD
+	}
+	for c := 0x80; c < 256; c++ {
+		t[c] = mdClassNonASCII
+	}
+	return t
+}()
+
+func mdLineStartFlags(s string, i int) uint16 {
+	c := s[i]
+	switch {
+	case c == '-' || c == '*':
+		return mdFlagLineList | mdFlagLineRule
+	case c == '+':
+		return mdFlagLineList
+	case c == '_':
+		return mdFlagLineRule
+	case c >= '0' && c <= '9':
+		j := i + 1
+		for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+			j++
+		}
+		if j < len(s) && s[j] == '.' {
+			return mdFlagLineList
+		}
+	}
+	return 0
+}
+
 // scanMarkdownFlags detects in a single pass which markdown constructs may be present in s,
 // along with whether s is pure ASCII and whether internal whitespace collapsing or only outer trimming is needed.
 func scanMarkdownFlags(s string) (flags uint16, ascii bool, needsCollapse bool, needsTrim bool) {
 	ascii = true
+	n := len(s)
+	i := 0
 	seenNonSpace := false
-	prevSpace := false
-	pendingBadSpace := false
-	atLineStart := true
-	leadSpaces := 0
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c >= utf8.RuneSelf {
-			ascii = false
-			seenNonSpace = true
-			prevSpace = false
-			pendingBadSpace = false
-			atLineStart = false
-			continue
-		}
-		if c <= ' ' {
-			if c == ' ' || (c >= '\t' && c <= '\r') {
-				if c == '\r' {
-					flags |= mdFlagCR
-				}
-				if !seenNonSpace {
-					needsTrim = true
-				} else {
-					if prevSpace || c != ' ' {
-						pendingBadSpace = true
+
+	// Check start of line 0.
+	if i < n {
+		cl0 := mdScanClass[s[i]]
+		if cl0 == mdClassSpace || cl0 == mdClassNL || cl0 == mdClassOtherWS {
+			needsTrim = true
+			atLineStart := true
+			leadSpaces := 0
+			for i < n {
+				c := s[i]
+				if c == ' ' {
+					if atLineStart && leadSpaces < 3 {
+						leadSpaces++
+					} else {
+						atLineStart = false
 					}
-					prevSpace = true
+					i++
+					continue
 				}
 				if c == '\n' {
 					atLineStart = true
 					leadSpaces = 0
-				} else if atLineStart && c == ' ' && leadSpaces < 3 {
+					i++
+					continue
+				}
+				if c == '\r' || c == '\t' || c == '\v' || c == '\f' {
+					if c == '\r' {
+						flags |= mdFlagCR
+					}
+					atLineStart = false
+					i++
+					continue
+				}
+				break
+			}
+			if i == n {
+				return flags, ascii, false, true
+			}
+			if atLineStart && s[i] < utf8.RuneSelf {
+				flags |= mdLineStartFlags(s, i)
+			}
+		} else if cl0 != mdClassNonASCII {
+			flags |= mdLineStartFlags(s, i)
+		}
+	}
+
+	for i < n {
+		c := s[i]
+		cl := mdScanClass[c]
+		if cl == mdClassPlain {
+			seenNonSpace = true
+			i++
+			for i < n && mdScanClass[s[i]] == mdClassPlain {
+				i++
+			}
+			continue
+		}
+		if cl == mdClassSpace {
+			if i+1 < n {
+				nextCl := mdScanClass[s[i+1]]
+				if nextCl == mdClassPlain {
+					i += 2
+					for i < n && mdScanClass[s[i]] == mdClassPlain {
+						i++
+					}
+					continue
+				}
+				if nextCl >= mdClassMD {
+					i++
+					continue
+				}
+			}
+		}
+		if cl == mdClassMD {
+			seenNonSpace = true
+			flags |= mdByteFlags[c]
+			i++
+			continue
+		}
+		if cl == mdClassNonASCII {
+			seenNonSpace = true
+			ascii = false
+			i++
+			continue
+		}
+		// Whitespace run (multiple spaces, trailing space, newline, or \t/\r/\v/\f).
+		runLen := 0
+		hadNonSpaceWS := false
+		atLineStart := false
+		leadSpaces := 0
+		for i < n {
+			w := s[i]
+			if w == ' ' {
+				runLen++
+				if atLineStart && leadSpaces < 3 {
 					leadSpaces++
 				} else {
 					atLineStart = false
 				}
+				i++
 				continue
 			}
+			if w == '\n' {
+				runLen++
+				hadNonSpaceWS = true
+				atLineStart = true
+				leadSpaces = 0
+				i++
+				continue
+			}
+			if w == '\r' || w == '\t' || w == '\v' || w == '\f' {
+				runLen++
+				hadNonSpaceWS = true
+				if w == '\r' {
+					flags |= mdFlagCR
+				}
+				atLineStart = false
+				i++
+				continue
+			}
+			break
 		}
-		if seenNonSpace && pendingBadSpace {
+		if i == n {
+			needsTrim = true
+			break
+		}
+		if !seenNonSpace {
+			needsTrim = true
+		} else if runLen > 1 || hadNonSpaceWS {
 			needsCollapse = true
 		}
-		seenNonSpace = true
-		prevSpace = false
-		pendingBadSpace = false
-		flags |= mdByteFlags[c]
-		if atLineStart {
-			atLineStart = false
-			switch {
-			case c == '-' || c == '*':
-				flags |= mdFlagLineList | mdFlagLineRule
-			case c == '+':
-				flags |= mdFlagLineList
-			case c == '_':
-				flags |= mdFlagLineRule
-			case c >= '0' && c <= '9':
-				j := i + 1
-				for j < len(s) && s[j] >= '0' && s[j] <= '9' {
-					j++
-				}
-				if j < len(s) && s[j] == '.' {
-					flags |= mdFlagLineList
-				}
-			}
+		if atLineStart && s[i] < utf8.RuneSelf {
+			flags |= mdLineStartFlags(s, i)
 		}
-	}
-	if prevSpace {
-		needsTrim = true
 	}
 	return flags, ascii, needsCollapse, needsTrim
 }
@@ -1059,10 +1175,17 @@ func stripDelim1InPlace(b []byte, ch byte, noNewline bool) []byte {
 	return b[:w]
 }
 
-// stripDelim2InPlace strips `<ch><ch>([^<ch>]+)<ch><ch>` using SIMD IndexByte skipping.
-func stripDelim2InPlace(b []byte, ch byte) []byte {
+var (
+	mdFenceTicks  = []byte("```")
+	mdFenceTildes = []byte("~~~")
+)
+
+// stripDelim2InPlace strips `<ch><ch>([^<ch>]+)<ch><ch>` using SIMD IndexByte skipping,
+// and reports whether any unmatched ch byte remains in the output.
+func stripDelim2InPlace(b []byte, ch byte) ([]byte, bool) {
 	w := 0
 	n := len(b)
+	hasRemaining := false
 	for i := 0; i < n; {
 		off := bytes.IndexByte(b[i:], ch)
 		if off < 0 {
@@ -1093,9 +1216,10 @@ func stripDelim2InPlace(b []byte, ch byte) []byte {
 		}
 		b[w] = ch
 		w++
+		hasRemaining = true
 		i = pos + 1
 	}
-	return b[:w]
+	return b[:w], hasRemaining
 }
 
 // stripAutolinksInPlace strips `<([^>\n]+)>` using SIMD IndexByte skipping.
@@ -1293,12 +1417,29 @@ func stripLineBlocksInPlace(b []byte, flags uint16) []byte {
 func collapseWhitespaceInPlaceASCII(b []byte) string {
 	w := 0
 	inSpace := true
-	for i := 0; i < len(b); i++ {
+	n := len(b)
+	for i := 0; i < n; {
 		c := b[i]
+		if uint8(c-0x21) < 0x5e {
+			if w > 0 && inSpace {
+				b[w] = ' '
+				w++
+			}
+			inSpace = false
+			b[w] = c
+			w++
+			i++
+			for i < n && uint8(b[i]-0x21) < 0x5e {
+				b[w] = b[i]
+				w++
+				i++
+			}
+			continue
+		}
 		if c >= utf8.RuneSelf {
 			// Rare non-ASCII byte: preserve already-collapsed prefix b[:w] and collapse remainder.
 			var sb strings.Builder
-			sb.Grow(w + len(b) - i)
+			sb.Grow(w + n - i)
 			sb.Write(b[:w])
 			if w > 0 && inSpace {
 				// Restore a single space separator if the remaining suffix starts with non-space.
@@ -1317,6 +1458,7 @@ func collapseWhitespaceInPlaceASCII(b []byte) string {
 		}
 		if isASCIISpace(c) {
 			inSpace = true
+			i++
 			continue
 		}
 		if w > 0 && inSpace {
@@ -1326,6 +1468,7 @@ func collapseWhitespaceInPlaceASCII(b []byte) string {
 		inSpace = false
 		b[w] = c
 		w++
+		i++
 	}
 	return string(b[:w])
 }
@@ -1363,7 +1506,9 @@ func PlainMarkdown(text string) string {
 		b = stripCRLFInPlace(b)
 	}
 	if flags&(mdFlagTick|mdFlagTilde) != 0 {
-		b = stripFencesInPlace(b)
+		if (flags&mdFlagTick != 0 && bytes.Contains(b, mdFenceTicks)) || (flags&mdFlagTilde != 0 && bytes.Contains(b, mdFenceTildes)) {
+			b = stripFencesInPlace(b)
+		}
 	}
 	if flags&mdFlagBracket != 0 {
 		if flags&mdFlagBang != 0 {
@@ -1377,20 +1522,22 @@ func PlainMarkdown(text string) string {
 	if flags&mdFlagTick != 0 {
 		b = stripDelim1InPlace(b, '`', false)
 	}
-	if flags&mdFlagStar != 0 {
-		b = stripDelim2InPlace(b, '*')
+	hasStar := flags&mdFlagStar != 0
+	if hasStar {
+		b, hasStar = stripDelim2InPlace(b, '*')
 	}
-	if flags&mdFlagUnder != 0 {
-		b = stripDelim2InPlace(b, '_')
+	hasUnder := flags&mdFlagUnder != 0
+	if hasUnder {
+		b, hasUnder = stripDelim2InPlace(b, '_')
 	}
-	if flags&mdFlagStar != 0 {
+	if hasStar {
 		b = stripDelim1InPlace(b, '*', true)
 	}
-	if flags&mdFlagUnder != 0 {
+	if hasUnder {
 		b = stripDelim1InPlace(b, '_', true)
 	}
 	if flags&mdFlagTilde != 0 {
-		b = stripDelim2InPlace(b, '~')
+		b, _ = stripDelim2InPlace(b, '~')
 	}
 	if flags&(mdFlagLT|mdFlagGT) == (mdFlagLT | mdFlagGT) {
 		b = stripAutolinksInPlace(b)

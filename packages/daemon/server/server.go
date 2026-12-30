@@ -638,6 +638,7 @@ func Start(opts Options) (*Daemon, error) {
 	sched.SetLimits(func() protocol.SchedulesConfig { return cfgMgr.Config().Schedules })
 	d.boards = d.newBoardDispatcher()
 	d.bots = d.newBotsService()
+	d.workflows.SetProjectBot(d.bots.ProjectSession)
 	sched.SetRuntimeListener(func(snap protocol.ScheduleRuntimeSnapshot) {
 		d.broadcastSessionEvent(protocol.MsgScheduleRuntimeSnapshot, snap)
 		d.busyChanged()
@@ -1722,6 +1723,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			FileQuotes:               true,
 			TerminalQuotes:           true,
 			WorkspaceFolders:         true,
+			WorkflowBots:             true,
 			BoardPlanning:            true,
 			ImprovePrompts:           true,
 			StartRepository:          true,

@@ -146,6 +146,7 @@ type PromptEditorForm struct {
 
 // ArenaForm is what the arena launcher and its phone sheet share.
 type ArenaForm struct {
+	Unavailable         func() bool
 	Base, Prompt, Check *core.Signal[string]
 	Checks              func() bool
 	Slots               func() []ArenaSlotDraft

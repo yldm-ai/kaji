@@ -5,18 +5,19 @@ package eventhooks
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
 	jsonv2 "github.com/go-json-experiment/json"
 	lru "github.com/hashicorp/golang-lru/v2"
+	"github.com/tidwall/gjson"
 
 	"github.com/yldm-ai/kaji/packages/daemon/automation/schedule"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
@@ -136,7 +137,7 @@ func (r *Receiver) resume() error {
 		}
 		switch {
 		case len(line) == 0:
-		case json.Valid(line):
+		case gjson.ValidBytes(line):
 			if _, err := r.file.WriteString("\n"); err != nil {
 				return err
 			}
@@ -162,13 +163,144 @@ type eventHead struct {
 	Backlog      *protocol.HookBacklog `json:"backlog,omitempty"`
 }
 
-func parseLine(line []byte) (eventHead, bool) {
-	var l receivedLine
+var bodyKeyBytes = []byte(`"body"`)
+
+func parseEventHeadBytes(body []byte) (eventHead, bool) {
+	if len(body) == 0 || !gjson.ValidBytes(body) {
+		return eventHead{}, false
+	}
+	return parseEventHeadParsed(gjson.ParseBytes(body), body)
+}
+
+func parseEventHeadString(bodyStr string, body []byte) (eventHead, bool) {
+	if len(bodyStr) == 0 || !gjson.Valid(bodyStr) {
+		return eventHead{}, false
+	}
+	return parseEventHeadParsed(gjson.Parse(bodyStr), body)
+}
+
+func parseEventHeadParsed(root gjson.Result, body []byte) (eventHead, bool) {
+	if !root.IsObject() {
+		return eventHead{}, false
+	}
 	var ev eventHead
-	if jsonv2.Unmarshal(line, &l, eventJSONUnmarshalOpts) != nil || jsonv2.Unmarshal([]byte(l.Body), &ev, eventJSONUnmarshalOpts) != nil {
-		return ev, false
+	fallback := false
+	root.ForEach(func(k, v gjson.Result) bool {
+		switch k.Str {
+		case "id":
+			if v.Type == gjson.Null {
+				return true
+			}
+			if v.Type != gjson.String {
+				fallback = true
+				return false
+			}
+			ev.ID = v.Str
+		case "type":
+			if v.Type == gjson.Null {
+				return true
+			}
+			if v.Type != gjson.String {
+				fallback = true
+				return false
+			}
+			ev.Type = v.Str
+		case "time":
+			if v.Type == gjson.Null {
+				return true
+			}
+			if v.Type != gjson.String {
+				fallback = true
+				return false
+			}
+			ts, err := time.Parse(time.RFC3339Nano, v.Str)
+			if err != nil {
+				fallback = true
+				return false
+			}
+			ev.Time = ts
+		case "serverId":
+			if v.Type == gjson.Null {
+				return true
+			}
+			if v.Type != gjson.String {
+				fallback = true
+				return false
+			}
+			ev.ServerID = v.Str
+		case "stream":
+			if v.Type == gjson.Null {
+				return true
+			}
+			if v.Type != gjson.String {
+				fallback = true
+				return false
+			}
+			ev.Stream = v.Str
+		case "hostSequence":
+			if v.Type == gjson.Null {
+				return true
+			}
+			if v.Type != gjson.Number {
+				fallback = true
+				return false
+			}
+			ev.HostSequence = v.Int()
+		case "backlog":
+			if v.Type != gjson.Null {
+				fallback = true
+				return false
+			}
+		default:
+			if strings.EqualFold(k.Str, "id") ||
+				strings.EqualFold(k.Str, "type") ||
+				strings.EqualFold(k.Str, "time") ||
+				strings.EqualFold(k.Str, "serverId") ||
+				strings.EqualFold(k.Str, "stream") ||
+				strings.EqualFold(k.Str, "hostSequence") ||
+				strings.EqualFold(k.Str, "backlog") {
+				fallback = true
+				return false
+			}
+		}
+		return true
+	})
+	if fallback {
+		ev = eventHead{}
+		if jsonv2.Unmarshal(body, &ev, eventJSONUnmarshalOpts) != nil {
+			return eventHead{}, false
+		}
 	}
 	return ev, ev.ID != ""
+}
+
+func parseReceivedLine(line []byte) (body []byte, ev eventHead, ok bool) {
+	if len(line) == 0 || !gjson.ValidBytes(line) {
+		return nil, eventHead{}, false
+	}
+	// Fast path: extract "body" via gjson.GetBytes without copying the outer line into a string.
+	bodyRes := gjson.GetBytes(line, "body")
+	if bodyRes.Exists() && bodyRes.Type == gjson.String && bodyRes.Str != "" {
+		after := bodyRes.Index + len(bodyRes.Raw)
+		if after >= len(line) || !bytes.Contains(line[after:], bodyKeyBytes) {
+			body = []byte(bodyRes.Str)
+			ev, ok = parseEventHeadString(bodyRes.Str, body)
+			return body, ev, ok
+		}
+	}
+	// Fallback for uppercase/duplicate "body" keys or non-string values.
+	var l receivedLine
+	if jsonv2.Unmarshal(line, &l, eventJSONUnmarshalOpts) != nil || l.Body == "" {
+		return nil, eventHead{}, false
+	}
+	body = []byte(l.Body)
+	ev, ok = parseEventHeadString(l.Body, body)
+	return body, ev, ok
+}
+
+func parseLine(line []byte) (eventHead, bool) {
+	_, ev, ok := parseReceivedLine(line)
+	return ev, ok
 }
 
 // Close lets another receiver take the file.

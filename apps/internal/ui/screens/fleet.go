@@ -545,7 +545,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 																Children: []core.Node{
 																	core.EachFunc(func() []protocol.Workspace { return item().Lanes }, func(w protocol.Workspace) string { return w.ID }, EqualWorkspace,
 																		func(cx *core.Scope, wItem func() protocol.Workspace, _ func() int) core.Node {
-																			return arenaLaneCard(cx, app, wItem, isCompact.Get)
+																			return ArenaLaneCard(cx, app, wItem, isCompact.Get, func() { app.AdoptArenaWinner(wItem().ID, true) })
 																		}),
 																},
 															},
@@ -575,8 +575,8 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// arenaLaneCard is one lane of an arena; its title, diff and branch follow the workspace as its session works.
-func arenaLaneCard(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, compact func() bool) core.Node {
+// ArenaLaneCard is one lane of an arena; its title, diff and branch follow the workspace as its session works.
+func ArenaLaneCard(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, compact func() bool, adopt func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	w := item()
 	diffSummary := func() string {
@@ -625,7 +625,7 @@ func arenaLaneCard(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 						Icon:     lucide.Check,
 						Variant:  ui.ButtonPrimary,
 						Size:     ui.SizeSmall,
-						OnPress:  func() { app.AdoptArenaWinner(w.ID, true) },
+						OnPress:  adopt,
 					},
 				},
 			},

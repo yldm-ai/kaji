@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -105,7 +106,7 @@ func (r *toolRegistry) attach(pluginID string, session toolSession, tools []Tool
 	for _, def := range tools {
 		schema := map[string]any{}
 		if len(def.InputSchema) > 0 {
-			if err := json.Unmarshal(def.InputSchema, &schema); err != nil {
+			if err := jsonv2.Unmarshal(def.InputSchema, &schema, pluginJSONUnmarshalOpts); err != nil {
 				return protocol.McpServerConfig{}, errors.New("tool " + def.Name + " has an invalid input schema")
 			}
 		}
@@ -161,7 +162,7 @@ func toolResult(out json.RawMessage) *sdkmcp.CallToolResult {
 		StructuredContent any     `json:"structuredContent"`
 		IsError           bool    `json:"isError"`
 	}
-	if err := json.Unmarshal(out, &res); err == nil && res.Text != nil {
+	if err := jsonv2.Unmarshal(out, &res, pluginJSONUnmarshalOpts); err == nil && res.Text != nil {
 		return &sdkmcp.CallToolResult{
 			Content:           []sdkmcp.Content{&sdkmcp.TextContent{Text: *res.Text}},
 			StructuredContent: res.StructuredContent,
@@ -170,7 +171,7 @@ func toolResult(out json.RawMessage) *sdkmcp.CallToolResult {
 	}
 	text := strings.TrimSpace(string(out))
 	var s string
-	if json.Unmarshal(out, &s) == nil {
+	if jsonv2.Unmarshal(out, &s, pluginJSONUnmarshalOpts) == nil {
 		text = s
 	}
 	return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: text}}}

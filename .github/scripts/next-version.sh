@@ -15,10 +15,14 @@ project=apps/ade
 # The desktop app was in apps/kaji before.
 git cat-file -e "$sha:$project/nsgo.yaml" 2>/dev/null || project=apps/kaji
 prefix=v
-if [[ ${2:-} == studio ]]; then
-  project=apps/studio
-  prefix=studio-v
-fi
+case ${2:-} in
+  ''|ade) ;;
+  studio|coordinator|flow|arena|automation|canvas|chat|inbox|ops|pilot|review)
+    project="apps/$2"
+    prefix="$2-v"
+    ;;
+  *) echo "Unknown desktop client: $2" >&2; exit 1 ;;
+esac
 number='(0|[1-9][0-9]*)'
 pattern="$number\.$number\.$number\.$number"
 raised=$(git show "$sha:$project/nsgo.yaml" | sed -nE 's/^version: *//p')

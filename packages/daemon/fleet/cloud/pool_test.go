@@ -334,3 +334,35 @@ func TestPoolTakesAnotherTypeWhenOneIsRefused(t *testing.T) {
 		}
 	})
 }
+
+// TestSmallTypesComeLast: while the default type is refused, one with four cores goes before a dearer one with two.
+func TestSmallTypesComeLast(t *testing.T) {
+	threeClouds(t, []string{"gcp"}, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() {
+			w.pool.Types = map[string]float64{"e2-standard-4": .3, "n2-standard-4": .26, "n2-standard-2": .28}
+			w.refusedTypes = []string{"e2-standard-4", "n2-standard-4"}
+		})
+		for range 3 {
+			if coming, why := m.Grow(Want{Key: "a", Repo: testRepo}); !coming {
+				t.Fatal(why)
+			}
+			pass(2 * time.Minute)
+		}
+		if got := strings.Join(w.types, " "); got != "e2-standard-4 n2-standard-4 n2-standard-2" {
+			t.Fatalf("asked for %s", got)
+		}
+	})
+}
+
+// TestSmallNodesTakeOnePieceOfWork: a node with two cores runs one session, so two pieces of work get two of them, and one with four cores is enough for both.
+func TestSmallNodesTakeOnePieceOfWork(t *testing.T) {
+	for machineType, want := range map[string]int{"e2-standard-2": 2, "e2-standard-4": 1} {
+		threeClouds(t, []string{"gcp"}, func(t *testing.T, w *world, m *Manager) {
+			w.set(func() { w.pool.SessionsPerNode, w.pool.Types = new(2), map[string]float64{machineType: .3} })
+			growFor(t, m, "a", "b")
+			if got := len(nodesOf(t, m)); got != want {
+				t.Errorf("%s: %d nodes, want %d", machineType, got, want)
+			}
+		})
+	}
+}

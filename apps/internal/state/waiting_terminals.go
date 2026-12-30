@@ -114,11 +114,42 @@ func (h *HomeState) WaitingTerminals() []WaitingTerminal {
 		return nil
 	}
 	workspaces := h.app.Workspaces.Get()
-	var out []WaitingTerminal
-	for _, t := range list {
-		i := slices.IndexFunc(workspaces, func(w protocol.Workspace) bool { return w.ID == t.WorkspaceID })
-		if i >= 0 && !workspaces[i].Archived {
-			out = append(out, WaitingTerminal{Terminal: t, Workspace: workspaces[i]})
+	if len(workspaces) == 0 {
+		return nil
+	}
+	out := make([]WaitingTerminal, 0, len(list))
+	if len(list) == 1 || len(workspaces) <= 16 {
+		for ti := range list {
+			t := &list[ti]
+			for wi := range workspaces {
+				if workspaces[wi].ID == t.WorkspaceID {
+					if !workspaces[wi].Archived {
+						out = append(out, WaitingTerminal{Terminal: *t, Workspace: workspaces[wi]})
+					}
+					break
+				}
+			}
+		}
+		return out
+	}
+	// Index only the referenced workspace IDs so we scan workspaces once with a small map.
+	need := make(map[string]int, len(list))
+	for i := range list {
+		need[list[i].WorkspaceID] = -1
+	}
+	remaining := len(need)
+	for i := range workspaces {
+		if idx, want := need[workspaces[i].ID]; want && idx < 0 {
+			need[workspaces[i].ID] = i
+			remaining--
+			if remaining == 0 {
+				break
+			}
+		}
+	}
+	for i := range list {
+		if wi, ok := need[list[i].WorkspaceID]; ok && wi >= 0 && !workspaces[wi].Archived {
+			out = append(out, WaitingTerminal{Terminal: list[i], Workspace: workspaces[wi]})
 		}
 	}
 	return out

@@ -258,16 +258,11 @@ func (f *Follower) readOn() (out []followedLine, err error) {
 		if err != nil {
 			return nil, err
 		}
-		var l receivedLine
-		var head eventHead
-		if jsonv2.Unmarshal(line, &l, eventJSONUnmarshalOpts) == nil {
-			body := []byte(l.Body)
-			if jsonv2.Unmarshal(body, &head, eventJSONUnmarshalOpts) == nil && head.ID != "" {
-				if out == nil {
-					out = make([]followedLine, 0, 16)
-				}
-				out = append(out, followedLine{head: head, body: body, offset: f.offset})
+		if body, head, ok := parseReceivedLine(line); ok {
+			if out == nil {
+				out = make([]followedLine, 0, 16)
 			}
+			out = append(out, followedLine{head: head, body: body, offset: f.offset})
 		}
 		f.offset += int64(len(line))
 	}

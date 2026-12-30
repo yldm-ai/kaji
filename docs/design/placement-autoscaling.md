@@ -19,11 +19,17 @@ This path must not call an agent session, start a provider turn, wait for a prom
 
 Queued demand invokes the cloud pool using configured preference, defaulting to GCP, then Azure, then AWS. Growth is serialized and budget checked. Provider offers return alternate zones; a capacity failure cleans up the failed attempt and retries the next zone. A node is not considered capacity until it is ready, joined, and visible to placement.
 
-## Optional task classification
+## Optional task classification with TypeSafe Jev
 
-Rules are the authoritative fallback. They inspect explicit request fields such as provider, required tools, kubeconfig, OS/architecture selectors, repository, and declared resource class. An optional classifier may run asynchronously only for ambiguous requests and may return a bounded, versioned classification cached by a normalized request key.
+Rules are the authoritative fallback. They inspect explicit request fields such as provider, required tools, kubeconfig, OS/architecture selectors, repository, and declared resource class. An optional TypeSafe Jev classifier may run asynchronously only for ambiguous requests and may return one of `light`, `standard`, or `heavy` plus a confidence in a strict typed response. The daemon contract is `placement.JevDecision`; unknown tiers, confidence below 0.75, invalid confidence, and responses over 2 seconds are rejected.
+
+The EveryAPI adapter uses the native `/v1/systemone` endpoint with model `jev-latest`. It sends one typed `choice` question with only `light`, `standard`, and `heavy` criteria, then validates `answers.tier.choice` and `answers.tier.confidence`. The question must not expose budget, cap, provider, or host-selection fields.
+
+The latency policy is: target a cached or local answer in 70 ms, use `jev-latest` with a hard 2-second deadline, and immediately use rules on timeout. A low-confidence or malformed response also falls back to rules. The fallback is not a degraded safety mode: CPU, memory, disk, session caps, reservations, cordons, capabilities, cloud budgets, and GCP → Azure → AWS order remain deterministic daemon decisions in every case.
 
 The classifier is advisory. On a cache miss, timeout, invalid response, quota failure, or conflicting result, placement proceeds immediately with rules. The result cannot bypass host capabilities, capacity caps, cordons, migration safety, budgets, or GCP → Azure → AWS provider order. A classifier outage therefore reduces optimization, never availability or safety.
+
+The implementation boundary is `placement.JevClient`. It calls EveryAPI with `jev-latest` and reads only the local EveryAPI relay credential through the CLI credential path; no OpenRouter key is required. It returns only a typed tier/confidence result. Missing credentials, HTTP errors, malformed output, low confidence, and the 2-second deadline return the caller's rule fallback. The credential is never included in errors, results, logs, or telemetry. Acceptance retains a preview comparison as a regression guard: preview's measured 0.64–0.79 confidence is evaluated against the same confidence gate, while the 10-sample latest benchmark is 0.94–0.97 confidence with a 0.97-second average.
 
 ## Explainability and telemetry
 

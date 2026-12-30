@@ -24,28 +24,28 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	// --- Session Search & Queue ---
 	case protocol.MsgSessionSearchReq:
 		var req protocol.SearchSessionsRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		res, err := d.sessions.SearchTimeline(req)
 		d.sendSessionReply(client, protocol.MsgSessionSearchResp, sm.RequestID, res, err)
 		return true
 
 	case protocol.MsgSessionFindByFileReq:
 		var req protocol.FindSessionsRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		res, err := d.sessions.FindSessions(req)
 		d.sendSessionReply(client, protocol.MsgSessionFindByFileResp, sm.RequestID, res, err)
 		return true
 
 	case protocol.MsgSessionFilesReq:
 		var req protocol.SessionFilesRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		res, err := d.sessions.SessionFiles(req.SessionID)
 		d.sendSessionReply(client, protocol.MsgSessionFilesResp, sm.RequestID, res, err)
 		return true
 
 	case protocol.MsgSessionQueueRemoveReq:
 		var req protocol.QueueRemoveRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		before, _ := d.sessions.Get(req.SessionID)
 		ag, err := d.sessions.RemoveQueuedMessage(req.SessionID, req.MessageID)
 		if ship := ag.Labels[protocol.LabelShip]; err == nil && ship != "" && slices.ContainsFunc(before.QueuedMessages, func(q protocol.QueuedMessage) bool { return q.ID == req.MessageID && q.ClientMessageID == ship }) {
@@ -57,21 +57,21 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgSessionQueueReorderReq:
 		var req protocol.QueueReorderRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		ag, err := d.sessions.ReorderQueue(req)
 		d.sendSessionReply(client, protocol.MsgSessionQueueReorderResp, sm.RequestID, ag, err)
 		return true
 
 	case protocol.MsgSessionQueueSendNowReq:
 		var req protocol.QueueSendNowRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		ag, err := d.sessions.PromoteQueuedMessageNow(req.SessionID, req.MessageID)
 		d.sendSessionReply(client, protocol.MsgSessionQueueSendNowResp, sm.RequestID, ag, err)
 		return true
 
 	case protocol.MsgSessionQuestionAnswerReq:
 		var req protocol.QuestionAnswerRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		req, err := d.saveQuestionAttachments(req)
 		if err == nil {
 			err = d.sessions.ResolveQuestion(req)
@@ -87,7 +87,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgProfileSaveReq:
 		var req protocol.SessionProfile
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgProfileSaveResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -99,7 +99,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		var req struct {
 			ID string `json:"id"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.profiles.DeleteProfile(req.ID)
 		d.sendSessionReply(client, protocol.MsgProfileDeleteResp, sm.RequestID, rawJSONDeletedTrue, err)
 		return true
@@ -108,7 +108,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		var req struct {
 			Cwd string `json:"cwd"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		list := d.profiles.DiscoverSkills(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgSkillListResp, sm.RequestID, list, nil)
 		return true
@@ -116,7 +116,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	// --- Provider Install & Update Checks ---
 	case protocol.MsgProviderCheckUpdatesReq:
 		var req protocol.ProviderTargetRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		snaps := d.providers().CheckUpdates(ctx, req.Force)
 		d.sendSessionReply(client, protocol.MsgProviderCheckUpdatesResp, sm.RequestID, snaps, nil)
 		return true
@@ -125,7 +125,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		var req struct {
 			Provider string `json:"provider"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		out, err := d.providers().InstallProvider(ctx, req.Provider)
 		d.sendSessionReply(client, protocol.MsgProviderInstallResp, sm.RequestID, map[string]any{
 			"provider": req.Provider,
@@ -139,7 +139,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			Cwd   string `json:"cwd"`
 			State string `json:"state"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		prs, err := d.git.ListPRs(ctx, req.Cwd, req.State, 0)
 		d.sendSessionReply(client, protocol.MsgForgePRListResp, sm.RequestID, prs, err)
 		return true
@@ -149,7 +149,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			Cwd    string `json:"cwd"`
 			Number int    `json:"number"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		pr, err := d.git.ChangeRequestChecks(ctx, req.Cwd, req.Number)
 		d.sendSessionReply(client, protocol.MsgForgePRChecksResp, sm.RequestID, pr, err)
 		return true
@@ -159,7 +159,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			Query string `json:"query"`
 			Limit int    `json:"limit"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		repos, err := d.git.SearchGitHubRepos(ctx, req.Query, req.Limit)
 		d.sendSessionReply(client, protocol.MsgForgeRepoSearchResp, sm.RequestID, repos, err)
 		return true
@@ -170,7 +170,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			TargetDir string `json:"targetDir"`
 			Protocol  string `json:"protocol"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		dir, err := d.git.CloneRepo(ctx, req.Repo, expandHome(strings.TrimSpace(req.TargetDir)), req.Protocol)
 		var proj *protocol.Project
 		if err == nil {
@@ -190,14 +190,14 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		var req struct {
 			Cwd string `json:"cwd"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		list, err := d.git.ListWorktrees(ctx, req.Cwd)
 		d.sendSessionReply(client, protocol.MsgWorktreeListResp, sm.RequestID, list, err)
 		return true
 
 	case protocol.MsgWorktreeCreateReq:
 		var req protocol.WorktreeCreateRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		var res protocol.WorktreeCreateResult
 		err := requireDirectory(req.RepoRoot)
 		if err == nil {
@@ -237,7 +237,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			WorktreeDir string `json:"worktreeDir"`
 			Force       bool   `json:"force"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.removeWorktreeWithPlugins(ctx, req.RepoRoot, req.WorktreeDir, req.Force)
 		d.sendSessionReply(client, protocol.MsgWorktreeRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
 		return true
@@ -247,14 +247,14 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		var req struct {
 			Refresh bool `json:"refresh"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		snaps := d.usage.Snapshot(ctx, req.Refresh)
 		d.sendSessionReply(client, protocol.MsgUsageSnapshotResp, sm.RequestID, snaps, nil)
 		return true
 
 	case protocol.MsgUsageHistoryReq:
 		var req protocol.UsageHistoryRequest
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			err = req.Validate()
 		}
@@ -270,7 +270,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		var req struct {
 			PluginID string `json:"pluginId"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		vals, err := d.plugins.GetSettings(req.PluginID)
 		d.sendSessionReply(client, protocol.MsgPluginSettingsGetResp, sm.RequestID, vals, err)
 		return true
@@ -280,7 +280,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			PluginID string         `json:"pluginId"`
 			Values   map[string]any `json:"values"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.plugins.SaveSettings(req.PluginID, req.Values)
 		if err == nil {
 			d.plugins.SettingsChanged(req.PluginID)
@@ -299,7 +299,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			Method   string         `json:"method"`
 			Params   map[string]any `json:"params"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		res, err := d.plugins.InvokeContext(ctx, req.PluginID, req.Method, req.Params)
 		d.sendSessionReply(client, protocol.MsgPluginInvokeResp, sm.RequestID, res, err)
 		return true
@@ -312,7 +312,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgWorkflowSaveReq:
 		var req protocol.WorkflowSpec
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgWorkflowSaveResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -324,7 +324,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		var req struct {
 			ID string `json:"id"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.workflows.Delete(req.ID)
 		d.sendSessionReply(client, protocol.MsgWorkflowDeleteResp, sm.RequestID, rawJSONDeletedTrue, err)
 		return true
@@ -335,7 +335,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			Cwd        string            `json:"cwd"`
 			Variables  map[string]string `json:"variables"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		if d.restartHeld() {
 			// A run started now would be cut short by the restart the hold prepares.
 			d.sendSessionReply(client, protocol.MsgWorkflowRunResp, sm.RequestID, protocol.WorkflowRun{}, errRestartHold)
@@ -350,7 +350,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			WorkflowID string `json:"workflowId"`
 			Limit      int    `json:"limit"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		runs, err := d.workflows.ListRuns(req.WorkflowID, req.Limit)
 		d.sendSessionReply(client, protocol.MsgWorkflowRunsResp, sm.RequestID, runs, err)
 		return true
@@ -359,21 +359,21 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		var req struct {
 			RunID string `json:"runId"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.workflows.Cancel(req.RunID)
 		d.sendSessionReply(client, protocol.MsgWorkflowCancelResp, sm.RequestID, rawJSONCanceledTrue, err)
 		return true
 
 	case protocol.MsgWorkflowGateResolveReq:
 		var req protocol.WorkflowGateResolveRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.workflows.ResolveGateWithNote(req.RunID, req.Choice, req.Note, req.Actor)
 		d.sendSessionReply(client, protocol.MsgWorkflowGateResolveResp, sm.RequestID, rawJSONResolvedTrue, err)
 		return true
 
 	case protocol.MsgAutomationSeenReq:
 		var req protocol.AutomationSeenRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		d.sendSessionReply(client, protocol.MsgAutomationSeenResp, sm.RequestID, map[string]bool{"seen": true}, d.markAutomationSeen(req))
 		return true
 
@@ -392,7 +392,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			Provider  string `json:"provider"`
 			LocalAddr string `json:"localAddr"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		if req.LocalAddr == "" {
 			req.LocalAddr = "http://" + d.listenAddr
 		}
@@ -404,7 +404,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		var req struct {
 			Provider string `json:"provider"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.tunnels.Stop(req.Provider)
 		d.sendSessionReply(client, protocol.MsgTunnelStopResp, sm.RequestID, rawJSONStoppedTrue, err)
 		return true
@@ -417,7 +417,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgHubAddHostReq:
 		var req protocol.ConnectedHost
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgHubAddHostResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -432,7 +432,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		var req struct {
 			ID string `json:"id"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		var err error
 		if d.cloud.OwnsHost(req.ID) {
 			err = errors.New("this host is a cloud node, whose machine costs money until it is destroyed; run `kaji cloud destroy` instead")
@@ -454,7 +454,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgDirSyncReq:
 		var req protocol.DirectorySyncRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgDirSyncResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -464,7 +464,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgDirSyncManifestReq:
 		var req protocol.DirSyncManifestRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgDirSyncManifestResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -474,7 +474,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgDirSyncReadReq:
 		var req protocol.DirSyncReadRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgDirSyncReadResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -484,7 +484,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgDirSyncApplyReq:
 		var req protocol.DirSyncApplyRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgDirSyncApplyResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -495,7 +495,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	// --- Push Notifications ---
 	case protocol.MsgPushRegisterReq:
 		var req protocol.PushDevice
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		dev, err := d.hub.RegisterPushDevice(req)
 		d.sendSessionReply(client, protocol.MsgPushRegisterResp, sm.RequestID, dev, err)
 		return true
@@ -504,7 +504,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		var req struct {
 			Token string `json:"token"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.hub.UnregisterPushDevice(req.Token)
 		d.sendSessionReply(client, protocol.MsgPushUnregisterResp, sm.RequestID, rawJSONRemovedTrue, err)
 		return true
@@ -519,7 +519,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			Title string `json:"title"`
 			Body  string `json:"body"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		if req.Title == "" {
 			req.Title = "Kaji Notification Test"
 		}
@@ -537,7 +537,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgSpeechKeySetReq:
 		var req protocol.SpeechKeySetRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.setSpeechKey(req.Key)
 		d.sendSessionReply(client, protocol.MsgSpeechKeySetResp, sm.RequestID, d.speech.Status(), err)
 		return true
@@ -552,14 +552,14 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgSpeechTranscribeReq:
 		var req protocol.SpeechTranscribeRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		res, err := d.speech.Transcribe(ctx, req)
 		d.sendSessionReply(client, protocol.MsgSpeechTranscribeResp, sm.RequestID, res, err)
 		return true
 
 	case protocol.MsgSpeechSynthesizeReq:
 		var req protocol.SpeechSynthesizeRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		res, err := d.speech.Synthesize(ctx, req)
 		d.sendSessionReply(client, protocol.MsgSpeechSynthesizeResp, sm.RequestID, res, err)
 		return true
@@ -572,7 +572,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	// --- Browser Automation Result from UI WebView ---
 	case protocol.MsgBrowserResultReq:
 		var res protocol.BrowserCommandResult
-		_ = json.Unmarshal(sm.Data, &res)
+		_ = unmarshalWireJSON(sm.Data, &res)
 		d.resolveBrowserCommand(res)
 		d.sendSessionReply(client, protocol.MsgBrowserResultResp, sm.RequestID, rawJSONOKTrue, nil)
 		return true
@@ -580,7 +580,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	// --- Plugin Executable Slash Command ---
 	case protocol.MsgPluginExecCommandReq:
 		var req protocol.PluginExecCommandRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgPluginExecCommandResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -591,7 +591,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	// --- Mid-Turn Session Steer ---
 	case protocol.MsgSessionSteerReq:
 		var req protocol.SteerSessionRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSessionSteerResp, sm.RequestID, nil, err)
 			return true
 		}
