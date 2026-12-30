@@ -5,8 +5,8 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui/chat"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // sessionRefSuggestions is how many sessions the composer's @ suggestions show.

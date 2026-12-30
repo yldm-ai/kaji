@@ -7,9 +7,9 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // editorQuote floats a Quote button over what is selected in the code editor, as quoteSelectionButton does over rendered text.

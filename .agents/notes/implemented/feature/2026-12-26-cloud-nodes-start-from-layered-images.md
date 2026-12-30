@@ -9,7 +9,7 @@ A cloud node on plain Ubuntu has no agent CLI, no EveryAPI and no compiler, so p
 ## Decision
 
 - **One base and thin layers.** `base` holds EveryAPI, Claude Code, Codex, Antigravity, [Pi](2026-12-28-cloud-nodes-come-with-pi.md), gh, git, jq, ripgrep and a C toolchain. `go`, `node`, `rust` and `python` each add one language to it.
-- **One script installs everything.** `packages/daemon/cloud/images/provision.sh` makes the images, and the daemon carries the same file to run it on a node that has no image. The tools are therefore the same either way, and an image is only a faster start.
+- **One script installs everything.** `packages/daemon/fleet/cloud/images/provision.sh` makes the images, and the daemon carries the same file to run it on a node that has no image. The tools are therefore the same either way, and an image is only a faster start.
 - **Versions are the current upstream ones, fixed for one build.** `build.sh` reads them first, the installation uses exactly these, checks each download against the publisher's checksum and compares what each tool reports. A hash of versions, scripts and parent image is stored on the image as its fingerprint. A build whose fingerprint exists is skipped, so the daily workflow `cloud-images.yml` makes an image only after an update of a tool, of Ubuntu or of the scripts.
 - **The image is chosen in this order:** `--image`, `cloud.image` in the project's `kaji.yaml`, `cloud.<provider>.image` in the daemon's configuration, the language of the project by the files in its root folder, `base`. The quote says why. Detection counts only at the providers of the pool: at AWS and Google Cloud, where Kaji has images, and at Azure, where the node installs the tools; elsewhere a node stays plain Ubuntu unless a layer is named.
 - **No image ID is in the source.** The default is a name, `kaji-<layer>-<arch>`: a family at Google Cloud, the newest image with the tag `kaji-image` in the node's region at AWS. `cloud.<provider>.images` replaces it, for one region with a key such as `go@ap-northeast-1`.
@@ -43,7 +43,7 @@ A cloud node on plain Ubuntu has no agent CLI, no EveryAPI and no compiler, so p
 ## Verification
 
 - `image_test.go` covers the order of choice, regions, missing images and the images at AWS, the installation on a node, the token's way there and its revocation; `everyapi_test.go` covers the commands.
-- `packages/daemon/cloud/images/build_test.sh` runs `build.sh` against a cloud that exists only in the test.
+- `packages/daemon/fleet/cloud/images/build_test.sh` runs `build.sh` against a cloud that exists only in the test.
 - In fresh Ubuntu 24.04 containers, `provision.sh` installed every layer for amd64, and base, Go, Node, Rust and Python for arm64. A new account on the sealed base and Go layers built the CLI with `GOFLAGS=-p=2`, and the daemon of that build reported `everyapi-claude`, `everyapi-codex` and `everyapi-antigravity` as ready, which means installed and not signed in. The installation without an image, as a user with sudo, was run for Rust.
 - `packer validate` accepts the template for both clouds.
 - `cfn-lint` accepts `aws-role.yaml`. Its permissions follow the calls in the source of the Packer plugin and have not been used at AWS.

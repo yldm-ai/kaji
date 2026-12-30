@@ -3,9 +3,9 @@ package sidebar
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // TopicActions are what the header of a topic offers: another name, or no topic for its workspaces.

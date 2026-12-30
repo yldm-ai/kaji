@@ -16,8 +16,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/eventhooks"
-	"github.com/yldm-ai/kaji/packages/daemon/repowatch"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/eventhooks"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/repowatch"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -402,7 +402,7 @@ func (c *controlCenter) stoppedLocked(h *controlHost, now time.Time) {
 // escalateLocked sends session.stuck, once per request, for the sessions of h that have waited for an answer too long. A host that is away is left out: whether its sessions still wait is not known until it is back.
 func (c *controlCenter) escalateLocked(h *controlHost, cfg protocol.ControlCenterConfig, now time.Time) {
 	for id, since := range h.escalated {
-		if at := h.waitingSince(h.sessions[id]); at == nil || !at.Equal(since) {
+		if at, ok := h.waitingSince(h.sessions[id]); !ok || !at.Equal(since) {
 			delete(h.escalated, id)
 			c.stateRev++
 		}
@@ -418,15 +418,15 @@ func (c *controlCenter) escalateLocked(h *controlHost, cfg protocol.ControlCente
 	}
 	var ready []candidate
 	for _, s := range h.sessions {
-		since := h.waitingSince(s)
-		if since == nil {
+		since, ok := h.waitingSince(s)
+		if !ok {
 			continue
 		}
 		if _, sent := h.escalated[s.ID]; sent {
 			continue
 		}
-		if stuck := protocol.NoAnswer(*since, now, after); stuck != nil {
-			ready = append(ready, candidate{s: s, since: *since, stuck: stuck})
+		if stuck := protocol.NoAnswer(since, now, after); stuck != nil {
+			ready = append(ready, candidate{s: s, since: since, stuck: stuck})
 		}
 	}
 	if len(ready) == 0 {
@@ -666,7 +666,7 @@ func (c *controlCenter) digestKeyLocked(digest protocol.ControlDigest) string {
 			d.Load = &protocol.HookHost{Level: protocol.PressureSevere}
 		}
 	}
-	key, _ := json.Marshal(digest)
+	key, _ := marshalWireJSON(&digest)
 	return string(key)
 }
 
@@ -1195,7 +1195,7 @@ func (c *controlCenter) cutLocked(h *controlHost, s, last protocol.ControlSessio
 // linkEvent takes one event a connected host sent over its link.
 func (c *controlCenter) linkEvent(hostID string, data json.RawMessage) {
 	var ce protocol.ControlEvent
-	if json.Unmarshal(data, &ce) != nil {
+	if unmarshalWireJSON(data, &ce) != nil {
 		return
 	}
 	defer c.takeMerges()
@@ -1531,7 +1531,7 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 	switch sm.Type {
 	case protocol.MsgControlWatchReq:
 		var req protocol.ControlWatchRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgControlWatchResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -1551,7 +1551,7 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgControlSessionsReq:
 		var req protocol.ControlSessionsRequest
 		var res protocol.ControlSessionsResponse
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			res, err = d.controlSessions(ctx, client, sm, req)
 		}
@@ -1559,7 +1559,7 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgControlTaskRegisterReq:
 		var req protocol.ControlTaskRegisterRequest
 		var res protocol.ControlTaskRegisterResponse
-		err := cmp.Or(center(), json.Unmarshal(sm.Data, &req))
+		err := cmp.Or(center(), unmarshalWireJSON(sm.Data, &req))
 		if err == nil {
 			res, err = d.control.register(ctx, client, req)
 		}
@@ -1567,7 +1567,7 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgControlDigestReq:
 		var req protocol.ControlDigestRequest
 		var res protocol.ControlDigest
-		err := cmp.Or(center(), json.Unmarshal(sm.Data, &req))
+		err := cmp.Or(center(), unmarshalWireJSON(sm.Data, &req))
 		switch {
 		case err != nil:
 		case !req.Send:
@@ -1583,7 +1583,7 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgControlEventsReq:
 		var req protocol.ControlEventsRequest
 		var res protocol.ControlEventsResponse
-		err := cmp.Or(center(), json.Unmarshal(sm.Data, &req))
+		err := cmp.Or(center(), unmarshalWireJSON(sm.Data, &req))
 		if err == nil {
 			res, err = d.control.events(ctx, req)
 		}
@@ -1591,7 +1591,7 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgControlTestReq:
 		var req protocol.ControlTestRequest
 		var res protocol.ControlTestResponse
-		err := cmp.Or(center(), json.Unmarshal(sm.Data, &req))
+		err := cmp.Or(center(), unmarshalWireJSON(sm.Data, &req))
 		if err == nil {
 			res, err = d.control.test(ctx, req.Type)
 		}
@@ -1611,7 +1611,7 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgControlLinkCreateReq:
 		var req protocol.CreateControlLinkRequest
 		var res protocol.CreateControlLinkResponse
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			client.mu.Lock()
 			issuer := client.principalID

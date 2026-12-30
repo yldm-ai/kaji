@@ -2,9 +2,9 @@ package workspace
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/shortcuts"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // runningPlaceholder says what the keys do with a message while a session of providerID runs its turn: Return queues it, unless the "Press Enter to send" setting makes it start a line, and another key steers the turn where the provider can take a message into it.

@@ -21,7 +21,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/session"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )

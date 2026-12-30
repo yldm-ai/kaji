@@ -30,6 +30,6 @@ The daemon started a process for each video session, since the encoders and FFmp
 
 ## Verification
 
-- `packages/daemon/remotevideo` tests both ends with a real second process: sharing it, a failure, a crash, a hanging session, a client that reads nothing, the end of an idle process, and the end of a process whose daemon is gone while a session is idle, blocked or hanging.
+- `packages/daemon/screen/remotevideo` tests both ends with a real second process: sharing it, a failure, a crash, a hanging session, a client that reads nothing, the end of an idle process, and the end of a process whose daemon is gone while a session is idle, blocked or hanging.
 - `TestRemoteDesktopSharedProcess` has two apps watch one computer with a real encoder. New pictures keep reaching each of them after the second one joins, after the first one picks another display, after the second one leaves and after it comes back, all from one process. Then the video process is killed: a new one starts, and both views come back by themselves. On an Apple M1 Max two viewers of an 800 by 500 test picture took 162 to 178 MB and 12 to 14 % of a core in one process, and 331 MB and 14 to 16 % in a process each.
 - Not tried on a Mac whose real screen two devices watch, which is the case this is for.

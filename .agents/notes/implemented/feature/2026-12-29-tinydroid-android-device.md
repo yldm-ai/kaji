@@ -21,7 +21,7 @@ Kaji integrates Tinydroid as a single Android device option (`tinydroid:default`
 
 - **Driving Kaji's remote view over Tinydroid's `--serve` WebSocket**: Strongest argument — `--serve` already streams Tinydroid's screen and accepts pointer/keyboard events directly over HTTP/WS without invoking `adb`. Rejected because `--serve` is Tinydroid's single-slot human browser UI; automating it from Kaji would hijack the user's browser session and circumvent Tinydroid's debuggable-only automation policy. Using `adb` reuses Kaji's existing Android display pipeline and preserves the anti-farm boundary.
 - **Hiding Tinydroid on macOS**: Strongest argument — keeping macOS menus free of non-actionable rows reduces visual clutter. Rejected because users evaluating or switching between macOS and Linux hosts need to see clearly in the UI and settings why Tinydroid is unavailable on macOS rather than assuming it is missing or misconfigured.
-- **Skipping local APK/package debuggable checks**: Strongest argument — letting `adb install` and `adb logcat` pass through avoids writing a binary AXML parser in `packages/daemon/devices`. Rejected because a release APK would either fail late with an opaque daemon/ADB error or install silently when Kaji's contract is explicitly debuggable apps only; pure-Go AXML inspection plus `run-as` verification makes the boundary explicit, fast, and testable without external tools.
+- **Skipping local APK/package debuggable checks**: Strongest argument — letting `adb install` and `adb logcat` pass through avoids writing a binary AXML parser in `packages/daemon/screen/devices`. Rejected because a release APK would either fail late with an opaque daemon/ADB error or install silently when Kaji's contract is explicitly debuggable apps only; pure-Go AXML inspection plus `run-as` verification makes the boundary explicit, fast, and testable without external tools.
 - **Running multiple Tinydroid instances in separate mount namespaces or on alternate ADB ports**: Strongest argument — power users could run parallel Android environments on one Linux server. Rejected because Tinydroid's `/dev/full` `devtmpfs` lock and single-device-per-computer model are deliberate anti-farm protections that Kaji must respect without bypass.
 
 ## Consequences
@@ -33,8 +33,8 @@ Kaji integrates Tinydroid as a single Android device option (`tinydroid:default`
 ## Verification
 
 - `packages/protocol` and `packages/client`: wire encoding/decoding for unsupported simulator states, `WebURL`/`ADBAddr`, `RemoteDisplay.ADB`, `ServerFeatures.RemoteDeviceADB`, and `InstallRemoteDeviceAPK` / `RemoteDeviceLogcat`.
-- `packages/daemon/devices`: unit tests for AXML `android:debuggable` parsing (`apk_test.go`), Tinydroid host/platform/mountinfo checks, start/stop/foreign/exit-code-3 handling (`tinydroid_test.go`), and Android Tinydroid detection, rotation, install gating, and `run-as`-verified logcat (`android_test.go`).
-- `packages/daemon/remotedesktop`: service tests for `InstallDeviceAPK` (path and inline bytes) and `DeviceLogcat` (`devices_test.go`).
+- `packages/daemon/screen/devices`: unit tests for AXML `android:debuggable` parsing (`apk_test.go`), Tinydroid host/platform/mountinfo checks, start/stop/foreign/exit-code-3 handling (`tinydroid_test.go`), and Android Tinydroid detection, rotation, install gating, and `run-as`-verified logcat (`android_test.go`).
+- `packages/daemon/screen/remotedesktop`: service tests for `InstallDeviceAPK` (path and inline bytes) and `DeviceLogcat` (`devices_test.go`).
 - `packages/daemon/server`: RPC, permission (`reqDaemonManage`), and Remote Desktop toggle tests (`remote_simulators_test.go`).
 - `apps/cli`: `TestSimulatorCommands` covering `simulator ls` detail output, unsupported refusal, `simulator install`, and `simulator logcat`.
 - `apps/internal/uitest/hosts/simulators.go`: asserts the macOS unsupported Tinydroid row and reason caption in the simulator list.

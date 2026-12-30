@@ -4,10 +4,10 @@ Kaji is a native reimplementation of [Paseo](https://github.com/getpaseo/paseo) 
 
 The Go workspace contains runnable apps (`apps/`) and shared libraries (`packages/`).
 
-- **`apps/internal/`** — What all clients share: the state of the app, screens and controls. Each client is a directory beside it with its own `main.go`, `nsgo.yaml` and private `internal/`, and all of them are one Go module
-- **`apps/companion/`** — The app for iPhone and iPad with a shell of its own. It is for looking at sessions, answering and approving, starting work and notifications. Phones and tablets keep the control room and its tabs in both orientations. Terminals, scripts and editing files are on the desktop
+- **`apps/internal/`** — What all clients share: the state of the app, screens and controls, texts, icons and sounds. Each client is a directory beside it with its own `main.go`, `nsgo.yaml` and private `internal/`, and all of them are one Go module
+- **`apps/companion/`** — The app for iPhone and iPad. Its shell, controls and pages are in `apps/internal/ui/phone`, for every client on phones to choose from. It is for looking at sessions, answering and approving, starting work and notifications. Phones and tablets keep the control room and its tabs in both orientations. Terminals, scripts and editing files are on the desktop
 - **`apps/studio/`** — Kaji Studio, the 3D world of [Skyport](skyport.md) with the desktop's console inside and its own releases
-- **`apps/ade/`** — Native NSGo app for macOS, Linux and the browser (`main.go`, `nsgo.yaml`, `resources/`):
+- **`apps/ade/`** — Native NSGo app for macOS, Linux and the browser (`main.go`, `nsgo.yaml`):
   - Left sidebar with multi-host switcher, workspace labels, git diff stats, status dots, context menus, and Command Center (`⌘K`)
   - Desktop task navigator with the main chat pinned above collapsible Working and Completed lists. Select a subtask to switch chats, open it in split view, or inspect a provider transcript. Hiding the sidebar restores individual chat tabs.
   - Orca-style Agent Bots home with Needs You and Working Now queues, Fleet/Kanban supervision, parallel worktree Arena comparison, and one-click lane adoption
@@ -29,7 +29,7 @@ The Go workspace contains runnable apps (`apps/`) and shared libraries (`package
 - **`packages/sshtunnel/`** — SSH transport (`ssh -W`) and remote host bootstrap helpers
 - **`packages/relay/`** — Tailscale pairing: the embedded node and end-to-end encryption (`Noise_NK_25519_ChaChaPoly_SHA256` + legacy NaCl `box` fallback + `kaji://pair` QR offer encoding), and `anytls`, a client for AnyTLS servers
 - **`packages/client/`** — Cross-platform Go SDK & WebSocket driver (including `TerminalConn` adapting binary terminal frames to `io.ReadWriteCloser`)
-- **`packages/daemon/`** — Pure-Go self-hosted daemon:
+- **`packages/daemon/`** — Pure-Go self-hosted daemon. `server` puts the subsystems together, which are grouped by what they are about: `agents`, `automation`, `repo`, `workspace`, `fleet`, `screen`, `media`, `system` and `release`:
   - SQLite (`modernc.org/sqlite`) owned session timelines, directory sync sequences, workspace labels, schedules, and plugins
   - Multi-provider agent runtime (`claude`, `codex`, `acp`, `demo`) with permission flow, prompt queueing, rewind, and fork
   - Built-in MCP orchestration server (`/mcp/sessions`) via `github.com/modelcontextprotocol/go-sdk`, injected into every launched session with a per-session capability token: subagents, `send_session_prompt` with queue/steer/interrupt, finish/error/permission notifications back to the parent, workspaces, scripts, terminals, schedules and providers (tool groups, `kaji_tool_search` and per-provider `kaji_tools` policies in `config.yaml`); Paseo's `browser_*` tools (tabs, ARIA snapshots with element refs, ref actions, waits, logs, screenshots) are brokered to registered browser hosts and enabled by the `browser_tools` setting; session processes also get `KAJI_SESSION_ID`, `KAJI_SESSION_CWD` and `KAJI_WORKSPACE_ID`, so `kaji run` / `kaji send` from inside a session act as that session

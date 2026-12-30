@@ -30,4 +30,4 @@ A session could already be prompted again and again, but only through a schedule
 
 ## Verification
 
-`packages/daemon/schedule` tests the reply that ends a loop, the start, the three ends and Stop, `packages/protocol` the command, `TestCLISessionNamesAgainstADaemon` the CLI, and `TestKajiLoops` the dialog, the tray and `/loop stop` against a real daemon and the demo agent.
+`packages/daemon/automation/schedule` tests the reply that ends a loop, the start, the three ends and Stop, `packages/protocol` the command, `TestCLISessionNamesAgainstADaemon` the CLI, and `TestKajiLoops` the dialog, the tray and `/loop stop` against a real daemon and the demo agent.

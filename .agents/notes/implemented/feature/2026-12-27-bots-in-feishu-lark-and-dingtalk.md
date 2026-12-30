@@ -8,7 +8,7 @@ Bots answer in Telegram and Discord, which many teams in China and Japan do not 
 
 ## Decision
 
-- `feishu`, `lark` and `dingtalk` are new connector kinds behind the same interface as Telegram and Discord (`packages/daemon/chatapp`), so who can ask, untrusted text, the limit a minute, sessions and masked secrets hold for them without code of their own.
+- `feishu`, `lark` and `dingtalk` are new connector kinds behind the same interface as Telegram and Discord (`packages/daemon/automation/chatapp`), so who can ask, untrusted text, the limit a minute, sessions and masked secrets hold for them without code of their own.
 - The bot belongs to an app the user makes in the developer console of the service. The connector keeps the app's ID in `appId` and its secret where the others keep their token. An older app that saves a connector without the ID keeps the saved one.
 - Messages come over the long connection of the official Go SDKs, which the daemon opens, so nothing has to be reachable from outside.
 - Feishu and Lark are one implementation with two addresses. Their accounts are separate, so they are two kinds.
@@ -34,5 +34,5 @@ Bots answer in Telegram and Discord, which many teams in China and Japan do not 
 
 ## Verification
 
-- `packages/daemon/bots/chats_feishu_test.go` and `chats_dingtalk_test.go` run real sessions through the SDKs against local servers: a conversation, long answers, groups, topics, strangers, a deleted question, an expired address for answers, an address outside of DingTalk, a refused secret and too many connections. No account of any service was used.
+- `packages/daemon/automation/bots/chats_feishu_test.go` and `chats_dingtalk_test.go` run real sessions through the SDKs against local servers: a conversation, long answers, groups, topics, strangers, a deleted question, an expired address for answers, an address outside of DingTalk, a refused secret and too many connections. No account of any service was used.
 - `TestKajiAcceptBots` finds the fields for the app.

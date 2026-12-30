@@ -102,7 +102,7 @@ func BenchmarkExtractForgeRefs_WithURLs(b *testing.B) {
 
 func BenchmarkMatchSearchPath_GlobAll(b *testing.B) {
 	paths := []string{
-		"packages/daemon/session/manager.go",
+		"packages/daemon/agents/session/manager.go",
 		"packages/protocol/timeline_bound.go",
 		"apps/web/src/components/Chat.tsx",
 		"README.md",
@@ -118,10 +118,10 @@ func BenchmarkMatchSearchPath_GlobAll(b *testing.B) {
 
 func BenchmarkMatchSearchPath_Literal(b *testing.B) {
 	paths := []string{
-		"packages/daemon/session/manager.go",
+		"packages/daemon/agents/session/manager.go",
 		"packages/protocol/timeline_bound.go",
 		"apps/web/src/components/Chat.tsx",
-		"packages/daemon/git/diff.go",
+		"packages/daemon/repo/git/diff.go",
 	}
 	b.Run("Hit", func(b *testing.B) {
 		b.ReportAllocs()
@@ -155,9 +155,9 @@ func BenchmarkMatchSearchPath_Literal(b *testing.B) {
 
 func BenchmarkCleanSearchPath(b *testing.B) {
 	paths := []string{
-		"packages/daemon/session/manager.go",
+		"packages/daemon/agents/session/manager.go",
 		"packages/protocol/timeline_bound.go",
-		"./packages/daemon/git/diff.go",
+		"./packages/daemon/repo/git/diff.go",
 		"src/components/App.tsx",
 	}
 	b.ReportAllocs()

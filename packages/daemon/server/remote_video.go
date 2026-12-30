@@ -12,9 +12,9 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/yldm-ai/kaji/packages/daemon/nettunnel"
-	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
-	"github.com/yldm-ai/kaji/packages/daemon/remotevideo"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/nettunnel"
+	"github.com/yldm-ai/kaji/packages/daemon/screen/remotedesktop"
+	"github.com/yldm-ai/kaji/packages/daemon/screen/remotevideo"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
 )

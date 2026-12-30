@@ -1,9 +1,12 @@
 package gitcmd
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -295,20 +298,49 @@ func optionalPRNumber(args []string) (int, error) {
 }
 
 func printDiffFiles(files []protocol.CheckoutDiffFile, truncated bool) {
-	for _, f := range files {
-		path := f.Path
+	writeDiffFiles(os.Stdout, files, truncated)
+}
+
+func writeDiffFiles(w io.Writer, files []protocol.CheckoutDiffFile, truncated bool) {
+	var buf bytes.Buffer
+	buf.Grow(len(files)*64 + 64)
+	var numBuf [24]byte
+	for i := range files {
+		f := &files[i]
+		buf.WriteString(f.Status)
+		for pad := 10 - len(f.Status); pad > 0; pad-- {
+			buf.WriteByte(' ')
+		}
+		buf.WriteString(" +")
+		addBytes := strconv.AppendInt(numBuf[:0], int64(f.Additions), 10)
+		buf.Write(addBytes)
+		for pad := 5 - len(addBytes); pad > 0; pad-- {
+			buf.WriteByte(' ')
+		}
+		buf.WriteString(" -")
+		delBytes := strconv.AppendInt(numBuf[:0], int64(f.Deletions), 10)
+		buf.Write(delBytes)
+		for pad := 5 - len(delBytes); pad > 0; pad-- {
+			buf.WriteByte(' ')
+		}
+		buf.WriteByte(' ')
 		if f.OldPath != "" && f.OldPath != f.Path {
-			path = f.OldPath + " -> " + f.Path
+			buf.WriteString(f.OldPath)
+			buf.WriteString(" -> ")
 		}
-		note := diffFileNote(f)
+		buf.WriteString(f.Path)
 		if f.Staged {
-			note = " (staged)" + note
+			buf.WriteString(" (staged)")
 		}
-		fmt.Printf("%-10s +%-5d -%-5d %s%s\n", f.Status, f.Additions, f.Deletions, path, note)
+		if note := diffFileNote(*f); note != "" {
+			buf.WriteString(note)
+		}
+		buf.WriteByte('\n')
 	}
 	if truncated {
-		fmt.Println("(diff size cap reached; later files list stats only)")
+		buf.WriteString("(diff size cap reached; later files list stats only)\n")
 	}
+	_, _ = w.Write(buf.Bytes())
 }
 
 // diffFileNote says why a file's contents are missing or matter less, or is empty.
@@ -333,20 +365,60 @@ func diffFileNote(f protocol.CheckoutDiffFile) string {
 }
 
 func printDiffPatches(files []protocol.CheckoutDiffFile) {
-	for _, f := range files {
-		switch {
-		case f.Patch != "":
-			fmt.Print(f.Patch)
-			if !strings.HasSuffix(f.Patch, "\n") {
-				fmt.Println()
-			}
-		case f.Status == "untracked" && f.NewContent != "":
-			fmt.Printf("untracked file %s\n", f.Path)
-			for _, line := range strings.Split(strings.TrimSuffix(f.NewContent, "\n"), "\n") {
-				fmt.Println("+" + line)
-			}
-		default:
-			fmt.Printf("%s file %s%s\n", f.Status, f.Path, diffFileNote(f))
+	writeDiffPatches(os.Stdout, files)
+}
+
+func writeDiffPatches(w io.Writer, files []protocol.CheckoutDiffFile) {
+	est := 0
+	for i := range files {
+		est += len(files[i].Patch) + len(files[i].NewContent) + 64
+	}
+	var buf bytes.Buffer
+	buf.Grow(min(est, 256*1024))
+	flush := func() {
+		if buf.Len() > 0 {
+			_, _ = w.Write(buf.Bytes())
+			buf.Reset()
 		}
 	}
+	for i := range files {
+		f := &files[i]
+		switch {
+		case f.Patch != "":
+			buf.WriteString(f.Patch)
+			if f.Patch[len(f.Patch)-1] != '\n' {
+				buf.WriteByte('\n')
+			}
+		case f.Status == "untracked" && f.NewContent != "":
+			buf.WriteString("untracked file ")
+			buf.WriteString(f.Path)
+			buf.WriteByte('\n')
+			rem := strings.TrimSuffix(f.NewContent, "\n")
+			for {
+				nl := strings.IndexByte(rem, '\n')
+				buf.WriteByte('+')
+				if nl < 0 {
+					buf.WriteString(rem)
+					buf.WriteByte('\n')
+					break
+				}
+				buf.WriteString(rem[:nl])
+				buf.WriteByte('\n')
+				rem = rem[nl+1:]
+				if buf.Len() >= 64*1024 {
+					flush()
+				}
+			}
+		default:
+			buf.WriteString(f.Status)
+			buf.WriteString(" file ")
+			buf.WriteString(f.Path)
+			buf.WriteString(diffFileNote(*f))
+			buf.WriteByte('\n')
+		}
+		if buf.Len() >= 64*1024 {
+			flush()
+		}
+	}
+	flush()
 }

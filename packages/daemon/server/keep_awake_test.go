@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/power"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/daemon/system/power"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

@@ -14,8 +14,8 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/mcp"
-	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/mcp"
+	"github.com/yldm-ai/kaji/packages/daemon/screen/remotedesktop"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

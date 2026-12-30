@@ -26,4 +26,4 @@ Each rewind of files keeps one more commit until the session is deleted. An olde
 
 ## Verification required
 
-`TestRestoreKeeping...` and `TestCheckpointHoldsFilesMarkedUnchanged` in `packages/daemon/git`, `TestRewindOfFilesCanBeTakenBack` and `TestRewindThatFailsOnTheFilesLeavesTheConversation` in `packages/daemon/session`.
+`TestRestoreKeeping...` and `TestCheckpointHoldsFilesMarkedUnchanged` in `packages/daemon/repo/git`, `TestRewindOfFilesCanBeTakenBack` and `TestRewindThatFailsOnTheFilesLeavesTheConversation` in `packages/daemon/agents/session`.

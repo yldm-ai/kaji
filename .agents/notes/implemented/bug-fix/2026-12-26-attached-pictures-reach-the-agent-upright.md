@@ -10,7 +10,7 @@ Pictures that did arrive were sent as they are stored. A phone writes a photo on
 
 ## Decision
 
-- `openPicture` in `packages/daemon/providers/pictures.go` is the one place that reads an attached picture for a model. It looks below the session's working directory, and falls back to the bytes that travel with the message.
+- `openPicture` in `packages/daemon/agents/providers/pictures.go` is the one place that reads an attached picture for a model. It looks below the session's working directory, and falls back to the bytes that travel with the message.
 - A picture that is upright, at most 2000 pixels on its longer side and at most 3.75 MB (5 MB as base64) goes as it is. Any other one is turned, scaled down and written again: a JPEG as a JPEG, everything else as a PNG, or as a JPEG if the PNG is too heavy.
 - The type sent is the one of the bytes, not of the file name, since models refuse a request where they differ.
 - What no model reads (HEIC, SVG, a broken file) stays a file that the agent can open by its path, and the ACP link now has the whole path.

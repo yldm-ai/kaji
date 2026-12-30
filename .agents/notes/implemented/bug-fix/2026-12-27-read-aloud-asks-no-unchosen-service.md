@@ -24,5 +24,5 @@ The daemon takes the OpenAI voice service for speech as soon as it finds an `OPE
 
 ## Verification
 
-- `TestReadAloudNeedsAServiceSetUpForSpeech` in `packages/daemon/speech`, `TestReadAloudAsksNoServiceThatNobodySetUp` and `TestReadingEngine` in `internal/state`.
+- `TestReadAloudNeedsAServiceSetUpForSpeech` in `packages/daemon/media/speech`, `TestReadAloudAsksNoServiceThatNobodySetUp` and `TestReadingEngine` in `internal/state`.
 - The scenario `TestKajiReadAloud` runs with a key in its environment.

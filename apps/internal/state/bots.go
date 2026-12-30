@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -17,10 +17,14 @@ import (
 type BotTab string
 
 const (
-	BotTabHome   BotTab = "home"
-	BotTabItems  BotTab = "items"
-	BotTabMemory BotTab = "memory"
-	BotTabAccess BotTab = "access"
+	// BotTabMessages is the bot's conversation. BotTabHome remains a legacy
+	// value so older deep links and callers can still render the former view.
+	BotTabMessages BotTab = "messages"
+	BotTabHome     BotTab = "home"
+	BotTabActivity BotTab = "activity"
+	BotTabItems    BotTab = "items"
+	BotTabMemory   BotTab = "memory"
+	BotTabAccess   BotTab = "access"
 )
 
 // BotGroupTab identifies the active tab inside a multi-bot group workspace screen.
@@ -263,7 +267,7 @@ func newBotsState(cx *core.Scope, app *AppState) *BotsState {
 		Templates:            core.NewSignalFunc(cx, []protocol.BotTemplate(nil), nil),
 		SelectedBotID:        core.NewSignal(cx, ""),
 		SelectedGroupID:      core.NewSignal(cx, ""),
-		ActiveTab:            core.NewSignal(cx, BotTabHome),
+		ActiveTab:            core.NewSignal(cx, BotTabMessages),
 		ActiveGroupTab:       core.NewSignal(cx, BotGroupTabChat),
 		Items:                core.NewSignalFunc(cx, []protocol.BotItem(nil), nil),
 		Suggestions:          core.NewSignalFunc(cx, []protocol.BotSuggestion(nil), nil),
@@ -1780,7 +1784,7 @@ func (b *BotsState) ContinueWithBot(groupID, botID, prompt string) {
 				return
 			}
 			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: res.Bot.ID, Bot: &res.Bot})
-			b.ActiveTab.Set(BotTabHome)
+			b.ActiveTab.Set(BotTabMessages)
 			b.SelectBot(res.Bot.ID)
 			if res.Session.ID != "" {
 				b.app.LoadTimeline(res.Session.ID)

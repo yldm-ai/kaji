@@ -9,9 +9,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/yldm-ai/kaji/packages/daemon/cloud"
-	"github.com/yldm-ai/kaji/packages/daemon/session"
-	"github.com/yldm-ai/kaji/packages/daemon/speech"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/cloud"
+	"github.com/yldm-ai/kaji/packages/daemon/media/speech"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

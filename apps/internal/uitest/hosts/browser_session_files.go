@@ -17,7 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
-	"github.com/yldm-ai/kaji/packages/daemon/browsertools"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/browsertools"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

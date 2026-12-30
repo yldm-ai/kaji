@@ -26,7 +26,7 @@ What still stops a release are checks of the release itself: the secrets are set
 
 - **Release every merge**: users get each fix within the hour and nobody has to remember to release. It takes a macOS runner for every merge, and the developers' daemons no longer need it.
 - **Keep the trigger on `v*` tags**: pushing a tag is a deliberate act, and it is one command less. It collides with releases made by hand, and starting the workflow on the tag does the same.
-- **Keep the test of `packages/daemon/backendrelease` in the release job**: that package reads the update manifest, so a bug in it can keep daemons from updating, and the test is small. It is still a test that can hold a release back, and the manifest itself is checked after it is signed.
+- **Keep the test of `packages/daemon/release/backendrelease` in the release job**: that package reads the update manifest, so a bug in it can keep daemons from updating, and the test is small. It is still a test that can hold a release back, and the manifest itself is checked after it is signed.
 - **Run CI beside the release and only report its result**: it would show a broken main without delaying anything, but it takes runners for a result nobody waits for.
 
 ## Consequences

@@ -8,7 +8,7 @@ A model can say one passage over and over while it thinks. It calls no tool, so 
 
 ## Decision
 
-`thinkingGuard` in `packages/daemon/session/repeat_thinking.go` reads the end of a turn's thinking and stops the turn once that end is one passage repeated word for word, at least four times and over at least 4,000 bytes. The rule and its numbers are alma's (MIT).
+`thinkingGuard` in `packages/daemon/agents/session/repeat_thinking.go` reads the end of a turn's thinking and stops the turn once that end is one passage repeated word for word, at least four times and over at least 4,000 bytes. The rule and its numbers are alma's (MIT).
 
 - **Exact copies only**: thinking that comes back to a point in its own words, or counts something up, goes on.
 - **A tool call starts over**: a model that acts between its thoughts is watched by the other guard.

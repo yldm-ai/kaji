@@ -28,17 +28,87 @@ import (
 // chatStyles are the colors of the chat. They are the terminal's own 16, so that they fit its color scheme.
 type chatStyles struct {
 	title, user, dim, good, bad, accent lipgloss.Style
+	// Pre-rendered ANSI wraps extracted from lipgloss.Style.Render for fast single-line styling.
+	titlePre, titleSuf   string
+	dimPre, dimSuf       string
+	accentPre, accentSuf string
+	markAccent           string
+	markGood             string
+	markBad              string
+}
+
+func extractStyleWrap(st lipgloss.Style) (prefix, suffix string) {
+	const sentinel = "\x00"
+	rendered := st.Render(sentinel)
+	if pre, suf, ok := strings.Cut(rendered, sentinel); ok {
+		return pre, suf
+	}
+	return "", ""
+}
+
+func writeStyledSingleLine(b *strings.Builder, pre, suf, s string, fallback lipgloss.Style) {
+	if s == "" || strings.IndexByte(s, '\n') >= 0 {
+		b.WriteString(fallback.Render(s))
+		return
+	}
+	b.WriteString(pre)
+	b.WriteString(s)
+	b.WriteString(suf)
+}
+
+func renderStyledSingleLine(pre, suf, s string, fallback lipgloss.Style) string {
+	if s == "" || strings.IndexByte(s, '\n') >= 0 {
+		return fallback.Render(s)
+	}
+	if pre == "" && suf == "" {
+		return s
+	}
+	return pre + s + suf
+}
+
+func truncateFast(s string, width int, tail string) string {
+	if len(s) <= width {
+		pureASCII := true
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if c < 0x20 || c >= 0x7f {
+				pureASCII = false
+				break
+			}
+		}
+		if pureASCII {
+			return s
+		}
+	}
+	return ansi.Truncate(s, width, tail)
 }
 
 func (c *chat) restyle() {
 	plain := lipgloss.NewStyle()
+	title := plain.Bold(true)
+	dim := plain.Faint(true)
+	good := plain.Foreground(lipgloss.Color("2"))
+	bad := plain.Foreground(lipgloss.Color("1"))
+	accent := plain.Foreground(lipgloss.Color("6"))
+	titlePre, titleSuf := extractStyleWrap(title)
+	dimPre, dimSuf := extractStyleWrap(dim)
+	accentPre, accentSuf := extractStyleWrap(accent)
 	c.styles = chatStyles{
-		title:  plain.Bold(true),
-		user:   plain.Bold(true).Foreground(lipgloss.Color("6")),
-		dim:    plain.Faint(true),
-		good:   plain.Foreground(lipgloss.Color("2")),
-		bad:    plain.Foreground(lipgloss.Color("1")),
-		accent: plain.Foreground(lipgloss.Color("6")),
+		title:      title,
+		user:       plain.Bold(true).Foreground(lipgloss.Color("6")),
+		dim:        dim,
+		good:       good,
+		bad:        bad,
+		accent:     accent,
+		titlePre:   titlePre,
+		titleSuf:   titleSuf,
+		dimPre:     dimPre,
+		dimSuf:     dimSuf,
+		accentPre:  accentPre,
+		accentSuf:  accentSuf,
+		markAccent: accent.Render("●"),
+		markGood:   good.Render("●"),
+		markBad:    bad.Render("●"),
 	}
 	in := textarea.DefaultStyles(c.dark)
 	in.Focused.CursorLine = plain
@@ -47,39 +117,126 @@ func (c *chat) restyle() {
 	c.input.SetStyles(in)
 	// The terminal's own cursor stands in the text, which is where an input method opens its list.
 	c.input.SetVirtualCursor(false)
-	c.markdown = newChatMarkdown(c.textWidth(), c.dark)
+	// Rebuild the glamour renderer only when width or theme actually changes (and lazily on first render).
+	if c.markdown != nil && (c.markdown.width != c.textWidth() || c.markdown.dark != c.dark) {
+		c.markdown = nil
+	}
 }
 
 func (c *chat) textWidth() int { return max(20, min(c.width, 110)) }
 
 // chatText makes text of a session safe to show: an escape sequence in what a tool or a page wrote must not move the cursor, change the title or fill the clipboard of the terminal.
 func chatText(s string) string {
-	clean := true
+	firstNonASCIIOrCtrl := -1
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if (c >= 0x20 && c < 0x7f) || c == '\n' {
 			continue
 		}
-		clean = false
+		firstNonASCIIOrCtrl = i
 		break
 	}
-	if clean {
+	if firstNonASCIIOrCtrl < 0 {
 		return s
 	}
-	if strings.IndexByte(s, '\x1b') >= 0 || strings.IndexByte(s, 0x9b) >= 0 {
+	firstDirty := -1
+	hasANSI := false
+	for i := firstNonASCIIOrCtrl; i < len(s); {
+		c := s[i]
+		if (c >= 0x20 && c < 0x7f) || c == '\n' {
+			i++
+			continue
+		}
+		if c < 0x20 || c == 0x7f {
+			if firstDirty < 0 {
+				firstDirty = i
+			}
+			if c == '\x1b' {
+				hasANSI = true
+				break
+			}
+			i++
+			continue
+		}
+		if c == 0xc2 && i+1 < len(s) && s[i+1] >= 0x80 && s[i+1] <= 0x9f {
+			if firstDirty < 0 {
+				firstDirty = i
+			}
+			if s[i+1] == 0x9b {
+				hasANSI = true
+				break
+			}
+			i += 2
+			continue
+		}
+		if c >= 0x80 && c <= 0x9f {
+			// Invalid raw 8-bit C1 byte (not a valid UTF-8 lead byte).
+			if firstDirty < 0 {
+				firstDirty = i
+			}
+			if c == 0x9b {
+				hasANSI = true
+				break
+			}
+			i++
+			continue
+		}
+		// Valid non-ASCII UTF-8 sequence (not U+0080..U+009F): no Unicode control characters exist above U+009F.
+		_, size := utf8.DecodeRuneInString(s[i:])
+		i += size
+	}
+	if firstDirty < 0 {
+		return s
+	}
+	if hasANSI {
 		s = ansi.Strip(s)
 	}
-	return strings.Map(func(r rune) rune {
-		switch {
-		case r == '\n':
-			return r
-		case r == '\t':
-			return ' '
-		case unicode.IsControl(r):
-			return -1
+	var b strings.Builder
+	b.Grow(len(s))
+	start := 0
+	if !hasANSI {
+		b.WriteString(s[:firstDirty])
+		start = firstDirty
+	}
+	spanStart := start
+	for i := start; i < len(s); {
+		c := s[i]
+		if (c >= 0x20 && c < 0x7f) || c == '\n' {
+			i++
+			continue
 		}
-		return r
-	}, s)
+		if c == '\t' {
+			if i > spanStart {
+				b.WriteString(s[spanStart:i])
+			}
+			b.WriteByte(' ')
+			i++
+			spanStart = i
+			continue
+		}
+		if c < 0x20 || c == 0x7f {
+			if i > spanStart {
+				b.WriteString(s[spanStart:i])
+			}
+			i++
+			spanStart = i
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if unicode.IsControl(r) {
+			if i > spanStart {
+				b.WriteString(s[spanStart:i])
+			}
+			i += size
+			spanStart = i
+			continue
+		}
+		i += size
+	}
+	if spanStart < len(s) {
+		b.WriteString(s[spanStart:])
+	}
+	return b.String()
 }
 
 // chatColors writes s with the colors the terminal has.
@@ -96,6 +253,7 @@ func chatColors(s string, p colorprofile.Profile) string {
 // chatMarkdown renders what the session writes.
 type chatMarkdown struct {
 	width int
+	dark  bool
 	r     *glamour.TermRenderer
 }
 
@@ -115,7 +273,7 @@ func newChatMarkdown(width int, dark bool) *chatMarkdown {
 	if err != nil {
 		r = nil
 	}
-	return &chatMarkdown{width: width, r: r}
+	return &chatMarkdown{width: width, dark: dark, r: r}
 }
 
 func (m *chatMarkdown) render(s string) string {
@@ -128,12 +286,20 @@ func (m *chatMarkdown) render(s string) string {
 	return ansi.Wrap(s, m.width, "")
 }
 
+func (c *chat) ensureMarkdown() *chatMarkdown {
+	w := c.textWidth()
+	if c.markdown == nil || c.markdown.width != w || c.markdown.dark != c.dark {
+		c.markdown = newChatMarkdown(w, c.dark)
+	}
+	return c.markdown
+}
+
 func (c *chat) renderMarkdownCached(r *chatRow) string {
 	w := c.textWidth()
 	if r.hasRendered && r.renderedText == r.text && r.renderedWidth == w && r.renderedDark == c.dark {
 		return r.renderedOut
 	}
-	out := c.markdown.render(r.text)
+	out := c.ensureMarkdown().render(r.text)
 	r.renderedText = r.text
 	r.renderedOut = out
 	r.renderedWidth = w
@@ -145,6 +311,10 @@ func (c *chat) renderMarkdownCached(r *chatRow) string {
 // render is a finished row as it stands in the scrollback, "" for one with nothing to show.
 func (c *chat) render(r *chatRow) string {
 	if r.item.Type == protocol.TimelineAssistantMessage {
+		w := c.textWidth()
+		if r.hasRendered && r.renderedText == r.text && r.renderedWidth == w && r.renderedDark == c.dark {
+			return r.renderedOut
+		}
 		if strings.TrimSpace(chatText(r.text)) == "" {
 			return ""
 		}
@@ -186,36 +356,77 @@ func (c *chat) render(r *chatRow) string {
 
 // tool is a tool call in one line, with the first lines of its output when it failed.
 func (c *chat) tool(item *protocol.TimelineItem) string {
-	mark := c.styles.accent.Render("●")
+	mark := c.styles.markAccent
 	switch item.ToolStatus {
 	case protocol.ToolCallCompleted:
-		mark = c.styles.good.Render("●")
+		mark = c.styles.markGood
 	case protocol.ToolCallFailed, protocol.ToolCallCanceled:
-		mark = c.styles.bad.Render("●")
+		mark = c.styles.markBad
 	}
-	line := mark + " " + c.styles.title.Render(chatText(protocol.ToolLabel(cmp.Or(item.ToolName, "tool"))))
+	label := chatText(protocol.ToolLabel(cmp.Or(item.ToolName, "tool")))
 	d := item.Detail
 	if d == nil {
-		return line
+		return mark + " " + renderStyledSingleLine(c.styles.titlePre, c.styles.titleSuf, label, c.styles.title)
 	}
-	if target := cmdutil.FirstNonEmpty(d.Command, d.FilePath, d.Query, d.URL, d.Description); target != "" {
-		line += "  " + chatText(cmdutil.OneLine(target, 400))
+	w := c.textWidth()
+	target := cmdutil.FirstNonEmpty(d.Command, d.FilePath, d.Query, d.URL, d.Description)
+	var targetClean string
+	if target != "" {
+		targetClean = chatText(cmdutil.OneLine(target, 400))
 	}
-	line = ansi.Truncate(line, c.textWidth(), "…")
+	var lineBuf strings.Builder
+	lineEst := len(mark) + 1 + len(c.styles.titlePre) + len(label) + len(c.styles.titleSuf)
+	if targetClean != "" {
+		lineEst += 2 + len(targetClean)
+	}
+	lineBuf.Grow(lineEst)
+	lineBuf.WriteString(mark)
+	lineBuf.WriteByte(' ')
+	writeStyledSingleLine(&lineBuf, c.styles.titlePre, c.styles.titleSuf, label, c.styles.title)
+	if targetClean != "" {
+		lineBuf.WriteString("  ")
+		lineBuf.WriteString(targetClean)
+	}
+	// Mark is 1 cell ("●"); when label and target are plain ASCII and fit within w, skip ansi.Truncate.
+	line := lineBuf.String()
+	visLen := 2 + len(label)
+	if targetClean != "" {
+		visLen += 2 + len(targetClean)
+	}
+	if visLen > w || !isPlainASCII(label) || !isPlainASCII(targetClean) {
+		line = ansi.Truncate(line, w, "…")
+	}
 	if item.ToolStatus == protocol.ToolCallFailed && d.Output != "" {
 		if lines := failedToolOutputLines(d.Output); len(lines) > 0 {
 			var b strings.Builder
-			b.Grow(len(line) + len(lines)*64)
+			b.Grow(len(line) + len(lines)*(len(c.styles.dimPre)+len(c.styles.dimSuf)+64))
 			b.WriteString(line)
-			w := c.textWidth()
 			for _, l := range lines {
 				b.WriteByte('\n')
-				b.WriteString(c.styles.dim.Render(ansi.Truncate("  "+l, w, "…")))
+				var outLine string
+				if len(l)+2 <= w && isPlainASCII(l) {
+					b.WriteString(c.styles.dimPre)
+					b.WriteString("  ")
+					b.WriteString(l)
+					b.WriteString(c.styles.dimSuf)
+					continue
+				}
+				outLine = ansi.Truncate("  "+l, w, "…")
+				writeStyledSingleLine(&b, c.styles.dimPre, c.styles.dimSuf, outLine, c.styles.dim)
 			}
 			return b.String()
 		}
 	}
 	return line
+}
+
+func isPlainASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] >= 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 // failedToolOutputLines returns up to the first 5 trimmed lines of failed tool output (plus a trailing "…" when more non-empty content follows), avoiding scanning and copying the full output when no escape sequences are present.
@@ -525,5 +736,5 @@ func (c *chat) status() string {
 	writePart(state)
 	writePart(cleanLeft)
 	writePart(keys)
-	return c.styles.dim.Render(ansi.Truncate(b.String(), c.width, "…"))
+	return renderStyledSingleLine(c.styles.dimPre, c.styles.dimSuf, truncateFast(b.String(), c.width, "…"), c.styles.dim)
 }

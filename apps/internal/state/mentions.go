@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -35,10 +35,21 @@ func (s *AppState) ProjectMentions() []protocol.Project {
 	if w := s.workspaceByID(s.SelectedWorkspaceID.GetUntracked()); w != nil {
 		current = w.ProjectID
 	}
-	out := slices.DeleteFunc(slices.Clone(s.Projects.GetUntracked()), func(p protocol.Project) bool { return p.ID == current })
-	slices.SortStableFunc(out, func(a, b protocol.Project) int {
-		return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-	})
+	projects := s.Projects.GetUntracked()
+	if len(projects) == 0 {
+		return nil
+	}
+	out := make([]protocol.Project, 0, len(projects))
+	for i := range projects {
+		if projects[i].ID != current {
+			out = append(out, projects[i])
+		}
+	}
+	if len(out) > 1 {
+		slices.SortStableFunc(out, func(a, b protocol.Project) int {
+			return compareFoldASCII(a.Name, b.Name)
+		})
+	}
 	return out
 }
 

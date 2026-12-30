@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-Saved prompts are Handlebars templates that `packages/daemon/prompts` renders with `github.com/aymerick/raymond`. In this library a block helper (`if`, `unless`, `with`, `each`, `equal`) writes the innermost block it stands in, also when it is called as a value. In `{{#if a}}{{if a}}{{/if}}` the inner helper therefore writes the block around it, which holds the helper again, until the stack is full. Go ends the process then, and no `recover` stops that. `{{#if a}}{{equal a a}}{{/if}}` does the same.
+Saved prompts are Handlebars templates that `packages/daemon/agents/prompts` renders with `github.com/aymerick/raymond`. In this library a block helper (`if`, `unless`, `with`, `each`, `equal`) writes the innermost block it stands in, also when it is called as a value. In `{{#if a}}{{if a}}{{/if}}` the inner helper therefore writes the block around it, which holds the helper again, until the stack is full. Go ends the process then, and no `recover` stops that. `{{#if a}}{{equal a a}}{{/if}}` does the same.
 
 A helper in parentheses, `{{#if (if a)}}…{{/if}}`, writes its block once more for its value, so forty of them inside each other write the innermost text 2^40 times. `{{#each @root}}` inside itself multiplies in the same way.
 

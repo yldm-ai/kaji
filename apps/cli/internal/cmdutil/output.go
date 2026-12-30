@@ -400,7 +400,8 @@ const (
 type quietFieldRef struct {
 	rank       int
 	index      int
-	nestedIdx  int // >= 0 when reading nested struct's "id" field
+	path       []int // non-nil when accessed via an anonymous embedded struct
+	nestedIdx  int   // >= 0 when reading nested struct's "id" field
 	nestedPtr  bool
 	isPtr      bool
 	omitEmpty  bool
@@ -533,90 +534,114 @@ func buildQuietStructPlan(t reflect.Type) *quietStructPlan {
 		return plan
 	}
 	var primary, nested, list, action []quietFieldRef
-	for i := 0; i < t.NumField(); i++ {
-		f := t.Field(i)
-		if !f.IsExported() {
-			continue
-		}
-		if f.Anonymous {
-			plan.fallback = true
-			return plan
-		}
-		name, omitEmpty, skip, unsupported := parseQuietJSONTag(f)
-		if skip {
-			continue
-		}
-		if unsupported {
-			plan.fallback = true
-			return plan
-		}
-		if name == "lines" {
-			plan.hasLines = true
-			continue
-		}
-		if rank, ok := quietKeyRank[name]; ok {
-			kind, isPtr := classifyQuietScalar(f.Type)
-			if kind == quietScalarInvalid {
-				plan.fallback = true
-				return plan
+	seenNames := make(map[string]struct{})
+	var walk func(st reflect.Type, prefix []int) bool
+	walk = func(st reflect.Type, prefix []int) bool {
+		for i := 0; i < st.NumField(); i++ {
+			f := st.Field(i)
+			if !f.IsExported() {
+				continue
 			}
-			primary = append(primary, quietFieldRef{
-				rank:      rank,
-				index:     i,
-				nestedIdx: -1,
-				isPtr:     isPtr,
-				omitEmpty: omitEmpty,
-				kind:      kind,
-			})
-			continue
-		}
-		if rank, ok := quietNestedRank[name]; ok {
-			ref, found, supported := findNestedIDField(f.Type)
-			if !supported {
-				plan.fallback = true
-				return plan
+			if f.Anonymous {
+				ft := f.Type
+				if ft.Kind() != reflect.Struct || hasCustomJSONMarshaler(ft) || f.Tag.Get("json") != "" {
+					return false
+				}
+				nextPrefix := append(slices.Clone(prefix), i)
+				if !walk(ft, nextPrefix) {
+					return false
+				}
+				continue
 			}
-			if found {
-				ref.rank = len(quietKeys) + rank
-				ref.index = i
-				nested = append(nested, ref)
+			name, omitEmpty, skip, unsupported := parseQuietJSONTag(f)
+			if skip {
+				continue
 			}
-			continue
-		}
-		if rank, ok := quietListKeyRank[name]; ok {
-			kind, isPtr := classifyQuietScalar(f.Type)
-			if kind == quietScalarInvalid {
-				plan.fallback = true
-				return plan
+			if unsupported {
+				return false
 			}
-			list = append(list, quietFieldRef{
-				rank:      rank,
-				index:     i,
-				nestedIdx: -1,
-				isPtr:     isPtr,
-				omitEmpty: omitEmpty,
-				kind:      kind,
-			})
-			continue
-		}
-		if rank, ok := quietActionRank[name]; ok {
-			kind, isPtr := classifyQuietScalar(f.Type)
-			if kind == quietScalarInvalid {
-				plan.fallback = true
-				return plan
+			if _, dup := seenNames[name]; dup {
+				// Shadowed/conflicting field names across embeddings: let JSON fallback resolve exact precedence.
+				return false
 			}
-			if kind == quietScalarString {
-				action = append(action, quietFieldRef{
-					rank:       rank,
-					index:      i,
-					nestedIdx:  -1,
-					isPtr:      isPtr,
-					omitEmpty:  omitEmpty,
-					stringOnly: true,
-					kind:       kind,
+			seenNames[name] = struct{}{}
+			var path []int
+			if len(prefix) > 0 {
+				path = append(slices.Clone(prefix), i)
+			}
+			if name == "lines" {
+				plan.hasLines = true
+				continue
+			}
+			if rank, ok := quietKeyRank[name]; ok {
+				kind, isPtr := classifyQuietScalar(f.Type)
+				if kind == quietScalarInvalid {
+					return false
+				}
+				primary = append(primary, quietFieldRef{
+					rank:      rank,
+					index:     i,
+					path:      path,
+					nestedIdx: -1,
+					isPtr:     isPtr,
+					omitEmpty: omitEmpty,
+					kind:      kind,
 				})
+				continue
+			}
+			if rank, ok := quietNestedRank[name]; ok {
+				ref, found, supported := findNestedIDField(f.Type)
+				if !supported {
+					return false
+				}
+				if found {
+					ref.rank = len(quietKeys) + rank
+					ref.index = i
+					ref.path = path
+					nested = append(nested, ref)
+				}
+				continue
+			}
+			if rank, ok := quietListKeyRank[name]; ok {
+				kind, isPtr := classifyQuietScalar(f.Type)
+				if kind == quietScalarInvalid {
+					return false
+				}
+				list = append(list, quietFieldRef{
+					rank:      rank,
+					index:     i,
+					path:      path,
+					nestedIdx: -1,
+					isPtr:     isPtr,
+					omitEmpty: omitEmpty,
+					kind:      kind,
+				})
+				continue
+			}
+			if rank, ok := quietActionRank[name]; ok {
+				kind, isPtr := classifyQuietScalar(f.Type)
+				if kind == quietScalarInvalid {
+					return false
+				}
+				if kind == quietScalarString {
+					action = append(action, quietFieldRef{
+						rank:       rank,
+						index:      i,
+						path:       path,
+						nestedIdx:  -1,
+						isPtr:      isPtr,
+						omitEmpty:  omitEmpty,
+						stringOnly: true,
+						kind:       kind,
+					})
+				}
 			}
 		}
+		return true
+	}
+	if !walk(t, nil) {
+		plan.fallback = true
+		return plan
 	}
 	slices.SortFunc(primary, func(a, b quietFieldRef) int { return cmp.Compare(a.rank, b.rank) })
 	slices.SortFunc(nested, func(a, b quietFieldRef) int { return cmp.Compare(a.rank, b.rank) })
@@ -629,7 +654,12 @@ func buildQuietStructPlan(t reflect.Type) *quietStructPlan {
 }
 
 func readQuietField(sv reflect.Value, ref quietFieldRef) (string, bool) {
-	fv := sv.Field(ref.index)
+	var fv reflect.Value
+	if len(ref.path) == 0 {
+		fv = sv.Field(ref.index)
+	} else {
+		fv = sv.FieldByIndex(ref.path)
+	}
 	if ref.nestedIdx >= 0 {
 		if ref.nestedPtr {
 			if fv.IsNil() {

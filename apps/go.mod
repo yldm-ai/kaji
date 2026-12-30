@@ -26,16 +26,16 @@ require (
 	github.com/kardianos/xls v0.1.0
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.8.1-nightly.20261229.0.20261229193058-92923c9a7bab
-	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261229142336-7d94ea2f1803
+	github.com/nsgo-dev/nsgo v0.8.1-nightly.20261229.0.20261229225020-f36fdbb8f4e1
+	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261229212248-76ccbf3991f3
 	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261229180742-040da6fcd472
-	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261229183236-a3bf8de972ac
+	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261229230137-eeaab33cf10e
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261229185725-7e8d1b59cac0
-	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261229102622-e6b9a18e2f3d
-	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261229082024-c1e988fcd3b0
-	github.com/nsgo-dev/nsgo-remote v0.0.0-20261229152419-fd2c89867ed4
+	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261229190347-555d19c92d52
+	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261229193547-335c2c2b2e61
+	github.com/nsgo-dev/nsgo-remote v0.0.0-20261229191200-92511df1abd3
 	github.com/nsgo-dev/nsgo-rich v0.0.0-20261229185511-286b9b9c375e
-	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261229185914-0e26a9fab24e
+	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261229191514-8f1346118276
 	github.com/nsgo-dev/nsgo-voice v0.0.0-20261229170347-87c42dd337a9
 	github.com/oneo-dev/nsgo-office v0.0.0-20261229070035-54e1fcdd13fa
 	github.com/sergeymakinen/go-ico v1.0.0
@@ -132,6 +132,8 @@ require (
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/benbjohnson/immutable v0.4.3 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
+	github.com/blacktop/go-dwarf v1.1.0 // indirect
+	github.com/blacktop/go-macho v1.1.303 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.10.7 // indirect
 	github.com/bradfitz/reco v0.0.0-20260929154613-b883fbd17e3f // indirect
 	github.com/buger/jsonparser v1.6.1 // indirect
@@ -290,6 +292,7 @@ require (
 	github.com/sergeymakinen/go-bmp v1.0.0 // indirect
 	github.com/sergi/go-diff v1.4.5 // indirect
 	github.com/sirupsen/logrus v1.10.2 // indirect
+	github.com/smallstep/pkcs7 v0.3.0 // indirect
 	github.com/sourcegraph/jsonrpc2 v0.2.5 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/superfly/client-signals/go v0.5.0 // indirect

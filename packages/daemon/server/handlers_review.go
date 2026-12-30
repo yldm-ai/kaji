@@ -6,7 +6,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/yldm-ai/kaji/packages/daemon/review"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/review"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

@@ -8,7 +8,7 @@ Placement spreads work over the connected hosts, but someone has to own, install
 
 ## Decision
 
-A daemon creates virtual machines at AWS, Google Cloud, Azure, Alibaba Cloud, Tencent Cloud and Volcengine, installs kaji on them, registers each as a connected host, and destroys them when they are idle. `packages/daemon/cloud` holds the life of a node and one adapter per provider, `packages/daemon/server/cloud.go` connects it to the daemon, and `kaji cloud` is its only interface.
+A daemon creates virtual machines at AWS, Google Cloud, Azure, Alibaba Cloud, Tencent Cloud and Volcengine, installs kaji on them, registers each as a connected host, and destroys them when they are idle. `packages/daemon/fleet/cloud` holds the life of a node and one adapter per provider, `packages/daemon/server/cloud.go` connects it to the daemon, and `kaji cloud` is its only interface.
 
 - **A node is a connected host.** The manager adds `cloud-<id>` to the hub with an `ssh://` address. Placement has no notion of clouds: its rules on projects, providers and load apply unchanged. The hub refuses to remove such a host, since the machine would go on without anyone who sees it.
 - **Installation is the SSH bootstrap** that `kaji host install` uses. cloud-init only creates the account, the SSH keys and the packages. What a node gets before it takes work is in [cloud nodes take work once an agent works there](2026-12-26-cloud-nodes-take-work-once-an-agent-works.md).
@@ -31,7 +31,7 @@ A daemon creates virtual machines at AWS, Google Cloud, Azure, Alibaba Cloud, Te
 
 ### Idle
 
-The manager asks a ready node every minute with `cloud.activity.get.request`. The node reports what runs or is scheduled, how long ago a session last changed, and unsaved work: changed files, commits on no remote and stashes in every project, workspace and worktree. Either one keeps the node. The home folder and the folders of tools below it, such as `.claude` and `.config`, are no project even when a session ran there: only the repositories in the home folder count. A node that does not answer is not idle, and after a gap of three minutes its idle time starts over.
+The manager asks a ready node every minute with `cloud.activity.get.request`. The node reports what runs or is scheduled, how long ago a session last changed, and unsaved work: changed files, commits on no remote and stashes in every project, workspace and worktree. Work keeps the node. Unsaved work keeps it until [the owner has copied that](../bug-fix/2026-12-29-unsaved-work-does-not-keep-a-cloud-node.md). The home folder and the folders of tools below it, such as `.claude` and `.config`, are no project even when a session ran there: only the repositories in the home folder count. A node that does not answer is not idle, and after a gap of three minutes its idle time starts over.
 
 Before a destruction the manager holds new work with the request that also prepares a daemon restart, and asks once more, so a session that starts in between is not lost. `destroy` runs the same check unless it is forced.
 
@@ -64,7 +64,7 @@ Before a destruction the manager holds new work with the request that also prepa
 - **Idle nodes are destroyed only while the daemon that created them runs.** One on a laptop that sleeps leaves them running, and an unreachable node is kept too. This becomes worth a second guard, such as an expiry at the provider, if nodes are found running for days.
 - The sessions of a node are destroyed with it. Their pushed branches remain.
 - A fresh node has no project, so placement gives it nothing until `--repo` provides one. `kaji project sync` brings the repository of a project of this daemon to a node that is up.
-- An open terminal, an active schedule or a forgotten uncommitted file keeps a node and its cost. `kaji cloud list` names the reason.
+- An open terminal or an active schedule keeps a node and its cost. `kaji cloud list` names the reason.
 - A setup script can run twice, when the daemon stops between its end and the saved record.
 - SSH of a node is open to every address, by key only, since a daemon's own address changes.
 - Known prices are list prices of the machine. Disk, address and traffic can come on top.
@@ -74,7 +74,7 @@ Before a destruction the manager holds new work with the request that also prepa
 
 ## Verification
 
-- `packages/daemon/cloud/clouds_test.go` runs all six adapters against one fake HTTP transport; `manager_test.go` covers approvals, lost answers, restarts, idle time and destruction with a fake clock.
+- `packages/daemon/fleet/cloud/clouds_test.go` runs all six adapters against one fake HTTP transport; `manager_test.go` covers approvals, lost answers, restarts, idle time and destruction with a fake clock.
 - `budget_test.go` covers separate budgets, a restart, the change of day and allowed types; `gcp_price_test.go` covers the catalog, its cache, a disabled API and images.
 - `TestCloudNodeJoinsPlacement` in `packages/daemon/server` places a workspace on a node whose machine is a second daemon.
 - `TestCLICloudCreatesNothingWithoutAnAcceptedPrice` in `apps/cli` runs the commands against a daemon with a fake provider.

@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/metadata"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/metadata"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/google/go-github/v94/github"
-	"github.com/yldm-ai/kaji/packages/daemon/rolloutlog"
+	"github.com/yldm-ai/kaji/packages/daemon/release/rolloutlog"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

@@ -29,4 +29,4 @@ A phone connects to its last computer, puts the kept lists on screen and returns
 
 ## Verification
 
-`TestTwoBrokenStartsOfferASafeOne`, `TestOnlyBrokenStartsCount` and `TestASafeStartTouchesNothing` in `apps/companion/internal/mobile`.
+`TestTwoBrokenStartsOfferASafeOne`, `TestOnlyBrokenStartsCount` and `TestASafeStartTouchesNothing` in `apps/internal/ui/phone/shell`.

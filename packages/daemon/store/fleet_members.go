@@ -51,6 +51,24 @@ func (s *Store) FleetMembers() (map[string]protocol.FleetMember, error) {
 			gen = g
 		}
 	}
+	return s.loadFleetMembers(gen)
+}
+
+// FleetMembersReadOnly returns every daemon that is or was in the fleet, by serverId,
+// without cloning the cached map. Callers must not mutate the returned map.
+func (s *Store) FleetMembersReadOnly() (map[string]protocol.FleetMember, error) {
+	var gen uint64
+	if s.cache != nil {
+		if m, ok, g := s.cache.getFleetMembersReadOnly(); ok {
+			return m, nil
+		} else {
+			gen = g
+		}
+	}
+	return s.loadFleetMembers(gen)
+}
+
+func (s *Store) loadFleetMembers(gen uint64) (map[string]protocol.FleetMember, error) {
 	var (
 		rows *sql.Rows
 		err  error

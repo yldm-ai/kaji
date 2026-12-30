@@ -44,26 +44,32 @@ func ResolveSession(ctx context.Context, cl *client.Client, ref string) (protoco
 }
 
 func matchSession(list []protocol.SessionSnapshot, ref string) (protocol.SessionSnapshot, error) {
-	var found []protocol.SessionSnapshot
-	for _, a := range list {
+	prefixed := "se-" + ref
+	matchIdx := -1
+	var ambigIDs []string
+	for i := range list {
+		a := &list[i]
 		if a.ID == ref {
-			return a, nil
+			return *a, nil
 		}
-		if strings.HasPrefix(a.ID, ref) || strings.HasPrefix(a.ID, "se-"+ref) || strings.EqualFold(strings.TrimSpace(a.Title), ref) {
-			found = append(found, a)
+		if strings.HasPrefix(a.ID, ref) || strings.HasPrefix(a.ID, prefixed) || strings.EqualFold(strings.TrimSpace(a.Title), ref) {
+			if matchIdx < 0 {
+				matchIdx = i
+			} else {
+				if ambigIDs == nil {
+					ambigIDs = []string{list[matchIdx].ID, a.ID}
+				} else {
+					ambigIDs = append(ambigIDs, a.ID)
+				}
+			}
 		}
 	}
-	switch len(found) {
-	case 0:
-	case 1:
-		return found[0], nil
-	default:
-		ids := make([]string, len(found))
-		for i, a := range found {
-			ids[i] = a.ID
-		}
-		sort.Strings(ids)
-		return protocol.SessionSnapshot{}, fmt.Errorf("session %q is ambiguous: %s", ref, strings.Join(ids, ", "))
+	if ambigIDs != nil {
+		sort.Strings(ambigIDs)
+		return protocol.SessionSnapshot{}, fmt.Errorf("session %q is ambiguous: %s", ref, strings.Join(ambigIDs, ", "))
+	}
+	if matchIdx >= 0 {
+		return list[matchIdx], nil
 	}
 	return protocol.SessionSnapshot{}, fmt.Errorf("session not found: %s (use \"kaji ls -a%s\" to list sessions)", ref, OnArg())
 }

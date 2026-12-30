@@ -8,7 +8,7 @@ A turn whose quota is used up, whose login is refused or whose service stays dow
 
 ## Decision
 
-`backup_models` in the daemon's config is an ordered list of up to five models, edited in Settings > Models & permissions. `finishTurn` in `packages/daemon/session/manager.go` hands a turn that failed for good to the first of them that can take over (`packages/daemon/session/backup_model.go`).
+`backup_models` in the daemon's config is an ordered list of up to five models, edited in Settings > Models & permissions. `finishTurn` in `packages/daemon/agents/session/manager.go` hands a turn that failed for good to the first of them that can take over (`packages/daemon/agents/session/backup_model.go`).
 
 - **The explicit list is empty by default**; automatic provider rotation across Codex, Claude Code and Antigravity for rate limits and connection errors is configured separately via `provider_fallback` (see [automatic provider fallback](2026-12-28-provider-rate-limit-fallback.md)).
 - **It uses what is there**: the session moves through the ordinary provider switch, which parks the old agent session and hands the chat history over, and the work is queued ahead of everything else as the session's next turn. A turn that did nothing yet gets its prompt again, one that did gets a request to continue. The conversation shows one `model_backup` row in place of the prompt, with both models and the error.

@@ -34,4 +34,4 @@ A board can be put in step with one GitHub project, in the board's settings or w
 
 ## Verification
 
-`packages/daemon/boards` covers what comes in, who wins, a move during a sync, items outside the columns, deleted cards, issues that have a card already, outsiders, adding a card and errors, against a project in memory. `packages/daemon/git` covers the requests and answers of `gh`, `TestBoardProjectCLI` the command with a stand-in for `gh`, and `TestKajiBoardProject` the app on the desktop and the phone. The fields of the requests were checked against GitHub's published schema; no real project was changed.
+`packages/daemon/automation/boards` covers what comes in, who wins, a move during a sync, items outside the columns, deleted cards, issues that have a card already, outsiders, adding a card and errors, against a project in memory. `packages/daemon/repo/git` covers the requests and answers of `gh`, `TestBoardProjectCLI` the command with a stand-in for `gh`, and `TestKajiBoardProject` the app on the desktop and the phone. The fields of the requests were checked against GitHub's published schema; no real project was changed.

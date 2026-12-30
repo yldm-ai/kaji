@@ -8,13 +8,13 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
-// dataFileMinPassword is the shortest password a data file is encrypted with, as in packages/daemon/datafile.
+// dataFileMinPassword is the shortest password a data file is encrypted with, as in packages/daemon/system/datafile.
 const dataFileMinPassword = 8
 
 // dataFileDialog writes all data of the local daemon to one encrypted file, and brings such a file in after it said what the file is.

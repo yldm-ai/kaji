@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-On the phone, the Workspaces tab (`apps/companion/internal/mobile/spaces/`) presented flat, abstract hairline lists of checkouts and remote hosts. Users could not tell at a glance what was waiting for input, running, failed, or unread across projects and linked computers; projects with no active workspaces disappeared from the screen; jumping into the most recent or urgent task required hunting through nested groups; and remote computer rows omitted live status and session task titles.
+On the phone, the Workspaces tab (`apps/internal/ui/phone/spaces/`) presented flat, abstract hairline lists of checkouts and remote hosts. Users could not tell at a glance what was waiting for input, running, failed, or unread across projects and linked computers; projects with no active workspaces disappeared from the screen; jumping into the most recent or urgent task required hunting through nested groups; and remote computer rows omitted live status and session task titles.
 
 This extends the fleet listing introduced in [spaces on the phone lists the whole fleet](../bug-fix/2026-12-29-spaces-on-the-phone-lists-the-whole-fleet.md) without changing the underlying fleet data model or desktop sidebar.
 
@@ -32,5 +32,5 @@ The phone Workspaces screen uses a concrete, glanceable hierarchy built on `surf
 
 ## Verification
 
-- Unit tests in `apps/companion/internal/mobile/spaces/` cover status-at-a-glance counts and one-tap filtering, concrete project cards (filtering and empty-project one-tap compose), cross-project/remote recent tasks ordering and one-tap open, remote host row concrete titles/status, nesting, touch hold-still, swipe-to-archive, and row virtualization.
+- Unit tests in `apps/internal/ui/phone/spaces/` cover status-at-a-glance counts and one-tap filtering, concrete project cards (filtering and empty-project one-tap compose), cross-project/remote recent tasks ordering and one-tap open, remote host row concrete titles/status, nesting, touch hold-still, swipe-to-archive, and row virtualization.
 - Phone scenario tests (`TestKajiMobileSpaces`, `TestKajiLinkedHostsPhone`, `TestKajiHostGroupsPhone`, and related mobile suite tests) verify layout bounds at 320pt and 390pt, status filtering, project cards, recent tasks, and multi-host interaction.

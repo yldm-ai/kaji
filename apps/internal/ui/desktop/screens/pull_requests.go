@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/reading"
@@ -20,7 +21,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
-	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -141,12 +141,10 @@ func (p *pullsPage) note(_ *core.Scope, id string, icon func() *core.SVG, title,
 func (p *pullsPage) list(cx *core.Scope, counts func() bool) core.Node {
 	colors, pulls := p.colors, p.pulls
 	searching := core.NewSignal(cx, pulls.Query.GetUntracked() != "")
+	pullCounts := core.NewMemo(cx, pulls.Counts)
 	summary := func() string {
-		return strings.Join([]string{
-			locales.PullsConflictCount(cx, pulls.Count(state.PullsConflict)),
-			locales.PullsStaleCount(cx, pulls.Count(state.PullsStale)),
-			locales.PullsTotalCount(cx, pulls.Count(state.PullsAll)),
-		}, " · ")
+		c := pullCounts.Get()
+		return locales.PullsConflictCount(cx, c.Conflict) + " · " + locales.PullsStaleCount(cx, c.Stale) + " · " + locales.PullsTotalCount(cx, c.All)
 	}
 	shown := core.NewMemoFunc(cx, pulls.Shown, samePulls)
 	targets := core.NewMemoFunc(cx, pulls.Targets, slices.Equal)
@@ -158,7 +156,7 @@ func (p *pullsPage) list(cx *core.Scope, counts func() bool) core.Node {
 						if !pulls.Loaded.Get() {
 							return locales.PullsTitle(cx)
 						}
-						return locales.PullsMergeableCount(cx, pulls.Count(state.PullsMergeable))
+						return locales.PullsMergeableCount(cx, pullCounts.Get().Mergeable)
 					}, MaxLines: 2, Style: core.Style{FontSize: 19, FontWeight: ui.Semibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
 					motion.IconButton{TestID: "pulls-search-toggle", Icon: lucide.Search, Size: 28, IconSize: 15, LabelFunc: func() string { return locales.PullsSearch(cx) }, Selected: searching.Get, OnPress: func() {
 						searching.Update(func(on bool) bool { return !on })
@@ -189,7 +187,7 @@ func (p *pullsPage) list(cx *core.Scope, counts func() bool) core.Node {
 					}
 				}}
 			}},
-			p.filters(cx, counts),
+			p.filters(cx, counts, pullCounts.Get),
 			p.repositories(cx),
 		}},
 		core.Scroll{TestID: "pulls-scroll", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
@@ -283,14 +281,14 @@ func samePull(a, b state.PullRequest) bool {
 func samePulls(a, b []state.PullRequest) bool { return slices.EqualFunc(a, b, samePull) }
 
 // filters are the four views of the list, each with how many change requests it has where counts says there is room.
-func (p *pullsPage) filters(cx *core.Scope, counts func() bool) core.Node {
+func (p *pullsPage) filters(cx *core.Scope, counts func() bool, pullCounts func() state.PullCounts) core.Node {
 	names := map[state.PullFilter]func(*core.Scope) string{
 		state.PullsAll: locales.PullsFilterAll, state.PullsMergeable: locales.PullsFilterMergeable, state.PullsConflict: locales.PullsFilterConflict, state.PullsStale: locales.PullsFilterStale,
 	}
 	children := make([]core.Node, 0, len(state.PullFilters))
 	for _, f := range state.PullFilters {
 		on := func() bool { return p.pulls.Filter.Get() == f }
-		count := func() string { return strconv.Itoa(p.pulls.Count(f)) }
+		count := func() string { return strconv.Itoa(pullCounts().For(f)) }
 		children = append(children, motion.Button{TestID: "pulls-filter-" + string(f), LabelFunc: func() string { return names[f](cx) + " " + count() }, Selected: on, OnPress: func(core.PressEvent) { p.pulls.Filter.Set(f) },
 			Style: core.Style{Direction: core.Row, FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4, Height: core.Pt(26), Padding: core.Symmetric(0, 3), CornerRadius: 13},
 			StyleFunc: func() core.Style {
@@ -313,6 +311,7 @@ func (p *pullsPage) filters(cx *core.Scope, counts func() bool) core.Node {
 // repositories narrows the list to one repository, where there are several.
 func (p *pullsPage) repositories(cx *core.Scope) core.Node {
 	pulls := p.pulls
+	repos := core.NewMemoFunc(cx, pulls.Repositories, slices.Equal).Get
 	chip := func(id string, name func() string, repo string) core.Node {
 		on := func() bool { return pulls.Repository.Get() == repo }
 		return motion.Button{TestID: id, LabelFunc: name, Selected: on, OnPress: func(core.PressEvent) { pulls.Repository.Set(repo) }, Style: core.Style{Padding: core.Symmetric(2, 7), CornerRadius: 5, MaxWidth: core.Pct(100)}, StyleFunc: func() core.Style {
@@ -322,10 +321,10 @@ func (p *pullsPage) repositories(cx *core.Scope) core.Node {
 			return core.Style{Color: p.colors.Muted()}
 		}, Children: []core.Node{core.Text{ContentFunc: name, MaxLines: 1, Style: core.Style{FontSize: 12}}}}
 	}
-	return core.Show{When: func() bool { return len(pulls.Repositories()) > 1 }, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool { return len(repos()) > 1 }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "pulls-repositories", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 4}, Children: []core.Node{
 			chip("pulls-repository-all", func() string { return locales.PullsFilterAll(cx) }, ""),
-			core.Each(pulls.Repositories, func(r string) string { return r }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
+			core.Each(repos, func(r string) string { return r }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
 				repo := item()
 				return chip("pulls-repository-"+repo, func() string { return repo[strings.LastIndexByte(repo, '/')+1:] }, repo)
 			}),

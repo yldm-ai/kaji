@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/yldm-ai/kaji/packages/daemon/kiln"
+	"github.com/yldm-ai/kaji/packages/daemon/media/kiln"
 )
 
 // The daemon finds the renderer of the Kaji Studio that ran last, and none once it is gone.

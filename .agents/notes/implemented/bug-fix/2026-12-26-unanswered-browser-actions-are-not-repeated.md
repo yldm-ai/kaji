@@ -25,4 +25,4 @@ Once a command was given to the host, only commands that read (`list_tabs`, `sna
 
 ## Verification
 
-`TestUnansweredActionIsNotRetryable` in `packages/daemon/browsertools` covers a timeout, a cancelled call and a lost host for reading and acting commands.
+`TestUnansweredActionIsNotRetryable` in `packages/daemon/agents/browsertools` covers a timeout, a cancelled call and a lost host for reading and acting commands.

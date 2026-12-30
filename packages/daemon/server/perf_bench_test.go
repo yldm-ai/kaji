@@ -16,12 +16,12 @@ import (
 
 	"github.com/coder/websocket"
 	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
-	"github.com/yldm-ai/kaji/packages/daemon/hub"
-	"github.com/yldm-ai/kaji/packages/daemon/providers"
-	"github.com/yldm-ai/kaji/packages/daemon/secrets"
-	"github.com/yldm-ai/kaji/packages/daemon/session"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/daemon/system/secrets"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

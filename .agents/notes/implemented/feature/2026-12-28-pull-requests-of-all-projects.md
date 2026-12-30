@@ -21,7 +21,7 @@ Kaji Desktop has a page for the open change requests of every project of the act
 ## Alternatives considered
 
 - **A list in the Git pane**: it is there already for one checkout. It needs an open workspace of the repository, and nothing shows across repositories.
-- **A list kept by the daemon**: every client would share one reading, and events could keep it current. It needs a store and a subscription for a page that is open some minutes a day. `packages/daemon/repowatch` can feed it later.
+- **A list kept by the daemon**: every client would share one reading, and events could keep it current. It needs a store and a subscription for a page that is open some minutes a day. `packages/daemon/repo/repowatch` can feed it later.
 - **Taking the list of tasks away**: one sidebar less to maintain. Its groups, filters, selection and keys have no other place.
 - **Offering every merge that GitHub allows**: a failed optional check would not stand in the way. The page is for merging quickly down a list, where a red check is easily missed. The forge is one press away for the exception.
 

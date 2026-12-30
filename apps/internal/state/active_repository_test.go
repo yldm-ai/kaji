@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -355,9 +356,16 @@ func TestGitRequestsUseGitWorkspace(t *testing.T) {
 	}
 	parse(".", check)
 	parse("../ui", check)
-	// The phone and Studio have views of their own.
-	parse("../../companion/internal", check)
-	parse("../../studio/internal", check)
+	// A client can have views of its own.
+	own, err := filepath.Glob("../../*/internal")
+	if err != nil || len(own) == 0 {
+		t.Fatalf("found no views of a client: %v", err)
+	}
+	for _, dir := range own {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(dir), "nsgo.yaml")); err == nil {
+			parse(dir, check)
+		}
+	}
 	for name := range allowed {
 		if !used[name] {
 			t.Errorf("%s needs no exception any more", name)

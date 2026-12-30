@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
-	kajigit "github.com/yldm-ai/kaji/packages/daemon/git"
-	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
+	kajigit "github.com/yldm-ai/kaji/packages/daemon/repo/git"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

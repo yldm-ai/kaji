@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/terminal"
+	"github.com/yldm-ai/kaji/packages/daemon/workspace/terminal"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

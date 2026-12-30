@@ -4,13 +4,12 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/syntax"
@@ -41,8 +40,47 @@ func McpDraftOf(c protocol.McpServerConfig) McpDraft {
 	return McpDraft{Target: McpTarget(c), Values: strings.Join(lines, "\n")}
 }
 
-// plainMcpWord matches a word that the shell rules leave as it is. "${NAME}" names a secret, "{NAME}" an input of a server of the directory, and both stay readable.
-var plainMcpWord = regexp.MustCompile(`^([A-Za-z0-9_./:=@,+%~-]|\$?\{[A-Za-z0-9_-]+\})+$`)
+// isPlainMcpWord reports whether w matches `^([A-Za-z0-9_./:=@,+%~-]|\$?\{[A-Za-z0-9_-]+\})+$`, which the shell rules leave as it is while keeping "${NAME}" secrets and "{NAME}" directory inputs readable.
+func isPlainMcpWord(w string) bool {
+	if len(w) == 0 {
+		return false
+	}
+	for i := 0; i < len(w); {
+		c := w[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+			c == '_' || c == '.' || c == '/' || c == ':' || c == '=' || c == '@' ||
+			c == ',' || c == '+' || c == '%' || c == '~' || c == '-' {
+			i++
+			continue
+		}
+		if c == '$' {
+			i++
+			if i >= len(w) || w[i] != '{' {
+				return false
+			}
+			c = '{'
+		}
+		if c == '{' {
+			i++
+			start := i
+			for i < len(w) {
+				ch := w[i]
+				if (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' {
+					i++
+					continue
+				}
+				break
+			}
+			if i == start || i >= len(w) || w[i] != '}' {
+				return false
+			}
+			i++
+			continue
+		}
+		return false
+	}
+	return true
+}
 
 // McpTarget is the command line or URL of a server.
 func McpTarget(c protocol.McpServerConfig) string {
@@ -52,19 +90,31 @@ func McpTarget(c protocol.McpServerConfig) string {
 	if c.Command == "" {
 		return ""
 	}
-	words := make([]string, 0, len(c.Args)+1)
-	for _, w := range append([]string{c.Command}, c.Args...) {
-		if plainMcpWord.MatchString(w) {
-			words = append(words, w)
-			continue
+	quote := func(w string) string {
+		if isPlainMcpWord(w) {
+			return w
 		}
 		q, err := syntax.Quote(w, syntax.LangPOSIX)
 		if err != nil {
-			q = w
+			return w
 		}
-		words = append(words, q)
+		return q
 	}
-	return strings.Join(words, " ")
+	if len(c.Args) == 0 {
+		return quote(c.Command)
+	}
+	total := len(c.Command)
+	for _, a := range c.Args {
+		total += 1 + len(a)
+	}
+	var b strings.Builder
+	b.Grow(total)
+	b.WriteString(quote(c.Command))
+	for _, a := range c.Args {
+		b.WriteByte(' ')
+		b.WriteString(quote(a))
+	}
+	return b.String()
 }
 
 // ErrMcpValues says that a line of a draft's values is not a name and a value.

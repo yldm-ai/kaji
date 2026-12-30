@@ -8,7 +8,7 @@ EveryAPI starts Claude Code, Codex and Antigravity with approvals skipped, but t
 
 Kaji lost the choice in these places:
 
-- The [EveryAPI profiles](../../../../packages/daemon/providers/everyapi.go) named `default`, the mode that asks, as their default mode. In it Claude Code gets `--permission-mode default`, which makes EveryAPI leave out its own flag, and the shim removes that flag for Codex and Antigravity.
+- The [EveryAPI profiles](../../../../packages/daemon/agents/providers/everyapi.go) named `default`, the mode that asks, as their default mode. In it Claude Code gets `--permission-mode default`, which makes EveryAPI leave out its own flag, and the shim removes that flag for Codex and Antigravity.
 - `Manager.create` turned a missing mode into `default` whatever the provider's default mode was. `default_mode_id` in config.yaml had no effect on such sessions either.
 - `kaji run` and `kaji control register` always sent `default`, and the composer of the app started with it, so the daemon could not tell it from a choice.
 - `agy acp` lists no mode that skips approvals, so full access could not be chosen for Antigravity at all.
@@ -20,7 +20,7 @@ Kaji lost the choice in these places:
 
 - **Kaji's mode stays the only authority, and its default follows EveryAPI.** A provider whose command starts through EveryAPI has `full-access` as its default mode. The shim goes on removing EveryAPI's flags, so a session in `plan` or `default` is held to that.
 - **Whoever chose to be asked is asked.** `default_mode_id` of the provider wins. `"dangerous_mode": false` in EveryAPI's settings.json keeps `default`; a file without the key is no such choice.
-- **Claude Code keeps `default` for root without `IS_SANDBOX`**, because it [refuses to start](../../../../packages/daemon/providers/claude.go) with approvals skipped there.
+- **Claude Code keeps `default` for root without `IS_SANDBOX`**, because it [refuses to start](../../../../packages/daemon/agents/providers/claude.go) with approvals skipped there.
 - **A request without a mode starts in the provider's default mode** (`Manager.startMode`), for every provider. A provider's own name for the mode that asks stays `default`.
 - **A child does not gain authority by leaving the mode out.** Under a caller that asks or only plans it starts in `default`, under `auto` in `auto`. For a child on another host, which does not know the caller, `RemoteChildMode` settles this before the request is sent.
 - **Full access of an ACP agent without such a mode is kept by Kaji**: the agent runs in the mode that asks, and the adapter allows what it asks for. A turn held to reading still goes through the usual refusal.

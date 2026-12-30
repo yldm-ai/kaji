@@ -140,7 +140,7 @@ func (r *BackgroundRefreshState) look(ctx context.Context) {
 				hosts = append(hosts, h.ID)
 			}
 		}
-		s.checkConnections()
+		s.checkConnections(false)
 	}) {
 		return
 	}

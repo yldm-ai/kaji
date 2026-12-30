@@ -8,7 +8,7 @@ Every computer ran a load balancer that held port 6767 and started the daemon be
 
 ## Decision
 
-A home has one daemon process. It holds the address itself and becomes the next version with `execve`, in `packages/daemon/selfupdate`.
+A home has one daemon process. It holds the address itself and becomes the next version with `execve`, in `packages/daemon/release/selfupdate`.
 
 - **Order**: the new binary runs `daemon rehearse`, which opens a copy of the database. The daemon then drains, which fails with `BusyError` while it does work that only it can finish. After that it records the trial, selects the build and replaces its program. Before the drain a failure changes nothing.
 - **What passes over**: the listening socket and the pipes of running scripts, as inherited descriptors described by an unlinked temporary file. The PID stays, so scripts stay children of the daemon and their exit codes arrive. Workers of sessions and terminals are separate processes that the new daemon connects to by their sockets.
@@ -32,4 +32,4 @@ A home has one daemon process. It holds the address itself and becomes the next 
 
 ## Verification
 
-`apps/cli/internal/daemoncmd/standalone_test.go` replaces real processes beside a running script, a terminal and constant connections, and with builds that fail the rehearsal, fail to start, hang and crash. `TestRolloutAppliesABuild` does the same through `kaji rollout apply`. `packages/daemon/scripts/adopt_test.go` checks that no output is lost.
+`apps/cli/internal/daemoncmd/standalone_test.go` replaces real processes beside a running script, a terminal and constant connections, and with builds that fail the rehearsal, fail to start, hang and crash. `TestRolloutAppliesABuild` does the same through `kaji rollout apply`. `packages/daemon/workspace/scripts/adopt_test.go` checks that no output is lost.

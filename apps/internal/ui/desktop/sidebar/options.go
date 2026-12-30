@@ -5,22 +5,22 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/sidebar"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// listOptions is the ⋯ at the end of the search box: how the list is grouped (by status, or by project as the workspace list did), the filter field, the label filter, what the rows show beside their title, the project grouping's own options, and which workspaces it hides by origin (Orca sidebar layout filters).
+// listOptions keeps grouping, project folding and filters together.
 func listOptions(cx *core.Scope, app *state.AppState, filterShown *core.Signal[bool]) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	return listOptionsMenu(cx, app, filterShown, motion.MenuFace{
 		Style: core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6, FlexShrink: core.NoShrink, Margin: core.Edges{Right: 3}},
 		StyleFunc: func() core.Style {
-			if (!app.Workbench() && sh.GroupingNow() != state.SidebarGroupStatus) || len(sh.HiddenProvenance.Get()) > 0 || app.SelectedLabelID.Get() != "" {
+			if (app.Workbench() && sh.GroupingNow() != state.SidebarGroupProject) || (!app.Workbench() && sh.GroupingNow() != state.SidebarGroupStatus) || len(sh.HiddenProvenance.Get()) > 0 || app.SelectedLabelID.Get() != "" {
 				return core.Style{Background: colors.Now().Selection}
 			}
 			return core.Style{}
@@ -48,15 +48,12 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 	persisted := func(p *core.Persisted[bool]) func() {
 		return func() { _ = p.Set(!p.GetUntracked()) }
 	}
-	var grouping core.Node = core.Group{}
-	if !app.Workbench() {
-		grouping = core.Group{
-			group(state.SidebarGroupStatus, "sidebar-group-status", func() string { return locales.ShellGroupByStatus(cx) }),
-			group(state.SidebarGroupProject, "sidebar-group-project", func() string { return locales.ShellGroupByProject(cx) }),
-			group(state.SidebarGroupTimeline, "sidebar-group-timeline", func() string { return locales.ShellGroupByTime(cx) }),
-			group(state.SidebarGroupTopic, "sidebar-group-topic", func() string { return locales.ShellGroupByTopic(cx) }),
-			ui.MenuSeparator{},
-		}
+	grouping := core.Group{
+		group(state.SidebarGroupStatus, "sidebar-group-status", func() string { return locales.ShellGroupByStatus(cx) }),
+		group(state.SidebarGroupProject, "sidebar-group-project", func() string { return locales.ShellGroupByProject(cx) }),
+		group(state.SidebarGroupTimeline, "sidebar-group-timeline", func() string { return locales.ShellGroupByTime(cx) }),
+		group(state.SidebarGroupTopic, "sidebar-group-topic", func() string { return locales.ShellGroupByTopic(cx) }),
+		ui.MenuSeparator{},
 	}
 	return motion.Menu{
 		TestID:       "sidebar-options",
@@ -135,18 +132,16 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 					return core.Group{
 						toggle("sidebar-active-first", func() string { return locales.SidebarActiveFirst(cx) }, app.SidebarActiveFirst.Get, func() { app.SidebarActiveFirst.Update(func(v bool) bool { return !v }) }),
 						toggle("sidebar-nested", func() string { return locales.SidebarNested(cx) }, sh.SidebarNested.Get, persisted(sh.SidebarNested)),
-						core.Show{When: func() bool { return !app.Workbench() }, Then: func(cx *core.Scope) core.Node {
-							return motion.MenuItem{
-								TestID: "sidebar-fold-projects",
-								TextFunc: func() string {
-									if sh.ProjectsFolded() {
-										return locales.SidebarExpandProjects(cx)
-									}
-									return locales.SidebarCollapseProjects(cx)
-								},
-								OnSelect: func() { sh.FoldProjects(!core.Untracked(cx, sh.ProjectsFolded)) },
-							}
-						}},
+						motion.MenuItem{
+							TestID: "sidebar-fold-projects",
+							TextFunc: func() string {
+								if sh.ProjectsFolded() {
+									return locales.SidebarExpandProjects(cx)
+								}
+								return locales.SidebarCollapseProjects(cx)
+							},
+							OnSelect: func() { sh.FoldProjects(!core.Untracked(cx, sh.ProjectsFolded)) },
+						},
 					}
 				},
 			},
@@ -226,56 +221,6 @@ func filterField(cx *core.Scope, app *state.AppState) core.Node {
 func setGrouping(app *state.AppState, mode string) {
 	_ = app.Shell.SidebarGrouping.Set(mode)
 	_ = app.Shell.SidebarProjectHint.Set(false)
-}
-
-func workbenchGroups(cx *core.Scope, app *state.AppState) core.Node {
-	if !app.Workbench() {
-		return core.Group{}
-	}
-	colors := ui.ColorsOf(cx)
-	tab := func(mode string, title, label func(*core.Scope) string) core.Node {
-		selected := func() bool { return app.Shell.GroupingNow() == mode }
-		name := func() string { return label(cx) }
-		return motion.Button{
-			TestID: "workbench-group-" + mode, Selected: selected, LabelFunc: name, Tooltip: core.Text{ContentFunc: name},
-			OnPress: func(core.PressEvent) { setGrouping(app, mode) },
-			Style:   core.Style{Height: core.Pt(28), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-			StyleFunc: func() core.Style {
-				if selected() {
-					return core.Style{Background: colors.Background(), Color: colors.Text()}
-				}
-				return core.Style{Color: colors.Muted(), Hover: &core.Style{Background: colors.Hover(), Color: colors.Text()}}
-			},
-			Children: []core.Node{core.Text{ContentFunc: func() string { return title(cx) }, MaxLines: 1, Style: core.Style{FontSize: 11, FontWeight: ui.Semibold}}},
-		}
-	}
-	return core.View{Style: core.Style{Direction: core.Row, Gap: 2, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink, Padding: core.Edges{Top: 1, Right: 8, Bottom: 4, Left: 8}}, Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Padding: core.Symmetric(2, 2), CornerRadius: 8}, StyleFunc: func() core.Style { return core.Style{Background: ui.Alpha(colors.Text(), 0.05)} }, Children: []core.Node{
-			tab(state.SidebarGroupProject, locales.BoardProject, locales.ShellGroupByProject),
-			tab(state.SidebarGroupStatus, locales.DaemonStatus, locales.ShellGroupByStatus),
-			tab(state.SidebarGroupTimeline, locales.InboxSnoozeTime, locales.ShellGroupByTime),
-			tab(state.SidebarGroupTopic, locales.TopicTitle, locales.ShellGroupByTopic)}},
-		core.Show{When: func() bool { return app.Shell.GroupingNow() == state.SidebarGroupProject }, Then: func(cx *core.Scope) core.Node {
-			folded := app.Shell.ProjectsFolded
-			label := func() string {
-				if folded() {
-					return locales.SidebarExpandProjects(cx)
-				}
-				return locales.SidebarCollapseProjects(cx)
-			}
-			return motion.Button{TestID: "sidebar-quick-fold", LabelFunc: label, Tooltip: core.Text{ContentFunc: label},
-				OnPress:   func(core.PressEvent) { app.Shell.FoldProjects(!core.Untracked(cx, folded)) },
-				Style:     core.Style{Height: core.Pt(28), Width: core.Pt(22), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 7},
-				StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
-				Children: []core.Node{core.Icon{SVGFunc: func() *core.SVG {
-					if folded() {
-						return lucide.ChevronsUpDown()
-					}
-					return lucide.ChevronsDownUp()
-				}, Style: core.Style{Width: core.Pt(15), Height: core.Pt(15)}, StyleFunc: theme.Colored(colors.Muted)}},
-			}
-		}},
-	}}
 }
 
 // projectHint offers a user of the former workspace list, once, to group the list by project as it was.

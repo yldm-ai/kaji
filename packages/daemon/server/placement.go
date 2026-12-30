@@ -11,14 +11,15 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/cloud"
-	"github.com/yldm-ai/kaji/packages/daemon/hub"
-	"github.com/yldm-ai/kaji/packages/daemon/placement"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/cloud"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/hub"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/placement"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -246,6 +247,32 @@ func (d *Daemon) reserve(ctx context.Context, req protocol.HostReserveRequest) (
 			return refuse(protocol.PlacementNoProvider)
 		}
 	}
+	for _, tool := range req.RequiredTools {
+		if _, err := exec.LookPath(tool); err != nil {
+			return refuse(protocol.PlacementNoTools)
+		}
+	}
+	if req.RequireKubeconfig {
+		config := os.Getenv("KUBECONFIG")
+		if config == "" {
+			home, homeErr := os.UserHomeDir()
+			if homeErr == nil {
+				config = filepath.Join(home, ".kube", "config")
+			}
+		}
+		found := false
+		for _, path := range strings.Split(config, string(os.PathListSeparator)) {
+			if path != "" {
+				if _, statErr := os.Stat(path); statErr == nil {
+					found = true
+					break
+				}
+			}
+		}
+		if !found {
+			return refuse(protocol.PlacementNoKubeconfig)
+		}
+	}
 	if req.RemoteURL != "" {
 		proj, err := d.findMoveProject(ctx, req.RemoteURL)
 		if err != nil {
@@ -334,9 +361,13 @@ func sameRules(a, b protocol.HostRules) bool {
 
 // placeKeyed finds the host and creates the workspace there. tell gets the news for whoever waits. While the daemon stops, the record of the task is left as it is: the next daemon goes on with it or says that it was lost.
 func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(string), req protocol.CreateWorkspaceRequest, key string) (resp protocol.CreateWorkspaceResponse, err error) {
-	want := protocol.HostReserveRequest{Provider: req.Placement.Provider, HostRules: req.Placement.HostRules}
+	want := protocol.HostReserveRequest{Provider: req.Placement.Provider, RequiredTools: req.Placement.RequiredTools, RequireKubeconfig: req.Placement.RequireKubeconfig, HostRules: req.Placement.HostRules}
 	if req.InitialSession != nil {
 		want.Provider = cmp.Or(want.Provider, req.InitialSession.Provider)
+		if len(want.RequiredTools) == 0 {
+			want.RequiredTools = req.InitialSession.RequiredTools
+		}
+		want.RequireKubeconfig = want.RequireKubeconfig || req.InitialSession.RequireKubeconfig
 	}
 	req.Placement, req.Reservation = nil, ""
 	var task string
@@ -492,7 +523,7 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 			ready := func(step func(ctx context.Context, host, repo string, say func(string)) error) bool {
 				began := time.Now()
 				if err := step(ctx, h.ID, want.RemoteURL, func(text string) { say("%s: %s", h.Name, text) }); err != nil {
-					refused[h.ID], noClone[h.ID] = protocol.PlacementNoProject, err
+					refused[h.ID], noClone[h.ID] = protocol.PlacementNoRepoAccess, err
 					d.logger().Warn("cloud node could not be prepared for new work", "host", h.Name, "err", err)
 					return false
 				}
@@ -536,7 +567,7 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 					if ctx.Err() != nil {
 						return fail(ctx.Err())
 					}
-					refused[h.ID], noClone[h.ID] = protocol.PlacementNoProject, err
+					refused[h.ID], noClone[h.ID] = protocol.PlacementNoRepoAccess, err
 					d.logger().Warn("host could not clone the project for new work", "host", h.Name, "err", err)
 					continue
 				}
@@ -777,7 +808,7 @@ func (d *Daemon) forwardWorkspace(ctx context.Context, req protocol.CreateWorksp
 // lasting reports whether a refusal is about the work itself, which waiting does not change.
 func lasting(reason string) bool {
 	switch reason {
-	case protocol.PlacementNoProject, protocol.PlacementNoProvider, protocol.PlacementNoAgents, protocol.PlacementNoGit, protocol.PlacementOtherBase, protocol.PlacementNotKnown, protocol.PlacementLabels, protocol.PlacementTaint:
+	case protocol.PlacementNoProject, protocol.PlacementNoRepoAccess, protocol.PlacementNoTools, protocol.PlacementNoKubeconfig, protocol.PlacementNoProvider, protocol.PlacementNoAgents, protocol.PlacementNoGit, protocol.PlacementOtherBase, protocol.PlacementNotKnown, protocol.PlacementLabels, protocol.PlacementTaint:
 		return true
 	}
 	return false
@@ -799,7 +830,7 @@ func hostReasons(st protocol.PlacementStatus, refused map[string]string, noClone
 		if h.ID == "" || movable {
 			reason := hostReason(h, refused)
 			words = placementReason(reason, h.Load, rules)
-			if err := noClone[h.ID]; err != nil && reason == protocol.PlacementNoProject {
+			if err := noClone[h.ID]; err != nil && (reason == protocol.PlacementNoProject || reason == protocol.PlacementNoRepoAccess) {
 				words = "could not clone the project: " + err.Error()
 			}
 		}

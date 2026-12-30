@@ -30,7 +30,8 @@ kaji cloud destroy <node>
 
   `gh` on each node then has a token for the node's repositories only. It is for one owner at a time: that of the repository which work named last. To see what it opens, run `gh api installation/repositories` on the node. It has the permissions of the app for code, pull requests, issues, workflows and checks, never for administration or secrets. With Contents: read instead, nodes cannot merge. A token ends after an hour and the daemon replaces it before, and within minutes after you change the permissions or installations of the app. The app's key stays on the daemon's computer.
 - A pool node's default disk is sized for its compile load: 40 GB for Ubuntu, the image tools and the free-space reserve, plus 30 GB per `cloud_pool.sessions_per_node` session (100 GB at the default of two sessions). `kaji cloud create --disk` and `cloud_pool.disk_gb` override it for new nodes; at AWS, Google Cloud and Azure its price counts against the budget. Azure bills disks by fixed sizes, so a node there gets the next one: 128 GB for 100. Cloud-init expands the root filesystem to the provisioned volume before the node is ready, including when an image was built on a smaller root disk.
-- A node stays while it runs a session, script or terminal, has an active schedule, or holds changes, commits or stashes that exist nowhere else. Its session history is destroyed with it.
+- A node stays while it runs a session, script or terminal, has an active schedule, or was idle for less than two hours and holds changes, commits or stashes that exist nowhere else. Its session history is destroyed with it.
+- Unsaved work ends up on the daemon's computer: after two idle hours, or the node's idle time if that is longer, the daemon copies it to `~/.kaji/cloud-salvage/<node>-<time>.tar.gz`, checks the copy and then destroys the node. Nothing is pushed, and nothing deletes the archives. `README.txt` in one says how to get the work back: commits, uncommitted files and stashes are in a Git bundle for `git fetch`, and what no bundle can hold is there as a copy of its folder. When the copy fails, for example because it is larger than 8 GB, the node stays, `kaji cloud list` says why, and a `cloud.step_failed` event tells you once. The daemon tries again every half hour. Files that Git ignores, such as `.env`, are not copied out of a repository.
 - **Only a running daemon destroys its idle nodes.** While it is off, or cannot reach a node, the machine goes on costing money. `--idle never` turns the automatic destruction off.
 - SSH on the node is open to the internet and accepts only the daemon's key. Alibaba Cloud, Tencent Cloud and Volcengine use a security group of yours (`--security-group`), which has to allow port 22 from the daemon. Alibaba Cloud and Volcengine also need a `--subnet`.
 - Use credentials that may only manage virtual machines; for Azure there is [a role](#azure). Temporary AWS credentials are not supported.
@@ -51,7 +52,7 @@ Use a subscription for the nodes alone: Azure cannot limit a role to the resourc
 
 ```sh
 ID=$(az account show --query id -o tsv)
-az role definition create --role-definition "$(sed "s/SUBSCRIPTION_ID/$ID/" packages/daemon/cloud/azure-role.json)"
+az role definition create --role-definition "$(sed "s/SUBSCRIPTION_ID/$ID/" packages/daemon/fleet/cloud/azure-role.json)"
 az ad sp create-for-rbac --name kaji-nodes --role "Kaji cloud nodes" --scopes "/subscriptions/$ID" --years 1 |
   jq --arg id "$ID" '{tenantId: .tenant, clientId: .appId, clientSecret: .password, subscriptionId: $id}' | kaji cloud login azure
 kaji daemon config set cloud.azure.daily_budget_usd 30     # lets the pool use Azure
@@ -101,12 +102,12 @@ cloud:
 
 The project is the one of `--repo`, or the one that `--project` names. The quote shows the image and why it was chosen.
 
-`packages/daemon/cloud/images/build.sh` makes the images in your own account, with the newest version of every tool. It needs [Packer](https://developer.hashicorp.com/packer), jq, and the `aws` or `gcloud` command signed in:
+`packages/daemon/fleet/cloud/images/build.sh` makes the images in your own account, with the newest version of every tool. It needs [Packer](https://developer.hashicorp.com/packer), jq, and the `aws` or `gcloud` command signed in:
 
 ```sh
-packages/daemon/cloud/images/build.sh aws                                    # all layers, in ap-northeast-1
-KAJI_IMAGE_PROJECT=my-project packages/daemon/cloud/images/build.sh gcp go   # base and go, in asia-northeast1
-packages/daemon/cloud/images/build.sh aws --check                            # only say which are outdated
+packages/daemon/fleet/cloud/images/build.sh aws                                    # all layers, in ap-northeast-1
+KAJI_IMAGE_PROJECT=my-project packages/daemon/fleet/cloud/images/build.sh gcp go   # base and go, in asia-northeast1
+packages/daemon/fleet/cloud/images/build.sh aws --check                            # only say which are outdated
 ```
 
 It skips images that are current and keeps the two newest of each layer. The workflow `cloud-images.yml` runs it every day once its repository variables are set. Nodes start from the newest image called `kaji-<layer>-<arch>`: an image family at Google Cloud, the tag `kaji-image` at AWS, where every region has its own images. **Without such an image a node starts from plain Ubuntu and installs the same tools itself**, which takes some minutes longer. Azure nodes always do that, and nodes at the other providers when you name a layer.
