@@ -125,6 +125,12 @@ func TestThePhoneLooksInTheBackground(t *testing.T) {
 	if len(app.Notifications) != 1 {
 		t.Fatalf("on screen it told %q", told())
 	}
+	// The app has to hear of it while it is on screen: what it hears first when it is away it tells, with or without the refresh.
+	app.Post(func() { s.checkConnections(false) })
+	app.WaitUntil(30*time.Second, func() bool {
+		a := s.sessionUntracked(second)
+		return a != nil && a.AttentionRequired
+	})
 
 	app.SetEnvironment(away)
 	app.Post(func() {

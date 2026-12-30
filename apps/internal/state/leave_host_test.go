@@ -113,8 +113,12 @@ func TestQuestionsAboutPromptsStayWithTheirComputer(t *testing.T) {
 		}
 	}
 
+	// The app is still on the second computer.
 	save(secondOwner, "Deploy the blog.")
-	visit("second", second.WSURL())
+	app.WaitUntil(20*time.Second, func() bool {
+		_, has := s.Prompts.Find("deploy")
+		return s.ActiveHostID.GetUntracked() == "second" && has
+	})
 	app.Post(func() {
 		sp, _ := s.Prompts.Find("deploy")
 		s.Prompts.Form.Set(&PromptForm{Prompt: sp})
