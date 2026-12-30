@@ -30,7 +30,7 @@ func officeWorkspace(t *testing.T, d *server.Daemon) (id, root string) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
 	for _, name := range []string{"budget.xlsx", "budget.xls", "report.docx", "deck.pptx"} {
-		data, err := os.ReadFile(filepath.Join("..", "internal", "office", "testdata", name))
+		data, err := os.ReadFile(filepath.Join("..", "internal", "content", "office", "testdata", name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -260,7 +260,7 @@ func OfficeDocumentAfterRestart(t *testing.T) {
 // PhoneOfficeDocument reads a workbook on a phone, which cannot change it.
 func PhoneOfficeDocument(t *testing.T) {
 	app, _, ws := fixture.AcceptI18nApp(t, "en", 390, 844, core.IdiomPhone)
-	data, err := os.ReadFile(filepath.Join("..", "internal", "office", "testdata", "budget.xlsx"))
+	data, err := os.ReadFile(filepath.Join("..", "internal", "content", "office", "testdata", "budget.xlsx"))
 	if err != nil {
 		t.Fatal(err)
 	}
