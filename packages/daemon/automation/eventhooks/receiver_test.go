@@ -134,6 +134,35 @@ func TestReceiverDedupesRebuiltBacklogByContent(t *testing.T) {
 	}
 }
 
+// The number of a summary that is left out counts, or the next event would look as if one were missing.
+func TestReceiverCountsTheNumberOfARebuiltBacklog(t *testing.T) {
+	var log strings.Builder
+	r, err := OpenReceiver(filepath.Join(t.TempDir(), "events.jsonl"), "", slog.New(slog.NewTextHandler(&log, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	now := time.Now().UTC()
+	backlog := &protocol.HookBacklog{Count: 3, Types: map[string]int{protocol.HookSessionIdle: 3}, From: now.Add(-time.Hour), To: now}
+	for i, ev := range []protocol.HookEvent{
+		{ID: "first", Type: protocol.HookEventsBacklog, Backlog: backlog},
+		{ID: "rebuilt", Type: protocol.HookEventsBacklog, Backlog: backlog},
+		{ID: "next", Type: protocol.HookSessionIdle},
+	} {
+		ev.ServerID, ev.Stream, ev.HostSequence, ev.Time = "srv", "stream", int64(i+1), now.Add(time.Duration(i)*time.Second)
+		body, err := json.Marshal(ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code := post(r, string(body), nil); code != http.StatusOK {
+			t.Fatalf("%s: %d", ev.ID, code)
+		}
+	}
+	if got := log.String(); !strings.Contains(got, "id=rebuilt") || strings.Contains(got, "may be missing") {
+		t.Errorf("log = %s", got)
+	}
+}
+
 func TestReceiverRefusesWhatIsNoEvent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
 	r := openReceiver(t, path, "s3cret")
