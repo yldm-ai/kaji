@@ -60,16 +60,18 @@ type world struct {
 	refuses []string
 	// refusedTypes are the machine types that no account may have.
 	refusedTypes []string
-	types        []string // asked for
-	hosts        map[string]string
-	nodeConfig   map[string]protocol.DaemonConfig
-	configSets   int
-	activity     protocol.CloudActivity
-	quiet        int64  // seconds since a session last changed
-	onHold       func() // runs when a node is asked to take no new work
-	held         bool
-	released     int
-	callErr      error
+	// overQuota are the machine types that have more cores than the accounts may use, and unpriced those that no provider quotes.
+	overQuota, unpriced []string
+	types               []string // asked for
+	hosts               map[string]string
+	nodeConfig          map[string]protocol.DaemonConfig
+	configSets          int
+	activity            protocol.CloudActivity
+	quiet               int64  // seconds since a session last changed
+	onHold              func() // runs when a node is asked to take no new work
+	held                bool
+	released            int
+	callErr             error
 	// packed is the archive with the unsaved work of the node, fetched what of it arrives, and packErr why there is none.
 	packed, fetched string
 	packErr         error
@@ -83,7 +85,9 @@ type world struct {
 	rates     []store.CloudSpend
 	ledgerErr error
 	stopped   map[string]bool
-	alerts    int
+	// onStart runs when the provider is asked to start a stopped machine, whose start fails with what it returns.
+	onStart func() error
+	alerts  int
 
 	scripts    []string
 	androidErr error
@@ -142,6 +146,9 @@ func (p fakeProvider) Offer(_ context.Context, s protocol.CloudNodeSpec) (Offer,
 	if s.InstanceType == "mystery" {
 		price = protocol.CloudPrice{Note: "unknown"}
 	}
+	if slices.Contains(p.w.unpriced, s.InstanceType) {
+		return Offer{}, errors.New("no price for " + s.InstanceType)
+	}
 	zones := ""
 	if s.Zone == "" {
 		s.Zone, zones, _ = strings.Cut(p.w.zones, " ")
@@ -163,7 +170,7 @@ func (p fakeProvider) Create(ctx context.Context, r Request) error {
 	if slices.Contains(p.w.full, r.Spec.Zone) {
 		return noCapacityError{errors.New(r.Spec.Zone + " is full")}
 	}
-	if slices.Contains(p.w.refuses, p.account) {
+	if slices.Contains(p.w.refuses, p.account) || slices.Contains(p.w.overQuota, r.Spec.InstanceType) {
 		return errors.New("quota exceeded")
 	}
 	if p.w.createErr != nil {
@@ -192,6 +199,11 @@ func (p fakeProvider) Stop(_ context.Context, r Request) error {
 
 func (p fakeProvider) Start(_ context.Context, r Request) error {
 	defer p.w.lock()()
+	if p.w.onStart != nil {
+		if err := p.w.onStart(); err != nil {
+			return err
+		}
+	}
 	delete(p.w.stopped, r.NodeID)
 	return nil
 }

@@ -3,12 +3,14 @@
 package cloud
 
 import (
+	"errors"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -157,6 +159,61 @@ func TestDailyCapHolds(t *testing.T) {
 			t.Fatalf("nodes = %+v", nodesOf(t, m))
 		}
 	})
+}
+
+// TestStoppedNodeStartsAfterACrash: a daemon that ended between saving that a stopped node starts and asking the provider asks after its restart, unless the budget holds the node by then.
+func TestStoppedNodeStartsAfterACrash(t *testing.T) {
+	for name, c := range map[string]struct {
+		cap    float64
+		starts int
+		want   protocol.CloudNodePhase
+	}{
+		"budget left": {cap: 100, starts: 1, want: protocol.CloudNodeReady},
+		"no budget":   {cap: 0.01, want: protocol.CloudNodePaused},
+	} {
+		t.Run(name, func(t *testing.T) {
+			poolBubble(t, func(t *testing.T, w *world, m *Manager) {
+				w.set(func() { w.activity.Working = []string{"1 running session"} })
+				w.limit("aws", 1)
+				n := poolNode(t, m)
+				pass(5 * time.Hour)
+				onlyNode(t, m, protocol.CloudNodePaused)
+
+				// What is saved when the provider is asked is all that a crash leaves.
+				var saved map[string]store.CloudNodeRecord
+				w.set(func() {
+					w.onStart = func() error {
+						if saved == nil {
+							saved = maps.Clone(w.records)
+						}
+						return errors.New("the daemon ends")
+					}
+				})
+				w.limit("aws", 100)
+				pass(2 * time.Minute)
+				m.Close()
+				if saved[n.ID].Node.Phase != protocol.CloudNodeBooting {
+					t.Fatalf("saved before the start: %+v", saved[n.ID].Node)
+				}
+
+				starts := 0
+				w.set(func() {
+					w.records = saved
+					w.onStart = func() error { starts++; return nil }
+				})
+				w.limit("aws", c.cap)
+				again := w.manager(t, m.o.Dir)
+				defer again.Close()
+				pass(3 * time.Minute)
+				onlyNode(t, again, c.want)
+				w.set(func() {
+					if starts != c.starts || w.stopped[n.ID] != (c.want == protocol.CloudNodePaused) || w.destroys != 0 {
+						t.Errorf("%d starts, stopped = %v, %d destroyed", starts, w.stopped, w.destroys)
+					}
+				})
+			})
+		})
+	}
 }
 
 func TestGrowMakesOneNodeForSeveralSessions(t *testing.T) {
@@ -457,6 +514,48 @@ func TestTierFallsBack(t *testing.T) {
 		}
 		if nodes := nodesOf(t, m); len(nodes) != 1 || nodes[0].Spec.InstanceType != "e2-standard-4" {
 			t.Fatalf("nodes = %+v", nodes)
+		}
+	})
+}
+
+// TestTierTypeThatCannotBeHadHoldsOnlyItself: a large machine that the account has no quota or price for keeps neither standard work waiting nor the heavy work, which gets a standard one.
+func TestTierTypeThatCannotBeHadHoldsOnlyItself(t *testing.T) {
+	for name, without := range map[string]func(w *world){
+		"quota": func(w *world) { w.overQuota = []string{"e2-standard-8"} },
+		"price": func(w *world) { w.unpriced = []string{"e2-standard-8"} },
+	} {
+		threeTiers(t, []string{"gcp"}, func(t *testing.T, w *world, m *Manager) {
+			w.set(func() { without(w) })
+			m.Grow(Want{Key: "a", Repo: testRepo, Tier: protocol.TaskTierHeavy})
+			pass(5 * time.Second)
+			if coming, why := m.Grow(Want{Key: "b", Repo: testRepo}); !coming {
+				t.Errorf("%s: standard work gets no node: %s", name, why)
+			}
+			pass(5 * time.Second)
+			if coming, why := m.Grow(Want{Key: "a", Repo: testRepo, Tier: protocol.TaskTierHeavy}); !coming {
+				t.Errorf("%s: heavy work gets no node: %s", name, why)
+			}
+			pass(5 * time.Second)
+			var tiers []string
+			for _, n := range nodesOf(t, m) {
+				if n.Phase != protocol.CloudNodeFailed && n.Spec.InstanceType == "e2-standard-4" {
+					tiers = append(tiers, string(n.Spec.Tier))
+				}
+			}
+			if slices.Sort(tiers); !slices.Equal(tiers, []string{"heavy", "standard"}) {
+				t.Errorf("%s: standard machines for %v", name, tiers)
+			}
+		})
+	}
+	// An account that makes no machine at all is left alone after its standard type failed too.
+	threeTiers(t, []string{"gcp"}, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() { w.refuses = []string{"key of gcp"} })
+		for range 5 {
+			m.Grow(Want{Key: "a", Repo: testRepo, Tier: protocol.TaskTierHeavy})
+			pass(5 * time.Second)
+		}
+		if got := strings.Join(w.types, " "); got != "e2-standard-8 e2-standard-4" {
+			t.Errorf("asked for %s", got)
 		}
 	})
 }

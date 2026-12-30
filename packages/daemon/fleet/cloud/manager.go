@@ -897,18 +897,24 @@ func (m *Manager) drive(n *node) {
 	rec := m.record(n)
 	id := rec.Node.ID
 	told := false
+	if rec.Prepared && rec.Node.Phase == protocol.CloudNodeBooting {
+		m.startAgain(n)
+	}
 	for n.step.Err() == nil {
 		switch m.record(n).Node.Phase {
 		case protocol.CloudNodeCreating, protocol.CloudNodeBooting, protocol.CloudNodeInstalling:
 			if err := m.bringUp(n); err != nil && n.step.Err() == nil {
 				m.o.Logger.Warn("cloud node did not come up", "node", id, "error", err)
 				if m.record(n).Node.Pool {
+					step := new(stepError)
+					// Such as a quota for cores. What fails on a machine that runs would fail on another one too.
+					noMachine := errors.As(err, &step) && step.step == stepCreate && onlyForTier(m.o.Pool(), rec.Node.Spec.AccountRef(), rec.Node.Spec.InstanceType, rec.Node.Spec.Tier)
 					m.mu.Lock()
 					ref, why := rec.Node.Spec.AccountRef(), "the last node did not come up: "+err.Error()
 					switch key := typeKey(ref, rec.Node.Spec.InstanceType); {
 					case errors.As(err, new(typeRefusedError)):
 						m.typeWaits[key] = growWait{time.Now().Add(typeBackoff), why}
-					case errors.As(err, new(noCapacityError)):
+					case noMachine, errors.As(err, new(noCapacityError)):
 						m.typeWaits[key] = growWait{time.Now().Add(growBackoff), why}
 					default:
 						m.growWaits[ref] = growWait{time.Now().Add(growBackoff), why}
@@ -984,7 +990,7 @@ func (m *Manager) bringUp(n *node) error {
 	}
 	if rec.Node.Phase == protocol.CloudNodeCreating {
 		if err := m.create(ctx, n, p); err != nil {
-			return failedStep("create the machine", fmt.Errorf("the machine could not be created: %w", err))
+			return failedStep(stepCreate, fmt.Errorf("the machine could not be created: %w", err))
 		}
 		m.event(protocol.HookCloudCreated, rec.Node, protocol.HookCloud{})
 	}
@@ -995,7 +1001,7 @@ func (m *Manager) bringUp(n *node) error {
 			}
 			// Azure says only while the machine is made that the zone has none, and keeps the network that was made for it in that zone.
 			if err := m.leaveZone(ctx, n, p); err != nil {
-				return failedStep("create the machine", err)
+				return failedStep(stepCreate, err)
 			}
 			return m.bringUp(n)
 		}
@@ -1099,6 +1105,9 @@ func (m *Manager) bringUp(n *node) error {
 	}
 	return err
 }
+
+// stepCreate is the step in which a cloud makes the machine.
+const stepCreate = "create the machine"
 
 // stepError is a failure that ends the setup of a node, with the step it happened in.
 type stepError struct {
