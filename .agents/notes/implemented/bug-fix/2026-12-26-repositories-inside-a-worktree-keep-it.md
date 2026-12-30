@@ -15,6 +15,8 @@ Changes and commits that were only in that repository were gone, and no branch o
 ## Decision
 
 - **`git.NestedRepositories` looks for them.** It starts from the untracked folders that git lists without any ignore rules and goes through them, whatever their names are. It follows no links, because a removal only unlinks them.
+- **Submodules count too**, with those inside them and the repositories in their ignored folders. The repository of a submodule of a linked worktree lies in the record of the worktree and goes with it, and `git status` around it is clean once the commit of the submodule is recorded, pushed or not.
+- **Git refuses to remove a worktree with a submodule without force**, whatever is in it, so nobody could delete one without a dialog that did not say what is lost. When the search finds nothing unsaved and `git status` is clean, which is what git itself asks for elsewhere, `git.RemoveWorktree` passes `--force` for it.
 - **What counts as unsaved**: a changed or new file, a stash, or a commit that no remote branch has. A repository without a remote has all of its commits only there. The commits of a linked worktree whose repository lies elsewhere stay with that repository, so only its changes and the commits of a detached HEAD count.
 - **Not knowing counts like unsaved work.** The search ends after 250,000 folders. When it ends early, a folder cannot be read or git cannot read a repository, the worktree stays and the reason is named.
 - **One check for every way to remove a worktree.** `git.RemoveWorktree` refuses without force, and so does a removal that a plugin carries out. Cleanup reports the new cause `nested_repository` at every "Keep when" level. The list of files at risk names the repositories, so the dialog of an archive shows them.
@@ -25,6 +27,7 @@ Changes and commits that were only in that repository were gone, and no branch o
 
 - **Take the build folder names off the list of the file check**: every worktree with a `node_modules` would then hold thousands of files at risk.
 - **Look only at the first levels of a folder**: fast, but package managers put sources at `vendor/<host>/<owner>/<name>`, and a missed repository is lost work.
+- **Leave submodules to the refusal of git**: no work is lost without force, but its message does not say how to go on, cleanup fails for these worktrees each time, and the forced removal names nothing.
 - **Keep every worktree with a repository inside**: cleanup would never remove the worktrees of projects whose dependencies are clones.
 
 ## Consequences
@@ -35,4 +38,4 @@ Changes and commits that were only in that repository were gone, and no branch o
 
 ## Verification
 
-`TestCleanupKeepsWorkOfRepositoriesInAWorktree` runs the cleanup of a daemon and lost the repository in all five cases with work before the change. `TestNestedRepositories` covers each kind of work, links, damaged repositories, linked worktrees and the forced removal. `TestNestedRepositoriesUnfinishedSearch` covers the limit and a folder that cannot be read. `TestKajiWorkspaceCleanupVisual` shows the reason in the cleanup list.
+`TestCleanupKeepsWorkOfRepositoriesInAWorktree` runs the cleanup of a daemon and lost the repository in all five cases with work before the change. `TestNestedRepositories` covers each kind of work, links, damaged repositories, linked worktrees and the forced removal. `TestWorktreeWithSubmodules` covers submodules and their removal. `TestNestedRepositoriesUnfinishedSearch` covers the limit and a folder that cannot be read. `TestKajiWorkspaceCleanupVisual` shows the reason in the cleanup list.

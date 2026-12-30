@@ -373,7 +373,7 @@ func (d *Daemon) unsavedPlaces(ctx context.Context) ([]unsavedPlace, error) {
 			if tree.Bare {
 				continue
 			}
-			nested := d.git.NestedRepositories(ctx, tree.Path)
+			nested := d.git.HiddenRepositories(ctx, tree.Path)
 			if nested.Unknown {
 				out = append(out, unsavedPlace{what: "folders that could not be searched for repositories in " + tree.Path, dir: tree.Path, unsearched: true})
 			}
