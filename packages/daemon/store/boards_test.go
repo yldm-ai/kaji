@@ -67,3 +67,45 @@ func TestBoardsAndCardsCRUD(t *testing.T) {
 		t.Fatal("card of a deleted board still there")
 	}
 }
+
+func TestPublicationSurvivesReopenAndIsolatedReads(t *testing.T) {
+	home := t.TempDir()
+	st, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if st != nil {
+			st.Close()
+		}
+	}()
+	plan := protocol.BoardPublication{Channel: "Newsletter", PlannedAt: "2030-04-02T08:30:00Z", Assets: "https://example.org/banner", Notes: "After launch"}
+	card := protocol.BoardCard{ID: "news", BoardID: "board", Title: "Spring", Status: protocol.BoardTodo, Publication: &plan}
+	if _, err = st.SaveBoardCard(card); err != nil {
+		t.Fatal(err)
+	}
+	card.Publication.Channel = "Unsaved"
+	check := func() {
+		t.Helper()
+		got, ok, err := st.GetBoardCard("news")
+		if err != nil || !ok || got.Publication == nil || got.Publication.Channel != "Newsletter" {
+			t.Fatalf("stored plan: %+v, %v", got.Publication, err)
+		}
+		got.Publication.Notes = "Another window"
+		list, err := st.ListBoardCards("board")
+		if err != nil || len(list) != 1 || list[0].Publication == nil || list[0].Publication.Notes != "After launch" || list[0].Publication.Assets != plan.Assets {
+			t.Fatalf("list: %+v, %v", list, err)
+		}
+		list[0].Publication.Notes = "An unsaved list change"
+	}
+	check()
+	check()
+	if err = st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err = Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
