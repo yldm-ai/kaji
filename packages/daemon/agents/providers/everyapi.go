@@ -465,7 +465,7 @@ func (e *refusedToken) Unwrap() error { return e.err }
 
 // explainEveryAPIRefusal replaces what EveryAPI says when it refuses the token that Kaji gave this computer. It calls that an expired session and asks for a sign-in, for a token without quota too, and nobody signs in on a node.
 func (p *profileProvider) explainEveryAPIRefusal(err error) error {
-	if err == nil || p.everyAPIToolStr == "" || !strings.Contains(err.Error(), "everyapi auth login") && !strings.Contains(err.Error(), "invalid_access_token") || !everyAPITokenOfNode() {
+	if err == nil || p.everyAPIToolNow() == "" || !strings.Contains(err.Error(), "everyapi auth login") && !strings.Contains(err.Error(), "invalid_access_token") || !everyAPITokenOfNode() {
 		return err
 	}
 	if limit := math.Float64frombits(everyAPIQuotaUsed.Load()); limit != 0 {

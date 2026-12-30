@@ -129,7 +129,7 @@ func (r *Registry) ListSubagentDefinitions(ctx context.Context, providerID, cwd 
 	}
 	var launch LaunchOverride
 	if pp, ok := p.(*profileProvider); ok {
-		p, launch = pp.base, pp.launch
+		p, launch = pp.base, pp.launchNow()
 	}
 	sl, ok := p.(SubagentLister)
 	if !ok {
@@ -171,7 +171,7 @@ func (r *Registry) Diagnostic(ctx context.Context, providerID string) (protocol.
 
 	pp, _ := p.(*profileProvider)
 	if pp != nil {
-		command := strings.Join(pp.launch.Command, " ")
+		command := strings.Join(pp.launchNow().Command, " ")
 		if command == "" {
 			command = "default"
 		}
@@ -216,7 +216,7 @@ func (r *Registry) Diagnostic(ctx context.Context, providerID string) (protocol.
 		// A live probe (for ACP: initialize + session/new) shows whether the agent starts and answers, not just what was cached.
 		pctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		started := time.Now()
-		cat, err := cp.FetchCatalog(pctx, pp.launch)
+		cat, err := cp.FetchCatalog(pctx, pp.launchNow())
 		cancel()
 		elapsed := time.Since(started).Round(time.Millisecond)
 		err = pp.explainEveryAPIRefusal(pp.explainCodexLaunch(err, pp.launch.Env["PATH"]))

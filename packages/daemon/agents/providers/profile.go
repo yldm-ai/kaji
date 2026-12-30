@@ -46,8 +46,10 @@ type profileProvider struct {
 	catalogErr error
 	refreshing bool
 	// signedOut is what the agent's own program said about its account when the catalog was read.
-	signedOut   bool
-	refreshDone chan struct{}
+	signedOut bool
+	// catalogRouted is whether the catalog was read through EveryAPI because the agent has no account of its own.
+	catalogRouted bool
+	refreshDone   chan struct{}
 	// remapSrc is the list of base that remappedModels was made from. Keeping it keeps its memory from being given to another list, which would pass for the same one.
 	remapSrc       []protocol.AgentModelDefinition
 	remappedModels []protocol.AgentModelDefinition
@@ -172,7 +174,7 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 		}
 	}
 
-	if snap.Enabled && snap.Status == protocol.ProviderStatusReady && p.isSignedOut() {
+	if snap.Enabled && snap.Status == protocol.ProviderStatusReady && p.isSignedOut() && !p.canBorrowEveryAPI() {
 		snap.Status = protocol.ProviderStatusUnavailable
 		snap.SignedOut = true
 		snap.Error = p.base.(interface{ signInError() error }).signInError().Error()
@@ -236,7 +238,7 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 	if len(p.conf.ShownModels) > 0 {
 		snap.ShownModels = append([]string(nil), p.conf.ShownModels...)
 	}
-	if p.everyAPIToolStr != "" {
+	if p.everyAPIToolNow() != "" {
 		p.offerEveryAPIFullAccess(&snap)
 	}
 	if p.conf.DefaultModeID != "" && hasMode(snap.Modes, p.conf.DefaultModeID) {
@@ -395,7 +397,7 @@ func (p *profileProvider) cachedCatalog(canRefresh bool) (*ProviderCatalog, erro
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	ttl := catalogTTL
-	if p.signedOut {
+	if p.signedOut && !p.catalogRouted {
 		ttl = signedOutTTL
 	}
 	stale := time.Since(p.catalogAt) > ttl || p.catalog == nil && p.catalogErr == nil
@@ -427,11 +429,21 @@ func (p *profileProvider) startRefreshLocked() chan struct{} {
 		}
 		ctx, cancel := context.WithTimeout(parent, catalogRefreshTimeout)
 		defer cancel()
-		cat, err := cp.FetchCatalog(ctx, p.launch)
 		signedOut := p.askSignedOut(ctx)
+		launch, routed := p.launch, signedOut && p.canBorrowEveryAPI()
+		if routed {
+			launch = p.borrowedLaunch("") // a model that the key lost must not hide the others
+		}
+		cat, err := cp.FetchCatalog(ctx, launch)
+		if routed {
+			preferRouterModel(cat.Models)
+		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		p.signedOut = signedOut
+		if routed != p.catalogRouted {
+			p.catalog = nil // the models of the other account
+		}
+		p.signedOut, p.catalogRouted = signedOut, routed
 		p.refreshing = false
 		p.catalogAt = time.Now()
 		catalogCacheGen.Add(1)
@@ -486,9 +498,11 @@ func (p *profileProvider) RunTurn(ctx context.Context, req TurnRequest, sink Eve
 	if p.launchErr != nil {
 		return TurnResult{}, p.launchErr
 	}
-	req.Launch = p.launch
 	req.Options = MergeProviderOptions(p.conf.Options, req.Options)
-	res, err := p.turns.RunTurn(ctx, req, sink)
+	res, err := p.withAccount(ctx, func(launch LaunchOverride) (TurnResult, error) {
+		req.Launch = launch
+		return p.turns.RunTurn(ctx, req, sink)
+	})
 	err = p.explainCodexLaunch(err, cmp.Or(req.LaunchEnv["PATH"], req.Env["PATH"], p.launch.Env["PATH"]))
 	err = p.explainEveryAPIRefusal(err)
 	if res.Persistence != nil {
@@ -563,7 +577,7 @@ func (p *profileProvider) RewindConversation(ctx context.Context, req RewindRequ
 	if !ok {
 		return nil, ErrRewindUnsupported
 	}
-	req.Launch = p.launch
+	req.Launch = p.launchNow()
 	handle, err := rw.RewindConversation(ctx, req)
 	if handle != nil {
 		handle.Provider = p.id
@@ -582,7 +596,7 @@ func (p *profileProvider) ReadSessionHistory(ctx context.Context, providerSessio
 // ListCommands returns the provider's native commands, falling back to those seen during the last catalog probe.
 func (p *profileProvider) ListCommands(ctx context.Context, cwd string) ([]protocol.SlashCommand, error) {
 	if cl, ok := p.base.(CommandLister); ok {
-		cmds, err := cl.ListCommands(ctx, cwd, p.launch)
+		cmds, err := cl.ListCommands(ctx, cwd, p.launchNow())
 		if err == nil && len(cmds) > 0 {
 			return cmds, nil
 		}
