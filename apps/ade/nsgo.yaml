@@ -14,7 +14,7 @@ updates:
   channel: none
   automatic: true
   automatic_downloads: true
-  # A new version comes with most releases of the daemon (.github/workflows/desktop-update.yml).
+  # A new version comes with most releases of the daemon (.github/scripts/release-desktop.sh).
   interval: 1h
 
 # Every icon shows the wing mark of ../internal/assets/wings/ice.svg: macOS and Linux use it as it is, on its inset rounded tile, and Icon.png (the web) comes from ice-ios.svg. Dev builds pick up ../internal/assets/AppIcon-dev.icns (sunset.svg) and ../internal/assets/Icon-dev.png (sunset-ios.svg) on their own, so that their warm colors tell them from a release.

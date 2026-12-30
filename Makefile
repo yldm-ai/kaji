@@ -1,4 +1,4 @@
-.PHONY: dev dev-web dev-phone build-phone build-phone-store phone-pending test test-app check build cli changelog verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy pages-check pages-test vulnerabilities
+.PHONY: dev dev-web dev-phone release-desktop build-phone build-phone-store phone-pending test test-app check build cli changelog verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy pages-check pages-test vulnerabilities
 
 # A shell may still point Go at a temporary directory on an unmounted volume.
 ifeq ($(origin GOTMPDIR),environment)
@@ -50,6 +50,10 @@ check:
 # "-sign -" signs a Mac build ad hoc: without it NSGo leaves the app unsigned and only writes its entitlements beside it.
 build:
 	go tool nsgo build -target $(TARGET) -sign - -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION) -X $(SERVER).Commit=$$(git rev-parse HEAD)" $(CLIENT)
+
+# The desktop app for a release of the daemon that is out, such as TAG=v0.2.4.112: built, tested, signed, notarized and published from this Mac. The script says what it needs.
+release-desktop:
+	.github/scripts/release-desktop.sh "$(TAG)"
 
 build-phone:
 	go tool nsgo build -target ios -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" apps/companion

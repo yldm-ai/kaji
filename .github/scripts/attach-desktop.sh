@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Puts the files of a newly built desktop app into releases that are out already, in place of the older app they carry. .github/workflows/desktop-update.yml builds the app after the daemon's release, because nobody waits for it there.
+# Puts the files of a newly built desktop app into releases that are out already, in place of the older app they carry. release-desktop.sh and .github/workflows/desktop-update.yml build the app after the daemon's release, because nobody waits for it there.
 #
 #   attach-desktop.sh --behind         prints the latest release when an earlier one built a newer app than it has
 #   attach-desktop.sh FOLDER TAG...    puts the desktop files in FOLDER into these releases
