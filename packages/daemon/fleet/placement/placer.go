@@ -66,10 +66,14 @@ type Placer struct {
 	// refreshing is held during a round of questions.
 	refreshing sync.Mutex
 
-	mu               sync.Mutex
-	hosts            []Host
-	hostReadings     []*reading // aligned 1:1 with hosts to avoid per-host map lookups
-	readings         map[string]*reading
+	mu           sync.Mutex
+	hosts        []Host
+	hostReadings []*reading // aligned 1:1 with hosts to avoid per-host map lookups
+	readings     map[string]*reading
+	// lastChosen is the host whose reservation was most recently observed. It
+	// breaks exact ties after that host, so an idle fleet does not keep sending
+	// equal work to the first host in the source list.
+	lastChosen       string
 	gen              uint64
 	asked            time.Time
 	refreshingActive bool
@@ -320,18 +324,50 @@ func (p *Placer) orderLocked(now time.Time, rules protocol.HostRules) []Candidat
 	}
 	// Among equal hosts the order of the list stays, which begins with this daemon.
 	slices.SortStableFunc(out, func(a, b Candidate) int {
-		c, _ := Compare(&a.Load, &b.Load)
-		return c
+		if c, _ := Compare(&a.Load, &b.Load); c != 0 {
+			return c
+		}
+		return cmp.Compare(p.tieRankLocked(a.ID), p.tieRankLocked(b.ID))
 	})
 	return out
 }
 
-// Note replaces what is known about a host with the load it just answered with, so that work placed right after counts what was placed before.
+// tieRankLocked starts just after the host that most recently accepted a
+// reservation. Before the first reservation it preserves the source order.
+func (p *Placer) tieRankLocked(id string) int {
+	start := 0
+	if p.lastChosen != "" {
+		for i, h := range p.hosts {
+			if h.ID == p.lastChosen {
+				start = (i + 1) % max(len(p.hosts), 1)
+				break
+			}
+		}
+	}
+	for i, h := range p.hosts {
+		if h.ID == id {
+			return (i - start + len(p.hosts)) % len(p.hosts)
+		}
+	}
+	return len(p.hosts)
+}
+
+// Note replaces what is known about a host with the load it just answered with.
 func (p *Placer) Note(id string, load protocol.HostLoad) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if r := p.readings[id]; r != nil {
 		r.load, r.at, r.known = load, p.now(), true
+	}
+}
+
+// NoteChosen records a host that accepted a reservation, so exact ties rotate
+// after real placements rather than after capability or repository refusals.
+func (p *Placer) NoteChosen(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.readings[id] != nil {
+		p.lastChosen = id
 	}
 }
 

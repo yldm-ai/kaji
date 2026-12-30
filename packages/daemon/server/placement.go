@@ -93,6 +93,9 @@ func (s placementSource) Load(ctx context.Context, id string) (load protocol.Hos
 }
 
 func (d *Daemon) hostLoad(ctx context.Context) protocol.HostLoad {
+	// Placement sizing is a daemon-only hot path. It reads machine/session
+	// counters and cached provider readiness; it must never start or wait for an
+	// agent session or ask a model to decide capacity.
 	return d.gauge.Load(d.loadReading(ctx), d.cfgMgr.Config().Placement)
 }
 
@@ -505,6 +508,9 @@ func (d *Daemon) placementNews(tell func(string)) func(format string, args ...an
 
 // chooseHost reserves room on the least loaded host that can do the work of job, and waits for one if it has to. An empty receipt.HostID is this host.
 func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.Host, receipt store.PlacementReceipt, reservation string, err error) {
+	// Host choice and cloud growth are rule-based. Any future task classifier
+	// must be advisory and asynchronous; a cache miss or timeout cannot block
+	// this loop from applying capacity, capability, and budget rules.
 	want, movable, say, work := job.want, job.movable, job.say, job.work
 	fail := func(err error) (placement.Host, store.PlacementReceipt, string, error) {
 		return host, receipt, "", err
@@ -611,6 +617,7 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 				refused[h.ID] = res.Reason
 				continue
 			}
+			d.conn.placer.NoteChosen(h.ID)
 			// The token of a node leaves other work only for work that the node takes.
 			if !ready(d.cloud.OpenProject) {
 				if ctx.Err() != nil {

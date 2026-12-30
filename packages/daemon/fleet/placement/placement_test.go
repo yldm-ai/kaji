@@ -288,6 +288,30 @@ func TestPlacerFollowsTheLoad(t *testing.T) {
 	}
 }
 
+func TestPlacerRotatesEqualLoadAfterReservation(t *testing.T) {
+	c := &clock{time.Unix(1000, 0)}
+	f, p := newFake(c, "", "a", "b")
+	for _, id := range []string{"", "a", "b"} {
+		f.set(id, 0, "")
+	}
+	p.Refresh(t.Context())
+	if got := p.Order(t.Context(), anyWork)[0].ID; got != "" {
+		t.Fatalf("first tie winner = %q, want the source-first host", got)
+	}
+	p.NoteChosen("")
+	if got := p.Order(t.Context(), anyWork)[0].ID; got != "a" {
+		t.Fatalf("after first reservation = %q, want a", got)
+	}
+	p.NoteChosen("a")
+	if got := p.Order(t.Context(), anyWork)[0].ID; got != "b" {
+		t.Fatalf("after second reservation = %q, want b", got)
+	}
+	p.NoteChosen("b")
+	if got := p.Order(t.Context(), anyWork)[0].ID; got != "" {
+		t.Fatalf("after third reservation = %q, want source-first host", got)
+	}
+}
+
 func TestCompareBreaksTies(t *testing.T) {
 	load := func(score float64, slots *int, running int) *protocol.HostLoad {
 		return &protocol.HostLoad{Score: score, Slots: slots, Running: running}
