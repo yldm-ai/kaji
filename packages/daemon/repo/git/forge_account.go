@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cli/go-gh/v2/pkg/auth"
 	ghconfig "github.com/cli/go-gh/v2/pkg/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
@@ -103,4 +104,12 @@ func githubHosts() ([]string, error) {
 	}
 	hosts["github.com"] = nil
 	return slices.Sorted(maps.Keys(hosts)), nil
+}
+
+// GitHubCLIToken returns the token that gh would use for host now, "" when it has none. The library reads gh's files once for the life of the process, but a cloud node gets a new token twice an hour, and a user may sign in again.
+func GitHubCLIToken(host string) string {
+	// Files that cannot be read leave what was read before.
+	_ = ghconfig.Reload(nil)
+	token, _ := auth.TokenForHost(host)
+	return token
 }

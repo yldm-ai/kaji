@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cli/go-gh/v2/pkg/auth"
 	"github.com/google/go-github/v94/github"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/git"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/gitremote"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/repowatch"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -194,7 +194,7 @@ func (p *pullRequestEvents) gitHub(ctx context.Context) (*github.Client, error) 
 	token, renewed := "", false
 	replaced := p.d.opts.GitHub
 	if replaced == nil {
-		token, _ = auth.TokenForHost("github.com")
+		token = git.GitHubCLIToken("github.com")
 	}
 	if token == "" {
 		// The daemon renews this one by itself, so its end is no news.
@@ -250,10 +250,15 @@ func (r expiryReader) RoundTrip(req *http.Request) (*http.Response, error) {
 	return res, nil
 }
 
-// signIn says when the sign-in to GitHub ends, zero when that is not known, and what is wrong with it.
+// signIn says when the sign-in to GitHub ends, zero when that is not known, and what is wrong with it. It looks for a new sign-in after a refused one itself, since nothing else does while no repository is read.
 func (p *pullRequestEvents) signIn() (expires time.Time, problem string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.refusedToken != "" && p.d.opts.GitHub == nil {
+		if token := git.GitHubCLIToken("github.com"); token != "" && token != p.refusedToken {
+			p.problem, p.refusedToken = "", ""
+		}
+	}
 	return p.expires, p.problem
 }
 
