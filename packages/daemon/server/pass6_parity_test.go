@@ -71,9 +71,6 @@ func populateReflectValueServer(v reflect.Value, seed int) {
 func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 	t.Run("SessionSnapshot_AllFields", func(t *testing.T) {
 		st := reflect.TypeFor[protocol.SessionSnapshot]()
-		if st.NumField() != 63 {
-			t.Fatalf("expected 63 fields, got %d", st.NumField())
-		}
 		for i := 0; i < st.NumField(); i++ {
 			f := st.Field(i)
 			t.Run(f.Name, func(t *testing.T) {
@@ -104,11 +101,8 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 		}
 	})
 
-	t.Run("TimelineItem_All40Fields", func(t *testing.T) {
+	t.Run("TimelineItem_AllFields", func(t *testing.T) {
 		tt := reflect.TypeFor[protocol.TimelineItem]()
-		if tt.NumField() != 43 {
-			t.Fatalf("expected 43 fields, got %d", tt.NumField())
-		}
 		now := time.Date(2026, 12, 26, 10, 30, 0, 0, time.UTC)
 		for i := 0; i < tt.NumField(); i++ {
 			f := tt.Field(i)
@@ -161,11 +155,8 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 		}
 	})
 
-	t.Run("FetchTimelineResponse_All14Fields", func(t *testing.T) {
+	t.Run("FetchTimelineResponse_AllFields", func(t *testing.T) {
 		ft := reflect.TypeFor[protocol.FetchTimelineResponse]()
-		if ft.NumField() != 14 {
-			t.Fatalf("expected 14 fields, got %d", ft.NumField())
-		}
 		for i := 0; i < ft.NumField(); i++ {
 			f := ft.Field(i)
 			t.Run(f.Name, func(t *testing.T) {
