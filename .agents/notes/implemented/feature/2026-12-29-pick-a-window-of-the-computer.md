@@ -30,7 +30,7 @@ On a phone, finding a window of the computer means zooming to its Dock or taskba
 
 ## Verification
 
-- `packages/daemon/remotedesktop`: the grants, titles, displays and closed windows; `windows_darwin_test.go` finds a window again and reads the real list of a Mac; `windows_linux_test.go` is the window manager of its own Xvfb.
+- `packages/daemon/screen/remotedesktop`: the grants, titles, displays and closed windows; `windows_darwin_test.go` finds a window again and reads the real list of a Mac; `windows_linux_test.go` is the window manager of its own Xvfb.
 - `packages/daemon/server`: `TestRemoteWindowsOverTheSocket`.
 - `apps/ade`: `TestRemoteDesktopShowsWindows` picks windows on a phone, one on another display and one that was closed.
 - Bringing a window to the front was not tried by hand on a Mac, and on Windows the code was only compiled.

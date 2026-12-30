@@ -20,7 +20,7 @@ import (
 	"github.com/coder/websocket"
 	nsterm "github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/terminal"
+	"github.com/yldm-ai/kaji/packages/daemon/workspace/terminal"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
 )

@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/daemon/system/control"
 )
 
 // processEnv names the test process to all that it starts. Not a KAJI_ name, since the trial of a build drops those.

@@ -10,7 +10,7 @@ A connected host whose key was deleted this way was in a similar trap: Kaji took
 
 ## Decision
 
-- **The issuer watches.** `packages/daemon/nodecreds/quota.go` reads what each token in `node_credentials` has left, with `everyapi token list` and `token show`: every 5 minutes, every minute once one is low. The record already holds cloud nodes and connected hosts, so both are covered, also while `node_credentials` is off.
+- **The issuer watches.** `packages/daemon/fleet/nodecreds/quota.go` reads what each token in `node_credentials` has left, with `everyapi token list` and `token show`: every 5 minutes, every minute once one is low. The record already holds cloud nodes and connected hosts, so both are covered, also while `node_credentials` is off.
 - **Three steps**, as shares of the token's own quota: a quarter is `low`, a tenth `nearly_used`, nothing `used_up`. Each step down publishes one event, `auth.quota_low` or `auth.quota_used`. The step is saved in the record, so a restart repeats nothing.
 - **Placement leaves out** a host from `nearly_used` on. A tenth is kept for the sessions that already run there. Naming the host still works.
 - **The node is told** whether its quota is used up (`node.credentials.quota.request`), and its providers say so in the session's error. Before it was told, the error names a used-up quota as one of the reasons. The sign-in of a user is left out of this, since it can expire.
@@ -35,8 +35,8 @@ A connected host whose key was deleted this way was in a similar trap: Kaji took
 
 ## Verification
 
-- `packages/daemon/nodecreds/quota_test.go`: the steps, one event for each, a restart, no other token while the quota is used up or the account is silent, the same key after a raise, cloud nodes.
-- `packages/daemon/cloud/everyapi_test.go`: the output of `token show` as read from the real token on 2026-12-28, the quota line in all eight languages of the CLI, that only reading commands run, and that a user's sign-in on a cloud node stays.
+- `packages/daemon/fleet/nodecreds/quota_test.go`: the steps, one event for each, a restart, no other token while the quota is used up or the account is silent, the same key after a raise, cloud nodes.
+- `packages/daemon/fleet/cloud/everyapi_test.go`: the output of `token show` as read from the real token on 2026-12-28, the quota line in all eight languages of the CLI, that only reading commands run, and that a user's sign-in on a cloud node stays.
 - `TestPlacementLeavesOutAComputerWithoutQuota` in `packages/daemon/server` runs two daemons from the issue of a token to the event, the placement and the message to the node.
-- `TestARefusedTokenOfANodeIsNotCalledAnExpiredSession` in `packages/daemon/providers` covers the error text.
+- `TestARefusedTokenOfANodeIsNotCalledAnExpiredSession` in `packages/daemon/agents/providers` covers the error text.
 - Not run: a node at a real cloud whose quota is raised. No live token or node was changed.

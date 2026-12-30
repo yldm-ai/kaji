@@ -37,6 +37,6 @@ A cloud node could push with its [deploy keys](2026-12-26-cloud-nodes-take-work-
 
 ## Verification
 
-- `github_app_test.go` in `packages/daemon/cloud` takes a node at AWS and one at Google Cloud through issue, a second repository, renewal and removal with stand-ins for both clouds. It also covers the request to GitHub with its signature and permissions, the reasons in `missing`, the sign-in of a user, and both scripts in a real shell.
+- `github_app_test.go` in `packages/daemon/fleet/cloud` takes a node at AWS and one at Google Cloud through issue, a second repository, renewal and removal with stand-ins for both clouds. It also covers the request to GitHub with its signature and permissions, the reasons in `missing`, the sign-in of a user, and both scripts in a real shell.
 - `gh` 2.108 read a file in the written form, with a made-up token.
 - Not run: a node at a real cloud, and a pull request opened with a token of a real app.

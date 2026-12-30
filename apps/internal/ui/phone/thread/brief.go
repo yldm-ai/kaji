@@ -22,7 +22,7 @@ const (
 	longMessageRoom  = 230
 )
 
-// studioBrief reports whether the daemon wrote the prompt text for an order of the company, and not the user: such prompts start with their kind, as in "[Studio review]" (packages/daemon/bots).
+// studioBrief reports whether the daemon wrote the prompt text for an order of the company, and not the user: such prompts start with their kind, as in "[Studio review]" (packages/daemon/automation/bots).
 func studioBrief(text string) bool { return strings.HasPrefix(text, "[Studio ") }
 
 func longMessage(text string) bool {

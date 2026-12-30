@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
-	"github.com/yldm-ai/kaji/packages/daemon/webui"
+	"github.com/yldm-ai/kaji/packages/daemon/release/webui"
 )
 
 // resolveWebUI returns what `kaji daemon run` serves its web UI with: assets from dir when set, else the build compiled in with -tags webui. A binary without one fetches the web app of its release. It is empty when the web UI is off here; web_ui.enabled in config.yaml can turn it on as well. KAJI_WEB_UI_ENABLED and KAJI_WEB_UI_DIR stand in for the flags, as container deployments set them.

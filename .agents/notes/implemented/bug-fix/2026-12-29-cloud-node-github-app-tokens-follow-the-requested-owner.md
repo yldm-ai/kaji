@@ -40,7 +40,7 @@ The first fix chose the installation, but work for `librefang/librefang` still g
 
 - `TestTokenIsForTheRepositoryOfTheNode` covers the persisted owner preference.
 - `TestGitHubAppToken` covers preferring a writable installation over an earlier read-only installation and the permissions sent to GitHub.
-- `go test ./packages/daemon/cloud ./packages/daemon/store` passes.
+- `go test ./packages/daemon/fleet/cloud ./packages/daemon/store` passes.
 - `TestTokenFollowsTheOwnerOfTheWork` moves the token to another owner and back, and `TestAppOwners` covers the list of accounts. `TestWorkForACloudNodeOpensTheRepositoriesItNames` names a repository of an owner without a project.
 - `TestACloudNodeGetsAccessOnlyForWorkThatItTakes` places work on a full node, which opens nothing until it has room. `TestGitHubAppToken` renames a repository. Its server redirects the old name and refuses it in the request for a token. That GitHub does so was not tried with a renamed repository.
 - Live on the node of the failed work: `gh api installation/repositories` listed `yldm-ai/kaji` alone, and `librefang/librefang` once the daemon that owns the node knew the owner through a project. This is not a run of the new code, which needs that daemon to have it.

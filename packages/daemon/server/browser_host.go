@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/coder/websocket"
-	"github.com/yldm-ai/kaji/packages/daemon/browsertools"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/browsertools"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

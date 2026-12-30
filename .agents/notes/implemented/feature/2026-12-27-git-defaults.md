@@ -29,5 +29,5 @@ New work always started from the default branch of its repository, on a branch t
 
 ## Verification required
 
-- `TestNewWorkFollowsTheGitDefaults` in `packages/daemon/server`, `TestAutoBranchNamesDoNotCollide` in `packages/daemon/git`, `TestSetRefusesBranchDefaultsGitDoesNotTake` in `packages/daemon/config`, `TestAutoNameKeepsTheStatusGitCouldNotRead` for the prefix of a name a model found.
+- `TestNewWorkFollowsTheGitDefaults` in `packages/daemon/server`, `TestAutoBranchNamesDoNotCollide` in `packages/daemon/repo/git`, `TestSetRefusesBranchDefaultsGitDoesNotTake` in `packages/daemon/config`, `TestAutoNameKeepsTheStatusGitCouldNotRead` for the prefix of a name a model found.
 - The scenarios `TestKajiShipPrimaryAction` (the window pushes, and does not on the default branch) and `TestKajiAcceptSettings`.

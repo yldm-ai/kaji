@@ -17,9 +17,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/cloud"
-	"github.com/yldm-ai/kaji/packages/daemon/hub"
-	"github.com/yldm-ai/kaji/packages/daemon/placement"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/cloud"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/hub"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/placement"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )

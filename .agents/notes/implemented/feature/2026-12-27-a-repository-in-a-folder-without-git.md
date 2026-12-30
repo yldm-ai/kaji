@@ -27,6 +27,6 @@ Changes and Git of a workspace on a folder without git were empty, and the only 
 
 ## Verification
 
-- `TestInit` in `packages/daemon/git`: branch, second call, nested folder, home folder, the user's own branch name.
+- `TestInit` in `packages/daemon/repo/git`: branch, second call, nested folder, home folder, the user's own branch name.
 - `TestInitRepository` in `packages/daemon/server`: the request, the changes that show before the first commit, and the project after it.
 - `TestStartRepository` in `apps/internal/state`, and the scenario `TestKajiStartRepository` on the desktop and a phone.

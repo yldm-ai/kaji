@@ -26,5 +26,5 @@ A proxy could be entered in Settings > Daemon, but nothing said whether it works
 
 ## Verification
 
-- `TestTest` in `packages/daemon/proxyenv` goes through a proxy with a password to a TLS server, with a wrong password and without a proxy. `TestProxyTest` in `packages/daemon/server` checks the reply of the daemon. The scenario `TestKajiAcceptSettings` presses Test with a proxy that turns everybody away.
+- `TestTest` in `packages/daemon/internal/proxyenv` goes through a proxy with a password to a TLS server, with a wrong password and without a proxy. `TestProxyTest` in `packages/daemon/server` checks the reply of the daemon. The scenario `TestKajiAcceptSettings` presses Test with a proxy that turns everybody away.
 - Not tried: a real proxy on the internet.

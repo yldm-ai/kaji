@@ -30,4 +30,4 @@ On a Mac, three more tools use what macOS tells assistive software: `computer_co
 
 ## Verification
 
-`TestComputerControls` covers the switch, the list, pressing, text, search, the apps that are off limits and Disconnect over MCP with a fake computer. `packages/daemon/remotedesktop` tests that the interface loads on a Mac, and reads the menu bar of the app in front where the test may use Accessibility.
+`TestComputerControls` covers the switch, the list, pressing, text, search, the apps that are off limits and Disconnect over MCP with a fake computer. `packages/daemon/screen/remotedesktop` tests that the interface loads on a Mac, and reads the menu bar of the app in front where the test may use Accessibility.

@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yldm-ai/kaji/packages/daemon/placement"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/placement"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

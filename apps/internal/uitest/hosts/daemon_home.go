@@ -16,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
-	"github.com/yldm-ai/kaji/packages/daemon/service"
+	"github.com/yldm-ai/kaji/packages/daemon/system/service"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

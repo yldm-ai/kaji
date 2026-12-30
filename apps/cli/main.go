@@ -21,7 +21,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/cli/internal/toolcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/uicmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/welcome"
-	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )

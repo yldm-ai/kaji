@@ -8,7 +8,7 @@ A goal turn ends with a small JSON object that says whether the goal is reached.
 
 ## Decision
 
-Without a valid fenced block, `parseGoalVerdict` in `packages/daemon/session/goal.go` steps back over the opening braces before the last `"goal_status"` and has the JSON decoder read one value from each. The first that is a valid verdict counts, which is the last one in the text, as before.
+Without a valid fenced block, `parseGoalVerdict` in `packages/daemon/agents/session/goal.go` steps back over the opening braces before the last `"goal_status"` and has the JSON decoder read one value from each. The first that is a valid verdict counts, which is the last one in the text, as before.
 
 A test next to it settles a related question about stopping: a message sent with "stop and send" waits until the agent has stopped, however long that takes, and starts a turn of its own (`TestInterruptWaitsForTheStop`). The daemon did that already.
 

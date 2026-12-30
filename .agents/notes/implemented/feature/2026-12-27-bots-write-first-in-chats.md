@@ -32,8 +32,8 @@ A bot in Telegram, Discord, Feishu, Lark, DingTalk or the chat of a plugin only 
 
 ## Verification required
 
-- `TestBotWritesFirstOnlyWhereItMay`, `TestBotWritesFirstInAGroup` and `TestBotWritesFirstInAPluginChat` in `packages/daemon/bots`, against a local server that answers like Telegram.
-- `TestAMessageThatArrivedInPartSaysSo` in `packages/daemon/bots`, and `TestAFailedPartSaysHowManyArrived` and `TestABusyServiceGetsOnlyTheFailedPartAgain` in `packages/daemon/chatapp`, against local servers for Telegram, Feishu, DingTalk and Discord.
-- `TestScheduleDeliversItsAnswer` in `packages/daemon/schedule`, `TestBotPluginConnector` in `apps/cli`.
+- `TestBotWritesFirstOnlyWhereItMay`, `TestBotWritesFirstInAGroup` and `TestBotWritesFirstInAPluginChat` in `packages/daemon/automation/bots`, against a local server that answers like Telegram.
+- `TestAMessageThatArrivedInPartSaysSo` in `packages/daemon/automation/bots`, and `TestAFailedPartSaysHowManyArrived` and `TestABusyServiceGetsOnlyTheFailedPartAgain` in `packages/daemon/automation/chatapp`, against local servers for Telegram, Feishu, DingTalk and Discord.
+- `TestScheduleDeliversItsAnswer` in `packages/daemon/automation/schedule`, `TestBotPluginConnector` in `apps/cli`.
 - `TestKajiPluginChats` picks the chat in the form of a schedule and runs it.
 - No real chat service was used. Sending first in Discord, Feishu, Lark and DingTalk is only covered as far as an answer uses the same calls.

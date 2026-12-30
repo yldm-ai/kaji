@@ -35,4 +35,4 @@ A manager that reads the webhook had to know every event type to tell a failed r
 
 ## Verification
 
-`event_severity_test.go` in `packages/protocol` has the severity of the types. `severity_test.go` in `packages/daemon/eventhooks` fills a small queue with old and new events, restarts the sender and has the receiver refuse each failure twice: every important event arrives once and all others are counted. It also checks the order at the receiver and at the reader, and that of a wait and of an outage.
+`event_severity_test.go` in `packages/protocol` has the severity of the types. `severity_test.go` in `packages/daemon/automation/eventhooks` fills a small queue with old and new events, restarts the sender and has the receiver refuse each failure twice: every important event arrives once and all others are counted. It also checks the order at the receiver and at the reader, and that of a wait and of an outage.

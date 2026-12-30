@@ -19,8 +19,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
-	"github.com/yldm-ai/kaji/packages/daemon/eventhooks"
-	"github.com/yldm-ai/kaji/packages/daemon/service"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/eventhooks"
+	"github.com/yldm-ai/kaji/packages/daemon/system/service"
 )
 
 const defaultReceiveListen = "127.0.0.1:9000"

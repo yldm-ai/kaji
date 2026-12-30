@@ -29,4 +29,4 @@ While a device is shown, the top bar has a menu: save a screenshot, volume up, v
 
 ## Verification
 
-`packages/daemon/devices` tests what the buttons send to a fake Xcode and a fake `adb`, `packages/daemon/remotedesktop` the rules and the picture, `packages/daemon/server` the requests, `apps/cli` the commands, and `TestRemoteDesktopStartsSimulators` and `TestRemoteDesktopShowsDevice` the menu.
+`packages/daemon/screen/devices` tests what the buttons send to a fake Xcode and a fake `adb`, `packages/daemon/screen/remotedesktop` the rules and the picture, `packages/daemon/server` the requests, `apps/cli` the commands, and `TestRemoteDesktopStartsSimulators` and `TestRemoteDesktopShowsDevice` the menu.

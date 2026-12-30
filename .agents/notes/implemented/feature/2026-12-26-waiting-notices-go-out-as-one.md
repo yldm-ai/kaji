@@ -8,7 +8,7 @@ A session that works while its children end finds one notice for each of them in
 
 ## Decision
 
-`takeQueuedLocked` (`packages/daemon/session/queue_edit.go`) is the only way to take the next message off a queue. When the head is a notice about another session, it takes the notices right behind it too and joins them.
+`takeQueuedLocked` (`packages/daemon/agents/session/queue_edit.go`) is the only way to take the next message off a queue. When the head is a notice about another session, it takes the notices right behind it too and joins them.
 
 - Only neighbors are joined. A message of the user, of another session or about a lock, and a compaction, ends the run and keeps its place.
 - The joined message carries the event that needs a look most, in the order errored, permission required, closed, finished, and names only the sessions with that event. The text holds all notices in their order.

@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
-	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
-	"github.com/yldm-ai/kaji/packages/daemon/rollout"
+	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/rollout"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
 

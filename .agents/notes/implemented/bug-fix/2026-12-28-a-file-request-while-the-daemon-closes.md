@@ -8,7 +8,7 @@ A request to observe a file that ran while the daemon closed ended the whole pro
 
 ## Decision
 
-`Service.Close` (`packages/daemon/files/files.go`) puts a closed observer in the place of the missing one. A late request then gets the answer it gets from an observer that was in use, "file observer closed".
+`Service.Close` (`packages/daemon/workspace/files/files.go`) puts a closed observer in the place of the missing one. A late request then gets the answer it gets from an observer that was in use, "file observer closed".
 
 ## Alternatives considered
 
@@ -21,5 +21,5 @@ A request to observe a file that ran while the daemon closed ended the whole pro
 
 ## Verification
 
-- `TestClosedServiceObservesNothing` in `packages/daemon/files/version_test.go`.
+- `TestClosedServiceObservesNothing` in `packages/daemon/workspace/files/version_test.go`.
 - `TestFileRequestWhileClosing` in `packages/daemon/server/file_observation_test.go`; without the change it ends with the same nil pointer.

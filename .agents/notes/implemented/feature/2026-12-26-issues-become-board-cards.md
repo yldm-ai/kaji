@@ -30,4 +30,4 @@ Each row of the issue list, on the desktop and on the phone, has "Add to Board" 
 
 ## Verification
 
-`packages/daemon/boards` tests one card per issue across boards, columns and requests at the same time, edits that keep the issue, and a long issue. `TestIssueCardUsesRepoIssuePrompt` covers the repository's prompt, `TestBoardCardFromIssueCLI` the command and that the forge is only read, and `TestKajiIssueCards` the list, the board and the phone.
+`packages/daemon/automation/boards` tests one card per issue across boards, columns and requests at the same time, edits that keep the issue, and a long issue. `TestIssueCardUsesRepoIssuePrompt` covers the repository's prompt, `TestBoardCardFromIssueCLI` the command and that the forge is only read, and `TestKajiIssueCards` the list, the board and the phone.

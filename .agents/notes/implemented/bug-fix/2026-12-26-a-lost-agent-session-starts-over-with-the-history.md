@@ -8,7 +8,7 @@ A session resumes the conversation its agent keeps in files of its own. Those fi
 
 ## Decision
 
-A provider that finds the conversation gone ends the turn with `SessionLostError` (`packages/daemon/providers/session_lost.go`). `runProviderTurn` then drops the dead session and sends the same prompt again to a new one, behind the chat history Kaji builds for provider switches, within the same token budget. The timeline shows the existing "Started a fresh session with the chat history" row with the reason below it.
+A provider that finds the conversation gone ends the turn with `SessionLostError` (`packages/daemon/agents/providers/session_lost.go`). `runProviderTurn` then drops the dead session and sends the same prompt again to a new one, behind the chat history Kaji builds for provider switches, within the same token budget. The timeline shows the existing "Started a fresh session with the chat history" row with the reason below it.
 
 - **Once, at once, and whatever `turn_retries` says**, because the second try has nothing to resume and cannot fail in the same way.
 - **Only a try that did nothing is repeated.** If the error comes later, the turn fails, but the session is dropped all the same, so the next prompt starts over instead of failing again.

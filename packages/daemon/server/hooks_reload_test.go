@@ -8,7 +8,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
-	"github.com/yldm-ai/kaji/packages/daemon/terminal/agenthooks"
+	"github.com/yldm-ai/kaji/packages/daemon/workspace/terminal/agenthooks"
 )
 
 // `kaji daemon config set` writes config.yaml and has the daemon read it again. It said "applied" while the hooks were installed only by the next start, and removed by none.

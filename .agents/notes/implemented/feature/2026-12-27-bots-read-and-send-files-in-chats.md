@@ -33,5 +33,5 @@ A bot in Telegram, Discord, Feishu, Lark or DingTalk answered every photo, file 
 
 ## Verification
 
-- `packages/daemon/bots/chats_files_test.go` runs real sessions against local servers of the four services: albums, file names that try to leave the folder, a file that is too large, a voice message with and without speech to text, links out of the outbox, a symlink, a saved secret, and files that cannot be read. No account of any service was used.
+- `packages/daemon/automation/bots/chats_files_test.go` runs real sessions against local servers of the four services: albums, file names that try to leave the folder, a file that is too large, a voice message with and without speech to text, links out of the outbox, a symlink, a saved secret, and files that cannot be read. No account of any service was used.
 - `TestTranscribeMessage` decodes a recorded message, and proves that an API key alone sends nothing.

@@ -28,5 +28,5 @@ The workers of a swarm worked without knowing of each other. A worker that chang
 
 ## Verification
 
-- `TestSwarmMembersTalk` in `packages/daemon/mcp`, `TestAWorkerOnAnotherHostSpeaksInItsSwarm` and `TestWhatAWorkerSaysWaitsForItsSwarm` in `packages/daemon/session`, `TestSwarmStatusAndEventsCommands` in `apps/cli`, and the scenarios `TestKajiSwarmPanel` and `TestKajiPhoneSwarm`.
+- `TestSwarmMembersTalk` in `packages/daemon/agents/mcp`, `TestAWorkerOnAnotherHostSpeaksInItsSwarm` and `TestWhatAWorkerSaysWaitsForItsSwarm` in `packages/daemon/agents/session`, `TestSwarmStatusAndEventsCommands` in `apps/cli`, and the scenarios `TestKajiSwarmPanel` and `TestKajiPhoneSwarm`.
 - Not tried: a swarm of real agents over two real computers.

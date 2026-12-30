@@ -23,4 +23,4 @@ A bot in a group can answer `[PASS]` to stay silent. Kaji looked only at the who
 
 ## Verification
 
-- `TestWithoutSilentParts` in `packages/protocol`, `TestSilentPartsStayOutOfTheGroup` and `TestTelegramSilentParts` in `packages/daemon/bots`.
+- `TestWithoutSilentParts` in `packages/protocol`, `TestSilentPartsStayOutOfTheGroup` and `TestTelegramSilentParts` in `packages/daemon/automation/bots`.

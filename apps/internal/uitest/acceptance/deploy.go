@@ -21,8 +21,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/localdaemon"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
-	"github.com/yldm-ai/kaji/packages/daemon/deploy/deploytest"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/daemon/workspace/deploy/deploytest"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

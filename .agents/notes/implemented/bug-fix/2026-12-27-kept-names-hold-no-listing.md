@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-A Go string cut out of a longer one keeps the whole longer one in memory. Three places in `packages/daemon/git` cut a few short strings out of everything a git command printed and kept them for a long time. The status of a workspace, which the store holds as long as the workspace exists, took its branch, commit and upstream from the list of all changed files. The caches of commit and branch comparisons took names and patches from a diff that also has the changes they leave out, such as those of a large lockfile, and counted only what they show. The cache of file contents took its key, a blob id, from the same diff, so one small file held up to 4 MB, 256 times at most.
+A Go string cut out of a longer one keeps the whole longer one in memory. Three places in `packages/daemon/repo/git` cut a few short strings out of everything a git command printed and kept them for a long time. The status of a workspace, which the store holds as long as the workspace exists, took its branch, commit and upstream from the list of all changed files. The caches of commit and branch comparisons took names and patches from a diff that also has the changes they leave out, such as those of a large lockfile, and counted only what they show. The cache of file contents took its key, a blob id, from the same diff, so one small file held up to 4 MB, 256 times at most.
 
 ## Decision
 
@@ -24,4 +24,4 @@ The other long-lived lists of the daemon were looked through and keep what they 
 
 ## Verification required
 
-`TestKeptStatusHoldsNoListing` and `TestKeptDiffHoldsNoOmittedChanges` in `packages/daemon/git` measure the memory in use after a garbage collection. Both fail without the copies.
+`TestKeptStatusHoldsNoListing` and `TestKeptDiffHoldsNoOmittedChanges` in `packages/daemon/repo/git` measure the memory in use after a garbage collection. Both fail without the copies.

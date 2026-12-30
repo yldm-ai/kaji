@@ -12,8 +12,8 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/yldm-ai/kaji/apps/internal/localdaemon"
-	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
-	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
 )
 
 // NSGo owns discovery, signature verification of the app feed, phased rollouts and installation on quit. Take only the companion of the release it offered.

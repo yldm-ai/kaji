@@ -31,7 +31,7 @@ A session could show pictures but not make them. Only Codex brings a tool for th
 
 ## Verification required
 
-- `packages/daemon/mcp/tools_pictures_test.go`: with a service in the test, what is asked, what is written, what is refused before anything is sent, and errors without the key.
+- `packages/daemon/agents/mcp/tools_pictures_test.go`: with a service in the test, what is asked, what is written, what is refused before anything is sent, and errors without the key.
 - `packages/daemon/server/picture_service_test.go`: where the key is and who gets it.
 - `TestKajiPictureService`: the settings.
 - Not tried: a real service, as that needs an account and costs money.

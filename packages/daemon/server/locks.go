@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"log"
 
-	"github.com/yldm-ai/kaji/packages/daemon/session"
-	"github.com/yldm-ai/kaji/packages/daemon/session/locks"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/session/locks"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

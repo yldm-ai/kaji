@@ -38,4 +38,4 @@ Every cloud node needed somebody who accepted its price. Work that waited at nig
 
 ## Verification
 
-`pool_test.go` and `budget_test.go` in `packages/daemon/cloud` run the caps, the stop and the next day with a fake clock. `TestPoolMakesANodeForWaitingWork` in `packages/daemon/server` starts work through a node that nobody asked for. `cloud_spend_test.go` in `packages/daemon/store` covers the ledger. No test has used a real AWS account.
+`pool_test.go` and `budget_test.go` in `packages/daemon/fleet/cloud` run the caps, the stop and the next day with a fake clock. `TestPoolMakesANodeForWaitingWork` in `packages/daemon/server` starts work through a node that nobody asked for. `cloud_spend_test.go` in `packages/daemon/store` covers the ledger. No test has used a real AWS account.

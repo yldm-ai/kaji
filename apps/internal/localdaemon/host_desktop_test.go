@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
-	"github.com/yldm-ai/kaji/packages/daemon/control"
-	"github.com/yldm-ai/kaji/packages/daemon/service"
+	"github.com/yldm-ai/kaji/packages/daemon/system/control"
+	"github.com/yldm-ai/kaji/packages/daemon/system/service"
 )
 
 // hostWithService makes a computer of its own for the test: a user without a chosen Kaji home, whose installed service keeps its daemon in svc.

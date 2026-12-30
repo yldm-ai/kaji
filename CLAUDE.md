@@ -16,7 +16,16 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
 - `packages/sshtunnel`: SSH tunnel transport and remote host bootstrap.
 - `packages/relay`: Embedded Tailscale node, AnyTLS client, end-to-end encryption and pairing offers.
 - `packages/client`: Go client SDK and WebSocket driver.
-- `packages/daemon`: Pure-Go self-hosted daemon and its subsystems.
+- `packages/daemon`: Pure-Go self-hosted daemon. `server` puts the subsystems together, `store` and `config` are what they build on, and the rest is grouped by what it is about. A group is only a directory: a new subsystem goes into one, never beside them (`packages/daemon/layout_test.go`).
+  - `agents`: sessions, providers and what agents are given: prompts, skills, profiles, MCP, tool hooks, usage.
+  - `automation`: schedules, workflows, boards, bots, and the chat services and webhooks they use.
+  - `repo`: Git, GitHub and other hosts, worktrees, review.
+  - `workspace`: files, terminals, scripts, ports and deploys of a project.
+  - `fleet`: other hosts, cloud machines, placement and tunnels.
+  - `screen`: the remote desktop, its video, phones and emulators.
+  - `media`: canvas, pictures, 3D models, speech, shared pages.
+  - `system`: the daemon's process, service, secrets, power, resources and clean-up of its computer.
+  - `release`: building, publishing, rolling out and serving Kaji itself.
 - `deploy`: How the daemon is installed as a service: `docker` for the image, `pve9` for the join kit.
 - `plugins`: The plugins that `packages/daemon/plugins/directory.yaml` offers. Installed daemons fetch both by their path on `main`, so neither moves.
 

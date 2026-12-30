@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/workflows"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/workflows"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

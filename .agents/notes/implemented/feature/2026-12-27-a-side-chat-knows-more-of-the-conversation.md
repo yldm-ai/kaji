@@ -26,4 +26,4 @@ It also could not be asked about a passage without copying it by hand, and on th
 ## Verification
 
 - `TestASideChatOpensWithTheSelectionQuoted` in `internal/state`, `TestASideChatMessageCarriesItsFiles` there too, and `TestKajiSideChats` asks about a selection.
-- `TestSideChatSeedsBoundedContextAndSendsPrompt` in `packages/daemon/session`.
+- `TestSideChatSeedsBoundedContextAndSendsPrompt` in `packages/daemon/agents/session`.

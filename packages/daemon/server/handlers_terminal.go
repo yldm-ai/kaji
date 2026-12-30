@@ -15,8 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/yldm-ai/kaji/packages/daemon/terminal"
-	"github.com/yldm-ai/kaji/packages/daemon/terminal/agenthooks"
+	"github.com/yldm-ai/kaji/packages/daemon/workspace/terminal"
+	"github.com/yldm-ai/kaji/packages/daemon/workspace/terminal/agenthooks"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

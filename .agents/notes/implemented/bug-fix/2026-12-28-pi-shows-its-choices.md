@@ -28,6 +28,6 @@ A message that somebody forwards in Feishu, Lark or DingTalk looks like one that
 
 ## Verification
 
-- `packages/daemon/providers/pi_choice_test.go`: every way to pick and not to pick, and a turn in full access with nobody there, which goes on. The first fails with the code before.
+- `packages/daemon/agents/providers/pi_choice_test.go`: every way to pick and not to pick, and a turn in full access with nobody there, which goes on. The first fails with the code before.
 - `TestOnlyKajiDecides` has a choice that grants something, and `TestKajiAcceptBots` the sentence for Feishu and none for Telegram.
 - Pi itself was not run.

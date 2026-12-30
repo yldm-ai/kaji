@@ -87,7 +87,7 @@ describe("page metadata", () => {
 describe("agents", () => {
   it("offers exactly the presets of the daemon's catalogue", () => {
     const catalogue = [
-      ...read("../../../packages/daemon/providers/acp_catalog.go").matchAll(/^\s*\{ID: "([^"]+)", Title:/gm),
+      ...read("../../../packages/daemon/agents/providers/acp_catalog.go").matchAll(/^\s*\{ID: "([^"]+)", Title:/gm),
     ].map((match) => match[1]!);
     expect(catalogue.length).toBeGreaterThan(30);
     const elsewhere = new Set([...BUILT_IN_AGENTS, ...PLUGIN_AGENTS].map((agent) => agent.id));
