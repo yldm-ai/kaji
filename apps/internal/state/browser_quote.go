@@ -3,7 +3,6 @@ package state
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"strconv"
 	"strings"
 
@@ -22,7 +21,7 @@ func (b *BrowserState) QuoteSelection(id string) {
 	ref.Evaluate(browserauto.SelectionScript, func(out string, err error) {
 		var text string
 		if err == nil {
-			err = json.Unmarshal([]byte(out), &text)
+			err = unmarshalJSONString(out, &text)
 		}
 		if err != nil {
 			b.app.NotifyError(err.Error())

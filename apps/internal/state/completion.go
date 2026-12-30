@@ -147,6 +147,11 @@ func (sh *ShellUIState) computeCompletedSet() map[string]bool {
 	return out
 }
 
+// CompletedSet returns the read-only set of completed workspace IDs on the active host (tracked).
+func (sh *ShellUIState) CompletedSet() map[string]bool {
+	return sh.completedWorkspaces()
+}
+
 func (sh *ShellUIState) IsCompleted(id string) bool {
 	if sh.completedSet != nil {
 		return sh.completedSet.Get()[id]

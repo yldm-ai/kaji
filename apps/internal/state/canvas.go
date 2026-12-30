@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"encoding/json"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -128,7 +127,7 @@ func (v *CanvasView) watch(cx *core.Scope, w *canvasWatches, cl *client.Client, 
 // applyCanvasFrame hands a pushed frame to the view that shows its canvas.
 func (s *AppState) applyCanvasFrame(sm protocol.SessionMessage) {
 	var ev protocol.CanvasFrameEvent
-	if json.Unmarshal(sm.Data, &ev) != nil {
+	if unmarshalJSON(sm.Data, &ev) != nil {
 		return
 	}
 	now := time.Now()

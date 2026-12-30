@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"sync"
@@ -55,7 +54,7 @@ func (s *AppState) offerReplyOn(hostID string, ev protocol.SessionAttentionEvent
 		targetHost = s.ActiveHostID.GetUntracked()
 	}
 	id := func(option string) string {
-		b, _ := json.Marshal(notificationReply{Window: window, Host: targetHost, Question: act.RequestID, Option: option})
+		b, _ := marshalJSON(notificationReply{Window: window, Host: targetHost, Question: act.RequestID, Option: option})
 		return string(b)
 	}
 	// A question whose options do not all fit takes typed text only, as the ones left out could not be told from the notification.
@@ -90,7 +89,7 @@ func (s *AppState) permissionActions(sessionID string, act protocol.Notification
 func (s *AppState) permissionActionsFor(serverID, sessionID string, act protocol.NotificationAction) []core.NotificationAction {
 	cx, window := s.Scope, s.notificationWindow()
 	id := func(allow bool) string {
-		b, _ := json.Marshal(notificationReply{Window: window, Permission: encodeLivePress(livePress{
+		b, _ := marshalJSON(notificationReply{Window: window, Permission: encodeLivePress(livePress{
 			Allow: allow, Server: serverID, Session: sessionID, Permission: act.RequestID, Operation: liveDigest(act.OperationText),
 		})})
 		return string(b)
@@ -124,7 +123,7 @@ func (s *AppState) takesReply(window string, main bool) bool {
 // answerNotificationReply sends the session what the user chose or typed on its notification. It reports whether r is such a choice, whichever window answers it.
 func (s *AppState) answerNotificationReply(r core.NotificationResponse, main bool) bool {
 	var a notificationReply
-	if !strings.HasPrefix(r.ActionID, "{") || json.Unmarshal([]byte(r.ActionID), &a) != nil || a.Window == "" {
+	if !strings.HasPrefix(r.ActionID, "{") || unmarshalJSONString(r.ActionID, &a) != nil || a.Window == "" {
 		return false
 	}
 	sessionID, ok := strings.CutPrefix(r.NotificationID, protocol.SessionNotificationID(""))

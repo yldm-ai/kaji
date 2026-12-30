@@ -21,9 +21,10 @@ import (
 type BoardsState struct {
 	app *AppState
 	// byProject maps project ID to its boards; byBoard maps board ID to its cards.
-	byProject *core.Signal[map[string][]protocol.Board]
-	byBoard   *core.Signal[map[string][]protocol.BoardCard]
-	cardByID  *core.Memo[map[string]protocol.BoardCard]
+	byProject   *core.Signal[map[string][]protocol.Board]
+	byBoard     *core.Signal[map[string][]protocol.BoardCard]
+	cardByID    *core.Memo[map[string]protocol.BoardCard]
+	columnCards *core.Memo[boardColumnCards]
 	// ProjectID and BoardID pick the board the Fleet screen's Kanban view shows; empty follows the selected workspace's project and its first board.
 	ProjectID *core.Signal[string]
 	BoardID   *core.Signal[string]
@@ -34,6 +35,10 @@ type BoardsState struct {
 }
 
 type boardLoad struct{ changes []protocol.BoardChanged }
+
+type boardColumnCards struct {
+	byStatus map[protocol.WorkspaceBoardStatus][]protocol.BoardCard
+}
 
 func newBoardsState(cx *core.Scope, s *AppState) *BoardsState {
 	b := &BoardsState{
@@ -63,6 +68,32 @@ func newBoardsState(cx *core.Scope, s *AppState) *BoardsState {
 			}
 		}
 		return out
+	}, nil)
+	b.columnCards = core.NewMemoFunc(cx, func() boardColumnCards {
+		bd, ok := b.Current()
+		if !ok {
+			return boardColumnCards{}
+		}
+		cards := b.Cards(bd.ID)
+		if len(cards) == 0 {
+			return boardColumnCards{}
+		}
+		counts := make(map[protocol.WorkspaceBoardStatus]int, 4)
+		for i := range cards {
+			counts[cards[i].Status]++
+		}
+		slab := make([]protocol.BoardCard, len(cards))
+		grouped := make(map[protocol.WorkspaceBoardStatus][]protocol.BoardCard, len(counts))
+		off := 0
+		for st, n := range counts {
+			grouped[st] = slab[off : off : off+n]
+			off += n
+		}
+		for i := range cards {
+			st := cards[i].Status
+			grouped[st] = append(grouped[st], cards[i])
+		}
+		return boardColumnCards{byStatus: grouped}
 	}, nil)
 	return b
 }
@@ -114,14 +145,18 @@ func (b *BoardsState) Cards(boardID string) []protocol.BoardCard {
 
 // ColumnCards returns the current board's cards in one column, by order (tracked).
 func (b *BoardsState) ColumnCards(status protocol.WorkspaceBoardStatus) []protocol.BoardCard {
+	if b.columnCards != nil {
+		return b.columnCards.Get().byStatus[status]
+	}
 	bd, ok := b.Current()
 	if !ok {
 		return nil
 	}
+	cards := b.Cards(bd.ID)
 	var out []protocol.BoardCard
-	for _, c := range b.Cards(bd.ID) {
-		if c.Status == status {
-			out = append(out, c)
+	for i := range cards {
+		if cards[i].Status == status {
+			out = append(out, cards[i])
 		}
 	}
 	return out
@@ -152,11 +187,29 @@ func (b *BoardsState) TodoCardsForComposer() []protocol.BoardCard {
 	if ws == nil || ws.ProjectID == "" {
 		return nil
 	}
-	var out []protocol.BoardCard
-	for _, bd := range b.Boards(ws.ProjectID) {
-		for _, c := range b.Cards(bd.ID) {
-			if c.Status == protocol.BoardTodo && !c.Started() {
-				out = append(out, c)
+	boards := b.Boards(ws.ProjectID)
+	if len(boards) == 0 {
+		return nil
+	}
+	byBoard := b.byBoard.Get()
+	n := 0
+	for i := range boards {
+		cards := byBoard[boards[i].ID]
+		for j := range cards {
+			if cards[j].Status == protocol.BoardTodo && !cards[j].Started() {
+				n++
+			}
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	out := make([]protocol.BoardCard, 0, n)
+	for i := range boards {
+		cards := byBoard[boards[i].ID]
+		for j := range cards {
+			if cards[j].Status == protocol.BoardTodo && !cards[j].Started() {
+				out = append(out, cards[j])
 			}
 		}
 	}

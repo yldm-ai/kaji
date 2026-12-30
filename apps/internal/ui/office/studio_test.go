@@ -770,3 +770,108 @@ func TestWingNamesAHireWithoutANameByTheRole(t *testing.T) {
 		t.Fatal("expected #01 hire to fall back to role name '01 · backend'")
 	}
 }
+
+func refStudioCrews(items []protocol.BotItem, resting []protocol.Bot, project, reception string, title func(companydata.StudioRoom) string) *[12]officefloor.Crew {
+	var crews [12]officefloor.Crew
+	list := companydata.OfficeItems(items, "")
+	if project != "" {
+		list = slices.DeleteFunc(list, func(it protocol.BotItem) bool { return it.Studio.ProjectID != project })
+	}
+	newest := officeDesks(list)
+	owner := make(map[string]string, len(newest)*2)
+	for i := range list {
+		it := &list[i]
+		room := it.Studio.Room
+		if newest[room].ID != it.ID {
+			continue
+		}
+		itPrio := companydata.OfficePriorityPtr(it)
+		for n := 0; n <= min(len(it.Studio.Hires), 3); n++ {
+			if n > 0 && it.Studio.Hires[n-1].SessionID == "" {
+				continue
+			}
+			id := it.StudioEmployeeID(n)
+			if id == "" {
+				continue
+			}
+			cur := newest[owner[id]]
+			if itPrio > companydata.OfficePriorityPtr(&cur) {
+				owner[id] = room
+			}
+		}
+	}
+	for i, r := range companydata.Rooms {
+		c := officefloor.Crew{Room: r.ID, Title: title(r), Active: -1}
+		switch r.Kind {
+		case companydata.RoomLobby:
+			c.Names[0], c.Phase = reception, "reception"
+		case companydata.RoomLounge:
+			c.Phase = "rest"
+			j := 0
+			for _, b := range resting {
+				if owner[b.ID] != "" {
+					continue
+				}
+				c.Names[j], c.Keys[j], c.Employees[j] = b.Name, b.ID, b.ID
+				j++
+				if j == len(c.Keys) {
+					break
+				}
+			}
+		default:
+			it := newest[r.ID]
+			seatCrew(&c, it)
+			for n, id := range c.Employees {
+				if id != "" && owner[id] != r.ID {
+					c.Names[n], c.Keys[n], c.Employees[n], c.Looks[n] = "", "", "", 0
+					if c.Active == n {
+						c.Active = -1
+					}
+				}
+			}
+		}
+		crews[i] = c
+	}
+	for i := len(list) - 1; i >= 0; i-- {
+		it := list[i]
+		if it.Status != protocol.BotItemNeedsYou || it.Studio.Phase != "review" {
+			continue
+		}
+		if n := slices.IndexFunc(crews[:], func(c officefloor.Crew) bool { return c.Job == it.ID && c.Names[0] != "" }); n >= 0 {
+			crews[n].Reporting = true
+			break
+		}
+	}
+	return &crews
+}
+
+func TestStudioCrewsParity(t *testing.T) {
+	items := []protocol.BotItem{
+		studioItem("eng-closed", "engineering", protocol.BotItemClosed, "review", "", 1),
+		studioItem("eng-run", "engineering", protocol.BotItemInProgress, "building", "h1-eng-run", 2),
+		studioItem("design-closed", "design", protocol.BotItemClosed, "review", "", 3),
+		studioItem("ops-stop", "ops", protocol.BotItemNeedsYou, "stopped", "", 4),
+		studioItem("prod-wait", "product", protocol.BotItemWaiting, "planning", "", 5),
+		studioItem("data-review", "data", protocol.BotItemNeedsYou, "review", "", 6),
+	}
+	items[0].Studio.ProjectID = "p1"
+	items[1].Studio.ProjectID = "p1"
+	items[2].Studio.ProjectID = "p2"
+	items[3].Studio.ProjectID = "p1"
+	items[4].Studio.ProjectID = "p2"
+	items[5].Studio.ProjectID = "p1"
+	// Share BotID across closed and active items to exercise owner priority tie-breaking.
+	items[2].BotID = items[1].BotID
+	resting := []protocol.Bot{
+		{ID: items[1].BotID, Name: "Shared"},
+		{ID: "free-1", Name: "Ava"},
+		{ID: "free-2", Name: "Bo"},
+	}
+	for _, proj := range []string{"", "p1", "p2", "p3"} {
+		got := studioCrews(items, resting, proj, "Mira", roomTitle)
+		want := refStudioCrews(items, resting, proj, "Mira", roomTitle)
+		if *got != *want {
+			t.Fatalf("studioCrews(project=%q) mismatch:\ngot:  %+v\nwant: %+v", proj, *got, *want)
+		}
+	}
+}

@@ -5,7 +5,6 @@ package state
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -33,7 +32,7 @@ func runBundledServiceCLI(ctx context.Context, args ...string) (DaemonServiceSta
 		return DaemonServiceStatus{}, err
 	}
 	var st DaemonServiceStatus
-	if err := json.Unmarshal(out, &st); err != nil {
+	if err := unmarshalJSON(out, &st); err != nil {
 		return DaemonServiceStatus{}, err
 	}
 	return st, nil

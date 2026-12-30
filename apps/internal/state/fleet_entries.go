@@ -3,7 +3,6 @@ package state
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -72,12 +71,12 @@ func (s *AppState) initFleetEntries(cx *core.Scope) {
 
 func (s *AppState) fleetEntriesByHost() map[string][]fleetEntry {
 	all := map[string][]fleetEntry{}
-	_ = json.Unmarshal([]byte(s.entries.saved.GetUntracked()), &all)
+	_ = unmarshalJSONString(s.entries.saved.GetUntracked(), &all)
 	return all
 }
 
 func (s *AppState) saveFleetEntries(all map[string][]fleetEntry) {
-	if b, err := json.Marshal(all); err == nil && string(b) != s.entries.saved.GetUntracked() {
+	if b, err := marshalJSON(all); err == nil && string(b) != s.entries.saved.GetUntracked() {
 		_ = s.entries.saved.Set(string(b))
 	}
 }

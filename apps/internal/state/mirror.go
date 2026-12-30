@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,12 +103,12 @@ func (m *MirrorState) handleLocalEvent(sm protocol.SessionMessage) {
 	switch sm.Type {
 	case protocol.MsgMirrorChanged:
 		var snap protocol.MirrorSnapshot
-		if json.Unmarshal(sm.Data, &snap) == nil {
+		if unmarshalJSON(sm.Data, &snap) == nil {
 			m.apply(snap)
 		}
 	case protocol.MsgHubHostsChanged:
 		var hosts []protocol.ConnectedHost
-		if json.Unmarshal(sm.Data, &hosts) == nil {
+		if unmarshalJSON(sm.Data, &hosts) == nil {
 			m.Hosts.Set(hosts)
 		}
 	}

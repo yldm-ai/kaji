@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"encoding/json"
 	"maps"
 	"time"
 
@@ -38,9 +37,9 @@ func (s *AppState) WatchAgentWorker(cx *core.Scope) {
 	})
 }
 
-func (s *AppState) handleAgentWorker(data json.RawMessage) {
+func (s *AppState) handleAgentWorker(data []byte) {
 	var st protocol.AgentWorkerStatus
-	if json.Unmarshal(data, &st) == nil {
+	if unmarshalJSON(data, &st) == nil {
 		s.Scope.Post(func() { s.ApplyAgentWorker(st) })
 	}
 }

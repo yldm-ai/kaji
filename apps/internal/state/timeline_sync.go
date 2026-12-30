@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -770,7 +769,7 @@ func conversationFile(snap protocol.SessionSnapshot, rows []protocol.TimelineRow
 	var text string
 	switch kind {
 	case ConversationJSON:
-		data, err := json.MarshalIndent(protocol.ExportedConversation{Session: snap, Rows: rows}, "", "  ")
+		data, err := marshalIndentJSON(protocol.ExportedConversation{Session: snap, Rows: rows})
 		if err != nil {
 			return nil, err
 		}

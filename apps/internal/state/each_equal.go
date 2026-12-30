@@ -852,18 +852,10 @@ func EqualProject(a, b protocol.Project) bool {
 		a.Agent != b.Agent {
 		return false
 	}
-	if len(a.Scripts) != len(b.Scripts) {
+	if !slices.EqualFunc(a.Scripts, b.Scripts, EqualScriptConfig) {
 		return false
 	}
-	if len(a.Scripts) > 0 && !reflect.DeepEqual(a.Scripts, b.Scripts) {
-		return false
-	}
-	if a.Cleanup != b.Cleanup {
-		if a.Cleanup == nil || b.Cleanup == nil || !reflect.DeepEqual(a.Cleanup, b.Cleanup) {
-			return false
-		}
-	}
-	return true
+	return EqualProjectWorkspaceCleanupPtr(a.Cleanup, b.Cleanup)
 }
 
 func EqualHomeProject(a, b HomeProject) bool {
@@ -959,13 +951,7 @@ func EqualBotItem(a, b protocol.BotItem) bool {
 		!EqualTime(a.UpdatedAt, b.UpdatedAt) {
 		return false
 	}
-	if a.Studio == b.Studio {
-		return true
-	}
-	if a.Studio == nil || b.Studio == nil {
-		return false
-	}
-	return reflect.DeepEqual(a.Studio, b.Studio)
+	return EqualStudioMissionPtr(a.Studio, b.Studio)
 }
 
 func EqualBotGroupMessage(a, b protocol.BotGroupMessage) bool {
@@ -1257,13 +1243,7 @@ func EqualOutboxEntry(a, b OutboxEntry) bool {
 		!EqualTime(a.CreatedAt, b.CreatedAt) {
 		return false
 	}
-	if a.Config == b.Config {
-		return true
-	}
-	if a.Config == nil || b.Config == nil {
-		return false
-	}
-	return reflect.DeepEqual(a.Config, b.Config)
+	return EqualSessionConfigPtr(a.Config, b.Config)
 }
 
 func EqualScriptStatus(a, b protocol.ScriptStatus) bool {
@@ -1381,4 +1361,263 @@ func equalAskedPtr(a, b *protocol.AskedQuestion) bool {
 // EqualShownRow is EqualTimelineRow for the rows the chat shows, which most often are the same ones as before. An entry that shows no row has nil.
 func EqualShownRow(a, b *protocol.TimelineRow) bool {
 	return a == b || a != nil && b != nil && EqualTimelineRow(*a, *b)
+}
+
+func EqualScriptConfig(a, b protocol.ScriptConfig) bool {
+	return a.ID == b.ID &&
+		a.Name == b.Name &&
+		a.Command == b.Command &&
+		a.Cwd == b.Cwd &&
+		maps.Equal(a.Env, b.Env) &&
+		a.AutoStart == b.AutoStart &&
+		a.HealthURL == b.HealthURL &&
+		a.ServicePort == b.ServicePort &&
+		a.Type == b.Type
+}
+
+func EqualProjectWorkspaceCleanupPtr(a, b *protocol.ProjectWorkspaceCleanup) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Mode == b.Mode && EqualPtr(a.Rules, b.Rules)
+}
+
+func equalStudioCheckResult(a, b protocol.StudioCheckResult) bool {
+	return EqualTime(a.FinishedAt, b.FinishedAt) && a.Passed == b.Passed
+}
+
+func equalStudioHandoffPtr(a, b *protocol.StudioHandoff) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Branch == b.Branch &&
+		a.Commit == b.Commit &&
+		a.WorkspaceID == b.WorkspaceID &&
+		EqualTime(a.At, b.At) &&
+		a.ChangeRequest == b.ChangeRequest &&
+		a.ChangeRequestStatus == b.ChangeRequestStatus &&
+		a.ChangeRequestError == b.ChangeRequestError
+}
+
+func equalStudioAction(a, b protocol.StudioAction) bool {
+	return a.ID == b.ID &&
+		a.Department == b.Department &&
+		a.Command == b.Command &&
+		a.Reason == b.Reason &&
+		a.Status == b.Status &&
+		EqualPtr(a.ExitCode, b.ExitCode) &&
+		a.Output == b.Output &&
+		EqualTimePtr(a.At, b.At)
+}
+
+func equalStudioTask(a, b protocol.StudioTask) bool {
+	return a.Department == b.Department &&
+		a.Proposal == b.Proposal &&
+		a.Lead == b.Lead &&
+		a.Reviewer == b.Reviewer &&
+		a.PeerReview == b.PeerReview &&
+		a.Title == b.Title &&
+		slices.Equal(a.DependsOn, b.DependsOn) &&
+		a.Status == b.Status &&
+		a.EmployeeID == b.EmployeeID &&
+		a.SessionID == b.SessionID &&
+		a.WorkspaceID == b.WorkspaceID &&
+		a.Branch == b.Branch &&
+		a.Base == b.Base &&
+		a.Result == b.Result &&
+		a.Report == b.Report &&
+		a.Failure == b.Failure
+}
+
+func equalStudioQualityRound(a, b protocol.StudioQualityRound) bool {
+	return a.Tree == b.Tree &&
+		a.Playtest == b.Playtest &&
+		slices.Equal(a.Frames, b.Frames) &&
+		slices.Equal(a.Verdicts, b.Verdicts) &&
+		a.Failure == b.Failure
+}
+
+func equalStudioReleaseTestPtr(a, b *protocol.StudioReleaseTest) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.SHA256 == b.SHA256 &&
+		a.Playtest == b.Playtest &&
+		slices.Equal(a.Frames, b.Frames)
+}
+
+func equalStudioEvidencePtr(a, b *protocol.StudioEvidence) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return equalStudioReleaseTestPtr(a.ReleaseTest, b.ReleaseTest) &&
+		slices.Equal(a.Paths, b.Paths) &&
+		a.Checkpoint == b.Checkpoint &&
+		a.Tree == b.Tree &&
+		a.Diff == b.Diff &&
+		EqualTime(a.FinishedAt, b.FinishedAt) &&
+		a.DurationMS == b.DurationMS &&
+		EqualPtr(a.ExitCode, b.ExitCode) &&
+		a.Output == b.Output &&
+		a.Failure == b.Failure
+}
+
+func equalStudioCharge(a, b protocol.StudioCharge) bool {
+	return a.SessionID == b.SessionID &&
+		a.Model == b.Model &&
+		a.Provider == b.Provider &&
+		a.ElapsedMS == b.ElapsedMS &&
+		a.Tokens == b.Tokens &&
+		a.Failed == b.Failed &&
+		EqualTime(a.At, b.At) &&
+		a.USD == b.USD
+}
+
+func equalStudioHire(a, b protocol.StudioHire) bool {
+	return slices.Equal(a.DependsOn, b.DependsOn) &&
+		a.Group == b.Group &&
+		a.Provider == b.Provider &&
+		a.Model == b.Model &&
+		a.EmployeeID == b.EmployeeID &&
+		a.Name == b.Name &&
+		a.Skill == b.Skill &&
+		a.Department == b.Department &&
+		a.Role == b.Role &&
+		a.Task == b.Task &&
+		a.SessionID == b.SessionID &&
+		a.Report == b.Report
+}
+
+func EqualStudioMissionPtr(a, b *protocol.StudioMission) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.ManagerEscalated == b.ManagerEscalated &&
+		a.StrategyTree == b.StrategyTree &&
+		EqualPtr(a.Mandate, b.Mandate) &&
+		EqualPtr(a.Strategy, b.Strategy) &&
+		a.StrategyUsed == b.StrategyUsed &&
+		a.NextCycle == b.NextCycle &&
+		a.OwnerReview == b.OwnerReview &&
+		a.ResumeTree == b.ResumeTree &&
+		slices.EqualFunc(a.PastChecks, b.PastChecks, equalStudioCheckResult) &&
+		a.ManagerID == b.ManagerID &&
+		a.Decision == b.Decision &&
+		a.DecisionReason == b.DecisionReason &&
+		a.ReworkReason == b.ReworkReason &&
+		a.RepairsUsed == b.RepairsUsed &&
+		a.Repairs == b.Repairs &&
+		a.ManagerProvider == b.ManagerProvider &&
+		a.ManagerModel == b.ManagerModel &&
+		a.Fallback == b.Fallback &&
+		a.AutoRelease == b.AutoRelease &&
+		a.Signals == b.Signals &&
+		a.SignalReport == b.SignalReport &&
+		equalStudioHandoffPtr(a.Handoff, b.Handoff) &&
+		a.TurnMinutes == b.TurnMinutes &&
+		a.CheckMinutes == b.CheckMinutes &&
+		EqualTimePtr(a.WatchedAt, b.WatchedAt) &&
+		slices.EqualFunc(a.Actions, b.Actions, equalStudioAction) &&
+		a.QueuePermission == b.QueuePermission &&
+		a.PriorUSD == b.PriorUSD &&
+		a.PriorTurns == b.PriorTurns &&
+		a.MaxTurns == b.MaxTurns &&
+		a.Cycle == b.Cycle &&
+		a.Stage == b.Stage &&
+		a.CheckpointReady == b.CheckpointReady &&
+		a.Priority == b.Priority &&
+		a.AutoResume == b.AutoResume &&
+		a.Recoveries == b.Recoveries &&
+		EqualTimePtr(a.QueuedAt, b.QueuedAt) &&
+		EqualTimePtr(a.StartedAt, b.StartedAt) &&
+		a.Minutes == b.Minutes &&
+		slices.Equal(a.Resources, b.Resources) &&
+		a.Kickoff == b.Kickoff &&
+		a.Level == b.Level &&
+		a.StartCheckpoint == b.StartCheckpoint &&
+		maps.Equal(a.Restored, b.Restored) &&
+		a.RosterRevision == b.RosterRevision &&
+		a.BudgetUSD == b.BudgetUSD &&
+		a.Quotas == b.Quotas &&
+		a.Upper == b.Upper &&
+		slices.EqualFunc(a.Tasks, b.Tasks, equalStudioTask) &&
+		a.BaseTree == b.BaseTree &&
+		a.QualityCheck == b.QualityCheck &&
+		slices.EqualFunc(a.QualityRounds, b.QualityRounds, equalStudioQualityRound) &&
+		a.Check == b.Check &&
+		equalStudioEvidencePtr(a.Evidence, b.Evidence) &&
+		a.Model == b.Model &&
+		a.Kind == b.Kind &&
+		a.Language == b.Language &&
+		a.Delivery == b.Delivery &&
+		a.Swarm == b.Swarm &&
+		a.NativeSwarm == b.NativeSwarm &&
+		a.Parallelism == b.Parallelism &&
+		slices.Equal(a.Steps, b.Steps) &&
+		a.Room == b.Room &&
+		a.ProjectID == b.ProjectID &&
+		a.Previous == b.Previous &&
+		a.Criteria == b.Criteria &&
+		a.Feedback == b.Feedback &&
+		a.Seats == b.Seats &&
+		a.Lead == b.Lead &&
+		a.Provider == b.Provider &&
+		a.Phase == b.Phase &&
+		a.ActiveID == b.ActiveID &&
+		slices.EqualFunc(a.Charges, b.Charges, equalStudioCharge) &&
+		slices.EqualFunc(a.Hires, b.Hires, equalStudioHire)
+}
+
+func equalMcpServerConfig(a, b protocol.McpServerConfig) bool {
+	return a.Type == b.Type &&
+		a.Command == b.Command &&
+		slices.Equal(a.Args, b.Args) &&
+		maps.Equal(a.Env, b.Env) &&
+		a.URL == b.URL &&
+		maps.Equal(a.Headers, b.Headers) &&
+		a.AlwaysLoad == b.AlwaysLoad
+}
+
+func EqualSessionConfigPtr(a, b *protocol.SessionConfig) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.BotModelOverride == b.BotModelOverride &&
+		slices.Equal(a.Rules, b.Rules) &&
+		a.Provider == b.Provider &&
+		a.Model == b.Model &&
+		a.Mode == b.Mode &&
+		a.ThinkingOption == b.ThinkingOption &&
+		a.Title == b.Title &&
+		a.TitleSource == b.TitleSource &&
+		a.SystemPrompt == b.SystemPrompt &&
+		maps.EqualFunc(a.McpServers, b.McpServers, equalMcpServerConfig) &&
+		a.InjectKajiTools == b.InjectKajiTools &&
+		a.ParentSessionID == b.ParentSessionID &&
+		maps.Equal(a.Labels, b.Labels) &&
+		equalAnyMap(a.ProviderOptions, b.ProviderOptions) &&
+		slices.Equal(a.RequiredTools, b.RequiredTools) &&
+		a.RequireKubeconfig == b.RequireKubeconfig &&
+		maps.Equal(a.Env, b.Env) &&
+		a.ProfileID == b.ProfileID &&
+		a.NoRules == b.NoRules &&
+		a.StartedBy == b.StartedBy
 }

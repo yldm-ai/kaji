@@ -88,6 +88,10 @@ func TestEqualityLooksAtEveryField(t *testing.T) {
 	fieldcheck.EveryField(t, EqualReviewComment)
 	fieldcheck.EveryField(t, equalAskedPtr)
 	fieldcheck.EveryField(t, EqualShownRow)
+	fieldcheck.EveryField(t, EqualScriptConfig)
+	fieldcheck.EveryField(t, EqualProjectWorkspaceCleanupPtr)
+	fieldcheck.EveryField(t, EqualStudioMissionPtr)
+	fieldcheck.EveryField(t, EqualSessionConfigPtr)
 }
 
 func TestQuestionThatTurnsOptionsOnlyIsAnotherQuestion(t *testing.T) {

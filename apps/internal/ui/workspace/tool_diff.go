@@ -19,8 +19,13 @@ const (
 
 // toolDiff shows an edit with its lines colored, without numbers, as it does not say where in the file they are.
 func toolDiff(cx *core.Scope, app *state.AppState, detail func() *protocol.ToolCallDetail) core.Node {
-	before := core.NewMemo(cx, func() string { b, _, _ := reviewdata.ToolEdit(detail()); return b }).Get
-	after := core.NewMemo(cx, func() string { _, a, _ := reviewdata.ToolEdit(detail()); return a }).Get
+	type editPair struct{ before, after string }
+	edit := core.NewMemo(cx, func() editPair {
+		b, a, _ := reviewdata.ToolEdit(detail())
+		return editPair{before: b, after: a}
+	})
+	before := func() string { return edit.Get().before }
+	after := func() string { return edit.Get().after }
 	lang := core.NewMemo(cx, func() string {
 		if d := detail(); d != nil {
 			return DiffLanguageForPath(d.FilePath)

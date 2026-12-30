@@ -1,10 +1,8 @@
 package state
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -222,7 +220,7 @@ func readSignIn(program, out string, err error) SignIn {
 			LoggedIn *bool `json:"loggedIn"`
 		}
 		start := strings.IndexByte(out, '{')
-		if start < 0 || json.NewDecoder(bytes.NewReader([]byte(out[start:]))).Decode(&answer) != nil || answer.LoggedIn == nil {
+		if start < 0 || decodeFirstJSON(out[start:], &answer) != nil || answer.LoggedIn == nil {
 			return SignInUnknown
 		}
 		if *answer.LoggedIn {
