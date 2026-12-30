@@ -926,6 +926,17 @@ func (d *Daemon) undoArchiveWorkspace(ctx context.Context, workspaceID string) (
 	return d.unarchiveWorkspaceRecord(ws)
 }
 
+// returnWorkspace brings back the archived workspace of a session that comes back, with its worktree. The conversation is of use without them, so a failure is only logged.
+func (d *Daemon) returnWorkspace(ctx context.Context, a protocol.SessionSnapshot) {
+	ws, ok, err := d.store.GetWorkspace(a.WorkspaceID)
+	if err == nil && ok && ws.Archived {
+		_, err = d.undoArchiveWorkspace(ctx, ws.ID)
+	}
+	if err != nil {
+		d.logger().Warn("bring back the workspace of a session", "session", a.ID, "workspace", a.WorkspaceID, "err", err)
+	}
+}
+
 // partlyRemoved reports whether files of the archived worktree workspace ws may be gone because a deletion of its worktree broke off. What is left is not whole, and usually no worktree to git any more.
 func partlyRemoved(ws protocol.Workspace) bool {
 	return ws.WorktreeRemovalError != nil && ws.WorktreeRemovalError.Partial

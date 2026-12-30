@@ -180,6 +180,7 @@ type Manager struct {
 	// toolHooks reads the owner's commands around tools (see tool_hooks.go).
 	toolHooks      atomic.Pointer[func() providers.ToolHooks]
 	disabledSkills atomic.Pointer[func(cwd string) []string]
+	comeBack       atomic.Pointer[func(protocol.SessionSnapshot)]
 	// stall aborts running turns that stop making progress (see stall.go).
 	stall turnStallWatch
 	// limits stops turns at their time and cost limits and holds sessions at their cost cap or budget (see limits.go).
@@ -817,6 +818,14 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	if req.TurnStallMinutes != nil {
 		if err := protocol.ValidateTurnStallMinutes(*req.TurnStallMinutes); err != nil {
 			return protocol.SessionSnapshot{}, err
+		}
+	}
+	if fn := m.comeBack.Load(); fn != nil {
+		la.mu.Lock()
+		snap := la.snap
+		la.mu.Unlock()
+		if snap.Archived && snap.Finish != nil && snap.Finish.AutoArchived {
+			(*fn)(snap)
 		}
 	}
 	limitCfg := m.limitConfig()
@@ -1496,6 +1505,9 @@ func (m *Manager) SetAgentIdleRelease(fn func() time.Duration) { m.agentIdle.Sto
 
 // SetDisabledSkills sets where the names of the skills are read from that a session in a folder does without.
 func (m *Manager) SetDisabledSkills(fn func(cwd string) []string) { m.disabledSkills.Store(&fn) }
+
+// SetComeBack sets what runs before a message wakes a session that the daemon archived by itself, whose folder can be gone. It is called without a lock and may unarchive the session.
+func (m *Manager) SetComeBack(fn func(protocol.SessionSnapshot)) { m.comeBack.Store(&fn) }
 
 // turnRequest builds the provider request of turn turnID from the session's settings, with permission and question prompts routed through sink; the caller adds the prompt.
 func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sysPrompt string, sessionEnv map[string]string, turnID string, sink *managerSink) providers.TurnRequest {

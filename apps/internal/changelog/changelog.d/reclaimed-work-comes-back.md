@@ -1,3 +1,3 @@
 ### Workspaces and projects
 
-- Taking back a failed session whose worktree was cleaned up also brings back its uncommitted changes.
+- Taking back a session whose worktree was cleaned up, or writing to it, brings back the worktree, and for a failed session its uncommitted changes too.
