@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,10 +35,18 @@ func TestCLIRunOnTheLeastLoadedHost(t *testing.T) {
 	}
 	host := linkHost(t, d, remote, buildServer)
 
-	// The list can be some seconds older than the link.
+	// The list can be some seconds older than the link; tolerate transient RPC stalls under heavy host load.
 	var st protocol.PlacementStatus
 	waitUntil(t, "the host to get the next work", func() bool {
-		st = cliJSON[protocol.PlacementStatus](t, d.Addr(), "cluster", "load")
+		out, err := runCLI(t, "--host", d.Addr(), "--json", "cluster", "load")
+		if err != nil {
+			return false
+		}
+		var cur protocol.PlacementStatus
+		if err := json.Unmarshal([]byte(out), &cur); err != nil {
+			return false
+		}
+		st = cur
 		return len(st.Hosts) == 2 && st.Hosts[1].Next
 	})
 	if st.Hosts[0].Reason != protocol.PlacementCPU || st.Hosts[1].ID != host.ID {

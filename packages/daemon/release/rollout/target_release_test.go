@@ -614,4 +614,13 @@ func TestHostsReceiveAReleaseFromThisComputer(t *testing.T) {
 			t.Errorf("%T: over SSH is %v, want %v", target, got, want)
 		}
 	}
+	rel := &Release{}
+	nodes := Nodes([]protocol.ConnectedHost{{ID: "ok", URL: "ssh://box"}}, NodeOptions{Target: rel})
+	sn := nodes[1].(sshNode)
+	if sn.opts.Target != nil {
+		t.Errorf("Release target should stay nil on sshNode.opts.Target so unpromoted builds use SSH")
+	}
+	if sn.published == nil {
+		t.Errorf("Release target should wire PublishedLinker on sshNode.published")
+	}
 }

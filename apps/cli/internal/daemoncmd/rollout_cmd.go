@@ -132,6 +132,13 @@ func NewRolloutCmd() *cobra.Command {
 				if p.WaitReason != "" {
 					fmt.Printf("Waiting:  %s\n", p.WaitReason)
 				}
+				if p.RetryAt != nil {
+					if rem := time.Until(*p.RetryAt).Round(time.Second); rem > 0 {
+						fmt.Printf("Retry:    attempt %d in %s (%s)\n", p.Retries+1, rem, p.RetryAt.Local().Format(time.TimeOnly))
+					} else {
+						fmt.Printf("Retry:    attempt %d due now\n", p.Retries+1)
+					}
+				}
 			}
 			if st.Rollout != nil {
 				printRollout(*st.Rollout, pub)
@@ -311,7 +318,11 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 }
 
 func printRollout(ro rollout.Rollout, pub *rollout.Publication) {
-	fmt.Printf("Rollout:  %s (%.8s), %s\n", ro.Version, ro.Commit, ro.Phase)
+	if ro.Version != "" {
+		fmt.Printf("Rollout:  %s (%.8s), %s\n", ro.Version, ro.Commit, ro.Phase)
+	} else {
+		fmt.Printf("Rollout:  (%.8s), %s\n", ro.Commit, ro.Phase)
+	}
 	switch {
 	case pub == nil:
 	case pub.Released != nil:

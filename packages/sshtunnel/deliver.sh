@@ -1,9 +1,10 @@
 # Installs a kaji build beside the others of a host's Kaji home and runs it, streamed over `ssh <host> bash -s -- <args>`. The running daemon is left to that build.
 # Arguments: <name> <size> <sha256> <source> <home> <kaji arguments...>
-#   source "stdin":     the binary follows this script on stdin.
-#   source "url":       a line with the address to download the binary from follows this script on stdin. It is a line and not an argument because it may be signed, and other users of the host can see arguments.
-#   source "installed": it was delivered before; prints MISSING when it is not there or differs.
-#   home:               the Kaji home to install to and to run the build for; empty for the default one.
+#   source "stdin":           the binary follows this script on stdin from byte 0.
+#   source "resume:<offset>": the remaining bytes after <offset> follow this script on stdin and append to the partial file.
+#   source "url":             a line with the address to download the binary from follows this script on stdin. It is a line and not an argument because it may be signed, and other users of the host can see arguments.
+#   source "installed":       it was delivered before; prints MISSING (or "MISSING <offset> <sha256>" when a partial transfer exists) when it is not there or differs.
+#   home:                     the Kaji home to install to and to run the build for; empty for the default one.
 # Prints "ERROR <code> <detail>" when it cannot install the build, and otherwise what the build prints.
 # Everything runs inside main, which bash parses in full before it reads the streamed binary.
 set -u
@@ -18,30 +19,97 @@ main() {
 	builds="$home/daemon-builds"
 	dir="$builds/versions/$name"
 	bin="$dir/kaji-cli"
+	partial="$builds/.partial-$want"
 
-	if [ "$source" != "installed" ]; then
+	if [ "$source" = "installed" ]; then
+		if [ ! -x "$bin" ] || [ "$(sha256 "$bin")" != "$want" ]; then
+			if [ -f "$partial" ]; then
+				psize=$(file_size "$partial")
+				if [ "$psize" = "$size" ] && [ "$(sha256 "$partial")" = "$want" ]; then
+					mkdir -p "$dir" && chmod 700 "$partial" && mv -f "$partial" "$bin" || fail install_failed "cannot move $partial"
+					clean_partials "$builds" ""
+				elif [ "$psize" -gt 0 ] 2>/dev/null && [ "$psize" -lt "$size" ] 2>/dev/null; then
+					printf 'MISSING %s %s\n' "$psize" "$(sha256 "$partial")"
+					return 0
+				else
+					rm -f "$partial"
+					echo MISSING
+					return 0
+				fi
+			else
+				echo MISSING
+				return 0
+			fi
+		fi
+	elif [ "$source" = "url" ]; then
 		mkdir -p "$dir" || fail install_failed "cannot create $dir"
 		tmp="$builds/.receiving.$$"
 		trap 'rm -f "$tmp"' EXIT
-		if [ "$source" = "url" ]; then
-			IFS= read -r url || fail download_failed "no address"
-			download
-		else
-			head -c "$size" >"$tmp" || fail install_failed "cannot write $tmp"
-		fi
+		IFS= read -r url || fail download_failed "no address"
+		download
 		have=$(sha256 "$tmp")
 		[ "$have" = "$want" ] || fail checksum_mismatch "got $have, want $want"
 		# A daemon that cleans up during a long transfer may have removed the empty directory.
 		mkdir -p "$dir" && chmod 700 "$tmp" && mv -f "$tmp" "$bin" || fail install_failed "cannot move $tmp"
-	elif [ ! -x "$bin" ] || [ "$(sha256 "$bin")" != "$want" ]; then
-		echo MISSING
-		return 0
+		clean_partials "$builds" ""
+	else
+		mkdir -p "$dir" || fail install_failed "cannot create $dir"
+		clean_partials "$builds" "$partial"
+		case "$source" in
+		resume:*)
+			offset=${source#resume:}
+			psize=$(file_size "$partial")
+			if [ "$psize" != "$offset" ]; then
+				fail install_failed "partial size $psize does not match offset $offset"
+			fi
+			rem=$((size - offset))
+			head -c "$rem" >>"$partial" || fail install_failed "cannot write $partial"
+			;;
+		*)
+			head -c "$size" >"$partial" || fail install_failed "cannot write $partial"
+			;;
+		esac
+		got=$(file_size "$partial")
+		if [ "$got" -ge 0 ] 2>/dev/null && [ "$got" -lt "$size" ] 2>/dev/null; then
+			[ "$got" -eq 0 ] && rm -f "$partial"
+			fail transfer_incomplete "received $got of $size bytes; partial kept for resume"
+		fi
+		have=$(sha256 "$partial")
+		if [ "$have" != "$want" ]; then
+			rm -f "$partial"
+			fail checksum_mismatch "got $have, want $want"
+		fi
+		# A daemon that cleans up during a long transfer may have removed the empty directory.
+		mkdir -p "$dir" && chmod 700 "$partial" && mv -f "$partial" "$bin" || fail install_failed "cannot move $partial"
+		clean_partials "$builds" ""
 	fi
 	# Cleanup leaves recent builds alone.
 	touch "$bin" "$dir"
 	# A lost connection must not end the build while the daemon changes to it.
 	trap : HUP PIPE TERM
 	"$bin" --home "$home" "$@" </dev/null
+}
+
+clean_partials() {
+	for p in "$1"/.partial-*; do
+		[ -e "$p" ] || continue
+		[ "$p" = "$2" ] && continue
+		rm -f "$p"
+	done
+}
+
+file_size() {
+	if [ ! -f "$1" ]; then
+		echo 0
+	elif command -v wc >/dev/null 2>&1; then
+		wc -c <"$1" | tr -d '[:space:]'
+	elif command -v stat >/dev/null 2>&1; then
+		stat -c%s "$1" 2>/dev/null || stat -f%z "$1" 2>/dev/null || echo 0
+	elif command -v perl >/dev/null 2>&1; then
+		perl -e 'print((-s $ARGV[0]) // 0)' "$1"
+	else
+		echo -1
+	fi
 }
 
 # download fetches $url to $tmp. Its messages leave the address out.
