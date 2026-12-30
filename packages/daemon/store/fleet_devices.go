@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -43,7 +42,7 @@ func (s *Store) FleetDevices() ([]protocol.FleetDevice, error) {
 		}
 		if !d.Revoked {
 			var p protocol.AccessPrincipal
-			if err := json.Unmarshal(raw, &p); err != nil {
+			if err := unmarshalStoreJSON(raw, &p); err != nil {
 				return nil, err
 			}
 			d.Name, d.Permissions, d.ClientType, d.CreatedAt, d.ExpiresAt = p.Name, p.Permissions, p.ClientType, p.CreatedAt, p.ExpiresAt
@@ -75,7 +74,7 @@ func (s *Store) MergeFleetDevice(d protocol.FleetDevice) (bool, error) {
 	}
 	var p protocol.AccessPrincipal
 	if known {
-		if err := json.Unmarshal(raw, &p); err != nil {
+		if err := unmarshalStoreJSON(raw, &p); err != nil {
 			return false, err
 		}
 		if p.Kind != "" {
@@ -91,13 +90,15 @@ func (s *Store) MergeFleetDevice(d protocol.FleetDevice) (bool, error) {
 		}
 	default:
 		p.ID, p.Name, p.Permissions, p.ClientType, p.CreatedAt, p.ExpiresAt = d.ID, d.Name, protocol.NormalizePermissions(d.Permissions), d.ClientType, d.CreatedAt, d.ExpiresAt
-		b, err := json.Marshal(p)
+		pb, b, err := encodePooledJSON(&p)
 		if err != nil {
 			return false, err
 		}
+		dataStr := bytesToString(b)
+		putPooledJSON(pb)
 		if known {
-			_, err = tx.Exec(`UPDATE access_principals SET data = ? WHERE id = ?`, string(b), d.ID)
-		} else if _, err = tx.Exec(`INSERT INTO access_principals(id, data, created_at) VALUES (?, ?, ?)`, d.ID, string(b), d.CreatedAt.UnixNano()); err == nil {
+			_, err = tx.Exec(`UPDATE access_principals SET data = ? WHERE id = ?`, dataStr, d.ID)
+		} else if _, err = tx.Exec(`INSERT INTO access_principals(id, data, created_at) VALUES (?, ?, ?)`, d.ID, dataStr, d.CreatedAt.UnixNano()); err == nil {
 			_, err = tx.Exec(`INSERT INTO access_credentials(token_hash, principal_id, created_at) VALUES (?, ?, ?)`, d.TokenHash, d.ID, d.CreatedAt.UnixNano())
 		}
 		if err != nil {

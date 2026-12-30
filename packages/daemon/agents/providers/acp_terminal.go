@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/google/uuid"
 
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
@@ -221,7 +222,7 @@ func (ts *acpTerminals) handle(method string, raw json.RawMessage, reply func(re
 		} `json:"env"`
 		OutputByteLimit int `json:"outputByteLimit"`
 	}
-	_ = json.Unmarshal(raw, &params)
+	_ = jsonv2.Unmarshal(raw, &params, jsonv2Compat)
 
 	if method == "terminal/create" {
 		tid, err := ts.create(params.Command, params.Args, params.Cwd, params.OutputByteLimit, func(env []string) []string {

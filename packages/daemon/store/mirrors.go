@@ -3,7 +3,7 @@
 package store
 
 import (
-	"encoding/json"
+	"database/sql"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -31,16 +31,22 @@ func (s *Store) migrateMirrors() error {
 
 // SaveMirror inserts or replaces one mirror.
 func (s *Store) SaveMirror(rec MirrorRecord) error {
-	b, err := json.Marshal(rec)
+	pb, b, err := encodePooledJSON(&rec)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err = s.db.Exec(`
-		INSERT INTO mirrors(id, data, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
-	`, rec.Mirror.ID, string(b), time.Now().UTC().UnixNano())
+	now := time.Now().UTC().UnixNano()
+	if s.stmts != nil && s.stmts.upsertMirror != nil {
+		_, err = s.stmts.upsertMirror.Exec(rec.Mirror.ID, bytesToString(b), now)
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO mirrors(id, data, updated_at) VALUES (?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
+		`, rec.Mirror.ID, bytesToString(b), now)
+	}
 	return err
 }
 
@@ -54,19 +60,29 @@ func (s *Store) DeleteMirror(id string) error {
 
 // ListMirrors returns every mirror, oldest first. One whose record does not parse is left out, so that the others go on.
 func (s *Store) ListMirrors() ([]MirrorRecord, error) {
-	rows, err := s.roDB().Query(`SELECT id, data FROM mirrors ORDER BY rowid`)
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listMirrors != nil {
+		rows, err = s.stmts.listMirrors.Query()
+	} else {
+		rows, err = s.roDB().Query(`SELECT id, data FROM mirrors ORDER BY rowid`)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []MirrorRecord
+	var id string
+	var raw []byte
+	scanArgs := []any{&id, &raw}
 	for rows.Next() {
-		var id, raw string
-		if err := rows.Scan(&id, &raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var rec MirrorRecord
-		if err := json.Unmarshal([]byte(raw), &rec); err != nil {
+		if err := unmarshalStoreJSON(raw, &rec); err != nil {
 			s.tellUnreadable("mirrors", id, err)
 			continue
 		}

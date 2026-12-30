@@ -1,8 +1,9 @@
+//go:build !js
+
 package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 )
 
@@ -31,18 +32,19 @@ func (s *Store) AutomationDay(day string, out any) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(data, out)
+	return unmarshalStoreJSONLegacy(data, out)
 }
 
 // SaveAutomationDay replaces what the automations spent on a day and forgets the days long before it.
 func (s *Store) SaveAutomationDay(day string, v any) error {
-	data, err := json.Marshal(v)
+	pb, data, err := encodePooledJSON(v)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.db.Exec("INSERT INTO automation_days(day,data) VALUES(?,?) ON CONFLICT(day) DO UPDATE SET data=excluded.data", day, string(data)); err != nil {
+	if _, err := s.db.Exec("INSERT INTO automation_days(day,data) VALUES(?,?) ON CONFLICT(day) DO UPDATE SET data=excluded.data", day, bytesToString(data)); err != nil {
 		return err
 	}
 	_, err = s.db.Exec("DELETE FROM automation_days WHERE day NOT IN (SELECT day FROM automation_days ORDER BY day DESC LIMIT ?)", automationDaysKept+1)

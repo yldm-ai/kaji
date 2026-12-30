@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -72,8 +71,13 @@ func (s *Store) ClearScheduleHookOutage(scheduleID string) error {
 
 // GetScheduleRun returns one run by ID.
 func (s *Store) GetScheduleRun(id string) (protocol.ScheduleRun, bool, error) {
-	var raw string
-	err := s.roDB().QueryRow(`SELECT data FROM schedule_runs WHERE id = ?`, id).Scan(&raw)
+	var raw []byte
+	var err error
+	if s.stmts != nil && s.stmts.getScheduleRun != nil {
+		err = s.stmts.getScheduleRun.QueryRow(id).Scan(&raw)
+	} else {
+		err = s.roDB().QueryRow(`SELECT data FROM schedule_runs WHERE id = ?`, id).Scan(&raw)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.ScheduleRun{}, false, nil
 	}
@@ -81,7 +85,7 @@ func (s *Store) GetScheduleRun(id string) (protocol.ScheduleRun, bool, error) {
 		return protocol.ScheduleRun{}, false, err
 	}
 	var r protocol.ScheduleRun
-	return r, true, json.Unmarshal([]byte(raw), &r)
+	return r, true, unmarshalStoreJSON(raw, &r)
 }
 
 // DeleteScheduleRun removes a run that never reached its session, such as one deferred because its session turned busy at dispatch.

@@ -348,7 +348,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		var newResp struct {
 			SessionID string `json:"sessionId"`
 		}
-		_ = json.Unmarshal(raw, &newResp)
+		_ = jsonv2.Unmarshal(raw, &newResp, jsonv2Compat)
 		providerSessionID = newResp.SessionID
 		stateMu.Lock()
 		state = parseACPSessionState(p.spec.ID, raw)
@@ -806,7 +806,7 @@ func acpResumeMethods(initResult json.RawMessage) []string {
 			} `json:"sessionCapabilities"`
 		} `json:"agentCapabilities"`
 	}
-	_ = json.Unmarshal(initResult, &init)
+	_ = jsonv2.Unmarshal(initResult, &init, jsonv2Compat)
 	if r := string(init.AgentCapabilities.SessionCapabilities.Resume); r != "" && r != "null" && r != "false" {
 		return []string{"session/resume", "session/load"}
 	}
@@ -819,7 +819,7 @@ func (p *ACPProvider) handleACPReadTextFile(r *stdiorpc.Request, cwd string, ext
 		Line  int    `json:"line,omitempty"`
 		Limit int    `json:"limit,omitempty"`
 	}
-	_ = json.Unmarshal(r.Params, &params)
+	_ = jsonv2.Unmarshal(r.Params, &params, jsonv2Compat)
 	folder, name, err := openACPFile(cwd, params.Path, extra...)
 	if err != nil {
 		_ = r.Reply(nil, stdiorpc.InvalidParams(err.Error()))
@@ -855,7 +855,7 @@ func (p *ACPProvider) handleACPWriteTextFile(r *stdiorpc.Request, cwd string, ex
 		Path    string `json:"path"`
 		Content string `json:"content"`
 	}
-	_ = json.Unmarshal(r.Params, &params)
+	_ = jsonv2.Unmarshal(r.Params, &params, jsonv2Compat)
 	folder, name, err := openACPFile(cwd, params.Path, extra...)
 	if err != nil {
 		_ = r.Reply(nil, stdiorpc.InvalidParams(err.Error()))
@@ -916,7 +916,7 @@ func acpStopError(label string, result json.RawMessage) error {
 	var res struct {
 		StopReason string `json:"stopReason"`
 	}
-	_ = json.Unmarshal(result, &res)
+	_ = jsonv2.Unmarshal(result, &res, jsonv2Compat)
 	switch res.StopReason {
 	case "refusal":
 		return fmt.Errorf("%s refused to go on with this request", label)
@@ -999,7 +999,7 @@ func (p *ACPProvider) acpPermissionRequest(raw json.RawMessage, known map[string
 		ToolCall map[string]any        `json:"toolCall"`
 		Options  []acpPermissionOption `json:"options"`
 	}
-	_ = json.Unmarshal(raw, &params)
+	_ = jsonv2.Unmarshal(raw, &params, jsonv2Compat)
 	id, _ := params.ToolCall["toolCallId"].(string)
 	prev := known[id]
 	call := mergeACPToolCall(params.ToolCall, prev)
@@ -1137,20 +1137,24 @@ func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args,
 	var lastText strings.Builder
 	lines := stdiorpc.NewLineReader(stdout)
 	for raw := range lines.Lines() {
-		line := string(raw)
-		var ev map[string]any
-		if err := json.Unmarshal(raw, &ev); err == nil {
-			if txt, ok := ev["text"].(string); ok && txt != "" {
-				sink.OnAssistantDelta(txt)
-				lastText.WriteString(txt)
-				continue
-			}
-			if delta, ok := ev["delta"].(string); ok && delta != "" {
-				sink.OnAssistantDelta(delta)
-				lastText.WriteString(delta)
-				continue
+		if gjson.ValidBytes(raw) {
+			root := gjson.ParseBytes(raw)
+			if root.IsObject() {
+				if t := root.Get("text"); t.Type == gjson.String && t.Str != "" {
+					txt := strings.Clone(t.Str)
+					sink.OnAssistantDelta(txt)
+					lastText.WriteString(txt)
+					continue
+				}
+				if d := root.Get("delta"); d.Type == gjson.String && d.Str != "" {
+					txt := strings.Clone(d.Str)
+					sink.OnAssistantDelta(txt)
+					lastText.WriteString(txt)
+					continue
+				}
 			}
 		}
+		line := string(raw)
 		if strings.TrimSpace(line) != "" {
 			sink.OnAssistantDelta(line + "\n")
 			lastText.WriteString(line)

@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -58,34 +57,49 @@ func (s *Store) migrateSessionMoves() error {
 
 // SaveSessionMove inserts or replaces one outgoing move.
 func (s *Store) SaveSessionMove(m protocol.SessionMoveSnapshot) error {
-	b, err := json.Marshal(m)
+	pb, b, err := encodePooledJSON(&m)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err = s.db.Exec(`
-		INSERT INTO session_moves(id, session_id, data, updated_at) VALUES (?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
-	`, m.ID, m.SessionID, string(b), time.Now().UTC().UnixNano())
+	now := time.Now().UTC().UnixNano()
+	if s.stmts != nil && s.stmts.upsertSessionMove != nil {
+		_, err = s.stmts.upsertSessionMove.Exec(m.ID, m.SessionID, bytesToString(b), now)
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO session_moves(id, session_id, data, updated_at) VALUES (?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
+		`, m.ID, m.SessionID, bytesToString(b), now)
+	}
 	return err
 }
 
 // ListSessionMoves returns the newest outgoing moves first, at most limit of them.
 func (s *Store) ListSessionMoves(limit int) ([]protocol.SessionMoveSnapshot, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM session_moves ORDER BY updated_at DESC LIMIT ?`, limit)
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listSessionMoves != nil {
+		rows, err = s.stmts.listSessionMoves.Query(limit)
+	} else {
+		rows, err = s.roDB().Query(`SELECT data FROM session_moves ORDER BY updated_at DESC LIMIT ?`, limit)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []protocol.SessionMoveSnapshot
+	var raw []byte
+	scanArgs := []any{&raw}
 	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var m protocol.SessionMoveSnapshot
-		if err := json.Unmarshal(raw, &m); err != nil {
+		if err := unmarshalStoreJSON(raw, &m); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -95,23 +109,34 @@ func (s *Store) ListSessionMoves(limit int) ([]protocol.SessionMoveSnapshot, err
 
 // SaveSessionImport inserts or replaces the import record of a copy id.
 func (s *Store) SaveSessionImport(rec SessionImportRecord) error {
-	b, err := json.Marshal(rec)
+	pb, b, err := encodePooledJSON(&rec)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err = s.db.Exec(`
-		INSERT INTO session_imports(copy_id, data, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT(copy_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
-	`, rec.CopyID, string(b), time.Now().UTC().UnixNano())
+	now := time.Now().UTC().UnixNano()
+	if s.stmts != nil && s.stmts.upsertSessionImport != nil {
+		_, err = s.stmts.upsertSessionImport.Exec(rec.CopyID, bytesToString(b), now)
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO session_imports(copy_id, data, updated_at) VALUES (?, ?, ?)
+			ON CONFLICT(copy_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
+		`, rec.CopyID, bytesToString(b), now)
+	}
 	return err
 }
 
 // GetSessionImport loads the import record of a copy id.
 func (s *Store) GetSessionImport(copyID string) (SessionImportRecord, bool, error) {
-	var raw string
-	err := s.roDB().QueryRow(`SELECT data FROM session_imports WHERE copy_id = ?`, copyID).Scan(&raw)
+	var raw []byte
+	var err error
+	if s.stmts != nil && s.stmts.getSessionImport != nil {
+		err = s.stmts.getSessionImport.QueryRow(copyID).Scan(&raw)
+	} else {
+		err = s.roDB().QueryRow(`SELECT data FROM session_imports WHERE copy_id = ?`, copyID).Scan(&raw)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return SessionImportRecord{}, false, nil
 	}
@@ -119,5 +144,5 @@ func (s *Store) GetSessionImport(copyID string) (SessionImportRecord, bool, erro
 		return SessionImportRecord{}, false, err
 	}
 	var rec SessionImportRecord
-	return rec, true, json.Unmarshal([]byte(raw), &rec)
+	return rec, true, unmarshalStoreJSON(raw, &rec)
 }

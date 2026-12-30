@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 	"github.com/yldm-ai/kaji/packages/daemon/screen/devices/iossim"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -167,317 +168,185 @@ func compareConcat(a1, a2, b1, b2 string) int {
 	return 0
 }
 
-func skipSimJSONSpace(b []byte, i int) int {
-	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\r' || b[i] == '\n') {
-		i++
-	}
-	return i
+type simDecoderScratch struct {
+	reader bytes.Reader
+	dec    *jsontext.Decoder
 }
 
-func scanSimPlainString(b []byte, i int) ([]byte, int, bool) {
-	if i >= len(b) || b[i] != '"' {
-		return nil, i, false
-	}
-	i++
-	start := i
-	for i < len(b) {
-		c := b[i]
-		if c == '"' {
-			return b[start:i], i + 1, true
-		}
-		if c == '\\' || c < 0x20 {
-			return nil, i, false
-		}
-		i++
-	}
-	return nil, i, false
+var simDecoderPool = sync.Pool{
+	New: func() any {
+		sc := &simDecoderScratch{}
+		sc.dec = jsontext.NewDecoder(&sc.reader, devicesJSONOpts)
+		return sc
+	},
 }
 
-func skipSimJSONValue(b []byte, i int) (int, bool) {
-	i = skipSimJSONSpace(b, i)
-	if i >= len(b) {
-		return i, false
+func readSimJSONString(dec *jsontext.Decoder) (string, error) {
+	if dec.PeekKind() == 'n' {
+		_, err := dec.ReadToken()
+		return "", err
 	}
-	switch b[i] {
-	case '"':
-		i++
-		for i < len(b) {
-			c := b[i]
-			if c == '"' {
-				return i + 1, true
-			}
-			if c == '\\' {
-				i += 2
-				continue
-			}
-			if c < 0x20 {
-				return i, false
-			}
-			i++
-		}
-		return i, false
-	case '{', '[':
-		depth := 0
-		inStr := false
-		for i < len(b) {
-			c := b[i]
-			if inStr {
-				if c == '\\' {
-					i += 2
-					continue
-				}
-				if c == '"' {
-					inStr = false
-				}
-				i++
-				continue
-			}
-			switch c {
-			case '"':
-				inStr = true
-			case '{', '[':
-				depth++
-			case '}', ']':
-				depth--
-				if depth == 0 {
-					return i + 1, true
-				}
-			}
-			i++
-		}
-		return i, false
-	case 't':
-		if i+4 <= len(b) && string(b[i:i+4]) == "true" {
-			return i + 4, true
-		}
-		return i, false
-	case 'f':
-		if i+5 <= len(b) && string(b[i:i+5]) == "false" {
-			return i + 5, true
-		}
-		return i, false
-	case 'n':
-		if i+4 <= len(b) && string(b[i:i+4]) == "null" {
-			return i + 4, true
-		}
-		return i, false
-	default:
-		start := i
-		for i < len(b) {
-			c := b[i]
-			if (c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E' {
-				i++
-				continue
-			}
-			break
-		}
-		return i, i > start
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return "", err
 	}
+	if tok.Kind() != '"' {
+		return "", fmt.Errorf("simctl output: expected string, got %v", tok.Kind())
+	}
+	return tok.String(), nil
 }
 
-var simIOSMarker = []byte(".iOS-")
+// parseSimulatorsStream streams `simctl list -j devices ...` via jsontext.Decoder,
+// skipping non-iOS runtimes and unrecognized fields without reflection.
+func parseSimulatorsStream(out []byte, onDevice func(runtime string, d bootedSim)) error {
+	sc := simDecoderPool.Get().(*simDecoderScratch)
+	defer func() {
+		sc.reader.Reset(nil)
+		simDecoderPool.Put(sc)
+	}()
+	sc.reader.Reset(out)
+	sc.dec.Reset(&sc.reader, devicesJSONOpts)
+	dec := sc.dec
 
-// parseSimulatorsFast parses `simctl list -j devices booted` without reflection, skipping non-iOS runtimes and non-Booted devices.
-func parseSimulatorsFast(out []byte) ([]bootedSim, bool) {
-	i := skipSimJSONSpace(out, 0)
-	if i >= len(out) || out[i] != '{' {
-		return nil, false
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return err
 	}
-	i = skipSimJSONSpace(out, i+1)
-	if i < len(out) && out[i] == '}' {
-		return nil, skipSimJSONSpace(out, i+1) == len(out)
+	if tok.Kind() != '{' {
+		return fmt.Errorf("simctl output: expected object, got %v", tok.Kind())
 	}
-	var sims []bootedSim
-	for {
-		key, next, ok := scanSimPlainString(out, i)
-		if !ok {
-			return nil, false
+	for dec.PeekKind() != '}' {
+		keyTok, err := dec.ReadToken()
+		if err != nil {
+			return err
 		}
-		i = skipSimJSONSpace(out, next)
-		if i >= len(out) || out[i] != ':' {
-			return nil, false
-		}
-		i = skipSimJSONSpace(out, i+1)
-		if string(key) != "devices" {
-			i, ok = skipSimJSONValue(out, i)
-			if !ok {
-				return nil, false
+		if keyTok.String() != "devices" {
+			if err := dec.SkipValue(); err != nil {
+				return err
 			}
-		} else if i+4 <= len(out) && string(out[i:i+4]) == "null" {
-			i += 4
-		} else {
-			if i >= len(out) || out[i] != '{' {
-				return nil, false
-			}
-			i = skipSimJSONSpace(out, i+1)
-			if i < len(out) && out[i] == '}' {
-				i++
-			} else {
-				for {
-					rtKey, rnext, rok := scanSimPlainString(out, i)
-					if !rok {
-						return nil, false
-					}
-					i = skipSimJSONSpace(out, rnext)
-					if i >= len(out) || out[i] != ':' {
-						return nil, false
-					}
-					i = skipSimJSONSpace(out, i+1)
-					if !bytes.Contains(rtKey, simIOSMarker) {
-						i, rok = skipSimJSONValue(out, i)
-						if !rok {
-							return nil, false
-						}
-					} else if i+4 <= len(out) && string(out[i:i+4]) == "null" {
-						i += 4
-					} else {
-						if i >= len(out) || out[i] != '[' {
-							return nil, false
-						}
-						i = skipSimJSONSpace(out, i+1)
-						if i < len(out) && out[i] == ']' {
-							i++
-						} else {
-							for {
-								if i >= len(out) || out[i] != '{' {
-									return nil, false
-								}
-								i = skipSimJSONSpace(out, i+1)
-								var udid, name, state, devType []byte
-								if i < len(out) && out[i] == '}' {
-									i++
-								} else {
-									for {
-										fk, fnext, fok := scanSimPlainString(out, i)
-										if !fok {
-											return nil, false
-										}
-										i = skipSimJSONSpace(out, fnext)
-										if i >= len(out) || out[i] != ':' {
-											return nil, false
-										}
-										i = skipSimJSONSpace(out, i+1)
-										switch string(fk) {
-										case "udid":
-											udid, i, fok = scanSimPlainString(out, i)
-										case "name":
-											name, i, fok = scanSimPlainString(out, i)
-										case "state":
-											state, i, fok = scanSimPlainString(out, i)
-										case "deviceTypeIdentifier":
-											devType, i, fok = scanSimPlainString(out, i)
-										default:
-											i, fok = skipSimJSONValue(out, i)
-										}
-										if !fok {
-											return nil, false
-										}
-										i = skipSimJSONSpace(out, i)
-										if i >= len(out) {
-											return nil, false
-										}
-										if out[i] == ',' {
-											i = skipSimJSONSpace(out, i+1)
-											continue
-										}
-										if out[i] == '}' {
-											i++
-											break
-										}
-										return nil, false
-									}
-								}
-								if string(state) == "Booted" {
-									if sims == nil {
-										sims = make([]bootedSim, 0, 4)
-									}
-									sims = append(sims, bootedSim{
-										UDID:  string(udid),
-										Name:  string(name),
-										State: "Booted",
-										Type:  string(devType),
-									})
-								}
-								i = skipSimJSONSpace(out, i)
-								if i >= len(out) {
-									return nil, false
-								}
-								if out[i] == ',' {
-									i = skipSimJSONSpace(out, i+1)
-									continue
-								}
-								if out[i] == ']' {
-									i++
-									break
-								}
-								return nil, false
-							}
-						}
-					}
-					i = skipSimJSONSpace(out, i)
-					if i >= len(out) {
-						return nil, false
-					}
-					if out[i] == ',' {
-						i = skipSimJSONSpace(out, i+1)
-						continue
-					}
-					if out[i] == '}' {
-						i++
-						break
-					}
-					return nil, false
-				}
-			}
-		}
-		i = skipSimJSONSpace(out, i)
-		if i >= len(out) {
-			return nil, false
-		}
-		if out[i] == ',' {
-			i = skipSimJSONSpace(out, i+1)
 			continue
 		}
-		if out[i] == '}' {
-			if skipSimJSONSpace(out, i+1) != len(out) {
-				return nil, false
+		if dec.PeekKind() == 'n' {
+			if _, err := dec.ReadToken(); err != nil {
+				return err
 			}
-			if len(sims) > 1 {
-				slices.SortFunc(sims, func(a, b bootedSim) int {
-					return compareConcat(a.Name, a.UDID, b.Name, b.UDID)
-				})
-			}
-			return sims, true
+			continue
 		}
-		return nil, false
+		devTok, err := dec.ReadToken()
+		if err != nil {
+			return err
+		}
+		if devTok.Kind() != '{' {
+			return fmt.Errorf("simctl devices: expected object, got %v", devTok.Kind())
+		}
+		for dec.PeekKind() != '}' {
+			rtTok, err := dec.ReadToken()
+			if err != nil {
+				return err
+			}
+			runtime := rtTok.String()
+			if !strings.Contains(runtime, ".iOS-") {
+				if err := dec.SkipValue(); err != nil {
+					return err
+				}
+				continue
+			}
+			if dec.PeekKind() == 'n' {
+				if _, err := dec.ReadToken(); err != nil {
+					return err
+				}
+				continue
+			}
+			arrTok, err := dec.ReadToken()
+			if err != nil {
+				return err
+			}
+			if arrTok.Kind() != '[' {
+				return fmt.Errorf("simctl runtime %q: expected array, got %v", runtime, arrTok.Kind())
+			}
+			for dec.PeekKind() != ']' {
+				if dec.PeekKind() == 'n' {
+					if _, err := dec.ReadToken(); err != nil {
+						return err
+					}
+					continue
+				}
+				objTok, err := dec.ReadToken()
+				if err != nil {
+					return err
+				}
+				if objTok.Kind() != '{' {
+					return fmt.Errorf("simctl device: expected object, got %v", objTok.Kind())
+				}
+				var d bootedSim
+				for dec.PeekKind() != '}' {
+					fkTok, err := dec.ReadToken()
+					if err != nil {
+						return err
+					}
+					switch fkTok.String() {
+					case "udid":
+						if d.UDID, err = readSimJSONString(dec); err != nil {
+							return err
+						}
+					case "name":
+						if d.Name, err = readSimJSONString(dec); err != nil {
+							return err
+						}
+					case "state":
+						if d.State, err = readSimJSONString(dec); err != nil {
+							return err
+						}
+					case "deviceTypeIdentifier":
+						if d.Type, err = readSimJSONString(dec); err != nil {
+							return err
+						}
+					default:
+						if err := dec.SkipValue(); err != nil {
+							return err
+						}
+					}
+				}
+				if _, err := dec.ReadToken(); err != nil {
+					return err
+				}
+				onDevice(runtime, d)
+			}
+			if _, err := dec.ReadToken(); err != nil {
+				return err
+			}
+		}
+		if _, err := dec.ReadToken(); err != nil {
+			return err
+		}
 	}
+	if _, err := dec.ReadToken(); err != nil {
+		return err
+	}
+	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return errors.New("simctl output: unexpected trailing token")
+		}
+		return err
+	}
+	return nil
 }
 
 // parseSimulators reads `simctl list -j devices booted`, leaving out watches and TVs, which take other input.
 func parseSimulators(out []byte) ([]bootedSim, error) {
-	if sims, ok := parseSimulatorsFast(out); ok {
-		return sims, nil
-	}
-	var listed struct {
-		Devices map[string][]bootedSim `json:"devices"`
-	}
-	if err := jsonv2.Unmarshal(out, &listed, devicesJSONOpts); err != nil {
+	var sims []bootedSim
+	if err := parseSimulatorsStream(out, func(_ string, d bootedSim) {
+		if d.State == "Booted" {
+			sims = append(sims, d)
+		}
+	}); err != nil {
 		return nil, err
 	}
-	var sims []bootedSim
-	for runtime, list := range listed.Devices {
-		if !strings.Contains(runtime, ".iOS-") {
-			continue
-		}
-		for _, d := range list {
-			if d.State == "Booted" {
-				sims = append(sims, d)
-			}
-		}
+	if len(sims) > 1 {
+		slices.SortFunc(sims, func(a, b bootedSim) int {
+			return compareConcat(a.Name, a.UDID, b.Name, b.UDID)
+		})
 	}
-	slices.SortFunc(sims, func(a, b bootedSim) int {
-		return compareConcat(a.Name, a.UDID, b.Name, b.UDID)
-	})
 	return sims, nil
 }
 

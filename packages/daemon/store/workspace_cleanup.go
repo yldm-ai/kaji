@@ -3,8 +3,6 @@
 package store
 
 import (
-	"encoding/json"
-
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -29,10 +27,11 @@ func (s *Store) migrateWorkspaceCleanup() error {
 func (s *Store) SaveWorkspaceCleanupRun(run protocol.WorkspaceCleanupRun) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := json.Marshal(run)
+	pb, b, err := encodePooledJSON(&run)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -41,7 +40,7 @@ func (s *Store) SaveWorkspaceCleanupRun(run protocol.WorkspaceCleanupRun) error 
 	if _, err := tx.Exec(`
 		INSERT INTO workspace_cleanup_runs(id, started_at, data) VALUES (?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET data=excluded.data
-	`, run.ID, run.StartedAt.UnixNano(), string(b)); err != nil {
+	`, run.ID, run.StartedAt.UnixNano(), bytesToString(b)); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM workspace_cleanup_runs WHERE id NOT IN (SELECT id FROM workspace_cleanup_runs ORDER BY started_at DESC LIMIT ?)`, WorkspaceCleanupRunLimit); err != nil {
@@ -58,13 +57,14 @@ func (s *Store) ListWorkspaceCleanupRuns() ([]protocol.WorkspaceCleanupRun, erro
 	}
 	defer rows.Close()
 	var out []protocol.WorkspaceCleanupRun
+	var raw []byte
+	scanArgs := []any{&raw}
 	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var run protocol.WorkspaceCleanupRun
-		if err := json.Unmarshal(raw, &run); err != nil {
+		if err := unmarshalStoreJSON(raw, &run); err != nil {
 			return nil, err
 		}
 		out = append(out, run)

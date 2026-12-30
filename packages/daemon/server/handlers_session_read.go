@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 
 	"github.com/yldm-ai/kaji/packages/daemon/agents/metadata"
@@ -45,7 +44,7 @@ func (d *Daemon) handleSessionReadRPC(ctx context.Context, client *wsClient, sm 
 	switch sm.Type {
 	case protocol.MsgSessionReadReq:
 		var req protocol.SessionReadRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSessionReadResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -53,7 +52,7 @@ func (d *Daemon) handleSessionReadRPC(ctx context.Context, client *wsClient, sm 
 		d.sendSessionReply(client, protocol.MsgSessionReadResp, sm.RequestID, res, err)
 	case protocol.MsgSessionActivityReq:
 		var req protocol.SessionActivityRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSessionActivityResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -61,7 +60,7 @@ func (d *Daemon) handleSessionReadRPC(ctx context.Context, client *wsClient, sm 
 		d.sendSessionReply(client, protocol.MsgSessionActivityResp, sm.RequestID, act, err)
 	case protocol.MsgSessionBriefReq:
 		var req protocol.SessionBriefRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSessionBriefResp, sm.RequestID, nil, err)
 			return true
 		}
