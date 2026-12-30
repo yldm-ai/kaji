@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/system/localdaemon"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -162,11 +163,16 @@ type NodesState struct {
 	// placement is the active daemon's view of the hosts it places work on, by server ID.
 	placement *core.Signal[map[string]protocol.PlacementHost]
 	// control is the serverId of the control computer, "" while there is none.
-	control  *core.Signal[string]
-	inFlight map[string]bool
-	clusters nodeClusters
-	watch    nodesWatch
+	control       *core.Signal[string]
+	inFlight      map[string]bool
+	hubSyncClient *client.Client
+	lastHubSync   time.Time
+	clusters      nodeClusters
+	watch         nodesWatch
 }
+
+// hubSyncCooldown throttles automatic hub-host refreshes triggered when placement lists a node absent from HubHosts/entryLinks.
+const hubSyncCooldown = 5 * time.Second
 
 func newNodesState(cx *core.Scope, app *AppState) *NodesState {
 	return &NodesState{app: app, readings: core.NewSignalFunc(cx, map[string]nodeReading{}, nil), placement: core.NewSignalFunc(cx, map[string]protocol.PlacementHost(nil), nil), control: core.NewSignal(cx, ""), inFlight: map[string]bool{}, clusters: newNodeClusters(cx)}
@@ -306,9 +312,17 @@ func markBehind(nodes []Node, own string) {
 	}
 }
 
-// Refresh asks every daemon in reach for its status. One that still owes an answer is not asked again. Runs on the UI goroutine.
-func (n *NodesState) Refresh() {
+// Refresh asks every daemon in reach for its status and reloads the hub host list so new cluster nodes appear. Runs on the UI goroutine.
+func (n *NodesState) Refresh() { n.refresh(true) }
+
+func (n *NodesState) refresh(withHosts bool) {
 	s := n.app
+	if withHosts {
+		if cl := s.Client(); cl != nil && s.ConnStatus.GetUntracked() == "connected" {
+			n.hubSyncClient, n.lastHubSync = cl, time.Now()
+			s.refreshHubHosts()
+		}
+	}
 	var nodes []Node
 	s.Scope.Untrack(func() { nodes = n.List() })
 	reached := make(map[string]bool, len(nodes))
@@ -374,8 +388,41 @@ func (n *NodesState) refreshPlacement() {
 				control = st.Control.ServerID
 			}
 			n.control.Set(control)
+			if err == nil && n.placementHasMissingHost(st.Hosts) {
+				n.maybeRefreshHubHosts(cl)
+			}
 		})
 	}()
+}
+
+// placementHasMissingHost reports whether placement knows a host (such as a newly provisioned cloud node) that is missing from the current node list.
+func (n *NodesState) placementHasMissingHost(placed []protocol.PlacementHost) bool {
+	if len(placed) == 0 {
+		return false
+	}
+	var nodes []Node
+	n.app.Scope.Untrack(func() { nodes = n.List() })
+	known := make(map[string]bool, len(nodes))
+	for i := range nodes {
+		if nodes[i].ServerID != "" {
+			known[nodes[i].ServerID] = true
+		}
+	}
+	for _, h := range placed {
+		if h.ServerID != "" && !known[h.ServerID] {
+			return true
+		}
+	}
+	return false
+}
+
+func (n *NodesState) maybeRefreshHubHosts(cl *client.Client) {
+	now := time.Now()
+	if n.hubSyncClient == cl && now.Sub(n.lastHubSync) < hubSyncCooldown {
+		return
+	}
+	n.hubSyncClient, n.lastHubSync = cl, now
+	n.app.refreshHubHosts()
 }
 
 type nodeCall func(ctx context.Context, msgType string, req, out any) error

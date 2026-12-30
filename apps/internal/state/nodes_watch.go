@@ -48,7 +48,8 @@ func (n *NodesState) Watch(cx *core.Scope, shown func() bool) {
 func (n *NodesState) addWatcher() {
 	if n.watch.watchers++; n.watch.watchers == 1 {
 		n.resumeHistory()
-		n.watchTick()
+		n.refresh(true)
+		n.scheduleWatch()
 	}
 }
 
@@ -74,7 +75,11 @@ func (n *NodesState) resumeHistory() {
 }
 
 func (n *NodesState) watchTick() {
-	n.Refresh()
+	n.refresh(false)
+	n.scheduleWatch()
+}
+
+func (n *NodesState) scheduleWatch() {
 	// The timer belongs to the app and not to the watcher that happens to start it, as another one may outlive that.
 	n.app.Scope.Run(func() { n.watch.stop = n.app.Scope.AfterFunc(nodesRefresh, n.watchTick) })
 }

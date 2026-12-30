@@ -555,19 +555,31 @@ func (s *AppState) afterHostConnected(cl *client.Client) {
 
 // handleHostExtEvent receives push events without a dedicated client handler.
 func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
+	s.handleHostExtEventFrom(nil, sm)
+}
+
+func (s *AppState) handleHostExtEventFrom(cl *client.Client, sm protocol.SessionMessage) {
+	sameClient := func() bool { return cl == nil || s.Client() == cl }
 	switch sm.Type {
 	case protocol.MsgDaemonClientsChanged:
 		var snap protocol.ConnectedClientsSnapshot
 		if json.Unmarshal(sm.Data, &snap) == nil {
-			s.Scope.Post(func() { s.ConnectedClients.Set(snap.Sessions) })
+			s.Scope.Post(func() {
+				if sameClient() {
+					s.ConnectedClients.Set(snap.Sessions)
+				}
+			})
 		}
 	case protocol.MsgHubHostsChanged:
 		var hosts []protocol.ConnectedHost
 		if json.Unmarshal(sm.Data, &hosts) == nil {
 			s.Scope.Post(func() {
+				if !sameClient() {
+					return
+				}
 				s.hubHostPushes++
 				s.HubHosts.Set(knownHosts(hosts))
-				if s.ActiveHostID.GetUntracked() == localHostID {
+				if s.ActiveHostID.GetUntracked() == localHostID && s.Mirror != nil {
 					s.Mirror.Hosts.Set(hosts)
 				}
 			})
@@ -579,7 +591,11 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 			}
 		})
 	case protocol.MsgTunnelExposureChanged:
-		s.RefreshTunnelsAndHub()
+		s.Scope.Post(func() {
+			if sameClient() {
+				s.refreshTunnelsAndHub()
+			}
+		})
 	case protocol.MsgSharedPagesChangedEvent:
 		s.Scope.Post(s.SharedPages.Refresh)
 	case protocol.MsgStudioProfileEvent:
@@ -889,7 +905,7 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 					if sm.Type == protocol.MsgHubHostsChanged {
 						var hosts []protocol.ConnectedHost
 						if json.Unmarshal(sm.Data, &hosts) == nil {
-							post(func() { s.pushEntryLinks(host.ID, hosts) })
+							pushed(func() { s.pushEntryLinks(host.ID, hosts) })
 						}
 					}
 					// Mirrors live on the local daemon, which is a background host while another one is active.
@@ -933,13 +949,17 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 					return err
 				})
 			}
-			// The host is used without its projects if they do not arrive.
+			// The host is used without its projects or hub hosts if they do not arrive.
 			var projects []protocol.Project
-			perr := lerr
+			var hubHosts []protocol.ConnectedHost
+			perr, herr := lerr, lerr
 			if lerr == nil {
 				lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 				projects, perr = cl.ListProjects(lctx)
 				cancel()
+				hctx, hcancel := context.WithTimeout(ctx, 10*time.Second)
+				hubHosts, herr = cl.ListHubHosts(hctx)
+				hcancel()
 			}
 			if lerr == nil {
 				attempt = 0
@@ -950,6 +970,9 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 					s.setSavedRemoteHost(remote, list, sessions)
 					if perr == nil {
 						s.setRemoteProjects(host.ID, projects)
+					}
+					if herr == nil {
+						s.pushEntryLinks(host.ID, hubHosts)
 					}
 					s.PhoneCopy.land(host.ID)
 					listed = true

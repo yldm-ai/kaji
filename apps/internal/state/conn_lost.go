@@ -289,12 +289,23 @@ func (s *AppState) checkConnections(fromBackground bool) {
 	s.mu.Unlock()
 	if waiting || frozenDial {
 		s.redial(1)
-	} else if cl != nil && id != localHostID {
-		host := s.dialed.GetUntracked()
-		s.checkConnection(cl, host, func(transport relay.Transport, answered <-chan struct{}) {
-			s.replaceHost(host, cl, transport, answered)
-		})
+	} else if cl != nil {
+		if id == localHostID {
+			if fromBackground {
+				s.RefreshHubHosts()
+			}
+		} else {
+			host := s.dialed.GetUntracked()
+			var onAlive func()
+			if fromBackground {
+				onAlive = s.RefreshHubHosts
+			}
+			s.checkConnection(cl, host, func(transport relay.Transport, answered <-chan struct{}) {
+				s.replaceHost(host, cl, transport, answered)
+			}, onAlive)
+		}
 	}
+	via := s.activeVia()
 	s.hostExt.mu.Lock()
 	defer s.hostExt.mu.Unlock()
 	for id, b := range s.hostExt.bg {
@@ -307,27 +318,50 @@ func (s *AppState) checkConnections(fromBackground bool) {
 		switch {
 		case b.cli == nil:
 			next()
-		case id != localHostID:
+		case id == localHostID:
+			if fromBackground && id == via {
+				s.RefreshHubHosts()
+			}
+		default:
 			cl := b.cli
 			host := b.host
+			var onAlive func()
+			if fromBackground && id == via {
+				onAlive = s.RefreshHubHosts
+			}
 			s.checkConnection(cl, host, func(transport relay.Transport, _ <-chan struct{}) {
 				s.hostExt.keepReady(host.ID, transport)
 				next()
 				cl.Drop()
-			})
+			}, onAlive)
 		}
 	}
 }
 
-// checkConnection asks host for an answer over cl. When none comes at once, it dials beside the check, and whichever is ready first is the connection to go on with: replace runs with the freshly dialed transport.
-func (s *AppState) checkConnection(cl *client.Client, host HostEntry, replace func(relay.Transport, <-chan struct{})) {
+// checkConnection asks host for an answer over cl. When none comes at once, it dials beside the check, and whichever is ready first is the connection to go on with: replace runs with the freshly dialed transport. When the existing connection answers instead, onAlive (if non-nil) runs so stale lists missed while suspended are refreshed.
+func (s *AppState) checkConnection(cl *client.Client, host HostEntry, replace func(relay.Transport, <-chan struct{}), onAlive func()) {
 	answered := cl.Probe(probeLimit)
-	if answered == nil || host.Transport == HostTransportSSH {
+	if answered == nil {
+		return
+	}
+	if host.Transport == HostTransportSSH {
+		if onAlive != nil {
+			go func() {
+				select {
+				case <-answered:
+					onAlive()
+				case <-time.After(probeLimit):
+				}
+			}()
+		}
 		return
 	}
 	go func() {
 		select {
 		case <-answered:
+			if onAlive != nil {
+				onAlive()
+			}
 			return
 		case <-time.After(probeHeadStart):
 		}
@@ -347,6 +381,9 @@ func (s *AppState) checkConnection(cl *client.Client, host HostEntry, replace fu
 		select {
 		case <-answered:
 			_ = transport.Close(websocket.StatusNormalClosure, "not needed")
+			if onAlive != nil {
+				onAlive()
+			}
 		default:
 			replace(transport, answered)
 		}

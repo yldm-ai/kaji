@@ -334,6 +334,8 @@ type AppState struct {
 	hubHostPushes int
 	// hubRefreshes counts the calls of refreshTunnelsAndHub, and hubRefreshed is the latest of them whose lists were applied.
 	hubRefreshes, hubRefreshed uint64
+	// hubHostsRefreshes counts dedicated refreshHubHosts calls, and hubHostsRefreshed is the latest applied.
+	hubHostsRefreshes, hubHostsRefreshed uint64
 	// entryLinks are the computers that the one the active host is reached through is linked to, nil while the app is connected directly (linkedHosts).
 	entryLinks *core.Signal[[]protocol.ConnectedHost]
 	// entryLinkPushes counts the lists that computer pushed, as hubHostPushes does for the active one.
@@ -1715,7 +1717,7 @@ func (s *AppState) newHostClient(host HostEntry, dialURL string, dialer func(con
 					}
 				})
 			default:
-				s.handleHostExtEvent(sm)
+				s.handleHostExtEventFrom(cl, sm)
 			}
 		},
 		OnServerInfo: func(info protocol.ServerInfoPayload) {
