@@ -95,6 +95,7 @@ func newUsageHistoryCmd() *cobra.Command {
 			}
 			var starts []time.Time
 			var err error
+			ask := (*client.Client).UsageHistory
 			switch {
 			case all:
 				starts = protocol.UsageHistoryMonths(time.Now())
@@ -119,6 +120,7 @@ func newUsageHistoryCmd() *cobra.Command {
 						return fmt.Errorf("invalid --to date %q (want YYYY-MM-DD)", toStr)
 					}
 				}
+				ask = (*client.Client).UsageHistoryRange
 				starts, err = protocol.UsageHistoryRange(from, to)
 				if err != nil {
 					return err
@@ -136,7 +138,7 @@ func newUsageHistoryCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			history, err := cl.UsageHistory(ctx, starts)
+			history, err := ask(cl, ctx, starts)
 			if err != nil {
 				return err
 			}
@@ -165,9 +167,11 @@ func newUsageHistoryCmd() *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("all", "days")
 	cmd.MarkFlagsMutuallyExclusive("all", "hours")
 	cmd.MarkFlagsMutuallyExclusive("days", "hours")
-	cmd.MarkFlagsMutuallyExclusive("all", "from")
-	cmd.MarkFlagsMutuallyExclusive("hours", "from")
-	cmd.MarkFlagsMutuallyExclusive("days", "from")
+	for _, bound := range []string{"from", "to"} {
+		cmd.MarkFlagsMutuallyExclusive("all", bound)
+		cmd.MarkFlagsMutuallyExclusive("hours", bound)
+		cmd.MarkFlagsMutuallyExclusive("days", bound)
+	}
 	cmd.Flags().StringVar(&by, "by", "day", "Group by hour, day, month, provider, model, project, workdir or server")
 	cmd.Flags().StringVar(&sortBy, "sort", "tokens", "Sort non-time groups by tokens or cost")
 	cmd.Flags().StringVar(&filter.Provider, "provider", "", "Filter to one provider")

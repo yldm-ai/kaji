@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -171,6 +172,14 @@ func (c *Client) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir strin
 func (c *Client) UsageSnapshot(ctx context.Context, refresh bool) ([]protocol.UsageSnapshot, error) {
 	var out []protocol.UsageSnapshot
 	err := c.Call(ctx, protocol.MsgUsageSnapshotReq, map[string]bool{"refresh": refresh}, &out)
+	return out, err
+}
+
+// UsageHistoryRange is UsageHistory for the days of protocol.UsageHistoryRange. The last period of a request goes on until now, so it asks for the day after the range too and leaves that one out.
+func (c *Client) UsageHistoryRange(ctx context.Context, days []time.Time) (protocol.UsageHistory, error) {
+	after := days[len(days)-1].AddDate(0, 0, 1)
+	out, err := c.UsageHistory(ctx, append(slices.Clone(days), after))
+	out.Rows = slices.DeleteFunc(out.Rows, func(r protocol.UsageHistoryRow) bool { return !r.Start.Before(after) })
 	return out, err
 }
 

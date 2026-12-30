@@ -93,3 +93,15 @@ func TestUsageHistoryFilterSortAndNewGroupings(t *testing.T) {
 		t.Fatalf("cost-sorted totals = %+v", totals)
 	}
 }
+
+func TestUsageHistoryTakesOnePeriod(t *testing.T) {
+	for _, args := range [][]string{{"--all", "--to", "2026-12-01"}, {"--hours", "3", "--to", "2026-12-01"}, {"--days", "3", "--to", "2026-12-01"}, {"--days", "3", "--from", "2026-12-01"}} {
+		cmd := newUsageHistoryCmd()
+		if err := cmd.ParseFlags(args); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.ValidateFlagGroups(); err == nil {
+			t.Errorf("%v: one of the two periods is ignored without a word", args)
+		}
+	}
+}

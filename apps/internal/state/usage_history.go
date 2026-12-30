@@ -293,7 +293,11 @@ func (u *UsageHistoryState) Refresh() {
 		go func() {
 			var history protocol.UsageHistory
 			err := src.call(15*time.Second, func(ctx context.Context, cl *client.Client) (err error) {
-				history, err = cl.UsageHistory(ctx, starts)
+				if days == UsageCustomRange {
+					history, err = cl.UsageHistoryRange(ctx, starts)
+				} else {
+					history, err = cl.UsageHistory(ctx, starts)
+				}
 				return err
 			})
 			u.app.Scope.Post(func() {
