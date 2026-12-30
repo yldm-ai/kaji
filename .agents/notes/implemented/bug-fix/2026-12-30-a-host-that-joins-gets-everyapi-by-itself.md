@@ -9,7 +9,7 @@ On 2026-12-30 a Windows computer with WSL2 joined a fleet and was online, but ev
 ## Decision
 
 - **No value for `node_credentials.enabled` means automatic**: each connected host gets the EveryAPI CLI, the agents and a token of its own, revocable and with an end, by the same rounds as before.
-- **Automatic covers EveryAPI only.** Deploy keys and `node_credentials.tools` wait for `enable`, since they open repositories and other services.
+- **Automatic covers EveryAPI and GitHub App tokens.** Deploy keys and `node_credentials.tools` wait for `enable`, while [GitHub App tokens](../feature/2026-12-30-every-host-gets-github-app-tokens.md) inherit `cloud_pool.github_app` automatically unless `node_credentials.github: off` or `disable` is set.
 - **The account is asked first.** While the control computer cannot list its tokens, a host gets no program and no token, and what it already has stays. `kaji host credentials` shows the reason.
 - **Off stays off.** `disable` writes `false` instead of removing the value. A fleet that used the earlier `disable` is recognized by the reason in its record of revoked credentials.
 - **The host proves that it works.** `NodePrepareRequest.Verify` has the host look at Claude Code through EveryAPI, after a token arrives and at each regular look. The result is in `kaji host credentials`. A host with an older daemon does not answer this and gets its token all the same.

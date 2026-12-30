@@ -5,14 +5,18 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/google/go-github/v94/github"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/cloud"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/nodecreds"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/placement"
@@ -264,4 +268,131 @@ func TestAComputerThatJoinsIsReadyForEveryAPI(t *testing.T) {
 	if n := accounts.count(); n != 1 {
 		t.Errorf("%d credentials were issued", n)
 	}
+}
+
+type serverGitHubApp struct {
+	mu      sync.Mutex
+	seq     int
+	revoked []string
+}
+
+func (a *serverGitHubApp) FindAccess(_ context.Context, _ protocol.CloudGitHubApp, repos []string) (cloud.GitHubAccess, error) {
+	return cloud.GitHubAccess{
+		Installation: 1,
+		Login:        "kaji-ade[bot]",
+		Repos:        slices.Clone(repos),
+		Permissions:  &github.InstallationPermissions{Contents: github.Ptr("write"), PullRequests: github.Ptr("write")},
+	}, nil
+}
+
+func (a *serverGitHubApp) IssueToken(_ context.Context, _ protocol.CloudGitHubApp, access cloud.GitHubAccess) (cloud.GitHubToken, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.seq++
+	repos := slices.Clone(access.Repos)
+	if len(repos) == 0 {
+		repos = []string{"acme/app"}
+	}
+	tok := cloud.GitHubToken{
+		GitHubAccess: access,
+		Value:        fmt.Sprintf("ghs_srv_%d", a.seq),
+		ExpiresAt:    time.Now().Add(time.Hour),
+	}
+	tok.Repos = repos
+	return tok, nil
+}
+
+func (a *serverGitHubApp) ReadToken(_ context.Context, _ protocol.CloudGitHubApp, repos []string) (cloud.GitHubToken, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.seq++
+	return cloud.GitHubToken{
+		GitHubAccess: cloud.GitHubAccess{Installation: 1, Login: "kaji-ade[bot]", Repos: slices.Clone(repos), Permissions: &github.InstallationPermissions{Contents: github.Ptr("read")}},
+		Value:        fmt.Sprintf("ghs_srv_read_%d", a.seq),
+		ExpiresAt:    time.Now().Add(time.Hour),
+	}, nil
+}
+
+func (a *serverGitHubApp) Owners(context.Context, protocol.CloudGitHubApp) ([]string, error) {
+	return []string{"acme"}, nil
+}
+
+func (a *serverGitHubApp) RevokeToken(_ context.Context, token string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.revoked = append(a.revoked, token)
+	return nil
+}
+
+// TestAComputerThatJoinsInheritsCloudGitHubApp verifies that a joining host auto-provisions GitHub App auth from cloud_pool.github_app without manual login or extra node_credentials config.
+func TestAComputerThatJoinsInheritsCloudGitHubApp(t *testing.T) {
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	ghApp := &serverGitHubApp{}
+	homes := [2]string{t.TempDir(), t.TempDir()}
+	ghDirs := [2]string{filepath.Join(homes[0], ".config", "gh"), filepath.Join(homes[1], ".config", "gh")}
+	var all [2]*fleetDaemon
+	for i := range all {
+		f := newFleetDaemon(t)
+		f.credentials = &NodeCredentialOptions{Node: nodecreds.NodeOptions{
+			Home: homes[i], GHDir: ghDirs[i], EveryAPIFile: filepath.Join(homes[i], "everyapi.json"),
+			SignedInToGitHub: func(context.Context) bool { return false },
+			CheckGH:          func(context.Context, string) bool { return false },
+			Install:          func(context.Context, string, string) error { return nil },
+		}}
+		if i == 0 {
+			f.credentials.Account = func(context.Context) error { return errors.New("no everyapi") }
+			f.credentials.GitHubTokens = ghApp
+			f.credentials.GitIdentity = func(context.Context) (string, string) { return "Kaji Bot", "kaji@example.com" }
+			keyFile := filepath.Join(f.home, "app.pem")
+			if err := os.WriteFile(keyFile, []byte("dummy"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg := "cloud_pool:\n  projects: [https://github.com/acme/app.git]\n  github_app:\n    id: 77\n    key_file: " + keyFile + "\n"
+			if err := os.WriteFile(filepath.Join(f.home, "config.yaml"), []byte(cfg), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		all[i] = f.start(t)
+	}
+	issuer, joins := all[0], all[1]
+	issuer.add(t, "pve9", joins)
+	hostsFile := filepath.Join(ghDirs[1], "hosts.yml")
+	waitFor(t, 90*time.Second, "joining host to auto-provision GitHub App auth", func() bool {
+		b, err := os.ReadFile(hostsFile)
+		if err != nil || !strings.Contains(string(b), "oauth_token: ghs_srv_1") {
+			return false
+		}
+		list, err := issuer.cl.NodeCredentials(t.Context())
+		return err == nil && list.Automatic && len(list.Nodes) == 1 && list.Nodes[0].GitHubReady
+	})
+	if runtime.GOOS != "windows" {
+		cmd := exec.Command("git", "credential", "fill")
+		cmd.Dir = homes[1]
+		cmd.Env = append(os.Environ(), "HOME="+homes[1], "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0")
+		cmd.Stdin = strings.NewReader("protocol=https\nhost=github.com\npath=acme/app.git\n\n")
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "password=ghs_srv_1\n") {
+			t.Fatalf("git credential fill = %q, %v", out, err)
+		}
+	}
+	if ghPath, err := exec.LookPath("gh"); err == nil {
+		cmd := exec.Command(ghPath, "auth", "token", "--hostname", "github.com")
+		cmd.Env = []string{"HOME=" + homes[1], "GH_CONFIG_DIR=" + ghDirs[1], "PATH=" + os.Getenv("PATH")}
+		out, err := cmd.CombinedOutput()
+		if err != nil || strings.TrimSpace(string(out)) != "ghs_srv_1" {
+			t.Errorf("gh auth token = %q, %v", out, err)
+		}
+	}
+	h, ok := issuer.host(t, joins)
+	if !ok {
+		t.Fatal("issuer does not know joining host")
+	}
+	if err := issuer.cl.RemoveHubHost(t.Context(), h.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 90*time.Second, "GitHub App token to be revoked on removal", func() bool {
+		ghApp.mu.Lock()
+		defer ghApp.mu.Unlock()
+		return slices.Contains(ghApp.revoked, "ghs_srv_1")
+	})
 }

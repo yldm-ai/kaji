@@ -310,7 +310,7 @@ func TestGitHubAppToken(t *testing.T) {
 		_, _ = w.Write([]byte(`{"token":"ghs_x","expires_at":"2030-01-01T00:00:00Z","repositories":[{"full_name":"Acme/App"}]}`))
 	}))
 	mux.HandleFunc("GET /app/installations", app(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`[{"id":1,"account":{"login":"Acme"}},{"id":2,"account":{"login":"other"}},{"id":4,"account":{"login":"paused"},"suspended_at":"2026-01-01T00:00:00Z"}]`))
+		_, _ = w.Write([]byte(`[{"id":1,"app_slug":"acme-nodes","account":{"login":"Acme"},"permissions":` + permissions + `},{"id":2,"app_slug":"acme-nodes","account":{"login":"other"},"permissions":{"contents":"read","pull_requests":"write"}},{"id":4,"app_slug":"acme-nodes","account":{"login":"paused"},"suspended_at":"2026-01-01T00:00:00Z","permissions":` + permissions + `}]`))
 	}))
 	mux.HandleFunc("DELETE /installation/token", func(w http.ResponseWriter, r *http.Request) {
 		revoked = r.Header.Get("Authorization")
@@ -355,12 +355,22 @@ func TestGitHubAppToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if token.Value != "ghs_x" || token.Login != "acme-nodes[bot]" || token.ExpiresAt.Year() != 2030 || !slices.Equal(token.Repos, []string{"acme/app", "acme/lib"}) || !slices.Equal(token.Spelled, []string{"Acme/App"}) || !token.pushes("acme/app") || token.pushes("other/tool") {
+	if token.Value != "ghs_x" || token.Login != "acme-nodes[bot]" || token.ExpiresAt.Year() != 2030 || !slices.Equal(token.Repos, []string{"acme/app", "acme/lib"}) || !slices.Equal(token.Spelled, []string{"Acme/App"}) || !token.Pushes("acme/app") || token.Pushes("other/tool") {
 		t.Fatalf("token = %+v", token)
 	}
 	// What the user granted the app, but a node never administers.
 	if want := map[string]string{"contents": "write", "pull_requests": "write", "workflows": "write", "checks": "read"}; !slices.Equal(asked.Repositories, []string{"app", "lib"}) || !maps.Equal(asked.Permissions, want) {
 		t.Fatalf("asked for %+v", asked)
+	}
+	// Without a repository list, FindAccess picks the best active installation and IssueToken returns its repositories.
+	asked.Repositories = nil
+	allAccess, err := g.FindAccess(t.Context(), c, nil)
+	if err != nil || allAccess.Installation != 1 || len(allAccess.Repos) != 0 || !allAccess.CanWriteContents() {
+		t.Fatalf("FindAccess(nil) = %+v, %v", allAccess, err)
+	}
+	allToken, err := g.IssueToken(t.Context(), c, allAccess)
+	if err != nil || allToken.Value != "ghs_x" || len(asked.Repositories) != 0 || !slices.Equal(allToken.Repos, []string{"acme/app"}) || !allToken.Pushes("acme/app") {
+		t.Fatalf("IssueToken(all) = %+v, %v, asked %+v", allToken, err, asked)
 	}
 	// A token for private modules reads, whatever the app may do besides.
 	asked.Permissions = nil
@@ -404,7 +414,7 @@ func TestGitHubAppToken(t *testing.T) {
 	}
 	// An app that may only read contents goes on as before: its nodes cannot merge.
 	permissions = `{"contents":"read","pull_requests":"write"}`
-	if access, err := g.FindAccess(t.Context(), c, []string{"acme/app"}); err != nil || access.pushes("acme/app") {
+	if access, err := g.FindAccess(t.Context(), c, []string{"acme/app"}); err != nil || access.Pushes("acme/app") {
 		t.Fatalf("%+v, %v", access, err)
 	}
 	permissions = `{"contents":"read","pull_requests":"read"}`

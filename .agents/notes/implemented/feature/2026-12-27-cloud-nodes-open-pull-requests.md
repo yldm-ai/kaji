@@ -33,7 +33,7 @@ A cloud node could push with its [deploy keys](2026-12-26-cloud-nodes-take-work-
 - Pull requests are opened by the app's bot account, while commits are the user's.
 - A daemon that is off for longer than half an hour can leave a node without a token until it is back. Pushing goes on.
 - Agents on a node can read its token. It opens the repositories of that node for at most an hour, and is revoked when the node is destroyed.
-- Connected computers that are no cloud nodes get no token, since their issuer may be asleep.
+- Connected computers that are no cloud nodes originally got no token, since their issuer may be asleep; they [now receive GitHub App tokens too](2026-12-30-every-host-gets-github-app-tokens.md) via `nodecreds`.
 
 ## Verification
 

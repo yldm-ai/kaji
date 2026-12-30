@@ -21,15 +21,27 @@ func TestNodeCredentialsConfig(t *testing.T) {
 	}
 	for name, c := range map[string]NodeCredentialsConfig{
 		"quota": {EveryAPIQuotaUSD: &negative}, "github": {GitHub: "token"}, "repo": {Repos: []string{"https://github.com/acme/app"}},
-		"twice":   {Tools: []NodeToolCredential{tool, tool}},
-		"name":    with(func(c *NodeToolCredential) { c.Name = "../x" }),
-		"revoke":  with(func(c *NodeToolCredential) { c.Revoke = "" }),
-		"outside": with(func(c *NodeToolCredential) { c.File = "../.npmrc" }),
-		"root":    with(func(c *NodeToolCredential) { c.File = "/etc/npmrc" }),
+		"app-no-key": {GitHubApp: CloudGitHubApp{ID: 7}},
+		"app-no-id":  {GitHubApp: CloudGitHubApp{KeyFile: "/key.pem"}},
+		"read-repo":  {ReadRepos: &[]string{"https://github.com/acme/priv"}},
+		"twice":      {Tools: []NodeToolCredential{tool, tool}},
+		"name":       with(func(c *NodeToolCredential) { c.Name = "../x" }),
+		"revoke":     with(func(c *NodeToolCredential) { c.Revoke = "" }),
+		"outside":    with(func(c *NodeToolCredential) { c.File = "../.npmrc" }),
+		"root":       with(func(c *NodeToolCredential) { c.File = "/etc/npmrc" }),
 	} {
 		if _, err := c.Resolve(); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
+	}
+	readRepos := []string{"Acme/Priv", "acme/priv"}
+	s, err = NodeCredentialsConfig{
+		GitHub:    "off",
+		GitHubApp: CloudGitHubApp{ID: 7, KeyFile: "/key.pem"},
+		ReadRepos: &readRepos,
+	}.Resolve()
+	if err != nil || !s.GitHubOff || s.DeployKeys || s.GitHubApp.ID != 7 || !s.ReadReposSet || len(s.ReadRepos) != 1 || s.ReadRepos[0] != "Acme/Priv" {
+		t.Fatalf("github app/read_repos = %+v, %v", s, err)
 	}
 	if _, err := with(func(*NodeToolCredential) {}).Resolve(); err != nil {
 		t.Error(err)

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"net/url"
 	"reflect"
@@ -35,6 +36,14 @@ const (
 	// nodeTimeout covers a node that installs its agents.
 	nodeTimeout  = 12 * time.Minute
 	clearTimeout = 10 * time.Second
+	// ghTokenRenew is how long before its 1-hour expiry a GitHub App token is replaced.
+	ghTokenRenew = 30 * time.Minute
+	// ghAccessCheck is how often GitHub is asked whether the app's permissions or installations changed.
+	ghAccessCheck = 5 * time.Minute
+	// ghRetryInterval is how soon a node retries after a failed GitHub App token issue.
+	ghRetryInterval = 5 * time.Minute
+	// ownersAgain is how long the GitHub App's installed owners are cached.
+	ownersAgain = 5 * time.Minute
 	// maxIssues bounds how often a node gets the same credential within NodeCredentialRenew. Without it a node that says it lost its token would get past its quota.
 	maxIssues = 3
 
@@ -75,8 +84,13 @@ type Options struct {
 	Store  Store
 	Tokens Tokens
 	// Account returns why the EveryAPI account of this computer cannot issue tokens. Without a choice of the user's, nodes are left alone then; it may be nil.
-	Account    func(ctx context.Context) error
-	DeployKeys cloud.DeployKeys
+	Account      func(ctx context.Context) error
+	DeployKeys   cloud.DeployKeys
+	GitHubTokens cloud.GitHubTokens
+	// GitIdentity returns the global git user.name and user.email of this computer for nodes that have none; it may be nil.
+	GitIdentity func(ctx context.Context) (name, email string)
+	// PoolProjects lists cloud_pool.projects so joining hosts can also receive GitHub App tokens for them; it may be nil.
+	PoolProjects func() []string
 	// Quotas watches what the tokens have left; it may be nil.
 	Quotas Quotas
 	// RestoreCloud gives a cloud node the key of its token again; it may be nil.
@@ -124,6 +138,11 @@ type Manager struct {
 	looking   bool
 	nextQuota time.Time
 	off, told map[string]bool
+
+	ownersMu sync.Mutex
+	owners   []string
+	ownersOf protocol.CloudGitHubApp
+	ownersAt time.Time
 }
 
 type nodeState struct {
@@ -131,8 +150,18 @@ type nodeState struct {
 	busy  sync.Mutex
 	next  time.Time
 	state protocol.NodeCredentialState
-	// unreached is whether the last provide got no answer from the node. Only the holder of busy uses it.
-	unreached bool
+	// unreached is whether the last provide got no answer from the node, and retryShort whether a GitHub App token needs a quicker retry. Only the holder of busy uses these and the GitHub App token fields below.
+	unreached     bool
+	retryShort    bool
+	gitHub        cloud.GitHubToken
+	gitHubFor     string
+	gitHubApp     protocol.CloudGitHubApp
+	gitHubChecked time.Time
+	gitHubPushSet string
+	tokenRepo     string
+	extraRepos    []string
+	reads         map[string]cloud.GitHubToken
+	ownGH         bool
 }
 
 func NewManager(o Options) *Manager {
@@ -202,10 +231,15 @@ func (m *Manager) node(key string) *nodeState {
 	return n
 }
 
-// settings are those in force. Without a choice of the user's a node gets what EveryAPI needs and nothing that opens a repository or another service. Whoever turned it off before there was a default keeps it off.
-// Note: see .agents/notes/implemented/bug-fix/2026-12-30-a-host-that-joins-gets-everyapi-by-itself.md.
+// settings are those in force. Without a choice of the user's a node gets EveryAPI and (when a GitHub App is configured) GitHub App tokens, and nothing that issues personal deploy keys or other tools. Whoever turned it off before there was a default keeps it off.
+// Note: see .agents/notes/implemented/bug-fix/2026-12-30-a-host-that-joins-gets-everyapi-by-itself.md and .agents/notes/implemented/feature/2026-12-30-every-host-gets-github-app-tokens.md.
 func (m *Manager) settings() (protocol.NodeCredentials, error) {
 	s := m.o.Settings()
+	if s.GitHubOff {
+		s.DeployKeys = false
+		s.GitHubApp = protocol.CloudGitHubApp{}
+		s.ReadRepos = nil
+	}
 	if !s.Automatic {
 		return s, nil
 	}
@@ -214,7 +248,8 @@ func (m *Manager) settings() (protocol.NodeCredentials, error) {
 	if err != nil {
 		return s, err
 	}
-	if s.QuotaUSD == 0 || slices.ContainsFunc(list, func(c protocol.NodeCredential) bool { return c.Reason == turnedOff }) {
+	hasGitHubApp := s.GitHubApp.ID != 0 && m.o.GitHubTokens != nil
+	if (s.QuotaUSD == 0 && !hasGitHubApp) || slices.ContainsFunc(list, func(c protocol.NodeCredential) bool { return c.Reason == turnedOff }) {
 		s.Enabled, s.Automatic = false, false
 	}
 	return s, nil
@@ -275,6 +310,8 @@ func (m *Manager) round() {
 				wait := checkInterval
 				if n.unreached {
 					wait = againAfter
+				} else if n.retryShort {
+					wait = ghRetryInterval
 				}
 				m.mu.Lock()
 				n.next = time.Now().Add(wait)
@@ -302,6 +339,7 @@ func (m *Manager) ended(c protocol.NodeCredential, s protocol.NodeCredentials, h
 	case now.After(c.ExpiresAt):
 		return "it expired"
 	case c.Kind == protocol.NodeCredentialEveryAPI && s.QuotaUSD == 0, c.Kind == protocol.NodeCredentialGitHub && !s.DeployKeys,
+		c.Kind == protocol.NodeCredentialGitHubToken && (s.GitHubOff || s.GitHubApp.ID == 0),
 		c.Kind == protocol.NodeCredentialTool && !slices.ContainsFunc(s.Tools, func(t protocol.NodeToolCredential) bool { return t.Name == c.Scope }):
 		return "nodes get none of this kind any more"
 	}
@@ -323,14 +361,25 @@ func (m *Manager) sweep(hosts []protocol.ConnectedHost, s protocol.NodeCredentia
 			online[nodeKey(h)] = h.ID
 		}
 	}
+	var removed []*nodeState
 	m.mu.Lock()
-	for key := range m.nodes {
+	for key, n := range m.nodes {
 		if !slices.Contains(here, key) {
 			// One that comes back is new.
-			m.nodes[key].next, m.nodes[key].state = time.Time{}, protocol.NodeCredentialState{}
+			n.next, n.state = time.Time{}, protocol.NodeCredentialState{}
+			removed = append(removed, n)
+		} else if online[key] == "" {
+			// Check immediately when an offline host reconnects.
+			n.next = time.Time{}
 		}
 	}
 	m.mu.Unlock()
+	for _, n := range removed {
+		if n.busy.TryLock() {
+			n.tokenRepo, n.extraRepos, n.ownGH = "", nil, false
+			n.busy.Unlock()
+		}
+	}
 	if len(list) == 0 {
 		return
 	}
@@ -384,6 +433,23 @@ func (m *Manager) end(ctx context.Context, c protocol.NodeCredential) error {
 		}
 		return m.o.DeployKeys.RemoveKey(ctx, c.Scope, c.Name)
 	case protocol.NodeCredentialGitHubToken:
+		if !strings.HasPrefix(c.Node, cloudPrefix) && m.o.GitHubTokens != nil {
+			n := m.node(c.Node)
+			var err error
+			if n.gitHub.Value != "" && (len(n.gitHub.Repos) == 0 || hasRepo(n.gitHub.Repos, c.Scope) || c.Scope == n.gitHub.Login) {
+				err = errors.Join(err, m.o.GitHubTokens.RevokeToken(ctx, n.gitHub.Value))
+				n.gitHub, n.gitHubFor, n.gitHubPushSet = cloud.GitHubToken{}, "", ""
+			}
+			for owner, rt := range n.reads {
+				if rt.Value != "" && hasRepo(rt.Repos, c.Scope) {
+					err = errors.Join(err, m.o.GitHubTokens.RevokeToken(ctx, rt.Value))
+					delete(n.reads, owner)
+				}
+			}
+			if err != nil {
+				m.o.Logger.Warn("a GitHub token of a node ends by itself", "node", c.Node, "scope", c.Scope, "error", err)
+			}
+		}
 		return nil // nobody renews it any more, so it ends within the hour
 	}
 	for _, t := range m.o.Settings().Tools {
@@ -479,10 +545,54 @@ func (m *Manager) Release(ctx context.Context, host string) {
 	}
 }
 
+// AppOwners lists the accounts that the configured GitHub App is installed on.
+func (m *Manager) AppOwners(ctx context.Context) []string {
+	s, err := m.settings()
+	if err != nil || !s.Enabled || s.GitHubOff || s.GitHubApp.ID == 0 || m.o.GitHubTokens == nil {
+		return nil
+	}
+	m.ownersMu.Lock()
+	defer m.ownersMu.Unlock()
+	if m.ownersOf == s.GitHubApp && time.Since(m.ownersAt) < ownersAgain {
+		return m.owners
+	}
+	ctx, cancel := context.WithTimeout(ctx, issueTimeout)
+	defer cancel()
+	owners, err := m.o.GitHubTokens.Owners(ctx, s.GitHubApp)
+	if err != nil {
+		m.o.Logger.Warn("the installations of the GitHub App could not be listed", "error", err)
+		if m.ownersOf == s.GitHubApp {
+			return m.owners
+		}
+		return nil
+	}
+	m.owners, m.ownersOf, m.ownersAt = owners, s.GitHubApp, time.Now()
+	return owners
+}
+
+// AcceptsRepos reports whether host is a connected non-cloud host that can be given repository access by this manager.
+func (m *Manager) AcceptsRepos(host string) bool {
+	if host == "" || strings.HasPrefix(host, cloudPrefix) || m.o.Paused != nil && m.o.Paused() {
+		return false
+	}
+	s, err := m.settings()
+	if err != nil || !s.Enabled || (!s.DeployKeys && (s.GitHubOff || s.GitHubApp.ID == 0 || m.o.GitHubTokens == nil)) {
+		return false
+	}
+	hosts, err := m.o.Hosts.List()
+	if err != nil {
+		return false
+	}
+	i := slices.IndexFunc(hosts, func(h protocol.ConnectedHost) bool { return h.ID == host })
+	return i >= 0 && hosts[i].ServerID != "" && hosts[i].ServerID != m.o.Self && !hosts[i].Disabled
+}
+
 // Prepare gives a node access to a repository before work for it goes there.
 func (m *Manager) Prepare(ctx context.Context, host, address string) error {
 	repo := cloud.SpelledRepo(address)
-	if s, err := m.settings(); err != nil || m.o.Paused != nil && m.o.Paused() || !s.Enabled || !s.DeployKeys || repo == "" || strings.HasPrefix(host, cloudPrefix) {
+	s, err := m.settings()
+	hasApp := !s.GitHubOff && s.GitHubApp.ID != 0 && m.o.GitHubTokens != nil
+	if err != nil || m.o.Paused != nil && m.o.Paused() || !s.Enabled || (!s.DeployKeys && !hasApp) || repo == "" || strings.HasPrefix(host, cloudPrefix) {
 		return err
 	}
 	hosts, err := m.o.Hosts.List()
@@ -490,13 +600,51 @@ func (m *Manager) Prepare(ctx context.Context, host, address string) error {
 		return err
 	}
 	i := slices.IndexFunc(hosts, func(h protocol.ConnectedHost) bool { return h.ID == host })
-	if i < 0 || hosts[i].ServerID == "" {
+	if i < 0 || hosts[i].ServerID == "" || hosts[i].ServerID == m.o.Self {
 		return nil
 	}
 	n := m.node(hosts[i].ServerID)
 	n.busy.Lock()
 	defer n.busy.Unlock()
+	low := strings.ToLower(repo)
+	if !s.DeployKeys && hasApp && !n.ownGH && n.gitHub.Value != "" && n.gitHubApp == s.GitHubApp && hasRepo(n.gitHub.Repos, low) && time.Until(n.gitHub.ExpiresAt) > ghTokenRenew {
+		return nil
+	}
+	n.tokenRepo = repo
+	n.extraRepos = addRepo(n.extraRepos, repo)
 	return m.provide(ctx, n, hosts[i], repo)
+}
+
+// OpenRepos gives a connected host access to repositories named by work sent to it.
+func (m *Manager) OpenRepos(ctx context.Context, host string, repos []string) error {
+	if len(repos) == 0 || !m.AcceptsRepos(host) {
+		return nil
+	}
+	hosts, err := m.o.Hosts.List()
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(hosts, func(h protocol.ConnectedHost) bool { return h.ID == host })
+	if i < 0 || hosts[i].ServerID == "" || hosts[i].ServerID == m.o.Self {
+		return nil
+	}
+	n := m.node(hosts[i].ServerID)
+	n.busy.Lock()
+	defer n.busy.Unlock()
+	var first string
+	for _, r := range repos {
+		if spelled := cloud.SpelledRepo(r); spelled != "" {
+			if first == "" {
+				first = spelled
+			}
+			n.extraRepos = addRepo(n.extraRepos, spelled)
+		}
+	}
+	if first == "" {
+		return nil
+	}
+	n.tokenRepo = first
+	return m.provide(ctx, n, hosts[i], first)
 }
 
 func addRepo(list []string, repo string) []string {
@@ -508,6 +656,16 @@ func addRepo(list []string, repo string) []string {
 
 func hasRepo(list []string, repo string) bool {
 	return slices.ContainsFunc(list, func(r string) bool { return strings.EqualFold(r, repo) })
+}
+
+func sameGitHubAccess(a, b cloud.GitHubAccess) bool {
+	if a.Installation != b.Installation || a.Login != b.Login || !reflect.DeepEqual(a.Permissions, b.Permissions) {
+		return false
+	}
+	ar, br := slices.Clone(a.Repos), slices.Clone(b.Repos)
+	slices.Sort(ar)
+	slices.Sort(br)
+	return slices.Equal(ar, br)
 }
 
 // Private reports whether nobody between two computers can read what goes over a link to address.
@@ -534,7 +692,7 @@ var (
 // provide gives a node what it lacks, and access to one more repository. The caller holds n.busy.
 func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.ConnectedHost, repo string) (err error) {
 	key := nodeKey(h)
-	n.unreached = false
+	n.unreached, n.retryShort = false, false
 	st := protocol.NodeCredentialState{Node: key, Name: h.Name}
 	var problems []error
 	lacks := func(what string, err error) {
@@ -556,14 +714,20 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 	if err != nil {
 		return err
 	}
-	if s.Automatic && m.o.Account != nil {
+	isCloud := strings.HasPrefix(key, cloudPrefix)
+	useEveryAPI := !isCloud && s.QuotaUSD != 0
+	useGitHubApp := !isCloud && !s.GitHubOff && s.GitHubApp.ID != 0 && m.o.GitHubTokens != nil
+	if s.Automatic && useEveryAPI && m.o.Account != nil {
 		accountCtx, cancel := context.WithTimeout(ctx, issueTimeout)
-		err := m.o.Account(accountCtx)
+		accountErr := m.o.Account(accountCtx)
 		cancel()
-		if err != nil {
+		if accountErr != nil {
 			// Not everybody uses EveryAPI, so nothing is installed for it either, and this is no problem to warn of.
-			st.Missing = append(st.Missing, "EveryAPI: the control computer cannot issue a token: "+err.Error())
-			return nil
+			st.Missing = append(st.Missing, "EveryAPI: the control computer cannot issue a token: "+accountErr.Error())
+			useEveryAPI = false
+			if !useGitHubApp {
+				return nil
+			}
 		}
 	}
 	switch {
@@ -574,12 +738,11 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 		lacks("credentials", errors.New("the link to it is not encrypted: connect it over SSH, wss:// or Tailscale"))
 		return errors.Join(problems...)
 	}
-	isCloud := strings.HasPrefix(key, cloudPrefix)
 	list, err := m.live(key)
 	if err != nil {
 		return err
 	}
-	req := protocol.NodePrepareRequest{Issuer: m.o.Self, EveryAPI: !isCloud && s.QuotaUSD != 0, Agents: s.InstallAgents}
+	req := protocol.NodePrepareRequest{Issuer: m.o.Self, EveryAPI: useEveryAPI, Agents: s.InstallAgents, GitHubApp: useGitHubApp}
 	// Before work goes to a repository nobody waits for that.
 	req.Verify = req.EveryAPI && repo == ""
 	if !isCloud && s.DeployKeys {
@@ -609,20 +772,23 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 	if have.OwnEveryAPI && !isCloud {
 		st.Own = append(st.Own, protocol.NodeCredentialEveryAPI)
 	}
-	if have.OwnGitHub && !isCloud {
+	if (have.OwnGitHub || have.OwnGH) && !isCloud {
 		st.Own = append(st.Own, protocol.NodeCredentialGitHub)
+	}
+	var mine []string
+	if !isCloud && (s.DeployKeys && !have.OwnGitHub || useGitHubApp) {
+		mine = m.o.Projects(ctx)
 	}
 	if !isCloud && s.DeployKeys && !have.OwnGitHub {
 		// Only what both have: a node does not get access by naming a repository.
 		asked := len(req.Repos)
-		mine := m.o.Projects(ctx)
 		for _, p := range have.Projects {
 			if r := cloud.GitHubRepo(p); r != "" && slices.ContainsFunc(mine, func(o string) bool { return cloud.GitHubRepo(o) == r }) {
 				req.Repos = addRepo(req.Repos, cloud.SpelledRepo(p))
 			}
 		}
 		if len(req.Repos) > asked {
-			req.EveryAPI, req.Verify = false, false
+			req.EveryAPI, req.Verify, req.GitHubApp = false, false, false
 			if err := call(protocol.MsgNodeCredentialsPrepareReq, req, &have); err != nil {
 				lacks("credentials", err)
 				return errors.Join(problems...)
@@ -668,7 +834,7 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 		}
 		fresh = append(fresh, c)
 	}
-	if !isCloud && s.QuotaUSD != 0 && !have.OwnEveryAPI && !current(have.HasEveryAPI, protocol.NodeCredentialEveryAPI, "", s.QuotaUSD) {
+	if useEveryAPI && !have.OwnEveryAPI && !current(have.HasEveryAPI, protocol.NodeCredentialEveryAPI, "", s.QuotaUSD) {
 		var restore *cloud.Token
 		var lostErr error
 		if m.o.Quotas != nil && !have.HasEveryAPI && current(true, protocol.NodeCredentialEveryAPI, "", s.QuotaUSD) {
@@ -763,7 +929,165 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 			}
 		}
 	}
-	if len(fresh) == 0 && install.EveryAPI == nil {
+
+	var pendingGH *cloud.GitHubToken
+	var pendingGHFor, pendingGHPushSet string
+	var pendingReads map[string]cloud.GitHubToken
+	if useGitHubApp {
+		switch {
+		case !have.SupportsGitHubToken:
+			lacks("GitHub", errors.New("its Kaji is too old to take a GitHub App token: update it there first"))
+		case have.OwnGH:
+			n.ownGH = true
+			for _, c := range list {
+				if c.Kind == protocol.NodeCredentialGitHubToken {
+					err = errors.Join(err, m.revoke(ctx, c, "the node has access of its own"))
+				}
+			}
+		default:
+			n.ownGH = false
+			var deployRepos []string
+			if s.DeployKeys && !have.OwnGitHub {
+				for _, r := range have.HasRepos {
+					deployRepos = addRepo(deployRepos, r)
+				}
+				for _, r := range install.Repos {
+					deployRepos = addRepo(deployRepos, r)
+				}
+			}
+			appRepos, spelled := m.gitHubAppRepos(repo, n, s, have.Projects, mine)
+			sortedApp := slices.Clone(appRepos)
+			slices.Sort(sortedApp)
+			wanted := strings.Join(sortedApp, " ")
+			pushKey := func(tok cloud.GitHubToken) (push []string, keyStr string) {
+				for _, r := range tok.Repos {
+					if !tok.Pushes(r) || hasRepo(deployRepos, r) {
+						continue
+					}
+					push = append(push, r)
+					if sp := spelled[r]; sp != "" && sp != r && !slices.Contains(push, sp) {
+						push = append(push, sp)
+					}
+					for _, sp := range tok.Spelled {
+						if sp != r && strings.EqualFold(sp, r) && cloud.GitHubRepo(sp) == r && !slices.Contains(push, sp) {
+							push = append(push, sp)
+						}
+					}
+				}
+				slices.Sort(push)
+				return push, strings.Join(push, " ")
+			}
+			_, curPushKey := pushKey(n.gitHub)
+			primaryMissing := len(appRepos) > 0 && len(n.gitHub.Repos) > 0 && !hasRepo(n.gitHub.Repos, appRepos[0]) && (repo != "" || n.gitHubFor != wanted)
+			due := !have.HasGitHubToken || n.gitHub.Value == "" || n.gitHubApp != s.GitHubApp || n.gitHubFor != wanted || primaryMissing || curPushKey != n.gitHubPushSet || time.Until(n.gitHub.ExpiresAt) <= ghTokenRenew
+			if due || time.Since(n.gitHubChecked) >= ghAccessCheck {
+				accessCtx, cancel := context.WithTimeout(ctx, issueTimeout)
+				access, accessErr := m.o.GitHubTokens.FindAccess(accessCtx, s.GitHubApp, appRepos)
+				if accessErr != nil && len(appRepos) > 0 && repo == "" && cloud.IsAppRefusal(accessErr) && strings.Contains(accessErr.Error(), "not installed on") {
+					access, accessErr = m.o.GitHubTokens.FindAccess(accessCtx, s.GitHubApp, nil)
+				}
+				cancel()
+				if accessErr != nil {
+					if cloud.IsAppRefusal(accessErr) {
+						n.gitHub.ExpiresAt = time.Time{}
+					} else if !due {
+						m.o.Logger.Warn("the access of the GitHub App could not be looked at", "host", h.Name, "error", accessErr)
+						n.gitHubChecked = time.Now()
+					}
+					if !time.Now().Before(n.gitHub.ExpiresAt) {
+						lacks("GitHub", accessErr)
+						n.retryShort = true
+					}
+				} else {
+					n.gitHubChecked = time.Now()
+					needIssue := !have.HasGitHubToken || n.gitHub.Value == "" || n.gitHubApp != s.GitHubApp || curPushKey != n.gitHubPushSet || time.Until(n.gitHub.ExpiresAt) <= ghTokenRenew || !sameGitHubAccess(access, n.gitHub.GitHubAccess)
+					if needIssue {
+						tokCtx, cancel := context.WithTimeout(ctx, issueTimeout)
+						token, tokErr := m.o.GitHubTokens.IssueToken(tokCtx, s.GitHubApp, access)
+						cancel()
+						if tokErr != nil {
+							if !time.Now().Before(n.gitHub.ExpiresAt) {
+								lacks("GitHub", tokErr)
+								n.retryShort = true
+							}
+						} else if !cloud.ValidGitHubToken(token.Value) {
+							_ = m.o.GitHubTokens.RevokeToken(context.WithoutCancel(ctx), token.Value)
+							lacks("GitHub", errors.New("GitHub answered with a token that cannot be used"))
+							n.retryShort = true
+						} else {
+							pushRepos, pushSet := pushKey(token)
+							install.GitHubToken = &protocol.NodeGitHubToken{Login: token.Login, Token: token.Value, PushRepos: pushRepos}
+							secrets = append(secrets, token.Value)
+							pendingGH = &token
+							pendingGHFor, pendingGHPushSet = wanted, pushSet
+						}
+					} else {
+						n.gitHubFor = wanted
+					}
+				}
+			}
+			// Read-only tokens for private dependencies (read_repos).
+			if len(s.ReadRepos) > 0 {
+				covered := slices.Clone(deployRepos)
+				activeTok := n.gitHub
+				if pendingGH != nil {
+					activeTok = *pendingGH
+				}
+				for _, r := range activeTok.Repos {
+					covered = addRepo(covered, r)
+				}
+				byOwner := map[string][]string{}
+				for _, r := range s.ReadRepos {
+					if hasRepo(covered, r) {
+						continue
+					}
+					owner, _, ok := strings.Cut(strings.ToLower(r), "/")
+					if ok && !hasRepo(byOwner[owner], r) {
+						byOwner[owner] = append(byOwner[owner], r)
+					}
+				}
+				for _, owner := range slices.Sorted(maps.Keys(byOwner)) {
+					repos := byOwner[owner]
+					haveRead := n.reads[owner]
+					if slices.Contains(have.HasReadOwners, owner) && slices.Equal(haveRead.Repos, repos) && time.Until(haveRead.ExpiresAt) > ghTokenRenew {
+						continue
+					}
+					tokCtx, cancel := context.WithTimeout(ctx, issueTimeout)
+					rt, rtErr := m.o.GitHubTokens.ReadToken(tokCtx, s.GitHubApp, repos)
+					cancel()
+					if rtErr == nil && !cloud.ValidGitHubToken(rt.Value) {
+						_ = m.o.GitHubTokens.RevokeToken(context.WithoutCancel(ctx), rt.Value)
+						rtErr = errors.New("GitHub answered with a read token that cannot be used")
+					}
+					if rtErr != nil {
+						if !time.Now().Before(haveRead.ExpiresAt) {
+							lacks("GitHub read "+owner, rtErr)
+							n.retryShort = true
+						}
+						continue
+					}
+					if pendingReads == nil {
+						pendingReads = map[string]cloud.GitHubToken{}
+					}
+					pendingReads[owner] = rt
+					install.ReadTokens = append(install.ReadTokens, protocol.NodeGitHubReadToken{Owner: owner, Token: rt.Value, Repos: repos})
+					secrets = append(secrets, rt.Value)
+				}
+			}
+			if !have.HasGitIdentity && m.o.GitIdentity != nil {
+				idCtx, cancel := context.WithTimeout(ctx, issueTimeout)
+				name, email := m.o.GitIdentity(idCtx)
+				cancel()
+				if name != "" && email != "" {
+					install.GitIdentity = &protocol.NodeGitIdentity{Name: name, Email: email}
+				}
+			}
+		}
+	}
+	if len(fresh) == 0 && install.EveryAPI == nil && install.GitHubToken == nil && len(install.ReadTokens) == 0 && install.GitIdentity == nil {
+		if useGitHubApp && !have.OwnGH && have.HasGitHubToken && time.Now().Before(n.gitHub.ExpiresAt) {
+			st.GitHubReady = true
+		}
 		return errors.Join(append(problems, err)...)
 	}
 	if e := call(protocol.MsgNodeCredentialsInstallReq, install, nil); e != nil {
@@ -774,6 +1098,12 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 		lacks("credentials", errors.New(text))
 		for _, c := range fresh {
 			err = errors.Join(err, m.revoke(context.WithoutCancel(ctx), c, "the node did not take it"))
+		}
+		if pendingGH != nil {
+			_ = m.o.GitHubTokens.RevokeToken(context.WithoutCancel(ctx), pendingGH.Value)
+		}
+		for _, rt := range pendingReads {
+			_ = m.o.GitHubTokens.RevokeToken(context.WithoutCancel(ctx), rt.Value)
 		}
 		return errors.Join(append(problems, err)...)
 	}
@@ -800,6 +1130,48 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 			}
 		}
 	}
+	recordGHToken := func(scopes []string, expires time.Time) {
+		for _, scope := range scopes {
+			scope = strings.ToLower(scope)
+			old := of(protocol.NodeCredentialGitHubToken, scope)
+			if len(old) > 0 {
+				c := old[0]
+				c.InstalledAt, c.ExpiresAt = &now, expires
+				err = errors.Join(err, m.o.Store.SaveNodeCredential(c))
+				continue
+			}
+			c := base
+			c.ID, c.Kind, c.Name, c.Scope = randomID(), protocol.NodeCredentialGitHubToken, title, scope
+			c.IssuedAt, c.ExpiresAt, c.InstalledAt = now, expires, &now
+			if saveErr := m.o.Store.SaveNodeCredential(c); saveErr != nil {
+				err = errors.Join(err, saveErr)
+				continue
+			}
+			list = append(list, c)
+			m.report(true, c)
+		}
+	}
+	if pendingGH != nil {
+		n.gitHub, n.gitHubFor, n.gitHubApp, n.gitHubPushSet = *pendingGH, pendingGHFor, s.GitHubApp, pendingGHPushSet
+		scopes := pendingGH.Repos
+		if len(scopes) == 0 {
+			scopes = []string{pendingGH.Login}
+		}
+		recordGHToken(scopes, pendingGH.ExpiresAt)
+		m.o.Logger.Info("a node has its GitHub App token", "host", h.Name, "login", pendingGH.Login, "repos", pendingGH.Repos)
+	}
+	if len(pendingReads) > 0 {
+		if n.reads == nil {
+			n.reads = map[string]cloud.GitHubToken{}
+		}
+		for owner, rt := range pendingReads {
+			n.reads[owner] = rt
+			recordGHToken(rt.Repos, rt.ExpiresAt)
+		}
+	}
+	if useGitHubApp && !have.OwnGH && (have.HasGitHubToken || pendingGH != nil) && time.Now().Before(n.gitHub.ExpiresAt) {
+		st.GitHubReady = true
+	}
 	if install.EveryAPI != nil && repo == "" {
 		// A token on its disk is no proof that the node can work with it.
 		var now protocol.NodePrepareResponse
@@ -813,6 +1185,48 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 		}
 	}
 	return errors.Join(append(problems, err)...)
+}
+
+// gitHubAppRepos collects candidate repositories (in lower case) for a node's GitHub App token in priority order, returning both the ordered list and a map from lower-case repo to original spelling.
+func (m *Manager) gitHubAppRepos(repo string, n *nodeState, s protocol.NodeCredentials, hostProjects, mine []string) (repos []string, spelled map[string]string) {
+	spelled = map[string]string{}
+	add := func(address string) {
+		sp := cloud.SpelledRepo(address)
+		low := strings.ToLower(sp)
+		if low == "" {
+			return
+		}
+		if _, ok := spelled[low]; !ok {
+			spelled[low] = sp
+			repos = append(repos, low)
+		}
+	}
+	add(repo)
+	add(n.tokenRepo)
+	for _, r := range n.extraRepos {
+		add(r)
+	}
+	// Shared projects first so the installation matches what both hosts actively work on.
+	for _, p := range hostProjects {
+		if r := cloud.GitHubRepo(p); r != "" && slices.ContainsFunc(mine, func(o string) bool { return cloud.GitHubRepo(o) == r }) {
+			add(p)
+		}
+	}
+	for _, p := range hostProjects {
+		add(p)
+	}
+	for _, r := range s.Repos {
+		add(r)
+	}
+	if m.o.PoolProjects != nil {
+		for _, p := range m.o.PoolProjects() {
+			add(p)
+		}
+	}
+	for _, p := range mine {
+		add(p)
+	}
+	return repos, spelled
 }
 
 // List returns the record and what the last look at each node found.
