@@ -1,8 +1,10 @@
 package protocol
 
 import (
-	"encoding/json"
 	"strings"
+
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 )
 
 // ConversationMarkdown formats a session's timeline rows into Markdown, or "" when there are none.
@@ -99,7 +101,7 @@ func writeToolDetail(b *strings.Builder, d *ToolCallDetail) {
 		writeFenced(b, "diff", diff.String())
 	}
 	if d.Command == "" && d.FilePath == "" && d.Query == "" && d.URL == "" && d.Description == "" && len(d.RawInput) > 0 {
-		if data, err := json.MarshalIndent(d.RawInput, "", "  "); err == nil {
+		if data, err := jsonv2.Marshal(d.RawInput, protoJSONMarshalOpts, jsontext.WithIndent("  ")); err == nil {
 			writeFenced(b, "json", string(data))
 		}
 	}

@@ -3,7 +3,6 @@ package protocol
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 )
 
@@ -40,7 +39,8 @@ type DonePosition struct {
 
 // DoneStamp is the state of the sessions, by ID.
 func DoneStamp(sessions map[string]DonePosition) string {
-	data, _ := json.Marshal(sessions)
+	pb, data, _ := encodeProtoJSONPooled(sessions)
 	sum := sha256.Sum256(data)
+	putProtoJSONBuf(pb)
 	return hex.EncodeToString(sum[:])
 }

@@ -4,14 +4,23 @@ import (
 	"cmp"
 	"context"
 	_ "embed"
-	"encoding/json"
 	"fmt"
 	"net"
 	"strconv"
 	"strings"
 	"sync"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"mvdan.cc/sh/v3/syntax"
+)
+
+var (
+	sshJSONMarshalOpts   = jsonv1.DefaultOptionsV1()
+	sshJSONUnmarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsonv1.ReportErrorsWithLegacySemantics(false),
+	)
 )
 
 // bootstrapScript installs, verifies and starts kaji on a remote host; it is streamed to `bash -s` over the SSH channel, so it needs no temp file and works through ProxyJump (Cindy bootstrap-script.ts).
@@ -680,7 +689,7 @@ func lowerASCIITrimmed(s string) string {
 
 func unmarshalSectionJSON(buf *[]byte, s string, dst any) error {
 	*buf = append((*buf)[:0], s...)
-	return json.Unmarshal(*buf, dst)
+	return jsonv2.Unmarshal(*buf, dst, sshJSONUnmarshalOpts)
 }
 
 // BootstrapEvent is one line of installer output: a progress step, "installing" once setup starts to change the host, the final READY, a typed ERROR, or a relayed log line.

@@ -3,6 +3,8 @@ package protocol
 import (
 	"encoding/json"
 	"strings"
+
+	jsonv2 "github.com/go-json-experiment/json"
 )
 
 // SessionMessage wraps every RPC request, RPC response, and push event inside Envelope{Type: "session"}.
@@ -557,7 +559,7 @@ type ProjectRemovedEvent struct {
 
 // MarshalSessionPayload serializes v into json.RawMessage.
 func MarshalSessionPayload(v any) (json.RawMessage, error) {
-	b, err := json.Marshal(v)
+	b, err := jsonv2.Marshal(v, protoJSONMarshalOpts)
 	if err != nil {
 		return nil, err
 	}

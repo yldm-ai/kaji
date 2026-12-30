@@ -250,20 +250,65 @@ var eventScratchPool = sync.Pool{
 	},
 }
 
+type inlineEventKind uint8
+
+const (
+	inlineEventNone inlineEventKind = iota
+	inlineEventStream
+	inlineEventRoute
+	inlineEventTerminalUpdate
+	inlineEventFileUpdate
+	inlineEventSessionDeleted
+	inlineEventCheckoutStatus
+	inlineEventWorkspaceUpdate
+	inlineEventSessionUpdate
+	inlineEventProjectUpdate
+	inlineEventLabelUpdate
+)
+
 // readLoopDecoder decodes incoming session envelopes in a single jsontext.Decoder pass,
-// decoding SessionStreamEvent and HostRouteFrame payloads inline without double-scanning payload.data.
+// decoding high-frequency push event payloads inline without double-scanning payload.data.
 type readLoopDecoder struct {
-	hasStreamHandler bool
-	envType          protocol.EnvelopeType
-	timestamp        int64
-	sm               protocol.SessionMessage
-	streamEv         protocol.SessionStreamEvent
-	decodedStream    bool
-	routeFrame       incomingRouteFrame
-	decodedRoute     bool
-	rpcID            uint64
-	hasRPCID         bool
-	rawRequestID     []byte
+	handlers     *EventHandlers
+	envType      protocol.EnvelopeType
+	timestamp    int64
+	sm           protocol.SessionMessage
+	inlineKind   inlineEventKind
+	streamEv     protocol.SessionStreamEvent
+	routeFrame   incomingRouteFrame
+	scratch      eventScratch
+	rpcID        uint64
+	hasRPCID     bool
+	rawRequestID []byte
+}
+
+func (d *readLoopDecoder) resetInline() {
+	switch d.inlineKind {
+	case inlineEventStream:
+		d.streamEv = protocol.SessionStreamEvent{}
+	case inlineEventRoute:
+		d.routeFrame.routeIDBytes = nil
+		d.routeFrame.Text = nil
+		d.routeFrame.Binary = nil
+		d.routeFrame.IsBin = false
+	case inlineEventTerminalUpdate:
+		d.scratch.terminalUpdate = protocol.TerminalInfo{}
+	case inlineEventFileUpdate:
+		d.scratch.fileUpdate = protocol.FileUpdatePayload{}
+	case inlineEventSessionDeleted:
+		d.scratch.sessionDeleted.SessionID = ""
+	case inlineEventCheckoutStatus:
+		d.scratch.checkoutStatus = protocol.CheckoutStatusEvent{}
+	case inlineEventWorkspaceUpdate:
+		d.scratch.workspace = protocol.Workspace{}
+	case inlineEventSessionUpdate:
+		d.scratch.sessionSnap = protocol.SessionSnapshot{}
+	case inlineEventProjectUpdate:
+		d.scratch.project = protocol.Project{}
+	case inlineEventLabelUpdate:
+		d.scratch.label = protocol.WorkspaceLabel{}
+	}
+	d.inlineKind = inlineEventNone
 }
 
 func unquoteJSONString(dec *jsontext.Decoder, raw jsontext.Value) (string, error) {
@@ -338,13 +383,8 @@ func readJSONOptionalString(dec *jsontext.Decoder) (string, error) {
 }
 
 func (d *readLoopDecoder) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	if d.decodedStream {
-		d.streamEv = protocol.SessionStreamEvent{}
-		d.decodedStream = false
-	}
-	if d.decodedRoute {
-		d.routeFrame = incomingRouteFrame{}
-		d.decodedRoute = false
+	if d.inlineKind != inlineEventNone {
+		d.resetInline()
 	}
 	d.envType = ""
 	d.timestamp = 0
@@ -523,6 +563,10 @@ func (d *readLoopDecoder) decodePayload(dec *jsontext.Decoder) error {
 				d.sm.Type = protocol.MsgFileUpdateEvent
 			case `"` + protocol.MsgSessionDeletedEvent + `"`:
 				d.sm.Type = protocol.MsgSessionDeletedEvent
+			case `"` + protocol.MsgProjectUpdateEvent + `"`:
+				d.sm.Type = protocol.MsgProjectUpdateEvent
+			case `"` + protocol.MsgLabelUpdateEvent + `"`:
+				d.sm.Type = protocol.MsgLabelUpdateEvent
 			default:
 				s, err := unquoteJSONString(dec, rawVal)
 				if err != nil {
@@ -596,35 +640,153 @@ func (d *readLoopDecoder) decodePayload(dec *jsontext.Decoder) error {
 			}
 			d.sm.Code = s
 		case 7:
-			if !d.hasRPCID && d.sm.RequestID == "" {
-				if d.sm.Type == protocol.MsgSessionStreamEvent {
-					if d.hasStreamHandler {
-						if d.decodedStream {
-							d.streamEv = protocol.SessionStreamEvent{}
+			if !d.hasRPCID && d.sm.RequestID == "" && d.handlers != nil {
+				switch d.sm.Type {
+				case protocol.MsgSessionStreamEvent:
+					if d.handlers.OnStreamEvent != nil {
+						if d.inlineKind != inlineEventNone {
+							d.resetInline()
 						}
 						if err := jsonv2.UnmarshalDecode(dec, &d.streamEv); err != nil {
 							d.streamEv = protocol.SessionStreamEvent{}
 							return err
 						}
-						d.decodedStream = true
+						d.inlineKind = inlineEventStream
 						d.sm.Data = nil
-					} else {
-						if err := dec.SkipValue(); err != nil {
-							return err
-						}
+					} else if err := dec.SkipValue(); err != nil {
+						return err
 					}
 					continue
-				}
-				if d.sm.Type == protocol.MsgHubRouteFrame {
-					if d.decodedRoute {
-						d.routeFrame = incomingRouteFrame{}
+				case protocol.MsgHubRouteFrame:
+					if d.inlineKind != inlineEventNone {
+						d.resetInline()
 					}
 					if err := d.routeFrame.UnmarshalJSONFrom(dec); err != nil {
 						d.routeFrame = incomingRouteFrame{}
 						return err
 					}
-					d.decodedRoute = true
+					d.inlineKind = inlineEventRoute
 					d.sm.Data = nil
+					continue
+				case protocol.MsgTerminalUpdateEvent:
+					if d.handlers.OnTerminalUpdate != nil {
+						if d.inlineKind != inlineEventNone {
+							d.resetInline()
+						}
+						if err := jsonv2.UnmarshalDecode(dec, &d.scratch.terminalUpdate); err != nil {
+							d.scratch.terminalUpdate = protocol.TerminalInfo{}
+							return err
+						}
+						d.inlineKind = inlineEventTerminalUpdate
+						d.sm.Data = nil
+					} else if err := dec.SkipValue(); err != nil {
+						return err
+					}
+					continue
+				case protocol.MsgFileUpdateEvent:
+					if d.handlers.OnFileUpdate != nil {
+						if d.inlineKind != inlineEventNone {
+							d.resetInline()
+						}
+						if err := jsonv2.UnmarshalDecode(dec, &d.scratch.fileUpdate); err != nil {
+							d.scratch.fileUpdate = protocol.FileUpdatePayload{}
+							return err
+						}
+						d.inlineKind = inlineEventFileUpdate
+						d.sm.Data = nil
+					} else if err := dec.SkipValue(); err != nil {
+						return err
+					}
+					continue
+				case protocol.MsgSessionDeletedEvent:
+					if d.handlers.OnSessionDeleted != nil {
+						if d.inlineKind != inlineEventNone {
+							d.resetInline()
+						}
+						if err := jsonv2.UnmarshalDecode(dec, &d.scratch.sessionDeleted); err != nil {
+							d.scratch.sessionDeleted.SessionID = ""
+							return err
+						}
+						d.inlineKind = inlineEventSessionDeleted
+						d.sm.Data = nil
+					} else if err := dec.SkipValue(); err != nil {
+						return err
+					}
+					continue
+				case protocol.MsgCheckoutStatusEvent:
+					if d.handlers.OnCheckoutStatus != nil {
+						if d.inlineKind != inlineEventNone {
+							d.resetInline()
+						}
+						if err := jsonv2.UnmarshalDecode(dec, &d.scratch.checkoutStatus); err != nil {
+							d.scratch.checkoutStatus = protocol.CheckoutStatusEvent{}
+							return err
+						}
+						d.inlineKind = inlineEventCheckoutStatus
+						d.sm.Data = nil
+					} else if err := dec.SkipValue(); err != nil {
+						return err
+					}
+					continue
+				case protocol.MsgWorkspaceUpdateEvent:
+					if d.handlers.OnWorkspaceUpdate != nil {
+						if d.inlineKind != inlineEventNone {
+							d.resetInline()
+						}
+						if err := jsonv2.UnmarshalDecode(dec, &d.scratch.workspace); err != nil {
+							d.scratch.workspace = protocol.Workspace{}
+							return err
+						}
+						d.inlineKind = inlineEventWorkspaceUpdate
+						d.sm.Data = nil
+					} else if err := dec.SkipValue(); err != nil {
+						return err
+					}
+					continue
+				case protocol.MsgSessionUpdateEvent:
+					if d.handlers.OnSessionUpdate != nil {
+						if d.inlineKind != inlineEventNone {
+							d.resetInline()
+						}
+						if err := jsonv2.UnmarshalDecode(dec, &d.scratch.sessionSnap); err != nil {
+							d.scratch.sessionSnap = protocol.SessionSnapshot{}
+							return err
+						}
+						d.inlineKind = inlineEventSessionUpdate
+						d.sm.Data = nil
+					} else if err := dec.SkipValue(); err != nil {
+						return err
+					}
+					continue
+				case protocol.MsgProjectUpdateEvent:
+					if d.handlers.OnProjectUpdate != nil {
+						if d.inlineKind != inlineEventNone {
+							d.resetInline()
+						}
+						if err := jsonv2.UnmarshalDecode(dec, &d.scratch.project); err != nil {
+							d.scratch.project = protocol.Project{}
+							return err
+						}
+						d.inlineKind = inlineEventProjectUpdate
+						d.sm.Data = nil
+					} else if err := dec.SkipValue(); err != nil {
+						return err
+					}
+					continue
+				case protocol.MsgLabelUpdateEvent:
+					if d.handlers.OnLabelUpdate != nil {
+						if d.inlineKind != inlineEventNone {
+							d.resetInline()
+						}
+						if err := jsonv2.UnmarshalDecode(dec, &d.scratch.label); err != nil {
+							d.scratch.label = protocol.WorkspaceLabel{}
+							return err
+						}
+						d.inlineKind = inlineEventLabelUpdate
+						d.sm.Data = nil
+					} else if err := dec.SkipValue(); err != nil {
+						return err
+					}
 					continue
 				}
 			}
@@ -1084,7 +1246,7 @@ func (c *Client) pingLoop(ctx context.Context, live *liveness) {
 
 func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *liveness, infoCh chan<- protocol.ServerInfoPayload, errCh chan<- error) {
 	gotInfo := false
-	var dec readLoopDecoder
+	dec := readLoopDecoder{handlers: &c.handlers}
 	readCtx := relay.WithReadProgress(ctx, live.heard)
 	for {
 		live.setReading(true)
@@ -1139,7 +1301,6 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 			continue
 		}
 		if gotInfo {
-			dec.hasStreamHandler = c.handlers.OnStreamEvent != nil
 			if jsonUnmarshal(data, &dec) != nil {
 				continue
 			}
@@ -1164,30 +1325,68 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 					dec.sm.RequestID = string(dec.rawRequestID)
 				}
 			}
-			if dec.sm.Type == protocol.MsgSessionStreamEvent {
-				if dec.decodedStream {
-					ev := dec.streamEv
-					dec.streamEv = protocol.SessionStreamEvent{}
-					dec.decodedStream = false
-					c.handlers.OnStreamEvent(ev)
-				} else if c.handlers.OnStreamEvent != nil && len(dec.sm.Data) > 0 {
-					if jsonUnmarshal(dec.sm.Data, &dec.streamEv) == nil {
-						ev := dec.streamEv
-						dec.streamEv = protocol.SessionStreamEvent{}
-						c.handlers.OnStreamEvent(ev)
-					} else {
-						dec.streamEv = protocol.SessionStreamEvent{}
-					}
-				}
+			switch dec.inlineKind {
+			case inlineEventStream:
+				ev := dec.streamEv
+				dec.streamEv = protocol.SessionStreamEvent{}
+				dec.inlineKind = inlineEventNone
+				c.handlers.OnStreamEvent(ev)
 				continue
-			}
-			if dec.sm.Type == protocol.MsgHubRouteFrame && dec.decodedRoute {
+			case inlineEventRoute:
 				c.deliverRouteFrame(&dec.routeFrame)
 				dec.routeFrame.routeIDBytes = nil
 				dec.routeFrame.Text = nil
 				dec.routeFrame.Binary = nil
 				dec.routeFrame.IsBin = false
-				dec.decodedRoute = false
+				dec.inlineKind = inlineEventNone
+				continue
+			case inlineEventTerminalUpdate:
+				ti := dec.scratch.terminalUpdate
+				dec.scratch.terminalUpdate = protocol.TerminalInfo{}
+				dec.inlineKind = inlineEventNone
+				c.handlers.OnTerminalUpdate(ti)
+				continue
+			case inlineEventFileUpdate:
+				ev := dec.scratch.fileUpdate
+				dec.scratch.fileUpdate = protocol.FileUpdatePayload{}
+				dec.inlineKind = inlineEventNone
+				c.handlers.OnFileUpdate(ev)
+				continue
+			case inlineEventSessionDeleted:
+				id := dec.scratch.sessionDeleted.SessionID
+				dec.scratch.sessionDeleted.SessionID = ""
+				dec.inlineKind = inlineEventNone
+				c.handlers.OnSessionDeleted(id)
+				continue
+			case inlineEventCheckoutStatus:
+				cwd, st := dec.scratch.checkoutStatus.Cwd, dec.scratch.checkoutStatus.Status
+				dec.scratch.checkoutStatus = protocol.CheckoutStatusEvent{}
+				dec.inlineKind = inlineEventNone
+				c.handlers.OnCheckoutStatus(cwd, st)
+				continue
+			case inlineEventWorkspaceUpdate:
+				w := dec.scratch.workspace
+				dec.scratch.workspace = protocol.Workspace{}
+				dec.inlineKind = inlineEventNone
+				c.handlers.OnWorkspaceUpdate(w)
+				continue
+			case inlineEventSessionUpdate:
+				a := dec.scratch.sessionSnap
+				dec.scratch.sessionSnap = protocol.SessionSnapshot{}
+				dec.inlineKind = inlineEventNone
+				c.handlers.OnSessionUpdate(a)
+				continue
+			case inlineEventProjectUpdate:
+				p := dec.scratch.project
+				dec.scratch.project = protocol.Project{}
+				dec.inlineKind = inlineEventNone
+				c.handlers.OnProjectUpdate(p)
+				continue
+			case inlineEventLabelUpdate:
+				l := dec.scratch.label
+				dec.scratch.label = protocol.WorkspaceLabel{}
+				dec.inlineKind = inlineEventNone
+				c.handlers.OnLabelUpdate(l)
 				continue
 			}
 			c.dispatchEvent(dec.sm)
@@ -1249,9 +1448,13 @@ func (c *Client) dispatchBinary(raw []byte) {
 		return
 	}
 	if op := protocol.FileTransferOpcode(raw[0]); op >= protocol.FileOpBegin && op <= protocol.FileOpError {
-		frame, err := protocol.DecodeFileTransferFrame(raw)
-		if err != nil {
+		if len(raw) < 5 {
 			return
+		}
+		frame := protocol.FileTransferFrame{
+			Opcode:   op,
+			StreamID: binary.BigEndian.Uint32(raw[1:5]),
+			Payload:  raw[5:len(raw):len(raw)],
 		}
 		// Close closes the channel under this lock, so the frame is handed over under it too; that never waits.
 		c.mu.RLock()

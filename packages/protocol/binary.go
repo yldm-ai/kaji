@@ -2,10 +2,11 @@ package protocol
 
 import (
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"path"
 	"strings"
+
+	jsonv2 "github.com/go-json-experiment/json"
 )
 
 // TerminalStreamOpcode matches Paseo's binary terminal stream wire format.
@@ -82,17 +83,22 @@ func DecodeTerminalFrame(raw []byte) (TerminalStreamFrame, error) {
 
 // EncodeTerminalResize encodes a resize frame payload.
 func EncodeTerminalResize(slot uint8, rows, cols int, intent string) ([]byte, error) {
-	b, err := json.Marshal(TerminalResizePayload{Rows: rows, Cols: cols, Intent: intent})
+	pb, raw, err := encodeProtoJSONPooled(&TerminalResizePayload{Rows: rows, Cols: cols, Intent: intent})
 	if err != nil {
 		return nil, err
 	}
-	return EncodeTerminalFrame(TerminalOpResize, slot, b), nil
+	out := make([]byte, 2+len(raw))
+	out[0] = byte(TerminalOpResize)
+	out[1] = slot
+	copy(out[2:], raw)
+	putProtoJSONBuf(pb)
+	return out, nil
 }
 
 // DecodeTerminalResize decodes a resize frame payload.
 func DecodeTerminalResize(payload []byte) (TerminalResizePayload, error) {
 	var p TerminalResizePayload
-	if err := json.Unmarshal(payload, &p); err != nil {
+	if err := jsonv2.Unmarshal(payload, &p, protoJSONUnmarshalOpts); err != nil {
 		return p, err
 	}
 	if p.Rows <= 0 || p.Cols <= 0 {

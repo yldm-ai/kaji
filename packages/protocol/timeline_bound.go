@@ -7,6 +7,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 )
 
 // Timeline item budgets. One timeline page travels as one WebSocket message and the daemon closes a socket whose outbound buffer passes MaxOutboundBufferBytes, so every item is bounded before it is stored, streamed or fetched (Paseo agent-timeline-content.ts).
@@ -105,19 +108,91 @@ func BoundTimelineItem(item TimelineItem) TimelineItem {
 	return boundTimelineItemFallback(item, budget)
 }
 
+func decodeBoundTree(dec *jsontext.Decoder) (any, error) {
+	switch dec.PeekKind() {
+	case '{':
+		if _, err := dec.ReadToken(); err != nil {
+			return nil, err
+		}
+		m := make(map[string]any)
+		for dec.PeekKind() != '}' {
+			kTok, err := dec.ReadToken()
+			if err != nil {
+				return nil, err
+			}
+			key := kTok.String()
+			v, err := decodeBoundTree(dec)
+			if err != nil {
+				return nil, err
+			}
+			m[key] = v
+		}
+		if _, err := dec.ReadToken(); err != nil {
+			return nil, err
+		}
+		return m, nil
+	case '[':
+		if _, err := dec.ReadToken(); err != nil {
+			return nil, err
+		}
+		arr := []any{}
+		for dec.PeekKind() != ']' {
+			v, err := decodeBoundTree(dec)
+			if err != nil {
+				return nil, err
+			}
+			arr = append(arr, v)
+		}
+		if _, err := dec.ReadToken(); err != nil {
+			return nil, err
+		}
+		return arr, nil
+	case '"':
+		tok, err := dec.ReadToken()
+		if err != nil {
+			return nil, err
+		}
+		return tok.String(), nil
+	case '0':
+		val, err := dec.ReadValue()
+		if err != nil {
+			return nil, err
+		}
+		return jsontext.Value(bytes.Clone(val)), nil
+	case 't', 'f':
+		tok, err := dec.ReadToken()
+		if err != nil {
+			return nil, err
+		}
+		return tok.Bool(), nil
+	case 'n':
+		if _, err := dec.ReadToken(); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	default:
+		val, err := dec.ReadValue()
+		if err != nil {
+			return nil, err
+		}
+		return jsontext.Value(bytes.Clone(val)), nil
+	}
+}
+
 func boundTimelineItemFallback(item TimelineItem, budget int) TimelineItem {
-	raw, err := json.Marshal(item)
+	pb, raw, err := encodeProtoJSONPooled(&item)
 	if err != nil {
 		return item
 	}
 	// Every JSON node costs at most boundNodeCost and takes at least one byte, so an encoding this small always fits.
 	if len(raw)*boundNodeCost <= budget {
+		putProtoJSONBuf(pb)
 		return item
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var tree any
-	if err := dec.Decode(&tree); err != nil {
+	dec := jsontext.NewDecoder(bytes.NewReader(raw), protoJSONUnmarshalOpts)
+	tree, err := decodeBoundTree(dec)
+	putProtoJSONBuf(pb)
+	if err != nil {
 		return item
 	}
 	var size boundSize
@@ -137,12 +212,14 @@ func boundTimelineItemFallback(item TimelineItem, budget int) TimelineItem {
 	}
 	state := boundCut{stringCap: stringCap, remaining: budget}
 	cut := state.cut(tree, 0)
-	out, err := json.Marshal(cut)
+	outPB, out, err := encodeProtoJSONPooled(cut)
 	if err != nil {
 		return item
 	}
 	var bounded TimelineItem
-	if err := json.Unmarshal(out, &bounded); err != nil {
+	err = jsonv2.Unmarshal(out, &bounded, protoJSONUnmarshalOpts)
+	putProtoJSONBuf(outPB)
+	if err != nil {
 		return item
 	}
 	return bounded

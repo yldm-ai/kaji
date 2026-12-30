@@ -5,7 +5,6 @@ package tailnet
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -18,12 +17,22 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"tailscale.com/atomicfile"
 	"tailscale.com/ipn"
 	"tailscale.com/net/tsaddr"
 	"tailscale.com/tsnet"
 	"tailscale.com/types/logger"
+)
+
+var (
+	tailnetJSONMarshalOpts   = jsonv1.DefaultOptionsV1()
+	tailnetJSONUnmarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsonv1.ReportErrorsWithLegacySemantics(false),
+	)
 )
 
 const Supported = true
@@ -54,7 +63,7 @@ func New(dir, name string, handler http.Handler) *Node {
 	}
 	data, err := os.ReadFile(n.path())
 	if err == nil {
-		err = json.Unmarshal(data, &n.prefs)
+		err = jsonv2.Unmarshal(data, &n.prefs, tailnetJSONUnmarshalOpts)
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		n.initErr = err
@@ -68,7 +77,7 @@ func (n *Node) saveLocked(p preferences) error {
 	if err := os.MkdirAll(n.dir, 0700); err != nil {
 		return err
 	}
-	data, err := json.Marshal(p)
+	data, err := jsonv2.Marshal(&p, tailnetJSONMarshalOpts)
 	if err != nil {
 		return err
 	}

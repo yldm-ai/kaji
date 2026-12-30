@@ -1,9 +1,16 @@
 package protocol
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"math"
+	"strconv"
 	"strings"
 	"time"
+
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 )
 
 // Host status and resource pressure: a read-only per-machine status queried when hosts are listed (Cindy device-link machineStatus.ts), the memory and CPU each session, terminal and script process tree uses (Orca resource manager), and the host pressure notice pushed when memory, disk or CPU runs short (T3 Code resourceTelemetry).
@@ -66,40 +73,307 @@ func (m MachineStatus) LowestDiskFree() (DiskStatus, bool) {
 	return out, found
 }
 
-// ParseMachineStatus decodes a machine.status response one field at a time, so a field of an unexpected type becomes nil instead of failing the whole status and fields a newer peer adds are ignored.
-func ParseMachineStatus(raw json.RawMessage) (MachineStatus, error) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		return MachineStatus{}, err
+type machineStatusScalars struct {
+	cpuBusy   float64
+	cpuStolen float64
+	load1     float64
+	memTotal  uint64
+	memAvail  uint64
+	onBattery bool
+	idle      int64
+}
+
+type machineStatusDecoder struct {
+	out     MachineStatus
+	scalars *machineStatusScalars
+}
+
+func (d *machineStatusDecoder) ensureScalars() *machineStatusScalars {
+	if d.scalars == nil {
+		d.scalars = &machineStatusScalars{}
 	}
-	var out MachineStatus
-	decode := func(key string, dst any) {
-		if v, ok := fields[key]; ok {
-			_ = json.Unmarshal(v, dst)
+	return d.scalars
+}
+
+func matchMachineStatusField(rawKey jsontext.Value, keyBuf []byte) (uint8, error) {
+	switch string(rawKey) {
+	case `"cores"`:
+		return 1, nil
+	case `"cpuBusyPercent"`:
+		return 2, nil
+	case `"cpuStolenPercent"`:
+		return 3, nil
+	case `"load1"`:
+		return 4, nil
+	case `"memoryTotal"`:
+		return 5, nil
+	case `"memoryAvailable"`:
+		return 6, nil
+	case `"onBattery"`:
+		return 7, nil
+	case `"idleSeconds"`:
+		return 8, nil
+	case `"runningSessions"`:
+		return 9, nil
+	case `"collectedAt"`:
+		return 10, nil
+	case `"disks"`:
+		return 11, nil
+	}
+	if bytes.IndexByte(rawKey, '\\') < 0 {
+		return 0, nil
+	}
+	kb, err := jsontext.AppendUnquote(keyBuf[:0], rawKey)
+	if err != nil {
+		return 0, err
+	}
+	switch string(kb) {
+	case "cores":
+		return 1, nil
+	case "cpuBusyPercent":
+		return 2, nil
+	case "cpuStolenPercent":
+		return 3, nil
+	case "load1":
+		return 4, nil
+	case "memoryTotal":
+		return 5, nil
+	case "memoryAvailable":
+		return 6, nil
+	case "onBattery":
+		return 7, nil
+	case "idleSeconds":
+		return 8, nil
+	case "runningSessions":
+		return 9, nil
+	case "collectedAt":
+		return 10, nil
+	case "disks":
+		return 11, nil
+	}
+	return 0, nil
+}
+
+func decodeJSONInt(dec *jsontext.Decoder) (int, bool, error) {
+	if dec.PeekKind() != '0' {
+		return 0, false, dec.SkipValue()
+	}
+	val, err := dec.ReadValue()
+	if err != nil {
+		return 0, false, err
+	}
+	if bytes.IndexAny(val, ".eE") < 0 {
+		n, perr := strconv.Atoi(string(val))
+		return n, perr == nil, nil
+	}
+	var n int
+	return n, jsonv2.Unmarshal(val, &n, protoJSONUnmarshalOpts) == nil, nil
+}
+
+func decodeJSONFloat64(dec *jsontext.Decoder) (float64, bool, error) {
+	if dec.PeekKind() != '0' {
+		return 0, false, dec.SkipValue()
+	}
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return 0, false, err
+	}
+	f, ferr := tok.Float()
+	if ferr != nil || math.IsInf(f, 0) || math.IsNaN(f) {
+		return 0, false, nil
+	}
+	return f, true, nil
+}
+
+func decodeJSONUint64(dec *jsontext.Decoder) (uint64, bool, error) {
+	if dec.PeekKind() != '0' {
+		return 0, false, dec.SkipValue()
+	}
+	val, err := dec.ReadValue()
+	if err != nil {
+		return 0, false, err
+	}
+	if bytes.IndexAny(val, ".eE") < 0 {
+		n, perr := strconv.ParseUint(string(val), 10, 64)
+		return n, perr == nil, nil
+	}
+	var n uint64
+	return n, jsonv2.Unmarshal(val, &n, protoJSONUnmarshalOpts) == nil, nil
+}
+
+func decodeJSONInt64(dec *jsontext.Decoder) (int64, bool, error) {
+	if dec.PeekKind() != '0' {
+		return 0, false, dec.SkipValue()
+	}
+	val, err := dec.ReadValue()
+	if err != nil {
+		return 0, false, err
+	}
+	if bytes.IndexAny(val, ".eE") < 0 {
+		n, perr := strconv.ParseInt(string(val), 10, 64)
+		return n, perr == nil, nil
+	}
+	var n int64
+	return n, jsonv2.Unmarshal(val, &n, protoJSONUnmarshalOpts) == nil, nil
+}
+
+func (d *machineStatusDecoder) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	if dec.PeekKind() == 'n' {
+		_, err := dec.ReadToken()
+		return err
+	}
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return err
+	}
+	if tok.Kind() != '{' {
+		return errors.New("machine status must be a JSON object")
+	}
+	var keyBuf [32]byte
+	for dec.PeekKind() != '}' {
+		rawKey, err := dec.ReadValue()
+		if err != nil {
+			return err
 		}
-	}
-	decode("cores", &out.Cores)
-	decode("cpuBusyPercent", &out.CPUBusyPercent)
-	decode("cpuStolenPercent", &out.CPUStolenPercent)
-	decode("load1", &out.Load1)
-	decode("memoryTotal", &out.MemoryTotal)
-	decode("memoryAvailable", &out.MemoryAvailable)
-	decode("onBattery", &out.OnBattery)
-	decode("idleSeconds", &out.IdleSeconds)
-	decode("runningSessions", &out.RunningSessions)
-	decode("collectedAt", &out.CollectedAt)
-	if v, ok := fields["disks"]; ok {
-		var disks []json.RawMessage
-		if json.Unmarshal(v, &disks) == nil {
-			for _, d := range disks {
-				var ds DiskStatus
-				if json.Unmarshal(d, &ds) == nil {
-					out.Disks = append(out.Disks, ds)
+		field, err := matchMachineStatusField(rawKey, keyBuf[:0])
+		if err != nil {
+			return err
+		}
+		switch field {
+		case 1:
+			d.out.Cores = 0
+			if v, ok, err := decodeJSONInt(dec); err != nil {
+				return err
+			} else if ok {
+				d.out.Cores = v
+			}
+		case 2:
+			d.out.CPUBusyPercent = nil
+			if v, ok, err := decodeJSONFloat64(dec); err != nil {
+				return err
+			} else if ok {
+				s := d.ensureScalars()
+				s.cpuBusy = v
+				d.out.CPUBusyPercent = &s.cpuBusy
+			}
+		case 3:
+			d.out.CPUStolenPercent = nil
+			if v, ok, err := decodeJSONFloat64(dec); err != nil {
+				return err
+			} else if ok {
+				s := d.ensureScalars()
+				s.cpuStolen = v
+				d.out.CPUStolenPercent = &s.cpuStolen
+			}
+		case 4:
+			d.out.Load1 = nil
+			if v, ok, err := decodeJSONFloat64(dec); err != nil {
+				return err
+			} else if ok {
+				s := d.ensureScalars()
+				s.load1 = v
+				d.out.Load1 = &s.load1
+			}
+		case 5:
+			d.out.MemoryTotal = nil
+			if v, ok, err := decodeJSONUint64(dec); err != nil {
+				return err
+			} else if ok {
+				s := d.ensureScalars()
+				s.memTotal = v
+				d.out.MemoryTotal = &s.memTotal
+			}
+		case 6:
+			d.out.MemoryAvailable = nil
+			if v, ok, err := decodeJSONUint64(dec); err != nil {
+				return err
+			} else if ok {
+				s := d.ensureScalars()
+				s.memAvail = v
+				d.out.MemoryAvailable = &s.memAvail
+			}
+		case 7:
+			d.out.OnBattery = nil
+			if k := dec.PeekKind(); k == 't' || k == 'f' {
+				vTok, err := dec.ReadToken()
+				if err != nil {
+					return err
 				}
+				s := d.ensureScalars()
+				s.onBattery = vTok.Bool()
+				d.out.OnBattery = &s.onBattery
+			} else if err := dec.SkipValue(); err != nil {
+				return err
+			}
+		case 8:
+			d.out.IdleSeconds = nil
+			if v, ok, err := decodeJSONInt64(dec); err != nil {
+				return err
+			} else if ok {
+				s := d.ensureScalars()
+				s.idle = v
+				d.out.IdleSeconds = &s.idle
+			}
+		case 9:
+			d.out.RunningSessions = 0
+			if v, ok, err := decodeJSONInt(dec); err != nil {
+				return err
+			} else if ok {
+				d.out.RunningSessions = v
+			}
+		case 10:
+			d.out.CollectedAt = time.Time{}
+			if dec.PeekKind() == '"' {
+				val, err := dec.ReadValue()
+				if err != nil {
+					return err
+				}
+				var t time.Time
+				if jsonv2.Unmarshal(val, &t, protoJSONUnmarshalOpts) == nil {
+					d.out.CollectedAt = t
+				}
+			} else if err := dec.SkipValue(); err != nil {
+				return err
+			}
+		case 11:
+			d.out.Disks = nil
+			if dec.PeekKind() == '[' {
+				if _, err := dec.ReadToken(); err != nil {
+					return err
+				}
+				for dec.PeekKind() != ']' {
+					val, err := dec.ReadValue()
+					if err != nil {
+						return err
+					}
+					var ds DiskStatus
+					if jsonv2.Unmarshal(val, &ds, protoJSONUnmarshalOpts) == nil {
+						d.out.Disks = append(d.out.Disks, ds)
+					}
+				}
+				if _, err := dec.ReadToken(); err != nil {
+					return err
+				}
+			} else if err := dec.SkipValue(); err != nil {
+				return err
+			}
+		default:
+			if err := dec.SkipValue(); err != nil {
+				return err
 			}
 		}
 	}
-	return out, nil
+	_, err = dec.ReadToken()
+	return err
+}
+
+// ParseMachineStatus decodes a machine.status response one field at a time, so a field of an unexpected type becomes nil instead of failing the whole status and fields a newer peer adds are ignored.
+func ParseMachineStatus(raw json.RawMessage) (MachineStatus, error) {
+	var dec machineStatusDecoder
+	if err := jsonv2.Unmarshal(raw, &dec, protoJSONUnmarshalOpts); err != nil {
+		return MachineStatus{}, err
+	}
+	return dec.out, nil
 }
 
 // IsUnsupportedRPCError reports whether err is a daemon's answer to a request type it does not know, which means the peer runs an older Kaji that needs an update.

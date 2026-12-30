@@ -1,11 +1,11 @@
 package protocol
 
 import (
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -108,14 +108,16 @@ func (t *WorkflowTransition) UnmarshalYAML(n *yaml.Node) error {
 
 // UnmarshalJSON accepts the same string shorthand as YAML.
 func (t *WorkflowTransition) UnmarshalJSON(b []byte) error {
-	var str string
-	if json.Unmarshal(b, &str) == nil {
-		*t = transitionFromString(str)
-		return nil
+	if c := firstNonSpaceByte(b); c == '"' || c == 'n' {
+		var str string
+		if jsonv2.Unmarshal(b, &str, protoJSONUnmarshalOpts) == nil {
+			*t = transitionFromString(str)
+			return nil
+		}
 	}
 	type plain WorkflowTransition
 	var p plain
-	if err := json.Unmarshal(b, &p); err != nil {
+	if err := jsonv2.Unmarshal(b, &p, protoJSONUnmarshalOpts); err != nil {
 		return err
 	}
 	*t = WorkflowTransition(p)
@@ -196,14 +198,16 @@ func (c *WorkflowGateChoice) UnmarshalYAML(n *yaml.Node) error {
 }
 
 func (c *WorkflowGateChoice) UnmarshalJSON(b []byte) error {
-	var str string
-	if json.Unmarshal(b, &str) == nil {
-		*c = WorkflowGateChoice{ID: str, Label: str}
-		return nil
+	if ch := firstNonSpaceByte(b); ch == '"' || ch == 'n' {
+		var str string
+		if jsonv2.Unmarshal(b, &str, protoJSONUnmarshalOpts) == nil {
+			*c = WorkflowGateChoice{ID: str, Label: str}
+			return nil
+		}
 	}
 	type plain WorkflowGateChoice
 	var p plain
-	if err := json.Unmarshal(b, &p); err != nil {
+	if err := jsonv2.Unmarshal(b, &p, protoJSONUnmarshalOpts); err != nil {
 		return err
 	}
 	*c = WorkflowGateChoice(p)
