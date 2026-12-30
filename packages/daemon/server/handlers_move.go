@@ -133,9 +133,12 @@ func (d *Daemon) resolveMoveTarget(ctx context.Context, ref string) (moveTarget,
 	}
 	h, ok := d.conn.links.Resolve(ref)
 	if !ok {
-		return moveTarget{}, fmt.Errorf("connected host %q not found", ref)
+		var err error
+		if h, err = d.entryHost(ref); err != nil {
+			return moveTarget{}, err
+		}
 	}
-	_, _, err := d.conn.links.Dial(ctx, h.ID)
+	_, err := d.peer(ctx, h.ID)
 	return moveTarget{host: h, online: err == nil}, nil
 }
 
@@ -180,7 +183,7 @@ func (d *Daemon) estimateSessionMove(ctx context.Context, req protocol.SessionMo
 		return est, nil
 	}
 
-	cli, _, err := d.conn.links.Dial(ctx, target.host.ID)
+	cli, err := d.peer(ctx, target.host.ID)
 	if err != nil {
 		est.Blockers = append(est.Blockers, protocol.SessionMoveBlocker{Code: protocol.SessionMoveBlockHostOffline, Detail: target.host.Name})
 		return est, nil
@@ -363,7 +366,7 @@ func (d *Daemon) runSessionMove(ctx context.Context, job *moveJob, ag protocol.S
 		total += p.Size
 	}
 
-	cli, _, err := d.conn.links.Dial(ctx, job.snap.HostID)
+	cli, err := d.peer(ctx, job.snap.HostID)
 	if err != nil {
 		fail(err)
 		return
@@ -461,7 +464,7 @@ func (d *Daemon) importOnHost(ctx context.Context, hostID string, req protocol.S
 func (d *Daemon) callAcrossRelink(ctx context.Context, hostID, msgType string, req, out any) error {
 	var lost time.Time
 	for {
-		err := d.conn.links.Call(ctx, hostID, msgType, req, out)
+		err := d.callPeer(ctx, hostID, msgType, req, out)
 		relink := errors.Is(err, hub.ErrHostNotConnected)
 		if !relink && !errors.Is(err, client.ErrConnectionLost) {
 			return err

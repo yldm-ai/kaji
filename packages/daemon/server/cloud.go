@@ -245,7 +245,8 @@ func (d *Daemon) cloudActivity(ctx context.Context) (protocol.CloudActivity, err
 		}
 	}
 	add(active, "active schedule", "active schedules")
-	last := d.startedAt
+	// Not since the daemon started: each update of Kaji restarts it, and a node that is updated more often than its idle time would never go.
+	var last time.Time
 	for _, s := range d.sessions.List("", true) {
 		if s.UpdatedAt.After(last) {
 			last = s.UpdatedAt

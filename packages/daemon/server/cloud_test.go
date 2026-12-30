@@ -220,10 +220,18 @@ func TestCloudActivity(t *testing.T) {
 	}
 	unsaved("not a Git repository")
 
+	// An update restarts the daemon, which is no work.
+	if quiet := time.Duration(activity().QuietSeconds) * time.Second; quiet < time.Since(there.startedAt)+time.Hour {
+		t.Errorf("a node without sessions was quiet for %v only", quiet)
+	}
+
 	req := there.request(waitsForever)
 	req.Placement = nil
 	if _, err := there.cl.CreateWorkspace(ctx, req); err != nil {
 		t.Fatal(err)
+	}
+	if quiet := activity().QuietSeconds; quiet > 60 {
+		t.Errorf("a session changed %d seconds ago", quiet)
 	}
 	waitFor(t, 10*time.Second, "the turn to count as work", func() bool { return len(activity().Working) > 0 })
 }
