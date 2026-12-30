@@ -147,7 +147,7 @@ Only a question about pushing, opening a pull request or going on with the next 
 | `placement.queued` | new work waits because no host can take it; `placement.reasons` says why for each host. Sent once for each piece of work, and for a swarm once for each reason |
 | `placement.dispatched`, `placement.failed` | a host was chosen, with `chosenHost`, `why` and the `sessionId`; or no host took the work or could start it |
 | `host.provider_lost`, `host.provider_ready` | an agent such as Codex cannot be used any more on a host, or can be; it has to stay so for a minute |
-| `cloud.approved`, `cloud.created`, `cloud.ready`, `cloud.destroyed` | somebody accepted the price of a cloud node, or the cloud pool ordered it (`cloud.pool`); its machine exists, it takes work, it is gone. `cloud.costUsd` is what it has cost when it is gone, stopped or cannot be destroyed |
+| `cloud.approved`, `cloud.created`, `cloud.ready`, `cloud.destroyed` | somebody accepted the price of a cloud node, or the cloud pool ordered it (`cloud.pool`); its machine exists, it takes work, it is gone. `cloud.costUsd` is what it has cost when it is gone, stopped or cannot be destroyed, and `cloud.salvaged` the archive with its unsaved work |
 | `cloud.paused` | the budget of the day is used up, so a node of the pool that has unfinished work is stopped. `cloud.ready` follows when it goes on |
 | `cloud.step_failed` | a step of setting up a node failed: `cloud.step`, `cloud.error`, and `cloud.fatal` when the node is destroyed because of it |
 | `cloud.destroy_failed` | a machine could not be destroyed three times in a row, and goes on costing money |

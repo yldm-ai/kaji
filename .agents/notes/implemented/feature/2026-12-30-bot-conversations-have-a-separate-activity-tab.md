@@ -29,6 +29,6 @@ Bot pages placed user and assistant messages beside tool calls in one Home timel
 
 ## Verification
 
-- `go test ./apps/companion/internal/mobile/pages -run TestBotPageLooksLikeAConversation -count=1`
-- `go test ./apps/internal/ui/screens ./apps/internal/ui/desktop/screens ./apps/companion/internal/mobile/pages ./apps/internal/state ./apps/studio/internal/shell`
+- `go test ./apps/internal/ui/phone/pages -run TestBotPageLooksLikeAConversation -count=1`
+- `go test ./apps/internal/ui/screens ./apps/internal/ui/desktop/screens ./apps/internal/ui/phone/pages ./apps/internal/state ./apps/studio/internal/shell`
 - The mobile conversation test confirms Messages has no work node and Activity contains the work summary.

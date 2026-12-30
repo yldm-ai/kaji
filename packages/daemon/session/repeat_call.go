@@ -100,84 +100,90 @@ func isFinished(status protocol.ToolCallStatus) bool {
 	return status == protocol.ToolCallCompleted || status == protocol.ToolCallFailed
 }
 
-var repeatHashPool = sync.Pool{
-	New: func() any { return sha256.New() },
+type repeatHashScratch struct {
+	h   hash.Hash
+	hdr [16]byte
+	sum [sha256.Size]byte
+	buf [4096]byte
 }
 
-func writeHashString(h hash.Hash, s string) {
-	var buf [256]byte
+var repeatHashPool = sync.Pool{
+	New: func() any { return &repeatHashScratch{h: sha256.New()} },
+}
+
+func (sc *repeatHashScratch) writeString(s string) {
 	for len(s) > 0 {
-		n := copy(buf[:], s)
-		_, _ = h.Write(buf[:n])
+		n := copy(sc.buf[:], s)
+		_, _ = sc.h.Write(sc.buf[:n])
 		s = s[n:]
 	}
 }
 
-func hashStr(h hash.Hash, hdr *[16]byte, s string) {
-	hdr[0] = 'S'
-	binary.LittleEndian.PutUint64(hdr[1:9], uint64(len(s)))
-	_, _ = h.Write(hdr[:9])
+func (sc *repeatHashScratch) hashStr(s string) {
+	sc.hdr[0] = 'S'
+	binary.LittleEndian.PutUint64(sc.hdr[1:9], uint64(len(s)))
+	_, _ = sc.h.Write(sc.hdr[:9])
 	if len(s) > 0 {
-		writeHashString(h, s)
+		sc.writeString(s)
 	}
 }
 
-func hashAny(h hash.Hash, hdr *[16]byte, v any) {
+func (sc *repeatHashScratch) hashAny(v any) {
 	switch x := v.(type) {
 	case nil:
-		hdr[0] = '0'
-		_, _ = h.Write(hdr[:1])
+		sc.hdr[0] = '0'
+		_, _ = sc.h.Write(sc.hdr[:1])
 	case bool:
-		hdr[0] = 'B'
+		sc.hdr[0] = 'B'
 		if x {
-			hdr[1] = 1
+			sc.hdr[1] = 1
 		} else {
-			hdr[1] = 0
+			sc.hdr[1] = 0
 		}
-		_, _ = h.Write(hdr[:2])
+		_, _ = sc.h.Write(sc.hdr[:2])
 	case string:
-		hashStr(h, hdr, x)
+		sc.hashStr(x)
 	case int:
-		hdr[0] = 'N'
-		binary.LittleEndian.PutUint64(hdr[1:9], math.Float64bits(float64(x)))
-		_, _ = h.Write(hdr[:9])
+		sc.hdr[0] = 'N'
+		binary.LittleEndian.PutUint64(sc.hdr[1:9], math.Float64bits(float64(x)))
+		_, _ = sc.h.Write(sc.hdr[:9])
 	case int64:
-		hdr[0] = 'N'
-		binary.LittleEndian.PutUint64(hdr[1:9], math.Float64bits(float64(x)))
-		_, _ = h.Write(hdr[:9])
+		sc.hdr[0] = 'N'
+		binary.LittleEndian.PutUint64(sc.hdr[1:9], math.Float64bits(float64(x)))
+		_, _ = sc.h.Write(sc.hdr[:9])
 	case uint64:
-		hdr[0] = 'N'
-		binary.LittleEndian.PutUint64(hdr[1:9], math.Float64bits(float64(x)))
-		_, _ = h.Write(hdr[:9])
+		sc.hdr[0] = 'N'
+		binary.LittleEndian.PutUint64(sc.hdr[1:9], math.Float64bits(float64(x)))
+		_, _ = sc.h.Write(sc.hdr[:9])
 	case float64:
-		hdr[0] = 'N'
-		binary.LittleEndian.PutUint64(hdr[1:9], math.Float64bits(x))
-		_, _ = h.Write(hdr[:9])
+		sc.hdr[0] = 'N'
+		binary.LittleEndian.PutUint64(sc.hdr[1:9], math.Float64bits(x))
+		_, _ = sc.h.Write(sc.hdr[:9])
 	case json.Number:
-		hdr[0] = 'J'
-		binary.LittleEndian.PutUint64(hdr[1:9], uint64(len(x)))
-		_, _ = h.Write(hdr[:9])
+		sc.hdr[0] = 'J'
+		binary.LittleEndian.PutUint64(sc.hdr[1:9], uint64(len(x)))
+		_, _ = sc.h.Write(sc.hdr[:9])
 		if len(x) > 0 {
-			writeHashString(h, string(x))
+			sc.writeString(string(x))
 		}
 	case []any:
-		hdr[0] = 'A'
-		binary.LittleEndian.PutUint64(hdr[1:9], uint64(len(x)))
-		_, _ = h.Write(hdr[:9])
+		sc.hdr[0] = 'A'
+		binary.LittleEndian.PutUint64(sc.hdr[1:9], uint64(len(x)))
+		_, _ = sc.h.Write(sc.hdr[:9])
 		for _, elem := range x {
-			hashAny(h, hdr, elem)
+			sc.hashAny(elem)
 		}
 	case map[string]any:
 		n := len(x)
-		hdr[0] = 'M'
-		binary.LittleEndian.PutUint64(hdr[1:9], uint64(n))
-		_, _ = h.Write(hdr[:9])
+		sc.hdr[0] = 'M'
+		binary.LittleEndian.PutUint64(sc.hdr[1:9], uint64(n))
+		_, _ = sc.h.Write(sc.hdr[:9])
 		switch n {
 		case 0:
 		case 1:
 			for k, val := range x {
-				hashStr(h, hdr, k)
-				hashAny(h, hdr, val)
+				sc.hashStr(k)
+				sc.hashAny(val)
 			}
 		case 2:
 			var k0, k1 string
@@ -194,10 +200,10 @@ func hashAny(h hash.Hash, hdr *[16]byte, v any) {
 				k0, k1 = k1, k0
 				v0, v1 = v1, v0
 			}
-			hashStr(h, hdr, k0)
-			hashAny(h, hdr, v0)
-			hashStr(h, hdr, k1)
-			hashAny(h, hdr, v1)
+			sc.hashStr(k0)
+			sc.hashAny(v0)
+			sc.hashStr(k1)
+			sc.hashAny(v1)
 		default:
 			var keyBuf [16]string
 			var keys []string
@@ -211,45 +217,44 @@ func hashAny(h hash.Hash, hdr *[16]byte, v any) {
 			}
 			slices.Sort(keys)
 			for _, k := range keys {
-				hashStr(h, hdr, k)
-				hashAny(h, hdr, x[k])
+				sc.hashStr(k)
+				sc.hashAny(x[k])
 			}
 		}
 	default:
-		hdr[0] = 'X'
+		sc.hdr[0] = 'X'
 		b, _ := json.Marshal(v)
-		binary.LittleEndian.PutUint64(hdr[1:9], uint64(len(b)))
-		_, _ = h.Write(hdr[:9])
-		_, _ = h.Write(b)
+		binary.LittleEndian.PutUint64(sc.hdr[1:9], uint64(len(b)))
+		_, _ = sc.h.Write(sc.hdr[:9])
+		_, _ = sc.h.Write(b)
 	}
 }
 
 func callKey(tool string, status protocol.ToolCallStatus, in, out *protocol.ToolCallDetail) [sha256.Size]byte {
-	h := repeatHashPool.Get().(hash.Hash)
-	h.Reset()
-	var hdr [16]byte
-	hashStr(h, &hdr, tool)
-	hashStr(h, &hdr, string(status))
-	hashStr(h, &hdr, in.Command)
-	hashStr(h, &hdr, in.Cwd)
+	sc := repeatHashPool.Get().(*repeatHashScratch)
+	sc.h.Reset()
+	sc.hashStr(tool)
+	sc.hashStr(string(status))
+	sc.hashStr(in.Command)
+	sc.hashStr(in.Cwd)
 	if len(in.RawInput) == 0 {
-		hdr[0] = '0'
-		_, _ = h.Write(hdr[:1])
+		sc.hdr[0] = '0'
+		_, _ = sc.h.Write(sc.hdr[:1])
 	} else {
-		hashAny(h, &hdr, in.RawInput)
+		sc.hashAny(in.RawInput)
 	}
 	if out.ExitCode == nil {
-		hdr[0] = 0
-		_, _ = h.Write(hdr[:1])
+		sc.hdr[0] = 0
+		_, _ = sc.h.Write(sc.hdr[:1])
 	} else {
-		hdr[0] = 1
-		binary.LittleEndian.PutUint64(hdr[1:9], uint64(int64(*out.ExitCode)))
-		_, _ = h.Write(hdr[:9])
+		sc.hdr[0] = 1
+		binary.LittleEndian.PutUint64(sc.hdr[1:9], uint64(int64(*out.ExitCode)))
+		_, _ = sc.h.Write(sc.hdr[:9])
 	}
-	hashStr(h, &hdr, out.Output)
-	var sum [sha256.Size]byte
-	h.Sum(sum[:0])
-	repeatHashPool.Put(h)
+	sc.hashStr(out.Output)
+	sc.h.Sum(sc.sum[:0])
+	sum := sc.sum
+	repeatHashPool.Put(sc)
 	return sum
 }
 

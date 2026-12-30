@@ -337,7 +337,8 @@ func matchesSignInErrorText(s string) bool {
 				return true
 			}
 		case 'n':
-			if hasFoldPrefixAt(s, i, "not logged in") {
+			// The second is Pi's, for a model whose service it has no sign-in for.
+			if hasFoldPrefixAt(s, i, "not logged in") || hasFoldPrefixAt(s, i, "no api key found") {
 				return true
 			}
 		case 'p':
@@ -374,7 +375,8 @@ func matchesSignInErrorText(s string) bool {
 				return true
 			}
 		case 'u':
-			if hasFoldWordAt(s, i, "unauthorized") {
+			// The second is the help that Pi adds when it has no model to use.
+			if hasFoldWordAt(s, i, "unauthorized") || hasFoldPrefixAt(s, i, "use /login to log into a provider") {
 				return true
 			}
 		}

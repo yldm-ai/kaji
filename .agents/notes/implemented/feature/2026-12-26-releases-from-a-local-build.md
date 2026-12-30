@@ -38,7 +38,7 @@ Only the repository `yldm-ai/kaji` on github.com can be the source, because daem
 
 - Whoever holds the key and runs this publishes to every user. The tests of the backend and the CLI and the health check on the nodes are the only gates; the tests of the desktop app are not run, because they need its private modules.
 - A test that fails on the computer that runs the rollout holds back all releases from there until it is fixed. A release also comes some minutes later.
-- The commands for macOS are not signed with a Developer ID or notarized, so macOS may ask again for permissions it had granted. The notes of the release say so.
+- The commands for macOS are not signed with a Developer ID or notarized, so macOS asks again for permissions when a release comes from another computer or from the workflow ([Mac builds keep one identity](../bug-fix/2026-12-30-mac-builds-keep-one-identity.md)). The notes of the release name the missing Developer ID.
 - A build that fails on a node leaves nothing on GitHub, but its number is used up.
 - Each release uploads about 0.6 GB of desktop files of the one before again. They are kept in `carried` in the work directory under their SHA-256 and only downloaded when they changed: GitHub sent an installer that was uploaded a few minutes before at 30 kB/s, twice, while the same file of an older release came at 49 MB/s.
 - A rollout and a workflow run at the same time can pick the same number. The one that comes second stops at the existing tag. If the nodes have the rollout's build by then, that version is not published, and the next merge gets a higher number.

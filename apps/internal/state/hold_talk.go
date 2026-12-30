@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 )
 
 // The phases of a HoldTalk: the microphone is held, or was let go while the last words are still being recognized.

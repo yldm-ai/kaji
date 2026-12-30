@@ -53,6 +53,8 @@ type Source struct {
 	Release bool
 	// Key signs the releases, so that daemons update themselves to them. It may be nil.
 	Key *backendrelease.SigningKey
+	// MacKey is the file with the key that signs the programs for Macs (see devrelease.MacKeyFile); empty means one in Dir.
+	MacKey string
 	// Platforms returns which of protocol.RolloutPlatforms to build; nil means all. The platform of this computer is always built, to try it out.
 	Platforms func(ctx context.Context) []string
 	// Log tells how long the stages of a build took, and about a check that only passed when it was repeated. It may be nil, and is called from several goroutines.
@@ -63,6 +65,13 @@ type Source struct {
 	free func(dir string) (int64, error)
 	// memory is what the commands of a build and of its check share; nil means devrelease.SharedBudget.
 	memory *devrelease.Budget
+}
+
+func (s Source) macKey() string {
+	if s.MacKey != "" {
+		return s.MacKey
+	}
+	return filepath.Join(s.Dir, devrelease.MacKeyFile)
 }
 
 // OriginOf returns the URL of the remote "origin" when repo is a checkout, and repo itself otherwise.
@@ -301,7 +310,7 @@ func (s Source) complete(ctx context.Context, b Build) (Build, error) {
 		return b, err
 	}
 	// The next merge may be built beside this.
-	_, built, err := devrelease.BuildPlatforms(ctx, s.repo(), b.Commit, dir, devrelease.PlatformBuild{Release: b.Version, Platforms: missing, Procs: max(1, runtime.GOMAXPROCS(0)/4), Memory: s.memory, SignTool: s.Key != nil})
+	_, built, err := devrelease.BuildPlatforms(ctx, s.repo(), b.Commit, dir, devrelease.PlatformBuild{Release: b.Version, Platforms: missing, Procs: max(1, runtime.GOMAXPROCS(0)/4), Memory: s.memory, SignTool: s.Key != nil, MacKey: s.macKey()})
 	if err != nil {
 		return b, fmt.Errorf("build the rest of the release: %w", err)
 	}
@@ -452,7 +461,7 @@ func (s Source) buildAndCheck(ctx context.Context, commit, dir, release string) 
 		if slices.Contains(protocol.RolloutPlatforms, hostPlatform) && !slices.Contains(platforms, hostPlatform) {
 			platforms = append(slices.Clone(platforms), hostPlatform)
 		}
-		version, binaries, err := devrelease.BuildPlatforms(ctx, s.repo(), commit, dir, devrelease.PlatformBuild{Release: release, Platforms: platforms, Procs: procs, Memory: s.memory})
+		version, binaries, err := devrelease.BuildPlatforms(ctx, s.repo(), commit, dir, devrelease.PlatformBuild{Release: release, Platforms: platforms, Procs: procs, Memory: s.memory, MacKey: s.macKey()})
 		if err != nil {
 			return err
 		}

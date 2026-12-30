@@ -10,7 +10,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/relay"
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
@@ -19,38 +19,104 @@ import (
 // regainGrace is how long a host may be out of reach before the app calls it offline: a dial that runs into its limit of 10 seconds, the wait after it, and the next dial. A phone loses its connection whenever it changes the network or the system suspends the app, and has it back sooner.
 const regainGrace = 20 * time.Second
 
-// regain starts regainGrace, over again if it runs.
-func (s *AppState) regain() {
-	s.endRegain()
-	s.regaining.Set(true)
-	// The timer belongs to the app: one of the effect that calls this would end with its next run, at the next change of the status, and the host would never count as offline.
-	s.Scope.Run(func() {
-		s.regainStop = s.Scope.AfterFunc(regainGrace, func() { s.regaining.Set(false) })
-	})
-}
+// silentGrace is how long a connection lost while the app was in the background or right after it returned keeps showing as connected while it reconnects, so minimizing and reopening the app does not flash reconnecting or offline.
+const silentGrace = 5 * time.Second
 
-// endRegain ends regainGrace, as when only the user can bring the host back.
-func (s *AppState) endRegain() {
+func (s *AppState) stopRegainTimers() {
 	if s.regainStop != nil {
 		s.regainStop()
 		s.regainStop = nil
 	}
+	if s.silentStop != nil {
+		s.silentStop()
+		s.silentStop = nil
+	}
+}
+
+func (s *AppState) armRegainTimers() {
+	s.stopRegainTimers()
+	if s.inBG.Load() {
+		return
+	}
+	// The timers belong to the app: ones of the effect that calls this would end with its next run, at the next change of the status, and the host would never count as offline.
+	s.Scope.Run(func() {
+		if s.regaining.GetUntracked() {
+			s.regainStop = s.Scope.AfterFunc(regainGrace, func() {
+				s.regainStop = nil
+				s.endSilent()
+				s.regaining.Set(false)
+			})
+		}
+		if s.silent.GetUntracked() {
+			s.silentStop = s.Scope.AfterFunc(silentGrace, func() {
+				s.silentStop = nil
+				s.silent.Set(false)
+			})
+		}
+	})
+}
+
+// regain starts regainGrace, over again if it runs.
+func (s *AppState) regain() { s.startRegain(false) }
+
+// startRegain starts regainGrace, and when quiet also silentGrace so a resume reconnect does not flash connecting. While the app is in the background, the timers wait until it returns.
+func (s *AppState) startRegain(quiet bool) {
+	s.stopRegainTimers()
+	s.regaining.Set(true)
+	s.silent.Set(quiet)
+	s.armRegainTimers()
+}
+
+// endSilent ends silentGrace, leaving regainGrace alone while fresh lists arrive.
+func (s *AppState) endSilent() {
+	if s.silentStop != nil {
+		s.silentStop()
+		s.silentStop = nil
+	}
+	s.silent.Set(false)
+}
+
+// endRegain ends regainGrace and silentGrace, as when only the user can bring the host back.
+func (s *AppState) endRegain() {
+	s.stopRegainTimers()
+	s.silent.Set(false)
 	s.regaining.Set(false)
+}
+
+// justResumed reports whether the app left LifecycleBackground within silentGrace (UI goroutine).
+func (s *AppState) justResumed() bool {
+	return !s.resumedAt.IsZero() && s.Scope.Now().Sub(s.resumedAt) < silentGrace
+}
+
+// justResumedWall reports whether the app left LifecycleBackground within silentGrace on wall time (safe from any goroutine).
+func (s *AppState) justResumedWall() bool {
+	at := s.resumedWall.Load()
+	return at != 0 && time.Since(time.Unix(0, at)) < silentGrace
 }
 
 // Regaining reports whether the connection was lost, or the app started or came back, so recently that a host that does not answer is not offline yet (tracked). It can outlast the moment the host answers, while its lists are on their way.
 func (s *AppState) Regaining() bool { return s.regaining.Get() }
+
+// SilentResuming reports whether a connection lost around a background suspend is reconnecting without flashing connecting or offline (tracked).
+func (s *AppState) SilentResuming() bool {
+	return s.ConnStatus.Get() != "connected" && s.ActiveHostID.Get() != "" && s.silent.Get()
+}
 
 // Unreachable reports whether the active host is out of reach for longer than getting the connection back takes (tracked). What needs the connection asks ConnStatus.
 func (s *AppState) Unreachable() bool {
 	return s.ConnStatus.Get() != "connected" && !s.regaining.Get()
 }
 
-// ShownStatus is ConnStatus as the user reads it: "connecting" while a lost connection is being regained (tracked).
+// ShownStatus is ConnStatus as the user reads it: "connected" during a silent resume reconnect, "connecting" while a lost connection is being regained (tracked).
 func (s *AppState) ShownStatus() string {
 	status := s.ConnStatus.Get()
-	if status != "connected" && s.ActiveHostID.Get() != "" && s.regaining.Get() {
-		return "connecting"
+	if status != "connected" && s.ActiveHostID.Get() != "" {
+		if s.silent.Get() {
+			return "connected"
+		}
+		if s.regaining.Get() {
+			return "connecting"
+		}
 	}
 	return status
 }
@@ -61,10 +127,26 @@ func (s *AppState) watchLost(cx *core.Scope) {
 	hidden := false
 	cx.Effect(func() {
 		hides := cx.Env().Lifecycle() == core.LifecycleBackground
+		s.inBG.Store(hides)
 		cx.Untrack(func() {
-			if hidden && !hides && !s.connStopped {
-				if id := s.ActiveHostID.Get(); id != "" && s.ConnStatus.Get() != "connected" {
-					s.regain()
+			switch {
+			case !hidden && hides:
+				// Pause grace timers while suspended so an idle minimize never expires into an offline flash before reopen.
+				s.stopRegainTimers()
+				s.mu.Lock()
+				if s.client == nil && s.reconnectSeq != 0 && s.retrySeq != s.reconnectSeq {
+					s.dialInBG = true
+				}
+				s.mu.Unlock()
+			case hidden && !hides:
+				s.resumedAt = cx.Now()
+				s.resumedWall.Store(time.Now().UnixNano())
+				if !s.connStopped {
+					if id := s.ActiveHostID.Get(); id != "" && s.ConnStatus.Get() != "connected" {
+						s.startRegain(s.silent.Get())
+					} else if s.regaining.Get() || s.silent.Get() {
+						s.armRegainTimers()
+					}
 				}
 				s.regainRemoteHosts()
 			}
@@ -75,6 +157,7 @@ func (s *AppState) watchLost(cx *core.Scope) {
 		id, status := s.ActiveHostID.Get(), s.ConnStatus.Get()
 		cx.Untrack(func() {
 			if id != host {
+				s.endSilent()
 				if host == "" && status != "connected" {
 					s.regain()
 				}
@@ -85,10 +168,11 @@ func (s *AppState) watchLost(cx *core.Scope) {
 			case status == "connected":
 				up = true
 				s.LostAt.Set(time.Time{})
+				s.endSilent()
 			case up:
 				up = false
 				s.LostAt.Set(cx.Now())
-				s.regain()
+				s.startRegain(s.inBG.Load() || s.justResumed())
 			}
 		})
 	})
@@ -168,49 +252,47 @@ const probeHeadStart = 500 * time.Millisecond
 
 // checkAfterWake checks the connections whenever this computer wakes up or changes its network, and when the app comes back from the background, where a phone suspends it. A connection that died meanwhile would otherwise count as connected for up to 40 seconds. A phone's network flag can still say offline for the first foreground pass, so that pass probes anyway.
 func (s *AppState) checkAfterWake(cx *core.Scope) {
-	check := func(requireOnline bool) {
+	check := func(requireOnline, fromBackground bool) {
 		// Without a network nothing answers. The check runs once it is back, which it takes a moment to be after a sleep.
 		if requireOnline && !cx.Env().Network().Online {
 			return
 		}
-		s.checkConnections()
+		s.checkConnections(fromBackground)
 	}
-	cx.OnNetworkChange(func(core.Network) { check(true) })
+	cx.OnNetworkChange(func(core.Network) { check(true, false) })
 	wakes, hidden := 0, false
 	cx.Effect(func() {
 		n, hides := desktop.SystemWakes(cx), cx.Env().Lifecycle() == core.LifecycleBackground
 		cx.Untrack(func() {
 			if hidden && !hides {
 				// On phones the network watcher may report its old offline value while the app is being resumed.
-				check(false)
+				check(false, true)
 			} else if n != wakes {
-				check(true)
+				check(true, false)
 			}
 			wakes, hidden = n, hides
 		})
 	})
 }
 
-// checkConnections asks the connected computers for an answer, so that a dead connection is replaced, and dials those at once that wait for their next try. A running dial goes on, and a host that needs the user is left alone.
-func (s *AppState) checkConnections() {
+// checkConnections asks the connected computers for an answer, so that a dead connection is replaced, and dials those at once that wait for their next try or had a dial frozen in the background. A host that needs the user is left alone.
+func (s *AppState) checkConnections(fromBackground bool) {
 	s.mu.Lock()
 	cl, id := s.client, s.clientHostID
 	waiting := s.retrySeq != 0 && s.retrySeq == s.reconnectSeq
+	frozenDial := fromBackground && cl == nil && s.dialInBG && s.reconnectSeq != 0 && !s.connStopped
 	// The next check, which can follow at once, leaves the dial alone that this one starts.
 	s.retrySeq = 0
+	if frozenDial {
+		s.dialInBG = false
+	}
 	s.mu.Unlock()
-	if waiting {
+	if waiting || frozenDial {
 		s.redial(1)
 	} else if cl != nil && id != localHostID {
-		s.checkConnection(cl, s.dialed.GetUntracked(), func() {
-			s.Scope.Post(func() {
-				s.mu.Lock()
-				stays := s.client != cl && s.client != nil || s.clientHostID != id
-				s.mu.Unlock()
-				if !stays {
-					s.redial(1)
-				}
-			})
+		host := s.dialed.GetUntracked()
+		s.checkConnection(cl, host, func(transport relay.Transport, answered <-chan struct{}) {
+			s.replaceHost(host, cl, transport, answered)
 		})
 	}
 	s.hostExt.mu.Lock()
@@ -227,7 +309,9 @@ func (s *AppState) checkConnections() {
 			next()
 		case id != localHostID:
 			cl := b.cli
-			s.checkConnection(cl, b.host, func() {
+			host := b.host
+			s.checkConnection(cl, host, func(transport relay.Transport, _ <-chan struct{}) {
+				s.hostExt.keepReady(host.ID, transport)
 				next()
 				cl.Drop()
 			})
@@ -235,8 +319,8 @@ func (s *AppState) checkConnections() {
 	}
 }
 
-// checkConnection asks host for an answer over cl. When none comes at once, it dials beside the check, and whichever is ready first is the connection to go on with: replace runs with a new one waiting for the next dial (dialerFor).
-func (s *AppState) checkConnection(cl *client.Client, host HostEntry, replace func()) {
+// checkConnection asks host for an answer over cl. When none comes at once, it dials beside the check, and whichever is ready first is the connection to go on with: replace runs with the freshly dialed transport.
+func (s *AppState) checkConnection(cl *client.Client, host HostEntry, replace func(relay.Transport, <-chan struct{})) {
 	answered := cl.Probe(probeLimit)
 	if answered == nil || host.Transport == HostTransportSSH {
 		return
@@ -264,8 +348,7 @@ func (s *AppState) checkConnection(cl *client.Client, host HostEntry, replace fu
 		case <-answered:
 			_ = transport.Close(websocket.StatusNormalClosure, "not needed")
 		default:
-			s.hostExt.keepReady(host.ID, transport)
-			replace()
+			replace(transport, answered)
 		}
 	}()
 }

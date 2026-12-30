@@ -3,9 +3,9 @@ package screens
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/errtrack"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // crashReportsSection is the switch that lets the desktop app send crash reports, off until the user turns it on. errtrack.EnvVar holds it off.

@@ -5,9 +5,12 @@ package cloud
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"os"
@@ -56,7 +59,13 @@ type world struct {
 	held     bool
 	released int
 	callErr  error
-	cloned   []string
+	// packed is the archive with the unsaved work of the node, fetched what of it arrives, and packErr why there is none.
+	packed, fetched string
+	packErr         error
+	onFetch         func()
+	events          []string
+	last            protocol.HookCloud
+	cloned          []string
 
 	rates     []store.CloudSpend
 	ledgerErr error
@@ -277,6 +286,12 @@ func (w *world) Call(_ context.Context, id, msgType string, req, out any) error 
 	case protocol.MsgDaemonPrepareRestartCancelReq:
 		w.held = false
 		w.released++
+	case protocol.MsgCloudSalvageReq:
+		if w.packErr != nil {
+			return w.packErr
+		}
+		sum := sha256.Sum256([]byte(w.packed))
+		*out.(*protocol.CloudSalvage) = protocol.CloudSalvage{Path: "/node/work.tar.gz", Size: int64(len(w.packed)), SHA256: hex.EncodeToString(sum[:])}
 	case protocol.MsgProjectListReq:
 		list := []protocol.Project{}
 		for _, repo := range w.cloned {
@@ -385,7 +400,7 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 	t.Helper()
 	m := NewManager(Options{
 		Config: func() map[string]protocol.CloudProviderConfig { defer w.lock()(); return w.config },
-		Store:  w, Secrets: w, Hosts: w, Dir: dir, OnChange: func() {}, Logger: slog.New(slog.DiscardHandler),
+		Store:  w, Secrets: w, Hosts: w, Dir: dir, SalvageDir: dir + "-salvage", OnChange: func() {}, Logger: slog.New(slog.DiscardHandler),
 		Open: func(_ string, credentials map[string]string) (Provider, error) {
 			return fakeProvider{w, cmp.Or(credentials["accessKeyId"], credentials["serviceAccount"])}, nil
 		},
@@ -420,6 +435,21 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 				return "ssh-ed25519 AAAA node\n", w.runErr
 			}
 			return "", w.runErr
+		},
+		Fetch: func(_ context.Context, _ sshtunnel.Target, path string, to io.Writer) error {
+			defer w.lock()()
+			if path != "/node/work.tar.gz" {
+				return errors.New("no such file")
+			}
+			if w.onFetch != nil {
+				w.onFetch()
+			}
+			_, err := io.WriteString(to, w.fetched)
+			return err
+		},
+		OnEvent: func(eventType string, c protocol.HookCloud) {
+			defer w.lock()()
+			w.events, w.last = append(w.events, eventType), c
 		},
 		OnAlert: func(protocol.HookCloud) {
 			defer w.lock()()
@@ -540,9 +570,9 @@ func TestIdleNodeIsKept(t *testing.T) {
 		activity protocol.CloudActivity
 		callErr  error
 	}{
-		"for unsaved work":      {activity: protocol.CloudActivity{Unsaved: []string{"commits on no remote in /home/kaji/app"}}},
-		"when it never expires": {spec: protocol.CloudNodeSpec{IdleMinutes: protocol.CloudIdleNever}},
-		"when it cannot answer": {callErr: errors.New("link down")},
+		"for unsaved work that nothing may end": {spec: protocol.CloudNodeSpec{IdleMinutes: protocol.CloudIdleNever}, activity: protocol.CloudActivity{Unsaved: []string{"commits on no remote in /home/kaji/app"}}},
+		"when it never expires":                 {spec: protocol.CloudNodeSpec{IdleMinutes: protocol.CloudIdleNever}},
+		"when it cannot answer":                 {callErr: errors.New("link down")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			bubble(t, func(t *testing.T, w *world, m *Manager) {

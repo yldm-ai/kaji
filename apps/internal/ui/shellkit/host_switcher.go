@@ -7,11 +7,11 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -44,7 +44,7 @@ func Starting(cx *core.Scope, app *state.AppState, tint func() core.Color) core.
 // ConnProblem says why the active host does not answer, or "" while it is connected or being dialed (tracked).
 func ConnProblem(cx *core.Scope, app *state.AppState) string {
 	switch {
-	case app.ConnStatus.Get() != "error":
+	case app.ConnStatus.Get() != "error" || app.SilentResuming():
 		return ""
 	case app.ActiveHostNeedsPairing():
 		return cmp.Or(app.ConnHelp.Get(), locales.PhonePairNeeded(cx, app.ActiveHostName()))

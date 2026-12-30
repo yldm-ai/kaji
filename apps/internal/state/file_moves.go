@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 )
 
 // CanMoveFile reports whether the workspace entry rel can go into the folder dir, "" for the workspace's own: it is not there yet, and a folder does not go into itself.

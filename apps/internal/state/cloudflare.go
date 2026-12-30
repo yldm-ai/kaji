@@ -8,7 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo-cloudflare/session"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 )
 
 // cloudflareSecret names the API token in the device's keychain, the only place it is kept.

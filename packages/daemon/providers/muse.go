@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/msp"
 	"github.com/yldm-ai/kaji/packages/daemon/usage"
@@ -880,33 +881,33 @@ func (t *museTurn) notify(n msp.Notification) {
 		var p struct {
 			Item msp.Item `json:"item"`
 		}
-		if json.Unmarshal(n.Params, &p) == nil {
+		if jsonv2.Unmarshal(n.Params, &p, jsonv2Compat) == nil {
 			t.fold(p.Item)
 		}
 	case "item/delta":
 		var d msp.Delta
-		if json.Unmarshal(n.Params, &d) != nil {
+		if jsonv2.Unmarshal(n.Params, &d, jsonv2Compat) != nil {
 			return
 		}
 		t.applyDelta(d.ItemID, d.Field, d.Delta)
 	case "session/todoListChanged":
 		var todo msp.TodoList
-		if json.Unmarshal(n.Params, &todo) == nil {
+		if jsonv2.Unmarshal(n.Params, &todo, jsonv2Compat) == nil {
 			t.sink.OnTodos(museTodos(todo))
 		}
 	case "approval/requested", "approval/updated":
 		var a msp.Approval
-		if json.Unmarshal(n.Params, &a) == nil {
+		if jsonv2.Unmarshal(n.Params, &a, jsonv2Compat) == nil {
 			go t.permission(a)
 		}
 	case "userInput/requested":
 		var q msp.Question
-		if json.Unmarshal(n.Params, &q) == nil {
+		if jsonv2.Unmarshal(n.Params, &q, jsonv2Compat) == nil {
 			go t.question(q)
 		}
 	case "turn/completed":
 		var turn msp.Turn
-		if json.Unmarshal(n.Params, &turn) != nil {
+		if jsonv2.Unmarshal(n.Params, &turn, jsonv2Compat) != nil {
 			return
 		}
 		var err error
@@ -921,7 +922,7 @@ func (t *museTurn) notify(n msp.Notification) {
 		t.outcomes <- museTurnOutcome{turnID: turn.TurnID, err: err}
 	case "session/tokenUsage":
 		var u msp.TokenUsage
-		if json.Unmarshal(n.Params, &u) != nil {
+		if jsonv2.Unmarshal(n.Params, &u, jsonv2Compat) != nil {
 			return
 		}
 		t.mu.Lock()
@@ -949,7 +950,7 @@ func (t *museTurn) notify(n msp.Notification) {
 		t.sink.OnUsage(snap)
 	case "session/contextUsage":
 		var c msp.ContextUsage
-		if json.Unmarshal(n.Params, &c) != nil {
+		if jsonv2.Unmarshal(n.Params, &c, jsonv2Compat) != nil {
 			return
 		}
 		t.mu.Lock()

@@ -141,6 +141,26 @@ func Run(ctx context.Context, t Target, script string) (output string, err error
 	return output, sshError(stderr, err)
 }
 
+// ReadFile copies a file of a host to w.
+func ReadFile(ctx context.Context, t Target, path string, w io.Writer) error {
+	command, err := installCommand([]string{path})
+	if err != nil {
+		return err
+	}
+	args, err := t.sshArgs(command)
+	if err != nil {
+		return err
+	}
+	stderr, err := runSSH(ctx, args, strings.NewReader(`exec cat -- "$1"`+"\n"), w)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		return sshError(stderr, err)
+	}
+	return nil
+}
+
 // RunKaji runs the kaji whose daemon runs on a host, in the home of that daemon, and returns what it printed.
 func RunKaji(ctx context.Context, t Target, args ...string) ([]byte, error) {
 	probe, err := ProbeDaemon(ctx, t)

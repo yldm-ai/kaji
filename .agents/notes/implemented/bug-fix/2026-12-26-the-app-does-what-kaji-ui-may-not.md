@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-`kaji ui screenshot` needs Screen Recording and the other `kaji ui` commands need Accessibility. macOS gives both to a program: by its signing identity, or, for an ad hoc signature, by the hash of the file. A development build of the CLI is signed ad hoc and [the command is a link to the daemon's build](2026-12-26-the-kaji-command-is-a-link-to-the-daemons-build.md), so each rollout made another program of it and the permission was void, while System Settings still showed it as given. Over SSH the user had to add `sshd` and a file deep in `daemon-builds` by hand, and again after the next rollout.
+`kaji ui screenshot` needs Screen Recording and the other `kaji ui` commands need Accessibility. macOS gives both to a program: by its signing identity, or, for an ad hoc signature, by the hash of the file. A development build of the CLI was signed ad hoc until [Mac builds got one identity](2026-12-30-mac-builds-keep-one-identity.md), and [the command is a link to the daemon's build](2026-12-26-the-kaji-command-is-a-link-to-the-daemons-build.md), so each rollout made another program of it and the permission was void, while System Settings still showed it as given. Over SSH the user had to add `sshd` and a file deep in `daemon-builds` by hand, and again after the next rollout.
 
 While the screen of a Mac is locked, the permission does not help. macOS then answers other programs with the application element in place of each of its windows: in `AXWindows`, as main and focused window, and for a point on the screen. The window server still lists the windows, so `kaji ui windows` showed a window that `kaji ui tree` reported as moved or closed.
 

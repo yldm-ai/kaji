@@ -37,6 +37,8 @@ const nodesTimeout = 8 * time.Second
 type Node struct {
 	ID, Name, ServerID string
 	Hub                bool
+	// Reachable is whether the app currently has a live connection to the daemon.
+	Reachable bool
 	// Through is RemoteHost.Through of a Hub, and URL where the daemon that is linked to it reaches it.
 	Through, URL string
 	// Control marks the control computer of the active daemon's fleet.
@@ -196,6 +198,7 @@ func (n *NodesState) List() []Node {
 	hasBG := len(s.hostExt.bg) > 0
 	s.hostExt.mu.Unlock()
 	add := func(node Node, f nodeFacts) {
+		node.Reachable = f.reachable
 		r, answered := readings[node.ID]
 		node.Phase, node.Error = nodePhase(f, r, answered)
 		if f.reachable {
@@ -307,9 +310,12 @@ func (n *NodesState) Refresh() {
 		}
 	}
 	// A daemon that went out of reach starts over when it is back, so its charts never join two sessions.
+	// Keep the active host's readings during a brief silent resume so its charts do not blink blank.
+	keepActive := core.Untracked(s.Scope, s.SilentResuming)
+	active := s.ActiveHostID.GetUntracked()
 	cur := n.readings.GetUntracked()
 	next := maps.Clone(cur)
-	maps.DeleteFunc(next, func(id string, _ nodeReading) bool { return !reached[id] })
+	maps.DeleteFunc(next, func(id string, _ nodeReading) bool { return !reached[id] && !(keepActive && id == active) })
 	n.readings.Set(next)
 	n.refreshPlacement()
 	n.refreshClusters(nodes, reached)
@@ -323,8 +329,10 @@ func (n *NodesState) refreshPlacement() {
 	s := n.app
 	cl := s.Client()
 	if cl == nil || s.ConnStatus.GetUntracked() != "connected" || !s.ServerInfo.GetUntracked().Features.Placement {
-		n.placement.Set(nil)
-		n.control.Set("")
+		if !core.Untracked(s.Scope, s.SilentResuming) {
+			n.placement.Set(nil)
+			n.control.Set("")
+		}
 		return
 	}
 	if n.inFlight[placementAsk] {

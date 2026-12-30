@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"os"
@@ -103,14 +104,18 @@ type Options struct {
 	// Config returns the current configuration of the providers, by their ID.
 	Config func() map[string]protocol.CloudProviderConfig
 	// Dir holds the SSH keys of the nodes.
-	Dir  string
-	Open Opener
+	Dir string
+	// SalvageDir gets the unsaved work of nodes that are destroyed. Nothing deletes it.
+	SalvageDir string
+	Open       Opener
 	// Installable reports why kaji cannot be installed on a Linux machine of an architecture, before one is paid for.
 	Installable func(arch string) error
 	// Install puts kaji on a node and starts its daemon as a service.
 	Install func(ctx context.Context, t sshtunnel.Target, progress func(string)) error
 	// Run runs a shell script on a node.
 	Run func(ctx context.Context, t sshtunnel.Target, script string) (string, error)
+	// Fetch copies a file of a node to w.
+	Fetch func(ctx context.Context, t sshtunnel.Target, path string, w io.Writer) error
 	// Tokens gives each node an EveryAPI token of its own; without it nodes get none.
 	Tokens Tokens
 	// DeployKeys gives each node access to its GitHub repositories; without it nodes get none.
@@ -191,6 +196,9 @@ type node struct {
 	ownGitHub     bool
 	identified    bool
 	accessRetry   time.Time
+	// salvageAt is when the unsaved work may be copied again after salvageErr. Only watch uses them.
+	salvageAt  time.Time
+	salvageErr string
 	// refused has the repositories that the node may not have, and until when that is taken for granted.
 	refused map[string]time.Time
 }
@@ -750,8 +758,12 @@ func (m *Manager) quiesce(ctx context.Context, n *node, check func(protocol.Clou
 }
 
 // condemn moves a node to its destruction; failure is why, if the user did not ask for it.
-func (m *Manager) condemn(n *node, failure string) error {
+func (m *Manager) condemn(n *node, failure string) error { return m.condemnSaved(n, failure, "") }
+
+// condemnSaved is condemn for a node whose unsaved work was copied to the file salvaged.
+func (m *Manager) condemnSaved(n *node, failure, salvaged string) error {
 	err := m.change(n, func(rec *store.CloudNodeRecord) {
+		rec.Salvaged = salvaged
 		rec.Node.Phase, rec.Node.Detail, rec.Node.Error = protocol.CloudNodeDestroying, "", failure
 		rec.Failure = failure
 	})
@@ -1450,7 +1462,7 @@ func (m *Manager) watch(n *node) {
 // observe updates the idle time of a node with what it answered, and destroys the node when it is due.
 func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 	now := time.Now().UTC()
-	due := false
+	due, unsaved := false, len(a.Unsaved) > 0
 	err := m.change(n, func(rec *store.CloudNodeRecord) {
 		stale := now.Sub(rec.CheckedAt) > staleCheck
 		rec.CheckedAt, rec.Node.Detail = now, ""
@@ -1463,12 +1475,15 @@ func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 		} else if last := now.Add(-time.Duration(a.QuietSeconds) * time.Second); last.After(*rec.Node.IdleSince) {
 			rec.Node.IdleSince = &last // something ran between two checks
 		}
-		if len(a.Unsaved) > 0 {
+		limit := time.Duration(rec.Node.Spec.IdleMinutes) * time.Minute
+		if unsaved {
+			limit = max(limit, unsavedIdle)
 			rec.Node.Detail = "Kept for work that exists nowhere else: " + strings.Join(a.Unsaved, ", ")
-			return
+			if n.salvageErr != "" {
+				rec.Node.Detail += "; it could not be copied here: " + n.salvageErr
+			}
 		}
-		limit := rec.Node.Spec.IdleMinutes
-		due = limit != protocol.CloudIdleNever && now.Sub(*rec.Node.IdleSince) >= time.Duration(limit)*time.Minute
+		due = rec.Node.Spec.IdleMinutes != protocol.CloudIdleNever && now.Sub(*rec.Node.IdleSince) >= limit
 	})
 	if err != nil {
 		if !errors.Is(err, errDestroying) {
@@ -1476,7 +1491,14 @@ func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 		}
 		return
 	}
+	if !unsaved {
+		n.salvageAt, n.salvageErr = time.Time{}, ""
+	}
 	if !due {
+		return
+	}
+	if unsaved {
+		m.salvage(n)
 		return
 	}
 	n.quiet.Lock()
@@ -1524,7 +1546,7 @@ func (m *Manager) destroy(n *node) {
 				err = m.finish(n)
 			}
 			if err == nil && tokenErr == nil {
-				m.event(protocol.HookCloudDestroyed, rec.Node, protocol.HookCloud{CostUSD: m.costOf(id), Error: rec.Failure})
+				m.event(protocol.HookCloudDestroyed, rec.Node, protocol.HookCloud{CostUSD: m.costOf(id), Error: rec.Failure, Salvaged: rec.Salvaged})
 				return
 			}
 		}

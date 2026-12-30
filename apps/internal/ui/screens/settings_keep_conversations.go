@@ -2,9 +2,9 @@ package screens
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // keptConversationsSection is the switch of a phone or tablet that keeps the last conversations for the time a computer is out of reach. Turning it off deletes them.

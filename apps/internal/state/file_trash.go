@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 )
 
 // FilesGoToTrash reports whether the active host moves deleted files to its trash. Reactive.

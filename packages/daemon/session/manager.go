@@ -448,20 +448,107 @@ func (m *Manager) broadcastDeleted(sessionID string) {
 func (m *Manager) List(workspaceID string, includeArchived bool) []protocol.SessionSnapshot {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	initCap := 0
+	if workspaceID == "" {
+		initCap = len(m.sessions)
+	} else if len(m.sessions) > 0 {
+		initCap = min(len(m.sessions), 8)
+	}
 	var out []protocol.SessionSnapshot
+	if initCap > 0 {
+		out = make([]protocol.SessionSnapshot, 0, initCap)
+	}
 	for _, la := range m.sessions {
 		la.mu.Lock()
+		if (workspaceID != "" && la.snap.WorkspaceID != workspaceID) || (!includeArchived && la.snap.Archived) {
+			la.mu.Unlock()
+			continue
+		}
 		s := la.snap
 		la.mu.Unlock()
-		if workspaceID != "" && s.WorkspaceID != workspaceID {
-			continue
-		}
-		if !includeArchived && s.Archived {
-			continue
-		}
 		out = append(out, s)
 	}
 	return out
+}
+
+// SessionCounts counts non-archived active (non-finished) and mid-turn running sessions
+// without cloning all session snapshots into an intermediate slice.
+func (m *Manager) SessionCounts() (active, running int) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, la := range m.sessions {
+		la.mu.Lock()
+		if la.snap.Archived {
+			la.mu.Unlock()
+			continue
+		}
+		status := la.snap.Status
+		if !protocol.SessionStateFinished(protocol.SessionHookState(la.snap)) {
+			active++
+		}
+		if status == protocol.SessionStatusRunning || status == protocol.SessionStatusInitializing {
+			running++
+		}
+		la.mu.Unlock()
+	}
+	return active, running
+}
+
+// SelectWorkspaceSession picks the preferred top-level non-archived session in workspaceID:
+// a running session first, otherwise the most recently updated one.
+func (m *Manager) SelectWorkspaceSession(workspaceID string) (protocol.SessionSnapshot, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var (
+		bestLA      *liveSession
+		bestRunning bool
+		bestUpdated time.Time
+	)
+	for _, la := range m.sessions {
+		la.mu.Lock()
+		if la.snap.WorkspaceID != workspaceID || la.snap.Archived || la.snap.Status == protocol.SessionStatusClosed || la.snap.ParentSessionID != "" {
+			la.mu.Unlock()
+			continue
+		}
+		running := la.snap.Status == protocol.SessionStatusRunning
+		updated := la.snap.UpdatedAt
+		la.mu.Unlock()
+		if bestLA == nil ||
+			(running && !bestRunning) ||
+			(running == bestRunning && updated.After(bestUpdated)) {
+			bestLA = la
+			bestRunning = running
+			bestUpdated = updated
+		}
+	}
+	if bestLA == nil {
+		return protocol.SessionSnapshot{}, false
+	}
+	bestLA.mu.Lock()
+	snap := bestLA.snap
+	bestLA.mu.Unlock()
+	return snap, true
+}
+
+// WorkspaceBusySession returns a non-archived session of workspaceID that is running a turn
+// or has queued prompts, without copying non-matching snapshots.
+func (m *Manager) WorkspaceBusySession(workspaceID string) (protocol.SessionSnapshot, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, la := range m.sessions {
+		la.mu.Lock()
+		if la.snap.WorkspaceID != workspaceID || la.snap.Archived || la.snap.Status == protocol.SessionStatusClosed {
+			la.mu.Unlock()
+			continue
+		}
+		if la.snap.Status == protocol.SessionStatusRunning || len(la.snap.QueuedMessages) > 0 {
+			snap := la.snap
+			la.mu.Unlock()
+			return snap, true
+		}
+		la.mu.Unlock()
+	}
+	return protocol.SessionSnapshot{}, false
 }
 
 func (m *Manager) Get(id string) (protocol.SessionSnapshot, bool) {

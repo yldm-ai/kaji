@@ -210,7 +210,14 @@ func (o *OpenCodeProvider) FetchCatalogIn(ctx context.Context, launch LaunchOver
 	if err != nil {
 		return ProviderCatalog{}, err
 	}
-	return o.ACPProvider.FetchCatalogIn(ctx, launch, dir)
+	cat, err := o.ACPProvider.FetchCatalogIn(ctx, launch, dir)
+	if err != nil {
+		return ProviderCatalog{}, err
+	}
+	if len(cat.Modes) > 0 && !hasMode(cat.Modes, fullAccessMode.ID) {
+		cat.Modes = append(slices.Clone(cat.Modes), fullAccessMode)
+	}
+	return cat, nil
 }
 
 // Compact runs OpenCode's /compact command, which answers the prompt once the summary is stored.

@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/daemon/usage"
@@ -592,7 +593,7 @@ func (s *claudeSession) handleRawLine(raw []byte) {
 		return
 	}
 	var ev map[string]any
-	if err := json.Unmarshal(raw, &ev); err != nil {
+	if err := jsonv2.Unmarshal(raw, &ev, jsonv2Compat); err != nil {
 		return
 	}
 	s.handle(ev)

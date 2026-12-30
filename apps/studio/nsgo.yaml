@@ -14,23 +14,23 @@ updates:
   automatic_downloads: true
 
 icon:
-  apple: ../assets/AppIcon.icns
-  png: ../assets/Icon.png
-  linux: ../assets/IconDesktop.png
+  apple: ../internal/assets/AppIcon.icns
+  png: ../internal/assets/Icon.png
+  linux: ../internal/assets/IconDesktop.png
 
 dev:
   target: native
   icon:
-    linux: ../assets/IconDesktop-dev.png
+    linux: ../internal/assets/IconDesktop-dev.png
 
 build:
   output: dist
   targets: [macos_arm64, web]
 
-resources: [../resources]
+resources: [../internal/resources]
 
 i18n:
-  dir: ../locales
+  dir: ../internal/locales
   source: en
   coverage: off
 
