@@ -244,6 +244,19 @@ func TestControlBellAndPressure(t *testing.T) {
 	if tab := navigation.Of(s.Shell).MobileTab(); tab != navigation.MobileTabHosts {
 		t.Fatalf("the pressure opened %v", tab)
 	}
+	// Tapping close on the single-line notice dismisses it directly and keeps it dismissed across a fresh pressure event.
+	app.Press("id:host-pressure-hide")
+	app.Settle()
+	if app.Exists("id:host-pressure-notice") {
+		t.Fatal("the pressure line did not dismiss on tap")
+	}
+	app.Post(func() {
+		s.Resources.Pressure.Set(&protocol.HostPressure{Kind: protocol.PressureCPU, Since: time.Now()})
+	})
+	app.Settle()
+	if app.Exists("id:host-pressure-notice") {
+		t.Fatal("the dismissed pressure line popped back up on a new event")
+	}
 
 	app.Press("id:control-notifications")
 	if top := navigation.Of(s.Shell).PhoneTop(); top.Page != navigation.PhoneNotifications {

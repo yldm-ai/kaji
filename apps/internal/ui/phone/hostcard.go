@@ -21,6 +21,8 @@ type LoadCard struct {
 	HasMeters  func() bool
 	// Foot holds the lines under the meters.
 	Foot []core.Node
+	// Alert is an optional quiet footer bar inside the same glass card, with its own press targets separate from the card button.
+	Alert core.Node
 	// Current marks the computer the app works on.
 	Current func() bool
 	OnPress func()
@@ -71,10 +73,20 @@ func (c LoadCard) Render(cx *core.Scope) core.Node {
 		}
 	}
 	kids = append(kids, c.Foot...)
-	return base.Button{TestID: c.TestID, LabelFunc: label, Selected: c.Current, OnPress: func(core.PressEvent) { c.OnPress() },
-		Style:     core.Style{Padding: core.All(16), Gap: 14, MinHeight: core.Pt(68)}.Merge(Rounded(RadiusGlass)),
-		StyleFunc: func() core.Style { return Pressed(cx)().Merge(GlassCard(cx, colors)) },
-		Children:  kids}
+	body := base.Button{TestID: c.TestID, LabelFunc: label, Selected: c.Current, OnPress: func(core.PressEvent) { c.OnPress() },
+		Style:    core.Style{Padding: core.All(16), Gap: 14, MinHeight: core.Pt(68)},
+		Children: kids}
+	if c.Alert == nil {
+		body.Style = body.Style.Merge(Rounded(RadiusGlass))
+		body.StyleFunc = func() core.Style { return Pressed(cx)().Merge(GlassCard(cx, colors)) }
+		return body
+	}
+	body.StyleFunc = Pressed(cx)
+	return core.View{
+		Style:     core.Style{Overflow: core.Hidden}.Merge(Rounded(RadiusGlass)),
+		StyleFunc: func() core.Style { return GlassCard(cx, colors) },
+		Children:  []core.Node{body, c.Alert},
+	}
 }
 
 // Fact is a short text, at most two lines, behind the icon that says what it counts. An empty text hides both.

@@ -6198,6 +6198,24 @@ const (
 	textPhHostTerminals
 	textPhHostSettings
 	textPhHostNoLoad
+	textPhHostHighCPU
+	textPhHostLowMemory
+	textPhHostLowDisk
+	textPhHostAlertOptions
+	textPhHostAlertOpen
+	textPhHostAlertDismiss
+	textPhHostAlertMuteHour
+	textPhHostAlertTurnOff
+	textPhHostHeavyTasks
+	textPhHostStatusFinishing
+	textPhHostTasksPaused
+	textPhHostTasksRestarting
+	textPhHostTasksBusy
+	textPhHostTasksNeedsUpdate
+	textPhHostTasksRestricted
+	textPhHostTasksNotReady
+	textPhHostTasksNotLinked
+	textPhHostCapacity
 	textPhNotifyOn
 	textPhNotifyOnDetail
 	textPhNotifyOff
@@ -10956,6 +10974,24 @@ var keyOfText = [numTexts]string{
 	"phHostTerminals",
 	"phHostSettings",
 	"phHostNoLoad",
+	"phHostHighCPU",
+	"phHostLowMemory",
+	"phHostLowDisk",
+	"phHostAlertOptions",
+	"phHostAlertOpen",
+	"phHostAlertDismiss",
+	"phHostAlertMuteHour",
+	"phHostAlertTurnOff",
+	"phHostHeavyTasks",
+	"phHostStatusFinishing",
+	"phHostTasksPaused",
+	"phHostTasksRestarting",
+	"phHostTasksBusy",
+	"phHostTasksNeedsUpdate",
+	"phHostTasksRestricted",
+	"phHostTasksNotReady",
+	"phHostTasksNotLinked",
+	"phHostCapacity",
 	"phNotifyOn",
 	"phNotifyOnDetail",
 	"phNotifyOff",
@@ -11970,10 +12006,10 @@ Memory is slowing sessions down
 Almost out of disk space
 Machine overloaded
 Stop
-Hide
-Until it clears
-For 1 hour
-Until tomorrow
+Warning options
+Dismiss warning
+Mute warnings for 1 hour
+Mute warnings until tomorrow
 Author and run YAML workflows, as step lists or state machines with transitions, loops, approval gates, cron and hook triggers.
 Saved Workflows
 No workflows saved yet. Load a sample or write your own YAML.
@@ -15712,6 +15748,24 @@ Workers
 Terminals
 Connection settings
 No load while it is offline
+High CPU
+Low memory
+Low disk space
+Warning options
+Open host details
+Dismiss warning
+Mute warnings for 1 hour
+Turn off load warnings
+Heavy tasks
+Finishing up
+Paused for automatic tasks
+Restarting
+Busy
+Update needed
+Only selected tasks
+Not ready for automatic tasks
+Not connected to current host
+Capacity
 Notifications are on
 This device tells you when a session needs you, while Kaji runs.
 Notifications are paused
@@ -16726,10 +16780,10 @@ CPU
 ディスク容量がほぼありません
 マシンが過負荷です
 停止
-非表示
-解消するまで
-1 時間
-明日まで
+警告オプション
+警告を閉じる
+1 時間警告をオフ
+明日まで警告をオフ
 YAML ワークフローを作成・実行します。ステップ列のほか、遷移・ループ・承認ゲート・cron／フックトリガーを持つステートマシンにも対応します。
 保存済みワークフロー
 保存済みのワークフローがありません。サンプルを読み込むか YAML を入力してください。
@@ -20468,6 +20522,24 @@ Kaji が動いているコンピューターを追加すると、負荷を確認
 ターミナル
 接続の設定
 オフラインの間は負荷を表示できません
+CPU 使用率が高い
+メモリ残量が少ない
+ディスク容量が少ない
+警告オプション
+ホストの詳細を開く
+警告を閉じる
+1 時間警告をオフ
+負荷の警告をオフにする
+負荷の高いタスク
+終了準備中
+自動タスクを一時停止中
+再起動中
+混雑中
+アップデートが必要
+指定されたタスクのみ
+自動タスクの準備未完了
+現在のホストに未接続
+使用容量
 通知はオンです
 Kaji の実行中、セッションがあなたを必要とするとこのデバイスで知らせます。
 通知は一時停止中です
@@ -21482,10 +21554,10 @@ CPU
 磁盘空间即将耗尽
 机器负载过高
 停止
-隐藏
-直到恢复
-1 小时
-直到明天
+提醒选项
+关闭提醒
+1 小时内不再提醒
+明天前不再提醒
 编写并运行 YAML 工作流：既可以是步骤列表，也可以是带状态转换、循环、人工审批闸门以及 cron／钩子触发的状态机。
 已保存工作流
 暂无已保存工作流，请加载示例或自行编写 YAML。
@@ -25224,6 +25296,24 @@ Dock 图标
 终端
 连接设置
 离线时无法显示负载
+CPU 占用较高
+内存紧张
+磁盘空间不足
+提醒选项
+查看主机详情
+关闭提醒
+1 小时内不再提醒
+关闭负载提醒
+高占用任务
+收尾中
+已暂停自动任务
+正在重启
+当前较忙
+需要更新
+仅接收指定任务
+暂不可自动分配
+未连接到当前主机
+容量占用
 通知已开启
 Kaji 运行时，会话需要你就会在此设备上通知。
 通知已暂停
@@ -39882,28 +39972,28 @@ func PressureStop(cx *core.Scope) string { return textFor(cx, textPressureStop) 
 // PressureStop is the package's PressureStop in the language of msgs.
 func (msgs Messages) PressureStop() string { return msgs.text(textPressureStop) }
 
-// PressureHide says "Hide"
+// PressureHide says "Warning options"
 // in the language the app shows under cx.
 func PressureHide(cx *core.Scope) string { return textFor(cx, textPressureHide) }
 
 // PressureHide is the package's PressureHide in the language of msgs.
 func (msgs Messages) PressureHide() string { return msgs.text(textPressureHide) }
 
-// PressureHideUntilClear says "Until it clears"
+// PressureHideUntilClear says "Dismiss warning"
 // in the language the app shows under cx.
 func PressureHideUntilClear(cx *core.Scope) string { return textFor(cx, textPressureHideUntilClear) }
 
 // PressureHideUntilClear is the package's PressureHideUntilClear in the language of msgs.
 func (msgs Messages) PressureHideUntilClear() string { return msgs.text(textPressureHideUntilClear) }
 
-// PressureHideHour says "For 1 hour"
+// PressureHideHour says "Mute warnings for 1 hour"
 // in the language the app shows under cx.
 func PressureHideHour(cx *core.Scope) string { return textFor(cx, textPressureHideHour) }
 
 // PressureHideHour is the package's PressureHideHour in the language of msgs.
 func (msgs Messages) PressureHideHour() string { return msgs.text(textPressureHideHour) }
 
-// PressureHideTomorrow says "Until tomorrow"
+// PressureHideTomorrow says "Mute warnings until tomorrow"
 // in the language the app shows under cx.
 func PressureHideTomorrow(cx *core.Scope) string { return textFor(cx, textPressureHideTomorrow) }
 
@@ -97882,6 +97972,132 @@ func PhHostNoLoad(cx *core.Scope) string { return textFor(cx, textPhHostNoLoad) 
 
 // PhHostNoLoad is the package's PhHostNoLoad in the language of msgs.
 func (msgs Messages) PhHostNoLoad() string { return msgs.text(textPhHostNoLoad) }
+
+// PhHostHighCPU says "High CPU"
+// in the language the app shows under cx.
+func PhHostHighCPU(cx *core.Scope) string { return textFor(cx, textPhHostHighCPU) }
+
+// PhHostHighCPU is the package's PhHostHighCPU in the language of msgs.
+func (msgs Messages) PhHostHighCPU() string { return msgs.text(textPhHostHighCPU) }
+
+// PhHostLowMemory says "Low memory"
+// in the language the app shows under cx.
+func PhHostLowMemory(cx *core.Scope) string { return textFor(cx, textPhHostLowMemory) }
+
+// PhHostLowMemory is the package's PhHostLowMemory in the language of msgs.
+func (msgs Messages) PhHostLowMemory() string { return msgs.text(textPhHostLowMemory) }
+
+// PhHostLowDisk says "Low disk space"
+// in the language the app shows under cx.
+func PhHostLowDisk(cx *core.Scope) string { return textFor(cx, textPhHostLowDisk) }
+
+// PhHostLowDisk is the package's PhHostLowDisk in the language of msgs.
+func (msgs Messages) PhHostLowDisk() string { return msgs.text(textPhHostLowDisk) }
+
+// PhHostAlertOptions says "Warning options"
+// in the language the app shows under cx.
+func PhHostAlertOptions(cx *core.Scope) string { return textFor(cx, textPhHostAlertOptions) }
+
+// PhHostAlertOptions is the package's PhHostAlertOptions in the language of msgs.
+func (msgs Messages) PhHostAlertOptions() string { return msgs.text(textPhHostAlertOptions) }
+
+// PhHostAlertOpen says "Open host details"
+// in the language the app shows under cx.
+func PhHostAlertOpen(cx *core.Scope) string { return textFor(cx, textPhHostAlertOpen) }
+
+// PhHostAlertOpen is the package's PhHostAlertOpen in the language of msgs.
+func (msgs Messages) PhHostAlertOpen() string { return msgs.text(textPhHostAlertOpen) }
+
+// PhHostAlertDismiss says "Dismiss warning"
+// in the language the app shows under cx.
+func PhHostAlertDismiss(cx *core.Scope) string { return textFor(cx, textPhHostAlertDismiss) }
+
+// PhHostAlertDismiss is the package's PhHostAlertDismiss in the language of msgs.
+func (msgs Messages) PhHostAlertDismiss() string { return msgs.text(textPhHostAlertDismiss) }
+
+// PhHostAlertMuteHour says "Mute warnings for 1 hour"
+// in the language the app shows under cx.
+func PhHostAlertMuteHour(cx *core.Scope) string { return textFor(cx, textPhHostAlertMuteHour) }
+
+// PhHostAlertMuteHour is the package's PhHostAlertMuteHour in the language of msgs.
+func (msgs Messages) PhHostAlertMuteHour() string { return msgs.text(textPhHostAlertMuteHour) }
+
+// PhHostAlertTurnOff says "Turn off load warnings"
+// in the language the app shows under cx.
+func PhHostAlertTurnOff(cx *core.Scope) string { return textFor(cx, textPhHostAlertTurnOff) }
+
+// PhHostAlertTurnOff is the package's PhHostAlertTurnOff in the language of msgs.
+func (msgs Messages) PhHostAlertTurnOff() string { return msgs.text(textPhHostAlertTurnOff) }
+
+// PhHostHeavyTasks says "Heavy tasks"
+// in the language the app shows under cx.
+func PhHostHeavyTasks(cx *core.Scope) string { return textFor(cx, textPhHostHeavyTasks) }
+
+// PhHostHeavyTasks is the package's PhHostHeavyTasks in the language of msgs.
+func (msgs Messages) PhHostHeavyTasks() string { return msgs.text(textPhHostHeavyTasks) }
+
+// PhHostStatusFinishing says "Finishing up"
+// in the language the app shows under cx.
+func PhHostStatusFinishing(cx *core.Scope) string { return textFor(cx, textPhHostStatusFinishing) }
+
+// PhHostStatusFinishing is the package's PhHostStatusFinishing in the language of msgs.
+func (msgs Messages) PhHostStatusFinishing() string { return msgs.text(textPhHostStatusFinishing) }
+
+// PhHostTasksPaused says "Paused for automatic tasks"
+// in the language the app shows under cx.
+func PhHostTasksPaused(cx *core.Scope) string { return textFor(cx, textPhHostTasksPaused) }
+
+// PhHostTasksPaused is the package's PhHostTasksPaused in the language of msgs.
+func (msgs Messages) PhHostTasksPaused() string { return msgs.text(textPhHostTasksPaused) }
+
+// PhHostTasksRestarting says "Restarting"
+// in the language the app shows under cx.
+func PhHostTasksRestarting(cx *core.Scope) string { return textFor(cx, textPhHostTasksRestarting) }
+
+// PhHostTasksRestarting is the package's PhHostTasksRestarting in the language of msgs.
+func (msgs Messages) PhHostTasksRestarting() string { return msgs.text(textPhHostTasksRestarting) }
+
+// PhHostTasksBusy says "Busy"
+// in the language the app shows under cx.
+func PhHostTasksBusy(cx *core.Scope) string { return textFor(cx, textPhHostTasksBusy) }
+
+// PhHostTasksBusy is the package's PhHostTasksBusy in the language of msgs.
+func (msgs Messages) PhHostTasksBusy() string { return msgs.text(textPhHostTasksBusy) }
+
+// PhHostTasksNeedsUpdate says "Update needed"
+// in the language the app shows under cx.
+func PhHostTasksNeedsUpdate(cx *core.Scope) string { return textFor(cx, textPhHostTasksNeedsUpdate) }
+
+// PhHostTasksNeedsUpdate is the package's PhHostTasksNeedsUpdate in the language of msgs.
+func (msgs Messages) PhHostTasksNeedsUpdate() string { return msgs.text(textPhHostTasksNeedsUpdate) }
+
+// PhHostTasksRestricted says "Only selected tasks"
+// in the language the app shows under cx.
+func PhHostTasksRestricted(cx *core.Scope) string { return textFor(cx, textPhHostTasksRestricted) }
+
+// PhHostTasksRestricted is the package's PhHostTasksRestricted in the language of msgs.
+func (msgs Messages) PhHostTasksRestricted() string { return msgs.text(textPhHostTasksRestricted) }
+
+// PhHostTasksNotReady says "Not ready for automatic tasks"
+// in the language the app shows under cx.
+func PhHostTasksNotReady(cx *core.Scope) string { return textFor(cx, textPhHostTasksNotReady) }
+
+// PhHostTasksNotReady is the package's PhHostTasksNotReady in the language of msgs.
+func (msgs Messages) PhHostTasksNotReady() string { return msgs.text(textPhHostTasksNotReady) }
+
+// PhHostTasksNotLinked says "Not connected to current host"
+// in the language the app shows under cx.
+func PhHostTasksNotLinked(cx *core.Scope) string { return textFor(cx, textPhHostTasksNotLinked) }
+
+// PhHostTasksNotLinked is the package's PhHostTasksNotLinked in the language of msgs.
+func (msgs Messages) PhHostTasksNotLinked() string { return msgs.text(textPhHostTasksNotLinked) }
+
+// PhHostCapacity says "Capacity"
+// in the language the app shows under cx.
+func PhHostCapacity(cx *core.Scope) string { return textFor(cx, textPhHostCapacity) }
+
+// PhHostCapacity is the package's PhHostCapacity in the language of msgs.
+func (msgs Messages) PhHostCapacity() string { return msgs.text(textPhHostCapacity) }
 
 // PhNotifyOn says "Notifications are on"
 // in the language the app shows under cx.

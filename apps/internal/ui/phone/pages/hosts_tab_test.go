@@ -235,3 +235,111 @@ func TestLinkedHostsOfOneNameAreToldApart(t *testing.T) {
 		}
 	}
 }
+
+// High-load status stays quiet inside each host's card, dismisses in one tap without popping back up, and uses plain-language actions without jargon.
+func TestHostsTabQuietLoadStatusDismissAndPlainMenu(t *testing.T) {
+	app, s := startHostPage(t, []state.HostEntry{{ID: "studio", Name: "Mac Studio", URL: "ws://192.168.1.20:6767/ws"}}, PhoneHosts)
+	cpuHigh, loadHigh := 92.0, 6.2
+	memTotal, memAvail := uint64(32<<30), uint64(2<<30)
+	t0 := time.Now().Add(-time.Minute)
+	app.Post(func() {
+		s.ActiveHostID.Set("studio")
+		s.ConnStatus.Set("connected")
+		s.ServerInfo.Set(protocol.ServerInfoPayload{ServerID: "server-studio", Features: protocol.ServerFeatures{Placement: true}})
+		s.HubHosts.Set([]protocol.ConnectedHost{{ID: "build", Name: "Build Server", ServerID: "server-build", Status: "online"}})
+		s.Nodes.SetReadingForTest("studio",
+			&protocol.DaemonStatus{Sessions: 3, RunningSessions: 1},
+			&protocol.MachineStatus{Cores: 8, CPUBusyPercent: &cpuHigh, Load1: &loadHigh, MemoryTotal: &memTotal, MemoryAvailable: &memAvail},
+		)
+		s.Nodes.SetReadingForTest("build",
+			&protocol.DaemonStatus{Sessions: 1, RunningSessions: 1},
+			&protocol.MachineStatus{Cores: 8, MemoryTotal: &memTotal, MemoryAvailable: &memAvail},
+		)
+		s.Nodes.SetPlacementForTest(protocol.PlacementHost{
+			ServerID: "server-build",
+			Name:     "Build Server",
+			Reason:   protocol.PlacementTaint,
+			Load:     &protocol.HostLoad{Caps: protocol.PlacementConfig{Taints: []string{"ci", "gpu=true"}}},
+		})
+		s.Resources.Pressure.Set(&protocol.HostPressure{
+			Kind:     protocol.PressureCPU,
+			Severity: protocol.PressureWarning,
+			Since:    t0,
+			Heaviest: []protocol.ResourceUsage{{Kind: protocol.ResourceKindSession, ID: "s1", Name: "Refactor auth", CPUPercent: 160}},
+		})
+	})
+	app.Settle()
+
+	// No noisy top banner over the host list.
+	if app.Exists("id:host-pressure-notice") || app.Exists("text:Machine overloaded") {
+		t.Fatal("the Hosts tab still shows a noisy top pressure banner")
+	}
+	// Each busy host has its own quiet single-line status inside its card.
+	if !app.Exists("id:host-alert-studio >> text:High CPU") {
+		t.Fatalf("studio missing quiet High CPU status line: %v", app.Texts())
+	}
+	if !app.Exists("id:host-alert-build >> text:Low memory") {
+		t.Fatalf("build missing quiet Low memory status line: %v", app.Texts())
+	}
+	// Jargon such as taints or daemon is removed from the phone host screen.
+	for _, text := range app.Texts() {
+		lower := strings.ToLower(text)
+		if strings.Contains(lower, "taint") || strings.Contains(lower, "daemon") || strings.Contains(lower, "draining") {
+			t.Errorf("jargon shown on phone host screen: %q", text)
+		}
+	}
+	if !app.Exists("id:host-card-build >> text:Only selected tasks") {
+		t.Fatalf("expected plain availability note on build card, got %v", app.Texts())
+	}
+
+	// Opening the options menu shows only clear plain-language actions.
+	app.Press("id:host-alert-menu-studio")
+	app.WaitFor("id:host-alert-sheet", 2*time.Second)
+	for _, want := range []string{"Open host details", "Dismiss warning", "Mute warnings for 1 hour", "Turn off load warnings"} {
+		if !app.Exists("id:host-alert-sheet >> text:" + want) {
+			t.Errorf("options sheet missing clear action %q; texts=%v", want, app.Texts())
+		}
+	}
+	for _, bad := range []string{"Until it clears", "For 1 hour", "Until tomorrow"} {
+		if app.Exists("text:" + bad) {
+			t.Errorf("incomprehensible fragment %q still shown in options", bad)
+		}
+	}
+	// Close the sheet without dismissing so we can test direct one-tap close next.
+	app.Back()
+	app.WaitForGone("id:host-alert-sheet", 2*time.Second)
+
+	// Tapping close dismisses immediately (no popup menu) and stays dismissed across fresh pressure events.
+	app.Press("id:host-alert-close-studio")
+	app.Settle()
+	if app.Exists("id:host-alert-sheet") {
+		t.Fatal("tapping close opened a sheet instead of dismissing")
+	}
+	if app.Exists("id:host-alert-studio") {
+		t.Fatal("studio alert did not dismiss on tap")
+	}
+	// Other hosts remain unaffected.
+	if !app.Exists("id:host-alert-build") {
+		t.Fatal("dismissing studio unexpectedly hid build's status line")
+	}
+	// A fresh pressure sample with a new Since and different Kind must NOT pop studio back up.
+	app.Post(func() {
+		s.Resources.Pressure.Set(&protocol.HostPressure{
+			Kind:     protocol.PressureMemory,
+			Severity: protocol.PressureSevere,
+			Since:    t0.Add(5 * time.Minute),
+		})
+	})
+	app.Settle()
+	if app.Exists("id:host-alert-studio") {
+		t.Fatal("dismissed host status line popped back up on a new pressure event")
+	}
+
+	// Touch targets stay >= 44pt and inside 320pt narrow width.
+	for _, id := range []string{"host-alert-menu-build", "host-alert-close-build"} {
+		f := app.Find("id:" + id).WindowFrame()
+		if f.Size.Width < phone.Target || f.Size.Height < phone.Target || f.Origin.X < 0 || f.Origin.X+f.Size.Width > 320.5 {
+			t.Errorf("%s clipped or too small on 320pt phone: %+v", id, f)
+		}
+	}
+}
