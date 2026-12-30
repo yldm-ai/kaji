@@ -611,6 +611,9 @@ func (c *controlPage) header(cx *core.Scope) core.Node {
 	return phone.TabHeader(cx, c.app, func() string { return locales.TabControl(cx) },
 		phone.IconButton{TestID: "control-search", Icon: lucide.Search, Label: func() string { return locales.SidebarSearch(cx) }, Tint: c.colors.Text, OnPress: func() { c.search(!c.searching.GetUntracked()) }},
 		phone.IconButton{TestID: "control-sessions", Icon: lucide.ListTree, Label: func() string { return locales.PhSessionsAll(cx) }, Tint: c.colors.Text, OnPress: func() { navigation.Of(c.app.Shell).OpenSessions() }},
+		core.Show{When: c.app.TaskBoard.Has, Then: func(cx *core.Scope) core.Node {
+			return phone.IconButton{TestID: "control-tasks", Icon: lucide.SquareKanban, Label: func() string { return locales.TaskBoardTitle(cx) }, Tint: c.colors.Text, OnPress: func() { navigation.Of(c.app.Shell).OpenPhoneDetail(navigation.PhoneTasks, "") }}
+		}},
 		c.bell(cx))
 }
 

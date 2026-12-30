@@ -166,6 +166,7 @@ func TestKajiApprovedActions(t *testing.T)   { phone.ApprovedActions(t) }
 func TestKajiMobileDemo(t *testing.T)        { phone.MobileDemo(t) }
 func TestKajiMobileComesBack(t *testing.T)   { phone.MobileComesBack(t) }
 func TestKajiMobileNotify(t *testing.T)      { phone.MobileNotificationsPage(t) }
+func TestKajiMobileTaskBoard(t *testing.T)   { phone.MobileTaskBoard(t) }
 func TestKajiMobileHistory(t *testing.T)     { phone.MobileWorkspaceHistory(t) }
 func TestKajiMobileSessions(t *testing.T)    { phone.MobileSessions(t) }
 func TestKajiCampusPairing(t *testing.T)     { phone.CampusPairing(t) }

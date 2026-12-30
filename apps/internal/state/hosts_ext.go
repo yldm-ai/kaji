@@ -624,6 +624,8 @@ func (s *AppState) handleHostExtEventFrom(cl *client.Client, sm protocol.Session
 		if unmarshalJSON(sm.Data, &ev) == nil {
 			s.Scope.Post(func() { s.Boards.apply(ev) })
 		}
+	case protocol.MsgTasksChangedEvent:
+		s.Scope.Post(s.TaskBoard.changed)
 	case protocol.MsgReviewNotesEvent:
 		var update protocol.ReviewNotesUpdate
 		if unmarshalJSON(sm.Data, &update) == nil {
