@@ -119,6 +119,8 @@ type NodeOptions struct {
 	Changed func()
 	// QuotaUsed hears how much this computer's token could spend when that is used up, and 0 when it is not; it may be nil.
 	QuotaUsed func(limitUSD float64)
+	// Verify looks at the agent that sessions through EveryAPI need at least and returns why it is not ready; it may be nil.
+	Verify func(ctx context.Context) error
 	// Install runs the installer of a program unless it is there.
 	Install func(ctx context.Context, program, command string) error
 	// Has reports whether a program is on the PATH.
@@ -370,15 +372,29 @@ func (n *Node) Prepare(ctx context.Context, req protocol.NodePrepareRequest) (pr
 	slices.Sort(resp.HasFiles)
 	// Also where the user signed in to EveryAPI: that brings no agent, and without one the providers stay unavailable.
 	if req.EveryAPI && req.Agents {
+		came := false
 		for _, a := range agentInstalls {
+			had := n.o.Has(a.program)
 			installCtx, cancel := context.WithTimeout(ctx, installTimeout)
 			err := n.o.Install(installCtx, a.program, a.command)
 			cancel()
 			if err != nil {
 				resp.Missing = append(resp.Missing, couldNotInstall(a.program, err))
 			}
+			came = came || err == nil && !had
+		}
+		// Where the user signed in, no Install follows that would say so.
+		if came && resp.OwnEveryAPI && n.o.Changed != nil {
+			n.o.Changed()
 		}
 		resp.Missing = append(resp.Missing, n.installMore(moreAgents)...)
+	}
+	if req.Verify && key != "" && n.o.Verify != nil {
+		if err := n.o.Verify(ctx); err != nil {
+			resp.Missing = append(resp.Missing, noSessions+err.Error())
+		} else {
+			resp.Ready = true
+		}
 	}
 	if resp.OwnGitHub {
 		// The user signed in after Kaji did. Its own access reaches more, so nothing of Kaji's stays in its way.

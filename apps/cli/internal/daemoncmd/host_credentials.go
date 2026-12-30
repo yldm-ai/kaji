@@ -26,7 +26,7 @@ func newHostCredentialsCmd() *cobra.Command {
 		Short: "List the credentials that Kaji issued to connected hosts and cloud nodes",
 		Long: `List the credentials that Kaji issued to connected hosts and cloud nodes.
 
-After ` + "`kaji host credentials enable`" + `, run once on the computer that is signed in to EveryAPI and GitHub, every host that joins the fleet gets credentials of its own from there: an EveryAPI token with a limit, and a deploy key for each repository it works on. They are renewed while the host shows up and revoked when it is removed.
+Every host that joins the fleet gets the EveryAPI CLI, its agents and an EveryAPI token of its own by itself, as long as the control computer is signed in to EveryAPI. After ` + "`kaji host credentials enable`" + `, run once there, a host also gets a deploy key for each repository it works on. They are renewed while the host shows up and revoked when it is removed. ` + "`kaji host credentials disable`" + ` ends all of it.
 
 The list never shows a credential itself. With --all it also has those that ended.`,
 		Args: cobra.NoArgs,
@@ -102,7 +102,8 @@ This is the one approval for all hosts. Run it on the computer that is signed in
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return editConfigAndApply(func(mgr *config.Manager) error {
-				_, err := mgr.UnsetConfigValue("node_credentials.enabled")
+				// Without a value hosts get an EveryAPI token.
+				_, err := mgr.SetConfigValue("node_credentials.enabled", false)
 				return err
 			})
 		},
@@ -141,9 +142,12 @@ func repoLine(s protocol.NodeCredentials) string {
 }
 
 func printNodeCredentials(list protocol.NodeCredentialList) {
-	if list.Enabled {
+	switch {
+	case list.Automatic:
+		fmt.Println("Every connected host gets an EveryAPI token of its own. For access to repositories run `kaji host credentials enable`.")
+	case list.Enabled:
 		fmt.Println("Every connected host gets credentials of its own.")
-	} else {
+	default:
 		fmt.Println("Connected hosts get no credentials; turn it on with `kaji host credentials enable`. Cloud nodes always get theirs.")
 	}
 	day := func(t time.Time) string { return t.Local().Format("2006-01-02 15:04") }
@@ -185,6 +189,9 @@ func printNodeCredentials(list protocol.NodeCredentialList) {
 		cmdutil.PrintTable([]string{"HOST", "KIND", "NAME", "SCOPE", "LIMIT", "ISSUED", "EXPIRES", "STATE"}, rows)
 	}
 	for _, n := range list.Nodes {
+		if n.Ready {
+			fmt.Printf("\n%s is ready for sessions through EveryAPI\n", cmp.Or(n.Name, n.Node))
+		}
 		if len(n.Own) > 0 {
 			fmt.Printf("\n%s keeps the sign-in of its user: %s\n", cmp.Or(n.Name, n.Node), strings.Join(n.Own, ", "))
 		}

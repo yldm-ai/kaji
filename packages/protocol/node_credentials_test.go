@@ -4,8 +4,13 @@ import "testing"
 
 func TestNodeCredentialsConfig(t *testing.T) {
 	s, err := NodeCredentialsConfig{Repos: []string{"Acme/App", "acme/app"}}.Resolve()
-	if err != nil || s.Enabled || s.QuotaUSD != UnlimitedEveryAPIQuotaUSD || !s.DeployKeys || !s.InstallAgents || len(s.Repos) != 1 {
+	if err != nil || !s.Enabled || !s.Automatic || s.QuotaUSD != UnlimitedEveryAPIQuotaUSD || !s.DeployKeys || !s.InstallAgents || len(s.Repos) != 1 {
 		t.Fatalf("defaults = %+v %v", s, err)
+	}
+	for _, chosen := range []bool{true, false} {
+		if s, err := (NodeCredentialsConfig{Enabled: &chosen}).Resolve(); err != nil || s.Enabled != chosen || s.Automatic {
+			t.Errorf("enabled: %v = %+v, %v", chosen, s, err)
+		}
 	}
 	negative := -2.0
 	tool := NodeToolCredential{Name: "npm", Issue: "a", Revoke: "b", File: ".npmrc"}

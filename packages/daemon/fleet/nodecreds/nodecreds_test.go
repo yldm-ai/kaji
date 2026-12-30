@@ -632,6 +632,9 @@ func TestEveryAgentComesToAHost(t *testing.T) {
 	var asked []string
 	gate, changed := make(chan struct{}), make(chan struct{}, 8)
 	w.node.o.Changed = func() { changed <- struct{}{} }
+	w.node.o.Has = func(program string) bool {
+		return slices.ContainsFunc(agentInstalls, func(a agentInstall) bool { return a.program == program })
+	}
 	w.node.o.Install = func(ctx context.Context, program, _ string) error {
 		if !slices.ContainsFunc(agentInstalls, func(a agentInstall) bool { return a.program == program }) {
 			select {
@@ -754,5 +757,104 @@ func TestTheIssuerGetsPi(t *testing.T) {
 				t.Errorf("installed %v, want %v", asked, c.want)
 			}
 		})
+	}
+}
+
+// A computer that joins a fleet where nobody chose anything gets what EveryAPI needs, says that it works, and gets nothing that opens a repository.
+func TestAHostThatJoinsGetsEveryAPIByItself(t *testing.T) {
+	w := newWorld(t)
+	w.settings, _ = protocol.NodeCredentialsConfig{Repos: []string{"acme/app"}, Tools: []protocol.NodeToolCredential{{Name: "npm", Issue: "issue", Revoke: "revoke", File: ".npmrc"}}}.Resolve()
+	var asked []string
+	w.node.o.Install = func(_ context.Context, program, _ string) error {
+		asked = append(asked, program)
+		return nil
+	}
+	w.node.o.Verify = func(context.Context) error {
+		if w.key() == "" {
+			return errors.New("no key")
+		}
+		return nil
+	}
+	account := errors.New("not signed in")
+	w.m.o.Account = func(context.Context) error { return account }
+	w.round()
+	list, err := w.m.List()
+	if err != nil || len(asked)+len(w.tokens) != 0 || !list.Automatic || len(list.Nodes) != 1 || list.Nodes[0].Ready || !strings.Contains(strings.Join(list.Nodes[0].Missing, ""), "not signed in") {
+		t.Fatalf("without an account: installed %v, tokens %v, list %+v, %v", asked, w.tokens, list, err)
+	}
+
+	account = nil
+	w.round()
+	w.node.wg.Wait()
+	list, _ = w.m.List()
+	if len(w.tokens) != 1 || w.key() == "" || len(w.keys) != 0 || !list.Nodes[0].Ready || len(list.Nodes[0].Missing) != 0 {
+		t.Fatalf("tokens %v, keys %v, list %+v", w.tokens, w.keys, list)
+	}
+	if !slices.Contains(asked, "everyapi") || !slices.Contains(asked, "claude") || !slices.Contains(asked, "codex") {
+		t.Errorf("installed %v", asked)
+	}
+
+	// An account that does not answer for a while takes nothing away.
+	account = errors.New("no network")
+	w.round()
+	if len(w.tokens) != 1 || w.key() == "" {
+		t.Fatalf("the token is gone while the account is silent: %v", w.tokens)
+	}
+	account = nil
+
+	// The node says when its agent does not work with the token.
+	w.node.o.Verify = func(context.Context) error { return errors.New("the gateway refused the key") }
+	w.round()
+	if list, _ = w.m.List(); list.Nodes[0].Ready || !strings.Contains(strings.Join(list.Nodes[0].Missing, ""), "refused the key") {
+		t.Errorf("node = %+v", list.Nodes[0])
+	}
+
+	// The next token works, and nothing is left of the complaint about the one before.
+	refused := w.key()
+	w.node.o.Verify = func(context.Context) error {
+		if w.key() == refused {
+			return errors.New("the gateway refused the key")
+		}
+		return nil
+	}
+	w.age(31 * 24 * time.Hour)
+	w.round()
+	if list, _ = w.m.List(); !list.Nodes[0].Ready || len(list.Nodes[0].Missing) != 0 {
+		t.Errorf("with another token the node = %+v", list.Nodes[0])
+	}
+
+	w.hosts = nil
+	w.round()
+	if len(w.tokens) != 0 {
+		t.Errorf("the token of a removed host works on: %v", w.tokens)
+	}
+}
+
+// Before there was a default, turning it off left no value behind.
+func TestWhoTurnedItOffKeepsItOff(t *testing.T) {
+	w := newWorld(t)
+	w.round()
+	w.settings.Enabled = false
+	w.round()
+	w.settings, _ = protocol.NodeCredentialsConfig{}.Resolve()
+	w.round()
+	if list, _ := w.m.List(); list.Enabled || list.Automatic || len(w.tokens) != 0 {
+		t.Errorf("turned on again: %v %+v", w.tokens, list)
+	}
+}
+
+func TestAnAgentThatCameToAUsersOwnSignInIsNoticed(t *testing.T) {
+	w := newWorld(t)
+	changed := 0
+	w.node.o.Changed = func() { changed++ }
+	w.node.more.closed = true // only the first programs
+	if err := os.MkdirAll(filepath.Dir(w.node.o.EveryAPIFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(w.node.o.EveryAPIFile, []byte(`{"access_token":"theirs"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.node.Prepare(t.Context(), protocol.NodePrepareRequest{Issuer: "kaji-main", EveryAPI: true, Agents: true}); err != nil || changed != 1 {
+		t.Errorf("looked again %d times, %v", changed, err)
 	}
 }
