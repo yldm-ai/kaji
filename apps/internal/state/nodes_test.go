@@ -2,7 +2,10 @@ package state
 
 import (
 	"testing"
+	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -77,5 +80,72 @@ func TestNodeReadingFollow(t *testing.T) {
 	}
 	if r = good.follow(r); r.err != "" || r.failures != 0 {
 		t.Fatal("an answer does not clear the failure")
+	}
+}
+
+// Refreshing while the active or background client is reconnecting must not call into a nil client and flip linked or regaining hosts to NodeFailed ("not connected").
+func TestNodesRefreshDoesNotFailLinkedOrRegainingHostsWithoutClient(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{SkipFirstRun: true})
+		return core.View{}
+	}, nsgotest.Idiom(core.IdiomPhone))
+
+	app.Post(func() {
+		s.Hosts.Set([]HostEntry{
+			{ID: "entry", Name: "Entry", URL: "ws://192.168.1.20:6767/ws"},
+			{ID: "laptop", Name: "Laptop", URL: "ws://192.168.1.21:6767/ws"},
+		})
+		s.ActiveHostID.Set("entry")
+		s.ServerInfo.Set(protocol.ServerInfoPayload{ServerID: "server-entry"})
+		s.ConnStatus.Set("connected")
+		s.HubHosts.Set([]protocol.ConnectedHost{
+			{ID: "build", Name: "Build", ServerID: "server-build", Status: "online"},
+		})
+		s.RemoteSessions.Set(map[string]RemoteHost{
+			"laptop": {ID: "laptop", Name: "Laptop", ServerID: "server-laptop", Status: RemoteStale, Lost: s.Scope.Now()},
+		})
+		okReading := nodeReading{status: &protocol.DaemonStatus{}, cpu: []float64{25}}
+		s.Nodes.readings.Set(map[string]nodeReading{
+			"entry":  okReading,
+			"laptop": okReading,
+			"build":  okReading,
+		})
+	})
+	app.Settle()
+
+	// Simulate minimize -> disconnect -> reopen silent resume: active client is nil while ShownStatus stays connected.
+	app.SetEnvironment(core.Environment{Lifecycle: core.LifecycleBackground})
+	app.Settle()
+	app.Post(func() { s.ConnStatus.Set("connecting") })
+	app.Settle()
+	app.SetEnvironment(core.Environment{})
+	app.Settle()
+
+	for range nodeFailures + 1 {
+		app.Post(s.Nodes.Refresh)
+		app.Settle()
+		time.Sleep(20 * time.Millisecond)
+		app.Settle()
+	}
+
+	var nodes []Node
+	s.Scope.Untrack(func() { nodes = s.Nodes.List() })
+	byID := map[string]Node{}
+	for _, n := range nodes {
+		byID[n.ID] = n
+	}
+	for _, id := range []string{"entry", "build", "laptop"} {
+		n, ok := byID[id]
+		if !ok {
+			t.Fatalf("missing node %q in %+v", id, nodes)
+		}
+		if n.Phase != NodeActive || n.Error != "" {
+			t.Errorf("%s flipped to phase=%s err=%q during reconnect, want active with no error", id, n.Phase, n.Error)
+		}
+		if len(n.CPU) != 1 || n.CPU[0] != 25 {
+			t.Errorf("%s lost cached readings during reconnect: cpu=%v", id, n.CPU)
+		}
 	}
 }

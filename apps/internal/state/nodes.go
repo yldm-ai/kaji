@@ -315,8 +315,8 @@ func (n *NodesState) Refresh() {
 	for i := range nodes {
 		node := nodes[i]
 		call := n.caller(node)
-		// A linked daemon within regainGrace cannot be asked and keeps its last answer.
-		reached[node.ID] = call != nil || node.Hub && node.Reachable
+		// A daemon within regainGrace or silentGrace cannot be asked and keeps its last answer.
+		reached[node.ID] = call != nil || node.Reachable
 		if call != nil && !n.inFlight[node.ID] {
 			n.inFlight[node.ID] = true
 			go n.read(node.ID, call)
@@ -390,18 +390,20 @@ func (n *NodesState) caller(node Node) nodeCall {
 		}
 		return func(ctx context.Context, msgType string, req, out any) error { return cl.Call(ctx, msgType, req, out) }
 	}
+	h := RemoteHost{ID: node.ID, Hub: node.Hub, Through: node.Through}
 	reachable := false
 	if node.Hub {
-		for _, h := range core.Untracked(s.Scope, s.linkedHosts) {
-			reachable = reachable || h.ID == node.ID && h.Status == "online"
+		for _, lh := range core.Untracked(s.Scope, s.linkedHosts) {
+			reachable = reachable || lh.ID == node.ID && lh.Status == "online"
 		}
+		reachable = reachable && s.linkClient(h) != nil && (h.Through != "" || s.ConnStatus.GetUntracked() == "connected")
 	} else {
 		s.Scope.Untrack(func() { reachable = n.remoteReachable(node.ID) })
+		reachable = reachable && s.backgroundClient(node.ID) != nil
 	}
 	if !reachable {
 		return nil
 	}
-	h := RemoteHost{ID: node.ID, Hub: node.Hub, Through: node.Through}
 	return func(ctx context.Context, msgType string, req, out any) error {
 		return s.callRemoteHost(ctx, h, msgType, req, out)
 	}
