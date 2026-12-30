@@ -163,6 +163,7 @@ func TestLocalCommandsHeedKajiHost(t *testing.T) {
 		{"rollout", "watch"},
 		{"rollout", "now"},
 		{"rollout", "status"},
+		{"rollout", "promote", "0.2.4.112"},
 		{"rollout", "apply"},
 	} {
 		if out, err := runCLI(t, args...); err == nil || !strings.Contains(err.Error(), "--home instead of --host or $KAJI_HOST") {

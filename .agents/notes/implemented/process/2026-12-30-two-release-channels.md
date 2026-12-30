@@ -1,0 +1,46 @@
+# Agent Note: Two release channels, canary and release
+
+Status: implemented
+
+## Problem
+
+A version of Kaji reached people in several ways with different gates. The release workflow made its result the latest release at once, without any test of the running daemon. `kaji rollout` gave a build to the hosts in use first and uploaded it afterwards, so a broken build was found on a computer that somebody worked on, and health was the only question asked: a daemon that starts but cannot start an agent passed.
+
+## Decision
+
+There are exactly two channels, `canary` and `release`. A version is a canary first, and only an acceptance on a new cloud host makes it the release. The code is `packages/daemon/release/rollout/canary.go` (checks), `publish.go` (the gate) and `apps/cli/internal/daemoncmd/rollout_canary.go` (the fleet).
+
+- **A channel is a mark on GitHub, not another build**: a canary is the prerelease `vX.Y.Z.BUILD`. The promotion removes the prerelease mark and makes it the latest. What was tried is byte for byte what is released, and no updater, installer or website had to change, since all read the latest release.
+- **Order**: build, upload as a canary, accept, promote, roll the fleet. Nothing passes the gate by: a rollout that goes on after a restart gets there before its nodes do, and a runner without a way to try canaries refuses them.
+- **Six checks, all required**: a new cloud host, the install from the canary channel, the hosts online (the new one and as many as before), the agents (one at least, and all that worked before), a real session that repeats a random word, and the event of its end at the control computer. A check that did not run did not pass.
+- **A failure is a verdict, an upload error is not**: a failed check ends the rollout with `rollout.failed` and the version stays a canary. An upload or a promotion that fails is tried again.
+- **The control computer makes the host with its own version**, and the canary is installed over it. That is also the update that every daemon goes through.
+- **Money**: the host is approved with `WithinBudget` only. Without an enabled pool that covers it the check fails; the acceptance never agrees to a price.
+- **The host is always destroyed**, also when the acceptance is cut off. It ends itself after 60 idle minutes, and the next acceptance removes what is left, by the name `canary-X-Y-Z-BUILD`. The rollout leaves such hosts out of the fleet.
+- **The release workflow only makes canaries**. `kaji rollout promote VERSION` runs the same acceptance for them. It has no option that skips a check.
+
+Development builds (`ssh`, `r2`, forks) are not versions of Kaji and are in no channel. Kaji Studio and the other focused clients, and the phone app, keep their own release workflows.
+
+## Alternatives considered
+
+- **A channel setting in each daemon**: people could follow canaries. It needs a second update feed and a way back from it, and nobody asked for canary users: the cloud host is the canary.
+- **Build again for the release**: the version could lose a canary suffix. Then the released files are not those that were tried.
+- **Create the cloud host with the canary at once**: it saves one install. The control computer would have to hand out a build that it does not run, which needs a change of the protocol, and the update from an older daemon would not be tried.
+- **Try the canary on a host in use**: it costs nothing. It is the risk that this decision removes, and such a host hides what a new one lacks.
+- **Roll the fleet while the acceptance runs**: hosts would have the build sooner, and a failure would find it on all of them.
+- **Keep publishing in the background**: merges would not wait for an upload. The upload is now what the acceptance installs, so it comes first.
+- **Demote a release when a host of the fleet fails afterwards**: daemons may have installed it by then, and one host can fail for reasons of its own. The rollout stops and reports; `gh release edit vN --prerelease` demotes by hand.
+
+## Consequences
+
+- No host in use gets a version that did not start an agent elsewhere.
+- Each version takes the upload and the acceptance longer, and merges wait meanwhile and share the next build. Each acceptance pays for a cloud host for that time.
+- A control computer without a cloud account or an enabled pool releases nothing.
+- The target `github` still makes unsigned releases when there is no key ([2026-12-26-github-rollouts-are-releases](../feature/2026-12-26-github-rollouts-are-releases.md)). The acceptance does not object: it shows that the version works, not that other daemons trust it. `kaji rollout promote` does refuse an unsigned canary.
+- A host of the fleet that goes offline during the acceptance, even a laptop that is closed, fails it. `kaji rollout now` tries the version again.
+- Canaries that failed stay on GitHub as prereleases, and their numbers are used up.
+- Builds that an older watch left waiting for their upload in `publish.json` are not published any more.
+
+## Verification
+
+`canary_test.go` runs the acceptance against a fleet in memory, with a failure in each check, and the gate: no node gets a build that was not accepted, a restart goes on with the canary, and an upload is tried again. `TestRelease` covers what counts as a published canary. `TestIndependentReleaseChannels` holds the workflow to prereleases. None of them creates a cloud host or shows that GitHub answers the same; only a rollout from the control computer does.

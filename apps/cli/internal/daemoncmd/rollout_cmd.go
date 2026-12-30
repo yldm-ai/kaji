@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
@@ -45,7 +46,7 @@ func NewRolloutCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rollout",
 		Short: "Build every merge here and roll it in on this computer and all SSH hosts",
-		Long:  "Follow a branch of the Kaji repository without CI. As merges land (or after an optional --quiet-period), the kaji CLI is built on this computer for the platforms that this computer and the hosts have, or those of rollout.platforms or --platforms. With rollout.target in config.yaml, or --target, it is then uploaded to a Cloudflare R2 bucket, from which the hosts download it; otherwise they receive it over SSH. The targets github and release make it the next release of Kaji, such as v0.2.0.171, when the tests of the backend and the CLI pass: the hosts receive it over SSH, and once a host runs it and none failed, it is uploaded as the latest release in the background, together with the platforms no host has, which holds back neither the hosts nor the next build. Every other daemon updates itself to a signed one. release needs the key for that in NSGO_UPDATES_KEY; github also publishes without it. A repository set as rollout.github.repo gets development builds as prereleases instead, from which the hosts download them. The build goes to this computer's daemon and then to the hosts added over SSH, where the daemon checks it, replaces itself by it, and goes back when it does not work. Until it stayed healthy on one computer, only one at a time gets it, and a failure stops the rollout; then the others get it at the same time. It needs git, Go and access to the repository. The desktop apps are not built.",
+		Long:  "Follow a branch of the Kaji repository without CI. As merges land (or after an optional --quiet-period), the kaji CLI is built on this computer for the platforms that this computer and the hosts have, or those of rollout.platforms or --platforms. With rollout.target in config.yaml, or --target, it is then uploaded to a Cloudflare R2 bucket, from which the hosts download it; otherwise they receive it over SSH. The targets github and release make it the next release of Kaji, such as v0.2.0.171, when the tests of the backend and the CLI pass: it is published as a canary first, which no daemon updates itself to, and installed from there on a new cloud host of the control computer. When the hosts stay online and the agents, a real session and its event work there, it becomes the latest release and goes to the hosts; when anything fails, the rollout stops and says so. The cloud host is destroyed either way. Every other daemon updates itself to a signed release. release needs the key for that in NSGO_UPDATES_KEY; github also publishes without it. A repository set as rollout.github.repo gets development builds as prereleases instead, from which the hosts download them. The build goes to this computer's daemon and then to the hosts added over SSH, where the daemon checks it, replaces itself by it, and goes back when it does not work. Until it stayed healthy on one computer, only one at a time gets it, and a failure stops the rollout; then the others get it at the same time. It needs git, Go and access to the repository. The desktop apps are not built.",
 	}
 	cmd.PersistentFlags().StringVar(&f.dir, "dir", "", "Where the source, the builds and the state are kept (default: rollouts in the Kaji home)")
 	build := func(c *cobra.Command) *cobra.Command {
@@ -184,7 +185,7 @@ func NewRolloutCmd() *cobra.Command {
 		})
 	}}
 
-	cmd.AddCommand(watch, now, status, newRolloutPhoneCmd(&f.dir), apply, cloudNodes)
+	cmd.AddCommand(watch, now, status, newRolloutPromoteCmd(&f), newRolloutPhoneCmd(&f.dir), apply, cloudNodes)
 	return cmd
 }
 
@@ -252,26 +253,7 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	}
 	slots := devrelease.NewBuildSlotPool(devrelease.BuildSlotDir(mgr.HomeDir()), maxBuilds)
 	src := rollout.Source{URL: url, Branch: f.branch, Dir: dir, Log: log, MinFree: f.minFree * 1e9, MacKey: filepath.Join(mgr.HomeDir(), devrelease.MacKeyFile), BuildSlots: slots}
-	cloud := &rollout.CloudNodes{Dir: dir, Log: log}
-	// The hosts are read again each time, so that new ones take part.
-	listHosts := func(ctx context.Context) (hosts []protocol.ConnectedHost, self string, err error) {
-		control := ""
-		err = cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-			self = cl.ServerInfo().ServerID
-			if hosts, err = cl.ListHubHosts(ctx); err != nil {
-				return err
-			}
-			// Without an answer the hosts are the ones this daemon has.
-			if st, err := cl.PlacementStatus(ctx); err == nil && st.Control != nil {
-				control = st.Control.ServerID
-			}
-			return nil
-		})
-		if err != nil {
-			return nil, "", err
-		}
-		return cloud.Merge(ctx, hosts, self, control), self, nil
-	}
+	listHosts := rolloutHosts(dir, log)
 	src.Platforms = func(ctx context.Context) []string {
 		if len(cfg.Platforms) > 0 {
 			return cfg.Platforms
@@ -298,6 +280,7 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 		return err
 	}
 	hostname, _ := os.Hostname()
+	nodeOptions := rollout.NodeOptions{Home: cmdutil.FlagHome, Hostname: hostname, Soak: f.soak, ReplacePinned: f.replacePinned, Target: target}
 	return fn(ctx, &rollout.Runner{
 		Dir:        dir,
 		Head:       src.Head,
@@ -307,6 +290,7 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 		Room:       src.Room,
 		CanPrepare: src.CanPrepare,
 		Target:     target,
+		Accept:     acceptCanary(dir, canaryFleet{hosts: listHosts, opts: nodeOptions}),
 		Changes:    src.Changes,
 		Repository: src.Repository(),
 		Tell: func(eventType string, r protocol.HookRollout) {
@@ -320,7 +304,9 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 			if err != nil {
 				return nil, err
 			}
-			return rollout.Nodes(hosts, rollout.NodeOptions{Home: cmdutil.FlagHome, ServerID: self, Hostname: hostname, Soak: f.soak, ReplacePinned: f.replacePinned, Target: target}), nil
+			o := nodeOptions
+			o.ServerID = self
+			return rollout.Nodes(slices.DeleteFunc(slices.Clone(hosts), rollout.IsCanaryHost), o), nil
 		},
 		Log:  log,
 		Poll: f.poll, Quiet: f.quiet, Limit: f.limit, Retry: time.Minute, Check: 5 * time.Minute,
@@ -337,16 +323,19 @@ func printRollout(ro rollout.Rollout, pub *rollout.Publication) {
 	case pub == nil:
 	case pub.Released != nil:
 		fmt.Printf("Released: %s, %s\n", pub.Build.Version, pub.Released.Local().Format(time.DateTime))
-	case pub.Gone:
-		fmt.Printf("Upload:   %s is not released, because its files are gone\n", pub.Build.Version)
-	case pub.Error != "":
-		fmt.Printf("Upload:   %s failed and is tried again: %s\n", pub.Build.Version, pub.Error)
+	case pub.Canary != nil:
+		fmt.Printf("Canary:   %s, %s\n", pub.Build.Version, pub.Canary.Local().Format(time.DateTime))
 	default:
 		fmt.Printf("Upload:   %s is under way\n", pub.Build.Version)
 	}
 	if pub != nil {
-		for _, b := range pub.Waiting {
-			fmt.Printf("Upload:   %s waits for its turn\n", b.Version)
+		if pub.Error != "" {
+			fmt.Printf("Upload:   %s failed and is tried again: %s\n", pub.Build.Version, pub.Error)
+		}
+		if pub.Acceptance != nil {
+			for _, c := range pub.Acceptance.Checks {
+				fmt.Printf("          %s\n", c)
+			}
 		}
 	}
 	if ro.Error != "" {

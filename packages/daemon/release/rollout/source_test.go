@@ -907,8 +907,8 @@ func TestOriginOfACheckout(t *testing.T) {
 
 func TestPruneKeepsTheNewestBuilds(t *testing.T) {
 	s := Source{Dir: t.TempDir()}
-	// The upload of d is under way and c waits for it. That of e is done.
-	pub := Publication{Build: Build{Commit: "d"}, Waiting: []Build{{Commit: "c"}}}
+	// d is a canary, and its files are needed until it is a release.
+	pub := Publication{Build: Build{Commit: "d"}}
 	if err := devrelease.WriteJSON(publicationPath(s.Dir), pub); err != nil {
 		t.Fatal(err)
 	}
@@ -927,7 +927,7 @@ func TestPruneKeepsTheNewestBuilds(t *testing.T) {
 	for _, e := range entries {
 		left = append(left, e.Name())
 	}
-	if strings.Join(left, " ") != "a b c d f" {
+	if strings.Join(left, " ") != "a b d f" {
 		t.Fatalf("left %v", left)
 	}
 }

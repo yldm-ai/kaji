@@ -79,6 +79,17 @@ func Nodes(hosts []protocol.ConnectedHost, o NodeOptions) []Node {
 	return nodes
 }
 
+// channelLinks has the downloads of a Promoter and hides that it is one, so that a host without the build has to get it from there.
+type channelLinks struct{ Target }
+
+// CanaryNode returns h as the node that installs a canary. Unlike the other nodes it never receives the build over SSH when there is a download, because a canary shows that the published files work.
+func CanaryNode(h protocol.ConnectedHost, o NodeOptions) Node {
+	if o.Target != nil {
+		o.Target = channelLinks{o.Target}
+	}
+	return Nodes([]protocol.ConnectedHost{h}, o)[1]
+}
+
 type localNode struct{ opts NodeOptions }
 
 func (localNode) ID() string   { return "local" }

@@ -76,8 +76,8 @@ func (f *fixture) runner(t *testing.T, dir string) *Runner {
 			return Build{Commit: commit, Version: "v-" + commit}, nil
 		},
 		Nodes: func(context.Context) ([]Node, error) { return f.nodes, nil },
-		Log:   t.Logf,
-		Poll:  10 * time.Second, Quiet: 2 * time.Minute, Limit: 10 * time.Minute, Retry: time.Minute, Check: 5 * time.Minute,
+		Log:   t.Logf, Accept: accepted,
+		Poll: 10 * time.Second, Quiet: 2 * time.Minute, Limit: 10 * time.Minute, Retry: time.Minute, Check: 5 * time.Minute,
 	}
 }
 
@@ -92,6 +92,16 @@ func (f *fixture) watch(t *testing.T, dir string, fn func()) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
+}
+
+// accepted passes every canary.
+func accepted(_ context.Context, b Build, note func(Acceptance)) Acceptance {
+	a := Acceptance{Version: b.Version}
+	for _, name := range AcceptanceChecks {
+		a.Checks = append(a.Checks, Check{Name: name, Passed: true})
+	}
+	note(a)
+	return a
 }
 
 func state(t *testing.T, dir string) State {

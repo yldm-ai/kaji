@@ -13,6 +13,8 @@ On a shared build host such as a 10-core Mac Studio, unthrottled rollouts and co
 - A single load-induced test failure (for example `TestCLIRunOnTheLeastLoadedHost` timing out under load 340+ on Studio) marked the rollout `PhaseFailed` and abandoned it until the next merge or manual `kaji rollout now`.
 - Slow SSH hosts such as `pve9` (56 KB/s for a 191 MB build) hit `paced` after 1 minute, deleted their `.receiving.$$` temp file on exit, restarted from byte 0 on every retry, and never used the already-published GitHub release URL once background publication finished.
 
+Since the same day a build is published before the nodes get it and no longer in the background ([two release channels](../process/2026-12-30-two-release-channels.md)), so what this note says about background publication holds only for the disk and the processors that it takes.
+
 This extends [a rollout stays within its memory](2026-12-27-a-rollout-stays-within-its-memory.md), [a rollout waits for free disk space](2026-12-28-a-rollout-waits-for-free-disk-space.md), [a prepared build goes out first](2026-12-29-a-prepared-build-goes-out-first.md), [workspaces are watched with FSEvents on macOS](../architecture/2026-12-30-workspaces-are-watched-with-fsevents-on-macos.md), and [garbage collection](../feature/2026-12-26-garbage-collection.md).
 
 ## Decision

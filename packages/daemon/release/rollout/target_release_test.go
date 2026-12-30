@@ -13,15 +13,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
-	"testing/synctest"
-	"time"
 
 	"github.com/google/go-github/v94/github"
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
 	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease"
-	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -261,10 +257,13 @@ func TestAReplacedUploadIsRemoved(t *testing.T) {
 	dir := t.TempDir()
 	var log strings.Builder
 	publish := func() {
-		p := &publisher{dir: dir, target: target, promoter: target, cur: &Publication{Build: b}, published: func(context.Context, Publication) {}, log: func(format string, args ...any) { fmt.Fprintf(&log, format+"\n", args...) }}
-		p.publish(t.Context())
-		if pub := publication(t, dir); pub.Released == nil || pub.Error != "" || s.latest != "v0.2.0.171" {
-			t.Fatalf("publication %+v, latest %s, log %s", pub, s.latest, &log)
+		if err := errors.Join(os.RemoveAll(publicationPath(dir)), os.MkdirAll(dir, 0o700)); err != nil {
+			t.Fatal(err)
+		}
+		r := &Runner{Dir: dir, Target: target, Accept: accepted, Log: func(format string, args ...any) { fmt.Fprintf(&log, format+"\n", args...) }, state: State{Rollout: &Rollout{Commit: b.Commit, Version: b.Version}}}
+		ok, err := r.release(t.Context(), b)
+		if pub := publication(t, dir); !ok || err != nil || pub.Released == nil || pub.Error != "" || s.latest != "v0.2.0.171" {
+			t.Fatalf("%v, publication %+v, latest %s, log %s", err, pub, s.latest, &log)
 		}
 	}
 	// A draft that cannot be removed does not hold back the release or the removal of the others.
@@ -352,52 +351,6 @@ func TestSignedIndexIsAccepted(t *testing.T) {
 	}
 }
 
-func TestOnlyABuildThatWorksIsReleased(t *testing.T) {
-	works := func(o Outcome) Result { return Result{Outcome: o, Version: "v-c1"} }
-	for name, c := range map[string]struct {
-		nodes    [][]Result
-		failures int
-		want     int
-		released bool
-	}{
-		"rolled out":                {[][]Result{{works(Rolled), works(Current)}}, 0, 1, true},
-		"one host is off":           {[][]Result{{works(Rolled), works(Current)}, {{Outcome: Waiting}}, {{Outcome: Skipped}}}, 0, 1, true},
-		"GitHub is out of reach":    {[][]Result{{works(Rolled), works(Current)}}, 2, 3, true},
-		"a later host fails":        {[][]Result{{works(Rolled), works(Current)}, {{Outcome: Failed, Detail: "crashed"}}}, 0, 0, false},
-		"nobody took it":            {[][]Result{{{Outcome: Skipped}}, {{Outcome: Waiting}}}, 0, 0, false},
-		"the hosts run a newer one": {[][]Result{{{Outcome: Current, Version: "v-c2"}}}, 0, 0, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				f := &fixture{head: "c0"}
-				for i, results := range c.nodes {
-					f.nodes = append(f.nodes, &fakeNode{id: fmt.Sprint(i), results: results})
-				}
-				dir, target := t.TempDir(), &promoter{failures: c.failures}
-				r := f.runner(t, dir)
-				r.Target = target
-				ctx, cancel := context.WithCancel(t.Context())
-				done := make(chan error, 1)
-				go func() { done <- r.Watch(ctx) }()
-				pause(time.Second)
-				f.head = "c1"
-				pause(time.Hour)
-				cancel()
-				if err := <-done; err != nil {
-					t.Fatal(err)
-				}
-				if pub := publication(t, dir); target.calls != c.want || (pub != nil && pub.Released != nil) != c.released {
-					t.Fatalf("%d promotions, want %d; publication %+v", target.calls, c.want, pub)
-				}
-				// Nothing is uploaded that did not work on the nodes.
-				if target.uploads != c.want {
-					t.Fatalf("%d uploads, want %d", target.uploads, c.want)
-				}
-			})
-		})
-	}
-}
-
 func publication(t *testing.T, dir string) *Publication {
 	t.Helper()
 	pub, err := LoadPublication(dir)
@@ -405,151 +358,6 @@ func publication(t *testing.T, dir string) *Publication {
 		t.Fatal(err)
 	}
 	return pub
-}
-
-// slowTarget is a target whose uploads take until gate is closed, or fail while it is offline.
-type slowTarget struct {
-	fakeTarget
-	gate     chan struct{}
-	started  []string
-	promoted []string
-}
-
-func (s *slowTarget) Upload(ctx context.Context, b Build) error {
-	s.started = append(s.started, b.Commit)
-	select {
-	case <-s.gate:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-func (s *slowTarget) Complete(_ context.Context, b Build) (Build, error) { return b, nil }
-
-func (s *slowTarget) Promote(_ context.Context, b Build) error {
-	s.promoted = append(s.promoted, b.Commit)
-	return nil
-}
-
-// TestASlowUploadHoldsNothingBack covers that the nodes get every merge while an upload hangs, that every build that the nodes ran is published in turn, and that a restart loses none of them.
-func TestASlowUploadHoldsNothingBack(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		dir := t.TempDir()
-		f := &fixture{head: "c0"}
-		node := &recorder{}
-		f.nodes = []Node{node}
-		target := &slowTarget{gate: make(chan struct{})}
-		watch := func(fn func()) {
-			ctx, cancel := context.WithCancel(t.Context())
-			r := f.runner(t, dir)
-			r.Target = target
-			done := make(chan error, 1)
-			go func() { done <- r.Watch(ctx) }()
-			fn()
-			cancel()
-			if err := <-done; err != nil {
-				t.Fatal(err)
-			}
-		}
-		watch(func() {
-			pause(time.Second)
-			for _, commit := range []string{"c1", "c2", "c3"} {
-				f.head = commit
-				pause(3 * time.Minute)
-				if ro := state(t, dir).Rollout; ro.Commit != commit || ro.Phase != PhaseDone || node.has != "v-"+commit {
-					t.Fatalf("%s waits for an upload: %+v, the node has %s", commit, ro, node.has)
-				}
-			}
-			if pub := publication(t, dir); fmt.Sprint(target.started) != "[c1]" || pub.Build.Commit != "c1" || pub.Released != nil || len(pub.Waiting) != 2 {
-				t.Fatalf("uploads %v, publication %+v", target.started, pub)
-			}
-		})
-		// The restart offers c3 again, which waits already.
-		watch(func() {
-			pause(10 * time.Second)
-			close(target.gate)
-			pause(10 * time.Second)
-		})
-		if pub := publication(t, dir); fmt.Sprint(target.promoted) != "[c1 c2 c3]" || pub.Build.Commit != "c3" || pub.Released == nil || pub.Error != "" || pub.Since != "c2" || len(pub.Waiting) != 0 {
-			t.Fatalf("published %v, publication %+v", target.promoted, pub)
-		}
-	})
-}
-
-// pickyTarget cannot take some commits.
-type pickyTarget struct {
-	fakeTarget
-	sync.Mutex
-	refuses  map[string]bool
-	promoted []string
-}
-
-func (p *pickyTarget) Upload(_ context.Context, b Build) error {
-	p.Lock()
-	defer p.Unlock()
-	if p.refuses[b.Commit] {
-		return errors.New("refused")
-	}
-	return nil
-}
-
-func (p *pickyTarget) Complete(_ context.Context, b Build) (Build, error) { return b, nil }
-
-func (p *pickyTarget) Promote(_ context.Context, b Build) error {
-	p.Lock()
-	defer p.Unlock()
-	p.promoted = append(p.promoted, b.Commit)
-	return nil
-}
-
-// allow lets it take commit from now on.
-func (p *pickyTarget) allow(commit string) {
-	p.Lock()
-	defer p.Unlock()
-	delete(p.refuses, commit)
-}
-
-func (p *pickyTarget) released() string {
-	p.Lock()
-	defer p.Unlock()
-	return fmt.Sprint(p.promoted)
-}
-
-// TestAFailedUploadHoldsNoOtherBack covers a build whose upload fails for a while, and one whose files are gone.
-func TestAFailedUploadHoldsNoOtherBack(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		dir, target := t.TempDir(), &pickyTarget{refuses: map[string]bool{"c1": true, "c2": true}}
-		r := (&fixture{}).runner(t, dir)
-		r.Target = target
-		p, err := r.newPublisher()
-		if err != nil {
-			t.Fatal(err)
-		}
-		lost := map[string]devrelease.PlatformBinary{"linux/amd64": {Path: filepath.Join(dir, "gone")}}
-		for _, b := range []Build{{Commit: "c1", Version: "1"}, {Commit: "c2", Version: "2", Binaries: lost}, {Commit: "c3", Version: "3"}, {Commit: "c3", Version: "3"}} {
-			p.offer(b)
-		}
-		if pub := publication(t, dir); len(pub.unreleased()) != 3 {
-			t.Fatalf("not everything is on the disk: %+v", pub)
-		}
-		ctx, cancel := context.WithCancel(t.Context())
-		var running sync.WaitGroup
-		running.Go(func() { p.run(ctx) })
-		time.Sleep(10 * r.Retry)
-		synctest.Wait()
-		if pub := publication(t, dir); target.released() != "[c3]" || len(pub.unreleased()) != 1 || pub.unreleased()[0].Commit != "c1" {
-			t.Fatalf("published %v, publication %+v", target.released(), pub)
-		}
-		target.allow("c1")
-		time.Sleep(2 * r.Retry)
-		synctest.Wait()
-		if pub := publication(t, dir); target.released() != "[c3 c1]" || pub.Released == nil || len(pub.unreleased()) != 0 {
-			t.Fatalf("published %v, publication %+v", target.released(), pub)
-		}
-		cancel()
-		running.Wait()
-	})
 }
 
 // recorder is a node that takes every build.
@@ -564,20 +372,6 @@ func (n *recorder) Roll(_ context.Context, b Build, _, _ bool) Result {
 	from := n.has
 	n.has = b.Version
 	return Result{Outcome: Rolled, From: from, Version: n.has}
-}
-
-func TestNowPublishesBeforeItEnds(t *testing.T) {
-	for _, failures := range []int{0, 1} {
-		dir, target := t.TempDir(), &promoter{failures: failures}
-		f := &fixture{head: "c1", nodes: []Node{&recorder{}}}
-		r := f.runner(t, dir)
-		r.Target = target
-		ro, err := r.Now(t.Context())
-		pub := publication(t, dir)
-		if err != nil || ro.Phase != PhaseDone || target.calls != 1 || (pub.Released != nil) != (failures == 0) || (pub.Error != "") != (failures == 1) {
-			t.Fatalf("%d failures: %v, rollout %+v, publication %+v", failures, err, ro, pub)
-		}
-	}
 }
 
 func TestAnOfferedNumberIsUsedUp(t *testing.T) {
@@ -618,9 +412,13 @@ func TestHostsReceiveAReleaseFromThisComputer(t *testing.T) {
 	nodes := Nodes([]protocol.ConnectedHost{{ID: "ok", URL: "ssh://box"}}, NodeOptions{Target: rel})
 	sn := nodes[1].(sshNode)
 	if sn.opts.Target != nil {
-		t.Errorf("Release target should stay nil on sshNode.opts.Target so unpromoted builds use SSH")
+		t.Errorf("a host of the rollout has no way but the download")
 	}
 	if sn.published == nil {
 		t.Errorf("Release target should wire PublishedLinker on sshNode.published")
+	}
+	// The host of a canary proves the published files, so nothing else will do.
+	if sn := CanaryNode(protocol.ConnectedHost{ID: "ok", URL: "ssh://box"}, NodeOptions{Target: rel}).(sshNode); sn.opts.Target == nil || sn.published != nil {
+		t.Errorf("a canary may reach its host without the download: %+v", sn)
 	}
 }

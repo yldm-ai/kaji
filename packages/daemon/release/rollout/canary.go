@@ -1,0 +1,366 @@
+//go:build !js && !ios && !android
+
+package rollout
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// The release channels. There are no others: a version is out as a canary until it was accepted on a new cloud host, and as a release from then on. At GitHub a canary is a prerelease, which no updater, installer or website takes, and the promotion changes that mark and no file.
+const (
+	ChannelCanary  = "canary"
+	ChannelRelease = "release"
+)
+
+// The checks of an Acceptance, in their order.
+const (
+	CheckHost      = "cloud host"
+	CheckInstall   = "install"
+	CheckOnline    = "hosts online"
+	CheckProviders = "providers"
+	CheckSession   = "session"
+	CheckHook      = "hook"
+)
+
+// AcceptanceChecks are the checks that all have to pass before a canary becomes a release.
+var AcceptanceChecks = []string{CheckHost, CheckInstall, CheckOnline, CheckProviders, CheckSession, CheckHook}
+
+// Check is the result of one check, with what was seen.
+type Check struct {
+	Name   string    `json:"name"`
+	Passed bool      `json:"passed"`
+	Detail string    `json:"detail,omitempty"`
+	At     time.Time `json:"at"`
+}
+
+// Acceptance is how a canary did on a cloud host that was created for it.
+type Acceptance struct {
+	Version string `json:"version"`
+	// Node is the ID of the cloud node, and Host its name.
+	Node      string    `json:"node,omitempty"`
+	Host      string    `json:"host,omitempty"`
+	StartedAt time.Time `json:"startedAt"`
+	Checks    []Check   `json:"checks,omitempty"`
+}
+
+// Accepts reports whether every check passed for version. One that is missing did not.
+func (a *Acceptance) Accepts(version string) bool {
+	return a != nil && a.Version == version && !slices.ContainsFunc(AcceptanceChecks, func(name string) bool {
+		return !slices.ContainsFunc(a.Checks, func(c Check) bool { return c.Name == name && c.Passed })
+	})
+}
+
+// Failure names the check that failed and why.
+func (a *Acceptance) Failure() string {
+	if a != nil {
+		for _, c := range a.Checks {
+			if !c.Passed {
+				return c.Name + ": " + c.Detail
+			}
+		}
+	}
+	return "not every check ran"
+}
+
+// CanaryFleet is what the acceptance of a canary needs of the fleet. Hosts are named by their ID at the control computer.
+type CanaryFleet interface {
+	Status(ctx context.Context) (protocol.ControlStatus, error)
+	Cloud(ctx context.Context) (protocol.CloudStatus, error)
+	// Create creates a cloud node within the budget of the cloud pool, and fails when that does not cover it.
+	Create(ctx context.Context, name string) (protocol.CloudNode, error)
+	// Destroy destroys a cloud node with everything on it.
+	Destroy(ctx context.Context, id string) error
+	// Install lets the host download b from the canary channel and replace its daemon by it.
+	Install(ctx context.Context, host string, b Build) Result
+	Providers(ctx context.Context, host string) ([]protocol.ProviderSnapshotEntry, error)
+	// Ask runs one turn in a new session on the host and returns the session's ID and its answer.
+	Ask(ctx context.Context, host, provider, prompt string) (session, answer string, err error)
+	Events(ctx context.Context, req protocol.ControlEventsRequest) (protocol.ControlEventsResponse, error)
+}
+
+const (
+	canaryPoll = 5 * time.Second
+	// createTimeout covers a machine that boots, gets its tools and joins the fleet.
+	createTimeout  = 30 * time.Minute
+	installTimeout = 15 * time.Minute
+	settleTimeout  = 5 * time.Minute
+	askTimeout     = 10 * time.Minute
+	hookTimeout    = 2 * time.Minute
+	destroyTimeout = 2 * time.Minute
+)
+
+// canaryNode matches the names that acceptances give their nodes.
+var canaryNode = regexp.MustCompile(`^canary-\d+-\d+-\d+-\d+$`)
+
+func canaryNodeName(version string) string { return "canary-" + strings.ReplaceAll(version, ".", "-") }
+
+// IsCanaryHost reports whether h is the cloud node of an acceptance, which gets no build from a rollout.
+func IsCanaryHost(h protocol.ConnectedHost) bool {
+	return strings.HasPrefix(h.ID, cloudPrefix) && canaryNode.MatchString(h.Name)
+}
+
+// Accept tries the canary b on a cloud node that it creates and destroys. It stops at the first check that fails, and note gets the result after each.
+func Accept(ctx context.Context, f CanaryFleet, b Build, note func(Acceptance)) Acceptance {
+	t := &trialRun{f: f, b: b, a: Acceptance{Version: b.Version, StartedAt: time.Now().UTC()}}
+	defer t.destroy(ctx, note)
+	for i, check := range []func(context.Context) (string, error){t.create, t.install, t.online, t.providers, t.session, t.hook} {
+		detail, err := check(ctx)
+		if err != nil {
+			detail = err.Error()
+		}
+		t.a.Checks = append(t.a.Checks, Check{Name: AcceptanceChecks[i], Passed: err == nil, Detail: detail, At: time.Now().UTC()})
+		note(t.a)
+		if err != nil {
+			break
+		}
+	}
+	return t.a
+}
+
+type trialRun struct {
+	f CanaryFleet
+	b Build
+	a Acceptance
+	// before are the hosts that were online before the node was created, by ID.
+	before map[string]string
+	host   string
+	// ready are the agents that worked on the node before it got the canary, and after are those that do since.
+	ready, after []string
+	cursor       protocol.ControlEventsRequest
+	sessionID    string
+}
+
+// until calls look every few seconds until it is done, fails for good or limit is over. What it says last is why it took too long.
+func until(ctx context.Context, limit time.Duration, look func(context.Context) (done bool, waiting string, err error)) error {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	last := "no answer"
+	for {
+		done, waiting, err := look(ctx)
+		if done || err != nil {
+			return err
+		}
+		// A look that the end of the time cut off says less than the one before.
+		if ctx.Err() == nil {
+			last = cmp.Or(waiting, last)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("not after %s: %s", limit, last)
+		case <-time.After(canaryPoll):
+		}
+	}
+}
+
+func (t *trialRun) create(ctx context.Context) (string, error) {
+	st, err := t.f.Status(ctx)
+	if err != nil {
+		return "", fmt.Errorf("the control computer does not say which hosts are online: %w", err)
+	}
+	t.before = map[string]string{}
+	for _, h := range st.Hosts {
+		// The node of an acceptance that was cut off goes away below.
+		if h.Online && !IsCanaryHost(protocol.ConnectedHost{ID: h.HostID, Name: h.Name}) {
+			t.before[h.HostID] = h.Name
+		}
+	}
+	cloud, err := t.f.Cloud(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, n := range cloud.Nodes {
+		if canaryNode.MatchString(n.Spec.Name) && n.Phase != protocol.CloudNodeDestroying {
+			if err := t.f.Destroy(ctx, n.ID); err != nil {
+				return "", fmt.Errorf("%s of an earlier acceptance could not be destroyed: %w", n.Spec.Name, err)
+			}
+		}
+	}
+	n, err := t.f.Create(ctx, canaryNodeName(t.b.Version))
+	if err != nil {
+		return "", err
+	}
+	t.a.Node, t.a.Host = n.ID, n.Spec.Name
+	err = until(ctx, createTimeout, func(ctx context.Context) (bool, string, error) {
+		st, err := t.f.Cloud(ctx)
+		if err != nil {
+			return false, err.Error(), nil
+		}
+		i := slices.IndexFunc(st.Nodes, func(o protocol.CloudNode) bool { return o.ID == n.ID })
+		if i < 0 {
+			return false, "", errors.New("the node is gone")
+		}
+		n = st.Nodes[i]
+		switch n.Phase {
+		case protocol.CloudNodeReady:
+			return true, "", nil
+		case protocol.CloudNodeFailed, protocol.CloudNodeDestroying, protocol.CloudNodePaused:
+			return false, "", fmt.Errorf("the node is %s: %s", n.Phase, cmp.Or(n.Error, n.Detail, "no reason given"))
+		}
+		return false, string(n.Phase) + ": " + n.Detail, nil
+	})
+	if err != nil {
+		return "", err
+	}
+	t.host = n.HostID
+	if t.ready, err = t.readyProviders(ctx, nil); err != nil {
+		return "", fmt.Errorf("before the canary: %w", err)
+	}
+	return fmt.Sprintf("%s, a new %s in %s", n.ID, n.Spec.InstanceType, cmp.Or(n.Spec.Zone, n.Spec.Region, n.Spec.Provider)), nil
+}
+
+func (t *trialRun) install(ctx context.Context) (string, error) {
+	var res Result
+	err := until(ctx, installTimeout, func(ctx context.Context) (bool, string, error) {
+		res = t.f.Install(ctx, t.host, t.b)
+		switch {
+		case res.Outcome == Waiting:
+			return false, res.Detail, nil
+		case (res.Outcome == Rolled || res.Outcome == Current) && res.Version == t.b.Version:
+			return true, "", nil
+		}
+		return false, "", errors.New(Describe(res))
+	})
+	return Describe(res), err
+}
+
+// online checks that the control computer sees the node with the canary, and every host that it saw before.
+func (t *trialRun) online(ctx context.Context) (string, error) {
+	count, total := 0, 0
+	err := until(ctx, settleTimeout, func(ctx context.Context) (bool, string, error) {
+		st, err := t.f.Status(ctx)
+		if err != nil {
+			return false, err.Error(), nil
+		}
+		count, total = 0, len(st.Hosts)
+		online := map[string]string{}
+		for _, h := range st.Hosts {
+			if h.Online {
+				online[h.HostID] = h.Version
+				count++
+			}
+		}
+		var missing []string
+		if online[t.host] != t.b.Version {
+			missing = append(missing, fmt.Sprintf("%s (runs %s)", t.a.Host, cmp.Or(online[t.host], "nothing that answers")))
+		}
+		for id, name := range t.before {
+			if _, ok := online[id]; !ok {
+				missing = append(missing, name)
+			}
+		}
+		slices.Sort(missing)
+		return len(missing) == 0, fmt.Sprintf("%d of %d hosts are online, %d were before the canary; missing %s", count, total, len(t.before), strings.Join(missing, ", ")), nil
+	})
+	return fmt.Sprintf("%d of %d hosts are online, %d were before the canary", count, total, len(t.before)), err
+}
+
+// readyProviders returns the agents that can work on the node, once each of want can and none is still being looked at.
+func (t *trialRun) readyProviders(ctx context.Context, want []string) (ready []string, err error) {
+	err = until(ctx, settleTimeout, func(ctx context.Context) (bool, string, error) {
+		list, err := t.f.Providers(ctx, t.host)
+		if err != nil {
+			return false, err.Error(), nil
+		}
+		ready = nil
+		state := map[string]string{}
+		loading := false
+		for _, p := range list {
+			state[p.Provider] = strings.TrimSpace(string(p.Status) + " " + p.Error)
+			loading = loading || p.Enabled && p.Status == protocol.ProviderStatusLoading
+			// The demo agent works without any account and so proves nothing.
+			if p.Enabled && p.Status == protocol.ProviderStatusReady && p.Provider != "demo" {
+				ready = append(ready, p.Provider)
+			}
+		}
+		var missing []string
+		for _, p := range want {
+			if !slices.Contains(ready, p) {
+				missing = append(missing, p+" ("+cmp.Or(state[p], "unknown")+")")
+			}
+		}
+		switch {
+		case len(missing) > 0:
+			return false, "these worked before and do not now: " + strings.Join(missing, ", "), nil
+		case len(ready) == 0:
+			return false, "no agent works on the node", nil
+		}
+		return !loading, "the agents are still being looked at", nil
+	})
+	return ready, err
+}
+
+func (t *trialRun) providers(ctx context.Context) (string, error) {
+	var err error
+	t.after, err = t.readyProviders(ctx, t.ready)
+	return fmt.Sprintf("%d ready: %s", len(t.after), strings.Join(t.after, ", ")), err
+}
+
+// session lets a real agent answer once. The word is a new one each time, so that no earlier answer passes for it.
+func (t *trialRun) session(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, askTimeout)
+	defer cancel()
+	// The position before the session, from which hook reads.
+	pos, err := t.f.Events(ctx, protocol.ControlEventsRequest{})
+	if err != nil {
+		return "", fmt.Errorf("the control computer gives no events: %w", err)
+	}
+	t.cursor = protocol.ControlEventsRequest{Stream: pos.Stream, After: pos.After, Since: pos.At}
+	provider, word := t.after[0], "kaji-"+strings.ToLower(rand.Text()[:10])
+	id, answer, err := t.f.Ask(ctx, t.host, provider, "Reply with this word and nothing else: "+word)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", provider, err)
+	}
+	if !strings.Contains(answer, word) {
+		return "", fmt.Errorf("%s answered %q in %s, not %s", provider, firstLine(answer), id, word)
+	}
+	t.sessionID = id
+	return fmt.Sprintf("%s answered in %s", provider, id), nil
+}
+
+// hook waits for the event of the control computer that says that the session ended.
+func (t *trialRun) hook(ctx context.Context) (detail string, err error) {
+	err = until(ctx, hookTimeout, func(ctx context.Context) (bool, string, error) {
+		res, err := t.f.Events(ctx, t.cursor)
+		if err != nil {
+			return false, err.Error(), nil
+		}
+		t.cursor = protocol.ControlEventsRequest{Stream: res.Stream, After: res.After, Since: res.At}
+		for _, e := range res.Events {
+			var ev protocol.HookEvent
+			if jsonv2.Unmarshal(e.Event, &ev, rolloutJSONUnmarshalOpts) != nil || ev.Session == nil || ev.Session.ID != t.sessionID {
+				continue
+			}
+			if ev.Type == protocol.HookSessionIdle || ev.Type == protocol.HookSessionFinished {
+				detail = fmt.Sprintf("%s of %s reached the control computer %s after it happened", ev.Type, t.sessionID, max(0, e.At.Sub(ev.Time)).Round(time.Millisecond))
+				return true, "", nil
+			}
+		}
+		return false, "the control computer told of no end of " + t.sessionID, nil
+	})
+	return detail, err
+}
+
+// destroy ends the node, also when ctx is over. One that stays destroys itself once it was idle, and the next acceptance removes it.
+func (t *trialRun) destroy(ctx context.Context, note func(Acceptance)) {
+	if t.a.Node == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), destroyTimeout)
+	defer cancel()
+	if err := t.f.Destroy(ctx, t.a.Node); err != nil && len(t.a.Checks) > 0 {
+		last := &t.a.Checks[len(t.a.Checks)-1]
+		last.Detail += "; " + t.a.Node + " could not be destroyed: " + err.Error()
+		note(t.a)
+	}
+}
