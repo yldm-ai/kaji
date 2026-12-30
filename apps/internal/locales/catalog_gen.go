@@ -4777,6 +4777,8 @@ const (
 	textBotsEmptyTitle
 	textBotsEmptyBody
 	textBotsTabHome
+	textBotsTabMessages
+	textBotsTabActivity
 	textBotsTabItems
 	textBotsTabMemory
 	textBotsTabAccessShort
@@ -4885,6 +4887,7 @@ const (
 	textBotsAccessPrincipalPlaceholder
 	textBotsAccessNamePlaceholder
 	textBotsHomeSessionTitle
+	textBotsActivityEmpty
 	textBotsNewChat
 	textBotsSpawnWorker
 	textBotsWorkerStart
@@ -9433,6 +9436,8 @@ var keyOfText = [numTexts]string{
 	"botsEmptyTitle",
 	"botsEmptyBody",
 	"botsTabHome",
+	"botsTabMessages",
+	"botsTabActivity",
 	"botsTabItems",
 	"botsTabMemory",
 	"botsTabAccessShort",
@@ -9541,6 +9546,7 @@ var keyOfText = [numTexts]string{
 	"botsAccessPrincipalPlaceholder",
 	"botsAccessNamePlaceholder",
 	"botsHomeSessionTitle",
+	"botsActivityEmpty",
 	"botsNewChat",
 	"botsSpawnWorker",
 	"botsWorkerStart",
@@ -14086,7 +14092,9 @@ New bot
 New bot group
 Persistent AI teammates
 Create a bot with its own soul, memory, work items, Look Around suggestions, and connectors.
-Home
+Messages
+Messages
+Activity
 Items
 Memory & Soul
 Access
@@ -14195,6 +14203,7 @@ Another program already receives the messages of this bot.
 U12345 or @username
 Display name
 Live bot session
+No activity yet.
 New chat
 Delegate worker
 Start
@@ -18740,7 +18749,9 @@ Issue とプルリクエスト
 新規ボットグループ
 常駐 AI チームメイト
 独自の Soul・Memory・作業アイテム・Look Around 提案・コネクターを持つボットを作成できます。
-ホーム
+メッセージ
+メッセージ
+アクティビティ
 アイテム
 メモリと Soul
 アクセス
@@ -18849,6 +18860,7 @@ Discord Developer Portal の Bot トークン
 U12345 または @ユーザー名
 表示名
 ボット実行セッション
+アクティビティはまだありません。
 新しいチャット
 ワーカーを起動
 開始
@@ -23394,7 +23406,9 @@ Issue 和 Pull Request
 新建机器人群组
 持久化 AI 队友
 创建拥有独立 Soul、Memory、工作项、只读巡检建议和外部连接器的机器人。
-主页
+消息
+消息
+活动
 工作项
 记忆与人设
 访问
@@ -23503,6 +23517,7 @@ Discord Developer Portal 中的机器人令牌
 U12345 或 @用户名
 显示名称
 机器人实时对话
+暂无活动。
 新对话
 派发隔离 Worker
 开始
@@ -80305,12 +80320,32 @@ func BotsEmptyBody(cx *core.Scope) string { return textFor(cx, textBotsEmptyBody
 // BotsEmptyBody is the package's BotsEmptyBody in the language of msgs.
 func (msgs Messages) BotsEmptyBody() string { return msgs.text(textBotsEmptyBody) }
 
-// BotsTabHome says "Home"
+// BotsTabHome says "Messages"
 // in the language the app shows under cx.
+//
+// The bot conversation tab.
 func BotsTabHome(cx *core.Scope) string { return textFor(cx, textBotsTabHome) }
 
 // BotsTabHome is the package's BotsTabHome in the language of msgs.
 func (msgs Messages) BotsTabHome() string { return msgs.text(textBotsTabHome) }
+
+// BotsTabMessages says "Messages"
+// in the language the app shows under cx.
+//
+// The bot conversation tab.
+func BotsTabMessages(cx *core.Scope) string { return textFor(cx, textBotsTabMessages) }
+
+// BotsTabMessages is the package's BotsTabMessages in the language of msgs.
+func (msgs Messages) BotsTabMessages() string { return msgs.text(textBotsTabMessages) }
+
+// BotsTabActivity says "Activity"
+// in the language the app shows under cx.
+//
+// The bot activity tab.
+func BotsTabActivity(cx *core.Scope) string { return textFor(cx, textBotsTabActivity) }
+
+// BotsTabActivity is the package's BotsTabActivity in the language of msgs.
+func (msgs Messages) BotsTabActivity() string { return msgs.text(textBotsTabActivity) }
 
 // BotsTabItems says "Items"
 // in the language the app shows under cx.
@@ -81787,6 +81822,13 @@ func BotsHomeSessionTitle(cx *core.Scope) string { return textFor(cx, textBotsHo
 
 // BotsHomeSessionTitle is the package's BotsHomeSessionTitle in the language of msgs.
 func (msgs Messages) BotsHomeSessionTitle() string { return msgs.text(textBotsHomeSessionTitle) }
+
+// BotsActivityEmpty says "No activity yet."
+// in the language the app shows under cx.
+func BotsActivityEmpty(cx *core.Scope) string { return textFor(cx, textBotsActivityEmpty) }
+
+// BotsActivityEmpty is the package's BotsActivityEmpty in the language of msgs.
+func (msgs Messages) BotsActivityEmpty() string { return msgs.text(textBotsActivityEmpty) }
 
 // BotsNewChat says "New chat"
 // in the language the app shows under cx.

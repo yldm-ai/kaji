@@ -721,7 +721,7 @@ func (w *WorkCompose) send(cx *core.Scope) {
 		app.Home.SetDraft("")
 		w.sent(cx)
 		w.Close()
-		app.Bots.ActiveTab.Set(state.BotTabHome)
+		app.Bots.ActiveTab.Set(state.BotTabMessages)
 		app.Bots.SelectBot(to.BotID)
 		app.Bots.ChatWithOptions(to.BotID, text, true)
 	case to.Key == WorkAll:

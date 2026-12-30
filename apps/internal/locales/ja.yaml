@@ -6947,7 +6947,11 @@ botsEmptyTitle:
 botsEmptyBody:
   message: 独自の Soul・Memory・作業アイテム・Look Around 提案・コネクターを持つボットを作成できます。
 botsTabHome:
-  message: ホーム
+  message: メッセージ
+botsTabMessages:
+  message: メッセージ
+botsTabActivity:
+  message: アクティビティ
 botsTabItems:
   message: アイテム
 botsTabMemory:
@@ -7192,6 +7196,8 @@ botsAccessNamePlaceholder:
   message: 表示名
 botsHomeSessionTitle:
   message: ボット実行セッション
+botsActivityEmpty:
+  message: アクティビティはまだありません。
 botsNewChat:
   message: 新しいチャット
 botsSpawnWorker:
