@@ -415,6 +415,7 @@ func TestKajiComposerSaysWhatReturnDoes(t *testing.T) { chat.ComposerSaysWhatRet
 
 func TestKajiBrandMark(t *testing.T)                   { settings.BrandMark(t) }
 func TestSidebarShowsEachProjectsOwnIcon(t *testing.T) { settings.SidebarShowsEachProjectsOwnIcon(t) }
+func TestTeamShowsEachProjectsOwnIcon(t *testing.T)    { settings.TeamShowsEachProjectsOwnIcon(t) }
 func TestKajiPictureService(t *testing.T)              { settings.PictureService(t) }
 func TestKajiProviderLogos(t *testing.T)               { settings.ProviderLogos(t) }
 func TestKajiProviderLogosDark(t *testing.T)           { settings.ProviderLogosDark(t) }

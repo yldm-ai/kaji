@@ -43,6 +43,51 @@ func ProjectMark(cx *core.Scope, app *state.AppState, prefix, projectID string, 
 	})
 }
 
+// ProjectTile is a project's own icon on a larger rounded tile, or the first letter of its name on its identity color while there is none.
+func ProjectTile(cx *core.Scope, app *state.AppState, prefix, projectID string, name func() string, size, radius core.Points) core.Node {
+	colors := ui.ColorsOf(cx)
+	box := core.Style{
+		Width:          core.Pt(size),
+		Height:         core.Pt(size),
+		CornerRadius:   radius,
+		Overflow:       core.Hidden,
+		AlignItems:     core.AlignCenter,
+		JustifyContent: core.JustifyCenter,
+		FlexShrink:     core.NoShrink,
+	}
+	fill := core.Style{Width: core.Pt(size), Height: core.Pt(size)}
+	fontSize := max(core.Points(12), size*16/38)
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		icon := app.ProjectIcon(projectID)
+		switch {
+		case icon.SVG != nil:
+			return core.View{
+				TestID:    prefix + "-project-icon-" + projectID,
+				Style:     box,
+				StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} },
+				Children:  []core.Node{core.SVGView{SVG: icon.SVG, Style: fill}},
+			}
+		case len(icon.PNG) > 0:
+			return core.View{
+				TestID:    prefix + "-project-icon-" + projectID,
+				Style:     box,
+				StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} },
+				Children:  []core.Node{core.Image{Source: core.ImageSource{Data: icon.PNG}, ResizeMode: core.Contain, Style: fill}},
+			}
+		}
+		return core.View{
+			TestID:    prefix + "-project-initial-" + projectID,
+			Style:     box,
+			StyleFunc: func() core.Style { return core.Style{Background: theme.IdentityFill(theme.DeriveIdentityName(projectID))} },
+			Children: []core.Node{core.Text{
+				ContentFunc: func() string { return projectInitial(name()) },
+				Style:       core.Style{FontSize: fontSize, FontWeight: core.FontWeightBold},
+				StyleFunc:   func() core.Style { return core.Style{Color: core.RGB(0xffffff)} },
+			}},
+		}
+	})
+}
+
 // projectInitial is the first letter of a project's name, in upper case.
 func projectInitial(name string) string {
 	r, _ := utf8.DecodeRuneInString(strings.TrimSpace(name))

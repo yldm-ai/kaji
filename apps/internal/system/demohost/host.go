@@ -414,6 +414,10 @@ func (h *Host) answer(kind string, data []byte) (any, error) {
 		return protocol.DirectoryChangesResponse{Mode: protocol.DirectoryModeSnapshot, Cursor: protocol.DirectoryCursor{Epoch: "demo", Seq: h.seq}, Projects: h.projects, Workspaces: h.workspaces, Sessions: sessions}, nil
 	case protocol.MsgProjectListReq:
 		return h.projects, nil
+	case protocol.MsgProjectIconReq:
+		var in protocol.ProjectIconRequest
+		read(&in)
+		return demoProjectIcon(in.ProjectID), nil
 	case protocol.MsgFetchWorkspacesReq:
 		return h.workspaces, nil
 	case protocol.MsgProvidersListReq:
@@ -565,12 +569,31 @@ func (s *session) page() protocol.FetchTimelineResponse {
 // info is what the host says of itself on every connection. It has no version, being a part of the app.
 func (h *Host) info() protocol.ServerInfoPayload {
 	return protocol.ServerInfoPayload{Status: "server_info", ServerID: ID, Hostname: h.w.host, ProtocolVersion: protocol.ProtocolVersion, MinProtocolVersion: protocol.MinProtocolVersion, OS: "darwin", Arch: "arm64", HomeDir: root, Generation: 1,
-		Features: protocol.ServerFeatures{OwnedSubscriptions: true, DirectorySync: true, SelectiveSessionTimeline: true, WholeTurnTimeline: true, Worktrees: true},
+		Features: protocol.ServerFeatures{OwnedSubscriptions: true, DirectorySync: true, SelectiveSessionTimeline: true, WholeTurnTimeline: true, Worktrees: true, ProjectIcons: true},
 		Access:   &protocol.SessionAccess{PrincipalID: "demo", Permissions: []protocol.DaemonPermission{protocol.PermDaemonRead, protocol.PermWorkspaceRead, protocol.PermWorkspaceWrite, protocol.PermWorkspaceManage}}}
 }
 
 // ID is the identity of the demo computer.
 const ID = "demo"
+
+func demoProjectIcon(id string) protocol.ProjectIconResponse {
+	switch id {
+	case "calendar":
+		return protocol.ProjectIconResponse{
+			Path:     "public/favicon.svg",
+			MimeType: protocol.ProjectIconSVG,
+			Data:     []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#2563eb"/><rect x="7" y="10" width="18" height="15" rx="3" fill="#ffffff"/><rect x="7" y="10" width="18" height="5" rx="2" fill="#93c5fd"/><rect x="11" y="7" width="2.5" height="5" rx="1.25" fill="#ffffff"/><rect x="18.5" y="7" width="2.5" height="5" rx="1.25" fill="#ffffff"/><circle cx="12.5" cy="19.5" r="1.6" fill="#2563eb"/><circle cx="19.5" cy="19.5" r="1.6" fill="#2563eb"/></svg>`),
+		}
+	case "shop":
+		return protocol.ProjectIconResponse{
+			Path:     "public/logo.svg",
+			MimeType: protocol.ProjectIconSVG,
+			Data:     []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#d97706"/><path d="M9 12h14l-1.4 12.5a2 2 0 0 1-2 1.8h-7.2a2 2 0 0 1-2-1.8L9 12Z" fill="#ffffff"/><path d="M12.5 12V10a3.5 3.5 0 0 1 7 0v2" fill="none" stroke="#fef3c7" stroke-width="2.2" stroke-linecap="round"/></svg>`),
+		}
+	default:
+		return protocol.ProjectIconResponse{}
+	}
+}
 
 type frame struct {
 	kind websocket.MessageType

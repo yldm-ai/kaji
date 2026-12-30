@@ -93,7 +93,10 @@ func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		switch env.Type {
 		case protocol.EnvelopeHello:
-			info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "fake-host"})
+			h.mu.Lock()
+			hasIcons := h.answers[protocol.MsgProjectIconReq] != nil
+			h.mu.Unlock()
+			info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "fake-host", Features: protocol.ServerFeatures{ProjectIcons: hasIcons}})
 			send(protocol.Envelope{Type: protocol.EnvelopeStatus, Payload: info})
 		case protocol.EnvelopePing:
 			send(protocol.Envelope{Type: protocol.EnvelopePong, Timestamp: env.Timestamp})

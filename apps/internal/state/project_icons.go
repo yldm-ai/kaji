@@ -32,6 +32,7 @@ func (s *AppState) ProjectIcon(id string) ProjectIcon {
 	if id == "" || s.projectIcons.version == nil || !s.ServerInfo.Get().Features.ProjectIcons {
 		return ProjectIcon{}
 	}
+	s.ConnStatus.Get()
 	s.projectIcons.version.Get()
 	cl := s.Client()
 	if cl == nil {
@@ -52,6 +53,27 @@ func (s *AppState) ProjectIcon(id string) ProjectIcon {
 		go s.loadProjectIcon(cl, id)
 	}
 	return icon
+}
+
+// resetMissingProjectIcons clears negative/failed lookups on refresh so newly added or newly registered projects pick up their icons without flickering already loaded ones.
+func (s *AppState) resetMissingProjectIcons() {
+	if s.projectIcons.version == nil {
+		return
+	}
+	s.mu.Lock()
+	c := &s.projectIcons
+	changed := false
+	for id := range c.asked {
+		if c.icons[id].None() {
+			delete(c.asked, id)
+			delete(c.icons, id)
+			changed = true
+		}
+	}
+	s.mu.Unlock()
+	if changed {
+		c.version.Set(c.version.GetUntracked() + 1)
+	}
 }
 
 func (s *AppState) loadProjectIcon(cl *client.Client, id string) {

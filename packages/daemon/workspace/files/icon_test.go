@@ -69,6 +69,27 @@ func TestFindIconRanksIconFiles(t *testing.T) {
 		{"the project's own .idea icon wins", map[string][]byte{".idea/icon.png": svg, "icon.svg": svg}, ".idea/icon.png"},
 		{"an ico favicon is found", map[string][]byte{"app/favicon.ico": svg}, "app/favicon.ico"},
 		{"an ico favicon comes after any other icon", map[string][]byte{"app/favicon.ico": svg, "public/logo.png": svg}, "public/logo.png"},
+		{"a repo avatar svg is found", map[string][]byte{"assets/avatar.svg": svg}, "assets/avatar.svg"},
+		{"a repo avatar png is found", map[string][]byte{"docs/repo-avatar.png": svg}, "docs/repo-avatar.png"},
+		{"a next.js apple-icon is found", map[string][]byte{"app/apple-icon.png": svg}, "app/apple-icon.png"},
+		{"a webp logo is found", map[string][]byte{"assets/logo.webp": svg}, "assets/logo.webp"},
+		{"a custom-named icon in index.html is found", map[string][]byte{
+			"index.html":       []byte(`<html><head><link rel="icon" href="/brand-mark.svg?v=2"></head></html>`),
+			"public/brand-mark.svg": svg,
+		}, "public/brand-mark.svg"},
+		{"a custom-named icon in web manifest prefers svg", map[string][]byte{
+			"public/site.webmanifest": []byte(`{"icons":[{"src":"/badge-192.png","sizes":"192x192"},{"src":"/badge.svg","sizes":"any"}]}`),
+			"public/badge-192.png":    svg,
+			"public/badge.svg":        svg,
+		}, "public/badge.svg"},
+		{"a custom-named icon in nsgo.yaml is found", map[string][]byte{
+			"nsgo.yaml":        []byte("icon:\n  png: assets/BrandTile.png\n"),
+			"assets/BrandTile.png": svg,
+		}, "assets/BrandTile.png"},
+		{"remote urls and parent paths in html or manifest are ignored", map[string][]byte{
+			"index.html":          []byte(`<link rel="icon" href="https://example.com/a.svg"><link rel="icon" href="../outside.png"><link rel="icon" href="data:image/svg+xml,<svg/>">`),
+			"public/manifest.json": []byte(`{"icons":[{"src":"https://example.com/b.png"},{"src":"../../secret.png"}]}`),
+		}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -163,6 +184,17 @@ func TestProjectIconReadsTheIconTheAppDraws(t *testing.T) {
 		writeIconTree(t, root, map[string][]byte{"icon.png": []byte("not a png")})
 		got, err := ProjectIcon(context.Background(), root, realpath.Plain)
 		if err != nil || got.MimeType != "" || len(got.Data) != 0 {
+			t.Fatalf("ProjectIcon = %+v, %v", got, err)
+		}
+	})
+	t.Run("a broken raster icon falls back to the next valid candidate", func(t *testing.T) {
+		root := t.TempDir()
+		writeIconTree(t, root, map[string][]byte{
+			"icon.png":       []byte("version https://git-lfs.github.com/spec/v1\n"),
+			"assets/logo.svg": []byte(svgIcon),
+		})
+		got, err := ProjectIcon(context.Background(), root, realpath.Plain)
+		if err != nil || got.MimeType != protocol.ProjectIconSVG || got.Path != "assets/logo.svg" || string(got.Data) != svgIcon {
 			t.Fatalf("ProjectIcon = %+v, %v", got, err)
 		}
 	})

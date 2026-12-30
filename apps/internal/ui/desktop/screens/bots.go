@@ -18,6 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
+	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -197,7 +198,7 @@ func projectTeamHub(cx *core.Scope, app *state.AppState) core.Node {
 							return motion.Button{TestID: "team-project-" + id, LabelFunc: func() string { return name() }, OnPress: func(core.PressEvent) { openTask(id) }, Style: core.Style{Width: core.Pt(294), MaxWidth: core.Pct(100), AlignItems: core.AlignStart, Padding: core.All(18), Gap: 14, CornerRadius: 20, BorderWidth: 1, Hover: &core.Style{Transform: core.Transform{Scale: 1.01}}}, StyleFunc: func() core.Style {
 								return core.Style{Background: core.RGBA(0xffffff, .07), BorderColor: colors.Line(), Color: colors.Text()}
 							}, Children: []core.Node{
-								core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Width: core.Pct(100)}, Children: []core.Node{motion.Crest(lucide.FolderGit2, 36, func() bool { return false }), core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{core.Text{ContentFunc: name, MaxLines: 1, Style: core.Style{FontSize: 17, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(colors.Text)}, core.Text{ContentFunc: func() string { return item().project.Path }, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(colors.Muted)}}}, theme.Icon(lucide.ChevronRight, 17, colors.Muted)}},
+								core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Width: core.Pct(100)}, Children: []core.Node{shellkit.ProjectTile(cx, app, "team", id, name, 38, 11), core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{core.Text{ContentFunc: name, MaxLines: 1, Style: core.Style{FontSize: 17, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(colors.Text)}, core.Text{ContentFunc: func() string { return item().project.Path }, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(colors.Muted)}}}, theme.Icon(lucide.ChevronRight, 17, colors.Muted)}},
 								core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 7}, Children: []core.Node{
 									metric(func() string { return locales.HomeSessionCount(cx, item().sessions) }),
 									metric(func() string { return locales.TeamOpenTasks(cx, item().tasks) }),

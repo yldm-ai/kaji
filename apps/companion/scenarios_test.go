@@ -155,7 +155,8 @@ func TestKajiTurnEnds(t *testing.T) { chat.TurnEnds(t) }
 
 func TestKajiComposerSlidesOpen(t *testing.T) { phone.ComposerSlidesOpen(t) }
 
-func TestKajiAgentPriceOnPhone(t *testing.T) { settings.KajiAgentPriceOnPhone(t) }
+func TestKajiAgentPriceOnPhone(t *testing.T)          { settings.KajiAgentPriceOnPhone(t) }
+func TestPhoneTeamShowsEachProjectsOwnIcon(t *testing.T) { settings.PhoneTeamShowsEachProjectsOwnIcon(t) }
 
 func TestKajiDisplaySleepPhone(t *testing.T) { navigation.DisplaySleepPhone(t) }
 func TestKajiMobileControlRoom(t *testing.T) { phone.MobileControlRoom(t) }

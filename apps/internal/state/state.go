@@ -2098,6 +2098,7 @@ func (s *AppState) refreshAll(done func()) {
 	plugSince := s.pluginPushes
 	providersSince, providerReads := s.providerPushes, s.providerReads
 	s.LoadSessionPRRefs()
+	s.resetMissingProjectIcons()
 	s.loadRunningScripts(cl)
 	s.loadWaitingTerminals(cl)
 	s.loadSubagents(cl)
