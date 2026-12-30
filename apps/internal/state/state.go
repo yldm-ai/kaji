@@ -709,6 +709,7 @@ type AppState struct {
 	micSamples     []int16
 	client         *client.Client
 	clientHostID   string
+	clientHost     HostEntry // the connection configuration used by client; guarded by mu
 	localDaemon    *localdaemon.Handle
 	reconnectSeq   uint64
 	retrySeq       uint64        // the dial whose next try waits for its time, while it equals reconnectSeq
@@ -1342,6 +1343,7 @@ func (s *AppState) shutdown() {
 	cl := s.client
 	ld := s.localDaemon
 	s.client = nil
+	s.clientHost = HostEntry{}
 	s.localDaemon = nil
 	s.mu.Unlock()
 
@@ -1446,8 +1448,40 @@ func (s *AppState) WaitClient(timeout time.Duration) *client.Client {
 	}
 }
 
+// connectionHostsMatch reports whether two entries describe the same connection. Local hosts may have an empty URL before their daemon is resolved, so that field is ignored when either side is empty.
+func connectionHostsMatch(current, requested HostEntry) bool {
+	if current.ID != requested.ID || current.IsLocal != requested.IsLocal || current.Via != requested.Via || current.ServerID != requested.ServerID || current.TunnelPassword != requested.TunnelPassword {
+		return false
+	}
+	if current.IsLocal && (current.URL == "" || requested.URL == "") {
+		return true
+	}
+	return hostKey(current) == hostKey(requested)
+}
+
+// canReuseHost reports whether a request can keep the live client instead of starting another dial.
+func (s *AppState) canReuseHost(host HostEntry) bool {
+	if s.ConnStatus.GetUntracked() != "connected" {
+		return false
+	}
+	s.mu.Lock()
+	cl, current, repairing := s.client, s.clientHost, s.repairing
+	s.mu.Unlock()
+	if cl == nil || !cl.Connected() || repairing != nil {
+		return false
+	}
+	if connectionHostsMatch(current, host) {
+		return true
+	}
+	// A session link can describe the same daemon through a different host entry. The live server identity is authoritative in that case.
+	return current.ID != host.ID && host.ServerID != "" && host.ServerID == s.ServerInfo.GetUntracked().ServerID
+}
+
 // ConnectHost connects to the given daemon host (over the embedded Tailscale node with Noise NK encryption when it was paired that way) and hydrates initial state, automatically reconnecting with jittered exponential backoff on drop.
 func (s *AppState) ConnectHost(host HostEntry) {
+	if s.canReuseHost(host) {
+		return
+	}
 	// After a safe start the first computer the user picks brings the network up.
 	s.resumeTailnet()
 	s.connectHostAttempt(host, 0)
@@ -1472,6 +1506,7 @@ func (s *AppState) dialHost(host HostEntry, attempt int, after uint64) {
 	}
 	old := s.client
 	s.client = nil
+	s.clientHost = HostEntry{}
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -1647,6 +1682,7 @@ func (s *AppState) dialHost(host HostEntry, attempt int, after uint64) {
 	}
 	s.client = cl
 	s.clientHostID = host.ID
+	s.clientHost = host
 	s.dialInBG = false
 	s.mu.Unlock()
 	s.Browser.registerBrowserHost(cl)
@@ -1975,6 +2011,7 @@ func (s *AppState) replaceHost(host HostEntry, old *client.Client, transport rel
 	swapped = true
 	s.client = cl
 	s.clientHostID = host.ID
+	s.clientHost = host
 	s.retrySeq = 0
 	s.dialInBG = false
 	s.mu.Unlock()
@@ -3948,6 +3985,7 @@ func (s *AppState) RemoveHost(id string) {
 	old := s.client
 	s.client = nil
 	s.clientHostID = ""
+	s.clientHost = HostEntry{}
 	s.mu.Unlock()
 	s.Scope.Batch(func() {
 		s.swapHostLists("")
