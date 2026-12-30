@@ -391,3 +391,57 @@ func PhoneReachesTinydroidOnLinux(t *testing.T) {
 		t.Fatalf("the Linux host was told %q", got)
 	}
 }
+
+// PhoneOpensSimulatorsFromSettings finds Tinydroid by name: Settings has a row for the simulators, which lists those of a server that has no screen of its own, and a press starts one and shows it.
+func PhoneOpensSimulatorsFromSettings(t *testing.T) {
+	sims := &fakeSimulatorHost{list: []protocol.RemoteSimulator{
+		{ID: "tinydroid:default", Name: "Tinydroid", System: "Android 11 (API 30)", State: protocol.RemoteSimulatorUnsupported, ReasonCode: protocol.RemoteSimulatorNoProgram},
+	}}
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: &noScreen{}, RemoteDesktopDevices: sims, RemoteSimulators: sims})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	cl := fixture.DialTestDaemon(t, d)
+	cfg, err := cl.GetDaemonConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.RemoteDesktop = false
+	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	env := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}
+	var app *state.AppState
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return fixture.RootOf(cx, app)
+	}, nsgotest.Size(390, 844), nsgotest.Idiom(env.Idiom), nsgotest.Environment(env), fixture.EnglishStorage(nil))
+	ui.WaitUntil(10*time.Second, app.RemoteDesktop.Supported)
+	fixture.PressMobileTab(ui, "tab-settings")
+	ui.WaitFor("id:more-surface", 5*time.Second)
+	ui.Press("id:more-simulators")
+
+	// Off on the host: the page says so and turns it on in place, which lists the simulators.
+	ui.WaitFor("id:remote-desktop-enable", 10*time.Second)
+	ui.Press("id:remote-desktop-enable")
+	row := "id:remote-simulator-row-tinydroid-default"
+	ui.WaitFor(row+"-install", 10*time.Second)
+
+	// Installed on the host, it is there to start.
+	sims.mu.Lock()
+	sims.list[0].State, sims.list[0].ReasonCode = protocol.RemoteSimulatorOff, ""
+	sims.mu.Unlock()
+	ui.Post(app.RemoteDesktop.Simulators.Load)
+	ui.WaitForGone(row+"-install", 10*time.Second)
+	ui.Settle()
+	shotBothThemes(t, ui, app, ui, "tinydroid-phone/page")
+	ui.Press(row)
+	ui.WaitFor("id:remote-desktop-frame", 15*time.Second)
+	if got := sims.told(); !slices.Equal(got, []string{"start tinydroid:default"}) {
+		t.Fatalf("the host was told %q", got)
+	}
+	if fixture.ReadState(ui, app.RemoteDesktop.SimulatorsPage.Get) {
+		t.Fatal("the list still covers the simulator")
+	}
+}

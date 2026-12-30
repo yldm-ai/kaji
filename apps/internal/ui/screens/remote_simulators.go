@@ -138,6 +138,16 @@ func remoteSimulatorsEmpty(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// remoteTinydroidMissing reports whether sim is a Tinydroid that runs once its program or system image is on the host.
+func remoteTinydroidMissing(sim protocol.RemoteSimulator) bool {
+	return sim.State == protocol.RemoteSimulatorUnsupported && (sim.ReasonCode == protocol.RemoteSimulatorNoProgram || sim.ReasonCode == protocol.RemoteSimulatorNoImage)
+}
+
+// remoteTinydroidInstall opens how to get Tinydroid. Installing it is up to the user.
+func remoteTinydroidInstall(cx *core.Scope, testID string) core.Node {
+	return motion.Action{TestID: testID, Icon: lucide.ExternalLink, TextFunc: func() string { return locales.RemoteSimulatorsInstallTinydroid(cx) }, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { cx.OpenURL(tinydroidGuide, nil) }}
+}
+
 func remoteSimulatorItem(cx *core.Scope, rd *state.RemoteDesktopState, sim func() protocol.RemoteSimulator, shutDown func(protocol.RemoteSimulator)) core.Node {
 	id := "remote-simulator-" + strings.ReplaceAll(sim().ID, ":", "-")
 	muted := ui.ColorsOf(cx).Muted
@@ -202,15 +212,12 @@ func remoteSimulatorItem(cx *core.Scope, rd *state.RemoteDesktopState, sim func(
 			},
 		},
 		core.Show{
-			When: func() bool {
-				code := sim().ReasonCode
-				return unsupported() && (code == protocol.RemoteSimulatorNoProgram || code == protocol.RemoteSimulatorNoImage)
-			},
+			When: func() bool { return remoteTinydroidMissing(sim()) },
 			Then: func(cx *core.Scope) core.Node {
 				return core.View{
 					Style: core.Style{Padding: core.Edges{Left: 12, Right: 12, Bottom: 8}, AlignItems: core.AlignStart},
 					Children: []core.Node{
-						motion.Action{TestID: id + "-install", Icon: lucide.ExternalLink, TextFunc: func() string { return locales.RemoteSimulatorsInstallTinydroid(cx) }, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { cx.OpenURL(tinydroidGuide, nil) }},
+						remoteTinydroidInstall(cx, id+"-install"),
 					},
 				}
 			},

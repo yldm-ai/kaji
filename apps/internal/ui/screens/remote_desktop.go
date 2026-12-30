@@ -179,7 +179,9 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 					}},
 					core.Show{When: rd.ClipOffer.Get, Then: func(cx *core.Scope) core.Node { return remoteClipOffer(cx, app) }},
 					core.Show{
-						When: func() bool { return touch && !rd.Full.Get() && !rd.Computers.Choosing.Get() },
+						When: func() bool {
+							return touch && !rd.Full.Get() && !rd.Computers.Choosing.Get() && !rd.SimulatorsPage.Get()
+						},
 						Then: func(cx *core.Scope) core.Node { return remoteDock(cx, rd, keyboard) },
 					},
 					core.Show{When: rd.Full.Get, Then: func(cx *core.Scope) core.Node {
@@ -482,6 +484,9 @@ func remotePhaseText(cx *core.Scope, rd *state.RemoteDesktopState) string {
 		}
 		return live
 	case state.RemoteDesktopEnded:
+		if rd.SimulatorsPage.Get() && rd.Connected() {
+			return locales.RemoteDesktopSimulators(cx)
+		}
 		return locales.RemoteDesktopEnded(cx)
 	}
 	return ""
@@ -576,7 +581,9 @@ func remoteNotice(cx *core.Scope, app *state.AppState) core.Node {
 								Children: []core.Node{theme.Icon(lucide.MonitorOff, 24, dim)},
 							},
 							centered(theme.Textf(func() string { return remoteNoticeTitle(cx, rd) }, 16, ui.Semibold, light)),
-							centered(theme.Textf(rd.EndReason.Get, 13, ui.Regular, dim)),
+							core.Show{When: func() bool { return remoteOffersSimulators(rd) }, Then: func(cx *core.Scope) core.Node {
+								return remoteSimulatorList(cx, rd)
+							}, Else: func(*core.Scope) core.Node { return centered(theme.Textf(rd.EndReason.Get, 13, ui.Regular, dim)) }},
 							core.View{
 								Style: core.Style{Direction: core.Row, Gap: 8, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Margin: core.Edges{Top: 8}},
 								Children: []core.Node{
@@ -587,7 +594,7 @@ func remoteNotice(cx *core.Scope, app *state.AppState) core.Node {
 										},
 									},
 									core.Show{
-										When: func() bool { return remoteNeedsGrant(st(rd)) },
+										When: func() bool { return !rd.SimulatorsPage.Get() && remoteNeedsGrant(st(rd)) },
 										Then: func(cx *core.Scope) core.Node {
 											return motion.Action{TestID: "remote-desktop-grant", TextFunc: func() string { return locales.RemoteDesktopRequestGrant(cx) }, Size: ui.SizeSmall, OnPress: func() { rd.RequestGrant("") }}
 										},
@@ -620,6 +627,12 @@ func remoteNoticeTitle(cx *core.Scope, rd *state.RemoteDesktopState) string {
 		return locales.RemoteDesktopNeedsUpdate(cx)
 	case s != nil && !s.Enabled:
 		return locales.RemoteDesktopOff(cx)
+	case rd.SimulatorsPage.Get() && !rd.Simulators.Supported():
+		return locales.RemoteDesktopNeedsUpdate(cx)
+	case rd.SimulatorsPage.Get() && rd.Simulators.None():
+		return locales.RemoteSimulatorsNone(cx)
+	case rd.SimulatorsPage.Get() || remoteOffersSimulators(rd):
+		return locales.RemoteDesktopSimulators(cx)
 	case s != nil && !s.Supported:
 		return locales.RemoteDesktopUnsupported(cx)
 	case remoteNeedsGrant(s):
