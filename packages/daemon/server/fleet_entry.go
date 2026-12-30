@@ -255,6 +255,35 @@ func (d *Daemon) limitedSession(ctx context.Context, h protocol.ConnectedHost, p
 	}
 }
 
+// peer returns a connection with the owner's rights to the host that ref means. A host that only the control computer reaches, such as a cloud node, is reached through that one.
+func (d *Daemon) peer(ctx context.Context, ref string) (*client.Client, error) {
+	if h, ok := d.conn.links.Resolve(ref); ok {
+		cli, _, err := d.conn.links.Dial(ctx, h.ID)
+		return cli, err
+	}
+	h, err := d.entryHost(ref)
+	if err != nil {
+		return nil, err
+	}
+	cli, err := d.limitedSession(ctx, h, sessionPermissions(allPermsMask))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", hub.ErrHostNotConnected, err)
+	}
+	return cli, nil
+}
+
+// callPeer sends one request to the host that ref means, on the way that peer takes.
+func (d *Daemon) callPeer(ctx context.Context, ref, msgType string, req, out any) error {
+	if _, ok := d.conn.links.Resolve(ref); ok {
+		return d.conn.links.Call(ctx, ref, msgType, req, out)
+	}
+	cli, err := d.peer(ctx, ref)
+	if err != nil {
+		return err
+	}
+	return cli.Call(ctx, msgType, req, out)
+}
+
 // endIdle closes s, unless a request is still under way.
 func (e *fleetEntry) endIdle(key string, s *limitedSession) {
 	e.mu.Lock()

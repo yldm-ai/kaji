@@ -15,6 +15,7 @@ Placement looks at a host once, when work starts. Builds, other programs or seve
 - **The turn is cut, and the idle session moves as any other (`handlers_move.go`).** The session with the youngest turn goes first, as it loses least. Both sides get a message that says what happened.
 - **In between the session reads as waiting** (`WaitingOn` without content), so no parent, board or notification takes the cut for the end. The mark of a restart (`resume_on_startup`) is set before the cut, so a daemon that ends during the move goes on with the work. `kaji.go-on-there` stays on the moved session until the other host has the message, and the next daemon sends it again under the same message ID.
 - **A session with full access moves only to a host that gives it full access** (`SessionImportPreflightResponse.fullAccess`). Unattended work would otherwise stop at its first question.
+- **A session moves through the control computer where its host does not reach the destination** (`peer` in `fleet_entry.go`), on [the way that devices take to the whole fleet](../architecture/2026-12-27-every-computer-opens-the-fleet.md). Only the control computer is linked to cloud nodes, which often have most of the room. At first only direct links counted, and in one day 21 of 40 attempts on the live fleet ended with `connected host "…" not found` and none moved a session.
 - **`placement.keep_sessions` turns it off for a host.**
 
 ## Alternatives considered
@@ -27,6 +28,7 @@ Placement looks at a host once, when work starts. Builds, other programs or seve
 
 ## Consequences
 
+- A cloud node does not know the rest of the fleet, so its own sessions still cannot leave it.
 - A command that ran at the moment of the cut is lost, and files outside the worktree or ignored by Git stay behind. The agent is told to look at the state first.
 - A wait for the session through the daemon, as `kaji run` has one, goes on at the other host (`followMoved`) and gets the end of the work there. The live output of the command stops at the move. A session that something inside its daemon waits for, such as a parent session or a bot, does not move.
 - A daemon that predates the request answers that it does not know it, and is left alone. One that predates `fullAccess` gets no session with full access.
@@ -34,4 +36,4 @@ Placement looks at a host once, when work starts. Builds, other programs or seve
 
 ## Verification
 
-`TestWorkLeavesAnOverloadedHost`, `TestWorkGoesOnHereWhenItCannotLeave` and `TestOnlyWorkThatMayLeaveIsMoved` in `packages/daemon/server` use two real daemons with a linked repository. `TestOverloaded` and `TestStrainHasToLast` in `packages/daemon/fleet/placement` cover the decision. On 2026-12-30 two daemons of this build ran on one Mac, each with a home of its own, and a real agent (`everyapi-claude`) appended a number to an uncommitted file every 15 seconds. The CPU cap of its host was set to 1%. After 3 minutes the session moved within 3 seconds with 13 lines in the file, and went on by itself. The file ended with 1 to 24 in order, without a gap or a repeat, and the `kaji run` that had started the session ended with the result from the other host. That build was the one before `main` with #1797 was merged in. Both daemons shared one machine, so a move over a slow network was not measured.
+`TestWorkLeavesAnOverloadedHost`, `TestWorkGoesOnHereWhenItCannotLeave` and `TestOnlyWorkThatMayLeaveIsMoved` in `packages/daemon/server` use two real daemons with a linked repository, and `TestWorkLeavesForAHostThatOnlyTheControlComputerReaches` a third one as the control computer between them. `TestOverloaded` and `TestStrainHasToLast` in `packages/daemon/fleet/placement` cover the decision. On 2026-12-30 two daemons of this build ran on one Mac, each with a home of its own, and a real agent (`everyapi-claude`) appended a number to an uncommitted file every 15 seconds. The CPU cap of its host was set to 1%. After 3 minutes the session moved within 3 seconds with 13 lines in the file, and went on by itself. The file ended with 1 to 24 in order, without a gap or a repeat, and the `kaji run` that had started the session ended with the result from the other host. That build was the one before `main` with #1797 was merged in. Both daemons shared one machine, so a move over a slow network was not measured.

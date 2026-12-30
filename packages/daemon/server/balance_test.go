@@ -136,6 +136,78 @@ func TestWorkLeavesAnOverloadedHost(t *testing.T) {
 	}
 }
 
+// A cloud node is linked to the control computer only, and is where most of the room is.
+func TestWorkLeavesForAHostThatOnlyTheControlComputerReaches(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	minTurn := relieveMinTurn
+	relieveMinTurn = 0
+	t.Cleanup(func() { relieveMinTurn = minTurn })
+	all := startPlacedHosts(t, ctx, 8, "control", "a", "node")
+	control, a, b := all[0], all[1], all[2]
+	control.link(t, ctx, "Alpha", a)
+	if _, err := control.store.SaveConnectedHost(protocol.ConnectedHost{ID: "cloud-1", Name: "Cloud", URL: b.WSURL()}); err != nil {
+		t.Fatal(err)
+	}
+	control.conn.links.Sync()
+	for _, h := range []*placedHost{a, b} {
+		h.providers().Register(worker{providers.NewMockProvider()})
+	}
+	waitFor(t, 20*time.Second, "the node to be on the list of the other host", func() bool {
+		a.conn.fleet.Exchange()
+		h, err := a.entryHost(b.ServerID())
+		return err == nil && h.Status == "online" && !a.isControl()
+	})
+	control.cpu.Store(60)
+	a.cpu.Store(5)
+	b.cpu.Store(60)
+	control.conn.placer.Refresh(ctx)
+	req := a.request("Write the report")
+	req.InitialSession.Provider, req.InitialSession.Mode = "worker", protocol.SessionModeFullAccess
+	if resp, err := a.cl.CreateWorkspace(ctx, req); err != nil || resp.Host != nil && resp.Host.ID != "" {
+		t.Fatalf("placed on %+v, %v", resp.Host, err)
+	}
+	var work protocol.SessionSnapshot
+	waitFor(t, 20*time.Second, "the half of the work", func() bool {
+		for _, s := range a.sessions.List("", false) {
+			if _, err := os.Stat(filepath.Join(s.Cwd, "half.txt")); err == nil && s.Status == protocol.SessionStatusRunning {
+				work = s
+				return true
+			}
+		}
+		return false
+	})
+	waited := make(chan protocol.WaitForFinishResponse, 1)
+	go func() {
+		r, err := a.cl.WaitForFinish(ctx, work.ID, 60000)
+		if err != nil {
+			r.LastMessage = err.Error()
+		}
+		waited <- r
+	}()
+	time.Sleep(200 * time.Millisecond) // until the wait is there
+
+	if h, ok := a.conn.links.Resolve(b.ServerID()); ok {
+		t.Fatalf("the host has a link of its own to the node: %+v", h)
+	}
+	res, err := a.relieve(ctx, []string{b.ServerID()})
+	if err != nil || res.SessionID != work.ID || res.ServerID != b.ServerID() {
+		t.Fatalf("relieve = %+v, %v", res, err)
+	}
+	waitFor(t, 40*time.Second, "the session to go on there", func() bool {
+		s, _ := a.sessions.Get(work.ID)
+		_, id, _, ok := protocol.SessionMovedTo(s)
+		if !ok {
+			return false
+		}
+		moved, _ := b.sessions.Get(id)
+		return moved.LastAssistantText == "went on" && s.Labels[protocol.LabelGoOnThere] == ""
+	})
+	if r := <-waited; r.LastMessage != "went on" || r.Canceled {
+		t.Errorf("whoever waited for the work got %+v", r)
+	}
+}
+
 func TestWorkGoesOnHereWhenItCannotLeave(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()

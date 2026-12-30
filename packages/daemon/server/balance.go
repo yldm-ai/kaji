@@ -239,7 +239,7 @@ func (d *Daemon) followMoved(ctx context.Context, res protocol.WaitForFinishResp
 		}
 		cctx, cancel := context.WithTimeout(ctx, 2*followEvery)
 		var far protocol.WaitForFinishResponse
-		err := d.conn.links.Call(cctx, d.hostIDOf(serverID), protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{SessionID: there, TimeoutMs: int(followEvery / time.Millisecond)}, &far)
+		err := d.callPeer(cctx, d.hostIDOf(serverID), protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{SessionID: there, TimeoutMs: int(followEvery / time.Millisecond)}, &far)
 		cancel()
 		switch {
 		case err != nil && !errors.Is(err, hub.ErrHostNotConnected) && !errors.Is(err, client.ErrConnectionLost) && !errors.Is(err, context.DeadlineExceeded):
