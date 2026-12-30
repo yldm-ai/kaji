@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -19,6 +18,8 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -53,7 +54,8 @@ func AnswerSSH() bool {
 	}
 	defer conn.Close()
 	var answer sshAnswer
-	if json.NewEncoder(conn).Encode(sshQuestion{Token: os.Getenv(askpassTokenVar), PID: os.Getppid(), Prompt: os.Args[1]}) != nil || json.NewDecoder(conn).Decode(&answer) != nil || !answer.Known {
+	if jsonv2.MarshalEncode(jsontext.NewEncoder(conn, sshJSONMarshalOpts), &sshQuestion{Token: os.Getenv(askpassTokenVar), PID: os.Getppid(), Prompt: os.Args[1]}) != nil ||
+		jsonv2.UnmarshalDecode(jsontext.NewDecoder(conn, sshJSONUnmarshalOpts), &answer) != nil || !answer.Known {
 		os.Exit(1)
 	}
 	fmt.Println(answer.Text)
@@ -103,7 +105,7 @@ func runAsking(ctx context.Context, args []string, stdin string, answer func(own
 			go func() {
 				defer conn.Close()
 				var q sshQuestion
-				if json.NewDecoder(conn).Decode(&q) != nil || subtle.ConstantTimeCompare([]byte(q.Token), []byte(token)) != 1 {
+				if jsonv2.UnmarshalDecode(jsontext.NewDecoder(conn, sshJSONUnmarshalOpts), &q) != nil || subtle.ConstantTimeCompare([]byte(q.Token), []byte(token)) != 1 {
 					return
 				}
 				asked.Lock()
@@ -116,7 +118,7 @@ func runAsking(ctx context.Context, args []string, stdin string, answer func(own
 						_ = p.Kill()
 					}
 				}
-				_ = json.NewEncoder(conn).Encode(sshAnswer{Text: text, Known: known})
+				_ = jsonv2.MarshalEncode(jsontext.NewEncoder(conn, sshJSONMarshalOpts), &sshAnswer{Text: text, Known: known})
 			}()
 		}
 	}()

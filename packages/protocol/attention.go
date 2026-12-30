@@ -3,7 +3,6 @@ package protocol
 import (
 	"bytes"
 	"cmp"
-	"encoding/json"
 	"errors"
 	"math"
 	"regexp"
@@ -15,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/cloudflare/ahocorasick"
+	jsonv2 "github.com/go-json-experiment/json"
 )
 
 // Attention, presence and notification routing messages (Paseo-compatible names).
@@ -79,21 +79,25 @@ type ClientHeartbeat struct {
 type SessionIDList []string
 
 func (l *SessionIDList) UnmarshalJSON(b []byte) error {
-	var one string
-	if err := json.Unmarshal(b, &one); err == nil {
-		if one == "" {
-			*l = nil
-		} else {
-			*l = SessionIDList{one}
+	switch firstNonSpaceByte(b) {
+	case '"', 'n':
+		var one string
+		if err := jsonv2.Unmarshal(b, &one, protoJSONUnmarshalOpts); err == nil {
+			if one == "" {
+				*l = nil
+			} else {
+				*l = SessionIDList{one}
+			}
+			return nil
 		}
-		return nil
+	case '[':
+		var many []string
+		if err := jsonv2.Unmarshal(b, &many, protoJSONUnmarshalOpts); err == nil {
+			*l = many
+			return nil
+		}
 	}
-	var many []string
-	if err := json.Unmarshal(b, &many); err != nil {
-		return errors.New("sessionId must be a string or an array of strings")
-	}
-	*l = many
-	return nil
+	return errors.New("sessionId must be a string or an array of strings")
 }
 
 // ClearSessionAttentionRequest acknowledges unread finish/error attention on one or more sessions.
@@ -446,7 +450,7 @@ func ParseNotificationPreferences(raw []byte) NotificationPreferences {
 		Volume           *float64 `json:"volume"`
 		MutedAllowUrgent *bool    `json:"mutedAllowUrgent"`
 	}
-	if len(raw) == 0 || json.Unmarshal(raw, &in) != nil {
+	if len(raw) == 0 || jsonv2.Unmarshal(raw, &in, protoJSONUnmarshalOpts) != nil {
 		return out
 	}
 	set := func(dst *bool, src *bool) {

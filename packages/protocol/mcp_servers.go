@@ -1,13 +1,14 @@
 package protocol
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
 	"time"
+
+	jsonv2 "github.com/go-json-experiment/json"
 )
 
 // Shared MCP servers, which every session of the daemon or of a project gets whatever its agent.
@@ -48,7 +49,7 @@ func ParseMcpServers(data []byte) (servers map[string]McpServerConfig, ok bool, 
 	var file struct {
 		McpServers *map[string]McpServerConfig `json:"mcpServers"`
 	}
-	if err := json.Unmarshal(data, &file); err != nil {
+	if err := jsonv2.Unmarshal(data, &file, protoJSONUnmarshalOpts); err != nil {
 		return nil, false, err
 	}
 	if file.McpServers == nil {

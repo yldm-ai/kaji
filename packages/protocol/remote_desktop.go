@@ -2,9 +2,10 @@ package protocol
 
 import (
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"time"
+
+	jsonv2 "github.com/go-json-experiment/json"
 )
 
 // Remote desktop: a client sees the daemon machine's screen and drives its pointer and keyboard. The host turns it on (DaemonConfig.RemoteDesktop) and grants the OS permissions; frames come down as binary frames on the session's own socket, so they reach a client over the encrypted relay as everything else does.
@@ -300,7 +301,7 @@ func EncodeRemoteDesktopFrame(streamID uint32, header RemoteDesktopFrameHeader, 
 	for i := range jpegs {
 		header.Rects[i].Len = len(jpegs[i])
 	}
-	h, err := json.Marshal(header)
+	pb, h, err := encodeProtoJSONPooled(&header)
 	if err != nil {
 		return nil, err
 	}
@@ -313,6 +314,7 @@ func EncodeRemoteDesktopFrame(streamID uint32, header RemoteDesktopFrameHeader, 
 	out = binary.BigEndian.AppendUint32(out, streamID)
 	out = binary.BigEndian.AppendUint32(out, uint32(len(h)))
 	out = append(out, h...)
+	putProtoJSONBuf(pb)
 	for _, j := range jpegs {
 		out = append(out, j...)
 	}
@@ -330,10 +332,13 @@ func DecodeRemoteDesktopFrame(raw []byte) (RemoteDesktopFrame, error) {
 	if n > len(rest) {
 		return f, errors.New("remote desktop frame header past its end")
 	}
-	if err := json.Unmarshal(rest[:n], &f.Header); err != nil {
+	if err := jsonv2.Unmarshal(rest[:n], &f.Header, protoJSONUnmarshalOpts); err != nil {
 		return f, err
 	}
 	rest = rest[n:]
+	if len(f.Header.Rects) > 0 {
+		f.JPEGs = make([][]byte, 0, len(f.Header.Rects))
+	}
 	for _, r := range f.Header.Rects {
 		if r.Len < 0 || r.Len > len(rest) || r.W <= 0 || r.H <= 0 || r.X < 0 || r.Y < 0 || r.X+r.W > f.Header.Width || r.Y+r.H > f.Header.Height {
 			return f, errors.New("remote desktop frame rectangle out of bounds")

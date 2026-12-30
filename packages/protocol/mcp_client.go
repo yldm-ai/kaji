@@ -1,12 +1,13 @@
 package protocol
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -208,7 +209,7 @@ const MCPTokenEnvVar = "KAJI_MCP_TOKEN"
 
 // BuildMCPClientCommands renders the Claude Code and Codex CLI setup lines and a generic mcpServers JSON entry for an endpoint and bearer token.
 func BuildMCPClientCommands(url, token string) MCPClientCommands {
-	generic, _ := json.MarshalIndent(map[string]any{
+	generic, _ := jsonv2.Marshal(map[string]any{
 		"mcpServers": map[string]any{
 			MCPServerName: map[string]any{
 				"type":    "http",
@@ -216,7 +217,7 @@ func BuildMCPClientCommands(url, token string) MCPClientCommands {
 				"headers": map[string]string{"Authorization": "Bearer " + token},
 			},
 		},
-	}, "", "  ")
+	}, protoJSONMarshalOpts, jsontext.WithIndent("  "))
 	cmds := MCPClientCommands{Generic: string(generic)}
 	qURL, errURL := syntax.Quote(url, syntax.LangPOSIX)
 	qHeader, errHeader := syntax.Quote("Authorization: Bearer "+token, syntax.LangPOSIX)

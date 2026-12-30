@@ -4,13 +4,15 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"strings"
 	"sync"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -162,16 +164,47 @@ func (sc *SecureChannel) openInPlace(sealed []byte) (FrameKind, []byte, error) {
 	return kind, tagged[1:], nil
 }
 
-var daemonPubKeyB64Bytes = []byte("daemonPublicKeyB64")
+var (
+	daemonPubKeyB64Bytes   = []byte("daemonPublicKeyB64")
+	relayJSONMarshalOpts   = jsonv1.DefaultOptionsV1()
+	relayJSONUnmarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsonv1.ReportErrorsWithLegacySemantics(false),
+	)
+)
+
+type pooledRelayJSONEnc struct {
+	buf bytes.Buffer
+	enc *jsontext.Encoder
+}
+
+var relayJSONEncPool = sync.Pool{
+	New: func() any {
+		p := &pooledRelayJSONEnc{}
+		p.buf.Grow(512)
+		p.enc = jsontext.NewEncoder(&p.buf, relayJSONMarshalOpts)
+		return p
+	},
+}
 
 // EncodePairingURL encodes a PairingOffer into a kaji://pair?... link suitable for QR codes.
 func EncodePairingURL(offer protocol.PairingOffer) (string, error) {
 	if offer.Version == 0 {
 		offer.Version = 1
 	}
-	raw, err := json.Marshal(&offer)
-	if err != nil {
+	p := relayJSONEncPool.Get().(*pooledRelayJSONEnc)
+	p.buf.Reset()
+	p.enc.Reset(&p.buf, relayJSONMarshalOpts)
+	if err := jsonv2.MarshalEncode(p.enc, &offer); err != nil {
+		if p.buf.Cap() <= 64*1024 {
+			p.buf.Reset()
+			relayJSONEncPool.Put(p)
+		}
 		return "", err
+	}
+	raw := p.buf.Bytes()
+	if len(raw) > 0 && raw[len(raw)-1] == '\n' {
+		raw = raw[:len(raw)-1]
 	}
 	// RawURLEncoding only emits [A-Za-z0-9_-], which never requires URL query escaping.
 	const prefix = "kaji://pair?offer="
@@ -188,6 +221,10 @@ func EncodePairingURL(offer protocol.PairingOffer) (string, error) {
 		base64.RawURLEncoding.Encode(dst, raw)
 		sb.Write(dst)
 	}
+	if p.buf.Cap() <= 64*1024 {
+		p.buf.Reset()
+		relayJSONEncPool.Put(p)
+	}
 	return sb.String(), nil
 }
 
@@ -196,7 +233,7 @@ func DecodePairingURL(input string) (protocol.PairingOffer, error) {
 	input = strings.TrimSpace(input)
 	if strings.HasPrefix(input, "{") {
 		var offer protocol.PairingOffer
-		if err := json.Unmarshal([]byte(input), &offer); err != nil {
+		if err := jsonv2.Unmarshal([]byte(input), &offer, relayJSONUnmarshalOpts); err != nil {
 			return protocol.PairingOffer{}, err
 		}
 		if offer.DaemonPublicKey == "" && offer.DirectURL == "" {
@@ -204,23 +241,16 @@ func DecodePairingURL(input string) (protocol.PairingOffer, error) {
 		}
 		return offer, nil
 	}
-	var encoded string
-	if rest, ok := strings.CutPrefix(input, "kaji://pair?offer="); ok && !strings.ContainsAny(rest, "&#%+") {
-		encoded = rest
-	} else if rest, ok := strings.CutPrefix(input, "paseo://pair?offer="); ok && !strings.ContainsAny(rest, "&#%+") {
-		encoded = rest
-	} else {
-		u, err := url.Parse(input)
-		if err != nil {
-			return protocol.PairingOffer{}, fmt.Errorf("parse pairing URL: %w", err)
-		}
-		if u.Scheme != "kaji" && u.Scheme != "paseo" && u.Scheme != "https" {
-			return protocol.PairingOffer{}, fmt.Errorf("unsupported pairing scheme %q", u.Scheme)
-		}
-		encoded = u.Query().Get("offer")
-		if encoded == "" && strings.HasPrefix(u.Fragment, "offer=") {
-			encoded = strings.TrimPrefix(u.Fragment, "offer=")
-		}
+	u, err := url.Parse(input)
+	if err != nil {
+		return protocol.PairingOffer{}, fmt.Errorf("parse pairing URL: %w", err)
+	}
+	if u.Scheme != "kaji" && u.Scheme != "paseo" && u.Scheme != "https" {
+		return protocol.PairingOffer{}, fmt.Errorf("unsupported pairing scheme %q", u.Scheme)
+	}
+	encoded := u.Query().Get("offer")
+	if encoded == "" && strings.HasPrefix(u.Fragment, "offer=") {
+		encoded = strings.TrimPrefix(u.Fragment, "offer=")
 	}
 	if encoded == "" {
 		return protocol.PairingOffer{}, errors.New("missing offer query parameter")
@@ -234,7 +264,6 @@ func DecodePairingURL(input string) (protocol.PairingOffer, error) {
 		}
 	}
 	if raw == nil {
-		var err error
 		raw, err = base64.RawURLEncoding.DecodeString(encoded)
 		if err != nil {
 			raw, err = base64.StdEncoding.DecodeString(encoded)
@@ -245,7 +274,7 @@ func DecodePairingURL(input string) (protocol.PairingOffer, error) {
 	}
 	if !bytes.Contains(raw, daemonPubKeyB64Bytes) {
 		var offer protocol.PairingOffer
-		if err := json.Unmarshal(raw, &offer); err != nil {
+		if err := jsonv2.Unmarshal(raw, &offer, relayJSONUnmarshalOpts); err != nil {
 			return protocol.PairingOffer{}, fmt.Errorf("unmarshal pairing offer: %w", err)
 		}
 		return offer, nil
@@ -255,7 +284,7 @@ func DecodePairingURL(input string) (protocol.PairingOffer, error) {
 		// Also tolerate the Paseo v2 offer field name in a single unmarshal pass.
 		DaemonPublicKeyB64 string `json:"daemonPublicKeyB64"`
 	}
-	if err := json.Unmarshal(raw, &decoded); err != nil {
+	if err := jsonv2.Unmarshal(raw, &decoded, relayJSONUnmarshalOpts); err != nil {
 		return protocol.PairingOffer{}, fmt.Errorf("unmarshal pairing offer: %w", err)
 	}
 	if decoded.DaemonPublicKey == "" {
