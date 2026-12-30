@@ -9986,6 +9986,38 @@ phoneListResize:
   message: "一覧の幅を変更"
 phoneTeam:
   message: "チーム"
+teamImport:
+  message: "GitHub からインポート"
+teamImportHint:
+  message: "組織をインポートすると、プロジェクトごとにセッション、タスク、チャット、スケジュールがまとまります。"
+teamImportTitle:
+  message: "組織をインポート"
+teamImportConnect:
+  message: "GitHub でサインインして組織を選び、そのリポジトリをインポートします。"
+teamImportPick:
+  message: "組織を選択"
+teamImportPickHint:
+  message: "アクセスできるリポジトリを組織ごとに表示します。"
+teamImportOrganization:
+  message: "この組織のリポジトリをインポート"
+teamImportNone:
+  message: "この GitHub アカウントには組織が見つかりません。"
+teamImportBack:
+  message: "組織の一覧に戻る"
+teamImportRepositories:
+  message: "プロジェクトチームにするリポジトリを選択してください。"
+teamImportSubmit:
+  message: "{count} 件のリポジトリをインポート"
+teamImportFailed:
+  message: "{count} 件のリポジトリをインポートできませんでした：{names}"
+teamOpenTasks:
+  message: "未完了のタスク {count} 件"
+teamNoChat:
+  message: "プロジェクトのチャットはまだありません"
+teamNoSchedules:
+  message: "このプロジェクトのスケジュールはまだありません"
+teamScheduleOn:
+  message: "有効"
 phHostsOnline:
   message: "{total} 台中 {online} 台がオンライン"
 phComputersOnline:

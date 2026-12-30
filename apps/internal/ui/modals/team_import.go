@@ -2,7 +2,6 @@ package modals
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
@@ -118,7 +118,7 @@ func teamImportDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		repos := append([]protocol.ForgeRepoSummary(nil), selectedRepos()...)
 		if len(repos) == 0 {
-			errText.Set("Choose at least one repository to import.")
+			errText.Set(locales.ShellGithubPick(cx))
 			return
 		}
 		busy.Set(true)
@@ -129,7 +129,7 @@ func teamImportDialog(cx *core.Scope, app *state.AppState) core.Node {
 			if len(repos) == 0 {
 				busy.Set(false)
 				if len(failed) > 0 {
-					errText.Set(fmt.Sprintf("Could not import %d repositories: %s", len(failed), strings.Join(failed, ", ")))
+					errText.Set(locales.TeamImportFailed(cx, len(failed), strings.Join(failed, ", ")))
 					return
 				}
 				app.RefreshAll()
@@ -159,7 +159,7 @@ func teamImportDialog(cx *core.Scope, app *state.AppState) core.Node {
 	return motion.Dialog{
 		TestID:    "team-import-dialog",
 		Open:      open.Get,
-		TitleFunc: func() string { return "Import organization" },
+		TitleFunc: func() string { return locales.TeamImportTitle(cx) },
 		OnOpenChange: func(show bool, _ base.Reason) {
 			if !show && !busy.GetUntracked() {
 				open.Set(false)
@@ -167,8 +167,8 @@ func teamImportDialog(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		Children: []core.Node{teamImportBody(cx, app, form, colors)},
 		Footer: []core.Node{
-			motion.Action{TextFunc: func() string { return "Cancel" }, Variant: ui.ButtonSecondary, Disabled: busy.Get, OnPress: close},
-			motion.Action{TestID: "team-import-submit", TextFunc: func() string { return fmt.Sprintf("Import %d repositories", len(selectedRepos())) }, Icon: lucide.Download, Variant: ui.ButtonPrimary, Busy: busy.Get, Disabled: func() bool { return len(selectedRepos()) == 0 || organization.Get() == "" }, OnPress: importSelected},
+			motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonSecondary, Disabled: busy.Get, OnPress: close},
+			motion.Action{TestID: "team-import-submit", TextFunc: func() string { return locales.TeamImportSubmit(cx, len(selectedRepos())) }, Icon: lucide.Download, Variant: ui.ButtonPrimary, Busy: busy.Get, Disabled: func() bool { return len(selectedRepos()) == 0 || organization.Get() == "" }, OnPress: importSelected},
 		},
 	}
 }
@@ -181,19 +181,19 @@ func teamImportBody(cx *core.Scope, app *state.AppState, f formdata.TeamImportFo
 			return core.View{Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter}, Children: []core.Node{ui.Spinner{Size: 20, LineWidth: 2, Tint: colors.Muted}}}
 		}, func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
-				note(func() string { return "Connect GitHub to choose an organization and import its repositories." }),
+				note(func() string { return locales.TeamImportConnect(cx) }),
 				core.Show{When: g.NeedsClientID, Then: func(cx *core.Scope) core.Node {
-					return motion.Input{TestID: "team-import-client-id", Value: g.ClientID.Get, OnChange: g.ClientID.Set, PlaceholderFunc: func() string { return "GitHub client ID" }, LabelFunc: func() string { return "GitHub client ID" }}
+					return motion.Input{TestID: "team-import-client-id", Value: g.ClientID.Get, OnChange: g.ClientID.Set, PlaceholderFunc: func() string { return locales.ShellGithubClientId(cx) }, LabelFunc: func() string { return locales.ShellGithubClientId(cx) }}
 				}},
-				motion.Action{TestID: "team-import-connect", Icon: lucide.LogIn, TextFunc: func() string { return "Connect GitHub" }, Variant: ui.ButtonPrimary, Busy: g.Busy.Get, Disabled: func() bool { return !g.CanSignIn() }, OnPress: g.SignIn},
+				motion.Action{TestID: "team-import-connect", Icon: lucide.LogIn, TextFunc: func() string { return locales.ShellGithubSignIn(cx) }, Variant: ui.ButtonPrimary, Busy: g.Busy.Get, Disabled: func() bool { return !g.CanSignIn() }, OnPress: g.SignIn},
 			}}
 		}, func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
-				note(func() string { return "Open GitHub to authorize this connection, then come back here." }),
+				note(func() string { return locales.ShellGithubCode(cx) }),
 				core.Text{TestID: "team-import-code", ContentFunc: g.UserCode, Selectable: core.SelectableOn, Style: core.Style{FontSize: 26, FontFamily: ui.Mono, FontWeight: ui.Semibold}, StyleFunc: theme.Colored(colors.Text)},
 				core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
-					motion.Action{TestID: "team-import-open-github", Icon: lucide.ExternalLink, TextFunc: func() string { return "Open GitHub" }, Variant: ui.ButtonPrimary, OnPress: g.OpenGitHub},
-					motion.Action{TestID: "team-import-cancel", TextFunc: func() string { return "Cancel" }, Variant: ui.ButtonOutline, OnPress: g.Cancel},
+					motion.Action{TestID: "team-import-open-github", Icon: lucide.ExternalLink, TextFunc: func() string { return locales.ShellGithubCopyOpen(cx) }, Variant: ui.ButtonPrimary, OnPress: g.OpenGitHub},
+					motion.Action{TestID: "team-import-cancel", TextFunc: func() string { return locales.ShellGithubCancel(cx) }, Variant: ui.ButtonOutline, OnPress: g.Cancel},
 				}},
 			}}
 		}, func(cx *core.Scope) core.Node {
@@ -214,25 +214,25 @@ func teamImportSelection(cx *core.Scope, f formdata.TeamImportForm, colors ui.Co
 	}
 	organizations := func(cx *core.Scope) core.Node {
 		return core.View{TestID: "team-import-organizations", Style: core.Style{Gap: 8}, Children: []core.Node{
-			theme.Textf(func() string { return "Choose an organization" }, 15, ui.Semibold, colors.Text),
-			theme.Textf(func() string { return "Repositories you can access are grouped by organization." }, 12.5, ui.Regular, colors.Muted),
+			theme.Textf(func() string { return locales.TeamImportPick(cx) }, 15, ui.Semibold, colors.Text),
+			theme.Textf(func() string { return locales.TeamImportPickHint(cx) }, 12.5, ui.Regular, colors.Muted),
 			core.Show{When: func() bool { return !f.Github.Repos().Loaded }, Then: func(cx *core.Scope) core.Node { return ui.Spinner{Size: 18, Tint: colors.Muted} }},
 			list(core.Each(f.Organizations, func(org string) string { return org }, func(cx *core.Scope, org func() string, _ func() int) core.Node {
 				name := core.Untracked(cx, org)
 				return motion.Button{TestID: "team-import-org-" + name, LabelFunc: org, OnPress: func(core.PressEvent) { f.Choose(name) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(10, 12), CornerRadius: 10, BorderWidth: 1}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} }, Children: []core.Node{core.Text{ContentFunc: org, Style: core.Style{FontSize: 14}, StyleFunc: theme.Colored(colors.Text)}, theme.Icon(lucide.ChevronRight, 16, colors.Muted)}}
 			})),
 			core.Show{When: func() bool { return f.Github.Repos().Loaded && len(f.Organizations()) == 0 }, Then: func(cx *core.Scope) core.Node {
-				return theme.Textf(func() string { return "No organizations were found for this GitHub account." }, 12.5, ui.Regular, colors.Muted)
+				return theme.Textf(func() string { return locales.TeamImportNone(cx) }, 12.5, ui.Regular, colors.Muted)
 			}},
 		}}
 	}
 	repositories := func(cx *core.Scope) core.Node {
 		return core.View{TestID: "team-import-repositories", Style: core.Style{Gap: 8}, Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-				motion.IconButton{TestID: "team-import-org-back", Icon: lucide.ArrowLeft, Size: 28, LabelFunc: func() string { return "Back to organizations" }, OnPress: f.Back},
+				motion.IconButton{TestID: "team-import-org-back", Icon: lucide.ArrowLeft, Size: 28, LabelFunc: func() string { return locales.TeamImportBack(cx) }, OnPress: f.Back},
 				theme.Textf(func() string { return f.Organization.Get() }, 15, ui.Semibold, colors.Text),
 			}},
-			theme.Textf(func() string { return "Select the repositories to make into project teams." }, 12.5, ui.Regular, colors.Muted),
+			theme.Textf(func() string { return locales.TeamImportRepositories(cx) }, 12.5, ui.Regular, colors.Muted),
 			list(core.Each(f.Repositories, func(repo protocol.ForgeRepoSummary) string { return repo.FullName }, func(cx *core.Scope, repo func() protocol.ForgeRepoSummary, _ func() int) core.Node {
 				r := core.Untracked(cx, repo)
 				chosen := func() bool {

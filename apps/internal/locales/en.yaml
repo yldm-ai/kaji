@@ -10245,6 +10245,38 @@ phoneListResize:
   message: "Change the width of the list"
 phoneTeam:
   message: "Team"
+teamImport:
+  message: "Import from GitHub"
+teamImportHint:
+  message: "Import an organization to keep the sessions, tasks, chat and schedules of each project together."
+teamImportTitle:
+  message: "Import organization"
+teamImportConnect:
+  message: "Sign in with GitHub to choose an organization and import its repositories."
+teamImportPick:
+  message: "Choose an organization"
+teamImportPickHint:
+  message: "Repositories you can access are grouped by organization."
+teamImportOrganization:
+  message: "Import repositories from this organization"
+teamImportNone:
+  message: "No organizations were found for this GitHub account."
+teamImportBack:
+  message: "Back to organizations"
+teamImportRepositories:
+  message: "Select the repositories to make into project teams."
+teamImportSubmit:
+  message: "{count, plural, one {Import # repository} other {Import # repositories}}"
+teamImportFailed:
+  message: "{count, plural, one {Could not import # repository: {names}} other {Could not import # repositories: {names}}}"
+teamOpenTasks:
+  message: "{count, plural, one {# open task} other {# open tasks}}"
+teamNoChat:
+  message: "No project chat yet"
+teamNoSchedules:
+  message: "No schedules in this project yet"
+teamScheduleOn:
+  message: "Active"
 phHostsOnline:
   message: "{online} of {total} online"
 phComputersOnline:
