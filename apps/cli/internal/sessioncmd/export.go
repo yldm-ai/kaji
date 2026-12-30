@@ -111,12 +111,12 @@ type stdExportJSONMarshaler interface {
 }
 
 var (
-	exportTimeType            = reflect.TypeFor[time.Time]()
-	exportStdJSONMarshaler    = reflect.TypeFor[stdExportJSONMarshaler]()
-	exportJSONv2Marshaler     = reflect.TypeFor[jsonv2.Marshaler]()
-	exportJSONv2MarshalerTo   = reflect.TypeFor[jsonv2.MarshalerTo]()
-	exportByteSliceType       = reflect.TypeFor[[]byte]()
-	maskScanPlanCache         sync.Map // reflect.Type -> *maskScanPlan
+	exportTimeType          = reflect.TypeFor[time.Time]()
+	exportStdJSONMarshaler  = reflect.TypeFor[stdExportJSONMarshaler]()
+	exportJSONv2Marshaler   = reflect.TypeFor[jsonv2.Marshaler]()
+	exportJSONv2MarshalerTo = reflect.TypeFor[jsonv2.MarshalerTo]()
+	exportByteSliceType     = reflect.TypeFor[[]byte]()
+	maskScanPlanCache       sync.Map // reflect.Type -> *maskScanPlan
 )
 
 type maskScanField struct {
@@ -355,7 +355,7 @@ func timelineRowNeedsMask(r *protocol.TimelineRow) bool {
 		it.RemoteStop != nil ||
 		it.RemoteRuns != nil ||
 		it.ChatAnswer != nil ||
-		it.TurnUsage != nil ||
+		(sessionUsageHasMask && it.TurnUsage != nil) ||
 		len(it.PluginData) != 0 ||
 		it.Goal != nil ||
 		it.AutoReview != nil ||
@@ -400,6 +400,7 @@ var (
 	sessionSnapshotMaskPlan = getMaskScanPlan(reflect.TypeFor[protocol.SessionSnapshot]())
 	timelineRowMaskPlan     = getMaskScanPlan(reflect.TypeFor[protocol.TimelineRow]())
 	toolCallDetailMaskPlan  = getMaskScanPlan(reflect.TypeFor[protocol.ToolCallDetail]())
+	sessionUsageHasMask     = getMaskScanPlan(reflect.TypeFor[protocol.SessionUsage]()).kind != maskScanNone
 )
 
 func maskExportedConversation(out protocol.ExportedConversation) (protocol.ExportedConversation, error) {

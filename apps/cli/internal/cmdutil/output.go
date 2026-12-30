@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"text/tabwriter"
-	"unicode/utf8"
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
@@ -655,9 +654,12 @@ func buildQuietStructPlan(t reflect.Type) *quietStructPlan {
 
 func readQuietField(sv reflect.Value, ref quietFieldRef) (string, bool) {
 	var fv reflect.Value
-	if len(ref.path) == 0 {
+	switch len(ref.path) {
+	case 0:
 		fv = sv.Field(ref.index)
-	} else {
+	case 2:
+		fv = sv.Field(ref.path[0]).Field(ref.path[1])
+	default:
 		fv = sv.FieldByIndex(ref.path)
 	}
 	if ref.nestedIdx >= 0 {
@@ -699,6 +701,16 @@ func readQuietField(sv reflect.Value, ref quietFieldRef) (string, bool) {
 	}
 }
 
+func hasNonSpace(s string) bool {
+	if s == "" {
+		return false
+	}
+	if (s[0] > ' ' && s[0] < 0x7f) || (s[len(s)-1] > ' ' && s[len(s)-1] < 0x7f) {
+		return true
+	}
+	return strings.TrimSpace(s) != ""
+}
+
 func (p *quietStructPlan) extract(sv reflect.Value, isListElem bool) string {
 	var primary string
 	for _, ref := range p.primary {
@@ -708,12 +720,12 @@ func (p *quietStructPlan) extract(sv reflect.Value, isListElem bool) string {
 		}
 	}
 	if isListElem {
-		if primary != "" && strings.TrimSpace(primary) != "" {
+		if hasNonSpace(primary) {
 			return primary
 		}
 		for _, ref := range p.list {
 			if id, ok := readQuietField(sv, ref); ok {
-				if strings.TrimSpace(id) != "" {
+				if hasNonSpace(id) {
 					return id
 				}
 			}
@@ -873,15 +885,36 @@ func appendSpaces(dst []byte, n int) []byte {
 // terminalColumns measures text as a terminal shows it, where a Chinese, Japanese or Korean character takes two columns. Characters of ambiguous width count as one whatever the locale says.
 var terminalColumns = &runewidth.Condition{StrictEmojiNeutral: true}
 
+// isFastWide reports true for contiguous 3-byte BMP CJK/Kana/Hangul/Fullwidth ranges that are unconditionally double-width (width 2, non-combining) under terminalColumns.
+func isFastWide(r rune) bool {
+	return (r >= 0x3400 && r <= 0x9FFF) ||
+		(r >= 0x3041 && r <= 0x3096) ||
+		(r >= 0x30A1 && r <= 0x30FA) ||
+		(r >= 0xAC00 && r <= 0xD7A3) ||
+		(r >= 0xFF01 && r <= 0xFF60)
+}
+
 // Columns returns the terminal columns that s takes.
 func Columns(s string) int {
-	for i := 0; i < len(s); i++ {
+	w := 0
+	for i := 0; i < len(s); {
 		c := s[i]
-		if c < 0x20 || c >= utf8.RuneSelf {
-			return terminalColumns.StringWidth(s)
+		if c >= 0x20 && c < 0x7f {
+			w++
+			i++
+			continue
 		}
+		if c >= 0xE3 && c <= 0xEF && i+2 < len(s) && s[i+1]&0xc0 == 0x80 && s[i+2]&0xc0 == 0x80 {
+			r := rune(c&0x0f)<<12 | rune(s[i+1]&0x3f)<<6 | rune(s[i+2]&0x3f)
+			if isFastWide(r) {
+				w += 2
+				i += 3
+				continue
+			}
+		}
+		return terminalColumns.StringWidth(s)
 	}
-	return len(s)
+	return w
 }
 
 // cellColumns returns the terminal columns s takes, whether s is pure ASCII, and false if s contains control bytes that require tabwriter's special handling (\t, \n, \v, \f, \xff).
@@ -893,10 +926,23 @@ func cellColumns(s string) (width int, isASCII bool, ok bool) {
 // cellScan scans s once for column width, ASCII-ness, tabwriter control bytes, and (when checkDrives is true) terminal-driving control characters.
 func cellScan(s string, checkDrives bool) (width int, isASCII bool, ok bool, dirty bool) {
 	ascii := true
-	for i := 0; i < len(s); i++ {
+	needRunewidth := false
+	w := 0
+	for i := 0; i < len(s); {
 		c := s[i]
 		if c >= 0x20 && c < 0x7f {
+			w++
+			i++
 			continue
+		}
+		if c >= 0xE3 && c <= 0xEF && i+2 < len(s) && s[i+1]&0xc0 == 0x80 && s[i+2]&0xc0 == 0x80 {
+			r := rune(c&0x0f)<<12 | rune(s[i+1]&0x3f)<<6 | rune(s[i+2]&0x3f)
+			if isFastWide(r) {
+				ascii = false
+				w += 2
+				i += 3
+				continue
+			}
 		}
 		if c < 0x20 {
 			if checkDrives && c != '\n' && c != '\t' {
@@ -905,24 +951,33 @@ func cellScan(s string, checkDrives bool) (width int, isASCII bool, ok bool, dir
 			if c == '\t' || c == '\n' || c == '\v' || c == '\f' {
 				return 0, false, false, false
 			}
+			needRunewidth = true
+			i++
 			continue
 		}
 		if c == 0x7f {
 			if checkDrives {
 				return 0, false, false, true
 			}
+			needRunewidth = true
+			i++
 			continue
 		}
 		if c == 0xff {
 			return 0, false, false, false
 		}
 		ascii = false
+		needRunewidth = true
 		if checkDrives && c == 0xc2 && i+1 < len(s) && s[i+1] >= 0x80 && s[i+1] <= 0x9f {
 			return 0, false, false, true
 		}
+		i++
 	}
 	if ascii {
 		return len(s), true, true, false
+	}
+	if !needRunewidth {
+		return w, false, true, false
 	}
 	return terminalColumns.StringWidth(s), false, true, false
 }
@@ -930,7 +985,7 @@ func cellScan(s string, checkDrives bool) (width int, isASCII bool, ok bool, dir
 func scanLastCell(s string, checkDrives bool) (ok bool, dirty bool) {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if c >= 0x20 && c < 0x7f {
+		if c >= 0x20 && c != 0x7f && c != 0xc2 && c != 0xff {
 			continue
 		}
 		if c < 0x20 {
@@ -951,7 +1006,7 @@ func scanLastCell(s string, checkDrives bool) (ok bool, dirty bool) {
 		if c == 0xff {
 			return false, false
 		}
-		if checkDrives && c == 0xc2 && i+1 < len(s) && s[i+1] >= 0x80 && s[i+1] <= 0x9f {
+		if checkDrives && i+1 < len(s) && s[i+1] >= 0x80 && s[i+1] <= 0x9f {
 			return false, true
 		}
 	}

@@ -63,6 +63,12 @@ func ContinueIn(binary string) error {
 
 // bare reports whether the command line names no command, so that kaji shows its welcome. That must come at once from the binary that was called, whatever state the daemon and its builds are in.
 func bare(args []string) bool {
+	if len(args) == 0 {
+		return true
+	}
+	if args[0] == "" || args[0][0] != '-' {
+		return false
+	}
 	fs := pflag.NewFlagSet("", pflag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.BoolP("help", "h", false, "")
@@ -72,11 +78,11 @@ func bare(args []string) bool {
 
 // forwards reports whether another build may run the command line. Bare kaji does not need one. A daemon, its workers and what a rollout offers are the binary they were started as, and a service must not name a build that is cleaned up later.
 func forwards(root *cobra.Command, args []string) bool {
-	// An unknown command is found as root: a newer build may know it.
-	cmd, _, _ := root.Find(args)
 	if bare(args) {
 		return false
 	}
+	// An unknown command is found as root: a newer build may know it.
+	cmd, _, _ := root.Find(args)
 	for c := cmd; c != nil && c.HasParent(); c = c.Parent() {
 		if strings.HasPrefix(c.Name(), "_") {
 			return false
@@ -91,6 +97,19 @@ func forwards(root *cobra.Command, args []string) bool {
 
 // homeFlag reads --home from a command line that may have flags this build does not know.
 func homeFlag(args []string) string {
+	hasHome := false
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		if a == "--home" || strings.HasPrefix(a, "--home=") {
+			hasHome = true
+			break
+		}
+	}
+	if !hasHome {
+		return ""
+	}
 	fs := pflag.NewFlagSet("", pflag.ContinueOnError)
 	fs.ParseErrorsAllowlist.UnknownFlags = true
 	fs.SetOutput(io.Discard)

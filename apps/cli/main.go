@@ -145,19 +145,21 @@ func configureSubcommandValidation(parent *cobra.Command) {
 		if cmd.Runnable() {
 			continue
 		}
-		cmd.RunE = func(cmd *cobra.Command, args []string) error {
-			if len(args) == 0 {
-				return cmd.Help()
-			}
-			msg := fmt.Sprintf("unknown command %q for %q", args[0], cmd.CommandPath())
-			// Cobra applies its default typing distance only at the root; without one only prefixes match.
-			cmd.SuggestionsMinimumDistance = 2
-			if near := cmd.SuggestionsFor(args[0]); len(near) > 0 {
-				msg += fmt.Sprintf(", did you mean %q?", near[0])
-			}
-			return errors.New(msg)
-		}
+		cmd.RunE = rejectUnknownSubcommand
 	}
+}
+
+func rejectUnknownSubcommand(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return cmd.Help()
+	}
+	msg := fmt.Sprintf("unknown command %q for %q", args[0], cmd.CommandPath())
+	// Cobra applies its default typing distance only at the root; without one only prefixes match.
+	cmd.SuggestionsMinimumDistance = 2
+	if near := cmd.SuggestionsFor(args[0]); len(near) > 0 {
+		msg += fmt.Sprintf(", did you mean %q?", near[0])
+	}
+	return errors.New(msg)
 }
 
 // checkChannel rejects --channel where no desktop app is chosen, because it would silently do nothing.

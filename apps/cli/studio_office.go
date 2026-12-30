@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -35,7 +36,7 @@ func newStudioStaffCmd() *cobra.Command {
 					return room != "" && p.Room != room || floor != 0 && p.Level != floor-1
 				})
 				slices.SortStableFunc(staff, func(a, b protocol.StudioEmployee) int {
-					return strings.Compare(fmt.Sprintf("%d %s %03d", a.Level, a.Room, a.Seat), fmt.Sprintf("%d %s %03d", b.Level, b.Room, b.Seat))
+					return cmp.Or(cmp.Compare(a.Level, b.Level), cmp.Compare(a.Room, b.Room), cmp.Compare(a.Seat, b.Seat))
 				})
 				cmdutil.PrintOutput(staff, func() {
 					rows := make([][]string, 0, len(staff))

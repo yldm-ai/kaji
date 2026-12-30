@@ -159,21 +159,51 @@ func CurrentProjectID(ctx context.Context, cl *client.Client) (string, error) {
 	return ws.ProjectID, nil
 }
 
+func hasUnixDotSegment(p string) bool {
+	idx := strings.Index(p, "/.")
+	for idx >= 0 {
+		rest := p[idx+2:]
+		if len(rest) == 0 || rest[0] == '/' || (rest[0] == '.' && (len(rest) == 1 || rest[1] == '/')) {
+			return true
+		}
+		next := strings.Index(rest, "/.")
+		if next < 0 {
+			return false
+		}
+		idx += 2 + next
+	}
+	return false
+}
+
 // deepestWorkspaceFor picks the workspace whose directory is dir or its deepest ancestor.
 func deepestWorkspaceFor(list []protocol.Workspace, dir string) (protocol.Workspace, bool) {
+	cleanDir := filepath.Clean(dir)
+	unixAbsDir := filepath.Separator == '/' && len(cleanDir) > 0 && cleanDir[0] == '/'
 	var best protocol.Workspace
 	found := false
-	for _, w := range list {
+	for i := range list {
+		w := &list[i]
 		if w.Cwd == "" {
 			continue
 		}
-		rel, err := filepath.Rel(w.Cwd, dir)
+		if found && len(w.Cwd) <= len(best.Cwd) {
+			continue
+		}
+		if unixAbsDir && len(w.Cwd) > 0 && w.Cwd[0] == '/' && strings.Index(w.Cwd, "//") < 0 && !hasUnixDotSegment(w.Cwd) {
+			cw := w.Cwd
+			if len(cw) > 1 && cw[len(cw)-1] == '/' {
+				cw = cw[:len(cw)-1]
+			}
+			if cw == cleanDir || (strings.HasPrefix(cleanDir, cw) && (cw == "/" || cleanDir[len(cw)] == '/')) {
+				best, found = *w, true
+			}
+			continue
+		}
+		rel, err := filepath.Rel(w.Cwd, cleanDir)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			continue
 		}
-		if !found || len(w.Cwd) > len(best.Cwd) {
-			best, found = w, true
-		}
+		best, found = *w, true
 	}
 	return best, found
 }
