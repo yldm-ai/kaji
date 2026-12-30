@@ -21,6 +21,7 @@ func TestFocusedOps(t *testing.T) {
 	a.Screenshot("ops")
 	a.Press("id:focus-workspace-" + a.Workspace.ID)
 	a.WaitFor("id:pane-deploy", wait)
+	a.Screenshot("deploy")
 	a.Press("id:focus-back")
 	a.WaitFor("id:ops-refresh", wait)
 }

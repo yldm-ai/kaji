@@ -17,6 +17,7 @@ func TestFocusedPilot(t *testing.T) {
 	a := focused.Start(t, shell.Client, false)
 	const wait = 15 * time.Second
 	a.WaitFor("id:pilot-session-"+a.First.ID, wait)
+	a.WaitFor("id:home-dispatch-bar >> text:payments", wait)
 	a.Type("id:home-dispatch", "Review the release notes")
 	a.Screenshot("pilot")
 	if fixture.Headless() {
@@ -38,6 +39,7 @@ func TestFocusedPilot(t *testing.T) {
 	if got := panel.Find("id:home-dispatch-input").Text; got != "Review the release notes" {
 		t.Fatalf("panel draft: %q", got)
 	}
+	panel.WaitFor("id:home-dispatch-bar >> text:payments", wait)
 	panel.Press("id:home-dispatch >> role:button >> text:Dispatch")
 	a.WaitUntil(wait, func() bool {
 		for _, e := range panel.Window() {

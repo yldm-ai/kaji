@@ -78,8 +78,8 @@ func Start(t *testing.T, c desktop.Client, ask bool) *Team {
 		}
 		return s
 	}
-	first := makeSession("Review the API", "Summarize the API")
-	prompt := "Plan integration coverage"
+	first := makeSession("Review the API", "Summarize the payments API for the release team. Check that retries preserve the original payment ID and never charge a customer twice.")
+	prompt := "Plan integration coverage for checkout and refunds. Include failed payments, duplicate callbacks and a timeout while confirming an order."
 	if ask {
 		prompt = "Run shell verification with permission"
 	}

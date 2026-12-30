@@ -20,11 +20,17 @@ func TestFocusedArena(t *testing.T) {
 	a := focused.Start(t, shell.Client, false)
 	const wait = 15 * time.Second
 	a.WaitFor("id:arena-launch", wait)
+	a.Press("id:arena-launch")
+	a.WaitFor("id:arena-base-"+a.Workspace.ID, wait)
+	a.Press("id:arena-base-" + a.Workspace.ID)
+	a.Type("id:arena-prompt-input", "Compare approaches to checking the build")
+	a.Screenshot("arena")
+	a.Press("id:arena-launch-cancel")
 	r, err := a.Client.LaunchArena(t.Context(), protocol.ArenaLaunchRequest{BaseWorkspaceID: a.Workspace.ID, Prompt: "Compare approaches to checking the build", Slots: []protocol.ArenaSlot{{Provider: "demo", Model: "kaji-careful", Label: "Atlas"}, {Provider: "demo", Model: "kaji-fast", Label: "Nova"}}})
 	if err != nil || len(r.Lanes) != 2 {
 		t.Fatalf("launch: %+v %v", r, err)
 	}
-	a.WaitFor("text:Compare approaches to checking the build", wait)
+	a.WaitFor("id:arena-lane-"+r.Lanes[0].Workspace.ID, wait)
 	winner := r.Lanes[0].Workspace
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -39,7 +45,6 @@ func TestFocusedArena(t *testing.T) {
 	}
 	fixture.RunGitT(t, winner.Cwd, "add", file)
 	fixture.RunGitT(t, winner.Cwd, "commit", "-m", "Add build check")
-	a.Screenshot("arena")
 	a.Press("id:arena-adopt-" + winner.ID)
 	a.WaitFor("id:arena-cancel-"+winner.ID, wait)
 	a.Press("id:arena-cancel-" + winner.ID)
