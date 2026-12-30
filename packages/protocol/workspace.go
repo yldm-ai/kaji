@@ -557,7 +557,7 @@ type PluginManifest struct {
 	Metadata    map[string]string `json:"metadata,omitempty" yaml:"metadata,omitempty"`
 	// HookPriorities orders the plugin among the participants of each named hook, for its hook scripts and its server process alike: lower runs first, a hook without an entry has DefaultPluginHookPriority, and ties run in plugin-ID order.
 	HookPriorities map[string]int `json:"hookPriorities,omitempty" yaml:"hookPriorities,omitempty"`
-	// Server declares the long-running plugin process (newline-delimited JSON over stdio, see pkg/daemon/plugins/process.go).
+	// Server declares the long-running plugin process (newline-delimited JSON over stdio, see packages/daemon/plugins/process.go).
 	Server *PluginServerSpec `json:"server,omitempty" yaml:"server,omitempty"`
 	// Build lists argv preparation commands run in the plugin directory on git/npm install and update.
 	Build [][]string `json:"build,omitempty" yaml:"build,omitempty"`

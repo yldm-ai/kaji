@@ -29,7 +29,7 @@ refuse() {
     fail "$name was accepted"
   fi
 }
-for daemon in 127.0.0.1:6767 127.1.2.3:6767 0.0.0.0:6767 localhost:6767 pve9:6767 192.168.1.256:6767 192.168.1.10 192.168.1.10:0 192.168.1.10:70000; do
+for daemon in 127.0.0.1:6767 127.1.2.3:6767 0.0.0.0:6767 localhost:6767 home-server:6767 192.168.1.256:6767 192.168.1.10 192.168.1.10:0 192.168.1.10:70000; do
   refuse "--daemon $daemon" --server home.example.com:8443 --daemon "$daemon"
 done
 refuse 'a server without a port' --server home.example.com --daemon 192.168.1.10:6767

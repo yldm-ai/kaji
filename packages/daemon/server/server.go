@@ -1,5 +1,6 @@
 //go:build !js
 
+// Package server puts the subsystems of the daemon together: Start opens the store, starts them and serves the WebSocket, HTTP and MCP endpoints, and the handlers check what a client may do and pass its requests on. What belongs to one subsystem alone goes into its own package, and none of them imports this one.
 package server
 
 import (

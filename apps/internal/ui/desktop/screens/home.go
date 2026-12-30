@@ -1,3 +1,4 @@
+// Package screens holds the pages that only computers show: Home, Bots and the list of open pull requests. The pages and parts that the phone or its layout uses too are in apps/internal/ui/screens.
 package screens
 
 import (

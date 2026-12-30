@@ -4,7 +4,7 @@ Skyport is a 3D campus where the agents that work for you have characters. It is
 
 ## Play on the computer
 
-![Mira, Ken and Luna at the Star Gate plaza with the waterfront Ferris wheel in the distance](images/skyport/gate-2e8ed58310fc.png)
+![Mira, Ken and Luna at the Star Gate plaza with the waterfront Ferris wheel in the distance](images/skyport/gate-2e8ed58310fc.webp)
 
 *The Skyport screenshots show the development branch. The plaza and waterfront include changes made after v0.1.0.*
 
@@ -23,15 +23,15 @@ Start at the Star Gate and talk to Mira. Choose **Use the festival demo** for a 
 
 Find a golden star in each of seven districts. Walk up to each star to collect it and hatch Pip, a flying companion. Meet the guides and enter the Product studio to earn the Skyport explorer title. Stars and visits stay on this device. Accepted commissions and XP belong to the selected host.
 
-| [Star chart](images/skyport/atlas-676cd684be5e.png) | [Guild garden](images/skyport/guild-608b449d7308.png) | [City waterfront](images/skyport/waterfront.png) |
+| [Star chart](images/skyport/atlas-676cd684be5e.webp) | [Guild garden](images/skyport/guild-608b449d7308.webp) | [City waterfront](images/skyport/waterfront.webp) |
 | --- | --- | --- |
-| ![Choose City, Beach or a Skyport destination](images/skyport/atlas-676cd684be5e.png) | ![Meet Luna under the cherry trees in the Guild garden](images/skyport/guild-608b449d7308.png) | ![Explore the street and its six tram stops](images/skyport/waterfront.png) |
+| ![Choose City, Beach or a Skyport destination](images/skyport/atlas-676cd684be5e.webp) | ![Meet Luna under the cherry trees in the Guild garden](images/skyport/guild-608b449d7308.webp) | ![Explore the street and its six tram stops](images/skyport/waterfront.webp) |
 
 Open the backpack to browse eight destinations, eight Atelier tools and every section of the settings. Pin up to three items for quick access on this device. A shortcut opens the current host’s tools. Choose the guide at the bottom of the backpack to resume the tracked quest.
 
 In the plaza, open the letter to write a dispatch. Pick a bookshelf in the Archive to edit a project, or choose a party member in the Guild garden to open their workspace. The Clock tower dial creates a schedule. At the Signal house, choose a star to open a section or reveal its destinations. Pinned settings open directly.
 
-![The console inside Skyport with a pull request open for review, the composer below and the files on the right](images/skyport/review-fd9f132660da.png)
+![The console inside Skyport with a pull request open for review, the composer below and the files on the right](images/skyport/review-fd9f132660da.webp)
 
 At the Atelier, choose a tool from the belt below the scene. The buttons above it open tasks, files, document controls and a message to the active session. The browser opens on a compass. Enter an address or pick a running service to load a page.
 
