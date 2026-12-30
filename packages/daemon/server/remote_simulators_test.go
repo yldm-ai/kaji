@@ -46,6 +46,7 @@ func TestRemoteSimulatorsOverTheSocket(t *testing.T) {
 	if !cl.ServerInfo().Features.RemoteSimulators {
 		t.Fatal("feature not advertised")
 	}
+	setRemoteDesktop(t, cl, false)
 	on := protocol.RemoteSimulatorSetRequest{ID: "ios:P", On: true}
 	if _, err := cl.SetRemoteSimulator(t.Context(), on); err == nil || !strings.Contains(err.Error(), "turned off") || len(sims.asked) != 0 {
 		t.Fatalf("with remote desktop off: %v, asked %+v", err, sims.asked)

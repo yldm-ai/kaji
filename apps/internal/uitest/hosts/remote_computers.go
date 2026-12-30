@@ -60,7 +60,7 @@ func RemoteDesktopPicksComputer(t *testing.T) {
 		return other
 	}
 	turnOn(start("Studio", studio))
-	start("Workshop", bench)
+	setRemoteDesktop(t, start("Workshop", bench), false)
 	start("Server", &noScreen{})
 	link("Old laptop", "ws://127.0.0.1:1/ws")
 

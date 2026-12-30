@@ -206,6 +206,20 @@ func startRemoteDesktopApp(t *testing.T, env core.Environment, w, h core.Points)
 	return ui, d, app, screen
 }
 
+// setRemoteDesktop turns remote desktop on or off on a host. Whether it is on by default depends on the computer that runs the test.
+func setRemoteDesktop(t *testing.T, d *server.Daemon, on bool) {
+	t.Helper()
+	cl := fixture.DialTestDaemon(t, d)
+	cfg, err := cl.GetDaemonConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.RemoteDesktop = on
+	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // startAppOnScreen is startRemoteDesktopApp for a computer with the given screen.
 func startAppOnScreen(t *testing.T, env core.Environment, w, h core.Points, screen remotedesktop.Backend) (*nsgotest.App, *server.Daemon, *state.AppState) {
 	t.Helper()
@@ -214,6 +228,7 @@ func startAppOnScreen(t *testing.T, env core.Environment, w, h core.Points, scre
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
+	setRemoteDesktop(t, d, false)
 	var app *state.AppState
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
