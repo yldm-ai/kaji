@@ -44,4 +44,4 @@ A swarm sent to the daemon of a MacBook Pro was visible with `kaji` and from oth
 
 ## Verification
 
-`TestHostHome` covers which home wins. The tests in `apps/internal/localdaemon/host_desktop_test.go` cover attaching with and without a home of the app's own, choosing that home, the wait at login, a slow daemon and the credential. `TestKajiServiceDaemonFound`, `TestKajiDaemonHomeSwitch` and `TestKajiDaemonComesUpLater` run the app against real daemons. The first two start a swarm from another client, whose workers and pointers have to appear in the app.
+`TestHostHome` covers which home wins. The tests in `apps/internal/system/localdaemon/host_desktop_test.go` cover attaching with and without a home of the app's own, choosing that home, the wait at login, a slow daemon and the credential. `TestKajiServiceDaemonFound`, `TestKajiDaemonHomeSwitch` and `TestKajiDaemonComesUpLater` run the app against real daemons. The first two start a swarm from another client, whose workers and pointers have to appear in the app.

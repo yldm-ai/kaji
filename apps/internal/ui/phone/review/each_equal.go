@@ -3,7 +3,7 @@ package review
 import (
 	"slices"
 
-	"github.com/yldm-ai/kaji/apps/internal/chatview"
+	"github.com/yldm-ai/kaji/apps/internal/content/chatview"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace/reviewdata"
 )
 

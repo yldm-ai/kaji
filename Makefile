@@ -56,7 +56,7 @@ build-phone:
 build-phone-store: PHONE = $(shell .github/scripts/phone-version.sh)
 build-phone-store:
 	$(if $(PHONE),,$(error .github/scripts/phone-version.sh gave no version))
-	go tool nsgo build -channel store -target ios -version "$(word 1,$(PHONE))" -build-number "$(word 2,$(PHONE))" -ldflags "-X github.com/yldm-ai/kaji/apps/internal/localdaemon.backendVersion=$(word 3,$(PHONE)) -X $(SERVER).Version=$(word 3,$(PHONE))" apps/companion
+	go tool nsgo build -channel store -target ios -version "$(word 1,$(PHONE))" -build-number "$(word 2,$(PHONE))" -ldflags "-X github.com/yldm-ai/kaji/apps/internal/system/localdaemon.backendVersion=$(word 3,$(PHONE)) -X $(SERVER).Version=$(word 3,$(PHONE))" apps/companion
 
 cli:
 	go build -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" -o bin/kaji ./apps/cli

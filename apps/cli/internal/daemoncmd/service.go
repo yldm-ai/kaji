@@ -118,7 +118,7 @@ func newDaemonServiceCmd() *cobra.Command {
 	return cmd
 }
 
-// serviceBinary is the path a service starts exe by. The app of an AppImage keeps its commands in a folder for each version and drops the old ones, with the link "current" to the newest beside them (apps/internal/localdaemon), so a service names the link.
+// serviceBinary is the path a service starts exe by. The app of an AppImage keeps its commands in a folder for each version and drops the old ones, with the link "current" to the newest beside them (apps/internal/system/localdaemon), so a service names the link.
 func serviceBinary(exe string) string {
 	link := filepath.Join(filepath.Dir(filepath.Dir(exe)), "current", filepath.Base(exe))
 	a, errA := os.Stat(link)

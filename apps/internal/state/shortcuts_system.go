@@ -4,7 +4,7 @@ import (
 	"maps"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm-ai/kaji/apps/internal/windowshot"
+	"github.com/yldm-ai/kaji/apps/internal/system/windowshot"
 )
 
 // ActionQuickTask shows and hides the quick task panel.

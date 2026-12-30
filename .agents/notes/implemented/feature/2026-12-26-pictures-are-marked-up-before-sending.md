@@ -8,7 +8,7 @@ A screenshot often needs a pointer to the place that is wrong. The composer coul
 
 ## Decision
 
-Pressing a picture that waits in a composer opens it in a dialog with four tools: box, arrow, pen and numbered note. The picture preview of a sent message offers the same and puts the copy into the composer. `internal/markup` holds the marks, their undo steps and how they are drawn, and knows nothing about sessions or files.
+Pressing a picture that waits in a composer opens it in a dialog with four tools: box, arrow, pen and numbered note. The picture preview of a sent message offers the same and puts the copy into the composer. `internal/content/markup` holds the marks, their undo steps and how they are drawn, and knows nothing about sessions or files.
 
 - **The copy is a new file**: it uploads under a name of its own, so the original stays for messages and tasks that already name it. It takes the original's place in the composer.
 - **Notes are read twice**: the picture carries the number and the prompt carries the text under the same number. The user sees the text and can edit it before sending, and a model that reads small text badly still gets the words.
@@ -30,4 +30,4 @@ Pressing a picture that waits in a composer opens it in a dialog with four tools
 
 ## Verification
 
-`internal/markup` tests the steps, the prompt text and the file names. `TestMarkedPictureReplacesTheOriginal` covers where the copy and the text go. `TestKajiPictureMarkup` draws with every kind of input in the running app, and checks the uploaded copy's pixels and that the original did not change.
+`internal/content/markup` tests the steps, the prompt text and the file names. `TestMarkedPictureReplacesTheOriginal` covers where the copy and the text go. `TestKajiPictureMarkup` draws with every kind of input in the running app, and checks the uploaded copy's pixels and that the original did not change.

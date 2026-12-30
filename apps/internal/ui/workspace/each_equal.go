@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/yldm-ai/kaji/apps/internal/chatview"
+	"github.com/yldm-ai/kaji/apps/internal/content/chatview"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/packages/protocol"

@@ -12,7 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm-ai/kaji/apps/internal/delimited"
+	"github.com/yldm-ai/kaji/apps/internal/content/delimited"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/packages/protocol"
