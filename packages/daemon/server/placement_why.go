@@ -125,8 +125,8 @@ func usedWords(l *protocol.HostLoad) string {
 	if n := l.Running + l.Reserved + l.Queued; l.Caps.MaxSessions > 0 {
 		add(float64(n)/float64(l.Caps.MaxSessions), "%d of %d sessions", n, l.Caps.MaxSessions)
 	}
-	if q := l.LoadPerCore(); q > 1 {
-		add(q, "load average %.0f on %d cores", *l.Load1, l.Cores)
+	if l.LoadLimited() {
+		add(l.LoadPerCore(), "load average %.0f on %d cores", *l.Load1, l.Cores)
 	}
 	words := fmt.Sprintf("at %.0f%% of its limits", math.Round(100*l.Score))
 	if most.words != "" {

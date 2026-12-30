@@ -774,7 +774,12 @@ func (d *Daemon) reserveOn(ctx context.Context, h placement.Host, want protocol.
 		return d.reserve(ctx, want)
 	}
 	if h.ID == "" {
-		return d.reserve(ctx, protocol.HostReserveRequest{Provider: want.Provider, HostRules: want.HostRules})
+		return d.reserve(ctx, protocol.HostReserveRequest{
+			Provider:          want.Provider,
+			RequiredTools:     want.RequiredTools,
+			RequireKubeconfig: want.RequireKubeconfig,
+			HostRules:         want.HostRules,
+		})
 	}
 	return res, d.conn.links.Call(ctx, h.ID, protocol.MsgHostReserveReq, want, &res)
 }
