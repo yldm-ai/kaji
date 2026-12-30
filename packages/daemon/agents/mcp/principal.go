@@ -218,23 +218,48 @@ func principalAllows(p *protocol.AccessPrincipal, tool string) bool {
 // errReadOnlyCaller answers a side chat held to reading that calls a tool which does more.
 var errReadOnlyCaller = errors.New("this side chat only reads, so it cannot use this tool; the user can allow changes with the switch of this side chat")
 
-// readOnlyMayCall reports whether a session held to reading may use the named tool: one that reads, or one that only shows something in its own conversation.
+// errLookAroundCaller answers an unattended Look Around scan that calls a mutating or browser tool.
+var errLookAroundCaller = errors.New("Look Around is strictly read-only; propose actions via bot_suggest instead.")
+
+// readOnlyBotTools are bot tools that only read bot state. They stay out of toolPermissions so outside MCP principals do not see bot tools, while read-only sessions, Look Around scans, and low-risk approvals still recognize them as reads.
+var readOnlyBotTools = map[string]bool{
+	"bot_list":        true,
+	"bot_group_list":  true,
+	"bot_read_memory": true,
+	"bot_list_items":  true,
+}
+
+// readOnlyMayCall reports whether a session held to reading may use the named tool: one that reads, one that only shows something in its own conversation, or bot_suggest (which only proposes next steps for owner approval).
 func readOnlyMayCall(tool string) bool {
-	return toolPermissions[tool] == protocol.PermWorkspaceRead || tool == "render_visual"
+	return toolPermissions[tool] == protocol.PermWorkspaceRead || readOnlyBotTools[tool] || tool == "render_visual" || tool == "bot_suggest"
 }
 
 // Reads reports whether the named tool only reads what Kaji knows. A browser is left out: a page in it can be one the user is signed in to.
 func Reads(tool string) bool {
-	return toolPermissions[tool] == protocol.PermWorkspaceRead && !strings.HasPrefix(tool, "browser_")
+	return (toolPermissions[tool] == protocol.PermWorkspaceRead && !strings.HasPrefix(tool, "browser_")) || readOnlyBotTools[tool]
 }
 
-// callerReadOnly reports whether the calling session is held to reading now; the user may change that while it is connected.
-func (c *catalog) callerReadOnly() bool {
+// lookAroundMayCall reports whether an unattended Look Around scan may call the named tool: non-browser reads and bot_suggest.
+func lookAroundMayCall(tool string) bool {
+	return Reads(tool) || tool == "bot_suggest"
+}
+
+// checkCallerScope enforces read-only restrictions for the calling session at call time.
+func (c *catalog) checkCallerScope(blockReadOnly, blockLookAround bool) error {
 	if c.owner == nil {
-		return false
+		return nil
 	}
 	snap, ok := c.owner.sessions.Get(c.caller)
-	return ok && snap.ReadOnly
+	if !ok {
+		return nil
+	}
+	if blockReadOnly && snap.ReadOnly {
+		return errReadOnlyCaller
+	}
+	if blockLookAround && snap.Labels != nil && snap.Labels["kaji.bot_role"] == "look_around" {
+		return errLookAroundCaller
+	}
+	return nil
 }
 
 // livePrincipal re-reads the session's principal at call time so a revocation, expiry or narrowed grant applies to sessions that are already open.

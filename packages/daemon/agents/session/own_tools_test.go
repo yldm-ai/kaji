@@ -20,10 +20,14 @@ func TestReportsAndPaintingAskNobody(t *testing.T) {
 				"mcp__kaji__canvas_draw":     false,
 				"mcp__kaji__canvas_look":     false,
 				"mcp__kaji__report_progress": false,
+				"mcp__kaji__bot_suggest":     false,
+				"mcp__kaji__bot_create_item": true,
 				"mcp__kaji__create_session":  true,
 				"mcp__kaji__canvas_draw_all": true,
 				"mcp__other__canvas_draw":    true,
+				"mcp__other__bot_suggest":    true,
 				"canvas_draw":                true,
+				"bot_suggest":                true,
 			} {
 				r.wantAsked(tool+":", want)
 			}
@@ -32,6 +36,7 @@ func TestReportsAndPaintingAskNobody(t *testing.T) {
 				return map[string]protocol.McpServerConfig{KajiMCPServerName: {Type: "http", URL: "http://example.com/mcp"}}
 			})
 			r.wantAsked("mcp__kaji__canvas_draw:", true)
+			r.wantAsked("mcp__kaji__bot_suggest:", true)
 		})
 	}
 }
