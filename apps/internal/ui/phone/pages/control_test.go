@@ -1081,7 +1081,7 @@ func TestWaitingCardsShowPlainQuestionHostAgeAndOpenConversation(t *testing.T) {
 	if !r.Exists(cardSel+" >> text:macbook-pro.local") || r.Exists(cardSel+" >> text:842f574b78da") {
 		t.Fatal("deck waiting card did not show readable host name")
 	}
-	wantDeckAge := controlWhen(r.s.Scope, askedAt, time.Now())
+	wantDeckAge := controlWhen(r.s.Scope, askedAt, r.s.Scope.Now())
 	if wantDeckAge == "" || !r.Exists(cardSel+" >> text:"+wantDeckAge) {
 		t.Fatalf("deck waiting card missing age %q", wantDeckAge)
 	}
