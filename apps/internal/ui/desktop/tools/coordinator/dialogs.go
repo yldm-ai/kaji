@@ -23,6 +23,7 @@ func (d *desk) renameDialog(cx *core.Scope) core.Node {
 }
 
 func (d *desk) edit(cx *core.Scope, open *core.Signal[bool], id string, title, prompt, submit func(*core.Scope) string, rename bool) core.Node {
+	page := cx
 	return core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
 		target := d.mainID()
 		initial := ""
@@ -65,11 +66,14 @@ func (d *desk) edit(cx *core.Scope, open *core.Signal[bool], id string, title, p
 				d.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: target, Title: text})
 			} else {
 				task := sideTask{parent: target, text: text, allow: allow.GetUntracked()}
-				d.StartSideTask(task.parent, task.text, task.allow, func() {
-					d.unsent = task
-					if core.Untracked(d.Scope, d.mainID) == target {
-						open.Set(true)
+				d.StartSideTask(task.parent, task.text, task.allow, func() bool {
+					// The dialog can only come back where it was: not after the user left the page or the chat, or began another task.
+					if page.Disposed() || open.GetUntracked() || core.Untracked(d.Scope, d.mainID) != target {
+						return false
 					}
+					d.unsent = task
+					open.Set(true)
+					return true
 				})
 			}
 		}
