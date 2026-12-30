@@ -3,7 +3,6 @@
 package store
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -36,13 +35,14 @@ func (s *Store) migratePlacementQueue() error {
 
 // SaveQueuedPlacement keeps q until DeleteQueuedPlacement. One that is there already stays as it is.
 func (s *Store) SaveQueuedPlacement(q QueuedPlacement) error {
-	b, err := json.Marshal(q)
+	pb, b, err := encodePooledJSON(&q)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err = s.db.Exec(`INSERT INTO placement_queue(key, data, queued_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING`, q.Key, string(b), time.Now().UnixNano())
+	_, err = s.db.Exec(`INSERT INTO placement_queue(key, data, queued_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING`, q.Key, bytesToString(b), time.Now().UnixNano())
 	return err
 }
 
@@ -62,13 +62,15 @@ func (s *Store) ListQueuedPlacements() ([]QueuedPlacement, error) {
 	defer func() { _ = rows.Close() }()
 	var out []QueuedPlacement
 	var bad error
+	var key string
+	var raw []byte
+	scanArgs := []any{&key, &raw}
 	for rows.Next() {
-		var key, raw string
-		if err := rows.Scan(&key, &raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return out, errors.Join(bad, err)
 		}
 		var q QueuedPlacement
-		if err := json.Unmarshal([]byte(raw), &q); err != nil {
+		if err := unmarshalStoreJSON(raw, &q); err != nil {
 			bad = errors.Join(bad, fmt.Errorf("queued work %s: %w", key, err))
 			continue
 		}

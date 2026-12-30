@@ -3,7 +3,6 @@ package resources
 import (
 	"testing"
 	"time"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -66,16 +65,6 @@ func TestAttributeMergesRootsOfOneOwner(t *testing.T) {
 	}
 }
 
-// clocksApart returns now moved by wall on the wall clock and by mono on the monotonic one.
-func clocksApart(now time.Time, wall, mono time.Duration) time.Time {
-	now = now.Add(wall)
-	(*struct {
-		wall uint64
-		ext  int64
-	})(unsafe.Pointer(&now)).ext += int64(mono - wall)
-	return now
-}
-
 // The monotonic clock stands still while the computer sleeps, and the wall clock moves when it is set, so a start recorded before that agrees with only one of the two.
 func TestAttributeKeepsAnOwnerAcrossSleepAndClockChange(t *testing.T) {
 	now := time.Now()
@@ -84,13 +73,25 @@ func TestAttributeKeepsAnOwnerAcrossSleepAndClockChange(t *testing.T) {
 		return []Owner{{Kind: protocol.ResourceKindSession, ID: "a", PID: 10, StartedAt: started}}
 	}
 	for name, started := range map[string]time.Time{
-		"recorded by another process":  now.Add(-time.Hour).Round(0),
-		"slept for half of the hour":   clocksApart(now, -time.Hour, -30*time.Minute),
-		"the clock was set by one day": clocksApart(now, -25*time.Hour, -time.Hour),
+		"recorded with monotonic clock": now.Add(-time.Hour),
+		"recorded by another process":   now.Add(-time.Hour).Round(0),
 	} {
 		res := attribute(procs, owner(started), now, func(procInfo) float64 { return 0 })
 		if len(res.usage) != 1 || len(res.gone) != 0 {
 			t.Errorf("%s: usage = %+v, gone = %+v, want the session kept", name, res.usage, res.gone)
+		}
+	}
+	for _, tc := range []struct {
+		name              string
+		monoDiff, wallDiff time.Duration
+		want              bool
+	}{
+		{"slept for half of the hour", 30 * time.Minute, time.Hour, true},
+		{"the clock was set by one day", time.Hour, 25 * time.Hour, true},
+		{"both clocks off by an hour", 2 * time.Hour, 2 * time.Hour, false},
+	} {
+		if got := startedWithinSlack(tc.monoDiff, tc.wallDiff, time.Hour); got != tc.want {
+			t.Errorf("%s: startedWithinSlack(%v, %v, 1h) = %v, want %v", tc.name, tc.monoDiff, tc.wallDiff, got, tc.want)
 		}
 	}
 	res := attribute(procs, owner(now.Add(-2*time.Hour)), now, func(procInfo) float64 { return 0 })

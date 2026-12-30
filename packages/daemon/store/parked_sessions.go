@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -37,20 +36,25 @@ CREATE TABLE IF NOT EXISTS session_parked_sessions (
 
 // ParkSession stores p as sessionID's parked session for p.Provider, replacing an earlier one.
 func (s *Store) ParkSession(sessionID string, p ParkedSession) error {
-	b, err := json.Marshal(p.Persistence)
+	pb, b, err := encodePooledJSON(&p.Persistence)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
 	if p.ParkedAt.IsZero() {
 		p.ParkedAt = time.Now().UTC()
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err = s.db.Exec(`
-		INSERT INTO session_parked_sessions(session_id, provider, parked_seq, parked_at, persistence_json)
-		VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(session_id, provider) DO UPDATE SET parked_seq=excluded.parked_seq, parked_at=excluded.parked_at, persistence_json=excluded.persistence_json
-	`, sessionID, p.Provider, p.ParkedSeq, p.ParkedAt.UnixNano(), string(b))
+	if s.stmts != nil && s.stmts.upsertParkedSession != nil {
+		_, err = s.stmts.upsertParkedSession.Exec(sessionID, p.Provider, p.ParkedSeq, p.ParkedAt.UnixNano(), bytesToString(b))
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO session_parked_sessions(session_id, provider, parked_seq, parked_at, persistence_json)
+			VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(session_id, provider) DO UPDATE SET parked_seq=excluded.parked_seq, parked_at=excluded.parked_at, persistence_json=excluded.persistence_json
+		`, sessionID, p.Provider, p.ParkedSeq, p.ParkedAt.UnixNano(), bytesToString(b))
+	}
 	return err
 }
 
@@ -60,7 +64,7 @@ func (s *Store) TakeParkedSession(sessionID, provider string) (ParkedSession, bo
 	defer s.mu.Unlock()
 	var (
 		seq, ts int64
-		raw     string
+		raw     []byte
 	)
 	err := s.db.QueryRow(`SELECT parked_seq, parked_at, persistence_json FROM session_parked_sessions WHERE session_id = ? AND provider = ?`, sessionID, provider).Scan(&seq, &ts, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -70,7 +74,7 @@ func (s *Store) TakeParkedSession(sessionID, provider string) (ParkedSession, bo
 		return ParkedSession{}, false, err
 	}
 	p := ParkedSession{Provider: provider, ParkedSeq: seq, ParkedAt: time.Unix(0, ts).UTC()}
-	if err := json.Unmarshal([]byte(raw), &p.Persistence); err != nil {
+	if err := unmarshalStoreJSON(raw, &p.Persistence); err != nil {
 		return ParkedSession{}, false, err
 	}
 	if _, err := s.db.Exec(`DELETE FROM session_parked_sessions WHERE session_id = ? AND provider = ?`, sessionID, provider); err != nil {

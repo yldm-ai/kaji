@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -37,21 +36,31 @@ func (s *Store) SaveRestack(r protocol.Restack) (protocol.Restack, error) {
 		r.CreatedAt = now
 	}
 	r.UpdatedAt = now
-	b, err := json.Marshal(r)
+	pb, b, err := encodePooledJSON(&r)
 	if err != nil {
 		return r, err
 	}
-	_, err = s.db.Exec(`
-		INSERT INTO restacks(id, workspace_id, status, data, created_at) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, status=excluded.status, data=excluded.data
-	`, r.ID, r.WorkspaceID, string(r.Status), string(b), r.CreatedAt.UnixNano())
+	defer putPooledJSON(pb)
+	if s.stmts != nil && s.stmts.upsertRestack != nil {
+		_, err = s.stmts.upsertRestack.Exec(r.ID, r.WorkspaceID, string(r.Status), bytesToString(b), r.CreatedAt.UnixNano())
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO restacks(id, workspace_id, status, data, created_at) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, status=excluded.status, data=excluded.data
+		`, r.ID, r.WorkspaceID, string(r.Status), bytesToString(b), r.CreatedAt.UnixNano())
+	}
 	return r, err
 }
 
 // GetRestack returns one restack by ID.
 func (s *Store) GetRestack(id string) (protocol.Restack, bool, error) {
 	var raw []byte
-	err := s.roDB().QueryRow(`SELECT data FROM restacks WHERE id = ?`, id).Scan(&raw)
+	var err error
+	if s.stmts != nil && s.stmts.getRestack != nil {
+		err = s.stmts.getRestack.QueryRow(id).Scan(&raw)
+	} else {
+		err = s.roDB().QueryRow(`SELECT data FROM restacks WHERE id = ?`, id).Scan(&raw)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.Restack{}, false, nil
 	}
@@ -59,24 +68,33 @@ func (s *Store) GetRestack(id string) (protocol.Restack, bool, error) {
 		return protocol.Restack{}, false, err
 	}
 	var r protocol.Restack
-	return r, true, json.Unmarshal(raw, &r)
+	return r, true, unmarshalStoreJSON(raw, &r)
 }
 
 // ListPendingRestacks returns the restacks still waiting for their session's turn to end, oldest first.
 func (s *Store) ListPendingRestacks() ([]protocol.Restack, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM restacks WHERE status = ? ORDER BY created_at ASC, rowid ASC`, string(protocol.RestackPending))
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listPendingRestacks != nil {
+		rows, err = s.stmts.listPendingRestacks.Query(string(protocol.RestackPending))
+	} else {
+		rows, err = s.roDB().Query(`SELECT data FROM restacks WHERE status = ? ORDER BY created_at ASC, rowid ASC`, string(protocol.RestackPending))
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []protocol.Restack
+	var raw []byte
+	scanArgs := []any{&raw}
 	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var r protocol.Restack
-		if err := json.Unmarshal(raw, &r); err != nil {
+		if err := unmarshalStoreJSON(raw, &r); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

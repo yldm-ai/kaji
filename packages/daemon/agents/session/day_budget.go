@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/cronwake"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -178,9 +180,13 @@ func (m *Manager) readDayLocked() bool {
 	var stored automationDay
 	if err := m.store.AutomationDay(b.day, &stored); err != nil {
 		slog.Warn("reading what automations spent today failed", "err", err)
-		var syntax *json.SyntaxError
-		var field *json.UnmarshalTypeError
-		if !errors.As(err, &syntax) && !errors.As(err, &field) {
+		var (
+			syntax   *json.SyntaxError
+			field    *json.UnmarshalTypeError
+			v2Syntax *jsontext.SyntacticError
+			v2Field  *jsonv2.SemanticError
+		)
+		if !errors.As(err, &syntax) && !errors.As(err, &field) && !errors.As(err, &v2Syntax) && !errors.As(err, &v2Field) {
 			return false
 		}
 		// A record that does not parse stays like that. What could be read of it counts.

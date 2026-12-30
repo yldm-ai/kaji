@@ -46,8 +46,12 @@ const startSlack = 3 * time.Second
 
 // startedThen reports whether a process that has run for elapsed at now is the one recorded as started at recorded. The clocks disagree after the computer slept, during which the monotonic one stands still, and after the wall clock was set, so agreement on either one is enough.
 func startedThen(now time.Time, elapsed time.Duration, recorded time.Time) bool {
+	return startedWithinSlack(now.Sub(recorded), now.Round(0).Sub(recorded.Round(0)), elapsed)
+}
+
+func startedWithinSlack(monoElapsed, wallElapsed, elapsed time.Duration) bool {
 	near := func(d time.Duration) bool { return d >= -startSlack && d <= startSlack }
-	return near(now.Sub(recorded)-elapsed) || near(now.Round(0).Sub(recorded.Round(0))-elapsed)
+	return near(monoElapsed-elapsed) || near(wallElapsed-elapsed)
 }
 
 // attribution is the result of summing owner process trees.

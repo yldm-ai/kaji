@@ -3,8 +3,6 @@
 package store
 
 import (
-	"encoding/json"
-
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -23,13 +21,14 @@ func (s *Store) migrateNodeCredentials() error {
 
 // SaveNodeCredential inserts or replaces one credential.
 func (s *Store) SaveNodeCredential(c protocol.NodeCredential) error {
-	b, err := json.Marshal(c)
+	pb, b, err := encodePooledJSON(&c)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err = s.db.Exec(`INSERT INTO node_credentials(id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`, c.ID, string(b))
+	_, err = s.db.Exec(`INSERT INTO node_credentials(id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`, c.ID, bytesToString(b))
 	return err
 }
 
@@ -49,13 +48,14 @@ func (s *Store) ListNodeCredentials() ([]protocol.NodeCredential, error) {
 	}
 	defer rows.Close()
 	var out []protocol.NodeCredential
+	var data []byte
+	scanArgs := []any{&data}
 	for rows.Next() {
-		var data string
-		if err := rows.Scan(&data); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var c protocol.NodeCredential
-		if err := json.Unmarshal([]byte(data), &c); err != nil {
+		if err := unmarshalStoreJSON(data, &c); err != nil {
 			return nil, err
 		}
 		out = append(out, c)

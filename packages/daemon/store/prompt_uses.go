@@ -3,7 +3,7 @@
 package store
 
 import (
-	"encoding/json"
+	"database/sql"
 	"time"
 
 	"github.com/google/uuid"
@@ -46,10 +46,11 @@ func (s *Store) migratePromptUses() error {
 // KeepPromptUse adds u to the history of its prompt, that of u.Scope and u.Repository, which holds the newest protocol.PromptUsesKept.
 func (s *Store) KeepPromptUse(u protocol.PromptUse) error {
 	u.ID, u.At, u.SessionTitle = uuid.NewString(), time.Now().UTC(), ""
-	raw, err := json.Marshal(u)
+	pb, raw, err := encodePooledJSON(&u)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.Begin()
@@ -57,7 +58,7 @@ func (s *Store) KeepPromptUse(u protocol.PromptUse) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(`INSERT INTO prompt_uses(id, prompt, session_id, at, data, scope, repository) VALUES (?, ?, ?, ?, ?, ?, ?)`, u.ID, u.Prompt, u.SessionID, u.At.UnixNano(), string(raw), string(u.Scope), u.Repository); err != nil {
+	if _, err := tx.Exec(`INSERT INTO prompt_uses(id, prompt, session_id, at, data, scope, repository) VALUES (?, ?, ?, ?, ?, ?, ?)`, u.ID, u.Prompt, u.SessionID, u.At.UnixNano(), bytesToString(raw), string(u.Scope), u.Repository); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM prompt_uses WHERE id IN (SELECT id FROM prompt_uses WHERE prompt = ? AND scope = ? AND repository = ? ORDER BY at DESC, rowid DESC LIMIT -1 OFFSET ?)`, u.Prompt, string(u.Scope), u.Repository, protocol.PromptUsesKept); err != nil {
@@ -68,19 +69,28 @@ func (s *Store) KeepPromptUse(u protocol.PromptUse) error {
 
 // PromptUses returns the kept uses of the prompt name of scope and repository, the newest first, and with them those that were kept without a scope. An empty scope returns the uses of every prompt of that name.
 func (s *Store) PromptUses(name string, scope protocol.PromptScope, repository string) ([]protocol.PromptUse, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM prompt_uses WHERE prompt = ?1 AND (?2 = '' OR scope = '' OR (scope = ?2 AND repository = ?3)) ORDER BY at DESC, rowid DESC`, name, string(scope), repository)
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listPromptUses != nil {
+		rows, err = s.stmts.listPromptUses.Query(name, string(scope), repository)
+	} else {
+		rows, err = s.roDB().Query(`SELECT data FROM prompt_uses WHERE prompt = ?1 AND (?2 = '' OR scope = '' OR (scope = ?2 AND repository = ?3)) ORDER BY at DESC, rowid DESC`, name, string(scope), repository)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []protocol.PromptUse{}
+	var raw []byte
+	scanArgs := []any{&raw}
 	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var u protocol.PromptUse
-		if err := json.Unmarshal([]byte(raw), &u); err != nil {
+		if err := unmarshalStoreJSON(raw, &u); err != nil {
 			return nil, err
 		}
 		out = append(out, u)

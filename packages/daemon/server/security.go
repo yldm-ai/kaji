@@ -286,41 +286,12 @@ func isWebSocketSameOrigin(origin, requestHost string) bool {
 	if origin == "" || requestHost == "" {
 		return false
 	}
-	var scheme, rest string
-	if strings.HasPrefix(origin, "http://") {
-		scheme, rest = "http", origin[len("http://"):]
-	} else if strings.HasPrefix(origin, "https://") {
-		scheme, rest = "https", origin[len("https://"):]
-	}
-	if scheme != "" {
-		if rest == requestHost {
-			return true
-		}
-		// Fast path for standard origins without path/query/userinfo.
-		if !strings.ContainsAny(rest, "/?#@") {
-			originHost, originPort, ok := parseHostAuthority(rest)
-			if !ok {
-				return false
-			}
-			if originPort == "" {
-				originPort = defaultPortForScheme(scheme)
-			}
-			reqHost, reqPort, ok := parseHostAuthority(requestHost)
-			if !ok {
-				return false
-			}
-			if reqPort == "" {
-				reqPort = defaultPortForScheme(scheme)
-			}
-			if originPort != reqPort {
-				return false
-			}
-			return isLoopbackAlias(originHost) && isLoopbackAlias(reqHost)
-		}
-	}
 	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" {
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return false
+	}
+	if u.Host == requestHost && u.Path == "" && u.RawQuery == "" && u.Fragment == "" && u.User == nil {
+		return true
 	}
 	originPort := u.Port()
 	if originPort == "" {

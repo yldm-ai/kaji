@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -121,7 +120,7 @@ func scanSessionPRRefsRows(rows *sql.Rows) ([]protocol.SessionPRRef, error) {
 			return nil, err
 		}
 		var ref protocol.SessionPRRef
-		if err := json.Unmarshal(raw, &ref); err != nil {
+		if err := unmarshalStoreJSON(raw, &ref); err != nil {
 			return nil, err
 		}
 		out = append(out, ref)

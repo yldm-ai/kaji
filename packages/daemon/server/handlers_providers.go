@@ -32,7 +32,7 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 		return true
 	case protocol.MsgSessionPreferencesUpdateReq:
 		var change protocol.SessionPreferenceChange
-		if err := json.Unmarshal(sm.Data, &change); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &change); err != nil {
 			d.sendSessionReply(client, protocol.MsgSessionPreferencesUpdateResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -44,7 +44,7 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 		return true
 	case protocol.MsgProviderVerifyReq:
 		var req protocol.ProviderVerifyRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgProviderVerifyResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -54,7 +54,7 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgProviderRefreshReq:
 		var req protocol.ProviderTargetRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		snap, err := d.providers().RefreshIn(ctx, req.Provider, req.Cwd)
 		if err != nil && providers.IsSignInError(err) {
 			err = &protocol.ProviderError{Code: protocol.ProviderErrSignIn, Message: err.Error()}
@@ -64,21 +64,21 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgProviderDiagnosticReq:
 		var req protocol.ProviderTargetRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		diag, err := d.providers().Diagnostic(ctx, req.Provider)
 		d.sendSessionReply(client, protocol.MsgProviderDiagnosticResp, sm.RequestID, diag, err)
 		return true
 
 	case protocol.MsgProviderUpdateCheckReq:
 		var req protocol.ProviderTargetRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		check, err := d.providers().CheckUpdate(ctx, req.Provider, req.Force)
 		d.sendSessionReply(client, protocol.MsgProviderUpdateCheckResp, sm.RequestID, check, err)
 		return true
 
 	case protocol.MsgProviderUpdateReq:
 		var req protocol.ProviderTargetRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		if req.WhenIdle && d.providerAtWork(req.Provider) {
 			d.sendSessionReply(client, protocol.MsgProviderUpdateResp, sm.RequestID, protocol.ProviderUpdateResult{Provider: req.Provider, Busy: true}, nil)
 			return true
@@ -89,14 +89,14 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgProviderCommandsReq:
 		var req protocol.ProviderCommandsRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		cmds, err := d.providers().ListCommands(ctx, req.Provider, req.Cwd)
 		d.sendSessionReply(client, protocol.MsgProviderCommandsResp, sm.RequestID, cmds, err)
 		return true
 
 	case protocol.MsgSubagentDefinitionsReq:
 		var req protocol.SubagentDefinitionsRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		list, err := d.providers().ListSubagentDefinitions(ctx, req.Provider, req.Cwd)
 		d.sendSessionReply(client, protocol.MsgSubagentDefinitionsResp, sm.RequestID, list, err)
 		return true
@@ -107,14 +107,14 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgACPCatalogAddReq:
 		var req protocol.ACPCatalogAddRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		cfg, err := d.addACPCatalogEntry(req.ID)
 		d.sendSessionReply(client, protocol.MsgACPCatalogAddResp, sm.RequestID, d.clientConfig(cfg), err)
 		return true
 
 	case protocol.MsgProviderAccountAddReq:
 		var req protocol.ProviderAccountAddRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		id, cfg, err := d.addProviderAccount(req.Provider, req.Name)
 		d.sendSessionReply(client, protocol.MsgProviderAccountAddResp, sm.RequestID, protocol.ProviderAccountAddResult{Provider: id, Config: d.clientConfig(cfg)}, err)
 		return true
@@ -144,7 +144,7 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 // providerSlashCommands returns the provider-native commands for an optional {provider, cwd} commands.list payload.
 func (d *Daemon) providerSlashCommands(ctx context.Context, data json.RawMessage) []protocol.SlashCommand {
 	var req protocol.ProviderCommandsRequest
-	if len(data) == 0 || json.Unmarshal(data, &req) != nil || req.Provider == "" {
+	if len(data) == 0 || unmarshalWireJSON(data, &req) != nil || req.Provider == "" {
 		return nil
 	}
 	cmds, _ := d.providers().ListCommands(ctx, req.Provider, req.Cwd)

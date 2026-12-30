@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -76,7 +75,7 @@ func (s *Store) ArenaResults(projectID string) ([]protocol.ArenaResult, error) {
 			return nil, err
 		}
 		var r protocol.ArenaResult
-		if err := json.Unmarshal(raw, &r); err != nil {
+		if err := unmarshalStoreJSON(raw, &r); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

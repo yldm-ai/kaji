@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -27,7 +26,7 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 	switch sm.Type {
 	case protocol.MsgMcpServerListReq:
 		var req protocol.McpServerListRequest
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			err = d.authorizeMcpScope(client, req.Scope, req.ScopeID, false)
 		}
@@ -49,7 +48,7 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 
 	case protocol.MsgMcpServerSetReq:
 		var req protocol.McpServerSetRequest
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			err = d.checkMcpServer(client, &req.Server)
 		}
@@ -67,7 +66,7 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 
 	case protocol.MsgMcpServerDeleteReq:
 		var req protocol.McpServerDeleteRequest
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			err = d.authorizeMcpScope(client, req.Scope, req.ScopeID, true)
 		}
@@ -85,7 +84,7 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 
 	case protocol.MsgMcpServerTestReq:
 		var req protocol.McpServerTestRequest
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			err = d.checkMcpServer(client, &req.Server)
 		}
@@ -99,7 +98,7 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 	case protocol.MsgMcpSignInStartReq:
 		var req protocol.McpSignInStartRequest
 		var res protocol.McpSignInStartResponse
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			err = d.authorizeMcpScope(client, req.Scope, req.ScopeID, true)
 		}
@@ -115,7 +114,7 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 	case protocol.MsgMcpSignInFinishReq:
 		var req protocol.McpSignInFinishRequest
 		var res protocol.McpServerTestResponse
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			if flow := d.takeMcpSignIn(req.ID); flow == nil {
 				err = errors.New("this sign-in is over: start it again")
@@ -128,7 +127,7 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 
 	case protocol.MsgMcpSignOutReq:
 		var req protocol.McpSignOutRequest
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			err = d.authorizeMcpScope(client, req.Scope, req.ScopeID, true)
 		}
@@ -141,7 +140,7 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 	case protocol.MsgMcpDirectorySearchReq:
 		var req protocol.McpDirectorySearchRequest
 		var res protocol.McpDirectorySearchResponse
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			res, err = d.opts.McpDirectory.Search(ctx, req.Query, req.Cursor)
 		}
