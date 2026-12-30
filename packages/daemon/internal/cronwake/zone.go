@@ -4,6 +4,7 @@ package cronwake
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -63,6 +64,10 @@ func Parse(expr, tz string) (cron.Schedule, error) {
 			return nil, fmt.Errorf("invalid timezone %q: %w", tz, err)
 		}
 	}
+	// robfig slices the zone name up to the first space, even when it is missing.
+	if (strings.HasPrefix(expr, "TZ=") || strings.HasPrefix(expr, "CRON_TZ=")) && !strings.Contains(expr, " ") {
+		return nil, fmt.Errorf("invalid cron expression %q: missing schedule after timezone", expr)
+	}
 	parsed, err := cron.ParseStandard(expr)
 	if err != nil {
 		return nil, fmt.Errorf("invalid cron expression %q: %w", expr, err)
@@ -74,7 +79,7 @@ func Parse(expr, tz string) (cron.Schedule, error) {
 	if loc == nil && spec.Location != time.Local {
 		loc = spec.Location
 	}
-	if spec.Hour&everyHour != 0 {
+	if spec.Hour&everyHour == everyHour {
 		return hourlySpec{spec: *spec, loc: loc}, nil
 	}
 	wall := *spec
@@ -85,8 +90,8 @@ func Parse(expr, tz string) (cron.Schedule, error) {
 	return fixedSpec{wall: &wall, loc: loc}, nil
 }
 
-// everyHour is the bit robfig cron sets in a field that is a star.
-const everyHour = 1 << 63
+// Match all 24 hour bits, whether written as * or as an explicit range.
+const everyHour = (1 << 24) - 1
 
 // clockChange is more than any change of the clocks.
 const clockChange = 3 * time.Hour
@@ -130,9 +135,23 @@ func (s fixedSpec) Next(t time.Time) time.Time {
 			return wall
 		}
 		at := offWall(wall, loc)
-		if at.After(t) {
-			return at.In(t.Location())
+		if !at.After(t) {
+			continue
 		}
+		// A skipped time can move past a regular run. On Lord Howe, for
+		// example, 02:15 moves to 02:45, but 02:30 still comes first.
+		if onWall(at).After(wall) {
+			start, _ := at.ZoneBounds()
+			after := onWall(start).Add(-time.Second)
+			if !from.Before(start) {
+				after = onWall(from)
+			}
+			regular := s.wall.Next(after)
+			if !regular.IsZero() && regular.Before(onWall(at)) {
+				at = offWall(regular, loc)
+			}
+		}
+		return at.In(t.Location())
 	}
 }
 

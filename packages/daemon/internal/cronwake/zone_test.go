@@ -8,6 +8,14 @@ import (
 	"time"
 )
 
+func TestParseZoneWithoutSchedule(t *testing.T) {
+	for _, expr := range []string{"TZ=UTC", "CRON_TZ=Asia/Tokyo"} {
+		if _, err := Parse(expr, ""); err == nil {
+			t.Errorf("accepted %q without a schedule", expr)
+		}
+	}
+}
+
 // A time that the change to summer time skips is made up for on that day, and one that comes twice in autumn runs once.
 func TestParseAcrossSummerTime(t *testing.T) {
 	const ny, berlin = "America/New_York", "Europe/Berlin"
@@ -17,6 +25,7 @@ func TestParseAcrossSummerTime(t *testing.T) {
 		want             []string
 	}{
 		{"skipped", "30 2 * * *", ny, "2027-03-14", []string{"03:30 EDT"}},
+		{"half hour jump", "15,30 2 * * *", "Australia/Lord_Howe", "2027-10-03", []string{"02:30 +11", "02:45 +11"}},
 		{"skipped in Europe", "15 2 * * *", berlin, "2027-03-28", []string{"03:15 CEST"}},
 		{"skipped on a day of the month", "30 2 14 * *", ny, "2027-03-14", []string{"03:30 EDT"}},
 		{"skipped on a weekday", "30 2 * * 0", ny, "2027-03-14", []string{"03:30 EDT"}},
@@ -41,6 +50,9 @@ func TestParseAcrossSummerTime(t *testing.T) {
 		var got []string
 		for at := spec.Next(day.Add(-time.Second)); at.Before(day.AddDate(0, 0, 1)); at = spec.Next(at) {
 			got = append(got, at.In(loc).Format("15:04 MST"))
+			if len(got) > len(c.want) {
+				break
+			}
 		}
 		if len(got) != len(c.want) {
 			t.Errorf("%s: %q runs at %v, want %v", c.name, c.expr, got, c.want)
@@ -72,17 +84,19 @@ func TestParseEveryHour(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec, err := Parse("30 * * * *", "America/New_York")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for day, want := range map[time.Time]int{time.Date(2027, 3, 14, 0, 0, 0, 0, loc): 23, time.Date(2027, 11, 7, 0, 0, 0, 0, loc): 25} {
-		n := 0
-		for at := spec.Next(day.Add(-time.Second)); at.Before(day.AddDate(0, 0, 1)); at = spec.Next(at) {
-			n++
+	for _, expr := range []string{"30 * * * *", "30 0-23 * * *"} {
+		spec, err := Parse(expr, "America/New_York")
+		if err != nil {
+			t.Fatal(err)
 		}
-		if n != want {
-			t.Errorf("an hourly schedule runs %d times on %s, want %d", n, day.Format(time.DateOnly), want)
+		for day, want := range map[time.Time]int{time.Date(2027, 3, 14, 0, 0, 0, 0, loc): 23, time.Date(2027, 11, 7, 0, 0, 0, 0, loc): 25} {
+			n := 0
+			for at := spec.Next(day.Add(-time.Second)); at.Before(day.AddDate(0, 0, 1)); at = spec.Next(at) {
+				n++
+			}
+			if n != want {
+				t.Errorf("%q runs %d times on %s, want %d", expr, n, day.Format(time.DateOnly), want)
+			}
 		}
 	}
 }
