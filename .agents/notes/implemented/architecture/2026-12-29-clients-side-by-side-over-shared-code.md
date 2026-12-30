@@ -64,6 +64,8 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 
 `TestIndependentReleaseChannels` checks the five manifests and the manual release choices. The version tests reject individual view releases. `TestMuseStartsWithMainChat`, `TestOpsKeepsDispatchDraft` and `TestDevelopmentViews` check the landing pages, switching views and the return to work.
 
+The live Claude group test uses `KAJI_LIVE_CLAUDE_GUI=1` and `KAJI_LIVE_CLAUDE_HOME` set to the signed-in user’s home directory. Only the Claude process receives that home. The client and daemon keep their temporary homes. Setting just the Claude configuration directory left the CLI signed out on macOS.
+
 Seeing an outgoing message proves only that the client sent it. With `KAJI_LIVE_CODEX_GUI=1` and `KAJI_LIVE_CODEX_HOME` pointing to a signed-in Codex home, the `TestLive` cases in Coordinator, Flow and the eight tools use a real account and may incur charges. Run only those packages and cases. The daemon and checkout are temporary. Most task tests commit a random release identifier to that checkout and ask the agent to read it without putting the answer in the prompt. Review checks the requested edit on disk, Chat checks both replies in the window, and Inbox opens an actual failed turn. In Coordinator the main conversation must report the identifier after the user returns one of two sibling results. Studio also needs `KAJI_STUDIO_LIVE_CODEX=1` for its delivery test.
 
 Each of the eight tools has a `TestFocused` scenario against an isolated daemon and Git repository. `TestTeamWorkflowBot` runs a workflow, removes the bot from the project team and checks that the next run fails without creating a session.

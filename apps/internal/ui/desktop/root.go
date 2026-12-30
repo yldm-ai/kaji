@@ -371,7 +371,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			// Main screen content, under the notice that this computer is being controlled from another device.
 			core.View{
 				TestID: "destination-host",
-				// The side buttons of a mouse, here rather than on the whole window: a dialog over it keeps its place.
+				// Claim side buttons on press so native navigation cannot consume them before the click. Dialogs above this view keep their own input.
+				OnMouseDown: func(core.MouseButtonEvent) { app.RecordUserActivity() },
 				OnAuxClick: func(e core.AuxClickEvent) {
 					switch e.Button {
 					case core.MouseButtonBack:
