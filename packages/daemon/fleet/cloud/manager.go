@@ -1209,6 +1209,19 @@ code=$?
 if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then cloud-init status --long; exit 1; fi
 git --version`
 
+// diskScript checks that the root file system has the size of the disk that was ordered, $want in GB, and prints its size and free space in bytes. cloud-init grows it at the first boot, but a failure there does not fail the boot, and the node would go on with the size of its image. A fifth less is what boot partitions and the file system itself may take.
+const diskScript = `size() { df -B1 --output=size / | tail -n 1 | tr -d ' '; }
+least=$((want * 1000000000 * 4 / 5))
+if [ "$(size)" -lt "$least" ]; then
+  part=$(findmnt -no SOURCE /)
+  name=$(basename "$(readlink -f "$part")")
+  disk=$(lsblk -no PKNAME "$part" | head -n 1)
+  sudo growpart "/dev/$disk" "$(cat "/sys/class/block/$name/partition")" </dev/null >&2
+  if [ "$(findmnt -no FSTYPE /)" = xfs ]; then sudo xfs_growfs / </dev/null >&2; else sudo resize2fs "$part" </dev/null >&2; fi
+fi
+if [ "$(size)" -lt "$least" ]; then echo "the root file system has $(size) bytes on a disk of $want GB" >&2; exit 1; fi
+df -B1 --output=size,avail / | tail -n 1`
+
 func (m *Manager) boot(ctx context.Context, n *node, p Provider) error {
 	ctx, cancel := context.WithTimeout(ctx, bootTimeout)
 	defer cancel()
@@ -1272,6 +1285,21 @@ func (m *Manager) boot(ctx context.Context, n *node, p Provider) error {
 		if ctx.Err() == nil {
 			last = err
 		}
+		if sleep(ctx, pollInterval) != nil {
+			return late()
+		}
+	}
+	// One that was stopped holds work, which a small disk is no reason to keep from it.
+	for !rec.Prepared {
+		out, err := m.o.Run(ctx, target, fmt.Sprintf("want=%d\n", rec.Node.Spec.DiskGB)+diskScript)
+		if err == nil {
+			m.o.Logger.Info("cloud node disk", "node", rec.Node.ID, "orderedGB", rec.Node.Spec.DiskGB, "sizeAndFreeBytes", strings.Join(strings.Fields(out), " "))
+			break
+		}
+		if errors.As(err, new(*sshtunnel.ScriptError)) {
+			return fmt.Errorf("the machine does not use its whole disk: %w", err)
+		}
+		last = err
 		if sleep(ctx, pollInterval) != nil {
 			return late()
 		}
@@ -1504,6 +1532,9 @@ func (m *Manager) watch(n *node) {
 	}
 }
 
+// diskFull is what a node says about itself while it has less free space than placement keeps.
+const diskFull = "its disk is full, so it takes no new work"
+
 // observe updates the idle time of a node with what it answered, and destroys the node when it is due.
 func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 	now := time.Now().UTC()
@@ -1513,6 +1544,9 @@ func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 		rec.CheckedAt, rec.Node.Detail = now, ""
 		if len(a.Working) > 0 {
 			rec.Node.IdleSince, rec.Node.Detail = nil, "Working: "+strings.Join(a.Working, ", ")
+			if a.DiskFull {
+				rec.Node.Detail += "; " + diskFull
+			}
 			return
 		}
 		if rec.Node.IdleSince == nil || stale {
@@ -1522,11 +1556,17 @@ func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 		}
 		limit := time.Duration(rec.Node.Spec.IdleMinutes) * time.Minute
 		if unsaved {
-			limit = max(limit, unsavedIdle)
+			// A full node of the pool takes no work, and what it costs may be what keeps its replacement away.
+			if !a.DiskFull || !rec.Node.Pool {
+				limit = max(limit, unsavedIdle)
+			}
 			rec.Node.Detail = "Kept for work that exists nowhere else: " + strings.Join(a.Unsaved, ", ")
 			if n.salvageErr != "" {
 				rec.Node.Detail += "; it could not be copied here: " + n.salvageErr
 			}
+		}
+		if a.DiskFull {
+			rec.Node.Detail = strings.TrimPrefix(rec.Node.Detail+"; "+diskFull, "; ")
 		}
 		due = rec.Node.Spec.IdleMinutes != protocol.CloudIdleNever && now.Sub(*rec.Node.IdleSince) >= limit
 	})

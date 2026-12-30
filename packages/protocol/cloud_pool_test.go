@@ -38,12 +38,12 @@ func TestCloudPoolDefaults(t *testing.T) {
 }
 
 func TestCloudDiskGBForSessions(t *testing.T) {
-	for sessions, want := range map[int]int{0: 70, 1: 70, 2: 100, 4: 160} {
+	for sessions, want := range map[int]int{0: 100, 1: 100, 2: 100, 4: 160} {
 		if got := CloudDiskGBForSessions(sessions); got != want {
 			t.Errorf("sessions=%d: disk=%d, want %d", sessions, got, want)
 		}
 	}
-	for sessions, want := range map[int]int{1: 70, 3: 130} {
+	for sessions, want := range map[int]int{1: 100, 3: 130} {
 		p, _, err := readCloudPool(t, fmt.Sprintf("sessions_per_node: %d\n", sessions)).Resolve(nil)
 		if err != nil {
 			t.Fatal(err)

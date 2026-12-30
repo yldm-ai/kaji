@@ -553,7 +553,7 @@ func TestNodeComesUpAndIsDestroyedWhenIdle(t *testing.T) {
 		if !slices.Equal(w.cloned, []string{"https://example.com/acme/app.git"}) {
 			t.Fatalf("cloned %v", w.cloned)
 		}
-		if len(w.scripts) != 3 || w.scripts[0] != readyScript || !strings.Contains(w.scripts[1], "user.name") || !strings.Contains(w.scripts[2], "KAJI_SETUP") {
+		if len(w.scripts) != 4 || w.scripts[0] != readyScript || w.scripts[1] != "want=100\n"+diskScript || !strings.Contains(w.scripts[2], "user.name") || !strings.Contains(w.scripts[3], "KAJI_SETUP") {
 			t.Fatalf("scripts = %q", w.scripts)
 		}
 		if _, ok := w.secrets[setupKey(n.ID)]; ok {

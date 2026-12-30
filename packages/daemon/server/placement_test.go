@@ -29,7 +29,9 @@ type placedHost struct {
 	project protocol.Project
 	cpu     atomic.Int64
 	// load1 is the load average, unknown while it is 0.
-	load1        atomic.Int64
+	load1 atomic.Int64
+	// diskFree is the free disk space in GB, unknown while it is 0.
+	diskFree     atomic.Int64
 	fleetOptions *FleetOptions
 	// slowSSH, while set, is what the daemon waits for when it looks up the address of a host, as it does for ssh.
 	slowSSH atomic.Pointer[chan struct{}]
@@ -44,6 +46,9 @@ func (h *placedHost) load() protocol.MachineStatus {
 	}
 	if load1 := float64(h.load1.Load()); load1 != 0 {
 		st.Load1 = &load1
+	}
+	if gb := h.diskFree.Load(); gb != 0 {
+		st.Disks = []protocol.DiskStatus{{Path: "/", Free: uint64(gb) << 30, Total: 100 << 30}}
 	}
 	return st
 }

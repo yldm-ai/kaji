@@ -182,6 +182,11 @@ func TestCloudActivity(t *testing.T) {
 	}
 	gitT(t, there.repo, "pull", "--quiet", "origin", "main")
 	unsaved("")
+	for gb, full := range map[int64]bool{2: true, 80: false} {
+		if there.diskFree.Store(gb); activity().DiskFull != full {
+			t.Fatalf("%d GB free: full = %v", gb, !full)
+		}
+	}
 
 	// An agent made this worktree itself; the daemon has no workspace for it.
 	tree := filepath.Join(filepath.Dir(there.repo), "side")
