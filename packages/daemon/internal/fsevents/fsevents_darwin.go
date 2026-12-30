@@ -53,7 +53,9 @@ type stream struct {
 }
 
 // New returns a watcher of nothing yet.
-func New() (*Watcher, error) {
+func New() (*Watcher, error) { return newWatcher(os.Lstat) }
+
+func newWatcher(lstat func(name string) (os.FileInfo, error)) (*Watcher, error) {
 	if err := load(); err != nil {
 		return nil, err
 	}
@@ -73,6 +75,7 @@ func New() (*Watcher, error) {
 	system.watchers[w.id] = w
 	system.mu.Unlock()
 	go w.pass()
+	go w.lookOut(lstat)
 	return w, nil
 }
 
@@ -224,13 +227,27 @@ func (w *Watcher) wakeUp() {
 	}
 }
 
+// lookOut looks after the topmost folders apart from the events, as a network volume that does not answer holds up whoever asks for a folder on it.
+func (w *Watcher) lookOut(lstat func(name string) (os.FileInfo, error)) {
+	ticker := time.NewTicker(lookInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-w.stop:
+			return
+		case <-ticker.C:
+			w.look(lstat)
+		}
+	}
+}
+
 // look reports the topmost folders that went away or came back since the last time.
-func (w *Watcher) look() {
+func (w *Watcher) look(lstat func(name string) (os.FileInfo, error)) {
 	w.mu.Lock()
 	streams := slices.Collect(maps.Values(w.streams))
 	w.mu.Unlock()
 	for _, s := range streams {
-		_, err := os.Lstat(s.root)
+		_, err := lstat(s.root)
 		gone := errors.Is(err, os.ErrNotExist)
 		w.mu.Lock()
 		if s.gone != gone {
@@ -268,15 +285,10 @@ func (w *Watcher) queueLocked(path string, flags uint32) {
 func (w *Watcher) pass() {
 	defer close(w.Errors)
 	defer close(w.Events)
-	ticker := time.NewTicker(lookInterval)
-	defer ticker.Stop()
 	for {
 		select {
 		case <-w.stop:
 			return
-		case <-ticker.C:
-			w.look()
-			continue
 		case <-w.wake:
 		}
 		w.mu.Lock()
@@ -337,8 +349,11 @@ const (
 	promptWait  = 300 * time.Millisecond
 )
 
-// Prompt reports whether this computer delivers events at once. The service behind FSEvents is shared by all programs, and where it is overloaded an event takes seconds.
-var Prompt = sync.OnceValue(func() bool {
+// Prompt is the first answer of Try in this process.
+var Prompt = sync.OnceValue(Try)
+
+// Try reports whether this computer delivers events at once now. The service behind FSEvents is shared by all programs, and where it is overloaded an event takes seconds.
+func Try() bool {
 	dir, err := os.MkdirTemp("", "kaji-fsevents-")
 	if err != nil {
 		return false
@@ -368,4 +383,4 @@ var Prompt = sync.OnceValue(func() bool {
 		}
 	}
 	return true
-})
+}
