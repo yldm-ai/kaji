@@ -37,11 +37,13 @@ type ReviewNotesState struct {
 	// edits counts the optimistic changes shown over the loaded timeline (updateThreads); a load started before the latest one, or while one was pending, is dropped (ReloadPR).
 	edits int
 
-	// Memoized anchored notes & comment lists so diff views and the comment column anchor once per diff/note change.
-	anchored       *core.Memo[[]protocol.ReviewNote]
-	anchoredByFile *core.Memo[map[string][]protocol.ReviewNote]
-	comments       *core.Memo[[]ReviewComment]
-	listed         *core.Memo[[]ReviewComment]
+	// Memoized anchored notes, PR threads & comment lists so diff views and the comment column compute once per change.
+	anchored          *core.Memo[[]protocol.ReviewNote]
+	anchoredByFile    *core.Memo[map[string][]protocol.ReviewNote]
+	threads           *core.Memo[[]protocol.PRThread]
+	unresolvedThreads *core.Memo[int]
+	comments          *core.Memo[[]ReviewComment]
+	listed            *core.Memo[[]ReviewComment]
 }
 
 // ReviewCommentsFold is what the user chose for the comments under the diff.
@@ -267,6 +269,19 @@ func newReviewNotesState(cx *core.Scope, s *AppState) *ReviewNotesState {
 		}
 		return m
 	}, nil)
+	r.threads = core.NewMemoFunc(cx, func() []protocol.PRThread {
+		return PRThreads(r.PRTimeline())
+	}, nil)
+	r.unresolvedThreads = core.NewMemo(cx, func() int {
+		n := 0
+		threads := r.threads.Get()
+		for i := range threads {
+			if !threads[i].IsResolved {
+				n++
+			}
+		}
+		return n
+	})
 	r.comments = core.NewMemoFunc(cx, func() []ReviewComment {
 		return MergeReviewComments(r.anchored.Get(), r.Threads())
 	}, nil)

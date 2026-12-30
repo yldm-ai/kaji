@@ -801,37 +801,90 @@ func (r *ControlRow) taskStatus(open bool) string {
 
 // controlMissions are the missions that own a row, the latest first: a retry stands for the attempt it replaces, and one called off stands for nothing.
 func controlMissions(items []protocol.BotItem) []protocol.BotItem {
-	replaced := map[string]bool{}
-	for _, it := range items {
-		if it.Studio != nil && it.Studio.Previous != "" && it.Studio.QueuedAt == nil {
-			replaced[it.Studio.Previous] = true
+	if len(items) == 0 {
+		return nil
+	}
+	var replaced map[string]struct{}
+	for i := range items {
+		st := items[i].Studio
+		if st != nil && st.Previous != "" && st.QueuedAt == nil {
+			if replaced == nil {
+				replaced = make(map[string]struct{}, 8)
+			}
+			replaced[st.Previous] = struct{}{}
 		}
 	}
-	var out []protocol.BotItem
-	for _, it := range items {
-		if it.Studio == nil || it.Studio.Phase == "cancelled" || replaced[it.ID] && (it.Status == protocol.BotItemClosed || it.Studio.Phase == "stopped" || it.Studio.Phase == "returned") {
+	type missionOrderKey struct {
+		idx    int
+		closed bool
+		sec    int64
+		nsec   int32
+	}
+	var stackBuf [128]missionOrderKey
+	keys := stackBuf[:0]
+	if len(items) > len(stackBuf) {
+		keys = make([]missionOrderKey, 0, len(items))
+	}
+	for i := range items {
+		it := &items[i]
+		st := it.Studio
+		if st == nil || st.Phase == "cancelled" {
 			continue
 		}
-		out = append(out, it)
+		if replaced != nil && (it.Status == protocol.BotItemClosed || st.Phase == "stopped" || st.Phase == "returned") {
+			if _, ok := replaced[it.ID]; ok {
+				continue
+			}
+		}
+		t := it.CreatedAt
+		keys = append(keys, missionOrderKey{
+			idx:    i,
+			closed: it.Status == protocol.BotItemClosed,
+			sec:    t.Unix(),
+			nsec:   int32(t.Nanosecond()),
+		})
 	}
-	slices.SortStableFunc(out, func(a, b protocol.BotItem) int {
-		// Work that goes on keeps its workspace from what was accepted there before.
-		if x, y := a.Status == protocol.BotItemClosed, b.Status == protocol.BotItemClosed; x != y {
-			if x {
+	if len(keys) == 0 {
+		return nil
+	}
+	if len(keys) > 1 {
+		slices.SortStableFunc(keys, func(a, b missionOrderKey) int {
+			// Work that goes on keeps its workspace from what was accepted there before.
+			if a.closed != b.closed {
+				if a.closed {
+					return 1
+				}
+				return -1
+			}
+			if a.sec != b.sec {
+				if b.sec < a.sec {
+					return -1
+				}
 				return 1
 			}
-			return -1
-		}
-		return b.CreatedAt.Compare(a.CreatedAt)
-	})
+			if a.nsec != b.nsec {
+				if b.nsec < a.nsec {
+					return -1
+				}
+				return 1
+			}
+			return 0
+		})
+	}
+	out := make([]protocol.BotItem, len(keys))
+	for i, k := range keys {
+		out[i] = items[k.idx]
+	}
 	return out
 }
 
 // missionLead is who leads mission it, with the look the office gives a lead it keeps no record of.
 func missionLead(it protocol.BotItem, staff []protocol.StudioEmployee) protocol.StudioEmployee {
 	if id := it.StudioEmployeeID(0); id != "" {
-		if i := slices.IndexFunc(staff, func(p protocol.StudioEmployee) bool { return p.ID == id }); i >= 0 {
-			return staff[i]
+		for i := range staff {
+			if staff[i].ID == id {
+				return staff[i]
+			}
 		}
 	}
 	m := it.Studio
@@ -840,32 +893,54 @@ func missionLead(it protocol.BotItem, staff []protocol.StudioEmployee) protocol.
 
 // MissionOfSession is the mission session id works on, the latest of several, and who of staff the session is there. It is false for a session of no mission.
 func MissionOfSession(missions []protocol.BotItem, id string, staff []protocol.StudioEmployee) (protocol.BotItem, protocol.StudioEmployee, bool) {
-	var found protocol.BotItem
+	if id == "" || len(missions) == 0 {
+		return protocol.BotItem{}, protocol.StudioEmployee{}, false
+	}
+	foundIdx := -1
 	who := ""
-	for _, it := range missions {
+	for i := range missions {
+		it := &missions[i]
 		m := it.Studio
-		if m == nil || id == "" || found.ID != "" && !it.UpdatedAt.After(found.UpdatedAt) {
+		if m == nil || (foundIdx >= 0 && !it.UpdatedAt.After(missions[foundIdx].UpdatedAt)) {
 			continue
 		}
-		seat := slices.IndexFunc(m.Hires, func(h protocol.StudioHire) bool { return h.SessionID == id })
-		task := slices.IndexFunc(m.Tasks, func(t protocol.StudioTask) bool { return t.SessionID == id && t.EmployeeID != "" })
-		switch {
-		case task >= 0:
-			who = m.Tasks[task].EmployeeID
-		case seat >= 0:
-			who = it.StudioEmployeeID(seat + 1)
-		case it.SessionID == id:
-			who = it.BotID
-		default:
+		matchedWho := ""
+		matched := false
+		for ti := range m.Tasks {
+			t := &m.Tasks[ti]
+			if t.SessionID == id && t.EmployeeID != "" {
+				matchedWho = t.EmployeeID
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			for hi := range m.Hires {
+				if m.Hires[hi].SessionID == id {
+					matchedWho = it.StudioEmployeeID(hi + 1)
+					matched = true
+					break
+				}
+			}
+		}
+		if !matched && it.SessionID == id {
+			matchedWho = it.BotID
+			matched = true
+		}
+		if !matched {
 			continue
 		}
-		found = it
+		foundIdx = i
+		who = matchedWho
 	}
-	if found.ID == "" {
-		return found, protocol.StudioEmployee{}, false
+	if foundIdx < 0 {
+		return protocol.BotItem{}, protocol.StudioEmployee{}, false
 	}
-	if i := slices.IndexFunc(staff, func(p protocol.StudioEmployee) bool { return p.ID == who }); i >= 0 {
-		return found, staff[i], true
+	found := missions[foundIdx]
+	for i := range staff {
+		if staff[i].ID == who {
+			return found, staff[i], true
+		}
 	}
 	if who == found.BotID {
 		return found, missionLead(found, staff), true
@@ -984,7 +1059,14 @@ func ControlThreads(rows []ControlRow, f ControlFilter, deck []ControlRequest) [
 		}
 	}
 	// Partition directly into the 3 rank buckets (0=waiting, 1=pinned, 2=other) without sorting ~1.8 KB structs across buckets.
-	var n0, n1, n2 int
+	type waitKey struct {
+		idx  int
+		sec  int64
+		nsec int32
+	}
+	var waitBuf [64]waitKey
+	waitKeys := waitBuf[:0]
+	var n1, n2 int
 	for i := range rows {
 		r := &rows[i]
 		if !r.In(f) {
@@ -995,43 +1077,61 @@ func ControlThreads(rows []ControlRow, f ControlFilter, deck []ControlRequest) [
 		}
 		switch {
 		case r.Waits():
-			n0++
+			t := r.At
+			waitKeys = append(waitKeys, waitKey{idx: i, sec: t.Unix(), nsec: int32(t.Nanosecond())})
 		case r.Workspace.Pinned:
 			n1++
 		default:
 			n2++
 		}
 	}
+	n0 := len(waitKeys)
 	total := n0 + n1 + n2
 	if total == 0 {
 		return nil
 	}
-	out := make([]ControlRow, total)
-	p0, p1, p2 := 0, n0, n0+n1
-	for i := range rows {
-		r := &rows[i]
-		if !r.In(f) {
-			continue
-		}
-		if _, ok := carded[r.Key]; ok {
-			continue
-		}
-		switch {
-		case r.Waits():
-			out[p0] = *r
-			p0++
-		case r.Workspace.Pinned:
-			out[p1] = *r
-			p1++
-		default:
-			out[p2] = *r
-			p2++
-		}
-	}
 	if n0 > 1 {
-		slices.SortStableFunc(out[:n0], func(a, b ControlRow) int {
-			return a.At.Compare(b.At)
+		slices.SortStableFunc(waitKeys, func(a, b waitKey) int {
+			if a.sec != b.sec {
+				if a.sec < b.sec {
+					return -1
+				}
+				return 1
+			}
+			if a.nsec != b.nsec {
+				if a.nsec < b.nsec {
+					return -1
+				}
+				return 1
+			}
+			return 0
 		})
+	}
+	out := make([]ControlRow, total)
+	for i, k := range waitKeys {
+		out[i] = rows[k.idx]
+	}
+	if n1 > 0 || n2 > 0 {
+		p1, p2 := n0, n0+n1
+		for i := range rows {
+			r := &rows[i]
+			if !r.In(f) {
+				continue
+			}
+			if _, ok := carded[r.Key]; ok {
+				continue
+			}
+			if r.Waits() {
+				continue
+			}
+			if r.Workspace.Pinned {
+				out[p1] = *r
+				p1++
+			} else {
+				out[p2] = *r
+				p2++
+			}
+		}
 	}
 	return out
 }

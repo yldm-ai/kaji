@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/base/datatable"
 	"github.com/nsgo-dev/nsgo/core"
@@ -416,17 +417,37 @@ func (v *officeView) cell(cx *core.Scope, s *office.Sheet, c func() datatable.Ce
 	}
 }
 
+// numberAlignASCII classifies ASCII bytes for numberAlign: 1=digit, 2=allowed numeric punctuation or ASCII currency ('$'), 0=other.
+var numberAlignASCII = [128]uint8{
+	'0': 1, '1': 1, '2': 1, '3': 1, '4': 1, '5': 1, '6': 1, '7': 1, '8': 1, '9': 1,
+	'+': 2, '-': 2, '.': 2, ',': 2, '%': 2, '(': 2, ')': 2, '/': 2, ':': 2, ' ': 2, 'E': 2, 'e': 2, '$': 2,
+}
+
 // numberAlign is the alignment of a cell that has none of its own: numbers stand at the right.
 func numberAlign(text string) string {
 	digits := false
-	for _, r := range text {
+	for i := 0; i < len(text); {
+		c := text[i]
+		if c < utf8.RuneSelf {
+			switch numberAlignASCII[c] {
+			case 1:
+				digits = true
+			case 2:
+			default:
+				return ""
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(text[i:])
 		switch {
 		case unicode.IsDigit(r):
 			digits = true
-		case strings.ContainsRune("+-.,%()/: Ee", r), unicode.Is(unicode.Sc, r):
+		case unicode.Is(unicode.Sc, r):
 		default:
 			return ""
 		}
+		i += size
 	}
 	if digits {
 		return "right"

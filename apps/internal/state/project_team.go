@@ -14,35 +14,53 @@ type ProjectTeamTask struct {
 }
 
 func (s *AppState) ProjectTeamTasks(team protocol.BotGroup) []ProjectTeamTask {
-	if team.ProjectKey() == "" || team.ID == "" {
+	projectKey := team.ProjectKey()
+	if projectKey == "" || team.ID == "" {
 		return nil
 	}
-	latest := map[string]protocol.SessionSnapshot{}
-	blocked := map[string]bool{}
-	for _, a := range s.Sessions.Get() {
+	sessions := s.Sessions.Get()
+	workspaces := s.Workspaces.Get()
+	if len(sessions) == 0 || len(workspaces) == 0 {
+		return nil
+	}
+	latest := make(map[string]int, min(len(sessions), len(workspaces)))
+	blocked := make(map[string]bool, min(len(sessions), len(workspaces)))
+	for i := range sessions {
+		a := &sessions[i]
 		if a.Archived {
 			continue
 		}
-		if a.Labels["kaji.bot_role"] == "studio" || a.Labels["kaji.bot_role"] == "worker" || protocol.SessionNeedsInput(a) || a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || a.Status == protocol.SessionStatusError {
+		role := a.Labels["kaji.bot_role"]
+		if role == "studio" || role == "worker" || sessionNeedsInputPtr(a) || a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || a.Status == protocol.SessionStatusError {
 			blocked[a.WorkspaceID] = true
 		}
 		if a.Labels["kaji.project_team"] != team.ID {
 			continue
 		}
-		if prior, ok := latest[a.WorkspaceID]; !ok || a.UpdatedAt.After(prior.UpdatedAt) {
-			latest[a.WorkspaceID] = a
+		if priorIdx, ok := latest[a.WorkspaceID]; !ok || a.UpdatedAt.After(sessions[priorIdx].UpdatedAt) {
+			latest[a.WorkspaceID] = i
 		}
 	}
-	var out []ProjectTeamTask
-	for _, w := range s.Workspaces.Get() {
-		a, ok := latest[w.ID]
-		if !ok || w.Archived || w.ProjectID != team.ProjectKey() {
+	if len(latest) == 0 {
+		return nil
+	}
+	out := make([]ProjectTeamTask, 0, len(latest))
+	for i := range workspaces {
+		w := &workspaces[i]
+		if w.Archived || w.ProjectID != projectKey {
 			continue
 		}
-		status := s.EffectiveBoardStatus(w)
-		title := WorkTitle(w, a.Title)
+		si, ok := latest[w.ID]
+		if !ok {
+			continue
+		}
+		a := &sessions[si]
+		status := s.EffectiveBoardStatus(*w)
+		title := WorkTitle(*w, a.Title)
 		out = append(out, ProjectTeamTask{WorkspaceID: w.ID, SessionID: a.ID, Title: title, Handle: a.Labels["kaji.bot_handle"], Status: status, Reviewable: w.BoardCardID == "" && !blocked[w.ID] && status == protocol.BoardInReview})
 	}
-	slices.SortStableFunc(out, func(a, b ProjectTeamTask) int { return boardColumnRank(a.Status) - boardColumnRank(b.Status) })
+	if len(out) > 1 {
+		slices.SortStableFunc(out, func(a, b ProjectTeamTask) int { return boardColumnRank(a.Status) - boardColumnRank(b.Status) })
+	}
 	return out
 }

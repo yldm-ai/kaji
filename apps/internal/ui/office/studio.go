@@ -2889,26 +2889,81 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 	}
 	pending := func() []protocol.BotItem {
 		list := companydata.OfficeQueue(companydata.OfficeItems(items(), ""))
-		slices.SortStableFunc(list, func(a, b protocol.BotItem) int {
-			rank := func(it protocol.BotItem) int {
-				switch companydata.OfficePriority(it) {
-				case 2:
-					return 0
-				case 3:
+		if len(list) <= 1 {
+			return list
+		}
+		type pendingKey struct {
+			idx      int
+			rank     uint8
+			priority int
+			sec      int64
+			nsec     int32
+		}
+		var keyBuf [64]pendingKey
+		var keys []pendingKey
+		if len(list) <= len(keyBuf) {
+			keys = keyBuf[:len(list)]
+		} else {
+			keys = make([]pendingKey, len(list))
+		}
+		for i := range list {
+			it := &list[i]
+			var r uint8 = 3
+			switch companydata.OfficePriorityPtr(it) {
+			case 2:
+				r = 0
+			case 3:
+				r = 1
+			case 4:
+				r = 2
+			}
+			t := it.CreatedAt
+			keys[i] = pendingKey{idx: i, rank: r, priority: it.Studio.Priority, sec: t.Unix(), nsec: int32(t.Nanosecond())}
+		}
+		slices.SortStableFunc(keys, func(a, b pendingKey) int {
+			if a.rank != b.rank {
+				if a.rank < b.rank {
+					return -1
+				}
+				return 1
+			}
+			if a.rank == 3 {
+				if a.priority != b.priority {
+					return b.priority - a.priority
+				}
+				if a.sec != b.sec {
+					if a.sec < b.sec {
+						return -1
+					}
 					return 1
-				case 4:
-					return 2
 				}
-				return 3
-			}
-			if rank(a) == 3 && rank(b) == 3 {
-				if a.Studio.Priority != b.Studio.Priority {
-					return b.Studio.Priority - a.Studio.Priority
+				if a.nsec != b.nsec {
+					if a.nsec < b.nsec {
+						return -1
+					}
+					return 1
 				}
-				return a.CreatedAt.Compare(b.CreatedAt)
 			}
-			return rank(a) - rank(b)
+			return 0
 		})
+		for i := range keys {
+			if keys[i].idx < 0 || keys[i].idx == i {
+				keys[i].idx = -1
+				continue
+			}
+			tmp := list[i]
+			dst := i
+			for {
+				src := keys[dst].idx
+				keys[dst].idx = -1
+				if src == i {
+					list[dst] = tmp
+					break
+				}
+				list[dst] = list[src]
+				dst = src
+			}
+		}
 		return list
 	}
 	total := func() officeSummary {
@@ -3628,17 +3683,16 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 				entries := func(history bool) core.Node {
 					return core.Dynamic(func(cx *core.Scope) core.Node {
 						var list []protocol.BotItem
-						if history {
-							list = companydata.OfficeItems(items(), "")
-							slices.SortStableFunc(list, func(a, b protocol.BotItem) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-						} else {
-							list = pending()
-						}
-						var lines []core.Node
 						limit := 2
 						if !history && win.Height < 720 {
 							limit = 1
 						}
+						if history {
+							list = topRecentOfficeItems(items(), limit)
+						} else {
+							list = pending()
+						}
+						var lines []core.Node
 						for _, it := range list[:min(limit, len(list))] {
 							row := motion.Button{LabelFunc: func() string { return it.Title }, OnPress: func(core.PressEvent) { show(it); openPanel(department) }, Style: core.Style{Gap: 5, Padding: core.Symmetric(6, 2)}}
 							phase := companydata.StudioPhase(cx, it)
@@ -4124,20 +4178,105 @@ func acceptedToday(it protocol.BotItem, now time.Time) bool {
 	return it.Studio != nil && it.Studio.Phase == "review" && it.Status == protocol.BotItemClosed && at.Year() == now.Year() && at.YearDay() == now.YearDay()
 }
 
+type summarizeOfficeScratch struct {
+	staffKeys map[string]struct{}
+	replaced  map[string]struct{}
+}
+
+var summarizeOfficePool = sync.Pool{
+	New: func() any {
+		return &summarizeOfficeScratch{
+			staffKeys: make(map[string]struct{}, 128),
+			replaced:  make(map[string]struct{}, 16),
+		}
+	},
+}
+
+// topRecentOfficeItems returns up to limit studio items ordered by UpdatedAt DESC, breaking ties by OfficeItems order (CreatedAt DESC, ID DESC, index ASC).
+func topRecentOfficeItems(items []protocol.BotItem, limit int) []protocol.BotItem {
+	if limit <= 0 || len(items) == 0 {
+		return nil
+	}
+	var topIdx [4]int
+	var top []int
+	if limit <= len(topIdx) {
+		top = topIdx[:0]
+	} else {
+		top = make([]int, 0, limit)
+	}
+	better := func(aIdx, bIdx int) bool {
+		a, b := &items[aIdx], &items[bIdx]
+		if !a.UpdatedAt.Equal(b.UpdatedAt) {
+			return a.UpdatedAt.After(b.UpdatedAt)
+		}
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			return a.CreatedAt.After(b.CreatedAt)
+		}
+		if a.ID != b.ID {
+			return a.ID > b.ID
+		}
+		return aIdx < bIdx
+	}
+	for i := range items {
+		if items[i].Studio == nil {
+			continue
+		}
+		pos := len(top)
+		for pos > 0 && better(i, top[pos-1]) {
+			pos--
+		}
+		if pos >= limit {
+			continue
+		}
+		if len(top) < limit {
+			top = append(top, 0)
+		}
+		copy(top[pos+1:], top[pos:])
+		top[pos] = i
+	}
+	if len(top) == 0 {
+		return nil
+	}
+	out := make([]protocol.BotItem, len(top))
+	for i, idx := range top {
+		out[i] = items[idx]
+	}
+	return out
+}
+
 func summarizeOffice(items []protocol.BotItem, bots []protocol.Bot, now time.Time) officeSummary {
 	var s officeSummary
-	list := companydata.OfficeItems(items, "")
 	loc := now.Location()
 	y, m, d := now.Date()
 	dayStart := time.Date(y, m, d, 0, 0, 0, 0, loc)
 	dayEnd := time.Date(y, m, d+1, 0, 0, 0, 0, loc)
-	staffKeys := make(map[string]struct{}, len(bots)+len(list))
+	sc := summarizeOfficePool.Get().(*summarizeOfficeScratch)
+	defer func() {
+		clear(sc.staffKeys)
+		if len(sc.replaced) > 0 {
+			clear(sc.replaced)
+		}
+		summarizeOfficePool.Put(sc)
+	}()
+	staffKeys := sc.staffKeys
 	for i := range bots {
 		staffKeys[bots[i].ID] = struct{}{}
 	}
-	for i := range list {
-		it := &list[i]
+	replaced := sc.replaced
+	hasReplaced := false
+	for i := range items {
+		st := items[i].Studio
+		if st != nil && st.Previous != "" && st.QueuedAt == nil {
+			replaced[st.Previous] = struct{}{}
+			hasReplaced = true
+		}
+	}
+	for i := range items {
+		it := &items[i]
 		st := it.Studio
+		if st == nil {
+			continue
+		}
 		if st.Phase == "review" && it.Status == protocol.BotItemClosed && !it.UpdatedAt.Before(dayStart) && it.UpdatedAt.Before(dayEnd) {
 			s.today++
 		}
@@ -4149,8 +4288,11 @@ func summarizeOffice(items []protocol.BotItem, bots []protocol.Bot, now time.Tim
 		}
 		for n := 0; n <= len(st.Hires); n++ {
 			if n > 0 {
-				h := st.Hires[n-1]
-				if st.NativeSwarm && (it.Status == protocol.BotItemClosed || st.Phase == "returned") && strings.HasPrefix(h.EmployeeID, it.ID+"-member-") {
+				h := &st.Hires[n-1]
+				if st.NativeSwarm && (it.Status == protocol.BotItemClosed || st.Phase == "returned") &&
+					len(h.EmployeeID) >= len(it.ID)+len("-member-") &&
+					strings.HasPrefix(h.EmployeeID, it.ID) &&
+					strings.HasPrefix(h.EmployeeID[len(it.ID):], "-member-") {
 					continue
 				}
 				if h.SessionID == "" && len(st.Tasks) == 0 {
@@ -4161,19 +4303,23 @@ func summarizeOffice(items []protocol.BotItem, bots []protocol.Bot, now time.Tim
 				staffKeys[key] = struct{}{}
 			}
 		}
-	}
-	s.staff = len(staffKeys)
-
-	for _, it := range companydata.OfficeQueue(list) {
-		switch companydata.OfficePriorityPtr(&it) {
-		case 4:
-			s.running++
-		case 3:
-			s.decisions++
-		case 2:
-			s.blocked++
+		if prio := companydata.OfficePriorityPtr(it); prio > 0 {
+			if hasReplaced && st.Phase == "stopped" {
+				if _, rep := replaced[it.ID]; rep {
+					continue
+				}
+			}
+			switch prio {
+			case 4:
+				s.running++
+			case 3:
+				s.decisions++
+			case 2:
+				s.blocked++
+			}
 		}
 	}
+	s.staff = len(staffKeys)
 	return s
 }
 

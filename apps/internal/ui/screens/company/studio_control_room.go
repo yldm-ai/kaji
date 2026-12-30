@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -157,6 +158,58 @@ func ClassifyMissionSeatStatus(it *protocol.BotItem, seat int, empID string, ag 
 	return CtrlIdle, ""
 }
 
+type controlMissionLink struct {
+	itemIdx int
+	seat    int
+	prio    int
+}
+
+type controlRosterScratch struct {
+	replaced       map[string]struct{}
+	bestMission    map[string]controlMissionLink
+	sessionByID    map[string]int
+	botByID        map[string]int
+	claimedEmp     map[string]struct{}
+	claimedBot     map[string]struct{}
+	claimedSession map[string]struct{}
+}
+
+var controlRosterPool = sync.Pool{
+	New: func() any {
+		return &controlRosterScratch{
+			replaced:       make(map[string]struct{}, 16),
+			bestMission:    make(map[string]controlMissionLink, 128),
+			sessionByID:    make(map[string]int, 128),
+			botByID:        make(map[string]int, 32),
+			claimedEmp:     make(map[string]struct{}, 128),
+			claimedBot:     make(map[string]struct{}, 32),
+			claimedSession: make(map[string]struct{}, 128),
+		}
+	},
+}
+
+// studioItemWinsTie reports whether items[aIdx] (at seat aSeat) beats items[bIdx] (at seat bSeat) under equal priority, matching OfficeItems order (CreatedAt DESC, ID DESC, index ASC) + UpdatedAt.After semantics.
+func studioItemBeats(items []protocol.BotItem, aIdx, aSeat int, aPrio int, prev controlMissionLink) bool {
+	if aPrio != prev.prio {
+		return aPrio > prev.prio
+	}
+	a, b := &items[aIdx], &items[prev.itemIdx]
+	if !a.UpdatedAt.Equal(b.UpdatedAt) {
+		return a.UpdatedAt.After(b.UpdatedAt)
+	}
+	// When UpdatedAt is equal, the item that appears earlier in OfficeItems wins (CreatedAt DESC, ID DESC, index ASC, then earlier seat).
+	if !a.CreatedAt.Equal(b.CreatedAt) {
+		return a.CreatedAt.After(b.CreatedAt)
+	}
+	if a.ID != b.ID {
+		return a.ID > b.ID
+	}
+	if aIdx != prev.itemIdx {
+		return aIdx < prev.itemIdx
+	}
+	return aSeat < prev.seat
+}
+
 // BuildControlRoster unifies Studio permanent staff, active Studio missions, resting bots, and standalone sessions across all floors.
 func BuildControlRoster(
 	staff []protocol.StudioEmployee,
@@ -174,39 +227,55 @@ func BuildControlRoster(
 		activeFloors = protocol.StudioFloors
 	}
 
-	// Map each employee ID to their highest-priority Studio mission using slice indices to avoid copying large BotItem/SessionSnapshot structs.
-	type missionLink struct {
-		itemIdx int
-		seat    int
-		prio    int
-	}
-	var studioList []protocol.BotItem
-	var bestMission map[string]missionLink
+	sc := controlRosterPool.Get().(*controlRosterScratch)
+	defer func() {
+		if len(sc.replaced) > 0 {
+			clear(sc.replaced)
+		}
+		if len(sc.bestMission) > 0 {
+			clear(sc.bestMission)
+		}
+		if len(sc.sessionByID) > 0 {
+			clear(sc.sessionByID)
+		}
+		if len(sc.botByID) > 0 {
+			clear(sc.botByID)
+		}
+		if len(sc.claimedEmp) > 0 {
+			clear(sc.claimedEmp)
+		}
+		if len(sc.claimedBot) > 0 {
+			clear(sc.claimedBot)
+		}
+		if len(sc.claimedSession) > 0 {
+			clear(sc.claimedSession)
+		}
+		controlRosterPool.Put(sc)
+	}()
+
+	// Map each employee ID to their highest-priority Studio mission directly from items (avoiding OfficeItems copy + sort).
+	studioList := items
+	var bestMission map[string]controlMissionLink
 	if len(items) > 0 {
-		studioList = OfficeItems(items, "")
-	}
-	if len(studioList) > 0 {
-		var replaced map[string]struct{}
-		for i := range studioList {
-			st := studioList[i].Studio
-			if st.Previous != "" && st.QueuedAt == nil {
-				if replaced == nil {
-					replaced = make(map[string]struct{}, 8)
-				}
-				replaced[st.Previous] = struct{}{}
+		hasReplaced := false
+		for i := range items {
+			st := items[i].Studio
+			if st != nil && st.Previous != "" && st.QueuedAt == nil {
+				sc.replaced[st.Previous] = struct{}{}
+				hasReplaced = true
 			}
 		}
-		bestMission = make(map[string]missionLink, len(studioList)*2)
-		for i := range studioList {
-			it := &studioList[i]
+		bestMission = sc.bestMission
+		for i := range items {
+			it := &items[i]
 			if it.Studio == nil {
 				continue
 			}
 			prio := OfficePriorityPtr(it)
 			if prio < 0 {
 				prio = 0
-			} else if prio > 0 && replaced != nil && it.Studio.Phase == "stopped" {
-				if _, rep := replaced[it.ID]; rep {
+			} else if prio > 0 && hasReplaced && it.Studio.Phase == "stopped" {
+				if _, rep := sc.replaced[it.ID]; rep {
 					prio = 0
 				}
 			}
@@ -219,23 +288,26 @@ func BuildControlRoster(
 					continue
 				}
 				prev, exists := bestMission[empID]
-				if !exists || prio > prev.prio || (prio == prev.prio && it.UpdatedAt.After(studioList[prev.itemIdx].UpdatedAt)) {
-					bestMission[empID] = missionLink{itemIdx: i, seat: seat, prio: prio}
+				if !exists || studioItemBeats(items, i, seat, prio, prev) {
+					bestMission[empID] = controlMissionLink{itemIdx: i, seat: seat, prio: prio}
 				}
 			}
+		}
+		if len(bestMission) == 0 {
+			bestMission = nil
 		}
 	}
 
 	var sessionByID map[string]int
 	if len(sessions) > 0 && (len(bestMission) > 0 || len(bots) > 0) {
-		sessionByID = make(map[string]int, len(sessions))
+		sessionByID = sc.sessionByID
 		for i := range sessions {
 			sessionByID[sessions[i].ID] = i
 		}
 	}
 	var botByID map[string]int
 	if len(bots) > 0 {
-		botByID = make(map[string]int, len(bots))
+		botByID = sc.botByID
 		for i := range bots {
 			botByID[bots[i].ID] = i
 		}
@@ -243,21 +315,21 @@ func BuildControlRoster(
 
 	var claimedEmp map[string]struct{}
 	if len(bestMission) > 0 || len(bots) > 0 {
-		claimedEmp = make(map[string]struct{}, len(staff)+len(bestMission))
+		claimedEmp = sc.claimedEmp
 	}
 	var claimedBot map[string]struct{}
 	if len(bots) > 0 {
-		claimedBot = make(map[string]struct{}, len(bots))
+		claimedBot = sc.claimedBot
 	}
 	var claimedSession map[string]struct{}
 	markSessionClaimed := func(id string) {
 		if claimedSession == nil {
-			claimedSession = make(map[string]struct{}, len(staff)+len(bots))
+			claimedSession = sc.claimedSession
 		}
 		claimedSession[id] = struct{}{}
 	}
 
-	resolveSession := func(empID, botID string, link *missionLink) *protocol.SessionSnapshot {
+	resolveSession := func(empID, botID string, link *controlMissionLink) *protocol.SessionSnapshot {
 		if len(sessionByID) == 0 {
 			return nil
 		}
@@ -321,7 +393,7 @@ func BuildControlRoster(
 				claimedBot[p.ID] = struct{}{}
 			}
 		}
-		var linkPtr *missionLink
+		var linkPtr *controlMissionLink
 		if bestMission != nil {
 			if link, ok := bestMission[p.ID]; ok {
 				linkPtr = &link
@@ -557,22 +629,73 @@ func BuildControlRoster(
 		}
 	}
 
-	slices.SortStableFunc(out, func(a, b ControlEmployee) int {
-		if ra, rb := controlStatusRank(a.Status), controlStatusRank(b.Status); ra != rb {
-			return ra - rb
+	if len(out) > 1 {
+		type rosterSortKey struct {
+			idx   int
+			rank  uint8
+			level int16
+			seat  int16
 		}
-		if a.Level != b.Level {
-			return a.Level - b.Level
+		var keyBuf [256]rosterSortKey
+		var keys []rosterSortKey
+		if len(out) <= len(keyBuf) {
+			keys = keyBuf[:len(out)]
+		} else {
+			keys = make([]rosterSortKey, len(out))
 		}
-		if a.Room != b.Room {
-			return strings.Compare(a.Room, b.Room)
+		for i := range out {
+			keys[i] = rosterSortKey{
+				idx:   i,
+				rank:  uint8(controlStatusRank(out[i].Status)),
+				level: int16(out[i].Level),
+				seat:  int16(out[i].Seat),
+			}
 		}
-		if a.Seat != b.Seat {
-			return a.Seat - b.Seat
+		slices.SortStableFunc(keys, func(a, b rosterSortKey) int {
+			if a.rank != b.rank {
+				if a.rank < b.rank {
+					return -1
+				}
+				return 1
+			}
+			if a.level != b.level {
+				if a.level < b.level {
+					return -1
+				}
+				return 1
+			}
+			ea, eb := &out[a.idx], &out[b.idx]
+			if ea.Room != eb.Room {
+				return strings.Compare(ea.Room, eb.Room)
+			}
+			if a.seat != b.seat {
+				if a.seat < b.seat {
+					return -1
+				}
+				return 1
+			}
+			// The people of missions come out of a map, so two of one name need a last word on who is first.
+			return cmp.Or(strings.Compare(ea.Name, eb.Name), strings.Compare(ea.ID, eb.ID))
+		})
+		for i := range keys {
+			if keys[i].idx < 0 || keys[i].idx == i {
+				keys[i].idx = -1
+				continue
+			}
+			tmp := out[i]
+			dst := i
+			for {
+				src := keys[dst].idx
+				keys[dst].idx = -1
+				if src == i {
+					out[dst] = tmp
+					break
+				}
+				out[dst] = out[src]
+				dst = src
+			}
 		}
-		// The people of missions come out of a map, so two of one name need a last word on who is first.
-		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID))
-	})
+	}
 	return out
 }
 

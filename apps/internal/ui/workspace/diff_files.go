@@ -323,7 +323,29 @@ func DiffLanguageForPath(p string) string {
 	if slash := strings.LastIndexByte(p, '/'); slash > dot {
 		return p
 	}
-	switch strings.ToLower(p[dot+1:]) {
+	ext := p[dot+1:]
+	if len(ext) > 8 {
+		return p
+	}
+	var lowerBuf [8]byte
+	for i := 0; i < len(ext); i++ {
+		c := ext[i]
+		if c >= 'A' && c <= 'Z' {
+			for j := 0; j < i; j++ {
+				lowerBuf[j] = ext[j]
+			}
+			for j := i; j < len(ext); j++ {
+				b := ext[j]
+				if b >= 'A' && b <= 'Z' {
+					b += 'a' - 'A'
+				}
+				lowerBuf[j] = b
+			}
+			ext = string(lowerBuf[:len(ext)])
+			break
+		}
+	}
+	switch ext {
 	case "go":
 		return "go"
 	case "ts":

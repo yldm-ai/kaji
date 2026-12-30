@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -95,12 +96,13 @@ func DiffOrderHash(files []protocol.CheckoutDiffFile) string {
 // DiffRankFiles is the ranking request's view of a diff: each path once with its stats, a path's staged and unstaged entries summed.
 func DiffRankFiles(files []protocol.CheckoutDiffFile) []protocol.CheckoutDiffRankFile {
 	out := make([]protocol.CheckoutDiffRankFile, 0, len(files))
-	at := map[string]int{}
-	for _, f := range files {
-		if i, ok := at[f.Path]; ok {
-			out[i].Additions += f.Additions
-			out[i].Deletions += f.Deletions
-			out[i].Generated = out[i].Generated || f.Generated
+	at := make(map[string]int, len(files))
+	for i := range files {
+		f := &files[i]
+		if idx, ok := at[f.Path]; ok {
+			out[idx].Additions += f.Additions
+			out[idx].Deletions += f.Deletions
+			out[idx].Generated = out[idx].Generated || f.Generated
 			continue
 		}
 		at[f.Path] = len(out)
@@ -162,7 +164,12 @@ func (d *DiffReviewState) PendingOrder(files []protocol.CheckoutDiffFile) []stri
 	if !ok || r.Hash != DiffOrderHash(files) {
 		return nil
 	}
-	if slices.Equal(OrderedPaths(files, r.Paths), OrderedPaths(files, d.applied.Get()[scope].Paths)) {
+	applied := d.applied.Get()[scope].Paths
+	if slices.Equal(r.Paths, applied) {
+		return nil
+	}
+	treePaths := DiffTreeFiles(BuildDiffTree(files))
+	if slices.Equal(orderedPathsWithTree(files, r.Paths, treePaths), orderedPathsWithTree(files, applied, treePaths)) {
 		return nil
 	}
 	return r.Paths
@@ -191,12 +198,39 @@ func withEntry(m map[string]DiffRankedOrder, key string, v DiffRankedOrder) map[
 	return pruneOldestTo(next, diffOrderMaxEntries, func(e DiffRankedOrder) int64 { return e.At })
 }
 
+type orderedPathsScratch struct {
+	generated map[string]bool
+	listed    map[string]struct{}
+	genOut    []string
+}
+
+var orderedPathsScratchPool = sync.Pool{
+	New: func() any {
+		return &orderedPathsScratch{
+			generated: make(map[string]bool, 128),
+			listed:    make(map[string]struct{}, 128),
+		}
+	},
+}
+
 // OrderedPaths lists the distinct paths of files in the order the pane stacks them: the paths order names first, in its order, then the rest in file tree order, and generated files after all the others.
 func OrderedPaths(files []protocol.CheckoutDiffFile, order []string) []string {
+	return orderedPathsWithTree(files, order, nil)
+}
+
+func orderedPathsWithTree(files []protocol.CheckoutDiffFile, order []string, treePaths []string) []string {
 	if len(files) == 0 {
 		return nil
 	}
-	generated := make(map[string]bool, len(files))
+	sc := orderedPathsScratchPool.Get().(*orderedPathsScratch)
+	defer func() {
+		clear(sc.generated)
+		clear(sc.listed)
+		clear(sc.genOut)
+		sc.genOut = sc.genOut[:0]
+		orderedPathsScratchPool.Put(sc)
+	}()
+	generated := sc.generated
 	hasGenerated := false
 	for i := range files {
 		f := &files[i]
@@ -207,33 +241,39 @@ func OrderedPaths(files []protocol.CheckoutDiffFile, order []string) []string {
 			generated[f.Path] = false
 		}
 	}
-	out := make([]string, 0, len(generated))
-	listed := make(map[string]bool, len(generated))
+	total := len(generated)
+	out := make([]string, 0, total)
+	listed := sc.listed
+	genOut := sc.genOut[:0]
 	add := func(p string) {
-		if _, ok := generated[p]; ok && !listed[p] {
-			listed[p] = true
+		isGen, ok := generated[p]
+		if !ok {
+			return
+		}
+		if _, dup := listed[p]; dup {
+			return
+		}
+		listed[p] = struct{}{}
+		if isGen {
+			genOut = append(genOut, p)
+		} else {
 			out = append(out, p)
 		}
 	}
 	for _, p := range order {
 		add(p)
 	}
-	for _, p := range DiffTreeFiles(BuildDiffTree(files)) {
-		add(p)
-	}
-	if hasGenerated {
-		reordered := make([]string, 0, len(out))
-		for _, p := range out {
-			if !generated[p] {
-				reordered = append(reordered, p)
-			}
+	if len(listed) < total {
+		if treePaths == nil {
+			treePaths = DiffTreeFiles(BuildDiffTree(files))
 		}
-		for _, p := range out {
-			if generated[p] {
-				reordered = append(reordered, p)
-			}
+		for _, p := range treePaths {
+			add(p)
 		}
-		out = reordered
 	}
+	if hasGenerated && len(genOut) > 0 {
+		out = append(out, genOut...)
+	}
+	sc.genOut = genOut
 	return out
 }
