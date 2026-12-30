@@ -166,6 +166,8 @@ func remoteComputerWords(cx *core.Scope, c state.RemoteComputer) string {
 		words = locales.RemoteComputerReady(cx)
 	case state.RemoteComputerOff:
 		words = locales.RemoteComputerOff(cx)
+	case state.RemoteComputerSimulators:
+		words = locales.RemoteDesktopSimulators(cx)
 	case state.RemoteComputerNeedsGrant:
 		words = locales.RemoteComputerNeedsGrant(cx)
 	default:

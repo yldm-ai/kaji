@@ -215,3 +215,47 @@ func TestRemoteWindowsOverTheSocket(t *testing.T) {
 		t.Fatalf("a closed window: %v", err)
 	}
 }
+
+// headless is a server: it has no screen to show.
+type headless struct{ fakeScreen }
+
+func (*headless) Supported() (bool, string) { return false, "no display" }
+
+type noSimulator struct{ oneSimulator }
+
+func (*noSimulator) List(context.Context) []protocol.RemoteSimulator {
+	return []protocol.RemoteSimulator{{ID: "tinydroid:default", State: protocol.RemoteSimulatorUnsupported}}
+}
+
+// A computer without a screen says whether it has a simulator to show instead, also while its remote desktop is off.
+func TestStatusOfAComputerWithoutAScreenNamesItsSimulators(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		screen remotedesktop.Backend
+		sims   server.RemoteSimulators
+		want   bool
+	}{
+		{"a server with a simulator", &headless{}, &oneSimulator{}, true},
+		{"a server that can run none", &headless{}, &noSimulator{}, false},
+		{"a computer with a screen", &fakeScreen{}, &oneSimulator{}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: c.screen, RemoteSimulators: c.sims})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+			if err := cl.Connect(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			defer cl.Close()
+			for _, on := range []bool{false, true} {
+				setRemoteDesktop(t, cl, on)
+				if st, err := cl.RemoteDesktopStatus(t.Context()); err != nil || st.Simulators != c.want || st.Enabled != on {
+					t.Fatalf("with remote desktop %v: %+v, %v", on, st, err)
+				}
+			}
+		})
+	}
+}

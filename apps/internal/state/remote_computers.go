@@ -28,6 +28,8 @@ const (
 	RemoteComputerNeedsGrant
 	// RemoteComputerUnknown is in reach but did not say, as one with an older daemon.
 	RemoteComputerUnknown
+	// RemoteComputerSimulators has no screen of its own but simulators to show, as a server with Tinydroid.
+	RemoteComputerSimulators
 	// RemoteComputerNoScreen has nothing to show, as a server.
 	RemoteComputerNoScreen
 	RemoteComputerOffline
@@ -168,10 +170,12 @@ func remoteComputerState(st *protocol.RemoteDesktopStatus) RemoteComputerState {
 	switch {
 	case st == nil:
 		return RemoteComputerUnknown
-	case !st.Supported:
+	case !st.Supported && !st.Simulators && !slices.ContainsFunc(st.Displays, protocol.RemoteDisplay.IsDevice):
 		return RemoteComputerNoScreen
 	case !st.Enabled:
 		return RemoteComputerOff
+	case !st.Supported:
+		return RemoteComputerSimulators
 	case st.ScreenPermission == protocol.RemoteDesktopPermDenied || st.InputPermission == protocol.RemoteDesktopPermDenied:
 		return RemoteComputerNeedsGrant
 	}
