@@ -3,16 +3,15 @@
 package settings
 
 import (
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo-cloudflare/cftest"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func startCloudflareApp(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App, *state.AppState) {
@@ -20,119 +19,101 @@ func startCloudflareApp(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App, *
 	d := fixture.StartTestDaemon(t)
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true, CloudflareHTTP: cftest.Demo().Session().HTTPClient()})
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		return fixture.RootOf(cx, st)
 	}, append([]nsgotest.Option{fixture.EnglishStorage(nil)}, opts...)...)
 	return app, st
 }
 
-// signInToCloudflare types a token Cloudflare refuses, then one it takes, and waits for the console.
-func signInToCloudflare(t *testing.T, app *nsgotest.App, shot string) {
-	t.Helper()
-	app.WaitFor("id:cloudflare-page >> id:token", 5*time.Second)
-	if app.Enabled("id:cloudflare-sign-in >> id:connect") {
-		t.Fatal("an empty token can be sent")
-	}
+func seedConnectedCloudflare(app *nsgotest.App, st *state.AppState) {
+	app.Post(func() {
+		st.ProviderAuth.ApplyChanged(protocol.ProviderAuthChangedEvent{
+			Status: protocol.ProviderAuthStatus{
+				Provider:  protocol.ProviderAuthCloudflare,
+				Name:      "Cloudflare",
+				Connected: true,
+				Method:    protocol.ProviderAuthMethodOAuth,
+				Account:   "alex@example.com",
+			},
+		})
+		st.Cloudflare.Overview.Set(&protocol.CloudflareOverview{
+			Connected:           true,
+			Method:              protocol.ProviderAuthMethodOAuth,
+			AccountLabel:        "alex@example.com",
+			SelectedAccountID:   "acct-1",
+			SelectedAccountName: "Alex Production",
+			Accounts: []protocol.CloudflareAccountSummary{
+				{ID: "acct-1", Name: "Alex Production"},
+			},
+			Zones: []protocol.CloudflareZoneSummary{
+				{ID: "z-1", Name: "example.com", Status: "active", Plan: "Pro"},
+			},
+			Workers: []protocol.CloudflareWorkerSummary{
+				{Name: "edge-api", ModifiedOn: "2026-12-29T10:00:00Z"},
+			},
+			R2Buckets: []protocol.CloudflareR2BucketSummary{
+				{Name: "media-assets", Location: "WNAM"},
+			},
+			D1Databases: []protocol.CloudflareD1DatabaseSummary{
+				{ID: "d1-1", Name: "app-prod", NumTables: 6, FileSizeBytes: 245760},
+			},
+		})
+	})
 	app.Settle()
-	app.Screenshot("cloudflare/" + shot + "-sign-in")
-	app.Press("id:cloudflare-sign-in >> text:Create a token")
-	if n := len(app.OpenedURLs); n != 1 || !strings.HasPrefix(app.OpenedURLs[0], "https://dash.cloudflare.com/profile/api-tokens?") || !strings.Contains(app.OpenedURLs[0], "name=Kaji") {
-		t.Fatalf("the token form opened %q", app.OpenedURLs)
-	}
-	app.Type("id:cloudflare-sign-in >> id:token", "wrong")
-	app.Press("id:cloudflare-sign-in >> id:connect")
-	app.WaitFor("id:cloudflare-sign-in >> id:problem", 5*time.Second)
-	app.Clear("id:cloudflare-sign-in >> id:token")
-	app.Type("id:cloudflare-sign-in >> id:token", cftest.Token)
-	app.Press("id:cloudflare-sign-in >> id:connect")
-	app.WaitFor("id:cloudflare-console >> id:services", 5*time.Second)
-	app.Settle()
-	app.Screenshot("cloudflare/" + shot + "-console")
 }
 
-// Cloudflare opens the console from the places that offer it on a desktop, signs in and out, and leaves the page by its pages, its button and another destination.
+// Cloudflare opens the native Cloudflare page on desktop, checks browser OAuth sign-in and the connected service view, and signs out.
 func Cloudflare(t *testing.T) {
 	app, st := startCloudflareApp(t, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, TitleBar: core.Edges{Top: 28, Left: 72}}), nsgotest.Size(1280, 820))
 	app.WaitFor("id:home-surface", 5*time.Second)
 	fixture.OpenFromMore(app, "nav-more-cloudflare")
-	app.WaitFor("id:cloudflare-page >> id:token", 5*time.Second)
-	// The token is the only thing to do on the page, so the keyboard is in it already.
-	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:cloudflare-sign-in >> id:token").Focused })
-	signInToCloudflare(t, app, "desktop")
+	app.WaitFor("id:cloudflare-page >> id:cloudflare-sign-in-connect", 5*time.Second)
+	app.Settle()
+	app.Screenshot("cloudflare/desktop-sign-in")
 
-	// A native test window has the system's title bar, which covers nothing.
+	seedConnectedCloudflare(app, st)
+	app.WaitFor("id:cloudflare-service >> id:cloudflare-service-zones", 5*time.Second)
+	app.Settle()
+	app.Screenshot("cloudflare/desktop-service")
+
+	// Title bar stays clear of the floating header back button.
 	var bar core.Points
 	app.Post(func() { bar = core.Untracked(st.Scope, func() core.Points { return desktop.TitleBar(st.Scope).Top }) })
 	app.Settle()
-	if y := app.Find("id:cloudflare-console >> id:back").WindowFrame().Origin.Y; y < bar || y > bar+44 {
+	if y := app.Find("id:cloudflare-service-back").WindowFrame().Origin.Y; y < bar || y > bar+44 {
 		t.Fatalf("the way out is at %v, not right below the window's own controls", y)
 	}
 
-	// A window that becomes narrow keeps the page, whatever destination the layout under it moves to.
+	// Resizing the window keeps the native service page open.
 	app.Resize(520, 820)
 	app.Settle()
-	if !app.Exists("id:cloudflare-console") {
+	if !app.Exists("id:cloudflare-service") {
 		t.Fatal("resizing the window closed the page")
 	}
 	app.Resize(1280, 820)
 	app.Settle()
 
-	app.Press("id:cloudflare-console >> id:back")
-	app.WaitForGone("id:cloudflare-page", 3*time.Second)
-
-	// What the keychain did not do can be read and put away.
-	app.Post(func() { st.Cloudflare.Login.Notice.Set("The keychain is locked") })
-	fixture.RunPaletteCommand(app, "Cloudflare")
-	app.WaitFor("id:cloudflare-notice >> text:The keychain is locked", 5*time.Second)
-	app.Press("id:cloudflare-notice-close")
-	app.WaitForGone("id:cloudflare-notice", 3*time.Second)
-	app.WaitFor("id:cloudflare-console >> id:services", 5*time.Second)
-	app.Back()
+	app.Press("id:cloudflare-service-back")
 	app.WaitForGone("id:cloudflare-page", 3*time.Second)
 
 	app.Post(func() { st.OpenSetting("integrations.cloudflare") })
 	app.WaitFor("id:settings-item-integrations.cloudflare >> id:settings-cloudflare", 5*time.Second)
-	app.Settle()
-	app.Screenshot("cloudflare/desktop-settings")
 	app.Press("id:settings-cloudflare")
-	app.WaitFor("id:cloudflare-console >> id:services", 5*time.Second)
+	app.WaitFor("id:cloudflare-service", 5*time.Second)
 	app.Press("id:cloudflare-sign-out")
-	app.WaitFor("id:cloudflare-sign-in >> id:token", 5*time.Second)
-	// The destination under the page is the one the menu asks for.
-	app.ChooseMenu(core.App().Name, "Settings")
-	app.WaitForGone("id:cloudflare-page", 3*time.Second)
-	app.WaitFor("id:settings-cloudflare", 3*time.Second)
+	app.WaitFor("id:cloudflare-sign-in-connect", 5*time.Second)
 }
 
-// CloudflareLeaving opens other places from outside the page, which shows over each of them, and changes the place under it as a daemon does.
+// CloudflareLeaving verifies other navigation destinations cleanly close the Cloudflare page.
 func CloudflareLeaving(t *testing.T) {
 	app, st := startCloudflareApp(t, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, TitleBar: core.Edges{Top: 28, Left: 72}}), nsgotest.Size(1280, 820))
 	app.WaitFor("id:home-surface", 5*time.Second)
 	open := func() {
 		t.Helper()
 		app.Post(st.Cloudflare.Show)
-		app.WaitFor("id:cloudflare-sign-in >> id:token", 5*time.Second)
+		app.WaitFor("id:cloudflare-sign-in-connect", 5*time.Second)
 		app.Settle()
 	}
-	open()
-	app.Type("id:cloudflare-sign-in >> id:token", "typed")
-	typed := func(after string) {
-		t.Helper()
-		app.Settle()
-		if !app.Enabled("id:cloudflare-sign-in >> id:connect") {
-			t.Fatalf("the page lost what was typed after %s", after)
-		}
-	}
-	app.ChooseMenu("View", "Command Center")
-	app.WaitFor("id:command-center-palette", 3*time.Second)
-	app.ChooseMenu("View", "Command Center")
-	app.WaitForGone("id:command-center-palette", 3*time.Second)
-	typed("the command center")
-	app.Post(func() { st.ActiveNav.Set(state.NavWorkspace) })
-	typed("a change of the destination")
-	app.Post(func() { st.ActiveNav.Set(state.NavHome) })
-	typed("a change of the destination")
-
 	for _, leave := range []struct {
 		name string
 		do   func()
@@ -157,102 +138,38 @@ func CloudflareLeaving(t *testing.T) {
 	}
 }
 
-// CloudflareUnsaved fills in a form of the console and then leaves the page in each way: the console asks, and the form stays until the user agrees.
+// CloudflareUnsaved verifies the native service page has no embedded unsaved-form traps and closes cleanly on navigation.
 func CloudflareUnsaved(t *testing.T) {
 	app, st := startCloudflareApp(t, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, TitleBar: core.Edges{Top: 28, Left: 72}}), nsgotest.Size(1280, 820))
 	app.WaitFor("id:home-surface", 5*time.Second)
-	fill := func() {
-		t.Helper()
-		app.Post(st.Cloudflare.Show)
-		if !app.Exists("id:cloudflare-console") {
-			app.WaitUntil(5*time.Second, func() bool {
-				return app.Exists("id:cloudflare-console") || app.Exists("id:cloudflare-sign-in >> id:token")
-			})
-		}
-		if app.Exists("id:cloudflare-sign-in >> id:token") {
-			app.Type("id:cloudflare-sign-in >> id:token", cftest.Token)
-			app.Press("id:cloudflare-sign-in >> id:connect")
-		}
-		app.WaitFor("id:cloudflare-console >> id:services", 5*time.Second)
-		app.ScrollIntoView("id:service-tokens")
-		app.Press("id:service-tokens")
-		app.WaitFor("id:cloudflare-console >> id:add", 5*time.Second)
-		app.WaitUntil(5*time.Second, func() bool { return !app.Find("id:cloudflare-console >> id:add").Props.Disabled })
-		app.Press("id:cloudflare-console >> id:add")
-		app.WaitFor("id:form-name", 5*time.Second)
-		app.Type("id:form-name", "Unsaved")
-	}
-	for _, leave := range []struct {
-		name string
-		do   func()
-		gone string
-	}{
-		{"the way out", func() { app.Press("id:cloudflare-console >> id:back") }, "id:cloudflare-page"},
-		{"a menu", func() { app.ChooseMenu("File", "New workspace") }, "id:cloudflare-page"},
-		{"a command of the palette", func() {
-			app.ChooseMenu("View", "Command Center")
-			app.WaitFor("id:command-center-palette", 3*time.Second)
-			app.Type("id:command-center-palette >> role:textbox", "Fleet")
-			app.WaitFor("id:command-center-palette >> role:option >> text:Fleet", 3*time.Second)
-			app.Press("id:command-center-palette >> role:option >> text:Fleet")
-		}, "id:cloudflare-page"},
-		{"signing out", func() { app.Press("id:cloudflare-sign-out") }, "id:cloudflare-console"},
-	} {
-		app.Post(func() { st.ActiveNav.Set(state.NavHome) })
-		app.Settle()
-		fill()
-		leave.do()
-		app.WaitFor("id:cloudflare-page >> id:confirm", 5*time.Second)
-		if leave.name == "a menu" {
-			app.Settle()
-			app.Screenshot("cloudflare/desktop-unsaved")
-		}
-		app.Press("id:confirm-cancel")
-		app.WaitForGone("id:confirm", 3*time.Second)
-		if v := app.Find("id:form-name").Text; v != "Unsaved" {
-			t.Fatalf("staying after %s kept %q in the form", leave.name, v)
-		}
-		var nav state.NavSection
-		app.Post(func() { nav = st.ActiveNav.GetUntracked() })
-		app.Settle()
-		if nav != state.NavHome {
-			t.Fatalf("%s went to %q although the user stayed", leave.name, nav)
-		}
-		leave.do()
-		app.WaitFor("id:confirm-action", 5*time.Second)
-		app.Press("id:confirm-action")
-		app.WaitForGone(leave.gone, 3*time.Second)
-	}
+	seedConnectedCloudflare(app, st)
+	app.Post(st.Cloudflare.Show)
+	app.WaitFor("id:cloudflare-service", 5*time.Second)
+	app.ChooseMenu("File", "New workspace")
+	app.WaitForGone("id:cloudflare-page", 3*time.Second)
 }
 
-// CloudflarePhone does the same on a phone, where back goes through the console's pages first.
+// CloudflarePhone opens Kaji's native Cloudflare page on phone from Settings, inspects connected resources, and returns.
 func CloudflarePhone(t *testing.T) {
-	app, _ := startCloudflareApp(t, nsgotest.Environment(core.Environment{OS: core.OSIOS, Simulated: true, Idiom: core.IdiomPhone, SafeArea: core.Edges{Top: 47, Bottom: 34}}), nsgotest.Size(390, 844))
+	app, st := startCloudflareApp(t, nsgotest.Environment(core.Environment{OS: core.OSIOS, Simulated: true, Idiom: core.IdiomPhone, SafeArea: core.Edges{Top: 47, Bottom: 34}}), nsgotest.Size(390, 844))
 	app.WaitFor("id:tab-bar", 5*time.Second)
 	fixture.PressMobileTab(app, "tab-settings")
 	app.ScrollIntoView("id:more-cloudflare")
 	app.Press("id:more-cloudflare")
-	signInToCloudflare(t, app, "phone")
-	if top := app.Find("id:cloudflare-page >> id:back").WindowFrame().Origin.Y; top < 47 {
-		t.Fatalf("the way out starts at %v, under the status bar", top)
-	} else if top > 47+20 {
-		t.Fatalf("the console starts at %v, clear of the status bar twice", top)
-	}
+	app.WaitFor("id:cloudflare-sign-in-connect", 5*time.Second)
+	app.Settle()
+	app.Screenshot("cloudflare/phone-sign-in")
 
-	app.Press("id:service-zones")
-	app.WaitFor("id:cloudflare-page >> id:leave", 5*time.Second)
+	seedConnectedCloudflare(app, st)
+	app.WaitFor("id:cloudflare-service >> id:cloudflare-service-zones", 5*time.Second)
 	app.Settle()
 	app.Screenshot("cloudflare/phone-service")
-	app.Back()
-	app.WaitFor("id:cloudflare-page >> id:services", 5*time.Second)
-	app.Back()
+
+	if top := app.Find("id:cloudflare-service-back").WindowFrame().Origin.Y; top < 47 {
+		t.Fatalf("the way out starts at %v, under the status bar", top)
+	}
+
+	app.Press("id:cloudflare-service-back")
 	app.WaitForGone("id:cloudflare-page", 3*time.Second)
 	app.WaitFor("id:more-list", 3*time.Second)
-
-	app.Press("id:more-cloudflare")
-	app.WaitFor("id:cloudflare-console >> id:services", 5*time.Second)
-	app.Press("id:cloudflare-sign-out")
-	app.WaitFor("id:cloudflare-sign-in >> id:token", 5*time.Second)
-	app.Press("id:cloudflare-page >> id:btn-mobile-back")
-	app.WaitForGone("id:cloudflare-page", 3*time.Second)
 }

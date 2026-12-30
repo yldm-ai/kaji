@@ -259,10 +259,12 @@ var SettingsIndex = []SettingEntry{
 	{"cleanup.swarm-workers", SettingsWorktrees, locales.Messages.SettingsCleanupSwarmWorkers, []string{"cleanup", "swarm", "worktree"}},
 	{"cleanup.keep-when", SettingsWorktrees, locales.Messages.SettingsCleanupKeepWhen, []string{"cleanup", "unpushed", "uncommitted"}},
 
-	{"integrations.github-issues", SettingsIntegrations, literalTitle("GitHub Issues"), []string{"github", "issues", "gh", "tasks"}},
-	{"integrations.linear", SettingsIntegrations, literalTitle("Linear"), []string{"linear", "issues", "tasks", "token"}},
+	{"integrations.connected-accounts", SettingsIntegrations, locales.Messages.ProviderAuthSectionTitle, []string{"oauth", "login", "connect", "accounts", "cloudflare", "github", "google", "linear"}},
+	{"integrations.github-issues", SettingsIntegrations, literalTitle("GitHub Issues"), []string{"github", "issues", "gh", "tasks", "oauth"}},
+	{"integrations.google", SettingsIntegrations, literalTitle("Google"), []string{"google", "drive", "gmail", "calendar", "oauth"}},
+	{"integrations.linear", SettingsIntegrations, literalTitle("Linear"), []string{"linear", "issues", "tasks", "token", "oauth"}},
 	{"integrations.jira", SettingsIntegrations, literalTitle("Jira"), []string{"jira", "atlassian", "issues", "tasks"}},
-	{"integrations.cloudflare", SettingsIntegrations, literalTitle("Cloudflare"), []string{"cloudflare", "dns", "domains", "workers", "pages", "r2", "d1"}},
+	{"integrations.cloudflare", SettingsIntegrations, literalTitle("Cloudflare"), []string{"cloudflare", "dns", "domains", "workers", "pages", "r2", "d1", "oauth"}},
 
 	{"hosts.nodes", SettingsHosts, locales.Messages.NodesTitle, []string{"node", "daemon", "status", "health", "load", "uptime", "version", "workers", "roll back", "limits"}},
 	{"hosts.add", SettingsHosts, locales.Messages.HostAdd, []string{"host", "ssh", "remote"}},

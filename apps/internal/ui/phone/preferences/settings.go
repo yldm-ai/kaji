@@ -9,6 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone/navigation"
+	"github.com/yldm-ai/kaji/apps/internal/ui/providerauth"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -81,8 +82,44 @@ func SettingsList(cx *core.Scope, app *state.AppState, info func(*core.Scope, st
 		}
 	}
 	cards := []core.Node{SettingsComputers(cx, app), settingsUsageCard(cx, app), phone.Card(cx, "", computer...)}
+	var accountsRows []core.Node
+	if app.ProviderAuth != nil {
+		connectedCount := func() int {
+			n := 0
+			for _, st := range app.ProviderAuth.Providers.Get() {
+				if st.Connected {
+					n++
+				}
+			}
+			return n
+		}
+		accountsRows = append(accountsRows, SettingsLine{
+			TestID:  "more-connected-accounts",
+			Icon:    lucide.Globe,
+			Title:   func() string { return locales.ProviderAuthSectionTitle(cx) },
+			Value:   settingsCount(connectedCount, func(n int) string { return locales.ProviderAuthConnectedCount(cx, n) }),
+			Push:    true,
+			OnPress: func() { OpenSettingsPage(app, state.SettingsIntegrations) },
+		})
+	}
 	if app.Cloudflare != nil {
-		cards = append(cards, phone.Card(cx, "", SettingsLine{TestID: "more-cloudflare", Icon: lucide.Cloud, Title: func() string { return "Cloudflare" }, Push: true, OnPress: app.Cloudflare.Show}))
+		cfValue := func() string {
+			if app.ProviderAuth == nil {
+				return ""
+			}
+			return providerauth.ProviderStatusSummary(cx, app.ProviderAuth.StatusOf(protocol.ProviderAuthCloudflare))
+		}
+		accountsRows = append(accountsRows, SettingsLine{
+			TestID:  "more-cloudflare",
+			Icon:    lucide.Cloud,
+			Title:   func() string { return "Cloudflare" },
+			Value:   cfValue,
+			Push:    true,
+			OnPress: app.Cloudflare.Show,
+		})
+	}
+	if len(accountsRows) > 0 {
+		cards = append(cards, phone.Card(cx, "", accountsRows...))
 	}
 	list := phone.Column("more-scroll", core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Top: 2}}, Children: append(cards, phone.Card(cx, "", own...))})
 	return core.View{TestID: "more-list", Style: phone.Fill, Children: []core.Node{phone.UnderBar(cx, list)}}

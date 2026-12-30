@@ -18,12 +18,14 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/internal/ui/providerauth"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
+	accounts := settingsConnectedAccounts(cx, app)
 	tasks := motion.FormSection{
 		TitleFunc: func() string { return locales.IntegrationsTaskTitle(cx) },
 		Children: []core.Node{
@@ -41,9 +43,74 @@ func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
 		},
 	}
 	if app.Cloudflare == nil {
-		return tasks
+		return core.Group{accounts, tasks}
 	}
-	return core.Group{tasks, settingsCloudflare(cx, app)}
+	return core.Group{accounts, tasks, settingsCloudflare(cx, app)}
+}
+
+func settingsConnectedAccounts(cx *core.Scope, app *state.AppState) core.Node {
+	if app.ProviderAuth == nil {
+		return nil
+	}
+	cx.Effect(func() {
+		if app.Connected() {
+			app.ActiveHostID.Get()
+			cx.Untrack(app.ProviderAuth.Refresh)
+		}
+	})
+	openProvider := app.ProviderAuth.OpenProvider
+	selectProvider := func(id string) {
+		if id == protocol.ProviderAuthCloudflare && app.Cloudflare != nil {
+			app.Cloudflare.Show()
+			return
+		}
+		openProvider.Set(id)
+	}
+	return core.Group{
+		settingItem(cx, app, "integrations.connected-accounts", providerauth.AccountsListView(cx, providerauth.AccountsListProps{
+			Providers: app.ProviderAuth.Providers.Get,
+			OnSelect:  selectProvider,
+			TestID:    "settings-connected-accounts",
+		})),
+		core.Show{
+			When: func() bool { return openProvider.Get() != "" },
+			Then: func(cx *core.Scope) core.Node {
+				id := core.Untracked(cx, openProvider.Get)
+				closeModal := func() { openProvider.Set("") }
+				var openConsole func()
+				if id == protocol.ProviderAuthCloudflare && app.Cloudflare != nil {
+					openConsole = func() {
+						closeModal()
+						app.Cloudflare.Show()
+					}
+				}
+				return core.Modal{
+					TestID:         "provider-auth-modal-" + id,
+					Presentation:   core.ModalFullScreen,
+					Label:          providerauth.ProviderDisplayName(id),
+					OnRequestClose: func(string) { closeModal() },
+					Children: []core.Node{
+						providerauth.ConnectView(cx, providerauth.ConnectProps{
+							Provider:      id,
+							Status:        func() protocol.ProviderAuthStatus { return app.ProviderAuth.StatusOf(id) },
+							Busy:          func() bool { return app.ProviderAuth.BusyProvider.Get() == id },
+							Pending:       func() bool { return app.ProviderAuth.PendingProvider.Get() == id },
+							Error:         func() string { return app.ProviderAuth.ErrorOf(id) },
+							Offline:       func() bool { return !app.Connected() },
+							ShowHeader:    true,
+							OnBack:        closeModal,
+							OnConnect:     func(clientID string) { app.ProviderAuth.StartOAuth(id, clientID, nil) },
+							OnCancel:      func() { app.ProviderAuth.CancelOAuth(id) },
+							OnSaveToken:   func(token string) { app.ProviderAuth.SaveToken(id, token, nil) },
+							OnDisconnect:  func() { app.ProviderAuth.Disconnect(id, nil) },
+							OnOpenConsole: openConsole,
+							TestID:        "provider-auth-" + id,
+						}),
+					},
+				}
+			},
+		},
+	}
 }
 
 // settingsGitHubAccounts is the row of GitHub Issues with the GitHub hosts the active host's gh is signed in to, and the command that signs in to the others.
