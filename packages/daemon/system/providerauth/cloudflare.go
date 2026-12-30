@@ -438,12 +438,12 @@ func (s *Service) CloudflarePurgeCache(ctx context.Context, zoneIDOrName string,
 			cleanFiles = append(cleanFiles, trimmed)
 		}
 	}
-	payload := map[string]any{}
-	if everything || len(cleanFiles) == 0 {
-		payload["purge_everything"] = true
-		everything = true
-	} else {
-		payload["files"] = cleanFiles
+	payload := map[string]any{"files": cleanFiles}
+	switch {
+	case everything:
+		payload = map[string]any{"purge_everything": true}
+	case len(cleanFiles) == 0:
+		return CloudflarePurgeResult{}, errors.New("pass the URLs to purge in files, or set everything to purge the whole domain")
 	}
 	code, body, err := s.cfAPIRequest(ctx, http.MethodPost, "/zones/"+url.PathEscape(zoneID)+"/purge_cache", payload)
 	if err != nil {
