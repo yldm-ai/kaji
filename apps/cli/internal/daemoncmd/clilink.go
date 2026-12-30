@@ -71,6 +71,10 @@ func ownsCLI(home, link string, serviceManaged bool) bool {
 // linkCLI points link at binary and reports whether that changed anything. It replaces a kaji CLI and a dangling link to one, and nothing else. Without create, a command that is not there stays away.
 func linkCLI(link, binary string, create bool) (changed bool, err error) {
 	info, err := os.Lstat(link)
+	// The daemon may run from the command itself, and a link in its place would lead to itself and leave no program.
+	if own, statErr := os.Lstat(binary); err == nil && statErr == nil && os.SameFile(info, own) {
+		return false, nil
+	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		if !create {

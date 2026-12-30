@@ -96,6 +96,34 @@ func TestLinkCLIReplacesOnlyKaji(t *testing.T) {
 	}
 }
 
+// A daemon that was started from the command itself would link the command to itself, and its program would be gone.
+func TestLinkCLIKeepsTheProgramThatRuns(t *testing.T) {
+	kaji := buildProgram(t, cliPackage)
+	dir := t.TempDir()
+	link := filepath.Join(dir, "kaji")
+	if err := os.Symlink(kaji, link); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(t.TempDir(), "bin")
+	if err := os.Symlink(filepath.Dir(kaji), folder); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct{ link, binary string }{
+		"installed file":                      {kaji, kaji},
+		"installed file, through a link":      {filepath.Join(folder, filepath.Base(kaji)), kaji},
+		"started through the command, a link": {link, link},
+	} {
+		for _, create := range []bool{false, true} {
+			if changed, err := linkCLI(c.link, c.binary, create); changed || err != nil {
+				t.Errorf("%s: changed %v, %v", name, changed, err)
+			}
+			if !isKajiCLI(c.link) {
+				t.Fatalf("%s: the program is gone", name)
+			}
+		}
+	}
+}
+
 func TestWhichDaemonDecidesAboutTheCommand(t *testing.T) {
 	user := t.TempDir()
 	t.Setenv("HOME", user)
