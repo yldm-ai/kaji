@@ -204,8 +204,10 @@ type ShellUIState struct {
 	// OnboardingSteps lists the steps of the open wizard in order. It is the replay tour unless StartOnboarding chose others.
 	OnboardingSteps *core.Signal[[]int]
 
-	AddProjectOpen            *core.Signal[bool]
-	AddProjectTab             *core.Signal[string]
+	AddProjectOpen *core.Signal[bool]
+	AddProjectTab  *core.Signal[string]
+	// TeamImportOpen opens the GitHub organization import flow from Team. It is separate from the single-project add dialog.
+	TeamImportOpen            *core.Signal[bool]
 	ProjectSuggestions        *core.Signal[[]protocol.ProjectSuggestion]
 	ProjectSuggestionsLoading *core.Signal[bool]
 	ProjectSuggestionsLoaded  *core.Signal[bool]
@@ -304,6 +306,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		KeymapNotice:              core.NewSignal(cx, false),
 		AddProjectOpen:            core.NewSignal(cx, false),
 		AddProjectTab:             core.NewSignal(cx, AddProjectFolder),
+		TeamImportOpen:            core.NewSignal(cx, false),
 		AddProjectRepo:            core.NewSignal(cx, ""),
 		cloneParents:              core.NewPersisted(cx, "kaji.cloneParents", map[string]string{}, core.PersistOptions{}),
 		ProjectSuggestions:        core.NewSignalFunc(cx, []protocol.ProjectSuggestion(nil), nil),

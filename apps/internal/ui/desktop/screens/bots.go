@@ -44,6 +44,14 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 								Size:     ui.SizeSmall,
 								OnPress:  func() { app.OpenProjects(state.ProjectsTabList) },
 							},
+							motion.Action{
+								TestID:   "team-header-import-btn",
+								TextFunc: func() string { return "Import from GitHub" },
+								Icon:     lucide.GitBranch,
+								Variant:  ui.ButtonSecondary,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.Shell.TeamImportOpen.Set(true) },
+							},
 							core.Show{When: func() bool { return len(app.Projects.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 								return motion.Action{TestID: "team-header-new-task-btn", TextFunc: func() string { return locales.FlowNew(cx) }, Icon: lucide.Plus, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() {
 									if p := app.Home.Project(); p != nil {
@@ -162,7 +170,7 @@ func projectTeamHub(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return true
 	}).Get
-	newProject := func() { app.OpenProjects(state.ProjectsTabList) }
+	newProject := func() { app.Shell.TeamImportOpen.Set(true) }
 	openTask := func(id string) {
 		app.Home.SetProject(id)
 		app.ActiveNav.Set(state.NavHome)
@@ -178,8 +186,8 @@ func projectTeamHub(cx *core.Scope, app *state.AppState) core.Node {
 					return core.View{TestID: "team-project-empty", Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinHeight: core.Pt(420), Gap: 10}, Children: []core.Node{
 						theme.Icon(lucide.FolderGit2, 38, colors.Muted),
 						core.Text{ContentFunc: func() string { return "No projects yet" }, Style: core.Style{FontSize: 21, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(colors.Text)},
-						core.Text{ContentFunc: func() string { return "Add a project to keep sessions, tasks, chat, and operations together." }, Style: core.Style{FontSize: 14, MaxWidth: core.Pt(460), TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(colors.Muted)},
-						motion.Action{TestID: "team-project-empty-add", TextFunc: func() string { return locales.ProjectsAdd(cx) }, Icon: lucide.Plus, Variant: ui.ButtonPrimary, OnPress: newProject},
+						core.Text{ContentFunc: func() string { return "Import an organization to keep sessions, tasks, chat, and operations together." }, Style: core.Style{FontSize: 14, MaxWidth: core.Pt(460), TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(colors.Muted)},
+						motion.Action{TestID: "team-project-empty-add", TextFunc: func() string { return "Import from GitHub" }, Icon: lucide.GitBranch, Variant: ui.ButtonPrimary, OnPress: newProject},
 					}}
 				}},
 				core.Show{When: func() bool { return len(projects()) > 0 }, Then: func(cx *core.Scope) core.Node {

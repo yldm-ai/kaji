@@ -26,6 +26,8 @@ const gitHubPoll = 2 * time.Second
 type GitHubImport struct {
 	App *state.AppState
 	Cx  *core.Scope
+	// Open overrides the add-project dialog check for flows that reuse GitHub sign-in elsewhere, such as Team organization import.
+	Open func() bool
 
 	Status *core.Signal[protocol.GitHubStatus]
 	// loaded is set once the host said whether it is signed in.
@@ -46,7 +48,11 @@ type GitHubImport struct {
 }
 
 func (g *GitHubImport) Showing() bool {
-	return g.App.Shell.AddProjectOpen.Get() && g.App.Shell.AddProjectTab.Get() == state.AddProjectGitHub && g.App.ConnStatus.Get() == "connected"
+	open := g.App.Shell.AddProjectOpen.Get() && g.App.Shell.AddProjectTab.Get() == state.AddProjectGitHub
+	if g.Open != nil {
+		open = g.Open()
+	}
+	return open && g.App.ConnStatus.Get() == "connected"
 }
 
 // stop ends the polling and drops the answer still on its way.

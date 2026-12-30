@@ -11,7 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func newGitHubImport(cx *core.Scope, app *state.AppState) *formdata.GitHubImport {
+func newGitHubImport(cx *core.Scope, app *state.AppState, open ...func() bool) *formdata.GitHubImport {
 	g := &formdata.GitHubImport{
 		App: app, Cx: cx,
 		Status:   core.NewSignalFunc(cx, protocol.GitHubStatus{}, nil),
@@ -21,6 +21,9 @@ func newGitHubImport(cx *core.Scope, app *state.AppState) *formdata.GitHubImport
 		ClientID: core.NewSignal(cx, ""),
 		Query:    core.NewSignal(cx, ""),
 		Chose:    core.NewSignal(cx, ""),
+	}
+	if len(open) > 0 {
+		g.Open = open[0]
 	}
 	// Only a sign-in that begins or ends searches again: each error below reads the status anew, which would otherwise repeat the search that failed.
 	g.Repos, g.SearchAgain = shellkit.SearchGitHubRepos(cx, app, g.Query.Get, core.NewMemo(cx, func() bool { return g.Showing() && g.Status.Get().Connected }).Get)

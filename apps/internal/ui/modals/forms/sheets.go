@@ -15,6 +15,7 @@ import (
 type Sheets struct {
 	AddHost         func(cx *core.Scope, app *state.AppState, f AddHostForm) core.Node
 	AddProject      func(cx *core.Scope, app *state.AppState, f AddProjectForm) core.Node
+	TeamImport      func(cx *core.Scope, app *state.AppState, f TeamImportForm) core.Node
 	ArchiveConfirm  func(cx *core.Scope, app *state.AppState, archive func(deleteWorktree bool)) core.Node
 	Arena           func(cx *core.Scope, app *state.AppState, f ArenaForm) core.Node
 	BulkArchive     func(cx *core.Scope, app *state.AppState) core.Node
@@ -71,6 +72,22 @@ type AddProjectForm struct {
 	Close       func()
 	// added runs once suggested folders have become projects.
 	Added func()
+}
+
+// TeamImportForm is the GitHub organization import flow shared by the desktop dialog and phone sheet.
+type TeamImportForm struct {
+	Github        *GitHubImport
+	Organization  *core.Signal[string]
+	Organizations func() []string
+	Repositories  func() []protocol.ForgeRepoSummary
+	Selected      func() []protocol.ForgeRepoSummary
+	Toggle        func(protocol.ForgeRepoSummary)
+	Choose        func(string)
+	Back          func()
+	Import        func()
+	Close         func()
+	Busy          func() bool
+	Error         func() string
 }
 
 // ShareForm is what the share dialog and its phone sheet share.

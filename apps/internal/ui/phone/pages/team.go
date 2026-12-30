@@ -151,8 +151,8 @@ func (t workTeam) projectsPage(cx *core.Scope) core.Node {
 		app.Home.SetProject(id)
 		navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneTeamDetail, teamProjectPrefix+id)
 	}
-	newProject := func() {
-		app.OpenProjects(state.ProjectsTabList)
+	importOrganization := func() {
+		app.Shell.TeamImportOpen.Set(true)
 	}
 	return phone.TabPage(cx, func(cx *core.Scope) core.Node {
 		list := phone.KeepOffset(cx, phone.Column("team-project-list",
@@ -162,7 +162,7 @@ func (t workTeam) projectsPage(cx *core.Scope) core.Node {
 					return phone.EmptyList(cx, lucide.FolderGit2,
 						func() string { return "No projects yet" },
 						phone.Label(func() string { return "Add a project to give every session, task, chat, and operation a clear home." }, phone.TypeBody, colors.Muted, 3),
-						phone.Button{TestID: "team-projects-add", Kind: phone.Primary, Icon: lucide.Plus, Text: func() string { return locales.ProjectsAdd(cx) }, OnPress: newProject})
+						phone.Button{TestID: "team-projects-add", Kind: phone.Primary, Icon: lucide.GitBranch, Text: func() string { return "Import from GitHub" }, OnPress: importOrganization})
 				},
 			},
 			core.Show{
@@ -209,7 +209,7 @@ func (t workTeam) projectsPage(cx *core.Scope) core.Node {
 			},
 		))
 		list.OnRefresh = func() { app.RefreshAll() }
-		return core.View{TestID: "team-surface", Style: phone.Fill, Children: []core.Node{phone.TabHeader(cx, app, func() string { return locales.PhoneTeam(cx) }, phone.IconButton{TestID: "team-projects-add-header", Icon: lucide.FolderPlus, Tint: colors.Text, Label: func() string { return locales.ProjectsAdd(cx) }, OnPress: newProject}), phone.UnderBar(cx, list, phone.Barred(app), func() bool { return false })}}
+		return core.View{TestID: "team-surface", Style: phone.Fill, Children: []core.Node{phone.TabHeader(cx, app, func() string { return locales.PhoneTeam(cx) }, phone.IconButton{TestID: "team-projects-add-header", Icon: lucide.GitBranch, Tint: colors.Text, Label: func() string { return "Import from GitHub" }, OnPress: importOrganization}), phone.UnderBar(cx, list, phone.Barred(app), func() bool { return false })}}
 	})
 }
 

@@ -89,6 +89,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		dirtyCloseDialog(cx, r.App),
 		terminalCloseDialog(cx, r.App),
 		commitDialog(cx, r.App),
+		teamImportDialog(cx, r.App),
 		addProjectDialog(cx, r.App),
 		onboardingDialog(cx, r.App, r.OpenDesk),
 		changelogDialog(cx, r.App),
