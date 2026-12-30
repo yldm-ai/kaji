@@ -21,6 +21,7 @@ Evidence: source review of `packages/daemon/fleet/placement`, `packages/daemon/s
 | P3 | Fleet/cloud view consistency | Fleet status is collected from one control view and cached briefly; cloud status exposes pool, nodes, accounts, budget, and blocked reason. | `fleetStatus`, `collectFleetStatus`, and cloud manager status paths. | Compare `cluster load`, `/status.json`, and cloud status from the control daemon during a node transition. |
 | P3 | Cost and idle reclaim | Pool nodes are destroyed after idle timeout, stopped when budget is exhausted when the provider supports pausing, and protected from reclaim while working or holding unsaved work. | cloud manager idle/budget paths and cloud-pool tests. | Live-check idle timestamps, provider state, hourly cost, and destroy/stop events. |
 | P3 | Explainability | Placement reasons include plain-language host status, measured values/caps, slot counts, passed-over hosts, and the last decision. | `PlacementReasonText`, `whyNext`, `whyPlaced`, and reason-text tests. | Capture the live `Why` and `Last.Why` fields for the named hosts; avoid adding opaque reason codes without text. |
+| P1 | TypeSafe Jev decision boundary | No external classifier is currently wired, which is safe but leaves the owner-requested optional tier classifier unspecified. | New `placement.JevDecision` contract rejects unknown tiers, confidence below 0.75, malformed confidence, and latency over 500 ms. | Add an asynchronous OpenRouter adapter only behind this contract; use strict JSON Schema and immediately fall back to rules on timeout or low confidence. |
 
 ## Owner architecture: deterministic sizing and autoscaling
 
@@ -37,6 +38,8 @@ No agent session, prompt, provider turn, or LLM request belongs in this sequence
 Task classification is optional and off the critical path. If a future request is ambiguous, an asynchronous classifier may return a short-lived, keyed result such as resource class or required capability. The daemon must use a versioned cache with a strict deadline; on cache miss, timeout, malformed output, quota failure, or disagreement, it must use the deterministic rule classifier. Classification may refine requirements but may not override capacity, safety, cordon, capability, budget, or provider-order rules. Autoscaling starts from the rule result immediately and never waits for an LLM.
 
 Required observability for this contract: decision duration, whether rules or a cached classification supplied requirements, cache age, fallback reason, selected host/provider, and the plain-language placement reason. These fields must not include prompts, credentials, or private session content.
+
+The requested TypeSafe Jev boundary is now represented in `placement.JevDecision`: only `light`, `standard`, and `heavy` are valid; confidence must be at least 0.75; and elapsed time must be no more than 500 ms. The current PR deliberately does not call OpenRouter because no OpenRouter key is available and EveryAPI credentials are expired. This keeps the deterministic rules path fully operational and makes the later adapter testable without changing placement safety.
 
 ## Implemented in this PR
 
