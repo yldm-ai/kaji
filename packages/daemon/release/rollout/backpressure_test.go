@@ -664,4 +664,8 @@ func TestCheckUnderHostPressureBacksOffAndReturnsRetryableError(t *testing.T) {
 	if !strings.Contains(allLogs, "waits before retrying failed checks") {
 		t.Errorf("expected pressure settle backoff log, got:\n%s", allLogs)
 	}
+	// The wait may end with a newer commit, so the log names the failure before it.
+	if before, _, _ := strings.Cut(allLogs, "waits before retrying failed checks"); !strings.Contains(before, "packages/daemon/flaky failed and are repeated") || !strings.Contains(before, "TestAlwaysFails") {
+		t.Errorf("the failure is not logged before the wait:\n%s", allLogs)
+	}
 }

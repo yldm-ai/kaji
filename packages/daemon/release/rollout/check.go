@@ -658,6 +658,10 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 	}()
 	// A test that fails now and then must not keep a release from everybody until the next merge. Under host pressure, pause to let load settle before repeating; if it still fails, return a retryable error so the runner retries with backoff instead of abandoning the rollout. Its package is not remembered as passed, so the next commit runs it again.
 	for _, r := range again {
+		// Before the wait, which a newer commit ends without another result.
+		s.log("%s: the tests of %s failed and are repeated: %v", short(commit), r.pkg, r.first)
+	}
+	for _, r := range again {
 		if ctx.Err() != nil {
 			break
 		}
@@ -706,7 +710,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 				maxRetries: defaultCheckFailureRetries,
 			}
 		}
-		s.log("the tests of %s failed once and passed when they were repeated: %v", r.pkg, r.first)
+		s.log("%s: the tests of %s failed once and passed when they were repeated", short(commit), r.pkg)
 	}
 	if err := context.Cause(ctx); err != nil {
 		return err
