@@ -174,6 +174,8 @@ type BootOptions struct {
 	Tailnet           *tailnet.Node // a secondary window shares the first window's node: two nodes cannot run on one saved identity
 	CacheViewedFiles  bool          // keep viewed files for offline reading on a desktop build too; phones always do
 	ConversationsDir  string        // where a desktop build keeps the lists and the last messages of each computer too, "" for nowhere (PhoneCopyState)
+	// MainWindow is the window that updates the app, for a further one.
+	MainWindow *AppState
 	// OpenCallSound stands in for the microphone and the speakers of voice calls, for tests on a platform, where nsgotest opens the real ones.
 	OpenCallSound func(voice.Config) (CallSound, error)
 	Host          *HostEntry // the host to connect to first, when that is not this computer: a secondary window opens on the first window's
@@ -1275,6 +1277,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.initLocalVoice(cx)
 	s.Call = newCallState(cx, s)
 	s.AppUpdate = newAppUpdateState(s)
+	if opts.MainWindow != nil {
+		opts.MainWindow.AppUpdate.follow(s)
+	}
 	s.Talk = newHoldTalk(cx, s)
 	if opts.Tailnet == nil {
 		s.Live = newLiveState(cx, s)
