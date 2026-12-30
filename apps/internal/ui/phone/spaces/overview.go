@@ -206,31 +206,9 @@ func countsTone(colors phone.Colors, c glanceCounts) core.Color {
 	}
 }
 
-// phoneStatusGlance shows live counts across every project and computer at the top of Workspaces and filters the list in one tap.
-func phoneStatusGlance(cx *core.Scope, app *state.AppState, idx *sidebar.SidebarIndex, statusFilter *core.Signal[spaceStatus]) core.Node {
+// phoneStatusGlance shows live counts of what the list holds at the top of Workspaces and filters the list in one tap.
+func phoneStatusGlance(cx *core.Scope, app *state.AppState, counts func() glanceCounts, statusFilter *core.Signal[spaceStatus]) core.Node {
 	colors := phone.ColorsOf(cx)
-	sh := app.Shell
-	counts := core.NewMemo(cx, func() glanceCounts {
-		var c glanceCounts
-		if app.ShowArchived.Get() {
-			return c
-		}
-		for _, w := range app.Workspaces.Get() {
-			if w.Archived {
-				continue
-			}
-			sum := idx.SummarySnapshot(w.ID)
-			kind := sidebar.KindFromSummaryNow(w, sum)
-			c.add(statusOfKind(kind, false, sh.IsCompleted(w.ID)))
-		}
-		for _, h := range app.FleetHosts("") {
-			for _, hw := range h.Workspaces {
-				kind, _ := app.HostWorkspaceAttention(hw)
-				c.add(statusOfKind(kind, false, false))
-			}
-		}
-		return c
-	}).Get
 	shown := func() bool {
 		return !app.ShowArchived.Get() && (counts().hasActive() || statusFilter.Get() != spaceStatusAll)
 	}

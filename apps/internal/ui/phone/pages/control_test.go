@@ -934,3 +934,18 @@ func TestControlMinimizeReopenNoOfflineOrConnectingFlash(t *testing.T) {
 		t.Fatal("decision deck stayed mounted once offline")
 	}
 }
+
+// A new conversation that could not be made has no session, and waits for the user on the page as it opens.
+func TestActivityOpensWithAConversationThatCouldNotBeMade(t *testing.T) {
+	book := `{"version":0,"value":{"Records":[{"Key":"lost","HostID":"here","ProjectID":"kaji","ProjectName":"kaji","Text":"Fix the login","Failed":true,"Error":"no space"}]}}`
+	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10, func(a *protocol.SessionSnapshot) { a.Status = protocol.SessionStatusRunning })}, nsgotest.Storage(map[string]string{"kaji.home.dispatch": book}))
+	r.set(func() { r.s.ActiveHostID.Set("here") })
+	if got := r.s.Control.Filter.GetUntracked(); got != state.ControlActive {
+		t.Fatalf("the page opens with %q", got)
+	}
+	r.WaitFor("id:control-task-lost", 3*time.Second)
+	counts := r.s.Control.Counts()
+	if counts[state.ControlActive] != 2 || counts[state.ControlFailed] != 1 || counts[state.ControlAll] != 2 {
+		t.Errorf("counts = %v", counts)
+	}
+}

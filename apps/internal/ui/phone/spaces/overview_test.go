@@ -3,6 +3,7 @@
 package spaces
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -160,4 +161,39 @@ func TestPhoneSpacesRecentTasksRankAndOneTapOpen(t *testing.T) {
 	if got := s.SelectedWorkspaceID.Get(); got != "w-wait" {
 		t.Fatalf("recent task tap opened workspace %q, want w-wait", got)
 	}
+}
+
+// The pills count what the list shows, whatever leaves workspaces out of it.
+func TestPhoneSpacesStatusGlanceCountsTheList(t *testing.T) {
+	clock := core.NewManualClock(time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC))
+	now := clock.Now()
+	app, s := startSpacesOn(t, clock, false,
+		protocol.Workspace{ID: "w-one", ProjectID: "kaji", Title: "One", LabelIDs: []string{"l-red"}, CreatedAt: now, UpdatedAt: now},
+		protocol.Workspace{ID: "w-two", ProjectID: "billing", Title: "Two", CreatedAt: now, UpdatedAt: now},
+		protocol.Workspace{ID: "w-cli", ProjectID: "kaji", Title: "Three", CreatedBy: protocol.ProvenanceCLI, CreatedAt: now, UpdatedAt: now},
+	)
+	app.Post(func() {
+		s.Projects.Set([]protocol.Project{{ID: "kaji", Name: "kaji"}, {ID: "billing", Name: "billing-api"}})
+		s.Labels.Set([]protocol.WorkspaceLabel{{ID: "l-red", Name: "Red"}})
+		var sessions []protocol.SessionSnapshot
+		for _, id := range []string{"one", "two", "cli"} {
+			sessions = append(sessions, protocol.SessionSnapshot{ID: "s-" + id, WorkspaceID: "w-" + id, Provider: "codex", Status: protocol.SessionStatusRunning, UpdatedAt: now})
+		}
+		s.Sessions.Set(sessions)
+	})
+	check := func(what, n string, rows ...string) {
+		t.Helper()
+		app.WaitFor("id:spaces-glance-all >> text:"+n, 3*time.Second)
+		app.WaitFor("id:spaces-glance-running >> text:"+n, 3*time.Second)
+		for _, id := range []string{"w-one", "w-two", "w-cli"} {
+			if shown := app.Exists("id:ws-row-" + id); shown != slices.Contains(rows, id) {
+				t.Errorf("%s: row %s shows = %v", what, id, shown)
+			}
+		}
+	}
+	check("everything", "3", "w-one", "w-two", "w-cli")
+	app.Post(func() { s.Shell.ToggleProvenanceFilter(state.SidebarHideCLI) })
+	check("without the command line's", "2", "w-one", "w-two")
+	app.Post(func() { s.SelectedLabelID.Set("l-red") })
+	check("with a label", "1", "w-one")
 }

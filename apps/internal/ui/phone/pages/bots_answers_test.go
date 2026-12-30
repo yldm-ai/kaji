@@ -4,6 +4,7 @@ package pages
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -87,6 +88,71 @@ func TestUnreadMemorySaysWhyOnThePhone(t *testing.T) {
 				if r.Find(e).Input.Disabled {
 					t.Errorf("%s stays closed", e)
 				}
+			}
+		})
+	}
+}
+
+// TestBotMessagesReadBackPastItsWork opens a bot whose newest pages hold nothing but work: the page reads back to the messages before it, and gives up on a history that has none.
+func TestBotMessagesReadBackPastItsWork(t *testing.T) {
+	const session, pageSize = "agent-a", 5
+	for _, c := range []struct {
+		name  string
+		last  int64 // the newest row
+		talks bool  // whether the oldest row is a message
+		want  int   // older pages asked for
+	}{
+		{"a message after three pages of work", 20, true, 3},
+		{"only work", 20, false, 3},
+		{"only work without end", 5000, false, 20},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			bot := protocol.Bot{ID: "luna", Name: "Luna", Provider: "codex", HomeSessionID: session}
+			older := func(raw json.RawMessage) bool {
+				var req protocol.FetchTimelineRequest
+				return json.Unmarshal(raw, &req) == nil && req.Direction == protocol.TimelineDirectionBefore
+			}
+			r := startPhoneHost(t, []protocol.SessionSnapshot{controlTalk("a", 10)}, func(h *phoneHost) {
+				h.always(protocol.MsgBotListReq, map[string]any{"bots": []protocol.Bot{bot}})
+				h.always(protocol.MsgTimelineSetSubscriptionReq, protocol.SetTimelineSubscriptionResponse{SubscriptionID: "sub", SessionIDs: []string{session}})
+				h.answer(protocol.MsgFetchTimelineReq, func(raw json.RawMessage) (any, string) {
+					var req protocol.FetchTimelineRequest
+					if err := json.Unmarshal(raw, &req); err != nil {
+						return nil, err.Error()
+					}
+					end := c.last
+					if older(raw) {
+						end = req.Cursor.Seq - 1
+					}
+					var rows []protocol.TimelineRow
+					for seq := max(1, end-pageSize+1); seq <= end; seq++ {
+						it := protocol.TimelineItem{ID: fmt.Sprint("i", seq), Type: protocol.TimelineToolCall, ToolName: "Bash", ToolStatus: protocol.ToolCallCompleted}
+						if seq == 1 && c.talks {
+							it = protocol.TimelineItem{ID: "i1", Type: protocol.TimelineUserMessage, Text: "Tidy up the house"}
+						}
+						rows = append(rows, protocol.TimelineRow{SessionID: session, Epoch: 1, Sequence: seq, Item: it})
+					}
+					return protocol.FetchTimelineResponse{SessionID: session, Epoch: 1, Direction: req.Direction, Rows: rows, HasOlder: rows[0].Sequence > 1,
+						StartCursor: &protocol.TimelineCursor{Epoch: 1, Seq: rows[0].Sequence}, EndCursor: &protocol.TimelineCursor{Epoch: 1, Seq: end}}, ""
+				})
+			}, func(cx *core.Scope, s *state.AppState, _ *orderui.PhoneStudio) core.Node { return lunaPage(cx, s) })
+			asked := func() (n int) {
+				for _, raw := range r.host.got(protocol.MsgFetchTimelineReq) {
+					if older(raw) {
+						n++
+					}
+				}
+				return n
+			}
+			r.Post(func() { r.s.Bots.SelectBot("luna"); r.s.RetryTimelineSync(session) })
+			r.WaitUntil(10*time.Second, func() bool { return asked() >= c.want })
+			if c.talks {
+				r.WaitFor("text:Tidy up the house", 5*time.Second)
+			}
+			time.Sleep(200 * time.Millisecond)
+			r.Settle()
+			if got := asked(); got != c.want {
+				t.Errorf("%d older pages were asked for, want %d", got, c.want)
 			}
 		})
 	}
