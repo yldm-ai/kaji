@@ -15,7 +15,11 @@ import (
 
 // Name is what a computer is called in a list.
 func Name(h state.HostEntry) string {
-	return cmp.Or(state.ReadableHostName(h.Name, h.URL), h.ID)
+	name := cmp.Or(state.ReadableHostName(h.Name, h.URL), h.ID)
+	if state.IsHostAddressName(name) {
+		return "Computer"
+	}
+	return name
 }
 
 // Via is how a computer is reached.

@@ -2,18 +2,19 @@
 #   PROGRESS <message>
 #   READY <version>
 #   ERROR <code> <detail>
-# Arguments: <version> <listen> <source> <arg1> <arg2> <service> <restart> <rollback>
+# Arguments: <version> <listen> <source> <arg1> <arg2> <service> <restart> <rollback> <web-ui> <web-ui-dir>
 #   listen is the address the daemon listens on (empty: the one of config.yaml).
 #   source "stdin": arg1 is the byte size and arg2 the SHA-256 of the kaji binary that follows this script on stdin.
 #   source "url":   arg1 is the download URL and arg2 the checksum URL (may be empty).
 #   source "none":  the binary for <version> is already installed.
 #   service "1" runs the daemon as a launchd/systemd user service; restart "1" stops the running daemon first unless that interrupts work, "force" stops it regardless.
 #   rollback is the version started again when the new one does not come up (may be empty).
+#   web-ui "1" has the daemon serve the web app, and web-ui-dir the build in that folder (may be empty).
 # Everything runs inside main, which bash parses in full before it reads the streamed binary.
 set -u
 
 main() {
-	version=$1 listen=$2 source=$3 arg1=${4:-} arg2=${5:-} service=${6:-0} restart=${7:-0} rollback=${8:-}
+	version=$1 listen=$2 source=$3 arg1=${4:-} arg2=${5:-} service=${6:-0} restart=${7:-0} rollback=${8:-} webui=${9:-0} webuidir=${10:-}
 	root="$HOME/.kaji"
 	dir="$root/server/$version"
 	bin="$dir/kaji"
@@ -107,6 +108,9 @@ start_daemon() {
 	if [ "$service" = "1" ]; then
 		KAJI_NO_FORWARD=1 "$link" daemon service install ${listen:+--listen "$listen"} 2>&1
 	else
+		# In the environment, as the version that comes back may not know a flag for it.
+		[ "$webui" != "1" ] || export KAJI_WEB_UI_ENABLED=true
+		[ -z "$webuidir" ] || export KAJI_WEB_UI_DIR="$webuidir"
 		KAJI_NO_FORWARD=1 "$link" daemon start ${listen:+--listen "$listen"} 2>&1
 	fi
 }

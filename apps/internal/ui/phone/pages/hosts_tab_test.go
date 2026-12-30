@@ -50,6 +50,25 @@ func TestHostOrder(t *testing.T) {
 	}
 }
 
+func TestCurrentTailscaleHostUsesDaemonNameAsTitle(t *testing.T) {
+	app, s := startHostPage(t, []state.HostEntry{{
+		ID: "srv", Name: "100.90.223.104", URL: "ws://100.90.223.104:6767/ws", Transport: protocol.SessionTransportTailscale,
+	}}, PhoneHosts)
+	app.Post(func() {
+		s.ActiveHostID.Set("srv")
+		s.ConnStatus.Set("connected")
+		s.ServerInfo.Set(protocol.ServerInfoPayload{ServerID: "srv", Hostname: "studio"})
+	})
+	app.Settle()
+	app.Screenshot("hosts/current-friendly-name")
+	if !app.Exists("id:host-card-srv >> text:/studio/") {
+		t.Fatal("current host card does not show the daemon's friendly name")
+	}
+	if app.Exists("id:host-card-srv >> text:/^100\\.90\\.223\\.104$/") {
+		t.Fatal("current host card uses the Tailscale IP as its title")
+	}
+}
+
 func TestHostsTabCountsTheWholeLiveFleetBeforeDetailReads(t *testing.T) {
 	app, s := startHostPage(t, []state.HostEntry{{ID: "entry", Name: "entry", URL: "ws://192.168.1.20:6767/ws"}}, PhoneHosts)
 	app.Post(func() {

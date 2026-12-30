@@ -25,6 +25,9 @@ const (
 	// MsgCloudSalvageReq makes the daemon on a node pack its unsaved work into a file, which the node's owner copies before it destroys the machine.
 	MsgCloudSalvageReq  = "cloud.salvage.create.request"
 	MsgCloudSalvageResp = "cloud.salvage.create.response"
+	// MsgCloudSalvageStateReq asks that daemon for the CloudSalvage.State of now, without packing anything.
+	MsgCloudSalvageStateReq  = "cloud.salvage.state.request"
+	MsgCloudSalvageStateResp = "cloud.salvage.state.response"
 	// MsgCloudNodesChanged tells clients to read the status again.
 	MsgCloudNodesChanged = "cloud.nodes.changed"
 )
@@ -233,4 +236,6 @@ type CloudSalvage struct {
 	Path   string `json:"path"`
 	Size   int64  `json:"size"`
 	SHA256 string `json:"sha256"`
+	// State names the unsaved work as it was before it was packed. While MsgCloudSalvageStateReq answers the same, the archive has all of it. Empty from a daemon that does not know that request.
+	State string `json:"state,omitempty"`
 }

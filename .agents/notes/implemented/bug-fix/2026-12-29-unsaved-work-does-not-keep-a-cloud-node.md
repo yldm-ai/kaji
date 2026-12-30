@@ -12,6 +12,9 @@ The owner copies the unsaved work to its own computer, checks the copy, and then
 
 - **Two idle hours, or the node's idle time if that is longer** (`unsavedIdle`). A session with uncommitted files often waits for an answer, so this is more than the 30 minutes of a node without unsaved work. `--idle never` still keeps a node for good.
 - **The node is held first**, as before every destruction. Then `cloud.salvage.create.request` packs everything into one archive, the owner reads it over the SSH access it has, and compares size and SHA-256. The hold ends by itself after two minutes, so the owner holds and asks again after the copy, and a session that changed since the start keeps the node.
+- **The work itself is compared too.** A dev server, a script or somebody over SSH changes files without a session. The node says with the archive what state its unsaved work had before the packing began, a hash over the branches, the stashes and the files of each checkout, and of a folder that is no repository the size and time of each file. After the second hold the owner asks for the state again (`cloud.salvage.state.request`), and another one keeps the node until the next try. A node from before this answers without a state and is handled as before.
+- **One packing at a time.** After a lost connection the owner may ask again while the first packing still runs, and both would write the same folder and the same refs. The second one is refused.
+- **Work inside a submodule counts**, at any depth: commits that no remote has, stashes, and changes. It keeps a node from being destroyed without a copy, and such a checkout is copied as a whole folder.
 - **A repository is a Git bundle**: all branches, and below `refs/kaji/salvage` each worktree's commit, its uncommitted and untracked files, what is staged, and every stash, without what a remote has. Files that Git ignores are left out, as they never counted as unsaved work.
 - **What a bundle cannot hold is copied as whole folders**: LFS content, submodules, repositories inside a checkout, files that Git was told to skip, and folders that are no repository. If the folders do not have all of it either, because the object store lies elsewhere, packing fails.
 - **A failure keeps the node.** The reason is in its detail, `cloud.step_failed` is sent once, and it is tried again every 30 minutes. A node whose daemon does not know the request yet fails in the same way until it is updated.
@@ -32,6 +35,6 @@ The owner copies the unsaved work to its own computer, checks the copy, and then
 
 ## Verification
 
-- `packages/daemon/fleet/cloud/salvage_test.go` covers the time limit, a damaged or partial copy, work that starts during the copy, and the retry.
+- `packages/daemon/fleet/cloud/salvage_test.go` covers the time limit, a damaged or partial copy, work that starts during the copy, a file that is saved during it, and the retry.
 - `packages/daemon/repo/git/salvage_test.go` restores a bundle into a fresh clone; `TestCloudSalvage` in `packages/daemon/server` unpacks what a real daemon packed.
 - No run has used a real cloud account.

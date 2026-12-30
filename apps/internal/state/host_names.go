@@ -2,10 +2,17 @@ package state
 
 import (
 	"cmp"
+	"net"
 	"net/url"
 	"slices"
 	"strings"
 )
+
+// IsHostAddressName reports whether name is an IP address being used as a
+// computer name. Such a value belongs in the address/details line, not a title.
+func IsHostAddressName(name string) bool {
+	return net.ParseIP(strings.Trim(strings.TrimSpace(name), "[]")) != nil
+}
 
 // isContainerID reports whether s is a 12-character lowercase hex Docker container ID.
 func isContainerID(s string) bool {

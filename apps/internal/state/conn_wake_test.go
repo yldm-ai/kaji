@@ -21,6 +21,7 @@ type sleepyLink struct {
 	dials atomic.Int64
 	mu    sync.Mutex
 	conns []*atomic.Bool
+	down  bool // connections made now are dead as well
 }
 
 func newSleepyLink(t *testing.T, d *server.Daemon) *sleepyLink {
@@ -61,6 +62,7 @@ func newSleepyLink(t *testing.T, d *server.Daemon) *sleepyLink {
 			}
 			dead := new(atomic.Bool)
 			link.mu.Lock()
+			dead.Store(link.down)
 			link.conns = append(link.conns, dead)
 			link.mu.Unlock()
 			link.dials.Add(1)
@@ -69,6 +71,16 @@ func newSleepyLink(t *testing.T, d *server.Daemon) *sleepyLink {
 		}
 	}()
 	return link
+}
+
+// setDown keeps the way dead for new connections too, until it is up again. Those made meanwhile stay dead.
+func (l *sleepyLink) setDown(down bool) {
+	l.mu.Lock()
+	l.down = down
+	l.mu.Unlock()
+	if down {
+		l.sleep()
+	}
 }
 
 func (l *sleepyLink) sleep() {

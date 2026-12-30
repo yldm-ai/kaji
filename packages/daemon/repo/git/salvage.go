@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,6 +68,13 @@ func (s *Service) pinTree(ctx context.Context, dir, main, prefix string) error {
 	if bare, err := runGit(ctx, dir, "rev-parse", "--is-bare-repository"); err != nil || strings.TrimSpace(bare) == "true" {
 		return err
 	}
+	subs, err := submodules(ctx, dir)
+	if err != nil {
+		return err
+	}
+	if len(subs) > 0 {
+		return fmt.Errorf("the checkout has the submodule %s, which a bundle does not hold", subs[0])
+	}
 	hidden, err := s.HiddenChanges(ctx, dir)
 	if err != nil {
 		return err
@@ -93,6 +101,64 @@ func (s *Service) pinTree(ctx context.Context, dir, main, prefix string) error {
 	if staged, err := runGit(ctx, dir, "write-tree"); err == nil {
 		if _, err := PinTree(ctx, dir, prefix+"staged", strings.TrimSpace(staged)); err != nil {
 			return err
+		}
+	}
+	return ctx.Err()
+}
+
+// SalvageState writes to w what tells one state of the work that SalvageBundle packs from another: the branches and stashes, and of each worktree its commit, its files and what is staged, those of the repositories inside included. It is the same until somebody changes one of them.
+func (s *Service) SalvageState(ctx context.Context, trees []string, w io.Writer) error {
+	if len(trees) == 0 {
+		return errors.New("the repository has no checkout")
+	}
+	refs, err := runGit(ctx, trees[0], "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads")
+	if err != nil {
+		return err
+	}
+	stashes, err := runGit(ctx, trees[0], "stash", "list", "--format=%H")
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "refs %q\nstashes %q\n", refs, stashes)
+	for _, dir := range trees {
+		head, _ := runGit(ctx, dir, "rev-parse", "--verify", "--quiet", "HEAD")
+		fmt.Fprintf(w, "tree %q %q\n", dir, head)
+		if bare, err := runGit(ctx, dir, "rev-parse", "--is-bare-repository"); err != nil {
+			return err
+		} else if strings.TrimSpace(bare) == "true" {
+			continue
+		}
+		files, err := SnapshotTree(ctx, dir)
+		if err != nil {
+			return err
+		}
+		staged, _ := runGit(ctx, dir, "write-tree")
+		fmt.Fprintf(w, "files %s\nstaged %q\n", files, staged)
+		hidden, err := s.HiddenChanges(ctx, dir)
+		if err != nil {
+			return err
+		}
+		for _, rel := range hidden {
+			if info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(rel))); err == nil {
+				fmt.Fprintf(w, "hidden %q %d %d\n", rel, info.Size(), info.ModTime().UnixNano())
+			}
+		}
+		listed, err := runGit(ctx, dir, "ls-tree", "-r", "-z", files)
+		if err != nil {
+			return err
+		}
+		for row := range strings.SplitSeq(listed, "\x00") {
+			meta, rel, _ := strings.Cut(row, "\t")
+			if !strings.HasPrefix(meta, "160000 ") {
+				continue
+			}
+			inside := filepath.Join(dir, filepath.FromSlash(rel))
+			if _, err := os.Lstat(filepath.Join(inside, ".git")); err != nil {
+				continue
+			}
+			if err := s.SalvageState(ctx, []string{inside}, w); err != nil {
+				return err
+			}
 		}
 	}
 	return ctx.Err()

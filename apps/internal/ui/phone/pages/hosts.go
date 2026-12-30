@@ -125,9 +125,21 @@ func NameComputers(cx *core.Scope, app *state.AppState) {
 		return
 	}
 	cx.Effect(func() {
+		serverName := strings.TrimSpace(app.ServerInfo.Get().Hostname)
 		for _, h := range app.Hosts.Get() {
-			if name := state.ReadableHostName(h.Name, h.URL); !h.IsLocal && name != h.Name {
-				cx.Untrack(func() { app.RenameHost(h.ID, name) })
+			name := strings.TrimSpace(h.Name)
+			if !h.IsLocal && serverName != "" && h.ID == app.ActiveHostID.Get() && (name == "" || state.IsHostAddressName(name)) {
+				cx.Untrack(func() { app.RenameHost(h.ID, serverName) })
+				return
+			}
+			if !h.IsLocal {
+				readable := state.ReadableHostName(h.Name, h.URL)
+				if readable != "" && !state.IsHostAddressName(readable) && readable != name {
+					cx.Untrack(func() { app.RenameHost(h.ID, readable) })
+					return
+				}
+			}
+			if !h.IsLocal && state.IsHostAddressName(name) && serverName == "" {
 				return
 			}
 		}

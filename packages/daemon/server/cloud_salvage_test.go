@@ -53,6 +53,31 @@ func TestCloudSalvage(t *testing.T) {
 	if err := there.cl.Call(ctx, protocol.MsgCloudSalvageReq, nil, &packed); err != nil {
 		t.Fatal(err)
 	}
+	state := func() string {
+		t.Helper()
+		var now protocol.CloudSalvage
+		if err := there.cl.Call(ctx, protocol.MsgCloudSalvageStateReq, nil, &now); err != nil {
+			t.Fatal(err)
+		}
+		return now.State
+	}
+	// The answer to an earlier request may still be on its way, and both would write the same files.
+	there.salvaging.Lock()
+	err := there.cl.Call(ctx, protocol.MsgCloudSalvageReq, nil, nil)
+	there.salvaging.Unlock()
+	if err == nil || !strings.Contains(err.Error(), "being packed already") {
+		t.Errorf("a second packing at the same time: %v", err)
+	}
+	if now := state(); packed.State == "" || now != packed.State {
+		t.Errorf("state = %q, packed %q, although nothing changed", now, packed.State)
+	}
+	for _, path := range []string{filepath.Join(there.repo, "new.txt"), filepath.Join(plain, "sub", "notes.txt"), filepath.Join(nested, "a.txt")} {
+		before := state()
+		write(path, "saved again, longer")
+		if state() == before {
+			t.Errorf("the state is the same after a change of %s", path)
+		}
+	}
 	raw, err := os.ReadFile(packed.Path)
 	if err != nil {
 		t.Fatal(err)

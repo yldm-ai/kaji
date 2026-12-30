@@ -35,6 +35,19 @@ func TestNodePhase(t *testing.T) {
 	}
 }
 
+func TestNodeDisplayNameUsesServerNameForAddressEntry(t *testing.T) {
+	host := HostEntry{ID: "srv", Name: "100.90.223.104", URL: "ws://100.90.223.104:6767/ws"}
+	if got := nodeDisplayName(host, "srv", "studio", "Computer"); got != "studio" {
+		t.Fatalf("active address entry name = %q, want studio", got)
+	}
+	if got := nodeDisplayName(host, "other", "", "Computer"); got != "Computer" {
+		t.Fatalf("unresolved address entry name = %q, want Computer", got)
+	}
+	if got := nodeDisplayName(HostEntry{ID: "srv", Name: "studio", URL: host.URL}, "srv", "other", "Computer"); got != "studio" {
+		t.Fatalf("friendly entry name = %q, want studio", got)
+	}
+}
+
 // Only a daemon that nobody but the app on its computer can update is told apart as behind, and only a release counts as newer.
 func TestNodesBehind(t *testing.T) {
 	app, service := &protocol.DaemonStatus{DesktopManaged: true}, &protocol.DaemonStatus{}

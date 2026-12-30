@@ -35,7 +35,7 @@ func (s *Service) nestedRepositories(ctx context.Context, worktreeDir string, ma
 	}
 	root := realPath(worktreeDir)
 	if len(found) == 1 {
-		switch repositoryWork(ctx, root, filepath.Join(worktreeDir, found[0])) {
+		switch repositoryWork(ctx, root, filepath.Join(worktreeDir, found[0]), false) {
 		case verdictUnsaved:
 			out.Unsaved = append(out.Unsaved, filepath.ToSlash(found[0]))
 		case verdictUnknown:
@@ -60,7 +60,7 @@ func (s *Service) nestedRepositories(ctx context.Context, worktreeDir string, ma
 				if i >= len(found) {
 					return
 				}
-				verdicts[i] = repositoryWork(ctx, root, filepath.Join(worktreeDir, found[i]))
+				verdicts[i] = repositoryWork(ctx, root, filepath.Join(worktreeDir, found[i]), false)
 			}
 		}()
 	}
@@ -190,8 +190,8 @@ func directNestedLayout(dir string) (layout repoLayout, ok bool) {
 	return layout, true
 }
 
-// repositoryWork reports whether the repository at dir, inside the worktree at root, has work that is nowhere else: changes, stashes, or commits no remote has. A repository without a remote has all of its commits only there. The commits of a linked worktree whose repository lies outside of root stay with that repository, unless only its HEAD holds them.
-func repositoryWork(ctx context.Context, root, dir string) verdict {
+// repositoryWork reports whether the repository at dir, inside the worktree at root, has work that is nowhere else: changes, stashes, or commits no remote has. A repository without a remote has all of its commits only there. The commits of a linked worktree whose repository lies outside of root stay with that repository, unless only its HEAD holds them; whole says that everything of the repository counts wherever it lies, as for a submodule.
+func repositoryWork(ctx context.Context, root, dir string, whole bool) verdict {
 	var layout repoLayout
 	var own bool
 	if direct, ok := directNestedLayout(dir); ok {
@@ -222,7 +222,7 @@ func repositoryWork(ctx context.Context, root, dir string) verdict {
 			headPath:     filepath.Join(gitDir, "HEAD"),
 			reftablePath: filepath.Join(common, "reftable"),
 		}
-		own = within(root, realPath(common))
+		own = whole || within(root, realPath(common))
 	}
 
 	status, err := runGit(ctx, dir, "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")

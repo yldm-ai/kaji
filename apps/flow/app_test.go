@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/flow/internal/shell"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -168,4 +169,43 @@ func TestFlowDelivery(t *testing.T) {
 	app.WaitFor("id:flow-goal", wait)
 	app.Key("escape")
 	app.WaitForGone("id:flow-planner", wait)
+}
+
+// A restart of the daemon replaces the connection while the planner is open.
+func TestPlannerWorksAfterReconnect(t *testing.T) {
+	d := fixture.StartTestDaemon(t)
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	repo := t.TempDir()
+	fixture.RunGitT(t, repo, "init", "-b", "main")
+	fixture.RunGitT(t, repo, "commit", "--allow-empty", "-m", "initial")
+	if _, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo, Name: "payments"}); err != nil {
+		t.Fatal(err)
+	}
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{Client: shell.Client.Client, DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return desktop.Root{Client: shell.Client, App: st}
+	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{Locale: "en"}), fixture.EnglishStorage(nil))
+
+	const wait = 10 * time.Second
+	app.WaitFor("id:flow-plan", wait)
+	app.WaitUntil(wait, func() bool { return app.Enabled("id:flow-plan") })
+	app.Press("id:flow-plan")
+	app.WaitFor("id:flow-goal", wait)
+	app.Type("id:flow-goal", "Report the build version")
+
+	lost := st.Client()
+	app.Post(st.Reconnect)
+	app.WaitUntil(20*time.Second, func() bool {
+		now := st.Client()
+		return now != nil && now != lost && !lost.Connected()
+	})
+	app.WaitFor("id:flow-generate", wait)
+	app.Press("id:flow-generate")
+	// The goal is still there, and the plan or the reason why there is none answers the press.
+	app.WaitUntil(30*time.Second, func() bool {
+		return app.Exists("id:flow-create-selected") || app.Exists("id:flow-generate >> text:Try again")
+	})
 }

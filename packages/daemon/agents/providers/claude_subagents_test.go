@@ -1,11 +1,14 @@
 package providers
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -130,5 +133,51 @@ func TestClaudeSubagentInAnOldEncoding(t *testing.T) {
 	}
 	if got, want := scanClaudeSubagents(dir, "", os.ReadFile), []protocol.SubagentDefinition{{Name: "checker", Description: "Pr\ufffdft"}}; !slices.Equal(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+// A header that does not parse is named in the log, once until it changes.
+func TestClaudeSubagentWithABrokenHeader(t *testing.T) {
+	config := t.TempDir()
+	file := filepath.Join(config, "agents", "broken.md")
+	write := func(header string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte("---\n"+header+"\n---\nYou help.\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var log bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(before) })
+	list := func() (listed bool) {
+		t.Helper()
+		got, err := NewClaudeProvider(protocol.ProviderUserConf{}).ListSubagentDefinitions(context.Background(), "", LaunchOverride{Env: map[string]string{"CLAUDE_CONFIG_DIR": config}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(got, func(a protocol.SubagentDefinition) bool { return a.Name == "broken" })
+	}
+	const broken = "name: broken\n\tdescription: [no end"
+	write(broken)
+	for range 3 {
+		if list() {
+			t.Fatal("a definition that does not parse is listed")
+		}
+	}
+	if n := strings.Count(log.String(), "broken.md"); n != 1 {
+		t.Errorf("the file is named %d times: %s", n, &log)
+	}
+	write("name: broken\ndescription: Repaired")
+	if !list() {
+		t.Error("the repaired definition is not listed")
+	}
+	write(broken)
+	list()
+	if n := strings.Count(log.String(), "broken.md"); n != 2 {
+		t.Errorf("the file is named %d times after it broke again: %s", n, &log)
 	}
 }

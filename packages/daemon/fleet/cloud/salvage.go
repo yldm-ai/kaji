@@ -25,6 +25,8 @@ const (
 	salvageRetry = 30 * time.Minute
 	packTimeout  = 15 * time.Minute
 	fetchTimeout = 30 * time.Minute
+	// stateTimeout is less than the time for which a node holds new work.
+	stateTimeout = time.Minute
 )
 
 // salvage copies the unsaved work of an idle node here and then destroys the node. Whatever fails before the copy is complete and checked keeps the node.
@@ -100,6 +102,19 @@ func (m *Manager) salvageAndCondemn(n *node) (string, error) {
 		return nil
 	}); err != nil {
 		return path, err
+	}
+	// Files can change without a session, such as in the editor or a terminal of somebody who looks at the node.
+	if packed.State != "" {
+		var now protocol.CloudSalvage
+		ctx, cancel := context.WithTimeout(n.step, stateTimeout)
+		err := m.o.Hosts.Call(ctx, rec.Node.HostID, protocol.MsgCloudSalvageStateReq, nil, &now)
+		cancel()
+		if err != nil {
+			return path, fmt.Errorf("the node did not say whether its files changed since: %w", err)
+		}
+		if now.State != packed.State {
+			return path, errors.New("files changed while the work was copied")
+		}
 	}
 	return path, m.condemnSaved(n, "", path)
 }

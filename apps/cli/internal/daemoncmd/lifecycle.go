@@ -188,6 +188,15 @@ func startInDesktopSession(exe string, extra []string, timeout time.Duration) bo
 	return service.StartInDesktopSession(append(argv, extra...), timeout+5*time.Second)
 }
 
+// processStatus is what the status says of the daemon's process. Setup over SSH (sshtunnel) reads it and starts the next daemon with the same web app. A folder that holds no web build any more is left out, as it would keep that daemon from starting.
+func processStatus(inst control.Instance, running bool) map[string]any {
+	out := map[string]any{"running": running, "pid": inst.PID, "healthy": inst.Healthy, "desktopManaged": inst.DesktopManaged, "serviceManaged": inst.ServiceManaged}
+	if web, err := inst.WebUIArgs(); err == nil && len(web) > 0 {
+		out["webUI"], out["webUIDir"] = inst.WebUI, inst.WebUIDir
+	}
+	return out
+}
+
 func NewDaemonStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
@@ -206,7 +215,7 @@ func NewDaemonStatusCmd() *cobra.Command {
 					return err
 				}
 				local = inst
-				out["process"] = map[string]any{"running": running, "pid": inst.PID, "healthy": inst.Healthy, "desktopManaged": inst.DesktopManaged, "serviceManaged": inst.ServiceManaged}
+				out["process"] = processStatus(inst, running)
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
