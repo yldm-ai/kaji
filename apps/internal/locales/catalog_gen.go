@@ -938,6 +938,11 @@ var Parameters = map[string][]string{
 	"PhWorkFailedAt":                    {"work"},
 	"PhSpaceMinutes":                    {"count"},
 	"PhSpaceHours":                      {"count"},
+	"PhSpaceTaskCount":                  {"count"},
+	"PhSpaceWaitingCount":               {"count"},
+	"PhSpaceRunningCount":               {"count"},
+	"PhSpaceFailedCount":                {"count"},
+	"PhSpaceUnreadCount":                {"count"},
 	"PhSettingsResets":                  {"time_"},
 	"PhSettingsOn":                      {"via"},
 	"PhSettingsOff":                     {"time_"},
@@ -1803,6 +1808,11 @@ type Translation struct {
 	PhWorkFailedAt                    func(work string) string
 	PhSpaceMinutes                    func(count int) string
 	PhSpaceHours                      func(count int) string
+	PhSpaceTaskCount                  func(count int) string
+	PhSpaceWaitingCount               func(count string) string
+	PhSpaceRunningCount               func(count string) string
+	PhSpaceFailedCount                func(count string) string
+	PhSpaceUnreadCount                func(count string) string
 	PhSettingsResets                  func(time_ string) string
 	PhSettingsOn                      func(via string) string
 	PhSettingsOff                     func(time_ string) string
@@ -6342,6 +6352,11 @@ const (
 	textPhSpaceNoCompare
 	textPhSpaceKeep
 	textPhSpaceYesterday
+	textPhSpaceRecentTasks
+	textPhSpaceUnread
+	textPhSpaceNoTasks
+	textPhSpaceClearProject
+	textPhSpaceOtherComputers
 	textPhSettingsCode
 	textPhSettingsSessions
 	textPhSettingsConnection
@@ -11003,6 +11018,11 @@ var keyOfText = [numTexts]string{
 	"phSpaceNoCompare",
 	"phSpaceKeep",
 	"phSpaceYesterday",
+	"phSpaceRecentTasks",
+	"phSpaceUnread",
+	"phSpaceNoTasks",
+	"phSpaceClearProject",
+	"phSpaceOtherComputers",
 	"phSettingsCode",
 	"phSettingsSessions",
 	"phSettingsConnection",
@@ -15662,6 +15682,11 @@ Select
 Nothing to compare
 Keep
 Yesterday
+Recent tasks
+Unread
+No active tasks
+All projects
+Other computers
 Code
 Sessions
 Connection
@@ -20321,6 +20346,11 @@ https:// または http:// で始まるアドレスを入力してください
 比較中のものはありません
 採用
 昨日
+最近のタスク
+未読
+進行中のタスクなし
+すべてのプロジェクト
+ほかのコンピュータ
 コード
 セッション
 接続
@@ -24980,6 +25010,11 @@ Token
 没有正在对比的内容
 采用
 昨天
+最近任务
+未读
+暂无活跃任务
+全部项目
+其他电脑
 代码
 会话
 连接
@@ -26035,6 +26070,11 @@ func init() {
 		i18n.MessageSpec{Key: "phWorkFailedAt", Params: []i18n.Param{{Name: "work", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phSpaceMinutes", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phSpaceHours", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "phSpaceTaskCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "phSpaceWaitingCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phSpaceRunningCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phSpaceFailedCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phSpaceUnreadCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phSettingsResets", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phSettingsOn", Params: []i18n.Param{{Name: "via", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phSettingsOff", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
@@ -28452,6 +28492,21 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhSpaceHours != nil {
 		s.PhSpaceHours = t.PhSpaceHours
+	}
+	if t.PhSpaceTaskCount != nil {
+		s.PhSpaceTaskCount = t.PhSpaceTaskCount
+	}
+	if t.PhSpaceWaitingCount != nil {
+		s.PhSpaceWaitingCount = t.PhSpaceWaitingCount
+	}
+	if t.PhSpaceRunningCount != nil {
+		s.PhSpaceRunningCount = t.PhSpaceRunningCount
+	}
+	if t.PhSpaceFailedCount != nil {
+		s.PhSpaceFailedCount = t.PhSpaceFailedCount
+	}
+	if t.PhSpaceUnreadCount != nil {
+		s.PhSpaceUnreadCount = t.PhSpaceUnreadCount
 	}
 	if t.PhSettingsResets != nil {
 		s.PhSettingsResets = t.PhSettingsResets
@@ -101218,6 +101273,283 @@ func PhSpaceYesterday(cx *core.Scope) string { return textFor(cx, textPhSpaceYes
 
 // PhSpaceYesterday is the package's PhSpaceYesterday in the language of msgs.
 func (msgs Messages) PhSpaceYesterday() string { return msgs.text(textPhSpaceYesterday) }
+
+// PhSpaceRecentTasks says "Recent tasks"
+// in the language the app shows under cx.
+func PhSpaceRecentTasks(cx *core.Scope) string { return textFor(cx, textPhSpaceRecentTasks) }
+
+// PhSpaceRecentTasks is the package's PhSpaceRecentTasks in the language of msgs.
+func (msgs Messages) PhSpaceRecentTasks() string { return msgs.text(textPhSpaceRecentTasks) }
+
+// PhSpaceUnread says "Unread"
+// in the language the app shows under cx.
+func PhSpaceUnread(cx *core.Scope) string { return textFor(cx, textPhSpaceUnread) }
+
+// PhSpaceUnread is the package's PhSpaceUnread in the language of msgs.
+func (msgs Messages) PhSpaceUnread() string { return msgs.text(textPhSpaceUnread) }
+
+// PhSpaceTaskCount says "{count, plural, one {# task} other {# tasks}}"
+// in the language the app shows under cx.
+func PhSpaceTaskCount(cx *core.Scope, count int) string { return For(cx).PhSpaceTaskCount(count) }
+
+// PhSpaceTaskCount is the package's PhSpaceTaskCount in the language of msgs.
+func (msgs Messages) PhSpaceTaskCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhSpaceTaskCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phSpaceTaskCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhSpaceTaskCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phSpaceTaskCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhSpaceTaskCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" task")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" tasks")
+			}
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + "件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个任务"
+		}
+	}
+}
+
+// PhSpaceNoTasks says "No active tasks"
+// in the language the app shows under cx.
+func PhSpaceNoTasks(cx *core.Scope) string { return textFor(cx, textPhSpaceNoTasks) }
+
+// PhSpaceNoTasks is the package's PhSpaceNoTasks in the language of msgs.
+func (msgs Messages) PhSpaceNoTasks() string { return msgs.text(textPhSpaceNoTasks) }
+
+// PhSpaceClearProject says "All projects"
+// in the language the app shows under cx.
+func PhSpaceClearProject(cx *core.Scope) string { return textFor(cx, textPhSpaceClearProject) }
+
+// PhSpaceClearProject is the package's PhSpaceClearProject in the language of msgs.
+func (msgs Messages) PhSpaceClearProject() string { return msgs.text(textPhSpaceClearProject) }
+
+// PhSpaceWaitingCount says "{count} waiting"
+// in the language the app shows under cx.
+func PhSpaceWaitingCount(cx *core.Scope, count string) string {
+	return For(cx).PhSpaceWaitingCount(count)
+}
+
+// PhSpaceWaitingCount is the package's PhSpaceWaitingCount in the language of msgs.
+func (msgs Messages) PhSpaceWaitingCount(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhSpaceWaitingCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phSpaceWaitingCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhSpaceWaitingCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phSpaceWaitingCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhSpaceWaitingCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " waiting"
+		case "ja":
+			return count + "件待ち"
+		case "zh-Hans":
+			return count + " 待处理"
+		}
+	}
+}
+
+// PhSpaceRunningCount says "{count} running"
+// in the language the app shows under cx.
+func PhSpaceRunningCount(cx *core.Scope, count string) string {
+	return For(cx).PhSpaceRunningCount(count)
+}
+
+// PhSpaceRunningCount is the package's PhSpaceRunningCount in the language of msgs.
+func (msgs Messages) PhSpaceRunningCount(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhSpaceRunningCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phSpaceRunningCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhSpaceRunningCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phSpaceRunningCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhSpaceRunningCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " running"
+		case "ja":
+			return count + "件実行中"
+		case "zh-Hans":
+			return count + " 运行中"
+		}
+	}
+}
+
+// PhSpaceFailedCount says "{count} failed"
+// in the language the app shows under cx.
+func PhSpaceFailedCount(cx *core.Scope, count string) string {
+	return For(cx).PhSpaceFailedCount(count)
+}
+
+// PhSpaceFailedCount is the package's PhSpaceFailedCount in the language of msgs.
+func (msgs Messages) PhSpaceFailedCount(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhSpaceFailedCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phSpaceFailedCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhSpaceFailedCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phSpaceFailedCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhSpaceFailedCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " failed"
+		case "ja":
+			return count + "件失敗"
+		case "zh-Hans":
+			return count + " 失败"
+		}
+	}
+}
+
+// PhSpaceUnreadCount says "{count} unread"
+// in the language the app shows under cx.
+func PhSpaceUnreadCount(cx *core.Scope, count string) string {
+	return For(cx).PhSpaceUnreadCount(count)
+}
+
+// PhSpaceUnreadCount is the package's PhSpaceUnreadCount in the language of msgs.
+func (msgs Messages) PhSpaceUnreadCount(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhSpaceUnreadCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phSpaceUnreadCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhSpaceUnreadCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phSpaceUnreadCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhSpaceUnreadCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " unread"
+		case "ja":
+			return count + "件未読"
+		case "zh-Hans":
+			return count + " 未读"
+		}
+	}
+}
+
+// PhSpaceOtherComputers says "Other computers"
+// in the language the app shows under cx.
+func PhSpaceOtherComputers(cx *core.Scope) string { return textFor(cx, textPhSpaceOtherComputers) }
+
+// PhSpaceOtherComputers is the package's PhSpaceOtherComputers in the language of msgs.
+func (msgs Messages) PhSpaceOtherComputers() string { return msgs.text(textPhSpaceOtherComputers) }
 
 // PhSettingsCode says "Code"
 // in the language the app shows under cx.

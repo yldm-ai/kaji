@@ -10678,6 +10678,26 @@ phSpaceHours:
   message: "{count, plural, one {#} other {#}}h"
 phSpaceYesterday:
   message: "Yesterday"
+phSpaceRecentTasks:
+  message: "Recent tasks"
+phSpaceUnread:
+  message: "Unread"
+phSpaceTaskCount:
+  message: "{count, plural, one {# task} other {# tasks}}"
+phSpaceNoTasks:
+  message: "No active tasks"
+phSpaceClearProject:
+  message: "All projects"
+phSpaceWaitingCount:
+  message: "{count} waiting"
+phSpaceRunningCount:
+  message: "{count} running"
+phSpaceFailedCount:
+  message: "{count} failed"
+phSpaceUnreadCount:
+  message: "{count} unread"
+phSpaceOtherComputers:
+  message: "Other computers"
 phSettingsCode:
   message: "Code"
 phSettingsSessions:

@@ -14,7 +14,7 @@ The page listed the workspaces of the current computer and `OtherHosts`, which a
 - A press on a workspace there, and the + beside the name, go to the linked computer through the one that leads to it, as Control does.
 - With more than two other computers, a group starts open where a session works, waits for the user or has news, and folded elsewhere. What the user folded or opened stays so.
 
-- Workspaces opens on the project list. A row resumes work. Its Sessions button opens the list of conversations and the files for that workspace. Both screens use the same task title for generated checkout names and keep names chosen by the user.
+- Workspaces opens on the project list. A row resumes work. Its Sessions button opens the list of conversations and the files for that workspace. Both screens use the same task title for generated checkout names and keep names chosen by the user. See also [concrete phone Workspaces screen](../feature/2026-12-30-concrete-phone-workspaces-screen.md) for the status-at-a-glance strip, project cards, recent tasks card, and card-wrapped rows added on top of this layout.
 - The More sheet opens Board, Compare and Archived as pages with a back button. Grouping and filtering affect the list. Activity still brings together decisions and updates across computers.
 - The board follows the project in its header. Its cards already did, but a workspace without a card could appear under a different project. A column with neither work nor an action to add a card shows an empty state.
 

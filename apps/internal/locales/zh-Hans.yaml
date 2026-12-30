@@ -10423,6 +10423,26 @@ phSpaceHours:
   message: "{count} 小时"
 phSpaceYesterday:
   message: "昨天"
+phSpaceRecentTasks:
+  message: "最近任务"
+phSpaceUnread:
+  message: "未读"
+phSpaceTaskCount:
+  message: "{count} 个任务"
+phSpaceNoTasks:
+  message: "暂无活跃任务"
+phSpaceClearProject:
+  message: "全部项目"
+phSpaceWaitingCount:
+  message: "{count} 待处理"
+phSpaceRunningCount:
+  message: "{count} 运行中"
+phSpaceFailedCount:
+  message: "{count} 失败"
+phSpaceUnreadCount:
+  message: "{count} 未读"
+phSpaceOtherComputers:
+  message: "其他电脑"
 phSettingsCode:
   message: "代码"
 phSettingsSessions:
