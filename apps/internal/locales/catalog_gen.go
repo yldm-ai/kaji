@@ -14575,7 +14575,7 @@ Resume
 Paused
 Look around
 Suggestions from Look Around
-No open suggestions yet. Run Look Around to scan read-only for next steps.
+No open suggestions yet.
 Accept
 Dismiss
 Needs you
@@ -19429,7 +19429,7 @@ Issue とプルリクエスト
 停止中
 Look Around
 Look Around の提案
-提案はまだありません。Look Around を実行して次のアクションをスキャンできます。
+提案はまだありません。
 採用
 却下
 確認待ち
@@ -24283,7 +24283,7 @@ Issue 和 Pull Request
 已暂停
 巡检建议
 巡检发现的建议
-暂无待处理建议，点击「巡检建议」进行只读扫描。
+暂无待处理建议。
 采纳
 忽略
 需要你确认
@@ -82098,7 +82098,7 @@ func BotsLookAroundTitle(cx *core.Scope) string { return textFor(cx, textBotsLoo
 // BotsLookAroundTitle is the package's BotsLookAroundTitle in the language of msgs.
 func (msgs Messages) BotsLookAroundTitle() string { return msgs.text(textBotsLookAroundTitle) }
 
-// BotsLookAroundEmpty says "No open suggestions yet. Run Look Around to scan read-only for next steps."
+// BotsLookAroundEmpty says "No open suggestions yet."
 // in the language the app shows under cx.
 func BotsLookAroundEmpty(cx *core.Scope) string { return textFor(cx, textBotsLookAroundEmpty) }
 

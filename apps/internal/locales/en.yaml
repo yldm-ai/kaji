@@ -7250,7 +7250,7 @@ botsLookAroundDone:
 botsLookAroundTitle:
   message: Suggestions from Look Around
 botsLookAroundEmpty:
-  message: No open suggestions yet. Run Look Around to scan read-only for next steps.
+  message: No open suggestions yet.
 botsSuggestionAccept:
   message: Accept
 botsSuggestionDismiss:

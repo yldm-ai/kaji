@@ -150,14 +150,7 @@ func projectTeamHub(cx *core.Scope, app *state.AppState) core.Node {
 			if team := app.Bots.ProjectTeam(id); team != nil {
 				out[i].chat = len(team.MemberBotIDs)
 			}
-			for _, schedule := range app.Schedules.Get() {
-				for _, workspace := range app.Workspaces.Get() {
-					if schedule.WorkspaceID == workspace.ID && workspace.ProjectID == id {
-						out[i].operations++
-						break
-					}
-				}
-			}
+			out[i].operations = len(app.ProjectSchedules(id))
 		}
 		return out
 	}, func(a, b []summary) bool {

@@ -2375,6 +2375,20 @@ func (s *AppState) WorkspaceChoice(w protocol.Workspace) string {
 	return name
 }
 
+// ProjectSchedules returns the schedules that run in project id: in one of its workspaces, or, as those made with the command line, just in its folder (tracked).
+func (s *AppState) ProjectSchedules(id string) []protocol.Schedule {
+	var out []protocol.Schedule
+	workspaces, projects := s.Workspaces.Get(), s.Projects.Get()
+	for _, sc := range s.Schedules.Get() {
+		if slices.ContainsFunc(workspaces, func(w protocol.Workspace) bool {
+			return w.ProjectID == id && (w.ID == sc.WorkspaceID || sc.WorkspaceID == "" && sc.Cwd != "" && w.Cwd == sc.Cwd)
+		}) || sc.WorkspaceID == "" && sc.Cwd != "" && slices.ContainsFunc(projects, func(p protocol.Project) bool { return p.ID == id && p.Path == sc.Cwd }) {
+			out = append(out, sc)
+		}
+	}
+	return out
+}
+
 // ProjectName returns the name of project id on the active host, "" for none (tracked).
 func (s *AppState) ProjectName(id string) string {
 	if id == "" {
