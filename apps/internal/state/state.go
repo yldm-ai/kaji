@@ -4173,7 +4173,11 @@ func (s *AppState) NotifyInfo(msg string) {
 }
 
 func (s *AppState) NotifyError(msg string) {
-	s.Toasts.Show(ui.ToastContent{Title: msg, Type: ui.ToastError})
+	msg = s.friendlyErrorText(msg)
+	if msg == "" {
+		return
+	}
+	s.Toasts.Show(ui.ToastContent{ID: errorToastID(msg), Title: msg, Type: ui.ToastError})
 }
 
 // --- Internal state updaters (called on engine goroutine) ---

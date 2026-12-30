@@ -8138,6 +8138,12 @@ remoteDesktopUnsupported:
   message: "This computer cannot be controlled remotely"
 remoteDesktopOff:
   message: "Remote control is off on this computer"
+remoteDesktopNoPermission:
+  message: "This device doesn't have permission to control {host} or change its remote control settings. Pair it again with {role} access."
+permissionNeedsOwner:
+  message: "This device doesn't have permission to change settings on {host}. Pair it again with {role} access."
+permissionDeniedHost:
+  message: "This device doesn't have permission to do that on {host}."
 remoteDesktopNeedsGrant:
   message: "The computer has not allowed screen recording or control yet"
 remoteDesktopNotAllowed:

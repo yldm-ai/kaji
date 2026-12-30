@@ -18,6 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/screen/remotedesktop"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay"
 )
 
 // fakeScreen is a 200x100-point display at scale 1 that records input.
@@ -407,4 +408,122 @@ func TestRemoteDesktopStartsWithTheCurrentPermissions(t *testing.T) {
 	}
 	<-answered
 	remoteSessions(t, owner, 0)
+}
+
+// TestOwnerPhoneControlsRemoteDesktopOnRoutedHost verifies that an Owner-paired phone routed through
+// an entry host to a cloud/Linux host can enable remote desktop and start a stream, while an Operator-paired
+// phone remains blocked from daemon.manage operations.
+func TestOwnerPhoneControlsRemoteDesktopOnRoutedHost(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	entry, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer entry.Close()
+
+	cloudScreen := &fakeScreen{}
+	cloud, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: cloudScreen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cloud.Close()
+
+	entryOwner := client.New(client.Options{URL: entry.WSURL()}, client.EventHandlers{})
+	if err := entryOwner.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer entryOwner.Close()
+
+	cloudOwner := client.New(client.Options{URL: cloud.WSURL()}, client.EventHandlers{})
+	if err := cloudOwner.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cloudOwner.Close()
+	setRemoteDesktop(t, cloudOwner, false)
+
+	cloudLinkInv, err := cloud.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetOwner, Label: "entry-link"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, err := entryOwner.AddHubHost(ctx, protocol.ConnectedHost{Name: "gcp-node", URL: cloud.WSURL(), AuthToken: cloudLinkInv.Offer.AuthToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		list, err := entryOwner.ListHubHosts(ctx)
+		if err == nil && len(list) == 1 && list[0].Status == "online" && list[0].ServerID == cloud.ServerID() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("cloud host did not come online: %+v (%v)", list, err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	dialRouted := func(preset protocol.AccessPreset) *client.Client {
+		t.Helper()
+		inv, err := entry.CreateInvitation(protocol.CreateInvitationRequest{Preset: preset, Label: string(preset) + "-phone"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		phone := client.New(client.Options{URL: entry.WSURL(), AuthToken: inv.Offer.AuthToken, ClientType: protocol.ClientMobile, ClientName: string(preset) + " Phone"}, client.EventHandlers{})
+		if err := phone.Connect(ctx); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = phone.Close() })
+		routed := client.New(client.Options{
+			ClientType: protocol.ClientMobile,
+			ClientName: string(preset) + " Phone",
+			Dialer: func(dctx context.Context) (relay.Transport, error) {
+				return phone.OpenRoute(dctx, added.ID)
+			},
+		}, client.EventHandlers{})
+		if err := routed.Connect(ctx); err != nil {
+			t.Fatalf("routed %s connect: %v", preset, err)
+		}
+		t.Cleanup(func() { _ = routed.Close() })
+		return routed
+	}
+
+	// An Operator phone routed to the cloud node cannot enable or start remote desktop.
+	opCloud := dialRouted(protocol.PresetOperator)
+	cfg, err := opCloud.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatalf("operator get config: %v", err)
+	}
+	cfg.RemoteDesktop = true
+	if _, err := opCloud.SetDaemonConfig(ctx, cfg); err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Fatalf("operator enabled remote desktop: %v", err)
+	}
+	if _, err := opCloud.StartRemoteDesktop(ctx, protocol.RemoteDesktopStartRequest{}); err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Fatalf("operator started remote desktop: %v", err)
+	}
+
+	// An Owner phone routed to the cloud node CAN enable remote desktop, start a stream, and send input.
+	ownerCloud := dialRouted(protocol.PresetOwner)
+	cfg, err = ownerCloud.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatalf("owner get config: %v", err)
+	}
+	cfg.RemoteDesktop = true
+	saved, err := ownerCloud.SetDaemonConfig(ctx, cfg)
+	if err != nil || !saved.RemoteDesktop {
+		t.Fatalf("owner phone failed to enable remote desktop on routed host: %v (saved=%v)", err, saved.RemoteDesktop)
+	}
+	stream, err := ownerCloud.StartRemoteDesktop(ctx, protocol.RemoteDesktopStartRequest{MaxWidth: 100})
+	if err != nil {
+		t.Fatalf("owner phone failed to start remote desktop on routed host: %v", err)
+	}
+	defer func() { _ = stream.Stop(context.Background()) }()
+	select {
+	case frame, ok := <-stream.Frames():
+		if !ok || frame.Header.Width != 100 {
+			t.Fatalf("unexpected frame: ok=%v header=%+v", ok, frame.Header)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for routed remote desktop frame")
+	}
 }

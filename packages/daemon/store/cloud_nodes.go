@@ -43,6 +43,8 @@ type CloudNodeRecord struct {
 	AddedLayers string `json:"addedLayers,omitempty"`
 	// Android is the revision of the script that last put Tinydroid and adb on the node.
 	Android string `json:"android,omitempty"`
+	// RemoteDesktopDefaulted records that the cloud manager ensured remote_desktop was enabled once for simulators/Tinydroid so a later manual switch-off lasts.
+	RemoteDesktopDefaulted bool `json:"remoteDesktopDefaulted,omitempty"`
 	// NoAccess has a line for each repository the node could not get access to, as Node.Missing says it; work for one of them tries again.
 	NoAccess string `json:"noAccess,omitempty"`
 	// TokenRepos lists, separated by spaces, the repositories that the node got a GitHub token for. AccessNote is the part of Node.Missing about commits and pull requests, which goes once they work.

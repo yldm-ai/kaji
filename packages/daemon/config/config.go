@@ -103,6 +103,27 @@ func ResolveHomeDir(override string) (string, error) {
 // goos is the operating system whose defaults a config gets. Tests change it.
 var goos = runtime.GOOS
 
+// isCloudNode reports whether this machine is a Kaji cloud node (where remote desktop defaults on for Android/Tinydroid simulators). Tests change it.
+var isCloudNode = detectCloudNode
+
+func detectCloudNode() bool {
+	if goos != "linux" {
+		return false
+	}
+	if os.Getenv("KAJI_CLOUD_NODE") == "1" {
+		return true
+	}
+	if _, err := os.Stat("/etc/kaji-image"); err == nil {
+		return true
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if info, err := os.Stat(filepath.Join(home, ".config", "kaji-node")); err == nil && info.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
 // DefaultConfig returns the initial host settings.
 func DefaultConfig() protocol.DaemonConfig {
 	return protocol.DaemonConfig{
@@ -128,7 +149,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		AutoUpdate:           protocol.AutoUpdateConfig{Enabled: true},
 		GC:                   protocol.DefaultGCConfig(),
 		AutoArchiveMerge:     true,
-		RemoteDesktop:        protocol.RemoteDesktopByDefault(goos),
+		RemoteDesktop:        protocol.RemoteDesktopDefaultFor(goos, isCloudNode()),
 		Schedules: protocol.SchedulesConfig{
 			MaxConcurrentRuns: protocol.DefaultScheduleMaxConcurrentRuns,
 			StallMinutes:      protocol.DefaultScheduleStallMinutes,
@@ -413,7 +434,7 @@ func (m *Manager) loadOrInitConfig() error {
 	if errors.Is(err, os.ErrNotExist) {
 		m.config.KajiToolGroupsVersion = protocol.KajiToolGroupsLayoutVersion
 		protocol.MigrateMergedCleanup(&m.config)
-		protocol.MigrateRemoteDesktop(&m.config, goos)
+		protocol.MigrateRemoteDesktopFor(&m.config, goos, isCloudNode())
 		return m.saveConfigLocked(m.config)
 	}
 	if err != nil {
@@ -473,7 +494,7 @@ func (m *Manager) loadOrInitConfig() error {
 	m.agentRef = ref
 	m.configSig = statFile(path)
 	m.renamed = renamed
-	groups, merged, desktop := protocol.MigrateKajiToolGroups(&cfg), protocol.MigrateMergedCleanup(&cfg), protocol.MigrateRemoteDesktop(&cfg, goos)
+	groups, merged, desktop := protocol.MigrateKajiToolGroups(&cfg), protocol.MigrateMergedCleanup(&cfg), protocol.MigrateRemoteDesktopFor(&cfg, goos, isCloudNode())
 	if (groups || merged || desktop || ref == "" && (len(cfg.Providers) != 0 || len(cfg.CustomACP) != 0)) && !renamed {
 		if err := m.saveConfigLocked(cfg); err != nil {
 			return fmt.Errorf("migrate %s: %w", path, err)

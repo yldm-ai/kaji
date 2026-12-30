@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -104,7 +105,7 @@ func (s *AppState) readDaemonConfigForEdits(host string) {
 			}
 			if err != nil {
 				s.cfgWaiting = nil
-				s.NotifyError(err.Error())
+				s.NotifyError(s.UserError(err))
 				return
 			}
 			s.applyDaemonConfigRead(cfg)
@@ -147,8 +148,8 @@ func (s *AppState) daemonConfigSaved(seq uint64, saved protocol.DaemonConfig, er
 	}
 	q.inFlight = false
 	if err != nil {
-		msg := err.Error()
-		if errLabel != "" {
+		msg := s.UserError(err)
+		if errLabel != "" && !strings.HasPrefix(err.Error(), daemonPermissionDeniedPrefix) {
 			msg = errLabel + ": " + msg
 		}
 		s.NotifyError(msg)

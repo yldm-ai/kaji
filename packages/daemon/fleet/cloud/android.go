@@ -51,3 +51,32 @@ func (m *Manager) keepAndroid(n *node) {
 		m.o.Logger.Warn("cloud node without Tinydroid", "node", rec.Node.ID, "error", err)
 	}
 }
+
+// ensureRemoteDesktop enables remote_desktop once on a cloud node so simulators and Tinydroid work out of the box, even on nodes running an earlier daemon release. Turning it off afterwards is preserved because RemoteDesktopDefaulted is recorded once.
+func (m *Manager) ensureRemoteDesktop(ctx context.Context, n *node) {
+	rec := m.record(n)
+	if rec.RemoteDesktopDefaulted {
+		return
+	}
+	callCtx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	var cfg protocol.DaemonConfig
+	if err := m.o.Hosts.Call(callCtx, hostID(rec.Node.ID), protocol.MsgDaemonConfigGetReq, nil, &cfg); err != nil {
+		if ctx.Err() == nil {
+			m.o.Logger.Warn("read cloud node config for remote desktop default", "node", rec.Node.ID, "error", err)
+		}
+		return
+	}
+	if !cfg.RemoteDesktop {
+		cfg.RemoteDesktop = true
+		if err := m.o.Hosts.Call(callCtx, hostID(rec.Node.ID), protocol.MsgDaemonConfigSetReq, cfg, &cfg); err != nil {
+			if ctx.Err() == nil {
+				m.o.Logger.Warn("enable remote desktop on cloud node", "node", rec.Node.ID, "error", err)
+			}
+			return
+		}
+	}
+	if err := m.change(n, func(rec *store.CloudNodeRecord) { rec.RemoteDesktopDefaulted = true }); err != nil && ctx.Err() == nil {
+		m.o.Logger.Warn("record cloud node remote desktop default", "node", rec.Node.ID, "error", err)
+	}
+}

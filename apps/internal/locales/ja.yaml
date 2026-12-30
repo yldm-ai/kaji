@@ -7897,6 +7897,12 @@ remoteDesktopUnsupported:
   message: "このコンピュータはリモート操作に対応していません"
 remoteDesktopOff:
   message: "このコンピュータのリモート操作はオフです"
+remoteDesktopNoPermission:
+  message: "このデバイスには {host} を操作したり、リモート操作の設定を変更したりする権限がありません。{role} 権限で再度ペアリングしてください。"
+permissionNeedsOwner:
+  message: "このデバイスには {host} の設定を変更する権限がありません。{role} 権限で再度ペアリングしてください。"
+permissionDeniedHost:
+  message: "このデバイスには {host} でこの操作を行う権限がありません。"
 remoteDesktopNeedsGrant:
   message: "このコンピュータは画面収録または操作をまだ許可していません"
 remoteDesktopNotAllowed:

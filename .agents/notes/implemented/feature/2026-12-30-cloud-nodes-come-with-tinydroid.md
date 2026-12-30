@@ -15,7 +15,7 @@ Status: implemented
 - **Nodes that exist already get it from the daemon that manages them.** `Manager.keepAndroid` runs over SSH while a node comes up and at the minute check of a ready one. The node's record keeps a hash of the script (`CloudNodeRecord.Android`), so a changed script runs once more on each node; where the tools are current it ends without network.
 - **A failure never costs the node.** It is logged and tried again after an hour. The release of one small project may disappear, and agents do not need it.
 - **A program that somebody else put into `/usr/local/bin` stays.** Kaji's own ones lie in `/usr/local/lib/<tool>-<version>`, with a link in `/usr/local/bin`.
-- **The remote desktop stays off.** It is the switch for simulators too, and it opens the control of a computer, so turning it on is left to the user.
+- **The remote desktop stayed off initially.** That part was later superseded so cloud nodes default `remote_desktop` on once for Tinydroid while preserving manual switch-off; see [owner pairing and cloud-node remote desktop defaults](2026-12-30-owner-pairing-and-cloud-remote-desktop.md).
 
 ## Alternatives considered
 

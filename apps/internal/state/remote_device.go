@@ -114,7 +114,7 @@ func (r *RemoteDesktopState) InstallDeviceAPK(file core.File) {
 		resp, err := cl.InstallRemoteDeviceAPK(ctx, req)
 		r.app.Scope.Post(func() {
 			if err != nil {
-				r.app.NotifyError(err.Error())
+				r.app.NotifyError(r.app.UserError(err))
 				return
 			}
 			if resp.Output != "" {
@@ -162,7 +162,7 @@ func (r *RemoteDesktopState) RefreshLogcat() {
 			}
 			r.LogcatLoading.Set(false)
 			if err != nil {
-				r.LogcatError.Set(err.Error())
+				r.LogcatError.Set(r.app.UserError(err))
 				return
 			}
 			r.LogcatOutput.Set(resp.Output)
@@ -219,7 +219,7 @@ func (r *RemoteDesktopState) askDevice(ask func(context.Context, *client.Client)
 		r.app.Scope.Post(func() {
 			switch {
 			case err != nil:
-				r.app.NotifyError(err.Error())
+				r.app.NotifyError(r.app.UserError(err))
 			case then != nil:
 				then()
 			}

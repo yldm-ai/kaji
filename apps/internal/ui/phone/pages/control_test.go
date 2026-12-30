@@ -689,19 +689,21 @@ func TestControlFullSwipe(t *testing.T) {
 	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlDone(protocol.AttentionFinished)), controlTalk("b", 20, controlWorks)})
 	r.Press("id:control-chips-all")
 	r.Advance(state.CardGuard)
-	// Without a host, Stop says so with a toast, which takes the number after the one before.
-	var toast, stopped int
-	number := func() (n int) {
-		if _, err := fmt.Sscanf(r.s.Toasts.Show(ui.ToastContent{Title: "mark"}), "toast-%d", &n); err != nil {
-			t.Fatal(err)
-		}
+	// Without a host, Stop says so with an error toast queued behind the sentinel.
+	r.set(func() {
+		r.s.Toasts.Limit = 1
+		r.s.Toasts.Show(ui.ToastContent{Title: "mark", Duration: -1})
+	})
+	waiting := func() (n int) {
+		r.set(func() { n = r.s.Toasts.Waiting() })
 		return n
 	}
+	var stopped int
 	swipe := func(id string, by core.Points) {
-		toast = number()
+		before := waiting()
 		r.Pan("id:control-row-workspace:"+id, core.Point{X: -40}, core.Point{X: -by})
 		r.Advance(time.Second)
-		stopped = number() - toast - 1
+		stopped = waiting() - before
 	}
 	swipe("a", 160)
 	if r.s.Shell.IsCompleted("a") {
@@ -711,9 +713,10 @@ func TestControlFullSwipe(t *testing.T) {
 	if stopped != 0 {
 		t.Fatal("a full swipe stops the work")
 	}
+	beforeStop := waiting()
 	r.Press("id:control-stop-workspace:b")
-	if n := number() - toast; n != 3 {
-		t.Fatalf("Stop behind the row shows %d toasts, want one", n-2)
+	if n := waiting() - beforeStop; n != 1 {
+		t.Fatalf("Stop behind the row shows %d toasts, want one", n)
 	}
 	swipe("a", 300)
 	if !r.s.Shell.IsCompleted("a") {

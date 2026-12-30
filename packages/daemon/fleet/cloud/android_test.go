@@ -80,3 +80,50 @@ func TestNodesGetTinydroid(t *testing.T) {
 		})
 	})
 }
+
+func TestNodesDefaultRemoteDesktopOn(t *testing.T) {
+	t.Run("enabled once on bring-up and respects later switch-off", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world, m *Manager) {
+			order(t, m, protocol.CloudNodeSpec{Image: "base"}, "")
+			pass(time.Second)
+			node := onlyNode(t, m, protocol.CloudNodeReady)
+			w.set(func() {
+				if !w.nodeConfig[node.HostID].RemoteDesktop || w.configSets != 1 {
+					t.Fatalf("remote_desktop = %v, sets = %d; want true, 1", w.nodeConfig[node.HostID].RemoteDesktop, w.configSets)
+				}
+				// User explicitly switches remote desktop off.
+				cfg := w.nodeConfig[node.HostID]
+				cfg.RemoteDesktop = false
+				w.nodeConfig[node.HostID] = cfg
+			})
+			pass(5 * checkInterval)
+			w.set(func() {
+				if w.nodeConfig[node.HostID].RemoteDesktop || w.configSets != 1 {
+					t.Fatalf("cloud manager re-enabled remote_desktop after user turned it off: %v (sets=%d)", w.nodeConfig[node.HostID].RemoteDesktop, w.configSets)
+				}
+			})
+		})
+	})
+	t.Run("existing node from earlier release gets remote desktop enabled on watch", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world, m *Manager) {
+			order(t, m, protocol.CloudNodeSpec{Image: "base"}, "")
+			pass(time.Second)
+			node := onlyNode(t, m, protocol.CloudNodeReady)
+			n := m.byHost(node.HostID)
+			m.mu.Lock()
+			n.rec.RemoteDesktopDefaulted = false
+			m.mu.Unlock()
+			w.set(func() {
+				cfg := w.nodeConfig[node.HostID]
+				cfg.RemoteDesktop = false
+				w.nodeConfig[node.HostID] = cfg
+			})
+			pass(2 * checkInterval)
+			w.set(func() {
+				if !w.nodeConfig[node.HostID].RemoteDesktop || w.configSets != 2 {
+					t.Fatalf("existing node remote_desktop = %v, sets = %d; want true, 2", w.nodeConfig[node.HostID].RemoteDesktop, w.configSets)
+				}
+			})
+		})
+	})
+}

@@ -49,14 +49,15 @@ func TestAnAnswerWithoutAConnectionIsNotTaken(t *testing.T) {
 	ag := protocol.SessionSnapshot{ID: "se-1", WorkspaceID: "ws-1", PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q", SessionID: "se-1", Kind: QuestionKindPlan}}}
 	s.Sessions.Set([]protocol.SessionSnapshot{ag})
 	card := SlotCard{Kind: SlotQuestion, Session: ag, Question: ag.PendingQuestions[0]}
-	toasts := countToasts(s)
 	for name, answer := range map[string]func() bool{"approve": func() bool { return s.ApproveCard(card, false) }, "deny": func() bool { return s.DenyCard(card) }} {
+		s.Toasts.DismissAll()
+		toasts := countToasts(s)
 		if answer() {
 			t.Errorf("%s: a computer without a connection took the answer", name)
 		}
-	}
-	if n := toasts(); n != 2 {
-		t.Errorf("the reason was given %d times for two answers", n)
+		if n := toasts(); n != 1 {
+			t.Errorf("%s: the reason was given %d times, want 1", name, n)
+		}
 	}
 }
 

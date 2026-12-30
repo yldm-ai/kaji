@@ -1065,6 +1065,7 @@ func (m *Manager) bringUp(n *node) error {
 	if err := m.link(ctx, id); err != nil {
 		return failedStep("connect to the node", fmt.Errorf("the node's daemon does not answer: %w", err))
 	}
+	m.ensureRemoteDesktop(ctx, n)
 	want := wantedProviders(rec, pool)
 	if rec.Prepared {
 		// It has its projects, and work that exists nowhere else, which a provider that is out of order is no reason to destroy.
@@ -1559,6 +1560,9 @@ func (m *Manager) watch(n *node) {
 		m.keepAccess(n)
 		if m.lacksAndroid(n) {
 			m.keepAndroid(n)
+		}
+		if !m.record(n).RemoteDesktopDefaulted {
+			m.ensureRemoteDesktop(n.step, n)
 		}
 		m.observe(n, a)
 	}
