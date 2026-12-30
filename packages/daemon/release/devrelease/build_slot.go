@@ -16,8 +16,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 )
 
-// DefaultMaxConcurrentBuilds caps how many heavy rollout, simulator, or client store builds run at once on one host.
-// A cap of 1 prevents server rollout builds/checks and iOS simulator/TestFlight builds from competing on Mac Studio.
+// DefaultMaxConcurrentBuilds caps how many heavy rollout or client builds run at once on one host.
+// A cap of 1 prevents server rollout builds/checks and iOS store builds from competing on Mac Studio. Simulator runs take no slot.
 const DefaultMaxConcurrentBuilds = 1
 
 // MaxConcurrentBuildsEnv overrides DefaultMaxConcurrentBuilds when no explicit flag or config value is set.

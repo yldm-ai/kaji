@@ -449,17 +449,9 @@ func (s *PhoneSource) CheckAccepted(ctx context.Context, worktree, commit string
 	return strings.TrimSpace(out), nil
 }
 
+// runSimulatorGate takes no build slot: it may run for SimulatorTimeout, and server rollouts would wait for it all that time.
 func (s *PhoneSource) runSimulatorGate(ctx context.Context, worktree, commit string) (PhoneSimulatorResult, error) {
 	jobs := devrelease.HeavyBuildJobs(s.BuildJobs)
-	if s.BuildSlots != nil {
-		slot, err := s.BuildSlots.Acquire(ctx, "ios-phone-simulator "+short(commit), func(holders string) {
-			s.log("%s waits for a build slot before simulator acceptance (held by %s)", short(commit), holders)
-		})
-		if err != nil {
-			return PhoneSimulatorResult{}, err
-		}
-		defer slot.Release()
-	}
 	if s.RunSimulator != nil {
 		return s.RunSimulator(ctx, worktree, commit, jobs)
 	}
@@ -1137,7 +1129,7 @@ func (r *PhoneRunner) process(ctx context.Context, commit string) error {
 	ro.AcceptanceSummary = summary
 	r.log("recorded acceptance check passed: %s", summary)
 
-	// Gate 2: live iOS simulator acceptance gate (run/tap/screenshot) under the Studio build slot cap.
+	// Gate 2: live iOS simulator acceptance gate (run/tap/screenshot), beside server rollouts.
 	simRes, err := r.Source.runSimulatorGate(ctx, worktree, commit)
 	ro.Simulator = &simRes
 	if err != nil {

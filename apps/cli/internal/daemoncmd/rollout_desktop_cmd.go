@@ -39,7 +39,7 @@ func newRolloutDesktopCmd(parentDir *string) *cobra.Command {
 		c.Flags().StringVar(&f.repo, "repo", ".", "A Kaji checkout, whose remote \"origin\" is followed, or the URL of the repository")
 		c.Flags().StringVar(&f.branch, "branch", "main", "The branch that has the releases")
 		c.Flags().Int64Var(&f.minFree, "min-free", rollout.DefaultMinFree, "How many GB the disk needs before a build starts (0 never waits)")
-		c.Flags().IntVar(&f.maxBuilds, "max-builds", 0, "Maximum heavy rollout, simulator, and client builds running at once on this host (default: rollout.maxConcurrentBuilds, KAJI_MAX_CONCURRENT_BUILDS, or 1)")
+		c.Flags().IntVar(&f.maxBuilds, "max-builds", 0, "Maximum heavy rollout and client builds running at once on this host (default: rollout.maxConcurrentBuilds, KAJI_MAX_CONCURRENT_BUILDS, or 1)")
 		return c
 	}
 	watch := common(&cobra.Command{Use: "watch", Short: "Build the clients for each release from now on, until this command ends", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {

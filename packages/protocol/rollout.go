@@ -31,7 +31,7 @@ type RolloutConfig struct {
 	Platforms []string            `yaml:"platforms,omitempty"`
 	R2        RolloutR2Config     `yaml:"r2,omitempty"`
 	GitHub    RolloutGitHubConfig `yaml:"github,omitempty"`
-	// MaxConcurrentBuilds caps heavy rollout, simulator, and client builds running at once on this machine. 0 uses the default (1).
+	// MaxConcurrentBuilds caps heavy rollout and client builds running at once on this machine. 0 uses the default (1).
 	MaxConcurrentBuilds int `yaml:"maxConcurrentBuilds,omitempty"`
 }
 

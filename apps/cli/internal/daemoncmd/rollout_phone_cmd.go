@@ -41,14 +41,14 @@ func newRolloutPhoneCmd(parentDir *string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "phone",
 		Short: "Automatically gate, build, and upload iOS phone client updates to TestFlight",
-		Long:  "Follow a branch for iOS companion app changes, coalesce rapid merges, run the iOS simulator acceptance gate first (recorded acceptance plus live simulator run, tap, and screenshot), and only then build and upload to TestFlight with minor-only build number increments. Heavy simulator and store builds share the host build slot cap with `kaji rollout` so server rollouts and phone builds do not run concurrently on Studio.",
+		Long:  "Follow a branch for iOS companion app changes, coalesce rapid merges, run the iOS simulator acceptance gate first (recorded acceptance plus live simulator run, tap, and screenshot), and only then build and upload to TestFlight with minor-only build number increments. Store builds share the host build slot cap with `kaji rollout`; the simulator run takes no slot, so server rollouts go on beside it.",
 	}
 
 	addCommon := func(c *cobra.Command) *cobra.Command {
 		c.Flags().StringVar(&f.repo, "repo", ".", "A Kaji checkout, whose remote \"origin\" is followed, or the URL of a repository")
 		c.Flags().StringVar(&f.branch, "branch", "main", "The branch to follow")
 		c.Flags().Int64Var(&f.minFree, "min-free", rollout.DefaultMinFree, "Minimum free GB on disk before checking out and building (0 disables check)")
-		c.Flags().IntVar(&f.maxBuilds, "max-builds", 0, "Maximum heavy rollout, simulator, and client builds running at once on this host (default: rollout.maxConcurrentBuilds, KAJI_MAX_CONCURRENT_BUILDS, or 1)")
+		c.Flags().IntVar(&f.maxBuilds, "max-builds", 0, "Maximum heavy rollout and client builds running at once on this host (default: rollout.maxConcurrentBuilds, KAJI_MAX_CONCURRENT_BUILDS, or 1)")
 		c.Flags().IntVar(&f.buildJobs, "build-jobs", 0, "Maximum parallel build jobs for simulator and iOS store builds (0 uses a bounded Studio default)")
 		c.Flags().BoolVar(&f.dryRun, "dry-run", false, "Run change detection, version checks, and acceptance gates, then stop before building or uploading to TestFlight")
 		c.Flags().BoolVar(&f.requireCI, "require-ci", true, "Require GitHub client tests (clients-passed.sh) before building a TestFlight package")

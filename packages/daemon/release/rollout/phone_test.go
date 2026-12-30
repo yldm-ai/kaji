@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -605,65 +604,51 @@ func TestPhoneRunnerRespectsMinorOnlyBuildNumberRule(t *testing.T) {
 	}
 }
 
-func TestPhoneRunnerCoordinatesStudioBuildSlotWithServerRollout(t *testing.T) {
-	repo := newPhoneTestRepo(t)
-	repo.writeFile("apps/companion/main.go", "package main\nfunc main() { println(\"slot\") }\n")
-	c := repo.commit("Phone slot test (#1950)")
-	repo.push()
-	repo.writeAcceptance(c, []string{"#1950"})
-
-	slotsDir := t.TempDir()
-	serverPool := &devrelease.BuildSlotPool{Dir: slotsDir, Limit: 1, Poll: 10 * time.Millisecond}
-	phonePool := &devrelease.BuildSlotPool{Dir: slotsDir, Limit: 1, Poll: 10 * time.Millisecond}
-
-	// Simulate an active server rollout holding the single Studio heavy-build slot.
-	serverSlot, ok, err := serverPool.TryAcquire("server-rollout")
-	if err != nil || !ok {
-		t.Fatalf("server TryAcquire = (%v, %v, %v)", serverSlot, ok, err)
+// The simulator run neither waits for a server build nor holds one back. Only the store build shares the build slot with it.
+func TestPhoneSimulatorRunsBesideAServerRollout(t *testing.T) {
+	slots := t.TempDir()
+	server := &devrelease.BuildSlotPool{Dir: slots, Limit: 1, Poll: 10 * time.Millisecond}
+	take := func(when string) *devrelease.BuildSlot {
+		t.Helper()
+		slot, ok, err := server.TryAcquire("server-rollout")
+		if err != nil || !ok {
+			t.Fatalf("a server build gets no slot %s: %t, %v", when, ok, err)
+		}
+		return slot
 	}
-
-	var simStarted atomic.Bool
-	dir := t.TempDir()
-	runner := &PhoneRunner{
-		Dir:    dir,
-		DryRun: true,
-		Source: &PhoneSource{
-			URL:        "file://" + repo.remote,
-			Branch:     "main",
-			Dir:        dir,
-			BuildSlots: phonePool,
-			RequireCI:  false,
-			RunSimulator: func(context.Context, string, string, int) (PhoneSimulatorResult, error) {
-				simStarted.Store(true)
-				return PhoneSimulatorResult{Passed: true, Screenshots: []string{"phone/unpaired.png"}}, nil
-			},
+	phone := &PhoneSource{
+		BuildSlots: &devrelease.BuildSlotPool{Dir: slots, Limit: 1, Poll: 10 * time.Millisecond},
+		RunSimulator: func(context.Context, string, string, int) (PhoneSimulatorResult, error) {
+			take("while the simulator runs").Release()
+			return PhoneSimulatorResult{Passed: true}, nil
+		},
+		BuildStore: func(context.Context, string, PhoneVersion, int) (string, error) {
+			if slot, ok, err := server.TryAcquire("server-rollout"); ok || err != nil {
+				slot.Release()
+				t.Errorf("a server build got the slot of the store build: %v", err)
+			}
+			return "kaji.ipa", nil
 		},
 	}
-
-	done := make(chan PhoneRollout, 1)
-	go func() {
-		ro, err := runner.Now(context.Background())
-		if err != nil {
-			t.Errorf("Now: %v", err)
-		}
-		done <- ro
-	}()
-
-	time.Sleep(120 * time.Millisecond)
-	if simStarted.Load() {
-		serverSlot.Release()
-		t.Fatal("simulator started while server rollout held the only Studio build slot")
+	if _, err := phone.runSimulatorGate(t.Context(), "", "abc12345"); err != nil {
+		t.Fatal(err)
 	}
 
-	// Releasing the server build slot unblocks the phone simulator gate.
-	serverSlot.Release()
-	select {
-	case ro := <-done:
-		if ro.Phase != PhonePhaseDryRun || !simStarted.Load() {
-			t.Fatalf("got phase=%q simStarted=%v, want dry_run after slot release", ro.Phase, simStarted.Load())
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("phone rollout did not complete after server build slot was released")
+	slot := take("before the phone's rollout")
+	phone.RunSimulator = func(context.Context, string, string, int) (PhoneSimulatorResult, error) {
+		return PhoneSimulatorResult{Passed: true}, nil
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := phone.runSimulatorGate(ctx, "", "abc12345"); err != nil {
+		t.Errorf("the simulator waits for a server build: %v", err)
+	}
+	if _, err := phone.buildStorePackage(ctx, "", PhoneVersion{}, "abc12345"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("the store build ran beside a server build: %v", err)
+	}
+	slot.Release()
+	if _, err := phone.buildStorePackage(t.Context(), "", PhoneVersion{}, "abc12345"); err != nil {
+		t.Error(err)
 	}
 }
 
