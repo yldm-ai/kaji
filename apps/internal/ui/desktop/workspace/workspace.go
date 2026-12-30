@@ -1,3 +1,4 @@
+// Package workspace is the workspace of the console on computers: its header, tabs and split, the Explorer beside it, and the panes and the composer as a wide window shows them. What the phone needs too is in apps/internal/ui/workspace.
 package workspace
 
 import (

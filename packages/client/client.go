@@ -1,3 +1,4 @@
+// Package client speaks to a daemon: it dials directly, over SSH, AnyTLS or Tailscale, sends requests and hands on what the daemon pushes. The apps, the CLI and daemons that talk to other daemons use it. It is linked into phones and browsers, so only its tests may import the daemon.
 package client
 
 import (

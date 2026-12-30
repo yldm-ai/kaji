@@ -29,7 +29,7 @@ func (s *Store) migrateSecrets() error {
 	return err
 }
 
-// SecretRow is one encrypted secret as stored: the pkg/daemon/secrets service seals and opens Ciphertext, the store never sees a value.
+// SecretRow is one encrypted secret as stored: the packages/daemon/system/secrets service seals and opens Ciphertext, the store never sees a value.
 type SecretRow struct {
 	ID         string
 	Scope      string

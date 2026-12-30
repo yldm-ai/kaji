@@ -17,13 +17,15 @@ TARGET ?= $(subst darwin,macos,$(shell go env GOOS))_$(subst amd64,x64,$(shell g
 DEV_VERSION := $(shell .github/scripts/dev-version.sh)
 # Every directory below apps with an nsgo.yaml is a client.
 CLIENTS := $(patsubst %/nsgo.yaml,%,$(wildcard apps/*/nsgo.yaml))
+# The client that dev, dev-web and build are about, such as CLIENT=apps/flow.
+CLIENT := apps/ade
 SERVER := github.com/yldm-ai/kaji/packages/daemon/server
 
 dev: cli
-	KAJI_CLI_PATH="$${KAJI_CLI_PATH:-$(CURDIR)/bin/kaji}" go tool nsgo dev -version "$(DEV_VERSION)" apps/ade
+	KAJI_CLI_PATH="$${KAJI_CLI_PATH:-$(CURDIR)/bin/kaji}" go tool nsgo dev -version "$(DEV_VERSION)" $(CLIENT)
 
 dev-web:
-	go tool nsgo dev -target web apps/ade
+	go tool nsgo dev -target web $(CLIENT)
 
 # The phone's app on an iOS simulator or device, which needs Xcode.
 dev-phone:
@@ -47,7 +49,7 @@ check:
 
 # "-sign -" signs a Mac build ad hoc: without it NSGo leaves the app unsigned and only writes its entitlements beside it.
 build:
-	go tool nsgo build -target $(TARGET) -sign - -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION) -X $(SERVER).Commit=$$(git rev-parse HEAD)" apps/ade
+	go tool nsgo build -target $(TARGET) -sign - -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION) -X $(SERVER).Commit=$$(git rev-parse HEAD)" $(CLIENT)
 
 build-phone:
 	go tool nsgo build -target ios -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" apps/companion

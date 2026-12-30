@@ -1,5 +1,6 @@
 //go:build !js
 
+// Package git works on repositories for the daemon: status, diffs, commits, branches, worktrees, clones and snapshots with the git command, and pull requests, checks and issues at GitHub, GitLab, Gitea, Forgejo and Codeberg, mostly through their command line tools.
 package git
 
 import (

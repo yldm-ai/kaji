@@ -18,7 +18,7 @@ The Go module `apps` builds three NSGo projects, [side by side over shared code]
 - **Files are read-only on a phone.** It can read, search, attach and save them. Changes to files come from a session.
 - **The root chooses how a screen opens.** The mobile root supplies `screens.PageLook` for pages and `forms.Sheets` for dialogs. Tablets keep the shared dialogs. A change of width can resize a page without changing which app owns it.
 - **Desktop and Mobile have the same version, but not the same ID.** They are released together, and a test compares their versions. The phone is `ai.yldm.kaji` in the App Store, as the other apps of its owner are. The desktop keeps `dev.yldm.kaji`, since installed copies refuse an update of another ID. The test expects both IDs by name, because neither can change once people have the app.
-- **iOS is the only target.** The phone's app has no web page: a daemon serves one page, the desktop's, to every browser. Android is not built or checked for now. Its settings in `mobile/nsgo.yaml` and the shared code stay, so building it again takes one target.
+- **iOS is the only target.** The phone's app has no web page: a daemon serves one page, the desktop's, to every browser. Android is not built or checked for now. Its settings in `apps/companion/nsgo.yaml` and the shared code stay, so building it again takes one target.
 
 ## Alternatives considered
 

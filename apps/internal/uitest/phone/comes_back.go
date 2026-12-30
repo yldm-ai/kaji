@@ -96,7 +96,9 @@ func MobileComesBack(t *testing.T) {
 	later := start(long)
 	later.WaitFor("id:tab-bar", 10*time.Second)
 	fixture.PressMobileTab(later, "tab-control")
-	// Control lists the session, so the app knows it.
+	// Control lists the session, so the app knows it. Its turn is over, so it is not among those at work.
+	later.WaitFor("id:control-chips-all", 3*time.Second)
+	later.Press("id:control-chips-all")
 	later.WaitUntil(10*time.Second, func() bool { return later.Exists("text:Login") })
 	later.Settle()
 	if later.Exists("id:session-conversation") {

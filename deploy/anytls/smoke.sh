@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Checks from another computer that the way to pve9 is open for Kaji and for nothing else. It changes nothing and needs no pairing. The link of render.sh comes from standard input:
+# Checks from another computer that the way to the computer of the daemon is open for Kaji and for nothing else. It changes nothing and needs no pairing. The link of render.sh comes from standard input:
 #
-#   deploy/pve9/smoke.sh < link.txt
+#   deploy/anytls/smoke.sh < link.txt
 #
 # KAJI_BIN names another kaji-cli.
 set -euo pipefail
@@ -40,7 +40,7 @@ expect() {
 expect 'the daemon answers and asks to pair' 'a device credential is required' "$password" "$daemon" "$pin"
 expect 'a wrong AnyTLS password is refused' 'check the AnyTLS password' wrong "$daemon" "$pin"
 expect 'another certificate is refused' 'is not the one with the saved fingerprint' "$password" "$daemon" "$(printf '0%.0s' {1..64})"
-expect 'SSH of pve9 is closed' 'could not reach the computer: rejected' "$password" "${daemon%:*}:22" "$pin"
+expect 'SSH is closed' 'could not reach the computer: rejected' "$password" "${daemon%:*}:22" "$pin"
 expect 'the web interface of Proxmox is closed' 'could not reach the computer: rejected' "$password" "${daemon%:*}:8006" "$pin"
 expect 'the loopback interface is closed' 'could not reach the computer: rejected' "$password" "127.0.0.1:${daemon##*:}" "$pin"
 exit "$failed"

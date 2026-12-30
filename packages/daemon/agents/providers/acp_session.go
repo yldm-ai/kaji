@@ -468,7 +468,7 @@ func (p *ACPProvider) FetchCatalogIn(ctx context.Context, launch LaunchOverride,
 	if !ok {
 		return ProviderCatalog{}, errNotInstalled
 	}
-	if !acpArgsUseJSONRPC(args) && len(launch.Command) == 0 {
+	if !p.usesJSONRPC(args, launch) {
 		return ProviderCatalog{}, fmt.Errorf("%s does not run in ACP mode", p.spec.Label)
 	}
 	for k, v := range probeEnv {

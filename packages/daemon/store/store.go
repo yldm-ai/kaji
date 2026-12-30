@@ -1,5 +1,6 @@
 //go:build !js
 
+// Package store keeps what the daemon has to remember in the SQLite database kaji.db of its home: projects, workspaces, sessions with their timelines, schedules, bots, hosts and the records of the other subsystems. It has the tables and their migrations.
 package store
 
 import (

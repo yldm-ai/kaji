@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Writes what sing-box on pve9 needs to lead other computers to the Kaji daemon there: config.json, a certificate with its key, and link.txt, which holds the AnyTLS password. README.md says how to use them.
+# Writes what sing-box on the computer of a Kaji daemon needs to lead other computers to that daemon: config.json, a certificate with its key, and link.txt, which holds the AnyTLS password. README.md says how to use them.
 #
-#   deploy/pve9/render.sh --server home.example.com:8443 --daemon 192.168.1.10:6767 --out DIR [--listen-port 8443]
+#   deploy/anytls/render.sh --server home.example.com:8443 --daemon 192.168.1.10:6767 --out DIR [--listen-port 8443]
 set -euo pipefail
 
 stop() {
@@ -43,7 +43,7 @@ first=${BASH_REMATCH[1]}
 port "${BASH_REMATCH[5]}" || stop "--daemon must be IPv4:port"
 daemon_ip=${daemon%:*} daemon_port=${daemon##*:}
 # A daemon without a password takes whoever comes from the loopback interface for its owner, so the AnyTLS password alone would open it.
-((first != 127 && first != 0)) || stop "--daemon must be the LAN address of pve9: over $daemon_ip everybody with the AnyTLS password would own the daemon"
+((first != 127 && first != 0)) || stop "--daemon must be the LAN address of the computer: over $daemon_ip everybody with the AnyTLS password would own the daemon"
 
 for tool in openssl jq; do
   command -v "$tool" > /dev/null || stop "$tool is required"

@@ -36,8 +36,8 @@ jobs:
       - run: .github/scripts/dev-version_test.sh
       - run: shellcheck packages/daemon/fleet/cloud/images/*.sh
       - run: packages/daemon/fleet/cloud/images/build_test.sh
-      - run: shellcheck deploy/pve9/*.sh
-      - run: deploy/pve9/render_test.sh
+      - run: shellcheck deploy/anytls/*.sh
+      - run: deploy/anytls/render_test.sh
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24

@@ -1,5 +1,6 @@
 //go:build !js
 
+// Package session runs the sessions of the daemon: Manager starts their turns with a provider, writes their timelines, and handles prompts that wait, permissions, subagents, swarms, limits and what goes on after a restart. How an agent program is run is in package providers.
 package session
 
 import (

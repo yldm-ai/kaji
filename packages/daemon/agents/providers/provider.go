@@ -1,5 +1,6 @@
 //go:build !js
 
+// Package providers runs the coding agents: one Provider for each kind (Claude Code, Codex, OpenCode, Pi, agents that speak ACP, Kaji's own and the demo), which starts its program or calls its service and turns what it says into the same events. Registry holds those of a daemon. What a session does with a turn is in package session.
 package providers
 
 import (
@@ -382,6 +383,8 @@ func NewRegistryWithSessions(cfg protocol.DaemonConfig, home string, host Sessio
 			Args:        args,
 			Env:         custom.Env,
 			Source:      "custom",
+			// The user says that it speaks ACP, so its arguments need not.
+			ForceJSONRPC: true,
 		}, conf), conf))
 	}
 

@@ -8,14 +8,14 @@ Kaji for iPhone and iPad had no listing, no answers to the App Store's questions
 
 ## Decision
 
-`mobile/store/` holds what App Store Connect shows and asks: the texts in English, Japanese and Simplified Chinese, price and territories, and age rating. `nsgo publish` reads it, so a change of the listing is a change of the repository.
+`apps/companion/store/` holds what App Store Connect shows and asks: the texts in English, Japanese and Simplified Chinese, price and territories, and age rating. `nsgo publish` reads it, so a change of the listing is a change of the repository.
 
 - **Age rating.** The browser of a session has an address bar that opens any page, so `unrestricted_web_access` is true.
-- **Encryption.** The app has published standard algorithms beside those of iOS and none of its own making. The owner answered on 28 December 2026 that this is no non-exempt encryption, for every build, so `ITSAppUsesNonExemptEncryption` is false in `mobile/nsgo.yaml` and App Store Connect asks no more. A declaration beside it would contradict that, and Apple takes none.
+- **Encryption.** The app has published standard algorithms beside those of iOS and none of its own making. The owner answered on 28 December 2026 that this is no non-exempt encryption, for every build, so `ITSAppUsesNonExemptEncryption` is false in `apps/companion/nsgo.yaml` and App Store Connect asks no more. A declaration beside it would contradict that, and Apple takes none.
 - **France** is left out of the territories until its encryption declaration is filed.
 - **No updates in the app.** The App Store brings them, so Settings has that section on the desktop only.
 - **Language.** An iPad starts in the language of the system, as a phone does.
-- **Version.** Apple allows three numbers in a version. The phone has one of its own in `mobile/nsgo.yaml`, raised by hand for a big release, and the number of commits as the build number. A small release raises only the build number, as [on the desktop](2026-12-27-versions-rise-by-themselves.md). `.github/scripts/phone-version.sh` gives both and refuses a build that is taken, `make build-phone-store` builds with them, and the app shows "0.2.3 (1950)".
+- **Version.** Apple allows three numbers in a version. The phone has one of its own in `apps/companion/nsgo.yaml`, raised by hand for a big release, and the number of commits as the build number. A small release raises only the build number, as [on the desktop](2026-12-27-versions-rise-by-themselves.md). `.github/scripts/phone-version.sh` gives both and refuses a build that is taken, `make build-phone-store` builds with them, and the app shows "0.2.3 (1950)".
 - **The daemon's release.** The app must never compare its own version with a computer's. The build tells it the desktop release it goes with (`localdaemon.BundledVersion`), which it needs to say that a computer is behind and to set one up over SSH.
 
 ## Alternatives considered

@@ -159,6 +159,32 @@ func TestACPProviderSessionStateTerminalsAndUpdates(t *testing.T) {
 	}
 }
 
+// A plugin or the user registers an agent as one that speaks ACP, and its arguments need not say so.
+func TestARegisteredACPAgentNeedsNoACPArgument(t *testing.T) {
+	bin := writeHelperWrapper(t, "acp-rich")
+	r := NewRegistry(protocol.DaemonConfig{CustomACP: []protocol.CustomACPProviderConfig{{ID: "mine", Label: "Mine", Command: bin, Args: []string{"--serve"}}}})
+	defer r.Close()
+	custom, ok := r.Get("mine")
+	if !ok {
+		t.Fatal("custom provider not registered")
+	}
+	for name, p := range map[string]Provider{
+		"custom": custom.(*profileProvider).base,
+		"plugin": NewACPProvider(ACPProviderSpec{ID: "rich", Label: "Rich", Command: bin, ForceJSONRPC: true}, protocol.ProviderUserConf{}),
+	} {
+		sink := newRecordingSink()
+		if _, err := p.RunTurn(t.Context(), TurnRequest{Cwd: t.TempDir(), Prompt: "go", Mode: "full-access"}, sink); err != nil {
+			t.Fatalf("%s: RunTurn: %v", name, err)
+		}
+		if !strings.Contains(sink.assistant, "rich-ok") {
+			t.Errorf("%s: assistant = %q, want the answer that came over ACP", name, sink.assistant)
+		}
+		if cat, err := p.(CatalogProvider).FetchCatalog(t.Context(), LaunchOverride{}); err != nil || len(cat.Models) != 2 {
+			t.Errorf("%s: FetchCatalog = %d models, %v", name, len(cat.Models), err)
+		}
+	}
+}
+
 func TestACPFetchCatalogReadsSessionState(t *testing.T) {
 	bin := writeHelperWrapper(t, "acp-rich")
 	p := NewACPProvider(ACPProviderSpec{ID: "rich", Label: "Rich", Command: bin, Args: []string{"--acp"}}, protocol.ProviderUserConf{})
