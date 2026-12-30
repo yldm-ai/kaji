@@ -32,8 +32,11 @@ const (
 	reopenDisk = 1.2
 	// reopenSessions bounds reopenPercent for the memory of a machine at work: with room for so many sessions it is clear, however small a share of its memory that is.
 	reopenSessions = 2
-	// idleSessionShare is how much of the memory a session is expected to take must be free for the first one on a machine. The expectation is generous, and nothing else would ever free the rest there.
+	// idleSessionShare is how much of the memory and the disk space a session is expected to take must be free for the first one on a machine. The expectation is generous, and nothing else would ever free the rest there.
 	idleSessionShare = 0.5
+	// nearShare is the last part of the CPU or memory cap, which is left to the work that runs already. For the memory it is at most the size of nearSessions sessions, so that a large machine does not keep more free than that.
+	nearShare    = 0.1
+	nearSessions = 3
 	// reservationTTL ends a reservation nobody used, for example because the host that asked for it went away.
 	reservationTTL = 2 * time.Minute
 	// SettleTime is how long a turn runs before the smoothed readings of its machine show it. Until then it counts with what a session is expected to take: several sessions that are placed within seconds would otherwise all get the same free cores.
@@ -334,7 +337,12 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 	if l.DiskFree != nil {
 		least := float64(caps.MinFreeDiskGB) * (1 << 30)
 		free := float64(*l.DiskFree)
-		disk = updateClosed(&g.closedDisk, free < least, free >= least*reopenDisk)
+		reopen := least * reopenDisk
+		if l.Running+l.Reserved == 0 {
+			// As for the memory: no session ends here that would free the margin.
+			reopen = least
+		}
+		disk = updateClosed(&g.closedDisk, free < least, free >= reopen)
 	}
 
 	switch {
@@ -370,7 +378,10 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 		l.Score = max(l.Score, queue)
 	}
 	l.Slots = new(0)
-	if l.Accepting && queue <= 1 {
+	if l.Accepting {
+		l.NearCap = nearCap(&l, r.MemoryTotal)
+	}
+	if l.Accepting && queue <= 1 && l.NearCap == "" {
 		l.Slots = new(freeSlots(&l, r.MemoryTotal))
 	}
 	if l.Accepting && *l.Slots == 0 {
@@ -379,10 +390,38 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 	return l
 }
 
+// nearCap names the cap that the machine is so close to that it gets no new work, although a session would still fit by its size: what runs there already needs the rest when it grows. It is empty with a clear distance to both.
+func nearCap(l *protocol.HostLoad, memoryTotal uint64) string {
+	if l.CPUPercent != nil && *l.CPUPercent >= float64(l.Caps.MaxCPUPercent)*(1-nearShare) {
+		return protocol.PlacementCPU
+	}
+	if l.MemoryPercent == nil || memoryTotal == 0 {
+		return ""
+	}
+	gb := float64(memoryTotal) / (1 << 30)
+	limit := float64(l.Caps.MaxMemoryPercent) / 100 * gb
+	margin := min(limit*nearShare, nearSessions*l.Caps.SessionMemoryGB)
+	if l.Running+l.Reserved == 0 && margin < l.Caps.SessionMemoryGB {
+		// The system alone brings an idle laptop this close, so freeSlots decides there.
+		return ""
+	}
+	if limit-*l.MemoryPercent/100*gb <= margin {
+		return protocol.PlacementMemory
+	}
+	return ""
+}
+
 // freeSlots is how many more sessions fit between what the whole machine uses now, whoever uses it, and its caps. Sessions at work are part of the readings, while reserved ones and those that just started are not yet.
 func freeSlots(l *protocol.HostLoad, memoryTotal uint64) int {
 	unseen := float64(l.Reserved + l.Starting)
 	free := float64(l.Caps.MaxSessions - l.Running - l.Reserved)
+	// first makes room for the first session on an idle machine where most of one fits.
+	first := func(sessions float64) float64 {
+		if l.Running+l.Reserved == 0 && sessions >= idleSessionShare {
+			return max(sessions, 1)
+		}
+		return sessions
+	}
 	if l.CPUPercent != nil && l.Cores > 0 {
 		limit := float64(l.Caps.MaxCPUPercent)
 		if l.CPUStolenPercent != nil {
@@ -393,15 +432,11 @@ func freeSlots(l *protocol.HostLoad, memoryTotal uint64) int {
 	}
 	if l.MemoryPercent != nil && memoryTotal > 0 {
 		gb := float64(memoryTotal) / (1 << 30) * (float64(l.Caps.MaxMemoryPercent) - *l.MemoryPercent) / 100
-		sessions := gb / l.Caps.SessionMemoryGB
-		if l.Running+l.Reserved == 0 && sessions >= idleSessionShare {
-			sessions = max(sessions, 1)
-		}
-		free = min(free, sessions-unseen)
+		free = min(free, first(gb/l.Caps.SessionMemoryGB)-unseen)
 	}
 	if l.DiskFree != nil {
 		gb := float64(*l.DiskFree)/(1<<30) - float64(l.Caps.MinFreeDiskGB)
-		free = min(free, gb/l.Caps.SessionDiskGB-unseen)
+		free = min(free, first(gb/l.Caps.SessionDiskGB)-unseen)
 	}
 	return int(max(free, 0))
 }

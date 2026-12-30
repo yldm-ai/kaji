@@ -72,8 +72,9 @@ type Placer struct {
 	readings     map[string]*reading
 	// lastChosen is the host whose reservation was most recently observed. It
 	// breaks exact ties after that host, so an idle fleet does not keep sending
-	// equal work to the first host in the source list.
-	lastChosen       string
+	// equal work to the first host in the source list. It is nil before the
+	// first one, as the ID of this daemon's own host is empty.
+	lastChosen       *string
 	gen              uint64
 	asked            time.Time
 	refreshingActive bool
@@ -336,9 +337,9 @@ func (p *Placer) orderLocked(now time.Time, rules protocol.HostRules) []Candidat
 // reservation. Before the first reservation it preserves the source order.
 func (p *Placer) tieRankLocked(id string) int {
 	start := 0
-	if p.lastChosen != "" {
+	if p.lastChosen != nil {
 		for i, h := range p.hosts {
-			if h.ID == p.lastChosen {
+			if h.ID == *p.lastChosen {
 				start = (i + 1) % max(len(p.hosts), 1)
 				break
 			}
@@ -367,7 +368,7 @@ func (p *Placer) NoteChosen(id string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.readings[id] != nil {
-		p.lastChosen = id
+		p.lastChosen = &id
 	}
 }
 

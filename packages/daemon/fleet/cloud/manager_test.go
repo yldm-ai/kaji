@@ -55,14 +55,17 @@ type world struct {
 	// fullLater are zones that take a request and say only then that they have no machine.
 	fullLater []string
 	// refuses are the accounts that create no machine.
-	refuses  []string
-	hosts    map[string]string
-	activity protocol.CloudActivity
-	quiet    int64  // seconds since a session last changed
-	onHold   func() // runs when a node is asked to take no new work
-	held     bool
-	released int
-	callErr  error
+	refuses []string
+	// refusedTypes are the machine types that no account may have.
+	refusedTypes []string
+	types        []string // asked for
+	hosts        map[string]string
+	activity     protocol.CloudActivity
+	quiet        int64  // seconds since a session last changed
+	onHold       func() // runs when a node is asked to take no new work
+	held         bool
+	released     int
+	callErr      error
 	// packed is the archive with the unsaved work of the node, fetched what of it arrives, and packErr why there is none.
 	packed, fetched string
 	packErr         error
@@ -149,6 +152,10 @@ func (p fakeProvider) Create(ctx context.Context, r Request) error {
 	defer p.w.lock()()
 	p.w.creates++
 	p.w.asked = append(p.w.asked, r.Spec.Zone)
+	p.w.types = append(p.w.types, r.Spec.InstanceType)
+	if slices.Contains(p.w.refusedTypes, r.Spec.InstanceType) {
+		return typeRefusedError{errors.New("not authorized")}
+	}
 	if slices.Contains(p.w.full, r.Spec.Zone) {
 		return noCapacityError{errors.New(r.Spec.Zone + " is full")}
 	}

@@ -127,3 +127,11 @@ func TestPlacementNoSlotIgnoresStaleLoadAverageWithMeasuredCPU(t *testing.T) {
 		t.Fatalf("legacy load-scored reason = %q", got)
 	}
 }
+
+func TestReasonNamesTheCapThatIsClose(t *testing.T) {
+	cpu, memory := 36.0, 79.0
+	l := HostLoad{CPUPercent: &cpu, MemoryPercent: &memory, NearCap: PlacementMemory, Caps: PlacementConfig{MaxCPUPercent: 80, MaxMemoryPercent: 87}}
+	if got, want := PlacementReasonText(PlacementNoSlot, &l, HostRules{}), "has no free slot: its memory is too close to its cap for new work (CPU 36% of 80%, memory 79% of 87%)"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

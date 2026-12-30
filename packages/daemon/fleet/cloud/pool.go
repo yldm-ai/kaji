@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -26,6 +27,10 @@ const (
 	// growBackoff follows a node that failed, budgetBackoff one that the budget did not cover.
 	growBackoff   = 10 * time.Minute
 	budgetBackoff = time.Minute
+	// typeBackoff follows a machine type that the account may not have. One that is only sold out is tried again after growBackoff. Other types are tried meanwhile.
+	typeBackoff = time.Hour
+	// leastOtherUSD is the hourly price from which a machine takes the place of a refused one. Those with 8 GB of memory, which two sessions need, start there.
+	leastOtherUSD = 0.08
 	// waitingFor is how long work that waits is remembered after it last asked for a node.
 	waitingFor = 15 * time.Second
 	// alertedKey is followed by the account, and holds the day of its last alert.
@@ -97,6 +102,43 @@ func (m *Manager) signedIn(ref string) bool {
 	return ok || err != nil
 }
 
+func typeKey(ref, machineType string) string { return ref + " " + machineType }
+
+// typeFor is the machine type of the next node in an account: its default one, or while that is refused the most expensive approved one that costs no more. It is empty when all were refused; refused counts them. It needs m.mu.
+func (m *Manager) typeFor(pool protocol.CloudPool, a protocol.CloudPoolAccount, now time.Time) (machineType string, refused int) {
+	held := func(name string) bool { return now.Before(m.typeWaits[typeKey(a.Ref(), name)].until) }
+	if !held(a.DefaultType) {
+		return a.DefaultType, 0
+	}
+	refused = 1
+	e, err := lookup(a.Provider)
+	if err != nil {
+		return "", refused
+	}
+	e, _, _ = m.configured(e, a.Account)
+	for name, price := range pool.Types {
+		switch {
+		case name == a.DefaultType || protocol.CloudTypeProvider(name) != a.Provider || price > pool.Types[a.DefaultType] || price < leastOtherUSD || e.allows(name) != nil:
+		case held(name):
+			refused++
+		case machineType == "" || cmp.Or(cmp.Compare(price, pool.Types[machineType]), strings.Compare(machineType, name)) > 0:
+			machineType = name
+		}
+	}
+	return machineType, refused
+}
+
+// heldLocked is why accounts get no node for now: the last one failed, or every machine type was refused. It needs m.mu.
+func (m *Manager) heldLocked(pool protocol.CloudPool, now time.Time) map[string]growWait {
+	out := maps.Clone(m.growWaits)
+	for _, a := range pool.Accounts {
+		if name, _ := m.typeFor(pool, a, now); name == "" && !now.Before(out[a.Ref()].until) {
+			out[a.Ref()] = m.typeWaits[typeKey(a.Ref(), a.DefaultType)]
+		}
+	}
+	return out
+}
+
 // growHeld is why every account is held back, or "".
 func (m *Manager) growHeld(pool protocol.CloudPool, waits map[string]growWait, now time.Time) string {
 	return joinReasons(pool, func(a protocol.CloudPoolAccount) string {
@@ -127,11 +169,16 @@ func poolBlocked(pool protocol.CloudPool, all budgets, signedIn map[string]bool,
 	})
 }
 
-// candidates lists the accounts of the pool in the order in which they are tried: by cloud_pool.prefer, then the one with the most of today's budget left first, so that new nodes spread over the accounts of a provider, and among equals the order of cloud_pool.accounts.
+// candidates lists the accounts of the pool in the order in which they are tried: those that refused the fewest machine types first, so that a second type waits until every provider was asked for its first, then by cloud_pool.prefer, then the one with the most of today's budget left first, so that new nodes spread over the accounts of a provider, and among equals the order of cloud_pool.accounts.
 func (m *Manager) candidates(pool protocol.CloudPool) []protocol.CloudPoolAccount {
 	out := slices.Clone(pool.Accounts)
 	m.mu.RLock()
-	all, err := m.budgetsLocked(pool, time.Now())
+	now := time.Now()
+	all, err := m.budgetsLocked(pool, now)
+	refused := make(map[string]int, len(out))
+	for _, a := range out {
+		_, refused[a.Ref()] = m.typeFor(pool, a, now)
+	}
 	m.mu.RUnlock()
 	if err != nil {
 		return out // each of them will be refused with this error
@@ -144,7 +191,7 @@ func (m *Manager) candidates(pool protocol.CloudPool) []protocol.CloudPoolAccoun
 		return len(pool.Prefer)
 	}
 	slices.SortStableFunc(out, func(a, b protocol.CloudPoolAccount) int {
-		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(left(b), left(a)))
+		return cmp.Or(cmp.Compare(refused[a.Ref()], refused[b.Ref()]), cmp.Compare(rank(a), rank(b)), cmp.Compare(left(b), left(a)))
 	})
 	return out
 }
@@ -343,7 +390,7 @@ func (m *Manager) Grow(w Want) (coming bool, why string) {
 	if m.growing || nodes*pool.SessionsPerNode >= waiting {
 		return true, ""
 	}
-	if why := m.growHeld(pool, m.growWaits, now); why != "" {
+	if why := m.growHeld(pool, m.heldLocked(pool, now), now); why != "" {
 		return nodes > 0, why
 	}
 	m.growing = true
@@ -356,12 +403,14 @@ func (m *Manager) grow(w Want, pool protocol.CloudPool) {
 	for _, a := range m.candidates(pool) {
 		ref := a.Ref()
 		m.mu.RLock()
-		held := time.Now().Before(m.growWaits[ref].until)
+		now := time.Now()
+		held := now.Before(m.growWaits[ref].until)
+		machineType, _ := m.typeFor(pool, a, now)
 		m.mu.RUnlock()
-		if held || !m.signedIn(ref) {
+		if held || machineType == "" || !m.signedIn(ref) {
 			continue
 		}
-		why, wait := m.growIn(a, w)
+		why, wait := m.growIn(a, machineType, w)
 		if why == "" || m.ctx.Err() != nil {
 			break
 		}
@@ -376,10 +425,10 @@ func (m *Manager) grow(w Want, pool protocol.CloudPool) {
 }
 
 // growIn creates a node in one account, or returns why not and how long to leave the account alone.
-func (m *Manager) growIn(a protocol.CloudPoolAccount, w Want) (why string, wait time.Duration) {
+func (m *Manager) growIn(a protocol.CloudPoolAccount, machineType string, w Want) (why string, wait time.Duration) {
 	ctx, cancel := context.WithTimeout(m.ctx, growTimeout)
 	defer cancel()
-	q, err := m.Quote(ctx, protocol.CloudQuoteRequest{Spec: protocol.CloudNodeSpec{Provider: a.Provider, Account: a.Account, Repo: w.Repo, InstanceType: a.DefaultType}})
+	q, err := m.Quote(ctx, protocol.CloudQuoteRequest{Spec: protocol.CloudNodeSpec{Provider: a.Provider, Account: a.Account, Repo: w.Repo, InstanceType: machineType}})
 	switch {
 	case err != nil:
 		return err.Error(), growBackoff

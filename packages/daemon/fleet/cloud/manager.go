@@ -164,6 +164,8 @@ type Manager struct {
 	waiting   map[string]time.Time
 	growing   bool
 	growWaits map[string]growWait
+	// typeWaits holds back single machine types that an account refused, by typeKey.
+	typeWaits map[string]growWait
 }
 
 // growWait is why the pool creates nothing in an account until a time.
@@ -217,7 +219,7 @@ func NewManager(o Options) *Manager {
 	if o.Pool == nil {
 		o.Pool = func() protocol.CloudPool { return protocol.CloudPool{} }
 	}
-	m := &Manager{o: o, quotes: map[string]quote{}, nodes: map[string]*node{}, waiting: map[string]time.Time{}, growWaits: map[string]growWait{}}
+	m := &Manager{o: o, quotes: map[string]quote{}, nodes: map[string]*node{}, waiting: map[string]time.Time{}, growWaits: map[string]growWait{}, typeWaits: map[string]growWait{}}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	return m
 }
@@ -321,7 +323,7 @@ func (m *Manager) Status() (protocol.CloudStatus, error) {
 		out.Nodes = append(out.Nodes, n.rec.Node)
 		all.entry(n.rec.Node.Spec.AccountRef()) // listed also when the costs are not known
 	}
-	waits := maps.Clone(m.growWaits)
+	waits := m.heldLocked(pool, now)
 	m.mu.RUnlock()
 	if spendErr != nil {
 		m.o.Logger.Warn("read cloud spend", "error", spendErr)
@@ -414,7 +416,9 @@ func (m *Manager) Login(ctx context.Context, req protocol.CloudLoginRequest) err
 		return err
 	}
 	m.mu.Lock()
-	delete(m.growWaits, e.Ref()) // the reason may have been the credentials
+	// The reason may have been the credentials.
+	delete(m.growWaits, e.Ref())
+	maps.DeleteFunc(m.typeWaits, func(key string, _ growWait) bool { return strings.HasPrefix(key, typeKey(e.Ref(), "")) })
 	m.mu.Unlock()
 	m.o.OnChange()
 	return nil
@@ -880,7 +884,15 @@ func (m *Manager) drive(n *node) {
 				m.o.Logger.Warn("cloud node did not come up", "node", id, "error", err)
 				if m.record(n).Node.Pool {
 					m.mu.Lock()
-					m.growWaits[rec.Node.Spec.AccountRef()] = growWait{time.Now().Add(growBackoff), "the last node did not come up: " + err.Error()}
+					ref, why := rec.Node.Spec.AccountRef(), "the last node did not come up: "+err.Error()
+					switch key := typeKey(ref, rec.Node.Spec.InstanceType); {
+					case errors.As(err, new(typeRefusedError)):
+						m.typeWaits[key] = growWait{time.Now().Add(typeBackoff), why}
+					case errors.As(err, new(noCapacityError)):
+						m.typeWaits[key] = growWait{time.Now().Add(growBackoff), why}
+					default:
+						m.growWaits[ref] = growWait{time.Now().Add(growBackoff), why}
+					}
 					m.mu.Unlock()
 				}
 				failed := protocol.HookCloud{Step: "setup", Error: err.Error(), Fatal: !m.record(n).Prepared}

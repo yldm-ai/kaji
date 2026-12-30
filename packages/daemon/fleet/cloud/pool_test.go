@@ -285,3 +285,52 @@ func TestPoolSkipsAccountsWithoutCredentials(t *testing.T) {
 		}
 	})
 }
+
+// TestPoolTakesAnotherTypeWhenOneIsRefused rebuilds 2026-12-28: the credentials of AWS did not allow the default machine type, and the pool never got a node there although others were approved.
+func TestPoolTakesAnotherTypeWhenOneIsRefused(t *testing.T) {
+	threeClouds(t, []string{"aws"}, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() {
+			w.pool.Types = map[string]float64{"c7i.2xlarge": .4494, "c7i.xlarge": .26, "t3.large": .25, "t3.medium": .0544, "m7i.4xlarge": 1, "e2-standard-2": .3}
+			w.refusedTypes = []string{"c7i.2xlarge", "c7i.xlarge"}
+		})
+		for range 3 {
+			if coming, why := m.Grow(Want{Key: "a", Repo: testRepo}); !coming {
+				t.Fatal(why)
+			}
+			pass(2 * time.Minute)
+		}
+		if got := strings.Join(w.types, " "); got != "c7i.2xlarge c7i.xlarge t3.large" {
+			t.Fatalf("asked for %s", got)
+		}
+		if got := providersOf(nodesOf(t, m), protocol.CloudNodeReady); !slices.Equal(got, []string{"aws"}) {
+			t.Fatalf("ready at %v", got)
+		}
+	})
+	// The other providers come before a second type, and the work is told when no type is left.
+	threeClouds(t, []string{"aws", "gcp"}, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() {
+			w.pool.Types = map[string]float64{"e2-standard-2": .3, "n2-standard-2": .28, "c7i.2xlarge": .3}
+			w.refusedTypes = []string{"e2-standard-2", "n2-standard-2", "c7i.2xlarge"}
+		})
+		for range 3 {
+			if coming, why := m.Grow(Want{Key: "a", Repo: testRepo}); !coming {
+				t.Fatal(why)
+			}
+			pass(time.Minute)
+		}
+		if got := strings.Join(w.types, " "); got != "e2-standard-2 c7i.2xlarge n2-standard-2" {
+			t.Fatalf("asked for %s", got)
+		}
+		if coming, why := m.Grow(Want{Key: "a", Repo: testRepo}); coming || !strings.Contains(why, "not authorized") {
+			t.Fatalf("coming = %v, %q", coming, why)
+		}
+		if st, err := m.Status(); err != nil || !strings.Contains(st.Pool.Blocked, "not authorized") {
+			t.Fatalf("blocked = %q, %v", st.Pool.Blocked, err)
+		}
+		pass(typeBackoff)
+		w.set(func() { w.refusedTypes = nil })
+		if coming, why := m.Grow(Want{Key: "a", Repo: testRepo}); !coming {
+			t.Fatal(why)
+		}
+	})
+}

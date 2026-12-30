@@ -694,6 +694,9 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 			work.queued([]string{"a new cloud node is on its way (" + node + ")"})
 		} else {
 			reasons := hostReasons(st, refused, noClone, movable, want.HostRules)
+			if noNode != "" {
+				reasons = append(reasons, "no new cloud node: "+noNode)
+			}
 			say("Queued for up to %s, until a host has room (%s)", limit, strings.Join(reasons, "; "))
 			work.queued(reasons)
 		}
