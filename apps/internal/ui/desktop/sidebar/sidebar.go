@@ -266,7 +266,7 @@ func (v View) list(cx *core.Scope) core.Node {
 								},
 								core.Show{When: func() bool { return !v.WithStripe && !app.Workbench() }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
 								botsSidebarSection(cx, app, v.OnDismiss),
-								conversationHeading(cx, app),
+								conversationHeading(cx, app, lv.recent),
 								sessionShortcuts(cx, app, pins, lv.recent, searching, idx.Now.Get, v.OnDismiss),
 								core.Show{
 									When: isEmpty,
@@ -383,13 +383,13 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 }
 
 // Keep the disclosure beside its conversations as the project list scrolls.
-func conversationHeading(cx *core.Scope, app *state.AppState) core.Node {
+func conversationHeading(cx *core.Scope, app *state.AppState, rows func() []shortcutSession) core.Node {
 	if !app.Workbench() {
 		return core.Group{}
 	}
 	colors := ui.ColorsOf(cx)
 	return core.Show{When: func() bool {
-		return !app.ShowArchived.Get() && len(app.Sessions.Get()) > 0 && strings.TrimSpace(app.SidebarFilter.Get()) == ""
+		return !app.ShowArchived.Get() && len(rows()) > 0 && strings.TrimSpace(app.SidebarFilter.Get()) == ""
 	}, Then: func(cx *core.Scope) core.Node {
 		label := func() string { return locales.SettingsGroupSessions(cx) }
 		expanded := func() bool { return !app.Shell.SectionCollapsed("sessions:all") }
@@ -609,8 +609,7 @@ func desktopRowTitle(w protocol.Workspace, sessionTitle string) string {
 }
 
 // Only abbreviate generated branch names. User titles and search results keep their exact spelling.
-func desktopListTitle(w protocol.Workspace, sessionTitle, workspace string) string {
-	title := desktopRowTitle(w, sessionTitle)
+func shortDesktopTitle(w protocol.Workspace, title, workspace string) string {
 	if w.UserTitled() || title != w.Title || title != w.Branch {
 		return title
 	}
@@ -632,11 +631,19 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 
 	// The status glyph shows the workspace's place in the attention ranking, by shape and color: an unread finish shows a green check until read, a read workspace a small dot.
 	summary := lv.idx.SummaryFor(cx, wsID)
-	title := core.NewMemo(cx, func() string {
-		if app.Workbench() && strings.TrimSpace(app.SidebarFilter.Get()) == "" {
-			return desktopListTitle(item(), summary().RowSessionTitle, locales.ShareWorkspace(cx))
+	// Match the branch and checkout against the full title, before localizing or shortening its label.
+	useTaskTitle := func() bool { return app.Workbench() && strings.TrimSpace(app.SidebarFilter.Get()) == "" }
+	fullTitle := core.NewMemo(cx, func() string {
+		if useTaskTitle() {
+			return desktopRowTitle(item(), summary().RowSessionTitle)
 		}
 		return item().Title
+	}).Get
+	title := core.NewMemo(cx, func() string {
+		if useTaskTitle() {
+			return shortDesktopTitle(item(), fullTitle(), locales.ShareWorkspace(cx))
+		}
+		return fullTitle()
 	}).Get
 	bucket := core.NewMemo(cx, func() string { return summary().Bucket }).Get
 	kind := core.NewMemo(cx, func() state.AttentionKind {
@@ -651,7 +658,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	}
 
 	identity := func() string {
-		if lv.qualifiers == nil || (title() != item().Title && desktopRowTitle(item(), summary().RowSessionTitle) != item().Title) {
+		if lv.qualifiers == nil || fullTitle() != item().Title {
 			return ""
 		}
 		return lv.qualifiers()[wsID]
@@ -809,7 +816,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 							}
 						},
 					},
-					rowDetails(cx, app, item, kind, summary, quiet, title),
+					rowDetails(cx, app, item, kind, summary, quiet, fullTitle),
 				},
 			},
 			rowUnmergedGlyph(cx, item, quiet),

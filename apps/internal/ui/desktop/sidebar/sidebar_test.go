@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -606,20 +607,62 @@ func TestDesktopChooseProjectDraft(t *testing.T) {
 func TestDesktopGeneratedWorkspaceName(t *testing.T) {
 	const auto = "kaji/workspace-49844af1"
 	w := protocol.Workspace{Branch: auto, Title: auto}
-	if got := desktopListTitle(w, "", "Workspace"); got != "Workspace 49844af1" {
+	if got := shortDesktopTitle(w, desktopRowTitle(w, ""), "Workspace"); got != "Workspace 49844af1" {
 		t.Fatalf("unexpected automatic name %q", got)
 	}
-	if got := desktopListTitle(w, "Review pull requests", "Workspace"); got != "Review pull requests" {
+	if got := shortDesktopTitle(w, desktopRowTitle(w, "Review pull requests"), "Workspace"); got != "Review pull requests" {
 		t.Fatalf("lost task title %q", got)
 	}
 	w.TitleSource = protocol.TitleSourceUser
-	if got := desktopListTitle(w, "Other", "Workspace"); got != auto {
+	if got := shortDesktopTitle(w, desktopRowTitle(w, "Other"), "Workspace"); got != auto {
 		t.Fatalf("changed chosen title %q", got)
 	}
 	for _, name := range []string{"release/workspace-49844af1", "kaji/workspace-checkout", "kaji/workspace-123456789"} {
-		if got := desktopListTitle(protocol.Workspace{Branch: name, Title: name}, "", "Workspace"); got != name {
+		if got := shortDesktopTitle(protocol.Workspace{Branch: name, Title: name}, name, "Workspace"); got != name {
 			t.Fatalf("changed branch %q", got)
 		}
+	}
+}
+
+func TestDesktopAutomaticBranches(t *testing.T) {
+	projects, rows, _ := seedSidebarBenchData(7, 0)
+	projects[0].Name = "Workspace"
+	for i := range rows {
+		rows[i].ProjectID = projects[0].ID
+		rows[i].ParentWorkspaceID = ""
+		rows[i].Branch = fmt.Sprintf("kaji/workspace-%08x", 0xabc12000+i)
+		rows[i].Title = rows[i].Branch
+		rows[i].CheckoutStatus = nil
+	}
+	rows[0].Title = "Review release notes"
+	rows[0].TitleSource = protocol.TitleSourceUser
+	var workspace string
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		workspace = locales.ShareWorkspace(cx)
+		s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Projects.Set(projects[:1])
+		s.Workspaces.Set(rows)
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "archived", WorkspaceID: rows[0].ID, Title: "Closed", Archived: true}})
+		s.Shell.SidebarShowBranch.Set(true)
+		s.ActiveNav.Set(state.NavWorkspace)
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(316, 600), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
+	app.Settle()
+	app.Screenshot("sidebar/automatic-branches")
+	if app.Exists("id:sidebar-toggle-conversations") {
+		t.Error("a hidden session left an empty heading above the projects")
+	}
+	app.Find("id:ws-branch-ws-0000")
+	app.Find("id:ws-row-ws-0001 >> text:" + workspace + " abc12001")
+	if app.Exists("id:ws-branch-ws-0001") {
+		t.Error("the generated branch repeats the identifier under its short title")
+	}
+	app.Type("id:sidebar-filter", rows[1].Branch)
+	app.Settle()
+	app.Find("id:ws-row-ws-0001 >> text:" + rows[1].Branch)
+	if app.Exists("id:ws-branch-ws-0001") || app.Exists("id:ws-row-ws-0002") {
+		t.Error("a full branch search should show a single matching title")
 	}
 }
 
