@@ -37,14 +37,7 @@ func Start(t *testing.T, c desktop.Client, ask bool) *Team {
 // Live uses an explicitly selected local Codex account. Never fall back to the offline provider.
 func Live(t *testing.T, c desktop.Client) *Team {
 	t.Helper()
-	if os.Getenv("KAJI_LIVE_CODEX_GUI") != "1" {
-		t.Skip("set KAJI_LIVE_CODEX_GUI=1 to exercise a signed-in Codex CLI")
-	}
-	dir := os.Getenv("KAJI_LIVE_CODEX_HOME")
-	if !filepath.IsAbs(dir) {
-		t.Fatal("set KAJI_LIVE_CODEX_HOME to the absolute path of the signed-in Codex home")
-	}
-	t.Setenv("CODEX_HOME", dir)
+	fixture.LiveCodex(t)
 	return start(t, c, false, true)
 }
 

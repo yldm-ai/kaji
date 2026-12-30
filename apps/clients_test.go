@@ -240,6 +240,11 @@ func TestIndependentReleaseChannels(t *testing.T) {
 	}
 	read("../.github/workflows/studio-release.yml", &workflow)
 	options := workflow.On.Dispatch.Inputs.Client.Options
+	var signer struct{ Updates struct{ Key string } }
+	read("studio/nsgo.yaml", &signer)
+	if signer.Updates.Key == "" {
+		t.Fatal("Studio needs a signing key for the shared release job")
+	}
 	var expected []string
 	for _, c := range clients(t) {
 		if c.dir == "ade" || !slices.Contains(c.targets, "macos_arm64") {
@@ -262,7 +267,7 @@ func TestIndependentReleaseChannels(t *testing.T) {
 		if cfg.ID != "ai.yldm.kaji."+c.dir || cfg.Release.GitHub != "yldm-ai/kaji" || cfg.Release.Prefix != c.dir+"-v" {
 			t.Errorf("%s lacks its own bundle ID or release prefix", c.dir)
 		}
-		if cfg.Updates.Feed != "https://github.com/yldm-ai/kaji/releases/download/"+c.dir+"-feed/" || cfg.Updates.Key == "" || cfg.Updates.Channel != "none" || !cfg.Updates.Automatic || !cfg.Updates.Downloads {
+		if cfg.Updates.Feed != "https://github.com/yldm-ai/kaji/releases/download/"+c.dir+"-feed/" || cfg.Updates.Key != signer.Updates.Key || cfg.Updates.Channel != "none" || !cfg.Updates.Automatic || !cfg.Updates.Downloads {
 			t.Errorf("%s must use its own signed feed only for distribution builds", c.dir)
 		}
 	}

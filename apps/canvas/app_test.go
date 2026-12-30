@@ -3,12 +3,15 @@
 package main
 
 import (
-	"github.com/yldm-ai/kaji/apps/canvas/internal/shell"
-	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
-	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yldm-ai/kaji/apps/canvas/internal/shell"
+	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestMain(m *testing.M) { fixture.Main(m) }
@@ -43,13 +46,29 @@ func checkHandoff(t *testing.T, a *focused.Team, one, two, expected string) {
 	if expected == "" {
 		a.Screenshot("canvas")
 	}
-	a.Press(pass)
+	page, err := a.Client.FetchTimeline(t.Context(), protocol.FetchTimelineRequest{SessionID: one, Direction: protocol.TimelineDirectionTail, Limit: protocol.DefaultTimelinePageSize, WholeTurns: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := state.SideChatAnswer(page.Rows)
+	if expected == "" && len([]rune(answer)) <= protocol.PreviewMaxRunes || answer == "" || !strings.Contains(answer, expected) {
+		t.Fatalf("unexpected source reply (%d bytes)", len(answer))
+	}
+	const unsent = "Review before sharing"
+	a.Press("id:canvas-open-" + two)
 	a.WaitFor("id:session-composer-input", wait)
-	a.WaitUntil(wait, func() bool {
-		draft := a.Find("id:session-composer-input").Text
-		return draft != "" && strings.Contains(draft, expected)
-	})
+	a.Type("id:session-composer", unsent)
 	a.Press("id:focus-back")
+	for range 2 {
+		a.WaitFor(pass, wait)
+		a.Press(pass)
+		a.WaitFor("id:session-composer-input", wait)
+		a.WaitUntil(wait, func() bool {
+			draft := a.Find("id:session-composer-input").Text
+			return strings.Count(draft, answer) == 1 && strings.Count(draft, unsent) == 1
+		})
+		a.Press("id:focus-back")
+	}
 	a.WaitFor(pass, wait)
 	a.Press("id:canvas-remove-" + two)
 	a.WaitForGone(pass, wait)

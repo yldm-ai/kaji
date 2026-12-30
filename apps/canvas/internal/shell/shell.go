@@ -2,6 +2,14 @@ package shell
 
 import (
 	"cmp"
+	"context"
+	"maps"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -10,12 +18,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/desktop/focus"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
-	"maps"
-	"math"
-	"slices"
-	"strconv"
-	"strings"
 )
 
 var Client = focus.Client("Canvas", lucide.Network, state.NavHome, page)
@@ -68,6 +72,23 @@ func page(cx *core.Scope, a *state.AppState) core.Node {
 	})
 }
 
+func latestReply(ctx context.Context, cl *client.Client, id string) (string, error) {
+	req := protocol.FetchTimelineRequest{SessionID: id, Direction: protocol.TimelineDirectionTail, Limit: protocol.DefaultTimelinePageSize, WholeTurns: true}
+	for {
+		page, err := cl.FetchTimeline(ctx, req)
+		if err != nil {
+			return "", err
+		}
+		if answer := state.SideChatAnswer(page.Rows); answer != "" {
+			return answer, nil
+		}
+		if !page.HasOlder || page.StartCursor == nil || req.Cursor != nil && *page.StartCursor == *req.Cursor {
+			return "", nil
+		}
+		req.Direction, req.Cursor = protocol.TimelineDirectionBefore, page.StartCursor
+	}
+}
+
 func board(cx *core.Scope, a *state.AppState, host string) core.Node {
 	c := ui.ColorsOf(cx)
 	persisted := core.NewPersisted(cx, "kaji.graph."+host, graph{Zoom: 1}, core.PersistOptions{})
@@ -115,8 +136,12 @@ func board(cx *core.Scope, a *state.AppState, host string) core.Node {
 			if a.ServerInfo.GetUntracked().ServerID != host || a.SelectedSessionID.GetUntracked() != id {
 				return
 			}
-			if words != "" && !a.SuggestPrompt(id, words) {
-				a.NotifyError(locales.FocusNoReply(a.Scope))
+			if words != "" {
+				key := a.Chat.SessionDraftKey(id)
+				if !strings.Contains(a.Chat.Draft(key).Text, words) {
+					a.Chat.RestoreDraft(key, words, nil)
+				}
+				a.Shell.FocusComposer.Set(true)
 			}
 			if len(files) > 0 {
 				a.AttachFiles(state.CardFilesAt(files))
@@ -150,6 +175,46 @@ func board(cx *core.Scope, a *state.AppState, host string) core.Node {
 		}
 		save(m)
 	}
+	passing := core.NewSignal(cx, false)
+	pass := func(link *core.Scope, l edge) {
+		cl := a.Client()
+		if cl == nil {
+			a.NotifyError(locales.DaemonNotConnected(cx))
+			return
+		}
+		if passing.GetUntracked() {
+			return
+		}
+		passing.Set(true)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		link.Cleanup(cancel)
+		go func() {
+			defer cancel()
+			answer, err := latestReply(ctx, cl, l.From)
+			a.Scope.Post(func() {
+				if cx.Disposed() {
+					return
+				}
+				passing.Set(false)
+				if link.Disposed() || a.Client() != cl || a.ServerInfo.GetUntracked().ServerID != host || !slices.Contains(g.GetUntracked().Links, l) {
+					return
+				}
+				active := core.Untracked(cx, sessions.Get)
+				if active[l.From].ID == "" || active[l.To].ID == "" {
+					return
+				}
+				if err != nil {
+					a.NotifyError(err.Error())
+					return
+				}
+				if answer == "" {
+					a.NotifyError(locales.FocusNoReply(cx))
+					return
+				}
+				open(l.To, active[l.From].Title+"\n"+answer, nil)
+			})
+		}()
+	}
 	rail := core.View{Style: ui.FillRest, Children: []core.Node{
 		focus.Bar(focus.Search(cx, q), motion.IconButton{TestID: "canvas-new", Icon: lucide.Plus, Size: 28, LabelFunc: func() string { return locales.FocusNewSession(cx) }, OnPress: func() { a.NewWorkspaceOpen.Set(true) }}),
 		core.Scroll{Style: ui.FillRest, Children: []core.Node{core.Each(func() []string { return ids(false) }, func(id string) string { return id }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
@@ -163,8 +228,8 @@ func board(cx *core.Scope, a *state.AppState, host string) core.Node {
 					core.Text{ContentFunc: func() string { return sessions.Get()[l.From].Title + " → " + sessions.Get()[l.To].Title }, MaxLines: 2, Style: core.Style{FontSize: 13}, StyleFunc: theme.Colored(c.Text)},
 					core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
 						motion.Action{TestID: "canvas-pass-" + l.From + "-" + l.To, Size: ui.SizeSmall, Icon: lucide.ArrowRight, TextFunc: func() string { return locales.FocusPass(cx) }, Disabled: func() bool {
-							return strings.TrimSpace(sessions.Get()[l.From].LastAssistantText) == "" || sessions.Get()[l.To].ID == ""
-						}, OnPress: func() { s := sessions.Get()[l.From]; open(l.To, s.Title+"\n"+s.LastAssistantText, nil) }},
+							return passing.Get() || sessions.Get()[l.From].Status == protocol.SessionStatusRunning || strings.TrimSpace(sessions.Get()[l.From].LastAssistantText) == "" || sessions.Get()[l.To].ID == ""
+						}, OnPress: func() { pass(cx, l) }},
 						motion.IconButton{TestID: "canvas-unlink-" + l.From + "-" + l.To, Icon: lucide.Unlink, Size: 22, LabelFunc: func() string { return locales.FocusUnlink(cx) }, OnPress: func() {
 							m := g.GetUntracked()
 							m.Links = slices.DeleteFunc(slices.Clone(m.Links), func(e edge) bool { return e == l })
