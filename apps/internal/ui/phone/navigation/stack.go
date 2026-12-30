@@ -139,6 +139,8 @@ const (
 	PhoneHost          PhonePage = "host"
 	PhoneNotifications PhonePage = "notifications"
 	PhoneSessions      PhonePage = "sessions"
+	// PhoneTasks is the task board of the fleet.
+	PhoneTasks PhonePage = "tasks"
 	// These are pages with an ID of their own making, pushed by OpenPhoneDetail over the page that opens them.
 	PhoneThreadDetail   PhonePage = "thread-detail"
 	PhoneTeamDetail     PhonePage = "team-detail"

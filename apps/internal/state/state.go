@@ -55,6 +55,8 @@ const (
 	NavProjects NavSection = "projects"
 	// NavPulls lists the open change requests of every project (PullsState). Only Kaji Desktop has it.
 	NavPulls NavSection = "pull_requests"
+	// NavTasks is the task board of the fleet (TaskBoardState). Phones have it as a page of their own.
+	NavTasks NavSection = "tasks"
 	// NavAutomations holds the schedules and the workflows, on the tab AutomationsTab names.
 	NavAutomations NavSection = "automations"
 	// NavSessions, NavSchedules, NavWorkflows, NavUsage and NavPlugins are former destinations, kept as aliases a saved destination is read through (MigrateActiveNav).
@@ -494,6 +496,8 @@ type AppState struct {
 	Reviews *ReviewsState
 	// Pulls holds the Pull Requests page.
 	Pulls *PullsState
+	// TaskBoard is the task board of the active host.
+	TaskBoard *TaskBoardState
 	// Prompts holds the saved prompts the selected workspace can use, their field form and the prompt editor.
 	Prompts *PromptsState
 	// Improver has a draft written anew by the metadata model (see prompt_improve.go).
@@ -1179,6 +1183,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.StudioApp = newStudioAppState(cx, s)
 	s.Reviews = newReviewsState(cx, s)
 	s.Pulls = newPullsState(cx, s)
+	s.TaskBoard = newTaskBoardState(cx, s)
 	s.ScheduleResults = newScheduleResults(cx, s)
 	s.Prompts = newPromptsState(cx, s)
 	s.Improver = newPromptImprover(cx, s)

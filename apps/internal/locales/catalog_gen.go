@@ -1058,6 +1058,7 @@ var Parameters = map[string][]string{
 	"ProviderAuthClientIdHint":          {"name"},
 	"ProviderAuthConnectedCount":        {"count"},
 	"CloudflareServiceTablesCount":      {"count"},
+	"TaskBoardMore":                     {"count"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -1950,6 +1951,7 @@ type Translation struct {
 	ProviderAuthClientIdHint          func(name string) string
 	ProviderAuthConnectedCount        func(count int) string
 	CloudflareServiceTablesCount      func(count int) string
+	TaskBoardMore                     func(count int) string
 }
 
 var supplyMu sync.Mutex
@@ -6834,6 +6836,40 @@ const (
 	textPubEdit
 	textPubLocal
 	textOpsActivity
+	textTaskBoardTitle
+	textTaskBoardBacklog
+	textTaskBoardToDo
+	textTaskBoardDoing
+	textTaskBoardInReview
+	textTaskBoardDone
+	textTaskBoardFailed
+	textTaskBoardBlocked
+	textTaskBoardNeedsInput
+	textTaskBoardUntitled
+	textTaskBoardNew
+	textTaskBoardEdit
+	textTaskBoardTaskTitle
+	textTaskBoardBody
+	textTaskBoardHost
+	textTaskBoardProvider
+	textTaskBoardAnyHost
+	textTaskBoardAnyProvider
+	textTaskBoardIssues
+	textTaskBoardPullRequests
+	textTaskBoardSession
+	textTaskBoardOpenSession
+	textTaskBoardBlockedBy
+	textTaskBoardMove
+	textTaskBoardEvidence
+	textTaskBoardEvidenceText
+	textTaskBoardEvidenceUrl
+	textTaskBoardNeedsEvidence
+	textTaskBoardNeedsTitle
+	textTaskBoardAccept
+	textTaskBoardEmpty
+	textTaskBoardReading
+	textTaskBoardUnsupported
+	textTaskBoardNotConnected
 	numTexts
 )
 
@@ -11716,6 +11752,40 @@ var keyOfText = [numTexts]string{
 	"pubEdit",
 	"pubLocal",
 	"opsActivity",
+	"taskBoardTitle",
+	"taskBoardBacklog",
+	"taskBoardToDo",
+	"taskBoardDoing",
+	"taskBoardInReview",
+	"taskBoardDone",
+	"taskBoardFailed",
+	"taskBoardBlocked",
+	"taskBoardNeedsInput",
+	"taskBoardUntitled",
+	"taskBoardNew",
+	"taskBoardEdit",
+	"taskBoardTaskTitle",
+	"taskBoardBody",
+	"taskBoardHost",
+	"taskBoardProvider",
+	"taskBoardAnyHost",
+	"taskBoardAnyProvider",
+	"taskBoardIssues",
+	"taskBoardPullRequests",
+	"taskBoardSession",
+	"taskBoardOpenSession",
+	"taskBoardBlockedBy",
+	"taskBoardMove",
+	"taskBoardEvidence",
+	"taskBoardEvidenceText",
+	"taskBoardEvidenceUrl",
+	"taskBoardNeedsEvidence",
+	"taskBoardNeedsTitle",
+	"taskBoardAccept",
+	"taskBoardEmpty",
+	"taskBoardReading",
+	"taskBoardUnsupported",
+	"taskBoardNotConnected",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -16596,6 +16666,40 @@ Plan publication
 Edit publication
 Record only · no automatic posting
 Active tasks
+Task board
+Backlog
+To Do
+Doing
+In Review
+Done
+Failed
+Blocked
+Needs input
+Untitled task
+New task
+Task
+Title
+Description
+Host
+Provider
+Any host
+Any provider
+Issue links
+Add pull request links
+Link a session by its ID
+Open session
+Blocked by
+Column
+Acceptance evidence
+What was checked and what it showed
+Link to a screenshot or report
+Done needs evidence: say what was checked and what it showed, or add a link.
+A task needs a title.
+Accept
+No tasks here
+Reading the task board
+Update the daemon of this host to use the task board.
+Connect to a host to see the task board.
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -21476,6 +21580,40 @@ Cloudflare リソースを読み込み中…
 公開記録を編集
 記録のみ · 自動投稿なし
 実行中のタスク
+タスクボード
+バックログ
+未着手
+進行中
+レビュー中
+完了
+失敗
+ブロック中
+入力待ち
+無題のタスク
+新しいタスク
+タスク
+タイトル
+説明
+ホスト
+プロバイダー
+どのホストでも
+どのプロバイダーでも
+Issue のリンク
+Pull Request のリンクを追加
+ID でセッションをリンク
+セッションを開く
+ブロックの理由
+列
+受け入れの証拠
+確認した内容と結果
+スクリーンショットかレポートのリンク
+完了には証拠が必要です。確認した内容と結果を書くか、リンクを追加してください。
+タスクにはタイトルが必要です。
+受け入れる
+タスクはありません
+タスクボードを読み込み中
+タスクボードを使うには、このホストのデーモンを更新してください。
+ホストに接続するとタスクボードが表示されます。
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -26356,6 +26494,40 @@ Pull Request
 编辑发布记录
 仅记录排期，不会自动发布
 进行中的任务
+任务看板
+待规划
+待办
+进行中
+待验收
+已完成
+失败
+受阻
+等待输入
+未命名任务
+新建任务
+任务
+标题
+描述
+主机
+提供商
+任意主机
+任意提供商
+Issue 链接
+添加 Pull Request 链接
+按 ID 关联会话
+打开会话
+受阻原因
+列
+验收证据
+检查了什么、结果如何
+截图或报告的链接
+完成需要证据：写明检查了什么、结果如何，或添加链接。
+任务需要标题。
+验收通过
+这里没有任务
+正在读取任务看板
+请更新此主机的守护进程以使用任务看板。
+连接主机后即可查看任务看板。
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -27314,6 +27486,7 @@ func init() {
 		i18n.MessageSpec{Key: "providerAuthClientIdHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthConnectedCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "cloudflareServiceTablesCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "taskBoardMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 	)
 }
 
@@ -29998,6 +30171,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.CloudflareServiceTablesCount != nil {
 		s.CloudflareServiceTablesCount = t.CloudflareServiceTablesCount
+	}
+	if t.TaskBoardMore != nil {
+		s.TaskBoardMore = t.TaskBoardMore
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -111868,6 +112044,312 @@ func OpsActivity(cx *core.Scope) string { return textFor(cx, textOpsActivity) }
 
 // OpsActivity is the package's OpsActivity in the language of msgs.
 func (msgs Messages) OpsActivity() string { return msgs.text(textOpsActivity) }
+
+// TaskBoardTitle says "Task board"
+// in the language the app shows under cx.
+func TaskBoardTitle(cx *core.Scope) string { return textFor(cx, textTaskBoardTitle) }
+
+// TaskBoardTitle is the package's TaskBoardTitle in the language of msgs.
+func (msgs Messages) TaskBoardTitle() string { return msgs.text(textTaskBoardTitle) }
+
+// TaskBoardBacklog says "Backlog"
+// in the language the app shows under cx.
+func TaskBoardBacklog(cx *core.Scope) string { return textFor(cx, textTaskBoardBacklog) }
+
+// TaskBoardBacklog is the package's TaskBoardBacklog in the language of msgs.
+func (msgs Messages) TaskBoardBacklog() string { return msgs.text(textTaskBoardBacklog) }
+
+// TaskBoardToDo says "To Do"
+// in the language the app shows under cx.
+func TaskBoardToDo(cx *core.Scope) string { return textFor(cx, textTaskBoardToDo) }
+
+// TaskBoardToDo is the package's TaskBoardToDo in the language of msgs.
+func (msgs Messages) TaskBoardToDo() string { return msgs.text(textTaskBoardToDo) }
+
+// TaskBoardDoing says "Doing"
+// in the language the app shows under cx.
+func TaskBoardDoing(cx *core.Scope) string { return textFor(cx, textTaskBoardDoing) }
+
+// TaskBoardDoing is the package's TaskBoardDoing in the language of msgs.
+func (msgs Messages) TaskBoardDoing() string { return msgs.text(textTaskBoardDoing) }
+
+// TaskBoardInReview says "In Review"
+// in the language the app shows under cx.
+func TaskBoardInReview(cx *core.Scope) string { return textFor(cx, textTaskBoardInReview) }
+
+// TaskBoardInReview is the package's TaskBoardInReview in the language of msgs.
+func (msgs Messages) TaskBoardInReview() string { return msgs.text(textTaskBoardInReview) }
+
+// TaskBoardDone says "Done"
+// in the language the app shows under cx.
+func TaskBoardDone(cx *core.Scope) string { return textFor(cx, textTaskBoardDone) }
+
+// TaskBoardDone is the package's TaskBoardDone in the language of msgs.
+func (msgs Messages) TaskBoardDone() string { return msgs.text(textTaskBoardDone) }
+
+// TaskBoardFailed says "Failed"
+// in the language the app shows under cx.
+func TaskBoardFailed(cx *core.Scope) string { return textFor(cx, textTaskBoardFailed) }
+
+// TaskBoardFailed is the package's TaskBoardFailed in the language of msgs.
+func (msgs Messages) TaskBoardFailed() string { return msgs.text(textTaskBoardFailed) }
+
+// TaskBoardBlocked says "Blocked"
+// in the language the app shows under cx.
+func TaskBoardBlocked(cx *core.Scope) string { return textFor(cx, textTaskBoardBlocked) }
+
+// TaskBoardBlocked is the package's TaskBoardBlocked in the language of msgs.
+func (msgs Messages) TaskBoardBlocked() string { return msgs.text(textTaskBoardBlocked) }
+
+// TaskBoardNeedsInput says "Needs input"
+// in the language the app shows under cx.
+func TaskBoardNeedsInput(cx *core.Scope) string { return textFor(cx, textTaskBoardNeedsInput) }
+
+// TaskBoardNeedsInput is the package's TaskBoardNeedsInput in the language of msgs.
+func (msgs Messages) TaskBoardNeedsInput() string { return msgs.text(textTaskBoardNeedsInput) }
+
+// TaskBoardUntitled says "Untitled task"
+// in the language the app shows under cx.
+func TaskBoardUntitled(cx *core.Scope) string { return textFor(cx, textTaskBoardUntitled) }
+
+// TaskBoardUntitled is the package's TaskBoardUntitled in the language of msgs.
+func (msgs Messages) TaskBoardUntitled() string { return msgs.text(textTaskBoardUntitled) }
+
+// TaskBoardNew says "New task"
+// in the language the app shows under cx.
+func TaskBoardNew(cx *core.Scope) string { return textFor(cx, textTaskBoardNew) }
+
+// TaskBoardNew is the package's TaskBoardNew in the language of msgs.
+func (msgs Messages) TaskBoardNew() string { return msgs.text(textTaskBoardNew) }
+
+// TaskBoardEdit says "Task"
+// in the language the app shows under cx.
+func TaskBoardEdit(cx *core.Scope) string { return textFor(cx, textTaskBoardEdit) }
+
+// TaskBoardEdit is the package's TaskBoardEdit in the language of msgs.
+func (msgs Messages) TaskBoardEdit() string { return msgs.text(textTaskBoardEdit) }
+
+// TaskBoardTaskTitle says "Title"
+// in the language the app shows under cx.
+func TaskBoardTaskTitle(cx *core.Scope) string { return textFor(cx, textTaskBoardTaskTitle) }
+
+// TaskBoardTaskTitle is the package's TaskBoardTaskTitle in the language of msgs.
+func (msgs Messages) TaskBoardTaskTitle() string { return msgs.text(textTaskBoardTaskTitle) }
+
+// TaskBoardBody says "Description"
+// in the language the app shows under cx.
+func TaskBoardBody(cx *core.Scope) string { return textFor(cx, textTaskBoardBody) }
+
+// TaskBoardBody is the package's TaskBoardBody in the language of msgs.
+func (msgs Messages) TaskBoardBody() string { return msgs.text(textTaskBoardBody) }
+
+// TaskBoardHost says "Host"
+// in the language the app shows under cx.
+func TaskBoardHost(cx *core.Scope) string { return textFor(cx, textTaskBoardHost) }
+
+// TaskBoardHost is the package's TaskBoardHost in the language of msgs.
+func (msgs Messages) TaskBoardHost() string { return msgs.text(textTaskBoardHost) }
+
+// TaskBoardProvider says "Provider"
+// in the language the app shows under cx.
+func TaskBoardProvider(cx *core.Scope) string { return textFor(cx, textTaskBoardProvider) }
+
+// TaskBoardProvider is the package's TaskBoardProvider in the language of msgs.
+func (msgs Messages) TaskBoardProvider() string { return msgs.text(textTaskBoardProvider) }
+
+// TaskBoardAnyHost says "Any host"
+// in the language the app shows under cx.
+func TaskBoardAnyHost(cx *core.Scope) string { return textFor(cx, textTaskBoardAnyHost) }
+
+// TaskBoardAnyHost is the package's TaskBoardAnyHost in the language of msgs.
+func (msgs Messages) TaskBoardAnyHost() string { return msgs.text(textTaskBoardAnyHost) }
+
+// TaskBoardAnyProvider says "Any provider"
+// in the language the app shows under cx.
+func TaskBoardAnyProvider(cx *core.Scope) string { return textFor(cx, textTaskBoardAnyProvider) }
+
+// TaskBoardAnyProvider is the package's TaskBoardAnyProvider in the language of msgs.
+func (msgs Messages) TaskBoardAnyProvider() string { return msgs.text(textTaskBoardAnyProvider) }
+
+// TaskBoardIssues says "Issue links"
+// in the language the app shows under cx.
+func TaskBoardIssues(cx *core.Scope) string { return textFor(cx, textTaskBoardIssues) }
+
+// TaskBoardIssues is the package's TaskBoardIssues in the language of msgs.
+func (msgs Messages) TaskBoardIssues() string { return msgs.text(textTaskBoardIssues) }
+
+// TaskBoardPullRequests says "Add pull request links"
+// in the language the app shows under cx.
+func TaskBoardPullRequests(cx *core.Scope) string { return textFor(cx, textTaskBoardPullRequests) }
+
+// TaskBoardPullRequests is the package's TaskBoardPullRequests in the language of msgs.
+func (msgs Messages) TaskBoardPullRequests() string { return msgs.text(textTaskBoardPullRequests) }
+
+// TaskBoardSession says "Link a session by its ID"
+// in the language the app shows under cx.
+func TaskBoardSession(cx *core.Scope) string { return textFor(cx, textTaskBoardSession) }
+
+// TaskBoardSession is the package's TaskBoardSession in the language of msgs.
+func (msgs Messages) TaskBoardSession() string { return msgs.text(textTaskBoardSession) }
+
+// TaskBoardOpenSession says "Open session"
+// in the language the app shows under cx.
+func TaskBoardOpenSession(cx *core.Scope) string { return textFor(cx, textTaskBoardOpenSession) }
+
+// TaskBoardOpenSession is the package's TaskBoardOpenSession in the language of msgs.
+func (msgs Messages) TaskBoardOpenSession() string { return msgs.text(textTaskBoardOpenSession) }
+
+// TaskBoardBlockedBy says "Blocked by"
+// in the language the app shows under cx.
+func TaskBoardBlockedBy(cx *core.Scope) string { return textFor(cx, textTaskBoardBlockedBy) }
+
+// TaskBoardBlockedBy is the package's TaskBoardBlockedBy in the language of msgs.
+func (msgs Messages) TaskBoardBlockedBy() string { return msgs.text(textTaskBoardBlockedBy) }
+
+// TaskBoardMove says "Column"
+// in the language the app shows under cx.
+func TaskBoardMove(cx *core.Scope) string { return textFor(cx, textTaskBoardMove) }
+
+// TaskBoardMove is the package's TaskBoardMove in the language of msgs.
+func (msgs Messages) TaskBoardMove() string { return msgs.text(textTaskBoardMove) }
+
+// TaskBoardEvidence says "Acceptance evidence"
+// in the language the app shows under cx.
+func TaskBoardEvidence(cx *core.Scope) string { return textFor(cx, textTaskBoardEvidence) }
+
+// TaskBoardEvidence is the package's TaskBoardEvidence in the language of msgs.
+func (msgs Messages) TaskBoardEvidence() string { return msgs.text(textTaskBoardEvidence) }
+
+// TaskBoardEvidenceText says "What was checked and what it showed"
+// in the language the app shows under cx.
+func TaskBoardEvidenceText(cx *core.Scope) string { return textFor(cx, textTaskBoardEvidenceText) }
+
+// TaskBoardEvidenceText is the package's TaskBoardEvidenceText in the language of msgs.
+func (msgs Messages) TaskBoardEvidenceText() string { return msgs.text(textTaskBoardEvidenceText) }
+
+// TaskBoardEvidenceUrl says "Link to a screenshot or report"
+// in the language the app shows under cx.
+func TaskBoardEvidenceUrl(cx *core.Scope) string { return textFor(cx, textTaskBoardEvidenceUrl) }
+
+// TaskBoardEvidenceUrl is the package's TaskBoardEvidenceUrl in the language of msgs.
+func (msgs Messages) TaskBoardEvidenceUrl() string { return msgs.text(textTaskBoardEvidenceUrl) }
+
+// TaskBoardNeedsEvidence says "Done needs evidence: say what was checked and what it showed, or add a link."
+// in the language the app shows under cx.
+func TaskBoardNeedsEvidence(cx *core.Scope) string { return textFor(cx, textTaskBoardNeedsEvidence) }
+
+// TaskBoardNeedsEvidence is the package's TaskBoardNeedsEvidence in the language of msgs.
+func (msgs Messages) TaskBoardNeedsEvidence() string { return msgs.text(textTaskBoardNeedsEvidence) }
+
+// TaskBoardNeedsTitle says "A task needs a title."
+// in the language the app shows under cx.
+func TaskBoardNeedsTitle(cx *core.Scope) string { return textFor(cx, textTaskBoardNeedsTitle) }
+
+// TaskBoardNeedsTitle is the package's TaskBoardNeedsTitle in the language of msgs.
+func (msgs Messages) TaskBoardNeedsTitle() string { return msgs.text(textTaskBoardNeedsTitle) }
+
+// TaskBoardAccept says "Accept"
+// in the language the app shows under cx.
+func TaskBoardAccept(cx *core.Scope) string { return textFor(cx, textTaskBoardAccept) }
+
+// TaskBoardAccept is the package's TaskBoardAccept in the language of msgs.
+func (msgs Messages) TaskBoardAccept() string { return msgs.text(textTaskBoardAccept) }
+
+// TaskBoardEmpty says "No tasks here"
+// in the language the app shows under cx.
+func TaskBoardEmpty(cx *core.Scope) string { return textFor(cx, textTaskBoardEmpty) }
+
+// TaskBoardEmpty is the package's TaskBoardEmpty in the language of msgs.
+func (msgs Messages) TaskBoardEmpty() string { return msgs.text(textTaskBoardEmpty) }
+
+// TaskBoardMore says "{count, plural, one {# more} other {# more}}"
+// in the language the app shows under cx.
+func TaskBoardMore(cx *core.Scope, count int) string { return For(cx).TaskBoardMore(count) }
+
+// TaskBoardMore is the package's TaskBoardMore in the language of msgs.
+func (msgs Messages) TaskBoardMore(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TaskBoardMore(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "taskBoardMore", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TaskBoardMore; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "taskBoardMore", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TaskBoardMore; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("ほか ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("还有 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个")
+			}
+			return b.String()
+		}
+	}
+}
+
+// TaskBoardReading says "Reading the task board"
+// in the language the app shows under cx.
+func TaskBoardReading(cx *core.Scope) string { return textFor(cx, textTaskBoardReading) }
+
+// TaskBoardReading is the package's TaskBoardReading in the language of msgs.
+func (msgs Messages) TaskBoardReading() string { return msgs.text(textTaskBoardReading) }
+
+// TaskBoardUnsupported says "Update the daemon of this host to use the task board."
+// in the language the app shows under cx.
+func TaskBoardUnsupported(cx *core.Scope) string { return textFor(cx, textTaskBoardUnsupported) }
+
+// TaskBoardUnsupported is the package's TaskBoardUnsupported in the language of msgs.
+func (msgs Messages) TaskBoardUnsupported() string { return msgs.text(textTaskBoardUnsupported) }
+
+// TaskBoardNotConnected says "Connect to a host to see the task board."
+// in the language the app shows under cx.
+func TaskBoardNotConnected(cx *core.Scope) string { return textFor(cx, textTaskBoardNotConnected) }
+
+// TaskBoardNotConnected is the package's TaskBoardNotConnected in the language of msgs.
+func (msgs Messages) TaskBoardNotConnected() string { return msgs.text(textTaskBoardNotConnected) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

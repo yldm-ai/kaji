@@ -11829,3 +11829,73 @@ pubLocal:
   message: "Record only · no automatic posting"
 opsActivity:
   message: "Active tasks"
+taskBoardTitle:
+  message: "Task board"
+taskBoardBacklog:
+  message: "Backlog"
+taskBoardToDo:
+  message: "To Do"
+taskBoardDoing:
+  message: "Doing"
+taskBoardInReview:
+  message: "In Review"
+taskBoardDone:
+  message: "Done"
+taskBoardFailed:
+  message: "Failed"
+taskBoardBlocked:
+  message: "Blocked"
+taskBoardNeedsInput:
+  message: "Needs input"
+taskBoardUntitled:
+  message: "Untitled task"
+taskBoardNew:
+  message: "New task"
+taskBoardEdit:
+  message: "Task"
+taskBoardTaskTitle:
+  message: "Title"
+taskBoardBody:
+  message: "Description"
+taskBoardHost:
+  message: "Host"
+taskBoardProvider:
+  message: "Provider"
+taskBoardAnyHost:
+  message: "Any host"
+taskBoardAnyProvider:
+  message: "Any provider"
+taskBoardIssues:
+  message: "Issue links"
+taskBoardPullRequests:
+  message: "Add pull request links"
+taskBoardSession:
+  message: "Link a session by its ID"
+taskBoardOpenSession:
+  message: "Open session"
+taskBoardBlockedBy:
+  message: "Blocked by"
+taskBoardMove:
+  message: "Column"
+taskBoardEvidence:
+  message: "Acceptance evidence"
+taskBoardEvidenceText:
+  message: "What was checked and what it showed"
+taskBoardEvidenceUrl:
+  message: "Link to a screenshot or report"
+taskBoardNeedsEvidence:
+  message: "Done needs evidence: say what was checked and what it showed, or add a link."
+taskBoardNeedsTitle:
+  message: "A task needs a title."
+taskBoardAccept:
+  message: "Accept"
+taskBoardEmpty:
+  message: "No tasks here"
+taskBoardMore:
+  message: "{count, plural, one {# more} other {# more}}"
+taskBoardReading:
+  message: "Reading the task board"
+taskBoardUnsupported:
+  message: "Update the daemon of this host to use the task board."
+taskBoardNotConnected:
+  message: "Connect to a host to see the task board."

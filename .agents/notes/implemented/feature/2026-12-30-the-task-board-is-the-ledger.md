@@ -1,0 +1,38 @@
+# Agent Note: The task board is a view of the task ledger
+
+Status: implemented
+
+## Problem
+
+The [task ledger](../architecture/2026-12-26-task-ledger.md) says what became of each task, but not where it stands for the person who gave it out: whether it is only noted, is to be done next, or waits to be accepted. A merged or rolled out change looked finished although nobody had checked it. Tasks that no session works on yet had no place at all.
+
+## Decision
+
+- **The board is part of the record.** `protocol.TaskRecord` has a `Card` with the column, the order, the words of a person, links and evidence, in the same row of `task_records`. `task.board` sorts the records of the whole fleet into Backlog, To Do, Doing, In Review and Done.
+- **A task without a session is a record with the status `planned`.** `task.link`, `kaji run --task` and the key of a dispatch let a session take it over under the same ID.
+- **The session moves its card**: it goes to Doing while it works, waits or failed, and to In Review when it ended. A merge or a rollout also means In Review.
+- **Nothing automatic enters or leaves Done.** Done takes an acceptance, and an acceptance takes evidence: a text or a web address. The daemon refuses the move without it, so no client can go around that. Evidence from before the last rejection does not count, and a rejected task is back in To Do.
+- **Failed, blocked and needs input are not columns.** They are said on the card in words and counted over the board, because such a task still stands somewhere.
+- **What runs is on the board from the start.** On an update the daemon gives a card to every record that has not ended. Those that ended before stay in the ledger only.
+- **Archived conversations leave the board** unless a person wrote on the card, it has a key or a pull request.
+- **An edit is written where the record belongs**, as an acceptance is. The host that gave the task out and the one that runs it can both have a card; the one edited last counts.
+- **The digest has the board** (`digest.board`): the counts, and the tasks that need somebody by title and reason, without what a person wrote on them. The digest is news when the board changed.
+
+## Alternatives considered
+
+- **Use the Kanban boards of a project**: they exist. Their cards start sessions in one project on one host, and have no place for work that came in another way. Their sessions are tasks, so they are on this board too.
+- **A table of its own for the board**: simpler to write. It would have to follow the sessions, hosts and pull requests a second time, and would disagree with the ledger after a lost link.
+- **Move a merged task to Done**: saves a step. It is what made unchecked work look finished.
+- **Columns for blocked and failed**: visible at once, but a task would lose the place it returns to.
+
+## Consequences
+
+- A host whose daemon is older than the board has its tasks on it in the column of their status. They cannot be edited until it is updated.
+- A column sends at most 200 tasks and says how many more there are.
+- A client gets `task.changed` from the daemon it reads the board from. Clients read it again every 30 seconds too, for changes that daemon learns later.
+- Kaji Desktop and the phone app show the board. Kaji Studio does not have a place for it.
+- There is no MCP tool for the board: agents use `kaji tasks`.
+
+## Verification
+
+`task_board_test.go` in `packages/protocol` checks the moves, and the one in `packages/daemon/server` a task through all columns past a restart, records from before the board, a task that a session on another host takes over, and the digest. `TestCLITaskBoard` covers the commands, `TestKajiDesktopTaskBoard` and `TestKajiMobileTaskBoard` both views, each with Done refused without evidence.

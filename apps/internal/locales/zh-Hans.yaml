@@ -11539,3 +11539,73 @@ pubLocal:
   message: "仅记录排期，不会自动发布"
 opsActivity:
   message: "进行中的任务"
+taskBoardTitle:
+  message: "任务看板"
+taskBoardBacklog:
+  message: "待规划"
+taskBoardToDo:
+  message: "待办"
+taskBoardDoing:
+  message: "进行中"
+taskBoardInReview:
+  message: "待验收"
+taskBoardDone:
+  message: "已完成"
+taskBoardFailed:
+  message: "失败"
+taskBoardBlocked:
+  message: "受阻"
+taskBoardNeedsInput:
+  message: "等待输入"
+taskBoardUntitled:
+  message: "未命名任务"
+taskBoardNew:
+  message: "新建任务"
+taskBoardEdit:
+  message: "任务"
+taskBoardTaskTitle:
+  message: "标题"
+taskBoardBody:
+  message: "描述"
+taskBoardHost:
+  message: "主机"
+taskBoardProvider:
+  message: "提供商"
+taskBoardAnyHost:
+  message: "任意主机"
+taskBoardAnyProvider:
+  message: "任意提供商"
+taskBoardIssues:
+  message: "Issue 链接"
+taskBoardPullRequests:
+  message: "添加 Pull Request 链接"
+taskBoardSession:
+  message: "按 ID 关联会话"
+taskBoardOpenSession:
+  message: "打开会话"
+taskBoardBlockedBy:
+  message: "受阻原因"
+taskBoardMove:
+  message: "列"
+taskBoardEvidence:
+  message: "验收证据"
+taskBoardEvidenceText:
+  message: "检查了什么、结果如何"
+taskBoardEvidenceUrl:
+  message: "截图或报告的链接"
+taskBoardNeedsEvidence:
+  message: "完成需要证据：写明检查了什么、结果如何，或添加链接。"
+taskBoardNeedsTitle:
+  message: "任务需要标题。"
+taskBoardAccept:
+  message: "验收通过"
+taskBoardEmpty:
+  message: "这里没有任务"
+taskBoardMore:
+  message: "{count, plural, other {还有 # 个}}"
+taskBoardReading:
+  message: "正在读取任务看板"
+taskBoardUnsupported:
+  message: "请更新此主机的守护进程以使用任务看板。"
+taskBoardNotConnected:
+  message: "连接主机后即可查看任务看板。"

@@ -11624,3 +11624,73 @@ pubLocal:
   message: "記録のみ · 自動投稿なし"
 opsActivity:
   message: "実行中のタスク"
+taskBoardTitle:
+  message: "タスクボード"
+taskBoardBacklog:
+  message: "バックログ"
+taskBoardToDo:
+  message: "未着手"
+taskBoardDoing:
+  message: "進行中"
+taskBoardInReview:
+  message: "レビュー中"
+taskBoardDone:
+  message: "完了"
+taskBoardFailed:
+  message: "失敗"
+taskBoardBlocked:
+  message: "ブロック中"
+taskBoardNeedsInput:
+  message: "入力待ち"
+taskBoardUntitled:
+  message: "無題のタスク"
+taskBoardNew:
+  message: "新しいタスク"
+taskBoardEdit:
+  message: "タスク"
+taskBoardTaskTitle:
+  message: "タイトル"
+taskBoardBody:
+  message: "説明"
+taskBoardHost:
+  message: "ホスト"
+taskBoardProvider:
+  message: "プロバイダー"
+taskBoardAnyHost:
+  message: "どのホストでも"
+taskBoardAnyProvider:
+  message: "どのプロバイダーでも"
+taskBoardIssues:
+  message: "Issue のリンク"
+taskBoardPullRequests:
+  message: "Pull Request のリンクを追加"
+taskBoardSession:
+  message: "ID でセッションをリンク"
+taskBoardOpenSession:
+  message: "セッションを開く"
+taskBoardBlockedBy:
+  message: "ブロックの理由"
+taskBoardMove:
+  message: "列"
+taskBoardEvidence:
+  message: "受け入れの証拠"
+taskBoardEvidenceText:
+  message: "確認した内容と結果"
+taskBoardEvidenceUrl:
+  message: "スクリーンショットかレポートのリンク"
+taskBoardNeedsEvidence:
+  message: "完了には証拠が必要です。確認した内容と結果を書くか、リンクを追加してください。"
+taskBoardNeedsTitle:
+  message: "タスクにはタイトルが必要です。"
+taskBoardAccept:
+  message: "受け入れる"
+taskBoardEmpty:
+  message: "タスクはありません"
+taskBoardMore:
+  message: "{count, plural, other {ほか # 件}}"
+taskBoardReading:
+  message: "タスクボードを読み込み中"
+taskBoardUnsupported:
+  message: "タスクボードを使うには、このホストのデーモンを更新してください。"
+taskBoardNotConnected:
+  message: "ホストに接続するとタスクボードが表示されます。"

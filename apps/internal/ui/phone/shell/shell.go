@@ -235,6 +235,8 @@ func page(cx *core.Scope, client Client, app *state.AppState, company *orderui.P
 		return pages.PhoneHostPage(cx, app, r.ID)
 	case navigation.PhoneNotifications:
 		return pages.PhoneNotificationsPage(cx, app)
+	case navigation.PhoneTasks:
+		return pages.PhoneTasks(cx, app)
 	case navigation.PhoneSessions:
 		return pages.PhoneSessions(cx, app, r.ID)
 	case navigation.PhoneSettingsDetail:

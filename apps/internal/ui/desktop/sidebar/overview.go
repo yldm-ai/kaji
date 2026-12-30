@@ -412,6 +412,7 @@ func (v View) overview(cx *core.Scope) core.Node {
 						return badge("nav-pulls-count", mergeable, func() core.Color { return theme.StatusSuccess(cx.Dark()) })
 					}})
 				}},
+				place("nav-tasks", lucide.SquareKanban, locales.TaskBoardTitle, state.NavTasks),
 			}},
 			core.Scroll{TestID: "overview-scroll", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 				core.View{Style: core.Style{Padding: core.Edges{Left: 8, Right: 8, Bottom: 12}, Gap: 1},

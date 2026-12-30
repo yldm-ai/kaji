@@ -56,8 +56,8 @@ func TestNoCommandHidesAGlobalFlag(t *testing.T) {
 	walk = func(c *cobra.Command) {
 		for _, sub := range c.Commands() {
 			sub.LocalNonPersistentFlags().VisitAll(func(f *pflag.Flag) {
-				if sub.CommandPath() == "kaji tasks list" && f.Name == "host" {
-					// It filters by the name of a host and hands an address on to the global flag, which TestCLITasks checks.
+				if p := sub.CommandPath(); (p == "kaji tasks list" || p == "kaji tasks board") && f.Name == "host" {
+					// They filter by the name of a host and hand an address on to the global flag, which TestCLITasks checks.
 					return
 				}
 				if g := root.PersistentFlags().Lookup(f.Name); g != nil && g != f {

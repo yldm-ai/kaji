@@ -218,6 +218,22 @@ kaji-cli tasks archive <task-id>...                     # put away tasks without
 
 When a cloud node is destroyed or a host is removed, its tasks that had not ended are archived within 5 minutes, and `failure` says why. The same happens when a cloud node that should be up has not answered for an hour. If the host comes back, its tasks are again as they are there. A task that waits for an answer on any other offline host is not counted as `needs-input`: `outOfReach` counts it, and `tasks list --host <host>` lists it.
 
+### Task board
+
+The task board shows the ledger in five columns: Backlog, To Do, Doing, In Review and Done. Kaji Desktop has it in the sidebar, the phone app under Activity, and the command line as `kaji-cli tasks board`. Every task that a session is given enters it by itself. It is in Doing while the session works, waits for an answer or has failed, and goes to In Review when the session ends or its pull request is merged. What failed, is blocked or needs input says so on its card.
+
+```bash
+kaji-cli tasks create "Fix the login redirect" --body "..." --issue https://github.com/acme/app/issues/7
+kaji-cli tasks board --column doing,review --json       # read it
+kaji-cli tasks move <task-id> todo
+kaji-cli run --task <task-id> "Fix the login redirect"  # a new session works on it
+kaji-cli tasks link <task-id> --session <session-id>    # or one that exists
+kaji-cli tasks edit <task-id> --blocked "waiting for the API key"
+kaji-cli tasks move <task-id> done --evidence "Logged in on staging, the redirect works" --evidence-url https://example.com/shot.png
+```
+
+A task is done only when somebody accepts it with evidence. A merge or a rollout is not enough, and the daemon refuses the move without it. `tasks reject` sends a task back to To Do, and it then needs new evidence. `digest.board` has the number of tasks in each column and those that need somebody.
+
 ### Pull requests
 
 The control center, and a daemon whose event webhook takes these events, watch the GitHub repositories of all sessions that are not archived, on every host. Nothing has to be set up on GitHub. The daemon looks at the list of pull requests every 5 seconds, so a pull request that is opened, merged, closed, made ready or sent for review is pushed within seconds. A conflict follows within about half a minute after the merge or the push that caused it, because GitHub works it out only when asked. The checks are read every 30 seconds. With a [GitHub webhook](#github-webhook) nothing is read at an interval, and GitHub tells of each change at once:

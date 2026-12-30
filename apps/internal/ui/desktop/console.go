@@ -73,6 +73,9 @@ func pages(cx *core.Scope, app *state.AppState, testID string, sheet, details, m
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavPulls }, Then: func(cx *core.Scope) core.Node {
 				return deskscreens.PullRequestsScreen(cx, app)
 			}},
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavTasks }, Then: func(cx *core.Scope) core.Node {
+				return deskscreens.TaskBoardScreen(cx, app)
+			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavAutomations }, Then: func(cx *core.Scope) core.Node {
 				return screens.AutomationsScreen(cx, app)
 			}},

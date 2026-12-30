@@ -33,7 +33,7 @@ func tools(cx *core.Scope, app *state.AppState) [][]tool {
 	}
 	places := []tool{{string(state.NavProjects), lucide.BookOpen, locales.NavProjects}}
 	if app.Workbench() {
-		places = append(places, tool{string(state.NavPulls), lucide.GitPullRequest, locales.PullsTitle})
+		places = append(places, tool{string(state.NavPulls), lucide.GitPullRequest, locales.PullsTitle}, tool{string(state.NavTasks), lucide.SquareKanban, locales.TaskBoardTitle})
 	}
 	if app.OffersStudio() {
 		places = append(places, tool{string(state.NavStudio), lucide.Gamepad2, locales.NavStudio})
@@ -54,6 +54,7 @@ func tools(cx *core.Scope, app *state.AppState) [][]tool {
 var hideableToolIDs = [...]string{
 	string(state.NavProjects),
 	string(state.NavPulls),
+	string(state.NavTasks),
 	string(state.NavStudio),
 	string(state.NavFleet),
 	string(state.NavBotHub),
