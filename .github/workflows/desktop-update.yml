@@ -1,11 +1,8 @@
 name: Update desktop app
-# Builds the desktop app for a release of the daemon that is out, and puts it into that release and into the latest one, where installed apps find it within an hour. `kaji rollout watch` publishes the daemon from the maintainer's Mac. The app is built here, so that nothing heavy runs beside a rollout or a simulator there.
+# Builds the desktop app for a release of the daemon that is out, and puts it into that release and into the latest one, where installed apps find it within an hour. It starts by hand only: the app is built on the maintainer's Mac with `make release-desktop`, and this is for when that Mac is not there.
 #
 # For a release that exists: `gh workflow run desktop-update.yml --ref <tag>`. See .agents/notes/implemented/feature/2026-12-30-the-desktop-app-follows-the-daemon.md.
 on:
-  # A rollout publishes a prerelease first and makes it a full release at its end.
-  release:
-    types: [released]
   workflow_dispatch:
 
 permissions:

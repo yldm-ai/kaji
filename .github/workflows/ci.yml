@@ -36,6 +36,7 @@ jobs:
       - run: .github/scripts/attach-desktop_test.sh
       - run: .github/scripts/clients-passed_test.sh
       - run: .github/scripts/finish-desktop_test.sh
+      - run: .github/scripts/release-desktop_test.sh
       - run: .github/scripts/dev-version_test.sh
       - run: shellcheck packages/daemon/fleet/cloud/images/*.sh
       - run: packages/daemon/fleet/cloud/images/build_test.sh

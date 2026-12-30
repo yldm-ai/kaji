@@ -102,14 +102,16 @@ It is all of them or none, because the signed list of a release names the packag
 
 ### The desktop app follows the daemon
 
-When a canary is promoted to the release, as every rollout with `--target release` does once it passed, `desktop-update.yml` builds the desktop app of the same commit and number on GitHub. It tests, signs and notarizes it, puts it into that release and the latest one, and later releases carry it on. One run goes at a time and only the newest one waits, so several merges become one app. Installed apps look every hour, and on a Mac they restart into the new version by themselves while nobody is there.
+`kaji rollout` publishes the daemon and the commands, and the release carries the desktop app of an earlier one. `make release-desktop` builds the app of the same commit and number on a Mac, without GitHub's runners. It tests, signs and notarizes the app, puts it into that release and the latest one, and later releases carry it on. Installed apps look every hour, and on a Mac they restart into the new version by themselves while nobody is there.
 
 ```sh
-gh run list --workflow desktop-update.yml                     # what was built
-gh workflow run desktop-update.yml --ref v0.2.4.110           # build the app for a release again
+make release-desktop TAG=v0.2.4.112                  # the tests run beside the build
+make release-desktop TAG=v0.2.4.112 TEST_ON=rbuild   # the tests run on another computer
 ```
 
-A run that fails publishes nothing, and the next release tries again. To take back a bad app, revert the change on `main`: apps only move to higher versions, except that a Mac on which a version does not start goes back by itself.
+The Mac needs the Developer ID certificate and the key for updates in its keychain, and the App Store Connect key for the notary in the environment. `.github/scripts/release-desktop.sh` names the variables. When no such Mac is there, `gh workflow run desktop-update.yml --ref v0.2.4.112` does the same on GitHub. It starts by hand only.
+
+A run that fails publishes nothing. To take back a bad app, revert the change on `main`: apps only move to higher versions, except that a Mac on which a version does not start goes back by itself.
 
 **A client is released only from a commit whose client tests passed.** The daemon and the commands do not wait for them.
 

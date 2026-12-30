@@ -52,16 +52,6 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: |
-          go build -o "$RUNNER_TEMP/kaji-cli" ./apps/cli
           git config --global user.name 'Kaji CI'
           git config --global user.email 'ci@example.invalid'
-          # The CLI and the tools below apps are modules of their own, which other jobs test.
-          go list -f '{{if eq .Module.Path "github.com/yldm-ai/kaji/apps"}}{{.ImportPath}}{{end}}' ./apps/... > "$RUNNER_TEMP/packages"
-          case "$PART" in
-            ade | studio) packages=$(grep -E "/apps/$PART(/|\$)" "$RUNNER_TEMP/packages") ;;
-            shared) packages=$(grep -E '/apps/internal/' "$RUNNER_TEMP/packages") ;;
-            others) packages=$(grep -vE '/apps/(ade|studio|internal)(/|$)' "$RUNNER_TEMP/packages") ;;
-          esac
-          # The UI tests wait in real time for a real daemon, which a busy runner can exceed: a failed test runs again by itself, and one that fails three times fails the job. nsgotest cannot give all waits more time: https://github.com/nsgo-dev/nsgo/issues/5464
-          # A failed test is shown at once, because a job that reaches its limit never gets to the summary.
-          KAJI_CLI_PATH="$RUNNER_TEMP/kaji-cli" go run gotest.tools/gotestsum@v1.13.0 --format pkgname-and-test-fails --rerun-fails=2 --rerun-fails-max-failures=5 --packages="$packages" -- -timeout 40m
+          .github/scripts/test-clients.sh "$PART"
