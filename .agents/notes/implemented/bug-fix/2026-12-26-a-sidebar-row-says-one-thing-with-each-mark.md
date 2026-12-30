@@ -12,6 +12,8 @@ Snooze and Done replaced the state on the row of the open workspace, so the stat
 - **Looks**: a fill means open, a border means the keyboard is here, and a check in place of the state icon means picked. They can be combined.
 - **Quiet text** on the open row keeps a contrast of at least 4.5 to 1 in every theme.
 - **Titles** of sections and projects are written as they were named.
+- Desktop keeps grouping and folding in the list menu so the team and its sessions start one row higher. A project reserves space for its actions even while they are hidden. Moving the pointer or tabbing into the header leaves the name in place.
+- A task and its checkout qualifier share a line. When no task has a useful name, Desktop shortens a generated branch to its workspace number. Search still shows the full match.
 
 ## Alternatives considered
 
@@ -24,3 +26,5 @@ Snooze and Done replaced the state on the row of the open workspace, so the stat
 ## Verification
 
 `TestQuietTextIsReadableOnTheOpenRow` checks the contrast, and the scenario `TestKajiSidebarRowReadsRight` the row in each state.
+
+`TestKajiDesktopWorkbench` checks the menu. `TestDesktopCheckoutIdentity` checks that duplicate names still have distinct labels.
