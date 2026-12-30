@@ -273,9 +273,12 @@ func (n *NodesState) List() []Node {
 				node.Version = info.Version
 			}
 		} else {
-			if rh, ok := remote[h.ID]; ok {
-				f.reachable = rh.Status != RemoteOffline
-				node.ServerID = rh.ServerID
+			rh, ok := remote[h.ID]
+			f.reachable = ok && rh.Status != RemoteOffline
+			node.ServerID = cmp.Or(rh.ServerID, h.ServerID)
+			// Out of the app's own reach, but not of the daemon's: it shows as the computer that the daemon links to.
+			if !f.reachable && !h.IsLocal && LinkedTo(remote, node.ServerID) {
+				continue
 			}
 		}
 		if h.IsLocal {
@@ -306,8 +309,11 @@ func (n *NodesState) List() []Node {
 	markBehind(out, localdaemon.BundledVersion())
 	for i := range hosts {
 		// The app shows the update of its own daemon itself.
-		if hosts[i].IsLocal {
-			out[i].Behind = ""
+		if !hosts[i].IsLocal {
+			continue
+		}
+		if at := slices.IndexFunc(out, func(n Node) bool { return n.ID == hosts[i].ID }); at >= 0 {
+			out[at].Behind = ""
 		}
 	}
 	return out

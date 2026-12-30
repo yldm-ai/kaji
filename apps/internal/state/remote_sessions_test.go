@@ -209,7 +209,9 @@ func TestRemoteHostStatus(t *testing.T) {
 		{nil, time.Second, RemoteOnline},
 		{nil, remoteSessionsStaleAfter + time.Second, RemoteStale},
 		{refused, time.Second, RemoteStale},
-		{refused, remoteSessionsStaleAfter + time.Second, RemoteOffline},
+		// The daemon that lists the host says that it is online. That it cannot pass the app on does not change that.
+		{refused, remoteSessionsStaleAfter + time.Second, RemoteStale},
+		{refused, time.Hour, RemoteStale},
 		// A computer under load is late, however long that lasts.
 		{context.DeadlineExceeded, time.Second, RemoteStale},
 		{context.DeadlineExceeded, time.Hour, RemoteStale},

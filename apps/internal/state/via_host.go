@@ -36,7 +36,7 @@ type linkedHost struct {
 	through string
 }
 
-// linkedHosts are the computers the active one is linked to, then those that only the computer it is reached through is linked to (tracked). A cloud node knows no other computer, and the app still reaches them all through the one it entered by.
+// linkedHosts are the computers the active one is linked to, then those that only the computer it is reached through is linked to (tracked). A cloud node knows no other computer, and the app still reaches them all through the one it entered by. The same goes for a computer that the active one calls away and the entry online: some computers cannot sign in to the others, or lost the control computer.
 func (s *AppState) linkedHosts() []linkedHost {
 	own, more := s.HubHosts.Get(), s.entryLinks.Get()
 	if len(own) == 0 && len(more) == 0 {
@@ -44,7 +44,16 @@ func (s *AppState) linkedHosts() []linkedHost {
 	}
 	out := make([]linkedHost, 0, len(own)+len(more))
 	seen := make(map[string]bool, 2*len(own)+1)
+	online := make(map[string]bool, len(more))
+	for _, h := range more {
+		if h.ServerID != "" && !h.Disabled && h.Status == "online" {
+			online[h.ServerID] = true
+		}
+	}
 	for _, h := range own {
+		if !h.Disabled && h.Status != "online" && online[h.ServerID] {
+			continue
+		}
 		out = append(out, linkedHost{ConnectedHost: h})
 		seen[h.ID], seen[h.ServerID] = true, true
 	}
