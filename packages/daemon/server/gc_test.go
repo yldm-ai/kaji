@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/system/gc"
+	"github.com/yldm-ai/kaji/packages/daemon/system/resources"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -34,7 +36,12 @@ func newGCBench(t *testing.T) *gcBench {
 	b := &gcBench{tmp: t.TempDir(), cache: t.TempDir(), free: 100 << 30}
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", GCBuildCaches: []string{b.cache}, GCDiskFree: func(string) uint64 { return b.free }})
+	// The caches keep what is over their limit while the computer is short of CPU or memory, which other work on the test host must not decide.
+	calm := resources.DefaultThresholds()
+	calm.LoadEnter, calm.LoadSevere = math.Inf(1), math.Inf(1)
+	calm.CPUEnter, calm.CPUSevere = math.Inf(1), math.Inf(1)
+	calm.MemoryEnter, calm.MemorySevere = 0, 0
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", ResourceThresholds: &calm, GCBuildCaches: []string{b.cache}, GCDiskFree: func(string) uint64 { return b.free }})
 	if err != nil {
 		t.Fatal(err)
 	}
