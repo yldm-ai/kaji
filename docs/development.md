@@ -84,22 +84,6 @@ A change that raises `MinProtocolVersion` shuts out the apps, tools and daemons 
 
 **Every change that the phone shows is tried in the iOS simulator before a build goes to TestFlight.** Merged is not accepted, and TestFlight is not where a change is tried first.
 
-**In a pull request.** The check "Phone in the simulator" fails when a pull request changes the phone app and its description has no section like this one:
-
-```markdown
-## iOS simulator
-
-Device: iPhone 18 Pro, iOS 27.0
-Result: PASS
-
-1. Opened Team and scrolled to the bots
-2. Pressed a bot: its conversation opened
-
-![Team](https://...)
-```
-
-A change of shared code that the phone does not show says `Phone UI: unchanged, because ...` instead. That is not enough for files in `apps/companion` or `apps/internal/ui/phone`. `.github/scripts/phone-ui-files.sh` says which files count.
-
 **Trying it.** `kaji demo` is a host with sample work and touches none of your own. The app reaches it from the simulator with the link that it prints:
 
 ```sh
@@ -110,7 +94,7 @@ go tool nsgo mcp -target ios_simulator -automation apps/companion     # the app,
 
 **Before a build for TestFlight.** `make build-phone-store` runs `.github/scripts/phone-accepted.sh`, which refuses a commit unless `apps/companion/acceptance/acceptance.json` accepts it:
 
-1. `make phone-pending` lists the changes since the newest build in TestFlight, and `ui`, a hash over the files of the app.
+1. `make phone-pending` lists the changes since the newest build in TestFlight, and `ui`, a hash over the files of the app. `.github/scripts/phone-ui-files.sh` says which files count.
 2. Run that commit in the simulator, go through every change, and save a picture of each result in `apps/companion/acceptance`. Repair what fails and start again.
 3. Write `acceptance.json`, take the pictures of the acceptance before out, and merge it:
 
