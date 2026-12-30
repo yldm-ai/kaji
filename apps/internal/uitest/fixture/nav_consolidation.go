@@ -12,6 +12,8 @@ import (
 func OpenAutomationsTab(app *nsgotest.App, tab string) {
 	app.Press("id:nav-automations")
 	app.WaitFor("id:automations-surface", 3*time.Second)
+	// The tab of the results comes with the first of them.
+	app.WaitFor("id:automations-tab-"+tab, 5*time.Second)
 	app.Press("id:automations-tab-" + tab)
 	app.WaitFor("id:screen-"+tab, 3*time.Second)
 }
