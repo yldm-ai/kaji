@@ -66,6 +66,13 @@ func TestArenaLaneShowsItsProvider(t *testing.T) {
 	if !app.Exists("id:arena-slot-slot-1 >> text:claude · opus") {
 		t.Error("the lane does not name the agent it was switched to")
 	}
+	if !app.Exists("id:arena-slot-slot-2 >> text:codex · gpt-6") {
+		t.Fatal("switching the first lane also changed the second")
+	}
+	if app.Exists("id:arena-setup-agent") {
+		t.Fatal("a configured lane still needs setup")
+	}
+
 }
 
 // TestArenaLanesKeepNamesOfTheirOwn removes the first of two lanes, adds one and switches its agent.
