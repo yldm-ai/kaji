@@ -1,0 +1,41 @@
+# Weekly pull requests for minor and patch updates. A major update is a decision of its own and is made by hand. Security updates are not held back by the ignore rules below, which only name version updates.
+#
+# apps/go.mod is missing: it needs private modules of other organizations, which Dependabot cannot read. .github/workflows/vulnerabilities.yml does check it.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories:
+      - /apps/cli
+      - /apps/tools/kaji-stage
+      - /packages/*
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      go:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Kaji's own framework, which moves by commit and in all modules at once, apps included.
+      - dependency-name: "github.com/nsgo-dev/*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+
+  - package-ecosystem: npm
+    directories:
+      - /apps/pages
+      - /apps/site
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    # In one pull request, since vite-plus and the vite alias to its core have to stay the same release.
+    groups:
+      npm:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
