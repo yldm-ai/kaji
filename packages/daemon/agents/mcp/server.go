@@ -655,6 +655,7 @@ func (s *Server) buildCatalog(callerID string, principal *protocol.AccessPrincip
 	registerRemoteHostTools(c, s.remote)
 	registerMoveTools(c, s)
 	s.registerRuleTools(c)
+	s.registerKnowledgeTools(c)
 	s.registerSkillTools(c)
 	s.registerWorkspaceTools(c)
 	s.registerLabelTools(c)

@@ -56,8 +56,26 @@ func (s *Store) ListRules() ([]protocol.StoredRule, error) {
 	return list, err
 }
 
+// RuleConflictError is returned when an optimistic lock check fails on SaveRuleChecked.
+type RuleConflictError struct {
+	ID              string
+	ExpectedVersion int
+	CurrentVersion  int
+	Current         *protocol.StoredRule
+}
+
+func (e *RuleConflictError) Error() string {
+	return fmt.Sprintf("rule conflict on %q: expected version %d, current version is %d", e.ID, e.ExpectedVersion, e.CurrentVersion)
+}
+
 // SaveRule adds r or replaces an older version of it, and returns the rule as it is stored then, which is another one when the stored version is not older than r.
 func (s *Store) SaveRule(r protocol.StoredRule) (protocol.StoredRule, error) {
+	return s.SaveRuleChecked(r, nil)
+}
+
+// SaveRuleChecked behaves like SaveRule, except when expectedVersion is non-nil it enforces strict optimistic locking:
+// *expectedVersion == 0 requires creating a new rule; *expectedVersion > 0 requires matching the stored version.
+func (s *Store) SaveRuleChecked(r protocol.StoredRule, expectedVersion *int) (protocol.StoredRule, error) {
 	r.Body, r.Reason = strings.TrimSpace(r.Body), strings.TrimSpace(r.Reason)
 	if r.ID == "" {
 		return r, errors.New("a rule needs an ID")
@@ -72,7 +90,25 @@ func (s *Store) SaveRule(r protocol.StoredRule) (protocol.StoredRule, error) {
 		return r, err
 	}
 	i := slices.IndexFunc(list, func(o protocol.StoredRule) bool { return o.ID == r.ID })
-	if i >= 0 && list[i].Version >= r.Version {
+	if expectedVersion != nil {
+		want := *expectedVersion
+		if want < 0 {
+			return r, errors.New("expectedVersion must be >= 0")
+		}
+		curVer := 0
+		var curPtr *protocol.StoredRule
+		if i >= 0 {
+			curVer = list[i].Version
+			cp := list[i]
+			curPtr = &cp
+		}
+		if curVer != want {
+			return r, &RuleConflictError{ID: r.ID, ExpectedVersion: want, CurrentVersion: curVer, Current: curPtr}
+		}
+		if want > 0 && r.Version <= curVer {
+			r.Version = curVer + 1
+		}
+	} else if i >= 0 && list[i].Version >= r.Version {
 		return list[i], nil
 	}
 	if r.Deleted {

@@ -223,6 +223,8 @@ type ServerFeatures struct {
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// StoredRules advertises the rule.* requests: the daemon keeps the rules and gives them to every session it starts.
 	StoredRules bool `json:"storedRules,omitempty"`
+	// Knowledge advertises the knowledge.* requests and lightweight knowledge index injection with optimistic locking.
+	Knowledge bool `json:"knowledge,omitempty"`
 	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).
 	SaveFileData bool `json:"saveFileData,omitempty"`
 	// Deploy advertises the deploy.* requests.

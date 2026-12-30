@@ -1703,6 +1703,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			SpeechKey:                true,
 			SessionBrief:             true,
 			StoredRules:              true,
+			Knowledge:                true,
 			SaveFileData:             true,
 			Deploy:                   true,
 			AddFiles:                 true,

@@ -629,6 +629,13 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 		}
 		req.Config.SystemPrompt = strings.TrimSpace(req.Config.SystemPrompt + "\n\n" + ruleBlock(rule))
 	}
+	if !req.Config.NoRules && withStoredRules {
+		if idxBlock, err := m.knowledgeIndexFor(req); err != nil {
+			return protocol.SessionSnapshot{}, err
+		} else if idxBlock != "" {
+			req.Config.SystemPrompt = strings.TrimSpace(req.Config.SystemPrompt + "\n\n" + idxBlock)
+		}
+	}
 	providerID := req.Config.Provider
 	if providerID == "" {
 		return protocol.SessionSnapshot{}, ErrNoProvider

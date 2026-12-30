@@ -20,6 +20,18 @@ func (c *Client) SaveRule(ctx context.Context, r protocol.StoredRule) (protocol.
 	return out.Rule, err
 }
 
+// SaveRuleWithExpectedVersion saves a rule only if the daemon's stored version equals expectedVersion.
+func (c *Client) SaveRuleWithExpectedVersion(ctx context.Context, r protocol.StoredRule, expectedVersion int) (protocol.StoredRule, error) {
+	var out protocol.RuleSaveResponse
+	err := c.Call(ctx, protocol.MsgRuleSaveReq, protocol.RuleSaveRequest{Rule: r, ExpectedVersion: &expectedVersion}, &out)
+	return out.Rule, err
+}
+
 func (c *Client) DeleteRule(ctx context.Context, id string) error {
 	return c.Call(ctx, protocol.MsgRuleDeleteReq, protocol.RuleDeleteRequest{ID: id}, nil)
+}
+
+// DeleteRuleWithExpectedVersion deletes a rule only if the daemon's stored version equals expectedVersion.
+func (c *Client) DeleteRuleWithExpectedVersion(ctx context.Context, id string, expectedVersion int) error {
+	return c.Call(ctx, protocol.MsgRuleDeleteReq, protocol.RuleDeleteRequest{ID: id, ExpectedVersion: &expectedVersion}, nil)
 }

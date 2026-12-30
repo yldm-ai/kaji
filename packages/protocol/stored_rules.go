@@ -99,8 +99,10 @@ type RuleListResponse struct {
 }
 
 // RuleSaveRequest adds a rule, or replaces it with a newer version. Without an ID the daemon makes a new rule.
+// When ExpectedVersion is set, the daemon enforces strict optimistic locking and rejects mismatches instead of silently merging.
 type RuleSaveRequest struct {
-	Rule StoredRule `json:"rule"`
+	Rule            StoredRule `json:"rule"`
+	ExpectedVersion *int       `json:"expectedVersion,omitempty"`
 }
 
 // RuleSaveResponse is the rule as the daemon has it now. It is another version than the one sent when the daemon had that version or a newer one already.
@@ -108,7 +110,8 @@ type RuleSaveResponse struct {
 	Rule StoredRule `json:"rule"`
 }
 
-// RuleDeleteRequest deletes a rule for good.
+// RuleDeleteRequest deletes a rule for good. When ExpectedVersion is set, deletion fails if the stored version differs.
 type RuleDeleteRequest struct {
-	ID string `json:"id"`
+	ID              string `json:"id"`
+	ExpectedVersion *int   `json:"expectedVersion,omitempty"`
 }

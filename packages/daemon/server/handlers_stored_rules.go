@@ -22,14 +22,14 @@ func (d *Daemon) handleStoredRulesRPC(client *wsClient, sm protocol.SessionMessa
 		var req protocol.RuleSaveRequest
 		err := json.Unmarshal(sm.Data, &req)
 		if err == nil {
-			req.Rule, err = d.saveRule(client, req.Rule)
+			req.Rule, err = d.saveRuleChecked(client, req.Rule, req.ExpectedVersion)
 		}
 		d.sendSessionReply(client, protocol.MsgRuleSaveResp, sm.RequestID, protocol.RuleSaveResponse{Rule: req.Rule}, err)
 	case protocol.MsgRuleDeleteReq:
 		var req protocol.RuleDeleteRequest
 		err := json.Unmarshal(sm.Data, &req)
 		if err == nil {
-			err = d.deleteRule(client, req.ID)
+			err = d.deleteRuleChecked(client, req.ID, req.ExpectedVersion)
 		}
 		d.sendSessionReply(client, protocol.MsgRuleDeleteResp, sm.RequestID, rawJSONDeletedTrue, err)
 	default:
@@ -39,6 +39,10 @@ func (d *Daemon) handleStoredRulesRPC(client *wsClient, sm protocol.SessionMessa
 }
 
 func (d *Daemon) saveRule(client *wsClient, r protocol.StoredRule) (protocol.StoredRule, error) {
+	return d.saveRuleChecked(client, r, nil)
+}
+
+func (d *Daemon) saveRuleChecked(client *wsClient, r protocol.StoredRule, expectedVersion *int) (protocol.StoredRule, error) {
 	if r.ID == "" {
 		r.ID, r.Version = "rule-"+uuid.NewString()[:8], 1
 	}
@@ -64,7 +68,7 @@ func (d *Daemon) saveRule(client *wsClient, r protocol.StoredRule) (protocol.Sto
 	if r.AuthorID != protocol.OwnerPrincipalID {
 		r.Author = cmp.Or(client.principalName, client.principalID)
 	}
-	saved, err := d.store.SaveRule(r)
+	saved, err := d.store.SaveRuleChecked(r, expectedVersion)
 	if err == nil && old != saved {
 		d.broadcastSessionEvent(protocol.MsgRulesChangedEvent, struct{}{})
 	}
@@ -72,6 +76,10 @@ func (d *Daemon) saveRule(client *wsClient, r protocol.StoredRule) (protocol.Sto
 }
 
 func (d *Daemon) deleteRule(client *wsClient, id string) error {
+	return d.deleteRuleChecked(client, id, nil)
+}
+
+func (d *Daemon) deleteRuleChecked(client *wsClient, id string, expectedVersion *int) error {
 	r, err := d.storedRule(id)
 	if err != nil {
 		return err
@@ -79,8 +87,11 @@ func (d *Daemon) deleteRule(client *wsClient, id string) error {
 	if r.ID == "" || r.Deleted {
 		return fmt.Errorf("rule %q not found", id)
 	}
+	if expectedVersion != nil && r.Version != *expectedVersion {
+		return fmt.Errorf("rule conflict on %q: expected version %d, current version is %d", id, *expectedVersion, r.Version)
+	}
 	r.Version, r.Deleted = r.Version+1, true
-	_, err = d.saveRule(client, r)
+	_, err = d.saveRuleChecked(client, r, expectedVersion)
 	return err
 }
 

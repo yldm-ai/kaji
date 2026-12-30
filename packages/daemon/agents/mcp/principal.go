@@ -87,6 +87,11 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	// A proposed rule or skill waits for the user too.
 	"propose_project_rule": protocol.PermWorkspaceWrite,
 	"propose_skill":        protocol.PermWorkspaceWrite,
+	// Knowledge entries (experiences, rules, skills) with optimistic locking.
+	"knowledge_list":   protocol.PermWorkspaceRead,
+	"knowledge_get":    protocol.PermWorkspaceRead,
+	"knowledge_set":    protocol.PermWorkspaceWrite,
+	"knowledge_delete": protocol.PermWorkspaceWrite,
 	"list_providers":       protocol.PermWorkspaceRead,
 	"list_models":          protocol.PermWorkspaceRead,
 	"inspect_provider":     protocol.PermWorkspaceRead,
