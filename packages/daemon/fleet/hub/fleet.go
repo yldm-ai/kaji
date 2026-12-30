@@ -547,6 +547,12 @@ func (f *Fleet) readMembers() ([]protocol.FleetMember, []protocol.ConnectedHost,
 	var online map[string]string
 	if protocol.FleetControl(known) == f.cfg.ServerID {
 		online = f.cfg.Links.reportedOnline()
+		// The control computer has no link to itself, but it is online by definition.
+		// Include it so every other daemon gets the same answer for the control host.
+		if online == nil {
+			online = make(map[string]string)
+		}
+		online[f.cfg.ServerID] = ""
 	}
 	out := make([]protocol.FleetMember, 0, len(known))
 	for id, m := range known {
