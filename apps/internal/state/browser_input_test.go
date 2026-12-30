@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
 func TestBrowserClickInput(t *testing.T) {
@@ -36,5 +37,19 @@ func TestBrowserDragInputs(t *testing.T) {
 	}
 	if ins[1].Point != (core.Point{X: 50, Y: 20}) || ins[3].Point != (core.Point{X: 100, Y: 40}) {
 		t.Fatalf("the drag passes %v and ends at %v", ins[1].Point, ins[3].Point)
+	}
+}
+
+// A page on an iPhone gets script events: its web view takes no input from the app, and sending one ended the app.
+func TestPagesOnIOSGetNoTrustedInput(t *testing.T) {
+	for os, want := range map[core.OS]bool{core.OSIOS: false, core.OSMacOS: true} {
+		var gives bool
+		nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			gives = givesWebInput(cx.Env(), core.WebClick(10, 20), core.WebText("a"), core.WebKey("Enter"))
+			return nil
+		}, nsgotest.Environment(core.Environment{OS: os, HasWebView: true, CanSendInput: true}))
+		if gives != want {
+			t.Errorf("%v gives a page the user's input: %v, want %v", os, gives, want)
+		}
 	}
 }

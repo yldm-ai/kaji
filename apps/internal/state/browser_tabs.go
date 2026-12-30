@@ -917,10 +917,7 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 	// Trusted input goes to the window's visible web view only, and only input the platform gives (Env.CanSendWebInput); a background tab, or input the platform does not give, gets script events instead.
 	canSendInput := func(ins ...core.WebInput) bool {
 		v, _ := onUI(b, time.Second, func() bool {
-			env := b.app.Scope.Env()
-			return b.isShown(id) && core.Untracked(b.app.Scope, func() bool {
-				return !slices.ContainsFunc(ins, func(in core.WebInput) bool { return !env.CanSendWebInput(in) })
-			})
+			return b.isShown(id) && core.Untracked(b.app.Scope, func() bool { return givesWebInput(b.app.Scope.Env(), ins...) })
 		})
 		return v
 	}
@@ -1402,6 +1399,11 @@ func pressesControl(key string) bool {
 	}
 	key = strings.ToLower(key[strings.LastIndex(key, "+")+1:])
 	return slices.Contains([]string{"enter", "return", "numpadenter", "space", "spacebar", " ", "\r", "\n"}, key)
+}
+
+// givesWebInput reports whether the platform gives the page of a web view all of ins as the user's own input (tracked). NSGo says so of iOS, but its web views take no input from an app there, and the first one ends the app (nsgo-dev/nsgo#7422).
+func givesWebInput(env *core.Env, ins ...core.WebInput) bool {
+	return env.OS() != core.OSIOS && !slices.ContainsFunc(ins, func(in core.WebInput) bool { return !env.CanSendWebInput(in) })
 }
 
 // browserClickInput is a click at x, y as trusted input: the button ("left", "right" or "middle"), twice for a double click, with the modifier keys held ("Alt", "Control", "Meta", "Shift"; Meta is the platform key, Command on macOS).
