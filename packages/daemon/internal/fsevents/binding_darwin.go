@@ -31,7 +31,8 @@ const (
 
 	utf8Encoding = 0x08000100
 	// latency is how many seconds events are gathered after the first one, which comes at once.
-	latency = 0.05
+	// Keeping this close to the daemon's debounce window reduces fseventsd churn during build and checkout bursts.
+	latency = 0.25
 )
 
 type streamContext struct {

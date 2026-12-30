@@ -702,6 +702,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.watcher = w
 		d.watcher.SetBaseOf(d.storedBaseRef)
 		d.watcher.SetOnDirty(d.checkoutChanged)
+		d.watcher.SetSeverePressure(d.isSevereCPUMemPressure)
 		d.watcher.SetOnTouch(func(root string) {
 			d.touchWorkspaceMirrors(root)
 			d.refreshCheckoutDiffs(root)

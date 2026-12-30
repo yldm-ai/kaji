@@ -30,11 +30,11 @@ const (
 	PhaseFailed    = "failed" // the remaining nodes keep their version until the next commit
 )
 
-// Default watch intervals. DefaultQuiet is zero so merges roll out immediately; when a caller sets a quiet period, DefaultLimit caps how long continuous merges can defer a rollout.
+// Default watch intervals. DefaultQuiet coalesces rapid merges into a single rollout build, and DefaultLimit caps how long continuous merges can defer a rollout.
 const (
 	DefaultPoll  = 30 * time.Second
-	DefaultQuiet = time.Duration(0)
-	DefaultLimit = 2 * time.Minute
+	DefaultQuiet = time.Minute
+	DefaultLimit = 5 * time.Minute
 )
 
 // DefaultMinFree is how many GB the disk needs before a build starts (see Source.MinFree).
@@ -59,6 +59,8 @@ type Pending struct {
 	// Since is when the first commit after the last rollout was seen, and Changed when this one was.
 	Since   time.Time `json:"since"`
 	Changed time.Time `json:"changed"`
+	// WaitReason is the plain reason why building this pending commit is currently paused by host backpressure.
+	WaitReason string `json:"waitReason,omitempty"`
 }
 
 // due reports whether no commit came for quiet, or commits kept coming for limit.
@@ -120,8 +122,10 @@ type Runner struct {
 	// Before reports whether the history of one fetched commit has another. It may be nil, for a branch that only grows.
 	Before func(ctx context.Context, older, newer string) (bool, error)
 	// Room returns why the build of a commit has to wait, and may be nil. A watch goes on with everything else meanwhile.
-	Room  func(ctx context.Context, commit string) error
-	Nodes func(ctx context.Context) ([]Node, error)
+	Room func(ctx context.Context, commit string) error
+	// CanPrepare reports whether the host has enough headroom to speculatively build the next merge while rolling out the current one. Nil defaults to true.
+	CanPrepare func(ctx context.Context) bool
+	Nodes      func(ctx context.Context) ([]Node, error)
 	// Target gets each build before the first node does. A Promoter gets it after it worked on the nodes, beside the next rollouts. It is nil when builds only go to the nodes, over SSH.
 	Target Target
 	Log    func(format string, args ...any)
@@ -148,8 +152,8 @@ type Runner struct {
 	watching    bool
 	prepared    *preparedBuild
 	seenPending *Pending
-	// waits is set while the pending commit waits for room.
-	waits bool
+	// waitReason is the last backpressure reason logged while the pending commit waited.
+	waitReason string
 }
 
 type preparedBuild struct {
@@ -288,19 +292,33 @@ func (r *Runner) step(ctx context.Context) error {
 	return errors.Join(err, r.resume(ctx))
 }
 
-// hasRoom reports whether the pending commit can be built now, and says once that it waits and once that it goes on.
+// hasRoom reports whether the pending commit can be built now, and says once that it waits (and again if the reason changes) and once that it goes on.
 func (r *Runner) hasRoom(ctx context.Context, commit string) bool {
 	var err error
 	if r.prepared == nil || r.prepared.commit != commit {
 		err = r.room(ctx, commit)
 	}
-	if err != nil && !r.waits {
-		r.Log("%s waits: %v", short(commit), err)
-	} else if err == nil && r.waits {
-		r.Log("the disk has room for %s again", short(commit))
+	if err != nil {
+		reason := err.Error()
+		if reason != r.waitReason {
+			r.Log("%s waits: %s", short(commit), reason)
+			r.waitReason = reason
+		}
+		if p := r.state.Pending; p != nil && p.Commit == commit && p.WaitReason != reason {
+			p.WaitReason = reason
+			_ = r.save()
+		}
+		return false
 	}
-	r.waits = err != nil
-	return !r.waits
+	if r.waitReason != "" {
+		r.Log("the host has room for %s again", short(commit))
+		r.waitReason = ""
+	}
+	if p := r.state.Pending; p != nil && p.Commit == commit && p.WaitReason != "" {
+		p.WaitReason = ""
+		_ = r.save()
+	}
+	return true
 }
 
 func (r *Runner) room(ctx context.Context, commit string) error {
@@ -445,7 +463,12 @@ func (r *Runner) start(ctx context.Context, commit string) error {
 	}
 	if noRoom(err) {
 		// The commit stays pending, or gives way to a newer one.
-		r.waits = true
+		reason := err.Error()
+		r.waitReason = reason
+		if p := r.state.Pending; p != nil && p.Commit == commit && p.WaitReason != reason {
+			p.WaitReason = reason
+			_ = r.save()
+		}
 		return nil
 	}
 	if err != nil {
@@ -496,7 +519,7 @@ func (r *Runner) resume(ctx context.Context) error {
 		return ctx.Err()
 	}
 	if noRoom(err) {
-		r.waits = true
+		r.waitReason = err.Error()
 		return nil
 	}
 	if err != nil {
@@ -706,7 +729,7 @@ func (r *Runner) buildNext(ctx, watch context.Context, current string, next *Pen
 			case next.Commit != head:
 				next.Commit, next.Changed = head, now
 			}
-			if next.due(now, r.Quiet, r.Limit) && r.room(watch, head) == nil {
+			if next.due(now, r.Quiet, r.Limit) && r.canPrepare(watch) && r.room(watch, head) == nil {
 				if err := r.Fetch(watch); err == nil {
 					build, err := r.Build(ctx, head)
 					if ctx.Err() != nil {
@@ -751,6 +774,13 @@ func Describe(r Result) string {
 		text += " (" + r.Detail + ")"
 	}
 	return text
+}
+
+func (r *Runner) canPrepare(ctx context.Context) bool {
+	if r.CanPrepare == nil {
+		return true
+	}
+	return r.CanPrepare(ctx)
 }
 
 func short(commit string) string { return commit[:min(len(commit), 8)] }

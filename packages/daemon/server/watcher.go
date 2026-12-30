@@ -34,6 +34,8 @@ const (
 	watchTreeRescan = 2 * time.Minute
 	// watchDegradedPoll is the status poll for roots whose watcher failed, was capped, or never delivered its canary.
 	watchDegradedPoll = 5 * time.Second
+	// watchSevereDegradedPoll backs off degraded polling when host CPU/memory pressure is severe.
+	watchSevereDegradedPoll = 30 * time.Second
 	// watchReadShare keeps the periodic reads of one root to a twentieth of the time. A read starts git several times, which takes seconds instead of milliseconds on a busy computer, and the polls of a few large roots would keep it busy.
 	watchReadShare = 20
 	// watchSlowRescan is the longest that a root with slow reads waits for its next one.
@@ -97,6 +99,18 @@ type workspaceWatcher struct {
 	onTouch func(root string)
 	// onDirty runs as soon as a root may have changed, ahead of the debounce, and again right before its status is read, so what is cached about the root is dropped before a client hears of the change and asks for it.
 	onDirty func(root string)
+	// severePressure reports whether host CPU or memory pressure is currently severe, so periodic rescans and degraded polls back off.
+	severePressure func() bool
+}
+
+// SetSeverePressure registers fn to report severe host pressure so periodic rescans and degraded polls back off.
+func (w *workspaceWatcher) SetSeverePressure(fn func() bool) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	w.severePressure = fn
+	w.mu.Unlock()
 }
 
 // SetOnTouch registers fn to run after every debounced change of a watched root.
@@ -321,6 +335,40 @@ func (w *workspaceWatcher) Watch(cwd string) {
 	w.mu.Unlock()
 	// Walking a large tree and asking Git for its directories takes a while; daemon start and checkout status requests must not wait for it.
 	go w.setup(wr)
+}
+
+// Unwatch stops observing cwd and releases its watches, timers, and cached status.
+func (w *workspaceWatcher) Unwatch(cwd string) {
+	if w == nil || cwd == "" {
+		return
+	}
+	abs, err := filepath.Abs(cwd)
+	if err != nil {
+		return
+	}
+	var canary string
+	w.mu.Lock()
+	wr := w.roots[abs]
+	if wr == nil {
+		w.mu.Unlock()
+		return
+	}
+	canary = wr.canaryPath
+	wr.canary, wr.canaryPath = "", ""
+	w.unwatchLocked(wr)
+	delete(w.roots, abs)
+	if t, ok := w.timers[abs]; ok {
+		t.Stop()
+		delete(w.timers, abs)
+	}
+	delete(w.missed, abs)
+	delete(w.entries, abs)
+	delete(w.lastStatus, abs)
+	delete(w.lastStatusSnap, abs)
+	w.mu.Unlock()
+	if canary != "" {
+		_ = os.Remove(canary)
+	}
 }
 
 // setup resolves the Git directories, installs the recursive watches, and starts the delivery canary.
@@ -860,6 +908,10 @@ func (w *workspaceWatcher) tickLoop() {
 		case now := <-t.C:
 			var due, expired []string
 			w.mu.Lock()
+			severeFn := w.severePressure
+			w.mu.Unlock()
+			severe := severeFn != nil && severeFn()
+			w.mu.Lock()
 			for r, wr := range w.roots {
 				if wr.canary != "" && now.Sub(wr.canaryAt) > watchCanaryTimeout {
 					expired = append(expired, wr.canaryPath)
@@ -867,7 +919,16 @@ func (w *workspaceWatcher) tickLoop() {
 					w.markDegradedLocked(wr)
 				}
 				if now.After(wr.nextRefresh) {
-					wr.nextRefresh = now.Add(wr.rescanAfter())
+					if severe && !wr.degraded {
+						// Defer non-urgent safety rescans while host pressure is severe; live FS events still refresh.
+						wr.nextRefresh = now.Add(wr.rescanAfter())
+						continue
+					}
+					interval := wr.rescanAfter()
+					if severe && wr.degraded {
+						interval = max(interval, watchSevereDegradedPoll)
+					}
+					wr.nextRefresh = now.Add(interval)
 					due = append(due, r)
 				}
 			}

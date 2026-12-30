@@ -174,12 +174,64 @@ var wholeTreeTestPkgs = map[string]bool{
 // buildEnvKeys are the go env settings that affect the compiled bytes of a test program.
 var buildEnvKeys = []string{"GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOARM", "GOARM64", "GO386", "GOMIPS", "GOMIPS64", "GOPPC64", "GORISCV64", "GOEXPERIMENT", "GOFLAGS"}
 
+// checkWorkLocks lets one check per rollout directory reuse a persistent checkout so each commit updates only changed files instead of cloning and deleting the whole repository tree.
+var checkWorkLocks sync.Map // clean dir -> chan struct{} (cap 1)
+
+func (s Source) acquireCheckWork() (workDir string, release func(), reused bool) {
+	if s.Dir == "" {
+		return "", func() {}, false
+	}
+	key := filepath.Clean(s.Dir)
+	chAny, _ := checkWorkLocks.LoadOrStore(key, make(chan struct{}, 1))
+	ch := chAny.(chan struct{})
+	select {
+	case ch <- struct{}{}:
+		return filepath.Join(s.Dir, "check-work"), func() { <-ch }, true
+	default:
+		return "", func() {}, false
+	}
+}
+
+func (s Source) prepareCheckSource(ctx context.Context, src, commit string, reuse bool) error {
+	configure := func() error {
+		if _, err := git(ctx, src, "config", "core.sparseCheckout", "true"); err != nil {
+			return err
+		}
+		return errors.Join(
+			os.MkdirAll(filepath.Join(src, ".git", "info"), 0o700),
+			os.WriteFile(filepath.Join(src, ".git", "info", "sparse-checkout"), []byte(sparseTested), 0o600),
+		)
+	}
+	if reuse {
+		if _, err := os.Stat(filepath.Join(src, ".git")); err == nil {
+			if err := configure(); err == nil {
+				if _, err := git(ctx, src, "checkout", "--quiet", "--force", "--detach", commit); err == nil {
+					if _, err := git(ctx, src, "clean", "--quiet", "-fdx"); err == nil {
+						return nil
+					}
+				}
+			}
+			// Fall back to a fresh clone if a killed check left the persistent checkout corrupted.
+			_ = os.RemoveAll(src)
+		}
+	}
+	if _, err := git(ctx, s.Dir, "clone", "--quiet", "--shared", "--no-checkout", s.repo(), src); err != nil {
+		return err
+	}
+	if err := configure(); err != nil {
+		return err
+	}
+	_, err := git(ctx, src, "checkout", "--quiet", "--detach", commit)
+	return err
+}
+
 // runTests is Check without the shortcut, in a clone without the files untested.
 func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, untested []string, buildDone <-chan struct{}) error {
 	dir, err := os.MkdirTemp(s.Dir, ".check-")
 	if err != nil {
 		return err
 	}
+	devrelease.MarkNoIndex(dir)
 	defer func(dir string) {
 		// A compiler that was stopped a moment ago may still write its last file.
 		for range 50 {
@@ -193,7 +245,16 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 	if dir, err = filepath.EvalSymlinks(dir); err != nil {
 		return err
 	}
+	workDir, releaseWork, reuseWork := s.acquireCheckWork()
+	defer releaseWork()
 	src, home := filepath.Join(dir, "source"), filepath.Join(dir, "home")
+	if reuseWork {
+		if err := os.MkdirAll(workDir, 0o700); err != nil {
+			return err
+		}
+		devrelease.MarkNoIndex(workDir)
+		src = filepath.Join(workDir, "source")
+	}
 	files, temp, err := makeTemp(dir)
 	if err != nil {
 		return err
@@ -204,16 +265,10 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 	if err := errors.Join(os.Mkdir(home, 0o700), os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = Kaji\n\temail = rollout@example.invalid\n"), 0o600)); err != nil {
 		return err
 	}
-	if _, err := git(ctx, s.Dir, "clone", "--quiet", "--shared", "--no-checkout", s.repo(), src); err != nil {
+	if err := s.prepareCheckSource(ctx, src, commit, reuseWork); err != nil {
 		return err
 	}
-	if _, err := git(ctx, src, "config", "core.sparseCheckout", "true"); err != nil {
-		return err
-	}
-	if err := errors.Join(os.MkdirAll(filepath.Join(src, ".git", "info"), 0o700), os.WriteFile(filepath.Join(src, ".git", "info", "sparse-checkout"), []byte(sparseTested), 0o600)); err != nil {
-		return err
-	}
-	if _, err := git(ctx, src, "checkout", "--quiet", "--detach", commit); err != nil {
+	if src, err = filepath.EvalSymlinks(src); err != nil {
 		return err
 	}
 	for _, name := range untested {
@@ -241,18 +296,19 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 	}
 	// Match BuildPlatforms (CGO_ENABLED=0) so compiled packages share GOCACHE and test binaries use the fast internal linker.
 	env = append(env, "CGO_ENABLED=0", "HOME="+home, "TMPDIR="+temp, "GOTMPDIR="+files, "GOWORK="+filepath.Join(src, "go.work"))
-	procs, memory := runtime.GOMAXPROCS(0), s.memory
+	procs, memory := s.effectiveProcs(ctx, runtime.GOMAXPROCS(0)), s.memory
 	if memory == nil {
 		memory = devrelease.SharedBudget
 	}
-	// Bound per-shard GOMAXPROCS when running many test binaries concurrently so runnable threads do not thrash the host CPUs.
-	testEnv := env
+	// Bound per-shard GOMAXPROCS when running multiple test binaries concurrently so runnable threads stay within host capacity.
+	testEnv := slices.DeleteFunc(slices.Clone(env), func(v string) bool {
+		return strings.HasPrefix(v, "GOMAXPROCS=")
+	})
+	perTestProcs := 1
 	if procs >= 4 {
-		testEnv = slices.DeleteFunc(slices.Clone(env), func(v string) bool {
-			return strings.HasPrefix(v, "GOMAXPROCS=")
-		})
-		testEnv = append(testEnv, fmt.Sprintf("GOMAXPROCS=%d", max(2, procs/2)))
+		perTestProcs = 2
 	}
+	testEnv = append(testEnv, fmt.Sprintf("GOMAXPROCS=%d", perTestProcs))
 	runIn := func(runEnv []string, dir string, answer *gitbin.Answer, name string, args ...string) error {
 		cmd := exec.CommandContext(ctx, name, args...)
 		cmd.Dir, cmd.Env = dir, runEnv
@@ -396,15 +452,16 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 	ctx, fail := context.WithCancelCause(ctx)
 	defer fail(nil)
 	compileLanes := func() int {
+		cur := s.effectiveProcs(ctx, runtime.GOMAXPROCS(0))
 		select {
 		case <-buildDone:
-			return max(1, procs)
+			return max(1, cur)
 		default:
 			// The builds for the platforms, beside this, get the other half of the processors.
-			return max(1, procs/2)
+			return max(1, cur/2)
 		}
 	}
-	// What starts while the disk is full fails for that, twice in a row if it stays so. Only one waits, and tells about it.
+	// What starts while the disk is full or the host is overloaded/running simulator tests pauses until room returns. Only one waits, and tells about it.
 	var waiting sync.Mutex
 	room := func() error {
 		waiting.Lock()
@@ -418,14 +475,14 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 		}
 		return err
 	}
-	// takeTest takes the memory for a test program once the disk has room for it, and does not keep the memory from others while it waits.
+	// takeTest takes the memory for a test program once the host has room for it, and does not keep the memory from others while it waits.
 	takeTest := func() (giveBack func(), err error) {
 		for {
 			_, giveBack, err := memory.Take(ctx, 1, testMemory)
 			if err != nil {
 				return nil, err
 			}
-			if _, ok := s.checkSpace(commit, dir); ok {
+			if _, _, blocked := s.backpressure(ctx, func() (int64, bool) { return s.checkSpace(commit, dir) }); !blocked {
 				return giveBack, nil
 			}
 			giveBack()
@@ -464,7 +521,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 	// Compile uncached test programs concurrently. Each package has its own output directory and takes one memory lane; the shared Go cache keeps dependency compilation from being repeated.
 	began, compiledCount := time.Now(), 0
 	allCompiled := ctx.Err() == nil
-	compileLimit := max(1, min(len(groups), memory.Lanes(ctx, procs, testLinkMemory)))
+	compileLimit := max(1, min(len(groups), memory.Lanes(ctx, s.effectiveProcs(ctx, runtime.GOMAXPROCS(0)), testLinkMemory)))
 	compiledGroups := make([][]program, len(groups))
 	var compiling errgroup.Group
 	compiling.SetLimit(compileLimit)
@@ -473,6 +530,9 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 		compiling.Go(func() error {
 			if ctx.Err() != nil {
 				return context.Cause(ctx)
+			}
+			if err := room(); err != nil {
+				return err
 			}
 			folder := filepath.Dir(group[0].path)
 			if err := os.MkdirAll(folder, 0o700); err != nil {
@@ -517,7 +577,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 		}
 		return cmp.Compare(a.pkg, b.pkg)
 	})
-	tests.SetLimit(max(1, memory.Lanes(ctx, 2*procs, testMemory)))
+	tests.SetLimit(max(1, memory.Lanes(ctx, s.effectiveProcs(ctx, runtime.GOMAXPROCS(0)), testMemory)))
 	for _, p := range ready {
 		if ctx.Err() != nil {
 			break

@@ -18,6 +18,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"testing"
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/repository"
@@ -63,8 +65,71 @@ type Source struct {
 	MinFree int64
 	// free returns the free bytes of the disk of a directory; nil asks the system.
 	free func(dir string) (int64, error)
+	// hostState overrides live host load/memory sampling when non-nil (for tests).
+	hostState func(context.Context) resources.HostState
+	// simRunning overrides live simulator/Xcode test detection when non-nil (for tests).
+	simRunning func(context.Context) (string, bool)
 	// memory is what the commands of a build and of its check share; nil means devrelease.SharedBudget.
 	memory *devrelease.Budget
+}
+
+// dirBuildLocks serializes Source.Build and Source.complete within the same rollout directory even when Source is copied by value.
+var dirBuildLocks sync.Map // clean dir -> chan struct{} (cap 1)
+
+func (s Source) lockBuild(ctx context.Context) (func(), error) {
+	if s.Dir == "" {
+		return func() {}, nil
+	}
+	key := filepath.Clean(s.Dir)
+	chAny, _ := dirBuildLocks.LoadOrStore(key, make(chan struct{}, 1))
+	ch := chAny.(chan struct{})
+	select {
+	case ch <- struct{}{}:
+		return func() { <-ch }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (s Source) readHostState(ctx context.Context) resources.HostState {
+	if s.hostState != nil {
+		return s.hostState(ctx)
+	}
+	if testing.Testing() {
+		return resources.HostState{Cores: max(1, runtime.NumCPU())}
+	}
+	return resources.ReadHostState(ctx, "")
+}
+
+func (s Source) runningSimulatorTest(ctx context.Context) (string, bool) {
+	if s.simRunning != nil {
+		return s.simRunning(ctx)
+	}
+	if testing.Testing() {
+		return "", false
+	}
+	return resources.RunningSimulatorTest(ctx)
+}
+
+func (s Source) effectiveProcs(ctx context.Context, maxProcs int) int {
+	if maxProcs <= 1 {
+		return 1
+	}
+	if s.hostState == nil && testing.Testing() {
+		return maxProcs
+	}
+	return resources.BuildParallelism(maxProcs, s.readHostState(ctx), resources.DefaultThresholds())
+}
+
+// CanPrepare reports whether the host has headroom to speculatively build the next merge while rolling out the current one.
+func (s Source) CanPrepare(ctx context.Context) bool {
+	if _, _, blocked := s.backpressure(ctx, s.space); blocked {
+		return false
+	}
+	if s.hostState == nil && testing.Testing() {
+		return true
+	}
+	return !resources.AssessPressure(s.readHostState(ctx), resources.DefaultThresholds()).Active()
 }
 
 func (s Source) macKey() string {
@@ -225,9 +290,20 @@ func (s Source) Build(ctx context.Context, commit string) (Build, error) {
 	if b, err := s.Load(commit); err == nil && s.usable(ctx, b) {
 		return b, nil
 	}
+	unlock, err := s.lockBuild(ctx)
+	if err != nil {
+		return Build{}, err
+	}
+	defer unlock()
+	if b, err := s.Load(commit); err == nil && s.usable(ctx, b) {
+		return b, nil
+	}
 	if err := s.waitForSpace(ctx, commit); err != nil {
 		return Build{}, err
 	}
+	devrelease.MarkNoIndex(s.Dir)
+	unmark, _ := devrelease.MarkRolloutBuild(s.Dir, devrelease.ActiveRollout{Commit: commit, Stage: "build"})
+	defer unmark()
 	dir := s.buildDir(s.buildName(commit))
 	if err := os.RemoveAll(dir); err != nil {
 		return Build{}, err
@@ -302,15 +378,29 @@ func (s Source) complete(ctx context.Context, b Build) (Build, error) {
 	if len(missing) == 0 && (s.Key == nil || b.Index != "") {
 		return b, nil
 	}
+	unlock, err := s.lockBuild(ctx)
+	if err != nil {
+		return b, err
+	}
+	defer unlock()
 	if err := s.waitForSpace(ctx, b.Commit); err != nil {
 		return b, err
 	}
+	unmark, _ := devrelease.MarkRolloutBuild(s.Dir, devrelease.ActiveRollout{Commit: b.Commit, Version: b.Version, Stage: "release"})
+	defer unmark()
 	dir := filepath.Join(s.buildDir(s.buildName(b.Commit)), "release")
 	if err := os.RemoveAll(dir); err != nil {
 		return b, err
 	}
-	// The next merge may be built beside this.
-	_, built, err := devrelease.BuildPlatforms(ctx, s.repo(), b.Commit, dir, devrelease.PlatformBuild{Release: b.Version, Platforms: missing, Procs: max(1, runtime.GOMAXPROCS(0)/4), Memory: s.memory, SignTool: s.Key != nil, MacKey: s.macKey()})
+	_, built, err := devrelease.BuildPlatforms(ctx, s.repo(), b.Commit, dir, devrelease.PlatformBuild{
+		Release:   b.Version,
+		Platforms: missing,
+		Procs:     s.effectiveProcs(ctx, max(1, runtime.GOMAXPROCS(0)/4)),
+		Memory:    s.memory,
+		SignTool:  s.Key != nil,
+		MacKey:    s.macKey(),
+		HostState: s.hostState,
+	})
 	if err != nil {
 		return b, fmt.Errorf("build the rest of the release: %w", err)
 	}
@@ -339,30 +429,54 @@ var checkSpaceWait = 10 * time.Minute
 // errOutdated ends the wait of a check when a newer commit was merged.
 var errOutdated = errors.New("a newer commit was merged")
 
-// noRoomError says that the disk has too little free space for a build. cause is set when a wait for it ended.
+// noRoomError says that the host cannot start or continue a build right now (low disk, severe CPU/memory pressure, or an active simulator test). cause is set when a wait for it ended.
 type noRoomError struct {
-	min   int64
-	cause error
+	min    int64
+	reason string
+	cause  error
 }
 
 func (e noRoomError) Error() string {
+	if e.reason != "" {
+		return e.reason
+	}
 	return fmt.Sprintf("the disk has less than %.1f GB free, which a build needs", float64(e.min)/1e9)
 }
 
 func (e noRoomError) Unwrap() error { return e.cause }
 
-// noRoom reports whether err only says that the disk was too full, which is no verdict about the commit.
+// noRoom reports whether err only says that the host was temporarily unable to build (disk, pressure, or simulator test), which is no verdict about the commit.
 func noRoom(err error) bool { return errors.As(err, new(noRoomError)) }
 
-// Room returns an error while the disk has too little free space to build commit. A build that exists already needs none.
+// backpressure checks whether disk space, an active simulator/Xcode test, or severe host CPU/memory pressure should pause a build or check.
+func (s Source) backpressure(ctx context.Context, space func() (int64, bool)) (reason string, isDisk, blocked bool) {
+	if left, ok := space(); !ok {
+		return fmt.Sprintf("the disk has %.1f GB free, and a build starts from %.1f GB on", float64(left)/1e9, float64(s.MinFree)/1e9), true, true
+	}
+	if simReason, running := s.runningSimulatorTest(ctx); running {
+		return simReason, false, true
+	}
+	if s.hostState != nil || !testing.Testing() {
+		if p := resources.AssessPressure(s.readHostState(ctx), resources.DefaultThresholds()); p.Severe() {
+			return p.Reason, false, true
+		}
+	}
+	return "", false, false
+}
+
+// Room returns an error while the host cannot start a build of commit (low disk space, severe host pressure, or a running simulator/Xcode test). A build that exists already needs none.
 func (s Source) Room(ctx context.Context, commit string) error {
-	if _, ok := s.space(); ok {
+	reason, isDisk, blocked := s.backpressure(ctx, s.space)
+	if !blocked {
 		return nil
 	}
 	if b, err := s.Load(commit); err == nil && s.usable(ctx, b) {
 		return nil
 	}
-	return noRoomError{min: s.MinFree}
+	if isDisk {
+		return noRoomError{min: s.MinFree}
+	}
+	return noRoomError{reason: reason}
 }
 
 // space returns the free bytes of the disk, and whether they are enough for a build and its check, which use a few gigabytes for a while. A disk that cannot be asked holds nothing up.
@@ -413,26 +527,43 @@ func (s Source) waitToCheck(ctx context.Context, commit, dir string) error {
 	})
 }
 
-// waitUntil waits until space reports that there is enough, ctx ends or the commit is outdated.
+// waitUntil waits until host backpressure clears, ctx ends or the commit is outdated.
 func (s Source) waitUntil(ctx context.Context, commit string, space func() (int64, bool), outdated func() bool) error {
-	for waited := false; ; waited = true {
-		left, ok := space()
-		if ok {
-			if waited {
-				s.log("the disk has room for %s again", short(commit))
+	var lastKey string
+	var wasDisk bool
+	for {
+		reason, isDisk, blocked := s.backpressure(ctx, space)
+		if !blocked {
+			if lastKey != "" {
+				if wasDisk {
+					s.log("the disk has room for %s again", short(commit))
+				} else {
+					s.log("the host has room for %s again", short(commit))
+				}
 			}
 			return ctx.Err()
 		}
-		if !waited {
-			s.log("%s waits: the disk has %.1f GB free, and a build starts from %.1f GB on", short(commit), float64(left)/1e9, float64(s.MinFree)/1e9)
+		key := reason
+		if isDisk {
+			key = "disk"
+		}
+		if key != lastKey {
+			s.log("%s waits: %s", short(commit), reason)
+			lastKey, wasDisk = key, isDisk
 		}
 		select {
 		case <-ctx.Done():
-			return noRoomError{min: s.MinFree, cause: ctx.Err()}
+			if isDisk {
+				return noRoomError{min: s.MinFree, cause: ctx.Err()}
+			}
+			return noRoomError{reason: reason, cause: ctx.Err()}
 		case <-time.After(spacePoll):
 		}
 		if outdated() {
-			return noRoomError{min: s.MinFree, cause: errOutdated}
+			if isDisk {
+				return noRoomError{min: s.MinFree, cause: errOutdated}
+			}
+			return noRoomError{reason: reason, cause: errOutdated}
 		}
 	}
 }
@@ -461,7 +592,14 @@ func (s Source) buildAndCheck(ctx context.Context, commit, dir, release string) 
 		if slices.Contains(protocol.RolloutPlatforms, hostPlatform) && !slices.Contains(platforms, hostPlatform) {
 			platforms = append(slices.Clone(platforms), hostPlatform)
 		}
-		version, binaries, err := devrelease.BuildPlatforms(ctx, s.repo(), commit, dir, devrelease.PlatformBuild{Release: release, Platforms: platforms, Procs: procs, Memory: s.memory, MacKey: s.macKey()})
+		version, binaries, err := devrelease.BuildPlatforms(ctx, s.repo(), commit, dir, devrelease.PlatformBuild{
+			Release:   release,
+			Platforms: platforms,
+			Procs:     s.effectiveProcs(ctx, procs),
+			Memory:    s.memory,
+			MacKey:    s.macKey(),
+			HostState: s.hostState,
+		})
 		if err != nil {
 			return err
 		}

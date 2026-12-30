@@ -159,6 +159,7 @@ func UpgradeDaemonFromRepo(ctx context.Context, home, repoDir, ref string, force
 	if err != nil {
 		return SwapResult{}, err
 	}
+	store.Force = force
 	id, err := store.PackDaemon(ctx, repo, ref)
 	if err != nil {
 		return SwapResult{}, err

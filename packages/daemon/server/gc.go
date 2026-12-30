@@ -155,15 +155,19 @@ func (d *Daemon) StartGC(ctx context.Context) {
 			if now.Sub(started) < gcStartupDelay {
 				continue
 			}
-			if now.Sub(lastMerged) >= mergedRetry {
+			if now.Sub(lastMerged) >= mergedRetry && !d.isSevereCPUMemPressure() {
 				lastMerged = now
 				d.retryMergedWorktrees(ctx)
 			}
 			if !cfg.Auto {
 				continue
 			}
-			trigger := d.gc.trigger(cfg, now, last, lastLow, d.gcDiskLow(cfg))
+			low := d.gcDiskLow(cfg)
+			trigger := d.gc.trigger(cfg, now, last, lastLow, low)
 			if trigger == "" {
+				continue
+			}
+			if !low && d.isSevereCPUMemPressure() {
 				continue
 			}
 			last = now
@@ -272,6 +276,15 @@ func (d *Daemon) gcBuildCaches(ctx context.Context) []string {
 		return d.opts.GCBuildCaches
 	}
 	return buildCaches(ctx)
+}
+
+// isSevereCPUMemPressure reports whether the daemon currently observes severe CPU or memory pressure.
+func (d *Daemon) isSevereCPUMemPressure() bool {
+	if d.resources == nil {
+		return false
+	}
+	p := d.resources.Pressure()
+	return p != nil && p.Severity == protocol.PressureSevere && (p.Kind == protocol.PressureCPU || p.Kind == protocol.PressureMemory)
 }
 
 // gcDiskLow reports whether a disk with the home, the workspaces or the caches of this user is short of space. It is asked every minute, so it does not start Go to find a cache elsewhere.
