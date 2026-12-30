@@ -273,6 +273,70 @@ func TestRunDeliveredUsesTheHostsConfiguredProxy(t *testing.T) {
 	}
 }
 
+// deliverThrough has a host with the proxy settings of config download a build with tool, a script that finds its arguments in $all, the file it has to write in $out and the build in $BUILD.
+func deliverThrough(t *testing.T, tool, config, script string) (string, error) {
+	t.Helper()
+	home, _ := setupFakeSSH(t)
+	if err := os.MkdirAll(filepath.Join(home, ".kaji"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".kaji", "config.yaml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	content := []byte("#!/bin/sh\necho \"the build has ${HTTPS_PROXY:-no proxy}\"\n")
+	path := filepath.Join(t.TempDir(), "kaji")
+	if err := os.WriteFile(path, content, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BUILD", path)
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"} {
+		t.Setenv(name, "")
+		t.Setenv(strings.ToLower(name), "")
+	}
+	tools := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tools, tool), []byte("#!/bin/sh\nall=\"$*\"\nwhile [ $# -gt 0 ]; do case \"$1\" in -O | -o) out=$2;; esac; shift; done\n"+script+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	onlyTools(t)
+	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+	sum := sha256.Sum256(content)
+	bin := LocalBinary{Path: filepath.Join(t.TempDir(), "gone"), SHA256: hex.EncodeToString(sum[:]), Size: int64(len(content))}
+	return RunDelivered(t.Context(), Target{Host: "box"}, bin, "", "build", func(context.Context) (string, error) { return "https://builds.example/kaji", nil }, "apply")
+}
+
+// The password of a proxy is not in the config, so the proxy refuses the host. The host downloaded without it before.
+func TestABuildArrivesAlthoughTheProxyRefuses(t *testing.T) {
+	const config = "proxy:\n  url: http://user@127.0.0.1:7890\n"
+	out, err := deliverThrough(t, "wget", config, `[ "$all" = --version ] && exit 0; [ -n "$HTTPS_PROXY" ] && { echo refused >"$out"; exit 8; }; cat "$BUILD" >"$out"`)
+	if err != nil || !strings.Contains(out, "directly from signed URL") || strings.Contains(out, "ERROR") || !strings.HasSuffix(out, "the build has no proxy\n") {
+		t.Errorf("%q, %v", out, err)
+	}
+	var be *BootstrapError
+	if _, err := deliverThrough(t, "wget", config, `[ "$all" = --version ] && exit 0; exit 8`); !errors.As(err, &be) || be.Code != ErrDownloadFailed {
+		t.Errorf("without any way out: %v", err)
+	}
+}
+
+// A daemon that the build starts takes its environment for the one it falls back to when the proxy is taken out of the settings.
+func TestTheProxyCountsForTheDownloadAlone(t *testing.T) {
+	for _, config := range []string{
+		"proxy:\n  url: http://127.0.0.1:7890\n  bypass: '*.local,10.0.0.0/8'\nlisten_addr: 127.0.0.1:6767\n",
+		"proxy: # of the office\n  # url: http://old.example:1\n  bypass: \"*.local; 10.0.0.0/8\" # ours\n  url: \"http://127.0.0.1:7890\" # theirs\n",
+	} {
+		out, err := deliverThrough(t, "wget", config, `[ "$all" = --version ] && exit 0; [ "$https_proxy|$no_proxy" = 'http://127.0.0.1:7890|*.local,10.0.0.0/8' ] && cat "$BUILD" >"$out"`)
+		if err != nil || !strings.Contains(out, "via host proxy") || strings.Contains(out, "directly") || !strings.HasSuffix(out, "the build has no proxy\n") {
+			t.Errorf("%s%q, %v", config, out, err)
+		}
+	}
+}
+
+func TestAnOlderCurlDownloadsABuild(t *testing.T) {
+	out, err := deliverThrough(t, "curl", "", `case "$all" in *--retry-all-errors*) echo "curl: option --retry-all-errors: is unknown" >&2; exit 2;; esac; cat "$BUILD" >"$out"`)
+	if err != nil || !strings.HasSuffix(out, "the build has no proxy\n") {
+		t.Errorf("%q, %v", out, err)
+	}
+}
+
 // Other users of the host see the arguments of its programs, and the address may be signed.
 func TestDownloadAddressIsNoArgument(t *testing.T) {
 	content := []byte("#!/bin/sh\necho \"ran $*\"\nexit 0\n")
