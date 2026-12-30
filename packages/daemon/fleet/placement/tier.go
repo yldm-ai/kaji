@@ -2,9 +2,9 @@ package placement
 
 import (
 	"cmp"
-	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -31,19 +31,28 @@ const lightPrompt = 1000
 
 // RuleTier is the tier of work by fixed rules, with what decided. said is what the request asks for and project what the repository says in kaji.yaml; without them the words of the prompt count. In doubt work is standard.
 func RuleTier(said, project TaskTier, prompt string) (tier TaskTier, because string) {
+	tier, because, _ = ruleTierDetail(said, project, prompt)
+	return tier, because
+}
+
+// ruleTierDetail classifies a task by deterministic rules and reports whether the result is ambiguous (no explicit tier, no decisive rule matched, and a non-empty prompt is present). Returned reasons never include prompt text.
+func ruleTierDetail(said, project TaskTier, prompt string) (tier TaskTier, because string, ambiguous bool) {
 	switch {
 	case said != "":
-		return said, "the request says so"
+		return said, "the request says so", false
 	case project != "":
-		return project, "kaji.yaml says so"
+		return project, "kaji.yaml says so", false
 	}
-	if w := heavyWords.FindString(prompt); w != "" {
-		return TaskTierHeavy, fmt.Sprintf("the prompt has %q", w)
+	if heavyWords.MatchString(prompt) {
+		return TaskTierHeavy, "a heavy-work rule matched", false
 	}
-	if w := lightWords.FindString(prompt); w != "" && len(prompt) <= lightPrompt && !buildWords.MatchString(prompt) {
-		return TaskTierLight, fmt.Sprintf("the prompt has %q", w)
+	if lightWords.MatchString(prompt) && len(prompt) <= lightPrompt && !buildWords.MatchString(prompt) {
+		return TaskTierLight, "a light-work rule matched", false
 	}
-	return TaskTierStandard, "nothing says otherwise"
+	if strings.TrimSpace(prompt) == "" {
+		return TaskTierStandard, "nothing says otherwise", false
+	}
+	return TaskTierStandard, "nothing says otherwise", true
 }
 
 // OrderFor puts the hosts of order that suit work of a tier first, and otherwise keeps their order: large ones for heavy work, and small ones for light work, so that the others stay free. fit is how many of them suit it; the rest are too small.

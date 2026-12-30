@@ -162,7 +162,7 @@ func TestPlacementGoesToTheLeastLoadedHost(t *testing.T) {
 	if list, _ := here.store.ListWorkspaces(true); len(list) != 0 {
 		t.Errorf("this host has %d workspaces too", len(list))
 	}
-	if !strings.HasPrefix(resp.PlacedBecause, "Build Server at ") || !strings.Contains(resp.PlacedBecause, " takes no work: has no free slot: ") || !strings.HasSuffix(resp.PlacedBecause, "(CPU 70% of 80%, memory 12% of 85%)") {
+	if !strings.HasPrefix(resp.PlacedBecause, "Build Server at ") || !strings.Contains(resp.PlacedBecause, " takes no work: has no free slot: ") || !strings.Contains(resp.PlacedBecause, "(CPU 70% of 80%, memory 12% of 85%)") || !strings.Contains(resp.PlacedBecause, "source rules") {
 		t.Errorf("placed because %q", resp.PlacedBecause)
 	}
 	if resp.Session == nil {

@@ -113,6 +113,8 @@ type Options struct {
 	ResourceThresholds     *resources.Thresholds
 	// MachineLoad overrides the machine status that placement and swarms measure and that clients are told (tests).
 	MachineLoad func() protocol.MachineStatus
+	// TierClassifier replaces the Jev-backed task tier classifier used by placement (tests).
+	TierClassifier *placement.TierClassifier
 	// GCBuildCaches and GCDiskFree replace the build caches of the computer and the free space of its disks for garbage collection (tests).
 	GCBuildCaches []string
 	GCDiskFree    func(dir string) uint64
@@ -216,6 +218,7 @@ type Daemon struct {
 	videoHost          *remotevideo.Host // runs remoteVideo's workers, nil where something else serves it
 	remoteVideoTickets *nettunnel.Service
 	gauge              *placement.Gauge
+	tiers              *placement.TierClassifier
 	placing            singleflight.Group
 	placements         *placementQueue
 	// relieving is held while a session leaves this overloaded host (see balance.go).
@@ -472,10 +475,15 @@ func Start(opts Options) (*Daemon, error) {
 		workerBin = resolvePTYWorkerBinary()
 	}
 	workers := startAgentWorkers(workerBin, cfgMgr.HomeDir(), opts)
+	tiers := opts.TierClassifier
+	if tiers == nil {
+		tiers = placement.NewTierClassifier(placement.TierClassifierOptions{})
+	}
 	d := &Daemon{
 		cfgMgr:           cfgMgr,
 		agentWorkers:     workers,
 		gauge:            placement.NewHostGauge(cfgMgr.ServerID()),
+		tiers:            tiers,
 		store:            st,
 		git:              git.NewService(),
 		files:            files.NewService(),
