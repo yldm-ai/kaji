@@ -38,6 +38,7 @@ type rolloutFlags struct {
 	maxBuilds               int
 	version, sha256, commit string
 	retry, watch            bool
+	desktop                 bool
 }
 
 // NewRolloutCmd builds what is merged on this computer and rolls it in on all hosts.
@@ -46,7 +47,7 @@ func NewRolloutCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rollout",
 		Short: "Build every merge here and roll it in on this computer and all SSH hosts",
-		Long:  "Follow a branch of the Kaji repository without CI. As merges land (or after an optional --quiet-period), the kaji CLI is built on this computer for the platforms that this computer and the hosts have, or those of rollout.platforms or --platforms. With rollout.target in config.yaml, or --target, it is then uploaded to a Cloudflare R2 bucket, from which the hosts download it; otherwise they receive it over SSH. The targets github and release make it the next release of Kaji, such as v0.2.0.171, when the tests of the backend and the CLI pass: it is published as a canary first, which no daemon updates itself to, and installed from there on a new cloud host of the control computer. When the hosts stay online and the agents, a real session and its event work there, it becomes the latest release and goes to the hosts; when anything fails, the rollout stops and says so. The cloud host is destroyed either way. Every other daemon updates itself to a signed release. release needs the key for that in NSGO_UPDATES_KEY; github also publishes without it. A repository set as rollout.github.repo gets development builds as prereleases instead, from which the hosts download them. The build goes to this computer's daemon and then to the hosts added over SSH, where the daemon checks it, replaces itself by it, and goes back when it does not work. Until it stayed healthy on one computer, only one at a time gets it, and a failure stops the rollout; then the others get it at the same time. It needs git, Go and access to the repository. The desktop apps are not built.",
+		Long:  "Follow a branch of the Kaji repository without CI. As merges land (or after an optional --quiet-period), the kaji CLI is built on this computer for the platforms that this computer and the hosts have, or those of rollout.platforms or --platforms. With rollout.target in config.yaml, or --target, it is then uploaded to a Cloudflare R2 bucket, from which the hosts download it; otherwise they receive it over SSH. The targets github and release make it the next release of Kaji, such as v0.2.0.171, when the tests of the backend and the CLI pass: it is published as a canary first, which no daemon updates itself to, and installed from there on a new cloud host of the control computer. When the hosts stay online and the agents, a real session and its event work there, it becomes the latest release and goes to the hosts; when anything fails, the rollout stops and says so. The cloud host is destroyed either way. Every other daemon updates itself to a signed release. release needs the key for that in NSGO_UPDATES_KEY; github also publishes without it. A repository set as rollout.github.repo gets development builds as prereleases instead, from which the hosts download them. The build goes to this computer's daemon and then to the hosts added over SSH, where the daemon checks it, replaces itself by it, and goes back when it does not work. Until it stayed healthy on one computer, only one at a time gets it, and a failure stops the rollout; then the others get it at the same time. It needs git, Go and access to the repository. On a Mac, a watch that signs releases also builds the desktop app, Studio, Muse and Ops from each release, as `kaji rollout desktop` does.",
 	}
 	cmd.PersistentFlags().StringVar(&f.dir, "dir", "", "Where the source, the builds and the state are kept (default: rollouts in the Kaji home)")
 	build := func(c *cobra.Command) *cobra.Command {
@@ -75,6 +76,7 @@ func NewRolloutCmd() *cobra.Command {
 	watch.Flags().DurationVar(&f.quiet, "quiet-period", rollout.DefaultQuiet, "Wait until nothing was merged for this long so rapid merges coalesce into one build (0 rolls out immediately)")
 	watch.Flags().DurationVar(&f.limit, "max-wait", rollout.DefaultLimit, "Roll out after this long although merges keep coming")
 	watch.Flags().DurationVar(&f.poll, "poll", rollout.DefaultPoll, "How often to look at the branch")
+	watch.Flags().BoolVar(&f.desktop, "desktop", true, "On a Mac, also build and publish the desktop app, Studio, Muse and Ops for each signed release")
 
 	now := build(&cobra.Command{Use: "now", Short: "Roll out the newest commit without waiting, also when it failed before", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		err := withRunner(cmd.Context(), "kaji rollout now", f, func(ctx context.Context, r *rollout.Runner) error {
@@ -185,7 +187,7 @@ func NewRolloutCmd() *cobra.Command {
 		})
 	}}
 
-	cmd.AddCommand(watch, now, status, newRolloutPromoteCmd(&f), newRolloutPhoneCmd(&f.dir), apply, cloudNodes)
+	cmd.AddCommand(watch, now, status, newRolloutPromoteCmd(&f), newRolloutPhoneCmd(&f.dir), newRolloutDesktopCmd(&f.dir), apply, cloudNodes)
 	return cmd
 }
 
@@ -278,6 +280,9 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	home, err := config.ResolveHomeDir(cmdutil.FlagHome)
 	if err != nil {
 		return err
+	}
+	if release, ok := target.(*rollout.Release); ok && f.desktop && release.Signed() {
+		defer watchDesktop(ctx, release, src, home, log)()
 	}
 	hostname, _ := os.Hostname()
 	nodeOptions := rollout.NodeOptions{Home: cmdutil.FlagHome, Hostname: hostname, Soak: f.soak, ReplacePinned: f.replacePinned, Target: target}

@@ -7,7 +7,7 @@ trap 'rm -rf "$dir"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 LOG=$dir/log
 scripts=$dir/clone/.github/scripts
 mkdir -p "$dir/bin" "$dir/work" "$scripts"
-cp "$here/release-desktop.sh" "$scripts/"
+cp "$here"/{release-desktop,build-client,publish-client}.sh "$scripts/"
 
 stand_in() { { echo '#!/usr/bin/env bash'; cat; } > "$1"; chmod 755 "$1"; }
 stand_in "$scripts/clients-passed.sh" <<< 'exit 1'
@@ -33,7 +33,9 @@ cat > "$3" <<'NSGO'
 #!/usr/bin/env bash
 [[ "$1" == build ]] || exit 0
 echo "build $5 $7 $NSGO_UPDATES_KEY" >> "$LOG"
-mkdir -p "apps/ade/dist/Kaji-$5-macos_arm64/Kaji.app"
+mkdir -p "apps/ade/dist/Kaji-$5-macos_arm64/Kaji.app" apps/ade/dist/releases
+echo dmg > "apps/ade/dist/releases/kaji-$5-macos-arm64.dmg"
+echo list > apps/ade/dist/releases/nsgo-update.yaml
 NSGO
 chmod 755 "$3"
 GO
@@ -44,12 +46,13 @@ if [[ "$1" == find-identity ]]; then
 else echo updates; fi
 SECURITY
 stand_in "$dir/bin/codesign" <<'CODESIGN'
-echo "Authority=Developer ID Application: YLDM Co., Ltd. (LXCL4Z68GU)" >&2
+echo "TeamIdentifier=LXCL4Z68GU" >&2
 CODESIGN
 stand_in "$dir/bin/plutil" <<'PLUTIL'
-echo "${SAYS:-0.2.4.7}"
+if [[ "$2" == CFBundleIdentifier ]]; then echo dev.yldm.kaji; else echo "${SAYS:-0.2.4.7}"; fi
 PLUTIL
 stand_in "$dir/bin/xcrun" <<< ':'
+stand_in "$dir/bin/uname" <<< 'echo Darwin'
 stand_in "$dir/bin/spctl" <<< ':'
 
 git -c init.defaultBranch=main init -q "$dir/clone"

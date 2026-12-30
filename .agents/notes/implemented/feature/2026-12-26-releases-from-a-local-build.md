@@ -37,7 +37,7 @@ Only the repository `yldm-ai/kaji` on github.com can be the source, because daem
 
 ## Consequences
 
-- Whoever holds the key and runs this publishes to every user. The tests of the backend and the CLI and the acceptance of the canary are the gates; the tests of the desktop app are not run, because they need its private modules.
+- Whoever holds the key and runs this publishes to every user. The tests of the backend and the CLI and the acceptance of the canary are the gates; the tests of the clients run later, before [the clients of the release](2026-12-30-the-desktop-app-follows-the-daemon.md) are published.
 - A test that fails on the computer that runs the rollout holds back all releases from there until it is fixed. A release also comes some minutes later.
 - The commands for macOS are not signed with a Developer ID or notarized, so macOS asks again for permissions when a release comes from another computer or from the workflow ([Mac builds keep one identity](../bug-fix/2026-12-30-mac-builds-keep-one-identity.md)). The notes of the release name the missing Developer ID.
 - A canary that is not accepted stays on GitHub as a prerelease.

@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Publishes what build-client.sh built from the commit that is checked out in the current folder.
+#
+#   publish-client.sh CLIENT VERSION
+#
+# The desktop app goes into the release of the daemon with its number, and into the latest one when that is newer. Every other client gets a release of its own and the feed that its installed apps read. It needs the sign-in of gh and GITHUB_REPOSITORY.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+client=$1
+version=$2
+releases=apps/$client/dist/releases
+if [[ "$client" == ade ]]; then
+  "$here/attach-desktop.sh" "$releases" "v$version"
+  # The daemon went on to a newer version meanwhile, most of the time. A release that is on its way right now carries the app from this one.
+  latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+  if [[ "$latest" != "v$version" && "$("$here/attach-desktop.sh" --behind)" == "$latest" ]]; then
+    "$here/attach-desktop.sh" "$releases" "$latest"
+  fi
+  exit
+fi
+commit=$(git rev-parse HEAD)
+name=$(sed -n 's/^name: *//p' "apps/$client/nsgo.yaml")
+[[ "$name" == "Kaji "* ]]
+installers=("$releases"/*-"$version"-macos-arm64.dmg)
+[[ ${#installers[@]} == 1 && -f "${installers[0]}" ]]
+export GH_REPO=$GITHUB_REPOSITORY
+# again COMMAND...: GitHub refuses or breaks off an upload now and then.
+again() {
+  local try
+  for try in 1 2 3 4; do
+    if "$@"; then return; fi
+    if (( try == 4 )); then return 1; fi
+    sleep $(( ${PUBLISH_PAUSE:-20} * try * try ))
+  done
+}
+tag="$client-v$version"
+feed="$client-feed"
+# A stable, separate asset URL keeps GitHub's latest release and the Desktop updater untouched.
+if ! gh release view "$feed" >/dev/null; then
+  gh release create "$feed" --target "$commit" --title "$name updates" --prerelease --latest=false --notes "Signed update feed for $name."
+fi
+again gh release upload "$feed" "${installers[0]}" --clobber
+gh release create "$tag" --target "$commit" --title "$name $version" --latest=false --generate-notes "${installers[0]}" "$releases/nsgo-update.yaml"
+# The list comes last, because an app that reads it asks for the disk image next.
+again gh release upload "$feed" "$releases/nsgo-update.yaml" --clobber

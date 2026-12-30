@@ -16,7 +16,7 @@ No push starts a release. `.github/workflows/release-on-main.yml` and `.github/w
 - **Official release**: `gh workflow run release-on-main.yml` tags the newest commit of main and starts `backend-release.yml` on the tag. The result is a canary, which `kaji rollout promote` tries and releases ([2026-12-30-two-release-channels](2026-12-30-two-release-channels.md)). This is the way to all other users.
 - **Official release from a local build**: `kaji rollout --target release` or `--target github` publishes the build as a canary and releases it once it works on a new cloud host ([2026-12-26-releases-from-a-local-build](../feature/2026-12-26-releases-from-a-local-build.md)). Somebody has to choose the target. Without the signing key, which only `release` insists on, other users' daemons cannot install it ([2026-12-26-github-rollouts-are-releases](../feature/2026-12-26-github-rollouts-are-releases.md)). With `rollout watch` every pause between merges then makes a release.
 
-Since 2026-12-30 one workflow does start by itself: a full release of the daemon starts the build of the desktop app that belongs to it ([2026-12-30-the-desktop-app-follows-the-daemon](../feature/2026-12-30-the-desktop-app-follows-the-daemon.md)). A merge still starts none.
+The desktop app, Studio, Muse and Ops follow a release of the daemon without a workflow: the rollout builds them on a Mac of the maintainers ([2026-12-30-the-desktop-app-follows-the-daemon](../feature/2026-12-30-the-desktop-app-follows-the-daemon.md)).
 
 A pushed `v*` tag starts nothing either. A GitHub release made by hand creates such a tag, and the workflow would build for it and then fail, because the release exists.
 

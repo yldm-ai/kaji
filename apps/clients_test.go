@@ -301,6 +301,23 @@ func TestIndependentReleaseChannels(t *testing.T) {
 	if publish := desktop.Jobs["publish"]; desktop.Jobs["clients"].Uses != clientTests || !strings.Contains(fmt.Sprint(publish.Needs), "clients") || !strings.Contains(publish.If, "(needs.plan.outputs.tested == 'yes' || needs.clients.result == 'success')") {
 		t.Error("desktop-update.yml publishes the desktop app without its tests")
 	}
+	// `kaji rollout` builds the clients on a Mac of the maintainers. The workflows are for a time when it cannot, so none starts by itself, and none takes a Mac that costs money.
+	for _, name := range []string{"backend-release.yml", "desktop-update.yml", "studio-release.yml", "clients.yml"} {
+		data, err := os.ReadFile("../.github/workflows/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), "depot-macos") {
+			t.Errorf("%s runs on a Mac that costs money", name)
+		}
+		var starts struct{ On map[string]any }
+		read("../.github/workflows/"+name, &starts)
+		for event := range starts.On {
+			if event != "workflow_dispatch" && event != "workflow_call" {
+				t.Errorf("%s starts by itself on %s", name, event)
+			}
+		}
+	}
 	var signer struct{ Updates struct{ Key string } }
 	read("studio/nsgo.yaml", &signer)
 	if signer.Updates.Key == "" {

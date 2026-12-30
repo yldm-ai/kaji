@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# Runs build-client.sh and publish-client.sh with stand-ins for the tools of a Mac, for NSGo and for gh.
+set -euo pipefail
+scripts=$(cd "$(dirname "$0")" && pwd)
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+mkdir -p "$dir/bin" "$dir/repo"/{.github/scripts,apps/ade,apps/studio}
+export DATA="$dir" PATH="$dir/bin:$PATH" GITHUB_REPOSITORY=yldm-ai/kaji PUBLISH_PAUSE=0
+cp "$scripts"/{build-client,publish-client,backend-version}.sh "$dir/repo/.github/scripts/"
+cd "$dir/repo"
+printf 'name: Kaji\nversion: 0.2.0.0\n' > apps/ade/nsgo.yaml
+printf 'name: Kaji Studio\nversion: 0.1.0.0\n' > apps/studio/nsgo.yaml
+echo dist > .gitignore
+for script in finish-desktop carry-desktop; do printf '#!/bin/sh\necho "%s $*" >> "$DATA/calls"\n' $script > .github/scripts/$script.sh; done
+cat > .github/scripts/attach-desktop.sh <<'A'
+#!/bin/sh
+if [ "$1" = --behind ]; then echo "$BEHIND"; else echo "attach $*" >> "$DATA/calls"; fi
+A
+chmod +x .github/scripts/*.sh
+git init -q
+git add .
+git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm a
+git tag v0.2.4.113
+commit=$(git rev-parse HEAD)
+
+tool() { cat > "$dir/bin/$1"; chmod +x "$dir/bin/$1"; }
+tool uname <<< $'#!/bin/sh\necho Darwin'
+tool security <<'K'
+#!/bin/sh
+if [ "$1" = find-identity ]; then cat "$DATA/identities"; else cat "$DATA/keychain" 2>/dev/null; fi
+K
+tool sleep <<< $'#!/bin/sh\n'
+tool xcrun <<< $'#!/bin/sh\necho "xcrun $*" >> "$DATA/calls"'
+tool spctl <<< $'#!/bin/sh\necho "spctl $*" >> "$DATA/calls"'
+tool codesign <<< $'#!/bin/sh\n[ "$1" != -dvv ] || echo "TeamIdentifier=$SIGNED_BY" >&2'
+tool plutil <<'P'
+#!/bin/sh
+case "$2" in CFBundleIdentifier) cat "$DATA/id" ;; *) cat "$DATA/version" ;; esac
+P
+tool go <<'G'
+#!/usr/bin/env bash
+# "go build -o FILE PACKAGE" makes the NSGo command.
+cat > "$3" <<'N'
+#!/usr/bin/env bash
+set -eu
+echo "nsgo $*" >> "$DATA/calls"
+[[ "$1" == build ]] || exit 0
+if [[ -s "$DATA/broken" ]]; then sed -i.old 1d "$DATA/broken"; exit 1; fi
+while (( $# > 1 )); do if [[ "$1" == -version ]]; then version=$2; fi; shift; done
+app=$1
+mkdir -p "$app/dist/Kaji-$version-macos_arm64/Kaji.app/Contents/MacOS" "$app/dist/releases"
+echo "$version" > "$DATA/version"
+case "$app" in */ade) name=kaji; echo dev.yldm.kaji ;; *) name=kaji-studio; echo ai.yldm.kaji.studio ;; esac > "$DATA/id"
+echo dmg > "$app/dist/releases/$name-$version-macos-arm64.dmg"
+echo list > "$app/dist/releases/nsgo-update.yaml"
+N
+chmod +x "$3"
+G
+tool gh <<'G'
+#!/usr/bin/env bash
+case "$1 $2" in
+  'api repos/yldm-ai/kaji/releases/latest') echo "$LATEST" ;;
+  'release view') [[ -f "$DATA/feed" ]] ;;
+  *)
+    if [[ "$1 $2" == 'release upload' && -s "$DATA/refused" ]]; then : > "$DATA/refused"; exit 1; fi
+    echo "gh $1 $2 $3 $(printf '%s\n' "${@:4}" | grep -E '^apps/|^--(prerelease|latest=false)$' | sed 's|.*/||' | paste -sd' ' -)" >> "$DATA/calls"
+    ;;
+esac
+G
+
+export SIGNED_BY=LXCL4Z68GU LATEST=v0.2.4.114 BEHIND=v0.2.4.114
+export NSGO_UPDATES_KEY=key NSGO_NOTARY_KEY=k NSGO_NOTARY_KEY_ID=i NSGO_NOTARY_ISSUER=s
+good='  2) 2222222222222222222222222222222222222222 "Developer ID Application: Us (LXCL4Z68GU)"'
+cat > "$dir/identities" <<I
+  1) 1111111111111111111111111111111111111111 "Developer ID Application: Others (OTHER67890)"
+$good
+  3) 3333333333333333333333333333333333333333 "Apple Development: Us (LXCL4Z68GU)"
+I
+refused() {
+  local want=$1
+  shift
+  if "$@" > "$dir/out" 2>&1; then echo "not refused: $want" >&2; exit 1; fi
+  if ! grep -qF "$want" "$dir/out"; then echo "refused without \"$want\":" >&2; cat "$dir/out" >&2; exit 1; fi
+}
+has() { if ! grep -qF -- "$1" "$dir/calls"; then echo "missing: $1" >&2; cat "$dir/calls" >&2; exit 1; fi; }
+hasnt() { if grep -qF -- "$1" "$dir/calls"; then echo "unwanted: $1" >&2; cat "$dir/calls" >&2; exit 1; fi; }
+build=.github/scripts/build-client.sh
+publish=.github/scripts/publish-client.sh
+
+$build --check
+NSGO_NOTARY_KEY='' KAJI_NOTARY_PROFILE=kaji $build --check
+refused "Apple's notary needs" env NSGO_NOTARY_ISSUER= $build --check
+refused 'the keychain has the key for updates' env NSGO_UPDATES_KEY= $build --check
+echo key > "$dir/keychain"
+NSGO_UPDATES_KEY='' $build --check
+rm "$dir/keychain"
+cp "$dir/identities" "$dir/all"
+grep -vF "$good" "$dir/all" > "$dir/identities"
+refused 'certificate of the team LXCL4Z68GU' $build --check
+cp "$dir/all" "$dir/identities"
+
+# The desktop app: the certificate of the right team, all targets, the number of the daemon, and another try for the notary.
+: > "$dir/calls"
+echo once > "$dir/broken"
+$build ade 0.2.4.113 > "$dir/out" 2>&1 || { cat "$dir/out" >&2; exit 1; }
+has '-sign 2222222222222222222222222222222222222222 '
+has '-target macos_arm64,linux_x64,linux_arm64 '
+has "server.Version=0.2.4.113 -X github.com/yldm-ai/kaji/packages/daemon/server.Channel=release -X github.com/yldm-ai/kaji/packages/daemon/server.Commit=$commit"
+has 'carry-desktop macos_arm64,linux_x64,linux_arm64 apps/ade/dist/releases'
+has 'xcrun stapler validate apps/ade/dist/releases/kaji-0.2.4.113-macos-arm64.dmg'
+[[ "$(grep -c 'nsgo build' "$dir/calls")" == 2 ]]
+: > "$dir/calls"
+$publish ade 0.2.4.113
+has 'attach apps/ade/dist/releases v0.2.4.113'
+has 'attach apps/ade/dist/releases v0.2.4.114'
+: > "$dir/calls"
+BEHIND='' $publish ade 0.2.4.113
+hasnt 'v0.2.4.114'
+
+# Another client carries the daemon of the release, and is published to its feed, whose list comes last.
+: > "$dir/calls"
+KAJI_NOTARY_PROFILE=kaji $build studio 0.1.1.100 > "$dir/out" 2>&1 || { cat "$dir/out" >&2; exit 1; }
+has '-notarize kaji -target macos_arm64 -ldflags -X github.com/yldm-ai/kaji/apps/internal/system/localdaemon.backendVersion=0.2.4.113'
+hasnt 'linux'
+: > "$dir/calls"
+echo once > "$dir/refused"
+$publish studio 0.1.1.100
+diff - "$dir/calls" <<'C'
+gh release create studio-feed --prerelease --latest=false
+gh release upload studio-feed kaji-studio-0.1.1.100-macos-arm64.dmg
+gh release create studio-v0.1.1.100 --latest=false kaji-studio-0.1.1.100-macos-arm64.dmg nsgo-update.yaml
+gh release upload studio-feed nsgo-update.yaml
+C
+touch "$dir/feed"
+: > "$dir/calls"
+$publish studio 0.1.1.100
+hasnt 'create studio-feed'
+
+SIGNED_BY=OTHER67890 refused 'is not signed by the team LXCL4Z68GU' $build studio 0.1.1.100
+printf 'a\nb\nc\n' > "$dir/broken"
+refused 'starts again in 300 seconds' $build studio 0.1.1.100

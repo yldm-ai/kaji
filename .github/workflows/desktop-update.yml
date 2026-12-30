@@ -1,7 +1,7 @@
 name: Update desktop app
-# Builds the desktop app for a release of the daemon that is out, and puts it into that release and into the latest one, where installed apps find it within an hour. It starts by hand only: the app is built on the maintainer's Mac with `make release-desktop`, and this is for when that Mac is not there.
+# Builds the desktop app for a release of the daemon that is out, and puts it into that release and into the latest one, where installed apps find it within an hour.
 #
-# For a release that exists: `gh workflow run desktop-update.yml --ref <tag>`. See .agents/notes/implemented/feature/2026-12-30-the-desktop-app-follows-the-daemon.md.
+# It starts only by hand: `gh workflow run desktop-update.yml --ref <tag>`. `kaji rollout` builds the clients for computers on a Mac of the maintainers after each release, with the same scripts, as `make release-desktop` does by hand, and this is for a time when no such Mac can. See .agents/notes/implemented/feature/2026-12-30-the-desktop-app-follows-the-daemon.md.
 on:
   workflow_dispatch:
 
@@ -79,10 +79,6 @@ jobs:
       contents: write
     runs-on: macos-latest
     timeout-minutes: 180
-    env:
-      # All or none, see .github/scripts/carry-desktop.sh.
-      TARGETS: macos_arm64,linux_x64,linux_arm64
-      RELEASES: apps/ade/dist/releases
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -96,7 +92,6 @@ jobs:
         with:
           voice-token: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
           office-token: ${{ secrets.NSGO_OFFICE_READ_TOKEN }}
-      - run: go build -o "$RUNNER_TEMP/nsgo" github.com/nsgo-dev/nsgo/cmd/nsgo
       # The updater installs a Mac update only when the team that signed the running app signed it too.
       - id: macos
         uses: ./.github/actions/macos-signing
@@ -104,60 +99,18 @@ jobs:
           certificate: ${{ secrets.MACOS_CERTIFICATE }}
           certificate-password: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
           notary-key: ${{ secrets.APPSTORE_API_KEY_P8 }}
-      - name: Build, sign and notarize the packages
+      - name: Build, sign, notarize and check the packages
         env:
-          IDENTITY: ${{ steps.macos.outputs.identity }}
           NSGO_NOTARY_KEY: ${{ steps.macos.outputs.notary-key }}
           NSGO_NOTARY_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
           NSGO_NOTARY_ISSUER: ${{ secrets.APPSTORE_API_ISSUER_ID }}
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
-        run: |
-          set -euo pipefail
-          : "${NSGO_UPDATES_KEY:?Set the secret matching apps/ade/nsgo.yaml updates.key}"
-          server=github.com/yldm-ai/kaji/packages/daemon/server
-          ldflags="-X $server.Version=${GITHUB_REF_NAME#v} -X $server.Channel=release -X $server.Commit=$GITHUB_SHA"
-          if [[ -n "$SENTRY_DSN" ]]; then
-            ldflags+=" -X github.com/yldm-ai/kaji/apps/internal/system/errtrack.DSN=$SENTRY_DSN"
-          fi
-          # Apple's notary and the timestamps of the signatures fail now and then. What is compiled stays in Go's cache.
-          for pause in 60 300 0; do
-            rm -rf apps/ade/dist
-            if "$RUNNER_TEMP/nsgo" build -channel direct -version "${GITHUB_REF_NAME#v}" -sign "$IDENTITY" -target "$TARGETS" -ldflags "$ldflags" apps/ade; then break; fi
-            if [[ "$pause" == 0 ]]; then exit 1; fi
-            echo "::warning::The build failed and starts again in $pause seconds."
-            sleep "$pause"
-          done
-          .github/scripts/finish-desktop.sh "$RELEASES"
-      - name: Check the signature, the notarization and the signed list
-        env:
-          AUTHORITY: ${{ steps.macos.outputs.authority }}
-        run: |
-          set -euo pipefail
-          version=${GITHUB_REF_NAME#v}
-          app="apps/ade/dist/Kaji-$version-macos_arm64/Kaji.app"
-          codesign --verify --deep --strict --verbose=2 "$app"
-          for file in "$app" "$app/Contents/MacOS/kaji-cli"; do
-            details=$(codesign -dvv "$file" 2>&1)
-            grep -F "Authority=$AUTHORITY" <<< "$details"
-          done
-          [[ "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" == "$version" ]]
-          dmg="$RELEASES/kaji-$version-macos-arm64.dmg"
-          xcrun stapler validate "$dmg"
-          spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
-          "$RUNNER_TEMP/nsgo" publish preflight updates -target "$TARGETS" -channel direct -version "$version" apps/ade
-          GH_TOKEN='' .github/scripts/carry-desktop.sh "$TARGETS" "$RELEASES"
+        run: .github/scripts/build-client.sh ade "${GITHUB_REF_NAME#v}"
       - name: Put the app into its release and into the latest one
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          .github/scripts/attach-desktop.sh "$RELEASES" "$GITHUB_REF_NAME"
-          # The daemon went on to a newer version meanwhile, most of the time. A release that is on its way right now is found by the run it starts.
-          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-          if [[ "$latest" != "$GITHUB_REF_NAME" && "$(.github/scripts/attach-desktop.sh --behind)" == "$latest" ]]; then
-            .github/scripts/attach-desktop.sh "$RELEASES" "$latest"
-          fi
+        run: .github/scripts/publish-client.sh ade "${GITHUB_REF_NAME#v}"
       - name: Remove the signing keychain and the notary key
         if: always() && steps.macos.outputs.keychain != ''
         env:

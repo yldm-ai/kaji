@@ -172,8 +172,13 @@ func (r *HookRollout) what() string {
 
 func (r *HookRollout) describeClient(eventType string) string {
 	label := r.Client + " client"
-	if strings.EqualFold(r.Client, "ios") {
+	switch strings.ToLower(r.Client) {
+	case "ios":
 		label = "iOS phone client"
+	case "desktop":
+		label = "desktop app"
+	case "studio", "muse", "ops":
+		label = "Kaji " + strings.ToUpper(r.Client[:1]) + strings.ToLower(r.Client[1:])
 	}
 	what := r.what()
 	if r.BuildNumber > 0 && !strings.Contains(what, fmt.Sprintf("(%d)", r.BuildNumber)) {

@@ -57,7 +57,7 @@ func Sign(ctx context.Context, tool string, key SigningKey, version string, prot
 		args = append(args, target+":binary="+binaries[platform])
 	}
 	cmd := exec.CommandContext(ctx, tool, args...)
-	cmd.Env = append(os.Environ(), KeyVariable+"="+key.secret)
+	cmd.Env = key.Environ(os.Environ())
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("sign the release: %w: %s", err, strings.TrimSpace(string(output)))
 	}
@@ -75,4 +75,9 @@ func Sign(ctx context.Context, tool string, key SigningKey, version string, prot
 		}
 	}
 	return nil
+}
+
+// Environ returns env with the key in KeyVariable, for a command that signs a release itself. No other command gets it.
+func (k SigningKey) Environ(env []string) []string {
+	return append(env, KeyVariable+"="+k.secret)
 }

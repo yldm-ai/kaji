@@ -35,6 +35,9 @@ jobs:
       - run: .github/scripts/carry-desktop_test.sh
       - run: .github/scripts/attach-desktop_test.sh
       - run: .github/scripts/clients-passed_test.sh
+      - run: .github/scripts/standalone-clients_test.sh
+      - run: .github/scripts/retry-unassigned_test.sh
+      - run: .github/scripts/build-client_test.sh
       - run: .github/scripts/finish-desktop_test.sh
       - run: .github/scripts/release-desktop_test.sh
       - run: .github/scripts/dev-version_test.sh

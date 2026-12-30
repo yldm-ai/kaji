@@ -13,7 +13,7 @@ The user decided on 2026-12-30: a client goes out only when its tests passed for
 - `.github/workflows/clients.yml` holds the tests of the clients, in parts. CI calls it for all of them, and a release for its own: `ade`, `studio`, or `others` for every other client, and always `shared`.
 - `studio-release.yml`, which releases every client for the Mac except the ADE, looks whether the commit has passed already and runs the tests otherwise. It signs and publishes nothing when they fail.
 - `backend-release.yml` runs the tests of the ADE when `KAJI_DESKTOP_TARGETS` is set. When they fail, the release has the new commands and the installers of the release before, which is what `carry-desktop.sh` does for every release without a desktop app.
-- `release-desktop.sh`, which builds the app on a Mac for a release of the daemon that is out ([2026-12-30-the-desktop-app-follows-the-daemon](../feature/2026-12-30-the-desktop-app-follows-the-daemon.md)), runs the tests of the ADE itself unless the commit has passed on GitHub already. `desktop-update.yml` does the same on GitHub. Both run them with `test-clients.sh`.
+- `kaji rollout`, which builds the clients for computers after each release ([2026-12-30-the-desktop-app-follows-the-daemon](../feature/2026-12-30-the-desktop-app-follows-the-daemon.md)), runs the tests of each on the same Mac unless the commit has passed already. `release-desktop.sh` does so by hand for the desktop app, and `desktop-update.yml` on GitHub. All run them with `test-clients.sh`.
 - `make build-phone-store` asks `clients-passed.sh` first, because the phone app is built and uploaded from a computer of a developer. It refuses a commit without a result, and files that are not committed.
 - No result counts as not passed. GitHub often has no Mac to run a job, and a release that takes this for a pass checks nothing.
 
@@ -22,7 +22,7 @@ The user decided on 2026-12-30: a client goes out only when its tests passed for
 ## Alternatives considered
 
 - **Also hold the daemon back**: a fault on a page of the phone would then keep a repair of the daemon from every computer, for the half hour to hour that the clients take.
-- **Test the clients in the rollout**: it would find faults after every merge. The computer that builds the rollouts has no room and no time for it, and the tests of the clients wait in real time for a real daemon, which a busy computer exceeds.
+- **Hold a rollout of the daemon until the clients are tested**: it would find faults after every merge. The daemon would wait for them each time. The tests also wait in real time for a real daemon, which a busy computer exceeds, so for a release they run in a build slot, beside the rollout and after it.
 - **Only warn**: this is what a CI that somebody has to start and read already did.
 - **Accept the result of an earlier commit when no client changed since**: the clients are tested with the daemon of the same commit, so nearly every merge can break them.
 
