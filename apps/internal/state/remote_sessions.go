@@ -3,7 +3,6 @@ package state
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -49,9 +48,9 @@ type RemoteHostStatus int
 const (
 	// RemoteOnline is a host whose lists are live: streamed by the app's own session, or polled recently through the active daemon.
 	RemoteOnline RemoteHostStatus = iota
-	// RemoteStale is a host whose lists are not current while nothing says yet that it is gone: a polled one whose last list is late or older than remoteSessionsStaleAfter while its link is up, or one whose connection dropped less than regainGrace ago.
+	// RemoteStale is a host whose lists are not current while nothing says yet that it is gone: a polled one whose last list is late or older than remoteSessionsStaleAfter while its link is up, or one whose connection dropped less than regainGrace ago. A polled one whose link is up stays so however its lists fail (Linked).
 	RemoteStale
-	// RemoteOffline is a host the app cannot reach: its session or link has been down for regainGrace, or it refuses its lists. Its rows keep the last lists, and its actions are off.
+	// RemoteOffline is a host the app cannot reach: its session or link has been down for regainGrace. Its rows keep the last lists, and its actions are off.
 	RemoteOffline
 )
 
@@ -115,16 +114,30 @@ func clearIn(sessions []protocol.SessionSnapshot, sessionID string, clear func(a
 
 func (a *remoteAnswer) isThrough() bool { return a.through }
 
-// remoteHostStatus is the status of a polled host whose link is up, from when its last list came and how the one after it failed, if it did. A computer under load answers late, which does not make it offline: the daemon that is linked to it would say so.
+// remoteHostStatus is the status of a polled host whose link is up, from when its last list came and how the one after it failed, if it did. It is never RemoteOffline: that is for the daemon to say that lists the host. A list also fails when the host is busy, or when the entry has no way of its own to a host that the control computer reaches.
 func remoteHostStatus(failed error, fetched, now time.Time) RemoteHostStatus {
-	old := now.Sub(fetched) > remoteSessionsStaleAfter
-	switch {
-	case failed != nil && old && !errors.Is(failed, context.DeadlineExceeded):
-		return RemoteOffline
-	case failed != nil || old:
+	if failed != nil || now.Sub(fetched) > remoteSessionsStaleAfter {
 		return RemoteStale
 	}
 	return RemoteOnline
+}
+
+// Linked reports whether the daemon that lists h says that h is online, whether or not its lists arrive.
+func (h RemoteHost) Linked() bool {
+	return h.Hub && h.Status != RemoteOffline && h.Lost.IsZero()
+}
+
+// LinkedTo reports whether a daemon among hosts says that the computer with serverID is online.
+func LinkedTo(hosts map[string]RemoteHost, serverID string) bool {
+	if serverID == "" {
+		return false
+	}
+	for _, h := range hosts {
+		if h.ServerID == serverID && h.Linked() {
+			return true
+		}
+	}
+	return false
 }
 
 // connected reports whether a request to h can go out now. A host that has just dropped does not count as offline yet, and takes none.

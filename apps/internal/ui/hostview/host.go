@@ -131,9 +131,10 @@ func StateOf(app *state.AppState, h state.HostEntry) State {
 		}
 		return State{Since: LostSince(app)}
 	}
-	remote, ok := app.RemoteSessions.Get()[h.ID]
+	remotes := app.RemoteSessions.Get()
+	remote, ok := remotes[h.ID]
 	switch {
-	case ok && remote.Status == state.RemoteOnline:
+	case ok && remote.Status == state.RemoteOnline, !app.Unreachable() && Linked(remotes, h.ID, h.ServerID):
 		return State{Online: true}
 	case ok && remote.Status == state.RemoteStale && !app.Unreachable(), app.DialingHosts.Get()[h.ID]:
 		return State{Connecting: true}
@@ -142,6 +143,12 @@ func StateOf(app *state.AppState, h state.HostEntry) State {
 		return State{Since: remote.Fetched}
 	}
 	return State{Since: remote.Lost}
+}
+
+// Linked reports whether the daemon that the app is connected to says that the computer with id is online. serverID names one that the app has saved and never reached itself.
+func Linked(remotes map[string]state.RemoteHost, id, serverID string) bool {
+	r := remotes[id]
+	return r.Linked() || !r.Hub && r.Status == state.RemoteOffline && state.LinkedTo(remotes, cmp.Or(r.ServerID, serverID)) || r.ID == "" && state.LinkedTo(remotes, serverID)
 }
 
 // Words says how a computer is: connected and how, connecting, or since when it is offline.

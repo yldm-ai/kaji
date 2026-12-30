@@ -37,7 +37,8 @@ func resolveHostState(hostID, activeID, connStatus string, unreachable bool, los
 	}
 	remote, ok := remotes[hostID]
 	switch {
-	case ok && remote.Status == state.RemoteOnline:
+	// A paired computer has its serverId as its ID.
+	case ok && remote.Status == state.RemoteOnline, !unreachable && hostview.Linked(remotes, hostID, hostID):
 		return hostview.State{Online: true}
 	case ok && remote.Status == state.RemoteStale && !unreachable, dialing[hostID]:
 		return hostview.State{Connecting: true}
