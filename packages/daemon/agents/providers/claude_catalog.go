@@ -152,16 +152,6 @@ func buildClaudeThinkingOptions(efforts []string, def string) []protocol.AgentSe
 	return out
 }
 
-func claudeThinkingOptions(efforts []string, def string) []protocol.AgentSelectOption {
-	if def == claudeDefaultEffort && len(efforts) == len(claudeEffortsFamily) && &efforts[0] == &claudeEffortsFamily[0] {
-		return defaultClaudeThinkingOptions
-	}
-	if def == "high" && len(efforts) == len(claudeEffortsStandard) && &efforts[0] == &claudeEffortsStandard[0] {
-		return defaultClaudeStandardThinkingOptions
-	}
-	return buildClaudeThinkingOptions(efforts, def)
-}
-
 func buildClaudeAliasModels() []protocol.AgentModelDefinition {
 	out := make([]protocol.AgentModelDefinition, 0, len(claudeModelFamilies))
 	for _, f := range claudeModelFamilies {

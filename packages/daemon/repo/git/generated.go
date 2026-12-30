@@ -458,10 +458,6 @@ func newGeneratedIndexWithLayout(ctx context.Context, cwd string, layout repoLay
 	return newGeneratedIndexFromPathsWithLayout(ctx, cwd, layout, paths, load)
 }
 
-func newGeneratedIndexFromPaths(ctx context.Context, cwd string, paths []string, load bool) *generatedIndex {
-	return newGeneratedIndexFromPathsWithLayout(ctx, cwd, repoLayout{}, paths, load)
-}
-
 func newGeneratedIndexFromPathsWithLayout(ctx context.Context, cwd string, layout repoLayout, paths []string, load bool) *generatedIndex {
 	if !mayHaveGitAttributes(layout, paths) {
 		return &generatedIndex{load: load}

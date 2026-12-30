@@ -652,17 +652,6 @@ func writeLessonNote(b *strings.Builder, num int, room, title, body1, body2 stri
 	}
 }
 
-func formatLessonNote(num int, room, title, body1, body2 string, limit int) string {
-	var b strings.Builder
-	est := len(room) + len(title) + len(body1) + len(body2) + 24
-	if est > limit+16 {
-		est = limit + 16
-	}
-	b.Grow(est)
-	writeLessonNote(&b, num, room, title, body1, body2, limit)
-	return b.String()
-}
-
 // Keep a stable record of accepted decisions in the assignment so a resumed run sees the same context. The newest records and the ones closest to the brief keep their details; the rest keep their brief and outcome, most relevant first, so a long project does not forget earlier decisions.
 func projectLessons(items []protocol.BotItem, m *protocol.StudioMission, brief string) []string {
 	if m.ProjectID == "" {

@@ -206,17 +206,6 @@ func newLineMatcher(query string, caseSensitive, wholeWord, isRegex bool) (*line
 	return m, regexErr
 }
 
-func (m *lineMatcher) canUseFastForData(data []byte) bool {
-	if !m.fastLiteral {
-		return false
-	}
-	if m.caseSensitive || !m.hasUnicodeFoldRisk {
-		return true
-	}
-	// Only fall back to RE2 if the data actually contains non-ASCII bytes.
-	return isPureASCII(data)
-}
-
 func isPureASCII(b []byte) bool {
 	for _, c := range b {
 		if c >= utf8.RuneSelf {
@@ -351,17 +340,6 @@ func equalFoldASCII(raw, lowerNeedle []byte) bool {
 		}
 	}
 	return true
-}
-
-// matchDataFast checks whether data contains at least one match (whole-file prefilter).
-func (m *lineMatcher) matchData(data []byte, useFast bool) bool {
-	if !m.literal {
-		return true
-	}
-	if useFast {
-		return m.indexFast(data, 0) >= 0
-	}
-	return m.regex().Match(data)
 }
 
 // findLineLocs appends up to contentSearchMaxLineRunes non-empty match ranges on line into dst.

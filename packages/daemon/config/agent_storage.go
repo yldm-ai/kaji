@@ -507,14 +507,6 @@ func (m *Manager) writeDaemonConfig(cfg protocol.DaemonConfig) error {
 }
 
 // Publish a new sealed record before switching the YAML pointer. A failed file write leaves the previous record usable.
-func (m *Manager) writeConfig(raw []byte) error {
-	var tree map[string]any
-	if err := yaml.Unmarshal(raw, &tree); err != nil {
-		return err
-	}
-	return m.writeConfigTree(tree, false)
-}
-
 func (m *Manager) writeConfigTree(tree map[string]any, agentUnchanged bool) error {
 	if agentUnchanged && m.agentRef != "" && m.lastAgentYAML != "" {
 		if curSigs := m.statAgentStorage(); curSigs.keySig.exists && curSigs.dbSig.exists && curSigs == m.lastAgentSigs {

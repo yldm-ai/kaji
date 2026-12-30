@@ -29,13 +29,6 @@ type gitAttrStamp struct {
 	infoAttrs fastFileMeta
 }
 
-func readGitAttrStamp(topLevel, commonDir string) gitAttrStamp {
-	return gitAttrStamp{
-		rootAttrs: fastStat(filepath.Join(topLevel, ".gitattributes")),
-		infoAttrs: fastStat(filepath.Join(commonDir, "info", "attributes")),
-	}
-}
-
 func readGitAttrStampLayout(layout repoLayout) gitAttrStamp {
 	rootP := layout.rootAttrsPath
 	if rootP == "" {

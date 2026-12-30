@@ -902,14 +902,6 @@ func exceptPaths(names []string) []string {
 // ignorePattern escapes a path for a gitignore pattern.
 var ignorePattern = strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`, " ", `\ `)
 
-func readWorktreeFile(top, rel string) string {
-	b, err := readWorkingFile(top, rel)
-	if err != nil {
-		return ""
-	}
-	return string(b)
-}
-
 // Commits returns a page of commit history with parent hashes and refs for the commit graph, 60 commits when the request names no limit and 500 at most.
 func (s *Service) Commits(ctx context.Context, req protocol.CheckoutCommitsRequest) ([]protocol.GitCommit, error) {
 	cwd, limit := req.Cwd, req.Limit

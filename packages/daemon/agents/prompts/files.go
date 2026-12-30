@@ -119,11 +119,6 @@ func countPromptCloneSizes(in []protocol.SavedPrompt) (fields, options, shadows 
 	return fields, options, shadows
 }
 
-func clonePrompts(in []protocol.SavedPrompt) []protocol.SavedPrompt {
-	nf, no, ns := countPromptCloneSizes(in)
-	return clonePromptsWithCounts(in, nf, no, ns)
-}
-
 func clonePromptsWithCounts(in []protocol.SavedPrompt, totalFields, totalOptions, totalShadows int) []protocol.SavedPrompt {
 	if in == nil {
 		return nil

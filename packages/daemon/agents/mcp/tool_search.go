@@ -416,15 +416,6 @@ func searchTermsInto(out []string, query string) []string {
 	return out
 }
 
-func compactJSONTextResult(v any) *sdkmcp.CallToolResult {
-	b, _ := jsonv2.Marshal(v, mcpJSONMarshalOpts)
-	return &sdkmcp.CallToolResult{
-		Content: []sdkmcp.Content{
-			&sdkmcp.TextContent{Text: string(b)},
-		},
-	}
-}
-
 type toolSearchInput struct {
 	Query string `json:"query" jsonschema:"Words describing the tools you need, or exact tool names (for example: terminal, schedule cron, browser screenshot, pull request)"`
 }

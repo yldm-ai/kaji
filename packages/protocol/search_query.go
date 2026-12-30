@@ -425,18 +425,6 @@ func lowerASCIIFast(s string) string {
 	return s
 }
 
-func (q *SearchQuery) addTerm(text string, neg bool) {
-	t := NormalizeSearchText(text)
-	if t == "" {
-		return
-	}
-	if neg {
-		q.Exclude = append(q.Exclude, t)
-	} else {
-		q.Terms = append(q.Terms, t)
-	}
-}
-
 // applyField records one field filter, reporting false for a value the field does not take.
 func (q *SearchQuery) applyField(field, v string, now time.Time) bool {
 	lv := lowerASCIIFast(v)
@@ -567,10 +555,6 @@ func nextSpaceOrLen(s string, i int) (pos int, isSpace bool, sz int) {
 	}
 	r, n := utf8.DecodeRuneInString(s[i:])
 	return i, unicode.IsSpace(r), n
-}
-
-func scanSearchTokens(q string) []searchToken {
-	return scanSearchTokensInto(q, nil)
 }
 
 func scanSearchTokensInto(q string, out []searchToken) []searchToken {
@@ -827,11 +811,6 @@ func (sc *searchNormScratch) foldString(s string) []byte {
 	}
 	sc.folded = out
 	return out
-}
-
-func (sc *searchNormScratch) foldBytes(b []byte) []byte {
-	sc.iterNFKD.Init(norm.NFKD, b)
-	return sc.finishFold(len(b))
 }
 
 func (sc *searchNormScratch) finishFold(sizeHint int) []byte {

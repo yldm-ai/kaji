@@ -498,27 +498,27 @@ func TestDirectoryFingerprintDetectsChanges(t *testing.T) {
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	fp1 := computeFingerprint(sh, &ws)
-	fp2 := computeFingerprint(sh, &ws)
+	fp1 := sh.hashWorkspace(&ws)
+	fp2 := sh.hashWorkspace(&ws)
 	if fp1 != fp2 {
 		t.Fatal("identical workspace produced different fingerprints")
 	}
 
 	wsTitle := ws
 	wsTitle.Title = "Changed"
-	if computeFingerprint(sh, &wsTitle) == fp1 {
+	if sh.hashWorkspace(&wsTitle) == fp1 {
 		t.Fatal("title change not detected")
 	}
 
 	wsSlice := ws
 	wsSlice.LabelIDs = []string{"a", "c"}
-	if computeFingerprint(sh, &wsSlice) == fp1 {
+	if sh.hashWorkspace(&wsSlice) == fp1 {
 		t.Fatal("slice element change not detected")
 	}
 
 	wsMap := ws
 	wsMap.Env = map[string]string{"K1": "V1", "K2": "V3"}
-	if computeFingerprint(sh, &wsMap) == fp1 {
+	if sh.hashWorkspace(&wsMap) == fp1 {
 		t.Fatal("map value change not detected")
 	}
 
@@ -527,7 +527,7 @@ func TestDirectoryFingerprintDetectsChanges(t *testing.T) {
 	wsNil.LabelIDs = nil
 	wsEmpty := ws
 	wsEmpty.LabelIDs = []string{}
-	if computeFingerprint(sh, &wsNil) != computeFingerprint(sh, &wsEmpty) {
+	if sh.hashWorkspace(&wsNil) != sh.hashWorkspace(&wsEmpty) {
 		t.Fatal("omitempty nil vs empty slice should share fingerprint")
 	}
 }

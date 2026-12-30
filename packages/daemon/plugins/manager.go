@@ -643,10 +643,6 @@ func scriptHookPath(p protocol.PluginManifest, hookName string) string {
 	return ""
 }
 
-func scriptHookPathAt(p protocol.PluginManifest, hooksDir, hookName string) string {
-	return scriptHookPathAtPtr(&p, hooksDir, hookName)
-}
-
 func scriptHookPathAtPtr(p *protocol.PluginManifest, hooksDir, hookName string) string {
 	if p.Hooks != nil {
 		if rel := strings.TrimSpace(p.Hooks[hookName]); rel != "" {

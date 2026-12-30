@@ -131,16 +131,6 @@ func (s *Service) SetExternalSources(fn func(context.Context) []protocol.UsageSn
 	s.external = fn
 }
 
-func (s *Service) isSourceEnabled(pluginID string) bool {
-	s.mu.RLock()
-	fn := s.pluginFilter
-	s.mu.RUnlock()
-	if fn == nil {
-		return true
-	}
-	return fn(pluginID)
-}
-
 // Snapshot returns the cached UsageSnapshots while they are fresh, or reads every enabled usage source. Requests that overlap share one reading, which goes on when the client that asked for it leaves; that client gets what is cached.
 func (s *Service) Snapshot(ctx context.Context, forceRefresh bool) []protocol.UsageSnapshot {
 	if !forceRefresh {

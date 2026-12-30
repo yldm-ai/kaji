@@ -187,15 +187,6 @@ type Accumulator struct {
 	truncated bool
 }
 
-func headTailBudgets(max int) (int, int) {
-	avail := max - len(TruncationMarker)
-	if avail < 0 {
-		avail = 0
-	}
-	head := avail / 2
-	return head, avail - head
-}
-
 // Append adds a chunk of output in O(len(chunk)) time without periodic tail compactions.
 func (a *Accumulator) Append(chunk string) {
 	if chunk == "" {
