@@ -57,6 +57,7 @@ func checkNote(t *testing.T, a *focused.Team, live bool) {
 	}
 	a.Press("id:review-local")
 	a.WaitFor("id:review-choose", wait)
+	a.WaitFor("id:review-choose >> text:payments", wait)
 	a.Press("id:review-choose")
 	a.WaitFor("id:focus-workspace-"+a.Workspace.ID, wait)
 }

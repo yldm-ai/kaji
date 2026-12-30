@@ -25,6 +25,9 @@ func TestFocusedOps(t *testing.T) {
 		t.Fatalf("load width %v cannot fit three digits and two decimals", width)
 	}
 	a.Screenshot("ops")
+	a.Type("id:focus-search", "unmatched-search")
+	a.WaitFor("id:focus-no-workspaces", wait)
+	a.Clear("id:focus-search")
 	a.Type("id:focus-search", a.Workspace.Cwd)
 	a.WaitFor("id:focus-workspace-"+a.Workspace.ID, wait)
 	a.Press("id:focus-workspace-" + a.Workspace.ID)
@@ -32,6 +35,19 @@ func TestFocusedOps(t *testing.T) {
 	a.Screenshot("deploy")
 	a.Press("id:focus-back")
 	a.WaitFor("id:ops-refresh", wait)
+}
+
+func TestOpsAttention(t *testing.T) {
+	a := focused.Start(t, shell.Client, "ops", true)
+	const wait = 20 * time.Second
+	row := "id:ops-task-" + a.Second.ID
+	a.WaitFor(row, wait)
+	a.Settle()
+	a.Screenshot("ops-attention")
+	a.Press(row)
+	a.WaitFor("id:focus-back", wait)
+	a.Press("id:focus-back")
+	a.WaitFor(row, wait)
 }
 
 func TestLocalDeploymentConfig(t *testing.T) {
