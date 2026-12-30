@@ -726,3 +726,47 @@ func TestRoomLeadFollowsProfile(t *testing.T) {
 		t.Fatalf("reception %+v", c)
 	}
 }
+
+func TestWingNamesAHireWithoutANameByTheRole(t *testing.T) {
+	hires := make([]protocol.StudioHire, 16)
+	tasks := make([]protocol.StudioTask, 16)
+	for i := range 16 {
+		name := fmt.Sprintf("Dev %d", i)
+		if i == 0 {
+			name = "#01"
+		}
+		hires[i] = protocol.StudioHire{
+			EmployeeID: fmt.Sprintf("emp-%02d", i),
+			Name:       name,
+			Role:       "backend",
+			Group:      fmt.Sprintf("g-%d", i%4),
+			SessionID:  fmt.Sprintf("se-%02d", i),
+		}
+		tasks[i] = protocol.StudioTask{
+			EmployeeID: hires[i].EmployeeID,
+			SessionID:  hires[i].SessionID,
+			Status:     "running",
+		}
+	}
+	it := protocol.BotItem{
+		ID:     "m-1",
+		Number: 3,
+		Studio: &protocol.StudioMission{NativeSwarm: true, Level: 1, Hires: hires, Tasks: tasks},
+	}
+	wings := swarmWings(it.Studio, len(hires))
+	if len(wings) == 0 {
+		t.Fatal("expected wings")
+	}
+	crews := wingCrews(it, wings[0], func(r companydata.StudioRoom) string { return r.ID })
+	foundHire0 := false
+	for i := range crews {
+		for seat := range crews[i].Names {
+			if crews[i].Names[seat] == "01 · backend" {
+				foundHire0 = true
+			}
+		}
+	}
+	if !foundHire0 {
+		t.Fatal("expected #01 hire to fall back to role name '01 · backend'")
+	}
+}

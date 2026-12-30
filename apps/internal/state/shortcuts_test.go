@@ -178,3 +178,15 @@ func TestSessionConfigOpensInAWorkspace(t *testing.T) {
 		t.Fatal("session.config did not open the composer's configuration in the workspace")
 	}
 }
+
+func TestShortcutActionByIDFindsEveryAction(t *testing.T) {
+	for _, want := range ShortcutActions {
+		got, ok := ShortcutActionByID(want.ID)
+		if !ok || got.ID != want.ID || got.Default != want.Default || got.Group != want.Group || got.Scope != want.Scope {
+			t.Fatalf("ShortcutActionByID(%q) = (%+v, %v), want %+v", want.ID, got, ok, want)
+		}
+	}
+	if _, ok := ShortcutActionByID("does.not.exist"); ok {
+		t.Fatal("ShortcutActionByID returned ok for missing ID")
+	}
+}

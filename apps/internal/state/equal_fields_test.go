@@ -98,3 +98,17 @@ func TestQuestionThatTurnsOptionsOnlyIsAnotherQuestion(t *testing.T) {
 		t.Fatal("expected OptionsOnly change to be detected")
 	}
 }
+
+func TestEqualTimelineItemSeesInterruptedAndHandover(t *testing.T) {
+	base := protocol.TimelineItem{Type: protocol.TimelineTurnInterrupted, Interrupted: protocol.TurnInterruptedStopped}
+	diff := base
+	diff.Interrupted = protocol.TurnInterruptedDaemonExit
+	if EqualTimelineItem(base, diff) {
+		t.Fatal("equalTimelineItem missed Interrupted change")
+	}
+	h1 := protocol.TimelineItem{Type: protocol.TimelineModelBackup, Handover: &protocol.ModelHandover{FromModel: "a", ToModel: "b"}}
+	h2 := protocol.TimelineItem{Type: protocol.TimelineModelBackup, Handover: &protocol.ModelHandover{FromModel: "a", ToModel: "c"}}
+	if EqualTimelineItem(h1, h2) {
+		t.Fatal("equalTimelineItem missed Handover change")
+	}
+}

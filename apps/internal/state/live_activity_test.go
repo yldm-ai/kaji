@@ -1074,3 +1074,37 @@ func TestAnUpdateConfirmsTheSessions(t *testing.T) {
 		t.Errorf("after the update the sessions are confirmed as of %v, as before it", got)
 	}
 }
+
+func TestLiveSessionsAreNamedByTheirWorkAndSorted(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	workspaces := []protocol.Workspace{
+		{ID: "ws-1", Title: "Alpha"},
+		{ID: "ws-2", Title: "Beta"},
+		{ID: "ws-3", Title: "Gamma"},
+	}
+	t1 := now.Add(-10 * time.Minute)
+	t2 := now.Add(-5 * time.Minute)
+	t3 := now.Add(-2 * time.Minute)
+	sessions := []protocol.SessionSnapshot{
+		// Single live session in ws-1 -> renamed to workspace title "Alpha".
+		{ID: "s-1", WorkspaceID: "ws-1", Title: "Session 1", Status: protocol.SessionStatusRunning, TurnStartedAt: &t1},
+		// Two live sessions in ws-2 -> keep their own session titles.
+		{ID: "s-2a", WorkspaceID: "ws-2", Title: "First in Beta", Status: protocol.SessionStatusRunning, TurnStartedAt: &t2},
+		{ID: "s-2b", WorkspaceID: "ws-2", Title: "Second in Beta", Status: protocol.SessionStatusRunning, TurnStartedAt: &t3},
+		// Permission waiting in ws-3 -> sorted ahead of working sessions.
+		{ID: "s-3", WorkspaceID: "ws-3", Title: "Perm Session", PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p1", CreatedAt: t2}}},
+	}
+	got := liveSessionsOf("srv", workspaces, sessions, now)
+	sortLive(got)
+	if len(got) != 4 {
+		t.Fatalf("len=%d, want 4", len(got))
+	}
+	// Permission first, then Working newest-started first (t3, t2, t1).
+	wantOrder := []string{"s-3", "s-2b", "s-2a", "s-1"}
+	wantTitles := []string{"Gamma", "Second in Beta", "First in Beta", "Alpha"}
+	for i := range wantOrder {
+		if got[i].ID != wantOrder[i] || got[i].Title != wantTitles[i] {
+			t.Fatalf("slot %d: got (%s, %q), want (%s, %q)", i, got[i].ID, got[i].Title, wantOrder[i], wantTitles[i])
+		}
+	}
+}

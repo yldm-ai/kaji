@@ -85,3 +85,32 @@ func TestWorkspaceHiddenByProvenance(t *testing.T) {
 		t.Fatal("no filter hides nothing")
 	}
 }
+
+func TestNestWorkspacesKeepsDepthOfAFlatListAndOfCycles(t *testing.T) {
+	// NestWorkspaces flat fast-path keeps Depth != nil and nested/collapsed/cycle parity.
+	flat := []protocol.Workspace{{ID: "w1"}, {ID: "w2"}}
+	rows, depth, children := NestWorkspaces(flat, nil)
+	if len(rows) != 2 || depth == nil || len(depth) != 0 || len(children) != 0 {
+		t.Fatalf("flat NestWorkspaces = (%d, %v, %v)", len(rows), depth, children)
+	}
+	nested := []protocol.Workspace{
+		{ID: "p1"},
+		{ID: "c1", ParentWorkspaceID: "p1"},
+		{ID: "g1", ParentWorkspaceID: "c1"},
+		{ID: "c2", ParentWorkspaceID: "p1"},
+		{ID: "cycA", ParentWorkspaceID: "cycB"},
+		{ID: "cycB", ParentWorkspaceID: "cycA"},
+	}
+	rows, depth, children = NestWorkspaces(nested, func(id string) bool { return id == "c1" })
+	wantIDs := []string{"p1", "c1", "c2", "cycA", "cycB"}
+	gotIDs := make([]string, len(rows))
+	for i, w := range rows {
+		gotIDs[i] = w.ID
+	}
+	if !slices.Equal(gotIDs, wantIDs) {
+		t.Fatalf("nested NestWorkspaces order = %v, want %v", gotIDs, wantIDs)
+	}
+	if depth["p1"] != 0 || depth["c1"] != 1 || depth["c2"] != 1 || children["p1"] != 2 || children["c1"] != 1 {
+		t.Fatalf("nested depth=%v children=%v", depth, children)
+	}
+}

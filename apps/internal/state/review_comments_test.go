@@ -3,7 +3,9 @@ package state
 import (
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -161,5 +163,36 @@ func TestReviewShortcutsBindInTheReviewScope(t *testing.T) {
 		if a.Default != key || a.Scope != ScopeReview || a.Run == nil {
 			t.Errorf("%s: default %q scope %v run %v; want %q in the Review scope with a Run", id, a.Default, a.Scope, a.Run != nil, key)
 		}
+	}
+}
+
+func TestUnresolvedThreadsFollowAResolvedOne(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	defer cx.Dispose()
+	app := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+	app.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Cwd: "/repo"}})
+	app.SelectedWorkspaceID.Set("ws-1")
+	app.CheckoutStatus.Set(&protocol.CheckoutStatus{
+		Cwd:         "/repo",
+		PullRequest: &protocol.PullRequestInfo{Number: 9, State: "open"},
+	})
+	now := time.Now().UTC()
+	app.ReviewNotes.pr.Set(prTimelineLoad{
+		checkout: app.CheckoutID(),
+		number:   9,
+		timeline: &protocol.PRTimeline{Items: []protocol.PRTimelineItem{
+			{ID: "c1", Kind: "review_comment", ThreadID: "t1", Path: "a.go", Line: 10, Body: "one", IsResolved: false, CreatedAt: now},
+			{ID: "c2", Kind: "review_comment", ThreadID: "t2", Path: "b.go", Line: 20, Body: "two", IsResolved: true, CreatedAt: now},
+		}},
+	})
+	if len(app.ReviewNotes.Threads()) != 2 || app.ReviewNotes.UnresolvedThreads() != 1 {
+		t.Fatalf("initial threads=%d unresolved=%d", len(app.ReviewNotes.Threads()), app.ReviewNotes.UnresolvedThreads())
+	}
+	// Resolve t1 optimistically and confirm memo updates reactively.
+	app.ReviewNotes.updateThreads(func(tl *protocol.PRTimeline) *protocol.PRTimeline {
+		return WithPRThreadResolved(tl, "t1", true)
+	})
+	if app.ReviewNotes.UnresolvedThreads() != 0 {
+		t.Fatalf("after resolve unresolved=%d, want 0", app.ReviewNotes.UnresolvedThreads())
 	}
 }

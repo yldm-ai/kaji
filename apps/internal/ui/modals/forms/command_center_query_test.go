@@ -26,6 +26,14 @@ func TestContainsFoldASCIIAnchoredParity(t *testing.T) {
 		"AUTH-suffix",
 		"midAuthMid",
 		"short",
+		"Auth Fix 12",
+		"Provider 3 Model Sonnet 12",
+		"日本語 auth 12",
+		"prefix \u212a 12 suffix", // Kelvin sign U+212A lowercases to 'k'
+		"prefix \u017fuffix",      // Long s U+017F lowercases to 's'
+		"prefix \u0130nfo 12",     // Turkish dotted I U+0130
+		"mixed-CASE_path/file.go",
+		"café latte",
 	}
 	needles := []string{
 		"",
@@ -48,6 +56,13 @@ func TestContainsFoldASCIIAnchoredParity(t *testing.T) {
 		"auth-suffix",
 		"nonexistent",
 		"very long needle exceeding haystack length",
+		"sonnet 12",
+		"k 12",
+		"suffix",
+		"info 12",
+		"case_path",
+		"file.go",
+		"missing",
 	}
 	for _, s := range haystacks {
 		for _, needle := range needles {

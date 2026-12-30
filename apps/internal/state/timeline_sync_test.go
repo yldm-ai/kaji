@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -216,5 +217,37 @@ func TestFailedTimelineSubscriptionIsRetried(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestTimelinePageCounterMovesWithPagesOnly(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	defer cx.Dispose()
+	app := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+	r1 := protocol.TimelineRow{SessionID: "se-1", Sequence: 1, Item: protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "hi"}}
+	r2 := protocol.TimelineRow{SessionID: "se-1", Sequence: 2, Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "chunk 1", Streaming: true}}
+	app.applyStreamEvent(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: "se-1", Row: &r1})
+	app.applyStreamEvent(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: "se-1", Row: &r2})
+	rows := app.TimelineSignal("se-1").GetUntracked()
+	a1, p1, ok := app.TimelinePageCounter("se-1", rows)
+	if !ok {
+		t.Fatal("expected valid counter")
+	}
+	r2.Item.Text = "chunk 2"
+	app.applyStreamEvent(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: "se-1", Row: &r2})
+	rows = app.TimelineSignal("se-1").GetUntracked()
+	a2, p2, ok := app.TimelinePageCounter("se-1", rows)
+	if !ok || a2 <= a1 || p2 != p1 {
+		t.Fatalf("streaming assistant text should advance applySeq without changing pageSeq: (%d,%d) -> (%d,%d) ok=%v", a1, p1, a2, p2, ok)
+	}
+	r3 := protocol.TimelineRow{SessionID: "se-1", Sequence: 3, Item: protocol.TimelineItem{
+		Type: protocol.TimelineToolCall, ToolName: "WebFetch", ToolStatus: protocol.ToolCallCompleted,
+		Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailFetch, URL: "https://example.com"},
+	}}
+	app.applyStreamEvent(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: "se-1", Row: &r3})
+	rows = app.TimelineSignal("se-1").GetUntracked()
+	a3, p3, ok := app.TimelinePageCounter("se-1", rows)
+	if !ok || a3 <= a2 || p3 == p2 {
+		t.Fatalf("WebFetch tool call should increment pageSeq: (%d,%d) -> (%d,%d) ok=%v", a2, p2, a3, p3, ok)
 	}
 }

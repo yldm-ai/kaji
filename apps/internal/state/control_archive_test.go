@@ -105,3 +105,18 @@ func TestControlCountsAddUp(t *testing.T) {
 		}
 	}
 }
+
+func TestControlArchiveIsEmptyOrNewestFirst(t *testing.T) {
+	// BuildControlArchive empty fast-path & sorted ordering.
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	if got := BuildControlArchive(nil, "srv-1", []protocol.Workspace{{ID: "w1"}}, []protocol.SessionSnapshot{{ID: "s1", WorkspaceID: "w1"}}, nil); got != nil {
+		t.Fatalf("empty BuildControlArchive = %+v, want nil", got)
+	}
+	archRows := BuildControlArchive([]protocol.TaskRecord{
+		{ID: "r1", ServerID: "srv-1", SessionID: "s-old", WorkspaceID: "w1", Status: protocol.TaskArchived, UpdatedAt: now.Add(-time.Hour)},
+		{ID: "r2", ServerID: "srv-1", SessionID: "s-new", WorkspaceID: "w1", Status: protocol.TaskArchived, UpdatedAt: now},
+	}, "srv-1", []protocol.Workspace{{ID: "w1", ProjectID: "p1"}}, nil, nil)
+	if len(archRows) != 2 || archRows[0].Session.ID != "s-new" || archRows[1].Session.ID != "s-old" {
+		t.Fatalf("BuildControlArchive order = %+v", archRows)
+	}
+}

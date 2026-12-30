@@ -24,3 +24,23 @@ func consoleWords(lines []ConsoleLine) string {
 	}
 	return strings.Join(words, "\n")
 }
+
+func TestMergeConsoleIsStableAndSortsWhatIsNot(t *testing.T) {
+	// mergeConsole stability & unsorted fallback.
+	words := func(lines []ConsoleLine) string {
+		var texts []string
+		for _, l := range lines {
+			texts = append(texts, l.Text)
+		}
+		return strings.Join(texts, "\n")
+	}
+	own := []ConsoleLine{{Text: "o1", At: 10}, {Text: "o2", At: 20}}
+	page := []ConsoleLine{{Text: "p1", At: 10}, {Text: "p2", At: 15}}
+	if got := words(MergeConsole(own, page)); got != "o1\np1\np2\no2" {
+		t.Fatalf("mergeConsole stable = %q, want o1\\np1\\np2\\no2", got)
+	}
+	unsorted := []ConsoleLine{{Text: "b", At: 30}, {Text: "a", At: 10}}
+	if got := words(MergeConsole(nil, unsorted)); got != "a\nb" {
+		t.Fatalf("mergeConsole unsorted = %q, want a\\nb", got)
+	}
+}
