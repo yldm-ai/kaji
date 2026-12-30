@@ -7899,6 +7899,10 @@ remoteDesktopOff:
   message: "このコンピュータのリモート操作はオフです"
 remoteDesktopNeedsGrant:
   message: "このコンピュータは画面収録または操作をまだ許可していません"
+remoteDesktopNotAllowed:
+  message: "このデバイスにはこのコンピュータの操作が許可されていません"
+remoteDesktopNotAllowedHint:
+  message: "許可するには、コンピュータのペアリング済みデバイスでこのデバイスをオーナーにします。"
 remoteDesktopScreenLabel:
   message: "{name} の画面"
 remoteDesktopTypePlaceholder:

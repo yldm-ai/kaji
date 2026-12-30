@@ -61,6 +61,19 @@ func (s *AppState) linkedHosts() []linkedHost {
 	return out
 }
 
+// LinkedURL is where the daemon that leads to h reaches it, "" for a computer that the app reaches by itself (tracked).
+func (s *AppState) LinkedURL(h HostEntry) string {
+	if h.Transport != protocol.SessionTransportVia {
+		return ""
+	}
+	for _, l := range s.linkedHosts() {
+		if l.ID == h.ID || h.ServerID != "" && l.ServerID == h.ServerID {
+			return l.URL
+		}
+	}
+	return ""
+}
+
 // activeVia is the ID of the computer that the active one is reached through, "" when the app is connected to it directly.
 func (s *AppState) activeVia() string {
 	if d := s.dialed.GetUntracked(); d.ID == s.ActiveHostID.GetUntracked() && d.Transport == protocol.SessionTransportVia {

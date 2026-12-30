@@ -213,6 +213,12 @@ func (r *RemoteDesktopState) Supported() bool {
 	return cl != nil && cl.ServerInfo().Features.RemoteDesktop
 }
 
+// Refused reports whether the active host lets this device neither see its screen nor its simulators, which takes the right to manage the computer (tracked).
+func (r *RemoteDesktopState) Refused() bool {
+	access := r.app.ServerInfo.Get().Access
+	return access != nil && !access.Allows(protocol.PermDaemonManage)
+}
+
 // CanFit reports whether the active host can show the window in front in the shape of this screen. An attached device has no windows.
 func (r *RemoteDesktopState) CanFit() bool {
 	cl := r.app.Client()

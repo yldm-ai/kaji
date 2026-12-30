@@ -58,7 +58,7 @@ func remoteComputerTitle(cx *core.Scope, app *state.AppState) core.Node {
 					core.Each(remoteConnectable(cx, app), func(c state.RemoteComputer) string { return c.Key }, func(cx *core.Scope, c func() state.RemoteComputer, _ func() int) core.Node {
 						return motion.MenuItem{
 							TestID:   "remote-computer-" + core.Untracked(cx, c).Key,
-							TextFunc: func() string { return hostview.Name(c().Host) },
+							TextFunc: func() string { return remoteComputerName(app, c().Host) },
 							Checked:  func() bool { return c().Current },
 							OnSelect: func() { computers.Choose(core.Untracked(cx, c).Host) },
 							Trailing: core.Text{
@@ -86,7 +86,7 @@ func remoteComputers(cx *core.Scope, app *state.AppState) core.Node {
 		Style:  core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0)},
 		Children: []core.Node{core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Top: 8, Bottom: 24}}, Children: []core.Node{
 			core.Each(list, func(c state.RemoteComputer) string { return c.Key }, func(cx *core.Scope, c func() state.RemoteComputer, _ func() int) core.Node {
-				return remoteComputerRow(cx, c, func() { computers.Choose(core.Untracked(cx, c).Host) })
+				return remoteComputerRow(cx, app, c, func() { computers.Choose(core.Untracked(cx, c).Host) })
 			}),
 			core.Show{When: func() bool { return len(list()) == 0 }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter}, Children: []core.Node{
@@ -98,8 +98,14 @@ func remoteComputers(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-func remoteComputerRow(cx *core.Scope, c func() state.RemoteComputer, press func()) core.Node {
-	name, words := func() string { return hostview.Name(c().Host) }, func() string { return remoteComputerWords(cx, c()) }
+func remoteComputerRow(cx *core.Scope, app *state.AppState, c func() state.RemoteComputer, press func()) core.Node {
+	name := func() string { return hostview.Name(c().Host) }
+	words := func() string {
+		if address := hostview.Address(app, c().Host); address != "" {
+			return address + " · " + remoteComputerWords(cx, c())
+		}
+		return remoteComputerWords(cx, c())
+	}
 	return core.View{
 		TestID:    "remote-computer-" + core.Untracked(cx, c).Key,
 		Role:      core.RoleButton,
@@ -127,6 +133,14 @@ func remoteComputerRow(cx *core.Scope, c func() state.RemoteComputer, press func
 	}
 }
 
+// remoteComputerName is the name of h, with its address when another computer has the same name (tracked).
+func remoteComputerName(app *state.AppState, h state.HostEntry) string {
+	if address := hostview.Address(app, h); address != "" {
+		return hostview.Name(h) + " · " + address
+	}
+	return hostview.Name(h)
+}
+
 // remoteConnectable are the computers in reach.
 func remoteConnectable(cx *core.Scope, app *state.AppState) func() []state.RemoteComputer {
 	return core.NewMemoFunc(cx, func() []state.RemoteComputer {
@@ -146,7 +160,7 @@ func remoteComputersRest(cx *core.Scope, app *state.AppState, color func() core.
 		var names []string
 		for _, c := range app.RemoteDesktop.Computers.List() {
 			if !c.Connectable() {
-				names = append(names, hostview.Name(c.Host))
+				names = append(names, remoteComputerName(app, c.Host))
 			}
 		}
 		return strings.Join(names, ", ")

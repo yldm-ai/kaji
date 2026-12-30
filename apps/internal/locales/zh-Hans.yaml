@@ -7899,6 +7899,10 @@ remoteDesktopOff:
   message: "这台电脑没有开启远程控制"
 remoteDesktopNeedsGrant:
   message: "这台电脑还没有允许屏幕录制或辅助功能"
+remoteDesktopNotAllowed:
+  message: "此设备无权控制这台电脑"
+remoteDesktopNotAllowedHint:
+  message: "如需允许，请在电脑的已配对设备中将此设备设为所有者。"
 remoteDesktopScreenLabel:
   message: "{name} 的屏幕"
 remoteDesktopTypePlaceholder:
