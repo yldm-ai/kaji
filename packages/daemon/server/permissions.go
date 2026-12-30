@@ -681,7 +681,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgGoogleWorkMailSendReq:      reqWorkspaceWrite,
 
 	// Project import and the daemon's GitHub sign-in
-	protocol.MsgGitHubStatusReq:        reqWorkspaceRead,
+	protocol.MsgGitHubStatusReq: reqWorkspaceRead,
 	// GitHub sign-in here supports importing projects. It is a workspace action,
 	// so paired operators must be able to use it without host-wide daemon.manage.
 	protocol.MsgGitHubConnectStartReq:  reqWorkspaceManage,
@@ -695,10 +695,10 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgProjectSyncReq:         reqWorkspaceManage,
 
 	// External provider browser OAuth & daemon-stored credentials
-	protocol.MsgProviderAuthListReq:       reqDaemonRead,
-	protocol.MsgProviderAuthStartReq:      reqDaemonManage,
-	protocol.MsgProviderAuthCompleteReq:   reqDaemonManage,
-	protocol.MsgProviderAuthCancelReq:     reqDaemonManage,
+	protocol.MsgProviderAuthListReq:               reqDaemonRead,
+	protocol.MsgProviderAuthStartReq:              reqDaemonManage,
+	protocol.MsgProviderAuthCompleteReq:           reqDaemonManage,
+	protocol.MsgProviderAuthCancelReq:             reqDaemonManage,
 	protocol.MsgProviderAuthSaveTokenReq:          reqDaemonManage,
 	protocol.MsgProviderAuthDisconnectReq:         reqDaemonManage,
 	protocol.MsgProviderAuthProxyReq:              reqDaemonManage,

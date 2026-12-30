@@ -21,8 +21,8 @@ import (
 
 	_ "github.com/sergeymakinen/go-ico"
 	"go.yaml.in/yaml/v3"
-	"golang.org/x/image/draw"
 	_ "golang.org/x/image/bmp"
+	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 	"golang.org/x/net/html"
 

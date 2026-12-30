@@ -32,8 +32,8 @@ func TestSessionHookStateBetweenTurns(t *testing.T) {
 		change func(*SessionSnapshot)
 		want   string
 	}{
-		"finished":                  {func(*SessionSnapshot) {}, HookStateDone},
-		"never got a message":       {func(a *SessionSnapshot) { a.LastSequence = 0 }, HookStateWaitingInput},
+		"finished":            {func(*SessionSnapshot) {}, HookStateDone},
+		"never got a message": {func(a *SessionSnapshot) { a.LastSequence = 0 }, HookStateWaitingInput},
 		"bot home without a message": {func(a *SessionSnapshot) {
 			a.LastSequence = 0
 			a.Labels = map[string]string{"kaji.bot_handle": "kaji", "kaji.bot_role": "home"}
@@ -141,16 +141,16 @@ func TestArchiveFailedDelay(t *testing.T) {
 		cfg  DaemonConfig
 		want time.Duration
 	}{
-		"default":                          {DaemonConfig{}, DefaultArchiveFailedAfter},
-		"shorter finished caps default":    {DaemonConfig{ArchiveFinishedAfter: "30m"}, 30 * time.Minute},
-		"longer finished uses 2h default":  {DaemonConfig{ArchiveFinishedAfter: "3d"}, DefaultArchiveFailedAfter},
+		"default":                            {DaemonConfig{}, DefaultArchiveFailedAfter},
+		"shorter finished caps default":      {DaemonConfig{ArchiveFinishedAfter: "30m"}, 30 * time.Minute},
+		"longer finished uses 2h default":    {DaemonConfig{ArchiveFinishedAfter: "3d"}, DefaultArchiveFailedAfter},
 		"follows archive_finished_after off": {DaemonConfig{ArchiveFinishedAfter: "off"}, 0},
-		"explicit overrides finished off":  {DaemonConfig{ArchiveFinishedAfter: "off", ArchiveFailedAfter: "2h"}, 2 * time.Hour},
-		"explicit duration":                {DaemonConfig{ArchiveFailedAfter: "45m"}, 45 * time.Minute},
-		"explicit off":                     {DaemonConfig{ArchiveFailedAfter: "off"}, 0},
-		"explicit OFF":                     {DaemonConfig{ArchiveFailedAfter: " OFF "}, 0},
-		"explicit false":                   {DaemonConfig{ArchiveFailedAfter: "false"}, 0},
-		"explicit zero":                    {DaemonConfig{ArchiveFailedAfter: "0"}, 0},
+		"explicit overrides finished off":    {DaemonConfig{ArchiveFinishedAfter: "off", ArchiveFailedAfter: "2h"}, 2 * time.Hour},
+		"explicit duration":                  {DaemonConfig{ArchiveFailedAfter: "45m"}, 45 * time.Minute},
+		"explicit off":                       {DaemonConfig{ArchiveFailedAfter: "off"}, 0},
+		"explicit OFF":                       {DaemonConfig{ArchiveFailedAfter: " OFF "}, 0},
+		"explicit false":                     {DaemonConfig{ArchiveFailedAfter: "false"}, 0},
+		"explicit zero":                      {DaemonConfig{ArchiveFailedAfter: "0"}, 0},
 	} {
 		if got, err := tc.cfg.ArchiveFailedDelay(); err != nil || got != tc.want {
 			t.Errorf("%s: got %s, %v; want %s", name, got, err, tc.want)

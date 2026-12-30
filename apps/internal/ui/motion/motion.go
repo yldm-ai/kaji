@@ -47,7 +47,7 @@ func Swap(cx *core.Scope, track func()) *core.AnimatedStyle {
 		}), func(bool) { entering.Set(false) })
 	})
 	return &core.AnimatedStyle{
-		Opacity:    core.Interpolate(progress, core.Interpolation{Input: []float64{0, 1}, Output: []float64{0.72, 1}}),
+		Opacity: core.Interpolate(progress, core.Interpolation{Input: []float64{0, 1}, Output: []float64{0.72, 1}}),
 	}
 }
 

@@ -307,7 +307,12 @@ func BenchmarkCleanupRowsAndFacets_300Candidates(b *testing.B) {
 			WorkspaceID:    wsID,
 			Title:          fmt.Sprintf("Feature Branch %04d Workspace", (i*73)%300),
 			LastActivityAt: now.Add(-time.Duration(i%14) * 24 * time.Hour),
-			Git:            protocol.WorkspaceCleanupGit{Dirty: i%3 == 0, PRState: func() string { if i%5 == 0 { return "merged" }; return "open" }()},
+			Git: protocol.WorkspaceCleanupGit{Dirty: i%3 == 0, PRState: func() string {
+				if i%5 == 0 {
+					return "merged"
+				}
+				return "open"
+			}()},
 		}
 		space[wsID] = protocol.WorkspaceSpaceUsage{
 			WorkspaceID: wsID,

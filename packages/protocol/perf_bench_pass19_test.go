@@ -52,19 +52,19 @@ func TestPass19ParseMachineStatusParity(t *testing.T) {
 	}{
 		{
 			name: "full",
-			raw: `{"cores":16,"cpuBusyPercent":37.5,"cpuStolenPercent":1.25,"load1":2.4,"memoryTotal":34359738368,"memoryAvailable":17179869184,"onBattery":false,"idleSeconds":42,"runningSessions":3,"collectedAt":"2026-12-30T05:00:00Z","disks":[{"role":"home","path":"/Users/dev","free":100000000,"total":500000000},{"role":"workspaces","path":"/Volumes/Work","free":200000000,"total":1000000000}]}`,
+			raw:  `{"cores":16,"cpuBusyPercent":37.5,"cpuStolenPercent":1.25,"load1":2.4,"memoryTotal":34359738368,"memoryAvailable":17179869184,"onBattery":false,"idleSeconds":42,"runningSessions":3,"collectedAt":"2026-12-30T05:00:00Z","disks":[{"role":"home","path":"/Users/dev","free":100000000,"total":500000000},{"role":"workspaces","path":"/Volumes/Work","free":200000000,"total":1000000000}]}`,
 		},
 		{
 			name: "nulls_and_unknown_fields",
-			raw: `{"cores":8,"cpuBusyPercent":null,"load1":null,"memoryTotal":null,"onBattery":true,"futureObj":{"a":[1,2,3]},"futureStr":"ok","disks":[]}`,
+			raw:  `{"cores":8,"cpuBusyPercent":null,"load1":null,"memoryTotal":null,"onBattery":true,"futureObj":{"a":[1,2,3]},"futureStr":"ok","disks":[]}`,
 		},
 		{
 			name: "mixed_valid_and_invalid_disks",
-			raw: `{"cores":4,"disks":[{"role":"home","path":"/","free":10,"total":20},"bad",123,null,{"role":"workspaces","path":"/w","free":5,"total":50}]}`,
+			raw:  `{"cores":4,"disks":[{"role":"home","path":"/","free":10,"total":20},"bad",123,null,{"role":"workspaces","path":"/w","free":5,"total":50}]}`,
 		},
 		{
 			name: "escaped_keys",
-			raw: `{"\u0063ores":6,"running\u0053essions":2}`,
+			raw:  `{"\u0063ores":6,"running\u0053essions":2}`,
 		},
 		{name: "empty_object", raw: `{}`},
 		{name: "null_value", raw: `null`},

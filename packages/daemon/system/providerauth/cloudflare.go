@@ -205,8 +205,8 @@ func (s *Service) CloudflareOverview(ctx context.Context, req protocol.Cloudflar
 
 	// 2. Fetch Zones, Workers, R2, and D1 concurrently with per-section resilience.
 	var (
-		wg  sync.WaitGroup
-		mu  sync.Mutex
+		wg sync.WaitGroup
+		mu sync.Mutex
 	)
 	setSecErr := func(key, msg string) {
 		if msg == "" {

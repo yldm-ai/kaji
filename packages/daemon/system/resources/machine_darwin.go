@@ -49,11 +49,11 @@ var (
 	darwinHIDMu      sync.RWMutex
 	darwinHIDService uint32
 
-	cstrIOHIDSystem   = []byte("IOHIDSystem\x00")
-	cstrHIDIdleTime   = []byte("HIDIdleTime\x00")
-	cstrBatteryPower  = []byte("Battery Power\x00")
-	cstrACPower       = []byte("AC Power\x00")
-	cstrUPSPower      = []byte("UPS Power\x00")
+	cstrIOHIDSystem  = []byte("IOHIDSystem\x00")
+	cstrHIDIdleTime  = []byte("HIDIdleTime\x00")
+	cstrBatteryPower = []byte("Battery Power\x00")
+	cstrACPower      = []byte("AC Power\x00")
+	cstrUPSPower     = []byte("UPS Power\x00")
 )
 
 type darwinPowerScratch struct {

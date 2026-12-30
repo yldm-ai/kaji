@@ -74,7 +74,7 @@ func TestFindIconRanksIconFiles(t *testing.T) {
 		{"a next.js apple-icon is found", map[string][]byte{"app/apple-icon.png": svg}, "app/apple-icon.png"},
 		{"a webp logo is found", map[string][]byte{"assets/logo.webp": svg}, "assets/logo.webp"},
 		{"a custom-named icon in index.html is found", map[string][]byte{
-			"index.html":       []byte(`<html><head><link rel="icon" href="/brand-mark.svg?v=2"></head></html>`),
+			"index.html":            []byte(`<html><head><link rel="icon" href="/brand-mark.svg?v=2"></head></html>`),
 			"public/brand-mark.svg": svg,
 		}, "public/brand-mark.svg"},
 		{"a custom-named icon in web manifest prefers svg", map[string][]byte{
@@ -83,11 +83,11 @@ func TestFindIconRanksIconFiles(t *testing.T) {
 			"public/badge.svg":        svg,
 		}, "public/badge.svg"},
 		{"a custom-named icon in nsgo.yaml is found", map[string][]byte{
-			"nsgo.yaml":        []byte("icon:\n  png: assets/BrandTile.png\n"),
+			"nsgo.yaml":            []byte("icon:\n  png: assets/BrandTile.png\n"),
 			"assets/BrandTile.png": svg,
 		}, "assets/BrandTile.png"},
 		{"remote urls and parent paths in html or manifest are ignored", map[string][]byte{
-			"index.html":          []byte(`<link rel="icon" href="https://example.com/a.svg"><link rel="icon" href="../outside.png"><link rel="icon" href="data:image/svg+xml,<svg/>">`),
+			"index.html":           []byte(`<link rel="icon" href="https://example.com/a.svg"><link rel="icon" href="../outside.png"><link rel="icon" href="data:image/svg+xml,<svg/>">`),
 			"public/manifest.json": []byte(`{"icons":[{"src":"https://example.com/b.png"},{"src":"../../secret.png"}]}`),
 		}, ""},
 	} {
@@ -190,7 +190,7 @@ func TestProjectIconReadsTheIconTheAppDraws(t *testing.T) {
 	t.Run("a broken raster icon falls back to the next valid candidate", func(t *testing.T) {
 		root := t.TempDir()
 		writeIconTree(t, root, map[string][]byte{
-			"icon.png":       []byte("version https://git-lfs.github.com/spec/v1\n"),
+			"icon.png":        []byte("version https://git-lfs.github.com/spec/v1\n"),
 			"assets/logo.svg": []byte(svgIcon),
 		})
 		got, err := ProjectIcon(context.Background(), root, realpath.Plain)

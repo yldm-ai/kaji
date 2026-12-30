@@ -76,9 +76,11 @@ func ProjectTile(cx *core.Scope, app *state.AppState, prefix, projectID string, 
 			}
 		}
 		return core.View{
-			TestID:    prefix + "-project-initial-" + projectID,
-			Style:     box,
-			StyleFunc: func() core.Style { return core.Style{Background: theme.IdentityFill(theme.DeriveIdentityName(projectID))} },
+			TestID: prefix + "-project-initial-" + projectID,
+			Style:  box,
+			StyleFunc: func() core.Style {
+				return core.Style{Background: theme.IdentityFill(theme.DeriveIdentityName(projectID))}
+			},
 			Children: []core.Node{core.Text{
 				ContentFunc: func() string { return projectInitial(name()) },
 				Style:       core.Style{FontSize: fontSize, FontWeight: core.FontWeightBold},

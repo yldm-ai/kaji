@@ -713,16 +713,16 @@ type AppState struct {
 	hostAhead *core.Signal[time.Duration]
 
 	// Per-session timelines & live PTY sessions
-	mu             sync.Mutex
-	timelines      map[string]*core.Signal[[]protocol.TimelineRow]
-	resolvedPerms  map[string]struct{}
-	issuedTokens   map[string]string // host ID -> device credential issued by a redeemed pairing invitation
-	repairing      *HostEntry        // a saved host being paired again, whose entry in Hosts stays until the daemon has taken the new code
-	speechSession  *core.SpeechSession
-	audioOut       *audio.Output
-	stopReading    context.CancelFunc // ends what is read aloud
-	micStream      *microphone.Stream
-	micSamples     []int16
+	mu              sync.Mutex
+	timelines       map[string]*core.Signal[[]protocol.TimelineRow]
+	resolvedPerms   map[string]struct{}
+	issuedTokens    map[string]string // host ID -> device credential issued by a redeemed pairing invitation
+	repairing       *HostEntry        // a saved host being paired again, whose entry in Hosts stays until the daemon has taken the new code
+	speechSession   *core.SpeechSession
+	audioOut        *audio.Output
+	stopReading     context.CancelFunc // ends what is read aloud
+	micStream       *microphone.Stream
+	micSamples      []int16
 	client          *client.Client
 	clientHostID    string
 	clientHost      HostEntry // the connection configuration used by client; guarded by mu
@@ -742,10 +742,10 @@ type AppState struct {
 	launchedURL     string         // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
 	shownDial       uint64         // the dial the connection's status is about (UI goroutine)
 	switchingOnline bool           // next host switch targets a host currently known online (UI goroutine)
-	regainStop     func() bool    // ends the timer of regaining (UI goroutine)
-	silentStop     func() bool    // ends the timer of silent (UI goroutine)
-	resumedAt      time.Time      // Scope.Now when the app last left LifecycleBackground (UI goroutine)
-	connStopped    bool           // the last dial failed and is not tried again by itself (UI goroutine)
+	regainStop      func() bool    // ends the timer of regaining (UI goroutine)
+	silentStop      func() bool    // ends the timer of silent (UI goroutine)
+	resumedAt       time.Time      // Scope.Now when the app last left LifecycleBackground (UI goroutine)
+	connStopped     bool           // the last dial failed and is not tried again by itself (UI goroutine)
 	// unansweredSideChats holds, by parent session, the last question whose answer got lost, since its side chat may exist. The question is back in the composer then, and goes out under the same ID when it is sent again unchanged (UI goroutine).
 	unansweredSideChats map[string]protocol.SideChatCreateRequest
 	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.

@@ -44,6 +44,7 @@ test-app:
 	for client in $(CLIENTS); do go tool nsgo test -timeout 30m $$client || exit 1; done
 
 check:
+	@files=$$(git ls-files -z '*.go' | xargs -0 gofmt -l) || exit 1; if [ -n "$$files" ]; then echo "Run gofmt -w on:"; echo "$$files"; exit 1; fi
 	for client in $(CLIENTS); do go tool nsgo check $$client || exit 1; done
 	go vet ./apps/internal/...
 
