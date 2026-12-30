@@ -114,6 +114,11 @@ func (f *flow) overview(cx *core.Scope) core.Node {
 					}},
 					motion.Action{TestID: "flow-new", TextFunc: func() string { return locales.FlowNew(cx) }, Icon: lucide.Plus, Variant: ui.ButtonPrimary, Disabled: func() bool { return !ready() }, OnPress: func() { f.form.Set(&protocol.BoardCard{BoardID: f.board().ID}) }},
 				}},
+				core.Show{When: func() bool { return f.board().ID == "" && f.Boards.Unread(f.Boards.CurrentProjectID()) }, Then: func(cx *core.Scope) core.Node {
+					return core.View{Style: core.Style{AlignItems: core.AlignCenter, Padding: core.All(16)}, Children: []core.Node{
+						motion.Action{TestID: "flow-reload", TextFunc: func() string { return locales.FlowTryAgain(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, OnPress: f.Boards.Refresh},
+					}}
+				}},
 				core.Show{When: func() bool { return !publishing() && q.Get() != "" && len(filtered.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
 					return center(theme.Textf(func() string { return locales.FlowNoMatch(cx) }, 15, ui.Medium, colors.Muted))
 				}, Else: func(cx *core.Scope) core.Node {

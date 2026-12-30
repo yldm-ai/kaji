@@ -31,8 +31,13 @@ func (d *desk) edit(cx *core.Scope, open *core.Signal[bool], id string, title, p
 				target, initial = a.ID, a.Title
 			}
 		}
+		write := false
+		if !rename && d.unsent.parent == target {
+			initial, write = d.unsent.text, d.unsent.allow
+			d.unsent = sideTask{}
+		}
 		value := core.NewSignal(cx, initial)
-		allow := core.NewSignal(cx, false)
+		allow := core.NewSignal(cx, write)
 		var access core.Node = core.Group{}
 		if !rename {
 			label := func() string { return locales.SideChatAllowChanges(cx) }
@@ -59,7 +64,13 @@ func (d *desk) edit(cx *core.Scope, open *core.Signal[bool], id string, title, p
 			if rename {
 				d.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: target, Title: text})
 			} else {
-				d.StartSideTask(target, text, allow.GetUntracked())
+				task := sideTask{parent: target, text: text, allow: allow.GetUntracked()}
+				d.StartSideTask(task.parent, task.text, task.allow, func() {
+					d.unsent = task
+					if core.Untracked(d.Scope, d.mainID) == target {
+						open.Set(true)
+					}
+				})
 			}
 		}
 		label := func() string { return prompt(cx) }

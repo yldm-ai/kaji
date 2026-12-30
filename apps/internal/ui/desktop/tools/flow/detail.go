@@ -76,14 +76,23 @@ func (f *flow) detail(cx *core.Scope) core.Node {
 		c := card()
 		return c.SessionID != "" && c.WorkspaceID != "" && f.SelectedSessionID.Get() == c.SessionID && f.SelectedWorkspaceID.Get() == c.WorkspaceID
 	}
+	opened := ""
 	cx.Effect(func() {
-		c := card()
-		if c.ID == "" {
-			cx.Untrack(f.back)
+		if f.focus.Get() == "" {
 			return
 		}
-		if c.SessionID != "" && f.Session(c.SessionID) != nil && !linked() {
+		c := card()
+		switch {
+		case c.ID == "":
+			cx.Untrack(f.back)
+		case linked():
+			opened = c.SessionID
+		case c.SessionID == "" || f.Session(c.SessionID) == nil:
+		case c.SessionID != opened:
 			cx.Untrack(func() { f.OpenSession(c.SessionID) })
+		case f.SelectedSessionID.Get() != "":
+			// The user chose another session, such as in the command center. The workspace shows it.
+			f.focus.Set("")
 		}
 	})
 	key := reviewKey{f.ActiveHostID.GetUntracked(), core.Untracked(cx, f.board).ID, f.focus.GetUntracked()}

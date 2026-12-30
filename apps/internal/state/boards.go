@@ -32,6 +32,8 @@ type BoardsState struct {
 	Column *core.Signal[protocol.WorkspaceBoardStatus]
 	// loads are the boards being loaded, each with the changes that arrived since it began.
 	loads []*boardLoad
+	// unread is the project whose boards could not be read last.
+	unread *core.Signal[string]
 }
 
 type boardLoad struct{ changes []protocol.BoardChanged }
@@ -46,6 +48,7 @@ func newBoardsState(cx *core.Scope, s *AppState) *BoardsState {
 		byProject: core.NewSignalFunc(cx, map[string][]protocol.Board(nil), nil),
 		byBoard:   core.NewSignalFunc(cx, map[string][]protocol.BoardCard(nil), nil),
 		ProjectID: core.NewSignal(cx, ""),
+		unread:    core.NewSignal(cx, ""),
 		BoardID:   core.NewSignal(cx, ""),
 		Column:    core.NewSignal(cx, protocol.BoardTodo),
 	}
@@ -98,9 +101,9 @@ func newBoardsState(cx *core.Scope, s *AppState) *BoardsState {
 	return b
 }
 
-// CurrentProjectID is the project whose board the Fleet screen shows: the picked one, else the selected workspace's, else the first project (tracked).
+// CurrentProjectID is the project whose board the Fleet screen shows: the picked one while the host has it, else the selected workspace's, else the first project (tracked).
 func (b *BoardsState) CurrentProjectID() string {
-	if id := b.ProjectID.Get(); id != "" {
+	if id := b.ProjectID.Get(); id != "" && slices.ContainsFunc(b.app.Projects.Get(), func(p protocol.Project) bool { return p.ID == id }) {
 		return id
 	}
 	if ws := b.app.SelectedWorkspace(); ws != nil && ws.ProjectID != "" {
@@ -216,6 +219,11 @@ func (b *BoardsState) TodoCardsForComposer() []protocol.BoardCard {
 	return out
 }
 
+// Unread reports whether the boards of a project could not be read at the last attempt (tracked).
+func (b *BoardsState) Unread(projectID string) bool {
+	return projectID != "" && b.unread.Get() == projectID
+}
+
 // Refresh loads the Fleet screen's project boards and the cards of each.
 func (b *BoardsState) Refresh() {
 	b.Load(core.Untracked(b.app.Scope, b.CurrentProjectID))
@@ -229,10 +237,14 @@ func (b *BoardsState) Load(projectID string) {
 	}
 	load := &boardLoad{}
 	b.loads = append(b.loads, load)
+	if b.unread.GetUntracked() == projectID {
+		b.unread.Set("")
+	}
 	done := func() { b.loads = slices.DeleteFunc(b.loads, func(l *boardLoad) bool { return l == load }) }
 	failed := func(err error) {
 		b.app.Scope.Post(func() {
 			done()
+			b.unread.Set(projectID)
 			b.app.NotifyError(err.Error())
 		})
 	}

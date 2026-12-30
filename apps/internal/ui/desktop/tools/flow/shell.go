@@ -16,15 +16,21 @@ type reviewDraft struct {
 	sending *core.Signal[bool]
 }
 
-// Board keeps the chosen view and unsent edits across visits within one Muse window.
+// Board keeps the chosen view and unsent edits across visits within one Muse window, and knows the card whose task is open.
 type Board struct {
 	reviews    map[reviewKey]reviewDraft
 	plans      *core.Signal[map[reviewKey]*publicationDraft]
 	publishing *core.Signal[bool]
+	card       *core.Signal[string]
 }
 
 func NewBoard(cx *core.Scope) *Board {
-	return &Board{plans: core.NewSignalFunc(cx, make(map[reviewKey]*publicationDraft), nil), reviews: make(map[reviewKey]reviewDraft), publishing: core.NewSignal(cx, false)}
+	return &Board{plans: core.NewSignalFunc(cx, make(map[reviewKey]*publicationDraft), nil), reviews: make(map[reviewKey]reviewDraft), publishing: core.NewSignal(cx, false), card: core.NewSignal(cx, "")}
+}
+
+// Keeps reports whether the board shows nav in its own layout, tracked: the settings, and the workspace of the task that is open. A session chosen elsewhere has no place on it.
+func (b *Board) Keeps(nav state.NavSection) bool {
+	return nav == state.NavSettings || nav == state.NavWorkspace && b.card.Get() != ""
 }
 
 type flow struct {
@@ -45,13 +51,17 @@ func (f *flow) clearFilters() {
 }
 
 func (f *flow) back() {
-	f.focus.Set("")
-	f.ActiveNav.Set(state.NavFleet)
-	f.ActivePane.Set(state.PaneChat)
+	f.Scope.Batch(func() {
+		f.focus.Set("")
+		f.ActiveNav.Set(state.NavFleet)
+		f.ActivePane.Set(state.PaneChat)
+	})
 }
+
 func (b *Board) Page(cx *core.Scope, app *state.AppState) core.Node {
 	motion.Flat.Provide(cx, func() bool { return true })
-	f := &flow{AppState: app, Board: b, editing: core.NewSignal[*protocol.BoardCard](cx, nil), query: core.NewSignal(cx, ""), publicationFilter: core.NewSignal(cx, allPublications), focus: core.NewSignal(cx, ""), form: core.NewSignal[*protocol.BoardCard](cx, nil), planning: core.NewSignal(cx, false)}
+	f := &flow{AppState: app, Board: b, editing: core.NewSignal[*protocol.BoardCard](cx, nil), query: core.NewSignal(cx, ""), publicationFilter: core.NewSignal(cx, allPublications), focus: b.card, form: core.NewSignal[*protocol.BoardCard](cx, nil), planning: core.NewSignal(cx, false)}
+	cx.Cleanup(func() { b.card.Set("") })
 	boards := app.Boards
 	cx.Effect(func() {
 		if id := app.SelectedProjID.Get(); id != "" && id != boards.ProjectID.GetUntracked() {

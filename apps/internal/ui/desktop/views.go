@@ -34,13 +34,20 @@ func Views(cx *core.Scope, app *state.AppState, name string, start int, views []
 	first := views[start]
 	w := &toolWindow{tools: views, destination: core.NewSignal(cx, false), active: core.NewSignal(cx, first)}
 	app.ActiveNav.Set(first.Home)
+	openStudioApp(cx, app)
 	reveal := func() {
-		nav := app.ActiveNav.GetUntracked()
+		nav := app.ActiveNav.GetUntracked().Canonical()
 		if nav == state.NavSettings {
 			return
 		}
-		w.destination.Set(nav != state.NavHome && !(nav == state.NavWorkspace && app.SelectedWorkspaceID.GetUntracked() == ""))
+		w.destination.Set(!core.Untracked(cx, func() bool { return w.active.Get().at(app, nav) }))
 	}
+	// Back at the view, what it opens next is its own again.
+	cx.Effect(func() {
+		if w.active.Get().at(app, app.ActiveNav.Get().Canonical()) {
+			w.destination.Set(false)
+		}
+	})
 	return Surface{
 		Content: core.Dynamic(func(cx *core.Scope) core.Node {
 			current := w.active.Get()
