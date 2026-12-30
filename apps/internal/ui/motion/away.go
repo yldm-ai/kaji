@@ -36,16 +36,31 @@ func RestWhileAway(cx *core.Scope, loop *gameloop.Loop) (limit func(rate int) in
 	}
 }
 
-// StopWhileAway is RestWhileAway for a scene that shows nothing a person has to see: after stopAfter it stands still and draws nothing, until somebody is back.
-func StopWhileAway(cx *core.Scope, loop *gameloop.Loop) (limit func(rate int) int) {
-	desktop.WatchIdle(cx, stopAfter, loop.SetPaused)
-	return RestWhileAway(cx, loop)
+// StopWhileAway pauses an idle scene until the system reports activity or the scene receives input.
+func StopWhileAway(cx *core.Scope, loop *gameloop.Loop) (limit func(rate int) int, wake func()) {
+	return StopAfterOpening(cx, loop, nil)
 }
 
-// StopAfterOpening keeps the clock running through the first frame and its fade. If the computer is already idle, the clock can stop as soon as the opening ends without waiting for another idle notification.
-func StopAfterOpening(cx *core.Scope, loop *gameloop.Loop, opening func() bool) (limit func(rate int) int) {
+// StopAfterOpening also keeps the clock running through the first frame and its fade.
+func StopAfterOpening(cx *core.Scope, loop *gameloop.Loop, opening func() bool) (limit func(rate int) int, wake func()) {
 	away := core.NewSignal(cx, false)
+	responding := core.NewSignal(cx, false)
 	desktop.WatchIdle(cx, stopAfter, away.Set)
-	cx.Effect(func() { loop.SetPaused(away.Get() && !opening()) })
-	return RestWhileAway(cx, loop)
+	cx.Effect(func() { loop.SetPaused(away.Get() && !responding.Get() && (opening == nil || !opening())) })
+
+	// A window can receive input before the system idle counter resets, or without resetting it at all. Let a command finish, then put an unattended scene back to sleep.
+	var stop func() bool
+	wake = func() {
+		if !away.GetUntracked() {
+			return
+		}
+		if stop != nil {
+			stop()
+		}
+		responding.Set(true)
+		cx.Run(func() {
+			stop = cx.AfterFunc(15*time.Second, func() { responding.Set(false) })
+		})
+	}
+	return RestWhileAway(cx, loop), wake
 }

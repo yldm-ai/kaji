@@ -107,6 +107,16 @@ func IdleScreens(t *testing.T) {
 	if n := commits - before; n > 40 {
 		t.Errorf("the office changed %d times in 10 seconds after nobody was at the computer for five minutes, want it to stand still", n)
 	}
+	// Input from a window can arrive before the operating system reports activity.
+	app.Key("v")
+	app.Advance(500 * time.Millisecond)
+	app.WaitFor("id:studio-camera >> text:/Overhead/", 2*time.Second)
+	app.Advance(30 * time.Second)
+	before = commits
+	app.Advance(10 * time.Second)
+	if n := commits - before; n > 40 {
+		t.Errorf("the office kept drawing after a single key (%d commits)", n)
+	}
 	app.SetIdleTime(0)
 	app.Advance(2 * time.Second)
 	if got := rate(); got < 25 || got > 32 {

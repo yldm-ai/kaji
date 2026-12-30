@@ -16,7 +16,7 @@ func TestScenesRestWhileAway(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		var limit func(int) int
 		loop.Update = func(time.Duration) { steps++; loop.Rate = limit(30) }
-		limit = StopWhileAway(cx, loop)
+		limit, _ = StopWhileAway(cx, loop)
 		loop.Run(cx)
 		(&gameloop.Loop{Rate: 120}).Run(cx)
 		return core.View{}
