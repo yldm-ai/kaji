@@ -438,6 +438,7 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 	child := protocol.SessionSnapshot{ID: sub.ChildSessionID, Title: r.Title}
 	reached := time.Now()
 	told := map[string]bool{}
+	toldLater := false
 	for {
 		before, ok := m.stillFollowed(sub)
 		if !ok {
@@ -461,9 +462,13 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 				return
 			}
 		}
+		var heard *int64
+		if sub.GroupID != "" {
+			heard = &before.SwarmHeard
+		}
 		var res protocol.WaitForFinishResponse
 		ctx, cancel := context.WithTimeout(context.Background(), remoteWait+10*time.Second)
-		err := m.remoteSessions().Call(ctx, r.ServerID, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{SessionID: r.SessionID, TimeoutMs: int(remoteWait / time.Millisecond), SwarmHeard: &before.SwarmHeard}, &res)
+		err := m.remoteSessions().Call(ctx, r.ServerID, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{SessionID: r.SessionID, TimeoutMs: int(remoteWait / time.Millisecond), SwarmHeard: heard}, &res)
 		cancel()
 		if sub, ok = m.stillFollowed(sub); !ok {
 			return
@@ -483,7 +488,7 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 					return
 				}
 				child.LastError = err.Error()
-				m.endSubscription(sub, child, finishNotice{reason: "errored", event: protocol.SessionNotificationErrored, work: fmt.Sprintf("%s has been out of reach for too long. Its work, if any, is on branch %s there.", r.HostName, sub.Branch)}, "")
+				m.endSubscription(sub, child, finishNotice{reason: "errored", event: protocol.SessionNotificationErrored, work: lostHostWork(r.HostName, sub.Branch)}, "")
 				return
 			}
 			time.Sleep(m.orch.remotePoll)
@@ -554,6 +559,20 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 		if res.Canceled && m.requeuePaused(sub, "") {
 			continue
 		}
+		if sub.GroupID == "" {
+			if reason := goesOnLater(child); reason != "" {
+				// It goes on by itself, and its real end is the news.
+				if !toldLater {
+					toldLater = true
+					m.deliverTurnNotice(sub, child, finishNotice{reason: reason, turnID: res.TurnID, event: protocol.SessionNotificationFinished, lastReply: res.LastMessage, resumes: true})
+					if res.TurnID != "" {
+						m.markTurnReported(sub.ChildSessionID, sub.CallerSessionID, res.TurnID)
+					}
+				}
+				time.Sleep(m.orch.remotePoll)
+				continue
+			}
+		}
 		n := finishNotice{reason: "finished", event: protocol.SessionNotificationFinished, lastReply: res.LastMessage, held: held}
 		if child.Status == protocol.SessionStatusError {
 			if m.retryWorker(sub, child, "", errors.New(child.LastError)) {
@@ -565,10 +584,38 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 			n = budgetNotice(stop)
 			n.lastReply = res.LastMessage
 		}
+		if sub.GroupID == "" {
+			if res.Canceled {
+				n.reason, n.event = "was canceled", protocol.SessionNotificationErrored
+			}
+			m.endSubscription(sub, child, n, res.TurnID)
+			return
+		}
 		n.work = m.bringBack(r, sub.Branch)
 		m.endSubscription(sub, child, n, "")
 		return
 	}
+}
+
+// lostHostWork says that the host of a remote child is gone and where the work of a swarm worker would be.
+func lostHostWork(hostName, branch string) string {
+	text := hostName + " has been out of reach for too long."
+	if branch != "" {
+		text += fmt.Sprintf(" Its work, if any, is on branch %s there.", branch)
+	}
+	return text
+}
+
+// goesOnLater says why a child whose turn ended goes on by itself, "" for one that does not.
+func goesOnLater(child protocol.SessionSnapshot) string {
+	const layout = "Jan 2 15:04"
+	switch {
+	case child.Status == protocol.SessionStatusError && child.UsageLimit.WaitingForReset():
+		return "reached its usage limit and goes on by itself at " + child.UsageLimit.ResetAt.In(time.Local).Format(layout)
+	case waitsForDay(child):
+		return "waits, because the budget of the day for automations is used up, and goes on by itself at " + child.Limits.Stop.Until.In(time.Local).Format(layout)
+	}
+	return ""
 }
 
 // bringBack fetches a remote worker's commits and says where they are, also when that failed.

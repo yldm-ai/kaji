@@ -91,7 +91,11 @@ func SetActivities(app *nsgotest.App, st *state.AppState, clock func() time.Time
 		sessions := slices.Clone(st.Sessions.GetUntracked())
 		for i := range sessions {
 			if kind, ok := kinds[sessions[i].WorkspaceID]; ok {
-				sessions[i].Status, sessions[i].Activity, sessions[i].TurnStartedAt = protocol.SessionStatusRunning, kind, &since
+				sessions[i].Status, sessions[i].Activity, sessions[i].TurnStartedAt, sessions[i].QuietSince = protocol.SessionStatusRunning, kind, &since, nil
+				if kind == protocol.ActivityQuiet {
+					// A daemon says this with the time and not as an activity.
+					sessions[i].Activity, sessions[i].QuietSince = "", &since
+				}
 			}
 		}
 		st.Sessions.Set(sessions)

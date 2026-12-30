@@ -57,7 +57,7 @@ func (c *stallCounter) tick(now time.Time, paused bool) bool {
 	if d := now.Sub(from); d > 0 {
 		c.idle += d
 	}
-	return c.idle >= c.limit
+	return c.limit > 0 && c.idle >= c.limit
 }
 
 // turnStallWatch holds the stall watchdog of every running turn. The zero value is ready to use.
@@ -68,12 +68,13 @@ type turnStallWatch struct {
 	turns   map[string]*turnWatchdog
 	// active mirrors turns for lock-free reads on noteTurnProgress and LastProgressAt.
 	active sync.Map // map[string]*turnWatchdog
-	// minute, slice, suspendGap and grace default to the real durations; tests shrink them.
-	minute, slice, suspendGap, grace time.Duration
+	// minute, slice, suspendGap, grace and quiet default to the real durations; tests shrink them.
+	minute, slice, suspendGap, grace, quiet time.Duration
 }
 
 // turnWatchdog watches one running turn of one session.
 type turnWatchdog struct {
+	la        *liveSession
 	sessionID string
 	turnID    string
 	minutes   int
@@ -86,6 +87,8 @@ type turnWatchdog struct {
 	seenSeq      uint64
 	progressNano atomic.Int64
 	progressSeq  atomic.Uint64
+	// quietSince is the last sign of life of a turn that has gone quiet, nil for one that has not.
+	quietSince atomic.Pointer[time.Time]
 }
 
 // turnStalledError ends a turn the stall watchdog stopped. It does not wrap context.Canceled, so the turn settles as failed rather than canceled.
@@ -129,7 +132,7 @@ func orDefault(d, def time.Duration) time.Duration {
 	return def
 }
 
-// watchTurn starts the stall watchdog of a turn that just started; override is the sender's per-turn limit in minutes.
+// watchTurn starts the stall watchdog of a turn that just started; override is the sender's per-turn limit in minutes. A turn with no limit is watched too: nothing stops it, but it is shown as quiet.
 func (m *Manager) watchTurn(la *liveSession, sessionID, turnID string, override *int) {
 	m.watchTurnWith(la, sessionID, turnID, override, func(cause error) { m.finishTurn(la, turnID, nil, cause) })
 }
@@ -154,13 +157,11 @@ func (m *Manager) watchTurnWith(la *liveSession, sessionID, turnID string, overr
 		m.stall.active.Delete(sessionID)
 		close(old.settled)
 	}
-	if minutes <= 0 {
-		return
-	}
 	now := wallNow()
-	limit := time.Duration(minutes) * orDefault(m.stall.minute, time.Minute)
+	limit := time.Duration(max(minutes, 0)) * orDefault(m.stall.minute, time.Minute)
 	slice := orDefault(m.stall.slice, turnStallSlice)
 	w := &turnWatchdog{
+		la:        la,
 		sessionID: sessionID,
 		turnID:    turnID,
 		minutes:   minutes,
@@ -183,7 +184,45 @@ func (m *Manager) noteTurnProgress(sessionID string) {
 		w := v.(*turnWatchdog)
 		w.progressNano.Store(time.Now().UnixNano())
 		w.progressSeq.Add(1)
+		if w.quietSince.Load() != nil {
+			w.quietSince.Store(nil)
+			// The caller may hold the session's lock.
+			go m.showQuiet(w)
+		}
 	}
+}
+
+// noteQuiet marks the turn as quiet once it has given no sign of life for protocol.QuietAfter, and takes the mark off again while the turn has something to wait for. idle leaves out the time the computer slept.
+func (m *Manager) noteQuiet(w *turnWatchdog, idle time.Duration, seq uint64, paused bool) {
+	quiet := !paused && idle >= orDefault(m.stall.quiet, protocol.QuietAfter)
+	if quiet == (w.quietSince.Load() != nil) {
+		return
+	}
+	if quiet {
+		w.quietSince.Store(new(time.Now().Add(-idle).UTC()))
+		if w.progressSeq.Load() != seq {
+			// It said something meanwhile, which did not see the mark yet.
+			w.quietSince.Store(nil)
+		}
+	} else {
+		w.quietSince.Store(nil)
+	}
+	m.showQuiet(w)
+}
+
+// showQuiet tells the clients whether the turn is quiet. As with setActivity it does not save the session. It reads the mark under the session's lock, so the last of several calls shows the latest.
+func (m *Manager) showQuiet(w *turnWatchdog) {
+	la := w.la
+	la.mu.Lock()
+	since := w.quietSince.Load()
+	if la.deleted || la.snap.ActiveTurnID != w.turnID || (since == nil) == (la.snap.QuietSince == nil) {
+		la.mu.Unlock()
+		return
+	}
+	la.snap.QuietSince = since
+	snap := la.snap
+	la.mu.Unlock()
+	m.broadcastUpdate(snap)
 }
 
 // settleTurnWatch stops the watchdog of a finished turn.
@@ -213,11 +252,13 @@ func (m *Manager) runStallWatchdog(la *liveSession, w *turnWatchdog, slice, grac
 			w.counter.progress(time.Unix(0, w.progressNano.Load()))
 		}
 		expired := w.counter.tick(wallNow(), paused)
+		idle, seq := w.counter.idle, w.seenSeq
 		m.stall.mu.Unlock()
 		if expired {
 			m.abortStalledTurn(la, w, grace)
 			return
 		}
+		m.noteQuiet(w, idle, seq, paused)
 		t.Reset(slice)
 	}
 }

@@ -136,6 +136,8 @@ type Workspace struct {
 	CreatorSessionID string              `json:"creatorSessionId,omitempty"`
 	// BoardCardID is the board card this workspace was started for; the daemon keeps BoardStatus in step with the card's column.
 	BoardCardID string `json:"boardCardId,omitempty"`
+	// Issue names the issue of a forge or tracker that the workspace was started from, without its state; nil for none and for workspaces from before it was recorded.
+	Issue *BoardCardIssue `json:"issue,omitempty"`
 	// Muted silences the workspace's notifications while it stays listed (unlike a snooze, which leaves the inbox): no desktop notification, toast or push for finishes and errors, and prompts only while NotificationPreferences.MutedAllowUrgent is on. MutedUntil ends the mute (nil: until unmuted); an ended mute clears itself on the daemon's next check (see IsMuted).
 	Muted      bool       `json:"muted,omitempty"`
 	MutedUntil *time.Time `json:"mutedUntil,omitempty"`

@@ -95,6 +95,34 @@ func (s *AppState) OpenTaskDrawer(source string) {
 	s.ShowPane(PaneGit)
 }
 
+// IssueWork returns the workspace that was started from issue and is not archived, on the active host or, with a HostID, on another one (tracked).
+func (s *AppState) IssueWork(issue protocol.ForgeIssue) (HostWorkspace, bool) {
+	if ws, ok := protocol.WorkspaceOfIssue(s.Workspaces.Get(), issue); ok {
+		return HostWorkspace{Workspace: ws}, true
+	}
+	ref := protocol.BoardCardIssueOf(issue)
+	for _, hw := range s.RemoteWorkspaces.Get() {
+		if w := hw.Workspace; !w.Archived && w.Issue != nil && w.Issue.Same(ref) {
+			return hw, true
+		}
+	}
+	return HostWorkspace{}, false
+}
+
+// OpenIssueWork opens the workspace that works on issue.
+func (s *AppState) OpenIssueWork(issue protocol.ForgeIssue) {
+	var hw HostWorkspace
+	var ok bool
+	s.Scope.Untrack(func() { hw, ok = s.IssueWork(issue) })
+	switch {
+	case !ok:
+	case hw.HostID != "":
+		s.OpenHostWorkspace(hw)
+	default:
+		s.SelectWorkspace(hw.Workspace.ID)
+	}
+}
+
 // StartWorkspaceFromIssue creates an isolated worktree and a session briefed on an issue; the daemon renders the repository's issue prompt and derives the branch and title.
 func (s *AppState) StartWorkspaceFromIssue(issue protocol.ForgeIssue) {
 	ws := s.GitWorkspace()

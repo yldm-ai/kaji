@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
@@ -80,7 +81,9 @@ func TestWorkspaceFromIssueCLI(t *testing.T) {
 		return sessions[0], ""
 	}
 	var list []protocol.Workspace
-	c.run(&list, create("--issue", "#3", "--provider", "demo")...)
+	if said := captureStderr(t, func() { c.run(&list, create("--issue", "#3", "--provider", "demo")...) }); strings.Contains(said, "already has") {
+		t.Fatalf("the first workspace of the issue: %s", said)
+	}
 	ws := list[0]
 	if ws.Kind != protocol.WorkspaceKindWorktree || ws.Branch != "issue-3" || ws.Title != "#3 Leak" {
 		t.Fatalf("workspace = %+v", ws)
@@ -97,7 +100,13 @@ func TestWorkspaceFromIssueCLI(t *testing.T) {
 	if _, prompt := started(list[0]); prompt != "Resolve jira issue KAJI-7: Fix login" {
 		t.Fatalf("session got %q", prompt)
 	}
-	c.run(&list, "workspace", "create", "--project", ws.ProjectID, "--base", "main", "--issue", "3", "--new-branch", "leak-again", "--provider", "demo")
+	first, _ := started(ws)
+	said := captureStderr(t, func() {
+		c.run(&list, "workspace", "create", "--project", ws.ProjectID, "--base", "main", "--issue", "3", "--new-branch", "leak-again", "--provider", "demo")
+	})
+	if !strings.Contains(said, "Issue 3 already has workspace "+ws.ID+" with session "+first.ID) {
+		t.Fatalf("a second workspace of the issue: %s", said)
+	}
 	if list[0].Branch != "leak-again" || list[0].Title != "#3 Leak" {
 		t.Fatalf("workspace = %+v", list[0])
 	}

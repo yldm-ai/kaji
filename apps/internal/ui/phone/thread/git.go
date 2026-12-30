@@ -760,10 +760,20 @@ func (g *phoneGit) tasks(cx *core.Scope) core.Node {
 		}},
 		core.Each(issues, workspace.NonEmptyIssueID, func(cx *core.Scope, is func() protocol.ForgeIssue, _ func() int) core.Node {
 			id := workspace.NonEmptyIssueID(core.Untracked(cx, is))
-			return g.started(cx, "btn-issue-start-"+id, func() string { return is().Title }, func() string { return id }, locales.GitIssueStartWorktree, func() {
+			return g.started(cx, "btn-issue-start-"+id, func() string { return is().Title }, func() string {
+				if _, ok := app.IssueWork(is()); ok {
+					return id + " · " + locales.GitIssueInProgress(cx)
+				}
+				return id
+			}, func(cx *core.Scope) string { return workspace.StartIssueLabel(cx, app, is()) }, func() {
 				app.TaskDrawer.Set("")
 				app.StartWorkspaceFromIssue(core.Untracked(cx, is))
-			}, nil, core.Show{When: app.Boards.TakesIssues, Then: func(cx *core.Scope) core.Node {
+			}, nil, core.Show{When: func() bool { _, ok := app.IssueWork(is()); return ok }, Then: func(cx *core.Scope) core.Node {
+				return phone.IconButton{TestID: "btn-issue-open-" + id, Icon: lucide.ArrowRight, Label: reviewdata.Saying(cx, locales.GitIssueInProgress), OnPress: func() {
+					app.TaskDrawer.Set("")
+					app.OpenIssueWork(core.Untracked(cx, is))
+				}}
+			}}, core.Show{When: app.Boards.TakesIssues, Then: func(cx *core.Scope) core.Node {
 				onBoard := func() bool { _, ok := app.Boards.IssueCard(is()); return ok }
 				return core.Show{When: onBoard, Then: func(cx *core.Scope) core.Node {
 					return phone.IconButton{TestID: "btn-issue-on-board-" + id, Icon: lucide.SquareCheck, Label: reviewdata.Saying(cx, locales.GitIssueOnBoard), OnPress: func() {

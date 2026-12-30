@@ -272,7 +272,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		live, resumes := m.survivingSession(&a)
 		cutTurnID := ""
 		// A turn that goes on reports its calls again.
-		a.Activity = ""
+		a.Activity, a.QuietSince = "", nil
 		if a.WorkFolder != "" {
 			if _, err := os.Stat(a.WorkFolder); os.IsNotExist(err) {
 				a.WorkFolder = ""
@@ -1910,7 +1910,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	la.compact.finishedLast = false
 	la.snap.ActiveTurnID = ""
 	la.snap.TurnStartedAt = nil
-	la.snap.Activity = ""
+	la.snap.Activity, la.snap.QuietSince = "", nil
 	la.snap.PendingPermissions = nil
 	la.snap.PendingQuestions = nil
 	if preview := m.lastAssistantPreview(la.snap.ID); preview != "" {
@@ -2580,6 +2580,7 @@ func (m *Manager) waitForFinish(ctx context.Context, sessionID string, follows b
 			return protocol.WaitForFinishResponse{Session: snap}, "", nil
 		}
 		res := protocol.WaitForFinishResponse{Session: snap, LastMessage: m.lastTurnReply(sessionID, turnID), Canceled: canceled}
+		res.TurnID = turnID
 		if canceled {
 			turnID = ""
 		}

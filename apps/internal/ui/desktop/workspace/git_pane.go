@@ -844,10 +844,11 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																		Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																		StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 																	},
+																	issueWorkAction(cx, app, item),
 																	issueBoardAction(cx, app, item),
 																	motion.Action{
 																		TestID:   "btn-issue-start-" + workspace.NonEmptyIssueID(core.Untracked(cx, item)),
-																		TextFunc: func() string { return locales.GitIssueStartWorktree(cx) },
+																		TextFunc: func() string { return workspace.StartIssueLabel(cx, app, item()) },
 																		Icon:     lucide.GitFork,
 																		Variant:  ui.ButtonSecondary,
 																		Size:     ui.SizeSmall,

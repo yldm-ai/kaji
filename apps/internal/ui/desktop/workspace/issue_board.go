@@ -26,3 +26,11 @@ func issueBoardAction(cx *core.Scope, app *state.AppState, issue func() protocol
 		}
 	}}
 }
+
+// issueWorkAction says that work on an issue has begun, and opens it.
+func issueWorkAction(cx *core.Scope, app *state.AppState, issue func() protocol.ForgeIssue) core.Node {
+	id := workspace.NonEmptyIssueID(core.Untracked(cx, issue))
+	return core.Show{When: func() bool { _, ok := app.IssueWork(issue()); return ok }, Then: func(cx *core.Scope) core.Node {
+		return motion.Action{TestID: "btn-issue-open-" + id, TextFunc: func() string { return locales.GitIssueInProgress(cx) }, Icon: lucide.ArrowRight, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { app.OpenIssueWork(core.Untracked(cx, issue)) }}
+	}}
+}

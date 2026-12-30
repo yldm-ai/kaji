@@ -166,6 +166,7 @@ type sessionSummary struct {
 	Archived           bool                                `json:"archived,omitempty"`
 	LastError          string                              `json:"lastError,omitempty"`
 	QueuedMessages     int                                 `json:"queuedMessages,omitempty"`
+	QuietSince         *time.Time                          `json:"quietSince,omitempty"`
 	PendingPermissions []protocol.SessionPermissionRequest `json:"pendingPermissions,omitempty"`
 	UsageLimit         *protocol.SessionUsageLimit         `json:"usageLimit,omitempty"`
 	Goal               *protocol.SessionGoal               `json:"goal,omitempty"`
@@ -193,6 +194,7 @@ func summarize(a protocol.SessionSnapshot) sessionSummary {
 		Archived:           a.Archived,
 		LastError:          a.LastError,
 		QueuedMessages:     len(a.QueuedMessages),
+		QuietSince:         a.QuietSince,
 		PendingPermissions: a.PendingPermissions,
 		UsageLimit:         a.UsageLimit,
 		Goal:               a.Goal,
@@ -346,10 +348,10 @@ func (s *Server) registerSessionTools(c *catalog) {
 			return nil, nil, errors.New("tier needs server_id auto; any other host is already chosen")
 		}
 		if in.ServerID == serverAuto {
-			return s.placeSession(ctx, c, createReq, protocol.TaskTier(in.Tier))
+			return s.placeSession(ctx, c, createReq, protocol.TaskTier(in.Tier), boolOr(in.NotifyOnFinish, true))
 		}
 		if !s.remote.isLocal(in.ServerID) {
-			// The caller session lives on this daemon, so the remote session is created without parent notifications.
+			// The caller lives on this daemon, which asks the other host about the end of the session.
 			if workspaceID == "" || provider == "" {
 				return nil, nil, errors.New("remote session creation needs workspaceId and provider on the destination host")
 			}
@@ -367,6 +369,9 @@ func (s *Server) registerSessionTools(c *catalog) {
 			serverID, _ := s.remote.host(in.ServerID)
 			if err := am.StartedElsewhere(sub, serverID, err); err != nil {
 				return nil, nil, err
+			}
+			if boolOr(in.NotifyOnFinish, true) && strings.TrimSpace(prompt) != "" {
+				am.FollowElsewhere(c.caller, protocol.SessionRef(serverID, createReq.SessionID))
 			}
 			return res, nil, nil
 		}
@@ -442,6 +447,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 			if err != nil {
 				return nil, nil, err
 			}
+			am.FollowElsewhere(c.caller, ref)
 			return res, nil, nil
 		}
 		if err := c.checkSessionMode(am, in.SessionID); err != nil {
@@ -480,8 +486,16 @@ func (s *Server) registerSessionTools(c *catalog) {
 		if !s.remote.isLocal(in.ServerID) {
 			rctx, rcancel := context.WithTimeout(ctx, timeout+10*time.Second)
 			defer rcancel()
-			res, _, err := s.remote.forward(rctx, in.ServerID, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{SessionID: in.SessionID, TimeoutMs: int(timeout / time.Millisecond)})
-			return res, nil, err
+			before, _ := am.Get(c.caller)
+			var res protocol.WaitForFinishResponse
+			if err := s.remote.get().Call(rctx, in.ServerID, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{SessionID: in.SessionID, TimeoutMs: int(timeout / time.Millisecond)}, &res); err != nil {
+				return nil, nil, err
+			}
+			if ctx.Err() == nil {
+				serverID, _ := s.remote.host(in.ServerID)
+				am.WaitedElsewhere(c.caller, before.ActiveTurnID, protocol.SessionRef(serverID, in.SessionID), res)
+			}
+			return jsonTextResult(res), nil, nil
 		}
 		wctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
@@ -540,7 +554,8 @@ func (s *Server) registerSessionTools(c *catalog) {
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in stopSessionInput) (*sdkmcp.CallToolResult, any, error) {
 		if !s.remote.isLocal(in.ServerID) {
 			// As with a session here, the caller needs no message about the end it causes.
-			am.UnsubscribeFinish(c.caller, protocol.SessionRef(in.ServerID, in.SessionID))
+			serverID, _ := s.remote.host(in.ServerID)
+			am.UnsubscribeFinish(c.caller, protocol.SessionRef(serverID, in.SessionID))
 		}
 		if res, ok, err := s.remote.forward(ctx, in.ServerID, protocol.MsgAbortSessionReq, map[string]string{"sessionId": in.SessionID}); ok {
 			return res, nil, err
@@ -752,8 +767,8 @@ func (s *Server) registerSessionTools(c *catalog) {
 	})
 }
 
-// placeSession starts the session of req in a new worktree on the least loaded host. It is not a child of the caller, which may be on another host.
-func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.CreateSessionRequest, tier protocol.TaskTier) (*sdkmcp.CallToolResult, any, error) {
+// placeSession starts the session of req in a new worktree on the least loaded host. It is not a child of the caller, which may be on another host, but with notify the caller hears of its end.
+func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.CreateSessionRequest, tier protocol.TaskTier, notify bool) (*sdkmcp.CallToolResult, any, error) {
 	place := s.remote.placer()
 	if place == nil {
 		return nil, nil, errors.New("this daemon cannot choose a host")
@@ -809,7 +824,12 @@ func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.Crea
 			if err := s.sessions.StartedElsewhere(sub, sub.ServerID, nil); err != nil {
 				return nil, nil, err
 			}
+			if notify {
+				s.sessions.FollowElsewhere(c.caller, sub.Ref())
+			}
 		}
+	} else if notify && resp.Session != nil && c.caller != "" {
+		s.sessions.FollowPlaced(c.caller, resp.Session.ID)
 	}
 	return jsonTextResult(out), nil, nil
 }

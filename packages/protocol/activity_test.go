@@ -17,11 +17,16 @@ func TestSessionActivity(t *testing.T) {
 		session SessionSnapshot
 		want    ActivityKind
 	}{
-		"the turn says what it does":           {running(nil), ActivityTesting},
-		"an older daemon says nothing":         {running(func(a *SessionSnapshot) { a.Activity = "" }), ActivityWorking},
-		"a newer daemon says something new":    {running(func(a *SessionSnapshot) { a.Activity = "deploying" }), ActivityWorking},
-		"a permission holds the command":       {running(func(a *SessionSnapshot) { a.PendingPermissions = []SessionPermissionRequest{{ID: "p"}} }), ActivityWaiting},
-		"a question holds the turn":            {running(func(a *SessionSnapshot) { a.PendingQuestions = []SessionQuestionRequest{{ID: "q"}} }), ActivityWaiting},
+		"the turn says what it does":        {running(nil), ActivityTesting},
+		"an older daemon says nothing":      {running(func(a *SessionSnapshot) { a.Activity = "" }), ActivityWorking},
+		"a newer daemon says something new": {running(func(a *SessionSnapshot) { a.Activity = "deploying" }), ActivityWorking},
+		"a permission holds the command":    {running(func(a *SessionSnapshot) { a.PendingPermissions = []SessionPermissionRequest{{ID: "p"}} }), ActivityWaiting},
+		"a question holds the turn":         {running(func(a *SessionSnapshot) { a.PendingQuestions = []SessionQuestionRequest{{ID: "q"}} }), ActivityWaiting},
+		"nothing came from it for a while":  {running(func(a *SessionSnapshot) { a.QuietSince = &time.Time{} }), ActivityQuiet},
+		"it waits for the user, however long": {running(func(a *SessionSnapshot) {
+			a.QuietSince, a.PendingQuestions = &time.Time{}, []SessionQuestionRequest{{ID: "q"}}
+		}), ActivityWaiting},
+		"done, but the mark was left":          {SessionSnapshot{Status: SessionStatusIdle, QuietSince: &time.Time{}}, ActivityIdle},
 		"starting":                             {SessionSnapshot{Status: SessionStatusInitializing}, ActivityWorking},
 		"between turns, waits for a lock":      {SessionSnapshot{Status: SessionStatusIdle, WaitingOn: &SessionWaitingOn{Lock: "build"}}, ActivityWaiting},
 		"between turns, a subagent runs":       {SessionSnapshot{Status: SessionStatusIdle, ProviderSubagents: []ProviderSubagent{{Status: ProviderSubagentRunning}}}, ActivityWaiting},
@@ -40,6 +45,9 @@ func TestSessionActivity(t *testing.T) {
 func TestMoreTelling(t *testing.T) {
 	if got := MoreTelling(ActivityReading, ActivityTesting); got != ActivityTesting {
 		t.Errorf("reading and testing: %q", got)
+	}
+	if got := MoreTelling(ActivityQuiet, ActivityWorking); got != ActivityWorking {
+		t.Errorf("quiet and working: %q", got)
 	}
 	if got := MoreTelling(ActivityWriting, "deploying"); got != ActivityWriting {
 		t.Errorf("writing and an unknown kind: %q", got)

@@ -19,7 +19,7 @@ A session can start a subagent on another computer and go on without waiting for
 
 ## Alternatives considered
 
-- **Wait for every subagent on another computer**: the subscription for a report would be the record. The lead would get reports it did not ask for, each of which starts a turn.
+- **Wait for every subagent on another computer**: the subscription for a report would be the record. The lead would get reports it did not ask for, each of which starts a turn. A subscription now exists for [the children whose end the lead is to hear](2026-12-30-signals-of-remote-quiet-and-issue-work.md), and the record stays, since a child can also be started without one.
 - **Ask every computer at the stop which sessions work for this one**: nothing to keep here. A computer that is away cannot answer, and that is the case in which the user has to be told.
 - **Stop a subagent when the link to its lead is lost**: no stop would be missed. Work that is meant to go on while a laptop is closed would end with it.
 - **Let every link that may start sessions stop them too**: no stop would be refused. It would widen what a link that is already in use may do, which is for its owner to decide.

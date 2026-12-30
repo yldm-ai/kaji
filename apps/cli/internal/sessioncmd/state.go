@@ -72,6 +72,16 @@ var activityLabels = map[protocol.ActivityKind]string{
 	protocol.ActivityReading:  "reading",
 	protocol.ActivityCommand:  "running command",
 	protocol.ActivityWaiting:  "waiting",
+	protocol.ActivityQuiet:    "quiet",
+}
+
+// activityLabel is what the session does, and for a quiet one also how long nothing has come from it.
+func activityLabel(a protocol.SessionSnapshot) string {
+	kind := protocol.SessionActivity(a)
+	if kind == protocol.ActivityQuiet {
+		return "quiet for " + max(time.Since(*a.QuietSince), 0).Truncate(time.Minute).String()
+	}
+	return activityLabels[kind]
 }
 
 // waitingLabel says what a session that ended its turn waits for, "" when it does not wait.

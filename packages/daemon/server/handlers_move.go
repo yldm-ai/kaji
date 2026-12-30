@@ -437,6 +437,7 @@ func (d *Daemon) runSessionMove(ctx context.Context, job *moveJob, ag protocol.S
 		Git:            snap.Git,
 		Parts:          parts,
 		AddProject:     addProject,
+		Issue:          d.issueOf(ag.WorkspaceID),
 	})
 	icancel()
 	movedTo := ""
@@ -842,6 +843,7 @@ func (d *Daemon) runSessionImport(ctx context.Context, req protocol.SessionImpor
 		WorktreeAction: protocol.WorktreeActionCheckout,
 		RefName:        branch,
 		BaseBranch:     base,
+		FromIssue:      req.Issue,
 	}, "ws-"+suffix)
 	if err != nil {
 		return protocol.SessionImportResult{}, err

@@ -756,7 +756,7 @@ func printSessionList(sessions []protocol.SessionSnapshot, all bool) {
 			row := cells[i*cols : (i+1)*cols : (i+1)*cols]
 			row[0] = a.ID
 			row[1] = stateLabel(*a)
-			row[2] = cmdutil.OrDash(activityLabels[a.Activity])
+			row[2] = cmdutil.OrDash(activityLabel(*a))
 			row[3] = a.Provider
 			row[4] = cmdutil.OrDash(a.Model)
 			row[5] = cmdutil.OrDash(a.Title)
@@ -786,7 +786,7 @@ func NewListSessionsCmd(name string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   name,
 		Short: "List sessions (excludes archived sessions and sessions in archived workspaces by default)",
-		Long:  "List sessions, without archived ones and those in archived workspaces unless --all is given. WORK sums up the finished turns of a session: how long they took, their tool calls, the tokens read and written, the cost, and the tokens written per second of that time, tools and waiting included. The numbers are those the agent reported. A plus sign or \"at least\" marks what leaves something out, and what was not reported is unknown.",
+		Long:  "List sessions, without archived ones and those in archived workspaces unless --all is given. ACTIVITY is quiet for a turn that has given no sign of life for 10 minutes: it may be stuck. WORK sums up the finished turns of a session: how long they took, their tool calls, the tokens read and written, the cost, and the tokens written per second of that time, tools and waiting included. The numbers are those the agent reported. A plus sign or \"at least\" marks what leaves something out, and what was not reported is unknown.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("thinking") && strings.TrimSpace(o.thinking) == "" {
 				return errors.New("--thinking cannot be empty")
@@ -1478,6 +1478,7 @@ type sessionInspect struct {
 	ReadOnly           bool                                `json:"readOnly,omitempty"`
 	TurnStartedAt      *time.Time                          `json:"turnStartedAt,omitempty"`
 	Activity           protocol.ActivityKind               `json:"activity"`
+	QuietSince         *time.Time                          `json:"quietSince,omitempty"`
 	WaitingOn          *protocol.SessionWaitingOn          `json:"waitingOn,omitempty"`
 	AttentionReason    string                              `json:"attentionReason,omitempty"`
 	AutoCompact        *protocol.AutoCompactSetting        `json:"autoCompact,omitempty"`
@@ -1587,7 +1588,7 @@ func NewInspectCmd() *cobra.Command {
 				Cwd: a.Cwd, WorkspaceID: a.WorkspaceID, ParentSessionID: a.ParentSessionID, Labels: a.Labels,
 				LastError: a.LastError, Usage: a.Usage, PendingPermissions: a.PendingPermissions,
 				QueuedMessages: len(a.QueuedMessages), Persistence: a.Persistence,
-				ProfileName: a.ProfileName, SideChatOf: a.SideChatOf, ReadOnly: a.ReadOnly, TurnStartedAt: a.TurnStartedAt, Activity: protocol.SessionActivity(a), WaitingOn: a.WaitingOn, AttentionReason: a.AttentionReason,
+				ProfileName: a.ProfileName, SideChatOf: a.SideChatOf, ReadOnly: a.ReadOnly, TurnStartedAt: a.TurnStartedAt, Activity: protocol.SessionActivity(a), QuietSince: a.QuietSince, WaitingOn: a.WaitingOn, AttentionReason: a.AttentionReason,
 				AutoCompact: a.AutoCompact, CompactionCount: a.CompactionCount, MoveProposal: a.MoveProposal, RuleProposals: a.RuleProposals, SkillProposal: a.SkillProposal,
 				ProviderOptions: a.ProviderOptions, Goal: a.Goal, UsageLimit: a.UsageLimit, BackgroundWork: a.BackgroundWork,
 				CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
@@ -1615,7 +1616,7 @@ func NewInspectCmd() *cobra.Command {
 				rows := [][]string{
 					{"Id", info.ID}, {"Name", cmdutil.OrDash(info.Title)}, {"Provider", info.Provider},
 					{"Model", info.Model}, {"Thinking", info.Thinking}, {"Mode", info.Mode},
-					{"Status", stateLabel(a)}, {"Activity", cmdutil.OrDash(activityLabels[info.Activity])}, {"Archived", strconv.FormatBool(info.Archived)},
+					{"Status", stateLabel(a)}, {"Activity", cmdutil.OrDash(activityLabel(a))}, {"Archived", strconv.FormatBool(info.Archived)},
 					{"Cwd", info.Cwd}, {"Workspace", cmdutil.OrDash(info.WorkspaceID)}, {"Parent", cmdutil.OrDash(info.ParentSessionID)},
 				}
 				for _, row := range [][]string{

@@ -255,6 +255,8 @@ type SessionImportRequest struct {
 	Git            SessionMoveGit    `json:"git"`
 	Parts          []SessionMovePart `json:"parts"`
 	AddProject     bool              `json:"addProject,omitempty"`
+	// Issue is Workspace.Issue of the workspace the session moves out of.
+	Issue *BoardCardIssue `json:"issue,omitempty"`
 }
 
 // SessionImportResult is the session and worktree a move created on the destination.

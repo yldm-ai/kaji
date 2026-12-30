@@ -149,9 +149,13 @@ func TestPlacementGoesToTheLeastLoadedHost(t *testing.T) {
 
 	req := here.request(waitsForever)
 	req.IdempotencyKey = "task-1"
+	req.Issue = &protocol.ForgeIssue{Provider: "github", Number: 12, Title: "Checkout crashes", URL: "https://github.com/acme/shop/issues/12"}
 	resp, err := here.cl.CreateWorkspace(ctx, req)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if i := resp.Workspace.Issue; i == nil || i.URL != req.Issue.URL {
+		t.Errorf("the workspace there comes from issue %+v", i)
 	}
 	if resp.Host == nil || resp.Host.ID != link || resp.Host.Name != "Build Server" || resp.Host.ServerID != there.cfgMgr.ServerID() {
 		t.Fatalf("placed on %+v, want the build server", resp.Host)

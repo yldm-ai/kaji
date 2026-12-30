@@ -3624,6 +3624,9 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	ws.UntrustedSource = untrusted
 	ws.ParentWorkspaceID = req.ParentWorkspaceID
 	ws.CreatedBy = req.CreatedBy
+	if req.FromIssue != nil {
+		ws.Issue = new(req.FromIssue.Name())
+	}
 	if req.CallerSessionID != "" {
 		if _, ok := d.sessions.Get(req.CallerSessionID); ok {
 			ws.CreatorSessionID = req.CallerSessionID

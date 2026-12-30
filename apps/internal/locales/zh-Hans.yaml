@@ -3387,6 +3387,10 @@ gitIssuesEmpty:
   message: 暂无已加载的 Issue（需要已登录该仓库所在平台的 gh、glab 或 tea）
 gitIssueStartWorktree:
   message: 创建 Worktree
+gitIssueInProgress:
+  message: 进行中
+gitIssueStartAnother:
+  message: 再开一个
 gitIssueToBoard:
   message: 加入看板
 gitIssueOnBoard:
@@ -3609,6 +3613,8 @@ activityTesting:
   message: "正在跑测试"
 activityBuilding:
   message: "正在编译"
+activityQuiet:
+  message: "没有动静"
 activityReading:
   message: "正在阅读"
 activityCommand:

@@ -19,7 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// A subagent on another host that its lead does not wait for has no finish subscription. This daemon writes down that it exists, so that Stop reaches it as well, also when its host is away at that moment.
+// A subagent on another host is written down here, whether or not its lead wants to hear of its end, so that Stop reaches it as well, also when its host is away at that moment. The lead hears of the end through a finish subscription (follow_elsewhere.go).
 
 const (
 	// stopRetryInterval is the pause before a host is asked again to stop a subagent. A host whose link comes up is asked at once.

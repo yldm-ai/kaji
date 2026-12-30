@@ -3387,6 +3387,10 @@ gitIssuesEmpty:
   message: Issue が読み込まれていません（リポジトリのホストにログイン済みの gh、glab、tea のいずれかが必要です）
 gitIssueStartWorktree:
   message: Worktree 作成
+gitIssueInProgress:
+  message: 作業中
+gitIssueStartAnother:
+  message: もう 1 つ作成
 gitIssueToBoard:
   message: ボードに追加
 gitIssueOnBoard:
@@ -3609,6 +3613,8 @@ activityTesting:
   message: "テストを実行中"
 activityBuilding:
   message: "コンパイル中"
+activityQuiet:
+  message: "反応なし"
 activityReading:
   message: "読み取り中"
 activityCommand:
