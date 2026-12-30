@@ -679,6 +679,37 @@ func TestCachesAreCappedBetweenBuilds(t *testing.T) {
 	step(before/block, "switched off")
 }
 
+// A cache that grows again just after a cap is checked must not wait a full minute for enforcement.
+func TestCachesAreRecappedAfterRegrowth(t *testing.T) {
+	const block = 4096
+	b, building := capBench(t, 4*block)
+	now := time.Now()
+	for i := range 6 {
+		path := b.cacheEntry(t, i, block, 3)
+		at := now.Add(-3 * time.Hour)
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var w cacheWatch
+	if err := b.d.capCaches(b.ctx, &w, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := cacheBytes(t, b.cache); got != 4*block {
+		t.Fatalf("initial cap left %d bytes, want %d", got, 4*block)
+	}
+	for i := 6; i < 8; i++ {
+		b.cacheEntry(t, i, block, 0)
+	}
+	building.Store(false)
+	if err := b.d.capCaches(b.ctx, &w, now.Add(gcCapTick)); err != nil {
+		t.Fatal(err)
+	}
+	if got := cacheBytes(t, b.cache); got != 4*block {
+		t.Fatalf("regrowth was not recapped promptly: %d bytes, want %d", got, 4*block)
+	}
+}
+
 // A host that always builds has no pause, and what is older than gc.CacheGrace must not wait for the upkeep.
 func TestCachesAreCappedWhileBuildsRun(t *testing.T) {
 	const block = 4096

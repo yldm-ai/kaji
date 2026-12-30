@@ -31,9 +31,8 @@ const (
 	gcUpkeepInterval = 30 * time.Minute
 	// gcLowDiskUpkeep replaces it while a disk is low: builds that run fill the space that a collection freed within half an hour.
 	gcLowDiskUpkeep = 10 * time.Minute
-	// gcCapTick is how often a pause between builds is looked for in which a cache can be cut down to its limit, and gcCapInterval spaces the times that this is done, as it reads the whole cache.
-	gcCapTick     = 5 * time.Second
-	gcCapInterval = time.Minute
+	// gcCapTick is how often a pause between builds is looked for in which a cache can be cut down to its limit.
+	gcCapTick = 5 * time.Second
 	// gcCapBuildingInterval replaces it while a build runs, when only the entries older than gc.CacheGrace can go.
 	gcCapBuildingInterval = 5 * time.Minute
 )
