@@ -15,6 +15,7 @@ type Client struct {
 	Theme          func(variant string) *core.Theme
 	Layout         func(*core.Scope, *state.AppState) Surface
 	Workbench      bool // the pages are laid out as an editor's (AppState.UseWorkbench)
+	World          bool // its sheets and dialogs wear the gold and the stars of Kaji Studio's world
 	CompanySetup   bool // the first run asks about the user's company, as soon as the host says whether it has one
 	News           bool // a new section of the changelog opens "What's new" by itself
 }

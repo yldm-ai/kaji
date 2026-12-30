@@ -650,9 +650,10 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 							if n < 2 {
 								return core.Group{}
 							}
+							plain := shellkit.Plain(cx, app)
 							heading := shellkit.Heading(cx, app, "onboarding-route", lucide.Compass, func() string { return locales.CampusMap(cx) + "  ◆  " + stepTitle() }, func() string {
 								of := locales.ShellStepOf(cx, strconv.Itoa(sh.OnboardingPosition()+1), strconv.Itoa(steps()))
-								if app.Workbench() {
+								if plain {
 									return stepTitle() + "  ·  " + of
 								}
 								return of

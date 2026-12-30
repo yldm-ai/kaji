@@ -142,10 +142,12 @@ func (a *api) input(w window, root id, v element, op string, args []string, o op
 			if !focused() {
 				return errors.New("Kaji lost keyboard focus")
 			}
-			if err := a.key(w, chord{}, utf16.Encode([]rune{r}), 0); err != nil {
+			if err := a.key(w, chord{}, utf16.Encode([]rune{r}), 2*time.Millisecond); err != nil {
 				return err
 			}
 		}
+		// The keys reach the app later than they are sent, and those still on their way are lost when this command ends.
+		time.Sleep(250 * time.Millisecond)
 		return nil
 	}
 	flags, err := modifiers(o.modifiers)

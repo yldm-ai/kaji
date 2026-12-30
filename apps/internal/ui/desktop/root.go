@@ -69,7 +69,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		app.UseWorkbench()
 	}
 	approot.FollowPreferences(cx, app, r.Client.Theme)
-	motion.Flat.Provide(cx, app.Workbench)
+	motion.Flat.Provide(cx, func() bool { return !r.Client.World })
 
 	// Update desktop window title to reflect active workspace.
 	cx.Effect(func() {
