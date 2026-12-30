@@ -312,8 +312,29 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 	currentRoom := func() companydata.StudioRoom {
 		return companydata.StudioFloorRoom(kind(), companydata.Rooms[room.Get()], floorIndex.Get())
 	}
+	clusterSessions := func() []protocol.SessionSnapshot {
+		local := app.Sessions.Get()
+		remotes := app.RemoteHosts()
+		extra := 0
+		for i := range remotes {
+			if remotes[i].Status != state.RemoteOffline {
+				extra += len(remotes[i].Sessions)
+			}
+		}
+		if extra == 0 {
+			return local
+		}
+		all := make([]protocol.SessionSnapshot, 0, len(local)+extra)
+		all = append(all, local...)
+		for i := range remotes {
+			if remotes[i].Status != state.RemoteOffline {
+				all = append(all, remotes[i].Sessions...)
+			}
+		}
+		return all
+	}
 	items := core.NewMemoFunc(cx, func() []protocol.BotItem {
-		return officeAttention(withStudioFixture(game.Items()), app.Sessions.Get(), locales.StudioApprovals(cx))
+		return officeAttention(withStudioFixture(game.Items()), clusterSessions(), locales.StudioApprovals(cx))
 	}, func(a, b []protocol.BotItem) bool { return false }).Get
 	find := func(id string) protocol.BotItem {
 		for _, it := range items() {
@@ -615,6 +636,15 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 		return officeMilestones(floorItems(), find(baseID.Get()).WorkspaceID)[i]
 	}
 	roster := func() []protocol.Bot { return withStudioFixtureBots(app.Bots.SortedBots()) }
+	remoteBots := func() []state.HostBot {
+		var out []state.HostBot
+		for _, hb := range app.Bots.ClusterSortedBots() {
+			if hb.HostID != "" {
+				out = append(out, hb)
+			}
+		}
+		return out
+	}
 	resting := func() []protocol.Bot {
 		if upper() {
 			return nil
@@ -636,6 +666,19 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 			}
 		}
 		return idle
+	}
+	restingCluster := func() []state.HostBot {
+		if upper() {
+			return nil
+		}
+		local := resting()
+		remotes := remoteBots()
+		out := make([]state.HostBot, 0, len(local)+len(remotes))
+		for _, b := range local {
+			out = append(out, state.HostBot{Bot: b})
+		}
+		out = append(out, remotes...)
+		return out
 	}
 	visibleWork := core.NewMemoFunc(cx, func() []protocol.BotItem {
 		list := companydata.OfficeItems(items(), "")
@@ -659,7 +702,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 		staff, list := staffHere(), visibleWork()
 		floor := *officeStaffFloor(base, staff, items(), list)
 		assignWorkloads(&floor, staff, list)
-		enrichFloorStatuses(&floor, items(), app.Sessions.Get(), time.Now())
+		enrichFloorStatuses(&floor, items(), clusterSessions(), time.Now())
 		return &floor
 	}, func(a, b *[12]officefloor.Crew) bool { return *a == *b })
 	crewOf := func(i int) officefloor.Crew { return present.Get()[i] }
@@ -2287,16 +2330,32 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 	}
 	lounge := core.View{TestID: "studio-lounge", Style: core.Style{Gap: 10, MinWidth: core.Pt(0)}, Children: []core.Node{
 		theme.Textf(func() string { return currentRoom().Pitch(cx) }, 14, ui.Regular, colors.Text),
-		core.Show{When: func() bool { return !upper() && len(resting()) == 0 }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return !upper() && len(restingCluster()) == 0 }, Then: func(cx *core.Scope) core.Node {
 			return theme.Textf(func() string { return locales.StudioNoStaff(cx) }, 12, ui.Regular, colors.Muted)
 		}},
-		core.Each(resting, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
+		core.Each(restingCluster, func(hb state.HostBot) string {
+			if hb.HostID != "" {
+				return state.RemoteHostKey(hb.HostID, hb.Bot.ID)
+			}
+			return hb.Bot.ID
+		}, func(cx *core.Scope, hb func() state.HostBot, _ func() int) core.Node {
+			key := hb().Bot.ID
+			if hb().HostID != "" {
+				key = state.RemoteHostKey(hb().HostID, hb().Bot.ID)
+			}
 			return core.View{Style: row, Children: []core.Node{
 				theme.Icon(lucide.Bot, 15, colors.Accent),
 				core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{theme.Textf(func() string {
-					return b().Name + " · " + locales.StudioResting(cx)
+					cur := hb()
+					if cur.HostName != "" {
+						return cur.Bot.Name + " · " + cur.HostName + " · " + locales.StudioResting(cx)
+					}
+					return cur.Bot.Name + " · " + locales.StudioResting(cx)
 				}, 13, ui.Medium, colors.Text)}},
-				small("studio-lounge-"+b().ID, lucide.MessageCircle, func() string { return locales.StudioTalk(cx) }, func() { app.Bots.SelectBot(b().ID) }),
+				small("studio-lounge-"+key, lucide.MessageCircle, func() string { return locales.StudioTalk(cx) }, func() {
+					cur := hb()
+					app.Bots.OpenHostBot(cur.HostID, cur.Bot.ID)
+				}),
 			}}
 		}),
 	}}
@@ -2977,6 +3036,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 				data.staff++
 			}
 		}
+		data.staff += len(remoteBots())
 		return data
 	}
 	visible := func() []protocol.BotItem {
@@ -3270,6 +3330,13 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 				}
 				return person.name + " · " + status
 			}, func() { choseRoom = true; show(it); selected.Set(person.seat); openPanel(profile) }))
+		}
+		for _, hb := range remoteBots() {
+			remote := hb
+			key := state.RemoteHostKey(remote.HostID, remote.Bot.ID)
+			links = append(links, small("studio-person-"+key, lucide.Bot, func() string {
+				return remote.Bot.Name + " · " + remote.HostName + " · " + locales.StudioResting(cx)
+			}, func() { app.Bots.OpenHostBot(remote.HostID, remote.Bot.ID) }))
 		}
 		if len(links) == 0 {
 			return theme.Textf(func() string { return locales.StudioNoStaff(cx) }, 14, ui.Medium, colors.Muted)

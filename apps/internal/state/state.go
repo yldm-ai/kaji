@@ -3201,6 +3201,17 @@ func (s *AppState) abortSession(sessionID string) {
 	if sessionID == "" {
 		return
 	}
+	if h, ok := s.remoteHostOf(sessionID); ok {
+		go func() {
+			err := s.callElsewhere(h, 10*time.Second, func(ctx context.Context, cl *client.Client) error {
+				return cl.AbortSession(ctx, sessionID)
+			})
+			if err != nil {
+				s.Scope.Post(func() { s.NotifyError(locales.SessionStopFailed(s.Scope, s.failureReason(err))) })
+			}
+		}()
+		return
+	}
 	cl := s.Client()
 	if cl == nil {
 		s.NotifyError(locales.DaemonNotConnected(s.Scope))

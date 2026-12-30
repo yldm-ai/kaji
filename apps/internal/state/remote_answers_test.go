@@ -21,7 +21,7 @@ func TestAnsweredPermissionDoesNotComeBackWithAnOlderList(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			waiting := []protocol.SessionSnapshot{{ID: "far", PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p"}}}}
 			s, d, q := newPromptTestState(t)
-			s.RemoteSessions.Set(map[string]RemoteHost{"studio": {ID: "studio", Hub: true, Status: RemoteOnline, Sessions: slices.Clone(waiting), ProjectsFetched: time.Now()}})
+			s.RemoteSessions.Set(map[string]RemoteHost{"studio": {ID: "studio", Hub: true, Status: RemoteOnline, Sessions: slices.Clone(waiting), ProjectsFetched: time.Now(), BotsFetched: time.Now()}})
 			pending := func() int {
 				return len(s.RemoteSessions.GetUntracked()["studio"].Sessions[0].PendingPermissions)
 			}

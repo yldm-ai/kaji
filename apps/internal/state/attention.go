@@ -108,6 +108,15 @@ func (p *presenceTracker) heartbeat() protocol.ClientHeartbeat {
 	}
 }
 
+// backgroundHeartbeat reports this device's presence to a non-active computer: the user is present here, and never focused on a session or terminal of that computer.
+func (p *presenceTracker) backgroundHeartbeat() protocol.ClientHeartbeat {
+	hb := p.heartbeat()
+	hb.FocusedSessionID = ""
+	hb.SplitSessionID = ""
+	hb.FocusedTerminalID = ""
+	return hb
+}
+
 // attentionClearer ports Paseo's session attention controller: a session's unread finish or error clears when the user brings it on screen (or asks to), not merely because it finished while on screen.
 type attentionClearer struct {
 	focusedSessionID string
@@ -320,8 +329,9 @@ func (s *AppState) sendHeartbeat() {
 	}
 }
 
-// writeHeartbeat sends the current presence to the connected daemon; only the heartbeat loop calls it.
+// writeHeartbeat sends the current presence to the active daemon and wakes every background host session to report presence too; only the heartbeat loop calls it.
 func (s *AppState) writeHeartbeat() {
+	s.kickBackgroundHeartbeats()
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -430,15 +440,46 @@ func (s *AppState) SetNotificationPreferences(p protocol.NotificationPreferences
 
 // handleSessionAttention shows the OS notification the daemon picked this client for, when the user's preferences take it.
 func (s *AppState) handleSessionAttention(ev protocol.SessionAttentionEvent) {
+	s.handleSessionAttentionOn("", ev)
+}
+
+// isActiveBackgroundHost reports whether hostID refers to the active host (by saved host ID or by matching ServerID), so background attention events for the active daemon are never delivered twice.
+func (s *AppState) isActiveBackgroundHost(hostID string) bool {
+	if hostID == "" {
+		return false
+	}
+	if hostID == s.ActiveHostID.GetUntracked() {
+		return true
+	}
+	if srv := s.ServerInfo.GetUntracked().ServerID; srv != "" && s.RemoteSessions.GetUntracked()[hostID].ServerID == srv {
+		return true
+	}
+	return false
+}
+
+func (s *AppState) handleSessionAttentionOn(hostID string, ev protocol.SessionAttentionEvent) {
 	s.Refresh.heard(ev)
 	if !ev.ShouldNotify {
+		return
+	}
+	if s.isActiveBackgroundHost(hostID) {
 		return
 	}
 	if !s.NotificationPreferences().ShouldDeliver(protocol.NotificationKind{Kind: "session", Reason: ev.Reason, Muted: ev.Muted}) {
 		return
 	}
+	sessions := s.Sessions.GetUntracked()
+	workspaces := s.Workspaces.GetUntracked()
+	hostName := ""
+	if hostID != "" {
+		if h, ok := s.RemoteSessions.GetUntracked()[hostID]; ok {
+			sessions = h.Sessions
+			workspaces = h.Workspaces
+			hostName = strings.TrimSpace(h.Name)
+		}
+	}
 	sessionTitle := ""
-	for _, a := range s.Sessions.GetUntracked() {
+	for _, a := range sessions {
 		if a.ID == ev.SessionID {
 			sessionTitle = a.Title
 			break
@@ -446,7 +487,7 @@ func (s *AppState) handleSessionAttention(ev protocol.SessionAttentionEvent) {
 	}
 	if ev.Reason == protocol.AttentionBack {
 		// The workspace was snoozed, not the session.
-		for _, w := range s.Workspaces.GetUntracked() {
+		for _, w := range workspaces {
 			if w.ID == ev.WorkspaceID && strings.TrimSpace(w.Title) != "" {
 				sessionTitle = w.Title
 				break
@@ -456,20 +497,24 @@ func (s *AppState) handleSessionAttention(ev protocol.SessionAttentionEvent) {
 	workspaceTitle := ""
 	if ev.Reason == protocol.AttentionFinished {
 		// The body of a finish is the workspace status or the reply's first sentence the daemon chose.
-		for _, w := range s.Workspaces.GetUntracked() {
+		for _, w := range workspaces {
 			if w.ID == ev.WorkspaceID {
 				workspaceTitle = w.Title
 				break
 			}
 		}
 	}
+	title := s.attentionTitle(ev.Reason, sessionTitle, workspaceTitle)
+	if hostName != "" {
+		title = hostName + " · " + title
+	}
 	n := core.Notification{
 		ID:    protocol.SessionNotificationID(ev.SessionID),
-		Title: s.attentionTitle(ev.Reason, sessionTitle, workspaceTitle),
+		Title: title,
 		Body:  ev.Notification.Body,
 	}
-	s.offerPermissionActions(ev, &n)
-	s.offerReply(ev, &n)
+	s.offerPermissionActionsOn(hostID, ev, &n)
+	s.offerReplyOn(hostID, ev, &n)
 	if ev.Reason == protocol.AttentionFinished {
 		s.notifyFinished(n)
 		return
@@ -502,7 +547,14 @@ func (s *AppState) attentionTitle(reason, sessionTitle, workspaceTitle string) s
 
 // handleTerminalAttention shows a terminal's needs-input or finished notification when the daemon picked this client.
 func (s *AppState) handleTerminalAttention(ev protocol.TerminalAttentionEvent) {
+	s.handleTerminalAttentionOn("", ev)
+}
+
+func (s *AppState) handleTerminalAttentionOn(hostID string, ev protocol.TerminalAttentionEvent) {
 	if !ev.ShouldNotify {
+		return
+	}
+	if s.isActiveBackgroundHost(hostID) {
 		return
 	}
 	if !s.NotificationPreferences().ShouldDeliver(protocol.NotificationKind{Kind: "terminal", Reason: ev.Reason, Muted: ev.Muted}) {
@@ -512,6 +564,11 @@ func (s *AppState) handleTerminalAttention(ev protocol.TerminalAttentionEvent) {
 	title := locales.NotifyTitleTerminalFinished(cx)
 	if ev.Reason == protocol.TerminalAttentionNeedsInput {
 		title = locales.NotifyTitleTerminalNeedsInput(cx)
+	}
+	if hostID != "" {
+		if h, ok := s.RemoteSessions.GetUntracked()[hostID]; ok && strings.TrimSpace(h.Name) != "" {
+			title = strings.TrimSpace(h.Name) + " · " + title
+		}
 	}
 	n := core.Notification{
 		ID:    protocol.TerminalNotificationID(ev.WorkspaceID, ev.TerminalID),
@@ -563,7 +620,7 @@ func (s *AppState) OpenNotificationTarget(id string, opened func()) {
 	}
 }
 
-// OpenSession selects the session's workspace, the session and the chat pane.
+// OpenSession selects the session's workspace, the session and the chat pane. When the session lives on a remote host, it switches to that host first.
 func (s *AppState) OpenSession(sessionID string) bool {
 	list := s.Sessions.GetUntracked()
 	if idx := s.sessionIdx.findSession(list, sessionID); idx >= 0 {
@@ -574,6 +631,14 @@ func (s *AppState) OpenSession(sessionID string) bool {
 		s.ActivePane.Set(PaneChat)
 		s.RecordUserActivity()
 		return true
+	}
+	if h, ok := s.remoteHostOf(sessionID); ok {
+		for _, a := range h.Sessions {
+			if a.ID == sessionID {
+				s.openOnRemoteHost(h.ID, a.WorkspaceID, func(string) { s.OpenSession(sessionID) })
+				return true
+			}
+		}
 	}
 	return false
 }

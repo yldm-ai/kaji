@@ -309,6 +309,11 @@ func (r *ResourcesState) ConfirmEndOn(host string, u protocol.ResourceUsage) {
 	r.EndTarget.Set(&u)
 }
 
+// EndHost returns the host ID targeted by the current EndTarget confirmation ("" for the active host).
+func (r *ResourcesState) EndHost() string {
+	return r.endHost
+}
+
 // End stops the confirmed process tree through the daemon's own kill path and refreshes the list.
 func (r *ResourcesState) End() {
 	u := r.EndTarget.GetUntracked()

@@ -8,7 +8,7 @@ The usage page showed the quotas, history and processes of the active computer o
 
 ## Decision
 
-`state.UsageFleet` holds which computers the page is about: all of them, the active one, or one `RemoteHost`. `AppState.usageSources` turns that choice into connections, the app's own client for the active computer and `callElsewhere` for the others, and each of the three tabs reads through it. The phone's page begins with all computers and shows a row of filters when there are at least two. The desktop's window never sets the choice, so it stays about the active computer.
+`state.UsageFleet` holds which computers the usage view is about: all of them, the active one, or one `RemoteHost`. `AppState.usageSources` turns that choice into connections, the app's own client for the active computer and `callElsewhere` for the others, and each of the three tabs reads through it. Both the phone's page and the desktop's Usage dialog begin with all computers when opened, show a computer filter when remote hosts exist, and reset the filter to the active computer on close.
 
 - History adds up the rows of every computer. Each computer answers in its own time and the view fills as they do. The last answers of the same period stay until new ones arrive, so a refresh does not count up from nothing.
 - A quota belongs to an account, which several computers can share. A reading does not name its account, so two readings are of one account unless a window with the same ID starts over at another time. The newest reading gives the quota, and the sessions, tokens and recorded cost of the computers are added. Another account of the provider has a card of its own that names its computers.
@@ -27,4 +27,4 @@ Two accounts whose windows start over within two minutes of each other are shown
 
 ## Verification
 
-`TestUsageCards`, `TestJoinHistories` and `TestKajiPhoneUsageOfEveryComputer`, which reads two daemons from a phone, filters by one and ends a terminal there.
+`TestUsageCards`, `TestJoinHistories`, `TestKajiPhoneUsageOfEveryComputer`, `TestDesktopUsageDefaultsToAllComputersAndShowsClusterMachines`, and `TestKajiDesktopClusterFleetAndUsage`, which read two daemons from phone and desktop, filter by one computer and end a terminal there.

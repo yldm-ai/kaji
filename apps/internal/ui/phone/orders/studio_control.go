@@ -15,6 +15,8 @@ import (
 
 func equalControlEmployee(a, b companydata.ControlEmployee) bool {
 	return a.ID == b.ID &&
+		a.HostID == b.HostID &&
+		a.HostName == b.HostName &&
 		a.EmployeeID == b.EmployeeID &&
 		a.BotID == b.BotID &&
 		a.SessionID == b.SessionID &&
@@ -97,12 +99,16 @@ func NewControlPhone(cx *core.Scope, deps companydata.ControlRoomDeps, project *
 
 func (c *ControlPhone) online() bool { return phone.Online(c.app) }
 
-// department is where e sits: the room, with its floor in a company that has more than one.
+// department is where e sits: the room, with its floor in a company that has more than one, and its computer when it is on another host.
 func (c *ControlPhone) department(e companydata.ControlEmployee) string {
+	place := c.Place(e.Room, e.Level)
 	if e.Standalone {
-		return locales.StudioControlStandalone(c.cx)
+		place = locales.StudioControlStandalone(c.cx)
 	}
-	return c.Place(e.Room, e.Level)
+	if e.HostName != "" {
+		return e.HostName + " · " + place
+	}
+	return place
 }
 
 func (c *ControlPhone) Place(room string, level int) string {

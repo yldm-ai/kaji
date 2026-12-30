@@ -160,6 +160,50 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 			}
 		})
 	})
+
+	// Retire notifications for background/remote hosts when their sessions clear attention.
+	liveRemote := make(map[string]string)
+	cx.Effect(func() {
+		remotes := s.RemoteSessions.Get()
+		cx.Untrack(func() {
+			next := make(map[string]string)
+			var retired []string
+			for _, h := range remotes {
+				for i := range h.Sessions {
+					a := &h.Sessions[i]
+					kind := ""
+					if a.AttentionRequired && !a.Archived {
+						kind = cmp.Or(protocol.AttentionKind(a.AttentionReason), a.AttentionReason)
+					}
+					if was := liveRemote[a.ID]; was != "" && was != kind {
+						retired = append(retired, protocol.SessionNotificationID(a.ID))
+					}
+					// Keep the strongest attention if the same session appears via both direct and hub entries.
+					if prev, ok := next[a.ID]; !ok || (prev == "" && kind != "") {
+						next[a.ID] = kind
+					}
+				}
+			}
+			for id, was := range liveRemote {
+				if _, ok := next[id]; ok || was == "" {
+					continue
+				}
+				// Switching to this host moves its sessions into s.Sessions; do not retire still-waiting sessions.
+				if a := s.sessionUntracked(id); a != nil && a.AttentionRequired && !a.Archived {
+					continue
+				}
+				retired = append(retired, protocol.SessionNotificationID(id))
+			}
+			liveRemote = next
+			if len(retired) > 1 {
+				sort.Strings(retired)
+			}
+			for _, id := range retired {
+				s.retireNotification(id)
+				s.Toasts.Dismiss(id)
+			}
+		})
+	})
 }
 
 // initBadge keeps the count on the app's icon (the Dock's on macOS) at the number of workspaces and terminals that wait on the user to act and of workflow runs that wait for an approval (HomeState.WaitingCount), setting it only when the number changes.
@@ -342,13 +386,21 @@ func builtinNotificationSound(id string) []byte {
 
 // offerPermissionActions offers Allow once and Deny for a session's one permission request that n is about: as n's buttons where the platform shows them, else on an in-app toast that stays until the attention retires.
 func (s *AppState) offerPermissionActions(ev protocol.SessionAttentionEvent, n *core.Notification) {
+	s.offerPermissionActionsOn("", ev, n)
+}
+
+func (s *AppState) offerPermissionActionsOn(hostID string, ev protocol.SessionAttentionEvent, n *core.Notification) {
 	act := ev.Notification.Action
 	if act == nil || act.Kind != protocol.NotificationActionPermission || act.RequestID == "" {
 		return
 	}
 	cx := s.Scope
 	if core.Untracked(cx, cx.Env().CanNotificationActions) {
-		n.Actions = s.permissionActions(ev.SessionID, *act)
+		serverID := s.ServerInfo.GetUntracked().ServerID
+		if hostID != "" {
+			serverID = s.RemoteSessions.GetUntracked()[hostID].ServerID
+		}
+		n.Actions = s.permissionActionsFor(serverID, ev.SessionID, *act)
 		return
 	}
 	if s.SinglePane.GetUntracked() {
@@ -361,6 +413,10 @@ func (s *AppState) offerPermissionActions(ev protocol.SessionAttentionEvent, n *
 			s.Toasts.Dismiss(id)
 			s.AnswerNotificationPermission(sessionID, *act, dec)
 		}
+	}
+	open := func() { s.OpenSession(sessionID) }
+	if hostID != "" {
+		open = func() { s.OpenNotificationTarget(protocol.SessionNotificationID(sessionID), func() {}) }
 	}
 	s.Toasts.Show(ui.ToastContent{
 		ID:          id,
@@ -388,7 +444,7 @@ func (s *AppState) offerPermissionActions(ev protocol.SessionAttentionEvent, n *
 				},
 			},
 		},
-		OnPress: func() { s.OpenSession(sessionID) },
+		OnPress: open,
 	})
 }
 
@@ -413,6 +469,25 @@ func notificationPermissionStillMatches(a protocol.SessionSnapshot, act protocol
 
 // AnswerNotificationPermission answers a permission from its notification: it re-reads the session from the daemon and decides only when the request still matches what the notification showed, sending the request ID so a request already answered elsewhere is not affected (the first decision wins).
 func (s *AppState) AnswerNotificationPermission(sessionID string, act protocol.NotificationAction, dec protocol.PermissionDecision) {
+	if h, ok := s.remoteHostOf(sessionID); ok {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			var a protocol.SessionSnapshot
+			err := s.callRemoteHost(ctx, h, protocol.MsgFetchSessionReq, map[string]string{"sessionId": sessionID}, &a)
+			s.Scope.Post(func() {
+				switch {
+				case err != nil:
+					s.NotifyError(locales.NotifyActionNotDelivered(s.Scope))
+				case !notificationPermissionStillMatches(a, act, dec):
+					s.NotifyError(locales.NotifyActionStale(s.Scope))
+				default:
+					s.ResolvePermission(sessionID, act.RequestID, dec)
+				}
+			})
+		}()
+		return
+	}
 	cl := s.Client()
 	if cl == nil {
 		s.NotifyError(locales.NotifyActionNotDelivered(s.Scope))

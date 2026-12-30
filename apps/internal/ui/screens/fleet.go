@@ -140,6 +140,139 @@ func effectiveBoardStatusFromStat(app *state.AppState, ws protocol.Workspace, st
 	return protocol.BoardTodo
 }
 
+type fleetWorkspace struct {
+	HostID    string // "" for the active host
+	HostName  string
+	HostColor string
+	Offline   bool
+	Workspace protocol.Workspace
+}
+
+func (fw fleetWorkspace) Key() string {
+	if fw.HostID == "" {
+		return fw.Workspace.ID
+	}
+	return state.RemoteHostKey(fw.HostID, fw.Workspace.ID)
+}
+
+func equalFleetWorkspace(a, b fleetWorkspace) bool {
+	return a.HostID == b.HostID &&
+		a.HostName == b.HostName &&
+		a.HostColor == b.HostColor &&
+		a.Offline == b.Offline &&
+		state.EqualWorkspace(a.Workspace, b.Workspace)
+}
+
+func fleetWorkspacesListEqual(a, b []fleetWorkspace) bool {
+	return slices.EqualFunc(a, b, equalFleetWorkspace)
+}
+
+type fleetArenaGroup struct {
+	GroupID string
+	Prompt  string
+	Lanes   []fleetWorkspace
+}
+
+func equalFleetArenaGroup(a, b fleetArenaGroup) bool {
+	return a.GroupID == b.GroupID && a.Prompt == b.Prompt && fleetWorkspacesListEqual(a.Lanes, b.Lanes)
+}
+
+func fleetArenaGroupsEqual(a, b []fleetArenaGroup) bool {
+	return slices.EqualFunc(a, b, equalFleetArenaGroup)
+}
+
+func buildFleetArenaGroups(all []fleetWorkspace) []fleetArenaGroup {
+	var out []fleetArenaGroup
+	index := map[string]int{}
+	for _, fw := range all {
+		id := fw.Workspace.ArenaGroupID
+		if id == "" || fw.Workspace.Archived || fw.Offline {
+			continue
+		}
+		key := id
+		if fw.HostID != "" {
+			key = state.RemoteHostKey(fw.HostID, id)
+		}
+		i, ok := index[key]
+		if !ok {
+			i = len(out)
+			index[key] = i
+			out = append(out, fleetArenaGroup{GroupID: key, Prompt: fw.Workspace.ArenaPrompt})
+		}
+		out[i].Lanes = append(out[i].Lanes, fw)
+	}
+	return out
+}
+
+func fillFleetHostSessionStats(out map[string]fleetWSStats, hostID string, sessions []protocol.SessionSnapshot) {
+	if hostID == "" {
+		fillFleetSessionStats(out, sessions)
+		return
+	}
+	for i := range sessions {
+		a := &sessions[i]
+		if a.Archived {
+			continue
+		}
+		key := state.RemoteHostKey(hostID, a.WorkspaceID)
+		st, ok := out[key]
+		if !ok {
+			st.rank = 3
+		}
+		st.total++
+		if fleetSessionNeedsInputPtr(a) {
+			st.attention++
+			st.rank = 0
+		}
+		if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
+			st.running++
+			if st.rank > 1 {
+				st.rank = 1
+			}
+		} else {
+			if a.LastSequence > 0 && a.Status == protocol.SessionStatusIdle {
+				st.hasCompleted = true
+			}
+			if st.rank > 2 {
+				st.rank = 2
+			}
+		}
+		out[key] = st
+	}
+}
+
+func effectiveFleetBoardStatus(app *state.AppState, fw fleetWorkspace, st fleetWSStats) protocol.WorkspaceBoardStatus {
+	if fw.HostID == "" {
+		return effectiveBoardStatusFromStat(app, fw.Workspace, st)
+	}
+	if fw.Workspace.BoardStatus != "" {
+		return fw.Workspace.BoardStatus
+	}
+	if st.attention > 0 {
+		return protocol.BoardInReview
+	}
+	if st.running > 0 {
+		return protocol.BoardInProgress
+	}
+	if st.hasCompleted || (fw.Workspace.CheckoutStatus != nil && fw.Workspace.CheckoutStatus.Dirty) {
+		return protocol.BoardInReview
+	}
+	return protocol.BoardTodo
+}
+
+func openFleetWorkspace(app *state.AppState, fw fleetWorkspace) {
+	if fw.HostID == "" {
+		app.SelectWorkspace(fw.Workspace.ID)
+		return
+	}
+	app.OpenHostWorkspace(state.HostWorkspace{
+		HostID:    fw.HostID,
+		HostName:  fw.HostName,
+		HostColor: fw.HostColor,
+		Workspace: fw.Workspace,
+	})
+}
+
 // EffectiveBoardStatusWith matches app.EffectiveBoardStatus using pre-aggregated per-workspace session stats in O(1).
 func EffectiveBoardStatusWith(app *state.AppState, ws protocol.Workspace, stats map[string]fleetWSStats) protocol.WorkspaceBoardStatus {
 	return effectiveBoardStatusFromStat(app, ws, stats[ws.ID])
@@ -211,8 +344,16 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 	)
 	wsSessionStatsSnap := core.NewMemoFunc(cx, func() fleetStatsSnapshot {
 		sessions := app.Sessions.Get()
+		remotes := app.RemoteHosts()
 		if prevSnap.byWS == nil {
-			prevSnap = fleetStatsSnapshot{rev: 1, byWS: BuildFleetSessionStats(sessions)}
+			byWS := BuildFleetSessionStats(sessions)
+			for i := range remotes {
+				if remotes[i].Status == state.RemoteOffline {
+					continue
+				}
+				fillFleetHostSessionStats(byWS, remotes[i].ID, remotes[i].Sessions)
+			}
+			prevSnap = fleetStatsSnapshot{rev: 1, byWS: byWS}
 			return prevSnap
 		}
 		if statsScratch == nil {
@@ -221,6 +362,12 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 			clear(statsScratch)
 		}
 		fillFleetSessionStats(statsScratch, sessions)
+		for i := range remotes {
+			if remotes[i].Status == state.RemoteOffline {
+				continue
+			}
+			fillFleetHostSessionStats(statsScratch, remotes[i].ID, remotes[i].Sessions)
+		}
 		if maps.Equal(statsScratch, prevSnap.byWS) {
 			return prevSnap
 		}
@@ -262,26 +409,53 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 		return entry.sig.Get
 	}
 
-	activeWorkspaces := core.NewMemoFunc(cx, func() []protocol.Workspace {
-		all := app.Workspaces.Get()
+	activeWorkspaces := core.NewMemoFunc(cx, func() []fleetWorkspace {
+		local := app.Workspaces.Get()
+		remotes := app.RemoteHosts()
 		stats := wsSessionStats()
+		total := len(local)
+		for i := range remotes {
+			total += len(remotes[i].Workspaces)
+		}
+		all := make([]fleetWorkspace, 0, total)
+		for i := range local {
+			if local[i].Archived {
+				continue
+			}
+			all = append(all, fleetWorkspace{Workspace: local[i]})
+		}
+		for i := range remotes {
+			h := &remotes[i]
+			offline := h.Status == state.RemoteOffline
+			for j := range h.Workspaces {
+				if h.Workspaces[j].Archived {
+					continue
+				}
+				all = append(all, fleetWorkspace{
+					HostID:    h.ID,
+					HostName:  h.Name,
+					HostColor: h.Color,
+					Offline:   offline,
+					Workspace: h.Workspaces[j],
+				})
+			}
+		}
 		type wsRankKey struct {
 			idx  int
 			rank int
 			sec  int64
 			nsec int32
 		}
-		keys := make([]wsRankKey, 0, len(all))
+		keys := make([]wsRankKey, len(all))
 		for i := range all {
-			if all[i].Archived {
-				continue
-			}
 			r := 3
-			if st, ok := stats[all[i].ID]; ok {
+			if all[i].Offline {
+				r = 4
+			} else if st, ok := stats[all[i].Key()]; ok {
 				r = st.rank
 			}
-			t := all[i].UpdatedAt
-			keys = append(keys, wsRankKey{idx: i, rank: r, sec: t.Unix(), nsec: int32(t.Nanosecond())})
+			t := all[i].Workspace.UpdatedAt
+			keys[i] = wsRankKey{idx: i, rank: r, sec: t.Unix(), nsec: int32(t.Nanosecond())}
 		}
 		slices.SortStableFunc(keys, func(a, b wsRankKey) int {
 			if a.rank != b.rank {
@@ -304,16 +478,16 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			return 0
 		})
-		out := make([]protocol.Workspace, len(keys))
+		out := make([]fleetWorkspace, len(keys))
 		for i, k := range keys {
 			out[i] = all[k.idx]
 		}
 		return out
-	}, fleetWorkspacesEqual)
+	}, fleetWorkspacesListEqual)
 
-	arenaGroups := core.NewMemoFunc(cx, func() []ArenaGroupView {
-		return ArenaGroups(activeWorkspaces.Get())
-	}, arenaGroupsEqual)
+	arenaGroups := core.NewMemoFunc(cx, func() []fleetArenaGroup {
+		return buildFleetArenaGroups(activeWorkspaces.Get())
+	}, fleetArenaGroupsEqual)
 
 	kpiCounts := core.NewMemo(cx, func() fleetKPI {
 		var k fleetKPI
@@ -322,8 +496,11 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 			k.attention += st.attention
 			k.running += st.running
 		}
-		for _, w := range activeWorkspaces.Get() {
-			switch EffectiveBoardStatusWith(app, w, stats) {
+		for _, fw := range activeWorkspaces.Get() {
+			if fw.Offline {
+				continue
+			}
+			switch effectiveFleetBoardStatus(app, fw, stats[fw.Key()]) {
 			case protocol.BoardInReview:
 				k.review++
 			case protocol.BoardDone:
@@ -517,8 +694,8 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 													theme.Textf(func() string { return locales.FleetArenaGroups(cx) }, 14, ui.Semibold, colors.Text),
 												},
 											},
-											core.EachFunc(arenaGroups.Get, func(g ArenaGroupView) string { return g.GroupID }, EqualArenaGroupView,
-												func(cx *core.Scope, item func() ArenaGroupView, _ func() int) core.Node {
+											core.EachFunc(arenaGroups.Get, func(g fleetArenaGroup) string { return g.GroupID }, equalFleetArenaGroup,
+												func(cx *core.Scope, item func() fleetArenaGroup, _ func() int) core.Node {
 													g := item()
 													return core.View{
 														TestID: "arena-group-" + g.GroupID,
@@ -545,9 +722,13 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 															core.View{
 																Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 10},
 																Children: []core.Node{
-																	core.EachFunc(func() []protocol.Workspace { return item().Lanes }, func(w protocol.Workspace) string { return w.ID }, state.EqualWorkspace,
-																		func(cx *core.Scope, wItem func() protocol.Workspace, _ func() int) core.Node {
-																			return ArenaLaneCard(cx, app, wItem, isCompact.Get, func() { app.AdoptArenaWinner(wItem().ID, true) })
+																	core.EachFunc(func() []fleetWorkspace { return item().Lanes }, func(fw fleetWorkspace) string { return fw.Key() }, equalFleetWorkspace,
+																		func(cx *core.Scope, wItem func() fleetWorkspace, _ func() int) core.Node {
+																			fw := wItem()
+																			if fw.HostID == "" {
+																				return ArenaLaneCard(cx, app, func() protocol.Workspace { return wItem().Workspace }, isCompact.Get, func() { app.AdoptArenaWinner(wItem().Workspace.ID, true) })
+																			}
+																			return fleetRemoteArenaLaneCard(cx, app, wItem, isCompact.Get)
 																		}),
 																},
 															},
@@ -715,7 +896,68 @@ func arenaLaneCheck(cx *core.Scope, app *state.AppState, item func() protocol.Wo
 	}
 }
 
-func fleetActiveLanes(cx *core.Scope, app *state.AppState, listFn func() []protocol.Workspace, rowStatsFor func(*core.Scope, string) func() fleetWSStats, compact func() bool) core.Node {
+// fleetRemoteArenaLaneCard renders an arena lane running on a non-active computer.
+func fleetRemoteArenaLaneCard(cx *core.Scope, app *state.AppState, item func() fleetWorkspace, compact func() bool) core.Node {
+	colors := ui.ColorsOf(cx)
+	fw := item()
+	key := fw.Key()
+	diffSummary := func() string {
+		if st := item().Workspace.CheckoutStatus; st != nil && (st.Additions > 0 || st.Deletions > 0) {
+			return fmt.Sprintf("+%d -%d", st.Additions, st.Deletions)
+		}
+		return locales.CleanupGitClean(cx)
+	}
+	return core.View{
+		TestID: "arena-lane-" + key,
+		Style:  core.Style{FlexGrow: 1, MinWidth: core.Pt(240), Gap: 8},
+		StyleFunc: func() core.Style {
+			if compact() {
+				return core.Style{Width: core.Pct(100), Padding: core.Symmetric(10, 0), Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: colors.Line()}}
+			}
+			return core.Style{Padding: core.All(12), CornerRadius: 10, BorderWidth: 1, Background: colors.Surface(), BorderColor: colors.Line()}
+		},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 6},
+				Children: []core.Node{
+					core.Text{
+						ContentFunc: func() string { return item().Workspace.Title },
+						MaxLines:    1,
+						Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1)},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+					},
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+						Children: []core.Node{
+							core.Show{
+								When: func() bool { return item().HostName != "" },
+								Then: func(cx *core.Scope) core.Node {
+									return motion.Badge{TextFunc: func() string { return item().HostName }}
+								},
+							},
+							core.View{TestID: "arena-diff-" + key, Children: []core.Node{motion.Badge{TextFunc: diffSummary}}},
+						},
+					},
+				},
+			},
+			theme.Textf(func() string { return item().Workspace.Branch }, 11.5, ui.Regular, colors.Muted),
+			core.View{
+				Style: core.Style{Direction: core.Row, Gap: 6, Margin: core.Edges{Top: 2}},
+				Children: []core.Node{
+					motion.Action{
+						TestID:   "arena-open-" + key,
+						TextFunc: func() string { return locales.FleetOpenLane(cx) },
+						Variant:  ui.ButtonSecondary,
+						Size:     ui.SizeSmall,
+						OnPress:  func() { openFleetWorkspace(app, item()) },
+					},
+				},
+			},
+		},
+	}
+}
+
+func fleetActiveLanes(cx *core.Scope, app *state.AppState, listFn func() []fleetWorkspace, rowStatsFor func(*core.Scope, string) func() fleetWSStats, compact func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{
 		When: func() bool { return len(listFn()) == 0 },
@@ -762,8 +1004,8 @@ func fleetActiveLanes(cx *core.Scope, app *state.AppState, listFn func() []proto
 					return core.Style{Gap: 8}
 				},
 				Children: []core.Node{
-					core.EachFunc(listFn, func(w protocol.Workspace) string { return w.ID }, state.EqualWorkspace,
-						func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
+					core.EachFunc(listFn, func(fw fleetWorkspace) string { return fw.Key() }, equalFleetWorkspace,
+						func(cx *core.Scope, item func() fleetWorkspace, _ func() int) core.Node {
 							return fleetWorkspaceRow(cx, app, item, rowStatsFor, compact)
 						}),
 				},
@@ -772,14 +1014,14 @@ func fleetActiveLanes(cx *core.Scope, app *state.AppState, listFn func() []proto
 	}
 }
 
-func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, rowStatsFor func(*core.Scope, string) func() fleetWSStats, compact func() bool) core.Node {
+func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() fleetWorkspace, rowStatsFor func(*core.Scope, string) func() fleetWSStats, compact func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
-	w := item()
-	wsID := w.ID
+	fw := item()
+	wsKey := fw.Key()
 
-	rowStats := rowStatsFor(cx, wsID)
+	rowStats := rowStatsFor(cx, wsKey)
 	boardStatus := core.NewMemo(cx, func() protocol.WorkspaceBoardStatus {
-		return effectiveBoardStatusFromStat(app, item(), rowStats())
+		return effectiveFleetBoardStatus(app, item(), rowStats())
 	})
 
 	sessionSummary := func() string {
@@ -794,7 +1036,7 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 	}
 
 	return core.View{
-		TestID: "fleet-lane-" + w.ID,
+		TestID: "fleet-lane-" + wsKey,
 		Style: core.Style{
 			Direction:      core.Row,
 			AlignItems:     core.AlignCenter,
@@ -825,20 +1067,32 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap},
 								Children: []core.Node{
 									core.Text{
-										ContentFunc: func() string { return item().Title },
+										ContentFunc: func() string { return item().Workspace.Title },
 										MaxLines:    1,
 										Style:       core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold},
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 									},
+									core.Show{
+										When: func() bool { return item().HostName != "" },
+										Then: func(cx *core.Scope) core.Node {
+											return motion.Badge{TextFunc: func() string { return item().HostName }}
+										},
+									},
+									core.Show{
+										When: func() bool { return item().Offline },
+										Then: func(cx *core.Scope) core.Node {
+											return motion.Badge{TextFunc: func() string { return locales.HomeHostOffline(cx) }}
+										},
+									},
 									motion.Badge{TextFunc: func() string { return boardStatusLabel(cx, boardStatus.Get()) }},
 									core.Show{
 										When: func() bool {
-											st := item().CheckoutStatus
+											st := item().Workspace.CheckoutStatus
 											return st != nil && (st.Additions > 0 || st.Deletions > 0)
 										},
 										Then: func(cx *core.Scope) core.Node {
 											return motion.Badge{TextFunc: func() string {
-												if st := item().CheckoutStatus; st != nil {
+												if st := item().Workspace.CheckoutStatus; st != nil {
 													return fmt.Sprintf("+%d -%d", st.Additions, st.Deletions)
 												}
 												return ""
@@ -848,11 +1102,11 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 								},
 							},
 							core.Show{
-								When: func() bool { return item().Comment != "" },
+								When: func() bool { return item().Workspace.Comment != "" },
 								Then: func(cx *core.Scope) core.Node {
 									return core.Text{
-										TestID:      "fleet-comment-" + w.ID,
-										ContentFunc: func() string { return item().Comment },
+										TestID:      "fleet-comment-" + wsKey,
+										ContentFunc: func() string { return item().Workspace.Comment },
 										MaxLines:    2,
 										Style:       core.Style{FontSize: 12},
 										StyleFunc:   theme.Colored(colors.Muted),
@@ -862,7 +1116,7 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 							core.Text{
 								ContentFunc: func() string {
 									// The branch names the lane; a workspace without one shows only its sessions, never its directory path.
-									if b := item().Branch; b != "" {
+									if b := item().Workspace.Branch; b != "" {
 										return b + "  ·  " + sessionSummary()
 									}
 									return sessionSummary()
@@ -886,33 +1140,33 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 				Children: []core.Node{
 					// The badge already names the lane's status, so only the moves to another status are offered.
 					core.Show{
-						When: func() bool { return boardStatus.Get() != protocol.BoardInReview },
+						When: func() bool { return !item().Offline && boardStatus.Get() != protocol.BoardInReview },
 						Then: func(cx *core.Scope) core.Node {
 							return motion.Action{
 								TextFunc: func() string { return locales.BoardInReview(cx) },
 								Variant:  ui.ButtonGhost,
 								Size:     ui.SizeSmall,
-								OnPress:  func() { app.SetWorkspaceBoardStatus(item().ID, protocol.BoardInReview) },
+								OnPress:  func() { app.SetHostWorkspaceBoardStatus(item().HostID, item().Workspace.ID, protocol.BoardInReview) },
 							}
 						},
 					},
 					core.Show{
-						When: func() bool { return boardStatus.Get() != protocol.BoardDone },
+						When: func() bool { return !item().Offline && boardStatus.Get() != protocol.BoardDone },
 						Then: func(cx *core.Scope) core.Node {
 							return motion.Action{
 								TextFunc: func() string { return locales.BoardDone(cx) },
 								Variant:  ui.ButtonGhost,
 								Size:     ui.SizeSmall,
-								OnPress:  func() { app.SetWorkspaceBoardStatus(item().ID, protocol.BoardDone) },
+								OnPress:  func() { app.SetHostWorkspaceBoardStatus(item().HostID, item().Workspace.ID, protocol.BoardDone) },
 							}
 						},
 					},
 					motion.Action{
-						TestID:   "fleet-open-" + w.ID,
+						TestID:   "fleet-open-" + wsKey,
 						TextFunc: func() string { return locales.FleetOpenLane(cx) },
 						Variant:  ui.ButtonSecondary,
 						Size:     ui.SizeSmall,
-						OnPress:  func() { app.SelectWorkspace(item().ID) },
+						OnPress:  func() { openFleetWorkspace(app, item()) },
 					},
 				},
 			},

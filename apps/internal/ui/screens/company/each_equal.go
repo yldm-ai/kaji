@@ -9,6 +9,8 @@ import (
 
 func equalControlEmployee(a, b ControlEmployee) bool {
 	if a.ID != b.ID ||
+		a.HostID != b.HostID ||
+		a.HostName != b.HostName ||
 		a.EmployeeID != b.EmployeeID ||
 		a.BotID != b.BotID ||
 		a.SessionID != b.SessionID ||

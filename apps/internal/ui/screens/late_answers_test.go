@@ -37,7 +37,7 @@ func TestBoardKeepsWhatTheHostRefused(t *testing.T) {
 		refuseOnce(h, protocol.MsgBoardCardUpsertReq, protocol.BoardCard{ID: "c2", BoardID: "b1"})
 		refuseOnce(h, protocol.MsgBoardCardSendBackReq, card)
 	}, func(cx *core.Scope, s *state.AppState) core.Node {
-		return fleetKanbanBoard(cx, s, func() []protocol.Workspace { return nil }, func() map[string]fleetWSStats { return nil }, func() bool { return false })
+		return fleetKanbanBoard(cx, s, func() []fleetWorkspace { return nil }, func() map[string]fleetWSStats { return nil }, func() bool { return false })
 	})
 	r.State.Boards.Load("kaji")
 	r.WaitFor("id:board-card-send-back-c1", 5*time.Second)
@@ -81,8 +81,8 @@ func TestBoardFollowsARenamedBranch(t *testing.T) {
 	var shown *core.Signal[string]
 	r := fakehost.Start(t, nil, func(cx *core.Scope, s *state.AppState) core.Node {
 		shown = core.NewSignal(cx, "main")
-		return dragdrop.Area{Children: []core.Node{fleetWorkspaceKanbanCard(cx, s, func() protocol.Workspace {
-			return protocol.Workspace{ID: "w1", Title: "Payments", Branch: shown.Get()}
+		return dragdrop.Area{Children: []core.Node{fleetWorkspaceKanbanCard(cx, s, func() fleetWorkspace {
+			return fleetWorkspace{Workspace: protocol.Workspace{ID: "w1", Title: "Payments", Branch: shown.Get()}}
 		}, "", "")}}
 	})
 	shown.Set("release")

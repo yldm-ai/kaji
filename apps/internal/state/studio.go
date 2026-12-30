@@ -266,15 +266,49 @@ func (s *StudioState) Accept(item protocol.BotItem) {
 // CommandSession sends a direct prompt or live steering instruction to any managed session without leaving Studio.
 func (s *StudioState) CommandSession(sessionID, text string, steer bool, done func(bool)) {
 	text = strings.TrimSpace(text)
-	cl := s.app.Client()
-	if cl == nil {
-		s.app.NotifyError(locales.DaemonNotConnected(s.cx))
+	if sessionID == "" || text == "" {
 		if done != nil {
 			done(false)
 		}
 		return
 	}
-	if sessionID == "" || text == "" {
+	if h, ok := s.app.remoteHostOf(sessionID); ok {
+		go func() {
+			var ag protocol.SessionSnapshot
+			id := newClientMessageID()
+			err := s.app.callElsewhere(h, 20*time.Second, func(ctx context.Context, cl *client.Client) error {
+				var err error
+				if steer {
+					ag, err = cl.SteerSession(ctx, protocol.SteerSessionRequest{SessionID: sessionID, Text: text, ClientMessageID: id})
+					if err != nil {
+						ag, err = cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text, Queue: true, ClientMessageID: id})
+					}
+					return err
+				}
+				ag, err = cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text})
+				return err
+			})
+			s.cx.Post(func() {
+				if err != nil {
+					s.app.NotifyError(err.Error())
+					if done != nil {
+						done(false)
+					}
+					return
+				}
+				if ag.ID != "" {
+					s.app.upsertRemoteSession(h.ID, ag)
+				}
+				if done != nil {
+					done(true)
+				}
+			})
+		}()
+		return
+	}
+	cl := s.app.Client()
+	if cl == nil {
+		s.app.NotifyError(locales.DaemonNotConnected(s.cx))
 		if done != nil {
 			done(false)
 		}

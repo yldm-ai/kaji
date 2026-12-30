@@ -250,7 +250,14 @@ func (s *AppState) automationsWaiting() int {
 
 // handleAutomationAttention shows the OS notification of a schedule, a workflow or the budget of the day the daemon picked this client for, when the user's preferences take it.
 func (s *AppState) handleAutomationAttention(ev protocol.AutomationAttentionEvent) {
+	s.handleAutomationAttentionOn("", ev)
+}
+
+func (s *AppState) handleAutomationAttentionOn(hostID string, ev protocol.AutomationAttentionEvent) {
 	if !ev.ShouldNotify || !s.NotificationPreferences().ShouldDeliver(protocol.NotificationKind{Kind: "automation", Reason: ev.Reason}) {
+		return
+	}
+	if s.isActiveBackgroundHost(hostID) {
 		return
 	}
 	title := locales.NotifyTitleAutomationFailed(s.Scope)
@@ -264,6 +271,11 @@ func (s *AppState) handleAutomationAttention(ev protocol.AutomationAttentionEven
 	if name := strings.TrimSpace(ev.Name); name != "" {
 		title += " · " + name
 	}
+	if hostID != "" {
+		if h, ok := s.RemoteSessions.GetUntracked()[hostID]; ok && strings.TrimSpace(h.Name) != "" {
+			title = strings.TrimSpace(h.Name) + " · " + title
+		}
+	}
 	s.showNotification(core.Notification{ID: protocol.AutomationNotificationID(ev.Kind, ev.ID), Title: title, Body: ev.Body}, nil)
 }
 
@@ -272,7 +284,7 @@ func (s *AppState) initAutomationNotices(cx *core.Scope) {
 	var live map[string]bool
 	cx.Effect(func() {
 		now := map[string]bool{}
-		for _, a := range s.localAutomationAlerts() {
+		for _, a := range s.AutomationAlerts() {
 			now[protocol.AutomationNotificationID(a.Automation, a.ID)] = true
 		}
 		cx.Untrack(func() {

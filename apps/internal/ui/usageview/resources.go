@@ -57,9 +57,10 @@ func equalResourceGroup(a, b state.ResourceGroup) bool {
 func Resources(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	res := app.Resources
-	// Load on open and again when the active host changes.
+	// Load on open and again when the active or selected host changes.
 	cx.Effect(func() {
 		_ = app.ServerInfo.Get()
+		_ = res.Fleet.Shown()
 		cx.Untrack(res.RefreshSnapshot)
 	})
 	groups := core.NewMemoFunc(cx, func() []state.ResourceGroup {
@@ -67,7 +68,11 @@ func Resources(cx *core.Scope, app *state.AppState) core.Node {
 		if snap == nil {
 			return nil
 		}
-		return state.GroupResourceUsage(snap.Usage, app.Workspaces.Get(), app.Projects.Get(), res.Sort.Get())
+		workspaces, projects := app.Workspaces.Get(), app.Projects.Get()
+		if h, ok := app.RemoteHost(res.Fleet.Shown()); ok {
+			workspaces, projects = h.Workspaces, h.Projects
+		}
+		return state.GroupResourceUsage(snap.Usage, workspaces, projects, res.Sort.Get())
 	}, func(a, b []state.ResourceGroup) bool {
 		return slices.EqualFunc(a, b, equalResourceGroup)
 	}).Get
@@ -238,7 +243,7 @@ func resourceRow(cx *core.Scope, app *state.AppState, item func() protocol.Resou
 				TextFunc: func() string { return locales.ResourcesEnd(cx) },
 				Variant:  ui.ButtonOutline,
 				Size:     ui.SizeSmall,
-				OnPress:  func() { app.Resources.ConfirmEnd(item()) },
+				OnPress:  func() { app.Resources.ConfirmEndOn(core.Untracked(cx, app.Resources.Fleet.Shown), item()) },
 			},
 		},
 	}

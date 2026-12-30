@@ -254,6 +254,11 @@ func History(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
+			core.Show{When: func() bool { return len(h.Unread.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+				return core.View{TestID: "usage-unread", Children: []core.Node{theme.Textf(func() string {
+					return locales.PhUsageUnread(cx, i18n.FormatList(i18n.Language(cx), h.Unread.Get(), i18n.Conjunction, i18n.LongWidth))
+				}, 12.5, ui.Regular, colors.Muted)}}
+			}},
 			core.Show{When: func() bool { return HistoryNote(cx, h) != "" }, Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "usage-history-note", Children: []core.Node{theme.Textf(func() string { return HistoryNote(cx, h) }, 12.5, ui.Regular, colors.Muted)}}
 			}},

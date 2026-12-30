@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
@@ -21,12 +23,42 @@ import (
 
 // UsageDialog shows over the current destination of a wide window while UsageOpen is on: multi-provider quota utilization windows, token totals, and USD spend, and on its Resources tab the memory and CPU of every session, terminal and script. Closing it leaves the user where they were. The compact layout has a page of it (PhoneUsage).
 func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
-
-	cx.Effect(func() {
-		if app.UsageOpen.Get() {
-			cx.Untrack(func() { app.Resources.RefreshTab(false) })
+	tab, fleet := app.Resources.UsageTab, app.Resources.Fleet
+	hostIDs := core.NewMemoFunc(cx, func() []string {
+		out := []string{state.UsageAllHosts, ""}
+		for _, h := range app.RemoteHosts() {
+			if h.Status != state.RemoteOffline {
+				out = append(out, h.ID)
+			}
 		}
+		return out
+	}, slices.Equal[[]string])
+	wasOpen := false
+	cx.Effect(func() {
+		open := app.UsageOpen.Get()
+		if !open {
+			if wasOpen {
+				wasOpen = false
+				cx.Untrack(func() { fleet.Host.Set("") })
+			}
+			return
+		}
+		hosts := hostIDs.Get()
+		_ = tab.Get()
+		justOpened := !wasOpen
+		wasOpen = true
+		cx.Untrack(func() {
+			cur := fleet.Host.GetUntracked()
+			if justOpened && cur == "" {
+				fleet.Host.Set(state.UsageAllHosts)
+			} else if !slices.Contains(hosts, cur) {
+				fleet.SetHost(state.UsageAllHosts)
+				return
+			}
+			app.Resources.RefreshTab(false)
+		})
 	})
+	cx.Cleanup(func() { fleet.Host.Set("") })
 	return usageDialog(cx, app, func() { RefreshUsage(app) })
 }
 
@@ -69,12 +101,7 @@ func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node 
 		return lastMaxH
 	})
 	hasRemoteHosts := core.NewMemo(cx, func() bool {
-		for _, h := range app.RemoteHosts() {
-			if h.Status != state.RemoteOffline {
-				return true
-			}
-		}
-		return false
+		return len(app.RemoteHosts()) > 0
 	})
 	return motion.Dialog{
 		TestID:       "usage-modal",
@@ -132,12 +159,12 @@ func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node 
 												OnChange:  fleet.SetHost,
 												OptionsFunc: func() []ui.Option[string] {
 													opts := []ui.Option[string]{
-														{Value: state.UsageAllHosts, Label: locales.PhUsageAllComputers(cx)},
-														{Value: "", Label: app.ActiveHostName()},
+														{Value: state.UsageAllHosts, Label: locales.PhUsageAllComputers(cx), TestID: "usage-host-all"},
+														{Value: "", Label: app.ActiveHostName(), TestID: "usage-host-here"},
 													}
 													for _, h := range app.RemoteHosts() {
 														if h.Status != state.RemoteOffline {
-															opts = append(opts, ui.Option[string]{Value: h.ID, Label: h.Name})
+															opts = append(opts, ui.Option[string]{Value: h.ID, Label: h.Name, TestID: "usage-host-" + h.ID})
 														}
 													}
 													return opts
@@ -163,7 +190,13 @@ func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node 
 						Children: []core.Node{
 							motion.Reveal{
 								When: func() bool { return tab.Get() == state.UsageTabResources },
-								Then: func(cx *core.Scope) core.Node { return usageview.Resources(cx, app) },
+								Then: func(cx *core.Scope) core.Node {
+									return core.Show{
+										When: func() bool { return fleet.Shown() == state.UsageAllHosts },
+										Then: func(cx *core.Scope) core.Node { return usageMachines(cx, app) },
+										Else: func(cx *core.Scope) core.Node { return usageview.Resources(cx, app) },
+									}
+								},
 								Else: func(cx *core.Scope) core.Node {
 									return motion.Reveal{
 										When: func() bool { return tab.Get() == state.UsageTabHistory },
@@ -176,6 +209,79 @@ func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node 
 					},
 				},
 			},
+		},
+	}
+}
+
+// usageMachines lists every computer in the cluster when the Resources tab shows all computers. Clicking a computer drills into its running sessions, terminals, and scripts.
+func usageMachines(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	fleet := app.Resources.Fleet
+	busy := func(id string) func() string {
+		return func() string {
+			switch m := fleet.Machines.Get()[id]; {
+			case m.NeedsUpdate:
+				return locales.UsageHistoryNeedsUpdate(cx)
+			case m.Status != nil:
+				return usageview.MachineSummary(cx, *m.Status)
+			}
+			return ""
+		}
+	}
+	machineRow := func(testID, hostID string, name, detail func() string, off func() bool) core.Node {
+		return motion.Button{
+			TestID:    testID,
+			LabelFunc: name,
+			Disabled:  off,
+			OnPress:   func(core.PressEvent) { fleet.SetHost(hostID) },
+			Style: core.Style{
+				Direction:      core.Row,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifySpaceBetween,
+				Gap:            12,
+				Padding:        core.Symmetric(12, 14),
+				CornerRadius:   10,
+				BorderWidth:    1,
+			},
+			StyleFunc: func() core.Style {
+				return core.Style{
+					Background:  colors.Surface(),
+					BorderColor: colors.Border(),
+					Hover:       &core.Style{Background: colors.Inset()},
+				}
+			},
+			Children: []core.Node{
+				core.View{
+					Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2},
+					Children: []core.Node{
+						theme.Textf(name, 13.5, ui.Semibold, colors.Text),
+						core.Show{
+							When: func() bool { return detail() != "" },
+							Then: func(cx *core.Scope) core.Node {
+								return theme.Textf(detail, 12, ui.Regular, colors.Muted)
+							},
+						},
+					},
+				},
+				theme.Icon(lucide.ChevronRight, 15, colors.Muted),
+			},
+		}
+	}
+	return core.View{
+		TestID: "usage-machines",
+		Style:  core.Style{Gap: 10},
+		Children: []core.Node{
+			machineRow("usage-machine-here", "", app.ActiveHostName, busy(""), nil),
+			core.Each(app.RemoteHosts, func(h state.RemoteHost) string { return h.ID }, func(cx *core.Scope, item func() state.RemoteHost, _ func() int) core.Node {
+				id := item().ID
+				off := func() bool { return item().Status == state.RemoteOffline }
+				return machineRow("usage-machine-"+id, id, func() string { return item().Name }, func() string {
+					if off() {
+						return locales.HomeHostOffline(cx)
+					}
+					return busy(id)()
+				}, off)
+			}),
 		},
 	}
 }
@@ -236,6 +342,19 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			core.Show{
+				When: func() bool { return len(fleet.Unread.Get()) > 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						TestID: "usage-unread",
+						Children: []core.Node{
+							theme.Textf(func() string {
+								return locales.PhUsageUnread(cx, i18n.FormatList(i18n.Language(cx), fleet.Unread.Get(), i18n.Conjunction, i18n.LongWidth))
+							}, 12, ui.Regular, colors.Muted),
+						},
+					}
+				},
+			},
+			core.Show{
 				When: isEmpty.Get,
 				Then: func(cx *core.Scope) core.Node {
 					return centeredEmpty(cx, "observatory", func() string { return locales.UsageNoSources(cx) },
@@ -252,7 +371,7 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 						Children: []core.Node{
 							core.EachFunc(cards.Get, func(u state.UsageCard) string { return u.Key }, equalUsageCard,
 								func(cx *core.Scope, item func() state.UsageCard, _ func() int) core.Node {
-									return usageCardWith(cx, app, colors, compact.Get, func() protocol.UsageSnapshot { return item().UsageSnapshot }, now.Get)
+									return usageCardWith(cx, app, colors, compact.Get, item, now.Get)
 								}),
 						},
 					}
@@ -282,16 +401,24 @@ func usageStatCard(colors ui.Colors, compact func() bool, label, value func() st
 }
 
 func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func() protocol.UsageSnapshot, now func() time.Time) core.Node {
-	return usageCardWith(cx, app, colors, compactMemo(cx).Get, item, now)
+	return usageCardWith(cx, app, colors, compactMemo(cx).Get, func() state.UsageCard {
+		snap := item()
+		return state.UsageCard{Key: snap.Provider, UsageSnapshot: snap, Here: true}
+	}, now)
 }
 
-func usageCardWith(cx *core.Scope, app *state.AppState, colors ui.Colors, compact func() bool, item func() protocol.UsageSnapshot, now func() time.Time) core.Node {
-	u := core.Untracked(cx, item)
+func usageCardWith(cx *core.Scope, app *state.AppState, colors ui.Colors, compact func() bool, card func() state.UsageCard, now func() time.Time) core.Node {
+	item := func() protocol.UsageSnapshot { return card().UsageSnapshot }
+	c0 := core.Untracked(cx, card)
+	u := c0.UsageSnapshot
+	cardKey := cmp.Or(c0.Key, u.Provider)
 	chipMetrics := core.NewMemoFunc(cx, func() []protocol.UsageMetric { return UsageChipMetrics(item()) }, slices.Equal)
 	hasChips := core.NewMemo(cx, func() bool { return len(chipMetrics.Get()) > 0 })
 	label := core.NewMemo(cx, func() string { return item().Label })
 	plan := core.NewMemo(cx, func() string { return item().Plan })
 	hasPlan := core.NewMemo(cx, func() bool { return plan.Get() != "" })
+	hostsLine := core.NewMemo(cx, func() string { return strings.Join(card().Hosts, " · ") })
+	hasHosts := core.NewMemo(cx, func() bool { return hostsLine.Get() != "" })
 	cardCost := core.NewMemo(cx, func() protocol.UsageTotal { return usageview.SnapshotCost(item()) })
 	hasCost := core.NewMemo(cx, func() bool { return cardCost.Get().CostUSD > 0 })
 	status := core.NewMemo(cx, func() string { return item().Status })
@@ -302,7 +429,7 @@ func usageCardWith(cx *core.Scope, app *state.AppState, colors ui.Colors, compac
 		return protocol.UsageMetric{UsedPercent: snap.UsedPercent, ResetAt: snap.ResetAt}
 	})
 	isKept := core.NewMemo(cx, func() bool { return state.UsageKept(item()) })
-	hasError := core.NewMemo(cx, func() bool { return item().Error != "" })
+	hasError := core.NewMemo(cx, func() bool { return item().Error != "" || item().ErrorCode != "" })
 	statusColor := core.NewMemo(cx, func() core.Color {
 		snap := item()
 		switch snap.Status {
@@ -328,7 +455,7 @@ func usageCardWith(cx *core.Scope, app *state.AppState, colors ui.Colors, compac
 	}
 
 	return core.View{
-		TestID: "usage-card-" + u.Provider,
+		TestID: "usage-card-" + cardKey,
 		Style: core.Style{
 			Gap: 10,
 		},
@@ -375,6 +502,12 @@ func usageCardWith(cx *core.Scope, app *state.AppState, colors ui.Colors, compac
 							}},
 						},
 					},
+				},
+			},
+			core.Show{
+				When: hasHosts.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return theme.Textf(hostsLine.Get, 12, ui.Regular, colors.Muted)
 				},
 			},
 			core.Show{
@@ -433,7 +566,13 @@ func usageCardWith(cx *core.Scope, app *state.AppState, colors ui.Colors, compac
 			core.Show{
 				When: hasError.Get,
 				Then: func(cx *core.Scope) core.Node {
-					return theme.Textf(func() string { return usageview.FailureNote(cx, item(), now()) }, 12, ui.Regular, colors.Muted)
+					return theme.Textf(func() string {
+						snap := item()
+						if snap.ErrorCode == protocol.UsageErrorNoCredentials && !state.UsageKept(snap) && app.Resources.Fleet.Shown() == state.UsageAllHosts && len(app.RemoteHosts()) > 0 {
+							return locales.PhUsageSignedOut(cx)
+						}
+						return usageview.FailureNote(cx, snap, now())
+					}, 12, ui.Regular, colors.Muted)
 				},
 			},
 		},
