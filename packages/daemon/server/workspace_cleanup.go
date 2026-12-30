@@ -486,6 +486,10 @@ func (d *Daemon) workspaceLastActivity(ws protocol.Workspace) time.Time {
 func (d *Daemon) evaluateWorkspace(ctx context.Context, cc cleanupContext, ws protocol.Workspace, mode cleanupMode, now time.Time) (cleanupInput, cleanupVerdict, protocol.WorkspaceCleanupRules) {
 	rules, source := cc.rules(ws)
 	in := d.cleanupEvidence(ctx, cc, ws)
+	if mode.programs {
+		used, err := d.worktreeUsedByOtherWorkspace(ws)
+		in.finished, in.shared = true, in.shared || used || err != nil
+	}
 	if mode.gc {
 		mode.lowDisk = d.gcLowAt(d.cfgMgr.Config().GC, ws.Cwd)
 	}

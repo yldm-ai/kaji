@@ -208,15 +208,25 @@ func (d *Daemon) cleanUpAfterSessions(left map[string]string, workspaces map[str
 	}
 }
 
-// cleanUpFinished removes the worktrees whose last session was archived because it was over, by the rules of workspace cleanup, and first ends the programs these sessions left running there. A worktree that has to stay is looked at again in the next pass, so nothing is lost when the daemon stops in between.
+// cleanUpFinished removes the worktrees whose last session was archived because it was over, by the rules of workspace cleanup, and first ends the programs these sessions left running there, unless leftProgramsEnd says that they go on. The programs of sessions that only their work keeps in the list end too. A worktree that has to stay is looked at again in the next pass, so nothing is lost when the daemon stops in between.
 func (d *Daemon) cleanUpFinished(ctx context.Context, now time.Time) error {
 	cc, err := d.loadCleanupContext()
 	if err != nil {
 		return err
 	}
+	list := d.sessions.List("", true)
+	// kept has the workspaces whose open sessions are all kept for their work alone.
+	kept := map[string]bool{}
+	for _, a := range list {
+		if a.Archived || a.SideChatOf != "" {
+			continue
+		}
+		others, seen := kept[a.WorkspaceID]
+		kept[a.WorkspaceID] = (others || !seen) && a.Finish != nil && a.Finish.Kept != nil
+	}
 	sessions := map[string][]string{}
-	for _, a := range d.sessions.List("", true) {
-		if cc.wsRuntime[a.WorkspaceID].finished() {
+	for _, a := range list {
+		if kept[a.WorkspaceID] || cc.wsRuntime[a.WorkspaceID].finished() {
 			sessions[a.WorkspaceID] = append(sessions[a.WorkspaceID], a.ID)
 		}
 	}
@@ -228,6 +238,20 @@ func (d *Daemon) cleanUpFinished(ctx context.Context, now time.Time) error {
 		if _, source := cc.rules(ws); source == protocol.CleanupPolicyProjectOff {
 			continue
 		}
+		if !kept[ws.ID] {
+			ids = append(ids, ws.ID)
+		}
+		mode := cleanupMode{now: now, programs: true}
+		evalCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		in, v, _ := d.evaluateWorkspace(evalCtx, cc, ws, mode, mode.time())
+		cancel()
+		if ctx.Err() != nil {
+			// Git was interrupted, which says nothing about the work.
+			return ctx.Err()
+		}
+		if !leftProgramsEnd(in, v) {
+			continue
+		}
 		ended, err := resources.EndLeftBehind(ctx, ws.Cwd, session.EnvSessionID, sessions[ws.ID])
 		if err != nil {
 			d.logger().Warn("end what a finished session left running", "workspace", ws.ID, "error", err)
@@ -235,7 +259,6 @@ func (d *Daemon) cleanUpFinished(ctx context.Context, now time.Time) error {
 		if len(ended) > 0 {
 			d.logger().Info("ended what a finished session left running", "workspace", ws.ID, "programs", ended)
 		}
-		ids = append(ids, ws.ID)
 	}
 	if len(ids) == 0 {
 		return ctx.Err()

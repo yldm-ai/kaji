@@ -13,8 +13,9 @@ The daemon reclaims a session a day after it is over: it archives the session, e
 - **`protocol.SessionOver` says what is over**: `done`, `closed`, and `failed` when nothing brings the session back. A usage limit that resets, a message for later, something it waits for, a stated need or an open proposal keep a failed session. `SessionStateFinished` is unchanged, so a failed session still counts as active and is reported as a failure until it is archived.
 - **The default is 24 hours.** It was that before, and became opt-in because workspaces were emptied of conversations with no way back. That way exists now ([archived conversations come back](2026-12-27-archived-conversations-come-back.md)): Recent lists them, a message restores one, and a pinned workspace is left alone.
 - **Work that is nowhere else still wins.** `sessionKept` and the rules of workspace cleanup decide, and neither is forced. A failed session with uncommitted changes, commits on no remote, an open pull request or an unmerged branch stays in the list and says why.
-- **What a session left running ends, also when its work keeps it.** Background commands do not hold a session any more. Closing the provider session ends them.
+- **What a session left running ends, also when its work keeps it.** Background commands do not hold a session any more. Closing the provider session ends them. Programs that detached themselves end too, in the same pass.
 - **Programs that detached themselves are found by their environment.** `resources.EndLeftBehind` ends those that work inside the worktree and carry the `KAJI_SESSION_ID` of one of its sessions. Both must match, so a terminal or an editor of the user in the same folder is never ended; it keeps the worktree instead, as before.
+- **They go on only while somebody has a use for the worktree.** `leftProgramsEnd` decides it, next to `evaluateCleanup` and by the cause that keeps the worktree. It is the user who snoozed or pinned it, another workspace that shares it, or something that runs or is planned there. Work that is left in it is no such reason: uncommitted, unpushed or unmerged changes, local files, a nested repository, an open pull request, or Git that gives no answer. On a host that nobody looks at, a failed session with changes would otherwise leave its development server running for good.
 - **The worktree is judged from the stored state** (`cleanupWSRuntime.finished`): no session is open and the one used last was archived automatically. Each pass looks again, so a restart between the archive and the removal, or a cause that passes, leaves nothing behind. When somebody archived the last session by hand, the worktree stays as it did.
 - **A workspace that is taken back brings its last conversation along**, through `ArchivedSessionIDs`. Without an open session the next pass would remove it again.
 
@@ -25,6 +26,8 @@ The daemon reclaims a session a day after it is over: it archives the session, e
 - **Reclaim at once, or after an hour as for a merge**: the disk is free sooner. A failure is often answered with "try again", and only a merge proves that nothing more comes.
 - **Leave the default off and only include failed sessions**: nobody's setting changes. Then nothing is reclaimed on a host where nobody changes settings, which is the problem.
 - **End every program that works in the worktree**: simpler than reading environments. It would close the editor or the shell of a person who looks at the result.
+- **End the programs of archived sessions before the worktree is judged** (the first version of this decision): that ended them in a worktree that the user had snoozed since. It also never reached the detached programs of a session that its work keeps in the list, as that is not archived.
+- **Let the programs go on in every worktree that stays**: one rule less. What keeps a worktree most often is work that nobody comes back for.
 - **Archive the workspace and let garbage collection remove it**: no new rule. It waits another 7 days.
 
 ## Consequences
@@ -39,4 +42,4 @@ Related: [finished sessions leave the list](2026-12-26-finished-sessions-leave-t
 
 ## Verification
 
-`TestSessionOver` in `packages/protocol` covers which failed sessions are over, `TestEndLeftBehind` in `packages/daemon/system/resources` which programs end. `TestOverSessionsAreReclaimed` and `TestReclaimCanBeSwitchedOff` in `packages/daemon/server` run the pass over real worktrees with failed and done sessions, unsaved changes, a session at work beside them, and a workspace that is taken back.
+`TestSessionOver` in `packages/protocol` covers which failed sessions are over, `TestEndLeftBehind` in `packages/daemon/system/resources` which programs end. `TestOverSessionsAreReclaimed`, `TestLeftProgramsEndUnlessTheWorktreeIsWanted` and `TestReclaimCanBeSwitchedOff` in `packages/daemon/server` run the pass over real worktrees with failed and done sessions, unsaved changes, a session at work beside them, and a workspace that is taken back.
