@@ -530,11 +530,11 @@ func TestGarbageCollectionOnALowCacheDisk(t *testing.T) {
 	}
 }
 
-// Normal upkeep keeps what a running build may still read.
-func TestCacheCapKeepsRecentEntriesOfABuild(t *testing.T) {
+// A cache over its limit once lost what a running build had read as soon as the disk was low.
+func TestALowDiskKeepsTheCacheOfABuild(t *testing.T) {
 	const block = 4096
 	b, building := capBench(t, block)
-	b.free = 100 << 30
+	b.free = 10 << 30
 	for i, hours := range []int{0, 3, 0} {
 		b.cacheEntry(t, i, block, hours)
 	}
@@ -552,10 +552,8 @@ func TestCacheCapKeepsRecentEntriesOfABuild(t *testing.T) {
 	}
 }
 
-// Low-disk cleanup must not leave a continuously used cache above its cap just
-// because its mtimes are recent. An open cache entry is the protection that
-// survives forced cleanup; the other entries are reclaimable.
-func TestLowDiskForcesCacheCapWithoutDeletingOpenEntry(t *testing.T) {
+// With next to nothing left on the disk, builds that never pause do not keep a cache above its limit. What a program has open stays, and so does what fits into the limit.
+func TestAFullDiskHoldsTheCacheOfABuildAtItsLimit(t *testing.T) {
 	const block = 4096
 	b, building := capBench(t, block)
 	b.free = 1 << 30

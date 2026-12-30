@@ -1,3 +1,3 @@
 ### Settings and speed
 
-- Low-disk garbage collection now trims build caches to their configured limit in least-recently-used order, even when recent cache entries are being used.
+- When a disk has less than 3 GB left, build caches are cut down to their limit even while builds run. Before that, running builds keep the files they need.
