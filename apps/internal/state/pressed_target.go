@@ -89,6 +89,18 @@ func (s *AppState) resolvePressed() {
 			return
 		}
 	}
+	if p.terminal != "" && ws != "" {
+		for _, h := range core.Untracked(s.Scope, s.RemoteHosts) {
+			if slices.ContainsFunc(h.Workspaces, func(w protocol.Workspace) bool { return w.ID == ws }) {
+				settle()
+				s.openOnRemoteHost(h.ID, ws, func(wsID string) {
+					s.OpenTerminal(wsID, p.terminal)
+					p.opened()
+				})
+				return
+			}
+		}
+	}
 	if !listed {
 		return
 	}

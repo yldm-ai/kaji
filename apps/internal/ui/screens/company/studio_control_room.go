@@ -30,6 +30,8 @@ const celebrationWindow = 3 * time.Minute
 // ControlEmployee unifies Studio permanent staff, active Studio missions, resting bots, and standalone running sessions.
 type ControlEmployee struct {
 	ID            string
+	HostID        string
+	HostName      string
 	EmployeeID    string
 	BotID         string
 	SessionID     string
@@ -629,73 +631,204 @@ func BuildControlRoster(
 		}
 	}
 
-	if len(out) > 1 {
-		type rosterSortKey struct {
-			idx   int
-			rank  uint8
-			level int16
-			seat  int16
-		}
-		var keyBuf [256]rosterSortKey
-		var keys []rosterSortKey
-		if len(out) <= len(keyBuf) {
-			keys = keyBuf[:len(out)]
-		} else {
-			keys = make([]rosterSortKey, len(out))
-		}
-		for i := range out {
-			keys[i] = rosterSortKey{
-				idx:   i,
-				rank:  uint8(controlStatusRank(out[i].Status)),
-				level: int16(out[i].Level),
-				seat:  int16(out[i].Seat),
-			}
-		}
-		slices.SortStableFunc(keys, func(a, b rosterSortKey) int {
-			if a.rank != b.rank {
-				if a.rank < b.rank {
-					return -1
-				}
-				return 1
-			}
-			if a.level != b.level {
-				if a.level < b.level {
-					return -1
-				}
-				return 1
-			}
-			ea, eb := &out[a.idx], &out[b.idx]
-			if ea.Room != eb.Room {
-				return strings.Compare(ea.Room, eb.Room)
-			}
-			if a.seat != b.seat {
-				if a.seat < b.seat {
-					return -1
-				}
-				return 1
-			}
-			// The people of missions come out of a map, so two of one name need a last word on who is first.
-			return cmp.Or(strings.Compare(ea.Name, eb.Name), strings.Compare(ea.ID, eb.ID))
-		})
-		for i := range keys {
-			if keys[i].idx < 0 || keys[i].idx == i {
-				keys[i].idx = -1
-				continue
-			}
-			tmp := out[i]
-			dst := i
-			for {
-				src := keys[dst].idx
-				keys[dst].idx = -1
-				if src == i {
-					out[dst] = tmp
-					break
-				}
-				out[dst] = out[src]
-				dst = src
-			}
+	sortControlRoster(out)
+	return out
+}
+
+func sortControlRoster(out []ControlEmployee) {
+	if len(out) <= 1 {
+		return
+	}
+	type rosterSortKey struct {
+		idx   int
+		rank  uint8
+		level int16
+		seat  int16
+	}
+	var keyBuf [256]rosterSortKey
+	var keys []rosterSortKey
+	if len(out) <= len(keyBuf) {
+		keys = keyBuf[:len(out)]
+	} else {
+		keys = make([]rosterSortKey, len(out))
+	}
+	for i := range out {
+		keys[i] = rosterSortKey{
+			idx:   i,
+			rank:  uint8(controlStatusRank(out[i].Status)),
+			level: int16(out[i].Level),
+			seat:  int16(out[i].Seat),
 		}
 	}
+	slices.SortStableFunc(keys, func(a, b rosterSortKey) int {
+		if a.rank != b.rank {
+			if a.rank < b.rank {
+				return -1
+			}
+			return 1
+		}
+		if a.level != b.level {
+			if a.level < b.level {
+				return -1
+			}
+			return 1
+		}
+		ea, eb := &out[a.idx], &out[b.idx]
+		if ea.Room != eb.Room {
+			return strings.Compare(ea.Room, eb.Room)
+		}
+		if a.seat != b.seat {
+			if a.seat < b.seat {
+				return -1
+			}
+			return 1
+		}
+		// The people of missions come out of a map, so two of one name need a last word on who is first.
+		return cmp.Or(strings.Compare(ea.Name, eb.Name), strings.Compare(ea.HostName, eb.HostName), strings.Compare(ea.ID, eb.ID))
+	})
+	for i := range keys {
+		if keys[i].idx < 0 || keys[i].idx == i {
+			keys[i].idx = -1
+			continue
+		}
+		tmp := out[i]
+		dst := i
+		for {
+			src := keys[dst].idx
+			keys[dst].idx = -1
+			if src == i {
+				out[dst] = tmp
+				break
+			}
+			out[dst] = out[src]
+			dst = src
+		}
+	}
+}
+
+// MergeRemoteControlRoster appends online remote hosts' bots and standalone sessions to the active host's Control Room roster so the office reflects the whole cluster.
+func MergeRemoteControlRoster(base []ControlEmployee, remotes []state.RemoteHost, now time.Time) []ControlEmployee {
+	if len(remotes) == 0 {
+		return base
+	}
+	var seenSession map[string]struct{}
+	for i := range base {
+		if base[i].SessionID != "" {
+			if seenSession == nil {
+				seenSession = make(map[string]struct{}, len(base))
+			}
+			seenSession[base[i].SessionID] = struct{}{}
+		}
+	}
+	out := base
+	added := false
+	for hi := range remotes {
+		h := &remotes[hi]
+		if h.Status == state.RemoteOffline || (len(h.Bots) == 0 && len(h.Sessions) == 0) {
+			continue
+		}
+		var sessByID map[string]int
+		if len(h.Sessions) > 0 && len(h.Bots) > 0 {
+			sessByID = make(map[string]int, len(h.Sessions))
+			for si := range h.Sessions {
+				sessByID[h.Sessions[si].ID] = si
+			}
+		}
+		var claimed map[string]struct{}
+		for bi := range h.Bots {
+			b := &h.Bots[bi]
+			if b.ID == "" {
+				continue
+			}
+			var ag *protocol.SessionSnapshot
+			if b.HomeSessionID != "" && sessByID != nil {
+				if si, ok := sessByID[b.HomeSessionID]; ok {
+					ag = &h.Sessions[si]
+					if claimed == nil {
+						claimed = make(map[string]struct{}, len(h.Bots))
+					}
+					claimed[ag.ID] = struct{}{}
+				}
+			}
+			st, waitReason := classifySessionStatus(ag)
+			entry := ControlEmployee{
+				ID:         state.RemoteHostKey(h.ID, b.ID),
+				HostID:     h.ID,
+				HostName:   h.Name,
+				BotID:      b.ID,
+				Name:       NonEmptyStr(b.Name, b.ID),
+				Role:       NonEmptyStr(b.Purpose, b.Provider),
+				Level:      0,
+				Room:       "lounge",
+				Seat:       -1,
+				Status:     st,
+				WaitReason: waitReason,
+			}
+			if ag != nil {
+				entry.SessionID = ag.ID
+				entry.TaskLabel = ag.Title
+				entry.Permissions = ag.PendingPermissions
+				entry.Questions = ag.PendingQuestions
+			}
+			if !added {
+				out = slices.Clone(base)
+				added = true
+			}
+			out = append(out, entry)
+		}
+		for si := range h.Sessions {
+			a := &h.Sessions[si]
+			if a.ID == "" || a.Archived || a.SideChatOf != "" {
+				continue
+			}
+			if claimed != nil {
+				if _, ok := claimed[a.ID]; ok {
+					continue
+				}
+			}
+			if seenSession != nil {
+				if _, ok := seenSession[a.ID]; ok {
+					continue
+				}
+			}
+			st, waitReason := classifySessionStatus(a)
+			if a.Status == protocol.SessionStatusClosed && st == CtrlIdle {
+				continue
+			}
+			if st == CtrlIdle && !a.UpdatedAt.IsZero() && now.Sub(a.UpdatedAt) > 24*time.Hour {
+				continue
+			}
+			role := a.Provider
+			if a.Model != "" {
+				role = a.Provider + " · " + a.Model
+			}
+			if !added {
+				out = slices.Clone(base)
+				added = true
+			}
+			out = append(out, ControlEmployee{
+				ID:          "session:" + state.RemoteHostKey(h.ID, a.ID),
+				HostID:      h.ID,
+				HostName:    h.Name,
+				SessionID:   a.ID,
+				Name:        NonEmptyStr(a.Title, a.Provider, a.ID),
+				Role:        role,
+				Level:       0,
+				Room:        "engineering",
+				Seat:        -1,
+				Status:      st,
+				TaskLabel:   NonEmptyStr(a.LastUserText, a.Cwd),
+				WaitReason:  waitReason,
+				Standalone:  true,
+				Permissions: a.PendingPermissions,
+				Questions:   a.PendingQuestions,
+			})
+		}
+	}
+	if !added {
+		return base
+	}
+	sortControlRoster(out)
 	return out
 }
 

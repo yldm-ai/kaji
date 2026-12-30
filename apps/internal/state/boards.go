@@ -859,6 +859,60 @@ func (s *AppState) EffectiveBoardStatus(ws protocol.Workspace) protocol.Workspac
 	return protocol.BoardTodo
 }
 
+// SetHostWorkspaceBoardStatus updates a workspace's Kanban board column on hostID ("" for the active host).
+func (s *AppState) SetHostWorkspaceBoardStatus(hostID, workspaceID string, status protocol.WorkspaceBoardStatus) {
+	if hostID == "" {
+		s.SetWorkspaceBoardStatus(workspaceID, status)
+		return
+	}
+	if workspaceID == "" {
+		return
+	}
+	h, ok := s.RemoteSessions.GetUntracked()[hostID]
+	if !ok || !h.connected() {
+		return
+	}
+	var before protocol.WorkspaceBoardStatus
+	for i := range h.Workspaces {
+		if h.Workspaces[i].ID == workspaceID {
+			before = h.Workspaces[i].BoardStatus
+			break
+		}
+	}
+	setLocal := func(st protocol.WorkspaceBoardStatus) {
+		s.updateRemoteHost(hostID, func(rh *RemoteHost) {
+			list := slices.Clone(rh.Workspaces)
+			for i := range list {
+				if list[i].ID == workspaceID {
+					list[i].BoardStatus = st
+					break
+				}
+			}
+			rh.Workspaces = list
+		})
+	}
+	setLocal(status)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		var ws protocol.Workspace
+		err := s.callRemoteHost(ctx, h, protocol.MsgWorkspaceBoardStatusReq, protocol.WorkspaceBoardStatusRequest{
+			WorkspaceID: workspaceID,
+			Status:      status,
+		}, &ws)
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				setLocal(before)
+				return
+			}
+			if ws.ID != "" {
+				s.upsertRemoteWorkspace(hostID, ws)
+			}
+		})
+	}()
+}
+
 // SetWorkspaceBoardStatus updates a workspace's Kanban board column on the daemon.
 func (s *AppState) SetWorkspaceBoardStatus(workspaceID string, status protocol.WorkspaceBoardStatus) {
 	cl := s.Client()

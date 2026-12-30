@@ -466,3 +466,99 @@ func PhoneUsageOfEveryComputer(t *testing.T) {
 		t.Errorf("the closed page is still about %q", host)
 	}
 }
+
+// DesktopClusterFleetAndUsage runs two linked daemons behind the desktop app and verifies that Fleet shows workspaces and KPIs from both computers, and that desktop Usage defaults to all computers, sums quotas and history across both, filters by computer, shows both machines on Resources, and ends a terminal on the remote host.
+func DesktopClusterFleetAndUsage(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	t.Cleanup(cancel)
+	laptop, build, cl, link := startShops(ctx, t, 5, 40)
+	t.Setenv("CODEX_HOME", t.TempDir())
+	remote := fixture.DialTestDaemon(t, build)
+	turn := func(cl *client.Client) {
+		t.Helper()
+		a, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}, Prompt: "Say hello"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for {
+			snap, err := cl.GetSession(ctx, a.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if snap.Status == protocol.SessionStatusIdle && snap.Usage != nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	turn(cl)
+	turn(remote)
+	turn(remote)
+	localWS, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Local Bench"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	remoteWS, err := remote.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Nightly build"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	term, err := remote.CreateTerminal(ctx, protocol.CreateTerminalRequest{WorkspaceID: remoteWS.Workspace.ID, Title: "watcher"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return fixture.Root(cx, state.BootOptions{DaemonURL: laptop.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
+	app.WaitUntil(20*time.Second, func() bool {
+		app.Advance(time.Second)
+		return app.Exists("id:nav-fleet")
+	})
+
+	// Fleet shows workspaces from both computers, with the remote host badge.
+	app.Press("id:nav-fleet")
+	app.WaitFor("id:screen-fleet", 10*time.Second)
+	remoteLane := "id:fleet-lane-" + state.RemoteHostKey(link.ID, remoteWS.Workspace.ID)
+	app.WaitUntil(25*time.Second, func() bool {
+		app.Advance(time.Second)
+		return app.Exists("id:fleet-lane-"+localWS.Workspace.ID) && app.Exists(remoteLane)
+	})
+	app.WaitFor(remoteLane+" >> text:Build Server", 10*time.Second)
+
+	// Desktop Usage opens on All computers, summing both daemons, and can filter per computer and manage remote resources.
+	fixture.OpenUsage(app)
+	app.WaitFor("id:usage-host-select", 10*time.Second)
+	app.WaitFor("id:usage-card-demo", 20*time.Second)
+	app.WaitFor("id:usage-card-claude >> text:Not signed in on any computer", 20*time.Second)
+	shows := func(text string) {
+		t.Helper()
+		app.WaitFor(`id:usage-history-turns >> text:"`+text+`"`, 20*time.Second)
+	}
+	app.Press("id:usage-tab-history")
+	shows("3")
+	app.Press("id:usage-host-select")
+	app.WaitFor("id:usage-host-"+link.ID, 5*time.Second)
+	app.Press("id:usage-host-" + link.ID)
+	shows("2")
+	app.Press("id:usage-host-select")
+	app.WaitFor("id:usage-host-here", 5*time.Second)
+	app.Press("id:usage-host-here")
+	shows("1")
+	app.Press("id:usage-host-select")
+	app.WaitFor("id:usage-host-all", 5*time.Second)
+	app.Press("id:usage-host-all")
+	shows("3")
+
+	app.Press("id:usage-tab-resources")
+	app.WaitFor("id:usage-machine-"+link.ID+" >> text:/CPU 40%/", 20*time.Second)
+	app.WaitFor("id:usage-machine-here >> text:/CPU 5%/", 20*time.Second)
+	app.Press("id:usage-machine-" + link.ID)
+	app.WaitFor("id:usage-resource-row-"+term.ID, 20*time.Second)
+	app.Press("id:usage-resource-end-" + term.ID)
+	app.WaitFor("id:resource-end-dialog", 5*time.Second)
+	app.Press("id:resource-end-confirm")
+	app.WaitForGone("id:usage-resource-row-"+term.ID, 30*time.Second)
+	if terms, err := remote.ListTerminals(ctx, remoteWS.Workspace.ID); err != nil || len(terms) != 0 {
+		t.Errorf("the build server still has %d terminals, %v", len(terms), err)
+	}
+}

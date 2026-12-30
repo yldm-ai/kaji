@@ -511,6 +511,9 @@ func studioControlRoomOverlay(cx *core.Scope, deps companydata.ControlRoomDeps) 
 			if e.Standalone {
 				loc = locales.StudioControlStandalone(cx)
 			}
+			if e.HostName != "" {
+				loc = e.HostName + " · " + loc
+			}
 			sub := ControlWaitText(cx, e.WaitReason)
 			if sub == "" {
 				sub = e.TaskLabel
@@ -615,7 +618,16 @@ func studioControlRoomOverlay(cx *core.Scope, deps companydata.ControlRoomDeps) 
 					core.View{Style: core.Style{Width: core.Pt(9), Height: core.Pt(9), CornerRadius: 5, Background: dot}},
 					core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
 						core.Text{Content: emp.Name, MaxLines: 1, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(white)},
-						theme.Text(fmt.Sprintf("%dF · %s  ·  %s", emp.Level+1, deps.RoomName(emp.Room, emp.Level), controlStatusLabel(cx, emp.Status)), 11.5, ui.Medium, func() core.Color { return dot }),
+						theme.Text(func() string {
+							place := fmt.Sprintf("%dF · %s", emp.Level+1, deps.RoomName(emp.Room, emp.Level))
+							if emp.Standalone {
+								place = locales.StudioControlStandalone(cx)
+							}
+							if emp.HostName != "" {
+								place = emp.HostName + " · " + place
+							}
+							return place + "  ·  " + controlStatusLabel(cx, emp.Status)
+						}(), 11.5, ui.Medium, func() core.Color { return dot }),
 					}},
 					motion.IconButton{TestID: "studio-ctrl-card-close", Icon: lucide.X, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: clearSelection},
 				}},

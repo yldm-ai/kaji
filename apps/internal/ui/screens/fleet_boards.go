@@ -38,7 +38,7 @@ func FleetBoardColumns(cx *core.Scope) []FleetBoardColumn {
 }
 
 // fleetKanbanBoard renders the board header, the compact column switcher and the four columns as drop targets.
-func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []protocol.Workspace, statsFn func() map[string]fleetWSStats, isCompact func() bool) core.Node {
+func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []fleetWorkspace, statsFn func() map[string]fleetWSStats, isCompact func() bool) core.Node {
 	boards := app.Boards
 	columns := FleetBoardColumns(cx)
 
@@ -61,23 +61,23 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 	}, maps.Equal)
 
 	// Partition non-card workspaces into all four columns in a single O(N) pass using pre-aggregated session stats.
-	columnWorkspaces := core.NewMemoFunc(cx, func() [4][]protocol.Workspace {
+	columnWorkspaces := core.NewMemoFunc(cx, func() [4][]fleetWorkspace {
 		ids := boardCardIDs.Get()
 		stats := statsFn()
 		all := listFn()
-		var grouped [4][]protocol.Workspace
+		var grouped [4][]fleetWorkspace
 		var counts [4]int
 		var slots []uint8
 		if len(all) > 0 {
 			slots = make([]uint8, len(all))
 			for i := range all {
-				w := all[i]
-				if ids[w.BoardCardID] {
+				fw := all[i]
+				if fw.HostID == "" && ids[fw.Workspace.BoardCardID] {
 					slots[i] = 255
 					continue
 				}
 				var idx uint8
-				switch EffectiveBoardStatusWith(app, w, stats) {
+				switch effectiveFleetBoardStatus(app, fw, stats[fw.Key()]) {
 				case protocol.BoardInProgress:
 					idx = 1
 				case protocol.BoardInReview:
@@ -92,7 +92,7 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 			}
 			for k := range counts {
 				if counts[k] > 0 {
-					grouped[k] = make([]protocol.Workspace, 0, counts[k])
+					grouped[k] = make([]fleetWorkspace, 0, counts[k])
 				}
 			}
 			for i := range all {
@@ -102,9 +102,9 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 			}
 		}
 		return grouped
-	}, func(a, b [4][]protocol.Workspace) bool {
+	}, func(a, b [4][]fleetWorkspace) bool {
 		for i := range 4 {
-			if !fleetWorkspacesEqual(a[i], b[i]) {
+			if !fleetWorkspacesListEqual(a[i], b[i]) {
 				return false
 			}
 		}
@@ -119,9 +119,9 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 		}, func(a, b []protocol.BoardCard) bool {
 			return slices.EqualFunc(a, b, state.EqualBoardCard)
 		}).Get
-		items := core.NewMemoFunc(cx, func() []protocol.Workspace {
+		items := core.NewMemoFunc(cx, func() []fleetWorkspace {
 			return columnWorkspaces.Get()[colIdx]
-		}, fleetWorkspacesEqual).Get
+		}, fleetWorkspacesListEqual).Get
 		var prev, next protocol.WorkspaceBoardStatus
 		if colIdx > 0 {
 			prev = columns[colIdx-1].Status
@@ -129,7 +129,7 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 		if colIdx < len(columns)-1 {
 			next = columns[colIdx+1].Status
 		}
-		colNodes = append(colNodes, fleetBoardColumnView(cx, app, c, cards, items, prev, next, isCompact))
+		colNodes = append(colNodes, fleetBoardColumnView(cx, app, c, cards, items, statsFn, prev, next, isCompact))
 	}
 
 	return core.View{
@@ -152,7 +152,7 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 }
 
 // fleetBoardColumnView is one column: a drop target for cards and workspaces, its cards, its workspaces and, in To do, the Add card form.
-func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c FleetBoardColumn, cards func() []protocol.BoardCard, items func() []protocol.Workspace, prev, next protocol.WorkspaceBoardStatus, isCompact func() bool) core.Node {
+func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c FleetBoardColumn, cards func() []protocol.BoardCard, items func() []fleetWorkspace, statsFn func() map[string]fleetWSStats, prev, next protocol.WorkspaceBoardStatus, isCompact func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	hover := core.NewSignal(cx, false)
 	adding := core.NewSignal(cx, false)
@@ -165,8 +165,8 @@ func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c FleetBoardColum
 					switch v := data.(type) {
 					case protocol.BoardCard:
 						return v.Status != c.Status
-					case protocol.Workspace:
-						return app.EffectiveBoardStatus(v) != c.Status
+					case fleetWorkspace:
+						return !v.Offline && effectiveFleetBoardStatus(app, v, statsFn()[v.Key()]) != c.Status
 					}
 					return false
 				},
@@ -176,8 +176,8 @@ func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c FleetBoardColum
 					switch v := ev.Data.(type) {
 					case protocol.BoardCard:
 						app.Boards.Move(v, c.Status)
-					case protocol.Workspace:
-						app.SetWorkspaceBoardStatus(v.ID, c.Status)
+					case fleetWorkspace:
+						app.SetHostWorkspaceBoardStatus(v.HostID, v.Workspace.ID, c.Status)
 					}
 				},
 				View: core.View{
@@ -237,8 +237,8 @@ func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c FleetBoardColum
 							func(cx *core.Scope, item func() protocol.BoardCard, _ func() int) core.Node {
 								return BoardCardView(cx, app, item, prev, next)
 							}),
-						core.EachFunc(items, func(w protocol.Workspace) string { return w.ID }, state.EqualWorkspace,
-							func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
+						core.EachFunc(items, func(fw fleetWorkspace) string { return fw.Key() }, equalFleetWorkspace,
+							func(cx *core.Scope, item func() fleetWorkspace, _ func() int) core.Node {
 								return fleetWorkspaceKanbanCard(cx, app, item, prev, next)
 							}),
 					},
@@ -1337,26 +1337,27 @@ func fleetBoardColumnSwitcher(cx *core.Scope, app *state.AppState, columns []Fle
 }
 
 // fleetWorkspaceKanbanCard is a workspace not started from one of the board's cards, in the column its sessions or its set status put it.
-func fleetWorkspaceKanbanCard(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, prev, next protocol.WorkspaceBoardStatus) core.Node {
+func fleetWorkspaceKanbanCard(cx *core.Scope, app *state.AppState, item func() fleetWorkspace, prev, next protocol.WorkspaceBoardStatus) core.Node {
 	colors := ui.ColorsOf(cx)
-	w := item()
+	fw := item()
+	key := fw.Key()
 	return dragdrop.Source{
 		Data:    func() any { return item() },
-		Preview: func(any) core.Node { return boardDragPreview(cx, item().Title) },
+		Preview: func(any) core.Node { return boardDragPreview(cx, item().Workspace.Title) },
 		View: core.View{
-			TestID: "kanban-card-" + w.ID,
-			Label:  w.Title,
+			TestID: "kanban-card-" + key,
+			Label:  fw.Workspace.Title,
 			Style:  core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 6},
 			StyleFunc: func() core.Style {
 				return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
 			},
 			Children: []core.Node{
 				motion.Button{
-					Label:   w.Title,
-					OnPress: func(core.PressEvent) { app.SelectWorkspace(w.ID) },
+					Label:   fw.Workspace.Title,
+					OnPress: func(core.PressEvent) { openFleetWorkspace(app, item()) },
 					Children: []core.Node{
 						core.Text{
-							ContentFunc: func() string { return item().Title },
+							ContentFunc: func() string { return item().Workspace.Title },
 							MaxLines:    2,
 							Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium},
 							StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
@@ -1364,11 +1365,17 @@ func fleetWorkspaceKanbanCard(cx *core.Scope, app *state.AppState, item func() p
 					},
 				},
 				core.Show{
-					When: func() bool { return item().Comment != "" },
+					When: func() bool { return item().HostName != "" },
+					Then: func(cx *core.Scope) core.Node {
+						return motion.Badge{TextFunc: func() string { return item().HostName }}
+					},
+				},
+				core.Show{
+					When: func() bool { return item().Workspace.Comment != "" },
 					Then: func(cx *core.Scope) core.Node {
 						return core.Text{
-							TestID:      "kanban-comment-" + w.ID,
-							ContentFunc: func() string { return item().Comment },
+							TestID:      "kanban-comment-" + key,
+							ContentFunc: func() string { return item().Workspace.Comment },
 							MaxLines:    3,
 							Style:       core.Style{FontSize: 11.5},
 							StyleFunc:   theme.Colored(colors.Muted),
@@ -1377,10 +1384,10 @@ func fleetWorkspaceKanbanCard(cx *core.Scope, app *state.AppState, item func() p
 				},
 				core.Text{
 					ContentFunc: func() string {
-						if branch := item().Branch; branch != "" {
+						if branch := item().Workspace.Branch; branch != "" {
 							return branch
 						}
-						if item().Kind == protocol.WorkspaceKindWorktree {
+						if item().Workspace.Kind == protocol.WorkspaceKindWorktree {
 							return locales.WorkspaceKindWorktree(cx)
 						}
 						return locales.WorkspaceKindDirectory(cx)
@@ -1396,15 +1403,15 @@ func fleetWorkspaceKanbanCard(cx *core.Scope, app *state.AppState, item func() p
 							Style: core.Style{Direction: core.Row, Gap: 4},
 							Children: []core.Node{
 								core.Show{
-									When: func() bool { return prev != "" },
+									When: func() bool { return !item().Offline && prev != "" },
 									Then: func(cx *core.Scope) core.Node {
-										return motion.IconButton{Icon: lucide.ChevronLeft, Size: 22, LabelFunc: func() string { return locales.BoardCardMoveLeft(cx) }, OnPress: func() { app.SetWorkspaceBoardStatus(w.ID, prev) }}
+										return motion.IconButton{Icon: lucide.ChevronLeft, Size: 22, LabelFunc: func() string { return locales.BoardCardMoveLeft(cx) }, OnPress: func() { app.SetHostWorkspaceBoardStatus(item().HostID, item().Workspace.ID, prev) }}
 									},
 								},
 								core.Show{
-									When: func() bool { return next != "" },
+									When: func() bool { return !item().Offline && next != "" },
 									Then: func(cx *core.Scope) core.Node {
-										return motion.IconButton{TestID: "kanban-advance-" + w.ID, Icon: lucide.ChevronRight, Size: 22, LabelFunc: func() string { return locales.BoardCardMoveRight(cx) }, OnPress: func() { app.SetWorkspaceBoardStatus(w.ID, next) }}
+										return motion.IconButton{TestID: "kanban-advance-" + key, Icon: lucide.ChevronRight, Size: 22, LabelFunc: func() string { return locales.BoardCardMoveRight(cx) }, OnPress: func() { app.SetHostWorkspaceBoardStatus(item().HostID, item().Workspace.ID, next) }}
 									},
 								},
 							},
@@ -1413,7 +1420,7 @@ func fleetWorkspaceKanbanCard(cx *core.Scope, app *state.AppState, item func() p
 							TextFunc: func() string { return locales.FleetOpenLane(cx) },
 							Variant:  ui.ButtonGhost,
 							Size:     ui.SizeSmall,
-							OnPress:  func() { app.SelectWorkspace(w.ID) },
+							OnPress:  func() { openFleetWorkspace(app, item()) },
 						},
 					},
 				},

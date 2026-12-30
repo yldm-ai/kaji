@@ -17,6 +17,29 @@ import (
 // remoteProjectsAfter is how long the projects of a remote host are used before they are listed again. A workspace of an unknown project has them listed at once.
 const remoteProjectsAfter = 5 * time.Minute
 
+// remoteBotsAfter is how long the bots of a polled remote host are used before they are listed again.
+const remoteBotsAfter = time.Minute
+
+// botsDue reports whether the bots of h are listed with its next poll.
+func (h RemoteHost) botsDue(now time.Time) bool {
+	return h.BotsFetched.IsZero() || now.Sub(h.BotsFetched) >= remoteBotsAfter
+}
+
+// setRemoteBots records the bots of a remote host.
+func (s *AppState) setRemoteBots(id string, bots []protocol.Bot) {
+	s.updateRemoteHost(id, func(h *RemoteHost) { h.Bots, h.BotsFetched = bots, s.Scope.Now() })
+}
+
+// applyRemoteBotChanged applies a bot.changed event streamed by a background host.
+func (s *AppState) applyRemoteBotChanged(id string, ev protocol.BotChangedEvent) {
+	if !ev.Deleted && ev.Bot == nil {
+		return
+	}
+	s.updateRemoteHost(id, func(h *RemoteHost) {
+		h.Bots = withBotChanged(h.Bots, ev)
+	})
+}
+
 // projectsDue reports whether the projects of h are listed with its next poll.
 func (h RemoteHost) projectsDue(workspaces []protocol.Workspace, now time.Time) bool {
 	if h.ProjectsFetched.IsZero() || now.Sub(h.ProjectsFetched) >= remoteProjectsAfter {

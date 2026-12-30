@@ -73,6 +73,9 @@ type RemoteHost struct {
 	// Projects are its projects, listed less often than the rest (projectsDue). ProjectsFetched is when that was.
 	Projects        []protocol.Project
 	ProjectsFetched time.Time
+	// Bots are its bots, listed alongside its workspaces and sessions (botsDue) or streamed by a background session.
+	Bots        []protocol.Bot
+	BotsFetched time.Time
 	// Alerts are its schedules and workflows that need the user, read on their own (pollRemoteAlerts).
 	Alerts []protocol.AutomationAlert
 	// Fetched is when the last list arrived.
@@ -404,12 +407,16 @@ func (s *AppState) pollRemoteHost(id string) {
 		var workspaces []protocol.Workspace
 		var sessions []protocol.SessionSnapshot
 		var projects []protocol.Project
+		var botsResp struct {
+			Bots []protocol.Bot `json:"bots"`
+		}
 		err := cl.RouteCall(ctx, id, protocol.MsgFetchWorkspacesReq, map[string]bool{"includeArchived": false}, &workspaces)
 		if err == nil {
 			err = cl.RouteCall(ctx, id, protocol.MsgFetchSessionsReq, map[string]any{"includeArchived": false}, &sessions)
 		}
-		// The lists above are good without the projects, which the next poll asks for again.
+		// The lists above are good without the projects or bots, which the next poll asks for again.
 		listed := err == nil && host.projectsDue(workspaces, asked) && cl.RouteCall(ctx, id, protocol.MsgProjectListReq, nil, &projects) == nil
+		botsListed := err == nil && host.botsDue(asked) && cl.RouteCall(ctx, id, protocol.MsgBotListReq, map[string]any{}, &botsResp) == nil
 		s.Scope.Post(func() {
 			delete(s.remoteSessions.inFlight, id)
 			answers := s.remoteSessions.answers[id]
@@ -439,6 +446,9 @@ func (s *AppState) pollRemoteHost(id string) {
 				if listed {
 					h.Projects, h.ProjectsFetched = projects, now
 				}
+				if botsListed {
+					h.Bots, h.BotsFetched = botsResp.Bots, now
+				}
 			})
 			if err == nil && (was.Fetched.IsZero() || was.Status != RemoteOnline) {
 				s.Home.hostLoaded(id)
@@ -460,7 +470,8 @@ func (s *AppState) setSavedRemoteHost(h RemoteHost, workspaces []protocol.Worksp
 	h.Status, h.Fetched = RemoteOnline, s.Scope.Now()
 	h.Workspaces, h.Sessions = workspaces, sessions
 	next := cloneRemoteHosts(s.RemoteSessions.GetUntracked())
-	h.Alerts, h.Projects, h.ProjectsFetched = next[h.ID].Alerts, next[h.ID].Projects, next[h.ID].ProjectsFetched
+	prev := next[h.ID]
+	h.Alerts, h.Projects, h.ProjectsFetched, h.Bots, h.BotsFetched = prev.Alerts, prev.Projects, prev.ProjectsFetched, prev.Bots, prev.BotsFetched
 	next[h.ID] = h
 	s.RemoteSessions.Set(next)
 	s.Home.hostLoaded(h.ID)
@@ -520,10 +531,20 @@ func (s *AppState) upsertRemoteWorkspace(hostID string, w protocol.Workspace) {
 
 // RemoteHosts are the remote hosts the rankings show (tracked), sorted by name.
 func (s *AppState) RemoteHosts() []RemoteHost {
+	if s == nil {
+		return nil
+	}
 	if s.remoteHostsMemo != nil {
 		return s.remoteHostsMemo.Get().list
 	}
-	return visibleRemoteHosts(s.RemoteSessions.Get(), s.ServerInfo.Get().ServerID)
+	if s.RemoteSessions == nil {
+		return nil
+	}
+	self := ""
+	if s.ServerInfo != nil {
+		self = s.ServerInfo.Get().ServerID
+	}
+	return visibleRemoteHosts(s.RemoteSessions.Get(), self)
 }
 
 // RemoteHostName returns the display name of visible remote host id, falling back to id (tracked).
@@ -580,10 +601,16 @@ func (s *AppState) RemoteHost(id string) (RemoteHost, bool) {
 
 // remoteHostOf is the remote host an action on session sessionID goes to (routeHost), false for the active host's sessions.
 func (s *AppState) remoteHostOf(sessionID string) (RemoteHost, bool) {
+	if s == nil || s.RemoteSessions == nil {
+		return RemoteHost{}, false
+	}
 	var hosts []RemoteHost
 	var local []protocol.SessionSnapshot
 	s.Scope.Untrack(func() {
-		hosts, local = s.RemoteHosts(), s.Sessions.Get()
+		hosts = s.RemoteHosts()
+		if s.Sessions != nil {
+			local = s.Sessions.Get()
+		}
 	})
 	id, ok := routeHost(sessionID, local, hosts)
 	if !ok {

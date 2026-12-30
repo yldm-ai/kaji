@@ -327,6 +327,8 @@ type backgroundHost struct {
 	cli *client.Client
 	// wake ends the wait for the next dial.
 	wake chan struct{}
+	// hb asks the connected background session to report presence now.
+	hb chan struct{}
 }
 
 // hostExtState holds connection resources that live outside the active-host client: SSH proxies and background sessions of the other saved hosts.
@@ -692,6 +694,7 @@ func (s *AppState) swapHostLists(id string) {
 	}
 	left.Workspaces = slices.DeleteFunc(slices.Clone(s.Workspaces.GetUntracked()), func(w protocol.Workspace) bool { return w.Archived })
 	left.Sessions = slices.DeleteFunc(slices.Clone(s.Sessions.GetUntracked()), func(a protocol.SessionSnapshot) bool { return a.Archived })
+	left.Bots = slices.Clone(s.Bots.Bots.GetUntracked())
 	left.Alerts = protocol.AutomationAlerts(s.Schedules.GetUntracked(), s.WorkflowRuns.GetUntracked(), s.Bots.Bots.GetUntracked())
 
 	s.leaveWorkspace()
@@ -760,10 +763,10 @@ func (s *AppState) SyncBackgroundHosts() {
 			continue
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		b := &backgroundHost{host: h, cancel: cancel, wake: make(chan struct{}, 1)}
+		b := &backgroundHost{host: h, cancel: cancel, wake: make(chan struct{}, 1), hb: make(chan struct{}, 1)}
 		s.hostExt.bg[id] = b
 		started = append(started, id)
-		go s.runBackgroundHost(ctx, h, b.wake)
+		go s.runBackgroundHost(ctx, h, b.wake, b.hb)
 	}
 	s.hostExt.mu.Unlock()
 	for _, id := range stopped {
@@ -844,7 +847,7 @@ func listPatiently(ctx context.Context, cl *client.Client, timeout time.Duration
 }
 
 // runBackgroundHost keeps a session with host open until SyncBackgroundHosts, which also drops the host's rows, ends it.
-func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <-chan struct{}) {
+func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <-chan struct{}, hb <-chan struct{}) {
 	// The host can be the active one, or have another session, by the time a post of an ended session runs.
 	post := func(fn func()) {
 		s.Scope.Post(func() {
@@ -898,6 +901,9 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				OnProjectUpdate: func(p protocol.Project) {
 					pushed(func() { s.upsertRemoteProject(host.ID, p) })
 				},
+				OnBotChanged: func(ev protocol.BotChangedEvent) {
+					pushed(func() { s.applyRemoteBotChanged(host.ID, ev) })
+				},
 				OnEvent: func(sm protocol.SessionMessage) {
 					if sm.Type == protocol.MsgProjectRemovedEvent {
 						pushed(func() { s.projectRemoved(host.ID, sm.Data) })
@@ -913,6 +919,18 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 						s.Scope.Post(func() { s.Mirror.handleLocalEvent(sm) })
 					}
 				},
+				OnSessionAttention: func(ev protocol.SessionAttentionEvent) {
+					pushed(func() { s.handleSessionAttentionOn(host.ID, ev) })
+				},
+				OnTerminalAttention: func(ev protocol.TerminalAttentionEvent) {
+					pushed(func() {
+						s.onTerminalAttentionOn(host.ID, ev)
+						s.handleTerminalAttentionOn(host.ID, ev)
+					})
+				},
+				OnAutomationAttention: func(ev protocol.AutomationAttentionEvent) {
+					pushed(func() { s.handleAutomationAttentionOn(host.ID, ev) })
+				},
 				OnDisconnect: func(error) { once.Do(func() { close(disconnected) }) },
 			})
 			cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -920,6 +938,11 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 			cancel()
 			s.upgradeHost(host, cl, err)
 			if err == nil {
+				if s.presence != nil {
+					hctx, hcancel := context.WithTimeout(ctx, 5*time.Second)
+					_ = cl.SendClientHeartbeat(hctx, s.presence.backgroundHeartbeat())
+					hcancel()
+				}
 				info := cl.ServerInfo()
 				post(func() {
 					s.nameHost(host, info)
@@ -950,10 +973,11 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 					return err
 				})
 			}
-			// The host is used without its projects or hub hosts if they do not arrive.
+			// The host is used without its projects, hub hosts or bots if they do not arrive.
 			var projects []protocol.Project
 			var hubHosts []protocol.ConnectedHost
-			perr, herr := lerr, lerr
+			var bots []protocol.Bot
+			perr, herr, berr := lerr, lerr, lerr
 			if lerr == nil {
 				lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 				projects, perr = cl.ListProjects(lctx)
@@ -961,6 +985,9 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				hctx, hcancel := context.WithTimeout(ctx, 10*time.Second)
 				hubHosts, herr = cl.ListHubHosts(hctx)
 				hcancel()
+				bctx, bcancel := context.WithTimeout(ctx, 10*time.Second)
+				bots, berr = cl.ListBots(bctx)
+				bcancel()
 			}
 			if lerr == nil {
 				attempt = 0
@@ -975,6 +1002,9 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 					if herr == nil {
 						s.pushEntryLinks(host.ID, hubHosts)
 					}
+					if berr == nil {
+						s.setRemoteBots(host.ID, bots)
+					}
 					s.PhoneCopy.land(host.ID)
 					listed = true
 					for _, fn := range early {
@@ -987,9 +1017,20 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				if host.ID == localHostID {
 					s.Scope.Post(func() { s.Mirror.load(cl) })
 				}
-				select {
-				case <-ctx.Done():
-				case <-disconnected:
+			connectedLoop:
+				for {
+					select {
+					case <-ctx.Done():
+						break connectedLoop
+					case <-disconnected:
+						break connectedLoop
+					case <-hb:
+						if s.presence != nil {
+							hctx, hcancel := context.WithTimeout(ctx, 5*time.Second)
+							_ = cl.SendClientHeartbeat(hctx, s.presence.backgroundHeartbeat())
+							hcancel()
+						}
+					}
 				}
 				s.setBackgroundClient(host.ID, cl, false)
 			}
@@ -1030,6 +1071,21 @@ func (s *AppState) backgroundClient(id string) *client.Client {
 		return b.cli
 	}
 	return nil
+}
+
+// kickBackgroundHeartbeats wakes every background host session so it reports this device's latest presence.
+func (s *AppState) kickBackgroundHeartbeats() {
+	s.hostExt.mu.Lock()
+	defer s.hostExt.mu.Unlock()
+	for _, b := range s.hostExt.bg {
+		if b.hb == nil {
+			continue
+		}
+		select {
+		case b.hb <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // hostClient is the connection to saved host id, as the active host or in the background, nil while there is none.

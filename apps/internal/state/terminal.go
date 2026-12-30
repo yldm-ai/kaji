@@ -133,8 +133,16 @@ func (s *AppState) terminalVisible(workspaceID, id string) bool {
 
 // onTerminalAttention shows a toast when a terminal the user is not looking at finishes or waits for input, and clears the attention of one they are.
 func (s *AppState) onTerminalAttention(ev protocol.TerminalAttentionEvent) {
-	if s.terminalVisible(ev.WorkspaceID, ev.TerminalID) {
-		s.FocusTerminal(ev.TerminalID)
+	s.onTerminalAttentionOn("", ev)
+}
+
+func (s *AppState) onTerminalAttentionOn(hostID string, ev protocol.TerminalAttentionEvent) {
+	if hostID == "" {
+		if s.terminalVisible(ev.WorkspaceID, ev.TerminalID) {
+			s.FocusTerminal(ev.TerminalID)
+			return
+		}
+	} else if s.isActiveBackgroundHost(hostID) {
 		return
 	}
 	title := locales.TerminalAttentionFinished(s.Scope)
@@ -142,15 +150,44 @@ func (s *AppState) onTerminalAttention(ev protocol.TerminalAttentionEvent) {
 		title = locales.TerminalAttentionNeedsInput(s.Scope)
 	}
 	body := ev.Body
-	if ws := s.workspaceByID(ev.WorkspaceID); ws != nil {
-		body = ws.Title + " · " + body
+	if hostID == "" {
+		if ws := s.workspaceByID(ev.WorkspaceID); ws != nil {
+			body = ws.Title + " · " + body
+		} else if ev.Cwd != "" {
+			body = filepath.Base(ev.Cwd) + " · " + body
+		}
+		s.Toasts.Show(ui.ToastContent{
+			Title:       title,
+			Description: body,
+			OnPress:     func() { s.OpenTerminal(ev.WorkspaceID, ev.TerminalID) },
+		})
+		return
+	}
+	if h, ok := s.RemoteSessions.GetUntracked()[hostID]; ok {
+		if name := strings.TrimSpace(h.Name); name != "" {
+			title = name + " · " + title
+		}
+		wsTitle := ""
+		for _, w := range h.Workspaces {
+			if w.ID == ev.WorkspaceID {
+				wsTitle = w.Title
+				break
+			}
+		}
+		if wsTitle != "" {
+			body = wsTitle + " · " + body
+		} else if ev.Cwd != "" {
+			body = filepath.Base(ev.Cwd) + " · " + body
+		}
 	} else if ev.Cwd != "" {
 		body = filepath.Base(ev.Cwd) + " · " + body
 	}
 	s.Toasts.Show(ui.ToastContent{
 		Title:       title,
 		Description: body,
-		OnPress:     func() { s.OpenTerminal(ev.WorkspaceID, ev.TerminalID) },
+		OnPress: func() {
+			s.openOnRemoteHost(hostID, ev.WorkspaceID, func(wsID string) { s.OpenTerminal(wsID, ev.TerminalID) })
+		},
 	})
 }
 

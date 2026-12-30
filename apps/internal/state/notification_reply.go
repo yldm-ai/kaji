@@ -32,6 +32,10 @@ var replyWindows sync.Map
 
 // offerReply lets n answer a finished session with the next message, or a pending question with one of its options or typed text, where the platform's notifications can.
 func (s *AppState) offerReply(ev protocol.SessionAttentionEvent, n *core.Notification) {
+	s.offerReplyOn("", ev, n)
+}
+
+func (s *AppState) offerReplyOn(hostID string, ev protocol.SessionAttentionEvent, n *core.Notification) {
 	act := ev.Notification.Action
 	if act == nil || act.Kind != protocol.NotificationActionReply && (act.Kind != protocol.NotificationActionQuestion || act.RequestID == "") {
 		return
@@ -46,8 +50,12 @@ func (s *AppState) offerReply(ev protocol.SessionAttentionEvent, n *core.Notific
 		return
 	}
 	window := s.notificationWindow()
+	targetHost := hostID
+	if targetHost == "" {
+		targetHost = s.ActiveHostID.GetUntracked()
+	}
 	id := func(option string) string {
-		b, _ := json.Marshal(notificationReply{Window: window, Host: s.ActiveHostID.GetUntracked(), Question: act.RequestID, Option: option})
+		b, _ := json.Marshal(notificationReply{Window: window, Host: targetHost, Question: act.RequestID, Option: option})
 		return string(b)
 	}
 	// A question whose options do not all fit takes typed text only, as the ones left out could not be told from the notification.
@@ -76,10 +84,14 @@ func (s *AppState) notificationWindow() string {
 
 // permissionActions are Allow once and Deny for the request act of a session, each naming the exact request and what the notification shows of it.
 func (s *AppState) permissionActions(sessionID string, act protocol.NotificationAction) []core.NotificationAction {
+	return s.permissionActionsFor(s.ServerInfo.GetUntracked().ServerID, sessionID, act)
+}
+
+func (s *AppState) permissionActionsFor(serverID, sessionID string, act protocol.NotificationAction) []core.NotificationAction {
 	cx, window := s.Scope, s.notificationWindow()
 	id := func(allow bool) string {
 		b, _ := json.Marshal(notificationReply{Window: window, Permission: encodeLivePress(livePress{
-			Allow: allow, Server: s.ServerInfo.GetUntracked().ServerID, Session: sessionID, Permission: act.RequestID, Operation: liveDigest(act.OperationText),
+			Allow: allow, Server: serverID, Session: sessionID, Permission: act.RequestID, Operation: liveDigest(act.OperationText),
 		})})
 		return string(b)
 	}
@@ -176,8 +188,11 @@ func (s *AppState) whenConnected(host string, fn func(*client.Client)) {
 	const step = 300 * time.Millisecond
 	var try func(left time.Duration)
 	try = func(left time.Duration) {
-		cl := s.clientOf(host)
-		if cl != nil && s.ConnStatus.GetUntracked() == "connected" {
+		if cl := s.clientOf(host); cl != nil && s.ConnStatus.GetUntracked() == "connected" {
+			fn(cl)
+			return
+		}
+		if cl := s.backgroundClient(host); cl != nil && cl.Connected() {
 			fn(cl)
 			return
 		}
@@ -217,7 +232,7 @@ func (s *AppState) answerNotificationQuestion(sessionID string, a notificationRe
 			session, err := cl.GetSession(ctx, sessionID)
 			s.Scope.Post(func() {
 				defer release()
-				if err != nil || s.Client() != cl {
+				if err != nil || (s.Client() != cl && s.backgroundClient(a.Host) != cl) {
 					missed(locales.NotifyActionNotDelivered(s.Scope))
 					return
 				}

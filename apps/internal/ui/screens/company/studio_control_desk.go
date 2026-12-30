@@ -103,15 +103,17 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 	}
 
 	d.Roster = core.NewMemoFunc(cx, func() []ControlEmployee {
-		return BuildControlRoster(
+		now := time.Now()
+		base := BuildControlRoster(
 			deps.Game.Staff.Get(),
 			deps.Items(),
 			deps.Bots(),
 			deps.App.Sessions.Get(),
 			deps.House.Get(),
 			deps.Floors(),
-			time.Now(),
+			now,
 		)
+		return MergeRemoteControlRoster(base, deps.App.RemoteHosts(), now)
 	}, equalControlEmployees).Get
 
 	// A reply stays in the field until the question it answers is gone, as the host may refuse it.
@@ -477,6 +479,9 @@ func (d *ControlDesk) Question(cx *core.Scope, emp ControlEmployee) core.Node {
 
 // command is the direct command and steer input.
 func (d *ControlDesk) Command(cx *core.Scope, emp ControlEmployee) core.Node {
+	if emp.HostID != "" && emp.SessionID == "" {
+		return nil
+	}
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
 		motion.Input{
 			TestID:          "studio-ctrl-cmd-input",
@@ -546,6 +551,10 @@ func (d *ControlDesk) Actions(cx *core.Scope, emp ControlEmployee) core.Node {
 	if emp.SessionID != "" {
 		quickActions = append(quickActions, quickBtn("studio-ctrl-open-chat", lucide.MessageCircle, locales.StudioControlOpenChat(cx), core.RGB(0x9fb6d2), func() {
 			d.Deps.App.OpenSession(emp.SessionID)
+		}))
+	} else if emp.HostID != "" && emp.BotID != "" {
+		quickActions = append(quickActions, quickBtn("studio-ctrl-open-chat", lucide.MessageCircle, locales.StudioControlOpenChat(cx), core.RGB(0x9fb6d2), func() {
+			d.Deps.App.Bots.OpenHostBot(emp.HostID, emp.BotID)
 		}))
 	}
 	if len(quickActions) == 0 {

@@ -464,6 +464,63 @@ func (b *BotsState) AddStarterTeam(members []protocol.BotCreateRequest, group pr
 	}()
 }
 
+// HostBot pairs a bot with the host that owns it (empty HostID for the active host).
+type HostBot struct {
+	HostID   string
+	HostName string
+	Bot      protocol.Bot
+}
+
+// ClusterSortedBots returns the active host's bots followed by every reachable remote host's bots, each host sorted in user/creation order (tracked).
+func (b *BotsState) ClusterSortedBots() []HostBot {
+	local := b.SortedBots()
+	remotes := b.app.RemoteHosts()
+	out := make([]HostBot, 0, len(local)+len(remotes)*2)
+	for _, bot := range local {
+		out = append(out, HostBot{Bot: bot})
+	}
+	for i := range remotes {
+		h := &remotes[i]
+		if h.Status == RemoteOffline || len(h.Bots) == 0 {
+			continue
+		}
+		list := slices.Clone(h.Bots)
+		if len(list) > 1 {
+			protocol.SortBots(list)
+		}
+		for _, bot := range list {
+			out = append(out, HostBot{HostID: h.ID, HostName: h.Name, Bot: bot})
+		}
+	}
+	return out
+}
+
+// OpenHostBot opens botID on hostID ("" for the active host), switching computers first when needed.
+func (b *BotsState) OpenHostBot(hostID, botID string) {
+	if hostID == "" {
+		b.SelectBot(botID)
+		return
+	}
+	h, ok := b.app.RemoteSessions.GetUntracked()[hostID]
+	if !ok {
+		return
+	}
+	entry, ok := b.app.remoteHostEntry(h)
+	if !ok {
+		return
+	}
+	b.app.switchHost(entry, func() bool {
+		if b.app.ActiveHostID.GetUntracked() != entry.ID || b.app.ConnStatus.GetUntracked() != "connected" {
+			return false
+		}
+		if !slices.ContainsFunc(b.Bots.GetUntracked(), func(x protocol.Bot) bool { return x.ID == botID }) {
+			return false
+		}
+		b.SelectBot(botID)
+		return true
+	})
+}
+
 // SortedBots returns all bots in the order the user gave them by hand, without one the primary bot first and the rest in creation order (tracked). The daemon lists bots most recently updated first and live events keep positions, so without a stable order a row would jump whenever its bot is paused, renamed or scanned.
 func (b *BotsState) SortedBots() []protocol.Bot {
 	list := b.Bots.Get()
