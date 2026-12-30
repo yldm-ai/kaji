@@ -12,7 +12,7 @@ Result: 2 PASS, 2 FAIL, 8 MISSING.
 | --- | --- | --- | --- | --- |
 | 1 | UI private module | FAIL | `go build ./ade` stops at `nsgo-dev/nsgo-voice`: the repository and the Go proxy answer 404 without access, and the node's App token lists `yldm-ai/kaji` only. The daemon does not build in the workspace either; its packages do with `GOWORK=off`. | Read access to `nsgo-voice` on nodes, then a build of `ade` and `companion` there |
 | 2 | Real Tinydroid phone view | MISSING | The device works on the node: Tinydroid 0.11.1 started, `adb` reported Android 11, and a tap on Settings opened that page. The picture and the tap did not go through Kaji or a phone. | A phone that shows and taps this device through Kaji |
-| 3 | GitHub App and key push from a cloud node | PASS | The App token created the branch of this report through the API, and Git pushed this commit with the node's key. `yldm-ai/kaji` only. | A push to a second owner's repository |
+| 3 | GitHub App and key push from a cloud node | PASS, scoped | The live `kaji-ade[bot]` token pushed a temporary empty commit over HTTPS and opened PR [#1857](https://github.com/yldm-ai/kaji/pull/1857) in `yldm-ai/kaji`; the PR was then closed and its branch deleted. The same token received HTTP 403 on push to `librefang/librefang` and `nsgo-dev/nsgo`. The repository API still reports `push:false` for `yldm-ai/kaji` even though the push and PR succeeded, so that permission field is stale or not authoritative for this installation token. | App installation write access on `librefang/librefang` and `nsgo-dev/nsgo`; refresh or correct the stale permission metadata for `yldm-ai/kaji` |
 | 4 | Remote desktop on all hosts | MISSING | No linked host is visible from here, and remote desktop is off on this node. | One connection to each host |
 | 5 | Simulator entry | MISSING | #1843 was merged at 05:18 and is in no release yet. Its screenshots use a fake host. | The released app against a real node, with remote control off and on |
 | 6 | Tap on an Activity card | MISSING | No phone here, and the UI tests do not build (row 1). #1846 fixes a tap in Team that led to Activity; it was merged at 05:17 and is in no release yet. | A tap on a card of each state on a phone |
@@ -24,6 +24,12 @@ Result: 2 PASS, 2 FAIL, 8 MISSING.
 | 12 | Cloudflare OAuth in the native UI | MISSING | #1839 was merged at 05:18 and is in no release yet. Its daemon tests pass. The Cloudflare client ID is empty in the source and nothing in the repository sets it, so sign-in asks for one first. | A registered OAuth app, its client ID in the build or configuration, and one real sign-in on a phone |
 
 At the end of the check the newest release was still v0.2.4.101, so nothing merged after `84b49d490` was running on this node.
+
+## GitHub App write probe
+
+At 05:29 UTC, the active `kaji-ade[bot]` installation token was tested against `librefang/librefang`, `nsgo-dev/nsgo`, and `yldm-ai/kaji`. Each probe used a unique temporary branch and an empty commit, so no project files changed. The first two pushes were rejected with HTTP 403. The third push succeeded, PR #1857 was created and observed through the API, then closed and deleted. No probe branch remains.
+
+The installation repository endpoint listed only `yldm-ai/kaji`. Its repository JSON reported `push:false` for all three targets, which conflicts with the successful `yldm-ai/kaji` push and PR. Treat the actual push/PR result as authoritative for write access and the permission field as stale until refreshed.
 
 ## Tests that were run
 
