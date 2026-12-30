@@ -159,50 +159,26 @@ func (h *RemoteHost) lose(now time.Time) {
 	}
 }
 
-// visibleRemoteHosts are the remote hosts the rankings show, sorted by name: a host the active daemon links to and the app also reaches with a session of its own shows once, through the session, which streams, unless only the link is up; a host that is the active daemon itself does not show.
+// visibleRemoteHosts are the remote hosts the rankings show, sorted by name: a computer that the app knows in several ways shows once, through a session of the app's own, which streams, unless only a link of a daemon to it is up; a host that is the active daemon itself does not show.
 func visibleRemoteHosts(hosts map[string]RemoteHost, self string) []RemoteHost {
 	if len(hosts) == 0 {
 		return nil
 	}
-	hasHub, hasDirect := false, false
+	// The same computer can be saved twice too, by its address and by pairing.
+	shown := make(map[string]RemoteHost, len(hosts))
 	for _, h := range hosts {
-		if h.Hub {
-			hasHub = true
-		} else {
-			hasDirect = true
+		if h.ServerID == "" || h.ServerID == self {
+			continue
 		}
-		if hasHub && hasDirect {
-			break
-		}
-	}
-	var linked, direct map[string]bool
-	if hasHub && hasDirect {
-		linked = make(map[string]bool, len(hosts))
-		for _, h := range hosts {
-			if h.Hub && h.Status != RemoteOffline {
-				linked[h.ServerID] = true
-			}
-		}
-		direct = make(map[string]bool, len(hosts))
-		for _, h := range hosts {
-			if !h.Hub && (h.Status != RemoteOffline || !linked[h.ServerID]) {
-				direct[h.ServerID] = true
-			}
+		if other, ok := shown[h.ServerID]; !ok || h.showsBefore(other) {
+			shown[h.ServerID] = h
 		}
 	}
 	out := make([]RemoteHost, 0, len(hosts))
 	for _, h := range hosts {
-		if h.ServerID != "" {
-			if h.ServerID == self {
-				continue
-			}
-			if hasHub && hasDirect {
-				if h.Hub && direct[h.ServerID] || !h.Hub && !direct[h.ServerID] {
-					continue
-				}
-			}
+		if h.ServerID == "" || h.ServerID != self && shown[h.ServerID].ID == h.ID {
+			out = append(out, h)
 		}
-		out = append(out, h)
 	}
 	if len(out) > 1 {
 		slices.SortFunc(out, func(a, b RemoteHost) int {
@@ -213,6 +189,17 @@ func visibleRemoteHosts(hosts map[string]RemoteHost, self string) []RemoteHost {
 		})
 	}
 	return out
+}
+
+// showsBefore reports whether h stands for its computer rather than other, another way to the same one.
+func (h RemoteHost) showsBefore(other RemoteHost) bool {
+	if off := h.Status == RemoteOffline; off != (other.Status == RemoteOffline) {
+		return !off
+	}
+	if h.Hub != other.Hub {
+		return !h.Hub
+	}
+	return cmp.Or(cmp.Compare(h.Status, other.Status), strings.Compare(h.ID, other.ID)) < 0
 }
 
 type remoteHostsSnapshot struct {

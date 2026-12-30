@@ -108,7 +108,7 @@ func (s *AppState) resolvePressed() {
 		settle()
 		s.NotifyInfo(locales.NotifyTargetNotFound(s.Scope, core.Untracked(s.Scope, s.ActiveHostName)))
 	}
-	if p.session == "" || !s.awaitsBackgroundHosts() {
+	if !s.awaitsBackgroundHosts() {
 		giveUp()
 		return
 	}

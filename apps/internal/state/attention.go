@@ -613,9 +613,7 @@ func (s *AppState) OpenNotificationTarget(id string, opened func()) {
 		}
 		s.openPressed(&pressedTarget{workspace: wsID, terminal: termID, opened: opened})
 	case strings.HasPrefix(id, "automation:"):
-		kind, _, _ := strings.Cut(strings.TrimPrefix(id, "automation:"), ":")
-		s.openAutomation(kind)
-		opened()
+		s.openAutomationNotice(id, opened)
 	}
 }
 

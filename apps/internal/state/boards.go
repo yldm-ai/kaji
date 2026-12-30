@@ -956,7 +956,9 @@ func (s *AppState) SetHostWorkspaceBoardStatus(hostID, workspaceID string, statu
 		s.Scope.Post(func() {
 			if err != nil {
 				s.NotifyError(err.Error())
-				setLocal(before)
+				if slices.ContainsFunc(s.RemoteSessions.GetUntracked()[hostID].Workspaces, func(w protocol.Workspace) bool { return w.ID == workspaceID && w.BoardStatus == status }) {
+					setLocal(before)
+				}
 				return
 			}
 			if ws.ID != "" {

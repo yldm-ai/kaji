@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -104,22 +105,44 @@ func (s *AppState) OpenAutomationAlert(a AutomationAlert) {
 		s.openAutomation(a.Automation)
 		return
 	}
-	h, ok := s.RemoteSessions.GetUntracked()[a.HostID]
-	if !ok {
-		return
+	s.onRemoteHost(a.HostID, func() {
+		a.HostID = ""
+		s.OpenAutomationAlert(a)
+	})
+}
+
+// onRemoteHost makes remote host id the active one and runs open once the app is connected to it.
+func (s *AppState) onRemoteHost(id string, open func()) {
+	h, ok := s.RemoteSessions.GetUntracked()[id]
+	var entry HostEntry
+	if ok {
+		entry, ok = s.remoteHostEntry(h)
 	}
-	entry, ok := s.remoteHostEntry(h)
 	if !ok {
+		s.NotifyInfo(locales.NotifyTargetNotFound(s.Scope, cmp.Or(h.Name, id)))
 		return
 	}
 	s.switchHost(entry, func() bool {
 		if s.ActiveHostID.GetUntracked() != entry.ID || s.ConnStatus.GetUntracked() != "connected" {
 			return false
 		}
-		a.HostID = ""
-		s.OpenAutomationAlert(a)
+		open()
 		return true
 	})
+}
+
+// openAutomationNotice shows where the automation of notification id is, on the computer that sent it.
+func (s *AppState) openAutomationNotice(id string, opened func()) {
+	kind, _, _ := strings.Cut(strings.TrimPrefix(id, "automation:"), ":")
+	open := func() {
+		s.openAutomation(kind)
+		opened()
+	}
+	if host := s.automationNotices[id]; host != "" && host != s.ActiveHostID.GetUntracked() {
+		s.onRemoteHost(host, open)
+		return
+	}
+	open()
 }
 
 func (s *AppState) openAutomation(kind string) {
@@ -276,7 +299,12 @@ func (s *AppState) handleAutomationAttentionOn(hostID string, ev protocol.Automa
 			title = strings.TrimSpace(h.Name) + " · " + title
 		}
 	}
-	s.showNotification(core.Notification{ID: protocol.AutomationNotificationID(ev.Kind, ev.ID), Title: title, Body: ev.Body}, nil)
+	id := protocol.AutomationNotificationID(ev.Kind, ev.ID)
+	if s.automationNotices == nil {
+		s.automationNotices = map[string]string{}
+	}
+	s.automationNotices[id] = cmp.Or(hostID, s.ActiveHostID.GetUntracked())
+	s.showNotification(core.Notification{ID: id, Title: title, Body: ev.Body}, nil)
 }
 
 // initAutomationNotices closes the OS notification of a schedule or a workflow once nothing of it needs the user, wherever that was settled.
