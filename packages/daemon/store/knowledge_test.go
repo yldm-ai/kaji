@@ -187,3 +187,37 @@ func TestSaveRuleCheckedOptimisticLock(t *testing.T) {
 		t.Fatalf("update rule = %+v, %v", r2, err)
 	}
 }
+
+// TestKnowledgeOfTheHostByKey looks up the keys that the index of a project's session names.
+func TestKnowledgeOfTheHostByKey(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	v0 := 0
+	for _, e := range []protocol.KnowledgeEntry{
+		{Scope: protocol.KnowledgeScopeHost, Key: "both"},
+		{Scope: protocol.KnowledgeScopeProject, ProjectID: "proj-1", Key: "both"},
+		{Scope: protocol.KnowledgeScopeHost, Key: "host-only"},
+		{Scope: protocol.KnowledgeScopeGlobal, Key: "global-only"},
+		{Scope: protocol.KnowledgeScopeProject, ProjectID: "proj-2", Key: "elsewhere"},
+	} {
+		e.Kind, e.Body = protocol.KnowledgeKindRule, "body"
+		if _, err := st.SetKnowledge(e, &v0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for key, want := range map[string]string{"both": protocol.KnowledgeScopeProject, "host-only": protocol.KnowledgeScopeHost, "global-only": protocol.KnowledgeScopeGlobal, "elsewhere": ""} {
+		got, _, err := st.GetKnowledge(protocol.KnowledgeGetRequest{ProjectID: "proj-1", Key: key})
+		if err != nil || got.Scope != want {
+			t.Errorf("%s: scope %q, %v; want %q", key, got.Scope, err, want)
+		}
+	}
+	if got, ok, _ := st.GetKnowledge(protocol.KnowledgeGetRequest{Scope: protocol.KnowledgeScopeProject, ProjectID: "proj-1", Key: "host-only"}); ok {
+		t.Errorf("asked for the project's own, got %+v", got)
+	}
+	if _, err := st.DeleteKnowledge(protocol.KnowledgeDeleteRequest{ProjectID: "proj-1", Key: "host-only"}); err == nil {
+		t.Error("a deletion within a project reached an entry of the host")
+	}
+}

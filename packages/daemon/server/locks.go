@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -112,6 +113,12 @@ func (d *Daemon) remoteLockSessionState(ctx context.Context, serverID, sessionID
 	if err != nil {
 		if strings.Contains(err.Error(), "session not found") {
 			return protocol.SessionSnapshot{}, false, true
+		}
+		if errors.Is(err, protocol.ErrHostNotFound) {
+			// Removed from the fleet, so its sessions never come back to release anything. When the hosts cannot be read, nothing is known.
+			hosts, err := d.fleetHosts()
+			gone := err == nil && !slices.ContainsFunc(hosts, func(h protocol.ConnectedHost) bool { return h.ServerID == serverID })
+			return protocol.SessionSnapshot{}, false, gone
 		}
 		return protocol.SessionSnapshot{}, false, false
 	}
@@ -250,8 +257,12 @@ func (d *Daemon) listLocks(ctx context.Context, viaLink bool) ([]protocol.Sessio
 
 func (d *Daemon) acquireLock(ctx context.Context, req protocol.SessionLockRequest, viaLink bool) (protocol.SessionLockAcquireResult, error) {
 	req = d.enrichLockRequest(ctx, req)
-	if d.isControl() || viaLink {
+	if d.isControl() {
 		return d.locks.Acquire(ctx, req)
+	}
+	if viaLink {
+		// The two computers disagree about the role. A lock from this table would exclude nobody who asks the control computer.
+		return protocol.SessionLockAcquireResult{}, errors.New("this computer is not the control computer, so it gives out no locks: try again in a moment")
 	}
 	if snap, ok := d.sessions.Get(req.SessionID); !ok || snap.Archived || snap.Status == protocol.SessionStatusClosed {
 		return protocol.SessionLockAcquireResult{}, errors.New("locks belong to sessions: the session is unknown or no longer active")
