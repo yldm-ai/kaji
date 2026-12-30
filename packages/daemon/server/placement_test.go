@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/placement"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/placement"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -687,11 +687,13 @@ func TestPlacementQueuesWhileNoHostHasAFreeSlot(t *testing.T) {
 	t.Cleanup(func() { placementWait = was })
 	here, there, link := newPlacedHosts(t, ctx, 8)
 	here.cpu.Store(95)
-	there.cpu.Store(40)
+	// The host has no busy CPU reading, so its high load average remains the
+	// conservative fallback and keeps it out of placement until the queue clears.
+	there.cpu.Store(0)
 	there.load1.Store(38)
 	here.conn.placer.Refresh(ctx)
 	st, err := here.cl.PlacementStatus(ctx)
-	if err != nil || st.Hosts[1].Reason != protocol.PlacementNoSlot || st.Hosts[0].Next || st.Hosts[1].Next || !strings.Contains(st.Why, "Build Server: has no free slot: its load average is 38 on 8 cores") {
+	if err != nil || st.Hosts[1].Reason != protocol.PlacementCPU || st.Hosts[0].Next || st.Hosts[1].Next || !strings.Contains(st.Why, "Build Server: CPU is 475% used") {
 		t.Errorf("status %+v, %v", st, err)
 	}
 	type result struct {
@@ -731,11 +733,11 @@ func TestLoadAverageIsNotTheCPU(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	if l := d.hostLoad(ctx); l.Reason != protocol.PlacementNoSlot || l.CPUPercent == nil || *l.CPUPercent != busy {
-		t.Errorf("a host with idle cores and a high load average: %+v", l)
+	if l := d.hostLoad(ctx); !l.Accepting || l.Reason != "" || l.CPUPercent == nil || *l.CPUPercent != busy || l.Slots == nil || *l.Slots == 0 {
+		t.Errorf("a host with idle cores and a high load average was rejected: %+v", l)
 	}
 	known.Store(false)
-	if r := d.loadReading(ctx); r.CPUPercent == nil || *r.CPUPercent != 500 {
+	if r := d.loadReading(ctx); r.CPUPercent == nil || *r.CPUPercent != 500 || !r.CPUFromLoad {
 		t.Errorf("without a CPU reading the load average does not count: %+v", r)
 	}
 }

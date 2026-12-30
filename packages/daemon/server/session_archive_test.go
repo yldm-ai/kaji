@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/workflows"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/workflows"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -80,11 +80,6 @@ func TestFinishedSessionsAreArchived(t *testing.T) {
 		t.Errorf("%d active sessions, want the running one and the one without a message", n)
 	}
 
-	archivePass(t, d, 90*24*time.Hour)
-	if n := len(d.sessions.List("", false)); n != 6 {
-		t.Fatalf("default settings left %d sessions, want 6", n)
-	}
-	archiveAfterDay(t, d)
 	archivePass(t, d, 23*time.Hour)
 	if n := len(d.sessions.List("", false)); n != 6 {
 		t.Fatalf("%d sessions left before the time has passed, want 6", n)

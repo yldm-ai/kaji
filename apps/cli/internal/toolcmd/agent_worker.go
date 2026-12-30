@@ -4,7 +4,7 @@ package toolcmd
 
 import (
 	"github.com/spf13/cobra"
-	"github.com/yldm-ai/kaji/packages/daemon/agentworker"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/agentworker"
 )
 
 func NewAgentWorkerCmd() *cobra.Command {

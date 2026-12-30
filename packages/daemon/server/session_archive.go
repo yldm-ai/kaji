@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path"
 	"path/filepath"
@@ -12,7 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/workflows"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/workflows"
+	"github.com/yldm-ai/kaji/packages/daemon/system/resources"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -51,7 +54,7 @@ func (d *Daemon) startSessionArchive() func() {
 	}
 }
 
-// archiveFinishedSessions archives the sessions that are done or closed for longer than archive_finished_after, and those whose pull requests are merged an hour after they are done while the merged rule of cleanup is on. On the others whose time has passed it notes which work keeps them.
+// archiveFinishedSessions archives the sessions that are done, closed or failed for longer than archive_finished_after, and those whose pull requests are merged an hour after they are done while the merged rule of cleanup is on. On the others whose time has passed it notes which work keeps them. The worktree goes with the last session in it.
 func (d *Daemon) archiveFinishedSessions(ctx context.Context, now time.Time) error {
 	delay, err := d.cfgMgr.Config().ArchiveFinishedDelay()
 	if err != nil {
@@ -114,7 +117,7 @@ func (d *Daemon) archiveFinishedSessions(ctx context.Context, now time.Time) err
 			return err
 		}
 		var kept *protocol.SessionKept
-		skip := needed[a.ID] || !archivableSession(a, len(merged) > 0) || known && !ws.Archived && (ws.Pinned || ws.SnoozedUntil != nil)
+		skip := needed[a.ID] || !archivableSession(a) || known && !ws.Archived && (ws.Pinned || ws.SnoozedUntil != nil)
 		if !skip {
 			for _, url := range watched[a.ID] {
 				if !slices.ContainsFunc(merged, func(r protocol.SessionPRRef) bool { return r.URL == url }) {
@@ -151,6 +154,9 @@ func (d *Daemon) archiveFinishedSessions(ctx context.Context, now time.Time) err
 		}
 	}
 	d.cleanUpAfterSessions(left, workspaces)
+	if delay > 0 {
+		return d.cleanUpFinished(ctx, now)
+	}
 	return nil
 }
 
@@ -202,6 +208,44 @@ func (d *Daemon) cleanUpAfterSessions(left map[string]string, workspaces map[str
 	}
 }
 
+// cleanUpFinished removes the worktrees whose last session was archived because it was over, by the rules of workspace cleanup, and first ends the programs these sessions left running there. A worktree that has to stay is looked at again in the next pass, so nothing is lost when the daemon stops in between.
+func (d *Daemon) cleanUpFinished(ctx context.Context, now time.Time) error {
+	cc, err := d.loadCleanupContext()
+	if err != nil {
+		return err
+	}
+	sessions := map[string][]string{}
+	for _, a := range d.sessions.List("", true) {
+		if cc.wsRuntime[a.WorkspaceID].finished() {
+			sessions[a.WorkspaceID] = append(sessions[a.WorkspaceID], a.ID)
+		}
+	}
+	var ids []string
+	for _, ws := range cc.active {
+		if len(sessions[ws.ID]) == 0 || ws.Kind != protocol.WorkspaceKindWorktree || ws.Pinned || !isDir(ws.Cwd) || samePath(cc.projects[ws.ProjectID].Path, ws.Cwd) {
+			continue
+		}
+		if _, source := cc.rules(ws); source == protocol.CleanupPolicyProjectOff {
+			continue
+		}
+		ended, err := resources.EndLeftBehind(ctx, ws.Cwd, session.EnvSessionID, sessions[ws.ID])
+		if err != nil {
+			d.logger().Warn("end what a finished session left running", "workspace", ws.ID, "error", err)
+		}
+		if len(ended) > 0 {
+			d.logger().Info("ended what a finished session left running", "workspace", ws.ID, "programs", ended)
+		}
+		ids = append(ids, ws.ID)
+	}
+	if len(ids) == 0 {
+		return ctx.Err()
+	}
+	if _, err := d.cleanUpWorkspaces(ctx, protocol.CleanupTriggerFinished, ids, cleanupMode{now: now}); err != nil && !errors.Is(err, errCleanupRunning) {
+		return err
+	}
+	return nil
+}
+
 // recheckMost is how many sessions one pass asks again, so that a host with many old waits does not start them all at once.
 const recheckMost = 3
 
@@ -247,9 +291,10 @@ func (d *Daemon) recheckWaits(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// archivableSession reports whether a finished session is one that is over once it is done. A side chat goes with the session it is beside, a goal is the user's to close, and bots, their groups and Studio hold on to their sessions between two pieces of work and would start a new one without its memory. merged says that its pull requests are merged: then what it left running ends with it.
-func archivableSession(a protocol.SessionSnapshot, merged bool) bool {
-	return a.SideChatOf == "" && a.Goal == nil && (merged || len(a.BackgroundWork) == 0) && a.Labels["kaji.bot_id"] == "" && a.Labels["kaji.bot_role"] == ""
+// archivableSession reports whether a finished session is one that is over once it is done. A side chat goes with the session it is beside, a goal that goes on brings its session back, and bots, their groups and Studio hold on to their sessions between two pieces of work and would start a new one without its memory.
+func archivableSession(a protocol.SessionSnapshot) bool {
+	goesOn := a.Goal != nil && (a.Goal.Status == protocol.GoalActive || a.Goal.Status == protocol.GoalUsageLimited)
+	return a.SideChatOf == "" && !goesOn && a.Labels["kaji.bot_id"] == "" && a.Labels["kaji.bot_role"] == ""
 }
 
 // sessionsInUse are the sessions something will come back to: another session, a schedule, a workflow run or a side chat that was used after since.

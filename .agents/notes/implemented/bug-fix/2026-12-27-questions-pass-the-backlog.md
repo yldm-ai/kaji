@@ -34,4 +34,4 @@ Tests reproduce both. The computer of the manager in the report was out of reach
 
 ## Verification
 
-`question_first_test.go` in `packages/daemon/eventhooks` has a receiver that never answers one event, one that breaks off, a restart of the sender, and an output that is slow. `TestQuestionReachesTheReaderPastAStuckEvent` in `packages/daemon/server` has a session of a daemon ask while another event is stuck, and expects the question at the reader within 5 seconds.
+`question_first_test.go` in `packages/daemon/automation/eventhooks` has a receiver that never answers one event, one that breaks off, a restart of the sender, and an output that is slow. `TestQuestionReachesTheReaderPastAStuckEvent` in `packages/daemon/server` has a session of a daemon ask while another event is stuck, and expects the question at the reader within 5 seconds.

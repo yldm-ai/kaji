@@ -10,7 +10,7 @@ The app marks up a picture of an earlier message from the bytes in the message. 
 
 ## Decision
 
-- `turnPrompt` (`packages/daemon/session/usage_limit.go`) reads the rows of the turn with `Store.TurnRows`, which uses the index by turn.
+- `turnPrompt` (`packages/daemon/agents/session/usage_limit.go`) reads the rows of the turn with `Store.TurnRows`, which uses the index by turn.
 - `ReadPicture` (`apps/internal/state/picture_markup.go`) reads the file when the bytes in the message cannot be decoded, as the thumbnails already do.
 
 ## Alternatives considered

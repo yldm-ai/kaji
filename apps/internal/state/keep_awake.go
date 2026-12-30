@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/yldm-ai/kaji/apps/internal/localdaemon"
+	"github.com/yldm-ai/kaji/apps/internal/system/localdaemon"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )

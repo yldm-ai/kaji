@@ -15,8 +15,8 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/system/windowshot"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
-	"github.com/yldm-ai/kaji/apps/internal/windowshot"
 )
 
 // browserWindow draws a window with a page in it.

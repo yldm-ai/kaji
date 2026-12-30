@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/files"
+	"github.com/yldm-ai/kaji/packages/daemon/workspace/files"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

@@ -33,4 +33,4 @@ A board can follow the issues of its project's repository (`Board.Issues`), all 
 
 ## Verification
 
-`packages/daemon/boards` covers what comes in, closing, reopening before and after the card moved, refusals, lost answers, a daemon that stops in the middle of closing and of opening, and a board that stops following, against a repository in memory. `packages/daemon/git` covers the requests to and answers of `gh`, `glab` and `tea`. `TestBoardIssuesCLI` runs the command and `TestKajiBoardIssues` the app on the desktop and the phone, both with a stand-in for `gh`. No real issue was opened or closed.
+`packages/daemon/automation/boards` covers what comes in, closing, reopening before and after the card moved, refusals, lost answers, a daemon that stops in the middle of closing and of opening, and a board that stops following, against a repository in memory. `packages/daemon/repo/git` covers the requests to and answers of `gh`, `glab` and `tea`. `TestBoardIssuesCLI` runs the command and `TestKajiBoardIssues` the app on the desktop and the phone, both with a stand-in for `gh`. No real issue was opened or closed.

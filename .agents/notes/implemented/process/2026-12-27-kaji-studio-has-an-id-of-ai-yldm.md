@@ -10,7 +10,7 @@ The products of yldm are to have IDs under `ai.yldm`, the domain they are publis
 
 - Kaji Studio is `ai.yldm.kaji.studio`. It was never released, so no installed copy has another ID.
 - Kaji for macOS and Linux keeps `dev.yldm.kaji`. An installed copy refuses a signed update that names another app, and macOS ties the permissions a user gave to the ID.
-- `protocol.IsKajiApp` alone says which IDs are of Kaji's family, the old and the new ones with everything below them. `packages/daemon/remotedesktop` and `apps/cli/internal/uicmd` use it.
+- `protocol.IsKajiApp` alone says which IDs are of Kaji's family, the old and the new ones with everything below them. `packages/daemon/screen/remotedesktop` and `apps/cli/internal/uicmd` use it.
 
 ## Alternatives considered
 

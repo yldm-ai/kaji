@@ -7,7 +7,7 @@ import (
 	"log"
 	"strings"
 
-	"github.com/yldm-ai/kaji/packages/daemon/worktree"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

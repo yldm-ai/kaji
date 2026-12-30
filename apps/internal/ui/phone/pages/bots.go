@@ -117,7 +117,7 @@ func botPhoneMenu(cx *core.Scope, app *state.AppState, confirms screens.BotsConf
 				},
 				Then: func(cx *core.Scope) core.Node {
 					return motion.MenuItem{TestID: "bot-chat-new-btn", Icon: lucide.MessageCirclePlus, TextFunc: func() string { return locales.BotsNewChat(cx) }, OnSelect: closeThen(func() {
-						app.Bots.ActiveTab.Set(state.BotTabHome)
+						app.Bots.ActiveTab.Set(state.BotTabMessages)
 						confirms.NewChat.Set(true)
 					})}
 				},
@@ -243,8 +243,12 @@ func phoneTabs(tabs core.Node) core.Node {
 }
 
 func botPhoneTabs(cx *core.Scope, app *state.AppState, bot func() protocol.Bot) core.Node {
-	return phoneTabs(phone.Segments(cx, "bot-tab-", []state.BotTab{state.BotTabHome, state.BotTabItems, state.BotTabMemory, state.BotTabAccess}, func(t state.BotTab) string {
+	return phoneTabs(phone.Segments(cx, "bot-tab-", []state.BotTab{state.BotTabMessages, state.BotTabActivity, state.BotTabItems, state.BotTabMemory, state.BotTabAccess}, func(t state.BotTab) string {
 		switch t {
+		case state.BotTabMessages:
+			return locales.BotsTabMessages(cx)
+		case state.BotTabActivity:
+			return locales.BotsTabActivity(cx)
 		case state.BotTabItems:
 			return counted(locales.BotsTabItems(cx), bot().NeedsYouCount)
 		case state.BotTabMemory:
@@ -252,7 +256,7 @@ func botPhoneTabs(cx *core.Scope, app *state.AppState, bot func() protocol.Bot) 
 		case state.BotTabAccess:
 			return locales.BotsTabAccessShort(cx)
 		}
-		return locales.BotsTabHome(cx)
+		return locales.BotsTabMessages(cx)
 	}, func(t state.BotTab) string { return string(t) }, app.Bots.ActiveTab.Get, func(t state.BotTab) {
 		app.Bots.ActiveTab.Set(t)
 		if b := app.Bots.SelectedBot(); b != nil {

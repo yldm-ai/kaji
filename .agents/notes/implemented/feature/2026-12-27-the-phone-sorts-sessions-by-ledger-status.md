@@ -10,7 +10,7 @@ The filters of the phone's Control tab came from what needs the user: "Needs you
 
 - The phone keeps the handle next to a bot's name when its conversation has the default title “Name (@handle)”. Group names, tasks and separately named employees keep their full context. `TestRowWorkKeepsTheHandleBesideTheBotName` checks these cases.
 
-- **Activity opens on Now.** Waiting and unsent work precede failures, unread results and running work. Three recent read results keep a conversation reachable just after opening it. All and search retain older work and archived sessions. Now is a selection across statuses and has no count.
+- **Activity opens on Active.** The default filter (`ControlActive`) shows running and needs-input conversations and carries their combined count, matching [All sessions](2026-12-27-a-phone-lists-every-session.md). Active stays selectable when its count is 0. Done, failed and archived conversations remain under their status filters, All and search.
 - **Workspaces keeps the checkout as its identity.** The clock opens a session list scoped to that workspace on the active computer. A local brief request includes archived sessions. Only the global session list queries linked computers. Reading a local archived session missing from the live directory fetches it by ID and keeps it archived.
 
 - **Every row has one status of the [task ledger](../architecture/2026-12-26-task-ledger.md)** (`ControlRow.Status`): running, needs input, done, failed or archived. Where the row's `AttentionKind` says something, the status follows it, so that the badge and the status never differ. A row that is settled and read has the status `protocol.TaskStatusOf(protocol.SessionHookState(...))` of the session it shows.
@@ -19,12 +19,13 @@ The filters of the phone's Control tab came from what needs the user: "Needs you
 - **The archive comes from the ledger** (`task.list` with the status `archived`), of the active daemon for all hosts it is linked to, and of each other host the app is connected to. It is read again a second after the number of live sessions changes, and when the list is pulled down. A host that does not answer keeps what it said last.
 - **`ControlState.Archive` is not part of `Rows`.** The readers of `Rows` (the tab's dot, contacts, the deck) mean work that goes on.
 - **A row of a host that is away keeps its last known status**, and says "Offline" beside the host.
-- **Each row says its status, its host and its session's ID**, a card of the deck too.
+- **Each row shows its host, time and session ID, and draws its status word only where nothing else on the row or filter already says it.** Running and done rows, unread failures, pending requests and deck cards omit the redundant status word (and running rows omit the generic "Working" fallback when no specific activity is known), while quiet states such as paused goals, read failures and archived rows keep their status word under Active, All and search. Assistive labels still announce every row's status, host and session ID.
 
 A row still is a conversation, as a workspace, an order or a bot is, and shows the session that is most urgent in it. Each archived session has a row of its own. [All sessions](2026-12-27-a-phone-lists-every-session.md) has a row for every session. Its categories come from `protocol.SessionHookState` too, and in the same way, so a session has the same status on both pages.
 
 ## Alternatives considered
 
+- **Open on a mixed "Now" / "Focus" view (waiting, failed, unread, running, plus three recent done rows).** The label ("Now" / "重点" / "注目") was ambiguous, had no count, and did not match "Active" in All sessions. Narrowing the default to running plus needs-input makes the filter name, count and contents agree across both phone lists.
 - **Open on All.** Old read results and archives can fill the first screen and turn Activity into another project directory. Removing those rows from All would break the status totals and the route back to old results.
 
 - **Leave the statuses to All sessions**: Control stays as it is. It is the first page of the phone, and its numbers would go on to leave out what is done and read.
@@ -46,6 +47,6 @@ A row still is a conversation, as a workspace, an order or a bot is, and shows t
 
 ## Verification
 
-The phone tests cover the order and size of Now, queued work, matching workspace IDs on different computers and opening an archived session before the live directory has seen it. The history test opens the file browser from that same workspace.
+The phone tests cover the Active default (running plus needs-input, its count and labels across locales), queued work, matching workspace IDs on different computers and opening an archived session before the live directory has seen it. The history test opens the file browser from that same workspace.
 
 `TestControlCountsAddUp` in `apps/internal/state` has a row of every kind and compares each number with the rows under its filter. `control_archive_test.go` there covers hosts, moved tasks and hosts that do not answer. `TestControlRowsSayTheirStatus` and `TestControlCountsStayWhileTheHostIsAway` in `apps/internal/ui/phone/pages` read the filters and the rows on the page.

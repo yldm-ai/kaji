@@ -2,7 +2,6 @@ package pages
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -123,9 +122,11 @@ func (t workTeam) primary(cx *core.Scope) core.Node {
 		TestID: "team-primary",
 		Avatar: phone.FaceAvatar{Size: phone.AvatarTeam, Face: func() string { return portraits.BotFace(app, bot()) }},
 		Name:   func() string { return bot().Name }, Detail: label,
-		Label:   func() string { return bot().Name + ", " + label() },
-		End:     theme.IconOf(lucide.MessageCircleMore, 20, phone.ColorsOf(cx).Muted),
-		OnPress: func() { cx.Untrack(func() { app.Bots.ActiveTab.Set(state.BotTabHome); app.Bots.SelectBot(bot().ID) }) },
+		Label: func() string { return bot().Name + ", " + label() },
+		End:   theme.IconOf(lucide.MessageCircleMore, 20, phone.ColorsOf(cx).Muted),
+		OnPress: func() {
+			cx.Untrack(func() { app.Bots.ActiveTab.Set(state.BotTabMessages); app.Bots.SelectBot(bot().ID) })
+		},
 	}
 }
 
@@ -234,23 +235,30 @@ func (t workTeam) rooms(cx *core.Scope, query string) []teamRoom {
 		room  string
 	}
 	primary := t.app.Bots.PrimaryBot()
-	in := map[place][]string{}
-	for _, e := range t.desk.Now() {
-		if e.Standalone || query == "" && primary != nil && e.StaffRecord == nil && e.BotID == primary.ID {
+	now := t.desk.Now()
+	in := make(map[place][]string, min(len(now), 16))
+	hasQuery := query != ""
+	for i := range now {
+		e := now[i]
+		if e.Standalone || !hasQuery && primary != nil && e.StaffRecord == nil && e.BotID == primary.ID {
 			continue
 		}
 		p := orderui.TeamPlace(e)
-		if query != "" && !companydata.MatchControl(e, t.desk.Place(p.Room, p.Level), query) && !strings.Contains(strings.ToLower(e.TaskLabel), query) {
+		if hasQuery && !companydata.MatchControl(e, t.desk.Place(p.Room, p.Level), query) {
 			continue
 		}
 		at := place{p.Level, p.Room}
 		in[at] = append(in[at], e.ID)
 	}
-	var out []teamRoom
+	out := make([]teamRoom, 0, len(in))
 	for level := range t.desk.Deps.Floors() {
+		prefix := strconv.Itoa(level+1) + "-"
 		for _, r := range companydata.Rooms {
-			if people := in[place{level, r.ID}]; len(people) > 0 && r.ID != "lounge" {
-				out = append(out, teamRoom{Key: fmt.Sprintf("%d-%s", level+1, r.ID), Name: t.desk.Place(r.ID, level), People: people})
+			if r.ID == "lounge" {
+				continue
+			}
+			if people := in[place{level, r.ID}]; len(people) > 0 {
+				out = append(out, teamRoom{Key: prefix + r.ID, Name: t.desk.Place(r.ID, level), People: people})
 			}
 		}
 	}
@@ -269,11 +277,14 @@ func (t workTeam) rooms(cx *core.Scope, query string) []teamRoom {
 
 // byOrder compares two people by the order of their bots, those without one last (tracked).
 func (t workTeam) byOrder() func(a, b string) int {
-	place := map[string]int{}
-	for i, id := range t.app.Bots.SortedIDs() {
+	sorted := t.app.Bots.SortedIDs()
+	place := make(map[string]int, len(sorted))
+	for i, id := range sorted {
 		place[id] = i + 1
 	}
-	at := func(id string) int { return cmp.Or(place[t.desk.ByID()[id].BotID], len(place)+1) }
+	byID := t.desk.ByID()
+	fallback := len(place) + 1
+	at := func(id string) int { return cmp.Or(place[byID[id].BotID], fallback) }
 	return func(a, b string) int { return cmp.Or(cmp.Compare(at(a), at(b)), strings.Compare(a, b)) }
 }
 
@@ -285,8 +296,9 @@ func (t workTeam) member(cx *core.Scope, id string, room func() teamRoom) core.N
 	}
 	return handorder.PhoneBot(cx, t.app, "team-bots", func() protocol.Bot { return botNamed(t.app, bot) }, func() []string {
 		var ids []string
+		byID := t.desk.ByID()
 		for _, id := range room().People {
-			if b := t.desk.ByID()[id].BotID; b != "" {
+			if b := byID[id].BotID; b != "" {
 				ids = append(ids, b)
 			}
 		}
@@ -295,16 +307,8 @@ func (t workTeam) member(cx *core.Scope, id string, room func() teamRoom) core.N
 }
 
 // row is what e does in Control's words, the most urgent when there is more than one (tracked).
-func (t workTeam) row(e companydata.ControlEmployee) (out state.ControlRow, ok bool) {
-	for _, r := range t.app.Control.Rows.Get() {
-		if r.HostID != "" || (r.Staff.ID == "" || r.Staff.ID != e.ID) && (r.Bot.ID == "" || r.Bot.ID != e.BotID) {
-			continue
-		}
-		if !ok || r.Kind < out.Kind {
-			out, ok = r, true
-		}
-	}
-	return out, ok
+func (t workTeam) row(e companydata.ControlEmployee) (state.ControlRow, bool) {
+	return t.app.Control.LocalRowForEmployee(e.ID, e.BotID)
 }
 
 // teamLine is what somebody does now, as their row says it.

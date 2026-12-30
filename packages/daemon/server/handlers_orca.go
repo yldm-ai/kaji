@@ -18,7 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/joho/godotenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
-	"github.com/yldm-ai/kaji/packages/daemon/ports"
+	"github.com/yldm-ai/kaji/packages/daemon/workspace/ports"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

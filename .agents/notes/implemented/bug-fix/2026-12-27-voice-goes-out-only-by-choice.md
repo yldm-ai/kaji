@@ -27,5 +27,5 @@ An `OPENAI_API_KEY` that was put into the environment for an agent made the daem
 
 ## Verification
 
-- `TestSpeakingNeedsAServiceSetUpForSpeech` and `TestListeningInsteadOfTheDevice` in `packages/daemon/speech`.
+- `TestSpeakingNeedsAServiceSetUpForSpeech` and `TestListeningInsteadOfTheDevice` in `packages/daemon/media/speech`.
 - `TestSpeakingAsksNoServiceThatNobodySetUp`, `TestStandInSite` and `TestDictationWithoutRecognitionSaysWhatToChoose` in `internal/state`.

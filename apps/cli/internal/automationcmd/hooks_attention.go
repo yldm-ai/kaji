@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/yldm-ai/kaji/packages/daemon/terminal/agenthooks"
+	"github.com/yldm-ai/kaji/packages/daemon/workspace/terminal/agenthooks"
 )
 
 // hookActivityState is the state `kaji hooks` reports to the daemon's /hooks/activity for a provider hook event. What some of Claude Code's events mean is only in the hook's stdin payload, which the daemon never sees; every other event reports itself and the daemon maps it.

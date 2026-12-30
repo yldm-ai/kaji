@@ -13,8 +13,8 @@ import (
 	"slices"
 
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/secrets"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/daemon/system/secrets"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
 )

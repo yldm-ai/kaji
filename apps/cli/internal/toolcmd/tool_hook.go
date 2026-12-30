@@ -6,7 +6,7 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
-	"github.com/yldm-ai/kaji/packages/daemon/toolhooks"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/toolhooks"
 )
 
 // NewToolHookCmd is what Codex runs before and after its tools, see toolhooks.ServeCodex.

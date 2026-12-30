@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm-ai/kaji/apps/internal/chatview"
+	"github.com/yldm-ai/kaji/apps/internal/content/chatview"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"

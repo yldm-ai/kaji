@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
-	"github.com/yldm-ai/kaji/packages/daemon/rolloutlog"
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/rolloutlog"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

@@ -64,6 +64,8 @@ type controlRowIndex struct {
 	byKey         map[string]int
 	byLocalWS     map[string]int
 	byLocalMainWS map[string]int
+	byLocalStaff  map[string]int
+	byLocalBot    map[string]int
 	waiting       int
 }
 
@@ -93,9 +95,50 @@ func buildControlRowIndex(rows []ControlRow) *controlRowIndex {
 					ix.byLocalWS[wsID] = i
 				}
 			}
+			if r.Staff.ID != "" {
+				if ix.byLocalStaff == nil {
+					ix.byLocalStaff = make(map[string]int, min(len(rows), 32))
+				}
+				if prev, exists := ix.byLocalStaff[r.Staff.ID]; !exists || r.Kind < rows[prev].Kind {
+					ix.byLocalStaff[r.Staff.ID] = i
+				}
+			}
+			if r.Bot.ID != "" {
+				if ix.byLocalBot == nil {
+					ix.byLocalBot = make(map[string]int, min(len(rows), 32))
+				}
+				if prev, exists := ix.byLocalBot[r.Bot.ID]; !exists || r.Kind < rows[prev].Kind {
+					ix.byLocalBot[r.Bot.ID] = i
+				}
+			}
 		}
 	}
 	return ix
+}
+
+// LocalRowForEmployee returns the most urgent local ControlRow belonging to staffID or botID in O(1) using the memoized rowIndex (tracked).
+func (c *ControlState) LocalRowForEmployee(staffID, botID string) (ControlRow, bool) {
+	if staffID == "" && botID == "" {
+		return ControlRow{}, false
+	}
+	ix := c.rowIndex.Get()
+	best := -1
+	if staffID != "" && ix.byLocalStaff != nil {
+		if i, ok := ix.byLocalStaff[staffID]; ok {
+			best = i
+		}
+	}
+	if botID != "" && ix.byLocalBot != nil {
+		if i, ok := ix.byLocalBot[botID]; ok {
+			if best < 0 || ix.rows[i].Kind < ix.rows[best].Kind || (ix.rows[i].Kind == ix.rows[best].Kind && i < best) {
+				best = i
+			}
+		}
+	}
+	if best < 0 {
+		return ControlRow{}, false
+	}
+	return ix.rows[best], true
 }
 
 // HeldAnswer is a request that was answered and still shows what with.
@@ -114,7 +157,7 @@ type ControlNext struct {
 func newControlState(cx *core.Scope, s *AppState) *ControlState {
 	c := &ControlState{
 		app:    s,
-		Filter: core.NewSignal(cx, ControlNow),
+		Filter: core.NewSignal(cx, ControlActive),
 		DeckAt: core.NewSignal(cx, ""),
 		held:   core.NewSignalFunc(cx, map[string]HeldAnswer{}, nil),
 		next:   core.NewSignalFunc(cx, ControlNext{}, nil),
@@ -145,11 +188,11 @@ func newControlState(cx *core.Scope, s *AppState) *ControlState {
 	}, nil)
 	c.initArchive(cx)
 	c.counts = core.NewMemoFunc(cx, c.count, maps.Equal[map[ControlFilter]int])
-	// A status that empties returns to Activity. Now and All are always available.
+	// A status that empties returns to Active. Active and All are always available.
 	cx.Effect(func() {
 		f := c.Filter.Get()
-		if f != ControlNow && f != ControlAll && c.Counts()[f] == 0 && len(c.Rows.Get())+len(c.Archive.Get()) > 0 {
-			cx.Untrack(func() { c.Filter.Set(ControlNow) })
+		if f != ControlActive && f != ControlAll && c.Counts()[f] == 0 && len(c.Rows.Get())+len(c.Archive.Get()) > 0 {
+			cx.Untrack(func() { c.Filter.Set(ControlActive) })
 		}
 	})
 	return c
@@ -196,6 +239,9 @@ func (c *ControlState) count() map[ControlFilter]int {
 	add := func(f ControlFilter, n int) {
 		counts[f] += n
 		counts[ControlAll] += n
+		if f == ControlRunning || f == ControlWaiting {
+			counts[ControlActive] += n
+		}
 	}
 	add(ControlArchived, len(c.Archive.Get()))
 	if h := c.app.Home; h != nil {

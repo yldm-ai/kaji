@@ -60,6 +60,34 @@ func TestSessionHookStateBetweenTurns(t *testing.T) {
 	}
 }
 
+func TestSessionOver(t *testing.T) {
+	at := time.Now()
+	failed := func(change func(*SessionSnapshot)) SessionSnapshot {
+		a := SessionSnapshot{Status: SessionStatusError, LastError: "no credit", LastSequence: 3}
+		change(&a)
+		return a
+	}
+	for name, tc := range map[string]struct {
+		a    SessionSnapshot
+		over bool
+	}{
+		"done":                         {SessionSnapshot{Status: SessionStatusIdle, LastSequence: 3}, true},
+		"closed":                       {SessionSnapshot{Status: SessionStatusClosed, LastSequence: 3}, true},
+		"without a message":            {SessionSnapshot{Status: SessionStatusIdle}, false},
+		"failed":                       {failed(func(*SessionSnapshot) {}), true},
+		"failed, goes on at the reset": {failed(func(a *SessionSnapshot) { a.UsageLimit = &SessionUsageLimit{AutoResume: true, ResetAt: &at} }), false},
+		"failed, with a later message": {failed(func(a *SessionSnapshot) { a.LaterMessages = make([]LaterMessage, 1) }), false},
+		"failed, waits for another":    {failed(func(a *SessionSnapshot) { a.WaitingOn = &SessionWaitingOn{Subagents: 1} }), false},
+		"failed, asks for something": {failed(func(a *SessionSnapshot) {
+			a.Progress = &SessionProgress{Needs: []SessionNeed{{Kind: NeedDecision, Text: "Which?", Since: at}}}
+		}), false},
+	} {
+		if got := SessionOver(tc.a); got != tc.over {
+			t.Errorf("%s: over = %v in the state %s", name, got, SessionHookState(tc.a))
+		}
+	}
+}
+
 func TestSessionKeptText(t *testing.T) {
 	for want, k := range map[string]SessionKept{
 		"uncommitted changes":         {Cause: KeepUncommitted},
@@ -76,7 +104,7 @@ func TestSessionKeptText(t *testing.T) {
 }
 
 func TestArchiveFinishedDelay(t *testing.T) {
-	for raw, want := range map[string]time.Duration{"": 0, "24h": 24 * time.Hour, "off": 0, " OFF ": 0, "false": 0, "0": 0, "90m": 90 * time.Minute, "3d": 72 * time.Hour} {
+	for raw, want := range map[string]time.Duration{"": 24 * time.Hour, "24h": 24 * time.Hour, "off": 0, " OFF ": 0, "false": 0, "0": 0, "90m": 90 * time.Minute, "3d": 72 * time.Hour} {
 		if got, err := (DaemonConfig{ArchiveFinishedAfter: raw}).ArchiveFinishedDelay(); err != nil || got != want {
 			t.Errorf("%q = %s, %v; want %s", raw, got, err, want)
 		}

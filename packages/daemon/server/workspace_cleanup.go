@@ -15,11 +15,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/git"
-	"github.com/yldm-ai/kaji/packages/daemon/resources"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/workflows"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/git"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/worktree"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
-	"github.com/yldm-ai/kaji/packages/daemon/workflows"
-	"github.com/yldm-ai/kaji/packages/daemon/worktree"
+	"github.com/yldm-ai/kaji/packages/daemon/system/resources"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -101,6 +101,14 @@ type cleanupWSRuntime struct {
 	planned         bool
 	processRunning  bool
 	terminalRunning bool
+	// open is true when a session there is not archived. last is the session that was used last, side chats aside.
+	open bool
+	last *protocol.SessionSnapshot
+}
+
+// finished reports whether the workspace is over: its last session was archived because it was, and no other is open.
+func (rt cleanupWSRuntime) finished() bool {
+	return !rt.open && rt.last != nil && rt.last.Finish != nil && rt.last.Finish.AutoArchived
 }
 
 // addSession counts a session of the workspace.
@@ -108,9 +116,13 @@ func (rt *cleanupWSRuntime) addSession(a *protocol.SessionSnapshot) {
 	if a.UpdatedAt.After(rt.lastActivity) {
 		rt.lastActivity = a.UpdatedAt
 	}
+	if a.SideChatOf == "" && (rt.last == nil || a.UpdatedAt.After(rt.last.UpdatedAt)) {
+		rt.last = a
+	}
 	if a.Archived {
 		return
 	}
+	rt.open = true
 	if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || protocol.SessionNeedsInput(*a) {
 		rt.agentRunning = true
 	}
@@ -344,6 +356,7 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 				in.sessionRunning = true
 			}
 			in.goesOn, in.planned, in.processRunning = rt.goesOn, rt.planned, rt.processRunning
+			in.finished = rt.finished()
 			if rt.terminalRunning {
 				in.terminalRunning = true
 			}
@@ -356,6 +369,7 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 		last = rt.lastActivity
 		in.sessionRunning = in.sessionRunning || rt.agentRunning
 		in.goesOn, in.planned, in.processRunning = rt.goesOn, rt.planned, rt.processRunning
+		in.finished = rt.finished()
 		for _, t := range d.terminals.List(ws.ID) {
 			if t.CreatedAt.After(last) {
 				last = t.CreatedAt
@@ -366,6 +380,9 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 		}
 	}
 	in.lastActivity = last
+	if delay, err := cc.cfg.ArchiveFinishedDelay(); err != nil || delay == 0 || d.sessions.HasUnreadable(ws.ID) {
+		in.finished = false
+	}
 	inside := func(dir string) bool { return usesFolder(dir, ws) }
 	in.goesOn = in.goesOn || slices.ContainsFunc(cc.workFolders, inside)
 	in.planned = in.planned || slices.ContainsFunc(cc.plannedFolders, inside)
@@ -649,7 +666,7 @@ func (d *Daemon) cleanUpWorkspaces(ctx context.Context, trigger string, ids []st
 		if mode.gc {
 			ws = merged.read(ctx, ws, true)
 		}
-		_, v, rules := d.evaluateWorkspace(ctx, cc, ws, mode, time.Now().UTC())
+		_, v, rules := d.evaluateWorkspace(ctx, cc, ws, mode, mode.time())
 		if v.action != protocol.CleanupKeep {
 			// A run can take minutes, so what the user did since it began counts: a workspace taken back, a session started.
 			cur, ok, err := d.store.GetWorkspace(ws.ID)
@@ -659,12 +676,16 @@ func (d *Daemon) cleanUpWorkspaces(ctx context.Context, trigger string, ids []st
 				continue
 			}
 			cc, ws = fresh, cur
-			_, v, rules = d.evaluateWorkspace(ctx, cc, ws, mode, time.Now().UTC())
+			_, v, rules = d.evaluateWorkspace(ctx, cc, ws, mode, mode.time())
 		}
 		row := protocol.WorkspaceCleanupRunRow{WorkspaceID: ws.ID, ProjectID: ws.ProjectID, Title: ws.Title, Branch: ws.Branch, Path: ws.Cwd, Reason: v.reason}
 		if pr := cleanupStoredPR(ws); pr != nil && v.reason == protocol.CleanupReasonMerged {
 			// It is recorded with the archive, so that the workspace stays when the user brings it back.
 			row.PullRequest, ws.AutoArchivedPRURL = pr.URL, pr.URL
+		}
+		if rt := cc.wsRuntime[ws.ID]; v.action != protocol.CleanupKeep && rt.finished() {
+			// The workspace brings its conversation back with it, and is not taken for finished again at once.
+			ws.ArchivedSessionIDs = append(slices.Clone(ws.ArchivedSessionIDs), rt.last.ID)
 		}
 		switch v.action {
 		case protocol.CleanupKeep:
@@ -689,7 +710,7 @@ func (d *Daemon) cleanUpWorkspaces(ctx context.Context, trigger string, ids []st
 	}
 	finishCleanupRun(&run)
 	d.noteMergedWorktrees(run, ids, ctx.Err() == nil)
-	if (trigger == protocol.CleanupTriggerGC || trigger == protocol.CleanupTriggerMerged) && run.Removed == 0 && run.Failed == 0 {
+	if (trigger == protocol.CleanupTriggerGC || trigger == protocol.CleanupTriggerMerged || trigger == protocol.CleanupTriggerFinished) && run.Removed == 0 && run.Failed == 0 {
 		// It runs often, and a receipt that says nothing would push out one that does.
 		return run, nil
 	}

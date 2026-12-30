@@ -8,7 +8,7 @@ An ACP agent lists its own answers to a permission request, and Kaji picks one o
 
 ## Decision
 
-`chooseACPPermissionOption` in `packages/daemon/providers/acp.go` compares kinds exactly.
+`chooseACPPermissionOption` in `packages/daemon/agents/providers/acp.go` compares kinds exactly.
 
 - **Both approvals take `allow_once`.** Kaji remembers "Always allow" for the session itself (`session/permission_rules.go`) and answers the next requests it covers. The agent never needs to know.
 - **A grant that ends with the agent's session comes next.** ACP has no kind for it, so it is known by its option id.

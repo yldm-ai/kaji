@@ -25,4 +25,4 @@ Deleting a bot removed the bot and what belongs to it, but not its place in the 
 
 ## Verification
 
-`packages/daemon/bots/deleted_member_test.go`.
+`packages/daemon/automation/bots/deleted_member_test.go`.

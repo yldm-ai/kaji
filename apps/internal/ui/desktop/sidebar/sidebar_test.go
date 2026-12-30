@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -82,7 +83,7 @@ func TestDesktopSessionSearch(t *testing.T) {
 	app.Settle()
 	app.Press("id:sidebar-filter-clear")
 	app.Settle()
-	if app.Exists("id:sidebar-scope-sessions") || !app.Exists("id:workbench-group-status") || !app.Exists("id:ws-row-ws-0001") {
+	if app.Exists("id:sidebar-scope-sessions") || !app.Exists("id:sidebar-options") || app.Exists("id:workbench-group-status") || !app.Exists("id:ws-row-ws-0001") {
 		t.Fatal("clearing search did not restore the status groups")
 	}
 	app.Type("id:sidebar-filter", "export")
@@ -457,12 +458,16 @@ func TestDesktopSessionActions(t *testing.T) {
 	}, nsgotest.Size(342, 840), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	app.Find("id:sidebar-attention")
-	app.Press("id:sidebar-quick-fold")
+	app.Press("id:sidebar-options")
+	app.WaitFor("id:sidebar-fold-projects", time.Second)
+	app.Press("id:sidebar-fold-projects")
 	app.Settle()
 	if app.Exists("id:ws-row-ws-0000") || app.Exists("id:ws-row-ws-0001") {
 		t.Fatal("expected both projects to fold")
 	}
-	app.Press("id:sidebar-quick-fold")
+	app.Press("id:sidebar-options")
+	app.WaitFor("id:sidebar-fold-projects", time.Second)
+	app.Press("id:sidebar-fold-projects")
 	app.Settle()
 	app.Find("id:ws-row-ws-0001")
 	const id = "se-0001-0"
@@ -552,6 +557,13 @@ func TestDesktopChooseProjectDraft(t *testing.T) {
 		return dragdrop.Area{Children: []core.Node{View{App: st}}}
 	}, nsgotest.Size(360, 820), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
+	const header = "id:sidebar-section-project:proj-00"
+	before := app.Find(header).WindowFrame()
+	app.Hover(header)
+	app.Settle()
+	if got := app.Find(header).WindowFrame(); got != before {
+		t.Fatalf("project title moved on hover from %v to %v", before, got)
+	}
 	app.Press("id:project-sessions-proj-00")
 	app.Settle()
 	app.Find("id:project-thread-se-0000-0")
@@ -592,6 +604,68 @@ func TestDesktopChooseProjectDraft(t *testing.T) {
 	app.Settle()
 }
 
+func TestDesktopGeneratedWorkspaceName(t *testing.T) {
+	const auto = "kaji/workspace-49844af1"
+	w := protocol.Workspace{Branch: auto, Title: auto}
+	if got := shortDesktopTitle(w, desktopRowTitle(w, ""), "Workspace"); got != "Workspace 49844af1" {
+		t.Fatalf("unexpected automatic name %q", got)
+	}
+	if got := shortDesktopTitle(w, desktopRowTitle(w, "Review pull requests"), "Workspace"); got != "Review pull requests" {
+		t.Fatalf("lost task title %q", got)
+	}
+	w.TitleSource = protocol.TitleSourceUser
+	if got := shortDesktopTitle(w, desktopRowTitle(w, "Other"), "Workspace"); got != auto {
+		t.Fatalf("changed chosen title %q", got)
+	}
+	for _, name := range []string{"release/workspace-49844af1", "kaji/workspace-checkout", "kaji/workspace-123456789"} {
+		if got := shortDesktopTitle(protocol.Workspace{Branch: name, Title: name}, name, "Workspace"); got != name {
+			t.Fatalf("changed branch %q", got)
+		}
+	}
+}
+
+func TestDesktopAutomaticBranches(t *testing.T) {
+	projects, rows, _ := seedSidebarBenchData(7, 0)
+	projects[0].Name = "Workspace"
+	for i := range rows {
+		rows[i].ProjectID = projects[0].ID
+		rows[i].ParentWorkspaceID = ""
+		rows[i].Branch = fmt.Sprintf("kaji/workspace-%08x", 0xabc12000+i)
+		rows[i].Title = rows[i].Branch
+		rows[i].CheckoutStatus = nil
+	}
+	rows[0].Title = "Review release notes"
+	rows[0].TitleSource = protocol.TitleSourceUser
+	var workspace string
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		workspace = locales.ShareWorkspace(cx)
+		s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Projects.Set(projects[:1])
+		s.Workspaces.Set(rows)
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "archived", WorkspaceID: rows[0].ID, Title: "Closed", Archived: true}})
+		s.Shell.SidebarShowBranch.Set(true)
+		s.ActiveNav.Set(state.NavWorkspace)
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(316, 600), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
+	app.Settle()
+	app.Screenshot("sidebar/automatic-branches")
+	if app.Exists("id:sidebar-toggle-conversations") {
+		t.Error("a hidden session left an empty heading above the projects")
+	}
+	app.Find("id:ws-branch-ws-0000")
+	app.Find("id:ws-row-ws-0001 >> text:" + workspace + " abc12001")
+	if app.Exists("id:ws-branch-ws-0001") {
+		t.Error("the generated branch repeats the identifier under its short title")
+	}
+	app.Type("id:sidebar-filter", rows[1].Branch)
+	app.Settle()
+	app.Find("id:ws-row-ws-0001 >> text:" + rows[1].Branch)
+	if app.Exists("id:ws-branch-ws-0001") || app.Exists("id:ws-row-ws-0002") {
+		t.Error("a full branch search should show a single matching title")
+	}
+}
+
 func TestDesktopCheckoutIdentity(t *testing.T) {
 	projects, rows, _ := seedSidebarBenchData(4, 0)
 	projects[0].Name = "Release tools"
@@ -616,6 +690,10 @@ func TestDesktopCheckoutIdentity(t *testing.T) {
 	}, nsgotest.Size(316, 620), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	app.Screenshot("sidebar/identity")
+	unique := app.Find("id:ws-row-ws-0003").WindowFrame().Size.Height
+	if duplicate := app.Find("id:ws-row-ws-0001").WindowFrame().Size.Height; duplicate != unique {
+		t.Errorf("checkout qualifier changed row height from %v to %v", unique, duplicate)
+	}
 	if app.Exists("id:ws-owner-ws-0000") || app.Exists("id:ws-identity-ws-0003") {
 		t.Error("the active host belongs in the footer and a unique title needs no qualifier")
 	}

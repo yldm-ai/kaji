@@ -26,5 +26,5 @@ Closing a terminal pane ended its shell and everything in it at once. The button
 
 ## Verification
 
-- `packages/daemon/terminal/running_test.go`: a waiting shell with a job in the background, a command, its end, a terminal without a shell and a shell with a command of its own.
+- `packages/daemon/workspace/terminal/running_test.go`: a waiting shell with a job in the background, a command, its end, a terminal without a shell and a shell with a command of its own.
 - `TestTerminalActivityRenameInputAndCapture` asks over the wire, and `TestKajiTerminalSplits` keeps and then closes a terminal that runs `cat`.

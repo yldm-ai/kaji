@@ -29,6 +29,8 @@ type cleanupInput struct {
 	// scheduleRun is the status of the schedule run that created the workspace, empty when no run did.
 	scheduleRun   string
 	arenaFinished bool
+	// finished is true when the last session there was archived because it was over (archive_finished_after).
+	finished bool
 	// swarmTaken is true when only swarm workers that are done worked here and their lead has the work.
 	swarmTaken bool
 	git        protocol.WorkspaceCleanupGit
@@ -53,6 +55,15 @@ type cleanupMode struct {
 	archivedDays int
 	// lowDisk is garbage collection on a disk that is short of space, where an archived workspace only waits for cleanupGrace.
 	lowDisk bool
+	// now is the time the run goes by, zero for the present.
+	now time.Time
+}
+
+func (m cleanupMode) time() time.Time {
+	if m.now.IsZero() {
+		return time.Now().UTC()
+	}
+	return m.now
 }
 
 type cleanupVerdict struct {
@@ -71,7 +82,7 @@ func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, sour
 		switch {
 		case source == protocol.CleanupPolicyProjectOff:
 			return cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepProjectOff}
-		case !mode.gc && !rules.AnyEnabled():
+		case !mode.gc && !rules.AnyEnabled() && !in.finished:
 			return cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepRulesOff}
 		case in.ws.Pinned:
 			return cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepPinned}
@@ -144,7 +155,7 @@ func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, sour
 	return v
 }
 
-// matchCleanupRule returns the first rule that matches, in the order merged, finished schedule run, finished arena lane, finished swarm worker, inactivity; without a match it says why: waiting for the inactivity rule, already archived, or no rule.
+// matchCleanupRule returns the first rule that matches, in the order merged, finished schedule run, finished arena lane, finished swarm worker, finished sessions, inactivity; without a match it says why: waiting for the inactivity rule, already archived, or no rule.
 func matchCleanupRule(in cleanupInput, rules protocol.WorkspaceCleanupRules, now time.Time) cleanupVerdict {
 	del := func(reason protocol.WorkspaceCleanupReason) cleanupVerdict {
 		return cleanupVerdict{action: protocol.CleanupDelete, reason: reason}
@@ -158,6 +169,8 @@ func matchCleanupRule(in cleanupInput, rules protocol.WorkspaceCleanupRules, now
 		return del(protocol.CleanupReasonArenaLane)
 	case rules.FinishedSwarmWorkers && in.swarmTaken:
 		return del(protocol.CleanupReasonSwarmWorker)
+	case in.finished:
+		return del(protocol.CleanupReasonFinished)
 	}
 	none := cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepNoRule}
 	if rules.Inactive.Days <= 0 {

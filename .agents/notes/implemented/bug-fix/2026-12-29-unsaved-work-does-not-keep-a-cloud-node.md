@@ -8,7 +8,7 @@ An idle cloud node with one uncommitted file, unpushed commit or stash was never
 
 ## Decision
 
-The owner copies the unsaved work to its own computer, checks the copy, and then destroys the node. `packages/daemon/cloud/salvage.go` does this for the owner, `packages/daemon/server/cloud_salvage.go` packs on the node.
+The owner copies the unsaved work to its own computer, checks the copy, and then destroys the node. `packages/daemon/fleet/cloud/salvage.go` does this for the owner, `packages/daemon/server/cloud_salvage.go` packs on the node.
 
 - **Two idle hours, or the node's idle time if that is longer** (`unsavedIdle`). A session with uncommitted files often waits for an answer, so this is more than the 30 minutes of a node without unsaved work. `--idle never` still keeps a node for good.
 - **The node is held first**, as before every destruction. Then `cloud.salvage.create.request` packs everything into one archive, the owner reads it over the SSH access it has, and compares size and SHA-256. The hold ends by itself after two minutes, so the owner holds and asks again after the copy, and a session that changed since the start keeps the node.
@@ -32,6 +32,6 @@ The owner copies the unsaved work to its own computer, checks the copy, and then
 
 ## Verification
 
-- `packages/daemon/cloud/salvage_test.go` covers the time limit, a damaged or partial copy, work that starts during the copy, and the retry.
-- `packages/daemon/git/salvage_test.go` restores a bundle into a fresh clone; `TestCloudSalvage` in `packages/daemon/server` unpacks what a real daemon packed.
+- `packages/daemon/fleet/cloud/salvage_test.go` covers the time limit, a damaged or partial copy, work that starts during the copy, and the retry.
+- `packages/daemon/repo/git/salvage_test.go` restores a bundle into a fresh clone; `TestCloudSalvage` in `packages/daemon/server` unpacks what a real daemon packed.
 - No run has used a real cloud account.

@@ -40,8 +40,8 @@ The getters of the store follow this already: `ok` is false without an error onl
 
 ## Verification
 
-- `packages/daemon/session/day_budget_unread_test.go`, `packages/daemon/session/prwatch/triggers_unread_test.go`, `packages/daemon/session/prwatch/watches_unread_test.go`, `packages/daemon/session/locks/unread_test.go`: the first read fails, something changes, and the saved state is still there with the change.
+- `packages/daemon/agents/session/day_budget_unread_test.go`, `packages/daemon/agents/session/prwatch/triggers_unread_test.go`, `packages/daemon/agents/session/prwatch/watches_unread_test.go`, `packages/daemon/agents/session/locks/unread_test.go`: the first read fails, something changes, and the saved state is still there with the change.
 - `packages/daemon/server/unread_state_test.go`: a control task, a task record and the settings of an MCP server that do not parse.
-- `packages/daemon/secrets/unreadable_test.go`, `packages/daemon/bots/primary_missing_test.go`.
+- `packages/daemon/system/secrets/unreadable_test.go`, `packages/daemon/automation/bots/primary_missing_test.go`.
 - `packages/daemon/store/damage_lists_test.go`: a damaged row in each list, and the stop of a subagent whose record is damaged.
-- `packages/daemon/workflows/unread_runs_test.go`.
+- `packages/daemon/automation/workflows/unread_runs_test.go`.

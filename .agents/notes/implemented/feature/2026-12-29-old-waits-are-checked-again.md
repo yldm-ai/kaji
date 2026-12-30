@@ -6,7 +6,7 @@ Status: implemented
 
 Sessions stood in `needs_input` for hours, and nothing told one that waits for a person from one whose work was over. `needs_input` has two sources. An open question or permission is a fact: the agent stands still until it is answered. The other is what a session last said with `report_progress`, or asked at the end of its reply. That stays until somebody writes to the session, also when the deployment went through or the token was renewed meanwhile.
 
-Sessions that were done stayed as well. A merge removes the worktree with its sessions, but many sessions work outside a worktree of Kaji, and archiving by time is off unless the user asks for it.
+Sessions that were done stayed as well. A merge removes the worktree with its sessions, but many sessions work outside a worktree of Kaji, and archiving by time was off unless the user asked for it.
 
 ## Decision
 
@@ -25,7 +25,7 @@ Sessions that were done stayed as well. A merge removes the worktree with its se
 - **Close every session that has waited for a day**: simple, and the list is clean. A decision that only a person can make would vanish with it.
 - **Let the needs expire without asking**: costs no turn. The session would count as done although it is blocked.
 - **Have the daemon judge from the text whether a need is met**: no turn either. The daemon can see a merge, but not a deployment, an access right or a decision.
-- **Archive all finished sessions after a day again**: this was the default and was taken back, as it emptied workspaces of conversations that people wanted to go on with. A merge is a proof, the time is not.
+- **Archive all finished sessions after a day again**: this was the default and was taken back, as it emptied workspaces of conversations that people wanted to go on with. A merge is a proof, the time is not. It is the default again since archived conversations can be found and restored ([sessions that are over are reclaimed](2026-12-29-over-sessions-are-reclaimed.md)); a merge still closes a session sooner.
 - **Read closed pull requests only when a session is about to be archived**: needs no reading in between. The pass would wait for the forge for each session, and the mark of the pull request in the app would stay wrong.
 - **A setting of its own for merged sessions**: whoever switches the merged rule off means both.
 
@@ -39,4 +39,4 @@ Sessions that were done stayed as well. A merge removes the worktree with its se
 
 ## Verification
 
-`session_recheck_test.go` in `packages/protocol` covers the pauses and the message, `recheck_test.go` in `packages/daemon/session` the restart and what is left alone, and `session_merged_test.go` in `packages/daemon/server` the proof, the reasons to stay and the worktree. `TestAReopenedPullRequestKeepsItsSession` in the same package and `TestAPullRequestOpenedWithGhAPIIsTheSessionsOwn` in `packages/daemon/session` cover which pull requests count.
+`session_recheck_test.go` in `packages/protocol` covers the pauses and the message, `recheck_test.go` in `packages/daemon/agents/session` the restart and what is left alone, and `session_merged_test.go` in `packages/daemon/server` the proof, the reasons to stay and the worktree. `TestAReopenedPullRequestKeepsItsSession` in the same package and `TestAPullRequestOpenedWithGhAPIIsTheSessionsOwn` in `packages/daemon/agents/session` cover which pull requests count.

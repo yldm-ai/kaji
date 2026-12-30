@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
-	"github.com/yldm-ai/kaji/packages/daemon/worktree"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/git"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -549,7 +549,8 @@ func (d *Daemon) archiveWorkspace(ws protocol.Workspace, removeWorktree, force b
 // archiveWorkspaceContents is archiveWorkspace without the local files check, for workspace cleanup under a keep_when level that lets gitignored files go with the worktree. force still decides whether git removes a worktree with changes.
 func (d *Daemon) archiveWorkspaceContents(ws protocol.Workspace, removeWorktree, force bool) (protocol.Workspace, error) {
 	d.stopWorkspaceSetup(ws.ID)
-	var archivedSessions []string
+	// What cleanup archived shortly before belongs to the workspace too.
+	archivedSessions := slices.Clone(ws.ArchivedSessionIDs)
 	for _, ag := range d.sessions.List(ws.ID, false) {
 		_ = d.sessions.Abort(ag.ID)
 		if _, err := d.sessions.Archive(ag.ID, true); err == nil {

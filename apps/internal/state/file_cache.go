@@ -11,7 +11,7 @@ import (
 
 	"github.com/elastic/go-freelru"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm-ai/kaji/apps/internal/office"
+	"github.com/yldm-ai/kaji/apps/internal/content/office"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

@@ -14,7 +14,7 @@ The builds also wrote their temporary files to `/tmp`, which is in memory on man
 
 ## Decision
 
-- **One slice for all agents, one scope for each worker**: `ownSlice` in `packages/daemon/agentworker/slice_linux.go` asks the user's systemd for a transient scope `kaji-agent-….scope` in `kaji-agents.slice` and moves the worker there, before it gets its first turn. The process stays the same child of the daemon with the same PID and socket, so a later daemon joins it as before.
+- **One slice for all agents, one scope for each worker**: `ownSlice` in `packages/daemon/agents/agentworker/slice_linux.go` asks the user's systemd for a transient scope `kaji-agent-….scope` in `kaji-agents.slice` and moves the worker there, before it gets its first turn. The process stays the same child of the daemon with the same PID and socket, so a later daemon joins it as before.
 - **A worker from before the update** is moved with everything it started when the new daemon attaches to it.
 - **Kaji sets no limit for the memory**, and [one for the CPU](../bug-fix/2026-12-29-a-busy-computer-stays-online.md). The administrator gives the slice one, with `systemctl --user set-property kaji-agents.slice MemoryHigh=12G MemoryMax=16G`, and systemd keeps it.
 - **The agent outlives its build**: the scope has `OOMPolicy=continue`, and so has the unit of `kaji daemon service install`.

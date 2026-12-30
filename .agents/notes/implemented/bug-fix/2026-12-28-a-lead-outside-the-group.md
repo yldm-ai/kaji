@@ -22,4 +22,4 @@ The daemon refuses such a group and says why. Nothing is saved and nobody is wok
 
 ## Verification
 
-`TestALeadHasToBeInTheGroup` in `packages/daemon/bots`.
+`TestALeadHasToBeInTheGroup` in `packages/daemon/automation/bots`.

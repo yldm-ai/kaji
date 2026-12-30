@@ -20,10 +20,10 @@ phone() { # source, name, and the options of cwebp that crop the part shown on a
   cwebp -quiet -q 80 -m 6 -sharp_yuv $3 "$1" -o "$out/$2-phone.webp"
 }
 
-convert "$root"/docs/skyport/gate-*.png gate 2400
-convert "$root"/docs/skyport/waterfront.png waterfront 2000
-convert "$root"/docs/skyport/guild-*.png guild 1600
-convert "$root"/docs/skyport/atlas-*.png atlas 1600
+convert "$root"/docs/images/skyport/gate-*.png gate 2400
+convert "$root"/docs/images/skyport/waterfront.png waterfront 2000
+convert "$root"/docs/images/skyport/guild-*.png guild 1600
+convert "$root"/docs/images/skyport/atlas-*.png atlas 1600
 [ "${1:-}" != --skyport ] || exit 0
 
 cd "$root/apps/ade"

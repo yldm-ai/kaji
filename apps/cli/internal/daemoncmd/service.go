@@ -13,8 +13,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
-	"github.com/yldm-ai/kaji/packages/daemon/control"
-	"github.com/yldm-ai/kaji/packages/daemon/service"
+	"github.com/yldm-ai/kaji/packages/daemon/system/control"
+	"github.com/yldm-ai/kaji/packages/daemon/system/service"
 )
 
 // newDaemonServiceCmd manages the launchd/systemd user service that keeps the daemon running after login or boot (Cindy apps/host plist and systemd unit).
@@ -118,7 +118,7 @@ func newDaemonServiceCmd() *cobra.Command {
 	return cmd
 }
 
-// serviceBinary is the path a service starts exe by. The app of an AppImage keeps its commands in a folder for each version and drops the old ones, with the link "current" to the newest beside them (apps/internal/localdaemon), so a service names the link.
+// serviceBinary is the path a service starts exe by. The app of an AppImage keeps its commands in a folder for each version and drops the old ones, with the link "current" to the newest beside them (apps/internal/system/localdaemon), so a service names the link.
 func serviceBinary(exe string) string {
 	link := filepath.Join(filepath.Dir(filepath.Dir(exe)), "current", filepath.Base(exe))
 	a, errA := os.Stat(link)

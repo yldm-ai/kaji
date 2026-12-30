@@ -12,7 +12,7 @@ Callers that asked for the same folder shared one read through `singleflight`. T
 
 - **A failed read is no news.** It returns an error, is neither sent nor stored, and the last good status stays. A checkout whose changes cannot be read counts as changed wherever a wrong "clean" would delete work.
 - **A branch keeps its pull request** until the forge says that there is none, or the branch changes. It is held in memory.
-- **Shared reads end with their last caller.** `sharedReads` (`packages/daemon/git/shared_read.go`) counts who waits, stops the read when nobody does, and lets the next caller start a new one. Reads in `packages/daemon/git` that callers share must go through it.
+- **Shared reads end with their last caller.** `sharedReads` (`packages/daemon/repo/git/shared_read.go`) counts who waits, stops the read when nobody does, and lets the next caller start a new one. Reads in `packages/daemon/repo/git` that callers share must go through it.
 
 ## Alternatives considered
 

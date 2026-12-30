@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/yldm-ai/kaji/packages/daemon/localeenv"
-	"github.com/yldm-ai/kaji/packages/daemon/toolpath"
+	"github.com/yldm-ai/kaji/packages/daemon/system/localeenv"
+	"github.com/yldm-ai/kaji/packages/daemon/system/toolpath"
 )
 
 // sessionEnv names the variables that say which session or terminal session a process belongs to.

@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-With `rollout.target: release`, or `--target release`, the build is the next official release. The target `github` does the same without insisting on the key ([2026-12-26-github-rollouts-are-releases](2026-12-26-github-rollouts-are-releases.md)). The code is `packages/daemon/rollout/target_release.go` and `packages/daemon/backendrelease/sign.go`.
+With `rollout.target: release`, or `--target release`, the build is the next official release. The target `github` does the same without insisting on the key ([2026-12-26-github-rollouts-are-releases](2026-12-26-github-rollouts-are-releases.md)). The code is `packages/daemon/release/rollout/target_release.go` and `packages/daemon/release/backendrelease/sign.go`.
 
 - **Same rules as the workflow**: `next-version.sh` and `carry-desktop.sh` are run from the commit that is released, so the number and the carried files have one owner. The CLI is built with the release channel and without a development revision. The desktop files are the newest ones, as in a workflow run without desktop targets.
 - **Which desktop files**: those of the newest full release that built the app itself, which `carry-desktop.sh` tells by a disk image with the number of the release. That release need not be the latest. As the latest it would have given its older command to everybody who runs `install.sh` until the next release. A desktop release is published as a prerelease, tried from its public files, and then made a full release that is not the latest; the next release takes its app over.

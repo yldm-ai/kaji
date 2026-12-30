@@ -29,5 +29,5 @@ A person who then simply wrote an answer was not heard either. Only `/answer` wi
 
 ## Verification
 
-- `packages/daemon/bots/chat_waits_test.go` runs a bot against the local server that answers as Lark: four requests in one turn for each of two messages, one message delivered twice, a question answered in plain words, and a "yes" that approves nothing.
+- `packages/daemon/automation/bots/chat_waits_test.go` runs a bot against the local server that answers as Lark: four requests in one turn for each of two messages, one message delivered twice, a question answered in plain words, and a "yes" that approves nothing.
 - No account of a chat service was used.

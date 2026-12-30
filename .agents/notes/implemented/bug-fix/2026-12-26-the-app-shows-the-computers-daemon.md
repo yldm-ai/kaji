@@ -13,7 +13,7 @@ A swarm sent to the daemon of a MacBook Pro was visible with `kaji` and from oth
 
 ## Decision
 
-`service.HostHome` in `packages/daemon/service` is the one answer to "which daemon is this computer's": the home of the installed service if its daemon runs, else `~/.kaji` if a daemon runs there, else the service's home. It reads `--home` from the service definition and the PID record in the home. It never reads the environment, so all clients of a user get the same answer.
+`service.HostHome` in `packages/daemon/system/service` is the one answer to "which daemon is this computer's": the home of the installed service if its daemon runs, else `~/.kaji` if a daemon runs there, else the service's home. It reads `--home` from the service definition and the PID record in the home. It never reads the environment, so all clients of a user get the same answer.
 
 - **Every app** attaches to that daemon in `localdaemon.Launch`, also one whose environment names a home of its own (`KAJI_HOME`, `PASEO_HOME`), and also when a daemon runs in that home. If the service's process is up without a daemon yet, it waits up to 15 seconds for it.
 - **An app's own home** is a choice of the user, made in Settings > Daemon > Kaji home and saved per app (`kaji.daemon.ownHome`). It is also what the app falls back to when the computer has no daemon running. `AppState.WatchHostDaemon` compares the shown daemon with `HostHome` after each launch and every 10 seconds. While they differ, a notice in the sidebar and Settings name both homes, and one press switches. If the user did not choose this, because the computer's daemon came up later, a toast that stays says it too.
@@ -44,4 +44,4 @@ A swarm sent to the daemon of a MacBook Pro was visible with `kaji` and from oth
 
 ## Verification
 
-`TestHostHome` covers which home wins. The tests in `apps/internal/localdaemon/host_desktop_test.go` cover attaching with and without a home of the app's own, choosing that home, the wait at login, a slow daemon and the credential. `TestKajiServiceDaemonFound`, `TestKajiDaemonHomeSwitch` and `TestKajiDaemonComesUpLater` run the app against real daemons. The first two start a swarm from another client, whose workers and pointers have to appear in the app.
+`TestHostHome` covers which home wins. The tests in `apps/internal/system/localdaemon/host_desktop_test.go` cover attaching with and without a home of the app's own, choosing that home, the wait at login, a slow daemon and the credential. `TestKajiServiceDaemonFound`, `TestKajiDaemonHomeSwitch` and `TestKajiDaemonComesUpLater` run the app against real daemons. The first two start a swarm from another client, whose workers and pointers have to appear in the app.

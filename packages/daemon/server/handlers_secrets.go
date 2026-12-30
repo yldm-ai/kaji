@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"maps"
 
-	"github.com/yldm-ai/kaji/packages/daemon/bots"
-	"github.com/yldm-ai/kaji/packages/daemon/schedule"
-	"github.com/yldm-ai/kaji/packages/daemon/secrets"
-	"github.com/yldm-ai/kaji/packages/daemon/worktree"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/bots"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/schedule"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/worktree"
+	"github.com/yldm-ai/kaji/packages/daemon/system/secrets"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

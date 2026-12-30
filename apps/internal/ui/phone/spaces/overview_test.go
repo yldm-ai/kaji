@@ -1,0 +1,163 @@
+//go:build !js
+
+package spaces
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/phone/navigation"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+func TestPhoneSpacesStatusGlanceFiltersInOneTap(t *testing.T) {
+	clock := core.NewManualClock(time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC))
+	now := clock.Now()
+	app, s := startSpacesOn(t, clock, false,
+		protocol.Workspace{ID: "w-wait", ProjectID: "kaji", Title: "Approve deploy", CreatedAt: now.Add(-2 * time.Minute), UpdatedAt: now.Add(-2 * time.Minute)},
+		protocol.Workspace{ID: "w-run", ProjectID: "kaji", Title: "Run tests", CreatedAt: now.Add(-4 * time.Minute), UpdatedAt: now.Add(-4 * time.Minute)},
+		protocol.Workspace{ID: "w-fail", ProjectID: "billing", Title: "Fix invoice", CreatedAt: now.Add(-6 * time.Minute), UpdatedAt: now.Add(-6 * time.Minute)},
+		protocol.Workspace{ID: "w-unread", ProjectID: "billing", Title: "Review diff", CreatedAt: now.Add(-8 * time.Minute), UpdatedAt: now.Add(-8 * time.Minute)},
+	)
+	app.Post(func() {
+		s.Projects.Set([]protocol.Project{{ID: "kaji", Name: "kaji"}, {ID: "billing", Name: "billing-api"}})
+		s.Sessions.Set([]protocol.SessionSnapshot{
+			{ID: "s-wait", WorkspaceID: "w-wait", ProjectID: "kaji", Provider: "claude", Title: "Approve deploy", Status: protocol.SessionStatusIdle, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p1"}}, UpdatedAt: now.Add(-2 * time.Minute)},
+			{ID: "s-run", WorkspaceID: "w-run", ProjectID: "kaji", Provider: "codex", Title: "Run tests", Status: protocol.SessionStatusRunning, UpdatedAt: now.Add(-4 * time.Minute)},
+			{ID: "s-fail", WorkspaceID: "w-fail", ProjectID: "billing", Provider: "claude", Title: "Fix invoice", Status: protocol.SessionStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError, UpdatedAt: now.Add(-6 * time.Minute)},
+			{ID: "s-unread", WorkspaceID: "w-unread", ProjectID: "billing", Provider: "gemini", Title: "Review diff", Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, UpdatedAt: now.Add(-8 * time.Minute)},
+		})
+	})
+	app.WaitFor("id:spaces-glance", 3*time.Second)
+	app.WaitFor("id:spaces-glance-all >> text:4", 2*time.Second)
+	app.WaitFor("id:spaces-glance-waiting >> text:1", 2*time.Second)
+	app.WaitFor("id:spaces-glance-running >> text:1", 2*time.Second)
+	app.WaitFor("id:spaces-glance-failed >> text:1", 2*time.Second)
+	app.WaitFor("id:spaces-glance-unread >> text:1", 2*time.Second)
+
+	// One tap filters to waiting tasks only.
+	app.Press("id:spaces-glance-waiting")
+	app.WaitFor("id:ws-row-w-wait", 2*time.Second)
+	app.WaitForGone("id:ws-row-w-run", 2*time.Second)
+	app.WaitForGone("id:ws-row-w-fail", 2*time.Second)
+	app.WaitForGone("id:ws-row-w-unread", 2*time.Second)
+
+	// Tapping running switches the status filter cleanly.
+	app.Press("id:spaces-glance-running")
+	app.WaitFor("id:ws-row-w-run", 2*time.Second)
+	app.WaitForGone("id:ws-row-w-wait", 2*time.Second)
+
+	// Tapping the active status pill again clears the filter.
+	app.Press("id:spaces-glance-running")
+	app.WaitFor("id:ws-row-w-wait", 2*time.Second)
+	app.WaitFor("id:ws-row-w-fail", 2*time.Second)
+	app.WaitFor("id:ws-row-w-unread", 2*time.Second)
+}
+
+func TestPhoneSpacesProjectsCardsFilterAndStartEmptyProject(t *testing.T) {
+	clock := core.NewManualClock(time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC))
+	now := clock.Now()
+	app, s := startSpacesOn(t, clock, false,
+		protocol.Workspace{ID: "w-kaji", ProjectID: "kaji", Title: "Fix auth", CreatedAt: now.Add(-2 * time.Minute), UpdatedAt: now.Add(-2 * time.Minute)},
+		protocol.Workspace{ID: "w-bill", ProjectID: "billing", Title: "Cursor pages", CreatedAt: now.Add(-3 * time.Minute), UpdatedAt: now.Add(-3 * time.Minute)},
+	)
+	app.Post(func() {
+		s.Projects.Set([]protocol.Project{
+			{ID: "kaji", Name: "kaji"},
+			{ID: "billing", Name: "billing-api"},
+			{ID: "docs", Name: "docs-site"},
+		})
+		s.Sessions.Set([]protocol.SessionSnapshot{
+			{ID: "s-kaji", WorkspaceID: "w-kaji", ProjectID: "kaji", Provider: "claude", Title: "Fix auth", Status: protocol.SessionStatusIdle, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p1"}}, UpdatedAt: now.Add(-2 * time.Minute)},
+			{ID: "s-bill", WorkspaceID: "w-bill", ProjectID: "billing", Provider: "codex", Title: "Cursor pages", Status: protocol.SessionStatusRunning, UpdatedAt: now.Add(-3 * time.Minute)},
+		})
+	})
+	app.WaitFor("id:spaces-projects", 3*time.Second)
+	app.WaitFor("id:spaces-project-card-kaji >> text:1 waiting", 2*time.Second)
+	app.WaitFor("id:spaces-project-card-billing >> text:1 running", 2*time.Second)
+	app.WaitFor("id:spaces-project-card-docs >> text:No active tasks", 2*time.Second)
+
+	// One tap on a project with tasks filters the list to that project.
+	app.Press("id:spaces-project-card-billing")
+	app.WaitFor("id:spaces-project-filter >> text:billing-api", 2*time.Second)
+	app.WaitFor("id:ws-row-w-bill", 2*time.Second)
+	app.WaitForGone("id:ws-row-w-kaji", 2*time.Second)
+
+	// Clearing the project filter restores all projects.
+	app.Press("id:spaces-project-filter-clear")
+	app.WaitFor("id:ws-row-w-kaji", 2*time.Second)
+
+	// One tap on a project with zero active tasks opens Compose for that project directly.
+	app.Press("id:spaces-project-card-docs")
+	app.Settle()
+	nav := navigation.Of(s.Shell)
+	if !nav.ComposeOpen.Get() || nav.ComposeTo.Get().Project != "docs" {
+		t.Fatalf("empty project card opened compose=%v target=%+v", nav.ComposeOpen.Get(), nav.ComposeTo.Get())
+	}
+
+	// Dedicated + button on a project card opens Compose for that project in one tap.
+	app.Post(func() { nav.CloseCompose() })
+	app.Settle()
+	app.Press("id:spaces-project-new-kaji")
+	app.Settle()
+	if !nav.ComposeOpen.Get() || nav.ComposeTo.Get().Project != "kaji" {
+		t.Fatalf("project + button opened compose=%v target=%+v", nav.ComposeOpen.Get(), nav.ComposeTo.Get())
+	}
+}
+
+func TestPhoneSpacesRecentTasksRankAndOneTapOpen(t *testing.T) {
+	clock := core.NewManualClock(time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC))
+	now := clock.Now()
+	app, s := startSpacesOn(t, clock, false,
+		protocol.Workspace{ID: "w-idle", ProjectID: "kaji", Title: "Old cleanup", CreatedAt: now.Add(-2 * time.Hour), UpdatedAt: now.Add(-2 * time.Hour)},
+		protocol.Workspace{ID: "w-wait", ProjectID: "kaji", Title: "kaji/workspace-1111", Branch: "kaji/workspace-1111", CreatedAt: now.Add(-5 * time.Minute), UpdatedAt: now.Add(-5 * time.Minute)},
+		protocol.Workspace{ID: "w-fail", ProjectID: "billing", Title: "Fix CI build", CreatedAt: now.Add(-10 * time.Minute), UpdatedAt: now.Add(-10 * time.Minute)},
+		protocol.Workspace{ID: "w-unread", ProjectID: "billing", Title: "Review API diff", CreatedAt: now.Add(-2 * time.Minute), UpdatedAt: now.Add(-2 * time.Minute)},
+	)
+	app.Post(func() {
+		s.Projects.Set([]protocol.Project{{ID: "kaji", Name: "kaji"}, {ID: "billing", Name: "billing-api"}})
+		s.Sessions.Set([]protocol.SessionSnapshot{
+			{ID: "s-wait", WorkspaceID: "w-wait", ProjectID: "kaji", Provider: "claude", Title: "Approve database migration", Status: protocol.SessionStatusIdle, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p1"}}, UpdatedAt: now.Add(-5 * time.Minute)},
+			{ID: "s-fail", WorkspaceID: "w-fail", ProjectID: "billing", Provider: "codex", Title: "Fix CI build", Status: protocol.SessionStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError, UpdatedAt: now.Add(-10 * time.Minute)},
+			{ID: "s-unread", WorkspaceID: "w-unread", ProjectID: "billing", Provider: "claude", Title: "Review API diff", Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, UpdatedAt: now.Add(-2 * time.Minute)},
+		})
+		s.RemoteSessions.Set(map[string]state.RemoteHost{
+			"far": {
+				ID: "far", Name: "Build Box", ServerID: "s-far", Hub: true, Status: state.RemoteOnline,
+				Workspaces: []protocol.Workspace{{ID: "r-run", Title: "kaji/workspace-9999", Branch: "kaji/workspace-9999", UpdatedAt: now.Add(-1 * time.Minute)}},
+				Sessions:   []protocol.SessionSnapshot{{ID: "rs-1", WorkspaceID: "r-run", Provider: "codex", Title: "Deploy staging build", Status: protocol.SessionStatusRunning, UpdatedAt: now.Add(-1 * time.Minute)}},
+			},
+		})
+	})
+	app.WaitFor("id:spaces-recent", 3*time.Second)
+	app.WaitFor("id:spaces-recent-row-local-w-wait >> text:Approve database migration", 2*time.Second)
+	app.WaitFor("id:spaces-recent-row-host-far-r-run >> text:Deploy staging build", 2*time.Second)
+	app.WaitFor("id:host-ws-row-far-r-run >> text:Deploy staging build", 2*time.Second)
+	app.WaitFor("id:host-ws-row-far-r-run >> text:Working", 2*time.Second)
+
+	if app.Exists("id:spaces-recent-row-local-w-idle") {
+		t.Fatal("idle workspace displaced urgent/active tasks in recent tasks")
+	}
+
+	y := func(id string) core.Points { return app.Find("id:" + id).WindowFrame().Origin.Y }
+	order := []string{
+		"spaces-recent-row-local-w-wait",
+		"spaces-recent-row-local-w-fail",
+		"spaces-recent-row-host-far-r-run",
+		"spaces-recent-row-local-w-unread",
+	}
+	for i := 0; i < len(order)-1; i++ {
+		if y(order[i]) >= y(order[i+1]) {
+			t.Fatalf("recent task order wrong: %s (%v) is not above %s (%v)", order[i], y(order[i]), order[i+1], y(order[i+1]))
+		}
+	}
+
+	// One tap opens the workspace directly.
+	app.Press("id:spaces-recent-row-local-w-wait")
+	app.Settle()
+	if got := s.SelectedWorkspaceID.Get(); got != "w-wait" {
+		t.Fatalf("recent task tap opened workspace %q, want w-wait", got)
+	}
+}

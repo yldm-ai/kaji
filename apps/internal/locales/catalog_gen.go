@@ -938,6 +938,11 @@ var Parameters = map[string][]string{
 	"PhWorkFailedAt":                    {"work"},
 	"PhSpaceMinutes":                    {"count"},
 	"PhSpaceHours":                      {"count"},
+	"PhSpaceTaskCount":                  {"count"},
+	"PhSpaceWaitingCount":               {"count"},
+	"PhSpaceRunningCount":               {"count"},
+	"PhSpaceFailedCount":                {"count"},
+	"PhSpaceUnreadCount":                {"count"},
 	"PhSettingsResets":                  {"time_"},
 	"PhSettingsOn":                      {"via"},
 	"PhSettingsOff":                     {"time_"},
@@ -1803,6 +1808,11 @@ type Translation struct {
 	PhWorkFailedAt                    func(work string) string
 	PhSpaceMinutes                    func(count int) string
 	PhSpaceHours                      func(count int) string
+	PhSpaceTaskCount                  func(count int) string
+	PhSpaceWaitingCount               func(count string) string
+	PhSpaceRunningCount               func(count string) string
+	PhSpaceFailedCount                func(count string) string
+	PhSpaceUnreadCount                func(count string) string
 	PhSettingsResets                  func(time_ string) string
 	PhSettingsOn                      func(via string) string
 	PhSettingsOff                     func(time_ string) string
@@ -3133,6 +3143,7 @@ const (
 	textCleanupReasonArenaLane
 	textCleanupReasonSwarmWorker
 	textCleanupReasonArchived
+	textCleanupReasonFinished
 	textCleanupReasonManual
 	textCleanupKeepNotRemovable
 	textCleanupKeepProjectOff
@@ -4375,6 +4386,7 @@ const (
 	textSkillsRepoProblemTooLarge
 	textSessionIsArchived
 	textSessionArchivedFinished
+	textSessionArchivedFailed
 	textSessionDeleteDetail
 	textSessionRestore
 	textSessionNothingToArchive
@@ -4777,6 +4789,8 @@ const (
 	textBotsEmptyTitle
 	textBotsEmptyBody
 	textBotsTabHome
+	textBotsTabMessages
+	textBotsTabActivity
 	textBotsTabItems
 	textBotsTabMemory
 	textBotsTabAccessShort
@@ -4885,6 +4899,7 @@ const (
 	textBotsAccessPrincipalPlaceholder
 	textBotsAccessNamePlaceholder
 	textBotsHomeSessionTitle
+	textBotsActivityEmpty
 	textBotsNewChat
 	textBotsSpawnWorker
 	textBotsWorkerStart
@@ -6194,7 +6209,7 @@ const (
 	textPhHostGone
 	textPhHostGoneDetail
 	textPhoneNewConversation
-	textPhControlNow
+	textPhControlActive
 	textPhControlAll
 	textPhControlWaiting
 	textPhControlRunning
@@ -6337,6 +6352,11 @@ const (
 	textPhSpaceNoCompare
 	textPhSpaceKeep
 	textPhSpaceYesterday
+	textPhSpaceRecentTasks
+	textPhSpaceUnread
+	textPhSpaceNoTasks
+	textPhSpaceClearProject
+	textPhSpaceOtherComputers
 	textPhSettingsCode
 	textPhSettingsSessions
 	textPhSettingsConnection
@@ -7789,6 +7809,7 @@ var keyOfText = [numTexts]string{
 	"cleanupReasonArenaLane",
 	"cleanupReasonSwarmWorker",
 	"cleanupReasonArchived",
+	"cleanupReasonFinished",
 	"cleanupReasonManual",
 	"cleanupKeepNotRemovable",
 	"cleanupKeepProjectOff",
@@ -9031,6 +9052,7 @@ var keyOfText = [numTexts]string{
 	"skillsRepoProblemTooLarge",
 	"sessionIsArchived",
 	"sessionArchivedFinished",
+	"sessionArchivedFailed",
 	"sessionDeleteDetail",
 	"sessionRestore",
 	"sessionNothingToArchive",
@@ -9433,6 +9455,8 @@ var keyOfText = [numTexts]string{
 	"botsEmptyTitle",
 	"botsEmptyBody",
 	"botsTabHome",
+	"botsTabMessages",
+	"botsTabActivity",
 	"botsTabItems",
 	"botsTabMemory",
 	"botsTabAccessShort",
@@ -9541,6 +9565,7 @@ var keyOfText = [numTexts]string{
 	"botsAccessPrincipalPlaceholder",
 	"botsAccessNamePlaceholder",
 	"botsHomeSessionTitle",
+	"botsActivityEmpty",
 	"botsNewChat",
 	"botsSpawnWorker",
 	"botsWorkerStart",
@@ -10850,7 +10875,7 @@ var keyOfText = [numTexts]string{
 	"phHostGone",
 	"phHostGoneDetail",
 	"phoneNewConversation",
-	"phControlNow",
+	"phControlActive",
 	"phControlAll",
 	"phControlWaiting",
 	"phControlRunning",
@@ -10993,6 +11018,11 @@ var keyOfText = [numTexts]string{
 	"phSpaceNoCompare",
 	"phSpaceKeep",
 	"phSpaceYesterday",
+	"phSpaceRecentTasks",
+	"phSpaceUnread",
+	"phSpaceNoTasks",
+	"phSpaceClearProject",
+	"phSpaceOtherComputers",
 	"phSettingsCode",
 	"phSettingsSessions",
 	"phSettingsConnection",
@@ -12443,6 +12473,7 @@ Finished schedule run
 Finished arena lane
 Finished swarm worker
 Archived a while ago
+Its last session finished
 Picked by hand
 Main checkout
 Cleanup is off for this project
@@ -13685,6 +13716,7 @@ Another skill of the repository has the same name
 It has too many or too large files
 This conversation is archived
 This conversation is archived: it was finished
+This conversation is archived: it failed
 Its messages, checkpoints and pictures go. The files it changed stay as they are.
 Restore
 No session to archive
@@ -14086,7 +14118,9 @@ New bot
 New bot group
 Persistent AI teammates
 Create a bot with its own soul, memory, work items, Look Around suggestions, and connectors.
-Home
+Messages
+Messages
+Activity
 Items
 Memory & Soul
 Access
@@ -14195,6 +14229,7 @@ Another program already receives the messages of this bot.
 U12345 or @username
 Display name
 Live bot session
+No activity yet.
 New chat
 Delegate worker
 Start
@@ -15504,7 +15539,7 @@ Open system settings
 This host is no longer here
 It was removed, or the current host no longer links to it.
 New conversation
-Now
+Active
 All
 Needs input
 Running
@@ -15647,6 +15682,11 @@ Select
 Nothing to compare
 Keep
 Yesterday
+Recent tasks
+Unread
+No active tasks
+All projects
+Other computers
 Code
 Sessions
 Connection
@@ -17097,6 +17137,7 @@ PR がマージ済み
 完了したアリーナのレーン
 完了したスウォームのワーカー
 アーカイブから日数が経過
+最後のセッションが終了
 手動で選択
 メインのチェックアウト
 このプロジェクトはクリーンアップがオフです
@@ -18339,6 +18380,7 @@ owner/repo またはアドレス
 ファイルが多すぎるか、大きすぎます
 この会話はアーカイブ済みです
 この会話はアーカイブ済みです：作業が完了しました
+この会話はアーカイブ済みです：失敗しました
 メッセージ、チェックポイント、画像が削除されます。変更されたファイルはそのまま残ります。
 復元
 アーカイブするセッションがありません
@@ -18740,7 +18782,9 @@ Issue とプルリクエスト
 新規ボットグループ
 常駐 AI チームメイト
 独自の Soul・Memory・作業アイテム・Look Around 提案・コネクターを持つボットを作成できます。
-ホーム
+メッセージ
+メッセージ
+アクティビティ
 アイテム
 メモリと Soul
 アクセス
@@ -18849,6 +18893,7 @@ Discord Developer Portal の Bot トークン
 U12345 または @ユーザー名
 表示名
 ボット実行セッション
+アクティビティはまだありません。
 新しいチャット
 ワーカーを起動
 開始
@@ -20158,7 +20203,7 @@ https:// または http:// で始まるアドレスを入力してください
 このホストはもうありません
 削除されたか、現在のホストからのリンクがなくなりました。
 新しい会話
-注目
+アクティブ
 すべて
 入力待ち
 実行中
@@ -20301,6 +20346,11 @@ https:// または http:// で始まるアドレスを入力してください
 比較中のものはありません
 採用
 昨日
+最近のタスク
+未読
+進行中のタスクなし
+すべてのプロジェクト
+ほかのコンピュータ
 コード
 セッション
 接続
@@ -21751,6 +21801,7 @@ PR 已合并
 已结束的竞技场分支
 已结束的蜂群工作者
 归档已久
+最后一个会话已结束
 手动选择
 主检出目录
 此项目已关闭清理
@@ -22993,6 +23044,7 @@ Kaji 自带同名技能
 文件过多或过大
 此对话已归档
 此对话已归档：工作已完成
+此对话已归档：执行失败
 它的消息、检查点和图片会被删除，它改过的文件保持不变。
 恢复
 没有可归档的会话
@@ -23394,7 +23446,9 @@ Issue 和 Pull Request
 新建机器人群组
 持久化 AI 队友
 创建拥有独立 Soul、Memory、工作项、只读巡检建议和外部连接器的机器人。
-主页
+消息
+消息
+活动
 工作项
 记忆与人设
 访问
@@ -23503,6 +23557,7 @@ Discord Developer Portal 中的机器人令牌
 U12345 或 @用户名
 显示名称
 机器人实时对话
+暂无活动。
 新对话
 派发隔离 Worker
 开始
@@ -24812,7 +24867,7 @@ Kaji 运行时，会话需要你就会在此设备上通知。
 这台主机已不在这里
 它已被移除，或当前主机不再连接它。
 新对话
-重点
+活跃
 全部
 等待输入
 进行中
@@ -24955,6 +25010,11 @@ Token
 没有正在对比的内容
 采用
 昨天
+最近任务
+未读
+暂无活跃任务
+全部项目
+其他电脑
 代码
 会话
 连接
@@ -26010,6 +26070,11 @@ func init() {
 		i18n.MessageSpec{Key: "phWorkFailedAt", Params: []i18n.Param{{Name: "work", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phSpaceMinutes", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phSpaceHours", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "phSpaceTaskCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "phSpaceWaitingCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phSpaceRunningCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phSpaceFailedCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phSpaceUnreadCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phSettingsResets", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phSettingsOn", Params: []i18n.Param{{Name: "via", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phSettingsOff", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
@@ -28427,6 +28492,21 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhSpaceHours != nil {
 		s.PhSpaceHours = t.PhSpaceHours
+	}
+	if t.PhSpaceTaskCount != nil {
+		s.PhSpaceTaskCount = t.PhSpaceTaskCount
+	}
+	if t.PhSpaceWaitingCount != nil {
+		s.PhSpaceWaitingCount = t.PhSpaceWaitingCount
+	}
+	if t.PhSpaceRunningCount != nil {
+		s.PhSpaceRunningCount = t.PhSpaceRunningCount
+	}
+	if t.PhSpaceFailedCount != nil {
+		s.PhSpaceFailedCount = t.PhSpaceFailedCount
+	}
+	if t.PhSpaceUnreadCount != nil {
+		s.PhSpaceUnreadCount = t.PhSpaceUnreadCount
 	}
 	if t.PhSettingsResets != nil {
 		s.PhSettingsResets = t.PhSettingsResets
@@ -48363,6 +48443,13 @@ func CleanupReasonArchived(cx *core.Scope) string { return textFor(cx, textClean
 
 // CleanupReasonArchived is the package's CleanupReasonArchived in the language of msgs.
 func (msgs Messages) CleanupReasonArchived() string { return msgs.text(textCleanupReasonArchived) }
+
+// CleanupReasonFinished says "Its last session finished"
+// in the language the app shows under cx.
+func CleanupReasonFinished(cx *core.Scope) string { return textFor(cx, textCleanupReasonFinished) }
+
+// CleanupReasonFinished is the package's CleanupReasonFinished in the language of msgs.
+func (msgs Messages) CleanupReasonFinished() string { return msgs.text(textCleanupReasonFinished) }
 
 // CleanupReasonManual says "Picked by hand"
 // in the language the app shows under cx.
@@ -71378,6 +71465,13 @@ func SessionArchivedFinished(cx *core.Scope) string { return textFor(cx, textSes
 // SessionArchivedFinished is the package's SessionArchivedFinished in the language of msgs.
 func (msgs Messages) SessionArchivedFinished() string { return msgs.text(textSessionArchivedFinished) }
 
+// SessionArchivedFailed says "This conversation is archived: it failed"
+// in the language the app shows under cx.
+func SessionArchivedFailed(cx *core.Scope) string { return textFor(cx, textSessionArchivedFailed) }
+
+// SessionArchivedFailed is the package's SessionArchivedFailed in the language of msgs.
+func (msgs Messages) SessionArchivedFailed() string { return msgs.text(textSessionArchivedFailed) }
+
 // SessionNeedsYou says "Waiting for you: {what}"
 // in the language the app shows under cx.
 func SessionNeedsYou(cx *core.Scope, what string) string { return For(cx).SessionNeedsYou(what) }
@@ -80305,12 +80399,32 @@ func BotsEmptyBody(cx *core.Scope) string { return textFor(cx, textBotsEmptyBody
 // BotsEmptyBody is the package's BotsEmptyBody in the language of msgs.
 func (msgs Messages) BotsEmptyBody() string { return msgs.text(textBotsEmptyBody) }
 
-// BotsTabHome says "Home"
+// BotsTabHome says "Messages"
 // in the language the app shows under cx.
+//
+// The bot conversation tab.
 func BotsTabHome(cx *core.Scope) string { return textFor(cx, textBotsTabHome) }
 
 // BotsTabHome is the package's BotsTabHome in the language of msgs.
 func (msgs Messages) BotsTabHome() string { return msgs.text(textBotsTabHome) }
+
+// BotsTabMessages says "Messages"
+// in the language the app shows under cx.
+//
+// The bot conversation tab.
+func BotsTabMessages(cx *core.Scope) string { return textFor(cx, textBotsTabMessages) }
+
+// BotsTabMessages is the package's BotsTabMessages in the language of msgs.
+func (msgs Messages) BotsTabMessages() string { return msgs.text(textBotsTabMessages) }
+
+// BotsTabActivity says "Activity"
+// in the language the app shows under cx.
+//
+// The bot activity tab.
+func BotsTabActivity(cx *core.Scope) string { return textFor(cx, textBotsTabActivity) }
+
+// BotsTabActivity is the package's BotsTabActivity in the language of msgs.
+func (msgs Messages) BotsTabActivity() string { return msgs.text(textBotsTabActivity) }
 
 // BotsTabItems says "Items"
 // in the language the app shows under cx.
@@ -81787,6 +81901,13 @@ func BotsHomeSessionTitle(cx *core.Scope) string { return textFor(cx, textBotsHo
 
 // BotsHomeSessionTitle is the package's BotsHomeSessionTitle in the language of msgs.
 func (msgs Messages) BotsHomeSessionTitle() string { return msgs.text(textBotsHomeSessionTitle) }
+
+// BotsActivityEmpty says "No activity yet."
+// in the language the app shows under cx.
+func BotsActivityEmpty(cx *core.Scope) string { return textFor(cx, textBotsActivityEmpty) }
+
+// BotsActivityEmpty is the package's BotsActivityEmpty in the language of msgs.
+func (msgs Messages) BotsActivityEmpty() string { return msgs.text(textBotsActivityEmpty) }
 
 // BotsNewChat says "New chat"
 // in the language the app shows under cx.
@@ -97436,12 +97557,14 @@ func PhoneNewConversation(cx *core.Scope) string { return textFor(cx, textPhoneN
 // PhoneNewConversation is the package's PhoneNewConversation in the language of msgs.
 func (msgs Messages) PhoneNewConversation() string { return msgs.text(textPhoneNewConversation) }
 
-// PhControlNow says "Now"
+// PhControlActive says "Active"
 // in the language the app shows under cx.
-func PhControlNow(cx *core.Scope) string { return textFor(cx, textPhControlNow) }
+//
+// Default filter in Activity showing running and needs-input conversations.
+func PhControlActive(cx *core.Scope) string { return textFor(cx, textPhControlActive) }
 
-// PhControlNow is the package's PhControlNow in the language of msgs.
-func (msgs Messages) PhControlNow() string { return msgs.text(textPhControlNow) }
+// PhControlActive is the package's PhControlActive in the language of msgs.
+func (msgs Messages) PhControlActive() string { return msgs.text(textPhControlActive) }
 
 // PhControlAll says "All"
 // in the language the app shows under cx.
@@ -101152,6 +101275,283 @@ func PhSpaceYesterday(cx *core.Scope) string { return textFor(cx, textPhSpaceYes
 
 // PhSpaceYesterday is the package's PhSpaceYesterday in the language of msgs.
 func (msgs Messages) PhSpaceYesterday() string { return msgs.text(textPhSpaceYesterday) }
+
+// PhSpaceRecentTasks says "Recent tasks"
+// in the language the app shows under cx.
+func PhSpaceRecentTasks(cx *core.Scope) string { return textFor(cx, textPhSpaceRecentTasks) }
+
+// PhSpaceRecentTasks is the package's PhSpaceRecentTasks in the language of msgs.
+func (msgs Messages) PhSpaceRecentTasks() string { return msgs.text(textPhSpaceRecentTasks) }
+
+// PhSpaceUnread says "Unread"
+// in the language the app shows under cx.
+func PhSpaceUnread(cx *core.Scope) string { return textFor(cx, textPhSpaceUnread) }
+
+// PhSpaceUnread is the package's PhSpaceUnread in the language of msgs.
+func (msgs Messages) PhSpaceUnread() string { return msgs.text(textPhSpaceUnread) }
+
+// PhSpaceTaskCount says "{count, plural, one {# task} other {# tasks}}"
+// in the language the app shows under cx.
+func PhSpaceTaskCount(cx *core.Scope, count int) string { return For(cx).PhSpaceTaskCount(count) }
+
+// PhSpaceTaskCount is the package's PhSpaceTaskCount in the language of msgs.
+func (msgs Messages) PhSpaceTaskCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhSpaceTaskCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phSpaceTaskCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhSpaceTaskCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phSpaceTaskCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhSpaceTaskCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" task")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" tasks")
+			}
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + "件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个任务"
+		}
+	}
+}
+
+// PhSpaceNoTasks says "No active tasks"
+// in the language the app shows under cx.
+func PhSpaceNoTasks(cx *core.Scope) string { return textFor(cx, textPhSpaceNoTasks) }
+
+// PhSpaceNoTasks is the package's PhSpaceNoTasks in the language of msgs.
+func (msgs Messages) PhSpaceNoTasks() string { return msgs.text(textPhSpaceNoTasks) }
+
+// PhSpaceClearProject says "All projects"
+// in the language the app shows under cx.
+func PhSpaceClearProject(cx *core.Scope) string { return textFor(cx, textPhSpaceClearProject) }
+
+// PhSpaceClearProject is the package's PhSpaceClearProject in the language of msgs.
+func (msgs Messages) PhSpaceClearProject() string { return msgs.text(textPhSpaceClearProject) }
+
+// PhSpaceWaitingCount says "{count} waiting"
+// in the language the app shows under cx.
+func PhSpaceWaitingCount(cx *core.Scope, count string) string {
+	return For(cx).PhSpaceWaitingCount(count)
+}
+
+// PhSpaceWaitingCount is the package's PhSpaceWaitingCount in the language of msgs.
+func (msgs Messages) PhSpaceWaitingCount(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhSpaceWaitingCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phSpaceWaitingCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhSpaceWaitingCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phSpaceWaitingCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhSpaceWaitingCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " waiting"
+		case "ja":
+			return count + "件待ち"
+		case "zh-Hans":
+			return count + " 待处理"
+		}
+	}
+}
+
+// PhSpaceRunningCount says "{count} running"
+// in the language the app shows under cx.
+func PhSpaceRunningCount(cx *core.Scope, count string) string {
+	return For(cx).PhSpaceRunningCount(count)
+}
+
+// PhSpaceRunningCount is the package's PhSpaceRunningCount in the language of msgs.
+func (msgs Messages) PhSpaceRunningCount(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhSpaceRunningCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phSpaceRunningCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhSpaceRunningCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phSpaceRunningCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhSpaceRunningCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " running"
+		case "ja":
+			return count + "件実行中"
+		case "zh-Hans":
+			return count + " 运行中"
+		}
+	}
+}
+
+// PhSpaceFailedCount says "{count} failed"
+// in the language the app shows under cx.
+func PhSpaceFailedCount(cx *core.Scope, count string) string {
+	return For(cx).PhSpaceFailedCount(count)
+}
+
+// PhSpaceFailedCount is the package's PhSpaceFailedCount in the language of msgs.
+func (msgs Messages) PhSpaceFailedCount(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhSpaceFailedCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phSpaceFailedCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhSpaceFailedCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phSpaceFailedCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhSpaceFailedCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " failed"
+		case "ja":
+			return count + "件失敗"
+		case "zh-Hans":
+			return count + " 失败"
+		}
+	}
+}
+
+// PhSpaceUnreadCount says "{count} unread"
+// in the language the app shows under cx.
+func PhSpaceUnreadCount(cx *core.Scope, count string) string {
+	return For(cx).PhSpaceUnreadCount(count)
+}
+
+// PhSpaceUnreadCount is the package's PhSpaceUnreadCount in the language of msgs.
+func (msgs Messages) PhSpaceUnreadCount(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhSpaceUnreadCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phSpaceUnreadCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhSpaceUnreadCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phSpaceUnreadCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhSpaceUnreadCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " unread"
+		case "ja":
+			return count + "件未読"
+		case "zh-Hans":
+			return count + " 未读"
+		}
+	}
+}
+
+// PhSpaceOtherComputers says "Other computers"
+// in the language the app shows under cx.
+func PhSpaceOtherComputers(cx *core.Scope) string { return textFor(cx, textPhSpaceOtherComputers) }
+
+// PhSpaceOtherComputers is the package's PhSpaceOtherComputers in the language of msgs.
+func (msgs Messages) PhSpaceOtherComputers() string { return msgs.text(textPhSpaceOtherComputers) }
 
 // PhSettingsCode says "Code"
 // in the language the app shows under cx.

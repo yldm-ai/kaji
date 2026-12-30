@@ -70,6 +70,27 @@ func (r controlRowState) completes() bool {
 	return ws != "" && !r.openMission() && phone.Online(r.app) && r.app.Shell.CanComplete(ws)
 }
 
+// showStatus reports whether the row's status word adds information not already shown by its badge, preview or active filter.
+func (r controlRowState) showStatus() bool {
+	row := r.row()
+	if !r.searching.Get() {
+		if f := r.filter(); f != state.ControlActive && f != state.ControlAll && f != controlQueued && f != state.ControlSnoozed {
+			return false
+		}
+	}
+	switch row.Status {
+	case protocol.TaskRunning, protocol.TaskDone:
+		return false
+	case protocol.TaskNeedsInput:
+		return !row.Waits()
+	case protocol.TaskFailed:
+		return row.Kind != state.AttentionFailed
+	case protocol.TaskArchived:
+		return true
+	}
+	return false
+}
+
 // thread is one conversation of the list.
 func (c *controlPage) thread(cx *core.Scope, item func() state.ControlRow) core.Node {
 	built := core.Untracked(cx, item)
@@ -77,11 +98,11 @@ func (c *controlPage) thread(cx *core.Scope, item func() state.ControlRow) core.
 	r := controlRowState{controlPage: c, cx: cx, row: item}
 	// Everything that builds a part of the row is a memo: news of the row must not take it from under the finger.
 	memo := func(f func() bool) func() bool { return core.NewMemo(cx, f).Get }
-	runs, completes := memo(r.runs), memo(r.completes)
+	runs, completes, showStatus := memo(r.runs), memo(r.completes), memo(r.showStatus)
 	here := memo(func() bool { return phone.Online(app) && item().Workspace.ID != "" })
 	action := core.NewMemo(cx, r.action).Get
 	name := func() string { return phone.RowName(item()) }
-	status := phone.StatusLine{TestID: "control-status-" + key, Status: func() string { return item().Status }, Host: func() string { return phone.RowHost(cx, app, item()) }, ID: func() string { return item().Session.ID }}
+	status := phone.StatusLine{TestID: "control-status-" + key, Status: func() string { return item().Status }, Host: func() string { return phone.RowHost(cx, app, item()) }, ID: func() string { return item().Session.ID }, ShowStatus: showStatus}
 	row := phone.ThreadRow{
 		TestID: "control-row-" + key,
 		LabelFunc: func() string {
@@ -474,7 +495,7 @@ func (r controlRowState) preview() string {
 		if r.openMission() {
 			return companydata.StudioPhase(cx, row.Mission)
 		}
-		return cmp.Or(theme.ActivityLabel(cx, protocol.SessionActivity(row.Session)), locales.PhControlWorking(cx))
+		return theme.ActivityLabel(cx, protocol.SessionActivity(row.Session))
 	}
 	if said == "" && row.Owner == state.ControlMission {
 		return companydata.StudioPhase(cx, row.Mission)

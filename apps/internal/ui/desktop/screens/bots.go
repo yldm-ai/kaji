@@ -463,7 +463,8 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, confirmDeleteID *co
 							core.View{
 								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 4},
 								Children: []core.Node{
-									tabBtn(state.BotTabHome, func() string { return locales.BotsTabHome(cx) }, nil),
+									tabBtn(state.BotTabMessages, func() string { return locales.BotsTabMessages(cx) }, nil),
+									tabBtn(state.BotTabActivity, func() string { return locales.BotsTabActivity(cx) }, nil),
 									tabBtn(state.BotTabItems, func() string { return locales.BotsTabItems(cx) }, func() int {
 										if b := app.Bots.SelectedBot(); b != nil {
 											return b.NeedsYouCount
@@ -487,8 +488,14 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, confirmDeleteID *co
 						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Gap: 20, Padding: core.Edges{Top: 20, Right: 24, Bottom: 72, Left: 24}},
 						Children: []core.Node{
 							core.Show{
-								When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabHome },
+								When: func() bool {
+									return app.Bots.ActiveTab.Get() == state.BotTabMessages || app.Bots.ActiveTab.Get() == state.BotTabHome
+								},
 								Then: func(cx *core.Scope) core.Node { return BotHomeTab(cx, app) },
+							},
+							core.Show{
+								When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabActivity },
+								Then: func(cx *core.Scope) core.Node { return BotActivityTab(cx, app) },
 							},
 							core.Show{
 								When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabItems },
@@ -554,7 +561,7 @@ func botHomeMessages(app *state.AppState) []protocol.TimelineRow {
 }
 
 func botMessages(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
-	return screens.LastOf(screens.BotRows(app, b), screens.BotMessagesShown)
+	return screens.LastOf(screens.BotMessageRows(app, b), screens.BotMessagesShown)
 }
 
 func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
@@ -602,7 +609,15 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 		conversation.toEnd()
 	}
 
-	homeMessages := core.NewMemoFunc(cx, func() []protocol.TimelineRow { return botHomeMessages(app) }, nil)
+	homeMessages := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
+		if app.Bots.ActiveTab.Get() == state.BotTabHome {
+			if b := app.Bots.SelectedBot(); b != nil {
+				return screens.LastOf(screens.BotRows(app, *b), screens.BotMessagesShown)
+			}
+			return nil
+		}
+		return botHomeMessages(app)
+	}, nil)
 
 	homePendingPerms := core.NewMemoFunc(cx, func() []protocol.SessionPermissionRequest {
 		b := app.Bots.SelectedBot()
@@ -1152,6 +1167,58 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
+		},
+	}
+}
+
+// BotActivityTab keeps tool calls and live work out of the bot's conversation.
+// Messages remain in BotHomeTab, while this tab is the compact activity feed.
+func BotActivityTab(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	rows := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
+		if b := app.Bots.SelectedBot(); b != nil {
+			return screens.LastOf(screens.BotActivityRows(app, *b), screens.BotMessagesShown)
+		}
+		return nil
+	}, nil)
+	return core.View{
+		TestID: "bot-activity-tab",
+		Style:  core.Style{Gap: 14},
+		Children: []core.Node{
+			core.Show{When: func() bool {
+				b := app.Bots.SelectedBot()
+				if b == nil {
+					return false
+				}
+				ag := app.Bots.BotHomeSession(*b)
+				return ag != nil && (ag.Status == protocol.SessionStatusRunning || ag.Status == protocol.SessionStatusInitializing)
+			}, Then: func(cx *core.Scope) core.Node {
+				return core.View{TestID: "bot-activity-live", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.All(10), CornerRadius: 8, BorderWidth: 1}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Accent()} }, Children: []core.Node{
+					ui.Spinner{Size: 12},
+					core.Text{ContentFunc: func() string { return locales.BotsGroupThinking(cx) }, Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(colors.Muted)},
+					motion.Action{TestID: "bot-activity-stop-btn", TextFunc: func() string { return locales.SessionStop(cx) }, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() {
+						if b := app.Bots.SelectedBot(); b != nil {
+							app.Bots.StopSession(b.HomeSessionID)
+						}
+					}},
+				}}
+			}},
+			core.Show{When: func() bool { return len(rows.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+				return core.View{TestID: "bot-activity-feed", Style: core.Style{Gap: 6}, Children: []core.Node{
+					core.EachFunc(rows.Get, func(r protocol.TimelineRow) string { return fmt.Sprintf("%d-%s", r.Sequence, r.Item.ID) }, screens.EqualTimelineRow, func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
+						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(7, 9), CornerRadius: 7, BorderWidth: 1}, StyleFunc: func() core.Style { return core.Style{Background: colors.Surface(), BorderColor: colors.Line()} }, Children: []core.Node{
+							theme.Icon(lucide.Wrench, 12, colors.Muted),
+							core.Text{ContentFunc: func() string { return protocol.ToolLabel(item().Item.ToolName) }, MaxLines: 1, Style: core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexGrow: 1, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Muted)},
+							theme.ToolStatusMark(cx, func() protocol.TimelineItem { return item().Item }),
+						}}
+					}),
+				}}
+			}},
+			core.Show{When: func() bool { return len(rows.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
+				return core.View{TestID: "bot-activity-empty", Style: core.Style{Padding: core.Symmetric(28, 12), AlignItems: core.AlignCenter}, Children: []core.Node{
+					core.Text{ContentFunc: func() string { return locales.BotsActivityEmpty(cx) }, Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(colors.Muted)},
+				}}
+			}},
 		},
 	}
 }

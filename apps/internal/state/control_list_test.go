@@ -103,8 +103,9 @@ func TestControlClassifies(t *testing.T) {
 		if len(rows) != 1 || rows[0].Kind != tt.kind {
 			t.Fatalf("%s: rows = %+v, want one of kind %v", tt.name, rows, tt.kind)
 		}
-		for _, f := range append([]ControlFilter{ControlAll, ControlSnoozed}, ControlStatuses...) {
-			if want := f == ControlAll || f == tt.filter; rows[0].In(f) != want {
+		for _, f := range append([]ControlFilter{ControlActive, ControlAll, ControlSnoozed}, ControlStatuses...) {
+			want := f == ControlAll || f == tt.filter || f == ControlActive && (tt.filter == ControlRunning || tt.filter == ControlWaiting)
+			if rows[0].In(f) != want {
 				t.Fatalf("%s: under filter %q = %v, want %v", tt.name, f, !want, want)
 			}
 		}
@@ -259,7 +260,7 @@ func TestControlSnoozeAndDone(t *testing.T) {
 	})
 	wantKeys(t, "rows", rows, "workspace:snoozed", "workspace:woken", "workspace:pinned")
 	counts := CountControl(rows)
-	if counts[ControlAll] != 2 || counts[ControlWaiting] != 1 || counts[ControlDone] != 1 || counts[ControlSnoozed] != 1 {
+	if counts[ControlAll] != 2 || counts[ControlActive] != 1 || counts[ControlWaiting] != 1 || counts[ControlDone] != 1 || counts[ControlSnoozed] != 1 {
 		t.Fatalf("counts = %v", counts)
 	}
 	// Its request stays, for the conversation, and has no card in the deck.
@@ -361,6 +362,7 @@ func TestControlAnswerIsHeldAndOffersTheNext(t *testing.T) {
 	s := &AppState{Scope: cx}
 	s.SinglePane = core.NewSignal(cx, true)
 	s.ActiveHostID, s.SelectedWorkspaceID, s.ConnStatus = core.NewSignal(cx, "local"), core.NewSignal(cx, "one"), core.NewSignal(cx, "connected")
+	s.regaining, s.silent = core.NewSignal(cx, false), core.NewSignal(cx, false)
 	s.Workspaces = core.NewSignalFunc(cx, controlSpaces("one", "two"), nil)
 	first, second := controlSession("a", "one", 5, asksAgo("p1", 5)), controlSession("b", "two", 3, asksAgo("p2", 3))
 	s.Sessions = core.NewSignalFunc(cx, []protocol.SessionSnapshot{first, second}, nil)
@@ -424,6 +426,8 @@ func TestControlAnswerIsHeldAndOffersTheNext(t *testing.T) {
 	if c.Answer(req, "Denied", answer) || len(c.Deck.Get()) != 0 {
 		t.Fatal("a lost host takes no answer")
 	}
+	wantKeys(t, "active rows while the host is away", c.Threads(), "workspace:two")
+	c.Filter.Set(ControlAll)
 	wantKeys(t, "rows while the host is away", c.Threads(), "workspace:two", "workspace:one")
 }
 

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm-ai/kaji/apps/internal/studioapp"
+	"github.com/yldm-ai/kaji/apps/internal/system/studioapp"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
 )

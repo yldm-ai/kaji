@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
-	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/daemon/system/control"
 )
 
 // launchdSessionEnv names the launchd session a process of these tests runs in, and launchdDirEnv the directory the stand-in for launchctl keeps its jobs in.

@@ -25,5 +25,5 @@ Without git every question about a repository simply failed, and Kaji took that 
 
 ## Verification
 
-- `TestGitIsFoundOnceItIsInstalled`, `TestAppleGitNeedsTheDeveloperTools` in `packages/daemon/gitbin`, `TestStatusSaysThatGitWasRemoved` in `packages/daemon/git`, `TestNotARepoSaysWhenGitIsMissing` in the CLI, `TestProjectBecomesARepository` in the server.
+- `TestGitIsFoundOnceItIsInstalled`, `TestAppleGitNeedsTheDeveloperTools` in `packages/daemon/internal/gitbin`, `TestStatusSaysThatGitWasRemoved` in `packages/daemon/repo/git`, `TestNotARepoSaysWhenGitIsMissing` in the CLI, `TestProjectBecomesARepository` in the server.
 - The scenario `TestKajiMissingGit`.

@@ -8,7 +8,7 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
   - `apps/ade`: The desktop app for macOS, Linux and the browser (the ADE). It opens the console, `apps/internal/ui/desktop`.
   - `apps/studio`: Kaji Studio, the 3D world with the same console inside, with its own bundle ID, `studio-v` tags and update feed. Only it has the shell of the world and the 3D scenes.
   - `apps/companion`: The app for iPhone and iPad for following and answering sessions away from the computer. It says which tabs and pages it shows and takes them from `apps/internal/ui/phone`. Terminals, scripts and file editing stay out of it.
-- `apps/internal`: What the clients share: `state`, the screens and controls in `ui`, `uitest` with the scenarios of the tests. Two layouts stand on them: `ui/desktop` for computers, and `ui/phone` for phones and tablets with its controls, pages and `shell`. It knows no client. The texts, icons and sounds of the clients are here too, in `locales`, `assets` and `resources`: what lies directly below `apps` is a program or `tools`.
+- `apps/internal`: What the clients share: `state`, the screens and controls in `ui`, `uitest` with the scenarios of the tests, `content` for what works on chats, documents, pictures and web pages without a user interface, and `system` for the computer the app runs on and its daemon. A new package goes into one of these (`apps/clients_test.go`). Two layouts stand on them: `ui/desktop` for computers, and `ui/phone` for phones and tablets with its controls, pages and `shell`. It knows no client. The texts, icons and sounds of the clients are here too, in `locales`, `assets` and `resources`: what lies directly below `apps` is a program or `tools`.
 - `apps/tools/kaji-stage`: A module of its own without private dependencies: the program that renders the preview of a 3D model.
 - `apps/cli`: Standalone `kaji` CLI and daemon runner (also bundled into desktop builds as `kaji-cli` via `apps/ade/nsgo.yaml`).
 - `apps/site`: Official Kaji website built with TanStack Start/Router/Query, Tailwind CSS v4, and Vite+ (`vp`).
@@ -16,7 +16,16 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
 - `packages/sshtunnel`: SSH tunnel transport and remote host bootstrap.
 - `packages/relay`: Embedded Tailscale node, AnyTLS client, end-to-end encryption and pairing offers.
 - `packages/client`: Go client SDK and WebSocket driver.
-- `packages/daemon`: Pure-Go self-hosted daemon and its subsystems.
+- `packages/daemon`: Pure-Go self-hosted daemon. `server` puts the subsystems together, `store` and `config` are what they build on, and the rest is grouped by what it is about. A group is only a directory: a new subsystem goes into one, never beside them (`packages/daemon/layout_test.go`).
+  - `agents`: sessions, providers and what agents are given: prompts, skills, profiles, MCP, tool hooks, usage.
+  - `automation`: schedules, workflows, boards, bots, and the chat services and webhooks they use.
+  - `repo`: Git, GitHub and other hosts, worktrees, review.
+  - `workspace`: files, terminals, scripts, ports and deploys of a project.
+  - `fleet`: other hosts, cloud machines, placement and tunnels.
+  - `screen`: the remote desktop, its video, phones and emulators.
+  - `media`: canvas, pictures, 3D models, speech, shared pages.
+  - `system`: the daemon's process, service, secrets, power, resources and clean-up of its computer.
+  - `release`: building, publishing, rolling out and serving Kaji itself.
 - `deploy`: How the daemon is installed as a service: `docker` for the image, `pve9` for the join kit.
 - `plugins`: The plugins that `packages/daemon/plugins/directory.yaml` offers. Installed daemons fetch both by their path on `main`, so neither moves.
 

@@ -28,5 +28,5 @@ A picture of a message opened in a dialog 320 points high, one in a reply or a d
 
 ## Verification
 
-- `TestViewerOnTheDesktop`, `TestViewerOnAPhone`, `TestViewerNamesItsPicture` and `TestFileName` in `internal/ui/pictures`, `TestConversationPictures`, `TestLinkedPicture` and `TestReadPictureURL` in `internal/state`, `TestImagesFindsEveryPicture` in `internal/chatview`.
+- `TestViewerOnTheDesktop`, `TestViewerOnAPhone`, `TestViewerNamesItsPicture` and `TestFileName` in `internal/ui/pictures`, `TestConversationPictures`, `TestLinkedPicture` and `TestReadPictureURL` in `internal/state`, `TestImagesFindsEveryPicture` in `internal/content/chatview`.
 - The scenarios `TestKajiCalmTranscript`, `TestKajiPictureMarkup` and `TestKajiPictureViewer`.

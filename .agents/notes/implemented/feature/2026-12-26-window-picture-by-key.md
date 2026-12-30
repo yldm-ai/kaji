@@ -12,7 +12,7 @@ To ask about something in another app, a user had to take a picture of it with t
 - Its key takes the front window of the app in front, brings Kaji forward and puts the picture into the composer the user would write in next: Home's while Home is shown or no workspace is open, else that of the open workspace. It is never sent by itself, and it can be marked up or removed like any picture.
 - When Kaji itself is in front, as when the action is run from the command palette, the window behind it is meant.
 - The Screen Recording permission is asked for when the key is pressed, not when it is recorded. After a refusal a notice says what is missing, and its button opens NSGo's guide through System Settings.
-- `internal/windowshot` lists the windows with CoreGraphics and leaves the capture to macOS's `screencapture`, as `kaji ui screenshot` does. A window that keeps itself out of pictures, as a password manager's, is refused and not replaced by the one behind it.
+- `internal/system/windowshot` lists the windows with CoreGraphics and leaves the capture to macOS's `screencapture`, as `kaji ui screenshot` does. A window that keeps itself out of pictures, as a password manager's, is refused and not replaced by the one behind it.
 - macOS only. Elsewhere the action is not listed.
 
 ## Alternatives considered
@@ -29,5 +29,5 @@ To ask about something in another app, a user had to take a picture of it with t
 
 ## Verification
 
-- `TestPick`, `TestFileName` and `TestWindows` in `apps/internal/windowshot`.
+- `TestPick`, `TestFileName` and `TestWindows` in `apps/internal/system/windowshot`.
 - The scenario `TestKajiWindowPicture` records the key, refuses and gives the permission, and finds the picture in the composer with nothing sent. The capture itself is answered by the test: a test machine has no other app's window to show.

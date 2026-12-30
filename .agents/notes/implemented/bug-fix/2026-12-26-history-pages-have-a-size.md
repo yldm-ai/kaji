@@ -10,7 +10,7 @@ A jump to an earlier message asked for one page of at most 980 rows and did noth
 
 ## Decision
 
-- **The daemon cuts the page** (`rowsInPage`, `packages/daemon/session/timeline_sync.go`) at `TimelinePageBudget`, 2 MiB of JSON. This also protects older apps. A page has at least one row.
+- **The daemon cuts the page** (`rowsInPage`, `packages/daemon/agents/session/timeline_sync.go`) at `TimelinePageBudget`, 2 MiB of JSON. This also protects older apps. A page has at least one row.
 - **It cuts at the far end, and says that there is more**: a tail or older page drops its oldest rows and sets `hasOlder`, a forward page drops its newest and sets `hasNewer` and `hasMore`. The next page starts at the row next to the last one received, so no row is skipped. The cut may be in the middle of a turn, also when whole turns were asked for.
 - **Pages wait for the connection** (`sendHistoryPage`): several chats that read at once would together pass 8 MiB.
 - **A jump reads page after page** until it has the message, and says that the message is no longer in the conversation when it is not there.

@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 )
 
-// dataFileMinPassword is the shortest password a data file is encrypted with, as in packages/daemon/datafile.
+// dataFileMinPassword is the shortest password a data file is encrypted with, as in packages/daemon/system/datafile.
 const dataFileMinPassword = 8
 
 // dataFileDialog writes all data of the local daemon to one encrypted file, and brings such a file in after it said what the file is.

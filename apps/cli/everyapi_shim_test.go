@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
 )
 
 // The shim gets a tool's own flags, which the command line must hand over unread.

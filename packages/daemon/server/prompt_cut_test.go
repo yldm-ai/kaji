@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/repowatch"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/repowatch"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )

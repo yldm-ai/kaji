@@ -8,7 +8,7 @@ Where Kaji has no Codex sign-in that works, it starts a short-lived `codex app-s
 
 ## Decision
 
-`Registry.CodexUsage` (`packages/daemon/providers/registry_ext.go`) counts its running questions and binds them to the registry. `Close` cancels them and waits for them together with the catalog probes, for at most five seconds. `Retire`, which runs after a change of the settings, leaves them alone: the answer is still wanted, and a canceled question would show the account as not readable.
+`Registry.CodexUsage` (`packages/daemon/agents/providers/registry_ext.go`) counts its running questions and binds them to the registry. `Close` cancels them and waits for them together with the catalog probes, for at most five seconds. `Retire`, which runs after a change of the settings, leaves them alone: the answer is still wanted, and a canceled question would show the account as not readable.
 
 ## Alternatives considered
 
@@ -21,4 +21,4 @@ Where Kaji has no Codex sign-in that works, it starts a short-lived `codex app-s
 
 ## Verification
 
-- `TestCloseEndsTheQuestionForAQuota` in `packages/daemon/providers/catalog_test.go`.
+- `TestCloseEndsTheQuestionForAQuota` in `packages/daemon/agents/providers/catalog_test.go`.

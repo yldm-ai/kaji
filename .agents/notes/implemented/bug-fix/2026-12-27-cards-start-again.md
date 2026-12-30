@@ -38,4 +38,4 @@ A board that starts its cards by itself is left alone for a night. What went wro
 
 ## Verification
 
-`restart_test.go` in `packages/daemon/boards` covers each of the points with the dispatcher.
+`restart_test.go` in `packages/daemon/automation/boards` covers each of the points with the dispatcher.

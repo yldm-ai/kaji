@@ -221,7 +221,7 @@ func (v View) list(cx *core.Scope) core.Node {
 			core.Show{When: searching, Then: func(cx *core.Scope) core.Node {
 				cx.Cleanup(func() { sessionsOnly.Set(false) })
 				return searchScopes(cx, app, sessionsOnly, hits.Get)
-			}, Else: func(cx *core.Scope) core.Node { return workbenchGroups(cx, app) }},
+			}},
 			// The label the list is filtered by, clearable wherever the filter came from (the list's options, a chip on a row or the workspace header).
 			shellkit.LabelFilterChip(cx, app),
 
@@ -266,7 +266,7 @@ func (v View) list(cx *core.Scope) core.Node {
 								},
 								core.Show{When: func() bool { return !v.WithStripe && !app.Workbench() }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
 								botsSidebarSection(cx, app, v.OnDismiss),
-								conversationHeading(cx, app),
+								conversationHeading(cx, app, lv.recent),
 								sessionShortcuts(cx, app, pins, lv.recent, searching, idx.Now.Get, v.OnDismiss),
 								core.Show{
 									When: isEmpty,
@@ -383,29 +383,29 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 }
 
 // Keep the disclosure beside its conversations as the project list scrolls.
-func conversationHeading(cx *core.Scope, app *state.AppState) core.Node {
+func conversationHeading(cx *core.Scope, app *state.AppState, rows func() []shortcutSession) core.Node {
 	if !app.Workbench() {
 		return core.Group{}
 	}
 	colors := ui.ColorsOf(cx)
 	return core.Show{When: func() bool {
-		return !app.ShowArchived.Get() && len(app.Sessions.Get()) > 0 && strings.TrimSpace(app.SidebarFilter.Get()) == ""
+		return !app.ShowArchived.Get() && len(rows()) > 0 && strings.TrimSpace(app.SidebarFilter.Get()) == ""
 	}, Then: func(cx *core.Scope) core.Node {
 		label := func() string { return locales.SettingsGroupSessions(cx) }
 		expanded := func() bool { return !app.Shell.SectionCollapsed("sessions:all") }
 		motion.Fold(cx, &app.Shell.Parts.SidebarList, expanded)
 		return motion.Button{TestID: "sidebar-toggle-conversations", LabelFunc: label, Expanded: expanded,
 			OnPress:   func(core.PressEvent) { app.Shell.ToggleSection("sessions:all") },
-			Style:     core.Style{Direction: core.Row, Height: core.Pt(28), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 5, CornerRadius: 6, Padding: core.Symmetric(0, 6), Margin: core.Edges{Top: 2}},
+			Style:     core.Style{Direction: core.Row, Height: core.Pt(28), AlignItems: core.AlignCenter, Gap: 4, CornerRadius: 6, Padding: core.Symmetric(0, 6), Margin: core.Edges{Top: 6}},
 			StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
 			Children: []core.Node{
-				core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
-				core.Icon{SVGFunc: func() *core.SVG {
+				theme.IconOf(func() *core.SVG {
 					if expanded() {
 						return lucide.ChevronDown()
 					}
 					return lucide.ChevronRight()
-				}, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), FlexShrink: core.NoShrink}, StyleFunc: theme.Colored(colors.Muted)},
+				}, 12, colors.Faint),
+				core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Muted)},
 			}}
 	}}
 }
@@ -465,7 +465,7 @@ func workbenchDestinations(cx *core.Scope, app *state.AppState, dismiss func()) 
 	}
 	return core.View{TestID: "workbench-navigation", Style: core.Style{Width: core.Pt(NavigationWidth), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Gap: 7, Padding: core.Symmetric(10, 0)},
 		StyleFunc: func() core.Style {
-			return core.Style{Background: ui.Mix(theme.SidebarSurface(cx), colors.Text(), 0.045)}
+			return core.Style{Background: ui.Mix(theme.SidebarSurface(cx), colors.Text(), 0.025)}
 		},
 		Children: []core.Node{
 			core.Show{When: func() bool {
@@ -608,6 +608,18 @@ func desktopRowTitle(w protocol.Workspace, sessionTitle string) string {
 	return w.Title
 }
 
+// Only abbreviate generated branch names. User titles and search results keep their exact spelling.
+func shortDesktopTitle(w protocol.Workspace, title, workspace string) string {
+	if w.UserTitled() || title != w.Title || title != w.Branch {
+		return title
+	}
+	suffix, generated := strings.CutPrefix(title, "kaji/workspace-")
+	if !generated || len(suffix) != 8 || strings.Trim(suffix, "0123456789abcdef") != "" {
+		return title
+	}
+	return workspace + " " + suffix
+}
+
 // workspaceRow renders one workspace in three places: its status glyph (its jump number while mod is held), its title, and what it waits on or how long ago it was active, with its line counts. Its branch and where it came from join under the title when the list's Display options show them. nest reports the row's place in the workspace tree of a section that shows it, nil in flat sections.
 func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, lv listView, nest func() sidebar.TreeSlot) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -617,13 +629,21 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	isPicked := lv.idx.PickedFor(cx, wsID)
 	isCursor := func() bool { return lv.idx.IsCursor(wsID) }
 
-	// The status glyph shows the workspace's place in the attention ranking, by shape and color: an unread finish shows a green check until read, a read workspace an empty circle.
+	// The status glyph shows the workspace's place in the attention ranking, by shape and color: an unread finish shows a green check until read, a read workspace a small dot.
 	summary := lv.idx.SummaryFor(cx, wsID)
-	title := core.NewMemo(cx, func() string {
-		if app.Workbench() && strings.TrimSpace(app.SidebarFilter.Get()) == "" {
+	// Match the branch and checkout against the full title, before localizing or shortening its label.
+	useTaskTitle := func() bool { return app.Workbench() && strings.TrimSpace(app.SidebarFilter.Get()) == "" }
+	fullTitle := core.NewMemo(cx, func() string {
+		if useTaskTitle() {
 			return desktopRowTitle(item(), summary().RowSessionTitle)
 		}
 		return item().Title
+	}).Get
+	title := core.NewMemo(cx, func() string {
+		if useTaskTitle() {
+			return shortDesktopTitle(item(), fullTitle(), locales.ShareWorkspace(cx))
+		}
+		return fullTitle()
 	}).Get
 	bucket := core.NewMemo(cx, func() string { return summary().Bucket }).Get
 	kind := core.NewMemo(cx, func() state.AttentionKind {
@@ -635,6 +655,13 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			return colors.Muted()
 		}
 		return colors.Faint()
+	}
+
+	identity := func() string {
+		if lv.qualifiers == nil || fullTitle() != item().Title {
+			return ""
+		}
+		return lv.qualifiers()[wsID]
 	}
 
 	pickedTestID := "ws-picked-" + wsID
@@ -677,12 +704,18 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 						if isPicked() {
 							return lucide.SquareCheck()
 						}
+						if app.Workbench() && kind() == state.AttentionIdle {
+							return lucide.Dot()
+						}
 						return theme.AttentionGlyph(kind())()
 					},
 					Style: core.Style{FlexShrink: core.NoShrink},
 					StyleFunc: func() core.Style {
 						if isPicked() {
 							return core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: colors.Accent()}
+						}
+						if app.Workbench() && kind() == state.AttentionIdle {
+							return core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: colors.Faint()}
 						}
 						return core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: theme.AttentionColor(kind(), cx.Dark(), quiet())}
 					},
@@ -691,15 +724,13 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		},
 	}
 
-	lines := 1
 	padding := core.Symmetric(6, 8)
 	status := rowStatus(cx, app, item, kind, summary, isSelected, quiet, lv.idx.Now.Get)
 	counts := rowLineCounts(cx, item)
 	if app.Workbench() {
-		lines = 2
-		padding = core.Symmetric(6, 7)
+		padding = core.Symmetric(5, 7)
 		if nest != nil {
-			padding.Left = 18
+			padding.Left = 15
 		}
 		// Share the trailing column so a diff never takes space from the task name.
 		status = core.View{Style: core.Style{AlignItems: core.AlignEnd, Gap: 2}, Children: []core.Node{status, counts}}
@@ -751,7 +782,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 						Children: []core.Node{
 							core.Text{
 								ContentFunc: title,
-								MaxLines:    lines,
+								MaxLines:    1,
 								Style:       core.Style{FontSize: 13, FlexShrink: core.Shrink(1)},
 								StyleFunc: func() core.Style {
 									if app.Workbench() {
@@ -766,6 +797,9 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 									return core.Style{Color: colors.Muted()}
 								},
 							},
+							core.Show{When: func() bool { return identity() != "" }, Then: func(cx *core.Scope) core.Node {
+								return core.Text{TestID: "ws-identity-" + item().ID, ContentFunc: identity, MaxLines: 1, Style: core.Style{FontSize: 11, MaxWidth: core.Pct(36), FlexShrink: core.NoShrink}, StyleFunc: theme.Colored(quiet)}
+							}},
 							rowMutedGlyph(cx, item),
 							rowRunningGlyph(cx, app, item),
 						},
@@ -782,7 +816,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 							}
 						},
 					},
-					rowDetails(cx, app, item, kind, summary, lv.qualifiers, quiet, title),
+					rowDetails(cx, app, item, kind, summary, quiet, fullTitle),
 				},
 			},
 			rowUnmergedGlyph(cx, item, quiet),
@@ -862,16 +896,10 @@ func rowActivityFromSummary(cx *core.Scope, st sidebar.WsSessionSummary, kind st
 }
 
 // rowDetails is the line under a row's title with what its sessions do, its branch and where it came from, the last two while the list's Display options show them. The activity stands here and not beside the time, where it would take the title's room.
-func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() sidebar.WsSessionSummary, qualifiers func() map[string]string, quiet func() core.Color, title func() string) core.Node {
+func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() sidebar.WsSessionSummary, quiet func() core.Color, title func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	showOwner := func() bool { return !app.Workbench() && app.MultiHost() }
-	identity := func() string {
-		if qualifiers == nil || title() != item().Title {
-			return ""
-		}
-		return qualifiers()[item().ID]
-	}
 	showBranch := func() bool {
 		return sh.SidebarShowBranch.Get() && (!app.Workbench() || item().Branch == "" || item().Branch != title())
 	}
@@ -880,7 +908,7 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 	waits := core.NewMemo(cx, func() bool { return doing.Get() != "" && doing.Get() == sidebar.WaitingLabelFromSummary(cx, summary()) })
 	return core.Show{
 		When: func() bool {
-			return showBranch() || sh.SidebarShowSource.Get() || showOwner() || identity() != "" || doing.Get() != ""
+			return showBranch() || sh.SidebarShowSource.Get() || showOwner() || doing.Get() != ""
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
@@ -893,9 +921,6 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 						When: sh.SidebarShowSource.Get,
 						Then: func(cx *core.Scope) core.Node { return provenanceBadge(cx, app, item, summary, quiet) },
 					},
-					core.Show{When: func() bool { return identity() != "" }, Then: func(cx *core.Scope) core.Node {
-						return core.Text{TestID: "ws-identity-" + item().ID, ContentFunc: identity, MaxLines: 1, Style: core.Style{FontSize: 11, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(quiet)}
-					}},
 					core.Show{When: showOwner, Then: func(cx *core.Scope) core.Node {
 						return core.Text{TestID: "ws-owner-" + item().ID, ContentFunc: app.ActiveHostName, MaxLines: 1, Style: core.Style{FontSize: 11, MaxWidth: core.Pt(88)}, StyleFunc: theme.Colored(colors.Muted)}
 					}},
@@ -1072,7 +1097,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	}
 	top, bottom, fontSize := core.Points(8), core.Points(3), core.Points(11)
 	if app.Workbench() {
-		top, bottom, fontSize = 6, 6, 12.5
+		top, bottom, fontSize = 5, 5, 12.5
 	}
 	header := motion.Button{
 		TestID:    "sidebar-section-" + item().Key,
@@ -1138,27 +1163,41 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 		}, Then: func(cx *core.Scope) core.Node {
 			return projectConversations(cx, app, item, lv)
 		}, Else: func(*core.Scope) core.Node { return workspaces }}
-		headerNode = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Margin: core.Edges{Top: 6}}, Children: []core.Node{
-			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{headerNode}},
-			core.Show{When: func() bool { return !app.ShowArchived.Get() && strings.TrimSpace(app.SidebarFilter.Get()) == "" }, Then: func(cx *core.Scope) core.Node {
-				return motion.IconButton{TestID: "project-sessions-" + item().ProjectID, Icon: lucide.MessageSquare, Size: 25, IconSize: 14, LabelFunc: func() string { return locales.NavSessions(cx) }, Selected: showThreads, OnPress: func() {
-					if core.Untracked(cx, collapsed) {
-						sh.ToggleSection(item().Key)
-						if core.Untracked(cx, showThreads) {
-							return
-						}
+		// Keep the action slots in layout so the title stays still on hover and keyboard focus.
+		hovered, focused := core.NewSignal(cx, false), core.NewSignal(cx, false)
+		headerNode = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Margin: core.Edges{Top: 6}},
+			OnMouseEnter: func(core.MouseEvent) { hovered.Set(true) },
+			OnMouseLeave: func(core.MouseEvent) { hovered.Set(false) },
+			OnFocusIn:    func() { focused.Set(true) },
+			OnFocusOut:   func() { focused.Set(false) },
+			Children: []core.Node{
+				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{headerNode}},
+				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
+					if hovered.Get() || focused.Get() || showThreads() || cx.Env().Idiom() != core.IdiomDesktop {
+						return core.Style{}
 					}
-					id := core.Untracked(cx, key)
-					_ = lv.projects.Update(func(list []string) []string {
-						if i := slices.Index(list, id); i >= 0 {
-							return slices.Delete(slices.Clone(list), i, i+1)
-						}
-						return append(slices.Clone(list), id)
-					})
-				}}
-			}},
-			projectCompose(cx, app, item, lv.onDismiss),
-		}}
+					return core.Style{Opacity: core.Alpha(0)}
+				}, Children: []core.Node{
+					core.Show{When: func() bool { return !app.ShowArchived.Get() && strings.TrimSpace(app.SidebarFilter.Get()) == "" }, Then: func(cx *core.Scope) core.Node {
+						return motion.IconButton{TestID: "project-sessions-" + item().ProjectID, Icon: lucide.MessageSquare, Size: 25, IconSize: 14, LabelFunc: func() string { return locales.NavSessions(cx) }, Selected: showThreads, OnPress: func() {
+							if core.Untracked(cx, collapsed) {
+								sh.ToggleSection(item().Key)
+								if core.Untracked(cx, showThreads) {
+									return
+								}
+							}
+							id := core.Untracked(cx, key)
+							_ = lv.projects.Update(func(list []string) []string {
+								if i := slices.Index(list, id); i >= 0 {
+									return slices.Delete(slices.Clone(list), i, i+1)
+								}
+								return append(slices.Clone(list), id)
+							})
+						}}
+					}},
+					projectCompose(cx, app, item, lv.onDismiss),
+				}},
+			}}
 	}
 	folds := &core.Ref{}
 	motion.Fold(cx, folds, func() bool { return !collapsed() })

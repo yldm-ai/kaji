@@ -16,8 +16,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/eventhooks"
-	"github.com/yldm-ai/kaji/packages/daemon/repowatch"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/eventhooks"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/repowatch"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
