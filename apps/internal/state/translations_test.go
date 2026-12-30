@@ -86,7 +86,7 @@ func TestRepliesTranslatedAsTheyArrive(t *testing.T) {
 	const failure = "text:/could not be translated: .*no model/"
 	tr.Arrived("session-a", "third", "Drei.")
 	app.WaitFor(failure, 5*time.Second)
-	app.Press("id:toast-1-close")
+	s.Toasts.DismissAll()
 	app.WaitForGone(failure, 5*time.Second)
 	tr.Arrived("session-a", "fourth", "Vier.")
 	app.WaitUntil(5*time.Second, func() bool { return asked() == 4 })
