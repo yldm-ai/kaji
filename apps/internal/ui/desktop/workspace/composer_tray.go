@@ -64,7 +64,7 @@ func composerTray(cx *core.Scope, app *state.AppState, dock *core.Ref, timeline 
 	}
 	changes := func() bool {
 		st := app.CheckoutStatus.Get()
-		return st != nil && (st.Additions > 0 || st.Deletions > 0 || st.Dirty)
+		return workspace.StandaloneChat.Use(cx) == nil && st != nil && (st.Additions > 0 || st.Deletions > 0 || st.Dirty)
 	}
 	shown := func() bool {
 		return has(trayOutbox) ||

@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
@@ -21,6 +22,10 @@ import (
 
 func ruleBasis(cx *core.Scope, app *state.AppState, id func() string) core.Node {
 	open := core.NewSignal(cx, false)
+	var icon func() *core.SVG
+	if StandaloneChat.Use(cx) != nil {
+		icon = lucide.BookOpen
+	}
 	rules := func() []protocol.AppliedRule {
 		if a := app.Session(id()); a != nil {
 			return a.Rules
@@ -29,7 +34,7 @@ func ruleBasis(cx *core.Scope, app *state.AppState, id func() string) core.Node 
 	}
 	return core.Show{When: func() bool { return len(rules()) > 0 || HasBrief(app, id()) }, Then: func(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Gap: 6, AlignItems: core.AlignStart}, Children: []core.Node{
-			motion.Action{TestID: "task-basis", Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string {
+			motion.Action{TestID: "task-basis", Icon: icon, Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string {
 				if n := len(rules()); n > 0 {
 					return fmt.Sprintf("%s · %d", locales.TaskRuleBasis(cx), n)
 				}

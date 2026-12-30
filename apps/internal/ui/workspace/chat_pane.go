@@ -30,6 +30,13 @@ type demoPrompt struct {
 	Prompt string
 }
 
+// StandaloneChat supplies the empty state of a transcript with its own navigation and no tool panes.
+var StandaloneChat = core.NewKey[func(*core.Scope) core.Node]("kaji.workspace.standaloneChat", nil)
+
+func plainMessages(cx *core.Scope, app *state.AppState) bool {
+	return app.Workbench() || StandaloneChat.Use(cx) != nil
+}
+
 func DemoPrompts(cx *core.Scope) []demoPrompt {
 	return []demoPrompt{
 		{func() string { return locales.ChatDemoPromptInspect(cx) }, "Inspect the files in this workspace and summarize the architecture."},
@@ -123,9 +130,9 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		actions, hovered := sentActions(cx, app, sessionID, itemFn), core.NewSignal(cx, false)
 		bubble := core.Style{MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), MaxWidth: core.Pt(540), Margin: core.Edges{Top: 5}, Padding: core.Symmetric(10, 14), Gap: 7, CornerRadius: 14, Borders: core.Edges{Right: 3}}
 		promptStyle := core.Style{FontSize: 14}
-		head := sentHead(cx, app, itemFn, actions, hovered.Get, app.Workbench())
+		head := sentHead(cx, app, itemFn, actions, hovered.Get, plainMessages(cx, app))
 		var above, below core.Node = head, core.Group{}
-		if app.Workbench() {
+		if plainMessages(cx, app) {
 			above, below = core.Group{}, head
 			promptStyle = core.Style{FontSize: 15, LineHeight: 23}
 			bubble.Borders = core.Edges{}
@@ -134,7 +141,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 			bubble.Padding = core.Symmetric(12, 16)
 		}
 		sent := func() theme.MessageLook {
-			if app.Workbench() {
+			if plainMessages(cx, app) {
 				return theme.MessageLookOf(cx, ui.Mix(colors.Background(), colors.Accent(), 0.10))
 			}
 			return theme.MessageLookOf(cx, ui.Alpha(colors.Accent(), .12))
@@ -149,7 +156,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 						Style: bubble,
 						StyleFunc: func() core.Style {
 							look := sent()
-							if app.Workbench() {
+							if plainMessages(cx, app) {
 								return core.Style{Background: look.Fill, Color: look.Text}
 							}
 							return core.Style{Background: look.Fill, BorderColors: core.EdgeColors{Right: colors.Accent()}, Color: look.Text}

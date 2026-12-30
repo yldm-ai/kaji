@@ -142,7 +142,7 @@ func newComposerTracks(cx *core.Scope, app *state.AppState, timeline func() []pr
 		return slices.EqualFunc(a, b, workspace.EqualSessionSnapshot)
 	}).Get
 	sideChats := core.NewMemoFunc(cx, func() []protocol.SessionSnapshot {
-		if ag := app.SelectedSession(); ag != nil {
+		if ag := app.SelectedSession(); ag != nil && workspace.StandaloneChat.Use(cx) == nil {
 			return app.SideChatsOf(ag.ID)
 		}
 		return nil
@@ -677,7 +677,7 @@ func subagentParentCallout(cx *core.Scope, app *state.AppState) core.Node {
 		core.Show{
 			When: func() bool {
 				ag := app.SelectedSession()
-				return ag != nil && ag.ParentSessionID != ""
+				return ag != nil && ag.ParentSessionID != "" && (ag.SideChatOf == "" || workspace.StandaloneChat.Use(cx) == nil)
 			},
 			Then: func(cx *core.Scope) core.Node {
 				return core.View{
