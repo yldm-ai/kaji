@@ -3,7 +3,6 @@ package state
 import (
 	"cmp"
 	"context"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -87,10 +86,36 @@ func (t *TopicsState) ModelName() string {
 func (t *TopicsState) Names() []string { return topicNames(t.app.Workspaces.Get()) }
 
 func topicNames(workspaces []protocol.Workspace) []string {
+	if len(workspaces) == 0 {
+		return nil
+	}
 	var names []string
+	var seen map[string]struct{}
 	for i := range workspaces {
-		if name := workspaces[i].Topic; name != "" && !workspaces[i].Archived && !slices.Contains(names, name) {
+		if workspaces[i].Archived {
+			continue
+		}
+		name := workspaces[i].Topic
+		if name == "" {
+			continue
+		}
+		if seen != nil {
+			if _, ok := seen[name]; ok {
+				continue
+			}
+			seen[name] = struct{}{}
 			names = append(names, name)
+			continue
+		}
+		if slices.Contains(names, name) {
+			continue
+		}
+		names = append(names, name)
+		if len(names) > 8 {
+			seen = make(map[string]struct{}, len(names)*2)
+			for _, n := range names {
+				seen[n] = struct{}{}
+			}
 		}
 	}
 	slices.SortFunc(names, compareTopics)
@@ -98,7 +123,7 @@ func topicNames(workspaces []protocol.Workspace) []string {
 }
 
 func compareTopics(a, b string) int {
-	return cmp.Or(strings.Compare(strings.ToLower(a), strings.ToLower(b)), strings.Compare(a, b))
+	return cmp.Or(compareFoldASCII(a, b), strings.Compare(a, b))
 }
 
 // SetOn switches the host's sorting on or off, and has it sort what is there once it is on.
@@ -188,19 +213,82 @@ func (t *TopicsState) SaveEdit(name string) {
 
 // BuildWorkspaceTopicSections groups workspaces by their topic, in the order of the names, which stays while workspaces come and go. The ones without a topic are last. Each group keeps the order the workspaces are in.
 func BuildWorkspaceTopicSections(workspaces []protocol.Workspace) []SidebarSection {
-	of := map[string][]protocol.Workspace{}
-	for _, w := range workspaces {
-		of[w.Topic] = append(of[w.Topic], w)
+	if len(workspaces) == 0 {
+		return nil
 	}
-	names := slices.SortedFunc(maps.Keys(of), func(a, b string) int {
+	type topicGroup struct {
+		name  string
+		count int
+	}
+	var (
+		slotStack [128]int
+		wsSlot    []int
+	)
+	if len(workspaces) <= len(slotStack) {
+		wsSlot = slotStack[:len(workspaces)]
+	} else {
+		wsSlot = make([]int, len(workspaces))
+	}
+	byTopic := make(map[string]int, min(len(workspaces), 32))
+	var groups []topicGroup
+	for i := range workspaces {
+		name := workspaces[i].Topic
+		slot, ok := byTopic[name]
+		if !ok {
+			slot = len(groups)
+			byTopic[name] = slot
+			groups = append(groups, topicGroup{name: name})
+		}
+		groups[slot].count++
+		wsSlot[i] = slot
+	}
+	order := make([]int, len(groups))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(ai, bi int) int {
+		a, b := groups[ai].name, groups[bi].name
 		if a == "" || b == "" {
 			return cmp.Compare(len(b), len(a))
 		}
 		return compareTopics(a, b)
 	})
-	sections := make([]SidebarSection, 0, len(names))
-	for _, name := range names {
-		sections = append(sections, SidebarSection{Kind: "topic", Key: "topic:" + name, Name: name, Workspaces: of[name]})
+	// Build contiguous "topic:" + name key slab and one flat Workspace slab.
+	keyBytes := 0
+	for _, g := range groups {
+		keyBytes += len("topic:") + len(g.name)
+	}
+	var keyBuf strings.Builder
+	keyBuf.Grow(keyBytes)
+	sections := make([]SidebarSection, len(order))
+	slab := make([]protocol.Workspace, len(workspaces))
+	slotToSec := make([]int, len(groups))
+	wsOff := 0
+	for secIdx, slot := range order {
+		slotToSec[slot] = secIdx
+		g := groups[slot]
+		kStart := keyBuf.Len()
+		keyBuf.WriteString("topic:")
+		keyBuf.WriteString(g.name)
+		sections[secIdx] = SidebarSection{
+			Kind:       "topic",
+			Name:       g.name,
+			Workspaces: slab[wsOff : wsOff : wsOff+g.count],
+		}
+		wsOff += g.count
+		// Temporarily store key start/end via slices after keyBuf finishes.
+		_ = kStart
+	}
+	allKeys := keyBuf.String()
+	kPos := 0
+	for secIdx, slot := range order {
+		kEnd := kPos + len("topic:") + len(groups[slot].name)
+		sections[secIdx].Key = allKeys[kPos:kEnd]
+		kPos = kEnd
+	}
+	for i := range workspaces {
+		secIdx := slotToSec[wsSlot[i]]
+		sections[secIdx].Workspaces = append(sections[secIdx].Workspaces, workspaces[i])
 	}
 	return sections
 }

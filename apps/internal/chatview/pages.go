@@ -1,6 +1,7 @@
 package chatview
 
 import (
+	"cmp"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -11,24 +12,39 @@ import (
 
 // TurnPages are the addresses of the web pages the session opened before its reply at sequence ended the turn, each once in the order it opened them. They come from finished tool calls and never from the reply's words. It is nil for a reply that ended no turn.
 func TurnPages(rows []protocol.TimelineRow, sequence int64) []string {
-	at := len(rows) - 1
-	for at >= 0 && rows[at].Sequence != sequence {
-		at--
+	at := -1
+	if len(rows) > 0 {
+		if rows[len(rows)-1].Sequence == sequence {
+			at = len(rows) - 1
+		} else if pos, found := slices.BinarySearchFunc(rows, sequence, func(r protocol.TimelineRow, seq int64) int {
+			return cmp.Compare(r.Sequence, seq)
+		}); found {
+			at = pos
+		} else {
+			for i := len(rows) - 1; i >= 0; i-- {
+				if rows[i].Sequence == sequence {
+					at = i
+					break
+				}
+			}
+		}
 	}
 	if at < 0 || rows[at].Item.TurnDurationMs == 0 {
 		return nil
 	}
+	start := at
+	for start > 0 && continuesTurnPtr(&rows[start-1], &rows[start]) {
+		start--
+	}
 	var out []string
-	for i := at - 1; i >= 0 && continuesTurnPtr(&rows[i], &rows[i+1]); i-- {
+	for i := start; i < at; i++ {
 		if rows[i].Retired {
 			continue
 		}
-		if page := openedPage(&rows[i].Item); page != "" {
-			// Going back, the first time a page was opened is the last one found.
-			out = append(slices.DeleteFunc(out, func(p string) bool { return p == page }), page)
+		if page := openedPage(&rows[i].Item); page != "" && !slices.Contains(out, page) {
+			out = append(out, page)
 		}
 	}
-	slices.Reverse(out)
 	return out
 }
 
@@ -43,8 +59,14 @@ func openedPage(it *protocol.TimelineItem) string {
 		raw = it.Detail.URL
 	case strings.HasSuffix(it.ToolName, "browser_navigate"), strings.HasSuffix(it.ToolName, "browser_new_tab"):
 		raw, _ = it.Detail.RawInput["url"].(string)
+	default:
+		return ""
 	}
-	u, err := url.Parse(strings.TrimSpace(raw))
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "http" && u.Scheme != "https" {
 		return ""
 	}
