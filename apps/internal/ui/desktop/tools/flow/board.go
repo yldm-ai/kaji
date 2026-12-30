@@ -49,13 +49,23 @@ func matches(c protocol.BoardCard, q string) bool {
 	if q == "" {
 		return true
 	}
+	if p := c.Publication; p != nil && strings.Contains(strings.ToLower(p.Channel+" "+p.LiveURL+" "+p.Assets+" "+p.Notes), q) {
+		return true
+	}
 	return strings.Contains(strings.ToLower(c.Title), q) || strings.Contains(strings.ToLower(c.Prompt), q) || strings.Contains(strings.ToLower(c.Provider), q) || c.Issue != nil && strings.Contains(strings.ToLower(c.Issue.Ref()), q)
 }
 
 func (f *flow) overview(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	ready := func() bool { return f.board().ID != "" && f.ConnStatus.Get() == "connected" }
-	search := func() string { return locales.FlowSearch(cx) }
+	available := func() bool { return f.ServerInfo.Get().Features.BoardPublication }
+	publishing := func() bool { return available() && f.publishing.Get() }
+	search := func() string {
+		if publishing() {
+			return locales.PubFind(cx)
+		}
+		return locales.FlowSearch(cx)
+	}
 	q := core.NewMemo(cx, func() string { return strings.ToLower(strings.TrimSpace(f.query.Get())) })
 	filtered := core.NewMemoFunc(cx, func() []protocol.BoardCard {
 		all := f.cards()
@@ -76,8 +86,7 @@ func (f *flow) overview(cx *core.Scope) core.Node {
 	}
 	return core.View{Style: ui.FillRest, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(14, 22), Gap: 12}, Children: []core.Node{
-			theme.Icon(lucide.Columns3, 20, colors.Accent),
-			core.Text{Content: "Flow", Style: core.Style{FontSize: 18, FontWeight: ui.Semibold}, StyleFunc: theme.Colored(colors.Text)},
+
 			core.View{Style: ui.FillRest, Children: []core.Node{screens.FleetBoardHeader(cx, f.AppState)}},
 			motion.IconButton{TestID: "flow-project", LabelFunc: func() string { return locales.FlowProjects(cx) }, Icon: lucide.FolderPlus, Size: 30, OnPress: func() { f.Shell.AddProjectOpen.Set(true) }},
 		}},
@@ -85,7 +94,16 @@ func (f *flow) overview(cx *core.Scope) core.Node {
 		core.Show{When: func() bool { return len(f.Projects.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: ui.FillRest, Children: []core.Node{
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(16, 22), Gap: 10}, Children: []core.Node{
-					theme.Textf(func() string { return locales.FlowTasks(cx) }, 18, ui.Semibold, colors.Text),
+					core.Show{When: available, Then: func(cx *core.Scope) core.Node {
+						return motion.Tabs[bool]{TestID: "flow-view", OptionsFunc: func() []ui.Option[bool] {
+							return []ui.Option[bool]{
+								{Value: false, Label: locales.FlowTasks(cx), TestID: "flow-tasks"},
+								{Value: true, Label: locales.PubAgenda(cx), TestID: "publishing"},
+							}
+						}, Value: f.publishing.Get, OnChange: f.publishing.Set}
+					}, Else: func(cx *core.Scope) core.Node {
+						return theme.Textf(func() string { return locales.FlowTasks(cx) }, 18, ui.Semibold, colors.Text)
+					}},
 					theme.Textf(func() string { return strconv.Itoa(len(filtered.Get())) }, 14, ui.Medium, colors.Muted),
 					core.View{Style: ui.FillRest},
 					motion.Input{TestID: "flow-search", Value: f.query.Get, OnChange: f.query.Set, PlaceholderFunc: search, LabelFunc: search, Style: core.Style{Width: core.Pt(210), Height: core.Pt(32)}},
@@ -97,7 +115,9 @@ func (f *flow) overview(cx *core.Scope) core.Node {
 				core.Show{When: func() bool { return q.Get() != "" && len(filtered.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
 					return center(theme.Textf(func() string { return locales.FlowNoMatch(cx) }, 15, ui.Medium, colors.Muted))
 				}, Else: func(cx *core.Scope) core.Node {
-					return core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), Padding: core.Edges{Left: 16, Right: 16, Bottom: 16}, Gap: 12}, Children: columns}
+					return core.Show{When: publishing, Then: func(cx *core.Scope) core.Node { return f.agenda(cx, filtered.Get) }, Else: func(*core.Scope) core.Node {
+						return core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), Padding: core.Edges{Left: 16, Right: 16, Bottom: 16}, Gap: 12}, Children: columns}
+					}}
 				}},
 			}}
 		}, Else: func(cx *core.Scope) core.Node {

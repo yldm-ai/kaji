@@ -284,3 +284,73 @@ func TestLiveFlowDelivery(t *testing.T) {
 	a.Press("id:flow-accept")
 	a.WaitUntil(wait, func() bool { return read() && card.Status == protocol.BoardDone })
 }
+
+func TestMusePublishing(t *testing.T) {
+	a := focused.Start(t, shell.Client, "flow", false)
+	const wait = 15 * time.Second
+	boards, err := a.Client.ListBoards(t.Context(), a.Workspace.ProjectID)
+	if err != nil || len(boards) == 0 {
+		t.Fatalf("boards: %v", err)
+	}
+	card, err := a.Client.UpsertBoardCard(t.Context(), protocol.BoardCard{BoardID: boards[0].ID, Title: "April product update"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.WaitFor("id:flow-card-"+card.ID, wait)
+	a.Press("id:publishing")
+	open := func() {
+		a.WaitFor("id:publication-"+card.ID, wait)
+		a.Press("id:publication-" + card.ID)
+		a.WaitFor("id:pub-channel", wait)
+	}
+	open()
+	a.Type("id:pub-channel", "Newsletter")
+	a.Type("id:pub-time", "2030-02-30 12:00")
+	a.Press("id:pub-save")
+	a.WaitFor("text:Enter local time as YYYY-MM-DD HH:mm", wait)
+	a.Clear("id:pub-time")
+	a.Type("id:pub-time", "2030-04-10 09:30")
+	a.Type("id:pub-assets", "https://example.org/cover")
+	a.Press("id:pub-save")
+	a.WaitFor("id:publication-"+card.ID+" >> text:Newsletter", wait)
+	a.Settle()
+	a.Screenshot("publishing/plan")
+	focused.Open(a.App, "inbox")
+	focused.Open(a.App, "flow")
+	a.WaitFor("id:publication-"+card.ID, wait)
+	a.Type("id:flow-search", "unlisted")
+	a.WaitForGone("id:publication-"+card.ID, wait)
+	a.Clear("id:flow-search")
+	a.Type("id:flow-search", "newsletter")
+	open()
+	if a.Find("id:pub-time").Text != "2030-04-10 09:30" {
+		t.Fatal("lost planned time")
+	}
+	a.Type("id:pub-link", "https://example.org/april")
+	a.Type("id:pub-views", "1200")
+	a.Type("id:pub-conversions", "42")
+	a.Type("id:pub-notes", "Compare subject lines")
+	a.Settle()
+	a.Screenshot("publishing/results")
+	a.Press("id:pub-save")
+	a.WaitFor("id:publication-"+card.ID+" >> text:Published", wait)
+	res, err := a.Client.ListBoardCards(t.Context(), boards[0].ID)
+	if err != nil || len(res.Cards) != 1 {
+		t.Fatalf("cards: %+v, %v", res, err)
+	}
+	c := res.Cards[0]
+	if c.Status != protocol.BoardTodo || c.Publication == nil || c.Publication.Views != "1200" || c.Publication.Conversions != "42" || c.Publication.Assets != "https://example.org/cover" || c.Publication.Notes != "Compare subject lines" {
+		t.Fatalf("publication: %+v", c)
+	}
+	a.Clear("id:flow-search")
+	a.WaitForGone("id:pub-dialog", wait)
+	open()
+	a.Press("id:pub-remove")
+	a.WaitFor("text:Confirm removal", wait)
+	a.Press("id:pub-remove")
+	a.WaitFor("id:publication-"+card.ID+" >> text:Unscheduled", wait)
+	res, err = a.Client.ListBoardCards(t.Context(), boards[0].ID)
+	if err != nil || len(res.Cards) != 1 || res.Cards[0].Publication != nil {
+		t.Fatalf("clear plan: %+v %v", res, err)
+	}
+}

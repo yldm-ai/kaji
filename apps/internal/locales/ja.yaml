@@ -11572,3 +11572,53 @@ focusStart:
   message: "タスクを開始"
 focusNoSessions:
   message: "セッションはまだありません"
+pubAgenda:
+  message: "公開予定"
+pubChannel:
+  message: "チャンネル"
+pubTime:
+  message: "予定日時 · 現地時間"
+pubAssets:
+  message: "素材リンク · 1 行に 1 件"
+pubLive:
+  message: "公開先 URL"
+pubViews:
+  message: "閲覧数"
+pubConversions:
+  message: "コンバージョン数"
+pubNotes:
+  message: "振り返り"
+pubDraft:
+  message: "未設定"
+pubScheduled:
+  message: "予定あり"
+pubDue:
+  message: "要確認"
+pubPublished:
+  message: "公開済み"
+pubRemove:
+  message: "予定を削除"
+pubConfirm:
+  message: "削除を確定"
+pubBadTime:
+  message: "現地時間を YYYY-MM-DD HH:mm で入力してください"
+pubBadLink:
+  message: "認証情報を含まない HTTP または HTTPS リンクを指定してください"
+pubBadCount:
+  message: "公開先 URL と 0 以上の整数を入力してください"
+pubInvalid:
+  message: "チャンネルと各項目の長さを確認してください"
+pubEmpty:
+  message: "タスクを作成して公開を計画できます"
+pubFind:
+  message: "タスクやチャンネルを検索"
+pubCopy:
+  message: "公開先リンクをコピー"
+pubNew:
+  message: "公開を計画"
+pubEdit:
+  message: "公開記録を編集"
+pubLocal:
+  message: "記録のみ · 自動投稿なし"
+opsActivity:
+  message: "実行中のタスク"

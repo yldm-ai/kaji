@@ -11487,3 +11487,53 @@ focusStart:
   message: "发起任务"
 focusNoSessions:
   message: "暂无会话"
+pubAgenda:
+  message: "发布排期"
+pubChannel:
+  message: "渠道"
+pubTime:
+  message: "计划时间 · 本地时区"
+pubAssets:
+  message: "素材链接 · 每行一个"
+pubLive:
+  message: "已发布链接"
+pubViews:
+  message: "浏览量"
+pubConversions:
+  message: "转化量"
+pubNotes:
+  message: "复盘记录"
+pubDraft:
+  message: "待排期"
+pubScheduled:
+  message: "已排期"
+pubDue:
+  message: "待跟进"
+pubPublished:
+  message: "已发布"
+pubRemove:
+  message: "移除计划"
+pubConfirm:
+  message: "确认移除"
+pubBadTime:
+  message: "请按 YYYY-MM-DD HH:mm 输入本地时间"
+pubBadLink:
+  message: "请使用不含登录信息的 HTTP 或 HTTPS 链接"
+pubBadCount:
+  message: "请先填写已发布链接，数据需为非负整数"
+pubInvalid:
+  message: "请检查渠道和字段长度"
+pubEmpty:
+  message: "创建任务后即可安排发布"
+pubFind:
+  message: "搜索任务或渠道"
+pubCopy:
+  message: "复制已发布链接"
+pubNew:
+  message: "安排发布"
+pubEdit:
+  message: "编辑发布记录"
+pubLocal:
+  message: "仅记录排期，不会自动发布"
+opsActivity:
+  message: "进行中的任务"

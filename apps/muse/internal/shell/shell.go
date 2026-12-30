@@ -23,7 +23,7 @@ var Client = desktop.Client{
 			{ID: "chat", Icon: lucide.UsersRound, Title: locales.StudioTeam, Home: state.NavBotHub, Page: chat.Page},
 			{ID: "coordinator", Icon: lucide.MessagesSquare, Title: locales.PluginsChatTitle, Home: state.NavWorkspace, Page: coordinator.Page, OwnNavigation: true, OwnSettings: true},
 			{ID: "inbox", Icon: lucide.Inbox, Title: locales.StudioDeskInbox, Home: state.NavHome, Page: inbox.Page},
-			{ID: "flow", Icon: lucide.Kanban, Title: locales.FlowBoard, Home: state.NavFleet, Page: flow.Reviews{}.Page, OwnNavigation: true},
+			{ID: "flow", Icon: lucide.Kanban, Title: locales.FlowBoard, Home: state.NavFleet, Page: flow.NewBoard(cx).Page, OwnNavigation: true},
 			{ID: "canvas", Icon: lucide.Network, Title: locales.PaneCanvas, Home: state.NavHome, Page: canvas.Page},
 		})
 	},

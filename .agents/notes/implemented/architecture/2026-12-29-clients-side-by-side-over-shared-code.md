@@ -18,6 +18,7 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 - **A client states what it is, and shared code does not ask.** A client for computers is a value of `desktop.Client`: its name, title, window limits, theme, layout, and what its first run and its releases do. Kaji Desktop is `desktop.ADE`, and Studio's lies in `apps/studio/internal/shell`. The window, the menus, the tray and the notifications are one `desktop.Root` for all.
 - **Coordinator gives the main chat and its side chats one column.** Muse owns the list and the choice of main chat. The daemon already keeps the parent, routes messages, and enforces each side chat’s permissions. Selecting a task opens that same conversation. Bringing an answer back puts it in the parent’s draft for review. A side chat, its files and a retry of its first message belong to the computer that received the request. Switching computers while a reply is on its way cannot move the draft or the conversation.
 - **Flow follows a project from the board into a task.** The daemon owns the four card statuses, the worktrees and the sessions. Flow shows a request for input or a failure in a fifth column, so another client still sees the original status. Accepting work completes a card. Only the separate Git controls can merge a branch. Unsent feedback stays with the computer, board and card until the reviewer sends it or closes the window.
+- **Muse keeps publication records on existing cards.** A single card can have a channel, asset links, a planned instant, an actual link, counts and review notes. A deadline cannot authorize a post. A live link is the operator's record that it went out. `BoardPublicationEdit` compares the previous record under the dispatcher lock. This protects a concurrent edit and allows independent changes to task status and instructions. The existing board change event distributes the update. Clients only offer the editor on hosts advertising `BoardPublication`.
 - **A proposed task carries only a title and a prompt.** The metadata model splits a goal without tools. The user picks the tasks to create. Existing board settings decide whether those cards start automatically. A daemon without `BoardPlanning` still accepts hand-written tasks.
 - **Phones have the same split as computers.** `apps/internal/ui/phone` holds the controls, the navigation, the pages and the shell, and a client is a value of `shell.Client` in it: its tabs in their order, its theme, and pages of its own by their route. The first tab is where the app starts and where back leads, and whatever leads to a tab that the client leaves out opens the first one. A page that the navigation does not know lies over any other, so a client adds one without a change to the shared code. `apps/companion` is that value and its `main`.
 - **Any number of clients share the computer's daemon.** Each holds a lock with its name in the daemon's home, and the last one that quits decides whether the daemon stops. Kaji Desktop and Studio keep `desktop.lock` and `studio.lock`, which their earlier releases look for. Every other client holds `client-<name>.lock`.
@@ -30,6 +31,9 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 - **Desktop, Studio, Muse and Ops update independently.** Studio, Muse and Ops each have a bundle ID, a tag prefix and a signed feed. The manual release job accepts those three choices. Desktop keeps the version it shares with the daemon.
 
 ## Alternatives considered
+
+- **Turn publication dates into scheduled tasks.** A task could run before approval or publish twice on retry. A board record keeps planning independent of execution.
+- **Keep campaign details in the card prompt.** Every task run would send results and asset links to the agent, and ordinary prompt edits could erase the plan.
 
 - **One installer per task** splits a single handoff across several windows and updates. Putting all ten tasks in the editor forces a team member to open a development environment to answer a message. Separate products keep a useful starting point for each role while the daemon keeps the sessions together.
 
@@ -49,6 +53,8 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 - A branch from before the move gets its changes to moved files by Git's rename detection. New files that it added to a moved directory, and imports of `apps/internal` in them, need the new path.
 
 ## Verification
+
+`TestMusePublishing` reads the saved plan back through the daemon after changing tabs. `TestCardPublication` exercises stale edits, old clients and removal. `TestOpsAttention` opens a session awaiting permission directly from Computers.
 
 `TestSideChatCreationStaysOnTheRequestingHost` switches computers before the answer arrives, on both success and failure. `TestFlowDelivery` visits another card and Settings before sending feedback. `TestWorkflowSubmissionSurvivesRemount` checks the ID of a saved draft and a new one. `TestBroadcastNeedsEveryRecipient` checks both orders of a partial delivery.
 

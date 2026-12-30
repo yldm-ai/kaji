@@ -33,3 +33,16 @@ func TestAttentionIsNotAStoredStatus(t *testing.T) {
 		t.Fatal("stale error reopened completed work")
 	}
 }
+
+func TestPublicationOrderAndSearch(t *testing.T) {
+	first := protocol.BoardCard{Status: protocol.BoardDone, Publication: &protocol.BoardPublication{Channel: "Weekly", PlannedAt: "2027-01-02T09:30:00+09:00"}}
+	second := protocol.BoardCard{Publication: &protocol.BoardPublication{PlannedAt: "2027-01-02T01:00:00Z"}}
+	draft := protocol.BoardCard{}
+	published := protocol.BoardCard{Publication: &protocol.BoardPublication{LiveURL: "https://example.org/story"}}
+	if agendaOrder(first, second) >= 0 || agendaOrder(second, draft) >= 0 || agendaOrder(draft, published) >= 0 {
+		t.Fatal("timeline must compare instants and separate results from tasks")
+	}
+	if !matches(first, "weekly") || !matches(published, "story") || matches(draft, "weekly") {
+		t.Fatal("search missed publication metadata")
+	}
+}
