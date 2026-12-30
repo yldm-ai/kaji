@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestUserErrorTranslatesDaemonPermissionDenials(t *testing.T) {
@@ -121,5 +122,22 @@ func TestNotifyErrorDeduplicatesIdenticalCards(t *testing.T) {
 	app.Settle()
 	if waiting := core.Untracked(s.Scope, s.Toasts.Waiting); waiting != 2 {
 		t.Fatalf("distinct error waiting count = %d, want 2", waiting)
+	}
+}
+
+// A paired device without the right to manage the computer reads why it cannot sign in, not the name of the request.
+func TestSignInRefusalIsPlain(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
+		return core.View{}
+	})
+	raw := "permission denied: provider_auth.start.request requires daemon.manage"
+	app.Post(func() { s.ProviderAuth.setError(protocol.ProviderAuthGitHub, raw) })
+	app.Settle()
+	got := s.ProviderAuth.Errors.GetUntracked()[protocol.ProviderAuthGitHub]
+	if want := core.Untracked(s.Scope, func() string { return s.friendlyErrorText(raw) }); got != want || strings.Contains(got, "daemon.manage") {
+		t.Errorf("the refusal reads %q, want %q", got, want)
 	}
 }
