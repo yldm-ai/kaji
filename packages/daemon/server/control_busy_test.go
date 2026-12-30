@@ -3,10 +3,14 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
 	"net"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -64,4 +68,147 @@ func TestABusyHostIsNotReportedOffline(t *testing.T) {
 	}
 	away()
 	nextControlEvent(t, events, "the host to be offline", func(ev protocol.HookEvent) bool { return ev.Type == protocol.HookHostOffline && ev.HostName == "slow" })
+}
+
+func TestEnqueuePongDoesNotDisconnectFullQueueAndKeepsLatest(t *testing.T) {
+	c := &wsClient{
+		sendCh: make(chan outboundFrame, 2),
+		pongCh: make(chan []byte, 1),
+	}
+	c.sendCh <- outboundFrame{msgType: websocket.MessageText, data: []byte("f1")}
+	c.sendCh <- outboundFrame{msgType: websocket.MessageText, data: []byte("f2")}
+	c.enqueuePong([]byte(`{"type":"pong","timestamp":1}`))
+	c.enqueuePong([]byte(`{"type":"pong","timestamp":2}`))
+	if c.closedFlag.Load() {
+		t.Fatal("enqueuePong closed client when sendCh was full")
+	}
+	select {
+	case got := <-c.pongCh:
+		if string(got) != `{"type":"pong","timestamp":2}` {
+			t.Fatalf("pongCh = %q, want latest pong", got)
+		}
+	default:
+		t.Fatal("pongCh was empty")
+	}
+}
+
+type priorityTransport struct {
+	reads   chan []byte
+	gate    chan struct{}
+	writes  chan []byte
+	closed  chan struct{}
+	closeMu sync.Mutex
+}
+
+func (p *priorityTransport) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
+	select {
+	case data, ok := <-p.reads:
+		if !ok {
+			return 0, nil, context.Canceled
+		}
+		return websocket.MessageText, data, nil
+	case <-p.closed:
+		return 0, nil, context.Canceled
+	case <-ctx.Done():
+		return 0, nil, ctx.Err()
+	}
+}
+
+func (p *priorityTransport) Write(ctx context.Context, _ websocket.MessageType, data []byte) error {
+	select {
+	case <-p.gate:
+	case <-p.closed:
+		return context.Canceled
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	cp := append([]byte(nil), data...)
+	select {
+	case p.writes <- cp:
+		return nil
+	case <-p.closed:
+		return context.Canceled
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (p *priorityTransport) Close(websocket.StatusCode, string) error {
+	p.closeMu.Lock()
+	defer p.closeMu.Unlock()
+	select {
+	case <-p.closed:
+	default:
+		close(p.closed)
+	}
+	return nil
+}
+
+// A pong arriving while outbound frames are queued is written ahead of the backlog.
+func TestServeTransportWritesPongAheadOfQueuedFrames(t *testing.T) {
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+
+	tr := &priorityTransport{
+		reads:  make(chan []byte, 4),
+		gate:   make(chan struct{}),
+		writes: make(chan []byte, 32),
+		closed: make(chan struct{}),
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		d.serveTransport(t.Context(), tr, connMeta{remoteAddr: "127.0.0.1:12345"})
+	}()
+	t.Cleanup(func() {
+		_ = tr.Close(websocket.StatusNormalClosure, "")
+		<-done
+	})
+
+	var c *wsClient
+	waitFor(t, 5*time.Second, "client registration", func() bool {
+		snap := d.clientsSnapshot()
+		if len(snap) == 1 {
+			c = snap[0]
+			return true
+		}
+		return false
+	})
+
+	// Queue several regular frames while the transport write is gated on frame 0.
+	for i := range 5 {
+		b, _ := json.Marshal(map[string]any{"type": "filler", "seq": i})
+		c.enqueue(websocket.MessageText, b)
+	}
+	// Send a ping through the read loop while frames 1..4 remain buffered in sendCh.
+	tr.reads <- []byte(`{"type":"ping","timestamp":4242}`)
+	waitFor(t, 5*time.Second, "pong to be queued", func() bool { return len(c.pongCh) == 1 })
+
+	// Unblock writes and check the order: frame 0 was already in flight, then pong must jump ahead of queued fillers.
+	close(tr.gate)
+	var frames []string
+	for range 6 {
+		select {
+		case b := <-tr.writes:
+			frames = append(frames, string(b))
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timed out waiting for frames, got %d: %v", len(frames), frames)
+		}
+	}
+	pongIdx := -1
+	for i, f := range frames {
+		if f == `{"type":"pong","timestamp":4242}` {
+			pongIdx = i
+			break
+		}
+	}
+	if pongIdx < 0 {
+		t.Fatalf("pong not written; got %v", frames)
+	}
+	if pongIdx > 1 {
+		t.Fatalf("pong was written at index %d behind queued frames (want <= 1): %v", pongIdx, frames)
+	}
 }

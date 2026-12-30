@@ -37,6 +37,10 @@ const (
 	linkMaxBackoff     = 30 * time.Second
 	// linkLost is after how many attempts in a row a host counts as away and not as restarting.
 	linkLost = 5
+	// linkQuickRetryMinUptime is how long a link must have been online to redial immediately on a drop without a brief pause.
+	linkQuickRetryMinUptime = 5 * time.Second
+	// linkFlapPause prevents tight reconnect loops when a host drops shortly after connecting.
+	linkFlapPause = 250 * time.Millisecond
 )
 
 // linkIdle is how long a link that was opened for a call stays open after the last one.
@@ -119,6 +123,8 @@ type hostLink struct {
 	latency  int64
 	// busySince is when the host began to be busy, and zero again once it answers.
 	busySince time.Time
+	// reconnecting is true while a previously online standing link is retrying immediately after a drop.
+	reconnecting bool
 	// duplicateOf is the ID of the host this one was refused as a duplicate of.
 	duplicateOf string
 	// onDemand marks a link that ends when nobody uses it. used is when that last happened.
@@ -409,10 +415,26 @@ func (l *hostLink) set(status, errMsg string) {
 	l.mu.Lock()
 	l.status = status
 	l.err = errMsg
+	if status != LinkConnecting {
+		l.reconnecting = false
+	}
 	l.mu.Unlock()
 	if status != LinkConnecting {
 		l.once.Do(func() { close(l.settled) })
 	}
+}
+
+// Reconnecting reports whether the host was online and is in its immediate reconnect attempt after a drop.
+func (m *LinkManager) Reconnecting(id string) bool {
+	m.mu.RLock()
+	l := m.links[id]
+	m.mu.RUnlock()
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.reconnecting
 }
 
 func (m *LinkManager) run(ctx context.Context, l *hostLink) {
@@ -438,6 +460,8 @@ func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 			attempt++
 			if !l.lost(ctx, err) {
 				away++
+			} else {
+				away = 0
 			}
 			if l.temporary() {
 				m.drop(l)
@@ -464,13 +488,15 @@ func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 			return
 		}
 		attempt, away = 0, 0
-		now := time.Now().UTC()
+		connectedAt := time.Now()
+		now := connectedAt.UTC()
 		info := cli.ServerInfo()
 		l.mu.Lock()
 		l.cli = cli
 		l.status = LinkOnline
 		l.err = ""
 		l.busySince = time.Time{}
+		l.reconnecting = false
 		l.version = info.Version
 		l.lastSeen = &now
 		l.latency = time.Since(start).Milliseconds()
@@ -486,15 +512,37 @@ func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 		}
 		l.mu.Unlock()
 		_ = cli.Close()
-		attempt++
-		l.lost(ctx, fmt.Errorf("connection lost: %w", reason))
 		if l.temporary() {
+			l.lost(ctx, fmt.Errorf("connection lost: %w", reason))
 			m.drop(l)
 			return
 		}
+		if ranOutOfTime(reason) {
+			attempt++
+			if !l.lost(ctx, fmt.Errorf("connection lost: %w", reason)) {
+				away++
+			}
+			m.notify()
+			if !l.waitBackoff(ctx, attempt) {
+				return
+			}
+			continue
+		}
+		// Give a previously online standing link one immediate reconnect before marking it offline, so a single transient socket or SSH drop does not flash offline.
+		l.mu.Lock()
+		l.status = LinkConnecting
+		l.err = ""
+		l.reconnecting = true
+		l.mu.Unlock()
 		m.notify()
-		if !l.waitBackoff(ctx, attempt) {
-			return
+		if time.Since(connectedAt) < linkQuickRetryMinUptime {
+			t := time.NewTimer(linkFlapPause)
+			select {
+			case <-ctx.Done():
+				t.Stop()
+				return
+			case <-t.C:
+			}
 		}
 	}
 }
@@ -804,6 +852,31 @@ func (m *LinkManager) Online() []string {
 		ids[i] = h.host.ID
 	}
 	return ids
+}
+
+// reportedOnline maps serverId -> version for hosts this daemon still considers reachable (online, busy, or immediately reconnecting after being online), so peers do not mark a busy or briefly reconnecting host offline and pile on with redundant dials.
+func (m *LinkManager) reportedOnline() map[string]string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out map[string]string
+	for _, l := range m.links {
+		l.mu.Lock()
+		ok := (l.status == LinkOnline && l.cli != nil) || l.status == LinkBusy || l.reconnecting
+		serverID := cmp.Or(l.serverID, l.cfg.ServerID)
+		version := l.version
+		if l.cli != nil {
+			version = cmp.Or(l.cli.ServerInfo().Version, version)
+		}
+		l.mu.Unlock()
+		if !ok || serverID == "" {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string)
+		}
+		out[serverID] = version
+	}
+	return out
 }
 
 // answers reports whether the daemon with this serverId is at url and lets this one in without a credential.

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -17,8 +18,10 @@ import (
 )
 
 const (
-	// reachTimeout bounds the check whether a computer takes connections.
-	reachTimeout = 3 * time.Second
+	// resolveTimeout bounds resolving an SSH alias before probing TCP reachability.
+	resolveTimeout = 3 * time.Second
+	// reachTimeout bounds the TCP check whether a computer takes connections.
+	reachTimeout = 5 * time.Second
 	// busyConnectTimeout takes the place of linkConnectTimeout for a busy host, which needs longer for each step.
 	busyConnectTimeout = 30 * time.Second
 	busyMessage        = "the computer is on, but its daemon does not answer in time; it may be out of CPU"
@@ -64,25 +67,37 @@ func (m *LinkManager) Busy(id string) bool {
 	return l != nil && l.busy()
 }
 
-// ranOutOfTime reports whether err says that nothing came, and not that something was refused.
+// ranOutOfTime reports whether err says that nothing came in time, and not that something was refused.
 func ranOutOfTime(err error) bool {
-	if errors.Is(err, client.ErrSilent) || errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, client.ErrSilent) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) {
 		return true
 	}
-	// ssh gives up by itself while the other side has not greeted it.
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return true
+	}
+	// ssh gives up by itself while the other side has not greeted it or sshd is overloaded.
 	var failed *sshtunnel.BootstrapError
-	return errors.As(err, &failed) && failed.Code == sshtunnel.ErrUnreachable && strings.Contains(strings.ToLower(failed.Detail), "timed out")
+	if errors.As(err, &failed) && failed.Code == sshtunnel.ErrUnreachable {
+		detail := strings.ToLower(failed.Detail)
+		return strings.Contains(detail, "timed out") ||
+			strings.Contains(detail, "banner exchange") ||
+			strings.Contains(detail, "kex_exchange_identification")
+	}
+	return false
 }
 
 // takesConnections reports whether something at the address of a host accepts a TCP connection. A host that is only reached through another one, as with ProxyJump, counts as one that does not.
 func takesConnections(ctx context.Context, rawURL string) bool {
-	ctx, cancel := context.WithTimeout(ctx, reachTimeout)
-	defer cancel()
-	address := dialAddress(ctx, strings.TrimSpace(rawURL))
+	rctx, rcancel := context.WithTimeout(ctx, resolveTimeout)
+	address := dialAddress(rctx, strings.TrimSpace(rawURL))
+	rcancel()
 	if address == "" {
 		return false
 	}
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
+	dctx, dcancel := context.WithTimeout(ctx, reachTimeout)
+	defer dcancel()
+	conn, err := (&net.Dialer{}).DialContext(dctx, "tcp", address)
 	if err != nil {
 		return false
 	}

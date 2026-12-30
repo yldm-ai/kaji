@@ -379,6 +379,7 @@ type wsClient struct {
 	sendMu        sync.Mutex
 	sendClosed    bool
 	sendCh        chan outboundFrame
+	pongCh        chan []byte
 	bufBytes      atomic.Int64
 	termBytes     atomic.Int64 // the part of bufBytes that is terminal output
 	pageMu        sync.Mutex   // held while a history page waits for its turn
@@ -1228,6 +1229,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		id:          "sock-" + uuid.NewString()[:8],
 		transport:   transport,
 		sendCh:      make(chan outboundFrame, 256),
+		pongCh:      make(chan []byte, 1),
 		meta:        meta,
 		connectedAt: time.Now().UTC(),
 	}
@@ -1265,18 +1267,39 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		defer cancel()
 		watchdog := newWriteWatchdog(cancel)
 		defer watchdog.disarm()
-		for frame := range client.sendCh {
-			if client.bufBytes.Add(-int64(len(frame.data))) < 0 {
-				client.bufBytes.Store(0)
-			}
-			if frame.terminal {
-				client.termBytes.Add(-int64(len(frame.data)))
-			}
-			watchdog.arm(writeTimeout(len(frame.data)))
-			err := transport.Write(ctx, frame.msgType, frame.data)
+		writeFrame := func(msgType websocket.MessageType, data []byte) bool {
+			watchdog.arm(writeTimeout(len(data)))
+			err := transport.Write(ctx, msgType, data)
 			watchdog.disarm()
-			if err != nil {
-				return
+			return err == nil
+		}
+		for {
+			select {
+			case pong := <-client.pongCh:
+				if !writeFrame(websocket.MessageText, pong) {
+					return
+				}
+				continue
+			default:
+			}
+			select {
+			case pong := <-client.pongCh:
+				if !writeFrame(websocket.MessageText, pong) {
+					return
+				}
+			case frame, ok := <-client.sendCh:
+				if !ok {
+					return
+				}
+				if client.bufBytes.Add(-int64(len(frame.data))) < 0 {
+					client.bufBytes.Store(0)
+				}
+				if frame.terminal {
+					client.termBytes.Add(-int64(len(frame.data)))
+				}
+				if !writeFrame(frame.msgType, frame.data) {
+					return
+				}
 			}
 		}
 	}()
@@ -1358,7 +1381,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			} else {
 				pong = rawPongEnvelope
 			}
-			client.enqueue(websocket.MessageText, pong)
+			client.enqueuePong(pong)
 		case protocol.EnvelopeSession:
 			if !authed && !client.isAuthenticated() {
 				_ = transport.Close(websocket.StatusPolicyViolation, "unauthorized")
@@ -1437,6 +1460,29 @@ func (c *wsClient) closeSend() {
 
 func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
 	c.enqueueFrame(outboundFrame{msgType: msgType, data: c.forReader(msgType, data)})
+}
+
+// enqueuePong queues a heartbeat pong ahead of regular outbound traffic, replacing any unsent pong so pings never starve behind queued frames or trigger an outbound-queue-full disconnect.
+func (c *wsClient) enqueuePong(data []byte) {
+	if c.closedFlag.Load() {
+		return
+	}
+	c.sendMu.Lock()
+	if c.sendClosed {
+		c.sendMu.Unlock()
+		return
+	}
+	if c.pongCh == nil {
+		c.sendMu.Unlock()
+		c.enqueue(websocket.MessageText, data)
+		return
+	}
+	select {
+	case <-c.pongCh:
+	default:
+	}
+	c.pongCh <- data
+	c.sendMu.Unlock()
 }
 
 func (c *wsClient) enqueueFrame(frame outboundFrame) {

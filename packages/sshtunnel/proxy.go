@@ -17,7 +17,7 @@ const (
 	stderrLimit    = 8192
 	proxyCopyBytes = 128 * 1024
 	// proxyConnectSeconds is ssh's ConnectTimeout behind a Proxy, which cannot see how long its caller waits: the app gives a connection 10 seconds, and ssh has to give up before that to say why.
-	proxyConnectSeconds = maxConnectSeconds - int(connectMargin/time.Second)
+	proxyConnectSeconds = defaultConnectSeconds - int(connectMargin/time.Second)
 )
 
 var proxyCopyBufPool = sync.Pool{

@@ -546,17 +546,12 @@ func (f *Fleet) readMembers() ([]protocol.FleetMember, []protocol.ConnectedHost,
 	}
 	var online map[string]string
 	if protocol.FleetControl(known) == f.cfg.ServerID {
-		on := f.cfg.Links.online()
-		if len(on) > 0 {
-			online = make(map[string]string, len(on))
-			for _, o := range on {
-				online[o.host.ServerID] = o.cli.ServerInfo().Version
-			}
-		}
+		online = f.cfg.Links.reportedOnline()
 	}
 	out := make([]protocol.FleetMember, 0, len(known))
 	for id, m := range known {
-		m.Version, m.Online = online[id], online[id] != ""
+		v, ok := online[id]
+		m.Version, m.Online = v, ok
 		if hIdx, ok := byServer[id]; ok && !m.Left() {
 			m.Name = hosts[hIdx].Name
 		}

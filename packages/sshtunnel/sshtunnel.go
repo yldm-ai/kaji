@@ -195,7 +195,8 @@ func (t Target) appendConnectOptions(opts []string, timeoutSeconds string, extra
 func quoteKeyPath(path string) string { return `"` + filepath.ToSlash(path) + `"` }
 
 const (
-	maxConnectSeconds = 10
+	defaultConnectSeconds = 10
+	maxConnectSeconds     = 60
 	// connectMargin is how long before its caller ssh gives up, so that the caller learns why.
 	connectMargin = 2 * time.Second
 )
@@ -204,13 +205,13 @@ const (
 func connectSeconds(ctx context.Context) int {
 	deadline, ok := ctx.Deadline()
 	if !ok {
-		return maxConnectSeconds
+		return defaultConnectSeconds
 	}
 	return min(max(int((time.Until(deadline)-connectMargin).Round(time.Second)/time.Second), 1), maxConnectSeconds)
 }
 
 // Args builds the ssh arguments for one stdio-forwarded connection to the daemon.
-func (t Target) Args() ([]string, error) { return t.forwardArgs(maxConnectSeconds) }
+func (t Target) Args() ([]string, error) { return t.forwardArgs(defaultConnectSeconds) }
 
 func (t Target) forwardArgs(connectSeconds int) ([]string, error) {
 	t, err := t.Normalize()

@@ -1037,7 +1037,7 @@ func (c *Client) pingLoop(ctx context.Context, live *liveness) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			timestamp := time.Now().UnixMilli()
+			timestamp := live.nextTimestamp()
 			b, err := jsonMarshal(&protocol.Envelope{Type: protocol.EnvelopePing, Timestamp: timestamp})
 			if err != nil {
 				return
@@ -1048,6 +1048,9 @@ func (c *Client) pingLoop(ctx context.Context, live *liveness) {
 			wctx, cancel := context.WithTimeout(ctx, minWriteTime)
 			err = c.writeLocked(wctx, websocket.MessageText, b)
 			cancel()
+			if err == nil {
+				live.pingSent(timestamp)
+			}
 			c.writeMu.Unlock()
 			if err != nil {
 				return
