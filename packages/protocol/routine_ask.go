@@ -73,7 +73,9 @@ var (
 
 	routineReplacer = strings.NewReplacer("’", "'", "‘", "'", "`", "", "*", "", "？", "?\n", "。", ".\n", "！", "!\n")
 
-	webAddress = regexp.MustCompile(`https?://\S+`)
+	baseBranch   = regexp.MustCompile(`\b(against|targeting) (origin/)?(main|master|develop)\b`)
+	webAddress   = regexp.MustCompile(`https?://\S+`)
+	pullRequests = regexp.MustCompile(`\bmerge[- ]request`)
 
 	// askPhrase starts a request that has no question mark.
 	askPhrase = regexp.MustCompile(`\b(let me know|tell me|please (confirm|approve|decide|choose|advise)|(waiting for|awaiting|need|ready for) your|say the word|confirm whether|your call|up to you)\b`)
@@ -380,58 +382,40 @@ func stripCodeBlocks(s string) string {
 	return b.String()
 }
 
-// isBaseBranchTarget reports whether w is a recognized base branch name following "against" or "targeting".
-func isBaseBranchTarget(w string) bool {
-	if rest, ok := strings.CutPrefix(w, "origin/"); ok {
-		w = rest
-	}
-	return w == "main" || w == "master" || w == "develop"
-}
-
 // routineTokens reports whether every word of s is one of routineWords, and which of the actions that the policy allows it names: a push, a commit or a pull request, or going on.
 func routineTokens(s string) (pushes, goesOn, known bool) {
 	if strings.Contains(s, "’") {
 		s = strings.ReplaceAll(s, "’", "'")
 	}
 	s = lowerStringFast(s)
+	// Before othersOpen, which knows only pull requests, and on the sentence instead of its words: "merge, request" is a merge.
+	if strings.Contains(s, "merge") {
+		s = pullRequests.ReplaceAllString(s, "pull request")
+	}
+	if strings.Contains(s, "against") || strings.Contains(s, "targeting") {
+		s = baseBranch.ReplaceAllString(s, "against branch")
+	}
 	if strings.Contains(s, " can ") || strings.Contains(s, " leave ") || strings.Contains(s, " hand ") {
 		s = othersOpen.ReplaceAllString(s, "")
 	}
 	var wordBuf [32]string
 	words := appendRoutineWords(wordBuf[:0], s)
 	begins, rest := false, false
-	prevWord := ""
 	for i, w := range words {
 		w = strings.Trim(w, "`*'–—-")
 		if w == "" || isPlainNumber(w) || isWorkBranch(w) {
-			prevWord = w
-			continue
-		}
-		after := ""
-		if i+1 < len(words) {
-			after = words[i+1]
-		}
-		if (prevWord == "against" || prevWord == "targeting") && isBaseBranchTarget(w) {
-			prevWord = "branch"
-			continue
-		}
-		if w == "merge-request" || w == "merge-requests" {
-			pushes = true
-			prevWord = "request"
-			continue
-		}
-		if w == "merge" && (strings.Trim(after, "`*'–—-") == "request" || strings.Trim(after, "`*'–—-") == "requests") {
-			pushes = true
-			prevWord = "pull"
 			continue
 		}
 		if !routineWords[w] {
 			return false, false, false
 		}
+		after := ""
+		if i+1 < len(words) {
+			after = words[i+1]
+		}
 		pushes = pushes || pushWords[w] || w == "pull" && strings.HasPrefix(after, "request")
 		begins, rest = begins || beginWords[w], rest || restWords[w]
 		goesOn = goesOn || goOnWords[w] || w == "go-ahead" || w == "keep" && after == "going" || w == "go" && (after == "ahead" || after == "on") || w == "move" && (after == "on" || after == "forward")
-		prevWord = w
 	}
 	goesOn = goesOn || begins && rest
 	return pushes, goesOn, pushes || goesOn
