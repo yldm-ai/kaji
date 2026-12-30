@@ -11170,7 +11170,7 @@ focusReply:
 focusLocal:
   message: "本地更改"
 focusPulls:
-  message: "拉取请求"
+  message: "Pull Request"
 focusChooseWorkspace:
   message: "选择工作区"
 focusComputers:
