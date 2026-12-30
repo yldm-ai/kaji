@@ -1,3 +1,3 @@
-### Files, review and Git
+### Files and Git
 
 - An issue you already started work from says so and opens that work, and you can still start another.
