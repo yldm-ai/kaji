@@ -60,11 +60,12 @@ var (
 // displayScratch holds per-worker temporary canvases and rasterizers reused across
 // workstationDisplay builds within one scene preparation, with zero global retention.
 type displayScratch struct {
-	canvas *image.RGBA
-	tile   *image.RGBA
-	save   *image.RGBA
-	save2  *image.RGBA
-	raster *vector.Rasterizer
+	canvas    *image.RGBA
+	tile      *image.RGBA
+	save      *image.RGBA
+	save2     *image.RGBA
+	raster    *vector.Rasterizer
+	alphaMask *image.Alpha
 }
 
 func (sc *displayScratch) getCanvas() *image.RGBA {
@@ -120,6 +121,110 @@ func (sc *displayScratch) getRaster() *vector.Rasterizer {
 		sc.raster = vector.NewRasterizer(0, 0)
 	}
 	return sc.raster
+}
+
+func (sc *displayScratch) getAlphaMask(w, h int) *image.Alpha {
+	need := w * h
+	if sc == nil {
+		return image.NewAlpha(image.Rect(0, 0, w, h))
+	}
+	if sc.alphaMask == nil || cap(sc.alphaMask.Pix) < need {
+		sc.alphaMask = image.NewAlpha(image.Rect(0, 0, w, h))
+		return sc.alphaMask
+	}
+	sc.alphaMask.Pix = sc.alphaMask.Pix[:need]
+	sc.alphaMask.Stride = w
+	sc.alphaMask.Rect = image.Rect(0, 0, w, h)
+	return sc.alphaMask
+}
+
+// scaleRGBA4x1Region downscales RGBA by an exact 4:1 factor in both axes, matching
+// xdraw.ApproxBiLinear.Scale bit-for-bit on dst region [dx0, dx1) x [dy0, dy1)
+// placed at (dstX, dstY), reading from src offset (srcX, srcY).
+func scaleRGBA4x1Region(dst *image.RGBA, dstX, dstY int, src *image.RGBA, srcX, srcY, dx0, dy0, dx1, dy1 int) {
+	dPix, dStride := dst.Pix, dst.Stride
+	sPix, sStride := src.Pix, src.Stride
+	dMinX, dMinY := dst.Rect.Min.X, dst.Rect.Min.Y
+	sMinX, sMinY := src.Rect.Min.X, src.Rect.Min.Y
+	for dy := dy0; dy < dy1; dy++ {
+		sy0 := srcY + dy*4 + 1 - sMinY
+		row0 := sPix[sy0*sStride:]
+		row1 := sPix[(sy0+1)*sStride:]
+		dOff := (dstY+dy-dMinY)*dStride + (dstX+dx0-dMinX)*4
+		sxOff := (srcX + dx0*4 + 1 - sMinX) * 4
+		for dx := dx0; dx < dx1; dx++ {
+			r := uint32(row0[sxOff]) + uint32(row0[sxOff+4]) + uint32(row1[sxOff]) + uint32(row1[sxOff+4])
+			g := uint32(row0[sxOff+1]) + uint32(row0[sxOff+5]) + uint32(row1[sxOff+1]) + uint32(row1[sxOff+5])
+			b := uint32(row0[sxOff+2]) + uint32(row0[sxOff+6]) + uint32(row1[sxOff+2]) + uint32(row1[sxOff+6])
+			a := uint32(row0[sxOff+3]) + uint32(row0[sxOff+7]) + uint32(row1[sxOff+3]) + uint32(row1[sxOff+7])
+			dPix[dOff] = uint8((r * 257) >> 10)
+			dPix[dOff+1] = uint8((g * 257) >> 10)
+			dPix[dOff+2] = uint8((b * 257) >> 10)
+			dPix[dOff+3] = uint8((a * 257) >> 10)
+			dOff += 4
+			sxOff += 16
+		}
+	}
+}
+
+// scaleRGBA3x1Region downscales RGBA by an exact 3:1 factor in both axes, matching
+// xdraw.ApproxBiLinear.Scale bit-for-bit on dst region [dx0, dx1) x [dy0, dy1)
+// placed at (dstX, dstY). At 3:1, ApproxBiLinear samples the exact center pixel (3*dx+1, 3*dy+1).
+func scaleRGBA3x1Region(dst *image.RGBA, dstX, dstY int, src *image.RGBA, dx0, dy0, dx1, dy1 int) {
+	dPix, dStride := dst.Pix, dst.Stride
+	sPix, sStride := src.Pix, src.Stride
+	dMinX, dMinY := dst.Rect.Min.X, dst.Rect.Min.Y
+	sMinX, sMinY := src.Rect.Min.X, src.Rect.Min.Y
+	for dy := dy0; dy < dy1; dy++ {
+		sRow := sPix[(dy*3+1-sMinY)*sStride:]
+		dOff := (dstY+dy-dMinY)*dStride + (dstX+dx0-dMinX)*4
+		sxOff := (dx0*3 + 1 - sMinX) * 4
+		for dx := dx0; dx < dx1; dx++ {
+			dPix[dOff] = sRow[sxOff]
+			dPix[dOff+1] = sRow[sxOff+1]
+			dPix[dOff+2] = sRow[sxOff+2]
+			dPix[dOff+3] = sRow[sxOff+3]
+			dOff += 4
+			sxOff += 12
+		}
+	}
+}
+
+// scaleRGBA3to2 downscales a 3k x 3m RGBA image to 2k x 2m, matching xdraw.ApproxBiLinear.Scale bit-for-bit.
+func scaleRGBA3to2(dst, src *image.RGBA) {
+	dw, dh := dst.Rect.Dx(), dst.Rect.Dy()
+	dPix, dStride := dst.Pix, dst.Stride
+	sPix, sStride := src.Pix, src.Stride
+	for dy := range dh {
+		var sy0 int
+		var wy0, wy1 uint32
+		if dy&1 == 0 {
+			sy0 = (dy >> 1) * 3
+			wy0, wy1 = 3, 1
+		} else {
+			sy0 = (dy>>1)*3 + 1
+			wy0, wy1 = 1, 3
+		}
+		row0 := sPix[sy0*sStride:]
+		row1 := sPix[(sy0+1)*sStride:]
+		dOff := dy * dStride
+		for dx := 0; dx < dw; dx += 2 {
+			sx := (dx >> 1) * 3 * 4
+			// Even dx: sx0=3k, sx1=3k+1, wx0=3, wx1=1
+			w00, w10, w01, w11 := wy0*3, wy0*1, wy1*3, wy1*1
+			dPix[dOff+0] = uint8(((uint32(row0[sx+0])*w00 + uint32(row0[sx+4])*w10 + uint32(row1[sx+0])*w01 + uint32(row1[sx+4])*w11) * 257) >> 12)
+			dPix[dOff+1] = uint8(((uint32(row0[sx+1])*w00 + uint32(row0[sx+5])*w10 + uint32(row1[sx+1])*w01 + uint32(row1[sx+5])*w11) * 257) >> 12)
+			dPix[dOff+2] = uint8(((uint32(row0[sx+2])*w00 + uint32(row0[sx+6])*w10 + uint32(row1[sx+2])*w01 + uint32(row1[sx+6])*w11) * 257) >> 12)
+			dPix[dOff+3] = uint8(((uint32(row0[sx+3])*w00 + uint32(row0[sx+7])*w10 + uint32(row1[sx+3])*w01 + uint32(row1[sx+7])*w11) * 257) >> 12)
+			// Odd dx+1: sx0=3k+1, sx1=3k+2, wx0=1, wx1=3
+			w00, w10, w01, w11 = wy0*1, wy0*3, wy1*1, wy1*3
+			dPix[dOff+4] = uint8(((uint32(row0[sx+4])*w00 + uint32(row0[sx+8])*w10 + uint32(row1[sx+4])*w01 + uint32(row1[sx+8])*w11) * 257) >> 12)
+			dPix[dOff+5] = uint8(((uint32(row0[sx+5])*w00 + uint32(row0[sx+9])*w10 + uint32(row1[sx+5])*w01 + uint32(row1[sx+9])*w11) * 257) >> 12)
+			dPix[dOff+6] = uint8(((uint32(row0[sx+6])*w00 + uint32(row0[sx+10])*w10 + uint32(row1[sx+6])*w01 + uint32(row1[sx+10])*w11) * 257) >> 12)
+			dPix[dOff+7] = uint8(((uint32(row0[sx+7])*w00 + uint32(row0[sx+11])*w10 + uint32(row1[sx+7])*w01 + uint32(row1[sx+11])*w11) * 257) >> 12)
+			dOff += 8
+		}
+	}
 }
 
 func fillRGBARectClipped(img *image.RGBA, clip image.Rectangle, x, y, w, h, rgb int) {
@@ -587,13 +692,21 @@ func displayFrameIntoWith(img *image.RGBA, company, kind string, art map[string]
 		if kind == "build" {
 			source.Max.X = 432
 		}
-		// Scale the static base once into a single tile, and only re-scale the left text/bar region per row.
+		// Scale the static base once into a single tile, and only re-scale the dirty band per row.
 		baseTile := sc.getTile(statusWidth, cell)
-		xdraw.ApproxBiLinear.Scale(baseTile, baseTile.Bounds(), img, source, draw.Src, nil)
+		exact3x1 := kind != "build" && source.Dx() == statusWidth*3 && source.Dy() == cell*3
+		if exact3x1 {
+			scaleRGBA3x1Region(baseTile, 0, 0, img, 0, 0, statusWidth, cell)
+		} else {
+			xdraw.ApproxBiLinear.Scale(baseTile, baseTile.Bounds(), img, source, draw.Src, nil)
+		}
 		dirtyRect := image.Rect(24, 190, 384, 368)
 		if kind == "build" {
 			dirtyRect = image.Rect(24, 190, 432, 286)
 		}
+		// Compute tight destination Y band whose ApproxBiLinear taps can overlap dirtyRect.
+		dy0 := max(0, (dirtyRect.Min.Y*cell)/source.Dy()-1)
+		dy1 := min(cell, (dirtyRect.Max.Y*cell+source.Dy()-1)/source.Dy()+2)
 		var dirtySave *image.RGBA
 		if sc != nil {
 			dirtySave = sc.getSave(&sc.save, dirtyRect)
@@ -629,17 +742,21 @@ func displayFrameIntoWith(img *image.RGBA, company, kind string, art map[string]
 					label(32, 335, 2, muted, "YLDM  /  PROJECT")
 				}
 			}
-			// Copy pre-scaled static tile, then overwrite only the dirty left half (or full width for build).
+			// Copy pre-scaled static tile, then overwrite only the dirty band.
 			for dy := range cell {
 				dOff := (cell*n + dy) * pages.Stride
 				sOff := dy * baseTile.Stride
 				copy(pages.Pix[dOff:dOff+rowBytes], baseTile.Pix[sOff:sOff+rowBytes])
 			}
 			if kind == "build" {
-				xdraw.ApproxBiLinear.Scale(pages, image.Rect(0, cell*n, statusWidth, cell*(n+1)), img, source, draw.Src, nil)
+				sub := pages.SubImage(image.Rect(0, cell*n+dy0, statusWidth, cell*n+dy1)).(*image.RGBA)
+				xdraw.ApproxBiLinear.Scale(sub, image.Rect(0, cell*n, statusWidth, cell*(n+1)), img, source, draw.Src, nil)
+			} else if exact3x1 {
+				scaleRGBA3x1Region(pages, 0, cell*n, img, 8, dy0, statusWidth/2, dy1)
 			} else {
 				// 384/768 == 128/256 exactly, keeping the right portrait/skyline half bit-identical to full-frame scaling.
-				xdraw.ApproxBiLinear.Scale(pages, image.Rect(0, cell*n, statusWidth/2, cell*(n+1)), img, image.Rect(0, 0, 384, 432), draw.Src, nil)
+				sub := pages.SubImage(image.Rect(0, cell*n+dy0, statusWidth/2, cell*n+dy1)).(*image.RGBA)
+				xdraw.ApproxBiLinear.Scale(sub, image.Rect(0, cell*n, statusWidth/2, cell*(n+1)), img, image.Rect(0, 0, 384, 432), draw.Src, nil)
 			}
 		}
 		img = pages
@@ -687,7 +804,7 @@ func flightFilmWith(kind string, art map[string]image.Image, sc *displayScratch)
 		left = 326 * width / 768
 	}
 	bg := sc.getTile(width, height)
-	xdraw.ApproxBiLinear.Scale(bg, bg.Bounds(), base, crop, draw.Src, nil)
+	scaleRGBA4x1Region(bg, 0, 0, base, 0, 0, 0, 0, width, height)
 	sheet := image.NewRGBA(image.Rect(0, 0, width*movieColumns, height*(movieFrames/movieColumns)))
 	trailColor := color.RGBA{49, 95, 98, 130}
 	rowBytes := width * 4
@@ -894,6 +1011,11 @@ func buildMarketingSheetWith(sc *displayScratch) *image.RGBA {
 	}
 
 	raster := sc.getRaster()
+	var localMask displayScratch
+	maskScratch := sc
+	if maskScratch == nil {
+		maskScratch = &localMask
+	}
 	sheet := image.NewRGBA(image.Rect(0, 0, movieColumns*width, movieFrames/movieColumns*height))
 	for i := range movieFrames {
 		if i > 0 {
@@ -901,7 +1023,7 @@ func buildMarketingSheetWith(sc *displayScratch) *image.RGBA {
 			restoreRGBARect(buf, degSave, degRect)
 		}
 		drawBasicLabel(buf, 606, 177, 2, white, degLabel(i))
-		drawGemWith(buf, i, raster)
+		drawGemWith(buf, i, raster, maskScratch)
 		x, y := i%movieColumns*width, i/movieColumns*height
 		copyMovieTile(sheet, x, y, baseTile)
 		scaleNN768x432ToMovieTileRegion(sheet, x, y, buf, gDX0, gDY0, gDX1, gDY1)
@@ -1044,7 +1166,22 @@ func workstationDisplayWith(company, kind string, art map[string]image.Image, sc
 		canvas := sc.getCanvas()
 		displayFrameIntoWith(canvas, company, kind, art, 12, sc)
 		out := image.NewRGBA(image.Rect(0, 0, staticDisplayWidth, staticDisplayHeight))
-		xdraw.ApproxBiLinear.Scale(out, out.Bounds(), canvas, canvas.Bounds(), draw.Src, nil)
+		scaleRGBA3to2(out, canvas)
+		tex.Image = out
+	case "print-mira", "print-ken", "print-luna":
+		if gameKind(company) {
+			out := image.NewRGBA(image.Rect(0, 0, staticDisplayWidth, staticDisplayHeight))
+			fillRGBARect(out, 0, 0, staticDisplayWidth, staticDisplayHeight, 0xffe8c9)
+			if src := art["party-"+strings.TrimPrefix(kind, "print-")]; src != nil {
+				xdraw.ApproxBiLinear.Scale(out, out.Bounds(), src, src.Bounds(), draw.Over, nil)
+			}
+			tex.Image = out
+			break
+		}
+		canvas := sc.getCanvas()
+		displayFrameIntoWith(canvas, company, kind, art, 0, sc)
+		out := image.NewRGBA(image.Rect(0, 0, staticDisplayWidth, staticDisplayHeight))
+		scaleRGBA3to2(out, canvas)
 		tex.Image = out
 	default:
 		// Status atlases return a freshly allocated pages sheet and discard the 768x432 base canvas.
@@ -1063,7 +1200,7 @@ func workstationDisplayWith(company, kind string, art map[string]image.Image, sc
 			canvas := sc.getCanvas()
 			displayFrameIntoWith(canvas, company, kind, art, 0, sc)
 			out := image.NewRGBA(image.Rect(0, 0, staticDisplayWidth, staticDisplayHeight))
-			xdraw.ApproxBiLinear.Scale(out, out.Bounds(), canvas, canvas.Bounds(), draw.Src, nil)
+			scaleRGBA3to2(out, canvas)
 			tex.Image = out
 		}
 	}
@@ -1107,10 +1244,14 @@ func setDisplayFrameKind(m *scenemodel.Material, kind string, row int, elapsed f
 }
 
 func drawGem(dst *image.RGBA, frame int) {
-	drawGemWith(dst, frame, vector.NewRasterizer(0, 0))
+	drawGemWith(dst, frame, vector.NewRasterizer(0, 0), nil)
 }
 
-func drawGemWith(dst *image.RGBA, frame int, raster *vector.Rasterizer) {
+func drawGemWith(dst *image.RGBA, frame int, raster *vector.Rasterizer, sc *displayScratch) {
+	var localScratch displayScratch
+	if sc == nil {
+		sc = &localScratch
+	}
 	var ring [7][2]float32
 	for i := range 6 {
 		angle := 2 * math.Pi * (float64(frame)/movieFrames + float64(i)/6)
@@ -1118,7 +1259,8 @@ func drawGemWith(dst *image.RGBA, frame int, raster *vector.Rasterizer) {
 	}
 	ring[6] = ring[0]
 	gemClip := image.Rect(134, 45, 434, 395)
-	var src image.Uniform
+	dPix, dStride := dst.Pix, dst.Stride
+	dMinX, dMinY := dst.Rect.Min.X, dst.Rect.Min.Y
 	for i := range 6 {
 		a, b := ring[i], ring[i+1]
 		for j, y := range [2]float32{62, 387} {
@@ -1138,22 +1280,53 @@ func drawGemWith(dst *image.RGBA, frame int, raster *vector.Rasterizer) {
 			if tb.Empty() {
 				continue
 			}
+			tw, th := tb.Dx(), tb.Dy()
 			ox, oy := float32(tb.Min.X), float32(tb.Min.Y)
-			raster.Reset(tb.Dx(), tb.Dy())
+			raster.Reset(tw, th)
+			raster.DrawOp = draw.Src
 			raster.MoveTo(a[0]-ox, a[1]-oy)
 			raster.LineTo(b[0]-ox, b[1]-oy)
 			raster.LineTo(284-ox, y-oy)
 			raster.ClosePath()
+			mask := sc.getAlphaMask(tw, th)
+			// Rasterizing into an *image.Alpha with DrawOp=Src hits x/image/vector's SIMD fast path
+			// instead of scalar per-pixel divisions in rasterizeDstRGBASrcUniformOpOver.
+			raster.Draw(mask, mask.Bounds(), image.Opaque, image.Point{})
 			v := uint8(45 + int(b[0]-a[0]+136)/2)
-			c := color.RGBA{v / 2, v, 239, 255}
+			var sr, sg, sb uint8 = v / 2, v, 239
 			if j == 0 {
-				c = color.RGBA{v, 215, 255, 255}
+				sr, sg, sb = v, 215, 255
 			}
 			if i == 2 {
-				c = color.RGBA{255, v, 90, 255}
+				sr, sg, sb = 255, v, 90
 			}
-			src.C = c
-			raster.Draw(dst, tb, &src, image.Point{})
+			sr32, sg32, sb32 := uint32(sr), uint32(sg), uint32(sb)
+			mPix := mask.Pix
+			for dy := range th {
+				mRow := mPix[dy*tw : (dy+1)*tw]
+				dOff := (tb.Min.Y+dy-dMinY)*dStride + (tb.Min.X-dMinX)*4
+				for _, ma := range mRow {
+					if ma == 0 {
+						dOff += 4
+						continue
+					}
+					if ma == 255 {
+						dPix[dOff] = sr
+						dPix[dOff+1] = sg
+						dPix[dOff+2] = sb
+						dPix[dOff+3] = 255
+						dOff += 4
+						continue
+					}
+					a32 := uint32(ma)
+					invA := 255 - a32
+					dPix[dOff] = uint8((sr32*a32 + uint32(dPix[dOff])*invA + 127) / 255)
+					dPix[dOff+1] = uint8((sg32*a32 + uint32(dPix[dOff+1])*invA + 127) / 255)
+					dPix[dOff+2] = uint8((sb32*a32 + uint32(dPix[dOff+2])*invA + 127) / 255)
+					dPix[dOff+3] = 255
+					dOff += 4
+				}
+			}
 		}
 	}
 }

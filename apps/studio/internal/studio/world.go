@@ -94,6 +94,7 @@ type world struct {
 	orderScratch     []int
 	truncCache       map[truncKey]string
 	statusLabelCache map[statusLabelKey]string
+	textWidthCache   map[textWidthKey]float32
 	camScratch       scene3d.Camera
 	frustumCached    bool
 	frustumPos       vec
@@ -450,6 +451,7 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 		files = campusStreet(doc, files)
 	}
 	keepStage(doc, office)
+	deferredShades := deferShadeModels(doc)
 	if embedded && !office {
 		files = streetFiles{assets}
 	}
@@ -477,7 +479,7 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 	} else if err := fitPromenade(built); err != nil {
 		return nil, err
 	}
-	compactSceneDrawables(built, office)
+	compactSceneDrawables(built, office, deferredShades)
 	return built, nil
 }
 
