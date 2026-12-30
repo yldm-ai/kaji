@@ -395,6 +395,44 @@ func TestPlacementRefusesMissingKubeconfigBeforeReserving(t *testing.T) {
 	}
 }
 
+func TestPlacementEnforcesLocalRequiredToolsAndKubeconfig(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	here, _, _ := newPlacedHosts(t, ctx, 8)
+	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing-config"))
+
+	reqTools := here.request("Hello")
+	reqTools.Placement.RequiredTools = []string{"kaji-placement-tool-that-is-not-installed"}
+	if resp, err := here.cl.CreateWorkspace(ctx, reqTools); err == nil {
+		t.Fatalf("local placement accepted missing required tool: %+v", resp.Workspace.ID)
+	} else if !strings.Contains(err.Error(), "missing a tool required by the work") {
+		t.Fatalf("unexpected error for missing tool: %v", err)
+	}
+
+	reqKube := here.request("Hello")
+	reqKube.Placement.RequireKubeconfig = true
+	if resp, err := here.cl.CreateWorkspace(ctx, reqKube); err == nil {
+		t.Fatalf("local placement accepted missing kubeconfig: %+v", resp.Workspace.ID)
+	} else if !strings.Contains(err.Error(), "has no kubeconfig for the work") {
+		t.Fatalf("unexpected error for missing kubeconfig: %v", err)
+	}
+}
+
+func TestUsedWordsIgnoresStaleLoadAverageWithMeasuredCPU(t *testing.T) {
+	cpu, mem, load1 := 45.0, 40.0, 47.0
+	l := protocol.HostLoad{
+		Cores:         20,
+		CPUPercent:    &cpu,
+		MemoryPercent: &mem,
+		Load1:         &load1,
+		Score:         cpu / 80.0,
+		Caps:          protocol.PlacementConfig{MaxSessions: 20, MaxCPUPercent: 80, MaxMemoryPercent: 85},
+	}
+	if got, want := usedWords(&l), "at 56% of its limits (CPU 45%)"; got != want {
+		t.Fatalf("usedWords = %q, want %q", got, want)
+	}
+}
+
 func TestWhyPlaced(t *testing.T) {
 	caps := protocol.PlacementConfig{MaxSessions: 8, MaxCPUPercent: 80, MaxMemoryPercent: 85}
 	host := func(name string, score, cpu, memory float64, slots, running int) placement.Candidate {

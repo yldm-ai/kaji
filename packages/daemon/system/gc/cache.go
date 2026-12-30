@@ -104,7 +104,7 @@ func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 	return pruneCache(ctx, dir, limit, free, now, building, false, dryRun)
 }
 
-// PruneCacheForce removes the least recently used cache entries without recency protection. It is for a disk under its reserve, where the cache must be cut to its limit even while a build runs.
+// PruneCacheForce is PruneCache for a disk under its reserve, where the cache is cut to its limit even while a build runs. Only what is over the limit goes without regard to the build: a cache within its limit keeps what the build may be using, however much free asks for.
 func PruneCacheForce(ctx context.Context, dir string, limit, free int64, now time.Time, building func() bool, dryRun bool) (CacheResult, error) {
 	return pruneCache(ctx, dir, limit, free, now, building, true, dryRun)
 }
@@ -126,7 +126,7 @@ func pruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 	if goal <= 0 {
 		return res, nil
 	}
-	quiet := force || building != nil && !building()
+	quiet := building != nil && !building()
 	asked := time.Now()
 	// Everything older than cutoff goes, and of that age as much as rest says.
 	cutoff, found, rest := -1, int64(0), int64(0)
@@ -134,8 +134,10 @@ func pruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 		target := goal
 		switch {
 		case age >= int(CacheGrace/ageStep):
-		case !quiet:
+		case !quiet && !force:
 			target = 0
+		case !quiet:
+			target = over
 		case age < int(QuietGrace/ageStep):
 			target = over
 		}
@@ -156,11 +158,11 @@ func pruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 			return nil
 		}
 		if age < int(CacheGrace/ageStep) {
-			if quiet && !force && !dryRun && time.Since(asked) > buildingRecheck {
+			if quiet && !dryRun && time.Since(asked) > buildingRecheck {
 				quiet = !building()
 				asked = time.Now()
 			}
-			if !quiet {
+			if !quiet && (!force || res.Bytes >= over) {
 				res.Short += size
 				return nil
 			}

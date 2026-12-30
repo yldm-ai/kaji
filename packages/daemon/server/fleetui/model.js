@@ -137,7 +137,8 @@ export function room(l, t) {
   limit(l?.memoryPercent, caps.maxMemoryPercent, () => t.of.memory(percent(l.memoryPercent), percent(caps.maxMemoryPercent)));
   limit(l && taken, max, () => t.of.sessions(taken, max));
   const queue = l?.cores > 0 ? (number(l.load1) ?? 0) / l.cores : 0;
-  if (queue > 1) limits.push({ share: queue, text: () => t.of.load(Math.round(l.load1), l.cores) });
+  const loadLimited = queue > 1 && (Boolean(l?.cpuFromLoad) || number(l?.cpuPercent) === null || (number(l?.score) ?? 0) >= queue - 1e-6);
+  if (loadLimited) limits.push({ share: queue, text: () => t.of.load(Math.round(l.load1), l.cores) });
   if (!limits.length) return { slots: null, title: t.ready, detail: "" };
   const closest = limits.reduce((a, b) => (b.share > a.share ? b : a));
   if (!(max > 0)) return { slots: null, title: t.ready, detail: t.closest(closest.text()) };

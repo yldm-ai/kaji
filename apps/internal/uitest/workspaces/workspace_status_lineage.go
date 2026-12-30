@@ -48,7 +48,7 @@ func WorkspaceStatusLineage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(repo) })
+	t.Cleanup(func() { fixture.RemoveProject(repo) })
 	fixture.RunGitT(t, repo, "init", "-q", "-b", "main")
 	if err := os.WriteFile(repo+"/README.md", []byte("# Checkout service\n"), 0o644); err != nil {
 		t.Fatal(err)

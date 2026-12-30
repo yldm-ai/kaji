@@ -96,3 +96,34 @@ func TestPlacementReasonTextHasTheNumbers(t *testing.T) {
 		}
 	}
 }
+
+func TestPlacementNoSlotIgnoresStaleLoadAverageWithMeasuredCPU(t *testing.T) {
+	cpu, mem, load1 := 20.0, 84.0, 47.0
+	measured := &HostLoad{
+		Cores:         20,
+		CPUPercent:    &cpu,
+		MemoryPercent: &mem,
+		Load1:         &load1,
+		Score:         mem / 85.0,
+		Caps:          PlacementConfig{MaxCPUPercent: 80, MaxMemoryPercent: 85},
+	}
+	got := PlacementReasonText(PlacementNoSlot, measured, HostRules{})
+	if strings.Contains(got, "load average") {
+		t.Fatalf("measured CPU blamed stale load average: %q", got)
+	}
+	if !strings.Contains(got, "memory 84% of 85%") {
+		t.Fatalf("missing actual memory shortage: %q", got)
+	}
+
+	fallback := *measured
+	fallback.CPUFromLoad = true
+	if got := PlacementReasonText(PlacementNoSlot, &fallback, HostRules{}); got != "has no free slot: its load average is 47 on 20 cores" {
+		t.Fatalf("fallback load average reason = %q", got)
+	}
+
+	legacy := *measured
+	legacy.Score = 2.35
+	if got := PlacementReasonText(PlacementNoSlot, &legacy, HostRules{}); got != "has no free slot: its load average is 47 on 20 cores" {
+		t.Fatalf("legacy load-scored reason = %q", got)
+	}
+}
