@@ -45,6 +45,10 @@ Imports go one way: `protocol` and `sshtunnel` import nothing else of Kaji, `rel
 - Brand logos for AI providers and agents come from `github.com/yldm-ai/ai-logo/nsgo`.
 - List every new module in the pull request with its version and what it is used for.
 
+## Tests
+
+- Name a test file after what it tests (`pull_requests.go` has `pull_requests_test.go`), and its benchmarks `perf_bench_test.go`, never after the round of work that adds them (`perf_pass21_test.go`). `packages/daemon/release/devrelease` refuses such a name.
+
 ## Decision Notes
 
 - Before you change a design, search `.agents/notes` for the module or mechanism (`rg --hidden <keyword> .agents/notes`), so that a rejected path is not taken again.

@@ -33,6 +33,7 @@ apps/internal/ui/workspace/perf_pass21_bench_test.go
 apps/studio/internal/studio/perf_bench_pass8_test.go
 apps/studio/internal/studio/perf_parity_pass8_test.go
 packages/client/perf_bench_pass10_test.go
+packages/client/perf_bench_pass19_test.go
 packages/client/perf_bench_pass6_test.go
 packages/client/perf_bench_pass7_test.go
 packages/client/perf_bench_pass8_test.go
@@ -49,6 +50,7 @@ packages/daemon/agents/msp/perf_bench_pass4_test.go
 packages/daemon/agents/msp/perf_bench_pass6_test.go
 packages/daemon/agents/prompts/perf_bench_pass21_test.go
 packages/daemon/agents/providers/perf_bench_pass11_test.go
+packages/daemon/agents/providers/perf_bench_pass25_test.go
 packages/daemon/agents/providers/perf_bench_pass6_test.go
 packages/daemon/agents/providers/perf_bench_pass7_test.go
 packages/daemon/agents/providers/perf_bench_pass8_test.go
@@ -59,6 +61,7 @@ packages/daemon/agents/providers/perf_parity_pass6_test.go
 packages/daemon/agents/providers/perf_parity_pass7_test.go
 packages/daemon/agents/session/autoreview/perf_bench_pass6_test.go
 packages/daemon/agents/session/autoreview/perf_parity_pass6_test.go
+packages/daemon/agents/session/perf_bench_pass25_test.go
 packages/daemon/agents/session/perf_bench_pass2_test.go
 packages/daemon/agents/session/perf_bench_pass6_test.go
 packages/daemon/agents/session/perf_bench_pass7_test.go
@@ -111,6 +114,7 @@ packages/daemon/repo/repowatch/perf_bench_pass18_test.go
 packages/daemon/repo/worktree/perf_bench_pass8_test.go
 packages/daemon/repo/worktree/perf_pass13_test.go
 packages/daemon/screen/devices/perf_bench_pass18_test.go
+packages/daemon/screen/devices/perf_bench_pass25_test.go
 packages/daemon/screen/remotedesktop/perf_bench_pass6_test.go
 packages/daemon/screen/remotevideo/perf_bench_pass21_test.go
 packages/daemon/server/pass14_parity_test.go
@@ -119,6 +123,7 @@ packages/daemon/server/pass7_parity_test.go
 packages/daemon/server/perf_bench_pass10_test.go
 packages/daemon/server/perf_bench_pass12_test.go
 packages/daemon/server/perf_bench_pass24_test.go
+packages/daemon/server/perf_bench_pass25_test.go
 packages/daemon/server/perf_bench_pass8_test.go
 packages/daemon/server/perf_bench_pass9_test.go
 packages/daemon/server/perf_parity_pass19_test.go
@@ -130,6 +135,7 @@ packages/daemon/store/perf_bench_pass10_test.go
 packages/daemon/store/perf_bench_pass12_test.go
 packages/daemon/store/perf_bench_pass24_ab_test.go
 packages/daemon/store/perf_bench_pass24_test.go
+packages/daemon/store/perf_bench_pass25_test.go
 packages/daemon/store/perf_bench_pass2_test.go
 packages/daemon/store/perf_bench_pass3_test.go
 packages/daemon/store/perf_bench_pass4_test.go
@@ -148,6 +154,7 @@ packages/daemon/workspace/scripts/perf_bench_pass6_test.go
 packages/daemon/workspace/terminal/agenthooks/perf_bench_pass9_test.go
 packages/protocol/perf_bench_pass10_test.go
 packages/protocol/perf_bench_pass12_test.go
+packages/protocol/perf_bench_pass19_test.go
 packages/protocol/perf_bench_pass6_test.go
 packages/protocol/perf_bench_pass7_test.go
 packages/protocol/perf_bench_pass8_test.go
@@ -158,8 +165,10 @@ packages/relay/anytls/perf_bench_pass3_test.go
 packages/relay/anytls/perf_bench_pass4_test.go
 packages/relay/anytls/perf_bench_pass6_test.go
 packages/relay/anytls/perf_pass13_test.go
+packages/relay/perf_bench_pass19_test.go
 packages/relay/perf_bench_pass6_test.go
 packages/relay/tailnet/perf_bench_pass4_test.go
 packages/sshtunnel/perf_bench_pass11_test.go
+packages/sshtunnel/perf_bench_pass19_test.go
 packages/sshtunnel/perf_bench_pass6_test.go
 packages/sshtunnel/perf_bench_pass7_test.go
