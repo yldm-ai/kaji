@@ -19,7 +19,7 @@ There are exactly two channels, `canary` and `release`. A version is a canary fi
 - **The host is always destroyed**, also when the acceptance is cut off. It ends itself after 60 idle minutes, and the next acceptance removes what is left, by the name `canary-X-Y-Z-BUILD`. The rollout leaves such hosts out of the fleet.
 - **The release workflow only makes canaries**. `kaji rollout promote VERSION` runs the same acceptance for them. It has no option that skips a check.
 
-Development builds (`ssh`, `r2`, forks) are not versions of Kaji and are in no channel. Kaji Studio and the other focused clients, and the phone app, keep their own release workflows.
+Development builds (`ssh`, `r2`, forks) are not versions of Kaji and are in no channel. Kaji Studio, Muse, Ops and the phone app have versions and feeds of their own, which the rollout fills after a release.
 
 ## Alternatives considered
 

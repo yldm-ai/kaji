@@ -37,7 +37,7 @@ jobs:
     if: ${{ !cancelled() && github.repository == 'yldm-ai/kaji' }}
     permissions:
       contents: write
-    runs-on: depot-macos-latest
+    runs-on: macos-latest
     timeout-minutes: 90
     env:
       DESKTOP_TARGETS: ${{ needs.clients.result == 'success' && vars.KAJI_DESKTOP_TARGETS || '' }}

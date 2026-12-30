@@ -100,23 +100,45 @@ nsgo sign updates -o nsgo-update.yaml -app dev.yldm.kaji -version 0.2.1.120 linu
 
 It is all of them or none, because the signed list of a release names the packages of all. When they are not built, the installers of the release before are attached to the new release again, so downloads and the update check of installed apps go on working.
 
-### The desktop app follows the daemon
+### The clients for computers follow the daemon
 
-`kaji rollout` publishes the daemon and the commands, and the release carries the desktop app of an earlier one. `make release-desktop` builds the app of the same commit and number on a Mac, without GitHub's runners. It tests, signs and notarizes the app, puts it into that release and the latest one, and later releases carry it on. Installed apps look every hour, and on a Mac they restart into the new version by themselves while nobody is there.
+`kaji rollout watch` on a Mac builds the desktop app, Kaji Studio, Muse and Ops from the commit of each signed release, once the canary was promoted. No GitHub runner takes part. For each client it runs the tests (unless they have passed for the commit on GitHub), builds, signs, notarizes, checks and publishes:
+
+- The desktop app has the number of the daemon. It goes into that release and into the latest one, and later releases carry it on.
+- Studio, Muse and Ops have versions and feeds of their own (`studio-feed`, `muse-feed`, `ops-feed`).
+
+The desktop app comes first, and a client that fails keeps back no other. Releases that come meanwhile share the next build. Each step takes a [build slot](#the-phone-app) of its own, so a new daemon waits for one step at most. A build or an upload that fails is tried three times, a test that fails only for the next release. Installed apps look every hour, and on a Mac they restart into the new version by themselves while nobody is there.
 
 ```sh
-make release-desktop TAG=v0.2.4.112                  # the tests run beside the build
-make release-desktop TAG=v0.2.4.112 TEST_ON=rbuild   # the tests run on another computer
+kaji rollout desktop status                     # the clients of the newest release
+kaji rollout desktop now --repo ~/src/kaji      # build what it lacks, also what failed
+kaji rollout desktop watch --repo ~/src/kaji    # only the clients, on a Mac that does not roll out the daemon
+kaji rollout watch --desktop=false              # the daemon without the clients
+make release-desktop TAG=v0.2.4.112             # only the desktop app, for one release; TEST_ON=rbuild runs the tests on another computer
 ```
 
-The Mac needs the Developer ID certificate and the key for updates in its keychain, and the App Store Connect key for the notary in the environment. `.github/scripts/release-desktop.sh` names the variables. When no such Mac is there, `gh workflow run desktop-update.yml --ref v0.2.4.112` does the same on GitHub. It starts by hand only.
+The Mac needs, beside what the release target needs:
 
-A run that fails publishes nothing. To take back a bad app, revert the change on `main`: apps only move to higher versions, except that a Mac on which a version does not start goes back by itself.
+- the Developer ID certificate of Kaji's team, in a keychain that is open for the process
+- `KAJI_NOTARY_PROFILE`, a profile that `xcrun notarytool store-credentials` made, or an App Store Connect key in `NSGO_NOTARY_KEY`, `NSGO_NOTARY_KEY_ID` and `NSGO_NOTARY_ISSUER`
+- access to the private modules `nsgo-voice` and `nsgo-office`, as for the phone app
+- `SENTRY_DSN`, if the desktop app is to report crashes
+
+`make release-desktop` also takes the key for updates from the keychain. `.github/scripts/build-client.sh --check` says what is missing. While something is, the daemon is released as before, and `kaji rollout desktop status` and the event `rollout.build_failed` name the reason.
+
+To take back a bad app, revert the change on `main`: apps only move to higher versions, except that a Mac on which a version does not start goes back by itself.
+
+When no Mac of the maintainers can build, two workflows do the same by hand on GitHub's free Macs, which are often all taken. A job that gets none within 15 minutes shows as cancelled and starts again by itself, up to ten times.
+
+```sh
+gh workflow run desktop-update.yml --ref v0.2.4.110           # the desktop app for a release
+gh workflow run studio-release.yml -f client=studio           # Studio, Muse or Ops from main
+```
 
 **A client is released only from a commit whose client tests passed.** The daemon and the commands do not wait for them.
 
 - The release above tests the desktop app first when it builds one. If the tests fail, it carries the installers of the release before and says so in a warning.
-- `gh workflow run studio-release.yml -f client=<name>` releases one of the other apps for the Mac. It runs their tests, unless they have passed for the commit already, and publishes nothing when they fail. To release several, run CI on `main` first and start them on the same commit.
+- `kaji rollout` and the two workflows run the tests of a client, unless they have passed for the commit already, and publish nothing when they fail.
 - `make build-phone-store` refuses a commit without a pass, and one whose app was not [accepted in the iOS simulator](#the-phone-app). Before you build another client for release on your own computer, ask the same script: `.github/scripts/clients-passed.sh HEAD ade shared`.
 
 When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.

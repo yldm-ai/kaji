@@ -1,4 +1,8 @@
 name: Publish a standalone Kaji client
+# It starts only by hand and releases main: `gh workflow run studio-release.yml -f client=<name>`. `kaji rollout` releases these clients on a Mac of the maintainers after each release of the daemon, with the same scripts.
+#
+# retry-unassigned.yml tells the runs of the clients apart by this name.
+run-name: Publish ${{ inputs.client }}
 on:
   workflow_dispatch:
     inputs:
@@ -33,17 +37,26 @@ jobs:
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      due: ${{ steps.look.outputs.due }}
       passed: ${{ steps.look.outputs.passed }}
       parts: ${{ steps.look.outputs.parts }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - id: look
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          version=$(.github/scripts/next-version.sh "$GITHUB_SHA" "$CLIENT")
+          if [[ -z "$version" ]]; then
+            echo "::notice::This commit or a later one has already been released as $CLIENT."
+            exit
+          fi
+          echo "due=true" >> "$GITHUB_OUTPUT"
           part=others
           if [[ "$CLIENT" == studio ]]; then part=studio; fi
           echo "parts=[\"$part\", \"shared\"]" >> "$GITHUB_OUTPUT"
@@ -52,7 +65,7 @@ jobs:
   clients:
     name: Test
     needs: tested
-    if: needs.tested.outputs.passed != 'true'
+    if: needs.tested.outputs.due == 'true' && needs.tested.outputs.passed != 'true'
     uses: ./.github/workflows/clients.yml
     with:
       parts: ${{ needs.tested.outputs.parts }}
@@ -62,11 +75,11 @@ jobs:
 
   publish:
     needs: [tested, clients]
-    if: ${{ !cancelled() && (needs.tested.outputs.passed == 'true' || needs.clients.result == 'success') }}
+    if: ${{ !cancelled() && needs.tested.outputs.due == 'true' && (needs.tested.outputs.passed == 'true' || needs.clients.result == 'success') }}
     permissions:
       contents: write
-    runs-on: depot-macos-latest
-    timeout-minutes: 90
+    runs-on: macos-latest
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -80,7 +93,7 @@ jobs:
         with:
           voice-token: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
           office-token: ${{ secrets.NSGO_OFFICE_READ_TOKEN }}
-      - name: Select client and bundled backend versions
+      - name: Choose the version
         run: |
           set -euo pipefail
           version=$(.github/scripts/next-version.sh "$GITHUB_SHA" "$CLIENT")
@@ -88,83 +101,24 @@ jobs:
             echo "::error::This commit has already been released as $CLIENT."
             exit 1
           fi
-          name=$(sed -n 's/^name: *//p' "apps/$CLIENT/nsgo.yaml")
-          [[ "$name" == "Kaji "* ]]
-          echo "CLIENT_NAME=$name" >> "$GITHUB_ENV"
           echo "CLIENT_VERSION=$version" >> "$GITHUB_ENV"
-          backend=$(.github/scripts/backend-version.sh "$GITHUB_SHA")
-          server=github.com/yldm-ai/kaji/packages/daemon/server
-          client=github.com/yldm-ai/kaji/apps/internal/system/localdaemon
-          echo "KAJI_LDFLAGS=-X $client.backendVersion=$backend -X $server.Version=$backend -X $server.Channel=release -X $server.Commit=$GITHUB_SHA" >> "$GITHUB_ENV"
-          go build -o "$RUNNER_TEMP/nsgo" github.com/nsgo-dev/nsgo/cmd/nsgo
-      - name: Import the macOS signing certificate and the notary key
-        id: macos
+      - id: macos
+        uses: ./.github/actions/macos-signing
+        with:
+          certificate: ${{ secrets.MACOS_CERTIFICATE }}
+          certificate-password: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          notary-key: ${{ secrets.APPSTORE_API_KEY_P8 }}
+      - name: Build, sign, notarize and check the app
         env:
-          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          APPSTORE_API_KEY_P8: ${{ secrets.APPSTORE_API_KEY_P8 }}
-        run: |
-          set -euo pipefail
-          : "${MACOS_CERTIFICATE:?}" "${MACOS_CERTIFICATE_PASSWORD:?}" "${APPSTORE_API_KEY_P8:?}"
-          keychain="$RUNNER_TEMP/signing.keychain-db"
-          key="$RUNNER_TEMP/notary-key.p8"
-          echo "keychain=$keychain" >> "$GITHUB_OUTPUT"
-          echo "notary-key=$key" >> "$GITHUB_OUTPUT"
-          password=$(openssl rand -base64 24)
-          security create-keychain -p "$password" "$keychain"
-          security set-keychain-settings -lut 21600 "$keychain"
-          security unlock-keychain -p "$password" "$keychain"
-          printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
-          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          rm "$RUNNER_TEMP/certificate.p12"
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
-          # shellcheck disable=SC2046 # one argument per keychain path
-          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | xargs)
-          # codesign refuses a name that several certificates share, so it gets the fingerprint.
-          read -r fingerprint authority < <(security find-identity -v -p codesigning "$keychain" | sed -nE 's/^.* ([0-9A-F]{40}) "(Developer ID Application: [^"]+)".*/\1 \2/p' | head -1) || true
-          if [[ -z "$fingerprint" ]]; then
-            echo "::error::MACOS_CERTIFICATE holds no Developer ID Application identity."
-            exit 1
-          fi
-          echo "identity=$fingerprint" >> "$GITHUB_OUTPUT"
-          echo "authority=$authority" >> "$GITHUB_OUTPUT"
-          (umask 077 && printf '%s' "$APPSTORE_API_KEY_P8" | base64 --decode > "$key")
-      - name: Build and sign the selected app with NSGo
-        env:
-          IDENTITY: ${{ steps.macos.outputs.identity }}
           NSGO_NOTARY_KEY: ${{ steps.macos.outputs.notary-key }}
           NSGO_NOTARY_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
           NSGO_NOTARY_ISSUER: ${{ secrets.APPSTORE_API_ISSUER_ID }}
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
-        run: |
-          set -euo pipefail
-          "$RUNNER_TEMP/nsgo" build -channel direct -version "$CLIENT_VERSION" -sign "$IDENTITY" -target macos_arm64 -ldflags "$KAJI_LDFLAGS" "apps/$CLIENT"
-          "$RUNNER_TEMP/nsgo" publish preflight updates -target macos_arm64 -channel direct -version "$CLIENT_VERSION" "apps/$CLIENT"
-      - name: Verify the app and publish only to its own feed
-        working-directory: apps/${{ inputs.client }}/dist
+        run: .github/scripts/build-client.sh "$CLIENT" "$CLIENT_VERSION"
+      - name: Publish the app only to its own feed
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          apps=(*-macos_arm64/*.app)
-          [[ ${#apps[@]} == 1 ]]
-          codesign --verify --deep --strict --verbose=2 "${apps[0]}"
-          [[ $(plutil -extract CFBundleIdentifier raw "${apps[0]}/Contents/Info.plist") == "ai.yldm.kaji.$CLIENT" ]]
-          cd releases
-          installers=(*-macos-arm64.dmg)
-          [[ ${#installers[@]} == 1 ]]
-          xcrun stapler validate "${installers[0]}"
-          spctl --assess --type open --context context:primary-signature --verbose=2 "${installers[0]}"
-          test -s nsgo-update.yaml
-          tag="$CLIENT-v$CLIENT_VERSION"
-          feed="$CLIENT-feed"
-          # A stable, separate asset URL keeps GitHub's latest release and the Desktop updater untouched.
-          if ! gh release view "$feed" >/dev/null; then
-            gh release create "$feed" --target "$GITHUB_SHA" --title "$CLIENT_NAME updates" --prerelease --latest=false --notes "Signed update feed for $CLIENT_NAME."
-          fi
-          gh release upload "$feed" "${installers[@]}" --clobber
-          gh release create "$tag" --target "$GITHUB_SHA" --title "$CLIENT_NAME $CLIENT_VERSION" --latest=false --generate-notes "${installers[@]}" nsgo-update.yaml
-          gh release upload "$feed" nsgo-update.yaml --clobber
+        run: .github/scripts/publish-client.sh "$CLIENT" "$CLIENT_VERSION"
       - name: Remove the signing keychain and the notary key
         if: always() && steps.macos.outputs.keychain != ''
         env:
@@ -173,3 +127,16 @@ jobs:
         run: |
           rm -f "$NOTARY_KEY" "$RUNNER_TEMP/certificate.p12"
           security delete-keychain "$KEYCHAIN" || true
+
+  # See retry-unassigned.yml, which starts the run again only when GitHub had no runner for it.
+  retry:
+    needs: [tested, clients, publish]
+    if: always() && needs.tested.outputs.due == 'true' && needs.publish.result != 'success'
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run retry-unassigned.yml --repo "$GITHUB_REPOSITORY" --ref main -f "run=$GITHUB_RUN_ID"

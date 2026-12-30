@@ -66,6 +66,16 @@ func TestClientRolloutEventsSayItPlainly(t *testing.T) {
 			"The iOS phone client rollout of 0.2.4 (2417) failed (INVALID). Reason: TestFlight build 2417 processing failed.",
 			HookRollout{Client: "ios", Version: "0.2.4", BuildNumber: 2417, ProcessingState: "INVALID", Error: "TestFlight build 2417 processing failed"},
 		},
+		{
+			HookRolloutDone,
+			"The desktop app rollout of 0.2.4.113 is done.",
+			HookRollout{Client: "desktop", Version: "0.2.4.113"},
+		},
+		{
+			HookRolloutBuildFailed,
+			"The Kaji Muse rollout of 0.1.0.100 stopped before upload. Reason: a test failed.",
+			HookRollout{Client: "muse", Version: "0.1.0.100", Error: "a test failed"},
+		},
 	} {
 		c.r.Describe(c.event)
 		if c.r.Summary != c.want || c.r.LiveEverywhere {
