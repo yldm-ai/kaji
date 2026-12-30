@@ -590,10 +590,10 @@ github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227205923-c62fe247f2ba h1:vqYv+85hPX
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227205923-c62fe247f2ba/go.mod h1:IgUWxi87zi+OC8j4ReUpA/bKaET9eUV7qmdSbwrlwcw=
 github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261229180742-040da6fcd472 h1:6U4IcIEp1ESvJGy61D42qmnN7pPvlRw2jgdU44oVAsI=
 github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261229180742-040da6fcd472/go.mod h1:SxAFBP7ZFXYpB9f0QE1rRWWwG+r5HeffajGY3iCwmnY=
-github.com/nsgo-dev/nsgo-media v0.2.1-0.20261229185725-7e8d1b59cac0 h1:OW5Zgm8AlBylLwr0G8iJ6Bpb0FO7Fk7iKKfURPU6e3Q=
-github.com/nsgo-dev/nsgo-media v0.2.1-0.20261229185725-7e8d1b59cac0/go.mod h1:6LvIazVPcTHsbo7/rt7To7kytnyTnZ6FixuDJs5VKUc=
-github.com/nsgo-dev/nsgo-remote v0.0.0-20261229191200-92511df1abd3 h1:DID4+akwnLkfuSzljd6MmAYsTbLK0MxAOKZdmwPtffk=
-github.com/nsgo-dev/nsgo-remote v0.0.0-20261229191200-92511df1abd3/go.mod h1:t2lo8W0HPD6uHLHGH8e56Z/pUkQfmepbLXnQduOs88U=
+github.com/nsgo-dev/nsgo-media v0.2.1-0.20261230053809-826c42bc8f35 h1:Y9/Ndm3gvLntUDruym+VqbLixhDT4lo6tX5hWcWEhbA=
+github.com/nsgo-dev/nsgo-media v0.2.1-0.20261230053809-826c42bc8f35/go.mod h1:6LvIazVPcTHsbo7/rt7To7kytnyTnZ6FixuDJs5VKUc=
+github.com/nsgo-dev/nsgo-remote v0.0.0-20261230024538-a2a79dbe885d h1:UitbuMSyKO9n5xcxRWY/D3l72COam0CXFxqyGVOIKXs=
+github.com/nsgo-dev/nsgo-remote v0.0.0-20261230024538-a2a79dbe885d/go.mod h1:t2lo8W0HPD6uHLHGH8e56Z/pUkQfmepbLXnQduOs88U=
 github.com/ollama/ollama v0.40.26 h1:XxGXt0Rw8/c4LFmNIEO1d1yA4UdFr+kF8Awzdo7/EGY=
 github.com/ollama/ollama v0.40.26/go.mod h1:jWxik3+YIH23PZ9IuRX5fkD7piILEV5CxEUhu4A9i2A=
 github.com/onsi/gomega v1.45.0 h1:xpeWdsohlUzRxFUutPre5uxBMq/Nf/P4WjkD652KCsc=
