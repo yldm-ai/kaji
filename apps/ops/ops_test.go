@@ -61,10 +61,12 @@ func TestLiveOps(t *testing.T) {
 	a.Press("id:ops-refresh")
 	a.WaitFor("text:Running   0", wait)
 	prompt, value := a.FileChallenge(t)
-	a.StartTask(t, "Inspect release metadata", prompt)
+	task := a.StartTask(t, "Inspect release metadata", prompt)
 	a.WaitFor("text:Running   1", wait)
+	a.WaitFor("id:ops-task-"+task.ID, wait)
 	a.WaitForReply(t, value)
 	a.WaitFor("text:Running   0", wait)
+	a.WaitForGone("id:ops-task-"+task.ID, wait)
 	checkConfig(t, a)
 }
 

@@ -271,10 +271,17 @@ func TestLiveFlowDelivery(t *testing.T) {
 		return true
 	}
 	a.WaitUntil(wait, read)
+	plan := protocol.BoardPublication{Channel: "Release notes", PlannedAt: "2030-04-10T00:30:00Z"}
+	if _, err := a.Client.EditPublication(ctx, card, &plan); err != nil {
+		t.Fatal(err)
+	}
 	a.WaitFor("id:flow-start-"+card.ID, wait)
 	a.Press("id:flow-start-" + card.ID)
 	result := a.WaitForReply(t, value)
 	a.WaitUntil(wait, func() bool { return read() && card.Status == protocol.BoardInReview })
+	if card.Publication == nil || *card.Publication != plan {
+		t.Fatal("running a task discarded or published its plan")
+	}
 	if result.ID != card.SessionID || card.WorkspaceID == a.Workspace.ID || result.WorkspaceID != card.WorkspaceID {
 		t.Fatal("card did not run in its own checkout")
 	}
@@ -322,7 +329,15 @@ func TestMusePublishing(t *testing.T) {
 	a.WaitForGone("id:publication-"+card.ID, wait)
 	a.Clear("id:flow-search")
 	a.Type("id:flow-search", "newsletter")
+	a.Resize(shell.Client.Limits.MinWidth, shell.Client.Limits.MinHeight)
 	open()
+	a.Settle()
+	for _, id := range []string{"pub-channel", "pub-save", "pub-cancel"} {
+		frame := a.Find("id:" + id).WindowFrame()
+		if frame.Size.Width <= 0 || frame.Size.Height <= 0 || frame.Origin.Y < 0 || frame.Origin.Y+frame.Size.Height > shell.Client.Limits.MinHeight {
+			t.Fatalf("%s outside minimum window: %v", id, frame)
+		}
+	}
 	if a.Find("id:pub-time").Text != "2030-04-10 09:30" {
 		t.Fatal("lost planned time")
 	}
