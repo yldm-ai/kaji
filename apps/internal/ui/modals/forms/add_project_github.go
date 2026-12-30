@@ -36,6 +36,8 @@ type GitHubImport struct {
 	Failed                 *core.Signal[string]
 	Busy                   *core.Signal[bool]
 	ClientID, Query, Chose *core.Signal[string]
+	// Owner is the organization whose repositories Repos lists, "" for all. Only the Team import sets it.
+	Owner *core.Signal[string]
 	// choseURL is the address GitHub gave for the chosen repository.
 	choseURL string
 	Repos    func() shellkit.GitHubRepos

@@ -3,6 +3,7 @@ package githubauth
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -203,6 +204,13 @@ func TestRepos(t *testing.T) {
 	found, err := s.Repos(t.Context(), protocol.GitHubRepoListRequest{Query: "STORE acme"})
 	if err != nil || found.Total != 1 || found.Repos[0].FullName != "acme/Shop" {
 		t.Fatalf("search: %+v, %v", found, err)
+	}
+	shop, err := s.Repos(t.Context(), protocol.GitHubRepoListRequest{Owner: "ACME"})
+	if err != nil || shop.Total != 1 || shop.Repos[0].FullName != "acme/Shop" || !slices.Equal(shop.Owners, []protocol.GitHubRepoOwner{{Login: "acme", Repos: 1}, {Login: "mona", Repos: 230}}) {
+		t.Fatalf("of one organization: %+v, %v", shop, err)
+	}
+	if none, err := s.Repos(t.Context(), protocol.GitHubRepoListRequest{Owner: "acme", Query: "repo"}); err != nil || none.Total != 0 || len(none.Owners) != 2 {
+		t.Fatalf("no match in the organization: %+v, %v", none, err)
 	}
 	if n := gh.Listed(); n != 3 {
 		t.Errorf("%d pages were asked for, want 3 once", n)

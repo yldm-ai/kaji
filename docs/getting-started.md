@@ -40,10 +40,11 @@ providers:
 kaji project github login          # enter the code it shows on GitHub, on any device
 kaji project repos kaji            # search your repositories
 kaji project import owner/repo
+kaji project import --org acme shop ledger   # several of an organization, or --all of them
 kaji project sync <project-id> --to <host>   # clone it on another connected computer too
 ```
 
-A build without a GitHub app of its own needs `--client-id` once, with the client ID of an [OAuth app](https://github.com/settings/developers) that has device flow enabled. The token stays in the daemon's secret store: sessions do not get it, and it is not sent to other computers.
+**Import organization** in Team takes several repositories of one organization at once. An organization that restricts third-party apps has to approve the OAuth app before its repositories show. A build without a GitHub app of its own needs `--client-id` once, with the client ID of an [OAuth app](https://github.com/settings/developers) that has device flow enabled. The token stays in the daemon's secret store: sessions do not get it, and it is not sent to other computers.
 
 ## Pair a phone
 

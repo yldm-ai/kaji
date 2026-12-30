@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -374,14 +376,25 @@ func (s *Service) Repos(ctx context.Context, req protocol.GitHubRepoListRequest)
 	}
 	words := strings.Fields(strings.ToLower(req.Query))
 	resp := protocol.GitHubRepoListResponse{Repos: []protocol.ForgeRepoSummary{}}
+	owners := map[string]*protocol.GitHubRepoOwner{}
 	for _, r := range all {
-		if !matches(r, words) {
+		login, _, _ := strings.Cut(r.FullName, "/")
+		o := owners[strings.ToLower(login)]
+		if o == nil {
+			o = &protocol.GitHubRepoOwner{Login: login}
+			owners[strings.ToLower(login)] = o
+		}
+		o.Repos++
+		if req.Owner != "" && !strings.EqualFold(login, req.Owner) || !matches(r, words) {
 			continue
 		}
 		resp.Total++
 		if len(resp.Repos) < limit {
 			resp.Repos = append(resp.Repos, r)
 		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(owners)) {
+		resp.Owners = append(resp.Owners, *owners[key])
 	}
 	return resp, nil
 }
