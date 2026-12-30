@@ -755,10 +755,11 @@ func (r *Runner) prepareNext(ctx context.Context, current string) func() {
 	}
 }
 
-// buildNext waits until merges are due and builds the newest commit. next is the one that is pending already, or nil. It runs beside a rollout and leaves the state of r alone, returning any finished build and any pending commit timing it observed before watch ended.
+// buildNext waits until merges are due and builds the newest commit. next is the one that is pending already, or nil. That one, or what takes its place, is late already: it needs only what a build needs that starts by itself, as a slow node would hold it up otherwise. What is merged later is built ahead of its time, for which the host needs headroom as well (see CanPrepare). It runs beside a rollout and leaves the state of r alone, returning any finished build and any pending commit timing it observed before watch ended.
 func (r *Runner) buildNext(ctx, watch context.Context, current string, next *Pending) preparedNext {
 	tick := time.NewTicker(r.Poll)
 	defer tick.Stop()
+	late := next != nil
 	for {
 		if watch.Err() != nil {
 			return preparedNext{pending: next}
@@ -769,9 +770,10 @@ func (r *Runner) buildNext(ctx, watch context.Context, current string, next *Pen
 			case next == nil:
 				next = &Pending{Commit: head, Since: now, Changed: now}
 			case next.Commit != head:
-				next.Commit, next.Changed = head, now
+				next.Commit, next.Changed, next.RetryAt = head, now, nil
 			}
-			if next.due(now, r.Quiet, r.Limit) && r.canPrepare(watch) && r.room(watch, head) == nil {
+			backsOff := next.RetryAt != nil && now.Before(*next.RetryAt)
+			if next.due(now, r.Quiet, r.Limit) && !backsOff && (late || r.canPrepare(watch)) && r.room(watch, head) == nil {
 				if err := r.Fetch(watch); err == nil {
 					build, err := r.Build(ctx, head)
 					if ctx.Err() != nil {
@@ -781,6 +783,8 @@ func (r *Runner) buildNext(ctx, watch context.Context, current string, next *Pen
 						if _, retryable := asRetryableBuild(err); !retryable {
 							return preparedNext{build: &preparedBuild{commit: head, build: build, err: err}, pending: next}
 						}
+						// Most likely the load made it fail, so the next try waits for headroom.
+						late = false
 					}
 				}
 			}
