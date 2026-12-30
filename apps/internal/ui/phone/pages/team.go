@@ -166,7 +166,7 @@ func (t workTeam) projects(cx *core.Scope) core.Node {
 								Style: core.Style{Width: core.Pct(100), Padding: core.All(16), Gap: 12}.Merge(colors.GlassSurface(phone.RadiusGlass, true)),
 								Children: []core.Node{
 									core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
-										core.View{Style: core.Style{Width: core.Pt(44), Height: core.Pt(44), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.Merge(phone.Rounded(14)), StyleFunc: func() core.Style { return core.Style{Background: theme.IdentityFill(theme.DeriveIdentityName(id))} }, Children: []core.Node{phone.Label(func() string { return phone.Initial(name()) }, core.Style{FontSize: 18, FontWeight: ui.Bold}, func() core.Color { return core.RGB(0xffffff) }, 1)}},
+										teamProjectIcon(cx, app, "team-project", id, name, 44, 14),
 										core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{phone.Label(name, phone.TypeName, colors.Text, 1), phone.Label(path, phone.TypeMono, colors.Faint, 1)}},
 										theme.IconOf(lucide.ChevronRight, 20, colors.Muted),
 									}},
@@ -184,6 +184,45 @@ func (t workTeam) projects(cx *core.Scope) core.Node {
 			},
 		},
 	}
+}
+
+func teamProjectIcon(cx *core.Scope, app *state.AppState, prefix, id string, name func() string, size, radius core.Points) core.Node {
+	colors := phone.ColorsOf(cx)
+	box := core.Style{
+		Width:          core.Pt(size),
+		Height:         core.Pt(size),
+		AlignItems:     core.AlignCenter,
+		JustifyContent: core.JustifyCenter,
+		Overflow:       core.Hidden,
+		FlexShrink:     core.NoShrink,
+	}.Merge(phone.Rounded(radius))
+	fill := core.Style{Width: core.Pt(size), Height: core.Pt(size)}
+	fontSize := max(core.Points(14), size*18/44)
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		icon := app.ProjectIcon(id)
+		switch {
+		case icon.SVG != nil:
+			return core.View{
+				TestID:    prefix + "-icon-" + id,
+				Style:     box,
+				StyleFunc: theme.Filled(colors.Surface2),
+				Children:  []core.Node{core.SVGView{SVG: icon.SVG, Style: fill}},
+			}
+		case len(icon.PNG) > 0:
+			return core.View{
+				TestID:    prefix + "-icon-" + id,
+				Style:     box,
+				StyleFunc: theme.Filled(colors.Surface2),
+				Children:  []core.Node{core.Image{Source: core.ImageSource{Data: icon.PNG}, ResizeMode: core.Contain, Style: fill}},
+			}
+		}
+		return core.View{
+			TestID:    prefix + "-initial-" + id,
+			Style:     box,
+			StyleFunc: func() core.Style { return core.Style{Background: theme.IdentityFill(theme.DeriveIdentityName(id))} },
+			Children:  []core.Node{phone.Label(func() string { return phone.Initial(name()) }, core.Style{FontSize: fontSize, FontWeight: ui.Bold}, func() core.Color { return core.RGB(0xffffff) }, 1)},
+		}
+	})
 }
 
 func (t workTeam) importOrganization() { t.app.Shell.TeamImportOpen.Set(true) }
@@ -251,7 +290,12 @@ func (t workTeam) projectDetail(cx *core.Scope, id string) core.Node {
 		TestID: "team-project-detail-" + id,
 		Style:  phone.Fill,
 		Children: []core.Node{
-			phone.PageHeader(cx, func() string { return name }, phone.Back(cx, app), phone.IconButton{TestID: "team-project-new-" + id, Icon: lucide.Plus, Tint: colors.Text, Label: func() string { return locales.PhWorkNewTask(cx) }, OnPress: newTask}),
+			phone.PushHeader{
+				Title:    func() string { return name },
+				Avatar:   teamProjectIcon(cx, app, "team-project-detail", id, func() string { return name }, phone.AvatarThread, 11),
+				Back:     phone.Back(cx, app),
+				Trailing: phone.IconButton{TestID: "team-project-new-" + id, Icon: lucide.Plus, Tint: colors.Text, Label: func() string { return locales.PhWorkNewTask(cx) }, OnPress: newTask},
+			},
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{

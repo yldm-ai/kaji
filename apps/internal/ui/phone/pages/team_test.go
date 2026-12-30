@@ -3,6 +3,11 @@
 package pages
 
 import (
+	"bytes"
+	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"testing"
 	"time"
 
@@ -52,4 +57,60 @@ func TestTeamProjectCountsItsWork(t *testing.T) {
 			r.WaitFor(place+" >> text:2 sessions", 5*time.Second)
 		})
 	}
+}
+
+func testTeamPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 32, 32))
+	for y := range 32 {
+		for x := range 32 {
+			img.Set(x, y, color.RGBA{R: 0x0e, G: 0x7a, B: 0xe6, A: 0xff})
+		}
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// Team projects on the phone show each project's own SVG or PNG icon, falling back to its initial letter when none exists.
+func TestTeamProjectIcons(t *testing.T) {
+	svgBytes := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#7c3aed"/></svg>`)
+	pngBytes := testTeamPNG(t)
+	projects := []protocol.Project{
+		{ID: "web", Name: "Acme Web", Path: "/src/acme-web"},
+		{ID: "mobile", Name: "Acme Mobile", Path: "/src/acme-mobile"},
+		{ID: "notes", Name: "Notes", Path: "/src/notes"},
+	}
+	setup := func(h *phoneHost) {
+		h.always(protocol.MsgDirectoryChangesReq, protocol.DirectoryChangesResponse{
+			Mode:     protocol.DirectoryModeSnapshot,
+			Projects: projects,
+		})
+		h.answer(protocol.MsgProjectIconReq, func(raw json.RawMessage) (any, string) {
+			var req protocol.ProjectIconRequest
+			_ = json.Unmarshal(raw, &req)
+			switch req.ProjectID {
+			case "web":
+				return protocol.ProjectIconResponse{Path: "public/favicon.svg", MimeType: protocol.ProjectIconSVG, Data: svgBytes}, ""
+			case "mobile":
+				return protocol.ProjectIconResponse{Path: "assets/avatar.png", MimeType: protocol.ProjectIconPNG, Data: pngBytes}, ""
+			default:
+				return protocol.ProjectIconResponse{}, ""
+			}
+		})
+	}
+	r := startPhoneHost(t, nil, setup, PhoneTeam)
+	r.WaitFor("id:team-project-icon-web", 5*time.Second)
+	r.WaitFor("id:team-project-icon-mobile", 5*time.Second)
+	r.WaitFor("id:team-project-initial-notes >> text:N", 5*time.Second)
+	if r.Exists("id:team-project-icon-notes") {
+		t.Fatal("project without an icon rendered an icon node")
+	}
+
+	detail := startPhoneHost(t, nil, setup, func(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) core.Node {
+		return PhoneTeamDetail(cx, app, s, teamProjectPrefix+"web")
+	})
+	detail.WaitFor("id:team-project-detail-icon-web", 5*time.Second)
 }

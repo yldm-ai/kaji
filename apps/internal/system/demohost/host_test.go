@@ -71,6 +71,12 @@ func TestDemoAnswers(t *testing.T) {
 	if len(mirror.Projects()) != 2 || len(sessions) != 4 {
 		t.Fatalf("the demo has %d projects and %d sessions", len(mirror.Projects()), len(sessions))
 	}
+	for _, p := range mirror.Projects() {
+		icon, err := cl.ProjectIcon(t.Context(), p.ID)
+		if err != nil || icon.MimeType != protocol.ProjectIconSVG || len(icon.Data) == 0 {
+			t.Fatalf("demo project %q icon = %+v, %v", p.ID, icon, err)
+		}
+	}
 	var allow, ask, working, done protocol.SessionSnapshot
 	for _, s := range sessions {
 		switch {

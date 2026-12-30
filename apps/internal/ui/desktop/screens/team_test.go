@@ -3,6 +3,11 @@
 package screens
 
 import (
+	"bytes"
+	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"testing"
 	"time"
 
@@ -57,4 +62,44 @@ func TestTeamProjectCardCountsItsWork(t *testing.T) {
 	r.State.Workspaces.Set([]protocol.Workspace{{ID: "w", ProjectID: "kaji"}})
 	r.WaitFor("id:team-project-kaji >> text:1 セッション", 5*time.Second)
 	r.WaitFor("id:team-header-import-btn >> text:GitHub からインポート", 5*time.Second)
+}
+
+// Desktop Team project cards show each project's own icon (SVG or PNG) and fall back to its initial letter when none exists.
+func TestTeamProjectIcons(t *testing.T) {
+	svgBytes := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#7c3aed"/></svg>`)
+	img := image.NewRGBA(image.Rect(0, 0, 32, 32))
+	for y := range 32 {
+		for x := range 32 {
+			img.Set(x, y, color.RGBA{R: 0x0e, G: 0x7a, B: 0xe6, A: 0xff})
+		}
+	}
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatal(err)
+	}
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Answer(protocol.MsgProjectIconReq, func(raw json.RawMessage) (any, string) {
+			var req protocol.ProjectIconRequest
+			_ = json.Unmarshal(raw, &req)
+			switch req.ProjectID {
+			case "web":
+				return protocol.ProjectIconResponse{Path: "public/favicon.svg", MimeType: protocol.ProjectIconSVG, Data: svgBytes}, ""
+			case "mobile":
+				return protocol.ProjectIconResponse{Path: "assets/avatar.png", MimeType: protocol.ProjectIconPNG, Data: pngBuf.Bytes()}, ""
+			default:
+				return protocol.ProjectIconResponse{}, ""
+			}
+		})
+	}, BotsScreen)
+	r.State.Projects.Set([]protocol.Project{
+		{ID: "web", Name: "Acme Web", Path: "/src/acme-web"},
+		{ID: "mobile", Name: "Acme Mobile", Path: "/src/acme-mobile"},
+		{ID: "notes", Name: "Notes", Path: "/src/notes"},
+	})
+	r.WaitFor("id:team-project-icon-web", 5*time.Second)
+	r.WaitFor("id:team-project-icon-mobile", 5*time.Second)
+	r.WaitFor("id:team-project-initial-notes >> text:N", 5*time.Second)
+	if r.Exists("id:team-project-icon-notes") {
+		t.Fatal("project without an icon rendered an icon node")
+	}
 }
