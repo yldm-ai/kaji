@@ -140,7 +140,8 @@ func View(cx *core.Scope, host string, back func(*core.Scope) string, leave func
 		refresh()
 	}}
 	loop.Run(cx)
-	motion.StopWhileAway(cx, &loop)
+	_, wake := motion.StopWhileAway(cx, &loop)
+	keys.Wake = wake
 	var startYaw, startTilt float32
 	pan := func(e core.PanEvent) {
 		if panel.GetUntracked() == transit {
@@ -229,7 +230,7 @@ func View(cx *core.Scope, host string, back func(*core.Scope) string, leave func
 			}},
 		}}
 	}
-	return core.View{TestID: "city-scene", OnPan: pan, OnLayout: func(b core.Bounds) {
+	return core.View{TestID: "city-scene", OnTouchCapture: func(core.TouchEvent) { wake() }, OnPan: pan, OnLayout: func(b core.Bounds) {
 		c := view.GetUntracked()
 		c.width, c.height = float32(b.Size.Width), float32(b.Size.Height)
 		view.Set(c)

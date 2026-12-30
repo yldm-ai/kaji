@@ -405,10 +405,18 @@ func StudioFloors(t *testing.T) {
 	app.Press("id:nav-studio")
 	app.WaitFor("id:studio-map", 6*time.Second)
 	fixture.WaitOfficeOpen(app)
+	// Let the canvas recheck which people the opening overlay no longer covers.
+	if !fixture.Headless() {
+		app.Advance(200 * time.Millisecond)
+	}
 	// People in the scene are buttons, until the live board covers the office.
 	const receptionist = "id:studio-person-lobby-0"
 	app.WaitFor(receptionist, 4*time.Second)
-	app.AccessibilityAction(receptionist, core.ActionActivate)
+	if fixture.Headless() {
+		app.AccessibilityAction(receptionist, core.ActionActivate)
+	} else {
+		app.Press(receptionist)
+	}
 	app.WaitFor("id:studio-dialog", 4*time.Second)
 	app.Press("id:studio-close")
 	app.WaitFor(receptionist, 4*time.Second)
@@ -725,9 +733,9 @@ func StudioGame(t *testing.T) {
 	app.WaitFor("id:studio-lobby >> text:/Security/", 4*time.Second)
 	app.Advance(300 * time.Millisecond)
 	app.Screenshot("studio/lobby")
-	// The unobscured canvas must still receive the first click while browsing the sidebar.
+	// Press the empty floor to the left of the sofa, clear of the reception desk and its signs. The first click must still reach the canvas while the sidebar is open.
 	exposed := app.Find("id:studio-floor").WindowFrame().Size
-	app.PressAt("id:studio-floor", core.Point{X: exposed.Width * .32, Y: exposed.Height * .17})
+	app.PressAt("id:studio-floor", core.Point{X: exposed.Width * .10, Y: exposed.Height * .65})
 	app.WaitForGone("id:studio-dialog", 3*time.Second)
 	app.Press("id:studio-interact")
 	app.WaitFor("id:studio-lobby", 3*time.Second)

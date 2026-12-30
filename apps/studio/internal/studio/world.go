@@ -1379,13 +1379,19 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 		standing.Set([3]float32{w.player.X, w.player.Z, w.yaw})
 		frame.Set(frame.GetUntracked() + 1)
 	}}
-	limit = motion.StopAfterOpening(cx, loop, opening.Get)
+	var wake func()
+	limit, wake = motion.StopAfterOpening(cx, loop, opening.Get)
 	loop.Run(cx)
+	w.keys.Wake = wake
 	var posed Floor
 	cx.Effect(func() {
 		// The floor is made anew whenever an agent does something, mostly with the same people in it.
 		f := floor()
-		if f.Portrait == posed.Portrait && f.Room == posed.Room && f.Names == posed.Names && f.Active == posed.Active {
+		lift := f.Lift != posed.Lift || f.LiftDepart != posed.LiftDepart || f.LiftCancel != posed.LiftCancel
+		move := f.Walk != posed.Walk || f.Gate != posed.Gate || f.Jump != posed.Jump || f.Approach != posed.Approach
+		if lift || move || f.FirstPerson != posed.FirstPerson {
+			wake()
+		} else if f.Portrait == posed.Portrait && f.Room == posed.Room && f.Names == posed.Names && f.Active == posed.Active {
 			return
 		}
 		posed = f
@@ -1418,7 +1424,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			})
 		})
 	}
-	root := core.View{Style: fill, OnWheel: func(e core.WheelEvent) bool {
+	root := core.View{Style: fill, OnTouchCapture: func(core.TouchEvent) { wake() }, OnWheel: func(e core.WheelEvent) bool {
+		wake()
 		if e.Phase != core.GestureEnded && e.Phase != core.GestureCancelled {
 			w.scroll(float32(e.Delta.Y))
 		}
