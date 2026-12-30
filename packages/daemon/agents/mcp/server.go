@@ -19,7 +19,6 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/agents/profiles"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/prompts"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
-	"github.com/yldm-ai/kaji/packages/daemon/agents/session/locks"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/session/prwatch"
 	"github.com/yldm-ai/kaji/packages/daemon/automation/boards"
 	"github.com/yldm-ai/kaji/packages/daemon/automation/bots"
@@ -51,8 +50,8 @@ type ExtendedDeps struct {
 	ChangeRequests *prwatch.Watches
 	// Canvases backs swarms that paint, canvas_look and canvas_draw; nil leaves them out.
 	Canvases *canvas.Boards
-	// Locks backs acquire_lock, release_lock and list_locks; nil leaves them out.
-	Locks *locks.Table
+	// Locks backs acquire_lock, release_lock, renew_lock and list_locks; nil leaves them out.
+	Locks LockService
 	// Boards backs the Kanban board tools; nil leaves them out.
 	Boards *boards.Dispatcher
 	// Bots backs the Orca Bots tools; nil leaves them out.
@@ -69,6 +68,15 @@ type ExtendedDeps struct {
 	Principal func(id string) (protocol.AccessPrincipal, bool)
 	// ReadDir reports why a principal without workspace.write may not read dir. Nil refuses every directory such a principal names.
 	ReadDir func(ctx context.Context, dir string) error
+}
+
+// LockService coordinates session locks across the local daemon or fleet hub.
+type LockService interface {
+	List(ctx context.Context) ([]protocol.SessionLock, error)
+	Acquire(ctx context.Context, req protocol.SessionLockRequest) (protocol.SessionLockAcquireResult, error)
+	Release(ctx context.Context, req protocol.SessionLockRequest) (protocol.SessionLockReleaseResult, error)
+	Renew(ctx context.Context, req protocol.SessionLockRequest) (protocol.SessionLockRenewResult, error)
+	Waiting(sessionID string) (string, bool)
 }
 
 // DaemonOps is the daemon-level surface the session tools need beyond the session manager.
@@ -120,12 +128,12 @@ type sessionCacheKey struct {
 	hasComputer    bool
 	hasOps         bool
 	hasCloudflare  bool
+	hasLocks       bool
 	makesPictures  bool
 	profiles       *profiles.Manager
 	workflows      *workflows.Engine
 	changeRequests *prwatch.Watches
 	canvases       *canvas.Boards
-	locks          *locks.Table
 	boards         *boards.Dispatcher
 	bots           *bots.Service
 	prompts        *prompts.Library
@@ -396,12 +404,12 @@ func (s *Server) staticSessionCacheKey(cfg protocol.DaemonConfig, principal *pro
 		hasComputer:    s.deps.Computer != nil,
 		hasOps:         s.deps.Ops != nil,
 		hasCloudflare:  s.deps.Cloudflare != nil,
+		hasLocks:       s.deps.Locks != nil,
 		makesPictures:  s.deps.Pictures != nil && cfg.Pictures.Ready(),
 		profiles:       s.deps.Profiles,
 		workflows:      s.deps.Workflows,
 		changeRequests: s.deps.ChangeRequests,
 		canvases:       s.deps.Canvases,
-		locks:          s.deps.Locks,
 		boards:         s.deps.Boards,
 		bots:           s.deps.Bots,
 		prompts:        s.deps.Prompts,

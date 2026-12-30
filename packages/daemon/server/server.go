@@ -259,8 +259,9 @@ type Daemon struct {
 	prLatchMu   sync.Mutex
 	openPRLatch map[string]string
 	cr          *changeRequestRuntime
-	locks       *locks.Table
-	canvases    *canvas.Boards // pictures painted by swarms
+	locks           *locks.Table
+	workerLockWaits workerLockWaits
+	canvases        *canvas.Boards // pictures painted by swarms
 
 	creationOnce sync.Once
 	creation     *creationService
@@ -668,7 +669,7 @@ func Start(opts Options) (*Daemon, error) {
 		Reviews:        d.reviews,
 		Workflows:      d.workflows,
 		ChangeRequests: d.cr.watches,
-		Locks:          d.locks,
+		Locks:          daemonLockService{d: d},
 		Canvases:       d.canvases,
 		Browser:        daemonBrowserTools{d: d},
 		Computer:       daemonComputerTools{d: d},
@@ -1743,6 +1744,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			NodeCredentials:          !d.opts.StudioPractice,
 			ModelHeaders:             true,
 			HandOrder:                true,
+			HubLocks:                 true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
