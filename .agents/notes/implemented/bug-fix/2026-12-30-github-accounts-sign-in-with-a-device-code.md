@@ -17,6 +17,15 @@ GitHub on the Connected accounts page uses the daemon's one GitHub sign-in, `pac
 - Both dialogs share one client ID: `projects.github_client_id`, then `provider_oauth.github_client_id`, `KAJI_GITHUB_CLIENT_ID` and `githubauth.DefaultClientID`. One the user enters is kept only after GitHub took it, since the field disappears once there is an ID.
 - Client IDs are public. Those of Kaji's own apps belong in the source, in `githubauth.DefaultClientID` and the defaults of `providerauth`, where every kind of build has them.
 
+## Registering the app
+
+GitHub has no API that creates an OAuth app. An owner of the `yldm-ai` organization does it in the browser, at `https://github.com/organizations/yldm-ai/settings/applications/new`:
+
+- The form requires an authorization callback URL. The device flow never uses it, so the address of the website does.
+- **Enable Device Flow** must be ticked. Without it GitHub refuses to give a code.
+- No client secret is generated. The client ID goes into `githubauth.DefaultClientID`, and `TestTheGitHubAppOfTheBuildNeedsNoSetup` covers what follows from it.
+- `kaji project github login --client-id <id>` checks an app before that. It prints the code, and ends signed in only after `GET /user` on github.com accepted the token.
+
 ## Alternatives considered
 
 - **Ship the client secret in the app**: keeps the return to the app by itself. Anyone can read it from the binary, and then it is no secret.

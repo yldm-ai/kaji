@@ -453,3 +453,24 @@ func TestGitHubSignInThatIsRefused(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 }
+
+// Linear documents a comma between scopes, where OAuth 2.0 has a space.
+func TestScopesAreWrittenAsTheProviderReadsThem(t *testing.T) {
+	svc := New(Options{Store: newMemStore(), ClientID: func(string) string { return "client" }})
+	for provider, want := range map[string]string{
+		protocol.ProviderAuthLinear: "read,write",
+		protocol.ProviderAuthGoogle: strings.Join(providerDefs[protocol.ProviderAuthGoogle].Scopes, " "),
+	} {
+		start, err := svc.Start(t.Context(), protocol.ProviderAuthStartRequest{Provider: provider})
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, err := url.Parse(start.AuthorizeURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := u.Query().Get("scope"); got != want {
+			t.Errorf("%s: scope %q, want %q", provider, got, want)
+		}
+	}
+}
