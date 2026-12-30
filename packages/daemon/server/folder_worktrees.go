@@ -201,7 +201,7 @@ func (d *Daemon) removeFolderWorktrees(ctx context.Context, ws protocol.Workspac
 		var err error
 		switch {
 		case !isDir(wt):
-			err = d.git.PruneWorktrees(ctx, repo)
+			err = d.git.ForgetWorktree(ctx, repo, wt)
 		case partlyRemoved(ws) && git.WorktreeForgotten(wt):
 			err = d.git.FinishWorktreeRemoval(ctx, repo, wt, force)
 		default:
@@ -230,7 +230,7 @@ func (d *Daemon) recreateFolderWorktrees(ctx context.Context, ws protocol.Worksp
 		if isDir(wt) {
 			err = d.git.RestorePartialWorktree(ctx, repo, ws.Branch, base, wt)
 		} else {
-			_ = d.git.PruneWorktrees(ctx, repo)
+			_ = d.git.ForgetWorktree(ctx, repo, wt)
 			_, err = d.git.CreateWorktree(ctx, repo, ws.Branch, base, wt)
 		}
 		if err != nil {
