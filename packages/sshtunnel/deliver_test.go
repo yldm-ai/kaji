@@ -231,6 +231,48 @@ func TestRunDeliveredLetsTheHostDownload(t *testing.T) {
 	})
 }
 
+func TestRunDeliveredUsesTheHostsConfiguredProxy(t *testing.T) {
+	home, _ := setupFakeSSH(t)
+	if err := os.MkdirAll(filepath.Join(home, ".kaji"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".kaji", "config.yaml"), []byte("proxy:\n  url: http://127.0.0.1:7890\n  bypass: localhost,127.0.0.1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	content := []byte("#!/bin/sh\necho proxy-ok\n")
+	path := filepath.Join(t.TempDir(), "kaji")
+	if err := os.WriteFile(path, content, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(content)
+	bin := LocalBinary{Path: filepath.Join(t.TempDir(), "missing"), SHA256: hex.EncodeToString(sum[:]), Size: int64(len(content))}
+	seen := filepath.Join(t.TempDir(), "proxy-env")
+	t.Setenv("SEEN_PROXY", seen)
+	t.Setenv("BUILD", path)
+	tools := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tools, "wget"), []byte(`#!/bin/sh
+	if [ "$1" = "--version" ]; then exit 0; fi
+	echo "$HTTP_PROXY|$HTTPS_PROXY|$ALL_PROXY|$NO_PROXY" >"$SEEN_PROXY"
+	while [ "$#" -gt 0 ]; do
+		if [ "$1" = "-O" ]; then out=$2; shift 2; continue; fi
+		shift
+	done
+	cat "$BUILD" >"$out"
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	onlyTools(t)
+	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+	link := func(context.Context) (string, error) { return "https://builds.example/kaji", nil }
+	out, err := RunDelivered(t.Context(), Target{Host: "box"}, bin, "", "proxy-build", link, "apply")
+	if err != nil || !strings.Contains(out, "PROGRESS downloading build via host proxy") {
+		t.Fatalf("output %q, error %v", out, err)
+	}
+	if got, err := os.ReadFile(seen); err != nil || string(got) != "http://127.0.0.1:7890|http://127.0.0.1:7890|http://127.0.0.1:7890|localhost,127.0.0.1\n" {
+		t.Fatalf("proxy environment %q, error %v", got, err)
+	}
+}
+
 // Other users of the host see the arguments of its programs, and the address may be signed.
 func TestDownloadAddressIsNoArgument(t *testing.T) {
 	content := []byte("#!/bin/sh\necho \"ran $*\"\nexit 0\n")

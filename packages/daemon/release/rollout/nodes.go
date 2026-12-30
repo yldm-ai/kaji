@@ -175,7 +175,28 @@ func (n sshNode) Roll(ctx context.Context, b Build, retry, watch bool) Result {
 	if err != nil {
 		return Result{Outcome: Failed, Version: probe.DaemonVersion, Detail: err.Error()}
 	}
+	if transfer := deliveryProgress(out); transfer != "" {
+		if res.Detail != "" {
+			res.Detail += "; "
+		}
+		res.Detail += transfer
+	}
 	return res
+}
+
+// deliveryProgress keeps the path chosen by deliver.sh visible in rollout
+// status. It deliberately returns only the final plain status line, never a
+// signed URL or downloader diagnostics.
+func deliveryProgress(out string) string {
+	const prefix = "PROGRESS "
+	var status string
+	for line := range strings.Lines(out) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, prefix) {
+			status = strings.TrimPrefix(line, prefix)
+		}
+	}
+	return status
 }
 
 // undelivered is the result for a node that could not be told to roll, or whose answer got lost. The daemon there is healthy or being brought back by its service manager, and the next try finds out which version runs.

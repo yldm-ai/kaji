@@ -46,6 +46,12 @@ main() {
 		tmp="$builds/.receiving.$$"
 		trap 'rm -f "$tmp"' EXIT
 		IFS= read -r url || fail download_failed "no address"
+		configure_proxy
+		if [ -n "${rollout_proxy:-}" ]; then
+			echo "PROGRESS downloading build via host proxy"
+		else
+			echo "PROGRESS downloading build directly from signed URL"
+		fi
 		download
 		have=$(sha256 "$tmp")
 		[ "$have" = "$want" ] || fail checksum_mismatch "got $have, want $want"
@@ -115,13 +121,51 @@ file_size() {
 # download fetches $url to $tmp. Its messages leave the address out.
 download() {
 	if command -v curl >/dev/null 2>&1; then
+		# --continue-at makes a retry resume a partial signed asset instead of starting over.
 		# With --retry, curl 8.14 of macOS ends with status 0 when the server refuses.
-		err=$(printf 'url = "%s"\n' "$url" | curl -fsSL --globoff --retry 2 --connect-timeout 15 --speed-limit 1000 --speed-time 30 --max-filesize "$size" -o "$tmp" --config - 2>&1) && [ -s "$tmp" ] || fail download_failed "$(printf '%s' "$err" | tr '\n' ' ')"
+		err=$(printf 'url = "%s"\n' "$url" | curl -fsSL --globoff --retry 5 --retry-all-errors --continue-at - --connect-timeout 15 --speed-limit 1000 --speed-time 30 --max-filesize "$size" -o "$tmp" --config - 2>&1) && [ -s "$tmp" ] || fail download_failed "$(printf '%s' "$err" | tr '\n' ' ')"
 	elif wget --version >/dev/null 2>&1; then
 		printf '%s\n' "$url" | wget -q -T 30 -O "$tmp" -i - 2>/dev/null || fail download_failed "wget ended with status $?"
 	else
 		# The wget of BusyBox takes an address only as an argument.
 		fail no_downloader "neither curl nor GNU wget is installed"
+	fi
+}
+
+# The SSH login shell does not inherit the daemon service environment. Read the
+# non-secret proxy address from the daemon config so rollout downloads follow
+# the same route as self-update and agents. Passwords are kept out of config by
+# the daemon; an environment-provided proxy remains available when no setting
+# exists there.
+configure_proxy() {
+	config="${home}/config.yaml"
+	rollout_proxy=""
+	rollout_bypass=""
+	configured_proxy=0
+	if [ -r "$config" ]; then
+	rollout_proxy=$(awk '
+		/^proxy:[[:space:]]*$/ { in_proxy=1; next }
+		in_proxy && /^[^[:space:]]/ { in_proxy=0 }
+		in_proxy && /^[[:space:]]+url:[[:space:]]*/ { sub(/^[[:space:]]+url:[[:space:]]*/, ""); gsub(/[[:space:]]+$/, ""); gsub(/^['"'"']|['"'"']$/, ""); print; exit }
+	' "$config")
+	rollout_bypass=$(awk '
+		/^proxy:[[:space:]]*$/ { in_proxy=1; next }
+		in_proxy && /^[^[:space:]]/ { in_proxy=0 }
+		in_proxy && /^[[:space:]]+bypass:[[:space:]]*/ { sub(/^[[:space:]]+bypass:[[:space:]]*/, ""); gsub(/[[:space:]]+$/, ""); gsub(/^['"'"']|['"'"']$/, ""); print; exit }
+	' "$config")
+	[ -n "$rollout_proxy" ] && configured_proxy=1
+	fi
+	# If the daemon has no explicit setting, preserve the proxy inherited from
+	# the host service or login environment and report that route as well.
+	if [ -z "$rollout_proxy" ]; then
+		rollout_proxy="${HTTPS_PROXY:-${https_proxy:-${ALL_PROXY:-${all_proxy:-}}}}"
+	fi
+	if [ "$configured_proxy" -eq 1 ]; then
+		export HTTP_PROXY="$rollout_proxy" HTTPS_PROXY="$rollout_proxy" ALL_PROXY="$rollout_proxy"
+		export http_proxy="$rollout_proxy" https_proxy="$rollout_proxy" all_proxy="$rollout_proxy"
+		if [ -n "$rollout_bypass" ]; then
+			export NO_PROXY="$rollout_bypass" no_proxy="$rollout_bypass"
+		fi
 	fi
 }
 
