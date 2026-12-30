@@ -496,8 +496,18 @@ func (b Build) sign(ctx context.Context, tool string, key backendrelease.Signing
 	return backendrelease.Sign(ctx, tool, key, b.Version, protocolVersion, paths, b.Index)
 }
 
-// prune removes all but the newest builds. What is on the nodes does not depend on them.
+// prune removes all but the newest builds and those that are still to be published. What is on the nodes does not depend on them.
 func (s Source) prune(keep string) {
+	// Without an answer nothing goes: an upload would lose its files.
+	pub, err := LoadPublication(s.Dir)
+	if err != nil {
+		s.log("old builds stay: %v", err)
+		return
+	}
+	var uploads []string
+	for _, b := range pub.unreleased() {
+		uploads = append(uploads, s.buildName(b.Commit))
+	}
 	entries, _ := os.ReadDir(filepath.Join(s.Dir, "builds"))
 	type old struct {
 		dir string
@@ -505,7 +515,7 @@ func (s Source) prune(keep string) {
 	}
 	var olds []old
 	for _, e := range entries {
-		if info, err := e.Info(); err == nil && e.IsDir() && e.Name() != keep {
+		if info, err := e.Info(); err == nil && e.IsDir() && e.Name() != keep && !slices.Contains(uploads, e.Name()) {
 			olds = append(olds, old{s.buildDir(e.Name()), info.ModTime()})
 		}
 	}

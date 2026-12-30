@@ -7,11 +7,15 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/shirou/gopsutil/v4/process"
 )
 
 func write(t *testing.T, path string, size int, at time.Time) string {
@@ -32,6 +36,9 @@ func touch(t *testing.T, path string, at time.Time) {
 		t.Fatal(err)
 	}
 }
+
+func builds() (time.Time, bool) { return time.Time{}, true }
+func rests() (time.Time, bool)  { return time.Time{}, false }
 
 func gone(path string) bool {
 	_, err := os.Lstat(path)
@@ -133,49 +140,34 @@ func TestPruneCacheGrace(t *testing.T) {
 	}
 }
 
-func TestPruneCacheForceCutsRecentEntriesWhileBuilding(t *testing.T) {
-	now, dir := time.Now(), t.TempDir()
-	// Entries count with the blocks they take on the disk.
+// A low disk once took the standard library from releases that were compiling, also because the cache was over its limit.
+func TestPruneCacheKeepsWhatABuildMayHaveRead(t *testing.T) {
 	const block = 4096
-	for i := range 3 {
-		write(t, entry(dir, i, "-d"), block, now)
-	}
-
-	res, err := PruneCacheForce(context.Background(), dir, block, 0, now, func() bool { return true }, false)
-	if err != nil || res.Files != 2 || res.Bytes != 2*block || res.Short != 0 {
-		t.Fatalf("forced prune = %+v, %v", res, err)
-	}
-	if got := cacheSize(t, dir); got != block {
-		t.Fatalf("cache size after forced prune = %d, want %d", got, block)
-	}
-}
-
-// A low disk once took the standard library from a release that was compiling, though the cache was far below its limit.
-func TestPruneCacheForceKeepsWhatABuildUsesWithinTheLimit(t *testing.T) {
 	now := time.Now()
-	const block = 4096
 	for _, c := range []struct {
-		name     string
-		limit    int64
-		building func() bool
-		goes     int
-		short    int64
+		name  string
+		since time.Time
+		goes  int
 	}{
-		{"within the limit", 10 * block, func() bool { return true }, 1, 3 * block},
-		{"over the limit", 2 * block, func() bool { return true }, 2, 2 * block},
-		{"nothing builds", 10 * block, func() bool { return false }, 3, block},
+		{"it began ten minutes ago", now.Add(-10 * time.Minute), 3},
+		{"it began just now", now, 4},
+		{"it began after the clean-up did", now.Add(time.Minute), 4},
+		{"it has run for longer than the grace", now.Add(-48 * time.Hour), 2},
+		{"nobody knows since when", time.Time{}, 2},
 	} {
 		dir := t.TempDir()
 		var entries []string
-		for i, minutes := range []int{180, 60, 30, 0} {
+		for i, minutes := range []int{180, 125, 75, 64, 55, 0} {
 			entries = append(entries, write(t, entry(dir, i, "-d"), block, now.Add(-time.Duration(minutes)*time.Minute)))
 		}
-		plan, err := PruneCacheForce(context.Background(), dir, c.limit, 4*block, now, c.building, true)
+		building := func() (time.Time, bool) { return c.since, true }
+		// Both the limit and the disk ask for everything.
+		plan, err := PruneCache(t.Context(), dir, 0, 100*block, now, building, true)
 		if err != nil {
 			t.Fatal(err)
 		}
-		res, err := PruneCacheForce(context.Background(), dir, c.limit, 4*block, now, c.building, false)
-		if err != nil || res != plan || res.Files != c.goes || res.Short != c.short {
+		res, err := PruneCache(t.Context(), dir, 0, 100*block, now, building, false)
+		if err != nil || res != plan || res.Files != c.goes || res.Short != int64(100-c.goes)*block {
 			t.Errorf("%s: %+v, %v; the dry run said %+v", c.name, res, err, plan)
 		}
 		for i, path := range entries {
@@ -184,15 +176,6 @@ func TestPruneCacheForceKeepsWhatABuildUsesWithinTheLimit(t *testing.T) {
 			}
 		}
 	}
-}
-
-func cacheSize(t *testing.T, dir string) int64 {
-	t.Helper()
-	res, err := PruneCache(context.Background(), dir, 1<<60, 0, time.Now(), nil, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return res.Total
 }
 
 // An executable that root put there with sudo cannot be removed, now or later, so it is no error.
@@ -349,15 +332,15 @@ func TestPruneCacheOnALowDiskWithoutABuild(t *testing.T) {
 	for _, c := range []struct {
 		name        string
 		limit, free int64
-		building    func() bool
+		building    BuildingFunc
 		goes        int
 	}{
-		{"no build", 100 * block, 100 * block, func() bool { return false }, 3},
-		{"no build, little missing", 100 * block, 2 * block, func() bool { return false }, 2},
-		{"a build", 100 * block, 100 * block, func() bool { return true }, 1},
-		{"only over the limit", block, 0, func() bool { return false }, 4},
-		{"over the limit during a build", block, 0, func() bool { return true }, 1},
-		{"over the limit on a low disk", 3 * block, 100 * block, func() bool { return false }, 3},
+		{"no build", 100 * block, 100 * block, rests, 3},
+		{"no build, little missing", 100 * block, 2 * block, rests, 2},
+		{"a build", 100 * block, 100 * block, builds, 1},
+		{"only over the limit", block, 0, rests, 4},
+		{"over the limit during a build", block, 0, builds, 1},
+		{"over the limit on a low disk", 3 * block, 100 * block, rests, 3},
 	} {
 		dir := t.TempDir()
 		var entries []string
@@ -387,7 +370,7 @@ func TestPruneCacheLeavesTheLimit(t *testing.T) {
 	for i := range 20 {
 		write(t, entry(dir, i, "-d"), 100, now)
 	}
-	quiet := func() bool { return false }
+	quiet := rests
 	plan, err := PruneCache(t.Context(), dir, 15*block, 0, now, quiet, true)
 	if err != nil {
 		t.Fatal(err)
@@ -418,9 +401,9 @@ func TestPruneCacheStopsForABuild(t *testing.T) {
 	recent := write(t, entry(dir, 1, "-d"), 100, now.Add(-30*time.Minute))
 	old := write(t, entry(dir, 2, "-d"), 100, now.Add(-3*time.Hour))
 	asked := 0
-	building := func() bool {
+	building := func() (time.Time, bool) {
 		asked++
-		return asked > 1
+		return now, asked > 1
 	}
 	defer func(d time.Duration) { buildingRecheck = d }(buildingRecheck)
 	buildingRecheck = 0
@@ -439,14 +422,14 @@ func TestPruneCacheSurvivesRepeatedBuilds(t *testing.T) {
 		for entryNumber := range 3 {
 			write(t, entry(dir, build*3+entryNumber, "-d"), block, at)
 		}
-		if _, err := PruneCache(t.Context(), dir, 3*block, 0, at, func() bool { return true }, false); err != nil {
+		if _, err := PruneCache(t.Context(), dir, 3*block, 0, at, builds, false); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := PruneCache(t.Context(), dir, 3*block, 0, now.Add(15*time.Hour), func() bool { return true }, false); err != nil {
+	if _, err := PruneCache(t.Context(), dir, 3*block, 0, now.Add(15*time.Hour), builds, false); err != nil {
 		t.Fatal(err)
 	}
-	res, err := PruneCache(t.Context(), dir, 3*block, 0, now.Add(15*time.Hour), func() bool { return true }, true)
+	res, err := PruneCache(t.Context(), dir, 3*block, 0, now.Add(15*time.Hour), builds, true)
 	if err != nil || res.Total > 3*block {
 		t.Fatalf("repeated builds left cache at %d bytes: %+v, %v", res.Total, res, err)
 	}
@@ -460,7 +443,46 @@ func TestBuilding(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if !Building(ctx) {
+	if since, running := Building(ctx); !running || !since.IsZero() {
 		t.Error("an unanswered question counts as a build")
 	}
+}
+
+// A process that ended and was not waited for is still listed under its name.
+func TestAnEndedProcessIsNoBuild(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no zombies")
+	}
+	of := func(pid int) *process.Process {
+		p, err := process.NewProcess(int32(pid))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if ended(t.Context(), of(os.Getpid())) {
+		t.Error("this process runs")
+	}
+	cmd := exec.Command("sh", "-c", "read line")
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	p := of(cmd.Process.Pid)
+	before := ended(t.Context(), p)
+	_ = in.Close()
+	defer func() { _ = cmd.Wait() }()
+	for range 200 {
+		if ended(t.Context(), p) {
+			if before {
+				t.Error("it counted as ended while it ran")
+			}
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Error("a zombie counts as a process that runs")
 }

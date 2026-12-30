@@ -29,9 +29,9 @@ func buildCaches(ctx context.Context) []string {
 }
 
 // gcBuilding reports whether a build runs that may be reading a cache.
-func (d *Daemon) gcBuilding(ctx context.Context) bool {
+func (d *Daemon) gcBuilding(ctx context.Context) (since time.Time, running bool) {
 	if d.opts.GCBuilding != nil {
-		return d.opts.GCBuilding(ctx)
+		return time.Time{}, d.opts.GCBuilding(ctx)
 	}
 	return gc.Building(ctx)
 }
@@ -65,7 +65,7 @@ func (d *Daemon) capCaches(ctx context.Context, w *cacheWatch, now time.Time) er
 	if !slices.ContainsFunc(caches, func(dir string) bool { return gc.CacheChangedSince(dir, w.settled) }) {
 		return nil
 	}
-	building := d.gcBuilding(ctx)
+	_, building := d.gcBuilding(ctx)
 	if building && now.Sub(w.building) < gcCapBuildingInterval {
 		return nil
 	}
@@ -78,7 +78,7 @@ func (d *Daemon) capCaches(ctx context.Context, w *cacheWatch, now time.Time) er
 	}
 	w.tried = time.Now()
 	// A build that started meanwhile kept what it may read, and adds more.
-	if !d.gcBuilding(ctx) {
+	if _, building := d.gcBuilding(ctx); !building {
 		w.settled = w.tried
 	}
 	return nil
@@ -106,12 +106,8 @@ func collectFiles(ctx context.Context, home string, cfg protocol.GCConfig, dryRu
 	return items, errors.Join(err, tempErr)
 }
 
-func collectCache(ctx context.Context, dir string, limit, free int64, building func() bool, force, dryRun bool) ([]protocol.GCItem, error) {
-	prune := gc.PruneCache
-	if force {
-		prune = gc.PruneCacheForce
-	}
-	res, err := prune(ctx, dir, limit, free, time.Now(), building, dryRun)
+func collectCache(ctx context.Context, dir string, limit, free int64, building gc.BuildingFunc, dryRun bool) ([]protocol.GCItem, error) {
+	res, err := gc.PruneCache(ctx, dir, limit, free, time.Now(), building, dryRun)
 	if res.Files == 0 {
 		return nil, err
 	}

@@ -455,6 +455,28 @@ func TestGarbageCollectionOnALowCacheDisk(t *testing.T) {
 	}
 }
 
+// A cache over its limit once lost what a running build had read as soon as the disk was low.
+func TestALowDiskKeepsTheCacheOfABuild(t *testing.T) {
+	const block = 4096
+	b, building := capBench(t, block)
+	b.free = 1 << 30
+	for i, hours := range []int{0, 3, 0} {
+		b.cacheEntry(t, i, block, hours)
+	}
+	for _, step := range []struct {
+		building bool
+		left     int64
+	}{{true, 2}, {false, 1}} {
+		building.Store(step.building)
+		if _, err := b.d.collectGarbage(b.ctx, protocol.GCTriggerUpkeep, false); err != nil {
+			t.Fatal(err)
+		}
+		if got := cacheBytes(t, b.cache) / block; got != step.left {
+			t.Fatalf("building %v: %d entries are left, want %d", step.building, got, step.left)
+		}
+	}
+}
+
 func TestControlCenterReportsGarbageCollection(t *testing.T) {
 	b := newFilterBench(t, "[host.gc]")
 	b.host(protocol.HookEvent{Type: protocol.HookHostGC})

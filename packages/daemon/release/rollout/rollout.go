@@ -243,12 +243,7 @@ func (r *Runner) Now(ctx context.Context) (Rollout, error) {
 		return Rollout{}, err
 	}
 	if r.publisher != nil {
-		select {
-		case b := <-r.publisher.queue:
-			r.publisher.take(b)
-		default:
-		}
-		r.publisher.publish(ctx)
+		r.publisher.publishAll(ctx)
 	}
 	return *r.state.Rollout, nil
 }

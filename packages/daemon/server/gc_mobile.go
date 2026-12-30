@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -15,6 +16,6 @@ func collectFiles(context.Context, string, protocol.GCConfig, bool) ([]protocol.
 	return nil, nil
 }
 
-func collectCache(context.Context, string, int64, int64, func() bool, bool, bool) ([]protocol.GCItem, error) {
+func collectCache(context.Context, string, int64, int64, func() (time.Time, bool), bool) ([]protocol.GCItem, error) {
 	return nil, nil
 }
