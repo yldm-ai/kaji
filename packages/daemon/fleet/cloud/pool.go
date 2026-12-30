@@ -104,7 +104,7 @@ func (m *Manager) signedIn(ref string) bool {
 
 func typeKey(ref, machineType string) string { return ref + " " + machineType }
 
-// typeFor is the machine type of the next node in an account: its default one, or while that is refused the most expensive approved one that costs no more. It is empty when all were refused; refused counts them. It needs m.mu.
+// typeFor is the machine type of the next node in an account: its default one, or while that is refused the most expensive approved one that costs no more, and one that is too small for builds only after all others. It is empty when all were refused; refused counts them. It needs m.mu.
 func (m *Manager) typeFor(pool protocol.CloudPool, a protocol.CloudPoolAccount, now time.Time) (machineType string, refused int) {
 	held := func(name string) bool { return now.Before(m.typeWaits[typeKey(a.Ref(), name)].until) }
 	if !held(a.DefaultType) {
@@ -121,6 +121,10 @@ func (m *Manager) typeFor(pool protocol.CloudPool, a protocol.CloudPoolAccount, 
 		case name == a.DefaultType || protocol.CloudTypeProvider(name) != a.Provider || price > pool.Types[a.DefaultType] || price < leastOtherUSD || e.allows(name) != nil:
 		case held(name):
 			refused++
+		case machineType != "" && protocol.SmallCloudType(name) != protocol.SmallCloudType(machineType):
+			if protocol.SmallCloudType(machineType) {
+				machineType = name
+			}
 		case machineType == "" || cmp.Or(cmp.Compare(price, pool.Types[machineType]), strings.Compare(machineType, name)) > 0:
 			machineType = name
 		}
@@ -371,7 +375,16 @@ func (m *Manager) Grow(w Want) (coming bool, why string) {
 			waiting++
 		}
 	}
-	nodes := 0
+	// room is how much of the waiting work the nodes on their way take.
+	nodes, room := 0, 0
+	expect := func(node protocol.CloudNode) {
+		nodes++
+		if protocol.SmallCloudType(node.Spec.InstanceType) {
+			room++
+		} else {
+			room += pool.SessionsPerNode
+		}
+	}
 	for _, n := range m.nodes {
 		node := n.rec.Node
 		if !node.Pool || node.Spec.Exclusive {
@@ -379,15 +392,15 @@ func (m *Manager) Grow(w Want) (coming bool, why string) {
 		}
 		switch node.Phase {
 		case protocol.CloudNodeCreating, protocol.CloudNodeBooting, protocol.CloudNodeInstalling:
-			nodes++
+			expect(node)
 		case protocol.CloudNodeReady:
 			if node.ReadyAt != nil && now.Sub(*node.ReadyAt) < settling {
-				nodes++
+				expect(node)
 			}
 		}
 	}
 	// One at a time, so that each sees what the one before it costs.
-	if m.growing || nodes*pool.SessionsPerNode >= waiting {
+	if m.growing || room >= waiting {
 		return true, ""
 	}
 	if why := m.growHeld(pool, m.heldLocked(pool, now), now); why != "" {

@@ -39,7 +39,7 @@ type CloudPoolConfig struct {
 	HourlyCapUSD *float64 `yaml:"hourly_cap_usd,omitempty"`
 	// IdleDestroy is how long a node may be without work, such as 30m.
 	IdleDestroy string `yaml:"idle_destroy,omitempty"`
-	// SessionsPerNode is how much waiting work one new node is created for.
+	// SessionsPerNode is how much waiting work one new node is created for. One with SmallHostCores or fewer is created for one piece.
 	SessionsPerNode *int `yaml:"sessions_per_node,omitempty"`
 	// Providers are the agent providers a node is meant for. It takes work once at least one is ready, and only for those that are.
 	Providers *[]string `yaml:"providers,omitempty"`
@@ -142,6 +142,49 @@ func CloudTypeProvider(machineType string) string {
 		return "gcp"
 	}
 	return "aws"
+}
+
+// CloudTypeCores is how many vCPUs a machine type of the pool's providers has by its name, 0 when the name does not tell. Types that share cores count with those they show.
+func CloudTypeCores(machineType string) int {
+	number := func(s string) int {
+		end := 0
+		for end < len(s) && s[end] >= '0' && s[end] <= '9' {
+			end++
+		}
+		n, _ := strconv.Atoi(s[:end])
+		return n
+	}
+	switch CloudTypeProvider(machineType) {
+	case "azure":
+		return number(strings.TrimLeft(strings.TrimPrefix(machineType, "Standard_"), "ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+	case "gcp":
+		// family-kind-cores, such as n2-standard-4, or n2-custom-4-8192 with the memory last.
+		parts := strings.Split(machineType, "-")
+		switch {
+		case parts[1] == "micro" || parts[1] == "small" || parts[1] == "medium":
+			return 2
+		case len(parts) > 2:
+			return number(parts[2])
+		}
+		return 0
+	}
+	_, size, _ := strings.Cut(machineType, ".")
+	switch size {
+	case "nano", "micro", "small", "medium", "large":
+		return 2 // some have one
+	case "xlarge":
+		return 4
+	}
+	if n, ok := strings.CutSuffix(size, "xlarge"); ok {
+		return 4 * number(n)
+	}
+	return 0
+}
+
+// SmallCloudType reports whether a machine type is known to be too small for builds; see SmallHostCores.
+func SmallCloudType(machineType string) bool {
+	cores := CloudTypeCores(machineType)
+	return cores > 0 && cores <= SmallHostCores
 }
 
 // DefaultCloudDiskGB is the disk of a node with the default two sessions.
@@ -299,6 +342,18 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 	names := slices.SortedFunc(maps.Keys(p.Types), func(a, b string) int {
 		return cmp.Or(cmp.Compare(p.Types[a], p.Types[b]), strings.Compare(a, b))
 	})
+	// choose returns the cheapest of names that fits and is not small. If all are small it is the dearest, as the cheapest have too little memory for a build.
+	choose := func(fits func(name string) bool) (chosen string, ok bool) {
+		for _, name := range names {
+			if fits(name) {
+				chosen, ok = name, true
+				if !SmallCloudType(name) {
+					break
+				}
+			}
+		}
+		return chosen, ok
+	}
 	prices := make([]string, len(names))
 	for i, name := range names {
 		price := p.Types[name]
@@ -314,19 +369,19 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 		defaults := cloudPoolDefaults[a.Provider]
 		a.Region, a.DefaultType, a.DailyCapUSD = cmp.Or(cloud.Region, defaults.region), cmp.Or(cloud.InstanceType, defaults.machineType), cloud.DailyBudget()
 		if cloud.InstanceType == "" && len(cloud.AllowedTypes) > 0 && !slices.Contains(cloud.AllowedTypes, CloudAnyType) && !slices.Contains(cloud.AllowedTypes, a.DefaultType) {
-			// The cheapest that the account allows.
-			if i := slices.IndexFunc(names, func(name string) bool { return slices.Contains(cloud.AllowedTypes, name) }); i >= 0 {
-				a.DefaultType = names[i]
+			// One that the account allows.
+			if name, ok := choose(func(name string) bool { return slices.Contains(cloud.AllowedTypes, name) }); ok {
+				a.DefaultType = name
 			}
 		}
 		if _, ok := p.Types[a.DefaultType]; !ok {
-			// The cheapest that the pool may create there.
-			cheapest := slices.IndexFunc(names, func(name string) bool { return CloudTypeProvider(name) == a.Provider })
-			if cheapest < 0 {
+			// One that the pool may create there.
+			name, ok := choose(func(name string) bool { return CloudTypeProvider(name) == a.Provider })
+			if !ok {
 				err = errors.Join(err, fmt.Errorf("cloud_pool.types has no machine type of %s, which %s needs", a.Provider, a.Ref()))
 				continue
 			}
-			a.DefaultType = names[cheapest]
+			a.DefaultType = name
 		}
 		path := CloudConfigPath(a.Provider, a.Account)
 		from(path+".region", cloud.Region != "", a.Region)

@@ -85,6 +85,8 @@ func whyPlaced(chosen placement.Candidate, ready []placement.Candidate, st proto
 		switch by {
 		case placement.AdvantageRoom:
 			words += " has no free slot"
+		case placement.AdvantageCores:
+			words += fmt.Sprintf(" has only %d cores", c.Load.Cores)
 		case placement.AdvantageLoad:
 			words += " is more loaded"
 		case placement.AdvantageSlots:

@@ -50,6 +50,36 @@ kaji daemon config set cloud.gcp.image go                                    # f
 kaji daemon config set cloud.gcp.everyapi_quota_usd 20                       # limits what the EveryAPI token of a node may spend; default: no limit
 ```
 
+## Machine size
+
+A node has at least 4 cores by default, because agents build and test. With 2 cores it runs one session at a time and suits light work, such as documents, reviews or small scripts.
+
+| Machine | Cores, memory | Machine per hour | With disk and address | Per day | Sessions | Per session and hour |
+| --- | --- | --- | --- | --- | --- | --- |
+| Google Cloud `e2-standard-2` | 2, 8 GB | 0.086 | 0.109 | 2.61 | 1 | 0.109 |
+| **Google Cloud `e2-standard-4`** | 4, 16 GB | 0.172 | 0.195 | 4.68 | 2 | 0.097 |
+| Azure `Standard_D2s_v5` | 2, 8 GB | 0.096 | 0.114 | 2.74 | 1 | 0.114 |
+| **Azure `Standard_D4s_v5`** | 4, 16 GB | 0.192 | 0.210 | 5.04 | 2 | 0.105 |
+| Azure `Standard_D4as_v5` | 4, 16 GB | 0.172 | 0.190 | 4.56 | 2 | 0.095 |
+| AWS `c7i.large` | 2, 4 GB | 0.112 | 0.131 | 3.13 | 1 | 0.131 |
+| AWS `c7i.xlarge` | 4, 8 GB | 0.225 | 0.243 | 5.83 | 2 | 0.121 |
+| **AWS `c7i.2xlarge`** | 8, 16 GB | 0.449 | 0.468 | 11.22 | 2 | 0.234 |
+
+Prices are the list prices in US dollars that the pool counts with, for its default regions and a disk of 100 GB (128 GB at Azure). The defaults are bold. The sessions are those that the pool creates a node for (`cloud_pool.sessions_per_node`); a node with free cores and memory takes more.
+
+- **`instance_type`, `allowed_types` and `cloud_pool.types` in your `config.yaml` win over the defaults.** `kaji cloud pool` shows where the machine type comes from. To use 4 cores where another type is set: `kaji daemon config set cloud.gcp.instance_type e2-standard-4`. If you have a list in `cloud_pool.types`, the type has to be in it.
+- When the usual type of an account is not among the approved ones, the pool takes the cheapest approved one with at least 4 cores. Only if there is none does it take one with 2, then the most expensive, as the cheap ones have too little memory. A type with 2 cores also comes last when the provider refuses the others.
+- Automatic placement uses hosts with 2 cores or fewer only while no larger one has room. Kaji does not know in advance whether work is light. To keep everything else off such a host, give it a taint and let light work tolerate it:
+
+  ```sh
+  kaji daemon config set placement.taints light        # on the small host
+  kaji run --on auto --toleration light "Fix the typos in the README"
+  ```
+
+  Do not do this with nodes that the pool makes: work without the toleration would wait while the pool goes on making nodes that it may not use.
+- `kaji daemon config set placement.max_sessions 2` on a small host lets it run two sessions again.
+- Four cores use twice as much of a provider's core quota. When it is used up, the pool goes on with the next provider.
+
 ## Azure
 
 Use a subscription for the nodes alone: Azure cannot limit a role to the resource groups that Kaji makes. With the `az` command signed in as its owner:
@@ -64,7 +94,7 @@ kaji cloud quote azure                                     # checks the credenti
 ```
 
 - A new role can take some minutes to work. The client secret ends after a year. Repeat the second `az` command before that, or the daemon can no longer destroy its nodes there.
-- New subscriptions, also those with credits, may use only a few cores. Ask for more under Quotas in the portal: a `Standard_D2s_v5` needs 2 of the family Dsv5.
+- New subscriptions, also those with credits, may use only a few cores. Ask for more under Quotas in the portal: a `Standard_D4s_v5` needs 4 of the family Dsv5.
 - Nodes are in `eastus` unless `cloud.azure.region` names another region. The prices in `cloud_pool.types` are for `eastus`, so set your own for a dearer region. That list replaces the types of all providers.
 - A stopped node keeps its disk and its address, and both go on costing money. Each node has a resource group `kaji-node-<id>`, which is deleted with it.
 - Kaji counts list prices and does not know how much credit is left. When credits end, Azure bills the subscription or turns it off.
