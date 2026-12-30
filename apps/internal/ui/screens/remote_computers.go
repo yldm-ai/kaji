@@ -19,6 +19,9 @@ func remoteComputerTitle(cx *core.Scope, app *state.AppState) core.Node {
 		title := core.Text{MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 15, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(func() core.Color { return remoteTheme(cx).Text })}
 		title.ContentFunc = func() string {
 			if computers.Choosing.Get() {
+				if app.RemoteDesktop.SimulatorsPage.Get() {
+					return locales.RemoteDesktopSimulators(cx)
+				}
 				return locales.NavRemoteDesktop(cx)
 			}
 			// Beside the menus of a phone there is room for little more than the name.

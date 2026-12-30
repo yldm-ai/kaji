@@ -43,6 +43,15 @@ func (s *SimulatorsState) Load() {
 	}, func(error) {})
 }
 
+// Supported reports whether the active host's daemon knows about simulators (tracked).
+func (s *SimulatorsState) Supported() bool {
+	cl := s.rd.app.Client()
+	return cl != nil && cl.ServerInfo().Features.RemoteSimulators
+}
+
+// None reports whether the active host said that it has no simulators (tracked).
+func (s *SimulatorsState) None() bool { return s.Loaded.Get() && len(s.List.Get()) == 0 }
+
 // UnsupportedReason says why sim cannot run on the active host, "" when it can or nobody knows (tracked). The app words the reasons it knows the code of, as the daemon's own words are English.
 func (s *SimulatorsState) UnsupportedReason(cx *core.Scope, sim protocol.RemoteSimulator) string {
 	if sim.State != protocol.RemoteSimulatorUnsupported {

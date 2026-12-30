@@ -46,6 +46,8 @@ type RemoteDesktopState struct {
 
 	// Open shows the remote desktop view over the app.
 	Open *core.Signal[bool]
+	// SimulatorsPage has the view offer the host's simulators in place of its screen, until one is picked.
+	SimulatorsPage *core.Signal[bool]
 	// Status is the active host's remote desktop status, loaded as the view or settings open.
 	Status    *core.Signal[*protocol.RemoteDesktopStatus]
 	StatusErr *core.Signal[string]
@@ -149,30 +151,31 @@ type RemoteDesktopState struct {
 
 func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 	r := &RemoteDesktopState{
-		app:           app,
-		Open:          core.NewSignal(cx, false),
-		Status:        core.NewSignal(cx, (*protocol.RemoteDesktopStatus)(nil)),
-		StatusErr:     core.NewSignal(cx, ""),
-		Phase:         core.NewSignal(cx, RemoteDesktopIdle),
-		EndReason:     core.NewSignal(cx, ""),
-		DisplayID:     core.NewSignal(cx, 0),
-		Frame:         core.NewSignalFunc(cx, core.ImageSource{}, nil),
-		FrameSize:     core.NewSignal(cx, core.Size{}),
-		Cursor:        core.NewSignal(cx, core.Point{X: -1, Y: -1}),
-		InputError:    core.NewSignal(cx, ""),
-		Fit:           core.NewSignal(cx, false),
-		Full:          core.NewSignal(cx, false),
-		ViewSize:      core.NewSignal(cx, core.Size{}),
-		Touch:         core.NewSignal(cx, RemoteTouchScroll),
-		trackpad:      core.NewPersisted(cx, "kaji.remoteDesktopTrackpad", false, core.PersistOptions{}),
-		Resuming:      core.NewSignal(cx, false),
-		Still:         core.NewSignalFunc(cx, core.ImageSource{}, nil),
-		Sessions:      core.NewSignalFunc(cx, []protocol.RemoteDesktopSession(nil), nil),
-		LogcatOpen:    core.NewSignal(cx, false),
-		LogcatLoading: core.NewSignal(cx, false),
-		LogcatOutput:  core.NewSignal(cx, ""),
-		LogcatError:   core.NewSignal(cx, ""),
-		LogcatPackage: core.NewSignal(cx, ""),
+		app:            app,
+		Open:           core.NewSignal(cx, false),
+		SimulatorsPage: core.NewSignal(cx, false),
+		Status:         core.NewSignal(cx, (*protocol.RemoteDesktopStatus)(nil)),
+		StatusErr:      core.NewSignal(cx, ""),
+		Phase:          core.NewSignal(cx, RemoteDesktopIdle),
+		EndReason:      core.NewSignal(cx, ""),
+		DisplayID:      core.NewSignal(cx, 0),
+		Frame:          core.NewSignalFunc(cx, core.ImageSource{}, nil),
+		FrameSize:      core.NewSignal(cx, core.Size{}),
+		Cursor:         core.NewSignal(cx, core.Point{X: -1, Y: -1}),
+		InputError:     core.NewSignal(cx, ""),
+		Fit:            core.NewSignal(cx, false),
+		Full:           core.NewSignal(cx, false),
+		ViewSize:       core.NewSignal(cx, core.Size{}),
+		Touch:          core.NewSignal(cx, RemoteTouchScroll),
+		trackpad:       core.NewPersisted(cx, "kaji.remoteDesktopTrackpad", false, core.PersistOptions{}),
+		Resuming:       core.NewSignal(cx, false),
+		Still:          core.NewSignalFunc(cx, core.ImageSource{}, nil),
+		Sessions:       core.NewSignalFunc(cx, []protocol.RemoteDesktopSession(nil), nil),
+		LogcatOpen:     core.NewSignal(cx, false),
+		LogcatLoading:  core.NewSignal(cx, false),
+		LogcatOutput:   core.NewSignal(cx, ""),
+		LogcatError:    core.NewSignal(cx, ""),
+		LogcatPackage:  core.NewSignal(cx, ""),
 
 		Video:         core.NewSignal(cx, 0),
 		VideoStats:    core.NewSignal(cx, RemoteVideoStats{}),
@@ -366,8 +369,14 @@ func (r *RemoteDesktopState) ForgetApp(id string) {
 }
 
 // Show opens the view and starts streaming the chosen display. On a phone or tablet that knows several computers it lists them first: the active one is the computer its sessions were last looked at on, not one the user chose to see.
-func (r *RemoteDesktopState) Show() {
+func (r *RemoteDesktopState) Show() { r.show(false) }
+
+// ShowSimulators opens the view with the simulators of the active host to choose from, in place of its screen. A phone that knows several computers chooses one first, as in Show.
+func (r *RemoteDesktopState) ShowSimulators() { r.show(true) }
+
+func (r *RemoteDesktopState) show(simulators bool) {
 	r.Open.Set(true)
+	r.SimulatorsPage.Set(simulators)
 	// The device shown last may be gone or attached to another computer.
 	if r.ShowsDevice() {
 		r.DisplayID.Set(0)
@@ -392,6 +401,7 @@ func (r *RemoteDesktopState) Close() {
 	r.LogcatOpen.Set(false)
 	r.Computers.Choosing.Set(false)
 	r.Computers.target = HostEntry{}
+	r.SimulatorsPage.Set(false)
 	r.Stop()
 	r.Open.Set(false)
 }
@@ -419,6 +429,7 @@ func (r *RemoteDesktopState) ShowsDevice() bool {
 // ShowDisplay streams another display or device.
 func (r *RemoteDesktopState) ShowDisplay(id int) {
 	was := r.ShowsDevice()
+	r.SimulatorsPage.Set(false)
 	r.DisplayID.Set(id)
 	if r.ShowsDevice() {
 		r.Fit.Set(false)
@@ -453,6 +464,14 @@ func (r *RemoteDesktopState) SetTouch(t RemoteTouch) {
 func (r *RemoteDesktopState) Start() {
 	r.endResume()
 	if r.Computers.retry() {
+		return
+	}
+	if r.SimulatorsPage.GetUntracked() {
+		r.stop()
+		r.EndReason.Set("")
+		r.Phase.Set(RemoteDesktopEnded)
+		r.RefreshStatus()
+		r.Simulators.Load()
 		return
 	}
 	r.start()

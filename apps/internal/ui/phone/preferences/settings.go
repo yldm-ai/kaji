@@ -71,6 +71,7 @@ func SettingsList(cx *core.Scope, app *state.AppState, info func(*core.Scope, st
 		SettingsLine{TestID: "more-projects", Icon: lucide.FolderGit2, Title: func() string { return locales.NavProjects(cx) }, Value: settingsCount(func() int { return len(app.Projects.Get()) }, strconv.Itoa), Push: true, OnPress: dest(state.NavProjects)},
 		SettingsLine{TestID: "more-automations", Icon: lucide.Timer, Title: func() string { return locales.NavAutomations(cx) }, Value: settingsCount(func() int { return settingsRunning(app) }, func(n int) string { return locales.PhSettingsRunning(cx, n) }), Push: true, OnPress: dest(state.NavAutomations)},
 		SettingsLine{TestID: "more-remote-desktop", Icon: lucide.AppWindow, Title: func() string { return locales.NavRemoteDesktop(cx) }, Push: true, OnPress: app.RemoteDesktop.Show},
+		SettingsLine{TestID: "more-simulators", Icon: lucide.TabletSmartphone, Title: func() string { return locales.RemoteDesktopSimulators(cx) }, Push: true, OnPress: app.RemoteDesktop.ShowSimulators},
 		group(state.SettingsGroupSessions, lucide.Bot, settingsCount(func() int { return settingsReady(app) }, func(n int) string { return locales.PhSettingsReady(cx, n) })),
 		group(state.SettingsGroupCode, lucide.Braces, nil),
 		group(state.SettingsGroupConnections, lucide.Network, nil),
