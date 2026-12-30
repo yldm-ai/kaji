@@ -56,6 +56,12 @@ Imports go one way: `protocol` and `sshtunnel` import nothing else of Kaji, `rel
 
 - Name a test file after what it tests (`pull_requests.go` has `pull_requests_test.go`), and its benchmarks `perf_bench_test.go`, never after the round of work that adds them (`perf_pass21_test.go`). `packages/daemon/release/devrelease` refuses such a name.
 
+## Phone UI
+
+- Every change that the phone shows is run in the iOS simulator, tapped through and photographed before a build goes to TestFlight. Headless tests and a merge are no acceptance, and TestFlight is not where a change is tried first.
+- A pull request that changes the phone app has a section `## iOS simulator` in its description, with `Device:`, `Result: PASS`, the steps and a screenshot. Without it the check "Phone in the simulator" fails. Never write PASS for something that did not run in a simulator: say what is missing instead.
+- `make build-phone-store` refuses a commit without an acceptance in `apps/companion/acceptance`. Do not go around it with `nsgo build` or `nsgo publish`. How to try and record it is in `docs/development.md` under "The phone app".
+
 ## Decision Notes
 
 - Before you change a design, search `.agents/notes` for the module or mechanism (`rg --hidden <keyword> .agents/notes`), so that a rejected path is not taken again.
