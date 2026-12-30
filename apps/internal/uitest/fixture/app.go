@@ -147,6 +147,27 @@ func ExpireToasts(app *nsgotest.App) {
 	app.Advance(6 * time.Second)
 }
 
+// WaitOfficeOpen waits until the opening picture of the office has faded out. The models load in real time and the fade runs on the game's clock, which a wait on a target does not move, so the clock has to go on until the loading is done.
+func WaitOfficeOpen(app *nsgotest.App) {
+	const opening = "id:studio-loading"
+	if Headless() {
+		app.WaitForGone(opening, 8*time.Second)
+		return
+	}
+	var next time.Time
+	app.WaitUntil(60*time.Second, func() bool {
+		if !app.Exists(opening) {
+			return true
+		}
+		// The first picture needs real frames of the window, which get no turn while the clock moves without a pause.
+		if now := time.Now(); now.After(next) {
+			app.Advance(time.Second / 3)
+			next = time.Now().Add(250 * time.Millisecond)
+		}
+		return false
+	})
+}
+
 // EnglishStorage explicitly selects English for tests. A missing preference and an empty value follow the system. Storage replaces the whole store, so a test that seeds other entries passes them here.
 func EnglishStorage(entries map[string]string) nsgotest.Option {
 	// Tool scenarios pin the task list explicitly. Campus uses fresh storage and JournalReturn checks an unpinned tool launch.

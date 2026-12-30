@@ -38,23 +38,10 @@ func StudioHostSwitch(t *testing.T) {
 	floors := func(n int) func() bool {
 		return func() bool { return st.StudioCompany.Loaded.Get() && st.StudioCompany.Profile.Get().Floors == n }
 	}
-	// The opening fade runs on the game's clock, which a native wait does not advance.
-	opened := func() {
-		t.Helper()
-		if !fixture.Headless() {
-			for range 24 {
-				if !app.Exists("id:studio-loading") {
-					break
-				}
-				app.Advance(time.Second / 3)
-			}
-		}
-		app.WaitForGone("id:studio-loading", 8*time.Second)
-	}
 	fixture.WaitState(t, app, 10*time.Second, func() bool { return st.ConnStatus.Get() == "connected" })
 	app.Post(func() { st.ActiveNav.Set(state.NavStudio) })
 	app.WaitFor("id:studio-host", 10*time.Second)
-	opened()
+	fixture.WaitOfficeOpen(app)
 	fixture.WaitState(t, app, 5*time.Second, floors(2))
 	app.Screenshot("studio-host/panel")
 
@@ -71,7 +58,7 @@ func StudioHostSwitch(t *testing.T) {
 	app.WaitForGone("id:add-host-dialog", 3*time.Second)
 	app.WaitFor("id:studio-host >> text:Mac Studio", 10*time.Second)
 	fixture.WaitState(t, app, 10*time.Second, floors(protocol.DefaultStudioProfile().Floors))
-	opened()
+	fixture.WaitOfficeOpen(app)
 	app.Screenshot("studio-host/switched")
 
 	added := fixture.ReadState(app, st.ActiveHostID.Get)
@@ -88,7 +75,7 @@ func StudioHostSwitch(t *testing.T) {
 	// A host that cannot be reached says so and does not show the company of the host the app left.
 	remote.Close()
 	app.WaitFor("id:studio-host", 6*time.Second)
-	opened()
+	fixture.WaitOfficeOpen(app)
 	app.Press("id:studio-host")
 	app.WaitFor("id:host-menu-"+added, 3*time.Second)
 	app.Press("id:host-menu-" + added)
@@ -99,7 +86,7 @@ func StudioHostSwitch(t *testing.T) {
 		t.Fatal("the unreachable host shows the company of the host the app left")
 	}
 	// The way back to a reachable host stays on screen.
-	opened()
+	fixture.WaitOfficeOpen(app)
 	app.WaitFor("id:studio-host", 3*time.Second)
 	app.Settle()
 	app.Screenshot("studio-host/offline")
