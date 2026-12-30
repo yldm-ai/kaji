@@ -39,6 +39,7 @@ var split = map[string]int{
 	"github.com/yldm-ai/kaji/packages/daemon/agents/providers":    3,
 	"github.com/yldm-ai/kaji/packages/daemon/agents/session":      4,
 	"github.com/yldm-ai/kaji/packages/daemon/automation/schedule": 3,
+	"github.com/yldm-ai/kaji/packages/daemon/cluster":             2,
 	"github.com/yldm-ai/kaji/packages/daemon/plugins":             2,
 	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease":  1,
 	"github.com/yldm-ai/kaji/packages/daemon/release/rollout":     3,
