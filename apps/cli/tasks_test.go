@@ -87,3 +87,53 @@ func TestCLITasks(t *testing.T) {
 		t.Errorf("the record is\n%s%v", out, err)
 	}
 }
+
+// A task is written, started, moved and accepted from the command line, and Done takes evidence.
+func TestCLITaskBoard(t *testing.T) {
+	d := startLoadedCLIDaemon(t, machineAt(10))
+	addr := d.Addr()
+	task := cliJSON[protocol.TaskRecord](t, addr, "tasks", "create", "Say hello", "--body", "Politely", "--key", "HELLO", "--provider", "demo", "--issue", "https://github.com/yldm-ai/kaji/issues/7")
+	if task.Card == nil || task.Card.Column != protocol.TaskColumnBacklog || task.Card.Body != "Politely" {
+		t.Fatalf("created %+v", task)
+	}
+	if again := cliJSON[protocol.TaskRecord](t, addr, "tasks", "create", "Say hello", "--key", "HELLO"); again.ID != task.ID {
+		t.Errorf("created again as %s", again.ID)
+	}
+	if got := cliJSON[protocol.TaskRecord](t, addr, "tasks", "edit", "HELLO", "--blocked", "nobody is there", "--pr", "https://github.com/yldm-ai/kaji/pull/9"); got.Attention() != protocol.TaskAttentionBlocked || got.Card.Body != "Politely" || len(got.PullRequests) != 1 {
+		t.Errorf("edited %+v", got)
+	}
+	if out, err := runCLI(t, "--host", addr, "tasks", "board"); err != nil || !strings.Contains(out, "Backlog (1)") || !strings.Contains(out, "In Review (0)") || !strings.Contains(out, "BLOCKED: nobody is there") {
+		t.Errorf("the board is\n%s%v", out, err)
+	}
+	cliJSON[protocol.TaskRecord](t, addr, "tasks", "edit", task.ID, "--blocked", "")
+	if got := cliJSON[protocol.TaskRecord](t, addr, "tasks", "move", task.ID, "to-do"); got.Card.Column != protocol.TaskColumnToDo {
+		t.Errorf("moved to %s", got.Card.Column)
+	}
+	cliFails(t, addr, "unknown column", "tasks", "move", task.ID, "later")
+	cliFails(t, addr, "say what to change", "tasks", "edit", task.ID)
+	cliFails(t, addr, "no task", "run", "--task", "tk-nosuch", "hello")
+
+	if out, err := runCLI(t, "--host", addr, "run", "--task", "HELLO", "--cwd", t.TempDir(), "hello"); err != nil {
+		t.Fatalf("%s%v", out, err)
+	}
+	review := func() protocol.TaskColumn {
+		return cliJSON[protocol.TaskBoard](t, addr, "tasks", "board", "--column", "review").Columns[0]
+	}
+	for deadline := time.Now().Add(30 * time.Second); review().Total != 1; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("in review: %+v", review())
+		}
+	}
+	if got := review().Tasks[0]; got.ID != task.ID || got.SessionID == "" || got.Title != "Say hello" {
+		t.Errorf("in review %+v", got)
+	}
+	cliFails(t, addr, "works on the task", "run", "--task", "HELLO", "hello")
+	cliFails(t, addr, "evidence", "tasks", "move", task.ID, "done")
+	cliFails(t, addr, "not a web address", "tasks", "move", task.ID, "done", "--evidence-url", "shot.png")
+	if got := cliJSON[protocol.TaskRecord](t, addr, "tasks", "accept", task.ID, "--evidence", "It said hello", "--by", "QA"); got.Card.Column != protocol.TaskColumnDone || got.Card.Evidence[0].By != "QA" {
+		t.Errorf("accepted %+v", got.Card)
+	}
+	if out, err := runCLI(t, "--host", addr, "tasks", "show", task.ID); err != nil || !strings.Contains(out, "It said hello") || !strings.Contains(out, "Column:") {
+		t.Errorf("the record is\n%s%v", out, err)
+	}
+}

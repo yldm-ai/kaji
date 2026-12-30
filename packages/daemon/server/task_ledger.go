@@ -22,7 +22,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-var taskRecordEqualFast = reflect.TypeOf(protocol.TaskRecord{}).NumField() == 28 &&
+var taskRecordEqualFast = reflect.TypeOf(protocol.TaskRecord{}).NumField() == 31 &&
 	reflect.TypeOf(protocol.TaskDispatcher{}).NumField() == 3 &&
 	reflect.TypeOf(protocol.TaskProgress{}).NumField() == 3 &&
 	reflect.TypeOf(protocol.TaskNeed{}).NumField() == 4 &&
@@ -58,6 +58,9 @@ type taskLedger struct {
 	// lostMu keeps ending the tasks of a lost host apart from its return (task_ledger_lost.go). It comes before mu and syncMu.
 	lostMu sync.Mutex
 
+	// createMu keeps two tasks from being written under one key. It comes before mu.
+	createMu sync.Mutex
+
 	// flushMu has close wait for a flush that is under way.
 	flushMu sync.Mutex
 	queueMu sync.Mutex
@@ -68,7 +71,9 @@ type taskLedger struct {
 
 	syncMu   sync.Mutex
 	watchers map[*wsClient]struct{}
-	hosts    map[string]*taskLedgerHost // by connected host ID
+	// boardWatchers are the clients that show the task board (task_board.go).
+	boardWatchers map[*wsClient]struct{}
+	hosts         map[string]*taskLedgerHost // by connected host ID
 }
 
 // taskChange is what the queue holds for one session.
@@ -82,7 +87,7 @@ func newTaskLedger(d *Daemon) *taskLedger {
 	name, _ := os.Hostname() // the name placement gives this host
 	l := &taskLedger{
 		d: d, serverID: d.cfgMgr.ServerID(), name: cmp.Or(name, "this daemon"), started: time.Now(),
-		queue: map[string]*taskChange{}, watchers: map[*wsClient]struct{}{}, hosts: map[string]*taskLedgerHost{},
+		queue: map[string]*taskChange{}, watchers: map[*wsClient]struct{}{}, boardWatchers: map[*wsClient]struct{}{}, hosts: map[string]*taskLedgerHost{},
 	}
 	l.stopped, l.stop = context.WithCancel(context.Background())
 	return l
@@ -287,6 +292,11 @@ func (l *taskLedger) record(sessionID string, c taskChange, backfill bool) {
 	if live {
 		l.follow(&r, snap, cmp.Or(state, protocol.SessionHookState(snap)), now)
 	}
+	// A task enters the board with its first record. One from before there was a board does while it has not ended: what ended long ago would only bury the rest.
+	if boardable(&r) && (!known && !backfill || !protocol.TaskStatusEnded(r.Status)) {
+		r.PutOnBoard(now)
+	}
+	r.FollowMerge(now)
 	if known {
 		if taskRecordEqualFast {
 			if taskRecordEqual(&beforeRec, &r) {
@@ -320,6 +330,10 @@ func taskRecordEqual(a, b *protocol.TaskRecord) bool {
 		a.Phase != b.Phase ||
 		a.Checkpoint != b.Checkpoint ||
 		a.Failure != b.Failure ||
+		a.Blocked != b.Blocked ||
+		a.MergedInto != b.MergedInto ||
+		// A card is replaced, never changed in place.
+		a.Card != b.Card && !reflect.DeepEqual(a.Card, b.Card) ||
 		a.ContinuedOn != b.ContinuedOn ||
 		!sameJSONTime(a.CreatedAt, b.CreatedAt) ||
 		!sameJSONTime(a.UpdatedAt, b.UpdatedAt) ||
@@ -440,6 +454,13 @@ func (l *taskLedger) describe(r *protocol.TaskRecord, snap protocol.SessionSnaps
 	r.Provider, r.Model = snap.Provider, snap.Model
 	r.Key = cmp.Or(key, snap.Labels[protocol.LabelTaskKey], r.Key)
 	r.Title = cmp.Or(snap.Title, r.Title)
+	if r.Card != nil {
+		r.Title = cmp.Or(r.Card.Title, r.Title)
+	}
+	r.Blocked = ""
+	if p := snap.Progress; p != nil && p.Phase == protocol.PhaseBlocked {
+		r.Blocked = protocol.TaskSummary(cmp.Or(firstNeed(p), p.Activity, "it says that it cannot go on"))
+	}
 	if r.Prompt == "" {
 		if rows, err := l.d.store.ListTimelinePrompts(snap.ID); err == nil && len(rows) > 0 {
 			r.Prompt = protocol.TaskSummary(rows[0].Item.Text)
@@ -508,6 +529,13 @@ func (l *taskLedger) describe(r *protocol.TaskRecord, snap protocol.SessionSnaps
 			p.MergeCommit = cmp.Or(st.MergeCommit, p.MergeCommit)
 		}
 	}
+}
+
+func firstNeed(p *protocol.SessionProgress) string {
+	if len(p.Needs) == 0 {
+		return ""
+	}
+	return p.Needs[0].Text
 }
 
 // taskGoalStep is TaskProgress.Step of a goal.
@@ -697,10 +725,17 @@ func (l *taskLedger) dispatch(req protocol.CreateWorkspaceRequest) string {
 	}
 	r.DispatchedBy = protocol.ParseTaskDispatcher(labels[protocol.LabelDispatchedBy])
 	r.DispatchedBy.HostName = ""
-	r.Key = labels[protocol.LabelTaskKey]
-	r.Title, r.Prompt = cmp.Or(cfg.Title, req.Title, protocol.DeriveSessionTitle(req.InitialPrompt)), protocol.TaskSummary(req.InitialPrompt)
+	r.Key = cmp.Or(labels[protocol.LabelTaskKey], r.Key)
+	title := ""
+	if r.Card != nil {
+		title = r.Card.Title
+	}
+	r.Title, r.Prompt = cmp.Or(title, cfg.Title, req.Title, protocol.DeriveSessionTitle(req.InitialPrompt)), protocol.TaskSummary(req.InitialPrompt)
 	r.Provider, r.Model, r.Branch = cfg.Provider, cfg.Model, req.BranchName
 	r.SetStatus(protocol.TaskQueued, protocol.TaskEventDispatched, "", now)
+	if boardable(&r) {
+		r.PutOnBoard(now)
+	}
 	r.UpdatedAt = now
 	l.save(r)
 	return id

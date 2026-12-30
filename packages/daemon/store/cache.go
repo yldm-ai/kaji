@@ -4993,6 +4993,7 @@ func cloneTaskRecord(r protocol.TaskRecord) protocol.TaskRecord {
 	if r.FinishedAt != nil {
 		r.FinishedAt = cloneTimePtr(r.FinishedAt)
 	}
+	// Card stays shared: it is replaced, never changed in place.
 	if r.History != nil {
 		r.History = slices.Clone(r.History)
 	}

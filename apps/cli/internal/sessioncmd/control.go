@@ -500,7 +500,17 @@ func ledgerLine(l *protocol.ControlLedger) string {
 	if n := l.OutOfReach; n > 0 {
 		counts = append(counts, fmt.Sprintf("%d waiting for an answer on offline hosts", n))
 	}
-	return fmt.Sprintf("Task ledger, %d in all: %s", l.Total, strings.Join(counts, ", "))
+	out := fmt.Sprintf("Task ledger, %d in all: %s", l.Total, strings.Join(counts, ", "))
+	if b := l.Board; b != nil {
+		out += "\nTask board: " + b.String()
+		for _, a := range b.Attention {
+			out += fmt.Sprintf("\n  %s: %s in %s, %s", strings.ToUpper(a.Reason), a.ID, protocol.TaskColumnName(a.Column), cmdutil.OrDash(cmdutil.OneLine(a.Title, 60)))
+		}
+		if n := b.AttentionTotal - len(b.Attention); n > 0 {
+			out += fmt.Sprintf("\n  %d more need somebody: kaji tasks board", n)
+		}
+	}
+	return out
 }
 
 // printHostDetails lists what goes on at the hosts besides their sessions, as far as it is worth a look.
