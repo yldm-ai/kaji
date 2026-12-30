@@ -91,12 +91,13 @@ func (p *taskPage) row(cx *core.Scope, item func() protocol.TaskRecord, _ func()
 			return l
 		}}
 	}
-	return phone.OrderPress(cx, "task-row-"+id, func() string { return phone.Spoken(title(), waits(), place()) }, core.Style{MinHeight: core.Pt(56), Padding: core.Symmetric(10, phone.Inset), Gap: 2, JustifyContent: core.JustifyCenter, AlignItems: core.AlignStretch},
+	// Without an icon the hairline under it starts at the edge of its words.
+	return plainRow{core.View{Children: []core.Node{phone.OrderPress(cx, "task-row-"+id, func() string { return phone.Spoken(title(), waits(), place()) }, core.Style{MinHeight: core.Pt(56), Padding: core.Symmetric(10, phone.Inset), Gap: 2, JustifyContent: core.JustifyCenter, AlignItems: core.AlignStretch},
 		func() { p.board.Show(core.Untracked(cx, item)) },
 		phone.Label(title, phone.TypeLabel, p.colors.Text, 2),
 		line("task-waits-"+id, waits, phone.TypeBody, func() core.Color { return p.attention(item()) }, 2),
 		line("task-place-"+id, place, phone.TypeMeta, p.colors.Faint, 1),
-	)
+	)}}}
 }
 
 // attention is rose for what failed and orange for what waits.

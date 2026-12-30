@@ -17,8 +17,8 @@ func TaskBoard(t *testing.T) {
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	app.WaitFor("id:nav-tasks", 10*time.Second)
-	app.Press("id:nav-tasks")
+	app.WaitFor("id:nav-task-board", 10*time.Second)
+	app.Press("id:nav-task-board")
 	app.WaitFor("id:task-board-new", 10*time.Second)
 	for _, c := range protocol.TaskColumns {
 		app.Find("id:task-column-" + c)
@@ -67,7 +67,7 @@ func TaskBoard(t *testing.T) {
 	app.WaitFor("id:task-blocked", 5*time.Second)
 	app.Clear("id:task-blocked")
 	app.Press("id:task-save")
-	app.WaitUntil(10*time.Second, func() bool { return !app.Exists("id:task-waits-"+task.ID) })
+	app.WaitUntil(10*time.Second, func() bool { return !app.Exists("id:task-waits-" + task.ID) })
 
 	move := func(column string) {
 		t.Helper()
