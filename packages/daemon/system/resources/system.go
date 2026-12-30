@@ -12,6 +12,7 @@ import (
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/load"
 	"github.com/shirou/gopsutil/v4/mem"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/memlimit"
 )
 
 const (
@@ -132,11 +133,13 @@ func readLoad1(ctx context.Context) (float64, bool) {
 	return avg.Load1, true
 }
 
-// readMemory returns total physical memory and the bytes available without swapping, which counts reclaimable cache (free plus inactive pages on macOS, MemAvailable and the cache of ZFS on Linux, the standby list on Windows).
+// readMemory returns the memory that this process and its programs may use and the bytes available without swapping, which counts reclaimable cache (free plus inactive pages on macOS, MemAvailable and the cache of ZFS on Linux, the standby list on Windows). Where a container, a service or the slice of the user has a limit, that is the total: the rest of the computer's memory is not there for agents.
 func readMemory(ctx context.Context) (total, available uint64, ok bool) {
 	vm, err := mem.VirtualMemoryWithContext(ctx)
 	if err != nil || vm.Total == 0 {
 		return 0, 0, false
 	}
-	return vm.Total, min(vm.Available+reclaimableARC(), vm.Total), true
+	limit, room := memlimit.Own()
+	total = min(vm.Total, limit)
+	return total, min(vm.Available+reclaimableARC(), room, total), true
 }

@@ -61,7 +61,7 @@ func controlsCPU(group cgroup) bool {
 func capSlice() error {
 	ctx, cancel := context.WithTimeout(context.Background(), sliceTimeout)
 	defer cancel()
-	conn, err := systemd.NewUserConnectionContext(ctx)
+	conn, err := userConn(ctx)
 	if err != nil {
 		return err
 	}

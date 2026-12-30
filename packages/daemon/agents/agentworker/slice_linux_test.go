@@ -11,8 +11,33 @@ import (
 	"time"
 )
 
+// withoutBus leaves the user's systemd reachable only as on a server without dbus-user-session.
+func withoutBus(t *testing.T) {
+	own := systemdSocket()
+	if !exists(own) {
+		t.Skip("the user's systemd has no socket of its own here")
+	}
+	dir := t.TempDir()
+	if err := os.Symlink(filepath.Dir(own), filepath.Join(dir, "systemd")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+	if userBus() {
+		t.Fatal("there is still a message bus")
+	}
+}
+
 // TestOwnSliceHoldsAWorkerAndItsPrograms moves a program that has started another one already, and has the kernel end a third for its memory.
 func TestOwnSliceHoldsAWorkerAndItsPrograms(t *testing.T) {
+	t.Run("over the bus", testOwnSlice)
+	t.Run("without a bus", func(t *testing.T) {
+		withoutBus(t)
+		testOwnSlice(t)
+	})
+}
+
+func testOwnSlice(t *testing.T) {
 	if !userSystemd() {
 		t.Skip("no systemd manages this user's programs")
 	}

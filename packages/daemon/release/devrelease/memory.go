@@ -5,15 +5,11 @@ package devrelease
 import (
 	"context"
 	"math"
-	"os"
-	"path"
-	"path/filepath"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/shirou/gopsutil/v4/mem"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/memlimit"
 )
 
 // Budget is memory that commands share which run at the same time. Each takes what it is expected to need before it starts and gives it back when it ended. How much there is comes from the system, so the commands of a rollout stay below the limits of its service, and leave room for others that grow meanwhile.
@@ -108,72 +104,6 @@ func freeMemory(ctx context.Context) uint64 {
 	if vm, err := mem.VirtualMemoryWithContext(ctx); err == nil {
 		free = vm.Available / 2
 	}
-	return min(free, cgroupRoom("/proc/self/cgroup", "/sys/fs/cgroup"))
-}
-
-// cgroupRoom returns how much memory the limits of the cgroup in the file self, and of those above it, leave. root is where the hierarchy of version 2 is mounted. Without a limit, and on a system without such cgroups, it is math.MaxUint64.
-//
-// Above memory.high the kernel slows the processes down and above memory.max it kills one, so both count.
-func cgroupRoom(self, root string) uint64 {
-	room := uint64(math.MaxUint64)
-	data, err := os.ReadFile(self)
-	if err != nil {
-		return room
-	}
-	for line := range strings.Lines(string(data)) {
-		name, ok := strings.CutPrefix(strings.TrimSpace(line), "0::")
-		if !ok {
-			continue
-		}
-		for name = path.Clean("/" + name); ; name = path.Dir(name) {
-			dir := filepath.Join(root, name)
-			limit := min(cgroupLimit(filepath.Join(dir, "memory.high")), cgroupLimit(filepath.Join(dir, "memory.max")))
-			if limit != math.MaxUint64 {
-				room = min(room, limit-min(limit, cgroupUse(dir)))
-			}
-			if name == "/" {
-				return room
-			}
-		}
-	}
-	return room
-}
-
-// cgroupLimit reads a limit. The word "max" means none, and the root has no such file.
-func cgroupLimit(file string) uint64 {
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return math.MaxUint64
-	}
-	n, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
-	if err != nil {
-		return math.MaxUint64
-	}
-	return n
-}
-
-// cgroupUse returns the memory of a cgroup without what the kernel takes back when it is needed: the cache of files on a disk, which a build fills soon. Files on a tmpfs stay counted.
-func cgroupUse(dir string) uint64 {
-	data, err := os.ReadFile(filepath.Join(dir, "memory.current"))
-	if err != nil {
-		return 0
-	}
-	use, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
-	if err != nil {
-		return 0
-	}
-	stat, err := os.ReadFile(filepath.Join(dir, "memory.stat"))
-	if err != nil {
-		return use
-	}
-	for line := range strings.Lines(string(stat)) {
-		name, value, _ := strings.Cut(strings.TrimSpace(line), " ")
-		switch name {
-		case "active_file", "inactive_file", "slab_reclaimable":
-			if n, err := strconv.ParseUint(value, 10, 64); err == nil {
-				use -= min(use, n)
-			}
-		}
-	}
-	return use
+	_, room := memlimit.Own()
+	return min(free, room)
 }

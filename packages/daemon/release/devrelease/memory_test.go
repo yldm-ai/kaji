@@ -15,42 +15,6 @@ import (
 	"time"
 )
 
-func TestCgroupRoom(t *testing.T) {
-	const gb = 1 << 30
-	for name, c := range map[string]struct {
-		self  string
-		files map[string]string
-		want  uint64
-	}{
-		"no limit":       {"0::/system.slice/kaji.service\n", map[string]string{"system.slice/kaji.service/memory.high": "max\n", "system.slice/kaji.service/memory.max": "max\n", "system.slice/kaji.service/memory.current": "5\n"}, math.MaxUint64},
-		"high is lower":  {"0::/system.slice/kaji.service\n", map[string]string{"system.slice/kaji.service/memory.high": "8589934592\n", "system.slice/kaji.service/memory.max": "15032385536\n", "system.slice/kaji.service/memory.current": "1073741824\n"}, 7 * gb},
-		"only max":       {"0::/a\n", map[string]string{"a/memory.high": "max\n", "a/memory.max": "2147483648\n", "a/memory.current": "1073741824\n"}, gb},
-		"parent":         {"0::/a/b\n", map[string]string{"a/memory.max": "3221225472\n", "a/memory.current": "2147483648\n", "a/b/memory.max": "8589934592\n", "a/b/memory.current": "0\n"}, gb},
-		"cache of files": {"0::/a\n", map[string]string{"a/memory.max": "4294967296\n", "a/memory.current": "4294967296\n", "a/memory.stat": "anon 0\nfile 3221225472\nshmem 1073741824\ninactive_file 1073741824\nactive_file 536870912\nslab_reclaimable 536870912\n"}, 2 * gb},
-		"over the limit": {"0::/a\n", map[string]string{"a/memory.high": "1073741824\n", "a/memory.current": "2147483648\n"}, 0},
-		"a container":    {"0::/\n", map[string]string{"memory.max": "2147483648\n", "memory.current": "1073741824\n"}, gb},
-		"version 1":      {"4:memory:/a\n1:name=systemd:/a\n", map[string]string{"a/memory.max": "1\n"}, math.MaxUint64},
-	} {
-		root := t.TempDir()
-		for file, content := range c.files {
-			path := filepath.Join(root, file)
-			if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte(content), 0o600)); err != nil {
-				t.Fatal(err)
-			}
-		}
-		self := filepath.Join(t.TempDir(), "cgroup")
-		if err := os.WriteFile(self, []byte(c.self), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if got := cgroupRoom(self, root); got != c.want {
-			t.Errorf("%s: %d, want %d", name, got, c.want)
-		}
-	}
-	if got := cgroupRoom(filepath.Join(t.TempDir(), "none"), "/sys/fs/cgroup"); got != math.MaxUint64 {
-		t.Errorf("a system without cgroups: %d", got)
-	}
-}
-
 // Commands of all kinds share one budget, whatever each of them would have found free alone.
 func TestBudgetIsShared(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
