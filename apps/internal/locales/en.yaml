@@ -7154,6 +7154,14 @@ botsEmptyTitle:
   message: Persistent AI teammates
 botsEmptyBody:
   message: Create a bot with its own soul, memory, work items, Look Around suggestions, and connectors.
+botsStarterTeamTitle:
+  message: Build your first team
+botsStarterTeamBody:
+  message: Add bots for bug investigation, pull request review and standup notes, together in one group. Their schedules start paused.
+botsStarterTeamAdd:
+  message: Add starter team
+botsStarterTeamName:
+  message: First team
 botsTabHome:
   message: Messages
   description: The bot conversation tab.

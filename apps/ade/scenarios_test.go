@@ -443,4 +443,5 @@ func TestKajiTerminalLook(t *testing.T)      { acceptance.TerminalLook(t) }
 
 func TestKajiSlidesStayInTheirPlace(t *testing.T) { acceptance.SlidesStayInTheirPlace(t) }
 
-func TestKajiSiteShots(t *testing.T) { site.Shots(t) }
+func TestKajiSiteShots(t *testing.T)   { site.Shots(t) }
+func TestKajiStarterTeam(t *testing.T) { automation.StarterTeam(t, false) }

@@ -4788,6 +4788,10 @@ const (
 	textBotsNewGroup
 	textBotsEmptyTitle
 	textBotsEmptyBody
+	textBotsStarterTeamTitle
+	textBotsStarterTeamBody
+	textBotsStarterTeamAdd
+	textBotsStarterTeamName
 	textBotsTabHome
 	textBotsTabMessages
 	textBotsTabActivity
@@ -9454,6 +9458,10 @@ var keyOfText = [numTexts]string{
 	"botsNewGroup",
 	"botsEmptyTitle",
 	"botsEmptyBody",
+	"botsStarterTeamTitle",
+	"botsStarterTeamBody",
+	"botsStarterTeamAdd",
+	"botsStarterTeamName",
 	"botsTabHome",
 	"botsTabMessages",
 	"botsTabActivity",
@@ -14118,6 +14126,10 @@ New bot
 New bot group
 Persistent AI teammates
 Create a bot with its own soul, memory, work items, Look Around suggestions, and connectors.
+Build your first team
+Add bots for bug investigation, pull request review and standup notes, together in one group. Their schedules start paused.
+Add starter team
+First team
 Messages
 Messages
 Activity
@@ -18782,6 +18794,10 @@ Issue とプルリクエスト
 新規ボットグループ
 常駐 AI チームメイト
 独自の Soul・Memory・作業アイテム・Look Around 提案・コネクターを持つボットを作成できます。
+最初のチームを作る
+バグ調査、プルリクエストのレビュー、スタンドアップのメモを担当するボットを、1 つのグループにまとめて追加します。定期実行は一時停止の状態で始まります。
+スターターチームを追加
+最初のチーム
 メッセージ
 メッセージ
 アクティビティ
@@ -23446,6 +23462,10 @@ Issue 和 Pull Request
 新建机器人群组
 持久化 AI 队友
 创建拥有独立 Soul、Memory、工作项、只读巡检建议和外部连接器的机器人。
+组建你的第一支团队
+添加负责缺陷排查、Pull Request 审查和站会纪要的机器人，并编入同一个群组。它们的定时任务默认处于暂停状态。
+添加入门团队
+第一支团队
 消息
 消息
 活动
@@ -80398,6 +80418,34 @@ func BotsEmptyBody(cx *core.Scope) string { return textFor(cx, textBotsEmptyBody
 
 // BotsEmptyBody is the package's BotsEmptyBody in the language of msgs.
 func (msgs Messages) BotsEmptyBody() string { return msgs.text(textBotsEmptyBody) }
+
+// BotsStarterTeamTitle says "Build your first team"
+// in the language the app shows under cx.
+func BotsStarterTeamTitle(cx *core.Scope) string { return textFor(cx, textBotsStarterTeamTitle) }
+
+// BotsStarterTeamTitle is the package's BotsStarterTeamTitle in the language of msgs.
+func (msgs Messages) BotsStarterTeamTitle() string { return msgs.text(textBotsStarterTeamTitle) }
+
+// BotsStarterTeamBody says "Add bots for bug investigation, pull request review and standup notes, together in one group. Their schedules start paused."
+// in the language the app shows under cx.
+func BotsStarterTeamBody(cx *core.Scope) string { return textFor(cx, textBotsStarterTeamBody) }
+
+// BotsStarterTeamBody is the package's BotsStarterTeamBody in the language of msgs.
+func (msgs Messages) BotsStarterTeamBody() string { return msgs.text(textBotsStarterTeamBody) }
+
+// BotsStarterTeamAdd says "Add starter team"
+// in the language the app shows under cx.
+func BotsStarterTeamAdd(cx *core.Scope) string { return textFor(cx, textBotsStarterTeamAdd) }
+
+// BotsStarterTeamAdd is the package's BotsStarterTeamAdd in the language of msgs.
+func (msgs Messages) BotsStarterTeamAdd() string { return msgs.text(textBotsStarterTeamAdd) }
+
+// BotsStarterTeamName says "First team"
+// in the language the app shows under cx.
+func BotsStarterTeamName(cx *core.Scope) string { return textFor(cx, textBotsStarterTeamName) }
+
+// BotsStarterTeamName is the package's BotsStarterTeamName in the language of msgs.
+func (msgs Messages) BotsStarterTeamName() string { return msgs.text(textBotsStarterTeamName) }
 
 // BotsTabHome says "Messages"
 // in the language the app shows under cx.
