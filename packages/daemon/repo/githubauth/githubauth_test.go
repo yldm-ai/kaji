@@ -242,3 +242,12 @@ func TestExpiredTokenThatCannotBeRenewed(t *testing.T) {
 		t.Fatal("still signed in")
 	}
 }
+
+func TestTheAppOfKajiIsForGitHubOnly(t *testing.T) {
+	for web, want := range map[string]string{"": DefaultClientID, WebURL + "/": DefaultClientID, "https://github.example.com": ""} {
+		s := New(Options{Store: &memStore{m: map[string]string{}}, WebURL: web})
+		if st, err := s.Status(); err != nil || st.ClientID != want {
+			t.Errorf("%q signs in with %q, want %q (%v)", web, st.ClientID, want, err)
+		}
+	}
+}

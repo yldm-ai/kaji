@@ -35,8 +35,8 @@ const (
 	defaultLimit = 100
 )
 
-// DefaultClientID is the OAuth app, with device flow enabled, that Kaji signs in with. It is public, so it belongs here once the app is registered. Without one the user names an app of their own.
-var DefaultClientID = ""
+// DefaultClientID is Kaji's OAuth app on github.com, which belongs to the organization yldm-ai and has device flow enabled. It is public, and the app has no secret that Kaji uses.
+const DefaultClientID = "Ov23lijuS1Ig6pxeTIOc"
 
 var (
 	ErrNotConnected = errors.New("the daemon is not signed in to GitHub: sign in with kaji project github login, or in the Add project dialog")
@@ -53,7 +53,7 @@ type Store interface {
 
 type Options struct {
 	Store Store
-	// ClientID is the configured OAuth app, "" for DefaultClientID.
+	// ClientID is the OAuth app to sign in with. Without one, github.com has DefaultClientID.
 	ClientID func() string
 	Log      *slog.Logger
 	// OnChanged is called after a sign-in began, ended or was removed; signedIn is set when one has just succeeded.
@@ -110,7 +110,10 @@ func (s *Service) clientID() string {
 			return id
 		}
 	}
-	return DefaultClientID
+	if s.opts.WebURL == WebURL {
+		return DefaultClientID
+	}
+	return ""
 }
 
 func (s *Service) oauth(clientID string) *oauth2.Config {

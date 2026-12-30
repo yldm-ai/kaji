@@ -25,7 +25,11 @@ type ProviderAuthOptions struct {
 // gitHubClientID is the OAuth app for every GitHub sign-in of this daemon. Both dialogs keep one the user enters in Projects.
 func (d *Daemon) gitHubClientID() string {
 	cfg := d.cfgMgr.Config()
-	for _, id := range []string{cfg.Projects.GitHubClientID, cfg.ProviderOAuth.GitHubClientID, os.Getenv("KAJI_GITHUB_CLIENT_ID"), githubauth.DefaultClientID} {
+	builtIn := githubauth.DefaultClientID
+	if gh := d.opts.GitHub; gh != nil {
+		builtIn = gh.ClientID
+	}
+	for _, id := range []string{cfg.Projects.GitHubClientID, cfg.ProviderOAuth.GitHubClientID, os.Getenv("KAJI_GITHUB_CLIENT_ID"), builtIn} {
 		if id = strings.TrimSpace(id); id != "" {
 			return id
 		}
