@@ -23,6 +23,14 @@ func signInRefused(a protocol.SessionSnapshot) bool {
 	return a.Status == protocol.SessionStatusError && a.LastError != "" && providers.IsSignInError(errors.New(a.LastError))
 }
 
+// SignInRecheckPending reports whether a failed session with a refused sign-in still has automatic rechecks remaining while recheck_needs_after is enabled.
+func SignInRecheckPending(a protocol.SessionSnapshot, delay time.Duration) bool {
+	if delay <= 0 || !signInRefused(a) {
+		return false
+	}
+	return a.Progress == nil || a.Progress.Recheck == nil || a.Progress.Recheck.Times < protocol.MaxSessionRechecks
+}
+
 // recheckSinceLocked is since when the session waits for something that it said itself or that a sign-in would solve, nil when it does not or something else holds it. An open question or permission is a real one and is never checked again. Caller holds la.mu.
 func (la *liveSession) recheckSinceLocked() *time.Time {
 	a := la.snap

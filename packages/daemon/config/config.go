@@ -644,6 +644,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if _, err := cfg.ArchiveFinishedDelay(); err != nil {
 		return err
 	}
+	if _, err := cfg.ArchiveFailedDelay(); err != nil {
+		return err
+	}
 	if _, err := cfg.RecheckNeedsDelay(); err != nil {
 		return err
 	}

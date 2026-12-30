@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -36,20 +38,22 @@ func (b *mergeBench) worktree(branch string) protocol.Workspace {
 	return resp.Workspace
 }
 
-// Sessions that are done or failed go after a day without any setting, with what they left running and with their worktree. Work that is nowhere else keeps both.
+// Failed sessions are reclaimed after two hours (snapshotting any uncommitted work before removing the worktree), while done sessions stay for a day and are kept when they have uncommitted changes.
 func TestOverSessionsAreReclaimed(t *testing.T) {
 	b := newMergeBench(t)
 	d := b.d
 	in := func(ws protocol.Workspace) func(*protocol.CreateSessionRequest) {
 		return func(r *protocol.CreateSessionRequest) { r.WorkspaceID = ws.ID }
 	}
-	failed, done, dirty, shared := b.worktree("feat/failed"), b.worktree("feat/done"), b.worktree("feat/dirty"), b.worktree("feat/shared")
+	failed, done, dirtyFailed, dirtyDone, shared := b.worktree("feat/failed"), b.worktree("feat/done"), b.worktree("feat/dirty-failed"), b.worktree("feat/dirty-done"), b.worktree("feat/shared")
 	inFailed, inDone := failedIn(t, d, failed.Cwd, in(failed)), finishedIn(t, d, done.Cwd, in(done), func(r *protocol.CreateSessionRequest) { r.Prompt = "leave something in the background" })
 	if got, _ := d.sessions.Get(inDone.ID); len(got.BackgroundWork) == 0 {
 		t.Fatal("the session left nothing running")
 	}
-	writeFile(t, dirty.Cwd, "app.txt", "not committed\n")
-	inDirty := failedIn(t, d, dirty.Cwd, in(dirty))
+	writeFile(t, dirtyFailed.Cwd, "app.txt", "failed uncommitted\n")
+	inDirtyFailed := failedIn(t, d, dirtyFailed.Cwd, in(dirtyFailed))
+	writeFile(t, dirtyDone.Cwd, "app.txt", "done uncommitted\n")
+	inDirtyDone := finishedIn(t, d, dirtyDone.Cwd, in(dirtyDone))
 	inShared := failedIn(t, d, shared.Cwd, in(shared))
 	running, err := d.sessions.Create(protocol.CreateSessionRequest{Cwd: shared.Cwd, WorkspaceID: shared.ID, Config: protocol.SessionConfig{Provider: "demo"}, Prompt: "hang forever"})
 	if err != nil {
@@ -67,15 +71,16 @@ func TestOverSessionsAreReclaimed(t *testing.T) {
 		go func() { _ = server.Wait(); close(ended) }()
 	}
 
-	archivePass(t, d, 23*time.Hour)
-	if n := len(d.sessions.List("", false)); n != 5 {
-		t.Fatalf("%d sessions left within the first day, want 5", n)
+	archivePass(t, d, time.Hour)
+	if n := len(d.sessions.List("", false)); n != 6 {
+		t.Fatalf("%d sessions left within the first hour, want 6", n)
 	}
-	archivePass(t, d, 25*time.Hour)
+	// After 3 hours: failed sessions (clean and dirty) are reclaimed, while done sessions still wait for 24h.
+	archivePass(t, d, 3*time.Hour)
 	for name, c := range map[string]struct {
 		id string
 		ws protocol.Workspace
-	}{"failed": {inFailed.ID, failed}, "done": {inDone.ID, done}} {
+	}{"failed": {inFailed.ID, failed}, "dirty failed": {inDirtyFailed.ID, dirtyFailed}} {
 		got, _ := d.sessions.Get(c.id)
 		if !got.Archived || !got.Finish.AutoArchived || len(got.BackgroundWork) > 0 {
 			t.Errorf("%s: archived = %v, %+v, background work %v", name, got.Archived, got.Finish, got.BackgroundWork)
@@ -84,6 +89,9 @@ func TestOverSessionsAreReclaimed(t *testing.T) {
 			t.Errorf("%s: its worktree is still there, archived = %v", name, ws.Archived)
 		}
 	}
+	if got := gitCmd(t, b.repo, "show", reclaimedSnapshotRef(dirtyFailed.ID)+":app.txt"); got != "failed uncommitted\n" {
+		t.Errorf("reclaimed failed snapshot app.txt = %q, want %q", got, "failed uncommitted\n")
+	}
 	if server != nil {
 		select {
 		case <-ended:
@@ -91,14 +99,26 @@ func TestOverSessionsAreReclaimed(t *testing.T) {
 			t.Error("what the failed session left running still runs")
 		}
 	}
-	if got, _ := d.sessions.Get(inDirty.ID); got.Archived || got.Finish.Kept == nil || got.Finish.Kept.Cause != protocol.KeepUncommitted || !isDir(dirty.Cwd) {
-		t.Errorf("a failed session with changes: archived = %v, %+v", got.Archived, got.Finish)
-	}
 	if got, _ := d.sessions.Get(inShared.ID); !got.Archived || b.now(shared.ID).Archived || !isDir(shared.Cwd) {
 		t.Errorf("beside a running session: archived = %v, workspace archived = %v", got.Archived, b.now(shared.ID).Archived)
 	}
+	if got, _ := d.sessions.Get(inDone.ID); got.Archived {
+		t.Error("done session was archived before 24h")
+	}
 	if got, _ := d.sessions.Get(running.ID); got.Archived {
 		t.Error("a running session was archived")
+	}
+
+	// After 25 hours: clean done session is reclaimed, dirty done session stays kept for uncommitted changes.
+	archivePass(t, d, 25*time.Hour)
+	if got, _ := d.sessions.Get(inDone.ID); !got.Archived || !got.Finish.AutoArchived || len(got.BackgroundWork) > 0 {
+		t.Errorf("done: archived = %v, %+v, background work %v", got.Archived, got.Finish, got.BackgroundWork)
+	}
+	if ws := b.now(done.ID); !ws.Archived || isDir(ws.Cwd) {
+		t.Errorf("done: its worktree is still there, archived = %v", ws.Archived)
+	}
+	if got, _ := d.sessions.Get(inDirtyDone.ID); got.Archived || got.Finish.Kept == nil || got.Finish.Kept.Cause != protocol.KeepUncommitted || !isDir(dirtyDone.Cwd) {
+		t.Errorf("a done session with changes: archived = %v, %+v", got.Archived, got.Finish)
 	}
 
 	// Taking the workspace back brings its conversation along and starts the time anew.
@@ -108,7 +128,7 @@ func TestOverSessionsAreReclaimed(t *testing.T) {
 	if got, _ := d.sessions.Get(inFailed.ID); got.Archived || !isDir(failed.Cwd) {
 		t.Fatalf("after taking it back: archived = %v, folder = %v", got.Archived, isDir(failed.Cwd))
 	}
-	archivePass(t, d, 23*time.Hour)
+	archivePass(t, d, time.Hour)
 	if got, _ := d.sessions.Get(inFailed.ID); got.Archived || !isDir(failed.Cwd) {
 		t.Error("what was taken back went again at once")
 	}
@@ -141,19 +161,24 @@ func TestALeftProgram(t *testing.T) {
 func TestLeftProgramsEndUnlessTheWorktreeIsWanted(t *testing.T) {
 	b := newMergeBench(t)
 	d := b.d
-	left := func(branch string, dirty bool) (protocol.Workspace, protocol.SessionSnapshot, <-chan struct{}) {
+	left := func(branch string, dirty, done bool) (protocol.Workspace, protocol.SessionSnapshot, <-chan struct{}) {
 		t.Helper()
 		ws := b.worktree(branch)
 		if dirty {
 			writeFile(t, ws.Cwd, "app.txt", "not committed\n")
 		}
-		a := failedIn(t, d, ws.Cwd, func(r *protocol.CreateSessionRequest) { r.WorkspaceID = ws.ID })
+		var a protocol.SessionSnapshot
+		if done {
+			a = finishedIn(t, d, ws.Cwd, func(r *protocol.CreateSessionRequest) { r.WorkspaceID = ws.ID })
+		} else {
+			a = failedIn(t, d, ws.Cwd, func(r *protocol.CreateSessionRequest) { r.WorkspaceID = ws.ID })
+		}
 		return ws, a, leaveRunning(t, ws.Cwd, a)
 	}
-	snoozed, inSnoozed, snoozedEnd := left("feat/snoozed", false)
-	dirty, inDirty, dirtyEnd := left("feat/dirty", true)
-	shared, _, sharedEnd := left("feat/shared", true)
-	beside, _, besideEnd := left("feat/beside", true)
+	snoozed, inSnoozed, snoozedEnd := left("feat/snoozed", false, false)
+	dirty, inDirty, dirtyEnd := left("feat/dirty", true, true)
+	shared, _, sharedEnd := left("feat/shared", true, false)
+	beside, _, besideEnd := left("feat/beside", true, false)
 	if ok, err := d.sessions.ArchiveFinished(inSnoozed.ID, inSnoozed.Finish.At, 0); err != nil || !ok {
 		t.Fatalf("archived = %v, %v", ok, err)
 	}
@@ -244,4 +269,232 @@ func TestReclaimCanBeSwitchedOff(t *testing.T) {
 	if ids := b.now(ws.ID).ArchivedSessionIDs; slices.Contains(ids, a.ID) {
 		t.Error("the workspace was archived")
 	}
+}
+
+func TestFailedSessionReclaimSnapshotsWorktreeAndPreservesBranch(t *testing.T) {
+	b := newMergeBench(t)
+	d := b.d
+	writeFile(t, b.repo, ".gitignore", ".env\nignored_gen.txt\n")
+	gitCmd(t, b.repo, "add", ".gitignore")
+	gitCmd(t, b.repo, "commit", "-m", "ignore generated and env files")
+
+	// 1. Dispatched failed session with unpushed commit, uncommitted edit, untracked file, and gitignored file.
+	dispatched := b.worktree("feat/failed-dispatched")
+	writeFile(t, dispatched.Cwd, "committed.txt", "unpushed commit\n")
+	gitCmd(t, dispatched.Cwd, "add", "committed.txt")
+	gitCmd(t, dispatched.Cwd, "commit", "-m", "wip commit")
+	writeFile(t, dispatched.Cwd, "app.txt", "dirty tracked edit\n")
+	writeFile(t, dispatched.Cwd, "untracked.txt", "new untracked file\n")
+	writeFile(t, dispatched.Cwd, "ignored_gen.txt", "generated artifact\n")
+	inDispatched := failedIn(t, d, dispatched.Cwd, func(r *protocol.CreateSessionRequest) {
+		r.WorkspaceID = dispatched.ID
+		r.Config.Labels = map[string]string{protocol.LabelDispatchedBy: "cli||macstudio.local"}
+	})
+
+	// 2. Interactive failed session with risky gitignored .env file: session archives, worktree stays.
+	interactive := b.worktree("feat/failed-interactive")
+	writeFile(t, interactive.Cwd, ".env", "SECRET=1\n")
+	inInteractive := failedIn(t, d, interactive.Cwd, func(r *protocol.CreateSessionRequest) {
+		r.WorkspaceID = interactive.ID
+	})
+
+	// 3. Failed session with an open PR stays unarchived and keeps its worktree.
+	openPR := b.worktree("feat/failed-open-pr")
+	inOpenPR := failedIn(t, d, openPR.Cwd, func(r *protocol.CreateSessionRequest) {
+		r.WorkspaceID = openPR.ID
+	})
+	linkPR(t, d, inOpenPR.ID, "https://github.com/o/r/pull/42", "open", "")
+	if _, _, err := d.store.UpdateWorkspace(openPR.ID, func(w *protocol.Workspace) bool {
+		w.CheckoutStatus = &protocol.CheckoutStatus{
+			Cwd:       w.Cwd,
+			IsGitRepo: true,
+			PullRequest: &protocol.PullRequestInfo{
+				Number: 42,
+				State:  "open",
+				URL:    "https://github.com/o/r/pull/42",
+			},
+		}
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 4. Failed session with a dirty nested repository: session archives, worktree stays (KeepNestedRepository).
+	nested := b.worktree("feat/failed-nested")
+	nestedDir := filepath.Join(nested.Cwd, "nested-repo")
+	if err := os.MkdirAll(nestedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitCmd(t, nestedDir, "init", "-b", "main")
+	writeFile(t, nestedDir, "local.txt", "nested unsaved\n")
+	inNested := failedIn(t, d, nested.Cwd, func(r *protocol.CreateSessionRequest) {
+		r.WorkspaceID = nested.ID
+	})
+
+	// 5. Failed session with stale Progress.Needs is still over and reclaimed.
+	withNeeds := b.worktree("feat/failed-needs")
+	inNeeds := failedIn(t, d, withNeeds.Cwd, func(r *protocol.CreateSessionRequest) {
+		r.WorkspaceID = withNeeds.ID
+	})
+	if _, err := d.sessions.ReportProgress(protocol.SessionProgressReport{
+		SessionID: inNeeds.ID,
+		Needs:     []protocol.SessionNeed{{Kind: protocol.NeedDecision, Text: "Stale ask"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Count live failed sessions before reclaim.
+	countFailed := func() int {
+		n := 0
+		for _, a := range d.sessions.List("", false) {
+			if protocol.SessionHookState(a) == protocol.HookStateFailed {
+				n++
+			}
+		}
+		return n
+	}
+	if got := countFailed(); got != 5 {
+		t.Fatalf("failed count before reclaim = %d, want 5", got)
+	}
+
+	archivePass(t, d, 3*time.Hour)
+
+	// Dispatched failed session and its worktree are gone; snapshot ref and unmerged branch stay in main repo.
+	if got, _ := d.sessions.Get(inDispatched.ID); !got.Archived || !got.Finish.AutoArchived {
+		t.Errorf("dispatched failed session: archived=%v finish=%+v", got.Archived, got.Finish)
+	}
+	if ws := b.now(dispatched.ID); !ws.Archived || isDir(ws.Cwd) {
+		t.Errorf("dispatched failed worktree still exists: archived=%v dir=%v", ws.Archived, isDir(ws.Cwd))
+	}
+	ref := reclaimedSnapshotRef(dispatched.ID)
+	if got := gitCmd(t, b.repo, "show", ref+":app.txt"); got != "dirty tracked edit\n" {
+		t.Errorf("snapshot app.txt = %q, want %q", got, "dirty tracked edit\n")
+	}
+	if got := gitCmd(t, b.repo, "show", ref+":untracked.txt"); got != "new untracked file\n" {
+		t.Errorf("snapshot untracked.txt = %q, want %q", got, "new untracked file\n")
+	}
+	if got := gitCmd(t, b.repo, "rev-parse", "--verify", "refs/heads/feat/failed-dispatched"); strings.TrimSpace(got) == "" {
+		t.Error("unmerged branch feat/failed-dispatched was deleted")
+	}
+
+	// Interactive failed session is archived (leaves Failed), worktree stays because of .env.
+	if got, _ := d.sessions.Get(inInteractive.ID); !got.Archived {
+		t.Errorf("interactive failed session should archive: %+v", got.Finish)
+	}
+	if ws := b.now(interactive.ID); ws.Archived || !isDir(ws.Cwd) {
+		t.Errorf("interactive worktree with .env should stay: archived=%v dir=%v", ws.Archived, isDir(ws.Cwd))
+	}
+
+	// Open PR keeps both failed session and worktree.
+	if got, _ := d.sessions.Get(inOpenPR.ID); got.Archived || got.Finish == nil || got.Finish.Kept == nil || got.Finish.Kept.Cause != protocol.KeepOpenPR || got.Finish.Kept.PullRequest != 42 {
+		t.Errorf("failed session with open PR: archived=%v finish=%+v", got.Archived, got.Finish)
+	}
+	if ws := b.now(openPR.ID); ws.Archived || !isDir(ws.Cwd) {
+		t.Errorf("worktree with open PR should stay: archived=%v dir=%v", ws.Archived, isDir(ws.Cwd))
+	}
+
+	// Nested repo: session archives, worktree stays.
+	if got, _ := d.sessions.Get(inNested.ID); !got.Archived {
+		t.Errorf("failed session with nested repo should archive: %+v", got.Finish)
+	}
+	if ws := b.now(nested.ID); ws.Archived || !isDir(ws.Cwd) {
+		t.Errorf("worktree with dirty nested repo should stay: archived=%v dir=%v", ws.Archived, isDir(ws.Cwd))
+	}
+
+	// Failed session with stale Progress.Needs is reclaimed along with its worktree.
+	if got, _ := d.sessions.Get(inNeeds.ID); !got.Archived || isDir(withNeeds.Cwd) {
+		t.Errorf("failed session with stale needs: archived=%v dir=%v", got.Archived, isDir(withNeeds.Cwd))
+	}
+
+	// Live failed count dropped from 5 to 1 (only the open PR one remains).
+	if got := countFailed(); got != 1 {
+		t.Fatalf("failed count after reclaim = %d, want 1", got)
+	}
+}
+
+func TestArchiveFailedAfterOffAndSignInRecheck(t *testing.T) {
+	b := newMergeBench(t)
+	d := b.d
+	wsOff := b.worktree("feat/failed-off")
+	a := failedIn(t, d, wsOff.Cwd, func(r *protocol.CreateSessionRequest) { r.WorkspaceID = wsOff.ID })
+	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.ArchiveFailedAfter = "off" }); err != nil {
+		t.Fatal(err)
+	}
+	archivePass(t, d, 48*time.Hour)
+	if got, _ := d.sessions.Get(a.ID); got.Archived || !isDir(wsOff.Cwd) {
+		t.Fatalf("archive_failed_after=off still archived failed session: archived=%v dir=%v", got.Archived, isDir(wsOff.Cwd))
+	}
+
+	// Sign-in error waits while automatic rechecks remain, then archives once rechecks are exhausted.
+	home := t.TempDir()
+	st, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().UTC().Add(-6 * time.Hour)
+	seedSignIn := func(id string, rechecks int) {
+		t.Helper()
+		snap := protocol.SessionSnapshot{
+			ID:           id,
+			Title:        id,
+			Cwd:          t.TempDir(),
+			Status:       protocol.SessionStatusError,
+			LastSequence: 2,
+			LastError:    "authentication failed: please sign in again (401 unauthorized)",
+			CreatedAt:    old,
+			UpdatedAt:    old,
+			Finish:       &protocol.SessionFinish{At: old},
+		}
+		if rechecks > 0 {
+			snap.Progress = &protocol.SessionProgress{Recheck: &protocol.SessionRecheck{Times: rechecks, At: old}}
+		}
+		if _, err := st.SaveFinishedSession(snap); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seedSignIn("se-signin-pending", 1)
+	seedSignIn("se-signin-exhausted", protocol.MaxSessionRechecks)
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	d2 := startMockDaemon(t, home, "127.0.0.1:0")
+	waitFor(t, 15*time.Second, "exhausted sign-in failure to auto-archive on startup", func() bool {
+		got, ok := d2.sessions.Get("se-signin-exhausted")
+		return ok && got.Archived && got.Finish != nil && got.Finish.AutoArchived
+	})
+	if got, _ := d2.sessions.Get("se-signin-pending"); got.Archived {
+		t.Errorf("sign-in failure with rechecks remaining should wait, got archived: %+v", got.Finish)
+	}
+}
+
+func TestStartupBackfillsAndReclaimsZeroSequenceFailedSession(t *testing.T) {
+	home := t.TempDir()
+	st, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().UTC().Add(-6 * time.Hour)
+	if _, err := st.SaveFinishedSession(protocol.SessionSnapshot{
+		ID:        "se-zero-failed",
+		Title:     "failed before first message",
+		Cwd:       t.TempDir(),
+		Status:    protocol.SessionStatusError,
+		LastError: "provider failed to start",
+		CreatedAt: old,
+		UpdatedAt: old,
+		Finish:    &protocol.SessionFinish{At: old},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	d := startMockDaemon(t, home, "127.0.0.1:0")
+	// Startup archive pass should reclaim the overdue zero-sequence failed session automatically.
+	waitFor(t, 15*time.Second, "startup to reclaim zero-sequence failed session", func() bool {
+		got, ok := d.sessions.Get("se-zero-failed")
+		return ok && got.Archived && got.Finish != nil && got.Finish.AutoArchived
+	})
 }

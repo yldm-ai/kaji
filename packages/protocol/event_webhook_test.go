@@ -93,12 +93,14 @@ func TestSessionOver(t *testing.T) {
 		"closed":                       {SessionSnapshot{Status: SessionStatusClosed, LastSequence: 3}, true},
 		"without a message":            {SessionSnapshot{Status: SessionStatusIdle}, false},
 		"failed":                       {failed(func(*SessionSnapshot) {}), true},
+		"failed, without a message":    {failed(func(a *SessionSnapshot) { a.LastSequence = 0 }), true},
 		"failed, goes on at the reset": {failed(func(a *SessionSnapshot) { a.UsageLimit = &SessionUsageLimit{AutoResume: true, ResetAt: &at} }), false},
 		"failed, with a later message": {failed(func(a *SessionSnapshot) { a.LaterMessages = make([]LaterMessage, 1) }), false},
 		"failed, waits for another":    {failed(func(a *SessionSnapshot) { a.WaitingOn = &SessionWaitingOn{Subagents: 1} }), false},
 		"failed, asks for something": {failed(func(a *SessionSnapshot) {
 			a.Progress = &SessionProgress{Needs: []SessionNeed{{Kind: NeedDecision, Text: "Which?", Since: at}}}
-		}), false},
+		}), true},
+		"failed, with a proposal": {failed(func(a *SessionSnapshot) { a.SkillProposal = &SkillProposal{} }), true},
 	} {
 		if got := SessionOver(tc.a); got != tc.over {
 			t.Errorf("%s: over = %v in the state %s", name, got, SessionHookState(tc.a))
@@ -129,6 +131,33 @@ func TestArchiveFinishedDelay(t *testing.T) {
 	}
 	for _, raw := range []string{"-1h", "soon"} {
 		if _, err := (DaemonConfig{ArchiveFinishedAfter: raw}).ArchiveFinishedDelay(); err == nil || !strings.Contains(err.Error(), "archive_finished_after") {
+			t.Errorf("%q: error = %v", raw, err)
+		}
+	}
+}
+
+func TestArchiveFailedDelay(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cfg  DaemonConfig
+		want time.Duration
+	}{
+		"default":                          {DaemonConfig{}, DefaultArchiveFailedAfter},
+		"shorter finished caps default":    {DaemonConfig{ArchiveFinishedAfter: "30m"}, 30 * time.Minute},
+		"longer finished uses 2h default":  {DaemonConfig{ArchiveFinishedAfter: "3d"}, DefaultArchiveFailedAfter},
+		"follows archive_finished_after off": {DaemonConfig{ArchiveFinishedAfter: "off"}, 0},
+		"explicit overrides finished off":  {DaemonConfig{ArchiveFinishedAfter: "off", ArchiveFailedAfter: "2h"}, 2 * time.Hour},
+		"explicit duration":                {DaemonConfig{ArchiveFailedAfter: "45m"}, 45 * time.Minute},
+		"explicit off":                     {DaemonConfig{ArchiveFailedAfter: "off"}, 0},
+		"explicit OFF":                     {DaemonConfig{ArchiveFailedAfter: " OFF "}, 0},
+		"explicit false":                   {DaemonConfig{ArchiveFailedAfter: "false"}, 0},
+		"explicit zero":                    {DaemonConfig{ArchiveFailedAfter: "0"}, 0},
+	} {
+		if got, err := tc.cfg.ArchiveFailedDelay(); err != nil || got != tc.want {
+			t.Errorf("%s: got %s, %v; want %s", name, got, err, tc.want)
+		}
+	}
+	for _, raw := range []string{"-1h", "soon"} {
+		if _, err := (DaemonConfig{ArchiveFailedAfter: raw}).ArchiveFailedDelay(); err == nil || !strings.Contains(err.Error(), "archive_failed_after") {
 			t.Errorf("%q: error = %v", raw, err)
 		}
 	}

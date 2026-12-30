@@ -29,8 +29,16 @@ type cleanupInput struct {
 	// scheduleRun is the status of the schedule run that created the workspace, empty when no run did.
 	scheduleRun   string
 	arenaFinished bool
-	// finished is true when the last session there was archived because it was over (archive_finished_after).
+	// finished is true when the last session there was archived because it was over (archive_finished_after or archive_failed_after).
 	finished bool
+	// failedFinished is true when finished is because the last session failed and was auto-archived.
+	failedFinished bool
+	// failedDispatched is true when failedFinished is for a dispatched session (automated worktree, not interactive user workspace).
+	failedDispatched bool
+	// detachedHead is true when the worktree has no branch checked out.
+	detachedHead bool
+	// failedSnapshotReady is true when failedFinished is set and the worktree has no hidden changes that git.PinSnapshot cannot preserve.
+	failedSnapshotReady bool
 	// swarmTaken is true when only swarm workers that are done worked here and their lead has the work.
 	swarmTaken bool
 	git        protocol.WorkspaceCleanupGit
@@ -136,17 +144,18 @@ func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, sour
 	switch {
 	case !in.git.Checked:
 		return keep(protocol.KeepGitUnknown)
-	case in.git.Dirty:
+	case in.git.Dirty && !in.failedSnapshotReady:
 		return keep(protocol.KeepUncommitted)
 	case in.nested != nil && in.nested.Risky():
 		// The commits of the worktree's own branch stay in the main repository. Those of a repository inside it do not, so no level lets it go.
 		return keep(protocol.KeepNestedRepository)
-	case keepWhen != protocol.KeepWhenUncommitted && in.git.Unpushed > 0 && v.reason != protocol.CleanupReasonSwarmWorker:
+	case keepWhen != protocol.KeepWhenUncommitted && in.git.Unpushed > 0 && v.reason != protocol.CleanupReasonSwarmWorker && !(in.failedFinished && (!in.detachedHead || in.failedSnapshotReady)):
 		// A lead often merges its workers before it pushes, so the swarm rule does not wait for the push. It only matches when the lead's branch or the default branch contains these commits, and the deletion keeps the worker's own branch unless git finds it merged, so no commit becomes unreachable.
+		// A reclaimed failed worktree also preserves its unmerged branch in the main repository (and pins a snapshot ref when detached or dirty).
 		return keep(protocol.KeepUnpushed)
 	case v.reason == protocol.CleanupReasonMerged && in.unlanded:
 		return keep(protocol.KeepUnmerged)
-	case keepWhen == protocol.KeepWhenAnyLocalFiles && in.localFiles != nil && in.localFiles.Risky():
+	case keepWhen == protocol.KeepWhenAnyLocalFiles && !in.failedDispatched && in.localFiles != nil && in.localFiles.Risky():
 		return keep(protocol.KeepLocalFiles)
 	case in.processRunning:
 		return keep(protocol.KeepProcessRunning)

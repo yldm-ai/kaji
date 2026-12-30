@@ -111,6 +111,11 @@ func (rt cleanupWSRuntime) finished() bool {
 	return !rt.open && rt.last != nil && rt.last.Finish != nil && rt.last.Finish.AutoArchived
 }
 
+// failedFinished reports whether the workspace is over because its last session failed and was auto-archived.
+func (rt cleanupWSRuntime) failedFinished() bool {
+	return rt.finished() && rt.last.Status == protocol.SessionStatusError
+}
+
 // addSession counts a session of the workspace.
 func (rt *cleanupWSRuntime) addSession(a *protocol.SessionSnapshot) {
 	if a.UpdatedAt.After(rt.lastActivity) {
@@ -357,6 +362,10 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 			}
 			in.goesOn, in.planned, in.processRunning = rt.goesOn, rt.planned, rt.processRunning
 			in.finished = rt.finished()
+			in.failedFinished = rt.failedFinished()
+			if in.failedFinished {
+				in.failedDispatched = protocol.SessionDispatched(*rt.last, ws)
+			}
 			if rt.terminalRunning {
 				in.terminalRunning = true
 			}
@@ -370,6 +379,10 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 		in.sessionRunning = in.sessionRunning || rt.agentRunning
 		in.goesOn, in.planned, in.processRunning = rt.goesOn, rt.planned, rt.processRunning
 		in.finished = rt.finished()
+		in.failedFinished = rt.failedFinished()
+		if in.failedFinished {
+			in.failedDispatched = protocol.SessionDispatched(*rt.last, ws)
+		}
 		for _, t := range d.terminals.List(ws.ID) {
 			if t.CreatedAt.After(last) {
 				last = t.CreatedAt
@@ -380,8 +393,16 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 		}
 	}
 	in.lastActivity = last
-	if delay, err := cc.cfg.ArchiveFinishedDelay(); err != nil || delay == 0 || d.sessions.HasUnreadable(ws.ID) {
-		in.finished = false
+	if d.sessions.HasUnreadable(ws.ID) {
+		in.finished, in.failedFinished, in.failedDispatched = false, false, false
+	} else if in.failedFinished {
+		if delay, err := cc.cfg.ArchiveFailedDelay(); err != nil || delay == 0 {
+			in.finished, in.failedFinished, in.failedDispatched = false, false, false
+		}
+	} else if in.finished {
+		if delay, err := cc.cfg.ArchiveFinishedDelay(); err != nil || delay == 0 {
+			in.finished = false
+		}
 	}
 	inside := func(dir string) bool { return usesFolder(dir, ws) }
 	in.goesOn = in.goesOn || slices.ContainsFunc(cc.workFolders, inside)
@@ -423,6 +444,13 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 	in.git.Additions, in.git.Deletions = st.Status.Additions, st.Status.Deletions
 	in.git.Unpushed = st.Unpushed
 	in.git.UpstreamGone = st.UpstreamGone
+	in.detachedHead = st.Known && (st.Status.Branch == "" || st.Status.Branch == "(detached)")
+	if in.failedFinished && st.Known && (in.git.Dirty || in.detachedHead) {
+		// git.PinSnapshot does not capture skip-worktree files; keep the worktree when hidden changes exist or cannot be checked.
+		if hidden, err := d.git.HiddenChanges(ctx, ws.Cwd); err == nil && len(hidden) == 0 {
+			in.failedSnapshotReady = true
+		}
+	}
 	if pr := cleanupStoredPR(ws); in.git.PRState == "merged" && st.Known {
 		base, head := cmp.Or(pr.BaseBranch, ws.BaseBranch), st.Status.HeadSHA
 		in.unlanded = !d.inPullRequest(ctx, ws.Cwd, head, pr) && !d.git.LandedIn(ctx, ws.Cwd, head, base)
@@ -499,7 +527,7 @@ func (d *Daemon) evaluateWorkspace(ctx context.Context, cc cleanupContext, ws pr
 		in.nested = &nested
 		v = evaluateCleanup(in, rules, source, now, mode)
 	}
-	if v.action == protocol.CleanupDelete && !mode.force && rules.EffectiveKeepWhen() == protocol.KeepWhenAnyLocalFiles {
+	if v.action == protocol.CleanupDelete && !mode.force && rules.EffectiveKeepWhen() == protocol.KeepWhenAnyLocalFiles && !in.failedDispatched {
 		files := d.workspaceLocalFilesAtRisk(ctx, ws)
 		in.localFiles = &files
 		v = evaluateCleanup(in, rules, source, now, mode)
@@ -670,7 +698,7 @@ func (d *Daemon) cleanUpWorkspaces(ctx context.Context, trigger string, ids []st
 		if mode.gc {
 			ws = merged.read(ctx, ws, true)
 		}
-		_, v, rules := d.evaluateWorkspace(ctx, cc, ws, mode, mode.time())
+		in, v, rules := d.evaluateWorkspace(ctx, cc, ws, mode, mode.time())
 		if v.action != protocol.CleanupKeep {
 			// A run can take minutes, so what the user did since it began counts: a workspace taken back, a session started.
 			cur, ok, err := d.store.GetWorkspace(ws.ID)
@@ -680,7 +708,7 @@ func (d *Daemon) cleanUpWorkspaces(ctx context.Context, trigger string, ids []st
 				continue
 			}
 			cc, ws = fresh, cur
-			_, v, rules = d.evaluateWorkspace(ctx, cc, ws, mode, mode.time())
+			in, v, rules = d.evaluateWorkspace(ctx, cc, ws, mode, mode.time())
 		}
 		row := protocol.WorkspaceCleanupRunRow{WorkspaceID: ws.ID, ProjectID: ws.ProjectID, Title: ws.Title, Branch: ws.Branch, Path: ws.Cwd, Reason: v.reason}
 		if pr := cleanupStoredPR(ws); pr != nil && v.reason == protocol.CleanupReasonMerged {
@@ -701,7 +729,18 @@ func (d *Daemon) cleanUpWorkspaces(ctx context.Context, trigger string, ids []st
 		case protocol.CleanupArchive:
 			d.archiveForCleanup(ws, &row)
 		case protocol.CleanupDelete:
-			d.deleteForCleanup(ctx, ws, rules, mode.force, &row)
+			force := mode.force
+			if !force && in.failedFinished && (in.git.Dirty || in.detachedHead) {
+				ref, sha, snapErr := d.pinReclaimedWorktreeSnapshot(ctx, ws)
+				if snapErr != nil {
+					d.logger().Warn("snapshot failed worktree before cleanup", "workspace", ws.ID, "path", ws.Cwd, "err", snapErr)
+					row.Outcome, row.Keep = protocol.CleanupKept, protocol.KeepUncommitted
+					break
+				}
+				d.logger().Info("pinned snapshot of reclaimed failed worktree", "workspace", ws.ID, "ref", ref, "commit", sha)
+				force = true
+			}
+			d.deleteForCleanup(ctx, ws, rules, force, in.failedDispatched, &row)
 		}
 		cancel()
 		run.Rows = append(run.Rows, row)
@@ -770,8 +809,26 @@ func (d *Daemon) archiveForCleanup(ws protocol.Workspace, row *protocol.Workspac
 	row.Outcome = protocol.CleanupArchived
 }
 
+// reclaimedSnapshotRef is the git ref in the main repository that preserves uncommitted changes or a detached HEAD of a reclaimed failed worktree.
+func reclaimedSnapshotRef(workspaceID string) string {
+	return "refs/kaji/reclaimed/" + workspaceID
+}
+
+// pinReclaimedWorktreeSnapshot records the worktree's tracked and untracked changes in a commit pinned in the main repository before the worktree directory is removed.
+func (d *Daemon) pinReclaimedWorktreeSnapshot(ctx context.Context, ws protocol.Workspace) (string, string, error) {
+	ref := reclaimedSnapshotRef(ws.ID)
+	sha, err := git.PinSnapshot(ctx, ws.Cwd, ref)
+	if err != nil {
+		return ref, "", err
+	}
+	if sha == "" {
+		return ref, "", errors.New("empty snapshot commit")
+	}
+	return ref, sha, nil
+}
+
 // deleteForCleanup archives the workspace, removes its worktree and then deletes its branch when its work is in the base branch; any other branch is kept and reported for review.
-func (d *Daemon) deleteForCleanup(ctx context.Context, ws protocol.Workspace, rules protocol.WorkspaceCleanupRules, force bool, row *protocol.WorkspaceCleanupRunRow) {
+func (d *Daemon) deleteForCleanup(ctx context.Context, ws protocol.Workspace, rules protocol.WorkspaceCleanupRules, force, skipLocalFiles bool, row *protocol.WorkspaceCleanupRunRow) {
 	onDisk := isDir(ws.Cwd)
 	if onDisk {
 		usage, ok := d.cachedSpace(ws.ID)
@@ -781,7 +838,7 @@ func (d *Daemon) deleteForCleanup(ctx context.Context, ws protocol.Workspace, ru
 		row.SizeBytes = usage.TotalBytes
 	}
 	var err error
-	if force || rules.EffectiveKeepWhen() != protocol.KeepWhenAnyLocalFiles {
+	if force || skipLocalFiles || rules.EffectiveKeepWhen() != protocol.KeepWhenAnyLocalFiles {
 		_, err = d.archiveWorkspaceContents(ws, onDisk, force)
 	} else {
 		_, err = d.archiveWorkspace(ws, onDisk, false)
