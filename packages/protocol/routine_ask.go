@@ -73,11 +73,7 @@ var (
 
 	routineReplacer = strings.NewReplacer("’", "'", "‘", "'", "`", "", "*", "", "？", "?\n", "。", ".\n", "！", "!\n")
 
-	baseBranch   = regexp.MustCompile(`\b(against|targeting) (origin/)?(main|master|develop)\b`)
-	webAddress   = regexp.MustCompile(`https?://\S+`)
-	codeBlock    = regexp.MustCompile("(?s)```.*?(```|$)")
-	pullRequests = regexp.MustCompile(`\bmerge[- ]request`)
-	listItem     = regexp.MustCompile(`^\s*([-*+•]|\d+[.)]|[a-z][.)])\s+\S`)
+	webAddress = regexp.MustCompile(`https?://\S+`)
 
 	// askPhrase starts a request that has no question mark.
 	askPhrase = regexp.MustCompile(`\b(let me know|tell me|please (confirm|approve|decide|choose|advise)|(waiting for|awaiting|need|ready for) your|say the word|confirm whether|your call|up to you)\b`)
@@ -319,39 +315,123 @@ func appendRoutineWords(dst []string, s string) []string {
 	return dst
 }
 
+// isListItemLine reports whether s matches `^\s*([-*+•]|\d+[.)]|[a-z][.)])\s+\S`.
+func isListItemLine(s string) bool {
+	i := 0
+	n := len(s)
+	for i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r' || s[i] == '\f') {
+		i++
+	}
+	if i >= n {
+		return false
+	}
+	c := s[i]
+	switch {
+	case c == '-' || c == '*' || c == '+':
+		i++
+	case strings.HasPrefix(s[i:], "•"):
+		i += len("•")
+	case c >= '0' && c <= '9':
+		for i < n && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+		if i >= n || (s[i] != '.' && s[i] != ')') {
+			return false
+		}
+		i++
+	case c >= 'a' && c <= 'z':
+		i++
+		if i >= n || (s[i] != '.' && s[i] != ')') {
+			return false
+		}
+		i++
+	default:
+		return false
+	}
+	wsStart := i
+	for i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r' || s[i] == '\f') {
+		i++
+	}
+	return i > wsStart && i < n
+}
+
+// stripCodeBlocks replaces fenced ```...``` (or unclosed ```...) spans with "\n", matching `(?s)```.*?(```|$)`.
+func stripCodeBlocks(s string) string {
+	idx := strings.Index(s, "```")
+	if idx < 0 {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	pos := 0
+	for idx >= 0 {
+		at := pos + idx
+		b.WriteString(s[pos:at])
+		b.WriteByte('\n')
+		afterOpen := at + 3
+		closeIdx := strings.Index(s[afterOpen:], "```")
+		if closeIdx < 0 {
+			return b.String()
+		}
+		pos = afterOpen + closeIdx + 3
+		idx = strings.Index(s[pos:], "```")
+	}
+	b.WriteString(s[pos:])
+	return b.String()
+}
+
+// isBaseBranchTarget reports whether w is a recognized base branch name following "against" or "targeting".
+func isBaseBranchTarget(w string) bool {
+	if rest, ok := strings.CutPrefix(w, "origin/"); ok {
+		w = rest
+	}
+	return w == "main" || w == "master" || w == "develop"
+}
+
 // routineTokens reports whether every word of s is one of routineWords, and which of the actions that the policy allows it names: a push, a commit or a pull request, or going on.
 func routineTokens(s string) (pushes, goesOn, known bool) {
 	if strings.Contains(s, "’") {
 		s = strings.ReplaceAll(s, "’", "'")
 	}
 	s = lowerStringFast(s)
-	if strings.Contains(s, "merge") {
-		s = pullRequests.ReplaceAllString(s, "pull request")
-	}
-	if strings.Contains(s, "against") || strings.Contains(s, "targeting") {
-		s = baseBranch.ReplaceAllString(s, "against branch")
-	}
 	if strings.Contains(s, " can ") || strings.Contains(s, " leave ") || strings.Contains(s, " hand ") {
 		s = othersOpen.ReplaceAllString(s, "")
 	}
 	var wordBuf [32]string
 	words := appendRoutineWords(wordBuf[:0], s)
 	begins, rest := false, false
+	prevWord := ""
 	for i, w := range words {
 		w = strings.Trim(w, "`*'–—-")
 		if w == "" || isPlainNumber(w) || isWorkBranch(w) {
+			prevWord = w
 			continue
-		}
-		if !routineWords[w] {
-			return false, false, false
 		}
 		after := ""
 		if i+1 < len(words) {
 			after = words[i+1]
 		}
+		if (prevWord == "against" || prevWord == "targeting") && isBaseBranchTarget(w) {
+			prevWord = "branch"
+			continue
+		}
+		if w == "merge-request" || w == "merge-requests" {
+			pushes = true
+			prevWord = "request"
+			continue
+		}
+		if w == "merge" && (strings.Trim(after, "`*'–—-") == "request" || strings.Trim(after, "`*'–—-") == "requests") {
+			pushes = true
+			prevWord = "pull"
+			continue
+		}
+		if !routineWords[w] {
+			return false, false, false
+		}
 		pushes = pushes || pushWords[w] || w == "pull" && strings.HasPrefix(after, "request")
 		begins, rest = begins || beginWords[w], rest || restWords[w]
 		goesOn = goesOn || goOnWords[w] || w == "go-ahead" || w == "keep" && after == "going" || w == "go" && (after == "ahead" || after == "on") || w == "move" && (after == "on" || after == "forward")
+		prevWord = w
 	}
 	goesOn = goesOn || begins && rest
 	return pushes, goesOn, pushes || goesOn
@@ -430,7 +510,7 @@ func trailingParagraphs(reply string) (tail string, isWhole bool) {
 		} else {
 			parts = append(parts, seg)
 		}
-		if !listItem.MatchString(seg) {
+		if !isListItemLine(seg) {
 			// Check whether there is any earlier non-empty paragraph before end.
 			if end > 0 && strings.TrimSpace(reply[:end]) != "" {
 				onlyOne = false
@@ -453,10 +533,29 @@ func TrailingAsk(reply string) (ask string, routine bool) {
 	if strings.IndexByte(reply, '\r') >= 0 {
 		reply = strings.ReplaceAll(reply, "\r\n", "\n")
 	}
-	if strings.Contains(reply, "```") {
-		reply = codeBlock.ReplaceAllString(reply, "\n")
+	hasFence := strings.Contains(reply, "```")
+	trimmed := strings.TrimSpace(reply)
+	if trimmed == "" {
+		return "", false
 	}
-	reply = strings.TrimSpace(reply)
+	// Fast path: when any fenced code blocks end before the trailing paragraph (even fence count
+	// before tail and no fence inside tail), check whether the tail asks anything before copying
+	// and stripping the whole reply.
+	if hasFence {
+		tailCand, _ := trailingParagraphs(trimmed)
+		if tailCand != "" && strings.HasSuffix(trimmed, tailCand) && !strings.Contains(tailCand, "```") {
+			prefixLen := len(trimmed) - len(tailCand)
+			if strings.Count(trimmed[:prefixLen], "```")%2 == 0 {
+				var candSentBuf [8]string
+				if !slices.ContainsFunc(appendRoutineSentences(candSentBuf[:0], tailCand), asks) {
+					return "", false
+				}
+			}
+		}
+		reply = strings.TrimSpace(stripCodeBlocks(reply))
+	} else {
+		reply = trimmed
+	}
 	if reply == "" {
 		return "", false
 	}
@@ -483,7 +582,7 @@ func TrailingAsk(reply string) (ask string, routine bool) {
 		open := false
 		var lineSentBuf [8]string
 		for line := range strings.Lines(tail) {
-			if open && listItem.MatchString(line) {
+			if open && isListItemLine(line) {
 				options = true
 				break
 			}

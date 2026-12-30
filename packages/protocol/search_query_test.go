@@ -136,3 +136,38 @@ func TestNormalizeSearchTextParity(t *testing.T) {
 		}
 	}
 }
+
+func TestIsCaselessCJKOrKanaMatchesCasesFold(t *testing.T) {
+	caser := cases.Fold()
+	ranges := [][2]rune{
+		{0x3040, 0x30FF},
+		{0x4E00, 0x9FFF},
+		{0xAC00, 0xD7AF},
+	}
+	for _, rg := range ranges {
+		for r := rg[0]; r <= rg[1]; r++ {
+			s := string(r)
+			caser.Reset()
+			if got := caser.String(s); got != s {
+				t.Fatalf("U+%04X folded to %q, want %q", r, got, s)
+			}
+		}
+	}
+}
+
+func TestSearchSnippetChunkBoundariesAndMultiTerm(t *testing.T) {
+	// Term spanning the 512-byte chunk boundary and multi-term earliest-match selection.
+	prefix := strings.Repeat("a", 509)
+	text := prefix + "CaféMatch " + strings.Repeat("b", 100) + "z" + strings.Repeat("c", 200)
+	got := SearchSnippet(text, []string{"z", "cafematch"}, 40)
+	if !strings.Contains(got, "CaféMatch") {
+		t.Fatalf("expected earlier chunk-spanning match CaféMatch, got %q", got)
+	}
+	// Earlier longer term finishing after a shorter later term near chunk boundary.
+	p2 := strings.Repeat("x", 502)
+	t2 := p2 + "abcdefghij" + "z" + strings.Repeat("y", 200)
+	got2 := SearchSnippet(t2, []string{"z", "abcdefghij"}, 30)
+	if !strings.Contains(got2, "abcdefghij") {
+		t.Fatalf("expected earlier long term abcdefghij, got %q", got2)
+	}
+}

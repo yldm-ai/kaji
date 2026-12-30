@@ -245,3 +245,77 @@ func TestSecureTransportContextCancel(t *testing.T) {
 		t.Fatalf("Read(in-flight cancel) = %v, want context.Canceled", err)
 	}
 }
+
+func TestSecureTransportCachedCancelWatchDoesNotCloseAfterReturn(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	kp, err := GenerateKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverDone := make(chan error, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			serverDone <- err
+			return
+		}
+		defer conn.CloseNow()
+		st, err := HandshakeServer(ctx, conn, kp)
+		if err != nil {
+			serverDone <- err
+			return
+		}
+		defer st.Close(websocket.StatusNormalClosure, "")
+		for range 3 {
+			mt, msg, err := st.Read(ctx)
+			if err != nil {
+				serverDone <- err
+				return
+			}
+			if err := st.Write(ctx, mt, msg); err != nil {
+				serverDone <- err
+				return
+			}
+		}
+		serverDone <- nil
+	}))
+	defer srv.Close()
+
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	st, err := HandshakeClient(ctx, conn, kp.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close(websocket.StatusNormalClosure, "")
+
+	// Per-call context canceled AFTER Write/Read returns must NOT close the underlying connection.
+	callCtx1, callCancel1 := context.WithCancel(ctx)
+	if err := st.Write(callCtx1, websocket.MessageText, []byte("one")); err != nil {
+		t.Fatalf("write 1: %v", err)
+	}
+	if _, got, err := st.Read(callCtx1); err != nil || string(got) != "one" {
+		t.Fatalf("read 1: %q %v", got, err)
+	}
+	callCancel1()
+	time.Sleep(10 * time.Millisecond)
+
+	// Subsequent calls with a fresh context and repeated calls with the same context must succeed.
+	callCtx2, callCancel2 := context.WithCancel(ctx)
+	defer callCancel2()
+	for _, msg := range []string{"two", "three"} {
+		if err := st.Write(callCtx2, websocket.MessageText, []byte(msg)); err != nil {
+			t.Fatalf("write %s: %v", msg, err)
+		}
+		if _, got, err := st.Read(callCtx2); err != nil || string(got) != msg {
+			t.Fatalf("read %s: %q %v", msg, got, err)
+		}
+	}
+	if err := <-serverDone; err != nil {
+		t.Fatalf("server: %v", err)
+	}
+}

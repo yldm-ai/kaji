@@ -3,7 +3,9 @@ package client
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -151,16 +153,184 @@ func (b *routeTextBytes) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 }
 
 type incomingRouteFrame struct {
-	RouteID string         `json:"routeId"`
-	Text    routeTextBytes `json:"text,omitempty"`
-	Binary  []byte         `json:"binary,omitempty"`
-	IsBin   bool           `json:"isBinary,omitempty"`
+	routeIDBytes []byte
+	routeIDBuf   [64]byte
+	Text         routeTextBytes
+	Binary       []byte
+	IsBin        bool
+}
+
+func decodeRouteBinaryValue(dec *jsontext.Decoder, raw jsontext.Value) ([]byte, error) {
+	if raw.Kind() == 'n' {
+		return nil, nil
+	}
+	if raw.Kind() != '"' {
+		return nil, errors.New("expected JSON string for binary")
+	}
+	if len(raw) <= 2 {
+		return []byte{}, nil
+	}
+	var src []byte
+	if bytes.IndexByte(raw, '\\') < 0 {
+		src = raw[1 : len(raw)-1]
+	} else {
+		var err error
+		src, err = jsontext.AppendUnquote(make([]byte, 0, len(raw)), raw)
+		if err != nil {
+			if allow, _ := jsonv2.GetOption(dec.Options(), jsontext.AllowInvalidUTF8); !allow {
+				return nil, err
+			}
+		}
+	}
+	decLen := base64.StdEncoding.DecodedLen(len(src))
+	if len(src) >= 4 && len(src)%4 == 0 {
+		if src[len(src)-1] == '=' {
+			decLen--
+			if src[len(src)-2] == '=' {
+				decLen--
+			}
+		}
+	}
+	out := make([]byte, decLen)
+	n, err := base64.StdEncoding.Decode(out, src)
+	if err != nil {
+		return nil, err
+	}
+	return out[:n], nil
+}
+
+func (f *incomingRouteFrame) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	if dec.PeekKind() == 'n' {
+		_, err := dec.ReadToken()
+		return err
+	}
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return err
+	}
+	if tok.Kind() != '{' {
+		return errors.New("expected JSON object")
+	}
+	var keyBuf [32]byte
+	for dec.PeekKind() != '}' {
+		rawKey, err := dec.ReadValue()
+		if err != nil {
+			return err
+		}
+		var field uint8
+		switch string(rawKey) {
+		case `"routeId"`:
+			field = 1
+		case `"text"`:
+			field = 2
+		case `"binary"`:
+			field = 3
+		case `"isBinary"`:
+			field = 4
+		default:
+			kb, err := unquoteKeyBytes(dec, keyBuf[:0], rawKey)
+			if err != nil {
+				return err
+			}
+			switch {
+			case strings.EqualFold(string(kb), "routeId"):
+				field = 1
+			case strings.EqualFold(string(kb), "text"):
+				field = 2
+			case strings.EqualFold(string(kb), "binary"):
+				field = 3
+			case strings.EqualFold(string(kb), "isBinary"):
+				field = 4
+			}
+		}
+		switch field {
+		case 1:
+			rawVal, err := dec.ReadValue()
+			if err != nil {
+				return err
+			}
+			if rawVal.Kind() == 'n' {
+				continue
+			}
+			if rawVal.Kind() != '"' {
+				return errors.New("expected JSON string for routeId")
+			}
+			if len(rawVal) <= 2 {
+				f.routeIDBytes = nil
+			} else if bytes.IndexByte(rawVal, '\\') < 0 {
+				f.routeIDBytes = rawVal[1 : len(rawVal)-1]
+			} else {
+				out, err := jsontext.AppendUnquote(f.routeIDBuf[:0], rawVal)
+				if err != nil {
+					if allow, _ := jsonv2.GetOption(dec.Options(), jsontext.AllowInvalidUTF8); !allow {
+						return err
+					}
+				}
+				f.routeIDBytes = out
+			}
+		case 2:
+			if err := f.Text.UnmarshalJSONFrom(dec); err != nil {
+				return err
+			}
+		case 3:
+			rawVal, err := dec.ReadValue()
+			if err != nil {
+				return err
+			}
+			b, err := decodeRouteBinaryValue(dec, rawVal)
+			if err != nil {
+				return err
+			}
+			f.Binary = b
+		case 4:
+			if dec.PeekKind() == 'n' {
+				if _, err := dec.ReadToken(); err != nil {
+					return err
+				}
+				continue
+			}
+			vTok, err := dec.ReadToken()
+			if err != nil {
+				return err
+			}
+			k := vTok.Kind()
+			if k != 't' && k != 'f' {
+				return errors.New("expected bool for isBinary")
+			}
+			f.IsBin = vTok.Bool()
+		default:
+			if err := dec.SkipValue(); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = dec.ReadToken()
+	return err
 }
 
 var incomingRouteFramePool = sync.Pool{
 	New: func() any {
 		return &incomingRouteFrame{}
 	},
+}
+
+func (c *Client) deliverRouteFrame(f *incomingRouteFrame) {
+	var fr routeFrame
+	if f.IsBin {
+		fr = routeFrame{typ: websocket.MessageBinary, data: f.Binary}
+	} else {
+		fr = routeFrame{typ: websocket.MessageText, data: []byte(f.Text)}
+	}
+	c.mu.RLock()
+	rt := c.routes[string(f.routeIDBytes)]
+	c.mu.RUnlock()
+	if rt == nil {
+		return
+	}
+	select {
+	case rt.in <- fr:
+	case <-rt.done:
+	}
 }
 
 func (c *Client) dispatchRoute(sm protocol.SessionMessage) {
@@ -183,31 +353,19 @@ func (c *Client) dispatchRoute(sm protocol.SessionMessage) {
 		return
 	}
 	f := incomingRouteFramePool.Get().(*incomingRouteFrame)
-	*f = incomingRouteFrame{}
-	if jsonUnmarshal(sm.Data, f) != nil {
-		*f = incomingRouteFrame{}
-		incomingRouteFramePool.Put(f)
-		return
+	f.routeIDBytes = nil
+	f.Text = nil
+	f.Binary = nil
+	f.IsBin = false
+	err := jsonUnmarshal(sm.Data, f)
+	if err == nil {
+		c.deliverRouteFrame(f)
 	}
-	routeID := f.RouteID
-	var fr routeFrame
-	if f.IsBin {
-		fr = routeFrame{typ: websocket.MessageBinary, data: f.Binary}
-	} else {
-		fr = routeFrame{typ: websocket.MessageText, data: []byte(f.Text)}
-	}
-	*f = incomingRouteFrame{}
+	f.routeIDBytes = nil
+	f.Text = nil
+	f.Binary = nil
+	f.IsBin = false
 	incomingRouteFramePool.Put(f)
-	c.mu.RLock()
-	rt := c.routes[routeID]
-	c.mu.RUnlock()
-	if rt == nil {
-		return
-	}
-	select {
-	case rt.in <- fr:
-	case <-rt.done:
-	}
 }
 
 func (rt *RouteTransport) fail(err error) {

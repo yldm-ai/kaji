@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/binary"
 	"sync"
 	"time"
 
@@ -84,7 +85,11 @@ func (s *RemoteDesktopStream) Reason() string {
 
 // Ack tells the daemon frame seq was applied, letting it send more.
 func (s *RemoteDesktopStream) Ack(ctx context.Context, seq uint64) error {
-	return s.c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeRemoteDesktopAck(s.ID, seq))
+	var ack [13]byte
+	ack[0] = byte(protocol.RemoteDesktopOpAck)
+	binary.BigEndian.PutUint32(ack[1:5], s.ID)
+	binary.BigEndian.PutUint64(ack[5:13], seq)
+	return s.c.writeRaw(ctx, websocket.MessageBinary, ack[:])
 }
 
 // Input sends a pointer or keyboard input without waiting; the daemon applies inputs in the order sent and reports a failure in a later frame's InputError.

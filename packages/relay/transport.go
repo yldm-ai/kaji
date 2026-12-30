@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
 
 	"github.com/coder/websocket"
 )
@@ -39,9 +40,6 @@ func readWSMessageToWithProgress(ctx context.Context, conn *websocket.Conn, arri
 	if err != nil {
 		return 0, buf, err
 	}
-	if arrived != nil {
-		r = progressReader{r, arrived}
-	}
 	if cap(buf) < initCap {
 		buf = make([]byte, 0, initCap)
 	} else {
@@ -57,7 +55,14 @@ func readWSMessageToWithProgress(ctx context.Context, conn *websocket.Conn, arri
 			copy(nb, buf)
 			buf = nb
 		}
-		n, rerr := r.Read(buf[len(buf):cap(buf)])
+		dst := buf[len(buf):cap(buf)]
+		if arrived != nil && len(dst) > 16*1024 {
+			dst = dst[:16*1024]
+		}
+		n, rerr := r.Read(dst)
+		if arrived != nil {
+			arrived()
+		}
 		buf = buf[:len(buf)+n]
 		if rerr != nil {
 			if errors.Is(rerr, io.EOF) {
@@ -80,18 +85,6 @@ type readProgressKey struct{}
 // WithReadProgress returns a context under which a Transport's Read calls arrived for every piece of a frame that comes in. A large frame on a slow link takes long to arrive whole, and until then nothing else tells it from a connection that is gone.
 func WithReadProgress(ctx context.Context, arrived func()) context.Context {
 	return context.WithValue(ctx, readProgressKey{}, arrived)
-}
-
-// progressReader calls arrived after every read, and keeps the reads small because the WebSocket library fills the whole buffer first.
-type progressReader struct {
-	io.Reader
-	arrived func()
-}
-
-func (r progressReader) Read(p []byte) (int, error) {
-	n, err := r.Reader.Read(p[:min(len(p), 16*1024)])
-	r.arrived()
-	return n, err
 }
 
 // The largest message each side reads: the clients and the daemon set maxPlainMessage as the read limit of a WebSocket, and a secure message arrives in records of its own.
@@ -141,16 +134,76 @@ func (r RawTransport) Close(code websocket.StatusCode, reason string) error {
 	return r.Conn.Close(code, reason)
 }
 
+// transportCancelWatch caches a context.AfterFunc registration across repeated Read or Write calls
+// that share the same long-lived context, avoiding per-frame AfterFunc allocations and context lock contention.
+type transportCancelWatch struct {
+	mu        sync.Mutex
+	done      <-chan struct{}
+	stop      func() bool
+	gen       uint64
+	activeGen atomic.Uint64
+}
+
+func (w *transportCancelWatch) arm(ctx context.Context, cancelFn func()) error {
+	done := ctx.Done()
+	if done == nil {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	w.mu.Lock()
+	if done != w.done {
+		if w.stop != nil {
+			w.stop()
+			w.stop = nil
+		}
+		w.gen++
+		myGen := w.gen
+		w.done = done
+		w.stop = context.AfterFunc(ctx, func() {
+			if w.activeGen.Load() == myGen {
+				cancelFn()
+			}
+		})
+	}
+	myGen := w.gen
+	w.mu.Unlock()
+	w.activeGen.Swap(myGen)
+	if err := ctx.Err(); err != nil {
+		w.activeGen.Store(0)
+		return err
+	}
+	return nil
+}
+
+func (w *transportCancelWatch) disarm() {
+	w.activeGen.Store(0)
+}
+
+func (w *transportCancelWatch) close() {
+	w.activeGen.Store(0)
+	w.mu.Lock()
+	if w.stop != nil {
+		w.stop()
+		w.stop = nil
+	}
+	w.done = nil
+	w.mu.Unlock()
+}
+
 // SecureTransport tunnels WebSocket text/binary frames over Noise_NK_25519_ChaChaPoly_SHA256
 // with chunked authenticated records so payloads larger than 64 KiB work seamlessly.
 type SecureTransport struct {
-	conn     *websocket.Conn
-	ch       *SecureChannel
-	closeNow func()
-	writeMu  sync.Mutex
-	writeBuf []byte
-	readMu   sync.Mutex
-	readRaw  []byte
+	conn       *websocket.Conn
+	ch         *SecureChannel
+	closeNow   func()
+	writeMu    sync.Mutex
+	writeBuf   []byte
+	writeWatch transportCancelWatch
+	readMu     sync.Mutex
+	readRaw    []byte
+	readWatch  transportCancelWatch
 }
 
 func (s *SecureTransport) closeOnCancel() {
@@ -232,11 +285,10 @@ func (s *SecureTransport) Write(ctx context.Context, typ websocket.MessageType, 
 	defer s.writeMu.Unlock()
 
 	if ctx.Done() != nil {
-		if err := ctx.Err(); err != nil {
+		if err := s.writeWatch.arm(ctx, s.cancelFn()); err != nil {
 			return err
 		}
-		stop := context.AfterFunc(ctx, s.cancelFn())
-		defer stop()
+		defer s.writeWatch.disarm()
 	}
 	wctx := context.Background()
 
@@ -297,11 +349,10 @@ func (s *SecureTransport) Read(ctx context.Context) (websocket.MessageType, []by
 
 	arrived, _ := ctx.Value(readProgressKey{}).(func())
 	if ctx.Done() != nil {
-		if err := ctx.Err(); err != nil {
+		if err := s.readWatch.arm(ctx, s.cancelFn()); err != nil {
 			return 0, nil, err
 		}
-		stop := context.AfterFunc(ctx, s.cancelFn())
-		defer stop()
+		defer s.readWatch.disarm()
 	}
 	rctx := context.Background()
 
@@ -379,5 +430,7 @@ func (s *SecureTransport) Read(ctx context.Context) (websocket.MessageType, []by
 }
 
 func (s *SecureTransport) Close(code websocket.StatusCode, reason string) error {
+	s.writeWatch.close()
+	s.readWatch.close()
 	return s.conn.Close(code, reason)
 }
