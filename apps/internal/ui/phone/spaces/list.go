@@ -444,24 +444,54 @@ func phoneWorkspaces(
 		}
 		return sectionsWith(baseSections.Get(), func(w protocol.Workspace) bool { return w.ProjectID == pf })
 	}, sidebar.SidebarSectionsEqual)
-	statusOf := func(w protocol.Workspace) spaceStatus {
-		return statusOfKind(sidebar.KindFromSummaryNow(w, idx.SummarySnapshot(w.ID)), w.Archived, sh.IsCompleted(w.ID))
-	}
 	sections := core.NewMemoFunc(cx, func() []state.SidebarSection {
 		sf := statusFilter.Get()
 		if app.ShowArchived.Get() || sf == spaceStatusAll {
 			return inProject.Get()
 		}
-		return sectionsWith(inProject.Get(), func(w protocol.Workspace) bool { return statusOf(w) == sf })
-	}, sidebar.SidebarSectionsEqual)
-	order := core.NewMemoFunc(cx, func() []string {
-		var ids []string
-		for _, sec := range sections.Get() {
-			if sh.SectionCollapsed(sec.Key) {
+		secs := inProject.Get()
+		completed := sh.CompletedSet()
+		idx.TrackSummaries()
+		nowT := time.Now()
+		out := make([]state.SidebarSection, 0, len(secs))
+		for si := range secs {
+			sec := &secs[si]
+			var matched []protocol.Workspace
+			for wi := range sec.Workspaces {
+				w := &sec.Workspaces[wi]
+				kind := sidebar.KindFromSummaryPtr(w, idx.SummaryUntracked(w.ID), nowT)
+				if statusOfKind(kind, w.Archived, completed[w.ID]) == sf {
+					matched = append(matched, *w)
+				}
+			}
+			if len(matched) == 0 {
 				continue
 			}
-			for _, w := range sec.Workspaces {
-				ids = append(ids, w.ID)
+			cp := *sec
+			cp.Workspaces = matched
+			out = append(out, cp)
+		}
+		return out
+	}, sidebar.SidebarSectionsEqual)
+	order := core.NewMemoFunc(cx, func() []string {
+		secs := sections.Get()
+		total := 0
+		for si := range secs {
+			if !sh.SectionCollapsed(secs[si].Key) {
+				total += len(secs[si].Workspaces)
+			}
+		}
+		if total == 0 {
+			return nil
+		}
+		ids := make([]string, 0, total)
+		for si := range secs {
+			if sh.SectionCollapsed(secs[si].Key) {
+				continue
+			}
+			wsList := secs[si].Workspaces
+			for wi := range wsList {
+				ids = append(ids, wsList[wi].ID)
 			}
 		}
 		return ids
@@ -508,18 +538,35 @@ func phoneWorkspaces(
 		if app.ShowArchived.Get() {
 			return c
 		}
-		seen := map[string]bool{}
-		for _, sec := range inProject.Get() {
-			for _, w := range sec.Workspaces {
-				if !seen[w.ID] {
-					seen[w.ID] = true
-					c.add(statusOf(w))
+		secs := inProject.Get()
+		completed := sh.CompletedSet()
+		idx.TrackSummaries()
+		nowT := time.Now()
+		var seen map[string]struct{}
+		if len(secs) > 1 {
+			totalWS := 0
+			for si := range secs {
+				totalWS += len(secs[si].Workspaces)
+			}
+			seen = make(map[string]struct{}, totalWS)
+		}
+		for si := range secs {
+			wsList := secs[si].Workspaces
+			for wi := range wsList {
+				w := &wsList[wi]
+				if seen != nil {
+					if _, dup := seen[w.ID]; dup {
+						continue
+					}
+					seen[w.ID] = struct{}{}
 				}
+				kind := sidebar.KindFromSummaryPtr(w, idx.SummaryUntracked(w.ID), nowT)
+				c.add(statusOfKind(kind, w.Archived, completed[w.ID]))
 			}
 		}
 		for _, h := range hostsInProject() {
-			for _, hw := range h.Workspaces {
-				c.add(hostStatusOf(hw))
+			for wi := range h.Workspaces {
+				c.add(hostStatusOf(h.Workspaces[wi]))
 			}
 		}
 		return c

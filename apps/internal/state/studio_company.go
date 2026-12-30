@@ -2,10 +2,8 @@ package state
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"maps"
-	"reflect"
 	"slices"
 	"time"
 
@@ -38,11 +36,19 @@ func newStudioCompanyState(cx *core.Scope, app *AppState) *StudioCompanyState {
 }
 
 func equalStudioProfile(a, b protocol.StudioProfile) bool {
-	if !slices.Equal(a.Leads, b.Leads) {
-		return false
-	}
-	a.Leads, b.Leads = nil, nil
-	return reflect.DeepEqual(a, b)
+	return a.Revision == b.Revision &&
+		a.Kind == b.Kind &&
+		a.Floors == b.Floors &&
+		a.Hires == b.Hires &&
+		a.Language == b.Language &&
+		a.Seats == b.Seats &&
+		a.TurnMinutes == b.TurnMinutes &&
+		a.CheckMinutes == b.CheckMinutes &&
+		a.Repairs == b.Repairs &&
+		a.SwarmMembers == b.SwarmMembers &&
+		a.SwarmParallel == b.SwarmParallel &&
+		a.PracticeHour == b.PracticeHour &&
+		slices.Equal(a.Leads, b.Leads)
 }
 
 // Supported reports whether the connected host keeps a company profile.
@@ -122,9 +128,9 @@ func (c *StudioCompanyState) apply(p protocol.StudioProfile) {
 }
 
 // handleEvent applies bot.studio.profile.changed.
-func (c *StudioCompanyState) handleEvent(data json.RawMessage) {
+func (c *StudioCompanyState) handleEvent(data []byte) {
 	var p protocol.StudioProfile
-	if json.Unmarshal(data, &p) != nil {
+	if unmarshalJSON(data, &p) != nil {
 		return
 	}
 	c.app.Scope.Post(func() { c.apply(p) })

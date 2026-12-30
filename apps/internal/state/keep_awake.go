@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"github.com/yldm-ai/kaji/apps/internal/system/localdaemon"
@@ -73,9 +72,9 @@ func (s *AppState) SetKeepAwakeMode(mode protocol.KeepAwakeMode) {
 }
 
 // handleKeepAwakeChanged applies a daemon.keep_awake.changed push.
-func (s *AppState) handleKeepAwakeChanged(data json.RawMessage) {
+func (s *AppState) handleKeepAwakeChanged(data []byte) {
 	var st protocol.KeepAwakeStatus
-	if json.Unmarshal(data, &st) == nil {
+	if unmarshalJSON(data, &st) == nil {
 		s.mu.Lock()
 		s.keepAwakePushes++
 		s.mu.Unlock()

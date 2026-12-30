@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"sync"
 	"time"
@@ -433,7 +432,7 @@ func (s *AppState) NotificationPreferences() protocol.NotificationPreferences {
 
 // SetNotificationPreferences persists this install's notification preferences.
 func (s *AppState) SetNotificationPreferences(p protocol.NotificationPreferences) {
-	if b, err := json.Marshal(p); err == nil {
+	if b, err := marshalJSON(p); err == nil {
 		_ = s.NotificationPrefsPref.Set(string(b))
 	}
 }

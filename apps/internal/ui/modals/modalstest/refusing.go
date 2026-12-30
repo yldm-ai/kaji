@@ -4,7 +4,6 @@
 package modalstest
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +12,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
@@ -40,8 +41,8 @@ func StartAnswering(t *testing.T, idiom core.Idiom, kind string, answer protocol
 		}
 		defer conn.CloseNow()
 		send := func(typ protocol.EnvelopeType, payload any) {
-			raw, _ := json.Marshal(payload)
-			b, _ := json.Marshal(protocol.Envelope{Type: typ, Payload: raw})
+			raw, _ := jsonv2.Marshal(payload, jsonv1.DefaultOptionsV1())
+			b, _ := jsonv2.Marshal(protocol.Envelope{Type: typ, Payload: raw}, jsonv1.DefaultOptionsV1())
 			_ = conn.Write(r.Context(), websocket.MessageText, b)
 		}
 		for {
@@ -51,20 +52,20 @@ func StartAnswering(t *testing.T, idiom core.Idiom, kind string, answer protocol
 			}
 			var env protocol.Envelope
 			var req protocol.SessionMessage
-			if json.Unmarshal(raw, &env) != nil {
+			if jsonv2.Unmarshal(raw, &env, jsonv1.DefaultOptionsV1()) != nil {
 				continue
 			}
 			switch env.Type {
 			case protocol.EnvelopeHello:
 				send(protocol.EnvelopeStatus, protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "refusing-host"})
 			case protocol.EnvelopeSession:
-				if json.Unmarshal(env.Payload, &req) != nil {
+				if jsonv2.Unmarshal(env.Payload, &req, jsonv1.DefaultOptionsV1()) != nil {
 					continue
 				}
 				if req.Type != kind {
-					data := json.RawMessage("null")
+					data := []byte("null")
 					if req.Type == protocol.MsgFetchProviderSessionsReq {
-						data, _ = json.Marshal(listed)
+						data, _ = jsonv2.Marshal(listed, jsonv1.DefaultOptionsV1())
 					}
 					send(protocol.EnvelopeSession, protocol.SessionMessage{Type: strings.TrimSuffix(req.Type, "request") + "response", RequestID: req.RequestID, Data: data})
 					continue

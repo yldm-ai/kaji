@@ -3,7 +3,6 @@ package state
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -736,7 +735,7 @@ func (b *BrowserState) evalInto(id, script string, timeout time.Duration, out an
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal([]byte(raw), out)
+	return unmarshalJSONString(raw, out)
 }
 
 func (b *BrowserState) capture(id string) ([]byte, error) {
@@ -1206,7 +1205,7 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 		}
 		res := protocol.BrowserAutomationResult{Ref: cmd.Ref, DeltaX: cmd.DeltaX, DeltaY: cmd.DeltaY}
 		var p struct{ X, Y float64 }
-		if r.Detail != "" && json.Unmarshal([]byte(r.Detail), &p) == nil {
+		if r.Detail != "" && unmarshalJSONString(r.Detail, &p) == nil {
 			res.X, res.Y = ptr(p.X), ptr(p.Y)
 		}
 		return ok(res)

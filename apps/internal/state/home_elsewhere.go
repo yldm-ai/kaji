@@ -3,7 +3,6 @@ package state
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"runtime"
 	"slices"
 	"strings"
@@ -109,7 +108,7 @@ func (s *AppState) removeRemoteProject(id, project string) {
 // projectRemoved applies what the daemon of host said about a project that is no longer in Kaji: host is "" for the active one, else a saved host with a background session.
 func (s *AppState) projectRemoved(host string, data []byte) {
 	var ev protocol.ProjectRemovedEvent
-	if json.Unmarshal(data, &ev) != nil || ev.ProjectID == "" {
+	if unmarshalJSON(data, &ev) != nil || ev.ProjectID == "" {
 		return
 	}
 	switch {

@@ -104,6 +104,44 @@ type BotsState struct {
 	groupMemoryAt map[string]uint64
 	// detailsBot is the bot the items, suggestions, memory, rules and connectors were last loaded for.
 	detailsBot string
+
+	botsIdx     *core.Memo[botsLookup]
+	groupsIdx   *core.Memo[groupsLookup]
+	sessionsIdx *core.Memo[botSessionsIndex]
+}
+
+type botsLookup struct {
+	raw        []protocol.Bot
+	sorted     []protocol.Bot
+	byID       map[string]int
+	primaryIdx int
+}
+
+type groupsLookup struct {
+	raw       []protocol.BotGroup
+	byID      map[string]int
+	byProject map[string]int
+}
+
+type groupBotKey struct {
+	groupID string
+	botID   string
+}
+
+type botSessionsIndex struct {
+	workersByBot   map[string][]protocol.SessionSnapshot
+	groupActive    map[string][]protocol.SessionSnapshot
+	groupCanStop   map[string]bool
+	groupBotActive map[groupBotKey]bool
+}
+
+func sessionIsActivePtr(a *protocol.SessionSnapshot) bool {
+	if a.Archived || a.Status == protocol.SessionStatusClosed {
+		return false
+	}
+	return sessionNeedsInputPtr(a) ||
+		(a.UsageLimit.WaitingForReset() && a.Status == protocol.SessionStatusError) ||
+		sessionWorkingPtr(a)
 }
 
 // botWrite is one change of a bot applied after a Refresh may have listed them.
@@ -255,7 +293,7 @@ func (b *BotsState) memoryShown(botID string) bool {
 }
 
 func newBotsState(cx *core.Scope, app *AppState) *BotsState {
-	return &BotsState{
+	b := &BotsState{
 		SessionRecipient:     core.NewSignal(cx, ""),
 		recipientProject:     core.NewSignal(cx, ""),
 		StudioItems:          core.NewSignalFunc(cx, []protocol.BotItem(nil), nil),
@@ -289,6 +327,105 @@ func newBotsState(cx *core.Scope, app *AppState) *BotsState {
 		WorkerBusy:           core.NewSignal(cx, false),
 		Ordering:             core.NewSignal(cx, false),
 	}
+	b.botsIdx = core.NewMemoFunc(cx, func() botsLookup {
+		list := b.Bots.Get()
+		ix := botsLookup{raw: list, primaryIdx: -1}
+		if len(list) == 0 {
+			return ix
+		}
+		byID := make(map[string]int, len(list))
+		for i := range list {
+			bot := &list[i]
+			if _, exists := byID[bot.ID]; !exists {
+				byID[bot.ID] = i
+			}
+			if ix.primaryIdx < 0 && bot.IsPrimary {
+				ix.primaryIdx = i
+			}
+		}
+		ix.byID = byID
+		if len(list) <= 1 {
+			ix.sorted = list[:len(list):len(list)]
+		} else {
+			sorted := slices.Clone(list)
+			protocol.SortBots(sorted)
+			ix.sorted = sorted[:len(sorted):len(sorted)]
+		}
+		return ix
+	}, nil)
+	b.groupsIdx = core.NewMemoFunc(cx, func() groupsLookup {
+		list := b.Groups.Get()
+		ix := groupsLookup{raw: list}
+		if len(list) == 0 {
+			return ix
+		}
+		byID := make(map[string]int, len(list))
+		byProject := make(map[string]int, len(list))
+		for i := range list {
+			g := &list[i]
+			if _, exists := byID[g.ID]; !exists {
+				byID[g.ID] = i
+			}
+			if pk := g.ProjectKey(); pk != "" {
+				if _, exists := byProject[pk]; !exists {
+					byProject[pk] = i
+				}
+			}
+		}
+		ix.byID = byID
+		ix.byProject = byProject
+		return ix
+	}, nil)
+	b.sessionsIdx = core.NewMemoFunc(cx, func() botSessionsIndex {
+		sessions := app.Sessions.Get()
+		var ix botSessionsIndex
+		for i := range sessions {
+			ag := &sessions[i]
+			if ag.Archived || ag.Labels == nil {
+				continue
+			}
+			switch ag.Labels["kaji.bot_role"] {
+			case "worker":
+				if botID := ag.Labels["kaji.bot_id"]; botID != "" {
+					if ix.workersByBot == nil {
+						ix.workersByBot = make(map[string][]protocol.SessionSnapshot, 8)
+					}
+					ix.workersByBot[botID] = append(ix.workersByBot[botID], *ag)
+				}
+			case "group":
+				groupID := ag.Labels["kaji.bot_group_id"]
+				if groupID == "" {
+					continue
+				}
+				if ag.Status == protocol.SessionStatusRunning || ag.Status == protocol.SessionStatusInitializing || len(ag.PendingPermissions) > 0 {
+					if ix.groupActive == nil {
+						ix.groupActive = make(map[string][]protocol.SessionSnapshot, 4)
+					}
+					ix.groupActive[groupID] = append(ix.groupActive[groupID], *ag)
+					if botID := ag.Labels["kaji.bot_id"]; botID != "" {
+						if ix.groupBotActive == nil {
+							ix.groupBotActive = make(map[groupBotKey]bool, 8)
+						}
+						ix.groupBotActive[groupBotKey{groupID: groupID, botID: botID}] = true
+					}
+				}
+				if !ix.groupCanStop[groupID] && sessionIsActivePtr(ag) {
+					if ix.groupCanStop == nil {
+						ix.groupCanStop = make(map[string]bool, 4)
+					}
+					ix.groupCanStop[groupID] = true
+				}
+			}
+		}
+		for k, v := range ix.workersByBot {
+			ix.workersByBot[k] = v[:len(v):len(v)]
+		}
+		for k, v := range ix.groupActive {
+			ix.groupActive[k] = v[:len(v):len(v)]
+		}
+		return ix
+	}, nil)
+	return b
 }
 
 // Enabled reports whether Orca Bots are enabled on the active daemon (tracked).
@@ -305,9 +442,19 @@ func (b *BotsState) ProjectTeam(id string) *protocol.BotGroup {
 	if id == "" || !b.app.ServerInfo.Get().Features.ProjectTeams {
 		return nil
 	}
-	for _, g := range b.Groups.Get() {
-		if g.ProjectKey() == id {
-			return &g
+	if b.groupsIdx != nil {
+		ix := b.groupsIdx.Get()
+		if i, ok := ix.byProject[id]; ok {
+			cp := ix.raw[i]
+			return &cp
+		}
+		return nil
+	}
+	groups := b.Groups.Get()
+	for i := range groups {
+		if groups[i].ProjectKey() == id {
+			cp := groups[i]
+			return &cp
 		}
 	}
 	return nil
@@ -339,15 +486,37 @@ func (b *BotsState) ProjectBots(projectID string) []protocol.Bot {
 	if team == nil {
 		return b.SortedBots()
 	}
-	var list []protocol.Bot
-	for _, bot := range b.SortedBots() {
-		if slices.Contains(team.MemberBotIDs, bot.ID) {
-			list = append(list, bot)
+	if len(team.MemberBotIDs) == 0 {
+		return nil
+	}
+	sorted := b.SortedBots()
+	var memberSet map[string]struct{}
+	if len(team.MemberBotIDs) > 4 {
+		memberSet = make(map[string]struct{}, len(team.MemberBotIDs))
+		for _, id := range team.MemberBotIDs {
+			memberSet[id] = struct{}{}
 		}
 	}
-	if idx := slices.IndexFunc(list, func(bot protocol.Bot) bool { return bot.ID == team.ProjectLead() }); idx > 0 {
-		lead := list[idx]
-		copy(list[1:idx+1], list[:idx])
+	list := make([]protocol.Bot, 0, min(len(sorted), len(team.MemberBotIDs)))
+	leadID := team.ProjectLead()
+	leadIdx := -1
+	for i := range sorted {
+		id := sorted[i].ID
+		if memberSet != nil {
+			if _, ok := memberSet[id]; !ok {
+				continue
+			}
+		} else if !slices.Contains(team.MemberBotIDs, id) {
+			continue
+		}
+		if leadIdx < 0 && id == leadID {
+			leadIdx = len(list)
+		}
+		list = append(list, sorted[i])
+	}
+	if leadIdx > 0 {
+		lead := list[leadIdx]
+		copy(list[1:leadIdx+1], list[:leadIdx])
 		list[0] = lead
 	}
 	return list
@@ -382,11 +551,22 @@ func (b *BotsState) sessionTarget(projectID string) string {
 
 func (b *BotsState) ProjectBot(projectID string) *protocol.Bot {
 	id := b.sessionTarget(projectID)
-	if id != "" {
-		for _, bot := range b.Bots.Get() {
-			if bot.ID == id {
-				return &bot
-			}
+	if id == "" {
+		return nil
+	}
+	if b.botsIdx != nil {
+		ix := b.botsIdx.Get()
+		if i, ok := ix.byID[id]; ok {
+			cp := ix.raw[i]
+			return &cp
+		}
+		return nil
+	}
+	bots := b.Bots.Get()
+	for i := range bots {
+		if bots[i].ID == id {
+			cp := bots[i]
+			return &cp
 		}
 	}
 	return nil
@@ -401,9 +581,18 @@ func (b *BotsState) SessionBot() *protocol.Bot {
 
 // PrimaryBot returns the global primary (chief-of-staff) bot, or nil (tracked).
 func (b *BotsState) PrimaryBot() *protocol.Bot {
-	for _, bot := range b.Bots.Get() {
-		if bot.IsPrimary {
-			cp := bot
+	if b.botsIdx != nil {
+		ix := b.botsIdx.Get()
+		if ix.primaryIdx >= 0 {
+			cp := ix.raw[ix.primaryIdx]
+			return &cp
+		}
+		return nil
+	}
+	bots := b.Bots.Get()
+	for i := range bots {
+		if bots[i].IsPrimary {
+			cp := bots[i]
 			return &cp
 		}
 	}
@@ -523,6 +712,9 @@ func (b *BotsState) OpenHostBot(hostID, botID string) {
 
 // SortedBots returns all bots in the order the user gave them by hand, without one the primary bot first and the rest in creation order (tracked). The daemon lists bots most recently updated first and live events keep positions, so without a stable order a row would jump whenever its bot is paused, renamed or scanned.
 func (b *BotsState) SortedBots() []protocol.Bot {
+	if b.botsIdx != nil {
+		return b.botsIdx.Get().sorted
+	}
 	list := b.Bots.Get()
 	if len(list) <= 1 {
 		return list
@@ -538,9 +730,18 @@ func (b *BotsState) SelectedBot() *protocol.Bot {
 	if id == "" {
 		return nil
 	}
-	for _, bot := range b.Bots.Get() {
-		if bot.ID == id {
-			cp := bot
+	if b.botsIdx != nil {
+		ix := b.botsIdx.Get()
+		if i, ok := ix.byID[id]; ok {
+			cp := ix.raw[i]
+			return &cp
+		}
+		return nil
+	}
+	bots := b.Bots.Get()
+	for i := range bots {
+		if bots[i].ID == id {
+			cp := bots[i]
 			return &cp
 		}
 	}
@@ -558,9 +759,18 @@ func (b *BotsState) SelectedGroup() *protocol.BotGroup {
 	if id == "" {
 		return nil
 	}
-	for _, g := range b.Groups.Get() {
-		if g.ID == id {
-			cp := g
+	if b.groupsIdx != nil {
+		ix := b.groupsIdx.Get()
+		if i, ok := ix.byID[id]; ok {
+			cp := ix.raw[i]
+			return &cp
+		}
+		return nil
+	}
+	groups := b.Groups.Get()
+	for i := range groups {
+		if groups[i].ID == id {
+			cp := groups[i]
 			return &cp
 		}
 	}
@@ -654,6 +864,9 @@ func (b *BotsState) BotWorkers(botID string) []protocol.SessionSnapshot {
 	if botID == "" {
 		return nil
 	}
+	if b.sessionsIdx != nil {
+		return b.sessionsIdx.Get().workersByBot[botID]
+	}
 	sessions := b.app.Sessions.Get()
 	var out []protocol.SessionSnapshot
 	for i := range sessions {
@@ -742,6 +955,9 @@ func (b *BotsState) GroupActiveSessions(groupID string) []protocol.SessionSnapsh
 	if groupID == "" {
 		return nil
 	}
+	if b.sessionsIdx != nil {
+		return b.sessionsIdx.Get().groupActive[groupID]
+	}
 	sessions := b.app.Sessions.Get()
 	var out []protocol.SessionSnapshot
 	for i := range sessions {
@@ -762,13 +978,16 @@ func (b *BotsState) GroupCanStop(groupID string) bool {
 	if groupID == "" {
 		return false
 	}
+	if b.sessionsIdx != nil {
+		return b.sessionsIdx.Get().groupCanStop[groupID]
+	}
 	sessions := b.app.Sessions.Get()
 	for i := range sessions {
 		ag := &sessions[i]
 		if ag.Archived || ag.Labels == nil {
 			continue
 		}
-		if ag.Labels["kaji.bot_role"] == "group" && ag.Labels["kaji.bot_group_id"] == groupID && protocol.SessionActivity(*ag) != protocol.ActivityIdle {
+		if ag.Labels["kaji.bot_role"] == "group" && ag.Labels["kaji.bot_group_id"] == groupID && sessionIsActivePtr(ag) {
 			return true
 		}
 	}
@@ -779,6 +998,9 @@ func (b *BotsState) GroupCanStop(groupID string) bool {
 func (b *BotsState) IsGroupBotActive(groupID, botID string) bool {
 	if groupID == "" || botID == "" {
 		return false
+	}
+	if b.sessionsIdx != nil {
+		return b.sessionsIdx.Get().groupBotActive[groupBotKey{groupID: groupID, botID: botID}]
 	}
 	sessions := b.app.Sessions.Get()
 	for i := range sessions {

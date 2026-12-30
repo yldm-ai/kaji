@@ -3,7 +3,6 @@ package state
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -397,7 +396,7 @@ func decodeSavedHosts(raw string) []HostEntry {
 		HostEntry
 		RelayURL string `json:"relayUrl"`
 	}
-	if json.Unmarshal([]byte(raw), &saved) != nil {
+	if unmarshalJSONString(raw, &saved) != nil {
 		return nil
 	}
 	hosts := make([]HostEntry, 0, len(saved))
@@ -565,7 +564,7 @@ func (s *AppState) handleHostExtEventFrom(cl *client.Client, sm protocol.Session
 	switch sm.Type {
 	case protocol.MsgDaemonClientsChanged:
 		var snap protocol.ConnectedClientsSnapshot
-		if json.Unmarshal(sm.Data, &snap) == nil {
+		if unmarshalJSON(sm.Data, &snap) == nil {
 			s.Scope.Post(func() {
 				if sameClient() {
 					s.ConnectedClients.Set(snap.Sessions)
@@ -574,7 +573,7 @@ func (s *AppState) handleHostExtEventFrom(cl *client.Client, sm protocol.Session
 		}
 	case protocol.MsgHubHostsChanged:
 		var hosts []protocol.ConnectedHost
-		if json.Unmarshal(sm.Data, &hosts) == nil {
+		if unmarshalJSON(sm.Data, &hosts) == nil {
 			s.Scope.Post(func() {
 				if !sameClient() {
 					return
@@ -612,32 +611,32 @@ func (s *AppState) handleHostExtEventFrom(cl *client.Client, sm protocol.Session
 		s.handleAgentWorker(sm.Data)
 	case protocol.MsgSessionPRRefsEvent:
 		var update protocol.SessionPRRefsUpdate
-		if json.Unmarshal(sm.Data, &update) == nil {
+		if unmarshalJSON(sm.Data, &update) == nil {
 			s.Scope.Post(func() { s.applySessionPRRefs(update) })
 		}
 	case protocol.MsgChangeRequestWatchesEvent:
 		var watches []protocol.ChangeRequestWatch
-		if json.Unmarshal(sm.Data, &watches) == nil {
+		if unmarshalJSON(sm.Data, &watches) == nil {
 			s.Scope.Post(func() { s.Shell.ChangeRequestWatches.Set(watches) })
 		}
 	case protocol.MsgBoardChangedEvent:
 		var ev protocol.BoardChanged
-		if json.Unmarshal(sm.Data, &ev) == nil {
+		if unmarshalJSON(sm.Data, &ev) == nil {
 			s.Scope.Post(func() { s.Boards.apply(ev) })
 		}
 	case protocol.MsgReviewNotesEvent:
 		var update protocol.ReviewNotesUpdate
-		if json.Unmarshal(sm.Data, &update) == nil {
+		if unmarshalJSON(sm.Data, &update) == nil {
 			s.Scope.Post(func() { s.ReviewNotes.apply(update) })
 		}
 	case protocol.MsgReviewUpdatedEvent:
 		var run protocol.ReviewRun
-		if json.Unmarshal(sm.Data, &run) == nil {
+		if unmarshalJSON(sm.Data, &run) == nil {
 			s.Scope.Post(func() { s.Reviews.apply(run) })
 		}
 	case protocol.MsgBotsOrderedEvent:
 		var ev protocol.BotsOrderedEvent
-		if json.Unmarshal(sm.Data, &ev) == nil {
+		if unmarshalJSON(sm.Data, &ev) == nil {
 			s.Scope.Post(func() { s.Bots.ApplyOrder(ev.BotIDs) })
 		}
 	case protocol.MsgPromptsChangedEvent:
@@ -646,7 +645,7 @@ func (s *AppState) handleHostExtEventFrom(cl *client.Client, sm protocol.Session
 		s.Scope.Post(s.LoadRules)
 	case protocol.MsgRemoteDesktopSessionsEvent:
 		var st protocol.RemoteDesktopStatus
-		if json.Unmarshal(sm.Data, &st) == nil {
+		if unmarshalJSON(sm.Data, &st) == nil {
 			s.Scope.Post(func() { s.RemoteDesktop.applySessionsEvent(st) })
 		}
 	case protocol.MsgProjectRemovedEvent:
@@ -657,12 +656,12 @@ func (s *AppState) handleHostExtEventFrom(cl *client.Client, sm protocol.Session
 		s.applyCanvasFrame(sm)
 	case protocol.MsgHostPressureEvent:
 		var ev protocol.HostPressureEvent
-		if json.Unmarshal(sm.Data, &ev) == nil {
+		if unmarshalJSON(sm.Data, &ev) == nil {
 			s.Scope.Post(func() { s.Resources.applyPressureEvent(ev) })
 		}
 	case protocol.MsgSessionMoveProgress:
 		var snap protocol.SessionMoveSnapshot
-		if json.Unmarshal(sm.Data, &snap) == nil {
+		if unmarshalJSON(sm.Data, &snap) == nil {
 			s.Scope.Post(func() { s.SessionMove.applyProgress(snap) })
 		}
 	}
@@ -910,7 +909,7 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 					}
 					if sm.Type == protocol.MsgHubHostsChanged {
 						var hosts []protocol.ConnectedHost
-						if json.Unmarshal(sm.Data, &hosts) == nil {
+						if unmarshalJSON(sm.Data, &hosts) == nil {
 							pushed(func() { s.pushEntryLinks(host.ID, hosts) })
 						}
 					}

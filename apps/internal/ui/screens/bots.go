@@ -209,36 +209,65 @@ func BotWorkerDraft(cx *core.Scope, app *state.AppState) *core.Signal[string] {
 
 func LastOf[T any](list []T, n int) []T { return list[max(0, len(list)-n):] }
 
-// BotRows is the whole bot conversation, including messages and tool activity.
-func BotRows(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
-	if b.HomeSessionID == "" {
+func filterBotRows(rows []protocol.TimelineRow, includeMessages, includeTools bool) []protocol.TimelineRow {
+	if len(rows) == 0 {
 		return nil
 	}
-	var msgs []protocol.TimelineRow
-	for _, r := range app.TimelineSignal(b.HomeSessionID).Get() {
+	n := 0
+	for i := range rows {
+		r := &rows[i]
 		if r.Retired {
 			continue
 		}
 		switch r.Item.Type {
 		case protocol.TimelineUserMessage, protocol.TimelineAssistantMessage, protocol.TimelineError, protocol.TimelineTurnInterrupted:
-			if strings.TrimSpace(r.Item.Text) != "" {
-				msgs = append(msgs, r)
+			if includeMessages && strings.TrimSpace(r.Item.Text) != "" {
+				n++
 			}
 		case protocol.TimelineToolCall:
-			if strings.TrimSpace(r.Item.ToolName) != "" {
-				msgs = append(msgs, r)
+			if includeTools && strings.TrimSpace(r.Item.ToolName) != "" {
+				n++
+			}
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	msgs := make([]protocol.TimelineRow, 0, n)
+	for i := range rows {
+		r := &rows[i]
+		if r.Retired {
+			continue
+		}
+		switch r.Item.Type {
+		case protocol.TimelineUserMessage, protocol.TimelineAssistantMessage, protocol.TimelineError, protocol.TimelineTurnInterrupted:
+			if includeMessages && strings.TrimSpace(r.Item.Text) != "" {
+				msgs = append(msgs, *r)
+			}
+		case protocol.TimelineToolCall:
+			if includeTools && strings.TrimSpace(r.Item.ToolName) != "" {
+				msgs = append(msgs, *r)
 			}
 		}
 	}
 	return msgs
 }
 
+// BotRows is the whole bot conversation, including messages and tool activity.
+func BotRows(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
+	if b.HomeSessionID == "" {
+		return nil
+	}
+	return filterBotRows(app.TimelineSignal(b.HomeSessionID).Get(), true, true)
+}
+
 // BotMessageRows is the conversational part of a bot's timeline. Tool calls
 // belong to the Activity tab and stay out of the message stream.
 func BotMessageRows(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
-	return slices.DeleteFunc(slices.Clone(BotRows(app, b)), func(r protocol.TimelineRow) bool {
-		return r.Item.Type == protocol.TimelineToolCall
-	})
+	if b.HomeSessionID == "" {
+		return nil
+	}
+	return filterBotRows(app.TimelineSignal(b.HomeSessionID).Get(), true, false)
 }
 
 // botPagesWithoutMessage is how many older pages in a row FillBotMessages reads that hold only work.
@@ -285,9 +314,10 @@ func FillBotMessages(cx *core.Scope, app *state.AppState, bot func() protocol.Bo
 
 // BotActivityRows is the work the bot did between messages.
 func BotActivityRows(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
-	return slices.DeleteFunc(slices.Clone(BotRows(app, b)), func(r protocol.TimelineRow) bool {
-		return r.Item.Type != protocol.TimelineToolCall
-	})
+	if b.HomeSessionID == "" {
+		return nil
+	}
+	return filterBotRows(app.TimelineSignal(b.HomeSessionID).Get(), false, true)
 }
 
 // TakeDraft empties the fields of a form that has been sent. The function it returns puts their text back, unless the form has been used since.

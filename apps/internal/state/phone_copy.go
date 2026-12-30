@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
@@ -546,7 +545,7 @@ func (k *PhoneCopyState) store(w copiedWrite) {
 	if len(w.list.Projects) == 0 {
 		// Another computer than the active one lists no projects, and the active one none before it has answered.
 		var old copiedList
-		if data, err := os.ReadFile(filepath.Join(dir, "list.json")); err == nil && json.Unmarshal(data, &old) == nil {
+		if data, err := os.ReadFile(filepath.Join(dir, "list.json")); err == nil && unmarshalJSON(data, &old) == nil {
 			w.list.Projects = old.Projects
 		}
 	}
@@ -568,7 +567,7 @@ func (k *PhoneCopyState) store(w copiedWrite) {
 
 // put writes v to path as JSON without the access keys that show by their shape. A file is whole or not there.
 func (k *PhoneCopyState) put(path string, v any) {
-	data, err := json.Marshal(v)
+	data, err := marshalJSON(v)
 	if err != nil {
 		return
 	}
@@ -670,7 +669,7 @@ func (k *PhoneCopyState) read(path string, v any) bool {
 	k.files.Lock()
 	defer k.files.Unlock()
 	data, err := os.ReadFile(path)
-	return err == nil && json.Unmarshal(data, v) == nil
+	return err == nil && unmarshalJSON(data, v) == nil
 }
 
 func keepProject(p protocol.Project) protocol.Project {

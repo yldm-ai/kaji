@@ -3,7 +3,9 @@
 package spaces
 
 import (
+	"cmp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -196,4 +198,34 @@ func TestPhoneSpacesStatusGlanceCountsTheList(t *testing.T) {
 	check("without the command line's", "2", "w-one", "w-two")
 	app.Post(func() { s.SelectedLabelID.Set("l-red") })
 	check("with a label", "1", "w-one")
+}
+
+func TestSpacesOverviewHelpersParity(t *testing.T) {
+	pairs := [][4]string{
+		{"a", "b", "a", "b"},
+		{"a", "b", "a", "c"},
+		{"a", "b-c", "a-b", "c"},
+		{"host1", "ws10", "host1", "ws2"},
+		{"", "ws1", "h", "ws1"},
+		{"alpha", "", "alpha", "a"},
+		{"a-b", "c", "a", "b-c"},
+	}
+	for _, p := range pairs {
+		got := compareHostKey(p[0], p[1], p[2], p[3])
+		want := cmp.Compare(p[0]+"-"+p[1], p[2]+"-"+p[3])
+		if got != want {
+			t.Errorf("compareHostKey(%q,%q,%q,%q) = %d, want %d", p[0], p[1], p[2], p[3], got, want)
+		}
+	}
+
+	names := []string{"", "Alpha", "alpha", "beta", "BETA", "alpha-2", "Café", "café", "日本語", "Über", "über"}
+	for _, a := range names {
+		for _, b := range names {
+			got := compareFoldName(a, b)
+			want := cmp.Compare(strings.ToLower(a), strings.ToLower(b))
+			if got != want {
+				t.Errorf("compareFoldName(%q, %q) = %d, want %d", a, b, got, want)
+			}
+		}
+	}
 }

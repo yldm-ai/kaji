@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
@@ -27,9 +26,9 @@ func (s *AppState) refreshScheduleRuntime(cl *client.Client) {
 }
 
 // handleScheduleRuntime applies a schedule.runtime_snapshot push.
-func (s *AppState) handleScheduleRuntime(data json.RawMessage) {
+func (s *AppState) handleScheduleRuntime(data []byte) {
 	var snap protocol.ScheduleRuntimeSnapshot
-	if json.Unmarshal(data, &snap) == nil {
+	if unmarshalJSON(data, &snap) == nil {
 		s.Scope.Post(func() { s.ScheduleRuntime.Set(snap) })
 	}
 }

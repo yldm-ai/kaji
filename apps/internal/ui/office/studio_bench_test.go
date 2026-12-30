@@ -381,3 +381,74 @@ func TestPass18OfficeRosterAndWallRowsParity(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkStudioCrews_200Items(b *testing.B) {
+	now := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	items, bots, _ := seedStudioItems(200, now)
+	for _, tc := range []struct {
+		name    string
+		project string
+	}{
+		{"all_projects", ""},
+		{"single_project", "proj-03"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				crews := studioCrews(items, bots, tc.project, "Mira", roomTitle)
+				if crews == nil {
+					b.Fatal("nil crews")
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkOfficeStaffFloorAndWorkloads_200Items_40Staff(b *testing.B) {
+	now := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	items, bots, _ := seedStudioItems(200, now)
+	staff := make([]protocol.StudioEmployee, 40)
+	for i := range staff {
+		roomID := companydata.Rooms[i%len(companydata.Rooms)].ID
+		staff[i] = protocol.StudioEmployee{
+			ID:    fmt.Sprintf("emp-%04d-1", i),
+			Name:  fmt.Sprintf("Staff %02d", i),
+			Room:  roomID,
+			Seat:  i % 4,
+			Look:  i % 24,
+			Level: 0,
+		}
+	}
+	base := studioCrews(items, bots, "", "Mira", roomTitle)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		floor := officeStaffFloor(base, staff, items, items)
+		assignWorkloads(floor, staff, items)
+		if floor == nil {
+			b.Fatal("nil floor")
+		}
+	}
+}
+
+func BenchmarkOfficeMilestones_200Items(b *testing.B) {
+	now := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	items, _, _ := seedStudioItems(200, now)
+	for i := range items {
+		if i%4 == 0 {
+			items[i].WorkspaceID = "ws-0"
+		} else {
+			items[i].WorkspaceID = "ws-other"
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		got := officeMilestones(items, "ws-0")
+		if len(got) == 0 {
+			b.Fatal("empty milestones")
+		}
+	}
+}

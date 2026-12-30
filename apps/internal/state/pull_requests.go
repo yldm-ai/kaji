@@ -75,7 +75,14 @@ type PullRequest struct {
 
 // Key identifies the change request on the active host.
 func (p PullRequest) Key() string {
-	return cmp.Or(p.Info.URL, p.Cwd+"#"+strconv.Itoa(p.Info.Number))
+	return p.keyPtr()
+}
+
+func (p *PullRequest) keyPtr() string {
+	if p.Info.URL != "" {
+		return p.Info.URL
+	}
+	return p.Cwd + "#" + strconv.Itoa(p.Info.Number)
 }
 
 // ShortRepository is the repository's name without its owner.
@@ -85,12 +92,16 @@ func (p PullRequest) ShortRepository() string {
 
 // Block is why the change request cannot be merged now. Checks that still run do not hold it back unless the forge says so.
 func (p PullRequest) Block() PullBlock {
+	return p.blockPtr()
+}
+
+func (p *PullRequest) blockPtr() PullBlock {
 	pr := &p.Info
 	open := pr.State == "open" || pr.State == "draft"
 	if pr.Number == 0 || !open {
 		return PullBlockClosed
 	}
-	if p.Conflicts() {
+	if p.conflictsPtr() {
 		return PullBlockConflict
 	}
 	s := pr.MergeStateStatus
@@ -150,6 +161,10 @@ func (p PullRequest) Block() PullBlock {
 
 // Conflicts reports a head that does not merge into its base.
 func (p PullRequest) Conflicts() bool {
+	return p.conflictsPtr()
+}
+
+func (p *PullRequest) conflictsPtr() bool {
 	s := p.Info.MergeStateStatus
 	switch len(s) {
 	case 0:
@@ -190,18 +205,26 @@ func (p PullRequest) Conflicts() bool {
 
 // Stale reports that nothing happened to it for PullStaleAfter.
 func (p PullRequest) Stale(now time.Time) bool {
+	return p.stalePtr(now)
+}
+
+func (p *PullRequest) stalePtr(now time.Time) bool {
 	return !p.Info.UpdatedAt.IsZero() && now.Sub(p.Info.UpdatedAt) >= PullStaleAfter
 }
 
 // In reports whether filter shows it.
 func (p PullRequest) In(filter PullFilter, now time.Time) bool {
+	return p.inPtr(filter, now)
+}
+
+func (p *PullRequest) inPtr(filter PullFilter, now time.Time) bool {
 	switch filter {
 	case PullsMergeable:
-		return p.Block() == PullBlockNone
+		return p.blockPtr() == PullBlockNone
 	case PullsConflict:
-		return p.Conflicts()
+		return p.conflictsPtr()
 	case PullsStale:
-		return p.Stale(now)
+		return p.stalePtr(now)
 	}
 	return true
 }
@@ -495,9 +518,72 @@ func (p *PullsState) apply(sources []pullSource, lists [][]protocol.PullRequestI
 	}
 }
 
+type pullSortKey struct {
+	idx  int
+	sec  int64
+	nsec int32
+}
+
+var pullSortPool = sync.Pool{
+	New: func() any {
+		s := make([]pullSortKey, 0, 128)
+		return &s
+	},
+}
+
 // sortPulls puts the one that changed last first.
 func sortPulls(items []PullRequest) {
-	slices.SortStableFunc(items, func(a, b PullRequest) int { return b.Info.UpdatedAt.Compare(a.Info.UpdatedAt) })
+	if len(items) <= 1 {
+		return
+	}
+	keyPtr := pullSortPool.Get().(*[]pullSortKey)
+	keys := (*keyPtr)[:0]
+	if cap(keys) < len(items) {
+		keys = make([]pullSortKey, len(items))
+	} else {
+		keys = keys[:len(items)]
+	}
+	defer func() {
+		*keyPtr = keys[:0]
+		pullSortPool.Put(keyPtr)
+	}()
+	for i := range items {
+		t := items[i].Info.UpdatedAt
+		keys[i] = pullSortKey{idx: i, sec: t.Unix(), nsec: int32(t.Nanosecond())}
+	}
+	slices.SortFunc(keys, func(a, b pullSortKey) int {
+		if a.sec != b.sec {
+			if b.sec < a.sec {
+				return -1
+			}
+			return 1
+		}
+		if a.nsec != b.nsec {
+			if b.nsec < a.nsec {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(a.idx, b.idx)
+	})
+	// Permute items in-place in O(N) moves with zero slice allocations.
+	for i := range keys {
+		if keys[i].idx == i || keys[i].idx < 0 {
+			continue
+		}
+		tmp := items[i]
+		cur := i
+		for {
+			src := keys[cur].idx
+			keys[cur].idx = -1
+			if src == i {
+				items[cur] = tmp
+				break
+			}
+			items[cur] = items[src]
+			cur = src
+		}
+	}
 }
 
 func newPullRequest(src pullSource, pr protocol.PullRequestInfo) PullRequest {
@@ -568,17 +654,17 @@ func (p *PullsState) Counts() PullCounts {
 			continue
 		}
 		c.All++
-		switch it.Block() {
+		switch it.blockPtr() {
 		case PullBlockNone:
 			c.Mergeable++
 		case PullBlockConflict:
 			c.Conflict++
-		default:
-			if it.Conflicts() {
+		case PullBlockClosed:
+			if it.conflictsPtr() {
 				c.Conflict++
 			}
 		}
-		if it.Stale(now) {
+		if it.stalePtr(now) {
 			c.Stale++
 		}
 	}
@@ -590,7 +676,7 @@ func (p *PullsState) Count(filter PullFilter) int {
 	now, n := p.app.Scope.Now(), 0
 	items := p.Items.Get()
 	for i := range items {
-		if !items[i].Opened && items[i].In(filter, now) {
+		if !items[i].Opened && items[i].inPtr(filter, now) {
 			n++
 		}
 	}
@@ -618,9 +704,12 @@ func (p *PullsState) Shown() []PullRequest {
 		}
 	}
 	var out []PullRequest
+	if filter == PullsAll && repo == "" && query == "" {
+		out = make([]PullRequest, 0, len(items))
+	}
 	for i := range items {
 		it := &items[i]
-		if !it.In(filter, now) || (repo != "" && it.Repository != repo) {
+		if !it.inPtr(filter, now) || (repo != "" && it.Repository != repo) {
 			continue
 		}
 		if isURL {
@@ -640,8 +729,13 @@ func (p *PullsState) Shown() []PullRequest {
 func (p *PullsState) Current() (PullRequest, bool) { return find(p.Items.Get(), p.Selected.Get()) }
 
 func find(items []PullRequest, key string) (PullRequest, bool) {
-	if i := slices.IndexFunc(items, func(it PullRequest) bool { return it.Key() == key }); key != "" && i >= 0 {
-		return items[i], true
+	if key == "" {
+		return PullRequest{}, false
+	}
+	for i := range items {
+		if items[i].keyPtr() == key {
+			return items[i], true
+		}
 	}
 	return PullRequest{}, false
 }

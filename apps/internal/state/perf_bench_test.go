@@ -5,12 +5,14 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -1486,5 +1488,526 @@ func BenchmarkMergeTimelineRows_2000Rows(b *testing.B) {
 		if len(merged) != len(held)+len(page) {
 			b.Fatalf("len = %d", len(merged))
 		}
+	}
+}
+
+func BenchmarkJSON_ConversationExport_200Rows(b *testing.B) {
+	rows := makeBenchTimeline("se-0", 10, 20)
+	snap := protocol.SessionSnapshot{
+		ID:          "se-0",
+		WorkspaceID: "ws-0",
+		Title:       "Refactor <router> & fix auth",
+		Provider:    "claude",
+		Model:       "claude-sonnet-4-6",
+		Status:      protocol.SessionStatusIdle,
+		UpdatedAt:   time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC),
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		data, err := conversationFile(snap, rows, ConversationJSON)
+		if err != nil || len(data) == 0 {
+			b.Fatalf("conversationFile err=%v len=%d", err, len(data))
+		}
+	}
+}
+
+func BenchmarkJSON_HostExtEventsUnmarshal(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	mustMarshal := func(v any) []byte {
+		b.Helper()
+		raw, err := jsonv2.Marshal(v)
+		if err != nil {
+			b.Fatal(err)
+		}
+		return raw
+	}
+	clients := make([]protocol.ConnectedClient, 8)
+	for i := range clients {
+		clients[i] = protocol.ConnectedClient{
+			SessionID:   fmt.Sprintf("cli-%d", i),
+			Name:        fmt.Sprintf("MacBook-%d", i),
+			ConnectedAt: now,
+		}
+	}
+	hosts := make([]protocol.ConnectedHost, 6)
+	for i := range hosts {
+		hosts[i] = protocol.ConnectedHost{
+			ID:       fmt.Sprintf("h-%d", i),
+			Name:     fmt.Sprintf("node-%d", i),
+			URL:      fmt.Sprintf("wss://node-%d.local/ws", i),
+			Status:   "online",
+			ServerID: fmt.Sprintf("srv-%d", i),
+			Version:  "1.2.3",
+		}
+	}
+	prRefs := protocol.SessionPRRefsUpdate{
+		SessionID: "se-0",
+		Refs: []protocol.SessionPRRef{
+			{ChangeRequestRef: protocol.ChangeRequestRef{Forge: "github", Number: 101, URL: "https://github.com/acme/repo/pull/101"}, Origin: protocol.SessionPRRefCreated},
+			{ChangeRequestRef: protocol.ChangeRequestRef{Forge: "github", Number: 102, URL: "https://github.com/acme/repo/pull/102"}, Origin: "mentioned"},
+		},
+	}
+	watches := []protocol.ChangeRequestWatch{
+		{URL: "https://github.com/acme/repo/pull/101", State: "open", ChecksState: "pending"},
+		{URL: "https://github.com/acme/repo/pull/102", State: "open", ChecksState: "success"},
+	}
+	ordered := protocol.BotsOrderedEvent{BotIDs: []string{"b0", "b1", "b2", "b3", "b4", "b5", "b6", "b7"}}
+	pressure := protocol.HostPressureEvent{
+		Pressure: &protocol.HostPressure{Kind: "memory", Severity: "warning", Since: now},
+	}
+	msgs := []protocol.SessionMessage{
+		{Type: protocol.MsgDaemonClientsChanged, Data: mustMarshal(protocol.ConnectedClientsSnapshot{Sessions: clients})},
+		{Type: protocol.MsgHubHostsChanged, Data: mustMarshal(hosts)},
+		{Type: protocol.MsgSessionPRRefsEvent, Data: mustMarshal(prRefs)},
+		{Type: protocol.MsgChangeRequestWatchesEvent, Data: mustMarshal(watches)},
+		{Type: protocol.MsgBotsOrderedEvent, Data: mustMarshal(ordered)},
+		{Type: protocol.MsgHostPressureEvent, Data: mustMarshal(pressure)},
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		for _, sm := range msgs {
+			s.handleHostExtEvent(sm)
+		}
+	}
+}
+
+func BenchmarkJSON_DecodeSavedHosts_20Hosts(b *testing.B) {
+	hosts := make([]HostEntry, 20)
+	for i := range hosts {
+		hosts[i] = HostEntry{
+			ID:        fmt.Sprintf("host-%02d", i),
+			Name:      fmt.Sprintf("Build Box %02d", i),
+			URL:       fmt.Sprintf("wss://box-%02d.example.com/ws", i),
+			Transport: HostTransportSSH,
+			Color:     "#3b82f6",
+		}
+	}
+	raw, err := jsonv2.Marshal(hosts)
+	if err != nil {
+		b.Fatal(err)
+	}
+	rawStr := string(raw)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		got := decodeSavedHosts(rawStr)
+		if len(got) != 20 {
+			b.Fatalf("len = %d", len(got))
+		}
+	}
+}
+
+func BenchmarkJSON_PhoneCopyPutAndRead(b *testing.B) {
+	s, cx := newBenchAppState(b)
+	dir := b.TempDir()
+	k := newPhoneCopyState(cx, s, dir)
+	projects, workspaces, sessions := makeBenchFleet(10, 40, 80)
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	list := copiedList{
+		Version:    copiedVersion,
+		Host:       "host-1",
+		At:         now,
+		Projects:   projects,
+		Workspaces: workspaces,
+		Sessions:   sessions,
+	}
+	chat := copiedChat{
+		Version: copiedVersion,
+		Host:    "host-1",
+		Session: "se-0",
+		At:      now,
+		Rows:    makeBenchTimeline("se-0", 3, 20),
+	}
+	listPath := filepath.Join(dir, "list.json")
+	chatPath := filepath.Join(dir, "chat.json")
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		k.put(listPath, list)
+		k.put(chatPath, chat)
+		var outList copiedList
+		var outChat copiedChat
+		if !k.read(listPath, &outList) || !k.read(chatPath, &outChat) {
+			b.Fatal("read failed")
+		}
+	}
+}
+
+func BenchmarkBotsState_Selectors_100Bots_500Sessions(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	info := s.ServerInfo.GetUntracked()
+	info.Features.BotSessions = true
+	info.Features.ProjectTeams = true
+	s.ServerInfo.Set(info)
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	bots := make([]protocol.Bot, 100)
+	for i := range bots {
+		bots[i] = protocol.Bot{
+			ID:            fmt.Sprintf("bot-%03d", i),
+			Name:          fmt.Sprintf("Bot %03d", i),
+			HomeSessionID: fmt.Sprintf("se-%03d", i),
+			IsPrimary:     i == 7,
+			Order:         100 - i,
+			CreatedAt:     now.Add(-time.Duration(i) * time.Minute),
+		}
+	}
+	groups := make([]protocol.BotGroup, 20)
+	for i := range groups {
+		pid := fmt.Sprintf("proj-%02d", i)
+		members := make([]string, 5)
+		for j := range members {
+			members[j] = bots[i*5+j].ID
+		}
+		groups[i] = protocol.BotGroup{
+			ID:           fmt.Sprintf("grp-%02d", i),
+			Name:         fmt.Sprintf("Team %02d", i),
+			ProjectID:    &pid,
+			MemberBotIDs: members,
+			LeadBotID:    members[0],
+		}
+	}
+	sessions := make([]protocol.SessionSnapshot, 500)
+	for i := range sessions {
+		st := protocol.SessionStatusIdle
+		if i%4 == 0 {
+			st = protocol.SessionStatusRunning
+		}
+		role := "worker"
+		if i%2 == 0 {
+			role = "group"
+		}
+		sessions[i] = protocol.SessionSnapshot{
+			ID:     fmt.Sprintf("se-%03d", i),
+			Status: st,
+			Labels: map[string]string{
+				"kaji.bot_id":       bots[i%len(bots)].ID,
+				"kaji.bot_role":     role,
+				"kaji.bot_group_id": groups[i%len(groups)].ID,
+			},
+			UpdatedAt: now.Add(-time.Duration(i) * time.Second),
+		}
+	}
+	s.Bots.Bots.Set(bots)
+	s.Bots.Groups.Set(groups)
+	s.Sessions.Set(sessions)
+	s.Bots.SelectedBotID.Set("bot-073")
+	s.Bots.SelectedGroupID.Set("grp-14")
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		pid := fmt.Sprintf("proj-%02d", i%20)
+		gid := fmt.Sprintf("grp-%02d", i%20)
+		bid := fmt.Sprintf("bot-%03d", i%100)
+		if len(s.Bots.SortedBots()) != 100 {
+			b.Fatal("sorted bots")
+		}
+		if s.Bots.SelectedBot() == nil || s.Bots.PrimaryBot() == nil || s.Bots.SelectedGroup() == nil {
+			b.Fatal("nil bot/group")
+		}
+		_ = s.Bots.ProjectBot(pid)
+		_ = s.Bots.ProjectTeam(pid)
+		_ = s.Bots.ProjectBots(pid)
+		_ = s.Bots.BotWorkers(bid)
+		_ = s.Bots.GroupActiveSessions(gid)
+		_ = s.Bots.GroupCanStop(gid)
+		_ = s.Bots.IsGroupBotActive(gid, bid)
+	}
+}
+
+func BenchmarkBoardsState_ColumnCards_200Cards(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	statuses := []protocol.WorkspaceBoardStatus{
+		protocol.BoardTodo,
+		protocol.BoardInProgress,
+		protocol.BoardInReview,
+		protocol.BoardDone,
+	}
+	cards := make([]protocol.BoardCard, 200)
+	for i := range cards {
+		var started *time.Time
+		if i%2 == 1 {
+			t := now.Add(-time.Duration(i) * time.Minute)
+			started = &t
+		}
+		cards[i] = protocol.BoardCard{
+			ID:        fmt.Sprintf("card-%03d", i),
+			BoardID:   "b1",
+			Title:     fmt.Sprintf("Task %03d", i),
+			Status:    statuses[i%len(statuses)],
+			Order:     float64(200 - i),
+			StartedAt: started,
+		}
+	}
+	s.Workspaces.Set([]protocol.Workspace{{ID: "ws-0", ProjectID: "proj-0", Title: "Main"}})
+	s.SelectedWorkspaceID.Set("ws-0")
+	s.Boards.byProject.Set(map[string][]protocol.Board{"proj-0": {{ID: "b1", ProjectID: "proj-0", Name: "Main"}}})
+	s.Boards.byBoard.Set(map[string][]protocol.BoardCard{"b1": cards})
+	s.Boards.ProjectID.Set("proj-0")
+	s.Boards.BoardID.Set("b1")
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		total := 0
+		for _, st := range statuses {
+			total += len(s.Boards.ColumnCards(st))
+		}
+		todo := s.Boards.TodoCardsForComposer()
+		if total != 200 || len(todo) == 0 {
+			b.Fatalf("total=%d todo=%d", total, len(todo))
+		}
+	}
+}
+
+func BenchmarkPullsState_CountsShownAndSort_300PRs(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	now := s.Scope.Now()
+	yes, no := true, false
+	items := make([]PullRequest, 300)
+	for i := range items {
+		mergeable := &yes
+		mergeState := "CLEAN"
+		st := "open"
+		age := time.Duration(i) * time.Hour
+		switch i % 6 {
+		case 1:
+			mergeable, mergeState = &no, "DIRTY"
+		case 2:
+			mergeState = "BLOCKED"
+			age = 15 * 24 * time.Hour
+		case 3:
+			st = "draft"
+			mergeState = "DRAFT"
+		case 4:
+			st = "merged"
+		}
+		items[i] = PullRequest{
+			ProjectID:  fmt.Sprintf("p-%d", i%10),
+			Repository: fmt.Sprintf("acme/repo-%d", i%10),
+			Opened:     i%25 == 0,
+			Info: protocol.PullRequestInfo{
+				Number:           i + 1,
+				Title:            fmt.Sprintf("Update module %d", i),
+				State:            st,
+				URL:              fmt.Sprintf("https://github.com/acme/repo-%d/pull/%d", i%10, i+1),
+				Mergeable:        mergeable,
+				MergeStateStatus: mergeState,
+				UpdatedAt:        now.Add(-age),
+			},
+		}
+	}
+	s.Pulls.Items.Set(items)
+	buf := make([]PullRequest, len(items))
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		counts := s.Pulls.Counts()
+		shown := s.Pulls.Shown()
+		copy(buf, items)
+		sortPulls(buf)
+		if counts.All == 0 || len(shown) == 0 || len(buf) != 300 {
+			b.Fatal("unexpected pulls result")
+		}
+	}
+}
+
+func BenchmarkEqualStudioProfile(b *testing.B) {
+	a := protocol.DefaultStudioProfile()
+	c := protocol.DefaultStudioProfile()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if !equalStudioProfile(a, c) {
+			b.Fatal("expected equal")
+		}
+	}
+}
+
+func BenchmarkEqualProject_WithScriptsAndCleanup_100Projects(b *testing.B) {
+	makeProjects := func() []protocol.Project {
+		out := make([]protocol.Project, 100)
+		for i := range out {
+			out[i] = protocol.Project{
+				ID:        fmt.Sprintf("p-%03d", i),
+				Name:      fmt.Sprintf("Project %03d", i),
+				Path:      fmt.Sprintf("/repo/p-%03d", i),
+				IsGitRepo: true,
+				Scripts: []protocol.ScriptConfig{
+					{ID: "dev", Name: "Dev", Command: "npm run dev", Env: map[string]string{"PORT": "3000", "NODE_ENV": "development"}},
+					{ID: "test", Name: "Test", Command: "go test ./...", Type: "script"},
+				},
+				Cleanup: &protocol.ProjectWorkspaceCleanup{
+					Mode:  protocol.ProjectCleanupCustom,
+					Rules: &protocol.WorkspaceCleanupRules{Merged: true},
+				},
+			}
+		}
+		return out
+	}
+	a := makeProjects()
+	c := makeProjects()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		for i := range a {
+			if !EqualProject(a[i], c[i]) {
+				b.Fatal("expected equal project")
+			}
+		}
+	}
+}
+
+func BenchmarkEqualBotItem_StudioMission_100Items(b *testing.B) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	exitZero := 0
+	makeItems := func() []protocol.BotItem {
+		out := make([]protocol.BotItem, 100)
+		for i := range out {
+			out[i] = protocol.BotItem{
+				ID:        fmt.Sprintf("item-%03d", i),
+				BotID:     fmt.Sprintf("bot-%02d", i%10),
+				Title:     fmt.Sprintf("Mission %03d", i),
+				Status:    protocol.BotItemInProgress,
+				CreatedAt: now,
+				UpdatedAt: now,
+				Studio: &protocol.StudioMission{
+					ProjectID: "proj-1",
+					Room:      "engineering",
+					Phase:     "building",
+					Lead:      "Ada",
+					Hires: []protocol.StudioHire{
+						{EmployeeID: "e1", Name: "Dev 1", Role: "Backend", SessionID: "s1"},
+						{EmployeeID: "e2", Name: "Dev 2", Role: "QA", SessionID: "s2"},
+					},
+					Tasks: []protocol.StudioTask{
+						{Title: "Implement", EmployeeID: "e1", SessionID: "s1", Status: "running"},
+					},
+					Charges: []protocol.StudioCharge{
+						{Provider: "claude", Model: "claude-sonnet-4-6", USD: 0.12, Tokens: 15000, At: now},
+					},
+					Steps: []protocol.StudioStep{
+						{Room: "engineering", SessionID: "s1", Report: "ok"},
+					},
+					Evidence: &protocol.StudioEvidence{
+						Tree:     "abcdef123456",
+						ExitCode: &exitZero,
+						Output:   "ok",
+					},
+				},
+			}
+		}
+		return out
+	}
+	a := makeItems()
+	c := makeItems()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		for i := range a {
+			if !EqualBotItem(a[i], c[i]) {
+				b.Fatal("expected equal bot item")
+			}
+		}
+	}
+}
+
+func BenchmarkEqualOutboxEntry_WithConfig_50Entries(b *testing.B) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	makeEntries := func() []OutboxEntry {
+		out := make([]OutboxEntry, 50)
+		for i := range out {
+			out[i] = OutboxEntry{
+				ID:          fmt.Sprintf("msg-%02d", i),
+				WorkspaceID: "ws-0",
+				Text:        "Run tests and report summary",
+				CreatedAt:   now,
+				Config: &protocol.SessionConfig{
+					Provider:        "claude",
+					Model:           "claude-sonnet-4-6",
+					Mode:            "auto",
+					ThinkingOption:  "high",
+					InjectKajiTools: true,
+					Labels:          map[string]string{"env": "ci", "track": "perf"},
+					RequiredTools:   []string{"git", "go"},
+				},
+			}
+		}
+		return out
+	}
+	a := makeEntries()
+	c := makeEntries()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		for i := range a {
+			if !EqualOutboxEntry(a[i], c[i]) {
+				b.Fatal("expected equal outbox entry")
+			}
+		}
+	}
+}
+
+func BenchmarkScriptRunsMemo_30Scripts(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	base := make([]protocol.ScriptStatus, 30)
+	for i := range base {
+		base[i] = protocol.ScriptStatus{
+			ScriptID:    fmt.Sprintf("sc-%02d", i),
+			WorkspaceID: fmt.Sprintf("ws-%02d", i%10),
+			Name:        fmt.Sprintf("Service %02d", i),
+			Command:     "go run ./cmd/server",
+			Running:     true,
+			Healthy:     true,
+			PID:         1000 + i,
+			Port:        8000 + i,
+			StartedAt:   &now,
+			Health:      "healthy",
+			Service:     true,
+			OutputTail:  "listening...",
+		}
+	}
+	s.WorkspaceScripts.Set(base)
+	_ = s.ScriptRuns.Get()
+
+	next := make([]protocol.ScriptStatus, len(base))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		copy(next, base)
+		next[i%len(next)].OutputTail = fmt.Sprintf("line %d", i)
+		s.WorkspaceScripts.Set(next)
+		if len(s.ScriptRuns.Get()) != 30 {
+			b.Fatal("unexpected script runs")
+		}
+	}
+}
+
+func BenchmarkNoteCheckoutStatus_200WS_Unchanged(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	_, workspaces, _ := makeBenchFleet(10, 200, 0)
+	st := protocol.CheckoutStatus{
+		Cwd:        workspaces[100].Cwd,
+		IsGitRepo:  true,
+		Branch:     "feat/task-100",
+		BaseBranch: "main",
+		Ahead:      2,
+		Behind:     0,
+		Dirty:      false,
+	}
+	workspaces[100].CheckoutStatus = &st
+	s.Workspaces.Set(workspaces)
+	cwd := workspaces[100].Cwd + "/."
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		s.noteCheckoutStatus(cwd, st)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -87,6 +88,134 @@ func statusRank(kind state.AttentionKind) int {
 		return 6
 	default:
 		return 7
+	}
+}
+
+func compareHostKey(h1, w1, h2, w2 string) int {
+	n1, n2 := len(h1)+1+len(w1), len(h2)+1+len(w2)
+	n := min(n1, n2)
+	byteAt := func(h, w string, i int) byte {
+		if i < len(h) {
+			return h[i]
+		}
+		if i == len(h) {
+			return '-'
+		}
+		return w[i-len(h)-1]
+	}
+	for i := 0; i < n; i++ {
+		b1, b2 := byteAt(h1, w1, i), byteAt(h2, w2, i)
+		if b1 != b2 {
+			if b1 < b2 {
+				return -1
+			}
+			return 1
+		}
+	}
+	return cmp.Compare(n1, n2)
+}
+
+func compareFoldName(a, b string) int {
+	n := min(len(a), len(b))
+	for i := 0; i < n; i++ {
+		ca, cb := a[i], b[i]
+		if ca >= utf8.RuneSelf || cb >= utf8.RuneSelf {
+			return cmp.Compare(strings.ToLower(a), strings.ToLower(b))
+		}
+		if ca >= 'A' && ca <= 'Z' {
+			ca += 'a' - 'A'
+		}
+		if cb >= 'A' && cb <= 'Z' {
+			cb += 'a' - 'A'
+		}
+		if ca != cb {
+			if ca < cb {
+				return -1
+			}
+			return 1
+		}
+	}
+	if len(a) != len(b) {
+		for i := n; i < len(a); i++ {
+			if a[i] >= utf8.RuneSelf {
+				return cmp.Compare(strings.ToLower(a), strings.ToLower(b))
+			}
+		}
+		for i := n; i < len(b); i++ {
+			if b[i] >= utf8.RuneSelf {
+				return cmp.Compare(strings.ToLower(a), strings.ToLower(b))
+			}
+		}
+		if len(a) < len(b) {
+			return -1
+		}
+		return 1
+	}
+	return 0
+}
+
+type remoteWSSessionInfo struct {
+	title     string
+	provider  string
+	updatedAt time.Time
+	bestRank  int
+	bestAt    time.Time
+	hasBest   bool
+}
+
+func buildRemoteWSSessions(sessions []protocol.SessionSnapshot) map[string]remoteWSSessionInfo {
+	if len(sessions) == 0 {
+		return nil
+	}
+	out := make(map[string]remoteWSSessionInfo, min(len(sessions), 64))
+	for i := range sessions {
+		s := &sessions[i]
+		if s.Archived {
+			continue
+		}
+		info := out[s.WorkspaceID]
+		if s.UpdatedAt.After(info.updatedAt) {
+			info.updatedAt = s.UpdatedAt
+		}
+		rank := 5
+		switch {
+		case len(s.PendingPermissions) > 0 || len(s.PendingQuestions) > 0:
+			rank = 0
+		case s.AttentionRequired && s.AttentionReason == protocol.AttentionError:
+			rank = 1
+		case s.Status == protocol.SessionStatusRunning || s.Status == protocol.SessionStatusInitializing:
+			rank = 2
+		case s.AttentionRequired:
+			rank = 3
+		case s.Status == protocol.SessionStatusIdle:
+			rank = 4
+		}
+		if !info.hasBest || rank < info.bestRank || (rank == info.bestRank && s.UpdatedAt.After(info.bestAt)) {
+			info.hasBest = true
+			info.bestRank = rank
+			info.bestAt = s.UpdatedAt
+			info.title = s.Title
+			info.provider = s.Provider
+		}
+		out[s.WorkspaceID] = info
+	}
+	return out
+}
+
+func projectOverviewRank(c glanceCounts) int {
+	switch {
+	case c.waiting > 0:
+		return 0
+	case c.failed > 0:
+		return 1
+	case c.running > 0:
+		return 2
+	case c.unread > 0:
+		return 3
+	case c.total > 0:
+		return 4
+	default:
+		return 5
 	}
 }
 
@@ -309,14 +438,20 @@ func phoneProjectsOverview(cx *core.Scope, app *state.AppState, idx *sidebar.Sid
 		list := app.Projects.Get()
 		byID := make(map[string]int, len(list))
 		out := make([]projectOverview, 0, len(list))
-		for _, p := range list {
+		for i := range list {
+			p := &list[i]
 			if p.ID == "" {
 				continue
 			}
 			byID[p.ID] = len(out)
 			out = append(out, projectOverview{id: p.ID, name: cmp.Or(p.Name, p.ID)})
 		}
-		for _, w := range app.Workspaces.Get() {
+		workspaces := app.Workspaces.Get()
+		completed := sh.CompletedSet()
+		idx.TrackSummaries()
+		now := time.Now()
+		for i := range workspaces {
+			w := &workspaces[i]
 			if w.Archived || w.ProjectID == "" {
 				continue
 			}
@@ -324,11 +459,11 @@ func phoneProjectsOverview(cx *core.Scope, app *state.AppState, idx *sidebar.Sid
 			if !ok {
 				slot = len(out)
 				byID[w.ProjectID] = slot
-				out = append(out, projectOverview{id: w.ProjectID, name: cmp.Or(phone.ProjectName(app, w.ProjectID), w.ProjectID)})
+				out = append(out, projectOverview{id: w.ProjectID, name: w.ProjectID})
 			}
-			sum := idx.SummarySnapshot(w.ID)
-			kind := sidebar.KindFromSummaryNow(w, sum)
-			out[slot].counts.add(statusOfKind(kind, false, sh.IsCompleted(w.ID)))
+			sum := idx.SummaryUntracked(w.ID)
+			kind := sidebar.KindFromSummaryPtr(w, sum, now)
+			out[slot].counts.add(statusOfKind(kind, false, completed[w.ID]))
 			at := w.UpdatedAt
 			if sAt := sum.LatestAt(); sAt.After(at) {
 				at = sAt
@@ -338,23 +473,7 @@ func phoneProjectsOverview(cx *core.Scope, app *state.AppState, idx *sidebar.Sid
 			}
 		}
 		slices.SortFunc(out, func(a, b projectOverview) int {
-			rank := func(c glanceCounts) int {
-				switch {
-				case c.waiting > 0:
-					return 0
-				case c.failed > 0:
-					return 1
-				case c.running > 0:
-					return 2
-				case c.unread > 0:
-					return 3
-				case c.total > 0:
-					return 4
-				default:
-					return 5
-				}
-			}
-			if d := cmp.Compare(rank(a.counts), rank(b.counts)); d != 0 {
+			if d := cmp.Compare(projectOverviewRank(a.counts), projectOverviewRank(b.counts)); d != 0 {
 				return d
 			}
 			if !a.latestAt.Equal(b.latestAt) {
@@ -363,7 +482,7 @@ func phoneProjectsOverview(cx *core.Scope, app *state.AppState, idx *sidebar.Sid
 				}
 				return 1
 			}
-			return cmp.Compare(strings.ToLower(a.name), strings.ToLower(b.name))
+			return compareFoldName(a.name, b.name)
 		})
 		return out
 	}, equalProjectOverviews).Get
@@ -562,30 +681,105 @@ func phoneRecentTasks(
 		}
 		secs := sections()
 		hs := hosts()
-		// Only show the cross-project recent tasks card when tasks span more than one project or computer.
-		projectIDs := make(map[string]struct{}, len(secs))
 		hasRemote := false
-		for _, h := range hs {
-			if len(h.Workspaces) > 0 {
+		for hi := range hs {
+			if len(hs[hi].Workspaces) > 0 {
 				hasRemote = true
 				break
 			}
 		}
-		seen := make(map[string]struct{})
-		var items []recentTaskItem
-		for _, sec := range secs {
-			for _, w := range sec.Workspaces {
+
+		type recentCand struct {
+			remote    bool
+			rank      int
+			updatedAt time.Time
+			secOrHost int
+			wsIdx     int
+			kind      state.AttentionKind
+			completed bool
+			offline   bool
+			sum       sidebar.WsSessionSummary
+			remTitle  string
+			remProv   string
+		}
+		candKeyLess := func(a, b *recentCand) bool {
+			if a.remote != b.remote {
+				return a.remote
+			}
+			if !a.remote {
+				wa := &secs[a.secOrHost].Workspaces[a.wsIdx]
+				wb := &secs[b.secOrHost].Workspaces[b.wsIdx]
+				return wa.ID < wb.ID
+			}
+			ha := &hs[a.secOrHost].Workspaces[a.wsIdx]
+			hb := &hs[b.secOrHost].Workspaces[b.wsIdx]
+			return compareHostKey(ha.HostID, ha.Workspace.ID, hb.HostID, hb.Workspace.ID) < 0
+		}
+		candBetter := func(a, b *recentCand) bool {
+			if a.rank != b.rank {
+				return a.rank < b.rank
+			}
+			if !a.updatedAt.Equal(b.updatedAt) {
+				return a.updatedAt.After(b.updatedAt)
+			}
+			return candKeyLess(a, b)
+		}
+
+		var top [recentTasksMax]recentCand
+		nTop := 0
+		insertTop := func(c recentCand) {
+			if nTop == recentTasksMax && !candBetter(&c, &top[recentTasksMax-1]) {
+				return
+			}
+			pos := nTop
+			if pos == recentTasksMax {
+				pos = recentTasksMax - 1
+			} else {
+				nTop++
+			}
+			for pos > 0 && candBetter(&c, &top[pos-1]) {
+				top[pos] = top[pos-1]
+				pos--
+			}
+			top[pos] = c
+		}
+
+		completedSet := sh.CompletedSet()
+		idx.TrackSummaries()
+		nowT := time.Now()
+		var seen map[string]struct{}
+		if len(secs) > 1 {
+			totalWS := 0
+			for si := range secs {
+				totalWS += len(secs[si].Workspaces)
+			}
+			seen = make(map[string]struct{}, totalWS)
+		}
+		firstProj := ""
+		hasProj := false
+		multiProj := false
+		for si := range secs {
+			wsList := secs[si].Workspaces
+			for wi := range wsList {
+				w := &wsList[wi]
 				if w.Archived {
 					continue
 				}
-				if _, dup := seen[w.ID]; dup {
-					continue
+				if seen != nil {
+					if _, dup := seen[w.ID]; dup {
+						continue
+					}
+					seen[w.ID] = struct{}{}
 				}
-				seen[w.ID] = struct{}{}
-				projectIDs[w.ProjectID] = struct{}{}
-				sum := idx.SummarySnapshot(w.ID)
-				kind := sidebar.KindFromSummaryNow(w, sum)
-				completed := sh.IsCompleted(w.ID)
+				if !hasProj {
+					firstProj = w.ProjectID
+					hasProj = true
+				} else if !multiProj && w.ProjectID != firstProj {
+					multiProj = true
+				}
+				sum := idx.SummaryUntracked(w.ID)
+				kind := sidebar.KindFromSummaryPtr(w, sum, nowT)
+				completed := completedSet[w.ID]
 				if completed {
 					kind = state.AttentionIdle
 				}
@@ -593,71 +787,118 @@ func phoneRecentTasks(
 				if sAt := sum.LatestAt(); sAt.After(at) {
 					at = sAt
 				}
+				insertTop(recentCand{
+					remote:    false,
+					rank:      statusRank(kind),
+					updatedAt: at,
+					secOrHost: si,
+					wsIdx:     wi,
+					kind:      kind,
+					completed: completed,
+					sum:       sum,
+				})
+			}
+		}
+
+		if hasRemote {
+			remotes := app.RemoteSessions.Get()
+			for hi := range hs {
+				h := &hs[hi]
+				if len(h.Workspaces) == 0 {
+					continue
+				}
+				var byHost map[string]map[string]remoteWSSessionInfo
+				for wi := range h.Workspaces {
+					hw := &h.Workspaces[wi]
+					kind, offline := app.HostWorkspaceAttention(*hw)
+					at := hw.Workspace.UpdatedAt
+					sessTitle, provider := "", ""
+					if byHost == nil {
+						byHost = make(map[string]map[string]remoteWSSessionInfo, 1)
+					}
+					wsMap, built := byHost[hw.HostID]
+					if !built {
+						if rem, ok := remotes[hw.HostID]; ok {
+							wsMap = buildRemoteWSSessions(rem.Sessions)
+						}
+						byHost[hw.HostID] = wsMap
+					}
+					if info, ok := wsMap[hw.Workspace.ID]; ok {
+						if info.updatedAt.After(at) {
+							at = info.updatedAt
+						}
+						if info.hasBest {
+							sessTitle, provider = info.title, info.provider
+						}
+					}
+					insertTop(recentCand{
+						remote:    true,
+						rank:      statusRank(kind),
+						updatedAt: at,
+						secOrHost: hi,
+						wsIdx:     wi,
+						kind:      kind,
+						offline:   offline || h.Offline,
+						remTitle:  sessTitle,
+						remProv:   provider,
+					})
+				}
+			}
+		}
+
+		if nTop == 0 || (!multiProj && !hasRemote) {
+			return nil
+		}
+
+		items := make([]recentTaskItem, nTop)
+		for i := range nTop {
+			c := &top[i]
+			if !c.remote {
+				w := secs[c.secOrHost].Workspaces[c.wsIdx]
 				var add, del int
 				if w.CheckoutStatus != nil {
 					add, del = w.CheckoutStatus.Additions, w.CheckoutStatus.Deletions
 				}
 				workingText := ""
-				if kind == state.AttentionWorking && !completed {
-					workingText = sidebar.WorkingLabelFromSummary(cx, sum)
+				if c.kind == state.AttentionWorking && !c.completed {
+					workingText = sidebar.WorkingLabelFromSummary(cx, c.sum)
 				}
-				items = append(items, recentTaskItem{
+				items[i] = recentTaskItem{
 					key:         "local-" + w.ID,
 					ws:          w,
-					title:       cmp.Or(state.WorkTitle(w, sum.RowSessionTitle), w.Branch, w.ID),
+					title:       cmp.Or(state.WorkTitle(w, c.sum.RowSessionTitle), w.Branch, w.ID),
 					contextName: cmp.Or(phone.ProjectName(app, w.ProjectID), w.ProjectID),
-					provider:    sum.RowSessionProvider,
-					kind:        kind,
+					provider:    c.sum.RowSessionProvider,
+					kind:        c.kind,
 					workingText: workingText,
-					unread:      kind == state.AttentionReady && !completed,
-					updatedAt:   at,
+					unread:      c.kind == state.AttentionReady && !c.completed,
+					updatedAt:   c.updatedAt,
 					add:         add,
 					del:         del,
-				})
-			}
-		}
-		for _, h := range hs {
-			for _, hw := range h.Workspaces {
-				kind, offline := app.HostWorkspaceAttention(hw)
-				sessTitle, provider, at := hostWorkspaceSession(app, hw)
+				}
+			} else {
+				h := &hs[c.secOrHost]
+				hw := h.Workspaces[c.wsIdx]
 				var add, del int
 				if hw.Workspace.CheckoutStatus != nil {
 					add, del = hw.Workspace.CheckoutStatus.Additions, hw.Workspace.CheckoutStatus.Deletions
 				}
-				items = append(items, recentTaskItem{
+				items[i] = recentTaskItem{
 					key:         "host-" + hw.HostID + "-" + hw.Workspace.ID,
 					remote:      true,
 					hw:          hw,
-					title:       cmp.Or(state.WorkTitle(hw.Workspace, sessTitle), hw.Workspace.Branch, hw.Workspace.ID),
+					title:       cmp.Or(state.WorkTitle(hw.Workspace, c.remTitle), hw.Workspace.Branch, hw.Workspace.ID),
 					contextName: hw.HostName,
-					provider:    provider,
+					provider:    c.remProv,
 					hostColor:   h.Color,
-					kind:        kind,
-					unread:      kind == state.AttentionReady,
-					offline:     offline || h.Offline,
-					updatedAt:   at,
+					kind:        c.kind,
+					unread:      c.kind == state.AttentionReady,
+					offline:     c.offline,
+					updatedAt:   c.updatedAt,
 					add:         add,
 					del:         del,
-				})
-			}
-		}
-		if len(items) == 0 || (len(projectIDs) <= 1 && !hasRemote) {
-			return nil
-		}
-		slices.SortFunc(items, func(a, b recentTaskItem) int {
-			if d := cmp.Compare(statusRank(a.kind), statusRank(b.kind)); d != 0 {
-				return d
-			}
-			if !a.updatedAt.Equal(b.updatedAt) {
-				if a.updatedAt.After(b.updatedAt) {
-					return -1
 				}
-				return 1
 			}
-			return cmp.Compare(a.key, b.key)
-		})
-		if len(items) > recentTasksMax {
-			items = items[:recentTasksMax]
 		}
 		return items
 	}, equalRecentTasks).Get

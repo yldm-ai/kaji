@@ -4,7 +4,6 @@ package state
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -169,11 +168,11 @@ type BootOptions struct {
 	LocalHomeDir      string
 	LocalListenAddr   string
 	SeedDemo          bool
-	InitialAppearance string           // optional override: "light" | "dark"
-	SafeStart         bool             // a phone connects to no computer by itself and leaves what it keeps on the device alone, after starts that broke (StartGuard)
-	SkipFirstRun      bool             // never open onboarding or the what's-new sheet (tests and secondary windows)
-	Tailnet           *tailnet.Node    // a secondary window shares the first window's node: two nodes cannot run on one saved identity
-	CacheViewedFiles  bool             // keep viewed files for offline reading on a desktop build too; phones always do
+	InitialAppearance string        // optional override: "light" | "dark"
+	SafeStart         bool          // a phone connects to no computer by itself and leaves what it keeps on the device alone, after starts that broke (StartGuard)
+	SkipFirstRun      bool          // never open onboarding or the what's-new sheet (tests and secondary windows)
+	Tailnet           *tailnet.Node // a secondary window shares the first window's node: two nodes cannot run on one saved identity
+	CacheViewedFiles  bool          // keep viewed files for offline reading on a desktop build too; phones always do
 	ConversationsDir  string        // where a desktop build keeps the lists and the last messages of each computer too, "" for nowhere (PhoneCopyState)
 	// OpenCallSound stands in for the microphone and the speakers of voice calls, for tests on a platform, where nsgotest opens the real ones.
 	OpenCallSound func(voice.Config) (CallSound, error)
@@ -1189,7 +1188,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Slot = newAttentionSlotState(cx, s)
 	s.watchDays()
 	s.initTaskRecords()
-	s.ScriptRuns = core.NewMemoFunc(cx, func() []protocol.ScriptStatus { return scriptRuns(s.WorkspaceScripts.Get()) }, func(a, b []protocol.ScriptStatus) bool { return reflect.DeepEqual(a, b) })
+	s.ScriptRuns = core.NewMemoFunc(cx, func() []protocol.ScriptStatus { return scriptRuns(s.WorkspaceScripts.Get()) }, func(a, b []protocol.ScriptStatus) bool { return slices.EqualFunc(a, b, EqualScriptStatus) })
 	s.Home = newHomeState(cx, s)
 	s.initRemoteSessions(cx)
 	// Work that ends while no list shows it still ends, so the workspace's next turn does not take the place of the one before.
@@ -1748,7 +1747,7 @@ func (s *AppState) newHostClient(host HostEntry, dialURL string, dialer func(con
 			switch sm.Type {
 			case protocol.MsgSessionPreferencesEvent:
 				var prefs protocol.SessionPreferences
-				if json.Unmarshal(sm.Data, &prefs) == nil {
+				if unmarshalJSON(sm.Data, &prefs) == nil {
 					s.Scope.Post(func() { s.Chat.receivePreferences(cl, prefs) })
 				}
 			case protocol.MsgProviderSettingsChanged:
@@ -2851,10 +2850,15 @@ func (s *AppState) setCheckoutStatus(st protocol.CheckoutStatus) {
 
 // noteCheckoutStatus gives every workspace in cwd the status the daemon read there, so that its row and the question before an archive go by what is on disk now. An older daemon reads it against the default branch, so a workspace keeps the base it has.
 func (s *AppState) noteCheckoutStatus(cwd string, st protocol.CheckoutStatus) {
-	list := slices.Clone(s.Workspaces.GetUntracked())
-	changed := false
-	for i, w := range list {
-		if filepath.Clean(w.Cwd) != filepath.Clean(cwd) {
+	curList := s.Workspaces.GetUntracked()
+	if len(curList) == 0 {
+		return
+	}
+	cleanCwd := filepath.Clean(cwd)
+	var list []protocol.Workspace
+	for i := range curList {
+		w := &curList[i]
+		if w.Cwd != cleanCwd && filepath.Clean(w.Cwd) != cleanCwd {
 			continue
 		}
 		next := st
@@ -2867,14 +2871,16 @@ func (s *AppState) noteCheckoutStatus(cwd string, st protocol.CheckoutStatus) {
 			}
 			same := next
 			same.UpdatedAt = cur.UpdatedAt
-			if reflect.DeepEqual(same, *cur) {
+			if EqualCheckoutStatusPtr(&same, cur) {
 				continue
 			}
 		}
+		if list == nil {
+			list = slices.Clone(curList)
+		}
 		list[i].CheckoutStatus = &next
-		changed = true
 	}
-	if changed {
+	if list != nil {
 		s.Workspaces.Set(list)
 	}
 }
@@ -4057,7 +4063,7 @@ func (s *AppState) persistRemoteHosts(all []HostEntry) {
 			remote = append(remote, h)
 		}
 	}
-	if b, err := json.Marshal(remote); err == nil {
+	if b, err := marshalJSON(remote); err == nil {
 		_ = s.RemoteHostsPref.Set(string(b))
 	}
 }

@@ -4054,21 +4054,173 @@ func officeDesks(list []protocol.BotItem) map[string]protocol.BotItem {
 	return desks
 }
 
+var studioRoomByID = func() map[string]int {
+	m := make(map[string]int, len(companydata.Rooms))
+	for i, r := range companydata.Rooms {
+		m[r.ID] = i
+	}
+	return m
+}()
+
+func officeItemEarlier(items []protocol.BotItem, aIdx, bIdx int) bool {
+	a, b := &items[aIdx], &items[bIdx]
+	if !a.CreatedAt.Equal(b.CreatedAt) {
+		return a.CreatedAt.After(b.CreatedAt)
+	}
+	if a.ID != b.ID {
+		return a.ID > b.ID
+	}
+	return aIdx < bIdx
+}
+
+type studioCrewsScratch struct {
+	replaced  map[string]struct{}
+	owner     map[string]string
+	ownerPrio map[string]int
+}
+
+var studioCrewsPool = sync.Pool{
+	New: func() any {
+		return &studioCrewsScratch{
+			replaced:  make(map[string]struct{}, 16),
+			owner:     make(map[string]string, 32),
+			ownerPrio: make(map[string]int, 32),
+		}
+	},
+}
+
 func studioCrews(items []protocol.BotItem, resting []protocol.Bot, project, reception string, title func(companydata.StudioRoom) string) *[12]officefloor.Crew {
 	var crews [12]officefloor.Crew
-	list := companydata.OfficeItems(items, "")
-	if project != "" {
-		list = slices.DeleteFunc(list, func(it protocol.BotItem) bool { return it.Studio.ProjectID != project })
-	}
-	newest := officeDesks(list)
-	owner := make(map[string]string, len(newest)*2)
-	// A transfer changes a person's desk, never their history or the owner of an old report.
-	for i := range list {
-		it := &list[i]
-		room := it.Studio.Room
-		if newest[room].ID != it.ID {
+	sc := studioCrewsPool.Get().(*studioCrewsScratch)
+	defer func() {
+		if len(sc.replaced) > 0 {
+			clear(sc.replaced)
+		}
+		if len(sc.owner) > 0 {
+			clear(sc.owner)
+			clear(sc.ownerPrio)
+		}
+		studioCrewsPool.Put(sc)
+	}()
+
+	replaced := sc.replaced
+	hasReplaced := false
+	for i := range items {
+		st := items[i].Studio
+		if st == nil || (project != "" && st.ProjectID != project) {
 			continue
 		}
+		if st.Previous != "" && st.QueuedAt == nil {
+			replaced[st.Previous] = struct{}{}
+			hasReplaced = true
+		}
+	}
+
+	type deskSlot struct {
+		queuedIdx  int
+		queuedPrio int
+		closedIdx  int
+	}
+	var slots [12]deskSlot
+	for i := range slots {
+		slots[i].queuedIdx = -1
+		slots[i].closedIdx = -1
+	}
+	var extraSlots map[string]deskSlot
+
+	for i := range items {
+		it := &items[i]
+		st := it.Studio
+		if st == nil || (project != "" && st.ProjectID != project) {
+			continue
+		}
+		prio := companydata.OfficePriorityPtr(it)
+		queued := prio > 0
+		if queued && hasReplaced && st.Phase == "stopped" {
+			if _, rep := replaced[it.ID]; rep {
+				queued = false
+			}
+		}
+		closed := it.Status == protocol.BotItemClosed
+		if !queued && !closed {
+			continue
+		}
+		if rIdx, ok := studioRoomByID[st.Room]; ok {
+			sl := &slots[rIdx]
+			if queued {
+				if sl.queuedIdx < 0 || prio > sl.queuedPrio || (prio == sl.queuedPrio && officeItemEarlier(items, i, sl.queuedIdx)) {
+					sl.queuedIdx = i
+					sl.queuedPrio = prio
+				}
+			}
+			if closed {
+				if sl.closedIdx < 0 || officeItemEarlier(items, i, sl.closedIdx) {
+					sl.closedIdx = i
+				}
+			}
+		} else {
+			if extraSlots == nil {
+				extraSlots = make(map[string]deskSlot, 4)
+			}
+			sl, exists := extraSlots[st.Room]
+			if !exists {
+				sl = deskSlot{queuedIdx: -1, closedIdx: -1}
+			}
+			if queued {
+				if sl.queuedIdx < 0 || prio > sl.queuedPrio || (prio == sl.queuedPrio && officeItemEarlier(items, i, sl.queuedIdx)) {
+					sl.queuedIdx = i
+					sl.queuedPrio = prio
+				}
+			}
+			if closed {
+				if sl.closedIdx < 0 || officeItemEarlier(items, i, sl.closedIdx) {
+					sl.closedIdx = i
+				}
+			}
+			extraSlots[st.Room] = sl
+		}
+	}
+
+	var winnersArr [16]int
+	winners := winnersArr[:0]
+	var roomWinner [12]int
+	for i := range slots {
+		w := slots[i].queuedIdx
+		if w < 0 {
+			w = slots[i].closedIdx
+		}
+		roomWinner[i] = w
+		if w >= 0 {
+			winners = append(winners, w)
+		}
+	}
+	for _, sl := range extraSlots {
+		w := sl.queuedIdx
+		if w < 0 {
+			w = sl.closedIdx
+		}
+		if w >= 0 {
+			winners = append(winners, w)
+		}
+	}
+	if len(winners) > 1 {
+		slices.SortFunc(winners, func(a, b int) int {
+			if a == b {
+				return 0
+			}
+			if officeItemEarlier(items, a, b) {
+				return -1
+			}
+			return 1
+		})
+	}
+
+	owner := sc.owner
+	ownerPrio := sc.ownerPrio
+	// A transfer changes a person's desk, never their history or the owner of an old report.
+	for _, wIdx := range winners {
+		it := &items[wIdx]
+		room := it.Studio.Room
 		itPrio := companydata.OfficePriorityPtr(it)
 		for n := 0; n <= min(len(it.Studio.Hires), 3); n++ {
 			if n > 0 && it.Studio.Hires[n-1].SessionID == "" {
@@ -4078,12 +4230,13 @@ func studioCrews(items []protocol.BotItem, resting []protocol.Bot, project, rece
 			if id == "" {
 				continue
 			}
-			cur := newest[owner[id]]
-			if itPrio > companydata.OfficePriorityPtr(&cur) {
+			if prevPrio, hasOwner := ownerPrio[id]; !hasOwner || itPrio > prevPrio {
 				owner[id] = room
+				ownerPrio[id] = itPrio
 			}
 		}
 	}
+
 	for i, r := range companydata.Rooms {
 		c := officefloor.Crew{Room: r.ID, Title: title(r), Active: -1}
 		switch r.Kind {
@@ -4092,7 +4245,8 @@ func studioCrews(items []protocol.BotItem, resting []protocol.Bot, project, rece
 		case companydata.RoomLounge:
 			c.Phase = "rest"
 			j := 0
-			for _, b := range resting {
+			for bi := range resting {
+				b := &resting[bi]
 				if owner[b.ID] != "" {
 					continue
 				}
@@ -4103,13 +4257,14 @@ func studioCrews(items []protocol.BotItem, resting []protocol.Bot, project, rece
 				}
 			}
 		default:
-			it := newest[r.ID]
-			seatCrew(&c, it)
-			for n, id := range c.Employees {
-				if id != "" && owner[id] != r.ID {
-					c.Names[n], c.Keys[n], c.Employees[n], c.Looks[n] = "", "", "", 0
-					if c.Active == n {
-						c.Active = -1
+			if wIdx := roomWinner[i]; wIdx >= 0 {
+				seatCrew(&c, items[wIdx])
+				for n, id := range c.Employees {
+					if id != "" && owner[id] != r.ID {
+						c.Names[n], c.Keys[n], c.Employees[n], c.Looks[n] = "", "", "", 0
+						if c.Active == n {
+							c.Active = -1
+						}
 					}
 				}
 			}
@@ -4117,14 +4272,16 @@ func studioCrews(items []protocol.BotItem, resting []protocol.Bot, project, rece
 		crews[i] = c
 	}
 	// One lead presents at the executive desk. Other decisions keep their door markers and remain in the inbox.
-	for i := len(list) - 1; i >= 0; i-- {
-		it := list[i]
+	for wi := len(winners) - 1; wi >= 0; wi-- {
+		it := &items[winners[wi]]
 		if it.Status != protocol.BotItemNeedsYou || it.Studio.Phase != "review" {
 			continue
 		}
-		if n := slices.IndexFunc(crews[:], func(c officefloor.Crew) bool { return c.Job == it.ID && c.Names[0] != "" }); n >= 0 {
-			crews[n].Reporting = true
-			break
+		for n := range crews {
+			if crews[n].Job == it.ID && crews[n].Names[0] != "" {
+				crews[n].Reporting = true
+				return &crews
+			}
 		}
 	}
 	return &crews
@@ -4641,6 +4798,9 @@ func officeAttendance(crews *[12]officefloor.Crew, off map[string]string) *[12]o
 }
 
 func crewByRoomID(floor *[12]officefloor.Crew, room string) *officefloor.Crew {
+	if i, ok := studioRoomByID[room]; ok && floor[i].Room == room {
+		return &floor[i]
+	}
 	for i := range floor {
 		if floor[i].Room == room {
 			return &floor[i]
@@ -4649,56 +4809,116 @@ func crewByRoomID(floor *[12]officefloor.Crew, room string) *officefloor.Crew {
 	return nil
 }
 
+type staffFloorScratch struct {
+	records       map[string]protocol.StudioEmployee
+	onFloor       map[string]struct{}
+	busyElsewhere map[string]struct{}
+	present       map[string]struct{}
+	replaced      map[string]struct{}
+}
+
+var staffFloorPool = sync.Pool{
+	New: func() any {
+		return &staffFloorScratch{
+			records:       make(map[string]protocol.StudioEmployee, 64),
+			onFloor:       make(map[string]struct{}, 64),
+			busyElsewhere: make(map[string]struct{}, 32),
+			present:       make(map[string]struct{}, 64),
+			replaced:      make(map[string]struct{}, 16),
+		}
+	},
+}
+
 // officeStaffFloor places permanent staff even before their first job. A delivery reserves the meeting table, then returns each participant to their department.
 func officeStaffFloor(base *[12]officefloor.Crew, staff []protocol.StudioEmployee, all, scoped []protocol.BotItem) *[12]officefloor.Crew {
 	if len(staff) == 0 {
 		return base
 	}
+	sc := staffFloorPool.Get().(*staffFloorScratch)
+	defer func() {
+		clear(sc.records)
+		if len(sc.onFloor) > 0 {
+			clear(sc.onFloor)
+		}
+		if len(sc.busyElsewhere) > 0 {
+			clear(sc.busyElsewhere)
+		}
+		if len(sc.present) > 0 {
+			clear(sc.present)
+		}
+		if len(sc.replaced) > 0 {
+			clear(sc.replaced)
+		}
+		staffFloorPool.Put(sc)
+	}()
+
 	out := *base
-	records := make(map[string]protocol.StudioEmployee, len(staff))
-	for _, p := range staff {
-		records[p.ID] = p
+	records := sc.records
+	for i := range staff {
+		records[staff[i].ID] = staff[i]
 	}
-	var onFloor map[string]bool
-	if len(scoped) > 0 {
-		onFloor = make(map[string]bool, len(scoped))
-		for i := range scoped {
-			onFloor[scoped[i].ID] = true
+	onFloor := sc.onFloor
+	replaced := sc.replaced
+	hasReplaced := false
+	for i := range scoped {
+		it := &scoped[i]
+		onFloor[it.ID] = struct{}{}
+		if it.Studio != nil && it.Studio.Previous != "" && it.Studio.QueuedAt == nil {
+			replaced[it.Studio.Previous] = struct{}{}
+			hasReplaced = true
 		}
 	}
-	var busyElsewhere map[string]bool
+	busyElsewhere := sc.busyElsewhere
 	for i := range all {
 		it := &all[i]
-		if it.Status == protocol.BotItemClosed || onFloor[it.ID] || it.Studio == nil {
+		if it.Status == protocol.BotItemClosed || it.Studio == nil {
+			continue
+		}
+		if _, ok := onFloor[it.ID]; ok {
 			continue
 		}
 		if it.Status != protocol.BotItemInProgress && it.Studio.ActiveID == "" {
 			continue
 		}
-		if busyElsewhere == nil {
-			busyElsewhere = make(map[string]bool, 8)
-		}
 		for seat := 0; seat <= len(it.Studio.Hires); seat++ {
-			busyElsewhere[it.StudioEmployeeID(seat)] = true
+			busyElsewhere[it.StudioEmployeeID(seat)] = struct{}{}
 		}
 	}
-	var job protocol.BotItem
-	for _, it := range companydata.OfficeQueue(scoped) {
-		if it.Studio.Delivery && it.Status != protocol.BotItemClosed && len(it.Studio.Steps) > 0 {
-			job = it
-			break
+	var job *protocol.BotItem
+	for i := range scoped {
+		it := &scoped[i]
+		if it.Studio == nil || !it.Studio.Delivery || it.Status == protocol.BotItemClosed || len(it.Studio.Steps) == 0 {
+			continue
 		}
+		if companydata.OfficePriorityPtr(it) <= 0 {
+			continue
+		}
+		if hasReplaced && it.Studio.Phase == "stopped" {
+			if _, rep := replaced[it.ID]; rep {
+				continue
+			}
+		}
+		job = it
+		break
 	}
-	present := make(map[string]bool, len(staff))
+	jobID := ""
+	if job != nil {
+		jobID = job.ID
+	}
+	present := sc.present
 	for i := range out {
 		c := &out[i]
 		for seat, id := range c.Employees {
+			if id == "" {
+				continue
+			}
 			p, ok := records[id]
 			if !ok {
 				continue
 			}
 			home := c.Phase == "idle" || c.Phase == "rest"
-			if home || p.OffDuty || busyElsewhere[id] || (c.Job == job.ID && job.ID != "" && seat > 0) {
+			_, busy := busyElsewhere[id]
+			if home || p.OffDuty || busy || (c.Job == jobID && jobID != "" && seat > 0) {
 				c.Names[seat], c.Employees[seat], c.Keys[seat], c.Looks[seat] = "", "", "", 0
 				if c.Active == seat {
 					c.Active = -1
@@ -4706,28 +4926,38 @@ func officeStaffFloor(base *[12]officefloor.Crew, staff []protocol.StudioEmploye
 				continue
 			}
 			c.Names[seat], c.Looks[seat] = p.Name, p.Look+1
-			present[id] = true
+			present[id] = struct{}{}
 		}
 	}
-	if m := job.Studio; m != nil && m.Steps[len(m.Steps)-1].Room == "meeting" && m.ActiveID != "" {
-		if meeting := crewByRoomID(&out, "meeting"); meeting != nil {
-			product := crewByRoomID(&out, m.Room)
-			if product != nil && product.Job == job.ID {
-				*meeting = officefloor.Crew{Room: meeting.Room, Title: meeting.Title, Active: -1}
-				seatCrew(meeting, job)
-				*product = officefloor.Crew{Room: product.Room, Title: product.Title, Active: -1}
-				for n, id := range meeting.Employees {
-					if p, ok := records[id]; ok {
-						meeting.Names[n], meeting.Looks[n] = p.Name, p.Look+1
+	if job != nil && job.Studio != nil {
+		m := job.Studio
+		if m.Steps[len(m.Steps)-1].Room == "meeting" && m.ActiveID != "" {
+			if meeting := crewByRoomID(&out, "meeting"); meeting != nil {
+				product := crewByRoomID(&out, m.Room)
+				if product != nil && product.Job == job.ID {
+					*meeting = officefloor.Crew{Room: meeting.Room, Title: meeting.Title, Active: -1}
+					seatCrew(meeting, *job)
+					*product = officefloor.Crew{Room: product.Room, Title: product.Title, Active: -1}
+					for n, id := range meeting.Employees {
+						if p, ok := records[id]; ok {
+							meeting.Names[n], meeting.Looks[n] = p.Name, p.Look+1
+						}
+						present[id] = struct{}{}
 					}
-					present[id] = true
 				}
 			}
 		}
 	}
-	for _, p := range staff {
+	for i := range staff {
+		p := &staff[i]
 		c := crewByRoomID(&out, p.Room)
-		if c == nil || p.OffDuty || present[p.ID] || busyElsewhere[p.ID] || p.Seat < 0 || p.Seat >= len(c.Names) || c.Names[p.Seat] != "" {
+		if c == nil || p.OffDuty || p.Seat < 0 || p.Seat >= len(c.Names) || c.Names[p.Seat] != "" {
+			continue
+		}
+		if _, ok := present[p.ID]; ok {
+			continue
+		}
+		if _, ok := busyElsewhere[p.ID]; ok {
 			continue
 		}
 		n := p.Seat
@@ -4735,14 +4965,16 @@ func officeStaffFloor(base *[12]officefloor.Crew, staff []protocol.StudioEmploye
 		if c.Phase == "" {
 			c.Phase = "idle"
 		}
-		if job.Studio != nil {
+		if job != nil && job.Studio != nil {
 			oldJob := c.Job
-			for _, task := range job.Studio.Tasks {
+			for ti := range job.Studio.Tasks {
+				task := &job.Studio.Tasks[ti]
 				if task.EmployeeID == p.ID && task.Status == "running" && task.SessionID != "" {
 					c.Keys[n], c.Active, c.Phase, c.Job = task.SessionID, n, job.Studio.Phase, job.ID
 				}
 			}
-			for _, h := range job.Studio.Hires {
+			for hi := range job.Studio.Hires {
+				h := &job.Studio.Hires[hi]
 				if p.ID == h.EmployeeID && h.SessionID != "" && c.Keys[n] == "" {
 					c.Keys[n] = h.SessionID
 					if h.SessionID == job.Studio.ActiveID {
@@ -4751,11 +4983,25 @@ func officeStaffFloor(base *[12]officefloor.Crew, staff []protocol.StudioEmploye
 				}
 			}
 			if c.Job != oldJob {
-				c.Report = assignmentReport(job)
+				c.Report = assignmentReport(*job)
 			}
 		}
 	}
 	return &out
+}
+
+type workloadScratch struct {
+	home     map[string]string
+	replaced map[string]struct{}
+}
+
+var workloadPool = sync.Pool{
+	New: func() any {
+		return &workloadScratch{
+			home:     make(map[string]string, 64),
+			replaced: make(map[string]struct{}, 16),
+		}
+	},
 }
 
 // Count each queued task once, even when its lead and executor appear at different desks.
@@ -4766,18 +5012,42 @@ func assignWorkloads(floor *[12]officefloor.Crew, staff []protocol.StudioEmploye
 	if len(scoped) == 0 {
 		return
 	}
-	var home map[string]string
-	if len(staff) > 0 {
-		home = make(map[string]string, len(staff))
-		for _, p := range staff {
-			if p.ID != "" {
-				home[p.ID] = p.Room
-			}
+	sc := workloadPool.Get().(*workloadScratch)
+	defer func() {
+		if len(sc.home) > 0 {
+			clear(sc.home)
+		}
+		if len(sc.replaced) > 0 {
+			clear(sc.replaced)
+		}
+		workloadPool.Put(sc)
+	}()
+	home := sc.home
+	for i := range staff {
+		if staff[i].ID != "" {
+			home[staff[i].ID] = staff[i].Room
 		}
 	}
-	queue := companydata.OfficeQueue(scoped)
-	for i := range queue {
-		it := &queue[i]
+	replaced := sc.replaced
+	hasReplaced := false
+	for i := range scoped {
+		st := scoped[i].Studio
+		if st != nil && st.Previous != "" && st.QueuedAt == nil {
+			replaced[st.Previous] = struct{}{}
+			hasReplaced = true
+		}
+	}
+	for i := range scoped {
+		it := &scoped[i]
+		if it.Studio == nil || len(it.Studio.Tasks) == 0 || companydata.OfficePriorityPtr(it) <= 0 {
+			continue
+		}
+		if hasReplaced && it.Studio.Phase == "stopped" {
+			if _, rep := replaced[it.ID]; rep {
+				continue
+			}
+		}
+		fallback := crewByRoomID(floor, it.Studio.Room)
 		for ti := range it.Studio.Tasks {
 			task := &it.Studio.Tasks[ti]
 			var c *officefloor.Crew
@@ -4785,7 +5055,7 @@ func assignWorkloads(floor *[12]officefloor.Crew, staff []protocol.StudioEmploye
 				c = crewByRoomID(floor, room)
 			}
 			if c == nil || c.Room == "" {
-				c = crewByRoomID(floor, it.Studio.Room)
+				c = fallback
 			}
 			if c == nil {
 				continue
@@ -4805,19 +5075,25 @@ func assignWorkloads(floor *[12]officefloor.Crew, staff []protocol.StudioEmploye
 
 func officeMilestones(items []protocol.BotItem, ws string) []bool {
 	accepted := make([]bool, len(companydata.Rooms))
-	for _, it := range items {
-		if ws == "" || it.WorkspaceID != ws || it.Status != protocol.BotItemClosed || it.Studio == nil || it.Studio.Phase != "review" {
+	if ws == "" {
+		return accepted
+	}
+	for i := range items {
+		it := &items[i]
+		if it.WorkspaceID != ws || it.Status != protocol.BotItemClosed || it.Studio == nil || it.Studio.Phase != "review" {
 			continue
 		}
-		for i, r := range companydata.Rooms {
-			if r.ID == it.Studio.Room {
-				accepted[i] = true
-			}
-			if it.Studio.Delivery && r.Kind == companydata.RoomStage {
-				for _, step := range it.Studio.Steps {
-					if step.Room == r.ID && step.Report != "" {
-						accepted[i] = true
-					}
+		if rIdx, ok := studioRoomByID[it.Studio.Room]; ok {
+			accepted[rIdx] = true
+		}
+		if it.Studio.Delivery {
+			for si := range it.Studio.Steps {
+				step := &it.Studio.Steps[si]
+				if step.Report == "" {
+					continue
+				}
+				if rIdx, ok := studioRoomByID[step.Room]; ok && companydata.Rooms[rIdx].Kind == companydata.RoomStage {
+					accepted[rIdx] = true
 				}
 			}
 		}

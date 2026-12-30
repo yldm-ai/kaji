@@ -278,3 +278,95 @@ func TestPullCountsAgreeWithEachFilter(t *testing.T) {
 		}
 	}
 }
+
+func TestPullsCountsAndSortParity(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	defer cx.Dispose()
+	app := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+	now := cx.Now()
+	yes, no := true, false
+	items := []PullRequest{
+		{ProjectID: "p1", Repository: "acme/a", Info: protocol.PullRequestInfo{Number: 1, State: "open", Mergeable: &yes, MergeStateStatus: "CLEAN", UpdatedAt: now.Add(-2 * time.Hour)}},
+		{ProjectID: "p1", Repository: "acme/a", Info: protocol.PullRequestInfo{Number: 2, State: "open", URL: "https://github.com/acme/a/pull/2", Mergeable: &no, MergeStateStatus: "DIRTY", UpdatedAt: now.Add(-1 * time.Hour)}},
+		{ProjectID: "p2", Repository: "acme/b", Info: protocol.PullRequestInfo{Number: 3, State: "open", URL: "https://github.com/acme/b/pull/3", Mergeable: &yes, MergeStateStatus: "BLOCKED", UpdatedAt: now.Add(-12 * 24 * time.Hour)}},
+		{ProjectID: "p2", Repository: "acme/b", Info: protocol.PullRequestInfo{Number: 4, State: "merged", URL: "https://github.com/acme/b/pull/4", Mergeable: &no, MergeStateStatus: "DIRTY", UpdatedAt: now}},
+		{ProjectID: "p2", Repository: "acme/b", Opened: true, Info: protocol.PullRequestInfo{Number: 5, State: "open", Mergeable: &yes, MergeStateStatus: "CLEAN", UpdatedAt: now.Add(-1 * time.Hour)}},
+	}
+	for i := range items {
+		if got, want := (&items[i]).keyPtr(), items[i].Key(); got != want {
+			t.Errorf("keyPtr[%d] = %q, want %q", i, got, want)
+		}
+		if got, want := (&items[i]).blockPtr(), items[i].Block(); got != want {
+			t.Errorf("blockPtr[%d] = %q, want %q", i, got, want)
+		}
+		if got, want := (&items[i]).conflictsPtr(), items[i].Conflicts(); got != want {
+			t.Errorf("conflictsPtr[%d] = %v, want %v", i, got, want)
+		}
+		if got, want := (&items[i]).stalePtr(now), items[i].Stale(now); got != want {
+			t.Errorf("stalePtr[%d] = %v, want %v", i, got, want)
+		}
+	}
+
+	sorted := slices.Clone(items)
+	sortPulls(sorted)
+	// Stable descending sort by UpdatedAt: #4 (now), #2 (-1h, idx 1), #5 (-1h, idx 4), #1 (-2h), #3 (-12d).
+	wantOrder := []int{4, 2, 5, 1, 3}
+	gotOrder := []int{sorted[0].Info.Number, sorted[1].Info.Number, sorted[2].Info.Number, sorted[3].Info.Number, sorted[4].Info.Number}
+	if !slices.Equal(gotOrder, wantOrder) {
+		t.Fatalf("sortPulls order = %v, want %v", gotOrder, wantOrder)
+	}
+
+	app.Pulls.Items.Set(sorted)
+	counts := app.Pulls.Counts()
+	if counts.All != 4 || counts.Mergeable != 1 || counts.Conflict != 2 || counts.Stale != 1 {
+		t.Fatalf("Counts() = %+v, want {All:4 Mergeable:1 Conflict:2 Stale:1}", counts)
+	}
+	for _, f := range PullFilters {
+		if got, want := counts.For(f), app.Pulls.Count(f); got != want {
+			t.Errorf("Counts().For(%s) = %d, want %d", f, got, want)
+		}
+	}
+}
+
+func TestNoteCheckoutStatusUnchangedSkipsClone(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	defer cx.Dispose()
+	s := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+	st := protocol.CheckoutStatus{
+		Cwd:        "/repo/app/wt-1",
+		IsGitRepo:  true,
+		Branch:     "feat/x",
+		BaseBranch: "main",
+		Ahead:      1,
+		Dirty:      false,
+	}
+	s.Workspaces.Set([]protocol.Workspace{
+		{ID: "ws-1", Cwd: "/repo/app/wt-1", CheckoutStatus: &st},
+		{ID: "ws-2", Cwd: "/repo/app/wt-2"},
+	})
+	updates := 0
+	cx.Effect(func() {
+		_ = s.Workspaces.Get()
+		updates++
+	})
+	if updates != 1 {
+		t.Fatalf("initial updates = %d, want 1", updates)
+	}
+
+	// Same status with non-canonical cwd should not publish a new slice.
+	s.noteCheckoutStatus("/repo/app/wt-1/.", st)
+	if updates != 1 {
+		t.Fatalf("unchanged status triggered Workspaces update: updates=%d", updates)
+	}
+
+	// Changed status updates matching workspace and triggers signal.
+	changed := st
+	changed.Ahead = 2
+	s.noteCheckoutStatus("/repo/app/wt-1/.", changed)
+	if updates != 2 {
+		t.Fatalf("changed status did not trigger update: updates=%d", updates)
+	}
+	if got := s.Workspaces.GetUntracked()[0].CheckoutStatus; got == nil || got.Ahead != 2 {
+		t.Fatalf("updated CheckoutStatus = %+v, want Ahead=2", got)
+	}
+}

@@ -4,7 +4,6 @@ package state
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"time"
@@ -78,7 +77,7 @@ func (s *AppState) CheckDataFile(password string) {
 		var info DataFileInfo
 		out, err := s.dataFileCLI(ctx, password, "import", path, "--check")
 		if err == nil {
-			err = json.Unmarshal(out, &info)
+			err = unmarshalJSON(out, &info)
 		}
 		s.Scope.Post(func() {
 			f.Busy.Set(false)
@@ -129,7 +128,7 @@ func (s *AppState) withoutDaemon(then DataFileStep, password string, args ...str
 		if err == nil {
 			var out []byte
 			if out, err = s.dataFileCLI(context.Background(), password, args...); err == nil {
-				err = json.Unmarshal(out, &res)
+				err = unmarshalJSON(out, &res)
 			}
 		}
 		s.mu.Lock()

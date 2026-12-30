@@ -1,7 +1,6 @@
 package state
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -283,12 +282,8 @@ func BuildGitRecoveryPrompt(f GitFailure, instruction string) string {
 
 // jsonString quotes untrusted text (paths, branch names, git output) so the session reads it as data.
 func jsonString(s string) string {
-	var b strings.Builder
-	enc := json.NewEncoder(&b)
-	// Keep <, > and & readable: the prompt is not HTML.
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(s)
-	return strings.TrimSuffix(b.String(), "\n")
+	b, _ := marshalJSONNoEscapeHTML(s)
+	return string(b)
 }
 
 func orDefault(s, fallback string) string {

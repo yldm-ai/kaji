@@ -242,3 +242,37 @@ func TestPass7HostStateAndFleetStatsParity(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkBotRows_MessagesAndActivity_1000Rows(b *testing.B) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	b.Cleanup(cx.Dispose)
+	s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
+	bot := protocol.Bot{ID: "bot-1", Name: "Ada", HomeSessionID: "se-bot-1"}
+	rows := make([]protocol.TimelineRow, 1000)
+	for i := range rows {
+		r := protocol.TimelineRow{SessionID: bot.HomeSessionID, Sequence: int64(i + 1), Retired: i%20 == 0}
+		switch i % 5 {
+		case 0:
+			r.Item = protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "Check the build status"}
+		case 1:
+			r.Item = protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "Build is green across all targets."}
+		case 2, 3:
+			r.Item = protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolName: "Read"}
+		case 4:
+			r.Item = protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: "Thinking..."}
+		}
+		rows[i] = r
+	}
+	s.TimelineSignal(bot.HomeSessionID).Set(rows)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		all := BotRows(s, bot)
+		msgs := BotMessageRows(s, bot)
+		acts := BotActivityRows(s, bot)
+		if len(all) == 0 || len(msgs) == 0 || len(acts) == 0 {
+			b.Fatal("empty bot rows")
+		}
+	}
+}

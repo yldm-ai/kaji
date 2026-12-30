@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -338,9 +337,9 @@ func (s *AppState) refreshDaemonBusy(cl *client.Client) {
 }
 
 // handleDaemonBusyChanged applies a daemon.busy.changed push.
-func (s *AppState) handleDaemonBusyChanged(data json.RawMessage) {
+func (s *AppState) handleDaemonBusyChanged(data []byte) {
 	var b protocol.DaemonBusy
-	if json.Unmarshal(data, &b) == nil {
+	if unmarshalJSON(data, &b) == nil {
 		s.Scope.Post(func() { s.Lifecycle.Updates.Busy.Set(b) })
 	}
 }

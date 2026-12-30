@@ -567,6 +567,16 @@ func (idx *SidebarIndex) SummarySnapshot(wsID string) WsSessionSummary {
 	return idx.currentSummary(wsID)
 }
 
+// TrackSummaries registers a reactive dependency on session index updates once so callers scanning many workspaces can use SummaryUntracked in the loop.
+func (idx *SidebarIndex) TrackSummaries() {
+	idx.version.Get()
+}
+
+// SummaryUntracked returns the aggregated session summary for wsID without re-registering a signal read. Call TrackSummaries once before looping.
+func (idx *SidebarIndex) SummaryUntracked(wsID string) WsSessionSummary {
+	return idx.currentSummary(wsID)
+}
+
 func (idx *SidebarIndex) SummaryFor(rowScope *core.Scope, wsID string) func() WsSessionSummary {
 	entry := idx.summarySigs[wsID]
 	if entry == nil {
@@ -721,6 +731,17 @@ func KindFromSummaryNow(w protocol.Workspace, st WsSessionSummary) state.Attenti
 		return state.AttentionIdle
 	}
 	if w.SnoozedUntil != nil && w.IsSnoozed(time.Now()) {
+		return state.AttentionSnoozed
+	}
+	return st.kind
+}
+
+// KindFromSummaryPtr resolves a workspace's attention kind from a pre-aggregated summary using a caller-supplied timestamp without copying the Workspace struct.
+func KindFromSummaryPtr(w *protocol.Workspace, st WsSessionSummary, now time.Time) state.AttentionKind {
+	if w.Archived {
+		return state.AttentionIdle
+	}
+	if w.SnoozedUntil != nil && w.IsSnoozed(now) {
 		return state.AttentionSnoozed
 	}
 	return st.kind
