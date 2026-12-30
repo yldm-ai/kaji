@@ -212,8 +212,8 @@ func TestPass1HostviewParity(t *testing.T) {
 	if got := Address(s, state.HostEntry{ID: "ext", Name: "laptop", URL: "wss://other.example.com:9000/ws"}); got != "other.example.com:9000" {
 		t.Fatalf("Address(synthetic dup) = %q", got)
 	}
-	if got := Name(hosts[3]); got != "::1" {
-		t.Fatalf("Name(container+ipv6) = %q, want ::1", got)
+	if got := Name(hosts[3]); got != "Computer" {
+		t.Fatalf("Name(container+ipv6) = %q, want Computer", got)
 	}
 
 	// 2. Via hostname parity vs url.Parse.

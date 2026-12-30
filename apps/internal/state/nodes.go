@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/system/localdaemon"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease"
@@ -133,6 +134,20 @@ type nodeFacts struct {
 	linkError    string
 }
 
+// nodeDisplayName keeps an address out of a host title. The active daemon's
+// server info is the authoritative name when the saved connection entry only
+// has its Tailscale address.
+func nodeDisplayName(h HostEntry, active, serverName, fallback string) string {
+	name := cmp.Or(ReadableHostName(h.Name, h.URL), h.ID)
+	if IsHostAddressName(name) {
+		if h.ID == active && strings.TrimSpace(serverName) != "" {
+			return strings.TrimSpace(serverName)
+		}
+		return fallback
+	}
+	return name
+}
+
 // nodePhase decides the phase. An update explains a daemon that is gone for a moment, so it comes first.
 func nodePhase(f nodeFacts, r nodeReading, answered bool) (NodePhase, string) {
 	switch {
@@ -242,7 +257,8 @@ func (n *NodesState) List() []Node {
 	}
 	for i := range hosts {
 		h := hosts[i]
-		node := Node{ID: h.ID, Name: cmp.Or(ReadableHostName(h.Name, h.URL), h.ID)}
+		name := nodeDisplayName(h, active, info.Hostname, locales.SettingsToolGroupComputer(s.Scope))
+		node := Node{ID: h.ID, Name: name}
 		var f nodeFacts
 		f.updating, f.updateFailed = s.hostUpdateState(h)
 		if h.ID == active {
@@ -281,7 +297,8 @@ func (n *NodesState) List() []Node {
 			rh, ok := remote[h.ID]
 			f.reachable = ok && rh.Hub && rh.Status != RemoteOffline
 		}
-		add(Node{ID: h.ID, Name: cmp.Or(h.Name, h.ID), ServerID: h.ServerID, Hub: true, Through: h.through, URL: h.URL, Version: h.Version}, f)
+		name := nodeDisplayName(HostEntry{ID: h.ID, Name: h.Name, URL: h.URL}, active, "", locales.SettingsToolGroupComputer(s.Scope))
+		add(Node{ID: h.ID, Name: name, ServerID: h.ServerID, Hub: true, Through: h.through, URL: h.URL, Version: h.Version}, f)
 	}
 	markBehind(out, localdaemon.BundledVersion())
 	for i := range hosts {

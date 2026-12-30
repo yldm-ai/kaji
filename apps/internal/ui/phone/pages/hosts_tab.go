@@ -116,6 +116,11 @@ func hostPlace(cx *core.Scope, app *state.AppState, n state.Node) string {
 	case n.Hub:
 		return locales.PhHostLinked(cx, phone.HostName(app))
 	case n.ID == app.ActiveHostID.Get():
+		if h, ok := savedHost(app, n.ID); ok {
+			if hostPort, _, parsed := state.URLHost(h.URL); parsed && hostPort != "" {
+				return locales.PhHostCurrent(cx) + " · " + hostPort
+			}
+		}
 		return locales.PhHostCurrent(cx)
 	}
 	h, ok := savedHost(app, n.ID)
