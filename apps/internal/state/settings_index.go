@@ -261,7 +261,6 @@ var SettingsIndex = []SettingEntry{
 
 	{"integrations.connected-accounts", SettingsIntegrations, locales.Messages.ProviderAuthSectionTitle, []string{"oauth", "login", "connect", "accounts", "cloudflare", "github", "google", "linear"}},
 	{"integrations.github-issues", SettingsIntegrations, literalTitle("GitHub Issues"), []string{"github", "issues", "gh", "tasks", "oauth"}},
-	{"integrations.google", SettingsIntegrations, literalTitle("Google"), []string{"google", "drive", "gmail", "calendar", "oauth"}},
 	{"integrations.linear", SettingsIntegrations, literalTitle("Linear"), []string{"linear", "issues", "tasks", "token", "oauth"}},
 	{"integrations.jira", SettingsIntegrations, literalTitle("Jira"), []string{"jira", "atlassian", "issues", "tasks"}},
 	{"integrations.cloudflare", SettingsIntegrations, literalTitle("Cloudflare"), []string{"cloudflare", "dns", "domains", "workers", "pages", "r2", "d1", "oauth"}},

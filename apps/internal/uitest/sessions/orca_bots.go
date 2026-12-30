@@ -658,11 +658,13 @@ func CompleteCoverageVisualAudit(t *testing.T) {
 	app.Advance(state.CardGuard)
 	app.Press("id:bot-home-permissions >> text:仅允许一次")
 	app.WaitForGone("id:bot-home-permissions", 10*time.Second)
-	app.WaitFor("id:bot-home-messages >> text:Bash", 10*time.Second)
-	app.WaitFor("id:bot-home-messages >> id:tool-status-completed >> nth=0", 10*time.Second)
 	app.WaitFor("id:bot-home-messages >> text:Analysis for", 10*time.Second)
 	app.Settle()
 	app.Screenshot("complete-audit/02-bot-live-session-replied")
+	// What the bot did is beside the conversation, not in it.
+	app.Press("id:bot-tab-activity")
+	app.WaitFor("id:bot-activity-feed >> text:Bash", 10*time.Second)
+	app.WaitFor("id:bot-activity-feed >> id:tool-status-completed >> nth=0", 10*time.Second)
 
 	// Verify Provider & Model selectors exist in Bot Settings (Access tab) and New Bot dialog
 	app.Press("id:bot-tab-access")

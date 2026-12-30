@@ -292,6 +292,7 @@ func HomeRecovery(t *testing.T) {
 	// Control has it as a conversation that did not start, which can go on once the daemon has confirmed the project's identity.
 	fixture.PressMobileTab(app, "tab-control")
 	row := "control-task-" + r.Key
+	app.Press("id:control-chips-all")
 	app.WaitFor("id:"+row, 8*time.Second)
 	app.WaitFor("id:control-task-retry-"+r.Key, 10*time.Second)
 	// The card of the other conversation's request moves the row down, and a row that has just moved takes no tap.

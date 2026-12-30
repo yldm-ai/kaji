@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -305,6 +306,9 @@ func TinydroidPageOpensWhereItRuns(t *testing.T) {
 // sends a tap to its screen, and shuts it down again. The screenshots cover the Liquid Glass
 // simulator picker and the live device view.
 func PhoneReachesTinydroidOnLinux(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the daemon of the test is the host, and only Linux has Tinydroid")
+	}
 	sims := &fakeSimulatorHost{list: []protocol.RemoteSimulator{
 		{ID: "tinydroid:default", Name: "Tinydroid", System: "Android 11 (API 30)", State: protocol.RemoteSimulatorUnsupported, ReasonCode: protocol.RemoteSimulatorNoProgram},
 	}}
