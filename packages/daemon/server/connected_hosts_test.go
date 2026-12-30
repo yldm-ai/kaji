@@ -465,26 +465,30 @@ func TestRoutedFramesKeepOrderAndNeedAnOnlineLink(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The destination answers pings inline, so pong order mirrors the order the frames reached it.
+	// The destination answers pings inline, so pong order mirrors the order the frames reached it. It replaces a pong that is not sent yet with the next one, so some may be missing, but none may come after a newer one.
 	const n = 200
 	write(protocol.Envelope{Type: protocol.EnvelopeHello, ClientID: "ordered", ClientType: protocol.ClientCLI, ProtocolVersion: protocol.ProtocolVersion})
 	for i := 1; i <= n; i++ {
 		write(protocol.Envelope{Type: protocol.EnvelopePing, Timestamp: int64(i)})
 	}
-	var next int64 = 1
-	for next <= n {
+	// The ping after the last one shows that no older pong comes after it.
+	var last int64
+	for last <= n {
 		_, data, err := rt.Read(ctx)
 		if err != nil {
-			t.Fatalf("read after %d pongs: %v", next-1, err)
+			t.Fatalf("read after pong %d: %v", last, err)
 		}
 		var env protocol.Envelope
 		if json.Unmarshal(data, &env) != nil || env.Type != protocol.EnvelopePong {
 			continue
 		}
-		if env.Timestamp != next {
-			t.Fatalf("pong %d arrived where %d was expected: routed frames were reordered", env.Timestamp, next)
+		if env.Timestamp <= last {
+			t.Fatalf("pong %d arrived after pong %d: routed frames were reordered", env.Timestamp, last)
 		}
-		next++
+		last = env.Timestamp
+		if last == n {
+			write(protocol.Envelope{Type: protocol.EnvelopePing, Timestamp: n + 1})
+		}
 	}
 }
 
