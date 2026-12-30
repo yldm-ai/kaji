@@ -49,6 +49,8 @@ type CloudPoolConfig struct {
 	GitHub string `yaml:"github,omitempty"`
 	// GitHubApp is an app of the user, installed on the repositories of the nodes. With it a node also gets a token that may do what the app may: open pull requests, and with Contents: write merge them and push where a deploy key is refused.
 	GitHubApp CloudGitHubApp `yaml:"github_app,omitempty"`
+	// ReadRepos are further GitHub repositories, as owner/repo, that every node may read with a token of GitHubApp, such as private Go modules of the projects.
+	ReadRepos *[]string `yaml:"read_repos,omitempty"`
 	// SetupFile is a shell script on the daemon's computer that runs on every new node before it takes work.
 	SetupFile string `yaml:"setup_file,omitempty"`
 }
@@ -96,6 +98,7 @@ type CloudPool struct {
 	Projects        []string
 	GitHub          string
 	GitHubApp       CloudGitHubApp
+	ReadRepos       []string
 	SetupFile       string
 }
 
@@ -473,6 +476,15 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 		}
 	}
 	add("github_app", c.GitHubApp != (CloudGitHubApp{}), app)
+	list("read_repos", c.ReadRepos, &p.ReadRepos)
+	for _, repo := range p.ReadRepos {
+		if repo != "" && !ValidGitHubRepository(repo) {
+			err = errors.Join(err, fmt.Errorf("cloud_pool.read_repos: %q is not owner/repo", repo))
+		}
+	}
+	if len(p.ReadRepos) > 0 && c.GitHubApp == (CloudGitHubApp{}) {
+		err = errors.Join(err, errors.New("cloud_pool.read_repos needs cloud_pool.github_app, whose tokens read them"))
+	}
 	text("setup_file", c.SetupFile, &p.SetupFile)
 	return p, settings, err
 }

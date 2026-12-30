@@ -293,7 +293,7 @@ func TestGitHubAppToken(t *testing.T) {
 			h(w, r)
 		}
 	}
-	for repo, id := range map[string]string{"acme/app": "1", "acme/lib": "1", "other/tool": "2", "acme/read": "3"} {
+	for repo, id := range map[string]string{"acme/app": "1", "Acme/App": "1", "acme/lib": "1", "other/tool": "2", "acme/read": "3"} {
 		mux.HandleFunc("GET /repos/"+repo+"/installation", app(func(w http.ResponseWriter, _ *http.Request) {
 			p := permissions
 			if custom := permissionsByRepo[repo]; custom != "" {
@@ -361,6 +361,15 @@ func TestGitHubAppToken(t *testing.T) {
 	// What the user granted the app, but a node never administers.
 	if want := map[string]string{"contents": "write", "pull_requests": "write", "workflows": "write", "checks": "read"}; !slices.Equal(asked.Repositories, []string{"app", "lib"}) || !maps.Equal(asked.Permissions, want) {
 		t.Fatalf("asked for %+v", asked)
+	}
+	// A token for private modules reads, whatever the app may do besides.
+	asked.Permissions = nil
+	read, err := g.ReadToken(t.Context(), c, []string{"Acme/App", "acme/lib"})
+	if err != nil || read.Value != "ghs_x" || !slices.Equal(read.Repos, []string{"Acme/App", "acme/lib"}) || !slices.Equal(asked.Repositories, []string{"App", "lib"}) || !maps.Equal(asked.Permissions, map[string]string{"contents": "read"}) {
+		t.Fatalf("read token = %+v, %v, asked for %+v", read, err, asked)
+	}
+	if _, err := g.ReadToken(t.Context(), c, []string{"gone/repo"}); err == nil || !strings.Contains(err.Error(), "not installed on gone/repo") {
+		t.Fatal(err)
 	}
 	permissionsByRepo["acme/read"] = `{"contents":"read","pull_requests":"write"}`
 	access, err = g.FindAccess(t.Context(), c, []string{"acme/read", "acme/lib"})

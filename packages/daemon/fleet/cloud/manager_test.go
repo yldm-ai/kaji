@@ -31,7 +31,9 @@ import (
 
 // world is everything around a manager: a provider, its machines, their daemons and the daemon's own store. Tests run in a synctest bubble, so the minutes pass at once.
 type world struct {
-	mu sync.Mutex
+	read                   []string // the repositories of each token that only reads
+	readErr, readScriptErr error
+	mu                     sync.Mutex
 
 	account    string // the credentials' account; machines belong to one
 	machines   map[string]string
@@ -412,6 +414,16 @@ func (w *world) IssueToken(_ context.Context, _ protocol.CloudGitHubApp, access 
 	return t, nil
 }
 
+func (w *world) ReadToken(_ context.Context, _ protocol.CloudGitHubApp, repos []string) (GitHubToken, error) {
+	defer w.lock()()
+	if w.readErr != nil {
+		return GitHubToken{}, w.readErr
+	}
+	t := GitHubToken{GitHubAccess: GitHubAccess{Repos: repos}, Value: fmt.Sprintf("ghs_read_%d", len(w.read)), ExpiresAt: time.Now().Add(time.Hour)}
+	w.read = append(w.read, strings.Join(repos, " "))
+	return t, nil
+}
+
 func (w *world) RevokeToken(_ context.Context, token string) error {
 	defer w.lock()()
 	w.ended = append(w.ended, token)
@@ -450,6 +462,9 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 		Run: func(_ context.Context, _ sshtunnel.Target, script string) (string, error) {
 			defer w.lock()()
 			w.scripts = append(w.scripts, script)
+			if w.readScriptErr != nil && strings.Contains(script, "ghs_read_") {
+				return "", w.readScriptErr
+			}
 			if w.signInErr != nil && strings.Contains(script, "KAJI_TOKEN") {
 				return "", w.signInErr
 			}

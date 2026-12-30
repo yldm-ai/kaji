@@ -32,6 +32,14 @@ kaji cloud destroy <node>
   ```
 
   `gh` on each node then has a token for the node's repositories only. It is for one owner at a time: that of the repository which work named last. To see what it opens, run `gh api installation/repositories` on the node. It has the permissions of the app for code, pull requests, issues, workflows and checks, never for administration or secrets. With Contents: read instead, nodes cannot merge. A token ends after an hour and the daemon replaces it before, and within minutes after you change the permissions or installations of the app. The app's key stays on the daemon's computer.
+- Repositories that nodes only have to read, such as private Go modules, go into `cloud_pool.read_repos`. The app has to be installed on them, also in another organization, with Contents: read:
+
+  ```yaml
+  cloud_pool:
+    read_repos: [acme/private-module]
+  ```
+
+  Git and `go build` on each node then read them over https with a token of its own that can write nothing. It works beside the token of `gh`, for several owners at once, and is replaced and revoked in the same way. Nodes that exist already get it within minutes. Every session on every node can read these repositories.
 - A pool node's default disk is sized for its compile load: 40 GB for Ubuntu, the image tools and the free-space reserve, plus 30 GB per `cloud_pool.sessions_per_node` session, and never less than 100 GB, which is also the size at the default of two sessions. `kaji cloud create --disk` and `cloud_pool.disk_gb` override it for new nodes; at AWS, Google Cloud and Azure its price counts against the budget. Azure bills disks by fixed sizes, so a node there gets the next one: 128 GB for 100. Cloud-init expands the root filesystem to the provisioned volume before the node is ready, including when an image was built on a smaller root disk. The daemon checks that, grows the file system itself if it is too small, and gives up the node when that fails; its log has the size and the free space of each new node (`cloud node disk`).
 - A disk is not enlarged later. A `cloud_pool.disk_gb` in `config.yaml` is used as it is, also below 100 GB; `kaji cloud pool` shows whether the size comes from there. A node of the pool whose disk is full takes no new work. It is replaced: once it was idle for `cloud_pool.idle_destroy`, its unsaved work is copied as described below and the node destroyed, and waiting work gets a new one.
 - A node stays while it runs a session, script or terminal, has an active schedule, or was idle for less than two hours and holds changes, commits or stashes that exist nowhere else. Its session history is destroyed with it.
