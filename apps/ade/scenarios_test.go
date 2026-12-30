@@ -221,6 +221,7 @@ func TestRemoteDesktopFallsBackToFrames(t *testing.T) {
 }
 func TestRemoteDesktopEncoderFails(t *testing.T)     { hosts.RemoteDesktopEncoderFails(t) }
 func TestRemoteDesktopShowsDevice(t *testing.T)      { hosts.RemoteDesktopShowsDevice(t) }
+func TestRemoteDesktopStartsWithDevice(t *testing.T) { hosts.RemoteDesktopStartsWithDevice(t) }
 func TestRemoteDesktopStartsSimulators(t *testing.T) { hosts.RemoteDesktopStartsSimulators(t) }
 func TestRemoteDesktopTinydroidPage(t *testing.T)    { hosts.TinydroidPageOpensWhereItRuns(t) }
 func TestRemoteDesktopSettingsSwitch(t *testing.T)   { hosts.RemoteDesktopSettingsSwitch(t) }

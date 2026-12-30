@@ -147,3 +147,90 @@ func RemoteDesktopShowsDevice(t *testing.T) {
 	ui.Post(app.RemoteDesktop.Show)
 	ui.WaitUntil(10*time.Second, frame(func(s core.Size) bool { return s.Width > s.Height }))
 }
+
+// noHostScreen is a computer without displays, such as a server that runs an Android system in a container.
+type noHostScreen struct{ fakeHostScreen }
+
+func (*noHostScreen) Supported() (bool, string) { return false, "this computer has no display" }
+
+func (*noHostScreen) Displays() []protocol.RemoteDisplay { return nil }
+
+// twoPhones is a fakePhone with a second one beside it.
+type twoPhones struct {
+	fakePhone
+	// hold keeps the pictures back, as a slow connection does.
+	hold atomic.Bool
+}
+
+func (p *twoPhones) Screen(int) remotedesktop.DeviceScreen { return p }
+
+func (p *twoPhones) Capture() (*image.RGBA, error) {
+	for p.hold.Load() {
+		time.Sleep(10 * time.Millisecond)
+	}
+	return p.fakePhone.Capture()
+}
+
+func (p *twoPhones) Displays() []protocol.RemoteDisplay {
+	second := p.fakePhone.Displays()[0]
+	second.ID, second.Name = second.ID+1, "Pixel 8"
+	return append(p.fakePhone.Displays(), second)
+}
+
+// RemoteDesktopStartsWithDevice opens a computer that has no display of its own: the view shows its first phone, names it and offers its buttons without a choice in the menu.
+func RemoteDesktopStartsWithDevice(t *testing.T) {
+	phones := &twoPhones{}
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: &noHostScreen{}, RemoteDesktopDevices: phones})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	cl := fixture.DialTestDaemon(t, d)
+	cfg, err := cl.GetDaemonConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.RemoteDesktop = true
+	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	env := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}
+	var app *state.AppState
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return fixture.RootOf(cx, app)
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(env.Idiom), nsgotest.Environment(env), fixture.EnglishStorage(nil))
+	var supported atomic.Bool
+	ui.WaitUntil(5*time.Second, func() bool {
+		ui.Post(func() { supported.Store(app.RemoteDesktop.Supported()) })
+		return supported.Load()
+	})
+	ui.Post(app.RemoteDesktop.Show)
+	ui.WaitFor("id:remote-desktop-frame", 10*time.Second)
+	ui.WaitFor("id:remote-desktop-display", 5*time.Second)
+	ui.Settle()
+	ui.Screenshot("device-screens/only-phones")
+	ui.WaitFor("Pixel 9", 5*time.Second)
+	ui.WaitFor("id:remote-desktop-device", 5*time.Second)
+	ui.Press("id:remote-desktop-device")
+	ui.WaitFor("id:remote-device-back", 5*time.Second)
+	ui.Press("id:remote-device-back")
+	ui.WaitUntil(5*time.Second, func() bool { return phones.got("press back") })
+	ui.Key("escape")
+	ui.WaitForGone("id:remote-device-back", 5*time.Second)
+
+	// The next phone's first picture may arrive long after the stream started, and until then the view has none: a click on the first phone's would land on the next one.
+	phones.hold.Store(true)
+	ui.Press("id:remote-desktop-display")
+	ui.WaitFor("id:remote-desktop-display-1", 5*time.Second)
+	ui.Press("id:remote-desktop-display-1")
+	ui.WaitUntil(5*time.Second, func() bool {
+		return fixture.ReadState(ui, app.RemoteDesktop.DisplayID.GetUntracked) == protocol.FirstDeviceDisplayID+1
+	})
+	if size := fixture.ReadState(ui, app.RemoteDesktop.FrameSize.GetUntracked); size != (core.Size{}) {
+		t.Fatalf("keeps the first phone's picture of %v for the second phone", size)
+	}
+	phones.hold.Store(false)
+	ui.WaitFor("id:remote-desktop-frame", 10*time.Second)
+	ui.WaitFor("Pixel 8", 5*time.Second)
+}
