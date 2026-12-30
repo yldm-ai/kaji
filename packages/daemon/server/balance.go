@@ -218,7 +218,7 @@ func (d *Daemon) goOnThere(sessionID string) {
 	if !d.sessions.Stopped(sessionID) {
 		ctx, cancel := context.WithTimeout(context.Background(), sessionImportTimeout)
 		defer cancel()
-		req := protocol.SendSessionMessageRequest{SessionID: there, Text: movedPrompt, ClientMessageID: "go-on-" + sessionID, SentFor: protocol.SentForDaemon, TurnStallMinutes: snap.TurnStallMinutes}
+		req := protocol.SendSessionMessageRequest{SessionID: there, Text: movedPrompt, ClientMessageID: "go-on-" + sessionID, SentFor: protocol.SentForDaemon, GoOn: true, TurnStallMinutes: snap.TurnStallMinutes}
 		if err := d.callAcrossRelink(ctx, d.hostIDOf(serverID), protocol.MsgSendSessionMsgReq, req, nil); err != nil {
 			// The mark stays, and the next daemon tries again.
 			d.logger().Error("a moved session was not told to go on", "session", sessionID, "on", serverID, "err", err)

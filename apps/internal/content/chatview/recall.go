@@ -56,7 +56,7 @@ func SentMessages(rows []protocol.TimelineRow) []string {
 	count := 0
 	for i := len(rows) - 1; i >= 0; i-- {
 		r := &rows[i]
-		if r.Item.Type == protocol.TimelineUserMessage && hasNonSpace(r.Item.Text) {
+		if r.Item.Type == protocol.TimelineUserMessage && !r.Item.GoOn && hasNonSpace(r.Item.Text) {
 			count++
 		}
 	}
@@ -66,7 +66,7 @@ func SentMessages(rows []protocol.TimelineRow) []string {
 	out := make([]string, 0, count)
 	for i := len(rows) - 1; i >= 0; i-- {
 		r := &rows[i]
-		if r.Item.Type != protocol.TimelineUserMessage {
+		if r.Item.Type != protocol.TimelineUserMessage || r.Item.GoOn {
 			continue
 		}
 		if t := r.Item.Text; hasNonSpace(t) {

@@ -581,6 +581,7 @@ func (m *Manager) interruptWith(req protocol.SendSessionMessageRequest, messageI
 		TurnStallMinutes: req.TurnStallMinutes,
 		Spoken:           req.Spoken,
 		SentFor:          req.SentFor,
+		GoOn:             req.GoOn,
 		Automation:       la.automationOfLocked(src, req.SentFor, req.Automation, behind),
 	}
 	la.snap.QueuedMessages = append([]protocol.QueuedMessage{msg}, la.snap.QueuedMessages...)

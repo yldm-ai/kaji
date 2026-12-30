@@ -60,6 +60,7 @@ func TestPass17TimelineDigestCoversAllFields(t *testing.T) {
 		"TurnToolCalls":     true,
 		"TurnModel":         true,
 		"Streaming":         true,
+		"GoOn":              true,
 		"PluginID":          true,
 		"Title":             true,
 		"VisualID":          true,

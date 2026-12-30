@@ -545,6 +545,7 @@ func (m *Manager) endRewind(la *liveSession) {
 		TurnStallMinutes: next.TurnStallMinutes,
 		Spoken:           next.Spoken,
 		SentFor:          next.SentFor,
+		GoOn:             next.GoOn,
 		Automation:       next.Automation,
 	}, next.ClientMessageID, next.Source, true); err != nil {
 		log.Printf("session %s: send message queued during rewind: %v", snapID, err)

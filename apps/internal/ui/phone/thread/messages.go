@@ -340,6 +340,9 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 	if h := first.Item.Handover; h != nil {
 		return core.View{TestID: "model-handover-row", Children: []core.Node{phoneNote(cx, lucide.ArrowRightLeft, colors.Waiting, func() string { return withReason(workspace.ModelHandoverText(cx, app, first.Item), h.Error) })}}
 	}
+	if first.Item.GoOn {
+		return phoneNote(cx, lucide.RotateCw, colors.Faint, func() string { return locales.WentOn(cx) })
+	}
 	switch first.Item.Type {
 	case protocol.TimelineUserMessage:
 		return t.bubble(cx, row)

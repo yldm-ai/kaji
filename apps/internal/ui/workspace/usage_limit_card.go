@@ -13,13 +13,22 @@ import (
 
 // usageLimitResumedRow is the activity row for a continuation the daemon sent once the usage limit reset; it is an automatic action, not a user message.
 func usageLimitResumedRow(cx *core.Scope) core.Node {
+	return goOnRow(cx, "usage-limit-resumed-row", lucide.TimerReset, func() string { return locales.UsageLimitResumed(cx) })
+}
+
+// wentOnRow stands for a prompt with which the daemon told the session to go on with work that was cut short (TimelineItem.GoOn).
+func wentOnRow(cx *core.Scope) core.Node {
+	return goOnRow(cx, "went-on-row", lucide.RotateCw, func() string { return locales.WentOn(cx) })
+}
+
+func goOnRow(cx *core.Scope, id string, icon func() *core.SVG, text func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{
-		TestID: "usage-limit-resumed-row",
+		TestID: id,
 		Style:  core.Style{Direction: core.Row, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 8)},
 		Children: []core.Node{
-			theme.Icon(lucide.TimerReset, 13, colors.Muted),
-			noticeText(func() string { return locales.UsageLimitResumed(cx) }, colors.Muted),
+			theme.Icon(icon, 13, colors.Muted),
+			noticeText(text, colors.Muted),
 		},
 	}
 }
