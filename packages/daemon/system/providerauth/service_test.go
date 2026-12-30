@@ -474,3 +474,200 @@ func TestScopesAreWrittenAsTheProviderReadsThem(t *testing.T) {
 		}
 	}
 }
+
+// refreshing is a service whose access token has run out, at a provider that answers the refresh once release is closed.
+func refreshing(t *testing.T) (svc *Service, asked, release chan struct{}) {
+	t.Helper()
+	asked, release = make(chan struct{}), make(chan struct{})
+	used := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/token" {
+			answerAccount(w, r)
+			return
+		}
+		if used {
+			http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
+			return
+		}
+		used = true
+		close(asked)
+		<-release
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "access-2", "refresh_token": "refresh-2", "expires_in": 3600})
+	}))
+	t.Cleanup(srv.Close)
+	svc = New(Options{Store: newMemStore(), ClientID: func(string) string { return "client" }, HTTPClient: srv.Client(), Endpoints: map[string]ProviderEndpoints{
+		protocol.ProviderAuthCloudflare: {TokenURL: srv.URL + "/token", APIURL: srv.URL},
+	}})
+	if err := svc.save(storedCredential{Provider: protocol.ProviderAuthCloudflare, Method: protocol.ProviderAuthMethodOAuth, AccessToken: "access-1", RefreshToken: "refresh-1", ExpiresAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	return svc, asked, release
+}
+
+// answerAccount answers what is asked to check a token of Cloudflare.
+func answerAccount(w http.ResponseWriter, r *http.Request) {
+	var result any = map[string]any{"email": "owner@example.com", "status": "active"}
+	if r.URL.Path == "/accounts" {
+		result = []map[string]any{{"id": "one", "name": "One"}}
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": result})
+}
+
+func TestRefreshKeepsWhatHappenedMeanwhile(t *testing.T) {
+	type answer struct {
+		token string
+		err   error
+	}
+	for _, c := range []struct {
+		name      string
+		meanwhile func(*Service) error
+		token     string
+		err       error
+	}{
+		{"disconnected", func(s *Service) error { return s.Disconnect(protocol.ProviderAuthCloudflare) }, "", ErrNotConnected},
+		{"another token", func(s *Service) error {
+			_, err := s.SaveToken(context.Background(), protocol.ProviderAuthSaveTokenRequest{Provider: protocol.ProviderAuthCloudflare, Token: "pasted"})
+			return err
+		}, "pasted", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			svc, asked, release := refreshing(t)
+			got := make(chan answer, 1)
+			go func() {
+				token, err := svc.Token(context.Background(), protocol.ProviderAuthCloudflare)
+				got <- answer{token, err}
+			}()
+			<-asked
+			err := c.meanwhile(svc)
+			close(release)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a := <-got; a.token != c.token || !errors.Is(a.err, c.err) {
+				t.Errorf("the refresh returned %q, %v; want %q, %v", a.token, a.err, c.token, c.err)
+			}
+			if token, err := svc.Token(context.Background(), protocol.ProviderAuthCloudflare); token != c.token || !errors.Is(err, c.err) {
+				t.Errorf("after the refresh: %q, %v; want %q, %v", token, err, c.token, c.err)
+			}
+		})
+	}
+}
+
+func TestRefreshOutlivesItsCaller(t *testing.T) {
+	svc, asked, release := refreshing(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = svc.Token(ctx, protocol.ProviderAuthCloudflare)
+	}()
+	<-asked
+	cancel()
+	// Time for a request that ends with its caller to do so.
+	time.Sleep(100 * time.Millisecond)
+	close(release)
+	<-done
+	if token, err := svc.Token(context.Background(), protocol.ProviderAuthCloudflare); token != "access-2" || err != nil {
+		t.Fatalf("the next caller gets %q, %v: the provider took the refresh token, and its answer is lost", token, err)
+	}
+}
+
+// signingIn returns a service that exchanges the code of a sign-in for a caller that has just gone away. The provider answers once release is closed, and done closes with the end of the request.
+func signingIn(t *testing.T) (svc *Service, release, done chan struct{}) {
+	t.Helper()
+	asked := make(chan struct{})
+	release, done = make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/token" {
+			answerAccount(w, r)
+			return
+		}
+		close(asked)
+		<-release
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "access-1"})
+	}))
+	t.Cleanup(srv.Close)
+	svc = New(Options{Store: newMemStore(), HTTPClient: srv.Client(), Endpoints: map[string]ProviderEndpoints{
+		protocol.ProviderAuthCloudflare: {AuthURL: srv.URL + "/auth", TokenURL: srv.URL + "/token", APIURL: srv.URL},
+	}})
+	start, err := svc.Start(t.Context(), protocol.ProviderAuthStartRequest{Provider: protocol.ProviderAuthCloudflare, ClientID: "client"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		defer close(done)
+		_, _ = svc.Complete(ctx, protocol.ProviderAuthCompleteRequest{State: start.State, Code: "code"})
+	}()
+	<-asked
+	cancel()
+	// Time for a request that ends with its caller to do so.
+	time.Sleep(100 * time.Millisecond)
+	return svc, release, done
+}
+
+func TestSignInOutlivesItsCaller(t *testing.T) {
+	svc, release, done := signingIn(t)
+	close(release)
+	<-done
+	if st, err := svc.Status(protocol.ProviderAuthCloudflare); err != nil || !st.Connected {
+		t.Fatalf("after the caller went away: %+v, %v", st, err)
+	}
+}
+
+func TestSignInEndsWithTheService(t *testing.T) {
+	svc, release, done := signingIn(t)
+	defer close(release)
+	select {
+	case <-done:
+		t.Fatal("the exchange ended with its caller")
+	default:
+	}
+	svc.Close()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the exchange goes on after the service was closed")
+	}
+	if st, err := svc.Status(protocol.ProviderAuthCloudflare); err != nil || st.Connected {
+		t.Fatalf("after the service was closed: %+v, %v", st, err)
+	}
+}
+
+func TestTypedClientIDIsKeptOnceItWorked(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/token" {
+			answerAccount(w, r)
+		} else if r.FormValue("client_id") != "right" {
+			http.Error(w, `{"error":"invalid_client"}`, http.StatusUnauthorized)
+		} else {
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "access-1"})
+		}
+	}))
+	t.Cleanup(srv.Close)
+	kept := ""
+	svc := New(Options{Store: newMemStore(), HTTPClient: srv.Client(),
+		ClientID:     func(string) string { return kept },
+		SaveClientID: func(_, id string) error { kept = id; return nil },
+		Endpoints:    map[string]ProviderEndpoints{protocol.ProviderAuthCloudflare: {AuthURL: srv.URL + "/auth", TokenURL: srv.URL + "/token", APIURL: srv.URL}},
+	})
+	for _, c := range []struct{ typed, kept string }{{"mistyped", ""}, {"right", "right"}} {
+		start, err := svc.Start(t.Context(), protocol.ProviderAuthStartRequest{Provider: protocol.ProviderAuthCloudflare, ClientID: c.typed})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kept != "" {
+			t.Errorf("%s: kept %q before the provider saw it", c.typed, kept)
+		}
+		_, err = svc.Complete(t.Context(), protocol.ProviderAuthCompleteRequest{State: start.State, Code: "code"})
+		if (err == nil) != (c.kept != "") || kept != c.kept {
+			t.Errorf("%s: kept %q, %v; want %q", c.typed, kept, err, c.kept)
+		}
+		if st, _ := svc.Status(protocol.ProviderAuthCloudflare); st.OAuthReady != (c.kept != "") {
+			t.Errorf("%s: the field for the client ID is hidden: %v", c.typed, st.OAuthReady)
+		}
+		if c.kept == "" {
+			kept = ""
+		}
+	}
+}

@@ -41,6 +41,7 @@ func (d *Daemon) newProjectImports() *projectImports {
 	o := githubauth.Options{
 		Store:    internalSecretStore{svc: d.secrets},
 		ClientID: d.gitHubClientID,
+		Mask:     d.secrets.Mask,
 		OnChanged: func(signedIn bool) {
 			d.providerAuth.GitHubChanged(signedIn)
 			d.busyChanged()

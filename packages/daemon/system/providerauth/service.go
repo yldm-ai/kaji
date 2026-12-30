@@ -189,8 +189,10 @@ type pendingFlow struct {
 	Verifier    string
 	RedirectURI string
 	ClientID    string
-	CreatedAt   time.Time
-	ExpiresAt   time.Time
+	// Typed says that the user gave the client ID with this sign-in, so it is kept once the provider took it.
+	Typed     bool
+	CreatedAt time.Time
+	ExpiresAt time.Time
 }
 
 // Service owns browser OAuth flows and daemon-stored credentials for supported providers.
@@ -201,7 +203,13 @@ type Service struct {
 	pending map[string]*pendingFlow // keyed by provider
 	lastErr map[string]string       // keyed by provider
 
+	// life ends with Close, and with it what goes on without its caller.
+	life context.Context
+	end  context.CancelFunc
+
 	refreshMu sync.Mutex
+	// credMu makes a refresh that ends see a credential that was replaced or removed while it ran.
+	credMu sync.Mutex
 }
 
 // New creates a provider OAuth service and registers any existing tokens with the secret redactor.
@@ -217,6 +225,7 @@ func New(opts Options) *Service {
 		pending: make(map[string]*pendingFlow),
 		lastErr: make(map[string]string),
 	}
+	s.life, s.end = context.WithCancel(context.Background())
 	s.MaskAll()
 	return s
 }
@@ -322,6 +331,18 @@ func (s *Service) load(provider string) (storedCredential, bool, error) {
 }
 
 func (s *Service) save(c storedCredential) error {
+	s.credMu.Lock()
+	defer s.credMu.Unlock()
+	return s.saveLocked(c)
+}
+
+func (s *Service) forget(provider string) error {
+	s.credMu.Lock()
+	defer s.credMu.Unlock()
+	return s.opts.Store.Delete(secretKeyPrefix + provider)
+}
+
+func (s *Service) saveLocked(c storedCredential) error {
 	if s.opts.Store == nil {
 		return errors.New("daemon secret store is unavailable")
 	}
@@ -437,11 +458,6 @@ func (s *Service) Start(ctx context.Context, req protocol.ProviderAuthStartReque
 	if cid == "" {
 		return protocol.ProviderAuthStartResponse{}, fmt.Errorf("%w: %s", ErrNoClientID, def.Name)
 	}
-	if strings.TrimSpace(req.ClientID) != "" && s.opts.SaveClientID != nil {
-		if err := s.opts.SaveClientID(def.ID, cid); err != nil {
-			s.opts.Log.Warn("failed to save OAuth client ID", "provider", def.ID, "err", err)
-		}
-	}
 
 	stateToken, err := randomURLToken(32)
 	if err != nil {
@@ -482,6 +498,7 @@ func (s *Service) Start(ctx context.Context, req protocol.ProviderAuthStartReque
 		Verifier:    verifier,
 		RedirectURI: redirectURI,
 		ClientID:    cid,
+		Typed:       strings.TrimSpace(req.ClientID) != "",
 		CreatedAt:   now,
 		ExpiresAt:   expiresAt,
 	}
@@ -517,21 +534,28 @@ func (s *Service) startGitHub(ctx context.Context, def providerDef, req protocol
 	if err != nil {
 		return protocol.ProviderAuthStartResponse{}, err
 	}
-	// Kept only now that GitHub took it: a mistyped one would hide the field to correct it.
-	if strings.TrimSpace(req.ClientID) != "" && s.opts.SaveClientID != nil {
-		if err := s.opts.SaveClientID(def.ID, cid); err != nil {
-			s.opts.Log.Warn("failed to save OAuth client ID", "provider", def.ID, "err", err)
-		}
+	if strings.TrimSpace(req.ClientID) != "" {
+		s.keepClientID(def.ID, cid)
 		// The clients heard of the code before the ID was kept, and may have cancelled by now.
 		s.GitHubChanged(false)
 	}
 	return protocol.ProviderAuthStartResponse{Provider: def.ID, AuthorizeURL: code.VerificationURL, ExpiresAt: code.ExpiresAt, Device: &code}, nil
 }
 
+// keepClientID saves a client ID that the user typed, once the provider took it: a mistyped one would hide the field to correct it.
+func (s *Service) keepClientID(provider, clientID string) {
+	if s.opts.SaveClientID == nil {
+		return
+	}
+	if err := s.opts.SaveClientID(provider, clientID); err != nil {
+		s.opts.Log.Warn("failed to save OAuth client ID", "provider", provider, "err", err)
+	}
+}
+
 // GitHubChanged tells the clients that Options.GitHub changed. A sign-in that has just succeeded takes the place of a pasted token.
 func (s *Service) GitHubChanged(signedIn bool) {
 	if signedIn && s.opts.Store != nil {
-		if err := s.opts.Store.Delete(secretKeyPrefix + protocol.ProviderAuthGitHub); err != nil {
+		if err := s.forget(protocol.ProviderAuthGitHub); err != nil {
 			s.opts.Log.Warn("the pasted GitHub token was not removed", "err", err)
 		}
 	}
@@ -612,6 +636,9 @@ func (s *Service) Complete(ctx context.Context, req protocol.ProviderAuthComplet
 		return protocol.ProviderAuthStatus{}, err
 	}
 
+	// The sign-in was taken off the list above and a code works once, so the exchange goes on when the caller's connection is lost, as that of a phone coming back from the browser is.
+	ctx, cancel := s.outliving(ctx)
+	defer cancel()
 	tok, err := s.exchangeCode(ctx, def, flow, code)
 	if err != nil {
 		s.setError(def.ID, err.Error())
@@ -619,6 +646,10 @@ func (s *Service) Complete(ctx context.Context, req protocol.ProviderAuthComplet
 			s.notifyChanged(st)
 		}
 		return protocol.ProviderAuthStatus{}, err
+	}
+
+	if flow.Typed {
+		s.keepClientID(def.ID, flow.ClientID)
 	}
 
 	account, err := s.verifyToken(ctx, def, tok.AccessToken, protocol.ProviderAuthMethodOAuth)
@@ -704,7 +735,7 @@ func (s *Service) Disconnect(provider string) error {
 	s.Cancel(def.ID)
 	s.setError(def.ID, "")
 	if s.opts.Store != nil {
-		if err := s.opts.Store.Delete(secretKeyPrefix + def.ID); err != nil {
+		if err := s.forget(def.ID); err != nil {
 			return err
 		}
 	}
@@ -750,9 +781,24 @@ func (s *Service) Token(ctx context.Context, provider string) (string, error) {
 		return cred.AccessToken, nil
 	}
 
-	tok, err := s.refreshToken(ctx, def, cred)
+	// Providers accept a refresh token once, so its answer is kept also when the caller goes away meanwhile.
+	rctx, cancel := s.outliving(ctx)
+	defer cancel()
+	tok, err := s.refreshToken(rctx, def, cred)
 	if err != nil {
 		return "", err
+	}
+	s.credMu.Lock()
+	defer s.credMu.Unlock()
+	now, ok, err := s.load(def.ID)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", ErrNotConnected
+	}
+	if now.AccessToken != cred.AccessToken || now.RefreshToken != cred.RefreshToken {
+		return now.AccessToken, nil
 	}
 	cred.AccessToken = tok.AccessToken
 	if tok.RefreshToken != "" {
@@ -764,7 +810,7 @@ func (s *Service) Token(ctx context.Context, provider string) (string, error) {
 	if tok.ExpiresIn > 0 {
 		cred.ExpiresAt = s.opts.Now().Add(time.Duration(tok.ExpiresIn) * time.Second)
 	}
-	if err := s.save(cred); err != nil {
+	if err := s.saveLocked(cred); err != nil {
 		return "", err
 	}
 	return cred.AccessToken, nil
@@ -881,6 +927,19 @@ func (s *Service) consumePendingFlow(provider, stateToken string) *pendingFlow {
 		}
 	}
 	return nil
+}
+
+// outliving returns a context for what a provider accepts once: it goes on without the caller of ctx, for httpTimeout at most, and ends with the service.
+func (s *Service) outliving(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), httpTimeout)
+	stop := context.AfterFunc(s.life, cancel)
+	return ctx, func() { stop(); cancel() }
+}
+
+// Close cancels the sign-ins that wait and ends what goes on without its caller.
+func (s *Service) Close() {
+	s.end()
+	s.Cancel("")
 }
 
 func (s *Service) setError(provider, msg string) {

@@ -251,3 +251,38 @@ func TestTheAppOfKajiIsForGitHubOnly(t *testing.T) {
 		}
 	}
 }
+
+// TestTokenIsKnownToTheRedactor registers the token when a sign-in ends, and again when the daemon starts with a stored one.
+func TestTokenIsKnownToTheRedactor(t *testing.T) {
+	gh := githubtest.New(t)
+	var mu sync.Mutex
+	masked := map[string]string{}
+	mask := func(name, value string) {
+		mu.Lock()
+		defer mu.Unlock()
+		masked[name] = value
+	}
+	check := func(when string) {
+		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
+		if masked["GITHUB_OAUTH_TOKEN"] != githubtest.Token {
+			t.Errorf("%s the redactor does not know the token", when)
+		}
+		clear(masked)
+	}
+	st := &memStore{m: map[string]string{}}
+	o := Options{Store: st, ClientID: func() string { return githubtest.ClientID }, WebURL: gh.URL, APIURL: gh.APIURL(), Mask: mask}
+	s := New(o)
+	t.Cleanup(func() { s.Cancel() })
+	gh.Approve()
+	if _, err := s.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := settled(t, s); !got.Connected {
+		t.Fatalf("not signed in: %+v", got)
+	}
+	check("after the sign-in")
+	New(o)
+	check("after a restart")
+}

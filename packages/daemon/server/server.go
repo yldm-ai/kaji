@@ -1041,7 +1041,7 @@ func (d *Daemon) Close() {
 	d.googlework.closeAll()
 	d.imports.close()
 	if d.providerAuth != nil {
-		d.providerAuth.Cancel("")
+		d.providerAuth.Close()
 	}
 	if d.tunnels != nil {
 		d.tunnels.CloseAll()

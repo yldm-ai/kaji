@@ -39,6 +39,9 @@ type cfEnvelope[T any] struct {
 		Code    int    `json:"code"`
 		Message string `json:"message"`
 	} `json:"errors"`
+	ResultInfo struct {
+		TotalPages int `json:"total_pages"`
+	} `json:"result_info"`
 }
 
 func defaultCloudflareAgentActions(accountName string, zones []protocol.CloudflareZoneSummary, workers []protocol.CloudflareWorkerSummary) []protocol.CloudflareAgentAction {
@@ -394,34 +397,37 @@ func (s *Service) CloudflareListDNSRecords(ctx context.Context, zoneIDOrName str
 	if err != nil {
 		return "", nil, err
 	}
-	code, body, err := s.cfAPIRequest(ctx, http.MethodGet, "/zones/"+url.PathEscape(zoneID)+"/dns_records?per_page=100", nil)
-	if err != nil {
-		return "", nil, err
-	}
-	if code < 200 || code >= 300 {
-		return "", nil, errors.New(friendlyCFSectionError("DNS", code, body))
-	}
-	var env cfEnvelope[[]struct {
-		ID      string `json:"id"`
-		Type    string `json:"type"`
-		Name    string `json:"name"`
-		Content string `json:"content"`
-		TTL     int    `json:"ttl"`
-		Proxied bool   `json:"proxied"`
-	}]
-	if err := json.Unmarshal(body, &env); err != nil {
-		return "", nil, errors.New("could not parse Cloudflare DNS records")
-	}
-	records := make([]protocol.CloudflareDNSRecord, 0, len(env.Result))
-	for _, r := range env.Result {
-		records = append(records, protocol.CloudflareDNSRecord{
-			ID:      r.ID,
-			Type:    r.Type,
-			Name:    r.Name,
-			Content: r.Content,
-			TTL:     r.TTL,
-			Proxied: r.Proxied,
-		})
+	records := []protocol.CloudflareDNSRecord{}
+	for page, pages := 1, 1; page <= pages; page++ {
+		code, body, err := s.cfAPIRequest(ctx, http.MethodGet, fmt.Sprintf("/zones/%s/dns_records?per_page=100&page=%d", url.PathEscape(zoneID), page), nil)
+		if err != nil {
+			return "", nil, err
+		}
+		if code < 200 || code >= 300 {
+			return "", nil, errors.New(friendlyCFSectionError("DNS", code, body))
+		}
+		var env cfEnvelope[[]struct {
+			ID      string `json:"id"`
+			Type    string `json:"type"`
+			Name    string `json:"name"`
+			Content string `json:"content"`
+			TTL     int    `json:"ttl"`
+			Proxied bool   `json:"proxied"`
+		}]
+		if err := json.Unmarshal(body, &env); err != nil {
+			return "", nil, errors.New("could not parse Cloudflare DNS records")
+		}
+		for _, r := range env.Result {
+			records = append(records, protocol.CloudflareDNSRecord{
+				ID:      r.ID,
+				Type:    r.Type,
+				Name:    r.Name,
+				Content: r.Content,
+				TTL:     r.TTL,
+				Proxied: r.Proxied,
+			})
+		}
+		pages = env.ResultInfo.TotalPages
 	}
 	return zoneName, records, nil
 }
@@ -539,6 +545,26 @@ func (s *Service) resolveCloudflareZone(ctx context.Context, zoneIDOrName string
 	// If caller passed a raw zone ID directly that wasn't on page 1, allow it when it has no dots.
 	if !strings.Contains(target, ".") {
 		return target, target, nil
+	}
+	// The overview lists the first domains of one account only.
+	code, body, err := s.cfAPIRequest(ctx, http.MethodGet, "/zones?name="+url.QueryEscape(strings.ToLower(target)), nil)
+	if err != nil {
+		return "", "", err
+	}
+	if code < 200 || code >= 300 {
+		return "", "", errors.New(friendlyCFSectionError("Zones", code, body))
+	}
+	var env cfEnvelope[[]struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}]
+	if err := json.Unmarshal(body, &env); err != nil {
+		return "", "", errors.New("could not read Cloudflare zones response")
+	}
+	for _, z := range env.Result {
+		if strings.EqualFold(z.Name, target) {
+			return z.ID, z.Name, nil
+		}
 	}
 	return "", "", fmt.Errorf("domain %q was not found in your connected Cloudflare account", target)
 }

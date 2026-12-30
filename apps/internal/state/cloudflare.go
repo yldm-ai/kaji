@@ -24,6 +24,8 @@ type CloudflareState struct {
 	Error *core.Signal[string]
 
 	app *AppState
+	// asked numbers the reads, so a late answer to an older one is dropped. UI thread only.
+	asked int
 }
 
 func (s *AppState) initCloudflare(cx *core.Scope) {
@@ -50,6 +52,7 @@ func (c *CloudflareState) syncDaemonStatus(st protocol.ProviderAuthStatus) {
 		return
 	}
 	if !st.Connected {
+		c.asked++
 		c.Overview.Set(nil)
 		c.Loading.Set(false)
 		c.Error.Set("")
@@ -87,6 +90,8 @@ func (c *CloudflareState) Refresh() {
 		return
 	}
 	accountID := strings.TrimSpace(c.Account.GetUntracked())
+	c.asked++
+	asked := c.asked
 	c.Loading.Set(true)
 	c.Error.Set("")
 	go func() {
@@ -97,10 +102,13 @@ func (c *CloudflareState) Refresh() {
 			Refresh:   true,
 		})
 		c.app.Scope.Post(func() {
-			if c.app.Client() != cl {
+			if asked != c.asked {
 				return
 			}
 			c.Loading.Set(false)
+			if c.app.Client() != cl {
+				return
+			}
 			if err != nil {
 				c.Error.Set(err.Error())
 				return
@@ -167,8 +175,10 @@ func (c *CloudflareState) SignOut() {
 	if c == nil {
 		return
 	}
+	c.asked++
 	c.Account.Set("")
 	c.Overview.Set(nil)
+	c.Loading.Set(false)
 	c.Error.Set("")
 	if c.app != nil && c.app.ProviderAuth != nil && c.app.ProviderAuth.Supported() {
 		c.app.ProviderAuth.Disconnect(protocol.ProviderAuthCloudflare, nil)
