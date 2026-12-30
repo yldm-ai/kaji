@@ -4,9 +4,9 @@
 # The version is that of apps/companion/nsgo.yaml, raised there by hand for a big release. The build number is the number of commits, so it rises with every release by itself. Apple takes no build number twice, or one below the last, for a version.
 set -euo pipefail
 
-# Builds up to this one are in TestFlight or reserved.
-taken=1936
 sha=${1:-HEAD}
+# Builds up to this one are in TestFlight or reserved.
+read -r taken _ < <(git show "$sha:apps/companion/acceptance/last-build")
 version=$(git show "$sha:apps/companion/nsgo.yaml" | sed -nE 's/^version: *//p')
 number='(0|[1-9][0-9]*)'
 if ! [[ "$version" =~ ^$number\.$number\.$number$ ]]; then

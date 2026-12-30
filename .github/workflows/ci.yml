@@ -30,6 +30,8 @@ jobs:
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - run: .github/scripts/next-version_test.sh
       - run: .github/scripts/phone-version_test.sh
+      - run: .github/scripts/phone-pr-evidence_test.sh
+      - run: .github/scripts/phone-accepted_test.sh
       - run: .github/scripts/backend-version_test.sh
       - run: .github/scripts/carry-desktop_test.sh
       - run: .github/scripts/clients-passed_test.sh

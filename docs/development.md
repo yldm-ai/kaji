@@ -74,11 +74,68 @@ It is all of them or none, because the signed list of a release names the packag
 
 - The release above tests the desktop app first when it builds one. If the tests fail, it carries the installers of the release before and says so in a warning.
 - `gh workflow run studio-release.yml -f client=<name>` releases one of the other apps for the Mac. It runs their tests, unless they have passed for the commit already, and publishes nothing when they fail. To release several, run CI on `main` first and start them on the same commit.
-- `make build-phone-store` refuses a commit without a pass. Before you build another client for release on your own computer, ask the same script: `.github/scripts/clients-passed.sh HEAD ade shared`.
+- `make build-phone-store` refuses a commit without a pass, and one whose app was not [accepted in the iOS simulator](#the-phone-app). Before you build another client for release on your own computer, ask the same script: `.github/scripts/clients-passed.sh HEAD ade shared`.
 
 When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
 
 A change that raises `MinProtocolVersion` shuts out the apps, tools and daemons of earlier releases, so it also needs a new MAJOR.MINOR.PATCH in `apps/ade/nsgo.yaml` and `apps/companion/nsgo.yaml`; the release is refused otherwise. Standalone daemons do not install such a release by themselves. Install it on all your devices together.
+
+## The phone app
+
+**Every change that the phone shows is tried in the iOS simulator before a build goes to TestFlight.** Merged is not accepted, and TestFlight is not where a change is tried first.
+
+**In a pull request.** The check "Phone in the simulator" fails when a pull request changes the phone app and its description has no section like this one:
+
+```markdown
+## iOS simulator
+
+Device: iPhone 18 Pro, iOS 27.0
+Result: PASS
+
+1. Opened Team and scrolled to the bots
+2. Pressed a bot: its conversation opened
+
+![Team](https://...)
+```
+
+A change of shared code that the phone does not show says `Phone UI: unchanged, because ...` instead. That is not enough for files in `apps/companion` or `apps/internal/ui/phone`. `.github/scripts/phone-ui-files.sh` says which files count.
+
+**Trying it.** `kaji demo` is a host with sample work and touches none of your own. The app reaches it from the simulator with the link that it prints:
+
+```sh
+make cli && bin/kaji demo
+make dev-phone                                                        # the app, to press yourself
+go tool nsgo mcp -target ios_simulator -automation apps/companion     # the app, for an agent to press and photograph
+```
+
+**Before a build for TestFlight.** `make build-phone-store` runs `.github/scripts/phone-accepted.sh`, which refuses a commit unless `apps/companion/acceptance/acceptance.json` accepts it:
+
+1. `make phone-pending` lists the changes since the newest build in TestFlight, and `ui`, a hash over the files of the app.
+2. Run that commit in the simulator, go through every change, and save a picture of each result in `apps/companion/acceptance`. Repair what fails and start again.
+3. Write `acceptance.json`, take the pictures of the acceptance before out, and merge it:
+
+   ```json
+   {
+     "ui": "the hash",
+     "commit": "the commit that ran",
+     "device": "iPhone 18 Pro, iOS 27.0",
+     "date": "2026-12-30",
+     "checks": [
+       {
+         "what": "Team leads to bots",
+         "changes": ["#1889"],
+         "steps": ["Opened Team", "Pressed a bot: its conversation opened"],
+         "result": "PASS",
+         "screenshots": ["team.webp"]
+       }
+     ],
+     "unseen": [{ "changes": ["#1888"], "why": "It changes tests only." }]
+   }
+   ```
+
+4. After the upload, write the number and the commit of the build into `apps/companion/acceptance/last-build`. While that is forgotten, the next acceptance has to cover the older changes again.
+
+A later change of the app makes the acceptance void, since the hash is another one. Changes of the daemon do not.
 
 ## Rolling out merges without CI
 
