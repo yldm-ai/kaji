@@ -370,10 +370,13 @@ func addTool[In any](c *catalog, group string, t *sdkmcp.Tool, h sdkmcp.ToolHand
 	if c.caller != "" {
 		inner := h
 		checkReadOnly := !readOnlyMayCall(t.Name)
+		checkLookAround := !lookAroundMayCall(t.Name)
 		name := t.Name
 		h = func(ctx context.Context, req *sdkmcp.CallToolRequest, in In) (*sdkmcp.CallToolResult, any, error) {
-			if checkReadOnly && c.callerReadOnly() {
-				return nil, nil, errReadOnlyCaller
+			if checkReadOnly || checkLookAround {
+				if err := c.checkCallerScope(checkReadOnly, checkLookAround); err != nil {
+					return nil, nil, err
+				}
 			}
 			if err := c.keepInGroup(name, in); err != nil {
 				return nil, nil, err
