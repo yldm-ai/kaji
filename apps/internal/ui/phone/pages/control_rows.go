@@ -82,7 +82,7 @@ func (r controlRowState) showStatus() bool {
 	case protocol.TaskRunning, protocol.TaskDone:
 		return false
 	case protocol.TaskNeedsInput:
-		return !row.Waits()
+		return row.Kind != state.AttentionPermission && row.Kind != state.AttentionQuestion
 	case protocol.TaskFailed:
 		return row.Kind != state.AttentionFailed
 	case protocol.TaskArchived:
@@ -458,14 +458,37 @@ func (r controlRowState) preview() string {
 	said := cmp.Or(row.Session.LastAssistantText, row.Session.LastUserText)
 	switch r.tone() {
 	case phone.ToneWaiting:
-		if len(row.Requests) == 0 {
-			return cmp.Or(office.ControlWaitText(cx, row.Mission.WaitReason), theme.AttentionLabel(cx, row.Kind))
+		if len(row.Requests) > 0 {
+			req := row.Requests[0]
+			if req.Kind == state.ControlQuestion || req.Kind == state.ControlPlan {
+				if q := req.Card.Question.Questions; len(q) > 0 {
+					if text := cmp.Or(strings.TrimSpace(q[0].Question), strings.TrimSpace(q[0].Header)); text != "" {
+						return protocol.PlainMarkdown(text)
+					}
+				}
+				if title := strings.TrimSpace(req.Card.Question.Title); title != "" {
+					return protocol.PlainMarkdown(title)
+				}
+			}
+			if req.Kind == state.ControlAccept && strings.TrimSpace(req.Mission.Title) != "" {
+				return protocol.PlainMarkdown(req.Mission.Title)
+			}
+			return phone.RequestKind(cx, req)
 		}
-		req := row.Requests[0]
-		if q := req.Card.Question.Questions; req.Kind == state.ControlQuestion && len(q) == 1 && q[0].Question != "" {
-			return protocol.PlainMarkdown(q[0].Question)
+		if row.Session.Progress != nil {
+			for _, n := range row.Session.Progress.Needs {
+				if text := strings.TrimSpace(n.Text); text != "" {
+					return protocol.PlainMarkdown(text)
+				}
+			}
 		}
-		return phone.RequestKind(cx, req)
+		return cmp.Or(
+			office.ControlWaitText(cx, row.Mission.WaitReason),
+			protocol.PlainMarkdown(said),
+			controlWaitingTaskTitle(row),
+			theme.AttentionLabel(cx, row.Kind),
+			phone.StatusLabel(cx, protocol.TaskNeedsInput),
+		)
 	case phone.ToneQueued:
 		return locales.PhControlToSend(cx, protocol.PreviewText(r.unsent(r.row())))
 	case phone.ToneFailed:
@@ -508,6 +531,21 @@ func (r controlRowState) preview() string {
 		return controlFirstSentence(said)
 	}
 	return said
+}
+
+// controlWaitingTaskTitle returns a plain human-readable task title for a waiting row when no question text is present, avoiding raw session or workspace IDs.
+func controlWaitingTaskTitle(row state.ControlRow) string {
+	for _, candidate := range []string{row.Mission.Title, state.WorkTitle(row.Workspace, row.Session.Title), row.Session.Title} {
+		text := strings.TrimSpace(protocol.PlainMarkdown(candidate))
+		if text == "" || text == row.Session.ID || text == row.Workspace.ID || protocol.IsDefaultSessionTitle(text) {
+			continue
+		}
+		if text == phone.RowName(row) || text == phone.RowWork(row) {
+			continue
+		}
+		return text
+	}
+	return ""
 }
 
 // controlDecided says what a mission's lead decided, whose own words are JSON for the host to read.

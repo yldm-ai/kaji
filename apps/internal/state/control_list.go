@@ -103,8 +103,10 @@ type ControlRequest struct {
 	Since   time.Time
 }
 
-// Waits reports whether the row waits on the user to act.
-func (r ControlRow) Waits() bool { return r.Kind == AttentionPermission || r.Kind == AttentionQuestion }
+// Waits reports whether the row waits on the user to act, matching control needs-input.
+func (r ControlRow) Waits() bool {
+	return r.Kind == AttentionPermission || r.Kind == AttentionQuestion || (r.Kind != AttentionSnoozed && r.Status == protocol.TaskNeedsInput)
+}
 
 // ControlInput is what BuildControlList reads.
 type ControlInput struct {
@@ -778,7 +780,7 @@ func (r *ControlRow) settleIndexed(in ControlInput, h RemoteHost, head int, next
 	return reqSlab, true
 }
 
-// taskStatus is the status of a row whose Kind and Session are settled, open for a mission that is not closed. The kind decides where it says something, so that a row's status and its badge never differ. A row that is settled and read has the status of the session it shows.
+// taskStatus is the status of a row whose Kind and Session are settled, open for a mission that is not closed. The kind decides where it says something, so that a row's status and its badge never differ. A row that is settled and read has the status of the session it shows, except HookStateWaitingInput (no open question, permission, or reported need) counts as done so Activity counts match control needs-input.
 func (r *ControlRow) taskStatus(open bool) string {
 	switch r.Kind {
 	case AttentionPermission, AttentionQuestion:
@@ -796,7 +798,11 @@ func (r *ControlRow) taskStatus(open bool) string {
 	case r.Owner == ControlMission && r.Kind == AttentionIdle:
 		return protocol.TaskDone
 	}
-	return protocol.TaskStatusOf(protocol.SessionHookState(r.Session))
+	state := protocol.SessionHookState(r.Session)
+	if state == protocol.HookStateWaitingInput {
+		return protocol.TaskDone
+	}
+	return protocol.TaskStatusOf(state)
 }
 
 // controlMissions are the missions that own a row, the latest first: a retry stands for the attempt it replaces, and one called off stands for nothing.

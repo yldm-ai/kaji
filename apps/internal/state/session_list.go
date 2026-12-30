@@ -34,12 +34,12 @@ var SessionGroups = []SessionCategory{SessionsRunning, SessionsNeedsInput, Sessi
 // SessionCategories lists the chips in the order they show. The first one is chosen when the page opens.
 var SessionCategories = slices.Concat([]SessionCategory{SessionsActive}, SessionGroups, []SessionCategory{SessionsAll})
 
-// CategoryOf is the category of a session in state, one of the protocol.HookState constants. What goes on by itself counts as running, also a state that only a newer daemon knows.
+// CategoryOf is the category of a session in state, one of the protocol.HookState constants. What goes on by itself counts as running, also a state that only a newer daemon knows. HookStateWaitingInput has no pending question, permission or reported need and counts as done so Needs input matches control needs-input.
 func CategoryOf(state string) SessionCategory {
 	switch state {
-	case protocol.HookStateNeedsInput, protocol.HookStateWaitingInput:
+	case protocol.HookStateNeedsInput:
 		return SessionsNeedsInput
-	case protocol.HookStateDone, protocol.HookStateClosed:
+	case protocol.HookStateDone, protocol.HookStateClosed, protocol.HookStateWaitingInput:
 		return SessionsDone
 	case protocol.HookStateFailed:
 		return SessionsFailed

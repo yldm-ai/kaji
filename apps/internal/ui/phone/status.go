@@ -35,8 +35,10 @@ func HostLine(cx *core.Scope, app *state.AppState, id, name string, away bool) s
 	switch {
 	case id == "":
 		name, away = app.ActiveHostName(), app.Unreachable()
-	case name == "":
-		name = app.RemoteHostName(id)
+	case name == "" || state.IsContainerID(name):
+		if resolved := app.RemoteHostName(id); resolved != "" && (!state.IsContainerID(resolved) || name == "") {
+			name = resolved
+		}
 	}
 	if away {
 		return name + " · " + locales.HomeHostOffline(cx)

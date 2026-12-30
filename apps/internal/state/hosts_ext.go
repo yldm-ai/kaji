@@ -685,7 +685,7 @@ func (s *AppState) DisconnectClient(sessionID string) {
 func (s *AppState) swapHostLists(id string) {
 	active, next := s.ActiveHostID.GetUntracked(), s.RemoteSessions.GetUntracked()[id]
 	from, saved := s.savedHost(active)
-	left := RemoteHost{ID: from.ID, Name: nonEmptyString(from.Name, from.ID), Color: from.Color, ServerID: s.ServerInfo.GetUntracked().ServerID, Status: RemoteOffline, Lost: s.LostAt.GetUntracked()}
+	left := RemoteHost{ID: from.ID, Name: cmp.Or(ReadableHostName(from.Name, from.URL), from.ID), Color: from.Color, ServerID: s.ServerInfo.GetUntracked().ServerID, Status: RemoteOffline, Lost: s.LostAt.GetUntracked()}
 	if s.ConnStatus.GetUntracked() == "connected" || s.regaining.GetUntracked() {
 		// Its background session is about to be dialed, and a connection that was just lost has its time to come back there.
 		left.Status, left.Lost = RemoteStale, s.Scope.Now()

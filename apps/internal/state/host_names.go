@@ -14,6 +14,9 @@ func IsHostAddressName(name string) bool {
 	return net.ParseIP(strings.Trim(strings.TrimSpace(name), "[]")) != nil
 }
 
+// IsContainerID reports whether s is a 12-character lowercase hex Docker container ID.
+func IsContainerID(s string) bool { return isContainerID(s) }
+
 // isContainerID reports whether s is a 12-character lowercase hex Docker container ID.
 func isContainerID(s string) bool {
 	if len(s) != 12 {

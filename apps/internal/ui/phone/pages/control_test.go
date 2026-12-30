@@ -407,7 +407,10 @@ func TestActivityDefaultsToRunningAndNeedsInput(t *testing.T) {
 		controlTalk("failed", 3, controlDone(protocol.AttentionError)),
 		controlTalk("work", 10, controlWorks),
 		controlTalk("ask", 20, controlNeedsYou),
-		controlTalk("paused", 30, func(a *protocol.SessionSnapshot) { a.Goal = &protocol.SessionGoal{Status: protocol.GoalPaused} }),
+		controlTalk("need", 30, func(a *protocol.SessionSnapshot) {
+			a.Progress = &protocol.SessionProgress{Needs: []protocol.SessionNeed{{Kind: protocol.NeedDecision, Text: "Deploy now?", Since: a.UpdatedAt}}}
+		}),
+		controlTalk("paused", 35, func(a *protocol.SessionSnapshot) { a.Goal = &protocol.SessionGoal{Status: protocol.GoalPaused} }),
 		controlTalk("old", 60, func(a *protocol.SessionSnapshot) { a.Archived = true }),
 	}
 	for tag, wantLabel := range map[string]string{"en": "Active, 3", "zh-Hans": "活跃, 3", "ja": "アクティブ, 3"} {
@@ -416,13 +419,14 @@ func TestActivityDefaultsToRunningAndNeedsInput(t *testing.T) {
 		if !chip.Props.Selected || chip.Props.Label != wantLabel {
 			t.Fatalf("%s: active chip selected=%v label=%q, want true %q", tag, chip.Props.Selected, chip.Props.Label, wantLabel)
 		}
-		r.wantOrder(tag+" active", "ask", "work", "paused")
-		if r.Exists("id:control-row-workspace:done") || r.Exists("id:control-row-workspace:new") || r.Exists("id:control-row-workspace:failed") || r.Exists("id:control-row-archived:session-old") {
-			t.Fatalf("%s: default Active filter included done, failed or archived rows", tag)
+		r.wantOrder(tag+" active", "need", "ask", "work")
+		if r.Exists("id:control-row-workspace:done") || r.Exists("id:control-row-workspace:new") || r.Exists("id:control-row-workspace:failed") || r.Exists("id:control-row-workspace:paused") || r.Exists("id:control-row-archived:session-old") {
+			t.Fatalf("%s: default Active filter included done, paused, failed or archived rows", tag)
 		}
 		r.Press("id:control-chips-all")
 		r.Settle()
 		r.Find("id:control-row-workspace:done")
+		r.Find("id:control-row-workspace:paused")
 		r.Find("id:control-row-workspace:failed")
 		r.Find("id:control-row-archived:session-old")
 	}
@@ -475,7 +479,9 @@ func TestControlRowsSayTheirStatus(t *testing.T) {
 	put := func(a *protocol.SessionSnapshot) { a.Archived = true }
 	sessions := []protocol.SessionSnapshot{
 		controlTalk("a", 10), controlTalk("b", 20, controlWorks), controlTalk("c", 30, controlDone(protocol.AttentionError)),
-		controlTalk("d", 40, func(a *protocol.SessionSnapshot) { a.Goal = &protocol.SessionGoal{Status: protocol.GoalPaused} }),
+		controlTalk("d", 40, func(a *protocol.SessionSnapshot) {
+			a.Progress = &protocol.SessionProgress{Needs: []protocol.SessionNeed{{Kind: protocol.NeedDecision, Text: "Approve release?", Since: a.UpdatedAt}}}
+		}),
 	}
 	for i := range controlArchived + 5 {
 		sessions = append(sessions, controlTalk(fmt.Sprintf("old-%02d", i), i, put))
@@ -977,5 +983,130 @@ func TestActivityOpensWithAConversationThatCouldNotBeMade(t *testing.T) {
 	counts := r.s.Control.Counts()
 	if counts[state.ControlActive] != 2 || counts[state.ControlFailed] != 1 || counts[state.ControlAll] != 2 {
 		t.Errorf("counts = %v", counts)
+	}
+}
+
+// Reproduces Evan's ghost waiting-input screenshot: an idle bot home session (se-e1a532ef) with no pending questions must yield Waiting input 0, and a container-ID host name must resolve to the readable host name.
+func TestGhostBotHomeNotShownAsWaitingInput(t *testing.T) {
+	yesterday := time.Now().Add(-25 * time.Hour)
+	ghost := protocol.SessionSnapshot{
+		ID:           "se-e1a532ef",
+		WorkspaceID:  "ws-kaji",
+		Title:        "Kaji (@kaji)",
+		Provider:     "claude",
+		Status:       protocol.SessionStatusIdle,
+		LastSequence: 0,
+		Labels:       map[string]string{"kaji.bot_handle": "kaji", "kaji.bot_role": "home"},
+		CreatedAt:    yesterday,
+		UpdatedAt:    yesterday.Add(time.Second),
+	}
+	r := startControl(t, nil)
+	r.set(func() {
+		r.s.Hosts.Set([]state.HostEntry{
+			{ID: r.s.ActiveHostID.Get(), Name: "Control"},
+			{ID: "mbp", Name: "842f574b78da", URL: "ws://macbook-pro.local:6767/ws"},
+		})
+		r.s.RemoteSessions.Set(map[string]state.RemoteHost{
+			"mbp": {
+				ID:         "mbp",
+				Name:       "842f574b78da",
+				ServerID:   "srv-mbp",
+				Status:     state.RemoteOnline,
+				Workspaces: []protocol.Workspace{{ID: "ws-kaji", Title: "Kaji (@kaji)"}},
+				Sessions:   []protocol.SessionSnapshot{ghost},
+			},
+		})
+	})
+	counts := r.s.Control.Counts()
+	if counts[state.ControlWaiting] != 0 || counts[state.ControlActive] != 0 || r.s.Control.Waiting() != 0 {
+		t.Fatalf("ghost bot home counted as waiting/active: counts=%v waiting=%d", counts, r.s.Control.Waiting())
+	}
+	if r.Enabled("id:control-chips-waiting") {
+		t.Fatal("Needs input chip should be disabled when only ghost bot home exists")
+	}
+	r.Press("id:control-chips-all")
+	r.Settle()
+	statusSel := "id:control-status-workspace:mbp:ws-kaji"
+	if !r.Exists(statusSel+" >> text:macbook-pro.local") || r.Exists(statusSel+" >> text:842f574b78da") {
+		t.Fatalf("row host should resolve container ID to readable host, got status label %q", r.Find(statusSel).Props.Label)
+	}
+}
+
+// Waiting cards and rows must show the plain question or task title, readable host, and age—never only a hash/session ID as the main body—and tapping opens the conversation.
+func TestWaitingCardsShowPlainQuestionHostAgeAndOpenConversation(t *testing.T) {
+	askedAt := time.Now().Add(-15 * time.Minute)
+	deckSession := controlTalk("deck", 15, func(a *protocol.SessionSnapshot) {
+		a.ID = "se-deck01"
+		a.LastAssistantText = ""
+		a.PendingQuestions = []protocol.SessionQuestionRequest{{
+			ID:        "q-deck",
+			SessionID: a.ID,
+			CreatedAt: askedAt,
+			Questions: []protocol.SessionQuestionItem{{
+				Question: "**Should we ship** the hotfix now?",
+				Options:  []protocol.SessionQuestionOption{{Label: "Yes"}, {Label: "Wait"}},
+			}},
+		}}
+	})
+	needSession := controlTalk("need", 25, func(a *protocol.SessionSnapshot) {
+		a.ID = "se-need02"
+		a.LastAssistantText = ""
+		a.LastUserText = ""
+		a.Progress = &protocol.SessionProgress{
+			Needs: []protocol.SessionNeed{{
+				Kind:  protocol.NeedDecision,
+				Text:  "Choose **staging** or production rollout",
+				Since: time.Now().Add(-25 * time.Hour),
+			}},
+		}
+	})
+	r := startControl(t, []protocol.SessionSnapshot{deckSession, needSession})
+	r.set(func() {
+		r.s.Hosts.Set([]state.HostEntry{{ID: r.s.ActiveHostID.Get(), Name: "842f574b78da", URL: "ws://macbook-pro.local:6767/ws"}})
+	})
+	r.Advance(state.CardGuard)
+
+	// 1. Deck card: shows plain question (without markdown stars), readable host, age, and tap opens conversation.
+	deck := r.s.Control.Deck.Get()
+	if len(deck) != 1 {
+		t.Fatalf("deck length = %d, want 1", len(deck))
+	}
+	cardSel := "id:control-card-" + deck[0].Key
+	if !r.Exists(cardSel + " >> text:Should we ship the hotfix now?") {
+		t.Fatal("deck waiting card missing plain question text")
+	}
+	if !r.Exists(cardSel+" >> text:macbook-pro.local") || r.Exists(cardSel+" >> text:842f574b78da") {
+		t.Fatal("deck waiting card did not show readable host name")
+	}
+	wantDeckAge := controlWhen(r.s.Scope, askedAt, time.Now())
+	if wantDeckAge == "" || !r.Exists(cardSel+" >> text:"+wantDeckAge) {
+		t.Fatalf("deck waiting card missing age %q", wantDeckAge)
+	}
+
+	// 2. Waiting thread row (Progress.Needs, no LastAssistantText): shows plain need text, readable host, and age.
+	rowSel := "id:control-row-workspace:need"
+	row := r.Find(rowSel)
+	if !r.Exists(rowSel + " >> text:Choose staging or production rollout") {
+		t.Fatalf("waiting thread row missing plain need text, label=%q", row.Props.Label)
+	}
+	if !r.Exists(rowSel+" >> text:macbook-pro.local") || r.Exists(rowSel+" >> text:842f574b78da") {
+		t.Fatalf("waiting thread row did not show readable host name, label=%q", row.Props.Label)
+	}
+	if !strings.Contains(row.Props.Label, "Choose staging or production rollout") {
+		t.Fatalf("waiting thread row accessible label missing plain need text: %q", row.Props.Label)
+	}
+
+	// Tapping waiting thread row opens its conversation.
+	r.Press("id:control-row-workspace:need")
+	r.wantOpened("tapping waiting thread row", "need")
+	if got := r.s.SelectedSessionID.Get(); got != needSession.ID {
+		t.Fatalf("opened session = %q, want %q", got, needSession.ID)
+	}
+
+	// Tapping deck waiting card opens its conversation.
+	r.Press(cardSel + " >> text:Should we ship the hotfix now?")
+	r.wantOpened("tapping deck waiting card", "deck")
+	if got := r.s.SelectedSessionID.Get(); got != deckSession.ID {
+		t.Fatalf("opened session = %q, want %q", got, deckSession.ID)
 	}
 }

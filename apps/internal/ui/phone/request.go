@@ -48,10 +48,10 @@ type RequestCard struct {
 	Place   RequestPlace
 	// TestID starts the ids of the card's parts, "request" when empty.
 	TestID string
-	// Avatar, Name and Work are who asks and what they work on, for the deck's head. Queue stands at its right.
-	Avatar     core.Node
-	Name, Work func() string
-	Queue      core.Node
+	// Avatar, Name, Work and Time are who asks, what they work on and when it was asked, for the deck's head. Queue stands at its right.
+	Avatar           core.Node
+	Name, Work, Time func() string
+	Queue            core.Node
 	// Status stands under the deck's head, nil for none.
 	Status core.Node
 	// Note stands under a permission's command.
@@ -373,17 +373,27 @@ func (c *requestCard) head() core.Node {
 	if c.Work != nil {
 		line = append(line, Label(c.Work, TypeWork.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Muted, 1))
 	}
+	meta := []core.Node{Label(kind, TypeKind.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Waiting, 1)}
+	if c.Time != nil {
+		meta = append(meta, core.Show{When: func() bool { return c.Time() != "" }, Then: func(*core.Scope) core.Node {
+			return Label(c.Time, TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink}), colors.Faint, 1)
+		}})
+	}
 	kids := []core.Node{base.Button{TestID: c.TestID + "-head", LabelFunc: func() string {
 		name := c.Name()
 		if c.Work != nil && c.Work() != "" {
 			name += ", " + c.Work()
 		}
-		return name + ", " + kind()
+		out := name + ", " + kind()
+		if c.Time != nil && c.Time() != "" {
+			out += ", " + c.Time()
+		}
+		return out
 	}, OnPress: func(core.PressEvent) { c.guarded(c.OnOpen)() }, Style: fill.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11, MinHeight: core.Pt(Target)}), StyleFunc: Pressed(cx), Children: []core.Node{
 		c.Avatar,
 		core.View{Style: fill, Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 7}, Children: line},
-			Label(kind, TypeKind, colors.Waiting, 1),
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: meta},
 		}},
 	}}}
 	if c.Queue != nil {
@@ -592,16 +602,21 @@ func (c *requestCard) question() []core.Node {
 		if text == "" {
 			text = item.Header
 		}
-		return Label(func() string { return text }, TypeTask, colors.Text, lines)
+		plain := protocol.PlainMarkdown(text)
+		return Label(func() string { return plain }, TypeTask, colors.Text, lines)
 	}
 	options := c.single()
 	if c.Place != InThread {
 		var out []core.Node
 		switch {
-		case len(q.Questions) > 0:
+		case len(q.Questions) > 0 && (strings.TrimSpace(q.Questions[0].Question) != "" || strings.TrimSpace(q.Questions[0].Header) != ""):
 			out = append(out, title(q.Questions[0], shortLines))
-		case q.Title != "":
-			out = append(out, Label(func() string { return q.Title }, TypeTask, colors.Text, shortLines))
+		case strings.TrimSpace(q.Title) != "":
+			plain := protocol.PlainMarkdown(q.Title)
+			out = append(out, Label(func() string { return plain }, TypeTask, colors.Text, shortLines))
+		case strings.TrimSpace(c.Request.Card.Session.Title) != "" && !protocol.IsDefaultSessionTitle(c.Request.Card.Session.Title):
+			plain := protocol.PlainMarkdown(c.Request.Card.Session.Title)
+			out = append(out, Label(func() string { return plain }, TypeTask, colors.Text, shortLines))
 		}
 		// An option with a description, or one of many, is chosen where all of it can be read.
 		if n := len(options); n == 0 || n > deckChoices || slices.ContainsFunc(options, func(o protocol.SessionQuestionOption) bool { return o.Description != "" }) {

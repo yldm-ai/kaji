@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -233,7 +234,7 @@ func syncHubHosts(hosts map[string]RemoteHost, hubs []linkedHost, self string, n
 		}
 		online := c.Status == "online"
 		wasLost := known && (h.Status == RemoteOffline || !h.Lost.IsZero())
-		h.ID, h.Name, h.ServerID, h.Hub, h.Through = c.ID, nonEmptyString(c.Name, c.ID), c.ServerID, true, c.through
+		h.ID, h.Name, h.ServerID, h.Hub, h.Through = c.ID, cmp.Or(ReadableHostName(c.Name, c.URL), c.ID), c.ServerID, true, c.through
 		switch {
 		case !online && (!known || c.Status == "error"):
 			// Nothing was heard of it, or the link gave up.
@@ -451,7 +452,7 @@ func (s *AppState) pollRemoteHost(id string) {
 
 // remoteHostFromSaved is the entry of saved host host, reached through the app's background session cl.
 func remoteHostFromSaved(host HostEntry, cl *client.Client) RemoteHost {
-	return RemoteHost{ID: host.ID, Name: nonEmptyString(host.Name, host.ID), Color: host.Color, ServerID: cl.ServerInfo().ServerID}
+	return RemoteHost{ID: host.ID, Name: cmp.Or(ReadableHostName(host.Name, host.URL), host.ID), Color: host.Color, ServerID: cl.ServerInfo().ServerID}
 }
 
 // setSavedRemoteHost records the lists of a saved host whose background session just connected.
@@ -530,24 +531,45 @@ func (s *AppState) RemoteHostName(id string) string {
 	if id == "" {
 		return ""
 	}
+	var fallback string
 	if s.remoteHostsMemo != nil {
 		snap := s.remoteHostsMemo.Get()
 		if idx, ok := snap.byID[id]; ok {
 			if name := snap.list[idx].Name; name != "" {
+				if !isContainerID(name) {
+					return name
+				}
+				fallback = name
+			}
+		}
+	} else {
+		for _, h := range s.RemoteHosts() {
+			if h.ID == id {
+				if h.Name != "" {
+					if !isContainerID(h.Name) {
+						return h.Name
+					}
+					fallback = h.Name
+				}
+				break
+			}
+		}
+	}
+	for _, h := range s.Hosts.Get() {
+		if h.ID == id {
+			if name := ReadableHostName(h.Name, h.URL); name != "" && !isContainerID(name) {
 				return name
 			}
 		}
-		return id
 	}
-	for _, h := range s.RemoteHosts() {
+	for _, h := range s.HubHosts.Get() {
 		if h.ID == id {
-			if h.Name != "" {
-				return h.Name
+			if name := ReadableHostName(h.Name, h.URL); name != "" && !isContainerID(name) {
+				return name
 			}
-			return id
 		}
 	}
-	return id
+	return cmp.Or(fallback, id)
 }
 
 // RemoteHost returns the remote host with ID id (tracked).

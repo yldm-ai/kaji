@@ -226,7 +226,7 @@ func (k *PhoneCopyState) showList(l copiedList) {
 			if hosts == nil {
 				hosts = map[string]RemoteHost{}
 			}
-			hosts[l.Host] = RemoteHost{ID: saved.ID, Name: cmp.Or(saved.Name, saved.ID), Color: saved.Color, ServerID: saved.ServerID, Status: RemoteOffline, Workspaces: l.Workspaces, Sessions: l.Sessions, Lost: l.At}
+			hosts[l.Host] = RemoteHost{ID: saved.ID, Name: cmp.Or(ReadableHostName(saved.Name, saved.URL), saved.ID), Color: saved.Color, ServerID: saved.ServerID, Status: RemoteOffline, Workspaces: l.Workspaces, Sessions: l.Sessions, Lost: l.At}
 			s.RemoteSessions.Set(hosts)
 		case len(s.Workspaces.GetUntracked()) > 0 || len(s.Sessions.GetUntracked()) > 0:
 			return

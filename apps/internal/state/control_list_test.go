@@ -96,8 +96,15 @@ func TestControlClassifies(t *testing.T) {
 		{"stopped by a usage limit", controlSession("a", "w", 5, limit), AttentionUsageLimited, ControlRunning},
 		{"read", controlSession("a", "w", 5), AttentionIdle, ControlDone},
 		{"closed", controlSession("a", "w", 5, func(a *protocol.SessionSnapshot) { a.Status = protocol.SessionStatusClosed }), AttentionIdle, ControlDone},
-		{"without a message yet", controlSession("a", "w", 5, func(a *protocol.SessionSnapshot) { a.LastSequence = 0 }), AttentionIdle, ControlWaiting},
-		{"with a paused goal", controlSession("a", "w", 5, func(a *protocol.SessionSnapshot) { a.Goal = &protocol.SessionGoal{Status: protocol.GoalPaused} }), AttentionIdle, ControlWaiting},
+		{"without a message yet", controlSession("a", "w", 5, func(a *protocol.SessionSnapshot) { a.LastSequence = 0 }), AttentionIdle, ControlDone},
+		{"bot home without a message", controlSession("a", "w", 5, func(a *protocol.SessionSnapshot) {
+			a.LastSequence = 0
+			a.Labels = map[string]string{"kaji.bot_handle": "kaji", "kaji.bot_role": "home"}
+		}), AttentionIdle, ControlDone},
+		{"with a paused goal", controlSession("a", "w", 5, func(a *protocol.SessionSnapshot) { a.Goal = &protocol.SessionGoal{Status: protocol.GoalPaused} }), AttentionIdle, ControlDone},
+		{"reported progress need", controlSession("a", "w", 5, func(a *protocol.SessionSnapshot) {
+			a.Progress = &protocol.SessionProgress{Needs: []protocol.SessionNeed{{Kind: protocol.NeedDecision, Text: "Ship this now?", Since: minutesAgo(5)}}}
+		}), AttentionIdle, ControlWaiting},
 	} {
 		rows := buildControl(ControlInput{Workspaces: controlSpaces("w"), Sessions: []protocol.SessionSnapshot{tt.session}})
 		if len(rows) != 1 || rows[0].Kind != tt.kind {
@@ -242,6 +249,31 @@ func TestControlBotAbsorbsItsHomeSession(t *testing.T) {
 	wantKeys(t, "rows", rows, "bot:b1")
 	if r := rows[0]; r.Bot.Name != "Luna" || r.Staff.Look != 2 || r.Kind != AttentionReady {
 		t.Fatalf("row = %+v", r)
+	}
+}
+
+func TestControlGhostBotHomeWaitingInputMatchesNeedsInput(t *testing.T) {
+	ghost := protocol.SessionSnapshot{
+		ID:           "se-e1a532ef",
+		WorkspaceID:  "ws-kaji",
+		Title:        "Kaji (@kaji)",
+		Status:       protocol.SessionStatusIdle,
+		LastSequence: 0,
+		Labels:       map[string]string{"kaji.bot_handle": "kaji", "kaji.bot_role": "home"},
+		CreatedAt:    minutesAgo(24 * 60),
+		UpdatedAt:    minutesAgo(24*60 - 1),
+	}
+	rows := buildControl(ControlInput{
+		Workspaces: controlSpaces("ws-kaji"),
+		Sessions:   []protocol.SessionSnapshot{ghost},
+		Bots:       []protocol.Bot{{ID: "b-kaji", Name: "Kaji", Handle: "kaji", HomeSessionID: ghost.ID}},
+	})
+	counts := CountControl(rows)
+	if counts[ControlWaiting] != 0 || counts[ControlActive] != 0 || counts[ControlDone] != 1 {
+		t.Fatalf("ghost bot home counts = %v, want waiting=0 active=0 done=1", counts)
+	}
+	if len(rows) != 1 || rows[0].Waits() || len(ControlDeck(rows)) != 0 {
+		t.Fatalf("ghost bot home should not wait or enter deck: rows=%+v deck=%+v", rows, ControlDeck(rows))
 	}
 }
 
