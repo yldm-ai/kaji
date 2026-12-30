@@ -37,5 +37,7 @@ func TestFocusedReview(t *testing.T) {
 	a.WaitFor("id:screen-pull-requests", wait)
 	a.Screenshot("review")
 	a.Press("id:review-local")
+	a.WaitFor("id:review-choose", wait)
+	a.Press("id:review-choose")
 	a.WaitFor("id:focus-workspace-"+a.Workspace.ID, wait)
 }
