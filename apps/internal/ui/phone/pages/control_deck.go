@@ -75,7 +75,7 @@ func (c *controlPage) card(cx *core.Scope, item func() state.ControlRequest, _ f
 				navigation.Of(c.app.Shell).OpenStudioOrder(req.Mission.ID)
 				return
 			}
-			c.app.Control.Open(core.Untracked(cx, row))
+			c.app.Control.OpenRequest(req, core.Untracked(cx, row))
 		},
 	}
 
