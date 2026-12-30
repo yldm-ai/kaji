@@ -287,6 +287,16 @@ func TestPhoneAsksBeforeRemovingAComputer(t *testing.T) {
 	app.WaitUntil(time.Second, func() bool { return len(s.Hosts.GetUntracked()) == 0 })
 }
 
+// A computer's name is seldom a word, so the keyboard takes it as it is typed: it made "Still" of "Studio".
+func TestPhoneKeepsAComputersNameAsTyped(t *testing.T) {
+	app, _ := startHosts(t, []state.HostEntry{{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}}, func(cx *core.Scope, s *state.AppState) core.Node {
+		return PhoneSettingsDetail(cx, s, prefsui.SettingsHostPage+"a")
+	})
+	if !app.Find("id:settings-host-name").Input.NoAutoCorrect {
+		t.Error("the keyboard corrects the name of a computer")
+	}
+}
+
 // A computer that no longer takes the phone's credential is not said to be asleep.
 func TestRefusedComputerAsksForPairing(t *testing.T) {
 	app, s := startHosts(t, []state.HostEntry{{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}}, func(cx *core.Scope, s *state.AppState) core.Node {

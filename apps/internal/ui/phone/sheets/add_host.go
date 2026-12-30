@@ -242,7 +242,7 @@ func addHostLink(cx *core.Scope, app *state.AppState, f formdata.AddHostForm, li
 			return field("add-host-anytls-credential", f.AnyTLS.Credential, func() string { return locales.HostAnyTLSCredential(cx) })
 		}},
 		core.Show{When: func() bool { return bare() || behind() }, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{phone.Field{TestID: "add-host-name", Value: f.Name.Get, OnChange: func(v string) { f.Name.Set(v) }, OnSubmit: func() { f.Submit() }, Placeholder: func() string { return locales.ProjectsName(cx) }}}}
+			return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{phone.Field{TestID: "add-host-name", Exact: true, Value: f.Name.Get, OnChange: func(v string) { f.Name.Set(v) }, OnSubmit: func() { f.Submit() }, Placeholder: func() string { return locales.ProjectsName(cx) }}}}
 		}},
 		core.Show{When: func() bool { return f.Err.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "add-host-error", Children: []core.Node{phone.Label(f.Err.Get, phone.TypeBody, colors.Danger, 0)}}
