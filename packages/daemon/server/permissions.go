@@ -218,6 +218,11 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgRuleSaveReq:   reqWorkspaceManage,
 	protocol.MsgRuleDeleteReq: reqWorkspaceManage,
 
+	protocol.MsgKnowledgeListReq:   reqWorkspaceRead,
+	protocol.MsgKnowledgeGetReq:    reqWorkspaceRead,
+	protocol.MsgKnowledgeSetReq:    reqWorkspaceManage,
+	protocol.MsgKnowledgeDeleteReq: reqWorkspaceManage,
+
 	protocol.MsgCheckoutMergeToBaseReq:     reqWorkspaceWrite,
 	protocol.MsgCheckoutMergeFromBaseReq:   reqWorkspaceWrite,
 	protocol.MsgCheckoutRenameBranchReq:    reqWorkspaceWrite,

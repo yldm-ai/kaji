@@ -404,6 +404,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateRules(); err != nil {
 		return err
 	}
+	if err := s.migrateKnowledge(); err != nil {
+		return err
+	}
 	if err := s.migrateMcpServers(); err != nil {
 		return err
 	}

@@ -672,6 +672,14 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgRuleSaveReq,
 		protocol.MsgRuleDeleteReq,
 	)
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleKnowledgeRPC(c, sm)
+	},
+		protocol.MsgKnowledgeListReq,
+		protocol.MsgKnowledgeGetReq,
+		protocol.MsgKnowledgeSetReq,
+		protocol.MsgKnowledgeDeleteReq,
+	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleSessionOpsRPC(ctx, c, sm)
 	},

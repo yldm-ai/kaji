@@ -682,6 +682,8 @@ type DaemonConfig struct {
 	KajiToolSearch bool `json:"kajiToolSearch" yaml:"kaji_tool_search,omitempty"`
 	// DisabledSkills are the folder names of the skills that sessions on this computer do without. Kaji's own agent, Claude Code and Codex follow it (see SkillSwitchAgents); the files stay where they are.
 	DisabledSkills []string `json:"disabledSkills" yaml:"disabled_skills,omitempty"`
+	// KnowledgeIndexMaxBytes bounds the lightweight knowledge index injected into new sessions; 0 uses protocol.DefaultKnowledgeIndexMaxBytes.
+	KnowledgeIndexMaxBytes int `json:"knowledgeIndexMaxBytes,omitempty" yaml:"knowledge_index_max_bytes,omitempty"`
 	// KajiToolGroupsVersion records which tool group layout DisabledKajiToolGroups was written for (see KajiToolGroupsLayoutVersion); the daemon migrates older layouts once on load and owns this field, so it is not exposed to clients.
 	KajiToolGroupsVersion int `json:"-" yaml:"kaji_tool_groups_version,omitempty"`
 	// AskParentTimeoutMinutes bounds how long a child session waits for its parent to reply to ask_parent before it is told to continue on its own; 0 waits indefinitely.

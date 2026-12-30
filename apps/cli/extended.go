@@ -62,5 +62,6 @@ func registerExtendedCommands(root *cobra.Command) {
 		toolcmd.NewPagesCmd(),
 		toolcmd.NewMcpCmd(),
 		toolcmd.NewRuleCmd(),
+		toolcmd.NewKnowledgeCmd(),
 	)
 }
