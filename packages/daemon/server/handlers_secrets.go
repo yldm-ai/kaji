@@ -3,7 +3,6 @@
 package server
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 
@@ -19,7 +18,7 @@ func (d *Daemon) handleSecretsRPC(client *wsClient, sm protocol.SessionMessage) 
 	switch sm.Type {
 	case protocol.MsgSecretListReq:
 		var req protocol.SecretListRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSecretListResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -33,7 +32,7 @@ func (d *Daemon) handleSecretsRPC(client *wsClient, sm protocol.SessionMessage) 
 
 	case protocol.MsgSecretSetReq:
 		var req protocol.SecretSetRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSecretSetResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -50,7 +49,7 @@ func (d *Daemon) handleSecretsRPC(client *wsClient, sm protocol.SessionMessage) 
 
 	case protocol.MsgSecretDeleteReq:
 		var req protocol.SecretDeleteRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSecretDeleteResp, sm.RequestID, nil, err)
 			return true
 		}

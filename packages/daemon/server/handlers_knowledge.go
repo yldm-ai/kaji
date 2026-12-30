@@ -4,7 +4,6 @@ package server
 
 import (
 	"cmp"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -16,7 +15,7 @@ func (d *Daemon) handleKnowledgeRPC(client *wsClient, sm protocol.SessionMessage
 	switch sm.Type {
 	case protocol.MsgKnowledgeListReq:
 		var req protocol.KnowledgeListRequest
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if len(sm.Data) == 0 {
 			err = nil
 		}
@@ -27,7 +26,7 @@ func (d *Daemon) handleKnowledgeRPC(client *wsClient, sm protocol.SessionMessage
 		d.sendSessionReply(client, protocol.MsgKnowledgeListResp, sm.RequestID, protocol.KnowledgeListResponse{Entries: list}, err)
 	case protocol.MsgKnowledgeGetReq:
 		var req protocol.KnowledgeGetRequest
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		var entry protocol.KnowledgeEntry
 		if err == nil {
 			var ok bool
@@ -39,7 +38,7 @@ func (d *Daemon) handleKnowledgeRPC(client *wsClient, sm protocol.SessionMessage
 		d.sendSessionReply(client, protocol.MsgKnowledgeGetResp, sm.RequestID, protocol.KnowledgeGetResponse{Entry: entry}, err)
 	case protocol.MsgKnowledgeSetReq:
 		var req protocol.KnowledgeSetRequest
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		var saved protocol.KnowledgeEntry
 		if err == nil {
 			saved, err = d.setKnowledge(client, req)
@@ -47,7 +46,7 @@ func (d *Daemon) handleKnowledgeRPC(client *wsClient, sm protocol.SessionMessage
 		d.sendSessionReply(client, protocol.MsgKnowledgeSetResp, sm.RequestID, protocol.KnowledgeSetResponse{Entry: saved}, err)
 	case protocol.MsgKnowledgeDeleteReq:
 		var req protocol.KnowledgeDeleteRequest
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		var resp protocol.KnowledgeDeleteResponse
 		if err == nil {
 			ver, derr := d.deleteKnowledge(client, req)

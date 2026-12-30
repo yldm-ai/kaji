@@ -4,7 +4,6 @@ package server
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -21,7 +20,7 @@ func (d *Daemon) handleMuteLabelsRPC(client *wsClient, sm protocol.SessionMessag
 	switch sm.Type {
 	case protocol.MsgWorkspaceMuteSetReq:
 		var req protocol.WorkspaceMuteRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgWorkspaceMuteSetResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -31,7 +30,7 @@ func (d *Daemon) handleMuteLabelsRPC(client *wsClient, sm protocol.SessionMessag
 
 	case protocol.MsgSessionMuteSetReq:
 		var req protocol.SessionMuteRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSessionMuteSetResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -41,7 +40,7 @@ func (d *Daemon) handleMuteLabelsRPC(client *wsClient, sm protocol.SessionMessag
 
 	case protocol.MsgWorkspaceColorSetReq:
 		var req protocol.WorkspaceColorRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgWorkspaceColorSetResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -51,7 +50,7 @@ func (d *Daemon) handleMuteLabelsRPC(client *wsClient, sm protocol.SessionMessag
 
 	case protocol.MsgWorkspaceLabelsEditReq:
 		var req protocol.WorkspaceLabelsEditRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgWorkspaceLabelsEditResp, sm.RequestID, nil, err)
 			return true
 		}

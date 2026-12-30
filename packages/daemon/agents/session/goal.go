@@ -4,7 +4,6 @@ package session
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -12,6 +11,10 @@ import (
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -41,13 +44,63 @@ type goalVerdict struct {
 // goalFencedBlock matches each fenced block, with an optional json language tag.
 var goalFencedBlock = regexp.MustCompile("(?is)```(?:jsonc?)?[ \\t]*\\n?(.*?)```")
 
+var goalJSONCompatOpts = jsonv1.DefaultOptionsV1()
+
+// containsGoalStatusFold reports whether s contains "goal_status" (ASCII case-insensitive) with zero allocations.
+func containsGoalStatusFold(s string) bool {
+	if strings.Contains(s, "goal_status") {
+		return true
+	}
+	const needle = "goal_status"
+	if len(s) < len(needle) {
+		return false
+	}
+	limit := len(s) - len(needle)
+	for i := 0; i <= limit; i++ {
+		c := s[i]
+		if c != 'g' && c != 'G' {
+			continue
+		}
+		match := true
+		for j := 1; j < len(needle); j++ {
+			b := s[i+j]
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
+			}
+			if b != needle[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
 // parseGoalVerdict reads the verdict a goal turn ended with: the last fenced JSON block with a valid goal_status, else the last such object anywhere in the text, which is also how a verdict is found whose reason has a fence in it. It never infers a verdict from prose.
 func parseGoalVerdict(text string) (goalVerdict, bool) {
+	if !containsGoalStatusFold(text) {
+		return goalVerdict{}, false
+	}
 	var last goalVerdict
 	found := false
-	for _, m := range goalFencedBlock.FindAllStringSubmatch(text, -1) {
-		if v, ok := decodeGoalVerdict(m[1]); ok {
-			last, found = v, true
+	if strings.Contains(text, "```") {
+		pos := 0
+		for pos < len(text) {
+			loc := goalFencedBlock.FindStringSubmatchIndex(text[pos:])
+			if loc == nil {
+				break
+			}
+			block := text[pos+loc[2] : pos+loc[3]]
+			pos += loc[1]
+			if !containsGoalStatusFold(block) {
+				continue
+			}
+			if v, ok := decodeGoalVerdict(block); ok {
+				last, found = v, true
+			}
 		}
 	}
 	if found {
@@ -55,28 +108,91 @@ func parseGoalVerdict(text string) (goalVerdict, bool) {
 	}
 	// JSON itself says where an object ends: a reason can have braces of its own.
 	status := max(0, strings.LastIndex(text, `"goal_status"`))
+	if status == 0 && !strings.HasPrefix(text, `"goal_status"`) {
+		return goalVerdict{}, false
+	}
+	var sr strings.Reader
+	dec := jsontext.NewDecoder(&sr, jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
 	for start := strings.LastIndexByte(text[:status], '{'); start >= 0; start = strings.LastIndexByte(text[:start], '{') {
-		var object json.RawMessage
-		if json.NewDecoder(strings.NewReader(text[start:])).Decode(&object) != nil {
+		sr.Reset(text[start:])
+		dec.Reset(&sr, jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+		val, err := dec.ReadValue()
+		if err != nil {
 			continue
 		}
-		if v, ok := decodeGoalVerdict(string(object)); ok {
+		if v, ok := decodeGoalVerdictBytes(val); ok {
 			return v, true
 		}
 	}
 	return goalVerdict{}, false
 }
 
+func validGoalStatus(status string) bool {
+	switch status {
+	case protocol.GoalVerdictComplete, protocol.GoalVerdictContinue, protocol.GoalVerdictBlocked:
+		return true
+	}
+	return false
+}
+
 func decodeGoalVerdict(candidate string) (goalVerdict, bool) {
+	trimmed := strings.TrimSpace(candidate)
+	if len(trimmed) < 2 || trimmed[0] != '{' || trimmed[len(trimmed)-1] != '}' || !gjson.Valid(trimmed) {
+		return goalVerdict{}, false
+	}
+	if st := gjson.Get(trimmed, "goal_status"); st.Exists() {
+		if st.Type != gjson.String || !validGoalStatus(st.Str) {
+			return goalVerdict{}, false
+		}
+		reason := gjson.Get(trimmed, "reason")
+		if reason.Exists() && reason.Type != gjson.String && reason.Type != gjson.Null {
+			return goalVerdict{}, false
+		}
+		var reasonStr string
+		if reason.Type == gjson.String {
+			reasonStr = strings.TrimSpace(reason.Str)
+		}
+		return goalVerdict{status: st.Str, reason: reasonStr}, true
+	}
 	var raw struct {
 		Status string `json:"goal_status"`
 		Reason string `json:"reason"`
 	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(candidate)), &raw); err != nil {
+	if err := jsonv2.Unmarshal([]byte(trimmed), &raw, goalJSONCompatOpts); err != nil {
 		return goalVerdict{}, false
 	}
-	switch raw.Status {
-	case protocol.GoalVerdictComplete, protocol.GoalVerdictContinue, protocol.GoalVerdictBlocked:
+	if validGoalStatus(raw.Status) {
+		return goalVerdict{status: raw.Status, reason: strings.TrimSpace(raw.Reason)}, true
+	}
+	return goalVerdict{}, false
+}
+
+func decodeGoalVerdictBytes(candidate []byte) (goalVerdict, bool) {
+	if len(candidate) < 2 || candidate[0] != '{' || candidate[len(candidate)-1] != '}' || !gjson.ValidBytes(candidate) {
+		return goalVerdict{}, false
+	}
+	if st := gjson.GetBytes(candidate, "goal_status"); st.Exists() {
+		if st.Type != gjson.String || !validGoalStatus(st.Str) {
+			return goalVerdict{}, false
+		}
+		reason := gjson.GetBytes(candidate, "reason")
+		if reason.Exists() && reason.Type != gjson.String && reason.Type != gjson.Null {
+			return goalVerdict{}, false
+		}
+		var reasonStr string
+		if reason.Type == gjson.String {
+			reasonStr = strings.Clone(strings.TrimSpace(reason.Str))
+		}
+		return goalVerdict{status: strings.Clone(st.Str), reason: reasonStr}, true
+	}
+	var raw struct {
+		Status string `json:"goal_status"`
+		Reason string `json:"reason"`
+	}
+	if err := jsonv2.Unmarshal(candidate, &raw, goalJSONCompatOpts); err != nil {
+		return goalVerdict{}, false
+	}
+	if validGoalStatus(raw.Status) {
 		return goalVerdict{status: raw.Status, reason: strings.TrimSpace(raw.Reason)}, true
 	}
 	return goalVerdict{}, false

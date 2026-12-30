@@ -3,7 +3,6 @@
 package server
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -16,7 +15,7 @@ func (d *Daemon) handleWorkspaceStatusRPC(client *wsClient, sm protocol.SessionM
 	switch sm.Type {
 	case protocol.MsgWorkspaceStatusSetReq:
 		var req protocol.WorkspaceStatusRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgWorkspaceStatusSetResp, sm.RequestID, nil, err)
 			return true
 		}

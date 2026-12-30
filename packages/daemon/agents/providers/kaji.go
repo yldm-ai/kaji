@@ -5,7 +5,6 @@ package providers
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -18,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/nsgo-dev/nsgo-agio/agent"
 	"github.com/nsgo-dev/nsgo-agio/agent/builtin"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/toolhooks"
@@ -530,7 +530,7 @@ func (t *kajiTurn) output(id, text string) *protocol.ToolCallDetail {
 // approve shows what a call will do and, unless the agent has full access, asks whether it may. Without anyone to ask, nothing runs.
 func (t *kajiTurn) approve(ctx context.Context, call builtin.ToolCall) (err error) {
 	var input map[string]any
-	if err := json.Unmarshal(call.Input, &input); err != nil {
+	if err := jsonv2.Unmarshal(call.Input, &input, jsonv2Compat); err != nil {
 		return fmt.Errorf("the input is not a JSON object: %w", err)
 	}
 	tool := kajiToolName(call.Tool)
@@ -564,7 +564,7 @@ func (t *kajiTurn) approve(ctx context.Context, call builtin.ToolCall) (err erro
 	if t.req.Mode == "full-access" && !t.req.ReadOnly {
 		return nil
 	}
-	if t.takeChanged(kajiCallKey(tool, input)) {
+	if t.takeChangedCall(tool, input) {
 		return nil
 	}
 	if t.req.AskPermission == nil && t.req.AskPermissionResponse == nil {
@@ -594,18 +594,33 @@ func (t *kajiTurn) approve(ctx context.Context, call builtin.ToolCall) (err erro
 		}
 		return errors.New("the user denied it")
 	}
-	if len(resp.UpdatedInput) == 0 || kajiCallKey(tool, resp.UpdatedInput) == kajiCallKey(tool, input) {
+	if len(resp.UpdatedInput) == 0 {
+		return nil
+	}
+	updatedKey := kajiCallKey(tool, resp.UpdatedInput)
+	if updatedKey == kajiCallKey(tool, input) {
 		return nil
 	}
 	// The agent cannot run another input than its own, and running the original would ignore the change.
-	changed, err := json.Marshal(resp.UpdatedInput)
+	changed, err := jsonv2.Marshal(resp.UpdatedInput, kajiJSONDeterministicOpts)
 	if err != nil {
 		return err
 	}
 	t.mu.Lock()
-	t.changed = kajiCallKey(tool, resp.UpdatedInput)
+	t.changed = updatedKey
 	t.mu.Unlock()
 	return fmt.Errorf("the input was changed; call the tool again with exactly this one: %s", changed)
+}
+
+// takeChangedCall reports whether (tool, input) is the one the last changed input asked for, avoiding kajiCallKey work when no changed input is pending.
+func (t *kajiTurn) takeChangedCall(tool string, input map[string]any) bool {
+	t.mu.Lock()
+	pending := t.changed
+	t.mu.Unlock()
+	if pending == "" {
+		return false
+	}
+	return t.takeChanged(kajiCallKey(tool, input))
 }
 
 // takeChanged reports whether call is the one the last changed input asked for, which has its answer already.
@@ -621,11 +636,13 @@ func (t *kajiTurn) takeChanged(call string) bool {
 
 // kajiCallKey identifies a tool call by what it does. The description of a command only explains it.
 func kajiCallKey(tool string, input map[string]any) string {
-	input = maps.Clone(input)
 	if tool == "Bash" {
-		delete(input, "description")
+		if _, hasDesc := input["description"]; hasDesc {
+			input = maps.Clone(input)
+			delete(input, "description")
+		}
 	}
-	key, err := json.Marshal(input)
+	key, err := jsonv2.Marshal(input, kajiJSONDeterministicOpts)
 	if err != nil {
 		return ""
 	}
