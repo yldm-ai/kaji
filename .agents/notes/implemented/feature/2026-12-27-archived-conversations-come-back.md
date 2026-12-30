@@ -13,7 +13,7 @@ The former one-day default could leave a workspace with only archived conversati
 - An archived conversation opens as it was, with a bar over it that says so and restores it. Reading one does not restore it. A message sent in it does.
 - `mergeSessionSnapshot` keeps the archived conversation on screen, because no list of sessions has it.
 - Desktop lists archived conversations in the current workspace's recent history. It requests them for the draft on that host because the live directory omits archived conversations after a restart. Only the opened archive gets a tab, and leaving it keeps it archived.
-- Settings > General > Session automation sets `archive_finished_after`: off by default, 1, 3, 7 or 30 days, or what `config.yaml` says. Daemons that archive by themselves say so with the feature `archiveFinished`.
+- Settings > General > Session automation sets `archive_finished_after`: off, 1 (the default), 3, 7 or 30 days, or what `config.yaml` says. Daemons that archive by themselves say so with the feature `archiveFinished`.
 
 ## Alternatives considered
 

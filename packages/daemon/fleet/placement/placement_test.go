@@ -54,7 +54,11 @@ func TestGaugeRefusesAtEveryCap(t *testing.T) {
 		{"memory", func(r *Reading, _ *protocol.PlacementConfig) { r.MemoryPercent = ptr(90.0) }, protocol.PlacementMemory},
 		{"disk", func(r *Reading, _ *protocol.PlacementConfig) { r.DiskFree = ptr(uint64(1 << 30)) }, protocol.PlacementDisk},
 		{"no slot below the caps", func(r *Reading, _ *protocol.PlacementConfig) { r.CPUPercent = ptr(75.0) }, protocol.PlacementNoSlot},
-		{"a queue for the cores", func(r *Reading, _ *protocol.PlacementConfig) { r.Load1 = ptr(38.0) }, protocol.PlacementNoSlot},
+		{"a queue for the cores without CPU telemetry", func(r *Reading, _ *protocol.PlacementConfig) {
+			r.CPUPercent, r.CPUFromLoad = nil, true
+			r.Load1 = ptr(38.0)
+		}, protocol.PlacementNoSlot},
+		{"a stale load average does not reject measured idle CPU", func(r *Reading, _ *protocol.PlacementConfig) { r.Load1 = ptr(38.0) }, ""},
 		{"unknown readings", func(r *Reading, _ *protocol.PlacementConfig) { *r = Reading{Cores: 2} }, ""},
 	} {
 		r, cfg := idle(), protocol.PlacementConfig{}
@@ -311,7 +315,7 @@ func TestCompareBreaksTies(t *testing.T) {
 	}
 }
 
-// machine is a host of the fleet of 2026-12-26, where work for the idle oracle went to the busy laptops.
+// machine is a host of the fleet of 2026-12-26, with measured CPU and load-average readings.
 func machine(cores int, gb uint64, cpu, memory, load1 float64, running int) Reading {
 	return Reading{Cores: cores, MemoryTotal: gb << 30, CPUPercent: &cpu, MemoryPercent: &memory, Load1: &load1, DiskFree: ptr(uint64(200 << 30)), Running: running}
 }
@@ -331,7 +335,7 @@ func TestFreeSlotsComeFromTheLoadNow(t *testing.T) {
 		{"an idle laptop whose system fills the memory", machine(8, 16, 4, 77, 1, 0), protocol.PlacementConfig{}, 1},
 		{"the same with a session", machine(8, 16, 4, 77, 1, 1), protocol.PlacementConfig{}, 0},
 		{"an idle laptop without room for half a session", machine(8, 16, 4, 80, 1, 0), protocol.PlacementConfig{}, 0},
-		{"a queue for the cores behind a CPU that looks half idle", machine(20, 128, 45, 40, 47, 1), protocol.PlacementConfig{}, 0},
+		{"a measured CPU wins over a queued load average", machine(20, 128, 45, 40, 47, 1), protocol.PlacementConfig{}, 7},
 		{"over a cap", machine(20, 128, 99, 40, 47, 1), protocol.PlacementConfig{}, 0},
 		{"the cap of sessions is only a limit", machine(20, 128, 5, 10, 1, 1), protocol.PlacementConfig{MaxSessions: 4}, 3},
 		{"turned off", machine(20, 128, 5, 10, 1, 0), protocol.PlacementConfig{Disabled: true}, 0},
@@ -365,7 +369,7 @@ func TestFreeSlotsComeFromTheLoadNow(t *testing.T) {
 	}
 }
 
-func TestIdleHostWinsOverBusyLaptops(t *testing.T) {
+func TestMeasuredCPUWinsOverLoadAverage(t *testing.T) {
 	c := &clock{time.Unix(1000, 0)}
 	f, p := newFake(c, "", "air", "oracle", "pve3")
 	// The laptop that dispatches is listed first, and pve3 has by far the most cores.
@@ -379,7 +383,7 @@ func TestIdleHostWinsOverBusyLaptops(t *testing.T) {
 	for _, h := range p.Order(t.Context(), anyWork) {
 		got = append(got, h.ID)
 	}
-	if !slices.Equal(got, []string{"oracle", "air", ""}) {
+	if !slices.Equal(got, []string{"oracle", "pve3", "air", ""}) {
 		t.Errorf("order %q", got)
 	}
 }

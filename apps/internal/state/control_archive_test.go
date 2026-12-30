@@ -85,13 +85,16 @@ func TestControlCountsAddUp(t *testing.T) {
 	rows := buildControl(ControlInput{Workspaces: spaces, Sessions: sessions, Missions: missions})
 	rows = append(rows, BuildControlArchive([]protocol.TaskRecord{archivedTask("self", "x", 1), archivedTask("far", "y", 1)}, "self", spaces, sessions, nil)...)
 	counts := CountControl(rows)
-	want := map[ControlFilter]int{ControlAll: 13, ControlRunning: 3, ControlWaiting: 3, ControlDone: 3, ControlFailed: 2, ControlArchived: 2, ControlSnoozed: 1}
+	want := map[ControlFilter]int{ControlActive: 6, ControlAll: 13, ControlRunning: 3, ControlWaiting: 3, ControlDone: 3, ControlFailed: 2, ControlArchived: 2, ControlSnoozed: 1}
 	sum := 0
 	for _, f := range ControlStatuses {
 		sum += counts[f]
 		if n := len(ControlThreads(rows, f, nil)); n != counts[f] {
 			t.Errorf("filter %q lists %d rows and counts %d", f, n, counts[f])
 		}
+	}
+	if n := len(ControlThreads(rows, ControlActive, nil)); n != counts[ControlActive] {
+		t.Errorf("filter %q lists %d rows and counts %d", ControlActive, n, counts[ControlActive])
 	}
 	if sum != counts[ControlAll] {
 		t.Errorf("the statuses add up to %d of %d", sum, counts[ControlAll])

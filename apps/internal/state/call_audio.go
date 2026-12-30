@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/clipperhouse/uax29/v2/sentences"
-	"github.com/yldm-ai/kaji/apps/internal/chatview"
+	"github.com/yldm-ai/kaji/apps/internal/content/chatview"
 )
 
 // Levels are the root mean square of a piece of sound. Speech begins above the first and is over below the second. Without echo cancellation the speakers reach the microphone, so talking over the agent takes a level of its own.

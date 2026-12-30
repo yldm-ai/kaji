@@ -36,4 +36,4 @@ On 2026-12-30 the fleet had room for 2 sessions, work was queued, and the pool c
 
 ## Verification
 
-`TestPoolGrowsAtGCPThenAzureThenAWS`, `TestPoolSkipsAccountsWithoutCredentials`, `TestZoneThatIsFullLaterIsCleared` and `TestFullZoneIsNoOtherRefusal` in `packages/daemon/fleet/cloud`, and `TestCloudPoolCoversAllProvidersWhenOneIsConfigured` in `packages/protocol`, run against fakes. LIVE_CLOUD
+`TestPoolGrowsAtGCPThenAzureThenAWS`, `TestPoolSkipsAccountsWithoutCredentials`, `TestZoneThatIsFullLaterIsCleared` and `TestFullZoneIsNoOtherRefusal` in `packages/daemon/fleet/cloud`, and `TestCloudPoolCoversAllProvidersWhenOneIsConfigured` in `packages/protocol`, run against fakes. With this build a real daemon without cloud settings lists `gcp, azure, aws` in `kaji cloud pool`. **No node was created at a real cloud**: that needs this build and the stored credentials on the control computer, and costs money. The first use has to confirm the error codes of AWS and Azure for a full zone.

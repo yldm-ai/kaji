@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/yldm-ai/kaji/apps/internal/localdaemon"
+	"github.com/yldm-ai/kaji/apps/internal/system/localdaemon"
 )
 
 // dataFileCLI runs kaji daemon export or import of the CLI that runs the local daemon, with the password on its standard input, where no other program sees it.

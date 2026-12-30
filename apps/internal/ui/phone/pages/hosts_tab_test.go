@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -49,26 +50,6 @@ func TestHostOrder(t *testing.T) {
 	}
 }
 
-func TestHostOnline(t *testing.T) {
-	for _, tc := range []struct {
-		node state.Node
-		want bool
-	}{
-		{state.Node{Phase: state.NodeActive}, true},
-		{state.Node{Phase: state.NodeDraining}, true},
-		{state.Node{Phase: state.NodeChecking}, false},
-		{state.Node{Phase: state.NodeChecking, Reachable: true}, true},
-		{state.Node{Phase: state.NodeOffline}, false},
-		{state.Node{Phase: state.NodeFailed}, false},
-		// It answered, and only its update went wrong.
-		{state.Node{Phase: state.NodeFailed, Status: &protocol.DaemonStatus{}}, true},
-	} {
-		if got := hostOnline(tc.node); got != tc.want {
-			t.Errorf("%s with status %v counts as online: %v", tc.node.Phase, tc.node.Status != nil, got)
-		}
-	}
-}
-
 func TestHostsTabCountsTheWholeLiveFleetBeforeDetailReads(t *testing.T) {
 	app, s := startHostPage(t, []state.HostEntry{{ID: "entry", Name: "entry", URL: "ws://192.168.1.20:6767/ws"}}, PhoneHosts)
 	app.Post(func() {
@@ -85,6 +66,61 @@ func TestHostsTabCountsTheWholeLiveFleetBeforeDetailReads(t *testing.T) {
 	if !slices.Contains(app.Texts(), "11 of 11 online") {
 		t.Fatalf("host count = %v", app.Texts())
 	}
+}
+
+// Pulling to refresh over an unstable connection keeps the count: a computer leaves it only once its link or connection stayed away for longer than getting it back takes.
+func TestHostsTabCountSurvivesShortDrops(t *testing.T) {
+	app, s := startHostPage(t, []state.HostEntry{{ID: "entry", Name: "entry", URL: "ws://192.168.1.20:6767/ws"}}, PhoneHosts)
+	link := func(status string) {
+		app.Post(func() {
+			s.HubHosts.Set([]protocol.ConnectedHost{
+				// The daemon lists itself too, which is no second computer.
+				{ID: "self", Name: "entry", ServerID: "server-entry", Status: "online"},
+				{ID: "build", Name: "build", ServerID: "server-build", Status: status},
+				{ID: "gone", Name: "gone", ServerID: "server-gone", Status: "offline"},
+			})
+		})
+		app.Settle()
+	}
+	conn := func(status string) {
+		app.Post(func() { s.ConnStatus.Set(status) })
+		app.Settle()
+	}
+	counts := func(when, want string) {
+		t.Helper()
+		app.Post(s.Nodes.Refresh)
+		app.Settle()
+		if got := app.Find("id:hosts-online").Text; got != want {
+			t.Fatalf("%s: %q, want %q", when, got, want)
+		}
+	}
+	app.Post(func() {
+		s.ActiveHostID.Set("entry")
+		s.ServerInfo.Set(protocol.ServerInfoPayload{ServerID: "server-entry"})
+	})
+	link("online")
+	counts("before the first connection", "1 of 3 online")
+	conn("connected")
+	counts("connected", "2 of 3 online")
+
+	for _, status := range []string{"offline", "connecting", "unknown", "online", "busy"} {
+		link(status)
+		counts("link "+status, "2 of 3 online")
+	}
+	app.FastForward(30 * time.Second)
+	counts("a link that stays away", "1 of 3 online")
+	link("online")
+	counts("the link is back", "2 of 3 online")
+	link("error")
+	counts("a link that gave up", "1 of 3 online")
+	link("online")
+
+	for _, status := range []string{"connecting", "error", "connected", "error"} {
+		conn(status)
+		counts("connection "+status, "2 of 3 online")
+	}
+	app.FastForward(30 * time.Second)
+	counts("a connection that stays away", "1 of 3 online")
 }
 
 func TestLoadTone(t *testing.T) {

@@ -8,31 +8,18 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-const (
-	// strainLoad is the load average per core from which a machine is overloaded whatever its CPU reading says.
-	strainLoad = 2
-	// reliefScore is how much of its caps a machine may use to get a session from an overloaded one. It stays well below full, so that the session does not have to leave again.
-	reliefScore = 0.75
-)
+// reliefScore is how much of its caps a machine may use to get a session from an overloaded one. It stays well below full, so that the session does not have to leave again.
+const reliefScore = 0.75
 
-// Overloaded reports whether a machine has more at work than it can take, so that a session should leave it. A full disk does not count, since a session that leaves keeps its worktree there, nor does a machine that somebody closed: its sessions are to end there.
+// Overloaded reports whether a machine has more at work than it can take, so that a session should leave it: its CPU or memory is at the cap. A full disk does not count, since a session that leaves keeps its worktree there, nor does a machine that somebody closed: its sessions are to end there.
 func Overloaded(h *protocol.PlacementHost) bool {
 	l := h.Load
-	if l == nil || l.Running == 0 || l.Caps.KeepSessions {
-		return false
-	}
-	switch h.Reason {
-	case protocol.PlacementCPU, protocol.PlacementMemory:
-		return true
-	case "", protocol.PlacementNoSlot, protocol.PlacementSessions:
-		return l.LoadPerCore() >= strainLoad
-	}
-	return false
+	return l != nil && l.Running > 0 && !l.Caps.KeepSessions && (h.Reason == protocol.PlacementCPU || h.Reason == protocol.PlacementMemory)
 }
 
 // Relieves reports whether a machine that takes work has enough room for a session of an overloaded one.
 func Relieves(l *protocol.HostLoad) bool {
-	return l.Slots != nil && *l.Slots > 0 && l.Score <= reliefScore && l.LoadPerCore() < 1
+	return l.Slots != nil && *l.Slots > 0 && l.Score <= reliefScore
 }
 
 // Strain remembers since when hosts are overloaded. The zero value is ready.

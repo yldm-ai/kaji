@@ -28,10 +28,10 @@ func (m *Manager) NeededSessions() (map[string]bool, error) {
 	return out, nil
 }
 
-// ArchiveFinished archives a session that has been finished since at and reports whether it did. A session that got something to do since then stays. mergedPR is the merged pull request that proves its work to be done, 0 when only the time has passed: then a session that left something running stays too.
+// ArchiveFinished archives a session that has been finished since at and reports whether it did. A session that got something to do since then stays. mergedPR is the merged pull request that proves its work to be done, 0 when only the time has passed. What the session left running ends with it.
 func (m *Manager) ArchiveFinished(sessionID string, at time.Time, mergedPR int) (bool, error) {
 	saved, ok, err := m.updateFinished(sessionID, at, func(a *protocol.SessionSnapshot) bool {
-		if len(a.BackgroundWork) > 0 && mergedPR == 0 || mergedPR > 0 && a.Finish.Restored {
+		if mergedPR > 0 && a.Finish.Restored {
 			return false
 		}
 		a.Archived = true
@@ -44,7 +44,7 @@ func (m *Manager) ArchiveFinished(sessionID string, at time.Time, mergedPR int) 
 	return ok, err
 }
 
-// KeepFinished notes why a session that has been finished since at is not archived; nil when nothing keeps it.
+// KeepFinished notes why a session that has been finished since at is not archived; nil when nothing keeps it. Only its work is kept, so what it left running ends.
 func (m *Manager) KeepFinished(sessionID string, at time.Time, kept *protocol.SessionKept) error {
 	saved, ok, err := m.updateFinished(sessionID, at, func(a *protocol.SessionSnapshot) bool {
 		old := a.Finish.Kept
@@ -58,6 +58,9 @@ func (m *Manager) KeepFinished(sessionID string, at time.Time, kept *protocol.Se
 	})
 	if ok {
 		m.broadcastUpdate(saved)
+	}
+	if kept != nil && saved.Finish != nil && saved.Finish.At.Equal(at) && len(saved.BackgroundWork) > 0 {
+		m.releaseProviderSession(saved.ID, saved.Provider)
 	}
 	return err
 }

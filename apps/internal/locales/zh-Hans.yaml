@@ -2879,6 +2879,8 @@ cleanupReasonSwarmWorker:
   message: 已结束的蜂群工作者
 cleanupReasonArchived:
   message: 归档已久
+cleanupReasonFinished:
+  message: 最后一个会话已结束
 cleanupReasonManual:
   message: 手动选择
 cleanupKeepNotRemovable:
@@ -5901,6 +5903,8 @@ sessionArchivedMerged:
   message: "此对话已归档：Pull Request #{number} 已合并"
 sessionArchivedFinished:
   message: "此对话已归档：工作已完成"
+sessionArchivedFailed:
+  message: "此对话已归档：执行失败"
 sessionNeedsYou:
   message: "等你处理：{what}"
 sessionNeedsRechecked:
@@ -10019,8 +10023,8 @@ phHostGoneDetail:
 phoneNewConversation:
   message: "新对话"
 # Phone, the Control list and its deck (phControl*)
-phControlNow:
-  message: "重点"
+phControlActive:
+  message: "活跃"
 phControlAll:
   message: "全部"
 phControlWaiting:
@@ -10419,6 +10423,26 @@ phSpaceHours:
   message: "{count} 小时"
 phSpaceYesterday:
   message: "昨天"
+phSpaceRecentTasks:
+  message: "最近任务"
+phSpaceUnread:
+  message: "未读"
+phSpaceTaskCount:
+  message: "{count} 个任务"
+phSpaceNoTasks:
+  message: "暂无活跃任务"
+phSpaceClearProject:
+  message: "全部项目"
+phSpaceWaitingCount:
+  message: "{count} 待处理"
+phSpaceRunningCount:
+  message: "{count} 运行中"
+phSpaceFailedCount:
+  message: "{count} 失败"
+phSpaceUnreadCount:
+  message: "{count} 未读"
+phSpaceOtherComputers:
+  message: "其他电脑"
 phSettingsCode:
   message: "代码"
 phSettingsSessions:

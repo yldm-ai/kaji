@@ -137,7 +137,7 @@ func TestARealCrash(t *testing.T) {
 				t.Fatal("not sent")
 			}
 			report := f.reports()[0]
-			for _, s := range append(want, `"level":"fatal"`, `"handled":false`, `"release":"kaji@0.1.0.12"`, `"server_name":"kaji-desktop"`, `"function":"TestCrash"`, `"module":"github.com/yldm-ai/kaji/apps/internal/errtrack"`, `"filename":"errtrack_test.go"`, `"in_app":true`) {
+			for _, s := range append(want, `"level":"fatal"`, `"handled":false`, `"release":"kaji@0.1.0.12"`, `"server_name":"kaji-desktop"`, `"function":"TestCrash"`, `"module":"github.com/yldm-ai/kaji/apps/internal/system/errtrack"`, `"filename":"errtrack_test.go"`, `"in_app":true`) {
 				if !strings.Contains(report, s) {
 					t.Errorf("the report lacks %s: %s", s, report)
 				}

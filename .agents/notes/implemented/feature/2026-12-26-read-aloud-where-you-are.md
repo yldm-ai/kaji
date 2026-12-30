@@ -27,5 +27,5 @@ Status: implemented
 
 ## Verification
 
-- `TestSpokenLeavesOutWhatHasNoSound`, `TestSpokenComesInParts` and `TestSpokenLanguage` in `internal/chatview`, `TestReadAloudOnTheDevice` and `TestReadAloudInTheVoiceTheUserSetUp` in `internal/state`.
+- `TestSpokenLeavesOutWhatHasNoSound`, `TestSpokenComesInParts` and `TestSpokenLanguage` in `internal/content/chatview`, `TestReadAloudOnTheDevice` and `TestReadAloudInTheVoiceTheUserSetUp` in `internal/state`.
 - The scenario `TestKajiReadAloud`.

@@ -5,11 +5,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yldm-ai/kaji/apps/internal/demohost"
+	"github.com/yldm-ai/kaji/apps/internal/system/demohost"
 	"github.com/yldm-ai/kaji/packages/relay"
 )
 
-// HostTransportDemo marks the demo computer, which exists only in this app (internal/demohost).
+// HostTransportDemo marks the demo computer, which exists only in this app (internal/system/demohost).
 const HostTransportDemo = "demo"
 
 // demoScheme starts the address of the demo computer, which ends with the language it speaks.

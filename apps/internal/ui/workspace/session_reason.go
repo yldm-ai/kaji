@@ -17,6 +17,9 @@ func ArchivedText(cx *core.Scope, a *protocol.SessionSnapshot) string {
 	case a.Finish.MergedPR > 0:
 		return locales.SessionArchivedMerged(cx, strconv.Itoa(a.Finish.MergedPR))
 	}
+	if a.Status == protocol.SessionStatusError {
+		return locales.SessionArchivedFailed(cx)
+	}
 	return locales.SessionArchivedFinished(cx)
 }
 

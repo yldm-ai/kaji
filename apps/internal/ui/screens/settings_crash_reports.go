@@ -2,9 +2,9 @@ package screens
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm-ai/kaji/apps/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/system/errtrack"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 )
 

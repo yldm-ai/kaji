@@ -70,8 +70,8 @@ func strainedHosts(t *testing.T, ctx context.Context) (here, there *placedHost, 
 		}
 		return false
 	})
-	// The load average is not smoothed, as the CPU reading is.
-	here.load1.Store(24)
+	// Lower than its load, which is quicker than waiting for the smoothed reading to rise.
+	here.setPlacement(t, ctx, func(c *protocol.PlacementConfig) { c.MaxCPUPercent = 1 })
 	waitFor(t, 20*time.Second, "the first host to be overloaded", func() bool {
 		here.conn.placer.Refresh(ctx)
 		st := here.conn.placer.Status(ctx)

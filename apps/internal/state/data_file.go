@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm-ai/kaji/apps/internal/localdaemon"
+	"github.com/yldm-ai/kaji/apps/internal/system/localdaemon"
 )
 
 // DataFileStep is the page of the dialogs that write all data of the local daemon to one encrypted file and bring such a file in.

@@ -105,7 +105,17 @@ func SessionStateFinished(state string) bool {
 	return state == HookStateDone || state == HookStateClosed || state == HookStateArchived
 }
 
-// SessionFinish says since when a session is done or closed. It goes once the session has something to do again.
+// SessionOver reports whether nothing goes on in the session any more, so that the daemon may put it away after a time: it is done or closed, or it failed and nothing brings it back. A failed session still counts as active, since somebody may want to look at it.
+func SessionOver(a SessionSnapshot) bool {
+	state := SessionHookState(a)
+	if state != HookStateFailed {
+		return SessionStateFinished(state)
+	}
+	asks := a.Progress.NeedsSince() != nil || a.MoveProposal != nil || a.SkillProposal != nil || len(a.RuleProposals) > 0
+	return !asks && !SessionWorking(a) && len(a.LaterMessages) == 0
+}
+
+// SessionFinish says since when a session is done, closed or failed (SessionOver). It goes once the session has something to do again.
 type SessionFinish struct {
 	At time.Time `json:"at"`
 	// Kept is why the daemon does not archive the session although its time has passed.
@@ -160,9 +170,9 @@ func (k SessionKept) Text() string {
 }
 
 // DefaultArchiveFinishedAfter applies while archive_finished_after is empty.
-const DefaultArchiveFinishedAfter time.Duration = 0
+const DefaultArchiveFinishedAfter = 24 * time.Hour
 
-// ArchiveFinishedDelay is how long a session stays finished before the daemon archives it, 0 for never.
+// ArchiveFinishedDelay is how long a session stays done or failed before the daemon archives it, 0 for never.
 func (c DaemonConfig) ArchiveFinishedDelay() (time.Duration, error) {
 	switch raw := strings.ToLower(strings.TrimSpace(c.ArchiveFinishedAfter)); raw {
 	case "":

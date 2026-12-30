@@ -226,6 +226,10 @@ func (r *Receiver) take(ev eventHead, body []byte) error {
 	}
 	last, known, repeated := r.seen.has(ev)
 	if repeated {
+		// A summary that the sender built again has a number of its own, which the next event follows.
+		if ev.HostSequence > last.sequence {
+			r.seen.note(ev)
+		}
 		r.log.Info("left out an event that came before", "event", ev.Type, "id", ev.ID)
 		return nil
 	}

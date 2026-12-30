@@ -128,7 +128,7 @@ func hostAction(cx *core.Scope, app *state.AppState, node func() state.Node) cor
 			}}
 		}}
 	}, Else: func(cx *core.Scope) core.Node {
-		return core.Show{When: func() bool { return known() && hostOnline(node()) }, Then: func(cx *core.Scope) core.Node {
+		return core.Show{When: func() bool { return known() && node().Online && node().Phase != state.NodeUpdating }, Then: func(cx *core.Scope) core.Node {
 			return button(phone.Button{TestID: "host-start", Kind: phone.Primary, Icon: lucide.SquarePen, Text: func() string { return locales.PhHostStart(cx) }, OnPress: func() {
 				app.StartWorkOn(core.Untracked(cx, node).ID)
 			}})

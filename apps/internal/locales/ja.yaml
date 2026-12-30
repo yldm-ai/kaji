@@ -2879,6 +2879,8 @@ cleanupReasonSwarmWorker:
   message: 完了したスウォームのワーカー
 cleanupReasonArchived:
   message: アーカイブから日数が経過
+cleanupReasonFinished:
+  message: 最後のセッションが終了
 cleanupReasonManual:
   message: 手動で選択
 cleanupKeepNotRemovable:
@@ -5901,6 +5903,8 @@ sessionArchivedMerged:
   message: "この会話はアーカイブ済みです：プルリクエスト #{number} はマージされました"
 sessionArchivedFinished:
   message: "この会話はアーカイブ済みです：作業が完了しました"
+sessionArchivedFailed:
+  message: "この会話はアーカイブ済みです：失敗しました"
 sessionNeedsYou:
   message: "対応待ち：{what}"
 sessionNeedsRechecked:
@@ -10019,8 +10023,8 @@ phHostGoneDetail:
 phoneNewConversation:
   message: "新しい会話"
 # Phone, the Control list and its deck (phControl*)
-phControlNow:
-  message: "注目"
+phControlActive:
+  message: "アクティブ"
 phControlAll:
   message: "すべて"
 phControlWaiting:
@@ -10419,6 +10423,26 @@ phSpaceHours:
   message: "{count} 時間"
 phSpaceYesterday:
   message: "昨日"
+phSpaceRecentTasks:
+  message: "最近のタスク"
+phSpaceUnread:
+  message: "未読"
+phSpaceTaskCount:
+  message: "{count}件"
+phSpaceNoTasks:
+  message: "進行中のタスクなし"
+phSpaceClearProject:
+  message: "すべてのプロジェクト"
+phSpaceWaitingCount:
+  message: "{count}件待ち"
+phSpaceRunningCount:
+  message: "{count}件実行中"
+phSpaceFailedCount:
+  message: "{count}件失敗"
+phSpaceUnreadCount:
+  message: "{count}件未読"
+phSpaceOtherComputers:
+  message: "ほかのコンピュータ"
 phSettingsCode:
   message: "コード"
 phSettingsSessions:

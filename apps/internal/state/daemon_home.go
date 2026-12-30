@@ -9,8 +9,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/apps/internal/localdaemon"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
+	"github.com/yldm-ai/kaji/apps/internal/system/localdaemon"
 )
 
 // elsewhereEvery is how often the app looks whether this computer's daemon is the one it shows. A service can be installed while the app runs.

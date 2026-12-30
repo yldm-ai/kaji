@@ -9,7 +9,7 @@ Agents often leave their results as CSV. Kaji showed such a file as plain text, 
 ## Decision
 
 - `.csv` and `.tsv` get a preview like Markdown and HTML have (`state.PreviewKind`), with the text under Source. The choice is remembered for the file type, as for the others.
-- `internal/delimited` reads the text with `encoding/csv`, tolerant of stray quotes and of records of different lengths.
+- `internal/content/delimited` reads the text with `encoding/csv`, tolerant of stray quotes and of records of different lengths.
 - **The separator is found, not assumed.** Where the comma is the decimal mark, programs write a CSV with semicolons. The first 20 records are read with each of `,` `;` tab and `|`, and the one that gives the most records the same number of fields wins. A TSV always uses tabs.
 - The first record gives the titles. Columns of numbers stand at the right. A cell longer than its column shows its whole text as a tooltip.
 - **A search match selects its cell.** Search in all files and the phone's search in a file point to a line and a column of the text. The table finds the cell they are in, so opening a table instead of the text loses nothing there.

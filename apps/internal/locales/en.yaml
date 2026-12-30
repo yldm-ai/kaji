@@ -2937,6 +2937,8 @@ cleanupReasonSwarmWorker:
   message: Finished swarm worker
 cleanupReasonArchived:
   message: Archived a while ago
+cleanupReasonFinished:
+  message: Its last session finished
 cleanupReasonManual:
   message: Picked by hand
 cleanupKeepNotRemovable:
@@ -6064,6 +6066,8 @@ sessionArchivedMerged:
   message: "This conversation is archived: pull request #{number} is merged"
 sessionArchivedFinished:
   message: "This conversation is archived: it was finished"
+sessionArchivedFailed:
+  message: "This conversation is archived: it failed"
 sessionNeedsYou:
   message: "Waiting for you: {what}"
 sessionNeedsRechecked:
@@ -10271,8 +10275,9 @@ phHostGoneDetail:
 phoneNewConversation:
   message: "New conversation"
 # Phone, the Control list and its deck (phControl*)
-phControlNow:
-  message: "Now"
+phControlActive:
+  message: "Active"
+  description: "Default filter in Activity showing running and needs-input conversations."
 phControlAll:
   message: "All"
 phControlWaiting:
@@ -10674,6 +10679,26 @@ phSpaceHours:
   message: "{count, plural, one {#} other {#}}h"
 phSpaceYesterday:
   message: "Yesterday"
+phSpaceRecentTasks:
+  message: "Recent tasks"
+phSpaceUnread:
+  message: "Unread"
+phSpaceTaskCount:
+  message: "{count, plural, one {# task} other {# tasks}}"
+phSpaceNoTasks:
+  message: "No active tasks"
+phSpaceClearProject:
+  message: "All projects"
+phSpaceWaitingCount:
+  message: "{count} waiting"
+phSpaceRunningCount:
+  message: "{count} running"
+phSpaceFailedCount:
+  message: "{count} failed"
+phSpaceUnreadCount:
+  message: "{count} unread"
+phSpaceOtherComputers:
+  message: "Other computers"
 phSettingsCode:
   message: "Code"
 phSettingsSessions:

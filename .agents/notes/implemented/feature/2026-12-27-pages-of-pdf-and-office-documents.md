@@ -4,13 +4,13 @@ Status: implemented
 
 ## Problem
 
-A PDF opened in the platform's web view, which Android does not have for PDFs. It asked for no password in Kaji's words, and Kaji's search, outline and zoom did not reach into it. Office documents opened only in Kaji's editor (`internal/office`), a column of paragraphs, tables and pictures without pages, slide layouts, charts, headers or footers. What a session wrote could be corrected there, but not judged by its look.
+A PDF opened in the platform's web view, which Android does not have for PDFs. It asked for no password in Kaji's words, and Kaji's search, outline and zoom did not reach into it. Office documents opened only in Kaji's editor (`internal/content/office`), a column of paragraphs, tables and pictures without pages, slide layouts, charts, headers or footers. What a session wrote could be corrected there, but not judged by its look.
 
 ## Decision
 
 The pages come from [nsgo-office](https://github.com/nsgo-dev/nsgo-office), in `internal/ui/workspace/document_view.go`. The editor stays.
 
-- **Reading and editing are two views of one tab.** nsgo-office only reads and `internal/office` only edits, so an Office tab has the switch that Markdown files have, remembered per format. Word documents and presentations open as pages, and workbooks in the editor, because its grid calculates and its cells take input.
+- **Reading and editing are two views of one tab.** nsgo-office only reads and `internal/content/office` only edits, so an Office tab has the switch that Markdown files have, remembered per format. Word documents and presentations open as pages, and workbooks in the editor, because its grid calculates and its cells take input.
 - **The pages show unsaved edits.** `office.Reading` writes the document with the tab's edits into memory and gives that to the viewer.
 - **A workbook gets the results it lacks.** The viewer calculates nothing, while files written by programs other than Excel often have no results, and Kaji drops them with every edit. `office.Reading` calculates them within the limit of the editor and puts them in place of the formulas. Such bytes are for the viewer only: saving never uses them.
 - **One set of controls for all formats**, built on the interfaces of the root package. The pane's find bar drives the viewer's search. On phones the pages are zoomed with two fingers, and the outline and the zoom buttons are left out.

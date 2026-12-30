@@ -167,16 +167,21 @@ func controlDone(reason string) func(*protocol.SessionSnapshot) {
 	}
 }
 
+func controlNeedsYou(a *protocol.SessionSnapshot) {
+	at := a.UpdatedAt
+	a.AttentionRequired, a.AttentionReason, a.AttentionTimestamp = true, protocol.AttentionPermission, &at
+}
+
 func TestControlHoldsItsOrderUnderAFinger(t *testing.T) {
-	sessions := []protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20), controlTalk("c", 30)}
+	sessions := []protocol.SessionSnapshot{controlTalk("a", 10, controlWorks), controlTalk("b", 20, controlWorks), controlTalk("c", 30, controlWorks)}
 	r := startControl(t, sessions)
 	r.wantOrder("at first", "a", "b", "c")
 
-	// The result of c would take the first place, which the finger is on.
+	// c needing input would take the first place, which the finger is on.
 	at := r.Find("id:control-row-workspace:a").WindowFrame()
 	finger := r.Touch("id:control-row-workspace:a", core.Point{X: at.Size.Width / 2, Y: at.Size.Height / 2})
 	news := slices.Clone(sessions)
-	news[2] = controlTalk("c", 0, controlDone(protocol.AttentionFinished))
+	news[2] = controlTalk("c", 0, controlNeedsYou)
 	r.set(func() { r.put(news) })
 	r.wantOrder("with a finger on the list", "a", "b", "c")
 	finger.Lift()
@@ -195,7 +200,7 @@ func TestControlHoldsItsOrderJustAfterAScroll(t *testing.T) {
 	r.DragScroll("id:control-list", core.Point{Y: 300}, 0)
 	r.DragScroll("id:control-list", core.Point{}, 0)
 	news := slices.Clone(sessions)
-	news[2] = controlTalk("c", 0, controlDone(protocol.AttentionFinished))
+	news[2] = controlTalk("c", 0, controlNeedsYou)
 	r.set(func() { r.put(news) })
 	r.Advance(400 * time.Millisecond)
 	r.wantOrder("back at the top, about to tap", before...)
@@ -206,12 +211,12 @@ func TestControlHoldsItsOrderJustAfterAScroll(t *testing.T) {
 }
 
 func TestControlRowThatMovedTakesNoTap(t *testing.T) {
-	sessions := []protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20)}
+	sessions := []protocol.SessionSnapshot{controlTalk("a", 10, controlWorks), controlTalk("b", 20, controlWorks)}
 	r := startControl(t, sessions)
 	news := slices.Clone(sessions)
-	news[1] = controlTalk("b", 0, controlDone(protocol.AttentionFinished))
+	news[1] = controlTalk("b", 0, controlNeedsYou)
 	r.set(func() { r.put(news) })
-	r.wantOrder("after b finished", "b", "a")
+	r.wantOrder("after b asked for input", "b", "a")
 	r.Press("id:control-row-workspace:b")
 	r.wantOpened("right after the rows changed places", "")
 	r.Advance(state.CardGuard)
@@ -228,7 +233,7 @@ func TestControlHoldsItsOrderWhileRead(t *testing.T) {
 	r.ScrollTo("id:control-list", core.Point{Y: 300})
 	before := r.order()
 	news := slices.Clone(sessions)
-	news[15] = controlTalk("p", 0, controlDone(protocol.AttentionFinished))
+	news[15] = controlTalk("p", 0, controlNeedsYou)
 	r.set(func() { r.put(news) })
 	r.Advance(time.Second)
 	if got := r.order(); !slices.Equal(got, before) {
@@ -244,7 +249,7 @@ func TestControlHoldsItsOrderWhileRead(t *testing.T) {
 func TestControlDeck(t *testing.T) {
 	// What is too long to answer from the deck opens from it, which is where a tap shows here without a host that takes answers.
 	one, two := controlTalk("a", 10, controlAsks(controlLong)), controlTalk("b", 5, controlAsks(controlLong))
-	r := startControl(t, []protocol.SessionSnapshot{one, two, controlTalk("c", 30)})
+	r := startControl(t, []protocol.SessionSnapshot{one, two, controlTalk("c", 30, controlWorks)})
 	first, second := "id:control-card-"+r.s.Control.Deck.Get()[0].Key, "id:control-card-"+r.s.Control.Deck.Get()[1].Key
 	if !r.Exists(first) || r.Exists(second) {
 		t.Fatal("the deck should show the oldest request alone")
@@ -351,7 +356,7 @@ func TestControlCountsTheComputersInANarrowColumn(t *testing.T) {
 }
 
 func TestControlCardThatArrivesLeavesRowsUntapped(t *testing.T) {
-	quiet := []protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20)}
+	quiet := []protocol.SessionSnapshot{controlTalk("a", 10, controlWorks), controlTalk("b", 20, controlWorks)}
 	r := startControl(t, quiet)
 	r.set(func() { r.put([]protocol.SessionSnapshot{quiet[0], controlTalk("b", 0, controlAsks("go test ./..."))}) })
 	r.Press("id:control-row-workspace:a")
@@ -365,26 +370,45 @@ func TestControlCardThatArrivesLeavesRowsUntapped(t *testing.T) {
 	r.wantOpened("a moment later", "a")
 }
 
-func TestActivityKeepsNewResultsAheadOfReadHistory(t *testing.T) {
-	r := startControl(t, []protocol.SessionSnapshot{
-		controlTalk("a", 1), controlTalk("b", 2), controlTalk("c", 3), controlTalk("d", 4),
-		controlTalk("work", 30, controlWorks), controlTalk("new", 40, controlDone(protocol.AttentionFinished)),
-		controlTalk("failed", 50, controlDone(protocol.AttentionError)),
+func TestActivityDefaultsToRunningAndNeedsInput(t *testing.T) {
+	sessions := []protocol.SessionSnapshot{
+		controlTalk("done", 1),
+		controlTalk("new", 2, controlDone(protocol.AttentionFinished)),
+		controlTalk("failed", 3, controlDone(protocol.AttentionError)),
+		controlTalk("work", 10, controlWorks),
+		controlTalk("ask", 20, controlNeedsYou),
+		controlTalk("paused", 30, func(a *protocol.SessionSnapshot) { a.Goal = &protocol.SessionGoal{Status: protocol.GoalPaused} }),
 		controlTalk("old", 60, func(a *protocol.SessionSnapshot) { a.Archived = true }),
-	})
-	r.wantOrder("activity", "failed", "new", "work", "a", "b", "c")
-	if r.Exists("id:control-row-archived:session-old") {
-		t.Fatal("the activity feed includes the archive")
 	}
-	r.set(func() {
-		r.s.Outbox.Enqueue(r.s.ActiveHostID.Get(), state.OutboxEntry{ID: "m1", SessionID: "session-d", WorkspaceID: "d", Text: "Retry"})
-	})
-	if !slices.Contains(r.order(), "d") {
-		t.Fatal("a pending message was hidden with old results")
+	for tag, wantLabel := range map[string]string{"en": "Active, 3", "zh-Hans": "活跃, 3", "ja": "アクティブ, 3"} {
+		r := startControl(t, sessions, nsgotest.Environment(core.Environment{Locale: tag}))
+		chip := r.Find("id:control-chips-active")
+		if !chip.Props.Selected || chip.Props.Label != wantLabel {
+			t.Fatalf("%s: active chip selected=%v label=%q, want true %q", tag, chip.Props.Selected, chip.Props.Label, wantLabel)
+		}
+		r.wantOrder(tag+" active", "ask", "work", "paused")
+		if r.Exists("id:control-row-workspace:done") || r.Exists("id:control-row-workspace:new") || r.Exists("id:control-row-workspace:failed") || r.Exists("id:control-row-archived:session-old") {
+			t.Fatalf("%s: default Active filter included done, failed or archived rows", tag)
+		}
+		r.Press("id:control-chips-all")
+		r.Settle()
+		r.Find("id:control-row-workspace:done")
+		r.Find("id:control-row-workspace:failed")
+		r.Find("id:control-row-archived:session-old")
 	}
-	r.Press("id:control-chips-all")
-	r.Settle()
-	r.Find("id:control-row-archived:session-old")
+
+	// When only finished rows exist, Active shows empty and remains selectable after switching to All.
+	quiet := startControl(t, []protocol.SessionSnapshot{controlTalk("done", 5)})
+	quiet.Find("id:control-nothing")
+	if quiet.Exists("id:control-strip") {
+		t.Fatal("empty Active view with finished work should not show the new-user compose strip")
+	}
+	quiet.Press("id:control-chips-all")
+	quiet.Settle()
+	quiet.Find("id:control-row-workspace:done")
+	if !quiet.Enabled("id:control-chips-active") {
+		t.Fatal("Active chip should stay selectable when count is 0")
+	}
 }
 
 func TestActivityWithOnlyArchivedResults(t *testing.T) {
@@ -615,6 +639,7 @@ func TestControlSwipeAndMenu(t *testing.T) {
 	r.Press("id:control-menu-open-workspace:b")
 	r.wantOpened("Open", "b")
 	r.set(func() { navigation.Of(r.s.Shell).SelectMobileTab(navigation.MobileTabControl) })
+	r.Press("id:control-chips-all")
 	r.Advance(time.Second)
 	r.SwipeAction("id:control-row-workspace:a", "control-snooze-workspace:a")
 	r.Advance(time.Second)
@@ -626,6 +651,8 @@ func TestControlSwipeAndMenu(t *testing.T) {
 // A swipe past half of a row is Done, which Undo takes back. What nothing takes back, as stopping work, waits for a tap.
 func TestControlFullSwipe(t *testing.T) {
 	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlDone(protocol.AttentionFinished)), controlTalk("b", 20, controlWorks)})
+	r.Press("id:control-chips-all")
+	r.Advance(state.CardGuard)
 	// Without a host, Stop says so with a toast, which takes the number after the one before.
 	var toast, stopped int
 	number := func() (n int) {
@@ -675,7 +702,7 @@ func TestControlFits(t *testing.T) {
 	long := "Rewrite the way the daemon keeps every provider's turns across a restart"
 	for _, tag := range []string{"en", "ja", "zh-Hans"} {
 		for _, scale := range []float32{1, 1.6} {
-			r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlAsks("go test ./...")), controlTalk("b", 9, controlAsks("ls")), controlTalk("c", 1, controlDone(protocol.AttentionError)), controlTalk("d", 3, controlWorks)},
+			r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlAsks("go test ./...")), controlTalk("b", 9, controlAsks("ls")), controlTalk("c", 1, controlNeedsYou), controlTalk("d", 3, controlWorks)},
 				nsgotest.Environment(core.Environment{Locale: tag, FontScale: scale}), nsgotest.Size(320, 640))
 			r.set(func() {
 				spaces := slices.Clone(r.s.Workspaces.Get())
@@ -689,7 +716,7 @@ func TestControlFits(t *testing.T) {
 				r.Advance(300 * time.Millisecond)
 				return r.Find("id:request-allow").WindowFrame().Origin.X < 320
 			})
-			for _, id := range []string{"control-search", "open-settings", "home-host", "control-chips-all", "control-deck-next", "request-allow", "request-deny", "control-row-workspace:c", "control-row-workspace:d"} {
+			for _, id := range []string{"control-search", "open-settings", "home-host", "control-chips-active", "control-chips-all", "control-deck-next", "request-allow", "request-deny", "control-row-workspace:c", "control-row-workspace:d"} {
 				f := r.Find("id:" + id).WindowFrame()
 				if f.Size.Width < 44 || f.Size.Height < 44 {
 					t.Errorf("%s at %v: %s is %vx%v", tag, scale, id, f.Size.Width, f.Size.Height)
@@ -828,7 +855,7 @@ func TestActivitySearchTakesCapitals(t *testing.T) {
 }
 
 func TestControlRowStillRespondsAfterABriefReconnect(t *testing.T) {
-	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlDone(protocol.AttentionFinished))})
+	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlWorks)})
 	const row = "id:control-row-workspace:a"
 	before := r.Find(row).WindowFrame()
 	r.conn = "connecting"

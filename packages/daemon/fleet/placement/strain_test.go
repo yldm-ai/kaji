@@ -22,7 +22,7 @@ func TestOverloaded(t *testing.T) {
 	}{
 		"cpu":             {host("a", protocol.PlacementCPU, 1, 1), true},
 		"memory":          {host("a", protocol.PlacementMemory, 1, 1), true},
-		"long queue":      {host("a", protocol.PlacementNoSlot, 1, 8), true},
+		"stale load":      {host("a", protocol.PlacementNoSlot, 1, 8), false},
 		"full":            {host("a", protocol.PlacementSessions, 4, 3), false},
 		"nothing to give": {host("a", protocol.PlacementCPU, 0, 9), false},
 		"disk":            {host("a", protocol.PlacementDisk, 2, 9), false},

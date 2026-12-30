@@ -13,7 +13,7 @@ Snooze and Done replaced the state on the row of the open workspace, so the stat
 - **Quiet text** on the open row keeps a contrast of at least 4.5 to 1 in every theme.
 - **Titles** of sections and projects are written as they were named.
 - Desktop keeps grouping and folding in the list menu so the team and its sessions start one row higher. A project reserves space for its actions even while they are hidden. Moving the pointer or tabbing into the header leaves the name in place.
-- A task and its checkout qualifier share a line. When no task has a useful name, Desktop shortens a generated branch to its workspace number. Search still shows the full match.
+- A task and its checkout qualifier share a line. When no task has a useful name, Desktop shortens a generated branch to its workspace number. The full name determines whether a second line would repeat the branch. Search still shows the full match. The Sessions heading appears only when its list has rows.
 
 ## Alternatives considered
 

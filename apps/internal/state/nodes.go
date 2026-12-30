@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm-ai/kaji/apps/internal/localdaemon"
+	"github.com/yldm-ai/kaji/apps/internal/system/localdaemon"
 	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -37,8 +37,10 @@ const nodesTimeout = 8 * time.Second
 type Node struct {
 	ID, Name, ServerID string
 	Hub                bool
-	// Reachable is whether the app currently has a live connection to the daemon.
+	// Reachable is whether a session or link to the daemon is up. One that is not the active daemon's stays so for regainGrace after a drop.
 	Reachable bool
+	// Online is Reachable, or that the active daemon's lost connection is being regained. Counts of computers go by it, so a short drop does not change them.
+	Online bool
 	// Through is RemoteHost.Through of a Hub, and URL where the daemon that is linked to it reaches it.
 	Through, URL string
 	// Control marks the control computer of the active daemon's fleet.
@@ -122,10 +124,12 @@ func appendReading(list []float64, v float64) []float64 {
 type nodeFacts struct {
 	// reachable is whether a session or link to the daemon is up.
 	reachable, connecting bool
-	updating              bool
-	updateError           string
-	updateFailed          bool
-	linkError             string
+	// regaining is whether the connection was up and dropped less than regainGrace ago.
+	regaining    bool
+	updating     bool
+	updateError  string
+	updateFailed bool
+	linkError    string
 }
 
 // nodePhase decides the phase. An update explains a daemon that is gone for a moment, so it comes first.
@@ -198,7 +202,7 @@ func (n *NodesState) List() []Node {
 	hasBG := len(s.hostExt.bg) > 0
 	s.hostExt.mu.Unlock()
 	add := func(node Node, f nodeFacts) {
-		node.Reachable = f.reachable
+		node.Reachable, node.Online = f.reachable, f.reachable || f.regaining
 		r, answered := readings[node.ID]
 		node.Phase, node.Error = nodePhase(f, r, answered)
 		if f.reachable {
@@ -237,8 +241,12 @@ func (n *NodesState) List() []Node {
 		f.updating, f.updateFailed = s.hostUpdateState(h)
 		if h.ID == active {
 			f.reachable, f.connecting = conn == "connected", conn == "connecting"
+			// LostAt tells a connection that dropped from a first dial, which regaining covers as well.
+			f.regaining = !f.reachable && s.regaining.Get() && !s.LostAt.Get().IsZero()
+			// The ID outlasts a drop, or a linked entry of the same daemon would count as one more computer meanwhile.
+			node.ServerID = info.ServerID
 			if f.reachable {
-				node.ServerID, node.Version = info.ServerID, info.Version
+				node.Version = info.Version
 			}
 		} else {
 			if rh, ok := remote[h.ID]; ok {
@@ -262,6 +270,10 @@ func (n *NodesState) List() []Node {
 		// Only a link that gave up is a failure, such as one to a daemon with another identity. One that is retried is offline.
 		if h.Status == "error" {
 			f.linkError = cmp.Or(h.Error, h.Status)
+		} else if !f.reachable {
+			// A link that just dropped has regainGrace to come back, as a session of the app's own has.
+			rh, ok := remote[h.ID]
+			f.reachable = ok && rh.Hub && rh.Status != RemoteOffline
 		}
 		add(Node{ID: h.ID, Name: cmp.Or(h.Name, h.ID), ServerID: h.ServerID, Hub: true, Through: h.through, URL: h.URL, Version: h.Version}, f)
 	}
@@ -303,7 +315,8 @@ func (n *NodesState) Refresh() {
 	for i := range nodes {
 		node := nodes[i]
 		call := n.caller(node)
-		reached[node.ID] = call != nil
+		// A linked daemon within regainGrace cannot be asked and keeps its last answer.
+		reached[node.ID] = call != nil || node.Hub && node.Reachable
 		if call != nil && !n.inFlight[node.ID] {
 			n.inFlight[node.ID] = true
 			go n.read(node.ID, call)

@@ -14,8 +14,8 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/system/windowshot"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fakehost"
-	"github.com/yldm-ai/kaji/apps/internal/windowshot"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

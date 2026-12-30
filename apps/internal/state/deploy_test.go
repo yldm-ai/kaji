@@ -10,7 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo-deployer"
 	"github.com/nsgo-dev/nsgo/core"
 
-	"github.com/yldm-ai/kaji/apps/internal/localdaemon"
+	"github.com/yldm-ai/kaji/apps/internal/system/localdaemon"
 	"github.com/yldm-ai/kaji/packages/daemon/workspace/deploy/deploytest"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )

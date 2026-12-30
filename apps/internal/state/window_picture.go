@@ -3,7 +3,7 @@ package state
 import (
 	"time"
 
-	"github.com/yldm-ai/kaji/apps/internal/windowshot"
+	"github.com/yldm-ai/kaji/apps/internal/system/windowshot"
 )
 
 // ActionWindowPicture puts a picture of the window in front into the message being written.

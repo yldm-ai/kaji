@@ -74,7 +74,7 @@ func (r controlRowState) completes() bool {
 func (r controlRowState) showStatus() bool {
 	row := r.row()
 	if !r.searching.Get() {
-		if f := r.filter(); f != state.ControlNow && f != state.ControlAll && f != controlQueued && f != state.ControlSnoozed {
+		if f := r.filter(); f != state.ControlActive && f != state.ControlAll && f != controlQueued && f != state.ControlSnoozed {
 			return false
 		}
 	}

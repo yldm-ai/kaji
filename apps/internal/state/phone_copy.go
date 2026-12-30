@@ -16,7 +16,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/mobile"
-	"github.com/yldm-ai/kaji/apps/internal/demohost"
+	"github.com/yldm-ai/kaji/apps/internal/system/demohost"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
