@@ -611,6 +611,7 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 				refused[h.ID] = res.Reason
 				continue
 			}
+			d.conn.placer.NoteChosen(h.ID)
 			// The token of a node leaves other work only for work that the node takes.
 			if !ready(d.cloud.OpenProject) {
 				if ctx.Err() != nil {
