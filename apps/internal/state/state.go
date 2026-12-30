@@ -1761,6 +1761,22 @@ func (s *AppState) newHostClient(host HostEntry, dialURL string, dialer func(con
 			s.noteAddresses(host, info.Addresses)
 			onHost(func() {
 				s.ServerInfo.Set(info)
+				// A Tailscale pairing can arrive without the daemon hostname and
+				// leave the address in the saved entry's Name field. Repair that
+				// entry as soon as the authoritative server info is available.
+				if friendly := strings.TrimSpace(info.Hostname); friendly != "" && (host.Name == "" || IsHostAddressName(host.Name)) {
+					for i, saved := range s.Hosts.GetUntracked() {
+						if saved.ID == host.ID && saved.Name != friendly {
+							updated := slices.Clone(s.Hosts.GetUntracked())
+							updated[i].Name = friendly
+							s.Hosts.Set(updated)
+							s.persistRemoteHosts(updated)
+							break
+						}
+					}
+					host.Name = friendly
+					s.dialed.Set(host)
+				}
 				s.PhoneCopy.admitted(host.ID, info.Access)
 			})
 		},

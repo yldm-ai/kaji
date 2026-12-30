@@ -7,6 +7,12 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+func TestNameNeverUsesAnIPAddressAsTitle(t *testing.T) {
+	if got := Name(state.HostEntry{Name: "100.90.223.104", URL: "ws://100.90.223.104:6767/ws"}); got != "Computer" {
+		t.Fatalf("address title = %q, want Computer", got)
+	}
+}
+
 func TestReadings(t *testing.T) {
 	level := func(r Reading) string {
 		if r.Share() < 0 && r.Level() == Fine {
