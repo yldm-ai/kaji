@@ -30,11 +30,11 @@ type routineAnswers struct {
 	at   []time.Time
 }
 
-// answersLocked reports whether the center has the wait of s answered, so that nobody has to be told of it: s was given its work, stopped, and needs nothing but answers to routine asks. A permission is never routine.
+// answersLocked reports whether the center has the wait of s answered, so that nobody has to be told of it: s was given its work, stopped, and needs nothing but answers to routine asks. A permission is never routine. That holds as soon as the link of h is up: what the host said about the time without one is taken over before h is current, and the center answers it right after.
 //
 // Note: why the host judges and answers and the center decides, see .agents/notes/implemented/feature/2026-12-27-routine-asks-are-answered-by-policy.md.
 func (c *controlCenter) answersLocked(h *controlHost, cfg protocol.ControlCenterConfig, s protocol.ControlSession, now time.Time) bool {
-	if !cfg.AnswersRoutine() || !c.current(h) || s.State != protocol.HookStateNeedsInput || s.NeedsInputSince == nil {
+	if !cfg.AnswersRoutine() || h != c.local && !h.online || s.State != protocol.HookStateNeedsInput || s.NeedsInputSince == nil {
 		return false
 	}
 	if !s.Dispatched && c.taskOfLocked(h.serverID, s.ID) == "" {
@@ -59,6 +59,9 @@ func (c *controlCenter) answersLocked(h *controlHost, cfg protocol.ControlCenter
 
 // answerLocked has the hosts answer the sessions of h that only ask for routine things.
 func (c *controlCenter) answerLocked(h *controlHost, cfg protocol.ControlCenterConfig, now time.Time) {
+	if !c.current(h) {
+		return
+	}
 	maps.DeleteFunc(h.answers, func(id string, _ *routineAnswers) bool {
 		_, ok := h.sessions[id]
 		return !ok
