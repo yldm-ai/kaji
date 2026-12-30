@@ -10275,8 +10275,9 @@ phHostGoneDetail:
 phoneNewConversation:
   message: "New conversation"
 # Phone, the Control list and its deck (phControl*)
-phControlNow:
-  message: "Now"
+phControlActive:
+  message: "Active"
+  description: "Default filter in Activity showing running and needs-input conversations."
 phControlAll:
   message: "All"
 phControlWaiting:

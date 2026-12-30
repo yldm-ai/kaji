@@ -10023,8 +10023,8 @@ phHostGoneDetail:
 phoneNewConversation:
   message: "新しい会話"
 # Phone, the Control list and its deck (phControl*)
-phControlNow:
-  message: "注目"
+phControlActive:
+  message: "アクティブ"
 phControlAll:
   message: "すべて"
 phControlWaiting:

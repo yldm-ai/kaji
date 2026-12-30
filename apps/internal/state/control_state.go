@@ -157,7 +157,7 @@ type ControlNext struct {
 func newControlState(cx *core.Scope, s *AppState) *ControlState {
 	c := &ControlState{
 		app:    s,
-		Filter: core.NewSignal(cx, ControlNow),
+		Filter: core.NewSignal(cx, ControlActive),
 		DeckAt: core.NewSignal(cx, ""),
 		held:   core.NewSignalFunc(cx, map[string]HeldAnswer{}, nil),
 		next:   core.NewSignalFunc(cx, ControlNext{}, nil),
@@ -188,11 +188,11 @@ func newControlState(cx *core.Scope, s *AppState) *ControlState {
 	}, nil)
 	c.initArchive(cx)
 	c.counts = core.NewMemoFunc(cx, c.count, maps.Equal[map[ControlFilter]int])
-	// A status that empties returns to Activity. Now and All are always available.
+	// A status that empties returns to Active. Active and All are always available.
 	cx.Effect(func() {
 		f := c.Filter.Get()
-		if f != ControlNow && f != ControlAll && c.Counts()[f] == 0 && len(c.Rows.Get())+len(c.Archive.Get()) > 0 {
-			cx.Untrack(func() { c.Filter.Set(ControlNow) })
+		if f != ControlActive && f != ControlAll && c.Counts()[f] == 0 && len(c.Rows.Get())+len(c.Archive.Get()) > 0 {
+			cx.Untrack(func() { c.Filter.Set(ControlActive) })
 		}
 	})
 	return c
@@ -239,6 +239,9 @@ func (c *ControlState) count() map[ControlFilter]int {
 	add := func(f ControlFilter, n int) {
 		counts[f] += n
 		counts[ControlAll] += n
+		if f == ControlRunning || f == ControlWaiting {
+			counts[ControlActive] += n
+		}
 	}
 	add(ControlArchived, len(c.Archive.Get()))
 	if h := c.app.Home; h != nil {

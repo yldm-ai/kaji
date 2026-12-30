@@ -169,10 +169,10 @@ Swiping left shows two actions (Done and Snooze; Stop and Snooze while running).
 
 The four tabs are Team, Activity, Workspaces and Hosts. Open Team on a fresh launch. Everything else is a page on the stack, a sheet, or Compose.
 
-**Activity.** Decisions come first. A request shown on a card has no duplicate row. The default Now view puts rows waiting for input or delivery first, followed by failures, unread results and running work. At most three read results follow, most recent first. Keep the list still while the user touches or reads it. A tap opens the conversation.
+**Activity.** Decisions come first. A request shown on a card has no duplicate row. The default Active view shows running and needs-input conversations, matching All sessions: waiting rows without a card first, then pinned rows, then running work by last turn event. Keep the list still while the user touches or reads it. A tap opens the conversation.
 
 - Group work by mission, bot or workspace across connected computers. A mission includes its workspaces and seats, a bot includes its home session and a parent includes its subagents.
-- Filters show counts for each status and All. Now combines statuses, so it carries no count. Needs input shows every open decision as a card. All, Archived and search keep older conversations within reach. All sessions lists individual sessions across computers.
+- Filters show counts for Active, each status and All. Active counts running plus needs-input and stays selectable at 0. Needs input shows every open decision as a card. All, Done, Failed, Archived and search keep older conversations within reach. All sessions lists individual sessions across computers.
 - When only archived results remain, a shortcut opens them. On an empty connected page the strip offers bots and staff to write to. With up to eight rows and nothing urgent, previews can use more lines.
 - Offline: the deck folds into rows that wait, without buttons; running rows say when they were last seen; conversations open; answering, retrying, committing and starting are disabled.
 
