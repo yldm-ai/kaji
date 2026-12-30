@@ -956,6 +956,16 @@ func TestResultSurvivesALoginBanner(t *testing.T) {
 	}
 }
 
+func TestDeliveryProgressKeepsOnlyTheLastTransferPath(t *testing.T) {
+	got := deliveryProgress("PROGRESS downloading directly\nPROGRESS downloading build via host proxy\n" + FormatResult(Result{Outcome: Rolled}))
+	if got != "downloading build via host proxy" {
+		t.Fatalf("progress %q", got)
+	}
+	if got := deliveryProgress(FormatResult(Result{Outcome: Rolled})); got != "" {
+		t.Fatalf("progress on result-only output %q", got)
+	}
+}
+
 // The detail quotes what programs print, such as a file name in an old encoding. The result has to arrive anyway.
 func TestResultQuotesAnyEncoding(t *testing.T) {
 	got, err := ParseResult(FormatResult(Result{Outcome: Failed, Version: "2", Detail: "tar: caf\xe9: not found"}))
