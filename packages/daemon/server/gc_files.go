@@ -84,8 +84,8 @@ func (d *Daemon) capCaches(ctx context.Context, w *cacheWatch, now time.Time) er
 	return nil
 }
 
-// collectFiles removes unused daemon versions and old temporary files.
-func collectFiles(ctx context.Context, home string, cfg protocol.GCConfig, dryRun bool) ([]protocol.GCItem, error) {
+// collectFiles removes unused daemon versions and old temporary files, with onlyGoBuilds of the latter just what killed Go builds left.
+func collectFiles(ctx context.Context, home string, cfg protocol.GCConfig, onlyGoBuilds, dryRun bool) ([]protocol.GCItem, error) {
 	var items []protocol.GCItem
 	versions, err := devrelease.PruneVersions(ctx, home, Version, dryRun)
 	for _, v := range versions {
@@ -99,7 +99,12 @@ func collectFiles(ctx context.Context, home string, cfg protocol.GCConfig, dryRu
 		return items, err
 	}
 	inUse := func(dir string) ([]fs.FileInfo, error) { return devrelease.RunningIn(ctx, dir) }
-	temps, tempErr := gc.PruneTemp(ctx, gc.TempPlaces(filepath.Join(home, "daemon-builds")), time.Duration(cfg.TempHours)*time.Hour, time.Now(), inUse, dryRun)
+	age := time.Duration(cfg.TempHours) * time.Hour
+	places := gc.GoBuildPlaces(age)
+	if !onlyGoBuilds {
+		places = gc.TempPlaces(filepath.Join(home, "daemon-builds"), age)
+	}
+	temps, tempErr := gc.PruneTemp(ctx, places, time.Now(), inUse, dryRun)
 	for _, t := range temps {
 		items = append(items, protocol.GCItem{Kind: protocol.GCTemp, Path: t.Path, Bytes: t.Bytes})
 	}

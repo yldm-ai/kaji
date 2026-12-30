@@ -23,7 +23,7 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 - **Any number of clients share the computer's daemon.** Each holds a lock with its name in the daemon's home, and the last one that quits decides whether the daemon stops. Kaji Desktop and Studio keep `desktop.lock` and `studio.lock`, which their earlier releases look for. Every other client holds `client-<name>.lock`.
 - **Only Kaji Desktop is numbered together with the daemon** (`localdaemon.BundledVersion`). Every other client has numbers of its own, and says which daemon it goes with only when its build was told (`backendVersion`).
 
-- **Each focused client supplies its home page.** The shared window in `apps/internal/ui/desktop/focus` accepts a title, icon, destination and page constructor. Following a notification, opening a workspace or going to settings leaves a way back to that page. Pilot supplies a default system key through its client options. The other apps leave that key free.
+- **Each focused client supplies its home page.** The shared window in `apps/internal/ui/desktop/focus` accepts a title, icon, destination and page constructor. Its `Run` starts all of them, and Coordinator and Flow too, which bring a layout of their own. Following a notification, opening a workspace or going to settings leaves a way back to that page. Pilot supplies a default system key through its client options. The other apps leave that key free.
 - **A canvas keeps positions and links on this computer, separately for each daemon.** Session identifiers name the nodes. A link alone starts no work. Passing a reply reads the most recent finished answer from the timeline. It keeps the line breaks and any unsent draft in the other session. The user can review both before sending. Moving a card or removing a link changes no session.
 - **A bot step in a linear workflow keeps two identifiers.** The workflow records its workspace and bot. The engine checks the workspace and resolves project membership and permissions for each run, even after a team changes. The editor keeps an unfinished workflow on this computer under the server identifier. A missing bot cannot silently become a demo session. The server advertises `workflowBots` and manual workflows run only after a separate action.
 
@@ -40,7 +40,7 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 
 ## Consequences
 
-- A new client needs no change in the backend, the Makefile or the tests of the boundaries.
+- A new client needs no change in the backend or the Makefile. The tests of the boundaries let it link the console and neither the office nor the phone's layout, and a client that shows those is listed in `linksLayouts` of `apps/clients_test.go`.
 - A computer that runs `kaji rollout watch` checks a new commit by the rules of its own version. One from before `devrelease.IsClient` cannot check or build a commit with this layout, and has to be updated first.
 - An installed app from before this change looks for the program in `apps/kaji` when it builds itself from a local checkout, and refuses a commit with this layout as "expected a Kaji repository". It has to take one normal update first. The code of now builds both layouts.
 - A release of Kaji Desktop or Studio from before the open set of locks does not see a third client. When it quits as the last of the two, it stops a daemon that it manages under that client, which then has to start one.

@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/desktop"
+	"github.com/yldm-ai/kaji/apps/internal/ui/desktop/focus"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -13,10 +14,6 @@ import (
 var Client = desktop.Client{
 	Client: state.Client{Name: "flow", OwnReleases: true},
 	Title:  "Kaji Flow", Theme: theme.DesktopTheme, Limits: core.WindowConstraints{MinWidth: 1020, MinHeight: 640}, Layout: layout,
-}
-
-func RootWithOptions(cx *core.Scope, opts state.BootOptions) core.Node {
-	return desktop.RootWithOptions(cx, Client, opts)
 }
 
 type flow struct {
@@ -66,5 +63,5 @@ func layout(cx *core.Scope, app *state.AppState) desktop.Surface {
 		core.Show{When: func() bool { return f.focus.Get() != "" }, Then: f.detail, Else: f.overview},
 		f.cardForm(cx), f.planner(cx),
 	}}
-	return desktop.Surface{Content: content, Overlay: core.Group{}, Visible: func() bool { return true }, Reveal: func() {}, BannerHeight: func() core.Points { return 0 }, OpenDesk: func(nav state.NavSection) { app.ActiveNav.Set(nav) }}
+	return focus.Surface(app, content)
 }

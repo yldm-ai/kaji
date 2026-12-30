@@ -23,6 +23,26 @@ type ArenaGroupView struct {
 	Lanes   []protocol.Workspace
 }
 
+// ArenaGroups puts the workspaces that work on the same prompt side by side, without the archived ones. Groups and lanes keep the order of all.
+func ArenaGroups(all []protocol.Workspace) []ArenaGroupView {
+	var out []ArenaGroupView
+	index := map[string]int{}
+	for _, w := range all {
+		id := w.ArenaGroupID
+		if id == "" || w.Archived {
+			continue
+		}
+		i, ok := index[id]
+		if !ok {
+			i = len(out)
+			index[id] = i
+			out = append(out, ArenaGroupView{GroupID: id, Prompt: w.ArenaPrompt})
+		}
+		out[i].Lanes = append(out[i].Lanes, w)
+	}
+	return out
+}
+
 type fleetKPI struct {
 	running   int
 	attention int
@@ -292,25 +312,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 	}, fleetWorkspacesEqual)
 
 	arenaGroups := core.NewMemoFunc(cx, func() []ArenaGroupView {
-		byGroup := make(map[string]*ArenaGroupView)
-		order := make([]string, 0)
-		for _, w := range activeWorkspaces.Get() {
-			if w.ArenaGroupID == "" {
-				continue
-			}
-			g, ok := byGroup[w.ArenaGroupID]
-			if !ok {
-				g = &ArenaGroupView{GroupID: w.ArenaGroupID, Prompt: w.ArenaPrompt}
-				byGroup[w.ArenaGroupID] = g
-				order = append(order, w.ArenaGroupID)
-			}
-			g.Lanes = append(g.Lanes, w)
-		}
-		res := make([]ArenaGroupView, 0, len(order))
-		for _, gid := range order {
-			res = append(res, *byGroup[gid])
-		}
-		return res
+		return ArenaGroups(activeWorkspaces.Get())
 	}, arenaGroupsEqual)
 
 	kpiCounts := core.NewMemo(cx, func() fleetKPI {

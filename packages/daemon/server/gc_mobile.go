@@ -12,7 +12,7 @@ import (
 // A phone has no daemon versions and no build caches.
 func buildCaches(context.Context) []string { return nil }
 
-func collectFiles(context.Context, string, protocol.GCConfig, bool) ([]protocol.GCItem, error) {
+func collectFiles(context.Context, string, protocol.GCConfig, bool, bool) ([]protocol.GCItem, error) {
 	return nil, nil
 }
 

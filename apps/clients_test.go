@@ -67,23 +67,14 @@ func in(pkg, parent string) bool {
 	return pkg == parent || strings.HasPrefix(pkg, parent+"/")
 }
 
-// left lists what a client must not link although Go lets it, with everything below.
-var left = map[string][]string{
-	// The office is in Kaji Studio and on the phone.
-	"canvas":      {shared + "ui/office", shared + "ui/phone"},
-	"chat":        {shared + "ui/office", shared + "ui/phone"},
-	"pilot":       {shared + "ui/office", shared + "ui/phone"},
-	"arena":       {shared + "ui/office", shared + "ui/phone"},
-	"inbox":       {shared + "ui/office", shared + "ui/phone"},
-	"ops":         {shared + "ui/office", shared + "ui/phone"},
-	"automation":  {shared + "ui/office", shared + "ui/phone"},
-	"review":      {shared + "ui/office", shared + "ui/phone"},
-	"flow":        {shared + "ui/office", shared + "ui/phone"},
-	"coordinator": {shared + "ui/office", shared + "ui/phone"},
-	"ade":         {shared + "ui/office", shared + "ui/phone"},
-	"studio":      {shared + "ui/phone"},
+// layouts are the parts of the shared code that not every client may link, with everything below them, although Go lets it.
+var layouts = []string{"ui/desktop", "ui/office", "ui/phone"}
+
+// linksLayouts lists the clients that link other layouts than the console alone, which is what a client gets that is not here.
+var linksLayouts = map[string][]string{
+	"studio": {"ui/desktop", "ui/office"},
 	// The phone has no console and no editor.
-	"companion": {shared + "ui/desktop"},
+	"companion": {"ui/office", "ui/phone"},
 }
 
 // TestClientsLinkOnlyTheirOwn looks at everything that goes into each program. The app works with the root package of nsgo-deployer and its panel, while the SDKs of the platforms belong to the daemon: one import of its project package would put them all into every phone and browser. The models of the 3D world are 140 MB.
@@ -117,11 +108,20 @@ func TestClientsLinkOnlyTheirOwn(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%v\n%s", err, &problem)
 				}
-				forbidden := append([]string{"k8s.io", "github.com/moby", "github.com/superfly"}, left[c.dir]...)
+				forbidden := []string{"k8s.io", "github.com/moby", "github.com/superfly"}
+				allowed, ok := linksLayouts[c.dir]
+				if !ok {
+					allowed = []string{"ui/desktop"}
+				}
 				if c.dir != "studio" {
 					forbidden = append(forbidden, "github.com/yldm-ai/kaji-assets/runtime/studio", "github.com/yldm-ai/kaji-assets/runtime/city")
 				}
 				for pkg := range strings.FieldsSeq(string(out)) {
+					for _, layout := range layouts {
+						if in(pkg, shared+layout) && !slices.Contains(allowed, layout) {
+							t.Errorf("it depends on %s: a client that is meant to show %s says so in linksLayouts", pkg, layout)
+						}
+					}
 					if slices.ContainsFunc(forbidden, func(f string) bool { return in(pkg, f) }) {
 						t.Errorf("it depends on %s", pkg)
 					}
