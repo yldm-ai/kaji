@@ -110,15 +110,12 @@ func PruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 	return pruneCache(ctx, dir, limit, free, now, building, dryRun, false)
 }
 
-// PruneCacheUnderPressure trims a cache to its hard limit while a disk is
-// below its reserve. Only cache buckets with an open file are protected. A
-// recent mtime is not treated as proof that an entry is in use: Go can leave
-// many gigabytes looking recent while a host builds continuously.
-func PruneCacheUnderPressure(ctx context.Context, dir string, limit, free int64, now time.Time, building BuildingFunc, dryRun bool) (CacheResult, error) {
+// PruneCacheOnFullDisk is PruneCache for a disk with next to no space left, where builds are about to fail anyway. The limit then also holds against the entries that a running build may have read, except in the directories of the cache in which a program has a file open. It is no answer to a disk that is only low: Go looks entries up long before it opens them, so an open file says little about what a build still needs.
+func PruneCacheOnFullDisk(ctx context.Context, dir string, limit, free int64, now time.Time, building BuildingFunc, dryRun bool) (CacheResult, error) {
 	return pruneCache(ctx, dir, limit, free, now, building, dryRun, true)
 }
 
-func pruneCache(ctx context.Context, dir string, limit, free int64, now time.Time, building BuildingFunc, dryRun, pressure bool) (CacheResult, error) {
+func pruneCache(ctx context.Context, dir string, limit, free int64, now time.Time, building BuildingFunc, dryRun, full bool) (CacheResult, error) {
 	var res CacheResult
 	// Bytes by age in steps. A cache can have millions of entries, so they are not kept.
 	ages := map[int]int64{}
@@ -136,8 +133,8 @@ func pruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 		return res, nil
 	}
 	quiet, grace := false, CacheGrace
-	open := map[string]bool(nil)
-	if pressure {
+	var open map[string]bool
+	if full {
 		open = openIn(ctx, dir)
 	}
 	ask := func() {
@@ -153,13 +150,10 @@ func pruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 	for _, age := range slices.Backward(slices.Sorted(maps.Keys(ages))) {
 		target := goal
 		switch {
-		case pressure:
-			// In pressure mode the hard limit is enforced. Open buckets are
-			// skipped during the removal pass below.
 		case time.Duration(age)*ageStep >= grace:
-		case !quiet:
+		case !quiet && !full:
 			target = 0
-		case age < int(QuietGrace/ageStep):
+		case !quiet, age < int(QuietGrace/ageStep):
 			target = over
 		}
 		if found >= target {
@@ -185,7 +179,7 @@ func pruneCache(ctx context.Context, dir string, limit, free int64, now time.Tim
 			ask()
 			asked = time.Now()
 		}
-		if !pressure && !quiet && time.Duration(age)*ageStep < grace {
+		if !full && !quiet && time.Duration(age)*ageStep < grace {
 			res.Short += size
 			return nil
 		}

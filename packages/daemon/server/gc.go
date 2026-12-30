@@ -31,6 +31,8 @@ const (
 	gcUpkeepInterval = 30 * time.Minute
 	// gcLowDiskUpkeep replaces it while a disk is low: builds that run fill the space that a collection freed within half an hour.
 	gcLowDiskUpkeep = 10 * time.Minute
+	// gcFullDisk is what a disk has left when builds are about to fail for want of space. Only then do caches give up entries that a running build may still read.
+	gcFullDisk = 3 << 30
 	// gcCapTick is how often a pause between builds is looked for in which a cache can be cut down to its limit.
 	gcCapTick = 5 * time.Second
 	// gcCapBuildingInterval replaces it while a build runs, when only the entries older than gc.CacheGrace can go.
@@ -149,8 +151,7 @@ func (d *Daemon) StartGC(ctx context.Context) {
 			case <-tick.C:
 			}
 			now, cfg := time.Now(), d.gcConfig()
-			// A low disk is an emergency condition: do not make it wait for
-			// the normal startup settling period before forced cleanup starts.
+			// A low disk does not wait for the daemon to settle.
 			if now.Sub(started) < gcStartupDelay && !d.gcDiskLow(cfg) {
 				continue
 			}
@@ -358,14 +359,16 @@ func (d *Daemon) collectGarbage(ctx context.Context, trigger string, dryRun bool
 				break
 			}
 			var short int64
+			var full bool
 			if free, ok := d.gcDiskFree(dir); ok && cfg.LowDiskGB > 0 && free < uint64(cfg.LowDiskGB)<<30 {
 				// Half as much again, so that the disk is not low again at once.
 				short = int64(cfg.LowDiskGB)<<30*3/2 - int64(free)
+				full = free < gcFullDisk
 				if dryRun {
 					short -= rep.FreedBytes
 				}
 			}
-			add(collectCache(ctx, dir, cacheLimit(cfg.BuildCacheMaxGB, d.gcDiskTotal(dir)), short, func() (time.Time, bool) { return d.gcBuilding(ctx) }, dryRun, short > 0))
+			add(collectCache(ctx, dir, cacheLimit(cfg.BuildCacheMaxGB, d.gcDiskTotal(dir)), short, func() (time.Time, bool) { return d.gcBuilding(ctx) }, dryRun, full))
 		}
 	}
 	rep.DiskFree, _ = d.gcDiskFree(home)
