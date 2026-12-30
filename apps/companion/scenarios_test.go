@@ -89,11 +89,11 @@ func TestPhoneOpensSimulatorsFromSettings(t *testing.T)  { hosts.PhoneOpensSimul
 func TestPhoneRemoteDesktopPermissionNoticeAndDedup(t *testing.T) {
 	hosts.PhoneRemoteDesktopPermissionNoticeAndDedup(t)
 }
-func TestRemoteDesktopFitsAWindow(t *testing.T)          { hosts.RemoteDesktopFitsAWindow(t) }
-func TestKajiPhoneSaveFile(t *testing.T)                 { hosts.PhoneSaveFile(t) }
-func TestKajiHostGroupsPhone(t *testing.T)               { hosts.HostGroupsPhone(t) }
-func TestKajiLinkedHostsPhone(t *testing.T)              { hosts.LinkedHostsPhone(t) }
-func TestKajiLinkedHostNewSessionPhone(t *testing.T)     { hosts.LinkedHostNewSessionPhone(t) }
+func TestRemoteDesktopFitsAWindow(t *testing.T)      { hosts.RemoteDesktopFitsAWindow(t) }
+func TestKajiPhoneSaveFile(t *testing.T)             { hosts.PhoneSaveFile(t) }
+func TestKajiHostGroupsPhone(t *testing.T)           { hosts.HostGroupsPhone(t) }
+func TestKajiLinkedHostsPhone(t *testing.T)          { hosts.LinkedHostsPhone(t) }
+func TestKajiLinkedHostNewSessionPhone(t *testing.T) { hosts.LinkedHostNewSessionPhone(t) }
 
 func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 	phone.MobileAllScreensVisualAcceptance(t)
@@ -155,8 +155,10 @@ func TestKajiTurnEnds(t *testing.T) { chat.TurnEnds(t) }
 
 func TestKajiComposerSlidesOpen(t *testing.T) { phone.ComposerSlidesOpen(t) }
 
-func TestKajiAgentPriceOnPhone(t *testing.T)          { settings.KajiAgentPriceOnPhone(t) }
-func TestPhoneTeamShowsEachProjectsOwnIcon(t *testing.T) { settings.PhoneTeamShowsEachProjectsOwnIcon(t) }
+func TestKajiAgentPriceOnPhone(t *testing.T) { settings.KajiAgentPriceOnPhone(t) }
+func TestPhoneTeamShowsEachProjectsOwnIcon(t *testing.T) {
+	settings.PhoneTeamShowsEachProjectsOwnIcon(t)
+}
 
 func TestKajiDisplaySleepPhone(t *testing.T) { navigation.DisplaySleepPhone(t) }
 func TestKajiMobileControlRoom(t *testing.T) { phone.MobileControlRoom(t) }
@@ -172,7 +174,7 @@ func TestKajiMobileSessions(t *testing.T)    { phone.MobileSessions(t) }
 func TestKajiMobileSessionNavigationNoReconnect(t *testing.T) {
 	phone.MobileSessionNavigationNoReconnect(t)
 }
-func TestKajiCampusPairing(t *testing.T)     { phone.CampusPairing(t) }
-func TestKajiMobilePairAgain(t *testing.T)   { phone.MobilePairAgain(t) }
-func TestKajiCampusLandscape(t *testing.T)   { navigation.CampusLandscape(t) }
-func TestKajiStarterTeam(t *testing.T)       { automation.StarterTeam(t, true) }
+func TestKajiCampusPairing(t *testing.T)   { phone.CampusPairing(t) }
+func TestKajiMobilePairAgain(t *testing.T) { phone.MobilePairAgain(t) }
+func TestKajiCampusLandscape(t *testing.T) { navigation.CampusLandscape(t) }
+func TestKajiStarterTeam(t *testing.T)     { automation.StarterTeam(t, true) }

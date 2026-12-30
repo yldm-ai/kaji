@@ -234,12 +234,12 @@ func BenchmarkReviewNotesThreadsAndUnresolved_80Items(b *testing.B) {
 	}
 	for i := range 80 {
 		items = append(items, protocol.PRTimelineItem{
-			ID:        fmt.Sprintf("rc-%03d", i),
-			Kind:      "review_comment",
-			ThreadID:  fmt.Sprintf("th-%02d", i%25),
-			ReviewID:  fmt.Sprintf("rev-%02d", i%20),
-			Author:    fmt.Sprintf("reviewer-%d", i%5),
-			Path:      fmt.Sprintf("apps/internal/file_%02d.go", i%10),
+			ID:         fmt.Sprintf("rc-%03d", i),
+			Kind:       "review_comment",
+			ThreadID:   fmt.Sprintf("th-%02d", i%25),
+			ReviewID:   fmt.Sprintf("rev-%02d", i%20),
+			Author:     fmt.Sprintf("reviewer-%d", i%5),
+			Path:       fmt.Sprintf("apps/internal/file_%02d.go", i%10),
 			Line:       10 + i,
 			Body:       fmt.Sprintf("Please check line %d", 10+i),
 			IsResolved: i%3 == 0,

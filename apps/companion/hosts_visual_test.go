@@ -16,7 +16,7 @@ func seedOverloadedHosts(s *state.AppState) {
 	cpuHigh, loadHigh := 92.0, 7.4
 	memTotal, memAvail := uint64(32<<30), uint64(3<<30)
 	cpuMid, loadMid := 48.0, 3.1
-	memAvailBuild := uint64(2<<30)
+	memAvailBuild := uint64(2 << 30)
 	s.Hosts.Set([]state.HostEntry{
 		{ID: "studio", Name: "Mac Studio", URL: "ws://192.168.1.20:6767/ws"},
 	})

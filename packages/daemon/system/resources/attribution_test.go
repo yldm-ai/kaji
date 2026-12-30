@@ -82,9 +82,9 @@ func TestAttributeKeepsAnOwnerAcrossSleepAndClockChange(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct {
-		name              string
+		name               string
 		monoDiff, wallDiff time.Duration
-		want              bool
+		want               bool
 	}{
 		{"slept for half of the hour", 30 * time.Minute, time.Hour, true},
 		{"the clock was set by one day", time.Hour, 25 * time.Hour, true},

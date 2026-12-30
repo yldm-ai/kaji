@@ -82,10 +82,10 @@ func TestDesktopNotifiesForBackgroundHost(t *testing.T) {
 
 	// Trigger a real permission prompt on the non-active background daemon.
 	wsResp, err := bgOwner.CreateWorkspace(context.Background(), protocol.CreateWorkspaceRequest{
-		Cwd:           t.TempDir(),
-		Title:         "Remote Build",
+		Cwd:            t.TempDir(),
+		Title:          "Remote Build",
 		InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Build Task"},
-		InitialPrompt: "Run shell verification with permission",
+		InitialPrompt:  "Run shell verification with permission",
 	})
 	if err != nil {
 		t.Fatal(err)
