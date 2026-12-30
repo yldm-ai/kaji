@@ -283,6 +283,7 @@ type compactUsageRec struct {
 	modelID    uint16
 	projID     uint16
 	projNameID uint16
+	workdirID  uint16
 }
 
 type secretScopeKey struct {
@@ -3766,7 +3767,7 @@ func (s *Store) prepareHotStmts() error {
 	prep(w, &ps.upsertBotConnectorNoSecret, `INSERT INTO bot_connectors(id, bot_id, kind, webhook_secret, data, updated_at) VALUES(?,?,?,'',?,?) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertBotChat, `INSERT INTO bot_chats(address, connector_id, data, updated_at) VALUES(?,?,?,?) ON CONFLICT(address) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertPlugin, `INSERT INTO plugins(id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
-	prep(w, &ps.insertUsageRecord, `INSERT INTO usage_records(turn_id, session_id, project_id, project, provider, model, ended_at, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(turn_id) DO NOTHING`)
+	prep(w, &ps.insertUsageRecord, `INSERT INTO usage_records(turn_id, session_id, project_id, project, workdir, provider, model, ended_at, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(turn_id) DO NOTHING`)
 	prep(w, &ps.upsertMcpServer, `INSERT INTO mcp_servers(scope, scope_id, name, disabled, config, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(scope, scope_id, name) DO UPDATE SET disabled=excluded.disabled, config=excluded.config, updated_at=excluded.updated_at`)
 	prep(w, &ps.deleteMcpServer, `DELETE FROM mcp_servers WHERE scope = ? AND scope_id = ? AND name = ?`)
 	prep(w, &ps.upsertCloudNode, `INSERT INTO cloud_nodes(id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
@@ -3877,9 +3878,9 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.getPlugin, `SELECT data FROM plugins WHERE id = ?`)
 	prep(r, &ps.listPlugins, `SELECT id, data FROM plugins ORDER BY id ASC`)
 	prep(r, &ps.usageMinEnded, `SELECT MIN(ended_at) FROM usage_records`)
-	prep(r, &ps.usageRecordsSince, `SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown FROM usage_records WHERE ended_at >= ? AND ended_at < ? ORDER BY ended_at ASC`)
-	prep(r, &ps.usageRecordsAll, `SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown FROM usage_records ORDER BY ended_at ASC LIMIT 65537`)
-	prep(r, &ps.usageHistoryUniform, `SELECT MIN((ended_at - ?) / ?, ?) AS pidx, provider, model, project_id, MAX(project), COUNT(*), SUM(input_tokens), SUM(cached_input_tokens), SUM(output_tokens), SUM(cost_usd), MAX(cost_unknown) FROM usage_records WHERE ended_at >= ? AND ended_at < ? GROUP BY pidx, provider, model, project_id ORDER BY pidx ASC`)
+	prep(r, &ps.usageRecordsSince, `SELECT ended_at, provider, model, project_id, project, workdir, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown FROM usage_records WHERE ended_at >= ? AND ended_at < ? ORDER BY ended_at ASC`)
+	prep(r, &ps.usageRecordsAll, `SELECT ended_at, provider, model, project_id, project, workdir, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown FROM usage_records ORDER BY ended_at ASC LIMIT 65537`)
+	prep(r, &ps.usageHistoryUniform, `SELECT MIN((ended_at - ?) / ?, ?) AS pidx, provider, model, project_id, MAX(project), workdir, COUNT(*), SUM(input_tokens), SUM(cached_input_tokens), SUM(output_tokens), SUM(cost_usd), MAX(cost_unknown) FROM usage_records WHERE ended_at >= ? AND ended_at < ? GROUP BY pidx, provider, model, project_id, workdir ORDER BY pidx ASC`)
 	prep(r, &ps.usageTokens, `SELECT provider, SUM(input_tokens), SUM(cached_input_tokens), SUM(output_tokens) FROM usage_records GROUP BY provider`)
 	prep(r, &ps.listMcpServers, `SELECT name, disabled, config, updated_at FROM mcp_servers WHERE scope = ? AND scope_id = ? ORDER BY name ASC`)
 	prep(r, &ps.listCloudNodes, `SELECT data FROM cloud_nodes ORDER BY rowid`)
@@ -4026,7 +4027,7 @@ func (c *storeCache) internUsageLocked(s string) (uint16, bool) {
 	return uint16(id), true
 }
 
-func (c *storeCache) noteUsageRecordSaved(endedAt int64, provider, model, projectID, project string, inTok, cachedTok, outTok int64, costUSD float64, costUnknown, inserted bool) {
+func (c *storeCache) noteUsageRecordSaved(endedAt int64, provider, model, projectID, project, workdir string, inTok, cachedTok, outTok int64, costUSD float64, costUnknown, inserted bool) {
 	c.mu.Lock()
 	c.usageGen++
 	c.usageTokensValid = false
@@ -4051,7 +4052,8 @@ func (c *storeCache) noteUsageRecordSaved(endedAt int64, provider, model, projec
 				modelID, ok2 := c.internUsageLocked(model)
 				projID, ok3 := c.internUsageLocked(projectID)
 				projNameID, ok4 := c.internUsageLocked(project)
-				if !ok1 || !ok2 || !ok3 || !ok4 {
+				workdirID, ok5 := c.internUsageLocked(workdir)
+				if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 {
 					c.usageLogValid = false
 					c.usageLogOverflow = true
 					c.usageLog = nil
@@ -4069,6 +4071,7 @@ func (c *storeCache) noteUsageRecordSaved(endedAt int64, provider, model, projec
 						modelID:    modelID,
 						projID:     projID,
 						projNameID: projNameID,
+						workdirID:  workdirID,
 					}
 					n := len(c.usageLog)
 					if n == 0 || endedAt >= c.usageLog[n-1].endedAt {

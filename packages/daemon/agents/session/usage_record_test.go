@@ -24,7 +24,7 @@ func TestTurnsAreRecordedInTheUsageHistory(t *testing.T) {
 		return row
 	}
 	ag := createLimitSession(t, mgr, protocol.CreateSessionRequest{Prompt: "cost:0.25,0.5"})
-	want := protocol.UsageHistoryRow{Provider: "limit-test", Turns: 1, InputTokens: 100, OutputTokens: 50, CostUSD: 0.5}
+	want := protocol.UsageHistoryRow{Provider: "limit-test", Workdir: ag.Cwd, Turns: 1, InputTokens: 100, OutputTokens: 50, CostUSD: 0.5}
 	if got := history(); got != want {
 		t.Fatalf("after the first turn: %+v, want %+v", got, want)
 	}

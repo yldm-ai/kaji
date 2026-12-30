@@ -63,3 +63,33 @@ A cost with + or unknown leaves out turns whose cost is not known.
 		t.Errorf("table:\n%s\nwant:\n%s", out.String(), want)
 	}
 }
+
+func TestUsageHistoryFilterSortAndNewGroupings(t *testing.T) {
+	hour := time.Date(2026, 3, 2, 15, 0, 0, 0, time.Local)
+	history := protocol.UsageHistory{Rows: []protocol.UsageHistoryRow{
+		{Start: hour, Provider: "codex", Model: "gpt-5", Project: "app", Workdir: "/work/app/wt-a", ServerID: "srv-1", ServerName: "build", Turns: 3, InputTokens: 900, OutputTokens: 100, CostUSD: 0.25},
+		{Start: hour.Add(time.Hour), Provider: "claude", Model: "opus", Project: "app", Workdir: "/work/app/wt-b", ServerID: "srv-2", ServerName: "studio", Turns: 1, InputTokens: 200, OutputTokens: 50, CostUSD: 2.00},
+	}}
+	for by, want := range map[string]string{
+		"hour":    "2026-03-02 15:00 2026-03-02 16:00",
+		"workdir": "/work/app/wt-a /work/app/wt-b",
+		"server":  "build studio",
+	} {
+		var keys []string
+		for _, g := range history.Totals(usageHistoryKeys[by]) {
+			keys = append(keys, g.Key)
+		}
+		if got := strings.Join(keys, " "); got != want {
+			t.Errorf("by %s: %q, want %q", by, got, want)
+		}
+	}
+	filtered := history.Filter(protocol.UsageHistoryFilter{Workdir: "/work/app/wt-b"})
+	if len(filtered.Rows) != 1 || filtered.Rows[0].Provider != "claude" {
+		t.Fatalf("filtered = %+v", filtered.Rows)
+	}
+	totals := history.Totals(usageHistoryKeys["provider"])
+	protocol.SortUsageTotalsByCost(totals)
+	if len(totals) != 2 || totals[0].Key != "claude" || totals[1].Key != "codex" {
+		t.Fatalf("cost-sorted totals = %+v", totals)
+	}
+}

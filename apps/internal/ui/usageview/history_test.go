@@ -103,3 +103,48 @@ func TestSpend(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoryBarsCostAndHourly(t *testing.T) {
+	hours := protocol.UsageHistoryHours(time.Date(2026, 12, 30, 14, 15, 0, 0, time.UTC), 3)
+	view := &state.UsageHistoryView{
+		Starts: hours,
+		Hourly: true,
+		History: protocol.UsageHistory{Rows: []protocol.UsageHistoryRow{
+			{Start: hours[0], Provider: "codex", Turns: 1, InputTokens: 1000, CostUSD: 0.25},
+			{Start: hours[2], Provider: "claude", Turns: 1, InputTokens: 100, CostUSD: 1.00},
+		}},
+	}
+	if isHistoryYear(view) {
+		t.Fatal("hourly view must not show as calendar")
+	}
+	costBars := historyBarsWithMetric(view, state.UsageMetricCost)
+	if len(costBars) != 3 || costBars[0].Share != 0.25 || costBars[1].Share != 0 || costBars[2].Share != 1 {
+		t.Fatalf("costBars = %+v", costBars)
+	}
+	if costBars[0].dateKey != "2026-12-30T12" || costBars[2].dateKey != "2026-12-30T14" {
+		t.Fatalf("hourly dateKeys = %q, %q", costBars[0].dateKey, costBars[2].dateKey)
+	}
+}
+
+func TestHistoryTotalsMetricAndNewGroupings(t *testing.T) {
+	day := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
+	view := &state.UsageHistoryView{
+		Starts: []time.Time{day},
+		History: protocol.UsageHistory{Rows: []protocol.UsageHistoryRow{
+			{Start: day, Provider: "codex", Model: "gpt-5", Workdir: "/repo/a", ServerID: "srv-1", ServerName: "Build", Turns: 2, InputTokens: 1000, CostUSD: 0.2},
+			{Start: day, Provider: "claude", Model: "opus", Workdir: "/repo/b", ServerID: "srv-2", ServerName: "Studio", Turns: 1, InputTokens: 100, CostUSD: 2.0},
+		}},
+	}
+	byProviderCost := historyTotalsWithMetric(view, state.UsageByProvider, state.UsageMetricCost)
+	if len(byProviderCost) != 2 || byProviderCost[0].Key != "claude" || byProviderCost[1].Key != "codex" {
+		t.Fatalf("byProviderCost = %+v", byProviderCost)
+	}
+	byWorkdirTokens := historyTotalsWithMetric(view, state.UsageByWorkdir, state.UsageMetricTokens)
+	if len(byWorkdirTokens) != 2 || byWorkdirTokens[0].Key != "/repo/a" || byWorkdirTokens[1].Key != "/repo/b" {
+		t.Fatalf("byWorkdirTokens = %+v", byWorkdirTokens)
+	}
+	byServerCost := historyTotalsWithMetric(view, state.UsageByServer, state.UsageMetricCost)
+	if len(byServerCost) != 2 || byServerCost[0].Key != "Studio" || byServerCost[1].Key != "Build" {
+		t.Fatalf("byServerCost = %+v", byServerCost)
+	}
+}

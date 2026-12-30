@@ -58,7 +58,7 @@ func (m *Manager) recordUsageLocked(la *liveSession, turnID string, res *provide
 	untold := used && !spend.told && !la.limits.tellsUnknown
 	m.endAutomationTurn(la.snap.Labels[protocol.LabelAutomation], la.snap.Provider, cmp.Or(model, la.snap.Model), spend.costUnknown || untold)
 	err := m.store.SaveUsageRecord(store.UsageRecord{
-		TurnID: turnID, SessionID: la.snap.ID, WorkspaceID: la.snap.WorkspaceID,
+		TurnID: turnID, SessionID: la.snap.ID, WorkspaceID: la.snap.WorkspaceID, Workdir: la.snap.Cwd,
 		Provider: la.snap.Provider, Model: cmp.Or(model, la.snap.Model),
 		EndedAt: time.Now(), Usage: spend.tokens, CostUSD: spend.cost, CostUnknown: spend.costUnknown,
 	})

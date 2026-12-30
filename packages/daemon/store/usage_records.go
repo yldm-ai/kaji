@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS usage_records (
 	session_id TEXT NOT NULL,
 	project_id TEXT NOT NULL,
 	project TEXT NOT NULL,
+	workdir TEXT NOT NULL DEFAULT '',
 	provider TEXT NOT NULL,
 	model TEXT NOT NULL,
 	ended_at INTEGER NOT NULL,
@@ -34,17 +35,30 @@ func (s *Store) migrateUsageRecords() error {
 	if _, err := s.db.Exec(usageRecordsSchema); err != nil {
 		return err
 	}
-	var has int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('usage_records') WHERE name = 'cost_unknown'`).Scan(&has); err != nil || has > 0 {
-		return err
+	for _, col := range []struct {
+		name string
+		ddl  string
+	}{
+		{"cost_unknown", `ALTER TABLE usage_records ADD COLUMN cost_unknown INTEGER NOT NULL DEFAULT 0`},
+		{"workdir", `ALTER TABLE usage_records ADD COLUMN workdir TEXT NOT NULL DEFAULT ''`},
+	} {
+		var has int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('usage_records') WHERE name = ?`, col.name).Scan(&has); err != nil {
+			return err
+		}
+		if has == 0 {
+			if _, err := s.db.Exec(col.ddl); err != nil {
+				return err
+			}
+		}
 	}
-	_, err := s.db.Exec(`ALTER TABLE usage_records ADD COLUMN cost_unknown INTEGER NOT NULL DEFAULT 0`)
-	return err
+	return nil
 }
 
 // UsageRecord is what one turn used. Usage.TotalCostUSD is not read, as it goes on over turns; CostUSD is the turn's own, and CostUnknown says that it leaves out some of what the turn used, as nobody knows what that cost.
 type UsageRecord struct {
 	TurnID, SessionID, WorkspaceID string
+	Workdir                        string
 	Provider, Model                string
 	EndedAt                        time.Time
 	Usage                          protocol.SessionUsage
@@ -95,12 +109,12 @@ func (s *Store) SaveUsageRecord(r UsageRecord) error {
 		err error
 	)
 	if s.stmts != nil && s.stmts.insertUsageRecord != nil {
-		res, err = s.stmts.insertUsageRecord.Exec(r.TurnID, r.SessionID, projectID, projectName, r.Provider, r.Model, endedAt, r.Usage.InputTokens, r.Usage.CachedInputTokens, r.Usage.OutputTokens, r.CostUSD, r.CostUnknown)
+		res, err = s.stmts.insertUsageRecord.Exec(r.TurnID, r.SessionID, projectID, projectName, r.Workdir, r.Provider, r.Model, endedAt, r.Usage.InputTokens, r.Usage.CachedInputTokens, r.Usage.OutputTokens, r.CostUSD, r.CostUnknown)
 	} else {
 		res, err = s.db.Exec(`
-			INSERT INTO usage_records(turn_id, session_id, project_id, project, provider, model, ended_at, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(turn_id) DO NOTHING
-		`, r.TurnID, r.SessionID, projectID, projectName, r.Provider, r.Model, endedAt, r.Usage.InputTokens, r.Usage.CachedInputTokens, r.Usage.OutputTokens, r.CostUSD, r.CostUnknown)
+			INSERT INTO usage_records(turn_id, session_id, project_id, project, workdir, provider, model, ended_at, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(turn_id) DO NOTHING
+		`, r.TurnID, r.SessionID, projectID, projectName, r.Workdir, r.Provider, r.Model, endedAt, r.Usage.InputTokens, r.Usage.CachedInputTokens, r.Usage.OutputTokens, r.CostUSD, r.CostUnknown)
 	}
 	if err != nil {
 		return err
@@ -112,7 +126,7 @@ func (s *Store) SaveUsageRecord(r UsageRecord) error {
 				inserted = true
 			}
 		}
-		s.cache.noteUsageRecordSaved(endedAt, r.Provider, r.Model, projectID, projectName, int64(r.Usage.InputTokens), int64(r.Usage.CachedInputTokens), int64(r.Usage.OutputTokens), r.CostUSD, r.CostUnknown, inserted)
+		s.cache.noteUsageRecordSaved(endedAt, r.Provider, r.Model, projectID, projectName, r.Workdir, int64(r.Usage.InputTokens), int64(r.Usage.CachedInputTokens), int64(r.Usage.OutputTokens), r.CostUSD, r.CostUnknown, inserted)
 	}
 	return nil
 }
@@ -121,30 +135,31 @@ type usageAggKey struct {
 	provider  string
 	model     string
 	projectID string
+	workdir   string
 }
 
-// compareConcat3 compares (a1+a2+a3) with (b1+b2+b3) lexicographically without allocating.
-func compareConcat3(a1, a2, a3, b1, b2, b3 string) int {
-	aParts := [3]string{a1, a2, a3}
-	bParts := [3]string{b1, b2, b3}
+// compareConcat4 compares (a1+a2+a3+a4) with (b1+b2+b3+b4) lexicographically without allocating.
+func compareConcat4(a1, a2, a3, a4, b1, b2, b3, b4 string) int {
+	aParts := [4]string{a1, a2, a3, a4}
+	bParts := [4]string{b1, b2, b3, b4}
 	ai, ao := 0, 0
 	bi, bo := 0, 0
 	for {
-		for ai < 3 && ao == len(aParts[ai]) {
+		for ai < 4 && ao == len(aParts[ai]) {
 			ai++
 			ao = 0
 		}
-		for bi < 3 && bo == len(bParts[bi]) {
+		for bi < 4 && bo == len(bParts[bi]) {
 			bi++
 			bo = 0
 		}
-		if ai == 3 && bi == 3 {
+		if ai == 4 && bi == 4 {
 			return 0
 		}
-		if ai == 3 {
+		if ai == 4 {
 			return -1
 		}
-		if bi == 3 {
+		if bi == 4 {
 			return 1
 		}
 		as := aParts[ai][ao:]
@@ -165,7 +180,7 @@ func sortUsagePeriodRows(rows []protocol.UsageHistoryRow) {
 	slices.SortStableFunc(rows, func(a, b protocol.UsageHistoryRow) int {
 		return cmp.Or(
 			cmp.Compare(b.InputTokens+b.OutputTokens, a.InputTokens+a.OutputTokens),
-			compareConcat3(a.Provider, a.Model, a.ProjectID, b.Provider, b.Model, b.ProjectID),
+			compareConcat4(a.Provider, a.Model, a.ProjectID, a.Workdir, b.Provider, b.Model, b.ProjectID, b.Workdir),
 		)
 	})
 }
@@ -182,7 +197,7 @@ func (s *Store) loadUsageLog(gen uint64) error {
 		rows, err = s.stmts.usageRecordsAll.Query()
 	} else {
 		rows, err = s.roDB().Query(`
-			SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown
+			SELECT ended_at, provider, model, project_id, project, workdir, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown
 			FROM usage_records
 			ORDER BY ended_at ASC
 			LIMIT 65537
@@ -209,13 +224,13 @@ func (s *Store) loadUsageLog(gen uint64) error {
 	}
 
 	var (
-		endedAt                          int64
-		provider, model, projectID, proj string
-		inTok, cachedTok, outTok         int64
-		costUSD                          float64
-		costUnknown                      bool
+		endedAt                                   int64
+		provider, model, projectID, proj, workdir string
+		inTok, cachedTok, outTok                  int64
+		costUSD                                   float64
+		costUnknown                               bool
 	)
-	scanArgs := []any{&endedAt, &provider, &model, &projectID, &proj, &inTok, &cachedTok, &outTok, &costUSD, &costUnknown}
+	scanArgs := []any{&endedAt, &provider, &model, &projectID, &proj, &workdir, &inTok, &cachedTok, &outTok, &costUSD, &costUnknown}
 	recs := make([]compactUsageRec, 0, 256)
 	overflow := false
 	for rows.Next() {
@@ -230,7 +245,8 @@ func (s *Store) loadUsageLog(gen uint64) error {
 		modelID, ok2 := internStr(model)
 		projID, ok3 := internStr(projectID)
 		projNameID, ok4 := internStr(proj)
-		if !ok1 || !ok2 || !ok3 || !ok4 {
+		workdirID, ok5 := internStr(workdir)
+		if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 {
 			overflow = true
 			break
 		}
@@ -245,6 +261,7 @@ func (s *Store) loadUsageLog(gen uint64) error {
 			modelID:    modelID,
 			projID:     projID,
 			projNameID: projNameID,
+			workdirID:  workdirID,
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -315,7 +332,7 @@ func (c *storeCache) usageHistoryFromLog(starts []time.Time) (protocol.UsageHist
 	// Pre-size output slice to avoid repeated slice growths on 365-day histories.
 	out.Rows = make([]protocol.UsageHistoryRow, 0, min(len(recs)-lo, len(starts)*4))
 
-	// Packed uint64 key: provID (bits 32..47) | modelID (bits 16..31) | projID (bits 0..15).
+	// Packed 64-bit key: provID (48..63) | modelID (32..47) | projID (16..31) | workdirID (0..15).
 	// For small per-period bucket counts (<=16), linear scan over stack-allocated keys avoids map allocations completely.
 	type smallBucket struct {
 		key        uint64
@@ -357,7 +374,7 @@ func (c *storeCache) usageHistoryFromLog(starts []time.Time) (protocol.UsageHist
 			}
 		}
 
-		k := (uint64(rec.provID) << 32) | (uint64(rec.modelID) << 16) | uint64(rec.projID)
+		k := (uint64(rec.provID) << 48) | (uint64(rec.modelID) << 32) | (uint64(rec.projID) << 16) | uint64(rec.workdirID)
 		if largeMap == nil {
 			found := -1
 			for j := 0; j < smallLen; j++ {
@@ -393,6 +410,7 @@ func (c *storeCache) usageHistoryFromLog(starts []time.Time) (protocol.UsageHist
 					Model:             intern[rec.modelID],
 					ProjectID:         intern[rec.projID],
 					Project:           intern[rec.projNameID],
+					Workdir:           intern[rec.workdirID],
 					Turns:             1,
 					InputTokens:       rec.inTok,
 					CachedInputTokens: rec.cachedTok,
@@ -427,6 +445,7 @@ func (c *storeCache) usageHistoryFromLog(starts []time.Time) (protocol.UsageHist
 				Model:             intern[rec.modelID],
 				ProjectID:         intern[rec.projID],
 				Project:           intern[rec.projNameID],
+				Workdir:           intern[rec.workdirID],
 				Turns:             1,
 				InputTokens:       rec.inTok,
 				CachedInputTokens: rec.cachedTok,
@@ -572,10 +591,10 @@ func (s *Store) usageHistorySQL(starts []time.Time) (protocol.UsageHistory, erro
 			rows, err = s.stmts.usageHistoryUniform.Query(queryStart, uniformStep, maxRel, queryStart, usageMaxEndUnix)
 		} else {
 			rows, err = s.roDB().Query(`
-				SELECT MIN((ended_at - ?) / ?, ?) AS pidx, provider, model, project_id, MAX(project), COUNT(*), SUM(input_tokens), SUM(cached_input_tokens), SUM(output_tokens), SUM(cost_usd), MAX(cost_unknown)
+				SELECT MIN((ended_at - ?) / ?, ?) AS pidx, provider, model, project_id, MAX(project), workdir, COUNT(*), SUM(input_tokens), SUM(cached_input_tokens), SUM(output_tokens), SUM(cost_usd), MAX(cost_unknown)
 				FROM usage_records
 				WHERE ended_at >= ? AND ended_at < ?
-				GROUP BY pidx, provider, model, project_id
+				GROUP BY pidx, provider, model, project_id, workdir
 				ORDER BY pidx ASC
 			`, queryStart, uniformStep, maxRel, queryStart, usageMaxEndUnix)
 		}
@@ -585,14 +604,14 @@ func (s *Store) usageHistorySQL(starts []time.Time) (protocol.UsageHistory, erro
 		defer rows.Close()
 
 		var (
-			relIdx                           int64
-			provider, model, projectID, proj string
-			turns                            int
-			inTok, cachedTok, outTok         int64
-			costUSD                          float64
-			costUnknown                      bool
+			relIdx                                    int64
+			provider, model, projectID, proj, workdir string
+			turns                                     int
+			inTok, cachedTok, outTok                  int64
+			costUSD                                   float64
+			costUnknown                               bool
 		)
-		scanArgs := []any{&relIdx, &provider, &model, &projectID, &proj, &turns, &inTok, &cachedTok, &outTok, &costUSD, &costUnknown}
+		scanArgs := []any{&relIdx, &provider, &model, &projectID, &proj, &workdir, &turns, &inTok, &cachedTok, &outTok, &costUSD, &costUnknown}
 		curRel := int64(-1)
 		periodStartIdx := 0
 		for rows.Next() {
@@ -610,6 +629,7 @@ func (s *Store) usageHistorySQL(starts []time.Time) (protocol.UsageHistory, erro
 				Model:             model,
 				ProjectID:         projectID,
 				Project:           proj,
+				Workdir:           workdir,
 				Turns:             turns,
 				InputTokens:       inTok,
 				CachedInputTokens: cachedTok,
@@ -635,7 +655,7 @@ func (s *Store) usageHistorySQL(starts []time.Time) (protocol.UsageHistory, erro
 		rows, err = s.stmts.usageRecordsSince.Query(queryStart, usageMaxEndUnix)
 	} else {
 		rows, err = s.roDB().Query(`
-			SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown
+			SELECT ended_at, provider, model, project_id, project, workdir, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown
 			FROM usage_records
 			WHERE ended_at >= ? AND ended_at < ?
 			ORDER BY ended_at ASC
@@ -650,13 +670,13 @@ func (s *Store) usageHistorySQL(starts []time.Time) (protocol.UsageHistory, erro
 	periodStartIdx := 0
 	aggIdx := make(map[usageAggKey]int, 16)
 	var (
-		endedAt                          int64
-		provider, model, projectID, proj string
-		inTok, cachedTok, outTok         int64
-		costUSD                          float64
-		costUnknown                      bool
+		endedAt                                   int64
+		provider, model, projectID, proj, workdir string
+		inTok, cachedTok, outTok                  int64
+		costUSD                                   float64
+		costUnknown                               bool
 	)
-	scanArgs := []any{&endedAt, &provider, &model, &projectID, &proj, &inTok, &cachedTok, &outTok, &costUSD, &costUnknown}
+	scanArgs := []any{&endedAt, &provider, &model, &projectID, &proj, &workdir, &inTok, &cachedTok, &outTok, &costUSD, &costUnknown}
 	for rows.Next() {
 		if err := rows.Scan(scanArgs...); err != nil {
 			return out, err
@@ -671,7 +691,7 @@ func (s *Store) usageHistorySQL(starts []time.Time) (protocol.UsageHistory, erro
 				pIdx++
 			}
 		}
-		k := usageAggKey{provider: provider, model: model, projectID: projectID}
+		k := usageAggKey{provider: provider, model: model, projectID: projectID, workdir: workdir}
 		if idx, ok := aggIdx[k]; ok {
 			r := &out.Rows[idx]
 			if proj > r.Project {
@@ -691,6 +711,7 @@ func (s *Store) usageHistorySQL(starts []time.Time) (protocol.UsageHistory, erro
 				Model:             model,
 				ProjectID:         projectID,
 				Project:           proj,
+				Workdir:           workdir,
 				Turns:             1,
 				InputTokens:       inTok,
 				CachedInputTokens: cachedTok,

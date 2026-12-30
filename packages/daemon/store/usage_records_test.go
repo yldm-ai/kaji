@@ -92,15 +92,42 @@ func TestUsageRecordsOfAnEarlierVersion(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := st.SaveUsageRecord(UsageRecord{TurnID: "new", SessionID: "s", Provider: "kaji", EndedAt: time.Now(), Usage: protocol.SessionUsage{InputTokens: 1}, CostUnknown: true}); err != nil {
+		if err := st.SaveUsageRecord(UsageRecord{TurnID: "new", SessionID: "s", Provider: "kaji", Workdir: "/work/repo", EndedAt: time.Now(), Usage: protocol.SessionUsage{InputTokens: 1}, CostUnknown: true}); err != nil {
 			t.Fatal(err)
 		}
-		var known, unknown string
-		if err := st.db.QueryRow(`SELECT (SELECT group_concat(turn_id) FROM usage_records WHERE cost_unknown = 0), (SELECT group_concat(turn_id) FROM usage_records WHERE cost_unknown = 1)`).Scan(&known, &unknown); err != nil || known != "old" || unknown != "new" {
-			t.Fatalf("known %q, unknown %q, %v", known, unknown, err)
+		var known, unknown, workdir string
+		if err := st.db.QueryRow(`SELECT (SELECT group_concat(turn_id) FROM usage_records WHERE cost_unknown = 0), (SELECT group_concat(turn_id) FROM usage_records WHERE cost_unknown = 1), (SELECT workdir FROM usage_records WHERE turn_id = 'new')`).Scan(&known, &unknown, &workdir); err != nil || known != "old" || unknown != "new" || workdir != "/work/repo" {
+			t.Fatalf("known %q, unknown %q, workdir %q, %v", known, unknown, workdir, err)
 		}
 		if err := st.Close(); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestUsageHistoryWorkdirGrouping(t *testing.T) {
+	st := openSearchStore(t)
+	day := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
+	if err := st.SaveUsageRecord(UsageRecord{TurnID: "t1", SessionID: "s1", Provider: "claude", Model: "sonnet", Workdir: "/repo/wt-a", EndedAt: day.Add(time.Hour), Usage: protocol.SessionUsage{InputTokens: 100, OutputTokens: 20}, CostUSD: 0.3}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveUsageRecord(UsageRecord{TurnID: "t2", SessionID: "s2", Provider: "claude", Model: "sonnet", Workdir: "/repo/wt-b", EndedAt: day.Add(2 * time.Hour), Usage: protocol.SessionUsage{InputTokens: 200, OutputTokens: 40}, CostUSD: 0.6}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveUsageRecord(UsageRecord{TurnID: "t3", SessionID: "s1", Provider: "claude", Model: "sonnet", Workdir: "/repo/wt-a", EndedAt: day.Add(3 * time.Hour), Usage: protocol.SessionUsage{InputTokens: 50, OutputTokens: 10}, CostUSD: 0.15}); err != nil {
+		t.Fatal(err)
+	}
+	h, err := st.UsageHistory([]time.Time{day})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h.Rows) != 2 {
+		t.Fatalf("len(Rows) = %d, want 2 (%+v)", len(h.Rows), h.Rows)
+	}
+	if h.Rows[0].Workdir != "/repo/wt-b" || h.Rows[0].Turns != 1 || h.Rows[0].InputTokens != 200 {
+		t.Fatalf("row[0] = %+v", h.Rows[0])
+	}
+	if h.Rows[1].Workdir != "/repo/wt-a" || h.Rows[1].Turns != 2 || h.Rows[1].InputTokens != 150 {
+		t.Fatalf("row[1] = %+v", h.Rows[1])
 	}
 }

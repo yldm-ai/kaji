@@ -152,4 +152,11 @@ func TestJoinHistories(t *testing.T) {
 	if len(got.Rows) != 3 || got.Since != &early {
 		t.Errorf("joined to %+v", got)
 	}
+	named := joinHistoriesWithNames(
+		map[string]protocol.UsageHistory{"": {Rows: []protocol.UsageHistoryRow{row}}, "srv-b": {Rows: []protocol.UsageHistoryRow{row}}},
+		map[string]string{"": "Laptop", "srv-b": "Build"},
+	)
+	if len(named.Rows) != 2 || named.Rows[0].ServerName != "Laptop" || named.Rows[1].ServerID != "srv-b" || named.Rows[1].ServerName != "Build" {
+		t.Errorf("named joined = %+v", named.Rows)
+	}
 }

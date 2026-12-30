@@ -55,26 +55,34 @@ func formatLocalDateOnly(t time.Time) string {
 
 // usageHistoryKeys name the groups of kaji usage history --by.
 var usageHistoryKeys = map[string]func(protocol.UsageHistoryRow) string{
+	"hour":     func(r protocol.UsageHistoryRow) string { return r.Start.Local().Format("2006-01-02 15:00") },
 	"day":      func(r protocol.UsageHistoryRow) string { return formatLocalDateOnly(r.Start) },
 	"month":    func(r protocol.UsageHistoryRow) string { return formatLocalDateOnly(r.Start)[:len("2006-01")] },
 	"provider": func(r protocol.UsageHistoryRow) string { return r.Provider },
 	"model":    func(r protocol.UsageHistoryRow) string { return r.Provider + "/" + cmp.Or(r.Model, "default") },
 	"project":  func(r protocol.UsageHistoryRow) string { return cmp.Or(r.Project, r.ProjectID, "-") },
+	"workdir":  func(r protocol.UsageHistoryRow) string { return cmp.Or(r.Workdir, "-") },
+	"server":   func(r protocol.UsageHistoryRow) string { return cmp.Or(r.ServerName, r.ServerID, "-") },
 }
 
 func newUsageHistoryCmd() *cobra.Command {
-	var days int
+	var days, hours int
 	var all bool
-	var by string
+	var fromStr, toStr string
+	var by, sortBy string
+	var filter protocol.UsageHistoryFilter
 	cmd := &cobra.Command{
 		Use:   "history",
-		Short: "Show the tokens and spend of past turns by day, month, provider, model or project",
-		Long:  "Show the tokens and spend of the turns that ended in the last days, today included, or with --all of every recorded turn, by day, month, provider, model or project. Input leaves out what the model read from its cache, which has a column of its own. Deleted sessions stay counted.",
+		Short: "Show the tokens and spend of past turns with time, provider, model, project, and workdir filters",
+		Long:  "Show the tokens and spend of recorded turns over the last days, hours (--hours), custom date range (--from/--to), or every recorded turn (--all), grouped by hour, day, month, provider, model, project, workdir or server, and filtered by provider, model, project or workdir. Input leaves out what the model read from its cache, which has a column of its own. Deleted sessions stay counted.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			key := usageHistoryKeys[by]
 			if key == nil {
-				return fmt.Errorf("--by takes day, month, provider, model or project, not %q", by)
+				return fmt.Errorf("--by takes hour, day, month, provider, model, project, workdir or server, not %q", by)
+			}
+			if sortBy != "tokens" && sortBy != "cost" {
+				return fmt.Errorf("--sort takes tokens or cost, not %q", sortBy)
 			}
 			if all && by == "day" {
 				if cmd.Flags().Changed("by") {
@@ -82,8 +90,44 @@ func newUsageHistoryCmd() *cobra.Command {
 				}
 				by, key = "month", usageHistoryKeys["month"]
 			}
-			if days < 1 || days > protocol.MaxUsageHistoryPeriods {
-				return fmt.Errorf("--days takes 1 to %d", protocol.MaxUsageHistoryPeriods)
+			if hours > 0 && by == "day" && !cmd.Flags().Changed("by") {
+				by, key = "hour", usageHistoryKeys["hour"]
+			}
+			var starts []time.Time
+			var err error
+			switch {
+			case all:
+				starts = protocol.UsageHistoryMonths(time.Now())
+			case hours > 0:
+				if hours > protocol.MaxUsageHistoryPeriods {
+					return fmt.Errorf("--hours takes 1 to %d", protocol.MaxUsageHistoryPeriods)
+				}
+				starts = protocol.UsageHistoryHours(time.Now(), hours)
+			case fromStr != "" || toStr != "":
+				now := time.Now()
+				from := now.AddDate(0, 0, -29)
+				if fromStr != "" {
+					from, err = time.ParseInLocation(time.DateOnly, fromStr, time.Local)
+					if err != nil {
+						return fmt.Errorf("invalid --from date %q (want YYYY-MM-DD)", fromStr)
+					}
+				}
+				to := now
+				if toStr != "" {
+					to, err = time.ParseInLocation(time.DateOnly, toStr, time.Local)
+					if err != nil {
+						return fmt.Errorf("invalid --to date %q (want YYYY-MM-DD)", toStr)
+					}
+				}
+				starts, err = protocol.UsageHistoryRange(from, to)
+				if err != nil {
+					return err
+				}
+			default:
+				if days < 1 || days > protocol.MaxUsageHistoryPeriods {
+					return fmt.Errorf("--days takes 1 to %d", protocol.MaxUsageHistoryPeriods)
+				}
+				starts = protocol.UsageHistoryDays(time.Now(), days)
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
@@ -92,30 +136,44 @@ func newUsageHistoryCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			starts := protocol.UsageHistoryDays(time.Now(), days)
-			if all {
-				starts = protocol.UsageHistoryMonths(time.Now())
-			}
 			history, err := cl.UsageHistory(ctx, starts)
 			if err != nil {
 				return err
 			}
-			rows := history.Totals(key)
-			if by != "day" && by != "month" {
-				protocol.SortUsageTotals(rows)
+			filtered := history.Filter(filter)
+			rows := filtered.Totals(key)
+			if by != "hour" && by != "day" && by != "month" {
+				if sortBy == "cost" {
+					protocol.SortUsageTotalsByCost(rows)
+				} else {
+					protocol.SortUsageTotals(rows)
+				}
 			}
 			ids := make([]string, len(rows))
 			for i, r := range rows {
 				ids[i] = r.Key
 			}
-			cmdutil.PrintOutputIDs(rows, ids, func() { writeUsageHistory(os.Stdout, rows, by, history.Since) })
+			cmdutil.PrintOutputIDs(rows, ids, func() { writeUsageHistory(os.Stdout, rows, by, filtered.Since) })
 			return nil
 		},
 	}
 	cmd.Flags().IntVar(&days, "days", 30, "Number of days, today included")
+	cmd.Flags().IntVar(&hours, "hours", 0, "Number of recent hours, this hour included (e.g. 24)")
+	cmd.Flags().StringVar(&fromStr, "from", "", "Start date YYYY-MM-DD (inclusive)")
+	cmd.Flags().StringVar(&toStr, "to", "", "End date YYYY-MM-DD (inclusive, default today)")
 	cmd.Flags().BoolVar(&all, "all", false, "Count every recorded turn")
 	cmd.MarkFlagsMutuallyExclusive("all", "days")
-	cmd.Flags().StringVar(&by, "by", "day", "Group by day, month, provider, model or project")
+	cmd.MarkFlagsMutuallyExclusive("all", "hours")
+	cmd.MarkFlagsMutuallyExclusive("days", "hours")
+	cmd.MarkFlagsMutuallyExclusive("all", "from")
+	cmd.MarkFlagsMutuallyExclusive("hours", "from")
+	cmd.MarkFlagsMutuallyExclusive("days", "from")
+	cmd.Flags().StringVar(&by, "by", "day", "Group by hour, day, month, provider, model, project, workdir or server")
+	cmd.Flags().StringVar(&sortBy, "sort", "tokens", "Sort non-time groups by tokens or cost")
+	cmd.Flags().StringVar(&filter.Provider, "provider", "", "Filter to one provider")
+	cmd.Flags().StringVar(&filter.Model, "model", "", "Filter to one model (or provider/model)")
+	cmd.Flags().StringVar(&filter.Project, "project", "", "Filter to one project ID or name")
+	cmd.Flags().StringVar(&filter.Workdir, "workdir", "", "Filter to one working directory")
 	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
@@ -167,6 +225,8 @@ func appendCost(dst []byte, costUSD float64, unknown bool) []byte {
 
 func usageHistoryHeader(by string) string {
 	switch by {
+	case "hour":
+		return "HOUR"
 	case "day":
 		return "DAY"
 	case "month":
@@ -177,6 +237,10 @@ func usageHistoryHeader(by string) string {
 		return "MODEL"
 	case "project":
 		return "PROJECT"
+	case "workdir":
+		return "WORKDIR"
+	case "server":
+		return "SERVER"
 	default:
 		return strings.ToUpper(by)
 	}

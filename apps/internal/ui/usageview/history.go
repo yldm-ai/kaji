@@ -2,6 +2,7 @@ package usageview
 
 import (
 	"cmp"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,15 +25,17 @@ const (
 	historySpendWidth = 124
 )
 
-// HistoryPeriods are the lengths of the period to choose from, in days.
-var HistoryPeriods = []int{7, 30, 90, historyYear, state.UsageAllTime}
+// HistoryPeriods are the lengths of the period to choose from.
+var HistoryPeriods = []int{state.UsageLast24Hours, 7, 30, 90, historyYear, state.UsageAllTime}
 
 // historyYear is the period that shows as a calendar.
 const historyYear = 365
 
-// HistoryPeriodLabel names the period of n days of HistoryPeriods.
+// HistoryPeriodLabel names the period of n of HistoryPeriods.
 func HistoryPeriodLabel(cx *core.Scope, n int) string {
 	switch n {
+	case state.UsageLast24Hours:
+		return "24h"
 	case historyYear:
 		return locales.UsageHistoryYear(cx)
 	case state.UsageAllTime:
@@ -41,7 +44,7 @@ func HistoryPeriodLabel(cx *core.Scope, n int) string {
 	return locales.UsageHistoryDays(cx, n)
 }
 
-// HistoryTotal reads the history now and again when the host changes, and returns what all its turns used.
+// HistoryTotal reads the history now and again when the host changes, and returns what all filtered turns used.
 func HistoryTotal(cx *core.Scope, app *state.AppState) *core.Memo[protocol.UsageTotal] {
 	h := app.Resources.History
 	cx.Effect(func() {
@@ -51,7 +54,7 @@ func HistoryTotal(cx *core.Scope, app *state.AppState) *core.Memo[protocol.Usage
 	})
 	return core.NewMemo(cx, func() protocol.UsageTotal {
 		var t protocol.UsageTotal
-		if v := h.View.Get(); v != nil {
+		if v := h.FilteredView(); v != nil {
 			rows := v.History.Rows
 			for i := range rows {
 				addHistoryRow(&t, &rows[i])
@@ -61,26 +64,195 @@ func HistoryTotal(cx *core.Scope, app *state.AppState) *core.Memo[protocol.Usage
 	})
 }
 
-// History is the History tab: what the turns of the chosen days used, by day and by model or project.
+// History is the History tab: what the turns of the chosen period used, with time, provider, model, and workdir filters and token/cost switching.
 func History(cx *core.Scope, app *state.AppState) core.Node {
 	h, colors := app.Resources.History, ui.ColorsOf(cx)
 	total := HistoryTotal(cx, app)
+	providers := core.NewMemoFunc(cx, h.Providers, slices.Equal[[]string])
+	models := core.NewMemoFunc(cx, h.Models, slices.Equal[[]string])
+	workdirs := core.NewMemoFunc(cx, h.Workdirs, slices.Equal[[]string])
+	fromDraft := core.NewSignal(cx, h.FromDate.GetUntracked())
+	toDraft := core.NewSignal(cx, h.ToDate.GetUntracked())
+	applyCustomRange := func() {
+		from, to := strings.TrimSpace(fromDraft.GetUntracked()), strings.TrimSpace(toDraft.GetUntracked())
+		if from == "" && to == "" {
+			return
+		}
+		h.SetCustomRange(from, to)
+	}
 	return core.View{
 		TestID: "usage-history",
 		Style:  core.Style{Gap: 16},
 		Children: []core.Node{
-			motion.Tabs[int]{
-				TestID: "usage-history-days",
-				Size:   ui.SizeSmall,
-				OptionsFunc: func() []ui.Option[int] {
-					opts := make([]ui.Option[int], len(HistoryPeriods))
-					for i, n := range HistoryPeriods {
-						opts[i] = ui.Option[int]{Value: n, Label: HistoryPeriodLabel(cx, n), TestID: "usage-history-days-" + strconv.Itoa(n)}
-					}
-					return opts
+			core.View{
+				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
+				Children: []core.Node{
+					motion.Tabs[int]{
+						TestID: "usage-history-days",
+						Size:   ui.SizeSmall,
+						OptionsFunc: func() []ui.Option[int] {
+							opts := make([]ui.Option[int], len(HistoryPeriods))
+							for i, n := range HistoryPeriods {
+								opts[i] = ui.Option[int]{Value: n, Label: HistoryPeriodLabel(cx, n), TestID: "usage-history-days-" + strconv.Itoa(n)}
+							}
+							return opts
+						},
+						Value:    h.Days.Get,
+						OnChange: h.SetDays,
+					},
+					motion.Tabs[string]{
+						TestID: "usage-history-metric",
+						Size:   ui.SizeSmall,
+						OptionsFunc: func() []ui.Option[string] {
+							return []ui.Option[string]{
+								{Value: state.UsageMetricTokens, Label: locales.UsageHistoryTokens(cx), TestID: "usage-history-metric-tokens"},
+								{Value: state.UsageMetricCost, Label: locales.PhThreadCost(cx), TestID: "usage-history-metric-cost"},
+							}
+						},
+						Value:    h.Metric.Get,
+						OnChange: h.Metric.Set,
+					},
 				},
-				Value:    h.Days.Get,
-				OnChange: h.SetDays,
+			},
+			// Composable filters: provider, model, workdir, and custom date range (all options dynamically derived from loaded rows).
+			core.View{
+				TestID: "usage-history-filters",
+				Style:  core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return len(providers.Get()) > 0 },
+						Then: func(cx *core.Scope) core.Node {
+							return motion.Select[string]{
+								TestID:    "usage-filter-provider",
+								LabelFunc: func() string { return locales.SchedulesProvider(cx) },
+								Style:     core.Style{MinWidth: core.Pt(132)},
+								Value:     h.Provider.Get,
+								OnChange:  h.SetProvider,
+								OptionsFunc: func() []ui.Option[string] {
+									ps := providers.Get()
+									opts := make([]ui.Option[string], 0, len(ps)+1)
+									opts = append(opts, ui.Option[string]{Value: "", Label: locales.SchedulesProvider(cx) + ": " + locales.PullsFilterAll(cx)})
+									for _, p := range ps {
+										opts = append(opts, ui.Option[string]{Value: p, Label: p})
+									}
+									return opts
+								},
+							}
+						},
+					},
+					core.Show{
+						When: func() bool { return len(models.Get()) > 0 },
+						Then: func(cx *core.Scope) core.Node {
+							return motion.Select[string]{
+								TestID:     "usage-filter-model",
+								LabelFunc:  func() string { return locales.SchedulesModel(cx) },
+								Searchable: true,
+								Style:      core.Style{MinWidth: core.Pt(156)},
+								Value:      h.Model.Get,
+								OnChange:   h.Model.Set,
+								OptionsFunc: func() []ui.Option[string] {
+									ms := models.Get()
+									opts := make([]ui.Option[string], 0, len(ms)+1)
+									opts = append(opts, ui.Option[string]{Value: "", Label: locales.SchedulesModel(cx) + ": " + locales.PullsFilterAll(cx)})
+									for _, k := range ms {
+										p, m, _ := strings.Cut(k, "\x00")
+										label := cmp.Or(m, locales.UsageHistoryDefaultModel(cx))
+										if h.Provider.Get() == "" && p != "" {
+											label = p + " / " + label
+										}
+										opts = append(opts, ui.Option[string]{Value: k, Label: label})
+									}
+									return opts
+								},
+							}
+						},
+					},
+					core.Show{
+						When: func() bool { return len(workdirs.Get()) > 0 },
+						Then: func(cx *core.Scope) core.Node {
+							return motion.Select[string]{
+								TestID:     "usage-filter-workdir",
+								LabelFunc:  func() string { return locales.ShellTabFolder(cx) },
+								Searchable: true,
+								Style:      core.Style{MinWidth: core.Pt(156)},
+								Value:      h.Workdir.Get,
+								OnChange:   h.Workdir.Set,
+								OptionsFunc: func() []ui.Option[string] {
+									ws := workdirs.Get()
+									opts := make([]ui.Option[string], 0, len(ws)+1)
+									opts = append(opts, ui.Option[string]{Value: "", Label: locales.ShellTabFolder(cx) + ": " + locales.PullsFilterAll(cx)})
+									for _, w := range ws {
+										opts = append(opts, ui.Option[string]{Value: w, Label: compactWorkdir(w)})
+									}
+									return opts
+								},
+							}
+						},
+					},
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{Width: core.Pt(110)},
+								Children: []core.Node{
+									motion.Input{
+										TestID:      "usage-filter-from",
+										Value:       fromDraft.Get,
+										OnChange:    fromDraft.Set,
+										OnSubmit:    func(string) { applyCustomRange() },
+										Placeholder: "YYYY-MM-DD",
+									},
+								},
+							},
+							theme.Textf(func() string { return "–" }, 12, ui.Regular, colors.Muted),
+							core.View{
+								Style: core.Style{Width: core.Pt(110)},
+								Children: []core.Node{
+									motion.Input{
+										TestID:      "usage-filter-to",
+										Value:       toDraft.Get,
+										OnChange:    toDraft.Set,
+										OnSubmit:    func(string) { applyCustomRange() },
+										Placeholder: "YYYY-MM-DD",
+									},
+								},
+							},
+							core.Show{
+								When: func() bool {
+									return strings.TrimSpace(fromDraft.Get()) != "" || strings.TrimSpace(toDraft.Get()) != ""
+								},
+								Then: func(cx *core.Scope) core.Node {
+									return motion.Action{
+										TestID:  "usage-filter-range-apply",
+										Text:    "→",
+										Variant: ui.ButtonOutline,
+										Size:    ui.SizeSmall,
+										OnPress: applyCustomRange,
+									}
+								},
+							},
+						},
+					},
+					core.Show{
+						When: func() bool { return h.HasFilters() || h.Days.Get() == state.UsageCustomRange },
+						Then: func(cx *core.Scope) core.Node {
+							return motion.Action{
+								TestID:   "usage-filter-clear",
+								TextFunc: func() string { return locales.RemoteDeviceLogcatClear(cx) },
+								Variant:  ui.ButtonGhost,
+								Size:     ui.SizeSmall,
+								OnPress: func() {
+									h.ClearFilters()
+									fromDraft.Set("")
+									toDraft.Set("")
+									if h.Days.GetUntracked() == state.UsageCustomRange {
+										h.SetDays(30)
+									}
+								},
+							}
+						},
+					},
+				},
 			},
 			core.Show{When: func() bool { return HistoryNote(cx, h) != "" }, Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "usage-history-note", Children: []core.Node{theme.Textf(func() string { return HistoryNote(cx, h) }, 12.5, ui.Regular, colors.Muted)}}
@@ -101,6 +273,19 @@ func History(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+func compactWorkdir(dir string) string {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return ""
+	}
+	base := filepath.Base(dir)
+	parent := filepath.Base(filepath.Dir(dir))
+	if parent != "" && parent != "." && parent != string(filepath.Separator) && parent != base {
+		return parent + "/" + base
+	}
+	return dir
+}
+
 // HistoryNote says why the tab shows no figures, or that they do not reach back over the whole period.
 func HistoryNote(cx *core.Scope, h *state.UsageHistoryState) string {
 	if h.NeedsUpdate.Get() {
@@ -109,13 +294,13 @@ func HistoryNote(cx *core.Scope, h *state.UsageHistoryState) string {
 	if err := h.Err.Get(); err != "" {
 		return err
 	}
-	v := h.View.Get()
+	v := h.FilteredView()
 	switch {
 	case v == nil:
 		return ""
 	case len(v.History.Rows) == 0:
 		return locales.UsageHistoryEmpty(cx)
-	case v.History.Since != nil && v.History.Since.After(v.Starts[0]):
+	case len(v.Starts) > 0 && v.History.Since != nil && v.History.Since.After(v.Starts[0]):
 		since := v.History.Since.Local()
 		if v.Months && since.Year() != v.Starts[len(v.Starts)-1].Year() {
 			return locales.UsageHistorySince(cx, historyDate(cx, since, "yMMMd"))
@@ -125,10 +310,10 @@ func HistoryNote(cx *core.Scope, h *state.UsageHistoryState) string {
 	return ""
 }
 
-// HistoryDays shows how much was used when: a bar for each day or month, or a calendar of a year.
+// HistoryDays shows how much was used when: a bar for each hour, day or month, or a calendar of a year.
 func HistoryDays(cx *core.Scope, h *state.UsageHistoryState) core.Node {
 	return core.Show{
-		When: func() bool { return isHistoryYear(h.View.Get()) },
+		When: func() bool { return isHistoryYear(h.FilteredView()) },
 		Then: func(cx *core.Scope) core.Node { return historyCalendar(cx, h) },
 		Else: func(cx *core.Scope) core.Node { return historyChart(cx, h) },
 	}
@@ -141,14 +326,16 @@ func historyFigure(id string, colors ui.Colors, label, value func() string) core
 	}}
 }
 
-// historyBar is one day of the chart, or one month.
+// historyBar is one hour, day, or month of the chart.
 type historyBar struct {
 	Start   time.Time
 	dateKey string
 	protocol.UsageTotal
 	// Month says that the bar stands for the month that begins at Start.
 	Month bool
-	// Share is the bar's part of the highest one.
+	// Hourly says that the bar stands for the hour that begins at Start.
+	Hourly bool
+	// Share is the bar's part of the highest one (by tokens or cost depending on active metric).
 	Share float32
 }
 
@@ -161,8 +348,13 @@ func addHistoryRow(t *protocol.UsageTotal, r *protocol.UsageHistoryRow) {
 	t.CostUnknown = t.CostUnknown || r.CostUnknown
 }
 
-// historyBars sums the view's rows per day, days without a turn included.
+// historyBars sums the view's rows per period using token scaling.
 func historyBars(v *state.UsageHistoryView) []historyBar {
+	return historyBarsWithMetric(v, state.UsageMetricTokens)
+}
+
+// historyBarsWithMetric sums the view's rows per period, scaling Share by tokens or cost.
+func historyBarsWithMetric(v *state.UsageHistoryView, metric string) []historyBar {
 	if v == nil {
 		return nil
 	}
@@ -179,13 +371,18 @@ func historyBars(v *state.UsageHistoryView) []historyBar {
 	} else {
 		startsUnix = make([]int64, n)
 	}
-	// Pack all YYYY-MM-DD date keys into one string backing allocation instead of n separate strings.
-	var stackDates [96 * 10]byte
+	dateFmt := time.DateOnly
+	keyUnit := 10
+	if v.Hourly {
+		dateFmt = "2006-01-02T15"
+		keyUnit = 13
+	}
+	var stackDates [96 * 13]byte
 	var dateBuf []byte
 	if n <= 96 {
 		dateBuf = stackDates[:0]
 	} else {
-		dateBuf = make([]byte, 0, n*10)
+		dateBuf = make([]byte, 0, n*keyUnit)
 	}
 	var stackOffsets [96 + 1]int
 	var dateOff []int
@@ -198,9 +395,9 @@ func historyBars(v *state.UsageHistoryView) []historyBar {
 	for i, at := range v.Starts {
 		u := at.Unix()
 		startsUnix[i] = u
-		bars[i].Start, bars[i].Month = at, v.Months
+		bars[i].Start, bars[i].Month, bars[i].Hourly = at, v.Months, v.Hourly
 		dateOff[i] = len(dateBuf)
-		dateBuf = at.AppendFormat(dateBuf, time.DateOnly)
+		dateBuf = at.AppendFormat(dateBuf, dateFmt)
 		if i > 0 && u <= startsUnix[i-1] {
 			sorted = false
 		}
@@ -213,6 +410,11 @@ func historyBars(v *state.UsageHistoryView) []historyBar {
 
 	rows := v.History.Rows
 	var top int64
+	var topCost float64
+	stepSec := int64(86400)
+	if v.Hourly {
+		stepSec = 3600
+	}
 	if sorted {
 		firstUnix, lastDayUnix := startsUnix[0], startsUnix[n-1]
 		lastUnix := int64(0)
@@ -234,8 +436,7 @@ func historyBars(v *state.UsageHistoryView) []historyBar {
 				}
 			}
 			if idx < 0 {
-				// Direct day-offset estimate handles 24h days in O(1) and DST 23h/25h days in ±1 check.
-				est := int((u - firstUnix) / 86400)
+				est := int((u - firstUnix) / stepSec)
 				if est >= 0 && est < n && startsUnix[est] == u {
 					idx = est
 				} else if est+1 >= 0 && est+1 < n && startsUnix[est+1] == u {
@@ -263,6 +464,9 @@ func historyBars(v *state.UsageHistoryView) []historyBar {
 				if tok := bars[idx].InputTokens + bars[idx].OutputTokens; tok > top {
 					top = tok
 				}
+				if bars[idx].CostUSD > topCost {
+					topCost = bars[idx].CostUSD
+				}
 			}
 		}
 	} else {
@@ -277,8 +481,20 @@ func historyBars(v *state.UsageHistoryView) []historyBar {
 				if tok := bars[i].InputTokens + bars[i].OutputTokens; tok > top {
 					top = tok
 				}
+				if bars[i].CostUSD > topCost {
+					topCost = bars[i].CostUSD
+				}
 			}
 		}
+	}
+	if metric == state.UsageMetricCost {
+		if topCost > 0 {
+			invCost := 1.0 / topCost
+			for i := range bars {
+				bars[i].Share = float32(bars[i].CostUSD * invCost)
+			}
+		}
+		return bars
 	}
 	invTop := float32(1) / float32(max(top, 1))
 	for i := range bars {
@@ -291,6 +507,7 @@ func equalHistoryBar(a, b historyBar) bool {
 	return a.dateKey == b.dateKey &&
 		a.UsageTotal == b.UsageTotal &&
 		a.Month == b.Month &&
+		a.Hourly == b.Hourly &&
 		a.Share == b.Share &&
 		(a.Start == b.Start || a.Start.Equal(b.Start))
 }
@@ -301,8 +518,19 @@ func equalHistoryBars(a, b []historyBar) bool {
 
 func historyChart(cx *core.Scope, h *state.UsageHistoryState) core.Node {
 	colors := ui.ColorsOf(cx)
-	bars := core.NewMemoFunc(cx, func() []historyBar { return historyBars(h.View.Get()) }, equalHistoryBars)
+	bars := core.NewMemoFunc(cx, func() []historyBar {
+		return historyBarsWithMetric(h.FilteredView(), h.Metric.Get())
+	}, equalHistoryBars)
 	top := func() string {
+		if h.Metric.Get() == state.UsageMetricCost {
+			var maxCost float64
+			for _, b := range bars.Get() {
+				if b.CostUSD > maxCost {
+					maxCost = b.CostUSD
+				}
+			}
+			return Spend(maxCost)
+		}
 		var n int64
 		for _, b := range bars.Get() {
 			if tok := b.Tokens(); tok > n {
@@ -343,7 +571,7 @@ func historyChart(cx *core.Scope, h *state.UsageHistoryState) core.Node {
 							StyleFunc: func() core.Style {
 								b := bar()
 								height := b.Share * (historyChartHeight - 10)
-								if b.Turns > 0 {
+								if b.Turns > 0 && (h.Metric.Get() != state.UsageMetricCost || b.CostUSD > 0) {
 									height = max(height, 2)
 								}
 								radius := min(core.Points(height), 3)
@@ -361,8 +589,11 @@ func historyChart(cx *core.Scope, h *state.UsageHistoryState) core.Node {
 	}}
 }
 
-// when names the day or the month of b.
+// when names the hour, day or month of b.
 func (b historyBar) when(cx *core.Scope) string {
+	if b.Hourly {
+		return b.Start.Local().Format("15:04")
+	}
 	if b.Month {
 		return historyDate(cx, b.Start, "yMMM")
 	}
@@ -393,9 +624,13 @@ type historyModelPair struct {
 	model    string
 }
 
-// historyTotals aggregates v's rows by model or project and sorts them by descending tokens then cost.
-// Model grouping uses a struct key and packs all output keys into a single string allocation.
+// historyTotals aggregates v's rows by by and sorts them by descending tokens then cost.
 func historyTotals(v *state.UsageHistoryView, by string) []protocol.UsageTotal {
+	return historyTotalsWithMetric(v, by, state.UsageMetricTokens)
+}
+
+// historyTotalsWithMetric aggregates v's rows by model, provider, project, workdir, or server, sorting by tokens or cost.
+func historyTotalsWithMetric(v *state.UsageHistoryView, by, metric string) []protocol.UsageTotal {
 	if v == nil {
 		return nil
 	}
@@ -404,46 +639,16 @@ func historyTotals(v *state.UsageHistoryView, by string) []protocol.UsageTotal {
 		return []protocol.UsageTotal{}
 	}
 	var totals []protocol.UsageTotal
-	if by == state.UsageByProject {
-		totals = make([]protocol.UsageTotal, 0, min(len(rows), 8))
-		var index map[string]int
-		for ri := range rows {
-			r := &rows[ri]
-			k := cmp.Or(r.Project, r.ProjectID)
-			idx := -1
-			if index == nil {
-				for j := range totals {
-					if totals[j].Key == k {
-						idx = j
-						break
-					}
-				}
-				if idx < 0 {
-					if len(totals) >= 8 {
-						index = make(map[string]int, 16)
-						for j := range totals {
-							index[totals[j].Key] = j
-						}
-						idx = len(totals)
-						index[k] = idx
-						totals = append(totals, protocol.UsageTotal{Key: k})
-					} else {
-						idx = len(totals)
-						totals = append(totals, protocol.UsageTotal{Key: k})
-					}
-				}
-			} else {
-				var ok bool
-				idx, ok = index[k]
-				if !ok {
-					idx = len(totals)
-					index[k] = idx
-					totals = append(totals, protocol.UsageTotal{Key: k})
-				}
-			}
-			addHistoryRow(&totals[idx], r)
-		}
-	} else {
+	switch by {
+	case state.UsageByProject:
+		totals = groupUsageRowsByString(rows, historyProjectKey)
+	case state.UsageByProvider:
+		totals = groupUsageRowsByString(rows, func(r protocol.UsageHistoryRow) string { return r.Provider })
+	case state.UsageByWorkdir:
+		totals = groupUsageRowsByString(rows, func(r protocol.UsageHistoryRow) string { return r.Workdir })
+	case state.UsageByServer:
+		totals = groupUsageRowsByString(rows, func(r protocol.UsageHistoryRow) string { return cmp.Or(r.ServerName, r.ServerID) })
+	default:
 		capHint := min(len(rows), 24)
 		totals = make([]protocol.UsageTotal, 0, capHint)
 		index := make(map[historyModelPair]int, capHint)
@@ -482,24 +687,84 @@ func historyTotals(v *state.UsageHistoryView, by string) []protocol.UsageTotal {
 			totals[i].Key = allKeys[offs[i]:offs[i+1]]
 		}
 	}
-	protocol.SortUsageTotals(totals)
+	if metric == state.UsageMetricCost {
+		protocol.SortUsageTotalsByCost(totals)
+	} else {
+		protocol.SortUsageTotals(totals)
+	}
 	return totals
 }
 
-// HistoryRows are the models or projects of the period, those that used the most first (tracked).
+func groupUsageRowsByString(rows []protocol.UsageHistoryRow, keyFn func(protocol.UsageHistoryRow) string) []protocol.UsageTotal {
+	totals := make([]protocol.UsageTotal, 0, min(len(rows), 8))
+	var index map[string]int
+	for ri := range rows {
+		r := &rows[ri]
+		k := keyFn(*r)
+		idx := -1
+		if index == nil {
+			for j := range totals {
+				if totals[j].Key == k {
+					idx = j
+					break
+				}
+			}
+			if idx < 0 {
+				if len(totals) >= 8 {
+					index = make(map[string]int, 16)
+					for j := range totals {
+						index[totals[j].Key] = j
+					}
+					idx = len(totals)
+					index[k] = idx
+					totals = append(totals, protocol.UsageTotal{Key: k})
+				} else {
+					idx = len(totals)
+					totals = append(totals, protocol.UsageTotal{Key: k})
+				}
+			}
+		} else {
+			var ok bool
+			idx, ok = index[k]
+			if !ok {
+				idx = len(totals)
+				index[k] = idx
+				totals = append(totals, protocol.UsageTotal{Key: k})
+			}
+		}
+		addHistoryRow(&totals[idx], r)
+	}
+	return totals
+}
+
+// HistoryRows are the grouped rows of the period, sorted by active metric (tracked).
 func HistoryRows(cx *core.Scope, h *state.UsageHistoryState) *core.Memo[[]protocol.UsageTotal] {
 	return core.NewMemoFunc(cx, func() []protocol.UsageTotal {
-		return historyTotals(h.View.Get(), h.By.Get())
+		return historyTotalsWithMetric(h.FilteredView(), h.By.Get(), h.Metric.Get())
 	}, slices.Equal[[]protocol.UsageTotal])
 }
 
-// HistoryRowName is what the row of key stands for. provider is empty for a project.
+// HistoryRowName is what the row of key stands for. provider is empty for non-model keys.
 func HistoryRowName(cx *core.Scope, key string) (provider string, name func() string) {
 	first, second, model := strings.Cut(key, "\x00")
 	if model {
 		return first, func() string { return cmp.Or(second, locales.UsageHistoryDefaultModel(cx)) }
 	}
 	return "", func() string { return cmp.Or(first, locales.UsageHistoryNoProject(cx)) }
+}
+
+// HistoryRowNameFor formats a breakdown row label for the active grouping by.
+func HistoryRowNameFor(cx *core.Scope, by, key string) (provider string, name func() string) {
+	switch by {
+	case state.UsageByProvider:
+		return key, func() string { return cmp.Or(key, "–") }
+	case state.UsageByWorkdir:
+		return "", func() string { return cmp.Or(compactWorkdir(key), "–") }
+	case state.UsageByServer:
+		return "", func() string { return cmp.Or(key, "–") }
+	default:
+		return HistoryRowName(cx, key)
+	}
 }
 
 func historyTable(cx *core.Scope, app *state.AppState, h *state.UsageHistoryState) core.Node {
@@ -517,10 +782,16 @@ func historyTable(cx *core.Scope, app *state.AppState, h *state.UsageHistoryStat
 				TestID: "usage-history-by",
 				Size:   ui.SizeSmall,
 				OptionsFunc: func() []ui.Option[string] {
-					return []ui.Option[string]{
+					opts := []ui.Option[string]{
 						{Value: state.UsageByModel, Label: locales.UsageHistoryModels(cx), TestID: "usage-history-by-model"},
+						{Value: state.UsageByProvider, Label: locales.SettingsProviders(cx), TestID: "usage-history-by-provider"},
 						{Value: state.UsageByProject, Label: locales.UsageHistoryProjects(cx), TestID: "usage-history-by-project"},
+						{Value: state.UsageByWorkdir, Label: locales.ShellTabFolder(cx), TestID: "usage-history-by-workdir"},
 					}
+					if h.HasMultipleServers() || h.By.Get() == state.UsageByServer {
+						opts = append(opts, ui.Option[string]{Value: state.UsageByServer, Label: locales.SettingsHosts(cx), TestID: "usage-history-by-server"})
+					}
+					return opts
 				},
 				Value:    h.By.Get,
 				OnChange: h.By.Set,
@@ -531,8 +802,9 @@ func historyTable(cx *core.Scope, app *state.AppState, h *state.UsageHistoryStat
 			column(historySpendWidth, func() string { return locales.UsageHistorySpend(cx) }, colors.Muted),
 			number(func() string { return locales.UsageHistoryTurns(cx) }, colors.Muted),
 		}},
-		core.Each(rows.Get, func(t protocol.UsageTotal) string { return t.Key }, func(cx *core.Scope, row func() protocol.UsageTotal, _ func() int) core.Node {
-			provider, name := HistoryRowName(cx, row().Key)
+		core.Each(rows.Get, func(t protocol.UsageTotal) string { return h.By.Get() + "\x1f" + t.Key }, func(cx *core.Scope, row func() protocol.UsageTotal, _ func() int) core.Node {
+			by := core.Untracked(cx, h.By.Get)
+			provider, name := HistoryRowNameFor(cx, by, row().Key)
 			mark := core.Node(nil)
 			if provider != "" {
 				mark = theme.ProviderMark{Provider: provider, Extends: app.ProviderExtends(provider), Size: 14}
