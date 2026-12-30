@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/ui/modals/modalstest"
+	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/githubauth/githubtest"
 )
 
@@ -38,6 +39,14 @@ func TestTeamImportsRepositoriesOfAnOrganization(t *testing.T) {
 				st.Shell.TeamImportOpen.Set(true)
 			})
 			app.WaitFor("id:team-import-client-id", 10*time.Second)
+			if on.idiom == core.IdiomPhone {
+				app.Settle()
+				for _, sel := range []string{"id:team-import-dialog >> text:" + locales.TeamImportConnect(st.Scope), "id:team-import-client-id"} {
+					if x := app.Find(sel).Frame.Origin.X; x < phone.Inset {
+						t.Errorf("%s starts %v from the edge of the sheet, want %v", sel, x, phone.Inset)
+					}
+				}
+			}
 			app.Type("id:team-import-client-id", githubtest.ClientID)
 			app.Press("id:team-import-connect")
 			app.WaitFor("id:team-import-code", 10*time.Second)

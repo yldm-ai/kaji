@@ -22,9 +22,9 @@ func TeamImportSheet(cx *core.Scope, app *state.AppState, f formdata.TeamImportF
 	body := g.States(func(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter}, Children: []core.Node{ui.Spinner{Size: 22, LineWidth: 2, Tint: colors.Muted}}}
 	}, func(cx *core.Scope) core.Node {
-		children := []core.Node{note(func() string { return locales.TeamImportConnect(cx) })}
+		children := []core.Node{sheetPart(note(func() string { return locales.TeamImportConnect(cx) }))}
 		if g.NeedsClientID() {
-			children = append(children, phone.Field{TestID: "team-import-client-id", Mono: true, Value: g.ClientID.Get, OnChange: g.ClientID.Set, Placeholder: func() string { return locales.ShellGithubClientId(cx) }})
+			children = append(children, sheetPart(phone.Field{TestID: "team-import-client-id", Mono: true, Value: g.ClientID.Get, OnChange: g.ClientID.Set, Placeholder: func() string { return locales.ShellGithubClientId(cx) }}))
 		}
 		children = append(children, sheetEnd(phone.Button{TestID: "team-import-connect", Kind: phone.Primary, Text: func() string { return locales.ShellGithubSignIn(cx) }, Busy: g.Busy.Get, Disabled: func() bool { return !g.CanSignIn() }, OnPress: g.SignIn}))
 		return core.View{Style: core.Style{Gap: 8}, Children: children}

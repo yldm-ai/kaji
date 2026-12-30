@@ -129,7 +129,7 @@ func (p *ProviderAuthState) setError(provider, msg string) {
 	if msg == "" {
 		delete(next, id)
 	} else {
-		next[id] = msg
+		next[id] = p.app.friendlyErrorText(msg)
 	}
 	p.Errors.Set(next)
 }
