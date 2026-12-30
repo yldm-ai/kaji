@@ -3,14 +3,27 @@
 package server_test
 
 import (
+	"fmt"
 	"os"
 	"testing"
+
+	"github.com/yldm-ai/kaji/packages/daemon/daemontest"
 )
 
 func TestMain(m *testing.M) {
-	// Test daemons list providers, which would start catalog probes of every coding agent CLI installed on this machine (`opencode acp`, `codex app-server`, ...). Tests that need discovery run it explicitly.
-	_ = os.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
-	// Metadata generation (workspace and session naming, diff file order, commit drafts) would otherwise pick a coding agent CLI installed on this machine in Automatic mode. Tests that exercise it configure a fake provider as a Manual list.
-	_ = os.Setenv("KAJI_METADATA_GENERATION", "manual")
-	os.Exit(m.Run())
+	// Tests that need the discovery of models or the generation of names and drafts run it explicitly, the latter with a fake provider as a Manual list.
+	if os.Getenv("KAJI_LIVE_COMPANY") == "1" {
+		// That test is about a real agent, which only these two settings keep to itself.
+		_ = os.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+		_ = os.Setenv("KAJI_METADATA_GENERATION", "manual")
+		os.Exit(m.Run())
+	}
+	remove, err := daemontest.StandInAgents()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	code := m.Run()
+	remove()
+	os.Exit(code)
 }

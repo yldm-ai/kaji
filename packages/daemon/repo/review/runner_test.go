@@ -114,6 +114,8 @@ func newReviewFixture(t *testing.T, autoSend bool) *reviewFixture {
 	lib := prompts.NewLibrary(st, gitSvc, am, config)
 
 	repo := t.TempDir()
+	// As a daemon does when it stops: a turn that goes on when the test ends would still write checkpoints into the repository while it is removed.
+	t.Cleanup(am.CloseCheckpoints)
 	gitCmd(t, repo, "init", "-q", "-b", "main")
 	writeFile(t, repo, "a.go", "package a\n")
 	gitCmd(t, repo, "add", ".")
