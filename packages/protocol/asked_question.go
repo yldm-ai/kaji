@@ -5,6 +5,11 @@ import (
 	"strings"
 )
 
+const (
+	MsgSessionQuestionAnswerReq  = "session.question.answer.request"
+	MsgSessionQuestionAnswerResp = "session.question.answer.response"
+)
+
 // AskedQuestion is what a session asked the user and what came back, on a TimelineQuestion row. The row stands where the session asked and gets its Outcome with the answer.
 type AskedQuestion struct {
 	// ID is that of the SessionQuestionRequest.

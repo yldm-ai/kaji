@@ -815,3 +815,87 @@ func (s *AppState) readFiles(files []CardFile, to func(name, mimeType string) (s
 		}
 	}()
 }
+
+// EffectiveBoardStatus computes a workspace's Orca Kanban column: the column of the board card it was started for, else its explicit status, else derived from its sessions.
+func (s *AppState) EffectiveBoardStatus(ws protocol.Workspace) protocol.WorkspaceBoardStatus {
+	if card, ok := s.Boards.CardForWorkspace(ws); ok {
+		return card.Status
+	}
+	if ws.BoardStatus != "" {
+		return ws.BoardStatus
+	}
+	var hasRunning, hasAttention, hasCompleted bool
+	if s.wsSessionSummary != nil && s.Scope != nil {
+		idx := core.Untracked(s.Scope, s.wsSessionSummary.Get).idx
+		if st, ok := idx.byWS[ws.ID]; ok {
+			hasAttention, hasRunning, hasCompleted = st.hasAttention, st.hasRunning, st.hasCompleted
+		}
+	} else {
+		for i := range s.Sessions.GetUntracked() {
+			a := &s.Sessions.GetUntracked()[i]
+			if a.WorkspaceID != ws.ID || a.Archived {
+				continue
+			}
+			if protocol.SessionNeedsInput(*a) {
+				hasAttention = true
+			}
+			if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
+				hasRunning = true
+			}
+			if a.LastSequence > 0 && a.Status == protocol.SessionStatusIdle {
+				hasCompleted = true
+			}
+		}
+	}
+	if hasAttention {
+		return protocol.BoardInReview
+	}
+	if hasRunning {
+		return protocol.BoardInProgress
+	}
+	if hasCompleted || (ws.CheckoutStatus != nil && ws.CheckoutStatus.Dirty) {
+		return protocol.BoardInReview
+	}
+	return protocol.BoardTodo
+}
+
+// SetWorkspaceBoardStatus updates a workspace's Kanban board column on the daemon.
+func (s *AppState) SetWorkspaceBoardStatus(workspaceID string, status protocol.WorkspaceBoardStatus) {
+	cl := s.Client()
+	if cl == nil || workspaceID == "" {
+		return
+	}
+	show := func(status protocol.WorkspaceBoardStatus) {
+		s.Workspaces.Update(func(list []protocol.Workspace) []protocol.Workspace {
+			out := append([]protocol.Workspace(nil), list...)
+			for i := range out {
+				if out[i].ID == workspaceID {
+					out[i].BoardStatus = status
+					break
+				}
+			}
+			return out
+		})
+	}
+	var before protocol.WorkspaceBoardStatus
+	if ws := s.workspaceByID(workspaceID); ws != nil {
+		before = ws.BoardStatus
+	}
+	// Optimistic update for snappy Kanban & header transitions.
+	show(status)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		ws, err := cl.SetWorkspaceBoardStatus(ctx, workspaceID, status)
+		if err != nil {
+			s.Scope.Post(func() {
+				s.NotifyError(err.Error())
+				if now := s.workspaceByID(workspaceID); now != nil && now.BoardStatus == status {
+					show(before)
+				}
+			})
+			return
+		}
+		s.Scope.Post(func() { s.upsertWorkspace(ws) })
+	}()
+}

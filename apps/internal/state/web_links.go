@@ -99,3 +99,20 @@ func (b *BrowserState) OpenWindow(id string, req core.WebWindowRequest) {
 	cx := b.app.Scope
 	b.app.Toasts.Show(ui.ToastContent{ID: "browser-window-" + id, Title: locales.BrowserWindowHeld(cx, BrowserURLLabel(cx, address)), Action: locales.ShellOpen(cx), OnAction: open})
 }
+
+// OpenURLInBrowser switches to the workspace's embedded Browser pane and loads url in the tab it shows, or in a new one. The pane itself is only there while it shows, so it cannot notice the address by itself.
+func (s *AppState) OpenURLInBrowser(rawURL string) {
+	if rawURL == "" {
+		return
+	}
+	s.BrowserURL.Set(rawURL)
+	if ws := s.SelectedWorkspaceID.GetUntracked(); ws != "" {
+		if tab, ok := s.Browser.Tab(s.Browser.Active.GetUntracked()[ws]); ok {
+			s.Browser.Navigate(tab.ID, rawURL)
+		} else {
+			s.Browser.OpenTab(ws, rawURL, true, false)
+		}
+	}
+	s.ActiveNav.Set(NavWorkspace)
+	s.ShowPane(PaneBrowser)
+}

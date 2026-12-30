@@ -29,7 +29,7 @@ External provider sign-in uses OAuth 2.0 with PKCE (`S256`) driven by the daemon
 - **Unified across Cloudflare, GitHub, Google, and Linear**:
   - `provider_auth.list` reports live status across all four providers, integrating with existing GitHub import (`d.imports.github`) and Google Workspace (`googlework`) accounts when already signed in, and feeding `d.git.GitHubToken` and `d.git.LinearToken` on the daemon.
   - Pending OAuth flows report to the daemon update gate (`update_gate.go`) so auto-restarts wait while a browser sign-in is in flight.
-  - Phone Settings (`apps/internal/ui/phone/preferences/settings.go`) and Settings > Integrations (`apps/internal/ui/screens/settings_ext.go`) expose Connected Accounts and live status summaries in `en`, `zh-Hans`, and `ja`.
+  - Phone Settings (`apps/internal/ui/phone/preferences/settings.go`) and Settings > Integrations (`apps/internal/ui/screens/settings_integrations.go`) expose Connected Accounts and live status summaries in `en`, `zh-Hans`, and `ja`.
 
 ## Alternatives considered
 

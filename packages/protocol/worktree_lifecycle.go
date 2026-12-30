@@ -28,6 +28,15 @@ const (
 	MsgWorkspaceArchiveInspectResp  = "workspace.archive.inspect.response"
 )
 
+const (
+	MsgWorktreeListReq    = "worktree.list.request"
+	MsgWorktreeListResp   = "worktree.list.response"
+	MsgWorktreeCreateReq  = "worktree.create.request"
+	MsgWorktreeCreateResp = "worktree.create.response"
+	MsgWorktreeRemoveReq  = "worktree.remove.request"
+	MsgWorktreeRemoveResp = "worktree.remove.response"
+)
+
 // WorkspaceSetupStatus is the overall state of a workspace's worktree setup run.
 type WorkspaceSetupStatus string
 
@@ -262,4 +271,12 @@ type WorkspaceRecoveryRestoreResponse struct {
 	WorkspaceID string                  `json:"workspaceId"`
 	Action      WorkspaceRecoveryAction `json:"action"`
 	Workspace   Workspace               `json:"workspace"`
+}
+
+type WorktreeEntry struct {
+	Path   string `json:"path"`
+	Head   string `json:"head"`
+	Branch string `json:"branch,omitempty"`
+	Bare   bool   `json:"bare,omitempty"`
+	Main   bool   `json:"main,omitempty"`
 }

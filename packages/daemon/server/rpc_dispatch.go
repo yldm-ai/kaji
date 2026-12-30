@@ -120,6 +120,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		return d.handleWorkspaceStatusRPC(c, sm)
 	},
 		protocol.MsgWorkspaceStatusSetReq,
+		protocol.MsgWorkspaceBoardStatusReq,
 	)
 
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
@@ -198,6 +199,9 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgWorkspaceRecoveryInspectReq,
 		protocol.MsgWorkspaceArchiveInspectReq,
 		protocol.MsgWorkspaceRecoveryRestoreReq,
+		protocol.MsgWorktreeListReq,
+		protocol.MsgWorktreeCreateReq,
+		protocol.MsgWorktreeRemoveReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleWorkspaceCleanupRPC(ctx, c, sm)
@@ -214,35 +218,39 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgGCRunReq,
 	)
 
-	// Extended session RPC direct cases
-	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
-		return d.handleExtendedSessionRPC(ctx, c, sm)
+	// Session search & queue, Profiles, Usage, Workflows, Directory sync, Push, Speech
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleSessionSearchRPC(c, sm)
 	},
 		protocol.MsgSessionSearchReq,
 		protocol.MsgSessionFindByFileReq,
 		protocol.MsgSessionFilesReq,
+	)
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleSessionQueueRPC(c, sm)
+	},
 		protocol.MsgSessionQueueRemoveReq,
 		protocol.MsgSessionQueueReorderReq,
 		protocol.MsgSessionQueueSendNowReq,
 		protocol.MsgSessionQuestionAnswerReq,
+		protocol.MsgSessionSteerReq,
+	)
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleProfilesRPC(c, sm)
+	},
 		protocol.MsgProfileListReq,
 		protocol.MsgProfileSaveReq,
 		protocol.MsgProfileDeleteReq,
-		protocol.MsgSkillListReq,
-		protocol.MsgProviderCheckUpdatesReq,
-		protocol.MsgProviderInstallReq,
-		protocol.MsgForgePRListReq,
-		protocol.MsgForgePRChecksReq,
-		protocol.MsgForgeRepoSearchReq,
-		protocol.MsgGitCloneReq,
-		protocol.MsgWorktreeListReq,
-		protocol.MsgWorktreeCreateReq,
-		protocol.MsgWorktreeRemoveReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleUsageRPC(ctx, c, sm)
+	},
 		protocol.MsgUsageSnapshotReq,
 		protocol.MsgUsageHistoryReq,
-		protocol.MsgPluginSettingsGetReq,
-		protocol.MsgPluginSettingsSetReq,
-		protocol.MsgPluginInvokeReq,
+	)
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleWorkflowsRPC(c, sm)
+	},
 		protocol.MsgWorkflowListReq,
 		protocol.MsgWorkflowSaveReq,
 		protocol.MsgWorkflowDeleteReq,
@@ -250,31 +258,37 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgWorkflowRunsReq,
 		protocol.MsgWorkflowCancelReq,
 		protocol.MsgWorkflowGateResolveReq,
+	)
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleAutomationAttentionRPC(c, sm)
+	},
 		protocol.MsgAutomationSeenReq,
 		protocol.MsgAutomationAlertsReq,
-		protocol.MsgTunnelStatusReq,
-		protocol.MsgTunnelStartReq,
-		protocol.MsgTunnelStopReq,
-		protocol.MsgHubHostsReq,
-		protocol.MsgHubAddHostReq,
-		protocol.MsgHubRemoveReq,
-		protocol.MsgHubProbeReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleDirectorySyncRPC(ctx, c, sm)
+	},
 		protocol.MsgDirSyncReq,
 		protocol.MsgDirSyncManifestReq,
 		protocol.MsgDirSyncReadReq,
 		protocol.MsgDirSyncApplyReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handlePushRPC(ctx, c, sm)
+	},
 		protocol.MsgPushRegisterReq,
 		protocol.MsgPushUnregisterReq,
 		protocol.MsgPushListReq,
 		protocol.MsgPushTestReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleSpeechRPC(ctx, c, sm)
+	},
 		protocol.MsgSpeechStatusReq,
-		protocol.MsgSpeechVoicesReq,
 		protocol.MsgSpeechKeySetReq,
+		protocol.MsgSpeechVoicesReq,
 		protocol.MsgSpeechTranscribeReq,
 		protocol.MsgSpeechSynthesizeReq,
-		protocol.MsgBrowserResultReq,
-		protocol.MsgPluginExecCommandReq,
-		protocol.MsgSessionSteerReq,
 	)
 
 	// Speech / Dictation
@@ -468,6 +482,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgRepositorySkillReviewReq,
 		protocol.MsgRepositorySkillAddReq,
 		protocol.MsgRepositorySkillRemoveReq,
+		protocol.MsgSkillListReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleSecretsRPC(c, sm)
@@ -499,16 +514,27 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgMcpDirectorySearchReq,
 	)
 
-	// Orca & its nested sub-handlers directly routed in 1 hop
+	// Workspace variables, Listening ports, Arena, Issues
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
-		return d.handleOrcaSessionRPC(ctx, c, sm)
+		return d.handleWorkspaceEnvRPC(ctx, c, sm)
 	},
-		protocol.MsgWorkspaceBoardStatusReq,
 		protocol.MsgWorkspaceEnvGetReq,
 		protocol.MsgWorkspaceEnvSetReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleListeningPortsRPC(ctx, c, sm)
+	},
 		protocol.MsgPortsListReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleArenaRPC(ctx, c, sm)
+	},
 		protocol.MsgArenaLaunchReq,
 		protocol.MsgArenaAdoptReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleIssuesRPC(ctx, c, sm)
+	},
 		protocol.MsgForgeIssueListReq,
 		protocol.MsgLinearIssueListReq,
 		protocol.MsgJiraIssueListReq,
@@ -528,6 +554,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgACPCatalogListReq,
 		protocol.MsgACPCatalogAddReq,
 		protocol.MsgProviderAccountAddReq,
+		protocol.MsgProviderCheckUpdatesReq,
+		protocol.MsgProviderInstallReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleAgentWorkerRPC(c, sm)
@@ -578,6 +606,10 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgForgePRThreadResolveReq,
 		protocol.MsgForgePRReviewSubmitReq,
 		protocol.MsgSessionPRRefListReq,
+		protocol.MsgForgePRListReq,
+		protocol.MsgForgePRChecksReq,
+		protocol.MsgForgeRepoSearchReq,
+		protocol.MsgGitCloneReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleConnectedHostsRPC(ctx, c, sm)
@@ -591,6 +623,10 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgHubRouteCallReq,
 		protocol.MsgHubFleetSyncReq,
 		protocol.MsgNetTunnelTicketReq,
+		protocol.MsgHubHostsReq,
+		protocol.MsgHubAddHostReq,
+		protocol.MsgHubRemoveReq,
+		protocol.MsgHubProbeReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleTunnelExposureRPC(ctx, c, sm)
@@ -601,6 +637,9 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgTunnelExposureCloseReq,
 		protocol.MsgScriptTunnelOpenReq,
 		protocol.MsgScriptTunnelCloseReq,
+		protocol.MsgTunnelStatusReq,
+		protocol.MsgTunnelStartReq,
+		protocol.MsgTunnelStopReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleTerminalSessionRPC(ctx, c, sm)
@@ -623,6 +662,10 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgPluginRPCUnsubscribeReq,
 		protocol.MsgPluginGlobalSetReq,
 		protocol.MsgSessionTimelineAppendReq,
+		protocol.MsgPluginSettingsGetReq,
+		protocol.MsgPluginSettingsSetReq,
+		protocol.MsgPluginInvokeReq,
+		protocol.MsgPluginExecCommandReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleWorkspaceShellRPC(ctx, c, sm)
@@ -706,6 +749,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgBrowserHostRegisterReq,
 		protocol.MsgBrowserAutomationResultReq,
+		protocol.MsgBrowserResultReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleResourcesSessionRPC(ctx, c, sm)
@@ -903,6 +947,44 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	)
 
 	return m
+}
+
+// handleSubjectRPC asks the handlers of the single subjects in turn. Only a type that sessionSubRoutes does not name comes this way.
+func (d *Daemon) handleSubjectRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
+	return d.handleSessionSearchRPC(client, sm) ||
+		d.handleSessionQueueRPC(client, sm) ||
+		d.handleProfilesRPC(client, sm) ||
+		d.handleUsageRPC(ctx, client, sm) ||
+		d.handleWorkflowsRPC(client, sm) ||
+		d.handleAutomationAttentionRPC(client, sm) ||
+		d.handleDirectorySyncRPC(ctx, client, sm) ||
+		d.handlePushRPC(ctx, client, sm) ||
+		d.handleSpeechRPC(ctx, client, sm) ||
+		d.handleSpeechStreamRPC(ctx, client, sm) ||
+		d.handleCheckoutOpsRPC(ctx, client, sm) ||
+		d.handleReviewNotesRPC(client, sm) ||
+		d.handleBoardsRPC(ctx, client, sm) ||
+		d.handleBotsRPC(ctx, client, sm) ||
+		d.handlePromptsRPC(ctx, client, sm) ||
+		d.handleReviewRPC(ctx, client, sm) ||
+		d.handleShipRPC(ctx, client, sm) ||
+		d.handleFileObservationRPC(ctx, client, sm) ||
+		d.handleSkillsSessionRPC(ctx, client, sm) ||
+		d.handleSharedPagesRPC(ctx, client, sm) ||
+		d.handleSecretsRPC(client, sm) ||
+		d.handleWorkspaceEnvRPC(ctx, client, sm) ||
+		d.handleListeningPortsRPC(ctx, client, sm) ||
+		d.handleArenaRPC(ctx, client, sm) ||
+		d.handleIssuesRPC(ctx, client, sm) ||
+		d.handleProviderCatalogRPC(ctx, client, sm) ||
+		d.handleBackgroundWorkRPC(ctx, client, sm) ||
+		d.handleChangeRequestSessionRPC(ctx, client, sm) ||
+		d.handleLockSessionRPC(ctx, client, sm) ||
+		d.handleForgeSessionRPC(ctx, client, sm) ||
+		d.handleConnectedHostsRPC(ctx, client, sm) ||
+		d.handleTerminalSessionRPC(ctx, client, sm) ||
+		d.handlePluginRuntimeRPC(ctx, client, sm) ||
+		d.handleWorkspaceShellRPC(ctx, client, sm)
 }
 
 type inboundPayloadField struct {

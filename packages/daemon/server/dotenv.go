@@ -16,6 +16,7 @@ import (
 
 	"github.com/joho/godotenv"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -210,3 +211,32 @@ func dotEnvLineEnd(src []byte, pos int) int {
 }
 
 func dotEnvBlank(r rune) bool { return strings.ContainsRune("\t\v\f \u0085\u00a0", r) }
+
+// parseDotEnvFile reads a workspace .env file with dotenv rules: `export` prefixes, inline `# comments`, single and double quotes, `\n` escapes and multi-line values in double quotes. A missing or malformed file contributes no variables.
+func parseDotEnvFile(path string) map[string]string {
+	env, _ := readDotEnvFile(path, realpath.Plain)
+	return env
+}
+
+// readDotEnvFile is parseDotEnvFile for callers that must know whether the file was understood. A missing file is no error.
+func readDotEnvFile(path string, place realpath.Place) (map[string]string, error) {
+	file, err := place(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	b, err := file.ReadFile()
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	env, err := godotenv.UnmarshalBytes(b)
+	// godotenv reads a last line that has neither a separator nor a newline as a variable without a name.
+	if _, nameless := env[""]; err != nil || nameless {
+		// godotenv's error quotes the rest of the file, secrets included.
+		return nil, errors.New(".env has a line that is not NAME=value or has an unclosed quote")
+	}
+	return env, nil
+}

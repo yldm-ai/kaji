@@ -159,3 +159,20 @@ func (d *Daemon) dispatchAutomationAttention(workspaceID string, ev protocol.Aut
 		}
 	}
 }
+
+// handleAutomationAttentionRPC lists the automations that want the user's attention and notes the ones the user has seen.
+func (d *Daemon) handleAutomationAttentionRPC(client *wsClient, sm protocol.SessionMessage) bool {
+	switch sm.Type {
+	case protocol.MsgAutomationSeenReq:
+		var req protocol.AutomationSeenRequest
+		_ = unmarshalWireJSON(sm.Data, &req)
+		d.sendSessionReply(client, protocol.MsgAutomationSeenResp, sm.RequestID, map[string]bool{"seen": true}, d.markAutomationSeen(req))
+		return true
+
+	case protocol.MsgAutomationAlertsReq:
+		alerts, err := d.automationAlerts()
+		d.sendSessionReply(client, protocol.MsgAutomationAlertsResp, sm.RequestID, alerts, err)
+		return true
+	}
+	return false
+}
