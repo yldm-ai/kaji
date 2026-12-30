@@ -11,6 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 func queue(all []state.SessionEntry, filter state.SessionCategory, query string) []state.SessionEntry {
@@ -43,6 +44,9 @@ func Page(cx *core.Scope, a *state.AppState) core.Node {
 	rail := core.View{Style: core.Style{Padding: core.All(12), Gap: 6}, Children: []core.Node{chip(state.SessionsAll, locales.FocusAll), chip(state.SessionsNeedsInput, locales.FocusRequests), chip(state.SessionsFailed, locales.FocusErrors)}}
 	return focus.Split(cx, rail, core.View{Style: ui.FillRest, Children: []core.Node{
 		focus.Bar(focus.Search(cx, q), motion.IconButton{TestID: "inbox-refresh", Icon: lucide.RefreshCw, LabelFunc: func() string { return locales.UsageRefresh(cx) }, OnPress: func() { l.Refresh(nil) }}),
+		core.Show{When: func() bool { return len(l.Missing()) > 0 }, Then: func(cx *core.Scope) core.Node {
+			return core.Text{TestID: "inbox-missing", ContentFunc: func() string { return locales.PhSessionsMissing(cx, strings.Join(l.Missing(), ", ")) }, Style: core.Style{FontSize: 13, Padding: core.Symmetric(4, 16)}, StyleFunc: func() core.Style { return core.Style{Color: theme.DotWarning(cx.Dark())} }}
+		}},
 		core.Show{When: func() bool { return len(rows()) == 0 }, Then: func(cx *core.Scope) core.Node {
 			return focus.Empty(cx, func() string {
 				if q.Get() != "" || filter.Get() != state.SessionsAll {

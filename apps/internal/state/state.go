@@ -4000,6 +4000,8 @@ func (s *AppState) clearHostChoices() {
 	s.draftChosen = false
 	s.Chat.resetPreferences()
 	s.Projects.Set(nil)
+	s.Boards.ProjectID.Set("")
+	s.Boards.BoardID.Set("")
 	s.Providers.Set(nil)
 	s.UsageSnapshots.Set(nil)
 	s.usageReadAt = time.Time{}

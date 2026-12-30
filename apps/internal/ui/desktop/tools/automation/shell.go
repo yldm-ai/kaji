@@ -231,9 +231,6 @@ func editor(cx *core.Scope, a *state.AppState, host string) core.Node {
 				if !cx.Disposed() {
 					saving.Set(false)
 				}
-				if a.Client() != cl {
-					return
-				}
 				if err != nil {
 					a.NotifyError(err.Error())
 				} else {

@@ -19,11 +19,12 @@ var Client = desktop.Client{
 	Title:  "Kaji Muse", Theme: theme.DesktopTheme, TitleBarHeight: desktop.TitleBarHeight,
 	Limits: core.WindowConstraints{MinWidth: 1020, MinHeight: 640},
 	Layout: func(cx *core.Scope, app *state.AppState) desktop.Surface {
+		board := flow.NewBoard(cx)
 		return desktop.Views(cx, app, "Muse", 1, []*desktop.Tool{
 			{ID: "chat", Icon: lucide.UsersRound, Title: locales.StudioTeam, Home: state.NavBotHub, Page: chat.Page},
-			{ID: "coordinator", Icon: lucide.MessagesSquare, Title: locales.PluginsChatTitle, Home: state.NavWorkspace, Page: coordinator.Page, OwnNavigation: true, OwnSettings: true},
+			{ID: "coordinator", Icon: lucide.MessagesSquare, Title: locales.PluginsChatTitle, Home: state.NavWorkspace, Page: coordinator.Page, Keeps: coordinator.Keeps, OwnSettings: true},
 			{ID: "inbox", Icon: lucide.Inbox, Title: locales.StudioDeskInbox, Home: state.NavHome, Page: inbox.Page},
-			{ID: "flow", Icon: lucide.Kanban, Title: locales.FlowBoard, Home: state.NavFleet, Page: flow.NewBoard(cx).Page, OwnNavigation: true},
+			{ID: "flow", Icon: lucide.Kanban, Title: locales.FlowBoard, Home: state.NavFleet, Page: board.Page, Keeps: board.Keeps},
 			{ID: "canvas", Icon: lucide.Network, Title: locales.PaneCanvas, Home: state.NavHome, Page: canvas.Page},
 		})
 	},

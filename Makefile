@@ -17,7 +17,7 @@ TARGET ?= $(subst darwin,macos,$(shell go env GOOS))_$(subst amd64,x64,$(shell g
 DEV_VERSION := $(shell .github/scripts/dev-version.sh)
 # Every directory below apps with an nsgo.yaml is a client.
 CLIENTS := $(patsubst %/nsgo.yaml,%,$(wildcard apps/*/nsgo.yaml))
-# The client that dev, dev-web and build are about, such as CLIENT=apps/flow.
+# The client that dev, dev-web and build are about, such as CLIENT=apps/muse.
 CLIENT := apps/ade
 SERVER := github.com/yldm-ai/kaji/packages/daemon/server
 

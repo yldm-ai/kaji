@@ -1,0 +1,114 @@
+//go:build !js
+
+package desktop_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
+	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/desktop"
+	"github.com/yldm-ai/kaji/apps/internal/ui/desktop/tools/chat"
+	"github.com/yldm-ai/kaji/apps/internal/ui/desktop/tools/coordinator"
+	"github.com/yldm-ai/kaji/apps/internal/ui/desktop/tools/flow"
+	"github.com/yldm-ai/kaji/apps/internal/ui/desktop/tools/inbox"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
+)
+
+// awayApp is a product of several views, on a computer that does not answer.
+type awayApp struct {
+	*nsgotest.App
+	state   *state.AppState
+	surface desktop.Surface
+}
+
+func startAway(t *testing.T, view string) *awayApp {
+	t.Helper()
+	a := &awayApp{}
+	client := desktop.ADE
+	client.Layout = func(cx *core.Scope, app *state.AppState) desktop.Surface {
+		board := flow.NewBoard(cx)
+		a.surface = desktop.Views(cx, app, "Team", 0, []*desktop.Tool{
+			{ID: "inbox", Icon: lucide.Inbox, Title: locales.StudioDeskInbox, Home: state.NavHome, Page: inbox.Page},
+			{ID: "chat", Icon: lucide.UsersRound, Title: locales.StudioTeam, Home: state.NavBotHub, Page: chat.Page},
+			{ID: "coordinator", Icon: lucide.MessagesSquare, Title: locales.PluginsChatTitle, Home: state.NavWorkspace, Page: coordinator.Page, Keeps: coordinator.Keeps},
+			{ID: "flow", Icon: lucide.Kanban, Title: locales.FlowBoard, Home: state.NavFleet, Page: board.Page, Keeps: board.Keeps},
+		})
+		return a.surface
+	}
+	a.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		a.state = state.NewAppState(cx, state.BootOptions{Client: client.Client, DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		return desktop.Root{Client: client, App: a.state}
+	}, nsgotest.Size(1280, 800), nsgotest.Environment(core.Environment{Locale: "en", OS: core.OSMacOS, Idiom: core.IdiomDesktop}), fixture.EnglishStorage(nil))
+	a.OpenURL = func(string) bool { return false }
+	focused.Open(a.App, view)
+	return a
+}
+
+// The board and the main chat keep the settings to themselves. Every other page that the command center leads to shows, with a way back.
+func TestViewsLeadToEveryPage(t *testing.T) {
+	for id, page := range map[string]string{"flow": "id:flow", "coordinator": "id:coordinator"} {
+		t.Run(id, func(t *testing.T) {
+			const wait = 10 * time.Second
+			app := startAway(t, id)
+			app.WaitFor(page, wait)
+			for _, nav := range []state.NavSection{state.NavWorkspace, state.NavSettings} {
+				app.Post(func() { app.state.ActiveNav.Set(nav) })
+				app.Settle()
+				if !app.Exists(page) || app.Exists("id:focus-back") {
+					t.Errorf("%s took the place of the view", nav)
+				}
+			}
+			for _, nav := range []state.NavSection{state.NavAutomations, state.NavPulls} {
+				app.Post(func() { app.state.ActiveNav.Set(nav) })
+				app.WaitForGone(page, wait)
+				app.Press("id:focus-back")
+				app.WaitFor(page, wait)
+			}
+		})
+	}
+}
+
+// The key that goes back reveals the page it leads to. For the page of the view that is the view, not the console's page of the same place.
+func TestGoingBackLeadsToTheView(t *testing.T) {
+	for id, home := range map[string]state.NavSection{"chat": state.NavBotHub, "flow": state.NavFleet} {
+		t.Run(id, func(t *testing.T) {
+			const wait = 10 * time.Second
+			app := startAway(t, id)
+			for _, nav := range []state.NavSection{state.NavProjects, home} {
+				app.Post(func() {
+					app.state.ActiveNav.Set(nav)
+					app.surface.Reveal()
+				})
+				app.Settle()
+				if away := app.Exists("id:focus-destination"); away != (nav != home) {
+					t.Errorf("%s shows the console's page: %t", nav, away)
+				}
+			}
+		})
+	}
+}
+
+// Only Kaji Studio has the office. Another product opens that app, or offers it, and stays where it is.
+func TestOfficeOpensStudio(t *testing.T) {
+	app := startAway(t, "chat")
+	app.Post(app.state.OpenStudio)
+	app.WaitFor("id:studio-app-dialog", 10*time.Second)
+	if !app.Exists("id:tool-page-chat") || app.Exists("id:focus-destination") {
+		t.Error("the view made way for an office that this app does not have")
+	}
+}
+
+// A view that waits for its computer looks like one without work, so the window says that the computer does not answer.
+func TestViewSaysThatItsComputerIsAway(t *testing.T) {
+	app := startAway(t, "inbox")
+	app.WaitFor("id:tool-host-problem", 20*time.Second)
+	if !app.Exists("id:tool-host-retry") || !app.Exists("id:inbox-refresh") {
+		t.Error("the notice has no remedy, or it took the place of the view")
+	}
+}

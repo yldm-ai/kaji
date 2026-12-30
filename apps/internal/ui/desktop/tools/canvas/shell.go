@@ -31,6 +31,12 @@ type graph struct {
 	Zoom   float32
 }
 
+func (g graph) readable() graph {
+	if g.Zoom < .7 || g.Zoom > 1.6 {
+		g.Zoom = 1
+	}
+	return g
+}
 func (g graph) place(id string, p point) graph {
 	g.Nodes = maps.Clone(g.Nodes)
 	if g.Nodes == nil {
@@ -100,11 +106,9 @@ func latestReply(ctx context.Context, cl *client.Client, id string) (string, err
 func board(cx *core.Scope, a *state.AppState, host string) core.Node {
 	c := ui.ColorsOf(cx)
 	persisted := core.NewPersisted(cx, "kaji.graph."+host, graph{Zoom: 1}, core.PersistOptions{})
-	initial := persisted.GetUntracked()
-	if initial.Zoom < .7 || initial.Zoom > 1.6 {
-		initial.Zoom = 1
-	}
-	g := core.NewSignalFunc(cx, initial, nil)
+	g := core.NewSignalFunc(cx, persisted.GetUntracked().readable(), nil)
+	// Another window can show the same canvas, and each saves all of it.
+	cx.Effect(func() { g.Set(persisted.Get().readable()) })
 	save := func(next graph) {
 		g.Set(next)
 		if err := persisted.Set(next); err != nil {
@@ -207,7 +211,7 @@ func board(cx *core.Scope, a *state.AppState, host string) core.Node {
 					return
 				}
 				passing.Set(false)
-				if link.Disposed() || a.Client() != cl || a.ServerInfo.GetUntracked().ServerID != host || !slices.Contains(g.GetUntracked().Links, l) {
+				if link.Disposed() || a.ServerInfo.GetUntracked().ServerID != host || !slices.Contains(g.GetUntracked().Links, l) {
 					return
 				}
 				active := core.Untracked(cx, sessions.Get)

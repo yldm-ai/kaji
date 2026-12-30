@@ -110,17 +110,17 @@ func (s *AppState) AskAboutInSideChat(excerpt string) {
 	if excerpt != "" {
 		excerpt = "> " + strings.ReplaceAll(excerpt, "\n", "\n> ") + "\n\n"
 	}
-	s.startSideChat(parent, "", nil, excerpt, false)
+	s.startSideChat(parent, "", nil, excerpt, false, nil)
 }
 
 // StartSideChat creates a side chat beside parentID, sending prompt when it is not empty, and opens it in the side pane while that conversation is still on screen. A question that fails to start goes back into the parent's composer as a /side command, ready to send again.
 func (s *AppState) StartSideChat(parentID, prompt string, attachments []protocol.SessionAttachment) {
-	s.startSideChat(parentID, prompt, attachments, "", false)
+	s.startSideChat(parentID, prompt, attachments, "", false, nil)
 }
 
-// StartSideTask applies the user's permission choice before the side chat receives its first instruction.
-func (s *AppState) StartSideTask(parentID, prompt string, allowChanges bool) {
-	s.startSideChat(parentID, prompt, nil, "", allowChanges)
+// StartSideTask applies the user's permission choice before the side chat receives its first instruction. failed runs when it does not start, for the caller to keep the task and the choice, which a /side command in the composer would lose.
+func (s *AppState) StartSideTask(parentID, prompt string, allowChanges bool, failed func()) {
+	s.startSideChat(parentID, prompt, nil, "", allowChanges, failed)
 }
 
 // sideChatRequest asks for a side chat beside parentID, under the ID of the same question when its answer got lost.
@@ -143,14 +143,16 @@ func (s *AppState) noteSideChatAnswer(key string, req protocol.SideChatCreateReq
 	}
 }
 
-// startSideChat is StartSideChat with opening in the field of the side chat.
-func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol.SessionAttachment, opening string, allowChanges bool) {
+// startSideChat is StartSideChat with opening in the field of the side chat. With failed, that keeps the question in place of the composer.
+func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol.SessionAttachment, opening string, allowChanges bool, failed func()) {
 	prompt = strings.TrimSpace(prompt)
 	host := s.ActiveHostID.GetUntracked()
 	key := s.Chat.SessionDraftKey(parentID)
 	restore := func(err error) {
 		s.NotifyError(err.Error())
-		if prompt != "" || len(attachments) > 0 {
+		if failed != nil {
+			failed()
+		} else if prompt != "" || len(attachments) > 0 {
 			s.Chat.RestoreDraft(key, strings.TrimSpace("/side "+prompt), attachments)
 		}
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/desktop/tools/review"
 
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 )
 
@@ -22,9 +23,17 @@ type Tool struct {
 	Title           func(*core.Scope) string
 	Home            state.NavSection
 	Page            func(*core.Scope, *state.AppState) core.Node
-	OwnNavigation   bool
+	Keeps           func(state.NavSection) bool // Reports whether the view shows a page in its own layout, tracked. Nil keeps none.
 	OwnSettings     bool
 	BackgroundTasks bool
+}
+
+// at reports whether nav is where the view itself is, tracked: its own page, home, or the workspace while none is selected.
+func (t *Tool) at(app *state.AppState, nav state.NavSection) bool {
+	if nav == state.NavWorkspace {
+		return app.SelectedWorkspaceID.Get() == ""
+	}
+	return nav == t.Home || nav == state.NavHome
 }
 
 func newToolWindow(cx *core.Scope) *toolWindow {
@@ -93,15 +102,11 @@ func (w *toolWindow) page(cx *core.Scope, app *state.AppState, tool *Tool, picke
 	motion.Flat.Provide(cx, func() bool { return true })
 	colors := ui.ColorsOf(cx)
 	atHome := func() bool {
-		// The board and side chats keep their own navigation when a session opens.
-		if w.destination != nil && w.destination.Get() && app.ActiveNav.Get() != state.NavHome {
-			return false
-		}
-		if tool.OwnNavigation {
+		nav := app.ActiveNav.Get().Canonical()
+		if tool.at(app, nav) {
 			return true
 		}
-		nav := app.ActiveNav.Get()
-		return nav == tool.Home || nav == state.NavHome || nav == state.NavWorkspace && app.SelectedWorkspaceID.Get() == ""
+		return tool.Keeps != nil && tool.Keeps(nav) && (w.destination == nil || !w.destination.Get())
 	}
 	bar := core.View{
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
@@ -135,6 +140,22 @@ func (w *toolWindow) page(cx *core.Scope, app *state.AppState, tool *Tool, picke
 		},
 	}
 	return core.View{TestID: "tool-page-" + tool.ID, Style: ui.FillRest, StyleFunc: theme.Filled(colors.Surface), Children: []core.Node{
-		bar, core.Show{When: atHome, Then: func(cx *core.Scope) core.Node { return tool.Page(cx, app) }, Else: func(cx *core.Scope) core.Node { return Destination(cx, app) }},
+		bar, hostNotice(cx, app), core.Show{When: atHome, Then: func(cx *core.Scope) core.Node { return tool.Page(cx, app) }, Else: func(cx *core.Scope) core.Node { return Destination(cx, app) }},
+	}}
+}
+
+// hostNotice says why the computer does not answer, and offers what may bring it back. The console says so in its sidebar, which a view does not show, and a view that waits for the computer looks like one without any work.
+func hostNotice(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	problem := func() string { return shellkit.ConnProblem(cx, app) }
+	return core.Show{When: func() bool { return problem() != "" }, Then: func(cx *core.Scope) core.Node {
+		return core.View{TestID: "tool-host-problem", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Padding: core.Symmetric(8, 18), FlexShrink: core.NoShrink}, StyleFunc: theme.Filled(colors.Inset), Children: []core.Node{
+			core.Text{ContentFunc: problem, MaxLines: 3, Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Danger)},
+			motion.Action{TestID: "tool-host-retry", Icon: lucide.RefreshCw, Size: ui.SizeSmall, Variant: ui.ButtonOutline, TextFunc: func() string { label, _ := shellkit.ConnRemedy(cx, app); return label }, OnPress: func() {
+				var run func()
+				cx.Untrack(func() { _, run = shellkit.ConnRemedy(cx, app) })
+				run()
+			}},
+		}}
 	}}
 }

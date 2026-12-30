@@ -12,7 +12,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 )
 
-func standalone(cx *core.Scope, app *state.AppState) Surface {
+// openStudioApp has whatever leads to the office open Kaji Studio, for the clients whose window has none.
+func openStudioApp(cx *core.Scope, app *state.AppState) {
 	// The office is in Studio's window: a link to it, or a previous release that was left in it, does not lead there.
 	before := state.NavHome
 	cx.Effect(func() {
@@ -26,6 +27,10 @@ func standalone(cx *core.Scope, app *state.AppState) Surface {
 		})
 	})
 	app.Shell.LaunchStudio = app.StudioApp.Launch
+}
+
+func standalone(cx *core.Scope, app *state.AppState) Surface {
+	openStudioApp(cx, app)
 	visible := func() bool { return true }
 	tools := newToolWindow(cx)
 	return Surface{

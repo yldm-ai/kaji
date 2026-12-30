@@ -13,6 +13,13 @@ type desk struct {
 	*state.AppState
 	choosing, assigning, renaming *core.Signal[bool]
 	query                         *core.Signal[string]
+	// unsent is a side task that did not start.
+	unsent sideTask
+}
+
+type sideTask struct {
+	parent, text string
+	allow        bool
 }
 
 func (d *desk) mainID() string {
@@ -93,6 +100,11 @@ func (d *desk) follow(cx *core.Scope) {
 			}
 		})
 	})
+}
+
+// Keeps reports whether the main chat shows nav in its own layout: an opened session and the settings.
+func Keeps(nav state.NavSection) bool {
+	return nav == state.NavWorkspace || nav == state.NavSettings
 }
 
 func Page(cx *core.Scope, app *state.AppState) core.Node {
