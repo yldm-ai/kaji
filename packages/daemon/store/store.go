@@ -1182,7 +1182,7 @@ func (s *Store) DeleteLabel(id string) error {
 
 // --- Sessions ---
 
-// sessionFinish is the Finish of a session that is saved at now. Every change of a session is saved here, so this is where it is found to be done; a later save, as of a new title or by the next daemon, keeps the time. Leaving the archive starts the time anew.
+// sessionFinish is the Finish of a session that is saved at now. Every change of a session is saved here, so this is where it is found to be over; a later save, as of a new title or by the next daemon, keeps the time. Leaving the archive starts the time anew.
 func sessionFinish(a *protocol.SessionSnapshot, now time.Time) *protocol.SessionFinish {
 	f := a.Finish
 	switch state := protocol.SessionHookState(*a); {
@@ -1191,7 +1191,7 @@ func sessionFinish(a *protocol.SessionSnapshot, now time.Time) *protocol.Session
 			return f
 		}
 		return nil
-	case !protocol.SessionStateFinished(state):
+	case !protocol.SessionOver(*a):
 		return nil
 	case f == nil || f.AutoArchived:
 		return &protocol.SessionFinish{At: now}

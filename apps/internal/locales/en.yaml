@@ -2937,6 +2937,8 @@ cleanupReasonSwarmWorker:
   message: Finished swarm worker
 cleanupReasonArchived:
   message: Archived a while ago
+cleanupReasonFinished:
+  message: Its last session finished
 cleanupReasonManual:
   message: Picked by hand
 cleanupKeepNotRemovable:
@@ -6064,6 +6066,8 @@ sessionArchivedMerged:
   message: "This conversation is archived: pull request #{number} is merged"
 sessionArchivedFinished:
   message: "This conversation is archived: it was finished"
+sessionArchivedFailed:
+  message: "This conversation is archived: it failed"
 sessionNeedsYou:
   message: "Waiting for you: {what}"
 sessionNeedsRechecked:

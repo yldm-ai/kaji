@@ -3133,6 +3133,7 @@ const (
 	textCleanupReasonArenaLane
 	textCleanupReasonSwarmWorker
 	textCleanupReasonArchived
+	textCleanupReasonFinished
 	textCleanupReasonManual
 	textCleanupKeepNotRemovable
 	textCleanupKeepProjectOff
@@ -4375,6 +4376,7 @@ const (
 	textSkillsRepoProblemTooLarge
 	textSessionIsArchived
 	textSessionArchivedFinished
+	textSessionArchivedFailed
 	textSessionDeleteDetail
 	textSessionRestore
 	textSessionNothingToArchive
@@ -7792,6 +7794,7 @@ var keyOfText = [numTexts]string{
 	"cleanupReasonArenaLane",
 	"cleanupReasonSwarmWorker",
 	"cleanupReasonArchived",
+	"cleanupReasonFinished",
 	"cleanupReasonManual",
 	"cleanupKeepNotRemovable",
 	"cleanupKeepProjectOff",
@@ -9034,6 +9037,7 @@ var keyOfText = [numTexts]string{
 	"skillsRepoProblemTooLarge",
 	"sessionIsArchived",
 	"sessionArchivedFinished",
+	"sessionArchivedFailed",
 	"sessionDeleteDetail",
 	"sessionRestore",
 	"sessionNothingToArchive",
@@ -12449,6 +12453,7 @@ Finished schedule run
 Finished arena lane
 Finished swarm worker
 Archived a while ago
+Its last session finished
 Picked by hand
 Main checkout
 Cleanup is off for this project
@@ -13691,6 +13696,7 @@ Another skill of the repository has the same name
 It has too many or too large files
 This conversation is archived
 This conversation is archived: it was finished
+This conversation is archived: it failed
 Its messages, checkpoints and pictures go. The files it changed stay as they are.
 Restore
 No session to archive
@@ -17106,6 +17112,7 @@ PR がマージ済み
 完了したアリーナのレーン
 完了したスウォームのワーカー
 アーカイブから日数が経過
+最後のセッションが終了
 手動で選択
 メインのチェックアウト
 このプロジェクトはクリーンアップがオフです
@@ -18348,6 +18355,7 @@ owner/repo またはアドレス
 ファイルが多すぎるか、大きすぎます
 この会話はアーカイブ済みです
 この会話はアーカイブ済みです：作業が完了しました
+この会話はアーカイブ済みです：失敗しました
 メッセージ、チェックポイント、画像が削除されます。変更されたファイルはそのまま残ります。
 復元
 アーカイブするセッションがありません
@@ -21763,6 +21771,7 @@ PR 已合并
 已结束的竞技场分支
 已结束的蜂群工作者
 归档已久
+最后一个会话已结束
 手动选择
 主检出目录
 此项目已关闭清理
@@ -23005,6 +23014,7 @@ Kaji 自带同名技能
 文件过多或过大
 此对话已归档
 此对话已归档：工作已完成
+此对话已归档：执行失败
 它的消息、检查点和图片会被删除，它改过的文件保持不变。
 恢复
 没有可归档的会话
@@ -48379,6 +48389,13 @@ func CleanupReasonArchived(cx *core.Scope) string { return textFor(cx, textClean
 // CleanupReasonArchived is the package's CleanupReasonArchived in the language of msgs.
 func (msgs Messages) CleanupReasonArchived() string { return msgs.text(textCleanupReasonArchived) }
 
+// CleanupReasonFinished says "Its last session finished"
+// in the language the app shows under cx.
+func CleanupReasonFinished(cx *core.Scope) string { return textFor(cx, textCleanupReasonFinished) }
+
+// CleanupReasonFinished is the package's CleanupReasonFinished in the language of msgs.
+func (msgs Messages) CleanupReasonFinished() string { return msgs.text(textCleanupReasonFinished) }
+
 // CleanupReasonManual says "Picked by hand"
 // in the language the app shows under cx.
 func CleanupReasonManual(cx *core.Scope) string { return textFor(cx, textCleanupReasonManual) }
@@ -71392,6 +71409,13 @@ func SessionArchivedFinished(cx *core.Scope) string { return textFor(cx, textSes
 
 // SessionArchivedFinished is the package's SessionArchivedFinished in the language of msgs.
 func (msgs Messages) SessionArchivedFinished() string { return msgs.text(textSessionArchivedFinished) }
+
+// SessionArchivedFailed says "This conversation is archived: it failed"
+// in the language the app shows under cx.
+func SessionArchivedFailed(cx *core.Scope) string { return textFor(cx, textSessionArchivedFailed) }
+
+// SessionArchivedFailed is the package's SessionArchivedFailed in the language of msgs.
+func (msgs Messages) SessionArchivedFailed() string { return msgs.text(textSessionArchivedFailed) }
 
 // SessionNeedsYou says "Waiting for you: {what}"
 // in the language the app shows under cx.

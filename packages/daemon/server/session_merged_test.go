@@ -24,6 +24,9 @@ func linkPR(t *testing.T, d *Daemon, sessionID, url, state, sha string) {
 // A session is closed once its own pull requests are merged, without archive_finished_after, and only when nothing says that it is not over.
 func TestSessionsWithMergedWorkAreArchived(t *testing.T) {
 	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.ArchiveFinishedAfter = "off" }); err != nil {
+		t.Fatal(err)
+	}
 	const pull = "https://github.com/acme/app/pull/"
 	report := func(id string, r protocol.SessionProgressReport) {
 		t.Helper()
@@ -91,7 +94,7 @@ func TestSessionsWithMergedWorkAreArchived(t *testing.T) {
 
 func TestMergedRuleOffKeepsSessions(t *testing.T) {
 	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
-	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.AutoArchiveMerge = false }); err != nil {
+	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.AutoArchiveMerge, c.ArchiveFinishedAfter = false, "off" }); err != nil {
 		t.Fatal(err)
 	}
 	a := finishedIn(t, d, t.TempDir())
@@ -124,6 +127,16 @@ func TestClosingTheLastSessionRemovesTheWorktree(t *testing.T) {
 	waitFor(t, 30*time.Second, "the worktree to go", func() bool { return !isDir(filepath.Clean(ws.Cwd)) })
 	if got, _ := b.d.sessions.Get(a.ID); !got.Archived {
 		t.Errorf("the session stays: %+v", got.Finish)
+	}
+
+	// Taking the workspace back brings the session along, so that nothing takes it for finished at once.
+	waitFor(t, 20*time.Second, "the cleanup to end", func() bool {
+		_, err := b.d.restoreWorkspaceRecovery(t.Context(), ws.ID)
+		return err == nil
+	})
+	archivePass(t, b.d, 23*time.Hour)
+	if got, _ := b.d.sessions.Get(a.ID); got.Archived || !isDir(ws.Cwd) {
+		t.Errorf("after taking it back: archived = %v, folder = %v", got.Archived, isDir(ws.Cwd))
 	}
 }
 

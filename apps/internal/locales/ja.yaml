@@ -2879,6 +2879,8 @@ cleanupReasonSwarmWorker:
   message: 完了したスウォームのワーカー
 cleanupReasonArchived:
   message: アーカイブから日数が経過
+cleanupReasonFinished:
+  message: 最後のセッションが終了
 cleanupReasonManual:
   message: 手動で選択
 cleanupKeepNotRemovable:
@@ -5901,6 +5903,8 @@ sessionArchivedMerged:
   message: "この会話はアーカイブ済みです：プルリクエスト #{number} はマージされました"
 sessionArchivedFinished:
   message: "この会話はアーカイブ済みです：作業が完了しました"
+sessionArchivedFailed:
+  message: "この会話はアーカイブ済みです：失敗しました"
 sessionNeedsYou:
   message: "対応待ち：{what}"
 sessionNeedsRechecked:

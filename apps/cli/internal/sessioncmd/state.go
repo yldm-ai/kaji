@@ -52,6 +52,9 @@ func stateLabel(a protocol.SessionSnapshot) string {
 		state += ", kept: " + a.Finish.Kept.Text()
 	}
 	if why := a.Finish.ArchivedText(); why != "" && a.Archived {
+		if a.Status == protocol.SessionStatusError && a.Finish.MergedPR == 0 {
+			why = "it failed"
+		}
 		state += ": " + why
 	}
 	if p := a.Progress; state == protocol.HookStateNeedsInput && p != nil && p.Recheck != nil {
