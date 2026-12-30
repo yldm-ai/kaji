@@ -88,9 +88,17 @@ func newDaemonCmd() *cobra.Command {
 					return err
 				}
 			}
-			cmdutil.PrintOutput(map[string]any{"offer": offer, "url": link}, func() {
+			cmdutil.PrintOutput(map[string]any{"offer": offer, "url": link, "preset": preset}, func() {
 				if qr, err := cmdutil.TerminalQR(link); err == nil {
 					fmt.Print(qr)
+				}
+				switch preset {
+				case protocol.PresetOwner:
+					fmt.Println("Whoever opens this link gets owner access: full control of this computer and the computers connected to it, with their screens and settings. --preset operator or --preset viewer gives less.")
+				case protocol.PresetOperator:
+					fmt.Println("Whoever opens this link gets operator access: sessions, files, terminals and workspaces, but no screens or settings.")
+				case protocol.PresetViewer:
+					fmt.Println("Whoever opens this link gets viewer access: it reads workspaces and sessions and changes nothing.")
 				}
 				fmt.Println("Pairing link:")
 				fmt.Println(link)
