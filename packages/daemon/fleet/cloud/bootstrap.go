@@ -217,7 +217,7 @@ func (m *Manager) checkProviders(ctx context.Context, n *node, want []string) (m
 				missing = append(missing, provider+" ("+why+")")
 			}
 		}
-		if !loading || sleep(ctx, pollInterval) != nil {
+		if !loading || sleep(ctx, m.o.PollInterval) != nil {
 			if len(missing) == len(want) {
 				if err != nil {
 					return nil, fmt.Errorf("the node's providers could not be checked: %w", err)

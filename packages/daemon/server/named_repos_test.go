@@ -39,6 +39,7 @@ func newOwnedNode(t *testing.T, ctx context.Context, here, there *placedHost) (o
 		t.Fatal(err)
 	}
 	d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0", MachineLoad: here.load, Cloud: &CloudOptions{
+		PollInterval: 50 * time.Millisecond,
 		Open:         func(string, map[string]string) (cloud.Provider, error) { return provider, nil },
 		Installable:  func(string) error { return nil },
 		Install:      func(context.Context, sshtunnel.Target, func(string)) error { return nil },

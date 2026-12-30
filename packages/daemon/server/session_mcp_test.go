@@ -4,8 +4,10 @@ package server
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +25,52 @@ func (b bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		r.Header.Set("Authorization", "Bearer "+b.token)
 	}
 	return http.DefaultTransport.RoundTrip(r)
+}
+
+// cutTransport tells of every answer to a request for the stream of a session, and can cut the connections that were made, as the end of the daemon's process does.
+type cutTransport struct {
+	http.Transport
+	token    string
+	answered chan struct{}
+
+	mu    sync.Mutex
+	conns []net.Conn
+}
+
+func newCutTransport(token string) *cutTransport {
+	c := &cutTransport{token: token, answered: make(chan struct{}, 1)}
+	c.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+		if err == nil {
+			c.mu.Lock()
+			c.conns = append(c.conns, conn)
+			c.mu.Unlock()
+		}
+		return conn, err
+	}
+	return c
+}
+
+func (c *cutTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+c.token)
+	resp, err := c.Transport.RoundTrip(r)
+	if err == nil && r.Method == http.MethodGet {
+		select {
+		case c.answered <- struct{}{}:
+		default:
+		}
+	}
+	return resp, err
+}
+
+func (c *cutTransport) cut() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, conn := range c.conns {
+		_ = conn.Close()
+	}
+	c.conns = nil
 }
 
 func connectSessionMCP(ctx context.Context, endpoint, token string) (*sdkmcp.ClientSession, error) {
@@ -112,7 +160,9 @@ func TestSessionMCPGoesOnAfterARestart(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	base := "http://" + addr + "/mcp/sessions"
-	transport := &sdkmcp.StreamableClientTransport{Endpoint: base + "?callerSessionId=" + ag.ID, HTTPClient: &http.Client{Transport: bearerTransport{token: d.sessions.SessionToken(ag.ID)}}}
+	streams := newCutTransport(d.sessions.SessionToken(ag.ID))
+	defer streams.cut()
+	transport := &sdkmcp.StreamableClientTransport{Endpoint: base + "?callerSessionId=" + ag.ID, HTTPClient: &http.Client{Transport: streams}}
 	cs, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, transport, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -121,13 +171,23 @@ func TestSessionMCPGoesOnAfterARestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	select {
+	case <-streams.answered:
+	case <-ctx.Done():
+		t.Fatal("the client opened no stream")
+	}
 	d.Close()
 	if d, err = Start(Options{HomeDir: home, ListenAddr: addr}); err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	// Long enough for the client's stream to come back too, which ends the session when it is refused.
-	time.Sleep(3 * time.Second)
+	// The client's stream comes back too, and ends the session when it is refused.
+	streams.cut()
+	select {
+	case <-streams.answered:
+	case <-ctx.Done():
+		t.Fatal("the stream of the client did not come back")
+	}
 	for range 2 {
 		res, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "report_progress", Arguments: map[string]any{"activity": "Still here"}})
 		if err != nil || res.IsError {
