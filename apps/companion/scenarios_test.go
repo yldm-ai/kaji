@@ -169,6 +169,9 @@ func TestKajiMobileNotify(t *testing.T)      { phone.MobileNotificationsPage(t) 
 func TestKajiMobileTaskBoard(t *testing.T)   { phone.MobileTaskBoard(t) }
 func TestKajiMobileHistory(t *testing.T)     { phone.MobileWorkspaceHistory(t) }
 func TestKajiMobileSessions(t *testing.T)    { phone.MobileSessions(t) }
+func TestKajiMobileSessionNavigationNoReconnect(t *testing.T) {
+	phone.MobileSessionNavigationNoReconnect(t)
+}
 func TestKajiCampusPairing(t *testing.T)     { phone.CampusPairing(t) }
 func TestKajiMobilePairAgain(t *testing.T)   { phone.MobilePairAgain(t) }
 func TestKajiCampusLandscape(t *testing.T)   { navigation.CampusLandscape(t) }

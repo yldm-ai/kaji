@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -175,4 +176,195 @@ func MobileSessions(t *testing.T) {
 	app.Settle()
 	app.Press("id:control-sessions")
 	app.WaitFor("id:sessions-nothing", 5*time.Second)
+}
+
+// MobileSessionNavigationNoReconnect verifies that tapping into a session detail and returning to the session list on a paired phone never flashes offline or reconnects, and that switching to an online linked fleet host stays calm without showing the offline bar.
+func MobileSessionNavigationNoReconnect(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("KAJI_METADATA_GENERATION", "manual")
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	startFleet := func() (*server.Daemon, *client.Client) {
+		t.Helper()
+		var self atomic.Value
+		self.Store("")
+		d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Fleet: &server.FleetOptions{
+			SelfAddresses: func(protocol.ConnectedHost) []string { return []string{self.Load().(string)} },
+			ShareAddress:  func(h protocol.ConnectedHost) string { return h.URL },
+			SelfEntry:     func() string { return self.Load().(string) },
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { d.Close() })
+		self.Store(d.WSURL())
+		return d, fixture.DialTestDaemon(t, d)
+	}
+	talk := func(cl *client.Client, title string) (wsID, sessionID string) {
+		t.Helper()
+		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: title, InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}, InitialPrompt: "hello"})
+		if err != nil || res.Session == nil {
+			t.Fatalf("create %s: %v", title, err)
+		}
+		if _, err := cl.WaitForFinish(ctx, res.Session.ID, 20000); err != nil {
+			t.Fatal(err)
+		}
+		return res.Workspace.ID, res.Session.ID
+	}
+
+	entry, entryCl := startFleet()
+	studio, studioCl := startFleet()
+	ownWS, ownSess := talk(entryCl, "Local build")
+	_, remoteSess := talk(studioCl, "Remote review")
+	if _, err := entryCl.AddHubHost(ctx, protocol.ConnectedHost{Name: "Studio", URL: studio.WSURL()}); err != nil {
+		t.Fatal(err)
+	}
+	inv, err := entry.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
+		return fixture.Phone.Of(cx, st)
+	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), nsgotest.Secrets(map[string]string{}), fixture.EnglishStorage(nil))
+
+	app.Post(func() { _ = st.AddHostFromPairing(inv.Link, "Laptop") })
+	fixture.WaitState(t, app, 20*time.Second, func() bool {
+		if st.ConnStatus.GetUntracked() != "connected" {
+			return false
+		}
+		hosts := st.Hosts.GetUntracked()
+		if len(hosts) != 1 || hosts[0].Token == "" || strings.HasPrefix(hosts[0].Token, protocol.InvitationTokenPrefix) {
+			return false
+		}
+		if len(st.Workspaces.GetUntracked()) == 0 || len(st.Sessions.GetUntracked()) == 0 {
+			return false
+		}
+		for _, h := range st.HubHosts.GetUntracked() {
+			if h.ServerID == studio.ServerID() && h.Status == "online" {
+				return true
+			}
+		}
+		return false
+	})
+	// Wait until the linked Studio daemon learns the paired phone's principal.
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		known, err := studioCl.ListPrincipals(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(known) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("linked daemon never learned paired phone principal")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	app.WaitFor("id:team-surface", 10*time.Second)
+	fixture.PressMobileTab(app, "tab-control")
+	app.WaitFor("id:control-room-surface", 10*time.Second)
+	app.WaitFor("id:control-chips-all", 10*time.Second)
+	app.Press("id:control-chips-all")
+	app.WaitFor("id:control-row-workspace:"+ownWS, 10*time.Second)
+
+	var flashed, unreachable, lostSet atomic.Bool
+	app.Post(func() {
+		st.Scope.Effect(func() {
+			if st.ShownStatus() != "connected" {
+				flashed.Store(true)
+			}
+			if st.Unreachable() {
+				unreachable.Store(true)
+			}
+			if !st.LostAt.Get().IsZero() {
+				lostSet.Store(true)
+			}
+		})
+	})
+	app.Settle()
+
+	firstClient, firstGen := st.Client(), st.ConnGen.GetUntracked()
+	app.Screenshot("mobile/session-nav-list")
+
+	// Same-host Activity -> Session detail -> Back must keep the live connection with zero offline bar.
+	app.Press("id:control-row-workspace:" + ownWS)
+	fixture.WaitState(t, app, 10*time.Second, func() bool { return st.SelectedSessionID.GetUntracked() == ownSess })
+	app.WaitFor("id:mobile-workspace-header", 10*time.Second)
+	app.Settle()
+	app.Screenshot("mobile/session-nav-detail")
+	if st.Client() != firstClient || st.ConnGen.GetUntracked() != firstGen || st.ConnStatus.GetUntracked() != "connected" {
+		t.Fatalf("tapping session detail reconnected: sameClient=%v gen=%d (want %d) status=%q", st.Client() == firstClient, st.ConnGen.GetUntracked(), firstGen, st.ConnStatus.GetUntracked())
+	}
+	if app.Exists("id:phone-offline") {
+		t.Fatal("offline bar appeared on session detail")
+	}
+
+	fixture.ExpireToasts(app)
+	app.Back()
+	app.WaitFor("id:control-room-surface", 10*time.Second)
+	app.Settle()
+	app.Screenshot("mobile/session-nav-returned")
+	if st.Client() != firstClient || st.ConnGen.GetUntracked() != firstGen || st.ConnStatus.GetUntracked() != "connected" {
+		t.Fatalf("returning to session list reconnected: sameClient=%v gen=%d (want %d) status=%q", st.Client() == firstClient, st.ConnGen.GetUntracked(), firstGen, st.ConnStatus.GetUntracked())
+	}
+	if app.Exists("id:phone-offline") {
+		t.Fatal("offline bar appeared after returning to session list")
+	}
+
+	// Same-host All Sessions -> Session detail -> Back must also keep the live connection.
+	app.Press("id:control-sessions")
+	app.WaitFor("id:sessions-page", 5*time.Second)
+	app.Press("id:sessions-chips-all")
+	app.WaitUntil(30*time.Second, func() bool {
+		app.Advance(5 * time.Second)
+		return app.Exists("id:sessions-row-"+ownSess) && app.Exists("id:sessions-row-"+remoteSess)
+	})
+	app.Press("id:sessions-row-" + ownSess)
+	fixture.WaitState(t, app, 10*time.Second, func() bool { return st.SelectedSessionID.GetUntracked() == ownSess })
+	app.WaitFor("id:mobile-workspace-header", 10*time.Second)
+	if st.Client() != firstClient || st.ConnGen.GetUntracked() != firstGen || app.Exists("id:phone-offline") {
+		t.Fatalf("opening own session from All Sessions reconnected or showed offline: sameClient=%v gen=%d (want %d) offline=%v", st.Client() == firstClient, st.ConnGen.GetUntracked(), firstGen, app.Exists("id:phone-offline"))
+	}
+	fixture.ExpireToasts(app)
+	app.Back()
+	app.WaitFor("id:sessions-page", 5*time.Second)
+	if st.Client() != firstClient || st.ConnGen.GetUntracked() != firstGen || app.Exists("id:phone-offline") {
+		t.Fatalf("returning to All Sessions reconnected or showed offline: sameClient=%v gen=%d (want %d) offline=%v", st.Client() == firstClient, st.ConnGen.GetUntracked(), firstGen, app.Exists("id:phone-offline"))
+	}
+
+	// Cross-host fleet session detail -> Back stays calm (no offline bar) and returning to All Sessions keeps the remote connection.
+	app.Press("id:sessions-row-" + remoteSess)
+	fixture.WaitState(t, app, 20*time.Second, func() bool {
+		return st.ConnStatus.GetUntracked() == "connected" && st.ServerInfo.GetUntracked().ServerID == studio.ServerID() && st.SelectedSessionID.GetUntracked() == remoteSess
+	})
+	app.WaitFor("id:mobile-workspace-header", 10*time.Second)
+	app.Settle()
+	app.Screenshot("mobile/session-nav-remote-detail")
+	if app.Exists("id:phone-offline") {
+		t.Fatal("offline bar appeared on remote fleet session detail")
+	}
+
+	remoteClient, remoteGen := st.Client(), st.ConnGen.GetUntracked()
+	fixture.ExpireToasts(app)
+	app.Back()
+	app.WaitFor("id:sessions-page", 5*time.Second)
+	app.Settle()
+	app.Screenshot("mobile/session-nav-remote-returned")
+	if st.Client() != remoteClient || st.ConnGen.GetUntracked() != remoteGen || st.ConnStatus.GetUntracked() != "connected" {
+		t.Fatalf("returning from remote session detail reconnected: sameClient=%v gen=%d (want %d) status=%q", st.Client() == remoteClient, st.ConnGen.GetUntracked(), remoteGen, st.ConnStatus.GetUntracked())
+	}
+	if app.Exists("id:phone-offline") {
+		t.Fatal("offline bar appeared after returning from remote session detail")
+	}
+
+	if flashed.Load() || unreachable.Load() || lostSet.Load() {
+		t.Fatalf("navigation flashed offline/connecting: shown!=connected=%v unreachable=%v lostSet=%v", flashed.Load(), unreachable.Load(), lostSet.Load())
+	}
 }
