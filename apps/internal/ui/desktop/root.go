@@ -70,6 +70,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	}
 	approot.FollowPreferences(cx, app, r.Client.Theme)
 	motion.Flat.Provide(cx, func() bool { return !r.Client.World })
+	motion.Typed.Provide(cx, app.AppUpdate.Typed)
 
 	// Update desktop window title to reflect active workspace.
 	cx.Effect(func() {

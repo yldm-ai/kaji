@@ -2,6 +2,7 @@ package state
 
 import (
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -68,6 +69,10 @@ type AppUpdateState struct {
 	notBefore time.Time
 	// Idle returns how long nobody touched the computer. Tests replace it.
 	Idle func() time.Duration
+	// windows are the further windows of the app, which a restart ends as well.
+	windows []*AppState
+	// typed says for each field with text that nothing but its form keeps whether there is some.
+	typed map[*byte]func() bool
 }
 
 func newAppUpdateState(s *AppState) *AppUpdateState {
@@ -176,9 +181,39 @@ func (u *AppUpdateState) consider() {
 	})
 }
 
-// InUse reports whether a restart would end something that only the windows of the app have (tracked): a call, dictation, a remote screen, an agent in the browser, or work that is not saved. What the daemon runs goes on without them.
+// follow makes a restart wait for what w has, another window of the app, until it closes.
+func (u *AppUpdateState) follow(w *AppState) {
+	u.windows = append(u.windows, w)
+	w.Scope.Cleanup(func() {
+		u.windows = slices.DeleteFunc(u.windows, func(o *AppState) bool { return o == w })
+	})
+}
+
+// Typed makes a restart wait while unsaved reports text that was typed into a form and is kept nowhere else, until forget.
+func (u *AppUpdateState) Typed(unsaved func() bool) (forget func()) {
+	if u.typed == nil {
+		u.typed = map[*byte]func() bool{}
+	}
+	key := new(byte)
+	u.typed[key] = unsaved
+	return func() { delete(u.typed, key) }
+}
+
+// InUse reports whether a restart would end something that only the windows of the app have: a call, dictation, a remote screen, an agent in the browser, an exchange of the daemon, or work that is not saved. What the daemon runs goes on without them.
 func (u *AppUpdateState) InUse() bool {
-	s := u.app
+	return u.app.inUse() || slices.ContainsFunc(u.windows, (*AppState).inUse)
+}
+
+func (s *AppState) inUse() bool {
+	for _, unsaved := range s.AppUpdate.typed {
+		if unsaved() {
+			return true
+		}
+	}
+	if up := s.Lifecycle.Updates.Current.Get().Phase; up == UpdatePreparing || up == UpdateReplacing {
+		// The app gives a daemon up that is just starting, and the old one has ended by then.
+		return true
+	}
 	switch {
 	case s.Call.SessionID.Get() != "" || s.Call.Opening.Get() != "":
 		return true

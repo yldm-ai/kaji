@@ -238,6 +238,7 @@ type Input ui.Input
 
 func (in Input) Render(cx *core.Scope) core.Node {
 	in.Disabled = Disabled(cx, in.Disabled)
+	in.OnChange = in.typed(cx)
 	// Where a press takes the focus off a field, one that is saved by that would be gone before it is shown.
 	if in.Masked && in.OnBlur == nil && in.Value != nil {
 		return in.revealable(cx)
