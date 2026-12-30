@@ -1,0 +1,309 @@
+{
+  "ui": "d2bba53598e7515da65fedd82d85b86de1973e60",
+  "commit": "c1c1260bdd9367717d296c50472e9897751781b3",
+  "device": "iPhone 18 Pro, iOS 27.0",
+  "date": "2026-12-31",
+  "checks": [
+    {
+      "what": "Team leads to projects, people, bots, groups and orders",
+      "changes": [
+        "#1889",
+        "#1907",
+        "#1946",
+        "#1964",
+        "4c71b679f",
+        "#1982"
+      ],
+      "steps": [
+        "Opened Team: the cards of the projects can be read, calendar has the icon of its folder and counts its one schedule",
+        "Scrolled to the people and pressed Nao: the conversation opened",
+        "Pressed the primary bot Mira: its page opened",
+        "Pressed Groups, then Release crew: the group chat opened",
+        "Pressed Orders: the list opened",
+        "Pressed calendar: its sessions, tasks and schedule are listed"
+      ],
+      "result": "PASS",
+      "screenshots": [
+        "team.webp",
+        "team-list.webp",
+        "team-bot.webp",
+        "team-primary.webp",
+        "team-groups.webp",
+        "team-group.webp",
+        "team-orders.webp",
+        "team-project.webp"
+      ]
+    },
+    {
+      "what": "Activity opens on Active and shows as waiting only what waits",
+      "changes": [
+        "#1914",
+        "#1938"
+      ],
+      "steps": [
+        "Opened Activity: Active is chosen with 3, and the tab has the badge 3",
+        "Looked for the session nobody wrote to: it is only under All, and not as waiting",
+        "Pressed a waiting card: its conversation opened",
+        "Allowed one command and answered one question: both left the waiting ones and the badge went down, and the app went on"
+      ],
+      "result": "PASS",
+      "screenshots": [
+        "activity.webp",
+        "activity-all.webp",
+        "card-open.webp",
+        "answered.webp"
+      ]
+    },
+    {
+      "what": "A conversation says that it went on after an interruption",
+      "changes": [
+        "#1957"
+      ],
+      "steps": [
+        "Restarted the daemon while a session waited for an answer",
+        "Opened its conversation: one line says that it went on, and Kaji's instruction is not shown as a message of the user"
+      ],
+      "result": "PASS",
+      "screenshots": [
+        "chat.webp"
+      ]
+    },
+    {
+      "what": "The task board opens from Activity and keeps its rules",
+      "changes": [
+        "55eadc795",
+        "e0e1b1d78"
+      ],
+      "steps": [
+        "Pressed the board at the end of the filters: the five columns opened, with the two waiting tasks in Doing",
+        "Made a task: it is in Backlog",
+        "Accepted it without evidence: the sheet says that Done needs evidence",
+        "Wrote the evidence and accepted it: the task is in Done"
+      ],
+      "result": "PASS",
+      "screenshots": [
+        "activity-board.webp",
+        "board-new.webp",
+        "board-refused.webp",
+        "board-done.webp"
+      ]
+    },
+    {
+      "what": "Workspaces lists projects, recent tasks and the sessions of a row",
+      "changes": [
+        "#1953"
+      ],
+      "steps": [
+        "Opened Workspaces: the filters, projects and recent tasks have their counts",
+        "Pressed Sessions in a row: the sessions of that workspace opened"
+      ],
+      "result": "PASS",
+      "screenshots": [
+        "workspaces.webp",
+        "sessions.webp"
+      ]
+    },
+    {
+      "what": "Hosts counts the computers that are online",
+      "changes": [
+        "#1909",
+        "380c86657"
+      ],
+      "steps": [
+        "Opened Hosts with two computers: 2 of 2 online",
+        "Stopped the daemon of one: after 64 seconds 1 of 2 online, and it is offline by name",
+        "Let it go on: 2 of 2 online again"
+      ],
+      "result": "PASS",
+      "screenshots": [
+        "hosts.webp",
+        "host-dropped.webp"
+      ]
+    },
+    {
+      "what": "Remote desktop tells computers apart and says what is missing",
+      "changes": [
+        "#1909",
+        "#1923",
+        "#1934"
+      ],
+      "steps": [
+        "Opened Remote desktop in the settings: both computers have the name Studio, and their addresses tell them apart",
+        "Pressed one that has not allowed screen recording: the page says so and offers to ask for access",
+        "Pressed one where this device is an operator: the page says that it may not control the computer, and how to allow it"
+      ],
+      "result": "PASS",
+      "screenshots": [
+        "remote-list.webp",
+        "remote-screen.webp",
+        "refused-screen.webp"
+      ]
+    },
+    {
+      "what": "Simulators opens a simulator live",
+      "changes": [
+        "#1923",
+        "#1934"
+      ],
+      "steps": [
+        "Opened Simulators in the settings, chose the computer and pressed the simulator this app ran in: it is shown live and can be controlled",
+        "Chose the computer where this device is an operator: the page says that it may not"
+      ],
+      "result": "PASS",
+      "screenshots": [
+        "sim-live.webp",
+        "refused-sims.webp"
+      ]
+    },
+    {
+      "what": "A session and the user share a page in the browser",
+      "changes": [
+        "#1890",
+        "c1c1260bd",
+        "#1982"
+      ],
+      "steps": [
+        "The session handed the page over: the page and a notification say why. Pressed Done: the session heard it",
+        "Took the page over: a command of the session was refused. Gave it back: the next one ran",
+        "The session clicked a button and typed a name: the page got both, and the app went on"
+      ],
+      "result": "PASS",
+      "screenshots": [
+        "browser-asked.webp",
+        "browser-taken.webp",
+        "browser-typed.webp"
+      ]
+    },
+    {
+      "what": "A payment needs the user each time",
+      "changes": [
+        "#1890"
+      ],
+      "steps": [
+        "The session pressed Pay $42.10 on a page made for the test: it did not run, and the page asks",
+        "Pressed Decline: nothing was paid",
+        "Pressed Allow once: it was paid once, and the next press asked again"
+      ],
+      "result": "PASS",
+      "screenshots": [
+        "browser-pay.webp",
+        "browser-paid.webp"
+      ]
+    },
+    {
+      "what": "GitHub signs in with a code",
+      "changes": [
+        "#1910",
+        "#1946"
+      ],
+      "steps": [
+        "Opened Connected accounts, then GitHub",
+        "Pressed Connect with GitHub: a code and the key that copies it and opens GitHub appeared. The code is not photographed",
+        "Cancelled"
+      ],
+      "result": "PASS",
+      "screenshots": [
+        "accounts.webp"
+      ]
+    },
+    {
+      "what": "Usage shows quotas, history and resources",
+      "changes": [
+        "#1887"
+      ],
+      "steps": [
+        "Opened Usage in the settings",
+        "Pressed History: the period, tokens or cost, and the grouping by model, provider, project and folder are there",
+        "Pressed Resources: both computers have their load"
+      ],
+      "result": "PASS",
+      "screenshots": [
+        "usage-quotas.webp",
+        "usage-history.webp",
+        "usage-resources.webp"
+      ]
+    },
+    {
+      "what": "A computer keeps the name that was typed",
+      "changes": [
+        "1a0bc6622",
+        "#1982"
+      ],
+      "steps": [
+        "Opened a computer in the settings and typed Studio as its name: the keyboard did not change it",
+        "Went back: the list has the name"
+      ],
+      "result": "PASS",
+      "screenshots": [
+        "name-typed.webp",
+        "name-saved.webp"
+      ]
+    }
+  ],
+  "unseen": [
+    {
+      "changes": [
+        "#1888",
+        "#1891"
+      ],
+      "why": "They change tests and documents only."
+    },
+    {
+      "changes": [
+        "#1906"
+      ],
+      "why": "It gives files other names. The app that was tried is built from them."
+    },
+    {
+      "changes": [
+        "#1899",
+        "#1933",
+        "#1966"
+      ],
+      "why": "They change modules and speed, and nothing that can be seen. The app that was tried is built with them."
+    },
+    {
+      "changes": [
+        "#1928"
+      ],
+      "why": "Calls through a headset need a headset, which the simulator does not have. It has to be tried on a phone."
+    },
+    {
+      "changes": [
+        "#1911"
+      ],
+      "why": "Content no longer moves up by 5 points while it changes. A still picture does not show movement."
+    },
+    {
+      "changes": [
+        "#1921",
+        "#1935",
+        "#1941",
+        "#1944",
+        "#1950",
+        "#1951",
+        "#1962",
+        "7dd29461c"
+      ],
+      "why": "They change the desktop apps, their updates, Muse and Ops. The phone shows none of it."
+    },
+    {
+      "changes": [
+        "#1932"
+      ],
+      "why": "It tells of other computers in Fleet, Office and Usage on the desktop. The phone's list of what waits on other computers is part of the check of Activity."
+    },
+    {
+      "changes": [
+        "#1940"
+      ],
+      "why": "It tells of the end of a child session on another computer and of an issue at work, which the demo computers do not have. Its tests cover it."
+    },
+    {
+      "changes": [
+        "90283e7c1"
+      ],
+      "why": "It is about the scene of Kaji Studio, which the phone does not show."
+    }
+  ]
+}
