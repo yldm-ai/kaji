@@ -118,14 +118,16 @@ func TestThePhoneLooksInTheBackground(t *testing.T) {
 		t.Fatalf("a second look told %q", told())
 	}
 
+	// The computer itself tells over a connection that works, so there must be none, also not one that the app makes meanwhile.
 	app.SetEnvironment(env)
-	link.sleep()
+	link.setDown(true)
 	finish(owner, second)
 	look()
 	if len(app.Notifications) != 1 {
 		t.Fatalf("on screen it told %q", told())
 	}
 	// The app has to hear of it while it is on screen: what it hears first when it is away it tells, with or without the refresh.
+	link.setDown(false)
 	app.Post(func() { s.checkConnections(false) })
 	app.WaitUntil(30*time.Second, func() bool {
 		a := s.sessionUntracked(second)
@@ -142,7 +144,7 @@ func TestThePhoneLooksInTheBackground(t *testing.T) {
 	if every := app.BackgroundRefreshInterval(); every != 0 {
 		t.Fatalf("turned off, the system is still asked every %v", every)
 	}
-	link.sleep()
+	link.setDown(true)
 	finish(owner, third)
 	look()
 	if len(app.Notifications) != 1 {
