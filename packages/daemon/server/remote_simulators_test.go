@@ -116,6 +116,7 @@ func TestRemoteDeviceButtonsOverTheSocket(t *testing.T) {
 	if !cl.ServerInfo().Features.RemoteDeviceButtons || !cl.ServerInfo().Features.RemoteDeviceADB {
 		t.Fatal("device features not advertised")
 	}
+	setRemoteDesktop(t, cl, false)
 	if err := cl.PressRemoteDevice(t.Context(), protocol.FirstDeviceDisplayID, protocol.RemoteDeviceTurn); err == nil || len(phone.pressed) != 0 {
 		t.Fatalf("with remote desktop off: %v, the phone got %q", err, phone.pressed)
 	}
@@ -187,6 +188,7 @@ func TestRemoteWindowsOverTheSocket(t *testing.T) {
 	if !cl.ServerInfo().Features.RemoteWindows {
 		t.Fatal("feature not advertised")
 	}
+	setRemoteDesktop(t, cl, false)
 	if list, err := cl.RemoteWindows(t.Context()); err == nil || len(list) != 0 {
 		t.Fatalf("with remote desktop off: %+v, %v", list, err)
 	}
