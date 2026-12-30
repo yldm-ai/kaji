@@ -777,7 +777,7 @@ func TestAShortDiskHoldsOnlyTheNextBuildBack(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}
-		if text := strings.Join(logged, "\n"); strings.Count(text, " waits: no room") != 1 || strings.Count(text, "has room for c3 again") != 1 {
+		if text := strings.Join(logged, "\n"); strings.Count(text, " waits: no room") != 1 || strings.Count(text, "c3 waits no longer") != 1 {
 			t.Errorf("logged %s", text)
 		}
 	})

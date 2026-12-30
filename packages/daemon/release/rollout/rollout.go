@@ -152,8 +152,8 @@ type Runner struct {
 	watching    bool
 	prepared    *preparedBuild
 	seenPending *Pending
-	// waitReason is the last backpressure reason logged while the pending commit waited.
-	waitReason string
+	// waitsFor is what the pending commit was last logged to wait for (see waitKind), or empty.
+	waitsFor string
 }
 
 type preparedBuild struct {
@@ -299,26 +299,34 @@ func (r *Runner) hasRoom(ctx context.Context, commit string) bool {
 		err = r.room(ctx, commit)
 	}
 	if err != nil {
-		reason := err.Error()
-		if reason != r.waitReason {
-			r.Log("%s waits: %s", short(commit), reason)
-			r.waitReason = reason
+		p := r.state.Pending
+		changed := waitKind(err) != r.waitsFor
+		if changed {
+			r.Log("%s waits: %v", short(commit), err)
 		}
-		if p := r.state.Pending; p != nil && p.Commit == commit && p.WaitReason != reason {
-			p.WaitReason = reason
-			_ = r.save()
+		if changed || p != nil && p.Commit == commit && p.WaitReason == "" {
+			r.keepWaiting(commit, err)
 		}
 		return false
 	}
-	if r.waitReason != "" {
-		r.Log("the host has room for %s again", short(commit))
-		r.waitReason = ""
+	if r.waitsFor != "" {
+		r.Log("%s waits no longer", short(commit))
+		r.waitsFor = ""
 	}
 	if p := r.state.Pending; p != nil && p.Commit == commit && p.WaitReason != "" {
 		p.WaitReason = ""
 		_ = r.save()
 	}
 	return true
+}
+
+// keepWaiting notes why the build of commit has to wait.
+func (r *Runner) keepWaiting(commit string, why error) {
+	r.waitsFor = waitKind(why)
+	if p := r.state.Pending; p != nil && p.Commit == commit && p.WaitReason != why.Error() {
+		p.WaitReason = why.Error()
+		_ = r.save()
+	}
 }
 
 func (r *Runner) room(ctx context.Context, commit string) error {
@@ -463,12 +471,7 @@ func (r *Runner) start(ctx context.Context, commit string) error {
 	}
 	if noRoom(err) {
 		// The commit stays pending, or gives way to a newer one.
-		reason := err.Error()
-		r.waitReason = reason
-		if p := r.state.Pending; p != nil && p.Commit == commit && p.WaitReason != reason {
-			p.WaitReason = reason
-			_ = r.save()
-		}
+		r.keepWaiting(commit, err)
 		return nil
 	}
 	if err != nil {
@@ -519,7 +522,7 @@ func (r *Runner) resume(ctx context.Context) error {
 		return ctx.Err()
 	}
 	if noRoom(err) {
-		r.waitReason = err.Error()
+		r.waitsFor = waitKind(err)
 		return nil
 	}
 	if err != nil {

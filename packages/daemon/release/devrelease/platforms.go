@@ -44,6 +44,9 @@ type PlatformBuild struct {
 	HostState func(context.Context) resources.HostState
 }
 
+// MinBuildProcs is how many processors the build of a rollout uses however busy the host is. Whether it starts at all then is decided before.
+const MinBuildProcs = 2
+
 // BuildPlatforms builds the kaji CLI of commit rev for each platform below out, from a snapshot of the commit. repo may be bare. A development build gets the version that localVersion counts; a release is built as backend-release.yml does it. It returns the version they share, or fails without a usable set when one platform does not build.
 func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild) (version string, built map[string]PlatformBinary, err error) {
 	if version = o.Release; version == "" {
@@ -99,11 +102,13 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 	if procs <= 0 {
 		procs = runtime.GOMAXPROCS(0)
 	}
+	asked := procs
 	if o.HostState != nil {
 		procs = resources.BuildParallelism(procs, o.HostState(ctx), resources.DefaultThresholds())
 	} else {
 		procs = EffectiveBuildProcs(ctx, procs, out)
 	}
+	procs = max(min(MinBuildProcs, asked), procs)
 	lanes := memory.Lanes(ctx, min(max(1, procs/2), len(o.Platforms)), linkMemory)
 	limit := fmt.Sprintf("-p=%d", max(1, procs/lanes))
 	g, ctx := errgroup.WithContext(ctx)
