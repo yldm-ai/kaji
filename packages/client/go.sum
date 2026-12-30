@@ -192,6 +192,10 @@ github.com/benbjohnson/immutable v0.4.3 h1:GYHcksoJ9K6HyAUpGxwZURrbTkXA0Dh4otXGq
 github.com/benbjohnson/immutable v0.4.3/go.mod h1:qJIKKSmdqz1tVzNtst1DZzvaqOU1onk1rc03IeM3Owk=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
 github.com/beorn7/perks v1.0.1/go.mod h1:G2ZrVWU2WbWT9wwq4/hrbKbnv/1ERSJQ0ibhJ6rlkpw=
+github.com/blacktop/go-dwarf v1.1.0 h1:mCnIHOVYQ6v+jsiCYv0WYOF96WrDbPJMd/MbOt7+zTE=
+github.com/blacktop/go-dwarf v1.1.0/go.mod h1:4W2FKgSFYcZLDwnR7k+apv5i3nrau4NGl9N6VQ9DSTo=
+github.com/blacktop/go-macho v1.1.303 h1:N32rtKxrAuWuTS4LOBJdyJXzMUHsbCk5MJqCAXtCMMM=
+github.com/blacktop/go-macho v1.1.303/go.mod h1:aSp14PbMDypuft8t2+D97hjRVV0mrY1WERGBptuquYs=
 github.com/bmatcuk/doublestar/v4 v4.10.7 h1:zcFCzVP2tosKRCXLXISX2dQ9YWXAvB3u7bhc1CDLc64=
 github.com/bmatcuk/doublestar/v4 v4.10.7/go.mod h1:xBQ8jztBU6kakFMg+8WGxn0c6z1fTSPVIjEY1Wr7jzc=
 github.com/bradfitz/reco v0.0.0-20260929154613-b883fbd17e3f h1:jdXGSp5Ge5/kzikuxGOw9+6HSStUjkNBJZjGNtpItek=
@@ -531,8 +535,8 @@ github.com/ncruces/go-strftime v1.1.0/go.mod h1:yVaq7iwCN09vHRrKBrrflXT0M9tTMG2K
 github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 h1:zYyBkD/k9seD2A7fsi6Oo2LfFZAehjjQMERAvZLEDnQ=
 github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646/go.mod h1:jpp1/29i3P1S/RLdc7JQKbRpFeM1dOBd8T9ki5s+AY8=
 github.com/niemeyer/pretty v0.0.0-20200227124842-a10e7caefd8e/go.mod h1:zD1mROLANZcx1PVRCS0qkT7pwLkGfwJo4zjcN/Tysno=
-github.com/nsgo-dev/nsgo v0.8.1-nightly.20261229.0.20261230010302-6dc7d4e21388 h1:YEdURPaDE+Ywvv6Evq7zlHtWAybBKVAicxIH7rg+Qpk=
-github.com/nsgo-dev/nsgo v0.8.1-nightly.20261229.0.20261230010302-6dc7d4e21388/go.mod h1:fO9Hctbnex4V7bXeKrV0r/VJHnMIovZFUjVlINpok6c=
+github.com/nsgo-dev/nsgo v0.8.1-nightly.20261230.0.20261230094820-113c62fd64f1 h1:tvkINah8sEwyv+zkc2sj8FtJ2WWRRt1rUS2hP0aKSU0=
+github.com/nsgo-dev/nsgo v0.8.1-nightly.20261230.0.20261230094820-113c62fd64f1/go.mod h1:fO9Hctbnex4V7bXeKrV0r/VJHnMIovZFUjVlINpok6c=
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227205923-c62fe247f2ba h1:vqYv+85hPX+M9v/W64hC59YaGxm0ve3s6G769M7itks=
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227205923-c62fe247f2ba/go.mod h1:IgUWxi87zi+OC8j4ReUpA/bKaET9eUV7qmdSbwrlwcw=
 github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261229180742-040da6fcd472 h1:6U4IcIEp1ESvJGy61D42qmnN7pPvlRw2jgdU44oVAsI=
@@ -609,6 +613,8 @@ github.com/shirou/gopsutil/v4 v4.26.11 h1:o1ZqIGUDTc3L0t245IEnQI3Yso8EVFunN/Kb2D
 github.com/shirou/gopsutil/v4 v4.26.11/go.mod h1:hBBe7kP+fLoN6mB78ZXDHZ2sYFI25yHyrErDVCvNb2M=
 github.com/sirupsen/logrus v1.10.2 h1:G2SED73/qrAu6YwbdxOD6peLkCBI3z7L+ykJFTXJBBo=
 github.com/sirupsen/logrus v1.10.2/go.mod h1:SLEg8TqYulVKKfIGHldVp2K2aYz2DKSVBq4g/H5bR7Q=
+github.com/smallstep/pkcs7 v0.3.0 h1:sTawZnX47pMJkdpOjMXAqCwhNnGVJCwBqHAReAhQwo4=
+github.com/smallstep/pkcs7 v0.3.0/go.mod h1:7STkdKhZaZe4xNEXTtY4j1NGeST1gYM4GA40kC5iqr8=
 github.com/smartystreets/assertions v0.0.0-20180927180507-b2de0cb4f26d/go.mod h1:OnSkiWE9lh6wB0YB77sQom3nweQdgAjqCqsofrRNTgc=
 github.com/smartystreets/assertions v1.1.0/go.mod h1:tcbTF8ujkAEcZ8TElKY+i30BzYlVhC/LOxJk7iOWnoo=
 github.com/smartystreets/goconvey v1.6.4/go.mod h1:syvi0/a8iFYH4r/RixwvyeAJjdLS9QV7WQ/tjFTllLA=
