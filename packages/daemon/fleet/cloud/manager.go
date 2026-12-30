@@ -161,7 +161,7 @@ type Manager struct {
 	ownersAt time.Time
 
 	// waiting is the work that asked for a node, with the last time it did. growWaits holds back the accounts in which the pool could not create one.
-	waiting   map[string]time.Time
+	waiting   map[string]waitingWork
 	growing   bool
 	growWaits map[string]growWait
 	// typeWaits holds back single machine types that an account refused, by typeKey.
@@ -223,7 +223,7 @@ func NewManager(o Options) *Manager {
 	if o.Pool == nil {
 		o.Pool = func() protocol.CloudPool { return protocol.CloudPool{} }
 	}
-	m := &Manager{o: o, quotes: map[string]quote{}, nodes: map[string]*node{}, waiting: map[string]time.Time{}, growWaits: map[string]growWait{}, typeWaits: map[string]growWait{}}
+	m := &Manager{o: o, quotes: map[string]quote{}, nodes: map[string]*node{}, waiting: map[string]waitingWork{}, growWaits: map[string]growWait{}, typeWaits: map[string]growWait{}}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	return m
 }
@@ -324,10 +324,12 @@ func (m *Manager) Status() (protocol.CloudStatus, error) {
 	all, spendErr := m.budgetsLocked(pool, now)
 	out.Nodes = make([]protocol.CloudNode, 0, len(m.nodes))
 	for _, n := range m.nodes {
-		out.Nodes = append(out.Nodes, n.rec.Node)
+		node := n.rec.Node
+		node.CloudSessionCost = sessionCost(pool, node.Spec, node.Price)
+		out.Nodes = append(out.Nodes, node)
 		all.entry(n.rec.Node.Spec.AccountRef()) // listed also when the costs are not known
 	}
-	waits := m.heldLocked(pool, now)
+	waits := m.heldLocked(pool, Want{}, now)
 	m.mu.RUnlock()
 	if spendErr != nil {
 		m.o.Logger.Warn("read cloud spend", "error", spendErr)
@@ -355,7 +357,7 @@ func (m *Manager) Status() (protocol.CloudStatus, error) {
 		}
 		out.Providers = append(out.Providers, p)
 	}
-	out.Pool = protocol.CloudPoolStatus{Enabled: pool.Enabled, Accounts: pool.AccountRefs(), DailyAlertUSD: pool.DailyAlertUSD, HourlyCapUSD: pool.HourlyCapUSD}
+	out.Pool = protocol.CloudPoolStatus{Enabled: pool.Enabled, Accounts: pool.AccountRefs(), DailyAlertUSD: pool.DailyAlertUSD, HourlyCapUSD: pool.HourlyCapUSD, Tiers: pool.TierNodes()}
 	if len(pool.Accounts) > 0 {
 		out.Pool.Provider = pool.Accounts[0].Provider
 	}
@@ -476,7 +478,7 @@ func (m *Manager) Quote(ctx context.Context, req protocol.CloudQuoteRequest) (pr
 	if req.Spec.Account != "" {
 		return protocol.CloudQuote{}, fmt.Errorf("the account %q needs its provider, such as gcp/%s", req.Spec.Account, req.Spec.Account)
 	}
-	candidates := m.candidates(pool)
+	candidates := m.candidates(pool, Want{Tier: req.Spec.Tier})
 	if t := req.Spec.InstanceType; slices.ContainsFunc(candidates, func(a protocol.CloudPoolAccount) bool { return a.Provider == protocol.CloudTypeProvider(t) }) && t != "" {
 		candidates = slices.DeleteFunc(candidates, func(a protocol.CloudPoolAccount) bool { return a.Provider != protocol.CloudTypeProvider(t) })
 	}
@@ -509,7 +511,18 @@ func (m *Manager) quote(ctx context.Context, pool protocol.CloudPool, req protoc
 	if !known {
 		return protocol.CloudQuote{}, protocol.UnknownCloudAccount(e.ID, e.Account)
 	}
-	req.Spec.DiskGB = cmp.Or(req.Spec.DiskGB, pool.DiskGB)
+	if err := req.Spec.Tier.Validate(); err != nil {
+		return protocol.CloudQuote{}, err
+	}
+	if tier := req.Spec.Tier; req.Spec.InstanceType == "" && (tier == protocol.TaskTierLight || tier == protocol.TaskTierHeavy) {
+		if req.Spec.InstanceType = pool.TierType(e.ID, tier); req.Spec.InstanceType == "" {
+			return protocol.CloudQuote{}, fmt.Errorf("Kaji knows no machine type of %s for %s work; name one with its type", e.title(), tier)
+		}
+	}
+	// The disk follows the machine, so that a standard one that stands in for a heavy one costs no more than usual.
+	made := protocol.TierOfCores(protocol.CloudTypeCores(cmp.Or(req.Spec.InstanceType, e.InstanceType)))
+	req.Spec.Tier = cmp.Or(req.Spec.Tier, made)
+	req.Spec.DiskGB = cmp.Or(req.Spec.DiskGB, pool.TierDiskGB(made))
 	req.Spec.IdleMinutes = cmp.Or(req.Spec.IdleMinutes, int(pool.IdleDestroy/time.Minute))
 	spec, err := e.complete(req.Spec)
 	if err != nil {
@@ -563,7 +576,7 @@ func (m *Manager) quote(ctx context.Context, pool protocol.CloudPool, req protoc
 	var id [6]byte
 	_, _ = rand.Read(id[:])
 	now := time.Now().UTC()
-	q := quote{protocol.CloudQuote{ID: hex.EncodeToString(id[:]), Spec: offer.Spec, Arch: offer.Arch, Price: offer.Price, ImageNote: chosen.note, EveryAPIQuotaUSD: quota, ExpiresAt: now.Add(quoteTTL)}, offer.Image, offer.Zones, chosen.provision, req.Setup}
+	q := quote{protocol.CloudQuote{ID: hex.EncodeToString(id[:]), Spec: offer.Spec, Arch: offer.Arch, Price: offer.Price, ImageNote: chosen.note, EveryAPIQuotaUSD: quota, ExpiresAt: now.Add(quoteTTL), CloudSessionCost: sessionCost(pool, offer.Spec, offer.Price)}, offer.Image, offer.Zones, chosen.provision, req.Setup}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for id, old := range m.quotes {

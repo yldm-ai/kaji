@@ -20,6 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/cloud"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/placement"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/worktree"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -337,7 +338,7 @@ func (d *Daemon) placeWorkspace(ctx context.Context, client *wsClient, req proto
 		return protocol.CreateWorkspaceResponse{}, err
 	}
 	rules := req.Placement.HostRules
-	if err := rules.Validate(); err != nil {
+	if err := errors.Join(rules.Validate(), req.Placement.Tier.Validate()); err != nil {
 		return protocol.CreateWorkspaceResponse{}, err
 	}
 	if req.InitialSession != nil {
@@ -386,6 +387,8 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(str
 		}
 		want.RequireKubeconfig = want.RequireKubeconfig || req.InitialSession.RequireKubeconfig
 	}
+	var tierWhy string
+	want.Tier, tierWhy = d.taskTier(req)
 	req.Placement, req.Reservation = nil, ""
 	var task string
 	defer func() {
@@ -439,7 +442,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(str
 		labels[protocol.LabelPlaced] = "true"
 		labelTask(&req, labels)
 	}
-	job := &placeJob{movable: movable, key: key, task: task, labels: labels, say: d.placementNews(tell)}
+	job := &placeJob{movable: movable, tierWhy: tierWhy, key: key, task: task, labels: labels, say: d.placementNews(tell)}
 	job.want, job.pushed = want, func() bool { return d.isPushed(ctx, req, want) }
 	away := ""
 	if job.movable && !d.isControl() {
@@ -465,11 +468,34 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(str
 	return resp, err
 }
 
+// taskTier is how large a machine the work of req needs, by fixed rules, and what decided. The prompt never leaves this daemon for it.
+func (d *Daemon) taskTier(req protocol.CreateWorkspaceRequest) (protocol.TaskTier, string) {
+	said := req.Placement.Tier
+	var project protocol.TaskTier
+	if said == "" {
+		cfg, err := worktree.LoadCloud(d.workspaceRequestDir(req))
+		if err == nil {
+			err = cfg.Tier.Validate()
+		}
+		if err != nil {
+			// The work can go on without it.
+			d.logger().Warn("cloud.tier of the project is not used", "err", err)
+		} else {
+			project = cfg.Tier
+		}
+	}
+	tier, why := placement.RuleTier(said, project, req.InitialPrompt)
+	d.logger().Info("tier of new work", "tier", string(tier), "because", why)
+	return tier, why
+}
+
 // placeJob is work that looks for a host.
 type placeJob struct {
 	want protocol.HostReserveRequest
 	// movable is work that another host can do too.
 	movable bool
+	// tierWhy is what decided the tier of want, "" when another daemon did.
+	tierWhy string
 	// askedBy is set for work that another daemon asked for, whose project may not be here: the serverIds of the hosts that daemon can reach.
 	askedBy []string
 	// pushed reports whether the base commit is on the remote.
@@ -519,6 +545,7 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 	// noClone holds why a host could not clone the project.
 	noClone := map[string]error{}
 	start := time.Now()
+	asking := start
 	asked, queued := false, false
 	// cloned is the host that cloned the project for this work. While it only has no room for the moment, no other host makes a clone too.
 	cloned := ""
@@ -535,8 +562,16 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 		// What passes is asked again, so that the reason given is not one from the start of a long wait.
 		maps.DeleteFunc(refused, func(_, r string) bool { return !lasting(r) })
 		order := d.conn.placer.Order(ctx, want.HostRules)
-		for _, c := range order {
+		fit := placement.OrderFor(want.Tier, order)
+		coming, noNode := false, ""
+		for i, c := range order {
 			h := c.Host
+			if i == fit && movable && time.Since(asking) <= placementCloudWait {
+				// The hosts from here on are too small for the work. They take it only when no larger node can be had.
+				if coming, noNode = d.growCloud(waitKey, want, d.conn.placer.StatusFor(want.HostRules), refused, true); coming {
+					break
+				}
+			}
 			if h.ID != "" && !movable || lasting(refused[h.ID]) {
 				continue
 			}
@@ -628,7 +663,13 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 			receipt = store.PlacementReceipt{HostID: h.ID, HostName: h.Name, ProjectID: res.ProjectID, BaseBranch: want.BaseBranch, Why: "the work can only run on this host", TaskLabels: job.labels, HostRules: want.HostRules}
 			if movable {
 				st := d.conn.placer.StatusFor(want.HostRules)
-				receipt.Why = whyPlaced(c, order, st, passedOver(st, refused, noClone, want.HostRules), want.HostRules)
+				receipt.Why = whyPlaced(c, order, st, passedOver(st, refused, noClone, want.HostRules), want.HostRules, want.Tier)
+				if want.Tier == protocol.TaskTierLight || want.Tier == protocol.TaskTierHeavy {
+					receipt.Why += "; this is " + string(want.Tier) + " work"
+					if job.tierWhy != "" {
+						receipt.Why += ", as " + job.tierWhy
+					}
+				}
 			}
 			if job.key != "" {
 				if err := d.store.SavePlacementReceipt(job.key, receipt); err != nil {
@@ -669,10 +710,9 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 		if busy {
 			limit = max(limit, placementBusyWait)
 		}
-		coming, noNode := false, ""
 		// Only this daemon can reach a new cloud node.
-		if movable && (!waits || time.Since(start) > placementGrowAfter) {
-			coming, noNode = d.growCloud(waitKey, want, st, refused)
+		if movable && !coming && (!waits || time.Since(start) > placementGrowAfter) {
+			coming, noNode = d.growCloud(waitKey, want, st, refused, false)
 		}
 		if coming {
 			limit = max(limit, placementCloudWait)
@@ -722,8 +762,8 @@ func (d *Daemon) newNode(seen *map[string]bool, st protocol.PlacementStatus) (ca
 	return came && !first
 }
 
-// growCloud asks the pool for a node, if a new one could take the work.
-func (d *Daemon) growCloud(key string, want protocol.HostReserveRequest, st protocol.PlacementStatus, refused map[string]string) (coming bool, why string) {
+// growCloud asks the pool for a node, if a new one could take the work. With suits only one that is large enough for its tier will do.
+func (d *Daemon) growCloud(key string, want protocol.HostReserveRequest, st protocol.PlacementStatus, refused map[string]string, suits bool) (coming bool, why string) {
 	if reason, _ := want.HostRules.Mismatch(map[string]string{protocol.HostLabelOS: "linux", protocol.HostLabelArch: "amd64"}, nil); reason != "" {
 		return false, ""
 	}
@@ -734,7 +774,7 @@ func (d *Daemon) growCloud(key string, want protocol.HostReserveRequest, st prot
 			return false, h.Name + " could not take it, and another node would be the same"
 		}
 	}
-	return d.cloud.Grow(cloud.Want{Key: key, Repo: want.RemoteURL, Provider: want.Provider})
+	return d.cloud.Grow(cloud.Want{Key: key, Repo: want.RemoteURL, Provider: want.Provider, Tier: want.Tier, Suits: suits})
 }
 
 // describeMove fills in what another host needs to start the same work, and reports whether another host can: the work has to begin in a new worktree of a project with an origin, on a new branch or on a pull request, and to need nothing else from this host.

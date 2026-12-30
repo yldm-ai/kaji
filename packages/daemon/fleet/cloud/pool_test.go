@@ -3,6 +3,7 @@
 package cloud
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -291,6 +292,7 @@ func TestPoolTakesAnotherTypeWhenOneIsRefused(t *testing.T) {
 	threeClouds(t, []string{"aws"}, func(t *testing.T, w *world, m *Manager) {
 		w.set(func() {
 			w.pool.Types = map[string]float64{"c7i.2xlarge": .4494, "c7i.xlarge": .26, "t3.large": .25, "t3.medium": .0544, "m7i.4xlarge": 1, "e2-standard-2": .3}
+			w.config = map[string]protocol.CloudProviderConfig{"aws": {InstanceType: "c7i.2xlarge"}}
 			w.refusedTypes = []string{"c7i.2xlarge", "c7i.xlarge"}
 		})
 		for range 3 {
@@ -365,4 +367,116 @@ func TestSmallNodesTakeOnePieceOfWork(t *testing.T) {
 			}
 		})
 	}
+}
+
+// threeTiers is a pool with the default machine types of all tiers, at prices that cover those of the fake provider.
+func threeTiers(t *testing.T, refs []string, fn func(t *testing.T, w *world, m *Manager)) {
+	threeClouds(t, refs, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() {
+			w.pool.Types, w.pool.SessionsPerNode = map[string]float64{}, nil
+			for _, name := range []string{"Standard_B2als_v2", "Standard_D4s_v5", "Standard_D8s_v5", "e2-standard-2", "e2-standard-4", "e2-standard-8", "t3.medium", "m7i.xlarge", "c7i.2xlarge"} {
+				w.pool.Types[name] = 1
+			}
+		})
+		fn(t, w, m)
+	})
+}
+
+// TestGrowGoesByTheTier: each tier gets its machine and disk, and light work goes where that is cheapest.
+func TestGrowGoesByTheTier(t *testing.T) {
+	for tier, want := range map[protocol.TaskTier]protocol.CloudNodeSpec{
+		"":                        {Provider: "gcp", InstanceType: "e2-standard-4", DiskGB: 100, Tier: protocol.TaskTierStandard},
+		protocol.TaskTierLight:    {Provider: "azure", InstanceType: "Standard_B2als_v2", DiskGB: 100, Tier: protocol.TaskTierLight},
+		protocol.TaskTierStandard: {Provider: "gcp", InstanceType: "e2-standard-4", DiskGB: 100, Tier: protocol.TaskTierStandard},
+		protocol.TaskTierHeavy:    {Provider: "gcp", InstanceType: "e2-standard-8", DiskGB: 160, Tier: protocol.TaskTierHeavy},
+	} {
+		threeTiers(t, []string{"aws", "azure", "gcp"}, func(t *testing.T, w *world, m *Manager) {
+			if coming, why := m.Grow(Want{Key: "a", Repo: testRepo, Tier: tier}); !coming {
+				t.Fatal(why)
+			}
+			pass(5 * time.Second)
+			nodes := nodesOf(t, m)
+			if len(nodes) != 1 {
+				t.Fatalf("%q: nodes = %+v", tier, nodes)
+			}
+			if s := nodes[0].Spec; s.Provider != want.Provider || s.InstanceType != want.InstanceType || s.DiskGB != want.DiskGB || s.Tier != want.Tier {
+				t.Errorf("%q: %+v, want %+v", tier, s, want)
+			}
+		})
+	}
+}
+
+// TestTiersWaitForNodesOfTheirOwn: a small node on its way is no room for a build, and two builds share a large one.
+func TestTiersWaitForNodesOfTheirOwn(t *testing.T) {
+	threeTiers(t, []string{"gcp"}, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() { w.createTime = time.Minute })
+		for range 6 {
+			for key, tier := range map[string]protocol.TaskTier{"l1": protocol.TaskTierLight, "l2": protocol.TaskTierLight, "s1": protocol.TaskTierStandard, "s2": protocol.TaskTierStandard, "h1": protocol.TaskTierHeavy, "h2": protocol.TaskTierHeavy} {
+				if coming, why := m.Grow(Want{Key: key, Repo: testRepo, Tier: tier}); !coming {
+					t.Fatal(why)
+				}
+				pass(time.Second)
+			}
+		}
+		got := map[string]int{}
+		for _, n := range nodesOf(t, m) {
+			got[n.Spec.InstanceType]++
+		}
+		if want := map[string]int{"e2-standard-2": 2, "e2-standard-4": 1, "e2-standard-8": 1}; !maps.Equal(got, want) {
+			t.Errorf("nodes = %v, want %v", got, want)
+		}
+	})
+}
+
+// TestTierFallsBack: without a large machine a build gets a standard one, unless a smaller host would take it now.
+func TestTierFallsBack(t *testing.T) {
+	threeTiers(t, []string{"gcp"}, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() { w.pool.Types = map[string]float64{"e2-standard-4": 1} })
+		heavy := Want{Key: "a", Repo: testRepo, Tier: protocol.TaskTierHeavy, Suits: true}
+		if coming, why := m.Grow(heavy); coming || !strings.Contains(why, "8 or more cores") {
+			t.Fatalf("coming = %v, %q", coming, why)
+		}
+		if len(m.waiting) != 0 {
+			t.Error("work that goes to a smaller host still waits for a node")
+		}
+		heavy.Suits = false
+		if coming, why := m.Grow(heavy); !coming {
+			t.Fatal(why)
+		}
+		pass(5 * time.Second)
+		if nodes := nodesOf(t, m); len(nodes) != 1 || nodes[0].Spec.InstanceType != "e2-standard-4" || nodes[0].Spec.Tier != protocol.TaskTierHeavy {
+			t.Fatalf("nodes = %+v", nodes)
+		}
+	})
+	// A large machine that the hourly cap forbids holds back neither the account nor the work.
+	threeTiers(t, []string{"gcp"}, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() { w.pool.HourlyCapUSD = new(0.28) }) // the larger disk does not fit
+		for range 3 {
+			m.Grow(Want{Key: "a", Repo: testRepo, Tier: protocol.TaskTierHeavy})
+			pass(5 * time.Second)
+		}
+		if nodes := nodesOf(t, m); len(nodes) != 1 || nodes[0].Spec.InstanceType != "e2-standard-4" {
+			t.Fatalf("nodes = %+v", nodes)
+		}
+	})
+}
+
+func TestQuoteTellsTheCostOfASession(t *testing.T) {
+	threeTiers(t, []string{"gcp"}, func(t *testing.T, w *world, m *Manager) {
+		q, err := m.Quote(t.Context(), protocol.CloudQuoteRequest{Spec: protocol.CloudNodeSpec{Provider: "gcp", Repo: testRepo, Tier: protocol.TaskTierHeavy}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pool := m.o.Pool()
+		if hourly := nodeHourly(pool, q.Spec, q.Price); q.Spec.InstanceType != "e2-standard-8" || q.Sessions != 2 || q.SessionHourlyUSD != hourly/2 || hourly <= q.Price.Hourly {
+			t.Errorf("quote = %+v", q)
+		}
+		if _, err := m.Quote(t.Context(), protocol.CloudQuoteRequest{Spec: protocol.CloudNodeSpec{Provider: "gcp", Tier: "huge"}}); err == nil {
+			t.Error("an unknown tier got a quote")
+		}
+		st, err := m.Status()
+		if err != nil || len(st.Pool.Tiers) != 9 || st.Pool.Tiers[0].InstanceType != "Standard_B2als_v2" || st.Pool.Tiers[0].Sessions != 1 {
+			t.Errorf("tiers = %+v, %v", st.Pool.Tiers, err)
+		}
+	})
 }

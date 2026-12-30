@@ -13,14 +13,30 @@ import (
 )
 
 // placementFlags are the flags that narrow down the hosts --on auto chooses from.
-type placementFlags struct{ selector, tolerations []string }
+type placementFlags struct {
+	selector, tolerations []string
+	tier                  string
+}
 
 func (p *placementFlags) bind(f *pflag.FlagSet) {
 	f.StringArrayVar(&p.selector, "node-selector", nil, "With --on auto: only a host with this label, as key=value; every host has os and arch (repeatable or a comma list)")
 	f.StringArrayVar(&p.tolerations, "toleration", nil, "With --on auto: also a host with this taint, as key or key=value, or * for any (repeatable or a comma list)")
+	f.StringVar(&p.tier, "tier", "", "With --on auto: how large a machine the work needs: light (2 cores), standard (4) or heavy (8 or more) (default: cloud.tier in kaji.yaml, or what the prompt says)")
 }
 
-// rules reads the flags. auto is whether the daemon chooses the host.
+// size reads --tier. auto is whether the daemon chooses the host.
+func (p *placementFlags) size(auto bool) (protocol.TaskTier, error) {
+	tier := protocol.TaskTier(p.tier)
+	if tier != "" && !auto {
+		return "", errors.New("--tier needs --on auto; a host you choose yourself takes the work whatever its size")
+	}
+	if err := tier.Validate(); err != nil {
+		return "", fmt.Errorf("--tier: %w", err)
+	}
+	return tier, nil
+}
+
+// rules reads the flags for labels and taints. auto is whether the daemon chooses the host.
 func (p *placementFlags) rules(auto bool) (r protocol.HostRules, err error) {
 	if len(p.selector)+len(p.tolerations) == 0 {
 		return r, nil
@@ -43,7 +59,7 @@ func (p *placementFlags) rules(auto bool) (r protocol.HostRules, err error) {
 }
 
 // placementRequest asks the daemon for a host that the rules allow. An older daemon would place the work without looking at them.
-func placementRequest(cl *client.Client, provider string, rules protocol.HostRules) (*protocol.PlacementRequest, error) {
+func placementRequest(cl *client.Client, provider string, rules protocol.HostRules, tier protocol.TaskTier) (*protocol.PlacementRequest, error) {
 	info := cl.ServerInfo()
 	if !info.Features.Placement {
 		return nil, fmt.Errorf("the daemon %s is too old for --on auto; update it first", info.Version)
@@ -51,5 +67,8 @@ func placementRequest(cl *client.Client, provider string, rules protocol.HostRul
 	if !info.Features.HostRules && len(rules.NodeSelector)+len(rules.Tolerations) > 0 {
 		return nil, fmt.Errorf("the daemon %s is too old for --node-selector and --toleration; update it first", info.Version)
 	}
-	return &protocol.PlacementRequest{Provider: provider, HostRules: rules}, nil
+	if !info.Features.TaskTiers && tier != "" {
+		return nil, fmt.Errorf("the daemon %s is too old for --tier; update it first", info.Version)
+	}
+	return &protocol.PlacementRequest{Provider: provider, HostRules: rules, Tier: tier}, nil
 }

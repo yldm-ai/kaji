@@ -58,7 +58,7 @@ func whyNext(st protocol.PlacementStatus) string {
 		}
 	}
 	if len(ready) > 0 {
-		return whyPlaced(ready[0], ready, st, nil, protocol.HostRules{})
+		return whyPlaced(ready[0], ready, st, nil, protocol.HostRules{}, protocol.TaskTierStandard)
 	}
 	why := make([]string, len(st.Hosts))
 	for i, h := range st.Hosts {
@@ -68,7 +68,7 @@ func whyNext(st protocol.PlacementStatus) string {
 }
 
 // whyPlaced says in one line why chosen goes before every other host. ready are the hosts that could be asked, chosen among them, with the loads they were ordered by, st has the reasons of the others, and passed says why a host that was asked, or would have been, did not get the work.
-func whyPlaced(chosen placement.Candidate, ready []placement.Candidate, st protocol.PlacementStatus, passed map[string]string, rules protocol.HostRules) string {
+func whyPlaced(chosen placement.Candidate, ready []placement.Candidate, st protocol.PlacementStatus, passed map[string]string, rules protocol.HostRules, tier protocol.TaskTier) string {
 	parts := []string{chosen.Name + " " + usedWords(&chosen.Load) + slotWords(&chosen.Load)}
 	known := map[string]bool{}
 	for _, c := range ready {
@@ -79,6 +79,15 @@ func whyPlaced(chosen placement.Candidate, ready []placement.Candidate, st proto
 		words := c.Name + " " + usedWords(&c.Load)
 		if why, ok := passed[c.ID]; ok {
 			parts = append(parts, words+" was passed over: "+why)
+			continue
+		}
+		if fit := placement.FitOf(tier, &c.Load); fit > placement.FitOf(tier, &chosen.Load) {
+			if fit == placement.FitTooSmall {
+				words += fmt.Sprintf(" has only %d cores", c.Load.Cores)
+			} else {
+				words += " is kept for larger work"
+			}
+			parts = append(parts, words)
 			continue
 		}
 		_, by := placement.Compare(&chosen.Load, &c.Load)

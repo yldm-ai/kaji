@@ -70,6 +70,14 @@ func nodeHourly(pool protocol.CloudPool, spec protocol.CloudNodeSpec, price prot
 	return hourly
 }
 
+// sessionCost shares what a node costs per hour among its sessions, as far as the price is known in US dollars.
+func sessionCost(pool protocol.CloudPool, spec protocol.CloudNodeSpec, price protocol.CloudPrice) protocol.CloudSessionCost {
+	if !priced(price) {
+		return protocol.CloudSessionCost{Sessions: pool.SessionsOn(spec.InstanceType)}
+	}
+	return pool.SessionCost(spec.InstanceType, nodeHourly(pool, spec, price))
+}
+
 // rate is what a node costs per hour now.
 func rate(pool protocol.CloudPool, rec store.CloudNodeRecord) float64 {
 	switch {

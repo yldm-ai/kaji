@@ -28,8 +28,10 @@ type CloudPoolConfig struct {
 	// Prefer lists providers in the order in which new nodes use them: the accounts of a later one get a node only when those of an earlier one cannot have it. Among the accounts of one provider, and among the providers that are not listed and come last, the one with the most budget left goes first. An empty list goes by the budget alone.
 	Prefer *[]string `yaml:"prefer,omitempty"`
 	// Types are the machine types that may be created, with the highest price per hour that is accepted. A list here replaces the default one, for all providers.
-	Types  map[string]float64 `yaml:"types,omitempty"`
-	DiskGB *int               `yaml:"disk_gb,omitempty"`
+	Types map[string]float64 `yaml:"types,omitempty"`
+	// Tiers names the machine types of the tiers light and heavy, the first one of each provider that can be had. All have to be in Types. A tier that is left out has a type for each provider by default, and the type of standard work is the instance_type of the account.
+	Tiers  map[TaskTier][]string `yaml:"tiers,omitempty"`
+	DiskGB *int                  `yaml:"disk_gb,omitempty"`
 	// DiskGBMonthUSD and AddressHourUSD are what a node costs on top of its type: its disk, per GB and month, and its public address, per hour. Each provider has a default of its own; a value here is for all of them.
 	DiskGBMonthUSD *float64 `yaml:"disk_gb_month_usd,omitempty"`
 	AddressHourUSD *float64 `yaml:"address_hour_usd,omitempty"`
@@ -85,8 +87,14 @@ type CloudPool struct {
 	Accounts []CloudPoolAccount
 	// Prefer lists providers; see CloudPoolConfig.
 	Prefer []string
-	Types  map[string]float64
-	DiskGB int
+	// LightPrefer is Prefer for light work, which goes where a small machine is cheapest unless the user chose an order.
+	LightPrefer []string
+	Types       map[string]float64
+	// Tiers are the types that the configuration names for a tier; see TierTypes.
+	Tiers map[TaskTier][]string
+	// DiskGB is the disk of a node for standard work, and with DiskSet of every node.
+	DiskGB  int
+	DiskSet bool
 	// DiskGBMonthUSD and AddressHourUSD are by provider, for those of CloudPoolProviders.
 	DiskGBMonthUSD  map[string]float64
 	AddressHourUSD  map[string]float64
@@ -118,20 +126,23 @@ type CloudPoolSetting struct {
 // cloudPoolDefaults are what the pool knows about a provider: its default region, with the on-demand prices for Linux there of December 2026.
 var cloudPoolDefaults = map[string]struct {
 	region, machineType string
-	types               map[string]float64
-	disk, address       float64
+	// light and heavy are the types of these tiers; machineType is that of the standard one.
+	light, heavy  string
+	types         map[string]float64
+	disk, address float64
 }{
-	"aws": {DefaultAWSRegion, DefaultAWSInstanceType, map[string]float64{
+	"aws": {DefaultAWSRegion, DefaultAWSInstanceType, "t3.medium", "c7i.2xlarge", map[string]float64{
 		"t3.small": 0.0272, "t3.medium": 0.0544, "t3.large": 0.1088, "t3.xlarge": 0.2176,
-		"c7i.large": 0.11235, "c7i.xlarge": 0.2247, "c7i.2xlarge": 0.4494,
+		"c7i.large": 0.11235, "c7i.xlarge": 0.2247, "c7i.2xlarge": 0.4494, "m7i.xlarge": 0.2604,
 	}, 0.096, 0.005},
-	"gcp": {DefaultGCPRegion, DefaultGCPInstanceType, map[string]float64{
-		"e2-small": 0.0215, "e2-medium": 0.043, "e2-standard-2": 0.086, "e2-standard-4": 0.172,
+	"gcp": {DefaultGCPRegion, DefaultGCPInstanceType, "e2-standard-2", "e2-standard-8", map[string]float64{
+		"e2-small": 0.0215, "e2-medium": 0.043, "e2-standard-2": 0.086, "e2-standard-4": 0.172, "e2-standard-8": 0.344,
 		"n2-standard-2": 0.1246, "n2-standard-4": 0.2492,
 	}, 0.13, 0.005},
 	// The disk is a Standard SSD, whose price per GB is that of its whole size; see CloudBilledDiskGB.
-	"azure": {DefaultAzureRegion, DefaultAzureInstanceType, map[string]float64{
-		"Standard_B2s": 0.0416, "Standard_B2ms": 0.0832, "Standard_B4ms": 0.166,
+	"azure": {DefaultAzureRegion, DefaultAzureInstanceType, "Standard_B2als_v2", "Standard_D8s_v5", map[string]float64{
+		"Standard_B2als_v2": 0.0376,
+		"Standard_B2s":      0.0416, "Standard_B2ms": 0.0832, "Standard_B4ms": 0.166,
 		"Standard_D2as_v5": 0.086, "Standard_D4as_v5": 0.172, "Standard_D2s_v5": 0.096, "Standard_D4s_v5": 0.192, "Standard_D8s_v5": 0.384,
 	}, 0.075, 0.005},
 }
@@ -203,6 +214,118 @@ func CloudDiskGBForSessions(sessions int) int {
 	return max(cloudDiskBaseGB+sessions*cloudDiskPerSessionGB, DefaultCloudDiskGB)
 }
 
+// A node for heavy work is meant for HeavyCloudSessions, as one large build uses most of its cores, and has a disk with room for the output of such builds.
+const (
+	HeavyCloudSessions = 2
+	HeavyCloudDiskGB   = 160
+)
+
+// TierDiskGB is the disk of a node for work of a tier.
+func (p CloudPool) TierDiskGB(tier TaskTier) int {
+	switch {
+	case p.DiskSet || tier == TaskTierStandard || tier == "":
+		return p.DiskGB
+	case tier == TaskTierHeavy:
+		return max(p.DiskGB, HeavyCloudDiskGB)
+	}
+	return DefaultCloudDiskGB
+}
+
+// SessionsOn is how many sessions a node with this machine type is meant for.
+func (p CloudPool) SessionsOn(machineType string) int {
+	switch cores := CloudTypeCores(machineType); {
+	case SmallCloudType(machineType):
+		return 1
+	case cores >= HeavyHostCores:
+		return HeavyCloudSessions
+	}
+	return max(p.SessionsPerNode, 1)
+}
+
+// SessionCost shares what a node costs per hour among the sessions it is meant for.
+func (p CloudPool) SessionCost(machineType string, hourly float64) CloudSessionCost {
+	n := p.SessionsOn(machineType)
+	return CloudSessionCost{Sessions: n, SessionHourlyUSD: hourly / float64(n)}
+}
+
+// PreferFor is the order of the providers for work of a tier.
+func (p CloudPool) PreferFor(tier TaskTier) []string {
+	if tier == TaskTierLight {
+		return p.LightPrefer
+	}
+	return p.Prefer
+}
+
+// TierType is the machine type for work of a tier in an account: the approved one, or else the default one of its provider, which a person can still approve. It is empty when Kaji knows none.
+func (p CloudPool) TierType(provider string, tier TaskTier) string {
+	if tier != TaskTierLight && tier != TaskTierHeavy {
+		return ""
+	}
+	if names := p.TierTypes(CloudPoolAccount{Provider: provider}, tier); len(names) > 0 {
+		return names[0]
+	}
+	if d := cloudPoolDefaults[provider]; tier == TaskTierHeavy {
+		return d.heavy
+	} else {
+		return d.light
+	}
+}
+
+// TierNodes lists the node that each account gives work of each tier, as long as its first choice can be had.
+func (p CloudPool) TierNodes() []CloudTier {
+	var out []CloudTier
+	for _, tier := range TaskTiers {
+		accounts := slices.Clone(p.Accounts)
+		order := p.PreferFor(tier)
+		rank := func(a CloudPoolAccount) int {
+			if i := slices.Index(order, a.Provider); i >= 0 {
+				return i
+			}
+			return len(order)
+		}
+		slices.SortStableFunc(accounts, func(a, b CloudPoolAccount) int { return cmp.Compare(rank(a), rank(b)) })
+		for _, a := range accounts {
+			name := a.DefaultType
+			if names := p.TierTypes(a, tier); len(names) > 0 {
+				name = names[0]
+			}
+			t := CloudTier{Tier: tier, Account: a.Ref(), InstanceType: name, Cores: CloudTypeCores(name), DiskGB: p.TierDiskGB(tier)}
+			t.HourlyUSD = p.Types[name] + p.DiskHourly(a.Provider, t.DiskGB) + p.AddressHourUSD[a.Provider]
+			t.CloudSessionCost = p.SessionCost(name, t.HourlyUSD)
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// TierTypes lists the approved machine types for work of a tier in an account, the first choice first. Without one the tier uses the default type of the account, which is all there is for standard work.
+func (p CloudPool) TierTypes(a CloudPoolAccount, tier TaskTier) []string {
+	names := p.Tiers[tier]
+	configured := len(names) > 0
+	d := cloudPoolDefaults[a.Provider]
+	switch {
+	case tier != TaskTierLight && tier != TaskTierHeavy:
+		return []string{a.DefaultType}
+	case configured:
+	case tier == TaskTierLight:
+		names = []string{d.light}
+	default:
+		// After the default one, whatever else has the cores.
+		names = slices.SortedFunc(maps.Keys(p.Types), func(a, b string) int {
+			return cmp.Or(cmp.Compare(p.Types[a], p.Types[b]), strings.Compare(a, b))
+		})
+		names = slices.DeleteFunc(names, func(name string) bool { return name == d.heavy || CloudTypeCores(name) < HeavyHostCores })
+		names = append([]string{d.heavy}, names...)
+	}
+	var out []string
+	for _, name := range names {
+		if _, ok := p.Types[name]; ok && CloudTypeProvider(name) == a.Provider {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 func defaultCloudPool() CloudPool {
 	return CloudPool{
 		Types: map[string]float64{}, DiskGB: DefaultCloudDiskGB, DiskGBMonthUSD: map[string]float64{}, AddressHourUSD: map[string]float64{},
@@ -210,7 +333,7 @@ func defaultCloudPool() CloudPool {
 		IdleDestroy: 30 * time.Minute, SessionsPerNode: 2,
 		Providers: []string{EveryAPIClaudeProviderID, EveryAPICodexProviderID, EveryAPIAntigravityProviderID, EveryAPIPiProviderID},
 		GitHub:    CloudGitHubDeployKey,
-		Prefer:    defaultCloudPrefer,
+		Prefer:    defaultCloudPrefer, LightPrefer: []string{"azure", "gcp", "aws"},
 	}
 }
 
@@ -281,7 +404,7 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 		add(key, set != "", *into)
 	}
 	if c.Prefer != nil {
-		p.Prefer = *c.Prefer
+		p.Prefer, p.LightPrefer = *c.Prefer, *c.Prefer
 	}
 	for i, provider := range p.Prefer {
 		switch {
@@ -366,6 +489,17 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 		}
 	}
 	add("types", len(c.Types) > 0, "{"+strings.Join(prices, ", ")+"}")
+	p.Tiers = c.Tiers
+	for _, tier := range slices.Sorted(maps.Keys(c.Tiers)) {
+		if tier != TaskTierLight && tier != TaskTierHeavy {
+			err = errors.Join(err, fmt.Errorf("cloud_pool.tiers: %q is not light or heavy; the type of standard work is cloud.<provider>.instance_type", string(tier)))
+		}
+		for _, name := range c.Tiers[tier] {
+			if _, ok := p.Types[name]; !ok {
+				err = errors.Join(err, fmt.Errorf("cloud_pool.tiers: %s of %s needs a price in cloud_pool.types", name, tier))
+			}
+		}
+	}
 	for i := range p.Accounts {
 		a := &p.Accounts[i]
 		cloud, _ := CloudAccountConfig(clouds, a.Provider, a.Account)
@@ -448,7 +582,8 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 	p.IdleDestroy = d
 	add("idle_destroy", c.IdleDestroy != "", idle)
 	count("sessions_per_node", c.SessionsPerNode, &p.SessionsPerNode, 1)
-	if c.DiskGB == nil {
+	p.DiskSet = c.DiskGB != nil
+	if !p.DiskSet {
 		p.DiskGB = CloudDiskGBForSessions(p.SessionsPerNode)
 	}
 	count("disk_gb", c.DiskGB, &p.DiskGB, 20)
@@ -511,4 +646,19 @@ type CloudPoolStatus struct {
 	// Blocked is why no node would be created for waiting work now, and what to do about it.
 	Blocked  string             `json:"blocked,omitempty"`
 	Settings []CloudPoolSetting `json:"settings"`
+	// Tiers are the machines that new nodes get, by tier and then in the order in which the accounts are asked.
+	Tiers []CloudTier `json:"tiers,omitempty"`
+}
+
+// CloudTier is the node that an account gives work of a tier, at the prices in cloud_pool.types.
+type CloudTier struct {
+	Tier    TaskTier `json:"tier"`
+	Account string   `json:"account"`
+	// InstanceType is the first choice. With Cores 0 its name does not tell them.
+	InstanceType string `json:"instanceType"`
+	Cores        int    `json:"cores,omitempty"`
+	DiskGB       int    `json:"diskGb"`
+	// HourlyUSD is the machine with its disk and address.
+	HourlyUSD float64 `json:"hourlyUsd"`
+	CloudSessionCost
 }

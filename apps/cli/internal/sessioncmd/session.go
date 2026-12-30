@@ -136,6 +136,10 @@ func NewRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			tier, err := o.placement.size(placed)
+			if err != nil {
+				return err
+			}
 			if placed {
 				if o.workspace != "" || o.profile != "" {
 					return errors.New("--on auto cannot be combined with --workspace or --profile, which belong to one host")
@@ -271,7 +275,7 @@ func NewRunCmd() *cobra.Command {
 				}
 			} else {
 				if placed {
-					if wsReq.Placement, err = placementRequest(cl.Client, provider, rules); err != nil {
+					if wsReq.Placement, err = placementRequest(cl.Client, provider, rules, tier); err != nil {
 						return err
 					}
 					if len(files) == 0 {

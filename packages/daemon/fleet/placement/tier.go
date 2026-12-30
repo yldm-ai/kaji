@@ -1,16 +1,81 @@
 package placement
 
-import "time"
+import (
+	"cmp"
+	"fmt"
+	"regexp"
+	"slices"
+	"time"
 
-// TaskTier is an advisory workload class. It may tune the session estimate,
-// but it never changes host safety limits, cloud budgets, or provider order.
-type TaskTier string
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// TaskTier is the tier of protocol.TaskTier. An answer of the classifier below only advises on it.
+type TaskTier = protocol.TaskTier
 
 const (
-	TaskTierLight    TaskTier = "light"
-	TaskTierStandard TaskTier = "standard"
-	TaskTierHeavy    TaskTier = "heavy"
+	TaskTierLight    = protocol.TaskTierLight
+	TaskTierStandard = protocol.TaskTierStandard
+	TaskTierHeavy    = protocol.TaskTierHeavy
 )
+
+// The words that RuleTier goes by. Those of building are wide, as light work that turns out to build suffers most.
+var (
+	heavyWords = regexp.MustCompile(`(?i)\b(full|entire|whole|complete) (\w+ )?(test suite|build|rebuild)\b|\b(clean|release|production) build\b|\brebuild (everything|all|from scratch)\b|\bbuild from (scratch|source)\b|\bcross-?compil|\bbenchmarks?\b|\b(end-to-end|e2e) tests?\b|\bload tests?\b|\b(android|ios) emulator\b|\btinydroid\b|\bbuild (the |an? )?(\w+ )?(images?|installers?|kernel|apk|ipa|dmg)\b`)
+	lightWords = regexp.MustCompile(`(?i)\b(typos?|spelling|grammar|wording|proofread|readme|docs|documentation|translat(e|ion|ions)|summari[sz]e|summary|release notes)\b`)
+	buildWords = regexp.MustCompile(`(?i)\b(build|builds|compil\w*|tests?|implement\w*|refactor\w*|debug\w*|fix(es)? (the |an? )?(\w+ )?(bug|crash|error|failure)s?|bugs?|crash\w*|migrat\w*|deploy\w*|upgrade|feature)\b`)
+)
+
+// lightPrompt is the longest prompt, in bytes, that counts as light: a long one asks for more than its words show.
+const lightPrompt = 1000
+
+// RuleTier is the tier of work by fixed rules, with what decided. said is what the request asks for and project what the repository says in kaji.yaml; without them the words of the prompt count. In doubt work is standard.
+func RuleTier(said, project TaskTier, prompt string) (tier TaskTier, because string) {
+	switch {
+	case said != "":
+		return said, "the request says so"
+	case project != "":
+		return project, "kaji.yaml says so"
+	}
+	if w := heavyWords.FindString(prompt); w != "" {
+		return TaskTierHeavy, fmt.Sprintf("the prompt has %q", w)
+	}
+	if w := lightWords.FindString(prompt); w != "" && len(prompt) <= lightPrompt && !buildWords.MatchString(prompt) {
+		return TaskTierLight, fmt.Sprintf("the prompt has %q", w)
+	}
+	return TaskTierStandard, "nothing says otherwise"
+}
+
+// OrderFor puts the hosts of order that suit work of a tier first, and otherwise keeps their order: large ones for heavy work, and small ones for light work, so that the others stay free. fit is how many of them suit it; the rest are too small.
+func OrderFor(tier TaskTier, order []Candidate) (fit int) {
+	slices.SortStableFunc(order, func(a, b Candidate) int { return cmp.Compare(FitOf(tier, &a.Load), FitOf(tier, &b.Load)) })
+	for _, c := range order {
+		if FitOf(tier, &c.Load) != FitTooSmall {
+			fit++
+		}
+	}
+	return fit
+}
+
+// Fit is how well the size of a host suits work of a tier; a lower one goes first.
+type Fit int
+
+const (
+	FitRight    Fit = iota
+	FitLarge        // light work leaves it to other work while a small host has room
+	FitTooSmall     // it has too few cores
+)
+
+// FitOf is how well a host suits work of a tier.
+func FitOf(tier TaskTier, l *protocol.HostLoad) Fit {
+	switch {
+	case !tier.Suits(l.Cores):
+		return FitTooSmall
+	case tier == TaskTierLight && !small(l):
+		return FitLarge
+	}
+	return FitRight
+}
 
 const (
 	// JevTargetLatency is the target for a cached/remote Jev classification.

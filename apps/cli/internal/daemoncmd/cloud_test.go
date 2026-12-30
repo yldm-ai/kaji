@@ -187,7 +187,7 @@ func TestPoolApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := poolApproval(p)
-	for _, want := range []string{"gcp/work in asia-northeast1, at most 12 USD per day, with e2-medium", "aws in ap-northeast-1, at most 30 USD per day, with c7i.2xlarge, c7i.large", "At most:       42 USD per day and 3 USD per hour"} {
+	for _, want := range []string{"gcp/work in asia-northeast1, at most 12 USD per day, with e2-medium", "aws in ap-northeast-1, at most 30 USD per day, with c7i.2xlarge, c7i.large", "light:         aws t3.medium, 100 GB disk, 0.073 USD per hour, or 0.073 per session at 1 at once", "heavy:         gcp/work e2-standard-8, 160 GB disk, 0.377 USD per hour, or 0.189 per session at 2 at once", "At most:       42 USD per day and 3 USD per hour"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("approval lacks %q:\n%s", want, got)
 		}

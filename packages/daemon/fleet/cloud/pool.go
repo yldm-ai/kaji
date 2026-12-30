@@ -104,8 +104,32 @@ func (m *Manager) signedIn(ref string) bool {
 
 func typeKey(ref, machineType string) string { return ref + " " + machineType }
 
-// typeFor is the machine type of the next node in an account: its default one, or while that is refused the most expensive approved one that costs no more, and one that is too small for builds only after all others. It is empty when all were refused; refused counts them. It needs m.mu.
-func (m *Manager) typeFor(pool protocol.CloudPool, a protocol.CloudPoolAccount, now time.Time) (machineType string, refused int) {
+// typeFor is the machine type of the next node in an account for w: the first one of its tier that is not refused, or else what standard work gets, unless w needs the cores. An account without a type for the tier counts as one that refused more than any other. It needs m.mu.
+func (m *Manager) typeFor(pool protocol.CloudPool, a protocol.CloudPoolAccount, w Want, now time.Time) (machineType string, refused int) {
+	if w.Tier == protocol.TaskTierLight || w.Tier == protocol.TaskTierHeavy {
+		if e, err := lookup(a.Provider); err == nil {
+			e, _, _ = m.configured(e, a.Account)
+			for _, name := range pool.TierTypes(a, w.Tier) {
+				if e.allows(name) != nil {
+					continue
+				}
+				if !now.Before(m.typeWaits[typeKey(a.Ref(), name)].until) {
+					return name, refused
+				}
+				refused++
+			}
+		}
+		refused += len(pool.Types)
+	}
+	machineType, n := m.standardType(pool, a, now)
+	if w.Suits && !w.Tier.Suits(protocol.CloudTypeCores(machineType)) {
+		machineType = ""
+	}
+	return machineType, refused + n
+}
+
+// standardType is the machine type of the next node in an account for standard work: its default one, or while that is refused the most expensive approved one that costs no more, and one that is too small for builds only after all others. It is empty when all were refused; refused counts them. It needs m.mu.
+func (m *Manager) standardType(pool protocol.CloudPool, a protocol.CloudPoolAccount, now time.Time) (machineType string, refused int) {
 	held := func(name string) bool { return now.Before(m.typeWaits[typeKey(a.Ref(), name)].until) }
 	if !held(a.DefaultType) {
 		return a.DefaultType, 0
@@ -132,13 +156,18 @@ func (m *Manager) typeFor(pool protocol.CloudPool, a protocol.CloudPoolAccount, 
 	return machineType, refused
 }
 
-// heldLocked is why accounts get no node for now: the last one failed, or every machine type was refused. It needs m.mu.
-func (m *Manager) heldLocked(pool protocol.CloudPool, now time.Time) map[string]growWait {
+// heldLocked is why accounts get no node for w for now: the last one failed, every machine type was refused, or none is large enough. It needs m.mu.
+func (m *Manager) heldLocked(pool protocol.CloudPool, w Want, now time.Time) map[string]growWait {
 	out := maps.Clone(m.growWaits)
 	for _, a := range pool.Accounts {
-		if name, _ := m.typeFor(pool, a, now); name == "" && !now.Before(out[a.Ref()].until) {
-			out[a.Ref()] = m.typeWaits[typeKey(a.Ref(), a.DefaultType)]
+		if name, _ := m.typeFor(pool, a, w, now); name != "" || now.Before(out[a.Ref()].until) {
+			continue
 		}
+		why := m.typeWaits[typeKey(a.Ref(), a.DefaultType)]
+		if !now.Before(why.until) {
+			why = growWait{now.Add(growBackoff), fmt.Sprintf("no approved machine type with %d or more cores can be had", w.Tier.MinCores())}
+		}
+		out[a.Ref()] = why
 	}
 	return out
 }
@@ -173,26 +202,27 @@ func poolBlocked(pool protocol.CloudPool, all budgets, signedIn map[string]bool,
 	})
 }
 
-// candidates lists the accounts of the pool in the order in which they are tried: those that refused the fewest machine types first, so that a second type waits until every provider was asked for its first, then by cloud_pool.prefer, then the one with the most of today's budget left first, so that new nodes spread over the accounts of a provider, and among equals the order of cloud_pool.accounts.
-func (m *Manager) candidates(pool protocol.CloudPool) []protocol.CloudPoolAccount {
+// candidates lists the accounts of the pool in the order in which they are tried: those that refused the fewest machine types first, so that a second type waits until every provider was asked for its first, then by cloud_pool.prefer, or for light work by where a small machine is cheapest, then the one with the most of today's budget left first, so that new nodes spread over the accounts of a provider, and among equals the order of cloud_pool.accounts.
+func (m *Manager) candidates(pool protocol.CloudPool, w Want) []protocol.CloudPoolAccount {
 	out := slices.Clone(pool.Accounts)
 	m.mu.RLock()
 	now := time.Now()
 	all, err := m.budgetsLocked(pool, now)
 	refused := make(map[string]int, len(out))
 	for _, a := range out {
-		_, refused[a.Ref()] = m.typeFor(pool, a, now)
+		_, refused[a.Ref()] = m.typeFor(pool, a, w, now)
 	}
 	m.mu.RUnlock()
 	if err != nil {
 		return out // each of them will be refused with this error
 	}
 	left := func(a protocol.CloudPoolAccount) float64 { return a.DailyCapUSD - all.of(a.Ref()).ahead(budgetAhead) }
+	prefer := pool.PreferFor(w.Tier)
 	rank := func(a protocol.CloudPoolAccount) int {
-		if i := slices.Index(pool.Prefer, a.Provider); i >= 0 {
+		if i := slices.Index(prefer, a.Provider); i >= 0 {
 			return i
 		}
-		return len(pool.Prefer)
+		return len(prefer)
 	}
 	slices.SortStableFunc(out, func(a, b protocol.CloudPoolAccount) int {
 		return cmp.Or(cmp.Compare(refused[a.Ref()], refused[b.Ref()]), cmp.Compare(rank(a), rank(b)), cmp.Compare(left(b), left(a)))
@@ -349,9 +379,24 @@ type Want struct {
 	Key string
 	// Repo is the address of its repository, Provider the agent provider it needs, if it names one.
 	Repo, Provider string
+	// Tier is how large a node it needs. Without a machine of that tier it gets a standard one.
+	Tier protocol.TaskTier
+	// Suits is set when a smaller host could take the work now, so that only a node with enough cores for its tier is worth the wait.
+	Suits bool
 }
 
-// Grow asks for a node for work that no host can take, and is repeated while the work waits. It reports whether one is on its way, and otherwise why not; an empty reason means that the pool is off.
+// waitingWork is when a piece of work last asked for a node, and its tier.
+type waitingWork struct {
+	at   time.Time
+	tier protocol.TaskTier
+}
+
+// tierOf is the tier that a node was made for.
+func tierOf(spec protocol.CloudNodeSpec) protocol.TaskTier {
+	return cmp.Or(spec.Tier, protocol.TierOfCores(protocol.CloudTypeCores(spec.InstanceType)))
+}
+
+// Grow asks for a node for work that no host can take, and is repeated while the work waits. Each tier waits for nodes of its own. It reports whether one is on its way, and otherwise why not; an empty reason means that the pool is off.
 func (m *Manager) Grow(w Want) (coming bool, why string) {
 	pool := m.o.Pool()
 	if !pool.Enabled {
@@ -360,29 +405,31 @@ func (m *Manager) Grow(w Want) (coming bool, why string) {
 	if w.Provider != "" && len(pool.Providers) > 0 && !slices.Contains(pool.Providers, w.Provider) {
 		return false, w.Provider + " is not in cloud_pool.providers"
 	}
+	w.Tier = cmp.Or(w.Tier, protocol.TaskTierStandard)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
 		return false, "the daemon is stopping"
 	}
 	now := time.Now()
-	m.waiting[w.Key] = now
+	m.waiting[w.Key] = waitingWork{now, w.Tier}
 	waiting := 0
-	for key, at := range m.waiting {
-		if now.Sub(at) > waitingFor {
+	for key, other := range m.waiting {
+		if now.Sub(other.at) > waitingFor {
 			delete(m.waiting, key)
-		} else {
+		} else if other.tier == w.Tier {
 			waiting++
 		}
 	}
 	// room is how much of the waiting work the nodes on their way take.
 	nodes, room := 0, 0
 	expect := func(node protocol.CloudNode) {
+		if w.Suits && !w.Tier.Suits(protocol.CloudTypeCores(node.Spec.InstanceType)) {
+			return
+		}
 		nodes++
-		if protocol.SmallCloudType(node.Spec.InstanceType) {
-			room++
-		} else {
-			room += pool.SessionsPerNode
+		if tierOf(node.Spec) == w.Tier {
+			room += pool.SessionsOn(node.Spec.InstanceType)
 		}
 	}
 	for _, n := range m.nodes {
@@ -403,7 +450,11 @@ func (m *Manager) Grow(w Want) (coming bool, why string) {
 	if m.growing || room >= waiting {
 		return true, ""
 	}
-	if why := m.growHeld(pool, m.heldLocked(pool, now), now); why != "" {
+	if why := m.growHeld(pool, m.heldLocked(pool, w, now), now); why != "" {
+		if w.Suits && nodes == 0 {
+			// It goes to the smaller host instead of waiting.
+			delete(m.waiting, w.Key)
+		}
 		return nodes > 0, why
 	}
 	m.growing = true
@@ -413,12 +464,12 @@ func (m *Manager) Grow(w Want) (coming bool, why string) {
 
 // grow creates one node, in the first account that can have it.
 func (m *Manager) grow(w Want, pool protocol.CloudPool) {
-	for _, a := range m.candidates(pool) {
+	for _, a := range m.candidates(pool, w) {
 		ref := a.Ref()
 		m.mu.RLock()
 		now := time.Now()
 		held := now.Before(m.growWaits[ref].until)
-		machineType, _ := m.typeFor(pool, a, now)
+		machineType, _ := m.typeFor(pool, a, w, now)
 		m.mu.RUnlock()
 		if held || machineType == "" || !m.signedIn(ref) {
 			continue
@@ -428,7 +479,12 @@ func (m *Manager) grow(w Want, pool protocol.CloudPool) {
 			break
 		}
 		m.mu.Lock()
-		m.growWaits[ref] = growWait{time.Now().Add(wait), why}
+		if held := (growWait{time.Now().Add(wait), why}); wait == budgetBackoff && w.Tier != protocol.TaskTierStandard && machineType != a.DefaultType {
+			// The standard machine may still be covered, for this work and for other.
+			m.typeWaits[typeKey(ref, machineType)] = held
+		} else {
+			m.growWaits[ref] = held
+		}
 		m.mu.Unlock()
 		m.o.Logger.Warn("no cloud node for waiting work", "account", ref, "reason", why)
 	}
@@ -441,7 +497,7 @@ func (m *Manager) grow(w Want, pool protocol.CloudPool) {
 func (m *Manager) growIn(a protocol.CloudPoolAccount, machineType string, w Want) (why string, wait time.Duration) {
 	ctx, cancel := context.WithTimeout(m.ctx, growTimeout)
 	defer cancel()
-	q, err := m.Quote(ctx, protocol.CloudQuoteRequest{Spec: protocol.CloudNodeSpec{Provider: a.Provider, Account: a.Account, Repo: w.Repo, InstanceType: machineType}})
+	q, err := m.Quote(ctx, protocol.CloudQuoteRequest{Spec: protocol.CloudNodeSpec{Provider: a.Provider, Account: a.Account, Repo: w.Repo, InstanceType: machineType, Tier: w.Tier}})
 	switch {
 	case err != nil:
 		return err.Error(), growBackoff

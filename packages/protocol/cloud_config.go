@@ -32,15 +32,16 @@ func validEveryAPIQuota(q float64) bool {
 type CloudProjectConfig struct {
 	// Image is the image layer that nodes for this repository start from.
 	Image string `yaml:"image,omitempty"`
+	// Tier is how large a machine work in this repository needs, unless the work says it itself.
+	Tier TaskTier `yaml:"tier,omitempty"`
 }
 
 // The defaults of the providers that the pool works with.
 const (
 	DefaultAWSRegion = "ap-northeast-1"
-	// DefaultAWSInstanceType has eight vCPUs, which gives compile-heavy work room to use the Go toolchain in parallel without a setting for each node.
-	DefaultAWSInstanceType = "c7i.2xlarge"
+	// The default types are those of the standard tier, with four cores and 16 GB; see cloudPoolDefaults for the other tiers.
+	DefaultAWSInstanceType = "m7i.xlarge"
 	DefaultGCPRegion       = "asia-northeast1"
-	// The other defaults have four, the least for work that builds; see SmallHostCores.
 	DefaultGCPInstanceType = "e2-standard-4"
 
 	DefaultAzureRegion       = "eastus"

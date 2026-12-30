@@ -238,7 +238,7 @@ func TestCloudPoolAccounts(t *testing.T) {
 		{Provider: "gcp", Account: "work", Region: "us-central1", DefaultType: "e2-medium", DailyCapUSD: 5},
 		{Provider: "aws", Region: DefaultAWSRegion, DefaultType: DefaultAWSInstanceType, DailyCapUSD: DefaultCloudDailyBudgetUSD},
 	}
-	if !slices.Equal(p.Accounts, want) || len(p.Types) != 13 || p.DiskGBMonthUSD["gcp"] == p.DiskGBMonthUSD["aws"] {
+	if !slices.Equal(p.Accounts, want) || len(p.Types) != 15 || p.DiskGBMonthUSD["gcp"] == p.DiskGBMonthUSD["aws"] {
 		t.Fatalf("pool = %+v", p)
 	}
 	if !slices.Contains(settings, CloudPoolSetting{Path: "cloud.gcp.accounts.work.daily_budget_usd", Value: "5", Source: SettingConfig}) {

@@ -128,6 +128,7 @@ func newCloudPoolCmd() *cobra.Command {
 			}
 			cmdutil.PrintOutput(out, func() {
 				fmt.Printf("%s\n%s\n\n", poolLine(st.Pool), strings.Join(lines, "\n"))
+				printCloudTiers(st.Pool.Tiers)
 				rows := make([][]string, len(st.Pool.Settings))
 				for i, s := range st.Pool.Settings {
 					rows[i] = []string{s.Path, s.Value, s.Source}
@@ -198,6 +199,9 @@ func poolApproval(p protocol.CloudPool) string {
 		fmt.Fprintf(&b, "Account:       %s in %s, at most %s USD per day, with %s\n", a.Ref(), a.Region, protocol.FormatUSD(a.DailyCapUSD), strings.Join(types, ", "))
 		total += a.DailyCapUSD
 	}
+	for _, t := range p.TierNodes() {
+		fmt.Fprintf(&b, "%-14s %s %s, %d GB disk, %.3f USD per hour, or %.3f per session at %d at once\n", string(t.Tier)+":", t.Account, t.InstanceType, t.DiskGB, t.HourlyUSD, t.SessionHourlyUSD, t.Sessions)
+	}
 	fmt.Fprintf(&b, "At most:       %s USD per day and %s USD per hour, all nodes there together, plus traffic\nIdle nodes:    destroyed after %s\n", protocol.FormatUSD(total), protocol.FormatUSD(p.HourlyCapUSD), p.IdleDestroy)
 	return b.String()
 }
@@ -231,12 +235,37 @@ func printCloudStatus(st protocol.CloudStatus, now time.Time) {
 		if n.IdleSince != nil && n.Phase == protocol.CloudNodeReady {
 			idle = now.Sub(*n.IdleSince).Round(time.Minute).String()
 		}
-		rows[i] = []string{n.ID, cmdutil.OrDash(n.Spec.Name), n.Spec.AccountRef(), n.Spec.Region, n.Spec.InstanceType, string(n.Phase), formatCloudPrice(n.Price), idle, cmdutil.OrDash(strings.TrimSpace(cmp.Or(n.Error, n.Detail) + " " + n.Missing))}
+		rows[i] = []string{n.ID, cmdutil.OrDash(n.Spec.Name), n.Spec.AccountRef(), n.Spec.Region, n.Spec.InstanceType, string(n.Phase), formatCloudPrice(n.Price), formatSessionCost(n.CloudSessionCost), idle, cmdutil.OrDash(strings.TrimSpace(cmp.Or(n.Error, n.Detail) + " " + n.Missing))}
 	}
-	cmdutil.PrintTable([]string{"ID", "NAME", "ACCOUNT", "REGION", "TYPE", "PHASE", "PRICE", "IDLE", "DETAIL"}, rows)
+	cmdutil.PrintTable([]string{"ID", "NAME", "ACCOUNT", "REGION", "TYPE", "PHASE", "PRICE", "PER SESSION", "IDLE", "DETAIL"}, rows)
 }
 
 func formatUSD(v float64) string { return fmt.Sprintf("%.2f USD", v) }
+
+// formatSessionCost is what one session costs per hour while its node is as full as it is meant to be.
+func formatSessionCost(c protocol.CloudSessionCost) string {
+	if c.SessionHourlyUSD <= 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%.3f USD/h", c.SessionHourlyUSD)
+}
+
+// printCloudTiers shows the machines that new nodes get.
+func printCloudTiers(tiers []protocol.CloudTier) {
+	if len(tiers) == 0 {
+		return
+	}
+	rows := make([][]string, len(tiers))
+	for i, t := range tiers {
+		cores := "-"
+		if t.Cores > 0 {
+			cores = strconv.Itoa(t.Cores)
+		}
+		rows[i] = []string{string(t.Tier), t.Account, t.InstanceType, cores, strconv.Itoa(t.DiskGB) + " GB", strconv.Itoa(t.Sessions), fmt.Sprintf("%.3f USD/h", t.HourlyUSD), formatSessionCost(t.CloudSessionCost)}
+	}
+	cmdutil.PrintTable([]string{"TIER", "ACCOUNT", "TYPE", "CORES", "DISK", "SESSIONS", "NODE", "PER SESSION"}, rows)
+	fmt.Println()
+}
 
 func formatCloudPrice(p protocol.CloudPrice) string {
 	if !p.Known {
@@ -341,6 +370,9 @@ func cloudQuote(ctx context.Context, cl *client.Client, ref string, req protocol
 	if req.Spec.Provider, req.Spec.Account, err = namedAccount(ctx, cl, ref); err != nil {
 		return protocol.CloudQuote{}, err
 	}
+	if info := cl.ServerInfo(); req.Spec.Tier != "" && !info.Features.TaskTiers {
+		return protocol.CloudQuote{}, fmt.Errorf("the daemon %s is too old for --tier; update it first", info.Version)
+	}
 	return cl.CloudQuote(ctx, req)
 }
 
@@ -420,7 +452,8 @@ func (f *cloudSpecFlags) bind(cmd *cobra.Command) {
 	fs.StringVar(&f.spec.Region, "region", "", "Region (default: the account's, see `kaji cloud list`)")
 	fs.StringVar(&f.spec.Zone, "zone", "", "Zone in the region")
 	fs.StringVar(&f.spec.InstanceType, "type", "", "Machine type (default: see `kaji cloud list`)")
-	fs.IntVar(&f.spec.DiskGB, "disk", 0, "Disk size in GB (default: cloud_pool.disk_gb, 100)")
+	fs.StringVar((*string)(&f.spec.Tier), "tier", "", "Work the node is for, which chooses its machine type and disk: light (2 cores), standard (4) or heavy (8); --type and --disk go first")
+	fs.IntVar(&f.spec.DiskGB, "disk", 0, "Disk size in GB (default: cloud_pool.disk_gb, or 100, and 160 for a heavy node)")
 	fs.StringVar(&f.spec.Subnet, "subnet", "", "Subnet of your account; for tencent VPC/SUBNET")
 	fs.StringVar(&f.spec.SecurityGroup, "security-group", "", "Security group that allows SSH from the daemon; for gcp a network tag")
 	fs.StringVar(&f.spec.Image, "image", "", "Image layer to start from: base, go, node, rust, python, a name in cloud.<provider>.images of config.yaml, or ubuntu for plain Ubuntu (default: chosen by the project)")
@@ -433,6 +466,9 @@ func (f *cloudSpecFlags) bind(cmd *cobra.Command) {
 
 func (f *cloudSpecFlags) request() (protocol.CloudQuoteRequest, error) {
 	req := protocol.CloudQuoteRequest{Spec: f.spec}
+	if err := f.spec.Tier.Validate(); err != nil {
+		return req, fmt.Errorf("--tier: %w", err)
+	}
 	switch f.idle {
 	case "":
 	case "never":
@@ -481,6 +517,9 @@ func printCloudQuote(q protocol.CloudQuote) {
 		fmt.Printf("everyapi: a token of its own that may spend %s, revoked with the node\n", formatUSD(q.EveryAPIQuotaUSD))
 	}
 	fmt.Printf("price:    %s\n", formatCloudPrice(q.Price))
+	if q.SessionHourlyUSD > 0 {
+		fmt.Printf("session:  %s, with disk and address, at %d at once\n", formatSessionCost(q.CloudSessionCost), q.Sessions)
+	}
 	if q.Price.Note != "" {
 		fmt.Printf("note:     %s\n", q.Price.Note)
 	}
