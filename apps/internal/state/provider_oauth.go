@@ -140,6 +140,9 @@ func (p *ProviderAuthState) upsertStatus(st protocol.ProviderAuthStatus) {
 		cur = append(cur, st)
 	}
 	p.Providers.Set(cur)
+	if st.Device != nil {
+		p.setError(st.Provider, "")
+	}
 	if !st.Pending && p.PendingProvider.GetUntracked() == st.Provider {
 		p.PendingProvider.Set("")
 	}
@@ -197,7 +200,7 @@ func (p *ProviderAuthState) Refresh() {
 	}()
 }
 
-// StartOAuth starts a browser OAuth 2.0 + PKCE flow on the daemon and opens the system browser.
+// StartOAuth starts a sign-in on the daemon. It opens the system browser, except for GitHub, where the page first shows the code to enter there.
 func (p *ProviderAuthState) StartOAuth(provider, clientID string, done func(error)) {
 	id := strings.TrimSpace(strings.ToLower(provider))
 	cl := p.app.Client()
@@ -215,10 +218,16 @@ func (p *ProviderAuthState) StartOAuth(provider, clientID string, done func(erro
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		resp, err := cl.ProviderAuthStart(ctx, protocol.ProviderAuthStartRequest{
-			Provider:    id,
-			RedirectURI: protocol.ProviderAuthCallbackURI,
-			ClientID:    strings.TrimSpace(clientID),
+			Provider:        id,
+			RedirectURI:     protocol.ProviderAuthCallbackURI,
+			ClientID:        strings.TrimSpace(clientID),
+			ShowsDeviceCode: true,
 		})
+		if err == nil && id == protocol.ProviderAuthGitHub && resp.Device == nil {
+			// A daemon from before the device code offers the web flow, which GitHub refuses at its end.
+			_ = cl.ProviderAuthCancel(ctx, id)
+			err = errors.New("Update Kaji on your computer to sign in to GitHub.")
+		}
 		p.app.Scope.Post(func() {
 			if p.BusyProvider.GetUntracked() == id {
 				p.BusyProvider.Set("")
@@ -227,6 +236,15 @@ func (p *ProviderAuthState) StartOAuth(provider, clientID string, done func(erro
 				p.setError(id, err.Error())
 				if done != nil {
 					done(err)
+				}
+				return
+			}
+			if resp.Device != nil {
+				st := p.StatusOf(id)
+				st.Pending, st.Device, st.Error = true, resp.Device, ""
+				p.upsertStatus(st)
+				if done != nil {
+					done(nil)
 				}
 				return
 			}
@@ -246,6 +264,10 @@ func (p *ProviderAuthState) CancelOAuth(provider string) {
 		p.PendingProvider.Set("")
 	}
 	p.setError(id, "")
+	if st := p.StatusOf(id); st.Device != nil {
+		st.Pending, st.Device = false, nil
+		p.upsertStatus(st)
+	}
 	cl := p.app.Client()
 	if cl == nil {
 		return
@@ -382,6 +404,7 @@ func (p *ProviderAuthState) Disconnect(provider string, done func(error)) {
 			st.Method = ""
 			st.Account = ""
 			st.Pending = false
+			st.Device = nil
 			st.HasRefresh = false
 			st.ExpiresAt = time.Time{}
 			st.ConnectedAt = time.Time{}

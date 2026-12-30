@@ -1,5 +1,6 @@
 //go:build !js
 
+// Package chat has the scenarios of the UI tests that are about a conversation: messages and their actions, the composer, tools, pictures, side chats and how turns are shown. The tests of the clients call them.
 package chat
 
 import (

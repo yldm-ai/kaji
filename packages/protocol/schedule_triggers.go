@@ -21,7 +21,7 @@ const (
 // WebhookPathPrefix is the daemon HTTP route that receives webhook deliveries; the endpoint id follows it.
 const WebhookPathPrefix = "/hooks/schedules/"
 
-// Webhook presets describe how a sender signs its deliveries and where the event fields are (pkg/daemon/schedule/webhook.go).
+// Webhook presets describe how a sender signs its deliveries and where the event fields are (packages/daemon/automation/schedule/webhook.go).
 const (
 	WebhookPresetGitHub      = "github"
 	WebhookPresetGitLabToken = "gitlab-token"

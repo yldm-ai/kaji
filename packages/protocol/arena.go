@@ -141,3 +141,65 @@ func ArenaStandings(results []ArenaResult) []ArenaStanding {
 	})
 	return out
 }
+
+const (
+	MsgArenaLaunchReq  = "arena.launch.request"
+	MsgArenaLaunchResp = "arena.launch.response"
+	MsgArenaAdoptReq   = "arena.adopt.request"
+	MsgArenaAdoptResp  = "arena.adopt.response"
+)
+
+type ArenaSlot struct {
+	Provider       string `json:"provider"`
+	Model          string `json:"model,omitempty"`
+	Mode           string `json:"mode,omitempty"`
+	ThinkingOption string `json:"thinkingOption,omitempty"`
+	Label          string `json:"label,omitempty"`
+}
+
+type ArenaLaunchRequest struct {
+	Rules           []AppliedRule       `json:"rules,omitempty"`
+	Attachments     []SessionAttachment `json:"attachments,omitempty"`
+	IdempotencyKey  string              `json:"idempotencyKey,omitempty"`
+	BaseWorkspaceID string              `json:"baseWorkspaceId,omitempty"`
+	Cwd             string              `json:"cwd,omitempty"`
+	Title           string              `json:"title,omitempty"`
+	Prompt          string              `json:"prompt"`
+	BaseBranch      string              `json:"baseBranch,omitempty"`
+	Slots           []ArenaSlot         `json:"slots"`
+	// Check is a command that judges each entry's work (ArenaCheck).
+	Check string `json:"check,omitempty"`
+}
+
+type ArenaLane struct {
+	Workspace Workspace        `json:"workspace"`
+	Session   *SessionSnapshot `json:"session,omitempty"`
+}
+
+type ArenaLaneFailure struct {
+	Index int    `json:"index"`
+	Label string `json:"label"`
+	Error string `json:"error"`
+	// Final marks a failure that launching again with the same key only repeats.
+	Final bool `json:"final,omitempty"`
+}
+
+type ArenaLaunchResponse struct {
+	Failures []ArenaLaneFailure `json:"failures,omitempty"`
+	GroupID  string             `json:"groupId"`
+	Prompt   string             `json:"prompt"`
+	Lanes    []ArenaLane        `json:"lanes"`
+}
+
+type ArenaAdoptRequest struct {
+	WinnerWorkspaceID string `json:"winnerWorkspaceId"`
+	ArchiveLosers     bool   `json:"archiveLosers"`
+}
+
+type ArenaAdoptResponse struct {
+	WinnerWorkspaceID string   `json:"winnerWorkspaceId"`
+	MergedBranch      string   `json:"mergedBranch,omitempty"`
+	TargetCwd         string   `json:"targetCwd,omitempty"`
+	ArchivedIDs       []string `json:"archivedIds,omitempty"`
+	Message           string   `json:"message"`
+}

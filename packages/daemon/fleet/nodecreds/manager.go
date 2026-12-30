@@ -222,6 +222,12 @@ func (m *Manager) round() {
 	if !s.Enabled || m.o.Paused != nil && m.o.Paused() {
 		return
 	}
+	// The issuer is no host of its own list. It gets Pi alone, which its sign-in in EveryAPI is enough for.
+	if s.InstallAgents && s.QuotaUSD != 0 && m.o.Node != nil {
+		for _, problem := range m.o.Node.installMore([]agentInstall{piInstall}) {
+			m.o.Logger.Debug("an agent is missing on this computer", "error", problem)
+		}
+	}
 	for _, h := range hosts {
 		if key := nodeKey(h); key == "" || key == m.o.Self || h.Disabled || h.Status != "online" || strings.HasPrefix(key, cloudPrefix) && len(s.Tools) == 0 {
 			continue

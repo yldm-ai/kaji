@@ -44,7 +44,7 @@ func TestSwapAndReflow(t *testing.T) {
 	app.Advance(55 * time.Millisecond)
 	at := app.Find(view).ShownFrame.Origin.Y
 	s := app.Animated(view)
-	if at <= 40 || at >= 120 || s.Opacity <= 0.72 || s.Opacity >= 1 || s.Transform.TranslateY <= 0 || s.Transform.TranslateY >= 5 {
+	if at <= 40 || at >= 120 || s.Opacity <= 0.72 || s.Opacity >= 1 || s.Transform.TranslateY != 0 {
 		t.Fatalf("missing intermediate frame: y=%v opacity=%v offset=%v", at, s.Opacity, s.Transform.TranslateY)
 	}
 	app.Press("id:toggle")

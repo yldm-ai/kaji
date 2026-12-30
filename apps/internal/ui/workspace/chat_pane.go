@@ -1,3 +1,4 @@
+// Package workspace holds what a workspace shows in every layout: the conversation with its cards and composer, changes and reviews, files and editor, browser, scripts and deploys, as controllers, views and data. It does not know who shows them. The console of the desktop arranges them in apps/internal/ui/desktop/workspace, and the phone in apps/internal/ui/phone/thread.
 package workspace
 
 import (

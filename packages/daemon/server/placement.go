@@ -387,8 +387,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(str
 		}
 		want.RequireKubeconfig = want.RequireKubeconfig || req.InitialSession.RequireKubeconfig
 	}
-	var tierWhy string
-	want.Tier, tierWhy = d.taskTier(req)
+	saidTier := req.Placement.Tier
 	req.Placement, req.Reservation = nil, ""
 	var task string
 	defer func() {
@@ -416,6 +415,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(str
 			return resp, err
 		}
 		if ok && r.ByControl {
+			want.Tier = saidTier
 			job := &placeJob{want: want, key: key, say: d.placementNews(tell)}
 			ask := protocol.PlacementPlaceRequest{ServerID: d.cfgMgr.ServerID(), Workspace: req, Hosts: d.knownHosts(), OpenRepos: req.OpenRepos}
 			d.describeMove(ctx, &req, &want)
@@ -434,6 +434,11 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(str
 	}
 	task = d.tasks.dispatch(req)
 	movable := d.describeMove(ctx, &req, &want)
+	var tierTel *protocol.PlacementTierTelemetry
+	if movable {
+		tc := d.taskTierFor(ctx, req, saidTier)
+		want.Tier, tierTel = tc.Tier, tc.Telemetry()
+	}
 	if movable && req.InitialSession != nil && len(want.NodeSelector)+len(want.Tolerations)+len(want.RequiredTools) == 0 && !want.RequireKubeconfig {
 		labels = maps.Clone(labels)
 		if labels == nil {
@@ -442,7 +447,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(str
 		labels[protocol.LabelPlaced] = "true"
 		labelTask(&req, labels)
 	}
-	job := &placeJob{movable: movable, tierWhy: tierWhy, key: key, task: task, labels: labels, say: d.placementNews(tell)}
+	job := &placeJob{movable: movable, tier: tierTel, key: key, task: task, labels: labels, say: d.placementNews(tell)}
 	job.want, job.pushed = want, func() bool { return d.isPushed(ctx, req, want) }
 	away := ""
 	if job.movable && !d.isControl() {
@@ -468,9 +473,18 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(str
 	return resp, err
 }
 
-// taskTier is how large a machine the work of req needs, by fixed rules, and what decided. The prompt never leaves this daemon for it.
-func (d *Daemon) taskTier(req protocol.CreateWorkspaceRequest) (protocol.TaskTier, string) {
-	said := req.Placement.Tier
+// taskTier classifies how large a machine the work of req needs: deterministic
+// rules first, with bounded advisory Jev classification only for ambiguous
+// prompts. Jev never decides host, budget, cap, provider, or spending.
+func (d *Daemon) taskTier(ctx context.Context, req protocol.CreateWorkspaceRequest) placement.TierClassification {
+	var said protocol.TaskTier
+	if req.Placement != nil {
+		said = req.Placement.Tier
+	}
+	return d.taskTierFor(ctx, req, said)
+}
+
+func (d *Daemon) taskTierFor(ctx context.Context, req protocol.CreateWorkspaceRequest, said protocol.TaskTier) placement.TierClassification {
 	var project protocol.TaskTier
 	if said == "" {
 		cfg, err := worktree.LoadCloud(d.workspaceRequestDir(req))
@@ -484,9 +498,19 @@ func (d *Daemon) taskTier(req protocol.CreateWorkspaceRequest) (protocol.TaskTie
 			project = cfg.Tier
 		}
 	}
-	tier, why := placement.RuleTier(said, project, req.InitialPrompt)
-	d.logger().Info("tier of new work", "tier", string(tier), "because", why)
-	return tier, why
+	tc := d.tiers.Classify(ctx, said, project, req.InitialPrompt)
+	d.logger().Info("tier of new work",
+		"tier", string(tc.Tier),
+		"rule_tier", string(tc.RuleTier),
+		"source", tc.Source,
+		"ambiguous", tc.Ambiguous,
+		"cached", tc.Cached,
+		"confidence", tc.Confidence,
+		"latency_ms", tc.Latency.Milliseconds(),
+		"fallback", tc.Fallback,
+		"because", tc.PlainReason(),
+	)
+	return tc
 }
 
 // placeJob is work that looks for a host.
@@ -494,8 +518,8 @@ type placeJob struct {
 	want protocol.HostReserveRequest
 	// movable is work that another host can do too.
 	movable bool
-	// tierWhy is what decided the tier of want, "" when another daemon did.
-	tierWhy string
+	// tier carries the tier classification telemetry (no prompt or credential).
+	tier *protocol.PlacementTierTelemetry
 	// askedBy is set for work that another daemon asked for, whose project may not be here: the serverIds of the hosts that daemon can reach.
 	askedBy []string
 	// pushed reports whether the base commit is on the remote.
@@ -664,11 +688,10 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 			if movable {
 				st := d.conn.placer.StatusFor(want.HostRules)
 				receipt.Why = whyPlaced(c, order, st, passedOver(st, refused, noClone, want.HostRules), want.HostRules, want.Tier)
-				if want.Tier == protocol.TaskTierLight || want.Tier == protocol.TaskTierHeavy {
+				if job.tier != nil && job.tier.Reason != "" {
+					receipt.Why += "; " + job.tier.Reason
+				} else if want.Tier == protocol.TaskTierLight || want.Tier == protocol.TaskTierHeavy {
 					receipt.Why += "; this is " + string(want.Tier) + " work"
-					if job.tierWhy != "" {
-						receipt.Why += ", as " + job.tierWhy
-					}
 				}
 			}
 			if job.key != "" {
@@ -677,9 +700,22 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 				}
 			}
 			say("Starting on %s", h.Name)
-			work.chosen(h.Name, receipt.Why)
-			d.conn.lastPlaced.Store(&protocol.PlacementDecision{At: time.Now().UTC(), Host: h.Name, Why: receipt.Why})
-			d.logger().Info("placed new work", "host", h.Name, "why", receipt.Why)
+			work.chosen(h.Name, receipt.Why, job.tier)
+			d.conn.lastPlaced.Store(&protocol.PlacementDecision{At: time.Now().UTC(), Host: h.Name, Why: receipt.Why, Tier: job.tier})
+			if job.tier != nil {
+				d.logger().Info("placed new work",
+					"host", h.Name,
+					"tier", string(job.tier.Tier),
+					"tier_source", job.tier.Source,
+					"tier_confidence", job.tier.Confidence,
+					"tier_latency_ms", job.tier.LatencyMs,
+					"tier_cached", job.tier.Cached,
+					"tier_fallback", job.tier.Fallback,
+					"why", receipt.Why,
+				)
+			} else {
+				d.logger().Info("placed new work", "host", h.Name, "why", receipt.Why)
+			}
 			return h, receipt, res.ID, nil
 		}
 		st := d.conn.placer.StatusFor(want.HostRules)

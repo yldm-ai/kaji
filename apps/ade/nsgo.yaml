@@ -1,4 +1,4 @@
-# The desktop app and the web build for a computer. The app for phones is a project of its own in mobile/.
+# The desktop app and the web build for a computer. The app for phones is apps/companion.
 name: Kaji
 id: dev.yldm.kaji
 # MAJOR.MINOR.PATCH.BUILD. Releases raise MINOR, PATCH and BUILD by themselves, by the rules in .github/scripts/next-version.sh, and do not write them back here. Raise a number here, with 0 for those after it, only for a version that no rule gives: a new MAJOR, or a release that older apps cannot connect to.

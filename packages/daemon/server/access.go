@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -421,6 +422,7 @@ func reachableAddr(addr string) string {
 // pairingOffer is how another device reaches this daemon. With Kaji's own Tailscale node it has no DirectURL, whose connection is not encrypted; those to the Addresses are, so nobody at another computer's address gets the token.
 func (d *Daemon) pairingOffer() protocol.PairingOffer {
 	offer := d.cfgMgr.PairingOffer(reachableAddr(d.listenAddr))
+	offer.Hostname = cmp.Or(d.fleetName(), offer.Hostname)
 	offer.Addresses = d.addresses()
 	if d.conn != nil && d.conn.tailnet != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

@@ -628,11 +628,11 @@ var Parameters = map[string][]string{
 	"PluginsChat":                       {"service"},
 	"PluginsHookPriority":               {"priority"},
 	"BrowserMiniOpen":                   {"page"},
-	"SignInReturns":                     {"port", "computer"},
-	"SignInPortTaken":                   {"port"},
 	"BrowserPayTitle":                   {"site"},
 	"BrowserPayPress":                   {"button"},
 	"BrowserPayAmount":                  {"amount"},
+	"SignInReturns":                     {"port", "computer"},
+	"SignInPortTaken":                   {"port"},
 	"BrowserWindowHeld":                 {"address"},
 	"BrowserDownloaded":                 {"name"},
 	"BrowserDownloadFailed":             {"name", "error_"},
@@ -842,7 +842,7 @@ var Parameters = map[string][]string{
 	"RemoteDesktopClipboardSkipped":     {"size", "limit"},
 	"RemoteDesktopScreenLabel":          {"name"},
 	"RemoteDesktopDotBy":                {"name"},
-	"RemoteComputersMore":               {"count"},
+	"RemoteComputersOffline":            {"names"},
 	"RemoteComputerAway":                {"host"},
 	"RemoteDesktopBeingControlledBy":    {"name"},
 	"ComputerAppUse":                    {"app"},
@@ -881,6 +881,9 @@ var Parameters = map[string][]string{
 	"PhoneAlwaysAllowScope":             {"tool"},
 	"PhoneAlwaysAllowCommandScope":      {"command"},
 	"PhoneWaitingElsewhere":             {"count"},
+	"TeamImportSubmit":                  {"count"},
+	"TeamImportFailed":                  {"count", "names"},
+	"TeamOpenTasks":                     {"count"},
 	"PhHostsOnline":                     {"online", "total"},
 	"PhComputersOnline":                 {"count"},
 	"PhHostFree":                        {"free"},
@@ -1042,6 +1045,7 @@ var Parameters = map[string][]string{
 	"PhUsageUnread":                     {"computers"},
 	"ProviderAuthSignInTitle":           {"name"},
 	"ProviderAuthSignInBody":            {"name"},
+	"ProviderAuthCodeBody":              {"name"},
 	"ProviderAuthConnectButton":         {"name"},
 	"ProviderAuthAdvancedBody":          {"name"},
 	"ProviderAuthClientIdHint":          {"name"},
@@ -1509,11 +1513,11 @@ type Translation struct {
 	PluginsChat                       func(service string) string
 	PluginsHookPriority               func(priority string) string
 	BrowserMiniOpen                   func(page string) string
-	SignInReturns                     func(port string, computer string) string
-	SignInPortTaken                   func(port string) string
 	BrowserPayTitle                   func(site string) string
 	BrowserPayPress                   func(button string) string
 	BrowserPayAmount                  func(amount string) string
+	SignInReturns                     func(port string, computer string) string
+	SignInPortTaken                   func(port string) string
 	BrowserWindowHeld                 func(address string) string
 	BrowserDownloaded                 func(name string) string
 	BrowserDownloadFailed             func(name string, error_ string) string
@@ -1723,7 +1727,7 @@ type Translation struct {
 	RemoteDesktopClipboardSkipped     func(size string, limit string) string
 	RemoteDesktopScreenLabel          func(name string) string
 	RemoteDesktopDotBy                func(name string) string
-	RemoteComputersMore               func(count int) string
+	RemoteComputersOffline            func(names string) string
 	RemoteComputerAway                func(host string) string
 	RemoteDesktopBeingControlledBy    func(name string) string
 	ComputerAppUse                    func(app string) string
@@ -1762,6 +1766,9 @@ type Translation struct {
 	PhoneAlwaysAllowScope             func(tool string) string
 	PhoneAlwaysAllowCommandScope      func(command string) string
 	PhoneWaitingElsewhere             func(count int) string
+	TeamImportSubmit                  func(count int) string
+	TeamImportFailed                  func(count int, names string) string
+	TeamOpenTasks                     func(count int) string
 	PhHostsOnline                     func(online string, total string) string
 	PhComputersOnline                 func(count string) string
 	PhHostFree                        func(free string) string
@@ -1923,6 +1930,7 @@ type Translation struct {
 	PhUsageUnread                     func(computers string) string
 	ProviderAuthSignInTitle           func(name string) string
 	ProviderAuthSignInBody            func(name string) string
+	ProviderAuthCodeBody              func(name string) string
 	ProviderAuthConnectButton         func(name string) string
 	ProviderAuthAdvancedBody          func(name string) string
 	ProviderAuthClientIdHint          func(name string) string
@@ -5217,6 +5225,7 @@ const (
 	textRemoteDesktopDot
 	textRemoteComputersChoose
 	textRemoteComputersNone
+	textRemoteComputerNoScreen
 	textRemoteComputerReady
 	textRemoteComputerChecking
 	textRemoteComputerOff
@@ -6215,6 +6224,19 @@ const (
 	textPhoneListHide
 	textPhoneListResize
 	textPhoneTeam
+	textTeamImport
+	textTeamImportHint
+	textTeamImportTitle
+	textTeamImportConnect
+	textTeamImportPick
+	textTeamImportPickHint
+	textTeamImportOrganization
+	textTeamImportNone
+	textTeamImportBack
+	textTeamImportRepositories
+	textTeamNoChat
+	textTeamNoSchedules
+	textTeamScheduleOn
 	textPhWorkHost
 	textPhOtherComputers
 	textPhWorkHostOnlyHere
@@ -10051,6 +10073,7 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopDot",
 	"remoteComputersChoose",
 	"remoteComputersNone",
+	"remoteComputerNoScreen",
 	"remoteComputerReady",
 	"remoteComputerChecking",
 	"remoteComputerOff",
@@ -11049,6 +11072,19 @@ var keyOfText = [numTexts]string{
 	"phoneListHide",
 	"phoneListResize",
 	"phoneTeam",
+	"teamImport",
+	"teamImportHint",
+	"teamImportTitle",
+	"teamImportConnect",
+	"teamImportPick",
+	"teamImportPickHint",
+	"teamImportOrganization",
+	"teamImportNone",
+	"teamImportBack",
+	"teamImportRepositories",
+	"teamNoChat",
+	"teamNoSchedules",
+	"teamScheduleOn",
 	"phWorkHost",
 	"phOtherComputers",
 	"phWorkHostOnlyHere",
@@ -14882,7 +14918,8 @@ The computer has not allowed screen recording or control yet
 Type text to send
 Being controlled remotely
 Choose a computer
-None of your computers has a screen to show right now
+None of your computers is online right now
+Online, no screen or simulator
 Ready
 Checking…
 Remote control is off
@@ -15881,6 +15918,19 @@ Show the list
 Hide the list
 Change the width of the list
 Team
+Import from GitHub
+Import an organization to keep the sessions, tasks, chat and schedules of each project together.
+Import organization
+Sign in with GitHub to choose an organization and import its repositories.
+Choose an organization
+Repositories you can access are grouped by organization.
+Import repositories from this organization
+No organizations were found for this GitHub account.
+Back to organizations
+Select the repositories to make into project teams.
+No project chat yet
+No schedules in this project yet
+Active
 Runs on
 On other computers
 This project has no Git repository, so its sessions run on the computer it is on.
@@ -19714,7 +19764,8 @@ Web UI の URL をコピー
 送信するテキストを入力
 リモート操作中
 コンピュータを選択
-今、画面を表示できるコンピュータはありません
+今、オンラインのコンピュータはありません
+オンライン（画面もシミュレータもありません）
 操作できます
 確認中…
 リモート操作はオフです
@@ -20713,6 +20764,19 @@ CLI が見つかりません。ホストの PATH を確認するか、プロバ�
 一覧を隠す
 一覧の幅を変更
 チーム
+GitHub からインポート
+組織をインポートすると、プロジェクトごとにセッション、タスク、チャット、スケジュールがまとまります。
+組織をインポート
+GitHub でサインインして組織を選び、そのリポジトリをインポートします。
+組織を選択
+アクセスできるリポジトリを組織ごとに表示します。
+この組織のリポジトリをインポート
+この GitHub アカウントには組織が見つかりません。
+組織の一覧に戻る
+プロジェクトチームにするリポジトリを選択してください。
+プロジェクトのチャットはまだありません
+このプロジェクトのスケジュールはまだありません
+有効
 実行するコンピュータ
 ほかのコンピュータ
 このプロジェクトはGitリポジトリではないため、置かれているコンピュータでのみ実行できます。
@@ -24546,7 +24610,8 @@ Logcat
 输入要发送的文字
 正在被远程控制
 选择电脑
-现在没有可以显示屏幕的电脑
+现在没有在线的电脑
+在线，没有屏幕或模拟器
 可以控制
 正在检查…
 远程控制已关闭
@@ -25545,6 +25610,19 @@ Dock 图标
 隐藏列表
 调整列表宽度
 团队
+从 GitHub 导入
+导入组织后，每个项目的会话、任务、群聊和定时任务会集中在一起。
+导入组织
+使用 GitHub 登录，然后选择组织并导入它的仓库。
+选择组织
+你能访问的仓库按组织分组。
+导入这个组织的仓库
+这个 GitHub 账号下没有找到组织。
+返回组织列表
+选择要建立项目团队的仓库。
+暂无项目群聊
+这个项目还没有定时任务
+已启用
 在哪台运行
 在其他电脑上
 此项目不是 Git 仓库，只能在它所在的电脑上运行。
@@ -26622,11 +26700,11 @@ func init() {
 		i18n.MessageSpec{Key: "pluginsChat", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pluginsHookPriority", Params: []i18n.Param{{Name: "priority", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserMiniOpen", Params: []i18n.Param{{Name: "page", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "signInReturns", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}, {Name: "computer", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "signInPortTaken", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserPayTitle", Params: []i18n.Param{{Name: "site", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserPayPress", Params: []i18n.Param{{Name: "button", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserPayAmount", Params: []i18n.Param{{Name: "amount", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "signInReturns", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}, {Name: "computer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "signInPortTaken", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserWindowHeld", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloaded", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloadFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
@@ -26836,7 +26914,7 @@ func init() {
 		i18n.MessageSpec{Key: "remoteDesktopClipboardSkipped", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopScreenLabel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopDotBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "remoteComputersMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "remoteComputersOffline", Params: []i18n.Param{{Name: "names", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteComputerAway", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopBeingControlledBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "computerAppUse", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
@@ -26875,6 +26953,9 @@ func init() {
 		i18n.MessageSpec{Key: "phoneAlwaysAllowScope", Params: []i18n.Param{{Name: "tool", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneAlwaysAllowCommandScope", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneWaitingElsewhere", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "teamImportSubmit", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "teamImportFailed", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "names", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "teamOpenTasks", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phHostsOnline", Params: []i18n.Param{{Name: "online", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phComputersOnline", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phHostFree", Params: []i18n.Param{{Name: "free", Kind: i18n.ParamString}}},
@@ -27036,6 +27117,7 @@ func init() {
 		i18n.MessageSpec{Key: "phUsageUnread", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthSignInTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthSignInBody", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerAuthCodeBody", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthConnectButton", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthAdvancedBody", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthClientIdHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -28436,12 +28518,6 @@ func Supply(lang string, t Translation) {
 	if t.BrowserMiniOpen != nil {
 		s.BrowserMiniOpen = t.BrowserMiniOpen
 	}
-	if t.SignInReturns != nil {
-		s.SignInReturns = t.SignInReturns
-	}
-	if t.SignInPortTaken != nil {
-		s.SignInPortTaken = t.SignInPortTaken
-	}
 	if t.BrowserPayTitle != nil {
 		s.BrowserPayTitle = t.BrowserPayTitle
 	}
@@ -28450,6 +28526,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BrowserPayAmount != nil {
 		s.BrowserPayAmount = t.BrowserPayAmount
+	}
+	if t.SignInReturns != nil {
+		s.SignInReturns = t.SignInReturns
+	}
+	if t.SignInPortTaken != nil {
+		s.SignInPortTaken = t.SignInPortTaken
 	}
 	if t.BrowserWindowHeld != nil {
 		s.BrowserWindowHeld = t.BrowserWindowHeld
@@ -29078,8 +29160,8 @@ func Supply(lang string, t Translation) {
 	if t.RemoteDesktopDotBy != nil {
 		s.RemoteDesktopDotBy = t.RemoteDesktopDotBy
 	}
-	if t.RemoteComputersMore != nil {
-		s.RemoteComputersMore = t.RemoteComputersMore
+	if t.RemoteComputersOffline != nil {
+		s.RemoteComputersOffline = t.RemoteComputersOffline
 	}
 	if t.RemoteComputerAway != nil {
 		s.RemoteComputerAway = t.RemoteComputerAway
@@ -29194,6 +29276,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhoneWaitingElsewhere != nil {
 		s.PhoneWaitingElsewhere = t.PhoneWaitingElsewhere
+	}
+	if t.TeamImportSubmit != nil {
+		s.TeamImportSubmit = t.TeamImportSubmit
+	}
+	if t.TeamImportFailed != nil {
+		s.TeamImportFailed = t.TeamImportFailed
+	}
+	if t.TeamOpenTasks != nil {
+		s.TeamOpenTasks = t.TeamOpenTasks
 	}
 	if t.PhHostsOnline != nil {
 		s.PhHostsOnline = t.PhHostsOnline
@@ -29677,6 +29768,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ProviderAuthSignInBody != nil {
 		s.ProviderAuthSignInBody = t.ProviderAuthSignInBody
+	}
+	if t.ProviderAuthCodeBody != nil {
+		s.ProviderAuthCodeBody = t.ProviderAuthCodeBody
 	}
 	if t.ProviderAuthConnectButton != nil {
 		s.ProviderAuthConnectButton = t.ProviderAuthConnectButton
@@ -87912,66 +88006,66 @@ func RemoteComputersChoose(cx *core.Scope) string { return textFor(cx, textRemot
 // RemoteComputersChoose is the package's RemoteComputersChoose in the language of msgs.
 func (msgs Messages) RemoteComputersChoose() string { return msgs.text(textRemoteComputersChoose) }
 
-// RemoteComputersNone says "None of your computers has a screen to show right now"
+// RemoteComputersNone says "None of your computers is online right now"
 // in the language the app shows under cx.
 func RemoteComputersNone(cx *core.Scope) string { return textFor(cx, textRemoteComputersNone) }
 
 // RemoteComputersNone is the package's RemoteComputersNone in the language of msgs.
 func (msgs Messages) RemoteComputersNone() string { return msgs.text(textRemoteComputersNone) }
 
-// RemoteComputersMore says "{count, plural, one {# more is offline or has no screen} other {# more are offline or have no screen}}"
+// RemoteComputersOffline says "Offline: {names}"
 // in the language the app shows under cx.
-func RemoteComputersMore(cx *core.Scope, count int) string { return For(cx).RemoteComputersMore(count) }
+func RemoteComputersOffline(cx *core.Scope, names string) string {
+	return For(cx).RemoteComputersOffline(names)
+}
 
-// RemoteComputersMore is the package's RemoteComputersMore in the language of msgs.
-func (msgs Messages) RemoteComputersMore(count int) string {
+// RemoteComputersOffline is the package's RemoteComputersOffline in the language of msgs.
+func (msgs Messages) RemoteComputersOffline(names string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteComputersMore(count))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteComputersOffline(names))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteComputersMore", count); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteComputersOffline", names); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].RemoteComputersMore; f != nil {
-					return f(count)
+				if f := (*s)[lang].RemoteComputersOffline; f != nil {
+					return f(names)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteComputersMore", count); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteComputersOffline", names); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].RemoteComputersMore; f != nil {
-					return f(count)
+				if f := (*s)[Source].RemoteComputersOffline; f != nil {
+					return f(names)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			var b strings.Builder
-			switch i18n.Cardinal("en", float64(count)) {
-			case i18n.One:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" more is offline or has no screen")
-			default:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" more are offline or have no screen")
-			}
-			return b.String()
+			return "Offline: " + msgs.arg(names)
 		case "ja":
-			return "ほか " + i18n.FormatNumber("ja", float64(count)) + " 台はオフラインか画面がありません"
+			return "オフライン: " + names
 		case "zh-Hans":
-			return "另有 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 台离线或没有屏幕"
+			return "离线：" + names
 		}
 	}
 }
+
+// RemoteComputerNoScreen says "Online, no screen or simulator"
+// in the language the app shows under cx.
+func RemoteComputerNoScreen(cx *core.Scope) string { return textFor(cx, textRemoteComputerNoScreen) }
+
+// RemoteComputerNoScreen is the package's RemoteComputerNoScreen in the language of msgs.
+func (msgs Messages) RemoteComputerNoScreen() string { return msgs.text(textRemoteComputerNoScreen) }
 
 // RemoteComputerReady says "Ready"
 // in the language the app shows under cx.
@@ -98284,6 +98378,267 @@ func PhoneTeam(cx *core.Scope) string { return textFor(cx, textPhoneTeam) }
 
 // PhoneTeam is the package's PhoneTeam in the language of msgs.
 func (msgs Messages) PhoneTeam() string { return msgs.text(textPhoneTeam) }
+
+// TeamImport says "Import from GitHub"
+// in the language the app shows under cx.
+func TeamImport(cx *core.Scope) string { return textFor(cx, textTeamImport) }
+
+// TeamImport is the package's TeamImport in the language of msgs.
+func (msgs Messages) TeamImport() string { return msgs.text(textTeamImport) }
+
+// TeamImportHint says "Import an organization to keep the sessions, tasks, chat and schedules of each project together."
+// in the language the app shows under cx.
+func TeamImportHint(cx *core.Scope) string { return textFor(cx, textTeamImportHint) }
+
+// TeamImportHint is the package's TeamImportHint in the language of msgs.
+func (msgs Messages) TeamImportHint() string { return msgs.text(textTeamImportHint) }
+
+// TeamImportTitle says "Import organization"
+// in the language the app shows under cx.
+func TeamImportTitle(cx *core.Scope) string { return textFor(cx, textTeamImportTitle) }
+
+// TeamImportTitle is the package's TeamImportTitle in the language of msgs.
+func (msgs Messages) TeamImportTitle() string { return msgs.text(textTeamImportTitle) }
+
+// TeamImportConnect says "Sign in with GitHub to choose an organization and import its repositories."
+// in the language the app shows under cx.
+func TeamImportConnect(cx *core.Scope) string { return textFor(cx, textTeamImportConnect) }
+
+// TeamImportConnect is the package's TeamImportConnect in the language of msgs.
+func (msgs Messages) TeamImportConnect() string { return msgs.text(textTeamImportConnect) }
+
+// TeamImportPick says "Choose an organization"
+// in the language the app shows under cx.
+func TeamImportPick(cx *core.Scope) string { return textFor(cx, textTeamImportPick) }
+
+// TeamImportPick is the package's TeamImportPick in the language of msgs.
+func (msgs Messages) TeamImportPick() string { return msgs.text(textTeamImportPick) }
+
+// TeamImportPickHint says "Repositories you can access are grouped by organization."
+// in the language the app shows under cx.
+func TeamImportPickHint(cx *core.Scope) string { return textFor(cx, textTeamImportPickHint) }
+
+// TeamImportPickHint is the package's TeamImportPickHint in the language of msgs.
+func (msgs Messages) TeamImportPickHint() string { return msgs.text(textTeamImportPickHint) }
+
+// TeamImportOrganization says "Import repositories from this organization"
+// in the language the app shows under cx.
+func TeamImportOrganization(cx *core.Scope) string { return textFor(cx, textTeamImportOrganization) }
+
+// TeamImportOrganization is the package's TeamImportOrganization in the language of msgs.
+func (msgs Messages) TeamImportOrganization() string { return msgs.text(textTeamImportOrganization) }
+
+// TeamImportNone says "No organizations were found for this GitHub account."
+// in the language the app shows under cx.
+func TeamImportNone(cx *core.Scope) string { return textFor(cx, textTeamImportNone) }
+
+// TeamImportNone is the package's TeamImportNone in the language of msgs.
+func (msgs Messages) TeamImportNone() string { return msgs.text(textTeamImportNone) }
+
+// TeamImportBack says "Back to organizations"
+// in the language the app shows under cx.
+func TeamImportBack(cx *core.Scope) string { return textFor(cx, textTeamImportBack) }
+
+// TeamImportBack is the package's TeamImportBack in the language of msgs.
+func (msgs Messages) TeamImportBack() string { return msgs.text(textTeamImportBack) }
+
+// TeamImportRepositories says "Select the repositories to make into project teams."
+// in the language the app shows under cx.
+func TeamImportRepositories(cx *core.Scope) string { return textFor(cx, textTeamImportRepositories) }
+
+// TeamImportRepositories is the package's TeamImportRepositories in the language of msgs.
+func (msgs Messages) TeamImportRepositories() string { return msgs.text(textTeamImportRepositories) }
+
+// TeamImportSubmit says "{count, plural, one {Import # repository} other {Import # repositories}}"
+// in the language the app shows under cx.
+func TeamImportSubmit(cx *core.Scope, count int) string { return For(cx).TeamImportSubmit(count) }
+
+// TeamImportSubmit is the package's TeamImportSubmit in the language of msgs.
+func (msgs Messages) TeamImportSubmit(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TeamImportSubmit(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "teamImportSubmit", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TeamImportSubmit; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "teamImportSubmit", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TeamImportSubmit; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Import ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" repository")
+			default:
+				b.WriteString("Import ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" repositories")
+			}
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + " 件のリポジトリをインポート"
+		case "zh-Hans":
+			return "导入 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 个仓库"
+		}
+	}
+}
+
+// TeamImportFailed says "{count, plural, one {Could not import # repository: {names}} other {Could not import # repositories: {names}}}"
+// in the language the app shows under cx.
+func TeamImportFailed(cx *core.Scope, count int, names string) string {
+	return For(cx).TeamImportFailed(count, names)
+}
+
+// TeamImportFailed is the package's TeamImportFailed in the language of msgs.
+func (msgs Messages) TeamImportFailed(count int, names string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TeamImportFailed(count, names))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "teamImportFailed", count, names); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TeamImportFailed; f != nil {
+					return f(count, names)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "teamImportFailed", count, names); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TeamImportFailed; f != nil {
+					return f(count, names)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Could not import ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" repository: ")
+				b.WriteString(msgs.arg(names))
+			default:
+				b.WriteString("Could not import ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" repositories: ")
+				b.WriteString(msgs.arg(names))
+			}
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + " 件のリポジトリをインポートできませんでした：" + names
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个仓库导入失败：" + names
+		}
+	}
+}
+
+// TeamOpenTasks says "{count, plural, one {# open task} other {# open tasks}}"
+// in the language the app shows under cx.
+func TeamOpenTasks(cx *core.Scope, count int) string { return For(cx).TeamOpenTasks(count) }
+
+// TeamOpenTasks is the package's TeamOpenTasks in the language of msgs.
+func (msgs Messages) TeamOpenTasks(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TeamOpenTasks(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "teamOpenTasks", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TeamOpenTasks; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "teamOpenTasks", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TeamOpenTasks; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" open task")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" open tasks")
+			}
+			return b.String()
+		case "ja":
+			return "未完了のタスク " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个未完成的任务"
+		}
+	}
+}
+
+// TeamNoChat says "No project chat yet"
+// in the language the app shows under cx.
+func TeamNoChat(cx *core.Scope) string { return textFor(cx, textTeamNoChat) }
+
+// TeamNoChat is the package's TeamNoChat in the language of msgs.
+func (msgs Messages) TeamNoChat() string { return msgs.text(textTeamNoChat) }
+
+// TeamNoSchedules says "No schedules in this project yet"
+// in the language the app shows under cx.
+func TeamNoSchedules(cx *core.Scope) string { return textFor(cx, textTeamNoSchedules) }
+
+// TeamNoSchedules is the package's TeamNoSchedules in the language of msgs.
+func (msgs Messages) TeamNoSchedules() string { return msgs.text(textTeamNoSchedules) }
+
+// TeamScheduleOn says "Active"
+// in the language the app shows under cx.
+func TeamScheduleOn(cx *core.Scope) string { return textFor(cx, textTeamScheduleOn) }
+
+// TeamScheduleOn is the package's TeamScheduleOn in the language of msgs.
+func (msgs Messages) TeamScheduleOn() string { return msgs.text(textTeamScheduleOn) }
 
 // PhHostsOnline says "{online} of {total} online"
 // in the language the app shows under cx.
@@ -109745,6 +110100,53 @@ func (msgs Messages) ProviderAuthSignInBody(name string) string {
 			return "ブラウザで " + name + " を開いて Kaji を承認してください。完了すると自動的に戻り、コンピュータが安全に保存します。"
 		case "zh-Hans":
 			return "在浏览器中打开 " + name + " 授权 Kaji，完成后会自动返回，并由你的电脑安全保存登录状态。"
+		}
+	}
+}
+
+// ProviderAuthCodeBody says "{name} asks for a short code on its page. Kaji shows it to you and copies it. Your computer stores your sign-in securely."
+// in the language the app shows under cx.
+func ProviderAuthCodeBody(cx *core.Scope, name string) string {
+	return For(cx).ProviderAuthCodeBody(name)
+}
+
+// ProviderAuthCodeBody is the package's ProviderAuthCodeBody in the language of msgs.
+func (msgs Messages) ProviderAuthCodeBody(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderAuthCodeBody(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerAuthCodeBody", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderAuthCodeBody; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerAuthCodeBody", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderAuthCodeBody; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " asks for a short code on its page. Kaji shows it to you and copies it. Your computer stores your sign-in securely."
+		case "ja":
+			return name + " のページで短いコードの入力が求められます。Kaji がコードを表示してコピーします。サインイン情報はコンピュータが安全に保存します。"
+		case "zh-Hans":
+			return name + " 的页面会要求输入一段短代码。Kaji 会显示并复制这段代码，登录状态由你的电脑安全保存。"
 		}
 	}
 }

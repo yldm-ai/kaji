@@ -12,6 +12,11 @@ const (
 	MsgWorkspaceStatusSetResp = "workspace.status.set.response"
 )
 
+const (
+	MsgWorkspaceBoardStatusReq  = "workspace.board_status.set.request"
+	MsgWorkspaceBoardStatusResp = "workspace.board_status.set.response"
+)
+
 // MaxWorkspaceCommentRunes bounds a workspace status comment; it is a one-glance checkpoint, not a log.
 const MaxWorkspaceCommentRunes = 1000
 
@@ -97,4 +102,9 @@ func (w Workspace) Provenance(sessions []SessionSnapshot) WorkspaceProvenance {
 		return ProvenanceSchedule
 	}
 	return ProvenanceUser
+}
+
+type WorkspaceBoardStatusRequest struct {
+	WorkspaceID string               `json:"workspaceId"`
+	Status      WorkspaceBoardStatus `json:"status"`
 }

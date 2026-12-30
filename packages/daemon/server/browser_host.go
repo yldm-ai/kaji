@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/coder/websocket"
+	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/browsertools"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -65,6 +68,13 @@ func (d *Daemon) handleBrowserHostRPC(_ context.Context, client *wsClient, sm pr
 		accepted := d.browserTools.Receive(resp, client.id)
 		d.sendSessionReply(client, protocol.MsgBrowserAutomationResultResp, sm.RequestID, map[string]bool{"accepted": accepted}, nil)
 		return true
+
+	case protocol.MsgBrowserResultReq:
+		var res protocol.BrowserCommandResult
+		_ = unmarshalWireJSON(sm.Data, &res)
+		d.resolveBrowserCommand(res)
+		d.sendSessionReply(client, protocol.MsgBrowserResultResp, sm.RequestID, rawJSONOKTrue, nil)
+		return true
 	}
 	return false
 }
@@ -96,4 +106,49 @@ func (d *Daemon) sendSessionEvent(client *wsClient, eventType string, data any) 
 // ExecuteBrowserTool runs one browser_* command through the broker as a session tool call would, regardless of the browserTools setting.
 func (d *Daemon) ExecuteBrowserTool(ctx context.Context, in browsertools.ExecuteInput) protocol.BrowserAutomationResponse {
 	return d.browserTools.Execute(ctx, in)
+}
+
+// ExecuteBrowserCommand dispatches a browser automation command to connected UI clients
+// hosting a live NSGo WebView and waits for the result.
+func (d *Daemon) ExecuteBrowserCommand(ctx context.Context, cmd protocol.BrowserCommand) (protocol.BrowserCommandResult, error) {
+	if cmd.ID == "" {
+		cmd.ID = "br-" + uuid.NewString()[:8]
+	}
+	ch := make(chan protocol.BrowserCommandResult, 1)
+	d.browserMu.Lock()
+	if d.browserWaiters == nil {
+		d.browserWaiters = make(map[string]chan protocol.BrowserCommandResult)
+	}
+	d.browserWaiters[cmd.ID] = ch
+	d.browserMu.Unlock()
+	defer func() {
+		d.browserMu.Lock()
+		delete(d.browserWaiters, cmd.ID)
+		d.browserMu.Unlock()
+	}()
+
+	d.broadcastSessionEvent(protocol.MsgBrowserCommandEvent, cmd)
+	select {
+	case res := <-ch:
+		if !res.OK && res.Error != "" {
+			return res, errors.New(res.Error)
+		}
+		return res, nil
+	case <-ctx.Done():
+		return protocol.BrowserCommandResult{}, ctx.Err()
+	case <-time.After(12 * time.Second):
+		return protocol.BrowserCommandResult{}, fmt.Errorf("browser command %q timed out (no active UI browser pane responded)", cmd.Action)
+	}
+}
+
+func (d *Daemon) resolveBrowserCommand(res protocol.BrowserCommandResult) {
+	d.browserMu.Lock()
+	ch := d.browserWaiters[res.ID]
+	d.browserMu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- res:
+		default:
+		}
+	}
 }

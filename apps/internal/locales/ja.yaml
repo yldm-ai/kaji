@@ -7910,9 +7910,11 @@ remoteDesktopDotBy:
 remoteComputersChoose:
   message: "コンピュータを選択"
 remoteComputersNone:
-  message: "今、画面を表示できるコンピュータはありません"
-remoteComputersMore:
-  message: "ほか {count} 台はオフラインか画面がありません"
+  message: "今、オンラインのコンピュータはありません"
+remoteComputersOffline:
+  message: "オフライン: {names}"
+remoteComputerNoScreen:
+  message: "オンライン（画面もシミュレータもありません）"
 remoteComputerReady:
   message: "操作できます"
 remoteComputerChecking:
@@ -9986,6 +9988,38 @@ phoneListResize:
   message: "一覧の幅を変更"
 phoneTeam:
   message: "チーム"
+teamImport:
+  message: "GitHub からインポート"
+teamImportHint:
+  message: "組織をインポートすると、プロジェクトごとにセッション、タスク、チャット、スケジュールがまとまります。"
+teamImportTitle:
+  message: "組織をインポート"
+teamImportConnect:
+  message: "GitHub でサインインして組織を選び、そのリポジトリをインポートします。"
+teamImportPick:
+  message: "組織を選択"
+teamImportPickHint:
+  message: "アクセスできるリポジトリを組織ごとに表示します。"
+teamImportOrganization:
+  message: "この組織のリポジトリをインポート"
+teamImportNone:
+  message: "この GitHub アカウントには組織が見つかりません。"
+teamImportBack:
+  message: "組織の一覧に戻る"
+teamImportRepositories:
+  message: "プロジェクトチームにするリポジトリを選択してください。"
+teamImportSubmit:
+  message: "{count} 件のリポジトリをインポート"
+teamImportFailed:
+  message: "{count} 件のリポジトリをインポートできませんでした：{names}"
+teamOpenTasks:
+  message: "未完了のタスク {count} 件"
+teamNoChat:
+  message: "プロジェクトのチャットはまだありません"
+teamNoSchedules:
+  message: "このプロジェクトのスケジュールはまだありません"
+teamScheduleOn:
+  message: "有効"
 phHostsOnline:
   message: "{total} 台中 {online} 台がオンライン"
 phComputersOnline:
@@ -11328,6 +11362,8 @@ providerAuthSignInTitle:
   message: "{name} にサインイン"
 providerAuthSignInBody:
   message: "ブラウザで {name} を開いて Kaji を承認してください。完了すると自動的に戻り、コンピュータが安全に保存します。"
+providerAuthCodeBody:
+  message: "{name} のページで短いコードの入力が求められます。Kaji がコードを表示してコピーします。サインイン情報はコンピュータが安全に保存します。"
 providerAuthConnectButton:
   message: "{name} で接続"
 providerAuthOpenAgain:

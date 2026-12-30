@@ -7910,9 +7910,11 @@ remoteDesktopDotBy:
 remoteComputersChoose:
   message: "选择电脑"
 remoteComputersNone:
-  message: "现在没有可以显示屏幕的电脑"
-remoteComputersMore:
-  message: "另有 {count} 台离线或没有屏幕"
+  message: "现在没有在线的电脑"
+remoteComputersOffline:
+  message: "离线：{names}"
+remoteComputerNoScreen:
+  message: "在线，没有屏幕或模拟器"
 remoteComputerReady:
   message: "可以控制"
 remoteComputerChecking:
@@ -9986,6 +9988,38 @@ phoneListResize:
   message: "调整列表宽度"
 phoneTeam:
   message: "团队"
+teamImport:
+  message: "从 GitHub 导入"
+teamImportHint:
+  message: "导入组织后，每个项目的会话、任务、群聊和定时任务会集中在一起。"
+teamImportTitle:
+  message: "导入组织"
+teamImportConnect:
+  message: "使用 GitHub 登录，然后选择组织并导入它的仓库。"
+teamImportPick:
+  message: "选择组织"
+teamImportPickHint:
+  message: "你能访问的仓库按组织分组。"
+teamImportOrganization:
+  message: "导入这个组织的仓库"
+teamImportNone:
+  message: "这个 GitHub 账号下没有找到组织。"
+teamImportBack:
+  message: "返回组织列表"
+teamImportRepositories:
+  message: "选择要建立项目团队的仓库。"
+teamImportSubmit:
+  message: "导入 {count} 个仓库"
+teamImportFailed:
+  message: "{count} 个仓库导入失败：{names}"
+teamOpenTasks:
+  message: "{count} 个未完成的任务"
+teamNoChat:
+  message: "暂无项目群聊"
+teamNoSchedules:
+  message: "这个项目还没有定时任务"
+teamScheduleOn:
+  message: "已启用"
 phHostsOnline:
   message: "{online}/{total} 在线"
 phComputersOnline:
@@ -11243,6 +11277,8 @@ providerAuthSignInTitle:
   message: "登录 {name}"
 providerAuthSignInBody:
   message: "在浏览器中打开 {name} 授权 Kaji，完成后会自动返回，并由你的电脑安全保存登录状态。"
+providerAuthCodeBody:
+  message: "{name} 的页面会要求输入一段短代码。Kaji 会显示并复制这段代码，登录状态由你的电脑安全保存。"
 providerAuthConnectButton:
   message: "使用 {name} 连接"
 providerAuthOpenAgain:

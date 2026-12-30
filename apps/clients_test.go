@@ -4,6 +4,7 @@
 package apps
 
 import (
+	"fmt"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -219,6 +220,9 @@ func TestImportBoundaries(t *testing.T) {
 	}
 }
 
+// clientTests is the workflow with the tests of the clients.
+const clientTests = "./.github/workflows/clients.yml"
+
 // Each app can be released on a commit that already shipped another app. Check the workflow and the update destination together.
 func TestIndependentReleaseChannels(t *testing.T) {
 	var workflow struct {
@@ -226,6 +230,11 @@ func TestIndependentReleaseChannels(t *testing.T) {
 			Dispatch struct {
 				Inputs struct{ Client struct{ Options []string } }
 			} `yaml:"workflow_dispatch"`
+		}
+		Jobs map[string]struct {
+			Needs any
+			If    string
+			Uses  string
 		}
 	}
 	read := func(path string, v any) {
@@ -240,6 +249,21 @@ func TestIndependentReleaseChannels(t *testing.T) {
 	}
 	read("../.github/workflows/studio-release.yml", &workflow)
 	options := workflow.On.Dispatch.Inputs.Client.Options
+	// A client goes out only when its tests passed for this commit, and the daemon also when they failed.
+	if needs := fmt.Sprint(workflow.Jobs["publish"].Needs); workflow.Jobs["clients"].Uses != clientTests || !strings.Contains(needs, "clients") || !strings.Contains(workflow.Jobs["publish"].If, "needs.clients.result == 'success'") {
+		t.Error("studio-release.yml publishes a client without its tests")
+	}
+	var desktop struct {
+		Jobs map[string]struct {
+			Needs any
+			Uses  string
+			Env   map[string]string
+		}
+	}
+	read("../.github/workflows/backend-release.yml", &desktop)
+	if publish := desktop.Jobs["publish"]; desktop.Jobs["clients"].Uses != clientTests || fmt.Sprint(publish.Needs) != "clients" || !strings.Contains(publish.Env["DESKTOP_TARGETS"], "needs.clients.result == 'success'") {
+		t.Error("backend-release.yml builds the desktop app without its tests")
+	}
 	var signer struct{ Updates struct{ Key string } }
 	read("studio/nsgo.yaml", &signer)
 	if signer.Updates.Key == "" {

@@ -19,15 +19,30 @@ env:
   GIT_HTTP_LOW_SPEED_TIME: 30
 
 jobs:
+  # The desktop app goes out only when its tests pass. The commands go out either way: when the tests fail, the release has the installers of the one before.
+  clients:
+    name: Test
+    if: github.repository == 'yldm-ai/kaji' && vars.KAJI_DESKTOP_TARGETS != ''
+    uses: ./.github/workflows/clients.yml
+    with:
+      parts: '["ade", "shared"]'
+    secrets:
+      NSGO_VOICE_READ_TOKEN: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
+      NSGO_OFFICE_READ_TOKEN: ${{ secrets.NSGO_OFFICE_READ_TOKEN }}
+
   publish:
-    if: github.repository == 'yldm-ai/kaji'
+    needs: clients
+    if: ${{ !cancelled() && github.repository == 'yldm-ai/kaji' }}
     permissions:
       contents: write
     runs-on: depot-macos-latest
     timeout-minutes: 90
     env:
-      DESKTOP_TARGETS: ${{ vars.KAJI_DESKTOP_TARGETS }}
+      DESKTOP_TARGETS: ${{ needs.clients.result == 'success' && vars.KAJI_DESKTOP_TARGETS || '' }}
     steps:
+      - name: Say that the desktop app is not built
+        if: vars.KAJI_DESKTOP_TARGETS != '' && needs.clients.result != 'success'
+        run: echo "::warning::The tests of the desktop app did not pass, so this release has the installers of an earlier one."
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0

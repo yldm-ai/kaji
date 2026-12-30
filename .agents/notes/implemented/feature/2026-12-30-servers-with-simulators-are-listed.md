@@ -9,14 +9,14 @@ The [list of computers](2026-12-29-the-remote-desktop-lists-the-fleet.md) left o
 ## Decision
 
 - **`RemoteDesktopStatus.Simulators` says that a computer without a screen has a simulator or emulator it can run.** It is told while remote desktop is off as well, so that the list can offer such a computer with the words that it is off, and its page turns it on.
-- **The app lists it as `RemoteComputerSimulators`**, with "Simulators" in place of "Ready". A server without one is still only counted.
+- **The app lists it as `RemoteComputerSimulators`**, with "Simulators" in place of "Ready". A server without one stands [below the others](../bug-fix/2026-12-30-the-remote-desktop-tells-away-from-screenless.md).
 - **The daemon remembers the answer for a minute.** A list asks every ten seconds, and looking for simulators can run programs such as `adb`. The status is answered beside the client's other messages for the same reason.
 - An older daemon does not send the field. There, a device that is attached and shown among the displays counts.
 
 ## Alternatives considered
 
 - **The app asks for the simulators of each computer**: no new field. The daemon refuses that request while remote desktop is off, which is how a server starts.
-- **Every server in the list**: simple. The few that have something to show would be hard to find among them.
+- **Every server in the list, in one order**: simple. The few that have something to show would be hard to find among them.
 
 ## Consequences
 

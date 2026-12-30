@@ -4,8 +4,10 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -870,4 +872,27 @@ func (d *Daemon) dispatchTerminalAttention(info protocol.TerminalInfo, reason st
 			aud[i].client.enqueue(websocket.MessageText, frameSilent)
 		}
 	}
+}
+
+// handleHookActivity receives terminal/session activity notifications from `kaji hooks <session> <event>`.
+func (d *Daemon) handleHookActivity(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		TerminalID string `json:"terminalId"`
+		Provider   string `json:"provider"`
+		Event      string `json:"event"`
+		State      string `json:"state"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	d.broadcastSessionEvent("hook_activity", body)
+	d.handleTerminalHookActivity(body.TerminalID, body.Provider, body.Event, body.State)
+	d.dispatchWorkflowHook(body.Event, "", map[string]string{"provider": body.Provider, "terminalId": body.TerminalID, "state": body.State})
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 }

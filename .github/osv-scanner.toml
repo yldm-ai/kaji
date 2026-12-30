@@ -1,0 +1,48 @@
+# Advisories that `make vulnerabilities` does not report. Each one has its reason, and comes back on its ignoreUntil date to be looked at again.
+#
+# These are about the Ollama server and name no fixed version. The daemon uses only Ollama's API client and its types (packages/daemon/agents/providers/kaji_ollama.go), never the server.
+
+[[IgnoredVulns]]
+id = "GO-2025-3557"
+ignoreUntil = 2027-03-31
+reason = "Ollama server only, no fixed version"
+
+[[IgnoredVulns]]
+id = "GO-2025-3558"
+ignoreUntil = 2027-03-31
+reason = "Ollama server only, no fixed version"
+
+[[IgnoredVulns]]
+id = "GO-2025-3559"
+ignoreUntil = 2027-03-31
+reason = "Ollama server only, no fixed version"
+
+[[IgnoredVulns]]
+id = "GO-2025-3582"
+ignoreUntil = 2027-03-31
+reason = "Ollama server only, no fixed version"
+
+[[IgnoredVulns]]
+id = "GO-2025-3689"
+ignoreUntil = 2027-03-31
+reason = "Ollama server only, no fixed version"
+
+[[IgnoredVulns]]
+id = "GO-2025-3695"
+ignoreUntil = 2027-03-31
+reason = "Ollama server only, no fixed version"
+
+[[IgnoredVulns]]
+id = "GO-2025-3824"
+ignoreUntil = 2027-03-31
+reason = "Ollama server only, no fixed version"
+
+[[IgnoredVulns]]
+id = "GO-2025-4251"
+ignoreUntil = 2027-03-31
+reason = "Ollama server only, no fixed version"
+
+[[IgnoredVulns]]
+id = "GO-2026-5750"
+ignoreUntil = 2027-03-31
+reason = "Ollama server only, no fixed version"

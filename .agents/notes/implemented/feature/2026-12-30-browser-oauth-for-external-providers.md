@@ -12,7 +12,7 @@ This supersedes the sign-in, token-storage, and embedded `nsgo-cloudflare` conso
 
 ## Decision
 
-External provider sign-in uses OAuth 2.0 with PKCE (`S256`) driven by the daemon (`packages/daemon/system/providerauth`) over a dedicated RPC family (`provider_auth.*` in `packages/protocol/provider_oauth.go`), with raw API token paste kept only as a collapsed Advanced fallback, and Cloudflare uses a native Kaji Connected Service page plus daemon-backed agent MCP tools instead of the embedded `nsgo-cloudflare` dashboard.
+External provider sign-in, except for GitHub, which [signs in with a device code](../bug-fix/2026-12-30-github-accounts-sign-in-with-a-device-code.md), uses OAuth 2.0 with PKCE (`S256`) driven by the daemon (`packages/daemon/system/providerauth`) over a dedicated RPC family (`provider_auth.*` in `packages/protocol/provider_oauth.go`), with raw API token paste kept only as a collapsed Advanced fallback, and Cloudflare uses a native Kaji Connected Service page plus daemon-backed agent MCP tools instead of the embedded `nsgo-cloudflare` dashboard.
 
 - **Tap Connect -> system browser -> deep-link callback -> daemon-sealed token**:
   - `provider_auth.start` validates `redirect_uri` against an explicit allowlist (`kaji://oauth/callback`, `paseo://oauth/callback`, or loopback `http://127.0.0.1|localhost|::1:<port>/(oauth/)?callback`), generates a single-use cryptographic `state` (10-minute TTL, constant-time verified) and PKCE verifier (`S256`), and returns the authorization URL.
@@ -29,7 +29,7 @@ External provider sign-in uses OAuth 2.0 with PKCE (`S256`) driven by the daemon
 - **Unified across Cloudflare, GitHub, Google, and Linear**:
   - `provider_auth.list` reports live status across all four providers, integrating with existing GitHub import (`d.imports.github`) and Google Workspace (`googlework`) accounts when already signed in, and feeding `d.git.GitHubToken` and `d.git.LinearToken` on the daemon.
   - Pending OAuth flows report to the daemon update gate (`update_gate.go`) so auto-restarts wait while a browser sign-in is in flight.
-  - Phone Settings (`apps/internal/ui/phone/preferences/settings.go`) and Settings > Integrations (`apps/internal/ui/screens/settings_ext.go`) expose Connected Accounts and live status summaries in `en`, `zh-Hans`, and `ja`.
+  - Phone Settings (`apps/internal/ui/phone/preferences/settings.go`) and Settings > Integrations (`apps/internal/ui/screens/settings_integrations.go`) expose Connected Accounts and live status summaries in `en`, `zh-Hans`, and `ja`.
 
 ## Alternatives considered
 
@@ -41,7 +41,7 @@ External provider sign-in uses OAuth 2.0 with PKCE (`S256`) driven by the daemon
 ## Consequences
 
 - **Benefits**:
-  - Phone users sign in to Cloudflare, GitHub, Google, and Linear with one tap in the system browser and return automatically via `kaji://oauth/callback`.
+  - Phone users sign in to Cloudflare, Google, and Linear with one tap in the system browser and return automatically via `kaji://oauth/callback`.
   - After connecting Cloudflare, users see a native Kaji Connected Service page with live account, domains, Workers, R2, and D1 status plus one-tap plain-language agent actions.
   - Agents can directly inspect Cloudflare status/DNS, purge cache, and query D1 databases through daemon MCP tools without ever seeing raw credentials.
   - Removing `nsgo-cloudflare` drops its dependency from `apps/go.mod`, simplifies `CloudflareState`, removes `!js` platform gaps, and eliminates embedded unsaved-form traps.

@@ -15,30 +15,54 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// NewLockCmd takes, gives up and lists the locks with which sessions take turns on a repository or a shared resource.
+// NewLockCmd takes, renews, gives up and lists the locks with which sessions take turns on a project repository, a test device, or another shared resource.
 func NewLockCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "lock", Short: "Let sessions take turns on a repository, a device or another shared resource"}
-	cmd.AddCommand(newLockLsCmd(), newLockAcquireCmd(), newLockReleaseCmd())
+	cmd := &cobra.Command{Use: "lock", Short: "Let sessions take turns on a project repository, a test device or another shared resource"}
+	cmd.AddCommand(newLockLsCmd(), newLockAcquireCmd(), newLockRenewCmd(), newLockReleaseCmd())
 	return cmd
 }
 
-// lockRequest names the resource given, or the repository of --cwd or the current folder.
-func lockRequest(args []string, cwd string) (protocol.SessionLockRequest, error) {
+// lockRequest names the device, resource, or repository of --cwd or the current folder.
+func lockRequest(args []string, device, deviceHost, cwd string) (protocol.SessionLockRequest, error) {
+	if strings.TrimSpace(device) != "" {
+		if len(args) > 0 {
+			return protocol.SessionLockRequest{}, errors.New("pass either a positional resource name or --device, not both")
+		}
+		return protocol.SessionLockRequest{Device: strings.TrimSpace(device), DeviceHost: strings.TrimSpace(deviceHost)}, nil
+	}
 	if len(args) > 0 {
 		if strings.TrimSpace(args[0]) == "" {
 			return protocol.SessionLockRequest{}, errors.New("the resource name is empty")
 		}
-		return protocol.SessionLockRequest{Resource: args[0]}, nil
+		return protocol.SessionLockRequest{Resource: args[0], DeviceHost: strings.TrimSpace(deviceHost)}, nil
 	}
 	dir, err := cmdutil.WorkingDir(cwd)
 	return protocol.SessionLockRequest{Cwd: dir}, err
 }
 
 func lockSessionLabel(c protocol.SessionLockClaim) string {
-	if c.Title == "" {
-		return c.SessionID
+	label := c.SessionID
+	if c.Title != "" {
+		label = fmt.Sprintf("%s (%s)", c.Title, c.SessionID)
 	}
-	return fmt.Sprintf("%s (%s)", c.Title, c.SessionID)
+	if host := c.ServerName; host != "" {
+		return label + "@" + host
+	}
+	if c.ServerID != "" {
+		return label + "@" + c.ServerID
+	}
+	return label
+}
+
+func lockExpiryLabel(c protocol.SessionLockClaim) string {
+	if c.ExpiresAt == nil {
+		return "-"
+	}
+	rem := time.Until(*c.ExpiresAt).Round(time.Second)
+	if rem <= 0 {
+		return "expired"
+	}
+	return rem.String()
 }
 
 func newLockLsCmd() *cobra.Command {
@@ -59,9 +83,28 @@ func newLockLsCmd() *cobra.Command {
 						for j, c := range l.Queue {
 							waiting[j] = lockSessionLabel(c)
 						}
-						rows[i] = []string{l.Name, lockSessionLabel(l.Holder), time.Since(l.Holder.Since).Round(time.Second).String(), cmdutil.OrDash(l.Holder.Reason), cmdutil.OrDash(strings.Join(waiting, ", "))}
+						kind := l.Kind
+						if kind == "" {
+							kind = protocol.SessionLockKindResource
+							if l.Repo != "" {
+								kind = protocol.SessionLockKindProject
+							}
+						}
+						name := l.Name
+						if l.DeviceHost != "" {
+							name = l.Name + " (" + l.DeviceHost + ")"
+						}
+						rows[i] = []string{
+							kind,
+							name,
+							lockSessionLabel(l.Holder),
+							time.Since(l.Holder.Since).Round(time.Second).String(),
+							lockExpiryLabel(l.Holder),
+							cmdutil.OrDash(l.Holder.Reason),
+							cmdutil.OrDash(strings.Join(waiting, ", ")),
+						}
 					}
-					cmdutil.PrintTable([]string{"LOCK", "HOLDER", "HELD FOR", "REASON", "WAITING"}, rows)
+					cmdutil.PrintTable([]string{"KIND", "LOCK", "HOLDER", "HELD FOR", "EXPIRES", "REASON", "WAITING"}, rows)
 				})
 				return nil
 			})
@@ -70,22 +113,23 @@ func newLockLsCmd() *cobra.Command {
 }
 
 func newLockAcquireCmd() *cobra.Command {
-	var sessionID, cwd, reason string
+	var sessionID, device, deviceHost, cwd, reason string
 	var noWait bool
+	var ttlSeconds int
 	cmd := &cobra.Command{
 		Use:   "acquire [resource]",
 		Short: "Take a lock for a session, or join its queue",
-		Long:  "Take the lock on a named resource, or on the repository of the current folder, for the calling session. The command never blocks. When another session holds the lock it joins the queue and fails, so that a command chained after it does not run without the lock; the session gets a message once the lock is its own.",
+		Long:  "Take the lock on a named resource, a test device (--device), or the repository of the current folder, for the calling session. The command never blocks. When another session holds the lock it joins the queue and fails, so that a command chained after it does not run without the lock; the session gets a message once the lock is its own.",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			req, err := lockRequest(args, cwd)
+			req, err := lockRequest(args, device, deviceHost, cwd)
 			if err != nil {
 				return err
 			}
 			if req.SessionID, err = heartbeatSessionID(sessionID); err != nil {
 				return err
 			}
-			req.Reason, req.NoWait = reason, noWait
+			req.Reason, req.NoWait, req.TTLSeconds = reason, noWait, ttlSeconds
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				res, err := cl.AcquireSessionLock(ctx, req)
 				if err != nil {
@@ -107,21 +151,72 @@ func newLockAcquireCmd() *cobra.Command {
 		},
 	}
 	cmdutil.SessionFlag(cmd, &sessionID, "Session that takes the lock (default: $KAJI_SESSION_ID)")
+	cmd.Flags().StringVar(&device, "device", "", "Test device, emulator, or simulator to lock exclusively")
+	cmd.Flags().StringVar(&deviceHost, "host", "", "Host name or server ID owning --device (default: this host)")
 	cmd.Flags().StringVar(&cwd, "cwd", "", "Folder in the repository to lock (default: the current folder)")
 	cmd.Flags().StringVar(&reason, "reason", "", "What the lock is needed for")
 	cmd.Flags().BoolVar(&noWait, "no-wait", false, "Do not join the queue when another session holds the lock")
+	cmd.Flags().IntVar(&ttlSeconds, "ttl", 0, "Optional lease duration in seconds")
+	return cmd
+}
+
+func newLockRenewCmd() *cobra.Command {
+	var sessionID, device, deviceHost, cwd, reason string
+	var ttlSeconds int
+	cmd := &cobra.Command{
+		Use:   "renew [resource]",
+		Short: "Extend the lease of a lock you hold",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			req, err := lockRequest(args, device, deviceHost, cwd)
+			if err != nil {
+				return err
+			}
+			if req.SessionID, err = heartbeatSessionID(sessionID); err != nil {
+				return err
+			}
+			req.Reason, req.TTLSeconds = reason, ttlSeconds
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				res, err := cl.RenewSessionLock(ctx, req)
+				if err != nil {
+					return err
+				}
+				var renewed []string
+				if res.Renewed {
+					renewed = []string{res.Lock.Name}
+				}
+				cmdutil.PrintOutputIDs(res, renewed, func() {
+					if res.Renewed {
+						fmt.Printf("Renewed %s (expires in %s)\n", res.Lock.Name, lockExpiryLabel(res.Lock.Holder))
+					} else {
+						fmt.Printf("You do not hold the lock on %s\n", res.Lock.Name)
+					}
+				})
+				if !res.Renewed {
+					return fmt.Errorf("you do not hold the lock on %s", res.Lock.Name)
+				}
+				return nil
+			})
+		},
+	}
+	cmdutil.SessionFlag(cmd, &sessionID, "Session that holds the lock (default: $KAJI_SESSION_ID)")
+	cmd.Flags().StringVar(&device, "device", "", "Test device, emulator, or simulator to renew")
+	cmd.Flags().StringVar(&deviceHost, "host", "", "Host name or server ID owning --device (default: this host)")
+	cmd.Flags().StringVar(&cwd, "cwd", "", "Folder in the repository (default: the current folder)")
+	cmd.Flags().StringVar(&reason, "reason", "", "Updated reason for holding the lock")
+	cmd.Flags().IntVar(&ttlSeconds, "ttl", 0, "New lease duration in seconds")
 	return cmd
 }
 
 func newLockReleaseCmd() *cobra.Command {
-	var sessionID, cwd string
+	var sessionID, device, deviceHost, cwd string
 	var force bool
 	cmd := &cobra.Command{
 		Use:   "release [resource]",
 		Short: "Give up a session's lock or its place in the queue",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			req, err := lockRequest(args, cwd)
+			req, err := lockRequest(args, device, deviceHost, cwd)
 			if err != nil {
 				return err
 			}
@@ -154,6 +249,8 @@ func newLockReleaseCmd() *cobra.Command {
 		},
 	}
 	cmdutil.SessionFlag(cmd, &sessionID, "Session that gives up the lock (default: $KAJI_SESSION_ID)")
+	cmd.Flags().StringVar(&device, "device", "", "Test device, emulator, or simulator to release")
+	cmd.Flags().StringVar(&deviceHost, "host", "", "Host name or server ID owning --device (default: this host)")
 	cmd.Flags().StringVar(&cwd, "cwd", "", "Folder in the repository (default: the current folder)")
 	cmd.Flags().BoolVar(&force, "force", false, "Take the lock from whoever holds it and tell that session")
 	cmd.MarkFlagsMutuallyExclusive("session", "force")

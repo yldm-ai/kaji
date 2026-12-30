@@ -11,20 +11,29 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+type localLockService struct {
+	*locks.Table
+}
+
+func (l localLockService) List(context.Context) ([]protocol.SessionLock, error) {
+	return l.Table.List(), nil
+}
+
 func TestLockTools(t *testing.T) {
 	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
 	if slices.Contains(srv.ToolNames(""), "list_locks") {
 		t.Fatal("lock tools without a lock table")
 	}
-	srv.deps.Locks = locks.New(locks.Deps{
+	tb := locks.New(locks.Deps{
 		Save:     srv.st.SaveSessionLock,
 		Delete:   srv.st.DeleteSessionLock,
 		Session:  am.Get,
 		Deliver:  am.NotifyLock,
 		RepoRoot: func(context.Context, string) (string, bool) { return "/src/app", true },
 	})
-	t.Cleanup(srv.deps.Locks.Close)
-	if ext := srv.ToolNames(""); !slices.Contains(ext, "list_locks") || slices.Contains(ext, "acquire_lock") || slices.Contains(ext, "release_lock") {
+	t.Cleanup(tb.Close)
+	srv.deps.Locks = localLockService{Table: tb}
+	if ext := srv.ToolNames(""); !slices.Contains(ext, "list_locks") || slices.Contains(ext, "acquire_lock") || slices.Contains(ext, "release_lock") || slices.Contains(ext, "renew_lock") {
 		t.Fatalf("only sessions hold locks: %v", ext)
 	}
 	if _, ok := toolPermissions["list_locks"]; !ok {
@@ -41,9 +50,14 @@ func TestLockTools(t *testing.T) {
 	}
 	a, b := connect(t, srv, ids[0]), connect(t, srv, ids[1])
 	var res protocol.SessionLockAcquireResult
-	call(t, a, "acquire_lock", map[string]any{"reason": "merge"}, &res)
-	if !res.Acquired || res.Lock.Holder.SessionID != ids[0] {
+	call(t, a, "acquire_lock", map[string]any{"reason": "merge", "ttlSeconds": 120}, &res)
+	if !res.Acquired || res.Lock.Holder.SessionID != ids[0] || res.Lock.Holder.ExpiresAt == nil {
 		t.Fatalf("acquire: %+v", res)
+	}
+	var renewed protocol.SessionLockRenewResult
+	call(t, a, "renew_lock", map[string]any{"ttlSeconds": 240, "reason": "merge + checks"}, &renewed)
+	if !renewed.Renewed || renewed.Lock.Holder.Reason != "merge + checks" {
+		t.Fatalf("renew: %+v", renewed)
 	}
 	call(t, b, "acquire_lock", nil, &res)
 	if res.Acquired || res.Position != 1 {
@@ -63,5 +77,10 @@ func TestLockTools(t *testing.T) {
 	call(t, b, "list_locks", nil, &held)
 	if len(held) != 1 || held[0].Holder.SessionID != ids[1] {
 		t.Fatalf("list: %+v", held)
+	}
+	// Device lock
+	call(t, a, "acquire_lock", map[string]any{"device": "pixel-8", "deviceHost": "mac-mini", "reason": "e2e"}, &res)
+	if !res.Acquired || res.Lock.Kind != protocol.SessionLockKindDevice || res.Lock.Device != "pixel-8" || res.Lock.DeviceHost != "mac-mini" {
+		t.Fatalf("device acquire: %+v", res)
 	}
 }

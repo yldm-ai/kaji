@@ -965,6 +965,48 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 		t := d.conn.net.IssueTicket(netTunnelOwner(client))
 		d.sendSessionReply(client, protocol.MsgNetTunnelTicketResp, sm.RequestID, t, nil)
 		return true
+
+	case protocol.MsgHubHostsReq:
+		list, err := d.fleetHosts()
+		d.sendHosts(client, protocol.MsgHubHostsResp, sm.RequestID, list, err)
+		return true
+
+	case protocol.MsgHubAddHostReq:
+		var req protocol.ConnectedHost
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgHubAddHostResp, sm.RequestID, nil, err)
+			return true
+		}
+		saved, err := d.hub.AddHost(req)
+		if err == nil {
+			d.conn.links.Sync()
+		}
+		d.sendHost(client, protocol.MsgHubAddHostResp, sm.RequestID, saved, err)
+		return true
+
+	case protocol.MsgHubRemoveReq:
+		var req struct {
+			ID string `json:"id"`
+		}
+		_ = unmarshalWireJSON(sm.Data, &req)
+		var err error
+		if d.cloud.OwnsHost(req.ID) {
+			err = errors.New("this host is a cloud node, whose machine costs money until it is destroyed; run `kaji cloud destroy` instead")
+		} else {
+			// While it can still be reached.
+			d.nodeCreds.Release(ctx, req.ID)
+			if err = d.hub.RemoveHostFromFleet(req.ID); err == nil {
+				d.conn.links.Sync()
+				d.nodeCreds.Wake()
+			}
+		}
+		d.sendSessionReply(client, protocol.MsgHubRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
+		return true
+
+	case protocol.MsgHubProbeReq:
+		list, err := d.hub.ProbeHosts(ctx)
+		d.sendHosts(client, protocol.MsgHubProbeResp, sm.RequestID, list, err)
+		return true
 	}
 	return d.handleTunnelExposureRPC(ctx, client, sm)
 }

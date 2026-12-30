@@ -2,7 +2,7 @@
 # Rebuilds the product images in src/assets/shots.
 #
 #   scripts/shots.sh            the app images, captured from TestKajiSiteShots on macOS, and the Skyport ones
-#   scripts/shots.sh --skyport  only the Skyport images, from docs/skyport
+#   scripts/shots.sh --skyport  only the Skyport images, from docs/images/skyport
 #
 # Needs cwebp (brew install webp), and for the app images a built CLI, make cli, and a Mac somebody is logged in to: the test opens a window.
 set -eu
@@ -20,10 +20,10 @@ phone() { # source, name, and the options of cwebp that crop the part shown on a
   cwebp -quiet -q 80 -m 6 -sharp_yuv $3 "$1" -o "$out/$2-phone.webp"
 }
 
-convert "$root"/docs/images/skyport/gate-*.png gate 2400
-convert "$root"/docs/images/skyport/waterfront.png waterfront 2000
-convert "$root"/docs/images/skyport/guild-*.png guild 1600
-convert "$root"/docs/images/skyport/atlas-*.png atlas 1600
+convert "$root"/docs/images/skyport/gate-*.webp gate 2400
+convert "$root"/docs/images/skyport/waterfront.webp waterfront 2000
+convert "$root"/docs/images/skyport/guild-*.webp guild 1600
+convert "$root"/docs/images/skyport/atlas-*.webp atlas 1600
 [ "${1:-}" != --skyport ] || exit 0
 
 cd "$root/apps/ade"

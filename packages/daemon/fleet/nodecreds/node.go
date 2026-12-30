@@ -74,11 +74,13 @@ var agentInstalls = []agentInstall{
 // moreAgents are the other programs that EveryAPI starts for the providers of Kaji. They come in the background, as together they are too large to hold up the credentials. All go to folders that toolpath.Augment has on the PATH, and none edits a shell profile where that can be avoided.
 // Note: see .agents/notes/implemented/bug-fix/2026-12-30-a-connected-host-gets-every-agent.md.
 var moreAgents = []agentInstall{
+	piInstall, // the smallest, and a restart of the daemon ends what is not done
 	{"codex", "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh"},
 	{"agy", "curl -fsSL https://antigravity.google/cli/install.sh | bash"},
-	{"pi", installPi},
 	{"opencode", "curl -fsSL https://opencode.ai/install | bash -s -- --no-modify-path"},
 }
+
+var piInstall = agentInstall{"pi", installPi}
 
 // installPi takes the build of Pi with its own runtime, as cloud images do: its publisher's installer needs Node.js and npm. Pi reads its themes from the folder of the program.
 const installPi = `set -e
@@ -376,7 +378,7 @@ func (n *Node) Prepare(ctx context.Context, req protocol.NodePrepareRequest) (pr
 				resp.Missing = append(resp.Missing, couldNotInstall(a.program, err))
 			}
 		}
-		resp.Missing = append(resp.Missing, n.installMore()...)
+		resp.Missing = append(resp.Missing, n.installMore(moreAgents)...)
 	}
 	if resp.OwnGitHub {
 		// The user signed in after Kaji did. Its own access reaches more, so nothing of Kaji's stays in its way.
@@ -589,12 +591,12 @@ func couldNotInstall(program string, err error) string {
 	return program + " could not be installed: " + err.Error()
 }
 
-// installMore has the moreAgents installed that are missing, unless that is going on, and returns what failed the last time.
-func (n *Node) installMore() (failed []string) {
+// installMore has the agents of wanted installed that are missing, unless that is going on, and returns what failed the last time.
+func (n *Node) installMore(wanted []agentInstall) (failed []string) {
 	n.moreMu.Lock()
 	defer n.moreMu.Unlock()
 	var due []agentInstall
-	for _, a := range moreAgents {
+	for _, a := range wanted {
 		if n.o.Has(a.program) {
 			continue
 		}

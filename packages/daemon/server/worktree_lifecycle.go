@@ -90,7 +90,7 @@ func (l *worktreeLifecycle) stopAll() {
 	}
 }
 
-// handleWorktreeLifecycleRPC serves workspace.setup.*, workspace.recovery.* and workspace.archive.inspect requests.
+// handleWorktreeLifecycleRPC serves worktree.*, workspace.setup.*, workspace.recovery.* and workspace.archive.inspect requests.
 func (d *Daemon) handleWorktreeLifecycleRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgWorkspaceSetupRunReq:
@@ -126,6 +126,62 @@ func (d *Daemon) handleWorktreeLifecycleRPC(ctx context.Context, client *wsClien
 		_ = json.Unmarshal(sm.Data, &req)
 		resp, err := d.restoreWorkspaceRecovery(ctx, req.WorkspaceID)
 		d.sendSessionReply(client, protocol.MsgWorkspaceRecoveryRestoreResp, sm.RequestID, resp, err)
+		return true
+
+	case protocol.MsgWorktreeListReq:
+		var req struct {
+			Cwd string `json:"cwd"`
+		}
+		_ = unmarshalWireJSON(sm.Data, &req)
+		list, err := d.git.ListWorktrees(ctx, req.Cwd)
+		d.sendSessionReply(client, protocol.MsgWorktreeListResp, sm.RequestID, list, err)
+		return true
+
+	case protocol.MsgWorktreeCreateReq:
+		var req protocol.WorktreeCreateRequest
+		_ = unmarshalWireJSON(sm.Data, &req)
+		var res protocol.WorktreeCreateResult
+		err := requireDirectory(req.RepoRoot)
+		if err == nil {
+			// A bare repository has worktrees too.
+			if gitDir, _ := resolveGitDirs(req.RepoRoot); gitDir == "" {
+				err = notARepository(req.RepoRoot)
+			}
+		}
+		if err != nil {
+			d.sendSessionReply(client, protocol.MsgWorktreeCreateResp, sm.RequestID, nil, err)
+			return true
+		}
+		if (req.Action == "" || req.Action == protocol.WorktreeActionBranchOff) && req.CheckoutSource == nil && strings.TrimSpace(req.RefName) == "" {
+			// A plain branch-off goes through the plugin worktree lifecycle (worktree.create.before/after, worktree managers).
+			var wtDir, branch string
+			if req.BaseBranch == "" {
+				req.BaseBranch = d.git.ChosenBase(ctx, req.RepoRoot)
+			}
+			wtDir, branch, err = d.createWorktreeWithPlugins(ctx, req.RepoRoot, req.Branch, req.BaseBranch, req.TargetDir)
+			res = protocol.WorktreeCreateResult{Path: wtDir, Branch: branch, BaseBranch: req.BaseBranch}
+		} else {
+			res, err = d.git.CreateWorktreeFromRequest(ctx, req)
+			if err == nil && res.UntrustedSource == nil {
+				// A fork's PR is untrusted: its setup hooks wait until the user trusts the checkout.
+				d.runWorktreeSetup(ctx, req.RepoRoot, res.Path, res.Branch, res.BaseBranch)
+			}
+		}
+		if err == nil && res.UntrustedSource == nil {
+			d.dispatchWorkflowHook(hookWorktreeCreated, res.Path, map[string]string{"repoRoot": req.RepoRoot, "worktreeDir": res.Path, "branch": res.Branch, "baseBranch": res.BaseBranch})
+		}
+		d.sendSessionReply(client, protocol.MsgWorktreeCreateResp, sm.RequestID, res, err)
+		return true
+
+	case protocol.MsgWorktreeRemoveReq:
+		var req struct {
+			RepoRoot    string `json:"repoRoot"`
+			WorktreeDir string `json:"worktreeDir"`
+			Force       bool   `json:"force"`
+		}
+		_ = unmarshalWireJSON(sm.Data, &req)
+		err := d.removeWorktreeWithPlugins(ctx, req.RepoRoot, req.WorktreeDir, req.Force)
+		d.sendSessionReply(client, protocol.MsgWorktreeRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
 		return true
 	}
 	return false

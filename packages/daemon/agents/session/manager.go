@@ -1,5 +1,6 @@
 //go:build !js
 
+// Package session runs the sessions of the daemon: Manager starts their turns with a provider, writes their timelines, and handles prompts that wait, permissions, subagents, swarms, limits and what goes on after a restart. How an agent program is run is in package providers.
 package session
 
 import (
@@ -1508,12 +1509,11 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 	// Ephemeral read-only Look Around scans run unattended and must never block waiting
 	// for interactive permission or question clicks on a hidden session.
 	if snap.Labels != nil && snap.Labels["kaji.bot_role"] == "look_around" {
-		const denyMsg = "Look Around is strictly read-only; propose actions via bot_suggest instead."
-		req.AskPermission = func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
-			return protocol.PermissionDeny, nil
+		req.AskPermissionResponse = func(_ context.Context, permReq protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
+			return m.lookAroundPermissionDecision(snap, permReq), nil
 		}
-		req.AskPermissionResponse = func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
-			return protocol.PermissionResponseRequest{Decision: protocol.PermissionDeny, Message: denyMsg}, nil
+		req.AskPermission = func(_ context.Context, permReq protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+			return m.lookAroundPermissionDecision(snap, permReq).Decision, nil
 		}
 		m.withToolHooks(&req, snap.Provider, sink)
 		return req

@@ -9,7 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// handleSkillsSessionRPC serves the bundled orchestration skill installer (Paseo's agent.skills.* RPCs) and the skills from repositories.
+// handleSkillsSessionRPC serves the bundled orchestration skill installer (Paseo's agent.skills.* RPCs), the skills from repositories, and the list of the skills that sessions find.
 func (d *Daemon) handleSkillsSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgAgentSkillsStatusReq:
@@ -73,6 +73,15 @@ func (d *Daemon) handleSkillsSessionRPC(ctx context.Context, client *wsClient, s
 			res.Skills, err = d.skills.RemoveRepositorySkill(req.Name)
 		}
 		d.sendSessionReply(client, protocol.MsgRepositorySkillRemoveResp, sm.RequestID, res, err)
+		return true
+
+	case protocol.MsgSkillListReq:
+		var req struct {
+			Cwd string `json:"cwd"`
+		}
+		_ = unmarshalWireJSON(sm.Data, &req)
+		list := d.profiles.DiscoverSkills(req.Cwd)
+		d.sendSessionReply(client, protocol.MsgSkillListResp, sm.RequestID, list, nil)
 		return true
 	}
 	return false

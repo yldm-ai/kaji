@@ -12,7 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Mutable plugin hooks on the session's path: session.turn.before rewrites or drops a turn's prompt, tool.permission.before decides a tool request before auto mode or the user sees it, and session.turn.after may ask an idle session to continue (see the hook constants in pkg/daemon/plugins/hooks.go for the plugin-facing contract).
+// Mutable plugin hooks on the session's path: session.turn.before rewrites or drops a turn's prompt, tool.permission.before decides a tool request before auto mode or the user sees it, and session.turn.after may ask an idle session to continue (see the hook constants in packages/daemon/plugins/hooks.go for the plugin-facing contract).
 
 // pluginContinueLimit is how many turns in a row one plugin may continue before the user has to speak again.
 const pluginContinueLimit = 3

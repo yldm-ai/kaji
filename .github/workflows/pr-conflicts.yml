@@ -1,6 +1,6 @@
 name: PR conflicts
 
-# The only CI of this repository: keeps the `conflict` label on every open pull request that no longer merges into its base branch, and takes it off once it does again. A push to main can make any open pull request conflict, so it checks all of them.
+# Runs on every pull request, as no tests do: keeps the `conflict` label on every open pull request that no longer merges into its base branch, and takes it off once it does again. A push to main can make any open pull request conflict, so it checks all of them.
 #
 # pull_request_target gives pull requests from forks a token that may set labels. Nothing here checks out or runs code of a pull request: the action only reads through the API whether GitHub can merge it.
 on:

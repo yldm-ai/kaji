@@ -920,9 +920,10 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 			cancel()
 			s.upgradeHost(host, cl, err)
 			if err == nil {
-				access := cl.ServerInfo().Access
+				info := cl.ServerInfo()
 				post(func() {
-					s.PhoneCopy.admitted(host.ID, access)
+					s.nameHost(host, info)
+					s.PhoneCopy.admitted(host.ID, info.Access)
 					s.hostReached(host.ID)
 				})
 			} else if pairingRefused(host, err) {

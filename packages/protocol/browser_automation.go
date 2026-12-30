@@ -17,6 +17,13 @@ const (
 	MsgBrowserAutomationResultResp   = "browser.automation.execute.ack"
 )
 
+const (
+	// Browser Automation Bridge (MCP -> UI WebView)
+	MsgBrowserCommandEvent = "browser.command"
+	MsgBrowserResultReq    = "browser.result.request"
+	MsgBrowserResultResp   = "browser.result.response"
+)
+
 // Browser automation command names.
 const (
 	BrowserCmdListTabs   = "list_tabs"
@@ -572,4 +579,23 @@ func ValidateBrowserCommand(cmd *BrowserAutomationCommand) error {
 		}
 	}
 	return nil
+}
+
+type BrowserCommand struct {
+	ID     string  `json:"id"`
+	Action string  `json:"action"` // "navigate" | "evaluate" | "click" | "type" | "key" | "reload" | "get_url"
+	URL    string  `json:"url,omitempty"`
+	Script string  `json:"script,omitempty"`
+	Text   string  `json:"text,omitempty"`
+	Key    string  `json:"key,omitempty"`
+	X      float64 `json:"x,omitempty"`
+	Y      float64 `json:"y,omitempty"`
+}
+
+type BrowserCommandResult struct {
+	ID     string `json:"id"`
+	OK     bool   `json:"ok"`
+	Result string `json:"result,omitempty"`
+	URL    string `json:"url,omitempty"`
+	Error  string `json:"error,omitempty"`
 }

@@ -1,3 +1,4 @@
+// Package sidebar is the left sidebar of the console on computers: search, bots, the list of workspaces, the destinations, and usage and hosts at its foot. What the phone's lists need too is in apps/internal/ui/sidebar.
 package sidebar
 
 import (

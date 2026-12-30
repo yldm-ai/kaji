@@ -1,4 +1,4 @@
-.PHONY: dev dev-web dev-phone build-phone build-phone-store test test-app check build cli changelog verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy pages-check pages-test
+.PHONY: dev dev-web dev-phone build-phone build-phone-store phone-pending test test-app check build cli changelog verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy pages-check pages-test vulnerabilities
 
 # A shell may still point Go at a temporary directory on an unmounted volume.
 ifeq ($(origin GOTMPDIR),environment)
@@ -17,13 +17,15 @@ TARGET ?= $(subst darwin,macos,$(shell go env GOOS))_$(subst amd64,x64,$(shell g
 DEV_VERSION := $(shell .github/scripts/dev-version.sh)
 # Every directory below apps with an nsgo.yaml is a client.
 CLIENTS := $(patsubst %/nsgo.yaml,%,$(wildcard apps/*/nsgo.yaml))
+# The client that dev, dev-web and build are about, such as CLIENT=apps/flow.
+CLIENT := apps/ade
 SERVER := github.com/yldm-ai/kaji/packages/daemon/server
 
 dev: cli
-	KAJI_CLI_PATH="$${KAJI_CLI_PATH:-$(CURDIR)/bin/kaji}" go tool nsgo dev -version "$(DEV_VERSION)" apps/ade
+	KAJI_CLI_PATH="$${KAJI_CLI_PATH:-$(CURDIR)/bin/kaji}" go tool nsgo dev -version "$(DEV_VERSION)" $(CLIENT)
 
 dev-web:
-	go tool nsgo dev -target web apps/ade
+	go tool nsgo dev -target web $(CLIENT)
 
 # The phone's app on an iOS simulator or device, which needs Xcode.
 dev-phone:
@@ -47,16 +49,22 @@ check:
 
 # "-sign -" signs a Mac build ad hoc: without it NSGo leaves the app unsigned and only writes its entitlements beside it.
 build:
-	go tool nsgo build -target $(TARGET) -sign - -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION) -X $(SERVER).Commit=$$(git rev-parse HEAD)" apps/ade
+	go tool nsgo build -target $(TARGET) -sign - -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION) -X $(SERVER).Commit=$$(git rev-parse HEAD)" $(CLIENT)
 
 build-phone:
 	go tool nsgo build -target ios -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" apps/companion
 
-# The package for the App Store and TestFlight, for `nsgo publish ios`. It has a version of its own, so it is told which release of the desktop it goes with.
+# The package for the App Store and TestFlight, for `nsgo publish ios`. It has a version of its own, so it is told which release of the desktop it goes with. It is built only from a commit whose client tests passed on GitHub and whose app was accepted in the iOS simulator.
 build-phone-store: PHONE = $(shell .github/scripts/phone-version.sh)
 build-phone-store:
+	.github/scripts/phone-accepted.sh HEAD
+	.github/scripts/clients-passed.sh HEAD others shared
 	$(if $(PHONE),,$(error .github/scripts/phone-version.sh gave no version))
 	go tool nsgo build -channel store -target ios -version "$(word 1,$(PHONE))" -build-number "$(word 2,$(PHONE))" -ldflags "-X github.com/yldm-ai/kaji/apps/internal/system/localdaemon.backendVersion=$(word 3,$(PHONE)) -X $(SERVER).Version=$(word 3,$(PHONE))" apps/companion
+
+# What has to be tried in the iOS simulator before the next build for TestFlight.
+phone-pending:
+	@.github/scripts/phone-accepted.sh --pending HEAD
 
 cli:
 	go build -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" -o bin/kaji ./apps/cli
@@ -110,3 +118,7 @@ pages-check:
 
 pages-test:
 	pnpm --dir apps/pages test
+
+# Known vulnerabilities in every go.mod and pnpm-lock.yaml, from the OSV database. It only reads these files, so it needs no private modules. What it leaves out is in .github/osv-scanner.toml.
+vulnerabilities:
+	go run github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.8.1 scan source --recursive --no-call-analysis=all --config .github/osv-scanner.toml .

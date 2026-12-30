@@ -56,6 +56,8 @@ On that computer, `kaji-cli daemon pair --anytls -` reads the link of your serve
 
 A server with a self-signed certificate needs the certificate's SHA-256 fingerprint, as `&pinSHA256=` in the link or in the form; `openssl x509 -in cert.pem -noout -fingerprint -sha256` prints it. The app and the command line keep Kaji's own pairing: the AnyTLS password only opens the way to the daemon. The stretch from the AnyTLS server to the daemon is plain WebSocket on your network, as with a direct address.
 
+If you have no such server yet, [the join kit](../deploy/anytls/README.md) writes the configuration of one for the computer that joins. It opens one port, which leads to the Kaji daemon there and to nothing else.
+
 ## Kaji in the browser of a computer without the app
 
 A server that has only the command can also serve the app itself, for the browser. The releases have no build of it for that, so make one, which needs the app's private modules, and give the daemon its folder:

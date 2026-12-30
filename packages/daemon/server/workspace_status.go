@@ -11,7 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// handleWorkspaceStatusRPC serves the workspace status comment (Orca worktree checkpoints).
+// handleWorkspaceStatusRPC serves the workspace status comment (Orca worktree checkpoints) and the board column.
 func (d *Daemon) handleWorkspaceStatusRPC(client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgWorkspaceStatusSetReq:
@@ -22,6 +22,21 @@ func (d *Daemon) handleWorkspaceStatusRPC(client *wsClient, sm protocol.SessionM
 		}
 		ws, err := d.setWorkspaceStatus(req)
 		d.sendSessionReply(client, protocol.MsgWorkspaceStatusSetResp, sm.RequestID, ws, err)
+		return true
+
+	case protocol.MsgWorkspaceBoardStatusReq:
+		var req protocol.WorkspaceBoardStatusRequest
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgWorkspaceBoardStatusResp, sm.RequestID, nil, err)
+			return true
+		}
+		switch req.Status {
+		case protocol.BoardTodo, protocol.BoardInProgress, protocol.BoardInReview, protocol.BoardDone:
+		default:
+			req.Status = protocol.BoardInProgress
+		}
+		saved, err := d.changeWorkspace(req.WorkspaceID, func(ws *protocol.Workspace) { ws.BoardStatus = req.Status })
+		d.sendSessionReply(client, protocol.MsgWorkspaceBoardStatusResp, sm.RequestID, saved, err)
 		return true
 	}
 	return false
@@ -107,4 +122,20 @@ func validateWorkspaceParent(get func(id string) (protocol.Workspace, bool, erro
 		id = w.ParentWorkspaceID
 	}
 	return nil
+}
+
+// changeWorkspace changes the latest saved record of a workspace and announces it, so that changes of different fields made at the same time all last. change runs under the store lock and must not call the store.
+func (d *Daemon) changeWorkspace(id string, change func(ws *protocol.Workspace)) (protocol.Workspace, error) {
+	saved, ok, err := d.store.UpdateWorkspace(id, func(ws *protocol.Workspace) bool {
+		change(ws)
+		return true
+	})
+	if err != nil {
+		return saved, err
+	}
+	if !ok {
+		return saved, fmt.Errorf("workspace %q not found", id)
+	}
+	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+	return saved, nil
 }

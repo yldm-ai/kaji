@@ -93,15 +93,17 @@ func RemoteDesktopPicksComputer(t *testing.T) {
 	})
 	ui.Settle()
 	shotBothThemes(t, ui, app, ui, "remote-desktop-computers-phone")
-	for _, name := range []string{"Laptop", "Studio", "Workshop"} {
+	for _, name := range []string{"Laptop", "Studio", "Workshop", "Server"} {
 		if !ui.Exists("id:remote-computer-" + servers[name]) {
 			t.Errorf("%s is not listed", name)
 		}
 	}
-	if ui.Exists("id:remote-computer-"+servers["Server"]) || ui.Exists("text:Old laptop") {
-		t.Error("a computer without a screen to show is listed")
+	// A server in reach is not taken for one that is away, and stands below those with a screen.
+	ui.WaitFor("text:Online, no screen or simulator", time.Second)
+	if server, workshop := ui.Find("id:remote-computer-"+servers["Server"]).WindowFrame(), ui.Find("id:remote-computer-"+servers["Workshop"]).WindowFrame(); server.Origin.Y <= workshop.Origin.Y {
+		t.Errorf("the server stands at %+v, above the computer at %+v", server, workshop)
 	}
-	ui.WaitFor("text:2 more are offline or have no screen", time.Second)
+	ui.WaitFor("text:Offline: Old laptop", time.Second)
 
 	// live waits for the picture of the computer name and types on it, which only that one's screen may take.
 	typed := 0
@@ -140,7 +142,7 @@ func RemoteDesktopPicksComputer(t *testing.T) {
 					n++
 				}
 			}
-			return n == 3
+			return n == 4
 		})
 		ui.Settle()
 	}

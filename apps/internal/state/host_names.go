@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // IsHostAddressName reports whether name is an IP address being used as a
@@ -29,6 +31,38 @@ func isContainerID(s string) bool {
 		}
 	}
 	return true
+}
+
+// ServerName is what the computer behind info is called: as its fleet calls it, else as its system does, "" when both say only an address or a container's ID.
+func ServerName(info protocol.ServerInfoPayload) string {
+	for _, name := range []string{info.Name, info.Hostname} {
+		if name = strings.TrimSpace(name); name != "" && !IsHostAddressName(name) && !isContainerID(name) {
+			return name
+		}
+	}
+	return ""
+}
+
+// givenName reports whether somebody chose name for the computer behind info, and not the pairing, which took its address or what its system calls it.
+func givenName(name string, info protocol.ServerInfoPayload) bool {
+	name = strings.TrimSpace(name)
+	return name != "" && !IsHostAddressName(name) && !isContainerID(name) && !strings.EqualFold(name, strings.TrimSpace(info.Hostname))
+}
+
+// nameHost calls host as its fleet does, unless somebody gave it a name here, and returns it as it is called then.
+func (s *AppState) nameHost(host HostEntry, info protocol.ServerInfoPayload) HostEntry {
+	name := ServerName(info)
+	for _, h := range s.Hosts.GetUntracked() {
+		if h.ID == host.ID {
+			host.Name = h.Name // It may have been renamed since the connection began.
+		}
+	}
+	if host.IsLocal || name == "" || givenName(host.Name, info) {
+		return host
+	}
+	s.RenameHost(host.ID, name)
+	host.Name = name
+	return host
 }
 
 // URLHost extracts u.Host and u.Hostname() from raw via net/url.Parse.

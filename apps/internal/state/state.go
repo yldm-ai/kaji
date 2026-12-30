@@ -1,3 +1,4 @@
+// Package state is what the clients know and do, without a user interface: AppState holds the connection to the active daemon and to the other hosts, what they report as signals, and the actions of the user. The packages below apps/internal/ui show it. It knows no client; what a client states about itself is a Client.
 package state
 
 import (
@@ -1760,20 +1761,9 @@ func (s *AppState) newHostClient(host HostEntry, dialURL string, dialer func(con
 			s.noteAddresses(host, info.Addresses)
 			onHost(func() {
 				s.ServerInfo.Set(info)
-				// A Tailscale pairing can arrive without the daemon hostname and
-				// leave the address in the saved entry's Name field. Repair that
-				// entry as soon as the authoritative server info is available.
-				if friendly := strings.TrimSpace(info.Hostname); friendly != "" && (host.Name == "" || IsHostAddressName(host.Name)) {
-					for i, saved := range s.Hosts.GetUntracked() {
-						if saved.ID == host.ID && saved.Name != friendly {
-							updated := slices.Clone(s.Hosts.GetUntracked())
-							updated[i].Name = friendly
-							s.Hosts.Set(updated)
-							s.persistRemoteHosts(updated)
-							break
-						}
-					}
-					host.Name = friendly
+				// A pairing may know no more than an address or the ID of a container, and the fleet has a better name than most systems.
+				if named := s.nameHost(host, info); named.Name != host.Name {
+					host.Name = named.Name
 					s.dialed.Set(host)
 				}
 				s.PhoneCopy.admitted(host.ID, info.Access)

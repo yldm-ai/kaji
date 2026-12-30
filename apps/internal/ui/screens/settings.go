@@ -1,3 +1,4 @@
+// Package screens holds the pages beside a workspace that more than one layout or client uses: settings, bots, fleet and boards, projects, plugins, schedules, workflows, the remote desktop and usage, as whole screens or as the views and data that the phone's pages are built from. Those that only computers show are in apps/internal/ui/desktop/screens.
 package screens
 
 import (

@@ -125,7 +125,7 @@ func NameComputers(cx *core.Scope, app *state.AppState) {
 		return
 	}
 	cx.Effect(func() {
-		serverName := strings.TrimSpace(app.ServerInfo.Get().Hostname)
+		serverName := state.ServerName(app.ServerInfo.Get())
 		for _, h := range app.Hosts.Get() {
 			name := strings.TrimSpace(h.Name)
 			if !h.IsLocal && serverName != "" && h.ID == app.ActiveHostID.Get() && (name == "" || state.IsHostAddressName(name)) {

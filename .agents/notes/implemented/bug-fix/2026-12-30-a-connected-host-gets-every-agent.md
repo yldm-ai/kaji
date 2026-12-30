@@ -10,7 +10,7 @@ The folders were not the cause: [the daemon completes its PATH](2026-12-26-the-d
 
 ## Decision
 
-- **`node_credentials.install_agents` covers all programs that `everyapi use` starts for Kaji's providers** (`moreAgents` in `packages/daemon/fleet/nodecreds/node.go`): `codex`, `agy`, `pi` and `opencode` beside `everyapi` and `claude`.
+- **`node_credentials.install_agents` covers all programs that `everyapi use` starts for Kaji's providers** (`moreAgents` in `packages/daemon/fleet/nodecreds/node.go`): `pi`, `codex`, `agy` and `opencode` beside `everyapi` and `claude`.
 - **The four come in the background**, one after the other. The credentials wait for `everyapi` and `claude` only. Afterwards the providers are looked at again, so placement sees them without a restart.
 - **A program that is on the PATH is never replaced or updated.**
 - **A host with a sign-in of its user's gets them too.** Its sign-in stays as it is.

@@ -1,5 +1,6 @@
 //go:build !js
 
+// Package server puts the subsystems of the daemon together: Start opens the store, starts them and serves the WebSocket, HTTP and MCP endpoints, and the handlers check what a client may do and pass its requests on. What belongs to one subsystem alone goes into its own package, and none of them imports this one.
 package server
 
 import (
@@ -112,6 +113,8 @@ type Options struct {
 	ResourceThresholds     *resources.Thresholds
 	// MachineLoad overrides the machine status that placement and swarms measure and that clients are told (tests).
 	MachineLoad func() protocol.MachineStatus
+	// TierClassifier replaces the Jev-backed task tier classifier used by placement (tests).
+	TierClassifier *placement.TierClassifier
 	// GCBuildCaches and GCDiskFree replace the build caches of the computer and the free space of its disks for garbage collection (tests).
 	GCBuildCaches []string
 	GCDiskFree    func(dir string) uint64
@@ -215,6 +218,7 @@ type Daemon struct {
 	videoHost          *remotevideo.Host // runs remoteVideo's workers, nil where something else serves it
 	remoteVideoTickets *nettunnel.Service
 	gauge              *placement.Gauge
+	tiers              *placement.TierClassifier
 	placing            singleflight.Group
 	placements         *placementQueue
 	// relieving is held while a session leaves this overloaded host (see balance.go).
@@ -260,8 +264,9 @@ type Daemon struct {
 	prLatchMu   sync.Mutex
 	openPRLatch map[string]string
 	cr          *changeRequestRuntime
-	locks       *locks.Table
-	canvases    *canvas.Boards // pictures painted by swarms
+	locks           *locks.Table
+	workerLockWaits workerLockWaits
+	canvases        *canvas.Boards // pictures painted by swarms
 
 	creationOnce sync.Once
 	creation     *creationService
@@ -470,10 +475,15 @@ func Start(opts Options) (*Daemon, error) {
 		workerBin = resolvePTYWorkerBinary()
 	}
 	workers := startAgentWorkers(workerBin, cfgMgr.HomeDir(), opts)
+	tiers := opts.TierClassifier
+	if tiers == nil {
+		tiers = placement.NewTierClassifier(placement.TierClassifierOptions{})
+	}
 	d := &Daemon{
 		cfgMgr:           cfgMgr,
 		agentWorkers:     workers,
 		gauge:            placement.NewHostGauge(cfgMgr.ServerID()),
+		tiers:            tiers,
 		store:            st,
 		git:              git.NewService(),
 		files:            files.NewService(),
@@ -669,7 +679,7 @@ func Start(opts Options) (*Daemon, error) {
 		Reviews:        d.reviews,
 		Workflows:      d.workflows,
 		ChangeRequests: d.cr.watches,
-		Locks:          d.locks,
+		Locks:          daemonLockService{d: d},
 		Canvases:       d.canvases,
 		Browser:        daemonBrowserTools{d: d},
 		Computer:       daemonComputerTools{d: d},
@@ -1610,6 +1620,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Addresses:          addresses,
 		ServerID:           d.cfgMgr.ServerID(),
 		Hostname:           host,
+		Name:               d.fleetName(),
 		Version:            Version,
 		BuildSHA256:        developmentDigest(),
 		ProtocolVersion:    protocol.ProtocolVersion,
@@ -1745,6 +1756,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			NodeCredentials:          !d.opts.StudioPractice,
 			ModelHeaders:             true,
 			HandOrder:                true,
+			HubLocks:                 true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
@@ -3370,7 +3382,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleGCRPC(client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleSessionOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handlePlacementRPC(ctx, client, sm) && !d.handleControlRPC(ctx, client, sm) && !d.handleTaskRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleSessionMoveRPC(ctx, client, sm) && !d.handleSessionReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) && !d.handleProjectImportRPC(ctx, client, sm) && !d.handleCanvasRPC(client, sm) && !d.handleSwarmRPC(ctx, client, sm) && !d.handleGitHostRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleGCRPC(client, sm) && !d.handleSubjectRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleSessionOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handlePlacementRPC(ctx, client, sm) && !d.handleControlRPC(ctx, client, sm) && !d.handleTaskRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleSessionMoveRPC(ctx, client, sm) && !d.handleSessionReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) && !d.handleProjectImportRPC(ctx, client, sm) && !d.handleCanvasRPC(client, sm) && !d.handleSwarmRPC(ctx, client, sm) && !d.handleGitHostRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}

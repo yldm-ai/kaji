@@ -20,7 +20,7 @@ Changing an archived note breaks its seal in `.agents/notes/archived/manifest.js
 
 - **A check on every pull request**: it would stop a broken note, or a change to an archived one, before it lands, and it takes seconds. Pull requests were deliberately reduced to a check for conflicts in #417, so the check stays in the workflow that is started by hand and authors run `make verify-notes` themselves.
 - **Taking over the notes of nsgo-game as well**: they are good examples of the format, and some are about NSGo, which Kaji uses too. They decide things about a game engine, though, and a search here would return decisions that do not bind Kaji.
-- **Design pages under `docs/design`**: the directory exists and needs no tooling. A page there has no status, so a reader cannot tell a rejected idea from a current one, and nothing keeps a superseded page from being edited.
+- **Design pages under `docs/design`**: the directory existed then and needed no tooling. A page there has no status, so a reader cannot tell a rejected idea from a current one, and nothing keeps a superseded page from being edited.
 
 ## Consequences
 

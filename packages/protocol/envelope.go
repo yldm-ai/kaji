@@ -1,3 +1,4 @@
+// Package protocol is what daemons and their clients say to each other: the messages with their types and names, the binary frames, and the rules about them that both sides must read the same way. It imports nothing else of Kaji and builds for browsers and phones too.
 package protocol
 
 import "encoding/json"
@@ -285,6 +286,8 @@ type ServerFeatures struct {
 	HandOrder bool `json:"handOrder,omitempty"`
 	// ProviderOAuth advertises the provider_auth.* browser OAuth, daemon token storage, and Cloudflare proxy RPCs.
 	ProviderOAuth bool `json:"providerOAuth,omitempty"`
+	// HubLocks advertises fleet-wide project and test-device locks coordinated by the control computer, including lease renewal.
+	HubLocks bool `json:"hubLocks,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.
@@ -298,7 +301,9 @@ type ServerInfoPayload struct {
 	Status      string `json:"status"` // "server_info"
 	ServerID    string `json:"serverId"`
 	Hostname    string `json:"hostname"`
-	Version     string `json:"version"`
+	// Name is what the computer is called in the list of hosts that its fleet shares, "" when it is in none. Hostname is what its system calls it, which can be "Mac" or the ID of a container.
+	Name    string `json:"name,omitempty"`
+	Version string `json:"version"`
 	// ProtocolVersion and MinProtocolVersion are the newest and the oldest wire protocol version the daemon speaks (see AnnouncedProtocols).
 	ProtocolVersion    int `json:"protocolVersion,omitempty"`
 	MinProtocolVersion int `json:"minProtocolVersion,omitempty"`

@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	orderui "github.com/yldm-ai/kaji/apps/internal/ui/phone/orders"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -31,6 +33,23 @@ func TestTeamTapOpensTheBotsConversation(t *testing.T) {
 			if nav, bot, tab := r.s.ActiveNav.Get(), r.s.Bots.SelectedBotID.Get(), r.s.Bots.ActiveTab.Get(); nav != state.NavBotHub || bot != "luna" || tab != state.BotTabMessages {
 				t.Fatalf("the tap led to nav %q, bot %q, tab %q", nav, bot, tab)
 			}
+		})
+	}
+}
+
+// The numbers on a project's card and on its page follow the work in it.
+func TestTeamProjectCountsItsWork(t *testing.T) {
+	for place, page := range map[string]func(*core.Scope, *state.AppState, *orderui.PhoneStudio) core.Node{
+		"id:team-project-kaji": PhoneTeam,
+		"id:team-project-detail-kaji": func(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) core.Node {
+			return PhoneTeamDetail(cx, app, s, teamProjectPrefix+"kaji")
+		},
+	} {
+		t.Run(place, func(t *testing.T) {
+			r := startPhoneHost(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlWorks)}, nil, page)
+			r.WaitFor(place+" >> text:1 session", 5*time.Second)
+			r.s.Workspaces.Set(append([]protocol.Workspace{{ID: "b", ProjectID: "kaji"}}, r.s.Workspaces.GetUntracked()...))
+			r.WaitFor(place+" >> text:2 sessions", 5*time.Second)
 		})
 	}
 }

@@ -21,8 +21,13 @@ func SignedOut(ctx context.Context, prov Provider) bool {
 	return ok && p.SignedOut(ctx)
 }
 
-// SignedOut asks the base provider with this profile's command and environment, which can hold a key of their own. EveryAPI's profiles say it in their snapshot already.
+// SignedOut asks the base provider with this profile's command and environment, which can hold a key of their own. EveryAPI's profiles say it in their snapshot already, and an agent that borrows EveryAPI's sign-in has one.
 func (p *profileProvider) SignedOut(ctx context.Context) bool {
+	return p.lacksAccount(ctx) && !p.canBorrowEveryAPI()
+}
+
+// lacksAccount is SignedOut for the accounts of the agent alone.
+func (p *profileProvider) lacksAccount(ctx context.Context) bool {
 	base, ok := p.base.(interface {
 		signedOut(context.Context, LaunchOverride) bool
 	})

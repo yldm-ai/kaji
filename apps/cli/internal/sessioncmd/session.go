@@ -1,5 +1,6 @@
 //go:build !js
 
+// Package sessioncmd has the commands of kaji that are about sessions: run, send, ls, logs, attach, wait, stop, search and the rest of kaji session, and those that follow many sessions, such as kaji control, tasks, swarm and usage.
 package sessioncmd
 
 import (

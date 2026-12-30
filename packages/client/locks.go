@@ -6,7 +6,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ListSessionLocks lists the locks sessions of the host hold, with who waits for each.
+// ListSessionLocks lists the held project, device, and resource locks across the hub (or this host), with who waits for each.
 func (c *Client) ListSessionLocks(ctx context.Context) ([]protocol.SessionLock, error) {
 	var out []protocol.SessionLock
 	err := c.Call(ctx, protocol.MsgSessionLockListReq, struct{}{}, &out)
@@ -17,6 +17,13 @@ func (c *Client) ListSessionLocks(ctx context.Context) ([]protocol.SessionLock, 
 func (c *Client) AcquireSessionLock(ctx context.Context, req protocol.SessionLockRequest) (protocol.SessionLockAcquireResult, error) {
 	var out protocol.SessionLockAcquireResult
 	err := c.Call(ctx, protocol.MsgSessionLockAcquireReq, req, &out)
+	return out, err
+}
+
+// RenewSessionLock extends the lease of a lock currently held by the session.
+func (c *Client) RenewSessionLock(ctx context.Context, req protocol.SessionLockRequest) (protocol.SessionLockRenewResult, error) {
+	var out protocol.SessionLockRenewResult
+	err := c.Call(ctx, protocol.MsgSessionLockRenewReq, req, &out)
 	return out, err
 }
 

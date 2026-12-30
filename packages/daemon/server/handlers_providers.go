@@ -23,7 +23,7 @@ import (
 
 const acpLookPathCacheTTL = 5 * time.Second
 
-// handleProviderCatalogRPC serves provider catalog refresh, diagnostics, update checks and updates, provider-native commands, and the ACP preset catalog.
+// handleProviderCatalogRPC serves provider catalog refresh, diagnostics, installation, update checks and updates, provider-native commands, and the ACP preset catalog.
 func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgSessionPreferencesGetReq:
@@ -117,6 +117,25 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 		_ = json.Unmarshal(sm.Data, &req)
 		id, cfg, err := d.addProviderAccount(req.Provider, req.Name)
 		d.sendSessionReply(client, protocol.MsgProviderAccountAddResp, sm.RequestID, protocol.ProviderAccountAddResult{Provider: id, Config: d.clientConfig(cfg)}, err)
+		return true
+
+	case protocol.MsgProviderCheckUpdatesReq:
+		var req protocol.ProviderTargetRequest
+		_ = unmarshalWireJSON(sm.Data, &req)
+		snaps := d.providers().CheckUpdates(ctx, req.Force)
+		d.sendSessionReply(client, protocol.MsgProviderCheckUpdatesResp, sm.RequestID, snaps, nil)
+		return true
+
+	case protocol.MsgProviderInstallReq:
+		var req struct {
+			Provider string `json:"provider"`
+		}
+		_ = unmarshalWireJSON(sm.Data, &req)
+		out, err := d.providers().InstallProvider(ctx, req.Provider)
+		d.sendSessionReply(client, protocol.MsgProviderInstallResp, sm.RequestID, map[string]any{
+			"provider": req.Provider,
+			"output":   out,
+		}, err)
 		return true
 	}
 	return false

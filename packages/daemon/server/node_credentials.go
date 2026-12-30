@@ -132,12 +132,12 @@ func (d *Daemon) projectRemotes(context.Context) []string {
 	return out
 }
 
-// credentialsChanged has the providers of EveryAPI looked at again and everyone told.
+// credentialsChanged has the providers of EveryAPI, and Pi, which borrows its sign-in, looked at again and everyone told.
 func (d *Daemon) credentialsChanged() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		for _, id := range []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID, protocol.EveryAPIOpenCodeProviderID} {
+		for _, id := range []string{"pi", protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID, protocol.EveryAPIOpenCodeProviderID} {
 			if _, err := d.providers().Refresh(ctx, id); err != nil {
 				d.logger().Debug("look at a provider after its credentials changed", "provider", id, "err", err)
 			}
