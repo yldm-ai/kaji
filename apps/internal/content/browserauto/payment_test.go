@@ -1,6 +1,11 @@
 package browserauto
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
 
 func TestPaymentOf(t *testing.T) {
 	const shop, checkout, local = "https://shop.example/item/1", "https://shop.example/checkout/review", "http://localhost:3000/checkout"
@@ -47,5 +52,41 @@ func TestPaymentOf(t *testing.T) {
 	p, _ := PaymentOf(checkout, PaymentFacts{Labels: []string{"Place\n order"}, Amount: " $42.10 "}, false)
 	if p != (Payment{Host: "shop.example", Label: "Place order", Amount: "$42.10"}) {
 		t.Fatalf("payment = %+v", p)
+	}
+}
+
+func TestPass21ScriptBuildersParity(t *testing.T) {
+	if s := ActionabilityScript("el()", true, 5000); !strings.Contains(s, "performance.now() + 5000;") || !strings.Contains(s, "requiresEditable = true;") || !strings.Contains(s, "const el = el();") {
+		t.Fatalf("ActionabilityScript unexpected output: %s", s)
+	}
+	if s := SyntheticClickScript("el()", 12.5, 34.25, "right", true, []string{"Alt", "Shift"}); !strings.Contains(s, "const x = 12.5, y = 34.25;") || !strings.Contains(s, "button: 2, altKey: true, ctrlKey: false, metaKey: false, shiftKey: true") || !strings.Contains(s, "buttons: 2") || !strings.Contains(s, "if (true)") {
+		t.Fatalf("SyntheticClickScript unexpected output: %s", s)
+	}
+	if s := HoverScript("el()", 5, 6.5); !strings.Contains(s, "const x = 5, y = 6.5;") {
+		t.Fatalf("HoverScript unexpected output: %s", s)
+	}
+	if s := DragScript("src()", "dst()", 1, 2, 3, 4); !strings.Contains(s, "const source = src(), target = dst();") || !strings.Contains(s, "const sx = 1, sy = 2, tx = 3, ty = 4;") {
+		t.Fatalf("DragScript unexpected output: %s", s)
+	}
+	if s := ScrollScript("", 10, -20); s != "(() => { const s = document.scrollingElement || document.documentElement; s.scrollBy(10, -20); return { ok: true }; })()" {
+		t.Fatalf("ScrollScript page unexpected: %s", s)
+	}
+	if s := ScrollScript("el()", 10, -20); !strings.Contains(s, "deltaX: 10, deltaY: -20") || !strings.Contains(s, "area.scrollBy(10, -20);") {
+		t.Fatalf("ScrollScript elem unexpected: %s", s)
+	}
+	if s := UploadScript("el()", []protocol.BrowserUploadFile{{Name: "a.txt", MimeType: "text/plain", DataBase64: "YQ=="}}); !strings.Contains(s, `const files = [{"name":"a.txt","type":"text/plain","data":"YQ=="}];`) {
+		t.Fatalf("UploadScript unexpected: %s", s)
+	}
+	if s := EvaluateScript("() => 1", ""); !strings.Contains(s, "__kajiHasRef = false;") || !strings.Contains(s, "__kajiElement = undefined;") {
+		t.Fatalf("EvaluateScript unexpected: %s", s)
+	}
+	if s := LogsScript(50); !strings.Contains(s, "slice(-50)") {
+		t.Fatalf("LogsScript unexpected: %s", s)
+	}
+	if s := ScrollToScript(0, 120.5); s != "(() => { window.scrollTo({ left: 0, top: 120.5, behavior: 'instant' }); return window.scrollY; })()" {
+		t.Fatalf("ScrollToScript unexpected: %s", s)
+	}
+	if s := ReadScript("el()", true); !strings.Contains(s, "const wanted = el();") || !strings.Contains(s, "if (true &&") || !strings.Contains(s, "const whole = true;") {
+		t.Fatalf("ReadScript unexpected: %s", s)
 	}
 }

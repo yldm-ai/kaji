@@ -818,6 +818,15 @@ func (b *workbook) resolveSheetPaths() map[string]string {
 	return out
 }
 
+type sstScratch struct {
+	arena []byte
+	spans [][2]int
+}
+
+var sstScratchPool = sync.Pool{
+	New: func() any { return &sstScratch{} },
+}
+
 func (b *workbook) loadSharedStrings() {
 	if b.sstLoaded {
 		return
@@ -851,10 +860,27 @@ func (b *workbook) loadSharedStrings() {
 	} else {
 		return
 	}
+	scBuf := sstScratchPool.Get().(*sstScratch)
+	arena := scBuf.arena[:0]
+	if want := len(data) / 3; cap(arena) < want {
+		arena = make([]byte, 0, want)
+	}
+	spans := scBuf.spans[:0]
+	defer func() {
+		if cap(arena) <= 2<<20 {
+			scBuf.arena = arena[:0]
+		} else {
+			scBuf.arena = nil
+		}
+		if cap(spans) <= 131072 {
+			scBuf.spans = spans[:0]
+		} else {
+			scBuf.spans = nil
+		}
+		sstScratchPool.Put(scBuf)
+	}()
 	var sc xmlScanner
 	sc.init(data, bp != nil)
-	arena := make([]byte, 0, len(data)/3)
-	var spans [][2]int
 	for {
 		kind, name, attrs, _ := sc.next()
 		if kind == xmlEOF {
@@ -866,9 +892,13 @@ func (b *workbook) loadSharedStrings() {
 		switch string(name) {
 		case "sst":
 			if uc, ok := xmlAttrInt(attrs, "uniqueCount"); ok && uc > 0 && uc < 1<<20 {
-				spans = make([][2]int, 0, uc)
+				if cap(spans) < uc {
+					spans = make([][2]int, 0, uc)
+				}
 			} else if cnt, ok := xmlAttrInt(attrs, "count"); ok && cnt > 0 && cnt < 1<<20 {
-				spans = make([][2]int, 0, cnt)
+				if cap(spans) < cnt {
+					spans = make([][2]int, 0, cnt)
+				}
 			}
 		case "si":
 			start := len(arena)
@@ -1084,6 +1114,7 @@ type localStrPatch struct {
 
 type sheetScanScratch struct {
 	vScratch     []byte
+	valArena     []byte
 	rowCellBuf   []sheetCell
 	rowStrBuf    []string
 	cellPatches  []cellStrPatch
@@ -1124,6 +1155,7 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte, owned
 	var cellBuf [16]byte
 	scratch := sheetScratchPool.Get().(*sheetScanScratch)
 	vScratch := scratch.vScratch[:0]
+	valArena := scratch.valArena[:0]
 	pending := scratch.pending[:0]
 	rowCellBuf := scratch.rowCellBuf[:0]
 	rowStrBuf := scratch.rowStrBuf[:0]
@@ -1135,6 +1167,11 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte, owned
 		clear(rowCellBuf[:cap(rowCellBuf)])
 		clear(rowStrBuf[:cap(rowStrBuf)])
 		clear(pending[:cap(pending)])
+		if cap(valArena) <= 2<<20 {
+			scratch.valArena = valArena[:0]
+		} else {
+			scratch.valArena = nil
+		}
 		if cap(cellPatches) <= 131072 {
 			scratch.cellPatches = cellPatches[:0]
 		} else {
@@ -1155,7 +1192,6 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte, owned
 	}()
 	var cellSlab []sheetCell
 	var strSlab []string
-	var valArena []byte
 	coveredMerges := 0
 	mergesCapped := false
 	maxRowUsed := 0
@@ -1180,7 +1216,9 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte, owned
 						estCells := min(estRows*estCols, 131072)
 						cellSlab = make([]sheetCell, estCells)
 						strSlab = make([]string, estCells)
-						valArena = make([]byte, 0, min(len(raw)/6, 2<<20))
+						if want := min(len(raw)/6, 2<<20); cap(valArena) < want {
+							valArena = make([]byte, 0, want)
+						}
 					}
 				}
 			}
@@ -1227,7 +1265,9 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte, owned
 				s.cells = make([][]sheetCell, 0, estRows)
 				cellSlab = make([]sheetCell, estCells)
 				strSlab = make([]string, estCells)
-				valArena = make([]byte, 0, min(max(1024, len(raw)/6), 2<<20))
+				if want := min(max(1024, len(raw)/6), 2<<20); cap(valArena) < want {
+					valArena = make([]byte, 0, want)
+				}
 			}
 			curRow := 0
 			for {
@@ -2162,12 +2202,13 @@ func (s *Sheet) CellKey(row, column int) string {
 	}
 	if row < 256 && column < 64 {
 		if row >= len(s.keyCache) {
-			next := make([][]string, row+1)
+			nextLen := min(max(row+1, max(len(s.keyCache)*2, 32)), 256)
+			next := make([][]string, nextLen)
 			copy(next, s.keyCache)
 			s.keyCache = next
 		}
 		if column >= len(s.keyCache[row]) {
-			next := make([]string, max(column+1, 16))
+			next := make([]string, min(max(column+1, max(len(s.keyCache[row])*2, 16)), 64))
 			copy(next, s.keyCache[row])
 			s.keyCache[row] = next
 		}
@@ -2475,7 +2516,7 @@ func (b *workbook) input(key string) string {
 			return c.raw
 		}
 		if styleID := s.styleIDForCell(c, row-1, col); b.isDateStyle(styleID) {
-			if n, err := strconv.ParseFloat(c.raw, 64); err == nil {
+			if n, err := parseFloatString(c.raw); err == nil {
 				if t, err := excelSerialToTime(n, b.date1904()); err == nil {
 					if t = t.Round(time.Second); n == math.Trunc(n) {
 						return formatISODate(t)
@@ -2544,6 +2585,25 @@ func (b *workbook) value(sheet, cell, text string) any {
 		return b.valueWithStyle(id, text)
 	}
 	return parseCellValue(text)
+}
+
+func parseFloatString(s string) (float64, error) {
+	if len(s) > 0 && len(s) <= 15 {
+		v := 0
+		ok := true
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if c < '0' || c > '9' {
+				ok = false
+				break
+			}
+			v = v*10 + int(c-'0')
+		}
+		if ok {
+			return float64(v), nil
+		}
+	}
+	return strconv.ParseFloat(s, 64)
 }
 
 func formatISODate(t time.Time) string {

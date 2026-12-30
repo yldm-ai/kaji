@@ -88,3 +88,45 @@ func TestNewerThan(t *testing.T) {
 		}
 	}
 }
+
+func TestPass21HeadingAndFenceHelpersParityWithRegexp(t *testing.T) {
+	for _, line := range []string{
+		"```", "```go", "  ~~~md", "\t````", "``not", "  ~~", "plain text", "", "   ",
+	} {
+		m := fenceOpen().FindStringSubmatch(line)
+		got := matchFenceOpen(line)
+		want := ""
+		if m != nil {
+			want = m[1]
+		}
+		if got != want {
+			t.Errorf("matchFenceOpen(%q) = %q, regexp = %q", line, got, want)
+		}
+	}
+	for _, h := range []string{
+		"1.2.0 - 2026-11-30",
+		"1.2.0 – 2026-11-30",
+		"1.2.0 — 2026-11-30",
+		"a - - b",
+		"1.2.0 -",
+		"1.2.0-rc.1",
+		"1.2.0\t-\t2026-11-30",
+		"1.2.0 (2026-11-30)",
+		"1.2.0(2026-11-30)",
+		"1.2.0 ()",
+		"1.2.0 (a) (b)",
+		"(2026-11-30)",
+		"Unreleased",
+	} {
+		dm := dashedDate().FindStringSubmatch(h)
+		gl, gr, gok := splitDashedDate(h)
+		if gok != (dm != nil) || (gok && (gl != dm[1] || gr != strings.TrimSpace(dm[2]))) {
+			t.Errorf("splitDashedDate(%q) = (%q,%q,%v), regexp = %v", h, gl, gr, gok, dm)
+		}
+		pm := parenDate().FindStringSubmatch(h)
+		pl, pr, pok := splitParenDate(h)
+		if pok != (pm != nil) || (pok && (pl != pm[1] || pr != strings.TrimSpace(pm[2]))) {
+			t.Errorf("splitParenDate(%q) = (%q,%q,%v), regexp = %v", h, pl, pr, pok, pm)
+		}
+	}
+}

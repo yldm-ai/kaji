@@ -59,7 +59,24 @@ func (w *limitWriter) Write(p []byte) (int, error) {
 	return w.buf.Write(p)
 }
 
-func getCanvas(width, height int) (*image.RGBA, *[]byte) {
+func framesCoverCanvas(frames []image.Image, ys []int, width, height int) bool {
+	if len(frames) == 0 || ys[0] != 0 {
+		return false
+	}
+	covered := 0
+	for i, f := range frames {
+		b := f.Bounds()
+		if b.Dx() < width || ys[i] < 0 || ys[i] > covered {
+			return false
+		}
+		if bottom := ys[i] + b.Dy(); bottom > covered {
+			covered = bottom
+		}
+	}
+	return covered >= height
+}
+
+func getCanvas(width, height int, needClear bool) (*image.RGBA, *[]byte) {
 	need := width * height * 4
 	var bp *[]byte
 	if v := canvasPixPool.Get(); v != nil {
@@ -75,7 +92,9 @@ func getCanvas(width, height int) (*image.RGBA, *[]byte) {
 		bp = &s
 	} else {
 		*bp = (*bp)[:need]
-		clear(*bp) // frames of different sizes leave parts uncovered, which would show the capture before this one
+		if needClear {
+			clear(*bp) // frames of different sizes leave parts uncovered, which would show the capture before this one
+		}
 	}
 	return &image.RGBA{
 		Pix:    *bp,
@@ -106,7 +125,7 @@ func putEncodeBuf(buf *bytes.Buffer) {
 	}
 }
 
-func getCanvasNRGBA(width, height int) (*image.NRGBA, *[]byte) {
+func getCanvasNRGBA(width, height int, needClear bool) (*image.NRGBA, *[]byte) {
 	need := width * height * 4
 	var bp *[]byte
 	if v := canvasPixPool.Get(); v != nil {
@@ -122,7 +141,9 @@ func getCanvasNRGBA(width, height int) (*image.NRGBA, *[]byte) {
 		bp = &s
 	} else {
 		*bp = (*bp)[:need]
-		clear(*bp) // frames of different sizes leave parts uncovered, which would show the capture before this one
+		if needClear {
+			clear(*bp) // frames of different sizes leave parts uncovered, which would show the capture before this one
+		}
 	}
 	return &image.NRGBA{
 		Pix:    *bp,
@@ -257,9 +278,20 @@ func StitchPNG(segments []Segment, viewportHeight float64) ([]byte, int, int, er
 		return nil, 0, 0, err
 	}
 	first := frames[0].Bounds()
+	width := first.Dx()
 	scale := float64(first.Dy()) / viewportHeight
-	last := segments[len(segments)-1]
-	height := int(math.Round(last.OffsetY*scale)) + frames[len(frames)-1].Bounds().Dy()
+	var ysBuf [MaxFullPageSegments]int
+	var ys []int
+	if len(frames) <= len(ysBuf) {
+		ys = ysBuf[:len(frames)]
+	} else {
+		ys = make([]int, len(frames))
+	}
+	for i := range frames {
+		ys[i] = int(math.Round(segments[i].OffsetY * scale))
+	}
+	height := ys[len(frames)-1] + frames[len(frames)-1].Bounds().Dy()
+	needClear := !framesCoverCanvas(frames, ys, width, height)
 	estBytes := 0
 	for i := range segments {
 		estBytes += len(segments[i].PNG)
@@ -267,22 +299,20 @@ func StitchPNG(segments []Segment, viewportHeight float64) ([]byte, int, int, er
 	var buf bytes.Buffer
 	buf.Grow(estBytes + estBytes/4 + 1024)
 	if allNRGBA(frames) {
-		canvas, bp := getCanvasNRGBA(first.Dx(), height)
+		canvas, bp := getCanvasNRGBA(width, height, needClear)
 		defer putCanvas(bp)
 		for i, f := range frames {
-			y := int(math.Round(segments[i].OffsetY * scale))
-			blitFrameNRGBA(canvas, y, f)
+			blitFrameNRGBA(canvas, ys[i], f)
 		}
 		if err := fastPNGEncoder.Encode(&buf, canvas); err != nil {
 			return nil, 0, 0, err
 		}
 		return buf.Bytes(), canvas.Bounds().Dx(), canvas.Bounds().Dy(), nil
 	}
-	canvas, bp := getCanvas(first.Dx(), height)
+	canvas, bp := getCanvas(width, height, needClear)
 	defer putCanvas(bp)
 	for i, f := range frames {
-		y := int(math.Round(segments[i].OffsetY * scale))
-		blitFrame(canvas, y, f)
+		blitFrame(canvas, ys[i], f)
 	}
 	if err := fastPNGEncoder.Encode(&buf, canvas); err != nil {
 		return nil, 0, 0, err
@@ -341,6 +371,7 @@ func StitchPNGWithin(segments []Segment, viewportHeight float64, maxBytes int) (
 		}
 	}
 	fullHeight := ys[len(frames)-1] + frames[len(frames)-1].Bounds().Dy()
+	needClear := !framesCoverCanvas(frames, ys, width, fullHeight)
 	useNRGBA := allNRGBA(frames)
 	var (
 		canvasRGBA  *image.RGBA
@@ -348,7 +379,7 @@ func StitchPNGWithin(segments []Segment, viewportHeight float64, maxBytes int) (
 		bp          *[]byte
 	)
 	if useNRGBA {
-		canvasNRGBA, bp = getCanvasNRGBA(width, fullHeight)
+		canvasNRGBA, bp = getCanvasNRGBA(width, fullHeight, needClear)
 		defer putCanvas(bp)
 		if !hasOverlap {
 			for i, f := range frames {
@@ -356,7 +387,7 @@ func StitchPNGWithin(segments []Segment, viewportHeight float64, maxBytes int) (
 			}
 		}
 	} else {
-		canvasRGBA, bp = getCanvas(width, fullHeight)
+		canvasRGBA, bp = getCanvas(width, fullHeight, needClear)
 		defer putCanvas(bp)
 		if !hasOverlap {
 			for i, f := range frames {
@@ -420,7 +451,9 @@ func CropPNGWithin(data []byte, maxBytes int) ([]byte, int, int, bool, error) {
 		w, h, err := PNGSize(data)
 		return data, w, h, false, err
 	}
-	img, err := png.Decode(bytes.NewReader(data))
+	var rd bytes.Reader
+	rd.Reset(data)
+	img, err := png.Decode(&rd)
 	if err != nil {
 		return nil, 0, 0, false, err
 	}

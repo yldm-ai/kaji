@@ -623,7 +623,6 @@ func buildAxisSpans(srcSide, dstSide int) []axisSpan {
 // deriveMacFromMasterInto scales master (1024x1024) directly into dst's centered 824x824 content box and applies the cached corner mask in one pass.
 func deriveMacFromMasterInto(dst, master *image.RGBA, mask []uint8) {
 	const margin = (Canvas - macContent) / 2
-	clear(dst.Pix)
 	srcSide := master.Rect.Dx()
 	spans := macAxisSpans
 	if srcSide != Canvas {
@@ -640,6 +639,10 @@ func deriveMacFromMasterInto(dst, master *image.RGBA, mask []uint8) {
 	sStride := master.Stride
 	dStride := dst.Stride
 
+	// Clear only the top/bottom transparent bands here; left/right margins and masked corners are cleared per stripe.
+	clear(dp[:margin*dStride])
+	clear(dp[(margin+macContent)*dStride:])
+
 	stripes := min(8, max(runtime.GOMAXPROCS(0), 1))
 	rowsPerStripe := (macContent + stripes - 1) / stripes
 	runParallel(stripes, func(st int) {
@@ -647,15 +650,28 @@ func deriveMacFromMasterInto(dst, master *image.RGBA, mask []uint8) {
 		yEnd := min(yStart+rowsPerStripe, macContent)
 		for dy := yStart; dy < yEnd; dy++ {
 			ys := spans[dy]
-			dRow := (dy+margin)*dStride + margin*4
-			mRow := dy * macContent
+			rowBase := (dy + margin) * dStride
+			clear(dp[rowBase : rowBase+margin*4])
+			clear(dp[rowBase+(margin+macContent)*4 : rowBase+dStride])
+			dRow := dp[rowBase+margin*4 : rowBase+(margin+macContent)*4]
+			mRow := mask[dy*macContent : (dy+1)*macContent]
 			yTwoTap := ys.end == ys.start+1
 			r0 := ys.start * sStride
 			r1 := r0 + sStride
 			wy0, wy1 := ys.wFirst, ys.wLast
+			var sr0, sr1 []byte
+			if yTwoTap {
+				sr0 = sp[r0 : r0+sStride]
+				sr1 = sp[r1 : r1+sStride]
+			}
 			for dx := range macContent {
-				mv := mask[mRow+dx]
+				di := dx * 4
+				mv := mRow[dx]
 				if mv == 0 {
+					dRow[di] = 0
+					dRow[di+1] = 0
+					dRow[di+2] = 0
+					dRow[di+3] = 0
 					continue
 				}
 				xs := spans[dx]
@@ -664,14 +680,12 @@ func deriveMacFromMasterInto(dst, master *image.RGBA, mask []uint8) {
 					w00, w01 := xs.wFirst*wy0, xs.wLast*wy0
 					w10, w11 := xs.wFirst*wy1, xs.wLast*wy1
 					x0 := xs.start * 4
-					o00 := r0 + x0
-					o01 := o00 + 4
-					o10 := r1 + x0
-					o11 := o10 + 4
-					sr = uint32(sp[o00])*w00 + uint32(sp[o01])*w01 + uint32(sp[o10])*w10 + uint32(sp[o11])*w11
-					sg = uint32(sp[o00+1])*w00 + uint32(sp[o01+1])*w01 + uint32(sp[o10+1])*w10 + uint32(sp[o11+1])*w11
-					sb = uint32(sp[o00+2])*w00 + uint32(sp[o01+2])*w01 + uint32(sp[o10+2])*w10 + uint32(sp[o11+2])*w11
-					sa = uint32(sp[o00+3])*w00 + uint32(sp[o01+3])*w01 + uint32(sp[o10+3])*w10 + uint32(sp[o11+3])*w11
+					p0 := sr0[x0 : x0+8]
+					p1 := sr1[x0 : x0+8]
+					sr = uint32(p0[0])*w00 + uint32(p0[4])*w01 + uint32(p1[0])*w10 + uint32(p1[4])*w11
+					sg = uint32(p0[1])*w00 + uint32(p0[5])*w01 + uint32(p1[1])*w10 + uint32(p1[5])*w11
+					sb = uint32(p0[2])*w00 + uint32(p0[6])*w01 + uint32(p1[2])*w10 + uint32(p1[6])*w11
+					sa = uint32(p0[3])*w00 + uint32(p0[7])*w01 + uint32(p1[3])*w10 + uint32(p1[7])*w11
 				} else {
 					for sy := ys.start; sy <= ys.end; sy++ {
 						wy := fullW
@@ -701,18 +715,17 @@ func deriveMacFromMasterInto(dst, master *image.RGBA, mask []uint8) {
 				g := uint32((uint64(sg)*invArea + halfShift) >> 36)
 				b := uint32((uint64(sb)*invArea + halfShift) >> 36)
 				a := uint32((uint64(sa)*invArea + halfShift) >> 36)
-				di := dRow + dx*4
 				if mv == 0xff {
-					dp[di] = uint8(r)
-					dp[di+1] = uint8(g)
-					dp[di+2] = uint8(b)
-					dp[di+3] = uint8(a)
+					dRow[di] = uint8(r)
+					dRow[di+1] = uint8(g)
+					dRow[di+2] = uint8(b)
+					dRow[di+3] = uint8(a)
 				} else {
 					m32 := uint32(mv)
-					dp[di] = uint8((r*m32 + 127) / 255)
-					dp[di+1] = uint8((g*m32 + 127) / 255)
-					dp[di+2] = uint8((b*m32 + 127) / 255)
-					dp[di+3] = uint8((a*m32 + 127) / 255)
+					dRow[di] = uint8((r*m32 + 127) / 255)
+					dRow[di+1] = uint8((g*m32 + 127) / 255)
+					dRow[di+2] = uint8((b*m32 + 127) / 255)
+					dRow[di+3] = uint8((a*m32 + 127) / 255)
 				}
 			}
 		}
@@ -799,21 +812,22 @@ func downsampleHalfRGBAInto(dst, src *image.RGBA) {
 	dp := dst.Pix
 	sStride := src.Stride
 	dStride := dst.Stride
+	sRowBytes := dstSide * 8
+	dRowBytes := dstSide * 4
 	for y := range dstSide {
 		r0 := (y * 2) * sStride
-		r1 := r0 + sStride
-		do := y * dStride
+		s0 := sp[r0 : r0+sRowBytes]
+		s1 := sp[r0+sStride : r0+sStride+sRowBytes]
+		dRow := dp[y*dStride : y*dStride+dRowBytes]
 		for x := range dstSide {
 			sx := x * 8
-			i00 := r0 + sx
-			i01 := i00 + 4
-			i10 := r1 + sx
-			i11 := i10 + 4
-			dp[do] = uint8((uint32(sp[i00]) + uint32(sp[i01]) + uint32(sp[i10]) + uint32(sp[i11]) + 2) >> 2)
-			dp[do+1] = uint8((uint32(sp[i00+1]) + uint32(sp[i01+1]) + uint32(sp[i10+1]) + uint32(sp[i11+1]) + 2) >> 2)
-			dp[do+2] = uint8((uint32(sp[i00+2]) + uint32(sp[i01+2]) + uint32(sp[i10+2]) + uint32(sp[i11+2]) + 2) >> 2)
-			dp[do+3] = uint8((uint32(sp[i00+3]) + uint32(sp[i01+3]) + uint32(sp[i10+3]) + uint32(sp[i11+3]) + 2) >> 2)
-			do += 4
+			do := x * 4
+			p0 := s0[sx : sx+8]
+			p1 := s1[sx : sx+8]
+			dRow[do] = uint8((uint32(p0[0]) + uint32(p0[4]) + uint32(p1[0]) + uint32(p1[4]) + 2) >> 2)
+			dRow[do+1] = uint8((uint32(p0[1]) + uint32(p0[5]) + uint32(p1[1]) + uint32(p1[5]) + 2) >> 2)
+			dRow[do+2] = uint8((uint32(p0[2]) + uint32(p0[6]) + uint32(p1[2]) + uint32(p1[6]) + 2) >> 2)
+			dRow[do+3] = uint8((uint32(p0[3]) + uint32(p0[7]) + uint32(p1[3]) + uint32(p1[7]) + 2) >> 2)
 		}
 	}
 }
@@ -825,24 +839,39 @@ func downsampleQuarterRGBAInto(dst, src *image.RGBA) {
 	dp := dst.Pix
 	sStride := src.Stride
 	dStride := dst.Stride
+	sRowBytes := dstSide * 16
+	dRowBytes := dstSide * 4
 	for y := range dstSide {
 		baseRow := (y * 4) * sStride
-		do := y * dStride
+		s0 := sp[baseRow : baseRow+sRowBytes]
+		s1 := sp[baseRow+sStride : baseRow+sStride+sRowBytes]
+		s2 := sp[baseRow+2*sStride : baseRow+2*sStride+sRowBytes]
+		s3 := sp[baseRow+3*sStride : baseRow+3*sStride+sRowBytes]
+		dRow := dp[y*dStride : y*dStride+dRowBytes]
 		for x := range dstSide {
-			baseCol := x * 16
-			var sr, sg, sb, sa uint32
-			for dy := range 4 {
-				row := baseRow + dy*sStride + baseCol
-				sr += uint32(sp[row]) + uint32(sp[row+4]) + uint32(sp[row+8]) + uint32(sp[row+12])
-				sg += uint32(sp[row+1]) + uint32(sp[row+5]) + uint32(sp[row+9]) + uint32(sp[row+13])
-				sb += uint32(sp[row+2]) + uint32(sp[row+6]) + uint32(sp[row+10]) + uint32(sp[row+14])
-				sa += uint32(sp[row+3]) + uint32(sp[row+7]) + uint32(sp[row+11]) + uint32(sp[row+15])
-			}
-			dp[do] = uint8((sr + 8) >> 4)
-			dp[do+1] = uint8((sg + 8) >> 4)
-			dp[do+2] = uint8((sb + 8) >> 4)
-			dp[do+3] = uint8((sa + 8) >> 4)
-			do += 4
+			bc := x * 16
+			do := x * 4
+			p0, p1, p2, p3 := s0[bc:bc+16], s1[bc:bc+16], s2[bc:bc+16], s3[bc:bc+16]
+			sr := uint32(p0[0]) + uint32(p0[4]) + uint32(p0[8]) + uint32(p0[12]) +
+				uint32(p1[0]) + uint32(p1[4]) + uint32(p1[8]) + uint32(p1[12]) +
+				uint32(p2[0]) + uint32(p2[4]) + uint32(p2[8]) + uint32(p2[12]) +
+				uint32(p3[0]) + uint32(p3[4]) + uint32(p3[8]) + uint32(p3[12])
+			sg := uint32(p0[1]) + uint32(p0[5]) + uint32(p0[9]) + uint32(p0[13]) +
+				uint32(p1[1]) + uint32(p1[5]) + uint32(p1[9]) + uint32(p1[13]) +
+				uint32(p2[1]) + uint32(p2[5]) + uint32(p2[9]) + uint32(p2[13]) +
+				uint32(p3[1]) + uint32(p3[5]) + uint32(p3[9]) + uint32(p3[13])
+			sb := uint32(p0[2]) + uint32(p0[6]) + uint32(p0[10]) + uint32(p0[14]) +
+				uint32(p1[2]) + uint32(p1[6]) + uint32(p1[10]) + uint32(p1[14]) +
+				uint32(p2[2]) + uint32(p2[6]) + uint32(p2[10]) + uint32(p2[14]) +
+				uint32(p3[2]) + uint32(p3[6]) + uint32(p3[10]) + uint32(p3[14])
+			sa := uint32(p0[3]) + uint32(p0[7]) + uint32(p0[11]) + uint32(p0[15]) +
+				uint32(p1[3]) + uint32(p1[7]) + uint32(p1[11]) + uint32(p1[15]) +
+				uint32(p2[3]) + uint32(p2[7]) + uint32(p2[11]) + uint32(p2[15]) +
+				uint32(p3[3]) + uint32(p3[7]) + uint32(p3[11]) + uint32(p3[15])
+			dRow[do] = uint8((sr + 8) >> 4)
+			dRow[do+1] = uint8((sg + 8) >> 4)
+			dRow[do+2] = uint8((sb + 8) >> 4)
+			dRow[do+3] = uint8((sa + 8) >> 4)
 		}
 	}
 }
@@ -915,23 +944,39 @@ func downsampleBoxRGBAInto(dst, src *image.RGBA) {
 // rgbaToNRGBAInPlace unpremultiplies m's pixels in place, matching color.NRGBAModel.Convert exactly.
 func rgbaToNRGBAInPlace(m *image.RGBA) *image.NRGBA {
 	pix := m.Pix
-	for i := 0; i < len(pix); i += 4 {
-		a := pix[i+3]
-		if a == 0xff {
-			continue
-		}
-		if a == 0 {
-			if pix[i]|pix[i+1]|pix[i+2] != 0 {
-				pix[i] = 0
-				pix[i+1] = 0
-				pix[i+2] = 0
+	unpremulRange := func(slice []byte) {
+		for i := 0; i < len(slice); i += 4 {
+			a := slice[i+3]
+			if a == 0xff {
+				continue
 			}
-			continue
+			if a == 0 {
+				if slice[i]|slice[i+1]|slice[i+2] != 0 {
+					slice[i] = 0
+					slice[i+1] = 0
+					slice[i+2] = 0
+				}
+				continue
+			}
+			au := uint32(a)
+			slice[i] = uint8(((uint32(slice[i]) * 0xffff) / au) >> 8)
+			slice[i+1] = uint8(((uint32(slice[i+1]) * 0xffff) / au) >> 8)
+			slice[i+2] = uint8(((uint32(slice[i+2]) * 0xffff) / au) >> 8)
 		}
-		au := uint32(a)
-		pix[i] = uint8(((uint32(pix[i]) * 0xffff) / au) >> 8)
-		pix[i+1] = uint8(((uint32(pix[i+1]) * 0xffff) / au) >> 8)
-		pix[i+2] = uint8(((uint32(pix[i+2]) * 0xffff) / au) >> 8)
+	}
+	if len(pix) >= 512*512*4 {
+		stripes := min(8, max(runtime.GOMAXPROCS(0), 1))
+		chunkPixels := (len(pix)/4 + stripes - 1) / stripes
+		runParallel(stripes, func(st int) {
+			lo := st * chunkPixels * 4
+			if lo >= len(pix) {
+				return
+			}
+			hi := min(lo+chunkPixels*4, len(pix))
+			unpremulRange(pix[lo:hi])
+		})
+	} else {
+		unpremulRange(pix)
 	}
 	return &image.NRGBA{Pix: pix, Stride: m.Stride, Rect: m.Rect}
 }

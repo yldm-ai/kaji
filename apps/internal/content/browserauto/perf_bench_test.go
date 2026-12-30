@@ -336,4 +336,24 @@ func TestSnapshotParseStringEdgeCases(t *testing.T) {
 			t.Fatalf("ParseSnapshot(%s) = (%q, %v), want %q", raw, snap.Title, err, want)
 		}
 	}
+	if _, err := ParseSnapshot(`{"marker":"__KAJI_ARIA_SNAPSHOT__"} trailing`); err == nil {
+		t.Fatal("expected error for trailing JSON garbage in ParseSnapshot")
+	}
+}
+
+func BenchmarkScriptBuilders(b *testing.B) {
+	resolveExpr := `(() => window.__KAJI_BROWSER_AUTOMATION__.resolve("@e12", {}).element)()`
+	mods := []string{"Alt", "Shift"}
+	b.ReportAllocs()
+	var sink int
+	for range b.N {
+		sink += len(ActionabilityScript(resolveExpr, true, 5000))
+		sink += len(SyntheticClickScript(resolveExpr, 120.5, 240.25, "left", false, mods))
+		sink += len(HoverScript(resolveExpr, 120.5, 240.25))
+		sink += len(ScrollScript(resolveExpr, 0, 320))
+		sink += len(ReadScript(resolveExpr, false))
+	}
+	if sink == 0 {
+		b.Fatal("empty")
+	}
 }

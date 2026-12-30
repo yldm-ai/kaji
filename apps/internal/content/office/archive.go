@@ -385,15 +385,21 @@ func baseDirOf(part string) string {
 
 // readLinksSlice parses the relationships of part into a compact slice without mutating a.rels (safe for concurrent readers). It is not ok when the file that holds them is damaged, as opposed to a part that has none.
 func (a *archive) readLinksSlice(part string) (out []relEntry, ok bool) {
+	return a.readLinksSliceInto(nil, part)
+}
+
+// readLinksSliceInto appends the relationships of part into dst without mutating a.rels.
+func (a *archive) readLinksSliceInto(dst []relEntry, part string) (out []relEntry, ok bool) {
 	f := a.relsFile(part)
 	if f == nil {
-		return nil, true
+		return dst, true
 	}
 	data, bp, err := a.readFilePooled(f)
 	if err != nil {
 		return nil, false
 	}
 	defer releaseZipBuf(bp)
+	out = dst
 	baseDir := baseDirOf(part)
 	var sc xmlScanner
 	sc.init(data, bp != nil)

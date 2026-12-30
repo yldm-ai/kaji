@@ -16,3 +16,20 @@ func TestWindows(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkWindows(b *testing.B) {
+	if _, err := windows(); err != nil {
+		b.Skipf("no window server: %v", err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	var total int
+	for range b.N {
+		all, err := windows()
+		if err != nil {
+			b.Fatal(err)
+		}
+		total += len(all)
+	}
+	_ = total
+}

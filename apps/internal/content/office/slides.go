@@ -53,11 +53,19 @@ func (d *Document) loadSlides(edits Edits) error {
 		return nil
 	}
 	shared := &proseShared{useArena: len(edits) == 0}
+	if shared.useArena {
+		shared.acquireScratch(len(targets)*256, len(targets)*512, len(targets)*16, len(targets)*32)
+		defer shared.releaseScratch()
+	}
+	var sRelBuf, nRelBuf [8]relEntry
+	sRelScratch := sRelBuf[:0]
+	nRelScratch := nRelBuf[:0]
 	for i, target := range targets {
 		d.Blocks = append(d.Blocks, Block{Slide: i + 1})
 		if len(edits) == 0 {
-			sLinks, linked := d.pkg.readLinksSlice(target)
-			blocks, err := d.scanSlideWithRelSlice(target, sLinks, shared)
+			var linked bool
+			sRelScratch, linked = d.pkg.readLinksSliceInto(sRelScratch[:0], target)
+			blocks, err := d.scanSlideWithRelSlice(target, sRelScratch, shared)
 			if err != nil {
 				d.Blocks = append(d.Blocks, Block{Other: "slide"})
 				continue
@@ -66,9 +74,9 @@ func (d *Document) loadSlides(edits Edits) error {
 			if !linked {
 				d.Blocks = append(d.Blocks, unlinked)
 			}
-			if notesPart := findRelKindSlice(sLinks, "notesSlide"); notesPart != "" {
-				nLinks, _ := d.pkg.readLinksSlice(notesPart)
-				if notes := failedAsBlock(d.scanSlideWithRelSlice(notesPart, nLinks, shared)); len(notes) > 0 {
+			if notesPart := findRelKindSlice(sRelScratch, "notesSlide"); notesPart != "" {
+				nRelScratch, _ = d.pkg.readLinksSliceInto(nRelScratch[:0], notesPart)
+				if notes := failedAsBlock(d.scanSlideWithRelSlice(notesPart, nRelScratch, shared)); len(notes) > 0 {
 					d.Blocks = append(d.Blocks, Block{Notes: true})
 					d.Blocks = append(d.Blocks, notes...)
 				}
@@ -144,27 +152,29 @@ func (d *Document) loadSlidesParallel(targets []string) {
 			count := hi - lo
 			estParas := count * 16
 			shared := &proseShared{
-				useArena:    true,
-				paraSlab:    make([]Paragraph, estParas),
-				runSlab:     make([]Run, estParas*2),
-				blockSlab:   make([]Block, estParas),
-				keyArena:    make([]byte, 0, estParas*28),
-				keyPatches:  make([]keyPatch, 0, estParas),
-				textArena:   make([]byte, 0, estParas*48),
-				textPatches: make([]runTextPatch, 0, estParas*2),
+				useArena:  true,
+				paraSlab:  make([]Paragraph, estParas),
+				runSlab:   make([]Run, estParas*2),
+				blockSlab: make([]Block, estParas),
 			}
+			shared.acquireScratch(estParas*28, estParas*48, estParas, estParas*2)
+			defer shared.releaseScratch()
+			var sRelBuf, nRelBuf [8]relEntry
+			sRelScratch := sRelBuf[:0]
+			nRelScratch := nRelBuf[:0]
 			for i := lo; i < hi; i++ {
 				target := targets[i]
-				sLinks, linked := d.pkg.readLinksSlice(target)
-				blocks, err := d.scanSlideWithRelSlice(target, sLinks, shared)
+				var linked bool
+				sRelScratch, linked = d.pkg.readLinksSliceInto(sRelScratch[:0], target)
+				blocks, err := d.scanSlideWithRelSlice(target, sRelScratch, shared)
 				if err != nil {
 					results[i].failed = true
 					continue
 				}
 				results[i].blocks, results[i].unlinked = blocks, !linked
-				if notesPart := findRelKindSlice(sLinks, "notesSlide"); notesPart != "" {
-					nLinks, _ := d.pkg.readLinksSlice(notesPart)
-					results[i].notes = failedAsBlock(d.scanSlideWithRelSlice(notesPart, nLinks, shared))
+				if notesPart := findRelKindSlice(sRelScratch, "notesSlide"); notesPart != "" {
+					nRelScratch, _ = d.pkg.readLinksSliceInto(nRelScratch[:0], notesPart)
+					results[i].notes = failedAsBlock(d.scanSlideWithRelSlice(notesPart, nRelScratch, shared))
 				}
 			}
 			shared.finalizeArena()
@@ -178,6 +188,9 @@ func (d *Document) loadSlidesParallel(targets []string) {
 			total++
 		} else {
 			total += len(results[i].blocks)
+			if results[i].unlinked {
+				total++
+			}
 			if len(results[i].notes) > 0 {
 				total += 1 + len(results[i].notes)
 			}
@@ -790,28 +803,8 @@ func (s *slide) scanSlideParagraph(sc *xmlScanner, title, outline bool, numbered
 
 func (s *slide) scanSlideRun(sc *xmlScanner, acc *runAcc) {
 	var look Run
-	var extraParts []rawPiece
-	var singlePart rawPiece
-	hasParts := false
+	var q runRawQueue
 	sawRPr := false
-	addRaw := func(raw []byte, isCData bool) {
-		if len(raw) == 0 {
-			return
-		}
-		if sawRPr {
-			acc.addRaw(look, raw, isCData)
-			return
-		}
-		if !hasParts {
-			singlePart = rawPiece{data: raw, isCData: isCData}
-			hasParts = true
-		} else {
-			if extraParts == nil {
-				extraParts = append(extraParts, singlePart)
-			}
-			extraParts = append(extraParts, rawPiece{data: raw, isCData: isCData})
-		}
-	}
 	for {
 		kind, name, attrs, _ := sc.next()
 		if kind == xmlEOF || kind == xmlEnd {
@@ -824,34 +817,15 @@ func (s *slide) scanSlideRun(sc *xmlScanner, acc *runAcc) {
 		case "rPr":
 			sawRPr = true
 			look = s.scanSlideRPr(sc, attrs)
-			if hasParts {
-				if extraParts != nil {
-					for _, tp := range extraParts {
-						acc.addRaw(look, tp.data, tp.isCData)
-					}
-					extraParts = nil
-				} else {
-					acc.addRaw(look, singlePart.data, singlePart.isCData)
-				}
-				singlePart = rawPiece{}
-				hasParts = false
-			}
+			q.flush(acc, look)
 		case "t":
 			raw, isCData := s.scanElementTextRaw(sc)
-			addRaw(raw, isCData)
+			q.add(acc, look, sawRPr, raw, isCData)
 		default:
 			sc.skipElement()
 		}
 	}
-	if hasParts {
-		if extraParts != nil {
-			for _, tp := range extraParts {
-				acc.addRaw(look, tp.data, tp.isCData)
-			}
-		} else {
-			acc.addRaw(look, singlePart.data, singlePart.isCData)
-		}
-	}
+	q.flush(acc, look)
 }
 
 func (s *slide) scanSlideRPr(sc *xmlScanner, attrs []xmlAttrPair) Run {
@@ -1019,12 +993,17 @@ func (s *slide) scanGraphicFrame(sc *xmlScanner, out *[]Block) {
 }
 
 func (s *slide) scanSlideTable(sc *xmlScanner) *Table {
-	t := &Table{}
-	s.scanSlideTableRows(sc, &t.Rows)
+	sh := s.pool()
+	t := sh.allocTable()
+	var rowBuf [8][]TableCell
+	rows := rowBuf[:0]
+	s.scanSlideTableRows(sc, &rows)
+	t.Rows = sh.copyTableRows(rows)
 	return t
 }
 
 func (s *slide) scanSlideTableRows(sc *xmlScanner, rows *[][]TableCell) {
+	sh := s.pool()
 	for {
 		kind, name, _, _ := sc.next()
 		if kind == xmlEOF || kind == xmlEnd {
@@ -1035,7 +1014,8 @@ func (s *slide) scanSlideTableRows(sc *xmlScanner, rows *[][]TableCell) {
 		}
 		switch string(name) {
 		case "tr":
-			var row []TableCell
+			var cellBuf [8]TableCell
+			row := cellBuf[:0]
 			for {
 				ck, cname, cattrs, _ := sc.next()
 				if ck == xmlEOF || ck == xmlEnd {
@@ -1051,7 +1031,8 @@ func (s *slide) scanSlideTableRows(sc *xmlScanner, rows *[][]TableCell) {
 				hm, _ := xmlAttrRaw(cattrs, "hMerge", false)
 				isHMerge := string(hm) == "1" || string(hm) == "true"
 				span, _ := xmlAttrInt(cattrs, "gridSpan")
-				var blocks []Block
+				var blkBuf [4]Block
+				blocks := blkBuf[:0]
 				for {
 					tk, tname, _, _ := sc.next()
 					if tk == xmlEOF || tk == xmlEnd {
@@ -1069,9 +1050,9 @@ func (s *slide) scanSlideTableRows(sc *xmlScanner, rows *[][]TableCell) {
 				if isHMerge {
 					continue
 				}
-				row = append(row, TableCell{Span: min(max(span, 1), 64), Blocks: blocks})
+				row = append(row, TableCell{Span: min(max(span, 1), 64), Blocks: sh.copyBlocks(blocks)})
 			}
-			*rows = append(*rows, row)
+			*rows = append(*rows, sh.copyCells(row))
 		case "Fallback":
 			sc.skipElement()
 		default:

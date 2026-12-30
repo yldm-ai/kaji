@@ -95,7 +95,11 @@ var languages = map[string]words{
 
 // wordsFor are the words of the app's language with the BCP 47 tag locale, English when the demo does not know it.
 func wordsFor(locale string) words {
-	switch base, _, _ := strings.Cut(strings.ReplaceAll(locale, "_", "-"), "-"); base {
+	base := locale
+	if i := strings.IndexAny(locale, "-_"); i >= 0 {
+		base = locale[:i]
+	}
+	switch base {
 	case "ja":
 		return languages["ja"]
 	case "zh":

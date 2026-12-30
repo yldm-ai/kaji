@@ -531,3 +531,42 @@ func TestExportZipStoreAndReuseSafety(t *testing.T) {
 		}
 	}
 }
+
+func TestPass21VisibleDownsampledCompositeParity(t *testing.T) {
+	svgs := map[string]string{
+		"solid":    drawing("Solid", ground+mark),
+		"faint":    drawing("Faint", front(`<circle cx="512" cy="512" r="300" fill="#276a54"/>`)),
+		"hairline": drawing("Hairline", front(`<circle cx="512" cy="512" r="300" fill="none" stroke="#fff" stroke-width="6"/>`)),
+		"clipped": drawing("Clipped", `<defs><clipPath id="half" clipPathUnits="userSpaceOnUse"><rect x="0" y="0" width="512" height="1024"/></clipPath></defs>`+
+			front(`<g clip-path="url(#half)"><circle cx="512" cy="512" r="300" fill="#ffffff"/></g>`)),
+		"gradient": drawing("Grad", `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#123456"/><stop offset="1" stop-color="#abcdef"/></linearGradient></defs>`+
+			`<g data-layer="background"><rect width="1024" height="1024" fill="url(#g)"/></g>`+
+			`<g data-layer="foreground"><path d="M300 560h424l-80 120H380z" fill="#ffffff" fill-opacity="0.75"/></g>`),
+	}
+	for name, src := range svgs {
+		t.Run(name, func(t *testing.T) {
+			all := Parse("<!doctype html><body>" + src)
+			if len(all) != 1 {
+				t.Fatalf("parse returned %d concepts", len(all))
+			}
+			c := all[0]
+			master, err := svg.Rasterize(c.Master(), probe, probe)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bg, err := svg.Rasterize(c.AndroidBackground(), probe, probe)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fg, err := svg.Rasterize(c.document("", c.foreground), probe, probe)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := visibleDownsampled(master, bg, 16, 0)
+			got := visibleDownsampledComposite(bg, fg, 16, 0)
+			if got != want {
+				t.Errorf("visibleDownsampledComposite = %d, want %d", got, want)
+			}
+		})
+	}
+}

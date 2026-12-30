@@ -88,7 +88,7 @@ func Collect(fsys fs.FS) (string, error) {
 		insertByte int
 		extra      []string
 	}
-	var existing []existingSec
+	existing := make([]existingSec, 0, 12)
 	sectionIndex := make(map[string]int, 16) // >= 0: existing[i], < 0: newSections[-i-1]
 	firstLineEnd := strings.IndexByte(releaseText, '\n')
 	if firstLineEnd < 0 {
@@ -339,8 +339,8 @@ func scanFragment(doc string, emit func(title, body string)) {
 			if len(line) > 0 {
 				c0 := line[0]
 				if c0 == '`' || c0 == '~' || ((c0 == ' ' || c0 == '\t' || c0 == '\f' || c0 == '\r') && (strings.IndexByte(line, '`') >= 0 || strings.IndexByte(line, '~') >= 0)) {
-					if m := fenceOpen().FindStringSubmatch(line); m != nil {
-						fence = m[1]
+					if f := matchFenceOpen(line); f != "" {
+						fence = f
 						if bodyStart < 0 {
 							bodyStart = lineStart
 						}

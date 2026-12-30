@@ -3,6 +3,7 @@ package office
 import (
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/beevik/etree"
@@ -95,8 +96,25 @@ type runTextPatch struct {
 	start, end int
 }
 
+// proseScratch holds pooled transient buffers used while streaming a document or slide chunk.
+type proseScratch struct {
+	runBuf      []byte
+	rawScratch  []byte
+	runScratch  []Run
+	spanScratch [][2]int
+	keyArena    []byte
+	keyPatches  []keyPatch
+	textArena   []byte
+	textPatches []runTextPatch
+}
+
+var proseScratchPool = sync.Pool{
+	New: func() any { return &proseScratch{} },
+}
+
 // proseShared holds reusable scratch buffers and slabs shared across all parts of a single Load (or worker).
 type proseShared struct {
+	pooled       *proseScratch
 	runBuf       []byte
 	rawScratch   []byte
 	runScratch   []Run
@@ -115,6 +133,94 @@ type proseShared struct {
 	colorInterns [8]string
 	colorCount   int
 	colorMap     map[string]string
+}
+
+func (sh *proseShared) acquireScratch(keyCap, textCap, keyPatchCap, textPatchCap int) {
+	if sh.pooled != nil {
+		return
+	}
+	sc := proseScratchPool.Get().(*proseScratch)
+	sh.pooled = sc
+	sh.runBuf = sc.runBuf[:0]
+	sh.rawScratch = sc.rawScratch[:0]
+	sh.runScratch = sc.runScratch[:0]
+	sh.spanScratch = sc.spanScratch[:0]
+	if cap(sc.keyArena) >= keyCap {
+		sh.keyArena = sc.keyArena[:0]
+	} else if keyCap > 0 {
+		sh.keyArena = make([]byte, 0, keyCap)
+	}
+	if cap(sc.textArena) >= textCap {
+		sh.textArena = sc.textArena[:0]
+	} else if textCap > 0 {
+		sh.textArena = make([]byte, 0, textCap)
+	}
+	if cap(sc.keyPatches) >= keyPatchCap {
+		sh.keyPatches = sc.keyPatches[:0]
+	} else if keyPatchCap > 0 {
+		sh.keyPatches = make([]keyPatch, 0, keyPatchCap)
+	}
+	if cap(sc.textPatches) >= textPatchCap {
+		sh.textPatches = sc.textPatches[:0]
+	} else if textPatchCap > 0 {
+		sh.textPatches = make([]runTextPatch, 0, textPatchCap)
+	}
+}
+
+func (sh *proseShared) releaseScratch() {
+	sc := sh.pooled
+	if sc == nil {
+		return
+	}
+	sh.pooled = nil
+	// Clear pointer-bearing scratch slices before pooling so parsed document nodes are never retained.
+	clear(sh.runScratch[:cap(sh.runScratch)])
+	clear(sh.keyPatches[:cap(sh.keyPatches)])
+	clear(sh.textPatches[:cap(sh.textPatches)])
+
+	if cap(sh.runBuf) <= 256<<10 {
+		sc.runBuf = sh.runBuf[:0]
+	} else {
+		sc.runBuf = nil
+	}
+	if cap(sh.rawScratch) <= 256<<10 {
+		sc.rawScratch = sh.rawScratch[:0]
+	} else {
+		sc.rawScratch = nil
+	}
+	if cap(sh.runScratch) <= 1024 {
+		sc.runScratch = sh.runScratch[:0]
+	} else {
+		sc.runScratch = nil
+	}
+	if cap(sh.spanScratch) <= 1024 {
+		sc.spanScratch = sh.spanScratch[:0]
+	} else {
+		sc.spanScratch = nil
+	}
+	if cap(sh.keyArena) <= 2<<20 {
+		sc.keyArena = sh.keyArena[:0]
+	} else {
+		sc.keyArena = nil
+	}
+	if cap(sh.textArena) <= 2<<20 {
+		sc.textArena = sh.textArena[:0]
+	} else {
+		sc.textArena = nil
+	}
+	if cap(sh.keyPatches) <= 32768 {
+		sc.keyPatches = sh.keyPatches[:0]
+	} else {
+		sc.keyPatches = nil
+	}
+	if cap(sh.textPatches) <= 65536 {
+		sc.textPatches = sh.textPatches[:0]
+	} else {
+		sc.textPatches = nil
+	}
+	sh.runBuf, sh.rawScratch, sh.runScratch, sh.spanScratch = nil, nil, nil, nil
+	sh.keyArena, sh.textArena, sh.keyPatches, sh.textPatches = nil, nil, nil, nil
+	proseScratchPool.Put(sc)
 }
 
 func (sh *proseShared) internRGB(b []byte) string {
@@ -220,16 +326,18 @@ func (sh *proseShared) finalizeArena() {
 		for _, kp := range sh.keyPatches {
 			kp.p.Key = s[kp.start:kp.end]
 		}
+		clear(sh.keyPatches)
 		sh.keyPatches = sh.keyPatches[:0]
-		sh.keyArena = nil
+		sh.keyArena = sh.keyArena[:0]
 	}
 	if len(sh.textPatches) > 0 {
 		s := bytesToOwnedString(sh.textArena)
 		for _, tp := range sh.textPatches {
 			tp.runs[tp.idx].Text = s[tp.start:tp.end]
 		}
+		clear(sh.textPatches)
 		sh.textPatches = sh.textPatches[:0]
-		sh.textArena = nil
+		sh.textArena = sh.textArena[:0]
 	}
 }
 
@@ -678,35 +786,97 @@ func (w *prose) insert(p *etree.Element, host *piece, offset int, text string) {
 
 // clean drops the characters XML cannot hold and makes every line end "\n".
 func clean(s string) string {
-	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
-	return strings.Map(func(r rune) rune {
-		if r < ' ' && r != '\n' && r != '\t' || r == 0xFFFE || r == 0xFFFF || r == utf8.RuneError {
-			return -1
+	needsClean := false
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			if c == '\r' || (c < ' ' && c != '\n' && c != '\t') {
+				needsClean = true
+				break
+			}
+			i++
+			continue
 		}
-		return r
-	}, s)
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError || r == 0xFFFE || r == 0xFFFF {
+			needsClean = true
+			break
+		}
+		i += size
+	}
+	if !needsClean {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			if c == '\r' {
+				b.WriteByte('\n')
+				if i+1 < len(s) && s[i+1] == '\n' {
+					i += 2
+				} else {
+					i++
+				}
+				continue
+			}
+			if c >= ' ' || c == '\n' || c == '\t' {
+				b.WriteByte(c)
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r != utf8.RuneError && r != 0xFFFE && r != 0xFFFF {
+			b.WriteString(s[i : i+size])
+		}
+		i += size
+	}
+	return b.String()
 }
 
 // difference returns the bytes from..to of old that added replaces to make it next, on rune boundaries.
 func difference(old, next string) (from, to int, added string) {
-	for from < len(old) && from < len(next) {
-		a, n := utf8.DecodeRuneInString(old[from:])
-		b, m := utf8.DecodeRuneInString(next[from:])
-		if a != b || n != m {
-			break
+	minLen := min(len(old), len(next))
+	for from < minLen && old[from] == next[from] {
+		from++
+	}
+	if from > 0 && old[from-1] >= utf8.RuneSelf {
+		// Step back past the trailing non-ASCII sequence so multi-byte and malformed UTF-8 match rune-by-rune.
+		back := max(from-utf8.UTFMax, 0)
+		for back > 0 && !utf8.RuneStart(old[back]) {
+			back--
 		}
-		from += n
+		from = back
+		for from < len(old) && from < len(next) {
+			a, n := utf8.DecodeRuneInString(old[from:])
+			b, m := utf8.DecodeRuneInString(next[from:])
+			if a != b || n != m {
+				break
+			}
+			from += n
+		}
 	}
 	to = len(old)
 	end := len(next)
-	for to > from && end > from {
-		a, n := utf8.DecodeLastRuneInString(old[from:to])
-		b, m := utf8.DecodeLastRuneInString(next[from:end])
-		if a != b || n != m {
-			break
+	for to > from && end > from && old[to-1] == next[end-1] {
+		to--
+		end--
+	}
+	if to < len(old) && old[to] >= utf8.RuneSelf {
+		step := min(utf8.UTFMax, len(old)-to)
+		to += step
+		end += step
+		for to > from && end > from {
+			a, n := utf8.DecodeLastRuneInString(old[from:to])
+			b, m := utf8.DecodeLastRuneInString(next[from:end])
+			if a != b || n != m {
+				break
+			}
+			to -= n
+			end -= m
 		}
-		to -= n
-		end -= m
 	}
 	return from, to, next[from:end]
 }

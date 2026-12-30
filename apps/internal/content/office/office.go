@@ -7,20 +7,41 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"path"
 	"strings"
 	"sync"
 
 	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 	jsonv1 "github.com/go-json-experiment/json/v1"
 )
+
+type editsEncodeBuf struct {
+	buf bytes.Buffer
+	enc *jsontext.Encoder
+}
+
+type editsDecodeBuf struct {
+	sr  strings.Reader
+	dec *jsontext.Decoder
+}
 
 var (
 	editsMarshalOpts   = jsonv2.JoinOptions(jsonv1.DefaultOptionsV1(), jsonv2.Deterministic(true))
 	editsUnmarshalOpts = jsonv2.JoinOptions(jsonv1.DefaultOptionsV1(), jsonv1.ReportErrorsWithLegacySemantics(false))
-	editsBufPool       = sync.Pool{
+	editsEncodePool    = sync.Pool{
 		New: func() any {
-			return &bytes.Buffer{}
+			eb := &editsEncodeBuf{}
+			eb.enc = jsontext.NewEncoder(&eb.buf, editsMarshalOpts)
+			return eb
+		},
+	}
+	editsDecodePool = sync.Pool{
+		New: func() any {
+			db := &editsDecodeBuf{}
+			db.dec = jsontext.NewDecoder(&db.sr, editsUnmarshalOpts)
+			return db
 		},
 	}
 )
@@ -61,8 +82,24 @@ func ParseEdits(s string) (Edits, error) {
 	if s == "" {
 		return nil, nil
 	}
+	db := editsDecodePool.Get().(*editsDecodeBuf)
+	db.sr.Reset(s)
+	db.dec.Reset(&db.sr, editsUnmarshalOpts)
+	defer func() {
+		db.sr.Reset("")
+		editsDecodePool.Put(db)
+	}()
 	var e Edits
-	return e, jsonv2.UnmarshalRead(strings.NewReader(s), &e, editsUnmarshalOpts)
+	if err := jsonv2.UnmarshalDecode(db.dec, &e); err != nil {
+		return nil, err
+	}
+	if _, err := db.dec.ReadToken(); err != io.EOF {
+		if err == nil {
+			return nil, errors.New("unexpected trailing JSON data")
+		}
+		return nil, err
+	}
+	return e, nil
 }
 
 // String writes e so that equal edits give equal strings, and none the empty one.
@@ -70,18 +107,23 @@ func (e Edits) String() string {
 	if len(e) == 0 {
 		return ""
 	}
-	buf := editsBufPool.Get().(*bytes.Buffer)
-	buf.Reset()
+	eb := editsEncodePool.Get().(*editsEncodeBuf)
+	eb.buf.Reset()
+	eb.enc.Reset(&eb.buf, editsMarshalOpts)
 	defer func() {
-		if buf.Cap() <= 1<<20 {
-			buf.Reset()
-			editsBufPool.Put(buf)
+		if eb.buf.Cap() <= 1<<20 {
+			eb.buf.Reset()
+			editsEncodePool.Put(eb)
 		}
 	}()
-	if err := jsonv2.MarshalWrite(buf, map[string]string(e), editsMarshalOpts); err != nil {
+	if err := jsonv2.MarshalEncode(eb.enc, map[string]string(e)); err != nil {
 		return ""
 	}
-	return buf.String()
+	out := eb.buf.Bytes()
+	if len(out) > 0 && out[len(out)-1] == '\n' {
+		out = out[:len(out)-1]
+	}
+	return string(out)
 }
 
 // With returns e with the text of key set to text, or without that edit when text is original, which is what the file holds.

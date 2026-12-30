@@ -454,16 +454,20 @@ func (w *word) scanDocument(part string) error {
 	defer releaseZipBuf(bp)
 	sh := w.pool()
 	sh.useArena = true
+	textCap := 0
 	if est := len(data) / 6; est > 1024 {
-		sh.textArena = make([]byte, 0, est)
+		textCap = est
 	}
+	keyCap, keyPatchCap, textPatchCap := 0, 0, 0
 	if estP := len(data) / 220; estP > 64 {
 		sh.paraSlab = make([]Paragraph, estP)
-		sh.keyArena = make([]byte, 0, estP*(len(part)+4))
-		sh.keyPatches = make([]keyPatch, 0, estP)
 		sh.runSlab = make([]Run, estP+estP/2)
-		sh.textPatches = make([]runTextPatch, 0, estP+estP/2)
+		keyCap = estP * (len(part) + 4)
+		keyPatchCap = estP
+		textPatchCap = estP + estP/2
 	}
+	sh.acquireScratch(keyCap, textCap, keyPatchCap, textPatchCap)
+	defer sh.releaseScratch()
 	var sc xmlScanner
 	sc.init(data, bp != nil)
 	// Find root element.
@@ -695,6 +699,48 @@ type rawPiece struct {
 	isCData bool
 }
 
+type runRawQueue struct {
+	single   rawPiece
+	extra    []rawPiece
+	hasParts bool
+}
+
+func (q *runRawQueue) add(acc *runAcc, look Run, sawRPr bool, raw []byte, isCData bool) {
+	if len(raw) == 0 {
+		return
+	}
+	if sawRPr {
+		acc.addRaw(look, raw, isCData)
+		return
+	}
+	if !q.hasParts {
+		q.single = rawPiece{data: raw, isCData: isCData}
+		q.hasParts = true
+		return
+	}
+	if q.extra == nil {
+		q.extra = make([]rawPiece, 0, 4)
+		q.extra = append(q.extra, q.single)
+	}
+	q.extra = append(q.extra, rawPiece{data: raw, isCData: isCData})
+}
+
+func (q *runRawQueue) flush(acc *runAcc, look Run) {
+	if !q.hasParts {
+		return
+	}
+	if q.extra != nil {
+		for _, tp := range q.extra {
+			acc.addRaw(look, tp.data, tp.isCData)
+		}
+		q.extra = nil
+	} else {
+		acc.addRaw(look, q.single.data, q.single.isCData)
+	}
+	q.single = rawPiece{}
+	q.hasParts = false
+}
+
 var (
 	tabBytes = []byte{'\t'}
 	nlBytes  = []byte{'\n'}
@@ -702,28 +748,8 @@ var (
 
 func (w *word) scanWordRun(sc *xmlScanner, acc *runAcc, media *[]Block) {
 	var look Run
-	var extraParts []rawPiece
-	var singlePart rawPiece
-	hasParts := false
+	var q runRawQueue
 	sawRPr := false
-	addRaw := func(raw []byte, isCData bool) {
-		if len(raw) == 0 {
-			return
-		}
-		if sawRPr {
-			acc.addRaw(look, raw, isCData)
-			return
-		}
-		if !hasParts {
-			singlePart = rawPiece{data: raw, isCData: isCData}
-			hasParts = true
-		} else {
-			if extraParts == nil {
-				extraParts = append(extraParts, singlePart)
-			}
-			extraParts = append(extraParts, rawPiece{data: raw, isCData: isCData})
-		}
-	}
 	for {
 		kind, name, attrs, _ := sc.next()
 		if kind == xmlEOF || kind == xmlEnd {
@@ -759,31 +785,20 @@ func (w *word) scanWordRun(sc *xmlScanner, acc *runAcc, media *[]Block) {
 				}
 				sc.skipElement()
 			}
-			if hasParts {
-				if extraParts != nil {
-					for _, tp := range extraParts {
-						acc.addRaw(look, tp.data, tp.isCData)
-					}
-					extraParts = nil
-				} else {
-					acc.addRaw(look, singlePart.data, singlePart.isCData)
-				}
-				singlePart = rawPiece{}
-				hasParts = false
-			}
+			q.flush(acc, look)
 		case "t":
 			raw, isCData := w.scanElementTextRaw(sc)
-			addRaw(raw, isCData)
+			q.add(acc, look, sawRPr, raw, isCData)
 		case "tab":
-			addRaw(tabBytes, true)
+			q.add(acc, look, sawRPr, tabBytes, true)
 			sc.skipElement()
 		case "cr":
-			addRaw(nlBytes, true)
+			q.add(acc, look, sawRPr, nlBytes, true)
 			sc.skipElement()
 		case "br":
 			typ, _ := xmlAttrRaw(attrs, "type", false)
 			if len(typ) == 0 || string(typ) == "textWrapping" {
-				addRaw(nlBytes, true)
+				q.add(acc, look, sawRPr, nlBytes, true)
 			}
 			sc.skipElement()
 		case "drawing":
@@ -794,15 +809,7 @@ func (w *word) scanWordRun(sc *xmlScanner, acc *runAcc, media *[]Block) {
 			w.scanWordNonRunMedia(sc, media)
 		}
 	}
-	if hasParts {
-		if extraParts != nil {
-			for _, tp := range extraParts {
-				acc.addRaw(look, tp.data, tp.isCData)
-			}
-		} else {
-			acc.addRaw(look, singlePart.data, singlePart.isCData)
-		}
-	}
+	q.flush(acc, look)
 }
 
 func (w *prose) scanElementTextRaw(sc *xmlScanner) (data []byte, isCData bool) {

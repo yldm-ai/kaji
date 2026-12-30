@@ -2,6 +2,7 @@ package browserauto
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	jsonv2 "github.com/go-json-experiment/json"
@@ -151,7 +152,7 @@ func ParseDialogs(resultJSON string) []protocol.BrowserDialogEvent {
 		return []protocol.BrowserDialogEvent{}
 	}
 	var out []protocol.BrowserDialogEvent
-	if jsonv2.UnmarshalRead(strings.NewReader(resultJSON), &out, snapshotJSONUnmarshalOpts) != nil {
+	if unmarshalJSONString(resultJSON, &out) != nil {
 		return nil
 	}
 	return out
@@ -166,11 +167,12 @@ type Actionability struct {
 	Y      float64 `json:"y"`
 }
 
-// ActionabilityScript waits up to timeoutMs for the element to be visible, enabled (and editable when asked), scrolled into view, stable for two layout samples and the hit target at its center, then returns that point in viewport CSS pixels. It is Paseo's actionability check.
-func ActionabilityScript(resolveExpr string, editable bool, timeoutMs int) string {
-	return fmt.Sprintf(`(async () => {
-  const deadline = performance.now() + %d;
-  const requiresEditable = %t;
+const (
+	actionabilityPart1 = `(async () => {
+  const deadline = performance.now() + `
+	actionabilityPart2 = `;
+  const requiresEditable = `
+	actionabilityPart3 = `;
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const nearlyEqual = (a, b) => Math.abs(a - b) < 0.25;
   const sameRect = (a, b) => nearlyEqual(a.x, b.x) && nearlyEqual(a.y, b.y) && nearlyEqual(a.width, b.width) && nearlyEqual(a.height, b.height);
@@ -202,7 +204,8 @@ func ActionabilityScript(resolveExpr string, editable bool, timeoutMs int) strin
   };
   let detail = 'not actionable';
   while (performance.now() <= deadline) {
-    const el = %s;
+    const el = `
+	actionabilityPart4 = `;
     if (!el || !el.isConnected) return { ok: false, reason: 'stale_ref', detail: 'ref no longer resolves' };
     const rect = el.getBoundingClientRect();
     if (!isVisible(el, rect)) { detail = 'not visible'; await sleep(25); continue; }
@@ -219,7 +222,22 @@ func ActionabilityScript(resolveExpr string, editable bool, timeoutMs int) strin
     return { ok: true, x: p.x, y: p.y };
   }
   return { ok: false, reason: 'timeout', detail };
-})()`, timeoutMs, editable, resolveExpr)
+})()`
+)
+
+// ActionabilityScript waits up to timeoutMs for the element to be visible, enabled (and editable when asked), scrolled into view, stable for two layout samples and the hit target at its center, then returns that point in viewport CSS pixels. It is Paseo's actionability check.
+func ActionabilityScript(resolveExpr string, editable bool, timeoutMs int) string {
+	var numBuf [24]byte
+	var b strings.Builder
+	b.Grow(len(actionabilityPart1) + len(actionabilityPart2) + len(actionabilityPart3) + len(actionabilityPart4) + len(resolveExpr) + 24)
+	b.WriteString(actionabilityPart1)
+	b.Write(strconv.AppendInt(numBuf[:0], int64(timeoutMs), 10))
+	b.WriteString(actionabilityPart2)
+	b.Write(strconv.AppendBool(numBuf[:0], editable))
+	b.WriteString(actionabilityPart3)
+	b.WriteString(resolveExpr)
+	b.WriteString(actionabilityPart4)
+	return b.String()
 }
 
 // RefResult is the result of a ref action script.
@@ -369,33 +387,44 @@ func KeyScript(key string) string {
 	return b.String()
 }
 
-func modifierInit(mods []string) string {
-	has := func(m string) bool {
-		for _, x := range mods {
-			if x == m {
-				return true
-			}
+func writeModifierInit(b *strings.Builder, mods []string) {
+	var alt, ctrl, meta, shift bool
+	for _, x := range mods {
+		switch x {
+		case "Alt":
+			alt = true
+		case "Control":
+			ctrl = true
+		case "Meta":
+			meta = true
+		case "Shift":
+			shift = true
 		}
-		return false
 	}
-	return fmt.Sprintf("altKey: %t, ctrlKey: %t, metaKey: %t, shiftKey: %t", has("Alt"), has("Control"), has("Meta"), has("Shift"))
+	var buf [8]byte
+	b.WriteString("altKey: ")
+	b.Write(strconv.AppendBool(buf[:0], alt))
+	b.WriteString(", ctrlKey: ")
+	b.Write(strconv.AppendBool(buf[:0], ctrl))
+	b.WriteString(", metaKey: ")
+	b.Write(strconv.AppendBool(buf[:0], meta))
+	b.WriteString(", shiftKey: ")
+	b.Write(strconv.AppendBool(buf[:0], shift))
 }
 
-// SyntheticClickScript clicks at (x, y) with pointer and mouse events for the button, click count and modifiers a trusted primary click cannot express.
-func SyntheticClickScript(resolveExpr string, x, y float64, button string, double bool, modifiers []string) string {
-	btn, buttons := 0, 1
-	switch button {
-	case "middle":
-		btn, buttons = 1, 4
-	case "right":
-		btn, buttons = 2, 2
-	}
-	return refScript(resolveExpr, fmt.Sprintf(`  const x = %g, y = %g;
+const (
+	clickPart1 = `  const x = `
+	clickPart2 = `, y = `
+	clickPart3 = `;
   const target = document.elementFromPoint(x, y) || element;
-  const base = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, screenX: x, screenY: y, button: %d, %s };
+  const base = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, screenX: x, screenY: y, button: `
+	clickPart4 = `, `
+	clickPart5 = ` };
   const clickOnce = (detail) => {
-    target.dispatchEvent(new PointerEvent('pointerdown', { ...base, buttons: %d, detail, pointerType: 'mouse', isPrimary: true }));
-    target.dispatchEvent(new MouseEvent('mousedown', { ...base, buttons: %d, detail }));
+    target.dispatchEvent(new PointerEvent('pointerdown', { ...base, buttons: `
+	clickPart6 = `, detail, pointerType: 'mouse', isPrimary: true }));
+    target.dispatchEvent(new MouseEvent('mousedown', { ...base, buttons: `
+	clickPart7 = `, detail }));
     if (detail === 1 && typeof element.focus === 'function') element.focus();
     target.dispatchEvent(new PointerEvent('pointerup', { ...base, buttons: 0, detail, pointerType: 'mouse', isPrimary: true }));
     target.dispatchEvent(new MouseEvent('mouseup', { ...base, buttons: 0, detail }));
@@ -404,16 +433,54 @@ func SyntheticClickScript(resolveExpr string, x, y float64, button string, doubl
   };
   clickOnce(1);
   if (base.button === 2) target.dispatchEvent(new MouseEvent('contextmenu', { ...base, buttons: 0, detail: 1 }));
-  if (%t) {
+  if (`
+	clickPart8 = `) {
     clickOnce(2);
     target.dispatchEvent(new MouseEvent('dblclick', { ...base, buttons: 0, detail: 2 }));
   }
-  return { ok: true };`, x, y, btn, modifierInit(modifiers), buttons, buttons, double))
+  return { ok: true };`
+)
+
+// SyntheticClickScript clicks at (x, y) with pointer and mouse events for the button, click count and modifiers a trusted primary click cannot express.
+func SyntheticClickScript(resolveExpr string, x, y float64, button string, double bool, modifiers []string) string {
+	btn, buttons := byte('0'), byte('1')
+	switch button {
+	case "middle":
+		btn, buttons = '1', '4'
+	case "right":
+		btn, buttons = '2', '2'
+	}
+	var numBuf [32]byte
+	var b strings.Builder
+	b.Grow(len(refScriptPrefix) + len(resolveExpr) + len(refScriptMid) + len(refScriptSuffix) +
+		len(clickPart1) + len(clickPart2) + len(clickPart3) + len(clickPart4) + len(clickPart5) +
+		len(clickPart6) + len(clickPart7) + len(clickPart8) + 96)
+	b.WriteString(refScriptPrefix)
+	b.WriteString(resolveExpr)
+	b.WriteString(refScriptMid)
+	b.WriteString(clickPart1)
+	b.Write(strconv.AppendFloat(numBuf[:0], x, 'g', -1, 64))
+	b.WriteString(clickPart2)
+	b.Write(strconv.AppendFloat(numBuf[:0], y, 'g', -1, 64))
+	b.WriteString(clickPart3)
+	b.WriteByte(btn)
+	b.WriteString(clickPart4)
+	writeModifierInit(&b, modifiers)
+	b.WriteString(clickPart5)
+	b.WriteByte(buttons)
+	b.WriteString(clickPart6)
+	b.WriteByte(buttons)
+	b.WriteString(clickPart7)
+	b.Write(strconv.AppendBool(numBuf[:0], double))
+	b.WriteString(clickPart8)
+	b.WriteString(refScriptSuffix)
+	return b.String()
 }
 
-// HoverScript moves a synthetic pointer onto the element.
-func HoverScript(resolveExpr string, x, y float64) string {
-	return refScript(resolveExpr, fmt.Sprintf(`  const x = %g, y = %g;
+const (
+	hoverPart1 = `  const x = `
+	hoverPart2 = `, y = `
+	hoverPart3 = `;
   const target = document.elementFromPoint(x, y) || element;
   const base = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y };
   target.dispatchEvent(new PointerEvent('pointerover', { ...base, pointerType: 'mouse', isPrimary: true }));
@@ -422,15 +489,37 @@ func HoverScript(resolveExpr string, x, y float64) string {
   target.dispatchEvent(new MouseEvent('mouseenter', { ...base, bubbles: false }));
   target.dispatchEvent(new PointerEvent('pointermove', { ...base, pointerType: 'mouse', isPrimary: true }));
   target.dispatchEvent(new MouseEvent('mousemove', base));
-  return { ok: true };`, x, y))
+  return { ok: true };`
+)
+
+// HoverScript moves a synthetic pointer onto the element.
+func HoverScript(resolveExpr string, x, y float64) string {
+	var numBuf [32]byte
+	var b strings.Builder
+	b.Grow(len(refScriptPrefix) + len(resolveExpr) + len(refScriptMid) + len(hoverPart1) + len(hoverPart2) + len(hoverPart3) + len(refScriptSuffix) + 48)
+	b.WriteString(refScriptPrefix)
+	b.WriteString(resolveExpr)
+	b.WriteString(refScriptMid)
+	b.WriteString(hoverPart1)
+	b.Write(strconv.AppendFloat(numBuf[:0], x, 'g', -1, 64))
+	b.WriteString(hoverPart2)
+	b.Write(strconv.AppendFloat(numBuf[:0], y, 'g', -1, 64))
+	b.WriteString(hoverPart3)
+	b.WriteString(refScriptSuffix)
+	return b.String()
 }
 
-// DragScript drags the source element onto the target with pointer, mouse and HTML drag-and-drop events.
-func DragScript(sourceExpr, targetExpr string, sx, sy, tx, ty float64) string {
-	return fmt.Sprintf(`(() => {
-  const source = %s, target = %s;
+const (
+	dragPart1 = `(() => {
+  const source = `
+	dragPart2 = `, target = `
+	dragPart3 = `;
   if (!source || !source.isConnected || !target || !target.isConnected) return { ok: false, reason: 'stale_ref' };
-  const sx = %g, sy = %g, tx = %g, ty = %g;
+  const sx = `
+	dragPart4 = `, sy = `
+	dragPart5 = `, tx = `
+	dragPart6 = `, ty = `
+	dragPart7 = `;
   const at = (x, y, fallback) => document.elementFromPoint(x, y) || fallback;
   const mouse = (type, el, x, y, buttons) => el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, button: 0, buttons }));
   const pointer = (type, el, x, y, buttons) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, button: 0, buttons, pointerType: 'mouse', isPrimary: true }));
@@ -451,15 +540,37 @@ func DragScript(sourceExpr, targetExpr string, sx, sy, tx, ty float64) string {
   }
   pointer('pointerup', to, tx, ty, 0); mouse('mouseup', to, tx, ty, 0);
   return { ok: true };
-})()`, sourceExpr, targetExpr, sx, sy, tx, ty)
+})()`
+)
+
+// DragScript drags the source element onto the target with pointer, mouse and HTML drag-and-drop events.
+func DragScript(sourceExpr, targetExpr string, sx, sy, tx, ty float64) string {
+	var numBuf [32]byte
+	var b strings.Builder
+	b.Grow(len(dragPart1) + len(sourceExpr) + len(dragPart2) + len(targetExpr) + len(dragPart3) +
+		len(dragPart4) + len(dragPart5) + len(dragPart6) + len(dragPart7) + 96)
+	b.WriteString(dragPart1)
+	b.WriteString(sourceExpr)
+	b.WriteString(dragPart2)
+	b.WriteString(targetExpr)
+	b.WriteString(dragPart3)
+	b.Write(strconv.AppendFloat(numBuf[:0], sx, 'g', -1, 64))
+	b.WriteString(dragPart4)
+	b.Write(strconv.AppendFloat(numBuf[:0], sy, 'g', -1, 64))
+	b.WriteString(dragPart5)
+	b.Write(strconv.AppendFloat(numBuf[:0], tx, 'g', -1, 64))
+	b.WriteString(dragPart6)
+	b.Write(strconv.AppendFloat(numBuf[:0], ty, 'g', -1, 64))
+	b.WriteString(dragPart7)
+	return b.String()
 }
 
-// ScrollScript scrolls the scrollable area under the element, or the page without one, and reports the element's center.
-func ScrollScript(resolveExpr string, dx, dy float64) string {
-	if resolveExpr == "" {
-		return fmt.Sprintf(`(() => { const s = document.scrollingElement || document.documentElement; s.scrollBy(%g, %g); return { ok: true }; })()`, dx, dy)
-	}
-	return refScript(resolveExpr, fmt.Sprintf(`  const canScroll = (el) => {
+const (
+	scrollPagePart1 = `(() => { const s = document.scrollingElement || document.documentElement; s.scrollBy(`
+	scrollPagePart2 = `, `
+	scrollPagePart3 = `); return { ok: true }; })()`
+
+	scrollElemPart1 = `  const canScroll = (el) => {
     const style = getComputedStyle(el);
     const y = /(auto|scroll|overlay)/.test(style.overflowY) && el.scrollHeight > el.clientHeight;
     const x = /(auto|scroll|overlay)/.test(style.overflowX) && el.scrollWidth > el.clientWidth;
@@ -470,25 +581,53 @@ func ScrollScript(resolveExpr string, dx, dy float64) string {
   if (!area || area === document.body || area === document.documentElement) area = document.scrollingElement || document.documentElement;
   const rect = element.getBoundingClientRect();
   const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
-  element.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, deltaX: %g, deltaY: %g }));
-  area.scrollBy(%g, %g);
-  return { ok: true, detail: JSON.stringify({ x, y }) };`, dx, dy, dx, dy))
+  element.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, deltaX: `
+	scrollElemPart2 = `, deltaY: `
+	scrollElemPart3 = ` }));
+  area.scrollBy(`
+	scrollElemPart4 = `, `
+	scrollElemPart5 = `);
+  return { ok: true, detail: JSON.stringify({ x, y }) };`
+)
+
+// ScrollScript scrolls the scrollable area under the element, or the page without one, and reports the element's center.
+func ScrollScript(resolveExpr string, dx, dy float64) string {
+	var dxBuf, dyBuf [32]byte
+	dxBytes := strconv.AppendFloat(dxBuf[:0], dx, 'g', -1, 64)
+	dyBytes := strconv.AppendFloat(dyBuf[:0], dy, 'g', -1, 64)
+	var b strings.Builder
+	if resolveExpr == "" {
+		b.Grow(len(scrollPagePart1) + len(dxBytes) + len(scrollPagePart2) + len(dyBytes) + len(scrollPagePart3))
+		b.WriteString(scrollPagePart1)
+		b.Write(dxBytes)
+		b.WriteString(scrollPagePart2)
+		b.Write(dyBytes)
+		b.WriteString(scrollPagePart3)
+		return b.String()
+	}
+	b.Grow(len(refScriptPrefix) + len(resolveExpr) + len(refScriptMid) + len(scrollElemPart1) +
+		len(scrollElemPart2) + len(scrollElemPart3) + len(scrollElemPart4) + len(scrollElemPart5) +
+		len(refScriptSuffix) + 2*(len(dxBytes)+len(dyBytes)))
+	b.WriteString(refScriptPrefix)
+	b.WriteString(resolveExpr)
+	b.WriteString(refScriptMid)
+	b.WriteString(scrollElemPart1)
+	b.Write(dxBytes)
+	b.WriteString(scrollElemPart2)
+	b.Write(dyBytes)
+	b.WriteString(scrollElemPart3)
+	b.Write(dxBytes)
+	b.WriteString(scrollElemPart4)
+	b.Write(dyBytes)
+	b.WriteString(scrollElemPart5)
+	b.WriteString(refScriptSuffix)
+	return b.String()
 }
 
-// UploadScript sets files on a file input with a DataTransfer, which WebKit and Chromium both accept from script.
-func UploadScript(resolveExpr string, files []protocol.BrowserUploadFile) string {
-	type jsFile struct {
-		Name string `json:"name"`
-		Type string `json:"type"`
-		Data string `json:"data"`
-	}
-	list := make([]jsFile, 0, len(files))
-	for _, f := range files {
-		list = append(list, jsFile{Name: f.Name, Type: f.MimeType, Data: f.DataBase64})
-	}
-	payload, _ := jsonv2.Marshal(list, snapshotJSONMarshalOpts)
-	return refScript(resolveExpr, `  if (!(element instanceof HTMLInputElement) || element.type !== 'file') return { ok: false, reason: 'unsupported', detail: 'element is not a file input' };
-  const files = `+string(payload)+`;
+const (
+	uploadBefore = `  if (!(element instanceof HTMLInputElement) || element.type !== 'file') return { ok: false, reason: 'unsupported', detail: 'element is not a file input' };
+  const files = `
+	uploadAfter = `;
   if (files.length > 1 && !element.multiple) return { ok: false, reason: 'unsupported', detail: 'the file input accepts one file' };
   const dt = new DataTransfer();
   for (const f of files) {
@@ -500,7 +639,42 @@ func UploadScript(resolveExpr string, files []protocol.BrowserUploadFile) string
   element.files = dt.files;
   element.dispatchEvent(new Event('input', { bubbles: true }));
   element.dispatchEvent(new Event('change', { bubbles: true }));
-  return { ok: true };`)
+  return { ok: true };`
+)
+
+// UploadScript sets files on a file input with a DataTransfer, which WebKit and Chromium both accept from script.
+func UploadScript(resolveExpr string, files []protocol.BrowserUploadFile) string {
+	type jsFile struct {
+		Name string `json:"name"`
+		Type string `json:"type"`
+		Data string `json:"data"`
+	}
+	list := make([]jsFile, len(files))
+	for i, f := range files {
+		list[i] = jsFile{Name: f.Name, Type: f.MimeType, Data: f.DataBase64}
+	}
+	qb := jsonQuotePool.Get().(*jsonQuoteBuf)
+	defer func() {
+		qb.buf.Reset()
+		jsonQuotePool.Put(qb)
+	}()
+	qb.buf.Reset()
+	qb.enc.Reset(&qb.buf, snapshotJSONMarshalOpts)
+	_ = jsonv2.MarshalEncode(qb.enc, list)
+	payload := qb.buf.Bytes()
+	if len(payload) > 0 && payload[len(payload)-1] == '\n' {
+		payload = payload[:len(payload)-1]
+	}
+	var b strings.Builder
+	b.Grow(len(refScriptPrefix) + len(resolveExpr) + len(refScriptMid) + len(uploadBefore) + len(payload) + len(uploadAfter) + len(refScriptSuffix))
+	b.WriteString(refScriptPrefix)
+	b.WriteString(resolveExpr)
+	b.WriteString(refScriptMid)
+	b.WriteString(uploadBefore)
+	b.Write(payload)
+	b.WriteString(uploadAfter)
+	b.WriteString(refScriptSuffix)
+	return b.String()
 }
 
 // EvaluateResult is the result of EvaluateScript.
@@ -510,18 +684,11 @@ type EvaluateResult struct {
 	JSON   string `json:"json"`
 }
 
-// EvaluateScript calls the session's function in the page, with the ref's element when given, and returns its awaited result as JSON. A non-function expression is returned as its value.
-func EvaluateScript(function, resolveExpr string) string {
-	elementExpr := "undefined"
-	if resolveExpr != "" {
-		elementExpr = resolveExpr
-	}
-	return `(async () => {
-  const __kajiHasRef = ` + fmt.Sprintf("%t", resolveExpr != "") + `;
-  const __kajiElement = ` + elementExpr + `;
-  if (__kajiHasRef && (!__kajiElement || !__kajiElement.isConnected)) return { ok: false, reason: 'stale_ref' };
-  const __kajiFn = (
-` + function + `
+const (
+	evalPart1 = "(async () => {\n  const __kajiHasRef = "
+	evalPart2 = ";\n  const __kajiElement = "
+	evalPart3 = ";\n  if (__kajiHasRef && (!__kajiElement || !__kajiElement.isConnected)) return { ok: false, reason: 'stale_ref' };\n  const __kajiFn = (\n"
+	evalPart4 = `
   );
   const __kajiValue = typeof __kajiFn === 'function' ? await (__kajiHasRef ? __kajiFn(__kajiElement) : __kajiFn()) : await __kajiFn;
   let json;
@@ -529,6 +696,26 @@ func EvaluateScript(function, resolveExpr string) string {
   if (json === undefined) json = JSON.stringify(String(__kajiValue));
   return { ok: true, json };
 })()`
+)
+
+// EvaluateScript calls the session's function in the page, with the ref's element when given, and returns its awaited result as JSON. A non-function expression is returned as its value.
+func EvaluateScript(function, resolveExpr string) string {
+	hasRef := "false"
+	elementExpr := "undefined"
+	if resolveExpr != "" {
+		hasRef = "true"
+		elementExpr = resolveExpr
+	}
+	var b strings.Builder
+	b.Grow(len(evalPart1) + len(hasRef) + len(evalPart2) + len(elementExpr) + len(evalPart3) + len(function) + len(evalPart4))
+	b.WriteString(evalPart1)
+	b.WriteString(hasRef)
+	b.WriteString(evalPart2)
+	b.WriteString(elementExpr)
+	b.WriteString(evalPart3)
+	b.WriteString(function)
+	b.WriteString(evalPart4)
+	return b.String()
 }
 
 // BoundEvaluateJSON caps an evaluate result at Paseo's 80000-character bound.
@@ -548,12 +735,13 @@ func utf8RuneStart(b byte) bool { return b&0xC0 != 0x80 }
 // ConsoleScript returns the console entries the runtime kept, the last ones when the page has added more to them.
 const ConsoleScript = `(window.` + consoleGlobal + ` ? window.` + consoleGlobal + `.logs.slice(-200) : [])`
 
-// LogsScript returns the last console entries the runtime kept and the page's resource timing entries.
-func LogsScript(maxEntries int) string {
-	return fmt.Sprintf(`(() => {
-  const rt = window.%s;
-  const consoleEntries = rt ? rt.logs.slice(-%d) : [];
-  const network = performance.getEntriesByType('resource').concat(performance.getEntriesByType('navigation')).slice(-%d).map((e) => ({
+const (
+	logsPart1 = `(() => {
+  const rt = window.` + consoleGlobal + `;
+  const consoleEntries = rt ? rt.logs.slice(-`
+	logsPart2 = `) : [];
+  const network = performance.getEntriesByType('resource').concat(performance.getEntriesByType('navigation')).slice(-`
+	logsPart3 = `).map((e) => ({
     url: e.name,
     method: e.initiatorType === 'navigation' ? 'GET' : undefined,
     type: e.initiatorType || (e.entryType === 'navigation' ? 'navigation' : undefined),
@@ -563,7 +751,25 @@ func LogsScript(maxEntries int) string {
     transferSize: typeof e.transferSize === 'number' ? e.transferSize : undefined,
   }));
   return { console: consoleEntries, network };
-})()`, consoleGlobal, maxEntries, maxEntries)
+})()`
+
+	scrollToPart1 = `(() => { window.scrollTo({ left: `
+	scrollToPart2 = `, top: `
+	scrollToPart3 = `, behavior: 'instant' }); return window.scrollY; })()`
+)
+
+// LogsScript returns the last console entries the runtime kept and the page's resource timing entries.
+func LogsScript(maxEntries int) string {
+	var numBuf [24]byte
+	n := strconv.AppendInt(numBuf[:0], int64(maxEntries), 10)
+	var b strings.Builder
+	b.Grow(len(logsPart1) + len(logsPart2) + len(logsPart3) + 2*len(n))
+	b.WriteString(logsPart1)
+	b.Write(n)
+	b.WriteString(logsPart2)
+	b.Write(n)
+	b.WriteString(logsPart3)
+	return b.String()
 }
 
 // PageTextScript returns the page's visible text and URL for browser_wait.
@@ -574,7 +780,15 @@ const PageMetricsScript = `({ scrollX: window.scrollX, scrollY: window.scrollY, 
 
 // ScrollToScript scrolls the page to (x, y) at once.
 func ScrollToScript(x, y float64) string {
-	return fmt.Sprintf(`(() => { window.scrollTo({ left: %g, top: %g, behavior: 'instant' }); return window.scrollY; })()`, x, y)
+	var numBuf [32]byte
+	var b strings.Builder
+	b.Grow(len(scrollToPart1) + len(scrollToPart2) + len(scrollToPart3) + 48)
+	b.WriteString(scrollToPart1)
+	b.Write(strconv.AppendFloat(numBuf[:0], x, 'g', -1, 64))
+	b.WriteString(scrollToPart2)
+	b.Write(strconv.AppendFloat(numBuf[:0], y, 'g', -1, 64))
+	b.WriteString(scrollToPart3)
+	return b.String()
 }
 
 // PageMetrics is PageMetricsScript's result.

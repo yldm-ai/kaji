@@ -296,17 +296,17 @@ func (c *Concept) attribute(w *strings.Builder, n *html.Node, a html.Attribute) 
 		// The page's style sheet is not part of a file, so a class would lose its look there.
 		c.report(Unsupported, key)
 		return
-	case containsFoldASCII(value, "currentcolor"):
+	case len(value) >= len("currentcolor") && containsFoldASCII(value, "currentcolor"):
 		c.report(Unsupported, "currentColor")
 		return
-	case containsFoldASCII(value, "var("):
+	case len(value) >= len("var(") && strings.IndexByte(value, '(') >= 0 && containsFoldASCII(value, "var("):
 		c.report(Unsupported, "var()")
 		return
 	case !validAttrKey(key):
 		c.report(Unsupported, key)
 		return
 	}
-	if key == "href" && !strings.HasPrefix(value, "#") || external(value) {
+	if key == "href" && !strings.HasPrefix(value, "#") || (len(value) >= 4 && strings.IndexByte(value, '(') >= 0 && external(value)) {
 		c.report(External, "<"+n.Data+">")
 		return
 	}
@@ -398,12 +398,20 @@ func external(value string) bool {
 	return false
 }
 
+var htmlAttrEscaper = strings.NewReplacer(
+	"&", "&amp;",
+	"'", "&#39;",
+	"<", "&lt;",
+	">", "&gt;",
+	`"`, "&#34;",
+)
+
 func writeHTMLEscaped(w *strings.Builder, s string) {
 	if !strings.ContainsAny(s, "&'<>\"") {
 		w.WriteString(s)
 		return
 	}
-	w.WriteString(html.EscapeString(s))
+	_, _ = htmlAttrEscaper.WriteString(w, s)
 }
 
 func (c *Concept) report(p Problem, detail string) {
