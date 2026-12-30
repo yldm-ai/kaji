@@ -725,3 +725,193 @@ func TestParseTestFlightStatus(t *testing.T) {
 		}
 	})
 }
+
+// acceptedPhoneChange pushes a change of the phone app with its acceptance.
+func (r *phoneTestRepo) acceptedPhoneChange(text, pull string) string {
+	r.t.Helper()
+	r.writeFile("apps/companion/main.go", "package main\nfunc main() { println(\""+text+"\") }\n")
+	c := r.commit("Change the phone app (" + pull + ")")
+	r.push()
+	return r.writeAcceptance(c, []string{pull})
+}
+
+// phoneRunner returns a runner whose steps pass. done has the steps in their order.
+func (r *phoneTestRepo) phoneRunner(dir string) (runner *PhoneRunner, done *[]string) {
+	done = new([]string)
+	step := func(name string) { *done = append(*done, name) }
+	return &PhoneRunner{
+		Dir: dir,
+		Source: &PhoneSource{
+			URL: "file://" + r.remote, Branch: "main", Dir: dir,
+			RunSimulator: func(context.Context, string, string, int) (PhoneSimulatorResult, error) {
+				step("simulator")
+				return PhoneSimulatorResult{Passed: true, Screenshots: []string{"phone/unpaired.png"}}, nil
+			},
+			BuildStore: func(context.Context, string, PhoneVersion, int) (string, error) {
+				step("build")
+				return "app.ipa", nil
+			},
+			UploadTestFlight: func(context.Context, string, string) error {
+				step("upload")
+				return nil
+			},
+			VerifyTestFlight: func(_ context.Context, _ string, build int) (PhoneTestFlightResult, error) {
+				step("verify")
+				return PhoneTestFlightResult{BuildNumber: build, ProcessingState: "VALID", TestFlightState: "IN_BETA_TESTING"}, nil
+			},
+		},
+		Tell: func(event string, _ protocol.HookRollout) { step(event) },
+	}, done
+}
+
+func phoneNow(t *testing.T, r *PhoneRunner) PhoneRollout {
+	t.Helper()
+	ro, err := r.Now(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ro
+}
+
+func TestPhoneUploadIsKnownWhateverBecomesOfTheWait(t *testing.T) {
+	for _, c := range []struct {
+		state     string
+		wantPhase string
+		wantSteps string
+	}{
+		// App Store Connect did not answer in time: TestFlight has the build.
+		{"PROCESSING", PhonePhaseSkipped, ""},
+		// Apple refused the build, so nobody has the app yet.
+		{"INVALID", PhonePhaseDone, "rollout.build_started simulator build upload verify rollout.done"},
+	} {
+		t.Run(c.state, func(t *testing.T) {
+			repo, dir := newPhoneTestRepo(t), t.TempDir()
+			repo.acceptedPhoneChange("one", "#1950")
+			runner, _ := repo.phoneRunner(dir)
+			runner.Source.VerifyTestFlight = func(_ context.Context, _ string, build int) (PhoneTestFlightResult, error) {
+				return PhoneTestFlightResult{BuildNumber: build, ProcessingState: c.state}, errors.New("not ready")
+			}
+			first := phoneNow(t, runner)
+			if first.Phase != PhonePhaseFailed {
+				t.Fatalf("phase %q, want failed", first.Phase)
+			}
+			repo.writeFile("server/main.go", "package server\nconst v = 2\n")
+			repo.commit("Change only the server (#1951)")
+			repo.push()
+			runner, done := repo.phoneRunner(dir)
+			second := phoneNow(t, runner)
+			if got := strings.Join(*done, " "); second.Phase != c.wantPhase || got != c.wantSteps {
+				t.Fatalf("the same app again: phase %q, steps %q; want %q, %q", second.Phase, got, c.wantPhase, c.wantSteps)
+			}
+			if second.Phase == PhonePhaseDone && second.BuildNumber <= first.BuildNumber {
+				t.Fatalf("build %d after %d", second.BuildNumber, first.BuildNumber)
+			}
+		})
+	}
+}
+
+func TestStoppedPhoneRolloutGoesOn(t *testing.T) {
+	for _, c := range []struct{ stopped, wantSteps string }{
+		{"simulator", "rollout.build_started simulator build upload verify rollout.done"},
+		{"verify", "verify rollout.done"},
+	} {
+		t.Run(c.stopped, func(t *testing.T) {
+			repo, dir := newPhoneTestRepo(t), t.TempDir()
+			commit := repo.acceptedPhoneChange("one", "#1950")
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			runner, done := repo.phoneRunner(dir)
+			if c.stopped == "simulator" {
+				runner.Source.RunSimulator = func(ctx context.Context, _, _ string, _ int) (PhoneSimulatorResult, error) {
+					stop()
+					return PhoneSimulatorResult{}, ctx.Err()
+				}
+			} else {
+				runner.Source.VerifyTestFlight = func(ctx context.Context, _ string, build int) (PhoneTestFlightResult, error) {
+					stop()
+					return PhoneTestFlightResult{BuildNumber: build}, ctx.Err()
+				}
+			}
+			_, _ = runner.Now(ctx)
+			if got := strings.Join(*done, " "); strings.Contains(got, "failed") {
+				t.Errorf("a stop was reported as a failure: %s", got)
+			}
+
+			runner, done = repo.phoneRunner(dir)
+			if err := runner.load(); err != nil {
+				t.Fatal(err)
+			}
+			if err := runner.step(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(*done, " "); got != c.wantSteps {
+				t.Errorf("after the restart: %q, want %q", got, c.wantSteps)
+			}
+			if ro := runner.state.Rollout; ro == nil || ro.Phase != PhonePhaseDone || ro.Commit != commit {
+				t.Errorf("rollout %+v", ro)
+			}
+		})
+	}
+}
+
+func TestPhoneDryRunLeavesTheWatchItsWork(t *testing.T) {
+	repo, dir := newPhoneTestRepo(t), t.TempDir()
+	watch, _ := repo.phoneRunner(dir)
+	if err := watch.step(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	repo.acceptedPhoneChange("one", "#1950")
+	dry, _ := repo.phoneRunner(dir)
+	dry.DryRun = true
+	if ro := phoneNow(t, dry); ro.Phase != PhonePhaseDryRun {
+		t.Fatalf("phase %q", ro.Phase)
+	}
+	watch, done := repo.phoneRunner(dir)
+	if err := watch.load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := watch.step(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(*done, " "); !strings.Contains(got, "upload") {
+		t.Fatalf("the watch after a dry run did %q", got)
+	}
+}
+
+func TestPhoneNowSaysThatItLacksSpace(t *testing.T) {
+	repo, dir := newPhoneTestRepo(t), t.TempDir()
+	repo.acceptedPhoneChange("one", "#1950")
+	runner, _ := repo.phoneRunner(dir)
+	phoneNow(t, runner)
+	repo.acceptedPhoneChange("two", "#1952")
+	runner, _ = repo.phoneRunner(dir)
+	runner.Source.MinFree, runner.Source.free = 10, func(string) (int64, error) { return 1, nil }
+	if ro, err := runner.Now(t.Context()); err == nil {
+		t.Fatalf("without space it answered with an earlier rollout: %+v", ro)
+	}
+}
+
+func TestPhoneBuildThatHangsGivesItsSlotBack(t *testing.T) {
+	repo, dir := newPhoneTestRepo(t), t.TempDir()
+	repo.acceptedPhoneChange("one", "#1950")
+	runner, _ := repo.phoneRunner(dir)
+	slots := devrelease.NewBuildSlotPool(t.TempDir(), 1)
+	runner.Source.BuildSlots, runner.Source.buildTimeout = slots, 50*time.Millisecond
+	runner.Source.BuildStore = func(ctx context.Context, _ string, _ PhoneVersion, _ int) (string, error) {
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * time.Second):
+			t.Error("nobody stopped the build")
+		}
+		return "", errors.New("signal: killed")
+	}
+	ro := phoneNow(t, runner)
+	if ro.Phase != PhonePhaseFailed || !strings.Contains(ro.Error, "did not end within") {
+		t.Errorf("phase %q, error %q", ro.Phase, ro.Error)
+	}
+	slot, ok, err := slots.TryAcquire("server")
+	if err != nil || !ok {
+		t.Fatalf("the slot is still taken: %v", err)
+	}
+	slot.Release()
+}
