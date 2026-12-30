@@ -32,9 +32,9 @@ const (
 // Errors a client sees when it cannot start a stream.
 var (
 	ErrDisabled      = errors.New("remote desktop is turned off on this computer; turn it on in Kaji's settings there")
-	ErrNoScreenGrant = errors.New("this computer has not let Kaji record its screen; allow it in System Settings → Privacy & Security → Screen Recording")
+	ErrNoScreenGrant = errors.New("this computer has not let Kaji record its screen; allow it in System Settings → Privacy & Security → Screen Recording, and if it is on there already, remove it from the list and add it again")
 	// ErrNoInputGrant is an input the OS would drop without a word: macOS discards posted events from a process without the Accessibility grant.
-	ErrNoInputGrant = errors.New("this computer has not let Kaji control it; allow it in System Settings → Privacy & Security → Accessibility")
+	ErrNoInputGrant = errors.New("this computer has not let Kaji control it; allow it in System Settings → Privacy & Security → Accessibility, and if it is on there already, remove it from the list and add it again")
 	ErrNoStream     = errors.New("no such remote desktop stream")
 	errDeviceGone   = errors.New("this device is not attached any more")
 )

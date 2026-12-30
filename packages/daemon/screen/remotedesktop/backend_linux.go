@@ -11,7 +11,7 @@ import (
 )
 
 // NewBackend returns Linux's backend, robotgo's pure-Go X11 bindings over the session's X server. A Wayland session or a daemon started without DISPLAY has no screen it may capture.
-func NewBackend() Backend { return x11Backend{} }
+func NewBackend(string) Backend { return x11Backend{} }
 
 type x11Backend struct{}
 

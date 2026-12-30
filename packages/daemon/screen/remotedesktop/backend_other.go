@@ -3,4 +3,4 @@
 package remotedesktop
 
 // NewBackend returns a backend that reports remote desktop unsupported on this platform.
-func NewBackend() Backend { return unsupported{reason: "this platform has no screen capture"} }
+func NewBackend(string) Backend { return unsupported{reason: "this platform has no screen capture"} }
