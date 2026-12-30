@@ -294,7 +294,7 @@ func (d *Daemon) gcDiskLow(cfg protocol.GCConfig) bool {
 	return false
 }
 
-// collectGarbage removes what nothing needs any more, or with dryRun only finds it. With protocol.GCTriggerUpkeep it leaves worktrees and temporary files alone. Each kind is collected on its own, so what fails for one is reported and the others go on.
+// collectGarbage removes what nothing needs any more, or with dryRun only finds it. With protocol.GCTriggerUpkeep it leaves worktrees and temporary files alone, except that on a low disk what killed Go builds left goes before the build caches have to give anything. Each kind is collected on its own, so what fails for one is reported and the others go on.
 func (d *Daemon) collectGarbage(ctx context.Context, trigger string, dryRun bool) (protocol.GCReport, error) {
 	g := d.gc
 	g.mu.Lock()
@@ -326,10 +326,10 @@ func (d *Daemon) collectGarbage(ctx context.Context, trigger string, dryRun bool
 		}
 	}
 	upkeep := trigger == protocol.GCTriggerUpkeep
-	if upkeep {
+	if upkeep && !d.gcDiskLow(cfg) {
 		cfg.TempHours = 0
 	}
-	add(collectFiles(ctx, home, cfg, dryRun))
+	add(collectFiles(ctx, home, cfg, upkeep, dryRun))
 	if !upkeep && ctx.Err() == nil {
 		items, kept, err := d.collectWorktrees(ctx, cfg.ArchivedWorktreeDays, dryRun)
 		rep.Kept = kept
