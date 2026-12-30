@@ -4,6 +4,7 @@ package rollout
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -48,9 +49,13 @@ const (
 	DefaultPhoneLimit             = 10 * time.Minute
 	DefaultPhoneSimulatorTimeout  = 15 * time.Minute
 	DefaultPhoneTestFlightTimeout = 45 * time.Minute
-	DefaultPhoneTestFlightPoll    = 30 * time.Second
-	DefaultPhoneSimulatorPattern  = "TestUnpairedPhone"
-	minScreenshotBytes            = 1000
+	// A store build that waits for an answer nobody gives, such as one of the keychain, would hold the build slot and with it every rollout of the server.
+	phoneBuildTimeout            = 90 * time.Minute
+	phoneUploadTimeout           = 2 * time.Hour
+	phoneScriptTimeout           = 10 * time.Minute
+	DefaultPhoneTestFlightPoll   = 30 * time.Second
+	DefaultPhoneSimulatorPattern = "TestUnpairedPhone"
+	minScreenshotBytes           = 1000
 )
 
 // PhoneState is persisted in phone-state.json so restarts continue where the last watch stopped.
@@ -124,14 +129,14 @@ type PhoneChangeReport struct {
 
 // PhoneSource manages git fetching, worktree creation, acceptance gating, building, uploading, and TestFlight verification for the iOS companion app.
 type PhoneSource struct {
-	URL, Branch, Dir string
-	MinFree          int64
-	BuildSlots       *devrelease.BuildSlotPool
-	BuildJobs        int
-	SimulatorPattern string
-	SimulatorTimeout time.Duration
+	URL, Branch, Dir  string
+	MinFree           int64
+	BuildSlots        *devrelease.BuildSlotPool
+	BuildJobs         int
+	SimulatorPattern  string
+	SimulatorTimeout  time.Duration
 	TestFlightTimeout time.Duration
-	TestFlightPoll   time.Duration
+	TestFlightPoll    time.Duration
 	// RequireCI checks .github/scripts/clients-passed.sh before building a store package.
 	RequireCI bool
 	Log       func(format string, args ...any)
@@ -143,6 +148,7 @@ type PhoneSource struct {
 	UploadTestFlight func(ctx context.Context, worktree, ipaPath string) error
 	VerifyTestFlight func(ctx context.Context, worktree string, expectedBuild int) (PhoneTestFlightResult, error)
 	free             func(dir string) (int64, error)
+	buildTimeout     time.Duration // 0 is phoneBuildTimeout
 }
 
 // PhoneRunner watches a branch for phone changes, coalesces rapid merges, runs the iOS simulator acceptance gate first, and only then builds and uploads to TestFlight.
@@ -157,11 +163,13 @@ type PhoneRunner struct {
 	Tell               func(eventType string, r protocol.HookRollout)
 
 	// Optional overrides for unit tests.
-	Head   func(ctx context.Context) (string, error)
-	Fetch  func(ctx context.Context) error
-	NowFn  func() time.Time
+	Head  func(ctx context.Context) (string, error)
+	Fetch func(ctx context.Context) error
+	NowFn func() time.Time
 
 	state PhoneState
+	// kept is the state that Watch or Now found.
+	kept PhoneState
 }
 
 func phoneStatePath(dir string) string   { return filepath.Join(dir, "phone-state.json") }
@@ -487,10 +495,9 @@ func (s *PhoneSource) defaultRunSimulator(ctx context.Context, worktree, _ strin
 	cmd := exec.CommandContext(sctx, "go", args...)
 	cmd.Dir = worktree
 	cmd.Env = withBuildJobsEnv(os.Environ(), jobs)
-	procgroup.KillOnCancel(cmd)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	err := cmd.Run()
+	err := runPhoneTool(cmd)
 	dur := int(time.Since(started).Round(time.Second).Seconds())
 	res := PhoneSimulatorResult{
 		Command:     "go " + strings.Join(args, " "),
@@ -570,10 +577,29 @@ func (s *PhoneSource) buildStorePackage(ctx context.Context, worktree string, v 
 		}
 		defer slot.Release()
 	}
-	if s.BuildStore != nil {
-		return s.BuildStore(ctx, worktree, v, jobs)
+	build := s.BuildStore
+	if build == nil {
+		build = s.defaultBuildStore
 	}
-	return s.defaultBuildStore(ctx, worktree, v, jobs)
+	timeout := cmp.Or(s.buildTimeout, phoneBuildTimeout)
+	bctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	ipa, err := build(bctx, worktree, v, jobs)
+	if err != nil && bctx.Err() != nil && ctx.Err() == nil {
+		return "", fmt.Errorf("the store build did not end within %s: %w", timeout, err)
+	}
+	return ipa, err
+}
+
+// runPhoneTool runs cmd and stops it with everything it started when its context ends. What went on without it, such as a simulator, may keep its output open, which does not hold up the rollout.
+func runPhoneTool(cmd *exec.Cmd) error {
+	procgroup.KillOnCancel(cmd)
+	cmd.WaitDelay = time.Minute
+	err := cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		return nil
+	}
+	return err
 }
 
 func (s *PhoneSource) defaultBuildStore(ctx context.Context, worktree string, v PhoneVersion, jobs int) (string, error) {
@@ -594,10 +620,9 @@ func (s *PhoneSource) defaultBuildStore(ctx context.Context, worktree string, v 
 	)
 	cmd.Dir = worktree
 	cmd.Env = withBuildJobsEnv(os.Environ(), jobs)
-	procgroup.KillOnCancel(cmd)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Run(); err != nil {
+	if err := runPhoneTool(cmd); err != nil {
 		return "", fmt.Errorf("nsgo store build failed: %w: %s", err, tailOutput(out.String(), 1500))
 	}
 	ipa, err := findBuiltIPA(filepath.Join(worktree, "apps", "companion"))
@@ -639,6 +664,8 @@ func (s *PhoneSource) uploadToTestFlight(ctx context.Context, worktree, ipaPath 
 	if s.UploadTestFlight != nil {
 		return s.UploadTestFlight(ctx, worktree, ipaPath)
 	}
+	ctx, cancel := context.WithTimeout(ctx, phoneUploadTimeout)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, "go", "tool", "nsgo", "publish", "ios",
 		"-listings", "apps/companion/store",
 		"-uses-non-exempt-encryption=false",
@@ -646,10 +673,9 @@ func (s *PhoneSource) uploadToTestFlight(ctx context.Context, worktree, ipaPath 
 		ipaPath,
 	)
 	cmd.Dir = worktree
-	procgroup.KillOnCancel(cmd)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Run(); err != nil {
+	if err := runPhoneTool(cmd); err != nil {
 		return fmt.Errorf("TestFlight upload failed: %w: %s", err, tailOutput(out.String(), 1500))
 	}
 	return nil
@@ -685,10 +711,9 @@ func (s *PhoneSource) verifyTestFlightBuild(ctx context.Context, worktree string
 			"apps/companion",
 		)
 		cmd.Dir = worktree
-		procgroup.KillOnCancel(cmd)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		runErr := cmd.Run()
+		runErr := runPhoneTool(cmd)
 		cancel()
 
 		res, ready, fatalErr := ParseTestFlightStatus(stdout.Bytes(), expectedBuild)
@@ -719,7 +744,7 @@ type nsgoPublishStatusReport struct {
 			ID       string `json:"id"`
 			BundleID string `json:"bundleId"`
 		} `json:"app"`
-		LatestBuild *nsgoASCBuild `json:"latestBuild"`
+		LatestBuild *nsgoASCBuild  `json:"latestBuild"`
 		Builds      []nsgoASCBuild `json:"builds"`
 		TestFlight  *struct {
 			InternalBuildState string `json:"internalBuildState"`
@@ -798,12 +823,14 @@ func ParseTestFlightStatus(data []byte, expectedBuild int) (PhoneTestFlightResul
 }
 
 func runRepoScript(ctx context.Context, worktree, relScript string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, phoneScriptTimeout)
+	defer cancel()
 	scriptPath := filepath.Join(worktree, filepath.FromSlash(relScript))
 	cmd := exec.CommandContext(ctx, "bash", append([]string{scriptPath}, args...)...)
 	cmd.Dir = worktree
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runPhoneTool(cmd); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = strings.TrimSpace(stdout.String())
@@ -858,8 +885,19 @@ func (r *PhoneRunner) fetch(ctx context.Context) error {
 	return r.Source.Fetch(ctx)
 }
 
+func (r *PhoneRunner) load() (err error) {
+	r.state, err = LoadPhoneState(r.Dir)
+	r.kept = r.state
+	return err
+}
+
+// save writes the state. A dry run uploads nothing, so it leaves what the next watch has to do as it was.
 func (r *PhoneRunner) save() error {
-	return devrelease.WriteJSON(phoneStatePath(r.Dir), r.state)
+	st := r.state
+	if r.DryRun {
+		st.Head, st.Pending = r.kept.Head, r.kept.Pending
+	}
+	return devrelease.WriteJSON(phoneStatePath(r.Dir), st)
 }
 
 func (r *PhoneRunner) tell(eventType string, ro *PhoneRollout) {
@@ -892,8 +930,7 @@ func (r *PhoneRunner) tell(eventType string, ro *PhoneRollout) {
 
 // Watch follows the branch, coalesces rapid merges, runs the iOS simulator acceptance gate first, and uploads accepted phone builds to TestFlight.
 func (r *PhoneRunner) Watch(ctx context.Context) error {
-	var err error
-	if r.state, err = LoadPhoneState(r.Dir); err != nil {
+	if err := r.load(); err != nil {
 		return err
 	}
 	poll := r.Poll
@@ -916,8 +953,7 @@ func (r *PhoneRunner) Watch(ctx context.Context) error {
 
 // Now processes the newest commit on the branch immediately without waiting for the quiet period.
 func (r *PhoneRunner) Now(ctx context.Context) (PhoneRollout, error) {
-	var err error
-	if r.state, err = LoadPhoneState(r.Dir); err != nil {
+	if err := r.load(); err != nil {
 		return PhoneRollout{}, err
 	}
 	head, err := r.head(ctx)
@@ -969,7 +1005,7 @@ func (r *PhoneRunner) observe(head string) error {
 		return nil
 	case r.state.Head == "":
 		r.log("watching phone changes from %s on", short(head))
-	case r.state.Rollout != nil && r.state.Rollout.Commit == head:
+	case r.state.Rollout != nil && r.state.Rollout.Commit == head && !r.state.Rollout.DryRun:
 		r.state.Pending = nil
 	case r.state.Pending == nil:
 		p := &Pending{Commit: head, Since: now, Changed: now}
@@ -998,7 +1034,11 @@ func (r *PhoneRunner) clearPending(commit string) {
 	}
 }
 
-func (r *PhoneRunner) fail(ro *PhoneRollout, eventType, reason string) error {
+// fail records what ended ro. A rollout that was stopped did not fail: its commit stays pending, and the next watch goes on with it.
+func (r *PhoneRunner) fail(ctx context.Context, ro *PhoneRollout, eventType, reason string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	now := r.now()
 	ro.Phase = PhonePhaseFailed
 	ro.Error = reason
@@ -1014,8 +1054,7 @@ func (r *PhoneRunner) process(ctx context.Context, commit string) error {
 		return fmt.Errorf("fetch %s: %w", short(commit), err)
 	}
 	if err := r.Source.checkSpace(); err != nil {
-		r.log("%s waits: %v", short(commit), err)
-		return nil
+		return fmt.Errorf("%s waits: %w", short(commit), err)
 	}
 
 	worktree, cleanup, err := r.Source.checkoutWorktree(ctx, commit)
@@ -1024,11 +1063,15 @@ func (r *PhoneRunner) process(ctx context.Context, commit string) error {
 	}
 	defer cleanup()
 
+	if ro := r.state.Rollout; ro != nil && ro.Commit == commit && ro.Phase == PhonePhaseVerifying && !r.DryRun {
+		return r.verify(ctx, worktree, ro)
+	}
+
 	changes, err := r.Source.InspectChanges(ctx, worktree, commit, r.state.LastUploadedHash)
 	if err != nil {
 		ro := &PhoneRollout{Commit: commit, DryRun: r.DryRun, StartedAt: r.now()}
 		r.state.Rollout = ro
-		return r.fail(ro, protocol.HookRolloutBuildFailed, err.Error())
+		return r.fail(ctx, ro, protocol.HookRolloutBuildFailed, err.Error())
 	}
 
 	now := r.now()
@@ -1061,7 +1104,7 @@ func (r *PhoneRunner) process(ctx context.Context, commit string) error {
 	ver, err := r.Source.ComputeVersion(ctx, worktree, commit, r.state.LastBuildNumber, r.state.LastVersion)
 	if err != nil {
 		r.state.Rollout = ro
-		return r.fail(ro, protocol.HookRolloutBuildFailed, err.Error())
+		return r.fail(ctx, ro, protocol.HookRolloutBuildFailed, err.Error())
 	}
 	ro.Version = ver.Version
 	ro.BuildNumber = ver.BuildNumber
@@ -1077,7 +1120,7 @@ func (r *PhoneRunner) process(ctx context.Context, commit string) error {
 	// Gate 1: recorded simulator acceptance in apps/companion/acceptance/acceptance.json (merged is not accepted).
 	summary, err := r.Source.CheckAccepted(ctx, worktree, commit)
 	if err != nil {
-		return r.fail(ro, protocol.HookRolloutBuildFailed, err.Error())
+		return r.fail(ctx, ro, protocol.HookRolloutBuildFailed, err.Error())
 	}
 	ro.AcceptanceSummary = summary
 	r.log("recorded acceptance check passed: %s", summary)
@@ -1086,16 +1129,16 @@ func (r *PhoneRunner) process(ctx context.Context, commit string) error {
 	simRes, err := r.Source.runSimulatorGate(ctx, worktree, commit)
 	ro.Simulator = &simRes
 	if err != nil {
-		return r.fail(ro, protocol.HookRolloutBuildFailed, err.Error())
+		return r.fail(ctx, ro, protocol.HookRolloutBuildFailed, err.Error())
 	}
 	if !simRes.Passed || len(simRes.Screenshots) == 0 {
-		return r.fail(ro, protocol.HookRolloutBuildFailed, "iOS simulator acceptance gate did not record PASS with screenshots")
+		return r.fail(ctx, ro, protocol.HookRolloutBuildFailed, "iOS simulator acceptance gate did not record PASS with screenshots")
 	}
 	r.log("iOS simulator acceptance gate passed (%d screenshots: %s)", len(simRes.Screenshots), strings.Join(simRes.Screenshots, ", "))
 
 	// Gate 3: client tests gate.
 	if err := r.Source.checkClients(ctx, worktree, commit); err != nil {
-		return r.fail(ro, protocol.HookRolloutBuildFailed, err.Error())
+		return r.fail(ctx, ro, protocol.HookRolloutBuildFailed, err.Error())
 	}
 
 	// Dry run stops strictly before building or uploading a store package.
@@ -1117,7 +1160,7 @@ func (r *PhoneRunner) process(ctx context.Context, commit string) error {
 	r.log("building iOS store package %s (%d)", ver.Version, ver.BuildNumber)
 	ipaPath, err := r.Source.buildStorePackage(ctx, worktree, ver, commit)
 	if err != nil {
-		return r.fail(ro, protocol.HookRolloutBuildFailed, err.Error())
+		return r.fail(ctx, ro, protocol.HookRolloutBuildFailed, err.Error())
 	}
 
 	// Upload IPA to TestFlight (network only; Studio build slot already released).
@@ -1127,30 +1170,39 @@ func (r *PhoneRunner) process(ctx context.Context, commit string) error {
 	}
 	r.log("uploading iOS phone build %s (%d) to TestFlight", ver.Version, ver.BuildNumber)
 	if err := r.Source.uploadToTestFlight(ctx, worktree, ipaPath); err != nil {
-		return r.fail(ro, protocol.HookRolloutFailed, err.Error())
+		return r.fail(ctx, ro, protocol.HookRolloutFailed, err.Error())
 	}
 
-	// Poll App Store Connect until this exact build number reaches VALID and IN_BETA_TESTING / READY_FOR_BETA_TESTING.
+	// Apple has the build now, whatever becomes of the wait for it: the same app is not uploaded again, and its number is taken.
+	r.state.LastUploadedHash = changes.UIHash
+	r.state.LastUploadedCommit = commit
+	r.state.LastBuildNumber = ver.BuildNumber
+	r.state.LastVersion = ver.Version
 	ro.Phase = PhonePhaseVerifying
 	if err := r.save(); err != nil {
 		return err
 	}
-	r.log("waiting for TestFlight build %d to reach VALID and IN_BETA_TESTING", ver.BuildNumber)
-	tfRes, err := r.Source.verifyTestFlightBuild(ctx, worktree, ver.BuildNumber)
+	return r.verify(ctx, worktree, ro)
+}
+
+// verify polls App Store Connect until the uploaded build of ro reaches VALID and IN_BETA_TESTING / READY_FOR_BETA_TESTING.
+func (r *PhoneRunner) verify(ctx context.Context, worktree string, ro *PhoneRollout) error {
+	r.log("waiting for TestFlight build %d to reach VALID and IN_BETA_TESTING", ro.BuildNumber)
+	tfRes, err := r.Source.verifyTestFlightBuild(ctx, worktree, ro.BuildNumber)
 	ro.TestFlight = &tfRes
 	if err != nil {
-		return r.fail(ro, protocol.HookRolloutFailed, err.Error())
+		if tfRes.ProcessingState == "FAILED" || tfRes.ProcessingState == "INVALID" {
+			// Nobody gets this build, so the next commit brings the same app again.
+			r.state.LastUploadedHash, r.state.LastUploadedCommit = "", ""
+		}
+		return r.fail(ctx, ro, protocol.HookRolloutFailed, err.Error())
 	}
 
 	finished := r.now()
 	ro.Phase = PhonePhaseDone
 	ro.FinishedAt = &finished
-	r.state.LastUploadedHash = changes.UIHash
-	r.state.LastUploadedCommit = commit
-	r.state.LastBuildNumber = ver.BuildNumber
-	r.state.LastVersion = ver.Version
-	r.clearPending(commit)
-	r.log("iOS phone client %s (%d) is on TestFlight (%s, %s)", ver.Version, ver.BuildNumber, tfRes.ProcessingState, tfRes.TestFlightState)
+	r.clearPending(ro.Commit)
+	r.log("iOS phone client %s (%d) is on TestFlight (%s, %s)", ro.Version, ro.BuildNumber, tfRes.ProcessingState, tfRes.TestFlightState)
 	r.tell(protocol.HookRolloutDone, ro)
 	return r.save()
 }
