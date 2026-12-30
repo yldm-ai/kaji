@@ -5,9 +5,6 @@ package devrelease
 import (
 	"context"
 	"errors"
-	"math"
-	"os"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
