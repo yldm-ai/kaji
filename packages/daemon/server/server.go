@@ -1014,6 +1014,9 @@ func (d *Daemon) Close() {
 	}
 	// After running turns were marked for resume: stopping the providers kills their helper processes (Claude sessions), which ends those turns.
 	d.closeProviders()
+	if d.sessions != nil {
+		d.sessions.CutTurnsForClose()
+	}
 	d.stopMirrors()
 	if d.placements != nil {
 		d.placements.interrupt()
@@ -1142,6 +1145,7 @@ func (d *Daemon) Close() {
 	d.stopSnoozeWake()
 	d.attnDispatch.Wait()
 	if d.sessions != nil {
+		d.sessions.WaitForCutTurns()
 		d.sessions.SaveText()
 		d.sessions.SaveSwarmTime()
 		d.sessions.CloseCheckpoints()

@@ -166,7 +166,9 @@ func (m *Manager) resumeTurn(la *liveSession, snap protocol.SessionSnapshot, sys
 		for _, row := range rows {
 			if row.Item.Type == protocol.TimelineCompaction && row.Item.Compaction != nil {
 				m.watchCompaction(la, snap.ID, turnID, row, startedAt)
+				over := m.beginRun()
 				go func() {
+					defer over()
 					res, err := host.ResumeTurn(ctx, req, sink)
 					m.endCompaction(la, snap, sink, row, startedAt, res, err)
 				}()
@@ -178,7 +180,9 @@ func (m *Manager) resumeTurn(la *liveSession, snap protocol.SessionSnapshot, sys
 	m.watchTurnLimits(la, snap, turnID, "", m.limitConfig())
 	steerCh, stopSteering := m.openSteering(la, snap.Provider, rows)
 	req.SteerCh = steerCh
+	over := m.beginRun()
 	go func() {
+		defer over()
 		defer stopSteering()
 		res, err := host.ResumeTurn(ctx, req, sink)
 		m.endTurn(ctx, la, snap, sink, startedAt, res, err, m.lifecycleHooks())

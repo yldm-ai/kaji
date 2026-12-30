@@ -107,6 +107,8 @@ type liveSession struct {
 	lastTurnCanceled bool
 	// stoppedTurnID is the turn Abort was called on, and cutTurnID the latest turn that ended before it was done (see turn_end.go).
 	stoppedTurnID, cutTurnID string
+	// promptedTurnID is the turn whose prompt its agent was given last.
+	promptedTurnID string
 	// spokenAfterTurnID is the turn that still ended when somebody spoke to the session after its stop (see goesOnLocked in stop.go).
 	spokenAfterTurnID string
 	// abortedTurnID is the turn Abort was called on; stoppedTurnID may also be one the scheduler paused.
@@ -223,6 +225,8 @@ type Manager struct {
 	// closing holds turns for good once the daemon closes, and starting counts the prompts on their way to a turn or into a queue then (see restart_hold.go).
 	closing  atomic.Bool
 	starting atomic.Int64
+	// running counts the turns and compactions whose end this daemon still has to write down (see restart_hold.go).
+	running atomic.Int64
 	// autoCompactDefault reads the daemon's auto-compact setting (see compaction.go).
 	autoCompactDefault func() protocol.AutoCompactConfig
 	// checkpoints are the turn checkpoints being taken (see turn_checkpoint.go).
@@ -1074,7 +1078,11 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 
 	m.watchTurn(la, snap.ID, turnID, req.TurnStallMinutes)
 	m.watchTurnLimits(la, snap, turnID, waive, limitCfg)
-	go m.executeTurn(ctx, la, turnID, in)
+	over := m.beginRun()
+	go func() {
+		defer over()
+		m.executeTurn(ctx, la, turnID, in)
+	}()
 	return snap, nil
 }
 
@@ -1258,6 +1266,9 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveSession, turnID strin
 	applyOpenLaunch(&turnReq, launch)
 
 	m.tellMcpProblems(la, sink, snap)
+	la.mu.Lock()
+	la.promptedTurnID = turnID
+	la.mu.Unlock()
 	startedAt := time.Now()
 	res, err := m.runProviderTurn(ctx, la, prov, turnReq, sink)
 	m.endTurn(ctx, la, snap, sink, startedAt, res, err, hooks)
@@ -1448,6 +1459,13 @@ func (m *Manager) endTurn(ctx context.Context, la *liveSession, snap protocol.Se
 		sink.leave()
 		la.mu.Lock()
 		unread := la.closeSteeringLocked()
+		if la.abortedTurnID == turnID && la.snap.Labels[resumeOnStartupLabel] != "" {
+			// The user stopped it right before the daemon closed. Should it not go on in a worker, nobody wants it back.
+			la.dropResumeMarkLocked()
+			if saved, err := m.store.SaveSession(la.snap); err == nil {
+				la.snap = saved
+			}
+		}
 		la.mu.Unlock()
 		m.requeueLateSteers(la, append(res.Undelivered, unread...))
 		m.leaveTurn(snap.ID, turnID)

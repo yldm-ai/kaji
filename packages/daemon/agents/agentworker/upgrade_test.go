@@ -4,10 +4,16 @@ package agentworker_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/agents/agentworker"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -40,6 +46,76 @@ func (f *fixture) busy(what string, ok func(protocol.DaemonBusy) bool) {
 }
 
 func detached(b protocol.DaemonBusy) bool { return !b.Busy && b.DetachedTurns == 1 }
+
+// hangingWorker writes a worker command to path that never listens, and returns a func that waits until it runs.
+func hangingWorker(t *testing.T, path string) (started func()) {
+	t.Helper()
+	mark := path + ".started"
+	if err := os.WriteFile(path, fmt.Appendf(nil, "#!/bin/sh\n: > %q\nexec sleep 60\n", mark), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		for range 1000 {
+			if _, err := os.Stat(mark); err == nil {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("the worker was not started")
+	}
+}
+
+// The agent has not got the prompt of a turn whose worker is only being started. The close leaves such a turn to the next daemon, and a stop by the user ends it.
+func TestTurnWhoseWorkerStartsIsLeftByAClosingDaemon(t *testing.T) {
+	for _, closing := range []bool{true, false} {
+		dir := t.TempDir()
+		worker := filepath.Join(dir, "worker")
+		started := hangingWorker(t, worker)
+		host, err := agentworker.NewHost(agentworker.HostOptions{Command: []string{worker}, Dir: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		claude, ended := &inDaemon{}, make(chan error, 1)
+		go func() {
+			_, err := host.Wrap(claude, providers.Adapter{Kind: "claude"}).RunTurn(ctx, providers.TurnRequest{SessionID: "a", TurnID: "turn-1", Detachable: true}, nil)
+			ended <- err
+		}()
+		started()
+		want := context.Canceled
+		if closing {
+			host.Detach()
+			want = providers.ErrTurnDetached
+		}
+		cancel()
+		if err := <-ended; !errors.Is(err, want) || claude.turns != 0 {
+			t.Fatalf("closing %v: %v, run %d times in the daemon; want %v", closing, err, claude.turns, want)
+		}
+	}
+}
+
+func TestPromptWhoseWorkerWasStartingIsSentAgain(t *testing.T) {
+	f := newFixture(t)
+	kaji, err := os.ReadFile(f.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := hangingWorker(t, f.bin)
+	id := f.session("hello")
+	started()
+	f.stop()
+	if err := os.WriteFile(f.bin, kaji, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.start()
+	a := f.await(id, "the prompt to be answered", func(a protocol.SessionSnapshot) bool { return idle(a) && a.LastAssistantText != "" })
+	f.expect(id, "user_message: hello", "assistant_message: hello")
+	if a.Work == nil || a.Work.Turns != 1 {
+		t.Fatalf("the session counts %+v, want only the turn that ran", a.Work)
+	}
+}
 
 func TestDaemonIsReplacedWhileATurnRuns(t *testing.T) {
 	f := newFixture(t)

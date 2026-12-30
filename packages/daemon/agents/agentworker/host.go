@@ -567,11 +567,12 @@ func (p *hosted) run(ctx context.Context, params startParams, req providers.Turn
 	for attempt := 0; ; attempt++ {
 		c, err := p.host.acquire(ctx, req.SessionID)
 		if err != nil {
-			if ctx.Err() != nil {
-				return providers.TurnResult{}, true, ctx.Err()
-			}
+			// A closing daemon also ends ctx. The agent never got the prompt, so the turn is not one that was stopped.
 			if p.host.isDetached() {
 				return providers.TurnResult{}, true, providers.ErrTurnDetached
+			}
+			if ctx.Err() != nil {
+				return providers.TurnResult{}, true, ctx.Err()
 			}
 			log.Printf("session %s: %v; running the turn in the daemon", req.SessionID, err)
 			return providers.TurnResult{}, false, nil
