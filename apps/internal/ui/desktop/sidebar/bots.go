@@ -9,6 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/handorder"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/internal/ui/portraits"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -45,6 +46,7 @@ func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func()) c
 						Children: []core.Node{
 							motion.Button{
 								TestID:    "sidebar-bots-toggle",
+								Expanded:  func() bool { return !collapsed.Get() },
 								LabelFunc: func() string { return locales.PhoneTeam(cx) },
 								OnPress:   func(core.PressEvent) { collapsed.Update(func(v bool) bool { return !v }) },
 								Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
@@ -56,7 +58,7 @@ func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func()) c
 									},
 									core.Text{
 										ContentFunc: func() string { return locales.PhoneTeam(cx) },
-										Style:       core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold},
+										Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold},
 										StyleFunc:   theme.Colored(colors.Muted),
 									},
 								},
@@ -110,6 +112,10 @@ func botSidebarRow(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 	isSelected := func() bool {
 		return app.ActiveNav.Get() == state.NavBotHub && app.Bots.SelectedBotID.Get() == item().ID
 	}
+	var face core.Node = theme.Icon(lucide.Bot, 14, theme.Inherited)
+	if app.Workbench() {
+		face = portraits.Circle(cx, 20, func() string { return portraits.BotFace(app, item()) })
+	}
 	return motion.Button{
 		TestID:    "sidebar-bot-" + b0.Handle,
 		LabelFunc: func() string { return item().Name },
@@ -137,7 +143,7 @@ func botSidebarRow(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexGrow: 1, MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					theme.Icon(lucide.Bot, 14, theme.Inherited),
+					face,
 					core.Text{
 						ContentFunc: func() string { return item().Name },
 						MaxLines:    1,
@@ -153,11 +159,10 @@ func botSidebarRow(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
 								TestID: "sidebar-bot-primary-badge",
-								Style:  core.Style{Padding: core.Symmetric(1, 5), CornerRadius: 6, BorderWidth: 1},
+								Style:  core.Style{Padding: core.Symmetric(1, 5), CornerRadius: 5},
 								StyleFunc: func() core.Style {
 									return core.Style{
-										Background:  ui.Alpha(colors.Accent(), 0.14),
-										BorderColor: ui.Alpha(colors.Accent(), 0.32),
+										Background: ui.Alpha(colors.Accent(), 0.10),
 									}
 								},
 								Children: []core.Node{
