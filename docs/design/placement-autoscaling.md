@@ -29,6 +29,8 @@ The latency policy is: target a cached or local answer in 70 ms, hard-cancel rem
 
 The classifier is advisory. On a cache miss, timeout, invalid response, quota failure, or conflicting result, placement proceeds immediately with rules. The result cannot bypass host capabilities, capacity caps, cordons, migration safety, budgets, or GCP → Azure → AWS provider order. A classifier outage therefore reduces optimization, never availability or safety.
 
+The implementation boundary is `placement.JevClient`. It reads the daemon-only internal secret named `OpenClaw openrouter API Key`, posts to OpenRouter Chat Completions with strict JSON Schema and `provider.require_parameters`, and returns only a typed tier/confidence result. Missing credentials, HTTP errors, malformed output, low confidence, and the 500 ms deadline return the caller's rule fallback. The key is never included in errors, results, logs, or telemetry.
+
 ## Explainability and telemetry
 
 Every decision records duration, rule/classification source, cache age or fallback reason, selected host/provider, and a plain-language reason. Prompts, credentials, and private session content are excluded. The UI and API expose the same daemon-produced decision so fleet views do not invent their own placement logic.
