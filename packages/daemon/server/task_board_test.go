@@ -45,6 +45,14 @@ func TestTaskBoardFromBacklogToDone(t *testing.T) {
 		}
 		return tasks[i]
 	}
+	export := func() (protocol.TaskExport, protocol.ExportedTask) {
+		t.Helper()
+		e, err := cl.ExportTasks(t.Context())
+		if err != nil || len(e.Tasks) != 1 {
+			t.Fatalf("exported %+v, %v", e, err)
+		}
+		return e, e.Tasks[0]
+	}
 	restart := func() {
 		t.Helper()
 		d.Close()
@@ -66,7 +74,11 @@ func TestTaskBoardFromBacklogToDone(t *testing.T) {
 	if again, err := cl.CreateTask(t.Context(), protocol.TaskCreateRequest{Title: "Fix the login", Key: "LOGIN"}); err != nil || again.ID != task.ID {
 		t.Errorf("the same key made %s, %v", again.ID, err)
 	}
+	before, _ := export()
 	restart()
+	if e, x := export(); e.Revision != before.Revision || e.Source != before.Source || e.Source == "" || x.ID != task.ID || x.State != protocol.TaskStateBacklog || x.Session != "" || len(x.Issues) != 1 {
+		t.Errorf("exported %+v before the restart and %+v after it", before, e)
+	}
 	if r := at(task.ID, protocol.TaskColumnBacklog); r.Status != protocol.TaskPlanned || r.Card.Body != "It loops.\n\nOnly on Safari." || len(r.Card.Issues) != 1 {
 		t.Errorf("after the restart %+v, %+v", r, r.Card)
 	}
@@ -90,6 +102,9 @@ func TestTaskBoardFromBacklogToDone(t *testing.T) {
 	if r := at(task.ID, protocol.TaskColumnDoing); r.SessionID != snap.ID || r.Title != "Fix the login" || r.Key != "LOGIN" || r.HostName == "" {
 		t.Errorf("doing %+v", r)
 	}
+	if e, x := export(); e.Revision == before.Revision || x.ID != task.ID || x.State != protocol.TaskStateDoing || x.Session != snap.ID || x.Provider != "demo" || x.Host == "" || x.Attention != protocol.TaskAttentionNeedsInput {
+		t.Errorf("exported while it waits: %+v", e)
+	}
 	if err := d.sessions.Abort(snap.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -107,6 +122,9 @@ func TestTaskBoardFromBacklogToDone(t *testing.T) {
 	restart()
 	if r := at(task.ID, protocol.TaskColumnDone); len(r.Card.Evidence) != 1 || r.Card.Evidence[0].By != "Evan" || r.Acceptance == nil {
 		t.Errorf("done after the restart %+v", r)
+	}
+	if e, x := export(); x.State != protocol.TaskStateDone || len(x.Evidence) != 1 || x.Evidence[0].Text != "Signed in on Safari 27" || x.Acceptance == nil || x.Acceptance.Status != protocol.TaskAccepted {
+		t.Errorf("exported when done: %+v", e)
 	}
 	r, err := cl.GetTask(t.Context(), task.ID)
 	if err != nil {

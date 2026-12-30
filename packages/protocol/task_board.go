@@ -227,9 +227,11 @@ func (r *TaskRecord) AttentionText() string {
 
 // HasEvidence reports whether something shows that the task is done. What was brought before the task was last rejected does not count any more.
 func (r *TaskRecord) HasEvidence() bool {
-	return r.Card != nil && slices.ContainsFunc(r.Card.Evidence, func(e TaskEvidence) bool {
-		return r.Acceptance == nil || r.Acceptance.Status != TaskRejected || e.At.After(r.Acceptance.At)
-	})
+	return r.Card != nil && slices.ContainsFunc(r.Card.Evidence, r.evidenceCounts)
+}
+
+func (r *TaskRecord) evidenceCounts(e TaskEvidence) bool {
+	return r.Acceptance == nil || r.Acceptance.Status != TaskRejected || e.At.After(r.Acceptance.At)
 }
 
 // FollowAcceptance moves the card after an acceptance check: to Done with evidence, and back to To Do when the task was rejected.
@@ -548,9 +550,24 @@ type TaskBoard struct {
 
 // NewTaskBoard sorts records into the columns.
 func NewTaskBoard(records []TaskRecord) TaskBoard {
-	b := TaskBoard{Columns: make([]TaskColumn, len(TaskColumns)), Attention: map[string]int{}}
+	b := TaskBoard{Columns: sortTaskColumns(records), Attention: map[string]int{}}
+	for i := range b.Columns {
+		c := &b.Columns[i]
+		for j := range c.Tasks {
+			if a := c.Tasks[j].Attention(); a != "" {
+				b.Attention[a]++
+			}
+		}
+		c.Tasks = c.Tasks[:min(len(c.Tasks), MaxTaskColumn)]
+	}
+	return b
+}
+
+// sortTaskColumns sorts the records that are on the board into the columns, without a limit and without their history.
+func sortTaskColumns(records []TaskRecord) []TaskColumn {
+	columns := make([]TaskColumn, len(TaskColumns))
 	for i, name := range TaskColumns {
-		b.Columns[i] = TaskColumn{Name: name, Tasks: []TaskRecord{}}
+		columns[i] = TaskColumn{Name: name, Tasks: []TaskRecord{}}
 	}
 	for _, r := range records {
 		if !r.OnBoard() {
@@ -560,21 +577,17 @@ func NewTaskBoard(records []TaskRecord) TaskBoard {
 		if i < 0 {
 			continue
 		}
-		if a := r.Attention(); a != "" {
-			b.Attention[a]++
-		}
 		r.History = nil
-		b.Columns[i].Tasks = append(b.Columns[i].Tasks, r)
+		columns[i].Tasks = append(columns[i].Tasks, r)
 	}
-	for i := range b.Columns {
-		c := &b.Columns[i]
+	for i := range columns {
+		c := &columns[i]
 		slices.SortFunc(c.Tasks, func(a, b TaskRecord) int {
 			return cmp.Or(cmp.Compare(a.Card.Order, b.Card.Order), cmp.Compare(a.ID, b.ID), cmp.Compare(a.ServerID, b.ServerID))
 		})
 		c.Total = len(c.Tasks)
-		c.Tasks = c.Tasks[:min(len(c.Tasks), MaxTaskColumn)]
 	}
-	return b
+	return columns
 }
 
 // Column is a column by its name.

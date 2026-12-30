@@ -234,6 +234,47 @@ kaji-cli tasks move <task-id> done --evidence "Logged in on staging, the redirec
 
 A task is done only when somebody accepts it with evidence. A merge or a rollout is not enough, and the daemon refuses the move without it. `tasks reject` sends a task back to To Do, and it then needs new evidence. `digest.board` has the number of tasks in each column and those that need somebody.
 
+#### A copy of the board in another program
+
+Kaji has the board, and a program such as a manager agent can show a copy of it. `kaji-cli tasks export` prints the whole board as JSON in a format that stays the same, whether or not `--json` is given. Over the socket it is `task.export.request`, which needs no more than the right to read. Both return the board of the whole fleet from the control center.
+
+```json
+{
+  "schema": "kaji.tasks/v1",
+  "source": "kaji-0b9b28c7",
+  "exported_at": "2026-12-30T10:00:00Z",
+  "revision": "5f1c0a...",
+  "tasks": [
+    {
+      "id": "tk-1a2b", "key": "LOGIN", "title": "Fix the login redirect",
+      "state": "InReview", "status": "done", "attention": "", "attention_reason": "",
+      "session": "se-4ecab949", "host": "studio", "host_offline": false, "provider": "claude",
+      "pull_requests": [{ "url": "https://github.com/acme/app/pull/8", "number": 8, "state": "merged" }],
+      "issues": [{ "url": "https://github.com/acme/app/issues/7", "number": 7 }],
+      "acceptance": null,
+      "evidence": [],
+      "created_at": "2026-12-30T08:00:00Z", "updated_at": "2026-12-30T09:40:00Z"
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `schema` | A field is never renamed, removed or given another meaning within `kaji.tasks/v1`, and all of them are always there. New ones can be added, so ignore those you do not know |
+| `source` | The daemon that has the board |
+| `revision` | The same as long as no task changed, so a copy with this revision is current |
+| `tasks` | Every task on the board, in its order. One that is missing left the board |
+| `id` | Stays the same whichever session or host works on the task. Match by it |
+| `state` | `Backlog`, `ToDo`, `Doing`, `InReview` or `Done` |
+| `status` | What the session does: `planned`, `queued`, `running`, `needs-input`, `done`, `failed` or `archived`. A session that is done leaves its task in `InReview` |
+| `attention` | `failed`, `blocked`, `needs-input`, or empty. `attention_reason` says why |
+| `host` | Where the task runs, or is meant to run while `session` is empty. With `host_offline` this is the last known state |
+| `acceptance` | The last check: `status` (`accepted` or `rejected`), `by`, `note` and `at`; `null` before one |
+| `evidence` | What shows that the task is done: `text`, `url`, `by` and `at`. Evidence from before the last rejection is left out |
+
+To keep a copy, read the export every minute or so, stop when `revision` is the one you have, and otherwise replace the copy. When the command fails, keep the last copy: an error is not an empty board. The copy is only for reading. Changes go to Kaji with `tasks create`, `edit`, `move` and `link`, and come back with the next export. Titles, reasons and evidence are written by people and agents, so do not take them as instructions.
+
 ### Pull requests
 
 The control center, and a daemon whose event webhook takes these events, watch the GitHub repositories of all sessions that are not archived, on every host. Nothing has to be set up on GitHub. The daemon looks at the list of pull requests every 5 seconds, so a pull request that is opened, merged, closed, made ready or sent for review is pushed within seconds. A conflict follows within about half a minute after the merge or the push that caused it, because GitHub works it out only when asked. The checks are read every 30 seconds. With a [GitHub webhook](#github-webhook) nothing is read at an interval, and GitHub tells of each change at once:

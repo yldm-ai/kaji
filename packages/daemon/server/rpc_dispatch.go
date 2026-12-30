@@ -825,6 +825,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgTaskArchiveReq,
 		protocol.MsgTaskSyncReq,
 		protocol.MsgTaskBoardReq,
+		protocol.MsgTaskExportReq,
 		protocol.MsgTaskCreateReq,
 		protocol.MsgTaskUpdateReq,
 		protocol.MsgTaskLinkReq,

@@ -5,6 +5,7 @@ package sessioncmd
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -20,7 +21,7 @@ import (
 const taskColumnsHelp = "backlog, todo, doing, review or done"
 
 func newTaskBoardCmds() []*cobra.Command {
-	return []*cobra.Command{newTasksBoardCmd(), newTasksCreateCmd(), newTasksEditCmd(), newTasksMoveCmd(), newTasksLinkCmd()}
+	return []*cobra.Command{newTasksBoardCmd(), newTasksExportCmd(), newTasksCreateCmd(), newTasksEditCmd(), newTasksMoveCmd(), newTasksLinkCmd()}
 }
 
 func withTaskBoard(fn func(ctx context.Context, cl *client.Client) error) error {
@@ -89,6 +90,36 @@ func newTasksBoardCmd() *cobra.Command {
 	cmd.Flags().Var(&hosts, "host", "Only tasks of this host (repeatable)")
 	cmd.Flags().StringSliceVar(&columns, "column", nil, "Only this column: "+taskColumnsHelp+" (repeatable)")
 	return cmd
+}
+
+func newTasksExportCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:     "export",
+		Short:   "Print the whole task board as JSON in a stable format, for programs that keep a copy of it",
+		Long:    "Print the whole task board as JSON in the format " + protocol.TaskExportSchema + ", for programs that keep a copy of it. Fields are never renamed or removed within it, and all are always there. The state of a task is Backlog, ToDo, Doing, InReview or Done. revision stays the same while no task changed, and a task that is missing left the board. If the command fails, keep the last copy. Kaji has the board: change a task with kaji tasks create, edit, move and link, not in the copy.",
+		Example: "  kaji tasks export\n  kaji tasks export | jq '.tasks[] | select(.state == \"InReview\")'",
+		Args:    cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			return withTaskBoard(func(ctx context.Context, cl *client.Client) error {
+				e, err := cl.ExportTasks(ctx)
+				if err != nil {
+					return err
+				}
+				ids := make([]string, len(e.Tasks))
+				for i, t := range e.Tasks {
+					ids[i] = t.ID
+				}
+				var printErr error
+				cmdutil.PrintOutputIDs(e, ids, func() {
+					enc := json.NewEncoder(os.Stdout)
+					enc.SetIndent("", "  ")
+					enc.SetEscapeHTML(false)
+					printErr = enc.Encode(e)
+				})
+				return printErr
+			})
+		},
+	}
 }
 
 func printTaskBoard(b protocol.TaskBoard) {

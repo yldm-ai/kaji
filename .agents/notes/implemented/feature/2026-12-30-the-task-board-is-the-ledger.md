@@ -17,6 +17,7 @@ The [task ledger](../architecture/2026-12-26-task-ledger.md) says what became of
 - **Archived conversations leave the board** unless a person wrote on the card, it has a key or a pull request.
 - **An edit is written where the record belongs**, as an acceptance is. The host that gave the task out and the one that runs it can both have a card; the one edited last counts.
 - **The digest has the board** (`digest.board`): the counts, and the tasks that need somebody by title and reason, without what a person wrote on them. The digest is news when the board changed.
+- **Copies outside Kaji read an export** (`task.export`, `kaji tasks export`): the whole board in the format `kaji.tasks/v1`, with a revision that says whether anything changed. It is a type of its own, so `TaskRecord` can go on changing with the clients. It goes one way: Kaji keeps the board, and another program changes it only through the same commands as everybody.
 
 ## Alternatives considered
 
@@ -24,6 +25,8 @@ The [task ledger](../architecture/2026-12-26-task-ledger.md) says what became of
 - **A table of its own for the board**: simpler to write. It would have to follow the sessions, hosts and pull requests a second time, and would disagree with the ledger after a lost link.
 - **Move a merged task to Done**: saves a step. It is what made unchecked work look finished.
 - **Columns for blocked and failed**: visible at once, but a task would lose the place it returns to.
+- **Let other programs read `task.board`**: nothing to add. It leaves out tasks of a long column, which a copy would take for removed, and its fields are those of a record that changes with the app.
+- **Send each change to a copy instead of the whole board**: less to send. A copy that missed one would be wrong until somebody noticed; the whole board repairs itself with the next read.
 
 ## Consequences
 
@@ -31,8 +34,9 @@ The [task ledger](../architecture/2026-12-26-task-ledger.md) says what became of
 - A column sends at most 200 tasks and says how many more there are.
 - A client gets `task.changed` from the daemon it reads the board from. Clients read it again every 30 seconds too, for changes that daemon learns later.
 - Kaji Desktop and the phone app show the board. Kaji Studio does not have a place for it.
+- The export is one message of at most 16 MB, enough for more than ten thousand tasks. Beyond that it fails instead of leaving some out, and needs pages.
 - There is no MCP tool for the board: agents use `kaji tasks`.
 
 ## Verification
 
-`task_board_test.go` in `packages/protocol` checks the moves, and the one in `packages/daemon/server` a task through all columns past a restart, records from before the board, a task that a session on another host takes over, and the digest. `TestCLITaskBoard` covers the commands, `TestKajiDesktopTaskBoard` and `TestKajiMobileTaskBoard` both views, each with Done refused without evidence.
+`task_board_test.go` in `packages/protocol` checks the moves, and the one in `packages/daemon/server` a task through all columns past a restart, records from before the board, a task that a session on another host takes over, and the digest. `TestTaskExportFormat` holds the export to its exact text. `TestCLITaskBoard` covers the commands, `TestKajiDesktopTaskBoard` and `TestKajiMobileTaskBoard` both views, each with Done refused without evidence.

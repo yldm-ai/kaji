@@ -75,6 +75,15 @@ func (l *taskLedger) board(req protocol.TaskBoardRequest) (protocol.TaskBoard, e
 	return b, nil
 }
 
+// export is the board of the fleet for programs that keep a copy of it.
+func (l *taskLedger) export() (protocol.TaskExport, error) {
+	records, _, err := l.all()
+	if err != nil {
+		return protocol.TaskExport{}, err
+	}
+	return protocol.NewTaskExport(l.serverID, records, time.Now())
+}
+
 // watchBoard has a client told of every change from now on. It is called before the board is read, so that none falls in between.
 func (l *taskLedger) watchBoard(c *wsClient) {
 	l.syncMu.Lock()
@@ -327,6 +336,8 @@ func (d *Daemon) handleTaskBoardRPC(ctx context.Context, client *wsClient, sm pr
 			d.tasks.watchBoard(client)
 			return d.tasks.board(req)
 		})
+	case protocol.MsgTaskExportReq:
+		return serve(protocol.MsgTaskExportResp, func() (any, error) { return d.tasks.export() })
 	case protocol.MsgTaskCreateReq:
 		return serve(protocol.MsgTaskCreateResp, func() (any, error) {
 			var req protocol.TaskCreateRequest
