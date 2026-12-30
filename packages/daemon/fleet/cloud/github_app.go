@@ -45,10 +45,24 @@ type GitHubAccess struct {
 	Renamed map[string]int64
 }
 
-// pushes reports whether Git can push to repo with a token for this access.
-func (a GitHubAccess) pushes(repo string) bool {
+// Pushes reports whether Git can push to repo with a token for this access.
+func (a GitHubAccess) Pushes(repo string) bool {
 	return a.Permissions.GetContents() == "write" && slices.Contains(a.Repos, repo)
 }
+
+// CanWriteContents reports whether this access grants Contents: write.
+func (a GitHubAccess) CanWriteContents() bool {
+	return a.Permissions.GetContents() == "write"
+}
+
+// IsAppRefusal reports whether err is a GitHub refusal that only a change to the app or its installations can fix.
+func IsAppRefusal(err error) bool {
+	_, ok := errors.AsType[appRefusal](err)
+	return ok
+}
+
+// ValidGitHubToken reports whether s is a GitHub token value safe to write to configuration files.
+func ValidGitHubToken(s string) bool { return isGitHubName(s) }
 
 // GitHubToken lets a node use GitHub for some repositories, for an hour.
 type GitHubToken struct {
@@ -149,6 +163,20 @@ func (g GitHubApp) FindAccess(ctx context.Context, app protocol.CloudGitHubApp, 
 	}
 	var candidates []*candidate
 	byID := map[int64]*candidate{}
+	if len(repos) == 0 {
+		for found, err := range client.Apps.ListInstallationsIter(ctx, &github.ListOptions{PerPage: 100}) {
+			if err != nil {
+				return GitHubAccess{}, err
+			}
+			if found.SuspendedAt != nil {
+				continue
+			}
+			candidates = append(candidates, &candidate{installation: found})
+		}
+		if len(candidates) == 0 {
+			return GitHubAccess{}, appRefusal(fmt.Sprintf("the GitHub App %d is not installed on any account", app.ID))
+		}
+	}
 	for _, full := range repos {
 		owner, name, _ := strings.Cut(full, "/")
 		found, resp, err := client.Apps.GetRepositoryInstallation(ctx, owner, name)
@@ -259,8 +287,15 @@ func (g GitHubApp) IssueToken(ctx context.Context, app protocol.CloudGitHubApp, 
 		return GitHubToken{}, err
 	}
 	out := GitHubToken{GitHubAccess: access, Value: token.GetToken(), ExpiresAt: token.GetExpiresAt().Time}
+	fillRepos := len(out.Repos) == 0
 	for _, repo := range token.Repositories {
-		out.Spelled = append(out.Spelled, repo.GetFullName())
+		full := repo.GetFullName()
+		out.Spelled = append(out.Spelled, full)
+		if fillRepos {
+			if r := gitHubRepo(full); r != "" && !slices.Contains(out.Repos, r) {
+				out.Repos = append(out.Repos, r)
+			}
+		}
 	}
 	return out, nil
 }
@@ -551,7 +586,7 @@ func (m *Manager) pushWithToken(ctx context.Context, n *node, target sshtunnel.T
 	rec := m.record(n)
 	var open, names []string
 	for _, repo := range n.gitHub.Repos {
-		if accessNote(rec, repo) == "" || !n.gitHub.pushes(repo) {
+		if accessNote(rec, repo) == "" || !n.gitHub.Pushes(repo) {
 			continue
 		}
 		open, names = append(open, repo), append(names, repo)
@@ -562,7 +597,7 @@ func (m *Manager) pushWithToken(ctx context.Context, n *node, target sshtunnel.T
 		}
 	}
 	pushing := strings.Fields(rec.TokenPush)
-	lost := slices.DeleteFunc(slices.Clone(pushing), n.gitHub.pushes)
+	lost := slices.DeleteFunc(slices.Clone(pushing), n.gitHub.Pushes)
 	if len(open)+len(lost) == 0 {
 		return nil
 	}

@@ -29,23 +29,37 @@ import (
 type NodeCredentialOptions struct {
 	Tokens nodecreds.Tokens
 	// Account is that of nodecreds.Options.
-	Account    func(ctx context.Context) error
-	DeployKeys cloud.DeployKeys
-	Quotas     nodecreds.Quotas
-	Node       nodecreds.NodeOptions
+	Account      func(ctx context.Context) error
+	DeployKeys   cloud.DeployKeys
+	GitHubTokens cloud.GitHubTokens
+	GitIdentity  func(ctx context.Context) (string, string)
+	Quotas       nodecreds.Quotas
+	Node         nodecreds.NodeOptions
+}
+
+func ghConfigDir(home string) string {
+	if dir := strings.TrimSpace(os.Getenv("GH_CONFIG_DIR")); dir != "" {
+		return dir
+	}
+	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
+		return filepath.Join(xdg, "gh")
+	}
+	return filepath.Join(home, ".config", "gh")
 }
 
 func (d *Daemon) newNodeCredentials() *nodecreds.Manager {
 	home, _ := os.UserHomeDir()
 	node := nodecreds.NodeOptions{
-		Dir: filepath.Join(d.cfgMgr.HomeDir(), "node-credentials"), Home: home, EveryAPIFile: providers.EveryAPICredentials(),
+		Dir: filepath.Join(d.cfgMgr.HomeDir(), "node-credentials"), Home: home, GHDir: ghConfigDir(home), EveryAPIFile: providers.EveryAPICredentials(),
 		SignedInToGitHub: d.signedInToGitHub, Projects: d.projectRemotes, Mask: d.secrets.Mask, Changed: d.credentialsChanged,
 		Control: func() string { return d.conn.fleet.Control() }, QuotaUsed: providers.SetEveryAPIQuotaUsed,
 		Verify: d.everyAPIReady,
 	}
 	account := cloud.NewEveryAPI()
 	o := nodecreds.Options{
-		Store: d.store, Tokens: account, DeployKeys: cloud.NewGitHub(), RunTool: runNodeTool, Hosts: credentialHosts{d}, Projects: d.projectRemotes,
+		Store: d.store, Tokens: account, DeployKeys: cloud.NewGitHub(), GitHubTokens: cloud.GitHubApp{}, GitIdentity: cloud.GitIdentity,
+		PoolProjects: func() []string { return d.cloudPool().Projects },
+		RunTool:      runNodeTool, Hosts: credentialHosts{d}, Projects: d.projectRemotes,
 		Self: d.cfgMgr.ServerID(), Logger: d.logger(), OnCredential: d.hostEvents.nodeCredential, OnQuota: d.hostEvents.nodeQuota,
 		Quotas: account, Account: account.Account,
 		RestoreCloud: func(ctx context.Context, node string) error {
@@ -62,7 +76,16 @@ func (d *Daemon) newNodeCredentials() *nodecreds.Manager {
 		},
 		Settings: func() protocol.NodeCredentials {
 			// Loading the config checked them already.
-			s, _ := d.cfgMgr.Config().NodeCredentials.Resolve()
+			cfg := d.cfgMgr.Config()
+			s, _ := cfg.NodeCredentials.Resolve()
+			if !s.GitHubOff {
+				if s.GitHubApp == (protocol.CloudGitHubApp{}) {
+					s.GitHubApp = cfg.CloudPool.GitHubApp
+				}
+				if !s.ReadReposSet && cfg.CloudPool.ReadRepos != nil {
+					s.ReadRepos = *cfg.CloudPool.ReadRepos
+				}
+			}
 			if d.opts.StudioPractice || s.Automatic && testing.Testing() && d.opts.NodeCredentials == nil {
 				// A test that did not ask for credentials must not spend the account of whoever runs it.
 				s.Enabled, s.Automatic = false, false
@@ -84,12 +107,12 @@ func (d *Daemon) newNodeCredentials() *nodecreds.Manager {
 		},
 	}
 	if t := d.opts.NodeCredentials; t != nil {
-		o.Tokens, o.Account, o.DeployKeys, o.Quotas = t.Tokens, t.Account, t.DeployKeys, t.Quotas
-		node.Home, node.EveryAPIFile, node.SignedInToGitHub, node.Install = t.Node.Home, t.Node.EveryAPIFile, t.Node.SignedInToGitHub, t.Node.Install
+		o.Tokens, o.Account, o.DeployKeys, o.GitHubTokens, o.GitIdentity, o.Quotas = t.Tokens, t.Account, t.DeployKeys, t.GitHubTokens, t.GitIdentity, t.Quotas
+		node.Home, node.GHDir, node.EveryAPIFile, node.SignedInToGitHub, node.CheckGH, node.Install = t.Node.Home, t.Node.GHDir, t.Node.EveryAPIFile, t.Node.SignedInToGitHub, t.Node.CheckGH, t.Node.Install
 		node.QuotaUsed, node.Verify = t.Node.QuotaUsed, t.Node.Verify
 	} else if d.opts.Cloud != nil {
 		// A test with clouds of its own must not reach the accounts of whoever runs it.
-		o.Tokens, o.DeployKeys, o.Quotas = nil, d.opts.Cloud.DeployKeys, nil
+		o.Tokens, o.DeployKeys, o.GitHubTokens, o.GitIdentity, o.Quotas = nil, d.opts.Cloud.DeployKeys, d.opts.Cloud.GitHubTokens, nil, nil
 	}
 	o.Node = nodecreds.NewNode(node)
 	d.credNode = o.Node

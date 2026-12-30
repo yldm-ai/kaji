@@ -26,6 +26,7 @@ import (
 	jsonv2 "github.com/go-json-experiment/json"
 	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/cloud"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -35,12 +36,29 @@ import (
 const (
 	installTimeout = 5 * time.Minute
 	gitTimeout     = 30 * time.Second
+	ghCheckTimeout = 20 * time.Second
 	// moreInstallTimeout is for each of moreAgents, which nothing waits for, and moreInstallAgain spaces the tries of one that failed, since each can download hundreds of megabytes.
 	moreInstallTimeout = 15 * time.Minute
 	moreInstallAgain   = time.Hour
 )
 
 const gitHubKnownHost = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"
+
+// gitCredentialScript answers Git with the sign-in of gh, which always has the current token. Where gh is not installed, it reads the token directly from hosts.yml.
+const gitCredentialScript = `#!/bin/sh
+[ "$1" = get ] || exit 0
+if command -v gh >/dev/null; then
+  GH_CONFIG_DIR=%s exec gh auth git-credential get
+fi
+token=$(sed -n 's/^    oauth_token: //p' %s | head -n 1)
+[ -n "$token" ] && printf 'username=x-access-token\npassword=%%s\n' "$token"
+`
+
+// gitReadScript answers Git with the read-only token of the owner that it is called with.
+const gitReadScript = `#!/bin/sh
+[ "$2" = get ] || exit 0
+token=$(cat %s"/$1") && [ -n "$token" ] && printf 'username=x-access-token\npassword=%%s\n' "$token"
+`
 
 // gitSSH is Git's SSH command on a node. GitHub ties a deploy key to one repository, so it takes the key of the one Git asks for. A repository whose name only begins like one with a key was sent here by the same rewrite; any key logs in to read it if it is public. Everything else goes to ssh as the user set it up.
 const gitSSH = `#!/bin/sh
@@ -82,6 +100,31 @@ var moreAgents = []agentInstall{
 
 var piInstall = agentInstall{"pi", installPi}
 
+var ghInstall = agentInstall{"gh", installGH}
+
+// installGH installs the GitHub CLI into ~/.local/bin/gh with checksum verification.
+const installGH = `set -e
+case "$(uname -s)" in Linux) os=linux; ext=tar.gz ;; Darwin) os=macOS; ext=zip ;; *) echo "there is no build of gh for $(uname -s)"; exit 1 ;; esac
+case "$(uname -m)" in x86_64 | amd64) arch=amd64 ;; aarch64 | arm64) arch=arm64 ;; *) echo "there is no build of gh for $(uname -m)"; exit 1 ;; esac
+url=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/cli/cli/releases/latest)
+version=${url##*/v}
+[ -n "$version" ] && [ "$version" != "$url" ] || { echo "could not find the latest version of gh"; exit 1; }
+base=gh_${version}_${os}_${arch}
+file=${base}.${ext}
+from=https://github.com/cli/cli/releases/download/v${version}
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+cd "$dir"
+curl -fsSL -o "$file" "$from/$file"
+curl -fsSL -o sums "$from/gh_${version}_checksums.txt"
+awk -v file="$file" '$2 == file' sums >sum
+[ -s sum ] || { echo "$file has no published checksum"; exit 1; }
+if command -v sha256sum >/dev/null; then sha256sum -c sum; else shasum -a 256 -c sum; fi
+if [ "$ext" = zip ]; then unzip -q "$file"; else tar -xzf "$file"; fi
+mkdir -p "$HOME/.local/bin"
+install -m 0755 "$base/bin/gh" "$HOME/.local/bin/gh"
+`
+
 // installPi takes the build of Pi with its own runtime, as cloud images do: its publisher's installer needs Node.js and npm. Pi reads its themes from the folder of the program.
 const installPi = `set -e
 case "$(uname -s)" in Linux) os=linux ;; Darwin) os=darwin ;; *) echo "there is no build of Pi for $(uname -s)"; exit 1 ;; esac
@@ -105,10 +148,14 @@ ln -sf ../lib/pi/pi "$HOME/.local/bin/pi"
 type NodeOptions struct {
 	// Dir holds the keys, Home is the user's home folder.
 	Dir, Home string
+	// GHDir is where gh keeps hosts.yml and config.yml; defaults to Home/.config/gh.
+	GHDir string
 	// EveryAPIFile is where the everyapi CLI keeps its sign-in.
 	EveryAPIFile string
 	// SignedInToGitHub reports whether the user gave this computer access to GitHub.
 	SignedInToGitHub func(ctx context.Context) bool
+	// CheckGH reports whether an existing non-Kaji hosts.yml has ended (HTTP 401 or no github.com sign-in). When nil, runs gh api --hostname github.com rate_limit.
+	CheckGH func(ctx context.Context, ghDir string) (ended bool)
 	// Projects lists the addresses of the repositories here.
 	Projects func(ctx context.Context) []string
 	// Mask hides a value in the output of sessions.
@@ -149,18 +196,24 @@ type moreInstalls struct {
 
 // held is what Kaji put on this computer. Hashes tell it from what the user put in its place.
 type held struct {
-	Issuer   string            `json:"issuer,omitempty"`
-	EveryAPI string            `json:"everyapi,omitempty"`
-	Repos    []string          `json:"repos,omitempty"`
-	Files    map[string]string `json:"files,omitempty"`
+	Issuer    string              `json:"issuer,omitempty"`
+	EveryAPI  string              `json:"everyapi,omitempty"`
+	GHHosts   string              `json:"ghHosts,omitempty"`
+	Repos     []string            `json:"repos,omitempty"`
+	PushRepos []string            `json:"pushRepos,omitempty"`
+	ReadRepos map[string][]string `json:"readRepos,omitempty"`
+	Files     map[string]string   `json:"files,omitempty"`
 	// QuotaUsedUSD is what the token could spend, once that is used up.
 	QuotaUsedUSD float64 `json:"quotaUsedUsd,omitempty"`
-	// Writing has the hash of a file, or of the key at everyAPIEntry, that is about to be written. After a stop it tells that the file is Kaji's.
+	// Writing has the hash of a file, or of the key at everyAPIEntry / ghHostsEntry, that is about to be written. After a stop it tells that the file is Kaji's.
 	Writing map[string]string `json:"writing,omitempty"`
 }
 
-// everyAPIEntry stands for the sign-in of the everyapi CLI in held.Writing. It is no path that ValidNodeFile accepts.
-const everyAPIEntry = ""
+// everyAPIEntry and ghHostsEntry stand for the sign-in files of the everyapi and gh CLIs in held.Writing. Neither is a path that ValidNodeFile accepts.
+const (
+	everyAPIEntry = ""
+	ghHostsEntry  = "\x00gh-hosts"
+)
 
 func NewNode(o NodeOptions) *Node {
 	if o.Install == nil {
@@ -169,11 +222,20 @@ func NewNode(o NodeOptions) *Node {
 	if o.Has == nil {
 		o.Has = func(program string) bool { _, err := exec.LookPath(program); return err == nil }
 	}
+	if o.CheckGH == nil {
+		o.CheckGH = checkGHSignInEnded
+	}
 	n := &Node{o: o, more: moreInstalls{last: map[string]time.Time{}, failed: map[string]string{}}}
 	n.ctx, n.cancel = context.WithCancel(context.Background())
 	if h, err := n.load(); err == nil {
 		if h.EveryAPI != "" {
 			n.maskKey(h)
+		}
+		if h.GHHosts != "" {
+			n.maskGHToken(h)
+		}
+		if len(h.ReadRepos) > 0 {
+			n.maskReadTokens(h)
 		}
 		n.quotaChanged(h)
 	}
@@ -185,9 +247,22 @@ func hash(b string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (n *Node) stateFile() string { return filepath.Join(n.o.Dir, "state.json") }
-func (n *Node) gitConfig() string { return filepath.Join(n.o.Dir, "gitconfig") }
-func (n *Node) sshFile() string   { return filepath.Join(n.o.Dir, "git-ssh") }
+func (n *Node) stateFile() string          { return filepath.Join(n.o.Dir, "state.json") }
+func (n *Node) gitConfig() string          { return filepath.Join(n.o.Dir, "gitconfig") }
+func (n *Node) sshFile() string            { return filepath.Join(n.o.Dir, "git-ssh") }
+func (n *Node) credentialFile() string     { return filepath.Join(n.o.Dir, "git-credential") }
+func (n *Node) readCredentialFile() string { return filepath.Join(n.o.Dir, "git-read") }
+func (n *Node) readTokenFile(owner string) string {
+	return filepath.Join(n.o.Dir, "read", owner)
+}
+func (n *Node) ghDir() string {
+	if n.o.GHDir != "" {
+		return n.o.GHDir
+	}
+	return filepath.Join(n.o.Home, ".config", "gh")
+}
+func (n *Node) ghHostsFile() string  { return filepath.Join(n.ghDir(), "hosts.yml") }
+func (n *Node) ghConfigFile() string { return filepath.Join(n.ghDir(), "config.yml") }
 
 func (n *Node) keyFile(repo string) string {
 	return filepath.Join(n.o.Dir, "keys", strings.ToLower(strings.ReplaceAll(repo, "/", "+")))
@@ -220,22 +295,33 @@ func (n *Node) load() (held, error) {
 // settle takes over what was written before a stop. What was not written yet is as it was before.
 func (n *Node) settle(h *held) {
 	for entry, sum := range h.Writing {
-		if entry == everyAPIEntry {
+		switch entry {
+		case everyAPIEntry:
 			now := *h
 			now.EveryAPI = sum
 			if key, own, err := n.everyAPI(now); err == nil && key != "" && !own {
 				h.EveryAPI = sum
 			}
-		} else if b, err := os.ReadFile(n.path(entry)); err == nil && hash(string(b)) == sum {
-			h.wrote(entry, sum)
+		case ghHostsEntry:
+			if b, err := os.ReadFile(n.ghHostsFile()); err == nil && hash(string(b)) == sum {
+				h.GHHosts = sum
+			}
+		default:
+			if b, err := os.ReadFile(n.path(entry)); err == nil && hash(string(b)) == sum {
+				h.wrote(entry, sum)
+			}
 		}
 	}
 	h.Writing = nil
 }
 
 func (h *held) wrote(entry, sum string) {
-	if entry == everyAPIEntry {
+	switch entry {
+	case everyAPIEntry:
 		h.EveryAPI = sum
+		return
+	case ghHostsEntry:
+		h.GHHosts = sum
 		return
 	}
 	if h.Files == nil {
@@ -301,6 +387,35 @@ func (n *Node) maskKey(h held) {
 	}
 }
 
+func (n *Node) maskGHToken(h held) {
+	if n.o.Mask == nil || h.GHHosts == "" {
+		return
+	}
+	b, err := os.ReadFile(n.ghHostsFile())
+	if err != nil || hash(string(b)) != h.GHHosts {
+		return
+	}
+	for line := range strings.SplitSeq(string(b), "\n") {
+		if tok, ok := strings.CutPrefix(line, "    oauth_token: "); ok && strings.TrimSpace(tok) != "" {
+			n.o.Mask("GITHUB_NODE_TOKEN", strings.TrimSpace(tok))
+			return
+		}
+	}
+}
+
+func (n *Node) maskReadTokens(h held) {
+	if n.o.Mask == nil {
+		return
+	}
+	for owner := range h.ReadRepos {
+		if b, err := os.ReadFile(n.readTokenFile(owner)); err == nil {
+			if tok := strings.TrimSpace(string(b)); tok != "" {
+				n.o.Mask("GITHUB_READ_TOKEN_"+owner, tok)
+			}
+		}
+	}
+}
+
 func (n *Node) git(ctx context.Context, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
@@ -310,13 +425,61 @@ func (n *Node) git(ctx context.Context, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// ownGitHub reports whether git reaches GitHub, or SSH at all, in a way that the user chose.
-func (n *Node) ownGitHub(ctx context.Context) bool {
-	if n.o.SignedInToGitHub(ctx) {
+// checkGHSignInEnded reports whether an existing gh hosts.yml has no working github.com sign-in (HTTP 401 or exit 4).
+func checkGHSignInEnded(ctx context.Context, ghDir string) bool {
+	ctx, cancel := context.WithTimeout(ctx, ghCheckTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "gh", "api", "--hostname", "github.com", "rate_limit")
+	var env []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "GH_TOKEN=") || strings.HasPrefix(kv, "GITHUB_TOKEN=") || strings.HasPrefix(kv, "GH_CONFIG_DIR=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	cmd.Env = append(env, "GH_CONFIG_DIR="+ghDir)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return false
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 4 {
 		return true
 	}
+	return strings.Contains(string(out), "(HTTP 401)")
+}
+
+// ghSignIn inspects gh/hosts.yml and returns whether Kaji's own token is in place, whether the user has their own sign-in, and whether an expired user hosts.yml was moved aside.
+// An expired or github.com-less user hosts.yml is backed up to <dir>/gh-ended so it does not leave the node without access.
+func (n *Node) ghSignIn(ctx context.Context, h held) (hasKajiGH, ownGH, ended bool) {
+	b, err := os.ReadFile(n.ghHostsFile())
+	if errors.Is(err, fs.ErrNotExist) || err == nil && len(strings.TrimSpace(string(b))) == 0 {
+		return false, false, false
+	}
+	if err != nil {
+		return false, true, false
+	}
+	if h.GHHosts != "" && hash(string(b)) == h.GHHosts {
+		return true, false, false
+	}
+	if n.o.CheckGH != nil && n.o.CheckGH(ctx, n.ghDir()) {
+		if mkErr := os.MkdirAll(n.o.Dir, 0o700); mkErr == nil {
+			_ = config.WriteFileAtomic(filepath.Join(n.o.Dir, "gh-ended"), b, 0o600)
+		}
+		return false, false, true
+	}
+	return false, true, false
+}
+
+func (n *Node) ownSSH(ctx context.Context) bool {
 	command, _ := n.git(ctx, "--includes", "--get", "core.sshCommand")
 	return command != "" && command != n.sshCommand()
+}
+
+func (n *Node) hasGitIdentity(ctx context.Context) bool {
+	name, _ := n.git(ctx, "--includes", "--get", "user.name")
+	email, _ := n.git(ctx, "--includes", "--get", "user.email")
+	return name != "" && email != ""
 }
 
 func (n *Node) sshCommand() string { return shellQuote(filepath.ToSlash(n.sshFile())) }
@@ -333,7 +496,7 @@ func (n *Node) refuse(h held, issuer string) error {
 	return nil
 }
 
-// follow lets the control computer take the place of another issuer. The keys for GitHub go, because it cannot add those of another issuer again; the rest stays until it is replaced.
+// follow lets the control computer take the place of another issuer. The keys for GitHub go, because it cannot add those of another issuer again; the rest (including gh hosts.yml) stays until replaced.
 func (n *Node) follow(ctx context.Context, h held, issuer string) (held, error) {
 	if h.Issuer == "" || h.Issuer == issuer || issuer == "" || n.o.Control == nil || n.o.Control() != issuer {
 		return h, n.refuse(h, issuer)
@@ -341,7 +504,7 @@ func (n *Node) follow(ctx context.Context, h held, issuer string) (held, error) 
 	if err := n.dropGitHub(ctx); err != nil {
 		return h, err
 	}
-	h.Issuer, h.Repos = issuer, nil
+	h.Issuer, h.Repos, h.PushRepos, h.ReadRepos = issuer, nil, nil, nil
 	return h, n.save(h)
 }
 
@@ -350,6 +513,7 @@ func (n *Node) Prepare(ctx context.Context, req protocol.NodePrepareRequest) (pr
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	var resp protocol.NodePrepareResponse
+	resp.SupportsGitHubToken = true
 	h, err := n.load()
 	if err == nil {
 		h, err = n.follow(ctx, h, req.Issuer)
@@ -362,7 +526,21 @@ func (n *Node) Prepare(ctx context.Context, req protocol.NodePrepareRequest) (pr
 		return resp, err
 	}
 	resp.OwnEveryAPI, resp.HasEveryAPI = own, !own && key != ""
-	resp.OwnGitHub = n.ownGitHub(ctx)
+	hasKajiGH, ownGH, ghEnded := n.ghSignIn(ctx, h)
+	if !hasKajiGH && !ownGH && !ghEnded && n.o.SignedInToGitHub != nil && n.o.SignedInToGitHub(ctx) {
+		ownGH = true
+	}
+	ownSSH := n.ownSSH(ctx)
+	resp.OwnGH = ownGH
+	resp.OwnGitHub = ownGH || ownSSH
+	resp.HasGitHubToken = hasKajiGH
+	resp.HasGitIdentity = n.hasGitIdentity(ctx)
+	for owner := range h.ReadRepos {
+		if b, readErr := os.ReadFile(n.readTokenFile(owner)); readErr == nil && len(strings.TrimSpace(string(b))) > 0 {
+			resp.HasReadOwners = append(resp.HasReadOwners, owner)
+		}
+	}
+	slices.Sort(resp.HasReadOwners)
 	resp.Projects = n.o.Projects(ctx)
 	for path, sum := range h.Files {
 		if b, err := os.ReadFile(n.path(path)); err == nil && hash(string(b)) == sum {
@@ -389,6 +567,13 @@ func (n *Node) Prepare(ctx context.Context, req protocol.NodePrepareRequest) (pr
 		}
 		resp.Missing = append(resp.Missing, n.installMore(moreAgents)...)
 	}
+	if req.GitHubApp && req.Agents && !n.o.Has(ghInstall.program) {
+		installCtx, cancel := context.WithTimeout(ctx, installTimeout)
+		if installErr := n.o.Install(installCtx, ghInstall.program, ghInstall.command); installErr != nil {
+			resp.Missing = append(resp.Missing, couldNotInstall(ghInstall.program, installErr))
+		}
+		cancel()
+	}
 	if req.Verify && key != "" && n.o.Verify != nil {
 		if err := n.o.Verify(ctx); err != nil {
 			resp.Missing = append(resp.Missing, noSessions+err.Error())
@@ -396,12 +581,18 @@ func (n *Node) Prepare(ctx context.Context, req protocol.NodePrepareRequest) (pr
 			resp.Ready = true
 		}
 	}
+	dirtyGit := false
+	if ownGH && (h.GHHosts != "" || len(h.PushRepos) > 0) {
+		h.GHHosts, h.PushRepos, dirtyGit = "", nil, true
+	}
+	if resp.OwnGitHub && len(h.Repos) > 0 {
+		h.Repos, dirtyGit = nil, true
+		err = errors.Join(err, os.RemoveAll(filepath.Join(n.o.Dir, "keys")), os.RemoveAll(n.sshFile()))
+	}
+	if dirtyGit {
+		err = errors.Join(err, n.syncGitConfig(ctx, h), n.save(h))
+	}
 	if resp.OwnGitHub {
-		// The user signed in after Kaji did. Its own access reaches more, so nothing of Kaji's stays in its way.
-		if len(h.Repos) > 0 {
-			h.Repos = nil
-			err = errors.Join(n.dropGitHub(ctx), n.save(h))
-		}
 		return resp, err
 	}
 	resp.Keys = map[string]string{}
@@ -425,12 +616,16 @@ func (n *Node) Prepare(ctx context.Context, req protocol.NodePrepareRequest) (pr
 			resp.HasRepos = append(resp.HasRepos, repo)
 		}
 	}
-	return resp, nil
+	return resp, err
 }
 
-var repoName = regexp.MustCompile(`^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
+var (
+	repoName  = regexp.MustCompile(`^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
+	ownerName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*$`)
+)
 
-func validRepo(repo string) bool { return repoName.MatchString(repo) }
+func validRepo(repo string) bool   { return repoName.MatchString(repo) }
+func validOwner(owner string) bool { return ownerName.MatchString(owner) }
 
 // key returns the public key of a repository and makes the pair if there is none.
 func (n *Node) key(repo string) (public string, made bool, err error) {
@@ -518,7 +713,94 @@ func (n *Node) Install(ctx context.Context, req protocol.NodeInstallRequest) err
 			}
 			h.Repos = addRepo(h.Repos, repo)
 		}
-		if err := n.openGitHub(ctx, h.Repos); err != nil {
+	}
+	gitDirty := len(req.Repos) > 0
+	if t := req.GitHubToken; t != nil {
+		hasKajiGH, ownGH, ghEnded := n.ghSignIn(ctx, h)
+		if !hasKajiGH && !ownGH && !ghEnded && n.o.SignedInToGitHub != nil && n.o.SignedInToGitHub(ctx) {
+			ownGH = true
+		}
+		if ownGH {
+			return errors.New("the user of this computer signed in to GitHub")
+		}
+		content, err := ghHostsContent(t.Login, t.Token, len(h.Repos) > 0)
+		if err != nil {
+			return err
+		}
+		if n.o.Mask != nil {
+			n.o.Mask("GITHUB_NODE_TOKEN", t.Token)
+		}
+		if err := os.MkdirAll(n.ghDir(), 0o700); err != nil {
+			return err
+		}
+		if _, err := os.Stat(n.ghConfigFile()); errors.Is(err, fs.ErrNotExist) {
+			if err := config.WriteFileAtomic(n.ghConfigFile(), []byte("version: \"1\"\n"), 0o600); err != nil {
+				return err
+			}
+		}
+		if err := n.write(&h, ghHostsEntry, hash(content), n.ghHostsFile(), []byte(content)); err != nil {
+			return err
+		}
+		var push []string
+		for _, repo := range t.PushRepos {
+			if !validRepo(repo) {
+				return fmt.Errorf("%q is not a GitHub repository", repo)
+			}
+			if !hasRepo(h.Repos, repo) && !slices.Contains(push, repo) {
+				push = append(push, repo)
+			}
+		}
+		h.PushRepos = push
+		gitDirty = true
+	}
+	if len(req.ReadTokens) > 0 {
+		if h.ReadRepos == nil {
+			h.ReadRepos = map[string][]string{}
+		}
+		for _, rt := range req.ReadTokens {
+			owner := strings.ToLower(rt.Owner)
+			if !validOwner(owner) {
+				return fmt.Errorf("%q is not a GitHub owner", rt.Owner)
+			}
+			if !cloud.ValidGitHubToken(rt.Token) {
+				return errors.New("GitHub answered with a read token that cannot be used")
+			}
+			for _, repo := range rt.Repos {
+				if !validRepo(repo) {
+					return fmt.Errorf("%q is not a GitHub repository", repo)
+				}
+			}
+			if n.o.Mask != nil {
+				n.o.Mask("GITHUB_READ_TOKEN_"+owner, rt.Token)
+			}
+			if err := os.MkdirAll(filepath.Dir(n.readTokenFile(owner)), 0o700); err != nil {
+				return err
+			}
+			if err := config.WriteFileAtomic(n.readTokenFile(owner), []byte(rt.Token), 0o600); err != nil {
+				return err
+			}
+			h.ReadRepos[owner] = slices.Clone(rt.Repos)
+		}
+		gitDirty = true
+	}
+	if id := req.GitIdentity; id != nil {
+		if id.Name != "" {
+			if cur, _ := n.git(ctx, "--includes", "--get", "user.name"); cur == "" {
+				if _, err := n.git(ctx, "user.name", id.Name); err != nil {
+					return fmt.Errorf("git user.name could not be set: %w", err)
+				}
+			}
+		}
+		if id.Email != "" {
+			if cur, _ := n.git(ctx, "--includes", "--get", "user.email"); cur == "" {
+				if _, err := n.git(ctx, "user.email", id.Email); err != nil {
+					return fmt.Errorf("git user.email could not be set: %w", err)
+				}
+			}
+		}
+	}
+	if gitDirty {
+		if err := n.syncGitConfig(ctx, h); err != nil {
 			return err
 		}
 	}
@@ -531,23 +813,87 @@ func (n *Node) Install(ctx context.Context, req protocol.NodeInstallRequest) err
 	return nil
 }
 
-// openGitHub makes git use the keys. All settings are in a file of Kaji's, which the user's configuration only includes.
-func (n *Node) openGitHub(ctx context.Context, repos []string) error {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# Written by Kaji for the deploy keys of this computer.\n[core]\n\tsshCommand = %q\n", n.sshCommand())
-	for _, repo := range repos {
-		fmt.Fprintf(&b, "[url \"git@github.com:%s\"]\n\tinsteadOf = https://github.com/%s\n", repo, repo)
-		// Git compares letter by letter, and people write a name in lower case too.
-		if low := strings.ToLower(repo); low != repo {
-			fmt.Fprintf(&b, "\tinsteadOf = https://github.com/%s\n", low)
-		}
+func ghHostsContent(login, token string, sshProtocol bool) (string, error) {
+	if login == "" || !cloud.ValidGitHubToken(token) || strings.ContainsAny(login, "\"\\\r\n") {
+		return "", errors.New("GitHub answered with a token that cannot be used")
 	}
-	for path, content := range map[string]string{filepath.Join(n.o.Dir, "known_hosts"): gitHubKnownHost, n.gitConfig(): b.String()} {
-		if err := config.WriteFileAtomic(path, []byte(content), 0o600); err != nil {
+	proto := "https"
+	if sshProtocol {
+		proto = "ssh"
+	}
+	return "github.com:\n" +
+		"    git_protocol: " + proto + "\n" +
+		"    users:\n" +
+		"        \"" + login + "\":\n" +
+		"            oauth_token: " + token + "\n" +
+		"    user: \"" + login + "\"\n" +
+		"    oauth_token: " + token + "\n", nil
+}
+
+// syncGitConfig writes Kaji's included gitconfig for deploy keys, GitHub App HTTPS push, and read-only module tokens. All settings live in Kaji's own file, which ~/.gitconfig only includes.
+func (n *Node) syncGitConfig(ctx context.Context, h held) error {
+	var b strings.Builder
+	if len(h.Repos) > 0 {
+		fmt.Fprintf(&b, "# Written by Kaji for the deploy keys of this computer.\n[core]\n\tsshCommand = %q\n", n.sshCommand())
+		for _, repo := range h.Repos {
+			fmt.Fprintf(&b, "[url \"git@github.com:%s\"]\n\tinsteadOf = https://github.com/%s\n", repo, repo)
+			// Git compares letter by letter, and people write a name in lower case too.
+			if low := strings.ToLower(repo); low != repo {
+				fmt.Fprintf(&b, "\tinsteadOf = https://github.com/%s\n", low)
+			}
+		}
+		if err := config.WriteFileAtomic(filepath.Join(n.o.Dir, "known_hosts"), []byte(gitHubKnownHost), 0o600); err != nil {
+			return err
+		}
+		if err := config.WriteFileAtomic(n.sshFile(), fmt.Appendf(nil, gitSSH, shellQuote(filepath.ToSlash(n.o.Dir))), 0o700); err != nil {
 			return err
 		}
 	}
-	if err := config.WriteFileAtomic(n.sshFile(), fmt.Appendf(nil, gitSSH, shellQuote(filepath.ToSlash(n.o.Dir))), 0o700); err != nil {
+	if h.GHHosts != "" {
+		cred := fmt.Sprintf(gitCredentialScript, shellQuote(filepath.ToSlash(n.ghDir())), shellQuote(filepath.ToSlash(n.ghHostsFile())))
+		if err := config.WriteFileAtomic(n.credentialFile(), []byte(cred), 0o700); err != nil {
+			return err
+		}
+		// Keep any credential helper the user configured outside Kaji's included file.
+		if ownHelper, _ := n.git(ctx, "--get-all", "credential.https://github.com.helper"); ownHelper == "" {
+			fmt.Fprintf(&b, "[credential \"https://github.com\"]\n\thelper = %q\n", "!"+shellQuote(filepath.ToSlash(n.credentialFile())))
+		}
+		seenPush := map[string]bool{}
+		for _, repo := range h.PushRepos {
+			if hasRepo(h.Repos, repo) {
+				continue
+			}
+			for _, form := range []string{repo, strings.ToLower(repo)} {
+				if seenPush[form] {
+					continue
+				}
+				seenPush[form] = true
+				fmt.Fprintf(&b, "[url \"https://github.com/%s\"]\n\tinsteadOf = git@github.com:%s\n\tinsteadOf = ssh://git@github.com/%s\n", form, form, form)
+			}
+		}
+	}
+	if len(h.ReadRepos) > 0 {
+		readDir := filepath.Join(n.o.Dir, "read")
+		script := fmt.Sprintf(gitReadScript, shellQuote(filepath.ToSlash(readDir)))
+		if err := config.WriteFileAtomic(n.readCredentialFile(), []byte(script), 0o700); err != nil {
+			return err
+		}
+		helper := "!" + shellQuote(filepath.ToSlash(n.readCredentialFile()))
+		for _, owner := range slices.Sorted(maps.Keys(h.ReadRepos)) {
+			for _, repo := range h.ReadRepos[owner] {
+				if hasRepo(h.Repos, repo) || hasRepo(h.PushRepos, repo) {
+					continue
+				}
+				for _, suffix := range []string{"", ".git"} {
+					fmt.Fprintf(&b, "[credential \"https://github.com/%s%s\"]\n\thelper =\n\thelper = %q\n", repo, suffix, helper+" "+owner)
+				}
+			}
+		}
+	}
+	if b.Len() == 0 {
+		return n.removeGitInclude(ctx)
+	}
+	if err := config.WriteFileAtomic(n.gitConfig(), []byte(b.String()), 0o600); err != nil {
 		return err
 	}
 	included, _ := n.git(ctx, "--get-all", "include.path")
@@ -560,13 +906,18 @@ func (n *Node) openGitHub(ctx context.Context, repos []string) error {
 	return nil
 }
 
-func (n *Node) dropGitHub(ctx context.Context) error {
+func (n *Node) removeGitInclude(ctx context.Context) error {
 	included, _ := n.git(ctx, "--get-all", "include.path")
 	var err error
 	if slices.Contains(strings.Split(included, "\n"), filepath.ToSlash(n.gitConfig())) {
 		_, err = n.git(ctx, "--unset-all", "include.path", "^"+regexp.QuoteMeta(filepath.ToSlash(n.gitConfig()))+"$")
 	}
-	for _, path := range []string{filepath.Join(n.o.Dir, "keys"), n.gitConfig(), n.sshFile()} {
+	return errors.Join(err, os.RemoveAll(n.gitConfig()))
+}
+
+func (n *Node) dropGitHub(ctx context.Context) error {
+	err := n.removeGitInclude(ctx)
+	for _, path := range []string{filepath.Join(n.o.Dir, "keys"), filepath.Join(n.o.Dir, "read"), n.sshFile(), n.credentialFile(), n.readCredentialFile()} {
 		err = errors.Join(err, os.RemoveAll(path))
 	}
 	return err
@@ -587,6 +938,11 @@ func (n *Node) Clear(ctx context.Context, issuer string) error {
 	}
 	if key, own, e := n.everyAPI(h); e == nil && !own && key != "" {
 		err = errors.Join(err, os.Remove(n.o.EveryAPIFile))
+	}
+	if h.GHHosts != "" {
+		if b, e := os.ReadFile(n.ghHostsFile()); e == nil && hash(string(b)) == h.GHHosts {
+			err = errors.Join(err, os.Remove(n.ghHostsFile()))
+		}
 	}
 	for _, path := range slices.Sorted(maps.Keys(h.Files)) {
 		if b, e := os.ReadFile(n.path(path)); e == nil && hash(string(b)) == h.Files[path] {

@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-github/v94/github"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/cloud"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -857,4 +858,395 @@ func TestAnAgentThatCameToAUsersOwnSignInIsNoticed(t *testing.T) {
 	if _, err := w.node.Prepare(t.Context(), protocol.NodePrepareRequest{Issuer: "kaji-main", EveryAPI: true, Agents: true}); err != nil || changed != 1 {
 		t.Errorf("looked again %d times, %v", changed, err)
 	}
+}
+
+type fakeGitHubApp struct {
+	mu      sync.Mutex
+	seq     int
+	login   string
+	write   bool
+	byInst  map[int64][]string // installation ID -> lower-case repos
+	owners  []string
+	err     error
+	readErr error
+	issued  []cloud.GitHubToken
+	reads   []cloud.GitHubToken
+	revoked []string
+}
+
+func (f *fakeGitHubApp) FindAccess(_ context.Context, _ protocol.CloudGitHubApp, repos []string) (cloud.GitHubAccess, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return cloud.GitHubAccess{}, f.err
+	}
+	contents := "read"
+	if f.write {
+		contents = "write"
+	}
+	perms := &github.InstallationPermissions{PullRequests: github.Ptr("write"), Contents: github.Ptr(contents)}
+	login := f.login
+	if login == "" {
+		login = "kaji-ade[bot]"
+	}
+	if len(repos) == 0 {
+		for id, instRepos := range f.byInst {
+			if len(instRepos) > 0 {
+				return cloud.GitHubAccess{Installation: id, Login: login, Permissions: perms}, nil
+			}
+		}
+		return cloud.GitHubAccess{Installation: 1, Login: login, Permissions: perms}, nil
+	}
+	var chosen int64
+	var matched []string
+	for _, r := range repos {
+		low := strings.ToLower(r)
+		for id, instRepos := range f.byInst {
+			if slices.Contains(instRepos, low) {
+				if chosen == 0 {
+					chosen = id
+				}
+				if id == chosen && !slices.Contains(matched, low) {
+					matched = append(matched, low)
+				}
+			}
+		}
+	}
+	if chosen == 0 {
+		return cloud.GitHubAccess{}, fmt.Errorf("the GitHub App is not installed on %s", repos[0])
+	}
+	return cloud.GitHubAccess{Installation: chosen, Login: login, Repos: matched, Permissions: perms}, nil
+}
+
+func (f *fakeGitHubApp) IssueToken(_ context.Context, _ protocol.CloudGitHubApp, access cloud.GitHubAccess) (cloud.GitHubToken, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return cloud.GitHubToken{}, f.err
+	}
+	f.seq++
+	repos := slices.Clone(access.Repos)
+	if len(repos) == 0 {
+		repos = slices.Clone(f.byInst[access.Installation])
+	}
+	tok := cloud.GitHubToken{
+		GitHubAccess: access,
+		Value:        fmt.Sprintf("ghs_token_%d", f.seq),
+		ExpiresAt:    time.Now().Add(time.Hour),
+	}
+	tok.Repos = repos
+	f.issued = append(f.issued, tok)
+	return tok, nil
+}
+
+func (f *fakeGitHubApp) ReadToken(_ context.Context, _ protocol.CloudGitHubApp, repos []string) (cloud.GitHubToken, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.readErr != nil {
+		return cloud.GitHubToken{}, f.readErr
+	}
+	f.seq++
+	tok := cloud.GitHubToken{
+		GitHubAccess: cloud.GitHubAccess{Installation: 99, Login: "kaji-ade[bot]", Repos: slices.Clone(repos), Permissions: &github.InstallationPermissions{Contents: github.Ptr("read")}},
+		Value:        fmt.Sprintf("ghs_read_%d", f.seq),
+		ExpiresAt:    time.Now().Add(time.Hour),
+	}
+	f.reads = append(f.reads, tok)
+	return tok, nil
+}
+
+func (f *fakeGitHubApp) Owners(context.Context, protocol.CloudGitHubApp) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.owners), f.err
+}
+
+func (f *fakeGitHubApp) RevokeToken(_ context.Context, token string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.revoked = append(f.revoked, token)
+	return nil
+}
+
+func gitCredentialFill(t *testing.T, home, path string) string {
+	t.Helper()
+	cmd := exec.Command("git", "credential", "fill")
+	cmd.Dir = home
+	cmd.Env = append(os.Environ(), "HOME="+home, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0")
+	input := "protocol=https\nhost=github.com\n"
+	if path != "" {
+		input += "path=" + path + "\n"
+	}
+	cmd.Stdin = strings.NewReader(input + "\n")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git credential fill failed: %v\n%s", err, out)
+	}
+	return string(out)
+}
+
+func TestAHostThatJoinsGetsGitHubAppByItself(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("credential helper script uses POSIX sh")
+	}
+	w := newWorld(t)
+	ghDir := filepath.Join(w.home, ".config", "gh")
+	w.node.o.GHDir = ghDir
+	w.node.o.CheckGH = func(context.Context, string) bool { return false }
+	var installed []string
+	var masked []string
+	w.node.o.Mask = func(_, v string) { masked = append(masked, v) }
+	w.node.o.Install = func(_ context.Context, program, _ string) error {
+		installed = append(installed, program)
+		return nil
+	}
+	app := &fakeGitHubApp{
+		write:  true,
+		byInst: map[int64][]string{1: {"acme/app", "acme/lib"}},
+		owners: []string{"acme"},
+	}
+	w.m.o.GitHubTokens = app
+	w.m.o.GitIdentity = func(context.Context) (string, string) { return "Kaji Bot", "kaji@example.com" }
+	// Automatic mode, and EveryAPI is NOT signed in: GitHub App must still provision.
+	w.m.o.Account = func(context.Context) error { return errors.New("not signed in") }
+	w.settings, _ = protocol.NodeCredentialsConfig{
+		GitHubApp: protocol.CloudGitHubApp{ID: 42, KeyFile: "/key.pem"},
+	}.Resolve()
+	w.mine = []string{"https://github.com/Acme/App.git"}
+
+	w.round()
+	list, err := w.m.List()
+	if err != nil || len(list.Nodes) != 1 || !list.Nodes[0].GitHubReady {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+	if !slices.Contains(installed, "gh") {
+		t.Errorf("gh was not installed: %v", installed)
+	}
+	hostsPath := filepath.Join(ghDir, "hosts.yml")
+	hostsBytes, err := os.ReadFile(hostsPath)
+	if err != nil || !strings.Contains(string(hostsBytes), "oauth_token: ghs_token_1") || !strings.Contains(string(hostsBytes), "git_protocol: https") {
+		t.Fatalf("hosts.yml = %q, %v", hostsBytes, err)
+	}
+	if info, err := os.Stat(hostsPath); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("hosts.yml mode = %v, %v", info, err)
+	}
+	if !slices.Contains(masked, "ghs_token_1") {
+		t.Errorf("token was not masked: %v", masked)
+	}
+	if len(w.live()) != 1 || w.live()[0].Kind != protocol.NodeCredentialGitHubToken || w.live()[0].Scope != "acme/app" {
+		t.Fatalf("ledger = %+v", w.live())
+	}
+	// Real git reads the token and rewrites SSH URLs to HTTPS for push repos.
+	if out := gitCredentialFill(t, w.home, "Acme/App.git"); !strings.Contains(out, "password=ghs_token_1\n") {
+		t.Fatalf("git credential fill = %q", out)
+	}
+	for _, addr := range []string{"git@github.com:Acme/App.git", "git@github.com:acme/app.git", "ssh://git@github.com/acme/app.git"} {
+		cmd := exec.Command("git", "ls-remote", "--get-url", addr)
+		cmd.Dir = w.home
+		cmd.Env = append(os.Environ(), "HOME="+w.home, "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.Output()
+		if err != nil || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(string(out))), "https://github.com/acme/app.git") {
+			t.Errorf("%s -> %q, %v", addr, out, err)
+		}
+	}
+	// Git identity was set.
+	if name, _ := w.node.git(t.Context(), "--includes", "--get", "user.name"); name != "Kaji Bot" {
+		t.Errorf("user.name = %q", name)
+	}
+	// Real gh binary (when available) reads the provisioned hosts.yml directly.
+	if ghPath, err := exec.LookPath("gh"); err == nil {
+		cmd := exec.Command(ghPath, "auth", "token", "--hostname", "github.com")
+		cmd.Env = []string{"HOME=" + w.home, "GH_CONFIG_DIR=" + ghDir, "PATH=" + os.Getenv("PATH")}
+		out, err := cmd.CombinedOutput()
+		if err != nil || strings.TrimSpace(string(out)) != "ghs_token_1" {
+			t.Errorf("gh auth token = %q, %v", out, err)
+		}
+	}
+
+	// Token renews once less than 30m remains, without duplicating the ledger row.
+	w.m.mu.Lock()
+	ns := w.m.nodes["kaji-n1"]
+	w.m.mu.Unlock()
+	ns.gitHub.ExpiresAt = time.Now().Add(20 * time.Minute)
+	w.round()
+	if len(app.issued) != 2 || len(w.live()) != 1 {
+		t.Fatalf("after renewal: issued %d, ledger %+v", len(app.issued), w.live())
+	}
+	if out := gitCredentialFill(t, w.home, "Acme/App.git"); !strings.Contains(out, "password=ghs_token_2\n") {
+		t.Fatalf("git did not pick up renewed token: %q", out)
+	}
+
+	// Turning node_credentials off revokes the in-memory token and removes Kaji's hosts.yml and gitconfig.
+	w.settings.Enabled = false
+	w.round()
+	if !slices.Contains(app.revoked, "ghs_token_2") || len(w.live()) != 0 {
+		t.Fatalf("after disable: revoked %v, live %+v", app.revoked, w.live())
+	}
+	if _, err := os.Stat(hostsPath); !os.IsNotExist(err) {
+		t.Errorf("hosts.yml still exists after Clear: %v", err)
+	}
+}
+
+func TestHostGitHubAppPreservesWorkingUserSignInAndReplacesExpired(t *testing.T) {
+	w := newWorld(t)
+	ghDir := filepath.Join(w.home, ".config", "gh")
+	w.node.o.GHDir = ghDir
+	if err := os.MkdirAll(ghDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	userHosts := "github.com:\n    user: alice\n    oauth_token: gho_user_token\n"
+	hostsPath := filepath.Join(ghDir, "hosts.yml")
+	if err := os.WriteFile(hostsPath, []byte(userHosts), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := &fakeGitHubApp{write: true, byInst: map[int64][]string{1: {"acme/app"}}}
+	w.m.o.GitHubTokens = app
+	w.settings, _ = protocol.NodeCredentialsConfig{
+		GitHubApp: protocol.CloudGitHubApp{ID: 42, KeyFile: "/key.pem"},
+	}.Resolve()
+	w.mine = []string{"https://github.com/acme/app.git"}
+
+	// Working user sign-in stays untouched.
+	w.node.o.CheckGH = func(context.Context, string) bool { return false }
+	w.round()
+	if b, _ := os.ReadFile(hostsPath); string(b) != userHosts || len(app.issued) != 0 {
+		t.Fatalf("working user sign-in was touched: %q, issued %d", b, len(app.issued))
+	}
+	if list, _ := w.m.List(); !slices.Contains(list.Nodes[0].Own, "github") {
+		t.Errorf("own = %v", list.Nodes[0].Own)
+	}
+
+	// Expired user sign-in (even if `gh auth token` still prints the expired token) is backed up and replaced.
+	w.signedIn = true
+	w.node.o.CheckGH = func(context.Context, string) bool { return true }
+	w.round()
+	if b, _ := os.ReadFile(hostsPath); !strings.Contains(string(b), "oauth_token: ghs_token_1") {
+		t.Fatalf("expired hosts.yml was not replaced: %q", b)
+	}
+	if bak, err := os.ReadFile(filepath.Join(w.node.o.Dir, "gh-ended")); err != nil || string(bak) != userHosts {
+		t.Fatalf("gh-ended backup = %q, %v", bak, err)
+	}
+	if list, _ := w.m.List(); !list.Nodes[0].GitHubReady {
+		t.Errorf("expected GitHubReady after replacing expired hosts.yml: %+v", list.Nodes[0])
+	}
+}
+
+func TestHostGitHubAppDeployKeyReadReposAndOpenRepos(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("credential helper script uses POSIX sh")
+	}
+	w := newWorld(t)
+	ghDir := filepath.Join(w.home, ".config", "gh")
+	w.node.o.GHDir = ghDir
+	w.node.o.CheckGH = func(context.Context, string) bool { return false }
+	app := &fakeGitHubApp{
+		write:  true,
+		byInst: map[int64][]string{1: {"acme/app", "acme/lib"}, 2: {"other/tool"}},
+		owners: []string{"acme", "other"},
+	}
+	w.m.o.GitHubTokens = app
+	w.settings = protocol.NodeCredentials{
+		Enabled:       true,
+		QuotaUSD:      50,
+		DeployKeys:    true,
+		InstallAgents: false,
+		Repos:         []string{"acme/app"},
+		GitHubApp:     protocol.CloudGitHubApp{ID: 42, KeyFile: "/key.pem"},
+		ReadRepos:     []string{"priv/mod"},
+	}
+	w.mine = []string{"https://github.com/acme/lib.git"}
+	w.theirs = []string{"https://github.com/acme/lib.git"}
+
+	w.round()
+	// Deploy key was installed for acme/app and acme/lib, plus GitHub App token and read token for priv/mod.
+	if len(app.issued) != 1 || len(app.reads) != 1 {
+		t.Fatalf("issued %d, reads %d", len(app.issued), len(app.reads))
+	}
+	// hosts.yml uses ssh git_protocol when deploy keys are present.
+	if b, _ := os.ReadFile(filepath.Join(ghDir, "hosts.yml")); !strings.Contains(string(b), "git_protocol: ssh") {
+		t.Fatalf("expected ssh git_protocol with deploy keys: %s", b)
+	}
+	// Read-only credential helper serves the read token for priv/mod.
+	if out := gitCredentialFill(t, w.home, "priv/mod.git"); !strings.Contains(out, "password=ghs_read_2\n") {
+		t.Fatalf("priv/mod credential fill = %q", out)
+	}
+	// Prepare for a repository already covered by the token is a fast-path (no extra token issued).
+	if err := w.m.Prepare(t.Context(), "host-1", "https://github.com/acme/app.git"); err != nil {
+		t.Fatal(err)
+	}
+	if len(app.issued) != 1 {
+		t.Fatalf("fast-path issued another token: %d", len(app.issued))
+	}
+	// OpenRepos for a repository in a second installation issues a token for that installation.
+	if err := w.m.OpenRepos(t.Context(), "host-1", []string{"other/tool"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(app.issued) != 2 || !slices.Equal(app.issued[1].Repos, []string{"other/tool"}) {
+		t.Fatalf("OpenRepos issued %+v", app.issued)
+	}
+	// Setting github: off revokes both the GitHub App token and the read token.
+	w.settings.GitHubOff = true
+	w.settings.DeployKeys = false
+	w.round()
+	if !slices.Contains(app.revoked, "ghs_token_3") || !slices.Contains(app.revoked, "ghs_read_2") {
+		t.Fatalf("github: off did not revoke tokens: %v", app.revoked)
+	}
+}
+
+func TestHostGitHubAppOlderDaemonAndControlHandover(t *testing.T) {
+	t.Run("older daemon without GitHub token support", func(t *testing.T) {
+		w := newWorld(t)
+		app := &fakeGitHubApp{write: true, byInst: map[int64][]string{1: {"acme/app"}}}
+		w.m.o.GitHubTokens = app
+		w.settings, _ = protocol.NodeCredentialsConfig{
+			GitHubApp: protocol.CloudGitHubApp{ID: 42, KeyFile: "/key.pem"},
+		}.Resolve()
+		w.m.o.Account = func(context.Context) error { return errors.New("not signed in") }
+		// Wrap Hosts to simulate an older node that returns SupportsGitHubToken: false.
+		w.m.o.Hosts = oldHostWrapper{w}
+		w.round()
+		list, _ := w.m.List()
+		if len(app.issued) != 0 || len(w.live()) != 0 || list.Nodes[0].GitHubReady || !strings.Contains(strings.Join(list.Nodes[0].Missing, " "), "too old") {
+			t.Fatalf("older daemon: issued %d, live %+v, node %+v", len(app.issued), w.live(), list.Nodes[0])
+		}
+	})
+
+	t.Run("control handover keeps GHHosts for replacement", func(t *testing.T) {
+		w := newWorld(t)
+		ghDir := filepath.Join(w.home, ".config", "gh")
+		w.node.o.GHDir = ghDir
+		w.node.o.CheckGH = func(context.Context, string) bool { return false }
+		control := "kaji-main"
+		w.node.o.Control = func() string { return control }
+		if err := w.node.Install(t.Context(), protocol.NodeInstallRequest{
+			Issuer:      "kaji-main",
+			GitHubToken: &protocol.NodeGitHubToken{Login: "kaji-ade[bot]", Token: "ghs_old"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		control = "kaji-next"
+		resp, err := w.node.Prepare(t.Context(), protocol.NodePrepareRequest{Issuer: "kaji-next", GitHubApp: true})
+		if err != nil || resp.OwnGH || !resp.HasGitHubToken {
+			t.Fatalf("handover Prepare = %+v, %v", resp, err)
+		}
+		if err := w.node.Install(t.Context(), protocol.NodeInstallRequest{
+			Issuer:      "kaji-next",
+			GitHubToken: &protocol.NodeGitHubToken{Login: "kaji-ade[bot]", Token: "ghs_new"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(filepath.Join(ghDir, "hosts.yml")); !strings.Contains(string(b), "oauth_token: ghs_new") {
+			t.Fatalf("new issuer could not replace hosts.yml: %s", b)
+		}
+	})
+}
+
+type oldHostWrapper struct{ *world }
+
+func (o oldHostWrapper) Call(ctx context.Context, id, msgType string, req, out any) error {
+	err := o.world.Call(ctx, id, msgType, req, out)
+	if msgType == protocol.MsgNodeCredentialsPrepareReq && err == nil {
+		out.(*protocol.NodePrepareResponse).SupportsGitHubToken = false
+	}
+	return err
 }

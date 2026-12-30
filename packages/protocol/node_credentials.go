@@ -30,6 +30,10 @@ type NodeCredentialsConfig struct {
 	EveryAPIQuotaUSD *float64 `yaml:"everyapi_quota_usd,omitempty"`
 	// GitHub is deploy_key, the default, or off.
 	GitHub string `yaml:"github,omitempty"`
+	// GitHubApp is an app of the user, installed on the repositories of the nodes. With it each connected host gets an installation token of its own that signs gh in and lets Git push over HTTPS. When left out, cloud_pool.github_app is used if configured.
+	GitHubApp CloudGitHubApp `yaml:"github_app,omitempty"`
+	// ReadRepos are further GitHub repositories, as owner/repo, that every connected host may read with a read-only token of GitHubApp, such as private Go modules. When left out, cloud_pool.read_repos is used if configured.
+	ReadRepos *[]string `yaml:"read_repos,omitempty"`
 	// Repos are GitHub repositories, as owner/repo, that every node may read and push to. A node also gets access to the projects it shares with this daemon.
 	Repos []string `yaml:"repos,omitempty"`
 	// InstallAgents installs the EveryAPI CLI and the agents it starts for Kaji on a node that lacks them, unless QuotaUSD is 0. It is on unless set to false.
@@ -52,10 +56,14 @@ type NodeToolCredential struct {
 // NodeCredentials are the settings in force.
 type NodeCredentials struct {
 	Enabled bool
-	// Automatic means that nobody chose: nodes get the programs and a token of EveryAPI while this computer has an account there, but no access to repositories and no other tools.
+	// Automatic means that nobody chose: nodes get the programs and a token of EveryAPI while this computer has an account there, and a GitHub App token when an app is configured, but no deploy keys and no other tools.
 	Automatic     bool
 	QuotaUSD      float64
 	DeployKeys    bool
+	GitHubOff     bool
+	GitHubApp     CloudGitHubApp
+	ReadRepos     []string
+	ReadReposSet  bool
 	Repos         []string
 	InstallAgents bool
 	Tools         []NodeToolCredential
@@ -109,7 +117,11 @@ func isNodeToolName(s string) bool {
 
 // Resolve checks the settings and fills in the defaults.
 func (c NodeCredentialsConfig) Resolve() (NodeCredentials, error) {
-	out := NodeCredentials{Enabled: c.Enabled == nil || *c.Enabled, Automatic: c.Enabled == nil, QuotaUSD: UnlimitedEveryAPIQuotaUSD, DeployKeys: c.GitHub != CloudGitHubOff, InstallAgents: c.InstallAgents == nil || *c.InstallAgents, Tools: c.Tools}
+	out := NodeCredentials{
+		Enabled: c.Enabled == nil || *c.Enabled, Automatic: c.Enabled == nil, QuotaUSD: UnlimitedEveryAPIQuotaUSD,
+		DeployKeys: c.GitHub != CloudGitHubOff, GitHubOff: c.GitHub == CloudGitHubOff, GitHubApp: c.GitHubApp,
+		ReadReposSet: c.ReadRepos != nil, InstallAgents: c.InstallAgents == nil || *c.InstallAgents, Tools: c.Tools,
+	}
 	var err error
 	if c.EveryAPIQuotaUSD != nil {
 		out.QuotaUSD = *c.EveryAPIQuotaUSD
@@ -119,6 +131,31 @@ func (c NodeCredentialsConfig) Resolve() (NodeCredentials, error) {
 	}
 	if c.GitHub != "" && c.GitHub != CloudGitHubDeployKey && c.GitHub != CloudGitHubOff {
 		err = errors.Join(err, fmt.Errorf("node_credentials.github must be %s or %s", CloudGitHubDeployKey, CloudGitHubOff))
+	}
+	if c.GitHubApp != (CloudGitHubApp{}) && (c.GitHubApp.ID <= 0 || c.GitHubApp.KeyFile == "") {
+		err = errors.Join(err, errors.New("node_credentials.github_app needs both id, the App ID, and key_file, its private key"))
+	}
+	if c.ReadRepos != nil && len(*c.ReadRepos) > 0 {
+		out.ReadRepos = make([]string, 0, len(*c.ReadRepos))
+		for _, repo := range *c.ReadRepos {
+			if !isGitHubRepoName(repo) {
+				err = errors.Join(err, fmt.Errorf("node_credentials.read_repos: %q is not a GitHub repository as owner/repo", repo))
+				continue
+			}
+			dup := false
+			for _, r := range out.ReadRepos {
+				if strings.EqualFold(r, repo) {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				out.ReadRepos = append(out.ReadRepos, repo)
+			}
+		}
+		if len(out.ReadRepos) == 0 {
+			out.ReadRepos = nil
+		}
 	}
 	if len(c.Repos) > 0 {
 		out.Repos = make([]string, 0, len(c.Repos))
@@ -178,7 +215,7 @@ const (
 	NodeCredentialEveryAPI = "everyapi"
 	NodeCredentialGitHub   = "github"
 	NodeCredentialTool     = "tool"
-	// NodeCredentialGitHubToken lets a cloud node open and merge pull requests, and push where it got no deploy key. It is one token after another, each for an hour, as long as the node exists.
+	// NodeCredentialGitHubToken lets a cloud node or connected host open and merge pull requests, and push over HTTPS where it has no deploy key. It is one token after another, each for an hour, as long as the node is in the fleet.
 	NodeCredentialGitHubToken = "github_token"
 )
 
@@ -223,8 +260,10 @@ type NodeCredentialState struct {
 	// Missing says what the node could not be given and why.
 	Missing []string `json:"missing,omitempty"`
 	// Ready means that the node itself found its agent through EveryAPI ready for sessions. An older one does not say.
-	Ready     bool      `json:"ready,omitempty"`
-	CheckedAt time.Time `json:"checkedAt"`
+	Ready bool `json:"ready,omitempty"`
+	// GitHubReady means that gh is signed in on the node with Kaji's GitHub App token.
+	GitHubReady bool      `json:"githubReady,omitempty"`
+	CheckedAt   time.Time `json:"checkedAt"`
 }
 
 // NodeCredentialList is the answer to MsgNodeCredentialsListReq, the newest credential first.
@@ -239,23 +278,29 @@ type NodeCredentialList struct {
 // NodePrepareRequest is what an issuer means to give a node.
 type NodePrepareRequest struct {
 	// Issuer is the serverId of the issuing daemon. A node takes credentials from one.
-	Issuer   string   `json:"issuer"`
-	EveryAPI bool     `json:"everyapi,omitempty"`
-	Agents   bool     `json:"agents,omitempty"`
-	Repos    []string `json:"repos,omitempty"`
+	Issuer    string   `json:"issuer"`
+	EveryAPI  bool     `json:"everyapi,omitempty"`
+	Agents    bool     `json:"agents,omitempty"`
+	GitHubApp bool     `json:"githubApp,omitempty"`
+	Repos     []string `json:"repos,omitempty"`
 	// Verify asks whether sessions through EveryAPI can start there now.
 	Verify bool `json:"verify,omitempty"`
 }
 
 // NodePrepareResponse says what the node has.
 type NodePrepareResponse struct {
-	// OwnEveryAPI and OwnGitHub mean that its user signed in there.
+	// OwnEveryAPI, OwnGitHub and OwnGH mean that its user signed in there.
 	OwnEveryAPI bool `json:"ownEveryapi,omitempty"`
 	OwnGitHub   bool `json:"ownGithub,omitempty"`
-	// HasEveryAPI, HasRepos and HasFiles are what the issuer gave the node and is still there.
-	HasEveryAPI bool     `json:"hasEveryapi,omitempty"`
-	HasRepos    []string `json:"hasRepos,omitempty"`
-	HasFiles    []string `json:"hasFiles,omitempty"`
+	OwnGH       bool `json:"ownGh,omitempty"`
+	// HasEveryAPI, HasGitHubToken, HasGitIdentity, HasReadOwners, HasRepos and HasFiles are what the issuer gave the node (or what the node already has) and is still there.
+	HasEveryAPI         bool     `json:"hasEveryapi,omitempty"`
+	SupportsGitHubToken bool     `json:"supportsGithubToken,omitempty"`
+	HasGitHubToken      bool     `json:"hasGithubToken,omitempty"`
+	HasGitIdentity      bool     `json:"hasGitIdentity,omitempty"`
+	HasReadOwners       []string `json:"hasReadOwners,omitempty"`
+	HasRepos            []string `json:"hasRepos,omitempty"`
+	HasFiles            []string `json:"hasFiles,omitempty"`
 	// Projects are the addresses of the node's repositories.
 	Projects []string `json:"projects,omitempty"`
 	// Keys are the public keys of the repositories asked for.
@@ -270,9 +315,36 @@ type NodePrepareResponse struct {
 type NodeInstallRequest struct {
 	Issuer   string           `json:"issuer"`
 	EveryAPI *NodeEveryAPIKey `json:"everyapi,omitempty"`
+	// GitHubToken signs gh in and lets Git push over HTTPS where the node has no deploy key.
+	GitHubToken *NodeGitHubToken `json:"githubToken,omitempty"`
+	// ReadTokens let Git read private repositories over HTTPS, by owner.
+	ReadTokens []NodeGitHubReadToken `json:"readTokens,omitempty"`
+	// GitIdentity sets user.name and user.email when the node has none.
+	GitIdentity *NodeGitIdentity `json:"gitIdentity,omitempty"`
 	// Repos lists repositories whose deploy key works now.
 	Repos []string   `json:"repos,omitempty"`
 	Files []NodeFile `json:"files,omitempty"`
+}
+
+// NodeGitHubToken is a short-lived GitHub App installation token for gh and HTTPS Git access.
+type NodeGitHubToken struct {
+	Login string `json:"login"`
+	Token string `json:"token"`
+	// PushRepos are owner/repo names (with any alternate casing) that Git may push to over HTTPS with Token.
+	PushRepos []string `json:"pushRepos,omitempty"`
+}
+
+// NodeGitHubReadToken is a short-lived read-only GitHub App token for repositories of one owner.
+type NodeGitHubReadToken struct {
+	Owner string   `json:"owner"`
+	Token string   `json:"token"`
+	Repos []string `json:"repos"`
+}
+
+// NodeGitIdentity is the commit author to set when the node has none.
+type NodeGitIdentity struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
 }
 
 // NodeEveryAPIKey is a token and the gateway that takes it.

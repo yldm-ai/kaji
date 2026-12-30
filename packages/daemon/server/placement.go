@@ -909,6 +909,15 @@ func (d *Daemon) forwardWorkspace(ctx context.Context, req protocol.CreateWorksp
 	if req.OpenRepos {
 		d.openNamedRepos(ctx, r.HostID, req.InitialPrompt)
 	}
+	if !d.cloud.OwnsHost(r.HostID) && d.nodeCreds != nil {
+		if dir := d.workspaceRequestDir(req); dir != "" {
+			if remote := d.git.RemoteURL(ctx, dir); remote != "" {
+				if err := d.nodeCreds.Prepare(ctx, r.HostID, remote); err != nil {
+					d.logger().Warn("a connected host could not refresh repository access before placement", "host", r.HostID, "err", err)
+				}
+			}
+		}
+	}
 	req = placedElsewhere(req, r, reservation)
 	ctx, cancel := context.WithTimeout(ctx, forwardTimeout)
 	defer cancel()

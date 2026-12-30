@@ -31,7 +31,7 @@ kaji cloud destroy <node>
       key_file: /home/me/.config/kaji/github-app.pem # chmod 600
   ```
 
-  `gh` on each node then has a token for the node's repositories only. It is for one owner at a time: that of the repository which work named last. To see what it opens, run `gh api installation/repositories` on the node. It has the permissions of the app for code, pull requests, issues, workflows and checks, never for administration or secrets. With Contents: read instead, nodes cannot merge. A token ends after an hour and the daemon replaces it before, and within minutes after you change the permissions or installations of the app. The app's key stays on the daemon's computer.
+  `gh` on each node then has a token for the node's repositories only. It is for one owner at a time: that of the repository which work named last. Connected hosts that join the fleet also use this GitHub App automatically (unless `node_credentials.github_app` sets another or `node_credentials.github: off` disables it). To see what it opens, run `gh api installation/repositories` on the node. It has the permissions of the app for code, pull requests, issues, workflows and checks, never for administration or secrets. With Contents: read instead, nodes cannot merge. A token ends after an hour and the daemon replaces it before, and within minutes after you change the permissions or installations of the app. The app's key stays on the daemon's computer.
 - Repositories that nodes only have to read, such as private Go modules, go into `cloud_pool.read_repos`. The app has to be installed on them, also in another organization, with Contents: read:
 
   ```yaml
