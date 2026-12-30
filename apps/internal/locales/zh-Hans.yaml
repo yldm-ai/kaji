@@ -5279,6 +5279,20 @@ daemonUpdateConfirmTitle:
   message: "立即重启守护进程？"
 daemonUpdateConfirmStops:
   message: "立即重启会停止以下工作："
+appUpdateReady:
+  message: "{name} {version} 已就绪"
+appUpdateWhenAway:
+  message: "会在你离开时或退出应用时安装，会话继续运行。"
+appUpdateInUse:
+  message: "等通话、浏览器操作或未保存的改动结束后再安装。"
+appUpdateRestarting:
+  message: "正在重启并切换到新版本…"
+appUpdateDone:
+  message: "{name} 已更新到 {version}"
+appUpdateFailed:
+  message: "{name} 更新到 {version} 失败"
+appUpdateKept:
+  message: "当前仍是 {version}，下个版本会自动再试。"
 quitGuardSessionsRunning:
   message: "{count} 个会话正在运行"
 quitGuardDeploysRunning:
