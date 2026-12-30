@@ -201,6 +201,8 @@ type node struct {
 	// salvageAt is when the unsaved work may be copied again after salvageErr. Only watch uses them.
 	salvageAt  time.Time
 	salvageErr string
+	// androidRetry is when Tinydroid may be installed again after a failure. Only the goroutine that drives the node uses it.
+	androidRetry time.Time
 	// refused has the repositories that the node may not have, and until when that is taken for granted.
 	refused map[string]time.Time
 }
@@ -976,6 +978,10 @@ func (m *Manager) bringUp(n *node) error {
 			return failedStep("install the tools", fmt.Errorf("the tools of the image %s could not be installed: %w", rec.Provision, err))
 		}
 	}
+	if m.lacksAndroid(n) {
+		m.detail(n, "Installing Tinydroid and adb")
+		m.keepAndroid(n)
+	}
 	// A node without the token still runs what needs no EveryAPI, so this does not end it.
 	var notes []string
 	lacks := func(step string, more ...string) {
@@ -1491,6 +1497,9 @@ func (m *Manager) watch(n *node) {
 			}
 		}
 		m.keepAccess(n)
+		if m.lacksAndroid(n) {
+			m.keepAndroid(n)
+		}
 		m.observe(n, a)
 	}
 }

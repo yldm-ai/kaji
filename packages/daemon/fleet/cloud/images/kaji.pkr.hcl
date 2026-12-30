@@ -125,7 +125,7 @@ build {
   provisioner "shell" {
     inline = [
       "cloud-init status --wait >/dev/null || [ $? -eq 2 ]",
-      "sudo KAJI_VERSIONS=/tmp/versions bash /tmp/provision.sh install ${var.layer}",
+      "sudo KAJI_VERSIONS=/tmp/versions bash /tmp/provision.sh install ${var.layer == "base" ? "base android" : var.layer}",
       "sudo bash /tmp/provision.sh seal",
     ]
   }

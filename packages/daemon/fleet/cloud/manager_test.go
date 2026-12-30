@@ -79,6 +79,7 @@ type world struct {
 	alerts    int
 
 	scripts    []string
+	androidErr error
 	runErr     error
 	installErr error
 
@@ -444,6 +445,9 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 			w.scripts = append(w.scripts, script)
 			if w.signInErr != nil && strings.Contains(script, "KAJI_TOKEN") {
 				return "", w.signInErr
+			}
+			if w.androidErr != nil && strings.HasSuffix(script, " install android </dev/null\n") {
+				return "", w.androidErr
 			}
 			if strings.Contains(script, "ssh-keygen") {
 				return "ssh-ed25519 AAAA node\n", w.runErr

@@ -27,7 +27,7 @@ Kaji integrates Tinydroid as a single Android device option (`tinydroid:default`
 ## Consequences
 
 - **Benefits**: Linux x86-64 hosts (including headless servers without KVM) gain a one-click Android device in desktop, phone, and CLI with web UI access, debuggable APK installation, and logcat inspection; macOS users get an unambiguous explanation in both the Simulators menu and Remote Desktop Settings.
-- **Costs**: Kaji maintains a pure-Go Android Binary XML (`apk.go`) parser for checking `android:debuggable="true"` on Tinydroid installs, and ADB-based screencap/input has higher latency than a direct framebuffer stream. Users must install the `tinydroid` binary and `image/system` image on the Linux host separately; Kaji does not bundle or auto-download Tinydroid binaries.
+- **Costs**: Kaji maintains a pure-Go Android Binary XML (`apk.go`) parser for checking `android:debuggable="true"` on Tinydroid installs, and ADB-based screencap/input has higher latency than a direct framebuffer stream. On their own Linux hosts users install the `tinydroid` binary and `image/system` image separately; Kaji does not bundle Tinydroid, and only [cloud nodes get it from Kaji](2026-12-30-cloud-nodes-come-with-tinydroid.md).
 - **Constraints**: Only one Tinydroid device can run per Linux computer, ADB is fixed to port `5555`, and non-debuggable APKs are refused on Tinydroid.
 
 ## Verification

@@ -5,8 +5,15 @@
 #   provision.sh install LAYER...    install the layers as root, in this order, and check what each tool reports
 #   provision.sh seal                prepare the disk for an image; fails when it holds credentials
 #
-# Layers: base, and on top of it go, node, rust or python. install takes its versions from the file in KAJI_VERSIONS and asks upstream without one. KAJI_SEED is the home folder that gets what belongs to a user: /etc/skel, from which every new account is copied, unless the account exists already.
+# Layers: base, and on top of it go, node, rust or python. android is Tinydroid with adb, for amd64 only: an image has it in base, and the daemon adds it to nodes that lack it. install takes its versions from the file in KAJI_VERSIONS and asks upstream without one. KAJI_SEED is the home folder that gets what belongs to a user: /etc/skel, from which every new account is copied, unless the account exists already.
 set -euo pipefail
+
+# These two are fixed, with checksums, and not the current versions.
+# Tinydroid is the last release under the Apache License 2.0: from 0.11.4 on it is free for noncommercial use only. Do not raise it without a license for that.
+tinydroid_version=0.11.1
+tinydroid_sha256=5992849816d796eb83c7177674d06cd50eda7677cad707b0b0c2a509f7609105
+adb_version=37.0.3
+adb_sha256=214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1
 
 fail() { echo "provision: $*" >&2; exit 1; }
 get() { curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 1000 --speed-time 60 "$@"; }
@@ -35,6 +42,8 @@ tools_of() {
     node) echo node pnpm ;;
     rust) echo rustup rust ;;
     python) echo uv ;;
+    # Neither has a build for arm64.
+    android) [ "$arch" != amd64 ] || echo adb tinydroid ;;
     *) fail "unknown layer $1" ;;
   esac
 }
@@ -54,6 +63,8 @@ latest() {
     rustup) get https://static.rust-lang.org/rustup/release-stable.toml | awk -F"'" '/^version/ { print $2 }' ;;
     rust) get https://static.rust-lang.org/dist/channel-rust-stable.toml | awk -F'[" ]' '/^\[pkg\.rust\]/ { found = 1 } found && /^version/ && !done { print $4; done = 1 }' ;;
     uv) github_latest astral-sh/uv ;;
+    adb) echo "$adb_version" ;;
+    tinydroid) echo "$tinydroid_version" ;;
   esac
 }
 
@@ -161,7 +172,44 @@ install_tool() {
       tar -xzf uv.tgz --strip-components=1
       install -m 0755 uv uvx /usr/local/bin/
       ;;
+    adb)
+      download "https://dl.google.com/android/repository/platform-tools_r$version-linux.zip" adb.zip sha256 "$adb_sha256"
+      unzip -q adb.zip platform-tools/adb platform-tools/NOTICE.txt
+      put_folder adb "$version" platform-tools
+      ;;
+    tinydroid)
+      download "https://github.com/zhinea/tinydroid/releases/download/v$version/tinydroid-v$version-linux-x86_64.tar.xz" tinydroid.txz sha256 "$tinydroid_sha256"
+      # Its storage folder stays out: the daemon that starts it says where the data goes.
+      tar -xJf tinydroid.txz --no-same-owner --exclude='*/storage'
+      # The first start writes its version into the image, which only root may do once it is installed. This one ends at once.
+      tinydroid-linux-x86_64/tinydroid --sys tinydroid-linux-x86_64/image --data "$PWD/home/tinydroid" --script 'wait 1' </dev/null || fail "tinydroid $version does not start"
+      put_folder tinydroid "$version" tinydroid-linux-x86_64
+      ;;
   esac
+}
+
+# foreign TOOL tells whether somebody put a program of this name where put_folder would link its own. It stays.
+foreign() { [ -e "/usr/local/bin/$1" ] && [[ $(readlink "/usr/local/bin/$1") != ../lib/"$1"-* ]]; }
+
+# android_ready tells whether nothing of the layer is left to install. It needs no network.
+android_ready() {
+  local tool
+  versions android >android.versions
+  for tool in $(tools_of android); do
+    foreign "$tool" || (KAJI_VERSIONS=$PWD/android.versions check_tool "$tool") 2>/dev/null || return 1
+  done
+}
+
+# put_folder TOOL VERSION FOLDER makes FOLDER the installed version of a tool that needs the files beside it. The version before goes unless something runs from it.
+put_folder() {
+  local dir=/usr/local/lib/$1-$2 old
+  chmod -R u=rwX,go=rX "$3"
+  rm -rf "$dir"
+  mv "$3" "$dir"
+  ln -sfn "../lib/$1-$2/$1" "/usr/local/bin/$1"
+  for old in "/usr/local/lib/$1"-*; do
+    [ "$old" = "$dir" ] || pgrep -x "$1" >/dev/null || rm -rf "$old"
+  done
 }
 
 # as_seed runs a command that installs into a home folder.
@@ -172,6 +220,8 @@ reported() {
     go) go version ;;
     rust) as_seed "$KAJI_SEED/.cargo/bin/rustc" --version ;;
     rustup) as_seed "$KAJI_SEED/.cargo/bin/rustup" --version 2>/dev/null ;;
+    # It has no option for its version. What its first start wrote has to match, or no user can start it.
+    tinydroid) tinydroid --help >/dev/null 2>&1 && cat "/usr/local/lib/tinydroid-$tinydroid_version/image/system/etc/tinydroid.version" ;;
     # Each writes to a home folder even for this, which must not end up in the image.
     *) HOME=$PWD/home "$1" --version ;;
   esac
@@ -191,21 +241,24 @@ install_layers() {
   [ "$(. /etc/os-release && echo "$ID")" = ubuntu ] || fail "the layers are for Ubuntu"
   local layer tool
   for layer in "$@"; do tools_of "$layer" >/dev/null; done
+  # The daemon asks for this layer on nodes that may have it from their image.
+  if [ "$*" = android ] && android_ready; then return; fi
   apt update -q
   # What the script needs itself comes first, whatever the layer.
-  apt install -qy --no-install-recommends ca-certificates curl xz-utils
+  apt install -qy --no-install-recommends ca-certificates curl unzip xz-utils
   if [ -z "${KAJI_VERSIONS:-}" ]; then
     KAJI_VERSIONS=$PWD/versions
     versions "$@" >"$KAJI_VERSIONS"
   fi
   for layer in "$@"; do
     case "$layer" in
-      base) apt install -qy --no-install-recommends build-essential git jq openssh-client pkg-config ripgrep unzip zip ;;
+      base) apt install -qy --no-install-recommends build-essential git jq openssh-client pkg-config ripgrep zip ;;
       # The official builds of Node are linked against it.
       node) apt install -qy --no-install-recommends libatomic1 ;;
       python) apt install -qy --no-install-recommends python3 python3-dev python3-pip python3-venv ;;
     esac
     for tool in $(tools_of "$layer"); do
+      if [ "$layer" = android ] && foreign "$tool"; then echo "provision: $tool is there already and stays"; continue; fi
       install_tool "$tool"
       check_tool "$tool"
     done
@@ -216,7 +269,9 @@ install_layers() {
   fi
   # What the disk holds, for people and for the next layer.
   for layer in "$@"; do
-    for tool in $(tools_of "$layer"); do echo "$layer $tool $(want "$tool")"; done
+    for tool in $(tools_of "$layer"); do
+      if [ "$layer" != android ] || ! foreign "$tool"; then echo "$layer $tool $(want "$tool")"; fi
+    done
   done >>/etc/kaji-image
 }
 
