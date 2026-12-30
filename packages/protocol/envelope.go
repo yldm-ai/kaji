@@ -1,3 +1,4 @@
+// Package protocol is what daemons and their clients say to each other: the messages with their types and names, the binary frames, and the rules about them that both sides must read the same way. It imports nothing else of Kaji and builds for browsers and phones too.
 package protocol
 
 import "encoding/json"

@@ -31,7 +31,7 @@ func TestProjectMatchesTheDesktop(t *testing.T) {
 		t.Errorf("the phone's ID is %s and the desktop's %s, which their updates cannot follow", phone.ID, desktop.ID)
 	}
 	if phone.Name != desktop.Name || !slices.Equal(phone.URLSchemes, []string{"kaji"}) || !slices.Contains(desktop.URLSchemes, "kaji") {
-		t.Errorf("mobile/nsgo.yaml has %+v, kaji/nsgo.yaml %+v", phone, desktop)
+		t.Errorf("companion/nsgo.yaml has %+v, ade/nsgo.yaml %+v", phone, desktop)
 	}
 
 	var listing struct {

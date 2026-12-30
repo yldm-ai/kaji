@@ -1,3 +1,4 @@
+// Package state is what the clients know and do, without a user interface: AppState holds the connection to the active daemon and to the other hosts, what they report as signals, and the actions of the user. The packages below apps/internal/ui show it. It knows no client; what a client states about itself is a Client.
 package state
 
 import (

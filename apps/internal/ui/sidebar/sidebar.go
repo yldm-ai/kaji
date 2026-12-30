@@ -1,3 +1,4 @@
+// Package sidebar holds the lists of workspaces, hosts and what waits for the user without a layout: the index with its groups and order, and the words, marks and menus of a row. The desktop draws its sidebar with them in apps/internal/ui/desktop/sidebar, and the phone its lists in apps/internal/ui/phone/spaces.
 package sidebar
 
 import (

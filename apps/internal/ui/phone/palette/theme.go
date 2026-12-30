@@ -8,7 +8,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 )
 
-// The compact layout's roles past the ones NSGo's components read. DESIGN.md at the repository root describes the language and package phone holds its parts.
+// The compact layout's roles past the ones NSGo's components read. apps/internal/ui/phone/DESIGN.md describes the language and package phone holds its parts.
 const (
 	// PhoneAccentText is a text action and a check mark: the text's own color, as the ink is the only accent.
 	PhoneAccentText = "phoneAccentText"

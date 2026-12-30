@@ -931,3 +931,13 @@ func TestPruneKeepsTheNewestBuilds(t *testing.T) {
 		t.Fatalf("left %v", left)
 	}
 }
+
+// TestSplitNamesPackagesWithTests fails when a package of the table was moved or deleted: its tests would silently run in one part, and every rollout would take longer.
+func TestSplitNamesPackagesWithTests(t *testing.T) {
+	for pkg := range split {
+		dir := filepath.FromSlash(strings.TrimPrefix(pkg, "github.com/yldm-ai/kaji/"))
+		if tests, _ := filepath.Glob(filepath.Join("../../../..", dir, "*_test.go")); len(tests) == 0 {
+			t.Errorf("%s has no tests, or is no package any more", pkg)
+		}
+	}
+}

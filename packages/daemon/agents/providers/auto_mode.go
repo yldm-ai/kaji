@@ -9,7 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// autoMode is Kaji's cross-provider auto permission mode. Providers run it like their default mode, so every tool request still reaches the daemon's permission gate, where auto review decides it (see pkg/daemon/agent/autoreview).
+// autoMode is Kaji's cross-provider auto permission mode. Providers run it like their default mode, so every tool request still reaches the daemon's permission gate, where auto review decides it (see packages/daemon/agents/session/autoreview).
 var autoMode = protocol.SessionMode{ID: protocol.SessionModeAuto, Label: "Auto", Description: "Approve safe actions, review the rest, ask only when risky"}
 
 // withAutoMode adds the auto mode to a provider's own mode list, after its default-like mode. A native mode with the same id is replaced: Kaji maps "auto" onto the default mode so its own review applies instead of the harness's. A list without a default-like mode is returned as it is, because auto has no mode to run on there (codex-acp offers read-only, auto and full-access, and its native auto is its ask-before-acting mode).

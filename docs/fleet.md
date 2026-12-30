@@ -41,6 +41,8 @@ kaji cluster load                                           # load and free slot
 - A host that stays overloaded for 3 minutes gives a session away, while another host has clear room and no work is queued: its CPU or memory is at the cap. The turn is cut, the session [moves](#roles-cordon-and-drain) with its uncommitted files, and goes on by itself. Only sessions that were placed automatically without rules for the host leave, one at a time and each once, and none that waits for you, is waited for, has subagents or background commands, or would lose full access on the other host. `kaji daemon config set placement.keep_sessions true` on a host keeps its sessions there.
 - A host without the project clones it first, with its own access to the repository. If it cannot, the work goes to the next host.
 
+One agent can also split a task among many hosts at once: [Swarms](swarm.md) says how many workers run and how to limit them. How a host is chosen and when the cloud pool grows, step by step, is in [How placement and autoscaling decide](placement-autoscaling.md).
+
 ## Roles, cordon and drain
 
 By default every host does both: it can be the control computer and it takes work. These commands change that for any host of the fleet, from any other one:

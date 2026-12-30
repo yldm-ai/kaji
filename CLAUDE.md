@@ -4,14 +4,16 @@
 
 Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps/` and `packages/`:
 
-- `apps`: One Go module for all clients. Each client is a directory with an `nsgo.yaml` and a `main` package, and keeps what only it has in an `internal/` of its own, which Go closes to the others:
+- `apps`: One Go module for all clients. `apps/*/nsgo.yaml` finds them, and there is no list of them to keep. Each client is a directory with an `nsgo.yaml` and a `main` package, and keeps what only it has in an `internal/` of its own, which Go closes to the others:
   - `apps/ade`: The desktop app for macOS, Linux and the browser (the ADE). It opens the console, `apps/internal/ui/desktop`.
   - `apps/studio`: Kaji Studio, the 3D world with the same console inside, with its own bundle ID, `studio-v` tags and update feed. Only it has the shell of the world and the 3D scenes.
+  - The other directories with an `nsgo.yaml` are focused clients for computers. Each does one thing, such as a board or a review, over the same daemon. `focus.Run` of `apps/internal/ui/desktop/focus` starts them all, and most show one page in its shared window.
   - `apps/companion`: The app for iPhone and iPad for following and answering sessions away from the computer. It says which tabs and pages it shows and takes them from `apps/internal/ui/phone`. Terminals, scripts and file editing stay out of it.
-- `apps/internal`: What the clients share: `state`, the screens and controls in `ui`, `uitest` with the scenarios of the tests, `content` for what works on chats, documents, pictures and web pages without a user interface, and `system` for the computer the app runs on and its daemon. A new package goes into one of these (`apps/clients_test.go`). Two layouts stand on them: `ui/desktop` for computers, and `ui/phone` for phones and tablets with its controls, pages and `shell`. It knows no client. The texts, icons and sounds of the clients are here too, in `locales`, `assets` and `resources`: what lies directly below `apps` is a program or `tools`.
+- `apps/internal`: What the clients share: `state`, the screens and controls in `ui`, `uitest` with the scenarios of the tests, `content` for what works on chats, documents, pictures and web pages without a user interface, and `system` for the computer the app runs on and its daemon. A new package goes into one of these (`apps/clients_test.go`). Two layouts stand on them: `ui/desktop` for computers, and `ui/phone` for phones and tablets with its controls, pages and `shell`. It knows no client. `workspace`, `sidebar` and `screens` exist twice: `ui/<name>` holds what several layouts use, and `ui/desktop/<name>` what only the console on computers shows; the first never imports the second. The texts, icons and sounds of the clients are here too, in `locales`, `assets` and `resources`: what lies directly below `apps` is a program or `tools`.
 - `apps/tools/kaji-stage`: A module of its own without private dependencies: the program that renders the preview of a 3D model.
 - `apps/cli`: Standalone `kaji` CLI and daemon runner (also bundled into desktop builds as `kaji-cli` via `apps/ade/nsgo.yaml`).
 - `apps/site`: Official Kaji website built with TanStack Start/Router/Query, Tailwind CSS v4, and Vite+ (`vp`).
+- `apps/pages`: The Cloudflare Worker for visuals that people share as a public page (`make pages-check`, `make pages-test`).
 - `packages/protocol`: Wire protocol types, codecs, and shared `diffrank` subpackage.
 - `packages/sshtunnel`: SSH tunnel transport and remote host bootstrap.
 - `packages/relay`: Embedded Tailscale node, AnyTLS client, end-to-end encryption and pairing offers.
@@ -26,7 +28,7 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
   - `media`: canvas, pictures, 3D models, speech, shared pages.
   - `system`: the daemon's process, service, secrets, power, resources and clean-up of its computer.
   - `release`: building, publishing, rolling out and serving Kaji itself.
-- `deploy`: How the daemon is installed as a service: `docker` for the image, `pve9` for the join kit.
+- `deploy`: How the daemon is installed as a service: `docker` for the image, `anytls` for the kit that lets a computer join through an AnyTLS server of its own.
 - `plugins`: The plugins that `packages/daemon/plugins/directory.yaml` offers. Installed daemons fetch both by their path on `main`, so neither moves.
 
 Imports go one way: `protocol` and `sshtunnel` import nothing else of Kaji, `relay` only `protocol`, `client` only these three, and `daemon` may import all four. The client is linked into phones and browsers, so only its tests may import the daemon. Inside the daemon, `server` puts the subsystems together and they do not import it (`rollout`, which starts one to check a build, does). What several subsystems need goes into `packages/daemon/internal/`.
@@ -35,8 +37,13 @@ Imports go one way: `protocol` and `sshtunnel` import nothing else of Kaji, `rel
 
 - Name a client after what it is for (`ade`, `companion`), never after a platform or the brand: there will be several for phones, and all are Kaji.
 - Make `apps/<name>` with `main.go`, `nsgo.yaml` (`i18n.dir: ../internal/locales`, `resources: [../internal/resources]`, icons from `../internal/assets`), and its shell in `apps/<name>/internal`. It needs no `go.mod`. The build, `make check`, the backend's rollout and `apps/clients_test.go` find it by themselves.
-- Code that a second client needs moves from `apps/<name>/internal` to `apps/internal`. Shared code never asks which client it runs in: the client passes what differs, as an option or a value that its root provides. For a client on computers that is a `desktop.Client`, as `apps/studio/internal/shell` has one. For a client on phones it is a `shell.Client` of `apps/internal/ui/phone/shell`, as `apps/companion/main.go` has one: its tabs, its theme, and the pages that it adds or replaces.
+- A client for one purpose on a computer starts from `apps/internal/ui/desktop/focus`: `focus.Client` with its title, icon and page in `apps/<name>/internal/shell`, and `focus.Run` with the size of the window in `main.go`, as `apps/pilot` does. The way back to the page and the settings come with it. Its test starts with `focused.Start` of `apps/internal/uitest/focused`, which gives it a daemon with a repository, two bots and two sessions.
+- Code that a second client needs moves from `apps/<name>/internal` to `apps/internal`. Shared code never asks which client it runs in: the client passes what differs, as an option or a value that its root provides. For a client on computers that is a `desktop.Client`: `focus.Client` makes one, and `apps/studio/internal/shell` has one with a layout of its own. For a client on phones it is a `shell.Client` of `apps/internal/ui/phone/shell`, as `apps/companion/main.go` has one: its tabs, its theme, and the pages that it adds or replaces.
 - A client's tests give `fixture` its root in their `TestMain`, and run the shared scenarios that this client shows.
+
+## Design
+
+- Clients on computers follow `apps/internal/ui/theme`. Phones and tablets follow `apps/internal/ui/phone/DESIGN.md`, and the website `apps/site/DESIGN.md`. There is no `DESIGN.md` for the whole repository.
 
 ## Dependencies
 

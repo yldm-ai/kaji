@@ -21,7 +21,7 @@ One default machine fits no work well. A spelling fix on four cores costs almost
 
 ## Alternatives considered
 
-- **Ask the Jev classifier**: it would send prompts out and put a model on the path of placement, which [the design](../../../../docs/design/placement-autoscaling.md) rules out. It stays without callers.
+- **Ask the Jev classifier**: it would send prompts out and put a model on the path of placement, which [the design](../../../../docs/placement-autoscaling.md) rules out. It stays without callers.
 - **Treat "run all tests" as heavy**: agents are told that in most prompts, and most suites run well on four cores.
 - **Let light work share free room on standard nodes that are on their way**: one count for all tiers is simpler, but work then waits for nodes that do not suit it.
 - **Fail heavy work without a large machine**: fleets without a pool would lose work that they do today.

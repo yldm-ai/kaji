@@ -11,6 +11,9 @@ make dev
 # Run in the browser (WebAssembly)
 make dev-web
 
+# Another client for computers; dev-web and build take CLIENT too
+make dev CLIENT=apps/flow
+
 # Run the phone's app on an iOS simulator or device (needs Xcode)
 make dev-phone
 

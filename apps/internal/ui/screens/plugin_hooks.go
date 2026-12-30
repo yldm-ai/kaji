@@ -11,7 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Hook names the plugin detail explains; they match pkg/daemon/plugins/hooks.go, which the client does not import.
+// Hook names the plugin detail explains; they match packages/daemon/plugins/hooks.go, which the client does not import.
 const (
 	hookSessionTurnBefore    = "session.turn.before"
 	hookSessionTurnAfter     = "session.turn.after"
