@@ -37,12 +37,21 @@ type unsavedPlace struct {
 // cloudSalvage packs all unsaved work of this machine into one archive, for the owner of the node to fetch. It packs everything or fails.
 func (d *Daemon) cloudSalvage(ctx context.Context) (protocol.CloudSalvage, error) {
 	var out protocol.CloudSalvage
+	if !d.salvaging.TryLock() {
+		return out, errors.New("the unsaved work is being packed already")
+	}
+	defer d.salvaging.Unlock()
 	places, err := d.unsavedPlaces(ctx)
 	if err != nil {
 		return out, err
 	}
 	if len(places) == 0 {
 		return out, errors.New("there is no unsaved work")
+	}
+	// First, so that whatever changes while it is packed is noticed too.
+	state, err := d.stateOfPlaces(ctx, places)
+	if err != nil {
+		return out, err
 	}
 	dir := filepath.Join(d.cfgMgr.HomeDir(), salvageDir)
 	// What an earlier attempt left would only fill the disk.
@@ -57,7 +66,73 @@ func (d *Daemon) cloudSalvage(ctx context.Context) (protocol.CloudSalvage, error
 		_ = os.RemoveAll(dir)
 		return protocol.CloudSalvage{}, err
 	}
+	out.State = state
 	return out, nil
+}
+
+// unsavedState names the unsaved work of this machine as it is now. It stays the same as long as nobody changes any of it.
+func (d *Daemon) unsavedState(ctx context.Context) (string, error) {
+	places, err := d.unsavedPlaces(ctx)
+	if err != nil {
+		return "", err
+	}
+	return d.stateOfPlaces(ctx, places)
+}
+
+func (d *Daemon) stateOfPlaces(ctx context.Context, places []unsavedPlace) (string, error) {
+	sum := sha256.New()
+	seen := map[string]bool{}
+	for _, p := range places {
+		fmt.Fprintf(sum, "%q\n", p.what)
+		key := p.dir
+		if len(p.trees) > 0 {
+			key = p.trees[0]
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if len(p.trees) > 0 {
+			if d.git.SalvageState(ctx, p.trees, sum) == nil {
+				continue
+			}
+		}
+		// Then it is packed as folders too.
+		folders, err := wholeFolders(p)
+		if err != nil {
+			return "", err
+		}
+		for _, folder := range folders {
+			if err := writeFolderState(ctx, sum, folder, d.cfgMgr.HomeDir(), len(p.trees) > 0); err != nil {
+				return "", fmt.Errorf("look at %s: %w", folder, err)
+			}
+		}
+	}
+	return hex.EncodeToString(sum.Sum(nil)), ctx.Err()
+}
+
+// writeFolderState writes to w the names, sizes and times of the files that addSalvageFolder copies. In a repository it leaves out what Git keeps for itself, which looking at it can change.
+func writeFolderState(ctx context.Context, w io.Writer, folder, daemonHome string, repository bool) error {
+	daemonHome = realPath(daemonHome)
+	return filepath.WalkDir(folder, func(path string, e fs.DirEntry, err error) error {
+		if err = errors.Join(err, ctx.Err()); err != nil {
+			return err
+		}
+		if e.IsDir() && (path == daemonHome || repository && e.Name() == ".git") {
+			return filepath.SkipDir
+		}
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			// Its size and time only tell of the files in it, which are listed themselves.
+			_, err = fmt.Fprintf(w, "%q %v\n", path, info.Mode())
+		} else {
+			_, err = fmt.Fprintf(w, "%q %v %d %d\n", path, info.Mode(), info.Size(), info.ModTime().UnixNano())
+		}
+		return err
+	})
 }
 
 func (d *Daemon) packSalvage(ctx context.Context, places []unsavedPlace, dir, path string) (sum string, size int64, err error) {

@@ -202,6 +202,11 @@ func (d *Daemon) handleCloudRPC(ctx context.Context, client *wsClient, sm protoc
 		serve(protocol.MsgCloudActivityResp, nil, func() (any, error) { return d.cloudActivity(ctx) })
 	case protocol.MsgCloudSalvageReq:
 		serve(protocol.MsgCloudSalvageResp, nil, func() (any, error) { return d.cloudSalvage(ctx) })
+	case protocol.MsgCloudSalvageStateReq:
+		serve(protocol.MsgCloudSalvageStateResp, nil, func() (any, error) {
+			state, err := d.unsavedState(ctx)
+			return protocol.CloudSalvage{State: state}, err
+		})
 	default:
 		return false
 	}

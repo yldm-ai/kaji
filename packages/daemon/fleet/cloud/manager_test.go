@@ -66,10 +66,12 @@ type world struct {
 	// packed is the archive with the unsaved work of the node, fetched what of it arrives, and packErr why there is none.
 	packed, fetched string
 	packErr         error
-	onFetch         func()
-	events          []string
-	last            protocol.HookCloud
-	cloned          []string
+	// state names the files of the node now, and packedState those that were packed.
+	state, packedState string
+	onFetch            func()
+	events             []string
+	last               protocol.HookCloud
+	cloned             []string
 
 	rates     []store.CloudSpend
 	ledgerErr error
@@ -301,7 +303,9 @@ func (w *world) Call(_ context.Context, id, msgType string, req, out any) error 
 			return w.packErr
 		}
 		sum := sha256.Sum256([]byte(w.packed))
-		*out.(*protocol.CloudSalvage) = protocol.CloudSalvage{Path: "/node/work.tar.gz", Size: int64(len(w.packed)), SHA256: hex.EncodeToString(sum[:])}
+		*out.(*protocol.CloudSalvage) = protocol.CloudSalvage{Path: "/node/work.tar.gz", Size: int64(len(w.packed)), SHA256: hex.EncodeToString(sum[:]), State: w.packedState}
+	case protocol.MsgCloudSalvageStateReq:
+		*out.(*protocol.CloudSalvage) = protocol.CloudSalvage{State: w.state}
 	case protocol.MsgProjectListReq:
 		list := []protocol.Project{}
 		for _, repo := range w.cloned {

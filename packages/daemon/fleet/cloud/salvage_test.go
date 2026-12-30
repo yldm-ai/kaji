@@ -56,18 +56,19 @@ func TestUnsavedWorkIsCopiedBeforeTheNodeGoes(t *testing.T) {
 // TestNodeStaysUntilItsWorkIsCopied: whatever goes wrong with the copy, the machine with the only original is not destroyed.
 func TestNodeStaysUntilItsWorkIsCopied(t *testing.T) {
 	for name, spoil := range map[string]func(w *world){
-		"the node cannot pack it": func(w *world) { w.packErr = errors.New("disk full") },
-		"it arrives damaged":      func(w *world) { w.fetched = "the wokr" },
-		"a part is missing":       func(w *world) { w.fetched = "the" },
-		"there is more of it":     func(w *world) { w.fetched = "the work and more" },
-		"a turn ran meanwhile":    func(w *world) { w.onFetch = func() { w.quiet = -5 } },
-		"work starts meanwhile":   func(w *world) { w.onFetch = func() { w.activity.Working = []string{"1 turn"} } },
+		"the node cannot pack it":   func(w *world) { w.packErr = errors.New("disk full") },
+		"it arrives damaged":        func(w *world) { w.fetched = "the wokr" },
+		"a part is missing":         func(w *world) { w.fetched = "the" },
+		"there is more of it":       func(w *world) { w.fetched = "the work and more" },
+		"a turn ran meanwhile":      func(w *world) { w.onFetch = func() { w.quiet = -5 } },
+		"a file is saved meanwhile": func(w *world) { w.onFetch = func() { w.state = "other files" } },
+		"work starts meanwhile":     func(w *world) { w.onFetch = func() { w.activity.Working = []string{"1 turn"} } },
 	} {
 		t.Run(name, func(t *testing.T) {
 			bubble(t, func(t *testing.T, w *world, m *Manager) {
 				order(t, m, protocol.CloudNodeSpec{}, "")
 				w.set(func() {
-					w.activity, w.packed, w.fetched = onlyThere, "the work", "the work"
+					w.activity, w.packed, w.fetched, w.state, w.packedState = onlyThere, "the work", "the work", "files", "files"
 					spoil(w)
 				})
 				pass(unsavedIdle + 3*time.Hour)
@@ -85,6 +86,7 @@ func TestNodeStaysUntilItsWorkIsCopied(t *testing.T) {
 				// Once it works, the node goes.
 				w.set(func() {
 					w.activity, w.quiet, w.packErr, w.onFetch, w.fetched = onlyThere, 1<<30, nil, nil, "the work"
+					w.packedState = w.state
 				})
 				pass(unsavedIdle + time.Hour)
 				if nodes := nodesOf(t, m); len(nodes) != 0 || len(salvaged(t, m)) != 1 || !slices.Contains(w.events, protocol.HookCloudDestroyed) {

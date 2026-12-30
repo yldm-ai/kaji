@@ -182,6 +182,8 @@ type Daemon struct {
 	hub       *hub.Manager
 	// cloud owns the machines that this daemon created in public clouds (see cloud.go).
 	cloud *cloud.Manager
+	// salvaging is held while this machine packs its unsaved work: two at once would take each other's files and refs away.
+	salvaging sync.Mutex
 	// role is conn.fleet for who may ask before there is one.
 	role atomic.Pointer[hub.Fleet]
 	// nodeCreds issues credentials to the connected hosts, and credNode keeps those this computer got from another daemon.
