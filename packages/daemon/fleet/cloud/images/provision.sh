@@ -37,7 +37,7 @@ agy_manifest() { get "https://antigravity-cli-auto-updater-974169037036.us-centr
 
 tools_of() {
   case "$1" in
-    base) echo everyapi claude codex agy pi gh ;;
+    base) echo everyapi claude codex agy pi opencode gh ;;
     go) echo go ;;
     node) echo node pnpm ;;
     rust) echo rustup rust ;;
@@ -55,6 +55,7 @@ latest() {
     codex) npm_latest @openai/codex ;;
     agy) agy_manifest | json version ;;
     pi) github_latest earendil-works/pi ;;
+    opencode) npm_latest "@opencode/cli-linux-$node_arch" ;;
     gh) github_latest cli/cli ;;
     go) get 'https://go.dev/dl/?mode=json' | json version | sed 's/^go//' ;;
     # The index lists the newest release first; "lts" is false for those that are not long-term.
@@ -142,6 +143,11 @@ install_tool() {
       # It reads its themes and other files from the folder of the program.
       tar -xzf pi.tgz -C /usr/local/lib --no-same-owner pi
       ln -sf ../lib/pi/pi /usr/local/bin/pi
+      ;;
+    opencode)
+      npm_package "@opencode/cli-linux-$node_arch" "$version" opencode.tgz
+      tar -xzf opencode.tgz package/bin/opencode
+      install -m 0755 package/bin/opencode /usr/local/bin/opencode
       ;;
     gh)
       get -o gh.sums "https://github.com/cli/cli/releases/download/v$version/gh_${version}_checksums.txt"
@@ -283,7 +289,7 @@ seal() {
   rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
   for home in /root /etc/skel /home/*; do
     [ -d "$home" ] || continue
-    for file in .config/everyapi .config/gh .config/gcloud .aws .claude .claude.json .codex .gemini .pi .git-credentials .netrc .npmrc .docker/config.json .cargo/credentials.toml; do
+    for file in .config/everyapi .config/gh .config/gcloud .aws .claude .claude.json .codex .gemini .pi .config/opencode .local/share/opencode .git-credentials .netrc .npmrc .docker/config.json .cargo/credentials.toml; do
       [ ! -e "$home/$file" ] || fail "$home/$file could hold credentials and must not be in an image"
     done
     rm -rf "$home"/.ssh "$home"/.bash_history "$home"/.cache

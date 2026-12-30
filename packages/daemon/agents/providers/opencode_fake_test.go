@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
+	"time"
 )
 
-// runFakeOpenCode2 emulates OpenCode 2: it reports its version and speaks ACP. session/load streams the earlier conversation again and session/resume does not; FAKE_NO_RESUME hides session/resume. A prompt answers with the MCP servers the session was opened with, and every method called is appended to FAKE_CALLS.
+// runFakeOpenCode2 emulates OpenCode 2: it reports its version and speaks ACP. session/load streams the earlier conversation again and session/resume does not; FAKE_NO_RESUME hides session/resume. With FAKE_MODELS, a list with commas, session/new offers only a free model of OpenCode, and the list follows in an update; "none" never sends one. A prompt answers with the MCP servers the session was opened with, and every method called is appended to FAKE_CALLS.
 func runFakeOpenCode2() {
 	if slices.Contains(os.Args, "--version") {
 		version := os.Getenv("FAKE_VERSION")
@@ -30,6 +32,15 @@ func runFakeOpenCode2() {
 	say := func(text string) {
 		_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "ses_2", "update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": text}}}})
 	}
+	model := ""
+	options := func(models ...string) []map[string]any {
+		choices := make([]map[string]string, 0, len(models))
+		for _, m := range models {
+			choices = append(choices, map[string]string{"value": m, "name": m})
+		}
+		return []map[string]any{{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": model, "options": choices}}
+	}
+	late := os.Getenv("FAKE_MODELS")
 	noResume := os.Getenv("FAKE_NO_RESUME") != ""
 	servers := ""
 	sc := bufio.NewScanner(os.Stdin)
@@ -48,6 +59,7 @@ func runFakeOpenCode2() {
 				URL     string              `json:"url"`
 				Headers []map[string]string `json:"headers"`
 			} `json:"mcpServers"`
+			Value  string `json:"value"`
 			Prompt []struct {
 				Text string `json:"text"`
 			} `json:"prompt"`
@@ -77,7 +89,20 @@ func runFakeOpenCode2() {
 					},
 				}
 			}
+			if late != "" {
+				model = "opencode/free"
+				res["configOptions"] = options(model)
+			}
 			reply(msg.ID, res)
+			if late != "" && late != "none" {
+				time.Sleep(200 * time.Millisecond)
+				list := append(strings.Split(late, ","), "opencode/free")
+				model = list[0]
+				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "ses_2", "update": map[string]any{"sessionUpdate": "config_option_update", "configOptions": options(list...)}}})
+			}
+		case "session/set_config_option":
+			model = params.Value
+			reply(msg.ID, map[string]any{"configOptions": options(append(strings.Split(late, ","), "opencode/free")...)})
 		case "session/resume":
 			reply(msg.ID, map[string]any{})
 		case "session/load":
@@ -125,6 +150,9 @@ func runFakeOpenCode2() {
 					}
 				}
 				say("perm=" + ans.Result.Outcome.OptionID + "|")
+			}
+			if late != "" {
+				say("model=" + model + "|")
 			}
 			say(params.Prompt[len(params.Prompt)-1].Text + "|" + servers)
 			reply(msg.ID, map[string]any{"stopReason": "end_turn"})

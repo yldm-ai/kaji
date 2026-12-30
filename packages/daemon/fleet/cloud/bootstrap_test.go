@@ -73,7 +73,7 @@ func TestNodeWithoutAProviderIsDestroyed(t *testing.T) {
 	bubble(t, func(t *testing.T, w *world, m *Manager) {
 		w.set(func() {
 			w.tokenErr = errors.New("no account")
-			for _, id := range []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID} {
+			for _, id := range []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID, protocol.EveryAPIOpenCodeProviderID} {
 				w.unready[id] = "not found"
 			}
 		})

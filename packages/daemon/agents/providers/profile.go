@@ -5,6 +5,7 @@ package providers
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -169,6 +170,10 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 	}
 	if catalogErr != nil {
 		snap.CatalogError = catalogErr.Error()
+		// On a busy computer the probe of the version can give up, and only the catalog knows that the program is too old.
+		if old := (*openCodeOutdatedError)(nil); errors.As(catalogErr, &old) && snap.Status == protocol.ProviderStatusReady {
+			snap.Status, snap.Error = protocol.ProviderStatusUnavailable, old.Error()
+		}
 		if IsSignInError(catalogErr) {
 			snap.CatalogErrorCode = protocol.ProviderErrSignIn
 		}

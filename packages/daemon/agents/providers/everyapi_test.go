@@ -764,3 +764,75 @@ func TestEveryAPIOpenCodeRejectsVersion1(t *testing.T) {
 		t.Fatalf("everyapi-opencode after upgrade = status %s error %q", snap.Status, snap.Error)
 	}
 }
+
+// TestEveryAPIOpenCodeWaitsForItsModels: OpenCode opens a session with its own free models and sends those of EveryAPI later.
+func TestEveryAPIOpenCodeWaitsForItsModels(t *testing.T) {
+	dir := useEveryAPI(t, true)
+	fakeTool(t, dir, "opencode", "opencode-v2")
+	const models = "everyapi/gemini,everyapi/smart-everyapi,everyapi-responses/gpt"
+	for _, c := range []struct{ name, models, model, want string }{
+		{"the chosen one", models, "everyapi-responses/gpt", "everyapi-responses/gpt"},
+		{"the router when none is chosen", models, "", "everyapi/smart-everyapi"},
+		{"the first without a router", "everyapi/gemini,everyapi-responses/gpt", "default", "everyapi/gemini"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("FAKE_MODELS", c.models)
+			p, _ := everyAPIRegistry(t, nil).Get(protocol.EveryAPIOpenCodeProviderID)
+			res, err := p.RunTurn(t.Context(), TurnRequest{Cwd: t.TempDir(), Prompt: "hi", Model: c.model, Mode: protocol.SessionModeFullAccess}, newRecordingSink())
+			if err != nil || res.LastText != "model="+c.want+"|hi|" {
+				t.Fatalf("reply = %q, %v; want model %s", res.LastText, err, c.want)
+			}
+		})
+	}
+	t.Run("the catalog", func(t *testing.T) {
+		t.Setenv("FAKE_MODELS", models)
+		cat, err := NewOpenCodeProvider(protocol.ProviderUserConf{}).FetchCatalog(t.Context(), LaunchOverride{Command: []string{"everyapi", "use", "opencode", "--"}})
+		if err != nil || len(cat.Models) != 4 {
+			t.Fatalf("catalog = %+v, %v", cat.Models, err)
+		}
+		for _, m := range cat.Models {
+			if m.IsDefault != (m.ID == everyAPIRouter) {
+				t.Errorf("%s default = %v", m.ID, m.IsDefault)
+			}
+		}
+	})
+	t.Run("never a model outside EveryAPI", func(t *testing.T) {
+		t.Setenv("FAKE_MODELS", "none")
+		p, _ := everyAPIRegistry(t, nil).Get(protocol.EveryAPIOpenCodeProviderID)
+		res, err := p.RunTurn(t.Context(), TurnRequest{Cwd: t.TempDir(), Prompt: "hi", Mode: protocol.SessionModeFullAccess}, newRecordingSink())
+		if !errors.Is(err, errEveryAPIModelsMissing) || res.LastText != "" {
+			t.Fatalf("reply = %q, %v", res.LastText, err)
+		}
+	})
+}
+
+func TestOpenCodeModelKeepsAChoice(t *testing.T) {
+	routed := LaunchOverride{Command: []string{"everyapi", "use", "opencode", "--", "acp"}}
+	list := []acpConfigChoice{{Value: "everyapi/a"}, {Value: "everyapi/b"}, {Value: everyAPIRouter}}
+	for _, c := range []struct {
+		launch        LaunchOverride
+		current, want string
+	}{
+		{routed, "everyapi/a", everyAPIRouter},
+		{routed, "everyapi/b", ""}, // only a configuration names another than the first
+		{LaunchOverride{}, "everyapi/a", ""},
+	} {
+		if got := openCodeModel(c.launch, &acpConfigOption{CurrentValue: c.current, Options: list}); got != c.want {
+			t.Errorf("%v with %s = %q, want %q", c.launch.Command, c.current, got, c.want)
+		}
+	}
+}
+
+// TestOldOpenCodeIsUnavailableWhenOnlyTheCatalogKnows: on a busy computer the probe of the version gives up after two seconds.
+func TestOldOpenCodeIsUnavailableWhenOnlyTheCatalogKnows(t *testing.T) {
+	dir := useEveryAPI(t, true)
+	writeScript(t, filepath.Join(dir, "opencode"), "#!/bin/sh\nsleep 2.5\necho '1.19.5'\n")
+	r := everyAPIRegistry(t, nil)
+	for _, id := range []string{"opencode", protocol.EveryAPIOpenCodeProviderID} {
+		_, _ = r.Refresh(t.Context(), id)
+		snap := everyAPISnapshot(t, r, id)
+		if snap.Status != protocol.ProviderStatusUnavailable || !strings.HasPrefix(snap.Error, "OpenCode 1.19.5 is not supported") {
+			t.Errorf("%s = %s, %q", id, snap.Status, snap.Error)
+		}
+	}
+}

@@ -331,7 +331,7 @@ func defaultCloudPool() CloudPool {
 		Types: map[string]float64{}, DiskGB: DefaultCloudDiskGB, DiskGBMonthUSD: map[string]float64{}, AddressHourUSD: map[string]float64{},
 		DailyAlertUSD: 20, HourlyCapUSD: 3,
 		IdleDestroy: 30 * time.Minute, SessionsPerNode: 2,
-		Providers: []string{EveryAPIClaudeProviderID, EveryAPICodexProviderID, EveryAPIAntigravityProviderID, EveryAPIPiProviderID},
+		Providers: []string{EveryAPIClaudeProviderID, EveryAPICodexProviderID, EveryAPIAntigravityProviderID, EveryAPIPiProviderID, EveryAPIOpenCodeProviderID},
 		GitHub:    CloudGitHubDeployKey,
 		Prefer:    defaultCloudPrefer, LightPrefer: []string{"azure", "gcp", "aws"},
 	}
