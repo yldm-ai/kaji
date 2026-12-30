@@ -216,6 +216,55 @@ func TestTurnStoppedWhileTheDaemonClosesIsNotContinued(t *testing.T) {
 	}
 }
 
+// leavingProvider returns from its turn as one does whose worker the closing daemon let go of.
+type leavingProvider struct {
+	recordingProvider
+	started, release chan struct{}
+}
+
+func (p *leavingProvider) RunTurn(context.Context, providers.TurnRequest, providers.EventSink) (providers.TurnResult, error) {
+	close(p.started)
+	<-p.release
+	return providers.TurnResult{}, providers.ErrTurnDetached
+}
+
+// The next daemon goes on with a turn that was left, unless the user stopped it before the close.
+func TestLeftTurnIsOnlyContinuedWhenNobodyStoppedIt(t *testing.T) {
+	for _, stopped := range []bool{false, true} {
+		alpha := &leavingProvider{recordingProvider{id: "alpha"}, make(chan struct{}), make(chan struct{})}
+		mgr, st := newRewindTestManager(t, alpha)
+		ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "alpha"}, Prompt: "one"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-alpha.started
+		if stopped {
+			if err := mgr.Abort(ag.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		mgr.HoldTurnsForClose()
+		mgr.CaptureRunningForRestart()
+		mgr.CutTurnsForClose()
+		close(alpha.release)
+		mgr.WaitForCutTurns()
+		reg := providers.NewRegistry(protocol.DaemonConfig{})
+		reg.Register(&recordingProvider{id: "alpha"})
+		next, err := NewManager(st, reg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := 1
+		if stopped {
+			want = 0
+		}
+		if n := next.ResumeRecoveredSessions(""); n != want {
+			t.Fatalf("stopped %v: %d sessions go on, want %d", stopped, n, want)
+		}
+		waitFor(t, "the session to be idle", func() bool { s, _ := next.Get(ag.ID); return s.Status == protocol.SessionStatusIdle })
+	}
+}
+
 // A session that was to go on after a restart and cannot is over for whoever waits for it.
 func TestWorkThatCannotGoOnAfterARestartIsOver(t *testing.T) {
 	mgr, id := interruptTurn(t, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, ID: "msg-1", TurnID: "turn-1", Text: "half"})

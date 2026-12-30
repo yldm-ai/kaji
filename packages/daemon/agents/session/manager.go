@@ -1458,6 +1458,13 @@ func (m *Manager) endTurn(ctx context.Context, la *liveSession, snap protocol.Se
 		sink.leave()
 		la.mu.Lock()
 		unread := la.closeSteeringLocked()
+		if la.abortedTurnID == turnID && la.snap.Labels[resumeOnStartupLabel] != "" {
+			// The user stopped it right before the daemon closed. Should it not go on in a worker, nobody wants it back.
+			la.dropResumeMarkLocked()
+			if saved, err := m.store.SaveSession(la.snap); err == nil {
+				la.snap = saved
+			}
+		}
 		la.mu.Unlock()
 		m.requeueLateSteers(la, append(res.Undelivered, unread...))
 		m.leaveTurn(snap.ID, turnID)
