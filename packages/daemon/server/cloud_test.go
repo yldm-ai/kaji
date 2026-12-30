@@ -581,7 +581,7 @@ func TestCloudHostsRemoveIsIdempotent(t *testing.T) {
 	if err := hosts.Remove("cloud-missing"); err != nil {
 		t.Fatalf("Remove(missing) = %v, want nil", err)
 	}
-	if err := hosts.Add("cloud-abc", "builder", "ws://127.0.0.1:6767/ws"); err != nil {
+	if err := hosts.Add("cloud-abc", "builder", "ws://127.0.0.1:1/ws"); err != nil {
 		t.Fatal(err)
 	}
 	if err := hosts.Remove("cloud-abc"); err != nil {

@@ -343,19 +343,43 @@ func (m *Manager) waitForBudget(n *node) {
 		if !m.resume(n) {
 			continue
 		}
-		// Longer than other calls, as Google Cloud says only at the end whether it has a machine.
-		ctx, cancel := context.WithTimeout(n.step, requestTimeout)
-		err = pauser.Start(ctx, m.request(rec))
-		cancel()
-		if err == nil {
+		if m.startMachine(n, pauser) {
 			return
 		}
-		// Such as a machine that is still stopping.
-		if err := m.change(n, func(r *store.CloudNodeRecord) {
-			r.Node.Phase, r.Node.Detail = rec.Node.Phase, "It could not be started: "+err.Error()
-		}); err != nil && !errors.Is(err, errDestroying) {
-			m.o.Logger.Warn("save cloud node", "node", rec.Node.ID, "error", err)
-		}
+	}
+}
+
+// startMachine asks the provider to start the machine of a node that resume took the room for. When that fails, the node waits for the budget again.
+func (m *Manager) startMachine(n *node, pauser Pauser) bool {
+	rec := m.record(n)
+	// Longer than other calls, as Google Cloud says only at the end whether it has a machine.
+	ctx, cancel := context.WithTimeout(n.step, requestTimeout)
+	defer cancel()
+	err := pauser.Start(ctx, m.request(rec))
+	if err == nil {
+		return true
+	}
+	// Such as a machine that is still stopping.
+	if err := m.change(n, func(r *store.CloudNodeRecord) {
+		r.Node.Phase, r.Node.Detail = protocol.CloudNodePaused, "It could not be started: "+err.Error()
+	}); err != nil && !errors.Is(err, errDestroying) {
+		m.o.Logger.Warn("save cloud node", "node", rec.Node.ID, "error", err)
+	}
+	return false
+}
+
+// startAgain goes on with a node that was being started again when the daemon ended. resume saves that before the provider is asked, so the machine may still be stopped. Providers leave one alone that runs already. Without room in the budget by now, it is stopped as any other.
+func (m *Manager) startAgain(n *node) {
+	if m.overBudget(n) {
+		m.hold(n, protocol.CloudActivity{Working: []string{"what it was stopped with"}})
+		return
+	}
+	p, err := m.provider(m.record(n).Node.Spec)
+	if err != nil {
+		return // bringUp tells about it
+	}
+	if pauser, ok := p.(Pauser); ok {
+		m.startMachine(n, pauser)
 	}
 }
 
@@ -479,8 +503,7 @@ func (m *Manager) grow(w Want, pool protocol.CloudPool) {
 			break
 		}
 		m.mu.Lock()
-		if held := (growWait{time.Now().Add(wait), why}); wait == budgetBackoff && w.Tier != protocol.TaskTierStandard && machineType != a.DefaultType {
-			// The standard machine may still be covered, for this work and for other.
+		if held := (growWait{time.Now().Add(wait), why}); onlyForTier(pool, ref, machineType, w.Tier) {
 			m.typeWaits[typeKey(ref, machineType)] = held
 		} else {
 			m.growWaits[ref] = held
@@ -491,6 +514,14 @@ func (m *Manager) grow(w Want, pool protocol.CloudPool) {
 	m.mu.Lock()
 	m.growing = false
 	m.mu.Unlock()
+}
+
+// onlyForTier reports whether an account makes machineType for light or heavy work and not for standard work. When it cannot be had, for whatever reason, the standard machine may still be, for this work and for other.
+func onlyForTier(pool protocol.CloudPool, ref, machineType string, tier protocol.TaskTier) bool {
+	if tier != protocol.TaskTierLight && tier != protocol.TaskTierHeavy {
+		return false
+	}
+	return !slices.ContainsFunc(pool.Accounts, func(a protocol.CloudPoolAccount) bool { return a.Ref() == ref && a.DefaultType == machineType })
 }
 
 // growIn creates a node in one account, or returns why not and how long to leave the account alone.

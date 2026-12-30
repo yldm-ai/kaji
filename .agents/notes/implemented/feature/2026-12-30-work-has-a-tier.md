@@ -13,7 +13,7 @@ One default machine fits no work well. A spelling fix on four cores costs almost
 - **Too small a host is a last resort.** While the pool can make a node that suits the work, the work waits for it (`cloud.Want.Suits`). When it cannot, for whatever reason, the smaller host takes the work at once. The wait has the limit of any wait for a node, counted from when the work was asked for, so that nodes that others take do not prolong it.
 - **Tiers wait for nodes of their own.** Waiting work and nodes on their way are counted by tier. A light node must not count as room for a build, nor the reverse.
 - **Light work asks Azure first**, where two cores cost half of what they do elsewhere. A configured `cloud_pool.prefer` holds for all tiers.
-- **A type that is refused for its price or the budget holds back only that type**, not the account, so that a heavy node over the cap does not keep standard work waiting.
+- **A light or heavy type that cannot be had holds back only that type**, not the account, whatever the reason: its price, the budget, a quota for cores, or a quote that fails. A heavy node over the cap does not keep standard work waiting, and the heavy work gets a standard node. When the standard type cannot be made either, the account waits. What fails on a machine that runs, such as the installation of Kaji, holds back the account as before.
 - **The disk follows the machine and not the tier**: a standard node that stands in for a heavy one would otherwise go over the cap for its disk.
 - **The cost of a session** is the node with its disk and address, divided by the sessions it is made for. It is in the pool status, quotes and nodes.
 
@@ -37,4 +37,4 @@ One default machine fits no work well. A spelling fix on four cores costs almost
 
 ## Verification
 
-`TestRuleTier`, `TestOrderForATier`, `TestTierNodes`, `TestTiersOfThePool`, `TestGrowGoesByTheTier`, `TestTiersWaitForNodesOfTheirOwn`, `TestTierFallsBack`, `TestQuoteTellsTheCostOfASession`, `TestTaskTierOfARequest`, `TestHeavyWorkWaitsForALargeNode` and `TestWhyPlacedGoesByTheTier`. All use fake providers; no machine was created in a real account.
+`TestRuleTier`, `TestOrderForATier`, `TestTierNodes`, `TestTiersOfThePool`, `TestGrowGoesByTheTier`, `TestTiersWaitForNodesOfTheirOwn`, `TestTierFallsBack`, `TestTierTypeThatCannotBeHadHoldsOnlyItself`, `TestQuoteTellsTheCostOfASession`, `TestTaskTierOfARequest`, `TestHeavyWorkWaitsForALargeNode` and `TestWhyPlacedGoesByTheTier`. All use fake providers; no machine was created in a real account.
