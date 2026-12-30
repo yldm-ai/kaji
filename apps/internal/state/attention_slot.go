@@ -154,6 +154,8 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 				}
 			}
 			if same {
+				// The same cards can stand at other places of the list now, and the fast path asks for the places.
+				prevIndices = append(prevIndices[:0], indices...)
 				prevSessPtr = sPtr
 				prevSessLen = len(sessions)
 				prevUpsertSeq = delta.seq

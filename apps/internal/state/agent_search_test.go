@@ -120,3 +120,20 @@ func TestSearchMatcherParity(t *testing.T) {
 		t.Fatal("unexpected match for missing 71st term")
 	}
 }
+
+// strings.ToLower turns two letters outside ASCII into ASCII ones, the dotted capital I of Turkish and the Kelvin sign, so an ASCII query finds them too.
+func TestLowerQueryMatcherFindsLettersThatBecomeASCII(t *testing.T) {
+	for _, tc := range []struct{ query, text string }{
+		{"izmir", "\u0130zmir raporu"},
+		{"rapor", "\u0130zmir RAPORU"},
+		{"diyar", "D\u0130YAR"},
+		{"kde", "\u212aDE key"},
+		{"ok", "o\u212a"},
+		{"izmir", "Ankara \u0130stanbul"},
+		{"s", "\u017f"},
+	} {
+		if got, want := newLowerQueryMatcher(tc.query).matches(tc.text), strings.Contains(strings.ToLower(tc.text), tc.query); got != want {
+			t.Errorf("%q in %q = %v, want %v", tc.query, tc.text, got, want)
+		}
+	}
+}

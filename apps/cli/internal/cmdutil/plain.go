@@ -210,6 +210,10 @@ func stripDrivesFrom(s string, first int, keepSGR bool) string {
 		if n <= 0 {
 			break
 		}
+		if n > 2 && s[0] == '\x1b' && s[n-1] == 0x9c && s[n-2] != 0xc2 {
+			n = stringEnd(s, n)
+			seq = s[:n]
+		}
 		state, s = next, s[n:]
 		switch {
 		case width > 0, seq == "\n", seq == "\t":
@@ -222,6 +226,25 @@ func stripDrivesFrom(s string, first int, keepSGR bool) string {
 		}
 	}
 	return b.String()
+}
+
+// stringEnd is the length of the title or other string that s begins with, whose first n bytes end within a character: the library ends a string at the byte 0x9c, which 本 and ✳ hold too.
+func stringEnd(s string, n int) int {
+	ends := "\x18\x1a\x1b\u009c"
+	if ansi.HasOscPrefix(s) {
+		ends += "\a"
+	}
+	i := strings.IndexAny(s[n:], ends)
+	if i < 0 {
+		return len(s)
+	}
+	n += i
+	for _, end := range []string{"\x1b\\", "\u009c", "\a"} {
+		if strings.HasPrefix(s[n:], end) {
+			return n + len(end)
+		}
+	}
+	return n
 }
 
 func isSGRParams(s string) bool {

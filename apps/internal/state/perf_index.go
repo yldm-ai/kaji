@@ -664,7 +664,7 @@ func hasNonASCIIByte(s string) bool {
 type lowerQueryMatcher struct {
 	query            string
 	ascii            bool
-	hasUnicodeFoldKS bool // true iff query contains 'k' or 's' (the only ASCII letters that non-ASCII UTF-8 runes fold to under strings.ToLower: U+212A, U+017F)
+	unicodeFold      bool // the query has an i or a k, the only ASCII letters that strings.ToLower makes of others: U+0130 and U+212A
 	firstLo, firstHi byte
 	lastLo           byte
 }
@@ -676,19 +676,19 @@ func newLowerQueryMatcher(lowerQuery string) lowerQueryMatcher {
 		return m
 	}
 	ascii := true
-	hasKS := false
+	unicodeFold := false
 	for i := 0; i < len(lowerQuery); i++ {
 		c := lowerQuery[i]
 		if c >= 0x80 {
 			ascii = false
 			break
 		}
-		if c == 'k' || c == 's' {
-			hasKS = true
+		if c == 'i' || c == 'k' {
+			unicodeFold = true
 		}
 	}
 	m.ascii = ascii
-	m.hasUnicodeFoldKS = hasKS
+	m.unicodeFold = unicodeFold
 	if ascii {
 		first := lowerQuery[0]
 		m.firstLo = first
@@ -707,11 +707,11 @@ func (m lowerQueryMatcher) matches(s string) bool {
 	if qlen == 0 {
 		return true
 	}
+	if !m.ascii || m.unicodeFold && hasNonASCIIByte(s) {
+		return strings.Contains(strings.ToLower(s), m.query)
+	}
 	if len(s) < qlen {
 		return false
-	}
-	if !m.ascii {
-		return strings.Contains(strings.ToLower(s), m.query)
 	}
 	firstLo, firstHi, lastLo := m.firstLo, m.firstHi, m.lastLo
 	q := m.query
@@ -737,9 +737,6 @@ func (m lowerQueryMatcher) matches(s string) bool {
 			}
 		}
 		if idx < 0 {
-			if m.hasUnicodeFoldKS && hasNonASCIIByte(s[i:]) {
-				return strings.Contains(strings.ToLower(s), q)
-			}
 			return false
 		}
 		i += idx
@@ -750,8 +747,6 @@ func (m lowerQueryMatcher) matches(s string) bool {
 		lc := s[i+qlen-1]
 		if lc >= 'A' && lc <= 'Z' {
 			lc += 32
-		} else if lc >= 0x80 && m.hasUnicodeFoldKS {
-			return strings.Contains(strings.ToLower(s), q)
 		}
 		if lc != lastLo {
 			i++
@@ -762,12 +757,6 @@ func (m lowerQueryMatcher) matches(s string) bool {
 			c := s[i+j]
 			if c >= 'A' && c <= 'Z' {
 				c += 32
-			} else if c >= 0x80 {
-				if m.hasUnicodeFoldKS {
-					return strings.Contains(strings.ToLower(s), q)
-				}
-				matched = false
-				break
 			}
 			if c != q[j] {
 				matched = false
@@ -778,9 +767,6 @@ func (m lowerQueryMatcher) matches(s string) bool {
 			return true
 		}
 		i++
-	}
-	if m.hasUnicodeFoldKS && hasNonASCIIByte(s) {
-		return strings.Contains(strings.ToLower(s), q)
 	}
 	return false
 }

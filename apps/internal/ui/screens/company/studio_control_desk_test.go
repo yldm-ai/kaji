@@ -5,6 +5,7 @@ package company
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -321,5 +322,20 @@ func TestSeveralChoicesAreSentTogether(t *testing.T) {
 	var got protocol.QuestionAnswerRequest
 	if err := json.Unmarshal(r.Host.Got(protocol.MsgSessionQuestionAnswerReq)[0], &got); err != nil || got.Answers["Days"] != "Mon, Wed" {
 		t.Errorf("sent %+v, %v", got, err)
+	}
+}
+
+// strings.ToLower turns two letters outside ASCII into ASCII ones, the dotted capital I of Turkish and the Kelvin sign, so an ASCII query finds them too.
+func TestMatchControlFindsLettersThatBecomeASCII(t *testing.T) {
+	for _, tc := range []struct{ query, name string }{
+		{"izmir", "\u0130zmir raporu"},
+		{"Rapor", "\u0130zmir RAPORU"},
+		{"diyar", "D\u0130YAR"},
+		{"kde", "\u212aDE key"},
+		{"izmir", "Ankara \u0130stanbul"},
+	} {
+		if got, want := MatchControl(ControlEmployee{Name: tc.name}, "", tc.query), strings.Contains(strings.ToLower(tc.name), strings.ToLower(tc.query)); got != want {
+			t.Errorf("%q in %q = %v, want %v", tc.query, tc.name, got, want)
+		}
 	}
 }
