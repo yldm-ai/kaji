@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"github.com/yldm-ai/kaji/apps/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -15,7 +16,7 @@ import (
 )
 
 func TestFocusedArena(t *testing.T) {
-	a := focused.Start(t, "arena", false)
+	a := focused.Start(t, desktop.ADE, "arena", false)
 	const wait = 15 * time.Second
 	a.WaitFor("id:arena-launch", wait)
 	a.Press("id:arena-launch")
@@ -62,7 +63,7 @@ func TestFocusedArena(t *testing.T) {
 }
 
 func TestLiveParallelWorktrees(t *testing.T) {
-	a := focused.Live(t, "arena")
+	a := focused.Live(t, desktop.ADE, "arena")
 	prompt, expected := a.FileChallenge(t)
 	const wait = 30 * time.Second
 	a.WaitFor("id:arena-launch", wait)
@@ -98,7 +99,7 @@ func TestLiveParallelWorktrees(t *testing.T) {
 }
 
 func TestArenaNeedsWorkspace(t *testing.T) {
-	a := focused.Start(t, "arena", false)
+	a := focused.Start(t, desktop.ADE, "arena", false)
 	const wait = 30 * time.Second
 	a.WaitFor("id:arena-launch", wait)
 	if _, err := a.Client.ArchiveWorkspace(t.Context(), a.Workspace.ID, false, false); err != nil {

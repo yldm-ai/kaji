@@ -4,6 +4,7 @@ package main
 
 import (
 	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
+	"github.com/yldm-ai/kaji/apps/ops/internal/shell"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"os"
 	"path/filepath"
@@ -12,7 +13,7 @@ import (
 )
 
 func TestFocusedOps(t *testing.T) {
-	a := focused.Start(t, "ops", false)
+	a := focused.Start(t, shell.Client, "ops", false)
 	const wait = 15 * time.Second
 	a.WaitFor("id:settings-nodes", wait)
 	a.Press("id:ops-refresh")
@@ -28,11 +29,11 @@ func TestFocusedOps(t *testing.T) {
 }
 
 func TestLocalDeploymentConfig(t *testing.T) {
-	checkConfig(t, focused.Start(t, "ops", false))
+	checkConfig(t, focused.Start(t, shell.Client, "ops", false))
 }
 
 func TestLiveOps(t *testing.T) {
-	a := focused.Live(t, "ops")
+	a := focused.Live(t, shell.Client, "ops")
 	const wait = 30 * time.Second
 	a.WaitFor("id:ops-refresh", wait)
 	a.Press("id:ops-refresh")

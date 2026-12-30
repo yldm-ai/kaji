@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"github.com/yldm-ai/kaji/apps/muse/internal/shell"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +26,7 @@ func TestCoordinateTasks(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return desktop.RootWithOptions(cx, desktop.ADE, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return desktop.RootWithOptions(cx, shell.Client, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 	}, nsgotest.Size(1440, 860), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{Locale: "en"}), fixture.EnglishStorage(nil))
 	focused.Open(app, "coordinator")
 	cl := fixture.DialTestDaemon(t, d)
@@ -140,7 +141,7 @@ func TestCoordinateTasks(t *testing.T) {
 }
 
 func TestLiveCoordinateTasks(t *testing.T) {
-	a := focused.Live(t, "coordinator")
+	a := focused.Live(t, shell.Client, "coordinator")
 	prompt, value := a.FileChallenge(t)
 	main := a.StartTask(t, "Coordinate release", "Reply only Ready for review. Do not use tools.")
 	a.WaitForReply(t, "Ready for review")
