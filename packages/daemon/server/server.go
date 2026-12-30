@@ -211,7 +211,9 @@ type Daemon struct {
 	gauge              *placement.Gauge
 	placing            singleflight.Group
 	placements         *placementQueue
-	conn               *connectedHostsState // connected clients, host links/routes, network tunnel
+	// relieving is held while a session leaves this overloaded host (see balance.go).
+	relieving sync.Mutex
+	conn      *connectedHostsState // connected clients, host links/routes, network tunnel
 
 	// secrets keeps the write-only secrets injected into workspace processes and masked in their output (see handlers_secrets.go).
 	secrets           *secrets.Service
@@ -2619,6 +2621,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			res, err = d.sessions.WaitForWorker(wctx, req.SessionID, *req.SwarmHeard)
 		} else {
 			res, err = d.sessions.WaitForQueuedMessage(wctx, req.SessionID, req.QueuedMessageID)
+			if err == nil {
+				res, err = d.followMoved(wctx, res)
+			}
 		}
 		cancel()
 		d.sendSessionReply(client, protocol.MsgWaitForFinishResp, sm.RequestID, res, err)

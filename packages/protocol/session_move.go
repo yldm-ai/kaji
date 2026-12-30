@@ -85,6 +85,10 @@ const (
 	LabelMovedToHost = "kaji.moved-to-host"
 	// LabelContinuedFrom marks a session imported from another host.
 	LabelContinuedFrom = "kaji.continued-from"
+	// LabelPlaced marks a session whose host was chosen automatically and could have been any other, so that it may be moved off a host that gets overloaded.
+	LabelPlaced = "kaji.placed"
+	// LabelGoOnThere marks a moved session whose turn was cut for the move, until the session that continues it was told to go on.
+	LabelGoOnThere = "kaji.go-on-there"
 )
 
 // SessionMoveLink formats a "<serverId>/<sessionId>" label value.
@@ -142,6 +146,8 @@ type SessionMoveEstimate struct {
 	Project  string               `json:"project,omitempty"`
 	Blockers []SessionMoveBlocker `json:"blockers,omitempty"`
 	Skipped  []SessionMoveSkipped `json:"skipped,omitempty"`
+	// FullAccess is SessionImportPreflightResponse.FullAccess.
+	FullAccess bool `json:"fullAccess,omitempty"`
 }
 
 // Blocked reports whether the move cannot start; a missing project does not block when addProject clones it.
@@ -235,6 +241,8 @@ type SessionImportPreflightResponse struct {
 	// BranchCheckedOut means a checkout there has the branch, so the move continues on a new branch from the source HEAD.
 	BranchCheckedOut bool                 `json:"branchCheckedOut,omitempty"`
 	Blockers         []SessionMoveBlocker `json:"blockers,omitempty"`
+	// FullAccess reports that a session with full access keeps it here. Otherwise it goes on asking before it acts. A daemon that predates it leaves it out.
+	FullAccess bool `json:"fullAccess,omitempty"`
 }
 
 // SessionImportRequest creates the moved session on the destination from the parts uploaded under CopyID. Importing the same CopyID twice returns the first result.

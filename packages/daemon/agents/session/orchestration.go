@@ -930,7 +930,7 @@ func (m *Manager) AbortFor(callerID, sessionID string) error {
 // WaitForSession is WaitForFinish on behalf of callerID, which is not told again about the end it waited for, even if the message about it is already queued. A caller that stopped waiting before the end, or whose turn is over, never saw the result and still gets the message.
 func (m *Manager) WaitForSession(ctx context.Context, callerID, sessionID string) (protocol.WaitForFinishResponse, error) {
 	before, _ := m.Get(callerID)
-	res, turnID, err := m.waitForFinish(ctx, sessionID)
+	res, turnID, err := m.waitForFinish(ctx, sessionID, false)
 	if err != nil || turnID == "" || ctx.Err() != nil {
 		return res, err
 	}

@@ -38,7 +38,7 @@ type Offer struct {
 	Arch  string // amd64 or arm64
 	Image string
 	Price protocol.CloudPrice
-	// Zones lists, separated by spaces, the other zones of the region that have the machine type, when the provider chose the zone.
+	// Zones lists, separated by spaces, the zones of the region to try when Spec.Zone, or the one that the provider takes without it, has no machine left. It is empty when the user chose the zone.
 	Zones string
 }
 
@@ -49,8 +49,9 @@ type noCapacityError struct{ error }
 type Machine struct {
 	// Address is the public address, empty until there is one.
 	Address string
-	// Failure is why the provider gave up on the machine.
+	// Failure is why the provider gave up on the machine. Full means that its zone had none left.
 	Failure string
+	Full    bool
 	// Stopped reports that the machine is off or going off, and costs only what CloudPool.StoppedHourly counts.
 	Stopped bool
 }

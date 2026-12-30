@@ -10,7 +10,7 @@ On 2026-12-27 `kaji run --on auto` started a session on mac-studio, and its own 
 
 - **A host without a free slot refuses placed work**, with the reason `no_slot`. The host decides this in its gauge, under the lock that also keeps the reservations, so several daemons that place at once cannot overfill it.
 - **The leading daemon applies the same rule to the load it reads.** A host whose daemon predates the reason says that it accepts work and tells its 0 slots, and is passed over too.
-- **The work waits in the existing queue**: up to 5 minutes, as for a busy CPU, or until a cloud node is ready. After that it fails and names the reason of each host.
+- **The work waits in the existing queue**: up to 5 minutes, as for a CPU, memory or number of sessions at its cap, or until a cloud node is ready. After that it fails and names the reason of each host.
 - **A small machine expects smaller sessions.** Unless the config says otherwise, one more session is expected to take 1 core and 2 GB, but at most half of what the CPU and memory caps allow. An idle machine with one core has a slot that way.
 - **A host without a slot needs no attention** on the status page. It is full, and nothing is wrong with it.
 

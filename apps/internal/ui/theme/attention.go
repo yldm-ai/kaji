@@ -73,6 +73,9 @@ func WaitingLabel(cx *core.Scope, a protocol.SessionSnapshot) string {
 		return ""
 	case w.Lock != "":
 		return locales.AttentionWaitingLock(cx, w.Lock)
+	case len(w.SessionIDs)+w.Subagents == 0:
+		// It is on its way to another host.
+		return locales.ActivityWaiting(cx)
 	}
 	return locales.AttentionWaitingSessions(cx, len(w.SessionIDs)+w.Subagents)
 }

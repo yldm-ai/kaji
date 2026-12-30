@@ -10,7 +10,7 @@ A node could be created at Azure by hand, but the pool could not use it: it did 
 
 - **Azure is a provider of the pool** (`CloudPoolProviders`), with types, prices and a default region of its own. The adapter keeps one resource group for each node, as before.
 - **`cloud_pool.prefer` orders the providers**: `gcp`, `azure`, `aws` by default. The accounts of a later provider get a node only when those of an earlier one have no budget, credentials or machine. Among the accounts of one provider the one with the most of today's budget left goes first, as in [several accounts per provider](2026-12-27-several-accounts-per-cloud-provider.md). Providers that are not listed come last and share by budget, so an empty list goes by the budget alone.
-- **Without `cloud_pool.accounts` a configured Azure joins the pool**, like the other two. One without credentials is passed over.
+- **Without `cloud_pool.accounts` Azure is in the pool**, like the other two, [configured or not](2026-12-30-queued-work-reaches-every-cloud.md). One without credentials is passed over.
 - **A stop deallocates.** A machine that is only shut down costs as much as a running one, so it does not count as stopped. A start waits for its operation, since only that tells whether Azure has a machine.
 - **What a stopped node costs is `CloudPool.StoppedHourly`.** At Azure that is the disk and the static address, which the node keeps. The budget sets both aside until the end of the day.
 - **A disk gets the size that is billed.** Azure sells Standard SSDs in sizes of 32, 64, 128 GB and so on, and bills 100 GB as 128. The offer rounds up (`CloudBilledDiskGB`), so the quote, the machine and the budget agree.
@@ -28,7 +28,7 @@ A node could be created at Azure by hand, but the pool could not use it: it did 
 
 ## Consequences
 
-- With the pool enabled, a configuration that names `cloud.azure` and no `cloud_pool.accounts` can now spend Azure's daily budget once its credentials are stored.
+- With the pool enabled, a configuration without `cloud_pool.accounts` can now spend Azure's daily budget once its credentials are stored.
 - A list in `cloud_pool.accounts` with several providers no longer spreads across them unless `prefer` is empty.
 - The default prices are for `eastus`. In a dearer region the pool refuses a type until `cloud_pool.types` names its price there.
 - New Azure subscriptions have small quotas for cores. A refused node ends the attempt, and the pool goes on with the next account and leaves Azure alone for ten minutes.

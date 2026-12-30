@@ -698,6 +698,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgFleetStatusReq,
 		protocol.MsgPlacementPlaceReq,
 		protocol.MsgPlacementGiveUpReq,
+		protocol.MsgPlacementRelieveReq,
 		protocol.MsgHostReserveReq,
 		protocol.MsgPlacementSetReq,
 	)

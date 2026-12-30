@@ -71,6 +71,15 @@ func TestPlacementCapacityCountsWhatFitsNow(t *testing.T) {
 	if running != 4 || slots != 3 || limit != 16 {
 		t.Fatalf("capacity = %d running, %d slots, %d at most", running, slots, limit)
 	}
+	// Idle hosts would not get their full disks back: the first could still take one more session, the second none.
+	full := func(gb uint64) PlacementHost {
+		l := load(1, 0)
+		l.DiskFree, l.Caps.MinFreeDiskGB, l.Caps.SessionDiskGB = new(gb<<30), 10, 2
+		return PlacementHost{Load: l, Reason: PlacementDisk}
+	}
+	if _, _, limit := PlacementCapacity([]PlacementHost{full(13), full(2)}); limit != 3+2 {
+		t.Fatalf("%d at most with full disks", limit)
+	}
 }
 
 func TestPlacementReasonTextHasTheNumbers(t *testing.T) {

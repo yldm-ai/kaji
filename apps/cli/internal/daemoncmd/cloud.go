@@ -108,19 +108,21 @@ func newCloudPoolCmd() *cobra.Command {
 			}
 			out := struct {
 				protocol.CloudPoolStatus
-				// Budget is that of the first account, and Budgets has those of all by their names.
+				// Budget is that of the first account with credentials, or of the first when none has them, and Budgets has those of all by their names.
 				Budget  *protocol.CloudBudget            `json:"budget,omitempty"`
 				Budgets map[string]*protocol.CloudBudget `json:"budgets"`
 			}{CloudPoolStatus: st.Pool, Budgets: map[string]*protocol.CloudBudget{}}
 			var lines []string
+			signedIn := false
 			for i, ref := range poolAccounts(st.Pool) {
 				p, err := cloudProvider(st, ref)
 				if err != nil {
 					return err
 				}
-				if i == 0 {
+				if i == 0 || p.Configured && !signedIn {
 					out.Budget = p.Budget
 				}
+				signedIn = signedIn || p.Configured
 				out.Budgets[ref] = p.Budget
 				lines = append(lines, ref+": "+budgetLine(p.Budget))
 			}

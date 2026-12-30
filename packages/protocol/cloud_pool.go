@@ -22,7 +22,7 @@ var defaultCloudPrefer = []string{"gcp", "azure", "aws"}
 type CloudPoolConfig struct {
 	// Enabled is the approval of the types and the budget. Without it every node needs an approval of its own.
 	Enabled bool `yaml:"enabled,omitempty"`
-	// Accounts are the accounts that nodes are created in, such as aws and gcp/work (see CloudAccountRef). Prefer decides which of them gets a new node. Without a list they are the default account of Provider, or else of each configured provider, or of AWS.
+	// Accounts are the accounts that nodes are created in, such as aws and gcp/work (see CloudAccountRef). Prefer decides which of them gets a new node. Without a list they are the default account of Provider, or else of every provider of the pool. One without credentials is passed over.
 	Accounts []string `yaml:"accounts,omitempty"`
 	Provider string   `yaml:"provider,omitempty"`
 	// Prefer lists providers in the order in which new nodes use them: the accounts of a later one get a node only when those of an earlier one cannot have it. Among the accounts of one provider, and among the providers that are not listed and come last, the one with the most budget left goes first. An empty list goes by the budget alone.
@@ -249,7 +249,7 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 	if len(refs) == 0 {
 		provider := c.Provider
 		if provider == "" {
-			// Implicit pool accounts come from the configured clouds. Their order is that of cloud_pool.prefer, which also says who gets a node first. A provider without a machine in cloud_pool.types is left out instead of refused, because nobody named it for the pool. When none remains, retain the historical AWS default.
+			// Every provider belongs to the pool, whether or not it has settings in config.yaml: what decides is whether the user signed in to it. Their order is that of cloud_pool.prefer, which also says who gets a node first. A provider without a machine in cloud_pool.types is left out instead of refused, because nobody named it for the pool.
 			candidates := slices.Clone(p.Prefer)
 			for _, candidate := range defaultCloudPrefer {
 				if !slices.Contains(candidates, candidate) {
@@ -257,17 +257,12 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 				}
 			}
 			for _, candidate := range candidates {
-				_, usable := clouds[candidate]
-				usable = usable && slices.Contains(CloudPoolProviders, candidate)
-				if usable && len(c.Types) > 0 {
-					usable = slices.ContainsFunc(slices.Collect(maps.Keys(c.Types)), func(name string) bool { return CloudTypeProvider(name) == candidate })
+				if !slices.Contains(CloudPoolProviders, candidate) {
+					continue // the check of cloud_pool.prefer refuses it
 				}
-				if usable {
+				if len(c.Types) == 0 || slices.ContainsFunc(slices.Collect(maps.Keys(c.Types)), func(name string) bool { return CloudTypeProvider(name) == candidate }) {
 					refs = append(refs, candidate)
 				}
-			}
-			if len(refs) == 0 {
-				refs = []string{"aws"}
 			}
 		} else {
 			refs = []string{provider}

@@ -42,6 +42,8 @@ const (
 
 	pollInterval   = 5 * time.Second
 	requestTimeout = 5 * time.Minute
+	// leaveTimeout bounds the removal of what was made in a zone without machines; Azure takes minutes to delete a resource group.
+	leaveTimeout   = 15 * time.Minute
 	bootTimeout    = 15 * time.Minute
 	setupTimeout   = 20 * time.Minute
 	tokenTimeout   = 5 * time.Minute
@@ -954,7 +956,14 @@ func (m *Manager) bringUp(n *node) error {
 	}
 	if m.record(n).Node.Phase == protocol.CloudNodeBooting {
 		if err := m.boot(ctx, n, p); err != nil {
-			return failedStep("start the machine", err)
+			if !errors.As(err, new(noCapacityError)) || m.record(n).Zones == "" {
+				return failedStep("start the machine", err)
+			}
+			// Azure says only while the machine is made that the zone has none, and keeps the network that was made for it in that zone.
+			if err := m.leaveZone(ctx, n, p); err != nil {
+				return failedStep("create the machine", err)
+			}
+			return m.bringUp(n)
 		}
 	}
 	rec = m.record(n)
@@ -1144,12 +1153,8 @@ func (m *Manager) create(ctx context.Context, n *node, p Provider) error {
 		if saved != nil {
 			return errors.Join(err, saved)
 		}
-		if next, rest, _ := strings.Cut(rec.Zones, " "); next != "" && errors.As(err, new(noCapacityError)) {
-			// Saved before the next request, so that its machine is looked for and destroyed in the right zone.
-			if err := m.change(n, func(rec *store.CloudNodeRecord) {
-				rec.Node.Spec.Zone, rec.Zones = next, rest
-				rec.Node.Detail = req.Spec.Zone + " has no machine left, so " + next + " is tried"
-			}); err != nil {
+		if rec.Zones != "" && errors.As(err, new(noCapacityError)) {
+			if err := m.nextZone(n); err != nil {
 				return err
 			}
 			return m.create(ctx, n, p)
@@ -1161,6 +1166,35 @@ func (m *Manager) create(ctx context.Context, n *node, p Provider) error {
 	return m.change(n, func(rec *store.CloudNodeRecord) {
 		rec.Node.Phase, rec.Node.Detail = protocol.CloudNodeBooting, "Waiting for the machine's address"
 	})
+}
+
+// nextZone has the machine requested in the next zone of the region. It is saved before the request, so that the machine is looked for and destroyed in the right zone.
+func (m *Manager) nextZone(n *node) error {
+	return m.change(n, func(rec *store.CloudNodeRecord) {
+		full := cmp.Or(rec.Node.Spec.Zone, rec.Node.Spec.Region)
+		rec.Node.Spec.Zone, rec.Zones, _ = strings.Cut(rec.Zones, " ")
+		rec.Node.Phase, rec.Node.Detail = protocol.CloudNodeCreating, full+" has no machine left, so zone "+rec.Node.Spec.Zone+" is tried"
+		m.o.Logger.Info("cloud zone has no machine left", "node", rec.Node.ID, "full", full, "next", rec.Node.Spec.Zone)
+	})
+}
+
+// leaveZone removes what the provider made for a node in a zone without machines, and turns to the next one.
+func (m *Manager) leaveZone(ctx context.Context, n *node, p Provider) error {
+	ctx, cancel := context.WithTimeout(ctx, leaveTimeout)
+	defer cancel()
+	req := m.request(m.record(n))
+	if err := p.Destroy(ctx, req); err != nil {
+		return fmt.Errorf("clear up in a zone without machines: %w", err)
+	}
+	for {
+		machine, err := p.Find(ctx, req)
+		if err == nil && machine == nil {
+			return m.nextZone(n)
+		}
+		if sleep(ctx, pollInterval) != nil {
+			return cmp.Or(err, errors.New("what was made in a zone without machines is still being removed"))
+		}
+	}
 }
 
 // readyScript waits for cloud-init, which installs the packages the node needs. Status 2 is a recoverable error, such as a mirror that did not answer at first.
@@ -1192,6 +1226,8 @@ func (m *Manager) boot(ctx context.Context, n *node, p Provider) error {
 			if time.Since(rec.RequestedAt) > listedAfter {
 				return errors.New("the provider accepted the request but lists no machine")
 			}
+		case machine.Full:
+			return noCapacityError{errors.New(machine.Failure)}
 		case machine.Failure != "":
 			return errors.New(machine.Failure)
 		default:

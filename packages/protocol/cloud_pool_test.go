@@ -24,10 +24,10 @@ func TestCloudPoolDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Enabled || len(p.Accounts) != 1 || p.Accounts[0] != (CloudPoolAccount{Provider: "aws", Region: "ap-northeast-1", DefaultType: DefaultAWSInstanceType, DailyCapUSD: 30}) || p.DailyAlertUSD != 20 || p.HourlyCapUSD != 3 || p.IdleDestroy != 30*time.Minute {
+	if p.Enabled || !slices.Equal(p.AccountRefs(), []string{"gcp", "azure", "aws"}) || p.Accounts[2] != (CloudPoolAccount{Provider: "aws", Region: "ap-northeast-1", DefaultType: DefaultAWSInstanceType, DailyCapUSD: 30}) || p.DailyAlertUSD != 20 || p.HourlyCapUSD != 3 || p.IdleDestroy != 30*time.Minute {
 		t.Fatalf("defaults = %+v", p)
 	}
-	if len(p.Types) != 7 || p.Types["c7i.2xlarge"] != 0.4494 {
+	if p.Types["c7i.2xlarge"] != 0.4494 || p.Types[p.Accounts[0].DefaultType] == 0 || p.Types[p.Accounts[1].DefaultType] == 0 {
 		t.Fatalf("types = %v", p.Types)
 	}
 	for _, s := range settings {
@@ -102,20 +102,21 @@ func TestCloudPoolHonorsAWSAllowedTypesForDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Accounts[0].DefaultType != "t3.small" {
-		t.Fatalf("default type = %q, want t3.small", p.Accounts[0].DefaultType)
+	if a := p.Accounts[slices.Index(p.AccountRefs(), "aws")]; a.DefaultType != "t3.small" {
+		t.Fatalf("default type = %q, want t3.small", a.DefaultType)
 	}
 }
 
-func TestCloudPoolUsesConfiguredGCPWhenAWSIsNotConfigured(t *testing.T) {
+// One configured provider does not take the others out of the pool: signing in to them is enough.
+func TestCloudPoolCoversAllProvidersWhenOneIsConfigured(t *testing.T) {
 	p, _, err := CloudPoolConfig{}.Resolve(map[string]CloudProviderConfig{
 		"gcp": {DailyBudgetUSD: new(500.0)},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Accounts) != 1 || p.Accounts[0].Provider != "gcp" || p.Accounts[0].DailyCapUSD != 500 {
-		t.Fatalf("accounts = %+v, want the configured GCP account", p.Accounts)
+	if !slices.Equal(p.AccountRefs(), []string{"gcp", "azure", "aws"}) || p.Accounts[0].DailyCapUSD != 500 || p.Accounts[1].DailyCapUSD != 30 {
+		t.Fatalf("accounts = %+v, want all three with GCP's budget", p.Accounts)
 	}
 }
 
@@ -127,8 +128,8 @@ func TestCloudPoolPrefersGCPAmongConfiguredClouds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Accounts) != 2 || p.Accounts[0].Provider != "gcp" || p.Accounts[1].Provider != "aws" {
-		t.Fatalf("accounts = %+v, want GCP before AWS", p.Accounts)
+	if !slices.Equal(p.AccountRefs(), []string{"gcp", "azure", "aws"}) {
+		t.Fatalf("accounts = %+v, want GCP, Azure and AWS", p.Accounts)
 	}
 }
 
@@ -141,6 +142,7 @@ func TestCloudPoolLeavesOutProvidersWithoutAType(t *testing.T) {
 		clouds map[string]CloudProviderConfig
 		want   []string
 	}{
+		{"{}", nil, []string{"gcp", "azure", "aws"}},
 		{"types: {t3.medium: 0.06}", both, []string{"aws"}},
 		{"types: {t3.medium: 0.06}", gcp, []string{"aws"}},
 		{"types: {e2-medium: 0.05}", both, []string{"gcp"}},

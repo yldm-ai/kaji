@@ -70,7 +70,38 @@ func (a awsCloud) Offer(ctx context.Context, s protocol.CloudNodeSpec) (Offer, e
 	if arch == "" {
 		return Offer{}, fmt.Errorf("Ubuntu does not run on %s", s.InstanceType)
 	}
-	return Offer{Spec: s, Arch: arch, Image: fmt.Sprintf(awsImage, arch), Price: a.price(ctx, s)}, nil
+	return Offer{Spec: s, Arch: arch, Image: fmt.Sprintf(awsImage, arch), Price: a.price(ctx, s), Zones: a.zones(ctx, s)}, nil
+}
+
+// zones lists the zones that have the machine type. AWS chooses one of them for the first request. A subnet belongs to one zone, so with it there is no other. Credentials that may not read the list only lose the other zones.
+func (a awsCloud) zones(ctx context.Context, s protocol.CloudNodeSpec) string {
+	if s.Zone != "" || s.Subnet != "" {
+		return ""
+	}
+	out, err := a.ec2(s.Region).DescribeInstanceTypeOfferings(ctx, &ec2.DescribeInstanceTypeOfferingsInput{
+		LocationType: ec2types.LocationTypeAvailabilityZone,
+		Filters:      []ec2types.Filter{{Name: aws.String("instance-type"), Values: []string{s.InstanceType}}},
+	})
+	if err != nil {
+		return ""
+	}
+	zones := make([]string, 0, len(out.InstanceTypeOfferings))
+	for _, o := range out.InstanceTypeOfferings {
+		zones = append(zones, aws.ToString(o.Location))
+	}
+	slices.Sort(zones)
+	return strings.Join(zones, " ")
+}
+
+// awsZoneFull reports whether another zone may have what this one refused: a machine, the type at all, or the default subnet that a request without a subnet needs.
+func awsZoneFull(err error) bool {
+	switch awsCode(err) {
+	case "InsufficientInstanceCapacity", "Unsupported":
+		return true
+	case "MissingInput", "InvalidInput":
+		return strings.Contains(err.Error(), "default subnet")
+	}
+	return false
 }
 
 // ResolveImage takes the ID of an image, or the value of the tag kaji-image on images of the account, of which it returns the newest in the region.
@@ -186,6 +217,8 @@ func (a awsCloud) Create(ctx context.Context, r Request) error {
 		in.CreditSpecification = &ec2types.CreditSpecificationRequest{CpuCredits: aws.String("standard")}
 	}
 	if r.Spec.Zone != "" {
+		// A token stands for one unchanged request, and the zone is part of it.
+		in.ClientToken = aws.String(r.resourceName() + "-" + r.Spec.Zone)
 		in.Placement = &ec2types.Placement{AvailabilityZone: aws.String(r.Spec.Zone)}
 	}
 	if r.Spec.Subnet == "" {
@@ -197,6 +230,9 @@ func (a awsCloud) Create(ctx context.Context, r Request) error {
 		}}
 	}
 	_, err := c.RunInstances(ctx, in)
+	if awsZoneFull(err) {
+		return noCapacityError{err}
+	}
 	return err
 }
 

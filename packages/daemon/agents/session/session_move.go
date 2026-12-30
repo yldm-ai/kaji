@@ -99,6 +99,12 @@ func (m *Manager) EndMove(sessionID, movedTo, hostName string) (protocol.Session
 	}
 	labels[protocol.LabelMovedTo] = movedTo
 	labels[protocol.LabelMovedToHost] = hostName
+	if la.relocation != nil {
+		// The work goes on there and not here, also when this daemon ends before it could say so.
+		delete(labels, resumeOnStartupLabel)
+		labels[protocol.LabelGoOnThere] = "true"
+		la.snap.WaitingOn = nil
+	}
 	la.snap.Labels = labels
 	la.snap.MoveProposal = nil
 	saved, err := m.store.SaveSession(la.snap)
