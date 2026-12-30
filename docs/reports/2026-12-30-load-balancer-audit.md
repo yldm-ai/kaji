@@ -39,7 +39,7 @@ Task classification is optional and off the critical path. If a future request i
 
 Required observability for this contract: decision duration, whether rules or a cached classification supplied requirements, cache age, fallback reason, selected host/provider, and the plain-language placement reason. These fields must not include prompts, credentials, or private session content.
 
-The requested TypeSafe Jev boundary is now represented in `placement.JevDecision`: only `light`, `standard`, and `heavy` are valid; confidence must be at least 0.75; and elapsed time must be no more than 500 ms. The current PR deliberately does not call OpenRouter because no OpenRouter key is available and EveryAPI credentials are expired. This keeps the deterministic rules path fully operational and makes the later adapter testable without changing placement safety.
+The requested TypeSafe Jev boundary is now implemented in `placement.JevDecision` and `placement.JevClient`: only `light`, `standard`, and `heavy` are valid; confidence must be at least 0.75; elapsed time must be no more than 500 ms; and all failures return the caller's deterministic rule fallback. The client reads only the internal secret named `OpenClaw openrouter API Key`, never prints its value, and uses strict OpenRouter JSON Schema with required parameters. At implementation time the OpenRouter environment key was absent and EveryAPI credentials were expired, so no live call was made; Muse provisioning can populate the internal secret without changing this code path.
 
 ## Implemented in this PR
 
