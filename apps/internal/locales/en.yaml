@@ -10232,8 +10232,14 @@ phHostQueued:
   message: "Queued"
 phHostRunning:
   message: "Running"
-phHostDisk:
-  message: "Disk free"
+phHostStorage:
+  message: "Disk"
+phHostFree:
+  message: "{free} free"
+phHostWorkers:
+  message: "Workers"
+phHostTerminals:
+  message: "Terminals"
 phHostSettings:
   message: "Connection settings"
 phHostLinked:

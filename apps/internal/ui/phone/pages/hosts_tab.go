@@ -41,7 +41,7 @@ func PhoneHosts(cx *core.Scope, app *state.AppState) core.Node {
 				phone.Pad(12, core.Each(nodes, func(n state.Node) string { return n.ID }, func(cx *core.Scope, item func() state.Node, _ func() int) core.Node {
 					return hostCard(cx, app, item)
 				})),
-				phone.Card(cx, "", phone.ActionRow{TestID: "hosts-tab-add", Icon: lucide.Plus, Text: add, OnPress: app.OpenAddHost}),
+				phone.GlassRows(cx, "", phone.ActionRow{TestID: "hosts-tab-add", Icon: lucide.Plus, Text: add, OnPress: app.OpenAddHost}),
 			}}
 		}, Else: func(cx *core.Scope) core.Node {
 			return core.Group{
@@ -131,7 +131,28 @@ func hostPlace(cx *core.Scope, app *state.AppState, n state.Node) string {
 // loadTones are the tones of the levels of a reading.
 var loadTones = map[hostview.Level]phone.LoadTone{hostview.High: phone.LoadHigh, hostview.Critical: phone.LoadCritical}
 
-// hostCard is one computer in the list. One that does not answer is a short card with its name and since when.
+// diskMeter shows how full the disk is that disk returns, false for none.
+func diskMeter(cx *core.Scope, id string, label func() string, disk func() (protocol.DiskStatus, bool), note func(protocol.DiskStatus) string) phone.Meter {
+	use := func() hostview.Reading {
+		d, _ := disk()
+		return hostview.DiskUse(d)
+	}
+	return phone.Meter{
+		TestID: id,
+		Label:  label,
+		Value:  func() string { return hostview.Percent(100 * max(use().Share(), 0)) },
+		Share:  func() float64 { return use().Share() },
+		Tone:   func() phone.LoadTone { return loadTones[use().Level()] },
+		Note: func() string {
+			if d, ok := disk(); ok && d.Total > 0 {
+				return note(d)
+			}
+			return ""
+		},
+	}
+}
+
+// hostCard is one computer in the list: how it is, how busy it is, the room on its fullest disk and its sessions. One that does not answer is a short card with its name and since when.
 func hostCard(cx *core.Scope, app *state.AppState, item func() state.Node) core.Node {
 	colors := phone.ColorsOf(cx)
 	id := "host-card-" + core.Untracked(cx, item).ID
@@ -140,9 +161,9 @@ func hostCard(cx *core.Scope, app *state.AppState, item func() state.Node) core.
 	// The meters stand there from the start, so the cards below keep their place when the first answer comes.
 	load := func() bool { n := item(); return n.Machine != nil || n.Phase == state.NodeChecking && n.Status == nil }
 	sessions := func() string { return hostview.Sessions(cx, item()) }
-	disk := func() string { return hostview.DiskFree(cx, item()) }
-	placement := func() string {
-		if p := item().Placement; p != nil {
+	// Only what keeps work away is worth a line here. The computer's page tells the rest.
+	held := func() string {
+		if p := item().Placement; p != nil && p.Reason != "" {
 			return hostview.PlacementWords(cx, *p)
 		}
 		return ""
@@ -150,17 +171,29 @@ func hostCard(cx *core.Scope, app *state.AppState, item func() state.Node) core.
 	trouble := func() string { return item().Error }
 
 	var meters []phone.Meter
-	var nodes []core.Node
 	for _, r := range hostview.Metrics {
-		m := phone.Meter{
+		// The load average says little beside the CPU, and has its place on the computer's page.
+		if r.ID == "load" {
+			continue
+		}
+		meters = append(meters, phone.Meter{
 			TestID: id + "-" + r.ID,
 			Label:  func() string { return r.Label(cx) },
 			Value:  func() string { return r.Last(item()) },
 			Share:  func() float64 { return r.Read(item()).Share() },
 			Tone:   func() phone.LoadTone { return loadTones[r.Read(item()).Level()] },
 			Note:   func() string { return r.Short(cx, item()) },
+		})
+	}
+	meters = append(meters, diskMeter(cx, id+"-disk", func() string { return locales.PhHostStorage(cx) }, func() (protocol.DiskStatus, bool) {
+		if m := item().Machine; m != nil {
+			return m.LowestDiskFree()
 		}
-		meters, nodes = append(meters, m), append(nodes, m)
+		return protocol.DiskStatus{}, false
+	}, func(d protocol.DiskStatus) string { return locales.PhHostFree(cx, state.FormatBytes(d.Free)) }))
+	var nodes []core.Node
+	for _, m := range meters {
+		nodes = append(nodes, m)
 	}
 	return phone.LoadCard{
 		TestID: id, Name: name, Status: words, Detail: place,
@@ -170,7 +203,7 @@ func hostCard(cx *core.Scope, app *state.AppState, item func() state.Node) core.
 			core.Show{When: func() bool { return trouble() != "" }, Then: func(*core.Scope) core.Node {
 				return phone.Label(trouble, phone.TypeMeta, colors.Danger, 2)
 			}},
-			phone.Facts(cx, phone.Fact{Icon: lucide.MessagesSquare, Text: sessions}, phone.Fact{Icon: lucide.HardDrive, Text: disk}, phone.Fact{Icon: lucide.Route, Text: placement}),
+			phone.Facts(cx, phone.Fact{Icon: lucide.MessagesSquare, Text: sessions}, phone.Fact{Icon: lucide.Route, Text: held}),
 		},
 		Current: func() bool { return item().ID == app.ActiveHostID.Get() },
 		OnPress: func() { navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneHost, core.Untracked(cx, item).ID) },
@@ -181,7 +214,7 @@ func hostCard(cx *core.Scope, app *state.AppState, item func() state.Node) core.
 					parts = append(parts, m.Spoken())
 				}
 			}
-			return phone.Spoken(append(parts, sessions(), disk(), placement())...)
+			return phone.Spoken(append(parts, sessions(), held())...)
 		},
 	}
 }

@@ -41,6 +41,13 @@ func GlassControl(cx *core.Scope, colors Colors) core.Style {
 	return s
 }
 
+// GlassCard is the material of a card on the Hosts pages, which only tells how a computer is and approves nothing. Before iOS 26 it has no blur of its own, as only the page's ground is behind it.
+func GlassCard(cx *core.Scope, colors Colors) core.Style {
+	s := GlassStyle(cx, colors)
+	s.BackdropFilters = nil
+	return s
+}
+
 // SheetStyle is the material of a sheet: glass with enough of the surface's color in it that long text reads well on it.
 func SheetStyle(cx *core.Scope, colors Colors) core.Style {
 	if cx.Env().IncreaseContrast() {

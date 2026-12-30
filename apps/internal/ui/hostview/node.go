@@ -136,6 +136,21 @@ func DiskFree(cx *core.Scope, n state.Node) string {
 	return ""
 }
 
+// Below these a disk stands out, the same free space from which on its daemon reports pressure.
+const (
+	diskLow   = 5 << 30
+	diskEmpty = 1 << 30
+)
+
+// DiskUse is how much of the disk d is used, in bytes. One that was not read has no reading.
+func DiskUse(d protocol.DiskStatus) Reading {
+	if d.Total == 0 {
+		return Reading{}
+	}
+	top := float64(d.Total)
+	return Reading{Values: []float64{float64(d.Total - min(d.Free, d.Total))}, Top: top, Warn: 1 - diskLow/top, Danger: 1 - diskEmpty/top}
+}
+
 // Percent is v, a number of percent, without decimals.
 func Percent(v float64) string { return usageview.FormatPercent(math.Round(v)) }
 

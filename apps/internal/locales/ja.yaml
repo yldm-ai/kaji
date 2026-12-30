@@ -9980,8 +9980,14 @@ phHostQueued:
   message: "待機中"
 phHostRunning:
   message: "実行中"
-phHostDisk:
-  message: "ディスクの空き"
+phHostStorage:
+  message: "ディスク"
+phHostFree:
+  message: "空き {free}"
+phHostWorkers:
+  message: "ワーカー"
+phHostTerminals:
+  message: "ターミナル"
 phHostSettings:
   message: "接続の設定"
 phHostLinked:

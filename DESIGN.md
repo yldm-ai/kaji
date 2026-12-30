@@ -104,15 +104,15 @@ System font (SF, Roboto, PingFang SC, Hiragino Sans), letter spacing 0 so Chines
 - Page inset 16; deck and offline bar 12. A list is at most 640 wide, centred.
 - Row: avatar 50, gap 12, text edge and hairline from 78. A row with an icon in a card: icon 21, label edge 50.
 - Card padding 14, 10 to 12 between cards, 8 between buttons. Conversation: 19 between turns, 8 between paragraphs.
-- Corners are continuous (`phone.Rounded`): command box 10; button and code block 12; card 16; deck and decision 18; bubble 20 with 6 at the bottom right; sheet 34 at the top; field 23; open composer 26; tab bar and compose key 30; filter 17; tile 28% of its size.
+- Corners are continuous (`phone.Rounded`): command box 10; button and code block 12; card 16; deck and decision 18; glass card 22; bubble 20 with 6 at the bottom right; sheet 34 at the top; field 23; open composer 26; tab bar and compose key 30; filter 17; tile 28% of its size.
 - Elevation is a change of surface, or glass for what floats. The one shadow is under the drawn tab bar and its compose key: 0 6 20 black 18%.
 - A target is at least 44x44. Where the drawing is smaller, enlarge the view itself: a hit slop ends at its parent.
 
 ## Glass
 
-What floats over a page is on glass: the bars, the keys in them, the composer, the buttons over a transcript, a sheet. What a page lists (rows, cards, bubbles, decisions) is on an opaque surface, and glass never lies on glass.
+What floats over a page is on glass: the bars, the keys in them, the composer, the buttons over a transcript, a sheet. What a page lists (rows, cards, bubbles, decisions) is on an opaque surface, and glass never lies on glass. The cards of Hosts and of a computer's page are the one exception: they are glass, as they only tell something and approve nothing.
 
-- `phone.GlassStyle` is the material, `phone.Glass` a capsule of it around the keys of a header, `phone.SheetStyle` a sheet's. A page never sets a glass effect or a blur itself.
+- `phone.GlassStyle` is the material, `phone.Glass` a capsule of it around the keys of a header, `phone.SheetStyle` a sheet's, `phone.GlassPanel` and `phone.GlassRows` the cards of a computer's page. A page never sets a glass effect or a blur itself.
 - **From iOS 26** it is Liquid Glass and the bars are the system's (`phone.SystemBars`): the headers put their parts into the navigation bar, and the tabs are a `UITabBar`. The system brings the rim, the shadow and the way content blurs under a bar.
 - **Before iOS 26, on Android and in the browser** the same parts are drawn: a blur of 18 under the bar's tint, with an edge of the text's colour at 16% (`Colors.GlassSurface`).
 - **Increase Contrast** gets the opaque surface with a border. Reduce Transparency is the system's to answer.
@@ -202,7 +202,7 @@ The four tabs are Team, Activity, Workspaces and Hosts. Open Team on a fresh lau
 
 **Workspaces.** Concrete overview before deep lists. The title counts workspaces across computers. At the top, a live status strip summarizes waiting, running, failed and unread tasks across projects and linked computers, and filters the list in one tap. Below it, a horizontal strip of surface1 project cards shows every project (including projects with no active tasks) with its live status summary, one-tap project filtering and a `+` action to start a new task; when tasks span multiple projects or computers, a Recent tasks surface1 card highlights the top urgent and recent concrete tasks for one-tap open. Project and linked-computer sections wrap their rows in surface1 cards with a compact live status summary in each header. Each row leads with a 36 point provider-and-project tile carrying its live status dot (or selection circle while choosing), keeps names chosen by the user, shows the task title for generated checkout names, surfaces status and diff counts, and opens its conversation in one tap. A separate Sessions button with a touch target of at least 44 points opens the workspace’s conversations and files, hidden during selection. More opens Board, Compare and Archived and contains grouping and filter controls; each secondary page has a back button.
 
-**Hosts.** Check computers, connections and resource warnings here. The computer picker in a tab header changes the active computer.
+**Hosts.** Check computers, connections and resource warnings here. A computer is a glass card (`LoadCard`): a dot with the name, the status in words and how it is reached, then three meters of equal width for CPU, memory and the fullest disk, then its sessions. What keeps automatic tasks away stands there only while something does. Its page has the status with the one Primary, the last minute as three rows of number and line, the disks, the counts, and the automatic tasks last. The computer picker in a tab header changes the active computer.
 
 **Settings.** Pushed. The computers with the current one checked, usage as bars 6 high with percent and reset time (orange over 80%), then the computer's sections, then the app's.
 

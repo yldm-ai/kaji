@@ -30,7 +30,8 @@ func startHostsTab(t *testing.T, width, height core.Points, options state.BootOp
 	start := func(cpu, load float64, free uint64) *server.Daemon {
 		d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", MachineLoad: func() protocol.MachineStatus {
 			total, free := uint64(32<<30), free<<30
-			return protocol.MachineStatus{Cores: 8, CPUBusyPercent: &cpu, Load1: &load, MemoryTotal: &total, MemoryAvailable: &free}
+			disks := []protocol.DiskStatus{{Role: protocol.DiskRoleHome, Path: "/", Free: 412 << 30, Total: 1000 << 30}}
+			return protocol.MachineStatus{Cores: 8, CPUBusyPercent: &cpu, Load1: &load, MemoryTotal: &total, MemoryAvailable: &free, Disks: disks}
 		}})
 		if err != nil {
 			t.Fatal(err)
@@ -75,9 +76,9 @@ func hostSays(t *testing.T, app *nsgotest.App, selector, want string) {
 	})
 }
 
-// hostReads waits until each of the three readings under prefix has a number.
-func hostReads(app *nsgotest.App, prefix string) {
-	for _, reading := range []string{"cpu", "memory", "load"} {
+// hostReads waits until each of the readings under prefix has a number.
+func hostReads(app *nsgotest.App, prefix string, readings ...string) {
+	for _, reading := range readings {
 		app.WaitUntil(20*time.Second, func() bool {
 			app.Advance(time.Second)
 			return app.Exists(prefix+reading) && strings.ContainsAny(app.Find(prefix+reading).Props.Label, "0123456789")
@@ -104,10 +105,11 @@ func MobileHostsTab(t *testing.T) {
 
 			// 1. The current computer is first and says so, and the one out of reach is a short card.
 			hostSays(t, app, "id:hosts-online", "2 of 3 online")
-			hostReads(app, card(current)+"-")
-			hostReads(app, card(links.build)+"-")
+			hostReads(app, card(current)+"-", "cpu", "memory", "disk")
+			hostReads(app, card(links.build)+"-", "cpu", "memory", "disk")
 			hostSays(t, app, card(current), "Current host")
 			hostSays(t, app, card(current), "2 sessions")
+			hostSays(t, app, card(current)+"-disk", "59%, 412 GB free")
 			hostSays(t, app, card(links.build), "Linked by")
 			hostSays(t, app, card(links.gone), "Offline")
 			hostSays(t, app, card(links.build), "No automatic tasks: no memory left below")
@@ -130,7 +132,7 @@ func MobileHostsTab(t *testing.T) {
 			app.Press(card(current))
 			app.WaitFor("id:host-page", 3*time.Second)
 			hostSays(t, app, "id:host-status", "")
-			hostReads(app, "id:host-chart-")
+			hostReads(app, "id:host-chart-", "cpu", "memory", "load")
 			for range 3 {
 				app.Advance(time.Second)
 				app.Settle()
@@ -142,11 +144,13 @@ func MobileHostsTab(t *testing.T) {
 				}
 			}
 			shot("page")
+			hostSays(t, app, "id:host-disk-home", "412 GB free · 588 GB of 1000 GB")
+			hostSays(t, app, "id:host-sessions", "Sessions, 2")
+			app.ScrollIntoView("id:host-terminals")
+			shot("page-work")
 			app.ScrollIntoView("id:host-tasks-queued")
 			hostSays(t, app, "id:host-tasks-running", "of 8 sessions")
 			shot("page-tasks")
-			app.ScrollIntoView("id:host-terminals")
-			shot("page-work")
 			app.ScrollTo("id:host-page-list", core.Point{})
 			app.Settle()
 			app.Press("id:host-start")
@@ -167,7 +171,7 @@ func MobileHostsTab(t *testing.T) {
 			// 4. Work starts on a linked computer too. It has no settings, as it is not paired.
 			app.Press(card(links.build))
 			app.WaitFor("id:host-page", 3*time.Second)
-			hostReads(app, "id:host-chart-")
+			hostReads(app, "id:host-chart-", "cpu", "memory", "load")
 			if app.Exists("id:host-settings") {
 				t.Error("the page of a linked computer has settings")
 			}

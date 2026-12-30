@@ -880,6 +880,7 @@ var Parameters = map[string][]string{
 	"PhoneWaitingElsewhere":             {"count"},
 	"PhHostsOnline":                     {"online", "total"},
 	"PhComputersOnline":                 {"count"},
+	"PhHostFree":                        {"free"},
 	"PhHostLinked":                      {"host"},
 	"PhNotifyPush":                      {"host"},
 	"PhNotifyPushRemove":                {"name"},
@@ -1750,6 +1751,7 @@ type Translation struct {
 	PhoneWaitingElsewhere             func(count int) string
 	PhHostsOnline                     func(online string, total string) string
 	PhComputersOnline                 func(count string) string
+	PhHostFree                        func(free string) string
 	PhHostLinked                      func(host string) string
 	PhNotifyPush                      func(host string) string
 	PhNotifyPushRemove                func(name string) string
@@ -6191,7 +6193,9 @@ const (
 	textPhHostLimits
 	textPhHostQueued
 	textPhHostRunning
-	textPhHostDisk
+	textPhHostStorage
+	textPhHostWorkers
+	textPhHostTerminals
 	textPhHostSettings
 	textPhHostNoLoad
 	textPhNotifyOn
@@ -10874,7 +10878,9 @@ var keyOfText = [numTexts]string{
 	"phHostLimits",
 	"phHostQueued",
 	"phHostRunning",
-	"phHostDisk",
+	"phHostStorage",
+	"phHostWorkers",
+	"phHostTerminals",
 	"phHostSettings",
 	"phHostNoLoad",
 	"phNotifyOn",
@@ -15555,7 +15561,9 @@ Automatic tasks
 Limits in use
 Queued
 Running
-Disk free
+Disk
+Workers
+Terminals
 Connection settings
 No load while it is offline
 Notifications are on
@@ -20236,7 +20244,9 @@ Kaji が動いているコンピューターを追加すると、負荷を確認
 上限の使用率
 待機中
 実行中
-ディスクの空き
+ディスク
+ワーカー
+ターミナル
 接続の設定
 オフラインの間は負荷を表示できません
 通知はオンです
@@ -24917,7 +24927,9 @@ Dock 图标
 上限占用
 排队中
 运行中
-磁盘剩余
+磁盘
+工作进程
+终端
 连接设置
 离线时无法显示负载
 通知已开启
@@ -26097,6 +26109,7 @@ func init() {
 		i18n.MessageSpec{Key: "phoneWaitingElsewhere", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phHostsOnline", Params: []i18n.Param{{Name: "online", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phComputersOnline", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phHostFree", Params: []i18n.Param{{Name: "free", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phHostLinked", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phNotifyPush", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phNotifyPushRemove", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -28403,6 +28416,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhComputersOnline != nil {
 		s.PhComputersOnline = t.PhComputersOnline
+	}
+	if t.PhHostFree != nil {
+		s.PhHostFree = t.PhHostFree
 	}
 	if t.PhHostLinked != nil {
 		s.PhHostLinked = t.PhHostLinked
@@ -97377,12 +97393,71 @@ func PhHostRunning(cx *core.Scope) string { return textFor(cx, textPhHostRunning
 // PhHostRunning is the package's PhHostRunning in the language of msgs.
 func (msgs Messages) PhHostRunning() string { return msgs.text(textPhHostRunning) }
 
-// PhHostDisk says "Disk free"
+// PhHostStorage says "Disk"
 // in the language the app shows under cx.
-func PhHostDisk(cx *core.Scope) string { return textFor(cx, textPhHostDisk) }
+func PhHostStorage(cx *core.Scope) string { return textFor(cx, textPhHostStorage) }
 
-// PhHostDisk is the package's PhHostDisk in the language of msgs.
-func (msgs Messages) PhHostDisk() string { return msgs.text(textPhHostDisk) }
+// PhHostStorage is the package's PhHostStorage in the language of msgs.
+func (msgs Messages) PhHostStorage() string { return msgs.text(textPhHostStorage) }
+
+// PhHostFree says "{free} free"
+// in the language the app shows under cx.
+func PhHostFree(cx *core.Scope, free string) string { return For(cx).PhHostFree(free) }
+
+// PhHostFree is the package's PhHostFree in the language of msgs.
+func (msgs Messages) PhHostFree(free string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhHostFree(free))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phHostFree", free); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhHostFree; f != nil {
+					return f(free)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phHostFree", free); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhHostFree; f != nil {
+					return f(free)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(free) + " free"
+		case "ja":
+			return "空き " + free
+		case "zh-Hans":
+			return "剩余 " + free
+		}
+	}
+}
+
+// PhHostWorkers says "Workers"
+// in the language the app shows under cx.
+func PhHostWorkers(cx *core.Scope) string { return textFor(cx, textPhHostWorkers) }
+
+// PhHostWorkers is the package's PhHostWorkers in the language of msgs.
+func (msgs Messages) PhHostWorkers() string { return msgs.text(textPhHostWorkers) }
+
+// PhHostTerminals says "Terminals"
+// in the language the app shows under cx.
+func PhHostTerminals(cx *core.Scope) string { return textFor(cx, textPhHostTerminals) }
+
+// PhHostTerminals is the package's PhHostTerminals in the language of msgs.
+func (msgs Messages) PhHostTerminals() string { return msgs.text(textPhHostTerminals) }
 
 // PhHostSettings says "Connection settings"
 // in the language the app shows under cx.

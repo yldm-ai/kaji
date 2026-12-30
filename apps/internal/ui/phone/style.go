@@ -26,6 +26,7 @@ const (
 	RadiusBox    core.Points = 10
 	RadiusButton core.Points = 12
 	RadiusCard   core.Points = 16
+	RadiusGlass  core.Points = 22 // a glass card
 	RadiusDeck   core.Points = 18
 	RadiusSheet  core.Points = 34
 
