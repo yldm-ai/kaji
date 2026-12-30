@@ -8,6 +8,7 @@ func New() *formdata.Sheets {
 	return &formdata.Sheets{
 		AddHost:         AddHostSheet,
 		AddProject:      AddProjectSheet,
+		TeamImport:      TeamImportSheet,
 		ArchiveConfirm:  ArchiveConfirmSheet,
 		Arena:           ArenaSheet,
 		BulkArchive:     BulkArchiveSheet,

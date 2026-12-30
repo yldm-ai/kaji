@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"fmt"
 	"hash/crc32"
 	"strconv"
@@ -37,19 +38,29 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
 							motion.Action{
-								TestID:   "bots-header-new-group-btn",
-								TextFunc: func() string { return locales.BotsNewGroup(cx) },
+								TestID:   "team-header-projects-btn",
+								TextFunc: func() string { return locales.NavProjects(cx) },
 								Variant:  ui.ButtonSecondary,
 								Size:     ui.SizeSmall,
-								OnPress:  func() { app.Bots.NewBotGroupOpen.Set(true) },
+								OnPress:  func() { app.OpenProjects(state.ProjectsTabList) },
 							},
 							motion.Action{
-								TestID:   "bots-header-new-btn",
-								TextFunc: func() string { return locales.BotsNewBot(cx) },
-								Variant:  ui.ButtonPrimary,
+								TestID:   "team-header-import-btn",
+								TextFunc: func() string { return "Import from GitHub" },
+								Icon:     lucide.GitBranch,
+								Variant:  ui.ButtonSecondary,
 								Size:     ui.SizeSmall,
-								OnPress:  func() { app.Bots.OpenNewBot("templates") },
+								OnPress:  func() { app.Shell.TeamImportOpen.Set(true) },
 							},
+							core.Show{When: func() bool { return len(app.Projects.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+								return motion.Action{TestID: "team-header-new-task-btn", TextFunc: func() string { return locales.FlowNew(cx) }, Icon: lucide.Plus, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() {
+									if p := app.Home.Project(); p != nil {
+										app.Home.SetProject(p.ID)
+										app.ActiveNav.Set(state.NavHome)
+										app.Home.FocusDispatch.Set(true)
+									}
+								}}
+							}},
 						},
 					}
 				},
@@ -80,18 +91,127 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 							return screens.PerSelection(app.Bots.SelectedBotID.Get, func(cx *core.Scope) core.Node { return botWorkspaceScreen(cx, app, confirms.DeleteBot) })
 						},
 						Else: func(cx *core.Scope) core.Node {
-							return core.Show{
-								When: func() bool { return len(app.Bots.Bots.Get()) > 0 || len(app.Bots.Groups.Get()) > 0 },
-								Then: func(cx *core.Scope) core.Node { return botsHubListScreen(cx, app) },
-								Else: func(cx *core.Scope) core.Node {
-									return core.Show{When: app.Home.Starting, Then: func(cx *core.Scope) core.Node { return homeStarting(cx, app) }, Else: func(cx *core.Scope) core.Node { return botsEmptyScreen(cx, app) }}
-								},
-							}
+							return projectTeamHub(cx, app)
 						},
 					}
 				},
 			},
 		},
+	}
+}
+
+// projectTeamHub keeps Team about repositories. Each card counts only work that carries its project ID.
+func projectTeamHub(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	cx.Effect(func() {
+		for _, p := range app.Projects.Get() {
+			if p.ID != "" {
+				app.Boards.Load(p.ID)
+			}
+		}
+	})
+	type summary struct {
+		project                           protocol.Project
+		sessions, tasks, chat, operations int
+	}
+	projects := core.NewMemoFunc(cx, func() []summary {
+		list := app.Projects.Get()
+		byID := make(map[string]int, len(list))
+		out := make([]summary, 0, len(list))
+		for _, p := range list {
+			if p.ID == "" {
+				continue
+			}
+			byID[p.ID] = len(out)
+			out = append(out, summary{project: p})
+		}
+		for _, w := range app.Workspaces.Get() {
+			if w.Archived || w.ProjectID == "" {
+				continue
+			}
+			i, ok := byID[w.ProjectID]
+			if !ok {
+				i = len(out)
+				byID[w.ProjectID] = i
+				out = append(out, summary{project: protocol.Project{ID: w.ProjectID, Name: w.ProjectID, Path: w.Cwd}})
+			}
+			out[i].sessions++
+		}
+		for i := range out {
+			id := out[i].project.ID
+			for _, board := range app.Boards.Boards(id) {
+				for _, card := range app.Boards.Cards(board.ID) {
+					if card.Status != protocol.BoardDone {
+						out[i].tasks++
+					}
+				}
+			}
+			if team := app.Bots.ProjectTeam(id); team != nil {
+				out[i].chat = len(team.MemberBotIDs)
+			}
+			for _, schedule := range app.Schedules.Get() {
+				for _, workspace := range app.Workspaces.Get() {
+					if schedule.WorkspaceID == workspace.ID && workspace.ProjectID == id {
+						out[i].operations++
+						break
+					}
+				}
+			}
+		}
+		return out
+	}, func(a, b []summary) bool {
+		if len(a) != len(b) {
+			return false
+		}
+		for i := range a {
+			if a[i].project.ID != b[i].project.ID || a[i].project.Name != b[i].project.Name || a[i].project.Path != b[i].project.Path || a[i].sessions != b[i].sessions || a[i].tasks != b[i].tasks || a[i].chat != b[i].chat || a[i].operations != b[i].operations {
+				return false
+			}
+		}
+		return true
+	}).Get
+	newProject := func() { app.Shell.TeamImportOpen.Set(true) }
+	openTask := func(id string) {
+		app.Home.SetProject(id)
+		app.ActiveNav.Set(state.NavHome)
+		app.Home.FocusDispatch.Set(true)
+	}
+	return core.Scroll{
+		TestID: "team-project-hub",
+		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+		Children: []core.Node{core.View{
+			Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(940), AlignSelf: core.AlignCenter, Padding: core.Edges{Top: 24, Right: 24, Bottom: 72, Left: 24}, Gap: 16},
+			Children: []core.Node{
+				core.Show{When: func() bool { return len(projects()) == 0 }, Then: func(cx *core.Scope) core.Node {
+					return core.View{TestID: "team-project-empty", Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinHeight: core.Pt(420), Gap: 10}, Children: []core.Node{
+						theme.Icon(lucide.FolderGit2, 38, colors.Muted),
+						core.Text{ContentFunc: func() string { return "No projects yet" }, Style: core.Style{FontSize: 21, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(colors.Text)},
+						core.Text{ContentFunc: func() string { return "Import an organization to keep sessions, tasks, chat, and operations together." }, Style: core.Style{FontSize: 14, MaxWidth: core.Pt(460), TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(colors.Muted)},
+						motion.Action{TestID: "team-project-empty-add", TextFunc: func() string { return "Import from GitHub" }, Icon: lucide.GitBranch, Variant: ui.ButtonPrimary, OnPress: newProject},
+					}}
+				}},
+				core.Show{When: func() bool { return len(projects()) > 0 }, Then: func(cx *core.Scope) core.Node {
+					return core.View{TestID: "team-project-grid", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 14}, Children: []core.Node{
+						core.EachFunc(projects, func(p summary) string { return p.project.ID }, func(a, b summary) bool {
+							return a.project.ID == b.project.ID && a.sessions == b.sessions && a.tasks == b.tasks && a.chat == b.chat && a.operations == b.operations
+						}, func(cx *core.Scope, item func() summary, _ func() int) core.Node {
+							id := item().project.ID
+							name := func() string { return cmp.Or(item().project.Name, id) }
+							metric := func(value int, label string) core.Node {
+								return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(7, 9), CornerRadius: 10}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), Color: colors.Muted()} }, Children: []core.Node{theme.Icon(lucide.Circle, 10, colors.Accent), core.Text{ContentFunc: func() string { return strconv.Itoa(value) + " " + label }, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)}}}
+							}
+							return motion.Button{TestID: "team-project-" + id, LabelFunc: func() string { return name() }, OnPress: func(core.PressEvent) { openTask(id) }, Style: core.Style{Width: core.Pt(294), MaxWidth: core.Pct(100), AlignItems: core.AlignStart, Padding: core.All(18), Gap: 14, CornerRadius: 20, BorderWidth: 1, Hover: &core.Style{Transform: core.Transform{Scale: 1.01}}}, StyleFunc: func() core.Style {
+								return core.Style{Background: core.RGBA(0xffffff, .07), BorderColor: colors.Line(), Color: colors.Text()}
+							}, Children: []core.Node{
+								core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Width: core.Pct(100)}, Children: []core.Node{motion.Crest(lucide.FolderGit2, 36, func() bool { return false }), core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{core.Text{ContentFunc: name, MaxLines: 1, Style: core.Style{FontSize: 17, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(colors.Text)}, core.Text{ContentFunc: func() string { return item().project.Path }, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(colors.Muted)}}}, theme.Icon(lucide.ChevronRight, 17, colors.Muted)}},
+								core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 7}, Children: []core.Node{metric(item().sessions, "sessions"), metric(item().tasks, "tasks"), metric(item().chat, "chat"), metric(item().operations, "ops")}},
+								motion.Action{TestID: "team-project-new-" + id, TextFunc: func() string { return locales.FlowNew(cx) }, Icon: lucide.Plus, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { openTask(id) }},
+							}}
+						}),
+					}}
+				}},
+			},
+		}},
 	}
 }
 
