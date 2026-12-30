@@ -189,7 +189,7 @@ func (d *Daemon) estimateSessionMove(ctx context.Context, req protocol.SessionMo
 	if err := cli.Call(ctx, protocol.MsgSessionImportPreflightReq, protocol.SessionImportPreflightRequest{RemoteURL: snap.Git.RemoteURL, Branch: snap.Git.Branch, Provider: ag.Provider}, &pre); err != nil {
 		return est, err
 	}
-	est.Project = pre.ProjectName
+	est.Project, est.FullAccess = pre.ProjectName, pre.FullAccess
 	est.Blockers = append(est.Blockers, pre.Blockers...)
 	// The destination's branch may only move forward to this HEAD; a branch a checkout has there is left alone and the move continues on a new branch.
 	if pre.BranchTip != "" && !pre.BranchCheckedOut && pre.BranchTip != snap.Git.HeadSHA && !d.git.IsAncestor(ctx, ag.Cwd, pre.BranchTip, snap.Git.HeadSHA) {
@@ -200,6 +200,11 @@ func (d *Daemon) estimateSessionMove(ctx context.Context, req protocol.SessionMo
 
 // startSessionMove checks that the session can move and runs the move in the background, reporting it through session.move.progress.
 func (d *Daemon) startSessionMove(ctx context.Context, req protocol.SessionMoveRequest) (protocol.SessionMoveSnapshot, error) {
+	return d.startSessionMoveThen(ctx, req, func(protocol.SessionMoveSnapshot) {})
+}
+
+// startSessionMoveThen is startSessionMove that calls then with the outcome of a move that began.
+func (d *Daemon) startSessionMoveThen(ctx context.Context, req protocol.SessionMoveRequest, then func(protocol.SessionMoveSnapshot)) (protocol.SessionMoveSnapshot, error) {
 	mode := req.Mode
 	if mode == "" {
 		mode = protocol.SessionMoveModeMove
@@ -259,7 +264,10 @@ func (d *Daemon) startSessionMove(ctx context.Context, req protocol.SessionMoveR
 		}
 	}
 	d.publishSessionMove(snap, true)
-	go d.runSessionMove(ctx, job, ag, req.AddProject)
+	go func() {
+		d.runSessionMove(ctx, job, ag, req.AddProject)
+		then(job.snap)
+	}()
 	return snap, nil
 }
 
@@ -671,6 +679,7 @@ func (d *Daemon) importPreflight(ctx context.Context, req protocol.SessionImport
 	if _, ok := d.providers().Get(req.Provider); !ok {
 		res.Blockers = append(res.Blockers, protocol.SessionMoveBlocker{Code: protocol.SessionMoveBlockProviderMissing, Detail: req.Provider})
 	}
+	res.FullAccess = d.sessions.StartsWithFullAccess(req.Provider)
 	proj, err := d.findMoveProject(ctx, req.RemoteURL)
 	if err != nil {
 		return res, err

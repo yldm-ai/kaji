@@ -86,9 +86,23 @@ func joinReasons(pool protocol.CloudPool, reason func(a protocol.CloudPoolAccoun
 	return strings.Join(out, "; ")
 }
 
+// noCredentials is why an account nobody signed in to gets no node.
+func noCredentials(ref string) string {
+	return "there are no credentials; run `kaji cloud login " + ref + "`"
+}
+
+// signedIn reports whether the daemon has credentials for an account. One whose secret cannot be read counts, so that the attempt says what is wrong.
+func (m *Manager) signedIn(ref string) bool {
+	_, ok, err := m.o.Secrets.GetInternal(credentialsKey(ref))
+	return ok || err != nil
+}
+
 // growHeld is why every account is held back, or "".
-func growHeld(pool protocol.CloudPool, waits map[string]growWait, now time.Time) string {
+func (m *Manager) growHeld(pool protocol.CloudPool, waits map[string]growWait, now time.Time) string {
 	return joinReasons(pool, func(a protocol.CloudPoolAccount) string {
+		if !m.signedIn(a.Ref()) {
+			return noCredentials(a.Ref())
+		}
 		if w := waits[a.Ref()]; now.Before(w.until) {
 			return w.why
 		}
@@ -100,7 +114,7 @@ func growHeld(pool protocol.CloudPool, waits map[string]growWait, now time.Time)
 func poolBlocked(pool protocol.CloudPool, all budgets, signedIn map[string]bool, waits map[string]growWait, now time.Time) string {
 	return joinReasons(pool, func(a protocol.CloudPoolAccount) string {
 		if !signedIn[a.Ref()] {
-			return "there are no credentials; run `kaji cloud login " + a.Ref() + "`"
+			return noCredentials(a.Ref())
 		}
 		spec := protocol.CloudNodeSpec{Provider: a.Provider, Account: a.Account, Region: a.Region, InstanceType: a.DefaultType, DiskGB: pool.DiskGB}
 		if why := all.admitsNode(pool, a, spec, protocol.CloudPrice{Known: true, Hourly: pool.Types[a.DefaultType], Currency: usd}); why != "" {
@@ -329,7 +343,7 @@ func (m *Manager) Grow(w Want) (coming bool, why string) {
 	if m.growing || nodes*pool.SessionsPerNode >= waiting {
 		return true, ""
 	}
-	if why := growHeld(pool, m.growWaits, now); why != "" {
+	if why := m.growHeld(pool, m.growWaits, now); why != "" {
 		return nodes > 0, why
 	}
 	m.growing = true
@@ -344,7 +358,7 @@ func (m *Manager) grow(w Want, pool protocol.CloudPool) {
 		m.mu.RLock()
 		held := time.Now().Before(m.growWaits[ref].until)
 		m.mu.RUnlock()
-		if held {
+		if held || !m.signedIn(ref) {
 			continue
 		}
 		why, wait := m.growIn(a, w)
@@ -376,6 +390,20 @@ func (m *Manager) growIn(a protocol.CloudPoolAccount, w Want) (why string, wait 
 		return err.Error(), budgetBackoff
 	}
 	return "", 0
+}
+
+// Newest returns the host of the pool's node that became ready last, or "". It is the best guess at what one more node would be like: an older one may have come from other settings, or have broken since.
+func (m *Manager) Newest() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var newest protocol.CloudNode
+	for _, n := range m.nodes {
+		node := n.rec.Node
+		if node.Pool && !node.Spec.Exclusive && node.Phase == protocol.CloudNodeReady && node.ReadyAt != nil && (newest.ReadyAt == nil || node.ReadyAt.After(*newest.ReadyAt)) {
+			newest = node
+		}
+	}
+	return newest.HostID
 }
 
 // Coming describes the pool's nodes that are not ready yet.

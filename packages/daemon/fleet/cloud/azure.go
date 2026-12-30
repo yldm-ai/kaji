@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,7 +29,9 @@ const (
 	azureDeployment = "kaji"
 	// azureMachine is the name of the machine in azure_template.json.
 	azureMachine = "kaji"
-	azurePrices  = "https://prices.azure.com/api/retail/prices"
+	// azureZones are the names of the zones in every region that has some.
+	azureZones  = "1 2 3"
+	azurePrices = "https://prices.azure.com/api/retail/prices"
 )
 
 // azureTemplate describes the machine with the network it needs; ARM creates and repeats it as one unit.
@@ -117,6 +120,9 @@ func (a azureCloud) Offer(ctx context.Context, s protocol.CloudNodeSpec) (Offer,
 	// The size that is paid for anyway.
 	s.DiskGB = protocol.CloudBilledDiskGB("azure", s.DiskGB)
 	o := Offer{Spec: s, Arch: amd64, Image: "server", Price: a.price(ctx, s)}
+	if s.Zone == "" {
+		o.Zones = azureZones
+	}
 	if strings.IndexByte(features, 'p') >= 0 {
 		o.Arch, o.Image = arm64, "server-arm64"
 	}
@@ -182,7 +188,20 @@ func (a azureCloud) Create(ctx context.Context, r Request) error {
 	if errors.As(err, &api) && api.ErrorCode == "DeploymentActive" {
 		return nil // an earlier attempt is still running
 	}
+	if err != nil && azureFull(err.Error()) {
+		return noCapacityError{err}
+	}
 	return err
+}
+
+// azureFull reports whether an error of Azure, whose code can be deep inside, says that the zone or region has no such machine now. A zone that the region does not have counts too, so that the attempt goes on to its end. A used up quota does not: it holds for all zones.
+func azureFull(text string) bool {
+	for _, code := range []string{"SkuNotAvailable", "AllocationFailed", "OverconstrainedZonalAllocationRequest", "OverconstrainedAllocationRequest", "AvailabilityZoneNotSupported", "LocationNotSupportAvailabilityZones", "InvalidAvailabilityZone"} {
+		if strings.Contains(text, code) {
+			return true
+		}
+	}
+	return false
 }
 
 func azureNotFound(err error) bool {
@@ -230,6 +249,7 @@ func (a azureCloud) Find(ctx context.Context, r Request) (*Machine, error) {
 	switch value(d.Properties.ProvisioningState) {
 	case armresources.ProvisioningStateFailed, armresources.ProvisioningStateCanceled:
 		m.Failure = "the Azure deployment failed" + azureReason(d.Properties.Error)
+		m.Full = azureErrorFull(d.Properties.Error)
 	case armresources.ProvisioningStateSucceeded:
 		power, err := a.power(ctx, r)
 		if azureNotFound(err) {
@@ -248,6 +268,10 @@ func (a azureCloud) Find(ctx context.Context, r Request) (*Machine, error) {
 		}
 	}
 	return m, nil
+}
+
+func azureErrorFull(e *armresources.ErrorResponse) bool {
+	return e != nil && (azureFull(value(e.Code)) || azureFull(value(e.Message)) || slices.ContainsFunc(e.Details, azureErrorFull))
 }
 
 // azureReason finds the innermost error; the outer ones say only that a deployment failed.

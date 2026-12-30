@@ -36,6 +36,8 @@ const (
 	idleSessionShare = 0.5
 	// reservationTTL ends a reservation nobody used, for example because the host that asked for it went away.
 	reservationTTL = 2 * time.Minute
+	// SettleTime is how long a turn runs before the smoothed readings of its machine show it. Until then it counts with what a session is expected to take: several sessions that are placed within seconds would otherwise all get the same free cores.
+	SettleTime = time.Minute
 )
 
 // Reading is what the daemon knows about its machine and its work now. Nil values are unknown and do not limit anything.
@@ -49,7 +51,9 @@ type Reading struct {
 	DiskFree      *uint64
 
 	Running, Workers, Queued int
-	Draining                 bool
+	// Starting is how many of the running sessions began their turn so recently that the readings do not show what it takes. See SettleTime.
+	Starting int
+	Draining bool
 	// NoAgents means that no provider is ready, and NoGit that git is missing. Sessions can start with neither.
 	NoAgents, NoGit bool
 }
@@ -267,6 +271,7 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 		DiskFree:      r.DiskFree,
 		Running:       r.Running,
 		Reserved:      g.reservedCountLocked(),
+		Starting:      min(r.Starting, r.Running),
 		Workers:       r.Workers,
 		Queued:        r.Queued,
 		Caps:          caps,
@@ -362,9 +367,9 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 	return l
 }
 
-// freeSlots is how many more sessions fit between what the whole machine uses now, whoever uses it, and its caps. Sessions at work are part of the readings, while reserved ones are not yet.
+// freeSlots is how many more sessions fit between what the whole machine uses now, whoever uses it, and its caps. Sessions at work are part of the readings, while reserved ones and those that just started are not yet.
 func freeSlots(l *protocol.HostLoad, memoryTotal uint64) int {
-	reserved := float64(l.Reserved)
+	unseen := float64(l.Reserved + l.Starting)
 	free := float64(l.Caps.MaxSessions - l.Running - l.Reserved)
 	if l.CPUPercent != nil && l.Cores > 0 {
 		limit := float64(l.Caps.MaxCPUPercent)
@@ -372,7 +377,7 @@ func freeSlots(l *protocol.HostLoad, memoryTotal uint64) int {
 			limit *= 1 - *l.CPUStolenPercent/100
 		}
 		cores := float64(l.Cores) * (limit - *l.CPUPercent) / 100
-		free = min(free, cores/l.Caps.SessionCores-reserved)
+		free = min(free, cores/l.Caps.SessionCores-unseen)
 	}
 	if l.MemoryPercent != nil && memoryTotal > 0 {
 		gb := float64(memoryTotal) / (1 << 30) * (float64(l.Caps.MaxMemoryPercent) - *l.MemoryPercent) / 100
@@ -380,11 +385,11 @@ func freeSlots(l *protocol.HostLoad, memoryTotal uint64) int {
 		if l.Running+l.Reserved == 0 && sessions >= idleSessionShare {
 			sessions = max(sessions, 1)
 		}
-		free = min(free, sessions-reserved)
+		free = min(free, sessions-unseen)
 	}
 	if l.DiskFree != nil {
 		gb := float64(*l.DiskFree)/(1<<30) - float64(l.Caps.MinFreeDiskGB)
-		free = min(free, gb/l.Caps.SessionDiskGB-reserved)
+		free = min(free, gb/l.Caps.SessionDiskGB-unseen)
 	}
 	return int(max(free, 0))
 }

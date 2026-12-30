@@ -422,9 +422,9 @@ func TestWhyPlaced(t *testing.T) {
 func TestPlacementFillsHostsToTheirCaps(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
-	was := placementWait
-	placementWait = time.Second
-	t.Cleanup(func() { placementWait = was })
+	was, busy := placementWait, placementBusyWait
+	placementWait, placementBusyWait = time.Second, time.Second
+	t.Cleanup(func() { placementWait, placementBusyWait = was, busy })
 	here, there, _ := newPlacedHosts(t, ctx, 2)
 	var wg sync.WaitGroup
 	var failed atomic.Int32

@@ -90,6 +90,9 @@ func waitingLabel(w *protocol.SessionWaitingOn) string {
 	if w.Lock != "" {
 		parts = append(parts, "lock "+w.Lock)
 	}
+	if len(parts) == 0 {
+		return "move to another host"
+	}
 	return strings.Join(parts, ", ")
 }
 

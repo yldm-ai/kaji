@@ -27,6 +27,9 @@ const (
 	// MsgPlacementGiveUpReq ends the wait of a MsgPlacementPlaceReq whose sender does not wait any more, as the loss of its connection would.
 	MsgPlacementGiveUpReq  = "placement.give_up.request"
 	MsgPlacementGiveUpResp = "placement.give_up.response"
+	// MsgPlacementRelieveReq has an overloaded daemon move one of its sessions to another host.
+	MsgPlacementRelieveReq  = "placement.relieve.request"
+	MsgPlacementRelieveResp = "placement.relieve.response"
 	// MsgPlacementSetReq changes parts of the PlacementConfig of the daemon that answers with a PlacementChange, and returns the config after it.
 	MsgPlacementSetReq  = "placement.set.request"
 	MsgPlacementSetResp = "placement.set.response"
@@ -71,6 +74,8 @@ type PlacementConfig struct {
 	Role string `json:"role" yaml:"role,omitempty"`
 	// Standby has the machine take over as the control computer when that is gone and most of the fleet agrees.
 	Standby bool `json:"standby" yaml:"standby,omitempty"`
+	// KeepSessions leaves the sessions at work on this machine when it is overloaded, instead of moving some to other hosts. It is sent when it is false too, like Labels.
+	KeepSessions bool `json:"keepSessions" yaml:"keep_sessions,omitempty"`
 }
 
 // Roles of a host. Which host is the control computer at the moment is a matter of the fleet, see FleetControl.
@@ -307,6 +312,8 @@ type HostLoad struct {
 	// Running counts the sessions at work and Reserved the ones that are about to start.
 	Running  int `json:"running"`
 	Reserved int `json:"reserved"`
+	// Starting is how many of Running began their turn just now. The readings do not show them yet, so Slots counts what they are expected to take.
+	Starting int `json:"starting,omitempty"`
 	// Workers counts the processes that hold session sessions, idle ones included.
 	Workers int `json:"workers"`
 	// Queued counts the messages and schedule runs that wait for their turn.
@@ -332,6 +339,16 @@ func (l *HostLoad) LoadPerCore() float64 {
 		return 0
 	}
 	return *l.Load1 / float64(l.Cores)
+}
+
+// idleLimit is how many sessions the machine could run if nothing else used it. Idle hosts have their CPU and memory back, but not what fills their disk.
+func (l *HostLoad) idleLimit() int {
+	taken := l.Running + l.Reserved
+	if l.DiskFree == nil || l.Caps.SessionDiskGB <= 0 {
+		return max(l.Caps.MaxSessions, taken)
+	}
+	more := (float64(*l.DiskFree)/(1<<30) - float64(l.Caps.MinFreeDiskGB)) / l.Caps.SessionDiskGB
+	return max(min(l.Caps.MaxSessions, taken+int(max(more, 0))), taken)
 }
 
 // HostReserveRequest describes the work a host is asked to keep room for.
@@ -421,6 +438,18 @@ type PlacementPlaceRequest struct {
 	Pushed bool `json:"pushed,omitempty"`
 	// OpenRepos is CreateWorkspaceRequest.OpenRepos.
 	OpenRepos bool `json:"openRepos,omitempty"`
+}
+
+// PlacementRelieveRequest lists the serverIds of the hosts with room, the best first.
+type PlacementRelieveRequest struct {
+	Hosts []string `json:"hosts"`
+}
+
+// PlacementRelieveResponse names the session that moves and the serverId of its new host, or says why none does.
+type PlacementRelieveResponse struct {
+	SessionID string `json:"sessionId,omitempty"`
+	ServerID  string `json:"serverId,omitempty"`
+	Reason    string `json:"reason,omitempty"`
 }
 
 // PlacementGiveUpRequest names a PlacementPlaceRequest by its sender and the idempotency key of its workspace.
@@ -571,6 +600,14 @@ func appendSlotShortage(prefix string, l *HostLoad) string {
 		}
 		b = strconv.AppendInt(b, int64(l.Reserved), 10)
 		b = append(b, " about to start"...)
+		first = false
+	}
+	if l.Starting > 0 {
+		if !first {
+			b = append(b, ", "...)
+		}
+		b = strconv.AppendInt(b, int64(l.Starting), 10)
+		b = append(b, " just started"...)
 	}
 	b = append(b, ')')
 	return string(b)
@@ -597,7 +634,7 @@ func overCap(what string, used *float64, limit int) string {
 	return string(b)
 }
 
-// PlacementCapacity adds up what the hosts can do: the sessions that run, those that can start now, and the caps, which only an idle fleet would reach.
+// PlacementCapacity adds up what the hosts can do: the sessions that run, those that can start now, and the most that could run if every host were idle.
 func PlacementCapacity(hosts []PlacementHost) (running, slots, limit int) {
 	for _, h := range hosts {
 		if h.Load == nil {
@@ -605,7 +642,7 @@ func PlacementCapacity(hosts []PlacementHost) (running, slots, limit int) {
 		}
 		running += h.Load.Running + h.Load.Reserved
 		if !PlacementClosed(h.Reason) {
-			limit += h.Load.Caps.MaxSessions
+			limit += h.Load.idleLimit()
 		}
 		if h.Reason == "" && h.Load.Slots != nil {
 			slots += *h.Load.Slots

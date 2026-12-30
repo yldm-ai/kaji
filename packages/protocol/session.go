@@ -474,7 +474,7 @@ type SessionSnapshot struct {
 	Work *SessionWork `json:"work,omitempty"`
 }
 
-// SessionWaitingOn names what wakes a session that ended its turn to wait.
+// SessionWaitingOn names what wakes a session that ended its turn to wait. It is empty while the session moves off an overloaded host in the middle of its work.
 type SessionWaitingOn struct {
 	// SessionIDs are the sessions whose end it is told about.
 	SessionIDs []string `json:"sessionIds,omitempty"`

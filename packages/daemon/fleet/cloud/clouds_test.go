@@ -137,7 +137,7 @@ func cloudCases(t *testing.T) []cloudCase {
 		{
 			provider: "aws", credentials: map[string]string{"accessKeyId": "AKIATEST", "secretAccessKey": "secret"},
 			arch: amd64, image: "resolve:ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id",
-			price: protocol.CloudPrice{Known: true, Hourly: 0.0832, Currency: "USD"}, deleted: "i-node",
+			price: protocol.CloudPrice{Known: true, Hourly: 0.0832, Currency: "USD"}, deleted: "i-node", zones: "ap-northeast-1a ap-northeast-1c",
 			fake: func(f *fakeCloud) func(string, *http.Request, string) (int, string) {
 				instance := func(id, node string) string {
 					return `<item><instancesSet><item><instanceId>` + id + `</instanceId><ipAddress>` + testAddress + `</ipAddress><tagSet><item><key>kaji-node</key><value>` + node + `</value></item></tagSet></item></instancesSet></item>`
@@ -146,6 +146,12 @@ func cloudCases(t *testing.T) []cloudCase {
 					switch action {
 					case "DescribeInstanceTypes":
 						return 200, `<DescribeInstanceTypesResponse><instanceTypeSet><item><instanceType>` + protocol.DefaultAWSInstanceType + `</instanceType><processorInfo><supportedArchitectures><item>x86_64</item></supportedArchitectures></processorInfo></item></instanceTypeSet></DescribeInstanceTypesResponse>`
+					case "DescribeInstanceTypeOfferings":
+						f.has(body, "LocationType=availability-zone")
+						offering := func(zone string) string {
+							return `<item><instanceType>` + protocol.DefaultAWSInstanceType + `</instanceType><location>` + zone + `</location></item>`
+						}
+						return 200, `<DescribeInstanceTypeOfferingsResponse><instanceTypeOfferingSet>` + offering("ap-northeast-1c") + offering("ap-northeast-1a") + `</instanceTypeOfferingSet></DescribeInstanceTypeOfferingsResponse>`
 					case "GetProducts":
 						f.has(body, protocol.DefaultAWSInstanceType, "ap-northeast-1")
 						return 200, jsonOf(obj{"PriceList": []string{`{"terms":{"OnDemand":{"a":{"priceDimensions":{"b":{"unit":"Hrs","pricePerUnit":{"USD":"0.0832000000"}}}}}}}`}})
@@ -222,7 +228,7 @@ func cloudCases(t *testing.T) []cloudCase {
 		},
 		{
 			provider: "azure", credentials: map[string]string{"tenantId": "11111111-1111-1111-1111-111111111111", "clientId": "c", "clientSecret": "s", "subscriptionId": "sub"},
-			arch: amd64, image: "server", price: protocol.CloudPrice{Known: true, Hourly: 0.096, Currency: "USD"}, disk: 128, deleted: "kaji-node-" + testNode,
+			arch: amd64, image: "server", price: protocol.CloudPrice{Known: true, Hourly: 0.096, Currency: "USD"}, disk: 128, zones: azureZones, deleted: "kaji-node-" + testNode,
 			fake: func(f *fakeCloud) func(string, *http.Request, string) (int, string) {
 				group := "/subscriptions/sub/resourcegroups/kaji-node-" + testNode
 				deployment := group + "/providers/Microsoft.Resources/deployments/kaji"
@@ -707,5 +713,65 @@ func stopAndStart(t *testing.T, p Provider, spec protocol.CloudNodeSpec) {
 		if m, err := p.Find(t.Context(), r); err != nil || m == nil || m.Stopped != step.stopped {
 			t.Fatalf("machine = %+v %v, want stopped = %v", m, err, step.stopped)
 		}
+	}
+}
+
+// TestFullZoneIsNoOtherRefusal: only what another zone may have leads there. A used up quota holds for all of them.
+func TestFullZoneIsNoOtherRefusal(t *testing.T) {
+	refusal := map[string]func(code, message string) string{
+		"aws": func(code, message string) string {
+			return `<Response><Errors><Error><Code>` + code + `</Code><Message>` + message + `</Message></Error></Errors></Response>`
+		},
+		"azure": func(code, message string) string {
+			return jsonOf(obj{"error": obj{"code": "InvalidTemplateDeployment", "message": "see details", "details": []obj{{"code": code, "message": message}}}})
+		},
+	}
+	for _, tc := range []struct {
+		provider, code, message string
+		full                    bool
+	}{
+		{"aws", "InsufficientInstanceCapacity", "none left", true},
+		{"aws", "Unsupported", "not in this zone", true},
+		{"aws", "MissingInput", "No default subnet for availability zone", true},
+		{"aws", "MissingInput", "no image", false},
+		{"aws", "VcpuLimitExceeded", "more than your quota", false},
+		{"aws", "UnauthorizedOperation", "not allowed", false},
+		{"azure", "SkuNotAvailable", "not in zone 1", true},
+		{"azure", "ZonalAllocationFailed", "none left", true},
+		{"azure", "QuotaExceeded", "more cores than approved", false},
+	} {
+		t.Run(tc.provider+" "+tc.code, func(t *testing.T) {
+			for _, c := range cloudCases(t) {
+				if c.provider != tc.provider {
+					continue
+				}
+				e, _ := lookup(c.provider)
+				credentials, err := e.checkCredentials(c.credentials)
+				if err != nil {
+					t.Fatal(err)
+				}
+				fake := &fakeCloud{t: t}
+				works := c.fake(fake)
+				fake.handle = func(action string, r *http.Request, body string) (int, string) {
+					if action == "RunInstances" || strings.HasPrefix(action, "PUT ") && strings.Contains(action, "/deployments/") {
+						return 400, refusal[tc.provider](tc.code, tc.message)
+					}
+					return works(action, r, body)
+				}
+				p, err := e.open(credentials, &http.Client{Transport: fake})
+				if err != nil {
+					t.Fatal(err)
+				}
+				c.spec.Provider, c.spec.Zone = c.provider, "1"
+				spec, err := e.complete(c.spec)
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = p.Create(t.Context(), Request{NodeID: testNode, Spec: spec, Arch: amd64, Image: c.image, UserData: testUserData, PublicKey: "ssh-ed25519 TEST"})
+				if err == nil || errors.As(err, new(noCapacityError)) != tc.full {
+					t.Fatalf("full = %v, want %v: %v", !tc.full, tc.full, err)
+				}
+			}
+		})
 	}
 }

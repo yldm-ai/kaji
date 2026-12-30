@@ -52,6 +52,10 @@ type world struct {
 	saveErr error
 	secrets map[string]string
 
+	// fullLater are zones that take a request and say only then that they have no machine.
+	fullLater []string
+	// refuses are the accounts that create no machine.
+	refuses  []string
 	hosts    map[string]string
 	activity protocol.CloudActivity
 	quiet    int64  // seconds since a session last changed
@@ -145,6 +149,9 @@ func (p fakeProvider) Create(ctx context.Context, r Request) error {
 	if slices.Contains(p.w.full, r.Spec.Zone) {
 		return noCapacityError{errors.New(r.Spec.Zone + " is full")}
 	}
+	if slices.Contains(p.w.refuses, p.account) {
+		return errors.New("quota exceeded")
+	}
 	if p.w.createErr != nil {
 		return p.w.createErr
 	}
@@ -156,6 +163,9 @@ func (p fakeProvider) Find(_ context.Context, r Request) (*Machine, error) {
 	defer p.w.lock()()
 	if p.w.machines[r.NodeID] != p.account || p.w.unlisted {
 		return nil, nil
+	}
+	if slices.Contains(p.w.fullLater, r.Spec.Zone) {
+		return &Machine{Failure: r.Spec.Zone + " is full", Full: true}, nil
 	}
 	return &Machine{Address: testAddress, Failure: p.w.failure, Stopped: p.w.stopped[r.NodeID]}, nil
 }
@@ -402,7 +412,7 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 		Config: func() map[string]protocol.CloudProviderConfig { defer w.lock()(); return w.config },
 		Store:  w, Secrets: w, Hosts: w, Dir: dir, SalvageDir: dir + "-salvage", OnChange: func() {}, Logger: slog.New(slog.DiscardHandler),
 		Open: func(_ string, credentials map[string]string) (Provider, error) {
-			return fakeProvider{w, cmp.Or(credentials["accessKeyId"], credentials["serviceAccount"])}, nil
+			return fakeProvider{w, cmp.Or(credentials["accessKeyId"], credentials["serviceAccount"], credentials["tenantId"])}, nil
 		},
 		Tokens:       w,
 		DeployKeys:   w,
@@ -782,6 +792,26 @@ func TestFullZoneLeadsToTheNext(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestZoneThatIsFullLaterIsCleared: Azure takes the request first, and what it made for the machine stands in the way of the next zone.
+func TestZoneThatIsFullLaterIsCleared(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() { w.zones, w.fullLater = "1 2 3", []string{"1", "2"} })
+		order(t, m, protocol.CloudNodeSpec{}, "")
+		pass(5 * time.Minute)
+		if n := onlyNode(t, m, protocol.CloudNodeReady); n.Spec.Zone != "3" || strings.Join(w.asked, " ") != "1 2 3" || w.destroys != 2 {
+			t.Fatalf("the node is in zone %s after %v and %d removals", n.Spec.Zone, w.asked, w.destroys)
+		}
+	})
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() { w.zones, w.fullLater = "1 2", []string{"1", "2"} })
+		order(t, m, protocol.CloudNodeSpec{}, "")
+		pass(time.Hour)
+		if n := onlyNode(t, m, protocol.CloudNodeFailed); !strings.Contains(n.Error, "2 is full") {
+			t.Fatalf("error = %q", n.Error)
+		}
+	})
 }
 
 func TestFailedNodeCostsNothing(t *testing.T) {

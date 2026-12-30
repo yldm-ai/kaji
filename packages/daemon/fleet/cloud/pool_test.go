@@ -3,6 +3,7 @@
 package cloud
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -210,6 +211,77 @@ func TestGrowWaitsForANodeThatJustBecameReady(t *testing.T) {
 		pass(time.Second)
 		if n := len(nodesOf(t, m)); n != 2 {
 			t.Fatalf("%d nodes, want another for work that the first one does not take", n)
+		}
+	})
+}
+
+// threeClouds is a pool with the default accounts, of which refs are signed in to.
+func threeClouds(t *testing.T, refs []string, fn func(t *testing.T, w *world, m *Manager)) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() {
+			w.pool = protocol.CloudPoolConfig{Enabled: true, SessionsPerNode: new(1), HourlyCapUSD: new(10.0)}
+			w.pool.Types = map[string]float64{"e2-standard-2": 1, "Standard_D2s_v5": 1, protocol.DefaultAWSInstanceType: 1}
+		})
+		for _, ref := range refs {
+			if err := loginAt(t, m, ref); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fn(t, w, m)
+	})
+}
+
+func providersOf(nodes []protocol.CloudNode, phase protocol.CloudNodePhase) (out []string) {
+	for _, n := range nodes {
+		if n.Phase == phase {
+			out = append(out, n.Spec.Provider)
+		}
+	}
+	return out
+}
+
+// TestPoolGrowsAtGCPThenAzureThenAWS: a provider that refuses is left alone for a while, and work goes on to the next one.
+func TestPoolGrowsAtGCPThenAzureThenAWS(t *testing.T) {
+	threeClouds(t, []string{"aws", "azure", "gcp"}, func(t *testing.T, w *world, m *Manager) {
+		var refused []string
+		for _, want := range []string{"gcp", "azure", "aws"} {
+			w.set(func() { w.refuses = slices.Clone(refused) })
+			// Placement asks again and again while the work waits.
+			for range len(refused) + 1 {
+				if coming, why := m.Grow(Want{Key: "k-" + want, Repo: testRepo}); !coming {
+					t.Fatalf("nothing comes at %s: %s", want, why)
+				}
+				pass(2 * time.Minute)
+			}
+			if got := providersOf(nodesOf(t, m), protocol.CloudNodeReady); !slices.Contains(got, want) {
+				t.Fatalf("ready at %v, want %s", got, want)
+			}
+			refused = append(refused, "key of "+want)
+			for _, n := range nodesOf(t, m) {
+				_ = m.Destroy(t.Context(), protocol.CloudDestroyRequest{NodeID: n.ID, Force: true})
+			}
+			pass(15 * time.Minute)
+		}
+	})
+}
+
+// TestPoolSkipsAccountsWithoutCredentials: they are in the pool by default, and must neither take the place of others nor keep work waiting for a node that never comes.
+func TestPoolSkipsAccountsWithoutCredentials(t *testing.T) {
+	threeClouds(t, []string{"azure"}, func(t *testing.T, w *world, m *Manager) {
+		if coming, why := m.Grow(Want{Key: "a", Repo: testRepo}); !coming {
+			t.Fatal(why)
+		}
+		pass(5 * time.Minute)
+		if n := onlyNode(t, m, protocol.CloudNodeReady); n.Spec.Provider != "azure" || m.Newest() != n.HostID {
+			t.Fatalf("node = %+v, newest %q", n, m.Newest())
+		}
+	})
+	threeClouds(t, nil, func(t *testing.T, w *world, m *Manager) {
+		if coming, why := m.Grow(Want{Key: "a", Repo: testRepo}); coming || !strings.Contains(why, "kaji cloud login gcp") {
+			t.Fatalf("coming = %v, %q", coming, why)
+		}
+		if m.Newest() != "" {
+			t.Error("there is a newest node")
 		}
 	})
 }

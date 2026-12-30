@@ -27,7 +27,7 @@ import (
 var (
 	// placementWait is how long new work waits for a host with room.
 	placementWait = 30 * time.Second
-	// placementBusyWait takes its place while a host that can do the work only has a busy CPU or no free slot, which passes by itself.
+	// placementBusyWait takes its place while a host that can do the work is only full: its CPU, its memory or its sessions, which passes by itself.
 	placementBusyWait = 5 * time.Minute
 	// placementCloudWait takes its place while a cloud node is on its way, which takes minutes to start.
 	placementCloudWait = 30 * time.Minute
@@ -52,6 +52,8 @@ func (d *Daemon) startPlacement() {
 	d.conn.placer, d.conn.stopPlacer = placement.NewPlacer(placementSource{d}), cancel
 	go d.conn.placer.Run(ctx)
 	go d.watchControl(ctx)
+	go d.balanceHosts(ctx)
+	go d.finishRelocations()
 }
 
 type placementSource struct{ d *Daemon }
@@ -117,6 +119,9 @@ func (d *Daemon) loadReading(ctx context.Context) placement.Reading {
 	for _, a := range d.sessions.List("", false) {
 		if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
 			r.Running++
+			if a.TurnStartedAt == nil || time.Since(*a.TurnStartedAt) < placement.SettleTime {
+				r.Starting++
+			}
 		}
 		r.Queued += len(a.QueuedMessages)
 	}
@@ -147,7 +152,7 @@ func placementFromClient(data json.RawMessage, current protocol.PlacementConfig)
 		return current, err
 	}
 	// The current config shares its memory with everyone who reads it, so nothing is decoded into it.
-	next := protocol.PlacementConfig{Labels: maps.Clone(current.Labels), Taints: slices.Clone(current.Taints), Role: current.Role, Standby: current.Standby, SessionCores: current.SessionCores, SessionMemoryGB: current.SessionMemoryGB, SessionDiskGB: current.SessionDiskGB}
+	next := protocol.PlacementConfig{Labels: maps.Clone(current.Labels), Taints: slices.Clone(current.Taints), Role: current.Role, Standby: current.Standby, KeepSessions: current.KeepSessions, SessionCores: current.SessionCores, SessionMemoryGB: current.SessionMemoryGB, SessionDiskGB: current.SessionDiskGB}
 	var lists struct {
 		Labels json.RawMessage `json:"labels"`
 		Taints json.RawMessage `json:"taints"`
@@ -205,6 +210,14 @@ func (d *Daemon) handlePlacementRPC(ctx context.Context, client *wsClient, sm pr
 			d.conn.asks.giveUp(placeAskKey(req.ServerID, req.IdempotencyKey))
 		}
 		d.sendSessionReply(client, protocol.MsgPlacementGiveUpResp, sm.RequestID, struct{}{}, err)
+	case protocol.MsgPlacementRelieveReq:
+		var req protocol.PlacementRelieveRequest
+		var res protocol.PlacementRelieveResponse
+		err := json.Unmarshal(sm.Data, &req)
+		if err == nil {
+			res, err = d.relieve(ctx, req.Hosts)
+		}
+		d.sendSessionReply(client, protocol.MsgPlacementRelieveResp, sm.RequestID, res, err)
 	case protocol.MsgHostReserveReq:
 		var req protocol.HostReserveRequest
 		var res protocol.HostReserveResponse
@@ -413,7 +426,16 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(str
 		labelTask(&req, labels)
 	}
 	task = d.tasks.dispatch(req)
-	job := &placeJob{movable: d.describeMove(ctx, &req, &want), key: key, task: task, labels: labels, say: d.placementNews(tell)}
+	movable := d.describeMove(ctx, &req, &want)
+	if movable && req.InitialSession != nil && len(want.NodeSelector)+len(want.Tolerations)+len(want.RequiredTools) == 0 && !want.RequireKubeconfig {
+		labels = maps.Clone(labels)
+		if labels == nil {
+			labels = map[string]string{}
+		}
+		labels[protocol.LabelPlaced] = "true"
+		labelTask(&req, labels)
+	}
+	job := &placeJob{movable: movable, key: key, task: task, labels: labels, say: d.placementNews(tell)}
 	job.want, job.pushed = want, func() bool { return d.isPushed(ctx, req, want) }
 	away := ""
 	if job.movable && !d.isControl() {
@@ -622,7 +644,7 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 				r := hostReason(h, refused)
 				barred = barred || r == protocol.PlacementLabels || r == protocol.PlacementTaint || protocol.PlacementClosed(r)
 				waits = waits || !lasting(r) && !protocol.PlacementClosed(r) && r != protocol.PlacementOutdated
-				busy = busy || r == protocol.PlacementCPU || r == protocol.PlacementNoSlot
+				busy = busy || r == protocol.PlacementCPU || r == protocol.PlacementNoSlot || r == protocol.PlacementMemory || r == protocol.PlacementSessions
 				if h.ID == cloned && (lasting(r) || protocol.PlacementClosed(r) || r == protocol.PlacementOffline || r == protocol.PlacementNoAnswer) {
 					hasClone = false
 				}
@@ -694,8 +716,10 @@ func (d *Daemon) growCloud(key string, want protocol.HostReserveRequest, st prot
 	if reason, _ := want.HostRules.Mismatch(map[string]string{protocol.HostLabelOS: "linux", protocol.HostLabelArch: "amd64"}, nil); reason != "" {
 		return false, ""
 	}
+	// Only the newest node says what another one would answer. An old one that lost its sign-in or was closed by hand must not keep all work from new nodes.
+	newest := d.cloud.Newest()
 	for _, h := range st.Hosts {
-		if r := hostReason(h, refused); d.cloud.OwnsHost(h.ID) && lasting(r) {
+		if r := hostReason(h, refused); newest != "" && h.ID == newest && lasting(r) && !ownFault(r) {
 			return false, h.Name + " could not take it, and another node would be the same"
 		}
 	}
@@ -803,6 +827,15 @@ func (d *Daemon) forwardWorkspace(ctx context.Context, req protocol.CreateWorksp
 	resp.PlacedBecause = r.Why
 	resp.Host = &protocol.PlacedHost{ID: r.HostID, ServerID: h.ServerID, Name: cmp.Or(h.Name, r.HostName)}
 	return resp, nil
+}
+
+// ownFault reports whether a lasting refusal is about the state of that one host, which a new cloud node does not share.
+func ownFault(reason string) bool {
+	switch reason {
+	case protocol.PlacementNoAgents, protocol.PlacementNoGit, protocol.PlacementLabels, protocol.PlacementTaint:
+		return true
+	}
+	return false
 }
 
 // lasting reports whether a refusal is about the work itself, which waiting does not change.

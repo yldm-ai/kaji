@@ -56,6 +56,8 @@ type liveSession struct {
 	// askedBefore is when the requests were made that waited when the last daemon stopped, by ID. A turn that goes on asks them again.
 	askedBefore map[string]time.Time
 	finishChans []chan struct{}
+	// followers is how many of finishChans belong to waits that go on at another host when the session moves there (see relocate.go).
+	followers int
 	// settling is open while the turn that ended last is still written down: the session no longer reads as running, but a tool of that turn can, and its error is not in the conversation yet. Waiters hold on until it closes.
 	settling chan struct{}
 	// handover is open while a message taken from the queue has not started its turn yet: the session already reads as idle although that work is still to come. Waiters hold on until it closes.
@@ -88,6 +90,8 @@ type liveSession struct {
 	autoReviewNoticed bool
 	// moving holds prompts off while another host imports the session (see session_move.go).
 	moving bool
+	// relocation is set while the session is taken off this overloaded host (see relocate.go).
+	relocation *relocation
 	// compact tracks the prompt resent after a context window overflow (see compaction.go).
 	compact compactionState
 	// folderSeq counts the calls that may tell the folder the session works in, and folderSetBy is the last one that did (see work_folder.go).
@@ -977,6 +981,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	la.snap.Status = protocol.SessionStatusRunning
 	la.snap.ActiveTurnID = turnID
 	la.snap.WaitingOn = nil
+	la.endRelocationLocked()
 	la.snap.TurnStartedAt = new(time.Now().UTC())
 	la.snap.LastError = ""
 	la.resumeProgressLocked(src, req.Text)
@@ -2027,7 +2032,15 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	if stoppedLate && pauseGoalLocked(&la.snap) {
 		goalFires = false
 	}
-	continues := nextQueued != nil || goalFires
+	relocates := nextQueued == nil && errors.Is(turnErr, context.Canceled) && !stopped && la.relocation.of(turnID)
+	if !relocates {
+		// The turn ended by itself, was stopped or is followed by another one, so the session stays.
+		if la.relocation.of(turnID) {
+			la.dropResumeMarkLocked()
+		}
+		la.endRelocationLocked()
+	}
+	continues := nextQueued != nil || goalFires || relocates
 	if nextQueued != nil && la.snap.Labels[protocol.LabelScheduleSilent] != "" {
 		// A message that arrived during a silent scheduled run means someone is engaging with the session, so the round is no longer quiet.
 		la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{protocol.LabelScheduleSilent: ""})
@@ -2036,6 +2049,10 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		waits = turnWait{}
 	}
 	m.startWaitLocked(la, waits)
+	if relocates {
+		// It reads as at work until it goes on there or here.
+		la.snap.WaitingOn = &protocol.SessionWaitingOn{}
+	}
 	attention := settleAttention(&la.snap, failed, continues || waits.on != nil, time.Now().UTC())
 	if heldStop != nil {
 		markHeldAttention(&la.snap, heldStop, time.Now().UTC())
@@ -2166,7 +2183,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 func (la *liveSession) beginSettlingLocked() func() {
 	ch := make(chan struct{})
 	waiters := append(la.finishChans, ch)
-	la.finishChans, la.settling = nil, ch
+	la.finishChans, la.followers, la.settling = nil, 0, ch
 	return func() {
 		la.mu.Lock()
 		if la.settling == ch {
@@ -2466,15 +2483,16 @@ func (m *Manager) clearDeleted(la *liveSession) {
 
 // WaitForFinish blocks until a session settles out of running/initializing or ctx expires. A session about to start a queued message counts as running.
 func (m *Manager) WaitForFinish(ctx context.Context, sessionID string) (protocol.WaitForFinishResponse, error) {
-	res, _, err := m.waitForFinish(ctx, sessionID)
+	res, _, err := m.waitForFinish(ctx, sessionID, false)
 	return res, err
 }
 
-// WaitForQueuedMessage is WaitForFinish for the sender of a message that waits in the session's queue: it also ends once that message is withdrawn, or at once when it already was.
+// WaitForQueuedMessage is WaitForFinish for the sender of a message that waits in the session's queue: it also ends once that message is withdrawn, or at once when it already was. Whoever calls it goes on waiting at the other host when the session was moved there in the middle of its turn (Canceled, with a link to the new session).
 func (m *Manager) WaitForQueuedMessage(ctx context.Context, sessionID, messageID string) (protocol.WaitForFinishResponse, error) {
 	la, ok := m.lookup(sessionID)
 	if messageID == "" || !ok {
-		return m.WaitForFinish(ctx, sessionID)
+		res, _, err := m.waitForFinish(ctx, sessionID, true)
+		return res, err
 	}
 	la.mu.Lock()
 	withdrawn, noted := la.withdrawn[messageID]
@@ -2492,7 +2510,7 @@ func (m *Manager) WaitForQueuedMessage(ctx context.Context, sessionID, messageID
 		case <-wctx.Done():
 		}
 	}()
-	res, err := m.WaitForFinish(wctx, sessionID)
+	res, _, err := m.waitForFinish(wctx, sessionID, true)
 	select {
 	case <-withdrawn:
 		snap, _ := m.Get(sessionID)
@@ -2503,7 +2521,7 @@ func (m *Manager) WaitForQueuedMessage(ctx context.Context, sessionID, messageID
 }
 
 // waitForFinish is WaitForFinish that also names the turn whose end it returned: "" when the wait timed out or that turn was stopped. A turn that overflowed the context window ends once its prompt, sent again after the compaction, is answered, and one whose model failed ends with the backup model that goes on.
-func (m *Manager) waitForFinish(ctx context.Context, sessionID string) (protocol.WaitForFinishResponse, string, error) {
+func (m *Manager) waitForFinish(ctx context.Context, sessionID string, follows bool) (protocol.WaitForFinishResponse, string, error) {
 	m.mu.RLock()
 	la, ok := m.sessions[sessionID]
 	m.mu.RUnlock()
@@ -2519,8 +2537,13 @@ func (m *Manager) waitForFinish(ctx context.Context, sessionID string) (protocol
 		if running {
 			ended = make(chan struct{})
 			la.finishChans = append(la.finishChans, ended)
+			if follows {
+				la.followers++
+			}
 		} else if la.handover != nil {
 			ended, handedOver = la.handover, true
+		} else if la.relocation != nil {
+			ended, handedOver = la.relocation.done, true
 		} else {
 			ended = la.settling
 		}
@@ -2537,7 +2560,7 @@ func (m *Manager) waitForFinish(ctx context.Context, sessionID string) (protocol
 			}
 		}
 		la.mu.Lock()
-		if running && (la.compact.resending(la.snap.ActiveTurnID) || la.backup.goingOn) {
+		if running && (la.compact.resending(la.snap.ActiveTurnID) || la.backup.goingOn || la.relocation != nil) {
 			la.mu.Unlock()
 			continue
 		}
